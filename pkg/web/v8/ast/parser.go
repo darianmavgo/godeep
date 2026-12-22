@@ -2,1105 +2,1400 @@ package ast
 
 import (
 	"fmt"
-	"math"
-	"strconv"
 	"strings"
 )
 
-// Parse parses JavaScript source code into an AST Program.
-func Parse(src string) (*Program, error) {
-	p := &parser{lex: NewLexer(src)}
-	p.advance()
-	p.advance()
-	prog := &Program{}
-	for p.cur.Kind != TokEOF {
-		if p.cur.Kind == TokSemicolon {
-			p.advance()
-			continue
+// Options says what surrounds the source being parsed.
+type Options struct {
+	Eval       bool // eval code; its var declarations belong to the caller
+	Strict     bool
+	Function   bool // inside a function: new.target is allowed
+	SuperProp  bool
+	SuperCall  bool
+	NoArgs     bool // in a class field initializer: arguments is an error
+	PrivateEnv bool // private names may come from outside
+}
+
+// CheckRegExp, when set, reports an error in a regular expression literal.
+var CheckRegExp func(pattern, flags string) error
+
+// Parse parses a script.
+func Parse(src string) (*Program, error) { return ParseWith(src, Options{}) }
+
+// ParseWith parses a script or eval code and resolves its identifiers.
+func ParseWith(src string, opt Options) (prog *Program, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			se, ok := r.(*SyntaxError)
+			if !ok {
+				panic(r)
+			}
+			prog, err = nil, se
 		}
-		stmt, err := p.parseStmt()
-		if err != nil {
-			return nil, err
-		}
-		if stmt != nil {
-			prog.Body = append(prog.Body, stmt)
-		}
-	}
+	}()
+	p := &parser{lex: NewLexer(src), src: src, cover: -1}
+	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
+	p.next()
+	prog = &Program{Src: src}
+	prog.Body = p.body(TokEOF)
+	prog.Strict = p.fn.strict
+	resolve(prog, opt, p)
 	return prog, nil
+}
+
+// ParseFunction parses the parts given to the Function constructor.
+func ParseFunction(params, body string, async, generator bool) (*Program, error) {
+	head := "function"
+	if async {
+		head = "async function"
+	}
+	if generator {
+		head += "*"
+	}
+	// The parts must be valid on their own, so that "*/" or ")" tricks fail.
+	if _, err := ParseWith("("+head+" anonymous(\n) {\n"+body+"\n})", Options{}); err != nil {
+		return nil, err
+	}
+	if _, err := ParseWith("("+head+" anonymous("+params+"\n) {\n})", Options{}); err != nil {
+		return nil, err
+	}
+	return ParseWith("("+head+" anonymous("+params+"\n) {\n"+body+"\n})", Options{})
+}
+
+type fnState struct {
+	up                             *fnState
+	strict, async, generator, isFn bool
+	arrow                          bool
+	superProp, superCall           bool
+	noArgs                         bool
+	labels                         []label
+	loops, switches                int
+	params                         bool // parsing the parameters
+}
+
+type label struct {
+	name string
+	loop bool
 }
 
 type parser struct {
 	lex     *Lexer
+	src     string
 	cur     Token
-	peek    Token
 	prevEnd int
+	fn      *fnState
+	cover   int // position of a {a = 1} not yet turned into a pattern, or -1
+	depth   int
+	noIn    bool
 }
 
-func (p *parser) advance() Token {
-	prev := p.cur
-	p.prevEnd = prev.End
-	p.cur = p.peek
-	p.peek = p.lex.Next()
-	return prev
+func (p *parser) next() Token {
+	t := p.cur
+	p.prevEnd = t.End
+	p.cur = p.lex.Next()
+	return t
 }
 
-func (p *parser) sliceSrc(start, end int) string {
-	if start < 0 || end < start || end > len(p.lex.src) {
-		return ""
-	}
-	return strings.TrimSpace(p.lex.src[start:end])
+// peek returns the token after cur without consuming anything.
+func (p *parser) peek() Token {
+	pos := p.lex.pos
+	defer func() { p.lex.pos = pos }()
+	return p.lex.Next()
 }
 
-func (p *parser) expect(k TokenKind) (Token, error) {
-	if p.cur.Kind != k {
-		return Token{}, fmt.Errorf("line %d: unexpected token %q", p.cur.Line, p.cur.Lit)
-	}
-	return p.advance(), nil
+func (p *parser) fail(pos int, format string, a ...any) {
+	p.lex.fail(pos, fmt.Sprintf(format, a...))
 }
 
-func (p *parser) consumeSemi() {
-	if p.cur.Kind == TokSemicolon {
-		p.advance()
-	}
-}
-
-func (p *parser) parseStmt() (Stmt, error) {
-	switch p.cur.Kind {
-	case TokLBrace:
-		return p.parseBlock()
-	case TokVar, TokLet, TokConst:
-		s, err := p.parseVarDeclList()
-		if err != nil {
-			return nil, err
-		}
-		p.consumeSemi()
-		return s, nil
-	case TokFunction:
-		return p.parseFuncDecl(false)
+func (p *parser) unexpected(t Token) {
+	switch t.Kind {
+	case TokEOF:
+		p.fail(t.Pos, "Unexpected end of input")
 	case TokIdent:
-		if p.cur.Lit == "async" && p.peek.Kind == TokFunction && !p.peek.NewlineBefore {
-			p.advance()
-			return p.parseFuncDecl(true)
+		if p.fn.strict && strictReserved[t.Lit] {
+			p.fail(t.Pos, "Unexpected strict mode reserved word")
 		}
-		if p.cur.Kind == TokIdent && p.peek.Kind == TokColon {
-			label := p.advance().Lit
-			p.advance() // :
-			body, err := p.parseStmt()
-			if err != nil {
-				return nil, err
+		p.fail(t.Pos, "Unexpected identifier '%s'", t.Lit)
+	case TokNumber, TokBigInt:
+		p.fail(t.Pos, "Unexpected number")
+	case TokString:
+		p.fail(t.Pos, "Unexpected string")
+	case TokTemplate, TokTemplateHead:
+		p.fail(t.Pos, "Unexpected template string")
+	case TokEnum:
+		p.fail(t.Pos, "Unexpected reserved word")
+	}
+	if t.Escaped {
+		p.fail(t.Pos, "Keyword must not contain escaped characters")
+	}
+	p.fail(t.Pos, "Unexpected token '%s'", t.Lit)
+}
+
+func (p *parser) is(k TokenKind) bool { return p.cur.Kind == k }
+
+func (p *parser) eat(k TokenKind) bool {
+	if p.cur.Kind == k {
+		p.next()
+		return true
+	}
+	return false
+}
+
+func (p *parser) expect(k TokenKind) Token {
+	if p.cur.Kind != k || (p.cur.Escaped && k >= TokVar) {
+		p.unexpected(p.cur)
+	}
+	return p.next()
+}
+
+// word reports whether cur is the contextual keyword s.
+func (p *parser) word(s string) bool {
+	return p.cur.Kind == TokIdent && !p.cur.Escaped && p.cur.Lit == s
+}
+
+func (p *parser) semi() {
+	if p.eat(TokSemicolon) || p.is(TokRBrace) || p.is(TokEOF) || p.cur.NewlineBefore {
+		return
+	}
+	p.unexpected(p.cur)
+}
+
+func (p *parser) enter() {
+	if p.depth++; p.depth > 3000 {
+		panic(&SyntaxError{Kind: "RangeError", Msg: "Maximum call stack size exceeded", Line: 1})
+	}
+}
+
+var strictReserved = map[string]bool{"implements": true, "interface": true, "let": true, "package": true, "private": true,
+	"protected": true, "public": true, "static": true, "yield": true}
+
+// bindingName checks that t can be used as an identifier here.
+func (p *parser) identName(t Token) string {
+	if t.Kind != TokIdent {
+		p.unexpected(t)
+	}
+	switch {
+	case p.fn.strict && strictReserved[t.Lit]:
+		p.unexpected(t)
+	case t.Lit == "yield" && p.fn.generator:
+		p.fail(t.Pos, "Unexpected identifier 'yield'")
+	case t.Lit == "await" && p.fn.async:
+		p.fail(t.Pos, "Unexpected reserved word")
+	}
+	return t.Lit
+}
+
+func (p *parser) bindingIdent() *Ident {
+	t := p.next()
+	n := p.identName(t)
+	if p.fn.strict && (n == "eval" || n == "arguments") {
+		p.fail(t.Pos, "Unexpected eval or arguments in strict mode")
+	}
+	return &Ident{Name: n, Pos: t.Pos}
+}
+
+func (p *parser) checkOctal(t Token) {
+	if t.Octal && p.fn.strict {
+		if t.Kind == TokString {
+			p.fail(t.Pos, "Octal escape sequences are not allowed in strict mode.")
+		}
+		p.fail(t.Pos, "Octal literals are not allowed in strict mode.")
+	}
+}
+
+// --- Statements ---
+
+// body parses statements up to end, handling the directive prologue.
+func (p *parser) body(end TokenKind) []Stmt {
+	var out []Stmt
+	directives := true
+	octal := Token{}
+	for !p.is(end) {
+		if directives {
+			directives = false
+			if p.is(TokString) {
+				t := p.cur
+				if n := p.peek(); n.Kind == TokSemicolon || n.Kind == TokRBrace || n.Kind == TokEOF ||
+					(n.NewlineBefore && !continuesExpr(n.Kind)) {
+					directives = true
+					if t.Octal && octal.Kind == 0 {
+						octal = t
+					}
+					if raw := p.src[t.Pos+1 : t.End-1]; raw == "use strict" {
+						p.fn.strict = true
+						if octal.Kind != 0 {
+							p.checkOctal(octal)
+						}
+						if n := p.peek(); n.Octal {
+							p.checkOctal(n)
+						}
+					}
+				}
 			}
-			return &LabeledStmt{Label: label, Body: body}, nil
 		}
-		expr, err := p.parseExpr()
-		if err != nil {
-			return nil, err
+		if s := p.stmt(true); s != nil {
+			out = append(out, s)
 		}
-		p.consumeSemi()
-		return &ExprStmt{Expr: expr}, nil
-	case TokClass:
-		return p.parseClassDecl()
-	case TokReturn:
-		return p.parseReturn()
-	case TokIf:
-		return p.parseIf()
-	case TokWhile:
-		return p.parseWhile()
-	case TokDo:
-		return p.parseDoWhile()
-	case TokFor:
-		return p.parseFor()
-	case TokBreak:
-		p.advance()
-		var label string
-		if p.cur.Kind == TokIdent && !p.cur.NewlineBefore {
-			label = p.advance().Lit
-		}
-		p.consumeSemi()
-		return &BreakStmt{Label: label}, nil
-	case TokContinue:
-		p.advance()
-		var label string
-		if p.cur.Kind == TokIdent && !p.cur.NewlineBefore {
-			label = p.advance().Lit
-		}
-		p.consumeSemi()
-		return &ContinueStmt{Label: label}, nil
-	case TokSwitch:
-		return p.parseSwitch()
-	case TokWith:
-		p.advance() // with
-		if _, err := p.expect(TokLParen); err != nil {
-			return nil, err
-		}
-		obj, err := p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := p.expect(TokRParen); err != nil {
-			return nil, err
-		}
-		body, err := p.parseStmt()
-		if err != nil {
-			return nil, err
-		}
-		return &WithStmt{Object: obj, Body: body}, nil
-	case TokTry:
-		return p.parseTry()
-	case TokThrow:
-		p.advance()
-		arg, err := p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-		p.consumeSemi()
-		return &ThrowStmt{Arg: arg}, nil
+	}
+	return out
+}
+
+func continuesExpr(k TokenKind) bool {
+	return k == TokDot || k == TokLParen || k == TokLBracket || k == TokComma || k == TokQuestion || k == TokOptChain ||
+		k == TokTemplate || k == TokTemplateHead || k == TokIn || k == TokInstanceof || (k >= TokAssign && k <= TokGE && k != TokInc && k != TokDec && k != TokNot && k != TokBitNot)
+}
+
+func (p *parser) checkCover() {
+	if p.cover >= 0 {
+		p.fail(p.cover, "Invalid shorthand property initializer")
+	}
+}
+
+// letDecl reports whether the identifier let at cur starts a declaration.
+func (p *parser) letDecl() bool {
+	if !p.word("let") {
+		return false
+	}
+	n := p.peek()
+	return n.Kind == TokIdent || n.Kind == TokLBracket || n.Kind == TokLBrace || (n.Kind == TokEnum)
+}
+
+// stmt parses a statement; decl says declarations are allowed too.
+func (p *parser) stmt(decl bool) Stmt {
+	p.enter()
+	defer func() { p.depth-- }()
+	t := p.cur
+	switch t.Kind {
+	case TokLBrace:
+		return p.block()
 	case TokSemicolon:
-		p.advance()
-		return nil, nil
-	default:
-		if p.cur.Kind == TokIdent && p.peek.Kind == TokColon {
-			label := p.advance().Lit
-			p.advance() // :
-			body, err := p.parseStmt()
-			if err != nil {
-				return nil, err
+		p.next()
+		return nil
+	case TokVar:
+		s := p.varDecls(TokVar)
+		p.semi()
+		return s
+	case TokConst:
+		if !decl {
+			p.fail(t.Pos, "Lexical declaration cannot appear in a single-statement context")
+		}
+		s := p.varDecls(TokConst)
+		p.semi()
+		return s
+	case TokFunction:
+		if !decl {
+			if p.fn.strict {
+				p.fail(t.Pos, "In strict mode code, functions can only be declared at top level or inside a block.")
 			}
-			return &LabeledStmt{Label: label, Body: body}, nil
+			p.fail(t.Pos, "In non-strict mode code, functions can only be declared at top level, inside a block, or as the body of an if statement.")
 		}
-		expr, err := p.parseExpr()
-		if err != nil {
-			return nil, err
+		return p.funcDecl(false)
+	case TokClass:
+		if !decl {
+			p.unexpected(t)
 		}
-		p.consumeSemi()
-		return &ExprStmt{Expr: expr}, nil
+		c := p.class(true)
+		return &ClassDecl{Id: &Ident{Name: c.Name, Pos: t.Pos}, Class: c}
+	case TokIf:
+		p.next()
+		cond := p.paren()
+		s := &IfStmt{Cond: cond, Then: p.ifBody()}
+		if p.eat(TokElse) {
+			s.Else = p.ifBody()
+		}
+		return s
+	case TokReturn:
+		if !p.fn.isFn || p.fn.up == nil {
+			p.fail(t.Pos, "Illegal return statement")
+		}
+		p.next()
+		s := &ReturnStmt{Pos: t.Pos}
+		if !p.is(TokSemicolon) && !p.is(TokRBrace) && !p.is(TokEOF) && !p.cur.NewlineBefore {
+			s.Arg = p.expr()
+		}
+		p.semi()
+		return s
+	case TokWhile:
+		p.next()
+		cond := p.paren()
+		return &WhileStmt{Cond: cond, Body: p.loopBody()}
+	case TokDo:
+		p.next()
+		b := p.loopBody()
+		p.expect(TokWhile)
+		cond := p.paren()
+		p.eat(TokSemicolon)
+		return &DoWhileStmt{Body: b, Cond: cond}
+	case TokFor:
+		return p.forStmt()
+	case TokBreak, TokContinue:
+		p.next()
+		name := ""
+		if p.is(TokIdent) && !p.cur.NewlineBefore {
+			lt := p.next()
+			name = lt.Lit
+			var found *label
+			for i := range p.fn.labels {
+				if p.fn.labels[i].name == name {
+					found = &p.fn.labels[i]
+				}
+			}
+			if found == nil {
+				p.fail(lt.Pos, "Undefined label '%s'", name)
+			}
+			if t.Kind == TokContinue && !found.loop {
+				p.fail(lt.Pos, "Illegal continue statement: '%s' does not denote an iteration statement", name)
+			}
+		} else if t.Kind == TokBreak && p.fn.loops+p.fn.switches == 0 {
+			p.fail(t.Pos, "Illegal break statement")
+		}
+		if t.Kind == TokContinue && p.fn.loops == 0 {
+			p.fail(t.Pos, "Illegal continue statement: no surrounding iteration statement")
+		}
+		p.semi()
+		if t.Kind == TokBreak {
+			return &BreakStmt{Label: name}
+		}
+		return &ContinueStmt{Label: name}
+	case TokSwitch:
+		return p.switchStmt()
+	case TokWith:
+		if p.fn.strict {
+			p.fail(t.Pos, "Strict mode code may not include a with statement")
+		}
+		p.next()
+		obj := p.paren()
+		return &WithStmt{Object: obj, Body: p.stmt(false)}
+	case TokTry:
+		return p.tryStmt()
+	case TokThrow:
+		p.next()
+		if p.cur.NewlineBefore {
+			p.fail(t.Pos, "Illegal newline after throw")
+		}
+		s := &ThrowStmt{Arg: p.expr(), Pos: t.Pos}
+		p.semi()
+		return s
+	case TokDebugger:
+		p.next()
+		p.semi()
+		return nil
+	case TokImport:
+		if n := p.peek(); n.Kind != TokLParen && n.Kind != TokDot {
+			p.fail(t.Pos, "Cannot use import statement outside a module")
+		}
+	case TokIdent:
+		if t.Lit == "let" && !t.Escaped {
+			if decl && p.letDecl() {
+				s := p.varDecls(TokLet)
+				p.semi()
+				return s
+			}
+			if !decl && p.peek().Kind == TokLBracket {
+				p.fail(t.Pos, "Lexical declaration cannot appear in a single-statement context")
+			}
+		}
+		if t.Lit == "async" && !t.Escaped {
+			if n := p.peek(); n.Kind == TokFunction && !n.NewlineBefore {
+				if !decl {
+					p.fail(t.Pos, "Async functions can only be declared at the top level or inside a block.")
+				}
+				return p.funcDecl(true)
+			}
+		}
+		if p.peek().Kind == TokColon {
+			return p.labeled(decl)
+		}
 	}
+	e := p.expr()
+	p.semi()
+	return &ExprStmt{Expr: e}
 }
 
-func (p *parser) parseBlock() (*BlockStmt, error) {
-	if _, err := p.expect(TokLBrace); err != nil {
-		return nil, err
-	}
-	blk := &BlockStmt{}
-	for p.cur.Kind != TokRBrace && p.cur.Kind != TokEOF {
-		if p.cur.Kind == TokSemicolon {
-			p.advance()
-			continue
-		}
-		s, err := p.parseStmt()
-		if err != nil {
-			return nil, err
-		}
-		if s != nil {
-			blk.Body = append(blk.Body, s)
+func (p *parser) labeled(decl bool) Stmt {
+	t := p.next()
+	p.identName(t)
+	p.next()
+	for _, l := range p.fn.labels {
+		if l.name == t.Lit {
+			p.fail(t.Pos, "Label '%s' has already been declared", t.Lit)
 		}
 	}
-	if _, err := p.expect(TokRBrace); err != nil {
-		return nil, err
+	loop := false
+	// Look through further labels for the statement this one names.
+	pos, cur := p.lex.pos, p.cur
+	for p.is(TokIdent) && p.peek().Kind == TokColon {
+		p.next()
+		p.next()
 	}
-	return blk, nil
+	loop = p.is(TokFor) || p.is(TokWhile) || p.is(TokDo)
+	p.lex.pos, p.cur = pos, cur
+	p.fn.labels = append(p.fn.labels, label{t.Lit, loop})
+	var body Stmt
+	if p.is(TokFunction) && !p.fn.strict {
+		if p.peek().Kind == TokStar {
+			p.fail(p.cur.Pos, "Generators can only be declared at the top level or inside a block.")
+		}
+		if !decl {
+			p.stmt(false)
+		}
+		body = p.funcDecl(false)
+	} else {
+		body = p.stmt(false)
+	}
+	p.fn.labels = p.fn.labels[:len(p.fn.labels)-1]
+	return &LabeledStmt{Label: t.Lit, Body: body}
 }
 
-func (p *parser) parseVarDeclList() (*VarDeclList, error) {
-	kind := p.advance().Kind
-	list := &VarDeclList{}
+func (p *parser) ifBody() Stmt {
+	if p.is(TokFunction) && !p.fn.strict {
+		// Annex B: as if in a block.
+		return &BlockStmt{Body: []Stmt{p.funcDecl(false)}}
+	}
+	return p.stmt(false)
+}
+
+func (p *parser) loopBody() Stmt {
+	p.fn.loops++
+	s := p.stmt(false)
+	p.fn.loops--
+	return s
+}
+
+func (p *parser) paren() Expr {
+	p.expect(TokLParen)
+	noIn := p.noIn
+	p.noIn = false
+	e := p.expr()
+	p.noIn = noIn
+	p.expect(TokRParen)
+	return e
+}
+
+func (p *parser) block() *BlockStmt {
+	p.expect(TokLBrace)
+	b := &BlockStmt{}
+	for !p.is(TokRBrace) {
+		if s := p.stmt(true); s != nil {
+			b.Body = append(b.Body, s)
+		}
+	}
+	p.next()
+	return b
+}
+
+func (p *parser) varDecls(kind TokenKind) *VarDeclList {
+	p.next()
+	l := &VarDeclList{Kind: kind}
 	for {
-		var decl *VarDecl
-		if p.cur.Kind == TokLBracket || p.cur.Kind == TokLBrace {
-			pat, err := p.parseBindingPattern()
-			if err != nil {
-				return nil, err
-			}
-			var initExpr Expr
-			if p.cur.Kind == TokAssign {
-				p.advance()
-				initExpr, err = p.parseAssign()
-				if err != nil {
-					return nil, err
-				}
-			}
-			decl = &VarDecl{Kind: kind, Pattern: pat, Init: initExpr}
-		} else {
-			nameTok, err := p.expect(TokIdent)
-			if err != nil {
-				return nil, err
-			}
-			var initExpr Expr
-			if p.cur.Kind == TokAssign {
-				p.advance()
-				initExpr, err = p.parseAssign()
-				if err != nil {
-					return nil, err
-				}
-			}
-			decl = &VarDecl{Kind: kind, Name: nameTok.Lit, Init: initExpr}
+		l.Decls = append(l.Decls, p.declarator(kind, false))
+		if !p.eat(TokComma) {
+			return l
 		}
-		list.Decls = append(list.Decls, decl)
-		if p.cur.Kind != TokComma {
-			break
-		}
-		p.advance()
 	}
-	return list, nil
 }
 
-func (p *parser) parseBindingPattern() (Expr, error) {
+// declarator parses one binding. In a for head a missing initializer is
+// accepted; the caller checks it.
+func (p *parser) declarator(kind TokenKind, head bool) *VarDecl {
+	pos := p.cur.Pos
+	d := &VarDecl{Target: p.bindingTarget()}
+	id, simple := d.Target.(*Ident)
+	if simple && kind != TokVar && id.Name == "let" {
+		p.fail(pos, "let is disallowed as a lexically bound name")
+	}
+	if p.eat(TokAssign) {
+		d.Init = p.assign()
+		p.checkCover()
+	} else if !head {
+		p.needInit(d, kind, pos)
+	}
+	return d
+}
+
+func (p *parser) needInit(d *VarDecl, kind TokenKind, pos int) {
+	if _, simple := d.Target.(*Ident); d.Init != nil {
+		return
+	} else if !simple {
+		p.fail(p.cur.Pos, "Missing initializer in destructuring declaration")
+	} else if kind == TokConst {
+		p.fail(p.cur.Pos, "Missing initializer in const declaration")
+	}
+}
+
+func (p *parser) bindingTarget() Expr {
 	switch p.cur.Kind {
 	case TokLBracket:
-		return p.parseArrayPattern()
+		p.next()
+		ap := &ArrayPattern{}
+		for !p.is(TokRBracket) {
+			if p.eat(TokComma) {
+				ap.Elements = append(ap.Elements, nil)
+				continue
+			}
+			if p.eat(TokSpread) {
+				ap.Rest = p.bindingTarget()
+				if p.is(TokComma) {
+					p.fail(p.cur.Pos, "Rest element must be last element")
+				}
+				break
+			}
+			ap.Elements = append(ap.Elements, p.bindingElement())
+			if !p.eat(TokComma) {
+				break
+			}
+		}
+		p.expect(TokRBracket)
+		return ap
 	case TokLBrace:
-		return p.parseObjectPattern()
-	case TokIdent:
-		tok := p.advance()
-		return &Ident{Name: tok.Lit}, nil
-	default:
-		return nil, fmt.Errorf("line %d: unexpected token %q in binding pattern", p.cur.Line, p.cur.Lit)
-	}
-}
-
-func (p *parser) parseArrayPattern() (*ArrayPattern, error) {
-	p.advance() // [
-	ap := &ArrayPattern{}
-	for p.cur.Kind != TokRBracket && p.cur.Kind != TokEOF {
-		if p.cur.Kind == TokComma {
-			ap.Elements = append(ap.Elements, nil)
-			p.advance()
-			continue
-		}
-		if p.cur.Kind == TokSpread {
-			p.advance()
-			rest, err := p.parseBindingPattern()
-			if err != nil {
-				return nil, err
-			}
-			ap.Rest = rest
-			if p.cur.Kind == TokComma {
-				p.advance()
-			}
-			break
-		}
-		el, err := p.parseBindingPattern()
-		if err != nil {
-			return nil, err
-		}
-		if p.cur.Kind == TokAssign {
-			p.advance()
-			def, err := p.parseAssign()
-			if err != nil {
-				return nil, err
-			}
-			el = &AssignPattern{Left: el, Right: def}
-		}
-		ap.Elements = append(ap.Elements, el)
-		if p.cur.Kind == TokComma {
-			p.advance()
-		} else {
-			break
-		}
-	}
-	if _, err := p.expect(TokRBracket); err != nil {
-		return nil, err
-	}
-	return ap, nil
-}
-
-func (p *parser) parseObjectPattern() (*ObjectPattern, error) {
-	p.advance() // {
-	op := &ObjectPattern{}
-	for p.cur.Kind != TokRBrace && p.cur.Kind != TokEOF {
-		if p.cur.Kind == TokSpread {
-			p.advance()
-			rest, err := p.parseBindingPattern()
-			if err != nil {
-				return nil, err
-			}
-			op.Rest = rest
-			if p.cur.Kind == TokComma {
-				p.advance()
-			}
-			break
-		}
-		var prop ObjectPatternProp
-		if p.cur.Kind == TokLBracket {
-			p.advance()
-			ce, err := p.parseAssign()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := p.expect(TokRBracket); err != nil {
-				return nil, err
-			}
-			prop.Computed = ce
-			if _, err := p.expect(TokColon); err != nil {
-				return nil, err
-			}
-			val, err := p.parseBindingPattern()
-			if err != nil {
-				return nil, err
-			}
-			if p.cur.Kind == TokAssign {
-				p.advance()
-				def, err := p.parseAssign()
-				if err != nil {
-					return nil, err
+		op := &ObjectPattern{Pos: p.cur.Pos}
+		p.next()
+		for !p.is(TokRBrace) {
+			if p.eat(TokSpread) {
+				op.Rest = p.bindingIdent()
+				if p.is(TokComma) {
+					p.fail(p.cur.Pos, "Rest element must be last element")
 				}
-				val = &AssignPattern{Left: val, Right: def}
+				break
 			}
-			prop.Value = val
-		} else {
-			keyTok := p.advance()
-			prop.Key = keyTok.Lit
-			if p.cur.Kind == TokColon {
-				p.advance()
-				val, err := p.parseBindingPattern()
-				if err != nil {
-					return nil, err
-				}
-				if p.cur.Kind == TokAssign {
-					p.advance()
-					def, err := p.parseAssign()
-					if err != nil {
-						return nil, err
-					}
-					val = &AssignPattern{Left: val, Right: def}
-				}
-				prop.Value = val
+			t := p.cur
+			key := p.propKey(false)
+			var v Expr
+			if p.eat(TokColon) {
+				v = p.bindingElement()
 			} else {
-				var val Expr = &Ident{Name: prop.Key}
-				if p.cur.Kind == TokAssign {
-					p.advance()
-					def, err := p.parseAssign()
-					if err != nil {
-						return nil, err
-					}
-					val = &AssignPattern{Left: val, Right: def}
+				if t.Kind != TokIdent || key.Computed != nil {
+					p.unexpected(t)
 				}
-				prop.Value = val
-			}
-		}
-		op.Props = append(op.Props, prop)
-		if p.cur.Kind == TokComma {
-			p.advance()
-		} else {
-			break
-		}
-	}
-	if _, err := p.expect(TokRBrace); err != nil {
-		return nil, err
-	}
-	return op, nil
-}
-
-func (p *parser) parseFuncDecl(isAsync bool) (*FuncDecl, error) {
-	startPos := p.cur.Pos
-	p.advance() // function
-	isGen := false
-	if p.cur.Kind == TokStar {
-		isGen = true
-		p.advance()
-	}
-	nameTok, err := p.expect(TokIdent)
-	if err != nil {
-		return nil, err
-	}
-	params, patterns, defaults, rest, err := p.parseParamListFull()
-	if err != nil {
-		return nil, err
-	}
-	blk, err := p.parseBlock()
-	if err != nil {
-		return nil, err
-	}
-	return &FuncDecl{Name: nameTok.Lit, Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Async: isAsync, Generator: isGen, Body: blk.Body, Source: p.sliceSrc(startPos, p.prevEnd)}, nil
-}
-
-func (p *parser) parseClassDecl() (*ClassDecl, error) {
-	ce, err := p.parseClass(true)
-	if err != nil {
-		return nil, err
-	}
-	return &ClassDecl{
-		Name:        ce.Name,
-		SuperName:   ce.SuperName,
-		SuperExpr:   ce.SuperExpr,
-		Constructor: ce.Constructor,
-		Methods:     ce.Methods,
-		Fields:      ce.Fields,
-	}, nil
-}
-
-func (p *parser) parseClass(requireName bool) (*ClassExpr, error) {
-	p.advance() // class
-	cd := &ClassExpr{}
-	if p.cur.Kind == TokIdent {
-		cd.Name = p.advance().Lit
-	} else if requireName {
-		return nil, fmt.Errorf("line %d: expected class name", p.cur.Line)
-	}
-	if p.cur.Kind == TokExtends {
-		p.advance()
-		supExpr, err := p.parseMemberOnly()
-		if err != nil {
-			return nil, err
-		}
-		cd.SuperExpr = supExpr
-		if id, ok := supExpr.(*Ident); ok {
-			cd.SuperName = id.Name
-		}
-	}
-	if _, err := p.expect(TokLBrace); err != nil {
-		return nil, err
-	}
-	for p.cur.Kind != TokRBrace && p.cur.Kind != TokEOF {
-		if p.cur.Kind == TokSemicolon {
-			p.advance()
-			continue
-		}
-		isStatic := false
-		isAsync := false
-		isGen := false
-		kind := ""
-		if p.cur.Kind == TokIdent && p.cur.Lit == "static" && p.peek.Kind == TokLBrace {
-			p.advance() // static
-			blk, err := p.parseBlock()
-			if err != nil {
-				return nil, err
-			}
-			cd.Fields = append(cd.Fields, ClassField{Static: true, StaticBlock: blk.Body})
-			continue
-		}
-		if p.cur.Kind == TokIdent && p.cur.Lit == "static" && p.peek.Kind != TokLParen && p.peek.Kind != TokAssign && p.peek.Kind != TokSemicolon && p.peek.Kind != TokRBrace {
-			isStatic = true
-			p.advance()
-		}
-		if p.cur.Kind == TokIdent && p.cur.Lit == "async" && p.peek.Kind != TokLParen && p.peek.Kind != TokAssign && p.peek.Kind != TokSemicolon && p.peek.Kind != TokRBrace && !p.peek.NewlineBefore {
-			isAsync = true
-			p.advance()
-		}
-		if p.cur.Kind == TokStar {
-			isGen = true
-			p.advance()
-		}
-		if !isAsync && !isGen && p.cur.Kind == TokIdent && (p.cur.Lit == "get" || p.cur.Lit == "set") && p.peek.Kind != TokLParen && p.peek.Kind != TokAssign && p.peek.Kind != TokSemicolon && p.peek.Kind != TokRBrace {
-			kind = p.advance().Lit
-		}
-		var mname string
-		var computed Expr
-		if p.cur.Kind == TokLBracket {
-			p.advance()
-			ce, err := p.parseAssign()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := p.expect(TokRBracket); err != nil {
-				return nil, err
-			}
-			computed = ce
-		} else {
-			tok := p.advance()
-			if tok.Kind != TokIdent && tok.Lit == "" {
-				return nil, fmt.Errorf("line %d: expected method or field name", tok.Line)
-			}
-			mname = tok.Lit
-		}
-		if !isAsync && !isGen && kind == "" && p.cur.Kind != TokLParen {
-			var initExpr Expr
-			if p.cur.Kind == TokAssign {
-				p.advance()
-				var err error
-				initExpr, err = p.parseAssign()
-				if err != nil {
-					return nil, err
+				n := p.identName(t)
+				if p.fn.strict && (n == "eval" || n == "arguments") {
+					p.fail(t.Pos, "Unexpected eval or arguments in strict mode")
+				}
+				v = &Ident{Name: n, Pos: t.Pos}
+				if p.eat(TokAssign) {
+					v = &AssignPattern{Left: v, Right: p.assignIn()}
 				}
 			}
-			p.consumeSemi()
-			cd.Fields = append(cd.Fields, ClassField{
-				Name:     mname,
-				Computed: computed,
-				Init:     initExpr,
-				Static:   isStatic,
-			})
-			continue
+			op.Props = append(op.Props, ObjectPatternProp{Key: key, Value: v})
+			if !p.eat(TokComma) {
+				break
+			}
 		}
-		params, patterns, defaults, rest, err := p.parseParamListFull()
-		if err != nil {
-			return nil, err
-		}
-		blk, err := p.parseBlock()
-		if err != nil {
-			return nil, err
-		}
-		fn := &FuncExpr{Name: mname, Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Async: isAsync, Generator: isGen, Body: blk.Body}
-		if !isStatic && kind == "" && computed == nil && mname == "constructor" {
-			cd.Constructor = fn
-		} else {
-			cd.Methods = append(cd.Methods, ClassMethod{Name: mname, Computed: computed, Kind: kind, Static: isStatic, Fn: fn})
-		}
+		p.expect(TokRBrace)
+		return op
 	}
-	if _, err := p.expect(TokRBrace); err != nil {
-		return nil, err
-	}
-	return cd, nil
+	return p.bindingIdent()
 }
 
-func (p *parser) parseParamListFull() ([]string, []Expr, []Expr, bool, error) {
-	if _, err := p.expect(TokLParen); err != nil {
-		return nil, nil, nil, false, err
+func (p *parser) bindingElement() Expr {
+	t := p.bindingTarget()
+	if p.eat(TokAssign) {
+		return &AssignPattern{Left: t, Right: p.assignIn()}
 	}
-	var params []string
-	var patterns []Expr
-	var defaults []Expr
-	hasPatterns := false
-	hasDefaults := false
-	rest := false
-	for p.cur.Kind != TokRParen && p.cur.Kind != TokEOF {
-		if p.cur.Kind == TokSpread {
-			p.advance()
-			rest = true
-		}
-		var pname string
-		var pat Expr
-		if p.cur.Kind == TokLBracket || p.cur.Kind == TokLBrace {
-			var err error
-			pat, err = p.parseBindingPattern()
-			if err != nil {
-				return nil, nil, nil, false, err
-			}
-			pname = fmt.Sprintf("__p%d", len(params))
-			hasPatterns = true
-		} else {
-			tok, err := p.expect(TokIdent)
-			if err != nil {
-				return nil, nil, nil, false, err
-			}
-			pname = tok.Lit
-		}
-		params = append(params, pname)
-		patterns = append(patterns, pat)
-		var defExpr Expr
-		if p.cur.Kind == TokAssign {
-			p.advance()
-			var err error
-			defExpr, err = p.parseAssign()
-			if err != nil {
-				return nil, nil, nil, false, err
-			}
-			hasDefaults = true
-		}
-		defaults = append(defaults, defExpr)
-		if p.cur.Kind == TokComma {
-			p.advance()
-		} else {
-			break
-		}
-	}
-	if _, err := p.expect(TokRParen); err != nil {
-		return nil, nil, nil, false, err
-	}
-	if !hasPatterns {
-		patterns = nil
-	}
-	if !hasDefaults {
-		defaults = nil
-	}
-	return params, patterns, defaults, rest, nil
+	return t
 }
 
-func (p *parser) parseReturn() (*ReturnStmt, error) {
-	p.advance() // return
-	if p.cur.Kind == TokSemicolon || p.cur.Kind == TokRBrace || p.cur.Kind == TokEOF || p.cur.NewlineBefore {
-		p.consumeSemi()
-		return &ReturnStmt{}, nil
-	}
-	arg, err := p.parseExpr()
-	if err != nil {
-		return nil, err
-	}
-	p.consumeSemi()
-	return &ReturnStmt{Arg: arg}, nil
+// assignIn is assign with the in operator allowed.
+func (p *parser) assignIn() Expr {
+	noIn := p.noIn
+	p.noIn = false
+	e := p.assign()
+	p.checkCover()
+	p.noIn = noIn
+	return e
 }
 
-func (p *parser) parseIf() (*IfStmt, error) {
-	p.advance() // if
-	if _, err := p.expect(TokLParen); err != nil {
-		return nil, err
-	}
-	cond, err := p.parseExpr()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(TokRParen); err != nil {
-		return nil, err
-	}
-	thenS, err := p.parseStmt()
-	if err != nil {
-		return nil, err
-	}
-	var elseS Stmt
-	if p.cur.Kind == TokElse {
-		p.advance()
-		elseS, err = p.parseStmt()
-		if err != nil {
-			return nil, err
+func (p *parser) forStmt() Stmt {
+	p.next()
+	await := false
+	if p.word("await") {
+		if !p.fn.async {
+			p.unexpected(p.cur)
 		}
+		p.next()
+		await = true
 	}
-	return &IfStmt{Cond: cond, Then: thenS, Else: elseS}, nil
-}
-
-func (p *parser) parseWhile() (*WhileStmt, error) {
-	p.advance() // while
-	if _, err := p.expect(TokLParen); err != nil {
-		return nil, err
+	p.expect(TokLParen)
+	var init Stmt
+	kind := TokenKind(0)
+	start := p.cur
+	switch {
+	case p.is(TokVar):
+		kind = TokVar
+	case p.is(TokConst):
+		kind = TokConst
+	case p.letDecl():
+		kind = TokLet
+	case p.word("let") && p.peek().Kind == TokIdent:
+		kind = TokLet
 	}
-	cond, err := p.parseExpr()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(TokRParen); err != nil {
-		return nil, err
-	}
-	body, err := p.parseStmt()
-	if err != nil {
-		return nil, err
-	}
-	return &WhileStmt{Cond: cond, Body: body}, nil
-}
-
-func (p *parser) parseDoWhile() (*DoWhileStmt, error) {
-	p.advance() // do
-	body, err := p.parseStmt()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(TokWhile); err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(TokLParen); err != nil {
-		return nil, err
-	}
-	cond, err := p.parseExpr()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(TokRParen); err != nil {
-		return nil, err
-	}
-	p.consumeSemi()
-	return &DoWhileStmt{Body: body, Cond: cond}, nil
-}
-
-func (p *parser) parseFor() (Stmt, error) {
-	p.advance() // for
-	isAwait := false
-	if p.cur.Kind == TokIdent && p.cur.Lit == "await" {
-		isAwait = true
-		p.advance()
-	}
-	if _, err := p.expect(TokLParen); err != nil {
-		return nil, err
-	}
-
-	// Check for `for (let/var/const x of/in iter)` or destructuring `for (const [k, v] of iter)`
-	if p.cur.Kind == TokVar || p.cur.Kind == TokLet || p.cur.Kind == TokConst {
-		declKind := p.advance().Kind
-		var name string
-		var pat Expr
-		var err error
-		if p.cur.Kind == TokLBracket || p.cur.Kind == TokLBrace {
-			pat, err = p.parseBindingPattern()
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			nameTok, err := p.expect(TokIdent)
-			if err != nil {
-				return nil, err
-			}
-			name = nameTok.Lit
-		}
-		if p.cur.Kind == TokIn || (p.cur.Kind == TokIdent && p.cur.Lit == "of") {
-			isOf := p.cur.Lit == "of"
-			p.advance()
-			iter, err := p.parseExpr()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := p.expect(TokRParen); err != nil {
-				return nil, err
-			}
-			body, err := p.parseStmt()
-			if err != nil {
-				return nil, err
-			}
-			return &ForInOfStmt{IsOf: isOf, IsAwait: isAwait, IsDecl: true, Kind: declKind, Name: name, Pattern: pat, Iter: iter, Body: body}, nil
-		}
-		// Normal C-style for with var decl
-		var initExpr Expr
-		if p.cur.Kind == TokAssign {
-			p.advance()
-			initExpr, err = p.parseAssign()
-			if err != nil {
-				return nil, err
-			}
-		}
-		decls := &VarDeclList{Decls: []*VarDecl{{Kind: declKind, Name: name, Pattern: pat, Init: initExpr}}}
-		for p.cur.Kind == TokComma {
-			p.advance()
-			var d *VarDecl
-			if p.cur.Kind == TokLBracket || p.cur.Kind == TokLBrace {
-				dp, err := p.parseBindingPattern()
-				if err != nil {
-					return nil, err
+	inOf := func() bool { return p.is(TokIn) || p.word("of") }
+	if kind != 0 {
+		p.next()
+		p.noIn = true
+		pos := p.cur.Pos
+		d := p.declarator(kind, true)
+		p.noIn = false
+		if inOf() && (!await || !p.is(TokIn)) {
+			isOf := !p.is(TokIn)
+			if d.Init != nil {
+				_, simple := d.Target.(*Ident)
+				if isOf || kind != TokVar || p.fn.strict || !simple {
+					p.fail(pos, "%s loop variable declaration may not have an initializer.", map[bool]string{true: "for-of", false: "for-in"}[isOf])
 				}
-				var ie Expr
-				if p.cur.Kind == TokAssign {
-					p.advance()
-					ie, err = p.parseAssign()
-					if err != nil {
-						return nil, err
-					}
-				}
-				d = &VarDecl{Kind: declKind, Pattern: dp, Init: ie}
-			} else {
-				nt, err := p.expect(TokIdent)
-				if err != nil {
-					return nil, err
-				}
-				var ie Expr
-				if p.cur.Kind == TokAssign {
-					p.advance()
-					ie, err = p.parseAssign()
-					if err != nil {
-						return nil, err
-					}
-				}
-				d = &VarDecl{Kind: declKind, Name: nt.Lit, Init: ie}
 			}
-			decls.Decls = append(decls.Decls, d)
+			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Kind: kind, Target: d.Target, VarInit: d.Init}
+			return p.forInOf(f)
 		}
-		return p.finishFor(decls)
+		p.needInit(d, kind, pos)
+		l := &VarDeclList{Kind: kind, Decls: []*VarDecl{d}}
+		for p.eat(TokComma) {
+			p.noIn = true
+			l.Decls = append(l.Decls, p.declarator(kind, false))
+			p.noIn = false
+		}
+		init = l
+	} else if !p.is(TokSemicolon) {
+		p.noIn = true
+		cover := p.cover
+		p.cover = -1
+		e := p.unaryOrPattern()
+		if inOf() && (!await || !p.is(TokIn)) {
+			isOf := !p.is(TokIn)
+			if isOf && !await && start.Lit == "async" && start.Kind == TokIdent && !start.Escaped {
+				if id, ok := e.(*Ident); ok && id.Name == "async" && !id.Paren {
+					p.fail(start.Pos, "The left-hand side of a for-of loop may not be 'async'.")
+				}
+			}
+			if isOf && start.Kind == TokIdent && start.Lit == "let" {
+				p.fail(start.Pos, "The left-hand side of a for-of loop may not start with 'let'.")
+			}
+			p.noIn = false
+			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Target: p.target(e, start.Pos, "Invalid left-hand side in for-loop")}
+			p.cover = cover
+			return p.forInOf(f)
+		}
+		e = p.exprFrom(e)
+		p.noIn = false
+		p.checkCover()
+		p.cover = cover
+		init = &ExprStmt{Expr: e}
 	}
-
-	var initS Stmt
-	if p.cur.Kind != TokSemicolon {
-		// Handle `for (x of iter)` / `for (x in obj)` without declaration
-		if p.cur.Kind == TokIdent && (p.peek.Kind == TokIn || (p.peek.Kind == TokIdent && p.peek.Lit == "of")) {
-			name := p.advance().Lit
-			isOf := p.advance().Lit == "of"
-			iter, err := p.parseExpr()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := p.expect(TokRParen); err != nil {
-				return nil, err
-			}
-			body, err := p.parseStmt()
-			if err != nil {
-				return nil, err
-			}
-			return &ForInOfStmt{IsOf: isOf, IsAwait: isAwait, IsDecl: false, Name: name, Iter: iter, Body: body}, nil
-		}
-		e, err := p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-		if p.cur.Kind == TokIn || (p.cur.Kind == TokIdent && p.cur.Lit == "of") {
-			isOf := p.advance().Lit == "of"
-			iter, err := p.parseExpr()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := p.expect(TokRParen); err != nil {
-				return nil, err
-			}
-			body, err := p.parseStmt()
-			if err != nil {
-				return nil, err
-			}
-			if id, ok := e.(*Ident); ok {
-				return &ForInOfStmt{IsOf: isOf, IsAwait: isAwait, IsDecl: false, Name: id.Name, Iter: iter, Body: body}, nil
-			}
-			pat, err := exprToPattern(e)
-			if err != nil {
-				return nil, err
-			}
-			return &ForInOfStmt{IsOf: isOf, IsAwait: isAwait, IsDecl: false, Pattern: pat, Iter: iter, Body: body}, nil
-		}
-		initS = &ExprStmt{Expr: e}
+	if await {
+		p.unexpected(p.cur)
 	}
-	return p.finishFor(initS)
+	p.expect(TokSemicolon)
+	f := &ForStmt{Init: init}
+	if !p.is(TokSemicolon) {
+		f.Cond = p.expr()
+	}
+	p.expect(TokSemicolon)
+	if !p.is(TokRParen) {
+		f.Post = p.expr()
+	}
+	p.expect(TokRParen)
+	f.Body = p.loopBody()
+	return f
 }
 
-func (p *parser) finishFor(initS Stmt) (*ForStmt, error) {
-	if _, err := p.expect(TokSemicolon); err != nil {
-		return nil, err
+func (p *parser) forInOf(f *ForInOfStmt) Stmt {
+	p.next()
+	f.Pos = p.cur.Pos
+	if f.IsOf {
+		f.Iter = p.assign()
+		p.checkCover()
+	} else {
+		f.Iter = p.expr()
 	}
-	var cond Expr
-	if p.cur.Kind != TokSemicolon {
-		var err error
-		cond, err = p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-	}
-	if _, err := p.expect(TokSemicolon); err != nil {
-		return nil, err
-	}
-	var post Expr
-	if p.cur.Kind != TokRParen {
-		var err error
-		post, err = p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-	}
-	if _, err := p.expect(TokRParen); err != nil {
-		return nil, err
-	}
-	body, err := p.parseStmt()
-	if err != nil {
-		return nil, err
-	}
-	return &ForStmt{Init: initS, Cond: cond, Post: post, Body: body}, nil
+	f.End = p.prevEnd
+	p.expect(TokRParen)
+	f.Body = p.loopBody()
+	return f
 }
 
-func (p *parser) parseSwitch() (*SwitchStmt, error) {
-	p.advance() // switch
-	if _, err := p.expect(TokLParen); err != nil {
-		return nil, err
-	}
-	disc, err := p.parseExpr()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(TokRParen); err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(TokLBrace); err != nil {
-		return nil, err
-	}
-	sw := &SwitchStmt{Discriminant: disc}
-	for p.cur.Kind != TokRBrace && p.cur.Kind != TokEOF {
+func (p *parser) switchStmt() Stmt {
+	p.next()
+	s := &SwitchStmt{Discriminant: p.paren()}
+	p.expect(TokLBrace)
+	p.fn.switches++
+	def := false
+	for !p.eat(TokRBrace) {
 		var c SwitchCase
-		if p.cur.Kind == TokCase {
-			p.advance()
-			c.Test, err = p.parseExpr()
-			if err != nil {
-				return nil, err
+		if p.is(TokDefault) {
+			if def {
+				p.fail(p.cur.Pos, "More than one default clause in switch statement")
 			}
-			if _, err := p.expect(TokColon); err != nil {
-				return nil, err
-			}
-		} else if p.cur.Kind == TokDefault {
-			p.advance()
-			if _, err := p.expect(TokColon); err != nil {
-				return nil, err
-			}
+			def = true
+			p.next()
 		} else {
-			return nil, fmt.Errorf("line %d: expected case or default", p.cur.Line)
+			p.expect(TokCase)
+			c.Test = p.expr()
 		}
-		for p.cur.Kind != TokCase && p.cur.Kind != TokDefault && p.cur.Kind != TokRBrace && p.cur.Kind != TokEOF {
-			s, err := p.parseStmt()
-			if err != nil {
-				return nil, err
-			}
-			if s != nil {
-				c.Body = append(c.Body, s)
+		p.expect(TokColon)
+		for !p.is(TokCase) && !p.is(TokDefault) && !p.is(TokRBrace) {
+			if st := p.stmt(true); st != nil {
+				c.Body = append(c.Body, st)
 			}
 		}
-		sw.Cases = append(sw.Cases, c)
+		s.Cases = append(s.Cases, c)
 	}
-	if _, err := p.expect(TokRBrace); err != nil {
-		return nil, err
-	}
-	return sw, nil
+	p.fn.switches--
+	return s
 }
 
-func (p *parser) parseTry() (*TryStmt, error) {
-	p.advance() // try
-	tryBlk, err := p.parseBlock()
-	if err != nil {
-		return nil, err
+func (p *parser) tryStmt() Stmt {
+	p.next()
+	s := &TryStmt{Try: p.block()}
+	if p.eat(TokCatch) {
+		s.HasCatch = true
+		if p.eat(TokLParen) {
+			s.Param = p.bindingTarget()
+			p.expect(TokRParen)
+		}
+		s.Catch = p.block()
 	}
-	ts := &TryStmt{Try: tryBlk.Body}
-	if p.cur.Kind == TokCatch {
-		p.advance()
-		ts.HasCatch = true
-		if p.cur.Kind == TokLParen {
-			p.advance()
-			id, err := p.expect(TokIdent)
-			if err != nil {
-				return nil, err
+	if p.eat(TokFinally) {
+		s.Finally = p.block()
+	}
+	if !s.HasCatch && s.Finally == nil {
+		p.fail(p.cur.Pos, "Missing catch or finally after try")
+	}
+	return s
+}
+
+// --- Functions ---
+
+func (p *parser) funcDecl(async bool) *FuncDecl {
+	pos := p.cur.Pos
+	if async {
+		p.next()
+	}
+	p.expect(TokFunction)
+	gen := p.eat(TokStar)
+	id := p.bindingIdent()
+	f := p.function(FuncNormal, async, gen, pos)
+	f.Name = id.Name
+	return &FuncDecl{Name: id.Name, Fn: f, Id: id}
+}
+
+func (p *parser) funcExpr() Expr {
+	pos := p.cur.Pos
+	async := p.word("async")
+	if async {
+		p.next()
+	}
+	p.expect(TokFunction)
+	gen := p.eat(TokStar)
+	name := ""
+	namePos := p.cur.Pos
+	if p.is(TokIdent) {
+		up := p.fn
+		p.fn = &fnState{up: up, strict: up.strict, async: async, generator: gen, isFn: true}
+		name = p.bindingIdent().Name
+		p.fn = up
+	}
+	f := p.function(FuncNormal, async, gen, pos)
+	f.Name = name
+	if name != "" {
+		f.SelfName = &Var{Name: name, Kind: VarFnName}
+		if f.Strict && (name == "eval" || name == "arguments" || strictReserved[name]) {
+			p.fail(namePos, "Unexpected eval or arguments in strict mode")
+		}
+	}
+	return &FuncExpr{Fn: f}
+}
+
+// function parses parameters and body.
+func (p *parser) function(kind FuncKind, async, gen bool, pos int) *Func {
+	f := &Func{Kind: kind, Async: async, Generator: gen, Pos: pos}
+	up := p.fn
+	st := &fnState{up: up, strict: up.strict, async: async, generator: gen, isFn: true}
+	if kind != FuncNormal {
+		st.superProp = true
+		st.superCall = kind == FuncDerivedCtor
+	}
+	p.fn = st
+	noIn, cover := p.noIn, p.cover
+	p.noIn, p.cover = false, -1
+	p.expect(TokLParen)
+	st.params = true
+	for !p.is(TokRParen) {
+		if p.eat(TokSpread) {
+			f.Params = append(f.Params, &RestElement{Arg: p.bindingTarget()})
+			if !p.is(TokRParen) {
+				p.fail(p.cur.Pos, "Rest parameter must be last formal parameter")
 			}
-			ts.CatchParam = id.Lit
-			if _, err := p.expect(TokRParen); err != nil {
-				return nil, err
+			break
+		}
+		f.Params = append(f.Params, p.bindingElement())
+		if !p.is(TokRParen) {
+			if !p.is(TokComma) {
+				p.fail(p.cur.Pos, "missing ) after formal parameters")
+			}
+			p.next()
+		}
+	}
+	p.expect(TokRParen)
+	st.params = false
+	if kind == FuncGetter && len(f.Params) != 0 {
+		p.fail(pos, "Getter must not have any formal parameters.")
+	}
+	if kind == FuncSetter {
+		if len(f.Params) != 1 {
+			p.fail(pos, "Setter must have exactly one formal parameter.")
+		}
+		if _, ok := f.Params[0].(*RestElement); ok {
+			p.fail(pos, "Setter function argument must not be a rest parameter")
+		}
+	}
+	p.funcBody(f)
+	p.fn = up
+	p.noIn, p.cover = noIn, cover
+	return f
+}
+
+// funcBody parses { ... } for f in the current fnState.
+func (p *parser) funcBody(f *Func) {
+	pos := p.cur.Pos
+	outer := p.fn.strict
+	p.expect(TokLBrace)
+	f.Body = p.body(TokRBrace)
+	f.End = p.cur.End
+	f.Strict = p.fn.strict
+	p.fn.strict = outer // the token after } is not in the function
+	p.next()
+	p.finishFunc(f, f.Strict && !outer, pos)
+}
+
+func (p *parser) finishFunc(f *Func, useStrict bool, pos int) {
+	f.Source = p.src[f.Pos:f.End]
+	f.Simple = true
+	counting := true
+	for _, a := range f.Params {
+		switch a.(type) {
+		case *Ident:
+		case *AssignPattern:
+			f.Simple, counting = false, false
+		case *RestElement:
+			f.Simple, counting = false, false
+		default:
+			f.Simple = false
+		}
+		if counting {
+			f.Length++
+		}
+	}
+	if useStrict && !f.Simple {
+		p.fail(pos, "Illegal 'use strict' directive in function with non-simple parameter list")
+	}
+	seen := map[string]bool{}
+	for _, a := range f.Params {
+		boundNames(a, func(id *Ident) {
+			if f.Strict && (id.Name == "eval" || id.Name == "arguments") {
+				p.fail(id.Pos, "Unexpected eval or arguments in strict mode")
+			}
+			if f.Strict && strictReserved[id.Name] {
+				p.fail(id.Pos, "Unexpected strict mode reserved word")
+			}
+			if seen[id.Name] && (f.Strict || !f.Simple || f.Arrow || f.Kind != FuncNormal) {
+				p.fail(id.Pos, "Duplicate parameter name not allowed in this context")
+			}
+			seen[id.Name] = true
+		})
+	}
+}
+
+// boundNames calls fn for every identifier a pattern binds.
+func boundNames(e Expr, fn func(*Ident)) {
+	switch e := e.(type) {
+	case *Ident:
+		fn(e)
+	case *AssignPattern:
+		boundNames(e.Left, fn)
+	case *RestElement:
+		boundNames(e.Arg, fn)
+	case *ArrayPattern:
+		for _, x := range e.Elements {
+			if x != nil {
+				boundNames(x, fn)
 			}
 		}
-		cb, err := p.parseBlock()
-		if err != nil {
-			return nil, err
+		if e.Rest != nil {
+			boundNames(e.Rest, fn)
 		}
-		ts.Catch = cb.Body
-	}
-	if p.cur.Kind == TokFinally {
-		p.advance()
-		fb, err := p.parseBlock()
-		if err != nil {
-			return nil, err
+	case *ObjectPattern:
+		for _, x := range e.Props {
+			boundNames(x.Value, fn)
 		}
-		ts.Finally = fb.Body
+		if e.Rest != nil {
+			boundNames(e.Rest, fn)
+		}
 	}
-	return ts, nil
+}
+
+func (p *parser) arrow(items []Expr, async bool, pos int) Expr {
+	if p.cur.NewlineBefore {
+		p.unexpected(p.cur)
+	}
+	p.next()
+	f := &Func{Arrow: true, Async: async, Pos: pos}
+	for i, it := range items {
+		if s, ok := it.(*SpreadExpr); ok {
+			if i != len(items)-1 {
+				p.fail(pos, "Rest parameter must be last formal parameter")
+			}
+			f.Params = append(f.Params, &RestElement{Arg: p.binding(s.Arg, pos)})
+			continue
+		}
+		f.Params = append(f.Params, p.binding(it, pos))
+	}
+	up := p.fn
+	p.fn = &fnState{up: up, strict: up.strict, async: async, isFn: true, arrow: true, superProp: up.superProp, superCall: up.superCall, noArgs: up.noArgs}
+	if up.up == nil && !up.isFn {
+		p.fn.isFn = true
+	}
+	noIn, cover := p.noIn, p.cover
+	p.cover = -1
+	if p.is(TokLBrace) {
+		p.noIn = false
+		p.funcBody(f)
+	} else {
+		e := p.assign()
+		p.checkCover()
+		f.Body = []Stmt{&ReturnStmt{Arg: e, Pos: f.Pos}}
+		f.End = p.prevEnd
+		f.Strict = p.fn.strict
+		p.finishFunc(f, false, pos)
+	}
+	p.fn = up
+	p.noIn, p.cover = noIn, cover
+	return &FuncExpr{Fn: f}
+}
+
+// binding converts a parsed expression to a binding pattern (no member
+// expressions, nothing parenthesized).
+func (p *parser) binding(e Expr, pos int) Expr {
+	e = p.target(e, pos, "Invalid destructuring assignment target")
+	var check func(Expr)
+	check = func(e Expr) {
+		switch e := e.(type) {
+		case nil:
+		case *Ident:
+			if e.Paren {
+				p.fail(e.Pos, "Invalid destructuring assignment target")
+			}
+			if (e.Name == "await" && p.fn.async) || (e.Name == "yield" && p.fn.generator) {
+				p.fail(e.Pos, "Unexpected reserved word")
+			}
+		case *AssignPattern:
+			check(e.Left)
+		case *ArrayPattern:
+			for _, x := range e.Elements {
+				check(x)
+			}
+			check(e.Rest)
+		case *ObjectPattern:
+			for _, x := range e.Props {
+				check(x.Value)
+			}
+			check(e.Rest)
+		default:
+			p.fail(pos, "Invalid destructuring assignment target")
+		}
+	}
+	check(e)
+	return e
+}
+
+// target converts an expression to an assignment target.
+func (p *parser) target(e Expr, pos int, msg string) Expr {
+	switch e := e.(type) {
+	case *Ident:
+		if p.fn.strict && (e.Name == "eval" || e.Name == "arguments") {
+			p.fail(e.Pos, "Unexpected eval or arguments in strict mode")
+		}
+		return e
+	case *MemberExpr:
+		return e
+	case *CallExpr:
+		if !p.fn.strict && !e.Eval || !p.fn.strict {
+			if msg != "Invalid destructuring assignment target" {
+				return e // a ReferenceError when it runs
+			}
+		}
+	case *AssignPattern, *ArrayPattern, *ObjectPattern:
+		return e
+	case *AssignExpr:
+		if e.Op == TokAssign && !e.paren {
+			return &AssignPattern{Left: p.elemTarget(e.Left, pos), Right: e.Right}
+		}
+	case *ArrayLit:
+		if e.Paren {
+			break
+		}
+		ap := &ArrayPattern{}
+		for i, x := range e.Elements {
+			if s, ok := x.(*SpreadExpr); ok {
+				if i != len(e.Elements)-1 || e.comma {
+					p.fail(e.Pos, "Rest element must be last element")
+				}
+				if _, ok := s.Arg.(*AssignExpr); ok {
+					p.fail(e.Pos, "Invalid destructuring assignment target")
+				}
+				ap.Rest = p.elemTarget(s.Arg, e.Pos)
+				break
+			}
+			if x == nil {
+				ap.Elements = append(ap.Elements, nil)
+				continue
+			}
+			ap.Elements = append(ap.Elements, p.elemTarget(x, e.Pos))
+		}
+		return ap
+	case *ObjectLit:
+		if e.Paren {
+			break
+		}
+		op := &ObjectPattern{Pos: e.Pos}
+		for i, x := range e.Props {
+			switch x.Kind {
+			case "spread":
+				if i != len(e.Props)-1 {
+					p.fail(e.Pos, "Rest element must be last element")
+				}
+				op.Rest = p.elemTarget(x.Value, e.Pos)
+				switch op.Rest.(type) {
+				case *Ident, *MemberExpr:
+				default:
+					p.fail(e.Pos, "`...` must be followed by an assignable reference in assignment contexts")
+				}
+			case "", "proto":
+				op.Props = append(op.Props, ObjectPatternProp{Key: x.Key, Value: p.elemTarget(x.Value, e.Pos)})
+			default:
+				p.fail(e.Pos, "Invalid destructuring assignment target")
+			}
+		}
+		return op
+	}
+	p.fail(pos, "%s", msg)
+	return nil
+}
+
+func (p *parser) elemTarget(e Expr, pos int) Expr {
+	return p.target(e, pos, "Invalid destructuring assignment target")
+}
+
+// --- Classes ---
+
+func (p *parser) class(decl bool) *ClassExpr {
+	c := &ClassExpr{Pos: p.cur.Pos}
+	p.next()
+	strict := p.fn.strict
+	p.fn.strict = true
+	if p.is(TokIdent) {
+		c.Name = p.bindingIdent().Name
+	} else if decl {
+		p.unexpected(p.cur)
+	}
+	if p.eat(TokExtends) {
+		c.Super = p.leftHandSide()
+		p.checkCover()
+	}
+	p.expect(TokLBrace)
+	private := map[string]string{}
+	declare := func(t Token, kind string, static bool) {
+		if t.Lit == "#constructor" {
+			p.fail(t.Pos, "Classes may not have a private field named '#constructor'")
+		}
+		k := kind
+		if static {
+			k += " static"
+		}
+		old, ok := private[t.Lit]
+		if ok && !((old == "get" && k == "set") || (old == "set" && k == "get") || (old == "get static" && k == "set static") || (old == "set static" && k == "get static")) {
+			p.fail(t.Pos, "Identifier '%s' has already been declared", t.Lit)
+		}
+		if ok {
+			k = "both"
+		} else {
+			c.Private = append(c.Private, &Var{Name: t.Lit, Kind: VarPrivate})
+		}
+		private[t.Lit] = k
+	}
+	for !p.is(TokRBrace) {
+		if p.eat(TokSemicolon) {
+			continue
+		}
+		m := ClassMember{Kind: "method"}
+		start := p.cur
+		endName := func(k TokenKind) bool {
+			return k == TokLParen || k == TokAssign || k == TokSemicolon || k == TokRBrace
+		}
+		if p.word("static") && !endName(p.peek().Kind) {
+			p.next()
+			m.Static = true
+			if p.is(TokLBrace) {
+				f := &Func{Kind: FuncFieldInit, Pos: start.Pos, Strict: true, Simple: true}
+				up := p.fn
+				p.fn = &fnState{up: up, strict: true, superProp: true, noArgs: true}
+				p.next()
+				for !p.is(TokRBrace) {
+					if s := p.stmt(true); s != nil {
+						f.Body = append(f.Body, s)
+					}
+				}
+				p.fn = up
+				f.End = p.cur.End
+				p.next()
+				m.Kind, m.Fn = "static-block", f
+				c.Members = append(c.Members, m)
+				continue
+			}
+		}
+		pos := p.cur.Pos
+		async, gen := false, false
+		if p.word("async") {
+			if n := p.peek(); !endName(n.Kind) && !n.NewlineBefore {
+				p.next()
+				async = true
+			}
+		}
+		if p.eat(TokStar) {
+			gen = true
+		}
+		if !async && !gen && (p.word("get") || p.word("set")) {
+			if n := p.peek(); !endName(n.Kind) && n.Kind != TokStar {
+				m.Kind = p.next().Lit
+			}
+		}
+		if !async && !gen && p.word("accessor") {
+			if n := p.peek(); !endName(n.Kind) && !n.NewlineBefore && (n.Kind == TokIdent || n.Kind == TokPrivate || n.Kind == TokString || n.Kind == TokLBracket) {
+				p.next()
+				m.Kind = "accessor"
+			}
+		}
+		nameTok := p.cur
+		m.Key = p.propKey(true)
+		plain := m.Key.Computed == nil && m.Key.Private == nil
+		if p.is(TokLParen) && m.Kind != "accessor" {
+			kind := FuncMethod
+			switch m.Kind {
+			case "get":
+				kind = FuncGetter
+			case "set":
+				kind = FuncSetter
+			}
+			ctor := plain && !m.Static && m.Key.Name == "constructor"
+			if ctor {
+				if m.Kind != "method" || async || gen {
+					p.fail(nameTok.Pos, "Class constructor may not be a%s", map[bool]string{true: " generator", false: "n accessor"}[gen])
+				}
+				if c.Ctor != nil {
+					p.fail(nameTok.Pos, "A class may only have one constructor")
+				}
+				kind = FuncCtor
+				if c.Super != nil {
+					kind = FuncDerivedCtor
+				}
+			}
+			if plain && m.Static && m.Key.Name == "prototype" {
+				p.fail(nameTok.Pos, "Classes may not have a static property named 'prototype'")
+			}
+			m.Fn = p.function(kind, async, gen, pos)
+			m.Fn.Name = m.Key.Name
+			if m.Key.Private != nil {
+				m.Fn.Name = m.Key.Private.Name
+				declare(nameTok, m.Kind, m.Static)
+			}
+			if ctor {
+				c.Ctor = m.Fn
+				c.Ctor.Name = c.Name
+				continue
+			}
+		} else {
+			if async || gen || m.Kind == "get" || m.Kind == "set" {
+				p.unexpected(p.cur)
+			}
+			if m.Kind != "accessor" {
+				m.Kind = "field"
+			}
+			if plain && (m.Key.Name == "constructor" || (m.Static && m.Key.Name == "prototype")) {
+				p.fail(nameTok.Pos, "Classes may not have a field named '%s'", m.Key.Name)
+			}
+			if m.Key.Private != nil {
+				declare(nameTok, "field", m.Static)
+			}
+			if p.eat(TokAssign) {
+				up := p.fn
+				p.fn = &fnState{up: up, strict: true, superProp: true, noArgs: true, isFn: true}
+				m.Init = p.assignIn()
+				p.fn = up
+			}
+			p.semi()
+		}
+		c.Members = append(c.Members, m)
+	}
+	c.End = p.cur.End
+	p.fn.strict = strict
+	p.next()
+	c.Source = p.src[c.Pos:c.End]
+	return c
+}
+
+// propKey parses a property name. Private names are allowed in classes.
+func (p *parser) propKey(class bool) PropKey {
+	t := p.cur
+	k := PropKey{Pos: t.Pos}
+	switch {
+	case t.Kind == TokLBracket:
+		p.next()
+		k.Computed = p.assignIn()
+		p.expect(TokRBracket)
+		return k
+	case t.Kind == TokString:
+		p.checkOctal(t)
+		k.Name = t.Lit
+	case t.Kind == TokNumber:
+		p.checkOctal(t)
+		k.Name = numName(t.Num)
+	case t.Kind == TokBigInt:
+		k.Name = bigName(t.Lit)
+	case t.Kind == TokPrivate && class:
+		k.Private = &Ident{Name: t.Lit, Pos: t.Pos}
+	case t.Kind == TokIdent || t.Kind >= TokVar:
+		k.Name = t.Lit
+	default:
+		p.unexpected(t)
+	}
+	p.next()
+	return k
 }
 
 // --- Expressions ---
 
-func (p *parser) parseExpr() (Expr, error) {
-	first, err := p.parseAssign()
-	if err != nil {
-		return nil, err
-	}
-	if p.cur.Kind != TokComma {
-		return first, nil
-	}
-	exprs := []Expr{first}
-	for p.cur.Kind == TokComma {
-		p.advance()
-		next, err := p.parseAssign()
-		if err != nil {
-			return nil, err
-		}
-		exprs = append(exprs, next)
-	}
-	return &SeqExpr{Exprs: exprs}, nil
+func (p *parser) expr() Expr {
+	e := p.exprFrom(p.assign())
+	p.checkCover()
+	return e
 }
 
-func (p *parser) parseAssign() (Expr, error) {
-	// yield / yield* expression
-	if p.cur.Kind == TokIdent && p.cur.Lit == "yield" &&
-		p.peek.Kind != TokColon && p.peek.Kind != TokDot && p.peek.Kind != TokLParen && p.peek.Kind != TokAssign {
-		p.advance()
-		if p.cur.Kind == TokSemicolon || p.cur.Kind == TokRBrace || p.cur.Kind == TokRParen || p.cur.Kind == TokRBracket || p.cur.Kind == TokComma || p.cur.Kind == TokEOF || p.cur.NewlineBefore {
-			return &YieldExpr{}, nil
-		}
-		delegate := false
-		if p.cur.Kind == TokStar {
-			delegate = true
-			p.advance()
-		}
-		arg, err := p.parseAssign()
-		if err != nil {
-			return nil, err
-		}
-		return &YieldExpr{Delegate: delegate, Arg: arg}, nil
+func (p *parser) exprFrom(e Expr) Expr {
+	if !p.is(TokComma) {
+		return e
 	}
-	// async arrow: `async x => ...` or `async (...) => ...`
-	if p.cur.Kind == TokIdent && p.cur.Lit == "async" && !p.peek.NewlineBefore {
-		if p.peek.Kind == TokIdent {
-			// `async x => ...`: an identifier right after `async` on the same
-			// line can only start a single-parameter async arrow.
-			startPos := p.cur.Pos
-			p.advance() // async
-			param := p.advance().Lit
-			if p.cur.Kind != TokArrow || p.cur.NewlineBefore {
-				return nil, fmt.Errorf("line %d: unexpected token %q after async %s", p.cur.Line, p.cur.Lit, param)
+	s := &SeqExpr{Exprs: []Expr{e}}
+	for p.eat(TokComma) {
+		s.Exprs = append(s.Exprs, p.assign())
+	}
+	return s
+}
+
+func isAssignOp(k TokenKind) bool { return k >= TokAssign && k <= TokNullishAssign }
+
+// unaryOrPattern parses the head of a for statement: an expression that may
+// turn out to be a target.
+func (p *parser) unaryOrPattern() Expr { return p.assign() }
+
+func (p *parser) assign() Expr {
+	p.enter()
+	defer func() { p.depth-- }()
+	t := p.cur
+	if t.Kind == TokIdent {
+		if p.fn.generator && t.Lit == "yield" && !t.Escaped {
+			return p.yield()
+		}
+		if t.Lit == "async" && !t.Escaped {
+			if n := p.peek(); n.Kind == TokIdent && !n.NewlineBefore {
+				p.next()
+				id := &Ident{Name: p.cur.Lit, Pos: p.cur.Pos}
+				if id.Name == "await" {
+					p.unexpected(p.cur)
+				}
+				p.next()
+				if !p.is(TokArrow) {
+					p.unexpected(p.cur)
+				}
+				return p.arrow([]Expr{id}, true, t.Pos)
 			}
-			p.advance() // =>
-			fn, err := p.parseArrowBody([]string{param}, nil, nil, false)
-			if err != nil {
-				return nil, err
-			}
-			fn.Async = true
-			fn.Source = p.sliceSrc(startPos, p.prevEnd)
-			return fn, nil
-		} else if p.peek.Kind == TokLParen {
-			p.advance() // async
-			fn, err := p.parseParenOrArrow()
-			if err != nil {
-				return nil, err
-			}
-			if fe, ok := fn.(*FuncExpr); ok {
-				fe.Async = true
-			}
-			return fn, nil
 		}
 	}
-	// Single-param arrow: `x => ...`
-	if p.cur.Kind == TokIdent && p.peek.Kind == TokArrow {
-		startPos := p.cur.Pos
-		param := p.advance().Lit
-		p.advance() // =>
-		fn, err := p.parseArrowBody([]string{param}, nil, nil, false)
-		if err == nil && fn != nil {
-			fn.Source = p.sliceSrc(startPos, p.prevEnd)
+	saved := p.cover
+	p.cover = -1
+	left := p.cond()
+	if p.is(TokArrow) {
+		if id, ok := left.(*Ident); ok && !id.Paren {
+			p.identName(t)
+			p.cover = saved
+			return p.arrow([]Expr{id}, false, t.Pos)
 		}
-		return fn, err
-	}
-	left, err := p.parseCond()
-	if err != nil {
-		return nil, err
+		p.fail(p.cur.Pos, "Malformed arrow function parameter list")
 	}
 	if isAssignOp(p.cur.Kind) {
-		op := p.advance().Kind
-		right, err := p.parseAssign()
-		if err != nil {
-			return nil, err
-		}
+		op := p.cur.Kind
 		if op == TokAssign {
 			switch left.(type) {
 			case *ArrayLit, *ObjectLit:
-				pat, err := exprToPattern(left)
-				if err != nil {
-					return nil, err
+				p.cover = -1
+			}
+			left = p.target(left, t.Pos, "Invalid left-hand side in assignment")
+			if _, ok := left.(*AssignPattern); ok {
+				p.fail(t.Pos, "Invalid left-hand side in assignment")
+			}
+		} else {
+			switch left.(type) {
+			case *Ident, *MemberExpr, *CallExpr:
+				left = p.target(left, t.Pos, "Invalid left-hand side in assignment")
+				if _, ok := left.(*CallExpr); ok && op >= TokLogAndAssign {
+					p.fail(t.Pos, "Invalid left-hand side in assignment")
 				}
-				left = pat
+			default:
+				p.fail(t.Pos, "Invalid left-hand side in assignment")
 			}
 		}
-		return &AssignExpr{Op: op, Left: left, Right: right}, nil
+		p.next()
+		if p.cover < 0 {
+			p.cover = saved
+		}
+		right := p.assign()
+		return &AssignExpr{Op: op, Left: left, Right: right}
 	}
-	return left, nil
+	if p.cover < 0 {
+		p.cover = saved
+	}
+	return left
 }
 
-func (p *parser) parseArrowBody(params []string, patterns []Expr, defaults []Expr, rest bool) (*FuncExpr, error) {
-	if p.cur.Kind == TokLBrace {
-		blk, err := p.parseBlock()
-		if err != nil {
-			return nil, err
-		}
-		return &FuncExpr{Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Body: blk.Body, Arrow: true}, nil
+func (p *parser) yield() Expr {
+	y := &YieldExpr{Pos: p.cur.Pos}
+	if p.fn.params {
+		p.fail(p.cur.Pos, "Yield expression not allowed in formal parameter")
 	}
-	e, err := p.parseAssign()
-	if err != nil {
-		return nil, err
+	p.next()
+	if p.cur.NewlineBefore {
+		return y
 	}
-	return &FuncExpr{Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Body: []Stmt{&ReturnStmt{Arg: e}}, Arrow: true}, nil
+	switch p.cur.Kind {
+	case TokSemicolon, TokRBrace, TokRParen, TokRBracket, TokColon, TokComma, TokEOF, TokIn:
+		return y
+	case TokStar:
+		p.next()
+		y.Delegate = true
+	}
+	y.Pos = p.cur.Pos
+	y.Arg = p.assign()
+	y.End = p.prevEnd
+	return y
 }
 
-func isAssignOp(k TokenKind) bool {
-	return k >= TokAssign && k <= TokNullishAssign
-}
-
-func (p *parser) parseCond() (Expr, error) {
-	cond, err := p.parseBinary(1)
-	if err != nil {
-		return nil, err
+func (p *parser) cond() Expr {
+	c := p.binary(1)
+	if !p.is(TokQuestion) {
+		return c
 	}
-	if p.cur.Kind == TokQuestion {
-		p.advance()
-		thenE, err := p.parseAssign()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := p.expect(TokColon); err != nil {
-			return nil, err
-		}
-		elseE, err := p.parseAssign()
-		if err != nil {
-			return nil, err
-		}
-		return &CondExpr{Cond: cond, Then: thenE, Else: elseE}, nil
-	}
-	return cond, nil
+	p.next()
+	then := p.assignIn()
+	p.expect(TokColon)
+	return &CondExpr{Cond: c, Then: then, Else: p.assign()}
 }
 
 func binaryPrec(k TokenKind) int {
@@ -1129,770 +1424,632 @@ func binaryPrec(k TokenKind) int {
 		return 11
 	case TokStarStar:
 		return 12
-	default:
-		return 0
 	}
+	return 0
 }
 
-func (p *parser) parseBinary(minPrec int) (Expr, error) {
-	left, err := p.parseUnary()
-	if err != nil {
-		return nil, err
+func (p *parser) binary(min int) Expr {
+	var left Expr
+	pos := p.cur.Pos
+	if p.is(TokPrivate) {
+		t := p.next()
+		if !p.is(TokIn) || min > 8 || p.noIn {
+			p.unexpected(t)
+		}
+		p.next()
+		rpos := p.cur.Pos
+		left = &BinaryExpr{Op: TokIn, Left: &Ident{Name: t.Lit, Pos: t.Pos}, Right: p.binary(9), Pos: rpos, End: p.prevEnd}
+	} else {
+		left = p.unary()
 	}
 	for {
-		prec := binaryPrec(p.cur.Kind)
-		if prec < minPrec {
-			break
+		op := p.cur.Kind
+		prec := binaryPrec(op)
+		if prec < min || prec == 0 || (op == TokIn && p.noIn) {
+			return left
 		}
-		op := p.advance().Kind
-		nextMin := prec + 1
+		if p.cur.Escaped {
+			p.unexpected(p.cur)
+		}
 		if op == TokStarStar {
-			nextMin = prec // right-associative
+			if u, ok := left.(*UnaryExpr); ok && p.src[pos] != '(' {
+				_ = u
+				p.fail(pos, "Unary operator used immediately before exponentiation expression. Parenthesis must be used to disambiguate operator precedence")
+			}
+			if _, ok := left.(*AwaitExpr); ok && p.src[pos] != '(' {
+				p.fail(pos, "Unary operator used immediately before exponentiation expression. Parenthesis must be used to disambiguate operator precedence")
+			}
 		}
-		right, err := p.parseBinary(nextMin)
-		if err != nil {
-			return nil, err
+		opTok := p.next()
+		next := prec + 1
+		if op == TokStarStar {
+			next = prec
 		}
+		rpos := p.cur.Pos
+		right := p.binary(next)
 		if op == TokAnd || op == TokOr || op == TokNullish {
+			for _, s := range []Expr{left, right} {
+				if l, ok := s.(*LogicalExpr); ok && !l.paren && (l.Op == TokNullish) != (op == TokNullish) {
+					p.unexpected(opTok)
+				}
+			}
 			left = &LogicalExpr{Op: op, Left: left, Right: right}
 		} else {
-			left = &BinaryExpr{Op: op, Left: left, Right: right}
+			left = &BinaryExpr{Op: op, Left: left, Right: right, Pos: rpos, End: p.prevEnd}
 		}
 	}
-	return left, nil
 }
 
-func (p *parser) parseUnary() (Expr, error) {
-	switch p.cur.Kind {
+func (p *parser) unary() Expr {
+	t := p.cur
+	switch t.Kind {
 	case TokNot, TokMinus, TokPlus, TokBitNot, TokTypeof, TokVoid, TokDelete:
-		op := p.advance().Kind
-		arg, err := p.parseUnary()
-		if err != nil {
-			return nil, err
+		if t.Escaped {
+			p.unexpected(t)
 		}
-		return &UnaryExpr{Op: op, Arg: arg}, nil
+		p.enter()
+		defer func() { p.depth-- }()
+		p.next()
+		arg := p.unary()
+		if t.Kind == TokDelete {
+			if id, ok := arg.(*Ident); ok && p.fn.strict {
+				_ = id
+				p.fail(t.Pos, "Delete of an unqualified identifier in strict mode.")
+			}
+			x := arg
+			if c, ok := x.(*OptChain); ok {
+				x = c.Expr
+			}
+			if m, ok := x.(*MemberExpr); ok && m.Private != nil {
+				p.fail(t.Pos, "Private fields can not be deleted")
+			}
+		}
+		if n, ok := arg.(*NumberLit); ok && t.Kind == TokMinus {
+			return &NumberLit{Value: -n.Value}
+		}
+		return &UnaryExpr{Op: t.Kind, Arg: arg}
 	case TokInc, TokDec:
-		op := p.advance().Kind
-		arg, err := p.parseUnary()
-		if err != nil {
-			return nil, err
-		}
-		return &UpdateExpr{Op: op, Arg: arg, Prefix: true}, nil
+		p.next()
+		pos := p.cur.Pos
+		arg := p.unary()
+		return &UpdateExpr{Op: t.Kind, Arg: p.simpleTarget(arg, pos, "Invalid left-hand side expression in prefix operation"), Prefix: true}
 	case TokIdent:
-		if p.cur.Lit == "await" && p.peek.Kind != TokDot && p.peek.Kind != TokLParen && p.peek.Kind != TokColon && p.peek.Kind != TokAssign && p.peek.Kind != TokComma && p.peek.Kind != TokSemicolon && p.peek.Kind != TokRParen && p.peek.Kind != TokRBrace {
-			p.advance()
-			arg, err := p.parseUnary()
-			if err != nil {
-				return nil, err
+		if t.Lit == "await" && !t.Escaped && p.fn.async {
+			if p.fn.params {
+				p.fail(t.Pos, "Illegal await-expression in formal parameters of async function")
 			}
-			return &AwaitExpr{Arg: arg}, nil
+			p.enter()
+			defer func() { p.depth-- }()
+			p.next()
+			return &AwaitExpr{Arg: p.unary()}
 		}
-		return p.parsePostfix()
-	default:
-		return p.parsePostfix()
 	}
+	e := p.leftHandSide()
+	if (p.is(TokInc) || p.is(TokDec)) && !p.cur.NewlineBefore {
+		e = p.simpleTarget(e, t.Pos, "Invalid left-hand side expression in postfix operation")
+		return &UpdateExpr{Op: p.next().Kind, Arg: e}
+	}
+	return e
 }
 
-func (p *parser) parsePostfix() (Expr, error) {
-	expr, err := p.parseCallOrMember()
-	if err != nil {
-		return nil, err
+func (p *parser) simpleTarget(e Expr, pos int, msg string) Expr {
+	switch e.(type) {
+	case *Ident, *MemberExpr, *CallExpr:
+		return p.target(e, pos, msg)
 	}
-	if (p.cur.Kind == TokInc || p.cur.Kind == TokDec) && !p.cur.NewlineBefore {
-		op := p.advance().Kind
-		return &UpdateExpr{Op: op, Arg: expr, Prefix: false}, nil
-	}
-	return expr, nil
+	p.fail(pos, "%s", msg)
+	return nil
 }
 
-func (p *parser) parseCallOrMember() (Expr, error) {
-	var expr Expr
-	var err error
-	if p.cur.Kind == TokNew {
-		p.advance()
-		if p.cur.Kind == TokDot && p.peek.Kind == TokIdent && p.peek.Lit == "target" {
-			p.advance() // .
-			p.advance() // target
-			expr = &NewTargetExpr{}
-		} else {
-			callee, err := p.parseMemberOnly()
-			if err != nil {
-				return nil, err
-			}
-			var args []Expr
-			if p.cur.Kind == TokLParen {
-				args, err = p.parseArgList()
-				if err != nil {
-					return nil, err
-				}
-			}
-			expr = &NewExpr{Callee: callee, Args: args}
-		}
+func (p *parser) leftHandSide() Expr {
+	pos := p.cur.Pos
+	var e Expr
+	if p.is(TokNew) {
+		e = p.newExpr()
 	} else {
-		expr, err = p.parsePrimary()
-		if err != nil {
-			return nil, err
+		if p.word("async") {
+			if n := p.peek(); n.Kind == TokLParen && !n.NewlineBefore {
+				id := p.next()
+				cover := p.cover
+				p.cover = -1
+				args := p.args()
+				if p.is(TokArrow) {
+					p.cover = cover
+					return p.arrow(args, true, pos)
+				}
+				p.checkCover()
+				p.cover = cover
+				e = &CallExpr{Callee: &Ident{Name: "async", Pos: id.Pos}, Args: args, Pos: pos, End: id.End}
+			}
+		}
+		if e == nil {
+			e = p.primary()
+			if f, ok := e.(*FuncExpr); ok && f.Fn.Arrow && p.src[pos] == '(' && p.prevEnd == f.Fn.End {
+				return e // an arrow function is not a call target
+			}
 		}
 	}
+	return p.tail(e, pos, true)
+}
+
+func (p *parser) member(obj Expr, pos int) *MemberExpr {
+	m := &MemberExpr{Object: obj, Pos: pos, ObjEnd: p.prevEnd}
+	return m
+}
+
+func (p *parser) dotName(m *MemberExpr) {
+	t := p.cur
+	m.NamePos = t.Pos
+	switch {
+	case t.Kind == TokPrivate:
+		if s, ok := m.Object.(*SuperExpr); ok {
+			p.fail(s.Pos, "Unexpected private field")
+		}
+		m.Private = &Ident{Name: t.Lit, Pos: t.Pos}
+	case t.Kind == TokIdent || t.Kind >= TokVar:
+		m.Property = t.Lit
+	default:
+		p.unexpected(t)
+	}
+	p.next()
+	m.End = p.prevEnd
+}
+
+func (p *parser) index() Expr {
+	noIn := p.noIn
+	p.noIn = false
+	p.next()
+	e := p.expr()
+	p.expect(TokRBracket)
+	p.noIn = noIn
+	return e
+}
+
+// tail parses member accesses, and calls if allowed, after e.
+func (p *parser) tail(e Expr, pos int, calls bool) Expr {
+	chain := false
 	for {
 		switch p.cur.Kind {
-		case TokDot, TokOptChain:
-			opt := p.advance().Kind == TokOptChain
-			if opt && p.cur.Kind == TokLParen {
-				args, err := p.parseArgList()
-				if err != nil {
-					return nil, err
-				}
-				expr = &CallExpr{Callee: expr, Args: args, Optional: true}
-				continue
+		case TokDot:
+			m := p.member(e, pos)
+			p.next()
+			p.dotName(m)
+			e = m
+		case TokOptChain:
+			if !calls {
+				p.fail(p.cur.Pos, "Invalid optional chain from new expression")
 			}
-			if opt && p.cur.Kind == TokLBracket {
-				p.advance()
-				idx, err := p.parseExpr()
-				if err != nil {
-					return nil, err
-				}
-				if _, err := p.expect(TokRBracket); err != nil {
-					return nil, err
-				}
-				expr = &MemberExpr{Object: expr, Index: idx, Computed: true, Optional: true}
-				continue
+			chain = true
+			end := p.prevEnd
+			p.next()
+			switch p.cur.Kind {
+			case TokLParen:
+				e = &CallExpr{Callee: e, Args: p.callArgs(), Optional: true, Pos: pos, End: end}
+			case TokLBracket:
+				m := &MemberExpr{Object: e, Pos: pos, ObjEnd: end, Optional: true}
+				m.NamePos = p.cur.Pos
+				m.Index = p.index()
+				m.End = p.prevEnd
+				e = m
+			case TokTemplate, TokTemplateHead:
+				p.fail(p.cur.Pos, "Invalid tagged template on optional chain")
+			default:
+				m := &MemberExpr{Object: e, Pos: pos, ObjEnd: end, Optional: true}
+				p.dotName(m)
+				e = m
 			}
-			propTok := p.advance()
-			if propTok.Kind != TokIdent && propTok.Lit == "" {
-				return nil, fmt.Errorf("line %d: expected property name", propTok.Line)
-			}
-			expr = &MemberExpr{Object: expr, Property: propTok.Lit, Optional: opt}
 		case TokLBracket:
-			p.advance()
-			idx, err := p.parseExpr()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := p.expect(TokRBracket); err != nil {
-				return nil, err
-			}
-			expr = &MemberExpr{Object: expr, Index: idx, Computed: true}
+			m := p.member(e, pos)
+			m.NamePos = p.cur.Pos
+			m.Index = p.index()
+			m.End = p.prevEnd
+			e = m
 		case TokLParen:
-			args, err := p.parseArgList()
-			if err != nil {
-				return nil, err
+			if !calls {
+				return e
 			}
-			expr = &CallExpr{Callee: expr, Args: args}
+			c := &CallExpr{Callee: e, Pos: pos, End: p.prevEnd}
+			c.Args = p.callArgs()
+			if id, ok := e.(*Ident); ok && id.Name == "eval" && !id.Paren {
+				c.Eval = true
+			}
+			e = c
 		case TokTemplate, TokTemplateHead:
-			// Tagged template: tag`a${x}b` -> tag(strings, x), where strings
-			// is the cooked quasis with a .raw array (ECMA-262 13.2.8.3).
-			cooked, raw, exprs, err := p.parseTemplateParts()
-			if err != nil {
-				return nil, err
+			if chain {
+				p.fail(p.cur.Pos, "Invalid tagged template on optional chain")
 			}
-			expr = &CallExpr{Callee: expr, Args: append([]Expr{taggedStrings(cooked, raw)}, exprs...)}
+			tt := &TaggedTemplate{Tag: e, Pos: pos, End: p.prevEnd}
+			p.templateParts(func(t Token) {
+				if t.BadEscape != "" {
+					tt.Cooked = append(tt.Cooked, nil)
+				} else {
+					s := t.Lit
+					tt.Cooked = append(tt.Cooked, &s)
+				}
+				tt.Raw = append(tt.Raw, t.Raw)
+			}, &tt.Exprs)
+			e = tt
 		default:
-			return expr, nil
+			if s, ok := e.(*SuperExpr); ok {
+				p.fail(s.Pos, "'super' keyword unexpected here")
+			}
+			if chain {
+				return &OptChain{Expr: e}
+			}
+			return e
 		}
 	}
 }
 
-func (p *parser) parseMemberOnly() (Expr, error) {
-	expr, err := p.parsePrimary()
-	if err != nil {
-		return nil, err
-	}
-	for {
-		if p.cur.Kind == TokDot {
-			p.advance()
-			propTok := p.advance()
-			expr = &MemberExpr{Object: expr, Property: propTok.Lit}
-		} else if p.cur.Kind == TokLBracket {
-			p.advance()
-			idx, err := p.parseExpr()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := p.expect(TokRBracket); err != nil {
-				return nil, err
-			}
-			expr = &MemberExpr{Object: expr, Index: idx, Computed: true}
-		} else {
-			return expr, nil
-		}
-	}
+func (p *parser) callArgs() []Expr {
+	cover := p.cover
+	p.cover = -1
+	a := p.args()
+	p.checkCover()
+	p.cover = cover
+	return a
 }
 
-func (p *parser) parseArgList() ([]Expr, error) {
-	if _, err := p.expect(TokLParen); err != nil {
-		return nil, err
-	}
-	var args []Expr
-	for p.cur.Kind != TokRParen && p.cur.Kind != TokEOF {
-		if p.cur.Kind == TokSpread {
-			p.advance()
-			arg, err := p.parseAssign()
-			if err != nil {
-				return nil, err
-			}
-			args = append(args, &SpreadExpr{Arg: arg})
+func (p *parser) args() []Expr {
+	noIn := p.noIn
+	p.noIn = false
+	p.expect(TokLParen)
+	var out []Expr
+	for !p.is(TokRParen) {
+		if p.eat(TokSpread) {
+			out = append(out, &SpreadExpr{Arg: p.assign()})
 		} else {
-			arg, err := p.parseAssign()
-			if err != nil {
-				return nil, err
-			}
-			args = append(args, arg)
+			out = append(out, p.assign())
 		}
-		if p.cur.Kind == TokComma {
-			p.advance()
-		} else {
+		if !p.is(TokRParen) {
+			if !p.is(TokComma) {
+				if p.is(TokEOF) || p.is(TokIdent) || p.is(TokNumber) || p.is(TokString) || p.is(TokSemicolon) {
+					p.fail(p.cur.Pos, "missing ) after argument list")
+				}
+				p.unexpected(p.cur)
+			}
+			p.next()
+		}
+	}
+	p.next()
+	p.noIn = noIn
+	return out
+}
+
+func (p *parser) newExpr() Expr {
+	p.next()
+	if p.eat(TokDot) {
+		t := p.cur
+		if !p.word("target") {
+			p.unexpected(t)
+		}
+		p.next()
+		if !p.fn.isFn && !p.fn.superProp {
+			p.fail(t.Pos, "new.target expression is not allowed here")
+		}
+		return &NewTargetExpr{}
+	}
+	pos := p.cur.Pos
+	var c Expr
+	if p.is(TokNew) {
+		p.enter()
+		c = p.newExpr()
+		p.depth--
+	} else if p.is(TokImport) {
+		p.fail(pos, "Cannot use new with import")
+	} else {
+		c = p.primary()
+	}
+	c = p.tail(c, pos, false)
+	n := &NewExpr{Callee: c, Pos: pos, End: p.prevEnd}
+	if p.is(TokLParen) {
+		n.Args = p.callArgs()
+	}
+	return n
+}
+
+func (p *parser) templateParts(part func(Token), exprs *[]Expr) {
+	t := p.cur
+	for t.Kind != TokTemplate {
+		part(t)
+		p.next()
+		noIn := p.noIn
+		p.noIn = false
+		*exprs = append(*exprs, p.expr())
+		p.noIn = noIn
+		if !p.is(TokRBrace) {
+			p.unexpected(p.cur)
+		}
+		t = p.lex.TemplateRest(p.cur)
+		p.cur = t
+		if t.Kind == TokTemplateTail {
 			break
 		}
 	}
-	if _, err := p.expect(TokRParen); err != nil {
-		return nil, err
-	}
-	return args, nil
+	part(t)
+	p.next()
 }
 
-func (p *parser) parsePrimary() (Expr, error) {
-	switch p.cur.Kind {
+func (p *parser) primary() Expr {
+	t := p.cur
+	switch t.Kind {
 	case TokNumber:
-		tok := p.advance()
-		return parseNumberLit(tok.Lit)
+		p.checkOctal(t)
+		p.next()
+		return &NumberLit{Value: t.Num}
 	case TokBigInt:
-		tok := p.advance()
-		return &BigIntLit{Raw: tok.Lit}, nil
-	case TokString, TokTemplate:
-		tok := p.advance()
-		return &StringLit{Value: tok.Lit}, nil
-	case TokTemplateHead:
-		return p.parseTemplateLit()
-	case TokRegExp:
-		tok := p.advance()
-		return &RegExpLit{Pattern: tok.Lit, Flags: tok.Flags}, nil
+		p.next()
+		return &BigIntLit{Raw: t.Lit}
+	case TokString:
+		p.checkOctal(t)
+		p.next()
+		return &StringLit{Value: t.Lit, Pos: t.Pos}
+	case TokTemplate, TokTemplateHead:
+		tl := &TemplateLit{}
+		p.templateParts(func(t Token) {
+			if t.BadEscape != "" {
+				p.fail(t.Pos, "%s", t.BadEscape)
+			}
+			tl.Quasis = append(tl.Quasis, t.Lit)
+		}, &tl.Exprs)
+		if len(tl.Exprs) == 0 {
+			return &StringLit{Value: tl.Quasis[0], Pos: t.Pos}
+		}
+		return tl
 	case TokSlash, TokSlashAssign:
-		reTok := p.lex.RescanRegExp(p.cur.Pos, p.cur.Line)
-		if reTok.Kind != TokRegExp {
-			return nil, fmt.Errorf("line %d: %s", reTok.Line, reTok.Lit)
+		re := p.lex.RegExp(t)
+		p.cur = re
+		if CheckRegExp != nil {
+			if err := CheckRegExp(re.Lit, re.Flags); err != nil {
+				p.fail(t.Pos, "%s", err.Error())
+			}
 		}
-		p.cur = p.lex.Next()
-		p.peek = p.lex.Next()
-		return &RegExpLit{Pattern: reTok.Lit, Flags: reTok.Flags}, nil
-	case TokTrue:
-		p.advance()
-		return &BoolLit{Value: true}, nil
-	case TokFalse:
-		p.advance()
-		return &BoolLit{Value: false}, nil
-	case TokNull:
-		p.advance()
-		return &NullLit{}, nil
-	case TokThis:
-		p.advance()
-		return &ThisExpr{}, nil
-	case TokSuper:
-		p.advance()
-		return &SuperExpr{}, nil
+		p.next()
+		return &RegExpLit{Pattern: re.Lit, Flags: re.Flags}
+	case TokTrue, TokFalse, TokNull, TokThis, TokSuper, TokImport:
+		if t.Escaped {
+			p.unexpected(t)
+		}
+		p.next()
+		switch t.Kind {
+		case TokTrue, TokFalse:
+			return &BoolLit{Value: t.Kind == TokTrue}
+		case TokNull:
+			return &NullLit{}
+		case TokThis:
+			return &ThisExpr{Pos: t.Pos}
+		case TokImport:
+			if !p.is(TokLParen) {
+				p.fail(t.Pos, "Cannot use 'import.meta' outside a module")
+			}
+			a := p.callArgs()
+			if len(a) == 0 {
+				p.fail(p.prevEnd-1, "Unexpected token ')'")
+			}
+			return &ImportCall{Arg: a[0]}
+		}
+		if !((p.is(TokLParen) && p.fn.superCall) || ((p.is(TokDot) || p.is(TokLBracket)) && p.fn.superProp)) {
+			p.fail(t.Pos, "'super' keyword unexpected here")
+		}
+		return &SuperExpr{Pos: t.Pos}
 	case TokClass:
-		return p.parseClass(false)
-	case TokIdent:
-		if p.cur.Lit == "async" && p.peek.Kind == TokFunction && !p.peek.NewlineBefore {
-			p.advance() // async
-			return p.parseFuncExpr(true)
-		}
-		tok := p.advance()
-		return &Ident{Name: tok.Lit}, nil
-	case TokLParen:
-		return p.parseParenOrArrow()
-	case TokLBracket:
-		return p.parseArrayLit()
-	case TokLBrace:
-		return p.parseObjectLit()
+		return p.class(false)
 	case TokFunction:
-		return p.parseFuncExpr(false)
-	default:
-		return nil, fmt.Errorf("line %d: unexpected token %q in expression", p.cur.Line, p.cur.Lit)
-	}
-}
-
-func (p *parser) parseFuncExpr(isAsync bool) (*FuncExpr, error) {
-	startPos := p.cur.Pos
-	p.advance() // function
-	isGen := false
-	if p.cur.Kind == TokStar {
-		isGen = true
-		p.advance()
-	}
-	var name string
-	if p.cur.Kind == TokIdent {
-		name = p.advance().Lit
-	}
-	params, patterns, defaults, rest, err := p.parseParamListFull()
-	if err != nil {
-		return nil, err
-	}
-	blk, err := p.parseBlock()
-	if err != nil {
-		return nil, err
-	}
-	return &FuncExpr{Name: name, Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Async: isAsync, Generator: isGen, Body: blk.Body, Source: p.sliceSrc(startPos, p.prevEnd)}, nil
-}
-
-// parseTemplateParts consumes a template (no-substitution or head..tail) and
-// returns its cooked and raw strings and substitution expressions.
-func (p *parser) parseTemplateParts() (cooked, raw []string, exprs []Expr, err error) {
-	rawOf := func(t Token) string {
-		s := p.sliceSrc(t.Pos, t.End)
-		if len(s) > 0 && (s[0] == '`' || s[0] == '}') {
-			s = s[1:]
-		}
-		if strings.HasSuffix(s, "${") {
-			s = s[:len(s)-2]
-		} else if strings.HasSuffix(s, "`") {
-			s = s[:len(s)-1]
-		}
-		return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
-	}
-	if p.cur.Kind == TokTemplate {
-		t := p.advance()
-		return []string{t.Lit}, []string{rawOf(t)}, nil, nil
-	}
-	head := p.advance()
-	cooked, raw = []string{head.Lit}, []string{rawOf(head)}
-	for {
-		e, err := p.parseExpr()
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		exprs = append(exprs, e)
-		switch p.cur.Kind {
-		case TokTemplateMid:
-			t := p.advance()
-			cooked, raw = append(cooked, t.Lit), append(raw, rawOf(t))
-		case TokTemplateTail:
-			t := p.advance()
-			return append(cooked, t.Lit), append(raw, rawOf(t)), exprs, nil
-		default:
-			return nil, nil, nil, fmt.Errorf("line %d: expected template continuation, got %q", p.cur.Line, p.cur.Lit)
-		}
-	}
-}
-
-// taggedStrings builds Object.defineProperty([cooked...], "raw", {value: [raw...]}).
-func taggedStrings(cooked, raw []string) Expr {
-	strs := func(ss []string) *ArrayLit {
-		a := &ArrayLit{}
-		for _, s := range ss {
-			a.Elements = append(a.Elements, &StringLit{Value: s})
-		}
-		return a
-	}
-	return &CallExpr{
-		Callee: &MemberExpr{Object: &Ident{Name: "Object"}, Property: "defineProperty"},
-		Args: []Expr{strs(cooked), &StringLit{Value: "raw"},
-			&ObjectLit{Props: []ObjectProp{{Key: "value", Value: strs(raw)}}}},
-	}
-}
-
-func (p *parser) parseTemplateLit() (*TemplateLit, error) {
-	head := p.advance() // TokTemplateHead
-	tl := &TemplateLit{Quasis: []string{head.Lit}}
-	for {
-		expr, err := p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-		tl.Exprs = append(tl.Exprs, expr)
-		if p.cur.Kind == TokTemplateMid {
-			mid := p.advance()
-			tl.Quasis = append(tl.Quasis, mid.Lit)
-			continue
-		}
-		if p.cur.Kind == TokTemplateTail {
-			tail := p.advance()
-			tl.Quasis = append(tl.Quasis, tail.Lit)
-			break
-		}
-		return nil, fmt.Errorf("line %d: expected template continuation, got %q", p.cur.Line, p.cur.Lit)
-	}
-	return tl, nil
-}
-
-func (p *parser) parseParenOrArrow() (Expr, error) {
-	startPos := p.cur.Pos
-	p.advance() // (
-	// Empty arrow `() => ...`
-	if p.cur.Kind == TokRParen {
-		p.advance()
-		if p.cur.Kind == TokArrow {
-			p.advance()
-			fn, err := p.parseArrowBody(nil, nil, nil, false)
-			if err == nil && fn != nil {
-				fn.Source = p.sliceSrc(startPos, p.prevEnd)
+		return p.funcExpr()
+	case TokIdent:
+		if t.Lit == "async" && !t.Escaped {
+			if n := p.peek(); n.Kind == TokFunction && !n.NewlineBefore {
+				return p.funcExpr()
 			}
-			return fn, err
 		}
-		return nil, fmt.Errorf("line %d: unexpected ()", p.cur.Line)
-	}
-	// Rest-only arrow `(...rest) => ...`
-	if p.cur.Kind == TokSpread {
-		p.advance()
-		pat, err := p.parseBindingPattern()
-		if err != nil {
-			return nil, err
+		p.next()
+		n := p.identName(t)
+		if n == "arguments" && p.fn.noArgs {
+			p.fail(t.Pos, "'arguments' is not allowed in class field initializer or static initialization block")
 		}
-		if _, err := p.expect(TokRParen); err != nil {
-			return nil, err
-		}
-		if _, err := p.expect(TokArrow); err != nil {
-			return nil, err
-		}
-		var fn *FuncExpr
-		if id, ok := pat.(*Ident); ok {
-			fn, err = p.parseArrowBody([]string{id.Name}, nil, nil, true)
-		} else {
-			fn, err = p.parseArrowBody([]string{"__p0"}, []Expr{pat}, nil, true)
-		}
-		if err == nil && fn != nil {
-			fn.Source = p.sliceSrc(startPos, p.prevEnd)
-		}
-		return fn, err
-	}
-	// Parse comma-separated items; allow trailing `...rest` inside parens for arrow params.
-	var items []Expr
-	hasRest := false
-	for {
-		if p.cur.Kind == TokSpread {
-			p.advance()
-			arg, err := p.parseAssign()
-			if err != nil {
-				return nil, err
-			}
-			items = append(items, &SpreadExpr{Arg: arg})
-			hasRest = true
-			if p.cur.Kind == TokComma {
-				p.advance()
-			}
-			break
-		}
-		e, err := p.parseAssign()
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, e)
-		if p.cur.Kind == TokComma {
-			p.advance()
-			if p.cur.Kind == TokRParen {
-				break
-			}
-			continue
-		}
-		break
-	}
-	if _, err := p.expect(TokRParen); err != nil {
-		return nil, err
-	}
-	if p.cur.Kind == TokArrow {
-		p.advance()
-		params, patterns, defaults, rest, err := exprsToArrowParams(items)
-		if err != nil {
-			return nil, err
-		}
-		fn, err := p.parseArrowBody(params, patterns, defaults, rest)
-		if err == nil && fn != nil {
-			fn.Source = p.sliceSrc(startPos, p.prevEnd)
-		}
-		return fn, err
-	}
-	if hasRest {
-		return nil, fmt.Errorf("line %d: unexpected spread in parenthesized expression", p.cur.Line)
-	}
-	if len(items) == 1 {
-		return items[0], nil
-	}
-	return &SeqExpr{Exprs: items}, nil
-}
-
-func exprsToArrowParams(items []Expr) ([]string, []Expr, []Expr, bool, error) {
-	var params []string
-	var patterns []Expr
-	var defaults []Expr
-	hasPatterns := false
-	hasDefaults := false
-	rest := false
-	for i, item := range items {
-		if sp, ok := item.(*SpreadExpr); ok {
-			if i != len(items)-1 {
-				return nil, nil, nil, false, fmt.Errorf("rest parameter must be last")
-			}
-			rest = true
-			item = sp.Arg
-		}
-		var def Expr
-		if ae, ok := item.(*AssignExpr); ok && ae.Op == TokAssign {
-			def = ae.Right
-			hasDefaults = true
-			item = ae.Left
-		}
-		if id, ok := item.(*Ident); ok {
-			params = append(params, id.Name)
-			patterns = append(patterns, nil)
-		} else {
-			pat, err := exprToPattern(item)
-			if err != nil {
-				return nil, nil, nil, false, err
-			}
-			params = append(params, fmt.Sprintf("__p%d", len(params)))
-			patterns = append(patterns, pat)
-			hasPatterns = true
-		}
-		defaults = append(defaults, def)
-	}
-	if !hasPatterns {
-		patterns = nil
-	}
-	if !hasDefaults {
-		defaults = nil
-	}
-	return params, patterns, defaults, rest, nil
-}
-
-func exprToPattern(e Expr) (Expr, error) {
-	switch v := e.(type) {
-	case *Ident, *MemberExpr, *ArrayPattern, *ObjectPattern, *AssignPattern:
-		return v, nil
-	case *AssignExpr:
-		if v.Op != TokAssign {
-			return nil, fmt.Errorf("invalid assignment pattern")
-		}
-		left, err := exprToPattern(v.Left)
-		if err != nil {
-			return nil, err
-		}
-		return &AssignPattern{Left: left, Right: v.Right}, nil
-	case *ArrayLit:
-		ap := &ArrayPattern{}
-		for i, el := range v.Elements {
-			if el == nil {
-				ap.Elements = append(ap.Elements, nil)
+		return &Ident{Name: n, Pos: t.Pos}
+	case TokLParen:
+		return p.parenOrArrow()
+	case TokLBracket:
+		p.next()
+		noIn := p.noIn
+		p.noIn = false
+		a := &ArrayLit{Pos: t.Pos}
+		for !p.is(TokRBracket) {
+			if p.eat(TokComma) {
+				a.Elements = append(a.Elements, nil)
 				continue
 			}
-			if id, ok := el.(*Ident); ok && id.Name == "undefined" {
-				// Elision placeholder from parseArrayLit
-				ap.Elements = append(ap.Elements, nil)
-				continue
-			}
-			if sp, ok := el.(*SpreadExpr); ok {
-				if i != len(v.Elements)-1 {
-					return nil, fmt.Errorf("rest element must be last")
-				}
-				rest, err := exprToPattern(sp.Arg)
-				if err != nil {
-					return nil, err
-				}
-				ap.Rest = rest
-				break
-			}
-			pat, err := exprToPattern(el)
-			if err != nil {
-				return nil, err
-			}
-			ap.Elements = append(ap.Elements, pat)
-		}
-		return ap, nil
-	case *ObjectLit:
-		op := &ObjectPattern{}
-		for i, pr := range v.Props {
-			if pr.Spread {
-				if i != len(v.Props)-1 {
-					return nil, fmt.Errorf("rest property must be last")
-				}
-				rest, err := exprToPattern(pr.Value)
-				if err != nil {
-					return nil, err
-				}
-				op.Rest = rest
-				break
-			}
-			val, err := exprToPattern(pr.Value)
-			if err != nil {
-				return nil, err
-			}
-			op.Props = append(op.Props, ObjectPatternProp{
-				Key:      pr.Key,
-				Computed: pr.Computed,
-				Value:    val,
-			})
-		}
-		return op, nil
-	default:
-		return nil, fmt.Errorf("invalid destructuring target %T", e)
-	}
-}
-
-func (p *parser) parseArrayLit() (*ArrayLit, error) {
-	p.advance() // [
-	arr := &ArrayLit{}
-	for p.cur.Kind != TokRBracket && p.cur.Kind != TokEOF {
-		if p.cur.Kind == TokComma {
-			arr.Elements = append(arr.Elements, &Ident{Name: "undefined"})
-			p.advance()
-			continue
-		}
-		if p.cur.Kind == TokSpread {
-			p.advance()
-			el, err := p.parseAssign()
-			if err != nil {
-				return nil, err
-			}
-			arr.Elements = append(arr.Elements, &SpreadExpr{Arg: el})
-		} else {
-			el, err := p.parseAssign()
-			if err != nil {
-				return nil, err
-			}
-			arr.Elements = append(arr.Elements, el)
-		}
-		if p.cur.Kind == TokComma {
-			p.advance()
-		} else {
-			break
-		}
-	}
-	if _, err := p.expect(TokRBracket); err != nil {
-		return nil, err
-	}
-	return arr, nil
-}
-
-func (p *parser) parseObjectLit() (*ObjectLit, error) {
-	p.advance() // {
-	obj := &ObjectLit{}
-	for p.cur.Kind != TokRBrace && p.cur.Kind != TokEOF {
-		var prop ObjectProp
-		if p.cur.Kind == TokSpread {
-			p.advance()
-			val, err := p.parseAssign()
-			if err != nil {
-				return nil, err
-			}
-			prop.Spread = true
-			prop.Value = val
-		} else {
-			isAsync := false
-			isGen := false
-			if p.cur.Kind == TokIdent && p.cur.Lit == "async" &&
-				p.peek.Kind != TokColon && p.peek.Kind != TokLParen && p.peek.Kind != TokComma && p.peek.Kind != TokRBrace && !p.peek.NewlineBefore {
-				isAsync = true
-				p.advance()
-			}
-			if p.cur.Kind == TokStar {
-				isGen = true
-				p.advance()
-			}
-			if !isAsync && !isGen && p.cur.Kind == TokIdent && (p.cur.Lit == "get" || p.cur.Lit == "set") &&
-				p.peek.Kind != TokColon && p.peek.Kind != TokLParen && p.peek.Kind != TokComma && p.peek.Kind != TokRBrace {
-				prop.Kind = p.advance().Lit
-			}
-			if p.cur.Kind == TokLBracket {
-				p.advance()
-				ce, err := p.parseAssign()
-				if err != nil {
-					return nil, err
-				}
-				if _, err := p.expect(TokRBracket); err != nil {
-					return nil, err
-				}
-				prop.Computed = ce
-				if p.cur.Kind == TokLParen {
-					params, patterns, defaults, rest, err := p.parseParamListFull()
-					if err != nil {
-						return nil, err
-					}
-					blk, err := p.parseBlock()
-					if err != nil {
-						return nil, err
-					}
-					prop.Value = &FuncExpr{Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Async: isAsync, Generator: isGen, Body: blk.Body}
-				} else {
-					if _, err := p.expect(TokColon); err != nil {
-						return nil, err
-					}
-					val, err := p.parseAssign()
-					if err != nil {
-						return nil, err
-					}
-					prop.Value = val
-				}
+			if p.eat(TokSpread) {
+				a.Elements = append(a.Elements, &SpreadExpr{Arg: p.assign()})
 			} else {
-				keyTok := p.advance()
-				prop.Key = keyTok.Lit
-				if p.cur.Kind == TokColon {
-					p.advance()
-					val, err := p.parseAssign()
-					if err != nil {
-						return nil, err
+				a.Elements = append(a.Elements, p.assign())
+			}
+			a.comma = false
+			if !p.is(TokRBracket) {
+				p.expect(TokComma)
+				a.comma = true
+			}
+		}
+		p.next()
+		p.noIn = noIn
+		return a
+	case TokLBrace:
+		return p.objectLit()
+	}
+	p.unexpected(t)
+	return nil
+}
+
+func (p *parser) parenOrArrow() Expr {
+	start := p.cur.Pos
+	noIn, saved := p.noIn, p.cover
+	p.noIn, p.cover = false, -1
+	p.next()
+	var items []Expr
+	mustArrow := false
+	for !p.is(TokRParen) {
+		if p.eat(TokSpread) {
+			items = append(items, &SpreadExpr{Arg: p.bindingTarget()})
+			mustArrow = true
+			if !p.is(TokRParen) {
+				p.fail(p.cur.Pos, "Rest parameter must be last formal parameter")
+			}
+			break
+		}
+		items = append(items, p.assign())
+		if !p.is(TokRParen) {
+			p.expect(TokComma)
+			mustArrow = p.is(TokRParen)
+		}
+	}
+	end := p.cur
+	p.next()
+	p.noIn = noIn
+	if p.is(TokArrow) {
+		p.cover = saved
+		return p.arrow(items, false, start)
+	}
+	if mustArrow || len(items) == 0 {
+		if len(items) == 0 && !p.is(TokEOF) {
+			p.unexpected(end)
+		}
+		p.unexpected(p.cur)
+	}
+	p.checkCover()
+	p.cover = saved
+	if len(items) > 1 {
+		return &SeqExpr{Exprs: items}
+	}
+	switch e := items[0].(type) {
+	case *Ident:
+		e.Paren = true
+	case *ArrayLit:
+		e.Paren = true
+	case *ObjectLit:
+		e.Paren = true
+	case *LogicalExpr:
+		e.paren = true
+	case *AssignExpr:
+		e.paren = true
+	}
+	return items[0]
+}
+
+func (p *parser) objectLit() Expr {
+	o := &ObjectLit{Pos: p.cur.Pos}
+	p.next()
+	noIn := p.noIn
+	p.noIn = false
+	proto := false
+	for !p.is(TokRBrace) {
+		var x ObjectProp
+		start := p.cur
+		if p.eat(TokSpread) {
+			x.Kind, x.Value = "spread", p.assign()
+		} else {
+			async, gen := false, false
+			endName := func(k TokenKind) bool {
+				return k == TokColon || k == TokLParen || k == TokComma || k == TokRBrace || k == TokAssign
+			}
+			if p.word("async") {
+				if n := p.peek(); !endName(n.Kind) && !n.NewlineBefore {
+					p.next()
+					async = true
+				}
+			}
+			if p.eat(TokStar) {
+				gen = true
+			}
+			if !async && !gen && (p.word("get") || p.word("set")) && !endName(p.peek().Kind) {
+				x.Kind = p.next().Lit
+			}
+			t := p.cur
+			x.Key = p.propKey(false)
+			switch {
+			case p.is(TokLParen) || async || gen || x.Kind != "":
+				kind := FuncMethod
+				switch x.Kind {
+				case "get":
+					kind = FuncGetter
+				case "set":
+					kind = FuncSetter
+				default:
+					x.Kind = "method"
+				}
+				f := p.function(kind, async, gen, start.Pos)
+				f.Name = x.Key.Name
+				x.Value = &FuncExpr{Fn: f}
+			case p.eat(TokColon):
+				x.Value = p.assign()
+				if x.Key.Computed == nil && x.Key.Name == "__proto__" {
+					x.Kind = "proto"
+					if proto && p.cover < 0 {
+						p.cover = -1
+						o.Props = append(o.Props, x)
+						// Only an error if this is not a pattern.
+						p.dupProto(o)
+						continue
 					}
-					prop.Value = val
-				} else if p.cur.Kind == TokLParen {
-					params, patterns, defaults, rest, err := p.parseParamListFull()
-					if err != nil {
-						return nil, err
+					proto = true
+				}
+			default:
+				if t.Kind != TokIdent || x.Key.Computed != nil {
+					p.unexpected(t)
+				}
+				id := &Ident{Name: p.identName(t), Pos: t.Pos}
+				if id.Name == "arguments" && p.fn.noArgs {
+					p.fail(t.Pos, "'arguments' is not allowed in class field initializer or static initialization block")
+				}
+				x.Value, x.shorthand = id, true
+				if p.is(TokAssign) {
+					if p.cover < 0 {
+						p.cover = p.cur.Pos
 					}
-					blk, err := p.parseBlock()
-					if err != nil {
-						return nil, err
-					}
-					prop.Value = &FuncExpr{Name: prop.Key, Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Async: isAsync, Generator: isGen, Body: blk.Body}
-				} else if p.cur.Kind == TokAssign {
-					// CoverInitializedName `{ a = 1 }` for destructuring assignment `({ a = 1 } = obj)`
-					p.advance()
-					def, err := p.parseAssign()
-					if err != nil {
-						return nil, err
-					}
-					prop.Value = &AssignExpr{Op: TokAssign, Left: &Ident{Name: prop.Key}, Right: def}
-				} else {
-					// Shorthand `{ a }` -> `{ a: a }`
-					prop.Value = &Ident{Name: prop.Key}
+					p.next()
+					x.coverInit = true
+					cover := p.cover
+					p.cover = -1
+					right := p.assign()
+					p.checkCover()
+					p.cover = cover
+					x.Value = &AssignExpr{Op: TokAssign, Left: id, Right: right}
 				}
 			}
 		}
-		obj.Props = append(obj.Props, prop)
-		if p.cur.Kind == TokComma {
-			p.advance()
-		} else {
-			break
+		o.Props = append(o.Props, x)
+		if !p.is(TokRBrace) {
+			p.expect(TokComma)
 		}
 	}
-	if _, err := p.expect(TokRBrace); err != nil {
-		return nil, err
-	}
-	return obj, nil
+	p.next()
+	p.noIn = noIn
+	return o
 }
 
-func parseNumberLit(raw string) (*NumberLit, error) {
-	if strings.HasPrefix(raw, "0x") || strings.HasPrefix(raw, "0X") {
-		v, err := strconv.ParseInt(raw[2:], 16, 64)
-		if err == nil {
-			return &NumberLit{Raw: raw, Value: float64(v), IsInt: true, Int64: v}, nil
-		}
-	} else if strings.HasPrefix(raw, "0b") || strings.HasPrefix(raw, "0B") {
-		v, err := strconv.ParseInt(raw[2:], 2, 64)
-		if err == nil {
-			return &NumberLit{Raw: raw, Value: float64(v), IsInt: true, Int64: v}, nil
-		}
-	} else if strings.HasPrefix(raw, "0o") || strings.HasPrefix(raw, "0O") {
-		v, err := strconv.ParseInt(raw[2:], 8, 64)
-		if err == nil {
-			return &NumberLit{Raw: raw, Value: float64(v), IsInt: true, Int64: v}, nil
-		}
+func (p *parser) dupProto(o *ObjectLit) {
+	if !p.is(TokRBrace) {
+		p.expect(TokComma)
 	}
-	if !strings.ContainsAny(raw, ".eE") {
-		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v >= math.MinInt32 && v <= math.MaxInt32 {
-			return &NumberLit{Raw: raw, Value: float64(v), IsInt: true, Int64: v}, nil
+	// Look for the pattern case: only }= can follow a pattern.
+	pos, cur := p.lex.pos, p.cur
+	depth := 1
+	for depth > 0 {
+		switch p.cur.Kind {
+		case TokLBrace, TokLBracket, TokLParen:
+			depth++
+		case TokRBrace, TokRBracket, TokRParen:
+			depth--
+		case TokEOF:
+			p.unexpected(p.cur)
 		}
+		p.next()
 	}
-	f, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
-		return nil, err
+	pattern := p.is(TokAssign) || p.is(TokRParen) || p.is(TokRBracket) || p.is(TokComma)
+	p.lex.pos, p.cur = pos, cur
+	if !pattern {
+		p.fail(o.Pos, "Duplicate __proto__ fields are not allowed in object literals")
 	}
-	return &NumberLit{Raw: raw, Value: f}, nil
 }
+
+func sourceLine(src string, pos int) int { return 1 + strings.Count(src[:min(pos, len(src))], "\n") }

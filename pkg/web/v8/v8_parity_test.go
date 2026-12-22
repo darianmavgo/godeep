@@ -165,7 +165,7 @@ func TestES2023ToES2026BuiltinsAndIntl(t *testing.T) {
 		const reOk = new RegExp("^" + esc + "$").test("a.b*c?[0]");
 
 		// Native ECMA-402 Intl suite + ES2025 Iterator / Math.f16round / String / Array helpers
-		const canon = Intl.getCanonicalLocales("EN_us")[0];
+		const canon = Intl.getCanonicalLocales("EN-us")[0];
 		const cur = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(1234.5);
 		const dtf = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(0);
 		const col = new Intl.Collator("en").compare("a", "b");
@@ -257,6 +257,9 @@ func TestAsyncGeneratorsAndForAwaitOf(t *testing.T) {
 	`)
 	if err != nil {
 		t.Fatalf("async generator eval failed: %v", err)
+	}
+	if err := iso.DrainMicrotasks(ctx); err != nil {
+		t.Fatalf("DrainMicrotasks: %v", err)
 	}
 	got, err := iso.Eval(ctx, `globalThis.__asyncIterResult`)
 	if err != nil {

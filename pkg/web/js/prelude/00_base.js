@@ -23,138 +23,6 @@
   define(g, "top", g);
   define(g, "parent", g);
 
-  // V8-compatible Error.prototype.stack, Error.captureStackTrace, and Error.stackTraceLimit.
-  const rawStacks = new WeakMap();
-  const formattedStacks = new WeakMap();
-  const customStacks = new WeakMap();
-  const origErrorCtor = g.Error;
-
-  function errorHeader(obj) {
-    const name = obj && obj.name !== undefined ? String(obj.name) : "Error";
-    const msg = obj && obj.message !== undefined ? String(obj.message) : "";
-    if (!name) return msg;
-    if (!msg) return name;
-    return name + ": " + msg;
-  }
-
-  function parseQuickJSFrames(raw) {
-    if (typeof raw !== "string" || !raw) return [];
-    const lines = raw.split("\n");
-    const out = [];
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (line && /^\s+at\s+/.test(line)) out.push(line);
-    }
-    return out;
-  }
-
-  function trimFrames(frames, dropCount, ctorOpt) {
-    let list = dropCount > 0 ? frames.slice(dropCount) : frames.slice();
-    if (typeof ctorOpt === "function") {
-      const cname = ctorOpt.name;
-      if (cname) {
-        const re = new RegExp("^\\s+at\\s+" + cname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\(");
-        const idx = list.findIndex((l) => re.test(l));
-        if (idx >= 0) list = list.slice(idx + 1);
-      }
-    }
-    const lim = g.Error.stackTraceLimit;
-    if (typeof lim === "number") {
-      if (!(lim > 0)) return [];
-      if (Number.isFinite(lim)) list = list.slice(0, Math.floor(lim));
-    }
-    return list;
-  }
-
-  function getStack() {
-    if (this === null || (typeof this !== "object" && typeof this !== "function")) return undefined;
-    if (customStacks.has(this)) return customStacks.get(this);
-    if (formattedStacks.has(this)) return formattedStacks.get(this);
-    const frames = rawStacks.get(this);
-    if (frames === undefined) return "";
-    const header = errorHeader(this);
-    const str = frames.length ? header + "\n" + frames.join("\n") : header;
-    formattedStacks.set(this, str);
-    return str;
-  }
-
-  function setStack(v) {
-    if (this === null || (typeof this !== "object" && typeof this !== "function")) return;
-    customStacks.set(this, v);
-    formattedStacks.delete(this);
-  }
-
-  Object.defineProperty(origErrorCtor.prototype, "stack", {
-    get: getStack,
-    set: setStack,
-    enumerable: false,
-    configurable: true,
-  });
-
-  Object.defineProperty(origErrorCtor, "stackTraceLimit", {
-    value: 10,
-    writable: true,
-    enumerable: true,
-    configurable: true,
-  });
-
-  define(origErrorCtor, "captureStackTrace", function captureStackTrace(targetObject, constructorOpt) {
-    if (targetObject === null || (typeof targetObject !== "object" && typeof targetObject !== "function")) {
-      throw new TypeError("invalid_argument");
-    }
-    const raw = new origErrorCtor().stack;
-    const frames = trimFrames(parseQuickJSFrames(raw), 1, constructorOpt);
-    rawStacks.set(targetObject, frames);
-    formattedStacks.delete(targetObject);
-    customStacks.delete(targetObject);
-    if (!(targetObject instanceof origErrorCtor)) {
-      Object.defineProperty(targetObject, "stack", {
-        get: getStack,
-        set: setStack,
-        enumerable: false,
-        configurable: true,
-      });
-    } else if (Object.prototype.hasOwnProperty.call(targetObject, "stack")) {
-      try { delete targetObject.stack; } catch (_) {}
-    }
-  });
-
-  function wrapErrorCtor(Orig) {
-    const attach = (inst) => {
-      if (inst && typeof inst === "object") {
-        const raw = Object.prototype.hasOwnProperty.call(inst, "stack") ? inst.stack : "";
-        let parsed = parseQuickJSFrames(raw);
-        if (parsed.length && /^\s+at\s+(Reflect\.)?(construct|apply)\s+\(/.test(parsed[0])) parsed.shift();
-        if (parsed.length && /^\s+at\s+(construct|apply)\s+\(/.test(parsed[0])) parsed.shift();
-        const frames = trimFrames(parsed, 0, null);
-        try { delete inst.stack; } catch (_) {}
-        rawStacks.set(inst, frames);
-      }
-      return inst;
-    };
-    const wrapped = new Proxy(Orig, {
-      construct(target, args, newTarget) {
-        const nt = newTarget === wrapped ? target : newTarget;
-        const inst = Reflect.construct(target, args, nt);
-        return attach(inst);
-      },
-      apply(target, thisArg, args) {
-        const inst = Reflect.apply(target, thisArg, args);
-        return attach(inst);
-      },
-    });
-    try {
-      Object.defineProperty(Orig.prototype, "constructor", { value: wrapped, writable: true, enumerable: false, configurable: true });
-    } catch (_) {}
-    return wrapped;
-  }
-
-  for (const errName of ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError"]) {
-    if (typeof g[errName] === "function") {
-      define(g, errName, wrapErrorCtor(g[errName]));
-    }
-  }
-
   // console
   const fmt = (args) => args.map((a) => {
     if (typeof a === "string") return a;
@@ -462,6 +330,7 @@
     constructor(message = "", name = "Error") {
       super(message);
       define(this, "name", name);
+      Error.captureStackTrace(this, DOMException);
     }
     get code() { return DOMException.codes[this.name] || 0; }
   }

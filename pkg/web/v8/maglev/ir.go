@@ -38,7 +38,8 @@ const (
 
 	// Speculative guards (deopt to Ignition on failure)
 	OpCheckedSmiUntag    // Tagged -> Int32 (deopts if not Smi)
-	OpCheckedNumberUntag // Tagged -> Float64 (deopts if not numeric)
+	OpCheckedNumberUntag // Tagged -> Float64 (deopts if not a Number)
+	OpTruncateToInt32    // Number -> Int32 as bitwise operators convert (deopts if not a Number)
 	OpCheckMaps          // Guards obj.Shape.ID == ShapeID (deopts on mismatch)
 	OpCheckFunction      // Guards val.Fn == CalleeTarget (deopts on mismatch, used for inlining)
 
@@ -52,6 +53,7 @@ const (
 	OpInt32AddWithOverflow
 	OpInt32SubWithOverflow
 	OpInt32MulWithOverflow
+	OpInt32Mod // deopts on division by zero and a result of -0
 	OpInt32AddImmWithOverflow
 	OpInt32SubImmWithOverflow
 	OpInt32MulImmWithOverflow
@@ -72,6 +74,7 @@ const (
 	OpFloat64Mul
 	OpFloat64Div
 	OpFloat64Pow
+	OpFloat64Mod
 	OpFloat64Negate
 
 	// Unboxed comparisons -> Bool
@@ -95,32 +98,28 @@ const (
 	// Dense Array / TypedArray / Object keyed access & construction
 	OpCreateObject
 	OpCreateArray
+	OpCloneArray
+	OpCreateRegExp
+	OpCreateClosure
+	OpDefineNamed // property of an object literal
 	OpGetKeyed
 	OpSetKeyed
 
 	// Closures & Globals
 	OpLoadGlobal
 	OpStoreGlobal
-	OpLoadClosureVar
-	OpStoreClosureVar
+	OpLoadContext  // Slot of the Env Imm levels up; Name: check for the hole
+	OpStoreContext // the same
+	OpThrowIfHole
+	OpGetPrivate
+	OpSetPrivate
 
 	// Unary & Generic fallbacks
 	OpLogicalNot
 	OpTypeOf
-	OpToNumber
-	OpGenericAdd
-	OpGenericSub
-	OpGenericMul
-	OpGenericDiv
-	OpGenericMod
-	OpGenericPow
-	OpGenericNegate
-	OpGenericLessThan
-	OpGenericLessEqual
-	OpGenericGreaterThan
-	OpGenericGreaterEqual
-	OpGenericEqual
-	OpGenericStrictEqual
+	OpGenericUnary   // Imm is the bytecode
+	OpGenericBinary  // Imm is the bytecode
+	OpGenericCompare // Imm is the bytecode
 	OpGenericLoadNamed
 	OpGenericStoreNamed
 
@@ -132,9 +131,11 @@ const (
 	// Control flow
 	OpBranchIfTrue
 	OpBranchIfNullish
+	OpBranchIfUndefined
 	OpJump
 	OpJumpLoop
 	OpReturn
+	OpThrow
 )
 
 // DeoptInfo records the exact Ignition frame state needed to bail out from
@@ -142,8 +143,32 @@ const (
 type DeoptInfo struct {
 	BytecodePC int
 	Reason     string
-	AccNode    int   // SSA node ID for accumulator (-1 if undefined)
-	RegNodes   []int // SSA node ID per Ignition register (-1 if undefined)
+	AccNode    int       // SSA node ID for accumulator (-1 if undefined)
+	RegNodes   []int     // SSA node ID per Ignition register (-1 if undefined)
+	Virtual    []Virtual // objects that escape analysis removed
+}
+
+// Virtual is an object to be made when the code gives up.
+type Virtual struct {
+	Node int
+	Keys []string
+	Vals []int // SSA node IDs
+}
+
+// Refs calls f with every node ID in d.
+func (d *DeoptInfo) Refs(f func(*int)) {
+	if d == nil {
+		return
+	}
+	f(&d.AccNode)
+	for i := range d.RegNodes {
+		f(&d.RegNodes[i])
+	}
+	for _, v := range d.Virtual {
+		for i := range v.Vals {
+			f(&v.Vals[i])
+		}
+	}
 }
 
 // Node is a single SSA value or side-effecting instruction in a Maglev Block.
@@ -163,8 +188,29 @@ type Node struct {
 	Name         string
 	TrueBlock    int
 	FalseBlock   int
-	Reg          int // allocated register index within its Rep bank
+	IC           *value.PropertyIC
+	PC           int  // bytecode the node comes from
+	Strict       bool // failed assignments throw; an undeclared typeof does not
 	Deopt        *DeoptInfo
+
+	// Set by Finalize.
+	Reg    int // register within its Rep bank
+	R0, R1 int // registers of the first two inputs
+	InRep  Rep // representation of the input that may have several
+	T, F   *Edge
+}
+
+// Edge is a jump to a block and what to move into its Phis.
+type Edge struct {
+	To     int
+	Moves  []Move
+	Staged bool // a source is also a destination
+}
+
+// Move copies one register of a bank.
+type Move struct {
+	Rep      Rep
+	Dst, Src int
 }
 
 // Block is a basic block in the Maglev CFG.

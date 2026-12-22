@@ -18,6 +18,7 @@ const (
 	TokTemplateHead // `...${
 	TokTemplateMid  // }...${
 	TokTemplateTail // }...`
+	TokPrivate      // #name
 	TokRegExp       // /pattern/flags
 
 	// Punctuation
@@ -37,48 +38,49 @@ const (
 	TokArrow     // =>
 
 	// Operators
-	TokAssign       // =
-	TokPlusAssign   // +=
-	TokMinusAssign  // -=
-	TokStarAssign   // *=
-	TokSlashAssign  // /=
-	TokPctAssign    // %=
-	TokAndAssign    // &=
-	TokOrAssign     // |=
-	TokXorAssign    // ^=
-	TokShlAssign    // <<=
-	TokShrAssign    // >>=
-	TokUShrAssign   // >>>=
-	TokLogAndAssign // &&=
-	TokLogOrAssign  // ||=
-	TokNullishAssign // ??=
-	TokPlus         // +
-	TokMinus        // -
-	TokStar         // *
-	TokStarStar     // **
-	TokSlash        // /
-	TokPct          // %
-	TokInc          // ++
-	TokDec          // --
-	TokBitAnd       // &
-	TokBitOr        // |
-	TokBitXor       // ^
-	TokBitNot       // ~
-	TokShl          // <<
-	TokShr          // >>
-	TokUShr         // >>>
-	TokNot          // !
-	TokAnd          // &&
-	TokOr           // ||
-	TokNullish      // ??
-	TokEq           // ==
-	TokNeq          // !=
-	TokStrictEq     // ===
-	TokStrictNeq    // !==
-	TokLT           // <
-	TokLE           // <=
-	TokGT           // >
-	TokGE           // >=
+	TokAssign         // =
+	TokPlusAssign     // +=
+	TokMinusAssign    // -=
+	TokStarAssign     // *=
+	TokStarStarAssign // **=
+	TokSlashAssign    // /=
+	TokPctAssign      // %=
+	TokAndAssign      // &=
+	TokOrAssign       // |=
+	TokXorAssign      // ^=
+	TokShlAssign      // <<=
+	TokShrAssign      // >>=
+	TokUShrAssign     // >>>=
+	TokLogAndAssign   // &&=
+	TokLogOrAssign    // ||=
+	TokNullishAssign  // ??=
+	TokPlus           // +
+	TokMinus          // -
+	TokStar           // *
+	TokStarStar       // **
+	TokSlash          // /
+	TokPct            // %
+	TokInc            // ++
+	TokDec            // --
+	TokBitAnd         // &
+	TokBitOr          // |
+	TokBitXor         // ^
+	TokBitNot         // ~
+	TokShl            // <<
+	TokShr            // >>
+	TokUShr           // >>>
+	TokNot            // !
+	TokAnd            // &&
+	TokOr             // ||
+	TokNullish        // ??
+	TokEq             // ==
+	TokNeq            // !=
+	TokStrictEq       // ===
+	TokStrictNeq      // !==
+	TokLT             // <
+	TokLE             // <=
+	TokGT             // >
+	TokGE             // >=
 
 	// Keywords
 	TokVar
@@ -115,22 +117,29 @@ const (
 	TokExtends
 	TokSuper
 	TokWith
+	TokImport
+	TokExport
+	TokEnum
+	TokDebugger
 )
 
 // Token is a single lexical token with source position.
 type Token struct {
 	Kind          TokenKind
-	Lit           string
+	Lit           string // cooked value
+	Raw           string // for templates
+	Num           float64
 	Flags         string // for TokRegExp
 	Pos           int
 	End           int
-	Line          int
+	Escaped       bool   // contains an escape
+	Octal         bool   // legacy octal, an error in strict mode
+	BadEscape     string // template with an invalid escape: the error
 	NewlineBefore bool
 }
 
 var keywords = map[string]TokenKind{
 	"var":        TokVar,
-	"let":        TokLet,
 	"const":      TokConst,
 	"function":   TokFunction,
 	"return":     TokReturn,
@@ -160,6 +169,10 @@ var keywords = map[string]TokenKind{
 	"instanceof": TokInstanceof,
 	"class":      TokClass,
 	"extends":    TokExtends,
+	"import":     TokImport,
+	"export":     TokExport,
+	"enum":       TokEnum,
+	"debugger":   TokDebugger,
 	"super":      TokSuper,
 	"with":       TokWith,
 }

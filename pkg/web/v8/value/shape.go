@@ -1,61 +1,142 @@
 package value
 
-// Shape is a V8-style Hidden Class (Map) describing the property layout of a
-// JavaScript Object. Objects sharing the same Shape store properties at
-// identical integer offsets in their flat Slots slice, enabling O(1) inline
-// cache (IC) loads/stores and speculative CheckMaps guards in Maglev/Turboshaft.
-type Shape struct {
-	ID          uint32
-	Parent      *Shape
-	Key         string
-	Slot        int
-	Count       int
-	Transitions map[string]*Shape
-	Descriptors map[string]int
+import (
+	"math"
+	"sort"
+	"strconv"
+)
+
+// PropFlags are the attributes of one property. They are part of the Shape, so
+// two objects with the same Shape agree on every property's attributes and an
+// inline cache only has to compare Shape IDs.
+type PropFlags uint8
+
+const (
+	Writable PropFlags = 1 << iota
+	Enumerable
+	Configurable
+	AccessorProp // the slot holds a KindAccessor value
+	deletedProp  // tombstone in a dictionary Shape
+)
+
+const (
+	// DefaultFlags are the attributes of a property made by assignment.
+	DefaultFlags = Writable | Enumerable | Configurable
+	// HiddenFlags are the attributes of built-in methods and class methods.
+	HiddenFlags = Writable | Configurable
+)
+
+type propEntry struct {
+	key   string
+	flags PropFlags
 }
 
-// ShapeTree owns the hidden-class transition graph for one Isolate.
+type propTable struct{ m map[string]int32 }
+
+// Shape is a V8-style Hidden Class (Map) describing the property layout of a
+// JavaScript Object: which slot holds which key, and with which attributes.
+// Objects that gained the same properties in the same order share one Shape.
+//
+// A Shape and its first child share the entries slice and the lookup table
+// (the child only appends), so a chain of n transitions costs O(n) memory.
+// Objects with many properties, deletions or changed attributes get a
+// dictionary Shape of their own, which is edited in place.
+type Shape struct {
+	ID        uint32
+	entries   []propEntry
+	table     *propTable
+	children  map[propEntry]*Shape
+	first     *Shape // the child sharing entries
+	dict      bool
+	indexKeys bool // some key is an array index, so key order needs sorting
+	dead      int  // tombstones, dictionary only
+}
+
+const (
+	linearLimit = 8   // up to here a scan beats a map
+	dictLimit   = 128 // beyond here objects are used as maps, not records
+)
+
+// ShapeTree owns the hidden-class transition graph of one Isolate, and the
+// prototypes that functions and arrays need when their property object is
+// created on demand.
 type ShapeTree struct {
 	Root    *Shape
 	nextID  uint32
 	Symbols map[string]*Symbol // Symbol.Key -> *Symbol
+
+	ObjProto, FuncProto, ArrayProto           *Object
+	GenFuncProto, GenProto                    *Object
+	AsyncFuncProto                            *Object
+	AsyncGenFuncProto, AsyncGenProto          *Object
+	IterProto, AsyncIterProto, ArrayIterProto *Object
+	ThrowTypeError                            Value
 }
 
 // NewShapeTree creates an isolated Hidden Class tree.
 func NewShapeTree() *ShapeTree {
-	root := &Shape{
-		ID:          1,
-		Slot:        -1,
-		Count:       0,
-		Transitions: make(map[string]*Shape),
-		Descriptors: make(map[string]int),
-	}
-	return &ShapeTree{Root: root, nextID: 2, Symbols: make(map[string]*Symbol)}
+	return &ShapeTree{Root: &Shape{ID: 1}, nextID: 2, Symbols: make(map[string]*Symbol)}
 }
 
-// Transition returns (or creates) the child Shape adding property key.
-func (st *ShapeTree) Transition(parent *Shape, key string) *Shape {
-	if child, ok := parent.Transitions[key]; ok {
-		return child
-	}
-	desc := make(map[string]int, len(parent.Descriptors)+1)
-	for k, v := range parent.Descriptors {
-		desc[k] = v
-	}
-	slot := parent.Count
-	desc[key] = slot
-	child := &Shape{
-		ID:          st.nextID,
-		Parent:      parent,
-		Key:         key,
-		Slot:        slot,
-		Count:       parent.Count + 1,
-		Transitions: make(map[string]*Shape),
-		Descriptors: desc,
-	}
+func (st *ShapeTree) newID() uint32 {
+	id := st.nextID
 	st.nextID++
-	parent.Transitions[key] = child
-	return child
+	return id
+}
+
+// Transition returns (or creates) the child Shape adding key with default
+// attributes.
+func (st *ShapeTree) Transition(parent *Shape, key string) *Shape {
+	return st.transition(parent, key, DefaultFlags)
+}
+
+func (st *ShapeTree) transition(p *Shape, key string, flags PropFlags) *Shape {
+	pe := propEntry{key, flags}
+	n := len(p.entries)
+	if p.first != nil && p.first.entries[n] == pe {
+		return p.first
+	}
+	if c, ok := p.children[pe]; ok {
+		return c
+	}
+	c := &Shape{ID: st.newID(), indexKeys: p.indexKeys || isIndexKey(key)}
+	if p.first == nil {
+		c.entries = append(p.entries, pe)
+		if p.table != nil {
+			c.table = p.table
+			c.table.m[key] = int32(n)
+		}
+		p.first = c
+		return c
+	}
+	c.entries = append(p.entries[:n:n], pe)
+	if p.children == nil {
+		p.children = make(map[propEntry]*Shape)
+	}
+	p.children[pe] = c
+	return c
+}
+
+func isIndexKey(k string) bool {
+	_, ok := ParseIndex(k)
+	return ok
+}
+
+// ParseIndex reports whether k is the canonical decimal form of an array
+// index, an integer in [0, 2^32-2].
+func ParseIndex(k string) (int, bool) {
+	if len(k) == 0 || len(k) > 10 || k[0] < '0' || k[0] > '9' || (k[0] == '0' && len(k) > 1) {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n, n < math.MaxUint32
 }
 
 // Lookup returns the slot index for key in s, or -1 if absent.
@@ -63,23 +144,69 @@ func (s *Shape) Lookup(key string) int {
 	if s == nil {
 		return -1
 	}
-	if idx, ok := s.Descriptors[key]; ok {
-		return idx
+	n := len(s.entries)
+	if n <= linearLimit {
+		for i := range s.entries {
+			if e := &s.entries[i]; e.key == key && e.flags&deletedProp == 0 {
+				return i
+			}
+		}
+		return -1
+	}
+	if s.table == nil {
+		s.table = &propTable{m: make(map[string]int32, n+n/2)}
+		for i := range s.entries {
+			if s.entries[i].flags&deletedProp == 0 {
+				s.table.m[s.entries[i].key] = int32(i)
+			}
+		}
+	}
+	// The table may be shared with a longer child.
+	if i, ok := s.table.m[key]; ok && int(i) < n {
+		return int(i)
 	}
 	return -1
 }
 
+// Flags returns the attributes of the property in slot i.
+func (s *Shape) Flags(i int) PropFlags { return s.entries[i].flags }
+
+// Dict reports whether the shape belongs to one object and changes in place.
+func (s *Shape) Dict() bool { return s.dict }
+
+// MakeDict gives o a shape of its own.
+func (o *Object) MakeDict() { o.toDict() }
+
+// Touch invalidates every inline cache that relies on the layout of o.
+func (o *Object) Touch() {
+	o.toDict()
+	o.Shape.ID = o.Tree.newID()
+}
+
+// Count is the number of properties.
+func (s *Shape) Count() int { return len(s.entries) - s.dead }
+
+// Accessor is the getter/setter pair of an accessor property.
+type Accessor struct {
+	Get, Set Value // KindUndefined when absent
+}
+
 // PropDesc represents an ECMAScript Property Descriptor (data or accessor).
+// The Has* fields say which fields a partial descriptor gives; a descriptor
+// read from an object has them all.
 type PropDesc struct {
-	HasValue     bool
-	Value        Value
-	HasGet       bool
-	Get          Value
-	HasSet       bool
-	Set          Value
-	Writable     bool
-	Enumerable   bool
-	Configurable bool
+	HasValue        bool
+	Value           Value
+	HasGet          bool
+	Get             Value
+	HasSet          bool
+	Set             Value
+	Writable        bool
+	Enumerable      bool
+	Configurable    bool
+	HasWritable     bool
+	HasEnumerable   bool
+	HasConfigurable bool
 }
 
 // IsAccessor reports whether this descriptor defines a getter or setter.
@@ -87,119 +214,20 @@ func (d *PropDesc) IsAccessor() bool {
 	return d != nil && (d.HasGet || d.HasSet)
 }
 
-// JSMapEntry is one key-value pair in an ordered JS Map.
-type JSMapEntry struct {
-	Key   Value
-	Value Value
-}
-
-// JSMap is the internal backing store for an ECMAScript Map.
-type JSMap struct {
-	Entries []JSMapEntry
-}
-
-// SameValueZero implements ECMAScript SameValueZero equality (used by Map/Set).
-func SameValueZero(a, b Value) bool {
-	if a.IsNumeric() && b.IsNumeric() {
-		af, bf := a.ToNumber(), b.ToNumber()
-		if af != af && bf != bf { // NaN === NaN under SameValueZero
-			return true
-		}
-		return af == bf
-	}
-	return StrictEqual(a, b)
-}
-
-func (m *JSMap) find(key Value) int {
-	for i, e := range m.Entries {
-		if SameValueZero(e.Key, key) {
-			return i
-		}
-	}
-	return -1
-}
-
-func (m *JSMap) Get(key Value) (Value, bool) {
-	if idx := m.find(key); idx >= 0 {
-		return m.Entries[idx].Value, true
-	}
-	return Undefined(), false
-}
-
-func (m *JSMap) Set(key, val Value) {
-	if idx := m.find(key); idx >= 0 {
-		m.Entries[idx].Value = val
-		return
-	}
-	m.Entries = append(m.Entries, JSMapEntry{Key: key, Value: val})
-}
-
-func (m *JSMap) Has(key Value) bool {
-	return m.find(key) >= 0
-}
-
-func (m *JSMap) Delete(key Value) bool {
-	idx := m.find(key)
-	if idx < 0 {
-		return false
-	}
-	m.Entries = append(m.Entries[:idx], m.Entries[idx+1:]...)
-	return true
-}
-
-func (m *JSMap) Clear() {
-	m.Entries = m.Entries[:0]
-}
-
-// JSSet is the internal backing store for an ECMAScript Set.
-type JSSet struct {
-	Items []Value
-}
-
-func (s *JSSet) find(val Value) int {
-	for i, v := range s.Items {
-		if SameValueZero(v, val) {
-			return i
-		}
-	}
-	return -1
-}
-
-func (s *JSSet) Add(val Value) {
-	if s.find(val) >= 0 {
-		return
-	}
-	s.Items = append(s.Items, val)
-}
-
-func (s *JSSet) Has(val Value) bool {
-	return s.find(val) >= 0
-}
-
-func (s *JSSet) Delete(val Value) bool {
-	idx := s.find(val)
-	if idx < 0 {
-		return false
-	}
-	s.Items = append(s.Items[:idx], s.Items[idx+1:]...)
-	return true
-}
-
-func (s *JSSet) Clear() {
-	s.Items = s.Items[:0]
-}
-
 // Object is a V8-style JSObject backed by a Hidden Class (Shape) and flat Slots.
 type Object struct {
-	Tree         *ShapeTree
-	Shape        *Shape
-	Slots        []Value
-	Proto        *Object
-	Descs        map[string]*PropDesc // lazy: non-default descriptors & accessors
-	Deleted      map[string]bool      // lazy: tombstones for deleted shape slots
-	HasAccessors bool                 // true if any own property is an accessor
+	Tree  *ShapeTree
+	Shape *Shape
+	Slots []Value
+	Proto *Object
+
+	// FnOwner / ArrOwner are set on the property object of a function or
+	// array: the object stands for that value in prototype chains.
+	FnOwner  *Function
+	ArrOwner *Array
+
 	MapData         *JSMap         // non-nil for Map instances
-	SetData         *JSSet         // non-nil for Set instances
+	SetData         *JSMap         // non-nil for Set instances
 	WeakMapData     *JSWeakMap     // non-nil for WeakMap instances
 	WeakSetData     *JSWeakSet     // non-nil for WeakSet instances
 	ProxyData       *JSProxy       // non-nil for Proxy instances
@@ -209,56 +237,102 @@ type Object struct {
 	TypedArrayData  *JSTypedArray  // non-nil for TypedArray instances
 	DataViewData    *JSDataView    // non-nil for DataView instances
 	DateData        *JSDate        // non-nil for Date instances
+	Boxed           *Value         // non-nil for Number, String, Boolean, Symbol and BigInt objects
+	Data            any            // state of other built-ins (iterators, generators, ...)
 	IsError         bool           // true for Error / TypeError / etc. instances
-	Frozen          bool
-	Sealed          bool
+	IsArguments     bool
+	Exotic          bool // has its own rules for getting or defining properties
+	NoExt           bool // not extensible
+	ImmutableProto  bool // Object.prototype
 }
 
 // NewObject allocates an empty JSObject with the Isolate's root Shape.
 func NewObject(tree *ShapeTree, proto *Object) *Object {
-	return &Object{
-		Tree:  tree,
-		Shape: tree.Root,
-		Proto: proto,
+	return &Object{Tree: tree, Shape: tree.Root, Proto: proto}
+}
+
+// Self returns the JavaScript value o stands for: the function or array that
+// owns it, or the object itself.
+func (o *Object) Self() Value {
+	switch {
+	case o == nil:
+		return Null()
+	case o.FnOwner != nil:
+		return FromFunc(o.FnOwner)
+	case o.ArrOwner != nil:
+		return FromArray(o.ArrOwner)
 	}
+	return FromObject(o)
+}
+
+func (o *Object) toDict() {
+	if o.Shape.dict {
+		return
+	}
+	d := &Shape{ID: o.Tree.newID(), dict: true, indexKeys: o.Shape.indexKeys}
+	d.entries = append(make([]propEntry, 0, len(o.Shape.entries)+8), o.Shape.entries...)
+	o.Shape = d
+}
+
+func (o *Object) add(key string, v Value, flags PropFlags) int {
+	s := o.Shape
+	if !s.dict {
+		if len(s.entries) < dictLimit {
+			o.Shape = o.Tree.transition(s, key, flags)
+			o.Slots = append(o.Slots, v)
+			return len(o.Slots) - 1
+		}
+		o.toDict()
+		s = o.Shape
+	}
+	i := len(s.entries)
+	s.entries = append(s.entries, propEntry{key, flags})
+	s.ID = o.Tree.newID() // inline caches may rely on the key being absent
+	if s.table != nil {
+		s.table.m[key] = int32(i)
+	}
+	if !s.indexKeys && isIndexKey(key) {
+		s.indexKeys = true
+	}
+	o.Slots = append(o.Slots, v)
+	return i
+}
+
+func (o *Object) setFlags(i int, flags PropFlags) {
+	if o.Shape.entries[i].flags == flags {
+		return
+	}
+	o.toDict()
+	o.Shape.entries[i].flags = flags
+	o.Shape.ID = o.Tree.newID() // cached slots of the old layout are stale
 }
 
 // HasOwn reports whether o has an own property named key.
 func (o *Object) HasOwn(key string) bool {
-	if o == nil {
-		return false
+	return o != nil && o.Shape.Lookup(key) >= 0
+}
+
+func (o *Object) descAt(i int) *PropDesc {
+	f := o.Shape.entries[i].flags
+	d := &PropDesc{
+		Enumerable: f&Enumerable != 0, Configurable: f&Configurable != 0,
+		HasEnumerable: true, HasConfigurable: true,
 	}
-	if o.Deleted != nil && o.Deleted[key] {
-		return false
+	if f&AccessorProp != 0 {
+		a := o.Slots[i].Acc
+		d.HasGet, d.Get, d.HasSet, d.Set = true, a.Get, true, a.Set
+		return d
 	}
-	if o.Descs != nil {
-		if _, ok := o.Descs[key]; ok {
-			return true
-		}
-	}
-	idx := o.Shape.Lookup(key)
-	return idx >= 0 && idx < len(o.Slots)
+	d.HasValue, d.Value = true, o.Slots[i]
+	d.HasWritable, d.Writable = true, f&Writable != 0
+	return d
 }
 
 // LookupDescriptor walks o and its prototype chain to find a PropDesc for key.
 func (o *Object) LookupDescriptor(key string) (*Object, *PropDesc) {
 	for cur := o; cur != nil; cur = cur.Proto {
-		if cur.Deleted != nil && cur.Deleted[key] {
-			continue
-		}
-		if cur.Descs != nil {
-			if d, ok := cur.Descs[key]; ok {
-				return cur, d
-			}
-		}
-		if idx := cur.Shape.Lookup(key); idx >= 0 && idx < len(cur.Slots) {
-			return cur, &PropDesc{
-				HasValue:     true,
-				Value:        cur.Slots[idx],
-				Writable:     true,
-				Enumerable:   true,
-				Configurable: true,
-			}
+		if i := cur.Shape.Lookup(key); i >= 0 {
+			return cur, cur.descAt(i)
 		}
 	}
 	return nil, nil
@@ -266,230 +340,195 @@ func (o *Object) LookupDescriptor(key string) (*Object, *PropDesc) {
 
 // GetOwnDescriptor returns the own property descriptor for key, or nil if absent.
 func (o *Object) GetOwnDescriptor(key string) *PropDesc {
-	if o == nil || (o.Deleted != nil && o.Deleted[key]) {
+	if o == nil {
 		return nil
 	}
-	if o.Descs != nil {
-		if d, ok := o.Descs[key]; ok {
-			cp := *d
-			if cp.HasValue {
-				if idx := o.Shape.Lookup(key); idx >= 0 && idx < len(o.Slots) {
-					cp.Value = o.Slots[idx]
-				}
-			}
-			return &cp
-		}
-	}
-	if idx := o.Shape.Lookup(key); idx >= 0 && idx < len(o.Slots) {
-		return &PropDesc{
-			HasValue:     true,
-			Value:        o.Slots[idx],
-			Writable:     true,
-			Enumerable:   true,
-			Configurable: true,
-		}
+	if i := o.Shape.Lookup(key); i >= 0 {
+		return o.descAt(i)
 	}
 	return nil
 }
 
-// DefineProperty implements Object.defineProperty semantics on o.
-func (o *Object) DefineProperty(key string, desc PropDesc) {
-	if o.Deleted != nil {
-		delete(o.Deleted, key)
-	}
-	if desc.IsAccessor() {
-		o.HasAccessors = true
-		if o.Descs == nil {
-			o.Descs = make(map[string]*PropDesc)
-		}
-		d := desc
-		o.Descs[key] = &d
+// Define creates or replaces an own property with exactly these attributes,
+// without any of the checks of Object.defineProperty.
+func (o *Object) Define(key string, v Value, flags PropFlags) {
+	if i := o.Shape.Lookup(key); i >= 0 {
+		o.setFlags(i, flags)
+		o.Slots[i] = v
 		return
 	}
-	// Data property
-	val := desc.Value
-	if !desc.HasValue {
-		if existing := o.GetOwnDescriptor(key); existing != nil && existing.HasValue {
-			val = existing.Value
-		} else {
-			val = Undefined()
-		}
-		desc.HasValue = true
-		desc.Value = val
+	o.add(key, v, flags)
+}
+
+// DefineProperty is Define taking a descriptor. An accessor keeps the half of
+// an existing pair that desc does not give.
+func (o *Object) DefineProperty(key string, desc PropDesc) {
+	var f PropFlags
+	if desc.Enumerable {
+		f |= Enumerable
 	}
-	// Store value in shape slot if not default-only or always keep slot in sync
-	if idx := o.Shape.Lookup(key); idx >= 0 {
-		if idx < len(o.Slots) {
-			o.Slots[idx] = val
-		}
-	} else {
-		o.Shape = o.Tree.Transition(o.Shape, key)
-		o.Slots = append(o.Slots, val)
+	if desc.Configurable {
+		f |= Configurable
 	}
-	if !desc.Writable || !desc.Enumerable || !desc.Configurable || (o.Descs != nil && o.Descs[key] != nil) {
-		if o.Descs == nil {
-			o.Descs = make(map[string]*PropDesc)
+	i := o.Shape.Lookup(key)
+	if desc.IsAccessor() {
+		a := &Accessor{Get: desc.Get, Set: desc.Set}
+		if i >= 0 && o.Shape.entries[i].flags&AccessorProp != 0 {
+			if !desc.HasGet {
+				a.Get = o.Slots[i].Acc.Get
+			}
+			if !desc.HasSet {
+				a.Set = o.Slots[i].Acc.Set
+			}
 		}
-		d := desc
-		o.Descs[key] = &d
+		o.Define(key, Value{Kind: KindAccessor, Acc: a}, f|AccessorProp)
+		return
 	}
+	if desc.Writable {
+		f |= Writable
+	}
+	v := desc.Value
+	if !desc.HasValue && i >= 0 && o.Shape.entries[i].flags&AccessorProp == 0 {
+		v = o.Slots[i]
+	}
+	o.Define(key, v, f)
 }
 
 // Delete removes an own configurable property from o.
 func (o *Object) Delete(key string) bool {
-	if o == nil || !o.HasOwn(key) {
+	if o == nil {
 		return true
 	}
-	if o.Descs != nil {
-		if d, ok := o.Descs[key]; ok {
-			if !d.Configurable {
-				return false
-			}
-			delete(o.Descs, key)
-		}
+	i := o.Shape.Lookup(key)
+	if i < 0 {
+		return true
 	}
-	if idx := o.Shape.Lookup(key); idx >= 0 && idx < len(o.Slots) {
-		o.Slots[idx] = Undefined()
-		if o.Deleted == nil {
-			o.Deleted = make(map[string]bool)
-		}
-		o.Deleted[key] = true
+	if o.Shape.entries[i].flags&Configurable == 0 {
+		return false
 	}
+	o.remove(i)
 	return true
+}
+
+func (o *Object) remove(i int) {
+	o.toDict()
+	s := o.Shape
+	if s.table != nil {
+		delete(s.table.m, s.entries[i].key)
+	}
+	s.ID = o.Tree.newID()
+	if i == len(s.entries)-1 {
+		s.entries = s.entries[:i]
+		o.Slots[i] = Value{}
+		o.Slots = o.Slots[:i]
+		return
+	}
+	s.entries[i].flags = deletedProp
+	s.entries[i].key = ""
+	o.Slots[i] = Value{}
+	s.dead++
+	if s.dead > 16 && s.dead > len(s.entries)/2 {
+		j := 0
+		for k, e := range s.entries {
+			if e.flags&deletedProp == 0 {
+				s.entries[j], o.Slots[j] = e, o.Slots[k]
+				j++
+			}
+		}
+		clear(o.Slots[j:])
+		s.entries, o.Slots = s.entries[:j], o.Slots[:j]
+		s.dead, s.table = 0, nil
+	}
 }
 
 // Get looks up property key on o or its prototype chain (data properties only;
 // accessor invocation happens in the VM/Isolate).
 func (o *Object) Get(key string) (Value, bool) {
 	for cur := o; cur != nil; cur = cur.Proto {
-		if cur.Deleted != nil && cur.Deleted[key] {
-			continue
-		}
-		if cur.Descs != nil {
-			if d, ok := cur.Descs[key]; ok {
-				if d.HasValue {
-					if idx := cur.Shape.Lookup(key); idx >= 0 && idx < len(cur.Slots) {
-						return cur.Slots[idx], true
-					}
-					return d.Value, true
-				}
-				return Undefined(), true
+		if i := cur.Shape.Lookup(key); i >= 0 {
+			if v := cur.Slots[i]; v.Kind != KindAccessor {
+				return v, true
 			}
-		}
-		if idx := cur.Shape.Lookup(key); idx >= 0 && idx < len(cur.Slots) {
-			return cur.Slots[idx], true
+			return Undefined(), true
 		}
 	}
 	return Undefined(), false
 }
 
-// Set assigns property key on o, transitioning its Hidden Class if needed.
-// Returns the slot index where the value was stored (-1 if non-writable).
+// Set assigns own property key on o, transitioning its Hidden Class if needed.
+// Returns the slot index where the value was stored (-1 if it was not).
 func (o *Object) Set(key string, val Value) int {
-	if o.Deleted != nil {
-		delete(o.Deleted, key)
-	}
-	if o.Descs != nil {
-		if d, ok := o.Descs[key]; ok {
-			if d.HasValue && !d.Writable {
-				return -1
-			}
-			if d.HasValue {
-				d.Value = val
-			}
+	if i := o.Shape.Lookup(key); i >= 0 {
+		if o.Shape.entries[i].flags&Writable == 0 {
+			return -1
 		}
+		o.Slots[i] = val
+		return i
 	}
-	if idx := o.Shape.Lookup(key); idx >= 0 {
-		if idx < len(o.Slots) {
-			o.Slots[idx] = val
-		}
-		return idx
+	if o.NoExt {
+		return -1
 	}
-	o.Shape = o.Tree.Transition(o.Shape, key)
-	o.Slots = append(o.Slots, val)
-	return o.Shape.Slot
+	return o.add(key, val, DefaultFlags)
 }
 
 // GetSlot performs an O(1) inline-cached property load after a Shape check.
-func (o *Object) GetSlot(slot int) Value {
-	return o.Slots[slot]
-}
+func (o *Object) GetSlot(slot int) Value { return o.Slots[slot] }
 
 // SetSlot performs an O(1) inline-cached property store after a Shape check.
-func (o *Object) SetSlot(slot int, val Value) {
-	o.Slots[slot] = val
-}
+func (o *Object) SetSlot(slot int, val Value) { o.Slots[slot] = val }
 
-// Keys returns all own enumerable property keys in insertion order.
-func (o *Object) Keys() []string {
-	return o.OwnKeys(false)
-}
+// Keys returns all own enumerable string keys in property order.
+func (o *Object) Keys() []string { return o.OwnKeys(false) }
 
-// OwnKeys returns own property keys in insertion order. If includeNonEnumerable
-// is true, non-enumerable own properties (like Object.getOwnPropertyNames) are included.
+// OwnKeys returns the own string keys in ECMAScript order: array indices
+// ascending, then the others as they were added.
 func (o *Object) OwnKeys(includeNonEnumerable bool) []string {
 	if o == nil {
 		return nil
 	}
-	shapeKeys := make([]string, o.Shape.Count)
-	for cur := o.Shape; cur != nil && cur.Slot >= 0; cur = cur.Parent {
-		shapeKeys[cur.Slot] = cur.Key
-	}
-	seen := make(map[string]bool, len(shapeKeys))
-	out := make([]string, 0, len(shapeKeys))
-	for _, k := range shapeKeys {
-		if IsSymbolKey(k) || (o.Deleted != nil && o.Deleted[k]) {
+	s := o.Shape
+	out := make([]string, 0, len(s.entries))
+	for i := range s.entries {
+		e := &s.entries[i]
+		if e.flags&deletedProp != 0 || (!includeNonEnumerable && e.flags&Enumerable == 0) || IsSymbolKey(e.key) {
 			continue
 		}
-		seen[k] = true
-		if !includeNonEnumerable && o.Descs != nil {
-			if d, ok := o.Descs[k]; ok && !d.Enumerable {
-				continue
-			}
-		}
-		out = append(out, k)
+		out = append(out, e.key)
 	}
-	// Include any accessor-only properties not in Shape
-	if o.Descs != nil {
-		for k, d := range o.Descs {
-			if IsSymbolKey(k) || seen[k] || (o.Deleted != nil && o.Deleted[k]) {
-				continue
-			}
-			if !includeNonEnumerable && !d.Enumerable {
-				continue
-			}
-			out = append(out, k)
-		}
+	if s.indexKeys {
+		sortIndexKeys(out)
 	}
 	return out
 }
 
-// OwnSymbols returns own Symbol keys on o in insertion order.
+func sortIndexKeys(keys []string) {
+	var idx []int
+	var rest []string
+	for _, k := range keys {
+		if n, ok := ParseIndex(k); ok {
+			idx = append(idx, n)
+		} else {
+			rest = append(rest, k)
+		}
+	}
+	sort.Ints(idx)
+	for i, n := range idx {
+		keys[i] = strconv.Itoa(n)
+	}
+	copy(keys[len(idx):], rest)
+}
+
+// OwnSymbols returns own Symbol keys on o in insertion order. Private names
+// use symbol keys too but are never listed.
 func (o *Object) OwnSymbols() []*Symbol {
 	if o == nil || o.Tree == nil {
 		return nil
 	}
-	shapeKeys := make([]string, o.Shape.Count)
-	for cur := o.Shape; cur != nil && cur.Slot >= 0; cur = cur.Parent {
-		shapeKeys[cur.Slot] = cur.Key
-	}
-	seen := make(map[string]bool)
 	var out []*Symbol
-	for _, k := range shapeKeys {
-		if !IsSymbolKey(k) || (o.Deleted != nil && o.Deleted[k]) {
-			continue
-		}
-		seen[k] = true
-		if sym, ok := o.Tree.Symbols[k]; ok {
-			out = append(out, sym)
-		}
-	}
-	if o.Descs != nil {
-		for k := range o.Descs {
-			if !IsSymbolKey(k) || seen[k] || (o.Deleted != nil && o.Deleted[k]) {
-				continue
-			}
-			if sym, ok := o.Tree.Symbols[k]; ok {
+	for i := range o.Shape.entries {
+		e := &o.Shape.entries[i]
+		if e.flags&deletedProp == 0 && IsSymbolKey(e.key) {
+			if sym, ok := o.Tree.Symbols[e.key]; ok {
 				out = append(out, sym)
 			}
 		}
@@ -497,37 +536,40 @@ func (o *Object) OwnSymbols() []*Symbol {
 	return out
 }
 
-// Array is a dense JavaScript array.
-type Array struct {
-	Elements []Value
-	Proto    *Object
-	Props    *Object // lazy: extra own properties (e.g. RegExp match .index/.input)
-	Frozen   bool
-	Sealed   bool
+// Freeze makes every own property non-configurable and, if frozen, every data
+// property non-writable, and the object non-extensible.
+func (o *Object) Freeze(frozen bool) {
+	o.NoExt = true
+	for i := range o.Shape.entries {
+		f := o.Shape.entries[i].flags
+		if f&deletedProp != 0 || IsPrivateKey(o.Shape.entries[i].key) {
+			continue
+		}
+		f &^= Configurable
+		if frozen && f&AccessorProp == 0 {
+			f &^= Writable
+		}
+		o.setFlags(i, f)
+	}
 }
 
-// NewArray creates a dense JSArray.
-func NewArray(elems []Value, proto *Object) *Array {
-	return &Array{Elements: elems, Proto: proto}
-}
-
-// GetIndex reads element i or Undefined if out of bounds.
-func (a *Array) GetIndex(i int) Value {
-	if i < 0 || i >= len(a.Elements) {
-		return Undefined()
+// Integrity reports whether the object is sealed and frozen.
+func (o *Object) Integrity() (sealed, frozen bool) {
+	if !o.NoExt {
+		return false, false
 	}
-	return a.Elements[i]
-}
-
-// SetIndex writes element i, growing the backing store if needed.
-func (a *Array) SetIndex(i int, v Value) {
-	if i < 0 {
-		return
+	sealed, frozen = true, true
+	for i := range o.Shape.entries {
+		f := o.Shape.entries[i].flags
+		if f&deletedProp != 0 || IsPrivateKey(o.Shape.entries[i].key) {
+			continue
+		}
+		if f&Configurable != 0 {
+			return false, false
+		}
+		if f&Writable != 0 {
+			frozen = false
+		}
 	}
-	if i >= len(a.Elements) {
-		grow := make([]Value, i+1)
-		copy(grow, a.Elements)
-		a.Elements = grow
-	}
-	a.Elements[i] = v
+	return sealed, frozen
 }

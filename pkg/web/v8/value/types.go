@@ -1,13 +1,12 @@
 package value
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"math"
 	"math/big"
-	"regexp"
 	"strings"
-	"sync"
 )
 
 // SymbolKeyPrefix marks internal property keys representing ECMAScript Symbols.
@@ -23,9 +22,11 @@ func IsSymbolKey(k string) bool {
 
 // Symbol is an ECMAScript Symbol value.
 type Symbol struct {
-	ID   uint64
-	Desc string
-	Key  string // unique internal key: SymbolKeyPrefix + ID
+	ID         uint64
+	Desc       string
+	NoDesc     bool   // Symbol() has description undefined
+	Registered bool   // made by Symbol.for
+	Key        string // unique internal key: SymbolKeyPrefix + ID
 }
 
 // PropKey converts a Value to its internal property-key string (Symbol key for
@@ -37,133 +38,20 @@ func PropKey(v Value) string {
 	return v.ToString()
 }
 
-// WeakKey extracts an identity pointer key for WeakMap / WeakSet.
-func WeakKey(v Value) (any, bool) {
-	switch v.Kind {
-	case KindObject:
-		if v.Obj != nil {
-			return v.Obj, true
-		}
-	case KindArray:
-		if v.Arr != nil {
-			return v.Arr, true
-		}
-	case KindFunction:
-		if v.Fn != nil {
-			return v.Fn, true
-		}
-	case KindNative:
-		if v.Nat != nil {
-			return fmt.Sprintf("nat:%p", v.Nat), true
-		}
-	}
-	return nil, false
-}
-
-// JSWeakMap is the internal backing store for an ECMAScript WeakMap.
-type JSWeakMap struct {
-	Entries map[any]Value
-}
-
-func NewJSWeakMap() *JSWeakMap {
-	return &JSWeakMap{Entries: make(map[any]Value)}
-}
-
-func (m *JSWeakMap) Get(k Value) (Value, bool) {
-	id, ok := WeakKey(k)
-	if !ok {
-		return Undefined(), false
-	}
-	v, exists := m.Entries[id]
-	return v, exists
-}
-
-func (m *JSWeakMap) Set(k, v Value) bool {
-	id, ok := WeakKey(k)
-	if !ok {
-		return false
-	}
-	m.Entries[id] = v
-	return true
-}
-
-func (m *JSWeakMap) Has(k Value) bool {
-	id, ok := WeakKey(k)
-	if !ok {
-		return false
-	}
-	_, exists := m.Entries[id]
-	return exists
-}
-
-func (m *JSWeakMap) Delete(k Value) bool {
-	id, ok := WeakKey(k)
-	if !ok {
-		return false
-	}
-	_, exists := m.Entries[id]
-	delete(m.Entries, id)
-	return exists
-}
-
-// JSWeakSet is the internal backing store for an ECMAScript WeakSet.
-type JSWeakSet struct {
-	Items map[any]bool
-}
-
-func NewJSWeakSet() *JSWeakSet {
-	return &JSWeakSet{Items: make(map[any]bool)}
-}
-
-func (s *JSWeakSet) Add(k Value) bool {
-	id, ok := WeakKey(k)
-	if !ok {
-		return false
-	}
-	s.Items[id] = true
-	return true
-}
-
-func (s *JSWeakSet) Has(k Value) bool {
-	id, ok := WeakKey(k)
-	if !ok {
-		return false
-	}
-	return s.Items[id]
-}
-
-func (s *JSWeakSet) Delete(k Value) bool {
-	id, ok := WeakKey(k)
-	if !ok {
-		return false
-	}
-	exists := s.Items[id]
-	delete(s.Items, id)
-	return exists
-}
-
 // JSProxy is the internal backing store for an ECMAScript Proxy.
 type JSProxy struct {
-	Target  Value
-	Handler *Object
-	Revoked bool
+	Target         Value
+	Handler        Value
+	Revoked        bool
+	Callable, Ctor bool
 }
 
-// JSRegExp is the internal backing store for an ECMAScript RegExp.
+// JSRegExp is the internal backing store for an ECMAScript RegExp. LastIndex
+// lives in slot 0 of the object.
 type JSRegExp struct {
-	Pattern    string
-	Flags      string
-	Global     bool
-	IgnoreCase bool
-	Multiline  bool
-	DotAll     bool
-	Unicode    bool
-	Sticky     bool
-	LastIndex    int
-	Re           *regexp.Regexp
-	FindIndex    func(s string) []int
-	FindAllIndex func(s string) [][]int
-	CompileErr   string
+	Pattern string
+	Flags   string
+	Prog    any // *regexp.Prog
 }
 
 // PromiseState tracks the settlement state of a Promise.
@@ -175,13 +63,8 @@ const (
 	PromiseRejected
 )
 
-// PromiseReaction is one .then/.catch/.finally continuation attached to a Promise.
-type PromiseReaction struct {
-	OnFulfilled Value
-	OnRejected  Value
-	Resolve     func(Value)
-	Reject      func(Value)
-}
+// PromiseReaction runs, as a microtask, when its promise settles.
+type PromiseReaction func(ctx context.Context, state PromiseState, result Value)
 
 // JSPromise is the internal backing store for an ECMAScript Promise.
 type JSPromise struct {
@@ -193,7 +76,8 @@ type JSPromise struct {
 
 // JSArrayBuffer is the internal backing store for an ECMAScript ArrayBuffer or SharedArrayBuffer.
 type JSArrayBuffer struct {
-	Mu            sync.Mutex
+	Detached      bool
+	Immutable     bool
 	Data          []byte
 	Shared        bool
 	Growable      bool
@@ -208,11 +92,39 @@ type JSTypedArray struct {
 	ByteOffset      int
 	Length          int
 	BytesPerElement int
+	Track           bool // length follows a resizable buffer
+}
+
+// Bounds returns the current length, and false if the view is detached or no
+// longer fits its buffer.
+func (ta *JSTypedArray) Bounds() (int, bool) {
+	n := len(ta.Buffer.Data)
+	if ta.Buffer.Detached || ta.ByteOffset > n {
+		return 0, false
+	}
+	if ta.Track {
+		return (n - ta.ByteOffset) / ta.BytesPerElement, true
+	}
+	if ta.ByteOffset+ta.Length*ta.BytesPerElement > n {
+		return 0, false
+	}
+	return ta.Length, true
+}
+
+// Len is the current length, 0 when out of bounds.
+func (ta *JSTypedArray) Len() int {
+	n, _ := ta.Bounds()
+	return n
+}
+
+// IsBig reports whether the elements are BigInts.
+func (ta *JSTypedArray) IsBig() bool {
+	return ta.Kind == "BigInt64Array" || ta.Kind == "BigUint64Array"
 }
 
 // GetElement reads element i of the TypedArray, or Undefined if out of bounds.
 func (ta *JSTypedArray) GetElement(i int) Value {
-	if ta == nil || ta.Buffer == nil || i < 0 || i >= ta.Length {
+	if ta == nil || ta.Buffer == nil || i < 0 || i >= ta.Len() {
 		return Undefined()
 	}
 	off := ta.ByteOffset + i*ta.BytesPerElement
@@ -234,11 +146,11 @@ func (ta *JSTypedArray) GetElement(i int) Value {
 	case "Uint32Array":
 		return FromInt64(int64(binary.LittleEndian.Uint32(b)))
 	case "Float16Array":
-		return FromNumber(float64(Float16ToFloat32(binary.LittleEndian.Uint16(b))))
+		return NumberValue(float64(Float16ToFloat32(binary.LittleEndian.Uint16(b))))
 	case "Float32Array":
-		return FromNumber(float64(math.Float32frombits(binary.LittleEndian.Uint32(b))))
+		return NumberValue(float64(math.Float32frombits(binary.LittleEndian.Uint32(b))))
 	case "Float64Array":
-		return FromNumber(math.Float64frombits(binary.LittleEndian.Uint64(b)))
+		return NumberValue(math.Float64frombits(binary.LittleEndian.Uint64(b)))
 	case "BigInt64Array":
 		return FromBigInt(big.NewInt(int64(binary.LittleEndian.Uint64(b))))
 	case "BigUint64Array":
@@ -250,7 +162,7 @@ func (ta *JSTypedArray) GetElement(i int) Value {
 
 // SetElement writes element i of the TypedArray.
 func (ta *JSTypedArray) SetElement(i int, v Value) {
-	if ta == nil || ta.Buffer == nil || i < 0 || i >= ta.Length {
+	if ta == nil || ta.Buffer == nil || i < 0 || i >= ta.Len() {
 		return
 	}
 	off := ta.ByteOffset + i*ta.BytesPerElement
@@ -281,7 +193,7 @@ func (ta *JSTypedArray) SetElement(i int, v Value) {
 	case "Uint32Array":
 		binary.LittleEndian.PutUint32(b, v.ToUint32())
 	case "Float16Array":
-		binary.LittleEndian.PutUint16(b, Float32ToFloat16(float32(v.ToNumber())))
+		binary.LittleEndian.PutUint16(b, Float64ToFloat16(v.ToNumber()))
 	case "Float32Array":
 		binary.LittleEndian.PutUint32(b, math.Float32bits(float32(v.ToNumber())))
 	case "Float64Array":
@@ -374,6 +286,19 @@ type JSDataView struct {
 	BufferObj  *Object
 	ByteOffset int
 	ByteLength int
+	Track      bool
+}
+
+// Bounds returns the view length in bytes, and false if it is out of bounds.
+func (d *JSDataView) Bounds() (int, bool) {
+	n := len(d.Buffer.Data)
+	if d.Buffer.Detached || d.ByteOffset > n {
+		return 0, false
+	}
+	if d.Track {
+		return n - d.ByteOffset, true
+	}
+	return d.ByteLength, d.ByteOffset+d.ByteLength <= n
 }
 
 // JSDate is the internal backing store for an ECMAScript Date.
@@ -388,3 +313,62 @@ func (s *Symbol) String() string {
 	}
 	return fmt.Sprintf("Symbol(%s)", s.Desc)
 }
+
+// privatePrefix marks the keys of private class members. They live on objects
+// like symbol properties but no reflection shows them.
+const privatePrefix = SymbolKeyPrefix + "#"
+
+// IsPrivateKey reports whether k is the key of a private class member.
+func IsPrivateKey(k string) bool { return strings.HasPrefix(k, privatePrefix) }
+
+// NewPrivateKey makes the symbol for private name desc (with its #) of one
+// class evaluation.
+func (st *ShapeTree) NewPrivateKey(desc string) *Symbol {
+	return &Symbol{Desc: desc, Key: privatePrefix + fmt.Sprint(st.newID()) + desc}
+}
+
+// Float64ToFloat16 rounds a float64 to the nearest binary16, ties to even.
+func Float64ToFloat16(f float64) uint16 {
+	if f != f {
+		return 0x7e00
+	}
+	sign := uint16(0)
+	if math.Signbit(f) {
+		sign, f = 0x8000, -f
+	}
+	switch {
+	case f >= 65520:
+		return sign | 0x7c00
+	case f < 1.0/(1<<14): // subnormal: units of 2^-24
+		return sign | uint16(math.RoundToEven(f*(1<<24)))
+	}
+	fr, e := math.Frexp(f) // f = fr * 2^e, fr in [0.5, 1)
+	m := math.RoundToEven(fr * (1 << 11))
+	return sign | (uint16(e+14)<<10 + uint16(m) - 1<<10)
+}
+
+func wellKnown(name string) *Symbol {
+	return &Symbol{Desc: "Symbol." + name, Key: SymbolKeyPrefix + "." + name}
+}
+
+// The well-known symbols, the same in every Isolate.
+var (
+	SymIterator           = wellKnown("iterator")
+	SymAsyncIterator      = wellKnown("asyncIterator")
+	SymHasInstance        = wellKnown("hasInstance")
+	SymToPrimitive        = wellKnown("toPrimitive")
+	SymToStringTag        = wellKnown("toStringTag")
+	SymSpecies            = wellKnown("species")
+	SymIsConcatSpreadable = wellKnown("isConcatSpreadable")
+	SymUnscopables        = wellKnown("unscopables")
+	SymMatch              = wellKnown("match")
+	SymMatchAll           = wellKnown("matchAll")
+	SymReplace            = wellKnown("replace")
+	SymSearch             = wellKnown("search")
+	SymSplit              = wellKnown("split")
+	SymDispose            = wellKnown("dispose")
+	SymAsyncDispose       = wellKnown("asyncDispose")
+
+	WellKnownSymbols = []*Symbol{SymIterator, SymAsyncIterator, SymHasInstance, SymToPrimitive, SymToStringTag, SymSpecies,
+		SymIsConcatSpreadable, SymUnscopables, SymMatch, SymMatchAll, SymReplace, SymSearch, SymSplit, SymDispose, SymAsyncDispose}
+)

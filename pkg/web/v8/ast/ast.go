@@ -1,328 +1,341 @@
 package ast
 
-// Program is the root AST node for a script.
+// Program is the root AST node of a script or of eval code, with every
+// identifier resolved to its variable.
 type Program struct {
-	Body []Stmt
+	Body   []Stmt
+	Strict bool
+	Src    string
+	Scope  *Scope
+	// Fn describes the top level as if it were a function (what it uses).
+	Fn *Func
+	// VarNames and FuncDecls are the var-scoped declarations of the top level,
+	// LexVars the let, const and class ones, for the caller to instantiate.
+	VarNames []string
+	Funcs    []*FuncDecl
+	LexVars  []*Var
 }
 
 // Stmt is a JavaScript statement.
-type Stmt interface {
-	stmtNode()
-}
+type Stmt interface{ stmtNode() }
 
-// Expr is a JavaScript expression.
-type Expr interface {
-	exprNode()
-}
+// Expr is a JavaScript expression or a binding pattern.
+type Expr interface{ exprNode() }
 
-// --- Statements ---
+type (
+	BlockStmt struct {
+		Body  []Stmt
+		Scope *Scope
+	}
+	ExprStmt struct{ Expr Expr }
 
-type BlockStmt struct {
-	Body []Stmt
-}
+	VarDecl struct {
+		Target Expr // *Ident, *ArrayPattern or *ObjectPattern
+		Init   Expr // may be nil
+	}
+	VarDeclList struct {
+		Kind  TokenKind // TokVar, TokLet, TokConst
+		Decls []*VarDecl
+	}
+	FuncDecl struct {
+		Name string
+		Fn   *Func
+		Id   *Ident // binding in the scope that contains the declaration
+		// VarId is set for a sloppy-mode function in a block: evaluating the
+		// declaration also assigns the function to this outer var (Annex B.3.3).
+		VarId *Ident
+	}
+	ReturnStmt struct {
+		Arg Expr
+		Pos int
+	}
+	IfStmt struct {
+		Cond       Expr
+		Then, Else Stmt
+	}
+	WhileStmt struct {
+		Cond Expr
+		Body Stmt
+	}
+	DoWhileStmt struct {
+		Body Stmt
+		Cond Expr
+	}
+	ForStmt struct {
+		Init  Stmt // *VarDeclList, *ExprStmt or nil
+		Cond  Expr
+		Post  Expr
+		Body  Stmt
+		Scope *Scope // non-nil for let/const loops
+	}
+	ForInOfStmt struct {
+		IsOf, IsAwait bool
+		Kind          TokenKind // TokVar, TokLet, TokConst; 0 without a declaration
+		Target        Expr      // binding or assignment target
+		VarInit       Expr      // for (var x = init in o), Annex B
+		Iter          Expr
+		Body          Stmt
+		Scope         *Scope // let/const bindings, one per iteration
+		HeadScope     *Scope // the same names in TDZ while Iter is evaluated
+		Pos, End      int    // of Iter
+	}
+	LabeledStmt struct {
+		Label string
+		Body  Stmt
+	}
+	BreakStmt    struct{ Label string }
+	ContinueStmt struct{ Label string }
+	SwitchCase   struct {
+		Test Expr // nil for default
+		Body []Stmt
+	}
+	SwitchStmt struct {
+		Discriminant Expr
+		Cases        []SwitchCase
+		Scope        *Scope
+	}
+	TryStmt struct {
+		Try        *BlockStmt
+		HasCatch   bool
+		Param      Expr   // nil without a binding
+		CatchScope *Scope // the parameter's scope
+		Catch      *BlockStmt
+		Finally    *BlockStmt // nil if none
+	}
+	ThrowStmt struct {
+		Arg Expr
+		Pos int
+	}
+	WithStmt struct {
+		Object Expr
+		Body   Stmt
+		Scope  *Scope
+	}
+	ClassDecl struct {
+		Id    *Ident
+		Class *ClassExpr
+	}
+	// FieldDef defines one class field on this. It appears only in the body of
+	// ClassExpr.Fields and ClassExpr.Statics.
+	FieldDef struct {
+		Key    PropKey
+		KeyRef *Ident // computed key, evaluated with the class definition
+		Init   Expr
+		Method *Func // private method or accessor
+		Kind   string
+	}
+	StaticBlock struct{ Fn *Func }
+)
 
-type ExprStmt struct {
-	Expr Expr
-}
-
-type VarDecl struct {
-	Kind    TokenKind // TokVar, TokLet, TokConst
-	Name    string    // non-empty for simple identifier
-	Pattern Expr      // non-nil for destructuring (*ArrayPattern, *ObjectPattern)
-	Init    Expr      // may be nil
-}
-
-type VarDeclList struct {
-	Decls []*VarDecl
-}
-
-type FuncDecl struct {
-	Name          string
-	Params        []string
-	ParamPatterns []Expr // parallel to Params; non-nil if param is destructuring pattern
-	Defaults      []Expr // parallel to Params; nil if no default
-	RestParam     bool   // true if last param is ...rest
-	Async         bool
-	Generator     bool
-	Body          []Stmt
-	Source        string
-}
-
-type ReturnStmt struct {
-	Arg Expr // may be nil
-}
-
-type IfStmt struct {
-	Cond Expr
-	Then Stmt
-	Else Stmt // may be nil
-}
-
-type WhileStmt struct {
-	Cond Expr
-	Body Stmt
-}
-
-type DoWhileStmt struct {
-	Body Stmt
-	Cond Expr
-}
-
-type ForStmt struct {
-	Init Stmt // *VarDeclList, *ExprStmt, or nil
-	Cond Expr // may be nil
-	Post Expr // may be nil
-	Body Stmt
-}
-
-type ForInOfStmt struct {
-	IsOf    bool // true for for..of, false for for..in
-	IsAwait bool // true for for await (.. of ..)
-	IsDecl  bool
-	Kind    TokenKind // TokVar, TokLet, TokConst
-	Name    string
-	Pattern Expr // non-nil for destructuring loop target
-	Iter    Expr
-	Body    Stmt
-}
-
-type LabeledStmt struct {
-	Label string
-	Body  Stmt
-}
-
-type BreakStmt struct {
-	Label string
-}
-type ContinueStmt struct {
-	Label string
-}
-
-type SwitchCase struct {
-	Test Expr // nil for default
-	Body []Stmt
-}
-
-type SwitchStmt struct {
-	Discriminant Expr
-	Cases        []SwitchCase
-}
-
-type TryStmt struct {
-	Try        []Stmt
-	CatchParam string // empty if no catch
-	HasCatch   bool
-	Catch      []Stmt
-	Finally    []Stmt
-}
-
-type ThrowStmt struct {
-	Arg Expr
-}
-
-type WithStmt struct {
-	Object Expr
-	Body   Stmt
-}
-
-type ClassDecl struct {
-	Name        string
-	SuperName   string
-	SuperExpr   Expr
-	Constructor *FuncExpr
-	Methods     []ClassMethod
-	Fields      []ClassField
-}
-
-type ClassExpr struct {
-	Name        string
-	SuperName   string
-	SuperExpr   Expr
-	Constructor *FuncExpr
-	Methods     []ClassMethod
-	Fields      []ClassField
-}
-
-type ClassMethod struct {
+// PropKey is the name of a property in an object literal, pattern or class.
+type PropKey struct {
 	Name     string
-	Computed Expr   // non-nil for [expr]() {}
-	Kind     string // "", "get", "set"
-	Static   bool
-	Fn       *FuncExpr
+	Computed Expr   // non-nil for [expr]
+	Private  *Ident // non-nil for #name
+	Pos      int
 }
 
-type ClassField struct {
-	Name        string
-	Computed    Expr
-	Init        Expr // nil if uninitialized (`x;`)
-	Static      bool
-	StaticBlock []Stmt // non-nil for ES2022 `static { ... }`
+// FuncKind says how a function was written.
+type FuncKind uint8
+
+const (
+	FuncNormal FuncKind = iota
+	FuncMethod
+	FuncGetter
+	FuncSetter
+	FuncCtor
+	FuncDerivedCtor
+	FuncFieldInit
+)
+
+// Func is any function: declaration, expression, arrow, method.
+type Func struct {
+	Name      string
+	Kind      FuncKind
+	Params    []Expr // *Ident, pattern, *AssignPattern; the last may be *RestElement
+	Body      []Stmt
+	Arrow     bool
+	Async     bool
+	Generator bool
+	Strict    bool
+	Simple    bool // parameters are plain identifiers
+	Length    int
+	Source    string
+	Pos, End  int
+	Scope     *Scope // parameters, and the body's vars unless BodyScope is set
+	BodyScope *Scope // separate var scope when parameters have expressions
+	SelfName  *Var   // binding of a named function expression, in SelfScope
+	SelfScope *Scope
+	Funcs     []*FuncDecl // declarations to instantiate on entry
+	HasEval   bool        // contains a direct eval
+
+	// Implicit bindings, nil when the function does not need them.
+	This, NewTarget, HomeObj, Self, Arguments *Var
 }
 
-// --- Expressions ---
+type (
+	NumberLit struct{ Value float64 }
+	BigIntLit struct{ Raw string }
+	StringLit struct {
+		Value string
+		Pos   int
+	}
+	TemplateLit struct {
+		Quasis []string
+		Exprs  []Expr
+	}
+	TaggedTemplate struct {
+		Tag      Expr
+		Cooked   []*string // nil for an invalid escape
+		Raw      []string
+		Exprs    []Expr
+		Pos, End int
+	}
+	RegExpLit   struct{ Pattern, Flags string }
+	SpreadExpr  struct{ Arg Expr }
+	RestElement struct{ Arg Expr }
 
-type NumberLit struct {
-	Raw   string
-	Value float64
-	IsInt bool
-	Int64 int64
-}
+	ArrayPattern struct {
+		Elements []Expr // nil for elision
+		Rest     Expr
+	}
+	ObjectPatternProp struct {
+		Key   PropKey
+		Value Expr
+	}
+	ObjectPattern struct {
+		Props []ObjectPatternProp
+		Rest  Expr
+		Pos   int
+	}
+	AssignPattern struct{ Left, Right Expr }
 
-type BigIntLit struct {
-	Raw string
-}
+	BoolLit struct{ Value bool }
+	NullLit struct{}
+	// ThisExpr has Var set when this lives in a variable: in arrow functions,
+	// derived constructors and functions with eval.
+	ThisExpr struct {
+		Ref *Ident
+		Pos int
+	}
+	SuperExpr struct {
+		Home, This, Self, NewTarget *Ident
+		Pos                         int
+	}
+	NewTargetExpr struct{ Ref *Ident }
+	ImportCall    struct{ Arg Expr }
 
-type StringLit struct {
-	Value string
-}
-
-type TemplateLit struct {
-	Quasis []string
-	Exprs  []Expr
-}
-
-type RegExpLit struct {
-	Pattern string
-	Flags   string
-}
-
-type SpreadExpr struct {
-	Arg Expr
-}
-
-type ArrayPattern struct {
-	Elements []Expr // nil for elision
-	Rest     Expr   // may be nil
-}
-
-type ObjectPatternProp struct {
-	Key      string
-	Computed Expr // non-nil for [expr]: pattern
-	Value    Expr // target pattern (*Ident, *AssignPattern, *ArrayPattern, *ObjectPattern)
-}
-
-type ObjectPattern struct {
-	Props []ObjectPatternProp
-	Rest  Expr // may be nil
-}
-
-type AssignPattern struct {
-	Left  Expr
-	Right Expr
-}
-
-type BoolLit struct {
-	Value bool
-}
-
-type NullLit struct{}
-type ThisExpr struct{}
-type SuperExpr struct{}
-type NewTargetExpr struct{}
-
-type Ident struct {
-	Name string
-}
-
-type ArrayLit struct {
-	Elements []Expr
-}
-
-type ObjectProp struct {
-	Key      string
-	Kind     string // "", "get", "set"
-	Computed Expr   // non-nil for [expr]: val
-	Spread   bool   // true for ...expr
-	Value    Expr
-}
-
-type ObjectLit struct {
-	Props []ObjectProp
-}
-
-type FuncExpr struct {
-	Name          string
-	Params        []string
-	ParamPatterns []Expr // parallel to Params; non-nil if param is destructuring pattern
-	Defaults      []Expr // parallel to Params; nil if no default
-	RestParam     bool   // true if last param is ...rest
-	Async         bool
-	Generator     bool
-	Body          []Stmt
-	Arrow         bool
-	Source        string
-}
-
-type YieldExpr struct {
-	Delegate bool // true for yield*
-	Arg      Expr // may be nil
-}
-
-type AwaitExpr struct {
-	Arg Expr
-}
-
-type UnaryExpr struct {
-	Op  TokenKind
-	Arg Expr
-}
-
-type UpdateExpr struct {
-	Op     TokenKind // TokInc or TokDec
-	Arg    Expr
-	Prefix bool
-}
-
-type BinaryExpr struct {
-	Op    TokenKind
-	Left  Expr
-	Right Expr
-}
-
-type LogicalExpr struct {
-	Op    TokenKind // TokAnd, TokOr, TokNullish
-	Left  Expr
-	Right Expr
-}
-
-type CondExpr struct {
-	Cond Expr
-	Then Expr
-	Else Expr
-}
-
-type AssignExpr struct {
-	Op    TokenKind // TokAssign, TokPlusAssign, etc.
-	Left  Expr
-	Right Expr
-}
-
-type MemberExpr struct {
-	Object   Expr
-	Property string // static property if !Computed
-	Index    Expr   // computed property if Computed
-	Computed bool
-	Optional bool
-}
-
-type CallExpr struct {
-	Callee   Expr
-	Args     []Expr
-	Optional bool
-}
-
-type NewExpr struct {
-	Callee Expr
-	Args   []Expr
-}
-
-type SeqExpr struct {
-	Exprs []Expr
-}
+	// Ident is a reference to or a declaration of a variable.
+	Ident struct {
+		Name    string
+		Pos     int
+		Var     *Var // nil: global, or dynamic
+		Dynamic bool // must be looked up by name in the scope chain
+		Check   bool // may be read before its initialization
+		Paren   bool // parenthesized
+	}
+	ArrayLit struct {
+		Elements []Expr // nil for a hole
+		Paren    bool
+		Pos      int
+		comma    bool // trailing comma after the last element
+	}
+	ObjectProp struct {
+		Key       PropKey
+		Kind      string // "", "get", "set", "method", "spread", "proto"
+		Value     Expr
+		shorthand bool
+		coverInit bool // {a = 1}, only valid as a pattern
+	}
+	ObjectLit struct {
+		Props []ObjectProp
+		Paren bool
+		Pos   int
+	}
+	FuncExpr  struct{ Fn *Func }
+	ClassExpr struct {
+		Name       string
+		Super      Expr
+		Ctor       *Func // nil for the default constructor
+		Members    []ClassMember
+		Fields     *Func // defines the instance fields and private methods
+		Statics    *Func // defines the static ones and runs static blocks
+		Scope      *Scope
+		NameVar    *Var
+		Private    []*Var
+		StaticSelf bool
+		Source     string
+		Pos, End   int
+	}
+	ClassMember struct {
+		Kind   string // "method", "get", "set", "field", "static-block", "accessor"
+		Static bool
+		Key    PropKey
+		KeyVar *Ident // where a computed field key is kept
+		Fn     *Func
+		Init   Expr
+	}
+	YieldExpr struct {
+		Delegate bool
+		Arg      Expr
+		Pos, End int
+	}
+	AwaitExpr struct{ Arg Expr }
+	UnaryExpr struct {
+		Op  TokenKind
+		Arg Expr
+	}
+	UpdateExpr struct {
+		Op     TokenKind // TokInc or TokDec
+		Arg    Expr
+		Prefix bool
+	}
+	BinaryExpr struct {
+		Op          TokenKind
+		Left, Right Expr
+		Pos, End    int // of Right
+	}
+	LogicalExpr struct {
+		Op          TokenKind // TokAnd, TokOr, TokNullish
+		Left, Right Expr
+		paren       bool
+	}
+	CondExpr   struct{ Cond, Then, Else Expr }
+	AssignExpr struct {
+		Op          TokenKind // TokAssign, TokPlusAssign, etc.
+		Left, Right Expr
+		paren       bool
+	}
+	MemberExpr struct {
+		Object   Expr
+		Property string // static property if Index and Private are nil
+		Index    Expr
+		Private  *Ident
+		Optional bool
+		Pos, End int
+		ObjEnd   int
+		NamePos  int
+	}
+	CallExpr struct {
+		Callee    Expr
+		Args      []Expr
+		Optional  bool
+		Eval      bool   // direct eval
+		EvalScope *Scope // where the eval is
+		Pos, End  int    // of the callee
+	}
+	NewExpr struct {
+		Callee   Expr
+		Args     []Expr
+		Pos, End int // of the callee
+	}
+	SeqExpr struct{ Exprs []Expr }
+	// OptChain bounds a chain containing ?. so a short circuit skips all of it.
+	OptChain struct{ Expr Expr }
+)
 
 func (*BlockStmt) stmtNode()    {}
 func (*ExprStmt) stmtNode()     {}
-func (*VarDecl) stmtNode()      {}
 func (*VarDeclList) stmtNode()  {}
 func (*FuncDecl) stmtNode()     {}
 func (*ReturnStmt) stmtNode()   {}
@@ -339,35 +352,41 @@ func (*TryStmt) stmtNode()      {}
 func (*ThrowStmt) stmtNode()    {}
 func (*WithStmt) stmtNode()     {}
 func (*ClassDecl) stmtNode()    {}
+func (*FieldDef) stmtNode()     {}
+func (*StaticBlock) stmtNode()  {}
 
-func (*NumberLit) exprNode()  {}
-func (*BigIntLit) exprNode()  {}
-func (*StringLit) exprNode()     {}
-func (*TemplateLit) exprNode()   {}
-func (*RegExpLit) exprNode()     {}
-func (*SpreadExpr) exprNode()    {}
-func (*ArrayPattern) exprNode()  {}
-func (*ObjectPattern) exprNode() {}
-func (*AssignPattern) exprNode() {}
-func (*BoolLit) exprNode()    {}
-func (*NullLit) exprNode()    {}
-func (*ThisExpr) exprNode()      {}
-func (*SuperExpr) exprNode()     {}
-func (*NewTargetExpr) exprNode() {}
-func (*ClassExpr) exprNode()  {}
-func (*Ident) exprNode()      {}
-func (*ArrayLit) exprNode()   {}
-func (*ObjectLit) exprNode()  {}
-func (*FuncExpr) exprNode()   {}
-func (*YieldExpr) exprNode()  {}
-func (*AwaitExpr) exprNode()  {}
-func (*UnaryExpr) exprNode()  {}
-func (*UpdateExpr) exprNode() {}
-func (*BinaryExpr) exprNode() {}
-func (*LogicalExpr) exprNode() {}
-func (*CondExpr) exprNode()   {}
-func (*AssignExpr) exprNode() {}
-func (*MemberExpr) exprNode() {}
-func (*CallExpr) exprNode()   {}
-func (*NewExpr) exprNode()    {}
-func (*SeqExpr) exprNode()    {}
+func (*NumberLit) exprNode()      {}
+func (*BigIntLit) exprNode()      {}
+func (*StringLit) exprNode()      {}
+func (*TemplateLit) exprNode()    {}
+func (*TaggedTemplate) exprNode() {}
+func (*RegExpLit) exprNode()      {}
+func (*SpreadExpr) exprNode()     {}
+func (*RestElement) exprNode()    {}
+func (*ArrayPattern) exprNode()   {}
+func (*ObjectPattern) exprNode()  {}
+func (*AssignPattern) exprNode()  {}
+func (*BoolLit) exprNode()        {}
+func (*NullLit) exprNode()        {}
+func (*ThisExpr) exprNode()       {}
+func (*SuperExpr) exprNode()      {}
+func (*NewTargetExpr) exprNode()  {}
+func (*ImportCall) exprNode()     {}
+func (*ClassExpr) exprNode()      {}
+func (*Ident) exprNode()          {}
+func (*ArrayLit) exprNode()       {}
+func (*ObjectLit) exprNode()      {}
+func (*FuncExpr) exprNode()       {}
+func (*YieldExpr) exprNode()      {}
+func (*AwaitExpr) exprNode()      {}
+func (*UnaryExpr) exprNode()      {}
+func (*UpdateExpr) exprNode()     {}
+func (*BinaryExpr) exprNode()     {}
+func (*LogicalExpr) exprNode()    {}
+func (*CondExpr) exprNode()       {}
+func (*AssignExpr) exprNode()     {}
+func (*MemberExpr) exprNode()     {}
+func (*CallExpr) exprNode()       {}
+func (*NewExpr) exprNode()        {}
+func (*SeqExpr) exprNode()        {}
+func (*OptChain) exprNode()       {}

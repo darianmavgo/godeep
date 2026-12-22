@@ -1,0 +1,877 @@
+package v8
+
+import (
+	"strings"
+
+	"godeep/pkg/web/v8/ast"
+	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/value"
+)
+
+// keysOf returns the own string keys of v, all or only the enumerable ones.
+func (iso *Isolate) keysOf(ctx Ctx, v V, enumerable bool) ([]string, error) {
+	keys, err := ignition.OwnKeys(ctx, iso, v)
+	if err != nil {
+		return nil, err
+	}
+	out := keys[:0:0]
+	for _, k := range keys {
+		if value.IsSymbolKey(k) {
+			continue
+		}
+		if enumerable {
+			d, err := ignition.GetOwn(ctx, iso, v, k)
+			if err != nil {
+				return nil, err
+			}
+			if d == nil || !d.Enumerable {
+				continue
+			}
+		}
+		out = append(out, k)
+	}
+	return out, nil
+}
+
+func (iso *Isolate) strings(l []string) V {
+	out := make([]V, len(l))
+	for i, s := range l {
+		out[i] = str(s)
+	}
+	return iso.array(out)
+}
+
+func (iso *Isolate) definePropertyOrThrow(ctx Ctx, o V, key string, d value.PropDesc) error {
+	ok, err := ignition.DefineOwn(ctx, iso, o, key, d)
+	if err != nil || ok {
+		return err
+	}
+	if o.Kind == value.KindObject && o.Obj.ProxyData != nil {
+		return iso.typeError("'defineProperty' on proxy: trap returned falsish for property '%s'", ignition.KeyName(iso, key))
+	}
+	if own, _ := ignition.HasOwn(ctx, iso, o, key); !own {
+		return iso.typeError("Cannot define property %s, object is not extensible", ignition.KeyName(iso, key))
+	}
+	return iso.typeError("Cannot redefine property: %s", ignition.KeyName(iso, key))
+}
+
+func (iso *Isolate) defineProperties(ctx Ctx, o, props V) error {
+	p, err := ignition.ToObj(iso, props)
+	if err != nil {
+		return err
+	}
+	keys, err := ignition.OwnKeys(ctx, iso, p)
+	if err != nil {
+		return err
+	}
+	var ds []value.PropDesc
+	var ks []string
+	for _, k := range keys {
+		own, err := ignition.GetOwn(ctx, iso, p, k)
+		if err != nil {
+			return err
+		}
+		if own == nil || !own.Enumerable {
+			continue
+		}
+		v, err := ignition.GetV(ctx, iso, p, k)
+		if err != nil {
+			return err
+		}
+		d, err := ignition.ToDesc(ctx, iso, v)
+		if err != nil {
+			return err
+		}
+		ks, ds = append(ks, k), append(ds, d)
+	}
+	for i, k := range ks {
+		if err := iso.definePropertyOrThrow(ctx, o, k, ds[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setIntegrity freezes or seals v.
+func (iso *Isolate) setIntegrity(ctx Ctx, v V, frozen bool) (bool, error) {
+	switch {
+	case v.Kind == value.KindArray:
+		v.Arr.Freeze(frozen)
+		return true, nil
+	case v.Kind == value.KindFunction || !v.Obj.Exotic:
+		v.Object(iso.shapes).Freeze(frozen)
+		return true, nil
+	}
+	ok, err := ignition.PreventExtensions(ctx, iso, v)
+	if err != nil || !ok {
+		return false, err
+	}
+	keys, err := ignition.OwnKeys(ctx, iso, v)
+	if err != nil {
+		return false, err
+	}
+	for _, k := range keys {
+		d := value.PropDesc{HasConfigurable: true}
+		if frozen {
+			cur, err := ignition.GetOwn(ctx, iso, v, k)
+			if err != nil {
+				return false, err
+			}
+			if cur == nil {
+				continue
+			}
+			if !cur.IsAccessor() {
+				d.HasWritable = true
+			}
+		}
+		if err := iso.definePropertyOrThrow(ctx, v, k, d); err != nil {
+			if v.Obj.TypedArrayData != nil && frozen {
+				return false, iso.typeError("Cannot freeze array buffer views with elements")
+			}
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (iso *Isolate) testIntegrity(ctx Ctx, v V, frozen bool) (bool, error) {
+	ext, err := ignition.IsExtensible(ctx, iso, v)
+	if err != nil || ext {
+		return false, err
+	}
+	keys, err := ignition.OwnKeys(ctx, iso, v)
+	if err != nil {
+		return false, err
+	}
+	for _, k := range keys {
+		d, err := ignition.GetOwn(ctx, iso, v, k)
+		if err != nil {
+			return false, err
+		}
+		if d != nil && (d.Configurable || frozen && !d.IsAccessor() && d.Writable) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// objectToString implements Object.prototype.toString.
+func (iso *Isolate) objectToString(ctx Ctx, this V, _ []V) (V, error) {
+	switch this.Kind {
+	case value.KindUndefined:
+		return str("[object Undefined]"), nil
+	case value.KindNull:
+		return str("[object Null]"), nil
+	}
+	o, _ := ignition.ToObj(iso, this)
+	arr, err := iso.isArray(o)
+	if err != nil {
+		return V{}, err
+	}
+	tag := "Object"
+	switch {
+	case arr:
+		tag = "Array"
+	case o.IsCallable():
+		tag = "Function"
+	case o.Kind != value.KindObject:
+	case o.Obj.IsArguments:
+		tag = "Arguments"
+	case o.Obj.IsError:
+		tag = "Error"
+	case o.Obj.DateData != nil:
+		tag = "Date"
+	case o.Obj.RegExpData != nil:
+		tag = "RegExp"
+	case o.Obj.Boxed != nil:
+		switch o.Obj.Boxed.Kind {
+		case value.KindString:
+			tag = "String"
+		case value.KindSmi, value.KindNumber:
+			tag = "Number"
+		case value.KindBool:
+			tag = "Boolean"
+		}
+	}
+	t, err := ignition.GetV(ctx, iso, o, value.SymToStringTag.Key)
+	if err != nil {
+		return V{}, err
+	}
+	if t.Kind == value.KindString {
+		tag = t.Str
+	}
+	return str("[object " + tag + "]"), nil
+}
+
+func (iso *Isolate) isArray(v V) (bool, error) {
+	for v.Kind == value.KindObject && v.Obj.ProxyData != nil {
+		if v.Obj.ProxyData.Revoked {
+			return false, iso.typeError("Cannot perform 'IsArray' on a proxy that has been revoked")
+		}
+		v = v.Obj.ProxyData.Target
+	}
+	return v.Kind == value.KindArray || v.Kind == value.KindObject && v.Obj == iso.arrProto, nil
+}
+
+func (iso *Isolate) groupBy(ctx Ctx, items, fn V, key func(V) (V, error), add func(k, v V)) error {
+	if items.IsNullish() {
+		return iso.typeError("%s is not iterable", items.ToString())
+	}
+	if err := iso.callable(fn); err != nil {
+		return err
+	}
+	i := 0
+	return ignition.Iterate(ctx, iso, items, func(v V) error {
+		k, err := iso.Call(ctx, fn, V{}, []V{v, intv(i)})
+		if err != nil {
+			return err
+		}
+		i++
+		if k, err = key(k); err == nil {
+			add(k, v)
+		}
+		return err
+	})
+}
+
+func (iso *Isolate) installObject() {
+	p := iso.objProto
+	call := func(ctx Ctx, _ V, a []V) (V, error) {
+		if v := arg(a, 0); !v.IsNullish() {
+			return ignition.ToObj(iso, v)
+		}
+		return value.FromObject(iso.newObj(p)), nil
+	}
+	var self *value.Function
+	self = iso.ctor("Object", 1, p, call, func(ctx Ctx, nt V, a []V) (V, error) {
+		if nt.Kind == value.KindFunction && nt.Fn == self {
+			return call(ctx, V{}, a)
+		}
+		o, err := iso.newFrom(ctx, nt, p)
+		return value.FromObject(o), err
+	})
+	c := self.Own(iso.shapes)
+
+	iso.method(c, "assign", 2, func(ctx Ctx, _ V, a []V) (V, error) {
+		to, err := ignition.ToObj(iso, arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		for i := 1; i < len(a); i++ {
+			if a[i].IsNullish() {
+				continue
+			}
+			from, _ := ignition.ToObj(iso, a[i])
+			keys, err := ignition.OwnKeys(ctx, iso, from)
+			if err != nil {
+				return V{}, err
+			}
+			for _, k := range keys {
+				d, err := ignition.GetOwn(ctx, iso, from, k)
+				if err != nil {
+					return V{}, err
+				}
+				if d == nil || !d.Enumerable {
+					continue
+				}
+				v, err := ignition.GetV(ctx, iso, from, k)
+				if err != nil {
+					return V{}, err
+				}
+				if err = ignition.Put(ctx, iso, to, k, v); err != nil {
+					return V{}, err
+				}
+			}
+		}
+		return to, nil
+	})
+	iso.method(c, "getOwnPropertyDescriptor", 2, func(ctx Ctx, _ V, a []V) (V, error) {
+		o, err := ignition.ToObj(iso, arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		k, err := ignition.ToKey(ctx, iso, arg(a, 1))
+		if err != nil {
+			return V{}, err
+		}
+		d, err := ignition.GetOwn(ctx, iso, o, k)
+		if err != nil || d == nil {
+			return V{}, err
+		}
+		return ignition.FromDesc(iso, d), nil
+	})
+	iso.method(c, "getOwnPropertyDescriptors", 1, func(ctx Ctx, _ V, a []V) (V, error) {
+		o, err := ignition.ToObj(iso, arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		keys, err := ignition.OwnKeys(ctx, iso, o)
+		if err != nil {
+			return V{}, err
+		}
+		r := iso.newObj(p)
+		for _, k := range keys {
+			d, err := ignition.GetOwn(ctx, iso, o, k)
+			if err != nil {
+				return V{}, err
+			}
+			if d != nil {
+				r.Define(k, ignition.FromDesc(iso, d), value.DefaultFlags)
+			}
+		}
+		return value.FromObject(r), nil
+	})
+	iso.method(c, "getOwnPropertyNames", 1, func(ctx Ctx, _ V, a []V) (V, error) {
+		o, err := ignition.ToObj(iso, arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		k, err := iso.keysOf(ctx, o, false)
+		return iso.strings(k), err
+	})
+	iso.method(c, "getOwnPropertySymbols", 1, func(ctx Ctx, _ V, a []V) (V, error) {
+		o, err := ignition.ToObj(iso, arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		keys, err := ignition.OwnKeys(ctx, iso, o)
+		var l []V
+		for _, k := range keys {
+			if value.IsSymbolKey(k) {
+				l = append(l, ignition.KeyValue(iso, k))
+			}
+		}
+		return iso.array(l), err
+	})
+	iso.method(c, "hasOwn", 2, func(ctx Ctx, _ V, a []V) (V, error) {
+		o, err := ignition.ToObj(iso, arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		k, err := ignition.ToKey(ctx, iso, arg(a, 1))
+		if err != nil {
+			return V{}, err
+		}
+		b, err := ignition.HasOwn(ctx, iso, o, k)
+		return boolv(b), err
+	})
+	iso.method(c, "is", 2, func(_ Ctx, _ V, a []V) (V, error) {
+		return boolv(value.SameValue(arg(a, 0), arg(a, 1))), nil
+	})
+	iso.method(c, "preventExtensions", 1, func(ctx Ctx, _ V, a []V) (V, error) {
+		o := arg(a, 0)
+		if !o.IsObject() {
+			return o, nil
+		}
+		ok, err := ignition.PreventExtensions(ctx, iso, o)
+		if err == nil && !ok {
+			err = iso.typeError("Cannot prevent extensions")
+			if o.Kind == value.KindObject && o.Obj.ProxyData != nil {
+				err = iso.typeError("'preventExtensions' on proxy: trap returned falsish")
+			}
+		}
+		return o, err
+	})
+	for _, x := range []struct {
+		name, verb string
+		frozen     bool
+	}{{"seal", "seal", false}, {"freeze", "freeze", true}} {
+		iso.method(c, x.name, 1, func(ctx Ctx, _ V, a []V) (V, error) {
+			o := arg(a, 0)
+			if !o.IsObject() {
+				return o, nil
+			}
+			ok, err := iso.setIntegrity(ctx, o, x.frozen)
+			if err == nil && !ok {
+				err = iso.typeError("Cannot %s", x.verb)
+				if o.Kind == value.KindObject && o.Obj.ProxyData != nil {
+					err = iso.typeError("'preventExtensions' on proxy: trap returned falsish")
+				}
+			}
+			return o, err
+		})
+	}
+	iso.method(c, "create", 2, func(ctx Ctx, _ V, a []V) (V, error) {
+		x := arg(a, 0)
+		if !x.IsObject() && x.Kind != value.KindNull {
+			return V{}, iso.typeError("Object prototype may only be an Object or null: %s", ignition.Describe2(x))
+		}
+		o := value.FromObject(iso.newObj(x.Object(iso.shapes)))
+		if pr := arg(a, 1); pr.Kind != kindUndef {
+			return o, iso.defineProperties(ctx, o, pr)
+		}
+		return o, nil
+	})
+	iso.method(c, "defineProperties", 2, func(ctx Ctx, _ V, a []V) (V, error) {
+		o := arg(a, 0)
+		if !o.IsObject() {
+			return V{}, iso.typeError("Object.defineProperties called on non-object")
+		}
+		return o, iso.defineProperties(ctx, o, arg(a, 1))
+	})
+	iso.method(c, "defineProperty", 3, func(ctx Ctx, _ V, a []V) (V, error) {
+		o := arg(a, 0)
+		if !o.IsObject() {
+			return V{}, iso.typeError("Object.defineProperty called on non-object")
+		}
+		k, err := ignition.ToKey(ctx, iso, arg(a, 1))
+		if err != nil {
+			return V{}, err
+		}
+		d, err := ignition.ToDesc(ctx, iso, arg(a, 2))
+		if err != nil {
+			return V{}, err
+		}
+		return o, iso.definePropertyOrThrow(ctx, o, k, d)
+	})
+	iso.method(c, "getPrototypeOf", 1, func(ctx Ctx, _ V, a []V) (V, error) {
+		o, err := ignition.ToObj(iso, arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		return ignition.GetProto(ctx, iso, o)
+	})
+	setProto := func(ctx Ctx, o, x V) error {
+		ok, err := ignition.SetProto(ctx, iso, o, x)
+		if err != nil || ok {
+			return err
+		}
+		if o.Kind == value.KindObject && o.Obj.ProxyData != nil {
+			return iso.typeError("'setPrototypeOf' on proxy: trap returned falsish for property 'undefined'")
+		}
+		if o.Kind == value.KindObject && o.Obj.ImmutableProto {
+			return iso.typeError("Immutable prototype object 'Object.prototype' cannot have their prototype set")
+		}
+		if ext, _ := ignition.IsExtensible(ctx, iso, o); !ext {
+			return iso.typeError("%s is not extensible", ignition.Describe(o))
+		}
+		return iso.typeError("Cyclic __proto__ value")
+	}
+	iso.method(c, "setPrototypeOf", 2, func(ctx Ctx, _ V, a []V) (V, error) {
+		o, x := arg(a, 0), arg(a, 1)
+		if o.IsNullish() {
+			return V{}, iso.typeError("Object.setPrototypeOf called on null or undefined")
+		}
+		if !x.IsObject() && x.Kind != value.KindNull {
+			return V{}, iso.typeError("Object prototype may only be an Object or null: %s", ignition.Describe2(x))
+		}
+		if !o.IsObject() {
+			return o, nil
+		}
+		return o, setProto(ctx, o, x)
+	})
+	iso.method(c, "isExtensible", 1, func(ctx Ctx, _ V, a []V) (V, error) {
+		o := arg(a, 0)
+		if !o.IsObject() {
+			return boolv(false), nil
+		}
+		b, err := ignition.IsExtensible(ctx, iso, o)
+		return boolv(b), err
+	})
+	for _, x := range []struct {
+		name   string
+		frozen bool
+	}{{"isFrozen", true}, {"isSealed", false}} {
+		iso.method(c, x.name, 1, func(ctx Ctx, _ V, a []V) (V, error) {
+			o := arg(a, 0)
+			if !o.IsObject() {
+				return boolv(true), nil
+			}
+			b, err := iso.testIntegrity(ctx, o, x.frozen)
+			return boolv(b), err
+		})
+	}
+	iso.method(c, "keys", 1, func(ctx Ctx, _ V, a []V) (V, error) {
+		o, err := ignition.ToObj(iso, arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		k, err := iso.keysOf(ctx, o, true)
+		return iso.strings(k), err
+	})
+	entries := func(name string, pick func(k string, v V) V) {
+		iso.method(c, name, 1, func(ctx Ctx, _ V, a []V) (V, error) {
+			o, err := ignition.ToObj(iso, arg(a, 0))
+			if err != nil {
+				return V{}, err
+			}
+			keys, err := ignition.OwnKeys(ctx, iso, o)
+			if err != nil {
+				return V{}, err
+			}
+			var out []V
+			for _, k := range keys {
+				if value.IsSymbolKey(k) {
+					continue
+				}
+				d, err := ignition.GetOwn(ctx, iso, o, k)
+				if err != nil {
+					return V{}, err
+				}
+				if d == nil || !d.Enumerable {
+					continue
+				}
+				v, err := ignition.GetV(ctx, iso, o, k)
+				if err != nil {
+					return V{}, err
+				}
+				out = append(out, pick(k, v))
+			}
+			return iso.array(out), nil
+		})
+	}
+	entries("entries", func(k string, v V) V { return iso.array([]V{str(k), v}) })
+	entries("values", func(_ string, v V) V { return v })
+	iso.method(c, "fromEntries", 1, func(ctx Ctx, _ V, a []V) (V, error) {
+		it := arg(a, 0)
+		if it.IsNullish() {
+			return V{}, iso.typeError("%s is not iterable", it.ToString())
+		}
+		o := iso.newObj(p)
+		err := ignition.Iterate(ctx, iso, it, func(e V) error {
+			k, v, err := iso.entry(ctx, e)
+			if err != nil {
+				return err
+			}
+			key, err := ignition.ToKey(ctx, iso, k)
+			if err == nil {
+				o.Define(key, v, value.DefaultFlags)
+			}
+			return err
+		})
+		return value.FromObject(o), err
+	})
+	iso.method(c, "groupBy", 2, func(ctx Ctx, _ V, a []V) (V, error) {
+		o := iso.newObj(nil)
+		err := iso.groupBy(ctx, arg(a, 0), arg(a, 1), func(k V) (V, error) {
+			s, err := ignition.ToKey(ctx, iso, k)
+			return V{Kind: value.KindString, Str: s}, err
+		}, func(k, v V) {
+			if l, ok := o.Get(k.Str); ok {
+				l.Arr.Elements = append(l.Arr.Elements, v)
+			} else {
+				o.Define(k.Str, iso.array([]V{v}), value.DefaultFlags)
+			}
+		})
+		return value.FromObject(o), err
+	})
+
+	// Object.prototype
+	iso.accessor(p, "__proto__", "__proto__", func(ctx Ctx, this V, _ []V) (V, error) {
+		o, err := ignition.ToObj(iso, this)
+		if err != nil {
+			return V{}, err
+		}
+		return ignition.GetProto(ctx, iso, o)
+	}, func(ctx Ctx, this V, a []V) (V, error) {
+		if this.IsNullish() {
+			return V{}, iso.typeError("Object.prototype.__proto__ called on null or undefined")
+		}
+		x := arg(a, 0)
+		if !this.IsObject() || !x.IsObject() && x.Kind != value.KindNull {
+			return V{}, nil
+		}
+		return V{}, setProto(ctx, this, x)
+	})
+	legacy := func(name string, set bool) {
+		iso.method(p, name, 2, func(ctx Ctx, this V, a []V) (V, error) {
+			o, err := ignition.ToObj(iso, this)
+			if err != nil {
+				return V{}, err
+			}
+			f := arg(a, 1)
+			if !f.IsCallable() {
+				return V{}, iso.typeError("Object.prototype.%s: Expecting function", name)
+			}
+			k, err := ignition.ToKey(ctx, iso, arg(a, 0))
+			if err != nil {
+				return V{}, err
+			}
+			d := value.PropDesc{HasEnumerable: true, Enumerable: true, HasConfigurable: true, Configurable: true}
+			if set {
+				d.HasSet, d.Set = true, f
+			} else {
+				d.HasGet, d.Get = true, f
+			}
+			return V{}, iso.definePropertyOrThrow(ctx, o, k, d)
+		})
+	}
+	legacyLookup := func(name string, set bool) {
+		iso.method(p, name, 1, func(ctx Ctx, this V, a []V) (V, error) {
+			o, err := ignition.ToObj(iso, this)
+			if err != nil {
+				return V{}, err
+			}
+			k, err := ignition.ToKey(ctx, iso, arg(a, 0))
+			for err == nil && o.IsObject() {
+				var d *value.PropDesc
+				if d, err = ignition.GetOwn(ctx, iso, o, k); err != nil {
+					break
+				}
+				if d != nil {
+					if !d.IsAccessor() {
+						return V{}, nil
+					}
+					if set {
+						return d.Set, nil
+					}
+					return d.Get, nil
+				}
+				o, err = ignition.GetProto(ctx, iso, o)
+			}
+			return V{}, err
+		})
+	}
+	legacy("__defineGetter__", false)
+	legacy("__defineSetter__", true)
+	iso.method(p, "hasOwnProperty", 1, func(ctx Ctx, this V, a []V) (V, error) {
+		k, err := ignition.ToKey(ctx, iso, arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		o, err := ignition.ToObj(iso, this)
+		if err != nil {
+			return V{}, err
+		}
+		b, err := ignition.HasOwn(ctx, iso, o, k)
+		return boolv(b), err
+	})
+	legacyLookup("__lookupGetter__", false)
+	legacyLookup("__lookupSetter__", true)
+	iso.method(p, "isPrototypeOf", 1, func(ctx Ctx, this V, a []V) (V, error) {
+		v := arg(a, 0)
+		if !v.IsObject() {
+			return boolv(false), nil
+		}
+		o, err := ignition.ToObj(iso, this)
+		for err == nil {
+			if v, err = ignition.GetProto(ctx, iso, v); err != nil || !v.IsObject() {
+				break
+			}
+			if value.StrictEqual(v, o) {
+				return boolv(true), nil
+			}
+		}
+		return boolv(false), err
+	})
+	iso.method(p, "propertyIsEnumerable", 1, func(ctx Ctx, this V, a []V) (V, error) {
+		k, err := ignition.ToKey(ctx, iso, arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		o, err := ignition.ToObj(iso, this)
+		if err != nil {
+			return V{}, err
+		}
+		d, err := ignition.GetOwn(ctx, iso, o, k)
+		return boolv(d != nil && d.Enumerable), err
+	})
+	iso.intr["ObjectToString"] = iso.method(p, "toString", 0, iso.objectToString)
+	iso.method(p, "valueOf", 0, func(_ Ctx, this V, _ []V) (V, error) { return ignition.ToObj(iso, this) })
+	iso.method(p, "toLocaleString", 0, func(ctx Ctx, this V, _ []V) (V, error) {
+		if this.IsNullish() {
+			return V{}, iso.typeError("Object.prototype.toLocaleString called on null or undefined")
+		}
+		return iso.invoke(ctx, this, "toString")
+	})
+}
+
+// entry splits an iterated [key, value] pair.
+func (iso *Isolate) entry(ctx Ctx, e V) (k, v V, err error) {
+	if !e.IsObject() {
+		return V{}, V{}, iso.typeError("Iterator value %s is not an entry object", ignition.Describe2(e))
+	}
+	if k, err = ignition.GetIdx(ctx, iso, e, 0); err == nil {
+		v, err = ignition.GetIdx(ctx, iso, e, 1)
+	}
+	return k, v, err
+}
+
+// invoke calls method name of v.
+func (iso *Isolate) invoke(ctx Ctx, v V, name string, a ...V) (V, error) {
+	f, err := ignition.GetV(ctx, iso, v, name)
+	if err != nil {
+		return V{}, err
+	}
+	if !f.IsCallable() {
+		return V{}, iso.typeError("%s is not a function", ignition.Describe(f))
+	}
+	return iso.Call(ctx, f, v, a)
+}
+
+// --- Function ---
+
+// createFunction implements the Function, GeneratorFunction, ... constructors.
+func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.NativeNew {
+	return func(ctx Ctx, nt V, a []V) (V, error) {
+		var parts []string
+		for _, x := range a {
+			s, err := ignition.ToStr(ctx, iso, x)
+			if err != nil {
+				return V{}, err
+			}
+			parts = append(parts, s)
+		}
+		body := ""
+		if n := len(parts); n > 0 {
+			body, parts = parts[n-1], parts[:n-1]
+		}
+		prog, err := ast.ParseFunction(strings.Join(parts, ","), body, async, gen)
+		if err != nil {
+			return V{}, iso.syntaxError(err)
+		}
+		f := ignition.NewClosure(ignition.CompileFunction(prog), nil)
+		p, err := ignition.ProtoFromCtor(ctx, iso, nt, def)
+		if err != nil {
+			return V{}, err
+		}
+		if p != def {
+			f.Own(iso.shapes).Proto = p
+		}
+		return value.FromFunc(f), nil
+	}
+}
+
+func functionSource(f *value.Function) string {
+	if f.Source != "" {
+		return f.Source
+	}
+	if f.Bound != nil {
+		return "function () { [native code] }"
+	}
+	return "function " + f.Name + "() { [native code] }"
+}
+
+func (iso *Isolate) installFunction() {
+	p := iso.funcProto
+	t := iso.shapes
+	mk := iso.createFunction(false, false, p)
+	fc := iso.ctor("Function", 1, p, func(ctx Ctx, _ V, a []V) (V, error) { return mk(ctx, V{}, a) }, mk)
+	for _, x := range []struct {
+		name       string
+		async, gen bool
+		proto, obj *value.Object
+	}{
+		{"GeneratorFunction", false, true, t.GenFuncProto, t.GenProto},
+		{"AsyncFunction", true, false, t.AsyncFuncProto, nil},
+		{"AsyncGeneratorFunction", true, true, t.AsyncGenFuncProto, t.AsyncGenProto},
+	} {
+		mk := iso.createFunction(x.async, x.gen, x.proto)
+		c := iso.ctor(x.name, 1, x.proto, func(ctx Ctx, _ V, a []V) (V, error) { return mk(ctx, V{}, a) }, mk)
+		iso.global.Delete(x.name)
+		c.Own(t).Proto = fc.Own(t)
+		x.proto.Define("constructor", value.FromFunc(c), value.Configurable)
+		iso.tag(x.proto, x.name)
+		if x.obj != nil {
+			x.proto.Define("prototype", value.FromObject(x.obj), value.Configurable)
+			x.obj.Define("constructor", value.FromObject(x.proto), value.Configurable)
+		}
+	}
+
+	for _, k := range []string{"arguments", "caller"} {
+		p.Define(k, V{Kind: value.KindAccessor, Acc: &value.Accessor{
+			Get: iso.fn("get "+k, 0, func(_ Ctx, this V, _ []V) (V, error) {
+				if this.Kind == value.KindFunction && this.Fn.Bytecode != nil && !this.Fn.Strict && !this.Fn.IsArrow && !this.Fn.IsMethod && !this.Fn.IsAsync && !this.Fn.IsGenerator {
+					return value.Null(), nil
+				}
+				return t.ThrowTypeError.Fn.Native(nil, V{}, nil)
+			}),
+			Set: iso.fn("set "+k, 1, func(_ Ctx, this V, _ []V) (V, error) {
+				if this.Kind == value.KindFunction && this.Fn.Bytecode != nil && !this.Fn.Strict {
+					return V{}, nil
+				}
+				return t.ThrowTypeError.Fn.Native(nil, V{}, nil)
+			}),
+		}}, value.Configurable|value.AccessorProp)
+	}
+	iso.method(p, "apply", 2, func(ctx Ctx, this V, a []V) (V, error) {
+		if !this.IsCallable() {
+			return V{}, iso.typeError("Function.prototype.apply was called on %s, which is %s and not a function", ignition.Describe2(this), aType(this))
+		}
+		var l []V
+		if x := arg(a, 1); !x.IsNullish() {
+			var err error
+			if !x.IsObject() {
+				return V{}, iso.typeError("CreateListFromArrayLike called on non-object")
+			}
+			if l, err = ignition.ListFromArrayLike(ctx, iso, x); err != nil {
+				return V{}, err
+			}
+		}
+		return iso.Call(ctx, this, arg(a, 0), l)
+	})
+	iso.method(p, "bind", 1, func(ctx Ctx, this V, a []V) (V, error) {
+		if !this.IsCallable() {
+			return V{}, iso.typeError("Bind must be called on a function")
+		}
+		b := &value.Bound{Target: this, This: arg(a, 0)}
+		if len(a) > 1 {
+			b.Args = append(b.Args, a[1:]...)
+		}
+		f := &value.Function{Bound: b, Strict: true}
+		length := 0.0
+		if own, err := ignition.HasOwn(ctx, iso, this, "length"); err != nil {
+			return V{}, err
+		} else if own {
+			l, err := ignition.GetV(ctx, iso, this, "length")
+			if err != nil {
+				return V{}, err
+			}
+			if l.Kind == value.KindSmi || l.Kind == value.KindNumber {
+				n, _ := ignition.ToInt(ctx, iso, l)
+				length = max(0, n-float64(len(b.Args)))
+			}
+		}
+		name, err := ignition.GetV(ctx, iso, this, "name")
+		if err != nil {
+			return V{}, err
+		}
+		f.Name = "bound "
+		if name.Kind == value.KindString {
+			f.Name += name.Str
+		}
+		o := f.Own(t)
+		o.Define("length", num(length), value.Configurable)
+		pr, err := ignition.GetProto(ctx, iso, this)
+		if err != nil {
+			return V{}, err
+		}
+		o.Proto = pr.Object(t)
+		return value.FromFunc(f), nil
+	})
+	iso.method(p, "call", 1, func(ctx Ctx, this V, a []V) (V, error) {
+		if !this.IsCallable() {
+			return V{}, iso.typeError("Function.prototype.call was called on %s, which is %s and not a function", ignition.Describe2(this), aType(this))
+		}
+		if len(a) == 0 {
+			return iso.Call(ctx, this, V{}, nil)
+		}
+		return iso.Call(ctx, this, a[0], a[1:])
+	})
+	iso.method(p, "toString", 0, func(_ Ctx, this V, _ []V) (V, error) {
+		if this.Kind == value.KindFunction {
+			return str(functionSource(this.Fn)), nil
+		}
+		if this.IsCallable() {
+			return str("function () { [native code] }"), nil
+		}
+		return V{}, iso.typeError("Function.prototype.toString requires that 'this' be a Function")
+	})
+	hi := iso.fn("[Symbol.hasInstance]", 1, func(ctx Ctx, this V, a []V) (V, error) {
+		b, err := ignition.OrdinaryInstance(ctx, iso, this, arg(a, 0))
+		return boolv(b), err
+	})
+	iso.hasInstance = hi.Fn
+	p.Define(value.SymHasInstance.Key, hi, 0)
+}
+
+func aType(v V) string {
+	switch t := v.Typeof(); t {
+	case "undefined":
+		return "undefined"
+	case "object":
+		return "an object"
+	default:
+		return "a " + t
+	}
+}

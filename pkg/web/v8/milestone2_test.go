@@ -77,7 +77,7 @@ func TestMilestone2TemplatesRegExpControlFlow(t *testing.T) {
 	iso := v8.NewIsolate(v8.DefaultTierConfig())
 	got := evalV8(t, iso, `
 		const name = "V8";
-		const tpl = ` + "`hello ${name} ${1 + 2} ${`[${name}]`}`" + `;
+		const tpl = `+"`hello ${name} ${1 + 2} ${`[${name}]`}`"+`;
 
 		const re = /([a-z]+)(\d+)/gi;
 		const matched = "a1 b22 c333".match(re);

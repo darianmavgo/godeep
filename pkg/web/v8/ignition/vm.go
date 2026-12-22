@@ -2,893 +2,486 @@ package ignition
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"math/big"
+	"strconv"
 
+	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/value"
 )
 
-// Host provides runtime hooks from the Isolate (globals, shapes, prototypes,
-// error construction, call/construct dispatch, regex/promise/symbol hooks, and OSR tier-up).
+// Host provides runtime hooks from the Isolate: globals, shapes, prototypes,
+// error construction, call and construct dispatch, promises and tier-up.
 type Host interface {
 	Shapes() *value.ShapeTree
 	Global() *value.Object
+	Cells() map[string]*value.Cell // top-level let, const and class bindings
 	ArrayProto() *value.Object
 	ObjectProto() *value.Object
 	StringProto() *value.Object
 	NumberProto() *value.Object
 	BoolProto() *value.Object
 	BigIntProto() *value.Object
+	SymbolProto() *value.Object
 	FuncProto() *value.Object
-	MakeError(name, msg string) value.Value
-	Call(ctx context.Context, callee, this value.Value, args []value.Value) (value.Value, error)
-	Construct(ctx context.Context, callee value.Value, args []value.Value, newTarget value.Value) (value.Value, error)
-	NewRegExp(pattern, flags string) (value.Value, error)
-	WellKnownSymbol(name string) *value.Symbol
-	NewResolvedPromise(v value.Value) value.Value
-	NewRejectedPromise(v value.Value) value.Value
-	NewPendingPromise() (value.Value, func(value.Value), func(value.Value))
-	AttachPromiseHandlers(p value.Value, onFulfilled, onRejected value.NativeFunc)
-	DrainMicrotasks(ctx context.Context) error
-	EvalInScope(ctx context.Context, src string, this value.Value, env *value.Env) (value.Value, error)
+	MakeError(kind, msg string) V
+	Call(ctx context.Context, callee, this V, args []V) (V, error)
+	Construct(ctx context.Context, callee V, args []V, newTarget V) (V, error)
+	NewRegExp(pattern, flags string) (V, error)
+	NewPendingPromise() (V, func(V), func(V))
+	// Await calls done in a microtask once v has settled.
+	Await(ctx context.Context, v V, done func(ctx context.Context, v V, rejected bool)) error
+	Import(ctx context.Context, spec V) (V, error)
+	// DirectEval runs src with access to env. EvalFn is the function that a
+	// call must reach to be a direct eval.
+	DirectEval(ctx context.Context, src V, env *value.Env, opts ast.Options) (V, error)
+	EvalFn() *value.Function
+	// OrdinaryHasInstance is the original Function.prototype[Symbol.hasInstance].
+	OrdinaryHasInstance() *value.Function
+	// IndexedProtos reports whether Array.prototype or Object.prototype has
+	// elements, so that writing past the end of an array must look there.
+	IndexedProtos() bool
+	// PlainArrayIteration reports whether iterating a calls nothing but the
+	// original Array iterator.
+	PlainArrayIteration(a *value.Array) bool
+	// Enter and Leave bracket the execution of a function. Enter fails when
+	// the calls nest too deep; CheckDepth is Enter without the call.
+	Enter(*CallInfo) error
+	Leave(*CallInfo)
+	CheckDepth() error
+	// Regs returns n zeroed registers, to be returned with FreeRegs in the
+	// opposite order.
+	Regs(n int) []V
+	FreeRegs([]V)
 	// OnLoopBackEdge is called on JumpLoop back-edges so the Isolate can trigger
 	// OSR (On-Stack Replacement) into Sparkplug/Maglev/Turboshaft.
-	OnLoopBackEdge(ctx context.Context, fn *value.Function, this value.Value, pc int, regs []value.Value, acc value.Value) (res value.Value, replaced bool, err error)
+	OnLoopBackEdge(ctx context.Context, fn *value.Function, this V, pc int, regs []V, acc V) (res V, replaced bool, err error)
+}
+
+// CallInfo is one entry of the call stack.
+type CallInfo struct {
+	Fn    *value.Function
+	PC    int
+	Ctor  bool
+	Async bool
+	This  V
+	Up    *CallInfo
+	Depth int
 }
 
 // FrameState holds an Ignition register frame for deoptimization resumption
 // from Maglev or Turboshaft back into Ignition at an exact bytecode PC.
 type FrameState struct {
-	PC           int
-	Acc          value.Value
-	Regs         []value.Value
-	Args         []value.Value
-	NewTarget    value.Value
-	Env          *value.Env
-	Handlers     []tryHandler
-	PendingStack []pendingCompletion
-	ThrowErr     error
+	PC   int
+	Acc  V
+	Regs []V
+	Args []V
+	Env  *value.Env
 }
 
-type asyncSuspend struct {
-	awaited value.Value
-	state   FrameState
+type handler struct {
+	pc  int32
+	env *value.Env
 }
 
-func (a *asyncSuspend) Error() string { return "async suspend" }
-
-// JSException wraps a thrown JavaScript value.
-type JSException struct {
-	Val value.Value
-}
-
-func (e *JSException) Error() string {
-	if e.Val.Kind == value.KindObject && e.Val.Obj != nil && e.Val.Obj.IsError {
-		if sv, ok := e.Val.Obj.Get("stack"); ok && sv.Kind == value.KindString && sv.Str != "" {
-			return "Uncaught " + sv.Str
-		}
-	}
-	return "Uncaught " + e.Val.ToString()
-}
-
-type tryHandler struct {
-	catchPC   int // -1 if no catch
-	catchReg  int32
-	finallyPC int // -1 if no finally
+// frame is a running, or suspended, function.
+type frame struct {
+	info      CallInfo
+	ba        *BytecodeArray
+	pc        int
+	acc       V
+	regs      []V
 	env       *value.Env
+	args      []V
+	newTarget V
+	handlers  []handler
+	thrown    error // to be thrown when the frame continues
+	gen       *Generator
+	live      *CallInfo // stack entry to keep current instead of info
 }
 
-type pendingKind uint8
+type signal uint8
 
 const (
-	pendingNone pendingKind = iota
-	pendingReturn
-	pendingThrow
+	sigReturn signal = iota
+	sigYield
+	sigAwait
 )
 
-type pendingCompletion struct {
-	kind pendingKind
-	val  value.Value
-	err  error
-}
-
-// Run executes fn from bytecode PC 0 in Ignition, collecting type & IC feedback.
-func Run(ctx context.Context, host Host, fn *value.Function, this value.Value, args []value.Value) (value.Value, error) {
-	return RunWithTarget(ctx, host, fn, this, args, value.Undefined())
-}
-
-// RunWithTarget executes fn from bytecode PC 0 in Ignition with an explicit new.target.
-func RunWithTarget(ctx context.Context, host Host, fn *value.Function, this value.Value, args []value.Value, newTarget value.Value) (value.Value, error) {
+// Prepare returns fn's code, compiling it if this is its first call.
+func Prepare(fn *value.Function) *BytecodeArray {
 	ba := fn.Bytecode.(*BytecodeArray)
-	regs := make([]value.Value, ba.NumRegs)
-	if ba.RestParam && len(ba.Params) > 0 {
-		fixed := len(ba.Params) - 1
-		for i := 0; i < fixed && i < len(args); i++ {
-			regs[i] = args[i]
+	ba.Prepare()
+	if fn.Feedback == nil {
+		if ba.Feedback == nil {
+			ba.Feedback = value.NewFeedbackVector(ba.NumBinaryFB, ba.NumCompareFB, ba.NumPropFB, ba.NumCallFB)
 		}
-		var restElems []value.Value
-		if len(args) > fixed {
-			restElems = make([]value.Value, len(args)-fixed)
-			copy(restElems, args[fixed:])
-		}
-		regs[fixed] = value.FromArray(value.NewArray(restElems, host.ArrayProto()))
+		fn.Feedback = ba.Feedback
+	}
+	return ba
+}
+
+// NoteDeopt records that fn's optimized code met something it was not
+// compiled for and is to be thrown away.
+func NoteDeopt(fn *value.Function, reason string) {
+	if fn.Feedback != nil {
+		fn.Feedback.DeoptCount++
+		fn.Feedback.InvocationCount, fn.Feedback.LoopTicks = 0, 0 // earn the next tier again
+	}
+	fn.DeoptReason = reason
+	fn.CurrentTier = value.TierIgnition
+	fn.Maglev, fn.Turboshaft = nil, nil
+	if ba, ok := fn.Bytecode.(*BytecodeArray); ok {
+		ba.Maglev, ba.Turboshaft = nil, nil
+	}
+}
+
+// Run executes a function in Ignition.
+func Run(ctx Ctx, h Host, fn *value.Function, this V, args []V) (V, error) {
+	return RunWithTarget(ctx, h, fn, this, args, V{})
+}
+
+// RunWithTarget is Run with a new.target.
+func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTarget V) (V, error) {
+	ba := Prepare(fn)
+	f := &frame{ba: ba, env: fn.ClosureEnv, args: args, newTarget: newTarget}
+	f.info.Fn, f.info.This, f.info.Ctor = fn, this, newTarget.Kind != value.KindUndefined
+	keep := ba.IsAsync || ba.IsGenerator
+	if keep {
+		f.regs = make([]V, ba.NumRegs)
 	} else {
-		for i := 0; i < len(ba.Params) && i < len(args); i++ {
-			regs[i] = args[i]
+		f.regs = h.Regs(ba.NumRegs)
+		defer h.FreeRegs(f.regs)
+	}
+	SetArgs(h, ba, f.regs, args)
+	if keep {
+		f.args = append([]V(nil), args...)
+		if !ba.IsGenerator {
+			return startAsync(ctx, h, f)
 		}
 	}
-	if ba.IsAsync && ba.IsGenerator {
-		return makeAsyncGeneratorIterator(host, fn, this, FrameState{PC: 0, Regs: regs, Args: args, NewTarget: newTarget}), nil
+	if err := h.Enter(&f.info); err != nil {
+		return V{}, err
 	}
-	if ba.IsAsync {
-		outP, resolve, reject := host.NewPendingPromise()
-		var step func(ctx context.Context, fs FrameState)
-		step = func(ctx context.Context, fs FrameState) {
-			res, err := RunFromFrame(ctx, host, fn, this, fs)
-			if susp, ok := err.(*asyncSuspend); ok {
-				host.AttachPromiseHandlers(susp.awaited,
-					func(rctx context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
-						st := susp.state
-						if len(rargs) > 0 {
-							st.Acc = rargs[0]
-						} else {
-							st.Acc = value.Undefined()
-						}
-						step(rctx, st)
-						return value.Undefined(), nil
-					},
-					func(rctx context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
-						st := susp.state
-						var reason value.Value
-						if len(rargs) > 0 {
-							reason = rargs[0]
-						}
-						st.ThrowErr = &JSException{Val: reason}
-						step(rctx, st)
-						return value.Undefined(), nil
-					},
-				)
-				return
-			}
-			if err != nil {
-				reject(errorToJSValue(host, err))
-				return
-			}
-			resolve(res)
-		}
-		step(ctx, FrameState{PC: 0, Regs: regs, Args: args, NewTarget: newTarget})
-		return outP, nil
-	}
-	return RunFromFrame(ctx, host, fn, this, FrameState{PC: 0, Regs: regs, Args: args, NewTarget: newTarget})
+	v, _, err := f.run(ctx, h)
+	h.Leave(&f.info)
+	return v, err
 }
 
-// RunFromFrame executes (or resumes after deoptimization) fn in Ignition at
-// the exact PC, accumulator, and register state in frame.
-func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value.Value, frame FrameState) (value.Value, error) {
-	ba := fn.Bytecode.(*BytecodeArray)
-	fb := fn.Feedback
+// SetArgs puts the arguments of a call into the first registers.
+func SetArgs(h Host, ba *BytecodeArray, regs, args []V) {
+	n := len(ba.Params)
+	copy(regs[:n], args)
+	if ba.RestParam {
+		var rest []V
+		if len(args) >= n {
+			rest = append(rest, args[n-1:]...)
+		}
+		regs[n-1] = value.FromArray(value.NewArray(rest, h.ArrayProto()))
+	}
+}
+
+// RunFromFrame continues a function whose optimized code gave up at st.
+func RunFromFrame(ctx Ctx, h Host, info *CallInfo, st FrameState) (V, error) {
+	f := &frame{info: CallInfo{Fn: info.Fn, This: info.This}, ba: info.Fn.Bytecode.(*BytecodeArray), pc: st.PC, acc: st.Acc, regs: st.Regs, args: st.Args, env: st.Env}
+	f.info.Up, f.info.Depth = info.Up, info.Depth
+	// The entry of the optimized frame stays on the stack: keep it current.
+	f.live = info
+	v, _, err := f.run(ctx, h)
+	return v, err
+}
+
+// CoerceThis gives a sloppy function's this its object form.
+func CoerceThis(h Host, this V) V {
+	switch {
+	case this.IsNullish():
+		return h.Global().Self()
+	case this.IsObject():
+		return this
+	}
+	v, _ := ToObj(h, this)
+	return v
+}
+
+// ToException turns any error of a host function into a JavaScript value, or
+// reports false if script must not see it (the context was cancelled).
+func ToException(ctx Ctx, h Host, err error) (V, bool) {
+	if e, ok := err.(*JSException); ok {
+		return e.Val, true
+	}
+	if ctx.Err() != nil || err == context.Canceled || err == context.DeadlineExceeded {
+		return V{}, false
+	}
+	return h.MakeError("Error", err.Error()), true
+}
+
+func throwName(h Host, name string) error {
+	if name == ".this" {
+		return Throw(h, "ReferenceError", "Must call super constructor in derived class before accessing 'this' or returning from derived constructor")
+	}
+	return Throw(h, "ReferenceError", "Cannot access '%s' before initialization", name)
+}
+
+func throwConst(h Host) error {
+	return Throw(h, "TypeError", "Assignment to constant variable.")
+}
+
+// run executes f until it returns, throws or suspends.
+func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
+	ba := f.ba
 	code := ba.Code
-	consts := ba.Constants
-	names := ba.Names
-	regs := frame.Regs
-	if len(regs) < ba.NumRegs {
-		grown := make([]value.Value, ba.NumRegs)
-		copy(grown, regs)
-		regs = grown
+	if ba.Fast != nil {
+		code = ba.Fast
 	}
-	acc := frame.Acc
-	pc := frame.PC
-	env := fn.ClosureEnv
-	if frame.Env != nil {
-		env = frame.Env
+	regs := f.regs
+	acc := f.acc
+	pc := f.pc
+	fb := f.info.Fn.Feedback
+	err := f.thrown
+	f.thrown = nil
+	info := &f.info
+	if f.live != nil {
+		info = f.live
 	}
-	handlers := frame.Handlers
-	pendingStack := frame.PendingStack
-	var yieldBuf []value.Value
-	backEdges := 0
+	loops := 0
 
-	handleErr := func(err error) (int, bool) {
-		for len(handlers) > 0 {
-			h := handlers[len(handlers)-1]
-			handlers = handlers[:len(handlers)-1]
-			env = h.env
-			if h.catchPC >= 0 {
-				// If there is also a finally block, keep a finally-only handler active while catch runs.
-				if h.finallyPC >= 0 {
-					handlers = append(handlers, tryHandler{
-						catchPC:   -1,
-						catchReg:  -1,
-						finallyPC: h.finallyPC,
-						env:       h.env,
-					})
-				}
-				thrown := errorToJSValue(host, err)
-				acc = thrown
-				if h.catchReg >= 0 && int(h.catchReg) < len(regs) {
-					regs[h.catchReg] = thrown
-				}
-				return h.catchPC, true
+	for {
+		if err != nil {
+			n := len(f.handlers)
+			if n == 0 {
+				return V{}, sigReturn, err
 			}
-			if h.finallyPC >= 0 {
-				pendingStack = append(pendingStack, pendingCompletion{kind: pendingThrow, err: err})
-				return h.finallyPC, true
+			v, ok := ToException(ctx, h, err)
+			if !ok {
+				return V{}, sigReturn, err
 			}
+			acc, err = v, nil
+			pc = int(f.handlers[n-1].pc)
+			f.env = f.handlers[n-1].env
+			f.handlers = f.handlers[:n-1]
 		}
-		return 0, false
-	}
-
-	if frame.ThrowErr != nil {
-		if nextPC, handled := handleErr(frame.ThrowErr); handled {
-			pc = nextPC
-		} else {
-			return value.Undefined(), frame.ThrowErr
+		if pc >= len(code) {
+			return V{}, sigReturn, nil
 		}
-	}
-
-	for pc < len(code) {
-		ins := code[pc]
+		ins := &code[pc]
+		info.PC = pc
 		pc++
 
 		switch ins.Op {
 		case OpNop:
-
 		case OpLdaZero:
-			acc = value.Smi(0)
+			acc = V{Kind: value.KindSmi}
 		case OpLdaSmi:
-			acc = value.Smi(ins.A)
+			acc = V{Kind: value.KindSmi, Int: ins.A}
 		case OpLdaConstant:
-			acc = consts[ins.A]
+			acc = ba.Constants[ins.A]
 		case OpLdaUndefined:
-			acc = value.Undefined()
+			acc = V{}
 		case OpLdaNull:
-			acc = value.Null()
+			acc = V{Kind: value.KindNull}
 		case OpLdaTrue:
-			acc = value.FromBool(true)
+			acc = V{Kind: value.KindBool, Bool: true}
 		case OpLdaFalse:
-			acc = value.FromBool(false)
+			acc = V{Kind: value.KindBool}
+		case OpLdaHole:
+			acc = V{Kind: value.KindHole}
 		case OpLdaThis:
-			if fn.IsArrow {
-				acc = fn.LexicalThis
-			} else {
-				acc = this
+			if !ba.Strict && !f.info.This.IsObject() {
+				f.info.This = CoerceThis(h, f.info.This)
 			}
-		case OpLdaArguments:
-			cp := make([]value.Value, len(frame.Args))
-			copy(cp, frame.Args)
-			acc = value.FromArray(value.NewArray(cp, host.ArrayProto()))
+			acc = f.info.This
 		case OpLdaNewTarget:
-			acc = frame.NewTarget
+			acc = f.newTarget
+		case OpLdaHome:
+			acc = V{}
+			if o := f.info.Fn.HomeObj; o != nil {
+				acc = o.Self()
+			}
+		case OpLdaSelf:
+			acc = value.FromFunc(f.info.Fn)
 		case OpLdar:
 			acc = regs[ins.A]
 		case OpStar:
 			regs[ins.A] = acc
 		case OpMov:
 			regs[ins.B] = regs[ins.A]
-
-		case OpPushEnv:
-			env = value.NewEnv(env)
-		case OpPushWith:
-			var wobj *value.Object
-			if acc.Kind == value.KindObject {
-				wobj = acc.Obj
+		case OpThrowIfHole:
+			if acc.Kind == value.KindHole {
+				err = throwName(h, ba.Names[ins.A])
 			}
-			env = &value.Env{Parent: env, WithObj: wobj}
-		case OpPopEnv:
-			if env != nil {
-				env = env.Parent
-			}
-		case OpDefClosureVar:
-			if env == nil {
-				env = value.NewEnv(nil)
-			}
-			env.Define(names[ins.A], acc)
-		case OpLdaClosureVar:
-			name := names[ins.A]
-			if env != nil {
-				if v, ok := env.Get(name); ok {
-					acc = v
-					break
-				}
-			}
-			v, _ := host.Global().Get(name)
-			acc = v
-		case OpStaClosureVar:
-			name := names[ins.A]
-			if env != nil && env.Has(name) {
-				env.Set(name, acc)
-			} else if env != nil {
-				env.Define(name, acc)
-			} else {
-				host.Global().Set(name, acc)
-			}
+		case OpThrowConst:
+			err = throwConst(h)
 
 		case OpLdaGlobal:
-			name := names[ins.A]
-			resolved := false
-			for cur := env; cur != nil; cur = cur.Parent {
-				if cur.WithObj != nil {
-					has := false
-					var herr error
-					if cur.WithObj.ProxyData != nil {
-						has, herr = proxyHas(ctx, host, cur.WithObj.ProxyData, value.FromString(name))
-					} else {
-						_, d := cur.WithObj.LookupDescriptor(name)
-						has = d != nil
-					}
-					if herr != nil {
-						if nextPC, handled := handleErr(herr); handled {
-							pc = nextPC
-							resolved = true
-							break
-						}
-						return value.Undefined(), herr
-					}
-					if has {
-						v, err := getNamedProperty(ctx, host, value.FromObject(cur.WithObj), name, nil, -1)
-						if err != nil {
-							if nextPC, handled := handleErr(err); handled {
-								pc = nextPC
-								resolved = true
-								break
-							}
-							return value.Undefined(), err
-						}
-						acc = v
-						resolved = true
-						break
-					}
-				} else if cur.Slots != nil {
-					if v, ok := cur.Slots[name]; ok {
-						acc = v
-						resolved = true
-						break
-					}
-				}
-			}
-			if resolved {
-				break
-			}
-			v, err := getNamedProperty(ctx, host, value.FromObject(host.Global()), name, nil, -1)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = v
+			acc, err = LoadGlobal(ctx, h, ba.Names[ins.A], ins.B == 1, &fb.PropertyICs[ins.FBSlot])
 		case OpStaGlobal:
-			name := names[ins.A]
-			stored := false
-			for cur := env; cur != nil; cur = cur.Parent {
-				if cur.WithObj != nil {
-					has := false
-					var herr error
-					if cur.WithObj.ProxyData != nil {
-						has, herr = proxyHas(ctx, host, cur.WithObj.ProxyData, value.FromString(name))
-					} else {
-						_, d := cur.WithObj.LookupDescriptor(name)
-						has = d != nil
-					}
-					if herr != nil {
-						if nextPC, handled := handleErr(herr); handled {
-							pc = nextPC
-							stored = true
-							break
-						}
-						return value.Undefined(), herr
-					}
-					if has {
-						if err := setNamedProperty(ctx, host, value.FromObject(cur.WithObj), name, acc, nil, -1); err != nil {
-							if nextPC, handled := handleErr(err); handled {
-								pc = nextPC
-								stored = true
-								break
-							}
-							return value.Undefined(), err
-						}
-						stored = true
-						break
-					}
-				} else if cur.Slots != nil {
-					if _, ok := cur.Slots[name]; ok {
-						cur.Slots[name] = acc
-						stored = true
-						break
-					}
-				}
+			err = StoreGlobal(ctx, h, ba.Names[ins.A], acc, ins.B == 1, &fb.PropertyICs[ins.FBSlot])
+		case OpInitGlobal:
+			h.Cells()[ba.Names[ins.A]].V = acc
+		case OpDeclareVars:
+			err = declareVars(ctx, h, f)
+		case OpDeclareFunc:
+			err = declareFunc(ctx, h, f, ba.Names[ins.A], acc)
+		case OpPushEnv:
+			f.env = value.NewEnv(f.env, ba.Scopes[ins.A])
+		case OpPushWith:
+			var o V
+			if o, err = ToObj(h, acc); err == nil {
+				f.env = &value.Env{Parent: f.env, Info: withInfo, With: o}
 			}
-			if stored {
-				break
+		case OpPopEnv:
+			f.env = f.env.Parent
+		case OpCopyEnv:
+			e := *f.env
+			e.Slots = append([]V(nil), e.Slots...)
+			f.env = &e
+		case OpLdaContext:
+			acc = f.env.At(ins.A).Slots[ins.B]
+			if ins.C > 0 && acc.Kind == value.KindHole {
+				err = throwName(h, ba.Names[ins.C-1])
 			}
-			if err := setNamedProperty(ctx, host, value.FromObject(host.Global()), name, acc, nil, -1); err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
+		case OpStaContext:
+			s := &f.env.At(ins.A).Slots[ins.B]
+			if ins.C > 0 && s.Kind == value.KindHole {
+				err = throwName(h, ba.Names[ins.C-1])
+				continue
 			}
+			*s = acc
+		case OpLdaLookup:
+			acc, _, err = lookup(ctx, h, f.env, ba.Names[ins.A], ins.B)
+		case OpLdaLookupCall:
+			acc, regs[ins.B], err = lookup(ctx, h, f.env, ba.Names[ins.A], 0)
+		case OpStaLookup:
+			err = assignLookup(ctx, h, f.env, ba.Names[ins.A], acc, ins.B)
+		case OpDeleteLookup:
+			var ok bool
+			ok, err = deleteLookup(ctx, h, f.env, ba.Names[ins.A])
+			acc = value.FromBool(ok)
+		case OpCreateArgs:
+			acc = f.arguments(h, ins.A)
 
 		case OpAdd:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) && lhs.Kind != value.KindString && acc.Kind != value.KindString {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
+			l := &regs[ins.A]
+			if l.Kind == value.KindSmi && acc.Kind == value.KindSmi {
+				if s := int64(l.Int) + int64(acc.Int); s == int64(int32(s)) {
+					acc.Int = int32(s)
+					if p := &fb.BinaryOps[ins.FBSlot]; *p == value.BinaryNone {
+						*p = value.BinarySignedSmall
+					}
 					continue
 				}
-				return value.Undefined(), err
 			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt && acc.Kind == value.KindBigInt {
-				res = value.FromBigInt(new(big.Int).Add(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
-			} else {
-				res = value.Add(lhs, acc)
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
+			acc, err = f.binary(ctx, h, ins, *l, acc, fb)
 		case OpSub:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt {
-				res = value.FromBigInt(new(big.Int).Sub(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
-			} else {
-				res = value.Sub(lhs, acc)
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-		case OpMul:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt {
-				res = value.FromBigInt(new(big.Int).Mul(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
-			} else {
-				res = value.Mul(lhs, acc)
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-		case OpDiv:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt {
-				d := bigOrZero(acc.Big)
-				if d.Sign() == 0 {
-					err := bigHostErr(host, "RangeError", "Division by zero")
-					if nextPC, handled := handleErr(err); handled {
-						pc = nextPC
-						continue
+			l := &regs[ins.A]
+			if l.Kind == value.KindSmi && acc.Kind == value.KindSmi {
+				if s := int64(l.Int) - int64(acc.Int); s == int64(int32(s)) {
+					acc.Int = int32(s)
+					if p := &fb.BinaryOps[ins.FBSlot]; *p == value.BinaryNone {
+						*p = value.BinarySignedSmall
 					}
-					return value.Undefined(), err
-				}
-				res = value.FromBigInt(new(big.Int).Quo(bigOrZero(lhs.Big), d))
-			} else {
-				res = value.Div(lhs, acc)
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-		case OpMod:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
 					continue
 				}
-				return value.Undefined(), err
 			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt {
-				d := bigOrZero(acc.Big)
-				if d.Sign() == 0 {
-					err := bigHostErr(host, "RangeError", "Division by zero")
-					if nextPC, handled := handleErr(err); handled {
-						pc = nextPC
-						continue
+			acc, err = f.binary(ctx, h, ins, *l, acc, fb)
+		case OpMul, OpDiv, OpMod, OpPow, OpBitwiseAnd, OpBitwiseOr, OpBitwiseXor, OpShiftLeft, OpShiftRight, OpShiftRightLogical:
+			acc, err = f.binary(ctx, h, ins, regs[ins.A], acc, fb)
+		case OpAddSmi, OpSubSmi, OpMulSmi:
+			if acc.Kind == value.KindSmi && ins.Op != OpMulSmi {
+				d := int64(ins.A)
+				if ins.Op == OpSubSmi {
+					d = -d
+				}
+				if s := int64(acc.Int) + d; s == int64(int32(s)) {
+					acc.Int = int32(s)
+					if p := &fb.BinaryOps[ins.FBSlot]; *p == value.BinaryNone {
+						*p = value.BinarySignedSmall
 					}
-					return value.Undefined(), err
-				}
-				res = value.FromBigInt(new(big.Int).Rem(bigOrZero(lhs.Big), d))
-			} else {
-				res = value.Mod(lhs, acc)
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-		case OpPow:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
 					continue
 				}
-				return value.Undefined(), err
 			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt {
-				exp := bigOrZero(acc.Big)
-				if exp.Sign() < 0 {
-					err := bigHostErr(host, "RangeError", "Exponent must be positive")
-					if nextPC, handled := handleErr(err); handled {
-						pc = nextPC
-						continue
-					}
-					return value.Undefined(), err
-				}
-				res = value.FromBigInt(new(big.Int).Exp(bigOrZero(lhs.Big), exp, nil))
-			} else {
-				res = value.FromNumber(math.Pow(lhs.ToNumber(), acc.ToNumber()))
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-		case OpBitwiseAnd:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt {
-				res = value.FromBigInt(new(big.Int).And(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
-			} else {
-				res = value.Smi(lhs.ToInt32() & acc.ToInt32())
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-		case OpBitwiseOr:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt {
-				res = value.FromBigInt(new(big.Int).Or(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
-			} else {
-				res = value.Smi(lhs.ToInt32() | acc.ToInt32())
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-		case OpBitwiseXor:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt {
-				res = value.FromBigInt(new(big.Int).Xor(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
-			} else {
-				res = value.Smi(lhs.ToInt32() ^ acc.ToInt32())
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-		case OpShiftLeft:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt {
-				sh := bigOrZero(acc.Big).Int64()
-				if sh >= 0 {
-					res = value.FromBigInt(new(big.Int).Lsh(bigOrZero(lhs.Big), uint(sh)))
-				} else {
-					res = value.FromBigInt(new(big.Int).Rsh(bigOrZero(lhs.Big), uint(-sh)))
-				}
-			} else {
-				res = value.Smi(lhs.ToInt32() << (acc.ToUint32() & 31))
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-		case OpShiftRight:
-			lhs := regs[ins.A]
-			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			var res value.Value
-			if lhs.Kind == value.KindBigInt {
-				sh := bigOrZero(acc.Big).Int64()
-				if sh >= 0 {
-					res = value.FromBigInt(new(big.Int).Rsh(bigOrZero(lhs.Big), uint(sh)))
-				} else {
-					res = value.FromBigInt(new(big.Int).Lsh(bigOrZero(lhs.Big), uint(-sh)))
-				}
-			} else {
-				res = value.Smi(lhs.ToInt32() >> (acc.ToUint32() & 31))
-			}
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-		case OpShiftRightLogical:
-			lhs := regs[ins.A]
-			if lhs.Kind == value.KindBigInt || acc.Kind == value.KindBigInt {
-				err := bigHostErr(host, "TypeError", "BigInts have no unsigned right shift, use >> instead")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			res := value.FromInt64(int64(lhs.ToUint32() >> (acc.ToUint32() & 31)))
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
-			}
-			acc = res
-
-		case OpAddSmi:
-			if acc.Kind == value.KindBigInt {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			rhs := value.Smi(ins.A)
-			res := value.Add(acc, rhs)
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(acc, rhs, res)
-			}
-			acc = res
-		case OpSubSmi:
-			if acc.Kind == value.KindBigInt {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			rhs := value.Smi(ins.A)
-			res := value.Sub(acc, rhs)
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(acc, rhs, res)
-			}
-			acc = res
-		case OpMulSmi:
-			if acc.Kind == value.KindBigInt {
-				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			rhs := value.Smi(ins.A)
-			res := value.Mul(acc, rhs)
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(acc, rhs, res)
-			}
-			acc = res
-
-		case OpInc:
-			if acc.Kind == value.KindBigInt {
-				acc = value.FromBigInt(new(big.Int).Add(bigOrZero(acc.Big), big.NewInt(1)))
-				break
-			}
-			rhs := value.Smi(1)
-			res := value.Add(acc, rhs)
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(acc, rhs, res)
-			}
-			acc = res
-		case OpDec:
-			if acc.Kind == value.KindBigInt {
-				acc = value.FromBigInt(new(big.Int).Sub(bigOrZero(acc.Big), big.NewInt(1)))
-				break
-			}
-			rhs := value.Smi(1)
-			res := value.Sub(acc, rhs)
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.BinaryOps[ins.FBSlot].Record(acc, rhs, res)
-			}
-			acc = res
+			acc, err = f.binary(ctx, h, ins, acc, value.Smi(ins.A), fb)
+		case OpInc, OpDec:
+			acc, err = IncDec(ctx, h, acc, ins.Op == OpInc, &fb.BinaryOps[ins.FBSlot])
 		case OpNegate:
-			if acc.Kind == value.KindBigInt {
-				acc = value.FromBigInt(new(big.Int).Neg(bigOrZero(acc.Big)))
-			} else if acc.Kind == value.KindSmi && acc.Int != math.MinInt32 {
-				acc = value.Smi(-acc.Int)
-			} else {
-				acc = value.FromNumber(-acc.ToNumber())
+			l := acc
+			if acc, err = Negate(ctx, h, l); err == nil {
+				fb.BinaryOps[ins.FBSlot].Record(l, l, acc)
 			}
 		case OpBitwiseNot:
-			if acc.Kind == value.KindBigInt {
-				acc = value.FromBigInt(new(big.Int).Not(bigOrZero(acc.Big)))
-			} else {
-				acc = value.Smi(^acc.ToInt32())
+			l := acc
+			if acc, err = BitNot(ctx, h, l); err == nil {
+				fb.BinaryOps[ins.FBSlot].Record(l, l, acc)
 			}
 		case OpLogicalNot:
 			acc = value.FromBool(!acc.Truthy())
 		case OpTypeOf:
-			acc = value.FromString(acc.Typeof())
+			acc = typeOf(acc)
 		case OpToNumber:
-			if acc.Kind == value.KindBigInt {
-				err := bigHostErr(host, "TypeError", "Cannot convert a BigInt value to a number")
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
+			if !acc.IsNumeric() {
+				var n float64
+				if n, err = ToNumber(ctx, h, acc); err == nil {
+					acc = value.NumberValue(n)
 				}
-				return value.Undefined(), err
 			}
-			acc = value.FromNumber(acc.ToNumber())
+		case OpToNumeric:
+			if !acc.IsNumeric() {
+				acc, err = ToNumeric(ctx, h, acc)
+			}
+		case OpToString:
+			if acc.Kind != value.KindString {
+				var s string
+				if s, err = ToStr(ctx, h, acc); err == nil {
+					acc = value.FromString(s)
+				}
+			}
+		case OpToKey:
+			switch acc.Kind {
+			case value.KindString, value.KindSmi:
+			case value.KindSymbol:
+				h.Shapes().Symbols[acc.Sym.Key] = acc.Sym
+			default:
+				var k string
+				if k, err = ToKey(ctx, h, acc); err == nil {
+					acc = KeyValue(h, k)
+				}
+			}
 
 		case OpTestEqual:
-			lhs := regs[ins.A]
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.CompareOps[ins.FBSlot].Record(lhs, acc)
-			}
-			acc = value.FromBool(value.AbstractEqual(lhs, acc))
+			l := regs[ins.A]
+			fb.CompareOps[ins.FBSlot].Record(l, acc)
+			var b bool
+			b, err = Looser(ctx, h, l, acc)
+			acc = value.FromBool(b)
 		case OpTestEqualStrict:
-			lhs := regs[ins.A]
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.CompareOps[ins.FBSlot].Record(lhs, acc)
+			l := &regs[ins.A]
+			fb.CompareOps[ins.FBSlot].Record(*l, acc)
+			acc = value.FromBool(value.StrictEqual(*l, acc))
+		case OpTestLessThan, OpTestLessThanOrEqual, OpTestGreaterThan, OpTestGreaterThanOrEqual:
+			l := &regs[ins.A]
+			fb.CompareOps[ins.FBSlot].Record(*l, acc)
+			var b bool
+			if l.Kind == value.KindSmi && acc.Kind == value.KindSmi {
+				switch ins.Op {
+				case OpTestLessThan:
+					b = l.Int < acc.Int
+				case OpTestLessThanOrEqual:
+					b = l.Int <= acc.Int
+				case OpTestGreaterThan:
+					b = l.Int > acc.Int
+				default:
+					b = l.Int >= acc.Int
+				}
+			} else {
+				b, err = Compare(ctx, h, ins.Op, *l, acc)
 			}
-			acc = value.FromBool(value.StrictEqual(lhs, acc))
-		case OpTestLessThan:
-			lhs := regs[ins.A]
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.CompareOps[ins.FBSlot].Record(lhs, acc)
-			}
-			acc = value.FromBool(value.LessThan(lhs, acc))
-		case OpTestLessThanOrEqual:
-			lhs := regs[ins.A]
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.CompareOps[ins.FBSlot].Record(lhs, acc)
-			}
-			acc = value.FromBool(value.LessEqual(lhs, acc))
-		case OpTestGreaterThan:
-			lhs := regs[ins.A]
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.CompareOps[ins.FBSlot].Record(lhs, acc)
-			}
-			acc = value.FromBool(value.GreaterThan(lhs, acc))
-		case OpTestGreaterThanOrEqual:
-			lhs := regs[ins.A]
-			if fb != nil && ins.FBSlot >= 0 {
-				fb.CompareOps[ins.FBSlot].Record(lhs, acc)
-			}
-			acc = value.FromBool(value.GreaterEqual(lhs, acc))
+			acc = value.FromBool(b)
 		case OpTestIn:
-			keyVal := regs[ins.A]
-			key := value.PropKey(keyVal)
-			switch acc.Kind {
-			case value.KindObject:
-				if acc.Obj != nil {
-					found := false
-					var hasErr error
-					for cur := acc.Obj; cur != nil; cur = cur.Proto {
-						if cur.ProxyData != nil {
-							found, hasErr = proxyHas(ctx, host, cur.ProxyData, keyVal)
-							break
-						}
-						if cur.HasOwn(key) {
-							found = true
-							break
-						}
-					}
-					if hasErr != nil {
-						if nextPC, handled := handleErr(hasErr); handled {
-							pc = nextPC
-							continue
-						}
-						return value.Undefined(), hasErr
-					}
-					acc = value.FromBool(found)
-				} else {
-					acc = value.FromBool(false)
-				}
-			case value.KindArray:
-				if acc.Arr != nil {
-					if key == "length" {
-						acc = value.FromBool(true)
-					} else if acc.Arr.Proto != nil {
-						if _, d := acc.Arr.Proto.LookupDescriptor(key); d != nil {
-							acc = value.FromBool(true)
-							break
-						}
-						idx := int(keyVal.ToInt32())
-						acc = value.FromBool(idx >= 0 && idx < len(acc.Arr.Elements))
-					} else {
-						idx := int(keyVal.ToInt32())
-						acc = value.FromBool(idx >= 0 && idx < len(acc.Arr.Elements))
-					}
-				} else {
-					acc = value.FromBool(false)
-				}
-			case value.KindFunction:
-				if acc.Fn != nil {
-					if key == "prototype" || key == "name" || key == "length" {
-						acc = value.FromBool(true)
-					} else if acc.Fn.Props != nil {
-						_, d := acc.Fn.Props.LookupDescriptor(key)
-						acc = value.FromBool(d != nil)
-					} else {
-						acc = value.FromBool(false)
-					}
-				} else {
-					acc = value.FromBool(false)
-				}
-			default:
-				acc = value.FromBool(false)
-			}
+			acc, err = testIn(ctx, h, regs[ins.A], acc)
 		case OpTestInstanceOf:
-			res, err := evalInstanceOf(ctx, regs[ins.A], acc, host)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = value.FromBool(res)
+			var b bool
+			b, err = InstanceOf(ctx, h, regs[ins.A], acc)
+			acc = value.FromBool(b)
 
 		case OpJump:
 			pc = int(ins.A)
@@ -901,1662 +494,1327 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 				pc = int(ins.A)
 			}
 		case OpJumpIfNullish:
-			if acc.Kind == value.KindNull || acc.Kind == value.KindUndefined {
+			if acc.IsNullish() {
 				pc = int(ins.A)
 			}
 		case OpJumpIfNotNullish:
-			if acc.Kind != value.KindNull && acc.Kind != value.KindUndefined {
+			if !acc.IsNullish() {
+				pc = int(ins.A)
+			}
+		case OpJumpIfUndefined:
+			if acc.Kind == value.KindUndefined {
+				pc = int(ins.A)
+			}
+		case OpJumpIfToken:
+			if regs[ins.C].Int == ins.B {
 				pc = int(ins.A)
 			}
 		case OpJumpLoop:
 			pc = int(ins.A)
-			backEdges++
-			if fb != nil {
-				fb.LoopTicks++
-			}
-			if backEdges&0xff == 0 {
-				if err := ctx.Err(); err != nil {
-					return value.Undefined(), err
+			fb.LoopTicks++
+			loops++
+			if loops&0x7f == 0 {
+				if e := ctx.Err(); e != nil {
+					return V{}, sigReturn, e
 				}
-			}
-			if host != nil && backEdges&0x3f == 0 {
-				if res, replaced, err := host.OnLoopBackEdge(ctx, fn, this, pc, regs, acc); replaced || err != nil {
-					return res, err
+				if res, done, e := h.OnLoopBackEdge(ctx, f.info.Fn, f.info.This, pc, regs, acc); done || e != nil {
+					return res, sigReturn, e
+				}
+				if ba.Fast != nil {
+					code = ba.Fast
 				}
 			}
 
 		case OpGetNamedProperty:
-			objVal := regs[ins.A]
-			key := names[ins.B]
-			v, err := getNamedProperty(ctx, host, objVal, key, fb, ins.FBSlot)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
+			o := &regs[ins.A]
+			ic := &fb.PropertyICs[ins.FBSlot]
+			if o.Kind == value.KindObject && ic.Count > 0 && ic.Entries[0].ShapeID == o.Obj.Shape.ID {
+				acc = o.Obj.Slots[ic.Entries[0].Slot]
+				continue
 			}
-			acc = v
-
+			acc, err = LoadNamed(ctx, h, *o, ba.Names[ins.B], ic)
 		case OpSetNamedProperty:
-			objVal := regs[ins.A]
-			key := names[ins.B]
-			if err := setNamedProperty(ctx, host, objVal, key, acc, fb, ins.FBSlot); err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
+			o := &regs[ins.A]
+			ic := &fb.PropertyICs[ins.FBSlot]
+			if o.Kind == value.KindObject && ic.Count > 0 && ic.Entries[0].ShapeID == o.Obj.Shape.ID {
+				o.Obj.Slots[ic.Entries[0].Slot] = acc
+				continue
 			}
-
+			err = StoreNamed(ctx, h, *o, ba.Names[ins.B], acc, ins.C == 1, ic)
+		case OpDefineNamed:
+			DefineNamed(regs[ins.A].Obj, ba.Names[ins.B], acc, &fb.PropertyICs[ins.FBSlot])
 		case OpGetKeyedProperty:
-			objVal := regs[ins.A]
-			v, err := getKeyedProperty(ctx, host, objVal, acc)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = v
-
+			acc, err = GetKeyed(ctx, h, regs[ins.A], acc)
 		case OpSetKeyedProperty:
-			objVal := regs[ins.A]
-			keyVal := regs[ins.B]
-			if err := setKeyedProperty(ctx, host, objVal, keyVal, acc); err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
+			err = SetKeyed(ctx, h, regs[ins.A], regs[ins.B], acc, ins.C == 1)
+		case OpDefineKeyed:
+			var k string
+			if k, err = ToKey(ctx, h, regs[ins.B]); err == nil {
+				regs[ins.A].Obj.Define(k, acc, value.DefaultFlags)
 			}
-
 		case OpDeleteNamedProperty:
-			objVal := regs[ins.A]
-			key := names[ins.B]
-			ok, err := deleteProperty(ctx, host, objVal, key, value.FromString(key))
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = value.FromBool(ok)
-
+			acc, err = deleteProp(ctx, h, regs[ins.A], ba.Names[ins.B], ins.C == 1)
 		case OpDeleteKeyedProperty:
-			objVal := regs[ins.A]
-			keyVal := acc
-			ok, err := deleteProperty(ctx, host, objVal, value.PropKey(keyVal), keyVal)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
+			acc, err = deleteKeyed(ctx, h, regs[ins.A], acc, ins.C == 1)
+		case OpDefineMethod:
+			err = defineMethod(ctx, h, regs[ins.A], regs[ins.B], acc, ins.C)
+		case OpSetFuncName:
+			setFuncName(h, acc, regs[ins.A], ins.B)
+		case OpSetProtoLit:
+			if acc.IsObject() || acc.Kind == value.KindNull {
+				regs[ins.A].Obj.Proto = acc.Object(h.Shapes())
 			}
-			acc = value.FromBool(ok)
-
-		case OpDefineAccessor:
-			target := regs[ins.A]
-			key := names[ins.B]
-			isSetter := ins.C == 1
-			defineAccessor(host, target, key, acc, isSetter)
-
-		case OpDefineKeyedAccessor:
-			target := regs[ins.A]
-			key := value.PropKey(regs[ins.B])
-			isSetter := ins.C == 1
-			defineAccessor(host, target, key, acc, isSetter)
+		case OpGetSuper:
+			acc, err = getSuper(ctx, h, regs[ins.A], acc, regs[ins.B])
+		case OpSetSuper:
+			err = setSuper(ctx, h, regs[ins.A], regs[ins.C], acc, regs[ins.B])
+		case OpGetPrivate:
+			acc, err = getPrivate(ctx, h, regs[ins.A], regs[ins.B].Sym)
+		case OpSetPrivate:
+			err = setPrivate(ctx, h, regs[ins.A], regs[ins.B].Sym, acc)
+		case OpHasPrivate:
+			if !acc.IsObject() {
+				err = Throw(h, "TypeError", "Cannot use 'in' operator to search for '%s' in %s", regs[ins.A].Sym.Desc, Describe2(acc))
+				continue
+			}
+			acc = value.FromBool(acc.Object(h.Shapes()).HasOwn(regs[ins.A].Sym.Key))
+		case OpNewPrivateName:
+			acc = value.FromSymbol(h.Shapes().NewPrivateKey(ba.Names[ins.A]))
+		case OpDefineField:
+			err = defineField(ctx, h, f.info.This, regs[ins.A], acc, ins.B == 1)
+		case OpDefinePrivateMethod:
+			err = definePrivateMethod(h, f.info.Fn.HomeObj, f.info.This, regs[ins.A].Sym, acc, ins.B)
+		case OpCopyDataProps:
+			err = CopyData(ctx, h, regs[ins.A].Obj, acc, nil)
+		case OpCopyDataPropsExcept:
+			except := make(map[string]bool, ins.B)
+			for _, k := range regs[ins.A : ins.A+ins.B] {
+				s, _ := ToKey(ctx, h, k)
+				except[s] = true
+			}
+			o := value.NewObject(h.Shapes(), h.ObjectProto())
+			err = CopyData(ctx, h, o, acc, except)
+			acc = value.FromObject(o)
+		case OpRequireObject:
+			if acc.IsNullish() {
+				err = f.notDestructurable(h, acc, ins)
+			}
 
 		case OpCreateObject:
-			acc = value.FromObject(value.NewObject(host.Shapes(), host.ObjectProto()))
-
+			acc = value.FromObject(value.NewObject(h.Shapes(), h.ObjectProto()))
 		case OpCreateArray:
-			elems := make([]value.Value, ins.B)
-			copy(elems, regs[ins.A:ins.A+ins.B])
-			acc = value.FromArray(value.NewArray(elems, host.ArrayProto()))
-
+			acc = value.FromArray(value.NewArray(append([]V(nil), regs[ins.A:ins.A+ins.B]...), h.ArrayProto()))
+		case OpCloneArray:
+			acc = value.FromArray(value.NewArray(append([]V(nil), ba.Constants[ins.A].Arr.Elements...), h.ArrayProto()))
 		case OpCreateRegExp:
-			reVal, err := host.NewRegExp(names[ins.A], names[ins.B])
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = reVal
-
-		case OpArrayPush:
-			if regs[ins.A].Kind == value.KindArray && regs[ins.A].Arr != nil {
-				regs[ins.A].Arr.Elements = append(regs[ins.A].Arr.Elements, acc)
-			}
-
-		case OpArrayAppendIter:
-			if regs[ins.A].Kind == value.KindArray && regs[ins.A].Arr != nil {
-				iterVal, err := collectIterValues(ctx, host, acc)
-				if err != nil {
-					if nextPC, handled := handleErr(err); handled {
-						pc = nextPC
-						continue
-					}
-					return value.Undefined(), err
-				}
-				if iterVal.Kind == value.KindArray && iterVal.Arr != nil {
-					regs[ins.A].Arr.Elements = append(regs[ins.A].Arr.Elements, iterVal.Arr.Elements...)
-				}
-			}
-
-		case OpArraySliceFrom:
-			var out []value.Value
-			if regs[ins.A].Kind == value.KindArray && regs[ins.A].Arr != nil {
-				start := int(ins.B)
-				elems := regs[ins.A].Arr.Elements
-				if start < len(elems) {
-					out = make([]value.Value, len(elems)-start)
-					copy(out, elems[start:])
-				}
-			}
-			acc = value.FromArray(value.NewArray(out, host.ArrayProto()))
-
-		case OpCopyDataProperties:
-			if regs[ins.A].Kind == value.KindObject && regs[ins.A].Obj != nil {
-				if err := copyDataProperties(ctx, host, regs[ins.A].Obj, acc, nil); err != nil {
-					if nextPC, handled := handleErr(err); handled {
-						pc = nextPC
-						continue
-					}
-					return value.Undefined(), err
-				}
-			}
-
-		case OpCopyDataPropertiesExcept:
-			dst := value.NewObject(host.Shapes(), host.ObjectProto())
-			excl := make(map[string]bool)
-			if regs[ins.B].Kind == value.KindArray && regs[ins.B].Arr != nil {
-				for _, k := range regs[ins.B].Arr.Elements {
-					excl[value.PropKey(k)] = true
-				}
-			}
-			if err := copyDataProperties(ctx, host, dst, regs[ins.A], excl); err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = value.FromObject(dst)
-
+			acc, err = h.NewRegExp(ba.Names[ins.A], ba.Names[ins.B])
 		case OpCreateClosure:
-			subBA := ba.SubFuncs[ins.A]
-			lexThis := this
-			if fn.IsArrow {
-				lexThis = fn.LexicalThis
-			}
-			childProto := value.NewObject(host.Shapes(), host.ObjectProto())
-			childFn := &value.Function{
-				Name:        subBA.Name,
-				Params:      subBA.Params,
-				Source:      subBA.Source,
-				Bytecode:    subBA,
-				Feedback:    value.NewFeedbackVector(subBA.NumBinaryFB, subBA.NumCompareFB, subBA.NumPropFB, subBA.NumCallFB),
-				ClosureEnv:  env,
-				Proto:       childProto,
-				Props:       value.NewObject(host.Shapes(), host.FuncProto()),
-				IsArrow:     subBA.IsArrow,
-				IsAsync:     subBA.IsAsync,
-				IsGenerator: subBA.IsGenerator,
-				LexicalThis: lexThis,
-			}
-			childProto.DefineProperty("constructor", value.PropDesc{
-				HasValue: true, Value: value.FromFunc(childFn),
-				Writable: true, Enumerable: false, Configurable: true,
-			})
-			acc = value.FromFunc(childFn)
+			acc = value.FromFunc(NewClosure(ba.SubFuncs[ins.A], f.env))
+		case OpTemplateObject:
+			acc = templateObject(h, ba.Templates[ins.A])
+		case OpArrayPush:
+			a := regs[ins.A].Arr
+			a.Elements = append(a.Elements, acc)
+		case OpArraySpread:
+			a := regs[ins.A].Arr
+			a.Elements, err = f.spread(ctx, h, a.Elements, acc)
 
-		case OpSetupClassExtends:
-			clsVal := regs[ins.A]
-			if clsVal.Kind == value.KindFunction && clsVal.Fn != nil {
-				if ins.B >= 0 {
-					supVal := regs[ins.B]
-					clsVal.Fn.SuperCtor = supVal
-					supTarget := supVal
-					if supTarget.Kind == value.KindObject && supTarget.Obj != nil && supTarget.Obj.ProxyData != nil {
-						supTarget = supTarget.Obj.ProxyData.Target
-					}
-					if supTarget.Kind == value.KindFunction && supTarget.Fn != nil {
-						if supTarget.Fn.Proto != nil {
-							clsVal.Fn.Proto.Proto = supTarget.Fn.Proto
-						}
-						if supTarget.Fn.Props != nil {
-							clsVal.Fn.Props.Proto = supTarget.Fn.Props
-						}
-					}
-				}
+		case OpCreateClass:
+			super := V{Kind: value.KindHole}
+			if ins.B >= 0 {
+				super = regs[ins.B]
 			}
-
-		case OpSetHomeProto:
-			if acc.Kind == value.KindFunction && acc.Fn != nil {
-				target := regs[ins.A]
-				if target.Kind == value.KindObject && target.Obj != nil {
-					acc.Fn.HomeProto = target.Obj
-				} else if target.Kind == value.KindFunction && target.Fn != nil && target.Fn.Props != nil {
-					acc.Fn.HomeProto = target.Fn.Props
-				}
+			regs[ins.C], regs[ins.C+1], err = f.createClass(ctx, h, acc.Fn, super)
+		case OpSetClassFields:
+			acc.Fn.HomeObj = regs[ins.A+1].Obj
+			regs[ins.A].Fn.Fields = acc
+		case OpRunStatics:
+			acc.Fn.HomeObj = regs[ins.A].Fn.Own(h.Shapes())
+			_, err = h.Call(ctx, acc, regs[ins.A], nil)
+		case OpStaticBlock:
+			acc.Fn.HomeObj = f.info.Fn.HomeObj
+			_, err = h.Call(ctx, acc, f.info.This, nil)
+		case OpAutoAccessor:
+			err = autoAccessor(ctx, h, regs[ins.A], regs[ins.B], regs[ins.C].Sym)
+		case OpDefaultCtor:
+			if acc, err = superConstruct(ctx, h, f.info.Fn, f.args, f.newTarget); err == nil {
+				err = InitFields(ctx, h, f.info.Fn, acc)
 			}
-
-		case OpCallSuperCtor, OpCallSuperCtorSpread:
-			if fn.SuperCtor.Kind != value.KindFunction && fn.SuperCtor.Kind != value.KindNative && !(fn.SuperCtor.Kind == value.KindObject && fn.SuperCtor.Obj != nil && fn.SuperCtor.Obj.ProxyData != nil) {
-				err := &JSException{Val: host.MakeError("TypeError", "super is not a constructor")}
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			var callArgs []value.Value
-			if ins.Op == OpCallSuperCtorSpread {
-				if regs[ins.A].Kind == value.KindArray && regs[ins.A].Arr != nil {
-					callArgs = regs[ins.A].Arr.Elements
-				}
+		case OpSuperCall:
+			args := regs[ins.A+2:]
+			if ins.B < 0 {
+				args = args[0].Arr.Elements
 			} else {
-				callArgs = regs[ins.A : ins.A+ins.B]
+				args = args[:ins.B]
 			}
-			nt := frame.NewTarget
-			if nt.Kind == value.KindUndefined {
-				nt = value.FromFunc(fn)
-			}
-			res, err := host.Construct(ctx, fn.SuperCtor, callArgs, nt)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			if res.Kind == value.KindObject || res.Kind == value.KindArray || res.Kind == value.KindFunction {
-				this = res
-			}
-			acc = this
-
-		case OpGetSuperProperty:
-			key := names[ins.A]
-			var superProto *value.Object
-			if fn.HomeProto != nil {
-				superProto = fn.HomeProto.Proto
-			} else if fn.SuperCtor.Kind == value.KindFunction && fn.SuperCtor.Fn != nil {
-				superProto = fn.SuperCtor.Fn.Proto
-			}
-			if superProto == nil {
-				acc = value.Undefined()
+			acc, err = superConstruct(ctx, h, regs[ins.A].Fn, args, regs[ins.A+1])
+		case OpInitFields:
+			if ins.C == 1 {
+				err = InitFields(ctx, h, regs[ins.A].Fn, acc)
+			} else if acc.Kind != value.KindHole {
+				err = Throw(h, "ReferenceError", "Super constructor may only be called once")
 			} else {
-				v, err := lookupOnProtoWithReceiver(ctx, host, superProto, this, key)
-				if err != nil {
-					if nextPC, handled := handleErr(err); handled {
-						pc = nextPC
-						continue
-					}
-					return value.Undefined(), err
-				}
+				acc = regs[ins.B]
+			}
+		case OpDerivedReturn:
+			switch v := regs[ins.A]; {
+			case v.IsObject():
 				acc = v
+			case v.Kind != value.KindUndefined:
+				err = Throw(h, "TypeError", "Derived constructors may only return object or undefined")
+			case acc.Kind == value.KindHole:
+				err = throwName(h, ".this")
 			}
 
-		case OpGetIterKeys:
-			keys, err := collectIterKeys(ctx, host, acc)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
+		case OpGetIterator:
+			it := regs[ins.A : ins.A+3]
+			it[2] = value.FromBool(false)
+			if acc.Kind == value.KindArray && ins.B == 0 && h.PlainArrayIteration(acc.Arr) {
+				it[0], it[1] = acc, value.Smi(0)
+				continue
 			}
-			acc = keys
-
-		case OpGetIterValues:
-			vals, err := collectIterValues(ctx, host, acc)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = vals
-
+			it[0], it[1], err = f.iterator(ctx, h, acc)
 		case OpGetAsyncIterator:
-			it, err := getAsyncIterator(ctx, host, acc)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
+			it := regs[ins.A : ins.A+3]
+			it[2] = value.FromBool(false)
+			it[0], it[1], err = f.asyncIterator(ctx, h, acc)
+		case OpIterStep, OpForOfStep:
+			it := regs[ins.A : ins.A+3]
+			var ok bool
+			acc, ok, err = iterStep(ctx, h, it)
+			if !ok && err == nil && ins.Op == OpForOfStep {
+				pc = int(ins.B)
 			}
-			acc = it
+		case OpIterCall:
+			acc, err = h.Call(ctx, regs[ins.A+1], regs[ins.A], nil)
+		case OpIterUnwrap:
+			var done bool
+			if done, err = iterDone(ctx, h, acc); err != nil {
+				continue
+			}
+			if done {
+				acc, pc = V{}, int(ins.B)
+			} else {
+				acc, err = GetV(ctx, h, acc, "value")
+			}
+		case OpIterRest:
+			var l []V
+			it := regs[ins.A : ins.A+3]
+			for {
+				v, ok, e := iterStep(ctx, h, it)
+				if err = e; !ok || e != nil {
+					break
+				}
+				l = append(l, v)
+			}
+			acc = value.FromArray(value.NewArray(l, h.ArrayProto()))
+		case OpIterClose, OpIterCloseQuiet:
+			it := regs[ins.A : ins.A+3]
+			if !it[2].Bool && it[1].Kind != value.KindSmi {
+				it[2].Bool = true
+				e := IterClose(ctx, h, it[0])
+				if ins.Op == OpIterClose || ctx.Err() != nil {
+					err = e
+				}
+			}
+		case OpIterReturn:
+			var m V
+			if m, err = GetMethod(ctx, h, regs[ins.A], "return"); err != nil {
+				continue
+			}
+			if m.Kind == value.KindUndefined {
+				pc = int(ins.B)
+				continue
+			}
+			acc, err = h.Call(ctx, m, regs[ins.A], nil)
+		case OpCheckIterResult:
+			if !acc.IsObject() {
+				err = notIterResult(h, acc)
+			}
+		case OpForInPrepare:
+			var o *value.Object
+			if o, err = forInPrepare(ctx, h, acc); err == nil {
+				regs[ins.A] = value.FromObject(o)
+			}
+		case OpForInNext:
+			var ok bool
+			if acc, ok, err = forInNext(ctx, h, regs[ins.A].Obj.Data.(*forIn)); !ok && err == nil {
+				pc = int(ins.B)
+			}
 
 		case OpCallAnyReceiver:
-			callee := regs[ins.A]
-			if callee.Kind != value.KindFunction && callee.Kind != value.KindNative && !(callee.Kind == value.KindObject && callee.Obj != nil && callee.Obj.ProxyData != nil) {
-				if name := findCalleeName(code, names, pc-1, ins.A); name != "" {
-					err := &JSException{Val: host.MakeError("TypeError", fmt.Sprintf("%s is not a function", name))}
-					if nextPC, handled := handleErr(err); handled {
-						pc = nextPC
-						continue
-					}
-					return value.Undefined(), err
-				}
+			fn := &regs[ins.A]
+			if !fn.IsCallable() {
+				err = f.notCallable(h, *fn)
+				continue
 			}
-			if fb != nil && ins.FBSlot >= 0 && callee.Kind == value.KindFunction {
-				fb.CallICs[ins.FBSlot].Record(callee.Fn)
-			}
-			callArgs := regs[ins.B : ins.B+ins.C]
-			var res value.Value
-			var err error
-			if env != nil && env.HasWith() && len(callArgs) > 0 && callArgs[0].Kind == value.KindString {
-				isDirectEval := false
-				if gEval, ok := host.Global().Get("eval"); ok {
-					if callee.Kind == value.KindNative && gEval.Kind == value.KindNative && fmt.Sprintf("%p", callee.Nat) == fmt.Sprintf("%p", gEval.Nat) {
-						isDirectEval = true
-					} else if value.StrictEqual(callee, gEval) {
-						isDirectEval = true
-					}
-				}
-				if isDirectEval {
-					res, err = host.EvalInScope(ctx, callArgs[0].Str, this, env)
-				} else {
-					res, err = host.Call(ctx, callee, value.Undefined(), callArgs)
-				}
-			} else {
-				res, err = host.Call(ctx, callee, value.Undefined(), callArgs)
-			}
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = res
-
-		case OpCallAnyReceiverSpread:
-			callee := regs[ins.A]
-			var callArgs []value.Value
-			if regs[ins.B].Kind == value.KindArray && regs[ins.B].Arr != nil {
-				callArgs = regs[ins.B].Arr.Elements
-			}
-			res, err := host.Call(ctx, callee, value.Undefined(), callArgs)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = res
-
+			fb.CallICs[ins.FBSlot].Record(fn.Fn)
+			acc, err = h.Call(ctx, *fn, V{}, regs[ins.B:ins.B+ins.C])
 		case OpCallProperty:
-			recv := regs[ins.A]
-			callee := regs[ins.B]
-			if callee.Kind != value.KindFunction && callee.Kind != value.KindNative && !(callee.Kind == value.KindObject && callee.Obj != nil && callee.Obj.ProxyData != nil) {
-				if name := findCalleeName(code, names, pc-1, ins.B); name != "" {
-					err := &JSException{Val: host.MakeError("TypeError", fmt.Sprintf("%s.%s is not a function", recv.Typeof(), name))}
-					if nextPC, handled := handleErr(err); handled {
-						pc = nextPC
-						continue
-					}
-					return value.Undefined(), err
+			fn := &regs[ins.B]
+			if !fn.IsCallable() {
+				err = f.notCallable(h, *fn)
+				continue
+			}
+			fb.CallICs[ins.FBSlot].Record(fn.Fn)
+			acc, err = h.Call(ctx, *fn, regs[ins.A], regs[ins.B+1:ins.B+1+ins.C])
+		case OpCallAnyReceiverSpread, OpCallPropertySpread:
+			fn, this, args := regs[ins.A], V{}, regs[ins.B]
+			if ins.Op == OpCallPropertySpread {
+				fn, this, args = regs[ins.B], regs[ins.A], regs[ins.C]
+			}
+			if !fn.IsCallable() {
+				err = f.notCallable(h, fn)
+				continue
+			}
+			acc, err = h.Call(ctx, fn, this, args.Arr.Elements)
+		case OpCallEval:
+			fn := regs[ins.A]
+			args := regs[ins.B : ins.B+ins.C]
+			if fn.Kind == value.KindFunction && fn.Fn == h.EvalFn() {
+				if acc = (V{}); len(args) > 0 {
+					acc, err = h.DirectEval(ctx, args[0], f.env, ba.Evals[ins.FBSlot].Options)
 				}
+				continue
 			}
-			if fb != nil && ins.FBSlot >= 0 && callee.Kind == value.KindFunction {
-				fb.CallICs[ins.FBSlot].Record(callee.Fn)
+			if !fn.IsCallable() {
+				err = f.notCallable(h, fn)
+				continue
 			}
-			callArgs := regs[ins.B+1 : ins.B+1+ins.C]
-			res, err := host.Call(ctx, callee, recv, callArgs)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = res
-
-		case OpCallPropertySpread:
-			recv := regs[ins.A]
-			callee := regs[ins.B]
-			var callArgs []value.Value
-			if regs[ins.C].Kind == value.KindArray && regs[ins.C].Arr != nil {
-				callArgs = regs[ins.C].Arr.Elements
-			}
-			res, err := host.Call(ctx, callee, recv, callArgs)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
-			}
-			acc = res
-
+			acc, err = h.Call(ctx, fn, V{}, args)
 		case OpConstruct, OpConstructSpread:
-			callee := regs[ins.A]
-			var callArgs []value.Value
-			if ins.Op == OpConstructSpread {
-				if regs[ins.B].Kind == value.KindArray && regs[ins.B].Arr != nil {
-					callArgs = regs[ins.B].Arr.Elements
-				}
+			fn := regs[ins.A]
+			var args []V
+			if ins.Op == OpConstruct {
+				args = regs[ins.B : ins.B+ins.C]
 			} else {
-				callArgs = regs[ins.B : ins.B+ins.C]
+				args = regs[ins.B].Arr.Elements
 			}
-			res, err := host.Construct(ctx, callee, callArgs, callee)
-			if err != nil {
-				if nextPC, handled := handleErr(err); handled {
-					pc = nextPC
-					continue
-				}
-				return value.Undefined(), err
+			if !fn.IsConstructor() {
+				err = f.notConstructor(h, fn)
+				continue
 			}
-			acc = res
+			acc, err = h.Construct(ctx, fn, args, fn)
+		case OpImport:
+			acc, err = h.Import(ctx, acc)
 
+		case OpInitialYield:
+			f.pc, f.regs = pc, regs
+			return newGenerator(ctx, h, f)
 		case OpYield:
-			if ba.IsAsync && ba.IsGenerator {
-				return value.Undefined(), &asyncYieldSuspend{
-					yielded: acc,
-					state: FrameState{
-						PC:           pc,
-						Regs:         regs,
-						Args:         frame.Args,
-						NewTarget:    frame.NewTarget,
-						Env:          env,
-						Handlers:     handlers,
-						PendingStack: pendingStack,
-					},
-				}
-			}
-			if ins.A == 1 {
-				// yield* iterable
-				vals, err := collectIterValues(ctx, host, acc)
-				if err != nil {
-					if nextPC, handled := handleErr(err); handled {
-						pc = nextPC
-						continue
-					}
-					return value.Undefined(), err
-				}
-				if vals.Kind == value.KindArray && vals.Arr != nil {
-					yieldBuf = append(yieldBuf, vals.Arr.Elements...)
-				}
-			} else {
-				yieldBuf = append(yieldBuf, acc)
-			}
-			acc = value.Undefined()
-
+			f.pc = pc
+			return acc, sigYield, nil
 		case OpAwait:
-			if acc.Kind == value.KindObject && acc.Obj != nil && acc.Obj.PromiseData != nil {
-				if acc.Obj.PromiseData.State == value.PromisePending {
-					_ = host.DrainMicrotasks(ctx)
-				}
-				switch acc.Obj.PromiseData.State {
-				case value.PromiseFulfilled:
-					acc = acc.Obj.PromiseData.Result
-				case value.PromiseRejected:
-					err := &JSException{Val: acc.Obj.PromiseData.Result}
-					if nextPC, handled := handleErr(err); handled {
-						pc = nextPC
-						continue
-					}
-					return value.Undefined(), err
-				case value.PromisePending:
-					return value.Undefined(), &asyncSuspend{
-						awaited: acc,
-						state: FrameState{
-							PC:           pc,
-							Regs:         regs,
-							Args:         frame.Args,
-							NewTarget:    frame.NewTarget,
-							Env:          env,
-							Handlers:     handlers,
-							PendingStack: pendingStack,
-						},
-					}
-				}
+			f.pc = pc
+			return acc, sigAwait, nil
+		case OpDelegateCall:
+			acc, err = delegateCall(ctx, h, regs[ins.A:ins.A+5], ins.B == 1)
+		case OpDelegateResult:
+			var done bool
+			if done, err = iterDone(ctx, h, acc); err != nil {
+				continue
+			}
+			if done || ins.C == 1 {
+				acc, err = GetV(ctx, h, acc, "value")
+			}
+			if done {
+				pc = int(ins.B)
 			}
 
 		case OpEnterTry:
-			handlers = append(handlers, tryHandler{
-				catchPC:   int(ins.A),
-				catchReg:  ins.B,
-				finallyPC: int(ins.C),
-				env:       env,
-			})
+			f.handlers = append(f.handlers, handler{ins.A, f.env})
 		case OpLeaveTry:
-			if len(handlers) > 0 {
-				handlers = handlers[:len(handlers)-1]
-			}
-		case OpEndFinally:
-			if len(pendingStack) > 0 {
-				p := pendingStack[len(pendingStack)-1]
-				pendingStack = pendingStack[:len(pendingStack)-1]
-				switch p.kind {
-				case pendingThrow:
-					if nextPC, handled := handleErr(p.err); handled {
-						pc = nextPC
-						continue
-					}
-					return value.Undefined(), p.err
-				case pendingReturn:
-					// Check if there is an outer finally handler to run before returning.
-					if finPC, ok := popNextFinally(&handlers, &env); ok {
-						pendingStack = append(pendingStack, p)
-						pc = finPC
-						continue
-					}
-					return p.val, nil
-				}
-			}
+			f.handlers = f.handlers[:len(f.handlers)-1]
 		case OpThrow:
-			err := &JSException{Val: acc}
-			if nextPC, handled := handleErr(err); handled {
-				pc = nextPC
-				continue
-			}
-			return value.Undefined(), err
-
+			err = &JSException{Val: acc}
+		case OpThrowMsg:
+			err = Throw(h, [...]string{"TypeError", "ReferenceError", "SyntaxError"}[ins.A], "%s", ba.Names[ins.B])
 		case OpReturn:
-			if finPC, ok := popNextFinally(&handlers, &env); ok {
-				pendingStack = append(pendingStack, pendingCompletion{kind: pendingReturn, val: acc})
-				pc = finPC
+			return acc, sigReturn, nil
+
+		case OpFusedLoadSmi:
+			acc = V{Kind: value.KindSmi, Int: ins.A}
+			regs[ins.C] = acc
+			pc++
+		case OpFusedMov:
+			acc = regs[ins.A]
+			regs[ins.B] = acc
+			pc++
+		case OpFusedReturn:
+			return regs[ins.A], sigReturn, nil
+		case OpFusedGetNamed:
+			o := &regs[ins.A]
+			ic := &fb.PropertyICs[ins.FBSlot]
+			if o.Kind == value.KindObject && ic.Count > 0 && ic.Entries[0].ShapeID == o.Obj.Shape.ID {
+				acc = o.Obj.Slots[ic.Entries[0].Slot]
+				regs[ins.C] = acc
+				pc++
 				continue
 			}
-			if ba.IsGenerator {
-				return makeGeneratorIterator(host, yieldBuf), nil
-			}
-			if frame.NewTarget.Kind != value.KindUndefined && acc.Kind != value.KindObject && acc.Kind != value.KindArray && acc.Kind != value.KindFunction {
-				return this, nil
-			}
-			return acc, nil
-
-		default:
-			return value.Undefined(), fmt.Errorf("ignition: unknown opcode %d at pc %d", ins.Op, pc-1)
-		}
-	}
-	if ba.IsGenerator {
-		return makeGeneratorIterator(host, yieldBuf), nil
-	}
-	if frame.NewTarget.Kind != value.KindUndefined && acc.Kind != value.KindObject && acc.Kind != value.KindArray && acc.Kind != value.KindFunction {
-		return this, nil
-	}
-	return acc, nil
-}
-
-func makeGeneratorIterator(host Host, items []value.Value) value.Value {
-	it := value.NewObject(host.Shapes(), host.ObjectProto())
-	idx := 0
-	it.Set("next", value.FromNative(func(_ context.Context, _ value.Value, _ []value.Value) (value.Value, error) {
-		res := value.NewObject(host.Shapes(), host.ObjectProto())
-		if idx < len(items) {
-			res.Set("value", items[idx])
-			res.Set("done", value.FromBool(false))
-			idx++
-		} else {
-			res.Set("value", value.Undefined())
-			res.Set("done", value.FromBool(true))
-		}
-		return value.FromObject(res), nil
-	}))
-	if sym := host.WellKnownSymbol("iterator"); sym != nil {
-		it.Set(sym.Key, value.FromNative(func(_ context.Context, this value.Value, _ []value.Value) (value.Value, error) {
-			return this, nil
-		}))
-	}
-	return value.FromObject(it)
-}
-
-type asyncYieldSuspend struct {
-	yielded value.Value
-	state   FrameState
-}
-
-func (a *asyncYieldSuspend) Error() string { return "async generator yield" }
-
-func makeAsyncGeneratorIterator(host Host, fn *value.Function, this value.Value, initFrame FrameState) value.Value {
-	it := value.NewObject(host.Shapes(), host.ObjectProto())
-	curFrame := initFrame
-	started := false
-	finished := false
-
-	makeIterResult := func(v value.Value, done bool) value.Value {
-		obj := value.NewObject(host.Shapes(), host.ObjectProto())
-		obj.Set("value", v)
-		obj.Set("done", value.FromBool(done))
-		return value.FromObject(obj)
-	}
-
-	it.Set("next", value.FromNative(func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		if finished {
-			return host.NewResolvedPromise(makeIterResult(value.Undefined(), true)), nil
-		}
-		if started {
-			if len(args) > 0 {
-				curFrame.Acc = args[0]
-			} else {
-				curFrame.Acc = value.Undefined()
-			}
-		}
-		started = true
-
-		outP, resolve, reject := host.NewPendingPromise()
-		var step func(sctx context.Context, fs FrameState)
-		step = func(sctx context.Context, fs FrameState) {
-			res, err := RunFromFrame(sctx, host, fn, this, fs)
-			if ys, ok := err.(*asyncYieldSuspend); ok {
-				curFrame = ys.state
-				// If yielded value is itself a Promise, unwrap it before resolving {value, done:false}.
-				if ys.yielded.Kind == value.KindObject && ys.yielded.Obj != nil && ys.yielded.Obj.PromiseData != nil {
-					host.AttachPromiseHandlers(ys.yielded,
-						func(_ context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
-							var val value.Value
-							if len(rargs) > 0 {
-								val = rargs[0]
-							}
-							resolve(makeIterResult(val, false))
-							return value.Undefined(), nil
-						},
-						func(_ context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
-							finished = true
-							var reason value.Value
-							if len(rargs) > 0 {
-								reason = rargs[0]
-							}
-							reject(reason)
-							return value.Undefined(), nil
-						},
-					)
-					return
-				}
-				resolve(makeIterResult(ys.yielded, false))
-				return
-			}
-			if susp, ok := err.(*asyncSuspend); ok {
-				host.AttachPromiseHandlers(susp.awaited,
-					func(rctx context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
-						st := susp.state
-						if len(rargs) > 0 {
-							st.Acc = rargs[0]
-						} else {
-							st.Acc = value.Undefined()
-						}
-						step(rctx, st)
-						return value.Undefined(), nil
-					},
-					func(rctx context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
-						st := susp.state
-						var reason value.Value
-						if len(rargs) > 0 {
-							reason = rargs[0]
-						}
-						st.ThrowErr = &JSException{Val: reason}
-						step(rctx, st)
-						return value.Undefined(), nil
-					},
-				)
-				return
-			}
-			finished = true
-			if err != nil {
-				reject(errorToJSValue(host, err))
-				return
-			}
-			// Note: RunFromFrame on IsGenerator returns makeGeneratorIterator(yieldBuf)
-			// when falling off the end; for async generators return undefined or explicit return acc.
-			if res.Kind == value.KindObject && res.Obj != nil {
-				if nxt, ok := res.Obj.Get("next"); ok && nxt.Kind == value.KindNative {
-					res = value.Undefined()
+			acc, err = LoadNamed(ctx, h, *o, ba.Names[ins.B], ic)
+		case OpFusedGetKeyed:
+			acc = regs[ins.B]
+			if o := &regs[ins.A]; acc.Kind == value.KindSmi && o.Kind == value.KindArray && uint(acc.Int) < uint(len(o.Arr.Elements)) {
+				if e := &o.Arr.Elements[acc.Int]; e.Kind != value.KindHole {
+					acc = *e
+					pc++
 				}
 			}
-			resolve(makeIterResult(res, true))
-		}
-		step(ctx, curFrame)
-		return outP, nil
-	}))
-
-	it.Set("return", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		finished = true
-		var v value.Value
-		if len(args) > 0 {
-			v = args[0]
-		} else {
-			v = value.Undefined()
-		}
-		return host.NewResolvedPromise(makeIterResult(v, true)), nil
-	}))
-
-	if sym := host.WellKnownSymbol("asyncIterator"); sym != nil {
-		it.Set(sym.Key, value.FromNative(func(_ context.Context, recv value.Value, _ []value.Value) (value.Value, error) {
-			return recv, nil
-		}))
-	}
-	return value.FromObject(it)
-}
-
-func getAsyncIterator(ctx context.Context, host Host, v value.Value) (value.Value, error) {
-	if v.Kind == value.KindObject && v.Obj != nil && host != nil {
-		if sym := host.WellKnownSymbol("asyncIterator"); sym != nil {
-			if m, err := getNamedProperty(ctx, host, v, sym.Key, nil, -1); err == nil && (m.Kind == value.KindFunction || m.Kind == value.KindNative) {
-				return host.Call(ctx, m, v, nil)
-			}
-		}
-		if sym := host.WellKnownSymbol("iterator"); sym != nil {
-			if m, err := getNamedProperty(ctx, host, v, sym.Key, nil, -1); err == nil && (m.Kind == value.KindFunction || m.Kind == value.KindNative) {
-				return host.Call(ctx, m, v, nil)
-			}
-		}
-	}
-	arr, err := collectIterValues(ctx, host, v)
-	if err != nil {
-		return value.Undefined(), err
-	}
-	var items []value.Value
-	if arr.Kind == value.KindArray && arr.Arr != nil {
-		items = arr.Arr.Elements
-	}
-	return makeGeneratorIterator(host, items), nil
-}
-
-func findCalleeName(code []Instruction, names []string, callPC int, fnReg int32) string {
-	for i := callPC - 1; i >= 1 && i >= callPC-32; i-- {
-		if code[i].Op == OpStar && code[i].A == fnReg {
-			prev := code[i-1]
-			switch prev.Op {
-			case OpGetNamedProperty:
-				if int(prev.B) < len(names) {
-					return names[prev.B]
+		case OpFusedAdd, OpFusedSub, OpFusedMul, OpFusedAddSmi:
+			r := &regs[ins.B]
+			if r.Kind == value.KindSmi {
+				var s int64
+				if ins.Op == OpFusedAddSmi {
+					s = int64(r.Int) + int64(ins.A)
+				} else if l := &regs[ins.A]; l.Kind != value.KindSmi {
+					s = math.MaxInt64
+				} else if ins.Op == OpFusedAdd {
+					s = int64(l.Int) + int64(r.Int)
+				} else if ins.Op == OpFusedSub {
+					s = int64(l.Int) - int64(r.Int)
+				} else if s = int64(l.Int) * int64(r.Int); s == 0 {
+					s = math.MaxInt64 // may be -0
 				}
-			case OpLdaGlobal, OpLdaClosureVar:
-				if int(prev.A) < len(names) {
-					return names[prev.A]
-				}
-			}
-			return ""
-		}
-	}
-	return ""
-}
-
-func popNextFinally(handlers *[]tryHandler, env **value.Env) (int, bool) {
-	for len(*handlers) > 0 {
-		h := (*handlers)[len(*handlers)-1]
-		*handlers = (*handlers)[:len(*handlers)-1]
-		*env = h.env
-		if h.finallyPC >= 0 {
-			return h.finallyPC, true
-		}
-	}
-	return 0, false
-}
-
-func errorToJSValue(host Host, err error) value.Value {
-	if je, ok := err.(*JSException); ok {
-		return je.Val
-	}
-	if host != nil {
-		msg := err.Error()
-		name := "Error"
-		for _, prefix := range []string{"TypeError: ", "ReferenceError: ", "RangeError: ", "SyntaxError: "} {
-			if len(msg) >= len(prefix) && msg[:len(prefix)] == prefix {
-				name = prefix[:len(prefix)-2]
-				msg = msg[len(prefix):]
-				break
-			}
-		}
-		return host.MakeError(name, msg)
-	}
-	return value.FromString(err.Error())
-}
-
-func evalInstanceOf(ctx context.Context, lhs, rhs value.Value, host Host) (bool, error) {
-	// Check Symbol.hasInstance on rhs
-	if host != nil {
-		if sym := host.WellKnownSymbol("hasInstance"); sym != nil {
-			if rhs.Kind == value.KindObject || rhs.Kind == value.KindFunction {
-				if hi, err := getNamedProperty(ctx, host, rhs, sym.Key, nil, -1); err == nil && (hi.Kind == value.KindFunction || hi.Kind == value.KindNative) {
-					res, err := host.Call(ctx, hi, rhs, []value.Value{lhs})
-					if err != nil {
-						return false, err
+				if s == int64(int32(s)) {
+					if p := &fb.BinaryOps[ins.FBSlot]; *p == value.BinaryNone {
+						*p = value.BinarySignedSmall
 					}
-					return res.Truthy(), nil
-				}
-			}
-		}
-	}
-	// Unwrap Proxy target if lhs is a Proxy
-	for lhs.Kind == value.KindObject && lhs.Obj != nil && lhs.Obj.ProxyData != nil {
-		lhs = lhs.Obj.ProxyData.Target
-	}
-	// Unwrap Proxy target if rhs is a Proxy wrapping a constructor
-	if rhs.Kind == value.KindObject && rhs.Obj != nil && rhs.Obj.ProxyData != nil {
-		rhs = rhs.Obj.ProxyData.Target
-	}
-	if rhs.Kind != value.KindFunction || rhs.Fn == nil || rhs.Fn.Proto == nil {
-		return false, nil
-	}
-	target := rhs.Fn.Proto
-	var start *value.Object
-	switch lhs.Kind {
-	case value.KindObject:
-		if lhs.Obj != nil {
-			start = lhs.Obj.Proto
-		}
-	case value.KindArray:
-		if lhs.Arr != nil {
-			start = lhs.Arr.Proto
-		}
-	case value.KindFunction:
-		if lhs.Fn != nil && lhs.Fn.Props != nil {
-			start = lhs.Fn.Props.Proto
-		} else if host != nil {
-			start = host.FuncProto()
-		}
-	default:
-		return false, nil
-	}
-	for p := start; p != nil; p = p.Proto {
-		if p == target {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func lookupOnProtoWithReceiver(ctx context.Context, host Host, startProto *value.Object, recv value.Value, key string) (value.Value, error) {
-	for cur := startProto; cur != nil; cur = cur.Proto {
-		if cur.ProxyData != nil {
-			px := cur.ProxyData
-			if px.Revoked {
-				return value.Undefined(), &JSException{Val: host.MakeError("TypeError", "Cannot perform 'get' on a proxy that has been revoked")}
-			}
-			if px.Handler != nil {
-				if trap, ok := px.Handler.Get("get"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
-					return host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, keyValFromInternal(host, key), recv})
-				}
-			}
-			if px.Target.Kind == value.KindObject && px.Target.Obj != nil {
-				return lookupOnProtoWithReceiver(ctx, host, px.Target.Obj, recv, key)
-			}
-			return getNamedProperty(ctx, host, px.Target, key, nil, -1)
-		}
-		if desc := cur.GetOwnDescriptor(key); desc != nil {
-			if desc.IsAccessor() {
-				if desc.HasGet && (desc.Get.Kind == value.KindFunction || desc.Get.Kind == value.KindNative) {
-					return host.Call(ctx, desc.Get, recv, nil)
-				}
-				return value.Undefined(), nil
-			}
-			return desc.Value, nil
-		}
-	}
-	return value.Undefined(), nil
-}
-
-func proxyHas(ctx context.Context, host Host, px *value.JSProxy, keyVal value.Value) (bool, error) {
-	if px.Revoked {
-		return false, &JSException{Val: host.MakeError("TypeError", "Cannot perform 'has' on a proxy that has been revoked")}
-	}
-	if px.Handler != nil {
-		if trap, ok := px.Handler.Get("has"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
-			res, err := host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, keyVal})
-			if err != nil {
-				return false, err
-			}
-			return res.Truthy(), nil
-		}
-	}
-	key := value.PropKey(keyVal)
-	if px.Target.Kind == value.KindObject && px.Target.Obj != nil {
-		_, d := px.Target.Obj.LookupDescriptor(key)
-		return d != nil, nil
-	}
-	return false, nil
-}
-
-func keyValFromInternal(host Host, key string) value.Value {
-	if value.IsSymbolKey(key) && host != nil && host.Shapes() != nil {
-		if sym, ok := host.Shapes().Symbols[key]; ok {
-			return value.FromSymbol(sym)
-		}
-	}
-	return value.FromString(key)
-}
-
-// EvalGetNamed performs full ECMAScript property lookup (including Proxy traps,
-// primitive wrapper prototypes, accessors, and exotic internal slots), shared
-// with Maglev and Turboshaft generic fallbacks.
-func EvalGetNamed(ctx context.Context, host Host, objVal value.Value, key string) (value.Value, error) {
-	return getNamedProperty(ctx, host, objVal, key, nil, -1)
-}
-
-// EvalSetNamed performs full ECMAScript property assignment (including Proxy
-// traps, inherited setters, Function.Props, and Array.length).
-func EvalSetNamed(ctx context.Context, host Host, objVal value.Value, key string, val value.Value) error {
-	return setNamedProperty(ctx, host, objVal, key, val, nil, -1)
-}
-
-// EvalGetKeyedSlow performs full ECMAScript computed property lookup.
-func EvalGetKeyedSlow(ctx context.Context, host Host, objVal, keyVal value.Value) (value.Value, error) {
-	return getKeyedProperty(ctx, host, objVal, keyVal)
-}
-
-// EvalSetKeyedSlow performs full ECMAScript computed property assignment.
-func EvalSetKeyedSlow(ctx context.Context, host Host, objVal, keyVal, val value.Value) error {
-	return setKeyedProperty(ctx, host, objVal, keyVal, val)
-}
-
-func getNamedProperty(ctx context.Context, host Host, objVal value.Value, key string, fb *value.FeedbackVector, fbSlot int32) (value.Value, error) {
-	switch objVal.Kind {
-	case value.KindObject:
-		o := objVal.Obj
-		if o == nil {
-			return value.Undefined(), nil
-		}
-		if o.ProxyData != nil {
-			px := o.ProxyData
-			if px.Revoked {
-				return value.Undefined(), &JSException{Val: host.MakeError("TypeError", "Cannot perform 'get' on a proxy that has been revoked")}
-			}
-			if px.Handler != nil {
-				if trap, ok := px.Handler.Get("get"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
-					return host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, keyValFromInternal(host, key), objVal})
-				}
-			}
-			return getNamedProperty(ctx, host, px.Target, key, nil, -1)
-		}
-		if o.TypedArrayData != nil {
-			switch key {
-			case "length":
-				return value.Smi(int32(o.TypedArrayData.Length)), nil
-			case "byteLength":
-				return value.Smi(int32(o.TypedArrayData.Length * o.TypedArrayData.BytesPerElement)), nil
-			case "byteOffset":
-				return value.Smi(int32(o.TypedArrayData.ByteOffset)), nil
-			case "BYTES_PER_ELEMENT":
-				return value.Smi(int32(o.TypedArrayData.BytesPerElement)), nil
-			case "buffer":
-				if o.TypedArrayData.BufferObj != nil {
-					return value.FromObject(o.TypedArrayData.BufferObj), nil
-				}
-			}
-		}
-		if o.ArrayBufferData != nil && key == "byteLength" {
-			return value.Smi(int32(len(o.ArrayBufferData.Data))), nil
-		}
-		if o.DataViewData != nil {
-			switch key {
-			case "byteLength":
-				return value.Smi(int32(o.DataViewData.ByteLength)), nil
-			case "byteOffset":
-				return value.Smi(int32(o.DataViewData.ByteOffset)), nil
-			case "buffer":
-				if o.DataViewData.BufferObj != nil {
-					return value.FromObject(o.DataViewData.BufferObj), nil
-				}
-			}
-		}
-		if o.RegExpData != nil {
-			switch key {
-			case "source":
-				if o.RegExpData.Pattern == "" {
-					return value.FromString("(?:)"), nil
-				}
-				return value.FromString(o.RegExpData.Pattern), nil
-			case "flags":
-				return value.FromString(o.RegExpData.Flags), nil
-			case "global":
-				return value.FromBool(o.RegExpData.Global), nil
-			case "ignoreCase":
-				return value.FromBool(o.RegExpData.IgnoreCase), nil
-			case "multiline":
-				return value.FromBool(o.RegExpData.Multiline), nil
-			case "dotAll":
-				return value.FromBool(o.RegExpData.DotAll), nil
-			case "unicode":
-				return value.FromBool(o.RegExpData.Unicode), nil
-			case "sticky":
-				return value.FromBool(o.RegExpData.Sticky), nil
-			case "lastIndex":
-				return value.Smi(int32(o.RegExpData.LastIndex)), nil
-			}
-		}
-		if key == "__proto__" {
-			if o.Proto == nil {
-				return value.Null(), nil
-			}
-			return value.FromObject(o.Proto), nil
-		}
-		// Inline cache fast path (only for own data slots without accessors/tombstones)
-		if !o.HasAccessors && o.Deleted == nil && fb != nil && fbSlot >= 0 {
-			ic := &fb.PropertyICs[fbSlot]
-			if slot := ic.Lookup(o.Shape.ID); slot >= 0 && slot < len(o.Slots) {
-				return o.Slots[slot], nil
-			}
-			if idx := o.Shape.Lookup(key); idx >= 0 && idx < len(o.Slots) {
-				if o.Descs == nil || !o.Descs[key].IsAccessor() {
-					ic.RecordLoad(o.Shape.ID, idx)
-					return o.Slots[idx], nil
-				}
-			}
-		}
-		return lookupOnProtoWithReceiver(ctx, host, o, objVal, key)
-
-	case value.KindArray:
-		if objVal.Arr == nil {
-			return value.Undefined(), nil
-		}
-		if key == "length" {
-			return value.Smi(int32(len(objVal.Arr.Elements))), nil
-		}
-		if key == "__proto__" {
-			if objVal.Arr.Proto == nil {
-				return value.Null(), nil
-			}
-			return value.FromObject(objVal.Arr.Proto), nil
-		}
-		if objVal.Arr.Props != nil && objVal.Arr.Props.HasOwn(key) {
-			return lookupOnProtoWithReceiver(ctx, host, objVal.Arr.Props, objVal, key)
-		}
-		if objVal.Arr.Proto != nil {
-			return lookupOnProtoWithReceiver(ctx, host, objVal.Arr.Proto, objVal, key)
-		}
-		return value.Undefined(), nil
-
-	case value.KindString:
-		if key == "length" {
-			return value.Smi(int32(value.UTF16Len(objVal.Str))), nil
-		}
-		if host != nil && host.StringProto() != nil {
-			return lookupOnProtoWithReceiver(ctx, host, host.StringProto(), objVal, key)
-		}
-		return value.Undefined(), nil
-
-	case value.KindFunction:
-		if objVal.Fn == nil {
-			return value.Undefined(), nil
-		}
-		if key == "prototype" {
-			if objVal.Fn.Proto == nil {
-				return value.Undefined(), nil
-			}
-			return value.FromObject(objVal.Fn.Proto), nil
-		}
-		if key == "name" {
-			if objVal.Fn.Props != nil && objVal.Fn.Props.HasOwn("name") {
-				return lookupOnProtoWithReceiver(ctx, host, objVal.Fn.Props, objVal, "name")
-			}
-			return value.FromString(objVal.Fn.Name), nil
-		}
-		if key == "length" {
-			if objVal.Fn.Props != nil && objVal.Fn.Props.HasOwn("length") {
-				return lookupOnProtoWithReceiver(ctx, host, objVal.Fn.Props, objVal, "length")
-			}
-			return value.Smi(int32(len(objVal.Fn.Params))), nil
-		}
-		if key == "__proto__" {
-			if objVal.Fn.Props != nil && objVal.Fn.Props.Proto != nil {
-				return value.FromObject(objVal.Fn.Props.Proto), nil
-			}
-			if host != nil && host.FuncProto() != nil {
-				return value.FromObject(host.FuncProto()), nil
-			}
-			return value.Null(), nil
-		}
-		if objVal.Fn.Props != nil {
-			if _, d := objVal.Fn.Props.LookupDescriptor(key); d != nil {
-				return lookupOnProtoWithReceiver(ctx, host, objVal.Fn.Props, objVal, key)
-			}
-		}
-		if host != nil && host.FuncProto() != nil {
-			return lookupOnProtoWithReceiver(ctx, host, host.FuncProto(), objVal, key)
-		}
-		return value.Undefined(), nil
-
-	case value.KindSmi, value.KindNumber:
-		if host != nil && host.NumberProto() != nil {
-			return lookupOnProtoWithReceiver(ctx, host, host.NumberProto(), objVal, key)
-		}
-		return value.Undefined(), nil
-
-	case value.KindBool:
-		if host != nil && host.BoolProto() != nil {
-			return lookupOnProtoWithReceiver(ctx, host, host.BoolProto(), objVal, key)
-		}
-		return value.Undefined(), nil
-
-	case value.KindBigInt:
-		if host != nil && host.BigIntProto() != nil {
-			return lookupOnProtoWithReceiver(ctx, host, host.BigIntProto(), objVal, key)
-		}
-		return value.Undefined(), nil
-
-	case value.KindNative:
-		if host != nil && host.FuncProto() != nil {
-			return lookupOnProtoWithReceiver(ctx, host, host.FuncProto(), objVal, key)
-		}
-		return value.Undefined(), nil
-
-	default:
-		return value.Undefined(), nil
-	}
-}
-
-func setNamedProperty(ctx context.Context, host Host, objVal value.Value, key string, val value.Value, fb *value.FeedbackVector, fbSlot int32) error {
-	switch objVal.Kind {
-	case value.KindObject:
-		o := objVal.Obj
-		if o == nil {
-			return nil
-		}
-		if o.ProxyData != nil {
-			px := o.ProxyData
-			if px.Revoked {
-				return &JSException{Val: host.MakeError("TypeError", "Cannot perform 'set' on a proxy that has been revoked")}
-			}
-			if px.Handler != nil {
-				if trap, ok := px.Handler.Get("set"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
-					_, err := host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, keyValFromInternal(host, key), val, objVal})
-					return err
-				}
-			}
-			return setNamedProperty(ctx, host, px.Target, key, val, nil, -1)
-		}
-		if o.RegExpData != nil && key == "lastIndex" {
-			o.RegExpData.LastIndex = int(val.ToInt32())
-			return nil
-		}
-		if key == "__proto__" {
-			if val.Kind == value.KindObject {
-				o.Proto = val.Obj
-			} else if val.Kind == value.KindNull {
-				o.Proto = nil
-			}
-			return nil
-		}
-		// Fast path: in-place data slot update on object with no own accessors and no own descriptor override
-		if !o.HasAccessors && o.Descs == nil && o.Deleted == nil && fb != nil && fbSlot >= 0 {
-			ic := &fb.PropertyICs[fbSlot]
-			if slot := ic.Lookup(o.Shape.ID); slot >= 0 && slot < len(o.Slots) {
-				o.Slots[slot] = val
-				return nil
-			}
-			if idx := o.Shape.Lookup(key); idx >= 0 && idx < len(o.Slots) {
-				o.Slots[idx] = val
-				ic.RecordLoad(o.Shape.ID, idx)
-				return nil
-			}
-		}
-		// Check for accessor (setter) or Proxy on o or its prototype chain
-		for cur := o; cur != nil; cur = cur.Proto {
-			if cur != o && cur.ProxyData != nil {
-				px := cur.ProxyData
-				if px.Revoked {
-					return &JSException{Val: host.MakeError("TypeError", "Cannot perform 'set' on a proxy that has been revoked")}
-				}
-				if px.Handler != nil {
-					if trap, ok := px.Handler.Get("set"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
-						_, err := host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, keyValFromInternal(host, key), val, objVal})
-						return err
-					}
-				}
-				return setNamedProperty(ctx, host, px.Target, key, val, nil, -1)
-			}
-			if desc := cur.GetOwnDescriptor(key); desc != nil {
-				if desc.IsAccessor() {
-					if desc.HasSet && (desc.Set.Kind == value.KindFunction || desc.Set.Kind == value.KindNative) {
-						_, err := host.Call(ctx, desc.Set, objVal, []value.Value{val})
-						return err
-					}
-					return nil
-				}
-				break
-			}
-		}
-		o.Set(key, val)
-		return nil
-
-	case value.KindFunction:
-		if objVal.Fn == nil {
-			return nil
-		}
-		if key == "prototype" && val.Kind == value.KindObject {
-			objVal.Fn.Proto = val.Obj
-			return nil
-		}
-		if objVal.Fn.Props == nil && host != nil {
-			objVal.Fn.Props = value.NewObject(host.Shapes(), host.FuncProto())
-		}
-		if objVal.Fn.Props != nil {
-			if _, desc := objVal.Fn.Props.LookupDescriptor(key); desc != nil && desc.IsAccessor() {
-				if desc.HasSet && (desc.Set.Kind == value.KindFunction || desc.Set.Kind == value.KindNative) {
-					_, err := host.Call(ctx, desc.Set, objVal, []value.Value{val})
-					return err
-				}
-				return nil
-			}
-			objVal.Fn.Props.Set(key, val)
-		}
-		return nil
-
-	case value.KindArray:
-		if objVal.Arr != nil && key == "length" {
-			n := int(val.ToInt32())
-			if n < 0 {
-				n = 0
-			}
-			if n < len(objVal.Arr.Elements) {
-				objVal.Arr.Elements = objVal.Arr.Elements[:n]
-			} else if n > len(objVal.Arr.Elements) {
-				grow := make([]value.Value, n)
-				copy(grow, objVal.Arr.Elements)
-				objVal.Arr.Elements = grow
-			}
-		}
-		return nil
-	}
-	return nil
-}
-
-func getKeyedProperty(ctx context.Context, host Host, objVal, keyVal value.Value) (value.Value, error) {
-	switch objVal.Kind {
-	case value.KindArray:
-		if objVal.Arr == nil {
-			return value.Undefined(), nil
-		}
-		if keyVal.Kind == value.KindSmi {
-			return objVal.Arr.GetIndex(int(keyVal.Int)), nil
-		}
-		if idx, ok := arrayIndexKey(keyVal); ok {
-			return objVal.Arr.GetIndex(idx), nil
-		}
-		return getNamedProperty(ctx, host, objVal, value.PropKey(keyVal), nil, -1)
-	case value.KindObject:
-		if objVal.Obj != nil && objVal.Obj.TypedArrayData != nil {
-			if keyVal.Kind == value.KindSmi {
-				return objVal.Obj.TypedArrayData.GetElement(int(keyVal.Int)), nil
-			}
-			if keyVal.Kind == value.KindNumber {
-				if math.Trunc(keyVal.Num) == keyVal.Num && keyVal.Num >= 0 {
-					return objVal.Obj.TypedArrayData.GetElement(int(keyVal.Num)), nil
-				}
-			}
-			if keyVal.Kind == value.KindString {
-				n := keyVal.ToNumber()
-				if !math.IsNaN(n) && math.Trunc(n) == n && n >= 0 && keyVal.Str != "" {
-					return objVal.Obj.TypedArrayData.GetElement(int(n)), nil
-				}
-			}
-		}
-		return getNamedProperty(ctx, host, objVal, value.PropKey(keyVal), nil, -1)
-	case value.KindFunction, value.KindNative:
-		return getNamedProperty(ctx, host, objVal, value.PropKey(keyVal), nil, -1)
-	case value.KindString:
-		if idx, ok := arrayIndexKey(keyVal); ok {
-			if ch, ok := value.UTF16CharAt(objVal.Str, idx); ok {
-				return value.FromString(ch), nil
-			}
-			return value.Undefined(), nil
-		}
-		return getNamedProperty(ctx, host, objVal, value.PropKey(keyVal), nil, -1)
-	default:
-		return value.Undefined(), nil
-	}
-}
-
-// ArrayIndexKey reports whether keyVal is an array index (exported for builtins).
-func ArrayIndexKey(keyVal value.Value) (int, bool) { return arrayIndexKey(keyVal) }
-
-// arrayIndexKey reports whether keyVal is an array index (an integer Number
-// in [0, 2^32-2], or its canonical decimal string). Symbols and other
-// strings are property names, never coerced to index 0.
-func arrayIndexKey(keyVal value.Value) (int, bool) {
-	switch keyVal.Kind {
-	case value.KindSmi:
-		return int(keyVal.Int), keyVal.Int >= 0
-	case value.KindNumber:
-		n := keyVal.Num
-		if n >= 0 && n < 4294967295 && math.Trunc(n) == n {
-			return int(n), true
-		}
-	case value.KindString:
-		s := keyVal.Str
-		if s == "" || len(s) > 10 || (len(s) > 1 && s[0] == '0') {
-			return 0, false
-		}
-		n := 0
-		for i := 0; i < len(s); i++ {
-			if s[i] < '0' || s[i] > '9' {
-				return 0, false
-			}
-			n = n*10 + int(s[i]-'0')
-		}
-		return n, n < 4294967295
-	}
-	return 0, false
-}
-
-func setKeyedProperty(ctx context.Context, host Host, objVal, keyVal, val value.Value) error {
-	switch objVal.Kind {
-	case value.KindArray:
-		if objVal.Arr != nil {
-			if idx, ok := arrayIndexKey(keyVal); ok {
-				objVal.Arr.SetIndex(idx, val)
-				return nil
-			}
-			return setNamedProperty(ctx, host, objVal, value.PropKey(keyVal), val, nil, -1)
-		}
-		return nil
-	case value.KindObject:
-		if objVal.Obj != nil && objVal.Obj.TypedArrayData != nil {
-			if keyVal.Kind == value.KindSmi {
-				objVal.Obj.TypedArrayData.SetElement(int(keyVal.Int), val)
-				return nil
-			}
-			if keyVal.Kind == value.KindNumber && math.Trunc(keyVal.Num) == keyVal.Num && keyVal.Num >= 0 {
-				objVal.Obj.TypedArrayData.SetElement(int(keyVal.Num), val)
-				return nil
-			}
-			if keyVal.Kind == value.KindString && keyVal.Str != "" {
-				n := keyVal.ToNumber()
-				if !math.IsNaN(n) && math.Trunc(n) == n && n >= 0 {
-					objVal.Obj.TypedArrayData.SetElement(int(n), val)
-					return nil
-				}
-			}
-		}
-		return setNamedProperty(ctx, host, objVal, value.PropKey(keyVal), val, nil, -1)
-	case value.KindFunction:
-		return setNamedProperty(ctx, host, objVal, value.PropKey(keyVal), val, nil, -1)
-	}
-	return nil
-}
-
-func deleteProperty(ctx context.Context, host Host, objVal value.Value, key string, keyVal value.Value) (bool, error) {
-	switch objVal.Kind {
-	case value.KindObject:
-		if objVal.Obj != nil {
-			if objVal.Obj.ProxyData != nil {
-				px := objVal.Obj.ProxyData
-				if px.Revoked {
-					return false, &JSException{Val: host.MakeError("TypeError", "Cannot perform 'deleteProperty' on a proxy that has been revoked")}
-				}
-				if px.Handler != nil {
-					if trap, ok := px.Handler.Get("deleteProperty"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
-						res, err := host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, keyVal})
-						if err != nil {
-							return false, err
-						}
-						return res.Truthy(), nil
-					}
-				}
-				return deleteProperty(ctx, host, px.Target, key, keyVal)
-			}
-			return objVal.Obj.Delete(key), nil
-		}
-	case value.KindFunction:
-		if objVal.Fn != nil && objVal.Fn.Props != nil {
-			return objVal.Fn.Props.Delete(key), nil
-		}
-	}
-	return true, nil
-}
-
-func defineAccessor(host Host, target value.Value, key string, fnVal value.Value, isSetter bool) {
-	var o *value.Object
-	switch target.Kind {
-	case value.KindObject:
-		o = target.Obj
-	case value.KindFunction:
-		if target.Fn != nil {
-			if target.Fn.Props == nil && host != nil {
-				target.Fn.Props = value.NewObject(host.Shapes(), host.FuncProto())
-			}
-			o = target.Fn.Props
-		}
-	}
-	if o == nil {
-		return
-	}
-	var desc value.PropDesc
-	if existing := o.GetOwnDescriptor(key); existing != nil && existing.IsAccessor() {
-		desc = *existing
-	} else {
-		desc = value.PropDesc{Enumerable: true, Configurable: true}
-	}
-	if isSetter {
-		desc.HasSet = true
-		desc.Set = fnVal
-	} else {
-		desc.HasGet = true
-		desc.Get = fnVal
-	}
-	o.DefineProperty(key, desc)
-}
-
-func copyDataProperties(ctx context.Context, host Host, dst *value.Object, src value.Value, excl map[string]bool) error {
-	if src.Kind == value.KindUndefined || src.Kind == value.KindNull {
-		return nil
-	}
-	switch src.Kind {
-	case value.KindObject:
-		if src.Obj == nil {
-			return nil
-		}
-		if src.Obj.ProxyData != nil {
-			keysVal, err := collectIterKeys(ctx, host, src)
-			if err != nil {
-				return err
-			}
-			if keysVal.Kind == value.KindArray && keysVal.Arr != nil {
-				for _, kv := range keysVal.Arr.Elements {
-					k := value.PropKey(kv)
-					if excl != nil && excl[k] {
-						continue
-					}
-					v, err := getNamedProperty(ctx, host, src, k, nil, -1)
-					if err != nil {
-						return err
-					}
-					dst.Set(k, v)
-				}
-			}
-			return nil
-		}
-		for _, k := range src.Obj.Keys() {
-			if excl != nil && excl[k] {
-				continue
-			}
-			v, err := getNamedProperty(ctx, host, src, k, nil, -1)
-			if err != nil {
-				return err
-			}
-			dst.Set(k, v)
-		}
-		for _, sym := range src.Obj.OwnSymbols() {
-			if excl != nil && excl[sym.Key] {
-				continue
-			}
-			v, err := getNamedProperty(ctx, host, src, sym.Key, nil, -1)
-			if err != nil {
-				return err
-			}
-			dst.Set(sym.Key, v)
-		}
-	case value.KindArray:
-		if src.Arr != nil {
-			for i, el := range src.Arr.Elements {
-				k := fmt.Sprintf("%d", i)
-				if excl != nil && excl[k] {
+					acc = V{Kind: value.KindSmi, Int: int32(s)}
+					regs[ins.C] = acc
+					pc += 2
 					continue
 				}
-				dst.Set(k, el)
 			}
+			acc = *r
+		case OpFusedLess, OpFusedLessEqual:
+			l, r := &regs[ins.A], &regs[ins.B]
+			if l.Kind != value.KindSmi || r.Kind != value.KindSmi {
+				acc = *r
+				continue
+			}
+			if p := &fb.CompareOps[ins.FBSlot]; *p == value.CompareNone {
+				*p = value.CompareSignedSmall
+			}
+			if l.Int < r.Int || l.Int == r.Int && ins.Op == OpFusedLessEqual {
+				acc = V{Kind: value.KindBool, Bool: true}
+				pc += 2
+			} else {
+				acc = V{Kind: value.KindBool}
+				pc = int(ins.C)
+			}
+
+		default:
+			err = Throw(h, "SyntaxError", "unknown instruction %s", ins.Op)
+		}
+	}
+}
+
+func (f *frame) binary(ctx Ctx, h Host, ins *Instruction, l, r V, fb *value.FeedbackVector) (V, error) {
+	op := ins.Op
+	switch op {
+	case OpAddSmi:
+		op = OpAdd
+	case OpSubSmi:
+		op = OpSub
+	case OpMulSmi:
+		op = OpMul
+	}
+	res, err := BinaryOp(ctx, h, op, l, r)
+	if err == nil {
+		fb.BinaryOps[ins.FBSlot].Record(l, r, res)
+	}
+	return res, err
+}
+
+// IncDec implements ++ and --.
+func IncDec(ctx Ctx, h Host, v V, inc bool, hint *value.BinaryOpHint) (V, error) {
+	d := int32(-1)
+	if inc {
+		d = 1
+	}
+	n, err := ToNumeric(ctx, h, v)
+	if err != nil {
+		return V{}, err
+	}
+	one := value.Smi(d)
+	var r V
+	if n.Kind == value.KindBigInt {
+		r, err = bigOp(h, OpAdd, n.Big, value.FromBigInt(bigSmall(d)).Big)
+	} else {
+		r = value.Add(n, one)
+	}
+	if hint != nil && err == nil {
+		hint.Record(v, one, r)
+	}
+	return r, err
+}
+
+// BitNot implements ~.
+func BitNot(ctx Ctx, h Host, v V) (V, error) {
+	n, err := ToNumeric(ctx, h, v)
+	if err != nil {
+		return V{}, err
+	}
+	if n.Kind == value.KindBigInt {
+		return value.FromBigInt(new(big.Int).Not(n.Big)), nil
+	}
+	return value.Smi(^n.ToInt32()), nil
+}
+
+var typeNames = func() map[string]V {
+	m := map[string]V{}
+	for _, s := range []string{"undefined", "object", "boolean", "number", "string", "function", "symbol", "bigint"} {
+		m[s] = value.FromString(s)
+	}
+	return m
+}()
+
+func typeOf(v V) V { return typeNames[v.Typeof()] }
+
+func testIn(ctx Ctx, h Host, key, o V) (V, error) {
+	if !o.IsObject() {
+		return V{}, Throw(h, "TypeError", "Cannot use 'in' operator to search for '%s' in %s", Describe2(key), Describe2(o))
+	}
+	if i, ok := indexOf(key); ok && o.Kind == value.KindArray && i < len(o.Arr.Elements) && o.Arr.Elements[i].Kind != value.KindHole {
+		return value.FromBool(true), nil
+	}
+	k, err := ToKey(ctx, h, key)
+	if err != nil {
+		return V{}, err
+	}
+	b, err := Has(ctx, h, o, k)
+	return value.FromBool(b), err
+}
+
+// NewClosure makes a function from its code and the scope it is created in.
+func NewClosure(ba *BytecodeArray, env *value.Env) *value.Function {
+	return &value.Function{
+		Name: ba.Name, NParams: ba.Length, Source: ba.Source, Bytecode: ba, ClosureEnv: env, Feedback: ba.Feedback,
+		IsArrow: ba.IsArrow, IsAsync: ba.IsAsync, IsGenerator: ba.IsGenerator, IsMethod: ba.IsMethod,
+		IsClass: ba.IsClass, IsDerived: ba.IsDerived, Strict: ba.Strict,
+	}
+}
+
+// arguments makes the arguments object: 0 sloppy, 1 mapped to the parameters,
+// 2 strict.
+func (f *frame) arguments(h Host, mode int32) V {
+	t := h.Shapes()
+	o := value.NewObject(t, h.ObjectProto())
+	o.IsArguments = true
+	for i, a := range f.args {
+		o.Set(strconv.Itoa(i), a)
+	}
+	o.Define("length", value.Smi(int32(len(f.args))), value.HiddenFlags)
+	if v, ok := h.ArrayProto().Get("values"); ok {
+		o.Define(value.SymIterator.Key, v, value.HiddenFlags)
+	}
+	if mode == 2 {
+		o.Define("callee", V{Kind: value.KindAccessor, Acc: &value.Accessor{Get: t.ThrowTypeError, Set: t.ThrowTypeError}}, value.AccessorProp)
+	} else {
+		o.Define("callee", value.FromFunc(f.info.Fn), value.HiddenFlags)
+	}
+	if mode == 1 && len(f.args) > 0 {
+		m := &MappedArgs{Env: f.env, Slots: append([]int(nil), f.ba.MappedSlots[:min(len(f.args), len(f.ba.MappedSlots))]...)}
+		// The parameters have not been stored yet.
+		for i, s := range m.Slots {
+			if s >= 0 {
+				m.Env.Slots[s] = f.args[i]
+			}
+		}
+		o.Data, o.Exotic = m, true
+	}
+	return value.FromObject(o)
+}
+
+func templateObject(h Host, t *Template) V {
+	if t.obj == nil {
+		raw := make([]V, len(t.Raw))
+		cooked := make([]V, len(t.Raw))
+		for i := range raw {
+			raw[i] = value.FromString(t.Raw[i])
+			if t.Cooked[i] != nil {
+				cooked[i] = value.FromString(*t.Cooked[i])
+			}
+		}
+		r := value.NewArray(raw, h.ArrayProto())
+		r.Freeze(true)
+		t.obj = value.NewArray(cooked, h.ArrayProto())
+		t.obj.Own().Define("raw", value.FromArray(r), 0)
+		t.obj.Freeze(true)
+	}
+	return value.FromArray(t.obj)
+}
+
+// --- Variables found by name ---
+
+var withInfo = &value.ScopeInfo{}
+
+func globalLookup(ctx Ctx, h Host, name string) (v V, ok bool, err error) {
+	if c := h.Cells()[name]; c != nil {
+		if c.V.Kind == value.KindHole {
+			return V{}, true, throwName(h, name)
+		}
+		return c.V, true, nil
+	}
+	g := h.Global().Self()
+	if ok, err = Has(ctx, h, g, name); !ok || err != nil {
+		return V{}, ok, err
+	}
+	v, err = GetV(ctx, h, g, name)
+	return v, true, err
+}
+
+// LoadGlobal reads a global variable.
+func LoadGlobal(ctx Ctx, h Host, name string, typeof bool, ic *value.PropertyIC) (V, error) {
+	if ic.Cell != nil {
+		if ic.Cell.V.Kind == value.KindHole {
+			return V{}, throwName(h, name)
+		}
+		return ic.Cell.V, nil
+	}
+	g := h.Global()
+	if ic.Count > 0 && ic.Entries[0].ShapeID == g.Shape.ID {
+		return g.Slots[ic.Entries[0].Slot], nil
+	}
+	if c := h.Cells()[name]; c != nil {
+		ic.Cell = c
+	} else if i := g.Shape.Lookup(name); i >= 0 && g.Slots[i].Kind != value.KindAccessor {
+		ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: i}
+		ic.Count = 1
+		return g.Slots[i], nil
+	}
+	v, ok, err := globalLookup(ctx, h, name)
+	if err == nil && !ok && !typeof {
+		err = Throw(h, "ReferenceError", "%s is not defined", name)
+	}
+	return v, err
+}
+
+// StoreGlobal assigns a global variable.
+func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.PropertyIC) error {
+	c := ic.Cell
+	if c == nil {
+		g := h.Global()
+		if ic.Count > 0 && ic.Entries[0].ShapeID == g.Shape.ID {
+			g.Slots[ic.Entries[0].Slot] = v
+			return nil
+		}
+		c = h.Cells()[name]
+		ic.Cell = c
+		if c == nil {
+			if i := g.Shape.Lookup(name); i >= 0 && g.Shape.Flags(i)&(value.Writable|value.AccessorProp) == value.Writable {
+				ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: i}
+				ic.Count = 1
+				g.Slots[i] = v
+				return nil
+			}
+		}
+	}
+	if c != nil {
+		if c.V.Kind == value.KindHole {
+			return throwName(h, name)
+		}
+		if c.Const {
+			return throwConst(h)
+		}
+		c.V = v
+		return nil
+	}
+	g := h.Global().Self()
+	if strict {
+		ok, err := Has(ctx, h, g, name)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return Throw(h, "ReferenceError", "%s is not defined", name)
+		}
+	}
+	return SetNamed(ctx, h, g, name, v, strict)
+}
+
+// find looks for name in the scope chain. The result is the slot, or the
+// object of a with statement, or the variables added by eval.
+func find(ctx Ctx, h Host, e *value.Env, name string) (*value.Env, int, error) {
+	for ; e != nil; e = e.Parent {
+		if e.With.Kind != value.KindUndefined {
+			if name[0] == '.' || name[0] == '#' {
+				continue
+			}
+			ok, err := Has(ctx, h, e.With, name)
+			if err != nil {
+				return nil, 0, err
+			}
+			if !ok {
+				continue
+			}
+			u, err := GetV(ctx, h, e.With, value.SymUnscopables.Key)
+			if err != nil {
+				return nil, 0, err
+			}
+			if u.IsObject() {
+				x, err := GetV(ctx, h, u, name)
+				if err != nil {
+					return nil, 0, err
+				}
+				if x.Truthy() {
+					continue
+				}
+			}
+			return e, -1, nil
+		}
+		for i, n := range e.Info.Names {
+			if n == name {
+				return e, i, nil
+			}
+		}
+		if _, ok := e.Dyn[name]; ok {
+			return e, -2, nil
+		}
+	}
+	return nil, 0, nil
+}
+
+func lookup(ctx Ctx, h Host, env *value.Env, name string, mode int32) (v, recv V, err error) {
+	e, i, err := find(ctx, h, env, name)
+	if err != nil {
+		return V{}, V{}, err
+	}
+	switch {
+	case e == nil:
+		v, ok, err := globalLookup(ctx, h, name)
+		if !ok && err == nil && mode != 1 {
+			if name[0] == '#' {
+				return V{}, V{}, Throw(h, "SyntaxError", "Private field '%s' must be declared in an enclosing class", name)
+			}
+			err = Throw(h, "ReferenceError", "%s is not defined", name)
+		}
+		return v, V{}, err
+	case i == -1:
+		v, err = GetV(ctx, h, e.With, name)
+		return v, e.With, err
+	case i == -2:
+		return e.Dyn[name], V{}, nil
+	}
+	v = e.Slots[i]
+	if v.Kind == value.KindHole && mode != 2 {
+		return V{}, V{}, throwName(h, name)
+	}
+	return v, V{}, nil
+}
+
+func assignLookup(ctx Ctx, h Host, env *value.Env, name string, v V, mode int32) error {
+	e, i, err := find(ctx, h, env, name)
+	if err != nil {
+		return err
+	}
+	switch {
+	case e == nil:
+		return StoreGlobal(ctx, h, name, v, mode == 1, &value.PropertyIC{})
+	case i == -1:
+		return SetNamed(ctx, h, e.With, name, v, mode == 1)
+	case i == -2:
+		e.Dyn[name] = v
+		return nil
+	}
+	if mode != 2 {
+		if e.Slots[i].Kind == value.KindHole {
+			return throwName(h, name)
+		}
+		if c := e.Info.Consts[i]; c == 1 {
+			return throwConst(h)
+		} else if c == 2 {
+			return nil
+		}
+	}
+	e.Slots[i] = v
+	return nil
+}
+
+func deleteLookup(ctx Ctx, h Host, env *value.Env, name string) (bool, error) {
+	e, i, err := find(ctx, h, env, name)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case e == nil:
+		if h.Cells()[name] != nil {
+			return false, nil
+		}
+		return Delete(ctx, h, h.Global().Self(), name)
+	case i == -1:
+		return Delete(ctx, h, e.With, name)
+	case i == -2:
+		delete(e.Dyn, name)
+		return true, nil
+	}
+	return false, nil
+}
+
+func redeclared(h Host, name string) error {
+	return Throw(h, "SyntaxError", "Identifier '%s' has already been declared", name)
+}
+
+// evalScope is where the vars of a sloppy direct eval go; nil for global.
+func evalScope(h Host, env *value.Env, names []string) (*value.Env, error) {
+	for e := env; e != nil; e = e.Parent {
+		for i, n := range e.Info.Names {
+			if i < len(e.Info.Lex) && e.Info.Lex[i] {
+				for _, m := range names {
+					if m == n {
+						return nil, redeclared(h, n)
+					}
+				}
+			}
+		}
+		if e.Info.Func {
+			return e, nil
+		}
+	}
+	return nil, nil
+}
+
+func declareVars(ctx Ctx, h Host, f *frame) error {
+	ba := f.ba
+	g := h.Global()
+	cells := h.Cells()
+	if ba.IsEval && len(ba.Vars) > 0 {
+		e, err := evalScope(h, f.env, ba.Vars)
+		if err != nil {
+			return err
+		}
+		if e != nil {
+			for _, n := range ba.Vars {
+				if _, ok := e.Dyn[n]; ok || indexName(e.Info.Names, n) >= 0 {
+					continue
+				}
+				if e.Dyn == nil {
+					e.Dyn = map[string]V{}
+				}
+				e.Dyn[n] = V{}
+			}
+			return nil
+		}
+	}
+	for _, l := range ba.Lex {
+		if cells[l.Name] != nil {
+			return redeclared(h, l.Name)
+		}
+		if i := g.Shape.Lookup(l.Name); i >= 0 && g.Shape.Flags(i)&value.Configurable == 0 {
+			return redeclared(h, l.Name)
+		}
+	}
+	for _, n := range ba.Vars {
+		if cells[n] != nil {
+			return redeclared(h, n)
+		}
+	}
+	for _, n := range ba.Funcs {
+		if i := g.Shape.Lookup(n); i >= 0 && g.Shape.Flags(i)&value.Configurable == 0 &&
+			g.Shape.Flags(i)&(value.Writable|value.Enumerable) != value.Writable|value.Enumerable || i < 0 && g.NoExt {
+			return Throw(h, "TypeError", "Identifier '%s' has already been declared", n)
+		}
+	}
+	for _, l := range ba.Lex {
+		cells[l.Name] = &value.Cell{V: value.Hole(), Const: l.Const}
+	}
+	if len(ba.Lex) > 0 {
+		g.Touch() // the new names hide global properties that code may have cached
+	}
+	fl := value.Writable | value.Enumerable
+	if ba.IsEval {
+		fl |= value.Configurable
+	}
+	for _, n := range ba.Vars {
+		if g.Shape.Lookup(n) < 0 && !g.NoExt {
+			g.Define(n, V{}, fl)
 		}
 	}
 	return nil
 }
 
-func collectIterKeys(ctx context.Context, host Host, v value.Value) (value.Value, error) {
-	var elems []value.Value
-	switch v.Kind {
-	case value.KindObject:
-		if v.Obj != nil && v.Obj.ProxyData != nil {
-			px := v.Obj.ProxyData
-			if px.Revoked {
-				return value.Undefined(), &JSException{Val: host.MakeError("TypeError", "Cannot perform 'ownKeys' on a proxy that has been revoked")}
-			}
-			if px.Handler != nil {
-				if trap, ok := px.Handler.Get("ownKeys"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
-					res, err := host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target})
-					if err != nil {
-						return value.Undefined(), err
-					}
-					return collectIterValues(ctx, host, res)
-				}
-			}
-			return collectIterKeys(ctx, host, px.Target)
-		}
-		seen := make(map[string]bool)
-		for cur := v.Obj; cur != nil; cur = cur.Proto {
-			if cur.ProxyData != nil {
-				px := cur.ProxyData
-				if px.Revoked {
-					return value.Undefined(), &JSException{Val: host.MakeError("TypeError", "Cannot perform 'ownKeys' on a proxy that has been revoked")}
-				}
-				var pkeys value.Value
-				var err error
-				if px.Handler != nil {
-					if trap, ok := px.Handler.Get("ownKeys"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
-						res, cerr := host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target})
-						if cerr != nil {
-							return value.Undefined(), cerr
-						}
-						pkeys, err = collectIterValues(ctx, host, res)
-					} else {
-						pkeys, err = collectIterKeys(ctx, host, px.Target)
-					}
-				} else {
-					pkeys, err = collectIterKeys(ctx, host, px.Target)
-				}
-				if err != nil {
-					return value.Undefined(), err
-				}
-				if pkeys.Kind == value.KindArray && pkeys.Arr != nil {
-					for _, kv := range pkeys.Arr.Elements {
-						ks := kv.ToString()
-						if !seen[ks] {
-							seen[ks] = true
-							elems = append(elems, value.FromString(ks))
-						}
-					}
-				}
-				break
-			}
-			for _, k := range cur.Keys() {
-				if !seen[k] {
-					seen[k] = true
-					elems = append(elems, value.FromString(k))
-				}
-			}
-		}
-	case value.KindArray:
-		if v.Arr != nil {
-			for i := range v.Arr.Elements {
-				elems = append(elems, value.FromString(fmt.Sprintf("%d", i)))
-			}
+func indexName(l []string, s string) int {
+	for i, x := range l {
+		if x == s {
+			return i
 		}
 	}
-	return value.FromArray(value.NewArray(elems, host.ArrayProto())), nil
+	return -1
 }
 
-func collectIterValues(ctx context.Context, host Host, v value.Value) (value.Value, error) {
-	var elems []value.Value
+func declareFunc(ctx Ctx, h Host, f *frame, name string, v V) error {
+	if f.ba.IsEval {
+		e, err := evalScope(h, f.env, nil)
+		if err != nil {
+			return err
+		}
+		if e != nil {
+			if i := indexName(e.Info.Names, name); i >= 0 {
+				e.Slots[i] = v
+			} else {
+				e.Dyn[name] = v
+			}
+			return nil
+		}
+	}
+	g := h.Global()
+	fl := value.Writable | value.Enumerable
+	if f.ba.IsEval {
+		fl |= value.Configurable
+	}
+	if i := g.Shape.Lookup(name); i >= 0 && g.Shape.Flags(i)&value.Configurable == 0 {
+		g.Slots[i] = v
+		return nil
+	}
+	g.Define(name, v, fl)
+	return nil
+}
+
+// --- Named properties with inline caches ---
+
+const chainMisses = 16
+
+// LoadNamed reads v.key.
+func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error) {
+	var o, start *value.Object
+	recv := uint32(0)
 	switch v.Kind {
+	case value.KindObject:
+		o = v.Obj
+	case value.KindFunction:
+		o = v.Fn.Own(h.Shapes())
 	case value.KindArray:
-		if v.Arr != nil {
-			elems = make([]value.Value, len(v.Arr.Elements))
-			copy(elems, v.Arr.Elements)
+		if key == "length" {
+			return value.NumberValue(float64(v.Arr.Len())), nil
+		}
+		if o = v.Arr.Props; o == nil {
+			start = v.Arr.Proto
 		}
 	case value.KindString:
-		for _, r := range v.Str {
-			elems = append(elems, value.FromString(string(r)))
+		if key == "length" {
+			return value.Smi(int32(v.StrLen())), nil
 		}
-	case value.KindObject:
-		if v.Obj != nil {
-			// Check Symbol.iterator protocol first!
-			if host != nil {
-				if sym := host.WellKnownSymbol("iterator"); sym != nil {
-					if iterMethod, err := getNamedProperty(ctx, host, v, sym.Key, nil, -1); err == nil && (iterMethod.Kind == value.KindFunction || iterMethod.Kind == value.KindNative) {
-						itObj, err := host.Call(ctx, iterMethod, v, nil)
-						if err != nil {
-							return value.Undefined(), err
-						}
-						nextFn, err := getNamedProperty(ctx, host, itObj, "next", nil, -1)
-						if err != nil {
-							return value.Undefined(), err
-						}
-						if nextFn.Kind == value.KindFunction || nextFn.Kind == value.KindNative {
-							for step := 0; step < 100000; step++ {
-								res, err := host.Call(ctx, nextFn, itObj, nil)
-								if err != nil {
-									return value.Undefined(), err
-								}
-								doneVal, err := getNamedProperty(ctx, host, res, "done", nil, -1)
-								if err != nil {
-									return value.Undefined(), err
-								}
-								if doneVal.Truthy() {
-									break
-								}
-								val, err := getNamedProperty(ctx, host, res, "value", nil, -1)
-								if err != nil {
-									return value.Undefined(), err
-								}
-								elems = append(elems, val)
-							}
-							return value.FromArray(value.NewArray(elems, host.ArrayProto())), nil
-						}
+		start = h.StringProto()
+	default:
+		return Get(ctx, h, v, key, v)
+	}
+	c := &ic.Chain
+	if o != nil {
+		if o.Exotic {
+			return Get(ctx, h, v, key, v)
+		}
+		if v.Kind == value.KindObject {
+			if s := ic.Lookup(o.Shape.ID); s >= 0 {
+				return o.Slots[s], nil
+			}
+		}
+		recv, start = o.Shape.ID, o.Proto
+	}
+	if c.Recv == recv && c.Kind == v.Kind && c.Match(start) {
+		x := o
+		if c.N > 0 {
+			x = c.Protos[c.N-1]
+		}
+		if r := x.Slots[c.Slot]; r.Kind != value.KindAccessor {
+			return r, nil
+		} else {
+			return callGetter(ctx, h, r.Acc, v)
+		}
+	}
+	if o != nil {
+		if i := o.Shape.Lookup(key); i >= 0 {
+			r := o.Slots[i]
+			if r.Kind != value.KindAccessor {
+				if v.Kind == value.KindObject {
+					if !o.Shape.Dict() {
+						ic.RecordLoad(o.Shape.ID, i)
 					}
+				} else {
+					*c = value.ChainIC{Recv: recv, Kind: v.Kind, Slot: int32(i), Misses: c.Misses}
 				}
+				return r, nil
 			}
-			if v.Obj.TypedArrayData != nil {
-				ta := v.Obj.TypedArrayData
-				elems = make([]value.Value, ta.Length)
-				for i := 0; i < ta.Length; i++ {
-					elems[i] = ta.GetElement(i)
-				}
-			} else if v.Obj.MapData != nil {
-				for _, e := range v.Obj.MapData.Entries {
-					pair := value.NewArray([]value.Value{e.Key, e.Value}, host.ArrayProto())
-					elems = append(elems, value.FromArray(pair))
-				}
-			} else if v.Obj.SetData != nil {
-				elems = make([]value.Value, len(v.Obj.SetData.Items))
-				copy(elems, v.Obj.SetData.Items)
-			}
+			*c = value.ChainIC{Recv: recv, Kind: v.Kind, Slot: int32(i), Misses: c.Misses}
+			return callGetter(ctx, h, r.Acc, v)
 		}
 	}
-	return value.FromArray(value.NewArray(elems, host.ArrayProto())), nil
+	n := value.ChainIC{Recv: recv, Kind: v.Kind, Misses: c.Misses}
+	for p := start; p != nil && !p.Exotic; p = p.Proto {
+		if int(n.N) < len(n.Protos) {
+			n.Protos[n.N], n.Shapes[n.N] = p, p.Shape.ID
+		}
+		n.N++
+		i := p.Shape.Lookup(key)
+		if i < 0 {
+			continue
+		}
+		if int(n.N) <= len(n.Protos) && n.Misses < chainMisses {
+			n.Slot = int32(i)
+			n.Misses++
+			*c = n
+		}
+		if r := p.Slots[i]; r.Kind != value.KindAccessor {
+			return r, nil
+		} else {
+			return callGetter(ctx, h, r.Acc, v)
+		}
+	}
+	return Get(ctx, h, v, key, v)
 }
 
-func bigOrZero(b *big.Int) *big.Int {
-	if b == nil {
-		return new(big.Int)
+// StoreNamed writes v.key = x.
+func StoreNamed(ctx Ctx, h Host, v V, key string, x V, strict bool, ic *value.PropertyIC) error {
+	if v.Kind != value.KindObject || v.Obj.Exotic {
+		return SetNamed(ctx, h, v, key, x, strict)
 	}
-	return b
+	o := v.Obj
+	if s := ic.Lookup(o.Shape.ID); s >= 0 {
+		o.Slots[s] = x
+		return nil
+	}
+	c := &ic.Chain
+	if c.Next != nil && c.Recv == o.Shape.ID && !o.NoExt && c.Match(o.Proto) {
+		o.Shape = c.Next
+		o.Slots = append(o.Slots, x)
+		return nil
+	}
+	i := o.Shape.Lookup(key)
+	if i >= 0 {
+		if o.Shape.Flags(i)&(value.Writable|value.AccessorProp) == value.Writable {
+			if !o.Shape.Dict() {
+				ic.RecordLoad(o.Shape.ID, i)
+			}
+			o.Slots[i] = x
+			return nil
+		}
+		return SetNamed(ctx, h, v, key, x, strict)
+	}
+	n := value.ChainIC{Recv: o.Shape.ID, Kind: v.Kind, Misses: c.Misses}
+	p := o.Proto
+	for ; p != nil && int(n.N) < len(n.Protos) && !p.Exotic && p.Shape.Lookup(key) < 0; p = p.Proto {
+		n.Protos[n.N], n.Shapes[n.N] = p, p.Shape.ID
+		n.N++
+	}
+	if p != nil || o.NoExt {
+		return SetNamed(ctx, h, v, key, x, strict)
+	}
+	o.Set(key, x)
+	if !o.Shape.Dict() && n.Misses < chainMisses {
+		n.Next = o.Shape
+		n.Misses++
+		*c = n
+	}
+	return nil
 }
 
-func bigHostErr(host Host, name, msg string) *JSException {
-	if host != nil {
-		return &JSException{Val: host.MakeError(name, msg)}
+// DefineNamed adds a property to an object literal under construction.
+func DefineNamed(o *value.Object, key string, x V, ic *value.PropertyIC) {
+	c := &ic.Chain
+	if c.Next != nil && c.Recv == o.Shape.ID {
+		o.Shape = c.Next
+		o.Slots = append(o.Slots, x)
+		return
 	}
-	return &JSException{Val: value.FromString(name + ": " + msg)}
+	from := o.Shape.ID
+	n := len(o.Slots)
+	o.Define(key, x, value.DefaultFlags)
+	if !o.Shape.Dict() && len(o.Slots) == n+1 {
+		*c = value.ChainIC{Recv: from, Kind: value.KindObject, Next: o.Shape}
+	}
 }
+
+func deleteProp(ctx Ctx, h Host, v V, key string, strict bool) (V, error) {
+	if v.IsNullish() {
+		return V{}, Throw(h, "TypeError", "Cannot convert undefined or null to object")
+	}
+	o, _ := ToObj(h, v)
+	ok, err := Delete(ctx, h, o, key)
+	if err == nil && !ok && strict {
+		if o.Kind == value.KindObject && o.Obj.ProxyData != nil {
+			return V{}, Throw(h, "TypeError", "'deleteProperty' on proxy: trap returned falsish for property '%s'", KeyName(h, key))
+		}
+		d := Describe(o)
+		if o.Kind == value.KindArray {
+			d = "[object Array]"
+		}
+		err = Throw(h, "TypeError", "Cannot delete property '%s' of %s", KeyName(h, key), d)
+	}
+	return value.FromBool(ok), err
+}
+
+func deleteKeyed(ctx Ctx, h Host, v, key V, strict bool) (V, error) {
+	if v.IsNullish() {
+		return V{}, Throw(h, "TypeError", "Cannot convert undefined or null to object")
+	}
+	k, err := ToKey(ctx, h, key)
+	if err != nil {
+		return V{}, err
+	}
+	return deleteProp(ctx, h, v, k, strict)
+}
+
+// --- Functions and classes ---
+
+func funcKeyName(h Host, key V, prefix string) string {
+	n := ""
+	if key.Kind == value.KindSymbol {
+		if s := key.Sym; !s.NoDesc {
+			n = s.Desc
+			if !value.IsPrivateKey(s.Key) {
+				n = "[" + n + "]"
+			}
+		}
+	} else {
+		n = key.ToString()
+	}
+	return prefix + n
+}
+
+func rename(h Host, f *value.Function, name string) {
+	f.Name = name
+	if f.Props != nil {
+		if d := f.Props.GetOwnDescriptor("name"); d == nil || d.Value.Kind == value.KindString && !f.IsClass {
+			f.Props.Define("name", value.FromString(name), value.Configurable)
+		}
+	}
+}
+
+func setFuncName(h Host, fn, key V, kind int32) {
+	if fn.Kind == value.KindFunction {
+		if d := fn.Fn.Props; fn.Fn.IsClass && d != nil {
+			// A static member called name wins.
+			if x := d.GetOwnDescriptor("name"); x != nil && (x.IsAccessor() || x.Value.Kind != value.KindString || x.Value.Str != "") {
+				return
+			}
+			fn.Fn.Name = funcKeyName(h, key, "")
+			d.Define("name", value.FromString(fn.Fn.Name), value.Configurable)
+			return
+		}
+		rename(h, fn.Fn, funcKeyName(h, key, [...]string{"", "get ", "set "}[kind]))
+	}
+}
+
+func defineMethod(ctx Ctx, h Host, target, key, fn V, flags int32) error {
+	k, err := ToKey(ctx, h, key)
+	if err != nil {
+		return err
+	}
+	kind := flags & 3
+	setFuncName(h, fn, key, kind)
+	o := target.Object(h.Shapes())
+	fn.Fn.HomeObj = o
+	d := Desc{HasEnumerable: true, Enumerable: flags&MethodEnum != 0, HasConfigurable: true, Configurable: true}
+	switch kind {
+	case MethodGet:
+		d.HasGet, d.Get = true, fn
+	case MethodSet:
+		d.HasSet, d.Set = true, fn
+	default:
+		d.HasValue, d.Value, d.HasWritable, d.Writable = true, fn, true, true
+	}
+	ok, err := DefineOwn(ctx, h, target, k, d)
+	if err == nil && !ok {
+		err = Throw(h, "TypeError", "Cannot redefine property: %s", KeyName(h, k))
+	}
+	return err
+}
+
+func (f *frame) createClass(ctx Ctx, h Host, fn *value.Function, super V) (ctor, proto V, err error) {
+	t := h.Shapes()
+	parent, protoParent := t.FuncProto, h.ObjectProto()
+	switch {
+	case super.Kind == value.KindHole:
+	case super.Kind == value.KindNull:
+		protoParent = nil
+	case !super.IsConstructor():
+		text := f.ba.Text(f.info.PC)
+		if text == "" {
+			text = Describe(super)
+		}
+		return V{}, V{}, Throw(h, "TypeError", "Class extends value %s is not a constructor or null", Describe(super))
+	default:
+		p, err := GetV(ctx, h, super, "prototype")
+		if err != nil {
+			return V{}, V{}, err
+		}
+		if !p.IsObject() && p.Kind != value.KindNull {
+			return V{}, V{}, Throw(h, "TypeError", "Class extends value does not have valid prototype property %s", p.ToString())
+		}
+		parent, protoParent = super.Object(t), p.Object(t)
+	}
+	own := fn.Own(t)
+	own.Proto = parent
+	po, _ := own.Get("prototype")
+	po.Obj.Proto = protoParent
+	fn.HomeObj = po.Obj
+	return value.FromFunc(fn), po, nil
+}
+
+func superConstruct(ctx Ctx, h Host, self *value.Function, args []V, newTarget V) (V, error) {
+	parent, err := GetProto(ctx, h, value.FromFunc(self))
+	if err != nil {
+		return V{}, err
+	}
+	if !parent.IsConstructor() {
+		name := "anonymous class"
+		if self.Name != "" {
+			name = "class '" + self.Name + "'"
+		}
+		p := "null"
+		if parent.Kind != value.KindNull {
+			p = Describe(parent)
+		}
+		return V{}, Throw(h, "TypeError", "Super constructor %s of %s is not a constructor", p, name)
+	}
+	return h.Construct(ctx, parent, args, newTarget)
+}
+
+// InitFields defines the fields and private methods of class fn on this.
+func InitFields(ctx Ctx, h Host, fn *value.Function, this V) error {
+	if fn.Fields.Kind != value.KindFunction {
+		return nil
+	}
+	_, err := h.Call(ctx, fn.Fields, this, nil)
+	return err
+}
+
+func getSuper(ctx Ctx, h Host, home, key, this V) (V, error) {
+	k, err := ToKey(ctx, h, key)
+	if err != nil {
+		return V{}, err
+	}
+	p, err := GetProto(ctx, h, home)
+	if err != nil {
+		return V{}, err
+	}
+	return Get(ctx, h, p, k, this)
+}
+
+func setSuper(ctx Ctx, h Host, home, key, v, this V) error {
+	k, err := ToKey(ctx, h, key)
+	if err != nil {
+		return err
+	}
+	p, err := GetProto(ctx, h, home)
+	if err != nil {
+		return err
+	}
+	ok, err := Set(ctx, h, p, k, v, this)
+	if err == nil && !ok {
+		err = setError(ctx, h, this, k)
+	}
+	return err
+}
+
+func getPrivate(ctx Ctx, h Host, v V, name *value.Symbol) (V, error) {
+	if v.IsNullish() {
+		return V{}, Throw(h, "TypeError", "Cannot read properties of %s (reading '%s')", v.ToString(), name.Desc)
+	}
+	if o := v.Object(h.Shapes()); o != nil {
+		if i := o.Shape.Lookup(name.Key); i >= 0 {
+			x := o.Slots[i]
+			if x.Kind == value.KindAccessor {
+				if x.Acc.Get.Kind == value.KindUndefined {
+					return V{}, Throw(h, "TypeError", "'%s' was defined without a getter", name.Desc)
+				}
+				return callGetter(ctx, h, x.Acc, v)
+			}
+			return x, nil
+		}
+	}
+	return V{}, Throw(h, "TypeError", "Cannot read private member %s from an object whose class did not declare it", name.Desc)
+}
+
+func setPrivate(ctx Ctx, h Host, v V, name *value.Symbol, x V) error {
+	if v.IsNullish() {
+		return Throw(h, "TypeError", "Cannot set properties of %s (setting '%s')", v.ToString(), name.Desc)
+	}
+	if o := v.Object(h.Shapes()); o != nil {
+		if i := o.Shape.Lookup(name.Key); i >= 0 {
+			if a := o.Slots[i]; a.Kind == value.KindAccessor {
+				if a.Acc.Set.Kind == value.KindUndefined {
+					return Throw(h, "TypeError", "'%s' was defined without a setter", name.Desc)
+				}
+				_, err := h.Call(ctx, a.Acc.Set, v, []V{x})
+				return err
+			}
+			if o.Shape.Flags(i)&value.Writable == 0 {
+				return Throw(h, "TypeError", "Private method '%s' is not writable", name.Desc)
+			}
+			o.Slots[i] = x
+			return nil
+		}
+	}
+	return Throw(h, "TypeError", "Cannot write private member %s to an object whose class did not declare it", name.Desc)
+}
+
+func defineField(ctx Ctx, h Host, this, key, v V, private bool) error {
+	if private {
+		o := this.Object(h.Shapes())
+		if o.HasOwn(key.Sym.Key) {
+			return Throw(h, "TypeError", "Cannot initialize %s twice on the same object", key.Sym.Desc)
+		}
+		o.Define(key.Sym.Key, v, value.Writable)
+		return nil
+	}
+	k, err := ToKey(ctx, h, key)
+	if err != nil {
+		return err
+	}
+	return CreateData(ctx, h, this, k, v)
+}
+
+func definePrivateMethod(h Host, home *value.Object, this V, name *value.Symbol, fn V, kind int32) error {
+	o := this.Object(h.Shapes())
+	setFuncName(h, fn, value.FromSymbol(name), kind)
+	fn.Fn.HomeObj = home
+	i := o.Shape.Lookup(name.Key)
+	if kind == MethodPlain {
+		if i >= 0 {
+			return Throw(h, "TypeError", "Cannot initialize private methods of class twice on the same object")
+		}
+		o.Define(name.Key, fn, 0)
+		return nil
+	}
+	a := &value.Accessor{}
+	if i >= 0 && o.Slots[i].Kind == value.KindAccessor {
+		*a = *o.Slots[i].Acc
+	}
+	p := &a.Get
+	if kind == MethodSet {
+		p = &a.Set
+	}
+	if p.Kind != value.KindUndefined {
+		return Throw(h, "TypeError", "Cannot initialize private methods of class twice on the same object")
+	}
+	*p = fn
+	o.Define(name.Key, V{Kind: value.KindAccessor, Acc: a}, value.AccessorProp)
+	return nil
+}
+
+func autoAccessor(ctx Ctx, h Host, target, key V, slot *value.Symbol) error {
+	native := func(prefix string, n int, f value.NativeFunc) V {
+		return value.FromFunc(&value.Function{Name: funcKeyName(h, key, prefix), NParams: n, Native: f})
+	}
+	d := Desc{HasGet: true, HasSet: true, HasEnumerable: true, HasConfigurable: true, Configurable: true}
+	d.Get = native("get ", 0, func(ctx Ctx, this V, _ []V) (V, error) { return getPrivate(ctx, h, this, slot) })
+	d.Set = native("set ", 1, func(ctx Ctx, this V, a []V) (V, error) {
+		var x V
+		if len(a) > 0 {
+			x = a[0]
+		}
+		return V{}, setPrivate(ctx, h, this, slot, x)
+	})
+	if key.Kind == value.KindSymbol && value.IsPrivateKey(key.Sym.Key) {
+		target.Object(h.Shapes()).DefineProperty(key.Sym.Key, d)
+		return nil
+	}
+	k, err := ToKey(ctx, h, key)
+	if err != nil {
+		return err
+	}
+	_, err = DefineOwn(ctx, h, target, k, d)
+	return err
+}
+
+func bigSmall(n int32) *big.Int { return big.NewInt(int64(n)) }

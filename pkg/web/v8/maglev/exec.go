@@ -8,95 +8,49 @@ import (
 	"godeep/pkg/web/v8/value"
 )
 
-// Run executes a compiled Maglev function. If any speculative guard fails
-// (Smi tag check, Int32 overflow, Hidden Class CheckMaps, or Polymorphic IC miss),
-// it reconstructs the exact Ignition FrameState and deoptimizes into Ignition.
+// Run executes a compiled Maglev function.
 func Run(ctx context.Context, host ignition.Host, fn *value.Function, code *Code, this value.Value, args []value.Value) (value.Value, error) {
-	g := code.Graph
+	return Exec(ctx, host, &ignition.CallInfo{Fn: fn, This: this}, code.Graph, args)
+}
+
+// Exec runs the graph as the call described by info. If any speculative guard
+// fails (Smi tag check, Int32 overflow, Hidden Class CheckMaps, or Polymorphic
+// IC miss), it reconstructs the exact Ignition frame and continues there.
+func Exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, args []value.Value) (value.Value, error) {
+	if err := host.Enter(info); err != nil {
+		return value.Value{}, err
+	}
+	vals := host.Regs(g.NumValRegs)
+	v, err := exec(ctx, host, info, g, vals, args)
+	host.FreeRegs(vals)
+	host.Leave(info)
+	return v, err
+}
+
+func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, vals, args []value.Value) (value.Value, error) {
+	fn := info.Fn
 	ba := g.Bytecode
-	i32 := make([]int32, g.NumI32Regs)
-	f64 := make([]float64, g.NumF64Regs)
-	vals := make([]value.Value, g.NumValRegs)
-	bools := make([]bool, g.NumBoolReg)
-	all := g.AllNodes
-
-	effThis := this
-	if ba.IsArrow && fn.LexicalThis.Kind != value.KindUndefined {
-		effThis = fn.LexicalThis
+	// Small functions keep their unboxed registers on the stack.
+	var (
+		i32Buf [32]int32
+		f64Buf [32]float64
+		bBuf   [32]bool
+	)
+	i32, f64, bools := i32Buf[:], f64Buf[:], bBuf[:]
+	if g.NumI32Regs > len(i32) {
+		i32 = make([]int32, g.NumI32Regs)
+	}
+	if g.NumF64Regs > len(f64) {
+		f64 = make([]float64, g.NumF64Regs)
+	}
+	if g.NumBoolReg > len(bools) {
+		bools = make([]bool, g.NumBoolReg)
 	}
 
-	readVal := func(id int) value.Value {
-		if id < 0 {
-			return value.Undefined()
-		}
-		n := all[id]
-		switch n.Rep {
-		case RepInt32:
-			return value.Smi(i32[n.Reg])
-		case RepFloat64:
-			return value.FromNumber(f64[n.Reg])
-		case RepBool:
-			return value.FromBool(bools[n.Reg])
-		default:
-			return vals[n.Reg]
-		}
-	}
-
-	deopt := func(d *DeoptInfo) (value.Value, error) {
-		if fn.Feedback != nil {
-			fn.Feedback.DeoptCount++
-		}
-		fn.DeoptReason = d.Reason
-		fn.CurrentTier = value.TierIgnition
-		regs := make([]value.Value, len(d.RegNodes))
-		for i, nid := range d.RegNodes {
-			regs[i] = readVal(nid)
-		}
-		return ignition.RunFromFrame(ctx, host, fn, effThis, ignition.FrameState{
-			PC:   d.BytecodePC,
-			Acc:  readVal(d.AccNode),
-			Regs: regs,
-			Args: args,
-			Env:  fn.ClosureEnv,
-		})
-	}
-
-	maxPhis := 0
-	for _, blk := range g.Blocks {
-		if len(blk.Phis) > maxPhis {
-			maxPhis = len(blk.Phis)
-		}
-	}
-	staged := make([]value.Value, maxPhis)
-
-	curBlk := 0
-	prevBlk := -1
-	backEdges := 0
-
+	loops := 0
+	blk := g.Blocks[0]
 	for {
-		blk := g.Blocks[curBlk]
-
-		if len(blk.Phis) > 0 {
-			predIdx := 0
-			for pi, pred := range blk.Preds {
-				if pred == prevBlk {
-					predIdx = pi
-					break
-				}
-			}
-			for i, phi := range blk.Phis {
-				inIdx := predIdx
-				if inIdx >= len(phi.Inputs) {
-					inIdx = len(phi.Inputs) - 1
-				}
-				staged[i] = readVal(phi.Inputs[inIdx])
-			}
-			for i, phi := range blk.Phis {
-				vals[phi.Reg] = staged[i]
-			}
-		}
-
-		nextBlk := -1
+		var next *Edge
 		for _, n := range blk.Nodes {
 			switch n.Op {
 			case OpNop:
@@ -105,16 +59,16 @@ func Run(ctx context.Context, host ignition.Host, fn *value.Function, code *Code
 				if ba.RestParam && idx == len(ba.Params)-1 {
 					var rest []value.Value
 					if len(args) > idx {
-						rest = append([]value.Value(nil), args[idx:]...)
+						rest = append(rest, args[idx:]...)
 					}
 					vals[n.Reg] = value.FromArray(value.NewArray(rest, host.ArrayProto()))
 				} else if idx < len(args) {
 					vals[n.Reg] = args[idx]
 				} else {
-					vals[n.Reg] = value.Undefined()
+					vals[n.Reg] = value.Value{}
 				}
 			case OpLoadThis:
-				vals[n.Reg] = effThis
+				vals[n.Reg] = ignition.This(host, info)
 			case OpConstInt32:
 				i32[n.Reg] = n.Imm
 			case OpConstFloat64:
@@ -123,475 +77,528 @@ func Run(ctx context.Context, host ignition.Host, fn *value.Function, code *Code
 				vals[n.Reg] = n.ConstVal
 
 			case OpCheckedSmiUntag:
-				src := all[n.Inputs[0]]
-				if src.Rep == RepInt32 {
-					i32[n.Reg] = i32[src.Reg]
-				} else {
-					v := vals[src.Reg]
+				switch n.InRep {
+				case RepInt32:
+					i32[n.Reg] = i32[n.R0]
+				case RepFloat64:
+					f := f64[n.R0]
+					i := int32(f)
+					if float64(i) != f || i == 0 && math.Signbit(f) {
+						return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
+					}
+					i32[n.Reg] = i
+				case RepTagged:
+					v := &vals[n.R0]
 					if v.Kind != value.KindSmi {
-						return deopt(n.Deopt)
+						return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 					}
 					i32[n.Reg] = v.Int
+				default:
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 
 			case OpCheckedNumberUntag:
-				src := all[n.Inputs[0]]
-				if src.Rep == RepInt32 {
-					f64[n.Reg] = float64(i32[src.Reg])
-				} else if src.Rep == RepFloat64 {
-					f64[n.Reg] = f64[src.Reg]
-				} else {
-					v := vals[src.Reg]
-					if v.Kind == value.KindSmi {
-						f64[n.Reg] = float64(v.Int)
-					} else if v.Kind == value.KindNumber {
-						f64[n.Reg] = v.Num
-					} else {
-						return deopt(n.Deopt)
+				switch n.InRep {
+				case RepInt32:
+					f64[n.Reg] = float64(i32[n.R0])
+				case RepFloat64:
+					f64[n.Reg] = f64[n.R0]
+				default:
+					if n.InRep == RepTagged {
+						if v := &vals[n.R0]; v.Kind == value.KindSmi {
+							f64[n.Reg] = float64(v.Int)
+							continue
+						} else if v.Kind == value.KindNumber {
+							f64[n.Reg] = v.Num
+							continue
+						}
 					}
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
+				}
+
+			case OpTruncateToInt32:
+				switch n.InRep {
+				case RepInt32:
+					i32[n.Reg] = i32[n.R0]
+				case RepFloat64:
+					i32[n.Reg] = value.ToInt32(f64[n.R0])
+				default:
+					if n.InRep == RepTagged {
+						if v := &vals[n.R0]; v.Kind == value.KindSmi {
+							i32[n.Reg] = v.Int
+							continue
+						} else if v.Kind == value.KindNumber {
+							i32[n.Reg] = value.ToInt32(v.Num)
+							continue
+						}
+					}
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 
 			case OpCheckMaps:
-				v := vals[all[n.Inputs[0]].Reg]
-				if v.Kind != value.KindObject || v.Obj == nil || v.Obj.Shape.ID != n.ShapeID {
-					return deopt(n.Deopt)
+				v := &vals[n.R0]
+				if v.Kind != value.KindObject || v.Obj.Shape.ID != n.ShapeID {
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
-
 			case OpCheckFunction:
-				v := vals[all[n.Inputs[0]].Reg]
+				v := &vals[n.R0]
 				if v.Kind != value.KindFunction || v.Fn != n.CalleeTarget {
-					return deopt(n.Deopt)
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 
 			case OpInt32ToTagged:
-				vals[n.Reg] = value.Smi(i32[all[n.Inputs[0]].Reg])
+				vals[n.Reg] = value.Value{Kind: value.KindSmi, Int: i32[n.R0]}
 			case OpFloat64ToTagged:
-				vals[n.Reg] = value.FromNumber(f64[all[n.Inputs[0]].Reg])
+				vals[n.Reg] = value.NumberValue(f64[n.R0])
 			case OpBoolToTagged:
-				vals[n.Reg] = value.FromBool(bools[all[n.Inputs[0]].Reg])
+				vals[n.Reg] = value.Value{Kind: value.KindBool, Bool: bools[n.R0]}
 			case OpInt32ToFloat64:
-				f64[n.Reg] = float64(i32[all[n.Inputs[0]].Reg])
+				f64[n.Reg] = float64(i32[n.R0])
 
 			case OpInt32AddWithOverflow:
-				s := int64(i32[all[n.Inputs[0]].Reg]) + int64(i32[all[n.Inputs[1]].Reg])
-				if s < math.MinInt32 || s > math.MaxInt32 {
-					return deopt(n.Deopt)
+				s := int64(i32[n.R0]) + int64(i32[n.R1])
+				if s != int64(int32(s)) {
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 				i32[n.Reg] = int32(s)
-
 			case OpInt32SubWithOverflow:
-				s := int64(i32[all[n.Inputs[0]].Reg]) - int64(i32[all[n.Inputs[1]].Reg])
-				if s < math.MinInt32 || s > math.MaxInt32 {
-					return deopt(n.Deopt)
+				s := int64(i32[n.R0]) - int64(i32[n.R1])
+				if s != int64(int32(s)) {
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 				i32[n.Reg] = int32(s)
-
 			case OpInt32MulWithOverflow:
-				s := int64(i32[all[n.Inputs[0]].Reg]) * int64(i32[all[n.Inputs[1]].Reg])
-				if s < math.MinInt32 || s > math.MaxInt32 {
-					return deopt(n.Deopt)
+				a, b := i32[n.R0], i32[n.R1]
+				s := int64(a) * int64(b)
+				if s != int64(int32(s)) || s == 0 && a|b < 0 {
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 				i32[n.Reg] = int32(s)
-
+			case OpInt32Mod:
+				a, b := i32[n.R0], i32[n.R1]
+				if b == 0 {
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
+				}
+				r := int32(int64(a) % int64(b))
+				if r == 0 && a < 0 {
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
+				}
+				i32[n.Reg] = r
 			case OpInt32AddImmWithOverflow:
-				s := int64(i32[all[n.Inputs[0]].Reg]) + int64(n.Imm)
-				if s < math.MinInt32 || s > math.MaxInt32 {
-					return deopt(n.Deopt)
+				s := int64(i32[n.R0]) + int64(n.Imm)
+				if s != int64(int32(s)) {
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 				i32[n.Reg] = int32(s)
-
 			case OpInt32SubImmWithOverflow:
-				s := int64(i32[all[n.Inputs[0]].Reg]) - int64(n.Imm)
-				if s < math.MinInt32 || s > math.MaxInt32 {
-					return deopt(n.Deopt)
+				s := int64(i32[n.R0]) - int64(n.Imm)
+				if s != int64(int32(s)) {
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 				i32[n.Reg] = int32(s)
-
 			case OpInt32MulImmWithOverflow:
-				s := int64(i32[all[n.Inputs[0]].Reg]) * int64(n.Imm)
-				if s < math.MinInt32 || s > math.MaxInt32 {
-					return deopt(n.Deopt)
+				a := i32[n.R0]
+				s := int64(a) * int64(n.Imm)
+				if s != int64(int32(s)) || s == 0 && a|n.Imm < 0 {
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 				i32[n.Reg] = int32(s)
-
 			case OpInt32NegateWithOverflow:
-				v := i32[all[n.Inputs[0]].Reg]
+				v := i32[n.R0]
 				if v == 0 || v == math.MinInt32 {
-					return deopt(n.Deopt)
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 				i32[n.Reg] = -v
 
 			case OpInt32BitAnd:
-				i32[n.Reg] = i32[all[n.Inputs[0]].Reg] & i32[all[n.Inputs[1]].Reg]
+				i32[n.Reg] = i32[n.R0] & i32[n.R1]
 			case OpInt32BitOr:
-				i32[n.Reg] = i32[all[n.Inputs[0]].Reg] | i32[all[n.Inputs[1]].Reg]
+				i32[n.Reg] = i32[n.R0] | i32[n.R1]
 			case OpInt32BitXor:
-				i32[n.Reg] = i32[all[n.Inputs[0]].Reg] ^ i32[all[n.Inputs[1]].Reg]
+				i32[n.Reg] = i32[n.R0] ^ i32[n.R1]
 			case OpInt32BitNot:
-				i32[n.Reg] = ^i32[all[n.Inputs[0]].Reg]
+				i32[n.Reg] = ^i32[n.R0]
 			case OpInt32Shl:
-				i32[n.Reg] = i32[all[n.Inputs[0]].Reg] << (uint32(i32[all[n.Inputs[1]].Reg]) & 31)
+				i32[n.Reg] = i32[n.R0] << (uint32(i32[n.R1]) & 31)
 			case OpInt32Shr:
-				i32[n.Reg] = i32[all[n.Inputs[0]].Reg] >> (uint32(i32[all[n.Inputs[1]].Reg]) & 31)
+				i32[n.Reg] = i32[n.R0] >> (uint32(i32[n.R1]) & 31)
 			case OpInt32UShr:
-				f64[n.Reg] = float64(uint32(i32[all[n.Inputs[0]].Reg]) >> (uint32(i32[all[n.Inputs[1]].Reg]) & 31))
+				f64[n.Reg] = float64(uint32(i32[n.R0]) >> (uint32(i32[n.R1]) & 31))
 
 			case OpFloat64Add:
-				f64[n.Reg] = f64[all[n.Inputs[0]].Reg] + f64[all[n.Inputs[1]].Reg]
+				f64[n.Reg] = f64[n.R0] + f64[n.R1]
 			case OpFloat64Sub:
-				f64[n.Reg] = f64[all[n.Inputs[0]].Reg] - f64[all[n.Inputs[1]].Reg]
+				f64[n.Reg] = f64[n.R0] - f64[n.R1]
 			case OpFloat64Mul:
-				f64[n.Reg] = f64[all[n.Inputs[0]].Reg] * f64[all[n.Inputs[1]].Reg]
+				f64[n.Reg] = f64[n.R0] * f64[n.R1]
 			case OpFloat64Div:
-				f64[n.Reg] = f64[all[n.Inputs[0]].Reg] / f64[all[n.Inputs[1]].Reg]
+				f64[n.Reg] = f64[n.R0] / f64[n.R1]
+			case OpFloat64Mod:
+				f64[n.Reg] = math.Mod(f64[n.R0], f64[n.R1])
 			case OpFloat64Pow:
-				f64[n.Reg] = math.Pow(f64[all[n.Inputs[0]].Reg], f64[all[n.Inputs[1]].Reg])
+				f64[n.Reg] = value.Pow(f64[n.R0], f64[n.R1])
 			case OpFloat64Negate:
-				f64[n.Reg] = -f64[all[n.Inputs[0]].Reg]
+				f64[n.Reg] = -f64[n.R0]
 
 			case OpInt32LessThan:
-				bools[n.Reg] = i32[all[n.Inputs[0]].Reg] < i32[all[n.Inputs[1]].Reg]
+				bools[n.Reg] = i32[n.R0] < i32[n.R1]
 			case OpInt32LessEqual:
-				bools[n.Reg] = i32[all[n.Inputs[0]].Reg] <= i32[all[n.Inputs[1]].Reg]
+				bools[n.Reg] = i32[n.R0] <= i32[n.R1]
 			case OpInt32GreaterThan:
-				bools[n.Reg] = i32[all[n.Inputs[0]].Reg] > i32[all[n.Inputs[1]].Reg]
+				bools[n.Reg] = i32[n.R0] > i32[n.R1]
 			case OpInt32GreaterEqual:
-				bools[n.Reg] = i32[all[n.Inputs[0]].Reg] >= i32[all[n.Inputs[1]].Reg]
+				bools[n.Reg] = i32[n.R0] >= i32[n.R1]
 			case OpInt32Equal:
-				bools[n.Reg] = i32[all[n.Inputs[0]].Reg] == i32[all[n.Inputs[1]].Reg]
+				bools[n.Reg] = i32[n.R0] == i32[n.R1]
 			case OpFloat64LessThan:
-				bools[n.Reg] = f64[all[n.Inputs[0]].Reg] < f64[all[n.Inputs[1]].Reg]
+				bools[n.Reg] = f64[n.R0] < f64[n.R1]
 			case OpFloat64LessEqual:
-				bools[n.Reg] = f64[all[n.Inputs[0]].Reg] <= f64[all[n.Inputs[1]].Reg]
+				bools[n.Reg] = f64[n.R0] <= f64[n.R1]
 			case OpFloat64GreaterThan:
-				bools[n.Reg] = f64[all[n.Inputs[0]].Reg] > f64[all[n.Inputs[1]].Reg]
+				bools[n.Reg] = f64[n.R0] > f64[n.R1]
 			case OpFloat64GreaterEqual:
-				bools[n.Reg] = f64[all[n.Inputs[0]].Reg] >= f64[all[n.Inputs[1]].Reg]
+				bools[n.Reg] = f64[n.R0] >= f64[n.R1]
 			case OpFloat64Equal:
-				bools[n.Reg] = f64[all[n.Inputs[0]].Reg] == f64[all[n.Inputs[1]].Reg]
+				bools[n.Reg] = f64[n.R0] == f64[n.R1]
 
 			case OpLoadTaggedField:
-				vals[n.Reg] = vals[all[n.Inputs[0]].Reg].Obj.Slots[n.Slot]
+				vals[n.Reg] = vals[n.R0].Obj.Slots[n.Slot]
 			case OpStoreTaggedField:
-				vals[all[n.Inputs[0]].Reg].Obj.Slots[n.Slot] = readVal(n.Inputs[1])
-
-			case OpLoadPolymorphicField:
-				v := vals[all[n.Inputs[0]].Reg]
-				if v.Kind != value.KindObject || v.Obj == nil {
-					return deopt(n.Deopt)
-				}
-				sid := v.Obj.Shape.ID
-				hit := false
-				for i := 0; i < n.PolyCount; i++ {
-					if n.PolyEntries[i].ShapeID == sid {
-						slot := n.PolyEntries[i].Slot
-						if slot >= 0 && slot < len(v.Obj.Slots) {
-							vals[n.Reg] = v.Obj.Slots[slot]
-							hit = true
+				vals[n.R0].Obj.Slots[n.Slot] = vals[n.R1]
+			case OpLoadPolymorphicField, OpStorePolymorphicField:
+				v := &vals[n.R0]
+				slot := -1
+				if v.Kind == value.KindObject {
+					for i := range n.PolyEntries[:n.PolyCount] {
+						if e := &n.PolyEntries[i]; e.ShapeID == v.Obj.Shape.ID {
+							slot = e.Slot
+							break
 						}
-						break
 					}
 				}
-				if !hit {
-					return deopt(n.Deopt)
+				if slot < 0 {
+					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
-
-			case OpStorePolymorphicField:
-				v := vals[all[n.Inputs[0]].Reg]
-				if v.Kind != value.KindObject || v.Obj == nil {
-					return deopt(n.Deopt)
-				}
-				sid := v.Obj.Shape.ID
-				hit := false
-				for i := 0; i < n.PolyCount; i++ {
-					if n.PolyEntries[i].ShapeID == sid {
-						slot := n.PolyEntries[i].Slot
-						if slot >= 0 && slot < len(v.Obj.Slots) {
-							v.Obj.Slots[slot] = readVal(n.Inputs[1])
-							hit = true
-						}
-						break
-					}
-				}
-				if !hit {
-					return deopt(n.Deopt)
+				if n.Op == OpLoadPolymorphicField {
+					vals[n.Reg] = v.Obj.Slots[slot]
+				} else {
+					v.Obj.Slots[slot] = vals[n.R1]
 				}
 
 			case OpCreateObject:
 				vals[n.Reg] = value.FromObject(value.NewObject(host.Shapes(), host.ObjectProto()))
 			case OpCreateArray:
-				elems := make([]value.Value, len(n.Inputs))
-				for i, inID := range n.Inputs {
-					elems[i] = readVal(inID)
+				vals[n.Reg] = value.FromArray(value.NewArray(gather(g, vals, n.Inputs), host.ArrayProto()))
+			case OpCloneArray:
+				vals[n.Reg] = value.FromArray(value.NewArray(append([]value.Value(nil), n.ConstVal.Arr.Elements...), host.ArrayProto()))
+			case OpCreateRegExp:
+				v, err := host.NewRegExp(ba.Names[n.Imm], ba.Names[n.Slot])
+				if err != nil {
+					return v, err
 				}
-				vals[n.Reg] = value.FromArray(value.NewArray(elems, host.ArrayProto()))
+				vals[n.Reg] = v
+			case OpCreateClosure:
+				vals[n.Reg] = value.FromFunc(ignition.NewClosure(ba.SubFuncs[n.Imm], fn.ClosureEnv))
+			case OpDefineNamed:
+				ignition.DefineNamed(vals[n.R0].Obj, n.Name, vals[n.R1], n.IC)
 
 			case OpGetKeyed:
-				v, err := EvalGetKeyed(ctx, host, readVal(n.Inputs[0]), all, n.Inputs[1], i32, f64, vals, bools)
+				o := &vals[n.R0]
+				if n.InRep == RepInt32 && o.Kind == value.KindArray {
+					if i := int(i32[n.R1]); i >= 0 && i < len(o.Arr.Elements) {
+						if e := &o.Arr.Elements[i]; e.Kind != value.KindHole {
+							vals[n.Reg] = *e
+							continue
+						}
+					}
+				}
+				info.PC = n.PC
+				v, err := ignition.GetKeyed(ctx, host, *o, key(n, vals, i32, f64, bools))
 				if err != nil {
-					return value.Undefined(), err
+					return v, err
 				}
 				vals[n.Reg] = v
 			case OpSetKeyed:
-				if err := EvalSetKeyed(ctx, host, readVal(n.Inputs[0]), all, n.Inputs[1], readVal(n.Inputs[2]), i32, f64, vals, bools); err != nil {
-					return value.Undefined(), err
+				o := &vals[n.R0]
+				x := vals[g.AllNodes[n.Inputs[2]].Reg]
+				if n.InRep == RepInt32 && o.Kind == value.KindArray {
+					if i := int(i32[n.R1]); i >= 0 && i < len(o.Arr.Elements) && o.Arr.Plain() {
+						if e := &o.Arr.Elements[i]; e.Kind != value.KindHole {
+							*e = x
+							continue
+						}
+					}
+				}
+				info.PC = n.PC
+				if err := ignition.SetKeyed(ctx, host, *o, key(n, vals, i32, f64, bools), x, n.Strict); err != nil {
+					return value.Value{}, err
 				}
 
 			case OpLoadGlobal:
-				if fn.ClosureEnv != nil {
-					if v, ok := fn.ClosureEnv.Get(n.Name); ok {
-						vals[n.Reg] = v
-						break
-					}
+				info.PC = n.PC
+				v, err := ignition.LoadGlobal(ctx, host, n.Name, !n.Strict, n.IC)
+				if err != nil {
+					return v, err
 				}
-				v, _ := host.Global().Get(n.Name)
 				vals[n.Reg] = v
 			case OpStoreGlobal:
-				val := readVal(n.Inputs[0])
-				if fn.ClosureEnv != nil {
-					if _, ok := fn.ClosureEnv.Get(n.Name); ok {
-						fn.ClosureEnv.Set(n.Name, val)
-						break
-					}
+				info.PC = n.PC
+				if err := ignition.StoreGlobal(ctx, host, n.Name, vals[n.R0], n.Strict, n.IC); err != nil {
+					return value.Value{}, err
 				}
-				host.Global().Set(n.Name, val)
-			case OpLoadClosureVar:
-				if fn.ClosureEnv != nil {
-					if v, ok := fn.ClosureEnv.Get(n.Name); ok {
-						vals[n.Reg] = v
-						break
-					}
+			case OpLoadContext:
+				v := fn.ClosureEnv.At(n.Imm).Slots[n.Slot]
+				if v.Kind == value.KindHole && n.Name != "" {
+					info.PC = n.PC
+					return value.Value{}, ignition.HoleError(host, n.Name)
 				}
-				v, _ := host.Global().Get(n.Name)
 				vals[n.Reg] = v
-			case OpStoreClosureVar:
-				val := readVal(n.Inputs[0])
-				if fn.ClosureEnv != nil {
-					fn.ClosureEnv.Set(n.Name, val)
-				} else {
-					host.Global().Set(n.Name, val)
+			case OpStoreContext:
+				s := &fn.ClosureEnv.At(n.Imm).Slots[n.Slot]
+				if s.Kind == value.KindHole && n.Name != "" {
+					info.PC = n.PC
+					return value.Value{}, ignition.HoleError(host, n.Name)
+				}
+				*s = vals[n.R0]
+			case OpThrowIfHole:
+				if vals[n.R0].Kind == value.KindHole {
+					info.PC = n.PC
+					return value.Value{}, ignition.HoleError(host, n.Name)
+				}
+			case OpGetPrivate:
+				info.PC = n.PC
+				v, err := ignition.GetPrivate(ctx, host, vals[n.R0], vals[n.R1])
+				if err != nil {
+					return v, err
+				}
+				vals[n.Reg] = v
+			case OpSetPrivate:
+				info.PC = n.PC
+				if err := ignition.SetPrivate(ctx, host, vals[n.R0], vals[n.R1], vals[g.AllNodes[n.Inputs[2]].Reg]); err != nil {
+					return value.Value{}, err
 				}
 
 			case OpLogicalNot:
-				in := all[n.Inputs[0]]
-				if in.Rep == RepBool {
-					bools[n.Reg] = !bools[in.Reg]
+				if n.InRep == RepBool {
+					bools[n.Reg] = !bools[n.R0]
 				} else {
-					bools[n.Reg] = !readVal(in.ID).Truthy()
+					bools[n.Reg] = !truthy(n, vals, i32, f64, bools)
 				}
-			case OpTypeOf:
-				vals[n.Reg] = value.FromString(readVal(n.Inputs[0]).Typeof())
-			case OpToNumber:
-				f64[n.Reg] = readVal(n.Inputs[0]).ToNumber()
-
-			case OpGenericAdd:
-				vals[n.Reg] = value.Add(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericSub:
-				vals[n.Reg] = value.Sub(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericMul:
-				vals[n.Reg] = value.Mul(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericDiv:
-				vals[n.Reg] = value.Div(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericMod:
-				vals[n.Reg] = value.Mod(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericPow:
-				vals[n.Reg] = value.FromNumber(math.Pow(readVal(n.Inputs[0]).ToNumber(), readVal(n.Inputs[1]).ToNumber()))
-			case OpGenericNegate:
-				v := readVal(n.Inputs[0])
-				if v.Kind == value.KindSmi && v.Int != 0 && v.Int != math.MinInt32 {
-					vals[n.Reg] = value.Smi(-v.Int)
-				} else {
-					vals[n.Reg] = value.FromNumber(-v.ToNumber())
-				}
-			case OpGenericLessThan:
-				bools[n.Reg] = value.LessThan(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericLessEqual:
-				bools[n.Reg] = value.LessEqual(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericGreaterThan:
-				bools[n.Reg] = value.GreaterThan(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericGreaterEqual:
-				bools[n.Reg] = value.GreaterEqual(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericEqual:
-				bools[n.Reg] = value.AbstractEqual(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericStrictEqual:
-				bools[n.Reg] = value.StrictEqual(readVal(n.Inputs[0]), readVal(n.Inputs[1]))
-			case OpGenericLoadNamed:
-				v, err := EvalLoadNamed(ctx, host, readVal(n.Inputs[0]), n.Name)
+			case OpTypeOf, OpGenericUnary:
+				info.PC = n.PC
+				v, err := ignition.UnaryOp(ctx, host, ignition.Opcode(n.Imm), vals[n.R0])
 				if err != nil {
-					return value.Undefined(), err
+					return v, err
+				}
+				vals[n.Reg] = v
+			case OpGenericBinary:
+				info.PC = n.PC
+				v, err := ignition.BinaryOp(ctx, host, ignition.Opcode(n.Imm), vals[n.R0], vals[n.R1])
+				if err != nil {
+					return v, err
+				}
+				vals[n.Reg] = v
+			case OpGenericCompare:
+				info.PC = n.PC
+				b, err := ignition.TestOp(ctx, host, ignition.Opcode(n.Imm), vals[n.R0], vals[n.R1])
+				if err != nil {
+					return value.Value{}, err
+				}
+				bools[n.Reg] = b
+			case OpGenericLoadNamed:
+				info.PC = n.PC
+				v, err := ignition.LoadNamed(ctx, host, vals[n.R0], n.Name, n.IC)
+				if err != nil {
+					return v, err
 				}
 				vals[n.Reg] = v
 			case OpGenericStoreNamed:
-				if err := EvalStoreNamed(ctx, host, readVal(n.Inputs[0]), n.Name, readVal(n.Inputs[1])); err != nil {
-					return value.Undefined(), err
+				info.PC = n.PC
+				if err := ignition.StoreNamed(ctx, host, vals[n.R0], n.Name, vals[n.R1], n.Strict, n.IC); err != nil {
+					return value.Value{}, err
 				}
 
-			case OpCall:
-				callee := readVal(n.Inputs[0])
-				callArgs := make([]value.Value, len(n.Inputs)-1)
-				for i := 1; i < len(n.Inputs); i++ {
-					callArgs[i-1] = readVal(n.Inputs[i])
+			case OpCall, OpCallMethod, OpConstruct:
+				info.PC = n.PC
+				var this value.Value
+				callee, in := vals[n.R0], n.Inputs[1:]
+				if n.Op == OpCallMethod {
+					this, callee, in = callee, vals[n.R1], in[1:]
 				}
-				res, err := host.Call(ctx, callee, value.Undefined(), callArgs)
+				var v value.Value
+				var err error
+				a := host.Regs(len(in))
+				for i, id := range in {
+					a[i] = vals[g.AllNodes[id].Reg]
+				}
+				switch {
+				case n.Op == OpConstruct && !callee.IsConstructor():
+					err = ignition.CallError(host, info, callee, true)
+				case n.Op == OpConstruct:
+					v, err = host.Construct(ctx, callee, a, callee)
+				case !callee.IsCallable():
+					err = ignition.CallError(host, info, callee, false)
+				default:
+					v, err = host.Call(ctx, callee, this, a)
+				}
+				host.FreeRegs(a)
 				if err != nil {
-					return value.Undefined(), err
+					return v, err
 				}
-				vals[n.Reg] = res
-
-			case OpCallMethod:
-				recv := readVal(n.Inputs[0])
-				callee := readVal(n.Inputs[1])
-				callArgs := make([]value.Value, len(n.Inputs)-2)
-				for i := 2; i < len(n.Inputs); i++ {
-					callArgs[i-2] = readVal(n.Inputs[i])
-				}
-				res, err := host.Call(ctx, callee, recv, callArgs)
-				if err != nil {
-					return value.Undefined(), err
-				}
-				vals[n.Reg] = res
-
-			case OpConstruct:
-				callee := readVal(n.Inputs[0])
-				callArgs := make([]value.Value, len(n.Inputs)-1)
-				for i := 1; i < len(n.Inputs); i++ {
-					callArgs[i-1] = readVal(n.Inputs[i])
-				}
-				res, err := host.Construct(ctx, callee, callArgs, callee)
-				if err != nil {
-					return value.Undefined(), err
-				}
-				vals[n.Reg] = res
+				vals[n.Reg] = v
 
 			case OpBranchIfTrue:
-				in := all[n.Inputs[0]]
-				var cond bool
-				if in.Rep == RepBool {
-					cond = bools[in.Reg]
-				} else {
-					cond = readVal(in.ID).Truthy()
+				next = n.F
+				if n.InRep == RepBool {
+					if bools[n.R0] {
+						next = n.T
+					}
+				} else if truthy(n, vals, i32, f64, bools) {
+					next = n.T
 				}
-				if cond {
-					nextBlk = n.TrueBlock
-				} else {
-					nextBlk = n.FalseBlock
-				}
-
 			case OpBranchIfNullish:
-				v := readVal(n.Inputs[0])
-				if v.Kind == value.KindNull || v.Kind == value.KindUndefined {
-					nextBlk = n.TrueBlock
-				} else {
-					nextBlk = n.FalseBlock
+				if next = n.F; vals[n.R0].IsNullish() {
+					next = n.T
 				}
-
+			case OpBranchIfUndefined:
+				if next = n.F; vals[n.R0].Kind == value.KindUndefined {
+					next = n.T
+				}
 			case OpJump:
-				nextBlk = n.TrueBlock
-
+				next = n.T
 			case OpJumpLoop:
-				backEdges++
-				if backEdges&0xff == 0 {
+				if loops++; loops&0x3ff == 0 {
 					if err := ctx.Err(); err != nil {
-						return value.Undefined(), err
+						return value.Value{}, err
 					}
 				}
-				if fn.Feedback != nil {
-					fn.Feedback.LoopTicks++
-				}
-				nextBlk = n.TrueBlock
-
+				next = n.T
 			case OpReturn:
-				return readVal(n.Inputs[0]), nil
+				return vals[n.R0], nil
+			case OpThrow:
+				info.PC = n.PC
+				return value.Value{}, &ignition.JSException{Val: vals[n.R0]}
 			}
 		}
-		if nextBlk < 0 {
-			return value.Undefined(), nil
+		if next == nil {
+			return value.Value{}, nil
 		}
-		prevBlk = curBlk
-		curBlk = nextBlk
-	}
-}
-
-// EvalLoadNamed performs full ECMAScript property lookup (Objects, Arrays,
-// TypedArrays, Strings, Functions, Natives, Symbols, Primitives, Proxies, and
-// getters), shared between Maglev and Turboshaft executors.
-func EvalLoadNamed(ctx context.Context, host ignition.Host, obj value.Value, name string) (value.Value, error) {
-	return ignition.EvalGetNamed(ctx, host, obj, name)
-}
-
-// EvalStoreNamed performs full ECMAScript property assignment, shared between
-// Maglev and Turboshaft executors.
-func EvalStoreNamed(ctx context.Context, host ignition.Host, obj value.Value, name string, val value.Value) error {
-	return ignition.EvalSetNamed(ctx, host, obj, name, val)
-}
-
-// EvalGetKeyed reads obj[key] with an unboxed fast path when key is RepInt32
-// and obj is a dense JS Array or TypedArray, falling back to full Ignition
-// semantics for Proxies, Symbols, Strings, and prototype chains.
-func EvalGetKeyed(ctx context.Context, host ignition.Host, obj value.Value, all []*Node, keyID int, i32 []int32, f64 []float64, vals []value.Value, bools []bool) (value.Value, error) {
-	kn := all[keyID]
-	if kn.Rep == RepInt32 {
-		idx := int(i32[kn.Reg])
-		switch obj.Kind {
-		case value.KindArray:
-			if obj.Arr != nil && idx >= 0 && idx < len(obj.Arr.Elements) {
-				return obj.Arr.Elements[idx], nil
+		if next.Staged {
+			staged := make([]value.Value, len(next.Moves))
+			for i, m := range next.Moves {
+				switch m.Rep {
+				case RepInt32:
+					staged[i].Int = i32[m.Src]
+				case RepFloat64:
+					staged[i].Num = f64[m.Src]
+				case RepBool:
+					staged[i].Bool = bools[m.Src]
+				default:
+					staged[i] = vals[m.Src]
+				}
 			}
-		case value.KindObject:
-			if obj.Obj != nil && obj.Obj.TypedArrayData != nil {
-				return obj.Obj.TypedArrayData.GetElement(idx), nil
+			for i, m := range next.Moves {
+				switch m.Rep {
+				case RepInt32:
+					i32[m.Dst] = staged[i].Int
+				case RepFloat64:
+					f64[m.Dst] = staged[i].Num
+				case RepBool:
+					bools[m.Dst] = staged[i].Bool
+				default:
+					vals[m.Dst] = staged[i]
+				}
 			}
-		case value.KindString:
-			if idx >= 0 {
-				if ch, ok := value.UTF16CharAt(obj.Str, idx); ok {
-					return value.FromString(ch), nil
+		} else {
+			for i := range next.Moves {
+				switch m := &next.Moves[i]; m.Rep {
+				case RepInt32:
+					i32[m.Dst] = i32[m.Src]
+				case RepFloat64:
+					f64[m.Dst] = f64[m.Src]
+				case RepBool:
+					bools[m.Dst] = bools[m.Src]
+				default:
+					vals[m.Dst] = vals[m.Src]
 				}
 			}
 		}
+		blk = g.Blocks[next.To]
 	}
-	var kv value.Value
-	switch kn.Rep {
-	case RepInt32:
-		kv = value.Smi(i32[kn.Reg])
-	case RepFloat64:
-		kv = value.FromNumber(f64[kn.Reg])
-	case RepBool:
-		kv = value.FromBool(bools[kn.Reg])
-	default:
-		kv = vals[kn.Reg]
-	}
-	return ignition.EvalGetKeyedSlow(ctx, host, obj, kv)
 }
 
-// EvalSetKeyed writes obj[key] = val with an unboxed fast path for Arrays and
-// TypedArrays, falling back to full Ignition semantics otherwise.
-func EvalSetKeyed(ctx context.Context, host ignition.Host, obj value.Value, all []*Node, keyID int, val value.Value, i32 []int32, f64 []float64, vals []value.Value, bools []bool) error {
-	kn := all[keyID]
-	if kn.Rep == RepInt32 {
-		idx := int(i32[kn.Reg])
-		switch obj.Kind {
-		case value.KindArray:
-			if obj.Arr != nil && !obj.Arr.Frozen && idx >= 0 {
-				obj.Arr.SetIndex(idx, val)
-				return nil
-			}
-		case value.KindObject:
-			if obj.Obj != nil && obj.Obj.TypedArrayData != nil {
-				obj.Obj.TypedArrayData.SetElement(idx, val)
-				return nil
+// deopt gives up on the optimized code: it continues in Ignition with the
+// state that d describes.
+func deopt(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, d *DeoptInfo, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value) (value.Value, error) {
+	ignition.NoteDeopt(info.Fn, d.Reason)
+	made := map[int]value.Value{}
+	var read func(id int) value.Value
+	read = func(id int) value.Value {
+		if id < 0 {
+			return value.Value{}
+		}
+		for _, v := range d.Virtual {
+			if v.Node == id {
+				o, ok := made[id]
+				if !ok {
+					o = value.FromObject(value.NewObject(host.Shapes(), host.ObjectProto()))
+					made[id] = o
+					for i, k := range v.Keys {
+						o.Obj.Set(k, read(v.Vals[i]))
+					}
+				}
+				return o
 			}
 		}
+		switch n := g.AllNodes[id]; n.Rep {
+		case RepInt32:
+			return value.Smi(i32[n.Reg])
+		case RepFloat64:
+			return value.NumberValue(f64[n.Reg])
+		case RepBool:
+			return value.FromBool(bools[n.Reg])
+		default:
+			return vals[n.Reg]
+		}
 	}
-	var kv value.Value
-	switch kn.Rep {
+	regs := make([]value.Value, len(d.RegNodes))
+	for i, id := range d.RegNodes {
+		regs[i] = read(id)
+	}
+	info.PC = d.BytecodePC
+	return ignition.RunFromFrame(ctx, host, info, ignition.FrameState{PC: d.BytecodePC, Acc: read(d.AccNode), Regs: regs, Args: args, Env: info.Fn.ClosureEnv})
+}
+
+func gather(g *Graph, vals []value.Value, in []int) []value.Value {
+	l := make([]value.Value, len(in))
+	for i, id := range in {
+		l[i] = vals[g.AllNodes[id].Reg]
+	}
+	return l
+}
+
+// key is the second input of a keyed access.
+func key(n *Node, vals []value.Value, i32 []int32, f64 []float64, bools []bool) value.Value {
+	switch n.InRep {
 	case RepInt32:
-		kv = value.Smi(i32[kn.Reg])
+		return value.Smi(i32[n.R1])
 	case RepFloat64:
-		kv = value.FromNumber(f64[kn.Reg])
+		return value.NumberValue(f64[n.R1])
 	case RepBool:
-		kv = value.FromBool(bools[kn.Reg])
-	default:
-		kv = vals[kn.Reg]
+		return value.FromBool(bools[n.R1])
 	}
-	return ignition.EvalSetKeyedSlow(ctx, host, obj, kv, val)
+	return vals[n.R1]
+}
+
+// truthy is the first input as a condition.
+func truthy(n *Node, vals []value.Value, i32 []int32, f64 []float64, bools []bool) bool {
+	switch n.InRep {
+	case RepInt32:
+		return i32[n.R0] != 0
+	case RepFloat64:
+		return f64[n.R0] != 0 && f64[n.R0] == f64[n.R0]
+	case RepBool:
+		return bools[n.R0]
+	}
+	return vals[n.R0].Truthy()
 }

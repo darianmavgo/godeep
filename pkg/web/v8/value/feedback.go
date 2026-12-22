@@ -124,6 +124,36 @@ type PropertyIC struct {
 	State   ICState
 	Entries [4]PropertyICEntry
 	Count   int
+
+	// Chain caches a property found on the prototype chain, or, for a store,
+	// the transition that adds it. See ChainIC.
+	Chain ChainIC
+	Cell  *Cell // for a global: the script-level binding
+}
+
+// ChainIC says that an object with shape Recv and prototypes Protos with
+// shapes Shapes has the property in Slot of the last prototype (a load), or
+// nowhere, so that a store moves it to shape Next.
+type ChainIC struct {
+	Recv   uint32
+	Kind   Kind
+	N      uint8
+	Misses uint8 // how often the cache was refilled
+	Slot   int32
+	Next   *Shape
+	Protos [3]*Object
+	Shapes [3]uint32
+}
+
+// Match reports whether the prototype chain starting at p is as recorded.
+func (c *ChainIC) Match(p *Object) bool {
+	for i := uint8(0); i < c.N; i++ {
+		if p != c.Protos[i] || p.Shape.ID != c.Shapes[i] {
+			return false
+		}
+		p = p.Proto
+	}
+	return c.Next == nil || p == nil
 }
 
 // RecordLoad records an observed (shapeID, slot) at a GetNamedProperty site.
@@ -202,88 +232,4 @@ func NewFeedbackVector(numBinary, numCompare, numProp, numCall int) *FeedbackVec
 		PropertyICs: make([]PropertyIC, numProp),
 		CallICs:     make([]CallIC, numCall),
 	}
-}
-
-// Env is a lexical closure environment frame.
-type Env struct {
-	Parent  *Env
-	Slots   map[string]Value
-	WithObj *Object // non-nil for `with (obj)` environment frames
-}
-
-// NewEnv creates a child lexical environment.
-func NewEnv(parent *Env) *Env {
-	return &Env{Parent: parent, Slots: make(map[string]Value)}
-}
-
-// Get resolves name up the lexical scope chain.
-func (e *Env) Get(name string) (Value, bool) {
-	for cur := e; cur != nil; cur = cur.Parent {
-		if v, ok := cur.Slots[name]; ok {
-			return v, true
-		}
-	}
-	return Undefined(), false
-}
-
-// Set updates an existing binding up the scope chain, or defines it in the
-// nearest scope if not found.
-func (e *Env) Set(name string, v Value) {
-	for cur := e; cur != nil; cur = cur.Parent {
-		if _, ok := cur.Slots[name]; ok {
-			cur.Slots[name] = v
-			return
-		}
-	}
-	e.Slots[name] = v
-}
-
-// Define creates or overwrites a binding in the current lexical frame only.
-func (e *Env) Define(name string, v Value) {
-	e.Slots[name] = v
-}
-
-// Has reports whether name exists anywhere in the lexical scope chain.
-func (e *Env) Has(name string) bool {
-	for cur := e; cur != nil; cur = cur.Parent {
-		if _, ok := cur.Slots[name]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-// HasWith reports whether any frame in the scope chain is a `with (obj)` frame.
-func (e *Env) HasWith() bool {
-	for cur := e; cur != nil; cur = cur.Parent {
-		if cur.WithObj != nil {
-			return true
-		}
-	}
-	return false
-}
-
-// Function represents a compiled JavaScript closure or built-in constructor
-// with multi-tier code slots, prototype, own properties, and class metadata.
-type Function struct {
-	Name        string
-	Params      []string
-	Source      string
-	Bytecode    any // *ignition.BytecodeArray
-	Sparkplug   any // *sparkplug.Code
-	Maglev      any // *maglev.Code
-	Turboshaft  any // *turboshaft.Code
-	Feedback    *FeedbackVector
-	ClosureEnv  *Env
-	Proto       *Object    // Function's `.prototype` object (for `new` / `instanceof`)
-	Props       *Object    // Function's own properties & [[Prototype]] (static methods, etc.)
-	Native      NativeFunc // non-nil for native constructors/functions with .prototype
-	SuperCtor   Value      // superclass constructor for `class Sub extends Super`
-	HomeProto   *Object    // prototype object owning this method (for `super.method`)
-	IsArrow     bool
-	IsAsync     bool
-	IsGenerator bool
-	LexicalThis Value
-	CurrentTier Tier
-	DeoptReason string
 }

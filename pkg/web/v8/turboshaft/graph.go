@@ -7,11 +7,13 @@
 package turboshaft
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/maglev"
+	"godeep/pkg/web/v8/value"
 )
 
 // Stats records the optimizations applied by the Turboshaft pipeline.
@@ -29,19 +31,18 @@ type Stats struct {
 
 // Graph is the Turboshaft CFG-based SSA graph.
 type Graph struct {
-	Bytecode   *ignition.BytecodeArray
-	Blocks     []*maglev.Block
-	AllNodes   []*maglev.Node
-	NumI32Regs int
-	NumF64Regs int
-	NumValRegs int
-	NumBoolReg int
-	Stats      Stats
+	maglev.Graph
+	Stats Stats
 }
 
 // Code is a compiled and optimized Turboshaft function.
 type Code struct {
 	Graph *Graph
+}
+
+// Run executes a compiled Turboshaft function.
+func Run(ctx context.Context, host ignition.Host, fn *value.Function, code *Code, this value.Value, args []value.Value) (value.Value, error) {
+	return maglev.Exec(ctx, host, &ignition.CallInfo{Fn: fn, This: this}, &code.Graph.Graph, args)
 }
 
 // Disassemble returns a human-readable Turboshaft IR dump with optimization stats.

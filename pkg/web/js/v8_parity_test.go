@@ -69,8 +69,8 @@ func TestV8ParityErrorStack(t *testing.T) {
 	if s, _ := m["eDomStack"].(string); !strings.HasPrefix(s, "SyntaxError: nope\n    at ") {
 		t.Errorf("eDom.stack = %q, want SyntaxError: nope header", s)
 	}
-	if s, _ := m["eSubStack"].(string); !strings.HasPrefix(s, "CustomSub: submsg\n    at ") {
-		t.Errorf("eSub.stack = %q, want CustomSub: submsg header", s)
+	if s, _ := m["eSubStack"].(string); !strings.HasPrefix(s, "Error: submsg\n    at ") { // as in Chrome: the name is set after the trace is made
+		t.Errorf("eSub.stack = %q, want Error: submsg header", s)
 	}
 	if s, _ := m["eIfrStack"].(string); !strings.HasPrefix(s, "Error: ifr\n    at ") {
 		t.Errorf("eIfr.stack = %q, want Error: ifr header", s)

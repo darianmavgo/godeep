@@ -115,6 +115,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	iso.RegisterHostFunc("__detach", func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) > 0 && args[0].Obj != nil && args[0].Obj.ArrayBufferData != nil {
 			args[0].Obj.ArrayBufferData.Data = nil
+			args[0].Obj.ArrayBufferData.Detached = true
 		}
 		return value.Undefined(), nil
 	})

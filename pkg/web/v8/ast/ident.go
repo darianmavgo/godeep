@@ -42,20 +42,6 @@ func identPartAt(src string, i int) bool {
 	return false
 }
 
-// hasIdentEscape reports whether the IdentifierName at i contains an escape
-// (an escaped keyword is an identifier, not the keyword).
-func hasIdentEscape(src string, i int) bool {
-	for ; i < len(src); i++ {
-		if src[i] == '\\' {
-			return true
-		}
-		if !identPartAt(src, i) {
-			return false
-		}
-	}
-	return false
-}
-
 // scanIdentName consumes an IdentifierName at l.pos, decoding \uXXXX and
 // \u{X...} escapes (ECMA-262 12.7), and returns its string value.
 func (l *Lexer) scanIdentName() (string, bool) {
@@ -95,6 +81,9 @@ func (l *Lexer) scanIdentName() (string, bool) {
 				}
 				r = rune(v)
 				l.pos += 4
+			}
+			if s := string(r); !identPartAt(s, 0) || (l.pos > 0 && b.Len() == 0 && !identStartAt(s, 0)) {
+				return "", false
 			}
 			b.WriteRune(r)
 			continue

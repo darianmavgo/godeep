@@ -5,8 +5,10 @@ package ignition
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
+	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -16,7 +18,7 @@ type Opcode uint8
 const (
 	OpNop Opcode = iota
 
-	// Loads into accumulator
+	// Loads into the accumulator.
 	OpLdaZero
 	OpLdaSmi       // acc = Smi(A)
 	OpLdaConstant  // acc = Constants[A]
@@ -24,24 +26,37 @@ const (
 	OpLdaNull      // acc = null
 	OpLdaTrue      // acc = true
 	OpLdaFalse     // acc = false
+	OpLdaHole      // acc = the uninitialized marker
 	OpLdaThis      // acc = this
-	OpLdaArguments // acc = Array of call arguments
-	OpLdaNewTarget // acc = new.target (constructor or undefined)
+	OpLdaNewTarget // acc = new.target
+	OpLdaHome      // acc = home object of the running function
+	OpLdaSelf      // acc = the running function
 	OpLdar         // acc = regs[A]
 	OpStar         // regs[A] = acc
 	OpMov          // regs[B] = regs[A]
+	OpThrowIfHole  // ReferenceError for Names[A] if acc is the hole
+	OpThrowConst   // TypeError: assignment to constant
 
-	// Globals & Closures
-	OpLdaGlobal     // acc = env/global[Names[A]]
-	OpStaGlobal     // env/global[Names[A]] = acc
-	OpPushEnv       // push child lexical Env
-	OpPushWith      // push `with (acc)` Env
-	OpPopEnv        // pop child lexical Env
-	OpDefClosureVar // env.Define(Names[A], acc)
-	OpLdaClosureVar // acc = env.Get(Names[A])
-	OpStaClosureVar // env.Set(Names[A], acc)
+	// Variables.
+	OpLdaGlobal     // acc = global Names[A]; B=1: undefined if there is none (typeof)
+	OpStaGlobal     // global Names[A] = acc; B=1: strict
+	OpInitGlobal    // initialize top-level let/const/class Names[A]
+	OpDeclareVars   // instantiate the declarations of a script or eval
+	OpDeclareFunc   // declare top-level function Names[A] = acc
+	OpPushEnv       // enter Scopes[A]
+	OpPushWith      // enter with (acc)
+	OpPopEnv        // leave the innermost Env
+	OpCopyEnv       // replace the innermost Env by a copy
+	OpLdaContext    // acc = env.At(A).Slots[B]; C>0: check for the hole, Names[C-1]
+	OpStaContext    // env.At(A).Slots[B] = acc; C>0: check
+	OpLdaLookup     // acc = variable Names[A] found by name; B=1: typeof, B=2: may be the hole
+	OpLdaLookupCall // the same, and regs[B] = the receiver for a call
+	OpStaLookup     // assign Names[A] found by name; B=1: strict, B=2: initialize
+	OpDeleteLookup  // acc = delete Names[A]
+	OpCreateArgs    // acc = arguments; A=1: mapped to the parameters
+	OpCreateRest    // acc = array of the arguments from A on
 
-	// Binary ops: acc = regs[A] <op> acc  (FBSlot = BinaryOp feedback index)
+	// Binary ops: acc = regs[A] <op> acc (FBSlot = BinaryOp feedback).
 	OpAdd
 	OpSub
 	OpMul
@@ -55,12 +70,12 @@ const (
 	OpShiftRightLogical
 	OpPow
 
-	// Immediate Smi fast ops: acc = acc <op> Smi(A)
+	// acc = acc <op> Smi(A).
 	OpAddSmi
 	OpSubSmi
 	OpMulSmi
 
-	// Unary ops on acc
+	// Unary ops on acc.
 	OpInc
 	OpDec
 	OpNegate
@@ -68,8 +83,11 @@ const (
 	OpLogicalNot
 	OpTypeOf
 	OpToNumber
+	OpToNumeric
+	OpToString // for template literals
+	OpToKey    // ToPropertyKey
 
-	// Comparisons: acc = regs[A] <cmp> acc (FBSlot = CompareOp feedback index)
+	// Comparisons: acc = regs[A] <cmp> acc (FBSlot = CompareOp feedback).
 	OpTestEqual
 	OpTestEqualStrict
 	OpTestLessThan
@@ -79,165 +97,158 @@ const (
 	OpTestIn
 	OpTestInstanceOf
 
-	// Control flow
+	// Control flow.
 	OpJump             // pc = A
-	OpJumpIfTrue       // if acc.Truthy() { pc = A }
-	OpJumpIfFalse      // if !acc.Truthy() { pc = A }
-	OpJumpIfNullish    // if acc is null or undefined { pc = A }
-	OpJumpIfNotNullish // if acc is not null and not undefined { pc = A }
-	OpJumpLoop         // back-edge to pc = A (increments LoopTicks, checks ctx & OSR)
+	OpJumpIfTrue       // if acc is truthy
+	OpJumpIfFalse      // if acc is falsy
+	OpJumpIfNullish    // if acc is null or undefined
+	OpJumpIfNotNullish // if it is not
+	OpJumpIfUndefined  // if acc is undefined
+	OpJumpIfToken      // if regs[C] is Smi(B)
+	OpJumpLoop         // back edge to A
 
-	// Properties & Collections (FBSlot = PropertyIC index for named ops)
+	// Properties (FBSlot = PropertyIC for the named ones).
 	OpGetNamedProperty    // acc = regs[A].(Names[B])
 	OpSetNamedProperty    // regs[A].(Names[B]) = acc
+	OpDefineNamed         // define own property Names[B] of the literal regs[A]
 	OpGetKeyedProperty    // acc = regs[A][acc]
 	OpSetKeyedProperty    // regs[A][regs[B]] = acc
+	OpDefineKeyed         // define own property regs[B] of regs[A]
 	OpDeleteNamedProperty // acc = delete regs[A].(Names[B])
-	OpDeleteKeyedProperty      // acc = delete regs[A][acc]
-	OpDefineAccessor           // define getter (C=0) or setter (C=1) acc on regs[A].(Names[B])
-	OpDefineKeyedAccessor      // define getter (C=0) or setter (C=1) acc on regs[A][regs[B]]
-	OpCreateObject             // acc = {}
-	OpCreateArray              // acc = Array(regs[A : A+B])
-	OpCreateRegExp             // acc = new RegExp(Names[A], Names[B])
-	OpArrayPush                // regs[A].Arr.Elements = append(..., acc)
-	OpArrayAppendIter          // append all iterable values of acc to regs[A].Arr
-	OpArraySliceFrom           // acc = Array(regs[A].Arr.Elements[B:])
-	OpCopyDataProperties       // copy own enumerable props from acc into regs[A].Obj
-	OpCopyDataPropertiesExcept // acc = new obj with own enumerable props of regs[A] excluding keys in regs[B]
-	OpCreateClosure            // acc = Function(SubFuncs[A])
-	OpSetupClassExtends        // setup class Sub=regs[A] extends Super=regs[B] (B=-1 if no super)
-	OpSetHomeProto             // acc.Fn.HomeProto = regs[A].Obj
-	OpCallSuperCtor            // acc = super(regs[A : A+B])
-	OpCallSuperCtorSpread      // acc = super(...regs[A].Arr)
-	OpGetSuperProperty         // acc = super.(Names[A])
-	OpGetIterKeys              // acc = Array of enumerable keys for for..in
-	OpGetIterValues            // acc = Array of iterable values for for..of
-	OpGetAsyncIterator         // acc = async iterator object { next() } for for-await-of
+	OpDeleteKeyedProperty // acc = delete regs[A][acc]
+	OpDefineMethod        // regs[A]: method regs[B] = acc; C: MethodFlags
+	OpSetFuncName         // name function acc after key regs[A]; B: 1 get, 2 set
+	OpSetProtoLit         // __proto__: acc in the literal regs[A]
+	OpGetSuper            // acc = super[acc], home regs[A], this regs[B]
+	OpSetSuper            // super[regs[C]] = acc
+	OpGetPrivate          // acc = regs[A].#x, name symbol regs[B]
+	OpSetPrivate          // regs[A].#x = acc
+	OpHasPrivate          // acc = #x in acc, name symbol regs[A]
+	OpNewPrivateName      // acc = new private name Names[A]
+	OpDefineField         // this[regs[A]] = acc as a class field
+	OpDefinePrivateMethod // private method or accessor regs[A] = acc; B: MethodFlags
+	OpCopyDataProps       // {...acc} into regs[A]
+	OpCopyDataPropsExcept // acc = rest of acc without the B keys from regs[A]
+	OpRequireObject       // TypeError if acc is null or undefined; B: name+1
 
-	// Calls & Construction (FBSlot = CallIC index)
-	OpCallAnyReceiver       // acc = regs[A](regs[B : B+C]) with this=undefined
-	OpCallAnyReceiverSpread // acc = regs[A](...regs[B].Arr) with this=undefined
-	OpCallProperty          // receiver=regs[A], callee=regs[B], args=regs[B+1 : B+1+C]
-	OpCallPropertySpread    // receiver=regs[A], callee=regs[B], args=...regs[C].Arr
+	OpCreateObject   // acc = {}
+	OpCreateArray    // acc = [regs[A : A+B]]
+	OpCloneArray     // acc = copy of the array Constants[A]
+	OpCreateRegExp   // acc = /Names[A]/Names[B]
+	OpCreateClosure  // acc = closure of SubFuncs[A]
+	OpTemplateObject // acc = Templates[A]
+	OpArrayPush      // append acc to regs[A]
+	OpArraySpread    // append the values of iterable acc to regs[A]
+
+	OpCreateClass    // class from closure acc: heritage regs[B] (-1 none); regs[C] = constructor, regs[C+1] = prototype
+	OpSetClassFields // regs[A].Fields = acc
+	OpRunStatics     // run static initializer function acc for class regs[A]
+	OpStaticBlock    // run static block acc
+	OpAutoAccessor   // regs[A]: getter and setter regs[B] over the private name regs[C]
+	OpDefaultCtor    // body of a derived class's default constructor
+	OpSuperCall      // acc = super(...): function regs[A], new.target regs[A+1], B args from regs[A+2], -1: an array
+	OpInitFields     // C=0: ReferenceError unless acc is the hole, then acc = regs[B]; C=1: run the field initializers of function regs[A] on acc
+	OpDerivedReturn  // acc = result of a derived constructor returning regs[A], this in acc
+
+	// Iteration. A names three registers: iterator, next method, done flag.
+	OpGetIterator      // from iterable acc
+	OpGetAsyncIterator // from iterable acc
+	OpIterStep         // acc = next value, or undefined once done
+	OpForOfStep        // the same, but jumps to B when done
+	OpIterCall         // acc = result of calling next
+	OpIterUnwrap       // acc = value of result acc; jumps to B when done
+	OpIterRest         // acc = array of the remaining values
+	OpIterClose        // call return and check the result
+	OpIterCloseQuiet   // call return, ignoring everything it does
+	OpIterReturn       // acc = result of return; jumps to B if there is no such method
+	OpCheckIterResult  // TypeError if acc is no object
+	OpForInPrepare     // regs[A] = key enumeration of acc
+	OpForInNext        // acc = next key; jumps to B at the end
+
+	// Calls (FBSlot = CallIC).
+	OpCallAnyReceiver       // acc = regs[A](regs[B : B+C])
+	OpCallAnyReceiverSpread // acc = regs[A](...regs[B])
+	OpCallProperty          // receiver regs[A], callee regs[B], args regs[B+1 : B+1+C]
+	OpCallPropertySpread    // receiver regs[A], callee regs[B], args ...regs[C]
+	OpCallEval              // like CallAnyReceiver, but may be a direct eval: Evals[FBSlot]
 	OpConstruct             // acc = new regs[A](regs[B : B+C])
-	OpConstructSpread       // acc = new regs[A](...regs[B].Arr)
+	OpConstructSpread       // acc = new regs[A](...regs[B])
+	OpImport                // acc = import(acc)
 
-	// Generators & Async
-	OpYield // A=0: yield acc; A=1: yield* acc
-	OpAwait // acc = await acc
+	// Generators and async functions.
+	OpInitialYield   // return the generator object
+	OpYield          // yield acc; resumes at A (next), or falls through (return). B>0: store value and mode in regs[B], regs[B+1]. C=1: acc is a complete result object
+	OpAwait          // acc = await acc
+	OpDelegateCall   // yield*: pass regs[A+3], mode regs[A+4] to iterator regs[A]
+	OpDelegateResult // examine result acc; jumps to B when done
 
-	// Exceptions & Return
-	OpEnterTry   // push handler: catchPC=A (-1 if none), catchReg=B (-1 if none), finallyPC=C (-1 if none)
-	OpLeaveTry   // pop try handler
-	OpEndFinally // resume pending return/throw after finally block
-	OpThrow      // throw acc
-	OpReturn     // return acc
+	// Exceptions and return.
+	OpEnterTry // push handler at A
+	OpLeaveTry // pop it
+	OpThrow    // throw acc
+	OpThrowMsg // throw an error of kind A (0 TypeError, 1 ReferenceError, 2 SyntaxError) with text Names[B]
+	OpReturn   // return acc
+
+	// Sequences fused by Sparkplug. If the fast case does not apply, only the
+	// first instruction of the sequence is done and the rest follow.
+	OpFusedLoadSmi   // regs[C] = Smi(A)
+	OpFusedGetNamed  // regs[C] = regs[A].(Names[B])
+	OpFusedReturn    // return regs[A]
+	OpFusedMov       // regs[B] = regs[A]
+	OpFusedGetKeyed  // acc = regs[A][regs[B]]
+	OpFusedAdd       // regs[C] = regs[A] + regs[B]
+	OpFusedSub       // regs[C] = regs[A] - regs[B]
+	OpFusedMul       // regs[C] = regs[A] * regs[B]
+	OpFusedAddSmi    // regs[C] = regs[B] + Smi(A)
+	OpFusedLess      // jump to C unless regs[A] < regs[B]
+	OpFusedLessEqual // jump to C unless regs[A] <= regs[B]
+
+	numOps
 )
 
-var opNames = [...]string{
-	OpNop:                    "Nop",
-	OpLdaZero:                "LdaZero",
-	OpLdaSmi:                 "LdaSmi",
-	OpLdaConstant:            "LdaConstant",
-	OpLdaUndefined:           "LdaUndefined",
-	OpLdaNull:                "LdaNull",
-	OpLdaTrue:                "LdaTrue",
-	OpLdaFalse:                 "LdaFalse",
-	OpLdaThis:                  "LdaThis",
-	OpLdaArguments:             "LdaArguments",
-	OpLdaNewTarget:             "LdaNewTarget",
-	OpLdar:                     "Ldar",
-	OpStar:                   "Star",
-	OpMov:                    "Mov",
-	OpLdaGlobal:              "LdaGlobal",
-	OpStaGlobal:              "StaGlobal",
-	OpPushEnv:                "PushEnv",
-	OpPushWith:               "PushWith",
-	OpPopEnv:                 "PopEnv",
-	OpDefClosureVar:          "DefClosureVar",
-	OpLdaClosureVar:          "LdaClosureVar",
-	OpStaClosureVar:          "StaClosureVar",
-	OpAdd:                    "Add",
-	OpSub:                    "Sub",
-	OpMul:                    "Mul",
-	OpDiv:                    "Div",
-	OpMod:                    "Mod",
-	OpBitwiseAnd:             "BitwiseAnd",
-	OpBitwiseOr:              "BitwiseOr",
-	OpBitwiseXor:             "BitwiseXor",
-	OpShiftLeft:              "ShiftLeft",
-	OpShiftRight:             "ShiftRight",
-	OpShiftRightLogical:      "ShiftRightLogical",
-	OpPow:                    "Pow",
-	OpAddSmi:                 "AddSmi",
-	OpSubSmi:                 "SubSmi",
-	OpMulSmi:                 "MulSmi",
-	OpInc:                    "Inc",
-	OpDec:                    "Dec",
-	OpNegate:                 "Negate",
-	OpBitwiseNot:             "BitwiseNot",
-	OpLogicalNot:             "LogicalNot",
-	OpTypeOf:                 "TypeOf",
-	OpToNumber:               "ToNumber",
-	OpTestEqual:              "TestEqual",
-	OpTestEqualStrict:        "TestEqualStrict",
-	OpTestLessThan:           "TestLessThan",
-	OpTestLessThanOrEqual:    "TestLessThanOrEqual",
-	OpTestGreaterThan:        "TestGreaterThan",
-	OpTestGreaterThanOrEqual: "TestGreaterThanOrEqual",
-	OpTestIn:                 "TestIn",
-	OpTestInstanceOf:         "TestInstanceOf",
-	OpJump:                   "Jump",
-	OpJumpIfTrue:             "JumpIfTrue",
-	OpJumpIfFalse:            "JumpIfFalse",
-	OpJumpIfNullish:          "JumpIfNullish",
-	OpJumpIfNotNullish:       "JumpIfNotNullish",
-	OpJumpLoop:               "JumpLoop",
-	OpGetNamedProperty:       "GetNamedProperty",
-	OpSetNamedProperty:       "SetNamedProperty",
-	OpGetKeyedProperty:       "GetKeyedProperty",
-	OpSetKeyedProperty:       "SetKeyedProperty",
-	OpDeleteNamedProperty:    "DeleteNamedProperty",
-	OpDeleteKeyedProperty:      "DeleteKeyedProperty",
-	OpDefineAccessor:           "DefineAccessor",
-	OpDefineKeyedAccessor:      "DefineKeyedAccessor",
-	OpCreateObject:             "CreateObject",
-	OpCreateArray:              "CreateArray",
-	OpCreateRegExp:             "CreateRegExp",
-	OpArrayPush:                "ArrayPush",
-	OpArrayAppendIter:          "ArrayAppendIter",
-	OpArraySliceFrom:           "ArraySliceFrom",
-	OpCopyDataProperties:       "CopyDataProperties",
-	OpCopyDataPropertiesExcept: "CopyDataPropertiesExcept",
-	OpCreateClosure:            "CreateClosure",
-	OpSetupClassExtends:        "SetupClassExtends",
-	OpSetHomeProto:             "SetHomeProto",
-	OpCallSuperCtor:            "CallSuperCtor",
-	OpCallSuperCtorSpread:      "CallSuperCtorSpread",
-	OpGetSuperProperty:         "GetSuperProperty",
-	OpGetIterKeys:              "GetIterKeys",
-	OpGetIterValues:            "GetIterValues",
-	OpGetAsyncIterator:         "GetAsyncIterator",
-	OpCallAnyReceiver:          "CallAnyReceiver",
-	OpCallAnyReceiverSpread:    "CallAnyReceiverSpread",
-	OpCallProperty:             "CallProperty",
-	OpCallPropertySpread:       "CallPropertySpread",
-	OpConstruct:                "Construct",
-	OpConstructSpread:          "ConstructSpread",
-	OpYield:                    "Yield",
-	OpAwait:                    "Await",
-	OpEnterTry:               "EnterTry",
-	OpLeaveTry:               "LeaveTry",
-	OpEndFinally:             "EndFinally",
-	OpThrow:                  "Throw",
-	OpReturn:                 "Return",
-}
+// Flags of OpDefineMethod and OpDefinePrivateMethod.
+const (
+	MethodPlain  = 0
+	MethodGet    = 1
+	MethodSet    = 2
+	MethodEnum   = 4 // object literal
+	MethodNoHome = 8 // a plain function value with a computed key
+)
+
+var opNames = strings.Fields(`Nop LdaZero LdaSmi LdaConstant LdaUndefined LdaNull LdaTrue LdaFalse LdaHole LdaThis
+LdaNewTarget LdaHome LdaSelf Ldar Star Mov ThrowIfHole ThrowConst LdaGlobal StaGlobal InitGlobal DeclareVars DeclareFunc
+PushEnv PushWith PopEnv CopyEnv LdaContext StaContext LdaLookup LdaLookupCall StaLookup DeleteLookup CreateArgs CreateRest
+Add Sub Mul Div Mod BitwiseAnd BitwiseOr BitwiseXor ShiftLeft ShiftRight ShiftRightLogical Pow AddSmi SubSmi MulSmi
+Inc Dec Negate BitwiseNot LogicalNot TypeOf ToNumber ToNumeric ToString ToKey TestEqual TestEqualStrict TestLessThan
+TestLessThanOrEqual TestGreaterThan TestGreaterThanOrEqual TestIn TestInstanceOf Jump JumpIfTrue JumpIfFalse JumpIfNullish
+JumpIfNotNullish JumpIfUndefined JumpIfToken JumpLoop GetNamedProperty SetNamedProperty DefineNamed GetKeyedProperty
+SetKeyedProperty DefineKeyed DeleteNamedProperty DeleteKeyedProperty DefineMethod SetFuncName SetProtoLit GetSuper SetSuper
+GetPrivate SetPrivate HasPrivate NewPrivateName DefineField DefinePrivateMethod CopyDataProps CopyDataPropsExcept
+RequireObject CreateObject CreateArray CloneArray CreateRegExp CreateClosure TemplateObject ArrayPush ArraySpread
+CreateClass SetClassFields RunStatics StaticBlock AutoAccessor DefaultCtor SuperCall InitFields DerivedReturn GetIterator GetAsyncIterator IterStep ForOfStep
+IterCall IterUnwrap IterRest IterClose IterCloseQuiet IterReturn CheckIterResult ForInPrepare ForInNext CallAnyReceiver
+CallAnyReceiverSpread CallProperty CallPropertySpread CallEval Construct ConstructSpread Import InitialYield Yield Await
+DelegateCall DelegateResult EnterTry LeaveTry Throw ThrowMsg Return
+FusedLoadSmi FusedGetNamed FusedReturn FusedMov FusedGetKeyed FusedAdd FusedSub FusedMul FusedAddSmi FusedLess FusedLessEqual`)
 
 func (op Opcode) String() string {
-	if int(op) < len(opNames) && opNames[op] != "" {
+	if int(op) < len(opNames) {
 		return opNames[op]
 	}
 	return fmt.Sprintf("Op(%d)", op)
+}
+
+// IsJump reports whether the instruction may continue at a target pc, and
+// which one.
+func (i *Instruction) IsJump() (target int32, ok bool) {
+	switch i.Op {
+	case OpJump, OpJumpIfTrue, OpJumpIfFalse, OpJumpIfNullish, OpJumpIfNotNullish, OpJumpIfUndefined, OpJumpIfToken,
+		OpJumpLoop, OpEnterTry, OpYield:
+		return i.A, true
+	case OpForOfStep, OpIterUnwrap, OpIterReturn, OpForInNext, OpDelegateResult:
+		return i.B, true
+	}
+	return 0, false
 }
 
 // Instruction is a fixed-width Ignition bytecode instruction.
@@ -249,32 +260,131 @@ type Instruction struct {
 	FBSlot int32 // feedback vector slot index (-1 if none)
 }
 
+type position struct{ pc, start, end int32 }
+
+// EvalSite describes the place of a direct eval call.
+type EvalSite struct{ Options ast.Options }
+
+// Template holds the strings of a tagged template.
+type Template struct {
+	Cooked []*string
+	Raw    []string
+	obj    *value.Array
+}
+
 // BytecodeArray is the compiled Ignition bytecode for one function or script.
+// Functions are compiled when first called: until Prepare has run only the
+// fields that describe the function are set.
 type BytecodeArray struct {
 	Name          string
-	Params        []string
+	Params        []string // one per parameter; the first registers hold the arguments
 	Source        string
+	Length        int
 	NumRegs       int
 	Code          []Instruction
 	Constants     []value.Value
 	Names         []string
 	SubFuncs      []*BytecodeArray
+	Scopes        []*value.ScopeInfo
+	Templates     []*Template
+	Evals         []EvalSite
 	NumBinaryFB   int
 	NumCompareFB  int
 	NumPropFB     int
 	NumCallFB     int
-	HasClosures   bool
 	HasExceptions bool
-	NeedsEnv      bool
+	NeedsEnv      bool // has Envs of its own
 	RestParam     bool
 	IsArrow       bool
 	IsAsync       bool
 	IsGenerator   bool
+	IsMethod      bool
+	IsClass       bool
+	IsDerived     bool
+	Strict        bool
 	IgnitionOnly  bool
+	NoOpt         bool // an optimizing compiler has refused it
+
+	// Declarations of a script or eval.
+	Vars   []string
+	Funcs  []string
+	Lex    []LexDecl
+	IsEval bool
+
+	// Feedback and optimized code are shared by all closures of the function.
+	Feedback                      *value.FeedbackVector
+	Sparkplug, Maglev, Turboshaft any
+	Fast                          []Instruction // Code with common sequences fused, once Sparkplug has run
+
+	MappedSlots []int // Env slot of each parameter, for a mapped arguments object
+
+	pos  []position
+	src  *Source
+	fn   *ast.Func
+	opts ast.Options // of the enclosing eval code
+	self bool
+}
+
+// LexDecl is a top-level let, const or class of a script.
+type LexDecl struct {
+	Name  string
+	Const bool
+}
+
+// Source is a script's text, for messages and stack traces.
+type Source struct {
+	Text  string
+	Name  string
+	lines []int32
+}
+
+// Line returns the 1-based line and column of offset pos.
+func (s *Source) Line(pos int) (line, col int) {
+	if s.lines == nil {
+		s.lines = append(s.lines, 0)
+		for i := 0; i < len(s.Text); i++ {
+			if s.Text[i] == '\n' {
+				s.lines = append(s.lines, int32(i+1))
+			}
+		}
+	}
+	i := sort.Search(len(s.lines), func(i int) bool { return int(s.lines[i]) > pos })
+	return i, pos - int(s.lines[i-1]) + 1
+}
+
+// Src returns the script the function comes from.
+func (ba *BytecodeArray) Src() *Source { return ba.src }
+
+// Pos returns the source range recorded for the instruction at pc, or the
+// last one before it.
+func (ba *BytecodeArray) Pos(pc int) (start, end int, exact bool) {
+	i := sort.Search(len(ba.pos), func(i int) bool { return int(ba.pos[i].pc) > pc }) - 1
+	if i < 0 {
+		return 0, 0, false
+	}
+	p := ba.pos[i]
+	return int(p.start), int(p.end), int(p.pc) == pc
+}
+
+// Text returns the source text recorded for the instruction at pc.
+func (ba *BytecodeArray) Text(pc int) string {
+	s, e, ok := ba.Pos(pc)
+	if !ok || ba.src == nil || s >= e || e > len(ba.src.Text) {
+		return ""
+	}
+	return ba.src.Text[s:e]
+}
+
+// Prepare compiles the function if that has not been done.
+func (ba *BytecodeArray) Prepare() {
+	if ba.fn != nil {
+		compileFunc(ba)
+	}
 }
 
 // Disassemble returns a human-readable Ignition bytecode listing.
 func (ba *BytecodeArray) Disassemble() string {
+	ba.Prepare()
 	var b strings.Builder
 	fmt.Fprintf(&b, "BytecodeArray %q (params=%d, regs=%d, ops=%d)\n",
 		ba.Name, len(ba.Params), ba.NumRegs, len(ba.Code))

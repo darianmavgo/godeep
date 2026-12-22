@@ -172,8 +172,8 @@ func TestDeoptimizationOnTypeAndHiddenClassChange(t *testing.T) {
 		t.Fatalf("eval getX: %v", err)
 	}
 	getXFn, _ := iso.LookupFunction("getX")
-	p1, _ := iso.Global().Get("p1")
-	p2, _ := iso.Global().Get("p2")
+	p1, _ := iso.GetGlobal("p1")
+	p2, _ := iso.GetGlobal("p2")
 
 	for i := 0; i < 10; i++ {
 		r, err := iso.Call(ctx, value.FromFunc(getXFn), value.Undefined(), []value.Value{p1})

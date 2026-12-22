@@ -7,40 +7,31 @@ import (
 	"godeep/pkg/web/v8/value"
 )
 
-// CanCompile reports whether ba is eligible for Maglev & Turboshaft compilation.
-// Arrow functions, methods (`this`), constructors (`new`), arrays/TypedArrays,
-// bitwise/nullish operators, and read/write closure upvalues are all supported;
-// only async/generator state machines, try/catch/finally, `with`, and dynamic
-// block-env push/pop stay in Ignition/Sparkplug.
+// maxCode is the longest function worth compiling, in instructions.
+const maxCode = 3000
+
+// CanCompile reports whether ba is worth handing to Maglev and Turboshaft:
+// functions with exception handlers, scopes of their own (variables that
+// closures capture), generators and async functions stay in Ignition and
+// Sparkplug. Compile fails for the few others that use an instruction it does
+// not know.
 func CanCompile(ba *ignition.BytecodeArray) bool {
-	if ba == nil || len(ba.Code) == 0 || ba.HasExceptions || ba.IgnitionOnly || ba.IsAsync || ba.IsGenerator {
-		return false
-	}
-	for _, ins := range ba.Code {
-		switch ins.Op {
-		case ignition.OpEnterTry, ignition.OpLeaveTry, ignition.OpEndFinally, ignition.OpThrow,
-			ignition.OpPushEnv, ignition.OpPushWith, ignition.OpPopEnv, ignition.OpDefClosureVar,
-			ignition.OpDeleteNamedProperty, ignition.OpDeleteKeyedProperty,
-			ignition.OpDefineAccessor, ignition.OpDefineKeyedAccessor,
-			ignition.OpSetupClassExtends, ignition.OpSetHomeProto,
-			ignition.OpCallSuperCtor, ignition.OpCallSuperCtorSpread, ignition.OpGetSuperProperty,
-			ignition.OpGetIterKeys, ignition.OpGetIterValues, ignition.OpGetAsyncIterator,
-			ignition.OpCreateClosure, ignition.OpCreateRegExp,
-			ignition.OpArrayPush, ignition.OpArrayAppendIter, ignition.OpArraySliceFrom,
-			ignition.OpCopyDataProperties, ignition.OpCopyDataPropertiesExcept,
-			ignition.OpCallAnyReceiverSpread, ignition.OpCallPropertySpread, ignition.OpConstructSpread,
-			ignition.OpLdaArguments, ignition.OpLdaNewTarget,
-			ignition.OpTestIn, ignition.OpTestInstanceOf,
-			ignition.OpYield, ignition.OpAwait:
-			return false
-		}
-	}
-	return true
+	return ba != nil && len(ba.Code) > 0 && len(ba.Code) <= maxCode && !ba.HasExceptions && !ba.NeedsEnv &&
+		!ba.IgnitionOnly && !ba.IsAsync && !ba.IsGenerator && !ba.NoOpt
 }
 
-// Compile builds a Maglev SSA Graph from Ignition bytecode + FeedbackVector
-// and performs linear-scan register allocation.
+// Compile builds a Maglev SSA graph from Ignition bytecode and its feedback.
 func Compile(ba *ignition.BytecodeArray, fb *value.FeedbackVector) (*Code, error) {
+	g, err := Build(ba, fb)
+	if err != nil {
+		return nil, err
+	}
+	Finalize(g)
+	return &Code{Graph: g}, nil
+}
+
+// Build makes the graph without readying it for execution.
+func Build(ba *ignition.BytecodeArray, fb *value.FeedbackVector) (*Graph, error) {
 	if !CanCompile(ba) {
 		return nil, fmt.Errorf("maglev: bytecode %q not eligible", ba.Name)
 	}
@@ -52,8 +43,7 @@ func Compile(ba *ignition.BytecodeArray, fb *value.FeedbackVector) (*Code, error
 	if err := b.build(); err != nil {
 		return nil, err
 	}
-	allocateRegisters(b.g)
-	return &Code{Graph: b.g}, nil
+	return b.g, nil
 }
 
 type inEdge struct {
@@ -70,6 +60,7 @@ type builder struct {
 	curBlk   *Block
 	regState []int // Ignition register -> current SSA node ID
 	accNode  int   // Ignition accumulator -> current SSA node ID
+	pc       int   // of the instruction being lowered
 }
 
 func (b *builder) newNode(op Op, rep Rep, inputs ...int) *Node {
@@ -78,6 +69,7 @@ func (b *builder) newNode(op Op, rep Rep, inputs ...int) *Node {
 		Op:     op,
 		Rep:    rep,
 		Inputs: append([]int(nil), inputs...),
+		PC:     b.pc,
 	}
 	b.g.AllNodes = append(b.g.AllNodes, n)
 	return n
@@ -163,7 +155,7 @@ func (b *builder) build() error {
 	for pc, ins := range code {
 		switch ins.Op {
 		case ignition.OpJump, ignition.OpJumpIfTrue, ignition.OpJumpIfFalse,
-			ignition.OpJumpIfNullish, ignition.OpJumpIfNotNullish:
+			ignition.OpJumpIfNullish, ignition.OpJumpIfNotNullish, ignition.OpJumpIfUndefined:
 			if int(ins.A) <= pc {
 				return fmt.Errorf("maglev: unsupported backward non-loop jump at pc=%d", pc)
 			}
@@ -177,7 +169,7 @@ func (b *builder) build() error {
 			if pc+1 < n {
 				leaders[pc+1] = true
 			}
-		case ignition.OpReturn:
+		case ignition.OpReturn, ignition.OpThrow:
 			if pc+1 < n {
 				leaders[pc+1] = true
 			}
@@ -186,6 +178,11 @@ func (b *builder) build() error {
 
 	b.pcToBlk = make(map[int]int)
 	var starts []int
+	if loopHeaders[0] {
+		// The loop needs a block in front of it, which its Phis start from.
+		starts = append(starts, 0)
+		b.g.Blocks = append(b.g.Blocks, &Block{})
+	}
 	for pc := 0; pc < n; pc++ {
 		if leaders[pc] {
 			id := len(b.g.Blocks)
@@ -316,6 +313,7 @@ func (b *builder) build() error {
 		terminated := false
 		for pc := startPC; pc < endPC && !terminated; pc++ {
 			ins := code[pc]
+			b.pc = pc
 			switch ins.Op {
 			case ignition.OpNop:
 			case ignition.OpLdaZero:
@@ -353,6 +351,10 @@ func (b *builder) build() error {
 				c := b.emit(OpConstTagged, RepTagged)
 				c.ConstVal = value.FromBool(false)
 				b.accNode = c.ID
+			case ignition.OpLdaHole:
+				c := b.emit(OpConstTagged, RepTagged)
+				c.ConstVal = value.Hole()
+				b.accNode = c.ID
 			case ignition.OpLdaThis:
 				b.accNode = b.emit(OpLoadThis, RepTagged).ID
 			case ignition.OpLdar:
@@ -362,20 +364,30 @@ func (b *builder) build() error {
 			case ignition.OpMov:
 				b.regState[ins.B] = b.regState[ins.A]
 
+			case ignition.OpThrowIfHole:
+				if x := b.g.AllNodes[b.accNode]; x.Rep == RepTagged {
+					c := b.emit(OpThrowIfHole, RepTagged, b.accNode)
+					c.Name = b.ba.Names[ins.A]
+				}
 			case ignition.OpLdaGlobal:
 				g := b.emit(OpLoadGlobal, RepTagged)
-				g.Name = b.ba.Names[ins.A]
+				g.Name, g.Strict, g.IC = b.ba.Names[ins.A], ins.B != 1, b.ic(ins)
 				b.accNode = g.ID
 			case ignition.OpStaGlobal:
 				g := b.emit(OpStoreGlobal, RepTagged, b.ensureTagged(b.accNode))
-				g.Name = b.ba.Names[ins.A]
-			case ignition.OpLdaClosureVar:
-				g := b.emit(OpLoadClosureVar, RepTagged)
-				g.Name = b.ba.Names[ins.A]
-				b.accNode = g.ID
-			case ignition.OpStaClosureVar:
-				g := b.emit(OpStoreClosureVar, RepTagged, b.ensureTagged(b.accNode))
-				g.Name = b.ba.Names[ins.A]
+				g.Name, g.Strict, g.IC = b.ba.Names[ins.A], ins.B == 1, b.ic(ins)
+			case ignition.OpLdaContext, ignition.OpStaContext:
+				var g *Node
+				if ins.Op == ignition.OpLdaContext {
+					g = b.emit(OpLoadContext, RepTagged)
+					b.accNode = g.ID
+				} else {
+					g = b.emit(OpStoreContext, RepTagged, b.ensureTagged(b.accNode))
+				}
+				g.Imm, g.Slot = ins.A, int(ins.B)
+				if ins.C > 0 {
+					g.Name = b.ba.Names[ins.C-1]
+				}
 
 			case ignition.OpAdd, ignition.OpSub, ignition.OpMul, ignition.OpDiv, ignition.OpMod, ignition.OpPow:
 				b.lowerBinary(pc, ins)
@@ -388,27 +400,43 @@ func (b *builder) build() error {
 				b.lowerBinarySmi(pc, ins)
 
 			case ignition.OpNegate:
-				b.lowerNegate(pc)
+				b.lowerNegate(pc, ins)
 			case ignition.OpBitwiseNot:
-				li := b.ensureInt32(b.accNode, pc)
-				b.accNode = b.emit(OpInt32BitNot, RepInt32, li).ID
-				b.g.SpecOps++
+				if h := b.binaryHint(ins.FBSlot); h == value.BinarySignedSmall || h == value.BinaryNumber {
+					b.accNode = b.emit(OpInt32BitNot, RepInt32, b.bitOperand(b.accNode, h, pc)).ID
+					b.g.SpecOps++
+				} else {
+					b.unary(ins.Op)
+				}
 			case ignition.OpLogicalNot:
 				b.accNode = b.emit(OpLogicalNot, RepBool, b.accNode).ID
 			case ignition.OpTypeOf:
-				b.accNode = b.emit(OpTypeOf, RepTagged, b.ensureTagged(b.accNode)).ID
-			case ignition.OpToNumber:
-				b.accNode = b.emit(OpToNumber, RepFloat64, b.ensureTagged(b.accNode)).ID
+				c := b.emit(OpTypeOf, RepTagged, b.ensureTagged(b.accNode))
+				c.Imm = int32(ignition.OpTypeOf)
+				b.accNode = c.ID
+			case ignition.OpToNumber, ignition.OpToNumeric:
+				if r := b.g.AllNodes[b.accNode].Rep; r != RepInt32 && r != RepFloat64 {
+					b.unary(ins.Op)
+				}
+			case ignition.OpToString:
+				b.unary(ins.Op)
 
 			case ignition.OpTestLessThan, ignition.OpTestLessThanOrEqual,
 				ignition.OpTestGreaterThan, ignition.OpTestGreaterThanOrEqual,
-				ignition.OpTestEqualStrict, ignition.OpTestEqual:
+				ignition.OpTestEqualStrict, ignition.OpTestEqual, ignition.OpTestIn, ignition.OpTestInstanceOf:
 				b.lowerCompare(pc, ins)
 
 			case ignition.OpGetNamedProperty:
 				b.lowerGetNamed(pc, ins)
 			case ignition.OpSetNamedProperty:
 				b.lowerSetNamed(pc, ins)
+			case ignition.OpDefineNamed:
+				d := b.emit(OpDefineNamed, RepTagged, b.regState[ins.A], b.ensureTagged(b.accNode))
+				d.Name, d.IC = b.ba.Names[ins.B], b.ic(ins)
+			case ignition.OpGetPrivate:
+				b.accNode = b.emit(OpGetPrivate, RepTagged, b.ensureTagged(b.regState[ins.A]), b.regState[ins.B]).ID
+			case ignition.OpSetPrivate:
+				b.emit(OpSetPrivate, RepTagged, b.ensureTagged(b.regState[ins.A]), b.regState[ins.B], b.ensureTagged(b.accNode))
 
 			case ignition.OpGetKeyedProperty:
 				// Preserve unboxed Int32 index when available so array loops avoid Smi boxing!
@@ -419,7 +447,7 @@ func (b *builder) build() error {
 				objN := b.ensureTagged(b.regState[ins.A])
 				keyN := b.regState[ins.B]
 				valN := b.ensureTagged(b.accNode)
-				b.emit(OpSetKeyed, RepTagged, objN, keyN, valN)
+				b.emit(OpSetKeyed, RepTagged, objN, keyN, valN).Strict = ins.C == 1
 
 			case ignition.OpCreateObject:
 				b.accNode = b.emit(OpCreateObject, RepTagged).ID
@@ -429,6 +457,19 @@ func (b *builder) build() error {
 					inputs = append(inputs, b.ensureTagged(b.regState[ins.A+i]))
 				}
 				b.accNode = b.emit(OpCreateArray, RepTagged, inputs...).ID
+
+			case ignition.OpCloneArray:
+				c := b.emit(OpCloneArray, RepTagged)
+				c.ConstVal = b.ba.Constants[ins.A]
+				b.accNode = c.ID
+			case ignition.OpCreateRegExp:
+				c := b.emit(OpCreateRegExp, RepTagged)
+				c.Imm, c.Slot = ins.A, int(ins.B)
+				b.accNode = c.ID
+			case ignition.OpCreateClosure:
+				c := b.emit(OpCreateClosure, RepTagged)
+				c.Imm = ins.A
+				b.accNode = c.ID
 
 			case ignition.OpCallAnyReceiver:
 				inputs := make([]int, 0, 1+int(ins.C))
@@ -507,7 +548,7 @@ func (b *builder) build() error {
 				}
 				terminated = true
 
-			case ignition.OpJumpIfNullish, ignition.OpJumpIfNotNullish:
+			case ignition.OpJumpIfNullish, ignition.OpJumpIfNotNullish, ignition.OpJumpIfUndefined:
 				target := b.pcToBlk[int(ins.A)]
 				fallthroughBlk := b.pcToBlk[pc+1]
 				if target == fallthroughBlk {
@@ -515,8 +556,12 @@ func (b *builder) build() error {
 					j.TrueBlock = target
 					addForwardEdge(bi, target)
 				} else {
-					br := b.emit(OpBranchIfNullish, RepTagged, b.ensureTagged(b.accNode))
-					if ins.Op == ignition.OpJumpIfNullish {
+					op := OpBranchIfNullish
+					if ins.Op == ignition.OpJumpIfUndefined {
+						op = OpBranchIfUndefined
+					}
+					br := b.emit(op, RepTagged, b.ensureTagged(b.accNode))
+					if ins.Op != ignition.OpJumpIfNotNullish {
 						br.TrueBlock = target
 						br.FalseBlock = fallthroughBlk
 					} else {
@@ -530,6 +575,10 @@ func (b *builder) build() error {
 
 			case ignition.OpReturn:
 				b.emit(OpReturn, RepTagged, b.ensureTagged(b.accNode))
+				terminated = true
+
+			case ignition.OpThrow:
+				b.emit(OpThrow, RepTagged, b.ensureTagged(b.accNode))
 				terminated = true
 
 			default:
@@ -561,7 +610,38 @@ func (b *builder) compareHint(fbSlot int32) value.CompareOpHint {
 	return b.fb.CompareOps[fbSlot]
 }
 
-func (b *builder) lowerNegate(pc int) {
+// ic is the inline cache of a named access.
+func (b *builder) ic(ins ignition.Instruction) *value.PropertyIC {
+	if b.fb == nil || ins.FBSlot < 0 || int(ins.FBSlot) >= len(b.fb.PropertyICs) {
+		return &value.PropertyIC{}
+	}
+	return &b.fb.PropertyICs[ins.FBSlot]
+}
+
+func (b *builder) unary(op ignition.Opcode) {
+	n := b.emit(OpGenericUnary, RepTagged, b.ensureTagged(b.accNode))
+	n.Imm = int32(op)
+	b.accNode = n.ID
+}
+
+// binary emits the operator op on two tagged values.
+func (b *builder) binary(op ignition.Opcode, l, r int) {
+	n := b.emit(OpGenericBinary, RepTagged, b.ensureTagged(l), b.ensureTagged(r))
+	n.Imm = int32(op)
+	b.accNode = n.ID
+}
+
+// bitOperand converts an operand of a bitwise operator.
+func (b *builder) bitOperand(id int, hint value.BinaryOpHint, pc int) int {
+	if n := b.g.AllNodes[id]; hint == value.BinarySignedSmall || n.Rep == RepInt32 || n.Op == OpConstTagged && n.ConstVal.Kind == value.KindSmi {
+		return b.ensureInt32(id, pc)
+	}
+	t := b.emit(OpTruncateToInt32, RepInt32, id)
+	t.Deopt = b.snapshotDeopt(pc, "not a Number")
+	return t.ID
+}
+
+func (b *builder) lowerNegate(pc int, ins ignition.Instruction) {
 	n := b.g.AllNodes[b.accNode]
 	if n.Rep == RepInt32 {
 		neg := b.emit(OpInt32NegateWithOverflow, RepInt32, b.accNode)
@@ -575,16 +655,16 @@ func (b *builder) lowerNegate(pc int) {
 		b.g.SpecOps++
 		return
 	}
-	b.accNode = b.emit(OpGenericNegate, RepTagged, b.ensureTagged(b.accNode)).ID
+	b.unary(ins.Op)
 }
 
 func (b *builder) lowerBitwise(pc int, ins ignition.Instruction) {
 	lhs := b.regState[ins.A]
 	rhs := b.accNode
 	hint := b.binaryHint(ins.FBSlot)
-	if hint == value.BinarySignedSmall || hint == value.BinaryNumber || hint == value.BinaryNone {
-		li := b.ensureInt32(lhs, pc)
-		ri := b.ensureInt32(rhs, pc)
+	if hint == value.BinarySignedSmall || hint == value.BinaryNumber {
+		li := b.bitOperand(lhs, hint, pc)
+		ri := b.bitOperand(rhs, hint, pc)
 		var op Op
 		rep := RepInt32
 		switch ins.Op {
@@ -606,10 +686,7 @@ func (b *builder) lowerBitwise(pc int, ins ignition.Instruction) {
 		b.g.SpecOps++
 		return
 	}
-	// Fallback via ToNumber -> Int32
-	li := b.ensureInt32(lhs, pc)
-	ri := b.ensureInt32(rhs, pc)
-	b.accNode = b.emit(OpInt32BitOr, RepInt32, li, ri).ID
+	b.binary(ins.Op, lhs, rhs)
 }
 
 func (b *builder) lowerBinary(pc int, ins ignition.Instruction) {
@@ -617,7 +694,7 @@ func (b *builder) lowerBinary(pc int, ins ignition.Instruction) {
 	rhs := b.accNode
 	hint := b.binaryHint(ins.FBSlot)
 
-	if hint == value.BinarySignedSmall && (ins.Op == ignition.OpAdd || ins.Op == ignition.OpSub || ins.Op == ignition.OpMul) {
+	if hint == value.BinarySignedSmall && (ins.Op == ignition.OpAdd || ins.Op == ignition.OpSub || ins.Op == ignition.OpMul || ins.Op == ignition.OpMod) {
 		li := b.ensureInt32(lhs, pc)
 		ri := b.ensureInt32(rhs, pc)
 		var op Op
@@ -628,15 +705,17 @@ func (b *builder) lowerBinary(pc int, ins ignition.Instruction) {
 			op = OpInt32SubWithOverflow
 		case ignition.OpMul:
 			op = OpInt32MulWithOverflow
+		case ignition.OpMod:
+			op = OpInt32Mod
 		}
 		n := b.emit(op, RepInt32, li, ri)
-		n.Deopt = b.snapshotDeopt(pc, "Int32 overflow")
+		n.Deopt = b.snapshotDeopt(pc, "Int32 overflow or -0")
 		b.accNode = n.ID
 		b.g.SpecOps++
 		return
 	}
 
-	if (hint == value.BinaryNumber || (hint == value.BinarySignedSmall && (ins.Op == ignition.OpDiv || ins.Op == ignition.OpPow))) && ins.Op != ignition.OpMod {
+	if hint == value.BinaryNumber || hint == value.BinarySignedSmall {
 		lf := b.ensureFloat64(lhs, pc)
 		rf := b.ensureFloat64(rhs, pc)
 		var op Op
@@ -651,6 +730,8 @@ func (b *builder) lowerBinary(pc int, ins ignition.Instruction) {
 			op = OpFloat64Div
 		case ignition.OpPow:
 			op = OpFloat64Pow
+		case ignition.OpMod:
+			op = OpFloat64Mod
 		}
 		n := b.emit(op, RepFloat64, lf, rf)
 		b.accNode = n.ID
@@ -658,23 +739,7 @@ func (b *builder) lowerBinary(pc int, ins ignition.Instruction) {
 		return
 	}
 
-	var gop Op
-	switch ins.Op {
-	case ignition.OpAdd:
-		gop = OpGenericAdd
-	case ignition.OpSub:
-		gop = OpGenericSub
-	case ignition.OpMul:
-		gop = OpGenericMul
-	case ignition.OpDiv:
-		gop = OpGenericDiv
-	case ignition.OpMod:
-		gop = OpGenericMod
-	case ignition.OpPow:
-		gop = OpGenericPow
-	}
-	n := b.emit(gop, RepTagged, b.ensureTagged(lhs), b.ensureTagged(rhs))
-	b.accNode = n.ID
+	b.binary(ins.Op, lhs, rhs)
 }
 
 func (b *builder) lowerBinarySmi(pc int, ins ignition.Instruction) {
@@ -715,22 +780,23 @@ func (b *builder) lowerBinarySmi(pc int, ins ignition.Instruction) {
 		b.g.SpecOps++
 		return
 	}
+	if ins.Op == ignition.OpInc || ins.Op == ignition.OpDec {
+		b.unary(ins.Op)
+		return
+	}
 	c := b.emit(OpConstTagged, RepTagged)
 	c.ConstVal = value.Smi(imm)
-	gop := OpGenericAdd
-	if ins.Op == ignition.OpSubSmi || ins.Op == ignition.OpDec {
-		gop = OpGenericSub
-	} else if ins.Op == ignition.OpMulSmi {
-		gop = OpGenericMul
-	}
-	n := b.emit(gop, RepTagged, b.ensureTagged(b.accNode), c.ID)
-	b.accNode = n.ID
+	op := map[ignition.Opcode]ignition.Opcode{ignition.OpAddSmi: ignition.OpAdd, ignition.OpSubSmi: ignition.OpSub, ignition.OpMulSmi: ignition.OpMul}[ins.Op]
+	b.binary(op, b.accNode, c.ID)
 }
 
 func (b *builder) lowerCompare(pc int, ins ignition.Instruction) {
 	lhs := b.regState[ins.A]
 	rhs := b.accNode
 	hint := b.compareHint(ins.FBSlot)
+	if ins.Op == ignition.OpTestIn || ins.Op == ignition.OpTestInstanceOf {
+		hint = value.CompareAny
+	}
 
 	if hint == value.CompareSignedSmall {
 		li := b.ensureInt32(lhs, pc)
@@ -774,29 +840,14 @@ func (b *builder) lowerCompare(pc int, ins ignition.Instruction) {
 		b.g.SpecOps++
 		return
 	}
-	var gop Op
-	switch ins.Op {
-	case ignition.OpTestLessThan:
-		gop = OpGenericLessThan
-	case ignition.OpTestLessThanOrEqual:
-		gop = OpGenericLessEqual
-	case ignition.OpTestGreaterThan:
-		gop = OpGenericGreaterThan
-	case ignition.OpTestGreaterThanOrEqual:
-		gop = OpGenericGreaterEqual
-	case ignition.OpTestEqual:
-		gop = OpGenericEqual
-	default:
-		gop = OpGenericStrictEqual
-	}
-	n := b.emit(gop, RepBool, b.ensureTagged(lhs), b.ensureTagged(rhs))
+	n := b.emit(OpGenericCompare, RepBool, b.ensureTagged(lhs), b.ensureTagged(rhs))
+	n.Imm = int32(ins.Op)
 	b.accNode = n.ID
 }
 
 func (b *builder) lowerGetNamed(pc int, ins ignition.Instruction) {
 	objNode := b.ensureTagged(b.regState[ins.A])
-	if b.fb != nil && ins.FBSlot >= 0 && int(ins.FBSlot) < len(b.fb.PropertyICs) {
-		ic := &b.fb.PropertyICs[ins.FBSlot]
+	if ic := b.ic(ins); ic.Chain.Kind == 0 {
 		if ic.State == value.ICMonomorphic && ic.Count == 1 {
 			chk := b.emit(OpCheckMaps, RepTagged, objNode)
 			chk.ShapeID = ic.Entries[0].ShapeID
@@ -818,15 +869,14 @@ func (b *builder) lowerGetNamed(pc int, ins ignition.Instruction) {
 		}
 	}
 	ld := b.emit(OpGenericLoadNamed, RepTagged, objNode)
-	ld.Name = b.ba.Names[ins.B]
+	ld.Name, ld.IC = b.ba.Names[ins.B], b.ic(ins)
 	b.accNode = ld.ID
 }
 
 func (b *builder) lowerSetNamed(pc int, ins ignition.Instruction) {
 	objNode := b.ensureTagged(b.regState[ins.A])
 	valNode := b.ensureTagged(b.accNode)
-	if b.fb != nil && ins.FBSlot >= 0 && int(ins.FBSlot) < len(b.fb.PropertyICs) {
-		ic := &b.fb.PropertyICs[ins.FBSlot]
+	if ic := b.ic(ins); ic.Chain.Kind == 0 {
 		if ic.State == value.ICMonomorphic && ic.Count == 1 {
 			chk := b.emit(OpCheckMaps, RepTagged, objNode)
 			chk.ShapeID = ic.Entries[0].ShapeID
@@ -846,29 +896,5 @@ func (b *builder) lowerSetNamed(pc int, ins ignition.Instruction) {
 		}
 	}
 	st := b.emit(OpGenericStoreNamed, RepTagged, objNode, valNode)
-	st.Name = b.ba.Names[ins.B]
-}
-
-func allocateRegisters(g *Graph) {
-	i32, f64, val, breg := 0, 0, 0, 0
-	for _, n := range g.AllNodes {
-		switch n.Rep {
-		case RepInt32:
-			n.Reg = i32
-			i32++
-		case RepFloat64:
-			n.Reg = f64
-			f64++
-		case RepBool:
-			n.Reg = breg
-			breg++
-		default:
-			n.Reg = val
-			val++
-		}
-	}
-	g.NumI32Regs = i32
-	g.NumF64Regs = f64
-	g.NumValRegs = val
-	g.NumBoolReg = breg
+	st.Name, st.IC, st.Strict = b.ba.Names[ins.B], b.ic(ins), ins.C == 1
 }

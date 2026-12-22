@@ -3,6 +3,7 @@ package turboshaft
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/maglev"
@@ -12,15 +13,11 @@ import (
 // Compile builds a Turboshaft CFG-SSA graph from Ignition bytecode + FeedbackVector,
 // runs the full Turboshaft optimization pipeline, and allocates unboxed registers.
 func Compile(ba *ignition.BytecodeArray, fb *value.FeedbackVector) (*Code, error) {
-	mc, err := maglev.Compile(ba, fb)
+	mg, err := maglev.Build(ba, fb)
 	if err != nil {
 		return nil, fmt.Errorf("turboshaft: %w", err)
 	}
-	g := &Graph{
-		Bytecode: ba,
-		Blocks:   mc.Graph.Blocks,
-		AllNodes: mc.Graph.AllNodes,
-	}
+	g := &Graph{Graph: *mg}
 
 	// Turboshaft optimization pipeline:
 	// 0. Trivial Phi Elimination & Monomorphic Function Inlining (CallIC)
@@ -39,8 +36,8 @@ func Compile(ba *ignition.BytecodeArray, fb *value.FeedbackVector) (*Code, error
 	runLICM(g)
 	// 6. Dead Code Elimination (strip unused pure ops)
 	runDCE(g)
-	// 7. Register Allocation across unboxed Int32/Float64/Bool/Tagged banks
-	allocateRegisters(g)
+	// 7. Representations, registers and Phi moves
+	maglev.Finalize(&g.Graph)
 
 	return &Code{Graph: g}, nil
 }
@@ -62,7 +59,7 @@ func insertBeforeTerminator(blk *maglev.Block, n *maglev.Node) {
 	termIdx := len(blk.Nodes)
 	if termIdx > 0 {
 		switch blk.Nodes[termIdx-1].Op {
-		case maglev.OpJump, maglev.OpJumpLoop, maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpReturn:
+		case maglev.OpJump, maglev.OpJumpLoop, maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpReturn, maglev.OpThrow:
 			termIdx--
 		}
 	}
@@ -72,17 +69,7 @@ func insertBeforeTerminator(blk *maglev.Block, n *maglev.Node) {
 }
 
 func cloneDeopt(d *maglev.DeoptInfo, reason string) *maglev.DeoptInfo {
-	if d == nil {
-		return nil
-	}
-	regs := make([]int, len(d.RegNodes))
-	copy(regs, d.RegNodes)
-	return &maglev.DeoptInfo{
-		BytecodePC: d.BytecodePC,
-		Reason:     reason,
-		AccNode:    d.AccNode,
-		RegNodes:   regs,
-	}
+	return &maglev.DeoptInfo{BytecodePC: d.BytecodePC, Reason: reason, AccNode: d.AccNode, RegNodes: append([]int(nil), d.RegNodes...)}
 }
 
 // replaceUses rewrites all references to oldID with newID across the graph
@@ -105,16 +92,11 @@ func replaceUses(g *Graph, oldID, newID int) {
 					n.Inputs[i] = newID
 				}
 			}
-			if n.Deopt != nil {
-				if n.Deopt.AccNode == oldID {
-					n.Deopt.AccNode = newID
+			n.Deopt.Refs(func(id *int) {
+				if *id == oldID {
+					*id = newID
 				}
-				for i, rn := range n.Deopt.RegNodes {
-					if rn == oldID {
-						n.Deopt.RegNodes[i] = newID
-					}
-				}
-			}
+			})
 		}
 	}
 }
@@ -142,12 +124,7 @@ func runTrivialPhiElimination(g *Graph) {
 				for _, in := range n.Inputs {
 					used[in] = true
 				}
-				if n.Deopt != nil {
-					used[n.Deopt.AccNode] = true
-					for _, rn := range n.Deopt.RegNodes {
-						used[rn] = true
-					}
-				}
+				n.Deopt.Refs(func(id *int) { used[*id] = true })
 			}
 		}
 
@@ -208,12 +185,12 @@ func runFunctionInlining(g *Graph) {
 				out = append(out, n)
 				continue
 			}
-			calleeMC, err := maglev.Compile(calleeBA, calleeFn.Feedback)
-			if err != nil || len(calleeMC.Graph.Blocks) == 0 {
+			calleeG, err := maglev.Build(calleeBA, calleeFn.Feedback)
+			if err != nil || len(calleeG.Blocks) == 0 {
 				out = append(out, n)
 				continue
 			}
-			cblk := calleeMC.Graph.Blocks[0]
+			cblk := calleeG.Blocks[0]
 			if len(cblk.Succs) != 0 || len(cblk.Phis) > 0 || len(cblk.Nodes) == 0 || len(cblk.Nodes) > 40 ||
 				cblk.Nodes[len(cblk.Nodes)-1].Op != maglev.OpReturn {
 				out = append(out, n)
@@ -241,7 +218,7 @@ func runFunctionInlining(g *Graph) {
 			chk.Deopt = cloneDeopt(n.Deopt, "CallIC target mismatch")
 			out = append(out, chk)
 
-			idMap := make(map[int]int, len(calleeMC.Graph.AllNodes))
+			idMap := make(map[int]int, len(calleeG.AllNodes))
 			undefID := -1
 			getUndef := func() int {
 				if undefID < 0 {
@@ -273,15 +250,9 @@ func runFunctionInlining(g *Graph) {
 						mappedInputs[i] = idMap[inID]
 					}
 					cloned := newGraphNode(g, cn.Op, cn.Rep, mappedInputs...)
-					cloned.Imm = cn.Imm
-					cloned.F64 = cn.F64
-					cloned.ConstVal = cn.ConstVal
-					cloned.ShapeID = cn.ShapeID
-					cloned.Slot = cn.Slot
-					cloned.PolyEntries = cn.PolyEntries
-					cloned.PolyCount = cn.PolyCount
-					cloned.CalleeTarget = cn.CalleeTarget
-					cloned.Name = cn.Name
+					id := cloned.ID
+					*cloned = *cn
+					cloned.ID, cloned.Inputs, cloned.PC = id, mappedInputs, n.PC
 					if cn.Deopt != nil {
 						cloned.Deopt = cloneDeopt(n.Deopt, "inlined: "+cn.Deopt.Reason)
 					}
@@ -300,6 +271,8 @@ func runFunctionInlining(g *Graph) {
 	}
 }
 
+// isInlinableCalleeOp allows only what a script cannot observe: when a guard in
+// the inlined body fails, the whole call is made again in Ignition.
 func isInlinableCalleeOp(op maglev.Op) bool {
 	switch op {
 	case maglev.OpNop, maglev.OpParam, maglev.OpReturn,
@@ -315,137 +288,155 @@ func isInlinableCalleeOp(op maglev.Op) bool {
 		maglev.OpFloat64Pow, maglev.OpFloat64Negate,
 		maglev.OpInt32LessThan, maglev.OpInt32LessEqual, maglev.OpInt32GreaterThan, maglev.OpInt32GreaterEqual, maglev.OpInt32Equal,
 		maglev.OpFloat64LessThan, maglev.OpFloat64LessEqual, maglev.OpFloat64GreaterThan, maglev.OpFloat64GreaterEqual, maglev.OpFloat64Equal,
-		maglev.OpLoadTaggedField, maglev.OpLoadPolymorphicField, maglev.OpGenericLoadNamed, maglev.OpGetKeyed,
-		maglev.OpCreateObject, maglev.OpCreateArray,
-		maglev.OpLogicalNot, maglev.OpTypeOf, maglev.OpToNumber,
-		maglev.OpGenericAdd, maglev.OpGenericSub, maglev.OpGenericMul, maglev.OpGenericDiv,
-		maglev.OpGenericMod, maglev.OpGenericPow, maglev.OpGenericNegate,
-		maglev.OpGenericLessThan, maglev.OpGenericLessEqual, maglev.OpGenericGreaterThan, maglev.OpGenericGreaterEqual,
-		maglev.OpGenericEqual, maglev.OpGenericStrictEqual:
+		maglev.OpTruncateToInt32, maglev.OpInt32Mod, maglev.OpFloat64Mod,
+		maglev.OpLoadTaggedField, maglev.OpLoadPolymorphicField, maglev.OpLogicalNot, maglev.OpTypeOf:
 		return true
 	default:
 		return false
 	}
 }
 
-// runEscapeAnalysis performs intra-procedural escape analysis on OpCreateObject:
-// if a newly created object never escapes via Return, Call, StoreGlobal, or
-// being stored into another object, its StoreTaggedField/LoadTaggedField pairs
-// are scalar-replaced with direct SSA values and the allocation is removed.
+// clobbers reports whether op may run script or change the shape of an object.
+func clobbers(op maglev.Op) bool {
+	if isGVNEligible(op) || isPureOp(op) {
+		return false
+	}
+	switch op {
+	case maglev.OpNop, maglev.OpPhi, maglev.OpCheckMaps, maglev.OpCheckFunction,
+		maglev.OpLoadTaggedField, maglev.OpStoreTaggedField, maglev.OpLoadPolymorphicField, maglev.OpStorePolymorphicField,
+		maglev.OpCreateObject, maglev.OpCreateArray, maglev.OpCloneArray, maglev.OpCreateRegExp, maglev.OpCreateClosure,
+		maglev.OpLoadContext, maglev.OpStoreContext, maglev.OpThrowIfHole,
+		maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpJump, maglev.OpJumpLoop,
+		maglev.OpReturn, maglev.OpThrow:
+		return false
+	}
+	return true
+}
+
+func clobbered(g *Graph) bool {
+	for _, blk := range g.Blocks {
+		for _, n := range blk.Nodes {
+			if clobbers(n.Op) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// runEscapeAnalysis removes objects that are only used, by property name, in
+// the block that creates them: reads of a property become the value written.
+// A guard that may fail while the object is live learns how to make it.
 func runEscapeAnalysis(g *Graph) {
 	for _, blk := range g.Blocks {
 		for _, alloc := range blk.Nodes {
-			if alloc.Op != maglev.OpCreateObject {
-				continue
+			if alloc.Op == maglev.OpCreateObject && !escapes(g, blk, alloc.ID) && replaceObject(g, blk, alloc, false) {
+				replaceObject(g, blk, alloc, true)
+				g.Stats.ScalarReplacedAllocs++
 			}
-			escaped := false
-			for _, b2 := range g.Blocks {
-				for _, p := range b2.Phis {
-					for _, in := range p.Inputs {
-						if in == alloc.ID {
-							escaped = true
-						}
-					}
-				}
-				for _, n := range b2.Nodes {
-					if n.Op == maglev.OpNop {
-						continue
-					}
-					for idx, in := range n.Inputs {
-						if in != alloc.ID {
-							continue
-						}
-						switch n.Op {
-						case maglev.OpGenericStoreNamed, maglev.OpStoreTaggedField:
-							if idx != 0 {
-								escaped = true
-							}
-						case maglev.OpGenericLoadNamed, maglev.OpLoadTaggedField, maglev.OpCheckMaps:
-							// Non-escaping read/check
-						default:
-							escaped = true
-						}
-					}
-				}
-			}
-			if escaped {
-				continue
-			}
-			// Scalar-replace fields within the same block.
-			fieldVal := make(map[string]int)
-			fieldSlot := make(map[string]int)
-			slotVal := make(map[int]int)
-			nextSlot := 0
-			allLoadsReplaced := true
-			hadOps := false
-			for _, n := range blk.Nodes {
-				if n.Op != maglev.OpNop && len(n.Inputs) > 0 && n.Inputs[0] == alloc.ID {
-					switch n.Op {
-					case maglev.OpGenericStoreNamed:
-						slot, ok := fieldSlot[n.Name]
-						if !ok {
-							slot = nextSlot
-							fieldSlot[n.Name] = slot
-							nextSlot++
-						}
-						fieldVal[n.Name] = n.Inputs[1]
-						slotVal[slot] = n.Inputs[1]
-						hadOps = true
-					case maglev.OpStoreTaggedField:
-						slotVal[n.Slot] = n.Inputs[1]
-						hadOps = true
-					case maglev.OpGenericLoadNamed:
-						if _, ok := fieldVal[n.Name]; !ok {
-							allLoadsReplaced = false
-						}
-						hadOps = true
-					case maglev.OpLoadTaggedField:
-						if _, ok := slotVal[n.Slot]; !ok {
-							allLoadsReplaced = false
-						}
-						hadOps = true
-					}
-				}
-			}
-			if !hadOps || !allLoadsReplaced {
-				continue
-			}
-			// Second pass: commit scalar replacements and remove allocation.
-			fieldVal = make(map[string]int)
-			fieldSlot = make(map[string]int)
-			slotVal = make(map[int]int)
-			nextSlot = 0
-			for _, n := range blk.Nodes {
-				if n.Op != maglev.OpNop && len(n.Inputs) > 0 && n.Inputs[0] == alloc.ID {
-					switch n.Op {
-					case maglev.OpGenericStoreNamed:
-						slot, ok := fieldSlot[n.Name]
-						if !ok {
-							slot = nextSlot
-							fieldSlot[n.Name] = slot
-							nextSlot++
-						}
-						fieldVal[n.Name] = n.Inputs[1]
-						slotVal[slot] = n.Inputs[1]
-						n.Op = maglev.OpNop
-					case maglev.OpStoreTaggedField:
-						slotVal[n.Slot] = n.Inputs[1]
-						n.Op = maglev.OpNop
-					case maglev.OpGenericLoadNamed:
-						replaceUses(g, n.ID, fieldVal[n.Name])
-						n.Op = maglev.OpNop
-					case maglev.OpLoadTaggedField:
-						replaceUses(g, n.ID, slotVal[n.Slot])
-						n.Op = maglev.OpNop
-					case maglev.OpCheckMaps:
-						n.Op = maglev.OpNop
-					}
-				}
-			}
-			alloc.Op = maglev.OpNop
-			g.Stats.ScalarReplacedAllocs++
 		}
 	}
+}
+
+// escapes reports whether object id is used by anything but property accesses
+// in blk.
+func escapes(g *Graph, blk *maglev.Block, id int) bool {
+	for _, b := range g.Blocks {
+		for _, p := range b.Phis {
+			for _, in := range p.Inputs {
+				if in == id {
+					return true
+				}
+			}
+		}
+		for _, n := range b.Nodes {
+			for i, in := range n.Inputs {
+				if in != id || n.Op == maglev.OpNop {
+					continue
+				}
+				switch n.Op {
+				case maglev.OpDefineNamed, maglev.OpGenericStoreNamed, maglev.OpStoreTaggedField,
+					maglev.OpGenericLoadNamed, maglev.OpLoadTaggedField, maglev.OpCheckMaps:
+					if i != 0 || b != blk {
+						return true
+					}
+				default:
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// replaceObject follows the properties of alloc through blk. It reports
+// whether every access is understood and, if commit is set, removes them.
+func replaceObject(g *Graph, blk *maglev.Block, alloc *maglev.Node, commit bool) bool {
+	var keys []string
+	var vals []int
+	shape := uint32(0)
+	live := false
+	describe := func(d *maglev.DeoptInfo) {
+		uses := false
+		d.Refs(func(id *int) { uses = uses || *id == alloc.ID })
+		if uses && commit {
+			d.Virtual = append(d.Virtual, maglev.Virtual{Node: alloc.ID, Keys: append([]string(nil), keys...), Vals: append([]int(nil), vals...)})
+		}
+	}
+	for _, n := range blk.Nodes {
+		if n == alloc {
+			live = true
+			continue
+		}
+		if !live || n.Op == maglev.OpNop {
+			continue
+		}
+		if len(n.Inputs) == 0 || n.Inputs[0] != alloc.ID {
+			describe(n.Deopt)
+			continue
+		}
+		i := n.Slot
+		switch n.Op {
+		case maglev.OpDefineNamed, maglev.OpGenericStoreNamed, maglev.OpGenericLoadNamed:
+			i = slices.Index(keys, n.Name)
+		case maglev.OpCheckMaps:
+			if n.ShapeID != shape {
+				return false
+			}
+			if commit {
+				n.Op = maglev.OpNop
+			}
+			continue
+		}
+		if n.Op == maglev.OpDefineNamed && i < 0 {
+			if n.IC.Chain.Next == nil || n.Name == "__proto__" {
+				return false
+			}
+			keys, vals, shape = append(keys, n.Name), append(vals, n.Inputs[1]), n.IC.Chain.Next.ID
+		} else if i < 0 || i >= len(keys) {
+			return false
+		} else if n.Op == maglev.OpGenericLoadNamed || n.Op == maglev.OpLoadTaggedField {
+			if commit {
+				replaceUses(g, n.ID, vals[i])
+			}
+		} else {
+			vals[i] = n.Inputs[1]
+		}
+		if commit {
+			n.Op = maglev.OpNop
+		}
+	}
+	for _, b := range g.Blocks {
+		if b != blk {
+			for _, n := range b.Nodes {
+				describe(n.Deopt)
+			}
+		}
+	}
+	if commit {
+		alloc.Op = maglev.OpNop
+	}
+	return true
 }
 
 // runLoopPhiUnboxing promotes loop-header Phis to RepInt32 or RepFloat64,
@@ -493,33 +484,6 @@ func tryUnboxPhiInt32(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
 		}
 	}
 
-	// Verify all uses of phi are compatible with RepInt32.
-	for _, b2 := range g.Blocks {
-		for _, p2 := range b2.Phis {
-			if p2.ID == phi.ID {
-				continue
-			}
-			for _, in := range p2.Inputs {
-				if in == phi.ID && p2.Rep != maglev.RepTagged && p2.Rep != maglev.RepInt32 && p2.Rep != maglev.RepFloat64 {
-					return false
-				}
-			}
-		}
-		for _, n := range b2.Nodes {
-			if n.Op == maglev.OpNop {
-				continue
-			}
-			for idx, in := range n.Inputs {
-				if in != phi.ID {
-					continue
-				}
-				if !isSafeInt32PhiUse(n.Op, idx) {
-					return false
-				}
-			}
-		}
-	}
-
 	unboxedInputs := make([]int, len(phi.Inputs))
 	for i, inID := range phi.Inputs {
 		if inID == phi.ID {
@@ -548,12 +512,10 @@ func tryUnboxPhiInt32(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
 		for _, n := range b2.Nodes {
 			if len(n.Inputs) == 1 && n.Inputs[0] == phi.ID {
 				switch n.Op {
-				case maglev.OpCheckedSmiUntag, maglev.OpInt32ToTagged:
-					if n.Op == maglev.OpCheckedSmiUntag {
-						replaceUses(g, n.ID, phi.ID)
-						n.Op = maglev.OpNop
-						g.Stats.RedundantChecksEliminated++
-					}
+				case maglev.OpCheckedSmiUntag, maglev.OpTruncateToInt32:
+					replaceUses(g, n.ID, phi.ID)
+					n.Op = maglev.OpNop
+					g.Stats.RedundantChecksEliminated++
 				case maglev.OpCheckedNumberUntag:
 					n.Op = maglev.OpInt32ToFloat64
 					n.Deopt = nil
@@ -563,31 +525,6 @@ func tryUnboxPhiInt32(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
 		}
 	}
 	return true
-}
-
-func isSafeInt32PhiUse(op maglev.Op, idx int) bool {
-	switch op {
-	case maglev.OpCheckedSmiUntag, maglev.OpCheckedNumberUntag,
-		maglev.OpInt32ToTagged, maglev.OpInt32ToFloat64,
-		maglev.OpReturn, maglev.OpBranchIfTrue, maglev.OpBranchIfNullish,
-		maglev.OpLogicalNot, maglev.OpTypeOf, maglev.OpToNumber,
-		maglev.OpGenericAdd, maglev.OpGenericSub, maglev.OpGenericMul,
-		maglev.OpGenericDiv, maglev.OpGenericMod, maglev.OpGenericPow, maglev.OpGenericNegate,
-		maglev.OpGenericLessThan, maglev.OpGenericLessEqual,
-		maglev.OpGenericGreaterThan, maglev.OpGenericGreaterEqual,
-		maglev.OpGenericEqual, maglev.OpGenericStrictEqual,
-		maglev.OpCreateArray, maglev.OpStoreGlobal, maglev.OpStoreClosureVar,
-		maglev.OpCall, maglev.OpCallMethod, maglev.OpConstruct:
-		return true
-	case maglev.OpGetKeyed:
-		return idx == 1
-	case maglev.OpSetKeyed:
-		return idx == 1 || idx == 2
-	case maglev.OpStoreTaggedField, maglev.OpStorePolymorphicField, maglev.OpGenericStoreNamed:
-		return idx == 1
-	default:
-		return false
-	}
 }
 
 func tryUnboxPhiFloat64(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
@@ -612,32 +549,6 @@ func tryUnboxPhiFloat64(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
 	}
 	if !hasFloatSource {
 		return false
-	}
-
-	for _, b2 := range g.Blocks {
-		for _, p2 := range b2.Phis {
-			if p2.ID == phi.ID {
-				continue
-			}
-			for _, in := range p2.Inputs {
-				if in == phi.ID && p2.Rep != maglev.RepTagged && p2.Rep != maglev.RepFloat64 {
-					return false
-				}
-			}
-		}
-		for _, n := range b2.Nodes {
-			if n.Op == maglev.OpNop {
-				continue
-			}
-			for idx, in := range n.Inputs {
-				if in != phi.ID {
-					continue
-				}
-				if !isSafeFloat64PhiUse(n.Op, idx) {
-					return false
-				}
-			}
-		}
 	}
 
 	unboxedInputs := make([]int, len(phi.Inputs))
@@ -689,28 +600,6 @@ func tryUnboxPhiFloat64(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
 	return true
 }
 
-func isSafeFloat64PhiUse(op maglev.Op, idx int) bool {
-	switch op {
-	case maglev.OpCheckedNumberUntag, maglev.OpFloat64ToTagged,
-		maglev.OpReturn, maglev.OpBranchIfTrue, maglev.OpBranchIfNullish,
-		maglev.OpLogicalNot, maglev.OpTypeOf, maglev.OpToNumber,
-		maglev.OpGenericAdd, maglev.OpGenericSub, maglev.OpGenericMul,
-		maglev.OpGenericDiv, maglev.OpGenericMod, maglev.OpGenericPow, maglev.OpGenericNegate,
-		maglev.OpGenericLessThan, maglev.OpGenericLessEqual,
-		maglev.OpGenericGreaterThan, maglev.OpGenericGreaterEqual,
-		maglev.OpGenericEqual, maglev.OpGenericStrictEqual,
-		maglev.OpCreateArray, maglev.OpStoreGlobal, maglev.OpStoreClosureVar,
-		maglev.OpCall, maglev.OpCallMethod, maglev.OpConstruct:
-		return true
-	case maglev.OpSetKeyed:
-		return idx == 2
-	case maglev.OpStoreTaggedField, maglev.OpStorePolymorphicField, maglev.OpGenericStoreNamed:
-		return idx == 1
-	default:
-		return false
-	}
-}
-
 // runConstantFoldAndAlgebraic folds constant arithmetic/bitwise ops and simplifies
 // algebraic identities (x + 0, x - 0, x * 1, x * 0, x | 0, x ^ 0, x << 0, x >> 0).
 func runConstantFoldAndAlgebraic(g *Graph) {
@@ -760,7 +649,7 @@ func runConstantFoldAndAlgebraic(g *Graph) {
 				a, b := all[n.Inputs[0]], all[n.Inputs[1]]
 				if a.Op == maglev.OpConstInt32 && b.Op == maglev.OpConstInt32 {
 					s := int64(a.Imm) * int64(b.Imm)
-					if s >= math.MinInt32 && s <= math.MaxInt32 {
+					if s >= math.MinInt32 && s <= math.MaxInt32 && !(s == 0 && a.Imm|b.Imm < 0) {
 						n.Op = maglev.OpConstInt32
 						n.Imm = int32(s)
 						n.Inputs = nil
@@ -774,12 +663,6 @@ func runConstantFoldAndAlgebraic(g *Graph) {
 				} else if a.Op == maglev.OpConstInt32 && a.Imm == 1 {
 					replaceUses(g, n.ID, b.ID)
 					n.Op = maglev.OpNop
-					g.Stats.AlgebraicSimps++
-				} else if (b.Op == maglev.OpConstInt32 && b.Imm == 0) || (a.Op == maglev.OpConstInt32 && a.Imm == 0) {
-					n.Op = maglev.OpConstInt32
-					n.Imm = 0
-					n.Inputs = nil
-					n.Deopt = nil
 					g.Stats.AlgebraicSimps++
 				}
 
@@ -806,15 +689,9 @@ func runConstantFoldAndAlgebraic(g *Graph) {
 					replaceUses(g, n.ID, a.ID)
 					n.Op = maglev.OpNop
 					g.Stats.AlgebraicSimps++
-				} else if n.Imm == 0 {
-					n.Op = maglev.OpConstInt32
-					n.Imm = 0
-					n.Inputs = nil
-					n.Deopt = nil
-					g.Stats.AlgebraicSimps++
 				} else if a.Op == maglev.OpConstInt32 {
 					s := int64(a.Imm) * int64(n.Imm)
-					if s >= math.MinInt32 && s <= math.MaxInt32 {
+					if s >= math.MinInt32 && s <= math.MaxInt32 && !(s == 0 && a.Imm|n.Imm < 0) {
 						n.Op = maglev.OpConstInt32
 						n.Imm = int32(s)
 						n.Inputs = nil
@@ -958,10 +835,7 @@ func runGVNAndCheckElim(g *Graph) {
 				fns[fk] = true
 				continue
 			}
-			// Calls or shape-changing stores invalidate map assumptions for safety.
-			switch n.Op {
-			case maglev.OpCall, maglev.OpCallMethod, maglev.OpConstruct,
-				maglev.OpGenericStoreNamed, maglev.OpSetKeyed:
+			if clobbers(n.Op) {
 				clear(maps)
 				continue
 			}
@@ -991,6 +865,10 @@ func runGVNAndCheckElim(g *Graph) {
 	}
 
 	processBlock(g.Blocks[0], entryTable, entryMaps, entryFns)
+	if clobbered(g) {
+		// Code between the entry and another block may change what was checked.
+		clear(entryMaps)
+	}
 	for bi := 1; bi < len(g.Blocks); bi++ {
 		localTable := make(map[gvnKey]int, len(entryTable))
 		for k, v := range entryTable {
@@ -1017,50 +895,78 @@ func isGVNEligible(op maglev.Op) bool {
 		maglev.OpInt32BitAnd, maglev.OpInt32BitOr, maglev.OpInt32BitXor, maglev.OpInt32BitNot,
 		maglev.OpInt32Shl, maglev.OpInt32Shr, maglev.OpInt32UShr,
 		maglev.OpFloat64Add, maglev.OpFloat64Sub, maglev.OpFloat64Mul, maglev.OpFloat64Div,
-		maglev.OpFloat64Pow, maglev.OpFloat64Negate:
+		maglev.OpFloat64Pow, maglev.OpFloat64Mod, maglev.OpFloat64Negate, maglev.OpInt32Mod, maglev.OpTruncateToInt32:
 		return true
 	default:
 		return false
 	}
 }
 
-// runLICM hoists loop-invariant constants and speculative guards
-// (CheckedSmiUntag, CheckedNumberUntag, CheckMaps, CheckFunction) on
-// loop-invariant B0 values out of loop headers into block B0 (preheader).
+// runLICM hoists constants and speculative guards on values from outside a
+// loop out of the loop's header into the block that enters the loop.
 func runLICM(g *Graph) {
-	if len(g.Blocks) < 2 {
-		return
-	}
-	preheader := g.Blocks[0]
-	inB0 := make(map[int]bool)
-	for _, n := range preheader.Nodes {
-		if n.Op != maglev.OpNop {
-			inB0[n.ID] = true
+	pure := !clobbered(g)
+	at := map[int]int{} // block of each node
+	for bi, blk := range g.Blocks {
+		for _, n := range blk.Phis {
+			at[n.ID] = bi
+		}
+		for _, n := range blk.Nodes {
+			at[n.ID] = bi
 		}
 	}
-
-	for bi := 1; bi < len(g.Blocks); bi++ {
-		blk := g.Blocks[bi]
-		if !blk.IsLoopHeader {
+	for bi, blk := range g.Blocks {
+		if !blk.IsLoopHeader || len(blk.Preds) < 2 {
 			continue
 		}
+		pre := g.Blocks[blk.Preds[0]]
+		if pre.ID >= bi || len(pre.Succs) != 1 {
+			continue
+		}
+		// outside returns the value that id has when the loop is entered.
+		outside := func(id int) (int, bool) {
+			if id >= 0 && at[id] == bi {
+				if n := g.AllNodes[id]; n.Op == maglev.OpPhi {
+					return n.Inputs[0], true
+				}
+				return 0, false
+			}
+			return id, id < 0 || at[id] < bi
+		}
 		var kept []*maglev.Node
+		effects := false
 		for _, n := range blk.Nodes {
-			canHoist := false
-			if n.Op == maglev.OpConstInt32 || n.Op == maglev.OpConstFloat64 {
-				canHoist = true
-			} else if (n.Op == maglev.OpCheckedSmiUntag || n.Op == maglev.OpCheckedNumberUntag ||
-				n.Op == maglev.OpCheckMaps || n.Op == maglev.OpCheckFunction) &&
-				len(n.Inputs) == 1 && inB0[n.Inputs[0]] {
-				canHoist = true
+			hoist := n.Op == maglev.OpConstInt32 || n.Op == maglev.OpConstFloat64
+			switch n.Op {
+			case maglev.OpCheckedSmiUntag, maglev.OpCheckedNumberUntag, maglev.OpTruncateToInt32, maglev.OpCheckMaps, maglev.OpCheckFunction:
+				if effects || at[n.Inputs[0]] >= bi || n.Op == maglev.OpCheckMaps && !pure {
+					break
+				}
+				// A failure now happens on entry to the loop: the state must
+				// be known there.
+				d := cloneDeopt(n.Deopt, n.Deopt.Reason)
+				d.Virtual = n.Deopt.Virtual
+				hoist = len(d.Virtual) == 0
+				d.Refs(func(id *int) {
+					o, ok := outside(*id)
+					if *id = o; !ok {
+						hoist = false
+					}
+				})
+				if hoist {
+					n.Deopt = d
+				}
 			}
-			if canHoist {
-				insertBeforeTerminator(preheader, n)
-				inB0[n.ID] = true
+			if hoist {
+				insertBeforeTerminator(pre, n)
+				at[n.ID] = pre.ID
 				g.Stats.LICMHoisted++
-			} else {
-				kept = append(kept, n)
+				continue
 			}
+			if !isPureOp(n.Op) && !isGVNEligible(n.Op) && n.Op != maglev.OpCheckMaps && n.Op != maglev.OpCheckFunction {
+				effects = true
+			}
+			kept = append(kept, n)
 		}
 		blk.Nodes = kept
 	}
@@ -1082,12 +988,7 @@ func runDCE(g *Graph) {
 			for _, in := range n.Inputs {
 				used[in] = true
 			}
-			if n.Deopt != nil {
-				used[n.Deopt.AccNode] = true
-				for _, rn := range n.Deopt.RegNodes {
-					used[rn] = true
-				}
-			}
+			n.Deopt.Refs(func(id *int) { used[*id] = true })
 		}
 	}
 
@@ -1116,7 +1017,7 @@ func isPureOp(op maglev.Op) bool {
 		maglev.OpInt32BitAnd, maglev.OpInt32BitOr, maglev.OpInt32BitXor, maglev.OpInt32BitNot,
 		maglev.OpInt32Shl, maglev.OpInt32Shr, maglev.OpInt32UShr,
 		maglev.OpFloat64Add, maglev.OpFloat64Sub, maglev.OpFloat64Mul, maglev.OpFloat64Div,
-		maglev.OpFloat64Pow, maglev.OpFloat64Negate,
+		maglev.OpFloat64Pow, maglev.OpFloat64Mod, maglev.OpFloat64Negate,
 		maglev.OpInt32LessThan, maglev.OpInt32LessEqual,
 		maglev.OpInt32GreaterThan, maglev.OpInt32GreaterEqual, maglev.OpInt32Equal,
 		maglev.OpFloat64LessThan, maglev.OpFloat64LessEqual,
@@ -1126,28 +1027,4 @@ func isPureOp(op maglev.Op) bool {
 	default:
 		return false
 	}
-}
-
-func allocateRegisters(g *Graph) {
-	i32, f64, val, breg := 0, 0, 0, 0
-	for _, n := range g.AllNodes {
-		switch n.Rep {
-		case maglev.RepInt32:
-			n.Reg = i32
-			i32++
-		case maglev.RepFloat64:
-			n.Reg = f64
-			f64++
-		case maglev.RepBool:
-			n.Reg = breg
-			breg++
-		default:
-			n.Reg = val
-			val++
-		}
-	}
-	g.NumI32Regs = i32
-	g.NumF64Regs = f64
-	g.NumValRegs = val
-	g.NumBoolReg = breg
 }
