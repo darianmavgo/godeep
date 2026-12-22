@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-370 capabilities of 130 drivers and subsystems: 159 confirmed native, 10 seen on Parallels.
+370 capabilities of 130 drivers and subsystems: 160 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -967,7 +967,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Chromium V8 parity: BigInt, Float16Array, SAB/Atomics, ES2022-ES2026 & Intl, private class fields, async generators, Maglev/Turboshaft inlining & Float64 Phi unboxing, ARM64/AMD64 FP+bitwise codegen | 2026-12-22 14:32 |  |  | 8face5d2 natively on M1 Pro: TestLiveV8 passes 13 of 13, Wikipedia and Hacker News load clean. youtube.com takes the whole kernel down: index out of range in ignition/vm.go:342 (OpLdaContext) under direct eval in its service worker, in a bare goroutine from content/progressive.go; same panic on Windows. GitHub logs 5 import-outside-a-module errors. Mac rolled back to 29876631. Not marked native until YouTube loads. |
+| Chromium V8 parity: BigInt, Float16Array, SAB/Atomics, ES2022-ES2026 & Intl, private class fields, async generators, Maglev/Turboshaft inlining & Float64 Phi unboxing, ARM64/AMD64 FP+bitwise codegen | 2026-12-22 14:32 |  | 2026-12-22 17:13 | Confirmed natively on M1 Pro (73c2d242): TestLiveV8 passes 13 of 13 and youtube.com renders its signed-out home page with 0 console errors (8face5d2 reset the Mac there). Left: GitHub logs 5 import-outside-a-module errors; Wikipedia took 17-20 s in 2 of 4 loads, when its page came with a banner. Which tier ran the code, and async generators, were not checked on the Mac. |
 | Chromium conformance (V8's own mjsunit suite) | 2026-12-22 15:36 |  |  | YouTube no longer panics and Go panics become JS errors. mjsunit 3912/4230 (92.5%, was 54%): functions hoisted in eval code get the right scope, finally runs in its try's scope, using/await using, eval and catch redeclaration rules, no private names in class heritage; deep-recursion and slow-path fixes; webterm runs page goroutines on its Proc. youtube.com loads in hosted webterm on Windows with 0 console errors. Not run on Parallels or the Mac; no race detector on this host. Left: ES modules (github.com shows 5 import errors), 318 mjsunit tests |
 | Handle empty statements (nil AST Stmt) in Ignition compiler | 2026-12-22 12:37 |  |  | Fixed compileStmt(nil) returning unsupported statement <nil> on minified JS empty statements (;); verified by go test -count=3 ./pkg/web/v8/... and authcheck all |
 | Milestone 1: Go host-func bridge, try/catch/finally, class/extends, descriptors, closures & builtins | 2026-12-22 11:28 |  |  | Implemented RegisterHostFunc/SetGlobal/GetGlobal + syncV8HostFuncs binding __dom/__host/__console/__now/__timer/__webapi, try/catch/finally + V8 Error.stack, class/extends/super, Object.defineProperty getters/setters, lexical closures, Array/String/Function/JSON/Math/Map/Set; verified 3x against real dom.Node mutation + Turboshaft tier-up and nofakes |
