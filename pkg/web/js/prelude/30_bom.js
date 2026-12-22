@@ -1157,11 +1157,29 @@
       try {
         if (typeof g.fetch === "function") {
           const headers = {};
-          let body = data == null ? "" : data;
-          if (data && typeof data === "object" && typeof data.type === "string" && data.type) {
-            headers["Content-Type"] = data.type;
+          let body = "";
+          if (data == null) {
+            body = "";
+          } else if (typeof data === "string") {
+            body = data;
+            headers["Content-Type"] = "text/plain;charset=UTF-8";
+          } else if (data instanceof Blob) {
+            body = data._bytes ? new TextDecoder().decode(data._bytes) : "";
+            headers["Content-Type"] = data.type || "application/octet-stream";
+          } else if (data instanceof URLSearchParams) {
+            body = data.toString();
+            headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
+          } else if (data instanceof ArrayBuffer) {
+            body = new TextDecoder().decode(new Uint8Array(data));
+            headers["Content-Type"] = "application/octet-stream";
+          } else if (ArrayBuffer.isView(data)) {
+            body = new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+            headers["Content-Type"] = "application/octet-stream";
+          } else {
+            body = String(data);
+            headers["Content-Type"] = "text/plain;charset=UTF-8";
           }
-          g.fetch(String(url), { method: "POST", headers, body, credentials: "include", keepalive: true }).catch(() => {});
+          g.fetch(String(url), { method: "POST", headers, body, credentials: "include", mode: "cors", keepalive: true }).catch(() => {});
         }
         return true;
       } catch (_) {

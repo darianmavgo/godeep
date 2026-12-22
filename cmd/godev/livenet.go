@@ -220,12 +220,18 @@ func livenetCmd(r *Run, args []string) error {
 
 	godeepNet := make([]webref.LiveNetEntry, 0, len(wtRep.Network))
 	for _, ne := range wtRep.Network {
+		bytesVal := ne.Bytes
+		if ne.WireBytes > 0 {
+			bytesVal = ne.WireBytes
+		}
 		godeepNet = append(godeepNet, webref.LiveNetEntry{
 			URL:        ne.URL,
 			Method:     ne.Method,
 			Kind:       webref.NormalizeNetKind(ne.Kind),
 			Status:     ne.Status,
-			Bytes:      ne.Bytes,
+			Protocol:   ne.Protocol,
+			FromCache:  ne.FromCache,
+			Bytes:      bytesVal,
 			DurationMS: ne.DurationMS,
 			Origin:     ne.Origin,
 			Referer:    ne.Referer,

@@ -66,6 +66,8 @@ type Response struct {
 	Header     http.Header
 	Body       []byte
 	FromCache  bool
+	Protocol   string // "h3", "h2", "http/1.1"
+	WireBytes  int    // compressed wire size when known, else len(Body)
 }
 
 // StatusError is returned for HTTP status codes >= 400. Body is still set.
@@ -114,6 +116,13 @@ type Fetcher struct {
 	altSvc      *altSvcCache
 	h3Once      sync.Once
 	h3RT        http.RoundTripper
+	hstsOnce    sync.Once
+	hstsStore   *HSTSStore
+}
+
+func (f *Fetcher) hsts() *HSTSStore {
+	f.hstsOnce.Do(func() { f.hstsStore = NewHSTSStore() })
+	return f.hstsStore
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -451,6 +460,13 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetch: %w", err)
 	}
+	now := time.Now()
+	if f.Now != nil {
+		now = f.Now()
+	}
+	if up, upgraded := f.hsts().Upgrade(u, now); upgraded {
+		u = up
+	}
 	if u.Scheme == "file" {
 		if method != http.MethodGet {
 			return nil, fmt.Errorf("fetch: method %s not supported for file://", method)
@@ -538,19 +554,49 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		}
 	}
 	finalURL := u.String()
+	finalU := u
 	if resp.Request != nil && resp.Request.URL != nil {
-		finalURL = resp.Request.URL.String()
+		finalU = resp.Request.URL
+		finalURL = finalU.String()
+	}
+	if hstsHdr := resp.Header.Get("Strict-Transport-Security"); hstsHdr != "" {
+		now := time.Now()
+		if f.Now != nil {
+			now = f.Now()
+		}
+		f.hsts().Observe(finalU, hstsHdr, now)
+	}
+	proto := normalizeHTTPProto(resp.Proto)
+	wireBytes := len(body)
+	if resp.ContentLength > 0 {
+		wireBytes = int(resp.ContentLength)
 	}
 	res := &Response{
 		URL:        finalURL,
 		StatusCode: resp.StatusCode,
 		Header:     resp.Header.Clone(),
 		Body:       body,
+		Protocol:   proto,
+		WireBytes:  wireBytes,
 	}
 	if resp.StatusCode >= 400 {
 		return res, &StatusError{URL: finalURL, Status: resp.StatusCode}
 	}
 	return res, nil
+}
+
+func normalizeHTTPProto(proto string) string {
+	p := strings.ToLower(strings.TrimSpace(proto))
+	switch {
+	case strings.HasPrefix(p, "http/3") || p == "h3":
+		return "h3"
+	case strings.HasPrefix(p, "http/2") || p == "h2":
+		return "h2"
+	case p != "":
+		return p
+	default:
+		return "http/1.1"
+	}
 }
 
 // isUserNavigation reports whether r is a top-level document load: a Get

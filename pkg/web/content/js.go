@@ -42,8 +42,11 @@ type NetworkEntry struct {
 	Method     string `json:"method"`
 	URL        string `json:"url"`
 	Status     int    `json:"status"`
+	Protocol   string `json:"protocol,omitempty"`
+	FromCache  bool   `json:"from_cache,omitempty"`
 	DurationMS int64  `json:"duration_ms"`
 	Bytes      int    `json:"bytes"`
+	WireBytes  int    `json:"wire_bytes,omitempty"`
 	Error      string `json:"error,omitempty"`
 	ReqBody    string `json:"req_body,omitempty"`
 	ResBody    string `json:"res_body,omitempty"`

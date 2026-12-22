@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"godeep/pkg/web/dom"
-	"godeep/pkg/web/fetch"
 )
 
 func (p *Page) ensureModuleLoader() {
@@ -27,24 +26,18 @@ func (p *Page) ensureModuleLoader() {
 			ctx := p.ctxOrBG()
 			start := time.Now()
 			modEl := &dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}}
-			importer := p.esmImporter[moduleName]
-			b, err := p.fetchSubresourceWithReferrer(ctx, moduleName, "script", modEl, "*/*", scriptTimeout, importer)
-			dur := time.Since(start)
-			var modOrigin, modReferer string
-			if u, perr := url.Parse(moduleName); perr == nil && p.Base != nil {
-				abs := p.Base.ResolveReference(u)
-				if importer != "" {
-					if ru, rerr := url.Parse(importer); rerr == nil && ru.Scheme != "" {
-						modReferer = fetch.ReferrerForPolicy(p.respRefPolicy, ru, abs)
-					}
-				}
-				if modReferer == "" {
-					modReferer = p.referrerFor(abs)
-				}
-				if !strings.EqualFold(abs.Scheme+"://"+abs.Host, p.origin) && p.origin != "" {
-					modOrigin = p.origin
-				}
-			}
+	// ES module imports inherit the document's Referer under its Referrer-Policy
+	// (matching Chromium on cross-origin CDN chunk loads).
+	b, err := p.fetchSubresource(ctx, moduleName, "script", modEl, "*/*", scriptTimeout)
+	dur := time.Since(start)
+	var modOrigin, modReferer string
+	if u, perr := url.Parse(moduleName); perr == nil && p.Base != nil {
+		abs := p.Base.ResolveReference(u)
+		modReferer = p.referrerFor(abs)
+		if !strings.EqualFold(abs.Scheme+"://"+abs.Host, p.origin) && p.origin != "" {
+			modOrigin = p.origin
+		}
+	}
 			if err != nil {
 				p.AddNetwork(NetworkEntry{
 					Kind:       "script",

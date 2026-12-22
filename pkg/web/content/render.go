@@ -605,11 +605,43 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	runPool(ctx, out.spawn, assetWorkers, len(sheetJobs), func(ctx context.Context, k int) {
 		i := sheetJobs[k]
+		start := time.Now()
 		b, err := out.fetchSubresource(ctx, sheetItems[i].href, "style", sheetItems[i].node, "text/css,*/*;q=0.1", sheetTimeout)
+		dur := time.Since(start)
+		absURL := sheetItems[i].href
+		var refHdr, origHdr string
+		if u, perr := url.Parse(strings.TrimSpace(sheetItems[i].href)); perr == nil && out.Base != nil {
+			abs := out.Base.ResolveReference(u)
+			absURL = abs.String()
+			refHdr = out.referrerFor(abs)
+			if !fetch.SameOrigin(out.Base, abs) && sheetItems[i].node != nil && sheetItems[i].node.Get("crossorigin") != "" {
+				origHdr = out.origin
+			}
+		}
 		if err != nil {
 			sheetWarns[i] = err.Error()
+			out.AddNetwork(NetworkEntry{
+				Kind:       "stylesheet",
+				Method:     http.MethodGet,
+				URL:        absURL,
+				Status:     0,
+				DurationMS: dur.Milliseconds(),
+				Referer:    refHdr,
+				Origin:     origHdr,
+				Error:      err.Error(),
+			})
 			return
 		}
+		out.AddNetwork(NetworkEntry{
+			Kind:       "stylesheet",
+			Method:     http.MethodGet,
+			URL:        absURL,
+			Status:     http.StatusOK,
+			DurationMS: dur.Milliseconds(),
+			Bytes:      len(b),
+			Referer:    refHdr,
+			Origin:     origHdr,
+		})
 		sheetTexts[i] = string(b)
 	})
 	wg.Wait()
@@ -789,6 +821,9 @@ func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest strin
 	if abs.Scheme == "file" && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
 		return nil, fmt.Errorf("blocked file URL from %s", p.Base.Scheme)
 	}
+	if err := fetch.CheckMixedContent(p.Base, abs, dest); err != nil {
+		return nil, err
+	}
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -826,6 +861,13 @@ func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest strin
 	})
 	if err != nil {
 		return nil, err
+	}
+	if el != nil {
+		if integrity := strings.TrimSpace(el.Get("integrity")); integrity != "" {
+			if sriErr := fetch.VerifySRI(integrity, res.Body); sriErr != nil {
+				return nil, sriErr
+			}
+		}
 	}
 	return res.Body, nil
 }
