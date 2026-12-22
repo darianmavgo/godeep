@@ -400,16 +400,41 @@ func exoticOwn(ctx Ctx, h Host, o *value.Object, key string) (d *Desc, handled b
 			}
 		}
 	default:
-		if m, ok := o.Data.(*MappedArgs); ok {
+		switch m := o.Data.(type) {
+		case *MappedArgs:
 			if v, ok := m.get(key); ok {
 				if d := o.GetOwnDescriptor(key); d != nil {
 					d.Value = v
 					return d, true, nil
 				}
 			}
+		case *value.Namespace:
+			p, handled, err := nsVar(m, key)
+			if p == nil {
+				return nil, handled, err
+			}
+			v := p.Deref()
+			if v.Kind == value.KindHole {
+				return nil, true, throwName(h, key)
+			}
+			return data(v, value.Writable|value.Enumerable), true, nil
 		}
 	}
 	return nil, false, nil
+}
+
+// nsVar finds the variable behind a property of a module namespace, running
+// the module first if it is deferred. Only symbols are not handled.
+func nsVar(n *value.Namespace, key string) (p *V, handled bool, err error) {
+	if value.IsSymbolKey(key) {
+		return nil, false, nil
+	}
+	if n.Ready != nil && key != "then" {
+		if err := n.Ready(); err != nil {
+			return nil, true, err
+		}
+	}
+	return n.Vars[key], true, nil
 }
 
 // MappedArgs connects an arguments object to the parameters it aliases.
@@ -510,6 +535,18 @@ func Get(ctx Ctx, h Host, v V, key string, recv V) (V, error) {
 			if o.ProxyData != nil {
 				return proxyGet(ctx, h, o, key, recv)
 			}
+			if n, ok := o.Data.(*value.Namespace); ok {
+				if p, handled, err := nsVar(n, key); err != nil {
+					return V{}, err
+				} else if p != nil {
+					if v := p.Deref(); v.Kind != value.KindHole {
+						return v, nil
+					}
+					return V{}, throwName(h, key)
+				} else if handled {
+					return V{}, nil
+				}
+			}
 			d, ok, err := exoticOwn(ctx, h, o, key)
 			if err != nil {
 				return V{}, err
@@ -544,6 +581,11 @@ func Has(ctx Ctx, h Host, v V, key string) (bool, error) {
 		if o.Exotic {
 			if o.ProxyData != nil {
 				return proxyHas(ctx, h, o, key)
+			}
+			if n, ok := o.Data.(*value.Namespace); ok {
+				if p, handled, err := nsVar(n, key); handled {
+					return p != nil, err
+				}
 			}
 			d, ok, err := exoticOwn(ctx, h, o, key)
 			if d != nil || err != nil {
@@ -586,6 +628,9 @@ func Set(ctx Ctx, h Host, v V, key string, val V, recv V) (bool, error) {
 		if o.Exotic {
 			if o.ProxyData != nil {
 				return proxySet(ctx, h, o, key, val, recv)
+			}
+			if _, ok := o.Data.(*value.Namespace); ok {
+				return false, nil
 			}
 			if ta := o.TypedArrayData; ta != nil {
 				if i, ok := numericKey(key); ok {
@@ -688,6 +733,14 @@ func setError(ctx Ctx, h Host, v V, key string) error {
 		return Throw(h, "TypeError", "Cannot create property '%s' on %s '%s'", KeyName(h, key), v.Typeof(), v.ToString())
 	}
 	for p := v; p.IsObject(); {
+		if p.Kind == value.KindObject {
+			if n, ok := p.Obj.Data.(*value.Namespace); ok && !value.IsSymbolKey(key) {
+				if n.Vars[key] == nil {
+					break
+				}
+				return Throw(h, "TypeError", "Cannot assign to read only property '%s' of object '[object Module]'", key)
+			}
+		}
 		d, err := GetOwn(ctx, h, p, key)
 		if err != nil {
 			return err
@@ -853,6 +906,16 @@ func DefineOwn(ctx Ctx, h Host, v V, key string, d Desc) (bool, error) {
 				return compatible(!o.NoExt, &d, cur), nil
 			}
 		default:
+			if _, ok := o.Data.(*value.Namespace); ok {
+				cur, handled, err := exoticOwn(ctx, h, o, key)
+				if err != nil {
+					return false, err
+				}
+				if handled {
+					return cur != nil && !d.IsAccessor() && !(d.HasConfigurable && d.Configurable) && !(d.HasEnumerable && !d.Enumerable) &&
+						!(d.HasWritable && !d.Writable) && !(d.HasValue && !value.SameValue(d.Value, cur.Value)), nil
+				}
+			}
 			if m, ok := o.Data.(*MappedArgs); ok {
 				if s := m.slot(key); s >= 0 {
 					cur, _, _ := exoticOwn(ctx, h, o, key)
@@ -1001,6 +1064,11 @@ func Delete(ctx Ctx, h Host, v V, key string) (bool, error) {
 				return false, nil
 			}
 		default:
+			if n, ok := o.Data.(*value.Namespace); ok {
+				if p, handled, err := nsVar(n, key); handled {
+					return p == nil, err
+				}
+			}
 			if m, ok := o.Data.(*MappedArgs); ok {
 				if !o.Delete(key) {
 					return false, nil
@@ -1048,6 +1116,15 @@ func OwnKeys(ctx Ctx, h Host, v V) ([]string, error) {
 			n = o.TypedArrayData.Len()
 		case o.Boxed != nil && o.Boxed.Kind == value.KindString:
 			n = o.Boxed.StrLen()
+		default:
+			if n, ok := o.Data.(*value.Namespace); ok {
+				if n.Ready != nil {
+					if err := n.Ready(); err != nil {
+						return nil, err
+					}
+				}
+				pre = append(pre, n.Names...)
+			}
 		}
 		for i := 0; i < n; i++ {
 			pre = append(pre, strconv.Itoa(i))

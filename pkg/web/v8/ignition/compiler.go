@@ -44,6 +44,38 @@ func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeAr
 	return ba
 }
 
+// ModuleCode is a compiled module. Init and Body run in an Env of Lex inside
+// one of Vars: Init creates the functions and Body is the rest.
+type ModuleCode struct {
+	Vars, Lex  *value.ScopeInfo
+	Init, Body *BytecodeArray
+}
+
+// CompileModule compiles prog, which ast.ParseModule returned.
+func CompileModule(prog *ast.Program, name string) *ModuleCode {
+	src := &Source{Text: prog.Src, Name: name}
+	m := &ModuleCode{Vars: scopeInfo(prog.Fn.Scope), Lex: scopeInfo(prog.Scope)}
+	// Both Envs exist even when empty.
+	compile := func(async bool, code func(c *compiler)) *BytecodeArray {
+		ba := &BytecodeArray{Name: "", Strict: true, IsAsync: async, src: src}
+		c := newCompiler(ba, prog.Fn)
+		c.scope = prog.Scope
+		code(c)
+		c.emit(OpLdaUndefined, 0, 0, 0)
+		c.emit(OpReturn, 0, 0, 0)
+		c.finish()
+		return ba
+	}
+	prog.Fn.Scope.KeepEnv()
+	prog.Scope.KeepEnv()
+	m.Init = compile(false, func(c *compiler) { c.hoist(prog.Fn.Funcs, prog.Fn.Scope) })
+	prog.Fn.Async = prog.Module.Async
+	m.Body = compile(prog.Module.Async, func(c *compiler) {
+		c.disposing(prog.Scope, func() { c.stmts(prog.Body) })
+	})
+	return m
+}
+
 // describe makes the BytecodeArray of f without compiling it.
 func describe(f *ast.Func, name string, src *Source, opts ast.Options) *BytecodeArray {
 	ba := &BytecodeArray{
@@ -361,21 +393,26 @@ func constness(v *ast.Var, strict bool) uint8 {
 	return 0
 }
 
+// scopeInfo describes the Env of s and numbers the variables in it.
+func scopeInfo(s *ast.Scope) *value.ScopeInfo {
+	info := &value.ScopeInfo{Func: s.VarEval, Params: s.VarEval && s.Fn.BodyScope != nil && s.Fn.BodyScope != s}
+	for _, v := range s.Vars {
+		if v.Captured {
+			v.Index = len(info.Names)
+			info.Names = append(info.Names, v.Name)
+			info.Consts = append(info.Consts, constness(v, s.Strict || s.Fn.Strict))
+			info.Holes = append(info.Holes, v.Hole)
+			info.Lex = append(info.Lex, v.Lexical() || v.Kind == ast.VarFunc && (s.Kind == ast.ScopeBlock || s.Kind == ast.ScopeSwitch) || v.Kind == ast.VarCatch && !s.SimpleCatch())
+		}
+	}
+	return info
+}
+
 // enterVars gives the variables of s their places and makes its Env.
 // Variables that already have a register keep it if params is set.
 func (c *compiler) enterVars(s *ast.Scope, params bool) {
 	if s.NeedsEnv() {
-		info := &value.ScopeInfo{Func: s.VarEval, Params: s.VarEval && s.Fn.BodyScope != nil && s.Fn.BodyScope != s}
-		for _, v := range s.Vars {
-			if v.Captured {
-				v.Index = len(info.Names)
-				info.Names = append(info.Names, v.Name)
-				info.Consts = append(info.Consts, constness(v, s.Strict || s.Fn.Strict))
-				info.Holes = append(info.Holes, v.Hole)
-				info.Lex = append(info.Lex, v.Lexical() || v.Kind == ast.VarFunc && (s.Kind == ast.ScopeBlock || s.Kind == ast.ScopeSwitch) || v.Kind == ast.VarCatch && !s.SimpleCatch())
-			}
-		}
-		c.ba.Scopes = append(c.ba.Scopes, info)
+		c.ba.Scopes = append(c.ba.Scopes, scopeInfo(s))
 		c.ba.NeedsEnv = true
 		c.emit(OpPushEnv, int32(len(c.ba.Scopes)-1), 0, 0)
 	}
@@ -522,7 +559,7 @@ func (c *compiler) store(id *ast.Ident) {
 			c.emit(OpThrowConst, 0, 0, 0)
 		}
 	case v.Kind == ast.VarConst:
-		if id.Check {
+		if id.Check && !v.Import && !v.Exported {
 			c.load(id)
 		}
 		c.emit(OpThrowConst, 0, 0, 0)
@@ -1161,6 +1198,9 @@ func (c *compiler) tryFinally(body func(), finally func(token, val int32)) {
 
 func targetName(t ast.Expr) string {
 	if id, ok := t.(*ast.Ident); ok {
+		if id.Name == "*default*" {
+			return "default"
+		}
 		return id.Name
 	}
 	return ""

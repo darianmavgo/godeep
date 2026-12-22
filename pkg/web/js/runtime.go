@@ -76,7 +76,8 @@ type Runtime struct {
 
 	modLoader    func(moduleName string) (string, error)
 	modNormalize func(baseName, moduleName string) (string, error)
-	modCache     map[string]bool
+	// DocumentURL is import.meta.url of inline modules.
+	DocumentURL string
 
 	inOrder []*orderedTask // HTML "scripts that execute in order as soon as possible"
 }
@@ -196,13 +197,14 @@ func (r *Runtime) Eval(src, name string) error {
 func (r *Runtime) SetModuleLoader(loader func(moduleName string) (string, error), normalize func(baseName, moduleName string) (string, error)) {
 	r.modLoader = loader
 	r.modNormalize = normalize
+	r.v8iso.ModuleHost = moduleHost{r}
 }
 
 // EvalModule runs an ES module in the runtime's pure-Go V8 Isolate.
 func (r *Runtime) EvalModule(src, name string) error {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
-	err := r.evalESModule(ctx, src, name)
+	err := r.evalModule(ctx, src, name)
 	if err != nil {
 		r.report(err)
 	}

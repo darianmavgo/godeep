@@ -173,7 +173,8 @@ const (
 	OpCallEval              // like CallAnyReceiver, but may be a direct eval: Evals[FBSlot]
 	OpConstruct             // acc = new regs[A](regs[B : B+C])
 	OpConstructSpread       // acc = new regs[A](...regs[B])
-	OpImport                // acc = import(acc)
+	OpImport                // acc = import(regs[A], acc); B=1: import.defer
+	OpImportMeta            // acc = import.meta
 	OpStaAnnexB             // give the var Names[A] of the program or eval the value acc, unless the name is taken
 	OpNewDisposer           // regs[A] = new list of things to dispose of
 	OpAddDisposable         // add acc to regs[A]; B=1: await using
@@ -232,7 +233,7 @@ GetPrivate SetPrivate HasPrivate NewPrivateName DefineField DefinePrivateMethod 
 RequireObject CreateObject CreateArray CloneArray CreateRegExp CreateClosure TemplateObject ArrayPush ArraySpread
 CreateClass SetClassFields RunStatics StaticBlock AutoAccessor DefaultCtor SuperCall InitFields DerivedReturn GetIterator GetAsyncIterator IterStep ForOfStep
 IterCall IterUnwrap IterRest IterClose IterCloseQuiet IterReturn CheckIterResult ForInPrepare ForInNext CallAnyReceiver
-CallAnyReceiverSpread CallProperty CallPropertySpread CallEval Construct ConstructSpread Import StaAnnexB NewDisposer AddDisposable Dispose DisposeStep InitialYield Yield Await
+CallAnyReceiverSpread CallProperty CallPropertySpread CallEval Construct ConstructSpread Import ImportMeta StaAnnexB NewDisposer AddDisposable Dispose DisposeStep InitialYield Yield Await
 DelegateCall DelegateResult EnterTry LeaveTry Throw ThrowMsg Return
 FusedLoadSmi FusedGetNamed FusedReturn FusedMov FusedGetKeyed FusedAdd FusedSub FusedMul FusedAddSmi FusedLess FusedLessEqual`)
 

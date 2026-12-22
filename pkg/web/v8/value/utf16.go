@@ -318,3 +318,15 @@ func CompareStrings(a, b string) int {
 	}
 	return int(x) - int(y)
 }
+
+// CompareUTF16 orders strings by their code units, as JavaScript does.
+func CompareUTF16(a, b string) int {
+	x, y := FromString(a), FromString(b)
+	switch {
+	case a == b:
+		return 0
+	case LessThan(x, y):
+		return -1
+	}
+	return 1
+}

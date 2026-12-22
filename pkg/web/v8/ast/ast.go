@@ -16,6 +16,9 @@ type Program struct {
 	LexVars  []*Var
 	// AnnexB are functions in blocks that become vars too if nothing is in the way.
 	AnnexB []string
+	// Module is set for a module; its variables are all captured, in the
+	// scopes Fn.Scope (var and function) and Scope (the others and imports).
+	Module *Module
 }
 
 // Stmt is a JavaScript statement.
@@ -227,7 +230,11 @@ type (
 		Pos                         int
 	}
 	NewTargetExpr struct{ Ref *Ident }
-	ImportCall    struct{ Arg Expr }
+	ImportCall    struct {
+		Arg, Options Expr
+		Phase        string // "defer" for import.defer()
+	}
+	ImportMeta struct{}
 
 	// Ident is a reference to or a declaration of a variable.
 	Ident struct {
@@ -377,6 +384,7 @@ func (*ThisExpr) exprNode()       {}
 func (*SuperExpr) exprNode()      {}
 func (*NewTargetExpr) exprNode()  {}
 func (*ImportCall) exprNode()     {}
+func (*ImportMeta) exprNode()     {}
 func (*ClassExpr) exprNode()      {}
 func (*Ident) exprNode()          {}
 func (*ArrayLit) exprNode()       {}

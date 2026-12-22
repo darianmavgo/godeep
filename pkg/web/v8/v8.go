@@ -66,8 +66,11 @@ type Isolate struct {
 	hosted    *value.Env
 	preparing bool // Error.prepareStackTrace is running
 
-	// ImportModule implements import(); without it every import fails.
-	ImportModule func(ctx Ctx, specifier string) (V, error)
+	// ModuleHost loads modules; without it every import fails.
+	ModuleHost   ModuleHost
+	modules      map[string]*module // by URL, and type if not JavaScript
+	asyncModules int                // counts modules as they become async
+	metas        map[*ignition.Source]*value.Object
 	Console      []string
 	OSRCount     int
 }
@@ -431,30 +434,6 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 		return res, nil
 	}
 	return this, nil
-}
-
-// Import implements import().
-func (iso *Isolate) Import(ctx Ctx, spec V) (V, error) {
-	p, resolve, reject := iso.NewPendingPromise()
-	s, err := ignition.ToStr(ctx, iso, spec)
-	var v V
-	if err == nil {
-		if iso.ImportModule != nil {
-			v, err = iso.ImportModule(ctx, s)
-		} else {
-			err = ignition.Throw(iso, "TypeError", "Failed to fetch dynamically imported module: %s", s)
-		}
-	}
-	if err != nil {
-		e, ok := ignition.ToException(ctx, iso, err)
-		if !ok {
-			return V{}, err
-		}
-		reject(e)
-		return p, nil
-	}
-	resolve(v)
-	return p, nil
 }
 
 // --- Assumptions that fast paths check ---

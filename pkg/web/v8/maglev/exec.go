@@ -348,9 +348,11 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				}
 			case OpLoadContext:
 				v := fn.ClosureEnv.At(n.Imm).Slots[n.Slot]
-				if v.Kind == value.KindHole && n.Name != "" {
-					info.PC = n.PC
-					return value.Value{}, ignition.HoleError(host, n.Name)
+				if v.Kind >= value.KindHole && n.Name != "" {
+					if v = v.Deref(); v.Kind == value.KindHole {
+						info.PC = n.PC
+						return value.Value{}, ignition.HoleError(host, n.Name)
+					}
 				}
 				vals[n.Reg] = v
 			case OpStoreContext:

@@ -42,6 +42,8 @@ type Var struct {
 	Index    int  // slot or register, assigned by the compiler
 	Hole     bool // must start as uninitialized
 	Param    bool // body var that starts with the parameter's value
+	Import   bool // stands for a variable of another module
+	Exported bool // by a module; V8 lets writing such a const fail before it checks for initialization
 	initSeq  int
 }
 
@@ -157,7 +159,7 @@ type resolver struct {
 
 func resolve(prog *Program, opt Options, p *parser) {
 	r := &resolver{p: p, opt: opt, prog: prog}
-	r.local = opt.Eval && prog.Strict
+	r.local = opt.Eval && prog.Strict || prog.Module != nil
 	top := &Scope{Kind: ScopeFunc, Strict: prog.Strict}
 	fn := &Func{Strict: prog.Strict, Scope: top, Simple: true}
 	top.Fn = fn
@@ -167,13 +169,18 @@ func resolve(prog *Program, opt Options, p *parser) {
 		fn.This = top.add(&Var{Name: ".this", Kind: VarImplicit})
 	}
 	kind := ScopeScript
-	if opt.Eval {
+	if opt.Eval || prog.Module != nil {
 		kind = ScopeBlock
 	}
 	prog.Scope = r.push(kind)
+	if prog.Module != nil {
+		r.declareImports(prog.Module)
+	}
 	r.declareAll(prog.Body, true)
 	r.stmts(prog.Body)
-	if !opt.Eval {
+	if prog.Module != nil {
+		r.checkExports(prog.Module)
+	} else if !opt.Eval {
 		prog.LexVars = prog.Scope.Vars
 	}
 	r.finish()
@@ -661,6 +668,7 @@ func (r *resolver) expr(e Expr) {
 		e.Ref = r.implicit(".newtarget")
 	case *ImportCall:
 		r.expr(e.Arg)
+		r.expr(e.Options)
 	case *ArrayLit:
 		r.exprs(e.Elements)
 	case *ObjectLit:
@@ -984,7 +992,7 @@ func (r *resolver) resolveRef(f *ref) {
 			id.Dynamic = dyn
 			if f.decl {
 			} else if v.Lexical() {
-				id.Check = v.Scope.Fn != fn || f.seq < v.initSeq || s.Kind == ScopeSwitch
+				id.Check = v.Scope.Fn != fn || f.seq < v.initSeq || s.Kind == ScopeSwitch || v.Import
 			} else {
 				id.Check = v.Kind == VarParam && f.seq < v.initSeq
 			}
@@ -1004,3 +1012,6 @@ func (r *resolver) resolveRef(f *ref) {
 // SimpleCatch reports whether s holds the parameter of catch (e), which a var
 // may redeclare.
 func (s *Scope) SimpleCatch() bool { return s.simple }
+
+// KeepEnv makes s have an Env even if nothing in it is captured.
+func (s *Scope) KeepEnv() { s.env = 2 }

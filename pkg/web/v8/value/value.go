@@ -28,6 +28,7 @@ const (
 	KindBigInt
 	KindHole     // missing array element or uninitialized binding; internal
 	KindAccessor // accessor property in an object slot; internal
+	KindRef      // in an Env: the variable of another module at Obj.Boxed; internal
 )
 
 // NativeFunc is a host-implemented Go function callable from JS.

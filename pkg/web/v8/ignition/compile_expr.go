@@ -212,8 +212,18 @@ func (c *compiler) expr(e ast.Expr) {
 	case *ast.NewTargetExpr:
 		c.load(e.Ref)
 	case *ast.ImportCall:
+		n := c.nreg
 		c.expr(e.Arg)
-		c.emit(OpImport, 0, 0, 0)
+		spec := c.star()
+		if e.Options != nil {
+			c.expr(e.Options)
+		} else {
+			c.emit(OpLdaUndefined, 0, 0, 0)
+		}
+		c.emit(OpImport, spec, b32(e.Phase == "defer"), 0)
+		c.nreg = n
+	case *ast.ImportMeta:
+		c.emit(OpImportMeta, 0, 0, 0)
 	case *ast.ArrayLit:
 		c.array(e.Elements)
 	case *ast.ObjectLit:

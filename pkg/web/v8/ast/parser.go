@@ -23,7 +23,9 @@ var CheckRegExp func(pattern, flags string) error
 func Parse(src string) (*Program, error) { return ParseWith(src, Options{}) }
 
 // ParseWith parses a script or eval code and resolves its identifiers.
-func ParseWith(src string, opt Options) (prog *Program, err error) {
+func ParseWith(src string, opt Options) (prog *Program, err error) { return parse(src, opt, nil) }
+
+func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			se, ok := r.(*SyntaxError)
@@ -33,10 +35,14 @@ func ParseWith(src string, opt Options) (prog *Program, err error) {
 			prog, err = nil, se
 		}
 	}()
-	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1}
+	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module}
 	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
+	if module != nil {
+		p.lex.html = false
+		p.fn.async = true
+	}
 	p.next()
-	prog = &Program{Src: src}
+	prog = &Program{Src: src, Module: module}
 	prog.Body = p.body(TokEOF)
 	prog.Strict = p.fn.strict
 	resolve(prog, opt, p)
@@ -106,6 +112,7 @@ type parser struct {
 	arrowAt int // where the innermost assignment expression starts
 	depth   int
 	noIn    bool
+	module  *Module // nil in a script
 }
 
 func (p *parser) next() Token {
@@ -198,7 +205,7 @@ func (p *parser) identName(t Token) string {
 		p.unexpected(t)
 	case t.Lit == "yield" && p.fn.generator:
 		p.fail(t.Pos, "Unexpected identifier 'yield'")
-	case t.Lit == "await" && (p.fn.async || p.fn.static):
+	case t.Lit == "await" && (p.fn.async || p.fn.static || p.module != nil):
 		p.fail(t.Pos, "Unexpected reserved word")
 	}
 	return t.Lit
@@ -252,11 +259,24 @@ func (p *parser) body(end TokenKind) []Stmt {
 				}
 			}
 		}
-		if s := p.stmt(true); s != nil {
+		s := Stmt(nil)
+		if p.module != nil && p.fn.up == nil {
+			s = p.moduleItem()
+		} else {
+			s = p.stmt(true)
+		}
+		if s != nil {
 			out = append(out, s)
 		}
 	}
 	return out
+}
+
+// awaits notes an await, which at the top level makes the module async.
+func (p *parser) awaits() {
+	if p.module != nil && p.fn.up == nil {
+		p.module.Async = true
+	}
 }
 
 func continuesExpr(k TokenKind) bool {
@@ -311,6 +331,7 @@ func (p *parser) using(head bool) int {
 // usingDecls parses the declarations after using.
 func (p *parser) usingDecls(kind int, head bool) *VarDeclList {
 	if kind == 2 {
+		p.awaits()
 		p.next()
 	}
 	p.next()
@@ -457,6 +478,9 @@ func (p *parser) stmt(decl bool) Stmt {
 		return nil
 	case TokImport:
 		if n := p.peek(); n.Kind != TokLParen && n.Kind != TokDot {
+			if p.module != nil {
+				p.unexpected(n)
+			}
 			p.fail(t.Pos, "Cannot use import statement outside a module")
 		}
 	case TokIdent:
@@ -470,7 +494,7 @@ func (p *parser) stmt(decl bool) Stmt {
 				p.fail(t.Pos, "Lexical declaration cannot appear in a single-statement context")
 			}
 		}
-		if decl && (t.Lit == "using" || t.Lit == "await") && (p.fn.up != nil || p.fn.nest > 0) {
+		if decl && (t.Lit == "using" || t.Lit == "await") && (p.fn.up != nil || p.fn.nest > 0 || p.module != nil) {
 			if k := p.using(false); k != 0 {
 				s := p.usingDecls(k, false)
 				p.semi()
@@ -696,6 +720,7 @@ func (p *parser) forStmt() Stmt {
 		if !p.fn.async {
 			p.unexpected(p.cur)
 		}
+		p.awaits()
 		p.next()
 		await = true
 	}
@@ -1638,6 +1663,7 @@ func (p *parser) unary() Expr {
 			if p.fn.params {
 				p.fail(t.Pos, "Illegal await-expression in formal parameters of async function")
 			}
+			p.awaits()
 			p.enter()
 			defer func() { p.depth-- }()
 			p.next()
@@ -1943,14 +1969,34 @@ func (p *parser) primary() Expr {
 		case TokThis:
 			return &ThisExpr{Pos: t.Pos}
 		case TokImport:
+			phase := ""
+			if p.eat(TokDot) {
+				if p.word("defer") && p.peek().Kind == TokLParen {
+					phase = p.next().Lit
+				} else if !p.word("meta") {
+					p.unexpected(p.cur)
+				} else if p.module == nil {
+					p.fail(t.Pos, "Cannot use 'import.meta' outside a module")
+				} else {
+					p.next()
+					return &ImportMeta{}
+				}
+			}
 			if !p.is(TokLParen) {
-				p.fail(t.Pos, "Cannot use 'import.meta' outside a module")
+				p.unexpected(p.cur)
 			}
 			a := p.callArgs()
+			c := &ImportCall{Phase: phase}
 			if len(a) == 0 {
 				p.fail(p.prevEnd-1, "Unexpected token ')'")
 			}
-			return &ImportCall{Arg: a[0]}
+			if c.Arg = a[0]; len(a) > 1 {
+				c.Options = a[1]
+			}
+			if len(a) > 2 || hasSpread(a) {
+				p.fail(t.Pos, "Unexpected token")
+			}
+			return c
 		}
 		if !((p.is(TokLParen) && p.fn.superCall) || ((p.is(TokDot) || p.is(TokLBracket)) && p.fn.superProp)) {
 			p.fail(t.Pos, "'super' keyword unexpected here")
@@ -2153,3 +2199,12 @@ func (p *parser) objectLit() Expr {
 }
 
 func sourceLine(src string, pos int) int { return 1 + strings.Count(src[:min(pos, len(src))], "\n") }
+
+func hasSpread(l []Expr) bool {
+	for _, e := range l {
+		if _, ok := e.(*SpreadExpr); ok {
+			return true
+		}
+	}
+	return false
+}

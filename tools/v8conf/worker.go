@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,7 +69,12 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 			r.Msg = fmt.Sprintf("go panic: %v at %s", p, where)
 		}
 	}()
-	b, err := os.ReadFile(filepath.Join(root, "test", filepath.FromSlash(name)+".js"))
+	isModule := strings.HasSuffix(name, ".mjs")
+	file := filepath.Join(root, "test", filepath.FromSlash(name))
+	if !isModule {
+		file += ".js"
+	}
+	b, err := os.ReadFile(file)
 	if err != nil {
 		r.Msg = err.Error()
 		return r
@@ -95,13 +101,26 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	iso := v8.NewIsolate(v8.DefaultTierConfig())
+	parts := []part{{file, isModule, src}}
+	var modules map[string]string
+	if strings.Contains(src, "// JS_BUNDLE_") {
+		parts, modules = bundle(src)
+	}
+	iso.ModuleHost = files{root, modules}
 	type timer struct {
 		fn   value.Value
 		args []value.Value
 	}
 	var timers []timer
 	none := func(context.Context, value.Value, []value.Value) (value.Value, error) { return value.Undefined(), nil }
-	iso.RegisterHostFunc("print", none)
+	iso.RegisterHostFunc("print", func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		for _, a := range args {
+			if _, err := ignition.ToStr(ctx, iso, a); err != nil && a.Kind != value.KindSymbol {
+				return value.Undefined(), err
+			}
+		}
+		return value.Undefined(), nil
+	})
 	iso.RegisterHostFunc("gc", none)
 	iso.RegisterHostFunc("setTimeout", func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) > 0 {
@@ -123,9 +142,26 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		r.Msg = "harness: " + firstLines(err.Error())
 		return r
 	}
-	_, err = iso.Eval(ctx, src)
-	if err == nil {
-		err = iso.DrainMicrotasks(ctx)
+	var done []value.Value // the promises of modules
+	for _, p := range parts {
+		if err != nil {
+			break
+		}
+		name := fileURL(file)
+		if p.name != file {
+			name = fileURL(filepath.Join(filepath.Dir(file), p.name))
+		}
+		if p.module {
+			var v value.Value
+			if v, err = iso.EvalModule(ctx, p.src, name); err == nil {
+				done = append(done, v)
+			}
+		} else {
+			_, err = iso.EvalNamed(ctx, p.src, name)
+		}
+		if err == nil {
+			err = iso.DrainMicrotasks(ctx)
+		}
 	}
 	for n := 0; err == nil && len(timers) > 0 && n < 10000; n++ {
 		t := timers[0]
@@ -138,12 +174,100 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		r.Status = "timeout"
 		return r
 	}
+	for _, d := range done {
+		if err != nil {
+			break
+		}
+		switch s, v := v8.PromiseResult(d); s {
+		case value.PromiseRejected:
+			err = &ignition.JSException{Val: v}
+		case value.PromisePending:
+			r.Msg = "the module never finished"
+			return r
+		}
+	}
 	if err != nil {
 		r.Msg = firstLines(describe(ctx, iso, err))
 		return r
 	}
 	r.Status = "pass"
 	return r
+}
+
+// files loads modules from the V8 checkout, as d8 does.
+type files struct {
+	root    string
+	modules map[string]string // of a bundle, by file name
+}
+
+func fileURL(path string) string { return "file:///" + strings.TrimPrefix(filepath.ToSlash(path), "/") }
+
+func (files) ResolveModule(referrer, spec string) (string, error) {
+	if strings.Contains(spec, "://") || strings.HasPrefix(spec, "data:") {
+		return spec, nil
+	}
+	dir := strings.TrimPrefix(referrer, "file:///")
+	return fileURL(filepath.Join(filepath.Dir(filepath.FromSlash(dir)), filepath.FromSlash(spec))), nil
+}
+
+func (f files) LoadModule(_ context.Context, url, _ string) (string, error) {
+	if s, ok := strings.CutPrefix(url, "data:text/javascript,"); ok {
+		return s, nil
+	}
+	path := strings.TrimPrefix(url, "file:///")
+	if strings.Contains(path, "://") {
+		return "", fmt.Errorf("d8: Reading module from %s is not supported.", path)
+	}
+	if filepath.VolumeName(path) == "" {
+		path = "/" + path
+	}
+	if s, ok := f.modules[filepath.Base(path)]; ok {
+		return s, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("d8: Error reading module from %s", path)
+	}
+	src, _ := expand(f.root, string(b), 0)
+	return src, nil
+}
+
+func (files) InitImportMeta(url string, m *value.Object) { m.Set("url", value.FromString(url)) }
+
+func (files) CheckAttribute(key, value string) error {
+	if key == "type" && value != "json" && value != "text" {
+		return errors.New("Invalid module type was asserted")
+	}
+	return nil
+}
+
+// part is a script or module of a test. A test with --bundle has several.
+type part struct {
+	name   string
+	module bool
+	src    string
+}
+
+// bundle splits src into the parts to run and the modules that they import.
+func bundle(src string) (run []part, modules map[string]string) {
+	modules = map[string]string{}
+	loc := marker.FindAllStringSubmatchIndex(src, -1)
+	for i, l := range loc {
+		end := len(src)
+		if i+1 < len(loc) {
+			end = loc[i+1][0]
+		}
+		kind, name, text := src[l[2]:l[3]], "", src[l[1]:end]
+		if l[4] >= 0 {
+			name = src[l[4]:l[5]]
+		}
+		if kind == "MODULE" {
+			modules[name] = text
+		} else {
+			run = append(run, part{name, kind != "SCRIPT", text})
+		}
+	}
+	return run, modules
 }
 
 // describe asks the thrown value itself for its message, since assertion

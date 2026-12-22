@@ -31,7 +31,9 @@ type Host interface {
 	NewPendingPromise() (V, func(V), func(V))
 	// Await calls done in a microtask once v has settled.
 	Await(ctx context.Context, v V, done func(ctx context.Context, v V, rejected bool)) error
-	Import(ctx context.Context, spec V) (V, error)
+	// Import is import(spec, options) in code from src, ImportMeta its import.meta.
+	Import(ctx context.Context, spec, options V, deferred bool, src *Source) (V, error)
+	ImportMeta(src *Source) V
 	// DirectEval runs src with access to env. EvalFn is the function that a
 	// call must reach to be a direct eval.
 	DirectEval(ctx context.Context, src V, env *value.Env, opts ast.Options) (V, error)
@@ -348,8 +350,10 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			f.env = &e
 		case OpLdaContext:
 			acc = f.env.At(ins.A).Slots[ins.B]
-			if ins.C > 0 && acc.Kind == value.KindHole {
-				err = throwName(h, ba.Names[ins.C-1])
+			if ins.C > 0 && acc.Kind >= value.KindHole {
+				if acc = acc.Deref(); acc.Kind == value.KindHole {
+					err = throwName(h, ba.Names[ins.C-1])
+				}
 			}
 		case OpStaContext:
 			s := &f.env.At(ins.A).Slots[ins.B]
@@ -807,7 +811,9 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			}
 			acc, err = h.Construct(ctx, fn, args, fn)
 		case OpImport:
-			acc, err = h.Import(ctx, acc)
+			acc, err = h.Import(ctx, regs[ins.A], acc, ins.B == 1, ba.src)
+		case OpImportMeta:
+			acc = h.ImportMeta(ba.src)
 		case OpStaAnnexB:
 			storeAnnexB(ctx, h, f, ba.Names[ins.A], acc)
 		case OpNewDisposer:
@@ -1224,7 +1230,7 @@ func lookup(ctx Ctx, h Host, env *value.Env, name string, mode int32) (v, recv V
 	case i == -2:
 		return e.Dyn[name], V{}, nil
 	}
-	v = e.Slots[i]
+	v = e.Slots[i].Deref()
 	if v.Kind == value.KindHole && mode != 2 {
 		return V{}, V{}, throwName(h, name)
 	}

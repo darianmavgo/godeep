@@ -45,3 +45,23 @@ type Cell struct {
 	V     Value // KindHole before initialization
 	Const bool
 }
+
+// Ref returns the value that stands for the variable at p of another module.
+func Ref(p *Value) Value { return Value{Kind: KindRef, Obj: &Object{Boxed: p}} }
+
+// Deref returns the value of a variable whose slot holds v.
+func (v Value) Deref() Value {
+	if v.Kind == KindRef {
+		return *v.Obj.Boxed
+	}
+	return v
+}
+
+// Namespace is the Data of a module namespace object, which is Exotic.
+type Namespace struct {
+	Names []string // sorted
+	Vars  map[string]*Value
+	// Ready, if set, runs the module before the first use of a deferred
+	// namespace.
+	Ready func() error
+}

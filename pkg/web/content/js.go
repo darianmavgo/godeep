@@ -878,6 +878,7 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 	if p.Runtime == nil || s == nil {
 		return
 	}
+	p.ensureModuleLoader() // for import() in classic scripts
 	id := p.JSDOM.ID(s)
 	_, _ = p.Runtime.Call("__markStarted", id)
 

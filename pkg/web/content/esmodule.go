@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +16,7 @@ func (p *Page) ensureModuleLoader() {
 	}
 	p.esmLoaded = map[string]bool{}
 	p.esmImporter = map[string]string{}
+	p.Runtime.DocumentURL = p.URL
 	p.loadImportMaps()
 	p.Runtime.SetModuleLoader(
 		func(moduleName string) (string, error) {
@@ -62,7 +62,7 @@ func (p *Page) ensureModuleLoader() {
 				Referer:    modReferer,
 			})
 			p.ScriptsRun++
-			return strings.ReplaceAll(string(b), "import.meta.url", strconv.Quote(moduleName)), nil
+			return string(b), nil
 		},
 		func(baseName, moduleName string) (string, error) {
 			resolved := p.resolveModuleSpec(baseName, moduleName)
@@ -134,34 +134,20 @@ func (p *Page) resolveModuleSpec(baseName, spec string) string {
 			return bu.ResolveReference(su).String()
 		}
 	}
-	if p.esmBase != "" {
-		if bu, err := url.Parse(p.esmBase); err == nil && bu.Scheme != "" {
-			return bu.ResolveReference(su).String()
-		}
-	}
 	if p.Base != nil {
 		return p.Base.ResolveReference(su).String()
 	}
 	return spec
 }
 
-// executeESModule evaluates an ES2023 module natively in QuickJS with full
-// support for static/dynamic import, export, live bindings, circular modules,
-// top-level await, and import.meta.
+// executeESModule evaluates a module script. modURL is its URL, or a name
+// for an inline module, which has the page's URL as import.meta.url.
 func (p *Page) executeESModule(ctx context.Context, code, modURL string) error {
 	if p == nil || p.Runtime == nil || strings.TrimSpace(code) == "" {
 		return nil
 	}
 	p.ensureModuleLoader()
-	if modURL != "" && strings.Contains(modURL, "://") {
-		p.esmBase = modURL
-	}
 	p.ScriptsRun++
-	if modURL != "" {
-		code = strings.ReplaceAll(code, "import.meta.url", strconv.Quote(modURL))
-	} else if p.URL != "" {
-		code = strings.ReplaceAll(code, "import.meta.url", strconv.Quote(p.URL))
-	}
 	return p.Runtime.EvalModule(code, modURL)
 }
 

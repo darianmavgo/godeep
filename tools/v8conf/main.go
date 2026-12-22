@@ -119,10 +119,21 @@ func listTests(root string, suites []string, run string) ([]string, error) {
 		}
 		for _, f := range files {
 			name := strings.TrimSuffix(filepath.ToSlash(strings.TrimPrefix(f, filepath.Join(root, "test")+string(filepath.Separator))), ".js")
-			if name == "mjsunit/mjsunit" || name == "mjsunit/mjsunit_numfuzz" || (re != nil && !re.MatchString(name)) {
+			if name == "mjsunit/mjsunit" || name == "mjsunit/mjsunit_numfuzz" || imported.MatchString(name) || (re != nil && !re.MatchString(name)) {
 				continue
 			}
 			out = append(out, name)
+		}
+		// Module tests; those named skip are only imported by others.
+		files, err = filepath.Glob(filepath.Join(root, "test", filepath.FromSlash(s), "*.mjs"))
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range files {
+			name := filepath.ToSlash(strings.TrimPrefix(f, filepath.Join(root, "test")+string(filepath.Separator)))
+			if !imported.MatchString(name) && (re == nil || re.MatchString(name)) {
+				out = append(out, name)
+			}
 		}
 	}
 	return out, nil
@@ -285,7 +296,9 @@ func runWorker(root string, limit time.Duration) {
 // optimizer and heap.
 var (
 	skipFlags = regexp.MustCompile(`--(js-staging|harmony|js-(?:decorators|sum|upsert|source-phase|immutable|joint|error-is)|experimental|cppgc|fuzzing|trace|print|expose-(?:cputracemark|externalize|trigger|statistics|async-hooks|serialize)|shared|sandbox|wasm|liftoff|validate-asm|stress-wasm|prof|log|omit-quit|correctness)[\w-]*`)
-	skipUses  = regexp.MustCompile(`\b(Worker\(|Realm\.|import\(|import\.meta|WebAssembly|quit\(|readline\(|os\.system|testRunner|serializer|%(?:GetOptimizationStatus|HasOwnConstDataProperty|WasmCompile|Is[A-Z]\w*Wasm|SystemBreak))`)
+	skipUses  = regexp.MustCompile(`\b(Worker\(|Realm\.|WebAssembly|quit\(|readline\(|os\.system|testRunner|serializer|%(?:GetOptimizationStatus|HasOwnConstDataProperty|WasmCompile|Is[A-Z]\w*Wasm|SystemBreak))`)
+	marker    = regexp.MustCompile(`(?m)^// JS_BUNDLE_(SCRIPT|MODULE_ENTRYPOINT|MODULE)(?::(\S+))?.*$`)
+	imported  = regexp.MustCompile(`(modules|shadowrealm)-skip`) // by tests
 	native    = regexp.MustCompile(`%([A-Z_]\w*)\(`)
 	loads     = regexp.MustCompile(`d8\.file\.execute\(\s*['"]([^'"]+)['"]\s*\)`)
 )
