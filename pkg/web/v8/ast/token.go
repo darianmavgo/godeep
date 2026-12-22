@@ -13,7 +13,11 @@ const (
 	TokIdent
 	TokNumber
 	TokString
-	TokTemplate // `...` (simple or head/mid/tail)
+	TokTemplate     // `...` (no interpolation)
+	TokTemplateHead // `...${
+	TokTemplateMid  // }...${
+	TokTemplateTail // }...`
+	TokRegExp       // /pattern/flags
 
 	// Punctuation
 	TokLParen    // (
@@ -44,6 +48,9 @@ const (
 	TokShlAssign    // <<=
 	TokShrAssign    // >>=
 	TokUShrAssign   // >>>=
+	TokLogAndAssign // &&=
+	TokLogOrAssign  // ||=
+	TokNullishAssign // ??=
 	TokPlus         // +
 	TokMinus        // -
 	TokStar         // *
@@ -110,10 +117,11 @@ const (
 
 // Token is a single lexical token with source position.
 type Token struct {
-	Kind      TokenKind
-	Lit       string
-	Pos       int
-	Line      int
+	Kind          TokenKind
+	Lit           string
+	Flags         string // for TokRegExp
+	Pos           int
+	Line          int
 	NewlineBefore bool
 }
 

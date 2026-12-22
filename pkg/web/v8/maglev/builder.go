@@ -10,7 +10,7 @@ import (
 // CanCompile reports whether ba is eligible for Maglev compilation.
 // Functions with try/catch or closures stay in Ignition/Sparkplug for now.
 func CanCompile(ba *ignition.BytecodeArray) bool {
-	if ba == nil || len(ba.Code) == 0 || ba.HasExceptions || ba.HasClosures || ba.NeedsEnv || ba.RestParam || ba.IsArrow {
+	if ba == nil || len(ba.Code) == 0 || ba.HasExceptions || ba.HasClosures || ba.NeedsEnv || ba.RestParam || ba.IsArrow || ba.IgnitionOnly {
 		return false
 	}
 	for _, ins := range ba.Code {

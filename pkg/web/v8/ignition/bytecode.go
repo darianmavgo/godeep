@@ -25,6 +25,8 @@ const (
 	OpLdaTrue      // acc = true
 	OpLdaFalse     // acc = false
 	OpLdaThis      // acc = this
+	OpLdaArguments // acc = Array of call arguments
+	OpLdaNewTarget // acc = new.target (constructor or undefined)
 	OpLdar         // acc = regs[A]
 	OpStar         // regs[A] = acc
 	OpMov          // regs[B] = regs[A]
@@ -90,22 +92,37 @@ const (
 	OpGetKeyedProperty    // acc = regs[A][acc]
 	OpSetKeyedProperty    // regs[A][regs[B]] = acc
 	OpDeleteNamedProperty // acc = delete regs[A].(Names[B])
-	OpDeleteKeyedProperty // acc = delete regs[A][acc]
-	OpDefineAccessor      // define getter (C=0) or setter (C=1) acc on regs[A].(Names[B])
-	OpCreateObject        // acc = {}
-	OpCreateArray         // acc = Array(regs[A : A+B])
-	OpCreateClosure       // acc = Function(SubFuncs[A])
-	OpSetupClassExtends   // setup class Sub=regs[A] extends Super=regs[B] (B=-1 if no super)
-	OpSetHomeProto        // acc.Fn.HomeProto = regs[A].Obj
-	OpCallSuperCtor       // acc = super(regs[A : A+B])
-	OpGetSuperProperty    // acc = super.(Names[A])
-	OpGetIterKeys         // acc = Array of enumerable keys for for..in
-	OpGetIterValues       // acc = Array of iterable values for for..of
+	OpDeleteKeyedProperty      // acc = delete regs[A][acc]
+	OpDefineAccessor           // define getter (C=0) or setter (C=1) acc on regs[A].(Names[B])
+	OpDefineKeyedAccessor      // define getter (C=0) or setter (C=1) acc on regs[A][regs[B]]
+	OpCreateObject             // acc = {}
+	OpCreateArray              // acc = Array(regs[A : A+B])
+	OpCreateRegExp             // acc = new RegExp(Names[A], Names[B])
+	OpArrayPush                // regs[A].Arr.Elements = append(..., acc)
+	OpArrayAppendIter          // append all iterable values of acc to regs[A].Arr
+	OpArraySliceFrom           // acc = Array(regs[A].Arr.Elements[B:])
+	OpCopyDataProperties       // copy own enumerable props from acc into regs[A].Obj
+	OpCopyDataPropertiesExcept // acc = new obj with own enumerable props of regs[A] excluding keys in regs[B]
+	OpCreateClosure            // acc = Function(SubFuncs[A])
+	OpSetupClassExtends        // setup class Sub=regs[A] extends Super=regs[B] (B=-1 if no super)
+	OpSetHomeProto             // acc.Fn.HomeProto = regs[A].Obj
+	OpCallSuperCtor            // acc = super(regs[A : A+B])
+	OpCallSuperCtorSpread      // acc = super(...regs[A].Arr)
+	OpGetSuperProperty         // acc = super.(Names[A])
+	OpGetIterKeys              // acc = Array of enumerable keys for for..in
+	OpGetIterValues            // acc = Array of iterable values for for..of
 
 	// Calls & Construction (FBSlot = CallIC index)
-	OpCallAnyReceiver // acc = regs[A](regs[B : B+C]) with this=undefined
-	OpCallProperty    // acc = regs[A].(Names[?]) -> actually receiver=regs[A], callee=regs[B], args=regs[B+1 : B+1+C]
-	OpConstruct       // acc = new regs[A](regs[B : B+C])
+	OpCallAnyReceiver       // acc = regs[A](regs[B : B+C]) with this=undefined
+	OpCallAnyReceiverSpread // acc = regs[A](...regs[B].Arr) with this=undefined
+	OpCallProperty          // receiver=regs[A], callee=regs[B], args=regs[B+1 : B+1+C]
+	OpCallPropertySpread    // receiver=regs[A], callee=regs[B], args=...regs[C].Arr
+	OpConstruct             // acc = new regs[A](regs[B : B+C])
+	OpConstructSpread       // acc = new regs[A](...regs[B].Arr)
+
+	// Generators & Async
+	OpYield // A=0: yield acc; A=1: yield* acc
+	OpAwait // acc = await acc
 
 	// Exceptions & Return
 	OpEnterTry   // push handler: catchPC=A (-1 if none), catchReg=B (-1 if none), finallyPC=C (-1 if none)
@@ -123,9 +140,11 @@ var opNames = [...]string{
 	OpLdaUndefined:           "LdaUndefined",
 	OpLdaNull:                "LdaNull",
 	OpLdaTrue:                "LdaTrue",
-	OpLdaFalse:               "LdaFalse",
-	OpLdaThis:                "LdaThis",
-	OpLdar:                   "Ldar",
+	OpLdaFalse:                 "LdaFalse",
+	OpLdaThis:                  "LdaThis",
+	OpLdaArguments:             "LdaArguments",
+	OpLdaNewTarget:             "LdaNewTarget",
+	OpLdar:                     "Ldar",
 	OpStar:                   "Star",
 	OpMov:                    "Mov",
 	OpLdaGlobal:              "LdaGlobal",
@@ -176,20 +195,33 @@ var opNames = [...]string{
 	OpGetKeyedProperty:       "GetKeyedProperty",
 	OpSetKeyedProperty:       "SetKeyedProperty",
 	OpDeleteNamedProperty:    "DeleteNamedProperty",
-	OpDeleteKeyedProperty:    "DeleteKeyedProperty",
-	OpDefineAccessor:         "DefineAccessor",
-	OpCreateObject:           "CreateObject",
-	OpCreateArray:            "CreateArray",
-	OpCreateClosure:          "CreateClosure",
-	OpSetupClassExtends:      "SetupClassExtends",
-	OpSetHomeProto:           "SetHomeProto",
-	OpCallSuperCtor:          "CallSuperCtor",
-	OpGetSuperProperty:       "GetSuperProperty",
-	OpGetIterKeys:            "GetIterKeys",
-	OpGetIterValues:          "GetIterValues",
-	OpCallAnyReceiver:        "CallAnyReceiver",
-	OpCallProperty:           "CallProperty",
-	OpConstruct:              "Construct",
+	OpDeleteKeyedProperty:      "DeleteKeyedProperty",
+	OpDefineAccessor:           "DefineAccessor",
+	OpDefineKeyedAccessor:      "DefineKeyedAccessor",
+	OpCreateObject:             "CreateObject",
+	OpCreateArray:              "CreateArray",
+	OpCreateRegExp:             "CreateRegExp",
+	OpArrayPush:                "ArrayPush",
+	OpArrayAppendIter:          "ArrayAppendIter",
+	OpArraySliceFrom:           "ArraySliceFrom",
+	OpCopyDataProperties:       "CopyDataProperties",
+	OpCopyDataPropertiesExcept: "CopyDataPropertiesExcept",
+	OpCreateClosure:            "CreateClosure",
+	OpSetupClassExtends:        "SetupClassExtends",
+	OpSetHomeProto:             "SetHomeProto",
+	OpCallSuperCtor:            "CallSuperCtor",
+	OpCallSuperCtorSpread:      "CallSuperCtorSpread",
+	OpGetSuperProperty:         "GetSuperProperty",
+	OpGetIterKeys:              "GetIterKeys",
+	OpGetIterValues:            "GetIterValues",
+	OpCallAnyReceiver:          "CallAnyReceiver",
+	OpCallAnyReceiverSpread:    "CallAnyReceiverSpread",
+	OpCallProperty:             "CallProperty",
+	OpCallPropertySpread:       "CallPropertySpread",
+	OpConstruct:                "Construct",
+	OpConstructSpread:          "ConstructSpread",
+	OpYield:                    "Yield",
+	OpAwait:                    "Await",
 	OpEnterTry:               "EnterTry",
 	OpLeaveTry:               "LeaveTry",
 	OpEndFinally:             "EndFinally",
@@ -231,6 +263,9 @@ type BytecodeArray struct {
 	NeedsEnv      bool
 	RestParam     bool
 	IsArrow       bool
+	IsAsync       bool
+	IsGenerator   bool
+	IgnitionOnly  bool
 }
 
 // Disassemble returns a human-readable Ignition bytecode listing.

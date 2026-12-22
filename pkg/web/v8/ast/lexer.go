@@ -8,14 +8,28 @@ import (
 
 // Lexer tokenizes ECMAScript source code.
 type Lexer struct {
-	src  string
-	pos  int
-	line int
+	src           string
+	pos           int
+	line          int
+	canStartRegex bool
+	tplBraces     []int
 }
 
 // NewLexer creates a lexer for src.
 func NewLexer(src string) *Lexer {
-	return &Lexer{src: src, line: 1}
+	return &Lexer{src: src, line: 1, canStartRegex: true}
+}
+
+func (l *Lexer) finish(t Token) Token {
+	switch t.Kind {
+	case TokIdent, TokNumber, TokString, TokTemplate, TokTemplateTail, TokRegExp,
+		TokRParen, TokRBracket, TokRBrace, TokInc, TokDec,
+		TokThis, TokTrue, TokFalse, TokNull, TokSuper:
+		l.canStartRegex = false
+	default:
+		l.canStartRegex = true
+	}
+	return t
 }
 
 // Next returns the next token from the input stream.
@@ -34,35 +48,44 @@ func (l *Lexer) Next() Token {
 		}
 		lit := l.src[start:l.pos]
 		if kw, ok := keywords[lit]; ok {
-			return Token{Kind: kw, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore}
+			return l.finish(Token{Kind: kw, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore})
 		}
-		return Token{Kind: TokIdent, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore}
+		return l.finish(Token{Kind: TokIdent, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore})
 	}
 
 	if isDigit(ch) || (ch == '.' && l.pos+1 < len(l.src) && isDigit(l.src[l.pos+1])) {
 		lit := l.scanNumber()
-		return Token{Kind: TokNumber, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore}
+		return l.finish(Token{Kind: TokNumber, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore})
 	}
 
 	if ch == '"' || ch == '\'' {
 		lit, ok := l.scanString(ch)
 		if !ok {
-			return Token{Kind: TokIllegal, Lit: "unterminated string", Pos: start, Line: line, NewlineBefore: nlBefore}
+			return l.finish(Token{Kind: TokIllegal, Lit: "unterminated string", Pos: start, Line: line, NewlineBefore: nlBefore})
 		}
-		return Token{Kind: TokString, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore}
+		return l.finish(Token{Kind: TokString, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore})
 	}
 
 	if ch == '`' {
-		lit, ok := l.scanTemplate()
+		l.pos++ // skip opening `
+		kind, lit, ok := l.scanTemplatePart(true)
 		if !ok {
-			return Token{Kind: TokIllegal, Lit: "unterminated template", Pos: start, Line: line, NewlineBefore: nlBefore}
+			return l.finish(Token{Kind: TokIllegal, Lit: "unterminated template", Pos: start, Line: line, NewlineBefore: nlBefore})
 		}
-		return Token{Kind: TokTemplate, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore}
+		return l.finish(Token{Kind: kind, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore})
+	}
+
+	if ch == '/' && l.canStartRegex {
+		pat, flags, ok := l.scanRegExp()
+		if !ok {
+			return l.finish(Token{Kind: TokIllegal, Lit: "unterminated regexp", Pos: start, Line: line, NewlineBefore: nlBefore})
+		}
+		return l.finish(Token{Kind: TokRegExp, Lit: pat, Flags: flags, Pos: start, Line: line, NewlineBefore: nlBefore})
 	}
 
 	l.pos++
 	tok := func(k TokenKind, lit string) Token {
-		return Token{Kind: k, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore}
+		return l.finish(Token{Kind: k, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore})
 	}
 
 	switch ch {
@@ -71,8 +94,23 @@ func (l *Lexer) Next() Token {
 	case ')':
 		return tok(TokRParen, ")")
 	case '{':
+		if len(l.tplBraces) > 0 {
+			l.tplBraces[len(l.tplBraces)-1]++
+		}
 		return tok(TokLBrace, "{")
 	case '}':
+		if len(l.tplBraces) > 0 {
+			top := len(l.tplBraces) - 1
+			if l.tplBraces[top] == 0 {
+				l.tplBraces = l.tplBraces[:top]
+				kind, lit, ok := l.scanTemplatePart(false)
+				if !ok {
+					return tok(TokIllegal, "unterminated template")
+				}
+				return tok(kind, lit)
+			}
+			l.tplBraces[top]--
+		}
 		return tok(TokRBrace, "}")
 	case '[':
 		return tok(TokLBracket, "[")
@@ -94,6 +132,9 @@ func (l *Lexer) Next() Token {
 	case '?':
 		if l.match(".") {
 			return tok(TokOptChain, "?.")
+		}
+		if l.match("?=") {
+			return tok(TokNullishAssign, "??=")
 		}
 		if l.match("?") {
 			return tok(TokNullish, "??")
@@ -134,6 +175,9 @@ func (l *Lexer) Next() Token {
 		}
 		return tok(TokPct, "%")
 	case '&':
+		if l.match("&=") {
+			return tok(TokLogAndAssign, "&&=")
+		}
 		if l.match("&") {
 			return tok(TokAnd, "&&")
 		}
@@ -142,6 +186,9 @@ func (l *Lexer) Next() Token {
 		}
 		return tok(TokBitAnd, "&")
 	case '|':
+		if l.match("|=") {
+			return tok(TokLogOrAssign, "||=")
+		}
 		if l.match("|") {
 			return tok(TokOr, "||")
 		}
@@ -335,7 +382,18 @@ func (l *Lexer) scanString(quote byte) (string, bool) {
 					}
 				}
 			case 'u':
-				if l.pos+4 <= len(l.src) {
+				if l.pos < len(l.src) && l.src[l.pos] == '{' {
+					end := strings.IndexByte(l.src[l.pos+1:], '}')
+					if end > 0 {
+						hexStr := l.src[l.pos+1 : l.pos+1+end]
+						if v, err := strconv.ParseUint(hexStr, 16, 32); err == nil {
+							var buf [4]byte
+							n := utf8.EncodeRune(buf[:], rune(v))
+							b.Write(buf[:n])
+							l.pos += end + 2
+						}
+					}
+				} else if l.pos+4 <= len(l.src) {
 					if v, err := strconv.ParseUint(l.src[l.pos:l.pos+4], 16, 32); err == nil {
 						var buf [4]byte
 						n := utf8.EncodeRune(buf[:], rune(v))
@@ -357,14 +415,24 @@ func (l *Lexer) scanString(quote byte) (string, bool) {
 	return "", false
 }
 
-func (l *Lexer) scanTemplate() (string, bool) {
-	l.pos++ // skip opening `
+func (l *Lexer) scanTemplatePart(isHead bool) (TokenKind, string, bool) {
 	var b strings.Builder
 	for l.pos < len(l.src) {
 		ch := l.src[l.pos]
 		if ch == '`' {
 			l.pos++
-			return b.String(), true
+			if isHead {
+				return TokTemplate, b.String(), true
+			}
+			return TokTemplateTail, b.String(), true
+		}
+		if ch == '$' && l.pos+1 < len(l.src) && l.src[l.pos+1] == '{' {
+			l.pos += 2
+			l.tplBraces = append(l.tplBraces, 0)
+			if isHead {
+				return TokTemplateHead, b.String(), true
+			}
+			return TokTemplateMid, b.String(), true
 		}
 		if ch == '\\' && l.pos+1 < len(l.src) {
 			l.pos++
@@ -377,8 +445,37 @@ func (l *Lexer) scanTemplate() (string, bool) {
 				b.WriteByte('\r')
 			case 't':
 				b.WriteByte('\t')
+			case '0':
+				b.WriteByte(0)
 			case '`', '\\', '$':
 				b.WriteByte(esc)
+			case 'x':
+				if l.pos+2 <= len(l.src) {
+					if v, err := strconv.ParseUint(l.src[l.pos:l.pos+2], 16, 8); err == nil {
+						b.WriteByte(byte(v))
+						l.pos += 2
+					}
+				}
+			case 'u':
+				if l.pos < len(l.src) && l.src[l.pos] == '{' {
+					end := strings.IndexByte(l.src[l.pos+1:], '}')
+					if end > 0 {
+						hexStr := l.src[l.pos+1 : l.pos+1+end]
+						if v, err := strconv.ParseUint(hexStr, 16, 32); err == nil {
+							var buf [4]byte
+							n := utf8.EncodeRune(buf[:], rune(v))
+							b.Write(buf[:n])
+							l.pos += end + 2
+						}
+					}
+				} else if l.pos+4 <= len(l.src) {
+					if v, err := strconv.ParseUint(l.src[l.pos:l.pos+4], 16, 32); err == nil {
+						var buf [4]byte
+						n := utf8.EncodeRune(buf[:], rune(v))
+						b.Write(buf[:n])
+						l.pos += 4
+					}
+				}
 			default:
 				b.WriteByte(esc)
 			}
@@ -390,7 +487,57 @@ func (l *Lexer) scanTemplate() (string, bool) {
 		b.WriteByte(ch)
 		l.pos++
 	}
-	return "", false
+	return TokIllegal, "", false
+}
+
+// RescanRegExp rewinds the lexer to pos (which must point at '/') and scans
+// a RegExp literal. Used by the parser when '/' appears in primary-expression
+// position after a token like ')' or '}' where the lexer assumed division.
+func (l *Lexer) RescanRegExp(pos, line int) Token {
+	l.pos = pos
+	l.line = line
+	pat, flags, ok := l.scanRegExp()
+	if !ok {
+		return l.finish(Token{Kind: TokIllegal, Lit: "unterminated regexp", Pos: pos, Line: line})
+	}
+	return l.finish(Token{Kind: TokRegExp, Lit: pat, Flags: flags, Pos: pos, Line: line})
+}
+
+func (l *Lexer) scanRegExp() (string, string, bool) {
+	l.pos++ // skip opening /
+	start := l.pos
+	inClass := false
+	for l.pos < len(l.src) {
+		ch := l.src[l.pos]
+		if ch == '\n' || ch == '\r' {
+			return "", "", false
+		}
+		if ch == '\\' {
+			l.pos += 2
+			continue
+		}
+		if ch == '[' {
+			inClass = true
+			l.pos++
+			continue
+		}
+		if ch == ']' {
+			inClass = false
+			l.pos++
+			continue
+		}
+		if ch == '/' && !inClass {
+			pat := l.src[start:l.pos]
+			l.pos++ // skip closing /
+			flagStart := l.pos
+			for l.pos < len(l.src) && isIdentPart(l.src[l.pos]) {
+				l.pos++
+			}
+			return pat, l.src[flagStart:l.pos], true
+		}
+		l.pos++
+	}
+	return "", "", false
 }
 
 func isIdentStart(ch byte) bool {

@@ -24,6 +24,7 @@ const (
 	KindArray
 	KindFunction
 	KindNative
+	KindSymbol
 )
 
 // NativeFunc is a host-implemented Go function callable from JS.
@@ -40,6 +41,7 @@ type Value struct {
 	Arr  *Array
 	Fn   *Function
 	Nat  NativeFunc
+	Sym  *Symbol
 }
 
 func Undefined() Value           { return Value{Kind: KindUndefined} }
@@ -51,6 +53,7 @@ func FromString(s string) Value  { return Value{Kind: KindString, Str: s} }
 func FromObject(o *Object) Value { return Value{Kind: KindObject, Obj: o} }
 func FromArray(a *Array) Value   { return Value{Kind: KindArray, Arr: a} }
 func FromFunc(f *Function) Value { return Value{Kind: KindFunction, Fn: f} }
+func FromSymbol(s *Symbol) Value { return Value{Kind: KindSymbol, Sym: s} }
 func FromNative(fn NativeFunc) Value {
 	return Value{Kind: KindNative, Nat: fn}
 }
@@ -181,23 +184,34 @@ func (v Value) ToString() string {
 		return "function () { [bytecode] }"
 	case KindNative:
 		return "function () { [native code] }"
+	case KindSymbol:
+		return v.Sym.String()
 	case KindObject:
-		if v.Obj != nil && v.Obj.IsError {
-			name := "Error"
-			if nv, ok := v.Obj.Get("name"); ok && nv.Kind != KindUndefined {
-				name = nv.ToString()
+		if v.Obj != nil {
+			if v.Obj.RegExpData != nil {
+				pat := v.Obj.RegExpData.Pattern
+				if pat == "" {
+					pat = "(?:)"
+				}
+				return "/" + pat + "/" + v.Obj.RegExpData.Flags
 			}
-			msg := ""
-			if mv, ok := v.Obj.Get("message"); ok && mv.Kind != KindUndefined {
-				msg = mv.ToString()
+			if v.Obj.IsError {
+				name := "Error"
+				if nv, ok := v.Obj.Get("name"); ok && nv.Kind != KindUndefined {
+					name = nv.ToString()
+				}
+				msg := ""
+				if mv, ok := v.Obj.Get("message"); ok && mv.Kind != KindUndefined {
+					msg = mv.ToString()
+				}
+				if name == "" {
+					return msg
+				}
+				if msg == "" {
+					return name
+				}
+				return name + ": " + msg
 			}
-			if name == "" {
-				return msg
-			}
-			if msg == "" {
-				return name
-			}
-			return name + ": " + msg
 		}
 		return "[object Object]"
 	default:
@@ -220,6 +234,13 @@ func (v Value) Typeof() string {
 		return "string"
 	case KindFunction, KindNative:
 		return "function"
+	case KindSymbol:
+		return "symbol"
+	case KindObject:
+		if v.Obj != nil && v.Obj.ProxyData != nil {
+			return v.Obj.ProxyData.Target.Typeof()
+		}
+		return "object"
 	default:
 		return "object"
 	}
@@ -246,6 +267,8 @@ func StrictEqual(a, b Value) bool {
 		return a.Arr == b.Arr
 	case KindFunction:
 		return a.Fn == b.Fn
+	case KindSymbol:
+		return a.Sym == b.Sym
 	default:
 		return false
 	}

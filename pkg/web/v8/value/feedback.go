@@ -269,6 +269,8 @@ type Function struct {
 	SuperCtor   Value      // superclass constructor for `class Sub extends Super`
 	HomeProto   *Object    // prototype object owning this method (for `super.method`)
 	IsArrow     bool
+	IsAsync     bool
+	IsGenerator bool
 	LexicalThis Value
 	CurrentTier Tier
 	DeoptReason string

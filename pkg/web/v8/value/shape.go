@@ -16,8 +16,9 @@ type Shape struct {
 
 // ShapeTree owns the hidden-class transition graph for one Isolate.
 type ShapeTree struct {
-	Root   *Shape
-	nextID uint32
+	Root    *Shape
+	nextID  uint32
+	Symbols map[string]*Symbol // Symbol.Key -> *Symbol
 }
 
 // NewShapeTree creates an isolated Hidden Class tree.
@@ -29,7 +30,7 @@ func NewShapeTree() *ShapeTree {
 		Transitions: make(map[string]*Shape),
 		Descriptors: make(map[string]int),
 	}
-	return &ShapeTree{Root: root, nextID: 2}
+	return &ShapeTree{Root: root, nextID: 2, Symbols: make(map[string]*Symbol)}
 }
 
 // Transition returns (or creates) the child Shape adding property key.
@@ -197,9 +198,18 @@ type Object struct {
 	Descs        map[string]*PropDesc // lazy: non-default descriptors & accessors
 	Deleted      map[string]bool      // lazy: tombstones for deleted shape slots
 	HasAccessors bool                 // true if any own property is an accessor
-	MapData      *JSMap               // non-nil for Map instances
-	SetData      *JSSet               // non-nil for Set instances
-	IsError      bool                 // true for Error / TypeError / etc. instances
+	MapData         *JSMap         // non-nil for Map instances
+	SetData         *JSSet         // non-nil for Set instances
+	WeakMapData     *JSWeakMap     // non-nil for WeakMap instances
+	WeakSetData     *JSWeakSet     // non-nil for WeakSet instances
+	ProxyData       *JSProxy       // non-nil for Proxy instances
+	RegExpData      *JSRegExp      // non-nil for RegExp instances
+	PromiseData     *JSPromise     // non-nil for Promise instances
+	ArrayBufferData *JSArrayBuffer // non-nil for ArrayBuffer instances
+	TypedArrayData  *JSTypedArray  // non-nil for TypedArray instances
+	DataViewData    *JSDataView    // non-nil for DataView instances
+	DateData        *JSDate        // non-nil for Date instances
+	IsError         bool           // true for Error / TypeError / etc. instances
 }
 
 // NewObject allocates an empty JSObject with the Isolate's root Shape.
@@ -426,7 +436,7 @@ func (o *Object) OwnKeys(includeNonEnumerable bool) []string {
 	seen := make(map[string]bool, len(shapeKeys))
 	out := make([]string, 0, len(shapeKeys))
 	for _, k := range shapeKeys {
-		if o.Deleted != nil && o.Deleted[k] {
+		if IsSymbolKey(k) || (o.Deleted != nil && o.Deleted[k]) {
 			continue
 		}
 		seen[k] = true
@@ -440,13 +450,46 @@ func (o *Object) OwnKeys(includeNonEnumerable bool) []string {
 	// Include any accessor-only properties not in Shape
 	if o.Descs != nil {
 		for k, d := range o.Descs {
-			if seen[k] || (o.Deleted != nil && o.Deleted[k]) {
+			if IsSymbolKey(k) || seen[k] || (o.Deleted != nil && o.Deleted[k]) {
 				continue
 			}
 			if !includeNonEnumerable && !d.Enumerable {
 				continue
 			}
 			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// OwnSymbols returns own Symbol keys on o in insertion order.
+func (o *Object) OwnSymbols() []*Symbol {
+	if o == nil || o.Tree == nil {
+		return nil
+	}
+	shapeKeys := make([]string, o.Shape.Count)
+	for cur := o.Shape; cur != nil && cur.Slot >= 0; cur = cur.Parent {
+		shapeKeys[cur.Slot] = cur.Key
+	}
+	seen := make(map[string]bool)
+	var out []*Symbol
+	for _, k := range shapeKeys {
+		if !IsSymbolKey(k) || (o.Deleted != nil && o.Deleted[k]) {
+			continue
+		}
+		seen[k] = true
+		if sym, ok := o.Tree.Symbols[k]; ok {
+			out = append(out, sym)
+		}
+	}
+	if o.Descs != nil {
+		for k := range o.Descs {
+			if !IsSymbolKey(k) || seen[k] || (o.Deleted != nil && o.Deleted[k]) {
+				continue
+			}
+			if sym, ok := o.Tree.Symbols[k]; ok {
+				out = append(out, sym)
+			}
 		}
 	}
 	return out

@@ -228,3 +228,103 @@ func TestEvalV8RealRuntimeDOMHostBridge(t *testing.T) {
 		t.Fatalf("V8Element.prototype.hotWork tier = %s, want Turboshaft", fnVal.Fn.CurrentTier)
 	}
 }
+
+func TestV8ExecutesPrelude(t *testing.T) {
+	var logs []string
+	rt, err := New(Options{
+		Virtual: true,
+		Console: func(level, msg string) {
+			logs = append(logs, level+":"+msg)
+		},
+	})
+	if err != nil {
+		t.Fatalf("js.New: %v", err)
+	}
+	defer rt.Close()
+
+	doc, err := dom.ParseString(`<!doctype html><html><head><title>V8 Prelude</title></head><body><div id="root"></div></body></html>`)
+	if err != nil {
+		t.Fatalf("dom.ParseString: %v", err)
+	}
+	BindDOM(rt, doc, nil)
+
+	ctx := context.Background()
+	if err := rt.RunPreludeV8(ctx); err != nil {
+		t.Fatalf("RunPreludeV8: %v", err)
+	}
+
+	// Exercise real DOM, Events, Promise/microtask queue, and URL directly on r.v8iso!
+	res, err := rt.EvalV8(ctx, `
+		(function() {
+			const root = document.getElementById("root");
+			const btn = document.createElement("button");
+			btn.id = "go";
+			btn.className = "primary";
+			btn.textContent = "Click Me";
+			root.appendChild(btn);
+
+			const found = document.querySelector("#root button.primary");
+			let clicked = 0;
+			let eventPhaseSeen = 0;
+			found.addEventListener("click", function(e) {
+				clicked++;
+				eventPhaseSeen = e.eventPhase;
+			});
+			found.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+			const u = new URL("https://example.com:8443/path/to/page?foo=bar&n=42#top");
+
+			globalThis.__promiseResult = "";
+			Promise.resolve("micro").then(v => v + "-task").then(v => {
+				globalThis.__promiseResult = v;
+			});
+
+			return JSON.stringify({
+				tag: found.tagName,
+				text: found.textContent,
+				clicked: clicked,
+				phase: eventPhaseSeen,
+				host: u.hostname,
+				port: u.port,
+				path: u.pathname,
+				foo: u.searchParams.get("foo"),
+				hash: u.hash,
+				title: document.title
+			});
+		})();
+	`)
+	if err != nil {
+		t.Fatalf("EvalV8 DOM/Event/URL check: %v", err)
+	}
+	if err := rt.V8().DrainMicrotasks(ctx); err != nil {
+		t.Fatalf("DrainMicrotasks: %v", err)
+	}
+
+	got := res.ToString()
+	for _, want := range []string{
+		`"tag":"BUTTON"`,
+		`"text":"Click Me"`,
+		`"clicked":1`,
+		`"phase":2`,
+		`"host":"example.com"`,
+		`"port":"8443"`,
+		`"path":"/path/to/page"`,
+		`"foo":"bar"`,
+		`"hash":"#top"`,
+		`"title":"V8 Prelude"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %s in %s", want, got)
+		}
+	}
+
+	pRes, ok := rt.V8().GetGlobal("__promiseResult")
+	if !ok || pRes.ToString() != "micro-task" {
+		t.Fatalf("__promiseResult = %v (ok=%v), want micro-task", pRes.ToString(), ok)
+	}
+
+	// Verify real Go dom.Node tree contains the created <button>
+	if !strings.Contains(doc.TextContent(), "Click Me") {
+		t.Fatalf("expected Go dom.Node tree to contain 'Click Me', got %q", doc.TextContent())
+	}
+}

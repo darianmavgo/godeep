@@ -3,6 +3,7 @@ package js
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"math"
 	"sort"
 	"strings"
@@ -157,6 +158,40 @@ func (r *Runtime) EvalV8(ctx context.Context, src string) (value.Value, error) {
 		}
 	}
 	return r.v8iso.Eval(ctx, src)
+}
+
+// RunPreludeV8 binds all Runtime host functions into the pure-Go V8 Isolate and
+// executes every embedded prelude script (00_base, 10_events, 20_dom, 30_bom,
+// 90_browser) in order directly on r.v8iso.
+func (r *Runtime) RunPreludeV8(ctx context.Context) error {
+	if r.v8iso == nil {
+		r.initV8Host()
+	} else {
+		r.syncV8HostFuncs()
+	}
+	if ctx == nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.Background(), r.TaskTimeout)
+		defer cancel()
+	}
+	names, err := fs.Glob(prelude, "prelude/*.js")
+	if err != nil {
+		return err
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		b, err := prelude.ReadFile(n)
+		if err != nil {
+			return fmt.Errorf("v8 prelude read %s: %w", n, err)
+		}
+		if _, err := r.v8iso.Eval(ctx, string(b)); err != nil {
+			return fmt.Errorf("v8 prelude %s: %w", n, err)
+		}
+	}
+	if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
+		return fmt.Errorf("v8 prelude microtasks: %w", err)
+	}
+	return nil
 }
 
 // CallV8 invokes a compiled function by name inside the Runtime's 4-tier V8

@@ -47,20 +47,34 @@ func DefaultTierConfig() TierConfig {
 // Isolate is an isolated pure-Go V8 JavaScript execution instance with its own
 // Hidden Class (Shape) tree, global object, prototypes, call stack, and 4-tier pipeline.
 type Isolate struct {
-	shapes    *value.ShapeTree
-	global    *value.Object
-	objProto  *value.Object
-	arrProto  *value.Object
-	strProto  *value.Object
-	funcProto *value.Object
-	errProto  *value.Object
-	errProtos map[string]*value.Object
-	mapProto  *value.Object
-	setProto  *value.Object
-	cfg       TierConfig
-	callStack []string
-	Console   []string
-	OSRCount  int
+	shapes       *value.ShapeTree
+	global       *value.Object
+	objProto     *value.Object
+	arrProto     *value.Object
+	strProto     *value.Object
+	funcProto    *value.Object
+	errProto     *value.Object
+	errProtos    map[string]*value.Object
+	mapProto     *value.Object
+	setProto     *value.Object
+	weakMapProto *value.Object
+	weakSetProto *value.Object
+	regExpProto  *value.Object
+	promiseProto *value.Object
+	dateProto    *value.Object
+	abProto      *value.Object
+	dvProto      *value.Object
+	taProto      *value.Object
+	taProtos     map[string]*value.Object
+	symProto     *value.Object
+	nextSymID    uint64
+	wellKnownSym map[string]*value.Symbol
+	globalSymFor map[string]*value.Symbol
+	microtasks   []func(context.Context)
+	cfg          TierConfig
+	callStack    []string
+	Console      []string
+	OSRCount     int
 }
 
 // NewIsolate creates a fresh V8 Isolate with standard ECMAScript builtins registered.
@@ -76,20 +90,41 @@ func NewIsolate(cfg TierConfig) *Isolate {
 	errProto := value.NewObject(shapes, objProto)
 	mapProto := value.NewObject(shapes, objProto)
 	setProto := value.NewObject(shapes, objProto)
+	weakMapProto := value.NewObject(shapes, objProto)
+	weakSetProto := value.NewObject(shapes, objProto)
+	regExpProto := value.NewObject(shapes, objProto)
+	promiseProto := value.NewObject(shapes, objProto)
+	dateProto := value.NewObject(shapes, objProto)
+	abProto := value.NewObject(shapes, objProto)
+	dvProto := value.NewObject(shapes, objProto)
+	taProto := value.NewObject(shapes, objProto)
+	symProto := value.NewObject(shapes, objProto)
 	global := value.NewObject(shapes, objProto)
 
 	iso := &Isolate{
-		shapes:    shapes,
-		global:    global,
-		objProto:  objProto,
-		arrProto:  arrProto,
-		strProto:  strProto,
-		funcProto: funcProto,
-		errProto:  errProto,
-		errProtos: make(map[string]*value.Object),
-		mapProto:  mapProto,
-		setProto:  setProto,
-		cfg:       cfg,
+		shapes:       shapes,
+		global:       global,
+		objProto:     objProto,
+		arrProto:     arrProto,
+		strProto:     strProto,
+		funcProto:    funcProto,
+		errProto:     errProto,
+		errProtos:    make(map[string]*value.Object),
+		mapProto:     mapProto,
+		setProto:     setProto,
+		weakMapProto: weakMapProto,
+		weakSetProto: weakSetProto,
+		regExpProto:  regExpProto,
+		promiseProto: promiseProto,
+		dateProto:    dateProto,
+		abProto:      abProto,
+		dvProto:      dvProto,
+		taProto:      taProto,
+		taProtos:     make(map[string]*value.Object),
+		symProto:     symProto,
+		wellKnownSym: make(map[string]*value.Symbol),
+		globalSymFor: make(map[string]*value.Symbol),
+		cfg:          cfg,
 	}
 	iso.installBuiltins()
 	return iso
@@ -243,6 +278,23 @@ func (iso *Isolate) Call(ctx context.Context, callee, this value.Value, args []v
 			return fn.Native(ctx, this, args)
 		}
 		return iso.callJS(ctx, fn, this, args)
+	case value.KindObject:
+		if callee.Obj != nil && callee.Obj.ProxyData != nil {
+			px := callee.Obj.ProxyData
+			if px.Revoked {
+				return value.Undefined(), &ignition.JSException{Val: iso.MakeError("TypeError", "Cannot perform 'apply' on a proxy that has been revoked")}
+			}
+			if px.Handler != nil {
+				if trap, ok := px.Handler.Get("apply"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
+					argsArr := value.FromArray(value.NewArray(append([]value.Value(nil), args...), iso.arrProto))
+					return iso.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, this, argsArr})
+				}
+			}
+			return iso.Call(ctx, px.Target, this, args)
+		}
+		return value.Undefined(), &ignition.JSException{
+			Val: iso.MakeError("TypeError", fmt.Sprintf("%s is not a function", callee.ToString())),
+		}
 	default:
 		return value.Undefined(), &ignition.JSException{
 			Val: iso.MakeError("TypeError", fmt.Sprintf("%s is not a function", callee.ToString())),
@@ -250,7 +302,72 @@ func (iso *Isolate) Call(ctx context.Context, callee, this value.Value, args []v
 	}
 }
 
+// Construct implements `new callee(...args)` and `Reflect.construct(callee, args, newTarget)`.
+func (iso *Isolate) Construct(ctx context.Context, callee value.Value, args []value.Value, newTarget value.Value) (value.Value, error) {
+	if err := ctx.Err(); err != nil {
+		return value.Undefined(), err
+	}
+	if newTarget.Kind == value.KindUndefined {
+		newTarget = callee
+	}
+	// Proxy construct trap
+	if callee.Kind == value.KindObject && callee.Obj != nil && callee.Obj.ProxyData != nil {
+		px := callee.Obj.ProxyData
+		if px.Revoked {
+			return value.Undefined(), &ignition.JSException{Val: iso.MakeError("TypeError", "Cannot perform 'construct' on a proxy that has been revoked")}
+		}
+		if px.Handler != nil {
+			if trap, ok := px.Handler.Get("construct"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
+				argsArr := value.FromArray(value.NewArray(append([]value.Value(nil), args...), iso.arrProto))
+				return iso.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, argsArr, newTarget})
+			}
+		}
+		return iso.Construct(ctx, px.Target, args, newTarget)
+	}
+	if callee.Kind != value.KindFunction && callee.Kind != value.KindNative {
+		return value.Undefined(), &ignition.JSException{
+			Val: iso.MakeError("TypeError", callee.ToString()+" is not a constructor"),
+		}
+	}
+	var proto *value.Object
+	ntTarget := newTarget
+	if ntTarget.Kind == value.KindObject && ntTarget.Obj != nil && ntTarget.Obj.ProxyData != nil {
+		ntTarget = ntTarget.Obj.ProxyData.Target
+	}
+	if ntTarget.Kind == value.KindFunction && ntTarget.Fn != nil {
+		proto = ntTarget.Fn.Proto
+	}
+	if proto == nil && callee.Kind == value.KindFunction && callee.Fn != nil {
+		proto = callee.Fn.Proto
+	}
+	if proto == nil {
+		proto = iso.objProto
+	}
+	inst := value.FromObject(value.NewObject(iso.shapes, proto))
+	var res value.Value
+	var err error
+	if callee.Kind == value.KindFunction && callee.Fn != nil && callee.Fn.Native == nil {
+		res, err = iso.callJSWithTarget(ctx, callee.Fn, inst, args, newTarget)
+	} else {
+		res, err = iso.Call(ctx, callee, inst, args)
+	}
+	if err != nil {
+		return value.Undefined(), err
+	}
+	if res.Kind == value.KindObject || res.Kind == value.KindArray || res.Kind == value.KindFunction {
+		if proto != nil && res.Kind == value.KindObject && res.Obj != nil && newTarget.Kind != value.KindUndefined && !value.StrictEqual(newTarget, callee) {
+			res.Obj.Proto = proto
+		}
+		return res, nil
+	}
+	return inst, nil
+}
+
 func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this value.Value, args []value.Value) (value.Value, error) {
+	return iso.callJSWithTarget(ctx, fn, this, args, value.Undefined())
+}
+
+func (iso *Isolate) callJSWithTarget(ctx context.Context, fn *value.Function, this value.Value, args []value.Value, newTarget value.Value) (value.Value, error) {
 	frameName := fn.Name
 	if frameName == "" {
 		frameName = "<anonymous>"
@@ -269,7 +386,7 @@ func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this value.V
 	}
 
 	// Tier-up state machine: Ignition -> Sparkplug -> Maglev -> Turboshaft
-	if fb != nil && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin && !ba.HasExceptions && !ba.NeedsEnv && !ba.RestParam {
+	if fb != nil && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin && !ba.HasExceptions && !ba.NeedsEnv && !ba.RestParam && !ba.IgnitionOnly && newTarget.Kind == value.KindUndefined {
 		score := fb.InvocationCount + fb.LoopTicks/16
 		switch fn.CurrentTier {
 		case value.TierIgnition:
@@ -310,7 +427,7 @@ func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this value.V
 			return sparkplug.Run(ctx, iso, fn, sc, this, args)
 		}
 	}
-	return ignition.Run(ctx, iso, fn, this, args)
+	return ignition.RunWithTarget(ctx, iso, fn, this, args, newTarget)
 }
 
 // OnLoopBackEdge implements OSR (On-Stack Replacement) from Ignition into
@@ -320,7 +437,7 @@ func (iso *Isolate) OnLoopBackEdge(ctx context.Context, fn *value.Function, pc i
 		return value.Undefined(), false, nil
 	}
 	ba := fn.Bytecode.(*ignition.BytecodeArray)
-	if ba.HasExceptions || ba.NeedsEnv || ba.RestParam {
+	if ba.HasExceptions || ba.NeedsEnv || ba.RestParam || ba.IgnitionOnly {
 		return value.Undefined(), false, nil
 	}
 	if fn.CurrentTier == value.TierIgnition && fn.Feedback.LoopTicks >= iso.cfg.OSRLoopThreshold {

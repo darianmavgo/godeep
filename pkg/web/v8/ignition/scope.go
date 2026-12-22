@@ -17,7 +17,12 @@ func findCapturedNames(stmts []ast.Stmt) map[string]bool {
 		}
 	}
 
-	walkFunc := func(defaults []ast.Expr, body []ast.Stmt) {
+	walkFunc := func(patterns, defaults []ast.Expr, body []ast.Stmt) {
+		for _, p := range patterns {
+			if p != nil {
+				walkExpr(p, true)
+			}
+		}
 		for _, d := range defaults {
 			if d != nil {
 				walkExpr(d, true)
@@ -37,12 +42,15 @@ func findCapturedNames(stmts []ast.Stmt) map[string]bool {
 			walkExpr(st.Expr, inNested)
 		case *ast.VarDeclList:
 			for _, d := range st.Decls {
+				if d.Pattern != nil {
+					walkExpr(d.Pattern, inNested)
+				}
 				if d.Init != nil {
 					walkExpr(d.Init, inNested)
 				}
 			}
 		case *ast.FuncDecl:
-			walkFunc(st.Defaults, st.Body)
+			walkFunc(st.ParamPatterns, st.Defaults, st.Body)
 		case *ast.ReturnStmt:
 			walkExpr(st.Arg, inNested)
 		case *ast.IfStmt:
@@ -61,7 +69,10 @@ func findCapturedNames(stmts []ast.Stmt) map[string]bool {
 			walkExpr(st.Post, inNested)
 			walkStmt(st.Body, inNested)
 		case *ast.ForInOfStmt:
+			walkExpr(st.Pattern, inNested)
 			walkExpr(st.Iter, inNested)
+			walkStmt(st.Body, inNested)
+		case *ast.LabeledStmt:
 			walkStmt(st.Body, inNested)
 		case *ast.SwitchStmt:
 			walkExpr(st.Discriminant, inNested)
@@ -80,11 +91,12 @@ func findCapturedNames(stmts []ast.Stmt) map[string]bool {
 				walkExpr(st.SuperExpr, inNested)
 			}
 			if st.Constructor != nil {
-				walkFunc(st.Constructor.Defaults, st.Constructor.Body)
+				walkFunc(st.Constructor.ParamPatterns, st.Constructor.Defaults, st.Constructor.Body)
 			}
 			for _, m := range st.Methods {
+				walkExpr(m.Computed, inNested)
 				if m.Fn != nil {
-					walkFunc(m.Fn.Defaults, m.Fn.Body)
+					walkFunc(m.Fn.ParamPatterns, m.Fn.Defaults, m.Fn.Body)
 				}
 			}
 		}
@@ -109,19 +121,44 @@ func findCapturedNames(stmts []ast.Stmt) map[string]bool {
 				walkExpr(p.Value, inNested)
 			}
 		case *ast.FuncExpr:
-			walkFunc(ex.Defaults, ex.Body)
+			walkFunc(ex.ParamPatterns, ex.Defaults, ex.Body)
 		case *ast.ClassExpr:
 			if ex.SuperExpr != nil {
 				walkExpr(ex.SuperExpr, inNested)
 			}
 			if ex.Constructor != nil {
-				walkFunc(ex.Constructor.Defaults, ex.Constructor.Body)
+				walkFunc(ex.Constructor.ParamPatterns, ex.Constructor.Defaults, ex.Constructor.Body)
 			}
 			for _, m := range ex.Methods {
+				walkExpr(m.Computed, inNested)
 				if m.Fn != nil {
-					walkFunc(m.Fn.Defaults, m.Fn.Body)
+					walkFunc(m.Fn.ParamPatterns, m.Fn.Defaults, m.Fn.Body)
 				}
 			}
+		case *ast.TemplateLit:
+			for _, sub := range ex.Exprs {
+				walkExpr(sub, inNested)
+			}
+		case *ast.SpreadExpr:
+			walkExpr(ex.Arg, inNested)
+		case *ast.ArrayPattern:
+			for _, el := range ex.Elements {
+				walkExpr(el, inNested)
+			}
+			walkExpr(ex.Rest, inNested)
+		case *ast.ObjectPattern:
+			for _, p := range ex.Props {
+				walkExpr(p.Computed, inNested)
+				walkExpr(p.Value, inNested)
+			}
+			walkExpr(ex.Rest, inNested)
+		case *ast.AssignPattern:
+			walkExpr(ex.Left, inNested)
+			walkExpr(ex.Right, inNested)
+		case *ast.YieldExpr:
+			walkExpr(ex.Arg, inNested)
+		case *ast.AwaitExpr:
+			walkExpr(ex.Arg, inNested)
 		case *ast.UnaryExpr:
 			walkExpr(ex.Arg, inNested)
 		case *ast.UpdateExpr:
@@ -173,6 +210,25 @@ func findDeclaredLocals(stmts []ast.Stmt) map[string]bool {
 			walk(s)
 		}
 	}
+	var collectPattern func(e ast.Expr)
+	collectPattern = func(e ast.Expr) {
+		switch p := e.(type) {
+		case *ast.Ident:
+			decls[p.Name] = true
+		case *ast.AssignPattern:
+			collectPattern(p.Left)
+		case *ast.ArrayPattern:
+			for _, el := range p.Elements {
+				collectPattern(el)
+			}
+			collectPattern(p.Rest)
+		case *ast.ObjectPattern:
+			for _, pr := range p.Props {
+				collectPattern(pr.Value)
+			}
+			collectPattern(p.Rest)
+		}
+	}
 	walk = func(s ast.Stmt) {
 		if s == nil {
 			return
@@ -182,7 +238,11 @@ func findDeclaredLocals(stmts []ast.Stmt) map[string]bool {
 			walkList(st.Body)
 		case *ast.VarDeclList:
 			for _, d := range st.Decls {
-				decls[d.Name] = true
+				if d.Pattern != nil {
+					collectPattern(d.Pattern)
+				} else if d.Name != "" {
+					decls[d.Name] = true
+				}
 			}
 		case *ast.FuncDecl:
 			if st.Name != "" {
@@ -204,8 +264,14 @@ func findDeclaredLocals(stmts []ast.Stmt) map[string]bool {
 			walk(st.Body)
 		case *ast.ForInOfStmt:
 			if st.IsDecl {
-				decls[st.Name] = true
+				if st.Pattern != nil {
+					collectPattern(st.Pattern)
+				} else if st.Name != "" {
+					decls[st.Name] = true
+				}
 			}
+			walk(st.Body)
+		case *ast.LabeledStmt:
 			walk(st.Body)
 		case *ast.SwitchStmt:
 			for _, cs := range st.Cases {
@@ -222,4 +288,23 @@ func findDeclaredLocals(stmts []ast.Stmt) map[string]bool {
 	}
 	walkList(stmts)
 	return decls
+}
+
+func collectPatternNames(e ast.Expr, out map[string]bool) {
+	switch p := e.(type) {
+	case *ast.Ident:
+		out[p.Name] = true
+	case *ast.AssignPattern:
+		collectPatternNames(p.Left, out)
+	case *ast.ArrayPattern:
+		for _, el := range p.Elements {
+			collectPatternNames(el, out)
+		}
+		collectPatternNames(p.Rest, out)
+	case *ast.ObjectPattern:
+		for _, pr := range p.Props {
+			collectPatternNames(pr.Value, out)
+		}
+		collectPatternNames(p.Rest, out)
+	}
 }

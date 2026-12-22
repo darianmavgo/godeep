@@ -10,7 +10,7 @@ import (
 
 // CompileProgram compiles a top-level AST Program into an Ignition BytecodeArray.
 func CompileProgram(prog *ast.Program) (*BytecodeArray, error) {
-	c := newCompiler("<script>", nil, nil, false, false, true, prog.Body)
+	c := newCompiler(funcSpec{name: "<script>", isScript: true, body: prog.Body})
 	if err := c.compileStmts(prog.Body, true); err != nil {
 		return nil, err
 	}
@@ -25,11 +25,35 @@ func CompileFunction(name string, params []string, body []ast.Stmt) (*BytecodeAr
 
 // CompileFunctionFull compiles a function with optional defaults, rest param, and arrow flag.
 func CompileFunctionFull(name string, params []string, defaults []ast.Expr, rest, isArrow bool, body []ast.Stmt) (*BytecodeArray, error) {
-	c := newCompiler(name, params, defaults, rest, isArrow, false, body)
+	return compileFuncSpec(funcSpec{
+		name:     name,
+		params:   params,
+		defaults: defaults,
+		rest:     rest,
+		isArrow:  isArrow,
+		body:     body,
+	})
+}
+
+type funcSpec struct {
+	name          string
+	params        []string
+	paramPatterns []ast.Expr
+	defaults      []ast.Expr
+	rest          bool
+	isArrow       bool
+	isAsync       bool
+	isGenerator   bool
+	isScript      bool
+	body          []ast.Stmt
+}
+
+func compileFuncSpec(spec funcSpec) (*BytecodeArray, error) {
+	c := newCompiler(spec)
 	if err := c.emitPrologue(); err != nil {
 		return nil, err
 	}
-	if err := c.compileStmts(body, false); err != nil {
+	if err := c.compileStmts(spec.body, false); err != nil {
 		return nil, err
 	}
 	if c.ba.NeedsEnv {
@@ -42,10 +66,14 @@ func CompileFunctionFull(name string, params []string, defaults []ast.Expr, rest
 }
 
 type loopCtx struct {
-	breakPatches    []int
-	continuePatches []int
-	continueTarget  int // -1 if patched later (for loop post)
-	envDepth        int // env depth at loop entry (for break/continue cleanup)
+	label            string
+	isSwitch         bool
+	isBlock          bool // labeled non-loop block (break only)
+	breakPatches     []int
+	continuePatches  []int
+	continueTarget   int // -1 if patched later (for loop post)
+	envDepth         int // env depth at loop exit (for break cleanup)
+	continueEnvDepth int // env depth at continue target (for continue cleanup)
 }
 
 type localSlot struct {
@@ -60,35 +88,46 @@ type scopeFrame struct {
 }
 
 type compiler struct {
-	ba       *BytecodeArray
-	isScript bool
-	defaults []ast.Expr
-	captured map[string]bool
-	scopes   []*scopeFrame
-	envDepth int
-	nextReg  int32
-	maxReg   int32
-	nameIdx  map[string]int32
-	loops    []*loopCtx
+	ba            *BytecodeArray
+	isScript      bool
+	paramPatterns []ast.Expr
+	defaults      []ast.Expr
+	captured      map[string]bool
+	scopes        []*scopeFrame
+	envDepth      int
+	nextReg       int32
+	maxReg        int32
+	nameIdx       map[string]int32
+	loops         []*loopCtx
+	pendingLabel  string
 }
 
-func newCompiler(name string, params []string, defaults []ast.Expr, rest, isArrow, isScript bool, body []ast.Stmt) *compiler {
+func newCompiler(spec funcSpec) *compiler {
 	c := &compiler{
 		ba: &BytecodeArray{
-			Name:      name,
-			Params:    params,
-			RestParam: rest,
-			IsArrow:   isArrow,
+			Name:         spec.name,
+			Params:       spec.params,
+			RestParam:    spec.rest,
+			IsArrow:      spec.isArrow,
+			IsAsync:      spec.isAsync,
+			IsGenerator:  spec.isGenerator,
+			IgnitionOnly: spec.isAsync || spec.isGenerator,
 		},
-		isScript: isScript,
-		defaults: defaults,
-		nameIdx:  make(map[string]int32),
+		isScript:      spec.isScript,
+		paramPatterns: spec.paramPatterns,
+		defaults:      spec.defaults,
+		nameIdx:       make(map[string]int32),
 	}
-	c.captured = findCapturedNames(body)
-	if !isScript {
-		decls := findDeclaredLocals(body)
-		for _, p := range params {
+	c.captured = findCapturedNames(spec.body)
+	if !spec.isScript {
+		decls := findDeclaredLocals(spec.body)
+		for _, p := range spec.params {
 			decls[p] = true
+		}
+		for _, pp := range spec.paramPatterns {
+			if pp != nil {
+				collectPatternNames(pp, decls)
+			}
 		}
 		for n := range c.captured {
 			if decls[n] {
@@ -101,7 +140,7 @@ func newCompiler(name string, params []string, defaults []ast.Expr, rest, isArro
 	c.scopes = []*scopeFrame{root}
 
 	// Reserve registers 0..len(params)-1 for parameters.
-	for _, p := range params {
+	for _, p := range spec.params {
 		r := c.allocReg()
 		if c.captured[p] {
 			root.vars[p] = localSlot{reg: r, captured: true}
@@ -119,7 +158,7 @@ func (c *compiler) emitPrologue() error {
 		c.envDepth++
 	}
 	// Evaluate default parameter expressions if parameter is undefined,
-	// and copy captured parameters into lexical Env.
+	// destructure parameter patterns, and copy captured parameters into lexical Env.
 	for i, p := range c.ba.Params {
 		slot := c.scopes[0].vars[p]
 		if i < len(c.defaults) && c.defaults[i] != nil {
@@ -138,7 +177,11 @@ func (c *compiler) emitPrologue() error {
 			c.patchJump(jSkip, len(c.ba.Code))
 			c.freeTemp(saved)
 		}
-		if slot.captured {
+		if i < len(c.paramPatterns) && c.paramPatterns[i] != nil {
+			if err := c.compilePatternStore(c.paramPatterns[i], slot.reg, true, ast.TokLet); err != nil {
+				return err
+			}
+		} else if slot.captured {
 			c.emit(OpLdar, slot.reg, 0, 0, -1)
 			c.emit(OpDefClosureVar, c.internName(p), 0, 0, -1)
 		}
@@ -215,8 +258,18 @@ func (c *compiler) blockHasCapturedDecls(stmts []ast.Stmt) bool {
 		switch st := s.(type) {
 		case *ast.VarDeclList:
 			for _, d := range st.Decls {
-				if d.Kind != ast.TokVar && c.captured[d.Name] {
-					return true
+				if d.Kind != ast.TokVar {
+					if d.Pattern != nil {
+						names := make(map[string]bool)
+						collectPatternNames(d.Pattern, names)
+						for n := range names {
+							if c.captured[n] {
+								return true
+							}
+						}
+					} else if c.captured[d.Name] {
+						return true
+					}
 				}
 			}
 		case *ast.FuncDecl:
@@ -326,7 +379,16 @@ func (c *compiler) compileStmts(stmts []ast.Stmt, keepLastValue bool) error {
 }
 
 func (c *compiler) compileFuncDecl(fd *ast.FuncDecl) error {
-	sub, err := CompileFunctionFull(fd.Name, fd.Params, fd.Defaults, fd.RestParam, false, fd.Body)
+	sub, err := compileFuncSpec(funcSpec{
+		name:          fd.Name,
+		params:        fd.Params,
+		paramPatterns: fd.ParamPatterns,
+		defaults:      fd.Defaults,
+		rest:          fd.RestParam,
+		isAsync:       fd.Async,
+		isGenerator:   fd.Generator,
+		body:          fd.Body,
+	})
 	if err != nil {
 		return err
 	}
@@ -360,8 +422,18 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 			} else {
 				c.emit(OpLdaUndefined, 0, 0, 0, -1)
 			}
-			slot := c.declareVar(d.Name, d.Kind)
-			c.storeDeclared(d.Name, slot)
+			if d.Pattern != nil {
+				saved := c.nextReg
+				valReg := c.allocReg()
+				c.emit(OpStar, valReg, 0, 0, -1)
+				if err := c.compilePatternStore(d.Pattern, valReg, true, d.Kind); err != nil {
+					return err
+				}
+				c.freeTemp(saved)
+			} else {
+				slot := c.declareVar(d.Name, d.Kind)
+				c.storeDeclared(d.Name, slot)
+			}
 		}
 		return nil
 
@@ -397,8 +469,10 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 		return nil
 
 	case *ast.WhileStmt:
+		lbl := c.pendingLabel
+		c.pendingLabel = ""
 		loopStart := len(c.ba.Code)
-		lc := &loopCtx{continueTarget: loopStart, envDepth: c.envDepth}
+		lc := &loopCtx{label: lbl, continueTarget: loopStart, envDepth: c.envDepth, continueEnvDepth: c.envDepth}
 		c.loops = append(c.loops, lc)
 		if err := c.compileExpr(st.Cond); err != nil {
 			return err
@@ -417,8 +491,10 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 		return nil
 
 	case *ast.DoWhileStmt:
+		lbl := c.pendingLabel
+		c.pendingLabel = ""
 		loopStart := len(c.ba.Code)
-		lc := &loopCtx{continueTarget: -1, envDepth: c.envDepth}
+		lc := &loopCtx{label: lbl, continueTarget: -1, envDepth: c.envDepth, continueEnvDepth: c.envDepth}
 		c.loops = append(c.loops, lc)
 		if err := c.compileStmt(st.Body, false); err != nil {
 			return err
@@ -441,13 +517,15 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 		return nil
 
 	case *ast.ForStmt:
+		lbl := c.pendingLabel
+		c.pendingLabel = ""
 		// Check if Init declares a `let` variable that is captured by a closure in the loop body.
 		var capturedLetVars []string
 		hasBlockScope := false
 		if vdl, ok := st.Init.(*ast.VarDeclList); ok && len(vdl.Decls) > 0 && vdl.Decls[0].Kind != ast.TokVar {
 			hasBlockScope = true
 			for _, d := range vdl.Decls {
-				if c.captured[d.Name] {
+				if d.Name != "" && c.captured[d.Name] {
 					capturedLetVars = append(capturedLetVars, d.Name)
 				}
 			}
@@ -461,7 +539,7 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 			}
 		}
 		loopStart := len(c.ba.Code)
-		lc := &loopCtx{continueTarget: -1, envDepth: c.envDepth}
+		lc := &loopCtx{label: lbl, continueTarget: -1, envDepth: c.envDepth, continueEnvDepth: c.envDepth}
 		c.loops = append(c.loops, lc)
 		jExit := -1
 		if st.Cond != nil {
@@ -481,6 +559,7 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 			}
 			c.emit(OpPushEnv, 0, 0, 0, -1)
 			c.envDepth++
+			lc.continueEnvDepth = c.envDepth
 			for idx, vn := range capturedLetVars {
 				c.emit(OpLdar, snapRegs[idx], 0, 0, -1)
 				c.emit(OpDefClosureVar, c.internName(vn), 0, 0, -1)
@@ -531,6 +610,8 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 		return nil
 
 	case *ast.ForInOfStmt:
+		lbl := c.pendingLabel
+		c.pendingLabel = ""
 		saved := c.nextReg
 		arrReg := c.allocReg()
 		idxReg := c.allocReg()
@@ -550,18 +631,34 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 		c.emit(OpLdaZero, 0, 0, 0, -1)
 		c.emit(OpStar, idxReg, 0, 0, -1)
 
-		hasBlockScope := st.IsDecl && !c.isScript
-		needVarEnv := hasBlockScope && c.captured[st.Name]
+		declKind := st.Kind
+		if declKind == 0 {
+			declKind = ast.TokLet
+		}
+		hasBlockScope := st.IsDecl && !c.isScript && declKind != ast.TokVar
+		needVarEnv := false
 		if hasBlockScope {
+			if st.Pattern != nil {
+				names := make(map[string]bool)
+				collectPatternNames(st.Pattern, names)
+				for n := range names {
+					if c.captured[n] {
+						needVarEnv = true
+						break
+					}
+				}
+			} else if c.captured[st.Name] {
+				needVarEnv = true
+			}
 			c.pushScope(needVarEnv)
 		}
 		var slot localSlot
-		if st.IsDecl {
-			slot = c.declareVar(st.Name, ast.TokLet)
+		if st.IsDecl && st.Pattern == nil {
+			slot = c.declareVar(st.Name, declKind)
 		}
 
 		loopStart := len(c.ba.Code)
-		lc := &loopCtx{continueTarget: -1, envDepth: c.envDepth}
+		lc := &loopCtx{label: lbl, continueTarget: -1, envDepth: c.envDepth, continueEnvDepth: c.envDepth}
 		c.loops = append(c.loops, lc)
 
 		c.emit(OpLdar, lenReg, 0, 0, -1)
@@ -571,10 +668,17 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 		if needVarEnv {
 			c.emit(OpPushEnv, 0, 0, 0, -1)
 			c.envDepth++
+			lc.continueEnvDepth = c.envDepth
 		}
 		c.emit(OpLdar, idxReg, 0, 0, -1)
 		c.emit(OpGetKeyedProperty, arrReg, 0, 0, -1)
-		if st.IsDecl {
+		if st.Pattern != nil {
+			elemReg := c.allocReg()
+			c.emit(OpStar, elemReg, 0, 0, -1)
+			if err := c.compilePatternStore(st.Pattern, elemReg, st.IsDecl, declKind); err != nil {
+				return err
+			}
+		} else if st.IsDecl {
 			c.storeDeclared(st.Name, slot)
 		} else {
 			c.compileIdentStore(st.Name)
@@ -606,11 +710,51 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 		c.freeTemp(saved)
 		return nil
 
+	case *ast.LabeledStmt:
+		switch st.Body.(type) {
+		case *ast.WhileStmt, *ast.DoWhileStmt, *ast.ForStmt, *ast.ForInOfStmt, *ast.SwitchStmt:
+			c.pendingLabel = st.Label
+			return c.compileStmt(st.Body, keepVal)
+		default:
+			lc := &loopCtx{label: st.Label, isBlock: true, continueTarget: -1, envDepth: c.envDepth}
+			c.loops = append(c.loops, lc)
+			if err := c.compileStmt(st.Body, keepVal); err != nil {
+				return err
+			}
+			exitPC := len(c.ba.Code)
+			for _, bp := range lc.breakPatches {
+				c.patchJump(bp, exitPC)
+			}
+			c.loops = c.loops[:len(c.loops)-1]
+			return nil
+		}
+
 	case *ast.BreakStmt:
 		if len(c.loops) == 0 {
 			return fmt.Errorf("break outside loop")
 		}
-		lc := c.loops[len(c.loops)-1]
+		var lc *loopCtx
+		if st.Label != "" {
+			for i := len(c.loops) - 1; i >= 0; i-- {
+				if c.loops[i].label == st.Label {
+					lc = c.loops[i]
+					break
+				}
+			}
+			if lc == nil {
+				return fmt.Errorf("break label %q not found", st.Label)
+			}
+		} else {
+			for i := len(c.loops) - 1; i >= 0; i-- {
+				if !c.loops[i].isBlock {
+					lc = c.loops[i]
+					break
+				}
+			}
+			if lc == nil {
+				return fmt.Errorf("break outside loop or switch")
+			}
+		}
 		for d := c.envDepth; d > lc.envDepth; d-- {
 			c.emit(OpPopEnv, 0, 0, 0, -1)
 		}
@@ -622,26 +766,52 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 		if len(c.loops) == 0 {
 			return fmt.Errorf("continue outside loop")
 		}
-		lc := c.loops[len(c.loops)-1]
+		var lc *loopCtx
+		if st.Label != "" {
+			for i := len(c.loops) - 1; i >= 0; i-- {
+				if c.loops[i].label == st.Label && !c.loops[i].isSwitch && !c.loops[i].isBlock {
+					lc = c.loops[i]
+					break
+				}
+			}
+			if lc == nil {
+				return fmt.Errorf("continue label %q not found", st.Label)
+			}
+		} else {
+			for i := len(c.loops) - 1; i >= 0; i-- {
+				if !c.loops[i].isSwitch && !c.loops[i].isBlock {
+					lc = c.loops[i]
+					break
+				}
+			}
+			if lc == nil {
+				return fmt.Errorf("continue outside loop")
+			}
+		}
 		if lc.continueTarget >= 0 {
-			for d := c.envDepth; d > lc.envDepth; d-- {
+			for d := c.envDepth; d > lc.continueEnvDepth; d-- {
 				c.emit(OpPopEnv, 0, 0, 0, -1)
 			}
 			c.emit(OpJumpLoop, int32(lc.continueTarget), 0, 0, -1)
 		} else {
+			for d := c.envDepth; d > lc.continueEnvDepth; d-- {
+				c.emit(OpPopEnv, 0, 0, 0, -1)
+			}
 			pc := c.emit(OpJump, 0, 0, 0, -1)
 			lc.continuePatches = append(lc.continuePatches, pc)
 		}
 		return nil
 
 	case *ast.SwitchStmt:
+		lbl := c.pendingLabel
+		c.pendingLabel = ""
 		saved := c.nextReg
 		discReg := c.allocReg()
 		if err := c.compileExpr(st.Discriminant); err != nil {
 			return err
 		}
 		c.emit(OpStar, discReg, 0, 0, -1)
-		lc := &loopCtx{continueTarget: -1, envDepth: c.envDepth}
+		lc := &loopCtx{label: lbl, isSwitch: true, continueTarget: -1, envDepth: c.envDepth}
 		c.loops = append(c.loops, lc)
 		var bodyJumps []int
 		defaultIdx := -1
@@ -753,32 +923,37 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 
 func (c *compiler) compileClassExpr(ce *ast.ClassExpr) error {
 	var ctorParams []string
+	var ctorPatterns []ast.Expr
 	var ctorDefaults []ast.Expr
 	var ctorRest bool
 	var ctorBody []ast.Stmt
 	if ce.Constructor != nil {
 		ctorParams = ce.Constructor.Params
+		ctorPatterns = ce.Constructor.ParamPatterns
 		ctorDefaults = ce.Constructor.Defaults
 		ctorRest = ce.Constructor.RestParam
 		ctorBody = ce.Constructor.Body
 	} else if ce.SuperExpr != nil {
-		// Default derived constructor forwards arguments to super(...)
-		ctorParams = []string{"__a0", "__a1", "__a2", "__a3"}
+		// Default derived constructor forwards all arguments to super(...__args)
+		ctorParams = []string{"__args"}
+		ctorRest = true
 		ctorBody = []ast.Stmt{
 			&ast.ExprStmt{
 				Expr: &ast.CallExpr{
 					Callee: &ast.SuperExpr{},
-					Args: []ast.Expr{
-						&ast.Ident{Name: "__a0"},
-						&ast.Ident{Name: "__a1"},
-						&ast.Ident{Name: "__a2"},
-						&ast.Ident{Name: "__a3"},
-					},
+					Args:   []ast.Expr{&ast.SpreadExpr{Arg: &ast.Ident{Name: "__args"}}},
 				},
 			},
 		}
 	}
-	ctorSub, err := CompileFunctionFull(ce.Name, ctorParams, ctorDefaults, ctorRest, false, ctorBody)
+	ctorSub, err := compileFuncSpec(funcSpec{
+		name:          ce.Name,
+		params:        ctorParams,
+		paramPatterns: ctorPatterns,
+		defaults:      ctorDefaults,
+		rest:          ctorRest,
+		body:          ctorBody,
+	})
 	if err != nil {
 		return err
 	}
@@ -804,25 +979,53 @@ func (c *compiler) compileClassExpr(ce *ast.ClassExpr) error {
 	c.emit(OpStar, protoReg, 0, 0, -1)
 
 	for _, m := range ce.Methods {
-		mSub, err := CompileFunctionFull(m.Name, m.Fn.Params, m.Fn.Defaults, m.Fn.RestParam, false, m.Fn.Body)
+		mSub, err := compileFuncSpec(funcSpec{
+			name:          m.Name,
+			params:        m.Fn.Params,
+			paramPatterns: m.Fn.ParamPatterns,
+			defaults:      m.Fn.Defaults,
+			rest:          m.Fn.RestParam,
+			isAsync:       m.Fn.Async,
+			isGenerator:   m.Fn.Generator,
+			body:          m.Fn.Body,
+		})
 		if err != nil {
 			return err
 		}
 		mIdx := int32(len(c.ba.SubFuncs))
 		c.ba.SubFuncs = append(c.ba.SubFuncs, mSub)
-		c.emit(OpCreateClosure, mIdx, 0, 0, -1)
 		targetReg := protoReg
 		if m.Static {
 			targetReg = clsReg
 		}
-		c.emit(OpSetHomeProto, targetReg, 0, 0, -1)
-		switch m.Kind {
-		case "get":
-			c.emit(OpDefineAccessor, targetReg, c.internName(m.Name), 0, -1)
-		case "set":
-			c.emit(OpDefineAccessor, targetReg, c.internName(m.Name), 1, -1)
-		default:
-			c.emit(OpSetNamedProperty, targetReg, c.internName(m.Name), 0, c.allocPropFB())
+		if m.Computed != nil {
+			c.ba.IgnitionOnly = true
+			keyReg := c.allocReg()
+			if err := c.compileExpr(m.Computed); err != nil {
+				return err
+			}
+			c.emit(OpStar, keyReg, 0, 0, -1)
+			c.emit(OpCreateClosure, mIdx, 0, 0, -1)
+			c.emit(OpSetHomeProto, targetReg, 0, 0, -1)
+			switch m.Kind {
+			case "get":
+				c.emit(OpDefineKeyedAccessor, targetReg, keyReg, 0, -1)
+			case "set":
+				c.emit(OpDefineKeyedAccessor, targetReg, keyReg, 1, -1)
+			default:
+				c.emit(OpSetKeyedProperty, targetReg, keyReg, 0, -1)
+			}
+		} else {
+			c.emit(OpCreateClosure, mIdx, 0, 0, -1)
+			c.emit(OpSetHomeProto, targetReg, 0, 0, -1)
+			switch m.Kind {
+			case "get":
+				c.emit(OpDefineAccessor, targetReg, c.internName(m.Name), 0, -1)
+			case "set":
+				c.emit(OpDefineAccessor, targetReg, c.internName(m.Name), 1, -1)
+			default:
+				c.emit(OpSetNamedProperty, targetReg, c.internName(m.Name), 0, c.allocPropFB())
+			}
 		}
 	}
 	c.emit(OpLdar, clsReg, 0, 0, -1)
@@ -841,6 +1044,11 @@ func (c *compiler) compileIdentLoad(name string) error {
 		} else {
 			c.emit(OpLdar, slot.reg, 0, 0, -1)
 		}
+		return nil
+	}
+	if name == "arguments" && !c.isScript && !c.ba.IsArrow {
+		c.ba.IgnitionOnly = true
+		c.emit(OpLdaArguments, 0, 0, 0, -1)
 		return nil
 	}
 	c.emit(OpLdaGlobal, c.internName(name), 0, 0, -1)
@@ -877,6 +1085,67 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 		c.emit(OpLdaConstant, idx, 0, 0, -1)
 		return nil
 
+	case *ast.TemplateLit:
+		saved := c.nextReg
+		accReg := c.allocReg()
+		first := ""
+		if len(ex.Quasis) > 0 {
+			first = ex.Quasis[0]
+		}
+		idx := c.addConst(value.FromString(first))
+		c.emit(OpLdaConstant, idx, 0, 0, -1)
+		c.emit(OpStar, accReg, 0, 0, -1)
+		for i, sub := range ex.Exprs {
+			if err := c.compileExpr(sub); err != nil {
+				return err
+			}
+			c.emit(OpAdd, accReg, 0, 0, c.allocBinaryFB())
+			c.emit(OpStar, accReg, 0, 0, -1)
+			if i+1 < len(ex.Quasis) && ex.Quasis[i+1] != "" {
+				qIdx := c.addConst(value.FromString(ex.Quasis[i+1]))
+				c.emit(OpLdaConstant, qIdx, 0, 0, -1)
+				c.emit(OpAdd, accReg, 0, 0, c.allocBinaryFB())
+				c.emit(OpStar, accReg, 0, 0, -1)
+			}
+		}
+		c.emit(OpLdar, accReg, 0, 0, -1)
+		c.freeTemp(saved)
+		return nil
+
+	case *ast.RegExpLit:
+		c.ba.IgnitionOnly = true
+		c.emit(OpCreateRegExp, c.internName(ex.Pattern), c.internName(ex.Flags), 0, -1)
+		return nil
+
+	case *ast.NewTargetExpr:
+		c.ba.IgnitionOnly = true
+		c.emit(OpLdaNewTarget, 0, 0, 0, -1)
+		return nil
+
+	case *ast.YieldExpr:
+		c.ba.IgnitionOnly = true
+		if ex.Arg != nil {
+			if err := c.compileExpr(ex.Arg); err != nil {
+				return err
+			}
+		} else {
+			c.emit(OpLdaUndefined, 0, 0, 0, -1)
+		}
+		del := int32(0)
+		if ex.Delegate {
+			del = 1
+		}
+		c.emit(OpYield, del, 0, 0, -1)
+		return nil
+
+	case *ast.AwaitExpr:
+		c.ba.IgnitionOnly = true
+		if err := c.compileExpr(ex.Arg); err != nil {
+			return err
+		}
+		c.emit(OpAwait, 0, 0, 0, -1)
+		return nil
+
 	case *ast.BoolLit:
 		if ex.Value {
 			c.emit(OpLdaTrue, 0, 0, 0, -1)
@@ -901,6 +1170,36 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 		return c.compileIdentLoad(ex.Name)
 
 	case *ast.ArrayLit:
+		hasSpread := false
+		for _, el := range ex.Elements {
+			if _, ok := el.(*ast.SpreadExpr); ok {
+				hasSpread = true
+				break
+			}
+		}
+		if hasSpread {
+			c.ba.IgnitionOnly = true
+			saved := c.nextReg
+			arrReg := c.allocReg()
+			c.emit(OpCreateArray, arrReg, 0, 0, -1)
+			c.emit(OpStar, arrReg, 0, 0, -1)
+			for _, el := range ex.Elements {
+				if sp, ok := el.(*ast.SpreadExpr); ok {
+					if err := c.compileExpr(sp.Arg); err != nil {
+						return err
+					}
+					c.emit(OpArrayAppendIter, arrReg, 0, 0, -1)
+				} else {
+					if err := c.compileExpr(el); err != nil {
+						return err
+					}
+					c.emit(OpArrayPush, arrReg, 0, 0, -1)
+				}
+			}
+			c.emit(OpLdar, arrReg, 0, 0, -1)
+			c.freeTemp(saved)
+			return nil
+		}
 		saved := c.nextReg
 		base := c.nextReg
 		for _, el := range ex.Elements {
@@ -920,7 +1219,13 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 		c.emit(OpCreateObject, 0, 0, 0, -1)
 		c.emit(OpStar, objReg, 0, 0, -1)
 		for _, prop := range ex.Props {
-			if prop.Computed != nil {
+			if prop.Spread {
+				c.ba.IgnitionOnly = true
+				if err := c.compileExpr(prop.Value); err != nil {
+					return err
+				}
+				c.emit(OpCopyDataProperties, objReg, 0, 0, -1)
+			} else if prop.Computed != nil {
 				keyReg := c.allocReg()
 				if err := c.compileExpr(prop.Computed); err != nil {
 					return err
@@ -929,7 +1234,16 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 				if err := c.compileExpr(prop.Value); err != nil {
 					return err
 				}
-				c.emit(OpSetKeyedProperty, objReg, keyReg, 0, -1)
+				if prop.Kind == "get" || prop.Kind == "set" {
+					c.ba.IgnitionOnly = true
+					kindFlag := int32(0)
+					if prop.Kind == "set" {
+						kindFlag = 1
+					}
+					c.emit(OpDefineKeyedAccessor, objReg, keyReg, kindFlag, -1)
+				} else {
+					c.emit(OpSetKeyedProperty, objReg, keyReg, 0, -1)
+				}
 			} else if prop.Kind == "get" || prop.Kind == "set" {
 				if err := c.compileExpr(prop.Value); err != nil {
 					return err
@@ -951,7 +1265,17 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 		return nil
 
 	case *ast.FuncExpr:
-		sub, err := CompileFunctionFull(ex.Name, ex.Params, ex.Defaults, ex.RestParam, ex.Arrow, ex.Body)
+		sub, err := compileFuncSpec(funcSpec{
+			name:          ex.Name,
+			params:        ex.Params,
+			paramPatterns: ex.ParamPatterns,
+			defaults:      ex.Defaults,
+			rest:          ex.RestParam,
+			isArrow:       ex.Arrow,
+			isAsync:       ex.Async,
+			isGenerator:   ex.Generator,
+			body:          ex.Body,
+		})
 		if err != nil {
 			return err
 		}
@@ -1228,18 +1552,28 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 		return nil
 
 	case *ast.CallExpr:
+		hasSpread := argsHaveSpread(ex.Args)
 		// super(...) constructor call
 		if _, isSuper := ex.Callee.(*ast.SuperExpr); isSuper {
 			saved := c.nextReg
-			argBase := c.nextReg
-			for _, arg := range ex.Args {
-				ar := c.allocReg()
-				if err := c.compileExpr(arg); err != nil {
+			if hasSpread {
+				c.ba.IgnitionOnly = true
+				argsReg, err := c.compileSpreadArgsArray(ex.Args)
+				if err != nil {
 					return err
 				}
-				c.emit(OpStar, ar, 0, 0, -1)
+				c.emit(OpCallSuperCtorSpread, argsReg, 0, 0, -1)
+			} else {
+				argBase := c.nextReg
+				for _, arg := range ex.Args {
+					ar := c.allocReg()
+					if err := c.compileExpr(arg); err != nil {
+						return err
+					}
+					c.emit(OpStar, ar, 0, 0, -1)
+				}
+				c.emit(OpCallSuperCtor, argBase, int32(len(ex.Args)), 0, -1)
 			}
-			c.emit(OpCallSuperCtor, argBase, int32(len(ex.Args)), 0, -1)
 			c.freeTemp(saved)
 			return nil
 		}
@@ -1253,14 +1587,23 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 				c.emit(OpStar, recvReg, 0, 0, -1)
 				c.emit(OpGetSuperProperty, c.internName(mem.Property), 0, 0, -1)
 				c.emit(OpStar, fnReg, 0, 0, -1)
-				for _, arg := range ex.Args {
-					ar := c.allocReg()
-					if err := c.compileExpr(arg); err != nil {
+				if hasSpread {
+					c.ba.IgnitionOnly = true
+					argsReg, err := c.compileSpreadArgsArray(ex.Args)
+					if err != nil {
 						return err
 					}
-					c.emit(OpStar, ar, 0, 0, -1)
+					c.emit(OpCallPropertySpread, recvReg, fnReg, argsReg, c.allocCallFB())
+				} else {
+					for _, arg := range ex.Args {
+						ar := c.allocReg()
+						if err := c.compileExpr(arg); err != nil {
+							return err
+						}
+						c.emit(OpStar, ar, 0, 0, -1)
+					}
+					c.emit(OpCallProperty, recvReg, fnReg, int32(len(ex.Args)), c.allocCallFB())
 				}
-				c.emit(OpCallProperty, recvReg, fnReg, int32(len(ex.Args)), c.allocCallFB())
 				c.freeTemp(saved)
 				return nil
 			}
@@ -1268,6 +1611,10 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 			fnReg := c.allocReg()
 			if err := c.compileExpr(mem.Object); err != nil {
 				return err
+			}
+			jNullRecv := -1
+			if mem.Optional {
+				jNullRecv = c.emit(OpJumpIfNullish, 0, 0, 0, -1)
 			}
 			c.emit(OpStar, recvReg, 0, 0, -1)
 			if mem.Computed {
@@ -1278,15 +1625,40 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 			} else {
 				c.emit(OpGetNamedProperty, recvReg, c.internName(mem.Property), 0, c.allocPropFB())
 			}
+			jNullFn := -1
+			if ex.Optional {
+				jNullFn = c.emit(OpJumpIfNullish, 0, 0, 0, -1)
+			}
 			c.emit(OpStar, fnReg, 0, 0, -1)
-			for _, arg := range ex.Args {
-				ar := c.allocReg()
-				if err := c.compileExpr(arg); err != nil {
+			if hasSpread {
+				c.ba.IgnitionOnly = true
+				argsReg, err := c.compileSpreadArgsArray(ex.Args)
+				if err != nil {
 					return err
 				}
-				c.emit(OpStar, ar, 0, 0, -1)
+				c.emit(OpCallPropertySpread, recvReg, fnReg, argsReg, c.allocCallFB())
+			} else {
+				for _, arg := range ex.Args {
+					ar := c.allocReg()
+					if err := c.compileExpr(arg); err != nil {
+						return err
+					}
+					c.emit(OpStar, ar, 0, 0, -1)
+				}
+				c.emit(OpCallProperty, recvReg, fnReg, int32(len(ex.Args)), c.allocCallFB())
 			}
-			c.emit(OpCallProperty, recvReg, fnReg, int32(len(ex.Args)), c.allocCallFB())
+			if jNullRecv >= 0 || jNullFn >= 0 {
+				jDone := c.emit(OpJump, 0, 0, 0, -1)
+				undefPC := len(c.ba.Code)
+				if jNullRecv >= 0 {
+					c.patchJump(jNullRecv, undefPC)
+				}
+				if jNullFn >= 0 {
+					c.patchJump(jNullFn, undefPC)
+				}
+				c.emit(OpLdaUndefined, 0, 0, 0, -1)
+				c.patchJump(jDone, len(c.ba.Code))
+			}
 			c.freeTemp(saved)
 			return nil
 		}
@@ -1294,16 +1666,35 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 		if err := c.compileExpr(ex.Callee); err != nil {
 			return err
 		}
+		jNullFn := -1
+		if ex.Optional {
+			jNullFn = c.emit(OpJumpIfNullish, 0, 0, 0, -1)
+		}
 		c.emit(OpStar, fnReg, 0, 0, -1)
-		argBase := c.nextReg
-		for _, arg := range ex.Args {
-			ar := c.allocReg()
-			if err := c.compileExpr(arg); err != nil {
+		if hasSpread {
+			c.ba.IgnitionOnly = true
+			argsReg, err := c.compileSpreadArgsArray(ex.Args)
+			if err != nil {
 				return err
 			}
-			c.emit(OpStar, ar, 0, 0, -1)
+			c.emit(OpCallAnyReceiverSpread, fnReg, argsReg, 0, c.allocCallFB())
+		} else {
+			argBase := c.nextReg
+			for _, arg := range ex.Args {
+				ar := c.allocReg()
+				if err := c.compileExpr(arg); err != nil {
+					return err
+				}
+				c.emit(OpStar, ar, 0, 0, -1)
+			}
+			c.emit(OpCallAnyReceiver, fnReg, argBase, int32(len(ex.Args)), c.allocCallFB())
 		}
-		c.emit(OpCallAnyReceiver, fnReg, argBase, int32(len(ex.Args)), c.allocCallFB())
+		if jNullFn >= 0 {
+			jDone := c.emit(OpJump, 0, 0, 0, -1)
+			c.patchJump(jNullFn, len(c.ba.Code))
+			c.emit(OpLdaUndefined, 0, 0, 0, -1)
+			c.patchJump(jDone, len(c.ba.Code))
+		}
 		c.freeTemp(saved)
 		return nil
 
@@ -1314,15 +1705,24 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 			return err
 		}
 		c.emit(OpStar, fnReg, 0, 0, -1)
-		argBase := c.nextReg
-		for _, arg := range ex.Args {
-			ar := c.allocReg()
-			if err := c.compileExpr(arg); err != nil {
+		if argsHaveSpread(ex.Args) {
+			c.ba.IgnitionOnly = true
+			argsReg, err := c.compileSpreadArgsArray(ex.Args)
+			if err != nil {
 				return err
 			}
-			c.emit(OpStar, ar, 0, 0, -1)
+			c.emit(OpConstructSpread, fnReg, argsReg, 0, c.allocCallFB())
+		} else {
+			argBase := c.nextReg
+			for _, arg := range ex.Args {
+				ar := c.allocReg()
+				if err := c.compileExpr(arg); err != nil {
+					return err
+				}
+				c.emit(OpStar, ar, 0, 0, -1)
+			}
+			c.emit(OpConstruct, fnReg, argBase, int32(len(ex.Args)), c.allocCallFB())
 		}
-		c.emit(OpConstruct, fnReg, argBase, int32(len(ex.Args)), c.allocCallFB())
 		c.freeTemp(saved)
 		return nil
 
@@ -1339,8 +1739,254 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 	}
 }
 
+func argsHaveSpread(args []ast.Expr) bool {
+	for _, a := range args {
+		if _, ok := a.(*ast.SpreadExpr); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *compiler) compileSpreadArgsArray(args []ast.Expr) (int32, error) {
+	arrReg := c.allocReg()
+	c.emit(OpCreateArray, arrReg, 0, 0, -1)
+	c.emit(OpStar, arrReg, 0, 0, -1)
+	for _, arg := range args {
+		if sp, ok := arg.(*ast.SpreadExpr); ok {
+			if err := c.compileExpr(sp.Arg); err != nil {
+				return 0, err
+			}
+			c.emit(OpArrayAppendIter, arrReg, 0, 0, -1)
+		} else {
+			if err := c.compileExpr(arg); err != nil {
+				return 0, err
+			}
+			c.emit(OpArrayPush, arrReg, 0, 0, -1)
+		}
+	}
+	return arrReg, nil
+}
+
+func (c *compiler) compilePatternStore(pat ast.Expr, valReg int32, isDecl bool, declKind ast.TokenKind) error {
+	switch p := pat.(type) {
+	case *ast.Ident:
+		c.emit(OpLdar, valReg, 0, 0, -1)
+		if isDecl {
+			slot := c.declareVar(p.Name, declKind)
+			c.storeDeclared(p.Name, slot)
+		} else {
+			c.compileIdentStore(p.Name)
+		}
+		return nil
+
+	case *ast.MemberExpr:
+		saved := c.nextReg
+		objReg := c.allocReg()
+		if err := c.compileExpr(p.Object); err != nil {
+			return err
+		}
+		c.emit(OpStar, objReg, 0, 0, -1)
+		if p.Computed {
+			keyReg := c.allocReg()
+			if err := c.compileExpr(p.Index); err != nil {
+				return err
+			}
+			c.emit(OpStar, keyReg, 0, 0, -1)
+			c.emit(OpLdar, valReg, 0, 0, -1)
+			c.emit(OpSetKeyedProperty, objReg, keyReg, 0, -1)
+		} else {
+			c.emit(OpLdar, valReg, 0, 0, -1)
+			c.emit(OpSetNamedProperty, objReg, c.internName(p.Property), 0, c.allocPropFB())
+		}
+		c.freeTemp(saved)
+		return nil
+
+	case *ast.AssignPattern:
+		saved := c.nextReg
+		effReg := c.allocReg()
+		undefReg := c.allocReg()
+		c.emit(OpLdar, valReg, 0, 0, -1)
+		c.emit(OpStar, effReg, 0, 0, -1)
+		c.emit(OpLdaUndefined, 0, 0, 0, -1)
+		c.emit(OpStar, undefReg, 0, 0, -1)
+		c.emit(OpLdar, effReg, 0, 0, -1)
+		c.emit(OpTestEqualStrict, undefReg, 0, 0, c.allocCompareFB())
+		jSkip := c.emit(OpJumpIfFalse, 0, 0, 0, -1)
+		if err := c.compileExpr(p.Right); err != nil {
+			return err
+		}
+		c.emit(OpStar, effReg, 0, 0, -1)
+		c.patchJump(jSkip, len(c.ba.Code))
+		if err := c.compilePatternStore(p.Left, effReg, isDecl, declKind); err != nil {
+			return err
+		}
+		c.freeTemp(saved)
+		return nil
+
+	case *ast.ArrayPattern:
+		c.ba.IgnitionOnly = true
+		saved := c.nextReg
+		arrReg := c.allocReg()
+		c.emit(OpLdar, valReg, 0, 0, -1)
+		c.emit(OpGetIterValues, 0, 0, 0, -1)
+		c.emit(OpStar, arrReg, 0, 0, -1)
+		for i, el := range p.Elements {
+			if el == nil {
+				continue
+			}
+			elReg := c.allocReg()
+			c.emit(OpLdaSmi, int32(i), 0, 0, -1)
+			c.emit(OpGetKeyedProperty, arrReg, 0, 0, -1)
+			c.emit(OpStar, elReg, 0, 0, -1)
+			if err := c.compilePatternStore(el, elReg, isDecl, declKind); err != nil {
+				return err
+			}
+		}
+		if p.Rest != nil {
+			restReg := c.allocReg()
+			c.emit(OpArraySliceFrom, arrReg, int32(len(p.Elements)), 0, -1)
+			c.emit(OpStar, restReg, 0, 0, -1)
+			if err := c.compilePatternStore(p.Rest, restReg, isDecl, declKind); err != nil {
+				return err
+			}
+		}
+		c.freeTemp(saved)
+		return nil
+
+	case *ast.ObjectPattern:
+		c.ba.IgnitionOnly = true
+		saved := c.nextReg
+		var exclRegs []int32
+		for _, prop := range p.Props {
+			propReg := c.allocReg()
+			if prop.Computed != nil {
+				keyReg := c.allocReg()
+				if err := c.compileExpr(prop.Computed); err != nil {
+					return err
+				}
+				c.emit(OpStar, keyReg, 0, 0, -1)
+				if p.Rest != nil {
+					exclRegs = append(exclRegs, keyReg)
+				}
+				c.emit(OpLdar, keyReg, 0, 0, -1)
+				c.emit(OpGetKeyedProperty, valReg, 0, 0, -1)
+			} else {
+				if p.Rest != nil {
+					kr := c.allocReg()
+					kIdx := c.addConst(value.FromString(prop.Key))
+					c.emit(OpLdaConstant, kIdx, 0, 0, -1)
+					c.emit(OpStar, kr, 0, 0, -1)
+					exclRegs = append(exclRegs, kr)
+				}
+				c.emit(OpGetNamedProperty, valReg, c.internName(prop.Key), 0, c.allocPropFB())
+			}
+			c.emit(OpStar, propReg, 0, 0, -1)
+			if err := c.compilePatternStore(prop.Value, propReg, isDecl, declKind); err != nil {
+				return err
+			}
+		}
+		if p.Rest != nil {
+			exclArrReg := c.allocReg()
+			c.emit(OpCreateArray, exclArrReg, 0, 0, -1)
+			c.emit(OpStar, exclArrReg, 0, 0, -1)
+			for _, kr := range exclRegs {
+				c.emit(OpLdar, kr, 0, 0, -1)
+				c.emit(OpArrayPush, exclArrReg, 0, 0, -1)
+			}
+			restReg := c.allocReg()
+			c.emit(OpCopyDataPropertiesExcept, valReg, exclArrReg, 0, -1)
+			c.emit(OpStar, restReg, 0, 0, -1)
+			if err := c.compilePatternStore(p.Rest, restReg, isDecl, declKind); err != nil {
+				return err
+			}
+		}
+		c.freeTemp(saved)
+		return nil
+
+	default:
+		return fmt.Errorf("unsupported destructuring pattern %T", pat)
+	}
+}
+
 func (c *compiler) compileAssign(ex *ast.AssignExpr) error {
+	// Logical assignment operators: &&=, ||=, ??=
+	if ex.Op == ast.TokLogAndAssign || ex.Op == ast.TokLogOrAssign || ex.Op == ast.TokNullishAssign {
+		if id, ok := ex.Left.(*ast.Ident); ok {
+			if err := c.compileIdentLoad(id.Name); err != nil {
+				return err
+			}
+			var jSkip int
+			switch ex.Op {
+			case ast.TokLogAndAssign:
+				jSkip = c.emit(OpJumpIfFalse, 0, 0, 0, -1)
+			case ast.TokLogOrAssign:
+				jSkip = c.emit(OpJumpIfTrue, 0, 0, 0, -1)
+			case ast.TokNullishAssign:
+				jSkip = c.emit(OpJumpIfNotNullish, 0, 0, 0, -1)
+			}
+			if err := c.compileExpr(ex.Right); err != nil {
+				return err
+			}
+			c.compileIdentStore(id.Name)
+			c.patchJump(jSkip, len(c.ba.Code))
+			return nil
+		}
+		if mem, ok := ex.Left.(*ast.MemberExpr); ok {
+			saved := c.nextReg
+			objReg := c.allocReg()
+			if err := c.compileExpr(mem.Object); err != nil {
+				return err
+			}
+			c.emit(OpStar, objReg, 0, 0, -1)
+			var keyReg int32
+			if mem.Computed {
+				keyReg = c.allocReg()
+				if err := c.compileExpr(mem.Index); err != nil {
+					return err
+				}
+				c.emit(OpStar, keyReg, 0, 0, -1)
+				c.emit(OpGetKeyedProperty, objReg, 0, 0, -1)
+			} else {
+				c.emit(OpGetNamedProperty, objReg, c.internName(mem.Property), 0, c.allocPropFB())
+			}
+			var jSkip int
+			switch ex.Op {
+			case ast.TokLogAndAssign:
+				jSkip = c.emit(OpJumpIfFalse, 0, 0, 0, -1)
+			case ast.TokLogOrAssign:
+				jSkip = c.emit(OpJumpIfTrue, 0, 0, 0, -1)
+			case ast.TokNullishAssign:
+				jSkip = c.emit(OpJumpIfNotNullish, 0, 0, 0, -1)
+			}
+			if err := c.compileExpr(ex.Right); err != nil {
+				return err
+			}
+			if mem.Computed {
+				c.emit(OpSetKeyedProperty, objReg, keyReg, 0, -1)
+			} else {
+				c.emit(OpSetNamedProperty, objReg, c.internName(mem.Property), 0, c.allocPropFB())
+			}
+			c.patchJump(jSkip, len(c.ba.Code))
+			c.freeTemp(saved)
+			return nil
+		}
+	}
 	switch lhs := ex.Left.(type) {
+	case *ast.ArrayPattern, *ast.ObjectPattern:
+		saved := c.nextReg
+		valReg := c.allocReg()
+		if err := c.compileExpr(ex.Right); err != nil {
+			return err
+		}
+		c.emit(OpStar, valReg, 0, 0, -1)
+		if err := c.compilePatternStore(lhs, valReg, false, 0); err != nil {
+			return err
+		}
+		c.emit(OpLdar, valReg, 0, 0, -1)
+		c.freeTemp(saved)
+		return nil
+
 	case *ast.Ident:
 		if ex.Op == ast.TokAssign {
 			if err := c.compileExpr(ex.Right); err != nil {

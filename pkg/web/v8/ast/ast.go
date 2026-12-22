@@ -26,9 +26,10 @@ type ExprStmt struct {
 }
 
 type VarDecl struct {
-	Kind  TokenKind // TokVar, TokLet, TokConst
-	Name  string
-	Init  Expr // may be nil
+	Kind    TokenKind // TokVar, TokLet, TokConst
+	Name    string    // non-empty for simple identifier
+	Pattern Expr      // non-nil for destructuring (*ArrayPattern, *ObjectPattern)
+	Init    Expr      // may be nil
 }
 
 type VarDeclList struct {
@@ -36,11 +37,14 @@ type VarDeclList struct {
 }
 
 type FuncDecl struct {
-	Name      string
-	Params    []string
-	Defaults  []Expr // parallel to Params; nil if no default
-	RestParam bool   // true if last param is ...rest
-	Body      []Stmt
+	Name          string
+	Params        []string
+	ParamPatterns []Expr // parallel to Params; non-nil if param is destructuring pattern
+	Defaults      []Expr // parallel to Params; nil if no default
+	RestParam     bool   // true if last param is ...rest
+	Async         bool
+	Generator     bool
+	Body          []Stmt
 }
 
 type ReturnStmt struct {
@@ -71,15 +75,26 @@ type ForStmt struct {
 }
 
 type ForInOfStmt struct {
-	IsOf   bool // true for for..of, false for for..in
-	IsDecl bool
-	Name   string
-	Iter   Expr
-	Body   Stmt
+	IsOf    bool // true for for..of, false for for..in
+	IsDecl  bool
+	Kind    TokenKind // TokVar, TokLet, TokConst
+	Name    string
+	Pattern Expr // non-nil for destructuring loop target
+	Iter    Expr
+	Body    Stmt
 }
 
-type BreakStmt struct{}
-type ContinueStmt struct{}
+type LabeledStmt struct {
+	Label string
+	Body  Stmt
+}
+
+type BreakStmt struct {
+	Label string
+}
+type ContinueStmt struct {
+	Label string
+}
 
 type SwitchCase struct {
 	Test Expr // nil for default
@@ -120,10 +135,11 @@ type ClassExpr struct {
 }
 
 type ClassMethod struct {
-	Name   string
-	Kind   string // "", "get", "set"
-	Static bool
-	Fn     *FuncExpr
+	Name     string
+	Computed Expr   // non-nil for [expr]() {}
+	Kind     string // "", "get", "set"
+	Static   bool
+	Fn       *FuncExpr
 }
 
 // --- Expressions ---
@@ -139,6 +155,41 @@ type StringLit struct {
 	Value string
 }
 
+type TemplateLit struct {
+	Quasis []string
+	Exprs  []Expr
+}
+
+type RegExpLit struct {
+	Pattern string
+	Flags   string
+}
+
+type SpreadExpr struct {
+	Arg Expr
+}
+
+type ArrayPattern struct {
+	Elements []Expr // nil for elision
+	Rest     Expr   // may be nil
+}
+
+type ObjectPatternProp struct {
+	Key      string
+	Computed Expr // non-nil for [expr]: pattern
+	Value    Expr // target pattern (*Ident, *AssignPattern, *ArrayPattern, *ObjectPattern)
+}
+
+type ObjectPattern struct {
+	Props []ObjectPatternProp
+	Rest  Expr // may be nil
+}
+
+type AssignPattern struct {
+	Left  Expr
+	Right Expr
+}
+
 type BoolLit struct {
 	Value bool
 }
@@ -146,6 +197,7 @@ type BoolLit struct {
 type NullLit struct{}
 type ThisExpr struct{}
 type SuperExpr struct{}
+type NewTargetExpr struct{}
 
 type Ident struct {
 	Name string
@@ -159,6 +211,7 @@ type ObjectProp struct {
 	Key      string
 	Kind     string // "", "get", "set"
 	Computed Expr   // non-nil for [expr]: val
+	Spread   bool   // true for ...expr
 	Value    Expr
 }
 
@@ -167,12 +220,24 @@ type ObjectLit struct {
 }
 
 type FuncExpr struct {
-	Name      string
-	Params    []string
-	Defaults  []Expr // parallel to Params; nil if no default
-	RestParam bool   // true if last param is ...rest
-	Body      []Stmt
-	Arrow     bool
+	Name          string
+	Params        []string
+	ParamPatterns []Expr // parallel to Params; non-nil if param is destructuring pattern
+	Defaults      []Expr // parallel to Params; nil if no default
+	RestParam     bool   // true if last param is ...rest
+	Async         bool
+	Generator     bool
+	Body          []Stmt
+	Arrow         bool
+}
+
+type YieldExpr struct {
+	Delegate bool // true for yield*
+	Arg      Expr // may be nil
+}
+
+type AwaitExpr struct {
+	Arg Expr
 }
 
 type UnaryExpr struct {
@@ -219,8 +284,9 @@ type MemberExpr struct {
 }
 
 type CallExpr struct {
-	Callee Expr
-	Args   []Expr
+	Callee   Expr
+	Args     []Expr
+	Optional bool
 }
 
 type NewExpr struct {
@@ -243,6 +309,7 @@ func (*WhileStmt) stmtNode()    {}
 func (*DoWhileStmt) stmtNode()  {}
 func (*ForStmt) stmtNode()      {}
 func (*ForInOfStmt) stmtNode()  {}
+func (*LabeledStmt) stmtNode()  {}
 func (*BreakStmt) stmtNode()    {}
 func (*ContinueStmt) stmtNode() {}
 func (*SwitchStmt) stmtNode()   {}
@@ -251,16 +318,25 @@ func (*ThrowStmt) stmtNode()    {}
 func (*ClassDecl) stmtNode()    {}
 
 func (*NumberLit) exprNode()  {}
-func (*StringLit) exprNode()  {}
+func (*StringLit) exprNode()     {}
+func (*TemplateLit) exprNode()   {}
+func (*RegExpLit) exprNode()     {}
+func (*SpreadExpr) exprNode()    {}
+func (*ArrayPattern) exprNode()  {}
+func (*ObjectPattern) exprNode() {}
+func (*AssignPattern) exprNode() {}
 func (*BoolLit) exprNode()    {}
 func (*NullLit) exprNode()    {}
-func (*ThisExpr) exprNode()   {}
-func (*SuperExpr) exprNode()  {}
+func (*ThisExpr) exprNode()      {}
+func (*SuperExpr) exprNode()     {}
+func (*NewTargetExpr) exprNode() {}
 func (*ClassExpr) exprNode()  {}
 func (*Ident) exprNode()      {}
 func (*ArrayLit) exprNode()   {}
 func (*ObjectLit) exprNode()  {}
 func (*FuncExpr) exprNode()   {}
+func (*YieldExpr) exprNode()  {}
+func (*AwaitExpr) exprNode()  {}
 func (*UnaryExpr) exprNode()  {}
 func (*UpdateExpr) exprNode() {}
 func (*BinaryExpr) exprNode() {}
