@@ -254,7 +254,7 @@ func TestShotsWindow(t *testing.T) {
 	}
 	d.shot("shots")
 	a.export()
-	if ents, err := data.ReadDir("Pictures"); err != nil || len(ents) != 1 {
+	if ents, err := data.ReadDir("Screenshots"); err != nil || len(ents) != 1 {
 		t.Errorf("saved %v %v", ents, err)
 	}
 	d.key(key.NameDeleteBackward, key.ModCommand)

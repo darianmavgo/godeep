@@ -28,11 +28,14 @@ import (
 )
 
 // Screenshots, with macOS's keys: Shift+Cmd+3 the whole screen, Shift+Cmd+4
-// a part (Space: a window), Shift+Cmd+5 a menu. Each is a PNG in
-// godeep.db's table screenshots; `screenshot save` copies one to a file.
+// a part (Space: a window), Shift+Cmd+5 a menu. Each screenshot is saved
+// directly as a PNG file in /Volumes/GODEEPDATA/Screenshots (persistent SSD)
+// and indexed in godeep.db's table screenshots.
+
+const screenshotsDir = "/Volumes/GODEEPDATA/Screenshots"
 
 func init() {
-	builtins["screenshot"] = builtin{"screenshot [screen | region | window] | ls | show [ID] | save ID PATH | rm ID: take a picture of the screen (kept in godeep.db), or look at, export and delete them", screenshotCmd}
+	builtins["screenshot"] = builtin{"screenshot [screen | region | window] | ls | show [ID] | save ID PATH | rm ID: take a picture of the screen (saved in /Volumes/GODEEPDATA/Screenshots and godeep.db), or look at, export and delete them", screenshotCmd}
 }
 
 func screenshotCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
@@ -53,6 +56,9 @@ func screenshotCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) er
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		_, err = port.Call(ctx, LookReq{Op: "shot", Text: op})
+		if err == nil {
+			fmt.Fprintf(env.out(), "screenshot: saved in %s\n", screenshotsDir)
+		}
 		return err
 	}
 	st, err := godeepDB(ctx, env)
@@ -125,6 +131,11 @@ func (dk *desktop) takeShot(ctx context.Context, kind string) error {
 	if err != nil {
 		return err
 	}
+	// Brief shutter blink so taking a screenshot is immediately obvious.
+	if dk.m.SetDim(ctx, 30) == nil {
+		time.Sleep(90 * time.Millisecond)
+		_ = dk.m.SetDim(ctx, 0)
+	}
 	if !r.Empty() {
 		part := image.NewRGBA(image.Rectangle{Max: r.Size()})
 		draw.Draw(part, part.Rect, img, r.Min, draw.Src)
@@ -135,12 +146,25 @@ func (dk *desktop) takeShot(ctx context.Context, kind string) error {
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, img); err != nil {
 		return err
 	}
+	pngBytes := buf.Bytes()
 	name := "Screenshot " + now.In(deskZone()).Format("2006-01-02 at 15.04.05") + ".png"
-	id, err := st.AddScreenshot(ctx, settings.Screenshot{Name: name, Created: now, Width: img.Rect.Dx(), Height: img.Rect.Dy(), PNG: buf.Bytes()})
+	filePath := screenshotsDir + "/" + name
+	savedFile := false
+	if w, rel, werr := writable(ctx, dk.env, screenshotsDir); werr == nil {
+		_ = w.Mkdir(rel) // already exists: fine
+		if w.WriteFile(rel+"/"+name, pngBytes) == nil {
+			savedFile = true
+		}
+	}
+	id, err := st.AddScreenshot(ctx, settings.Screenshot{Name: name, Created: now, Width: img.Rect.Dx(), Height: img.Rect.Dy(), PNG: pngBytes})
 	if err != nil {
 		return err
 	}
-	err = notify(ctx, dk.env, "Screenshot", "Screenshot taken", fmt.Sprintf("%d × %d. Click to open it.", img.Rect.Dx(), img.Rect.Dy()), "screenshot show "+strconv.FormatInt(id, 10))
+	body := fmt.Sprintf("%s (%d × %d) — click to view", filePath, img.Rect.Dx(), img.Rect.Dy())
+	if !savedFile {
+		body = fmt.Sprintf("Saved in godeep.db (%d × %d; %s unavailable) — click to view", img.Rect.Dx(), img.Rect.Dy(), screenshotsDir)
+	}
+	err = notify(ctx, dk.env, "Screenshot", "Screenshot saved", body, "screenshot show "+strconv.FormatInt(id, 10))
 	dk.house.now()
 	return err
 }
@@ -234,6 +258,7 @@ func (a *shotApp) show(i int) {
 		return
 	}
 	a.size, a.img = img.Bounds().Size(), paint.NewImageOp(img)
+	a.note = screenshotsDir + "/" + s.Name
 }
 
 func (a *shotApp) Frame(gtx layout.Context) {
@@ -328,20 +353,19 @@ func (a *shotApp) remove() {
 	}
 }
 
-// export writes the picture to the Pictures directory beside godeep.db.
+// export writes the picture to /Volumes/GODEEPDATA/Screenshots.
 func (a *shotApp) export() {
 	if a.cur >= len(a.all) {
 		return
 	}
 	s, err := a.st.Screenshot(a.ctx, a.all[a.cur].ID)
 	if err == nil {
-		dir := "/Volumes/GODEEPDATA/Pictures"
-		w, rel, werr := writable(a.ctx, a.env, dir)
+		w, rel, werr := writable(a.ctx, a.env, screenshotsDir)
 		if err = werr; err == nil {
 			_ = w.Mkdir(rel) // there already: fine
 			err = w.WriteFile(rel+"/"+s.Name, s.PNG)
 		}
-		a.note = "Saved in " + dir
+		a.note = "Saved: " + screenshotsDir + "/" + s.Name
 	}
 	if err != nil {
 		a.note = err.Error()
