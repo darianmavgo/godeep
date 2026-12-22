@@ -135,6 +135,9 @@ type Page struct {
 	fetchCancels        map[int]context.CancelFunc
 	wsMu                sync.Mutex
 	wsConns             map[int]*ws.Conn
+	swMu                sync.Mutex
+	nextSWID            int
+	sws                 map[int]*serviceWorker
 	popupsMu            sync.Mutex
 	nextPopupID         int
 	popups              map[int]*PopupHandle

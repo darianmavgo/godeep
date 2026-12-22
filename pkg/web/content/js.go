@@ -364,6 +364,7 @@ func (p *Page) Close() error {
 	for _, c := range conns {
 		_ = c.Close(1001, "page closed")
 	}
+	p.closeServiceWorkers()
 	if p.rtc != nil {
 		p.rtc.Close()
 		p.rtc = nil
@@ -1623,16 +1624,25 @@ func (p *Page) hostCall(a []any) (any, error) {
 				delete(p.fetchCancels, id)
 				p.fetchMu.Unlock()
 			}()
-			res, err := p.fetcher.Do(fetchCtx, fetch.Request{
-				Method:          method,
-				URL:             resolvedURL,
-				Header:          reqHeader,
-				Body:            bodyBytes,
-				OmitCredentials: omitCreds,
-				InitiatorOrigin: initiatorOrigin,
-				Mode:            fetchMode,
-				Dest:            "empty",
-			})
+			var res *fetch.Response
+			var err error
+			if sw := p.matchServiceWorker(resolvedURL); sw != nil {
+				if swRes, handled := sw.handleFetch(fetchCtx, method, resolvedURL, reqHeader, bodyBytes); handled {
+					res, err = swRes, nil
+				}
+			}
+			if res == nil {
+				res, err = p.fetcher.Do(fetchCtx, fetch.Request{
+					Method:          method,
+					URL:             resolvedURL,
+					Header:          reqHeader,
+					Body:            bodyBytes,
+					OmitCredentials: omitCreds,
+					InitiatorOrigin: initiatorOrigin,
+					Mode:            fetchMode,
+					Dest:            "empty",
+				})
+			}
 			dur := time.Since(start)
 			rt.Post(func() {
 				defer rt.Done()
@@ -1699,6 +1709,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "sw":
+		return p.handleSWOp(a[1:])
 	case "wsOpen":
 		if len(a) >= 3 {
 			id := toIntAny(a[1])

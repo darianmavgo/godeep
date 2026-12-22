@@ -993,15 +993,112 @@
     constructor() { throw new TypeError("Illegal constructor"); }
     request(_name, cbOrOpts, cb) { return Promise.resolve((typeof cbOrOpts === "function" ? cbOrOpts : cb)({})); }
   }
-  const swReady = new Promise(() => {});
+  let swNextReq = 1;
+  const swPending = new Map();
+  const swRegs = new Map(); // scope -> ServiceWorkerRegistration
+  let swController = null;
+  let swReadyResolve = null;
+  const swReady = new Promise((res) => { swReadyResolve = res; });
+
+  class ServiceWorker extends EventTarget {
+    constructor(id, scriptURL, state) {
+      super();
+      this._id = id;
+      this._scriptURL = scriptURL || "";
+      this._state = state || "activated";
+      this.onstatechange = null;
+      this.onerror = null;
+    }
+    get scriptURL() { return this._scriptURL; }
+    get state() { return this._state; }
+    postMessage(data) {
+      host("sw", "postMessage", this._id, JSON.stringify(data === undefined ? null : data));
+    }
+  }
+  class ServiceWorkerRegistration extends EventTarget {
+    constructor(id, scriptURL, scope) {
+      super();
+      this._id = id;
+      this._scope = scope || "";
+      this._active = new ServiceWorker(id, scriptURL, "activated");
+      this.onupdatefound = null;
+    }
+    get scope() { return this._scope; }
+    get installing() { return null; }
+    get waiting() { return null; }
+    get active() { return this._active; }
+    update() { return Promise.resolve(this); }
+    unregister() {
+      const ok = !!host("sw", "unregister", this._id);
+      if (ok) {
+        if (this._active) this._active._state = "redundant";
+        if (swController === this._active) swController = null;
+        swRegs.delete(this._scope);
+        this._active = null;
+      }
+      return Promise.resolve(ok);
+    }
+  }
+  define(_int, "__swRegDone", (reqID, ok, swID, scriptURL, scope, errMsg) => {
+    const p = swPending.get(reqID);
+    if (!p) return;
+    swPending.delete(reqID);
+    if (!ok) {
+      p.reject(new TypeError(errMsg || "ServiceWorker registration failed"));
+      return;
+    }
+    const reg = new ServiceWorkerRegistration(swID, scriptURL, scope);
+    swRegs.set(scope, reg);
+    swController = reg.active;
+    if (swReadyResolve) { const r = swReadyResolve; swReadyResolve = null; r(reg); }
+    const ce = new Event("controllerchange");
+    if (typeof navServiceWorker.oncontrollerchange === "function") navServiceWorker.oncontrollerchange(ce);
+    navServiceWorker.dispatchEvent(ce);
+    p.resolve(reg);
+  });
+  define(_int, "__swClientMsg", (swID, dataJSON) => {
+    let data = null;
+    try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
+    let src = swController;
+    for (const r of swRegs.values()) {
+      if (r._id === swID) { src = r.active; break; }
+    }
+    const ev = new MessageEvent("message", { data, origin: g.location ? g.location.origin : "", source: src });
+    if (typeof navServiceWorker.onmessage === "function") navServiceWorker.onmessage(ev);
+    navServiceWorker.dispatchEvent(ev);
+  });
   class ServiceWorkerContainer extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get controller() { return null; }
+    get controller() { return swController; }
     get ready() { return swReady; }
-    register() { return Promise.reject(new Error("serviceWorker not supported")); }
-    getRegistrations() { return Promise.resolve([]); }
-    getRegistration() { return Promise.resolve(undefined); }
+    register(scriptURL, opts) {
+      if (typeof __host !== "function") return Promise.reject(new TypeError("serviceWorker not supported"));
+      const reqID = swNextReq++;
+      const scopeOpt = opts && opts.scope ? String(opts.scope) : "";
+      return new Promise((resolve, reject) => {
+        swPending.set(reqID, { resolve, reject });
+        const started = host("sw", "register", reqID, String(scriptURL || ""), scopeOpt);
+        if (!started) {
+          swPending.delete(reqID);
+          reject(new TypeError("serviceWorker registration unavailable"));
+        }
+      });
+    }
+    getRegistrations() { return Promise.resolve(Array.from(swRegs.values())); }
+    getRegistration(scope) {
+      if (!scope) {
+        const first = swRegs.values().next();
+        return Promise.resolve(first.done ? undefined : first.value);
+      }
+      const key = String(scope);
+      for (const [sc, reg] of swRegs.entries()) {
+        if (sc === key || sc.endsWith(key)) return Promise.resolve(reg);
+      }
+      return Promise.resolve(undefined);
+    }
   }
+  define(g, "ServiceWorker", ServiceWorker);
+  define(g, "ServiceWorkerRegistration", ServiceWorkerRegistration);
   class CredentialsContainer {
     constructor() { throw new TypeError("Illegal constructor"); }
   }
@@ -4807,7 +4904,7 @@
     "SVGPatternElement SVGPoint SVGPointList SVGPreserveAspectRatio SVGRadialGradientElement SVGRect SVGScriptElement SVGSetElement SVGStopElement " +
     "SVGStringList SVGStyleElement SVGSwitchElement SVGTextContentElement SVGTextPathElement SVGTextPositioningElement SVGTitleElement SVGTransform " +
     "SVGTransformList SVGUnitTypes SVGViewElement Sanitizer Scheduler Scheduling ScreenDetailed ScreenDetails ScriptProcessorNode ScrollTimeline Selection " +
-    "Sensor SensorErrorEvent Serial SerialPort ServiceWorker ServiceWorkerRegistration SharedWorker SnapEvent SourceBuffer SourceBufferList SpeechGrammar " +
+    "Sensor SensorErrorEvent Serial SerialPort SharedWorker SnapEvent SourceBuffer SourceBufferList SpeechGrammar " +
     "SpeechGrammarList SpeechRecognition SpeechRecognitionErrorEvent SpeechRecognitionEvent SpeechRecognitionPhrase SpeechSynthesis " +
     "SpeechSynthesisErrorEvent SpeechSynthesisEvent SpeechSynthesisVoice StereoPannerNode StorageBucket StorageBucketManager StylePropertyMap " +
     "StylePropertyMapReadOnly StyleSheetList Subscriber Summarizer SuppressedError SyncManager TaskAttributionTiming TaskController " +
