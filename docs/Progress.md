@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-348 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+349 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -96,6 +96,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
 | git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  | 2026-12-21 07:34 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410, up 8h28m): git clone https://github.com/octocat/Hello-World.git /ram/hwtest enumerated 13 objects, checked out README, and git log -n 1 returned 7fd1a60 |
+| macOS-style top menu bar tray with commit ID | 2026-12-22 10:18 |  |  | Removed memory usage pill and Bluetooth device name from bar; reordered pills to macOS order (CPU, commit, Bluetooth, Volume, Wi-Fi, Battery with pct before icon) so commit stays visible past the notch; verified 50x with TestFormatTray/TestIconLabels/TestTrayMenus |
 | media player | 2026-12-15 05:48 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): player vol 55, mute/unmute, quiet (Do Not Disturb), and YouTube 60fps video transport all verified live on hardware Speakers + AVD |
 | microphone settings, meter, recording | 2026-12-17 04:59 | n/a | 2026-12-17 05:29 | TestSettings: muted is exact silence, level 400% is four times the room's noise. How a recording sounds needs a person. |
 | narrator | 2026-12-16 20:45 |  |  | Boot 29: Cmd+F5 and speak play on the speakers without error; a person has to hear whether it can be understood |

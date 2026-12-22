@@ -11,6 +11,7 @@ import (
 
 func TestFormatTray(t *testing.T) {
 	st := formatTray(trayFacts{
+		Commit: "66d9ae6", BootSlot: "a",
 		CPUPercent: 37, CPUOK: true,
 		Goroutines: 12, GoroutinesOK: true,
 		Heap: 100 << 20, HeapOK: true,
@@ -27,9 +28,9 @@ func TestFormatTray(t *testing.T) {
 		alert     bool
 	}{
 		{wm.PillCPU, "CPU 37%", false},
-		{wm.PillMemory, "Mem 100.0 MiB", false},
+		{"commit", "a:66d9ae6", false},
+		{wm.PillBluetooth, "BT", false},
 		{wm.PillWiFi, "Wi-Fi down", true},
-		{wm.PillBluetooth, "BT Mouse 80%", false},
 		{wm.PillBattery, "Bat 10%", true},
 	}
 	if len(st.Pills) != len(want) {
@@ -40,8 +41,11 @@ func TestFormatTray(t *testing.T) {
 			t.Fatalf("pill %d %+v, want %+v", i, st.Pills[i], w)
 		}
 	}
-	if st.Detail[wm.PillMemory][0] != "heap\t100.0 MiB" || st.Detail[wm.PillMemory][1] != "total\t200.0 MiB" {
-		t.Fatalf("memory %v", st.Detail[wm.PillMemory])
+	if _, ok := st.Detail[wm.PillMemory]; ok {
+		t.Fatalf("memory pill should not be in tray: %v", st.Detail[wm.PillMemory])
+	}
+	if st.Detail["commit"][0] != "commit\t66d9ae6" || st.Detail["commit"][1] != "slot\tslot-a" {
+		t.Fatalf("commit %v", st.Detail["commit"])
 	}
 	wifi := st.Detail[wm.PillWiFi]
 	if wifi[len(wifi)-1] != "Wi-Fi Settings…" {
@@ -127,18 +131,28 @@ func TestCoreBusy(t *testing.T) {
 // TestIconLabels: with a Nerd Font the tray labels are icons and numbers.
 func TestIconLabels(t *testing.T) {
 	f := trayFacts{
+		Commit: "66d9ae6", BootSlot: "a",
 		CPUPercent: 12, CPUOK: true, Heap: 3 << 20, HeapOK: true,
 		WiFi: &wifiFacts{Booted: true, LinkUp: true, Associated: true, SSID: "home"},
-		BT:   &btFacts{State: "ready"},
+		BT:   &btFacts{State: "ready", Conns: []btConnFact{{Name: "MX Master 3S", Battery: 75}}},
 		Bat:  &batFacts{Percent: 47, OK: true},
 	}
 	st := formatTray(f)
+	addSessionPills(&st, playSnap{Volume: 71}, time.Date(2026, 12, 22, 10, 12, 0, 0, time.UTC))
 	iconLabels(&st, f)
 	want := map[string]string{
-		wm.PillCPU: icCPU + " 12%", wm.PillMemory: icMemory + " " + fmtBytes(3<<20),
-		wm.PillWiFi: icWiFi, wm.PillBluetooth: icBT, wm.PillBattery: "\U000F007E 47%",
+		wm.PillCPU: icCPU + " 12%", "commit": "a:66d9ae6",
+		wm.PillBluetooth: icBTConn, wm.PillVolume: icVolHigh,
+		wm.PillWiFi: icWiFi, wm.PillBattery: "47% \U000F007E",
 	}
-	for _, p := range st.Pills {
+	wantOrder := []string{wm.PillCPU, "commit", wm.PillBluetooth, wm.PillVolume, wm.PillWiFi, wm.PillBattery}
+	if len(st.Pills) != len(wantOrder) {
+		t.Fatalf("pills %+v", st.Pills)
+	}
+	for i, p := range st.Pills {
+		if p.ID != wantOrder[i] {
+			t.Errorf("order[%d] = %s, want %s", i, p.ID, wantOrder[i])
+		}
 		if p.Label != want[p.ID] {
 			t.Errorf("%s: %q, want %q", p.ID, p.Label, want[p.ID])
 		}

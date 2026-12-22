@@ -34,7 +34,7 @@ type trayState struct {
 	facts      trayFacts // st was made from them
 	prev       []time.Duration
 	prevAt     time.Time
-	unread     int        // notifications not seen yet (deskhouse.go)
+	unread     int              // notifications not seen yet (deskhouse.go)
 	icons      bool             // the bar's font has Nerd Font icons: labels are icons (iconLabels)
 	btStoreVol vfs.Volume       // last GODEEPDATA volume handed to bluetooth.Host.UseStore
 	custom     *wm.TrayRegistry // third-party status pills registered via tray.icon IPC
@@ -351,8 +351,15 @@ func coreBusy(prev, cur []time.Duration, el time.Duration) (avg float64, cores [
 
 // formatTray turns a sample into the pills and the overlay lines. An absent
 // device, or a metric that did not read, leaves that pill out.
+// Order follows the macOS menu bar (left to right toward Search and Clock):
+// CPU (lowest priority, dropped first if tight), commit, Bluetooth, (Volume
+// inserted by addSessionPills), Wi-Fi, Battery.
 func formatTray(f trayFacts) wm.BarStatus {
 	st := wm.BarStatus{Detail: map[string][]string{}}
+	if label := cpuLabel(f); label != "" {
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillCPU, Label: label})
+		st.Detail[wm.PillCPU] = cpuLines(f)
+	}
 	if c := strings.TrimSpace(f.Commit); c != "" {
 		label := c
 		if f.BootSlot != "" {
@@ -365,27 +372,14 @@ func formatTray(f trayFacts) wm.BarStatus {
 		}
 		st.Detail["commit"] = lines
 	}
-	if label := cpuLabel(f); label != "" {
-		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillCPU, Label: label})
-		st.Detail[wm.PillCPU] = cpuLines(f)
-	}
-	if f.HeapOK {
-		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillMemory, Label: "Mem " + fmtBytes(f.Heap)})
-		var lines []string
-		lines = append(lines, "heap\t"+fmtBytes(f.Heap))
-		if f.TotalOK {
-			lines = append(lines, "total\t"+fmtBytes(f.Total))
-		}
-		st.Detail[wm.PillMemory] = lines
+	if f.BT != nil {
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillBluetooth, Label: btLabel(*f.BT)})
+		st.Detail[wm.PillBluetooth], _ = btMenu(*f.BT)
 	}
 	if f.WiFi != nil {
 		label, alert := wifiLabel(*f.WiFi)
 		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillWiFi, Label: label, Alert: alert})
 		st.Detail[wm.PillWiFi], _ = wifiMenu(f.WiFi.Snap, wifiState{})
-	}
-	if f.BT != nil {
-		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillBluetooth, Label: btLabel(*f.BT)})
-		st.Detail[wm.PillBluetooth], _ = btMenu(*f.BT)
 	}
 	if f.Bat != nil && f.Bat.OK {
 		label, alert := batLabel(*f.Bat)
@@ -395,22 +389,40 @@ func formatTray(f trayFacts) wm.BarStatus {
 	return st
 }
 
+// insertPillBefore inserts p before the first pill whose ID is in before, or
+// appends p when none of before are present.
+func insertPillBefore(pills *[]wm.Pill, p wm.Pill, before ...string) {
+	for i, existing := range *pills {
+		for _, id := range before {
+			if existing.ID == id {
+				*pills = append(*pills, wm.Pill{})
+				copy((*pills)[i+1:], (*pills)[i:])
+				(*pills)[i] = p
+				return
+			}
+		}
+	}
+	*pills = append(*pills, p)
+}
+
 // addSessionPills adds the menus every desktop has: volume, now playing,
 // quiet, and the clock. snap comes from the player. now is the wall clock.
+// Volume sits between Bluetooth and Wi-Fi (macOS order); media and quiet sit
+// to the left of the system icons when active.
 func addSessionPills(st *wm.BarStatus, snap playSnap, now time.Time) {
 	if st.Detail == nil {
 		st.Detail = map[string][]string{}
 	}
 	st.Detail[wm.PillClock] = clockLines(now, snap)
 	st.Detail[wm.PillVolume] = volumeLines(snap)
-	st.Pills = append(st.Pills, wm.Pill{ID: wm.PillVolume, Label: volumeLabel(snap)})
+	insertPillBefore(&st.Pills, wm.Pill{ID: wm.PillVolume, Label: volumeLabel(snap)}, wm.PillWiFi, wm.PillBattery)
 	if snap.HasTrack {
 		st.Detail[wm.PillMedia] = mediaLines(snap)
-		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillMedia, Label: mediaLabel(snap)})
+		insertPillBefore(&st.Pills, wm.Pill{ID: wm.PillMedia, Label: mediaLabel(snap)}, wm.PillBluetooth, wm.PillWiFi, wm.PillBattery)
 	}
 	if snap.Quiet {
 		st.Detail[wm.PillQuiet] = quietLines(snap)
-		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillQuiet, Label: "Quiet"})
+		insertPillBefore(&st.Pills, wm.Pill{ID: wm.PillQuiet, Label: "Quiet"}, wm.PillBluetooth, wm.PillWiFi, wm.PillBattery)
 	}
 }
 
@@ -663,31 +675,20 @@ func iconLabels(st *wm.BarStatus, f trayFacts) {
 			switch b := *f.BT; {
 			case b.Off:
 				p.Label = icBTOff
-			case len(b.Conns) == 1:
-				c := b.Conns[0]
-				name := clipLabel(c.Name)
-				switch {
-				case name != "" && c.Battery >= 0:
-					p.Label = fmt.Sprintf("%s %s %d%%", icBTConn, name, c.Battery)
-				case name != "":
-					p.Label = fmt.Sprintf("%s %s", icBTConn, name)
-				default:
-					p.Label = fmt.Sprintf("%s 1", icBTConn)
-				}
-			case len(b.Conns) > 1:
-				p.Label = fmt.Sprintf("%s %d", icBTConn, len(b.Conns))
+			case len(b.Conns) > 0:
+				p.Label = icBTConn
 			case b.State == "ready":
 				p.Label = icBT
 			default:
 				p.Label = icBTOff
 			}
 		case wm.PillBattery:
-			p.Label = fmt.Sprintf("%s %d%%", batIcon(f.Bat.Percent, f.Bat.Charging), f.Bat.Percent)
+			p.Label = fmt.Sprintf("%d%% %s", f.Bat.Percent, batIcon(f.Bat.Percent, f.Bat.Charging))
 		case wm.PillVolume:
 			if p.Label == "Muted" {
 				p.Label = icVolMute
 			} else {
-				p.Label = icVolHigh + " " + strings.TrimPrefix(p.Label, "Vol ")
+				p.Label = icVolHigh
 			}
 		case wm.PillMedia:
 			if strings.HasPrefix(p.Label, "▶ ") {
@@ -751,18 +752,8 @@ func btLabel(b btFacts) string {
 	if b.Off {
 		return "BT off"
 	}
-	if len(b.Conns) == 1 {
-		c := b.Conns[0]
-		name := clipLabel(c.Name)
-		switch {
-		case name != "" && c.Battery >= 0:
-			return fmt.Sprintf("BT %s %d%%", name, c.Battery)
-		case name != "":
-			return "BT " + name
-		}
-	}
 	if len(b.Conns) > 0 {
-		return fmt.Sprintf("BT %d", len(b.Conns))
+		return "BT"
 	}
 	low := strings.ToLower(b.State)
 	if b.State == "" || strings.Contains(low, "off") || strings.HasPrefix(b.State, "failed") {
@@ -771,7 +762,7 @@ func btLabel(b btFacts) string {
 	if b.State != "ready" {
 		return "BT ..."
 	}
-	return "BT 0"
+	return "BT"
 }
 
 func batLabel(b batFacts) (string, bool) {
@@ -825,6 +816,8 @@ func clipLabel(s string) string {
 
 func pillTitle(id string) string {
 	switch id {
+	case "commit":
+		return "Build"
 	case wm.PillCPU:
 		return "CPU"
 	case wm.PillMemory:
