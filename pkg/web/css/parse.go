@@ -720,6 +720,58 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		}
 	case "border-top-width", "border-right-width", "border-bottom-width", "border-left-width":
 		emit(prop, val, imp, order, out)
+	case "border-inline-start-width":
+		emit("border-left-width", val, imp, order, out)
+	case "border-inline-end-width":
+		emit("border-right-width", val, imp, order, out)
+	case "border-block-start-width":
+		emit("border-top-width", val, imp, order, out)
+	case "border-block-end-width":
+		emit("border-bottom-width", val, imp, order, out)
+	case "border-inline-start-color":
+		emit("border-left-color", val, imp, order, out)
+	case "border-inline-end-color":
+		emit("border-right-color", val, imp, order, out)
+	case "border-block-start-color":
+		emit("border-top-color", val, imp, order, out)
+	case "border-block-end-color":
+		emit("border-bottom-color", val, imp, order, out)
+	case "border-inline-start":
+		expandSideBorder("border-left", val, imp, order, out)
+	case "border-inline-end":
+		expandSideBorder("border-right", val, imp, order, out)
+	case "border-block-start":
+		expandSideBorder("border-top", val, imp, order, out)
+	case "border-block-end":
+		expandSideBorder("border-bottom", val, imp, order, out)
+	case "border-inline":
+		expandSideBorder("border-left", val, imp, order, out)
+		expandSideBorder("border-right", val, imp, order, out)
+	case "border-block":
+		expandSideBorder("border-top", val, imp, order, out)
+		expandSideBorder("border-bottom", val, imp, order, out)
+	case "border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius",
+		"border-start-start-radius", "border-start-end-radius", "border-end-start-radius", "border-end-end-radius":
+		emit("border-radius", val, imp, order, out)
+	case "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+		"border-inline-start-style", "border-inline-end-style", "border-block-start-style", "border-block-end-style":
+		low := strings.ToLower(strings.TrimSpace(val))
+		if low == "none" || low == "hidden" {
+			switch prop {
+			case "border-style":
+				for _, s := range [4]string{"border-top-width", "border-right-width", "border-bottom-width", "border-left-width"} {
+					emit(s, "0", imp, order, out)
+				}
+			case "border-top-style", "border-block-start-style":
+				emit("border-top-width", "0", imp, order, out)
+			case "border-right-style", "border-inline-end-style":
+				emit("border-right-width", "0", imp, order, out)
+			case "border-bottom-style", "border-block-end-style":
+				emit("border-bottom-width", "0", imp, order, out)
+			case "border-left-style", "border-inline-start-style":
+				emit("border-left-width", "0", imp, order, out)
+			}
+		}
 	}
 }
 

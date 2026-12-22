@@ -469,9 +469,9 @@ func (p painter) border(b *layout.Box, rad float64) {
 		}
 	}
 	if rad > 0.5 && bt > 0 && br > 0 && bb > 0 && bl > 0 && cols[0].A > 0 {
-		x0, y0 := math.Round(b.X*p.s), math.Round(b.Y*p.s)
+		x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
 		w0 := math.Round((b.X+b.W)*p.s) - x0
-		h0 := math.Round((b.Y+b.H)*p.s) - y0
+		h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
 		skia.StrokeRoundedRect(p.dst, x0, y0, w0, h0, rad*p.s, bt*p.s, cols[0])
 		return
 	}
