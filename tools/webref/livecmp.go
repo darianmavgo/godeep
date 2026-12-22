@@ -73,10 +73,12 @@ type LiveChromeOptions struct {
 	MaxCacheSum  int // total cache bytes cap (default 2 MiB)
 }
 
-// LiveChromeResult holds the Win11 Chromium screenshot and extracted state.
+// LiveChromeResult holds the Win11 Chromium screenshot, full network I/O
+// waterfall, and extracted state.
 type LiveChromeResult struct {
-	Image image.Image
-	State BrowserState
+	Image   image.Image
+	State   BrowserState
+	Network []LiveNetEntry
 }
 
 // CaptureChromeWithState launches real local Chromium on the target URL,
@@ -198,7 +200,13 @@ func CaptureChromeWithState(ctx context.Context, targetURL string, opt LiveChrom
 		lastModified string
 		cacheControl string
 	}
+	type liveReqTrack struct {
+		entry   LiveNetEntry
+		startTS float64
+	}
 	var resps []netResp
+	netByID := make(map[string]*liveReqTrack)
+	var netOrder []string
 	loaded := false
 	deadline := time.NewTimer(25 * time.Second)
 	defer deadline.Stop()
@@ -222,35 +230,116 @@ loop:
 					settleTimer = time.NewTimer(opt.Settle)
 					settleC = settleTimer.C
 				}
-			case "Network.responseReceived":
-				if !opt.CaptureCache {
-					continue
-				}
+			case "Network.requestWillBeSent":
 				var p struct {
-					RequestID string `json:"requestId"`
-					Response  struct {
+					RequestID string  `json:"requestId"`
+					Type      string  `json:"type"`
+					Timestamp float64 `json:"timestamp"`
+					Request   struct {
 						URL     string            `json:"url"`
-						Status  int               `json:"status"`
+						Method  string            `json:"method"`
 						Headers map[string]string `json:"headers"`
-					} `json:"response"`
+					} `json:"request"`
 				}
-				if json.Unmarshal(ev.Params, &p) == nil && p.Response.Status == 200 &&
-					(strings.HasPrefix(p.Response.URL, "http://") || strings.HasPrefix(p.Response.URL, "https://")) {
-					nr := netResp{reqID: p.RequestID, url: p.Response.URL, status: p.Response.Status}
-					for k, v := range p.Response.Headers {
+				if json.Unmarshal(ev.Params, &p) == nil && p.RequestID != "" {
+					tr := &liveReqTrack{
+						startTS: p.Timestamp,
+						entry: LiveNetEntry{
+							URL:    p.Request.URL,
+							Method: p.Request.Method,
+							Kind:   NormalizeNetKind(p.Type),
+						},
+					}
+					for k, v := range p.Request.Headers {
 						switch strings.ToLower(k) {
-						case "content-type":
-							nr.contentType = v
-						case "etag":
-							nr.etag = v
-						case "last-modified":
-							nr.lastModified = v
-						case "cache-control":
-							nr.cacheControl = strings.ToLower(v)
+						case "referer":
+							tr.entry.Referer = v
+						case "origin":
+							tr.entry.Origin = v
 						}
 					}
-					if !strings.Contains(nr.cacheControl, "no-store") {
-						resps = append(resps, nr)
+					if _, exists := netByID[p.RequestID]; !exists {
+						netOrder = append(netOrder, p.RequestID)
+					}
+					netByID[p.RequestID] = tr
+				}
+			case "Network.responseReceived":
+				var p struct {
+					RequestID string  `json:"requestId"`
+					Type      string  `json:"type"`
+					Timestamp float64 `json:"timestamp"`
+					Response  struct {
+						URL               string            `json:"url"`
+						Status            int               `json:"status"`
+						Protocol          string            `json:"protocol"`
+						MimeType          string            `json:"mimeType"`
+						FromDiskCache     bool              `json:"fromDiskCache"`
+						FromMemoryCache   bool              `json:"fromMemoryCache"`
+						EncodedDataLength float64           `json:"encodedDataLength"`
+						Headers           map[string]string `json:"headers"`
+					} `json:"response"`
+				}
+				if json.Unmarshal(ev.Params, &p) == nil {
+					if tr, ok := netByID[p.RequestID]; ok {
+						tr.entry.URL = p.Response.URL
+						tr.entry.Status = p.Response.Status
+						tr.entry.Protocol = p.Response.Protocol
+						tr.entry.MimeType = p.Response.MimeType
+						tr.entry.FromCache = p.Response.FromDiskCache || p.Response.FromMemoryCache
+						if p.Type != "" {
+							tr.entry.Kind = NormalizeNetKind(p.Type)
+						}
+						if p.Response.EncodedDataLength > 0 {
+							tr.entry.Bytes = int(p.Response.EncodedDataLength)
+						}
+						if tr.startTS > 0 && p.Timestamp >= tr.startTS {
+							tr.entry.DurationMS = int64((p.Timestamp - tr.startTS) * 1000)
+						}
+					}
+					if opt.CaptureCache && p.Response.Status == 200 &&
+						(strings.HasPrefix(p.Response.URL, "http://") || strings.HasPrefix(p.Response.URL, "https://")) {
+						nr := netResp{reqID: p.RequestID, url: p.Response.URL, status: p.Response.Status}
+						for k, v := range p.Response.Headers {
+							switch strings.ToLower(k) {
+							case "content-type":
+								nr.contentType = v
+							case "etag":
+								nr.etag = v
+							case "last-modified":
+								nr.lastModified = v
+							case "cache-control":
+								nr.cacheControl = strings.ToLower(v)
+							}
+						}
+						if !strings.Contains(nr.cacheControl, "no-store") {
+							resps = append(resps, nr)
+						}
+					}
+				}
+			case "Network.loadingFinished":
+				var p struct {
+					RequestID         string  `json:"requestId"`
+					Timestamp         float64 `json:"timestamp"`
+					EncodedDataLength float64 `json:"encodedDataLength"`
+				}
+				if json.Unmarshal(ev.Params, &p) == nil {
+					if tr, ok := netByID[p.RequestID]; ok {
+						if p.EncodedDataLength > 0 {
+							tr.entry.Bytes = int(p.EncodedDataLength)
+						}
+						if tr.startTS > 0 && p.Timestamp >= tr.startTS {
+							tr.entry.DurationMS = int64((p.Timestamp - tr.startTS) * 1000)
+						}
+					}
+				}
+			case "Network.loadingFailed":
+				var p struct {
+					RequestID string `json:"requestId"`
+					ErrorText string `json:"errorText"`
+				}
+				if json.Unmarshal(ev.Params, &p) == nil {
+					if tr, ok := netByID[p.RequestID]; ok {
+						tr.entry.Error = p.ErrorText
 					}
 				}
 			}
@@ -442,7 +531,14 @@ loop:
 		}
 	}
 
-	return &LiveChromeResult{Image: img, State: state}, nil
+	netEntries := make([]LiveNetEntry, 0, len(netOrder))
+	for _, id := range netOrder {
+		if tr := netByID[id]; tr != nil {
+			netEntries = append(netEntries, tr.entry)
+		}
+	}
+
+	return &LiveChromeResult{Image: img, State: state, Network: netEntries}, nil
 }
 
 // FormatBrowserStateSQL formats a single SQL transaction that upserts cookies,

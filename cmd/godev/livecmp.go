@@ -209,13 +209,24 @@ func livecmpCmd(r *Run, args []string) error {
 	if err != nil {
 		return fmt.Errorf("livecmp: look state: %w", err)
 	}
+	// If GoFar is already open, close it cleanly so the terminal regains focus
+	// and the new GoFar instance loads the freshly synced godeep.db state.
+	for tries := 0; tries < 3 && strings.Contains(strings.ToLower(string(stateOut)), "gofar"); tries++ {
+		_, _ = cl.Exec(r.ctx, "look key super+q")
+		_, _ = cl.Exec(r.ctx, "look key super+w")
+		time.Sleep(500 * time.Millisecond)
+		if out, err := cl.Exec(r.ctx, "look state"); err == nil {
+			stateOut = out
+		}
+	}
 	if !strings.Contains(string(stateOut), "term") {
 		if _, err := cl.Exec(r.ctx, "look key super+enter"); err != nil {
 			return fmt.Errorf("livecmp: open terminal: %w", err)
 		}
 		time.Sleep(1 * time.Second)
 	}
-	launchCmd := fmt.Sprintf(`look type "gofar --gui %s\n"`, f.url)
+	safeURL := strings.ReplaceAll(f.url, "'", "'\\''")
+	launchCmd := fmt.Sprintf(`look type "gofar --gui '%s'\n"`, safeURL)
 	if _, err := cl.Exec(r.ctx, launchCmd); err != nil {
 		return fmt.Errorf("livecmp: launch gofar: %w", err)
 	}
