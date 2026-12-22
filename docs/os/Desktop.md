@@ -23,7 +23,7 @@ What macOS and Windows 11 both have beside the windows, in godeep. The keys are 
 | Appearance: dark/light themes, accent color, wallpaper & fit, window chrome, bar & density | | `appearance` | `appearance.go`, `settingsappearance.go`; `kernel/wm/styles/godeep-light.gss` |
 | Wi-Fi and Bluetooth menus in the bar: pick a network or device, on and off | | `wifi`, `bt`, `netset` | `radios.go` |
 | Keyboard: layouts with accents, repeat, what Caps Lock is | Ctrl+Space: next layout, when there are several | `kbd` | `inputprefs.go`; `kernel/input/layout.go`, `tuning.go` |
-| Trackpad and mouse: speeds, natural scrolling, tap to click | | `mouse` | `inputprefs.go`; `kernel/wm` `SetPointer`; `drivers/apple/spihid/trackpad.go` |
+| Trackpad and mouse: speeds, scroll direction, tap to click | | `mouse` | `inputprefs.go`; `kernel/wm` `SetPointer`; `drivers/apple/spihid/trackpad.go` |
 | Time zone, first day of the week, the bar's clock | | `timezone`, `date format` | `clock.go` |
 | Night color | | `night` | `deskprefs.go`; `pkg/compositor/filter.go` |
 | Zoom | Opt+Cmd+=, Opt+Cmd+- | `zoom` | `deskprefs.go`; `pkg/compositor/filter.go` |
@@ -67,7 +67,7 @@ State on the Mac:
 
 The keyboard decoder (`kernel/input`) turns keys into text in the chosen layout and puts that text in the event, so terminals and Gio apps type the same. A held key sends `KeyRepeat` events. Drivers take an `input.Tuning` (layouts, repeat, Caps Lock, tap to click) from the housekeeper, which hands it out again every second so a keyboard plugged in later has it too. Command shortcuts stay where they are on a US keyboard.
 
-Natural scrolling is on, as on a Mac (`mouse natural off`); before 2026-12-17 godeep scrolled the other way.
+Scrolling is standard: the wheel, or two fingers, away from you moves the page up, as on Windows and Linux. Settings > Trackpad & Mouse > Scroll direction (or `mouse direction natural`) makes the page follow the fingers as on a Mac, which was the default from 2026-12-17 to 2026-12-22.
 
 ## Sleep
 

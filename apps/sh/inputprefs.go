@@ -27,16 +27,21 @@ type keyboardPref struct {
 }
 
 type pointerPref struct {
-	Speed   int  `json:"speed"`  // percent
-	Scroll  int  `json:"scroll"` // percent
-	Natural bool `json:"natural"`
+	Speed  int `json:"speed"`  // percent
+	Scroll int `json:"scroll"` // percent
+	// Natural: the content follows the fingers. Until 2026-12-22 the key
+	// was "natural", on by default, and stored by every change to another
+	// pointer setting: it is no longer read, so those rows get the new
+	// default too.
+	Natural bool `json:"natural_scroll"`
 	Tap     bool `json:"tap"`
 }
 
-// Defaults: natural scrolling and tap-to-click on.
+// Defaults: the wheel away from you scrolls up (as on Windows and Linux),
+// tap-to-click on.
 var (
 	defKeyboard = keyboardPref{Layouts: []string{"us"}, Delay: 500, Rate: 33, Caps: "caps"}
-	defPointer  = pointerPref{Speed: 100, Scroll: 100, Natural: true, Tap: true}
+	defPointer  = pointerPref{Speed: 100, Scroll: 100, Tap: true}
 )
 
 // check refuses what the drivers can't do.
@@ -76,6 +81,14 @@ func tuning(k keyboardPref, p pointerPref) *input.Tuning {
 		t.RepeatDelay = -1
 	}
 	return t
+}
+
+// direction is the scroll direction's name.
+func (p pointerPref) direction() string {
+	if p.Natural {
+		return "natural"
+	}
+	return "standard"
 }
 
 func (p pointerPref) tuning() wm.PointerTuning {
@@ -164,7 +177,7 @@ func (k *keyboardPref) next() error {
 }
 
 func init() {
-	builtins["mouse"] = builtin{"mouse [speed PERCENT | scroll PERCENT | natural on|off | tap on|off]: the trackpad and the mouse: pointer and scroll speed, natural scrolling, tap to click", mouseCmd}
+	builtins["mouse"] = builtin{"mouse [speed PERCENT | scroll PERCENT | direction standard|natural | tap on|off]: the trackpad and the mouse: pointer and scroll speed, scroll direction, tap to click", mouseCmd}
 }
 
 func mouseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
@@ -172,7 +185,7 @@ func mouseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) > 0 {
 		change = func(p *pointerPref) error {
 			if len(args) != 2 {
-				return errors.New("usage: mouse [speed PERCENT | scroll PERCENT | natural on|off | tap on|off]")
+				return errors.New("usage: mouse [speed PERCENT | scroll PERCENT | direction standard|natural | tap on|off]")
 			}
 			switch args[0] {
 			case "speed", "scroll":
@@ -185,6 +198,11 @@ func mouseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 				} else {
 					p.Scroll = n
 				}
+			case "direction":
+				if args[1] != "standard" && args[1] != "natural" {
+					return fmt.Errorf("the direction is standard or natural, not %q", args[1])
+				}
+				p.Natural = args[1] == "natural"
 			case "natural", "tap":
 				on, err := onOff(args[1])
 				if err != nil {
@@ -206,7 +224,7 @@ func mouseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		return err
 	}
 	w := table(env.out())
-	fmt.Fprintf(w, "pointer speed\t%d%%\nscroll speed\t%d%%\nnatural scrolling\t%s\ntap to click\t%s\n", p.Speed, p.Scroll, onOffWord(p.Natural), onOffWord(p.Tap))
+	fmt.Fprintf(w, "pointer speed\t%d%%\nscroll speed\t%d%%\nscroll direction\t%s\ntap to click\t%s\n", p.Speed, p.Scroll, p.direction(), onOffWord(p.Tap))
 	return w.Flush()
 }
 

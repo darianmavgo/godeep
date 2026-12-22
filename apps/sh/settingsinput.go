@@ -111,10 +111,14 @@ func (a *settingsApp) pointerRows() []layout.Widget {
 		n := *p
 		setPref(a, "pointer", defPointer, func(v *pointerPref) { *v = n })
 	}
+	dir, what := 0, "Wheel or fingers away from you: the page goes up."
+	if p.Natural {
+		dir, what = 1, "The page follows your fingers, as on a Mac."
+	}
 	return []layout.Widget{
 		a.row("Pointer speed", "", a.slider("ptr-speed", 25, 300, p.Speed, percent, func(n int) { set(func(p *pointerPref) { p.Speed = n }) })),
 		a.row("Scroll speed", "", a.slider("ptr-scroll", 25, 300, p.Scroll, percent, func(n int) { set(func(p *pointerPref) { p.Scroll = n }) })),
-		a.row("Natural scrolling", "The content follows your fingers.", a.toggle("ptr-natural", p.Natural, func(on bool) { set(func(p *pointerPref) { p.Natural = on }) })),
+		a.row("Scroll direction", what, a.choose("ptr-direction", []string{"Standard", "Natural"}, dir, func(i int) { set(func(p *pointerPref) { p.Natural = i == 1 }) })),
 		a.row("Tap to click", "One finger: click. Two fingers: right click.", a.toggle("ptr-tap", p.Tap, func(on bool) { set(func(p *pointerPref) { p.Tap = on }) })),
 	}
 }

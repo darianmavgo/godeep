@@ -420,8 +420,8 @@ var omniActions = []omniAction{
 		run:      func(_ context.Context, dk *desktop) { dk.openSettings("keyboard", "") },
 	},
 	{
-		kind: "Setting", title: "Trackpad & Mouse Settings", detail: "Pointer speed, natural scroll, tap to click",
-		keywords: "trackpad mouse pointer scroll tap click settings",
+		kind: "Setting", title: "Trackpad & Mouse Settings", detail: "Pointer speed, scroll direction, tap to click",
+		keywords: "trackpad mouse wheel pointer scroll scrolling direction natural invert reverse tap click settings",
 		run:      func(_ context.Context, dk *desktop) { dk.openSettings("trackpad", "") },
 	},
 	{

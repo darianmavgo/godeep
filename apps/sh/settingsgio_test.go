@@ -186,7 +186,7 @@ func TestSettingsInputPanes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, p := inputPrefs(ctx, st); !p.Tap || !p.Natural {
+	if _, p := inputPrefs(ctx, st); !p.Tap || p.Natural {
 		t.Errorf("stored %+v", p)
 	}
 	setPref(a, "pointer", defPointer, func(p *pointerPref) { p.Speed = 9000 })
