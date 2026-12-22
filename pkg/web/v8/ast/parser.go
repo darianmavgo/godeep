@@ -997,10 +997,22 @@ func (p *parser) parseAssign() (Expr, error) {
 	// async arrow: `async x => ...` or `async (...) => ...`
 	if p.cur.Kind == TokIdent && p.cur.Lit == "async" && !p.peek.NewlineBefore {
 		if p.peek.Kind == TokIdent {
-			// Check if `async x => ...` — peek is Ident, we only consume if it's an arrow or function
-			if p.peek.Kind == TokFunction {
-				// handled in parsePrimary
+			// `async x => ...`: an identifier right after `async` on the same
+			// line can only start a single-parameter async arrow.
+			startPos := p.cur.Pos
+			p.advance() // async
+			param := p.advance().Lit
+			if p.cur.Kind != TokArrow || p.cur.NewlineBefore {
+				return nil, fmt.Errorf("line %d: unexpected token %q after async %s", p.cur.Line, p.cur.Lit, param)
 			}
+			p.advance() // =>
+			fn, err := p.parseArrowBody([]string{param}, nil, nil, false)
+			if err != nil {
+				return nil, err
+			}
+			fn.Async = true
+			fn.Source = p.sliceSrc(startPos, p.prevEnd)
+			return fn, nil
 		} else if p.peek.Kind == TokLParen {
 			p.advance() // async
 			fn, err := p.parseParenOrArrow()
@@ -1267,6 +1279,14 @@ func (p *parser) parseCallOrMember() (Expr, error) {
 				return nil, err
 			}
 			expr = &CallExpr{Callee: expr, Args: args}
+		case TokTemplate, TokTemplateHead:
+			// Tagged template: tag`a${x}b` -> tag(strings, x), where strings
+			// is the cooked quasis with a .raw array (ECMA-262 13.2.8.3).
+			cooked, raw, exprs, err := p.parseTemplateParts()
+			if err != nil {
+				return nil, err
+			}
+			expr = &CallExpr{Callee: expr, Args: append([]Expr{taggedStrings(cooked, raw)}, exprs...)}
 		default:
 			return expr, nil
 		}
@@ -1413,6 +1433,62 @@ func (p *parser) parseFuncExpr(isAsync bool) (*FuncExpr, error) {
 		return nil, err
 	}
 	return &FuncExpr{Name: name, Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Async: isAsync, Generator: isGen, Body: blk.Body, Source: p.sliceSrc(startPos, p.prevEnd)}, nil
+}
+
+// parseTemplateParts consumes a template (no-substitution or head..tail) and
+// returns its cooked and raw strings and substitution expressions.
+func (p *parser) parseTemplateParts() (cooked, raw []string, exprs []Expr, err error) {
+	rawOf := func(t Token) string {
+		s := p.sliceSrc(t.Pos, t.End)
+		if len(s) > 0 && (s[0] == '`' || s[0] == '}') {
+			s = s[1:]
+		}
+		if strings.HasSuffix(s, "${") {
+			s = s[:len(s)-2]
+		} else if strings.HasSuffix(s, "`") {
+			s = s[:len(s)-1]
+		}
+		return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	}
+	if p.cur.Kind == TokTemplate {
+		t := p.advance()
+		return []string{t.Lit}, []string{rawOf(t)}, nil, nil
+	}
+	head := p.advance()
+	cooked, raw = []string{head.Lit}, []string{rawOf(head)}
+	for {
+		e, err := p.parseExpr()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		exprs = append(exprs, e)
+		switch p.cur.Kind {
+		case TokTemplateMid:
+			t := p.advance()
+			cooked, raw = append(cooked, t.Lit), append(raw, rawOf(t))
+		case TokTemplateTail:
+			t := p.advance()
+			return append(cooked, t.Lit), append(raw, rawOf(t)), exprs, nil
+		default:
+			return nil, nil, nil, fmt.Errorf("line %d: expected template continuation, got %q", p.cur.Line, p.cur.Lit)
+		}
+	}
+}
+
+// taggedStrings builds Object.defineProperty([cooked...], "raw", {value: [raw...]}).
+func taggedStrings(cooked, raw []string) Expr {
+	strs := func(ss []string) *ArrayLit {
+		a := &ArrayLit{}
+		for _, s := range ss {
+			a.Elements = append(a.Elements, &StringLit{Value: s})
+		}
+		return a
+	}
+	return &CallExpr{
+		Callee: &MemberExpr{Object: &Ident{Name: "Object"}, Property: "defineProperty"},
+		Args: []Expr{strs(cooked), &StringLit{Value: "raw"},
+			&ObjectLit{Props: []ObjectProp{{Key: "value", Value: strs(raw)}}}},
+	}
 }
 
 func (p *parser) parseTemplateLit() (*TemplateLit, error) {

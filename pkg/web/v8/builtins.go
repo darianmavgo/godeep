@@ -58,6 +58,7 @@ func (iso *Isolate) installBuiltins() {
 	iso.installBigInt()
 	iso.installES2026Builtins()
 	iso.installIntl()
+	iso.installIterators()
 }
 
 func (iso *Isolate) installConsole() {
@@ -156,6 +157,15 @@ func (iso *Isolate) targetObject(v value.Value) *value.Object {
 				v.Fn.Props = value.NewObject(iso.shapes, iso.funcProto)
 			}
 			return v.Fn.Props
+		}
+	case value.KindArray:
+		// Arrays keep named own properties (and accessors) in Props;
+		// getNamedProperty consults it before the prototype.
+		if v.Arr != nil {
+			if v.Arr.Props == nil {
+				v.Arr.Props = value.NewObject(iso.shapes, v.Arr.Proto)
+			}
+			return v.Arr.Props
 		}
 	}
 	return nil
@@ -561,6 +571,12 @@ func (iso *Isolate) installObject() {
 		}
 		key := value.PropKey(args[1])
 		desc := iso.parsePropDesc(args[2].Obj)
+		if args[0].Kind == value.KindArray && args[0].Arr != nil && desc.HasValue {
+			if idx, ok := ignition.ArrayIndexKey(args[1]); ok {
+				args[0].Arr.SetIndex(idx, desc.Value)
+				return args[0], nil
+			}
+		}
 		if args[0].Kind == value.KindFunction && args[0].Fn != nil && key == "prototype" && desc.HasValue && desc.Value.Kind == value.KindObject {
 			args[0].Fn.Proto = desc.Value.Obj
 		}

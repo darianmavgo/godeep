@@ -2174,18 +2174,10 @@ func getKeyedProperty(ctx context.Context, host Host, objVal, keyVal value.Value
 		if keyVal.Kind == value.KindSmi {
 			return objVal.Arr.GetIndex(int(keyVal.Int)), nil
 		}
-		if keyVal.Kind == value.KindString {
-			if keyVal.Str == "length" {
-				return value.Smi(int32(len(objVal.Arr.Elements))), nil
-			}
-			// Check if numeric index
-			n := keyVal.ToNumber()
-			if !math.IsNaN(n) && math.Trunc(n) == n && n >= 0 {
-				return objVal.Arr.GetIndex(int(n)), nil
-			}
-			return getNamedProperty(ctx, host, objVal, keyVal.Str, nil, -1)
+		if idx, ok := arrayIndexKey(keyVal); ok {
+			return objVal.Arr.GetIndex(idx), nil
 		}
-		return objVal.Arr.GetIndex(int(keyVal.ToInt32())), nil
+		return getNamedProperty(ctx, host, objVal, value.PropKey(keyVal), nil, -1)
 	case value.KindObject:
 		if objVal.Obj != nil && objVal.Obj.TypedArrayData != nil {
 			if keyVal.Kind == value.KindSmi {
@@ -2207,24 +2199,59 @@ func getKeyedProperty(ctx context.Context, host Host, objVal, keyVal value.Value
 	case value.KindFunction, value.KindNative:
 		return getNamedProperty(ctx, host, objVal, value.PropKey(keyVal), nil, -1)
 	case value.KindString:
-		if keyVal.Kind == value.KindString && keyVal.Str == "length" {
-			return value.Smi(int32(value.UTF16Len(objVal.Str))), nil
+		if idx, ok := arrayIndexKey(keyVal); ok {
+			if ch, ok := value.UTF16CharAt(objVal.Str, idx); ok {
+				return value.FromString(ch), nil
+			}
+			return value.Undefined(), nil
 		}
-		idx := int(keyVal.ToInt32())
-		if ch, ok := value.UTF16CharAt(objVal.Str, idx); ok {
-			return value.FromString(ch), nil
-		}
-		return value.Undefined(), nil
+		return getNamedProperty(ctx, host, objVal, value.PropKey(keyVal), nil, -1)
 	default:
 		return value.Undefined(), nil
 	}
+}
+
+// ArrayIndexKey reports whether keyVal is an array index (exported for builtins).
+func ArrayIndexKey(keyVal value.Value) (int, bool) { return arrayIndexKey(keyVal) }
+
+// arrayIndexKey reports whether keyVal is an array index (an integer Number
+// in [0, 2^32-2], or its canonical decimal string). Symbols and other
+// strings are property names, never coerced to index 0.
+func arrayIndexKey(keyVal value.Value) (int, bool) {
+	switch keyVal.Kind {
+	case value.KindSmi:
+		return int(keyVal.Int), keyVal.Int >= 0
+	case value.KindNumber:
+		n := keyVal.Num
+		if n >= 0 && n < 4294967295 && math.Trunc(n) == n {
+			return int(n), true
+		}
+	case value.KindString:
+		s := keyVal.Str
+		if s == "" || len(s) > 10 || (len(s) > 1 && s[0] == '0') {
+			return 0, false
+		}
+		n := 0
+		for i := 0; i < len(s); i++ {
+			if s[i] < '0' || s[i] > '9' {
+				return 0, false
+			}
+			n = n*10 + int(s[i]-'0')
+		}
+		return n, n < 4294967295
+	}
+	return 0, false
 }
 
 func setKeyedProperty(ctx context.Context, host Host, objVal, keyVal, val value.Value) error {
 	switch objVal.Kind {
 	case value.KindArray:
 		if objVal.Arr != nil {
-			objVal.Arr.SetIndex(int(keyVal.ToInt32()), val)
+			if idx, ok := arrayIndexKey(keyVal); ok {
+				objVal.Arr.SetIndex(idx, val)
+				return nil
+			}
+			return setNamedProperty(ctx, host, objVal, value.PropKey(keyVal), val, nil, -1)
 		}
 		return nil
 	case value.KindObject:

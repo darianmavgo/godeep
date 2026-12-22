@@ -51,20 +51,22 @@ func (l *Lexer) Next() Token {
 	line := l.line
 	ch := l.src[l.pos]
 
-	if ch == '#' && l.pos+1 < len(l.src) && isIdentStart(l.src[l.pos+1]) {
-		l.pos += 2
-		for l.pos < len(l.src) && isIdentPart(l.src[l.pos]) {
-			l.pos++
+	if ch == '#' && identStartAt(l.src, l.pos+1) {
+		l.pos++
+		name, ok := l.scanIdentName()
+		if !ok {
+			return l.finish(Token{Kind: TokIllegal, Lit: "invalid identifier escape", Pos: start, Line: line, NewlineBefore: nlBefore})
 		}
-		return l.finish(Token{Kind: TokIdent, Lit: l.src[start:l.pos], Pos: start, Line: line, NewlineBefore: nlBefore})
+		return l.finish(Token{Kind: TokIdent, Lit: "#" + name, Pos: start, Line: line, NewlineBefore: nlBefore})
 	}
 
-	if isIdentStart(ch) {
-		for l.pos < len(l.src) && isIdentPart(l.src[l.pos]) {
-			l.pos++
+	if identStartAt(l.src, l.pos) {
+		escaped := hasIdentEscape(l.src, l.pos)
+		lit, ok := l.scanIdentName()
+		if !ok {
+			return l.finish(Token{Kind: TokIllegal, Lit: "invalid identifier escape", Pos: start, Line: line, NewlineBefore: nlBefore})
 		}
-		lit := l.src[start:l.pos]
-		if kw, ok := keywords[lit]; ok {
+		if kw, ok := keywords[lit]; ok && !escaped {
 			return l.finish(Token{Kind: kw, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore})
 		}
 		return l.finish(Token{Kind: TokIdent, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore})
