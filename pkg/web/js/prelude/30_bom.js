@@ -283,6 +283,7 @@
     };
   }
   define(g, "location", makeLocation(initialURL));
+  if (g.__navTimingEntry && g.__navTimingEntry._e) g.__navTimingEntry._e.name = g.location.href;
   define(g, "origin", g.location.origin);
 
   define(g, "history", {
@@ -345,7 +346,7 @@
     const [, , sx, sy] = vp();
     g.scrollTo(sx + (Number(x) || 0), sy + (Number(y) || 0));
   });
-  // Screen (CSSOM View §4.3): the output device is the page's viewport, so
+  // Screen (CSSOM View Â§4.3): the output device is the page's viewport, so
   // the screen and its available area are the viewport's size. Colour depth
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.
   class ScreenOrientation extends EventTarget {
@@ -375,7 +376,7 @@
   define(g, "Screen", Screen);
   define(g, "screen", Object.create(Screen.prototype));
 
-  // VisualViewport (CSSOM View §7): no pinch zoom, so the visual viewport
+  // VisualViewport (CSSOM View Â§7): no pinch zoom, so the visual viewport
   // is the layout viewport at scale 1, offset (0, 0), scrolled with it.
   class VisualViewport extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
@@ -750,19 +751,28 @@
 
   const isWinUA = /Windows/i.test(ua);
   const isMacUA = /Macintosh|Mac OS X/i.test(ua);
-  const navPlatform = isWinUA ? "Win32" : isMacUA ? "MacIntel" : "Linux x86_64";
-  const uadPlatform = isWinUA ? "Windows" : isMacUA ? "macOS" : "Linux";
-  const uadPlatformVer = isWinUA ? "15.0.0" : isMacUA ? "15.0.0" : "6.0.0";
+  const isAndroidUA = /Android/i.test(ua);
+  const isCrOSUA = /CrOS/.test(ua);
+  const navPlatform = isWinUA ? "Win32" : isMacUA ? "MacIntel" : isAndroidUA ? "Linux armv8l" : "Linux x86_64";
+  const uadPlatform = isAndroidUA ? "Android" : isCrOSUA ? "Chrome OS" : isWinUA ? "Windows" : isMacUA ? "macOS" : "Linux";
+  const uadPlatformVer = uadPlatform === "macOS" ? "15.0.0"
+    : uadPlatform === "Windows" ? "15.0.0"
+    : uadPlatform === "Linux" ? "6.8.0"
+    : uadPlatform === "Android" ? "14.0.0"
+    : uadPlatform === "Chrome OS" ? "15917.0.0" : "";
+  const uadArch = uadPlatform === "macOS" ? "arm"
+    : (uadPlatform === "Windows" || uadPlatform === "Linux" || uadPlatform === "Chrome OS") ? "x86" : "";
+  const uadBitness = (uadPlatform === "macOS" || uadPlatform === "Windows" || uadPlatform === "Linux" || uadPlatform === "Chrome OS") ? "64" : "";
   // navigator must agree with the User-Agent the fetcher sends: sign-in risk
   // checks (accounts.google.com) compare them. Only Chromium has User-Agent
   // Client Hints and window.chrome; Safari and Firefox have neither.
   const chromeM = /\b(?:Chrome|CriOS)\/(\d+)((?:\.\d+)*)/.exec(ua);
   const edgeM = /\bEdg(?:A|iOS)?\/(\d+)((?:\.\d+)*)/.exec(ua);
-  const isChromiumUA = !!chromeM && !/\bCriOS\//.test(ua) && !/Firefox\//.test(ua);
+  const isChromiumUA = !!chromeM && !/\bCriOS\//.test(ua) && !/\bEdgiOS\//.test(ua) && !/Firefox\//.test(ua) && !/iPhone|iPad/.test(ua);
   const navVendor = chromeM ? "Google Inc." : /Firefox\//.test(ua) ? "" : /AppleWebKit/.test(ua) ? "Apple Computer, Inc." : "Google Inc.";
   class NavigatorUAData {
-    constructor(brands, fullVersionList, mobile, platform, platformVersion, fullVersion) {
-      Object.defineProperty(this, "_hi", { value: { brands, fullVersionList, mobile, platform, platformVersion, uaFullVersion: fullVersion } });
+    constructor(brands, fullVersionList, mobile, platform, platformVersion, fullVersion, architecture, bitness) {
+      Object.defineProperty(this, "_hi", { value: { brands, fullVersionList, mobile, platform, platformVersion, uaFullVersion: fullVersion, architecture, bitness } });
     }
     get brands() { return this._hi.brands.map((b) => ({ ...b })); }
     get mobile() { return this._hi.mobile; }
@@ -770,7 +780,7 @@
     getHighEntropyValues(hints) {
       const h = this._hi;
       const all = {
-        architecture: "x86", bitness: "64", formFactors: [h.mobile ? "Mobile" : "Desktop"], model: "", wow64: false,
+        architecture: h.architecture, bitness: h.bitness, formFactors: [h.mobile ? "Mobile" : "Desktop"], model: "", wow64: false,
         platformVersion: h.platformVersion, uaFullVersion: h.uaFullVersion,
         fullVersionList: h.fullVersionList.map((b) => ({ ...b })),
       };
@@ -782,16 +792,53 @@
   }
   Object.defineProperty(NavigatorUAData.prototype, Symbol.toStringTag, { value: "NavigatorUAData", configurable: true });
   define(g, "NavigatorUAData", NavigatorUAData);
-  // Brands as Chrome sends them in Sec-CH-UA: the product, Chromium, and a
-  // GREASE brand ("Not_A Brand"/24 is what Chrome 131 uses).
-  const makeUAData = (cm, em, platform, platformVersion, mobile) => {
-    const major = cm[1], full = cm[1] + (cm[2] || ".0.0.0");
-    const product = em ? ["Microsoft Edge", em[1], em[1] + (em[2] || ".0.0.0")] : ["Google Chrome", major, full];
-    const brands = [{ brand: product[0], version: product[1] }, { brand: "Chromium", version: major }, { brand: "Not_A Brand", version: "24" }];
-    const fullList = [{ brand: product[0], version: product[2] }, { brand: "Chromium", version: full }, { brand: "Not_A Brand", version: "24.0.0.0" }];
-    return new NavigatorUAData(brands, fullList, mobile, platform, platformVersion, full);
+  // Brands and GREASE permutation must match fetch.ClientHintsFor (Chromium's
+  // GenerateBrandVersionList, seeded by major version) so JS navigator.userAgentData
+  // agrees byte-for-byte with HTTP Sec-CH-UA* headers.
+  const normFullVer = (v) => {
+    const p = String(v).split(".");
+    while (p.length < 4) p.push("0");
+    return p.slice(0, 4).join(".");
   };
-  const uaData = isChromiumUA ? makeUAData(chromeM, edgeM, uadPlatform, uadPlatformVer, /Mobile|Android/.test(ua)) : undefined;
+  const makeBrandList = (seed, productBrand, chromiumVer, productVer, full) => {
+    const greaseyChars = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
+    const greasedVersions = ["8", "99", "24"];
+    const gVer = greasedVersions[seed % greasedVersions.length] + (full ? ".0.0.0" : "");
+    const gBrand = "Not" + greaseyChars[seed % greaseyChars.length] + "A" + greaseyChars[(seed + 1) % greaseyChars.length] + "Brand";
+    const grease = { brand: gBrand, version: gVer };
+    const chromium = { brand: "Chromium", version: chromiumVer };
+    if (!productBrand) {
+      const order = [[0, 1], [1, 0]][seed % 2];
+      const out = new Array(2);
+      out[order[0]] = grease;
+      out[order[1]] = chromium;
+      return out;
+    }
+    const product = { brand: productBrand, version: productVer };
+    const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    const order = orders[seed % orders.length];
+    const out = new Array(3);
+    out[order[0]] = grease;
+    out[order[1]] = chromium;
+    out[order[2]] = product;
+    return out;
+  };
+  const makeUAData = (cm, em, platform, platformVersion, mobile, architecture, bitness) => {
+    const major = cm[1], full = normFullVer(cm[1] + (cm[2] || ""));
+    const seed = parseInt(major, 10) || 0;
+    let pBrand = "Google Chrome", pMajor = major, pFull = full;
+    if (em) {
+      pBrand = "Microsoft Edge";
+      pMajor = em[1];
+      pFull = normFullVer(em[1] + (em[2] || ""));
+    } else if (/\b(?:Chromium|HeadlessChrome)\//.test(ua)) {
+      pBrand = "";
+    }
+    const brands = makeBrandList(seed, pBrand, major, pMajor, false);
+    const fullList = makeBrandList(seed, pBrand, full, pFull, true);
+    return new NavigatorUAData(brands, fullList, mobile, platform, platformVersion, pFull, architecture, bitness);
+  };
+  const uaData = isChromiumUA ? makeUAData(chromeM, edgeM, uadPlatform, uadPlatformVer, /Android/.test(ua) && /Mobile/.test(ua), uadArch, uadBitness) : undefined;
 
   class Credential {
     constructor(id = "", type = "") { this.id = id; this.type = type; }
@@ -828,21 +875,25 @@
     appVersion: ua.replace(/^Mozilla\//, ""),
     appCodeName: "Mozilla",
     product: "Gecko",
+    productSub: "20030107",
     vendor: navVendor,
+    vendorSub: "",
     platform: navPlatform,
     get language() { return navLanguages[0]; },
-    // HTML §8.9.1.3: the user's preferred languages, most preferred first;
+    // HTML Â§8.9.1.3: the user's preferred languages, most preferred first;
     // the same frozen array until they change, and [0] is navigator.language.
     get languages() { return navLanguages; },
     onLine: true,
     cookieEnabled: true,
-    // HTML §8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
+    // HTML Â§8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
     get hardwareConcurrency() { return navCPUs; },
     deviceMemory: 8,
-    // Pointer Events §11: no touch screen on the desktop targets.
+    // Pointer Events Â§11: no touch screen on the desktop targets.
     get maxTouchPoints() { return 0; },
-    pdfViewerEnabled: false,
+    doNotTrack: null,
+    pdfViewerEnabled: true,
     webdriver: false,
+    javaEnabled: () => false,
     userAgentData: uaData,
     credentials: credentialsContainer,
     mediaDevices,
@@ -884,9 +935,90 @@
     },
     vibrate: () => false,
     connection: Object.assign(new EventTarget(), { effectiveType: "4g", downlink: 10, rtt: 50, saveData: false }),
-    plugins: [],
-    mimeTypes: [],
+    plugins: null,
+    mimeTypes: null,
   });
+
+  // HTML §8.9.1.5 NavigatorPlugins: Plugin, MimeType, PluginArray, MimeTypeArray.
+  class MimeType {
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
+  class MimeTypeArray {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    item(i) { return this[i >>> 0] ?? null; }
+    namedItem(name) { return Object.prototype.hasOwnProperty.call(this, name) ? this[name] : null; }
+    [Symbol.iterator]() {
+      let i = 0;
+      return { next: () => (i < this.length ? { value: this[i++], done: false } : { value: undefined, done: true }) };
+    }
+  }
+  class Plugin {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    item(i) { return this[i >>> 0] ?? null; }
+    namedItem(name) { return Object.prototype.hasOwnProperty.call(this, name) ? this[name] : null; }
+    [Symbol.iterator]() {
+      let i = 0;
+      return { next: () => (i < this.length ? { value: this[i++], done: false } : { value: undefined, done: true }) };
+    }
+  }
+  class PluginArray {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    item(i) { return this[i >>> 0] ?? null; }
+    namedItem(name) { return Object.prototype.hasOwnProperty.call(this, name) ? this[name] : null; }
+    refresh() {}
+    [Symbol.iterator]() {
+      let i = 0;
+      return { next: () => (i < this.length ? { value: this[i++], done: false } : { value: undefined, done: true }) };
+    }
+  }
+  define(g, "MimeType", MimeType);
+  define(g, "MimeTypeArray", MimeTypeArray);
+  define(g, "Plugin", Plugin);
+  define(g, "PluginArray", PluginArray);
+  const pluginArray = Object.create(PluginArray.prototype);
+  const mimeTypeArray = Object.create(MimeTypeArray.prototype);
+  const pdfPluginNames = ["PDF Viewer", "Chrome PDF Viewer", "Chromium PDF Viewer", "Microsoft Edge PDF Viewer", "WebKit built-in PDF"];
+  const pdfMimes = [
+    { type: "application/pdf", description: "Portable Document Format", suffixes: "pdf" },
+    { type: "text/pdf", description: "Portable Document Format", suffixes: "pdf" },
+  ];
+  pdfPluginNames.forEach((pName, idx) => {
+    const p = Object.create(Plugin.prototype);
+    Object.defineProperties(p, {
+      name: { value: pName, enumerable: true },
+      description: { value: "Portable Document Format", enumerable: true },
+      filename: { value: "internal-pdf-viewer", enumerable: true },
+      length: { value: pdfMimes.length, enumerable: true },
+    });
+    pdfMimes.forEach((m, mi) => {
+      const mt = Object.create(MimeType.prototype);
+      Object.defineProperties(mt, {
+        type: { value: m.type, enumerable: true },
+        description: { value: m.description, enumerable: true },
+        suffixes: { value: m.suffixes, enumerable: true },
+        enabledPlugin: { value: p, enumerable: true },
+      });
+      p[mi] = mt;
+      Object.defineProperty(p, m.type, { value: mt, enumerable: false });
+      if (idx === 0) {
+        mimeTypeArray[mi] = mt;
+        Object.defineProperty(mimeTypeArray, m.type, { value: mt, enumerable: false });
+      }
+    });
+    pluginArray[idx] = p;
+    Object.defineProperty(pluginArray, pName, { value: p, enumerable: false });
+  });
+  Object.defineProperty(pluginArray, "length", { value: pdfPluginNames.length, enumerable: true });
+  Object.defineProperty(mimeTypeArray, "length", { value: pdfMimes.length, enumerable: true });
+  g.navigator.plugins = pluginArray;
+  g.navigator.mimeTypes = mimeTypeArray;
+
+  // W3C Push API: PushManager interface.
+  class PushManager {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    static get supportedContentEncodings() { return ["aes128gcm", "aesgcm"]; }
+  }
+  define(g, "PushManager", PushManager);
 
   // ---- Storage (localStorage / sessionStorage) ----------------------------
   function Storage() {}
@@ -1386,7 +1518,7 @@
       },
     });
   });
-  // matchMedia (CSSOM View §4.2): the page host evaluates against the real
+  // matchMedia (CSSOM View Â§4.2): the page host evaluates against the real
   // viewport and colour scheme (__host("matchMedia")); without one, Go's
   // Media Queries evaluator does (__webapi("media"), pkg/web/css) with the
   // viewport and a light colour scheme.
@@ -2234,7 +2366,7 @@
   const tmKeys = ["width", "actualBoundingBoxLeft", "actualBoundingBoxRight", "actualBoundingBoxAscent",
     "actualBoundingBoxDescent", "fontBoundingBoxAscent", "fontBoundingBoxDescent", "emHeightAscent",
     "emHeightDescent", "hangingBaseline", "alphabeticBaseline", "ideographicBaseline"];
-  // TextMetrics (HTML §4.12.5.1.10): from the Go font metrics
+  // TextMetrics (HTML Â§4.12.5.1.10): from the Go font metrics
   // (__canvas2d("measure")) as an array in tmKeys order, or estimated from
   // a width and pixel size when no host is bound.
   class TextMetrics {
@@ -2294,7 +2426,7 @@
     try { return c2d("encode", id, String(type || "image/png"), quality === undefined ? -1 : num(quality)); } finally { c2d("free", id); }
   });
   // __canvasResized: setting width or height resets the bitmap and the
-  // context's state (HTML §4.12.5 "set bitmap dimensions").
+  // context's state (HTML Â§4.12.5 "set bitmap dimensions").
   define(g, "__canvasResized", (canvas) => {
     const ctx = canvasCtxs.get(canvas);
     if (!ctx) return;

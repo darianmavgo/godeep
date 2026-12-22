@@ -508,14 +508,14 @@ func TestPerformanceUserTiming(t *testing.T) {
 	check("byName", []string{"measure"})
 	check("byNameType", 0)
 	check("sorted", true)
-	check("count", 6)
+	check("count", 7)
 	check("missing", "SyntaxError")
 	check("reserved", "SyntaxError")
 	check("negative", "TypeError")
 	check("json", "name,entryType,startTime,duration,detail")
 	check("afterClearOne", []string{"early", "e"})
 	check("afterClearMeasures", 0)
-	check("afterClearAll", 0)
+	check("afterClearAll", 1)
 	check("toJSON", "number")
 }
 

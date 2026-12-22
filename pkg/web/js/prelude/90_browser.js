@@ -170,5 +170,22 @@
   define(Function.prototype, "toString", toString);
   mark(g, 2);
   for (const v of navValues) mark(v, 2);
+  if (Array.isArray(g.__iframeFns)) {
+    for (const [fn, name] of g.__iframeFns) note(fn, name);
+    delete g.__iframeFns;
+  }
+  if (g.__navTimingEntry) delete g.__navTimingEntry;
+  // Hide prelude-only helpers and ensure no internal __* globals are
+  // enumerable via Object.keys(window) / for..in.
+  for (const k of ["__define", "__defineHandlers", "__handlerNames", "__reflect"]) {
+    try { delete g[k]; } catch (_) {}
+  }
+  for (const k of Object.getOwnPropertyNames(g)) {
+    if (!k.startsWith("__")) continue;
+    const d = Object.getOwnPropertyDescriptor(g, k);
+    if (d && d.enumerable && d.configurable) {
+      Object.defineProperty(g, k, Object.assign({}, d, { enumerable: false }));
+    }
+  }
   native.set(toString, "toString");
 })();

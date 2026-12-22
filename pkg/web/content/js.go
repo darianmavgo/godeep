@@ -1467,12 +1467,20 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 				case "img":
 					if src := n.Get("src"); src != "" && p.fetcher != nil {
+						evName := "error"
 						if b, err := p.fetchSubresource(p.ctxOrBG(), src, "image", n, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8", imageTimeout); err == nil {
 							if img, _, err := skia.Decode(b); err == nil {
 								p.Replaced[n] = img
 								p.boxDirty = true
 								p.frameDirty = true
+								evName = "load"
 							}
+						}
+						if p.Runtime != nil {
+							imgID := toIntAny(a[1])
+							p.Runtime.Post(func() {
+								_, _ = p.Runtime.EvalAny(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el) el.dispatchEvent(new Event(%q)); })();`, imgID, evName))
+							})
 						}
 					}
 				case "iframe":

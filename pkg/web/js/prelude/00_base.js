@@ -233,6 +233,53 @@
   define(g, "PerformanceMark", PerformanceMark);
   define(g, "PerformanceMeasure", PerformanceMeasure);
 
+  // W3C Navigation Timing Level 2 & Resource Timing: seed the timeline with
+  // the document's PerformanceNavigationTiming entry so
+  // performance.getEntriesByType("navigation") has length 1.
+  class PerformanceResourceTiming extends PerformanceEntry {
+    constructor(name, entryType, startTime, duration) {
+      super(name, entryType, startTime, duration);
+      this.initiatorType = entryType === "navigation" ? "navigation" : "other";
+      this.nextHopProtocol = "h2";
+      this.workerStart = 0;
+      this.redirectStart = 0;
+      this.redirectEnd = 0;
+      this.fetchStart = startTime;
+      this.domainLookupStart = startTime;
+      this.domainLookupEnd = startTime;
+      this.connectStart = startTime;
+      this.connectEnd = startTime;
+      this.secureConnectionStart = startTime;
+      this.requestStart = startTime;
+      this.responseStart = startTime;
+      this.responseEnd = startTime + duration;
+      this.transferSize = 0;
+      this.encodedBodySize = 0;
+      this.decodedBodySize = 0;
+      this.serverTiming = [];
+    }
+  }
+  class PerformanceNavigationTiming extends PerformanceResourceTiming {
+    constructor(name) {
+      super(name, "navigation", 0, 0);
+      this.unloadEventStart = 0;
+      this.unloadEventEnd = 0;
+      this.domInteractive = 0;
+      this.domContentLoadedEventStart = 0;
+      this.domContentLoadedEventEnd = 0;
+      this.domComplete = 0;
+      this.loadEventStart = 0;
+      this.loadEventEnd = 0;
+      this.type = "navigate";
+      this.redirectCount = 0;
+    }
+  }
+  define(g, "PerformanceResourceTiming", PerformanceResourceTiming);
+  define(g, "PerformanceNavigationTiming", PerformanceNavigationTiming);
+  const navEntry = new PerformanceNavigationTiming("");
+  timelineEntries.push(navEntry);
+  define(g, "__navTimingEntry", navEntry);
+
   // DOMException
   class DOMException extends Error {
     constructor(message = "", name = "Error") {
@@ -424,6 +471,18 @@
         }
       }
       return origExec.call(this, str);
+    });
+  }
+
+  // ECMA-262 §21.4.4.18: Date.prototype.getTimezoneOffset() must reflect real
+  // OS DST transitions (QuickJS's transpiled libc on Windows omits DST).
+  if (typeof __webapi === "function") {
+    const origGetTZOffset = Date.prototype.getTimezoneOffset;
+    define(Date.prototype, "getTimezoneOffset", function getTimezoneOffset() {
+      const t = this.getTime();
+      if (!Number.isFinite(t)) return NaN;
+      const off = __webapi("tzOffset", t);
+      return typeof off === "number" ? off : origGetTZOffset.call(this);
     });
   }
 

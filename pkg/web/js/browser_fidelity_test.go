@@ -314,3 +314,69 @@ func TestKeyboardEventLegacyKeyFields(t *testing.T) {
 		t.Fatalf("bubbled keyCode = %s", got)
 	}
 }
+
+func TestStandardsParityFixes(t *testing.T) {
+	// Chrome 136 on macOS: GREASE brand, order, and architecture must match fetch.ClientHintsFor.
+	uaChrome136Mac := "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
+	rt := fidelityRuntime(t, uaChrome136Mac, nil)
+	gotBrands := evalString(t, rt, `JSON.stringify(navigator.userAgentData.brands)`)
+	wantBrands := `[{"brand":"Chromium","version":"136"},{"brand":"Google Chrome","version":"136"},{"brand":"Not.A/Brand","version":"99"}]`
+	if gotBrands != wantBrands {
+		t.Errorf("Chrome 136 brands:\n got  %s\n want %s", gotBrands, wantBrands)
+	}
+	evalString(t, rt, `globalThis.__hev136 = null; navigator.userAgentData.getHighEntropyValues(["architecture","bitness","platformVersion","fullVersionList"]).then((v) => { globalThis.__hev136 = v; }); 1`)
+	gotHEV := evalString(t, rt, `JSON.stringify(globalThis.__hev136)`)
+	for _, want := range []string{`"architecture":"arm"`, `"bitness":"64"`, `"platformVersion":"15.0.0"`, `{"brand":"Not.A/Brand","version":"99.0.0.0"}`} {
+		if !strings.Contains(gotHEV, want) {
+			t.Errorf("Chrome 136 highEntropy = %s, missing %s", gotHEV, want)
+		}
+	}
+
+	// NavigatorPlugins, PushManager, PerformanceNavigationTiming, iframe.contentWindow, no enumerable __* globals.
+	got := evalString(t, rt, `(() => {
+		const f = document.createElement("iframe");
+		const cw = f.contentWindow;
+		return JSON.stringify({
+			pluginsTag: Object.prototype.toString.call(navigator.plugins),
+			pluginsLen: navigator.plugins.length,
+			pluginIsInstance: navigator.plugins instanceof PluginArray,
+			mimeTypesTag: Object.prototype.toString.call(navigator.mimeTypes),
+			mimeTypesLen: navigator.mimeTypes.length,
+			pdfViewerEnabled: navigator.pdfViewerEnabled,
+			javaEnabled: navigator.javaEnabled(),
+			productSub: navigator.productSub,
+			vendorSub: navigator.vendorSub,
+			doNotTrack: navigator.doNotTrack,
+			pushManager: typeof window.PushManager,
+			pushEnc: PushManager.supportedContentEncodings.join(","),
+			navTimingCount: performance.getEntriesByType("navigation").length,
+			iframeHasString: typeof cw.String === "function",
+			iframeHasEval: cw.eval.toString(),
+			iframePostMsg: cw.postMessage.toString(),
+			enumInternal: Object.keys(window).filter((k) => k.startsWith("__") && k !== "__hev136"),
+		});
+	})()`)
+	for _, want := range []string{
+		`"pluginsTag":"[object PluginArray]"`,
+		`"pluginsLen":5`,
+		`"pluginIsInstance":true`,
+		`"mimeTypesTag":"[object MimeTypeArray]"`,
+		`"mimeTypesLen":2`,
+		`"pdfViewerEnabled":true`,
+		`"javaEnabled":false`,
+		`"productSub":"20030107"`,
+		`"vendorSub":""`,
+		`"doNotTrack":null`,
+		`"pushManager":"function"`,
+		`"pushEnc":"aes128gcm,aesgcm"`,
+		`"navTimingCount":1`,
+		`"iframeHasString":true`,
+		`"iframeHasEval":"function eval() { [native code] }"`,
+		`"iframePostMsg":"function postMessage() { [native code] }"`,
+		`"enumInternal":[]`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("standards parity check missing %s in:\n%s", want, got)
+		}
+	}
+}

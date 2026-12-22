@@ -1066,15 +1066,43 @@
   });
   const iframeDocs = new WeakMap();
   const iframeWins = new WeakMap();
+  const iframeETs = new WeakMap();
+  function iframeDocOpen() { return this; }
+  function iframeDocWrite(htmlStr) { if (this.body) this.body.innerHTML += String(htmlStr); }
+  function iframeDocClose() {}
+  function iframeAddEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.addEventListener(type, fn, opts); }
+  function iframeRemoveEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.removeEventListener(type, fn, opts); }
+  function iframeDispatchEvent(ev) { const et = iframeETs.get(this); return et ? et.dispatchEvent(ev) : false; }
+  function iframePostMessage(data, _targetOrigin) {
+    const targetWin = this;
+    const ev = new MessageEvent("message", { data, origin: g.location ? g.location.origin : "", source: g });
+    g.queueMicrotask(() => targetWin.dispatchEvent(ev));
+  }
+  Object.defineProperty(iframeDocOpen, "name", { value: "open", configurable: true });
+  Object.defineProperty(iframeDocWrite, "name", { value: "write", configurable: true });
+  Object.defineProperty(iframeDocClose, "name", { value: "close", configurable: true });
+  Object.defineProperty(iframeAddEventListener, "name", { value: "addEventListener", configurable: true });
+  Object.defineProperty(iframeRemoveEventListener, "name", { value: "removeEventListener", configurable: true });
+  Object.defineProperty(iframeDispatchEvent, "name", { value: "dispatchEvent", configurable: true });
+  Object.defineProperty(iframePostMessage, "name", { value: "postMessage", configurable: true });
+  g.__iframeFns = [
+    [iframeDocOpen, "open"],
+    [iframeDocWrite, "write"],
+    [iframeDocClose, "close"],
+    [iframeAddEventListener, "addEventListener"],
+    [iframeRemoveEventListener, "removeEventListener"],
+    [iframeDispatchEvent, "dispatchEvent"],
+    [iframePostMessage, "postMessage"],
+  ];
   function ensureIframeDoc(el) {
     let d = iframeDocs.get(el);
     if (!d) {
       const markup = el.getAttribute("srcdoc") || "<!doctype html><html><head></head><body></body></html>";
       d = typeof g.DOMParser === "function" ? new g.DOMParser().parseFromString(markup, "text/html") : g.document;
       if (d && typeof d.open !== "function") {
-        d.open = () => d;
-        d.write = (htmlStr) => { if (d.body) d.body.innerHTML += String(htmlStr); };
-        d.close = () => {};
+        d.open = iframeDocOpen;
+        d.write = iframeDocWrite;
+        d.close = iframeDocClose;
       }
       iframeDocs.set(el, d);
     }
@@ -1084,25 +1112,23 @@
     let w = iframeWins.get(el);
     if (!w) {
       const et = new EventTarget();
-      w = Object.create(et);
+      w = Object.create(g);
+      iframeETs.set(w, et);
       w.window = w;
       w.self = w;
+      w.frames = w;
       w.parent = g;
       w.top = g;
       w.frameElement = el;
+      w.addEventListener = iframeAddEventListener;
+      w.removeEventListener = iframeRemoveEventListener;
+      w.dispatchEvent = iframeDispatchEvent;
       Object.defineProperty(w, "document", { get: () => ensureIframeDoc(el), configurable: true });
       Object.defineProperty(w, "location", { get: () => g.location, configurable: true });
       Object.defineProperty(w, "navigator", { get: () => g.navigator, configurable: true });
       Object.defineProperty(w, "crypto", { get: () => g.crypto, configurable: true });
       Object.defineProperty(w, "performance", { get: () => g.performance, configurable: true });
-      w.eval = (src) => (0, eval)(String(src));
-      w.postMessage = (data, _targetOrigin) => {
-        const ev = new Event("message");
-        ev.data = data;
-        ev.origin = g.location ? g.location.origin : "";
-        ev.source = g;
-        g.queueMicrotask(() => w.dispatchEvent(ev));
-      };
+      w.postMessage = iframePostMessage;
       iframeWins.set(el, w);
     }
     return w;

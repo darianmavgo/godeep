@@ -1,17 +1,20 @@
 package js
 
 import (
+	"math"
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"godeep/pkg/web/css"
 )
 
-// initWebAPIHost registers the small Go helpers behind window.matchMedia
-// and navigator.hardwareConcurrency:
+// initWebAPIHost registers the small Go helpers behind window.matchMedia,
+// navigator.hardwareConcurrency, and Date.prototype.getTimezoneOffset:
 //
 //	__webapi("cpus")                 runtime.NumCPU() (HTML §8.9.1.7)
+//	__webapi("tzOffset", ms)         minutes west of UTC from time.Local (with DST)
 //	__webapi("media", q, vw, vh)     [matches, serialized media] for a
 //	                                 MediaQueryList when the page host has
 //	                                 no answer of its own (no dark mode known:
@@ -25,6 +28,16 @@ func (r *Runtime) initWebAPIHost() {
 		switch op {
 		case "cpus":
 			return runtime.NumCPU(), nil
+		case "tzOffset":
+			if len(a) < 2 {
+				return nil, nil
+			}
+			ms := toFloat(a[1])
+			if math.IsNaN(ms) || math.IsInf(ms, 0) {
+				return nil, nil
+			}
+			_, offSec := time.UnixMilli(int64(ms)).In(time.Local).Zone()
+			return -offSec / 60, nil
 		case "media":
 			var q string
 			var vw, vh float64
