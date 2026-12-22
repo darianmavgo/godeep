@@ -26,43 +26,15 @@ func (p *Page) ensureModuleLoader() {
 			ctx := p.ctxOrBG()
 			start := time.Now()
 			modEl := &dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}}
-	// ES module imports inherit the document's Referer under its Referrer-Policy
-	// (matching Chromium on cross-origin CDN chunk loads).
-	b, err := p.fetchSubresource(ctx, moduleName, "script", modEl, "*/*", scriptTimeout)
-	dur := time.Since(start)
-	var modOrigin, modReferer string
-	if u, perr := url.Parse(moduleName); perr == nil && p.Base != nil {
-		abs := p.Base.ResolveReference(u)
-		modReferer = p.referrerFor(abs)
-		if !strings.EqualFold(abs.Scheme+"://"+abs.Host, p.origin) && p.origin != "" {
-			modOrigin = p.origin
-		}
-	}
-			if err != nil {
-				p.AddNetwork(NetworkEntry{
-					Kind:       "script",
-					Method:     "GET",
-					URL:        moduleName,
-					Status:     0,
-					DurationMS: dur.Milliseconds(),
-					Error:      err.Error(),
-					Origin:     modOrigin,
-					Referer:    modReferer,
-				})
-				return "", err
+			if sf := p.esmPrefetch[moduleName]; sf != nil {
+				delete(p.esmPrefetch, moduleName)
+				<-sf.done // bounded by scriptTimeout
+				return p.moduleLoaded(moduleName, sf.body, sf.err, sf.dur)
 			}
-			p.AddNetwork(NetworkEntry{
-				Kind:       "script",
-				Method:     "GET",
-				URL:        moduleName,
-				Status:     200,
-				DurationMS: dur.Milliseconds(),
-				Bytes:      len(b),
-				Origin:     modOrigin,
-				Referer:    modReferer,
-			})
-			p.ScriptsRun++
-			return string(b), nil
+			// ES module imports inherit the document's Referer under its Referrer-Policy
+			// (matching Chromium on cross-origin CDN chunk loads).
+			b, err := p.fetchSubresource(ctx, moduleName, "script", modEl, "*/*", scriptTimeout)
+			return p.moduleLoaded(moduleName, b, err, time.Since(start))
 		},
 		func(baseName, moduleName string) (string, error) {
 			resolved := p.resolveModuleSpec(baseName, moduleName)
@@ -72,6 +44,85 @@ func (p *Page) ensureModuleLoader() {
 			return resolved, nil
 		},
 	)
+	p.Runtime.ModulePrefetch = p.prefetchModules
+}
+
+// prefetchModules starts fetching modules at once, for the loader to pick up.
+func (p *Page) prefetchModules(urls []string) {
+	if p.skipExternalScripts || p.spawn == nil {
+		return
+	}
+	if p.esmPrefetch == nil {
+		p.esmPrefetch = map[string]*scriptFetch{}
+	}
+	var fetches []*scriptFetch
+	var todo []string
+	for _, u := range urls {
+		if p.esmPrefetch[u] == nil && !strings.HasPrefix(u, "data:") {
+			sf := &scriptFetch{done: make(chan struct{})}
+			p.esmPrefetch[u] = sf
+			fetches, todo = append(fetches, sf), append(todo, u)
+		}
+	}
+	if len(todo) == 0 {
+		return
+	}
+	ctx, spawn := p.ctxOrBG(), p.spawn
+	spawn(func(context.Context) {
+		runPool(ctx, spawn, assetWorkers, len(todo), func(ctx context.Context, i int) {
+			start := time.Now()
+			el := &dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}}
+			fetches[i].body, fetches[i].err = p.fetchSubresource(ctx, todo[i], "script", el, "*/*", scriptTimeout)
+			fetches[i].dur = time.Since(start)
+			close(fetches[i].done)
+		})
+		// Jobs skipped because ctx ended still need an answer.
+		for _, sf := range fetches {
+			select {
+			case <-sf.done:
+			default:
+				sf.err = context.Cause(ctx)
+				close(sf.done)
+			}
+		}
+	})
+}
+
+// moduleLoaded records the fetch of a module and returns its source.
+func (p *Page) moduleLoaded(moduleName string, b []byte, err error, dur time.Duration) (string, error) {
+	var modOrigin, modReferer string
+	if u, perr := url.Parse(moduleName); perr == nil && p.Base != nil {
+		abs := p.Base.ResolveReference(u)
+		modReferer = p.referrerFor(abs)
+		if !strings.EqualFold(abs.Scheme+"://"+abs.Host, p.origin) && p.origin != "" {
+			modOrigin = p.origin
+		}
+	}
+	if err != nil {
+		p.AddNetwork(NetworkEntry{
+			Kind:       "script",
+			Method:     "GET",
+			URL:        moduleName,
+			Status:     0,
+			DurationMS: dur.Milliseconds(),
+			Error:      err.Error(),
+			Origin:     modOrigin,
+			Referer:    modReferer,
+		})
+		return "", err
+	}
+	p.AddNetwork(NetworkEntry{
+		Kind:       "script",
+		Method:     "GET",
+		URL:        moduleName,
+		Status:     200,
+		DurationMS: dur.Milliseconds(),
+		Bytes:      len(b),
+		Origin:     modOrigin,
+		Referer:    modReferer,
+	})
+	p.ScriptsRun++
+	return string(b), nil
 }
 
 func (p *Page) loadImportMaps() {

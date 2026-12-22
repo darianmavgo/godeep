@@ -456,7 +456,7 @@ func (iso *Isolate) disposeAsync(ctx Ctx, l []disposable, failed error, done fun
 		r, err := iso.Call(ctx, d.method, d.v, nil)
 		if err == nil {
 			rest := l
-			if err = iso.Await(ctx, r, func(ctx Ctx, v V, rejected bool) {
+			if err = iso.Await(ctx, r, nil, func(ctx Ctx, v V, rejected bool) {
 				f := failed
 				if rejected {
 					f = iso.suppress(ctx, f, &ignition.JSException{Val: v})
@@ -470,7 +470,7 @@ func (iso *Isolate) disposeAsync(ctx Ctx, l []disposable, failed error, done fun
 		failed = iso.suppress(ctx, failed, err)
 	}
 	if need && !waited {
-		if iso.Await(ctx, V{}, func(ctx Ctx, _ V, _ bool) { done(ctx, failed) }) == nil {
+		if iso.Await(ctx, V{}, nil, func(ctx Ctx, _ V, _ bool) { done(ctx, failed) }) == nil {
 			return
 		}
 	}

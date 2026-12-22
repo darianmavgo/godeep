@@ -17,6 +17,7 @@ func Run(ctx context.Context, host ignition.Host, fn *value.Function, code *Code
 // fails (Smi tag check, Int32 overflow, Hidden Class CheckMaps, or Polymorphic
 // IC miss), it reconstructs the exact Ignition frame and continues there.
 func Exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, args []value.Value) (value.Value, error) {
+	info.Args = args
 	if err := host.Enter(info); err != nil {
 		return value.Value{}, err
 	}

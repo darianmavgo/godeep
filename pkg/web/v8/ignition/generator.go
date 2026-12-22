@@ -34,6 +34,7 @@ type genRequest struct {
 	mode            int32
 	val             V
 	resolve, reject func(V)
+	p               *value.JSPromise
 }
 
 func newGenerator(ctx Ctx, h Host, f *frame) (V, signal, error) {
@@ -124,7 +125,7 @@ func Resume(ctx Ctx, h Host, this V, name string, mode int32, v V) (V, error) {
 // startAsync runs an async function up to its first await.
 func startAsync(ctx Ctx, h Host, f *frame) (V, error) {
 	p, resolve, reject := h.NewPendingPromise()
-	f.info.Async = true
+	f.info.Promise = p.Obj.PromiseData
 	if err := h.Enter(&f.info); err != nil {
 		return settle(ctx, h, p, V{}, err, resolve, reject)
 	}
@@ -150,7 +151,8 @@ func settle(ctx Ctx, h Host, p, v V, err error, resolve, reject func(V)) (V, err
 // must not see are returned.
 func (f *frame) driveAsync(ctx Ctx, h Host, v V, s signal, err error, resolve, reject func(V)) error {
 	for s == sigAwait && err == nil {
-		err = h.Await(ctx, v, func(ctx Ctx, v V, rejected bool) {
+		f.info.PC = f.pc - 1
+		err = h.Await(ctx, v, &f.info, func(ctx Ctx, v V, rejected bool) {
 			mode := ModeNext
 			if rejected {
 				mode = ModeThrow
@@ -181,7 +183,7 @@ func ResumeAsync(ctx Ctx, h Host, this V, name string, mode int32, v V) (V, erro
 	if g == nil || !g.async {
 		return settle(ctx, h, p, V{}, Throw(h, "TypeError", "%s method called on incompatible receiver %s", name, Describe(this)), resolve, reject)
 	}
-	g.queue = append(g.queue, genRequest{mode, v, resolve, reject})
+	g.queue = append(g.queue, genRequest{mode, v, resolve, reject, p.Obj.PromiseData})
 	return p, g.pump(ctx, h)
 }
 
@@ -215,7 +217,7 @@ func (g *Generator) pump(ctx Ctx, h Host) error {
 				}
 			default:
 				g.state = genAwaitReturn
-				err := h.Await(ctx, r.val, func(ctx Ctx, v V, rejected bool) {
+				err := h.Await(ctx, r.val, nil, func(ctx Ctx, v V, rejected bool) {
 					g.state = genDone
 					if rejected {
 						_ = g.fail(ctx, h, &JSException{Val: v})
@@ -234,6 +236,7 @@ func (g *Generator) pump(ctx Ctx, h Host) error {
 			continue
 		}
 		g.state = genRunning
+		g.f.info.Promise = r.p
 		v, s, err := g.f.resume(ctx, h, r.mode, r.val)
 		if err := g.drive(ctx, h, v, s, err); err != nil {
 			return err
@@ -244,7 +247,8 @@ func (g *Generator) pump(ctx Ctx, h Host) error {
 
 func (g *Generator) drive(ctx Ctx, h Host, v V, s signal, err error) error {
 	for s == sigAwait && err == nil {
-		err = h.Await(ctx, v, func(ctx Ctx, v V, rejected bool) {
+		g.f.info.PC = g.f.pc - 1
+		err = h.Await(ctx, v, &g.f.info, func(ctx Ctx, v V, rejected bool) {
 			mode := ModeNext
 			if rejected {
 				mode = ModeThrow
@@ -357,7 +361,7 @@ func AsyncFromSync(h Host, it, next V) V {
 				if done, err = iterDone(ctx, h, res); err == nil {
 					if v, err = GetV(ctx, h, res, "value"); err == nil {
 						closing = closing && !done
-						err = h.Await(ctx, v, func(ctx Ctx, v V, rejected bool) {
+						err = h.Await(ctx, v, nil, func(ctx Ctx, v V, rejected bool) {
 							if !rejected {
 								resolve(IterResult(h, v, done))
 								return

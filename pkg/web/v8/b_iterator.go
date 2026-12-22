@@ -2,6 +2,7 @@ package v8
 
 import (
 	"math"
+	"strings"
 
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
@@ -248,6 +249,79 @@ func (iso *Isolate) installIterators() {
 	visit("some", boolv(false), func(_, r V) (V, bool) { return boolv(true), r.Truthy() })
 	visit("every", boolv(true), func(_, r V) (V, bool) { return boolv(false), !r.Truthy() })
 	visit("find", V{}, func(v, r V) (V, bool) { return v, r.Truthy() })
+	// closing makes a call on this fail with err after closing it.
+	closing := func(ctx Ctx, this V, err error) (V, error) { return V{}, iso.closeWith(ctx, this, err) }
+	iso.method(ip, "join", 1, func(ctx Ctx, this V, a []V) (V, error) {
+		if err := object("join", this); err != nil {
+			return V{}, err
+		}
+		sep := ","
+		if s := arg(a, 0); s.Kind != kindUndef {
+			var err error
+			if sep, err = ignition.ToStr(ctx, iso, s); err != nil {
+				return closing(ctx, this, err)
+			}
+		}
+		next, err := ignition.GetV(ctx, iso, this, "next")
+		if err != nil {
+			return V{}, err
+		}
+		var parts []string
+		n, wide := 0, !value.IsASCII(sep)
+		for {
+			if err := iso.poll(ctx, len(parts)); err != nil {
+				return V{}, err
+			}
+			v, ok, err := ignition.IterNext(ctx, iso, this, next)
+			if err != nil {
+				return V{}, err
+			}
+			if !ok {
+				return joinParts(wide, strings.Join(parts, sep)), nil
+			}
+			s := ""
+			if !v.IsNullish() {
+				if s, err = ignition.ToStr(ctx, iso, v); err != nil {
+					return closing(ctx, this, err)
+				}
+			}
+			if n += len(s) + len(sep); n > maxStringLen {
+				return closing(ctx, this, iso.throw("RangeError", "Invalid string length"))
+			}
+			wide = wide || !value.IsASCII(s)
+			parts = append(parts, s)
+		}
+	})
+	iso.method(ip, "includes", 1, func(ctx Ctx, this V, a []V) (V, error) {
+		if err := object("includes", this); err != nil {
+			return V{}, err
+		}
+		skip := 0.0
+		if s := arg(a, 1); s.Kind != kindUndef {
+			if s.Kind != value.KindSmi && s.Kind != value.KindNumber || s.ToNumber() != s.ToNumber() || !math.IsInf(s.ToNumber(), 0) && s.ToNumber() != math.Trunc(s.ToNumber()) {
+				return closing(ctx, this, iso.typeError("%s is not an integral number", ignition.Describe2(s)))
+			}
+			if skip = s.ToNumber(); skip < 0 || skip > maxLen && !math.IsInf(skip, 1) {
+				return closing(ctx, this, iso.throw("RangeError", "%s must be positive", ignition.Describe2(s)))
+			}
+		}
+		next, err := ignition.GetV(ctx, iso, this, "next")
+		if err != nil {
+			return V{}, err
+		}
+		for i := 0; ; i++ {
+			if err := iso.poll(ctx, i); err != nil {
+				return V{}, err
+			}
+			v, ok, err := ignition.IterNext(ctx, iso, this, next)
+			if !ok || err != nil {
+				return boolv(false), err
+			}
+			if float64(i) >= skip && value.SameValueZero(v, arg(a, 0)) {
+				return boolv(true), ignition.IterClose(ctx, iso, this)
+			}
+		}
+	})
 	lazy("filter", func(this, next, fn V) (func(Ctx) (V, bool, error), func(Ctx) error) {
 		i := -1
 		return func(ctx Ctx) (V, bool, error) {
@@ -290,7 +364,7 @@ func (iso *Isolate) installIterators() {
 			if err != nil {
 				return V{}, iso.closeWith(ctx, this, err)
 			}
-			if n != n || math.Trunc(n) < 0 {
+			if n != n || math.Trunc(n) < 0 || n > maxLen && !math.IsInf(n, 1) {
 				return V{}, iso.closeWith(ctx, this, iso.throw("RangeError", "%s must be positive", ignition.Describe2(arg(a, 0))))
 			}
 			next, err := ignition.GetV(ctx, iso, this, "next")
@@ -476,7 +550,7 @@ func (iso *Isolate) installIterators() {
 			}
 			var r V
 			if r, err = iso.Call(ctx, m, this, []V{{}}); err == nil {
-				err = iso.Await(ctx, r, func(_ Ctx, v V, rejected bool) {
+				err = iso.Await(ctx, r, nil, func(_ Ctx, v V, rejected bool) {
 					if rejected {
 						reject(v)
 					} else {

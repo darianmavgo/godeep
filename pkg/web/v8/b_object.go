@@ -683,6 +683,16 @@ func (iso *Isolate) entry(ctx Ctx, e V) (k, v V, err error) {
 	return k, v, err
 }
 
+// typedName describes a value that is not a function as V8 does when no
+// source text names it: with its type.
+func typedName(v V) string {
+	switch v.Kind {
+	case value.KindString, value.KindSmi, value.KindNumber, value.KindBool, value.KindNull:
+		return v.Typeof() + " " + ignition.Describe(v)
+	}
+	return v.Typeof()
+}
+
 // invoke calls method name of v.
 func (iso *Isolate) invoke(ctx Ctx, v V, name string, a ...V) (V, error) {
 	f, err := ignition.GetV(ctx, iso, v, name)
@@ -690,7 +700,7 @@ func (iso *Isolate) invoke(ctx Ctx, v V, name string, a ...V) (V, error) {
 		return V{}, err
 	}
 	if !f.IsCallable() {
-		return V{}, iso.typeError("%s is not a function", ignition.Describe(f))
+		return V{}, iso.typeError("%s is not a function", typedName(f))
 	}
 	return iso.Call(ctx, f, v, a)
 }
@@ -764,16 +774,34 @@ func (iso *Isolate) installFunction() {
 		}
 	}
 
+	// activation finds the latest running call of fn.
+	activation := func(fn *value.Function) *ignition.CallInfo {
+		c := iso.top
+		for c != nil && c.Fn != fn {
+			c = c.Up
+		}
+		return c
+	}
 	for _, k := range []string{"arguments", "caller"} {
 		p.Define(k, V{Kind: value.KindAccessor, Acc: &value.Accessor{
 			Get: iso.fn("get "+k, 0, func(_ Ctx, this V, _ []V) (V, error) {
 				if this.Kind == value.KindFunction && this.Fn.Bytecode != nil && !this.Fn.Strict && !this.Fn.IsArrow && !this.Fn.IsMethod && !this.Fn.IsAsync && !this.Fn.IsGenerator {
-					return value.Null(), nil
+					c := activation(this.Fn)
+					if c == nil {
+						return value.Null(), nil
+					}
+					if k == "arguments" {
+						return ignition.CallArguments(iso, c), nil
+					}
+					if c = c.Up; c == nil || c.Fn.Bytecode == nil || c.Fn.Strict || c.Fn.Name == "<script>" {
+						return value.Null(), nil
+					}
+					return value.FromFunc(c.Fn), nil
 				}
 				return t.ThrowTypeError.Fn.Native(nil, V{}, nil)
 			}),
 			Set: iso.fn("set "+k, 1, func(_ Ctx, this V, _ []V) (V, error) {
-				if this.Kind == value.KindFunction && this.Fn.Bytecode != nil && !this.Fn.Strict {
+				if this.Kind == value.KindFunction && this.Fn.Bytecode != nil && !this.Fn.Strict && !this.Fn.IsArrow && !this.Fn.IsMethod && !this.Fn.IsAsync && !this.Fn.IsGenerator {
 					return V{}, nil
 				}
 				return t.ThrowTypeError.Fn.Native(nil, V{}, nil)
@@ -802,6 +830,9 @@ func (iso *Isolate) installFunction() {
 		}
 		b := &value.Bound{Target: this, This: arg(a, 0)}
 		if len(a) > 1 {
+			if len(a)-1 > 65525 {
+				return V{}, iso.throw("RangeError", "Too many arguments in function call (only 65525 allowed)")
+			}
 			b.Args = append(b.Args, a[1:]...)
 		}
 		f := &value.Function{Bound: b, Strict: true}

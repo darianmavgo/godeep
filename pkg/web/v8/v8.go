@@ -55,6 +55,8 @@ type Isolate struct {
 	waiters    []waiter
 	re         regExpState
 	draining   bool
+	jobBase    *ignition.CallInfo // top of the stack when the current job began
+	jobPromise *value.JSPromise   // settled by the current job, unless its function has one
 
 	cfg       TierConfig
 	top       *ignition.CallInfo
@@ -79,6 +81,7 @@ const (
 	maxDepth  = 7000
 	regBlock  = 1 << 14
 	maxFrames = 200
+	maxArgs   = 125000 // about as many as fit on V8's stack
 )
 
 // NewIsolate creates a fresh V8 Isolate with standard ECMAScript builtins registered.
@@ -278,6 +281,9 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 		return V{}, err
 	}
 	iso.ctx = ctx
+	if len(args) > maxArgs {
+		return V{}, iso.tooDeep()
+	}
 	switch callee.Kind {
 	case value.KindFunction:
 		fn := callee.Fn
@@ -383,6 +389,9 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 	if newTarget.Kind == value.KindUndefined {
 		newTarget = callee
 	}
+	if len(args) > maxArgs {
+		return V{}, iso.tooDeep()
+	}
 	if !callee.IsConstructor() {
 		return V{}, ignition.Throw(iso, "TypeError", "%s is not a constructor", ignition.Describe(callee))
 	}
@@ -444,6 +453,8 @@ type guards struct {
 	arrSlot, iterSlot   int
 	idxArr, idxObj      uint32
 	indexed             bool
+	noReturn            [3]uint32       // shapes seen without a "return"
+	index               map[uint32]bool // by shape: hasIndex
 }
 
 func slotOf(o *value.Object, key string, shape *uint32, slot *int) V {
@@ -462,22 +473,55 @@ func (iso *Isolate) PlainArrayIteration(a *value.Array) bool {
 		return false
 	}
 	g := &iso.guards
+	for i, p := range [...]*value.Object{iso.shapes.ArrayIterProto, iso.shapes.IterProto, iso.objProto} {
+		if p.Shape.ID != g.noReturn[i] {
+			if p.HasOwn("return") {
+				return false
+			}
+			g.noReturn[i] = p.Shape.ID
+		}
+	}
 	return slotOf(iso.arrProto, value.SymIterator.Key, &g.arrShape, &g.arrSlot).Fn == iso.arrayValues &&
 		slotOf(iso.shapes.ArrayIterProto, "next", &g.iterShape, &g.iterSlot).Fn == iso.arrayIterNext
 }
 
-// IndexedProtos reports whether the prototypes of arrays have elements.
-func (iso *Isolate) IndexedProtos() bool {
-	g := &iso.guards
-	if a, o := iso.arrProto.Shape.ID, iso.objProto.Shape.ID; a != g.idxArr || o != g.idxObj {
-		g.idxArr, g.idxObj, g.indexed = a, o, false
-		for _, p := range []*value.Object{iso.arrProto, iso.objProto} {
-			for _, k := range p.OwnKeys(true) {
-				if _, ok := value.ParseIndex(k); ok {
-					g.indexed = true
-				}
+// IndexedProtos reports whether p, the prototype of an array, or one of its
+// own prototypes, has or may have elements.
+func (iso *Isolate) IndexedProtos(p *value.Object) bool {
+	for ; p != nil; p = p.Proto {
+		if p == iso.arrProto && p.Proto == iso.objProto && iso.objProto.Proto == nil {
+			g := &iso.guards
+			if a, o := p.Shape.ID, iso.objProto.Shape.ID; a != g.idxArr || o != g.idxObj {
+				g.idxArr, g.idxObj, g.indexed = a, o, iso.hasIndex(p) || iso.hasIndex(iso.objProto)
+			}
+			return g.indexed
+		}
+		if p.Exotic {
+			if a := p.ArrOwner; a == nil || a.Slow || a.Len() > 0 {
+				return true
 			}
 		}
+		if iso.hasIndex(p) {
+			return true
+		}
 	}
-	return g.indexed
+	return false
+}
+
+// hasIndex reports whether o has a property whose name is an index.
+func (iso *Isolate) hasIndex(o *value.Object) bool {
+	if !o.Shape.MayHaveIndex() {
+		return false
+	}
+	g := &iso.guards
+	id := o.Shape.ID
+	v, ok := g.index[id]
+	if !ok {
+		v = o.Shape.HasIndex()
+		if g.index == nil || len(g.index) > 1000 {
+			g.index = map[uint32]bool{}
+		}
+		g.index[id] = v
+	}
+	return v
 }

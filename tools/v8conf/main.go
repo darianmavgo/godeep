@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"runtime/debug"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,8 @@ func main() {
 	out := flag.String("o", "", "write results as JSON")
 	base := flag.String("base", "", "compare with an earlier -o file")
 	worker := flag.Bool("worker", false, "internal: run tests named on stdin")
+	big := flag.Bool("big", false, "run tests that need more memory or time again, with V8's own limits")
+	heap := flag.Int("heap", 900, "internal: MB of heap a worker may use")
 	flag.Parse()
 
 	root, err := findV8(*src)
@@ -57,7 +60,7 @@ func main() {
 		os.Exit(1)
 	}
 	if *worker {
-		runWorker(root, *limit)
+		runWorker(root, *limit, *heap)
 		return
 	}
 	tests, err := listTests(root, strings.Split(*suites, ","), *run)
@@ -65,7 +68,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "v8conf:", err)
 		os.Exit(1)
 	}
-	results := runAll(root, tests, *workers, *limit)
+	results := runAll(root, tests, *workers, *limit, *heap)
+	if *big {
+		results = rerun(root, results, *workers)
+	}
 	report(results, *verbose)
 	if *base != "" {
 		if err := compare(*base, results); err != nil {
@@ -139,8 +145,41 @@ func listTests(root string, suites []string, run string) ([]string, error) {
 	return out, nil
 }
 
+// bigHeap is V8's own heap limit on a 64-bit machine, in MB.
+const bigHeap = 4096
+
+// rerun gives the tests that ran out of memory or time what V8 would give
+// them. Only two big ones run at once, so the machine keeps enough memory.
+func rerun(root string, results []result, workers int) []result {
+	var mem, slow []string
+	for _, r := range results {
+		switch {
+		case r.Status == "crash" && strings.Contains(r.Msg, "memory"):
+			mem = append(mem, r.Test)
+		case r.Status == "timeout":
+			slow = append(slow, r.Test)
+		}
+	}
+	var again [2][]result
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); again[0] = runAll(root, mem, 2, 20*time.Second, bigHeap) }()
+	go func() { defer wg.Done(); again[1] = runAll(root, slow, max(1, workers-4), 10*time.Second, 900) }()
+	wg.Wait()
+	byName := map[string]result{}
+	for _, r := range append(again[0], again[1]...) {
+		byName[r.Test] = r
+	}
+	for i, r := range results {
+		if n, ok := byName[r.Test]; ok {
+			results[i] = n
+		}
+	}
+	return results
+}
+
 // runAll hands tests to worker processes and collects one result each.
-func runAll(root string, tests []string, workers int, limit time.Duration) []result {
+func runAll(root string, tests []string, workers int, limit time.Duration, heap int) []result {
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "v8conf:", err)
@@ -156,7 +195,7 @@ func runAll(root string, tests []string, workers int, limit time.Duration) []res
 			var w *proc
 			for t := range jobs {
 				if w == nil {
-					if w, err = startWorker(exe, root, limit); err != nil {
+					if w, err = startWorker(exe, root, limit, heap); err != nil {
 						results <- result{Test: t, Status: "crash", Msg: err.Error()}
 						w = nil
 						continue
@@ -211,8 +250,8 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func startWorker(exe, root string, limit time.Duration) (*proc, error) {
-	cmd := exec.Command(exe, "-worker", "-v8", root, "-timeout", limit.String())
+func startWorker(exe, root string, limit time.Duration, heap int) (*proc, error) {
+	cmd := exec.Command(exe, "-worker", "-v8", root, "-timeout", limit.String(), "-heap", strconv.Itoa(heap))
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -267,19 +306,19 @@ func (w *proc) stop() {
 	_ = w.cmd.Wait()
 }
 
-func runWorker(root string, limit time.Duration) {
-	if err := limitMemory(1200 << 20); err != nil {
+func runWorker(root string, limit time.Duration, heap int) {
+	if err := limitMemory(uintptr(heap+heap/3) << 20); err != nil {
 		fmt.Fprintln(os.Stderr, "v8conf: memory limit:", err)
 		os.Exit(1)
 	}
-	debug.SetMemoryLimit(600 << 20)
+	debug.SetMemoryLimit(int64(heap) << 20 * 2 / 3)
 	debug.SetGCPercent(200)
 	harness, err := os.ReadFile(filepath.Join(root, "test", "mjsunit", "mjsunit.js"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	go watchMemory()
+	go watchMemory(uint64(heap) << 20)
 	// Optimizer status is the engine's own business: answer "a function, maybe
 	// deoptimized", the state V8's stress modes report, for which mjsunit.js skips
 	// its is-it-optimized assertions.
@@ -300,5 +339,5 @@ var (
 	marker    = regexp.MustCompile(`(?m)^// JS_BUNDLE_(SCRIPT|MODULE_ENTRYPOINT|MODULE)(?::(\S+))?.*$`)
 	imported  = regexp.MustCompile(`(modules|shadowrealm)-skip`) // by tests
 	native    = regexp.MustCompile(`%([A-Z_]\w*)\(`)
-	loads     = regexp.MustCompile(`d8\.file\.execute\(\s*['"]([^'"]+)['"]\s*\)`)
+	loads     = regexp.MustCompile(`(?:d8\.file\.execute|\bload)\(\s*['"]([^'"]+)['"]\s*\)`)
 )

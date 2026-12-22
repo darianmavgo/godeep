@@ -14,6 +14,7 @@ type callSite struct {
 	pc          int
 	this        V
 	ctor, async bool
+	index       int // of the promise in a combinator, or -1
 }
 
 // trace is a captured stack. The text is made when somebody asks for it.
@@ -43,8 +44,27 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 		c = c.Up
 	}
 	var l []callSite
+	p := iso.jobPromise
 	for ; c != nil && len(l) < limit; c = c.Up {
-		l = append(l, callSite{c.Fn, c.PC, c.This, c.Ctor, c.Async})
+		l = append(l, callSite{c.Fn, c.PC, c.This, c.Ctor, false, -1})
+		if c.Up == iso.jobBase && c.Promise != nil {
+			p = c.Promise
+		}
+	}
+	// Then come the functions that await the result of this job.
+	for n := 0; p != nil && len(l) < limit && n < 10000; n++ {
+		switch w := p.Waiter.(type) {
+		case *ignition.CallInfo:
+			l = append(l, callSite{w.Fn, w.PC, w.This, false, true, -1})
+			p = w.Promise
+		case promiseLink:
+			if w.fn != nil {
+				l = append(l, callSite{w.fn, 0, value.FromFunc(iso.promiseCtor), false, true, w.i})
+			}
+			p = w.next
+		default:
+			p = nil
+		}
 	}
 	return l
 }
@@ -141,6 +161,8 @@ func (iso *Isolate) siteString(s *callSite) string {
 	}
 	fn := s.name()
 	switch {
+	case s.index >= 0:
+		return fmt.Sprintf("async Promise.%s (index %d)", fn, s.index)
 	case s.async:
 		if fn == "" {
 			fn = "<anonymous>"
@@ -476,7 +498,12 @@ func (iso *Isolate) installCallSite() {
 	def("getScriptHash", func(*callSite) V { return str("") })
 	def("getEnclosingLineNumber", func(s *callSite) V { _, _, l, _ := s.position(); return intv(l) })
 	def("getEnclosingColumnNumber", func(s *callSite) V { _, _, _, c := s.position(); return intv(c) })
-	def("getPromiseIndex", func(*callSite) V { return value.Null() })
+	def("getPromiseIndex", func(s *callSite) V {
+		if s.index < 0 {
+			return value.Null()
+		}
+		return intv(s.index)
+	})
 	def("getFunction", func(s *callSite) V {
 		if s.fn.Strict {
 			return V{}
@@ -509,7 +536,7 @@ func (iso *Isolate) installCallSite() {
 	def("isConstructor", func(s *callSite) V { return boolv(s.ctor) })
 	def("isEval", func(s *callSite) V { b := s.ba(); return boolv(b != nil && b.IsEval) })
 	def("isNative", func(s *callSite) V { return boolv(s.ba() == nil) })
-	def("isPromiseAll", func(*callSite) V { return boolv(false) })
+	def("isPromiseAll", func(s *callSite) V { return boolv(s.index >= 0 && s.fn.Name == "all") })
 	def("isToplevel", func(s *callSite) V { return boolv(iso.toplevel(s)) })
 	def("toString", func(s *callSite) V { return str(iso.siteString(s)) })
 }

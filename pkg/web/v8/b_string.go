@@ -512,6 +512,9 @@ func (iso *Isolate) installString() {
 			if err != nil {
 				return V{}, err
 			}
+			if n <= s.StrLen() {
+				return s, nil
+			}
 			fill := " "
 			if x := arg(a, 1); x.Kind != kindUndef {
 				if fill, err = ignition.ToStr(ctx, iso, x); err != nil {

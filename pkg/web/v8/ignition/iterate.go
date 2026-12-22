@@ -187,6 +187,9 @@ func iteratorFrom(ctx Ctx, h Host, v, m V, name string) (it, next V, err error) 
 		return V{}, V{}, Throw(h, "TypeError", "Result of the %s method is not an object", name)
 	}
 	next, err = GetV(ctx, h, it, "next")
+	if next.Kind == value.KindSmi {
+		next = V{Kind: value.KindNumber, Num: float64(next.Int)} // a Smi marks a plain array
+	}
 	return it, next, err
 }
 

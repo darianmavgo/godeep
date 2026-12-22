@@ -25,6 +25,7 @@ type Symbol struct {
 	ID         uint64
 	Desc       string
 	NoDesc     bool   // Symbol() has description undefined
+	Brand      string // for a private method: what its receiver must be
 	Registered bool   // made by Symbol.for
 	Key        string // unique internal key: SymbolKeyPrefix + ID
 }
@@ -68,6 +69,8 @@ type PromiseReaction func(ctx context.Context, state PromiseState, result Value)
 
 // JSPromise is the internal backing store for an ECMAScript Promise.
 type JSPromise struct {
+	// Waiter says who waits for the promise, for stack traces.
+	Waiter    any
 	State     PromiseState
 	Result    Value
 	Reactions []PromiseReaction

@@ -24,6 +24,12 @@ type ModuleHost interface {
 	InitImportMeta(url string, meta *value.Object)
 }
 
+// Prefetcher is a ModuleHost that can start loading modules it will soon be
+// asked for, all at once.
+type Prefetcher interface {
+	PrefetchModules(ctx Ctx, urls []string)
+}
+
 type moduleStatus uint8
 
 const (
@@ -190,6 +196,15 @@ func (iso *Isolate) loadGraph(ctx Ctx, m *module) error {
 		todo = todo[:len(todo)-1]
 		if m.loaded {
 			continue
+		}
+		if h, ok := iso.ModuleHost.(Prefetcher); ok && len(m.prog.Module.Requests) > 1 {
+			var urls []string
+			for _, r := range m.prog.Module.Requests {
+				if u, err := iso.ModuleHost.ResolveModule(m.url, r.Specifier); err == nil && r.Type == "" && iso.modules[u] == nil {
+					urls = append(urls, u)
+				}
+			}
+			h.PrefetchModules(ctx, urls)
 		}
 		deps := make([]*module, len(m.prog.Module.Requests))
 		for i, r := range m.prog.Module.Requests {

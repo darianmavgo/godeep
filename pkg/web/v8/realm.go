@@ -136,7 +136,7 @@ func (iso *Isolate) speciesCtor(ctx Ctx, o V) (V, error) {
 
 func (iso *Isolate) callable(v V) error {
 	if !v.IsCallable() {
-		return iso.typeError("%s is not a function", ignition.Describe(v))
+		return iso.typeError("%s is not a function", typedName(v))
 	}
 	return nil
 }

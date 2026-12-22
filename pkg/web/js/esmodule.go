@@ -84,3 +84,10 @@ func (h moduleHost) CheckAttribute(key, value string) error {
 	}
 	return nil
 }
+
+// PrefetchModules implements v8.Prefetcher.
+func (h moduleHost) PrefetchModules(_ context.Context, urls []string) {
+	if h.r.ModulePrefetch != nil && len(urls) > 0 {
+		h.r.ModulePrefetch(urls)
+	}
+}

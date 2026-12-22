@@ -45,6 +45,7 @@ type Var struct {
 	Import   bool // stands for a variable of another module
 	Exported bool // by a module; V8 lets writing such a const fail before it checks for initialization
 	initSeq  int
+	exprs    bool // parameter with an initializer or computed key near it, so it can be used too early
 }
 
 // Lexical reports whether the variable has a temporal dead zone.
@@ -467,9 +468,13 @@ func (r *resolver) stmt(s Stmt) {
 					if r.s.Lookup(id.Name) != nil {
 						r.dup(id)
 					}
-					r.s.add(&Var{Name: id.Name, Kind: VarCatch})
+					r.s.add(&Var{Name: id.Name, Kind: VarCatch, exprs: hasExprs(s.Param), initSeq: 1 << 60})
 				})
 				r.initTarget(s.Param, false)
+				r.seq++
+				for _, v := range r.s.Vars {
+					v.initSeq = r.seq
+				}
 			}
 			r.block(s.Catch, s.Param != nil)
 			if s.Param != nil {
@@ -799,6 +804,7 @@ func (r *resolver) function(f *Func) {
 	}
 	if exprs {
 		for _, v := range f.Scope.Vars {
+			v.exprs = v.Kind == VarParam
 			v.initSeq = 1 << 60
 		}
 	}
@@ -955,7 +961,7 @@ func (r *resolver) finish() {
 		if s.HasEval {
 			for _, v := range s.Vars {
 				v.Captured = true
-				if v.Lexical() {
+				if v.Lexical() || v.exprs {
 					v.Hole = true
 				}
 			}
@@ -994,7 +1000,7 @@ func (r *resolver) resolveRef(f *ref) {
 			} else if v.Lexical() {
 				id.Check = v.Scope.Fn != fn || f.seq < v.initSeq || s.Kind == ScopeSwitch || v.Import
 			} else {
-				id.Check = v.Kind == VarParam && f.seq < v.initSeq
+				id.Check = v.exprs && f.seq < v.initSeq
 			}
 			v.Hole = v.Hole || id.Check
 			return

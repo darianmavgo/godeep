@@ -2,6 +2,7 @@ package v8
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/v8/ignition"
@@ -17,7 +18,7 @@ func (iso *Isolate) elem(ctx Ctx, o V, i int) (V, bool, error) {
 		if i < len(a.Elements) && a.Elements[i].Kind != value.KindHole {
 			return a.Elements[i], true, nil
 		}
-		if !a.Slow && a.Proto == iso.arrProto && !iso.IndexedProtos() {
+		if !a.Slow && !iso.IndexedProtos(a.Proto) {
 			return V{}, false, iso.poll(ctx, i)
 		}
 	} else if ta := o.Obj; ta != nil && ta.TypedArrayData != nil {
@@ -80,7 +81,7 @@ func dense(o V) ([]V, bool) {
 // packed reports whether all of o is in Elements and its holes, if any, read
 // as undefined, so that elements can be moved about.
 func (iso *Isolate) packed(o V) bool {
-	return o.Kind == value.KindArray && o.Arr.Plain() && len(o.Arr.Elements) > 0 && o.Arr.Extra == 0 && o.Arr.Proto == iso.arrProto && !iso.IndexedProtos()
+	return o.Kind == value.KindArray && o.Arr.Plain() && len(o.Arr.Elements) > 0 && o.Arr.Extra == 0 && !iso.IndexedProtos(o.Arr.Proto)
 }
 
 func (iso *Isolate) newArrayLen(n int) (V, error) {
@@ -360,7 +361,7 @@ func identity(o V) any {
 
 // present lists the elements below n of an array that is mostly holes.
 func (iso *Isolate) present(o V, n int) (l []int, sparse bool) {
-	if o.Kind != value.KindArray || o.Arr.Proto != iso.arrProto || iso.IndexedProtos() || n <= 2*len(o.Arr.Elements)+1000 {
+	if o.Kind != value.KindArray || o.Arr.Proto != iso.arrProto || iso.IndexedProtos(o.Arr.Proto) || n <= 2*len(o.Arr.Elements)+1000 {
 		return nil, false
 	}
 	if o.Arr.Slow {
@@ -383,6 +384,11 @@ func (iso *Isolate) present(o V, n int) (l []int, sparse bool) {
 }
 
 func (iso *Isolate) join(ctx Ctx, o V, n int, sep string, conv func(V) (string, error)) (V, error) {
+	return iso.joinWith(ctx, o, n, sep, false, conv)
+}
+
+// joinWith is join; every says that conv is wanted for strings as well.
+func (iso *Isolate) joinWith(ctx Ctx, o V, n int, sep string, every bool, conv func(V) (string, error)) (V, error) {
 	id := identity(o)
 	for _, x := range iso.joining {
 		if x == id {
@@ -419,7 +425,15 @@ func (iso *Isolate) join(ctx Ctx, o V, n int, sep string, conv func(V) (string, 
 		if k >= n || sparse && k >= len(present) {
 			break
 		}
-		v, _, err := iso.elem(ctx, o, i)
+		var v V
+		var err error
+		if o.Kind == value.KindObject && o.Obj.Exotic && o.Obj.TypedArrayData == nil {
+			if v, err = ignition.GetIdx(ctx, iso, o, i); err == nil {
+				err = iso.poll(ctx, i)
+			}
+		} else {
+			v, _, err = iso.elem(ctx, o, i)
+		}
 		if err != nil {
 			return V{}, err
 		}
@@ -427,6 +441,9 @@ func (iso *Isolate) join(ctx Ctx, o V, n int, sep string, conv func(V) (string, 
 		case value.KindUndefined, value.KindNull:
 			continue
 		case value.KindString:
+			if every {
+				break
+			}
 			b.WriteString(v.Str)
 			wide = wide || !v.StrASCII()
 			if b.Len() > 1<<29 {
@@ -993,7 +1010,7 @@ func (iso *Isolate) installArray() {
 		return v, iso.setLength(ctx, o, n-1)
 	})
 	def("push", 1, func(ctx Ctx, o V, n int, a []V) (V, error) {
-		if o.Kind == value.KindArray && o.Arr.Plain() && n == len(o.Arr.Elements) && !iso.IndexedProtos() {
+		if o.Kind == value.KindArray && o.Arr.Plain() && n == len(o.Arr.Elements) && !iso.IndexedProtos(o.Arr.Proto) {
 			o.Arr.Elements = append(o.Arr.Elements, a...)
 			return intv(n + len(a)), nil
 		}
@@ -1013,6 +1030,9 @@ func (iso *Isolate) installArray() {
 				l[i], l[j] = l[j], l[i]
 			}
 			return o, nil
+		}
+		if ta := o.Obj; ta != nil && ta.TypedArrayData != nil && n > ta.TypedArrayData.Len() {
+			return V{}, iso.typeError("Cannot delete property '%d' of %s", n-1, ignition.Describe(o))
 		}
 		for i := 0; i < n/2; i++ {
 			j := n - 1 - i
@@ -1230,7 +1250,7 @@ func (iso *Isolate) installArray() {
 		if n > maxSort {
 			return nil, iso.throw("RangeError", "Invalid array length")
 		}
-		if l, ok := dense(o); ok {
+		if l, ok := dense(o); ok && len(l) == n {
 			return append([]V(nil), l...), nil
 		}
 		l := make([]V, 0, min(n, 1<<16))
@@ -1247,11 +1267,21 @@ func (iso *Isolate) installArray() {
 		return l, nil
 	}
 	def("toReversed", 0, func(ctx Ctx, o V, n int, _ []V) (V, error) {
-		l, err := copyOf(ctx, o, n)
-		for i, j := 0, len(l)-1; i < j; i, j = i+1, j-1 {
-			l[i], l[j] = l[j], l[i]
+		if n > maxSort {
+			return V{}, iso.throw("RangeError", "Invalid array length")
 		}
-		return iso.array(l), err
+		l := make([]V, 0, min(n, 1<<16))
+		for i := n - 1; i >= 0; i-- {
+			v, err := ignition.GetIdx(ctx, iso, o, i)
+			if err == nil {
+				err = iso.poll(ctx, i)
+			}
+			if err != nil {
+				return V{}, err
+			}
+			l = append(l, v)
+		}
+		return iso.array(l), nil
 	})
 	iso.method(p, "toSorted", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		if err := iso.checkCompare(arg(a, 0)); err != nil {
@@ -1321,8 +1351,8 @@ func (iso *Isolate) installArray() {
 		if err != nil {
 			return V{}, err
 		}
-		return iso.join(ctx, o, n, ",", func(v V) (string, error) {
-			r, err := iso.invoke(ctx, v, "toLocaleString", a...)
+		return iso.joinWith(ctx, o, n, ",", true, func(v V) (string, error) {
+			r, err := iso.invoke(ctx, v, "toLocaleString", arg(a, 0), arg(a, 1))
 			if err != nil {
 				return "", err
 			}
@@ -1440,15 +1470,25 @@ func (iso *Isolate) newArrayIter(o V, kind iterKind) V {
 func (iso *Isolate) eachPresent(ctx Ctx, o V, from, to int, f func(i int, v V) error) error {
 	if to-from > 1<<17 && o.IsObject() && !(o.Kind == value.KindObject && o.Obj.Exotic) {
 		if o.Kind != value.KindArray || o.Arr.Slow || o.Arr.Extra > len(o.Arr.Elements) {
-			keys, err := ignition.OwnKeys(ctx, iso, o)
-			if err != nil {
-				return err
-			}
-			for _, k := range keys {
-				i, ok := parseIndex(k)
-				if !ok || i < from || i >= to {
-					continue
+			var at []int
+			seen := map[int]bool{}
+			for p := o; p.IsObject(); {
+				keys, err := ignition.OwnKeys(ctx, iso, p)
+				if err != nil {
+					return err
 				}
+				for _, k := range keys {
+					if i, ok := parseIndex(k); ok && i >= from && i < to && !seen[i] {
+						seen[i] = true
+						at = append(at, i)
+					}
+				}
+				if p, err = ignition.GetProto(ctx, iso, p); err != nil {
+					return err
+				}
+			}
+			slices.Sort(at)
+			for _, i := range at {
 				v, ok, err := iso.elem(ctx, o, i)
 				if err != nil {
 					return err

@@ -17,12 +17,12 @@ import (
 
 // watchMemory ends the worker when one test's heap runs away, before it can
 // slow the machine down. The parent records the test as a crash.
-func watchMemory() {
+func watchMemory(max uint64) {
 	var ms runtime.MemStats
 	for {
 		time.Sleep(100 * time.Millisecond)
 		runtime.ReadMemStats(&ms)
-		if ms.HeapAlloc > 900<<20 {
+		if ms.HeapAlloc > max {
 			fmt.Fprintf(os.Stderr, "out of memory: %d MB heap\n", ms.HeapAlloc>>20)
 			os.Exit(3)
 		}
@@ -35,6 +35,11 @@ func watchMemory() {
 const natives = `
 function __noop(x) { return undefined; }
 function __true() { return true; }
+function gc(o) { if (o && typeof o == "object" && o.execution === "async") return Promise.resolve(); }
+Object.defineProperty(globalThis, Symbol.toStringTag, {value: "global", configurable: true});
+for (let m of ["assert", "count", "countReset", "dir", "group", "groupEnd", "profile", "profileEnd", "time", "timeEnd", "timeLog", "timeStamp", "trace", "context"]) {
+  if (!console[m]) console[m] = {[m]() {}}[m];
+}
 `
 
 var nativeBodies = map[string]string{
@@ -80,7 +85,21 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		return r
 	}
 	src := string(b)
+	throws := false
 	for _, line := range strings.Split(src, "\n") {
+		if l, ok := strings.CutPrefix(line, "// Files:"); ok {
+			for _, f := range strings.Fields(l) {
+				h, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+				if err != nil {
+					r.Msg = err.Error()
+					return r
+				}
+				harness += "\n" + string(h)
+			}
+		}
+		if strings.HasPrefix(line, "// Flags:") && strings.Contains(line, "--throws") {
+			throws = true
+		}
 		if strings.HasPrefix(line, "// Flags:") {
 			if f := skipFlags.FindString(line); f != "" {
 				return result{Test: name, Status: "skip", Msg: f}
@@ -121,7 +140,37 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		}
 		return value.Undefined(), nil
 	})
-	iso.RegisterHostFunc("gc", none)
+	iso.RegisterHostFunc("load", func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		for _, a := range args {
+			p := a.ToString()
+			if strings.HasSuffix(p, "mjsunit.js") {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+			if err != nil {
+				return value.Undefined(), ignition.Throw(iso, "Error", "Error loading file: %s", p)
+			}
+			s, _ := expand(root, string(b), 3)
+			if _, err := iso.EvalNamed(ctx, s, fileURL(filepath.Join(root, filepath.FromSlash(p)))); err != nil {
+				return value.Undefined(), err
+			}
+		}
+		return value.Undefined(), nil
+	})
+	iso.RegisterHostFunc("printErr", none)
+	iso.RegisterHostFunc("version", func(context.Context, value.Value, []value.Value) (value.Value, error) {
+		return value.FromString("15.0"), nil
+	})
+	iso.RegisterHostFunc("readbuffer", func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 {
+			return value.Undefined(), ignition.Throw(iso, "Error", "Error loading file")
+		}
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(args[0].ToString())))
+		if err != nil {
+			return value.Undefined(), ignition.Throw(iso, "Error", "Error loading file")
+		}
+		return iso.NewArrayBuffer(b), nil
+	})
 	iso.RegisterHostFunc("setTimeout", func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) > 0 {
 			timers = append(timers, timer{fn: args[0]})
@@ -185,6 +234,14 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 			r.Msg = "the module never finished"
 			return r
 		}
+	}
+	if throws {
+		if err == nil {
+			r.Msg = "did not throw"
+		} else {
+			r.Status = "pass"
+		}
+		return r
 	}
 	if err != nil {
 		r.Msg = firstLines(describe(ctx, iso, err))
@@ -278,7 +335,7 @@ func describe(ctx context.Context, iso *v8.Isolate, err error) string {
 		return err.Error()
 	}
 	iso.SetGlobal("__exc", je.Val)
-	v, err2 := iso.Eval(ctx, `(function(e){ try { return (typeof e == "object" && e !== null && e.constructor ? e.constructor.name + ": " + e.message : "threw " + String(e)) + "" } catch (_) { return "unprintable exception" } })(__exc)`)
+	v, err2 := iso.Eval(ctx, `(function(e){ function where(e) { Error.prepareStackTrace = undefined; let m = /(?:Error|\n).*mjsunit\/(?!mjsunit\.js)([\w\/.-]+:\d+)/.exec(String(e.stack)); return m ? " @" + m[1].replace(/.*:/, "") : "" } try { return (typeof e == "object" && e !== null && e.constructor ? e.constructor.name + ": " + e.message + where(e) : "threw " + String(e)) + "" } catch (_) { return "unprintable exception" } })(__exc)`)
 	if err2 != nil || v.Kind != value.KindString {
 		return err.Error()
 	}
@@ -288,16 +345,15 @@ func describe(ctx context.Context, iso *v8.Isolate, err error) string {
 // expand inlines d8.file.execute and rewrites %Natives; it returns the name
 // of a native it has no meaning for.
 func expand(root, src string, depth int) (string, string) {
-	src = loads.ReplaceAllStringFunc(src, func(m string) string {
-		p := loads.FindStringSubmatch(m)[1]
-		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
-		if err != nil || depth > 3 || strings.HasSuffix(p, "mjsunit.js") {
-			return ""
-		}
-		inner, _ := expand(root, string(b), depth+1)
-		return inner
-	})
+	src = strings.ReplaceAll(src, "d8.file.execute(", "load(")
 	missing := ""
+	for _, m := range loads.FindAllStringSubmatch(src, -1) {
+		if b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(m[1]))); err == nil && depth < 3 && !strings.HasSuffix(m[1], "mjsunit.js") {
+			if _, miss := expand(root, string(b), depth+1); miss != "" {
+				missing = miss
+			}
+		}
+	}
 	src = native.ReplaceAllStringFunc(src, func(m string) string {
 		n := m[1 : len(m)-1]
 		if b, ok := nativeBodies[n]; ok {

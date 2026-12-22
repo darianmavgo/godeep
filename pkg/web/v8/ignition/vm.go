@@ -30,7 +30,8 @@ type Host interface {
 	NewRegExp(pattern, flags string) (V, error)
 	NewPendingPromise() (V, func(V), func(V))
 	// Await calls done in a microtask once v has settled.
-	Await(ctx context.Context, v V, done func(ctx context.Context, v V, rejected bool)) error
+	// waiter, if not nil, is the entry of the function that awaits.
+	Await(ctx context.Context, v V, waiter *CallInfo, done func(ctx context.Context, v V, rejected bool)) error
 	// Import is import(spec, options) in code from src, ImportMeta its import.meta.
 	Import(ctx context.Context, spec, options V, deferred bool, src *Source) (V, error)
 	ImportMeta(src *Source) V
@@ -40,9 +41,9 @@ type Host interface {
 	EvalFn() *value.Function
 	// OrdinaryHasInstance is the original Function.prototype[Symbol.hasInstance].
 	OrdinaryHasInstance() *value.Function
-	// IndexedProtos reports whether Array.prototype or Object.prototype has
-	// elements, so that writing past the end of an array must look there.
-	IndexedProtos() bool
+	// IndexedProtos reports whether p, an array's prototype, or one of its
+	// prototypes may have elements.
+	IndexedProtos(p *value.Object) bool
 	// PlainArrayIteration reports whether iterating a calls nothing but the
 	// original Array iterator.
 	PlainArrayIteration(a *value.Array) bool
@@ -72,13 +73,15 @@ type Host interface {
 
 // CallInfo is one entry of the call stack.
 type CallInfo struct {
-	Fn    *value.Function
-	PC    int
-	Ctor  bool
-	Async bool
-	This  V
-	Up    *CallInfo
-	Depth int
+	Fn   *value.Function
+	PC   int
+	Ctor bool
+	This V
+	Args []V // as passed; the caller's registers
+	Up   *CallInfo
+	// Promise is what a running async function settles.
+	Promise *value.JSPromise
+	Depth   int
 }
 
 // FrameState holds an Ignition register frame for deoptimization resumption
@@ -158,7 +161,7 @@ func Run(ctx Ctx, h Host, fn *value.Function, this V, args []V) (V, error) {
 func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTarget V) (V, error) {
 	ba := Prepare(fn)
 	f := &frame{ba: ba, env: fn.ClosureEnv, args: args, newTarget: newTarget}
-	f.info.Fn, f.info.This, f.info.Ctor = fn, this, newTarget.Kind != value.KindUndefined
+	f.info.Fn, f.info.This, f.info.Ctor, f.info.Args = fn, this, newTarget.Kind != value.KindUndefined, args
 	keep := ba.IsAsync || ba.IsGenerator
 	if keep {
 		f.regs = make([]V, ba.NumRegs)
@@ -169,6 +172,7 @@ func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTar
 	SetArgs(h, ba, f.regs, args)
 	if keep {
 		f.args = append([]V(nil), args...)
+		f.info.Args = f.args
 		if !ba.IsGenerator {
 			return startAsync(ctx, h, f)
 		}
@@ -594,7 +598,14 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			}
 			acc = value.FromBool(acc.Object(h.Shapes()).HasOwn(regs[ins.A].Sym.Key))
 		case OpNewPrivateName:
-			acc = value.FromSymbol(h.Shapes().NewPrivateKey(ba.Names[ins.A]))
+			s := h.Shapes().NewPrivateKey(ba.Names[ins.A])
+			switch ins.B {
+			case 1:
+				s.Brand = "an instance of class " + ba.Names[ins.C]
+			case 2:
+				s.Brand = "class " + ba.Names[ins.C]
+			}
+			acc = value.FromSymbol(s)
 		case OpDefineField:
 			err = defineField(ctx, h, f.info.This, regs[ins.A], acc, ins.B == 1)
 		case OpDefinePrivateMethod:
@@ -652,17 +663,21 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpAutoAccessor:
 			err = autoAccessor(ctx, h, regs[ins.A], regs[ins.B], regs[ins.C].Sym)
 		case OpDefaultCtor:
-			if acc, err = superConstruct(ctx, h, f.info.Fn, f.args, f.newTarget); err == nil {
-				err = InitFields(ctx, h, f.info.Fn, acc)
+			if acc, err = GetProto(ctx, h, value.FromFunc(f.info.Fn)); err == nil {
+				if acc, err = superConstruct(ctx, h, acc, f.info.Fn, f.args, f.newTarget); err == nil {
+					err = InitFields(ctx, h, f.info.Fn, acc)
+				}
 			}
 		case OpSuperCall:
-			args := regs[ins.A+2:]
+			args := regs[ins.A+3:]
 			if ins.B < 0 {
 				args = args[0].Arr.Elements
 			} else {
 				args = args[:ins.B]
 			}
-			acc, err = superConstruct(ctx, h, regs[ins.A].Fn, args, regs[ins.A+1])
+			acc, err = superConstruct(ctx, h, regs[ins.A+1], regs[ins.A].Fn, args, regs[ins.A+2])
+		case OpGetSuperCtor:
+			acc, err = GetProto(ctx, h, acc)
 		case OpInitFields:
 			if ins.C == 1 {
 				err = InitFields(ctx, h, regs[ins.A].Fn, acc)
@@ -785,7 +800,12 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			acc, err = h.Call(ctx, fn, this, args.Arr.Elements)
 		case OpCallEval:
 			fn := regs[ins.A]
-			args := regs[ins.B : ins.B+ins.C]
+			var args []V
+			if ins.C < 0 {
+				args = regs[ins.B].Arr.Elements
+			} else {
+				args = regs[ins.B : ins.B+ins.C]
+			}
 			if fn.Kind == value.KindFunction && fn.Fn == h.EvalFn() {
 				if acc = (V{}); len(args) > 0 {
 					acc, err = h.DirectEval(ctx, args[0], f.env, ba.Evals[ins.FBSlot].Options)
@@ -796,7 +816,11 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 				err = f.notCallable(h, fn)
 				continue
 			}
-			acc, err = h.Call(ctx, fn, V{}, args)
+			var this V
+			if r := ba.Evals[ins.FBSlot].Recv; r >= 0 {
+				this = regs[r]
+			}
+			acc, err = h.Call(ctx, fn, this, args)
 		case OpConstruct, OpConstructSpread:
 			fn := regs[ins.A]
 			var args []V
@@ -1060,6 +1084,13 @@ func (f *frame) arguments(h Host, mode int32) V {
 	return value.FromObject(o)
 }
 
+// CallArguments makes an arguments object for a call that is running.
+func CallArguments(h Host, c *CallInfo) V {
+	f := &frame{args: c.Args}
+	f.info.Fn = c.Fn
+	return f.arguments(h, 0)
+}
+
 func templateObject(h Host, t *Template) V {
 	if t.obj == nil {
 		raw := make([]V, len(t.Raw))
@@ -1155,12 +1186,17 @@ func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.Prope
 		return nil
 	}
 	g := h.Global().Self()
-	if strict {
-		ok, err := Has(ctx, h, g, name)
-		if err != nil {
-			return err
+	if strict && !h.Global().HasOwn(name) {
+		// V8 does not let strict code add a global either if an object that
+		// the global inherits from has it, unless that has a say in it.
+		plain := true
+		for p := h.Global().Proto; p != nil; p = p.Proto {
+			if d := p.GetOwnDescriptor(name); d != nil || p.Exotic {
+				plain = d != nil && d.Get.Kind == value.KindUndefined && d.Set.Kind == value.KindUndefined && d.Writable
+				break
+			}
 		}
-		if !ok {
+		if plain {
 			return Throw(h, "ReferenceError", "%s is not defined", name)
 		}
 	}
@@ -1729,11 +1765,8 @@ func (f *frame) createClass(ctx Ctx, h Host, fn *value.Function, super V) (ctor,
 	return value.FromFunc(fn), po, nil
 }
 
-func superConstruct(ctx Ctx, h Host, self *value.Function, args []V, newTarget V) (V, error) {
-	parent, err := GetProto(ctx, h, value.FromFunc(self))
-	if err != nil {
-		return V{}, err
-	}
+// superConstruct calls parent for super() in self.
+func superConstruct(ctx Ctx, h Host, parent V, self *value.Function, args []V, newTarget V) (V, error) {
 	if !parent.IsConstructor() {
 		name := "anonymous class"
 		if self.Name != "" {
@@ -1801,6 +1834,9 @@ func getPrivate(ctx Ctx, h Host, v V, name *value.Symbol) (V, error) {
 			return x, nil
 		}
 	}
+	if name.Brand != "" {
+		return V{}, Throw(h, "TypeError", "Receiver must be %s", name.Brand)
+	}
 	return V{}, Throw(h, "TypeError", "Cannot read private member %s from an object whose class did not declare it", name.Desc)
 }
 
@@ -1824,6 +1860,9 @@ func setPrivate(ctx Ctx, h Host, v V, name *value.Symbol, x V) error {
 			return nil
 		}
 	}
+	if name.Brand != "" {
+		return Throw(h, "TypeError", "Receiver must be %s", name.Brand)
+	}
 	return Throw(h, "TypeError", "Cannot write private member %s to an object whose class did not declare it", name.Desc)
 }
 
@@ -1833,6 +1872,11 @@ func defineField(ctx Ctx, h Host, this, key, v V, private bool) error {
 		if o.HasOwn(key.Sym.Key) {
 			return Throw(h, "TypeError", "Cannot initialize %s twice on the same object", key.Sym.Desc)
 		}
+		if ok, err := IsExtensible(ctx, h, this); err != nil {
+			return err
+		} else if !ok {
+			return Throw(h, "TypeError", "Cannot define property %s, object is not extensible", key.Sym.Desc)
+		}
 		o.Define(key.Sym.Key, v, value.Writable)
 		return nil
 	}
@@ -1840,7 +1884,14 @@ func defineField(ctx Ctx, h Host, this, key, v V, private bool) error {
 	if err != nil {
 		return err
 	}
-	return CreateData(ctx, h, this, k, v)
+	ok, err := DefineOwn(ctx, h, this, k, *data(v, value.DefaultFlags))
+	if err == nil && !ok {
+		err = Throw(h, "TypeError", "Cannot redefine property: %s", KeyName(h, k))
+		if d, _ := GetOwn(ctx, h, this, k); d == nil {
+			err = Throw(h, "TypeError", "Cannot define property %s, object is not extensible", KeyName(h, k))
+		}
+	}
+	return err
 }
 
 func definePrivateMethod(h Host, home *value.Object, this V, name *value.Symbol, fn V, kind int32) error {

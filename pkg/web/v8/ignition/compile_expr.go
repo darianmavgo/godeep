@@ -464,7 +464,11 @@ func (c *compiler) callExpr(e *ast.CallExpr) {
 	if hasSpread(e.Args) {
 		c.array(e.Args)
 		a := c.star()
-		if recv >= 0 {
+		if e.Eval {
+			c.ba.Evals = append(c.ba.Evals, EvalSite{c.evalOptions(e.EvalScope), recv})
+			i := c.emit(OpCallEval, fn, a, -1)
+			c.ba.Code[i].FBSlot = int32(len(c.ba.Evals) - 1)
+		} else if recv >= 0 {
 			c.emitFB(OpCallPropertySpread, recv, fn, a, &c.ba.NumCallFB)
 		} else {
 			c.emitFB(OpCallAnyReceiverSpread, fn, a, 0, &c.ba.NumCallFB)
@@ -472,7 +476,7 @@ func (c *compiler) callExpr(e *ast.CallExpr) {
 	} else {
 		c.args(e.Args)
 		if e.Eval {
-			c.ba.Evals = append(c.ba.Evals, EvalSite{c.evalOptions(e.EvalScope)})
+			c.ba.Evals = append(c.ba.Evals, EvalSite{c.evalOptions(e.EvalScope), recv})
 			i := c.emit(OpCallEval, fn, fn+1, int32(len(e.Args)))
 			c.ba.Code[i].FBSlot = int32(len(c.ba.Evals) - 1)
 		} else {
@@ -505,6 +509,8 @@ func (c *compiler) evalOptions(s *ast.Scope) ast.Options {
 func (c *compiler) superCall(e *ast.CallExpr, s *ast.SuperExpr) {
 	c.load(s.Self)
 	f := c.star()
+	c.emit(OpGetSuperCtor, 0, 0, 0) // before the arguments are evaluated
+	c.star()
 	c.load(s.NewTarget)
 	c.star()
 	if hasSpread(e.Args) {
@@ -903,8 +909,21 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		super = c.star()
 	}
 	c.enter(e.PrivScope, nil)
+	brand := name
+	if brand == "" {
+		brand = "anonymous"
+	}
 	for _, v := range e.Private {
-		c.emit(OpNewPrivateName, c.name(v.Name), 0, 0)
+		// B: 1 for a method or accessor, 2 if it is static.
+		how := int32(0)
+		for _, x := range e.Members {
+			if x.Key.Private != nil && x.Key.Private.Var == v && x.Kind != "field" && x.Kind != "accessor" {
+				if how = 1; x.Static {
+					how = 2
+				}
+			}
+		}
+		c.emit(OpNewPrivateName, c.name(v.Name), how, c.name(brand))
 		c.initVar(v)
 	}
 	ctor := c.regs(2)

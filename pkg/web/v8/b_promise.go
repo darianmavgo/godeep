@@ -48,8 +48,27 @@ func (iso *Isolate) DrainMicrotasks(ctx context.Context) error {
 
 func (iso *Isolate) runJob(ctx Ctx, job func(Ctx)) (err error) {
 	defer iso.contain(iso.depth, &err)
+	base := iso.jobBase
+	iso.jobBase = iso.top
 	job(ctx)
+	iso.jobBase, iso.jobPromise = base, nil
 	return nil
+}
+
+// promiseLink is the Waiter of a promise whose result goes to another one,
+// for a combinator as element i.
+type promiseLink struct {
+	next *value.JSPromise
+	fn   *value.Function // Promise.all and the like, or nil
+	i    int
+}
+
+// waits records who waits for p, which is only known if there is just one.
+func waits(p *value.JSPromise, w any) {
+	if len(p.Reactions) > 1 {
+		w = nil
+	}
+	p.Waiter = w
 }
 
 func (iso *Isolate) newPromise() *value.Object {
@@ -125,6 +144,7 @@ func (iso *Isolate) resolvers(o *value.Object) (resolve, reject func(ctx Ctx, v 
 							res(ctx, x)
 						}
 					})
+					waits(v.Obj.PromiseData, promiseLink{next: p})
 					return
 				}
 			}
@@ -198,12 +218,15 @@ func (iso *Isolate) AttachPromiseHandlers(p V, onFulfilled, onRejected value.Nat
 }
 
 // Await calls done when v, made a promise if it is not one, has settled.
-func (iso *Isolate) Await(ctx Ctx, v V, done func(ctx Ctx, v V, rejected bool)) error {
+func (iso *Isolate) Await(ctx Ctx, v V, waiter *ignition.CallInfo, done func(ctx Ctx, v V, rejected bool)) error {
 	p, err := iso.promiseResolve(ctx, value.FromFunc(iso.promiseCtor), v)
 	if err != nil {
 		return err
 	}
 	iso.react(p.Obj.PromiseData, func(ctx Ctx, s value.PromiseState, v V) { done(ctx, v, s == value.PromiseRejected) })
+	if waiter != nil {
+		waits(p.Obj.PromiseData, waiter)
+	}
 	return nil
 }
 
@@ -235,6 +258,7 @@ type capability struct {
 	promise         V
 	resolve, reject func(ctx Ctx, v V) error
 	resV, rejV      V
+	ret             V // what the last call of resolve or reject returned
 }
 
 func (iso *Isolate) newCapability(ctx Ctx, c V) (*capability, error) {
@@ -266,8 +290,8 @@ func (iso *Isolate) newCapability(ctx Ctx, c V) (*capability, error) {
 		return nil, iso.typeError("Promise resolve or reject function is not callable")
 	}
 	cp.promise = p
-	cp.resolve = func(ctx Ctx, v V) error { _, err := iso.Call(ctx, cp.resV, V{}, []V{v}); return err }
-	cp.reject = func(ctx Ctx, v V) error { _, err := iso.Call(ctx, cp.rejV, V{}, []V{v}); return err }
+	cp.resolve = func(ctx Ctx, v V) (err error) { cp.ret, err = iso.Call(ctx, cp.resV, V{}, []V{v}); return err }
+	cp.reject = func(ctx Ctx, v V) (err error) { cp.ret, err = iso.Call(ctx, cp.rejV, V{}, []V{v}); return err }
 	return cp, nil
 }
 
@@ -281,6 +305,11 @@ func (iso *Isolate) fns(cp *capability) (V, V) {
 
 // then implements PerformPromiseThen; cp may be nil.
 func (iso *Isolate) then(p *value.JSPromise, onF, onR V, cp *capability) {
+	var next *value.JSPromise
+	if cp != nil && iso.isPromise(cp.promise) {
+		next = cp.promise.Obj.PromiseData
+		defer func() { waits(p, promiseLink{next: next}) }()
+	}
 	iso.react(p, func(ctx Ctx, s value.PromiseState, v V) {
 		h := onF
 		if s == value.PromiseRejected {
@@ -296,6 +325,7 @@ func (iso *Isolate) then(p *value.JSPromise, onF, onR V, cp *capability) {
 			}
 			return
 		}
+		iso.jobPromise = next
 		r, err := iso.Call(ctx, h, V{}, []V{v})
 		if cp == nil {
 			return
@@ -340,7 +370,8 @@ func (iso *Isolate) installPromise() {
 	c := f.Own(iso.shapes)
 	// all is the common part of all, allSettled, any and race.
 	all := func(name string, each func(ctx Ctx, cp *capability, i int, vals *[]V, left *int) (V, V), finish func(cp *capability, vals []V) (V, bool)) {
-		iso.method(c, name, 1, func(ctx Ctx, this V, a []V) (V, error) {
+		var self V
+		self = iso.method(c, name, 1, func(ctx Ctx, this V, a []V) (V, error) {
 			if !this.IsObject() {
 				return V{}, iso.typeError("Promise.%s called on non-object", name)
 			}
@@ -381,6 +412,9 @@ func (iso *Isolate) installPromise() {
 				left++
 				x, y := each(ctx, cp, i, &vals, &left)
 				_, err = iso.invoke(ctx, np, "then", x, y)
+				if iso.isPromise(np) && iso.isPromise(cp.promise) {
+					waits(np.Obj.PromiseData, promiseLink{cp.promise.Obj.PromiseData, self.Fn, i})
+				}
 				return err
 			})
 			if err != nil {
@@ -405,7 +439,8 @@ func (iso *Isolate) installPromise() {
 			*called = true
 			(*vals)[i] = wrap(arg(a, 0))
 			if *left--; *left == 0 {
-				return V{}, finish(ctx, *vals)
+				err := finish(ctx, *vals)
+				return cp.ret, err
 			}
 			return V{}, nil
 		})
@@ -451,7 +486,10 @@ func (iso *Isolate) installPromise() {
 		})
 	}
 	static("reject", 1, func(ctx Ctx, _ V, a []V, cp *capability) error { return cp.reject(ctx, arg(a, 0)) })
-	static("try", 1, func(ctx Ctx, _ V, a []V, cp *capability) error {
+	iso.method(c, "try", 1, func(ctx Ctx, this V, a []V) (V, error) {
+		if !this.IsObject() {
+			return V{}, iso.typeError("PromiseResolve called on non-object")
+		}
 		var rest []V
 		if len(a) > 1 {
 			rest = a[1:]
@@ -460,11 +498,15 @@ func (iso *Isolate) installPromise() {
 		if err != nil {
 			e, ok := ignition.ToException(ctx, iso, err)
 			if !ok {
-				return err
+				return V{}, err
 			}
-			return cp.reject(ctx, e)
+			cp, err := iso.newCapability(ctx, this)
+			if err != nil {
+				return V{}, err
+			}
+			return cp.promise, cp.reject(ctx, e)
 		}
-		return cp.resolve(ctx, v)
+		return iso.promiseResolve(ctx, this, v)
 	})
 	iso.intr["PromiseResolve"] = iso.method(c, "resolve", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		if !this.IsObject() {

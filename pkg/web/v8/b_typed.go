@@ -1647,3 +1647,6 @@ func fromBits(ta *value.JSTypedArray, u uint64) V {
 	}
 	return value.Smi(int32(u))
 }
+
+// NewArrayBuffer returns an ArrayBuffer over data.
+func (iso *Isolate) NewArrayBuffer(data []byte) V { return value.FromObject(iso.newBuffer(data)) }

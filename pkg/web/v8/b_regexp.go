@@ -750,6 +750,9 @@ func (iso *Isolate) installRegExp() {
 					if groups.Kind != kindUndef {
 						args = append(args, groups)
 					}
+					if len(args) > 65525 {
+						return iso.throw("RangeError", "Too many arguments in function call (only 65525 allowed)")
+					}
 					v, err := iso.Call(ctx, rep, V{}, args)
 					if err == nil {
 						t, err = ignition.ToStr(ctx, iso, v)
@@ -866,6 +869,9 @@ func (iso *Isolate) installRegExp() {
 				args := append(append([]V(nil), caps...), intv(pos), s)
 				if groups.Kind != kindUndef {
 					args = append(args, groups)
+				}
+				if len(args) > 65525 {
+					return V{}, iso.throw("RangeError", "Too many arguments in function call (only 65525 allowed)")
 				}
 				v, err := iso.Call(ctx, rep, V{}, args)
 				if err != nil {

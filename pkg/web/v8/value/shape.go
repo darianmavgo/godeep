@@ -573,3 +573,21 @@ func (o *Object) Integrity() (sealed, frozen bool) {
 	}
 	return sealed, frozen
 }
+
+// HasIndex reports whether a property's name is an array index.
+func (s *Shape) HasIndex() bool {
+	if !s.indexKeys {
+		return false
+	}
+	for i := range s.entries {
+		if e := &s.entries[i]; e.flags&deletedProp == 0 {
+			if _, ok := ParseIndex(e.key); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// MayHaveIndex is a quick test: without it, HasIndex is false.
+func (s *Shape) MayHaveIndex() bool { return s.indexKeys }

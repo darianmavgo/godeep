@@ -183,6 +183,7 @@ type Page struct {
 	darkModeSet         bool
 	esmLoaded           map[string]bool
 	esmImporter         map[string]string
+	esmPrefetch         map[string]*scriptFetch // by URL
 	importMap           map[string]string
 	parentPostMessage   func(dataJSON, targetOrigin string)
 	iframeDepth         int

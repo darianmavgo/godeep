@@ -284,7 +284,7 @@ func (iso *Isolate) installCollections() {
 		return x.Truthy(), err
 	}
 	// keys walks the other set's keys; f returning false closes it early.
-	keys := func(ctx Ctx, r setRecord, f func(v V) bool) error {
+	keysFrom := func(ctx Ctx, r setRecord, start func(), f func(v V) bool) error {
 		it, err := iso.Call(ctx, r.keys, r.obj, nil)
 		if err != nil {
 			return err
@@ -296,6 +296,9 @@ func (iso *Isolate) installCollections() {
 		if err != nil {
 			return err
 		}
+		if start != nil {
+			start()
+		}
 		for {
 			v, ok, err := ignition.IterNext(ctx, iso, it, next)
 			if !ok || err != nil {
@@ -306,6 +309,7 @@ func (iso *Isolate) installCollections() {
 			}
 		}
 	}
+	keys := func(ctx Ctx, r setRecord, f func(v V) bool) error { return keysFrom(ctx, r, nil, f) }
 	setOp := func(name string, f func(ctx Ctx, m *value.JSMap, r setRecord) (V, error)) {
 		def(sp, thisSet, name, 1, func(ctx Ctx, m *value.JSMap, _ V, a []V) (V, error) {
 			r, err := iso.setRecord(ctx, arg(a, 0))
@@ -364,7 +368,7 @@ func (iso *Isolate) installCollections() {
 	setOp("difference", func(ctx Ctx, m *value.JSMap, r setRecord) (V, error) {
 		out := clone(m)
 		if float64(m.Len()) <= r.size {
-			return newSet(out), each(ctx, m, r, func(v V, in bool) bool {
+			return newSet(out), each(ctx, clone(m), r, func(v V, in bool) bool {
 				if in {
 					out.Delete(v)
 				}
@@ -374,8 +378,8 @@ func (iso *Isolate) installCollections() {
 		return newSet(out), keys(ctx, r, func(v V) bool { out.Delete(v); return true })
 	})
 	setOp("symmetricDifference", func(ctx Ctx, m *value.JSMap, r setRecord) (V, error) {
-		out := clone(m)
-		return newSet(out), keys(ctx, r, func(v V) bool {
+		var out *value.JSMap
+		err := keysFrom(ctx, r, func() { out = clone(m) }, func(v V) bool {
 			if m.Has(v) {
 				out.Delete(v)
 			} else {
@@ -383,6 +387,7 @@ func (iso *Isolate) installCollections() {
 			}
 			return true
 		})
+		return newSet(out), err
 	})
 	setOp("isSubsetOf", func(ctx Ctx, m *value.JSMap, r setRecord) (V, error) {
 		if float64(m.Len()) > r.size {

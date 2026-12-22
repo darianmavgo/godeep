@@ -1774,7 +1774,7 @@ func SetKeyed(ctx Ctx, h Host, obj, key, val V, strict bool) error {
 				a.Elements[i] = val
 				return nil
 			}
-			if a.Plain() && !h.IndexedProtos() {
+			if a.Plain() && !h.IndexedProtos(a.Proto) {
 				a.SetIndex(i, val)
 				return nil
 			}

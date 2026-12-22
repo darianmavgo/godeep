@@ -78,6 +78,8 @@ type Runtime struct {
 	modNormalize func(baseName, moduleName string) (string, error)
 	// DocumentURL is import.meta.url of inline modules.
 	DocumentURL string
+	// ModulePrefetch, if set, starts fetching modules that will be loaded next.
+	ModulePrefetch func(urls []string)
 
 	inOrder []*orderedTask // HTML "scripts that execute in order as soon as possible"
 }

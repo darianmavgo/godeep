@@ -35,6 +35,7 @@ const (
 	aEnd
 	aLineBegin
 	aLineEnd
+	aLastEnd // \Z: the end, or before a line terminator that ends the input
 	aWord
 	aNotWord
 )
@@ -636,6 +637,15 @@ func (p *parser) atomEscape() (n *node, quant bool) {
 		n = &node{kind: nAssert, assert: aWord, fold: p.mods.i && p.uni}
 		if c == 'B' {
 			n.assert = aNotWord
+		}
+		return n, false
+	case p.uni && (c == 'A' || c == 'z' || c == 'Z'):
+		p.i++
+		n = &node{kind: nAssert, assert: aBegin}
+		if c == 'z' {
+			n.assert = aEnd
+		} else if c == 'Z' {
+			n.assert = aLastEnd
 		}
 		return n, false
 	case c >= '1' && c <= '9':

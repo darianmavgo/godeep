@@ -426,6 +426,9 @@ func assert[T byte | uint16](i *inst, in []T, pos int) bool {
 		return pos == 0 || lineEnd(rune(in[pos-1]))
 	case aLineEnd:
 		return pos == len(in) || lineEnd(rune(in[pos]))
+	case aLastEnd:
+		n := len(in) - pos
+		return n == 0 || n == 1 && lineEnd(rune(in[pos])) || n == 2 && in[pos] == 13 && in[pos+1] == 10
 	}
 	w := setWord
 	if i.fold {

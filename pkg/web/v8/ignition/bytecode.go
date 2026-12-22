@@ -146,7 +146,8 @@ const (
 	OpStaticBlock    // run static block acc
 	OpAutoAccessor   // regs[A]: getter and setter regs[B] over the private name regs[C]
 	OpDefaultCtor    // body of a derived class's default constructor
-	OpSuperCall      // acc = super(...): function regs[A], new.target regs[A+1], B args from regs[A+2], -1: an array
+	OpGetSuperCtor   // acc = the prototype of function acc, to be called by super()
+	OpSuperCall      // acc = super(...): function regs[A], its parent regs[A+1], new.target regs[A+2], B args from regs[A+3], -1: an array
 	OpInitFields     // C=0: ReferenceError unless acc is the hole, then acc = regs[B]; C=1: run the field initializers of function regs[A] on acc
 	OpDerivedReturn  // acc = result of a derived constructor returning regs[A], this in acc
 
@@ -231,7 +232,7 @@ JumpIfNotNullish JumpIfUndefined JumpIfToken JumpLoop GetNamedProperty SetNamedP
 SetKeyedProperty DefineKeyed DeleteNamedProperty DeleteKeyedProperty DefineMethod SetFuncName SetProtoLit GetSuper SetSuper
 GetPrivate SetPrivate HasPrivate NewPrivateName DefineField DefinePrivateMethod CopyDataProps CopyDataPropsExcept
 RequireObject CreateObject CreateArray CloneArray CreateRegExp CreateClosure TemplateObject ArrayPush ArraySpread
-CreateClass SetClassFields RunStatics StaticBlock AutoAccessor DefaultCtor SuperCall InitFields DerivedReturn GetIterator GetAsyncIterator IterStep ForOfStep
+CreateClass SetClassFields RunStatics StaticBlock AutoAccessor DefaultCtor GetSuperCtor SuperCall InitFields DerivedReturn GetIterator GetAsyncIterator IterStep ForOfStep
 IterCall IterUnwrap IterRest IterClose IterCloseQuiet IterReturn CheckIterResult ForInPrepare ForInNext CallAnyReceiver
 CallAnyReceiverSpread CallProperty CallPropertySpread CallEval Construct ConstructSpread Import ImportMeta StaAnnexB NewDisposer AddDisposable Dispose DisposeStep InitialYield Yield Await
 DelegateCall DelegateResult EnterTry LeaveTry Throw ThrowMsg Return
@@ -269,7 +270,10 @@ type Instruction struct {
 type position struct{ pc, start, end int32 }
 
 // EvalSite describes the place of a direct eval call.
-type EvalSite struct{ Options ast.Options }
+type EvalSite struct {
+	Options ast.Options
+	Recv    int32 // register of the receiver, if it is not eval after all; or -1
+}
 
 // Template holds the strings of a tagged template.
 type Template struct {
