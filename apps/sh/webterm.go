@@ -15,7 +15,7 @@ func init() {
 	}
 }
 
-func webtermCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+func webtermCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	opts, err := gofar.ParseWebTermArgs(args)
 	if err != nil {
 		return err
@@ -35,5 +35,14 @@ func webtermCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 		Now:       wallNow(env),
 		Store:     st,
 		TTY:       env.TTY != nil,
+		Spawn:     spawnOn(p),
 	})
+}
+
+// spawnOn starts background work on p, or as the callee likes without one.
+func spawnOn(p *proc.Proc) func(func(context.Context)) {
+	if p == nil {
+		return nil
+	}
+	return func(fn func(context.Context)) { p.Go(fn) }
 }

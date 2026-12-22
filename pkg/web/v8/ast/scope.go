@@ -72,10 +72,13 @@ type Scope struct {
 	// VarEval: a sloppy direct eval may add variables here.
 	VarEval bool
 	Strict  bool
+	// Using: the scope has using declarations, disposed of on leaving it.
+	Using bool
 
 	m       map[string]*Var
 	hoisted map[string]bool // vars declared inside, passing through to the function
 	simple  bool            // catch scope with a plain identifier
+	catch   bool            // the block of a catch clause
 	env     int8            // cached NeedsEnv: 1 no, 2 yes
 }
 
@@ -243,14 +246,17 @@ func (r *resolver) declLex(id *Ident, kind VarKind) *Var {
 	if s.hoisted[id.Name] {
 		r.dup(id)
 	}
-	if s.Parent != nil && s.Parent.Kind == ScopeCatch && s.Parent.Lookup(id.Name) != nil {
+	if s.catch && s.Parent.Lookup(id.Name) != nil {
 		r.dup(id)
 	}
-	if s.Kind == ScopeScript {
+	if s == r.prog.Scope {
 		for _, n := range r.prog.VarNames {
 			if n == id.Name {
 				r.dup(id)
 			}
+		}
+		if r.prog.Fn.Scope.Lookup(id.Name) != nil {
+			r.dup(id)
 		}
 	}
 	return s.add(&Var{Name: id.Name, Kind: kind, initSeq: 1 << 60})
@@ -269,6 +275,7 @@ func (r *resolver) declareAll(body []Stmt, fnTop bool) {
 			if s.Kind == TokConst {
 				kind = VarConst
 			}
+			r.s.Using = r.s.Using || s.Using != 0
 			for _, d := range s.Decls {
 				boundNames(d.Target, func(id *Ident) {
 					if id.Name == "let" {
@@ -324,11 +331,11 @@ func (r *resolver) stmts(l []Stmt) {
 	}
 }
 
-func (r *resolver) block(b *BlockStmt) {
+func (r *resolver) block(b *BlockStmt, catch bool) {
 	if b == nil {
 		return
 	}
-	lex := false
+	lex := catch
 	for _, s := range b.Body {
 		switch s := s.(type) {
 		case *VarDeclList:
@@ -342,6 +349,7 @@ func (r *resolver) block(b *BlockStmt) {
 		return
 	}
 	b.Scope = r.push(ScopeBlock)
+	b.Scope.catch = catch
 	r.declareAll(b.Body, false)
 	r.stmts(b.Body)
 	r.pop()
@@ -351,7 +359,7 @@ func (r *resolver) stmt(s Stmt) {
 	switch s := s.(type) {
 	case nil:
 	case *BlockStmt:
-		r.block(s)
+		r.block(s, false)
 	case *ExprStmt:
 		r.expr(s.Expr)
 	case *VarDeclList:
@@ -421,6 +429,7 @@ func (r *resolver) stmt(s Stmt) {
 			r.expr(s.Iter)
 			r.pop()
 			s.Scope = r.push(ScopeBlock)
+			s.Scope.Using = s.Using != 0
 			declare()
 			defer r.pop()
 		} else {
@@ -442,7 +451,7 @@ func (r *resolver) stmt(s Stmt) {
 		}
 		r.pop()
 	case *TryStmt:
-		r.block(s.Try)
+		r.block(s.Try, false)
 		if s.HasCatch {
 			if s.Param != nil {
 				s.CatchScope = r.push(ScopeCatch)
@@ -455,12 +464,12 @@ func (r *resolver) stmt(s Stmt) {
 				})
 				r.initTarget(s.Param, false)
 			}
-			r.block(s.Catch)
+			r.block(s.Catch, s.Param != nil)
 			if s.Param != nil {
 				r.pop()
 			}
 		}
-		r.block(s.Finally)
+		r.block(s.Finally, false)
 	case *ThrowStmt:
 		r.expr(s.Arg)
 	case *WithStmt:
@@ -504,7 +513,12 @@ func (r *resolver) annexB(f *FuncDecl) {
 		return
 	}
 	id := &Ident{Name: f.Name, Pos: f.Id.Pos}
-	r.varIn(s, id, VarVar)
+	if fn == r.prog.Fn && !r.local {
+		// Whether the name can become a var is found out when it runs.
+		r.prog.AnnexB = append(r.prog.AnnexB, f.Name)
+	} else {
+		r.varIn(s, id, VarVar)
+	}
 	for t := r.s.Parent; t.Kind != ScopeFunc; t = t.Parent {
 		if t.hoisted == nil {
 			t.hoisted = map[string]bool{}
@@ -837,10 +851,16 @@ func (r *resolver) class(c *ClassExpr) {
 	if c.Name != "" {
 		c.NameVar = c.Scope.add(&Var{Name: c.Name, Kind: VarConst, initSeq: 1 << 60})
 	}
-	for _, v := range c.Private {
-		c.Scope.add(v)
-	}
 	r.expr(c.Super)
+	if c.Super != nil && len(c.Private) > 0 {
+		// The heritage does not see the private names.
+		c.PrivScope = r.push(ScopeClass)
+		c.PrivScope.Strict = true
+	}
+	private := r.s
+	for _, v := range c.Private {
+		private.add(v)
+	}
 	field := func(static bool) **Func {
 		p := &c.Fields
 		if static {
@@ -869,7 +889,7 @@ func (r *resolver) class(c *ClassExpr) {
 			if m.Key.Computed != nil {
 				r.keys++
 				name := ".key" + strconv.Itoa(r.keys)
-				c.Scope.add(&Var{Name: name, Kind: VarImplicit})
+				private.add(&Var{Name: name, Kind: VarImplicit})
 				m.KeyVar = &Ident{Name: name}
 				r.ident(m.KeyVar)
 				d.KeyRef = &Ident{Name: name}
@@ -882,7 +902,7 @@ func (r *resolver) class(c *ClassExpr) {
 			// A private slot with a getter and setter over it.
 			r.keys++
 			name := "#.acc" + strconv.Itoa(r.keys)
-			c.Scope.add(&Var{Name: name, Kind: VarPrivate})
+			private.add(&Var{Name: name, Kind: VarPrivate})
 			add(&FieldDef{Key: PropKey{Private: &Ident{Name: name}}, Init: m.Init, Kind: "field"})
 			m.KeyVar = &Ident{Name: name}
 			r.ident(m.KeyVar)
@@ -908,7 +928,7 @@ func (r *resolver) class(c *ClassExpr) {
 	if c.NameVar != nil {
 		c.NameVar.initSeq = r.seq
 	}
-	r.pop()
+	r.s = c.Scope.Parent
 }
 
 func (r *resolver) finish() {
@@ -980,3 +1000,7 @@ func (r *resolver) resolveRef(f *ref) {
 	}
 	id.Dynamic = dyn || r.opt.Eval
 }
+
+// SimpleCatch reports whether s holds the parameter of catch (e), which a var
+// may redeclare.
+func (s *Scope) SimpleCatch() bool { return s.simple }

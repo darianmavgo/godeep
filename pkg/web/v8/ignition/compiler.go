@@ -15,7 +15,7 @@ func CompileProgram(prog *ast.Program) (*BytecodeArray, error) {
 // CompileScript compiles prog, which was parsed with opts.
 func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeArray {
 	ba := &BytecodeArray{Name: "<script>", Strict: prog.Strict, IsEval: opts.Eval, src: &Source{Text: prog.Src, Name: name}, opts: opts}
-	ba.Vars = prog.VarNames
+	ba.Vars, ba.AnnexB = prog.VarNames, prog.AnnexB
 	for _, v := range prog.LexVars {
 		ba.Lex = append(ba.Lex, LexDecl{v.Name, v.Kind == ast.VarConst})
 	}
@@ -26,16 +26,17 @@ func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeAr
 		c.initVar(t)
 	}
 	c.completion = c.tmp()
-	if len(ba.Vars)+len(ba.Lex)+len(prog.Funcs) > 0 {
+	if len(ba.Vars)+len(ba.Lex)+len(prog.Funcs)+len(ba.AnnexB) > 0 {
 		c.emit(OpDeclareVars, 0, 0, 0)
 	}
-	c.hoist(prog.Fn.Funcs)
+	// The functions see the lexical declarations, so their Env comes first.
+	c.enter(prog.Scope, nil)
+	c.hoist(prog.Fn.Funcs, prog.Fn.Scope)
 	for _, f := range prog.Funcs {
 		ba.Funcs = append(ba.Funcs, f.Name)
 		c.closure(f.Fn, "")
 		c.emit(OpDeclareFunc, c.name(f.Name), 0, 0)
 	}
-	c.enter(prog.Scope, nil)
 	c.stmts(prog.Body)
 	c.emit(OpLdar, c.completion, 0, 0)
 	c.emit(OpReturn, 0, 0, 0)
@@ -105,6 +106,7 @@ type compiler struct {
 	opts       [][]int  // short-circuit jumps of the enclosing optional chains
 	labels     []string // labels of the statement about to be compiled
 	patSrc     [2]int   // source range of the value a pattern takes apart
+	disposer   int32    // register of what the innermost using scope disposes of
 }
 
 func newCompiler(ba *BytecodeArray, f *ast.Func) *compiler {
@@ -132,7 +134,7 @@ func compileFunc(ba *BytecodeArray) {
 	if f.Generator {
 		c.emit(OpInitialYield, 0, 0, 0)
 	}
-	c.stmts(f.Body)
+	c.disposing(c.scope, func() { c.stmts(f.Body) })
 	if len(ba.Code) == 0 || ba.Code[len(ba.Code)-1].Op != OpReturn || c.jumpsToEnd() {
 		c.emit(OpLdaUndefined, 0, 0, 0)
 		c.ret()
@@ -217,11 +219,12 @@ func (c *compiler) enterFunc(f *ast.Func) {
 			}
 		}
 	}
-	c.hoist(f.Funcs)
+	c.hoist(f.Funcs, c.scope)
 }
 
-// hoist creates the functions declared at the top of a function.
-func (c *compiler) hoist(l []*ast.FuncDecl) {
+// hoist creates the functions declared at the top of a function, whose
+// bindings are in s.
+func (c *compiler) hoist(l []*ast.FuncDecl, s *ast.Scope) {
 	for i, f := range l {
 		last := true
 		for _, g := range l[i+1:] {
@@ -229,7 +232,7 @@ func (c *compiler) hoist(l []*ast.FuncDecl) {
 		}
 		if last {
 			c.closure(f.Fn, "")
-			c.initVar(c.scope.Lookup(f.Name))
+			c.initVar(s.Lookup(f.Name))
 		}
 	}
 }
@@ -270,7 +273,7 @@ func (c *compiler) jump(op Opcode) int { return c.emit(op, -1, 0, 0) }
 func (c *compiler) patch(i int) {
 	in := &c.ba.Code[i]
 	switch in.Op {
-	case OpForOfStep, OpIterUnwrap, OpIterReturn, OpForInNext, OpDelegateResult:
+	case OpForOfStep, OpIterUnwrap, OpIterReturn, OpForInNext, OpDelegateResult, OpDisposeStep:
 		in.B = c.pc()
 	default:
 		in.A = c.pc()
@@ -362,14 +365,14 @@ func constness(v *ast.Var, strict bool) uint8 {
 // Variables that already have a register keep it if params is set.
 func (c *compiler) enterVars(s *ast.Scope, params bool) {
 	if s.NeedsEnv() {
-		info := &value.ScopeInfo{Func: s.VarEval}
+		info := &value.ScopeInfo{Func: s.VarEval, Params: s.VarEval && s.Fn.BodyScope != nil && s.Fn.BodyScope != s}
 		for _, v := range s.Vars {
 			if v.Captured {
 				v.Index = len(info.Names)
 				info.Names = append(info.Names, v.Name)
 				info.Consts = append(info.Consts, constness(v, s.Strict || s.Fn.Strict))
 				info.Holes = append(info.Holes, v.Hole)
-				info.Lex = append(info.Lex, v.Lexical() || v.Kind == ast.VarFunc && s.Kind == ast.ScopeBlock)
+				info.Lex = append(info.Lex, v.Lexical() || v.Kind == ast.VarFunc && (s.Kind == ast.ScopeBlock || s.Kind == ast.ScopeSwitch) || v.Kind == ast.VarCatch && !s.SimpleCatch())
 			}
 		}
 		c.ba.Scopes = append(c.ba.Scopes, info)
@@ -563,7 +566,7 @@ func (c *compiler) stmts(l []ast.Stmt) {
 func (c *compiler) block(b *ast.BlockStmt) {
 	n := c.nreg
 	c.enter(b.Scope, b.Body)
-	c.stmts(b.Body)
+	c.disposing(b.Scope, func() { c.stmts(b.Body) })
 	c.leave(b.Scope)
 	c.nreg = n
 }
@@ -608,13 +611,18 @@ func (c *compiler) stmt(s ast.Stmt) {
 					c.patternPos(d.Init)
 				}
 			}
+			c.addDisposable(s.Using)
 			c.assignTo(d.Target, s.Kind != ast.TokVar)
 			c.nreg = n
 		}
 	case *ast.FuncDecl:
 		if s.VarId != nil {
 			c.load(&ast.Ident{Name: s.Name, Var: s.Id.Var})
-			c.store(s.VarId)
+			if len(c.ba.AnnexB) > 0 {
+				c.emit(OpStaAnnexB, c.name(s.Name), 0, 0)
+			} else {
+				c.store(s.VarId)
+			}
 		}
 	case *ast.ClassDecl:
 		c.class(s.Class, s.Class.Name)
@@ -738,6 +746,17 @@ func (c *compiler) labeled(labels []string, s ast.Stmt) {
 	c.patchAll(l.breaks)
 }
 
+// finallyIn reports whether a finally block is outside ctls[i]; it runs in the
+// environment of its try statement.
+func (c *compiler) finallyIn(i int) bool {
+	for _, x := range c.ctls[:i] {
+		if x.kind == ctlFinally {
+			return true
+		}
+	}
+	return false
+}
+
 // exit leaves everything up to target, running finally blocks and closing
 // iterators on the way. For a return, acc is the value.
 func (c *compiler) exit(kind exitKind, target *ctl) {
@@ -750,7 +769,7 @@ func (c *compiler) exit(kind exitKind, target *ctl) {
 	for i := len(c.ctls) - 1; i >= 0 && c.ctls[i] != target; i-- {
 		switch x := c.ctls[i]; x.kind {
 		case ctlEnv:
-			if kind != exitReturn {
+			if kind != exitReturn || c.finallyIn(i) {
 				c.emit(OpPopEnv, 0, 0, 0)
 			}
 		case ctlTry:
@@ -843,6 +862,12 @@ func (c *compiler) forStmt(s *ast.ForStmt, labels []string) {
 	c.empty()
 	n := c.nreg
 	c.enter(s.Scope, nil)
+	c.disposing(s.Scope, func() { c.forLoop(s, labels) })
+	c.leave(s.Scope)
+	c.nreg = n
+}
+
+func (c *compiler) forLoop(s *ast.ForStmt, labels []string) {
 	if e, ok := s.Init.(*ast.ExprStmt); ok {
 		c.effect(e.Expr)
 	} else {
@@ -876,8 +901,6 @@ func (c *compiler) forStmt(s *ast.ForStmt, labels []string) {
 	}
 	c.pop()
 	c.patchAll(l.breaks)
-	c.leave(s.Scope)
-	c.nreg = n
 }
 
 func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
@@ -932,8 +955,18 @@ func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
 		c.enter(s.Scope, nil)
 		c.ldar(v)
 	}
-	c.assignTo(s.Target, s.Scope != nil)
-	c.stmt(s.Body)
+	if s.Using != 0 {
+		v := c.star()
+		c.disposing(s.Scope, func() {
+			c.ldar(v)
+			c.addDisposable(s.Using)
+			c.assignTo(s.Target, true)
+			c.stmt(s.Body)
+		})
+	} else {
+		c.assignTo(s.Target, s.Scope != nil)
+		c.stmt(s.Body)
+	}
 	c.leave(s.Scope)
 	c.nreg = m
 	if s.IsOf {
@@ -1001,15 +1034,63 @@ const (
 	tokThrow  = -2
 )
 
+// disposing runs body, the contents of s, and then disposes of what the using
+// declarations in it have added, however it ends.
+func (c *compiler) disposing(s *ast.Scope, body func()) {
+	if s == nil || !s.Using {
+		body()
+		return
+	}
+	n, up := c.nreg, c.disposer
+	st := c.tmp()
+	c.emit(OpNewDisposer, st, 0, 0)
+	c.disposer = st
+	c.tryFinally(body, func(token, val int32) {
+		c.emit(OpDispose, st, token, val)
+		start := c.pc()
+		done := c.emit(OpDisposeStep, st, -1, 0)
+		if c.fn.Async {
+			h := c.jump(OpEnterTry)
+			c.emit(OpAwait, 0, 0, 0)
+			c.emit(OpLeaveTry, 0, 0, 0)
+			c.emit(OpJump, start, 0, 0)
+			c.patch(h)
+			c.emit(OpDispose, st, -1, 0)
+			c.emit(OpJump, start, 0, 0)
+		}
+		c.patch(done)
+	})
+	c.disposer = up
+	c.nreg = n
+}
+
+// addDisposable adds acc, the value of a using declaration.
+func (c *compiler) addDisposable(kind int) {
+	if kind != 0 {
+		c.emit(OpAddDisposable, c.disposer, int32(kind-1), 0)
+	}
+}
+
 func (c *compiler) tryStmt(s *ast.TryStmt) {
 	c.empty()
-	var fin *ctl
-	h1 := -1
-	if s.Finally != nil {
-		fin = &ctl{kind: ctlFinally, token: c.tmp(), val: c.tmp()}
-		c.push(fin)
-		h1 = c.jump(OpEnterTry)
+	if s.Finally == nil {
+		c.tryCatch(s)
+		return
 	}
+	c.tryFinally(func() { c.tryCatch(s) }, func(_, _ int32) {
+		saved := int32(-1)
+		if c.completion >= 0 {
+			saved = c.tmp()
+			c.emit(OpMov, c.completion, saved, 0)
+		}
+		c.block(s.Finally)
+		if saved >= 0 {
+			c.emit(OpMov, saved, c.completion, 0)
+		}
+	})
+}
+
+func (c *compiler) tryCatch(s *ast.TryStmt) {
 	if s.HasCatch {
 		h2 := c.jump(OpEnterTry)
 		c.push(&ctl{kind: ctlTry})
@@ -1037,9 +1118,14 @@ func (c *compiler) tryStmt(s *ast.TryStmt) {
 	} else {
 		c.block(s.Try)
 	}
-	if fin == nil {
-		return
-	}
+}
+
+// tryFinally compiles body and then finally, which gets the registers that say
+// how body ended (tokThrow for an exception) and with what value.
+func (c *compiler) tryFinally(body func(), finally func(token, val int32)) {
+	fin := c.push(&ctl{kind: ctlFinally, token: c.tmp(), val: c.tmp()})
+	h1 := c.jump(OpEnterTry)
+	body()
 	c.pop()
 	c.emit(OpLeaveTry, 0, 0, 0)
 	c.emit(OpLdaSmi, tokNormal, 0, 0)
@@ -1051,15 +1137,7 @@ func (c *compiler) tryStmt(s *ast.TryStmt) {
 	c.emit(OpStar, fin.token, 0, 0)
 	c.patch(j)
 	c.patchAll(fin.entries)
-	saved := int32(-1)
-	if c.completion >= 0 {
-		saved = c.tmp()
-		c.emit(OpMov, c.completion, saved, 0)
-	}
-	c.block(s.Finally)
-	if saved >= 0 {
-		c.emit(OpMov, saved, c.completion, 0)
-	}
+	finally(fin.token, fin.val)
 	var to []int
 	for i := range fin.exits {
 		to = append(to, c.emit(OpJumpIfToken, -1, int32(i), fin.token))

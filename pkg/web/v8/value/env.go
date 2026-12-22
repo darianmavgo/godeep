@@ -7,6 +7,7 @@ type ScopeInfo struct {
 	Consts []uint8 // 0 assignable, 1 const, 2 silently immutable (function's own name)
 	Holes  []bool  // starts uninitialized
 	Func   bool    // var declarations of a direct eval go here
+	Params bool    // holds parameters, which such a var may not redeclare
 	Lex    []bool  // let, const or class: conflicts with a var of an eval
 }
 

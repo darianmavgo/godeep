@@ -644,15 +644,11 @@ func (iso *Isolate) installObject() {
 			return boolv(false), nil
 		}
 		o, err := ignition.ToObj(iso, this)
-		for err == nil {
-			if v, err = ignition.GetProto(ctx, iso, v); err != nil || !v.IsObject() {
-				break
-			}
-			if value.StrictEqual(v, o) {
-				return boolv(true), nil
-			}
+		if err != nil {
+			return V{}, err
 		}
-		return boolv(false), err
+		ok, err := ignition.InProtoChain(ctx, iso, v, o)
+		return boolv(ok), err
 	})
 	iso.method(p, "propertyIsEnumerable", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		k, err := ignition.ToKey(ctx, iso, arg(a, 0))

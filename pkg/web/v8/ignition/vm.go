@@ -49,6 +49,16 @@ type Host interface {
 	Enter(*CallInfo) error
 	Leave(*CallInfo)
 	CheckDepth() error
+	// The disposal of using declarations: a disposer collects values, and each
+	// DisposeStep disposes of some, until there is something to await or all
+	// are done, when it returns the error, if any.
+	NewDisposer() V
+	AddDisposable(ctx context.Context, d, v V, async bool) error
+	DisposeFailed(ctx context.Context, d, err V)
+	DisposeStep(ctx context.Context, d V) (wait V, done bool, err error)
+	// Descend counts a nested operation that is not a call; Ascend ends it.
+	Descend() error
+	Ascend()
 	// Regs returns n zeroed registers, to be returned with FreeRegs in the
 	// opposite order.
 	Regs(n int) []V
@@ -97,7 +107,8 @@ type frame struct {
 	handlers  []handler
 	thrown    error // to be thrown when the frame continues
 	gen       *Generator
-	live      *CallInfo // stack entry to keep current instead of info
+	live      *CallInfo  // stack entry to keep current instead of info
+	outer     *value.Env // a program's environment before its own scopes
 }
 
 type signal uint8
@@ -797,6 +808,23 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			acc, err = h.Construct(ctx, fn, args, fn)
 		case OpImport:
 			acc, err = h.Import(ctx, acc)
+		case OpStaAnnexB:
+			storeAnnexB(ctx, h, f, ba.Names[ins.A], acc)
+		case OpNewDisposer:
+			regs[ins.A] = h.NewDisposer()
+		case OpAddDisposable:
+			err = h.AddDisposable(ctx, regs[ins.A], acc, ins.B == 1)
+		case OpDispose:
+			if ins.B < 0 {
+				h.DisposeFailed(ctx, regs[ins.A], acc)
+			} else if regs[ins.B].Int == tokThrow {
+				h.DisposeFailed(ctx, regs[ins.A], regs[ins.C])
+			}
+		case OpDisposeStep:
+			var done bool
+			if acc, done, err = h.DisposeStep(ctx, regs[ins.A]); done {
+				pc = int(ins.B)
+			}
 
 		case OpInitialYield:
 			f.pc, f.regs = pc, regs
@@ -1259,7 +1287,7 @@ func redeclared(h Host, name string) error {
 func evalScope(h Host, env *value.Env, names []string) (*value.Env, error) {
 	for e := env; e != nil; e = e.Parent {
 		for i, n := range e.Info.Names {
-			if i < len(e.Info.Lex) && e.Info.Lex[i] {
+			if i < len(e.Info.Lex) && (e.Info.Lex[i] || e.Info.Params) {
 				for _, m := range names {
 					if m == n {
 						return nil, redeclared(h, n)
@@ -1278,6 +1306,23 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 	ba := f.ba
 	g := h.Global()
 	cells := h.Cells()
+	f.outer = f.env
+	var annexB []string
+	for _, n := range ba.AnnexB {
+		if ba.IsEval {
+			e, err := evalScope(h, f.env, []string{n})
+			if err != nil {
+				continue
+			}
+			if e != nil {
+				declareDyn(e, n)
+				continue
+			}
+		}
+		if cells[n] == nil {
+			annexB = append(annexB, n)
+		}
+	}
 	if ba.IsEval && len(ba.Vars) > 0 {
 		e, err := evalScope(h, f.env, ba.Vars)
 		if err != nil {
@@ -1285,13 +1330,7 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 		}
 		if e != nil {
 			for _, n := range ba.Vars {
-				if _, ok := e.Dyn[n]; ok || indexName(e.Info.Names, n) >= 0 {
-					continue
-				}
-				if e.Dyn == nil {
-					e.Dyn = map[string]V{}
-				}
-				e.Dyn[n] = V{}
+				declareDyn(e, n)
 			}
 			return nil
 		}
@@ -1325,12 +1364,46 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 	if ba.IsEval {
 		fl |= value.Configurable
 	}
-	for _, n := range ba.Vars {
-		if g.Shape.Lookup(n) < 0 && !g.NoExt {
-			g.Define(n, V{}, fl)
+	for _, l := range [][]string{ba.Vars, annexB} {
+		for _, n := range l {
+			if g.Shape.Lookup(n) < 0 && !g.NoExt {
+				g.Define(n, V{}, fl)
+			}
 		}
 	}
 	return nil
+}
+
+func declareDyn(e *value.Env, n string) {
+	if _, ok := e.Dyn[n]; ok || indexName(e.Info.Names, n) >= 0 {
+		return
+	}
+	if e.Dyn == nil {
+		e.Dyn = map[string]V{}
+	}
+	e.Dyn[n] = V{}
+}
+
+// storeAnnexB gives the var of a function in a block its value, if the name
+// could become one.
+func storeAnnexB(ctx Ctx, h Host, f *frame, name string, v V) {
+	if f.ba.IsEval {
+		e, err := evalScope(h, f.outer, []string{name})
+		if err != nil {
+			return
+		}
+		if e != nil {
+			if i := indexName(e.Info.Names, name); i >= 0 {
+				e.Slots[i] = v
+			} else if e.Dyn != nil {
+				e.Dyn[name] = v
+			}
+			return
+		}
+	}
+	if h.Cells()[name] == nil {
+		_ = SetNamed(ctx, h, h.Global().Self(), name, v, false)
+	}
 }
 
 func indexName(l []string, s string) int {

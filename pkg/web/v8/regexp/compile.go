@@ -60,6 +60,7 @@ type Program struct {
 	first    *Set
 	prefix   string // literal prefix, if ASCII
 	anchored bool
+	ascii    *Program // for ASCII input, without the parts that need other characters
 	m        matcher
 }
 
@@ -81,11 +82,21 @@ func Check(pattern, flags string) error {
 }
 
 // Compile compiles a pattern.
-func Compile(pattern string, f Flags) (prog *Program, err error) {
+func Compile(pattern string, f Flags) (*Program, error) {
 	n, ps, err := parse(pattern, f)
 	if err != nil {
 		return nil, err
 	}
+	p, err := build(n, ps, f)
+	if err == nil && !ps.uni {
+		if a, pruned := asciiOnly(n); pruned {
+			p.ascii, err = build(a, ps, f)
+		}
+	}
+	return p, err
+}
+
+func build(n *node, ps *parser, f Flags) (prog *Program, err error) {
 	p := &Program{Flags: f, NCap: ps.ncap, Names: ps.names, uni: ps.uni, nreg: 2 * ps.ncap}
 	defer func() {
 		if r := recover(); r != nil {
@@ -141,6 +152,8 @@ func begins(n *node) bool {
 		return begins(n.sub[0])
 	case nGroup:
 		return begins(n.sub[0])
+	case nLook:
+		return !n.neg && !n.behind && begins(n.sub[0])
 	case nAlt:
 		for _, s := range n.sub {
 			if !begins(s) {
@@ -150,6 +163,49 @@ func begins(n *node) bool {
 		return true
 	}
 	return false
+}
+
+// asciiOnly returns n without what cannot match in ASCII input, and whether
+// that makes a difference. It saves searches that are bound to fail, some of
+// which would take exponential time.
+func asciiOnly(n *node) (*node, bool) {
+	never := &node{kind: nSet, set: newSet()}
+	switch n.kind {
+	case nChar:
+		if n.c > 0x7f {
+			return never, true
+		}
+	case nSet:
+		if !n.set.empty() && disjoint(n.set, newSet(0, 0x7f)) {
+			return never, true
+		}
+	case nCat, nAlt, nGroup, nLook, nRepeat:
+		var subs []*node
+		pruned := false
+		for _, s := range n.sub {
+			x, p := asciiOnly(s)
+			pruned = pruned || p
+			if p && x.kind == nSet && x.set.empty() {
+				switch {
+				case n.kind == nCat, n.kind == nGroup, n.kind == nLook && !n.neg, n.kind == nRepeat && n.min > 0:
+					return never, true
+				case n.kind == nLook, n.kind == nRepeat:
+					return &node{kind: nEmpty}, true
+				}
+				continue
+			}
+			subs = append(subs, x)
+		}
+		if len(subs) == 0 && n.kind == nAlt {
+			return never, true
+		}
+		if pruned {
+			c := *n
+			c.sub = subs
+			return &c, true
+		}
+	}
+	return n, false
 }
 
 // minWidth is a lower bound of the characters n consumes.

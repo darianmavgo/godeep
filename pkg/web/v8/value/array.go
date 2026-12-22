@@ -11,7 +11,8 @@ import "strconv"
 // under their decimal keys.
 type Array struct {
 	Elements []Value
-	Extra    int // logical length when larger than len(Elements)
+	Extra    int     // logical length when larger than len(Elements)
+	front    []Value // free space in front of Elements, see Unshift
 	Tree     *ShapeTree
 	Proto    *Object
 	Props    *Object // lazy: named own properties; in slow mode also the elements
@@ -41,6 +42,24 @@ func NewArrayLen(n int, proto *Object) *Array {
 	a := NewArray(nil, proto)
 	a.Extra = n
 	return a
+}
+
+// Unshift puts l in front of Elements, leaving room so that a script that does
+// so in a loop does not copy the array each time. The array must be plain.
+func (a *Array) Unshift(l []Value) {
+	f, n := len(a.front), len(a.Elements)
+	if f < len(l) || n == 0 || f+n > cap(a.front) || &a.front[:f+1][f] != &a.Elements[0] {
+		f = len(l) + 4
+		if a.front != nil {
+			f += n / 2
+		}
+		b := make([]Value, f+n, f+n+4)
+		copy(b[f:], a.Elements)
+		a.front = b[:f]
+	}
+	a.Elements = a.front[f-len(l) : f+n]
+	copy(a.Elements, l)
+	a.front = a.front[:f-len(l)]
 }
 
 // Len is the array's length property.

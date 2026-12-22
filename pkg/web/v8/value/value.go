@@ -221,11 +221,13 @@ func (v Value) ToString() string {
 			}
 			if v.Obj.IsError {
 				name := "Error"
-				if nv, ok := v.Obj.Get("name"); ok && nv.Kind != KindUndefined {
+				if nv, ok := v.Obj.Get("name"); ok && nv.Kind == KindObject && nv.Obj.IsError {
+					name = "" // it may be the error itself
+				} else if ok && nv.Kind != KindUndefined {
 					name = nv.ToString()
 				}
 				msg := ""
-				if mv, ok := v.Obj.Get("message"); ok && mv.Kind != KindUndefined {
+				if mv, ok := v.Obj.Get("message"); ok && mv.Kind != KindUndefined && !(mv.Kind == KindObject && mv.Obj.IsError) {
 					msg = mv.ToString()
 				}
 				if name == "" {

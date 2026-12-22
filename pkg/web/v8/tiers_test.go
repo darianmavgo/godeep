@@ -111,6 +111,68 @@ func TestLanguageFixes(t *testing.T) {
 	}
 }
 
+// Functions of eval code see its lexical declarations and the variables around
+// it; YouTube's service worker is made of such code.
+func TestEvalScopes(t *testing.T) {
+	for src, want := range map[string]string{
+		`(0, eval)('"use strict"; class C { m() { return 5 } } let q = 4; var z = 3; function f() { return new C().m() + q + z + g() } function g() { return q } f()')`:         "16",
+		`(0, eval)('class D { m() { return 5 } } let q = 4; var z = 3; function f() { return new D().m() + q + z + g() } function g() { return q } f()') + f()`:                 "32",
+		`(function () { var w = 1; return [eval('let q = 4; function f() { return q + w } f()'), f(), eval('"use strict"; let q = 5; function f() { return q + w } f()')] })()`: "5,5,6",
+		// A return runs finally in the scope of its try statement.
+		`(function () { let a = 7, r = []; const g = () => a; const v = (function () { try { { let b = 1; const h = () => b; return h() } } finally { r.push(a, g()) } })(); return [v, ...r] })()`: "1,7,7",
+		`(function () { let a = 7, r; const g = () => a; try { { let b = 1; const h = () => b; return h() } } finally { return a } })()`:                                                            "7",
+		`function f3(a = eval("{ function b(){} }"), b) { return b } String(f3())`:                                                                                                                  "undefined",
+		`try { (function (a = eval("var b"), b) {})() } catch (e) { e.name }`:                                                                                                                       "SyntaxError",
+		`(function () { try { throw 1 } catch (e) { { let e = 2 } return e } })()`:                                                                                                                  "1",
+		`class B { #x = 1; static f() { class C extends (o => Object, B) { #x = 2; static g(o) { return o.#x } } return C.g(new C) } } B.f()`:                                                       "2",
+	} {
+		v, err := NewIsolate(DefaultTierConfig()).Eval(context.Background(), src)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if got := v.ToString(); got != want {
+			t.Errorf("%s = %q, want %q", src, got, want)
+		}
+	}
+}
+
+func TestUsing(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	_, err := iso.Eval(context.Background(), `
+		globalThis.out = [];
+		const d = (n, fail) => ({ [Symbol.dispose]() { out.push(n); if (fail) throw n } });
+		(function () { using a = d(1), b = d(2), c = null; out.push(0); return 9 })();
+		for (using x of [d(3), d(4)]) { if (out.length > 4) break; }
+		try { { using a = d(5, 1), b = d(6, 1); throw 7 } } catch (e) { out.push(e.name, e.error, e.suppressed.error, e.suppressed.suppressed) }
+		(async () => { { await using a = { async [Symbol.asyncDispose]() { out.push(8) } } } out.push('end') })();
+		out.push('sync');`)
+	if err == nil {
+		err = iso.DrainMicrotasks(context.Background())
+	}
+	v, _ := iso.GetGlobal("out")
+	if got, want := v.ToString(), "0,2,1,3,4,6,5,SuppressedError,5,6,7,8,sync,end"; err != nil || got != want {
+		t.Errorf("out = %q, want %q, err %v", got, want, err)
+	}
+}
+
+// A bug in the engine ends the script, not the process.
+func TestPanicContained(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	ctx := context.Background()
+	iso.method(iso.global, "bug", 0, func(Ctx, V, []V) (V, error) { var l []V; return l[3], nil })
+	if _, err := iso.Eval(ctx, "try { (() => [1].map(bug))() } finally { }"); err == nil || !strings.Contains(err.Error(), "internal error") {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := iso.Eval(ctx, "globalThis.n = 0; Promise.resolve().then(bug).catch((e) => n += /internal/.test(e.message))"); err != nil {
+		t.Error(err)
+	}
+	if err := iso.DrainMicrotasks(ctx); err != nil {
+		t.Error(err)
+	}
+	if v, err := iso.Eval(ctx, "(function f(i) { return i ? f(i - 1) : n + 1 })(50)"); err != nil || v.ToString() != "2" {
+		t.Errorf("after the panics: %v, %v", v.ToString(), err)
+	}
+}
+
 func TestAtomicsWaitAsync(t *testing.T) {
 	iso := NewIsolate(DefaultTierConfig())
 	_, err := iso.Eval(context.Background(), `

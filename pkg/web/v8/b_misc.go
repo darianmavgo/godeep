@@ -245,7 +245,10 @@ func (iso *Isolate) installMisc() {
 	iso.installDisposable()
 }
 
-type disposable struct{ v, method V }
+type disposable struct {
+	v, method V
+	async     bool
+}
 
 type disposeStack struct {
 	list  []disposable
@@ -360,7 +363,7 @@ func (iso *Isolate) installDisposable() {
 			if err != nil {
 				return V{}, err
 			}
-			s.list = append(s.list, disposable{v, m})
+			s.list = append(s.list, disposable{v, m, async})
 			return v, nil
 		})
 		var f V

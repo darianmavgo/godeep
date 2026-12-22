@@ -174,6 +174,11 @@ const (
 	OpConstruct             // acc = new regs[A](regs[B : B+C])
 	OpConstructSpread       // acc = new regs[A](...regs[B])
 	OpImport                // acc = import(acc)
+	OpStaAnnexB             // give the var Names[A] of the program or eval the value acc, unless the name is taken
+	OpNewDisposer           // regs[A] = new list of things to dispose of
+	OpAddDisposable         // add acc to regs[A]; B=1: await using
+	OpDispose               // start disposal of regs[A]; if regs[B] is tokThrow, regs[C] was thrown. B<0: a disposal failed with acc
+	OpDisposeStep           // dispose of things in regs[A]; falls through to await acc, or jumps to B when done
 
 	// Generators and async functions.
 	OpInitialYield   // return the generator object
@@ -227,7 +232,7 @@ GetPrivate SetPrivate HasPrivate NewPrivateName DefineField DefinePrivateMethod 
 RequireObject CreateObject CreateArray CloneArray CreateRegExp CreateClosure TemplateObject ArrayPush ArraySpread
 CreateClass SetClassFields RunStatics StaticBlock AutoAccessor DefaultCtor SuperCall InitFields DerivedReturn GetIterator GetAsyncIterator IterStep ForOfStep
 IterCall IterUnwrap IterRest IterClose IterCloseQuiet IterReturn CheckIterResult ForInPrepare ForInNext CallAnyReceiver
-CallAnyReceiverSpread CallProperty CallPropertySpread CallEval Construct ConstructSpread Import InitialYield Yield Await
+CallAnyReceiverSpread CallProperty CallPropertySpread CallEval Construct ConstructSpread Import StaAnnexB NewDisposer AddDisposable Dispose DisposeStep InitialYield Yield Await
 DelegateCall DelegateResult EnterTry LeaveTry Throw ThrowMsg Return
 FusedLoadSmi FusedGetNamed FusedReturn FusedMov FusedGetKeyed FusedAdd FusedSub FusedMul FusedAddSmi FusedLess FusedLessEqual`)
 
@@ -245,7 +250,7 @@ func (i *Instruction) IsJump() (target int32, ok bool) {
 	case OpJump, OpJumpIfTrue, OpJumpIfFalse, OpJumpIfNullish, OpJumpIfNotNullish, OpJumpIfUndefined, OpJumpIfToken,
 		OpJumpLoop, OpEnterTry, OpYield:
 		return i.A, true
-	case OpForOfStep, OpIterUnwrap, OpIterReturn, OpForInNext, OpDelegateResult:
+	case OpForOfStep, OpIterUnwrap, OpIterReturn, OpForInNext, OpDelegateResult, OpDisposeStep:
 		return i.B, true
 	}
 	return 0, false
@@ -307,6 +312,7 @@ type BytecodeArray struct {
 
 	// Declarations of a script or eval.
 	Vars   []string
+	AnnexB []string // vars unless something of that name is in the way
 	Funcs  []string
 	Lex    []LexDecl
 	IsEval bool

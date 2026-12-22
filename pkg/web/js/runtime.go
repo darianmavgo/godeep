@@ -184,7 +184,7 @@ func (r *Runtime) Eval(src, name string) error {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 	r.trackV8Funcs(src)
-	_, err := r.v8iso.Eval(ctx, src)
+	_, err := r.v8iso.EvalNamed(ctx, src, name)
 	if err != nil {
 		r.report(err)
 	}

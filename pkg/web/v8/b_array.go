@@ -77,6 +77,12 @@ func dense(o V) ([]V, bool) {
 	return nil, false
 }
 
+// packed reports whether all of o is in Elements and its holes, if any, read
+// as undefined, so that elements can be moved about.
+func (iso *Isolate) packed(o V) bool {
+	return o.Kind == value.KindArray && o.Arr.Plain() && len(o.Arr.Elements) > 0 && o.Arr.Extra == 0 && o.Arr.Proto == iso.arrProto && !iso.IndexedProtos()
+}
+
 func (iso *Isolate) newArrayLen(n int) (V, error) {
 	if n > math.MaxUint32 {
 		return V{}, iso.throw("RangeError", "Invalid array length")
@@ -352,6 +358,30 @@ func identity(o V) any {
 	return o.Obj
 }
 
+// present lists the elements below n of an array that is mostly holes.
+func (iso *Isolate) present(o V, n int) (l []int, sparse bool) {
+	if o.Kind != value.KindArray || o.Arr.Proto != iso.arrProto || iso.IndexedProtos() || n <= 2*len(o.Arr.Elements)+1000 {
+		return nil, false
+	}
+	if o.Arr.Slow {
+		for _, k := range o.Arr.Props.OwnKeys(true) {
+			if i, ok := value.ParseIndex(k); ok && i < n {
+				if d := o.Arr.Props.GetOwnDescriptor(k); n < 1<<24 && (d.Get.Kind != value.KindUndefined || d.Set.Kind != value.KindUndefined || d.Value.IsObject()) {
+					return nil, false // may change the array as it is read
+				}
+				l = append(l, i)
+			}
+		}
+		return l, true
+	}
+	for i := range min(n, len(o.Arr.Elements)) {
+		if o.Arr.Elements[i].Kind != value.KindHole {
+			l = append(l, i)
+		}
+	}
+	return l, true
+}
+
 func (iso *Isolate) join(ctx Ctx, o V, n int, sep string, conv func(V) (string, error)) (V, error) {
 	id := identity(o)
 	for _, x := range iso.joining {
@@ -370,9 +400,24 @@ func (iso *Isolate) join(ctx Ctx, o V, n int, sep string, conv func(V) (string, 
 	}
 	var b strings.Builder
 	wide := !value.IsASCII(sep)
-	for i := 0; i < n; i++ {
-		if i > 0 {
-			b.WriteString(sep)
+	present, sparse := iso.present(o, n)
+	at := 0 // separators written
+	for k := 0; ; k++ {
+		i := k
+		if sparse {
+			if i = n - 1; k < len(present) {
+				i = present[k]
+			}
+		}
+		if i < n && len(sep) > 0 {
+			if b.Len()+(i-at)*len(sep) > maxStringLen {
+				return V{}, iso.throw("RangeError", "Invalid string length")
+			}
+			b.WriteString(strings.Repeat(sep, i-at))
+			at = i
+		}
+		if k >= n || sparse && k >= len(present) {
+			break
 		}
 		v, _, err := iso.elem(ctx, o, i)
 		if err != nil {
@@ -405,6 +450,9 @@ func (iso *Isolate) join(ctx Ctx, o V, n int, sep string, conv func(V) (string, 
 	}
 	return str(b.String()), nil
 }
+
+// maxSort is the most elements that are copied out of an object at once.
+const maxSort = 1 << 27
 
 // sortList sorts l stably; less may fail.
 func sortList(l []V, cmp func(a, b V) (float64, error)) ([]V, error) {
@@ -999,8 +1047,12 @@ func (iso *Isolate) installArray() {
 		if n == 0 {
 			return V{}, iso.setLength(ctx, o, 0)
 		}
-		if l, ok := dense(o); ok {
+		if iso.packed(o) {
+			l := o.Arr.Elements
 			v := l[0]
+			if v.Kind == value.KindHole {
+				v = V{}
+			}
 			l[0] = V{}
 			// Moving the start along makes a queue's shift cheap; the space is
 			// reclaimed when the array next grows.
@@ -1020,8 +1072,8 @@ func (iso *Isolate) installArray() {
 		return v, iso.setLength(ctx, o, n-1)
 	})
 	def("unshift", 1, func(ctx Ctx, o V, n int, a []V) (V, error) {
-		if l, ok := dense(o); ok {
-			o.Arr.Elements = append(append(make([]V, 0, len(a)+len(l)+4), a...), l...)
+		if iso.packed(o) {
+			o.Arr.Unshift(a)
 			return intv(n + len(a)), nil
 		}
 		if len(a) > 0 {
@@ -1063,6 +1115,9 @@ func (iso *Isolate) installArray() {
 		return r, iso.setLength(ctx, r, cnt)
 	})
 	def("sort", 1, func(ctx Ctx, o V, n int, a []V) (V, error) {
+		if n > maxSort && o.Kind != value.KindArray {
+			return V{}, iso.throw("RangeError", "Invalid array length")
+		}
 		var l []V
 		if err := iso.eachPresent(ctx, o, 0, n, func(_ int, v V) error { l = append(l, v); return nil }); err != nil {
 			return V{}, err
@@ -1172,7 +1227,7 @@ func (iso *Isolate) installArray() {
 		return r, iso.setLength(ctx, o, n-del+len(items))
 	})
 	copyOf := func(ctx Ctx, o V, n int) ([]V, error) {
-		if n > math.MaxUint32 {
+		if n > maxSort {
 			return nil, iso.throw("RangeError", "Invalid array length")
 		}
 		if l, ok := dense(o); ok {

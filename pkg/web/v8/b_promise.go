@@ -26,6 +26,7 @@ func (iso *Isolate) DrainMicrotasks(ctx context.Context) error {
 	if len(iso.waiters) > 0 {
 		iso.expireWaiters(ctx)
 	}
+	var failed error
 	for i := 0; i < len(iso.microtasks); i++ {
 		if err := ctx.Err(); err != nil {
 			iso.microtasks = append(iso.microtasks[:0], iso.microtasks[i:]...)
@@ -33,13 +34,21 @@ func (iso *Isolate) DrainMicrotasks(ctx context.Context) error {
 		}
 		job := iso.microtasks[i]
 		iso.microtasks[i] = nil
-		job(ctx)
+		if err := iso.runJob(ctx, job); err != nil {
+			failed = err
+		}
 		if i > 1024 && i*2 > len(iso.microtasks) {
 			iso.microtasks = append(iso.microtasks[:0], iso.microtasks[i+1:]...)
 			i = -1
 		}
 	}
 	iso.microtasks = iso.microtasks[:0]
+	return failed
+}
+
+func (iso *Isolate) runJob(ctx Ctx, job func(Ctx)) (err error) {
+	defer iso.contain(iso.depth, &err)
+	job(ctx)
 	return nil
 }
 

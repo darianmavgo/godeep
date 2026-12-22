@@ -158,6 +158,18 @@ func (iso *Isolate) Enter(c *ignition.CallInfo) error {
 	return nil
 }
 
+// Descend counts an operation that may nest without calling a function.
+func (iso *Isolate) Descend() error {
+	if iso.depth > maxDepth {
+		return iso.tooDeep()
+	}
+	iso.depth++
+	return nil
+}
+
+// Ascend ends what Descend began.
+func (iso *Isolate) Ascend() { iso.depth-- }
+
 // Leave takes it off again.
 func (iso *Isolate) Leave(c *ignition.CallInfo) {
 	iso.top, iso.depth = c.Up, c.Depth
@@ -202,7 +214,8 @@ func (iso *Isolate) Eval(ctx context.Context, src string) (V, error) {
 }
 
 // EvalNamed is Eval for a script with a name, which stack traces show.
-func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (V, error) {
+func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (v V, err error) {
+	defer iso.contain(iso.depth, &err)
 	prog, err := ast.Parse(src)
 	if err != nil {
 		return V{}, fmt.Errorf("parse: %w", err)
@@ -245,6 +258,19 @@ func (iso *Isolate) EvalInScope(ctx context.Context, src string, this V, env *va
 // Call invokes a JS or native function, automatically managing tier-up across
 // Ignition -> Sparkplug -> Maglev -> Turboshaft based on FeedbackVector counts.
 func (iso *Isolate) Call(ctx context.Context, callee, this V, args []V) (V, error) {
+	if iso.depth == 0 {
+		return iso.callOuter(ctx, callee, this, args)
+	}
+	return iso.call(ctx, callee, this, args)
+}
+
+// callOuter is a call that the host makes.
+func (iso *Isolate) callOuter(ctx Ctx, callee, this V, args []V) (v V, err error) {
+	defer iso.contain(0, &err)
+	return iso.call(ctx, callee, this, args)
+}
+
+func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 	if err := ctx.Err(); err != nil {
 		return V{}, err
 	}
@@ -346,7 +372,8 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 }
 
 // Construct implements `new callee(...args)` and `Reflect.construct(callee, args, newTarget)`.
-func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget V) (V, error) {
+func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget V) (v V, err error) {
+	defer iso.contain(iso.depth, &err)
 	if err := ctx.Err(); err != nil {
 		return V{}, err
 	}

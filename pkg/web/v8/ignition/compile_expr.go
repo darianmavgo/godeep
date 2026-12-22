@@ -887,14 +887,15 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 	strict := c.fn.Strict
 	c.fn.Strict = true
 	c.enter(e.Scope, nil)
-	for _, v := range e.Private {
-		c.emit(OpNewPrivateName, c.name(v.Name), 0, 0)
-		c.initVar(v)
-	}
 	super := int32(-1)
 	if e.Super != nil {
 		c.expr(e.Super)
 		super = c.star()
+	}
+	c.enter(e.PrivScope, nil)
+	for _, v := range e.Private {
+		c.emit(OpNewPrivateName, c.name(v.Name), 0, 0)
+		c.initVar(v)
 	}
 	ctor := c.regs(2)
 	if e.Ctor != nil {
@@ -981,6 +982,7 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		c.emit(OpRunStatics, ctor, 0, 0)
 	}
 	c.ldar(ctor)
+	c.leave(e.PrivScope)
 	c.leave(e.Scope)
 	c.fn.Strict = strict
 	c.nreg = n

@@ -41,6 +41,9 @@ func (p *Program) Exec(ctx context.Context, in *Input, start int) ([]int32, erro
 	if start > in.n {
 		return nil, nil
 	}
+	if in.u == nil && p.ascii != nil {
+		return p.ascii.Exec(ctx, in, start)
+	}
 	m := &p.m
 	if m.reg == nil {
 		m.reg = make([]int32, p.nreg)

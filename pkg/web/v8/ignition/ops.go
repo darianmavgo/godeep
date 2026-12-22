@@ -1150,15 +1150,19 @@ func GetMethod(ctx Ctx, h Host, v V, key string) (V, error) {
 
 // --- Proxies ---
 
+// proxyTrap looks up a trap. Unless it fails, the caller has to call Ascend:
+// proxies can stand behind each other without end.
 func proxyTrap(ctx Ctx, h Host, o *value.Object, name string) (trap, target, handler V, err error) {
 	p := o.ProxyData
 	if p.Revoked {
 		return trap, target, handler, Throw(h, "TypeError", "Cannot perform '%s' on a proxy that has been revoked", name)
 	}
-	if err := h.CheckDepth(); err != nil {
+	if err := h.Descend(); err != nil {
 		return trap, target, handler, err
 	}
-	trap, err = GetMethod(ctx, h, p.Handler, name)
+	if trap, err = GetMethod(ctx, h, p.Handler, name); err != nil {
+		h.Ascend()
+	}
 	return trap, p.Target, p.Handler, err
 }
 
@@ -1167,6 +1171,7 @@ func proxyGet(ctx Ctx, h Host, o *value.Object, key string, recv V) (V, error) {
 	if err != nil {
 		return V{}, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return Get(ctx, h, t, key, recv)
 	}
@@ -1194,6 +1199,7 @@ func proxySet(ctx Ctx, h Host, o *value.Object, key string, val, recv V) (bool, 
 	if err != nil {
 		return false, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return Set(ctx, h, t, key, val, recv)
 	}
@@ -1221,6 +1227,7 @@ func proxyHas(ctx Ctx, h Host, o *value.Object, key string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return Has(ctx, h, t, key)
 	}
@@ -1247,6 +1254,7 @@ func proxyDelete(ctx Ctx, h Host, o *value.Object, key string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return Delete(ctx, h, t, key)
 	}
@@ -1276,6 +1284,7 @@ func proxyGetOwn(ctx Ctx, h Host, o *value.Object, key string) (*Desc, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return GetOwn(ctx, h, t, key)
 	}
@@ -1332,6 +1341,7 @@ func proxyDefine(ctx Ctx, h Host, o *value.Object, key string, d Desc) (bool, er
 	if err != nil {
 		return false, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return DefineOwn(ctx, h, t, key, d)
 	}
@@ -1367,6 +1377,7 @@ func proxyOwnKeys(ctx Ctx, h Host, o *value.Object) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return OwnKeys(ctx, h, t)
 	}
@@ -1418,6 +1429,7 @@ func proxyGetProto(ctx Ctx, h Host, o *value.Object) (V, error) {
 	if err != nil {
 		return V{}, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return GetProto(ctx, h, t)
 	}
@@ -1444,6 +1456,7 @@ func proxySetProto(ctx Ctx, h Host, o *value.Object, p V) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return SetProto(ctx, h, t, p)
 	}
@@ -1467,6 +1480,7 @@ func proxyIsExtensible(ctx Ctx, h Host, o *value.Object) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return IsExtensible(ctx, h, t)
 	}
@@ -1486,6 +1500,7 @@ func proxyPreventExtensions(ctx Ctx, h Host, o *value.Object) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	defer h.Ascend()
 	if trap.Kind == value.KindUndefined {
 		return PreventExtensions(ctx, h, t)
 	}
@@ -1994,7 +2009,18 @@ func OrdinaryInstance(ctx Ctx, h Host, c, v V) (bool, error) {
 	if !p.IsObject() {
 		return false, Throw(h, "TypeError", "Function has non-object prototype '%s' in instanceof check", p.ToString())
 	}
-	for {
+	return InProtoChain(ctx, h, v, p)
+}
+
+// InProtoChain reports whether p is a prototype of v.
+func InProtoChain(ctx Ctx, h Host, v, p V) (bool, error) {
+	for proxies := 0; ; {
+		if v.Kind == value.KindObject && v.Obj.ProxyData != nil {
+			if proxies++; proxies > 100000 {
+				return false, Throw(h, "RangeError", "Maximum call stack size exceeded")
+			}
+		}
+		var err error
 		if v, err = GetProto(ctx, h, v); err != nil || v.Kind == value.KindNull {
 			return false, err
 		}

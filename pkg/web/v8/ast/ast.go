@@ -14,6 +14,8 @@ type Program struct {
 	VarNames []string
 	Funcs    []*FuncDecl
 	LexVars  []*Var
+	// AnnexB are functions in blocks that become vars too if nothing is in the way.
+	AnnexB []string
 }
 
 // Stmt is a JavaScript statement.
@@ -35,6 +37,7 @@ type (
 	}
 	VarDeclList struct {
 		Kind  TokenKind // TokVar, TokLet, TokConst
+		Using int       // 1 for using, 2 for await using; Kind is TokConst
 		Decls []*VarDecl
 	}
 	FuncDecl struct {
@@ -72,6 +75,7 @@ type (
 		IsOf, IsAwait bool
 		Kind          TokenKind // TokVar, TokLet, TokConst; 0 without a declaration
 		Target        Expr      // binding or assignment target
+		Using         int       // as in VarDeclList
 		VarInit       Expr      // for (var x = init in o), Annex B
 		Iter          Expr
 		Body          Stmt
@@ -261,6 +265,7 @@ type (
 		Fields     *Func // defines the instance fields and private methods
 		Statics    *Func // defines the static ones and runs static blocks
 		Scope      *Scope
+		PrivScope  *Scope // of the private names, if the heritage must not see them
 		NameVar    *Var
 		Private    []*Var
 		StaticSelf bool

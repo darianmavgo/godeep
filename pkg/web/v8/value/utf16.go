@@ -216,6 +216,9 @@ func (v Value) StrLen() int {
 	if v.Int == strASCII {
 		return len(v.Str)
 	}
+	if v.Int == strWide && len(v.Str) >= 256 {
+		return len(UTF16(v.Str)) // scripts ask on every turn of a loop
+	}
 	return UTF16Len(v.Str)
 }
 
@@ -231,6 +234,12 @@ func (v Value) StrUnit(i int) (uint16, bool) {
 			return 0, false
 		}
 		return uint16(v.Str[i]), true
+	}
+	if v.Int == strWide && i >= 0 {
+		if u := UTF16(v.Str); i < len(u) {
+			return u[i], true
+		}
+		return 0, false
 	}
 	return UTF16CharCodeAt(v.Str, i)
 }

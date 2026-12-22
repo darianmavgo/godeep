@@ -33,7 +33,7 @@ func ParseWith(src string, opt Options) (prog *Program, err error) {
 			prog, err = nil, se
 		}
 	}()
-	p := &parser{lex: NewLexer(src), src: src, cover: -1}
+	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1}
 	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
 	p.next()
 	prog = &Program{Src: src}
@@ -53,13 +53,28 @@ func ParseFunction(params, body string, async, generator bool) (*Program, error)
 		head += "*"
 	}
 	// The parts must be valid on their own, so that "*/" or ")" tricks fail.
-	if _, err := ParseWith("("+head+" anonymous(\n) {\n"+body+"\n})", Options{}); err != nil {
+	parse := func(params, body string) (*Program, error) {
+		src := "(" + head + " anonymous(" + params + "\n) {\n" + body + "\n})"
+		prog, err := ParseWith(src, Options{})
+		if err != nil {
+			return nil, err
+		}
+		if len(prog.Body) == 1 {
+			if s, ok := prog.Body[0].(*ExprStmt); ok {
+				if f, ok := s.Expr.(*FuncExpr); ok && f.Fn.Pos == 1 && f.Fn.End == len(src)-1 {
+					return prog, nil
+				}
+			}
+		}
+		return nil, &SyntaxError{Kind: "SyntaxError", Msg: "Unexpected token ')'", Line: 1}
+	}
+	if _, err := parse("", body); err != nil {
 		return nil, err
 	}
-	if _, err := ParseWith("("+head+" anonymous("+params+"\n) {\n})", Options{}); err != nil {
+	if _, err := parse(params, ""); err != nil {
 		return nil, err
 	}
-	return ParseWith("("+head+" anonymous("+params+"\n) {\n"+body+"\n})", Options{})
+	return parse(params, body)
 }
 
 type fnState struct {
@@ -68,8 +83,10 @@ type fnState struct {
 	arrow                          bool
 	superProp, superCall           bool
 	noArgs                         bool
+	static                         bool // in a class static block: await is reserved
 	labels                         []label
 	loops, switches                int
+	nest                           int  // blocks around the statement
 	params                         bool // parsing the parameters
 }
 
@@ -85,6 +102,8 @@ type parser struct {
 	prevEnd int
 	fn      *fnState
 	cover   int // position of a {a = 1} not yet turned into a pattern, or -1
+	dup     int // the value of cover that stands for a second __proto__
+	arrowAt int // where the innermost assignment expression starts
 	depth   int
 	noIn    bool
 }
@@ -179,7 +198,7 @@ func (p *parser) identName(t Token) string {
 		p.unexpected(t)
 	case t.Lit == "yield" && p.fn.generator:
 		p.fail(t.Pos, "Unexpected identifier 'yield'")
-	case t.Lit == "await" && p.fn.async:
+	case t.Lit == "await" && (p.fn.async || p.fn.static):
 		p.fail(t.Pos, "Unexpected reserved word")
 	}
 	return t.Lit
@@ -247,6 +266,9 @@ func continuesExpr(k TokenKind) bool {
 
 func (p *parser) checkCover() {
 	if p.cover >= 0 {
+		if p.cover == p.dup {
+			p.fail(p.cover, "Duplicate __proto__ fields are not allowed in object literals")
+		}
 		p.fail(p.cover, "Invalid shorthand property initializer")
 	}
 }
@@ -258,6 +280,59 @@ func (p *parser) letDecl() bool {
 	}
 	n := p.peek()
 	return n.Kind == TokIdent || n.Kind == TokLBracket || n.Kind == TokLBrace || (n.Kind == TokEnum)
+}
+
+// using reports whether cur starts a using declaration: 1, or 2 for await using.
+func (p *parser) using(head bool) int {
+	pos, cur, prev := p.lex.pos, p.cur, p.prevEnd
+	defer func() { p.lex.pos, p.cur, p.prevEnd = pos, cur, prev }()
+	n := 1
+	if p.word("await") && p.fn.async {
+		if p.next(); p.cur.NewlineBefore {
+			return 0
+		}
+		n = 2
+	}
+	if !p.word("using") {
+		return 0
+	}
+	p.next()
+	if !p.is(TokIdent) || p.cur.NewlineBefore {
+		return 0
+	}
+	if head && n == 1 && p.word("of") {
+		if k := p.peek().Kind; k != TokAssign && k != TokSemicolon && k != TokComma {
+			return 0
+		}
+	}
+	return n
+}
+
+// usingDecls parses the declarations after using.
+func (p *parser) usingDecls(kind int, head bool) *VarDeclList {
+	if kind == 2 {
+		p.next()
+	}
+	p.next()
+	l := &VarDeclList{Kind: TokConst, Using: kind}
+	for {
+		pos := p.cur.Pos
+		id := p.bindingIdent()
+		if id.Name == "let" {
+			p.fail(pos, "let is disallowed as a lexically bound name")
+		}
+		d := &VarDecl{Target: id}
+		if p.eat(TokAssign) {
+			d.Init = p.assign()
+			p.checkCover()
+		} else if !head || len(l.Decls) > 0 || !(p.is(TokIn) || p.word("of")) {
+			p.fail(p.cur.Pos, "Missing initializer in using declaration")
+		}
+		l.Decls = append(l.Decls, d)
+		if !p.eat(TokComma) {
+			return l
+		}
+	}
 }
 
 // stmt parses a statement; decl says declarations are allowed too.
@@ -395,6 +470,13 @@ func (p *parser) stmt(decl bool) Stmt {
 				p.fail(t.Pos, "Lexical declaration cannot appear in a single-statement context")
 			}
 		}
+		if decl && (t.Lit == "using" || t.Lit == "await") && (p.fn.up != nil || p.fn.nest > 0) {
+			if k := p.using(false); k != 0 {
+				s := p.usingDecls(k, false)
+				p.semi()
+				return s
+			}
+		}
 		if t.Lit == "async" && !t.Escaped {
 			if n := p.peek(); n.Kind == TokFunction && !n.NewlineBefore {
 				if !decl {
@@ -475,11 +557,13 @@ func (p *parser) paren() Expr {
 func (p *parser) block() *BlockStmt {
 	p.expect(TokLBrace)
 	b := &BlockStmt{}
+	p.fn.nest++
 	for !p.is(TokRBrace) {
 		if s := p.stmt(true); s != nil {
 			b.Body = append(b.Body, s)
 		}
 	}
+	p.fn.nest--
 	p.next()
 	return b
 }
@@ -630,7 +714,18 @@ func (p *parser) forStmt() Stmt {
 		kind = TokLet
 	}
 	inOf := func() bool { return p.is(TokIn) || p.word("of") }
-	if kind != 0 {
+	if u := p.using(true); kind == 0 && u != 0 {
+		p.noIn = true
+		l := p.usingDecls(u, true)
+		p.noIn = false
+		if d := l.Decls[0]; d.Init == nil {
+			if p.is(TokIn) {
+				p.fail(start.Pos, "Invalid left-hand side in for-in loop: Must have a single binding.")
+			}
+			return p.forInOf(&ForInOfStmt{IsOf: true, IsAwait: await, Kind: TokConst, Target: d.Target, Using: u})
+		}
+		init = l
+	} else if kind != 0 {
 		p.next()
 		p.noIn = true
 		pos := p.cur.Pos
@@ -775,6 +870,7 @@ func (p *parser) funcDecl(async bool) *FuncDecl {
 	id := p.bindingIdent()
 	f := p.function(FuncNormal, async, gen, pos)
 	f.Name = id.Name
+	p.checkFuncName(f, id.Pos)
 	return &FuncDecl{Name: id.Name, Fn: f, Id: id}
 }
 
@@ -798,11 +894,22 @@ func (p *parser) funcExpr() Expr {
 	f.Name = name
 	if name != "" {
 		f.SelfName = &Var{Name: name, Kind: VarFnName}
-		if f.Strict && (name == "eval" || name == "arguments" || strictReserved[name]) {
-			p.fail(namePos, "Unexpected eval or arguments in strict mode")
-		}
+		p.checkFuncName(f, namePos)
 	}
 	return &FuncExpr{Fn: f}
+}
+
+// checkFuncName rejects names that a "use strict" in the body forbids.
+func (p *parser) checkFuncName(f *Func, pos int) {
+	if !f.Strict {
+		return
+	}
+	if f.Name == "eval" || f.Name == "arguments" {
+		p.fail(pos, "Unexpected eval or arguments in strict mode")
+	}
+	if strictReserved[f.Name] {
+		p.fail(pos, "Unexpected strict mode reserved word")
+	}
 }
 
 // function parses parameters and body.
@@ -837,6 +944,9 @@ func (p *parser) function(kind FuncKind, async, gen bool, pos int) *Func {
 	}
 	p.expect(TokRParen)
 	st.params = false
+	if len(f.Params) > maxArgs {
+		p.fail(pos, "Too many parameters in function definition (only 65534 allowed)")
+	}
 	if kind == FuncGetter && len(f.Params) != 0 {
 		p.fail(pos, "Getter must not have any formal parameters.")
 	}
@@ -853,6 +963,9 @@ func (p *parser) function(kind FuncKind, async, gen bool, pos int) *Func {
 	p.noIn, p.cover = noIn, cover
 	return f
 }
+
+// maxArgs is the most parameters or arguments that a function takes.
+const maxArgs = 65534
 
 // funcBody parses { ... } for f in the current fnState.
 func (p *parser) funcBody(f *Func) {
@@ -944,13 +1057,16 @@ func (p *parser) arrow(items []Expr, async bool, pos int) Expr {
 			if i != len(items)-1 {
 				p.fail(pos, "Rest parameter must be last formal parameter")
 			}
+			if _, ok := s.Arg.(*AssignExpr); ok {
+				p.fail(pos, "Rest parameter may not have a default initializer")
+			}
 			f.Params = append(f.Params, &RestElement{Arg: p.binding(s.Arg, pos)})
 			continue
 		}
 		f.Params = append(f.Params, p.binding(it, pos))
 	}
 	up := p.fn
-	p.fn = &fnState{up: up, strict: up.strict, async: async, isFn: true, arrow: true, superProp: up.superProp, superCall: up.superCall, noArgs: up.noArgs}
+	p.fn = &fnState{up: up, strict: up.strict, async: async, isFn: true, arrow: true, superProp: up.superProp, superCall: up.superCall, noArgs: up.noArgs, static: up.static}
 	if up.up == nil && !up.isFn {
 		p.fn.isFn = true
 	}
@@ -984,7 +1100,7 @@ func (p *parser) binding(e Expr, pos int) Expr {
 			if e.Paren {
 				p.fail(e.Pos, "Invalid destructuring assignment target")
 			}
-			if (e.Name == "await" && p.fn.async) || (e.Name == "yield" && p.fn.generator) {
+			if (e.Name == "await" && (p.fn.async || p.fn.static)) || (e.Name == "yield" && p.fn.generator) {
 				p.fail(e.Pos, "Unexpected reserved word")
 			}
 		case *AssignPattern:
@@ -1137,7 +1253,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 			if p.is(TokLBrace) {
 				f := &Func{Kind: FuncFieldInit, Pos: start.Pos, Strict: true, Simple: true}
 				up := p.fn
-				p.fn = &fnState{up: up, strict: true, superProp: true, noArgs: true}
+				p.fn = &fnState{up: up, strict: true, superProp: true, noArgs: true, static: true}
 				p.next()
 				for !p.is(TokRBrace) {
 					if s := p.stmt(true); s != nil {
@@ -1300,6 +1416,7 @@ func (p *parser) assign() Expr {
 	p.enter()
 	defer func() { p.depth-- }()
 	t := p.cur
+	p.arrowAt = t.Pos
 	if t.Kind == TokIdent {
 		if p.fn.generator && t.Lit == "yield" && !t.Escaped {
 			return p.yield()
@@ -1389,6 +1506,9 @@ func (p *parser) yield() Expr {
 
 func (p *parser) cond() Expr {
 	c := p.binary(1)
+	if f, ok := c.(*FuncExpr); ok && f.Fn.Arrow && p.prevEnd == f.Fn.End && p.is(TokQuestion) {
+		p.unexpected(p.cur)
+	}
 	if !p.is(TokQuestion) {
 		return c
 	}
@@ -1551,9 +1671,13 @@ func (p *parser) leftHandSide() Expr {
 			if n := p.peek(); n.Kind == TokLParen && !n.NewlineBefore {
 				id := p.next()
 				cover := p.cover
+				ok := p.arrowAt == pos
 				p.cover = -1
 				args := p.args()
 				if p.is(TokArrow) {
+					if !ok {
+						p.fail(p.cur.Pos, "Malformed arrow function parameter list")
+					}
 					p.cover = cover
 					return p.arrow(args, true, pos)
 				}
@@ -1883,6 +2007,7 @@ func (p *parser) primary() Expr {
 
 func (p *parser) parenOrArrow() Expr {
 	start := p.cur.Pos
+	arrowOK := p.arrowAt == start
 	noIn, saved := p.noIn, p.cover
 	p.noIn, p.cover = false, -1
 	p.next()
@@ -1907,6 +2032,9 @@ func (p *parser) parenOrArrow() Expr {
 	p.next()
 	p.noIn = noIn
 	if p.is(TokArrow) {
+		if !arrowOK {
+			p.fail(p.cur.Pos, "Malformed arrow function parameter list")
+		}
 		p.cover = saved
 		return p.arrow(items, false, start)
 	}
@@ -1985,11 +2113,8 @@ func (p *parser) objectLit() Expr {
 				if x.Key.Computed == nil && x.Key.Name == "__proto__" {
 					x.Kind = "proto"
 					if proto && p.cover < 0 {
-						p.cover = -1
-						o.Props = append(o.Props, x)
-						// Only an error if this is not a pattern.
-						p.dupProto(o)
-						continue
+						p.cover = start.Pos // only an error if this is not a pattern
+						p.dup = p.cover
 					}
 					proto = true
 				}
@@ -2025,31 +2150,6 @@ func (p *parser) objectLit() Expr {
 	p.next()
 	p.noIn = noIn
 	return o
-}
-
-func (p *parser) dupProto(o *ObjectLit) {
-	if !p.is(TokRBrace) {
-		p.expect(TokComma)
-	}
-	// Look for the pattern case: only }= can follow a pattern.
-	pos, cur := p.lex.pos, p.cur
-	depth := 1
-	for depth > 0 {
-		switch p.cur.Kind {
-		case TokLBrace, TokLBracket, TokLParen:
-			depth++
-		case TokRBrace, TokRBracket, TokRParen:
-			depth--
-		case TokEOF:
-			p.unexpected(p.cur)
-		}
-		p.next()
-	}
-	pattern := p.is(TokAssign) || p.is(TokRParen) || p.is(TokRBracket) || p.is(TokComma)
-	p.lex.pos, p.cur = pos, cur
-	if !pattern {
-		p.fail(o.Pos, "Duplicate __proto__ fields are not allowed in object literals")
-	}
 }
 
 func sourceLine(src string, pos int) int { return 1 + strings.Count(src[:min(pos, len(src))], "\n") }

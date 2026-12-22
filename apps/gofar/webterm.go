@@ -71,6 +71,9 @@ type WebTermEnv struct {
 	Now       func() time.Time
 	Store     *settings.Store
 	TTY       bool // true when stdin is an interactive terminal
+	// Spawn starts a page's background work (fetches, service workers) on a
+	// goroutine accounted to the caller's Proc; see content.Options.Spawn.
+	Spawn func(fn func(context.Context))
 }
 
 // ParseWebTermArgs parses webterm flags and optional initial URL.
@@ -314,6 +317,7 @@ func (s *WebSession) Open(ctx context.Context, target string, push bool) error {
 		NoJS:           s.opt.NoJS,
 		WallClock:      true,
 		Settle:         s.opt.Settle,
+		Spawn:          s.env.Spawn,
 	})
 	if err != nil {
 		return err
@@ -332,6 +336,7 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 		NoJS:           s.opt.NoJS,
 		WallClock:      true,
 		Settle:         s.opt.Settle,
+		Spawn:          s.env.Spawn,
 	})
 	if err != nil {
 		return err
