@@ -591,7 +591,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
-		"display", "color", "background-color", "background-image", "box-shadow", "opacity", "visibility", "pointer-events", "transform",
+		"display", "color", "background-color", "background-image", "mask-image", "-webkit-mask-image", "mask", "-webkit-mask", "box-shadow", "opacity", "visibility", "pointer-events", "transform",
 		"box-sizing", "position", "float", "clear", "z-index", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap",
@@ -776,8 +776,10 @@ func expandSideBorder(side, val string, imp bool, order *int, out *[]Decl) {
 }
 
 // expandFont expands the CSS Fonts 4 `font` shorthand:
-//   font: [ <font-style> || <font-variant> || <font-weight> || <font-stretch> ]?
-//         <font-size> [ / <line-height> ]? <font-family>
+//
+//	font: [ <font-style> || <font-variant> || <font-weight> || <font-stretch> ]?
+//	      <font-size> [ / <line-height> ]? <font-family>
+//
 // Per CSS spec, omitted sub-properties reset to their initial values.
 func expandFont(val string, imp bool, order *int, out *[]Decl) {
 	raw := strings.TrimSpace(val)

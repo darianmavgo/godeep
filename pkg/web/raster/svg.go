@@ -67,12 +67,33 @@ func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH f
 		textAnchor  string
 		fontWeight  int
 		fontFamily  string
+		hasFillAttr bool
+	}
+	type svgDef struct {
+		shapes []svgShape
+		hasVB  bool
+		vbX    float64
+		vbY    float64
+		vbW    float64
+		vbH    float64
+	}
+	type defFrame struct {
+		id     string
+		depth  int
+		baseSX float64
+		baseSY float64
+		baseTX float64
+		baseTY float64
 	}
 	var shapes []svgShape
+	defs := map[string]*svgDef{}
+	var defFrames []defFrame
+	defsDepth := 0
 	gradColors := map[string]color.NRGBA{}
 	var curGradID string
 	skipDepth := 0
 	textIdx := -1
+	xmlDepth := 0
 
 	type groupState struct {
 		fill        string
@@ -119,6 +140,7 @@ func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH f
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			xmlDepth++
 			tag := strings.ToLower(t.Name.Local)
 			attrs := make(map[string]string, len(t.Attr))
 			for _, a := range t.Attr {
@@ -186,6 +208,47 @@ func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH f
 			}
 			stack = append(stack, next)
 
+			if id := attrs["id"]; id != "" && tag != "lineargradient" && tag != "radialgradient" && tag != "clippath" && tag != "mask" {
+				d := &svgDef{}
+				if tag == "symbol" {
+					if vb := attrs["viewbox"]; vb != "" {
+						nums := parseSVGNums(vb)
+						if len(nums) == 4 && nums[2] > 0 && nums[3] > 0 {
+							d.vbX, d.vbY, d.vbW, d.vbH = nums[0], nums[1], nums[2], nums[3]
+							d.hasVB = true
+						}
+					}
+				}
+				defs[id] = d
+				defFrames = append(defFrames, defFrame{
+					id: id, depth: xmlDepth,
+					baseSX: cur.scaleX, baseSY: cur.scaleY,
+					baseTX: cur.transX, baseTY: cur.transY,
+				})
+			}
+
+			recordShape := func(sh svgShape) {
+				if skipDepth == 0 && defsDepth == 0 {
+					shapes = append(shapes, sh)
+				}
+				for _, df := range defFrames {
+					d := defs[df.id]
+					if d == nil {
+						continue
+					}
+					rel := sh
+					if df.baseSX != 0 {
+						rel.scaleX = sh.scaleX / df.baseSX
+						rel.transX = (sh.transX - df.baseTX) / df.baseSX
+					}
+					if df.baseSY != 0 {
+						rel.scaleY = sh.scaleY / df.baseSY
+						rel.transY = (sh.transY - df.baseTY) / df.baseSY
+					}
+					d.shapes = append(d.shapes, rel)
+				}
+			}
+
 			switch tag {
 			case "svg":
 				sawSVG = true
@@ -201,7 +264,9 @@ func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH f
 				if par := strings.ToLower(strings.TrimSpace(attrs["preserveaspectratio"])); par != "" {
 					preserveAR = par
 				}
-			case "clippath", "mask", "title", "desc", "metadata", "style", "symbol":
+			case "defs", "symbol":
+				defsDepth++
+			case "clippath", "mask", "title", "desc", "metadata", "style":
 				skipDepth++
 			case "lineargradient", "radialgradient":
 				curGradID = attrs["id"]
@@ -214,22 +279,35 @@ func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH f
 					}
 				}
 			case "rect", "circle", "ellipse", "polygon", "polyline", "line", "path":
-				if skipDepth == 0 {
-					shapes = append(shapes, svgShape{
-						tag: tag, attrs: attrs,
+				recordShape(svgShape{
+					tag: tag, attrs: attrs,
+					fill: next.fill, fillOp: next.fillOp,
+					stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
+					op:     next.op,
+					scaleX: next.scaleX, scaleY: next.scaleY, transX: next.transX, transY: next.transY,
+					hasFillAttr: attrs["fill"] != "",
+				})
+			case "use":
+				if href := attrs["href"]; strings.HasPrefix(href, "#") {
+					ux := parseSVGLen(attrs["x"])
+					uy := parseSVGLen(attrs["y"])
+					recordShape(svgShape{
+						tag: "__use__", attrs: attrs,
 						fill: next.fill, fillOp: next.fillOp,
 						stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
-						op: next.op,
-						scaleX: next.scaleX, scaleY: next.scaleY, transX: next.transX, transY: next.transY,
+						op:     next.op,
+						scaleX: next.scaleX, scaleY: next.scaleY,
+						transX: next.transX + ux*next.scaleX, transY: next.transY + uy*next.scaleY,
+						hasFillAttr: attrs["fill"] != "",
 					})
 				}
 			case "text":
-				if skipDepth == 0 {
+				if skipDepth == 0 && defsDepth == 0 {
 					shapes = append(shapes, svgShape{
 						tag: tag, attrs: attrs,
 						fill: next.fill, fillOp: next.fillOp,
 						stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
-						op: next.op,
+						op:     next.op,
 						scaleX: next.scaleX, scaleY: next.scaleY, transX: next.transX, transY: next.transY,
 						fontSize: next.fontSize, textAnchor: next.textAnchor,
 						fontWeight: next.fontWeight, fontFamily: next.fontFamily,
@@ -238,15 +316,26 @@ func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH f
 				}
 			}
 		case xml.CharData:
-			if textIdx >= 0 && skipDepth == 0 {
+			if textIdx >= 0 && skipDepth == 0 && defsDepth == 0 {
 				shapes[textIdx].text += string(t)
 			}
 		case xml.EndElement:
 			tag := strings.ToLower(t.Name.Local)
-			if tag == "clippath" || tag == "mask" || tag == "title" || tag == "desc" || tag == "metadata" || tag == "style" || tag == "symbol" {
+			if tag == "defs" || tag == "symbol" {
+				if defsDepth > 0 {
+					defsDepth--
+				}
+			}
+			if tag == "clippath" || tag == "mask" || tag == "title" || tag == "desc" || tag == "metadata" || tag == "style" {
 				if skipDepth > 0 {
 					skipDepth--
 				}
+			}
+			for len(defFrames) > 0 && defFrames[len(defFrames)-1].depth == xmlDepth {
+				defFrames = defFrames[:len(defFrames)-1]
+			}
+			if xmlDepth > 0 {
+				xmlDepth--
 			}
 			if tag == "text" {
 				textIdx = -1
@@ -259,6 +348,64 @@ func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH f
 			}
 		}
 	}
+
+	// Expand <use href="#id"> references (supports forward references & nested uses).
+	var expandUses func(list []svgShape, depth int) []svgShape
+	expandUses = func(list []svgShape, depth int) []svgShape {
+		if depth > 8 {
+			return nil
+		}
+		var out []svgShape
+		for _, sh := range list {
+			if sh.tag != "__use__" {
+				out = append(out, sh)
+				continue
+			}
+			refID := strings.TrimPrefix(sh.attrs["href"], "#")
+			d := defs[refID]
+			if d == nil || len(d.shapes) == 0 {
+				continue
+			}
+			usx, usy := sh.scaleX, sh.scaleY
+			utx, uty := sh.transX, sh.transY
+			if d.hasVB && d.vbW > 0 && d.vbH > 0 {
+				uw := parseSVGLen(sh.attrs["width"])
+				uh := parseSVGLen(sh.attrs["height"])
+				if uw > 0 && uh <= 0 {
+					uh = uw * d.vbH / d.vbW
+				} else if uh > 0 && uw <= 0 {
+					uw = uh * d.vbW / d.vbH
+				}
+				if uw > 0 && uh > 0 {
+					s := math.Min(uw/d.vbW, uh/d.vbH)
+					utx += ((uw-d.vbW*s)*0.5 - d.vbX*s) * usx
+					uty += ((uh-d.vbH*s)*0.5 - d.vbY*s) * usy
+					usx *= s
+					usy *= s
+				} else {
+					utx -= d.vbX * usx
+					uty -= d.vbY * usy
+				}
+			}
+			inst := make([]svgShape, 0, len(d.shapes))
+			for _, ds := range d.shapes {
+				cp := ds
+				cp.scaleX = ds.scaleX * usx
+				cp.scaleY = ds.scaleY * usy
+				cp.transX = utx + ds.transX*usx
+				cp.transY = uty + ds.transY*usy
+				cp.op *= sh.op
+				if !ds.hasFillAttr && sh.fill != "" {
+					cp.fill = sh.fill
+					cp.fillOp *= sh.fillOp
+				}
+				inst = append(inst, cp)
+			}
+			out = append(out, expandUses(inst, depth+1)...)
+		}
+		return out
+	}
+	shapes = expandUses(shapes, 0)
 
 	if !sawSVG {
 		return nil, "", errors.New("skia: not an svg")

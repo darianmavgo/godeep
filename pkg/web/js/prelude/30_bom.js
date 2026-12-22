@@ -627,6 +627,46 @@
           return Promise.resolve(key._raw.slice().buffer);
         } catch (e) { return Promise.reject(e); }
       },
+      wrapKey(format, key, wrappingKey, wrapAlgorithm) {
+        try {
+          if (!key || !(key instanceof CryptoKey)) return Promise.reject(new TypeError("Failed to execute 'wrapKey' on 'SubtleCrypto': parameter 2 is not of type 'CryptoKey'."));
+          if (!wrappingKey || !(wrappingKey instanceof CryptoKey)) return Promise.reject(new TypeError("Failed to execute 'wrapKey' on 'SubtleCrypto': parameter 3 is not of type 'CryptoKey'."));
+          if (!key.extractable) return Promise.reject(new DOMException("key is not extractable", "InvalidAccessError"));
+          const fmt = String(format).toLowerCase();
+          const wname = algName(wrapAlgorithm).toUpperCase();
+          return this.exportKey(fmt, key).then((exported) => {
+            const bytes = fmt === "jwk"
+              ? new TextEncoder().encode(JSON.stringify(exported))
+              : new Uint8Array(exported);
+            if (wname === "AES-KW") {
+              if (!wrappingKey._raw) return Promise.reject(new DOMException("AES-KW requires a secret key", "InvalidAccessError"));
+              const b64 = cryptoHost("aesKwWrap", bytesToB64(wrappingKey._raw), bytesToB64(bytes));
+              return b64ToBytes(b64).buffer;
+            }
+            return this.encrypt(wrapAlgorithm, wrappingKey, bytes);
+          });
+        } catch (e) { return Promise.reject(e); }
+      },
+      unwrapKey(format, wrappedKey, unwrappingKey, unwrapAlgorithm, unwrappedKeyAlgorithm, extractable, keyUsages) {
+        try {
+          if (!unwrappingKey || !(unwrappingKey instanceof CryptoKey)) return Promise.reject(new TypeError("Failed to execute 'unwrapKey' on 'SubtleCrypto': parameter 3 is not of type 'CryptoKey'."));
+          const fmt = String(format).toLowerCase();
+          const uname = algName(unwrapAlgorithm).toUpperCase();
+          const plainP = uname === "AES-KW"
+            ? Promise.resolve().then(() => {
+                if (!unwrappingKey._raw) throw new DOMException("AES-KW requires a secret key", "InvalidAccessError");
+                const b64 = cryptoHost("aesKwUnwrap", bytesToB64(unwrappingKey._raw), bytesToB64(bufToBytes(wrappedKey)));
+                return b64ToBytes(b64).buffer;
+              })
+            : this.decrypt(unwrapAlgorithm, unwrappingKey, wrappedKey);
+          return plainP.then((plainBuf) => {
+            const keyData = fmt === "jwk"
+              ? JSON.parse(new TextDecoder().decode(new Uint8Array(plainBuf)))
+              : plainBuf;
+            return this.importKey(fmt, keyData, unwrappedKeyAlgorithm, extractable, keyUsages);
+          });
+        } catch (e) { return Promise.reject(e); }
+      },
       sign(alg, key, data) {
         try {
           const name = (algName(alg) || (key && key.algorithm ? algName(key.algorithm) : "")).toUpperCase();
@@ -2546,15 +2586,17 @@
   define(_int, "__canvasEncode", (canvas, type, quality) => {
     const w = canvas.width | 0, h = canvas.height | 0;
     if (w <= 0 || h <= 0) return null;
-    const ctx = canvasCtxs.get(canvas);
+    const ctx = canvasCtxs.get(canvas) || webglCtxs.get(canvas);
     if (ctx) return ctx._encode(type, quality);
     const id = c2d("new", w, h);
     if (!id) return null;
     try { return c2d("encode", id, String(type || "image/png"), quality === undefined ? -1 : num(quality)); } finally { c2d("free", id); }
   });
   // __canvasResized: setting width or height resets the bitmap and the
-  // context's state (HTML Â§4.12.5 "set bitmap dimensions").
+  // context's state (HTML §4.12.5 "set bitmap dimensions").
   define(_int, "__canvasResized", (canvas) => {
+    const wgl = webglCtxs.get(canvas);
+    if (wgl) { wgl._resetFB(); return; }
     const ctx = canvasCtxs.get(canvas);
     if (!ctx) return;
     ctx._m = [1, 0, 0, 1, 0, 0]; ctx._dash = []; ctx._stack = []; ctx._s = ctxInit(); ctx._path = [];
@@ -2573,9 +2615,20 @@
 
   // ---- WebGLRenderingContext & WebGL2RenderingContext ----------------------
   class WebGLObject {}
-  class WebGLBuffer extends WebGLObject {}
+  class WebGLBuffer extends WebGLObject { constructor() { super(); this._bytes = new Uint8Array(0); } }
   class WebGLFramebuffer extends WebGLObject {}
-  class WebGLProgram extends WebGLObject { constructor() { super(); this._shaders = []; this._attribs = new Map(); this._nextAttrib = 0; } }
+  class WebGLProgram extends WebGLObject {
+    constructor() {
+      super();
+      this._shaders = [];
+      this._attribs = new Map();
+      this._nextAttrib = 0;
+      this._uniforms = new Map();
+      this._fragColor = null;
+      this._fragColorUniform = null;
+      this._useVertexColor = false;
+    }
+  }
   class WebGLQuery extends WebGLObject {}
   class WebGLRenderbuffer extends WebGLObject {}
   class WebGLSampler extends WebGLObject {}
@@ -2728,8 +2781,22 @@
       this._lost = false;
       this._error = 0;
       this._clearColor = new Float32Array([0, 0, 0, 0]);
+      this._clearDepth = 1.0;
       this._program = null;
       this._exts = new Map();
+      this._arrayBuf = null;
+      this._elemBuf = null;
+      this._attribs = new Map();
+      this._constAttribs = new Map();
+      this._enabled = new Set();
+      this._viewport = null;
+      this._scissor = null;
+      this._fb = null;
+      this._depth = null;
+      this._fbW = 0;
+      this._fbH = 0;
+      this._gid = 0;
+      this._dirty = false;
       const a = attrs && typeof attrs === "object" ? attrs : {};
       this._attrs = {
         alpha: a.alpha !== undefined ? !!a.alpha : true,
@@ -2798,7 +2865,8 @@
         case 0x80A8: return this._attrs.antialias ? 1 : 0;
         case 0x80A9: return this._attrs.antialias ? 4 : 0;
         case 0x84FF: return 16;
-        case 0x0BA2: case 0x0C10: return new Int32Array([0, 0, this.drawingBufferWidth, this.drawingBufferHeight]);
+        case 0x0BA2: return new Int32Array(this._viewport || [0, 0, this.drawingBufferWidth, this.drawingBufferHeight]);
+        case 0x0C10: return new Int32Array(this._scissor || [0, 0, this.drawingBufferWidth, this.drawingBufferHeight]);
         case 0x0C22: return new Float32Array(this._clearColor);
         default: return 0;
       }
@@ -2818,7 +2886,32 @@
     createProgram() { return new WebGLProgram(); }
     attachShader(prog, shader) { if (prog && shader) prog._shaders.push(shader); }
     detachShader() {}
-    linkProgram() {}
+    linkProgram(prog) {
+      if (!prog) return;
+      prog._fragColor = null;
+      prog._fragColorUniform = null;
+      prog._useVertexColor = false;
+      for (const sh of prog._shaders) {
+        if (sh._type !== 0x8B30 || !sh._src) continue;
+        const src = sh._src;
+        // Parse constant gl_FragColor = vec4(r, g, b, a)
+        const mConst = /gl_FragColor\s*=\s*vec4\s*\(\s*([0-9.eE+-]+)\s*,\s*([0-9.eE+-]+)\s*,\s*([0-9.eE+-]+)\s*,\s*([0-9.eE+-]+)\s*\)/.exec(src);
+        if (mConst) {
+          prog._fragColor = [parseFloat(mConst[1]), parseFloat(mConst[2]), parseFloat(mConst[3]), parseFloat(mConst[4])];
+          continue;
+        }
+        // Parse uniform color: gl_FragColor = uColor; or vec4(uColor, 1.0)
+        const mUni = /gl_FragColor\s*=\s*(?:vec4\s*\(\s*)?([A-Za-z_]\w*)/.exec(src);
+        if (mUni) {
+          const id = mUni[1];
+          if (new RegExp("\\buniform\\s+vec[34]\\s+" + id + "\\b").test(src)) {
+            prog._fragColorUniform = id;
+          } else if (new RegExp("\\bvarying\\s+vec[34]\\s+" + id + "\\b").test(src)) {
+            prog._useVertexColor = true;
+          }
+        }
+      }
+    }
     validateProgram() {}
     getProgramParameter(_prog, pname) { return pname === 0x8B82 || pname === 0x8B83 ? true : 0; }
     getProgramInfoLog() { return ""; }
@@ -2834,22 +2927,152 @@
     getActiveAttrib() { return new WebGLActiveInfo("", 1, 0x1406); }
     getActiveUniform() { return new WebGLActiveInfo("", 1, 0x1406); }
     createBuffer() { return new WebGLBuffer(); }
-    bindBuffer() {}
-    bufferData() {}
-    bufferSubData() {}
-    deleteBuffer() {}
-    enableVertexAttribArray() {}
-    disableVertexAttribArray() {}
-    vertexAttribPointer() {}
-    uniform1f() {} uniform2f() {} uniform3f() {} uniform4f() {}
-    uniform1i() {} uniform2i() {} uniform3i() {} uniform4i() {}
-    uniform1fv() {} uniform2fv() {} uniform3fv() {} uniform4fv() {}
-    uniform1iv() {} uniform2iv() {} uniform3iv() {} uniform4iv() {}
-    uniformMatrix2fv() {} uniformMatrix3fv() {} uniformMatrix4fv() {}
-    viewport() {} scissor() {}
+    bindBuffer(target, buf) {
+      if (target === 0x8892) this._arrayBuf = buf || null;
+      else if (target === 0x8893) this._elemBuf = buf || null;
+    }
+    bufferData(target, data) {
+      const buf = target === 0x8892 ? this._arrayBuf : (target === 0x8893 ? this._elemBuf : null);
+      if (!buf) return;
+      if (typeof data === "number") {
+        buf._bytes = new Uint8Array(Math.max(0, data | 0));
+      } else if (data instanceof ArrayBuffer) {
+        buf._bytes = new Uint8Array(data.slice(0));
+      } else if (ArrayBuffer.isView(data)) {
+        buf._bytes = new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+      }
+    }
+    bufferSubData(target, offset, data) {
+      const buf = target === 0x8892 ? this._arrayBuf : (target === 0x8893 ? this._elemBuf : null);
+      if (!buf || !data) return;
+      const src = data instanceof ArrayBuffer ? new Uint8Array(data) : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null);
+      if (src) buf._bytes.set(src.subarray(0, Math.max(0, buf._bytes.length - (offset | 0))), offset | 0);
+    }
+    deleteBuffer(buf) {
+      if (this._arrayBuf === buf) this._arrayBuf = null;
+      if (this._elemBuf === buf) this._elemBuf = null;
+    }
+    enableVertexAttribArray(idx) {
+      const a = this._attribs.get(idx) || { enabled: false, buf: null, size: 4, type: 0x1406, normalized: false, stride: 0, offset: 0 };
+      a.enabled = true;
+      this._attribs.set(idx, a);
+    }
+    disableVertexAttribArray(idx) {
+      const a = this._attribs.get(idx);
+      if (a) a.enabled = false;
+    }
+    vertexAttribPointer(idx, size, type, normalized, stride, offset) {
+      const a = this._attribs.get(idx) || { enabled: false };
+      a.buf = this._arrayBuf;
+      a.size = size | 0;
+      a.type = type | 0;
+      a.normalized = !!normalized;
+      a.stride = stride | 0;
+      a.offset = offset | 0;
+      this._attribs.set(idx, a);
+    }
+    _setU(loc, val) { if (this._program && loc && loc._name) this._program._uniforms.set(loc._name, val); }
+    uniform1f(loc, v) { this._setU(loc, +v || 0); }
+    uniform2f(loc, a, b) { this._setU(loc, new Float32Array([+a || 0, +b || 0])); }
+    uniform3f(loc, a, b, c) { this._setU(loc, new Float32Array([+a || 0, +b || 0, +c || 0])); }
+    uniform4f(loc, a, b, c, d) { this._setU(loc, new Float32Array([+a || 0, +b || 0, +c || 0, +d || 0])); }
+    uniform1i(loc, v) { this._setU(loc, v | 0); }
+    uniform2i(loc, a, b) { this._setU(loc, new Int32Array([a | 0, b | 0])); }
+    uniform3i(loc, a, b, c) { this._setU(loc, new Int32Array([a | 0, b | 0, c | 0])); }
+    uniform4i(loc, a, b, c, d) { this._setU(loc, new Int32Array([a | 0, b | 0, c | 0, d | 0])); }
+    uniform1fv(loc, v) { this._setU(loc, new Float32Array(v || [])); }
+    uniform2fv(loc, v) { this._setU(loc, new Float32Array(v || [])); }
+    uniform3fv(loc, v) { this._setU(loc, new Float32Array(v || [])); }
+    uniform4fv(loc, v) { this._setU(loc, new Float32Array(v || [])); }
+    uniform1iv(loc, v) { this._setU(loc, new Int32Array(v || [])); }
+    uniform2iv(loc, v) { this._setU(loc, new Int32Array(v || [])); }
+    uniform3iv(loc, v) { this._setU(loc, new Int32Array(v || [])); }
+    uniform4iv(loc, v) { this._setU(loc, new Int32Array(v || [])); }
+    uniformMatrix2fv(loc, _t, v) { this._setU(loc, new Float32Array(v || [])); }
+    uniformMatrix3fv(loc, _t, v) { this._setU(loc, new Float32Array(v || [])); }
+    uniformMatrix4fv(loc, _t, v) { this._setU(loc, new Float32Array(v || [])); }
+    viewport(x, y, w, h) { this._viewport = [x | 0, y | 0, Math.max(0, w | 0), Math.max(0, h | 0)]; }
+    scissor(x, y, w, h) { this._scissor = [x | 0, y | 0, Math.max(0, w | 0), Math.max(0, h | 0)]; }
     clearColor(r, g2, b, a) { this._clearColor[0] = +r || 0; this._clearColor[1] = +g2 || 0; this._clearColor[2] = +b || 0; this._clearColor[3] = +a || 0; }
-    clearDepth() {} clearStencil() {} clear() {}
-    enable() {} disable() {} blendFunc() {} blendFuncSeparate() {} blendEquation() {}
+    clearDepth(d) { this._clearDepth = Math.max(0, Math.min(1, +d)); }
+    clearStencil() {}
+    _resetFB() {
+      this._fb = null; this._depth = null; this._fbW = 0; this._fbH = 0;
+      if (this._gid) {
+        const w = Math.max(1, this.drawingBufferWidth | 0), h = Math.max(1, this.drawingBufferHeight | 0);
+        c2d("size", this._gid, w, h);
+      }
+    }
+    _ensureFB() {
+      const w = Math.max(1, this.drawingBufferWidth | 0), h = Math.max(1, this.drawingBufferHeight | 0);
+      if (!this._fb || this._fbW !== w || this._fbH !== h) {
+        this._fbW = w; this._fbH = h;
+        this._fb = new Uint8Array(w * h * 4);
+        this._depth = new Float32Array(w * h);
+        this._depth.fill(1.0);
+        if (!this._gid) {
+          this._gid = c2d("new", w, h) || 0;
+          if (this._gid && c2dFree) c2dFree.register(this, this._gid);
+        } else {
+          c2d("size", this._gid, w, h);
+        }
+      }
+      return [w, h];
+    }
+    _markDirty() {
+      if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
+    }
+    _flush() {
+      this._dirty = false;
+      __dirtyCanvases.delete(this);
+      if (!this._fb || !this._gid) return;
+      const w = this._fbW, h = this._fbH, row = w * 4;
+      const topDown = new Uint8Array(this._fb.length);
+      for (let y = 0; y < h; y++) {
+        topDown.set(this._fb.subarray((h - 1 - y) * row, (h - y) * row), y * row);
+      }
+      c2d("put", this._gid, 0, 0, w, h, bytesToB64Chunked(topDown), 0, 0, w, h);
+    }
+    _encode(type, quality) {
+      this._ensureFB();
+      this._flush();
+      return this._gid ? c2d("encode", this._gid, String(type || "image/png"), quality === undefined ? -1 : num(quality)) : null;
+    }
+    clear(mask) {
+      const [w, h] = this._ensureFB();
+      let x0 = 0, y0 = 0, x1 = w, y1 = h;
+      if (this._enabled.has(0x0C11) && this._scissor) {
+        x0 = Math.max(0, this._scissor[0]);
+        y0 = Math.max(0, this._scissor[1]);
+        x1 = Math.min(w, this._scissor[0] + this._scissor[2]);
+        y1 = Math.min(h, this._scissor[1] + this._scissor[3]);
+      }
+      if (mask & 0x4000) {
+        const r = Math.max(0, Math.min(255, Math.round(this._clearColor[0] * 255)));
+        const g2 = Math.max(0, Math.min(255, Math.round(this._clearColor[1] * 255)));
+        const b = Math.max(0, Math.min(255, Math.round(this._clearColor[2] * 255)));
+        const a = Math.max(0, Math.min(255, Math.round(this._clearColor[3] * 255)));
+        const fb = this._fb;
+        for (let y = y0; y < y1; y++) {
+          let off = (y * w + x0) * 4;
+          for (let x = x0; x < x1; x++) {
+            fb[off] = r; fb[off + 1] = g2; fb[off + 2] = b; fb[off + 3] = a;
+            off += 4;
+          }
+        }
+        this._markDirty();
+      }
+      if (mask & 0x0100) {
+        const d = this._clearDepth;
+        for (let y = y0; y < y1; y++) {
+          let off = y * w + x0;
+          for (let x = x0; x < x1; x++) this._depth[off++] = d;
+        }
+      }
+    }
+    enable(cap) { this._enabled.add(cap | 0); }
+    disable(cap) { this._enabled.delete(cap | 0); }
+    blendFunc() {} blendFuncSeparate() {} blendEquation() {}
     cullFace() {} frontFace() {} depthFunc() {} depthMask() {} colorMask() {} lineWidth() {}
     pixelStorei() {} activeTexture() {}
     createTexture() { return new WebGLTexture(); }
@@ -2860,9 +3083,205 @@
     deleteFramebuffer() {}
     createRenderbuffer() { return new WebGLRenderbuffer(); }
     bindRenderbuffer() {} renderbufferStorage() {} deleteRenderbuffer() {}
-    drawArrays() {} drawElements() {}
-    readPixels(_x, _y, _w, _h, _fmt, _type, pixels) { if (pixels && pixels.fill) pixels.fill(0); }
-    finish() {} flush() {}
+    _readAttrib(a, idx) {
+      if (!a || !a.buf || !a.buf._bytes || a.size <= 0) return [0, 0, 0, 1];
+      const bpe = a.type === 0x1406 ? 4 : (a.type === 0x1402 || a.type === 0x1403 ? 2 : 1);
+      const stride = a.stride > 0 ? a.stride : a.size * bpe;
+      const base = a.offset + idx * stride;
+      const bytes = a.buf._bytes;
+      if (base < 0 || base + a.size * bpe > bytes.length) return [0, 0, 0, 1];
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const out = [0, 0, 0, 1];
+      for (let c = 0; c < Math.min(4, a.size); c++) {
+        const off = base + c * bpe;
+        if (a.type === 0x1406) out[c] = dv.getFloat32(off, true);
+        else if (a.type === 0x1403) out[c] = a.normalized ? dv.getUint16(off, true) / 65535 : dv.getUint16(off, true);
+        else if (a.type === 0x1402) out[c] = a.normalized ? dv.getInt16(off, true) / 32767 : dv.getInt16(off, true);
+        else if (a.type === 0x1401) out[c] = a.normalized ? dv.getUint8(off) / 255 : dv.getUint8(off);
+        else if (a.type === 0x1400) out[c] = a.normalized ? dv.getInt8(off) / 127 : dv.getInt8(off);
+      }
+      return out;
+    }
+    _resolveDrawAttribs() {
+      let posA = null, colA = null;
+      if (this._program) {
+        for (const [name, loc] of this._program._attribs.entries()) {
+          const a = this._attribs.get(loc);
+          if (!a || !a.enabled) continue;
+          const low = name.toLowerCase();
+          if (!colA && (low.includes("col") || low === "a_c")) colA = a;
+          else if (!posA && (low.includes("pos") || low.includes("vert") || low === "a_p")) posA = a;
+        }
+      }
+      if (!posA) {
+        for (const a of this._attribs.values()) {
+          if (a.enabled && a !== colA) { posA = a; break; }
+        }
+      }
+      return [posA, colA];
+    }
+    _resolveFragColor() {
+      if (this._program) {
+        if (this._program._fragColor) return this._program._fragColor;
+        if (this._program._fragColorUniform) {
+          const u = this._program._uniforms.get(this._program._fragColorUniform);
+          if (u && u.length >= 3) return [u[0], u[1], u[2], u.length >= 4 ? u[3] : 1];
+        }
+        for (const [name, u] of this._program._uniforms.entries()) {
+          if (name.toLowerCase().includes("col") && u && u.length >= 3) {
+            return [u[0], u[1], u[2], u.length >= 4 ? u[3] : 1];
+          }
+        }
+      }
+      return [1, 1, 1, 1];
+    }
+    _plot(x, y, z, r, g2, b, a, w, h, x0, y0, x1, y1, depthTest, blend) {
+      if (x < x0 || x >= x1 || y < y0 || y >= y1) return;
+      const di = y * w + x;
+      if (depthTest) {
+        if (z > this._depth[di]) return;
+        this._depth[di] = z;
+      }
+      const off = di * 4;
+      const sr = Math.max(0, Math.min(255, Math.round(r * 255)));
+      const sg = Math.max(0, Math.min(255, Math.round(g2 * 255)));
+      const sb = Math.max(0, Math.min(255, Math.round(b * 255)));
+      const sa = Math.max(0, Math.min(255, Math.round(a * 255)));
+      if (blend && sa < 255) {
+        const fa = sa / 255, ia = 1 - fa;
+        this._fb[off] = Math.round(sr * fa + this._fb[off] * ia);
+        this._fb[off + 1] = Math.round(sg * fa + this._fb[off + 1] * ia);
+        this._fb[off + 2] = Math.round(sb * fa + this._fb[off + 2] * ia);
+        this._fb[off + 3] = Math.min(255, Math.round(sa + this._fb[off + 3] * ia));
+      } else {
+        this._fb[off] = sr; this._fb[off + 1] = sg; this._fb[off + 2] = sb; this._fb[off + 3] = sa;
+      }
+    }
+    _rasterize(mode, indices) {
+      if (!indices || indices.length === 0) return;
+      const [posA, colA] = this._resolveDrawAttribs();
+      if (!posA) return;
+      const [w, h] = this._ensureFB();
+      const vp = this._viewport || [0, 0, w, h];
+      let x0 = 0, y0 = 0, x1 = w, y1 = h;
+      if (this._enabled.has(0x0C11) && this._scissor) {
+        x0 = Math.max(0, this._scissor[0]);
+        y0 = Math.max(0, this._scissor[1]);
+        x1 = Math.min(w, this._scissor[0] + this._scissor[2]);
+        y1 = Math.min(h, this._scissor[1] + this._scissor[3]);
+      }
+      const depthTest = this._enabled.has(0x0B71);
+      const blend = this._enabled.has(0x0BE2);
+      const baseCol = this._resolveFragColor();
+      const useVCol = !!colA && (!this._program || this._program._useVertexColor || (!this._program._fragColor && !this._program._fragColorUniform));
+      const vert = (vi) => {
+        const p = this._readAttrib(posA, vi);
+        const invW = p[3] && p[3] !== 0 ? 1 / p[3] : 1;
+        const sx = vp[0] + (p[0] * invW * 0.5 + 0.5) * vp[2];
+        const sy = vp[1] + (p[1] * invW * 0.5 + 0.5) * vp[3];
+        const sz = p[2] * invW * 0.5 + 0.5;
+        const c = useVCol ? this._readAttrib(colA, vi) : baseCol;
+        return [sx, sy, sz, c[0], c[1], c[2], c[3]];
+      };
+      const drawTri = (v0, v1, v2) => {
+        const minX = Math.max(x0, Math.floor(Math.min(v0[0], v1[0], v2[0])));
+        const maxX = Math.min(x1 - 1, Math.ceil(Math.max(v0[0], v1[0], v2[0])));
+        const minY = Math.max(y0, Math.floor(Math.min(v0[1], v1[1], v2[1])));
+        const maxY = Math.min(y1 - 1, Math.ceil(Math.max(v0[1], v1[1], v2[1])));
+        const area = (v1[0] - v0[0]) * (v2[1] - v0[1]) - (v2[0] - v0[0]) * (v1[1] - v0[1]);
+        if (Math.abs(area) < 1e-6) return;
+        const invA = 1 / area;
+        for (let py = minY; py <= maxY; py++) {
+          const cy = py + 0.5;
+          for (let px = minX; px <= maxX; px++) {
+            const cx = px + 0.5;
+            const w0 = ((v1[0] - cx) * (v2[1] - cy) - (v2[0] - cx) * (v1[1] - cy)) * invA;
+            const w1 = ((v2[0] - cx) * (v0[1] - cy) - (v0[0] - cx) * (v2[1] - cy)) * invA;
+            const w2 = 1 - w0 - w1;
+            if (w0 >= 0 && w1 >= 0 && w2 >= 0) {
+              const z = w0 * v0[2] + w1 * v1[2] + w2 * v2[2];
+              const r = w0 * v0[3] + w1 * v1[3] + w2 * v2[3];
+              const g2 = w0 * v0[4] + w1 * v1[4] + w2 * v2[4];
+              const b = w0 * v0[5] + w1 * v1[5] + w2 * v2[5];
+              const a = w0 * v0[6] + w1 * v1[6] + w2 * v2[6];
+              this._plot(px, py, z, r, g2, b, a, w, h, x0, y0, x1, y1, depthTest, blend);
+            }
+          }
+        }
+      };
+      const drawLine = (v0, v1) => {
+        const steps = Math.max(1, Math.ceil(Math.max(Math.abs(v1[0] - v0[0]), Math.abs(v1[1] - v0[1]))));
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          this._plot(Math.round(v0[0] + (v1[0] - v0[0]) * t), Math.round(v0[1] + (v1[1] - v0[1]) * t),
+            v0[2] + (v1[2] - v0[2]) * t, v0[3] + (v1[3] - v0[3]) * t, v0[4] + (v1[4] - v0[4]) * t,
+            v0[5] + (v1[5] - v0[5]) * t, v0[6] + (v1[6] - v0[6]) * t, w, h, x0, y0, x1, y1, depthTest, blend);
+        }
+      };
+      if (mode === 4) { // TRIANGLES
+        for (let i = 0; i + 2 < indices.length; i += 3) drawTri(vert(indices[i]), vert(indices[i + 1]), vert(indices[i + 2]));
+      } else if (mode === 5) { // TRIANGLE_STRIP
+        for (let i = 0; i + 2 < indices.length; i++) drawTri(vert(indices[i]), vert(indices[i + 1]), vert(indices[i + 2]));
+      } else if (mode === 6) { // TRIANGLE_FAN
+        const v0 = vert(indices[0]);
+        for (let i = 1; i + 1 < indices.length; i++) drawTri(v0, vert(indices[i]), vert(indices[i + 1]));
+      } else if (mode === 1) { // LINES
+        for (let i = 0; i + 1 < indices.length; i += 2) drawLine(vert(indices[i]), vert(indices[i + 1]));
+      } else if (mode === 3 || mode === 2) { // LINE_STRIP / LINE_LOOP
+        for (let i = 0; i + 1 < indices.length; i++) drawLine(vert(indices[i]), vert(indices[i + 1]));
+        if (mode === 2 && indices.length > 2) drawLine(vert(indices[indices.length - 1]), vert(indices[0]));
+      } else if (mode === 0) { // POINTS
+        for (let i = 0; i < indices.length; i++) {
+          const v = vert(indices[i]);
+          this._plot(Math.round(v[0]), Math.round(v[1]), v[2], v[3], v[4], v[5], v[6], w, h, x0, y0, x1, y1, depthTest, blend);
+        }
+      }
+      this._markDirty();
+    }
+    drawArrays(mode, first, count) {
+      const f = first | 0, n = count | 0;
+      if (n <= 0) return;
+      const idx = new Int32Array(n);
+      for (let i = 0; i < n; i++) idx[i] = f + i;
+      this._rasterize(mode | 0, idx);
+    }
+    drawElements(mode, count, type, offset) {
+      const n = count | 0, off = offset | 0;
+      if (n <= 0 || !this._elemBuf || !this._elemBuf._bytes) return;
+      const bytes = this._elemBuf._bytes;
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const bpe = type === 0x1405 ? 4 : (type === 0x1403 ? 2 : 1);
+      const idx = new Int32Array(n);
+      for (let i = 0; i < n; i++) {
+        const p = off + i * bpe;
+        if (p + bpe > bytes.length) break;
+        idx[i] = bpe === 4 ? dv.getUint32(p, true) : (bpe === 2 ? dv.getUint16(p, true) : dv.getUint8(p));
+      }
+      this._rasterize(mode | 0, idx);
+    }
+    readPixels(x, y, width, height, _fmt, _type, pixels) {
+      if (!pixels) return;
+      const [w, h] = this._ensureFB();
+      const rx = x | 0, ry = y | 0, rw = width | 0, rh = height | 0;
+      for (let py = 0; py < rh; py++) {
+        const sy = ry + py;
+        for (let px = 0; px < rw; px++) {
+          const sx = rx + px;
+          const dstOff = (py * rw + px) * 4;
+          if (sx >= 0 && sx < w && sy >= 0 && sy < h) {
+            const srcOff = (sy * w + sx) * 4;
+            pixels[dstOff] = this._fb[srcOff];
+            pixels[dstOff + 1] = this._fb[srcOff + 1];
+            pixels[dstOff + 2] = this._fb[srcOff + 2];
+            pixels[dstOff + 3] = this._fb[srcOff + 3];
+          } else {
+            pixels[dstOff] = 0; pixels[dstOff + 1] = 0; pixels[dstOff + 2] = 0; pixels[dstOff + 3] = 0;
+          }
+        }
+      }
+    }
+    finish() { this._flush(); }
+    flush() { this._flush(); }
     bindAttribLocation() {} blendColor() {} blendEquationSeparate() {}
     compressedTexImage2D() {} compressedTexSubImage2D() {} copyTexImage2D() {} copyTexSubImage2D() {}
     depthRange() {} hint() {} polygonOffset() {} sampleCoverage() {}
@@ -2874,14 +3293,15 @@
     getShaderSource(sh) { return sh && sh._src ? sh._src : ""; }
     getBufferParameter() { return 0; } getFramebufferAttachmentParameter() { return 0; }
     getRenderbufferParameter() { return 0; } getTexParameter() { return 0; }
-    getUniform() { return null; } getVertexAttrib() { return 0; } getVertexAttribOffset() { return 0; }
+    getUniform(prog, loc) { return (prog && loc && loc._name && prog._uniforms.has(loc._name)) ? prog._uniforms.get(loc._name) : null; }
+    getVertexAttrib() { return 0; } getVertexAttribOffset() { return 0; }
     isBuffer(o) { return o instanceof WebGLBuffer; }
     isFramebuffer(o) { return o instanceof WebGLFramebuffer; }
     isProgram(o) { return o instanceof WebGLProgram; }
     isRenderbuffer(o) { return o instanceof WebGLRenderbuffer; }
     isShader(o) { return o instanceof WebGLShader; }
     isTexture(o) { return o instanceof WebGLTexture; }
-    isEnabled() { return false; }
+    isEnabled(cap) { return this._enabled.has(cap | 0); }
     makeXRCompatible() { return Promise.resolve(); }
     drawingBufferStorage() {}
     texElementSubImage2D() {}

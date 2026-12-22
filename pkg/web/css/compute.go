@@ -1,6 +1,7 @@
 package css
 
 import (
+	"image"
 	"image/color"
 	"strconv"
 	"strings"
@@ -54,17 +55,20 @@ type Style struct {
 	RadialGrad      *RadialGradient
 	LinearGrad      *LinearGradient
 	BackgroundImage string
+	MaskImage       string
+	BGImg           image.Image // decoded CSS background-image (also used for ::before/::after)
+	MaskImg         image.Image // decoded CSS mask-image (alpha mask applied to background)
 	BoxShadows      []BoxShadow
 	Opacity         float64
 
-	FontSize   float64
-	FontWeight int
-	FontStyle  string // normal or italic
-	FontFamily string
+	FontSize      float64
+	FontWeight    int
+	FontStyle     string // normal or italic
+	FontFamily    string
 	TextAlign     string // left, right, center
 	VerticalAlign string // baseline, top, middle, bottom, sub, super, text-top, text-bottom
 	WhiteSpace    string // normal, pre, nowrap
-	LineHeight Length
+	LineHeight    Length
 
 	BoxSizing string // content-box or border-box
 	Position  string // static, relative, absolute, fixed
@@ -80,9 +84,9 @@ type Style struct {
 	Width, Height        Length
 	MinWidth, MaxWidth   Length
 	MinHeight, MaxHeight Length
-	AspectRatio          float64 // width / height when > 0
-	ObjectFit            string  // fill, cover, contain
-	Overflow             string  // visible, hidden
+	AspectRatio          float64   // width / height when > 0
+	ObjectFit            string    // fill, cover, contain
+	Overflow             string    // visible, hidden
 	Margin               [4]Length // top right bottom left
 	Padding              [4]Length
 	BorderWidth          [4]float64 // pixels
@@ -90,21 +94,21 @@ type Style struct {
 	BorderColors         [4]color.NRGBA // top right bottom left
 	BorderRadius         Length
 
-	FlexDirection    string // row, column, row-reverse, column-reverse
-	FlexWrap         string // nowrap, wrap, wrap-reverse
-	JustifyContent   string // flex-start, center, flex-end, space-between, space-around
-	AlignItems       string // stretch, flex-start, center, flex-end
-	AlignSelf        string // auto, stretch, flex-start, center, flex-end
-	FlexGrow         float64
-	FlexShrink       float64
-	FlexBasis        Length
-	Order            int
-	Visibility       string // visible, hidden, collapse
-	PointerEvents    string // auto, none
-	Transform        string // raw transform value (translate/translateX/translateY/scale)
-	Gap              float64
-	RowGap           float64
-	ColGap           float64
+	FlexDirection     string // row, column, row-reverse, column-reverse
+	FlexWrap          string // nowrap, wrap, wrap-reverse
+	JustifyContent    string // flex-start, center, flex-end, space-between, space-around
+	AlignItems        string // stretch, flex-start, center, flex-end
+	AlignSelf         string // auto, stretch, flex-start, center, flex-end
+	FlexGrow          float64
+	FlexShrink        float64
+	FlexBasis         Length
+	Order             int
+	Visibility        string // visible, hidden, collapse
+	PointerEvents     string // auto, none
+	Transform         string // raw transform value (translate/translateX/translateY/scale)
+	Gap               float64
+	RowGap            float64
+	ColGap            float64
 	GridTemplateCols  string
 	GridTemplateAreas string
 	GridArea          string
@@ -850,43 +854,43 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 	// Legacy HTML presentational attributes (specificity 0,0,0, Author origin).
 	if pseudoElem == "" {
 		if bg := strings.TrimSpace(n.Get("bgcolor")); bg != "" {
-		consider(Decl{Prop: "background-color", Value: bg}, OriginAuthor, [3]int{0, 0, 0}, -2)
-	}
-	if n.Tag == "table" || n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
-		if wa := strings.TrimSpace(n.Get("width")); wa != "" && n.Tag != "tr" {
-			if _, err := strconv.ParseFloat(wa, 64); err == nil {
-				wa += "px"
-			}
-			consider(Decl{Prop: "width", Value: wa}, OriginAuthor, [3]int{0, 0, 0}, -1)
+			consider(Decl{Prop: "background-color", Value: bg}, OriginAuthor, [3]int{0, 0, 0}, -2)
 		}
-		if ha := strings.TrimSpace(n.Get("height")); ha != "" {
-			if _, err := strconv.ParseFloat(ha, 64); err == nil {
-				ha += "px"
+		if n.Tag == "table" || n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
+			if wa := strings.TrimSpace(n.Get("width")); wa != "" && n.Tag != "tr" {
+				if _, err := strconv.ParseFloat(wa, 64); err == nil {
+					wa += "px"
+				}
+				consider(Decl{Prop: "width", Value: wa}, OriginAuthor, [3]int{0, 0, 0}, -1)
 			}
-			consider(Decl{Prop: "height", Value: ha}, OriginAuthor, [3]int{0, 0, 0}, -1)
-		}
-		if n.Tag == "table" && (strings.EqualFold(strings.TrimSpace(n.Get("align")), "center") || (n.Parent != nil && n.Parent.Tag == "center")) {
-			consider(Decl{Prop: "margin-left", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
-			consider(Decl{Prop: "margin-right", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
-		}
-		if n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
-			switch strings.ToLower(strings.TrimSpace(n.Get("align"))) {
-			case "left", "right", "center", "justify":
-				consider(Decl{Prop: "text-align", Value: strings.ToLower(strings.TrimSpace(n.Get("align")))}, OriginAuthor, [3]int{0, 0, 0}, -2)
+			if ha := strings.TrimSpace(n.Get("height")); ha != "" {
+				if _, err := strconv.ParseFloat(ha, 64); err == nil {
+					ha += "px"
+				}
+				consider(Decl{Prop: "height", Value: ha}, OriginAuthor, [3]int{0, 0, 0}, -1)
 			}
-			switch va := strings.ToLower(strings.TrimSpace(n.Get("valign"))); va {
-			case "top", "middle", "bottom", "baseline":
-				consider(Decl{Prop: "vertical-align", Value: va}, OriginAuthor, [3]int{0, 0, 0}, -2)
+			if n.Tag == "table" && (strings.EqualFold(strings.TrimSpace(n.Get("align")), "center") || (n.Parent != nil && n.Parent.Tag == "center")) {
+				consider(Decl{Prop: "margin-left", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
+				consider(Decl{Prop: "margin-right", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
 			}
-		}
-		if n.Tag == "td" || n.Tag == "th" {
-			if cp := ancestorTableCellPadding(n); cp != "" {
-				for _, p := range []string{"padding-top", "padding-right", "padding-bottom", "padding-left"} {
-					consider(Decl{Prop: p, Value: cp}, OriginAuthor, [3]int{0, 0, 0}, -2)
+			if n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
+				switch strings.ToLower(strings.TrimSpace(n.Get("align"))) {
+				case "left", "right", "center", "justify":
+					consider(Decl{Prop: "text-align", Value: strings.ToLower(strings.TrimSpace(n.Get("align")))}, OriginAuthor, [3]int{0, 0, 0}, -2)
+				}
+				switch va := strings.ToLower(strings.TrimSpace(n.Get("valign"))); va {
+				case "top", "middle", "bottom", "baseline":
+					consider(Decl{Prop: "vertical-align", Value: va}, OriginAuthor, [3]int{0, 0, 0}, -2)
+				}
+			}
+			if n.Tag == "td" || n.Tag == "th" {
+				if cp := ancestorTableCellPadding(n); cp != "" {
+					for _, p := range []string{"padding-top", "padding-right", "padding-bottom", "padding-left"} {
+						consider(Decl{Prop: p, Value: cp}, OriginAuthor, [3]int{0, 0, 0}, -2)
+					}
 				}
 			}
 		}
-	}
 		if inline := strings.TrimSpace(n.Get("style")); inline != "" {
 			ord := 0
 			for _, d := range parseDecls(inline, &ord) {
@@ -1380,6 +1384,14 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 			st.RadialGrad = parseRadialGradient(v)
 			st.LinearGrad = parseLinearGradient(v)
 			st.BackgroundImage = parseBackgroundURL(v)
+		}
+	}
+	if has(propMaskImage) {
+		w := wins[propMaskImage]
+		if !w.parsed.hasVar {
+			st.MaskImage = w.parsed.strVal
+		} else {
+			st.MaskImage = parseBackgroundURL(strVal(propMaskImage))
 		}
 	}
 	if has(propBoxShadow) {

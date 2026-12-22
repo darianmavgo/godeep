@@ -144,6 +144,7 @@ type Page struct {
 	nextConsoleID       int
 	nextNetworkID       int
 	fonts               *skia.Fonts
+	urlImages           map[string]image.Image
 	sheets              []string
 	ruleSet             *css.RuleSet
 	sheetsDirty         bool

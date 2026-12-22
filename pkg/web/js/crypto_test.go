@@ -286,3 +286,42 @@ func TestCryptoSubtleEd25519AndInvalidJWK(t *testing.T) {
 		t.Fatalf("unexpected Ed25519/invalid results: %+v", res)
 	}
 }
+
+func TestCryptoSubtleWrapUnwrapKey(t *testing.T) {
+	rt := newCryptoRuntime(t)
+	res := evalAsyncJSON(t, rt, `
+		const kek = await crypto.subtle.generateKey({ name: "AES-KW", length: 256 }, true, ["wrapKey", "unwrapKey"]);
+		const target = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+
+		// 1. AES-KW raw wrap + unwrap + round-trip encrypt/decrypt
+		const wrappedKW = await crypto.subtle.wrapKey("raw", target, kek, "AES-KW");
+		const unwrappedKW = await crypto.subtle.unwrapKey("raw", wrappedKW, kek, "AES-KW", { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+		const iv = new Uint8Array(12);
+		const msg = new TextEncoder().encode("wrapped key works");
+		const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, target, msg);
+		const pt = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, unwrappedKW, ct));
+
+		// 2. AES-KW tampered wrapped bytes must fail integrity check
+		const bad = new Uint8Array(wrappedKW.slice(0));
+		bad[0] ^= 0xff;
+		let badKWRejected = false;
+		try {
+			await crypto.subtle.unwrapKey("raw", bad, kek, "AES-KW", { name: "AES-GCM", length: 256 }, true, ["decrypt"]);
+		} catch (_) {
+			badKWRejected = true;
+		}
+
+		// 3. AES-GCM JWK wrap + unwrap
+		const gcmKek = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["wrapKey", "unwrapKey", "encrypt", "decrypt"]);
+		const wiv = new Uint8Array(12).fill(7);
+		const wrappedJWK = await crypto.subtle.wrapKey("jwk", target, gcmKek, { name: "AES-GCM", iv: wiv });
+		const unwrappedJWK = await crypto.subtle.unwrapKey("jwk", wrappedJWK, gcmKek, { name: "AES-GCM", iv: wiv }, { name: "AES-GCM", length: 256 }, true, ["decrypt"]);
+		const ptJWK = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, unwrappedJWK, ct));
+
+		return { pt, badKWRejected, ptJWK, kwLen: wrappedKW.byteLength };
+	`)
+
+	if res["pt"] != "wrapped key works" || res["ptJWK"] != "wrapped key works" || res["badKWRejected"] != true || res["kwLen"] != float64(40) {
+		t.Fatalf("unexpected wrapKey/unwrapKey results: %+v", res)
+	}
+}

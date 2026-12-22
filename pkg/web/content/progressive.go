@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	skia "godeep/pkg/web/raster"
@@ -236,41 +237,62 @@ func fetchImage(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher
 	return img, nil
 }
 
-// imageJob is one unique image URL and the nodes that show it.
+// imageJob is one unique image URL and the nodes/styles that show it.
 type imageJob struct {
-	ref   string
-	nodes []*dom.Node
-	bg    bool // CSS background-image (else <img src>)
-	img   image.Image
-	warn  string
+	ref        string
+	nodes      []*dom.Node
+	bgStyles   []*css.Style
+	maskStyles []*css.Style
+	bg         bool // CSS background-image or mask-image (else <img src>)
+	img        image.Image
+	warn       string
 }
 
-// backgroundImageJobs lists the unique CSS background-image URLs of elements
-// that are not already replaced, in a stable document order.
+// backgroundImageJobs lists the unique CSS background-image and mask-image URLs
+// of elements (including ::before/::after pseudo-elements) in a stable document order.
 func (p *Page) backgroundImageJobs() []*imageJob {
 	if p == nil || len(p.Styles) == 0 || p.Doc == nil {
 		return nil
 	}
 	byURL := map[string]*imageJob{}
 	var jobs []*imageJob
-	p.Doc.Walk(func(n *dom.Node) {
-		st := p.Styles[n]
-		if st == nil || st.BackgroundImage == "" {
-			return
-		}
-		if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" {
-			return
-		}
-		if _, exists := p.Replaced[n]; exists {
-			return
-		}
-		j := byURL[st.BackgroundImage]
+	addJob := func(ref string) *imageJob {
+		j := byURL[ref]
 		if j == nil {
-			j = &imageJob{ref: st.BackgroundImage, bg: true}
-			byURL[j.ref] = j
+			j = &imageJob{ref: ref, bg: true}
+			byURL[ref] = j
 			jobs = append(jobs, j)
 		}
-		j.nodes = append(j.nodes, n)
+		return j
+	}
+	addStyle := func(n *dom.Node, st *css.Style, isElem bool) {
+		if st == nil {
+			return
+		}
+		if st.BackgroundImage != "" {
+			if !isElem || (n.Tag != "img" && n.Tag != "canvas" && n.Tag != "video") {
+				j := addJob(st.BackgroundImage)
+				j.bgStyles = append(j.bgStyles, st)
+				if isElem {
+					if _, exists := p.Replaced[n]; !exists {
+						j.nodes = append(j.nodes, n)
+					}
+				}
+			}
+		}
+		if st.MaskImage != "" {
+			j := addJob(st.MaskImage)
+			j.maskStyles = append(j.maskStyles, st)
+		}
+	}
+	p.Doc.Walk(func(n *dom.Node) {
+		st := p.Styles[n]
+		if st == nil {
+			return
+		}
+		addStyle(n, st, true)
+		addStyle(n, st.Before, false)
+		addStyle(n, st.After, false)
 	})
 	return jobs
 }
@@ -288,11 +310,72 @@ func (p *Page) fetchImagesSync(ctx context.Context, jobs []*imageJob) {
 	for _, j := range jobs {
 		switch {
 		case j.img != nil:
+			if j.bg {
+				if p.urlImages == nil {
+					p.urlImages = map[string]image.Image{}
+				}
+				p.urlImages[j.ref] = j.img
+			}
 			for _, n := range j.nodes {
 				p.Replaced[n] = j.img
 			}
+			for _, st := range j.bgStyles {
+				st.BGImg = j.img
+			}
+			for _, st := range j.maskStyles {
+				st.MaskImg = j.img
+			}
 		case j.warn != "" && !j.bg:
 			p.Warnings = append(p.Warnings, j.warn)
+		}
+	}
+}
+
+// attachStyleImages populates st.BGImg and st.MaskImg on computed styles from
+// p.urlImages (and decodes inline data: URIs synchronously if not yet cached)
+// so CSS background-image and mask-image survive JS-triggered restyles.
+func (p *Page) attachStyleImages() {
+	if p == nil || len(p.Styles) == 0 {
+		return
+	}
+	resolve := func(ref string) image.Image {
+		if ref == "" {
+			return nil
+		}
+		if p.urlImages != nil {
+			if img, ok := p.urlImages[ref]; ok {
+				return img
+			}
+		}
+		if strings.HasPrefix(ref, "data:") {
+			img, err := fetchImage(context.Background(), p.Base, ref, nil)
+			if p.urlImages == nil {
+				p.urlImages = map[string]image.Image{}
+			}
+			if err == nil && img != nil {
+				p.urlImages[ref] = img
+				return img
+			}
+			p.urlImages[ref] = nil
+		}
+		return nil
+	}
+	attach := func(st *css.Style) {
+		if st == nil {
+			return
+		}
+		if st.BackgroundImage != "" && st.BGImg == nil {
+			st.BGImg = resolve(st.BackgroundImage)
+		}
+		if st.MaskImage != "" && st.MaskImg == nil {
+			st.MaskImg = resolve(st.MaskImage)
+		}
+	}
+	for _, st := range p.Styles {
+		attach(st)
+		if st != nil {
+			attach(st.Before)
+			attach(st.After)
 		}
 	}
 }
@@ -428,6 +511,12 @@ func (p *Page) ApplyAsyncImages() bool {
 	}
 	changed := false
 	for _, j := range pending {
+		if j.bg && j.img != nil {
+			if p.urlImages == nil {
+				p.urlImages = map[string]image.Image{}
+			}
+			p.urlImages[j.ref] = j.img
+		}
 		for _, n := range j.nodes {
 			if j.bg {
 				if _, exists := p.Replaced[n]; exists {
@@ -437,6 +526,14 @@ func (p *Page) ApplyAsyncImages() bool {
 				continue // JS changed the src; js.go loads the new one
 			}
 			p.Replaced[n] = j.img
+			changed = true
+		}
+		for _, st := range j.bgStyles {
+			st.BGImg = j.img
+			changed = true
+		}
+		for _, st := range j.maskStyles {
+			st.MaskImg = j.img
 			changed = true
 		}
 	}

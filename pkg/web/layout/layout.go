@@ -34,10 +34,11 @@ type Box struct {
 	CaretY   float64
 	CaretH   float64
 
-	Children []*Box
-	Lines    []Line
-	Image    image.Image
-	BGImage  image.Image
+	Children  []*Box
+	Lines     []Line
+	Image     image.Image
+	BGImage   image.Image
+	MaskImage image.Image
 }
 
 // Line is one line box. Y is the top of the line in document coordinates.
@@ -411,7 +412,14 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		Margin: [4]float64{mt, mr, mb, ml},
 	}
 	if !isRepl && st.BackgroundImage != "" {
-		b.BGImage = e.replaced[n]
+		if img := e.replaced[n]; img != nil {
+			b.BGImage = img
+		} else if st.BGImg != nil {
+			b.BGImage = st.BGImg
+		}
+	}
+	if !isRepl && st.MaskImage != "" && st.MaskImg != nil {
+		b.MaskImage = st.MaskImg
 	}
 	if isRepl {
 		b.ContentH = specH

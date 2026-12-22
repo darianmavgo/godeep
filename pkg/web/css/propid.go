@@ -20,6 +20,7 @@ const (
 	propColor
 	propBackgroundColor
 	propBackgroundImage
+	propMaskImage
 	propOpacity
 	propDisplay
 	propBoxSizing
@@ -100,6 +101,10 @@ var propByName = map[string]propID{
 	"color":                 propColor,
 	"background-color":      propBackgroundColor,
 	"background-image":      propBackgroundImage,
+	"mask-image":            propMaskImage,
+	"-webkit-mask-image":    propMaskImage,
+	"mask":                  propMaskImage,
+	"-webkit-mask":          propMaskImage,
 	"opacity":               propOpacity,
 	"display":               propDisplay,
 	"box-sizing":            propBoxSizing,
@@ -214,6 +219,8 @@ func preparseDecl(prop, val string) declParsed {
 	case propBackgroundImage:
 		dp.grad = parseRadialGradient(val)
 		dp.linGrad = parseLinearGradient(val)
+		dp.strVal = parseBackgroundURL(val)
+	case propMaskImage:
 		dp.strVal = parseBackgroundURL(val)
 	case propBoxShadow:
 		dp.shadows = parseBoxShadows(val, RootFontSize)

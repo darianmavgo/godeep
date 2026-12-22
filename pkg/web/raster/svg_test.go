@@ -31,3 +31,30 @@ func TestDecodeSVG(t *testing.T) {
 		t.Fatalf("circle pixel = %+v, want #4285f4", ring)
 	}
 }
+
+func TestDecodeSVGUseAndSymbol(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 40 20">
+		<defs>
+			<symbol id="sq" viewBox="0 0 10 10">
+				<rect x="0" y="0" width="10" height="10"/>
+			</symbol>
+		</defs>
+		<use href="#sq" x="2" y="2" width="10" height="10" fill="#ff0000"/>
+		<use xlink:href="#sq" x="22" y="2" width="10" height="10" fill="#00ff00"/>
+	</svg>`
+	img, _, err := Decode([]byte(svg))
+	if err != nil {
+		t.Fatalf("Decode SVG use: %v", err)
+	}
+	nrgba := img.(*image.NRGBA)
+	// First <use> at (7,7) should be red; second at (27,7) should be green; gap at (16,7) should be transparent.
+	if p := nrgba.NRGBAAt(7, 7); p.R != 0xff || p.G != 0 || p.B != 0 || p.A != 0xff {
+		t.Fatalf("first use pixel = %+v, want red", p)
+	}
+	if p := nrgba.NRGBAAt(27, 7); p.R != 0 || p.G != 0xff || p.B != 0 || p.A != 0xff {
+		t.Fatalf("second use pixel = %+v, want green", p)
+	}
+	if p := nrgba.NRGBAAt(16, 7); p.A != 0 {
+		t.Fatalf("gap pixel = %+v, want transparent", p)
+	}
+}

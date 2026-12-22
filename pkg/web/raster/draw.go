@@ -85,6 +85,59 @@ func DrawImage(dst *image.NRGBA, r image.Rectangle, src image.Image) {
 	DrawImageStyled(dst, r, src, 0, false)
 }
 
+// DrawMaskedColor paints solid color col into r, modulated by the alpha
+// channel of mask (aspect-preserving contain centered in r).
+func DrawMaskedColor(dst *image.NRGBA, r image.Rectangle, mask image.Image, col color.NRGBA) {
+	if dst == nil || mask == nil || r.Empty() || col.A == 0 {
+		return
+	}
+	vis := r.Intersect(dst.Bounds())
+	if vis.Empty() {
+		return
+	}
+	sb := mask.Bounds()
+	if sb.Empty() {
+		return
+	}
+	sw, sh := float64(sb.Dx()), float64(sb.Dy())
+	rw, rh := float64(r.Dx()), float64(r.Dy())
+	// Contain-fit mask inside r (matches CSS mask-size: contain; mask-position: center).
+	scale := math.Min(rw/sw, rh/sh)
+	dw, dh := sw*scale, sh*scale
+	ox := float64(r.Min.X) + (rw-dw)*0.5
+	oy := float64(r.Min.Y) + (rh-dh)*0.5
+	for y := vis.Min.Y; y < vis.Max.Y; y++ {
+		sy := (float64(y) + 0.5 - oy) / scale
+		if sy < 0 || sy >= sh {
+			continue
+		}
+		iy := sb.Min.Y + int(sy)
+		if iy >= sb.Max.Y {
+			iy = sb.Max.Y - 1
+		}
+		for x := vis.Min.X; x < vis.Max.X; x++ {
+			sx := (float64(x) + 0.5 - ox) / scale
+			if sx < 0 || sx >= sw {
+				continue
+			}
+			ix := sb.Min.X + int(sx)
+			if ix >= sb.Max.X {
+				ix = sb.Max.X - 1
+			}
+			_, _, _, ma := mask.At(ix, iy).RGBA()
+			ma8 := ma >> 8
+			if ma8 == 0 {
+				continue
+			}
+			a := uint8((uint32(col.A) * ma8) / 255)
+			if a == 0 {
+				continue
+			}
+			blendPixel(dst, x, y, color.NRGBA{R: col.R, G: col.G, B: col.B, A: a})
+		}
+	}
+}
+
 // DrawImageStyled draws src into r with optional object-fit: cover center-cropping
 // and anti-aliased rounded-rectangle corner clipping (radius in device pixels).
 func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radius float64, cover bool) {

@@ -15,8 +15,10 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -165,6 +167,31 @@ func (r *Runtime) cryptoCall(a []any) (any, error) {
 		}
 		return base64.StdEncoding.EncodeToString(plain), nil
 
+	case "aesKwWrap", "aesKwUnwrap":
+		if len(a) < 3 {
+			return nil, errors.New("__crypto aesKw: key and data required")
+		}
+		key, err := base64.StdEncoding.DecodeString(toStr(a[1]))
+		if err != nil {
+			return nil, err
+		}
+		data, err := base64.StdEncoding.DecodeString(toStr(a[2]))
+		if err != nil {
+			return nil, err
+		}
+		if op == "aesKwWrap" {
+			out, err := aesKeyWrap(key, data)
+			if err != nil {
+				return nil, err
+			}
+			return base64.StdEncoding.EncodeToString(out), nil
+		}
+		out, err := aesKeyUnwrap(key, data)
+		if err != nil {
+			return nil, err
+		}
+		return base64.StdEncoding.EncodeToString(out), nil
+
 	case "importKey":
 		if len(a) < 4 {
 			return nil, errors.New("__crypto importKey: format, keyData, alg required")
@@ -202,6 +229,70 @@ func (r *Runtime) cryptoCall(a []any) (any, error) {
 		return cryptoVerify(toStr(a[1]), toStr(a[2]), toStr(a[3]), toStr(a[4]))
 	}
 	return nil, fmt.Errorf("__crypto: unknown op %q", op)
+}
+
+// aesKeyWrap implements RFC 3394 64-bit AES Key Wrap (AES-KW).
+func aesKeyWrap(kek, plain []byte) ([]byte, error) {
+	if len(plain) < 16 || len(plain)%8 != 0 {
+		return nil, errors.New("AES-KW: plaintext must be a multiple of 8 bytes and at least 16 bytes")
+	}
+	block, err := aes.NewCipher(kek)
+	if err != nil {
+		return nil, err
+	}
+	n := len(plain) / 8
+	a := []byte{0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6}
+	r := make([]byte, len(plain))
+	copy(r, plain)
+	var buf [16]byte
+	for j := 0; j <= 5; j++ {
+		for i := 0; i < n; i++ {
+			copy(buf[:8], a)
+			copy(buf[8:], r[i*8:(i+1)*8])
+			block.Encrypt(buf[:], buf[:])
+			t := uint64(n*j + i + 1)
+			v := binary.BigEndian.Uint64(buf[:8]) ^ t
+			binary.BigEndian.PutUint64(a, v)
+			copy(r[i*8:(i+1)*8], buf[8:])
+		}
+	}
+	out := make([]byte, 8+len(r))
+	copy(out[:8], a)
+	copy(out[8:], r)
+	return out, nil
+}
+
+// aesKeyUnwrap implements RFC 3394 64-bit AES Key Unwrap (AES-KW).
+func aesKeyUnwrap(kek, wrapped []byte) ([]byte, error) {
+	if len(wrapped) < 24 || len(wrapped)%8 != 0 {
+		return nil, errors.New("AES-KW: wrapped key must be a multiple of 8 bytes and at least 24 bytes")
+	}
+	block, err := aes.NewCipher(kek)
+	if err != nil {
+		return nil, err
+	}
+	n := len(wrapped)/8 - 1
+	a := make([]byte, 8)
+	copy(a, wrapped[:8])
+	r := make([]byte, n*8)
+	copy(r, wrapped[8:])
+	var buf [16]byte
+	for j := 5; j >= 0; j-- {
+		for i := n - 1; i >= 0; i-- {
+			t := uint64(n*j + i + 1)
+			v := binary.BigEndian.Uint64(a) ^ t
+			binary.BigEndian.PutUint64(buf[:8], v)
+			copy(buf[8:], r[i*8:(i+1)*8])
+			block.Decrypt(buf[:], buf[:])
+			copy(a, buf[:8])
+			copy(r[i*8:(i+1)*8], buf[8:])
+		}
+	}
+	iv := []byte{0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6}
+	if subtle.ConstantTimeCompare(a, iv) != 1 {
+		return nil, errors.New("AES-KW: integrity check failed")
+	}
+	return r, nil
 }
 
 func decodeB64URL(s string) ([]byte, error) {

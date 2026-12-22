@@ -548,3 +548,55 @@ func TestWebGLRenderingContext(t *testing.T) {
 		}
 	}
 }
+
+func TestWebGLRasterization(t *testing.T) {
+	rt := fidelityRuntime(t, uaChrome, nil)
+	got := evalString(t, rt, `(() => {
+		const c = document.createElement("canvas");
+		c.width = 64; c.height = 64;
+		const gl = c.getContext("webgl");
+		gl.viewport(0, 0, 64, 64);
+		gl.clearColor(0, 0, 1, 1);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+
+		const vs = gl.createShader(gl.VERTEX_SHADER);
+		gl.shaderSource(vs, "attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }");
+		gl.compileShader(vs);
+		const fs = gl.createShader(gl.FRAGMENT_SHADER);
+		gl.shaderSource(fs, "precision mediump float; void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }");
+		gl.compileShader(fs);
+		const prog = gl.createProgram();
+		gl.attachShader(prog, vs);
+		gl.attachShader(prog, fs);
+		gl.linkProgram(prog);
+		gl.useProgram(prog);
+
+		const buf = gl.createBuffer();
+		gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-0.5, -0.5, 0.5, -0.5, 0.0, 0.5]), gl.STATIC_DRAW);
+		const loc = gl.getAttribLocation(prog, "a_pos");
+		gl.enableVertexAttribArray(loc);
+		gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+		gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+		const center = new Uint8Array(4);
+		gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, center);
+		const corner = new Uint8Array(4);
+		gl.readPixels(2, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, corner);
+		const dataURL = c.toDataURL("image/png");
+		return JSON.stringify({
+			center: Array.from(center),
+			corner: Array.from(corner),
+			hasPNG: dataURL.startsWith("data:image/png;base64,") && dataURL.length > 64,
+		});
+	})()`)
+	for _, want := range []string{
+		`"center":[255,0,0,255]`,
+		`"corner":[0,0,255,255]`,
+		`"hasPNG":true`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("WebGL rasterization missing %s in:\n%s", want, got)
+		}
+	}
+}

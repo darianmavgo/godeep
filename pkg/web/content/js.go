@@ -537,9 +537,11 @@ func (p *Page) RefreshStyles() {
 		p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
 		p.stylesDirty = false
 		if !p.ruleSet.ApplyDirtyNodes(dirty, p.Styles) {
+			p.attachStyleImages()
 			rebindBoxStyles(p.lastBox, p.Styles)
 			return
 		}
+		p.attachStyleImages()
 		p.boxDirty = true
 		return
 	}
@@ -547,6 +549,7 @@ func (p *Page) RefreshStyles() {
 	prevStyles := p.Styles
 	newStyles := p.ruleSet.Apply(p.Doc)
 	p.Styles = newStyles
+	p.attachStyleImages()
 	p.stylesDirty = false
 	if !p.boxDirty && p.lastBox != nil && prevStyles != nil && len(newStyles) == len(prevStyles) {
 		layoutChanged := false

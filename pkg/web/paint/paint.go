@@ -92,6 +92,13 @@ func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad float6
 	skia.DrawImageStyled(p.dst, r, img, rad*p.s, cover)
 }
 
+func (p painter) maskedColor(x0, y0, x1, y1 float64, mask image.Image, col color.NRGBA) {
+	y0 += p.offY
+	y1 += p.offY
+	r := image.Rect(int(math.Floor(x0*p.s)), int(math.Floor(y0*p.s)), int(math.Ceil(x1*p.s)), int(math.Ceil(y1*p.s)))
+	skia.DrawMaskedColor(p.dst, r, mask, col)
+}
+
 func boxRadius(b *layout.Box) float64 {
 	if b == nil || b.Style == nil {
 		return 0
@@ -209,7 +216,11 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad*p.s, sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), false)
 			}
 		}
-		if b.Style != nil && b.Style.HasBG {
+		if b.Style != nil && b.Style.MaskImage != "" {
+			if b.MaskImage != nil && b.Style.HasBG && b.W > 0 && b.H > 0 {
+				p.maskedColor(b.X, b.Y, b.X+b.W, b.Y+b.H, b.MaskImage, p.applyOpacity(b.Style.Background))
+			}
+		} else if b.Style != nil && b.Style.HasBG {
 			bg := p.applyOpacity(b.Style.Background)
 			p.roundedRect(b.X, b.Y, b.W, b.H, ownRad, bg)
 		}
