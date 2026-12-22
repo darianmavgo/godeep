@@ -97,6 +97,8 @@ type Style struct {
 	FlexDirection     string // row, column, row-reverse, column-reverse
 	FlexWrap          string // nowrap, wrap, wrap-reverse
 	JustifyContent    string // flex-start, center, flex-end, space-between, space-around
+	JustifyItems      string // stretch, flex-start, center, flex-end
+	JustifySelf       string // auto, stretch, flex-start, center, flex-end
 	AlignItems        string // stretch, flex-start, center, flex-end
 	AlignSelf         string // auto, stretch, flex-start, center, flex-end
 	FlexGrow          float64
@@ -110,11 +112,15 @@ type Style struct {
 	RowGap            float64
 	ColGap            float64
 	GridTemplateCols  string
+	GridTemplateRows  string
 	GridTemplateAreas string
 	GridArea          string
 	GridColumn        string
 	GridColumnStart   string
 	GridColumnEnd     string
+	GridRow           string
+	GridRowStart      string
+	GridRowEnd        string
 
 	Vars map[string]string
 
@@ -146,12 +152,15 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
-		a.JustifyContent == b.JustifyContent && a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
+		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
+		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap &&
-		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateAreas == b.GridTemplateAreas &&
+		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
+		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridArea == b.GridArea && a.GridColumn == b.GridColumn &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
+		a.GridRow == b.GridRow && a.GridRowStart == b.GridRowStart && a.GridRowEnd == b.GridRowEnd &&
 		a.AspectRatio == b.AspectRatio &&
 		a.Transform == b.Transform && a.Visibility == b.Visibility &&
 		a.Content == b.Content && a.HasContent == b.HasContent &&
@@ -188,6 +197,8 @@ func Initial() *Style {
 		Visibility:     "visible",
 		PointerEvents:  "auto",
 		JustifyContent: "flex-start",
+		JustifyItems:   "stretch",
+		JustifySelf:    "auto",
 		AlignItems:     "stretch",
 		AlignSelf:      "auto",
 	}
@@ -778,6 +789,8 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 		Visibility:     parent.Visibility,
 		PointerEvents:  parent.PointerEvents,
 		JustifyContent: "flex-start",
+		JustifyItems:   "stretch",
+		JustifySelf:    "auto",
 		AlignItems:     "stretch",
 		AlignSelf:      "auto",
 		Margin: [4]Length{
@@ -850,6 +863,11 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 	}
 	if pseudoElem != "" && !matchedAny {
 		return nil
+	}
+	// Blink quirks.css: in quirks mode (document without <!DOCTYPE>),
+	// form has margin-block-end: 1em (margin-bottom: 1em).
+	if pseudoElem == "" && n.Tag == "form" && isQuirksMode(n) {
+		consider(Decl{Prop: "margin-bottom", Value: "1em"}, OriginUA, [3]int{0, 0, 1}, -3)
 	}
 	// Legacy HTML presentational attributes (specificity 0,0,0, Author origin).
 	if pseudoElem == "" {
@@ -1129,6 +1147,31 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 			}
 		}
 	}
+	if has(propJustifyItems) {
+		w := wins[propJustifyItems]
+		if !w.parsed.hasVar {
+			if w.parsed.strVal != "" {
+				st.JustifyItems = w.parsed.strVal
+			}
+		} else if a := normalizeAlign(strVal(propJustifyItems)); a != "" {
+			st.JustifyItems = a
+		}
+	}
+	if has(propJustifySelf) {
+		w := wins[propJustifySelf]
+		if !w.parsed.hasVar {
+			if w.parsed.strVal != "" {
+				st.JustifySelf = w.parsed.strVal
+			}
+		} else {
+			v := strings.ToLower(strings.TrimSpace(strVal(propJustifySelf)))
+			if v == "auto" {
+				st.JustifySelf = "auto"
+			} else if a := normalizeAlign(v); a != "" {
+				st.JustifySelf = a
+			}
+		}
+	}
 	if has(propFloat) {
 		w := wins[propFloat]
 		if !w.parsed.hasVar {
@@ -1277,6 +1320,14 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 			st.GridTemplateCols = strings.TrimSpace(strVal(propGridTemplateCols))
 		}
 	}
+	if has(propGridTemplateRows) {
+		w := wins[propGridTemplateRows]
+		if !w.parsed.hasVar {
+			st.GridTemplateRows = w.parsed.strVal
+		} else {
+			st.GridTemplateRows = strings.TrimSpace(strVal(propGridTemplateRows))
+		}
+	}
 	if has(propGridTemplateAreas) {
 		w := wins[propGridTemplateAreas]
 		if !w.parsed.hasVar {
@@ -1315,6 +1366,30 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 			st.GridColumnEnd = w.parsed.strVal
 		} else {
 			st.GridColumnEnd = strings.TrimSpace(strVal(propGridColumnEnd))
+		}
+	}
+	if has(propGridRow) {
+		w := wins[propGridRow]
+		if !w.parsed.hasVar {
+			st.GridRow = w.parsed.strVal
+		} else {
+			st.GridRow = strings.TrimSpace(strVal(propGridRow))
+		}
+	}
+	if has(propGridRowStart) {
+		w := wins[propGridRowStart]
+		if !w.parsed.hasVar {
+			st.GridRowStart = w.parsed.strVal
+		} else {
+			st.GridRowStart = strings.TrimSpace(strVal(propGridRowStart))
+		}
+	}
+	if has(propGridRowEnd) {
+		w := wins[propGridRowEnd]
+		if !w.parsed.hasVar {
+			st.GridRowEnd = w.parsed.strVal
+		} else {
+			st.GridRowEnd = strings.TrimSpace(strVal(propGridRowEnd))
 		}
 	}
 	if has(propBorderRadius) {
@@ -2097,4 +2172,30 @@ func resolveUsedDarkScheme(scheme string, prefersDark bool) bool {
 		return prefersDark
 	}
 	return false
+}
+
+// isQuirksMode reports whether node n belongs to a document in HTML quirks mode
+// (a Document node with no <!DOCTYPE> child).
+func isQuirksMode(n *dom.Node) bool {
+	if n == nil {
+		return false
+	}
+	doc := n.Owner
+	if doc == nil {
+		for cur := n; cur != nil; cur = cur.Parent {
+			if cur.Type == dom.TypeDocument {
+				doc = cur
+				break
+			}
+		}
+	}
+	if doc == nil || doc.Type != dom.TypeDocument {
+		return false
+	}
+	for _, c := range doc.Children {
+		if c.Type == dom.TypeDoctype {
+			return false
+		}
+	}
+	return true
 }

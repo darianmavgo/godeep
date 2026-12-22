@@ -51,6 +51,12 @@ const (
 	propGridColumn
 	propGridColumnStart
 	propGridColumnEnd
+	propGridTemplateRows
+	propGridRow
+	propGridRowStart
+	propGridRowEnd
+	propJustifyItems
+	propJustifySelf
 	propBorderRadius
 	propOverflow
 	propAspectRatio
@@ -117,6 +123,8 @@ var propByName = map[string]propID{
 	"flex-direction":        propFlexDirection,
 	"flex-wrap":             propFlexWrap,
 	"justify-content":       propJustifyContent,
+	"justify-items":         propJustifyItems,
+	"justify-self":          propJustifySelf,
 	"align-items":           propAlignItems,
 	"align-self":            propAlignSelf,
 	"flex-grow":             propFlexGrow,
@@ -130,11 +138,15 @@ var propByName = map[string]propID{
 	"row-gap":               propRowGap,
 	"column-gap":            propColumnGap,
 	"grid-template-columns": propGridTemplateCols,
+	"grid-template-rows":    propGridTemplateRows,
 	"grid-template-areas":   propGridTemplateAreas,
 	"grid-area":             propGridArea,
 	"grid-column":           propGridColumn,
 	"grid-column-start":     propGridColumnStart,
 	"grid-column-end":       propGridColumnEnd,
+	"grid-row":              propGridRow,
+	"grid-row-start":        propGridRowStart,
+	"grid-row-end":          propGridRowEnd,
 	"border-radius":         propBorderRadius,
 	"overflow":              propOverflow,
 	"aspect-ratio":          propAspectRatio,
@@ -260,6 +272,14 @@ func preparseDecl(prop, val string) declParsed {
 		}
 	case propJustifyContent:
 		dp.strVal = normalizeJustify(val)
+	case propJustifyItems:
+		dp.strVal = normalizeAlign(val)
+	case propJustifySelf:
+		if strings.EqualFold(strings.TrimSpace(val), "auto") {
+			dp.strVal = "auto"
+		} else {
+			dp.strVal = normalizeAlign(val)
+		}
 	case propAlignItems:
 		dp.strVal = normalizeAlign(val)
 	case propAlignSelf:
@@ -315,7 +335,9 @@ func preparseDecl(prop, val string) declParsed {
 		}
 	case propTransform:
 		dp.strVal = strings.TrimSpace(val)
-	case propGridTemplateCols, propGridTemplateAreas, propGridArea, propGridColumn, propGridColumnStart, propGridColumnEnd:
+	case propGridTemplateCols, propGridTemplateRows, propGridTemplateAreas, propGridArea,
+		propGridColumn, propGridColumnStart, propGridColumnEnd,
+		propGridRow, propGridRowStart, propGridRowEnd:
 		dp.strVal = strings.TrimSpace(val)
 	case propOverflow:
 		dp.strVal = "visible"
@@ -432,9 +454,9 @@ func normalizeAlign(v string) string {
 	switch d := strings.ToLower(strings.TrimSpace(v)); d {
 	case "stretch", "flex-start", "center", "flex-end":
 		return d
-	case "start":
+	case "start", "self-start", "left", "baseline":
 		return "flex-start"
-	case "end":
+	case "end", "self-end", "right":
 		return "flex-end"
 	}
 	return ""

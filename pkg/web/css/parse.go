@@ -598,6 +598,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "border-radius", "overflow", "aspect-ratio", "object-fit", "content",
 		"font-size", "font-weight", "font-style", "font-family",
 		"text-align", "text-decoration", "line-height", "white-space", "vertical-align", "color-scheme",
+		"justify-items", "justify-self", "grid-template-rows", "grid-row", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
 		emit(prop, val, imp, order, out)
 	case "border-color":
@@ -750,6 +751,24 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "border-block":
 		expandSideBorder("border-top", val, imp, order, out)
 		expandSideBorder("border-bottom", val, imp, order, out)
+	case "place-items":
+		parts := tokenize(val)
+		if len(parts) == 1 {
+			emit("align-items", parts[0], imp, order, out)
+			emit("justify-items", parts[0], imp, order, out)
+		} else if len(parts) >= 2 {
+			emit("align-items", parts[0], imp, order, out)
+			emit("justify-items", parts[1], imp, order, out)
+		}
+	case "place-self":
+		parts := tokenize(val)
+		if len(parts) == 1 {
+			emit("align-self", parts[0], imp, order, out)
+			emit("justify-self", parts[0], imp, order, out)
+		} else if len(parts) >= 2 {
+			emit("align-self", parts[0], imp, order, out)
+			emit("justify-self", parts[1], imp, order, out)
+		}
 	case "border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius",
 		"border-start-start-radius", "border-start-end-radius", "border-end-start-radius", "border-end-end-radius":
 		emit("border-radius", val, imp, order, out)

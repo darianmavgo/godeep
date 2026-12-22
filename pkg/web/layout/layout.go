@@ -118,6 +118,7 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 		focused:   focused,
 		intrCache: map[intrKey]float64{},
 		posCB:     [4]float64{0, 0, viewport, vh},
+		quirks:    isQuirksDoc(doc),
 	}
 	icbH := vh
 	if icbH <= 0 {
@@ -148,6 +149,19 @@ type engine struct {
 	intrCache    map[intrKey]float64
 	posCB        [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
 	floats       []floatRect
+	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
+}
+
+func isQuirksDoc(doc *dom.Node) bool {
+	if doc == nil || doc.Type != dom.TypeDocument {
+		return false
+	}
+	for _, c := range doc.Children {
+		if c.Type == dom.TypeDoctype {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {
@@ -472,7 +486,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	case st.Display == "table" || st.Display == "inline-table":
 		contentH = e.layoutTable(b, n, st, contentX, contentY, contentW, &absNodes)
 	case st.Display == "grid" || st.Display == "inline-grid":
-		contentH = e.layoutGrid(b, n, st, contentX, contentY, contentW, &absNodes)
+		contentH = e.layoutGrid(b, n, st, contentX, contentY, contentW, specH, heightSet, &absNodes)
 	case st.Display == "flex" || st.Display == "inline-flex":
 		contentH = e.layoutFlex(b, n, st, contentX, contentY, contentW, specH, heightSet, &absNodes)
 	default:
@@ -1058,7 +1072,7 @@ func (e *engine) layoutPositioned(n *dom.Node, cbX, cbY, cbW, cbH float64) *Box 
 	return child
 }
 
-func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW float64, absNodes *[]*dom.Node) float64 {
+func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool, absNodes *[]*dom.Node) float64 {
 	var items []*dom.Node
 	var collectGridItems func(parent *dom.Node)
 	collectGridItems = func(parent *dom.Node) {
@@ -1101,67 +1115,290 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		cx += w + colGap
 	}
 
-	cy := contentY
-	curCol := 0
-	rowMaxH := 0.0
-	hasRowItems := false
-	flushRow := func() {
-		if hasRowItems {
-			cy += rowMaxH + rowGap
-			rowMaxH = 0
-			curCol = 0
-			hasRowItems = false
-		}
+	type gridPlaced struct {
+		node     *dom.Node
+		st       *css.Style
+		rowStart int
+		rowSpan  int
+		colStart int
+		colSpan  int
+		box      *Box
 	}
+	placed := make([]gridPlaced, 0, len(items))
+	curRow := 0
+	curCol := 0
+	hasRowItems := false
+	maxRow := 0
 	for _, it := range items {
 		ist := e.style(it)
-		startCol, spanCols, explicitStart := resolveGridColPlacement(ist, ncols)
-		if explicitStart {
-			if startCol < curCol && hasRowItems {
-				flushRow()
+		rStart, rSpan, hasExpRow, cStart, cSpan, hasExpCol := resolveGridItemPlacement(ist, ncols)
+		if hasExpRow {
+			if !hasExpCol {
+				cStart = 0
+				cSpan = 1
 			}
-			curCol = startCol
-		} else if curCol+spanCols > ncols && hasRowItems {
-			flushRow()
+		} else {
+			if hasExpCol {
+				if cStart < curCol && hasRowItems {
+					curRow++
+					curCol = 0
+					hasRowItems = false
+				}
+				curCol = cStart
+			} else if curCol+cSpan > ncols && hasRowItems {
+				curRow++
+				curCol = 0
+				hasRowItems = false
+			}
+			rStart = curRow
+			cStart = curCol
 		}
-		if curCol < 0 {
-			curCol = 0
+		if rStart < 0 {
+			rStart = 0
 		}
-		if curCol >= ncols {
-			curCol = ncols - 1
+		if rSpan < 1 {
+			rSpan = 1
 		}
-		if curCol+spanCols > ncols {
-			spanCols = ncols - curCol
+		if cStart < 0 {
+			cStart = 0
 		}
-		if spanCols < 1 {
-			spanCols = 1
+		if cStart >= ncols {
+			cStart = ncols - 1
 		}
+		if cStart+cSpan > ncols {
+			cSpan = ncols - cStart
+		}
+		if cSpan < 1 {
+			cSpan = 1
+		}
+		placed = append(placed, gridPlaced{
+			node:     it,
+			st:       ist,
+			rowStart: rStart,
+			rowSpan:  rSpan,
+			colStart: cStart,
+			colSpan:  cSpan,
+		})
+		if rStart+rSpan > maxRow {
+			maxRow = rStart + rSpan
+		}
+		if !hasExpRow {
+			hasRowItems = true
+			curCol = cStart + cSpan
+			if curCol >= ncols {
+				curRow++
+				curCol = 0
+				hasRowItems = false
+			}
+		}
+	}
+	if maxRow < 1 {
+		maxRow = 1
+	}
+
+	// Resolve explicit row track heights when grid-template-rows is set and
+	// container height is definite (e.g. grid-template-rows: minmax(0, 1fr)).
+	var explicitRowH []float64
+	if st.GridTemplateRows != "" && heightSet && specH > 0 {
+		explicitRowH = resolveGridCols(st.GridTemplateRows, specH, rowGap)
+	}
+	rowH := make([]float64, maxRow)
+	for r := 0; r < maxRow; r++ {
+		if r < len(explicitRowH) {
+			rowH[r] = explicitRowH[r]
+		}
+	}
+
+	// First pass: lay out items at provisional Y=contentY to determine row heights.
+	for i := range placed {
+		p := &placed[i]
 		spanW := 0.0
-		for c := curCol; c < curCol+spanCols; c++ {
+		for c := p.colStart; c < p.colStart+p.colSpan; c++ {
 			spanW += colWidths[c]
 		}
-		if spanCols > 1 {
-			spanW += colGap * float64(spanCols-1)
+		if p.colSpan > 1 {
+			spanW += colGap * float64(p.colSpan-1)
 		}
-		child := e.layoutBlock(it, colX[curCol], cy, spanW, -1)
+
+		// Inline-axis alignment: justify-self overrides justify-items; auto margins override both.
+		ja := p.st.JustifySelf
+		if ja == "" || ja == "auto" {
+			ja = st.JustifyItems
+		}
+		if ja == "" {
+			ja = "stretch"
+		}
+		autoML := p.st.Margin[3].Unit == css.UnitAuto
+		autoMR := p.st.Margin[1].Unit == css.UnitAuto
+
+		availW := spanW
+		if p.st.Width.Unit == css.UnitAuto && (autoML || autoMR || ja != "stretch") {
+			mL := 0.0
+			if !autoML {
+				mL, _ = css.Resolve(p.st.Margin[3], p.st.FontSize, spanW)
+			}
+			mR := 0.0
+			if !autoMR {
+				mR, _ = css.Resolve(p.st.Margin[1], p.st.FontSize, spanW)
+			}
+			intrW := e.intrinsicBorderBoxWidth(p.node, spanW)
+			maxAvail := spanW - mL - mR
+			if maxAvail < 0 {
+				maxAvail = 0
+			}
+			if intrW > maxAvail {
+				intrW = maxAvail
+			}
+			availW = intrW + mL + mR
+		}
+
+		itemCBH := -1.0
+		if p.rowStart+p.rowSpan <= len(explicitRowH) {
+			sumH := 0.0
+			for r := p.rowStart; r < p.rowStart+p.rowSpan; r++ {
+				sumH += explicitRowH[r]
+			}
+			if p.rowSpan > 1 {
+				sumH += rowGap * float64(p.rowSpan-1)
+			}
+			itemCBH = sumH
+		}
+
+		child := e.layoutBlock(p.node, colX[p.colStart], contentY, availW, itemCBH)
+		p.box = child
 		if child != nil {
-			b.Children = append(b.Children, child)
-			if chH := child.Margin[0] + child.H + child.Margin[2]; chH > rowMaxH {
-				rowMaxH = chH
+			// Apply inline-axis alignment (auto margins take precedence over justify-self/justify-items).
+			totalW := child.Margin[3] + child.W + child.Margin[1]
+			if freeX := spanW - totalW; freeX > 0 {
+				dx := 0.0
+				switch {
+				case autoML && autoMR:
+					dx = freeX / 2
+				case autoML:
+					dx = freeX
+				case autoMR:
+					dx = 0
+				case ja == "center":
+					dx = freeX / 2
+				case ja == "flex-end" || ja == "end":
+					dx = freeX
+				}
+				if dx != 0 {
+					shiftBox(child, dx, 0)
+				}
+			}
+			if p.rowSpan == 1 {
+				if chH := child.Margin[0] + child.H + child.Margin[2]; chH > rowH[p.rowStart] {
+					rowH[p.rowStart] = chH
+				}
 			}
 		}
-		hasRowItems = true
-		curCol += spanCols
-		if curCol >= ncols {
-			flushRow()
+	}
+
+	// Compute cumulative row Y positions.
+	rowY := make([]float64, maxRow)
+	cy := contentY
+	for r := 0; r < maxRow; r++ {
+		rowY[r] = cy
+		cy += rowH[r]
+		if r+1 < maxRow {
+			cy += rowGap
 		}
 	}
-	if hasRowItems {
-		cy += rowMaxH
-	} else if cy > contentY {
-		cy -= rowGap
+
+	// Second pass: position items vertically in their row(s) with align-items / align-self / auto margins.
+	for i := range placed {
+		p := &placed[i]
+		child := p.box
+		if child == nil {
+			continue
+		}
+		spanH := 0.0
+		for r := p.rowStart; r < p.rowStart+p.rowSpan; r++ {
+			spanH += rowH[r]
+		}
+		if p.rowSpan > 1 {
+			spanH += rowGap * float64(p.rowSpan-1)
+		}
+		dy := rowY[p.rowStart] - contentY
+		totalH := child.Margin[0] + child.H + child.Margin[2]
+		if freeY := spanH - totalH; freeY > 0 {
+			autoMT := p.st.Margin[0].Unit == css.UnitAuto
+			autoMB := p.st.Margin[2].Unit == css.UnitAuto
+			aa := p.st.AlignSelf
+			if aa == "" || aa == "auto" {
+				aa = st.AlignItems
+			}
+			switch {
+			case autoMT && autoMB:
+				dy += freeY / 2
+			case autoMT:
+				dy += freeY
+			case autoMB:
+				// margin-bottom: auto keeps item at start
+			case aa == "center":
+				dy += freeY / 2
+			case aa == "flex-end" || aa == "end":
+				dy += freeY
+			}
+		}
+		if dy != 0 {
+			shiftBox(child, 0, dy)
+		}
+		b.Children = append(b.Children, child)
 	}
 	return cy - contentY
+}
+
+// resolveGridItemPlacement parses explicit row/column placement from grid-area
+// (numeric row/col syntax such as "1/1" or "1 / 1 / 2 / 3"), grid-row*, and grid-column*.
+func resolveGridItemPlacement(st *css.Style, ncols int) (rowStart, rowSpan int, hasExpRow bool, colStart, colSpan int, hasExpCol bool) {
+	colStart, colSpan, hasExpCol = resolveGridColPlacement(st, ncols)
+	rowSpan = 1
+	if st == nil {
+		return 0, 1, false, colStart, colSpan, hasExpCol
+	}
+	rStartStr, rEndStr := st.GridRowStart, st.GridRowEnd
+	if st.GridRow != "" {
+		if a, b, ok := strings.Cut(st.GridRow, "/"); ok {
+			if rStartStr == "" {
+				rStartStr = strings.TrimSpace(a)
+			}
+			if rEndStr == "" {
+				rEndStr = strings.TrimSpace(b)
+			}
+		} else if rStartStr == "" {
+			rStartStr = strings.TrimSpace(st.GridRow)
+		}
+	}
+	// Parse numeric grid-area shorthand: row-start / col-start [/ row-end [/ col-end]]
+	if st.GridArea != "" && strings.Contains(st.GridArea, "/") {
+		parts := strings.Split(st.GridArea, "/")
+		for i := range parts {
+			parts[i] = strings.TrimSpace(parts[i])
+		}
+		if rStartStr == "" && len(parts) >= 1 {
+			rStartStr = parts[0]
+		}
+		if !hasExpCol && len(parts) >= 2 {
+			tmp := *st
+			tmp.GridColumnStart = parts[1]
+			if len(parts) >= 4 {
+				tmp.GridColumnEnd = parts[3]
+			}
+			colStart, colSpan, hasExpCol = resolveGridColPlacement(&tmp, ncols)
+		}
+		if rEndStr == "" && len(parts) >= 3 {
+			rEndStr = parts[2]
+		}
+	}
+	if rStartStr != "" || rEndStr != "" {
+		rs, sp, exp := resolveGridColPlacement(&css.Style{GridColumnStart: rStartStr, GridColumnEnd: rEndStr}, 1000)
+		if exp {
+			return rs, sp, true, colStart, colSpan, hasExpCol
+		}
+	}
+	return 0, 1, false, colStart, colSpan, hasExpCol
 }
 
 // resolveGridColPlacement parses grid-column / grid-column-start / grid-column-end
@@ -3387,8 +3624,15 @@ func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH 
 		x, y, maxW float64
 	}
 	var lines []placedLine
-	var cur built
-	cur.ascent, cur.descent, cur.height = strutA, strutD, strutH
+	newLine := func() built {
+		if e.quirks {
+			// W3C Quirks Mode §3.4: in quirks mode, the block's strut does not
+			// inflate a line box that contains only replaced or smaller inline elements.
+			return built{}
+		}
+		return built{ascent: strutA, descent: strutD, height: strutH}
+	}
+	cur := newLine()
 	penY := y
 
 	lineBoxBounds := func(atY float64) (lx, lw, nextY float64) {
@@ -3418,18 +3662,25 @@ func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH 
 		limit = 1e12
 	}
 
-	flush := func() {
+	flush := func(force bool) {
 		cur.trimSpace()
 		if len(cur.runs) == 0 {
+			if !force {
+				cur = newLine()
+				return
+			}
+			// Explicit <br> on an empty line emits an empty line box of strut height.
 			cur = built{ascent: strutA, descent: strutD, height: strutH}
-			return
 		}
 		if cur.height < cur.ascent+cur.descent {
 			cur.height = cur.ascent + cur.descent
 		}
+		if cur.height == 0 {
+			cur.ascent, cur.descent, cur.height = strutA, strutD, strutH
+		}
 		lines = append(lines, placedLine{built: cur, x: lineX, y: penY, maxW: lineMaxW})
 		penY += cur.height
-		cur = built{ascent: strutA, descent: strutD, height: strutH}
+		cur = newLine()
 		lineX, lineMaxW, penY = lineBoxBounds(penY)
 		limit = lineMaxW
 		if noWrap {
@@ -3439,13 +3690,13 @@ func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH 
 	for i, a := range atoms {
 		switch a.kind {
 		case atomBreak:
-			flush()
+			flush(true)
 		case atomSpace:
 			if len(cur.runs) == 0 {
 				continue
 			}
 			if cur.width+a.advance > limit && cur.width > 0 {
-				flush()
+				flush(false)
 				continue
 			}
 			cur.add(Run{Text: " ", X: 0, W: a.advance, Face: a.face, Color: a.st.Color, Node: a.node}, a.advance, a.face, 0)
@@ -3457,23 +3708,23 @@ func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH 
 					clusterW += atoms[j].advance
 				}
 				if cur.width > 0 && cur.width+clusterW > limit {
-					flush()
+					flush(false)
 				}
 			}
 			cur.add(Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Node: a.node}, a.advance, a.face, 0)
 		case atomImage:
 			if cur.width > 0 && cur.width+a.w > limit {
-				flush()
+				flush(false)
 			}
 			cur.add(Run{Img: a.img, W: a.w, ImgW: a.w, ImgH: a.h, Node: a.node, Style: a.st}, a.w, nil, a.h)
 		case atomBox:
 			if cur.width > 0 && cur.width+a.w > limit {
-				flush()
+				flush(false)
 			}
 			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st}, a.w, nil, a.h)
 		}
 	}
-	flush()
+	flush(false)
 
 	var out []Line
 	for _, ln := range lines {
