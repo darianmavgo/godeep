@@ -13,8 +13,16 @@ func Match(sel Selector, n *dom.Node) bool {
 
 // MatchScope reports whether sel matches element n with :scope bound to scope
 // (when scope is an element; otherwise :scope matches :root).
+// Selectors targeting a pseudo-element (::before / ::after) never match the
+// host element directly.
 func MatchScope(sel Selector, n, scope *dom.Node) bool {
-	return len(sel.Parts) > 0 && matchFrom(sel, len(sel.Parts)-1, n, scope)
+	return sel.PseudoElem == "" && len(sel.Parts) > 0 && matchFrom(sel, len(sel.Parts)-1, n, scope)
+}
+
+// MatchPseudoElem reports whether sel targets pseudoElem ("before" or "after")
+// on element n.
+func MatchPseudoElem(sel Selector, n *dom.Node, pseudoElem string) bool {
+	return sel.PseudoElem == pseudoElem && len(sel.Parts) > 0 && matchFrom(sel, len(sel.Parts)-1, n, nil)
 }
 
 // MatchAny reports whether any selector in the list matches n.

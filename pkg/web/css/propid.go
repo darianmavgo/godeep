@@ -85,6 +85,7 @@ const (
 	propClear
 	propBoxShadow
 	propVerticalAlign
+	propContent
 	propCount // must remain <= 128 for [2]uint64 bitmask
 )
 
@@ -132,6 +133,7 @@ var propByName = map[string]propID{
 	"overflow":              propOverflow,
 	"aspect-ratio":          propAspectRatio,
 	"object-fit":            propObjectFit,
+	"content":               propContent,
 	"text-align":            propTextAlign,
 	"text-decoration":       propTextDecoration,
 	"white-space":           propWhiteSpace,

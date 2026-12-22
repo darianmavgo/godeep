@@ -133,13 +133,16 @@ type floatRect struct {
 }
 
 type engine struct {
-	styles    map[*dom.Node]*css.Style
-	replaced  map[*dom.Node]image.Image
-	fonts     *skia.Fonts
-	focused   *dom.Node
-	intrCache map[intrKey]float64
-	posCB     [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
-	floats    []floatRect
+	styles       map[*dom.Node]*css.Style
+	pseudoStyles map[*dom.Node]*css.Style
+	pseudoBefore map[*dom.Node]*dom.Node
+	pseudoAfter  map[*dom.Node]*dom.Node
+	replaced     map[*dom.Node]image.Image
+	fonts        *skia.Fonts
+	focused      *dom.Node
+	intrCache    map[intrKey]float64
+	posCB        [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
+	floats       []floatRect
 }
 
 func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {
@@ -219,6 +222,9 @@ func (e *engine) findFloatY(startY, needW, h, left, right float64) (float64, flo
 func (e *engine) style(n *dom.Node) *css.Style {
 	if n != nil {
 		if s, ok := e.styles[n]; ok && s != nil {
+			return s
+		}
+		if s, ok := e.pseudoStyles[n]; ok && s != nil {
 			return s
 		}
 	}
@@ -3121,17 +3127,51 @@ func shadowHostOf(n *dom.Node) *dom.Node {
 	return nil
 }
 
+func (e *engine) pseudoNode(host *dom.Node, tag string, pst *css.Style, cache *map[*dom.Node]*dom.Node) *dom.Node {
+	if *cache == nil {
+		*cache = map[*dom.Node]*dom.Node{}
+	}
+	if pn, ok := (*cache)[host]; ok {
+		return pn
+	}
+	pn := &dom.Node{Type: dom.TypeElement, Tag: tag, Parent: host}
+	if pst.Content != "" {
+		pn.Children = []*dom.Node{{Type: dom.TypeText, Text: pst.Content, Parent: pn}}
+	}
+	(*cache)[host] = pn
+	if e.pseudoStyles == nil {
+		e.pseudoStyles = map[*dom.Node]*css.Style{}
+	}
+	e.pseudoStyles[pn] = pst
+	return pn
+}
+
 func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	if n == nil {
 		return nil
 	}
+	var kids []*dom.Node
 	if n.ShadowRoot != nil {
-		return expandShadowSlots(n.ShadowRoot.Children, n.Children)
+		kids = expandShadowSlots(n.ShadowRoot.Children, n.Children)
+	} else if host := shadowHostOf(n); host != nil {
+		kids = expandShadowSlots(n.Children, host.Children)
+	} else {
+		kids = n.Children
 	}
-	if host := shadowHostOf(n); host != nil {
-		return expandShadowSlots(n.Children, host.Children)
+	if n.Type == dom.TypeElement {
+		if st := e.styles[n]; st != nil && (st.Before != nil || st.After != nil) {
+			out := make([]*dom.Node, 0, len(kids)+2)
+			if st.Before != nil {
+				out = append(out, e.pseudoNode(n, "::before", st.Before, &e.pseudoBefore))
+			}
+			out = append(out, kids...)
+			if st.After != nil {
+				out = append(out, e.pseudoNode(n, "::after", st.After, &e.pseudoAfter))
+			}
+			return out
+		}
 	}
-	return n.Children
+	return kids
 }
 
 func expandShadowSlots(shadowKids, lightKids []*dom.Node) []*dom.Node {

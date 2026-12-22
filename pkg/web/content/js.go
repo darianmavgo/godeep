@@ -816,7 +816,8 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 	if settle <= 0 {
 		settle = 150 * time.Millisecond
 	}
-	_ = p.Runtime.Settle(ctx, settle, 2*time.Second)
+	wait := max(10*time.Second, settle*2)
+	_ = p.Runtime.Settle(ctx, settle, wait)
 	p.FlushCanvases()
 	p.JSErrors = append(p.JSErrors[:0], p.Runtime.Errors()...)
 	if p.stylesDirty {
@@ -1468,7 +1469,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "img":
 					if src := n.Get("src"); src != "" && p.fetcher != nil {
 						evName := "error"
-						if b, err := p.fetchSubresource(p.ctxOrBG(), src, "image", n, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8", imageTimeout); err == nil {
+						if b, err := p.fetchSubresource(p.ctxOrBG(), src, "image", n, "image/webp,image/png,image/jpeg,image/gif,image/svg+xml,image/*,*/*;q=0.8", imageTimeout); err == nil {
 							if img, _, err := skia.Decode(b); err == nil {
 								p.Replaced[n] = img
 								p.boxDirty = true

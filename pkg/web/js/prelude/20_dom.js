@@ -149,6 +149,8 @@
   }
   define(g, "NodeList", NodeList);
   define(g, "HTMLCollection", HTMLCollection);
+  class HTMLAllCollection extends HTMLCollection {}
+  define(g, "HTMLAllCollection", HTMLAllCollection);
   const nodeList = (ids) => new NodeList(wrapList(ids));
   const collection = (ids) => new HTMLCollection(wrapList(ids));
   class LazyHTMLCollection {
@@ -456,6 +458,7 @@
         const added = Array.from(this.childNodes);
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
+      if (this.host && this.host.isConnected) for (const c of Array.from(this.childNodes)) connected(c);
     }
     get activeElement() { return null; }
     get adoptedStyleSheets() { return []; }
@@ -727,10 +730,18 @@
     }
     setAttributeNS(ns, n, v) { this.setAttribute(String(n).replace(/^.*:/, ""), v); }
     removeAttribute(n) {
-      const had = observers.length ? this.hasAttribute(n) : false;
+      n = String(n);
+      const low = n.toLowerCase();
+      const cb = this.attributeChangedCallback;
+      const needOld = observers.length > 0 || !!cb;
+      const had = needOld ? this.hasAttribute(n) : false;
       const old = had ? this.getAttribute(n) : null;
-      D("removeAttr", this[ID], String(n));
-      if (had) record("attributes", this, { attributeName: String(n).toLowerCase(), oldValue: old });
+      D("removeAttr", this[ID], n);
+      if (had && observers.length) record("attributes", this, { attributeName: low, oldValue: old });
+      if (had && cb) {
+        const obs = this.constructor && this.constructor.observedAttributes;
+        if (obs && obs.includes(low)) _int.__guard(cb, this, [low, old, null, null]);
+      }
     }
     removeAttributeNS(ns, n) { this.removeAttribute(n); }
     toggleAttribute(n, force) {
@@ -1570,15 +1581,26 @@
   // switching their prototype and running the constructor's callbacks.
   const registry = new Map(), whenDefined = new Map();
   define(_int, "__hasCustom", () => registry.size > 0);
+  const upgradeStack = [];
   const upgrade = (el) => {
     const C = registry.get(el.localName);
     if (!C || Object.getPrototypeOf(el) === C.prototype) return false;
     Object.setPrototypeOf(el, C.prototype);
-    try { upgrading = el; Reflect.construct(C, []); } catch (e) { _int.__reportError(e); } finally { upgrading = null; }
+    upgradeStack.push(el);
+    try { Reflect.construct(C, []); } catch (e) { _int.__reportError(e); } finally { upgradeStack.pop(); }
+    const cb = el.attributeChangedCallback;
+    if (typeof cb === "function") {
+      const obs = C.observedAttributes;
+      if (obs && obs.length) {
+        for (let i = 0; i < obs.length; i++) {
+          const attr = String(obs[i]).toLowerCase();
+          if (el.hasAttribute(attr)) _int.__guard(cb, el, [attr, null, el.getAttribute(attr), null]);
+        }
+      }
+    }
     if (el.isConnected && typeof el.connectedCallback === "function") _int.__guard(el.connectedCallback, el, []);
     return true;
   };
-  let upgrading = null;
   define(g, "customElements", {
     define(name, C) {
       if (registry.has(name)) throw new DOMException("the name \"" + name + "\" has already been used with this registry", "NotSupportedError");
@@ -1595,11 +1617,16 @@
       if (!w) { let resolve; const p = new Promise((r) => { resolve = r; }); w = { p, resolve }; whenDefined.set(name, w); }
       return w.p;
     },
-    upgrade(root) { for (const el of root.querySelectorAll("*")) upgrade(el); },
+    upgrade(root) {
+      if (root && root.nodeType === 1) upgrade(root);
+      if (root && typeof root.querySelectorAll === "function") {
+        for (const el of root.querySelectorAll("*")) upgrade(el);
+      }
+    },
   });
   // `new MyElement()` for a defined custom element makes the element itself.
   const HTMLElementBase = HTMLElement;
-  define(_int, "__upgradingElement", () => upgrading);
+  define(_int, "__upgradingElement", () => (upgradeStack.length ? upgradeStack[upgradeStack.length - 1] : null));
   define(_int, "__upgrade", (el) => (registry.size && registry.has(el.localName)) ? upgrade(el) : false);
 
   function protoFor(type, tag, ns) {
@@ -1811,7 +1838,36 @@
       return res;
     }
     getElementsByName(n) { return this.querySelectorAll("[name=\"" + String(n).replace(/"/g, "\\\"") + "\"]"); }
-    importNode(n, deep) { return n.cloneNode(deep); }
+    importNode(n, deep) {
+      const clone = n.cloneNode(deep);
+      if (_int.__hasCustom && _int.__hasCustom() && clone) {
+        if (clone.nodeType === 1 && clone.localName.includes("-")) _int.__upgrade(clone);
+        if ((clone.nodeType === 1 || clone.nodeType === 11) && typeof clone.querySelectorAll === "function") {
+          for (const el of clone.querySelectorAll("*")) {
+            if (el.localName.includes("-")) _int.__upgrade(el);
+          }
+        }
+      }
+      return clone;
+    }
+    get all() {
+      const e = ex(this);
+      if (!e.all) {
+        const doc = this;
+        const coll = Object.create(HTMLAllCollection.prototype);
+        e.all = new Proxy(coll, {
+          get(t, p) {
+            if (p === "length") return doc.querySelectorAll("*").length;
+            if (p === "item") return (i) => { const list = doc.querySelectorAll("*"); return typeof i === "number" ? (list[i] || null) : (doc.getElementById(String(i)) || null); };
+            if (p === "namedItem") return (name) => doc.getElementById(String(name)) || null;
+            if (p === Symbol.iterator) return () => doc.querySelectorAll("*")[Symbol.iterator]();
+            if (typeof p === "string" && /^\d+$/.test(p)) return doc.querySelectorAll("*")[+p];
+            return Reflect.get(t, p);
+          },
+        });
+      }
+      return e.all;
+    }
     adoptNode(n) { if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID]); return n; }
     get defaultView() { return this === g.document ? g : null; }
     get activeElement() { return focused && focused.isConnected ? focused : this.body; }

@@ -31,9 +31,11 @@ type Pseudo struct {
 
 // Selector is a compound list. Combs[i] joins Parts[i] and Parts[i+1]
 // and is ' ' (descendant), '>' (child), '+' (next sibling), or '~'.
+// PseudoElem is "before" or "after" for ::before / ::after rules.
 type Selector struct {
-	Parts []Compound
-	Combs []byte
+	Parts      []Compound
+	Combs      []byte
+	PseudoElem string
 }
 
 // Spec is the (id, class, type) specificity.
@@ -64,6 +66,9 @@ func (s Selector) Spec() [3]int {
 				spec[1]++
 			}
 		}
+	}
+	if s.PseudoElem != "" {
+		spec[2]++
 	}
 	return spec
 }
@@ -212,15 +217,23 @@ func (p *selParser) complex(nested bool) (Selector, error) {
 	var sel Selector
 	p.space()
 	for {
-		c, err := p.compound()
+		c, pseudoElem, err := p.compound()
 		if err != nil {
 			return sel, err
+		}
+		if pseudoElem != "" {
+			if nested {
+				return sel, errSel
+			}
+			sel.PseudoElem = pseudoElem
 		}
 		sel.Parts = append(sel.Parts, c)
 		spaced := p.space()
 		switch ch := p.peek(); {
 		case p.i >= len(p.s), ch == ',', ch == ')' && nested:
 			return sel, nil
+		case sel.PseudoElem != "":
+			return sel, errSel // pseudo-element must be on the rightmost compound
 		case ch == '>' || ch == '+' || ch == '~':
 			p.i++
 			p.space()
@@ -233,8 +246,9 @@ func (p *selParser) complex(nested bool) (Selector, error) {
 	}
 }
 
-func (p *selParser) compound() (Compound, error) {
+func (p *selParser) compound() (Compound, string, error) {
 	var c Compound
+	var pseudoElem string
 	start := p.i
 	if p.peek() == '*' {
 		c.Tag = "*"
@@ -248,39 +262,55 @@ func (p *selParser) compound() (Compound, error) {
 			p.i++
 			id := p.ident()
 			if id == "" || c.ID != "" && c.ID != id {
-				return c, errSel
+				return c, "", errSel
 			}
 			c.ID = id
 		case '.':
 			p.i++
 			cl := p.ident()
 			if cl == "" {
-				return c, errSel
+				return c, "", errSel
 			}
 			c.Classes = append(c.Classes, cl)
 		case '[':
 			a, err := p.attr()
 			if err != nil {
-				return c, err
+				return c, "", err
 			}
 			c.Attrs = append(c.Attrs, a)
 		case ':':
+			if p.i+1 < len(p.s) && p.s[p.i+1] == ':' {
+				p.i += 2
+				name := strings.ToLower(p.ident())
+				if (name == "before" || name == "after") && pseudoElem == "" && p.peek() != '(' {
+					pseudoElem = name
+					continue
+				}
+				return c, "", errSel
+			}
 			ps, err := p.pseudo()
 			if err != nil {
-				return c, err
+				return c, "", err
+			}
+			if (ps.Name == "before" || ps.Name == "after") && pseudoElem == "" {
+				pseudoElem = ps.Name
+				continue
+			}
+			if ps.Name == "before" || ps.Name == "after" {
+				return c, "", errSel
 			}
 			c.Pseudos = append(c.Pseudos, ps)
 		default:
 			if p.i == start {
-				return c, errSel
+				return c, "", errSel
 			}
-			return c, nil
+			return c, pseudoElem, nil
 		}
 	}
 	if p.i == start {
-		return c, errSel
+		return c, "", errSel
 	}
-	return c, nil
+	return c, pseudoElem, nil
 }
 
 // ident reads a CSS identifier, resolving backslash escapes.
@@ -426,7 +456,7 @@ func (p *selParser) pseudo() (Pseudo, error) {
 			"only-of-type", "empty", "root", "scope", "link", "any-link", "visited", "hover",
 			"active", "focus", "focus-visible", "focus-within", "target", "checked",
 			"disabled", "enabled", "placeholder-shown", "required", "optional", "defined", "popover-open", "modal", "open",
-			"valid", "invalid", "read-only", "read-write", "indeterminate":
+			"valid", "invalid", "read-only", "read-write", "indeterminate", "before", "after":
 			return ps, nil
 		}
 		return ps, errSel

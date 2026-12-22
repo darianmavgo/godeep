@@ -111,6 +111,11 @@ type Style struct {
 	GridColumnEnd     string
 
 	Vars map[string]string
+
+	Content    string
+	HasContent bool
+	Before     *Style
+	After      *Style
 }
 
 // LayoutEqual reports whether a and b have identical layout-affecting properties
@@ -142,7 +147,9 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.GridArea == b.GridArea && a.GridColumn == b.GridColumn &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
 		a.AspectRatio == b.AspectRatio &&
-		a.Transform == b.Transform && a.Visibility == b.Visibility
+		a.Transform == b.Transform && a.Visibility == b.Visibility &&
+		a.Content == b.Content && a.HasContent == b.HasContent &&
+		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After)
 }
 
 // Initial is the root style before the user-agent sheet (medium font, black).
@@ -180,6 +187,91 @@ func Initial() *Style {
 	}
 }
 
+type ruleIndex struct {
+	byID      map[string][]Rule
+	byClass   map[string][]Rule
+	byTag     map[string][]Rule
+	universal []Rule
+	count     int
+}
+
+func (idx *ruleIndex) add(r Rule) {
+	idx.count++
+	if len(r.Sel.Parts) == 0 {
+		idx.universal = append(idx.universal, r)
+		return
+	}
+	key := r.Sel.Parts[len(r.Sel.Parts)-1]
+	switch {
+	case key.ID != "":
+		if idx.byID == nil {
+			idx.byID = map[string][]Rule{}
+		}
+		idx.byID[key.ID] = append(idx.byID[key.ID], r)
+	case len(key.Classes) > 0:
+		if idx.byClass == nil {
+			idx.byClass = map[string][]Rule{}
+		}
+		idx.byClass[key.Classes[0]] = append(idx.byClass[key.Classes[0]], r)
+	case key.Tag != "" && key.Tag != "*":
+		if idx.byTag == nil {
+			idx.byTag = map[string][]Rule{}
+		}
+		idx.byTag[key.Tag] = append(idx.byTag[key.Tag], r)
+	default:
+		idx.universal = append(idx.universal, r)
+	}
+}
+
+func (idx *ruleIndex) gather(n *dom.Node, dst []Rule) []Rule {
+	dst = append(dst[:0], idx.universal...)
+	if tagRules := idx.byTag[n.Tag]; len(tagRules) > 0 {
+		dst = append(dst, tagRules...)
+	}
+	if id := n.Get("id"); id != "" {
+		if idRules := idx.byID[id]; len(idRules) > 0 {
+			dst = append(dst, idRules...)
+		}
+	}
+	if clsAttr := n.Get("class"); clsAttr != "" && len(idx.byClass) > 0 {
+		var seen map[string]bool
+		firstClass := ""
+		i := 0
+		for i < len(clsAttr) {
+			for i < len(clsAttr) && isSpace(clsAttr[i]) {
+				i++
+			}
+			start := i
+			for i < len(clsAttr) && !isSpace(clsAttr[i]) {
+				i++
+			}
+			if i == start {
+				break
+			}
+			c := clsAttr[start:i]
+			cr := idx.byClass[c]
+			if len(cr) == 0 {
+				continue
+			}
+			if firstClass == "" {
+				firstClass = c
+			} else if firstClass == c {
+				continue
+			} else {
+				if seen == nil {
+					seen = map[string]bool{firstClass: true, c: true}
+				} else if seen[c] {
+					continue
+				} else {
+					seen[c] = true
+				}
+			}
+			dst = append(dst, cr...)
+		}
+	}
+	return dst
+}
+
 // RuleSet indexes CSS rules by the rightmost compound selector's ID, class,
 // or tag name (mirroring Blink's RuleSet) so style computation avoids scanning
 // unrelated rules on every element.
@@ -188,6 +280,8 @@ type RuleSet struct {
 	byClass       map[string][]Rule
 	byTag         map[string][]Rule
 	universal     []Rule
+	before        ruleIndex
+	after         ruleIndex
 	hasPositional bool
 	darkMode      bool
 	darkModeSet   bool
@@ -220,6 +314,14 @@ func NewRuleSet(rules []Rule) *RuleSet {
 	for _, r := range rules {
 		if selectorIsPositional(r.Sel) {
 			rs.hasPositional = true
+		}
+		if r.Sel.PseudoElem == "before" {
+			rs.before.add(r)
+			continue
+		}
+		if r.Sel.PseudoElem == "after" {
+			rs.after.add(r)
+			continue
 		}
 		if len(r.Sel.Parts) == 0 {
 			rs.universal = append(rs.universal, r)
@@ -394,6 +496,7 @@ func (rs *RuleSet) ApplyDirtyNodes(nodes []*dom.Node, out map[*dom.Node]*Style) 
 			}
 			oldSt := out[n]
 			st := computeWithMedia(n, par, cand, vw, vh, dark)
+			rs.attachPseudos(n, st, vw, vh, dark)
 			out[n] = st
 			if !st.LayoutEqual(oldSt) {
 				layoutChanged = true
@@ -535,6 +638,7 @@ func (rs *RuleSet) applyWithParent(doc *dom.Node, rootParent *Style) map[*dom.No
 				}
 			}
 			st := computeWithMedia(n, parent, cand, vw, vh, dark)
+			rs.attachPseudos(n, st, vw, vh, dark)
 			out[n] = st
 			next = st
 			nextCanon++
@@ -602,9 +706,32 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 	return computeWithMedia(n, parent, rules, vw, vh, darkModeEnabled.Load())
 }
 
+func (rs *RuleSet) attachPseudos(n *dom.Node, st *Style, vw, vh float64, dark bool) {
+	if rs.before.count > 0 {
+		cand := rs.before.gather(n, nil)
+		if len(cand) > 0 {
+			if pst := computeStyle(n, st, cand, "before", vw, vh, dark); pst != nil && pst.HasContent && pst.Display != "none" {
+				st.Before = pst
+			}
+		}
+	}
+	if rs.after.count > 0 {
+		cand := rs.after.gather(n, nil)
+		if len(cand) > 0 {
+			if pst := computeStyle(n, st, cand, "after", vw, vh, dark); pst != nil && pst.HasContent && pst.Display != "none" {
+				st.After = pst
+			}
+		}
+	}
+}
+
 // computeWithMedia returns the computed style of element n evaluated against
 // explicit viewport dimensions and prefers-color-scheme preference.
 func computeWithMedia(n *dom.Node, parent *Style, rules []Rule, vw, vh float64, dark bool) *Style {
+	return computeStyle(n, parent, rules, "", vw, vh, dark)
+}
+
+func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, vw, vh float64, dark bool) *Style {
 	if parent == nil {
 		parent = Initial()
 	}
@@ -696,19 +823,29 @@ func computeWithMedia(n *dom.Node, parent *Style, rules []Rule, vw, vh float64, 
 		}
 	}
 
+	matchedAny := false
 	for _, r := range rules {
 		if r.Media != "" && !EvalMediaFor(r.Media, vw, vh, dark) {
 			continue
 		}
-		if !Match(r.Sel, n) {
+		if pseudoElem != "" {
+			if !MatchPseudoElem(r.Sel, n, pseudoElem) {
+				continue
+			}
+		} else if !Match(r.Sel, n) {
 			continue
 		}
+		matchedAny = true
 		for _, d := range r.Decls {
 			consider(d, r.Origin, r.Spec, d.Order)
 		}
 	}
+	if pseudoElem != "" && !matchedAny {
+		return nil
+	}
 	// Legacy HTML presentational attributes (specificity 0,0,0, Author origin).
-	if bg := strings.TrimSpace(n.Get("bgcolor")); bg != "" {
+	if pseudoElem == "" {
+		if bg := strings.TrimSpace(n.Get("bgcolor")); bg != "" {
 		consider(Decl{Prop: "background-color", Value: bg}, OriginAuthor, [3]int{0, 0, 0}, -2)
 	}
 	if n.Tag == "table" || n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
@@ -746,10 +883,11 @@ func computeWithMedia(n *dom.Node, parent *Style, rules []Rule, vw, vh float64, 
 			}
 		}
 	}
-	if inline := strings.TrimSpace(n.Get("style")); inline != "" {
-		ord := 0
-		for _, d := range parseDecls(inline, &ord) {
-			consider(d, OriginAuthor, [3]int{1, 0, 0}, 1<<30+d.Order)
+		if inline := strings.TrimSpace(n.Get("style")); inline != "" {
+			ord := 0
+			for _, d := range parseDecls(inline, &ord) {
+				consider(d, OriginAuthor, [3]int{1, 0, 0}, 1<<30+d.Order)
+			}
 		}
 	}
 
@@ -1186,6 +1324,16 @@ func computeWithMedia(n *dom.Node, parent *Style, rules []Rule, vw, vh float64, 
 			st.AspectRatio = w.parsed.numVal
 		} else if r, ok := parseAspectRatio(strVal(propAspectRatio)); ok {
 			st.AspectRatio = r
+		}
+	}
+	if has(propContent) {
+		raw := strings.TrimSpace(strVal(propContent))
+		low := strings.ToLower(raw)
+		if low != "" && low != "none" && low != "normal" {
+			if len(raw) >= 2 && ((raw[0] == '"' && raw[len(raw)-1] == '"') || (raw[0] == '\'' && raw[len(raw)-1] == '\'')) {
+				st.Content = raw[1 : len(raw)-1]
+				st.HasContent = true
+			}
 		}
 	}
 	if has(propObjectFit) {

@@ -2037,8 +2037,24 @@
     isScriptURL: (v) => v instanceof TrustedScriptURL,
     emptyHTML: new TrustedHTML(""),
     emptyScript: new TrustedScript(""),
-    getAttributeType: () => null,
-    getPropertyType: () => null,
+    getAttributeType(tagName, attribute, elementNs, attrNs) {
+      if (attrNs) return null;
+      const tag = String(tagName || "").toLowerCase();
+      const attr = String(attribute || "").toLowerCase();
+      if (attr.startsWith("on")) return "TrustedScript";
+      if (tag === "iframe" && attr === "srcdoc") return "TrustedHTML";
+      if (tag === "script" && attr === "src") return "TrustedScriptURL";
+      return null;
+    },
+    getPropertyType(tagName, property, elementNs) {
+      const tag = String(tagName || "").toLowerCase();
+      const prop = String(property || "");
+      if (prop === "innerHTML" || prop === "outerHTML") return "TrustedHTML";
+      if (tag === "iframe" && prop === "srcdoc") return "TrustedHTML";
+      if (tag === "script" && prop === "src") return "TrustedScriptURL";
+      if (tag === "script" && (prop === "text" || prop === "textContent" || prop === "innerText")) return "TrustedScript";
+      return null;
+    },
   });
 
   // ---- Canvas 2D Context --------------------------------------------------
