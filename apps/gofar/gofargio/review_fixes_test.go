@@ -433,8 +433,8 @@ func TestNewTabPlusButton(t *testing.T) {
 		t.Fatalf("Tabs() = %d, want 1", w.Tabs())
 	}
 	plus := w.plusRect
-	if plus.Dx() != 30 || plus.Empty() {
-		t.Fatalf("plusRect %v, want 30 px wide", plus)
+	if plus.Dx() != 28 || plus.Empty() {
+		t.Fatalf("plusRect %v, want 28 px wide", plus)
 	}
 
 	// Hovering + shows the hand cursor.

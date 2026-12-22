@@ -80,35 +80,30 @@ func TestWebViewStartPageHome(t *testing.T) {
 	if n := countDistinctColors(img); n < 6 {
 		t.Fatalf("expected rich rendered start page, got only %d distinct colors", n)
 	}
-	// Verify dark background, GoDeep cyan accent, and YouTube red badge pixels.
+	// Chromium's dark page, and the white of its search box and logo.
 	for _, c := range []color.NRGBA{
-		{0x18, 0x1a, 0x1f, 0xff}, // page background
-		{0x00, 0xbc, 0xd7, 0xff}, // accent
-		{0xff, 0x00, 0x33, 0xff}, // YouTube icon
-		{0x20, 0x23, 0x2b, 0xff}, // quick-link card
+		{0x36, 0x38, 0x40, 0xff},
+		{0xff, 0xff, 0xff, 0xff},
 	} {
 		if !hasNRGBAColor(img, c) {
 			t.Errorf("godeep://home viewport missing expected pixel color %+v", c)
 		}
 	}
 
-	// Verify quick link boxes exist and hit-test to their exact target URLs.
+	// The links exist and hit-test to their exact target URLs.
 	for id, wantHref := range map[string]string{
-		"link-youtube":   "https://www.youtube.com",
-		"link-github":    "https://github.com",
-		"link-hn":        "https://news.ycombinator.com",
-		"link-wikipedia": "https://en.wikipedia.org",
-		"link-google":    "https://www.google.com",
-		"link-godocs":    "https://pkg.go.dev",
-		"link-banquet":   "godeep.db",
+		"gmail":     "https://mail.google.com/",
+		"images":    "https://www.google.com/imghp",
+		"lens":      "https://lens.google.com/",
+		"customize": customizeURL,
 	} {
 		node := w.web.page.Doc.ByID(id)
 		if node == nil {
-			t.Fatalf("missing quick link #%s", id)
+			t.Fatalf("missing link #%s", id)
 		}
 		b := findBoxForNode(w.web.box, node)
 		if b == nil || b.W <= 0 || b.H <= 0 {
-			t.Fatalf("quick link #%s has invalid layout box: %+v", id, b)
+			t.Fatalf("link #%s has invalid layout box: %+v", id, b)
 		}
 		cx, cy := boxCenter(b)
 		hit := w.HitTestWeb(cx, cy)
@@ -118,6 +113,12 @@ func TestWebViewStartPageHome(t *testing.T) {
 		}
 		if got := resolveWebHref(w.web.page, a.Get("href")); got != wantHref {
 			t.Errorf("#%s resolved href = %q, want %q", id, got, wantHref)
+		}
+	}
+
+	for id, want := range map[string]string{"search": goURL, "dialog": shortcutURL} {
+		if got := w.web.page.Doc.ByID(id).Get("action"); got != want {
+			t.Errorf("form #%s posts to %q, want %q", id, got, want)
 		}
 	}
 
@@ -436,8 +437,8 @@ func TestWebViewShortcutsAndDevTools(t *testing.T) {
 	if win.Tabs() != 2 {
 		t.Fatalf("after Cmd+T, Tabs() = %d, want 2", win.Tabs())
 	}
-	if win.tab().bar.Text() != HomeURL {
-		t.Fatalf("new tab URL bar = %q, want %q", win.tab().bar.Text(), HomeURL)
+	if win.tab().bar.Text() != "" {
+		t.Fatalf("new tab URL bar = %q, want it empty", win.tab().bar.Text())
 	}
 
 	// Cmd+W closes the new tab.

@@ -35,7 +35,6 @@ import (
 
 	"godeep/apps/gofar"
 	house "godeep/kernel/style"
-	"godeep/pkg/panel"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -72,6 +71,8 @@ type Options struct {
 	// BindWebRTC, when set, is invoked whenever JS creates an RTCPeerConnection
 	// so the host can attach a live hardware MediaBridge to it.
 	BindWebRTC func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	// OnCustomize, when set, opens godeep's appearance settings.
+	OnCustomize func()
 	// Go starts fn on a goroutine accounted to the window's process.
 	Go func(name string, fn func())
 	// Close closes the window.
@@ -80,7 +81,6 @@ type Options struct {
 
 // Sizes, from sqlswift's design tokens (config/seed.sql).
 const (
-	barH      = unit.Dp(40)
 	statusH   = unit.Dp(22)
 	sideW     = unit.Dp(255)
 	rowH      = unit.Dp(28)
@@ -93,19 +93,22 @@ const (
 	maxImageW = 1600 // pixels an image keeps after loading
 )
 
-// palette is what the window is painted in: page, ink, dim, rule, head,
-// accent.
+// palette is what the window is painted in (pick, in chrome.go).
 type palette struct {
-	page, ink, dim, rule, ruleStrong, head, accent, link, code, bar, strip, chosen color.NRGBA
-	body                                                                           color.NRGBA // a page's running text: not godeep's, so plain
+	light                                        bool
+	page, bar, strip, field, chip                color.NRGBA
+	ink, icon, dim, off                          color.NRGBA // text, buttons, details, a button that does nothing now
+	rule, ruleStrong, head, chosen, accent, link color.NRGBA
+	code                                         color.NRGBA
+	body                                         color.NRGBA // a page's running text
 }
 
 func rgb(c uint32) color.NRGBA {
 	return color.NRGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 0xff}
 }
 
-// The window itself is in the theme's one face, as all of godeep; prose is
-// what a page's running text is set in, since a page isn't godeep's UI.
+// Tables and tools are in the theme's face; the window, as Chromium's, and a
+// page's running text are in a proportional one.
 var (
 	sans  = font.Font{}
 	mono  = font.Font{}
@@ -132,9 +135,10 @@ type Tab struct {
 	took    time.Duration
 
 	bar                         widget.Editor
-	sideBtn, backBtn, fwdBtn    widget.Clickable
+	backBtn, fwdBtn             widget.Clickable
+	accountBtn, menuBtn         widget.Clickable
 	reloadBtn, prevBtn, nextBtn widget.Clickable
-	starBtn, devBtn, zoomBtn    widget.Clickable
+	starBtn, zoomBtn    widget.Clickable
 	history                     []string
 	at                          int // history[at] is shown
 
@@ -221,20 +225,6 @@ func newTab(win *Window, target string) *Tab {
 	return w
 }
 
-// pick is the palette, the house look (pkg/panel) in the desktop's colors.
-func pick(th *material.Theme) palette {
-	l := panel.Look(th)
-	p := palette{
-		page: l.Page, ink: l.Text, dim: l.Muted, rule: l.Edge, ruleStrong: l.Control,
-		head: l.Card, accent: l.Accent, link: l.Accent, code: house.Bad, bar: l.Page, strip: l.Side,
-		chosen: l.Tint, body: rgb(0xe8eaed),
-	}
-	if int(p.page.R)+int(p.page.G)+int(p.page.B) > 3*0x80 {
-		p.body = rgb(0x202124)
-	}
-	return p
-}
-
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
 	w.stop()
@@ -260,10 +250,10 @@ func (w *Tab) title() string {
 		return strings.TrimSpace(w.doc.Title)
 	case w.err != nil:
 		return "Could not open it"
-	case w.loading:
+	case w.loading && w.bar.Len() > 0:
 		return w.bar.Text()
 	}
-	return "New tab"
+	return "New Tab"
 }
 
 func (w *Tab) poke() {
@@ -278,6 +268,11 @@ func (w *Tab) navigate(target string, push bool) {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return
+	}
+	if to, done := w.startPageAction(target); done {
+		return
+	} else if to != target {
+		target, push = to, push && to != HomeURL
 	}
 	if isYouTubeCardURL(target) {
 		if w.opt.OnVideo != nil {
@@ -307,7 +302,7 @@ func (w *Tab) navigate(target string, push bool) {
 	w.web.previewImg = nil
 	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
-	w.bar.SetText(target)
+	w.bar.SetText(addressText(target))
 	vw, vh := w.web.viewW, w.web.viewH
 	bms, hist := w.win.snapshotBrowserData()
 	onPreview := w.previewCallback(ctx, seq)
@@ -411,7 +406,7 @@ func (w *Tab) showPage(l loaded) {
 			}
 		}
 		if w.at >= 0 && w.at < len(w.history) {
-			w.bar.SetText(w.history[w.at])
+			w.bar.SetText(addressText(w.history[w.at]))
 		} else {
 			w.bar.SetText(l.prevBar)
 		}
@@ -440,7 +435,7 @@ func (w *Tab) showPage(l loaded) {
 		if w.at >= 0 && w.at < len(w.history) {
 			w.history[w.at] = shown
 		}
-		w.bar.SetText(shown)
+		w.bar.SetText(addressText(shown))
 		if l.err == nil {
 			w.win.recordHistory(shown, w.title())
 		}
@@ -490,7 +485,12 @@ func (w *Tab) frame(gtx layout.Context) {
 			)
 		}),
 		layout.Rigid(w.downloadToastBar),
-		layout.Rigid(w.statusBar),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if w.grid() == nil { // Chromium has no status bar; a table has its pager
+				return layout.Dimensions{}
+			}
+			return w.statusBar(gtx)
+		}),
 	)
 	w.autocompleteOverlay(gtx)
 }
@@ -569,8 +569,7 @@ func (w *Tab) keys(gtx layout.Context) {
 		case "0":
 			w.ResetZoom()
 		case "\\":
-			w.showSide = !w.showSide
-			w.win.showSide = w.showSide
+			w.toggleSide()
 		case key.NamePageUp:
 			w.smoothScrollWebBy(-max(120.0, w.web.viewH*0.85))
 		case key.NamePageDown:
@@ -637,10 +636,6 @@ func (w *Tab) keys(gtx layout.Context) {
 
 func (w *Tab) buttons(gtx layout.Context) {
 	w.handleAutocompleteClicks(gtx)
-	if w.sideBtn.Clicked(gtx) {
-		w.showSide = !w.showSide
-		w.win.showSide = w.showSide
-	}
 	if w.backBtn.Clicked(gtx) {
 		w.goBack(-1)
 	}
@@ -648,13 +643,15 @@ func (w *Tab) buttons(gtx layout.Context) {
 		w.goBack(1)
 	}
 	if w.reloadBtn.Clicked(gtx) {
-		w.reload()
+		if w.loading && w.cancel != nil { // the button is a stop button then
+			w.cancel()
+			w.loading = false
+		} else {
+			w.reload()
+		}
 	}
 	if w.starBtn.Clicked(gtx) {
 		w.ToggleBookmark()
-	}
-	if w.devBtn.Clicked(gtx) {
-		w.ToggleDevTools(gtx)
 	}
 	if w.zoomBtn.Clicked(gtx) {
 		w.ResetZoom()
@@ -698,181 +695,10 @@ func (w *Tab) grid() *gofar.Grid {
 
 // ---- the Banquet bar
 
-func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
-	h := gtx.Dp(barH)
-	gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, h))
-	fill(gtx, w.pal.bar, gtx.Constraints.Max)
-	hline(gtx, w.pal.rule, h-1, gtx.Constraints.Max.X)
-	return layout.Inset{Left: 8, Right: 10, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceEnd}.Layout(gtx,
-			layout.Rigid(w.toolButton(&w.sideBtn, "≡", w.showSide, true)),
-			layout.Rigid(gap(4)),
-			layout.Rigid(w.toolButton(&w.backBtn, "←", false, w.at > 0)),
-			layout.Rigid(gap(2)),
-			layout.Rigid(w.toolButton(&w.fwdBtn, "→", false, w.at+1 < len(w.history))),
-			layout.Rigid(gap(2)),
-			layout.Rigid(w.reloadButton),
-			layout.Rigid(gap(8)),
-			layout.Flexed(1, w.field),
-			layout.Rigid(gap(4)),
-			layout.Rigid(w.starButton),
-			layout.Rigid(gap(6)),
-			layout.Rigid(w.zoomBadge),
-			layout.Rigid(w.barMeta),
-			layout.Rigid(gap(4)),
-			layout.Rigid(w.toolButton(&w.devBtn, "{}", w.devtools.open, true)),
-		)
-	})
-}
-
 func gap(dp unit.Dp) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{Size: image.Pt(gtx.Dp(dp), 0)}
 	}
-}
-
-// toolButton is one of sqlswift's 28 dp toolbar buttons.
-func (w *Tab) toolButton(c *widget.Clickable, glyph string, on, enabled bool) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			sz := image.Pt(gtx.Dp(28), gtx.Dp(28))
-			switch {
-			case on:
-				w.rounded(gtx, sz, withAlpha(w.pal.accent, 0x40))
-			case enabled && c.Hovered():
-				w.rounded(gtx, sz, w.pal.head)
-			}
-			gtx.Constraints = layout.Exact(sz)
-			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				col := w.pal.dim
-				if !enabled {
-					col = withAlpha(w.pal.dim, 0x55)
-				} else if on {
-					col = w.pal.ink
-				}
-				return w.text(gtx, glyph, sans, 16, col, font.Normal)
-			})
-		})
-	}
-}
-
-// reloadButton draws its arrow, which the Go fonts have no glyph for.
-func (w *Tab) reloadButton(gtx layout.Context) layout.Dimensions {
-	return w.reloadBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		sz := image.Pt(gtx.Dp(28), gtx.Dp(28))
-		if w.reloadBtn.Hovered() {
-			w.rounded(gtx, sz, w.pal.head)
-		}
-		r := float32(gtx.Dp(6))
-		c := layout.FPt(sz).Mul(0.5)
-		var p clip.Path
-		p.Begin(gtx.Ops)
-		p.MoveTo(c.Add(pt(r, 0)))
-		p.ArcTo(c, c, 5.0) // most of a turn
-		spec := p.End()
-		paint.FillShape(gtx.Ops, w.pal.dim, clip.Stroke{Path: spec, Width: float32(gtx.Dp(1.6))}.Op())
-		var a clip.Path
-		a.Begin(gtx.Ops)
-		tip := c.Add(pt(r, 0))
-		a.MoveTo(tip.Add(pt(-float32(gtx.Dp(3)), -float32(gtx.Dp(3)))))
-		a.LineTo(tip.Add(pt(float32(gtx.Dp(3)), -float32(gtx.Dp(3)))))
-		a.LineTo(tip.Add(pt(0, float32(gtx.Dp(1)))))
-		a.Close()
-		paint.FillShape(gtx.Ops, w.pal.dim, clip.Outline{Path: a.End()}.Op())
-		return layout.Dimensions{Size: sz}
-	})
-}
-
-// starButton toggles a bookmark for the current URL in godeep.db (Cmd+D).
-func (w *Tab) starButton(gtx layout.Context) layout.Dimensions {
-	u := w.currentURL()
-	enabled := u != "" && !isBuiltInURL(u)
-	on := enabled && w.IsBookmarked()
-	glyph := "☆"
-	if on {
-		glyph = "★"
-	}
-	return w.starBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		sz := image.Pt(gtx.Dp(28), gtx.Dp(28))
-		switch {
-		case on:
-			w.rounded(gtx, sz, withAlpha(rgb(0xf5c542), 0x30))
-		case enabled && w.starBtn.Hovered():
-			w.rounded(gtx, sz, w.pal.head)
-		}
-		gtx.Constraints = layout.Exact(sz)
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			col := w.pal.dim
-			if !enabled {
-				col = withAlpha(w.pal.dim, 0x55)
-			} else if on {
-				col = rgb(0xf5c542)
-			}
-			return w.text(gtx, glyph, sans, 16, col, font.Normal)
-		})
-	})
-}
-
-// field is the bar's text field: the address, always editable.
-func (w *Tab) field(gtx layout.Context) layout.Dimensions {
-	h := gtx.Dp(28)
-	sz := image.Pt(gtx.Constraints.Max.X, h)
-	w.ac.anchorX = gtx.Dp(8 + 28 + 4 + 28 + 2 + 28 + 2 + 28 + 8)
-	w.ac.anchorW = sz.X
-	border := w.pal.rule
-	if gtx.Focused(&w.bar) {
-		border = w.pal.accent
-	}
-	w.rounded(gtx, sz, border)
-	inner := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
-	w.rounded(gtx, sz.Sub(image.Pt(2, 2)), w.pal.page)
-	inner.Pop()
-	gtx.Constraints = layout.Exact(sz)
-	return layout.Inset{Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.Y = 0 // W centers only what is free to be lower
-			e := material.Editor(w.th, &w.bar, "Search or enter URL, path, or Banquet query (⌘L)")
-			e.Font, e.TextSize = mono, 13
-			e.Color, e.HintColor, e.SelectionColor = w.pal.ink, w.pal.dim, withAlpha(w.pal.accent, 0x60)
-			return e.Layout(gtx)
-		})
-	})
-}
-
-// zoomBadge displays the current zoom level (e.g. "125%") when zoomed away
-// from 100%; clicking it resets zoom back to 100%.
-func (w *Tab) zoomBadge(gtx layout.Context) layout.Dimensions {
-	pct := w.ZoomPercent()
-	if pct == 100 {
-		return layout.Dimensions{}
-	}
-	return layout.Inset{Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return w.zoomBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return w.pill(gtx, fmt.Sprintf("%d%%", pct), w.pal.accent)
-		})
-	})
-}
-
-// barMeta is the pill right of the field: rows and time for a grid, the
-// format and size for a page.
-func (w *Tab) barMeta(gtx layout.Context) layout.Dimensions {
-	var s string
-	switch {
-	case w.loading:
-		s = "loading…"
-	case w.web.page != nil:
-		s = fmt.Sprintf("html  %s", bytesize(w.web.rawBytes))
-		if done, total, finished := w.web.page.AsyncImageProgress(); !finished && total > 0 {
-			s += fmt.Sprintf("  images %d/%d", done, total)
-		}
-	case w.doc == nil:
-		return layout.Dimensions{}
-	case w.doc.Grid != nil:
-		s = fmt.Sprintf("%s rows  %s", thousands(w.doc.Grid.Total), ms(w.took))
-	default:
-		s = fmt.Sprintf("%s  %s", w.doc.Format, bytesize(w.doc.Size))
-	}
-	return w.pill(gtx, s, w.pal.dim)
 }
 
 func (w *Tab) pill(gtx layout.Context, s string, col color.NRGBA) layout.Dimensions {

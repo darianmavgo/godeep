@@ -254,6 +254,9 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
 				return bindGoFarWebRTC(bctx, env, mgr, pcID)
 			},
+			OnCustomize: func() {
+				proc.Kthread("gofar-settings", func() { _ = open(context.Background(), settingsTitle, newSettingsApp(env, "appearance", "")) })
+			},
 			Go:    proc.Kthread,
 			Close: close,
 		}, target)

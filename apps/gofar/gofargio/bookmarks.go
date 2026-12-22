@@ -80,7 +80,7 @@ func (w *Window) toggleBookmark(rawURL, title string) bool {
 		return false
 	}
 	title = strings.TrimSpace(title)
-	if title == "" || title == "New tab" || title == "Could not open it" {
+	if title == "" || title == "New Tab" || title == "Could not open it" {
 		title = u
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -117,7 +117,7 @@ func (w *Window) recordHistory(rawURL, title string) {
 		return
 	}
 	title = strings.TrimSpace(title)
-	if title == "" || title == "New tab" || title == "Could not open it" {
+	if title == "" || title == "New Tab" || title == "Could not open it" {
 		title = u
 	}
 	now := time.Now().Unix()

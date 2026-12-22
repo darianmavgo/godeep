@@ -4,15 +4,11 @@ import (
 	"image"
 	"image/color"
 
-	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
-	"gioui.org/io/pointer"
 	"gioui.org/layout"
-	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
@@ -22,15 +18,8 @@ import (
 	"godeep/pkg/web/fetch"
 )
 
-// Tab strip sizes.
-const (
-	stripH   = unit.Dp(34)
-	tabMaxW  = unit.Dp(220)
-	tabMinW  = unit.Dp(72)
-	tabGap   = unit.Dp(2)
-	maxTabs  = 64
-	closeBox = unit.Dp(16)
-)
+// maxTabs is how many tabs a window opens.
+const maxTabs = 64
 
 // Window is GoFar's window: a strip of tabs over the tab shown. Every tab
 // keeps its own page, history and loads; one in the back goes on loading.
@@ -46,7 +35,10 @@ type Window struct {
 	opened   int // tabs opened from the shown one since it was shown
 	showSide bool
 
-	newBtn   widget.Clickable
+	newBtn    widget.Clickable
+	searchBtn widget.Clickable // lists the open tabs
+	menu      menuState
+	started   bool // the first frame is done
 	plusRect image.Rectangle // the + button in the strip, from the last frame
 	picks    map[*Tab]*widget.Clickable
 	closes   map[*Tab]*widget.Clickable
@@ -171,8 +163,17 @@ func (w *Window) Frame(gtx layout.Context) {
 	for _, t := range w.tabs {
 		t.receive() // tabs in the back load too
 	}
+	w.menuEvents(gtx)
 	w.keys(gtx)
 	w.clicks(gtx)
+	if !w.started {
+		w.started = true
+		// As Chromium: a window that opens on the new tab page is ready to
+		// type an address in.
+		if isHomeURL(w.tab().currentURL()) {
+			gtx.Execute(key.FocusCmd{Tag: &w.tab().bar})
+		}
+	}
 	paint.Fill(gtx.Ops, w.pal.page)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(w.strip),
@@ -182,6 +183,7 @@ func (w *Window) Frame(gtx layout.Context) {
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}),
 	)
+	w.layoutMenu(gtx)
 }
 
 func (w *Window) keys(gtx layout.Context) {
@@ -205,9 +207,7 @@ func (w *Window) keys(gtx layout.Context) {
 		}
 		switch e.Name {
 		case "T":
-			w.openTab(HomeURL, true)
-			gtx.Execute(key.FocusCmd{Tag: &w.tab().bar})
-			w.tab().bar.SetCaret(w.tab().bar.Len(), 0)
+			w.newTab(gtx)
 		case "W":
 			w.closeTab(w.cur)
 		case key.NameTab:
@@ -227,9 +227,7 @@ func (w *Window) keys(gtx layout.Context) {
 
 func (w *Window) clicks(gtx layout.Context) {
 	if w.newBtn.Clicked(gtx) {
-		w.openTab(HomeURL, true)
-		gtx.Execute(key.FocusCmd{Tag: &w.tab().bar})
-		w.tab().bar.SetCaret(w.tab().bar.Len(), 0)
+		w.newTab(gtx)
 	}
 	for i := len(w.tabs) - 1; i >= 0; i-- {
 		t := w.tabs[i]
@@ -252,57 +250,6 @@ func clickable(m map[*Tab]*widget.Clickable, t *Tab) *widget.Clickable {
 	return c
 }
 
-// strip is the tab strip: Chromium's shape on sqlswift's colours. Tabs
-// share the width, between tabMinW and tabMaxW; the shown one joins the
-// bar below it.
-func (w *Window) strip(gtx layout.Context) layout.Dimensions {
-	h := gtx.Dp(stripH)
-	width := gtx.Constraints.Max.X
-	gtx.Constraints = layout.Exact(image.Pt(width, h))
-	fill(gtx, w.pal.strip, image.Pt(width, h))
-	pad := gtx.Dp(8)
-	plusW := gtx.Dp(30)
-	gap := gtx.Dp(tabGap)
-	room := max(0, width-2*pad-plusW)
-	n := len(w.tabs)
-	tw := min(gtx.Dp(tabMaxW), max(gtx.Dp(tabMinW), (room-(n-1)*gap)/n))
-	// The tabs that fit, always with the shown one: + never goes off the
-	// right edge or under a tab.
-	first, last := visibleTabs(n, w.cur, max(1, (room+gap)/(tw+gap)))
-	x := pad
-	top := gtx.Dp(6)
-	for i := first; i < last; i++ {
-		st := op.Offset(image.Pt(x, top)).Push(gtx.Ops)
-		w.tabButton(gtx, w.tabs[i], i == w.cur, image.Pt(tw, h-top))
-		st.Pop()
-		x += tw + gap
-	}
-	// +: its own exact-size click area, right of the last tab shown.
-	sz := image.Pt(plusW, h-top)
-	at := image.Pt(min(x, max(0, width-pad-plusW)), top)
-	w.plusRect = image.Rectangle{Min: at, Max: at.Add(sz)}
-	st := op.Offset(at).Push(gtx.Ops)
-	bgtx := gtx
-	bgtx.Constraints = layout.Exact(sz)
-	w.newBtn.Layout(bgtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		box := gtx.Dp(24)
-		in := op.Offset(image.Pt((sz.X-box)/2, (sz.Y-box)/2)).Push(gtx.Ops)
-		if w.newBtn.Hovered() {
-			rrect(gtx, image.Pt(box, box), gtx.Dp(4), w.pal.head)
-		}
-		lgtx := gtx
-		lgtx.Constraints = layout.Exact(image.Pt(box, box))
-		layout.Center.Layout(lgtx, func(gtx layout.Context) layout.Dimensions {
-			return w.label(gtx, "+", sans, 17, w.pal.dim, font.Normal)
-		})
-		in.Pop()
-		return layout.Dimensions{Size: sz}
-	})
-	st.Pop()
-	return layout.Dimensions{Size: image.Pt(width, h)}
-}
-
 // visibleTabs is the range [first, last) of n tabs to show when fit of
 // them fit, keeping cur in it and showing as many left of it as fit.
 func visibleTabs(n, cur, fit int) (first, last int) {
@@ -311,70 +258,6 @@ func visibleTabs(n, cur, fit int) (first, last int) {
 	}
 	first = max(0, cur-fit+1)
 	return first, first + fit
-}
-
-func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Point) {
-	pickC := clickable(w.picks, t)
-	closeC := clickable(w.closes, t)
-	pgtx := gtx
-	pgtx.Constraints = layout.Exact(sz)
-	pickC.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
-		r := gtx.Dp(7)
-		switch {
-		case active:
-			// Rounded on top, square where it meets the bar.
-			defer clip.RRect{Rect: image.Rectangle{Max: sz}, NW: r, NE: r}.Push(gtx.Ops).Pop()
-			paint.ColorOp{Color: w.pal.bar}.Add(gtx.Ops)
-			paint.PaintOp{}.Add(gtx.Ops)
-		case pickC.Hovered():
-			rrect(gtx, image.Pt(sz.X, sz.Y-gtx.Dp(4)), r, withAlpha(w.pal.ink, 0x12))
-		}
-		pointer.CursorPointer.Add(gtx.Ops)
-		return layout.Dimensions{Size: sz}
-	})
-	// The title, clipped before the close box.
-	box := gtx.Dp(closeBox)
-	textW := sz.X - gtx.Dp(12) - box - gtx.Dp(8)
-	col := w.pal.dim
-	if active {
-		col = w.pal.ink
-	}
-	title := t.title()
-	if t.loading {
-		title = "◌ " + title
-	}
-	cl := clip.Rect{Min: image.Pt(gtx.Dp(12), 0), Max: image.Pt(gtx.Dp(12)+textW, sz.Y)}.Push(gtx.Ops)
-	st := op.Offset(image.Pt(gtx.Dp(12), (sz.Y-gtx.Sp(12.5))/2-gtx.Dp(2))).Push(gtx.Ops)
-	lgtx := gtx
-	lgtx.Constraints = layout.Constraints{Max: image.Pt(1<<20, sz.Y)}
-	w.label(lgtx, title, sans, 12.5, col, font.Normal)
-	st.Pop()
-	cl.Pop()
-	// The close box.
-	bs := image.Pt(box, box)
-	st = op.Offset(image.Pt(sz.X-box-gtx.Dp(8), (sz.Y-box)/2)).Push(gtx.Ops)
-	cgtx := gtx
-	cgtx.Constraints = layout.Exact(bs)
-	closeC.Layout(cgtx, func(gtx layout.Context) layout.Dimensions {
-		if closeC.Hovered() {
-			rrect(gtx, bs, box/2, withAlpha(w.pal.ink, 0x22))
-		}
-		pointer.CursorPointer.Add(gtx.Ops)
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return w.label(gtx, "×", sans, 13, w.pal.dim, font.Normal)
-		})
-	})
-	st.Pop()
-}
-
-func (w *Window) label(gtx layout.Context, s string, f font.Font, size unit.Sp, c color.NRGBA, wt font.Weight) layout.Dimensions {
-	l := material.Label(w.th, size, s)
-	l.Font = f
-	l.Font.Weight = wt
-	l.Color = c
-	l.MaxLines = 1
-	gtx.Constraints.Min = image.Point{}
-	return l.Layout(gtx)
 }
 
 func rrect(gtx layout.Context, sz image.Point, r int, c color.NRGBA) {

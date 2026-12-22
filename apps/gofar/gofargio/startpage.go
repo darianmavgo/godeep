@@ -1,25 +1,216 @@
 package gofargio
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	_ "embed"
+	"encoding/base64"
+	"html/template"
+	"net/url"
+	"slices"
 	"strings"
+	"time"
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )
 
-// HomeURL is GoFar's built-in fast start page.
+// HomeURL is GoFar's built-in start page: Chromium's new tab page.
 const HomeURL = "godeep://home"
+
+// What the start page's forms and buttons go to: startPageAction does them.
+const (
+	goURL        = "godeep://go"        // q: what was typed in the search box
+	shortcutURL  = "godeep://shortcut"  // op: save or remove; old, name, url
+	customizeURL = "godeep://customize" // the desktop's appearance settings
+)
+
+// The search engine. Not Google, as Chromium's: Google answers GoFar's
+// searches with a CAPTCHA (429 from /sorry, seen 2026-12-22). The page and
+// the address field name the engine that is really asked.
+const (
+	searchName  = "DuckDuckGo"
+	searchQuery = "https://duckduckgo.com/?q="
+)
+
+func searchURL(q string) string { return searchQuery + url.QueryEscape(q) }
+
+func searchHint() string { return "Search " + searchName + " or type a URL" }
 
 // isBuiltInURL reports whether target is a built-in godeep:// page.
 func isBuiltInURL(target string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(target)), "godeep://")
 }
 
-// loadBuiltInPage builds a content.Page for built-in godeep:// URLs without
-// hitting the network.
-func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry) (*content.Page, int, error) {
+func isHomeURL(target string) bool {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(target), "/")) == HomeURL
+}
+
+// addressText is what the address field shows for a page: nothing on the
+// start page, as Chromium, so its hint shows.
+func addressText(target string) string {
+	if isHomeURL(target) {
+		return ""
+	}
+	return target
+}
+
+// ---- shortcuts
+
+// shortcut is one tile of the start page.
+type shortcut struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+// startPrefs is what the start page keeps in godeep.db. As in Chromium the
+// tiles are the sites visited most until one is added, changed or removed;
+// from then on they are the person's own list.
+type startPrefs struct {
+	Custom    bool       `json:"custom"`
+	Shortcuts []shortcut `json:"shortcuts"`
+}
+
+const (
+	maxVisitedTiles = 8
+	maxShortcuts    = 10
+)
+
+func startTable(st *settings.Store) settings.Table[startPrefs] {
+	return settings.ForPackage[startPrefs](st, "godeep/apps/gofar/gofargio")
+}
+
+// startTiles is what the start page shows.
+func startTiles(ctx context.Context, st *settings.Store, hist []settings.WebHistoryEntry) []shortcut {
+	if st != nil {
+		if p, ok, err := startTable(st).Get(ctx, "start"); err == nil && ok && p.Custom {
+			return p.Shortcuts
+		}
+	}
+	if t := mostVisited(hist, maxVisitedTiles); len(t) > 0 {
+		return t
+	}
+	return []shortcut{{"Web Store", webStoreURL}} // Chromium's first tile
+}
+
+const webStoreURL = "https://chromewebstore.google.com/"
+
+// mostVisited is the pages visited most, one per site.
+func mostVisited(hist []settings.WebHistoryEntry, limit int) []shortcut {
+	type site struct {
+		best   settings.WebHistoryEntry
+		visits int
+	}
+	sites := map[string]*site{}
+	var order []*site
+	for _, h := range hist {
+		u, err := url.Parse(h.URL)
+		if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || strings.HasPrefix(h.URL, searchQuery) {
+			continue
+		}
+		host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+		s := sites[host]
+		if s == nil {
+			s = &site{best: h}
+			sites[host] = s
+			order = append(order, s)
+		}
+		s.visits += max(1, h.VisitCount)
+		if h.VisitCount > s.best.VisitCount {
+			s.best = h
+		}
+	}
+	slices.SortStableFunc(order, func(a, b *site) int { return cmp.Compare(b.visits, a.visits) })
+	var out []shortcut
+	for _, s := range order[:min(limit, len(order))] {
+		name := strings.TrimSpace(s.best.Title)
+		if name == "" {
+			name = s.best.URL
+		}
+		out = append(out, shortcut{name, s.best.URL})
+	}
+	return out
+}
+
+// editShortcuts applies the start page's save (add, or change old) or
+// remove to tiles.
+func editShortcuts(tiles []shortcut, op, old, name, target string) []shortcut {
+	tiles = slices.Clone(tiles)
+	at := slices.IndexFunc(tiles, func(s shortcut) bool { return old != "" && s.URL == old })
+	switch op {
+	case "remove":
+		if at >= 0 {
+			tiles = slices.Delete(tiles, at, at+1)
+		}
+	case "save":
+		target = strings.TrimSpace(target)
+		if target == "" {
+			break
+		}
+		if !strings.Contains(target, "://") {
+			target = "https://" + target
+		}
+		u, err := url.Parse(target)
+		if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+			break
+		}
+		s := shortcut{cmp.Or(strings.TrimSpace(name), u.Host), target}
+		if at >= 0 {
+			tiles[at] = s
+		} else if len(tiles) < maxShortcuts {
+			tiles = append(tiles, s)
+		}
+	}
+	return tiles
+}
+
+// startPageAction does what a start page form or button asks for. It
+// returns the target to load instead, or true if there is nothing to load.
+// Only a built-in page can ask: a web page's link here goes to the start
+// page and changes nothing.
+func (w *Tab) startPageAction(target string) (string, bool) {
+	if !isBuiltInURL(target) {
+		return target, false
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		return target, false
+	}
+	where := "godeep://" + strings.ToLower(u.Host)
+	if where != goURL && where != shortcutURL && where != customizeURL {
+		return target, false
+	}
+	if !isBuiltInURL(w.currentURL()) {
+		return HomeURL, false
+	}
+	q := u.Query()
+	switch where {
+	case goURL:
+		s := strings.TrimSpace(q.Get("q"))
+		return s, s == ""
+	case customizeURL:
+		if w.opt.OnCustomize != nil {
+			w.opt.OnCustomize()
+		}
+		return "", true
+	}
+	if w.opt.Store != nil {
+		ctx, cancel := context.WithTimeout(w.ctx, 2*time.Second)
+		defer cancel()
+		tiles := editShortcuts(startTiles(ctx, w.opt.Store, w.win.historyEntries), q.Get("op"), q.Get("old"), q.Get("name"), q.Get("url"))
+		if err := startTable(w.opt.Store).Put(ctx, "start", startPrefs{Custom: true, Shortcuts: tiles}); err != nil {
+			w.showActionToast("Couldn't save the shortcut: "+err.Error(), 4*time.Second)
+			return "", true
+		}
+	}
+	return HomeURL, false
+}
+
+// loadBuiltInPage builds a content.Page for built-in godeep:// URLs. The
+// page itself needs no network; its tiles' icons come after it is shown.
+func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context))) (*content.Page, int, error) {
 	pageURL := strings.TrimSpace(target)
 	if pageURL == "" {
 		pageURL = HomeURL
@@ -44,7 +235,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		}
 		markup = historyPageHTML(items)
 	default:
-		markup = startPageHTML()
+		markup = startPageHTML(startTiles(ctx, st, fallbackHist), light)
 	}
 	page, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, content.Options{
 		ViewportWidth:  vw,
@@ -53,6 +244,9 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		Store:          st,
 		WallClock:      true,
 		DarkMode:       true,
+		AsyncImages:    true,
+		OnUpdate:       onUpdate,
+		Spawn:          spawn,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -67,334 +261,66 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 	return page, len(markup), nil
 }
 
-func startPageHTML() string {
-	return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>GoFar — Start Page</title>
-<style>
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0;
-    padding: 0;
-    background: #181a1f;
-    color: #e6e9ef;
-    font-family: sans-serif;
-  }
-  .wrap {
-    max-width: 920px;
-    margin: 0 auto;
-    padding: 40px 28px 56px 28px;
-  }
-  .hero {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 28px;
-    padding-bottom: 20px;
-    border-bottom: 1px solid #2b2f3a;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-  }
-  .brand-title {
-    margin: 0;
-    font-size: 28px;
-    font-weight: bold;
-    color: #f4f7fb;
-  }
-  .brand-sub {
-    margin: 4px 0 0 0;
-    font-size: 13px;
-    color: #9aa3b2;
-  }
-  .badge {
-    display: inline-block;
-    padding: 5px 10px;
-    border-radius: 6px;
-    background: #222630;
-    border: 1px solid #303644;
-    color: #00bcd7;
-    font-size: 12px;
-  }
-  .search-form {
-    display: flex;
-    gap: 10px;
-    margin-bottom: 30px;
-  }
-  .search-input {
-    flex: 1;
-    height: 40px;
-    padding: 8px 14px;
-    border-radius: 8px;
-    border: 1px solid #343b4a;
-    background: #111318;
-    color: #eef1f6;
-    font-size: 14px;
-  }
-  .search-btn {
-    height: 40px;
-    padding: 0 18px;
-    border-radius: 8px;
-    border: 1px solid #00a3bc;
-    background: #00bcd7;
-    color: #0d1117;
-    font-size: 13px;
-    font-weight: bold;
-  }
-  .section-title {
-    margin: 0 0 14px 0;
-    font-size: 12px;
-    font-weight: bold;
-    color: #8b95a7;
-    letter-spacing: 1px;
-  }
-  .cards {
-    display: flex;
-    gap: 14px;
-    margin-bottom: 14px;
-  }
-  .cards-last {
-    margin-bottom: 24px;
-  }
-  .card {
-    flex: 1;
-    display: block;
-    padding: 16px;
-    border-radius: 10px;
-    background: #20232b;
-    border: 1px solid #2e3442;
-    text-decoration: none;
-    color: #eef1f6;
-  }
-  .card-head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 8px;
-  }
-  .card-name {
-    font-size: 15px;
-    font-weight: bold;
-    color: #ffffff;
-  }
-  .card-url {
-    font-size: 11px;
-    color: #00bcd7;
-    margin-bottom: 5px;
-  }
-  .card-desc {
-    font-size: 12px;
-    color: #9aa3b2;
-    line-height: 1.4;
-  }
-  .local-card {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 12px 16px;
-    border-radius: 10px;
-    background: #20232b;
-    border: 1px solid #2e3442;
-    text-decoration: none;
-    color: #eef1f6;
-    margin-bottom: 24px;
-  }
-  .local-meta {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .local-tag {
-    font-size: 11px;
-    color: #00bcd7;
-    padding: 3px 8px;
-    border-radius: 5px;
-    background: #161920;
-    border: 1px solid #2e3442;
-  }
-  .keys {
-    padding: 16px 18px;
-    border-radius: 10px;
-    background: #1d2027;
-    border: 1px solid #2a2f3b;
-  }
-  .keys-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 14px;
-    margin-top: 10px;
-    font-size: 12px;
-    color: #aeb7c6;
-  }
-  .kbd {
-    display: inline-block;
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: #2a2f3c;
-    color: #f0f4fa;
-    border: 1px solid #3c4354;
-    font-size: 11px;
-  }
-</style>
-</head>
-<body>
-  <div class="wrap">
-    <div class="hero">
-      <div class="brand">
-        <svg width="36" height="36" viewBox="0 0 36 36">
-          <rect x="2" y="2" width="32" height="32" rx="8" fill="#00bcd7"/>
-          <circle cx="18" cy="18" r="9" fill="#181a1f"/>
-          <circle cx="18" cy="18" r="4" fill="#00bcd7"/>
-        </svg>
-        <div>
-          <h1 class="brand-title">GoFar</h1>
-          <p class="brand-sub">GoDeep Pure-Go Browser · Blink DOM/CSS + QuickJS ES2023</p>
-        </div>
-      </div>
-      <span class="badge">godeep://home</span>
-    </div>
+// ---- the page
 
-    <div class="cards" style="margin-bottom: 18px;">
-      <a class="local-card" id="link-bookmarks" href="godeep://bookmarks" style="flex: 1; margin-bottom: 0;">
-        <div class="local-meta">
-          <span class="card-name">★ Bookmarks</span>
-          <span class="card-desc"> · Saved pages (Cmd+D)</span>
-        </div>
-        <span class="local-tag">godeep://bookmarks</span>
-      </a>
-      <a class="local-card" id="link-history" href="godeep://history" style="flex: 1; margin-bottom: 0;">
-        <div class="local-meta">
-          <span class="card-name">History</span>
-          <span class="card-desc"> · Recently visited (Cmd+Y)</span>
-        </div>
-        <span class="local-tag">godeep://history</span>
-      </a>
-    </div>
+// Copied from Chromium (BSD-style license, The Chromium Authors).
+var (
+	//go:embed ntp/logo.svg
+	logoSVG string
+	//go:embed ntp/webstore.png
+	webStorePNG []byte
+	//go:embed ntp/start.html
+	startHTML string
 
-    <form class="search-form" action="https://duckduckgo.com/" method="GET">
-      <input class="search-input" type="text" name="q" placeholder="Search the web or press Cmd+L for URL / Banquet query...">
-      <button class="search-btn" type="submit">Search</button>
-    </form>
+	startTemplate = template.Must(template.New("start").Parse(startHTML))
+)
 
-    <h2 class="section-title">QUICK LAUNCH</h2>
-    <div class="cards">
-      <a class="card" id="link-youtube" href="https://www.youtube.com">
-        <div class="card-head">
-          <svg width="26" height="26" viewBox="0 0 26 26">
-            <rect x="1" y="4" width="24" height="18" rx="5" fill="#ff0033"/>
-            <polygon points="10,9 10,17 18,13" fill="#ffffff"/>
-          </svg>
-          <span class="card-name">YouTube</span>
-        </div>
-        <div class="card-url">youtube.com</div>
-        <div class="card-desc">Watch videos &amp; channels with hardware AVD playback.</div>
-      </a>
+// startColors are the new tab page's, as measured in Chromium.
+type startColors struct {
+	Page, Text, Tile, Plus, Button, ButtonText, Link, Dialog, Edge template.CSS
+}
 
-      <a class="card" id="link-github" href="https://github.com">
-        <div class="card-head">
-          <svg width="26" height="26" viewBox="0 0 26 26">
-            <circle cx="13" cy="13" r="11" fill="#f0f6fc"/>
-            <circle cx="13" cy="12" r="5" fill="#181a1f"/>
-            <rect x="9" y="16" width="8" height="6" rx="2" fill="#181a1f"/>
-          </svg>
-          <span class="card-name">GitHub</span>
-        </div>
-        <div class="card-url">github.com</div>
-        <div class="card-desc">Repositories, pull requests, issues, and code review.</div>
-      </a>
+type startTile struct {
+	shortcut
+	Letter string
+	Icon   template.URL
+}
 
-      <a class="card" id="link-hn" href="https://news.ycombinator.com">
-        <div class="card-head">
-          <svg width="26" height="26" viewBox="0 0 26 26">
-            <rect x="2" y="2" width="22" height="22" rx="5" fill="#ff6600"/>
-            <polygon points="8,7 11,7 13,12 15,7 18,7 14,14 14,19 12,19 12,14" fill="#ffffff"/>
-          </svg>
-          <span class="card-name">Hacker News</span>
-        </div>
-        <div class="card-url">news.ycombinator.com</div>
-        <div class="card-desc">Engineering news, Show HN, and deep discussions.</div>
-      </a>
-    </div>
-
-    <div class="cards cards-last">
-      <a class="card" id="link-wikipedia" href="https://en.wikipedia.org">
-        <div class="card-head">
-          <svg width="26" height="26" viewBox="0 0 26 26">
-            <circle cx="13" cy="13" r="11" fill="#e6e9ef"/>
-            <polygon points="6,8 9,8 11,16 13,10 15,16 17,8 20,8 16,19 14,19 13,14 12,19 10,19" fill="#181a1f"/>
-          </svg>
-          <span class="card-name">Wikipedia</span>
-        </div>
-        <div class="card-url">en.wikipedia.org</div>
-        <div class="card-desc">Fast reference articles and the free encyclopedia.</div>
-      </a>
-
-      <a class="card" id="link-google" href="https://www.google.com">
-        <div class="card-head">
-          <svg width="26" height="26" viewBox="0 0 26 26">
-            <circle cx="13" cy="13" r="11" fill="#4285f4"/>
-            <circle cx="13" cy="13" r="6" fill="#181a1f"/>
-            <rect x="13" y="11" width="9" height="4" rx="1" fill="#4285f4"/>
-          </svg>
-          <span class="card-name">Google</span>
-        </div>
-        <div class="card-url">google.com</div>
-        <div class="card-desc">Web search, maps, images, and quick answers.</div>
-      </a>
-
-      <a class="card" id="link-godocs" href="https://pkg.go.dev">
-        <div class="card-head">
-          <svg width="26" height="26" viewBox="0 0 26 26">
-            <rect x="2" y="2" width="22" height="22" rx="5" fill="#00add8"/>
-            <circle cx="10" cy="13" r="4" fill="#181a1f"/>
-            <circle cx="17" cy="13" r="4" fill="#181a1f"/>
-            <circle cx="10" cy="13" r="1.5" fill="#ffffff"/>
-            <circle cx="17" cy="13" r="1.5" fill="#ffffff"/>
-          </svg>
-          <span class="card-name">Go Docs</span>
-        </div>
-        <div class="card-url">pkg.go.dev</div>
-        <div class="card-desc">Go standard library, packages, and API documentation.</div>
-      </a>
-    </div>
-
-    <a class="local-card" id="link-banquet" href="godeep.db">
-      <div class="local-meta">
-        <svg width="24" height="24" viewBox="0 0 26 26">
-          <rect x="2" y="3" width="22" height="20" rx="4" fill="#00bcd7"/>
-          <rect x="5" y="7" width="16" height="3" fill="#181a1f"/>
-          <rect x="5" y="12" width="16" height="3" fill="#181a1f"/>
-          <rect x="5" y="17" width="16" height="3" fill="#181a1f"/>
-        </svg>
-        <div>
-          <span class="card-name">Banquet SQLite</span>
-          <span class="card-desc"> · Inspect godeep.db tables, queries, and system state</span>
-        </div>
-      </div>
-      <span class="local-tag">godeep.db</span>
-    </a>
-
-    <div class="keys">
-      <div class="section-title">SHORTCUTS</div>
-      <div class="keys-grid">
-        <span><span class="kbd">Cmd+L</span> Address / Search</span>
-        <span><span class="kbd">Cmd+T</span> New Tab</span>
-        <span><span class="kbd">Cmd+W</span> Close Tab</span>
-        <span><span class="kbd">Cmd+R</span> Reload</span>
-        <span><span class="kbd">Cmd+[</span> / <span class="kbd">Cmd+]</span> Back / Forward</span>
-        <span><span class="kbd">Cmd+=</span> / <span class="kbd">-</span> / <span class="kbd">0</span> Zoom</span>
-        <span><span class="kbd">Space</span> / <span class="kbd">Cmd+↑↓</span> Scroll</span>
-        <span><span class="kbd">Cmd+D</span> Bookmark</span>
-        <span><span class="kbd">Cmd+Y</span> History</span>
-        <span><span class="kbd">F12</span> / <span class="kbd">Cmd+Shift+I</span> DevTools</span>
-        <span><span class="kbd">Cmd+\</span> Navigator</span>
-      </div>
-    </div>
-  </div>
-</body>
-</html>`
+func startPageHTML(tiles []shortcut, light bool) string {
+	d := struct {
+		C       startColors
+		Logo    template.HTML
+		Hint    string
+		Tiles   []startTile
+		CanAdd  bool
+		Actions map[string]template.URL // typed, or the template blanks godeep: links
+	}{
+		C:    startColors{"#363840", "#e8eaed", "#22242a", "#ffffff", "#004a77", "#c2e7ff", "#ffffff", "#26282e", "#5d5f68"},
+		Logo: template.HTML(logoSVG), Hint: searchHint(), CanAdd: len(tiles) < maxShortcuts,
+		Actions: map[string]template.URL{"go": goURL, "shortcut": shortcutURL, "customize": customizeURL},
+	}
+	if light {
+		d.C = startColors{"#ffffff", "#000000", "#edf2fa", "#041e49", "#d3e3fd", "#041e49", "#1f1f1f", "#ffffff", "#c4c7c5"}
+	} else { // on dark the logo is one color
+		for _, c := range []string{"#EA4335", "#FBBC05", "#4285F4", "#34A853"} {
+			d.Logo = template.HTML(strings.ReplaceAll(string(d.Logo), c, "#ffffff"))
+		}
+	}
+	for _, s := range tiles {
+		t := startTile{shortcut: s}
+		if u, err := url.Parse(s.URL); err == nil && u.Host != "" {
+			host := strings.TrimPrefix(u.Host, "www.")
+			t.Letter = strings.ToUpper(string([]rune(host)[:1]))
+			t.Icon = template.URL(u.Scheme + "://" + u.Host + "/favicon.ico")
+		}
+		if s.URL == webStoreURL {
+			t.Letter, t.Icon = "", template.URL("data:image/png;base64,"+base64.StdEncoding.EncodeToString(webStorePNG))
+		}
+		d.Tiles = append(d.Tiles, t)
+	}
+	var b bytes.Buffer
+	if err := startTemplate.Execute(&b, d); err != nil {
+		return "<!doctype html><title>New Tab</title><p>" + template.HTMLEscapeString(err.Error())
+	}
+	return b.String()
 }

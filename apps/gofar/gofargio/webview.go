@@ -175,7 +175,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 		if strings.HasPrefix(lower, "godeep://banquet/") {
 			trimmed = strings.TrimPrefix(trimmed, trimmed[:len("godeep://banquet/")])
 		} else {
-			p, n, lerr := loadBuiltInPage(ctx, trimmed, vw, vh, f, st, fallbackBM, fallbackHist)
+			p, n, lerr := loadBuiltInPage(ctx, trimmed, vw, vh, f, st, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gofar-subresource"))
 			return nil, p, nil, n, trimmed, lerr
 		}
 	}
@@ -506,7 +506,7 @@ func (w *Tab) ResetZoom() {
 }
 
 // normalizeAddressBarTarget resolves user input from the address bar into a
-// built-in URL, Banquet query, local path, HTTP(S) URL, or DuckDuckGo search URL.
+// built-in URL, Banquet query, local path, HTTP(S) URL, or search URL.
 func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -536,7 +536,7 @@ func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 			return "https://" + s
 		}
 	}
-	return "https://duckduckgo.com/?q=" + url.QueryEscape(s)
+	return searchURL(s)
 }
 
 func isLocalPathInput(s string) bool {
@@ -1083,7 +1083,7 @@ func (w *Tab) drainPageSignals() {
 	if ws.page.URLDirty {
 		ws.page.URLDirty = false
 		if ws.page.URL != "" {
-			w.bar.SetText(ws.page.URL)
+			w.bar.SetText(addressText(ws.page.URL))
 			if w.at >= 0 && w.at < len(w.history) {
 				w.history[w.at] = ws.page.URL
 			}
