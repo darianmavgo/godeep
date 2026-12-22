@@ -24,6 +24,8 @@ import (
 	"time"
 
 	q "modernc.org/quickjs"
+
+	"godeep/pkg/web/v8"
 )
 
 //go:embed prelude/*.js
@@ -67,6 +69,8 @@ type Runtime struct {
 	errs     []error
 	wasm     *wasmState
 	canvases *canvasHost
+	v8iso    *v8.Isolate
+	v8Funcs  map[string]struct{}
 
 	internalVal q.Value
 	hasInternal bool
@@ -111,6 +115,7 @@ func New(opt Options) (*Runtime, error) {
 	r.initCSSOMHost()
 	r.initCanvasHost()
 	r.initWebAPIHost()
+	r.initV8Host()
 	return r, nil
 }
 
@@ -183,6 +188,7 @@ func (r *Runtime) RunPrelude() error {
 // Eval runs a classic script as one task (then its microtasks). An
 // exception is reported to the console and window.onerror, and returned.
 func (r *Runtime) Eval(src, name string) error {
+	r.TryMirrorV8(src)
 	// Ensure completion value is undefined: Runtime.Eval discards it, and
 	// modernc.org/quickjs errors with "TypeError: circular reference" when
 	// converting a circular completion object (like window or a DOM node) to Go.

@@ -446,13 +446,51 @@ func (p *Page) Eval(src, name string) error {
 	return err
 }
 
+// EvalV8 executes JavaScript directly on the page's pure-Go 4-tier V8 pipeline
+// (Ignition -> Sparkplug -> Maglev -> Turboshaft).
+func (p *Page) EvalV8(ctx context.Context, src string) (string, error) {
+	if err := p.EnsureJS(); err != nil {
+		return "", err
+	}
+	val, err := p.Runtime.EvalV8(ctx, src)
+	if err != nil {
+		return "", err
+	}
+	return val.ToString(), nil
+}
+
+// V8Stats returns a formatted summary of the page's 4-tier V8 pipeline.
+func (p *Page) V8Stats() string {
+	if p.Runtime == nil {
+		return "V8 4-tier pipeline: not initialized"
+	}
+	return p.Runtime.V8Stats().Format()
+}
+
 // EvalConsole executes a DevTools console expression, logs both the input and
 // formatted output (or error) to the page's console, and refreshes styles if mutated.
+// Commands prefixed with ":v8 " run directly on the pure-Go 4-tier V8 pipeline,
+// and ":v8stats" prints live tiering, OSR, deopt, and ARM64/AMD64 codegen stats.
 func (p *Page) EvalConsole(expr string) (string, error) {
 	p.AddConsole("eval", expr)
 	if err := p.EnsureJS(); err != nil {
 		p.AddConsole("error", err.Error())
 		return "", err
+	}
+	trimmed := strings.TrimSpace(expr)
+	if trimmed == ":v8stats" {
+		out := p.V8Stats()
+		p.AddConsole("result", out)
+		return out, nil
+	}
+	if strings.HasPrefix(trimmed, ":v8 ") {
+		out, err := p.EvalV8(context.Background(), strings.TrimSpace(trimmed[4:]))
+		if err != nil {
+			p.AddConsole("error", err.Error())
+			return "", err
+		}
+		p.AddConsole("result", out)
+		return out, nil
 	}
 	val, err := p.Runtime.EvalValue(expr, "devtools-console")
 	if err != nil {

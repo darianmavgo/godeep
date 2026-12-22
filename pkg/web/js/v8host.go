@@ -1,0 +1,224 @@
+package js
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	"godeep/pkg/web/v8"
+	"godeep/pkg/web/v8/ast"
+	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/turboshaft"
+	"godeep/pkg/web/v8/value"
+)
+
+// V8FuncStats summarizes the tiering and optimization state of one function in
+// the page's pure-Go V8 Isolate.
+type V8FuncStats struct {
+	Name        string
+	Tier        value.Tier
+	Invocations int
+	LoopTicks   int
+	Deopts      int
+	DeoptReason string
+	Turboshaft  turboshaft.Stats
+	ARM64Bytes  int
+	AMD64Bytes  int
+}
+
+// V8Summary summarizes the page's pure-Go V8 4-tier pipeline state.
+type V8Summary struct {
+	OSRCount int
+	Funcs    []V8FuncStats
+}
+
+// Format returns a concise multi-line summary suitable for GoFar DevTools.
+func (s V8Summary) Format() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "V8 4-tier pipeline (Ignition -> Sparkplug -> Maglev -> Turboshaft): %d functions, %d OSR\n",
+		len(s.Funcs), s.OSRCount)
+	for _, f := range s.Funcs {
+		fmt.Fprintf(&b, "  %s: tier=%s calls=%d loops=%d deopts=%d",
+			f.Name, f.Tier, f.Invocations, f.LoopTicks, f.Deopts)
+		if f.Tier == value.TierTurboshaft {
+			fmt.Fprintf(&b, " [unboxedPhis=%d folds=%d scalarRepl=%d arm64=%dB amd64=%dB]",
+				f.Turboshaft.LoopPhisUnboxed, f.Turboshaft.ConstantFolds,
+				f.Turboshaft.ScalarReplacedAllocs, f.ARM64Bytes, f.AMD64Bytes)
+		}
+		b.WriteByte('\n')
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func (r *Runtime) initV8Host() {
+	r.v8iso = v8.NewIsolate(v8.DefaultTierConfig())
+	r.v8Funcs = make(map[string]struct{})
+	_ = r.Register("__v8", func(args []any) (any, error) {
+		if len(args) == 0 {
+			return nil, nil
+		}
+		op, _ := args[0].(string)
+		switch op {
+		case "eval":
+			if len(args) < 2 {
+				return nil, nil
+			}
+			src, _ := args[1].(string)
+			ctx, cancel := context.WithTimeout(context.Background(), r.TaskTimeout)
+			defer cancel()
+			val, err := r.EvalV8(ctx, src)
+			if err != nil {
+				return nil, err
+			}
+			return v8ValueToGo(val), nil
+		case "stats":
+			return r.V8Stats().Format(), nil
+		}
+		return nil, nil
+	})
+}
+
+// V8 returns the Runtime's embedded pure-Go 4-tier V8 Isolate.
+func (r *Runtime) V8() *v8.Isolate { return r.v8iso }
+
+// EvalV8 executes JavaScript directly on the Runtime's 4-tier V8 pipeline
+// (Ignition -> Sparkplug -> Maglev -> Turboshaft) and forwards console.log
+// output to the Runtime's console.
+func (r *Runtime) EvalV8(ctx context.Context, src string) (value.Value, error) {
+	if r.v8iso == nil {
+		r.initV8Host()
+	}
+	if ctx == nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.Background(), r.TaskTimeout)
+		defer cancel()
+	}
+	prevLog := len(r.v8iso.Console)
+	// Track any top-level function declarations compiled into the isolate.
+	if prog, err := ast.Parse(src); err == nil {
+		for _, s := range prog.Body {
+			if fd, ok := s.(*ast.FuncDecl); ok && fd.Name != "" {
+				r.v8Funcs[fd.Name] = struct{}{}
+			}
+		}
+	}
+	val, err := r.v8iso.Eval(ctx, src)
+	for i := prevLog; i < len(r.v8iso.Console); i++ {
+		r.console("log", r.v8iso.Console[i])
+	}
+	return val, err
+}
+
+// CallV8 invokes a compiled function by name inside the Runtime's 4-tier V8
+// Isolate, triggering automatic tier-up across Ignition -> Sparkplug -> Maglev
+// -> Turboshaft.
+func (r *Runtime) CallV8(ctx context.Context, name string, args ...value.Value) (value.Value, error) {
+	if r.v8iso == nil {
+		return value.Undefined(), fmt.Errorf("v8: isolate not initialized")
+	}
+	fn, ok := r.v8iso.LookupFunction(name)
+	if !ok {
+		return value.Undefined(), fmt.Errorf("v8: function %q not found", name)
+	}
+	if ctx == nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.Background(), r.TaskTimeout)
+		defer cancel()
+	}
+	return r.v8iso.Call(ctx, value.FromFunc(fn), value.Undefined(), args)
+}
+
+// TryMirrorV8 best-effort compiles top-level function declarations from a page
+// script into the Runtime's pure-Go V8 Isolate without executing top-level side
+// effects. Scripts using syntax not yet supported by pkg/web/v8/ast are skipped
+// silently while QuickJS continues to execute them with full WebIDL fidelity.
+func (r *Runtime) TryMirrorV8(src string) int {
+	if r.v8iso == nil || len(src) == 0 || len(src) > 64*1024 {
+		return 0
+	}
+	prog, err := ast.Parse(src)
+	if err != nil {
+		return 0
+	}
+	mirrored := 0
+	for _, st := range prog.Body {
+		fd, ok := st.(*ast.FuncDecl)
+		if !ok || fd.Name == "" {
+			continue
+		}
+		ba, err := ignition.CompileFunction(fd.Name, fd.Params, fd.Body)
+		if err != nil {
+			continue
+		}
+		fn := &value.Function{
+			Name:     fd.Name,
+			Params:   fd.Params,
+			Bytecode: ba,
+			Feedback: value.NewFeedbackVector(ba.NumBinaryFB, ba.NumCompareFB, ba.NumPropFB, ba.NumCallFB),
+			Proto:    value.NewObject(r.v8iso.Shapes(), r.v8iso.ObjectProto()),
+		}
+		r.v8iso.Global().Set(fd.Name, value.FromFunc(fn))
+		r.v8Funcs[fd.Name] = struct{}{}
+		mirrored++
+	}
+	return mirrored
+}
+
+// V8Stats inspects all functions compiled into the Runtime's 4-tier V8 Isolate.
+func (r *Runtime) V8Stats() V8Summary {
+	if r.v8iso == nil {
+		return V8Summary{}
+	}
+	names := make([]string, 0, len(r.v8Funcs))
+	for name := range r.v8Funcs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	out := V8Summary{OSRCount: r.v8iso.OSRCount}
+	for _, name := range names {
+		fn, ok := r.v8iso.LookupFunction(name)
+		if !ok {
+			continue
+		}
+		st := V8FuncStats{
+			Name:        name,
+			Tier:        fn.CurrentTier,
+			DeoptReason: fn.DeoptReason,
+		}
+		if fn.Feedback != nil {
+			st.Invocations = fn.Feedback.InvocationCount
+			st.LoopTicks = fn.Feedback.LoopTicks
+			st.Deopts = fn.Feedback.DeoptCount
+		}
+		if tc, ok := fn.Turboshaft.(*turboshaft.Code); ok && tc != nil {
+			st.Turboshaft = tc.Graph.Stats
+			if mc, err := r.v8iso.EmitMachineCode(fn, "arm64"); err == nil {
+				st.ARM64Bytes = len(mc.Bytes)
+			}
+			if mc, err := r.v8iso.EmitMachineCode(fn, "amd64"); err == nil {
+				st.AMD64Bytes = len(mc.Bytes)
+			}
+		}
+		out.Funcs = append(out.Funcs, st)
+	}
+	return out
+}
+
+func v8ValueToGo(v value.Value) any {
+	switch v.Kind {
+	case value.KindUndefined, value.KindNull:
+		return nil
+	case value.KindBool:
+		return v.Bool
+	case value.KindSmi:
+		return int64(v.Int)
+	case value.KindNumber:
+		return v.Num
+	case value.KindString:
+		return v.Str
+	default:
+		return v.ToString()
+	}
+}
