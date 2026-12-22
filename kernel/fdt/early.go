@@ -32,7 +32,8 @@ type Early struct {
 	// WB is reserved memory m1n1 left write-back: the GPU's UAT handoff,
 	// page tables and slot table, and the calibration blobs the driver
 	// reads. A Normal non-cacheable load of those pages resets the Mac,
-	// the same way the spin table did. NWB is how many WB holds.
+	// the same way the spin table did. So is the video encoder's firmware
+	// (iBoot's; GoBoot and Linux read it write-back). NWB is how many WB holds.
 	WB  [MaxEarlyWB]EarlyRange
 	NWB int
 }
@@ -42,8 +43,8 @@ type EarlyRange struct{ Base, Size uint64 }
 
 // MaxEarlyWB is how many write-back reserved regions ScanEarly keeps.
 // This Mac has six: uat-handoff, uat-pagetables, uat-ttbs, hw-cal-a,
-// hw-cal-b, globals.
-const MaxEarlyWB = 6
+// hw-cal-b, globals, and GoBoot adds two of ave-firmware.
+const MaxEarlyWB = 8
 
 const earlyMaxDepth = 16
 
@@ -95,7 +96,7 @@ func ScanEarly(b []byte) (e Early) {
 		n := &stack[depth]
 		n.done = true
 		ac, sc := parentCells()
-		if e.NWB < MaxEarlyWB && gpuWBName(n.name) {
+		if e.NWB < MaxEarlyWB && wbName(n.name) {
 			if base, size, ok := firstReg(n.reg, ac, sc); ok && base != 0 && size != 0 {
 				e.WB[e.NWB] = EarlyRange{Base: base, Size: size}
 				e.NWB++
@@ -235,11 +236,12 @@ func trimNUL(b []byte) []byte { return cstr(b) }
 
 func eq(b []byte, s string) bool { return string(b) == s }
 
-// gpuWBName reports whether a node name (optional @address) is one of the
-// GPU reserved-memory regions m1n1 leaves write-back.
-func gpuWBName(name []byte) bool {
+// wbName reports whether a node name (optional @address) is one of the
+// reserved-memory regions the boot loader leaves write-back.
+func wbName(name []byte) bool {
 	return nameIs(name, "uat-handoff") || nameIs(name, "uat-ttbs") || nameIs(name, "uat-pagetables") ||
-		nameIs(name, "hw-cal-a") || nameIs(name, "hw-cal-b") || nameIs(name, "globals")
+		nameIs(name, "hw-cal-a") || nameIs(name, "hw-cal-b") || nameIs(name, "globals") ||
+		nameIs(name, "ave-firmware")
 }
 
 // nameIs reports whether name, ignoring a trailing @address, equals s.

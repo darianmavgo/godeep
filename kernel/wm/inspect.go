@@ -14,9 +14,27 @@ type State struct {
 	BorderW   int
 	TitleH    int
 	Bar       image.Rectangle // empty: no bar shown
+	Notch     image.Rectangle // display notch in device pixels (empty: none)
+	BarItems  []BarItemState  // clickable items laid out in the bar
 	Overlay   string          // overlay title ("" if none)
-	Pointer   *image.Point    // nil: pointer not drawn
-	Windows   []WindowState   // bottom to top
+	Monitor   image.Rectangle // the second monitor's part of the scene (empty: none)
+	OtherWS   int             // the workspace on the screen that isn't active (0: one screen)
+	Toasts    []string        // titles of the notices shown
+	Overview  bool
+	Picking   bool
+	Warmth    int
+	Dim       int // percent darker; 100: the screen is off
+	Zoom      int
+	Pointer   *image.Point  // nil: pointer not drawn
+	Windows   []WindowState // bottom to top
+}
+
+// BarItemState is one clickable item laid out in the top bar.
+type BarItemState struct {
+	ID    string
+	Click string
+	Text  string
+	Rect  image.Rectangle
 }
 
 // WindowState is one window in a State.
@@ -41,7 +59,14 @@ func (m *Manager) Inspect(ctx context.Context) (State, error) {
 	err := m.do(ctx, func() {
 		hasTrueFS := false
 		s = State{Size: m.size, Workspace: m.ws, Tiling: m.th.Tiling, BorderW: m.th.BorderW,
-			TitleH: m.th.TitleH, Overlay: m.overlayTitle}
+			TitleH: m.th.TitleH, Overlay: m.overlayTitle, OtherWS: m.otherWS,
+			Overview: m.over.on, Picking: m.pick.on, Warmth: m.filter.Warmth, Zoom: m.filter.Zoom, Dim: m.filter.Dim}
+		if m.mon != nil {
+			s.Monitor = m.mon.rect
+		}
+		for i := range m.toasts.boxes {
+			s.Toasts = append(s.Toasts, m.toasts.list[i].Title)
+		}
 		if m.ptrOn {
 			p := m.ptr
 			s.Pointer = &p
@@ -58,6 +83,11 @@ func (m *Manager) Inspect(ctx context.Context) (State, error) {
 		}
 		if m.th.ShowBar && !hasTrueFS {
 			s.Bar = image.Rect(0, 0, m.size.X, m.barHeight())
+			s.Notch = m.notch()
+			if m.barBox == nil && m.barDoc != nil {
+				m.barBox = m.layoutBar()
+			}
+			s.BarItems = barItems(m.barBox)
 		}
 	})
 	return s, err

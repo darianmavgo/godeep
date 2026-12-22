@@ -55,16 +55,41 @@ final class GoDeepViewModel: ObservableObject {
         task?.cancel()
         let c = client, v = view
         task = Task { [weak self] in
-            guard let st = try? c.open("ui.view", UIViewParams(view: v)) else {
-                await MainActor.run { self?.error = "could not open ui.view" }
+            let st: IPCStream
+            do {
+                st = try c.open("ui.view", UIViewParams(view: v))
+            } catch {
+                await MainActor.run { self?.error = "open ui.view(\(v)): \(error)" }
                 return
             }
-            for await f in st.events.protobuf(UIViewFrame.self, message: "UIViewFrame") {
+            for await ev in st.events {
                 if Task.isCancelled { st.cancel(); return }
-                let inStep = await MainActor.run { self?.apply(f) ?? true }
-                if !inStep {
-                    st.cancel()
-                    await MainActor.run { self?.open() } // start again from a whole document
+                switch ev {
+                case .data(let d):
+                    let f: UIViewFrame
+                    do {
+                        f = try ViewDoc.decodeFrame(d)
+                    } catch {
+                        await MainActor.run { self?.error = "ui.view(\(v)): \(error)" }
+                        continue
+                    }
+                    let inStep = await MainActor.run { self?.apply(f) ?? true }
+                    if !inStep {
+                        st.cancel()
+                        await MainActor.run { self?.open() }
+                        return
+                    }
+                case .response(let resp):
+                    if !resp.ok {
+                        await MainActor.run { self?.error = "ui.view(\(v)): \(resp.error.isEmpty ? "rejected" : resp.error)" }
+                        return
+                    }
+                case .closed:
+                    await MainActor.run {
+                        if self?.root == nil && (self?.error.isEmpty ?? true) {
+                            self?.error = "ui.view(\(v)): stream closed before first frame"
+                        }
+                    }
                     return
                 }
             }
@@ -146,6 +171,14 @@ struct GoDeepView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+            } else if model.error.isEmpty {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("Loading \(model.view)…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if !model.error.isEmpty {
                 Text(model.error).foregroundStyle(.red).padding()

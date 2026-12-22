@@ -21,6 +21,7 @@ import (
 	"godeep/apps/gotable/query"
 	"godeep/apps/gotable/ui/grid"
 	"godeep/apps/gotable/ui/theme"
+	"godeep/pkg/panel"
 )
 
 type activeTab int
@@ -282,19 +283,12 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 				return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return fillBg(gtx, a.th.Colors.Bg, func(gtx layout.Context) layout.Dimensions {
-								return layout.UniformInset(unit.Dp(6)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									ed := material.Editor(a.th.Theme, &a.pathEd, "Local SQLite file path (e.g. ./demo.db)")
-									ed.Color = a.th.Colors.Text
-									ed.HintColor = a.th.Colors.TextMuted
-									return ed.Layout(gtx)
-								})
-							})
+							return panel.Field(gtx, a.th.Theme, &a.pathEd, "Local SQLite file path (e.g. ./demo.db)")
 						}),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-						layout.Rigid(material.Button(a.th.Theme, &a.openBtn, "Open").Layout),
+						layout.Rigid(panel.Primary(a.th.Theme, &a.openBtn, "Open")),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-						layout.Rigid(material.Button(a.th.Theme, &a.refreshBtn, "Refresh").Layout),
+						layout.Rigid(panel.Button(a.th.Theme, &a.refreshBtn, "Refresh")),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							cb := material.CheckBox(a.th.Theme, &a.readOnlyBool, "Read-Only")
@@ -310,9 +304,7 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
 				// Sidebar
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = gtx.Dp(unit.Dp(240))
-					gtx.Constraints.Max.X = gtx.Dp(unit.Dp(240))
-					return fillBg(gtx, a.th.Colors.SurfaceAlt, func(gtx layout.Context) layout.Dimensions {
+					return panel.Sidebar(gtx, a.th.Theme, 240, func(gtx layout.Context) layout.Dimensions {
 						return a.layoutSidebar(gtx, sc, selTable)
 					})
 				}),
@@ -358,12 +350,10 @@ func (a *App) layoutSidebar(gtx layout.Context, sc *introspect.Schema, selTable 
 		a.tableClicks = make([]widget.Clickable, len(sc.Tables))
 	}
 
-	return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				lbl := material.Body2(a.th.Theme, fmt.Sprintf("TABLES (%d)", len(sc.Tables)))
-				lbl.Color = a.th.Colors.TextMuted
-				return layout.Inset{Bottom: unit.Dp(6)}.Layout(gtx, lbl.Layout)
+				return layout.Inset{Left: 12}.Layout(gtx, panel.Head(a.th.Theme, fmt.Sprintf("Tables (%d)", len(sc.Tables))))
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return material.List(a.th.Theme, &a.sidebarList).Layout(gtx, len(sc.Tables), func(gtx layout.Context, i int) layout.Dimensions {
@@ -383,19 +373,8 @@ func (a *App) layoutSidebar(gtx layout.Context, sc *introspect.Schema, selTable 
 							},
 						})
 					}
-					bg := color.NRGBA{}
-					if t.Name == selTable {
-						bg = a.th.Colors.SelectedBg
-					}
-					return a.tableClicks[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return fillBg(gtx, bg, func(gtx layout.Context) layout.Dimensions {
-							return layout.Inset{Top: unit.Dp(5), Bottom: unit.Dp(5), Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								lbl := material.Body2(a.th.Theme, fmt.Sprintf("%s  (%d)", t.Name, t.RowCount))
-								lbl.Color = a.th.Colors.Text
-								return lbl.Layout(gtx)
-							})
-						})
-					})
+					return panel.Row(gtx, a.th.Theme, &a.tableClicks[i], t.Name == selTable,
+						panel.Line(a.th.Theme, 14, fmt.Sprintf("%s  (%d)", t.Name, t.RowCount), a.th.Colors.Text))
 				})
 			}),
 		)
@@ -403,15 +382,21 @@ func (a *App) layoutSidebar(gtx layout.Context, sc *introspect.Schema, selTable 
 }
 
 func (a *App) layoutWorkspace(gtx layout.Context, selTable string, tableRes, sqlRes *query.Result) layout.Dimensions {
+	tab := func(b *widget.Clickable, label string, shown bool) layout.Widget {
+		if shown {
+			return panel.Primary(a.th.Theme, b, label)
+		}
+		return panel.Button(a.th.Theme, b, label)
+	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		// Tab Strip
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fillBg(gtx, a.th.Colors.HeaderBg, func(gtx layout.Context) layout.Dimensions {
+			return fillBg(gtx, a.th.Colors.Bg, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4), Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
-						layout.Rigid(material.Button(a.th.Theme, &a.tabDataBtn, "Data Grid").Layout),
+						layout.Rigid(tab(&a.tabDataBtn, "Data Grid", a.tab == tabData)),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-						layout.Rigid(material.Button(a.th.Theme, &a.tabSQLBtn, "SQL Workbench").Layout),
+						layout.Rigid(tab(&a.tabSQLBtn, "SQL Workbench", a.tab == tabSQL)),
 					)
 				})
 			})
@@ -490,27 +475,20 @@ func (a *App) layoutDataTab(gtx layout.Context, selTable string, res *query.Resu
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		// Filter + Pagination Bar
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fillBg(gtx, a.th.Colors.SurfaceAlt, func(gtx layout.Context) layout.Dimensions {
+			return fillBg(gtx, a.th.Colors.Bg, func(gtx layout.Context) layout.Dimensions {
 				return layout.UniformInset(unit.Dp(6)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return fillBg(gtx, a.th.Colors.Bg, func(gtx layout.Context) layout.Dimensions {
-								return layout.UniformInset(unit.Dp(5)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									ed := material.Editor(a.th.Theme, &a.filterEd, "WHERE filter (e.g. id > 10 AND status = 'active')")
-									ed.Color = a.th.Colors.Text
-									ed.HintColor = a.th.Colors.TextMuted
-									return ed.Layout(gtx)
-								})
-							})
+							return panel.Field(gtx, a.th.Theme, &a.filterEd, "WHERE filter (e.g. id > 10 AND status = 'active')")
 						}),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-						layout.Rigid(material.Button(a.th.Theme, &a.applyFilter, "Filter").Layout),
+						layout.Rigid(panel.Button(a.th.Theme, &a.applyFilter, "Filter")),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-						layout.Rigid(material.Button(a.th.Theme, &a.clearFilter, "Clear").Layout),
+						layout.Rigid(panel.Button(a.th.Theme, &a.clearFilter, "Clear")),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(12)}.Layout),
-						layout.Rigid(material.Button(a.th.Theme, &a.prevPageBtn, "Prev").Layout),
+						layout.Rigid(panel.Button(a.th.Theme, &a.prevPageBtn, "Prev")),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-						layout.Rigid(material.Button(a.th.Theme, &a.nextPageBtn, "Next").Layout),
+						layout.Rigid(panel.Button(a.th.Theme, &a.nextPageBtn, "Next")),
 					)
 				})
 			})
@@ -547,23 +525,23 @@ func (a *App) layoutSQLTab(gtx layout.Context, res *query.Result) layout.Dimensi
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.Y = gtx.Dp(unit.Dp(180))
 			gtx.Constraints.Max.Y = gtx.Dp(unit.Dp(220))
-			return fillBg(gtx, a.th.Colors.SurfaceAlt, func(gtx layout.Context) layout.Dimensions {
+			return fillBg(gtx, a.th.Colors.Bg, func(gtx layout.Context) layout.Dimensions {
 				return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return fillBg(gtx, a.th.Colors.Bg, func(gtx layout.Context) layout.Dimensions {
-								return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									ed := material.Editor(a.th.Theme, &a.sqlEd, "Write SQL query...")
-									ed.Color = a.th.Colors.Text
-									ed.HintColor = a.th.Colors.TextMuted
-									return ed.Layout(gtx)
-								})
+							return panel.Card(gtx, a.th.Theme, func(gtx layout.Context) layout.Dimensions {
+								ed := material.Editor(a.th.Theme, &a.sqlEd, "Write SQL query...")
+								ed.Color = a.th.Colors.Text
+								ed.HintColor = a.th.Colors.TextMuted
+								ed.TextSize = 13
+								gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
+								return ed.Layout(gtx)
 							})
 						}),
 						layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
-								layout.Rigid(material.Button(a.th.Theme, &a.runBtn, "Run SQL").Layout),
+								layout.Rigid(panel.Primary(a.th.Theme, &a.runBtn, "Run SQL")),
 							)
 						}),
 					)

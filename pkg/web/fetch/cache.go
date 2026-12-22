@@ -1,0 +1,505 @@
+package fetch
+
+import (
+	"container/list"
+	"context"
+	"errors"
+	"mime"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// In-memory subresource cache limits.
+const (
+	CacheMaxBytes   = 64 << 20 // total bytes kept
+	CacheMaxEntries = 1024     // total entries kept
+	CacheMaxEntry   = 8 << 20  // largest single body kept
+
+	cacheDefaultTTL = 5 * time.Minute
+	cacheMinTTL     = 10 * time.Second
+	cacheMaxTTL     = 24 * time.Hour
+)
+
+// CacheStats describes the Fetcher's subresource cache.
+type CacheStats struct {
+	Entries int
+	Bytes   int64
+	Hits    int64 // answered from the cache
+	Misses  int64 // cacheable requests that went to the network
+	Shared  int64 // answered by another caller's in-flight request
+}
+
+// cache returns the Fetcher's subresource cache, creating it on first use
+// (so a Fetcher{} literal gets one too), or nil if DisableCache is set.
+func (f *Fetcher) cache() *lruCache {
+	if f.DisableCache {
+		return nil
+	}
+	f.cacheOnce.Do(func() {
+		f.respCache = newLRUCache(CacheMaxBytes, CacheMaxEntries, CacheMaxEntry)
+	})
+	return f.respCache
+}
+
+// PurgeCache drops every cached response.
+func (f *Fetcher) PurgeCache() {
+	if f == nil {
+		return
+	}
+	if c := f.cache(); c != nil {
+		c.purge()
+	}
+}
+
+// CacheStats reports the subresource cache's size and counters.
+func (f *Fetcher) CacheStats() CacheStats {
+	if f == nil {
+		return CacheStats{}
+	}
+	c := f.cache()
+	if c == nil {
+		return CacheStats{}
+	}
+	return c.stats()
+}
+
+func (f *Fetcher) now() time.Time {
+	if f.Now != nil {
+		return f.Now()
+	}
+	return time.Now()
+}
+
+// doCached answers r from the cache when it can, de-duplicates concurrent
+// identical subresource GETs, and stores cacheable responses.
+func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url.URL) (*Response, error) {
+	c := f.cache()
+	if c == nil || !cacheableRequest(method, r) {
+		return f.doHTTP(ctx, r, method, u)
+	}
+	key := u.String()
+	if res, ok := c.get(key, f.now()); ok {
+		return res, nil
+	}
+	c.misses.Add(1)
+
+	fk, share := flightKey(r, u)
+	if !share {
+		res, err := f.doHTTP(ctx, r, method, u)
+		f.store(c, key, res, err)
+		return res, err
+	}
+	for {
+		call, leader := f.flight.join(fk)
+		if leader {
+			return f.lead(ctx, c, key, fk, call, r, method, u)
+		}
+		select {
+		case <-call.done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		if call.err != nil && isContextErr(call.err) && ctx.Err() == nil {
+			// The leader's caller gave up; this caller still wants it.
+			continue
+		}
+		c.shared.Add(1)
+		return cloneResponse(call.res, false), call.err
+	}
+}
+
+// lead performs the network request for a flight and hands its result to
+// every caller that joined it.
+func (f *Fetcher) lead(ctx context.Context, c *lruCache, key, fk string, call *flightCall, r Request, method string, u *url.URL) (res *Response, err error) {
+	err = errors.New("fetch: shared request aborted")
+	shared := false
+	func() {
+		defer func() { shared = f.flight.finish(fk, call, res, err) }()
+		res, err = f.doHTTP(ctx, r, method, u)
+		f.store(c, key, res, err)
+	}()
+	if shared {
+		// call.res is read by the waiters: give this caller its own copy.
+		return cloneResponse(res, false), err
+	}
+	return res, err
+}
+
+func (f *Fetcher) store(c *lruCache, key string, res *Response, err error) {
+	if err != nil || res == nil {
+		return
+	}
+	if ttl, ok := cacheTTL(key, res); ok {
+		c.put(key, res, f.now().Add(ttl))
+	}
+}
+
+func isContextErr(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// cacheableRequest reports whether a request may be answered from, or
+// stored in, the cache: a plain GET without a body, range, credentials
+// header, conditional or request-side cache bypass.
+func cacheableRequest(method string, r Request) bool {
+	if method != http.MethodGet || len(r.Body) > 0 {
+		return false
+	}
+	for k := range r.Header {
+		switch http.CanonicalHeaderKey(k) {
+		case "Range", "Authorization", "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since", "If-Range":
+			return false
+		}
+	}
+	if r.Header != nil {
+		cc := parseCacheControl(r.Header.Values("Cache-Control"))
+		if _, ok := cc["no-store"]; ok {
+			return false
+		}
+		if _, ok := cc["no-cache"]; ok {
+			return false
+		}
+		if hasToken(r.Header.Values("Pragma"), "no-cache") {
+			return false
+		}
+	}
+	return true
+}
+
+// flightKey is the de-duplication key for r, and whether r is a
+// subresource request that may share another caller's network request.
+// Requests with headers beyond Accept and Referer never share.
+func flightKey(r Request, u *url.URL) (string, bool) {
+	for k := range r.Header {
+		switch http.CanonicalHeaderKey(k) {
+		case "Accept", "Referer":
+		default:
+			return "", false
+		}
+	}
+	dest := strings.ToLower(strings.TrimSpace(r.Dest))
+	switch dest {
+	case "script", "style", "image", "font", "audio", "video", "track", "manifest":
+	default:
+		if !staticPath(u.Path) {
+			return "", false
+		}
+	}
+	var b strings.Builder
+	b.WriteString(u.String())
+	b.WriteString("\x00")
+	b.WriteString(strings.ToLower(strings.TrimSpace(r.Mode)))
+	b.WriteString("\x00")
+	b.WriteString(dest)
+	b.WriteString("\x00")
+	if r.OmitCredentials {
+		b.WriteString("omit")
+	}
+	b.WriteString("\x00")
+	if r.Header != nil {
+		b.WriteString(r.Header.Get("Accept"))
+	}
+	return b.String(), true
+}
+
+// cacheTTL reports whether res, fetched for key, may be cached and for how
+// long. Only un-redirected 200s of static subresources without Set-Cookie
+// or a no-store/no-cache/max-age=0 directive are kept; HTML is kept only
+// when marked immutable, so pages (logins above all) are always fresh.
+func cacheTTL(key string, res *Response) (time.Duration, bool) {
+	if res.StatusCode != http.StatusOK || res.URL != key {
+		return 0, false
+	}
+	if len(res.Body) > CacheMaxEntry {
+		return 0, false
+	}
+	h := res.Header
+	if len(h.Values("Set-Cookie")) > 0 {
+		return 0, false
+	}
+	if hasToken(h.Values("Vary"), "*") || hasToken(h.Values("Vary"), "cookie") {
+		return 0, false
+	}
+	if hasToken(h.Values("Pragma"), "no-cache") {
+		return 0, false
+	}
+	cc := parseCacheControl(h.Values("Cache-Control"))
+	if _, ok := cc["no-store"]; ok {
+		return 0, false
+	}
+	if _, ok := cc["no-cache"]; ok {
+		return 0, false
+	}
+	maxAge, hasMaxAge := -1, false
+	if v, ok := cc["max-age"]; ok {
+		n, err := strconv.Atoi(strings.Trim(v, `"`))
+		if err != nil || n <= 0 {
+			return 0, false
+		}
+		maxAge, hasMaxAge = n, true
+	}
+	ct := mediaType(h.Get("Content-Type"))
+	if ct == "text/html" || ct == "application/xhtml+xml" {
+		if _, ok := cc["immutable"]; !ok {
+			return 0, false
+		}
+	} else if !staticType(ct) {
+		u, err := url.Parse(key)
+		if err != nil || !staticPath(u.Path) {
+			return 0, false
+		}
+	}
+	if !hasMaxAge {
+		return cacheDefaultTTL, true
+	}
+	ttl := time.Duration(maxAge) * time.Second
+	if maxAge > int(cacheMaxTTL/time.Second) {
+		ttl = cacheMaxTTL
+	}
+	if ttl < cacheMinTTL {
+		ttl = cacheMinTTL
+	}
+	return ttl, true
+}
+
+func mediaType(ct string) string {
+	if ct == "" {
+		return ""
+	}
+	if mt, _, err := mime.ParseMediaType(ct); err == nil {
+		return mt
+	}
+	if i := strings.IndexByte(ct, ';'); i >= 0 {
+		ct = ct[:i]
+	}
+	return strings.ToLower(strings.TrimSpace(ct))
+}
+
+func staticType(mt string) bool {
+	switch mt {
+	case "text/css", "application/javascript", "text/javascript", "application/x-javascript",
+		"application/ecmascript", "text/ecmascript", "application/wasm", "application/octet-stream",
+		"application/font-woff", "application/font-woff2", "application/x-font-ttf", "application/vnd.ms-fontobject":
+		return true
+	}
+	return strings.HasPrefix(mt, "image/") || strings.HasPrefix(mt, "font/")
+}
+
+func staticPath(p string) bool {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".css", ".js", ".mjs", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico",
+		".woff", ".woff2", ".ttf", ".otf", ".eot", ".wasm":
+		return true
+	}
+	return false
+}
+
+// parseCacheControl splits Cache-Control values into lower-case directives.
+func parseCacheControl(vals []string) map[string]string {
+	var m map[string]string
+	for _, v := range vals {
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			k, val, _ := strings.Cut(part, "=")
+			if m == nil {
+				m = make(map[string]string)
+			}
+			m[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(val)
+		}
+	}
+	return m
+}
+
+// hasToken reports whether a comma-separated header list contains tok
+// (case-insensitive).
+func hasToken(vals []string, tok string) bool {
+	for _, v := range vals {
+		for _, part := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), tok) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// cloneResponse returns a copy of res whose Body and Header the caller owns.
+func cloneResponse(res *Response, fromCache bool) *Response {
+	if res == nil {
+		return nil
+	}
+	out := &Response{
+		URL:        res.URL,
+		StatusCode: res.StatusCode,
+		Header:     res.Header.Clone(),
+		FromCache:  fromCache,
+	}
+	if res.Body != nil {
+		out.Body = append([]byte(nil), res.Body...)
+	}
+	if out.Header == nil {
+		out.Header = http.Header{}
+	}
+	return out
+}
+
+type cacheEntry struct {
+	key     string
+	res     *Response // owned by the cache, never handed out
+	size    int64
+	expires time.Time
+}
+
+// lruCache is a bounded, thread-safe LRU of responses.
+type lruCache struct {
+	maxBytes   int64
+	maxEntries int
+	maxEntry   int64
+
+	mu    sync.Mutex
+	bytes int64
+	ll    *list.List // front = most recently used
+	items map[string]*list.Element
+
+	hits, misses, shared atomic.Int64
+}
+
+func newLRUCache(maxBytes int64, maxEntries int, maxEntry int64) *lruCache {
+	return &lruCache{
+		maxBytes:   maxBytes,
+		maxEntries: maxEntries,
+		maxEntry:   maxEntry,
+		ll:         list.New(),
+		items:      make(map[string]*list.Element),
+	}
+}
+
+func entrySize(key string, res *Response) int64 {
+	n := int64(len(key) + len(res.URL) + len(res.Body))
+	for k, vs := range res.Header {
+		n += int64(len(k))
+		for _, v := range vs {
+			n += int64(len(v))
+		}
+	}
+	return n
+}
+
+// get returns a copy of the live entry for key.
+func (c *lruCache) get(key string, now time.Time) (*Response, bool) {
+	c.mu.Lock()
+	el, ok := c.items[key]
+	if !ok {
+		c.mu.Unlock()
+		return nil, false
+	}
+	e := el.Value.(*cacheEntry)
+	if !now.Before(e.expires) {
+		c.removeLocked(el)
+		c.mu.Unlock()
+		return nil, false
+	}
+	c.ll.MoveToFront(el)
+	res := e.res
+	c.mu.Unlock()
+	c.hits.Add(1)
+	// e.res is never modified after put, so copying outside the lock is safe.
+	return cloneResponse(res, true), true
+}
+
+// put stores a private copy of res under key until expires.
+func (c *lruCache) put(key string, res *Response, expires time.Time) {
+	own := cloneResponse(res, false)
+	size := entrySize(key, own)
+	if size > c.maxEntry || size > c.maxBytes {
+		return
+	}
+	e := &cacheEntry{key: key, res: own, size: size, expires: expires}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if old, ok := c.items[key]; ok {
+		c.removeLocked(old)
+	}
+	c.items[key] = c.ll.PushFront(e)
+	c.bytes += size
+	for c.bytes > c.maxBytes || c.ll.Len() > c.maxEntries {
+		c.removeLocked(c.ll.Back())
+	}
+}
+
+func (c *lruCache) removeLocked(el *list.Element) {
+	e := el.Value.(*cacheEntry)
+	c.ll.Remove(el)
+	delete(c.items, e.key)
+	c.bytes -= e.size
+}
+
+func (c *lruCache) purge() {
+	c.mu.Lock()
+	c.ll.Init()
+	c.items = make(map[string]*list.Element)
+	c.bytes = 0
+	c.mu.Unlock()
+}
+
+func (c *lruCache) stats() CacheStats {
+	c.mu.Lock()
+	s := CacheStats{Entries: c.ll.Len(), Bytes: c.bytes}
+	c.mu.Unlock()
+	s.Hits = c.hits.Load()
+	s.Misses = c.misses.Load()
+	s.Shared = c.shared.Load()
+	return s
+}
+
+// flightGroup de-duplicates concurrent identical requests.
+type flightGroup struct {
+	mu sync.Mutex
+	m  map[string]*flightCall
+}
+
+type flightCall struct {
+	done    chan struct{}
+	res     *Response
+	err     error
+	waiters int
+}
+
+// join returns the in-flight call for key, or starts one (leader == true).
+func (g *flightGroup) join(key string) (call *flightCall, leader bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if c, ok := g.m[key]; ok {
+		c.waiters++
+		return c, false
+	}
+	if g.m == nil {
+		g.m = make(map[string]*flightCall)
+	}
+	c := &flightCall{done: make(chan struct{})}
+	g.m[key] = c
+	return c, true
+}
+
+// finish publishes the leader's result and reports whether any caller
+// joined (and so shares res).
+func (g *flightGroup) finish(key string, c *flightCall, res *Response, err error) bool {
+	g.mu.Lock()
+	if g.m[key] == c {
+		delete(g.m, key)
+	}
+	n := c.waiters
+	c.res, c.err = res, err
+	g.mu.Unlock()
+	close(c.done)
+	return n > 0
+}

@@ -42,6 +42,10 @@ const (
 	REG_TX_INTSTATE_BASE = 0x0030 // + 4 * irqIndex
 	REG_RX_INTSTATE_BASE = 0x0040 // + 4 * irqIndex
 
+	REG_TX_SRAM_SIZE = 0x0094
+	REG_RX_SRAM_SIZE = 0x0098
+	SRAM_BLOCK       = 2048
+
 	CHAN_BASE   = 0x8000
 	CHAN_STRIDE = 0x0200
 
@@ -59,7 +63,8 @@ const (
 	BUS_WIDTH_FRAME_2    = 1 << 4
 	BUS_WIDTH_FRAME_4    = 2 << 4
 
-	REG_CHAN_FIFOCTL = 0x0054
+	REG_CHAN_SRAM_CARVEOUT = 0x0050 // 31:16 size, 15:0 base
+	REG_CHAN_FIFOCTL       = 0x0054
 
 	REG_RESIDUE     = 0x0064
 	REG_DESC_RING   = 0x0070
@@ -95,6 +100,7 @@ type Config struct {
 	NChannels int
 	DARTs     []dart.Stream
 	Power     []pmgr.Domain
+	Reset     uint64 // power domain register whose reset the audio blocks share, or 0
 }
 
 // ConfigFromFDT resolves an apple,t6000-admac node. dma-channels wins
@@ -113,6 +119,15 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		return c, err
 	}
 	c.Power = doms
+	refs, err := n.Refs("resets", "#reset-cells")
+	if err != nil {
+		return c, fmt.Errorf("admac: resets: %w", err)
+	}
+	if len(refs) > 0 {
+		if c.Reset, err = pmgr.Address(refs[0].Node); err != nil {
+			return c, err
+		}
+	}
 	return c, nil
 }
 
@@ -199,8 +214,29 @@ func (c *Controller) ConfigureBus(ch int, wordBits, frameWords int) error {
 	default:
 		return fmt.Errorf("admac: unsupported frame words %d", frameWords)
 	}
-	c.r.Write32(chanOff(ch, REG_BUS_WIDTH), v)
+	// The other bits stay: capture channels come up with 0xf00 set, and
+	// without it most samples are lost (boot 8, 2026-12-15).
+	const mask = 0xf | 0xf<<4
+	keep := c.r.Read32(chanOff(ch, REG_BUS_WIDTH)) &^ mask
+	c.r.Write32(chanOff(ch, REG_BUS_WIDTH), keep|v)
 	c.r.Write32(chanOff(ch, REG_CHAN_FIFOCTL), FIFOControl(wordBits/8))
+	return nil
+}
+
+// UseSRAM gives channel ch a block of the controller's sample memory, which
+// each direction has its own of. Channel k of a direction gets block k.
+func (c *Controller) UseSRAM(ch int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.validChan(ch); err != nil {
+		return err
+	}
+	size := c.r.Read32(REG_TX_SRAM_SIZE + uint64(ch%2)*4)
+	base := uint32(ch/2) * SRAM_BLOCK
+	if base+SRAM_BLOCK > size {
+		return fmt.Errorf("admac: channel %d: no sample memory left (%d bytes)", ch, size)
+	}
+	c.r.Write32(chanOff(ch, REG_CHAN_SRAM_CARVEOUT), SRAM_BLOCK<<16|base)
 	return nil
 }
 
@@ -324,6 +360,24 @@ func (c *Controller) CanSubmit(ch int) (bool, error) {
 	return c.r.Read32(chanOff(ch, REG_DESC_RING))&RING_FULL == 0, nil
 }
 
+// Registers describes the controller and the given channels, for a test that
+// failed. It leaves the FIFOs alone.
+func (c *Controller) Registers(chs ...int) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var b strings.Builder
+	for _, o := range []uint64{0, 8, 0x28, REG_TX_SRAM_SIZE, REG_RX_SRAM_SIZE} {
+		fmt.Fprintf(&b, "%x=%x ", o, c.r.Read32(o))
+	}
+	for _, ch := range chs {
+		fmt.Fprintf(&b, "ch%d ", ch)
+		for _, o := range []uint64{0, 0x40, 0x50, 0x54, 0x58, 0x5c, 0x60, 0x64, 0x70, 0x74} {
+			fmt.Fprintf(&b, "%x=%x ", o, c.r.Read32(chanOff(ch, o)))
+		}
+	}
+	return b.String()
+}
+
 // Allocator returns the DART-translated DMA allocator for audio buffers.
 func (c *Controller) Allocator() *dma.Allocator { return c.alloc }
 
@@ -386,6 +440,13 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 		for _, p := range cfg.Power {
 			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
 				return fmt.Errorf("admac: power domain %s: %w", p.Name, err)
+			}
+		}
+		if cfg.Reset != 0 {
+			// The I2S controller is in the same domain: its driver waits
+			// for this one (mca.Config.After).
+			if err := pmgr.Reset(ctx, regs(cfg.Reset)); err != nil {
+				return fmt.Errorf("admac: reset: %w", err)
 			}
 		}
 		alloc := d.DMA

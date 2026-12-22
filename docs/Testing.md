@@ -8,6 +8,8 @@ Every test starts with `go test`. Which machine it needs is in the path and the 
 | **Parallels** | macOS, with the GoDeep VM | `go test -tags parallels -v ./tests/parallels/` | `make check-parallels` | boots godeep in the VM and drives it over the serial console and ssh |
 | **Omarchy** | Omarchy (Asahi Linux) on this Mac | `sudo -E go test -tags omarchy -v ./tests/omarchy/` | `make check-omarchy` | the capture kit and the Linux reference, on the real hardware |
 | **godeep native** | macOS, after a native boot | `go test -tags native -v ./tests/native/` | `make check-native` | reads what the native boot left: its `selftest` report, driver failures, RTKit traces vs Linux |
+| **godeep native, unattended** | Omarchy on this Mac | `godev hwloop boot DEVICE TestA,TestB` | — | boots godeep for those selftests only, comes back, grades its log and resumes Claude (`docs/mac/HWLoop.md`) |
+| **native link** | this computer, Mac running native godeep | `go test -tags gooutside -v -count=1 -timeout 2m -run TestNativeConnectivity ./tests/gooutside/` | `make check-native-link` | GoOutside to the Mac: `proc:/version` must say `godeep/arm64`. `GOOUTSIDE_TARGET=HOST:5640` or a LAN beacon |
 | **focus (this computer)** | macOS, Linux or Windows, live | `go test -tags focus -v -count=1 ./tests/focus/` | `make check-focus` | is the site block in force now: real godeep.db policy, the real hosts file, names resolved by the system resolver (`netdns=cgo`), port 443 refused, allow-list exceptions still resolve |
 | **web (this computer, live internet)** | macOS, Linux or Windows, online | `go test -tags web -v -count=1 ./tests/web/` (`GOFAR_SHOTS=DIR` keeps the PNGs) | `make check-web` | GoFar against mavgo.com, darianhickman.com and google.com/gmail on a temporary godeep.db: page, goja, images, ≤ 4 layers, a second visit cheaper through the hash cache, each window and a 3-tab window drawn by cpurender. Page requests to localhost are refused and flagged. `TestWebLocalhostListeners` fails with a `REVIEW:` line for every service listening on localhost (Linux: /proc/net; macOS lsof and Windows netstat written but not yet run) |
 | **remote UI (ssh forward)** | Parallels now; native from the Windows dev station (not yet run) | `go test -run 'IPC|Forward' ./apps/sshd`, `go test -run HostIPC ./kernel` (host); then `make parallels PD_VIEW=headless LOOK=0`, `ssh -N -L /tmp/gd-remote.sock:localhost:5643 root@VM`, `GODEEP_CONTROL_SOCKET=/tmp/gd-remote.sock GoDeep --shots DIR` | — | the native UI apps driving a bare-metal godeep through sshd's forward to its IPC service |
@@ -16,7 +18,7 @@ Test names say the target too (`TestParallels…`, `TestOmarchy…`, `TestNative
 
 ## No fake hardware
 
-Nothing in this repository stands in for hardware: no register models, device or firmware models, simulated coprocessors, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, fake `/proc` or `/sys` trees, mocking libraries, or replays of recorded traffic (CLAUDE.md, GEMINI.md, GROK.md). **Parallels is a real environment**, as are the Mac, Omarchy on the Mac, and the host OS for pure logic. Code that no real environment can run yet has no test, and its docs say **"not tested against real X; needs Y"**.
+Nothing in this repository stands in for hardware: no register models, device or firmware models, simulated coprocessors, buses, NICs, disks, RAM disks, disk images or in-memory/generated disks used as disks (`fat.Format`, `block.MakeGPT`, in-memory `io.ReaderAt`/`io.WriterAt` disk builders), invented IOMMU/DART address-translation callbacks (`DARTLookup`), displays, framebuffers, fake `/proc` or `/sys` trees, mocking libraries, replays of recorded traffic, or tests that replay saved hardware-status databases (`hardware.db` / `StatusConfirmed`) instead of checking a real boot log (CLAUDE.md, GEMINI.md, GROK.md). **Parallels is a real environment**, as are the Mac, Omarchy on the Mac, and the host OS for pure logic. Code that no real environment can run yet has no test, and its docs say **"not tested against real X; needs Y"**.
 
 Enforced by `go run ./tools/nofakes`: the first step of `make test`, and the pre-commit hook. Software-only doubles of godeep's own software are listed with their reasons in `tools/nofakes/allow.txt`; only the user adds entries. Finding and removing fakes in any project: skill `no-fakes` (`.claude/skills`, `.agents/skills`, and the user-level copies).
 
@@ -78,7 +80,8 @@ The guest suite (`apps/sh/selftest.go`) runs inside godeep wherever it boots: fr
 
 | Guest test | Runs on |
 |---|---|
-| `TestCores`, `TestHeap`, `TestSpawn`, `TestKill`, `TestPing`, `TestRAM`, `TestDevices`, `TestNet`, `TestDisplay`, `TestSMP`, `TestSQLite` | any |
+| `TestCores`, `TestHeap`, `TestSpawn`, `TestKill`, `TestPing`, `TestRAM`, `TestDevices`, `TestNet`, `TestDisplay`, `TestDesktop` (uses the desktop with keys and the pointer, and leaves pictures named `selftest ...` in `screenshots`), `TestSMP`, `TestFiles` (random changes to files on `GODEEPDATA`, each read back), `TestSQLite` | any |
+| `TestSound` (plays tones, a voice and music on the speakers and listens with the microphones; leaves audio shots named `selftest ...` in `audio_shots`; `TestVideo`, `TestRecord` and the narrator in `TestDesktop` leave theirs too) | mac |
 | `TestRTKit` (the SMC's and SSD's coprocessors) | mac |
 
 ## Where each piece is tested now
@@ -115,9 +118,11 @@ Status from `docs/mac/NativeMac.md` (photos and logs of real boots). Every row w
 | `drivers/apple/agx` | ◐ | 2026-12-07 20:24: UAT handoff and RTKit up, ~54 s, no fault. No compute job |
 | `drivers/apple/pcie`, `drivers/broadcom/{brcmfmac,btbcm}` | ✅ | 2026-12-05 12:37: Wi-Fi joined and DHCP; Bluetooth firmware up and an encrypted HID mouse connected. No pointer motion and no SSH client in that log |
 | `drivers/apple/{i2c,cd321x,dwc3}`, `drivers/usb/xhci` on the Mac | ◐ | ports reach "waiting for a cable" (2026-11-26); nothing has been plugged in |
-| `drivers/apple/{isp,ane,acio,audio,mca,admac,media,tmp103,dp855,uart}`, `drivers/sdhci` | ✗ | not exercised on the Mac (SD slot empty, `mmc0` CMD55 failed on 2026-12-05; ACIO needs a USB4 cable) |
+| `drivers/apple/{isp,ane,acio,audio,mca,admac,tmp103,dp855,uart}`, `drivers/sdhci` | ✗ | not exercised on the Mac (SD slot empty, `mmc0` CMD55 failed on 2026-12-05; ACIO needs a USB4 cable) |
 | `pkg/gooutside` on the Mac | ✅ LAN | 2026-12-09: `gooutside` and `goshare` answered Windows 11 over Wi-Fi. Tailscale reached the control plane and did not finish login (`docs/os/GoOutside.md`) |
 | `tools/m1n1boot` | ✅ | `make native` rebuilds the real `m1n1/boot.bin`. 2026-12-09: the `latest` slot booted; `slot-a` / `slot-b` are unit-tested and not booted |
+| `fs/btrfs`, `tools/anylinuxfs` | ✗ | not tested against a real Btrfs/FAT32/GPT disk or Linux partition (only pure-logic checksum/decompression/plist/alignment unit tests on host); needs a real Omarchy Btrfs partition or macOS `diskutil` device run |
+| `pkg/goboot/kboot` full driver handoff | ✗ | DART/carveout driver handoff not tested with a real Mac DART translation table on host; needs a real native Mac boot via GoBoot |
 
 ### On the host (pure logic, `make test`)
 

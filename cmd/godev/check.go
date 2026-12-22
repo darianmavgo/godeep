@@ -17,6 +17,11 @@ func init() {
 		return nil
 	})
 	add("check-parallels", "the Parallels tests (boots the VM; REUSE=1, LOOK=0)", func(r *Run, _ []string) error {
+		lease, err := acquireParallelsLease(r, "check-parallels")
+		if err != nil {
+			return err
+		}
+		defer lease.Release()
 		args := []string{"test", "-tags", "parallels", "-v", "-count=1", "-timeout", "30m", "./tests/parallels/", "-args",
 			"-look=" + fmt.Sprint(r.V("LOOK") != "0")}
 		if r.On("REUSE") {
@@ -30,6 +35,9 @@ func init() {
 			return err
 		}
 		return r.Cmd(nil, "sudo", "-E", "env", "PATH="+os.Getenv("PATH"), gobin, "test", "-tags", "omarchy", "-v", "-count=1", "-timeout", "15m", "./tests/omarchy/")
+	})
+	add("check-native-link", "this computer: GoOutside to a running native godeep (GOOUTSIDE_TARGET, else a LAN beacon)", func(r *Run, _ []string) error {
+		return r.Go(nil, "test", "-tags", "gooutside", "-v", "-count=1", "-timeout", "2m", "-run", "TestNativeConnectivity", "./tests/gooutside/")
 	})
 	add("check-native", "after a native boot: its selftest report and driver failures (LOG=FILE)", func(r *Run, _ []string) error {
 		args := []string{"test", "-tags", "native", "-v", "-count=1", "./tests/native/"}

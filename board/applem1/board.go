@@ -7,11 +7,14 @@ import (
 	"godeep/kernel/entropy"
 	"os"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"unsafe"
 
 	"godeep/arch/arm64"
 
+	"godeep/drivers/apple/cpufreq"
+	"godeep/drivers/apple/wdt"
 	"godeep/drivers/arm/pl011"
 	"godeep/drivers/simplefb"
 	"godeep/drivers/xnufb"
@@ -20,12 +23,14 @@ import (
 	"godeep/kernel/dma"
 	"godeep/kernel/fdt"
 	"godeep/kernel/klog"
+	"godeep/kernel/mmio"
 	"godeep/kernel/pstore"
 	"godeep/pkg/bootslot"
 )
 
-// set by cpuinit (entry_arm64.s)
-var bootFDT, bootEL, bootE2H uint64
+// set by cpuinit (entry_arm64.s). bootVHE: 1 when godeep.el2 kept the kernel
+// at EL2 as a VHE host (HCR_EL2.E2H=1, TGE=1) instead of dropping to EL1.
+var bootFDT, bootEL, bootE2H, bootVHE uint64
 
 // Autorun is run by init at boot, alongside the desktop (kernel/autorun.go;
 // shared with Parallels' godeep.native boots).
@@ -134,6 +139,9 @@ func NewBoard() kernel.Board {
 		el = "EL2, dropped to EL1"
 		if bootE2H == 1 {
 			el = "EL2 (VHE, E2H=1), dropped to EL1"
+			if bootVHE == 1 {
+				el = "EL2 (VHE, E2H=1), el2vhe: kernel stays at EL2 (TGE=1)"
+			}
 		}
 	}
 	model := "unknown model"
@@ -235,13 +243,31 @@ func NewBoard() kernel.Board {
 			b.Info += fmt.Sprintf("; SAFE MODE (godeep.safe): screen, keyboard, USB-C networking; %d devices off (enable lists them)", len(off))
 			blog("board: safe mode\n")
 		}
+		if bootArg(root, "godeep.selftest") {
+			b.Autorun = kernel.NativeSelftestAutorun
+			b.Info += "; BOOT SELFTEST (godeep.selftest)"
+			blog("board: boot selftest enabled\n")
+		}
 		if bootArg(root, smpProbeArg) { // smpprobe.go
 			b.Autorun = SMPProbeAutorun
 			b.Info += "; SMP PROBE (" + smpProbeArg + "): probe smp, selftest SMP, then reboot"
 			blog("board: smp probe\n")
 		}
+		if chains, note := kernel.HWTestAutorun(fdt.Bootargs(root)); chains != nil { // kernel/hwtest.go
+			b.Autorun = chains
+			b.Info += "; " + note
+			blog("board: unattended test\n")
+		} else {
+			wdt.New(mmio.Window{Base: wdtBase}).Stop() // the entry code's, for test boots only
+		}
+		b.Devices = append(b.Devices, dev.Node{Name: "cpufreq", Compatible: cpufreq.Compatible, Config: cpufreqConfig(root)})
+		if v := fdt.ArgValue(fdt.Bootargs(root), onlyArg); v != "" { // only.go
+			var off []dev.Node
+			b.Devices, off = onlySplit(b.Devices, append(strings.Split(v, ","), cpufreq.Compatible))
+			b.Info += fmt.Sprintf("; ONLY %s: %d devices off", v, len(off))
+		}
 		var irqInfo string
-		b.IRQ, irqInfo = interrupts(root)
+		b.IRQ, irqInfo = interrupts(root, prevLog)
 		b.Info += "; " + irqInfo
 		for i := range b.Devices {
 			if b.Devices[i].Compatible == pl011.Compatible {

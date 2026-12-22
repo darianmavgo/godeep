@@ -33,6 +33,10 @@ func TestImagesPutGetList(t *testing.T) {
 	if err := s.Images("other").Put(ctx, Image{Name: "b.webp", Width: 1, Height: 1, Data: data}); err != nil {
 		t.Fatal(err)
 	}
+	nss, err := s.ImageNamespaces(ctx)
+	if err != nil || len(nss) != 2 || nss[0] != "omarchy-tokyo-night" || nss[1] != "other" {
+		t.Fatalf("ImageNamespaces: %v %v", nss, err)
+	}
 	img, ok, err := im.Get(ctx, "b.webp")
 	if err != nil || !ok || !bytes.Equal(img.Data, data) || img.Width != 3840 || img.Height != 2160 || img.MIME != "image/webp" || img.Size != int64(len(data)) {
 		t.Fatalf("get: %+v %v %v", img, ok, err)

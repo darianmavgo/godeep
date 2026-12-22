@@ -172,3 +172,128 @@ func testPut(t *testing.T, host string) {
 		t.Fatal("sent over MaxPut")
 	}
 }
+
+func TestAgentStream(t *testing.T) { eachLoopback(t, testAgentStream) }
+
+func testAgentStream(t *testing.T, host string) {
+	srvPC, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
+	if err != nil {
+		t.Skipf("udp loopback unavailable in sandbox: %v", err)
+	}
+	defer srvPC.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go func() {
+		_ = Serve(ctx, srvPC, Handlers{
+			Agent: func(_ context.Context, req AgentRequest, send func(AgentEvent) error) error {
+				if req.Prompt == "fail" {
+					return errors.New("host agy failed")
+				}
+				if err := send(AgentEvent{Kind: "text", Text: "hello "}); err != nil {
+					return err
+				}
+				return send(AgentEvent{Kind: "text", Text: req.Agent + ":" + req.Prompt})
+			},
+		})
+	}()
+
+	cliPC, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cliPC.Close()
+	dctx, dcancel := context.WithTimeout(ctx, 5*time.Second)
+	defer dcancel()
+	cl, err := Dial(dctx, cliPC, srvPC.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	var got strings.Builder
+	if err := cl.Agent(dctx, AgentRequest{Agent: "agy", Prompt: "ping"}, func(ev AgentEvent) {
+		if ev.Kind == "text" {
+			got.WriteString(ev.Text)
+		}
+	}); err != nil {
+		t.Fatalf("Agent: %v", err)
+	}
+	if got.String() != "hello agy:ping" {
+		t.Fatalf("streamed = %q, want %q", got.String(), "hello agy:ping")
+	}
+	if err := cl.Agent(dctx, AgentRequest{Agent: "agy", Prompt: "fail"}, nil); err == nil || !strings.Contains(err.Error(), "host agy failed") {
+		t.Fatalf("want remote error, got %v", err)
+	}
+}
+
+func TestSecretsStream(t *testing.T) { eachLoopback(t, testSecretsStream) }
+
+func testSecretsStream(t *testing.T, host string) {
+	srvPub, srvPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliPub, cliPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvPC, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
+	if err != nil {
+		t.Skipf("udp loopback unavailable in sandbox: %v", err)
+	}
+	defer srvPC.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go func() {
+		_ = ServeWithConfig(ctx, srvPC, ServerConfig{
+			HostKey:        srvPriv,
+			AuthorizedKeys: []ed25519.PublicKey{cliPub},
+		}, Handlers{
+			Secrets: func(_ context.Context, peer PeerInfo, req SecretsRequest) (SecretsBundle, error) {
+				if len(peer.PubKey) == 0 {
+					return SecretsBundle{}, errors.New("unauthenticated peer")
+				}
+				if req.Provider == "denied" {
+					return SecretsBundle{}, errors.New("provider denied")
+				}
+				return SecretsBundle{
+					Secrets: map[string]SecretItem{
+						"GEMINI_API_KEY": {Value: "AIzaPeerSecret123456", Source: "peer", Updated: time.Unix(1_700_000_000, 0).UTC()},
+					},
+					Config: map[string]map[string]string{
+						"antigravity": {"project": "peer-proj"},
+					},
+				}, nil
+			},
+		})
+	}()
+
+	cliPC, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cliPC.Close()
+	dctx, dcancel := context.WithTimeout(ctx, 5*time.Second)
+	defer dcancel()
+	cl, err := DialWithConfig(dctx, cliPC, srvPC.LocalAddr().String(), ClientConfig{
+		ClientKey: cliPriv,
+		ServerKey: srvPub,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	bundle, err := cl.FetchSecrets(dctx, SecretsRequest{Provider: "antigravity"})
+	if err != nil {
+		t.Fatalf("FetchSecrets: %v", err)
+	}
+	if bundle.Secrets["GEMINI_API_KEY"].Value != "AIzaPeerSecret123456" || bundle.Config["antigravity"]["project"] != "peer-proj" {
+		t.Fatalf("unexpected bundle: %+v", bundle)
+	}
+	if _, err := cl.FetchSecrets(dctx, SecretsRequest{Provider: "denied"}); err == nil || !strings.Contains(err.Error(), "provider denied") {
+		t.Fatalf("expected denied error, got %v", err)
+	}
+}

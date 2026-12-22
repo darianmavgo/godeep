@@ -127,23 +127,25 @@ func portController(n *fdt.Node) (hpm, conn *fdt.Node) {
 	return hpm, conn
 }
 
+func readTunable(n *fdt.Node, name string) ([]Tunable, bool) {
+	v := n.U32s("apple,tunable-" + name)
+	if len(v) == 0 || len(v)%3 != 0 {
+		return nil, false
+	}
+	var out []Tunable
+	for i := 0; i < len(v); i += 3 {
+		if v[i]%4 != 0 {
+			return nil, false
+		}
+		out = append(out, Tunable{Off: v[i], Mask: v[i+1], Val: v[i+2]})
+	}
+	return out, true
+}
+
 // tunables reads the "apple,tunable-*" triples (offset, mask, value) m1n1
 // adds to a Type-C PHY node; nil unless every one USB 3 needs is there.
 func tunables(n *fdt.Node) *Tunables {
-	read := func(name string) ([]Tunable, bool) {
-		v := n.U32s("apple,tunable-" + name)
-		if len(v) == 0 || len(v)%3 != 0 {
-			return nil, false
-		}
-		var out []Tunable
-		for i := 0; i < len(v); i += 3 {
-			if v[i]%4 != 0 {
-				return nil, false
-			}
-			out = append(out, Tunable{Off: v[i], Mask: v[i+1], Val: v[i+2]})
-		}
-		return out, true
-	}
+	read := func(name string) ([]Tunable, bool) { return readTunable(n, name) }
 	var t Tunables
 	ok := true
 	for _, x := range []struct {

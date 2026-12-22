@@ -45,6 +45,7 @@ type Facts struct {
 	DARTLookup                     DARTLookup
 	SIO                            []SIOFacts
 	ISP                            ISPFacts
+	AVE                            AVEFacts
 	GPU                            GPUFacts
 	ACIO                           []ACIOFacts
 	PCIEC                          []PCIECFacts
@@ -55,6 +56,7 @@ type Facts struct {
 	KblangCode                     uint32
 	SEP                            SEPFacts
 	PMP                            PMPFacts
+	MotionCal                      []MotionCal
 	NVRAM                          NVRAMFacts
 	ADTPhys, ADTSize               uint64 // physical ADT range for /reserved-memory phram export
 	InitrdBase, InitrdSize         uint64
@@ -191,12 +193,16 @@ func Prepare(dtb []byte, f *Facts) (*Result, error) {
 	if err := setISP(root, f, note); err != nil {
 		return nil, err
 	}
+	if err := setAVE(root, f, note); err != nil {
+		return nil, err
+	}
 	setSMBIOS(root, f, note)
 	setIPD(root, f, note)
 	if err := setSEP(root, f, note); err != nil {
 		return nil, err
 	}
 	setPMP(root, f, note)
+	setMotionCal(root, f, note)
 	setNVRAM(root, f, note)
 	if err := setADTPhram(root, f, note); err != nil {
 		return nil, err

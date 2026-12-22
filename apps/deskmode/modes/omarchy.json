@@ -1,0 +1,393 @@
+{
+  "name": "omarchy",
+  "label": "Omarchy",
+  "description": "Tiled windows, workspaces in the bar, one searchable menu, Omarchy keys; the bar keeps clear of the notch",
+  "bar": "bar-omarchy",
+  "profile": "omarchy",
+  "keycaps": "words",
+  "windows": "tile",
+  "title_height": 0,
+  "buttons": "none",
+  "menus": [
+    {
+      "id": "root",
+      "title": "Go",
+      "items": [
+        {
+          "icon": "󰀻",
+          "label": "Apps",
+          "list": "apps"
+        },
+        {
+          "icon": "󰏘",
+          "label": "Appearance",
+          "items": [
+            {
+              "icon": "󰸌",
+              "label": "Theme",
+              "list": "styles"
+            },
+            {
+              "icon": "󰍜",
+              "label": "Menu Bar",
+              "action": "toggle_bar"
+            },
+            {
+              "icon": "󰖲",
+              "label": "Window Gaps",
+              "action": "gaps"
+            },
+            {
+              "icon": "󱂬",
+              "label": "Workspace Layout",
+              "action": "layout"
+            },
+            {
+              "icon": "",
+              "label": "Desktop Mode",
+              "list": "modes"
+            }
+          ]
+        },
+        {
+          "icon": "󱓞",
+          "label": "Trigger",
+          "items": [
+            {
+              "icon": "",
+              "label": "Capture",
+              "items": [
+                {
+                  "icon": "",
+                  "label": "Screenshot",
+                  "action": "screenshot"
+                },
+                {
+                  "icon": "",
+                  "label": "Screenshot of a Part",
+                  "action": "screenshot_region"
+                },
+                {
+                  "icon": "",
+                  "label": "Screenshots",
+                  "action": "app:Screenshots"
+                }
+              ]
+            },
+            {
+              "icon": "󰔎",
+              "label": "Toggle",
+              "items": [
+                {
+                  "icon": "󰔎",
+                  "label": "Nightlight",
+                  "action": "nightlight"
+                },
+                {
+                  "icon": "󰂛",
+                  "label": "Silence Notifications",
+                  "action": "quiet"
+                },
+                {
+                  "icon": "󰍜",
+                  "label": "Menu Bar",
+                  "action": "toggle_bar"
+                },
+                {
+                  "icon": "󰕾",
+                  "label": "Narrator",
+                  "action": "narrator"
+                }
+              ]
+            },
+            {
+              "icon": "",
+              "label": "Hardware",
+              "action": "run:lsdev"
+            }
+          ]
+        },
+        {
+          "icon": "",
+          "label": "Setup",
+          "items": [
+            {
+              "icon": "󰖩",
+              "label": "Wi-Fi",
+              "action": "settings:wi-fi"
+            },
+            {
+              "icon": "",
+              "label": "Bluetooth",
+              "action": "settings:bluetooth"
+            },
+            {
+              "icon": "󰛳",
+              "label": "Network",
+              "action": "settings:network"
+            },
+            {
+              "icon": "",
+              "label": "Appearance",
+              "action": "settings:appearance"
+            },
+            {
+              "icon": "󰍹",
+              "label": "Displays",
+              "action": "settings:displays"
+            },
+            {
+              "icon": "󰕾",
+              "label": "Audio",
+              "action": "settings:sound"
+            },
+            {
+              "icon": "󰁹",
+              "label": "Power",
+              "action": "settings:battery"
+            },
+            {
+              "icon": "",
+              "label": "Keyboard",
+              "action": "settings:keyboard"
+            },
+            {
+              "icon": "󰍽",
+              "label": "Trackpad & Mouse",
+              "action": "settings:trackpad"
+            },
+            {
+              "icon": "",
+              "label": "Date & Time",
+              "action": "settings:clock"
+            },
+            {
+              "icon": "",
+              "label": "Accessibility",
+              "action": "settings:accessibility"
+            },
+            {
+              "icon": "󰐊",
+              "label": "Startup",
+              "action": "run:startup"
+            },
+            {
+              "icon": "",
+              "label": "Config",
+              "action": "run:settings"
+            }
+          ]
+        },
+        {
+          "icon": "",
+          "label": "Update",
+          "action": "run:slot"
+        },
+        {
+          "icon": "󰧑",
+          "label": "Learn",
+          "items": [
+            {
+              "icon": "",
+              "label": "Keybindings",
+              "action": "help"
+            },
+            {
+              "icon": "",
+              "label": "Shell Commands",
+              "action": "run:help"
+            }
+          ]
+        },
+        {
+          "icon": "",
+          "label": "System",
+          "items": [
+            {
+              "icon": "",
+              "label": "About",
+              "action": "about"
+            },
+            {
+              "icon": "󰒲",
+              "label": "Suspend",
+              "action": "sleep"
+            },
+            {
+              "icon": "󰍃",
+              "label": "Leave for the Console",
+              "action": "quit"
+            },
+            {
+              "icon": "󰜉",
+              "label": "Reboot",
+              "action": "restart_ask"
+            },
+            {
+              "icon": "󰐥",
+              "label": "Shutdown",
+              "action": "shutdown_ask"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "apps",
+      "title": "Apps",
+      "items": [
+        {
+          "label": "Apps",
+          "list": "apps",
+          "inline": true
+        }
+      ]
+    },
+    {
+      "id": "theme",
+      "title": "Theme",
+      "items": [
+        {
+          "label": "Theme",
+          "list": "styles",
+          "inline": true
+        }
+      ]
+    },
+    {
+      "id": "capture",
+      "title": "Capture",
+      "items": [
+        {
+          "icon": "",
+          "label": "Screenshot",
+          "action": "screenshot"
+        },
+        {
+          "icon": "",
+          "label": "Screenshot of a Part",
+          "action": "screenshot_region"
+        },
+        {
+          "icon": "",
+          "label": "Screenshots",
+          "action": "app:Screenshots"
+        }
+      ]
+    },
+    {
+      "id": "toggle",
+      "title": "Toggle",
+      "items": [
+        {
+          "icon": "󰔎",
+          "label": "Nightlight",
+          "action": "nightlight"
+        },
+        {
+          "icon": "󰂛",
+          "label": "Silence Notifications",
+          "action": "quiet"
+        },
+        {
+          "icon": "󰍜",
+          "label": "Menu Bar",
+          "action": "toggle_bar"
+        },
+        {
+          "icon": "󰕾",
+          "label": "Narrator",
+          "action": "narrator"
+        }
+      ]
+    },
+    {
+      "id": "system",
+      "title": "System",
+      "items": [
+        {
+          "icon": "",
+          "label": "About",
+          "action": "about"
+        },
+        {
+          "icon": "󰒲",
+          "label": "Suspend",
+          "action": "sleep"
+        },
+        {
+          "icon": "󰍃",
+          "label": "Leave for the Console",
+          "action": "quit"
+        },
+        {
+          "icon": "󰜉",
+          "label": "Reboot",
+          "action": "restart_ask"
+        },
+        {
+          "icon": "󰐥",
+          "label": "Shutdown",
+          "action": "shutdown_ask"
+        }
+      ]
+    }
+  ],
+  "keys": [
+    {"group": "Menus", "combo": "SUPER + SPACE", "action": "menu:root", "label": "Menu"},
+    {"group": "Menus", "combo": "SUPER + ALT + SPACE", "action": "menu:apps", "label": "Apps"},
+    {"group": "Menus", "combo": "SUPER + ESCAPE", "action": "menu:system", "label": "System menu"},
+    {"group": "Menus", "combo": "SUPER + K", "action": "help", "label": "These keybindings"},
+    {"group": "Menus", "combo": "SUPER + CTRL + C", "action": "menu:capture", "label": "Capture menu"},
+    {"group": "Menus", "combo": "SUPER + CTRL + O", "action": "menu:toggle", "label": "Toggle menu"},
+    {"group": "Menus", "combo": "SUPER + SHIFT + CTRL + SPACE", "action": "menu:theme", "label": "Theme menu"},
+    {"group": "Apps", "combo": "SUPER + RETURN", "action": "new_terminal", "label": "Terminal"},
+    {"group": "Apps", "combo": "SUPER + SHIFT + RETURN", "action": "app:GoFar", "label": "Browser"},
+    {"group": "Apps", "combo": "SUPER + SHIFT + B", "action": "app:GoFar", "label": "Browser"},
+    {"group": "Apps", "combo": "SUPER + SHIFT + F", "action": "files", "label": "Files"},
+    {"group": "Apps", "combo": "SUPER + SHIFT + N", "action": "app:Doc", "label": "Editor"},
+    {"group": "Apps", "combo": "SUPER + SHIFT + M", "action": "app:Player", "label": "Music"},
+    {"group": "Apps", "combo": "SUPER + SHIFT + T", "action": "run:top", "label": "Activity"},
+    {"group": "Apps", "combo": "SUPER + SHIFT + CTRL + A", "action": "app:Claude", "label": "Claude"},
+    {"group": "Windows", "combo": "SUPER + W", "action": "close", "label": "Close the window"},
+    {"group": "Windows", "combo": "CTRL + ALT + DELETE", "action": "close_all", "label": "Close all windows"},
+    {"group": "Windows", "combo": "CTRL + ALT + BACKSPACE", "action": "close_all", "label": "Close all windows (the Mac's delete key)"},
+    {"group": "Windows", "combo": "SUPER + T", "action": "float", "label": "Float or tile"},
+    {"group": "Windows", "combo": "SUPER + F", "action": "fullscreen", "label": "Full screen"},
+    {"group": "Windows", "combo": "SUPER + ALT + F", "action": "maximize", "label": "Full width"},
+    {"group": "Windows", "combo": "SUPER + O", "action": "sticky", "label": "Pop out: on every workspace"},
+    {"group": "Windows", "combo": "SUPER + J", "action": "split", "label": "Flip the split"},
+    {"group": "Windows", "combo": "SUPER + L", "action": "layout", "label": "Workspace layout"},
+    {"group": "Windows", "combo": "SUPER + M", "action": "minimize", "label": "Minimize"},
+    {"group": "Windows", "combo": "SUPER + LEFT", "action": "focus_left", "label": "Focus left"},
+    {"group": "Windows", "combo": "SUPER + RIGHT", "action": "focus_right", "label": "Focus right"},
+    {"group": "Windows", "combo": "SUPER + UP", "action": "focus_up", "label": "Focus up"},
+    {"group": "Windows", "combo": "SUPER + DOWN", "action": "focus_down", "label": "Focus down"},
+    {"group": "Windows", "combo": "SUPER + SHIFT + LEFT", "action": "swap_left", "label": "Swap left"},
+    {"group": "Windows", "combo": "SUPER + SHIFT + RIGHT", "action": "swap_right", "label": "Swap right"},
+    {"group": "Windows", "combo": "SUPER + SHIFT + UP", "action": "swap_up", "label": "Swap up"},
+    {"group": "Windows", "combo": "SUPER + SHIFT + DOWN", "action": "swap_down", "label": "Swap down"},
+    {"group": "Windows", "combo": "SUPER + EQUAL", "action": "ratio_grow", "label": "Grow"},
+    {"group": "Windows", "combo": "SUPER + MINUS", "action": "ratio_shrink", "label": "Shrink"},
+    {"group": "Windows", "combo": "ALT + TAB", "action": "cycle_next", "label": "Next window"},
+    {"group": "Windows", "combo": "SHIFT + ALT + TAB", "action": "cycle_prev", "label": "Previous window"},
+    {"group": "Workspaces", "combo": "SUPER + 1..0", "action": "workspace:N", "label": "Workspace 1 to 10"},
+    {"group": "Workspaces", "combo": "SUPER + SHIFT + 1..0", "action": "move_ws:N", "label": "Move the window there"},
+    {"group": "Workspaces", "combo": "SUPER + SHIFT + ALT + 1..0", "action": "send_ws:N", "label": "Move it there and stay"},
+    {"group": "Workspaces", "combo": "SUPER + TAB", "action": "workspace_next", "label": "Next workspace"},
+    {"group": "Workspaces", "combo": "SUPER + SHIFT + TAB", "action": "workspace_prev", "label": "Previous workspace"},
+    {"group": "Workspaces", "combo": "SUPER + CTRL + TAB", "action": "workspace_last", "label": "Former workspace"},
+    {"group": "Screen", "combo": "SUPER + SHIFT + SPACE", "action": "toggle_bar", "label": "Show or hide the bar"},
+    {"group": "Screen", "combo": "SUPER + SHIFT + BACKSPACE", "action": "gaps", "label": "Window gaps"},
+    {"group": "Screen", "combo": "SUPER + CTRL + Z", "action": "zoom_in", "label": "Zoom in"},
+    {"group": "Screen", "combo": "SUPER + CTRL + ALT + Z", "action": "zoom_off", "label": "End the zoom"},
+    {"group": "Settings", "combo": "SUPER + CTRL + A", "action": "settings:sound", "label": "Audio"},
+    {"group": "Settings", "combo": "SUPER + CTRL + B", "action": "settings:bluetooth", "label": "Bluetooth"},
+    {"group": "Settings", "combo": "SUPER + CTRL + D", "action": "settings:displays", "label": "Displays"},
+    {"group": "Settings", "combo": "SUPER + CTRL + N", "action": "settings:network", "label": "Network"},
+    {"group": "Settings", "combo": "SUPER + CTRL + P", "action": "settings:battery", "label": "Power"},
+    {"group": "Settings", "combo": "SUPER + F5", "action": "narrator", "label": "Narrator (Control silences it)"},
+    {"group": "Editing", "combo": "SUPER + C", "action": "copy", "label": "Copy"},
+    {"group": "Editing", "combo": "SUPER + V", "action": "paste", "label": "Paste"}
+  ]
+}

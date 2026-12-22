@@ -89,7 +89,7 @@ func lookupSecret(ctx context.Context, env Env, name string) string {
 
 func init() {
 	builtins["secrets"] = builtin{
-		"secrets [set NAME [VALUE] | get NAME | rm NAME | import [PATH]]: API keys and tokens in godeep.db, by environment variable name (ANTHROPIC_API_KEY, XAI_API_KEY, GEMINI_API_KEY); with no arguments, which are set and where to get the others",
+		"secrets [set NAME [VALUE] | get NAME | rm NAME | import [PATH] | fetch [PEER]]: API keys and tokens in godeep.db, by environment variable name (ANTHROPIC_API_KEY, XAI_API_KEY, GEMINI_API_KEY); with no arguments, which are set and where to get the others",
 		secretsCmd,
 	}
 }
@@ -156,8 +156,19 @@ func secretsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 			fmt.Fprintf(env.out(), "secrets: %s from %s\n", name, source)
 		}
 		return nil
+	case args[0] == "fetch" && len(args) <= 2:
+		peer := ""
+		if len(args) == 2 {
+			peer = strings.TrimSpace(args[1])
+		} else {
+			peer = antigravityResolvePeer(ctx, env, "")
+			if peer == "" {
+				peer = targetPeer(env)
+			}
+		}
+		return fetchSecretsFromPeer(ctx, env, peer, "")
 	}
-	return errors.New("usage: secrets [set NAME [VALUE] | get NAME | rm NAME | import [PATH]]")
+	return errors.New("usage: secrets [set NAME [VALUE] | get NAME | rm NAME | import [PATH] | fetch [PEER]]")
 }
 
 func secretsList(ctx context.Context, env Env, st *settings.Store) error {

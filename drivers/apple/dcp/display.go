@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +24,7 @@ import (
 type display struct {
 	cfg   FDTConfig
 	d     *dev.Device
+	logf  func(string, ...any) // Device.LogQueue: the firmware never waits for the console
 	rk    *rtkit.RTKit
 	raw   *dma.Allocator // untranslated: page tables
 	alloc *dma.Allocator // translated: buffers at their DART bus address
@@ -58,10 +60,16 @@ type display struct {
 	swaps     int
 	completes int
 	lastSwap  uint32
-	events    []string // the last few notable callbacks
-	swapDone  chan uint32
-	blSet     int    // brightness godeep asked for, in nits (0: never)
-	blDAC     uint32 // its backlight value, waiting for the next swap (0: none)
+	events    []string      // the last few notable callbacks
+	doneSwap  uint32        // the newest swap the firmware said is on the panel
+	done      chan struct{} // closed and replaced when doneSwap changes
+	modeset   bool          // ignore hotplug callbacks: a mode set is under way (Linux's during_modeset)
+	connected bool          // an external display's hotplug state
+	hotplug   bool          // the last hotplug callback, also during a mode set
+	drops     int           // times an external display went away
+	changed   chan struct{} // closed and replaced when modes or connected change
+	blSet     int           // brightness godeep asked for, in nits (0: never)
+	blDAC     uint32        // its backlight value, waiting for the next swap (0: none)
 }
 
 const (
@@ -69,13 +77,13 @@ const (
 	mmioBusTop  = 0xfc000000 // the DART window in the dcp node's iommus
 )
 
-func newDisplay(cfg FDTConfig, d *dev.Device, rk *rtkit.RTKit, raw, alloc *dma.Allocator, regs func(uint64) mmio.Regs64, dt *dart.Tables, dartRegs mmio.Regs) *display {
+func newDisplay(cfg FDTConfig, d *dev.Device, logf func(string, ...any), rk *rtkit.RTKit, raw, alloc *dma.Allocator, regs func(uint64) mmio.Regs64, dt *dart.Tables, dartRegs mmio.Regs) *display {
 	_, size := raw.Region()
 	next := (DefaultDARTBus + uint64(size) + 0x1ff_ffff) &^ 0x1ff_ffff
-	return &display{cfg: cfg, d: d, rk: rk, raw: raw, alloc: alloc, regs: regs,
+	return &display{cfg: cfg, d: d, logf: logf, rk: rk, raw: raw, alloc: alloc, regs: regs,
 		dcpTables: dt, dcpDART: dartRegs, mmioNext: next,
 		blocks: map[int]uint64{}, mem: map[uint32]*dma.Buffer{}, nextMem: 1,
-		state: "IOMFB not started (shell: dcp up)", swapDone: make(chan uint32, 16)}
+		state: "IOMFB not started (shell: dcp up)", done: make(chan struct{}), changed: make(chan struct{})}
 }
 
 func (x *display) setState(f string, a ...any) {
@@ -83,7 +91,7 @@ func (x *display) setState(f string, a ...any) {
 	x.mu.Lock()
 	x.state = s
 	x.mu.Unlock()
-	x.d.Logf("iomfb: %s", s)
+	x.logf("iomfb: %s", s)
 }
 
 func (x *display) event(f string, a ...any) {
@@ -94,7 +102,7 @@ func (x *display) event(f string, a ...any) {
 		x.events = x.events[len(x.events)-8:]
 	}
 	x.mu.Unlock()
-	x.d.Logf("iomfb: %s", s)
+	x.logf("iomfb: %s", s)
 }
 
 // lines is the IOMFB part of lsdev.
@@ -117,7 +125,7 @@ func (x *display) lines() []string {
 	x.mu.Unlock()
 	if x.conn != nil {
 		s := x.conn.Stats()
-		out = append(out, fmt.Sprintf("calls %d (last %s), callbacks %d (last %s), unanswered %d", s.Calls, s.LastCall, s.Callbacks, s.LastCallback, s.Unknown))
+		out = append(out, fmt.Sprintf("calls %d (last %s), callbacks %d (last %s), unanswered %d, slowest answer %v (%s)", s.Calls, s.LastCall, s.Callbacks, s.LastCallback, s.Unknown, s.Slowest, s.SlowestCallback))
 		if s.Err != nil {
 			out = append(out, "error: "+s.Err.Error())
 		}
@@ -137,6 +145,7 @@ func (x *display) Up(ctx context.Context) error {
 		if x.upErr == nil && x.cfg.Boot.Width > 0 && x.status != nil {
 			// dcp0 becomes a display: the desktop prefers it to xnufb.
 			x.scr = newScreen(x)
+			x.d.Proc.Go(x.scr.runPointer)
 			x.d.Ready(&Display{Status: x.status, screen: x.scr})
 		}
 	})
@@ -178,7 +187,7 @@ func (x *display) up(ctx context.Context) error {
 	}
 	clear(shm.Bytes)
 	x.shm = shm
-	x.conn = iomfb.New(shm.Bytes, send, recv, x.d.Logf)
+	x.conn = iomfb.New(shm.Bytes, send, recv, x.logf)
 	x.handlers()
 	x.d.Proc.Go(func(ctx context.Context) {
 		if err := x.conn.Serve(ctx); err != nil && ctx.Err() == nil {
@@ -224,6 +233,9 @@ func (x *display) up(ctx context.Context) error {
 		x.mu.Lock()
 		x.mainDisp = main
 		x.mu.Unlock()
+		if x.cfg.External {
+			return nil // powered on once a display is attached (powerOn)
+		}
 		// Power on (Linux iomfb_poweron): display device 0 for the main
 		// display, then set_power_state(1).
 		handle := uint32(0)
@@ -240,11 +252,97 @@ func (x *display) up(ctx context.Context) error {
 		x.setState("bring-up failed: %v", err)
 		return err
 	}
+	if x.cfg.External {
+		x.setState("ready in %v, no display yet", time.Since(t0).Round(time.Millisecond))
+		return nil
+	}
 	x.mu.Lock()
 	n := len(x.modes)
 	x.mu.Unlock()
 	x.setState("ready in %v: main display, powered on, %d modes; the screen is still iBoot's framebuffer", time.Since(t0).Round(time.Millisecond), n)
 	return nil
+}
+
+// powerOn turns an external display's pipe on (Linux's iomfb_poweron with
+// main_display false: adaptive sync off first).
+func (x *display) powerOn(ctx context.Context) error {
+	return x.conn.Do(ctx, func(ctx context.Context) error {
+		for _, s := range []struct {
+			m  iomfb.Method
+			in []byte
+		}{
+			{iomfb.SetDisplayDevice, iomfb.U32(2)},
+			{iomfb.SetParameter, iomfb.ParameterReq(iomfb.ParamAdaptiveSync, 3)},
+			{iomfb.SetPowerState, iomfb.PowerStateReq(true)},
+		} {
+			if _, err := x.conn.Call(ctx, s.m, s.in); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// waitDisplay waits for the firmware to report an external display and its
+// modes.
+func (x *display) waitDisplay(ctx context.Context) error {
+	for {
+		x.mu.Lock()
+		ok, n, changed := x.connected, len(x.modes), x.changed
+		x.mu.Unlock()
+		if ok && n > 0 {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return fmt.Errorf("the firmware reports connected=%v with %d modes: %w", ok, n, ctx.Err())
+		}
+	}
+}
+
+// modesetting brackets a mode set: hotplug callbacks in between mean
+// nothing, unless the display is still away at the end.
+func (x *display) modesetting(on bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.modeset = on
+	if !on && x.connected && !x.hotplug {
+		x.setConnected(false)
+	}
+}
+
+// setConnected takes a hotplug callback in. An external display that goes
+// away takes its modes and the mode that was set with it. x.mu is held.
+func (x *display) setConnected(on bool) {
+	if x.cfg.External && !on {
+		x.modes = nil
+		if x.connected {
+			x.drops++
+		}
+	}
+	x.connected = on
+	x.signal()
+}
+
+// present says the firmware has a display and its modes.
+func (x *display) present() bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.connected && len(x.modes) > 0
+}
+
+// dropped is how often the external display has gone away.
+func (x *display) dropped() int {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.drops
+}
+
+// signal wakes waitDisplay; x.mu is held.
+func (x *display) signal() {
+	close(x.changed)
+	x.changed = make(chan struct{})
 }
 
 func le32(b []byte) uint32 {
@@ -389,12 +487,13 @@ func (x *display) handlers() {
 			}
 			x.mu.Lock()
 			x.modes = ms
+			x.signal()
 			x.mu.Unlock()
 			for _, m := range ms {
-				x.d.Logf("iomfb: mode %s", m)
+				x.logf("iomfb: mode %s", m)
 			}
 		default:
-			x.d.Logf("iomfb: %s (%d bytes): %s", key, len(blob), strings.Join(iomfb.Keys(v), " "))
+			x.logf("iomfb: %s (%d bytes): %s", key, len(blob), strings.Join(iomfb.Keys(v), " "))
 		}
 	})
 	c.Handle(411, func(_ context.Context, _ *iomfb.Conn, in, out []byte) { // map_reg
@@ -476,7 +575,14 @@ func (x *display) handlers() {
 	})
 	c.Handle(576, func(_ context.Context, _ *iomfb.Conn, in, _ []byte) {
 		if len(in) >= 8 {
-			x.event("hotplug: connected %d", le32(in))
+			on := le32(in) != 0
+			x.event("hotplug: connected %v", on)
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			x.hotplug = on
+			if !x.modeset {
+				x.setConnected(on)
+			}
 		}
 	})
 	c.Handle(589, func(_ context.Context, _ *iomfb.Conn, in, _ []byte) { // swap_complete
@@ -487,6 +593,9 @@ func (x *display) handlers() {
 		now := time.Now()
 		x.mu.Lock()
 		x.completes++
+		x.doneSwap = id
+		close(x.done)
+		x.done = make(chan struct{})
 		for ch := range x.vsyncs {
 			select { // keep only the latest
 			case <-ch:
@@ -495,10 +604,6 @@ func (x *display) handlers() {
 			ch <- now
 		}
 		x.mu.Unlock()
-		select {
-		case x.swapDone <- id:
-		default:
-		}
 	})
 	c.Handle(592, func(_ context.Context, _ *iomfb.Conn, in, _ []byte) { x.event("swap %d aborted", le32(in)) })
 }
@@ -540,14 +645,15 @@ func (x *display) mapBlock(i int) (uint64, error) {
 	}
 	x.mmioNext = (bus + size + 0x1ff_ffff) &^ 0x1ff_ffff
 	x.blocks[i] = bus
-	x.d.Logf("iomfb: display registers %d (%#x+%#x) at bus %#x", i, r.Phys, r.Size, bus)
+	x.logf("iomfb: display registers %d (%#x+%#x) at bus %#x", i, r.Phys, r.Size, bus)
 	return bus, nil
 }
 
 // attachDisplayDART puts the display pipe's stream and piodma's on godeep's
 // tables: the DMA window at DefaultDARTBus, plus every region iBoot left
-// there (the framebuffer above all), so the screen keeps showing.
-func (x *display) attachDisplayDART() error {
+// there (the framebuffer above all), so the screen keeps showing, and extra
+// ones.
+func (x *display) attachDisplayDART(extra ...dart.Region) error {
 	if x.dispTables != nil {
 		return nil
 	}
@@ -561,7 +667,7 @@ func (x *display) attachDisplayDART() error {
 		return err
 	}
 	seen := map[dart.Region]bool{}
-	for _, r := range append(append([]dart.Region(nil), u.Fixed...), p.Fixed...) {
+	for _, r := range slices.Concat(u.Fixed, p.Fixed, extra) {
 		if seen[r] {
 			continue
 		}
@@ -599,7 +705,7 @@ func (x *display) SetBrightness(ctx context.Context, nits int) (int, error) {
 	if x.scr != nil {
 		err = x.scr.reswap(ctx)
 	} else {
-		_, err = x.SwapBoot(ctx)
+		_, err = x.SwapBoot(ctx, 0)
 	}
 	return nits, err
 }
@@ -620,7 +726,8 @@ func (x *display) Brightness() int {
 
 // SwapBoot swaps iBoot's whole-panel framebuffer in as surface 0, notch
 // rows included: the first swap godeep makes, with nothing new to map.
-func (x *display) SwapBoot(ctx context.Context) (time.Duration, error) {
+// clear switches other surfaces off (a bitmask).
+func (x *display) SwapBoot(ctx context.Context, clear uint32) (time.Duration, error) {
 	b := x.cfg.Boot
 	if b.Bus == 0 || b.Width == 0 || b.Height == 0 {
 		return 0, errors.New("no boot framebuffer description from the board")
@@ -630,7 +737,7 @@ func (x *display) SwapBoot(ctx context.Context) (time.Duration, error) {
 		format = iomfb.FormatBGRA
 	}
 	r := image.Rect(0, 0, b.Width, b.Height)
-	return x.Swap(ctx, iomfb.Swap{Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
+	return x.Swap(ctx, iomfb.Swap{Clear: clear, Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
 		ID: 1, IOVA: b.Bus, Format: format, Width: b.Width, Height: b.Height, Stride: b.Stride,
 		Src: r, Dst: r, Opaque: true,
 	}}})
@@ -645,6 +752,9 @@ func (x *display) has120Hz() bool {
 	defer x.mu.Unlock()
 	return len(x.modes) > 0 && x.modes[0].Hz >= 100
 }
+
+// errRefused: the firmware answered a swap with an error.
+var errRefused = errors.New("refused by the firmware")
 
 // Swap submits one swap and waits (up to a second) for the firmware's
 // swap_complete. It returns the time from submit to complete.
@@ -688,7 +798,7 @@ func (x *display) submitSwap(ctx context.Context, s iomfb.Swap) (uint32, time.Ti
 			return err
 		}
 		if r := iomfb.SwapSubmitRet(out); r != 0 {
-			return fmt.Errorf("swap_submit %d: ret %d", id, r)
+			return fmt.Errorf("swap_submit %d: %w: ret %d", id, errRefused, r)
 		}
 		return nil
 	})
@@ -710,11 +820,14 @@ func (x *display) waitSwap(ctx context.Context, id uint32, t0 time.Time) (time.D
 	deadline := time.NewTimer(time.Second)
 	defer deadline.Stop()
 	for {
+		x.mu.Lock()
+		last, n, changed := x.doneSwap, x.completes, x.done
+		x.mu.Unlock()
+		if n > 0 && int32(last-id) >= 0 { // a later swap may have replaced it
+			return time.Since(t0), nil
+		}
 		select {
-		case done := <-x.swapDone:
-			if done == id {
-				return time.Since(t0), nil
-			}
+		case <-changed:
 		case <-deadline.C:
 			return 0, fmt.Errorf("swap %d submitted, no swap_complete within 1 s", id)
 		case <-ctx.Done():

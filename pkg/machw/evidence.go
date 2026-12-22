@@ -31,6 +31,7 @@ func KnownNativeEvidence() []NativeEvidence {
 		b1208 = "2026-12-08 22:14"
 		b1205 = "2026-12-05 12:37"
 		b1126 = "2026-11-26"
+		noJob = "Powered on only; needs a real driver."
 	)
 	out := []NativeEvidence{
 		// CPUs, timers, DVFS (10 of 10 cores confirmed 12-04, 12-05, 12-13)
@@ -85,18 +86,23 @@ func KnownNativeEvidence() []NativeEvidence {
 		{ID: "/soc/iommu@285810000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "active for ane0", Rev: rev13, BootCount: 1},
 		{ID: "/soc/iommu@285820000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "active for ane0", Rev: rev13, BootCount: 1},
 
-		// Media codecs (probed ready in 2026-12-13 21:50 lsdev)
-		{ID: "/soc/avd@287080000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "ready (lsdev avd@287080000)", Rev: rev13, BootCount: 1},
-		{ID: "/soc/iommu@287010000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "active for avd", Rev: rev13, BootCount: 1},
-		{ID: "/soc/video-codec@40d100000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "ready (lsdev video-codec@40d100000)", Rev: rev13, BootCount: 1},
-		{ID: "/soc/iommu@40d030000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "active for ave", Rev: rev13, BootCount: 1},
-		{ID: "/soc/iommu@40d040000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "active for ave", Rev: rev13, BootCount: 1},
-		{ID: "/soc/jpeg@409000000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "ready (lsdev jpeg@409000000)", Rev: rev13, BootCount: 1},
-		{ID: "/soc/iommu@409004000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "active for jpeg0", Rev: rev13, BootCount: 1},
-		{ID: "/soc/jpeg@409008000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "ready (lsdev jpeg@409008000)", Rev: rev13, BootCount: 1},
-		{ID: "/soc/iommu@40900c000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "active for jpeg1", Rev: rev13, BootCount: 1},
-		{ID: "/soc/scaler@40b000000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "ready (lsdev scaler@40b000000)", Rev: rev13, BootCount: 1},
-		{ID: "/soc/iommu@40b200000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "active for scaler", Rev: rev13, BootCount: 1},
+		// Media codecs: drivers/apple/media only powered them on (2026-12-13
+		// 21:50). Its register map fits none of them and it has never run a
+		// job, so they are not confirmed.
+		{ID: "/soc/avd@287080000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		{ID: "/soc/iommu@287010000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		{ID: "/soc/video-codec@40d100000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		{ID: "/soc/iommu@40d030000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		{ID: "/soc/iommu@40d040000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		{ID: "/soc/jpeg@409000000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		{ID: "/soc/iommu@409004000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		{ID: "/soc/jpeg@409008000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		{ID: "/soc/iommu@40900c000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		{ID: "/soc/scaler@40b000000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		{ID: "/soc/iommu@40b200000", Status: StatusUntested, LastBootAt: b1213, LastState: "powered on, no job ever run", Rev: rev13, BootCount: 1, Notes: noJob},
+		// ProRes (TestProRes: decodes and encodes checked against software)
+		{ID: "/soc/video-codec@311000000", Status: StatusConfirmed, ConfirmedAt: "2026-12-16 09:05", LastBootAt: "2026-12-16 09:14", LastState: "ready: TestProRes pass (36 jobs by interrupt)", Rev: "4051b163", BootCount: 2},
+		{ID: "/soc/iommu@311008000", Status: StatusConfirmed, ConfirmedAt: "2026-12-16 09:05", LastBootAt: "2026-12-16 09:14", LastState: "active for prores0", Rev: "4051b163", BootCount: 2},
 
 		// Camera (ISP) — ran natively 2026-12-13 21:50 and failed at boot stage 1
 		{ID: "/soc/isp@384000000", Status: StatusFailed, LastBootAt: b1213, LastState: "failed: boot stage 1: coprocessor not in WFI (status 0x28)", Rev: rev13, Notes: "ISP driver ran natively 2026-12-13 21:50; failed stage 1 WFI check after 3 restarts."},

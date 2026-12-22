@@ -2,7 +2,7 @@
 
 The desktop's structure is described in documents (`.gdl`) whose rows live in godeep.db. The look comes from the style sheet (`.gss`, [`StyleSheets.md`](StyleSheets.md)). The plan behind it, and how it is meant to use the Mac's framebuffer, DCP and AGX, is in the GDL plan (2026-12-07, summarised under "Where it goes" below).
 
-Status 2026-12-07: the top bar is drawn from `bar.gdl`. Host tests pass. **Not yet seen on a screen**: it needs `make parallels` (macOS) or a native boot.
+Status 2026-12-07: the top bar is drawn from the desktop mode's document, `bar-macos` or `bar-omarchy` ([Modes.md](Modes.md)). Host tests pass. **Not yet seen on a screen**: it needs `make parallels` (macOS) or a native boot.
 
 ## Pipeline
 
@@ -54,7 +54,7 @@ bar: row { align: center; background: var(--bar-bg);
 
 ## Editing
 
-`ui` lists documents. `ui show bar` prints one, `ui set bar clock color #f7768e` changes one declaration, and `ui import GODEEPDATA:/my/bar.gdl` stores a file. `ui reset bar` brings the built-in back. Plain SQL works too, through `settings sql -w`. The desktop re-reads within about 1 s.
+`ui` lists documents. `ui show bar-macos` prints one, `ui set bar-macos clock color #f7768e` changes one declaration, and `ui import GODEEPDATA:/my/bar.gdl` stores a file. `ui reset bar-macos` brings the built-in back. Plain SQL works too, through `settings sql -w`. The desktop re-reads within about 1 s.
 
 Each read goes through the same checks as a file. A document that fails keeps the last good one on screen and logs why. A user's document is never overwritten by a newer image; the built-in one is.
 

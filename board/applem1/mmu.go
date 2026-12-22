@@ -5,7 +5,7 @@ package applem1
 import (
 	"runtime"
 	"runtime/godeep"
-	_ "unsafe"
+	"unsafe"
 
 	"godeep/kernel/pgtable"
 )
@@ -39,6 +39,8 @@ func tlbi_page_os(asid, va uint64)
 
 // agxTLBFlush broadcasts ARMv8.4-A outer-shareable TLB invalidations that the
 // Apple GPU's UAT listens to (Asahi: drm/asahi/mem.rs).
+// With godeep.el2 they are issued at EL2 with TGE=1, so they name the
+// EL2&0 regime, as on Asahi Linux (also at EL2); not yet tested with the GPU.
 func agxTLBFlush(asid uint8, addr, size uint64) {
 	if size == 0 {
 		return
@@ -56,21 +58,49 @@ func agxTLBFlush(asid uint8, addr, size uint64) {
 	}
 }
 
-const tableArena = 0x4000
+// granule is the page size: entry_arm64.s's boot tables have it too, and
+// the other cores take TCR from the boot core. The cores read ahead from
+// memory only with Apple's own 16 KB pages.
+const granule = pgtable.Granule16K
+
+const tableArena = 0xc000 // above the boot tables (early.go)
+
+// l3TableArena holds translation tables in .noptrbss when godeep.l3pages
+// expands the 4 GB Go heap into 16 KB L3 page descriptors (128 L3 tables =
+// 2 MiB, plus L1/L2 and boundary L3 tables; 256 tables = 4 MiB + 16 KB
+// alignment slack).
+const l3ArenaTables = 256
+
+var l3TableArena [(l3ArenaTables + 1) * (16 << 10)]byte
 
 //go:linkname hwinit0 runtime/godeep.Hwinit0
 func hwinit0() {
 	fp_enable()
 	godeep.Env = runtimeEnv
 	blog("\nhwinit0\n") // after the entry code's letters (bootlog.go)
-	earlyScreen()       // stage 1, and the fault screen from here on
+	if bootVHE == 1 {
+		blog("el2vhe: kernel at EL2, HCR_EL2.E2H=1 TGE=1 (godeep.el2)\n")
+	}
+	earlyScreen() // stage 1, and the fault screen from here on
 
 	ramStart, ramEnd := runtime.MemRegion()
 	textStart, textEnd := runtime.TextRegion()
-	textEnd = (textEnd + 0xfff) &^ 0xfff
+	textEnd = (textEnd + granule.Size() - 1) &^ (granule.Size() - 1)
 
-	pt = pgtable.Builder{Mem: &pm, ArenaNext: ramStart + tableArena, ArenaEnd: textStart &^ 0xfff, Limit: 1 << 41}
+	l3Pages := hasEarlyArg(earlyBootargs, "godeep.l3pages")
+	arenaNext := ramStart + tableArena
+	arenaEnd := textStart &^ (granule.Size() - 1)
+	if l3Pages {
+		base := uint64(uintptr(unsafe.Pointer(&l3TableArena[0])))
+		arenaNext = (base + granule.Size() - 1) &^ (granule.Size() - 1)
+		arenaEnd = (base + uint64(len(l3TableArena))) &^ (granule.Size() - 1)
+	}
+
+	pt = pgtable.Builder{Mem: &pm, Granule: granule, ArenaNext: arenaNext, ArenaEnd: arenaEnd, Limit: 1 << 41}
 	blog("tables: ")
+	if l3Pages {
+		blog("l3pages ")
+	}
 	check("nil guard", pt.Add(0, pgtable.NilGuard, pgtable.Unmapped)) // page 0 must fault (pgtable.NilGuard)
 	// firmware, m1n1, U-Boot. m1n1's spin table and the GPU's UAT regions
 	// are write-back, as m1n1 and Linux map them: a Normal-NC load of the
@@ -78,7 +108,11 @@ func hwinit0() {
 	// UAT handoff is the 12-01 GPU reset.
 	mapBelowRAM(ramStart)
 	check("text", pt.Add(ramStart, textEnd, pgtable.NormalExec))
-	check("RAM", pt.Add(textEnd, ramEnd, pgtable.Normal))
+	if l3Pages {
+		check("RAM", pt.AddPages(textEnd, ramEnd, pgtable.Normal))
+	} else {
+		check("RAM", pt.Add(textEnd, ramEnd, pgtable.Normal))
+	}
 	// Non-cacheable: the USB controllers' DMA isn't cache-coherent (the
 	// tree marks only PCIe dma-coherent), so the CPU must not cache what
 	// they read and write.
@@ -96,7 +130,7 @@ func hwinit0() {
 }
 
 // mapBelowRAM maps [DRAM_BASE, ramStart). The spin table and any GPU
-// write-back regions that sit there get 4 KB write-back pages; the rest
+// write-back regions that sit there get write-back pages; the rest
 // stays Normal non-cacheable.
 func mapBelowRAM(ramStart uint64) {
 	holes, n := earlyHoles()
@@ -118,8 +152,8 @@ func mapAboveExec(dramEnd uint64) (mappedWB bool) {
 		holes[n] = wbHole{earlyFBBase, earlyFBSize}
 		n++
 	}
-	fbLo := earlyFBBase &^ 0xfff
-	fbHi := (earlyFBBase + earlyFBSize + 0xfff) &^ 0xfff
+	fbLo := earlyFBBase &^ (holePage - 1)
+	fbHi := (earlyFBBase + earlyFBSize + holePage - 1) &^ (holePage - 1)
 	spans, ns := carveWB(above, dramEnd, holes[:n])
 	for i := 0; i < ns; i++ {
 		a := pgtable.NormalNC
@@ -170,8 +204,8 @@ func spinPages(ramStart uint64) (lo, hi uint64, ok bool) {
 	if earlySpinLo == 0 {
 		return 0, 0, false
 	}
-	lo = uint64(int64(earlySpinLo)+spinMPIDR) &^ 0xfff
-	hi = (uint64(int64(earlySpinHi)+spinRetval+8) + 0xfff) &^ 0xfff
+	lo = uint64(int64(earlySpinLo)+spinMPIDR) &^ (holePage - 1)
+	hi = (uint64(int64(earlySpinHi)+spinRetval+8) + holePage - 1) &^ (holePage - 1)
 	return lo, hi, lo >= DRAM_BASE && hi <= ramStart && hi-lo <= 1<<20
 }
 

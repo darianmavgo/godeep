@@ -78,6 +78,7 @@ func (f *Facts) FromADT(root *adt.Node) {
 	if ispNode != nil {
 		f.ISP.Segments = ParseSegments(ispNode, carveout)
 	}
+	f.AVE = parseAVE(root, carveout)
 	if g, ok := ParseGPUFromADT(root); ok {
 		f.GPU = g
 	}

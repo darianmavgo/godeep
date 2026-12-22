@@ -1,9 +1,10 @@
 // Package font draws anti-aliased TrueType text into godeep surfaces
-// (B, G, R, X bytes, gpu.Surface's layout). The built-in fonts are Go's
-// own (Go Mono; BSD licence, golang.org/x/image/font/gofont); MonoFrom
-// makes a face from a font file kept in godeep.db (a style's terminal
-// font), with Go Mono behind it. Rasterized by
-// golang.org/x/image/font/opentype: pure Go.
+// (B, G, R, X bytes, gpu.Surface's layout). The built-in font, godeep's one
+// face for terminals, the bar, menus and apps, is JetBrains Mono with the
+// Nerd Font icons (jetbrains/, SIL Open Font License), and Go Mono (BSD
+// licence) is behind it for any rune it lacks. MonoFrom makes a face from a
+// font file kept in godeep.db (a style's terminal font), with the built-in
+// one behind it. Rasterized by golang.org/x/image/font/opentype: pure Go.
 //
 // A Face caches each glyph's coverage mask the first time it's drawn, so
 // a terminal redrawing a screen of text only blends masks. Faces are safe
@@ -11,6 +12,7 @@
 package font
 
 import (
+	_ "embed"
 	"image"
 	"image/color"
 	"image/draw"
@@ -41,7 +43,7 @@ type Face struct {
 
 	mu       sync.Mutex
 	faces    [2]xfont.Face // opentype faces aren't safe for concurrent use
-	fallback *Face         // for runes faces lacks (Go Mono under a loaded font); nil: none
+	fallback *Face         // for runes faces lacks (the built-in font under a loaded one, Go Mono under that); nil: none
 	glyphs   map[glyphKey]*glyph
 }
 
@@ -59,9 +61,22 @@ type glyph struct {
 	missing bool // no font has r: this is the replacement character
 }
 
+// The default font's files (JetBrainsMono Nerd Font 3, ttf-jetbrains-mono-nerd).
+//
+//go:embed jetbrains/JetBrainsMonoNerdFont-Regular.ttf
+var jetRegular []byte
+
+//go:embed jetbrains/JetBrainsMonoNerdFont-Bold.ttf
+var jetBold []byte
+
+// DefaultTTF is the built-in font's files, for what sets text itself (Gio,
+// the bar). Read-only.
+func DefaultTTF() (regular, bold []byte) { return jetRegular, jetBold }
+
 var (
 	parseOnce      sync.Once
-	mono, monoBold *opentype.Font
+	mono, monoBold *opentype.Font // JetBrains Mono
+	goMono, goBold *opentype.Font // behind it
 	parseErr       error
 )
 
@@ -70,7 +85,7 @@ func parse() {
 		for _, f := range []struct {
 			dst **opentype.Font
 			ttf []byte
-		}{{&mono, gomono.TTF}, {&monoBold, gomonobold.TTF}} {
+		}{{&mono, jetRegular}, {&monoBold, jetBold}, {&goMono, gomono.TTF}, {&goBold, gomonobold.TTF}} {
 			if *f.dst, parseErr = opentype.Parse(f.ttf); parseErr != nil {
 				return
 			}
@@ -78,17 +93,22 @@ func parse() {
 	})
 }
 
-// Mono returns Go Mono (Regular and Bold) at size pixels: terminal text.
+// Mono returns the built-in font (Regular and Bold) at size pixels.
 func Mono(size float64) (*Face, error) {
 	parse()
 	if parseErr != nil {
 		return nil, parseErr
 	}
-	return newFace(size, mono, monoBold)
+	f, err := newFace(size, mono, monoBold)
+	if err != nil {
+		return nil, err
+	}
+	f.fallback, err = newFace(size, goMono, goBold)
+	return f, err
 }
 
 // MonoFrom returns a monospace face made from TrueType or OpenType files
-// (a terminal font kept in godeep.db) at size pixels, with Go Mono behind
+// (a terminal font kept in godeep.db) at size pixels, with Mono behind
 // it for any rune the font lacks. bold may be nil: Regular is used for both.
 func MonoFrom(regular, bold []byte, size float64) (*Face, error) {
 	reg, err := opentype.Parse(regular)
@@ -111,15 +131,9 @@ func MonoFrom(regular, bold []byte, size float64) (*Face, error) {
 	return f, nil
 }
 
-// UI returns the UI font at size pixels: title bars and labels. It is Go
-// Mono (Regular and Bold), so the whole desktop reads monospace.
-func UI(size float64) (*Face, error) {
-	parse()
-	if parseErr != nil {
-		return nil, parseErr
-	}
-	return newFace(size, mono, monoBold)
-}
+// UI returns the UI font at size pixels: title bars, menus and labels. It
+// is Mono, so the whole desktop is in one face.
+func UI(size float64) (*Face, error) { return Mono(size) }
 
 func newFace(size float64, regular, bold *opentype.Font) (*Face, error) {
 	f := &Face{glyphs: map[glyphKey]*glyph{}, Size: size}
@@ -151,7 +165,7 @@ func (f *Face) get(r rune, s Style) *glyph {
 	face := f.faces[s&1]
 	dr, mask, mp, adv, ok := face.Glyph(fixed.P(0, 0), r)
 	if !ok && f.fallback != nil {
-		// Not in this font: Go Mono's glyph (offsets are from the
+		// Not in this font: the fallback's glyph (offsets are from the
 		// baseline, so it sits on the same line).
 		f.mu.Unlock()
 		g := f.fallback.get(r, s) // under the fallback's own lock

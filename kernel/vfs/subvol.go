@@ -205,3 +205,12 @@ func (s *writableSubVolume) Rename(from, to string) error {
 	s.ensureDir()
 	return s.w.Rename(frel, trel)
 }
+
+// IsSub says whether v is a directory of another volume (SubVolume).
+func IsSub(v Volume) bool {
+	switch v.(type) {
+	case *subVolume, *writableSubVolume:
+		return true
+	}
+	return false
+}

@@ -129,7 +129,7 @@ func demoSpec(r Row) (cmd, desc, status string) {
 
 	// Camera (ISP)
 	case r.Category == "camera":
-		return "hw demo camera", "Reports FaceTime HD ISP coprocessor boot stage, IPC channels, and frame ring state", DemoPlanned
+		return "hw demo camera", "Shows a FaceTime HD frame on the display when isp0 returns one, and prints the ISP error when it does not", DemoPlanned
 
 	// Media codecs
 	case r.Category == "media":

@@ -3,6 +3,7 @@ package kboot
 import (
 	"encoding/binary"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -139,12 +140,43 @@ type SIOFacts struct {
 	Params   []SIOParam
 }
 
-// ISPFacts holds the ISP firmware segments and heap allocation.
-type ISPFacts struct {
+// AVEFacts holds the video encoder's firmware segments and the checksum of
+// each, taken before it ever runs: the firmware's data is only good for one
+// start, so a driver must know that it is as iBoot left it.
+type AVEFacts struct {
 	Segments []Segment
-	HeapPhys uint64
-	HeapIOVA uint64
-	HeapSize uint64
+	CRC32    []uint32
+	DART     []Tunable // for both of its DARTs
+}
+
+// parseAVE reads the encoder's nodes; the checksums are the caller's.
+func parseAVE(root *adt.Node, carveout *adt.Node) (f AVEFacts) {
+	if n := root.Find("/arm-io/ave0"); n != nil {
+		f.Segments = ParseSegments(n, carveout)
+	}
+	if n := root.Find("/arm-io/dart-ave0"); n != nil {
+		a, aerr := ParseACIOTunables(n, tunableSpec{adtName: "dart-tunables-instance-0", regSize: 0x4000, required: true})
+		b, berr := ParseACIOTunables(n, tunableSpec{adtName: "dart-tunables-instance-1", regSize: 0x4000, required: true})
+		if aerr == nil && berr == nil && slices.Equal(a, b) { // else which DART is which isn't known
+			f.DART = a
+		}
+	}
+	return f
+}
+
+// ISPFacts holds the ISP firmware segments and heap allocation.
+// RVBAR and ASCStatus are the coprocessor's reset vector and status,
+// read while its internal power domain is on and before that domain is
+// power-gated. The gate clears the vector; the kernel writes RVBAR back.
+type ISPFacts struct {
+	Segments   []Segment
+	HeapPhys   uint64
+	HeapIOVA   uint64
+	HeapSize   uint64
+	RVBAR      uint64
+	HaveRVBAR  bool // RVBAR was read; publish it even when the value is 0
+	ASCStatus  uint32
+	HaveStatus bool
 }
 
 // CarveoutRegion is one named entry from /chosen/carveout-memory-map or /vram.
@@ -364,6 +396,10 @@ func appendU32s(n *fdt.Node, prop string, vals ...uint32) {
 }
 
 func reserveASCSegments(root, devNode *fdt.Node, segs []Segment, remap bool, base, skip uint64) error {
+	return reserveSegments(root, devNode, "asc-firmware", segs, remap, base, skip)
+}
+
+func reserveSegments(root, devNode *fdt.Node, label string, segs []Segment, remap bool, base, skip uint64) error {
 	devPH := ensurePhandle(root, devNode)
 	for _, s := range segs {
 		if s.Phys == skip {
@@ -375,7 +411,7 @@ func reserveASCSegments(root, devNode *fdt.Node, segs []Segment, remap bool, bas
 		}
 		iova |= base
 		sz := alignUp(uint64(s.Size), page16K)
-		name := fmt.Sprintf("asc-firmware@%x", s.Phys)
+		name := fmt.Sprintf("%s@%x", label, s.Phys)
 		mn, err := getOrAddReservedMem(root, name, "apple,asc-mem", true, s.Phys, sz)
 		if err != nil {
 			return err
@@ -417,6 +453,43 @@ func setSIO(root *fdt.Node, f *Facts, note func(string, ...any)) error {
 	return nil
 }
 
+// setAVE hands the video encoder's firmware over: its segments at the bus
+// addresses iBoot linked them for, and their checksums, under the names
+// Linux's driver reads.
+func setAVE(root *fdt.Node, f *Facts, note func(string, ...any)) error {
+	n := byCompatible(root, "apple,t6000-ave")
+	if n == nil || len(f.AVE.Segments) == 0 {
+		return nil
+	}
+	if len(f.AVE.CRC32) != len(f.AVE.Segments) {
+		n.Props["status"] = str("disabled")
+		note("ave: %d checksums for %d firmware segments, disabled", len(f.AVE.CRC32), len(f.AVE.Segments))
+		return nil
+	}
+	// godeep maps what has this name write-back (kernel/fdt ScanEarly).
+	if err := reserveSegments(root, n, "ave-firmware", f.AVE.Segments, false, 0, 0); err != nil {
+		return err
+	}
+	ch := root.Find("/chosen")
+	if ch == nil {
+		return fmt.Errorf("kboot: no /chosen")
+	}
+	for i, s := range f.AVE.Segments {
+		ch.Props["aurora,ave-"+strings.ToLower(s.Name)+"-crc32"] = str(fmt.Sprintf("%08x", f.AVE.CRC32[i]))
+	}
+	if len(f.AVE.DART) > 0 {
+		refs, err := n.Refs("iommus", "#iommu-cells")
+		if err != nil {
+			return err
+		}
+		for _, r := range refs {
+			r.Node.Props["apple,tunable"] = encodeTunables(f.AVE.DART)
+		}
+	}
+	note("ave: %d fw segments, checksums %08x, %d DART tunables", len(f.AVE.Segments), f.AVE.CRC32, len(f.AVE.DART))
+	return nil
+}
+
 func setISP(root *fdt.Node, f *Facts, note func(string, ...any)) error {
 	n := alias(root, "isp")
 	if n == nil {
@@ -444,7 +517,15 @@ func setISP(root *fdt.Node, f *Facts, note func(string, ...any)) error {
 		return err
 	}
 	appendIOMMUAddr(mn, devPH, f.ISP.HeapIOVA, f.ISP.HeapSize)
-	note("isp: %d fw segments, heap %#x+%#x (iova %#x)", len(f.ISP.Segments), f.ISP.HeapPhys, f.ISP.HeapSize, f.ISP.HeapIOVA)
+	// apple,isp-rvbar is the vector captured before the power gate, including
+	// zero (iBoot's vector was 0). Absent means this GoBoot didn't read it.
+	if f.ISP.HaveRVBAR {
+		n.Props["apple,isp-rvbar"] = u64be(f.ISP.RVBAR)
+	}
+	if f.ISP.HaveStatus {
+		n.Props["apple,isp-asc-status"] = u32be(f.ISP.ASCStatus)
+	}
+	note("isp: %d fw segments, heap %#x+%#x (iova %#x), rvbar %#x (have %v) status %#x (have %v)", len(f.ISP.Segments), f.ISP.HeapPhys, f.ISP.HeapSize, f.ISP.HeapIOVA, f.ISP.RVBAR, f.ISP.HaveRVBAR, f.ISP.ASCStatus, f.ISP.HaveStatus)
 	return nil
 }
 

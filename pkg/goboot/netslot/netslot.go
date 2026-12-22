@@ -38,6 +38,81 @@ const InfoRel = "godeep/info.txt"
 // ActiveRel is the active-slot pointer on BOOTGODEEP1 (one line: "1" or "2").
 const ActiveRel = "godeep/active"
 
+// TryOnceRel is a one-shot boot descriptor on GODEEPDATA or BOOTGODEEP1.
+// GoBoot consumes (deletes) it before jumping to the candidate kernel so a
+// crash, hang, or completed selftest automatically falls back to the normal
+// active/stable GoDeep slot on the next reboot — enabling unattended native
+// testing without Omarchy.
+const TryOnceRel = "godeep/try_once"
+
+// TryImageRel is the default candidate kernel path on GODEEPDATA for try_once.
+const TryImageRel = "godeep/try/Image.gz"
+
+// TryOnce describes a one-shot candidate kernel boot for GoBoot.
+type TryOnce struct {
+	Part     string // partition label, GPT name, or PARTUUID (default: "GODEEPDATA")
+	Image    string // path on Part (default: TryImageRel)
+	BootArgs string // optional chosen.bootargs override (e.g. godeep.hwtest=...)
+}
+
+// FormatTryOnce serializes t into the line-oriented TryOnceRel format.
+func FormatTryOnce(t TryOnce) []byte {
+	part := strings.TrimSpace(t.Part)
+	if part == "" {
+		part = "GODEEPDATA"
+	}
+	img := strings.TrimPrefix(strings.TrimSpace(t.Image), "/")
+	if img == "" {
+		img = TryImageRel
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "part=%s\n", part)
+	fmt.Fprintf(&b, "image=%s\n", img)
+	if args := strings.TrimSpace(t.BootArgs); args != "" {
+		fmt.Fprintf(&b, "bootargs=%s\n", args)
+	}
+	return []byte(b.String())
+}
+
+// ParseTryOnce parses a TryOnceRel file. Returns ok=false if empty or invalid.
+func ParseTryOnce(b []byte) (TryOnce, bool) {
+	var t TryOnce
+	for _, raw := range strings.Split(string(b), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.ToLower(strings.TrimSpace(k))
+		v = strings.TrimSpace(v)
+		switch k {
+		case "part":
+			t.Part = v
+		case "slot":
+			if s, ok := Parse(v); ok {
+				t.Part = Label(s)
+				if t.Image == "" {
+					t.Image = ImageRel
+				}
+			}
+		case "image":
+			t.Image = strings.TrimPrefix(v, "/")
+		case "bootargs":
+			t.BootArgs = v
+		}
+	}
+	if t.Image == "" {
+		return TryOnce{}, false
+	}
+	if t.Part == "" {
+		t.Part = "GODEEPDATA"
+	}
+	return t, true
+}
+
 // SizeBytes is the intended size of BOOTGODEEP2, matching BOOTGODEEP1 (~500 MiB ESP).
 const SizeBytes = 500 * 1024 * 1024
 

@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"godeep/drivers/apple/ans"
-	"godeep/drivers/apple/audio"
+	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/dcp"
 	"godeep/drivers/apple/smc"
 )
@@ -16,7 +16,7 @@ func TestRTKitTrace(t *testing.T) {
 	if c := rtkitTrace(ans.Config{}).(ans.Config); !c.Trace {
 		t.Fatal("ans")
 	}
-	if c := rtkitTrace(audio.AOPConfig{}).(audio.AOPConfig); !c.Trace {
+	if c := rtkitTrace(aop.Config{}).(aop.Config); !c.Trace {
 		t.Fatal("aop")
 	}
 	if c := rtkitTrace(dcp.FDTConfig{}).(dcp.FDTConfig); !c.Trace {

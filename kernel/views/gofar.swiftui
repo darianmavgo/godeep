@@ -1,0 +1,12 @@
+VStack(alignment: .leading, spacing: 8) {
+    HStack {
+        Button("Back").disabled({{not .CanBack}}).id("back")
+        Button("Forward").disabled({{not .CanForward}}).id("forward")
+        Button("Reload").id("reload")
+        TextField("https://...", text: "").id("url")
+        Button("Go").id("go")
+        Button("DevTools").id("devtools")
+    }.id("toolbar")
+    Text({{.Title}}).font(.headline).id("title")
+    Text({{.Status}}).foregroundStyle(.secondary).id("status")
+}.padding().id("root")

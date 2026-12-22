@@ -183,6 +183,9 @@ func (h *Host) Scan(ctx context.Context, d time.Duration) ([]*Adv, error) {
 // ScanStream scans actively for d and calls onUpdate whenever devices
 // advertise or respond to inquiry, returning the final list strongest first.
 func (h *Host) ScanStream(ctx context.Context, d time.Duration, onUpdate func([]*Adv)) ([]*Adv, error) {
+	if h.isOff() {
+		return nil, ErrOff
+	}
 	h.mu.Lock()
 	h.scanning++
 	first := h.scanning == 1

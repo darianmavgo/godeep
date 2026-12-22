@@ -21,7 +21,6 @@ const (
 	WLC_SET_INFRA             uint32 = 20
 	WLC_SET_AUTH              uint32 = 22
 	WLC_SET_SSID              uint32 = 26
-	WLC_SCAN                  uint32 = 50
 	WLC_DISASSOC              uint32 = 52
 	WLC_SET_PM                uint32 = 86
 	WLC_SET_WSEC              uint32 = 134
@@ -57,11 +56,13 @@ var _ netdev.NIC = (*Device)(nil)
 
 // BSS describes one Wi-Fi access point discovered by Scan.
 type BSS struct {
-	SSID    string
-	BSSID   [6]byte
-	Channel uint8
-	RSSI    int8
-	WPA2    bool
+	SSID     string
+	BSSID    [6]byte
+	Channel  uint8
+	Band     uint8 // 2, 5 or 6 GHz; 0 if not known
+	RSSI     int8
+	WPA2     bool // Security.Passphrase
+	Security Security
 }
 
 // DerivePMK derives the 32-byte WPA2-PSK Pairwise Master Key using
@@ -244,32 +245,6 @@ func (w *Device) ReadMAC(ctx context.Context) ([6]byte, error) {
 	return mac, nil
 }
 
-// Scan issues WLC_SCAN and decodes compact BSS records returned by firmware:
-// each record is 42 bytes: [0:6] BSSID, [6] channel, [7] rssi (int8),
-// [8] flags (bit 0 = WPA2), [9] ssidLen, [10:42] ssid.
-func (w *Device) Scan(ctx context.Context) ([]BSS, error) {
-	raw, err := w.Ioctl(ctx, WLC_SCAN, nil, 1024)
-	if err != nil {
-		return nil, err
-	}
-	var out []BSS
-	for off := 0; off+42 <= len(raw); off += 42 {
-		rec := raw[off : off+42]
-		slen := int(rec[9])
-		if slen > 32 {
-			slen = 32
-		}
-		var bss BSS
-		copy(bss.BSSID[:], rec[0:6])
-		bss.Channel = rec[6]
-		bss.RSSI = int8(rec[7])
-		bss.WPA2 = rec[8]&1 != 0
-		bss.SSID = string(rec[10 : 10+slen])
-		out = append(out, bss)
-	}
-	return out, nil
-}
-
 // setVarInt writes a little-endian int iovar (WLC_SET_VAR). On bsscfg 0
 // this is also what Linux's brcmf_fil_bsscfg_int_set sends.
 func (w *Device) setVarInt(ctx context.Context, name string, v uint32) error {
@@ -320,7 +295,52 @@ func (w *Device) prepareStation(ctx context.Context) error {
 // The link stays down until those events say the join finished.
 // A call from the shell or wifi auto starts the rejoin budget over.
 func (w *Device) Connect(ctx context.Context, ssid, passphrase string) error {
+	if err := w.leaveFirst(ctx); err != nil {
+		return err
+	}
 	return w.join(ctx, ssid, passphrase, true)
+}
+
+// How long the firmware may go on about a link that was left: until it says
+// nothing for leaveQuiet, at most leaveMost.
+const (
+	leaveQuiet = 200 * time.Millisecond
+	leaveMost  = time.Second
+)
+
+// leaveFirst ends the link or join there is and waits for its last events.
+// Otherwise its "link down" arrives after the new join was sent and reads
+// as that network's refusal (native boot 2026-12-17).
+func (w *Device) leaveFirst(ctx context.Context) error {
+	w.mu.Lock()
+	busy := !w.off && (w.linkUp || w.assocOK || w.joinSSID != "")
+	w.mu.Unlock()
+	if !busy {
+		return nil
+	}
+	if err := w.GiveUp(ctx); err != nil {
+		return err
+	}
+	start := time.Now()
+	last, at := uint64(0), start
+	t := time.NewTicker(10 * time.Millisecond)
+	defer t.Stop()
+	for {
+		w.mu.Lock()
+		n := w.linkEvents
+		w.mu.Unlock()
+		if n != last {
+			last, at = n, time.Now()
+		}
+		if time.Since(at) >= leaveQuiet || time.Since(start) >= leaveMost {
+			return nil
+		}
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // join sends one join. fresh is a new request. serve's retry passes
@@ -330,6 +350,12 @@ func (w *Device) Connect(ctx context.Context, ssid, passphrase string) error {
 func (w *Device) join(ctx context.Context, ssid, passphrase string, fresh bool) error {
 	if len(ssid) == 0 || len(ssid) > 32 {
 		return fmt.Errorf("brcmfmac: invalid SSID length %d", len(ssid))
+	}
+	w.mu.Lock()
+	off := w.off
+	w.mu.Unlock()
+	if off {
+		return ErrOff
 	}
 	if passphrase != "" {
 		if err := w.armWPA2(ctx); err != nil {
@@ -372,6 +398,9 @@ func (w *Device) noteJoin(ssid, passphrase string, fresh bool) string {
 	w.eapOK = false
 	if fresh {
 		w.rejoins = 0
+		w.joinFail = ""
+		w.joinAt = time.Now()
+		w.left = false
 	}
 	w.pendingRejoin = false
 	mac := net.HardwareAddr(w.mac[:])
@@ -425,6 +454,60 @@ func (w *Device) forgetJoin() {
 	w.mu.Unlock()
 }
 
+// joinPatience is how long a join may take before it counts as failed.
+const joinPatience = 20 * time.Second
+
+// ErrOff is what Scan and Connect say while the radio is turned off.
+var ErrOff = errors.New("Wi-Fi is turned off")
+
+// SetPower turns the radio off (after leaving the network) or on again.
+// The firmware keeps running either way.
+func (w *Device) SetPower(ctx context.Context, on bool) error {
+	w.mu.Lock()
+	same := w.off == !on
+	if !on {
+		w.off = true // nothing joins or scans from here on
+	}
+	w.mu.Unlock()
+	if same {
+		return nil
+	}
+	if !on {
+		err := w.GiveUp(ctx)
+		if _, e := w.Ioctl(ctx, WLC_DOWN, nil, 0); e != nil {
+			err = e
+		}
+		w.mu.Lock()
+		w.state = "turned off"
+		w.mu.Unlock()
+		return err
+	}
+	if err := w.prepareStation(ctx); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	w.off = false
+	w.state = "not associated"
+	w.mu.Unlock()
+	return nil
+}
+
+// Joins counts the joins that worked (netdev.Joiner).
+func (w *Device) Joins() uint64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.joins
+}
+
+// GiveUp ends a join that didn't work, so the driver stops trying it.
+func (w *Device) GiveUp(ctx context.Context) error {
+	err := w.Disconnect(ctx)
+	w.mu.Lock()
+	w.left = false
+	w.mu.Unlock()
+	return err
+}
+
 // Disconnect leaves the current Wi-Fi network.
 func (w *Device) Disconnect(ctx context.Context) error {
 	_, err := w.Ioctl(ctx, WLC_DISASSOC, nil, 0)
@@ -436,6 +519,8 @@ func (w *Device) Disconnect(ctx context.Context) error {
 	w.ssid = ""
 	w.joinSSID = ""
 	w.joinPass = ""
+	w.joinFail = ""
+	w.left = true
 	w.pendingRejoin = false
 	w.state = "disconnected"
 	w.mu.Unlock()
@@ -507,6 +592,10 @@ type WiFiSnap struct {
 	Associated bool
 	SSID       string
 	State      string
+	Off        bool   // turned off by the person
+	Left       bool   // the person left the network: nothing should join by itself
+	Joining    bool   // a join is under way
+	Failed     string // why the last join didn't work, for people
 }
 
 // Snapshot copies the link under the device lock.
@@ -515,7 +604,8 @@ func (w *Device) Snapshot() WiFiSnap {
 	defer w.mu.Unlock()
 	return WiFiSnap{
 		Booted: w.booted, LinkUp: w.linkUp, Associated: w.associated,
-		SSID: w.ssid, State: w.state,
+		SSID: w.ssid, State: w.state, Off: w.off, Left: w.left, Failed: w.joinFail,
+		Joining: w.joinSSID != "" && !w.associated && w.joinFail == "" && time.Since(w.joinAt) < joinPatience,
 	}
 }
 

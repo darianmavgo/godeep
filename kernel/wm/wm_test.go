@@ -88,3 +88,21 @@ func TestInputKeepsMotionWhenTheQueueIsFull(t *testing.T) {
 		t.Fatalf("pending motion %d,%d", dx, dy)
 	}
 }
+
+func TestPointerTuning(t *testing.T) {
+	for _, c := range []struct{ speed, dx, want int }{{0, 5, 5}, {100, 5, 5}, {50, 1, 1}, {50, -1, -1}, {50, 10, 5}, {200, 3, 6}, {50, 0, 0}} {
+		if got, _ := (PointerTuning{Speed: c.speed}).move(c.dx, 0); got != c.want {
+			t.Errorf("%d%% of %d is %d, want %d", c.speed, c.dx, got, c.want)
+		}
+	}
+	m := &Manager{}
+	m.SetPointer(PointerTuning{Scroll: 50, Natural: true})
+	sum := int32(0)
+	for range 5 {
+		_, dy := m.scroll(0, 1)
+		sum += dy
+	}
+	if sum != -2 {
+		t.Errorf("5 clicks at half speed scroll %d, want -2", sum)
+	}
+}

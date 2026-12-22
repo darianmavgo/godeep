@@ -58,6 +58,7 @@ type Env struct {
 	TTY           *tty.TTY
 	Boot          time.Time
 	BootSlot      string // running boot ring slot ("a" or "b", "" if legacy)
+	Commit        string // short git commit hash linked via -X godeep/kernel.Commit=...
 	Dev           *dev.Manager
 	DeviceTree    *fdt.Node      // parsed boot device tree (adt / devtree); nil: none
 	IRQ           *irq.Bridge    // nil on boards without interrupts (hosted)
@@ -180,6 +181,9 @@ func init() {
 		"mem":       {"memory and scheduler stats", mem},
 		"selftest":  {"selftest [NAME]: run the in-guest test suite (cores, spawn, kill, ram, devices)", selftestCmd},
 		"halt":      {"power off (stops every process and driver first)", halt},
+		"quit":      {"shut down cleanly (same as halt)", halt},
+		"/quit":     {"shut down cleanly (same as halt)", halt},
+		"/exit":     {"shut down cleanly (same as halt)", halt},
 		"reboot":    {"reset the machine (needs a reboot device, e.g. a watchdog)", reboot},
 		"kexec":     {"kexec PATH: stop everything (like halt), then boot that godeep Image instead of powering off", kexecCmd},
 		"exit":      {"exit this shell (init starts a new one)", nil},
@@ -199,9 +203,9 @@ func init() {
 		"bluetooth": {"bluetooth ...: the same as bt", btCmd},
 		"target":    {"target [-a HOST:PORT] sh CMD | logs | shot FILE | put FILE FILE | push [IMAGE] [-reboot] | reboot: drive another godeep over QUIC (TARGET, else TAILSCALE_PEER, else the USB-C address)", targetCmd},
 		"goshare":   {"goshare [status | peers | scan | send PEER FILE... | pending | accept ID | trust ID | decline ID | trusted | untrust ID | inbox [PATH] | name [NAME] | tailscale-trust [on|off]]: AirDrop-style file sharing over GoOutside (LAN + Tailscale)", goshareCmd},
-		"wifi":      {"wifi [check | scan | join SSID [PASSPHRASE] | leave | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]: BCM4387 status, the native PCIe check, scan, WPA2-PSK join, join a saved network, save the host's networks (godeep-hosted on Linux), or import another godeep.db's", wifiCmd},
+		"wifi":      {"wifi [check | scan | join SSID [PASSPHRASE] | leave | on | off | forget SSID | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]: BCM4387 status, the native PCIe check, scan, WPA2-PSK join, join a saved network, save the host's networks (godeep-hosted on Linux), or import another godeep.db's", wifiCmd},
 		"pprof":     {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},
-		"kbd":       {"kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)", kbd},
+		"kbd":       {"kbd [LAYOUT... | repeat DELAY RATE | repeat off | caps KEY]: every keyboard's layouts, key repeat, and what Caps Lock is", kbd},
 		"dmesg":     {"dmesg [-f] [-n N] [WORD]: the kernel log, or its lines containing WORD, the first N (-f: follow it until ^C)", dmesg},
 		"host":      {"host NAME: look a name up (DNS)", hostCmd},
 		"get":       {"get http[s]://HOST/PATH: fetch a URL, print the body", getCmd},
@@ -212,7 +216,7 @@ func init() {
 		"cp":        {"cp FROM TO: copy a file (e.g. cp /Volumes/GODEEPDATA/a.txt /ram/a.txt)", cp},
 		"mv":        {"mv FROM TO: rename in a writable volume", mv},
 		"rm":        {"rm PATH...: remove files or empty directories (writable volume)", rm},
-		"mkdir":     {"mkdir PATH...: make directories (writable volume)", mkdir},
+		"mkdir":     {"mkdir [-pv] PATH...: make directories (writable volume)", mkdir},
 		"write":     {"write PATH TEXT...: write a line to a file (writable volume)", write},
 	} {
 		builtins[name] = b
@@ -236,11 +240,12 @@ func Main(env Env) proc.Main {
 			report(env.errOut(), firstWord(line), err)
 			return err
 		}
-		fmt.Fprintln(t, "type 'help' for commands; Tab completes")
+		fmt.Fprintln(t, "type 'help' for commands, '/quit' to shut down; Tab completes")
 		if t != nil {
 			old := t.SetCompleter(completer{env})
 			defer t.SetCompleter(old)
 		}
+		var lastInterrupt time.Time
 		for {
 			for _, j := range env.Sh.prune() {
 				fmt.Fprintf(t, "%%%d done\t%s\n", j.id, j.line)
@@ -248,8 +253,18 @@ func Main(env Env) proc.Main {
 			fmt.Fprint(t, prompt)
 			line, err := t.ReadLine(ctx)
 			if errors.Is(err, tty.ErrInterrupt) {
+				if env.Halt != nil && !env.NoPower {
+					now := time.Now()
+					if !lastInterrupt.IsZero() && now.Sub(lastInterrupt) <= 2*time.Second {
+						fmt.Fprintln(t, "\nshutting down...")
+						return halt(ctx, env, p, nil)
+					}
+					lastInterrupt = now
+					fmt.Fprintln(t, "\n(press ^C again or type /quit to shut down)")
+				}
 				continue
 			}
+			lastInterrupt = time.Time{}
 			if errors.Is(err, io.EOF) { // ^D at an empty prompt: log out, like any shell
 				fmt.Fprintln(t, "logout")
 				return nil
@@ -283,7 +298,7 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "goshare", "tailscale", "build", "git", "host", "get", "curl", "claude", "focus", "keybind", "ping", "nc", "ssh", "play", "player", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "secrets", "source", "scripts", "checkup", "doc", "jobs", "wait", "fg", "true", "false", "test"} {
+	for _, n := range []string{"help", "which", "type", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "goshare", "tailscale", "build", "git", "host", "get", "curl", "claude", "focus", "keybind", "ping", "nc", "ssh", "play", "player", "view", "browse", "evtest", "exit", "/quit", "quit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "secrets", "wasm", "source", "scripts", "checkup", "doc", "jobs", "wait", "fg", "true", "false", "test"} {
 		b, ok := builtins[n]
 		if !ok {
 			continue

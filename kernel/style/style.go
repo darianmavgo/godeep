@@ -102,14 +102,14 @@ var Schema = map[string]map[string]Prop{
 		"alert":        colorP("tray text that needs attention, such as Wi-Fi down or a low battery"),
 	},
 	"terminal": {
-		"font-family":          {Kind: String, Doc: "terminal font (recorded; godeep has Go Mono only)"},
+		"font-family":          {Kind: String, Doc: "terminal font (its files are in godeep.db; without them JetBrains Mono, built in)"},
 		"font-size":            lengthP("terminal font size"),
 		"padding":              lengthP("space around the text"),
 		"color":                colorP("default text"),
 		"background":           colorP("default background"),
 		"cursor-color":         colorP("the block cursor"),
-		"selection-color":      colorP("selected text (recorded; the desktop's terminals draw selection inverted)"),
-		"selection-background": colorP("selection background (recorded, as selection-color)"),
+		"selection-color":      colorP("selected text"),
+		"selection-background": colorP("selection background"),
 	},
 }
 

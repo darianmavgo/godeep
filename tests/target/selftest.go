@@ -23,11 +23,20 @@ var (
 // with "[ 12.345]" prefixes). ok is false when there's no report.
 func ParseSelftest(text string) (results []Result, ok bool) {
 	lines := strings.Split(strings.ReplaceAll(text, "\r", ""), "\n")
-	start := -1
-	for i, l := range lines { // the last report: its first line after a non-report line
+	// The last report starts at the first report line after the previous
+	// report's end (its "ok"/"FAIL godeep" line). Other lines may come in
+	// between: the kernel log is shared, so a driver or ntpd can log in the
+	// middle of a report.
+	start, ended := -1, true
+	for i, l := range lines {
 		l = reStamp.ReplaceAllString(l, "")
-		if (strings.HasPrefix(l, "=== RUN") || reResult.MatchString(l)) && (i == 0 || !isReport(reStamp.ReplaceAllString(lines[i-1], ""))) {
-			start = i
+		switch {
+		case strings.HasPrefix(l, "=== RUN") || reResult.MatchString(l):
+			if ended {
+				start, ended = i, false
+			}
+		case isEnd(l):
+			ended = true
 		}
 	}
 	if start < 0 {
@@ -48,13 +57,13 @@ func ParseSelftest(text string) (results []Result, ok bool) {
 			cur.Reason += strings.TrimSpace(l)
 		case strings.HasPrefix(l, "=== RUN"):
 			cur = nil
-		case l == "PASS" || l == "FAIL" || strings.HasPrefix(l, "ok\tgodeep") || strings.HasPrefix(l, "FAIL\tgodeep"):
+		case isEnd(l):
 			return results, true
 		}
 	}
 	return results, len(results) > 0
 }
 
-func isReport(l string) bool {
-	return strings.HasPrefix(l, "=== RUN") || reResult.MatchString(l) || strings.HasPrefix(l, "    ")
+func isEnd(l string) bool {
+	return l == "PASS" || l == "FAIL" || strings.HasPrefix(l, "ok\tgodeep") || strings.HasPrefix(l, "FAIL\tgodeep")
 }

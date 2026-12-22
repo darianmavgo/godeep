@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"godeep/kernel/wm"
+	"godeep/net/bluetooth"
 )
 
 func TestFormatTray(t *testing.T) {
@@ -18,7 +19,7 @@ func TestFormatTray(t *testing.T) {
 		GCCycles:   3, GCCyclesOK: true,
 		Cores: []int{100, 0},
 		WiFi:  &wifiFacts{Booted: true, State: "link down"},
-		BT:    &btFacts{State: "ready", Conns: []btConnFact{{Name: "Mouse", Battery: 80}}, Bonds: []string{"Mouse"}},
+		BT:    &btFacts{State: "ready", Conns: []btConnFact{{Name: "Mouse", Battery: 80}}, Devs: []bluetooth.DeviceSnap{{Addr: "01", Name: "Mouse", Connected: true, Battery: 80}}},
 		Bat:   &batFacts{Percent: 10, OK: true},
 	})
 	want := []struct {
@@ -43,10 +44,10 @@ func TestFormatTray(t *testing.T) {
 		t.Fatalf("memory %v", st.Detail[wm.PillMemory])
 	}
 	wifi := st.Detail[wm.PillWiFi]
-	if wifi[len(wifi)-1] != "Leave" {
+	if wifi[len(wifi)-1] != "Wi-Fi Settings…" {
 		t.Fatalf("wifi lines %v", wifi)
 	}
-	if st.Detail[wm.PillBluetooth][0] != "Mouse\t80%" || st.Detail[wm.PillBluetooth][1] != "bonded\tMouse" {
+	if st.Detail[wm.PillBluetooth][0] != "▸ Mouse\t80%, connected" {
 		t.Fatalf("bt %v", st.Detail[wm.PillBluetooth])
 	}
 	cpu := st.Detail[wm.PillCPU]

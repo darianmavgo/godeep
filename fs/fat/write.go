@@ -597,6 +597,7 @@ func (f *FS) WriteFile(name string, data []byte) (err error) {
 	if err != nil {
 		return err
 	}
+	f.forget(n)
 	if err := f.truncate(n, 0); err != nil {
 		return err
 	}
@@ -660,18 +661,25 @@ func (f *FS) WriteAt(name string, p []byte, off int64) (int, error) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	n, err := f.file("write", name, false)
+	n, err := f.find(name)
 	if err != nil {
-		return 0, err
+		return 0, &fs.PathError{Op: "write", Path: name, Err: err}
 	}
-	return f.writeData(n, p, off)
+	if n.isDir() {
+		return 0, &fs.PathError{Op: "write", Path: name, Err: errors.New("is a directory")}
+	}
+	k, err := f.writeData(n, p, off)
+	if err != nil {
+		f.forget(n) // half done, perhaps: the disk says what is there
+	}
+	return k, err
 }
 
 // ReadAt reads a file's current contents.
 func (f *FS) ReadAt(name string, p []byte, off int64) (int, error) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	_, n, err := f.lookup(name)
+	n, err := f.find(name)
 	if err != nil {
 		return 0, &fs.PathError{Op: "read", Path: name, Err: err}
 	}
@@ -727,6 +735,7 @@ func (f *FS) Truncate(name string, size int64) (err error) {
 	if err != nil {
 		return err
 	}
+	f.forget(n)
 	return f.truncate(n, size)
 }
 
@@ -782,6 +791,7 @@ func (f *FS) Remove(name string) (err error) {
 			return &fs.PathError{Op: "remove", Path: name, Err: errors.New("directory not empty")}
 		}
 	}
+	f.forget(n)
 	if err := f.delEntry(n); err != nil {
 		return err
 	}
@@ -802,6 +812,7 @@ func (f *FS) Rename(from, to string) (err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	defer f.synced(&err)
+	f.forgetAll()
 	oldParent, n, err := f.lookup(from)
 	if err != nil {
 		return &fs.PathError{Op: "rename", Path: from, Err: err}

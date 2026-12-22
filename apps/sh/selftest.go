@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"runtime"
 	"strings"
 	"time"
 
+	"godeep/drivers/apple/ave"
 	"godeep/kernel/dev"
 	"godeep/kernel/gpu"
 	"godeep/kernel/klog"
@@ -43,7 +45,7 @@ func (p passed) Error() string { return p.note }
 // (make check-native) read the report as go test subtests.
 type guestTest struct {
 	name  string
-	where string // any, parallels, mac
+	where string // any, parallels, mac; asked: on the Mac, and only by name
 	fn    func(ctx context.Context, env Env) error
 }
 
@@ -71,12 +73,41 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestDevices", "any", testDevices},
 		{"TestNet", "any", testNet},
 		{"TestDisplay", "any", testDisplay},
+		{"TestWiFi", "mac", testWiFi},
+		{"TestBluetooth", "mac", testBluetooth},
+		{"TestDesktop", "any", testDesktop},
+		{"TestSettings", "mac", testSettings},
 		{"TestSMP", "any", testSMP},
 		{"TestSMPStress", "any", testSMPStress},
 		{"TestRTKit", "mac", testRTKit},
+		{"TestAIC", "mac", deviceTest("godeep,wfe-idle")},
+		{"TestAOP", "mac", deviceTest("apple,t6000-aop")},
+		{"TestMic", "mac", deviceTest("apple,aop-audio")},
+		{"TestSound", "mac", testSound},
+		{"TestHeadphones", "mac", deviceTest("apple,j316-macaudio")},
+		{"TestCPUFreq", "mac", deviceTest("godeep,cpufreq")},
+		{"TestMemBW", "any", testMemBW},
+		{"TestPMP", "mac", deviceTest("apple,t6000-pmp-v2")},
+		{"TestProRes", "mac", deviceTest("apple,t6000-prores")},
+		{"TestAVD", "mac", deviceTest("apple,t6000-avd")},
+		{"TestAVE", "mac", deviceTest("apple,t6000-ave")},
+		{"TestJPEG", "mac", deviceTests("apple,t6000-jpeg", 2)},
+		{"TestScaler", "mac", deviceTest("apple,t6000-scaler")},
+		{"TestVideo", "mac", testVideo},
+		{"TestDCP", "mac", deviceTest("apple,t6000-dcp")},
+		{"TestHDMI", "mac", deviceTest("godeep,dcpext-hdmi")},
+		{"TestHDMISound", "mac", testHDMISound},
+		{"TestCamera", "mac", deviceTest("apple,t6000-isp")},
+		{"TestRecord", "mac", testRecord},
+		{"TestEncoderWords", "asked", testEncoderWords},
+		{"TestEncoderTune", "asked", testEncoderTune},
+		{"TestUSBHeadset", "mac", testUSBHeadset},
+		{"TestUSBLink", "mac", testUSBLink},
 		{"TestAGX", "mac", testAGX},
+		{"TestFiles", "any", testFiles},
 		{"TestSQLite", "any", testSQLite},
 		{"TestGoBuild", "any", testGoBuild},
+		{"TestAgy", "asked", testAgy},
 	}
 	here := guestTarget(env)
 	if len(args) == 1 && args[0] == "-list" {
@@ -90,7 +121,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 	}
 	var run []guestTest
 	for _, t := range tests {
-		if len(args) == 0 || containsAny(t.name, args) {
+		if len(args) == 0 && t.where != "asked" || len(args) > 0 && containsAny(t.name, args) {
 			run = append(run, t)
 		}
 	}
@@ -110,7 +141,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		fmt.Fprintf(out, "=== RUN   %s\n", t.name)
 		t0 := time.Now()
 		var err error
-		if t.where != "any" && t.where != here {
+		if t.where != "any" && t.where != here && !(t.where == "asked" && here == "mac") {
 			err = skipf("for %s only (this is %s)", t.where, here)
 		} else {
 			err = t.fn(ctx, env)
@@ -400,6 +431,148 @@ func testRTKit(_ context.Context, env Env) error {
 		return errors.New(strings.Join(bad, "\n    "))
 	}
 	return nil
+}
+
+// deviceTest runs the SelfTest of the device with this compatible. A device
+// that is still starting gets a while; one that isn't there or failed is a
+// failure, not a skip.
+func deviceTest(compatible string) func(context.Context, Env) error {
+	return func(ctx context.Context, env Env) error {
+		if env.Dev == nil {
+			return skipf("no device manager")
+		}
+		ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+		defer cancel()
+		for {
+			state := "not in the device list"
+			for _, s := range env.Dev.List() {
+				if s.Compatible != compatible {
+					continue
+				}
+				if t, ok := s.Service.(dev.SelfTester); ok && s.State == dev.Ready {
+					note, err := t.SelfTest(ctx)
+					if err != nil && note != "" && !strings.Contains(err.Error(), note) {
+						return fmt.Errorf("%w\n%s", err, note)
+					}
+					if err != nil {
+						return err
+					}
+					return passed{note}
+				}
+				state = fmt.Sprintf("%v", s.State)
+				if s.Err != nil {
+					state += ": " + s.Err.Error()
+				}
+			}
+			select {
+			case <-time.After(200 * time.Millisecond):
+			case <-ctx.Done():
+				return fmt.Errorf("%s: %s", compatible, state)
+			}
+		}
+	}
+}
+
+// testEncoderWords looks for an unknown setting of the H.264 encoder
+// (drivers/apple/ave TestWords). It takes minutes.
+func testEncoderWords(ctx context.Context, env Env) error {
+	enc, ok := find[interface {
+		TestWords(context.Context) (string, error)
+	}](env)
+	if !ok {
+		return errors.New("no encoder")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	note, err := enc.TestWords(ctx)
+	if err != nil {
+		return fmt.Errorf("%w\n%s", err, note)
+	}
+	return passed{note}
+}
+
+// testEncoderTune encodes /Volumes/GODEEPDATA/godeep/tune.nv12 (1080p
+// pictures, one after the other) with the settings drivers/apple/ave's Tune
+// tries, into /Volumes/GODEEPDATA/godeep/tune/NAME.h264, for ffmpeg to
+// measure on another system.
+func testEncoderTune(ctx context.Context, env Env) error {
+	enc, ok := find[interface {
+		Tune(context.Context, []*ave.Picture, func(string, []byte) error) (string, error)
+	}](env)
+	if !ok {
+		return errors.New("no encoder")
+	}
+	const w, h, dir = 1920, 1080, "/Volumes/GODEEPDATA/godeep/tune"
+	vol, rel, err := openPath(ctx, env, dir+".nv12")
+	if err != nil {
+		return err
+	}
+	raw, err := fs.ReadFile(vol, rel)
+	if err != nil {
+		return err
+	}
+	var pics []*ave.Picture
+	for size := w * h * 3 / 2; len(raw) >= size; raw = raw[size:] {
+		pics = append(pics, &ave.Picture{Y: raw[:w*h], CbCr: raw[w*h : size], YStride: w, CStride: w})
+	}
+	out, rel, err := writable(ctx, env, dir)
+	if err != nil {
+		return err
+	}
+	_ = out.Mkdir(rel) // there already: fine
+	note, err := enc.Tune(ctx, pics, func(name string, b []byte) error {
+		f, err := out.Create(rel + "/" + name + ".h264")
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(b)
+		return errors.Join(err, f.Close())
+	})
+	if err != nil {
+		return err
+	}
+	return passed{fmt.Sprintf("%d pictures\n%s", len(pics), note)}
+}
+
+// deviceTests is deviceTest for n devices of one kind: each must pass.
+func deviceTests(compatible string, n int) func(context.Context, Env) error {
+	return func(ctx context.Context, env Env) error {
+		if env.Dev == nil {
+			return skipf("no device manager")
+		}
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		notes, tested := "", map[string]bool{}
+		for {
+			state := ""
+			for _, s := range env.Dev.List() {
+				if s.Compatible != compatible || tested[s.Name] {
+					continue
+				}
+				t, ok := s.Service.(dev.SelfTester)
+				if !ok || s.State != dev.Ready {
+					state += fmt.Sprintf(" %s %v", s.Name, s.State)
+					if s.Err != nil {
+						state += " (" + s.Err.Error() + ")"
+					}
+					continue
+				}
+				note, err := t.SelfTest(ctx)
+				notes += s.Name + ": " + note + "\n"
+				if err != nil {
+					return fmt.Errorf("%s: %w\n%s", s.Name, err, notes)
+				}
+				if tested[s.Name] = true; len(tested) == n {
+					return passed{strings.TrimSpace(notes)}
+				}
+			}
+			select {
+			case <-time.After(200 * time.Millisecond):
+			case <-ctx.Done():
+				return fmt.Errorf("%s: %d of %d passed;%s\n%s", compatible, len(tested), n, state, notes)
+			}
+		}
+	}
 }
 
 // testAGX runs real compute shaders (nop + seq32) on gpu0 and verifies every

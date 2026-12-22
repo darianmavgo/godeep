@@ -1,0 +1,332 @@
+package css
+
+import (
+	"strings"
+
+	"godeep/pkg/web/dom"
+)
+
+// Match reports whether sel matches element n.
+func Match(sel Selector, n *dom.Node) bool {
+	return MatchScope(sel, n, nil)
+}
+
+// MatchScope reports whether sel matches element n with :scope bound to scope
+// (when scope is an element; otherwise :scope matches :root).
+func MatchScope(sel Selector, n, scope *dom.Node) bool {
+	return len(sel.Parts) > 0 && matchFrom(sel, len(sel.Parts)-1, n, scope)
+}
+
+// MatchAny reports whether any selector in the list matches n.
+func MatchAny(list []Selector, n *dom.Node) bool {
+	return MatchAnyScope(list, n, nil)
+}
+
+// MatchAnyScope reports whether any selector in the list matches n with :scope bound to scope.
+func MatchAnyScope(list []Selector, n, scope *dom.Node) bool {
+	for _, s := range list {
+		if MatchScope(s, n, scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchFrom matches Parts[:i+1] with Parts[i] on n, backtracking over the
+// ancestors and siblings a loose combinator can reach.
+func matchFrom(sel Selector, i int, n, scope *dom.Node) bool {
+	if !matchCompound(sel.Parts[i], n, scope) {
+		return false
+	}
+	if i == 0 {
+		return true
+	}
+	switch sel.Combs[i-1] {
+	case '>':
+		return matchFrom(sel, i-1, n.Parent, scope)
+	case '+':
+		return matchFrom(sel, i-1, prevElement(n), scope)
+	case '~':
+		for p := prevElement(n); p != nil; p = prevElement(p) {
+			if matchFrom(sel, i-1, p, scope) {
+				return true
+			}
+		}
+	default:
+		for p := n.Parent; p != nil; p = p.Parent {
+			if matchFrom(sel, i-1, p, scope) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func prevElement(n *dom.Node) *dom.Node {
+	if n == nil || n.Parent == nil {
+		return nil
+	}
+	var prev *dom.Node
+	for _, c := range n.Parent.Children {
+		if c == n {
+			return prev
+		}
+		if c.Type == dom.TypeElement {
+			prev = c
+		}
+	}
+	return nil
+}
+
+func matchCompound(c Compound, n, scope *dom.Node) bool {
+	if n == nil || n.Type != dom.TypeElement {
+		return false
+	}
+	if c.Tag != "" && c.Tag != "*" && c.Tag != n.Tag {
+		return false
+	}
+	if c.ID != "" && n.Get("id") != c.ID {
+		return false
+	}
+	if len(c.Classes) > 0 {
+		clsAttr := n.Get("class")
+		if clsAttr == "" {
+			return false
+		}
+		for _, cl := range c.Classes {
+			if !dom.HasClassWord(clsAttr, cl) {
+				return false
+			}
+		}
+	}
+	for _, a := range c.Attrs {
+		if !matchAttr(a, n) {
+			return false
+		}
+	}
+	for _, p := range c.Pseudos {
+		if !matchPseudo(p, n, scope) {
+			return false
+		}
+	}
+	return true
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+func matchAttr(a AttrSel, n *dom.Node) bool {
+	if !n.HasAttr(a.Name) {
+		return false
+	}
+	got, want := n.Get(a.Name), a.Value
+	if a.FoldCase {
+		got, want = strings.ToLower(got), strings.ToLower(want)
+	}
+	switch a.Op {
+	case "":
+		return true
+	case "=":
+		return got == want
+	case "~=":
+		return want != "" && contains(strings.Fields(got), want)
+	case "|=":
+		return got == want || strings.HasPrefix(got, want+"-")
+	case "^=":
+		return want != "" && strings.HasPrefix(got, want)
+	case "$=":
+		return want != "" && strings.HasSuffix(got, want)
+	case "*=":
+		return want != "" && strings.Contains(got, want)
+	}
+	return false
+}
+
+func matchPseudo(p Pseudo, n, scope *dom.Node) bool {
+	switch p.Name {
+	case "first-child":
+		return nth(n, 0, 1, false, false)
+	case "last-child":
+		return nth(n, 0, 1, false, true)
+	case "only-child":
+		return nth(n, 0, 1, false, false) && nth(n, 0, 1, false, true)
+	case "first-of-type":
+		return nth(n, 0, 1, true, false)
+	case "last-of-type":
+		return nth(n, 0, 1, true, true)
+	case "only-of-type":
+		return nth(n, 0, 1, true, false) && nth(n, 0, 1, true, true)
+	case "nth-child":
+		return nth(n, p.A, p.B, false, false)
+	case "nth-last-child":
+		return nth(n, p.A, p.B, false, true)
+	case "nth-of-type":
+		return nth(n, p.A, p.B, true, false)
+	case "nth-last-of-type":
+		return nth(n, p.A, p.B, true, true)
+	case "not":
+		return !MatchAnyScope(p.Args, n, scope)
+	case "is", "where":
+		return MatchAnyScope(p.Args, n, scope)
+	case "has":
+		return matchHas(p.Args, n)
+	case "root":
+		return n.Parent != nil && n.Parent.Type == dom.TypeDocument
+	case "scope":
+		if scope != nil && scope.Type == dom.TypeElement {
+			return n == scope
+		}
+		return n.Parent != nil && n.Parent.Type == dom.TypeDocument
+	case "empty":
+		for _, c := range n.Children {
+			if c.Type == dom.TypeElement || c.Type == dom.TypeText && c.Text != "" {
+				return false
+			}
+		}
+		return true
+	case "link", "any-link":
+		return (n.Tag == "a" || n.Tag == "area") && n.HasAttr("href")
+	case "checked":
+		return n.Tag == "input" && n.HasAttr("checked") || n.Tag == "option" && n.HasAttr("selected")
+	case "defined":
+		return !strings.Contains(n.Tag, "-")
+	case "open":
+		return (n.Tag == "details" || n.Tag == "dialog") && n.HasAttr("open")
+	case "popover-open", "modal":
+		return false
+	case "disabled":
+		return isControl(n.Tag) && n.HasAttr("disabled")
+	case "enabled":
+		return isControl(n.Tag) && !n.HasAttr("disabled")
+	case "placeholder-shown":
+		if n.Tag == "input" {
+			return n.Get("placeholder") != "" && n.Get("value") == ""
+		}
+		if n.Tag == "textarea" {
+			return n.Get("placeholder") != "" && n.TextContent() == ""
+		}
+		return false
+	case "required":
+		return (n.Tag == "input" || n.Tag == "select" || n.Tag == "textarea") && n.HasAttr("required")
+	case "optional":
+		return (n.Tag == "input" || n.Tag == "select" || n.Tag == "textarea") && !n.HasAttr("required")
+	}
+	// :hover, :active, :focus, :visited, and :target parse but never match.
+	return false
+}
+
+func isControl(tag string) bool {
+	switch tag {
+	case "button", "input", "select", "textarea", "option", "optgroup", "fieldset":
+		return true
+	}
+	return false
+}
+
+// nth reports whether n's 1-based position among its siblings is a*k+b for
+// some k >= 0, counting only its own type and from the end when asked.
+func nth(n *dom.Node, a, b int, sameType, fromEnd bool) bool {
+	pos := 1
+	if n.Parent != nil {
+		total, at := 0, 0
+		for _, c := range n.Parent.Children {
+			if c.Type != dom.TypeElement || sameType && (c.Tag != n.Tag || c.NS != n.NS) {
+				continue
+			}
+			total++
+			if c == n {
+				at = total
+			}
+		}
+		pos = at
+		if fromEnd {
+			pos = total - at + 1
+		}
+	}
+	if a == 0 {
+		return pos == b
+	}
+	return (pos-b)%a == 0 && (pos-b)/a >= 0
+}
+
+func matchHas(args []Selector, anchor *dom.Node) bool {
+	if anchor == nil {
+		return false
+	}
+	var walkSubtree func(*dom.Node, Selector) bool
+	walkSubtree = func(cur *dom.Node, sel Selector) bool {
+		for _, c := range cur.Children {
+			if c.Type != dom.TypeElement {
+				continue
+			}
+			if MatchScope(sel, c, anchor) {
+				return true
+			}
+			if walkSubtree(c, sel) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, sel := range args {
+		if len(sel.Combs) == 0 {
+			continue
+		}
+		switch sel.Combs[0] {
+		case '+':
+			if anchor.Parent == nil {
+				continue
+			}
+			foundSelf := false
+			for _, sib := range anchor.Parent.Children {
+				if sib == anchor {
+					foundSelf = true
+					continue
+				}
+				if foundSelf && sib.Type == dom.TypeElement {
+					if MatchScope(sel, sib, anchor) || (len(sel.Parts) > 2 && walkSubtree(sib, sel)) {
+						return true
+					}
+					break
+				}
+			}
+		case '~':
+			if anchor.Parent == nil {
+				continue
+			}
+			foundSelf := false
+			for _, sib := range anchor.Parent.Children {
+				if sib == anchor {
+					foundSelf = true
+					continue
+				}
+				if foundSelf && sib.Type == dom.TypeElement {
+					if MatchScope(sel, sib, anchor) || (len(sel.Parts) > 2 && walkSubtree(sib, sel)) {
+						return true
+					}
+				}
+			}
+		case '>':
+			if len(sel.Parts) == 2 {
+				for _, c := range anchor.Children {
+					if c.Type == dom.TypeElement && MatchScope(sel, c, anchor) {
+						return true
+					}
+				}
+			} else if walkSubtree(anchor, sel) {
+				return true
+			}
+		default:
+			if walkSubtree(anchor, sel) {
+				return true
+			}
+		}
+	}
+	return false
+}

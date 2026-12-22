@@ -215,6 +215,18 @@ func (c *Controller) say(format string, args ...any) {
 	}
 }
 
+// Control is channel ch's control register: bits 21:20 are set while it
+// runs (seen on Linux), about 0.1 ms after SetRate.
+func (c *Controller) Control(ch int) uint32 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	base, err := c.off(ch)
+	if err != nil {
+		return 0
+	}
+	return c.r.Read32(base + regCtrl)
+}
+
 // Devices reports the block for lsdev.
 func (c *Controller) Devices() []string {
 	return []string{fmt.Sprintf("%d channels, parent %d Hz", c.n, c.parentHz)}

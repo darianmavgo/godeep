@@ -139,7 +139,18 @@ func (st *Stack) DHCP(ctx context.Context) (Lease, error) {
 	if st.isPinned() {
 		return l, errors.New("dhcp: the interface is pinned to a static setup")
 	}
-	if err := st.Configure(l.Config, fmt.Sprintf("dhcp from %s, lease %v", l.Server, l.Time)); err != nil {
+	st.mu.Lock()
+	st.lease = l.Config
+	setup := st.setup
+	st.mu.Unlock()
+	if setup.Addr.IsValid() {
+		return l, errors.New("dhcp: the address was set by hand meanwhile")
+	}
+	cfg := l.Config
+	if len(setup.DNS) > 0 {
+		cfg.DNS = setup.DNS
+	}
+	if err := st.Configure(cfg, fmt.Sprintf("dhcp from %s, lease %v", l.Server, l.Time)); err != nil {
 		return Lease{}, err
 	}
 	return l, nil

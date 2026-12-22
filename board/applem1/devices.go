@@ -16,7 +16,10 @@ import (
 	"godeep/drivers/apple/aic"
 	"godeep/drivers/apple/ane"
 	"godeep/drivers/apple/ans"
+	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/audio"
+	"godeep/drivers/apple/avd"
+	"godeep/drivers/apple/ave"
 	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/dcp"
 	"godeep/drivers/apple/dp855"
@@ -25,12 +28,15 @@ import (
 	"godeep/drivers/apple/gpio"
 	"godeep/drivers/apple/i2c"
 	"godeep/drivers/apple/isp"
+	"godeep/drivers/apple/jpeg"
 	"godeep/drivers/apple/macaudio"
 	"godeep/drivers/apple/mca"
-	"godeep/drivers/apple/media"
 	"godeep/drivers/apple/nco"
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmgr"
+	"godeep/drivers/apple/pmp"
+	"godeep/drivers/apple/prores"
+	"godeep/drivers/apple/scaler"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
@@ -248,6 +254,37 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				extra = append(extra, dev.Node{Name: "rtc", Compatible: smc.RTCCompatible, Config: rc,
 					Needs: []string{"smc", rc.SPMI}})
 			}
+			if rbc, err := smc.RebootConfigFromFDT(fn); err == nil {
+				extra = append(extra, dev.Node{Name: "smc-reboot", Compatible: smc.RebootCompatible, Config: rbc,
+					Needs: []string{"smc", rbc.SPMI}})
+			}
+		case aop.Compatible:
+			n.Name = "aop"
+			if c, err := aop.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+			for _, x := range fn.Children { // no registers of its own
+				if !x.Compatible(aop.MicCompatible) {
+					continue
+				}
+				mic := dev.Node{Name: "mic", Compatible: aop.MicCompatible, Needs: []string{"aop"}}
+				if c, err := aop.MicConfigFromFDT(x); err != nil {
+					mic.Config = err
+				} else {
+					c.AOP = "aop"
+					mic.Config, mic.Needs = c, append(mic.Needs, c.ADMAC)
+				}
+				extra = append(extra, mic)
+			}
+		case pmp.Compatible:
+			n.Name = "pmp"
+			if c, err := pmp.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
 		case sio.Compatible, sio.CompatibleBase:
 			n.Name = "sio"
 			if c, err := sio.ConfigFromFDT(fn); err != nil {
@@ -265,6 +302,10 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			if c, err := mca.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
+				if refs, err := fn.Refs("dmas", "#dma-cells"); err == nil && len(refs) > 0 {
+					c.After = refs[0].Node.Name // its driver resets both
+					n.Needs = append(n.Needs, c.After)
+				}
 				n.Config = c
 			}
 		case nco.Compatible, nco.CompatibleBase:
@@ -304,12 +345,6 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				}
 			}
 			n.Config = ic
-		case audio.CompatAOPMic, audio.CompatAOPMicApple:
-			if c, err := audio.AOPConfigFromFDT(fn); err != nil {
-				n.Config = err
-			} else {
-				n.Config = c
-			}
 		case dp855.Compatible, dp855.CompatibleHDMI:
 			if fn.Parent == nil || len(fn.U32s("reg")) == 0 {
 				n.Config = fmt.Errorf("dp855: incomplete I2C node %s", fn.Path)
@@ -343,29 +378,54 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				n.Config = c
 			}
 			aneDev.hold(root, n) // off until enable ane / godeep.ane
-		case media.CompatAVD, media.CompatAVDLegacy:
-			if c, err := media.ConfigFromFDT(fn, media.KindAVD); err != nil {
+		case avd.Compatible:
+			n.Name = "avd0"
+			if c, err := avd.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c
 			}
-		case media.CompatAVE, media.CompatAVELegacy:
-			if c, err := media.ConfigFromFDT(fn, media.KindAVE); err != nil {
+			if irqs, err := aic.IRQs(fn); err == nil {
+				n.IRQ = irqs
+			}
+		case ave.Compatible:
+			n.Name = "ave0"
+			if c, err := ave.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c
 			}
-		case media.CompatJPEG, media.CompatJPEGLeg:
-			if c, err := media.ConfigFromFDT(fn, media.KindJPEG); err != nil {
+			if irqs, err := aic.IRQs(fn); err == nil {
+				n.IRQ = irqs
+			}
+		case prores.Compatible:
+			n.Name = "prores0"
+			if c, err := prores.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c
 			}
-		case media.CompatScaler, media.CompatScalerLeg:
-			if c, err := media.ConfigFromFDT(fn, media.KindScaler); err != nil {
+			if irqs, err := aic.IRQs(fn); err == nil {
+				n.IRQ = irqs
+			}
+		case jpeg.Compatible:
+			if c, err := jpeg.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c
+			}
+			if irqs, err := aic.IRQs(fn); err == nil {
+				n.IRQ = irqs
+			}
+		case scaler.Compatible:
+			n.Name = "scaler0"
+			if c, err := scaler.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+			if irqs, err := aic.IRQs(fn); err == nil {
+				n.IRQ = irqs
 			}
 		case agx.Compatible:
 			n.Name = "gpu0"
@@ -393,9 +453,26 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				// complete); if it fails dcp0 stays a plain device and the
 				// desktop uses xnufb. godeep.noiomfb keeps it down.
 				c.IOMFB = !bootArg(root, "godeep.noiomfb")
+				c.After = "pmp"
 				n.Config = c
 			}
 			dcpDev.hold(root, n) // off until enable dcp / godeep.dcp
+		case dcp.CompatibleExt:
+			// Two external display coprocessors: one for the HDMI port, one
+			// for DisplayPort on the USB-C ports (no driver).
+			if !dcp.IsHDMI(fn) {
+				continue
+			}
+			n.Name, n.Compatible = "hdmi0", dcp.CompatibleHDMI
+			if c, err := dcp.HDMIConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				c.Console = panelBootFB(root) // it mirrors the built-in panel
+				c.After = "pmp"
+				n.Config = c
+			}
+			n.Needs = append(n.Needs, pcie.SMCDevice) // its power switches
+			hdmiDev.hold(root, n)
 		case fpwm.Compatible:
 			n.Name = "kbdlight"
 			n.Config = fpwmConfig(fn)
@@ -500,9 +577,9 @@ func smcConfig(n *fdt.Node, shutdown chan<- struct{}) any {
 }
 
 // interrupts finds the AIC2, masks every line and enables it, and starts
-// the "irq" kernel thread that reads its event register every IRQPoll and
-// dispatches to the bridge. nil if the tree has no AIC.
-func interrupts(root *fdt.Node) (*irq.Bridge, string) {
+// the "irq" kernel thread, which dispatches to the bridge: polled every
+// IRQPoll at first, then from exceptions (irq.go). nil if the tree has no AIC.
+func interrupts(root *fdt.Node, prevLog string) (*irq.Bridge, string) {
 	var n *fdt.Node
 	root.Walk(func(x *fdt.Node) {
 		if n == nil && x.Compatible(aic.Compatible) {
@@ -533,20 +610,17 @@ func interrupts(root *fdt.Node) (*irq.Bridge, string) {
 	}
 	a.Init()
 	b := irq.NewBridge(a)
-	proc.Kthread("irq", func() {
-		for {
-			a.Drain(func(kind, id int) {
-				if kind == aic.EventIRQ {
-					b.Dispatch(id)
-				}
-			})
-			time.Sleep(IRQPoll)
-		}
-	})
-	return b, fmt.Sprintf("AIC2: %d IRQs, %d dies, events polled every %v", a.NrIRQ, a.NrDie, IRQPoll)
+	exceptions, why := irqPolicy(fdt.Bootargs(root), prevLog)
+	proc.Kthread("irq", func() { irqThread(a, b, event, exceptions, why) })
+	how := "exceptions once the watchdog is armed"
+	if !exceptions {
+		how = fmt.Sprintf("events polled every %v (%s)", IRQPoll, why)
+	}
+	return b, fmt.Sprintf("AIC2: %d IRQs, %d dies, %s", a.NrIRQ, a.NrDie, how)
 }
 
-// IRQPoll is how often the irq thread reads the AIC's event register.
+// IRQPoll is how often the irq thread reads the AIC's event register while
+// interrupts aren't exceptions.
 // 200µs keeps DCP swap_start/swap_submit/swap_complete IPC and AGX compute
 // completions well inside the 8.33ms 120 Hz ProMotion frame budget at
 // negligible CPU cost (one MMIO read per tick).
@@ -618,6 +692,20 @@ const ssdWrites = true
 
 // bootArg reports whether word is one of /chosen/bootargs' words.
 func bootArg(root *fdt.Node, word string) bool { return fdt.HasArg(fdt.Bootargs(root), word) }
+
+// panelBootFB is iBoot's framebuffer on the built-in panel (zero: unknown).
+func panelBootFB(root *fdt.Node) (b dcp.BootFB) {
+	root.Walk(func(n *fdt.Node) {
+		if b.Phys != 0 || !n.Compatible(dcp.Compatible) {
+			return
+		}
+		if c, err := dcp.ConfigFromFDT(n, image.Point{}); err == nil {
+			dcpBootFB(root, &c)
+			b = c.Boot
+		}
+	})
+	return b
+}
 
 // dcpBootFB describes iBoot's whole-panel framebuffer for the DCP: m1n1's
 // simple-framebuffer starts NotchHeight rows into it (this Mac: 74 rows of

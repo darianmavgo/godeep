@@ -20,9 +20,12 @@ const (
 	EventDisassocInd uint32 = 12
 	EventLink        uint32 = 16
 	EventPSKSup      uint32 = 46
+	EventEscanResult uint32 = 69
 
 	EventStatusSuccess    uint32 = 0
 	EventStatusNoNetworks uint32 = 3
+	EventStatusAbort      uint32 = 4
+	EventStatusPartial    uint32 = 8
 	EventFwsupCompleted   uint32 = 6
 	EventFwsupTimeout     uint32 = 7
 	EventFlagLink         uint16 = 0x01
@@ -36,6 +39,7 @@ type Event struct {
 	Status uint32
 	Reason uint32
 	Flags  uint16
+	Data   []byte // what comes after the header, a part of the packet
 }
 
 // ParseFirmwareEvent decodes a Broadcom event packet (fweh.h brcmf_event).
@@ -59,6 +63,7 @@ func ParseFirmwareEvent(b []byte) (Event, error) {
 		Type:   binary.BigEndian.Uint32(b[typ:]),
 		Status: binary.BigEndian.Uint32(b[status:]),
 		Reason: binary.BigEndian.Uint32(b[reason:]),
+		Data:   eventData(b),
 	}, nil
 }
 
@@ -129,23 +134,33 @@ func (w *Device) deliverEvent(raw []byte) {
 		payload = payload[:n]
 	}
 	ev, err := ParseFirmwareEvent(payload)
+	if err == nil {
+		w.applyEvent(ev) // before the buffer its Data is in goes back
+	}
 	clear(buf.Bytes)
 	w.repostCtrl(MsgEventPost, id, w.eventBufs)
 	if err != nil {
 		w.log("event: %v", err)
-		return
 	}
-	w.applyEvent(ev)
 }
 
 func (w *Device) applyEvent(ev Event) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if ev.Type != EventEscanResult {
+		w.linkEvents++
+	}
 	switch ev.Type {
+	case EventEscanResult:
+		w.scanEvent(ev)
+		return
 	case EventSetSSID:
 		if ev.Status == EventStatusSuccess {
 			w.assocOK = true
+		} else if ev.Status == EventStatusAbort {
+			return // another command ended that join, not the network
 		} else {
+			w.joinFailed(ev)
 			w.dropLink()
 			return
 		}
@@ -153,19 +168,26 @@ func (w *Device) applyEvent(ev Event) {
 		if ev.Status == EventFwsupCompleted {
 			w.eapOK = true
 		} else if ev.Status == EventFwsupTimeout {
+			w.joinFailed(ev)
 			w.dropLink()
 			return
 		}
 	case EventDeauth, EventDeauthInd, EventDisassoc, EventDisassocInd:
+		w.joinFailed(ev)
 		w.dropLink()
 		return
 	case EventLink:
 		if ev.Flags&EventFlagLink == 0 || ev.Status == EventStatusNoNetworks {
+			w.joinFailed(ev)
 			w.dropLink()
 			return
 		}
 	}
 	if w.assocOK && (w.joinPass == "" || w.eapOK) {
+		if !w.associated {
+			w.joins++
+		}
+		w.joinFail = ""
 		w.linkUp = true
 		w.associated = true
 		w.rejoins = 0
@@ -174,6 +196,39 @@ func (w *Device) applyEvent(ev Event) {
 			w.state = fmt.Sprintf("connected to %q (%s)", w.ssid, netHardware(w.mac))
 		}
 	}
+}
+
+// eventData is what follows the event's header, as long as it says.
+func eventData(b []byte) []byte {
+	if len(b) < eventDataOff {
+		return nil
+	}
+	n := binary.BigEndian.Uint32(b[eventDataLenAt:])
+	return b[eventDataOff:][:min(uint64(n), uint64(len(b)-eventDataOff))]
+}
+
+// joinFailed notes why a join under way didn't work. The access point lets
+// a station associate before it checks the passphrase, so a link lost
+// between the two is most likely a wrong one.
+func (w *Device) joinFailed(ev Event) {
+	if w.associated || w.joinSSID == "" {
+		return
+	}
+	switch {
+	case w.joinPass != "" && (w.assocOK || ev.Type != EventSetSSID && keyReason(ev.Reason)):
+		w.joinFail = "the password was not accepted"
+	case ev.Status == EventStatusNoNetworks:
+		w.joinFail = "no network of that name answered"
+	default:
+		w.joinFail = fmt.Sprintf("the network refused (event %d, status %d, reason %d)", ev.Type, ev.Status, ev.Reason)
+	}
+}
+
+// keyReason says whether an 802.11 reason is what a station with the wrong
+// key is sent away with: 2 (this Mac's router, after 8 s), 14 and 15 (the
+// handshake failed or timed out), 23 (802.1X failed).
+func keyReason(reason uint32) bool {
+	return reason == 2 || reason == 14 || reason == 15 || reason == 23
 }
 
 func (w *Device) dropLink() {

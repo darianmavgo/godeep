@@ -262,5 +262,12 @@ touch a register on this Mac.
 - The second SIO DART on a cold boot.
 - Headphones. CS42L84 was already identified (ID `0x42a84`, rev `0x36`,
   2026-12-13) and stays probe-only.
-- Microphones (`drivers/apple/audio` AOP path) and DisplayPort audio.
-- A volume control above the −20 dB ceiling. The ceiling is intentional.
+- DisplayPort audio. (Microphones: `drivers/apple/aop/mic.go`, boosted by
+  35 dB as under Linux.)
+- A volume control above the −20 dB ceiling. The ceiling is intentional. At
+  full volume a song peaks 28 dB below full scale: 20 from the amplifiers'
+  register and 8 from `OutputPeak`. Linux goes to 0 dB, but only while
+  `speakersafetyd` works out the voice coils' temperature from the
+  amplifiers' current and voltage (limits in its `j316.conf`); without it
+  the kernel locks the speakers almost to silence. Louder speakers here
+  need that same protection first.

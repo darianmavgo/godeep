@@ -110,7 +110,7 @@ func (g *Grid) Layout(gtx layout.Context, th *theme.Theme, res *query.Result) (l
 						})
 					})
 				}
-				return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, children...)
+				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, children...)
 			})
 		}),
 		// Virtualized Data Rows
@@ -156,7 +156,7 @@ func (g *Grid) Layout(gtx layout.Context, th *theme.Theme, res *query.Result) (l
 								})
 							})
 						}
-						return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, children...)
+						return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, children...)
 					})
 				})
 			})

@@ -81,3 +81,14 @@ func TestConfigFromFDT(t *testing.T) {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 }
+
+func TestRateJack(t *testing.T) {
+	// the headphone jack's bit clock: 64 bits a frame at 48 kHz
+	reg, inc1, inc2, err := Rate(ParentHzJ316, 48000*64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := DivOf(reg); uint64(d) != 2*ParentHzJ316/(48000*64) {
+		t.Errorf("divisor %d (%d, %d)", d, inc1, inc2)
+	}
+}

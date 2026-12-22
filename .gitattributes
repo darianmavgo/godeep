@@ -1,4 +1,11 @@
-# SQLite databases merge row-by-row via sqldiff (tools/sqlite-merge.sh).
-# Run `tools/githooks/install.sh` once per clone to enable the merge driver and hooks.
-*.db -text merge=sqlite
-*.sqlite -text merge=sqlite
+# SQLite databases: readable diffs and row-by-row merges via sqldiff.
+# Run `make hooks` once per clone (tools/githooks/install.sh) to enable the
+# diff/merge drivers and the repo hooks in tools/githooks/.
+*.db -text diff=sqlite merge=sqlite
+*.sqlite -text diff=sqlite merge=sqlite
+
+# Keep hook/driver scripts LF so Git Bash on Windows can run them.
+tools/sqlite-*.sh text eol=lf
+tools/githooks/install.sh text eol=lf
+tools/githooks/pre-commit text eol=lf
+tools/githooks/post-merge text eol=lf

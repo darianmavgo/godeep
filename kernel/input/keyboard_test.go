@@ -78,9 +78,9 @@ func TestKeyEvents(t *testing.T) {
 	}
 	want := []string{
 		"key-down lshift (usage 0xe1, mods 0x02)",
-		"key-down a (usage 0x04, mods 0x02)",
+		"key-down a (usage 0x04, mods 0x02) \"A\"",
 		"key-up lshift (usage 0xe1, mods 0x00)",
-		"key-down b (usage 0x05, mods 0x00)",
+		"key-down b (usage 0x05, mods 0x00) \"b\"",
 		"key-up a (usage 0x04, mods 0x00)",
 		"key-up b (usage 0x05, mods 0x00)",
 	}
@@ -143,7 +143,8 @@ func TestLayouts(t *testing.T) {
 		{"uk", key{0x64, ModLShift, false}, "|"},
 	}
 	for _, c := range cases {
-		got := string(Layouts[c.layout].translate(c.in.k, c.in.mods, c.in.caps))
+		b, _ := Layouts[c.layout].translate(c.in.k, c.in.mods, c.in.caps)
+		got := string(b)
 		if got != c.want {
 			t.Errorf("%s %+v: got %q want %q", c.layout, c.in, got, c.want)
 		}
@@ -154,10 +155,10 @@ func TestLayouts(t *testing.T) {
 	now := time.Now()
 	k.State(0, []byte{usage('j')}, now)
 	k.State(0, nil, now)
-	k.SetLayout(Layouts["dvorak"])
+	k.Tune(&Tuning{Layout: Layouts["dvorak"]})
 	k.State(0, []byte{usage('j')}, now)
-	if string(out) != "jh" || k.Layout().Name != "dvorak" {
-		t.Fatalf("typed %q in %s", out, k.Layout())
+	if string(out) != "jh" || k.Tuned().layout().Name != "dvorak" {
+		t.Fatalf("typed %q in %s", out, k.Tuned().layout())
 	}
 }
 

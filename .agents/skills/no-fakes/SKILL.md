@@ -18,8 +18,8 @@ A test that runs against a stand-in proves one thing: the code agrees with whate
 
 Anything that **stands in for a real thing outside the code under test**, whatever the mechanism:
 
-- **Hardware:** registers, devices, firmware/coprocessors, disks, RAM disks, disk images used as disks, displays, framebuffers, NICs and network links, buses (I2C, SPI, PCI, USB), interrupt controllers, IOMMUs, sensors, physical memory.
-- **The machine or OS:** fake `/proc`, `/sys`, `/dev` trees, fake root directories, fake clocks pretending to be hardware timers, environment hooks that point code at a fake (`FOO_ROOT=…` for tests).
+- **Hardware:** registers, devices, firmware/coprocessors, disks, RAM disks, disk images or in-memory/generated disks used as disks (e.g. `fat.Format`, `block.MakeGPT`, `io.ReaderAt`/`io.WriterAt` disk builders), displays, framebuffers, NICs and network links, buses (I2C, SPI, PCI, USB), interrupt controllers, IOMMUs and invented address-translation callbacks (`DARTLookup`), sensors, physical memory.
+- **The machine or OS:** fake `/proc`, `/sys`, `/dev` trees, fake root directories, fake clocks pretending to be hardware timers, environment hooks that point code at a fake (`FOO_ROOT=…` for tests), or tests that replay saved hardware/boot-status databases (`hardware.db` / `StatusConfirmed`) as passing tests instead of checking a real boot log.
 - **External services:** databases, queues, caches, HTTP APIs, cloud services, payment providers, auth servers.
 - **By any mechanism:** mocking libraries; hand-written doubles (`fake*`, `mock*`, `stub*`, `dummy*`, `spy*`, `*Simulator`, `*Emulator`, `*Model`); in-memory replacements; recorded traffic replayed as the other side (VCR cassettes, trace replays); emulators or simulators standing in for the target.
 

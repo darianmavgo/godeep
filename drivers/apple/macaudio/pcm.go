@@ -78,6 +78,7 @@ type Mix struct {
 	tail  int
 	ended bool
 	split Split
+	plain bool // headphones: two channels, as they come
 }
 
 // NewMix silences the first and last 50 ms so the amplifiers mute and
@@ -86,7 +87,22 @@ func NewMix(src func() (left, right float64, ok bool)) *Mix {
 	return &Mix{src: src, lead: SilenceFrames, tail: SilenceFrames, split: NewSplit()}
 }
 
-// Next returns the next speaker frame.
+// NewStereo is a Mix for headphones: no crossover, and no ceiling, because
+// the codec's volume sets the loudness.
+func NewStereo(src func() (left, right float64, ok bool)) *Mix {
+	m := NewMix(src)
+	m.plain = true
+	return m
+}
+
+func (m *Mix) channels() int {
+	if m.plain {
+		return 2
+	}
+	return Channels
+}
+
+// Next returns the next speaker frame; headphones use its first two.
 func (m *Mix) Next() (frame [Channels]float64, done bool) {
 	var left, right float64
 	switch {
@@ -110,35 +126,36 @@ func (m *Mix) Next() (frame [Channels]float64, done bool) {
 	default:
 		done = true
 	}
+	if m.plain {
+		frame[0], frame[1] = left, right
+		return frame, done
+	}
 	return m.split.Frame(left, right), done
 }
 
 // WritePeriod encodes up to one DMA period. A short tail is padded to an
 // even frame count so the byte length stays a multiple of 16.
 func WritePeriod(dst []byte, m *Mix) (n int, done bool) {
-	if len(dst) < PeriodBytes {
+	size := m.channels() * 4
+	if len(dst) < PeriodFrames*size {
 		panic("macaudio: period buffer is short")
 	}
 	frames := 0
 	for frames < PeriodFrames {
 		s, end := m.Next()
-		putFrame(dst[frames*BytesPerFrame:], s)
+		for ch := range m.channels() {
+			putS32(dst[frames*size+ch*4:], s[ch])
+		}
 		frames++
 		if end {
 			if frames%2 == 1 {
-				clear(dst[frames*BytesPerFrame : (frames+1)*BytesPerFrame])
+				clear(dst[frames*size : (frames+1)*size])
 				frames++
 			}
-			return frames * BytesPerFrame, true
+			return frames * size, true
 		}
 	}
-	return PeriodBytes, false
-}
-
-func putFrame(dst []byte, s [Channels]float64) {
-	for ch := 0; ch < Channels; ch++ {
-		putS32(dst[ch*4:], s[ch])
-	}
+	return PeriodFrames * size, false
 }
 
 func putS32(dst []byte, v float64) {

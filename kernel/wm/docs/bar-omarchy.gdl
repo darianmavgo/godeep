@@ -1,0 +1,44 @@
+/* The bar of Omarchy mode, laid out as Omarchy's own (its shell.json): the
+   menu and the workspaces, the clock in the middle, the tray at the right.
+   Omarchy centers its clock even where a laptop's notch is; here the clock
+   comes before `notch`, so it stands just left of it, and the tray stays
+   right of it. Without a notch the clock is in the middle: the sides are
+   equally wide. Colors are the
+   theme's, as var(--bar-*). `ui reset bar-omarchy` puts this one back. */
+@doc "bar-omarchy";
+bar: row { align: center; padding: 0 8px 0 6px; gap: 2px;
+  background: var(--bar-bg); border-bottom: 1px; border-color: var(--bar-border);
+
+  left: row { width: 0; grow: 1; align: center; gap: 2px;
+    logo: row { align: center; padding: 0 8px; height: 24px; radius: 5px; shrink: 0;
+      on-click: "menu root";
+      :hover { background: var(--bar-border); }
+      logo-icon: icon { src: "gopher"; size: 20px; }
+    }
+    ws: list { bind: signal(workspaces); item: "ws-pill"; gap: 2px; align: center; shrink: 0;
+      ws-pill: row { width: 22px; height: 22px; justify: center; align: center; radius: 5px;
+        on-click: "workspace {n}";
+        :hover { background: var(--bar-border); }
+        ws-label: text { bind: item.label; color: var(--bar-muted);
+          :occupied { color: var(--bar-fg); }
+          :active { color: var(--bar-accent); weight: bold; }
+        }
+      }
+    }
+  }
+  clock: row { height: 22px; padding: 0 8px; align: center; radius: 5px; shrink: 0;
+    on-click: "pill clock";
+    :hover { background: var(--bar-border); }
+    clock-label: text { bind: signal(clock); format: "Monday 15:04"; color: var(--bar-fg); }
+  }
+  notch: spacer { width: 0; grow: 0; shrink: 0; }
+  right: row { width: 0; grow: 1; align: center; justify: end;
+    tray: list { bind: signal(tray); item: "tray-pill"; gap: 2px; align: center; shrink: 0;
+      tray-pill: row { height: 22px; padding: 0 8px; align: center; radius: 5px;
+        on-click: "pill {id}";
+        :hover { background: var(--bar-border); }
+        tray-label: text { bind: item.label; color: var(--bar-fg); :alert { color: var(--bar-alert); } }
+      }
+    }
+  }
+}

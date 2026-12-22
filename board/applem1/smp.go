@@ -31,8 +31,9 @@ import (
 // every 0.7 ms, so a core finds work stolen from another within that even
 // without a wake (an idle M sleeps in godeep.Idle until godeep.Wake).
 //
-// Interrupts are AIC2 polled from a goroutine (drivers/apple/aic), which
-// runs on any core: nothing is routed to a particular one.
+// That is how a core starts. Once interrupts are exceptions (irq.go) it
+// sleeps in WFI and Wake is an IPI. The AIC2 gives a device interrupt to any
+// core that has them on: nothing is routed to a particular one.
 
 const maxCPUs = 16
 
@@ -80,10 +81,22 @@ func dcache_clean(addr, size uint64)
 func dcache_civac(addr uint64)
 func sev()
 func read_mpidr() uint64
+func read_core_regs(p *[5]uint64)
 func smpStubEntryAddr() uint64
 
 //go:nosplit
 func affinity(mpidr uint64) uint64 { return mpidr&0xffffff | (mpidr>>32&0xff)<<32 }
+
+// coreRegsSummary formats the calling core's memory/prefetch control registers
+// (SCTLR_EL1, TCR_EL1, MAIR_EL1, and HID5 on Firestorm P-cores).
+func coreRegsSummary() string {
+	var r [5]uint64
+	read_core_regs(&r)
+	if r[3]>>16&0xff != 0 {
+		return fmt.Sprintf("SCTLR=%#x TCR=%#x MAIR=%#x HID5=%#x", r[0], r[1], r[2], r[4])
+	}
+	return fmt.Sprintf("SCTLR=%#x TCR=%#x MAIR=%#x", r[0], r[1], r[2])
+}
 
 // coreIndex is this core's slot (0: the boot core). Linear search: at
 // most 16 entries, and it must not allocate (idle calls it).
@@ -213,6 +226,7 @@ func startSMP(root *fdt.Node, limit int, report func(string)) {
 		// the core looks itself up in smpMPIDR and reads smpBoot with
 		// its MMU off: both must be in memory, not just in our cache
 		dcache_clean(uint64(uintptr(unsafe.Pointer(&smpBoot))), uint64(unsafe.Sizeof(smpBoot)))
+		dcache_clean(uint64(uintptr(unsafe.Pointer(&bootVHE))), uint64(unsafe.Sizeof(bootVHE))) // godeep.el2: stay at EL2
 		dcache_clean(uint64(uintptr(unsafe.Pointer(&smpMPIDR))), uint64(unsafe.Sizeof(smpMPIDR)))
 		gated := report != nil && smpGateNext.Swap(false)
 		if gated {
@@ -394,12 +408,19 @@ func task(sp, _, gp, fn unsafe.Pointer) {
 	}
 }
 
-// wake ends WFE on core procid (godeep.Wake): its flag, then an event.
+// wake ends core procid's idle sleep (godeep.Wake): its flag, then an IPI
+// if it sleeps in WFI (irq.go), or an event for WFE.
 //
 //go:nosplit
 func wake(procid uint64) {
 	if procid < maxCPUs {
 		atomic.StoreUint32(&smpWoken[procid], 1)
+	}
+	if procid < maxCPUs && atomic.LoadUint32(&coreIRQ[procid]) == coreOn {
+		if atomic.LoadUint32(&coreInIdle[procid]) != 0 { // else it sees the flag before it sleeps
+			sendIPI(affinity(read_mpidr()), smpMPIDR[procid])
+		}
+		return
 	}
 	sev()
 }

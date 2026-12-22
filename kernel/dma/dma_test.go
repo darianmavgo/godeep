@@ -98,6 +98,28 @@ func TestLoadStore32(t *testing.T) {
 	}
 }
 
+func TestLoadStore64(t *testing.T) {
+	a := newTest(1 << 16)
+	b, err := a.Alloc(64, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	Store64(b.Bytes, 8, 0x1122334455667788)
+	if Load64(b.Bytes, 8) != 0x1122334455667788 || b.Bytes[8] != 0x88 || b.Bytes[15] != 0x11 {
+		t.Fatalf("64-bit word: %#x bytes %x", Load64(b.Bytes, 8), b.Bytes[8:16])
+	}
+	for _, off := range []int{4, -8, len(b.Bytes)} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Fatalf("offset %d accepted", off)
+				}
+			}()
+			Load64(b.Bytes, off)
+		}()
+	}
+}
+
 func TestTranslatedView(t *testing.T) {
 	a := newTest(1 << 20)
 	v := a.Translated(0x8000_0000)

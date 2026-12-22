@@ -189,8 +189,8 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 					if isClosedPipeErr(err) {
 						return nil
 					}
-					var se statusErr
-					if !errors.As(err, &se) && !errors.Is(err, errInterrupted) {
+					var ec exitCoder
+					if !errors.As(err, &ec) && !errors.Is(err, errInterrupted) {
 						fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
 					}
 					return interp.ExitStatus(exitStatus(err))
@@ -204,9 +204,20 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 				if parent != nil {
 					parentPID = parent.PID
 				}
+				var procEnv []string
+				if hc.Env != nil {
+					hc.Env.Each(func(k string, vr expand.Variable) bool {
+						if vr.Exported && vr.Set {
+							procEnv = append(procEnv, k+"="+vr.String())
+						}
+						return true
+					})
+				}
 				child := baseEnv.Table.Spawn(programContext(ctx, baseEnv), parentPID, proc.Spec{
 					Name:   name,
 					Args:   rest,
+					Dir:    strings.ReplaceAll(hc.Dir, "\\", "/"),
+					Env:    procEnv,
 					Stdin:  stdin,
 					Stdout: hc.Stdout,
 					Main:   pg.Main,
@@ -218,10 +229,28 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 					if isClosedPipeErr(err) {
 						return nil
 					}
-					var se statusErr
-					if !errors.As(err, &se) && !errors.Is(err, errInterrupted) {
+					var ec exitCoder
+					if !errors.As(err, &ec) && !errors.Is(err, errInterrupted) {
 						fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
 					}
+					return interp.ExitStatus(exitStatus(err))
+				}
+				return nil
+			}
+
+			// 3. A WASI program stored in godeep.db (table wasm_app), run by wazero.
+			if app, ok, err := wasmByName(ctx, baseEnv, name); err != nil {
+				fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
+				return interp.ExitStatus(1)
+			} else if ok {
+				if err := runWasm(ctx, baseEnv, parent, app, rest, stdin, hc.Stdout); err != nil {
+					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+						return err
+					}
+					if isClosedPipeErr(err) {
+						return nil
+					}
+					fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
 					return interp.ExitStatus(exitStatus(err))
 				}
 				return nil
@@ -373,7 +402,7 @@ func godeepReadDirHandler(env Env) interp.ReadDirHandlerFunc2 {
 				ents = append(ents, rootDirEntry{name: "Volumes"})
 			}
 			for _, n := range names {
-				if inVolumes || vfs.IsRootVolume(n) {
+				if inVolumes != vfs.IsRootVolume(n) {
 					ents = append(ents, rootDirEntry{name: n})
 				}
 			}

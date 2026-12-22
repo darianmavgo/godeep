@@ -174,7 +174,36 @@ func prlStop(r *Run) {
 	r.cmdIn(r.root, "prlctl", "stop", r.V("PD_VM"), "--kill").Run()
 }
 
+func acquireParallelsLease(r *Run, task string) (*LeaseHandle, error) {
+	if r.On("NO_LEASE") {
+		return nil, nil
+	}
+	vm := strings.TrimSpace(r.V("PD_VM"))
+	if vm == "" {
+		vm = "GoDeep"
+	}
+	opts := LeaseOptions{
+		Resource: "parallels-" + vm,
+		Task:     task,
+		TTL:      DefaultLeaseTTL,
+	}
+	h, err := AcquireLease(r.ctx, "", opts)
+	if err == nil {
+		return h, nil
+	}
+	if !errors.Is(err, ErrLeaseHeld) || r.V("LEASE_WAIT") == "0" {
+		return nil, err
+	}
+	fmt.Fprintf(os.Stderr, "godev: waiting for %s (%v)\n", opts.Resource, err)
+	return WaitLease(r.ctx, "", opts)
+}
+
 func parallelsSetup(r *Run, _ []string) error {
+	lease, err := acquireParallelsLease(r, "parallels-setup")
+	if err != nil {
+		return err
+	}
+	defer lease.Release()
 	if err := bootDisk(r); err != nil {
 		return err
 	}
@@ -219,6 +248,11 @@ func parallelsSetup(r *Run, _ []string) error {
 }
 
 func parallelsData(r *Run, _ []string) error {
+	lease, err := acquireParallelsLease(r, "parallels-data")
+	if err != nil {
+		return err
+	}
+	defer lease.Release()
 	vm := r.V("PD_VM")
 	img := pdDir + "/data.img"
 	if err := os.MkdirAll(r.Path(pdDir), 0o755); err != nil {
@@ -271,6 +305,11 @@ func parallelsData(r *Run, _ []string) error {
 }
 
 func parallels(r *Run, _ []string) error {
+	lease, err := acquireParallelsLease(r, "parallels")
+	if err != nil {
+		return err
+	}
+	defer lease.Release()
 	if err := r.Need("image", "efiboot"); err != nil {
 		return err
 	}

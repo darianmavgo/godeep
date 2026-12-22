@@ -43,6 +43,9 @@ type FS struct {
 	mu        sync.RWMutex // writers exclude readers
 	dirty     bool         // free counted (FSInfo maintained from then on)
 	free      int64        // free clusters, once dirty
+
+	knownMu sync.Mutex // known.go; readers share f.mu
+	known   map[string]*node
 }
 
 // Probe reports whether r starts with a FAT boot sector.

@@ -44,7 +44,7 @@ func Reset(ctx context.Context, st *settings.Store, name string) ([]string, erro
 	} else {
 		p, ok := Builtin(name)
 		if !ok {
-			return nil, fmt.Errorf("keybind: %q is not a built-in profile (built-ins: macos, omarchy, godeep)", name)
+			return nil, fmt.Errorf("keybind: %q is not a built-in profile (built-ins: macos, omarchy)", name)
 		}
 		targets = []Profile{p}
 	}

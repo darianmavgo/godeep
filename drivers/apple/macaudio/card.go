@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/drivers/apple/admac"
@@ -26,8 +27,9 @@ const (
 	pollGap     = 2 * time.Millisecond
 )
 
-// Card is the speaker endpoint. It stays quiet at boot. Play turns the
-// clocks, DMA and amplifiers on for one song and shuts them down again.
+// Card is the speakers and the headphone jack. It stays quiet at boot. Play
+// turns the clocks, DMA and amplifiers (or the jack's codec) on for one song
+// and shuts them down again.
 type Card struct {
 	mu   sync.Mutex
 	busy bool
@@ -38,42 +40,97 @@ type Card struct {
 	dma  *admac.Controller
 	clk  *nco.Controller
 	amps []*audio.TAS2764
+	jack atomic.Pointer[audio.CS42L84] // nil until the codec is ready
 	log  func(string, ...any)
 }
 
 type playState struct {
-	nco, mca, dma, amps bool
+	nco, mca, dma, out bool
 }
 
-// Play streams stereo frames to the speakers. next returns ok false at the
-// end. The card adds silence, the volume ceiling and the crossover.
+// errMoved ends a playback because something was plugged in or out.
+var errMoved = errors.New("macaudio: the jack changed")
+
+// output is where a playback goes.
+type output struct {
+	Link
+	name  string
+	codec *audio.CS42L84 // the jack's; nil for the speakers
+}
+
+// output is the headphones when some are plugged in, as on macOS.
+func (c *Card) output() output {
+	if j := c.jack.Load(); j != nil && c.cfg.Jack != nil && j.Plugged() {
+		return output{Link: *c.cfg.Jack, name: "headphones", codec: j}
+	}
+	return output{Link: c.cfg.Link, name: "speakers"}
+}
+
+// activate unmutes or mutes the output. The clocks are running both times.
+func (c *Card) activate(ctx context.Context, o output, on bool) error {
+	if o.codec != nil {
+		if on {
+			return o.codec.Start(ctx, true)
+		}
+		return o.codec.Stop(ctx)
+	}
+	var errs []error
+	for _, amp := range c.amps {
+		if err := amp.SetActive(ctx, on); err != nil {
+			errs = append(errs, err)
+			if on {
+				break
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Play streams stereo frames to the headphones if some are plugged in, else
+// to the speakers, and moves over when that changes. next returns ok false
+// at the end. The card adds silence, and for the speakers the volume ceiling
+// and the crossover.
 func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bool)) (err error) {
 	if next == nil {
 		return errors.New("macaudio: no audio")
 	}
+	release, err := c.take()
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(ctx, PlayLimit)
+	defer cancel()
+	for {
+		if err := c.playTo(ctx, c.output(), next); !errors.Is(err, errMoved) {
+			return err
+		}
+	}
+}
+
+// take makes the caller the card's only user.
+func (c *Card) take() (release func(), err error) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.busy {
-		c.mu.Unlock()
-		return errors.New("macaudio: already playing")
+		return nil, errors.New("macaudio: already playing")
+	}
+	if c.dma == nil || c.dma.Allocator() == nil {
+		return nil, errors.New("macaudio: audio DMA has no buffer")
 	}
 	c.busy = true
-	c.mu.Unlock()
-	defer func() {
+	return func() {
 		c.mu.Lock()
 		c.busy = false
 		c.mu.Unlock()
-	}()
-	if c.dma == nil || c.dma.Allocator() == nil {
-		return errors.New("macaudio: audio DMA has no buffer")
-	}
+	}, nil
+}
 
-	ctx, cancel := context.WithTimeout(ctx, PlayLimit)
-	defer cancel()
-
+func (c *Card) playTo(ctx context.Context, o output, next func() (left, right float64, ok bool)) (err error) {
 	var st playState
 	var nextSubmit, nextReport int
 	defer func() {
-		if qerr := c.quiesce(ctx, st); qerr != nil {
+		if qerr := c.quiesce(ctx, o, st); qerr != nil {
 			if err == nil {
 				err = qerr
 			} else {
@@ -90,32 +147,41 @@ func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bo
 	if err = c.alive(ctx); err != nil {
 		return err
 	}
-	c.say("play: NCO ch %d at %d Hz, MCA cluster %d, DMA ch %d, %d amps muted",
-		c.cfg.NCOChannel, nco.BCLK48x256, c.cfg.FE, c.cfg.TXChannel, len(c.amps))
-	if err = c.clk.SetRate(c.cfg.NCOChannel, nco.BCLK48x256); err != nil {
+	c.say("play: to the %s: NCO ch %d at %d Hz, MCA cluster %d, DMA ch %d",
+		o.name, o.NCOChannel, o.BCLK(), o.FE, o.TXChannel)
+	if err = c.clk.SetRate(o.NCOChannel, o.BCLK()); err != nil {
 		return err
 	}
 	st.nco = true
-	if err = c.mca.PrepareSpeaker(c.cfg.Plan()); err != nil {
+	if err = c.mca.PrepareSpeaker(o.Plan()); err != nil {
 		return err
 	}
 	st.mca = true
 
-	ch := c.cfg.TXChannel
+	ch := o.TXChannel
 	if err = c.dma.ResetChannel(ch); err != nil {
 		return c.dmaErr(err)
 	}
 	st.dma = true
-	if err = c.dma.ConfigureBus(ch, 32, 4); err != nil {
+	if err = c.dma.ConfigureBus(ch, 32, min(o.Channels, 4)); err != nil {
 		return c.dmaErr(err)
 	}
-	buf, err := c.dma.Allocator().Alloc(RingPeriods*PeriodBytes, dart.PageSize)
+	if o.codec != nil {
+		if err = c.dma.UseSRAM(ch); err != nil {
+			return c.dmaErr(err)
+		}
+	}
+	period := PeriodFrames * o.Channels * 4
+	buf, err := c.dma.Allocator().Alloc(RingPeriods*period, dart.PageSize)
 	if err != nil {
 		return err
 	}
 	defer buf.Free()
 
 	mix := NewMix(next)
+	if o.codec != nil {
+		mix = NewStereo(next)
+	}
 	ended := false
 	submit := func() error {
 		room, err := c.dma.CanSubmit(ch)
@@ -125,7 +191,7 @@ func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bo
 		if !room || nextSubmit-nextReport >= RingPeriods {
 			return nil
 		}
-		done, err := submitPeriod(c.dma, ch, buf, nextSubmit, mix)
+		done, err := submitPeriod(c.dma, ch, buf, period, nextSubmit, mix)
 		if err != nil {
 			return c.dmaErr(err)
 		}
@@ -139,7 +205,7 @@ func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bo
 	if err = submit(); err != nil {
 		return err
 	}
-	if err = c.mca.ArmTX(ctx, c.cfg.FE); err != nil {
+	if err = c.mca.ArmTX(ctx, o.FE); err != nil {
 		return err
 	}
 	if err = c.dma.Start(ch); err != nil {
@@ -154,23 +220,24 @@ func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bo
 			break
 		}
 	}
-	if err = c.mca.EnableTX(c.cfg.FE); err != nil {
+	if err = c.mca.EnableTX(o.FE); err != nil {
 		return err
 	}
 	// Unmute only after the high-pass, volume, clocks and DMA are running.
 	// SetActive refuses if the amplifier program did not finish.
-	st.amps = true
-	for _, amp := range c.amps {
-		if err = amp.SetActive(ctx, true); err != nil {
-			return err
-		}
+	st.out = true
+	if err = c.activate(ctx, o, true); err != nil {
+		return err
 	}
-	c.say("play: %d amps unmuted", len(c.amps))
+	c.say("play: %s unmuted", o.name)
 
 	last := time.Now()
 	for {
 		if err = c.alive(ctx); err != nil {
 			return err
+		}
+		if (c.output().codec != nil) != (o.codec != nil) {
+			return errMoved
 		}
 		_, ok, perr := c.dma.PollReport(ch)
 		if perr != nil {
@@ -198,10 +265,10 @@ func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bo
 	}
 }
 
-func submitPeriod(ctl *admac.Controller, ch int, buf *dma.Buffer, index int, mix *Mix) (bool, error) {
+func submitPeriod(ctl *admac.Controller, ch int, buf *dma.Buffer, period, index int, mix *Mix) (bool, error) {
 	slot := index % RingPeriods
-	off := slot * PeriodBytes
-	n, done := WritePeriod(buf.Bytes[off:off+PeriodBytes], mix)
+	off := slot * period
+	n, done := WritePeriod(buf.Bytes[off:off+period], mix)
 	if err := ctl.Submit(ch, buf.Bus+uint64(off), uint32(n), 0, true); err != nil {
 		return done, err
 	}
@@ -230,34 +297,32 @@ func (c *Card) alive(ctx context.Context) error {
 	return nil
 }
 
-// quiesce mutes and shuts the amplifiers down while the clocks still run,
+// quiesce mutes and shuts the output down while the clocks still run,
 // then stops the serdes, DMA and bit clock. A cancelled Play still runs it.
-func (c *Card) quiesce(ctx context.Context, st playState) error {
+func (c *Card) quiesce(ctx context.Context, o output, st playState) error {
 	mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	var errs []error
-	if st.amps {
-		for _, amp := range c.amps {
-			if err := amp.SetActive(mctx, false); err != nil {
-				errs = append(errs, err)
-			}
+	if st.out {
+		if err := c.activate(mctx, o, false); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if st.mca {
-		if err := c.mca.QuietSpeaker(c.cfg.FE, c.cfg.Ports); err != nil {
+		if err := c.mca.QuietSpeaker(o.FE, o.Ports); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	if st.dma {
-		if err := c.dma.Stop(c.cfg.TXChannel); err != nil {
+		if err := c.dma.Stop(o.TXChannel); err != nil {
 			errs = append(errs, err)
 		}
-		if err := c.dma.ResetChannel(c.cfg.TXChannel); err != nil {
+		if err := c.dma.ResetChannel(o.TXChannel); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	if st.nco {
-		if err := c.clk.Disable(c.cfg.NCOChannel); err != nil {
+		if err := c.clk.Disable(o.NCOChannel); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -283,8 +348,19 @@ func wait(ctx context.Context, d time.Duration) error {
 
 // Devices reports the card for lsdev.
 func (c *Card) Devices() []string {
-	return []string{fmt.Sprintf("speakers: %d amps, MCA cluster %d, DMA ch %d, NCO ch %d; muted until play",
+	out := []string{fmt.Sprintf("speakers: %d amps, MCA cluster %d, DMA ch %d, NCO ch %d; muted until play",
 		len(c.amps), c.cfg.FE, c.cfg.TXChannel, c.cfg.NCOChannel)}
+	if l := c.cfg.Jack; l != nil {
+		s := "codec not ready"
+		if j := c.jack.Load(); j != nil {
+			s = j.State()
+		}
+		out = append(out, fmt.Sprintf("headphone jack: %s; MCA cluster %d, port %v, DMA ch %d/%d, NCO ch %d",
+			s, l.FE, l.Ports, l.TXChannel, l.RXChannel, l.NCOChannel))
+	} else {
+		out = append(out, fmt.Sprintf("headphone jack: %v", c.cfg.JackErr))
+	}
+	return out
 }
 
 // Drivers registers the J316 card and the generic macaudio compatible.
@@ -327,6 +403,17 @@ func run(ctx context.Context, d *dev.Device) error {
 	card := &Card{run: ctx, cfg: cfg, mca: mc, dma: dm, clk: ck, amps: amps, log: d.Logf}
 	d.Logf("muted until play: %d amps, MCA cluster %d ports %v, DMA ch %d, NCO ch %d",
 		len(amps), cfg.FE, cfg.Ports, cfg.TXChannel, cfg.NCOChannel)
+	if cfg.Jack != nil {
+		// the speakers don't wait for the jack's codec
+		d.Proc.Go(func(ctx context.Context) {
+			j, err := lookup[*audio.CS42L84](ctx, d, cfg.Codec)
+			if err != nil {
+				d.Logf("no headphones: %v", err)
+				return
+			}
+			card.jack.Store(j)
+		})
+	}
 	d.Ready(card)
 	<-ctx.Done()
 	return nil

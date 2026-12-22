@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
-	"image/color"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,14 +13,15 @@ import (
 	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/layout"
-	gioclip "gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
 	"godeep/kernel/proc"
+	"godeep/kernel/style"
 	"godeep/net/bluetooth"
+	"godeep/pkg/panel"
 )
 
 // openBTWindow opens the Gio Bluetooth devices & fast pairing window.
@@ -55,6 +54,7 @@ type btGioApp struct {
 	p       *proc.Proc
 	th      *material.Theme
 	closeFn func()
+	poke    func() // wakes the window this is a part of (Settings); nil: its own
 
 	appCtx    context.Context
 	appCancel context.CancelFunc
@@ -85,6 +85,10 @@ type btGioApp struct {
 	passCancel  widget.Clickable
 	passEdit    widget.Editor
 	rowBtns     map[string]*widget.Clickable
+	power       widget.Bool
+	powerBusy   bool   // switching (under mu)
+	renaming    string // the address whose new name is being typed
+	nameEdit    widget.Editor
 }
 
 func newBTGioApp(parentCtx context.Context, env Env, p *proc.Proc, th *material.Theme, closeFn func()) *btGioApp {
@@ -103,6 +107,7 @@ func newBTGioApp(parentCtx context.Context, env Env, p *proc.Proc, th *material.
 	a.list.Axis = layout.Vertical
 	a.passEdit.SingleLine = true
 	a.passEdit.Submit = true
+	a.nameEdit.SingleLine, a.nameEdit.Submit = true, true
 	a.spawn(a.bootstrap)
 	return a
 }
@@ -110,6 +115,10 @@ func newBTGioApp(parentCtx context.Context, env Env, p *proc.Proc, th *material.
 func (a *btGioApp) Wake() <-chan struct{} { return a.wake }
 
 func (a *btGioApp) notify() {
+	if a.poke != nil {
+		a.poke()
+		return
+	}
 	select {
 	case a.wake <- struct{}{}:
 	default:
@@ -221,10 +230,60 @@ func (a *btGioApp) refreshHost() {
 	a.notify()
 }
 
+// doPower turns Bluetooth on or off, for good (the pref radios).
+func (a *btGioApp) doPower(on bool) {
+	a.mu.Lock()
+	if a.powerBusy {
+		a.mu.Unlock()
+		return
+	}
+	a.powerBusy = true
+	a.mu.Unlock()
+	if !on {
+		a.stopScan()
+	}
+	a.spawn(func(ctx context.Context) {
+		err := setRadios(ctx, a.env, func(r *radiosPref) { r.BluetoothOff = !on })
+		a.mu.Lock()
+		a.powerBusy = false
+		a.mu.Unlock()
+		switch {
+		case err != nil:
+			a.setStatus(2, err.Error())
+		case on:
+			a.setStatus(0, "Bluetooth is on: paired devices reconnect when they're used")
+		default:
+			a.setStatus(0, "Bluetooth is off")
+		}
+		a.refreshHost()
+	})
+}
+
+// doRename gives a paired device another name.
+func (a *btGioApp) doRename(addrStr, name string) {
+	a.mu.Lock()
+	h := a.host
+	a.mu.Unlock()
+	a.renaming = ""
+	if h == nil {
+		return
+	}
+	a.spawn(func(ctx context.Context) {
+		addr, err := bluetooth.ParseAddr(addrStr)
+		if err == nil {
+			err = h.Rename(ctx, addr, name)
+		}
+		if err != nil {
+			a.setStatus(2, "Rename: "+err.Error())
+		}
+		a.refreshHost()
+	})
+}
+
 func (a *btGioApp) startScan() {
 	a.mu.Lock()
 	h := a.host
-	if h == nil {
+	if h == nil || a.snap.Off {
 		a.mu.Unlock()
 		return
 	}
@@ -609,16 +668,10 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 		}
 	}
 
-	// Palette derived cleanly from the desktop's theme.
-	bg := a.th.Bg
-	fg := a.th.Fg
-	accent := a.th.ContrastBg
-	cardBG := btShiftColor(bg, 14)
-	cardBorder := btShiftColor(bg, 34)
-	muted := btMixColor(fg, bg, 0.45)
-	okColor := color.NRGBA{R: 0x9e, G: 0xce, B: 0x6a, A: 0xff}
-	errColor := color.NRGBA{R: 0xf7, G: 0x76, B: 0x8e, A: 0xff}
-	warnColor := color.NRGBA{R: 0xe0, G: 0xaf, B: 0x68, A: 0xff}
+	look := panel.Look(a.th)
+	bg, fg, accent, muted := look.Page, look.Text, look.Accent, look.Muted
+	cardBorder := look.Edge
+	okColor, errColor, warnColor := style.Good, style.Bad, style.Warn
 
 	paint.Fill(gtx.Ops, bg)
 
@@ -652,7 +705,7 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 	if prompt != nil {
 		p := prompt
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return btCard(gtx, btMixColor(accent, bg, 0.14), accent, func(gtx layout.Context) layout.Dimensions {
+			return panel.CardEdge(gtx, a.th, accent, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						lbl := material.Body1(a.th, "Pairing verification · "+p.peer)
@@ -675,17 +728,11 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 									return lbl.Layout(gtx)
 								}),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									b := material.Button(a.th, &a.confirmYes, "Confirm")
-									b.Background = okColor
-									b.Color = bg
-									return b.Layout(gtx)
+									return panel.ButtonIn(a.th, &a.confirmYes, "Confirm", okColor, bg)(gtx)
 								}),
 								layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									b := material.Button(a.th, &a.confirmNo, "Reject")
-									b.Background = errColor
-									b.Color = bg
-									return b.Layout(gtx)
+									return panel.ButtonIn(a.th, &a.confirmNo, "Reject", errColor, bg)(gtx)
 								}),
 							)
 						case btPromptPasskey:
@@ -698,17 +745,11 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 								}),
 								layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									b := material.Button(a.th, &a.passSubmit, "Pair")
-									b.Background = accent
-									b.Color = bg
-									return b.Layout(gtx)
+									return panel.ButtonIn(a.th, &a.passSubmit, "Pair", accent, bg)(gtx)
 								}),
 								layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									b := material.Button(a.th, &a.passCancel, "Cancel")
-									b.Background = cardBorder
-									b.Color = fg
-									return b.Layout(gtx)
+									return panel.ButtonIn(a.th, &a.passCancel, "Cancel", cardBorder, fg)(gtx)
 								}),
 							)
 						}
@@ -719,18 +760,43 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 		})
 	}
 
+	// The switch.
+	a.mu.Lock()
+	known, powerBusy := a.host != nil, a.powerBusy
+	a.mu.Unlock()
+	if known {
+		if a.power.Update(gtx) {
+			a.doPower(a.power.Value)
+		} else if !powerBusy {
+			a.power.Value = !snap.Off
+		}
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, panel.Line(a.th, 14, "Bluetooth", fg)),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return panel.Switch(a.th, &a.power, "Bluetooth")(gtx)
+					}))
+			})
+		})
+		if snap.Off { // nothing else to do
+			bonds, nearby = nil, nil
+		}
+	}
+
 	// 2. Section: My Devices (Connected & Paired)
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-		title := fmt.Sprintf("MY DEVICES (%d)", len(bonds))
-		lbl := material.Caption(a.th, title)
-		lbl.Font.Weight = font.Bold
-		lbl.Color = muted
-		return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, lbl.Layout)
+		return panel.Head(a.th, fmt.Sprintf("My devices (%d)", len(bonds)))(gtx)
 	})
 	if len(bonds) == 0 {
+		none := "No paired devices yet. Put a mouse, keyboard, or peripheral in pairing mode and click Pair below."
+		if snap.Off {
+			none = "Bluetooth is off."
+		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return btCard(gtx, cardBG, cardBorder, func(gtx layout.Context) layout.Dimensions {
-				lbl := material.Body2(a.th, "No paired devices yet. Put a mouse, keyboard, or peripheral in pairing mode and click Pair below.")
+			return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
+				lbl := material.Body2(a.th, none)
 				lbl.Color = muted
 				return lbl.Layout(gtx)
 			})
@@ -754,12 +820,35 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 		if forgetBtn.Clicked(gtx) && !isBusy {
 			a.doForget(bond.Addr, bond.Name)
 		}
+		renameBtn := a.btn("rename:" + addrUpper)
+		renaming := a.renaming == addrUpper
+		if renameBtn.Clicked(gtx) {
+			if renaming {
+				a.doRename(bond.Addr, a.nameEdit.Text())
+			} else {
+				a.renaming = addrUpper
+				a.nameEdit.SetText(btDisplayName(bond.Name, bond.Addr))
+				a.nameEdit.SetCaret(a.nameEdit.Len(), 0)
+				gtx.Execute(key.FocusCmd{Tag: &a.nameEdit})
+			}
+		}
+		if renaming {
+			for {
+				ev, ok := a.nameEdit.Update(gtx)
+				if !ok {
+					break
+				}
+				if _, ok := ev.(widget.SubmitEvent); ok {
+					a.doRename(bond.Addr, a.nameEdit.Text())
+				}
+			}
+		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			border := cardBorder
 			if connected {
 				border = okColor
 			}
-			return btCard(gtx, cardBG, border, func(gtx layout.Context) layout.Dimensions {
+			return panel.CardEdge(gtx, a.th, border, func(gtx layout.Context) layout.Dimensions {
 				name := btDisplayName(bond.Name, bond.Addr)
 				meta := bond.Addr + " · " + btBondKind(bond)
 				if connected {
@@ -783,13 +872,16 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 						} else if adv != nil {
 							dot = accent
 						}
-						return btDot(gtx, dot)
+						return panel.Dot(gtx, dot)
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								lbl := material.Body1(a.th, name)
+								if renaming {
+									return material.Editor(a.th, &a.nameEdit, "Name").Layout(gtx)
+								}
+								lbl := material.Label(a.th, 14, name)
 								lbl.Font.Weight = font.Bold
 								lbl.Color = fg
 								return lbl.Layout(gtx)
@@ -813,70 +905,66 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 						btnBG, btnFG := accent, bg
 						if connected {
 							label = "Disconnect"
-							btnBG, btnFG = cardBorder, fg
+							btnBG, btnFG = look.Tint, fg
 						} else if isBusy {
 							label = busyVerb + "..."
 							btnBG, btnFG = cardBorder, muted
 						}
-						btn := material.Button(a.th, connBtn, label)
-						btn.Background = btnBG
-						btn.Color = btnFG
-						btn.Inset = layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6), Left: unit.Dp(12), Right: unit.Dp(12)}
-						return btn.Layout(gtx)
+						return panel.ButtonIn(a.th, connBtn, label, btnBG, btnFG)(gtx)
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						btn := material.Button(a.th, forgetBtn, "Forget")
-						btn.Background = cardBorder
-						btn.Color = errColor
-						btn.Inset = layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6), Left: unit.Dp(10), Right: unit.Dp(10)}
-						return btn.Layout(gtx)
+						label := "Rename"
+						if renaming {
+							label = "Save"
+						}
+						return panel.Button(a.th, renameBtn, label)(gtx)
+					}),
+					layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return panel.Danger(a.th, forgetBtn, "Forget")(gtx)
 					}),
 				)
 			})
 		})
 	}
 
+	if snap.Off {
+		scanning, hiddenUnnamed = false, 0
+	}
 	// 3. Section: Nearby Devices (Live Scan)
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: unit.Dp(10), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					hdr := fmt.Sprintf("NEARBY DEVICES (%d)", len(nearby))
-					if scanning {
-						hdr += " · live"
-					}
-					lbl := material.Caption(a.th, hdr)
-					lbl.Font.Weight = font.Bold
-					lbl.Color = muted
-					return lbl.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if hiddenUnnamed == 0 && !a.showUnnamed {
-						return layout.Dimensions{}
-					}
-					label := fmt.Sprintf("Show unnamed (%d)", hiddenUnnamed)
-					if a.showUnnamed {
-						label = "Hide unnamed"
-					}
-					btn := material.Button(a.th, &a.unnamedBtn, label)
-					btn.Background = cardBG
-					btn.Color = muted
-					btn.TextSize = unit.Sp(11)
-					btn.Inset = layout.Inset{Top: unit.Dp(3), Bottom: unit.Dp(3), Left: unit.Dp(8), Right: unit.Dp(8)}
-					return btn.Layout(gtx)
-				}),
-			)
-		})
+		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				hdr := fmt.Sprintf("Nearby devices (%d)", len(nearby))
+				if scanning {
+					hdr += " · live"
+				}
+				return panel.Head(a.th, hdr)(gtx)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if hiddenUnnamed == 0 && !a.showUnnamed {
+					return layout.Dimensions{}
+				}
+				label := fmt.Sprintf("Show unnamed (%d)", hiddenUnnamed)
+				if a.showUnnamed {
+					label = "Hide unnamed"
+				}
+				return panel.ButtonIn(a.th, &a.unnamedBtn, label, look.Card, muted)(gtx)
+			}),
+		)
 	})
 
 	if len(nearby) == 0 {
 		msg := "Click Scan to discover nearby Bluetooth devices."
+		if snap.Off {
+			msg = "Turn Bluetooth on to look for devices."
+		}
 		if scanning {
 			msg = "Listening for nearby devices... Put your mouse or keyboard in pairing mode."
 		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return btCard(gtx, cardBG, cardBorder, func(gtx layout.Context) layout.Dimensions {
+			return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
 				lbl := material.Body2(a.th, msg)
 				lbl.Color = muted
 				return lbl.Layout(gtx)
@@ -896,9 +984,9 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			border := cardBorder
 			if adv.HID() {
-				border = btMixColor(accent, cardBorder, 0.5)
+				border = style.Mix(accent, cardBorder, 0.5)
 			}
-			return btCard(gtx, cardBG, border, func(gtx layout.Context) layout.Dimensions {
+			return panel.CardEdge(gtx, a.th, border, func(gtx layout.Context) layout.Dimensions {
 				name := btDisplayName(adv.Name, addrStr)
 				tag := btAdvBadge(adv)
 				sig := btSignalBars(adv.RSSI)
@@ -907,7 +995,7 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								lbl := material.Body1(a.th, name)
+								lbl := material.Label(a.th, 14, name)
 								if adv.Name != "" {
 									lbl.Font.Weight = font.Bold
 									lbl.Color = fg
@@ -936,13 +1024,9 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 							btnBG, btnFG = cardBorder, muted
 						} else if !adv.Connectable {
 							label = "Beacon"
-							btnBG, btnFG = cardBG, muted
+							btnBG, btnFG = look.Card, muted
 						}
-						btn := material.Button(a.th, pairBtn, label)
-						btn.Background = btnBG
-						btn.Color = btnFG
-						btn.Inset = layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6), Left: unit.Dp(14), Right: unit.Dp(14)}
-						return btn.Layout(gtx)
+						return panel.ButtonIn(a.th, pairBtn, label, btnBG, btnFG)(gtx)
 					}),
 				)
 			})
@@ -962,10 +1046,7 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								lbl := material.H5(a.th, "Bluetooth")
-								lbl.Font.Weight = font.Bold
-								lbl.Color = fg
-								return lbl.Layout(gtx)
+								return panel.Title(a.th, "Bluetooth")(gtx)
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								lbl := material.Caption(a.th, sub)
@@ -981,11 +1062,7 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 							label = "Stop Scan"
 							btnBG, btnFG = warnColor, bg
 						}
-						btn := material.Button(a.th, &a.scanBtn, label)
-						btn.Background = btnBG
-						btn.Color = btnFG
-						btn.Inset = layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(16), Right: unit.Dp(16)}
-						return btn.Layout(gtx)
+						return panel.ButtonIn(a.th, &a.scanBtn, label, btnBG, btnFG)(gtx)
 					}),
 				)
 			}),
@@ -993,7 +1070,7 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 			// Scrollable body
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return material.List(a.th, &a.list).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
-					return layout.Inset{Bottom: unit.Dp(8)}.Layout(gtx, rows[i])
+					return layout.Inset{Bottom: style.RowGap}.Layout(gtx, rows[i])
 				})
 			}),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
@@ -1109,61 +1186,5 @@ func btSignalBars(rssi int8) string {
 		return "▂▄__"
 	default:
 		return "▂___"
-	}
-}
-
-func btCard(gtx layout.Context, bg, border color.NRGBA, w layout.Widget) layout.Dimensions {
-	return widget.Border{Color: border, CornerRadius: unit.Dp(8), Width: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Stack{}.Layout(gtx,
-			layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-				rr := gtx.Dp(unit.Dp(8))
-				defer gioclip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, rr).Push(gtx.Ops).Pop()
-				paint.ColorOp{Color: bg}.Add(gtx.Ops)
-				paint.PaintOp{}.Add(gtx.Ops)
-				return layout.Dimensions{Size: gtx.Constraints.Min}
-			}),
-			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-				return layout.UniformInset(unit.Dp(12)).Layout(gtx, w)
-			}),
-		)
-	})
-}
-
-func btDot(gtx layout.Context, c color.NRGBA) layout.Dimensions {
-	d := gtx.Dp(unit.Dp(10))
-	sz := image.Pt(d, d)
-	defer gioclip.UniformRRect(image.Rectangle{Max: sz}, d/2).Push(gtx.Ops).Pop()
-	paint.ColorOp{Color: c}.Add(gtx.Ops)
-	paint.PaintOp{}.Add(gtx.Ops)
-	return layout.Dimensions{Size: sz}
-}
-
-func btShiftColor(c color.NRGBA, delta int) color.NRGBA {
-	clamp := func(v int) uint8 {
-		if v < 0 {
-			return 0
-		}
-		if v > 255 {
-			return 255
-		}
-		return uint8(v)
-	}
-	return color.NRGBA{
-		R: clamp(int(c.R) + delta),
-		G: clamp(int(c.G) + delta),
-		B: clamp(int(c.B) + delta),
-		A: 0xff,
-	}
-}
-
-func btMixColor(a, b color.NRGBA, t float64) color.NRGBA {
-	mix := func(x, y uint8) uint8 {
-		return uint8(float64(x)*t + float64(y)*(1-t) + 0.5)
-	}
-	return color.NRGBA{
-		R: mix(a.R, b.R),
-		G: mix(a.G, b.G),
-		B: mix(a.B, b.B),
-		A: 0xff,
 	}
 }

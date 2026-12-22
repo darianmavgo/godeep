@@ -107,6 +107,21 @@ func buildMacBootImage(r *Run) error {
 				return fmt.Errorf("%s: %w", s, err)
 			}
 		}
+		// so is the camera's (drivers/apple/isp/fw/README.md)
+		cal, _ := filepath.Glob("/lib/firmware/apple/isp_*.dat")
+		for _, f := range cal {
+			if b, err := os.ReadFile(f); err == nil && len(b) > 0 {
+				if err := os.WriteFile(filepath.Join(r.root, "drivers/apple/isp/fw", filepath.Base(f)), b, 0o644); err != nil {
+					return err
+				}
+			}
+		}
+		// the light sensor's calibration is optional: not every Linux has it
+		if b, err := os.ReadFile("/lib/firmware/apple/aop-als-cal.bin"); err == nil && len(b) > 0 {
+			if err := os.WriteFile(filepath.Join(r.root, "drivers/apple/aop/fw/als-cal.bin"), b, 0o644); err != nil {
+				return err
+			}
+		}
 	}
 	if err := r.With("BOARD", "applem1").Do("image"); err != nil {
 		return err

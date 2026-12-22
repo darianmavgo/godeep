@@ -2,6 +2,7 @@ package ai
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -36,6 +37,9 @@ func geminiHeaders(h http.Header, cred Credential, stream bool) {
 	h.Set("User-Agent", "godeep-ai")
 	if cred.Kind == "oauth" {
 		h.Set("Authorization", "Bearer "+cred.Token)
+		if cred.QuotaProject != "" {
+			h.Set("x-goog-user-project", cred.QuotaProject)
+		}
 	} else if cred.Token != "" {
 		h.Set("x-goog-api-key", cred.Token)
 	}
@@ -69,12 +73,16 @@ func buildGeminiRequest(req Request) ([]byte, error) {
 				parts = append(parts, map[string]any{"text": m.Text})
 			}
 			for _, tc := range m.ToolCalls {
-				parts = append(parts, map[string]any{
+				part := map[string]any{
 					"functionCall": map[string]any{
 						"name": tc.Name,
 						"args": jsonObjectOrEmpty(tc.Arguments),
 					},
-				})
+				}
+				if tc.ThoughtSignature != "" {
+					part["thoughtSignature"] = tc.ThoughtSignature
+				}
+				parts = append(parts, part)
 			}
 			appendTurn("model", parts)
 		case RoleTool:
@@ -139,8 +147,10 @@ type geminiPacket struct {
 		FinishReason string `json:"finishReason"`
 		Content      struct {
 			Parts []struct {
-				Text         string `json:"text"`
-				FunctionCall *struct {
+				Text             string `json:"text"`
+				Thought          bool   `json:"thought,omitempty"`
+				ThoughtSignature string `json:"thoughtSignature,omitempty"`
+				FunctionCall     *struct {
 					Name string          `json:"name"`
 					Args json.RawMessage `json:"args"`
 				} `json:"functionCall"`
@@ -162,14 +172,31 @@ type geminiPacket struct {
 func ParseGeminiResponse(body []byte, status int) (Response, error) {
 	var pkt geminiPacket
 	if err := json.Unmarshal(body, &pkt); err != nil {
-		return Response{}, fmt.Errorf("antigravity: HTTP %d: %s", status, Clip(body, 500))
+		return Response{}, &APIError{
+			Provider:   ProviderAntigravity,
+			StatusCode: status,
+			Message:    Clip(body, 500),
+		}
 	}
 	if status < 200 || status >= 300 || pkt.Error != nil {
 		msg := Clip(body, 500)
-		if pkt.Error != nil && pkt.Error.Message != "" {
-			msg = pkt.Error.Message
+		errType := ""
+		code := status
+		if pkt.Error != nil {
+			if pkt.Error.Message != "" {
+				msg = pkt.Error.Message
+			}
+			errType = pkt.Error.Status
+			if code == 0 && pkt.Error.Code != 0 {
+				code = pkt.Error.Code
+			}
 		}
-		return Response{}, fmt.Errorf("antigravity: HTTP %d: %s", status, msg)
+		return Response{}, &APIError{
+			Provider:   ProviderAntigravity,
+			StatusCode: code,
+			Type:       errType,
+			Message:    msg,
+		}
 	}
 	out := Response{
 		Usage: Usage{
@@ -183,15 +210,16 @@ func ParseGeminiResponse(body []byte, status int) (Response, error) {
 		var text strings.Builder
 		callIdx := 0
 		for _, pt := range cand.Content.Parts {
-			if pt.Text != "" {
+			if pt.Text != "" && !pt.Thought {
 				text.WriteString(pt.Text)
 			}
 			if pt.FunctionCall != nil {
 				callIdx++
 				out.ToolCalls = append(out.ToolCalls, ToolCall{
-					ID:        fmt.Sprintf("call_%d", callIdx),
-					Name:      pt.FunctionCall.Name,
-					Arguments: rawJSONOrEmpty(pt.FunctionCall.Args),
+					ID:               fmt.Sprintf("call_%d", callIdx),
+					Name:             pt.FunctionCall.Name,
+					Arguments:        rawJSONOrEmpty(pt.FunctionCall.Args),
+					ThoughtSignature: pt.ThoughtSignature,
 				})
 			}
 		}
@@ -233,7 +261,12 @@ func ParseGeminiSSE(r io.Reader, onEvent func(Event)) (Response, error) {
 			if msg == "" {
 				msg = raw
 			}
-			err := fmt.Errorf("antigravity: stream error: %s", msg)
+			err := &APIError{
+				Provider:   ProviderAntigravity,
+				StatusCode: pkt.Error.Code,
+				Type:       pkt.Error.Status,
+				Message:    msg,
+			}
 			emit(Event{Kind: EventError, Err: err})
 			return err
 		}
@@ -249,16 +282,17 @@ func ParseGeminiSSE(r io.Reader, onEvent func(Event)) (Response, error) {
 				out.StopReason = cand.FinishReason
 			}
 			for _, pt := range cand.Content.Parts {
-				if pt.Text != "" {
+				if pt.Text != "" && !pt.Thought {
 					text.WriteString(pt.Text)
 					emit(Event{Kind: EventText, Text: pt.Text})
 				}
 				if pt.FunctionCall != nil {
 					callIdx++
 					tc := ToolCall{
-						ID:        fmt.Sprintf("call_%d", callIdx),
-						Name:      pt.FunctionCall.Name,
-						Arguments: rawJSONOrEmpty(pt.FunctionCall.Args),
+						ID:               fmt.Sprintf("call_%d", callIdx),
+						Name:             pt.FunctionCall.Name,
+						Arguments:        rawJSONOrEmpty(pt.FunctionCall.Args),
+						ThoughtSignature: pt.ThoughtSignature,
 					}
 					out.ToolCalls = append(out.ToolCalls, tc)
 					emit(Event{Kind: EventToolCall, ToolCall: tc})
@@ -294,5 +328,71 @@ func ParseGeminiSSE(r io.Reader, onEvent func(Event)) (Response, error) {
 	}
 	out.Text = text.String()
 	emit(Event{Kind: EventDone, StopReason: out.StopReason, Usage: out.Usage})
+	return out, nil
+}
+
+// ListGeminiModels queries /v1beta/models and returns the models that support
+// generateContent, stripped of their leading "models/" prefix.
+func ListGeminiModels(ctx context.Context, httpClient *http.Client, baseURL string, cred Credential) ([]string, error) {
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+	base := strings.TrimRight(baseURL, "/")
+	if base == "" {
+		base = DefaultBaseURL(ProviderAntigravity)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1beta/models?pageSize=100", nil)
+	if err != nil {
+		return nil, err
+	}
+	geminiHeaders(httpReq.Header, cred, false)
+	resp, err := httpClient.Do(httpReq)
+	if err != nil {
+		return nil, redactCredErr(err, cred)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, redactCredErr(err, cred)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_, perr := ParseGeminiResponse(raw, resp.StatusCode)
+		return nil, redactCredErr(perr, cred)
+	}
+	return ParseGeminiModels(raw)
+}
+
+// ParseGeminiModels extracts generateContent-capable model IDs from a
+// /v1beta/models JSON response.
+func ParseGeminiModels(raw []byte) ([]string, error) {
+	var doc struct {
+		Models []struct {
+			Name                       string   `json:"name"`
+			SupportedGenerationMethods []string `json:"supportedGenerationMethods"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("antigravity: models response: %w", err)
+	}
+	out := make([]string, 0, len(doc.Models))
+	for _, m := range doc.Models {
+		name := strings.TrimPrefix(strings.TrimSpace(m.Name), "models/")
+		if name == "" {
+			continue
+		}
+		if len(m.SupportedGenerationMethods) > 0 {
+			ok := false
+			for _, meth := range m.SupportedGenerationMethods {
+				if meth == "generateContent" || meth == "streamGenerateContent" {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				continue
+			}
+		}
+		out = append(out, name)
+	}
 	return out, nil
 }

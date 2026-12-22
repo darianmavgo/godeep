@@ -3,6 +3,9 @@
 package applem1
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"godeep/drivers/sdhci"
 	"godeep/drivers/simplefb"
 	"godeep/drivers/xnufb"
@@ -15,19 +18,26 @@ import (
 	"godeep/drivers/apple/agx"
 	"godeep/drivers/apple/ane"
 	"godeep/drivers/apple/ans"
+	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/audio"
+	"godeep/drivers/apple/avd"
+	"godeep/drivers/apple/ave"
 	"godeep/drivers/apple/cd321x"
+	"godeep/drivers/apple/cpufreq"
 	"godeep/drivers/apple/dcp"
 	"godeep/drivers/apple/dp855"
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
 	"godeep/drivers/apple/isp"
+	"godeep/drivers/apple/jpeg"
 	"godeep/drivers/apple/macaudio"
 	"godeep/drivers/apple/mca"
-	"godeep/drivers/apple/media"
 	"godeep/drivers/apple/nco"
 	"godeep/drivers/apple/pcie"
+	"godeep/drivers/apple/pmp"
+	"godeep/drivers/apple/prores"
+	"godeep/drivers/apple/scaler"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
@@ -84,9 +94,14 @@ func init() {
 	dev.Register(xhci.NICDriver())
 	dev.Register(smc.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }, func(s *smc.SMC) { smcDev.Store(s) }))
 	dev.Register(smc.RTCDriver())
+	dev.Register(smc.RebootDriver())
+	dev.Register(aop.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
+	dev.Register(aop.MicDriver())
+	dev.Register(pmp.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
 	for _, d := range sio.Drivers(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }) {
 		dev.Register(d)
 	}
+	dev.Register(cpufreq.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
 	dev.Register(spmi.Driver(window))
 	dev.Register(fpwm.Driver(window))
 	dev.Register(uart.Driver(window))
@@ -115,9 +130,15 @@ func init() {
 	for _, d := range isp.Drivers(win64) {
 		dev.Register(d)
 	}
-	for _, d := range media.Drivers(window) {
-		dev.Register(d)
-	}
+	dev.Register(ave.Driver(window, func(addr, size uint64) {
+		for a := addr &^ 63; a < addr+size; a += 64 {
+			dcache_civac(a)
+		}
+	}))
+	dev.Register(prores.Driver(window))
+	dev.Register(jpeg.Driver(window))
+	dev.Register(scaler.Driver(window))
+	dev.Register(avd.Driver(window))
 	for _, d := range ane.Drivers(window) {
 		dev.Register(d)
 	}
@@ -129,6 +150,7 @@ func init() {
 	for _, d := range dcp.Drivers(win64) {
 		dev.Register(d)
 	}
+	dev.Register(dcp.HDMIDriver(win64))
 	// Internal PCIe (Asahi's pcie-apple.c): Wi-Fi/BT on port 0, the SD card
 	// reader (GL9755, SDHCI) on port 1.
 	dev.Register(pcie.Driver(window))
@@ -186,4 +208,38 @@ func wifiCalBlob() []byte {
 		}
 	})
 	return blob
+}
+
+// hotSpots are the SMC's keys for the hottest place of each core (Linux's
+// t6000 thermal sensors: the E cluster and both P clusters).
+var hotSpots = []string{"Te02", "Tp02", "Tp06", "Tp0A", "Tp0E", "Tp0I", "Tp0M", "Tp0Q", "Tp0U", "Tp0Y", "Tp0c"}
+
+// coreTemperature is the hottest core's, in °C.
+func coreTemperature(ctx context.Context) (float64, error) {
+	s := smcDev.Load()
+	if s == nil {
+		return 0, errors.New("no SMC to read the cores' temperatures")
+	}
+	var hottest float64
+	for _, k := range hotSpots {
+		t, err := s.ReadTempC(ctx, k)
+		if err != nil {
+			return 0, fmt.Errorf("temperature %s: %w", k, err)
+		}
+		hottest = max(hottest, float64(t))
+	}
+	if !(hottest > 1 && hottest < 150) {
+		return 0, fmt.Errorf("the cores' temperatures make no sense: %.1f °C", hottest)
+	}
+	return hottest, nil
+}
+
+// cpufreqConfig is the clusters and what their governor goes by.
+func cpufreqConfig(root *fdt.Node) any {
+	cs, err := cpufreq.ClustersFromFDT(root)
+	if err != nil {
+		return err
+	}
+	return cpufreq.Config{Clusters: cs, Idle: idleStats{}.CPUIdle, Core: coreIndex, CoreRegs: coreRegsSummary, Efficient: 2,
+		Temperature: coreTemperature, Memory: "pmp"}
 }

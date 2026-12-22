@@ -1,0 +1,722 @@
+package js
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+)
+
+// Host is what the document binding needs from the page around it.
+type Host interface {
+	// Rect is the border box of n in CSS pixels relative to the viewport,
+	// after bringing style and layout up to date. ok is false when n has
+	// no box (display:none, not in the document).
+	Rect(n *dom.Node) (x, y, w, h float64, ok bool)
+	// ComputedStyle returns a computed property value of n.
+	ComputedStyle(n *dom.Node, prop string) string
+	// Viewport is the layout viewport size in CSS pixels and the scroll offset.
+	Viewport() (w, h, scrollX, scrollY float64)
+	// ScrollTo scrolls the viewport.
+	ScrollTo(x, y float64)
+	// Changed is told when the document changed, so style and layout are stale.
+	Changed()
+}
+
+// DOM binds a document to a runtime. Nodes cross into JavaScript as integer
+// ids; the prelude keeps one wrapper object per id.
+type DOM struct {
+	r        *Runtime
+	host     Host
+	doc      *dom.Node
+	nodes    []*dom.Node // id → node; id 0 is null
+	ids      map[*dom.Node]int
+	selCache map[string][]css.Selector
+
+	idxValid bool
+	byID     map[string][]*dom.Node
+	byClass  map[string][]*dom.Node
+	byTag    map[string][]*dom.Node
+}
+
+// BindDOM exposes doc to scripts as the global document.
+func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
+	d := &DOM{r: r, host: host, doc: doc, nodes: []*dom.Node{nil}, ids: map[*dom.Node]int{}, selCache: map[string][]css.Selector{}}
+	r.Register("__dom", d.call)
+	return d
+}
+
+func (d *DOM) invalidateIdx() {
+	d.idxValid = false
+}
+
+func (d *DOM) ensureIdx() {
+	if d.idxValid {
+		return
+	}
+	if d.byID == nil {
+		d.byID = map[string][]*dom.Node{}
+		d.byClass = map[string][]*dom.Node{}
+		d.byTag = map[string][]*dom.Node{}
+	} else {
+		clear(d.byID)
+		clear(d.byClass)
+		clear(d.byTag)
+	}
+	walkElements(d.doc, func(e *dom.Node) bool {
+		if e.Tag != "" {
+			d.byTag[e.Tag] = append(d.byTag[e.Tag], e)
+		}
+		if id := e.Get("id"); id != "" {
+			d.byID[id] = append(d.byID[id], e)
+		}
+		if cls := e.Get("class"); cls != "" {
+			i := 0
+			for i < len(cls) {
+				for i < len(cls) && (cls[i] == ' ' || cls[i] == '\t' || cls[i] == '\n' || cls[i] == '\r' || cls[i] == '\f') {
+					i++
+				}
+				start := i
+				for i < len(cls) && !(cls[i] == ' ' || cls[i] == '\t' || cls[i] == '\n' || cls[i] == '\r' || cls[i] == '\f') {
+					i++
+				}
+				if i > start {
+					w := cls[start:i]
+					d.byClass[w] = append(d.byClass[w], e)
+				}
+			}
+		}
+		return true
+	})
+	d.idxValid = true
+}
+
+func (d *DOM) inDoc(n *dom.Node) bool {
+	if n == d.doc {
+		return true
+	}
+	for p := n; p != nil; p = p.Parent {
+		if p == d.doc {
+			return true
+		}
+	}
+	return false
+}
+
+func isDescendant(e, root *dom.Node) bool {
+	for p := e.Parent; p != nil; p = p.Parent {
+		if p == root {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *DOM) selectorCandidates(sel css.Selector) ([]*dom.Node, bool) {
+	if len(sel.Parts) == 0 {
+		return nil, false
+	}
+	last := sel.Parts[len(sel.Parts)-1]
+	if last.ID != "" {
+		return d.byID[last.ID], true
+	}
+	if len(last.Classes) > 0 {
+		best := d.byClass[last.Classes[0]]
+		for _, cl := range last.Classes[1:] {
+			if cand := d.byClass[cl]; len(cand) < len(best) {
+				best = cand
+			}
+		}
+		return best, true
+	}
+	if last.Tag != "" && last.Tag != "*" {
+		return d.byTag[last.Tag], true
+	}
+	return nil, false
+}
+
+// ID returns the script id of n (0 for nil), assigning one if needed.
+func (d *DOM) ID(n *dom.Node) int {
+	if n == nil {
+		return 0
+	}
+	if id, ok := d.ids[n]; ok {
+		return id
+	}
+	d.nodes = append(d.nodes, n)
+	id := len(d.nodes) - 1
+	d.ids[n] = id
+	return id
+}
+
+// Node returns the node with script id id.
+func (d *DOM) Node(id int) *dom.Node {
+	if id <= 0 || id >= len(d.nodes) {
+		return nil
+	}
+	return d.nodes[id]
+}
+
+func (d *DOM) idList(ns []*dom.Node) []any {
+	out := make([]any, len(ns))
+	for i, n := range ns {
+		out[i] = d.ID(n)
+	}
+	return out
+}
+
+// domError carries a DOMException name to the prelude, which rethrows it.
+func domError(name, msg string) error { return fmt.Errorf("DOMException:%s:%s", name, msg) }
+
+func asDOMError(err error) error {
+	var de *dom.Error
+	if errors.As(err, &de) {
+		return domError(de.Name, de.Message)
+	}
+	return err
+}
+
+var nodeTypes = map[dom.Type]int{
+	dom.TypeElement: 1, dom.TypeText: 3, dom.TypeComment: 8, dom.TypeDocument: 9, dom.TypeDoctype: 10, dom.TypeFragment: 11,
+}
+
+func (d *DOM) call(a []any) (res any, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			res, err = nil, fmt.Errorf("__dom %v: %v", a[0], p)
+		}
+	}()
+	if len(a) == 0 {
+		return nil, errors.New("__dom: no op")
+	}
+	op := toStr(a[0])
+	arg := func(i int) any {
+		if i+1 < len(a) {
+			return a[i+1]
+		}
+		return nil
+	}
+	node := func(i int) *dom.Node { return d.Node(toInt(arg(i))) }
+	n := node(0)
+	switch op {
+	case "doc":
+		return d.ID(d.doc), nil
+	case "info": // [nodeType, nodeName-ish tag, namespace]
+		if n == nil {
+			return nil, errors.New("no such node")
+		}
+		return []any{nodeTypes[n.Type], n.Tag, n.NS}, nil
+	case "parent":
+		return d.ID(n.Parent), nil
+	case "children":
+		return d.idList(n.Children), nil
+	case "count":
+		return len(n.Children), nil
+	case "child":
+		i := toInt(arg(1))
+		if i < 0 || i >= len(n.Children) {
+			return 0, nil
+		}
+		return d.ID(n.Children[i]), nil
+	case "first":
+		if len(n.Children) == 0 {
+			return 0, nil
+		}
+		return d.ID(n.Children[0]), nil
+	case "last":
+		if len(n.Children) == 0 {
+			return 0, nil
+		}
+		return d.ID(n.Children[len(n.Children)-1]), nil
+	case "next":
+		return d.ID(n.Sibling(1)), nil
+	case "prev":
+		return d.ID(n.Sibling(-1)), nil
+	case "elements": // element children
+		var out []*dom.Node
+		for _, c := range n.Children {
+			if c.Type == dom.TypeElement {
+				out = append(out, c)
+			}
+		}
+		return d.idList(out), nil
+	case "text":
+		return n.TextContent(), nil
+	case "setText":
+		for _, c := range append([]*dom.Node(nil), n.Children...) {
+			c.Remove()
+		}
+		if s := toStr(arg(1)); s != "" {
+			n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: s, Owner: n.Document()}, nil)
+		}
+		d.invalidateIdx()
+		d.changed()
+		return nil, nil
+	case "data":
+		return n.Text, nil
+	case "setData":
+		n.Text = toStr(arg(1))
+		d.changed()
+		return nil, nil
+	case "getAttr":
+		k := attrKey(n, toStr(arg(1)))
+		if !n.HasAttr(k) {
+			return nil, nil
+		}
+		return n.Get(k), nil
+	case "hasAttr":
+		return n.HasAttr(attrKey(n, toStr(arg(1)))), nil
+	case "setAttr":
+		k := attrKey(n, toStr(arg(1)))
+		n.SetAttr(k, toStr(arg(2)))
+		if k == "id" || k == "class" {
+			d.invalidateIdx()
+		}
+		if sc, ok := d.host.(interface{ StyleChangedNode(*dom.Node) }); ok && (k == "class" || k == "id" || k == "style") {
+			sc.StyleChangedNode(n)
+		} else if sc, ok := d.host.(interface{ StyleChanged() }); ok && (k == "class" || k == "id" || k == "style") {
+			sc.StyleChanged()
+		} else {
+			d.changed()
+		}
+		return nil, nil
+	case "removeAttr":
+		k := attrKey(n, toStr(arg(1)))
+		n.RemoveAttr(k)
+		if k == "id" || k == "class" {
+			d.invalidateIdx()
+		}
+		if sc, ok := d.host.(interface{ StyleChangedNode(*dom.Node) }); ok && (k == "class" || k == "id" || k == "style") {
+			sc.StyleChangedNode(n)
+		} else if sc, ok := d.host.(interface{ StyleChanged() }); ok && (k == "class" || k == "id" || k == "style") {
+			sc.StyleChanged()
+		} else {
+			d.changed()
+		}
+		return nil, nil
+	case "classOp": // id, op("add"|"remove"|"toggle"), token
+		if n == nil || n.Type != dom.TypeElement {
+			return false, nil
+		}
+		cop := toStr(arg(1))
+		tok := toStr(arg(2))
+		cur := n.Get("class")
+		has := dom.HasClassWord(cur, tok)
+		var next string
+		var res bool
+		changed := false
+		switch cop {
+		case "add":
+			res = true
+			if !has {
+				if cur == "" {
+					next = tok
+				} else {
+					next = cur + " " + tok
+				}
+				changed = true
+			}
+		case "remove":
+			res = false
+			if has {
+				parts := strings.Fields(cur)
+				out := parts[:0]
+				for _, p := range parts {
+					if p != tok {
+						out = append(out, p)
+					}
+				}
+				next = strings.Join(out, " ")
+				changed = true
+			}
+		case "toggle":
+			if has {
+				res = false
+				parts := strings.Fields(cur)
+				out := parts[:0]
+				for _, p := range parts {
+					if p != tok {
+						out = append(out, p)
+					}
+				}
+				next = strings.Join(out, " ")
+				changed = true
+			} else {
+				res = true
+				if cur == "" {
+					next = tok
+				} else {
+					next = cur + " " + tok
+				}
+				changed = true
+			}
+		}
+		if changed {
+			n.SetAttr("class", next)
+			d.invalidateIdx()
+			if sc, ok := d.host.(interface{ StyleChangedNode(*dom.Node) }); ok {
+				sc.StyleChangedNode(n)
+			} else if sc, ok := d.host.(interface{ StyleChanged() }); ok {
+				sc.StyleChanged()
+			} else {
+				d.changed()
+			}
+		}
+		return res, nil
+	case "attrs": // [name, value, name, value, ...]
+		var out []any
+		for _, k := range n.AttrNames() {
+			out = append(out, k, n.Get(k))
+		}
+		return out, nil
+	case "create":
+		el := dom.NewElement(d.doc, strings.ToLower(toStr(arg(0))))
+		return d.ID(el), nil
+	case "createNS":
+		el := dom.NewElement(d.doc, toStr(arg(1)))
+		el.NS = nsShort(toStr(arg(0)))
+		return d.ID(el), nil
+	case "createText":
+		return d.ID(&dom.Node{Type: dom.TypeText, Text: toStr(arg(0)), Owner: d.doc}), nil
+	case "createComment":
+		return d.ID(&dom.Node{Type: dom.TypeComment, Text: toStr(arg(0)), Owner: d.doc}), nil
+	case "createFragment":
+		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.doc}), nil
+	case "attachShadow":
+		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.doc, ShadowHost: n}
+		if n != nil {
+			n.ShadowRoot = frag
+			d.changed()
+		}
+		return d.ID(frag), nil
+	case "insert": // parent, child, ref
+		if err := n.InsertBefore(node(1), node(2)); err != nil {
+			return nil, asDOMError(err)
+		}
+		d.invalidateIdx()
+		d.changed()
+		return nil, nil
+	case "replace": // parent, new, old
+		if err := n.ReplaceChild(node(1), node(2)); err != nil {
+			return nil, asDOMError(err)
+		}
+		d.invalidateIdx()
+		d.changed()
+		return nil, nil
+	case "remove":
+		if n.Parent != nil {
+			n.Remove()
+			d.invalidateIdx()
+			d.changed()
+		}
+		return nil, nil
+	case "clone":
+		return d.ID(n.Clone(arg(1) == true)), nil
+	case "content": // a template's content fragment
+		if n.Content == nil {
+			return 0, nil
+		}
+		return d.ID(n.Content), nil
+	case "innerHTML":
+		return n.InnerHTML(), nil
+	case "outerHTML":
+		return n.OuterHTML(), nil
+	case "setInnerHTML":
+		frag, err := dom.ParseFragment(n, toStr(arg(1)))
+		if err != nil {
+			return nil, err
+		}
+		target := n
+		if n.Content != nil {
+			target = n.Content
+		}
+		target.ReplaceChildren(frag)
+		d.invalidateIdx()
+		d.changed()
+		return nil, nil
+	case "parseFragment": // context, html → fragment id
+		frag, err := dom.ParseFragment(n, toStr(arg(1)))
+		if err != nil {
+			return nil, err
+		}
+		return d.ID(frag), nil
+	case "parseDocument":
+		doc, err := dom.ParseString(toStr(arg(0)))
+		if err != nil {
+			return nil, err
+		}
+		return d.ID(doc), nil
+	case "contains":
+		return n != nil && n.Contains(node(1)), nil
+	case "compare":
+		return compareDocumentPosition(n, node(1)), nil
+	case "matches", "closest", "qs", "qsa":
+		selStr := toStr(arg(1))
+		sels, ok := d.selCache[selStr]
+		if !ok {
+			var err error
+			sels, err = css.ParseSelectors(selStr)
+			if err != nil {
+				return nil, domError("SyntaxError", fmt.Sprintf("'%s' is not a valid selector", selStr))
+			}
+			if len(d.selCache) < 512 {
+				d.selCache[selStr] = sels
+			}
+		}
+		var scope *dom.Node
+		if n != nil && n.Type == dom.TypeElement {
+			scope = n
+		}
+		switch op {
+		case "matches":
+			return n.Type == dom.TypeElement && css.MatchAnyScope(sels, n, scope), nil
+		case "closest":
+			for p := n; p != nil; p = p.Parent {
+				if p.Type == dom.TypeElement && css.MatchAnyScope(sels, p, scope) {
+					return d.ID(p), nil
+				}
+			}
+			return 0, nil
+		case "qs":
+			if len(sels) == 1 && d.inDoc(n) {
+				d.ensureIdx()
+				if cand, ok := d.selectorCandidates(sels[0]); ok {
+					isRootDoc := n == d.doc
+					for _, e := range cand {
+						if (isRootDoc || isDescendant(e, n)) && css.MatchScope(sels[0], e, scope) {
+							return d.ID(e), nil
+						}
+					}
+					return 0, nil
+				}
+			}
+			var hit *dom.Node
+			walkElements(n, func(e *dom.Node) bool {
+				if css.MatchAnyScope(sels, e, scope) {
+					hit = e
+					return false
+				}
+				return true
+			})
+			return d.ID(hit), nil
+		default:
+			if len(sels) == 1 && d.inDoc(n) {
+				d.ensureIdx()
+				if cand, ok := d.selectorCandidates(sels[0]); ok {
+					isRootDoc := n == d.doc
+					out := make([]*dom.Node, 0, len(cand))
+					for _, e := range cand {
+						if (isRootDoc || isDescendant(e, n)) && css.MatchScope(sels[0], e, scope) {
+							out = append(out, e)
+						}
+					}
+					return d.idList(out), nil
+				}
+			}
+			var out []*dom.Node
+			walkElements(n, func(e *dom.Node) bool {
+				if css.MatchAnyScope(sels, e, scope) {
+					out = append(out, e)
+				}
+				return true
+			})
+			return d.idList(out), nil
+		}
+	case "byTag":
+		tag := strings.ToLower(toStr(arg(1)))
+		if tag != "*" && d.inDoc(n) {
+			d.ensureIdx()
+			cand := d.byTag[tag]
+			if n == d.doc {
+				return d.idList(cand), nil
+			}
+			var out []*dom.Node
+			for _, e := range cand {
+				if isDescendant(e, n) {
+					out = append(out, e)
+				}
+			}
+			return d.idList(out), nil
+		}
+		var out []*dom.Node
+		walkElements(n, func(e *dom.Node) bool {
+			if tag == "*" || e.Tag == tag {
+				out = append(out, e)
+			}
+			return true
+		})
+		return d.idList(out), nil
+	case "byClass":
+		want := strings.Fields(toStr(arg(1)))
+		if len(want) == 0 {
+			return []any{}, nil
+		}
+		if d.inDoc(n) {
+			d.ensureIdx()
+			best := d.byClass[want[0]]
+			for _, w := range want[1:] {
+				if c := d.byClass[w]; len(c) < len(best) {
+					best = c
+				}
+			}
+			isRootDoc := n == d.doc
+			var out []*dom.Node
+			for _, e := range best {
+				if (isRootDoc || isDescendant(e, n)) && hasClasses(e, want) {
+					out = append(out, e)
+				}
+			}
+			return d.idList(out), nil
+		}
+		var out []*dom.Node
+		walkElements(n, func(e *dom.Node) bool {
+			if hasClasses(e, want) {
+				out = append(out, e)
+			}
+			return true
+		})
+		return d.idList(out), nil
+	case "byId":
+		id := toStr(arg(1))
+		if d.inDoc(n) {
+			d.ensureIdx()
+			for _, e := range d.byID[id] {
+				if n == d.doc || isDescendant(e, n) {
+					return d.ID(e), nil
+				}
+			}
+			return 0, nil
+		}
+		var hit *dom.Node
+		walkElements(n, func(e *dom.Node) bool {
+			if e.Get("id") == id && e.HasAttr("id") {
+				hit = e
+				return false
+			}
+			return true
+		})
+		return d.ID(hit), nil
+	case "rect":
+		x, y, w, h, ok := d.host.Rect(n)
+		if !ok {
+			return []any{0.0, 0.0, 0.0, 0.0}, nil
+		}
+		return []any{x, y, w, h}, nil
+	case "computed":
+		return d.host.ComputedStyle(n, toStr(arg(1))), nil
+	case "viewport":
+		if d.host == nil {
+			return []any{1280.0, 720.0, 0.0, 0.0}, nil
+		}
+		w, h, sx, sy := d.host.Viewport()
+		return []any{w, h, sx, sy}, nil
+	case "scrollTo":
+		d.host.ScrollTo(toFloat(arg(0)), toFloat(arg(1)))
+		return nil, nil
+	case "adopt":
+		n.Adopt(d.doc)
+		return nil, nil
+	}
+	return nil, fmt.Errorf("__dom: unknown op %q", op)
+}
+
+// attrKey lowercases attribute names on HTML elements, as the DOM does.
+func attrKey(n *dom.Node, k string) string {
+	if n != nil && n.NS == "" {
+		return strings.ToLower(k)
+	}
+	return k
+}
+
+func nsShort(uri string) string {
+	switch uri {
+	case "http://www.w3.org/1999/xhtml", "":
+		return ""
+	case "http://www.w3.org/2000/svg":
+		return "svg"
+	case "http://www.w3.org/1998/Math/MathML":
+		return "math"
+	}
+	return uri
+}
+
+func hasClasses(e *dom.Node, want []string) bool {
+	cls := e.Get("class")
+	if cls == "" {
+		return false
+	}
+	for _, w := range want {
+		if !dom.HasClassWord(cls, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// walkElements visits the element descendants of n in tree order (not n
+// itself) until fn returns false.
+func walkElements(n *dom.Node, fn func(*dom.Node) bool) bool {
+	for _, c := range n.Children {
+		if c.Type == dom.TypeElement {
+			if !fn(c) {
+				return false
+			}
+		}
+		if !walkElements(c, fn) {
+			return false
+		}
+	}
+	return true
+}
+
+func compareDocumentPosition(a, b *dom.Node) int {
+	const (
+		disconnected = 1
+		preceding    = 2
+		following    = 4
+		contains     = 8
+		containedBy  = 16
+		implSpecific = 32
+	)
+	if a == b {
+		return 0
+	}
+	if a == nil || b == nil || a.Root() != b.Root() {
+		return disconnected | implSpecific | following
+	}
+	if a.Contains(b) {
+		return containedBy | following
+	}
+	if b.Contains(a) {
+		return contains | preceding
+	}
+	// Order by the paths from the root.
+	pa, pb := path(a), path(b)
+	i := 0
+	for i < len(pa) && i < len(pb) && pa[i] == pb[i] {
+		i++
+	}
+	if pa[i].Index() < pb[i].Index() {
+		return following
+	}
+	return preceding
+}
+
+func path(n *dom.Node) []*dom.Node {
+	var p []*dom.Node
+	for ; n != nil; n = n.Parent {
+		p = append([]*dom.Node{n}, p...)
+	}
+	return p
+}
+
+// changed tells the host the document changed. A DOM bound without a host
+// (BindDOM(rt, doc, nil): scripts on a parsed document, no page around it)
+// has nothing to tell.
+func (d *DOM) changed() {
+	if d.host != nil {
+		d.host.Changed()
+	}
+}

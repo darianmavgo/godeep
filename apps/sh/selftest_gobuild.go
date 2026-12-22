@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,10 +20,11 @@ import (
 // testGoBuild builds a program with the go command in this kernel, twice,
 // each from an empty build cache: the standard library it needs is
 // compiled, assembled and linked in the kernel both times (apps/gocmd,
-// cmd/go/inproc). Both builds must give the same godeep/arm64 ELF. A third
-// build reads its sources from the ram: volume and writes the binary there
-// (the volumes are mounted under /mnt for the go command), and gives the
-// same ELF, read back through the volume.
+// cmd/go/inproc). The target is linux/arm64: a program for godeep links only
+// with a board package, which is the kernel's. Both builds must give the
+// same ELF. A third build reads its sources from the ram: volume and writes
+// the binary there (the volumes are mounted under /mnt for the go command),
+// and gives the same ELF, read back through the volume.
 func testGoBuild(ctx context.Context, env Env) error {
 	if guestTarget(env) == "host" {
 		return skipf("the hosted go command starts the host's tools")
@@ -47,14 +49,19 @@ func testGoBuild(ctx context.Context, env Env) error {
 			return err
 		}
 	}
-	prevCache, hadCache := os.LookupEnv("GOCACHE")
-	defer func() {
-		if hadCache {
-			os.Setenv("GOCACHE", prevCache)
-		} else {
-			os.Unsetenv("GOCACHE")
-		}
-	}()
+	for _, k := range []string{"GOCACHE", "GOOS", "GOARCH", "CGO_ENABLED"} {
+		prev, had := os.LookupEnv(k)
+		defer func() {
+			if had {
+				os.Setenv(k, prev)
+			} else {
+				os.Unsetenv(k)
+			}
+		}()
+	}
+	os.Setenv("GOOS", "linux")
+	os.Setenv("GOARCH", "arm64")
+	os.Setenv("CGO_ENABLED", "0")
 	var outs [2][]byte
 	var took [2]time.Duration
 	for i := range outs {
@@ -72,7 +79,7 @@ func testGoBuild(ctx context.Context, env Env) error {
 			Main:   gocmd.Main,
 		})
 		if err := p.Wait(ctx); err != nil {
-			return fmt.Errorf("build %d: %v\n%s", i+1, err, log.String())
+			return fmt.Errorf("build %d: %v\n%s%s", i+1, err, log.String(), goBuildTrace(cache))
 		}
 		took[i] = time.Since(t0)
 		b, err := os.ReadFile(bin)
@@ -98,7 +105,7 @@ func testGoBuild(ctx context.Context, env Env) error {
 	if f.Machine != elf.EM_AARCH64 {
 		return fmt.Errorf("built for %v, want arm64", f.Machine)
 	}
-	return passed{note: strings.TrimSpace(fmt.Sprintf("%d-byte godeep/arm64 binary, built twice from an empty cache: %v, %v; on ram: %v",
+	return passed{note: strings.TrimSpace(fmt.Sprintf("%d-byte linux/arm64 binary, built twice from an empty cache: %v, %v; on ram: %v",
 		len(outs[0]), took[0].Round(time.Millisecond), took[1].Round(time.Millisecond), tookVol.Round(time.Millisecond)))}
 }
 
@@ -141,4 +148,46 @@ func goBuildOnVolume(ctx context.Context, env Env, gocmd prog.Program, files map
 		return nil, 0, fmt.Errorf("build on ram: %v\n%s", err, log.String())
 	}
 	return b, took, nil
+}
+
+// goBuildTrace says what a failed build left: the assembly files the go
+// command could see in package runtime, and the objects in the runtime's
+// archive in its cache.
+func goBuildTrace(cache string) string {
+	var out strings.Builder
+	ents, err := os.ReadDir("/goroot/src/runtime")
+	fmt.Fprintf(&out, "runtime: %d files (%v):", len(ents), err)
+	for _, e := range ents {
+		if strings.HasSuffix(e.Name(), "_arm64.s") || e.Name() == "asm.s" {
+			fmt.Fprintf(&out, " %s", e.Name())
+		}
+	}
+	out.WriteByte('\n')
+	_ = fs.WalkDir(os.DirFS(cache), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		b, err := os.ReadFile(path.Join(cache, name))
+		if err != nil {
+			fmt.Fprintf(&out, "%s: %v\n", name, err)
+			return nil
+		}
+		ar, ok := bytes.CutPrefix(b, []byte("!<arch>\n"))
+		if !ok || len(b) < 1<<20 {
+			return nil
+		}
+		fmt.Fprintf(&out, "%s (%d bytes):", path.Base(name), len(b))
+		for len(ar) >= 60 {
+			size, err := strconv.Atoi(strings.TrimSpace(string(ar[48:58])))
+			if err != nil || size < 0 || string(ar[58:60]) != "`\n" {
+				fmt.Fprintf(&out, " bad header %q", ar[:60])
+				break
+			}
+			fmt.Fprintf(&out, " %s=%d", strings.TrimSpace(string(ar[:16])), size)
+			ar = ar[min(60+size+size&1, len(ar)):]
+		}
+		out.WriteByte('\n')
+		return nil
+	})
+	return out.String()
 }

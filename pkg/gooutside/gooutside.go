@@ -42,6 +42,8 @@ const (
 	StreamShare   byte = 8  // GoShare batch file transfer: Offer -> Decision -> file streams + SHA-256 -> Receipt
 	StreamHello   byte = 9  // client -> server: JSON HelloInfo capability & identity handshake
 	StreamDesktop byte = 10 // persistent RDP stream: DesktopConfig, paced DesktopFrame, DesktopAck, DesktopInput
+	StreamAgent   byte = 11 // client -> server: uint32 len + JSON AgentRequest; server -> client: NDJSON AgentEvent stream
+	StreamSecrets byte = 12 // client -> server: uint32 len + JSON SecretsRequest; server -> client: uint32 len + JSON SecretsBundle
 )
 
 // MaxPut is the largest file a Put sends (a gzipped kernel is ~20 MB).
@@ -62,6 +64,8 @@ type Handlers struct {
 	Share   func(ctx context.Context, peer PeerInfo, st Stream) error
 	Hello   func(ctx context.Context, peer PeerInfo) HelloInfo
 	Desktop func(ctx context.Context, peer PeerInfo, st Stream) error
+	Agent   func(ctx context.Context, req AgentRequest, send func(AgentEvent) error) error
+	Secrets func(ctx context.Context, peer PeerInfo, req SecretsRequest) (SecretsBundle, error)
 }
 
 // ServerTLSConfig generates an ephemeral Ed25519 TLS 1.3 config for gooutside.
@@ -291,6 +295,10 @@ func handleStream(ctx context.Context, peer PeerInfo, st Stream, h Handlers) {
 		if h.Desktop != nil {
 			_ = h.Desktop(ctx, peer, st)
 		}
+	case StreamAgent:
+		serveAgent(ctx, st, h.Agent)
+	case StreamSecrets:
+		serveSecrets(ctx, peer, st, h.Secrets)
 	}
 }
 

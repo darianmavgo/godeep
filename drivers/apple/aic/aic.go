@@ -6,10 +6,8 @@
 // which is godeep's oneshot pattern already. Interrupt numbers here are
 // die<<24 | irq, the event register's own encoding.
 //
-// The board polls Event from a kernel thread instead of taking IRQ
-// exceptions (see board/applem1): interrupts still arrive as channel
-// events, without changing the exception vectors of a boot path that
-// works.
+// The board reads Event from the IRQ exception (board/applem1 irq.go), or
+// polls it from a kernel thread early in the boot and as the fallback.
 package aic
 
 import (

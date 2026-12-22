@@ -3,6 +3,8 @@
 package main
 
 import (
+	"hash/crc32"
+
 	"godeep/board/goboot"
 	"godeep/kernel/adt"
 	"godeep/kernel/mmio"
@@ -17,6 +19,8 @@ import (
 //   - extracts ACIO, PCIEC, and ATC PHY tunables + t6000 efuses
 //   - reads GPU core counts and leakage fuses (t6000)
 //   - allocates SIO fwdata and ISP heap from top of usable RAM
+//   - takes checksums of the video encoder's firmware
+//   - programs the address filters (DAPF) of the AOP, PMP, ISP and AVE DARTs
 func initHardwareHandoff(pl *platform, f *kboot.Facts) {
 	bus := goboot.Bus()
 	read32 := func(addr uint64) uint32 { return bus.Read32(addr) }
@@ -41,7 +45,66 @@ func initHardwareHandoff(pl *platform, f *kboot.Facts) {
 	initGPUHandoff(bus, read32, pl, f)
 	initSIOHandoff(pl, f, top)
 	initISPHandoff(bus, pl, f, top)
+	initAVEHandoff(f)
 	initSEPManifests(pl, f)
+	initDAPF(bus, pl)
+}
+
+// initDAPF programs every DART address filter this machine has, as m1n1's
+// dapf_init_all does just before it starts the kernel. Like m1n1 it powers the
+// block down again afterwards.
+func initDAPF(bus mmio.Regs64, pl *platform) {
+	for _, e := range kboot.DAPFNodes {
+		n := pl.tree.Find(e.Path)
+		if n == nil {
+			continue
+		}
+		base, size, err := adtx.Reg(n, "reg", e.Reg)
+		if err != nil {
+			say("dapf: %s: %v\n", e.Path, err)
+			continue
+		}
+		writes, err := kboot.DAPFWrites(n)
+		if err != nil {
+			say("dapf: %v\n", err)
+			continue
+		}
+		gated := len(adtx.U32s(n, "clock-gates")) > 0
+		if gated {
+			if err := pl.pmgr.PowerOnNode(bus, n); err != nil {
+				say("dapf: %s: power on failed: %v\n", e.Path, err)
+				continue
+			}
+		}
+		if applyDAPF(bus, base, writes) {
+			say("dapf: %s: %d registers at %#x (size %#x)\n", e.Path, len(writes), base, size)
+		} else {
+			say("dapf: %s: write at %#x faulted\n", e.Path, base)
+		}
+		if gated {
+			if err := pl.pmgr.PowerOffNode(bus, n); err != nil {
+				say("dapf: %s: power off failed: %v\n", e.Path, err)
+			}
+		}
+	}
+}
+
+// applyDAPF does the writes; a fault ends them and reports false, so the
+// kernel still boots.
+func applyDAPF(bus mmio.Regs64, base uint64, writes []kboot.DAPFWrite) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	for _, w := range writes {
+		if w.Wide {
+			bus.Write64(base+w.Off, w.Val)
+		} else {
+			bus.Write32(base+w.Off, uint32(w.Val))
+		}
+	}
+	return true
 }
 
 func lockDisp0DART(bus mmio.Regs64, tree *adt.Node) {
@@ -244,6 +307,32 @@ func initSIOHandoff(pl *platform, f *kboot.Facts, top *kboot.TopAllocator) {
 	}
 }
 
+// initAVEHandoff takes the checksums of the video encoder's firmware.
+func initAVEHandoff(f *kboot.Facts) {
+	for _, s := range f.AVE.Segments {
+		sum, ok := checksum(s.Phys, uint64(s.Size))
+		if !ok {
+			say("ave: reading %s at %#x faulted\n", s.Name, s.Phys)
+			f.AVE = kboot.AVEFacts{}
+			return
+		}
+		f.AVE.CRC32 = append(f.AVE.CRC32, sum)
+		say("ave: %s %#x bytes at %#x, checksum %08x\n", s.Name, s.Size, s.Phys, sum)
+	}
+}
+
+// checksum is memory's CRC-32; a fault gives ok false, as in read32Safe.
+func checksum(phys, size uint64) (sum uint32, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	sum = crc32.ChecksumIEEE(goboot.Phys(phys, size))
+	goboot.Clean(phys, size) // leaves nothing of it in the caches
+	return sum, true
+}
+
 func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.TopAllocator) {
 	if len(f.ISP.Segments) == 0 {
 		return
@@ -263,7 +352,7 @@ func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.To
 	}
 	defer pl.pmgr.PowerOffNode(bus, ispNode)
 
-	ispBase, _, err := adtx.Reg(ispNode, "reg", 0)
+	ispBase, ispSize, err := adtx.Reg(ispNode, "reg", 0)
 	if err != nil {
 		say("isp: reg 0: %v\n", err)
 		return
@@ -276,15 +365,47 @@ func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.To
 	const (
 		ispPMGRT6000  = 0x8
 		ispASCVersion = 0x1800000
+		ispASCRVBAR   = 0x1050000 // m1n1 ISP_ASC_RVBAR, a 64-bit reset vector
+		ispASCStatus  = 0x1400048
 		ispVerT6000   = 0xb3091
 	)
 	if err := pmgr.SetMode(bus, pmgrBase+ispPMGRT6000, pmgr.PSActive); err != nil {
 		say("isp: internal pmgr on failed: %v\n", err)
 		return
 	}
-	ver := bus.Read32(ispBase + ispASCVersion)
+	// m1n1 reads only the version here (read32 at +0x1800000). The reset
+	// vector is a different window: a 64-bit load of it aborted this boot
+	// (screens/IMG_2500.JPG, FAR 0x385050000 = isp 0x384000000 +
+	// ISP_ASC_RVBAR) after this domain was already on. Read the version
+	// the way m1n1 does, then the vector as two 32-bit loads, and keep
+	// going if that window still faults. The power gate below clears a
+	// vector we failed to capture; the property is then left absent.
+	ver, verOK := read32Safe(bus, ispBase+ispASCVersion)
+	if !verOK {
+		say("isp: version %#x faulted; continuing without the ISP\n", ispBase+ispASCVersion)
+		pmgr.SetMode(bus, pmgrBase+ispPMGRT6000, pmgr.PSPwrgate)
+		return
+	}
+	if rvOff := uint64(ispASCRVBAR); ispSize == 0 || rvOff+8 <= ispSize {
+		if v, ok := read64Split(bus, ispBase+rvOff); ok {
+			f.ISP.RVBAR = v
+			f.ISP.HaveRVBAR = true
+		} else {
+			say("isp: rvbar %#x faulted; continuing without it\n", ispBase+rvOff)
+		}
+	} else {
+		say("isp: rvbar %#x outside reg0 size %#x\n", ispASCRVBAR, ispSize)
+	}
+	if stOff := uint64(ispASCStatus); ispSize == 0 || stOff+4 <= ispSize {
+		if v, ok := read32Safe(bus, ispBase+stOff); ok {
+			f.ISP.ASCStatus = v
+			f.ISP.HaveStatus = true
+		} else {
+			say("isp: status %#x faulted\n", ispBase+stOff)
+		}
+	}
 	pmgr.SetMode(bus, pmgrBase+ispPMGRT6000, pmgr.PSPwrgate)
-	say("isp: version %#x\n", ver)
+	say("isp: version %#x rvbar %#x status %#x\n", ver, f.ISP.RVBAR, f.ISP.ASCStatus)
 
 	if ver != ispVerT6000 {
 		say("isp: unexpected version %#x\n", ver)
@@ -313,6 +434,33 @@ func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.To
 	f.ISP.HeapIOVA = heapIOVA
 	f.ISP.HeapSize = heapSize
 	say("isp: heap %#x..%#x (%#x @ %#x)\n", heapIOVA, heapTop, heapSize, heapPhys)
+}
+
+// read32Safe reads one register. A synchronous fault becomes a panic in
+// this goroutine (arm64.FaultPanics); recover turns it into ok false so
+// the handoff can continue.
+func read32Safe(bus mmio.Regs, addr uint64) (v uint32, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return bus.Read32(addr), true
+}
+
+// read64Split reads a 64-bit register as two 32-bit loads. A single
+// atomic.LoadUint64 is LDAR, and that access is what faulted the ISP
+// reset vector.
+func read64Split(bus mmio.Regs, addr uint64) (uint64, bool) {
+	lo, ok := read32Safe(bus, addr)
+	if !ok {
+		return 0, false
+	}
+	hi, ok := read32Safe(bus, addr+4)
+	if !ok {
+		return 0, false
+	}
+	return uint64(lo) | uint64(hi)<<32, true
 }
 
 // initSEPManifests copies the SEP local-policy (lpol) and iBoot (ibot)

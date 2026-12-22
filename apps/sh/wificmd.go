@@ -22,6 +22,9 @@ type wifiRadio interface {
 	Scan(ctx context.Context) ([]brcmfmac.BSS, error)
 	Connect(ctx context.Context, ssid, passphrase string) error
 	Disconnect(ctx context.Context) error
+	GiveUp(ctx context.Context) error
+	SetPower(ctx context.Context, on bool) error
+	Snapshot() brcmfmac.WiFiSnap
 	Devices() []string
 }
 
@@ -48,6 +51,15 @@ func wifiCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			return errors.New(wifiExportUsage)
 		}
 		return wifiImport(ctx, env, args[1])
+	}
+	if len(args) == 1 && (args[0] == "on" || args[0] == "off") {
+		return setRadios(ctx, env, func(r *radiosPref) { r.WiFiOff = args[0] == "off" })
+	}
+	if len(args) > 0 && args[0] == "forget" {
+		if len(args) != 2 {
+			return errors.New("usage: wifi forget SSID")
+		}
+		return forgetNetwork(ctx, env, args[1])
 	}
 	if len(args) > 0 && args[0] == "auto" {
 		if len(args) != 1 {
@@ -84,13 +96,9 @@ func wifiCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			return nil
 		}
 		w := table(env.out())
-		fmt.Fprintln(w, "SSID\tBSSID\tCH\tRSSI\tSECURITY")
+		fmt.Fprintln(w, "SSID\tBSSID\tBAND\tCH\tRSSI\tSECURITY")
 		for _, b := range list {
-			sec := "open"
-			if b.WPA2 {
-				sec = "WPA2"
-			}
-			fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%s\n", b.SSID, net.HardwareAddr(b.BSSID[:]), b.Channel, b.RSSI, sec)
+			fmt.Fprintf(w, "%s\t%s\t%d GHz\t%d\t%d\t%s\n", printable(b.SSID), net.HardwareAddr(b.BSSID[:]), b.Band, b.Channel, b.RSSI, b.Security)
 		}
 		return w.Flush()
 	case "join":
@@ -100,7 +108,22 @@ func wifiCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		if radio == nil {
 			return errors.New(probed)
 		}
-		return radio.Connect(ctx, args[1], strings.Join(args[2:], " "))
+		n := brcmfmac.Network{SSID: args[1], Passphrase: strings.Join(args[2:], " ")}
+		if n.Passphrase == "" { // a saved network needs none
+			if saved, err := loadNetworks(ctx, env); err == nil {
+				for _, s := range saved {
+					if s.SSID == n.SSID {
+						n = s
+					}
+				}
+			}
+		}
+		if err := joinNetwork(ctx, env, n, true); err != nil {
+			return err
+		}
+		_ = applyNet(ctx, env)
+		fmt.Fprintf(env.out(), "joined %s\n", printable(n.SSID))
+		return nil
 	case "leave":
 		if len(args) != 1 {
 			return errors.New("usage: wifi leave")
@@ -110,7 +133,7 @@ func wifiCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		}
 		return radio.Disconnect(ctx)
 	default:
-		return errors.New("usage: wifi [check | scan | join SSID [PASSPHRASE] | leave | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]")
+		return errors.New("usage: wifi [check | scan | join SSID [PASSPHRASE] | leave | on | off | forget SSID | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]")
 	}
 }
 
@@ -167,25 +190,66 @@ func saveNetwork(ctx context.Context, env Env, n brcmfmac.Network) error {
 // whether this boot is on Wi-Fi, which network, and that the network came
 // from the database (wifiBanner).
 func wifiAuto(ctx context.Context, env Env) error {
-	saved, err := loadNetworks(ctx, env)
-	if err != nil {
-		return wifiBanner(env, "", fmt.Errorf("can't read the saved networks: %w", err))
+	// Wait briefly at early boot for GODEEPDATA (godeep.db) and wlan0 firmware.
+	var saved []brcmfmac.Network
+	var err error
+	waitEnd := time.Now().Add(10 * time.Second)
+	for {
+		if st, derr := godeepDB(ctx, env); derr == nil && deskPref(ctx, st, "radios", radiosPref{}).WiFiOff {
+			fmt.Fprintln(env.out(), "==> Wi-Fi: turned off (wifi on)")
+			return nil
+		}
+		saved, err = loadNetworks(ctx, env)
+		if err == nil {
+			break
+		}
+		if time.Now().After(waitEnd) || ctx.Err() != nil {
+			return wifiBanner(env, "", fmt.Errorf("can't read the saved networks: %w", err))
+		}
+		select {
+		case <-time.After(150 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	if len(saved) == 0 {
 		return wifiBanner(env, "", errors.New("no saved networks (wifi save SSID PASS, or make native from Omarchy)"))
 	}
-	radio, _, probed, err := findWifi(env)
-	if err == nil && radio == nil {
-		err = errors.New(probed)
+	var radio wifiRadio
+	var probed string
+	for {
+		radio, _, probed, err = findWifi(env)
+		if err == nil && radio != nil {
+			break
+		}
+		if time.Now().After(waitEnd) || ctx.Err() != nil {
+			if err == nil && radio == nil {
+				err = errors.New(probed)
+			}
+			return wifiBanner(env, saved[0].SSID, fmt.Errorf("no radio: %w", err))
+		}
+		select {
+		case <-time.After(150 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	if err != nil {
-		return wifiBanner(env, saved[0].SSID, fmt.Errorf("no radio: %w", err))
+	// If wlan0 is already associated with a saved network (e.g. startd running
+	// wifi auto after early boot autorun already joined), keep the live link
+	// instead of scanning and re-associating.
+	if snap := radio.Snapshot(); snap.Associated && snap.SSID != "" {
+		for _, s := range saved {
+			if s.SSID == snap.SSID {
+				_ = applyNet(ctx, env)
+				return wifiBanner(env, snap.SSID, nil, wifiAddr(ctx, env))
+			}
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	n := saved[0]
 	if len(saved) > 1 {
-		if seen, err := radio.Scan(ctx); err == nil {
+		if seen, err := radio.Scan(ctx); err == nil && len(seen) > 0 {
 			p, ok := brcmfmac.PickNetwork(saved, seen)
 			if !ok {
 				return wifiBanner(env, saved[0].SSID, fmt.Errorf("none of the %d saved networks is in range", len(saved)))
@@ -200,9 +264,13 @@ func wifiAuto(ctx context.Context, env Env) error {
 	// Connect only asks the firmware; the link-up event says it worked
 	if a, ok := radio.(interface{ Associated() bool }); ok {
 		if !pollUntil(ctx, a.Associated) {
+			if f := radio.Snapshot().Failed; f != "" {
+				return wifiBanner(env, n.SSID, errors.New(f))
+			}
 			return wifiBanner(env, n.SSID, errors.New("the access point never accepted the join (no link-up event in 60 s: wrong passphrase, or out of range)"))
 		}
 	}
+	_ = applyNet(ctx, env) // its own address or name servers, if any
 	return wifiBanner(env, n.SSID, nil, wifiAddr(ctx, env))
 }
 

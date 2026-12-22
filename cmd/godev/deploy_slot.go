@@ -71,6 +71,8 @@ func selectAfterPush(r *Run) bool {
 }
 
 // findSlotMounts returns mount roots for BOOTGODEEP1 and BOOTGODEEP2 when present.
+// An empty directory is a mount point with nothing mounted on it (nosudo.sh
+// makes /mnt/bootgodeep1), not a slot, unless BOOTGODEEPn_MNT names it.
 func findSlotMounts(r *Run) (map[netslot.Slot]string, bool) {
 	out := map[netslot.Slot]string{}
 	candidates := func(label string, slot netslot.Slot) []string {
@@ -93,7 +95,8 @@ func findSlotMounts(r *Run) (map[netslot.Slot]string, bool) {
 	}
 	for _, s := range netslot.All() {
 		for _, p := range candidates(netslot.Label(s), s) {
-			if st, err := os.Stat(p); err == nil && st.IsDir() {
+			ents, err := os.ReadDir(p)
+			if err == nil && (len(ents) > 0 || p == r.V("BOOTGODEEP"+string(s)+"_MNT")) {
 				out[s] = p
 				break
 			}

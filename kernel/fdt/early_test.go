@@ -122,6 +122,8 @@ func TestScanEarlyGPURegions(t *testing.T) {
 		{0x103_d9e8_0000, 0x8000},   // hw-cal-a
 		{0x103_d9e7_c000, 0x4000},   // hw-cal-b
 		{0x103_d9e6_8000, 0x1_4000}, // globals
+		{0x100_00b2_8000, 0xd_0000}, // the video encoder's firmware
+		{0x100_01a7_4000, 0x12_8000},
 	}
 	var b Builder
 	b.Begin("")
@@ -130,7 +132,7 @@ func TestScanEarlyGPURegions(t *testing.T) {
 	b.Begin("reserved-memory")
 	b.PropU32("#address-cells", 2)
 	b.PropU32("#size-cells", 2)
-	names := []string{"uat-handoff@10", "uat-pagetables@20", "uat-ttbs@30", "hw-cal-a", "hw-cal-b", "globals"}
+	names := []string{"uat-handoff@10", "uat-pagetables@20", "uat-ttbs@30", "hw-cal-a", "hw-cal-b", "globals", "ave-firmware@10000b28000", "ave-firmware@10001a74000"}
 	for i, r := range want {
 		b.Begin(names[i])
 		b.PropRegs(2, 2, Range{Base: r.Base, Size: r.Size})

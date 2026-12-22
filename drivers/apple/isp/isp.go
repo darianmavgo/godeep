@@ -6,12 +6,21 @@
 // is started through the "coproc" window (ISP_COPROC_*), the boot is a
 // handshake of magic numbers in eight "gpio" scratch registers, and the
 // firmware then talks over shared-memory IPC channels it describes in a
-// table. This driver does the boot (stages 1 to 3) and reads that table.
-// The command processor (print enable, PMU base, DSID, start) and capture
-// are not ported yet: lsdev isp0 says so.
+// table. After that boot it starts the command processor (print enable,
+// PMU base, DSID, PMP, start) and, when a caller asks, streams NV12 frames
+// (the Asahi capture sequence). A frame is copied out of the DMA buffer
+// the firmware rendered; nothing here invents pixels. Shortly after the last
+// caller is done the firmware is shut down and the block loses its power, so
+// the camera and its light are off; the next caller boots it again, as Asahi
+// does for every capture. The sensor's calibration setfile is loaded when
+// `make native` put it in the image (setfile.go); without it capture
+// continues uncalibrated, as Asahi does when the file is missing.
 //
-// Not tested against the real ISP yet (needs a native boot; the 12-04 boot
-// ran the earlier, wrong RTKit driver against coproc+0x8000).
+// On every GoBoot boot up to 2026-12-15 the core left WFI on CONTROL 0x10 and
+// hung with status 0x28, GPIO_7 still 0 and no DART fault. m1n1 programs the
+// ISP DART's address filter (DAPF) and GoBoot didn't; it does now (initDAPF),
+// not yet confirmed by a native boot. CONTROL 0 does not park a hung core, so each
+// start begins by power-cycling the block.
 package isp
 
 import (
@@ -22,6 +31,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/drivers/apple/dart"
@@ -44,6 +54,7 @@ const (
 	COPROC_FABRIC_1   = 0x798
 	COPROC_FABRIC_2   = 0x7f8
 	COPROC_FABRIC_3   = 0x858
+	COPROC_RVBAR      = 0x1050000 // reset vector, 64-bit (m1n1 ISP_ASC_RVBAR)
 	COPROC_EDPRCR     = 0x1010310
 	COPROC_CONTROL    = 0x1400044
 	COPROC_STATUS     = 0x1400048
@@ -90,6 +101,15 @@ type Config struct {
 	VMSize                    uint64        // apple,dart-vm-size
 	PlatformID                uint32        // apple,platform-id
 	Power                     []pmgr.Domain
+	Cycle                     []pmgr.Domain // the ISP's own domains (no parents), in power-on order
+	RVBAR                     uint64        // apple,isp-rvbar: iBoot's vector, captured before GoBoot's power gate
+	HasRVBAR                  bool          // the property was present (a zero vector is real; absence is an older GoBoot)
+	HandoffStatus             uint32        // apple,isp-asc-status at that same moment
+	HasHandoffStatus          bool
+	Presets                   []Preset // sensor-presets children; empty if the tree has none
+	Temporal                  uint32   // apple,temporal-filter
+	HW                        Chip     // command-processor addresses for this compatible
+	HasHW                     bool
 }
 
 // ConfigFromFDT resolves an apple,t6000-isp node.
@@ -138,7 +158,37 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		return c, err
 	}
 	c.Power = doms
+	if c.Cycle, err = pmgr.Listed(n); err != nil {
+		return c, err
+	}
+	if v := n.U32s("apple,isp-rvbar"); len(v) == 2 {
+		c.RVBAR = uint64(v[0])<<32 | uint64(v[1])
+		c.HasRVBAR = true
+	}
+	if v := n.U32s("apple,isp-asc-status"); len(v) == 1 {
+		c.HandoffStatus = v[0]
+		c.HasHandoffStatus = true
+	}
+	c.Presets = parsePresets(n)
+	if v := n.U32s("apple,temporal-filter"); len(v) == 1 {
+		c.Temporal = v[0]
+	}
+	if hw, ok := chipFor(n.Strings("compatible")); ok {
+		c.HW = hw
+		c.HasHW = true
+	}
 	return c, nil
+}
+
+// restoreRVBAR is the reset vector to write before the core is reset.
+// saved is iBoot's vector, read before GoBoot power-gates the block.
+// live is the register now. A saved zero is not a vector to restore:
+// either iBoot's was zero, or GoBoot did not capture one.
+func restoreRVBAR(saved, live uint64) (uint64, bool) {
+	if saved == 0 || saved == live {
+		return live, false
+	}
+	return saved, true
 }
 
 // heapTop is the end of the "heap" memory region's bus range (isp-drv.c
@@ -170,12 +220,31 @@ type Channel struct {
 	IOVA           uint64
 }
 
-// Camera is the published ISP service: the booted firmware's channels.
+// Camera is the published ISP service: the booted firmware's channels,
+// and Stream, which passes on what the sensor sees.
 type Camera struct {
 	mu       sync.Mutex
 	chans    []Channel
-	dartRegs mmio.Regs
+	dartRegs mmio.Regs // nil while the block has no power
+	status   string
+	busy     bool
+	reqs     chan *client
+	done     chan struct{}
+	// calibrated: the sensor's setfile was loaded for the last capture
+	calibrated atomic.Bool
+	noCal      atomic.Bool // leave the setfile out (SelfTest's comparison)
 }
+
+// client is one Stream call, as the owner goroutine sees it.
+type client struct {
+	ctx    context.Context
+	frames chan Frame
+	ended  chan error // buffered
+	missed int
+}
+
+// ErrBusy is Stream while another program has the camera.
+var ErrBusy = errors.New("isp: another program is using the camera")
 
 // Channels returns the IPC channels the firmware set up.
 func (c *Camera) Channels() []Channel {
@@ -184,14 +253,82 @@ func (c *Camera) Channels() []Channel {
 	return append([]Channel(nil), c.chans...)
 }
 
+// Status is the firmware and capture state the owner goroutine last set.
+func (c *Camera) Status() string {
+	if c == nil {
+		return "isp: no camera"
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.status == "" {
+		return "firmware booted, capture idle"
+	}
+	return c.status
+}
+
+// Stream turns the camera on and passes its frames to f, about 30 a second
+// (down to 15 in the dark), until f returns false (nil), ctx ends or the
+// camera fails. Frames are f's to keep. An f that falls behind misses some.
+func (c *Camera) Stream(ctx context.Context, f func(Frame) bool) error {
+	if c == nil || c.reqs == nil {
+		return errors.New("isp: camera is not running")
+	}
+	c.mu.Lock()
+	if c.busy {
+		c.mu.Unlock()
+		return ErrBusy
+	}
+	c.busy = true
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.busy = false
+		c.mu.Unlock()
+	}()
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cl := &client{ctx: sctx, frames: make(chan Frame, 3), ended: make(chan error, 1)}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		return errors.New("isp: camera stopped")
+	case c.reqs <- cl:
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-c.done:
+			return errors.New("isp: camera stopped")
+		case err := <-cl.ended:
+			return err
+		case fr := <-cl.frames:
+			if !f(fr) {
+				return nil
+			}
+		}
+	}
+}
+
+// Grab returns one frame. It does not invent a picture. The exposure has
+// not settled if the camera was off.
+func (c *Camera) Grab(ctx context.Context) (Frame, error) {
+	var out Frame
+	err := c.Stream(ctx, func(fr Frame) bool { out = fr; return false })
+	return out, err
+}
+
 // Devices reports the ISP for lsdev.
 func (c *Camera) Devices() []string {
 	var names []string
 	for _, ch := range c.Channels() {
 		names = append(names, ch.Name)
 	}
-	out := []string{fmt.Sprintf("Apple camera ISP: firmware booted, %d IPC channels (%s); command processor and capture not ported yet",
-		len(names), strings.Join(names, " "))}
+	out := []string{fmt.Sprintf("Apple FaceTime HD camera: %s; %d IPC channels (%s)",
+		c.Status(), len(names), strings.Join(names, " "))}
+	c.mu.Lock() // the power stays while we read
+	defer c.mu.Unlock()
 	if c.dartRegs != nil {
 		if f := dart.Fault(c.dartRegs); f != "" {
 			out = append(out, "DART fault: "+f)
@@ -217,11 +354,6 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		if d.DMA == nil {
 			return errors.New("isp: no DMA memory from the board")
 		}
-		for _, p := range c.Power {
-			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
-				return fmt.Errorf("isp: power domain %s: %w", p.Name, err)
-			}
-		}
 		base, size := d.DMA.Region()
 		iova := (c.HeapTop + dart.PageSize - 1) &^ (dart.PageSize - 1)
 		size &^= dart.PageSize - 1
@@ -236,35 +368,224 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		if err := dt.MapRegions(c.Fixed); err != nil { // the firmware's code and heap, where iBoot put them
 			return fmt.Errorf("isp: %w", err)
 		}
-		var dartRegs mmio.Regs
-		for _, x := range c.DARTs {
-			r := regs(x.Base)
-			if err := dart.Attach(r, x.Stream, dt); err != nil {
-				return fmt.Errorf("isp: dart %#x attach: %w", x.Base, err)
-			}
-			if dartRegs == nil {
-				dartRegs = r
-			}
+		cam := &Camera{status: "firmware booted, capture idle", reqs: make(chan *client), done: make(chan struct{})}
+		defer close(cam.done)
+
+		// start powers the block and boots its firmware; stop undoes it, also
+		// when ctx is already cancelled: the ISP must be off before its page
+		// tables and buffers go.
+		boots := 0
+		stop := func(b *booter) {
+			cam.mu.Lock()
+			cam.dartRegs = nil
+			cam.mu.Unlock()
+			b.coproc.Write32(COPROC_CONTROL, 0)
+			powerOff(context.WithoutCancel(ctx), c.Cycle, regs, d.Logf)
+			b.free()
 		}
-		b := &booter{c: c, coproc: regs(c.Coproc), mbox: regs(c.Mbox), gpio: regs(c.GPIO), alloc: d.DMA.Translated(iova)}
-		chans, err := b.boot(ctx)
+		start := func() (*booter, error) {
+			// Asahi: "Needs to be power cycled for IOMMU to behave correctly". It is
+			// also the only thing that stops a core an earlier start left hung.
+			powerOff(ctx, c.Cycle, regs, d.Logf)
+			for _, p := range c.Power {
+				if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
+					return nil, fmt.Errorf("isp: power domain %s: %w", p.Name, err)
+				}
+			}
+			b := &booter{c: c, coproc: regs(c.Coproc), mbox: regs(c.Mbox), gpio: regs(c.GPIO), alloc: d.DMA.Translated(iova), logf: d.Logf, cam: cam}
+			b.quiet = boots > 0 // the firmware says hundreds of lines each time
+			boots++
+			if c.Mbox2 != 0 {
+				b.mbox2 = regs(c.Mbox2)
+			}
+			for _, x := range c.DARTs {
+				r := regs(x.Base)
+				if err := dart.Attach(r, x.Stream, dt); err != nil {
+					stop(b)
+					return nil, fmt.Errorf("isp: dart %#x attach: %w", x.Base, err)
+				}
+				b.darts = append(b.darts, r)
+			}
+			if err := b.boot(ctx); err != nil {
+				stop(b)
+				return nil, err
+			}
+			cam.mu.Lock()
+			cam.chans = append([]Channel(nil), b.pub...)
+			if len(b.darts) > 0 {
+				cam.dartRegs = b.darts[0]
+			}
+			cam.mu.Unlock()
+			return b, nil
+		}
+
+		b, err := start()
 		if err != nil {
-			b.coproc.Write32(COPROC_CONTROL, 0) // stop the core again
 			return err
 		}
-		defer b.coproc.Write32(COPROC_CONTROL, 0)
-		d.Ready(&Camera{chans: chans, dartRegs: dartRegs})
-		<-ctx.Done()
-		return nil
+		d.Ready(cam)
+		var cl *client
+		for {
+			err := b.serve(ctx, cl)
+			if err != nil {
+				d.Logf("%v", err)
+			}
+			stop(b)
+			cam.setStatus("off")
+			for b = nil; b == nil; {
+				select {
+				case <-ctx.Done():
+					return nil
+				case cl = <-cam.reqs:
+				}
+				if b, err = start(); err != nil {
+					cam.setStatus(err.Error())
+					cl.ended <- err
+				}
+			}
+		}
 	}}
 }
 
+// powerOff gates the ISP's own domains, the last one first (Asahi's
+// apple_isp_power_down_domains, then the main one).
+func powerOff(ctx context.Context, doms []pmgr.Domain, regs func(uint64) mmio.Regs64, logf func(string, ...any)) {
+	for i := len(doms) - 1; i >= 0; i-- {
+		if err := pmgr.Off(ctx, regs(doms[i].Addr), doms[i]); err != nil && logf != nil {
+			logf("power off %s: %v", doms[i].Name, err)
+		}
+	}
+}
+
 type booter struct {
-	c                  Config
-	coproc, mbox, gpio mmio.Regs
-	alloc              *dma.Allocator
-	ipc, data, extra   *dma.Buffer
-	nchans             int
+	c                 Config
+	coproc            mmio.Regs64
+	mbox, mbox2, gpio mmio.Regs
+	alloc             *dma.Allocator
+	ipc, data, extra  *dma.Buffer
+	cmd               cmdArea
+	darts             []mmio.Regs
+	logf              func(string, ...any)
+	nchans            int
+	cam               *Camera
+	pub               []Channel
+	byName            map[string]*ipcChan
+	surfs             []smSurf
+	bt                *dma.Buffer
+	btMiss            uint64
+	preset            Preset
+	meta              []metaSlot
+	frames            []frameSlot
+	ready             []Frame // rendered, for the client
+	want              bool    // there is a client to copy frames for
+	streaming         bool
+	cpStarted         bool
+	quiet             bool // leave the firmware's chatter out of the log
+}
+
+// free gives the memory back. The block must be off.
+func (b *booter) free() {
+	for _, p := range []**dma.Buffer{&b.ipc, &b.data, &b.extra} {
+		if *p != nil {
+			(*p).Free()
+			*p = nil
+		}
+	}
+	for _, s := range b.surfs {
+		s.buf.Free()
+	}
+	for _, m := range b.meta {
+		m.buf.Free()
+	}
+	for _, f := range b.frames {
+		f.buf.Free()
+	}
+	b.surfs, b.meta, b.frames, b.bt = nil, nil, nil, nil
+}
+
+func (b *booter) log(format string, args ...any) {
+	if b.logf != nil {
+		b.logf(format, args...)
+	}
+}
+
+// load64 reads a 64-bit coproc register as two 32-bit loads. A single
+// Read64 is LDAR, and that instruction aborted GoBoot at COPROC_RVBAR
+// (FAR 0x385050000). A fault here is recovered so the ISP proc keeps
+// the error instead of dying on the vector.
+func load64(r mmio.Regs, off uint64) (v uint64, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return uint64(r.Read32(off)) | uint64(r.Read32(off+4))<<32, true
+}
+
+func store64(r mmio.Regs, off, v uint64) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	r.Write32(off, uint32(v))
+	r.Write32(off+4, uint32(v>>32))
+	return true
+}
+
+// applyRVBAR writes iBoot's reset vector back when the power gate cleared it.
+// No captured vector means GoBoot's read faulted; leave the register alone.
+func (b *booter) applyRVBAR() {
+	if !b.c.HasRVBAR || b.c.RVBAR == 0 {
+		return
+	}
+	live, ok := load64(b.coproc, COPROC_RVBAR)
+	if !ok {
+		b.log("rvbar read faulted; leaving the vector")
+		return
+	}
+	next, write := restoreRVBAR(b.c.RVBAR, live)
+	if !write {
+		return
+	}
+	if !store64(b.coproc, COPROC_RVBAR, next) {
+		b.log("rvbar write faulted")
+		return
+	}
+	b.log("rvbar %#x -> %#x", live, next)
+}
+
+// state is the line a failed stage 1 leaves in the kernel log: status, both
+// vectors, how many fixed regions were mapped, and any DART fault.
+func (b *booter) state() string {
+	saved := "none"
+	if b.c.HasRVBAR {
+		saved = fmt.Sprintf("%#x", b.c.RVBAR)
+	}
+	hand := "none"
+	if b.c.HasHandoffStatus {
+		hand = fmt.Sprintf("%#x", b.c.HandoffStatus)
+	}
+	live := "fault"
+	if v, ok := load64(b.coproc, COPROC_RVBAR); ok {
+		live = fmt.Sprintf("%#x", v)
+	}
+	return fmt.Sprintf("status %#x rvbar live %s saved %s handoff %s regions %d heap %#x %s",
+		b.coproc.Read32(COPROC_STATUS), live, saved, hand,
+		len(b.c.Fixed), b.c.HeapTop, b.faults())
+}
+
+func (b *booter) faults() string {
+	var parts []string
+	for i, r := range b.darts {
+		if f := dart.Fault(r); f != "" {
+			parts = append(parts, fmt.Sprintf("dart%d %s", i, f))
+		}
+	}
+	if len(parts) == 0 {
+		return "dart ok"
+	}
+	return strings.Join(parts, "; ")
 }
 
 // wait polls r at off every millisecond until it reads want, for up to a
@@ -289,28 +610,33 @@ func wait(ctx context.Context, r mmio.Regs, off uint64, want uint32, what string
 	}
 }
 
-func (b *booter) boot(ctx context.Context) ([]Channel, error) {
+func (b *booter) boot(ctx context.Context) error {
 	var err error
 	if b.ipc, err = b.alloc.Alloc(ipcSize, dart.PageSize); err != nil {
-		return nil, fmt.Errorf("isp: IPC surface: %w", err)
+		return fmt.Errorf("isp: IPC surface: %w", err)
 	}
 	if b.data, err = b.alloc.Alloc(dataSize, dart.PageSize); err != nil {
-		return nil, fmt.Errorf("isp: data surface: %w", err)
+		return fmt.Errorf("isp: data surface: %w", err)
 	}
 	if err := b.stage1(ctx); err != nil {
-		return nil, fmt.Errorf("isp: boot stage 1: %w", err)
+		return fmt.Errorf("isp: boot stage 1: %w", err)
 	}
 	if err := b.stage2(ctx); err != nil {
-		return nil, fmt.Errorf("isp: boot stage 2: %w", err)
+		return fmt.Errorf("isp: boot stage 2: %w", err)
 	}
 	chans, err := b.stage3(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("isp: boot stage 3: %w", err)
+		return fmt.Errorf("isp: boot stage 3: %w", err)
 	}
-	return chans, nil
+	if err := b.bind(chans); err != nil {
+		return err
+	}
+	b.pub = chans
+	return nil
 }
 
-// resetCoproc parks the ISP's core (isp_reset_coproc).
+// resetCoproc parks the ISP's core (isp_reset_coproc). The block was just
+// power-cycled, so this is a core that has not run yet.
 func (b *booter) resetCoproc(ctx context.Context) error {
 	r := b.coproc
 	r.Write32(COPROC_EDPRCR, 0x2)
@@ -353,16 +679,27 @@ func sleep(ctx context.Context, d time.Duration) error {
 // stage1 starts the core and waits for its first magic number.
 func (b *booter) stage1(ctx context.Context) error {
 	b.gpio.Write32(GPIO_CLOCK_EN, 1)
+	// The warm reset fetches from RVBAR, so the vector has to be back
+	// before resetCoproc, and again after it in case the reset clears it.
+	b.applyRVBAR()
 	if err := b.resetCoproc(ctx); err != nil {
-		return err
+		return fmt.Errorf("%w (%s)", err, b.state())
 	}
+	b.applyRVBAR()
 	for i := uint64(0); i < 8; i++ {
 		b.gpio.Write32(GPIO_0+4*i, 0)
 	}
 	b.mbox.Write32(MBOX_IRQ_ENABLE, 0)
+	for _, r := range b.c.Fixed {
+		b.log("fixed phys %#x bus %#x size %#x", r.Phys, r.Bus, r.Size)
+	}
+	b.log("%s", b.state())
 	b.coproc.Write32(COPROC_CONTROL, 0)
 	b.coproc.Write32(COPROC_CONTROL, 0x10)
-	return wait(ctx, b.gpio, GPIO_7, magicReady, "first magic number")
+	if err := wait(ctx, b.gpio, GPIO_7, magicReady, "first magic number"); err != nil {
+		return fmt.Errorf("%w (%s)", err, b.state())
+	}
+	return nil
 }
 
 // stage2 hands the firmware its boot arguments.
@@ -389,6 +726,9 @@ func (b *booter) stage2(ctx context.Context) error {
 	}
 	a.SharedSize = 0x10000000 - a.SharedBase
 	copy(b.ipc.Bytes[at:], a.Encode())
+	if b.cmd, err = commandArea(b.ipc.Bytes, b.ipc.Bus, at); err != nil {
+		return err
+	}
 	b.gpio.Write32(GPIO_0, uint32(argsIOVA))
 	b.gpio.Write32(GPIO_1, uint32(argsIOVA>>32))
 	b.gpio.Write32(GPIO_7, magicGo)

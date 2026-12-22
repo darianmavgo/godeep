@@ -4,13 +4,26 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-161 capabilities of 87 drivers and subsystems: 57 confirmed native, 10 seen on Parallels.
+335 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+
+## `apps/deskmode`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Alt+Tab window switching in macOS mode | 2026-12-21 18:01 |  |  | Added ALT + TAB (cycle_next) and ALT + SHIFT + TAB (cycle_prev) alongside SUPER + TAB in apps/deskmode/modes/macos.json so both Cmd+Tab and Alt+Tab switch windows in macOS mode; verified 3x |
+| desktop modes (macos, omarchy) | 2026-12-17 07:21 |  | 2026-12-17 07:27 | TestDesktop switched modes live on the 07:27 boot; pictures looked at. Left: a person using them |
 
 ## `apps/doc`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | table-backed document editor | 2026-12-10 05:42 |  |  | Gio window rendered through gioapp's CPU renderer to PNG and checked by eye: gutter, current line, caret, headings, lists, quotes, to-dos, borderless tables and Ctrl+G borders. Fixed: pasted markdown marks now style the line; quote and to-do marks use glyphs Go Mono has. Terminal editing tested over a real hosted TTY. Not yet run on a godeep desktop (Parallels or the Mac). |
+
+## `apps/edit`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| daily-driver Gio code editor (tabs, undo/redo, find, gofmt, quick-open) | 2026-12-20 17:47 |  |  | Added Cmd+Shift+F project-wide Search in Files (grep.go with open-tab awareness, .git/bin/vendor/binary/>512KB filtering, jump-to-file+line), .git/HEAD branch indicator in status bar (git.go), and Cmd+Shift+B instant Go syntax diagnostics + jump-to-error (format.go); 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass; pending native Mac boot |
 
 ## `apps/focus`
 
@@ -22,18 +35,33 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| go build in the kernel (tools in-process) | 2026-12-10 09:57 |  |  | Creates /ram/tmp. The 2026-12-14 selftest compile and asm failed with open /ram/tmp/tool-out: no such file, because TMPDIR is /ram/tmp and the Go file system never created it or /ram/cache. Both are created at syscall init, and the shell ram volume gets the same directories. Not booted. go -C still unpacks GOROOT before the command. |
-| go build reads and writes volumes | 2026-12-10 10:05 |  |  | go mounts the shell's volumes at /mnt/NAME while it runs (fork syscall.Mount, kernel/vfs.Files) and turns VOLUME:PATH arguments into those paths, so sources and -o can be on GODEEPDATA. Host evidence: vfs.Files tests on memfs and a host directory, argument rewriting, race x50. Not tested against real Parallels or Mac; needs a boot running selftest TestGoBuild (builds from and onto ram:). GODEEPDATA (FAT) not tried; GOCACHE stays in RAM. |
+| go build in the kernel (tools in-process) | 2026-12-10 09:57 |  | 2026-12-16 14:46 | TestGoBuild passes natively: a linux/arm64 program (the same size as the host's build) compiled and linked twice from an empty cache in about 7 s each, byte-identical, and once from and onto ram: in 0.5 s. What broke the link was the in-memory file system (syscall/fs_godeep.go), fixed in the previous cycle. A program for GOOS=godeep still needs a board package to link. Next: output to GODEEPDATA, then build an image and install it in a slot. |
+| go build reads and writes volumes | 2026-12-10 10:05 |  | 2026-12-20 21:00 | Confirmed natively on M1 Pro GODEEPDATA SSD (87e9f7f8): cd /Volumes/GODEEPDATA/hellotest && GOOS=linux GOARCH=arm64 go build -o hello main.go compiled a 2290 KB ELF binary directly onto GODEEPDATA via Proc.Dir/Proc.Env forwarding |
 
 ## `apps/gofar`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| GitHub sign-in, Origin/Referer form POSTs, Tab cycling, and godeep.db cookie persistence | 2026-12-21 17:19 |  |  | Added Origin, Referer, InitiatorOrigin, Sec-Fetch-Mode/Dest/Site to FormSubmission & LoadFormPost/SubmitWebForm, wrapped external req.Client with wrapRoundTrip, stripped POST-only Origin/Content-Type on 302/303 redirects while preserving Set-Cookie, skipped hidden/display:none subtrees in Tab focus cycling, and wired CookieJar.AttachStore to godeep.db; verified live against https://github.com/login (200 OK, no 422 CSRF) and 3x across all 5 packages |
 | HTTP cache in godeep.db's hash table (Chromium's logic, LRU at 4 GiB) | 2026-12-10 14:08 |  |  | Fixed: entries written in the same second were evicted in hash order (by the random URL port in TestCachedFetchEvicts, which made it flaky). used is now a millisecond clock that every write moves past the newest entry, so the write order is the LRU order; TestHashBurstEvictsInWriteOrder covers it. Tested on the host; not run on Parallels or the Mac. |
+| Hide outline sidebar by default | 2026-12-21 20:56 |  |  | Set showSide: false by default in apps/gofar/gofargio/tabs.go so GoFar opens full-width without the left OUTLINE pane; updated TestWebViewHoverURLPill coordinates; verified by go test -count=3 and nofakes |
 | JavaScript (goja) | 2026-12-10 13:42 |  |  | Page scripts run with goja on the parsed page before layout: DOM queries and edits, document.write, timers, load events, 3 s budget; host tests pass (-race x50). Not run on Parallels or the Mac yet; no events after load, fetch/XHR or ES modules. |
-| desktop window: Banquet bar, navigator, 4-layer HTML, images, SQLite grids | 2026-12-10 13:42 |  |  | gofar opens a Gio window in the desktop (apps/gofar/gofargio), laid out like sqlswift; host tests render it through cpurender and pass (page, grid), and make kernel builds. Not tested in a desktop on Parallels or the Mac yet; needs make parallels and a look at gofar there. |
+| WebRTC hardware MediaBridge and inline <video> playback | 2026-12-21 07:42 |  |  | Wired BindWebRTC (isp.Camera, aop.Mic, macaudio.Card -> webrtc.MediaBridgeConfig) into GoFar/content.Options auto-binding on JS RTCPeerConnection, added <video> dark poster + centered play badge in pkg/web/paint, and routed <video>/YouTube card clicks via OnVideo into GoDeep hardware AVD player; 3x paint/webrtc/gofar tests, nofakes, go vet, and applem1 build pass |
+| YouTube Home, Search, and Channel hydration | 2026-12-21 13:52 |  |  | Added pkg/youtube/browse.go (ytInitialData extractor + InnerTube FEwhat_to_watch/FEtrending/search fallback + dark-mode responsive video grid RenderBrowseHTML with thumbnails, duration pills, topic chips, working search form, and /watch?v= hardware player links) and wired into apps/gofar/gofargio/youtube_browse.go; live test verified 16 search videos + 12 home videos, nofakes, go vet, and applem1 build pass |
+| YouTube header Sign in link and auth-cookie status | 2026-12-21 17:24 |  |  | Added Sign in button (linking to accounts.google.com ServiceLogin) and Signed in status badge (checking YouTube/Google auth cookies in CookieJar) to YouTube browse header; verified 3x across pkg/youtube and apps/gofar |
+| YouTube signed-in account name & avatar in header | 2026-12-21 23:04 |  |  | Added pkg/youtube/account.go (SAPISIDHASH + /youtubei/v1/account/account_menu parser) and wired GoFar YouTube browse header to display signed-in account name, handle/email, and circular avatar; verified by go test -count=3 and nofakes |
+| bookmarks, history, autocomplete and F12 DevTools (godeep.db) | 2026-12-20 22:48 |  |  | Added godeep.db-backed Bookmarks (Cmd+D + toolbar star, web_bookmarks), History (Cmd+Y, web_history migration), built-in godeep://bookmarks and godeep://history pages, live URL-bar autocomplete dropdown (bookmarks + history, keyboard/click), and F12/Cmd+Shift+I DevTools console with live QuickJS eval and history recall; 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass |
+| default dark mode (prefers-color-scheme: dark) | 2026-12-20 22:58 |  |  | Enabled DarkMode: true across all GoFar content.Options page loads (startpage.go, webview.go) so GitHub, YouTube, and modern sites open natively in Dark Mode matching GoDeep's desktop theme; 3x apps/gofar tests, nofakes, and applem1 image build pass |
+| desktop window: Banquet bar, navigator, 4-layer HTML, images, SQLite grids | 2026-12-10 13:42 |  |  | Added daily-driver GoFar UX upgrades in apps/gofar/gofargio: Retina page zoom (Cmd+=/Cmd+-/Cmd+0, 50%-200% with clickable toolbar badge), smooth trackpad/wheel & keyboard navigation (Space/PageUp/PageDown/Home/End/Cmd+Up/Down/Cmd+[/]/Cmd+R), smart URL bar search routing (DuckDuckGo) + upgraded 6-card start page, and floating bottom-left hover URL preview pill with [Hardware Video] YouTube badge; 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass; pending native Mac push |
+| file downloads and pretty JSON/source viewer | 2026-12-20 22:56 |  |  | Added binary/Content-Disposition download handler in apps/gofar/gofargio/downloads.go (wired in apps/sh/browse.go to GODEEPDATA:/Downloads with ram:/Downloads fallback, filename sanitization & deduplication, non-blanking dismissible download toast) and dark-themed syntax-colored JSON + line-numbered plain-text/code viewer (viewer.go); 3x host + Gio tests, nofakes, go vet, and applem1 image build pass |
+| hover highlight, click pulse and video-launch toast feedback | 2026-12-21 14:44 |  |  | Added interactive element hover highlight box (cyan wash + 2px border on hovered links/buttons/YouTube cards), 320ms click flash + expanding pulse dot at exact click coordinates, and immediate top-center 'Loading YouTube video in hardware player...' toast banner on YouTube/<video> clicks in apps/gofar/gofargio/webview.go; 3x gofar tests, nofakes, go vet, and applem1 image build pass |
+| interactive scrollbar, form typing, fast resize and + tab fix | 2026-12-21 15:26 |  |  | Fixed all 4 hello.txt GoFar issues: interactive 16dp vertical scrollbar (thumb drag, track click, hover), immediate form typing acknowledgment (EditEvent + printable key fallback, cyan focus ring + blinking caret, Escape blur), 60fps resize with stretched cached frame and 90ms throttled re-layout, and exact 30dp + new-tab button with overflow handling; host-verified with 9 new tests in review_fixes_test.go (3x), deploying to M1 Pro |
 | live web tests (tests/web) | 2026-12-10 14:31 |  |  | make check-web: GoFar against mavgo.com, darianhickman.com and google.com/gmail over the real network on a temporary godeep.db, run on Linux 2026-12-10: all 3 sites load, have a title, text and links, at most 4 layers, and are drawn by cpurender. Second visits fetched fewer bytes (37 KB -> 34 KB, 788 KB -> 68 KB, 947 KB -> 944 KB: Gmail's sign-in page is no-store). Gmail's script error (atob) is fixed: atob and btoa were added. Page requests to localhost are refused and flagged. TestWebLocalhostListeners fails with REVIEW lines for every localhost listener (Linux /proc; the macOS lsof and Windows netstat paths have not been run). |
+| overlapped script prefetch, decoded image LRU, OnPreview instant paint, and default tracker blocking | 2026-12-21 17:58 |  |  | Overlapped external script prefetch with stylesheet fetch, skipped non-screen (media=print) sheets, bumped assetWorkers 6->12, added 48 MiB / 256-entry decoded image LRU cache, wired race-free OnPreview instant first paint before JS runs, and enabled BlockTrackers by default in GoFar; verified 3x across pkg/web/content and apps/gofar |
+| override Accept-Language to en-US in NewReqClient | 2026-12-21 18:31 |  |  | Fixed apps/gofar/req.go NewReqClient (used by GoFar on the Mac) to override imroc/req ImpersonateChrome's default Accept-Language: zh-CN,zh;q=0.9 to en-US,en;q=0.9; verified 3x across apps/gofar/... |
+| progressive page loads, streaming images and load progress bar | 2026-12-21 13:57 |  |  | Implemented parallel stylesheets (6 workers, 4s timeout, cascade order), parallel script prefetch (6 workers, 5s doc budget, doc execution order), race-free AsyncImages/OnUpdate/Spawn streaming (pkg/web/content/progressive.go: first paint <300ms while <img> and CSS background-image stream in live, 60ms debounced wake, clean Close cancel), and 3dp cyan overlay progress bar + 'images n/m' pill in apps/gofar/gofargio; 3x content/gofar tests, nofakes, go vet, and applem1 image build pass |
 | tabs | 2026-12-10 14:31 |  |  | The GoFar window has a tab strip (gofargio/tabs.go): every tab has its own page, history and loads, and tabs in the back keep loading. ⌘T, ⌘W (the last tab closes the window), ⌃Tab/⌃⇧Tab, ⌘1-9, ⌘-click and ⌘⇧-click on links; new tabs go in Chromium's order. Tested by TestTabs (cpurender) and by tests/web TestWebTabs, a window of 3 live sites on Linux. Not run on Parallels or the Mac yet; keys and clicks have not been driven by a real pointer. |
+| webterm: pure-Go browser dev loop and JS console terminal | 2026-12-20 08:49 |  |  | Merged from Omarchy with pkg/web/content/interact.go, godeep.db CookieJar, and QuickJS EvalAny (dropped goja fallback); batch JSON/report/screenshot/eval and interactive REPL pass -race host tests, nofakes, and go vet; not yet run on Parallels or native Mac |
 
 ## `apps/initd`
 
@@ -52,16 +80,60 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Claude OAuth defaults to claude-haiku-4-5-20251001 (verified 200 OK while Sonnet 5/4.6 return HTTP 429 under bare OAuth), parses typed APIError with error type, and auto-falls back on HTTP 429 in aiTurn; host and 50x race tests pass; not tested on native Mac boot yet |
-| desktop app menu | 2026-12-10 05:45 |  |  | The System Panel (Super+backtick, the bar's menu) lists every app from one table (menuApps): Terminal, Doc (latest document in its own Gio window), Notes, Micro, Edit, GoFar, Focus, Settings, Startup, top, lsdev, dmesg, the Gio demo, Countdown; clicks dispatch from the same table. Host test checks every entry runs a real command. Not seen on Parallels yet (no Parallels from Omarchy); scenario tools/pdlook/scenarios/apps.look is ready: make parallels SCENARIO=apps. |
+| AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  | 2026-12-19 09:27 | Boot agy-1797690359 (commit 38b4f90): TestAgy PASS natively on M1 Pro over Wi-Fi + TLS with GEMINI_API_KEY (secrets) and gemini-flash-lite-latest: internet 243ms, clock synced 14:27Z, streaming reply OK in 727ms, multi-turn read_file /proc/version tool call in 1.217s; claude/grok native boots still separate |
+| Appearance settings pane and command | 2026-12-19 21:21 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): appearance builtin reports live theme/accent/wallpaper/corners/border/gaps/shadow/bar/density state from godeep.db |
+| F5 speech-to-text dictation (dictate + Gemini API + aop.Mic) | 2026-12-21 07:43 |  |  | Implemented pure-Go 16kHz mono WAV encoder + Gemini generateContent speech-to-text transcription over cap.Net in apps/sh/dictate.go, dictate [SECONDS]/--file builtin, and MacBook F5 key toggle (press to record from aop.Mic, press again to transcribe + copy to clipboard); 5x host tests, nofakes, go vet, and applem1 build pass; pending native Mac mic + API key test |
+| Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
+| POSIX shell polish (mkdir -p, which/type, grep -E/-i/-n/-v/-c/-l/-q) | 2026-12-20 22:55 |  |  | Added mkdir -p/--parents/-v (apps/sh/fscmds.go), which [-a] and type [-a][-t] builtins (apps/sh/which.go), and POSIX grep flags (-E/-F/-i/-n/-v/-c/-l/-q/-h/-H/-e + VFS file args + exit status 1 on no-match in apps/coreutils/text.go); 5x host tests, nofakes, go vet, and applem1 build pass |
+| Settings panes open without waiting | 2026-12-17 18:01 |  | 2026-12-17 17:57 | A pane's values took 2.07 s before Wi-Fi joined (waiting for the network stack); now 72 ms, the Network pane says 'the network is still starting' (picture looked at). |
+| Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Panes are empty for seconds: their values took 2.97 s on the Mac (12-17 10:30), not the battery's, which take 1 ms. Every choice opened godeep.db again and fs/fat walked its whole cluster chain for each page. Now one read for all, and fs/fat remembers; neither has run on the Mac yet |
+| Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
+| YouTube hardware video playback (youtube/yt + GoFar hook) | 2026-12-20 21:34 |  | 2026-12-20 21:38 | Fixed YouTube >12 MiB HTTP 403 cutoff in pkg/youtube by prioritizing PO-token-free IOS_PRODUCER and VISIONOS (with visitorData) InnerTube clients (verified live streaming 24+ MiB continuously from 152.6 MiB aqz-KE-bpKQ 60fps past cutoff, HTTP 200 at 0/20M/50M/100M) and replaced --sample with verified MDN CC0 flower.mp4; live pkg/youtube tests, nofakes, go vet, and applem1 build pass |
+| YouTube player controls | 2026-12-17 09:21 |  |  | Fixed fullscreen volume/mute OSD reveal & 3s auto-hide in apps/sh/filmui.go: F10/F11/F12 volume and mute state updates now reveal the player controls bar immediately in fullscreen and auto-hide after controlsStay (3s), with TestFilmControlsVolumeOSDAutoHide 5x passing |
+| audio shots | 2026-12-17 10:28 | n/a | 2026-12-17 10:30 | TestSound on the Mac: left 54 dB and right 56 dB over the room, six tones from 250 Hz to 8 kHz at 26 to 71 dB, a voice and music; 8 shots in audio_shots, their spectrograms looked at. A person hasn't listened to them; audioshot play not tried |
+| camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | TestRecord passes (12-17 10:30): 5 s, 150 pictures, tone 47 dB over the room, played back with none left out, seek. 41.7 Mbit/s at QP 33 (128 at QP 24), mostly the sensor's noise; QP 36 not run on the Mac yet |
+| desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
-| git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | Hosted godeep on Omarchy (Linux) cloned a private GitHub repo with the token: without one ls-remote says 'authentication required', with it ls-remote lists refs and git clone checks out the tree (git log, status clean). Fixed clone: go-git indexes the pack through a second handle while writing it, and the vfs adapter buffered writes until Close, so the pack was dropped ('object not found'); reads now see an open writer's buffer (TestVFSBillyReadWhileWriting, 50x race). Not run on Parallels or the Mac. |
-| media player | 2026-12-15 05:48 |  |  | play of Far.mp3 was heard on the 2026-12-15 05:24 boot (4m58s, completed) and again on the 07:48 boot. That play command talked to the speaker card itself, so mute, volume and transport could not change it; the keys only opened menus. play now uses the same player as the function keys, and those keys change the samples and the bar without opening a menu. mp4, webm, mov, mkv, gif and pictures report that playback is not ported. Volume, mute and quiet reset each boot. The shared path is not confirmed on a native boot. |
+| git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  | 2026-12-21 07:34 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410, up 8h28m): git clone https://github.com/octocat/Hello-World.git /ram/hwtest enumerated 13 objects, checked out README, and git log -n 1 returned 7fd1a60 |
+| media player | 2026-12-15 05:48 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): player vol 55, mute/unmute, quiet (Do Not Disturb), and YouTube 60fps video transport all verified live on hardware Speakers + AVD |
+| microphone settings, meter, recording | 2026-12-17 04:59 | n/a | 2026-12-17 05:29 | TestSettings: muted is exact silence, level 400% is four times the room's noise. How a recording sounds needs a person. |
+| narrator | 2026-12-16 20:45 |  |  | Boot 29: Cmd+F5 and speak play on the speakers without error; a person has to hear whether it can be understood |
+| notifications | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: posted, shown, kept in godeep.db; picture looked at. Clicking one isn't tested |
+| on-demand demo and screenrecord, quiet default boot | 2026-12-21 15:43 |  | 2026-12-21 15:45 | Confirmed native on M1 Pro (slot-a, 656e13a4): 0 selftest lines on default boot, youtube_boot disabled, and live screenrecord captured 1664x1080 30-frame 2s H.264 MP4 (275K) via Apple ave0 |
 | one app everywhere | 2026-12-09 21:13 |  |  | Skill one-app (.claude/skills, .agents/skills; CLAUDE/GROK/GEMINI rules): same app names on every target, no hosted apps, all logic and state in godeep.db, native UIs only render and send input. Removed UI-kept state: Mac/iOS UserDefaults+@AppStorage (SQL db/query/tab, files path, sidebar, run/shell history; now in-memory AppModel/@State), Windows shell_history.txt. build now registered on bare metal too (says it needs a host go). Swift and C# not compiled here (no swift/.NET SDK on Omarchy): needs make macui and a Windows build. Open: Focus hosts/firewall apply logic in mac-app and windows-app (HostsAdmin, FocusFirewall, HostsFile, focus.applied stamps). |
+| save screenshots to /Volumes/GODEEPDATA/Screenshots with shutter blink and full path toast | 2026-12-21 19:09 |  |  | Screenshots now auto-save as PNG files directly in /Volumes/GODEEPDATA/Screenshots (persistent SSD, never ram:), blink the screen briefly on capture, show the exact full path in the notification toast and Screenshots viewer header; verified 3x with TestShotsWindow |
+| screen off when idle, lid, battery sleep | 2026-12-17 04:59 |  | 2026-12-17 05:29 | TestSettings: dims, goes to 2 nits with the keyboard light off and low power mode, and is back in 50 ms; caffeinate holds it on. Waking by a real key and closing the lid need a person. |
+| screenshots | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: Shift+Cmd+3 whole screen and Shift+Cmd+4 region, kept as PNG in godeep.db. Window pick not tested |
+| search apps and files | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: Cmd+Space, typing finds an app; picture looked at; 12,731 names of GODEEPDATA indexed. A file hit in the window not seen yet |
 | secrets (API keys) | 2026-12-10 07:49 |  |  | PRIVATE_DIR (default ../godeep-private) wired into make secrets / make native: loads secrets.env (newer-wins) and ai/{claude.credentials.json,grok.auth.json,antigravity.oauth_creds.json} (freshest expiry wins) into host godeep.db, GODEEPDATA godeep.db, and gitignored apps/sh/secrets/{secrets,ai_auth}.json (scrubbed by make toolchain). apps/sh seeds ai_auth.json on first use and supports Grok OIDC auth; pkg/settings grok_auth view redacts oauth. Verified: 50x -race on cmd/godev, apps/sh, pkg/settings; full make native built and installed to Mac latest slot with claude/grok/antigravity auth synced. Not tested on a live native boot yet; needs reboot into godeep and real API keys in godeep-private/secrets.env for long-lived CLI use. |
+| self-tests for Wi-Fi, Bluetooth and settings | 2026-12-17 05:22 | n/a | 2026-12-17 05:29 | TestDesktop and TestSettings pass in one boot (2026-12-17 05:40); TestWiFi and TestBluetooth in the one before. |
+| show commit ID and boot slot in top menu bar | 2026-12-21 19:06 |  |  | Passed kernel.Commit through sh.Env into the desktop top bar as a compact commit pill (e.g. a:49fda93) with click-through commit/slot details; verified 3x with TestTray |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
+| time zone and calendar | 2026-12-17 04:45 |  |  | Every IANA zone with summer time, week start, clock formats; replaces the fixed EST. Not tested on the Mac; needs a native boot. |
+| trash with restore | 2026-12-16 20:45 |  | 2026-12-16 23:47 | TestDesktop passes again; its trash step waits for the entry now. Before that, native since 2026-12-16 23:47. |
+| video playback | 2026-12-16 16:02 |  | 2026-12-16 16:17 | Boot 13, TestVideo: 239 of 240 pictures of a 1080p60 H.264 film shown in a desktop window, 0.03 ms late on average, paced by the sound; seeking works. H.265 and VP9 in MP4 and MOV use the same path; ProRes is decoded in Go on every target and not tried on a screen. No person has watched it. No WebM. |
+| volume keys unmute speaker icon | 2026-12-21 16:57 |  |  | Fixed volup/voldown in apps/sh/player.go to clear d.muted when volume > 0 (matching macOS and vol:+N slider behavior) so pressing F11/F12 or tray Louder/Quieter unmutes and updates the speaker icon immediately; verified 3x with TestDeckVolKeysUnmute |
 | wifi auto address | 2026-12-14 20:44 |  |  | wifi auto ignores the address it already had. The 2026-12-14 banner printed 169.254.15.15/16, the USB gadget link-local, as the Wi-Fi address. It now waits for a prefix the stack did not already have, and otherwise says it is waiting for DHCP. Host test TestFreshAddr passes (-race x20). Not booted. The stack still stays on the first NIC, so no lease is requested on wlan0 while the gadget holds the link. |
+| wifi auto early boot connect (no selftest delay, no re-join) | 2026-12-21 10:05 |  |  | Added wifi auto as a concurrent NativeAutorun chain in kernel/autorun.go so Wi-Fi joins immediately when wlan0 finishes firmware boot (~1.4s) instead of waiting ~13s for sleep 5 + selftest; updated wifiAuto in apps/sh/wificmd.go to wait up to 10s for GODEEPDATA/wlan0 and skip re-scanning/re-joining if already associated with a saved SSID; 3x initd/sh tests, nofakes, go vet, and applem1 image build pass |
+
+## `apps/sshd`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| live SSH session window mirrored on GoDeep desktop | 2026-12-20 19:47 |  | 2026-12-20 20:19 | Confirmed natively on M1 Pro (192.168.4.39, 56c92544): SSH login via bin/ssh/id_ed25519 spawned live ssh1 mirror terminal under PID 82 desktop (GoBoot stage1=goboot-da5a9fe stage2=goboot-5e83389) |
+
+## `apps/wasm`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| wasi | 2026-12-15 15:30 |  |  | Stage page draws the orbit raytracer from wasm_app in the Windows app (frame 157, 320x180). Host compiler; the interpreter is too slow for this scene. Not booted on Parallels or the Mac. |
+
+## `board/applem1`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  | 2026-12-21 09:34 | Made EL2 VHE host mode (HCR_EL2.E2H=1, TGE=1) the default on board/applem1 (with godeep.el1 opt-out fallback); 3x board/applem1 tests, nofakes, and go vet pass; running zero-bootargs hwloop remote TestSMP,TestAIC,TestMemBW,TestGoBuild on M1 Pro |
 
 ## `board/applem1/smp`
 
@@ -86,11 +158,16 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | godeep-native and install slots | 2026-12-15 15:38 | n/a | n/a | make godeep-native prints and runs the exact GOOS=godeep applem1 go build → godeep-applem1.img (verified with NOFW=1). make deploy (renamed from install; no alias) sends via goboot push (ADDR) or local BOOTGODEEP Image.gz copy; slot modes dry-run unless CONFIRM=1/DRY=0. Net push end-to-end needs PR 11 Wi-Fi on the Mac; local copy needs mounted slots on the M1. |
+| hwloop: unattended native tests |  |  |  | The loop remembers the directory its Claude session was started in and reopens it from there. |
 | make goboot | 2026-12-15 07:07 | n/a |  | make boot is removed. make goboot builds bin/goboot/goboot.bin and the Mac kernel image and stops. make goboot install writes that image into the latest slot and reboots only when REBOOT=1. Host test TestGobootCommand passed 50x -race. The image was not built or installed. |
 | make toolchain (GOROOT and godeep source on GODEEPDATA) | 2026-12-10 10:14 |  |  | make toolchain writes GODEEPDATA:/go/root (fork src, 88 MB) and go/godeep (both kernels' sources, vendored modules, overlay applied, 59 MB); secrets.json written as {}. Written to this Mac's GODEEPDATA from Omarchy (4 s; a second run writes nothing). Host: both kernels built from a copy of the tree with an empty module cache and GOPROXY=off. In godeep, go uses /mnt/GODEEPDATA/go/root as GOROOT when present. Not tested against real Parallels or Mac: no build from inside godeep yet; Parallels' data disk (128 MiB) is too small. |
+| multi-agent fleet dashboard (Mac + Win11) | 2026-12-20 16:25 |  |  | Added live Antigravity/Claude session activity detection (WORKING/IDLE + transcript tail), live go/claude/agy process monitoring, worktree diff stats, and responsive card overflow fix; 2x host tests and nofakes pass on Win11 |
+| multi-agent resource leases | 2026-12-20 09:46 |  |  | Added Windows LockFileEx lease_windows.go and wired applem1/parallels leases into hwloop, parallels, and check-parallels; 5x Windows tests, nofakes, go vet, and applem1 kernel build pass on Win11; live Mac/Parallels contention not run yet |
 | native app targets | 2026-12-10 06:24 |  |  | make launch linux\|macos\|win11 runs air (go tool air, a tool in go.mod) with .air.OS.toml: each build runs make OS then make stop OS (stops this user's godeep --tray and older windows), air starts the new window, ^C stops both. HOT=0 and make OS-run do it once. Every hot target (hot, hot-gofar, hot-hosted, gooutside-hot, logrecv-hot, win11-hot) is air now; godev's own hotLoop is deleted. Seen on Omarchy: launch linux reloaded only the window on a QML change, godeep and the window on a Go change, cleaned up on ^C; logrecv-hot ran under air. macos and win11 not run: no Swift or .NET here. |
 | progress table (docs/progress.db) | 2026-12-09 05:00 | n/a | n/a | Replaces the frozen TargetMyMacProgress.log: set, ls, md, message, commit; seeded with 78 rows from NativeMac.md, GUIProgress.md and git history. Commit tested in a scratch repo. |
+| sync-cookies CDP browser cookie sync to godeep.db | 2026-12-21 22:54 |  |  | Added godev sync-cookies (--target 192.168.4.200:5640 / --db / --auto-wait) pulling authenticated cookies via CDP Network.getAllCookies into GoFar web_cookies table without logging values; verified by go test -count=3 and nofakes |
 | target names | 2026-12-15 07:41 | n/a | n/a | Canonical make targets are object-action and the old names stay as aliases. make check lists the check-* targets; check-parallels is the VM suite. godev help prints groups (build, Mac boot, Parallels, apps, watch, check, data) and says VAR=0 turns a flag off. Host test TestTargetNames passed 50x -race. Not run on Parallels or the Mac; the image was not built or installed. |
+| unattended native test loop (hwloop) | 2026-12-15 16:48 | n/a | 2026-12-15 17:19 | Confirmed unattended Antigravity (agy) loop end-to-end on 2026-12-19 09:28 (boot agy-1797690359, TestAgy PASS): godeep-hwloop.service graded log.txt and resumed agy --mode auto --resume ID -i PROMPT automatically after reboot back into Omarchy |
 
 ## `drivers/apple/acio`
 
@@ -109,6 +186,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AGX 3D capability graph & WebGL showcase demo | 2026-12-14 12:43 | n/a |  | Fixed all 0.7 FPS + 1980s-graphics causes from 2026-12-14 14:17 native capture (IMG_2489.MOV): rendered into cached write-back Go RAM at HiDPI 1728x1117 with 64-bit 2x Retina blit (3.68ms render + 4.57ms 3456x2234 blit = 8.25ms on M1 Pro CPU, ~150x faster than uncached DMA blit); upgraded to outward-wound 3456-tri per-pixel Phong+Fresnel iridescent torus knot, Xiaolin Wu AA lines, additive glow particles, radial backdrop, and notch-safe HUD; eliminated 224 KiB/frame AGX SubmitCompute DMA leak via cached shader binaries + reusable VM/ComputeQueue scratch buffers; 50x -race, vet, nofakes, and GOOS=godeep arm64 build pass; fixes not yet run on real Mac (needs next native boot) |
+| Stage 5 3D tiler/vertex/fragment render pipeline (agx test3d) | 2026-12-21 07:51 |  |  | Implemented G13 v13_5 TA/3D microsequences (microseq_3d.go), TVB/Buffer Manager, tiling geometry, Mesa cmdbuf.xml-verified Scissor/DepthBias/PPP/VDM/PBE BGRA8888/USC EOT encoders (render3d.go), lazy RenderQueue, Clear3D, and opt-in agx test3d subcommand; 5x agx tests, nofakes, go vet, and applem1 image build pass; live M1 Pro agx test3d pending explicit run |
 | UAT handoff, InitData, RTKit up | 2026-11-27 18:04 | n/a | 2026-12-07 20:24 | Ran about 54 s with no fault. On by default (godeep.noagx). |
 | firmware init, first compute job | 2026-11-27 18:04 | n/a | 2026-12-14 12:09 | Confirmed native on M1 Pro via GoBoot (screens/IMG_2487.MOV): agx test -> PASS: nop 1.482ms (stamp 0x300), seq32 256 words verified 1.332ms (stamp 0x400, gpu dt 0 ticks); Stage 5 tiler/3D render next |
 
@@ -116,7 +194,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| IRQ/FIQ exceptions, WFI idle | 2026-11-26 16:28 | n/a |  | Not written yet; idle is WFE + timer event stream. |
+| IRQ/FIQ exceptions, WFI idle | 2026-11-26 16:28 | n/a | 2026-12-15 19:45 | TestAIC passed: exceptions on 10 of 10 cores, every core sleeps in WFI, 1 ms sleeps 4.5 µs late (median). Core 0's stuck SError came from a read of the NVMe mailbox at 0x38f408114 before interrupts go on; it is cleared now, the reader is not found yet. |
 | interrupt events (polled every 1 ms) | 2026-11-26 16:28 | n/a | 2026-11-26 |  |
 
 ## `drivers/apple/ane`
@@ -131,6 +209,15 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | SSD (ANS2) RTKit and NVMe queues | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 | APPLE SSD AP0512R, 103 reads, 320 writes, 17 flushes. |
 
+## `drivers/apple/aop`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| accelerometer, gyroscope | 2026-12-15 19:31 | n/a | 2026-12-15 19:45 | TestAOP passed: 50 reports a second each, 9.76 m/s² lying still, 0.007 rad/s. |
+| coprocessor, lid angle sensor | 2026-12-15 18:57 | n/a | 2026-12-15 19:24 | TestAOP passed: RTKit v12, every service announced, lid angle 114° from live reports. |
+| coprocessor, light and lid sensors | 2026-12-15 18:57 | n/a | 2026-12-15 19:40 | Light: with its factory calibration it sent 49 reports, all 0 lux; Linux reads 0 lux on the same Mac minutes later. Its response to light is not checked yet. |
+| microphones | 2026-12-15 19:16 | n/a | 2026-12-15 19:24 | 12-17 10:30: with the boost a voice from the speakers peaks at -16 dB in the recording (a hand-made film peaked at -49 dB without it), the quiet room is at -56 dB |
+
 ## `drivers/apple/asc`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -142,31 +229,69 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| speakers and mics | 2026-11-29 22:44 | n/a |  | Speakers were heard on the 2026-12-15 05:24 boot: six SN012776 amps unmuted for Far.mp3 and shut down when it ended. The headphone codec is still probe-only. The microphone array has no bound driver. |
+| headphone jack | 2026-12-15 21:08 | n/a | 2026-12-16 08:45 | Boot 12: TestHeadphones passed, 8186 of 8186 looped samples unchanged on the speakers' clock and I2S cluster. NCO channel 0 runs about 20 times too fast, reason unknown, so it isn't used. Sound and plug detection need a person. |
+| speakers and mics | 2026-11-29 22:44 | n/a | 2026-12-15 19:24 | Speakers heard on the 2026-12-15 05:24 boot, microphones recorded on the 19:24 one; both pass again on 2026-12-17 09:31 (TestMic: 48,000 frames in 1 s, noise -83 dB). Details in the macaudio, aop and headphone jack rows. |
+
+## `drivers/apple/avd`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| H.264 decode | 2026-12-16 15:08 | n/a | 2026-12-16 15:08 | Boot 7: 78 pictures of 5 clips (baseline, main, high, high 10-bit, 1080p) are exactly ffmpeg's, 1.72 ms per 1080p picture in the decoder. Explicit weights are right in 10 bits, where Linux's driver is wrong (it doesn't scale the offsets). Left: copying pictures out of uncached memory is slow (37 a second at 1080p), no program plays video yet, interlaced and 4:2:2 unsupported, recovery from a damaged stream not tried. |
+| H.265 decode | 2026-12-16 15:19 | n/a | 2026-12-16 15:33 | All 90 pictures of 7 clips exactly software's; 1.21 ms per 1080p picture. Deblocking in streams without its parameters is right here and wrong in Linux's driver. 10 bits and tiles are written but untested: no encoder here makes them. |
+| VP9 decode | 2026-12-16 15:44 | n/a | 2026-12-16 15:44 | All 242 pictures of 10 clips exactly software's, with 10 bits, tiles, segments, lossless and references of another size; 3.26 ms per 1080p picture. A damaged stream resets the decoder and the next one is right. Temporal segment prediction without new segment data has no clip. |
+| pictures in cached memory | 2026-12-16 15:19 | n/a | 2026-12-16 15:33 | 1080p with copying out: 325 (H.264) and 383 (H.265) pictures a second, was 37; pictures still exact, so the decoder is coherent. |
+| recovery from damaged streams | 2026-12-16 15:35 | n/a | 2026-12-16 15:33 | A damaged H.264 and a damaged H.265 stream each stopped the decoder; it was reset after 500 ms and decoded every later clip exactly. The rest of the damaged stream is given up, not resumed at the next key picture. |
+
+## `drivers/apple/ave`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| H.264 encoding | 2026-12-16 20:08 | n/a | 2026-12-16 20:20 | TestAVE passed: three videos (640x480 Main, 1920x1080 High, 704x496 Baseline) byte-identical to what the same encoder writes under Linux; 1080p at 211 a second with the PMP asked for memory speed while the encoder is on (106 without; Linux 188 with the same pictures). Constant quality, key and P pictures; no HEVC, B pictures or bit rates; widths are multiples of 64. Nothing uses it yet but the test. |
+| bit rate control | 2026-12-17 16:07 |  |  | The firmware's own rate control works natively (2026-12-17 17:10): mode 1 at 8 Mbit/s brought 1080p pictures from 44 to 14 KB in 2 s. rate.go (a QP for each picture) doesn't work: the firmware ignores it. Not used by the recorder yet. |
+| cheap P pictures | 2026-12-17 16:07 |  | 2026-12-17 17:20 | Thrifty (Start 0xffa4 = 0x100): the recorder's 5 s 1080p30 film came to 4.3 Mbit/s natively (31 before); on saved camera film 6.9 Mbit/s at 40.6 dB vs 33 at 40.9. TestAVE still matches Linux. Nobody has watched fast movement with it yet. |
+| restart after stuck firmware | 2026-12-17 16:55 |  | 2026-12-17 16:55 | TestEncoderWords: stuck or refused 17 times, restarted each time, 2260 videos in that boot. At most 3 times in a row. |
 
 ## `drivers/apple/cd321x`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | USB-C port controller | 2026-11-29 22:09 | n/a | 2026-11-26 |  |
+| power-up to S0 | 2026-12-16 08:49 | n/a | 2026-12-16 08:50 | Boot 13: with SSPS sent at start, the port feeds and sees a headset that boot 12 missed. |
+
+## `drivers/apple/cpufreq`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Not yet. With 45 drivers left out (godeep.only, boot 22) the fast cores still read 18 GB/s and copy 5 (Linux 46 to 49 and 32 to 36), so no driver causes it: the core kernel or the boot loader does. The efficient cores match Linux. Ruled out: SSBS, DIT, TSO, HID registers, cluster throttles, page size. |
+| per-cluster memory bandwidth benchmark (TestMemBW) | 2026-12-20 20:40 |  | 2026-12-20 20:42 | Confirmed natively on M1 Pro via 1m23s Omarchy-free hwloop remote (boot membw-1797817292): clocks E 2.06 GHz / P 3.04 GHz, pmp mem 0x11120000000202, 1-core 32MB read 22.2/copy 13.6/clear 96.4 GB/s, E-cluster avg read 28.3/copy 17.9 GB/s, P-cluster avg read 31.6/copy 11.5 GB/s (every P-core pinned at 11.5 GB/s copy vs E-core 18.0 GB/s), 10-core aggregate read 119.5/copy 39.7 GB/s |
+| power modes: low, auto, high | 2026-12-17 04:59 | n/a | 2026-12-17 05:22 | TestSettings: the same sums take 124 ms in low power and 79 ms in fast. |
+| processor and memory speed on demand | 2026-12-16 16:17 | n/a | 2026-12-16 16:17 | Boot 13, TestCPUFreq: the fast cores go from 1.98 to 3.04 GHz (a chain of additions confirms it), 25 ms after work begins and back 0.5 s after it ends; slow from 95 C or without temperatures. The PMP raises the memory on request: a copy goes from 2.2 to 4.9 GB/s, still far from Linux's 28. No turbo steps. |
 
 ## `drivers/apple/dart`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | IOMMU for coprocessor buffers (dma.Bus) | 2026-11-26 15:48 | n/a | 2026-12-07 20:24 |  |
+| t8110 DARTs | 2026-12-16 09:05 | n/a | 2026-12-16 09:05 | Boot 14: the ProRes engine read and wrote memory through one. AVD's and the scaler's now use the same code, but no job has run there. |
 
 ## `drivers/apple/dcp`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | IOMFB up at boot in 720 ms. |
+| HDMI monitor as a display of its own | 2026-12-16 20:45 |  | 2026-12-17 17:38 | TestHDMI: 60 frames of its own, 60 shown, slowest present 150 us, on the 1920x1080 ViewSonic. TestHDMISound passed on it too. |
+| HDMI monitor that drops and comes back | 2026-12-16 14:05 | n/a | 2026-12-16 14:16 | TestHDMI passed on the 1920x1080 monitor that drops its link a few seconds after its first picture: on try 2, after the drop, 60 frames at 60.0 Hz and 61 of 120 panel frames mirrored. No picture for about 2 s while it comes back. Nobody has looked at the picture yet. |
+| HDMI port (external display) | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23, TestHDMI: 2560x1440@59.95 set, link 4 lanes at 5400 MHz, 60 frames at 60.0 Hz. Nobody has looked at the picture yet. Left: the desktop on it, hotplug after boot, the converter's service pulses (HBR3 modes). |
+| HDMI resolution choice | 2026-12-17 04:59 | n/a | 2026-12-17 17:38 | TestDesktop: 640x480 picked through the displays setting, the desktop extends at 640x480, then back to 1920x1080. Needed a fix: mirroring the panel at 640x480 asked the scaler to shrink 5.4 times and the firmware refused (min 1/2); now only the middle of the panel is mirrored then. |
+| IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Boot 16 (2026-12-16 10:25), TestDCP: ready in 61 ms, was 681 ms; slowest callback answer 30 ms; a swap completes in 3 ms. The 09:20 boot's DCP crash came from console logging inside callbacks; its log lines now go through a queue (Device.LogQueue). |
 | IOMFB start, display modes | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | IOMFB ready in 560 ms; 3456x2234 at 120/60/59.94/50/48/47.95 Hz. |
 | RTKit up, firmware syslog | 2026-11-28 21:56 | n/a | 2026-12-07 20:24 |  |
-| brightness (F1/F2, dcp brightness) | 2026-12-08 | n/a |  | Built 12-08 evening (Asahi nits to DAC tables). Not run on the Mac. |
+| brightness (F1/F2, dcp brightness) | 2026-12-08 | n/a |  | The user reports (2026-12-16) that the brightness keys work and the screen changes. Which boot isn't known, so no native date yet. |
+| desktop on the HDMI monitor (mirrors the built-in panel) | 2026-12-16 12:18 | n/a | 2026-12-16 12:18 | Boot 2, TestHDMI: 120 panel frames in 1.025 s, 60 of them on the 2560x1440 monitor (its full 60 Hz), 3456x2234 scaled to 2226x1440 by the display hardware. Nobody has looked at the picture yet. Left: the monitor as a desktop of its own, at its own resolution; unplugging and replugging. |
 | desktop swaps through dcp0 | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | 43 swaps all complete, 12 ms each. 12-08 22:14: 392 frames. |
-| hardware cursor plane |  | n/a |  |  |
-| vsync-paced presents (no tearing) |  | n/a |  | Plan: docs/mac/DCP.md section 5. |
+| hardware cursor plane | 2026-12-16 14:53 | n/a | 2026-12-16 14:55 | TestDCP: 240 pointer moves in 2 s through all four corners, one swap each, no pixels copied, no firmware complaint; then frames and pointer together. Also shown on the HDMI monitor. Nobody has looked at the arrow yet, and the desktop's own pointer on it needs the trackpad. |
+| monitor says what it shows | 2026-12-17 20:30 |  |  | Settings and displays now report what the HDMI monitor really shows (extended or same picture), and say when that differs from the choice; the user saw 'extended' while it mirrored. Not tested against the real Mac yet; needs a native boot with a monitor, switching both ways. |
+| panel firmware comes back after a crash | 2026-12-16 14:09 | n/a |  | Not working: after a crash all 3 restarts get no HELLO. The crash itself: 4 of the boots of 2026-12-16 in hw_trace, 137-150 ms after the firmware's start, when the PMP takes over the memory's speed. Since the 2026-12-16 14:31 boot the displays wait for the PMP (about 140 ms), as under Linux: 1 clean boot so far; about 20 are needed to believe it, the crash came in some 15%. |
+| vsync-paced presents (no tearing) | 2026-12-16 14:53 | n/a | 2026-12-16 14:55 | TestDCP: 120 frames, 8.33 ms apart at 120 Hz (shortest 8.24, longest 20.85 ms, so at least one came late), each waited for swap_complete, and the buffer on the panel is never drawn in. Nobody has looked at the glass for tearing. The HDMI monitor reads the panel's buffers, so fast motion can still tear there; a third buffer would fix it. |
 
 ## `drivers/apple/dp855`
 
@@ -178,8 +303,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | Never connected to another computer yet. |
-| USB host: keyboards, sticks, Ethernet | 2026-11-26 15:48 | n/a |  | Nothing ever plugged in. |
+| Type-C PHY DisplayPort mode | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23: the HDMI port's PHY trained 4 lanes at 5400 MHz. The other link rates are only host-tested. |
+| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a | 2026-12-16 13:59 | TestUSBLink PASS with a Windows PC: it answered ARP after 3.5 s, 42 frames in, 24 out. The fix: the notification endpoint is a bulk one to the controller (a real interrupt endpoint stops it dead, under Linux too). Left: ssh and file pushes over it, speed. |
+| USB host: keyboards, sticks, Ethernet | 2026-11-26 15:48 | n/a |  | Boot 13: first device on a USB-C port, a full-speed headset, enumerated and streamed. USB 3 fell back to USB 2 (PHY BIST, register 0x9c). Keyboards, sticks and Ethernet not plugged in yet. |
 | USB-C ports waiting for a cable | 2026-11-26 15:48 | n/a | 2026-11-26 |  |
 
 ## `drivers/apple/fpwm`
@@ -204,7 +330,16 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| camera (ISP) boot | 2026-11-29 22:52 | n/a |  | Rewritten 12-04 after Asahi's isp-fw.c; boot only. |
+| calibration setfile | 2026-12-17 17:51 |  | 2026-12-17 17:51 | TestCamera, same room and boot, 1.5 s each: without luma 39, Cb 118.5 Cr 139.1 (reddish); with isp_1921_01XX.dat luma 85, Cb 121.7 Cr 133.5. The first frames of a cold start are dark (17) until exposure settles. Nobody has looked at the picture. |
+| camera (ISP) boot | 2026-11-29 22:52 | n/a | 2026-12-16 09:20 | Native boot of 2026-12-16 09:20 (c105838e): isp0 ready, firmware booted, 7 IPC channels. The missing DAPF setup in GoBoot was the cause of the stage 1 hang. |
+| camera (ISP) capture | 2026-12-15 15:40 | n/a | 2026-12-16 10:31 | Boot 18 (2026-12-16 10:31), TestCamera: two different 1920x1080 NV12 frames from the FaceTime camera, luma mean 110, deviation 29. No calibration setfile in the image yet (colours and lens shading uncorrected); nobody has looked at a picture: hw demo camera shows one. |
+| camera stream, off after use | 2026-12-17 09:21 | n/a | 2026-12-17 09:31 | TestRecord's recording step: 150 pictures in 5.0 s, at most 45 ms between two, from firmware that was booted again after TestCamera. Left: that it is off after a recording (the test stopped before that check), the calibration setfile, a person's look at the picture. |
+
+## `drivers/apple/jpeg`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| JPEG encoding | 2026-12-16 19:40 | n/a | 2026-12-16 19:51 | Both engines, 4:2:0 and 4:2:2. Boot 25: six files byte for byte what the same engines write under Linux, 278 and 289 1080p pictures a second, every job ended by its interrupt. Boots 23 and 24 failed because the DART names t6000 and t8110 and was driven as a t8110. Decoding isn't known. |
 
 ## `drivers/apple/macaudio`
 
@@ -222,7 +357,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| media engines | 2026-11-29 22:52 | n/a |  |  |
+| media engines | 2026-11-29 22:52 | n/a |  | Removed 2026-12-16: every engine has its own driver now (avd, ave, jpeg, scaler, prores). |
 
 ## `drivers/apple/nco`
 
@@ -243,25 +378,46 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | power domains | 2026-11-25 21:24 | n/a | 2026-11-26 | Unwrapped apple,t6000-pmp-v2-report-entry genpd wrapper nodes in FromFDT and Listed (unblocking dcp0, avd, jpeg, video-codec, scaler on newer Asahi board.dtb). Host-tested 50x -race; not yet tested against real Mac; needs native boot. |
 
+## `drivers/apple/pmp`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| firmware, device use reports | 2026-12-15 19:50 | n/a | 2026-12-15 21:01 | Boot 7: TestPMP turned the scaler's report off and on, acknowledged in 0.11 and 0.41 ms; 335 values registered, 52 tunables given, 2 firmware buffers. One tunable isn't in the device tree (fast-die-ctrl-ce-map). Effect on speed or power not measured. |
+
+## `drivers/apple/prores`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| ProRes encode and decode | 2026-12-16 09:05 | n/a | 2026-12-16 09:14 | Boot 15, TestProRes: 36 of 36 jobs finished by interrupt; 1080p 422 HQ encodes at 1583 a second, one at a time; decodes within 1 step of the software decoder, encodes 73-80 dB from the source. No interlaced frames, alpha or ProRes RAW; no player uses it yet. |
+
 ## `drivers/apple/sart`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | SART for the SSD | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 |  |
 
+## `drivers/apple/scaler`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| colour conversion | 2026-12-16 19:40 | n/a | 2026-12-16 19:40 | BGRA, NV12 and P010 at 1:1. Boot 23: five pictures byte for byte what the same engine makes under Linux, 552 1080p conversions a second, every job ended by its interrupt. How the scaling filters are set isn't known. |
+
 ## `drivers/apple/sio`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| HDMI audio | 2026-12-16 14:05 | n/a | 2026-12-16 14:05 | TestHDMISound passed in 3 boots (14:05, 14:13, 2026-12-16 14:16): all bytes reported sent, 48273 Hz measured. Nobody has listened yet. In the player it is the output named HDMI (that path not run yet). |
 | SIO RTKit, shared buffer | 2026-11-29 22:01 | n/a | 2026-12-07 20:24 | SIO protocol v9. |
 
 ## `drivers/apple/smc`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| battery health, time left, charge limit | 2026-12-17 04:59 | n/a | 2026-12-17 05:22 | TestSettings: health 81%, 482 cycles as under Linux; the limit set to 80% and back read back right each time. Not tested: that charging stops at 80%, needs hours on a charger. |
 | battery, charger, lid, temperatures | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 | lsdev: battery 100%, charger connected, lid open. |
+| clean SMC reboot and PMU NVMEM boot-error counter clear | 2026-12-20 20:57 |  | 2026-12-20 21:05 | Confirmed natively on M1 Pro (192.168.4.39, 87e9f7f8): first boot logged 'smc-reboot: PMU logged 1 boot error(s) and 0 panic(s); clearing', then clean 'rebooting via smc' (MBSE rest -> clear PMU -> phra) rebooted back into GoDeep with 0 PMU boot errors and zero iBoot BootRecoveryAssistant screen |
 | key reads | 2026-11-26 16:28 | n/a | 2026-12-02 22:21 | TB0T/Ts0P about 30 C, CLKM each second. |
-| power off, power button | 2026-11-26 16:28 | n/a |  |  |
+| power off, power button | 2026-11-26 16:28 | n/a |  | Not tested: powering off needs a person to switch the Mac on again. |
 
 ## `drivers/apple/spi`
 
@@ -274,7 +430,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | internal keyboard (SPI-HID, polled) | 2026-11-25 21:24 | n/a | 2026-11-26 | 121/121 packets CRC-ok. screens/IMG_2342.JPG |
-| trackpad pointer | 2026-11-25 21:24 | n/a |  | Multitouch mode on 2026-11-26; pointer not yet checked on screen. |
+| tap to click | 2026-12-17 04:45 | n/a |  | One finger left, two fingers right; off by default. Host-tested. Not tested on the Mac; needs a native boot. |
+| trackpad pointer | 2026-11-25 21:24 | n/a | 2026-12-17 20:23 | The user reports (2026-12-17) the trackpad has worked natively for a while; date is the latest boot they used it on. Tap to click is a separate row, still unconfirmed. |
 
 ## `drivers/apple/spmi`
 
@@ -286,7 +443,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| temperature sensors | 2026-11-29 22:01 | n/a |  |  |
+| temperature sensors | 2026-11-29 22:01 | n/a |  | Can't run on this Mac: its three TMP103s are behind the panel's timing controller, disabled in the device tree. CPU, GPU and battery temperatures come from the SMC (confirmed 2026-12-05). |
 
 ## `drivers/apple/uart`
 
@@ -298,6 +455,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| armed by the first instructions | 2026-12-16 16:30 | n/a |  | An unattended test boot that hangs before the watchdog's driver now resets after 60 s instead of needing the power button; other boots turn it off. Never seen to bite. |
 | watchdog, reboot | 2026-11-25 20:04 | n/a | 2026-11-26 |  |
 
 ## `drivers/arm/pl011`
@@ -329,13 +487,15 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | encrypted HID mouse connection | 2026-12-03 08:38 |  | 2026-12-05 12:37 | 18:34 boot: MX Master 3S connected at 147 s, timed out at 1894 s, reconnected by itself at 2944 s. |
-| mouse pointer motion | 2026-12-03 08:38 |  |  | No pointer motion in the 12-05 log. |
+| mouse pointer motion | 2026-12-03 08:38 |  | 2026-12-17 20:23 | The user reports (2026-12-17) the Bluetooth mouse works natively; date is the latest boot. Right button events reach the windows but nothing in the UI answers them yet. |
 
 ## `drivers/broadcom/brcmfmac`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Wi-Fi join (WPA) and DHCP | 2026-11-29 22:01 | n/a | 2026-12-05 12:37 | Rejoin stops after 3 tries. Connect was zeroing the count on every retry, so one link-down rejoined forever and wrapped log.txt (console 2026-12-14). Host test TestRejoinBudgetSurvivesRetry passes (-race x50). Not booted since the fix. Earlier native join still stands: wlan0 joined with CLM, TxCap and calibration, DHCP 192.168.4.44/22 on 2026-12-05 12:37. |
+| joining while on another network | 2026-12-17 05:29 | n/a | 2026-12-17 05:29 | TestWiFi: a wrong password says so after 8 s, and the right one joins after it. |
+| network scan (escan) | 2026-12-17 04:37 | n/a | 2026-12-17 05:22 | TestWiFi: 15 to 20 access points on both bands in 2.4 s, every record understood, also after the radio was off and on; joins, gets its address and reaches the internet. |
 
 ## `drivers/broadcom/btbcm`
 
@@ -373,7 +533,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| boot screen: logo and progress bar | 2026-12-09 10:00 |  | 2026-12-09 16:03 | Native boots 12-09 16:03 and 18:34: lsdev fbcon 'boot screen up (the text is off screen)'; the user: 'Boot is definitely slower but more pretty' (docs/Wow2026-12-09.txt). Left: drop the fake buttons and header from the boot console, title it GoDeep {version} {commit}; boot got slower. |
+| boot screen: logo and progress bar | 2026-12-09 10:00 |  | 2026-12-09 16:03 | Boot 16 (2026-12-16 10:25): console lines no longer hold up the drivers. With the text hidden nothing is drawn, and the bar repaints 10 times a second at most (1.5 µs a line, was 3.8 ms, measured on this CPU under Omarchy). Left: drop the fake buttons and header from the boot console, title it GoDeep {version} {commit}. |
 | framebuffer as gpu.Display for the desktop | 2026-11-25 17:39 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | framebuffer text console | 2026-11-25 17:39 | 2026-11-27 | 2026-11-25 19:15 | screens/IMG_2341.JPG |
 | pointer select and paste | 2026-11-25 17:39 | 2026-11-27 |  |  |
@@ -382,6 +542,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| USB headset (UAC1) | 2026-12-16 08:35 |  | 2026-12-16 08:50 | Boot 13: TestUSBHeadset passed on a Jabra Evolve2 30 SE: 1500 packets out in 1.506 s, none lost; microphone 48.00 samples a packet, none lost; it heard the 1 kHz tone 12 dB over the background. Nobody has listened yet; volume and call buttons have no driver. |
+| USB headset microphone | 2026-12-17 04:59 |  |  | Recording with level and mute for the mic command and Sound pane. Not tested against a real headset's microphone: needs one plugged in. |
 | xHCI host controller | 2026-11-26 09:51 |  |  |  |
 
 ## `drivers/usb4`
@@ -434,6 +596,18 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | iBoot framebuffer fallback | 2026-12-04 22:56 | n/a |  |  |
 
+## `fs/btrfs`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| read-only pure-Go Btrfs (zstd/zlib/LZO, subvolumes) | 2026-12-20 11:14 |  |  | Removed in-memory btrfsBuilder/sparseBuffer disk tests; pure-logic checksum/LZO/zstd tests pass -count=50. Not tested against a real Btrfs disk/partition; needs a real Omarchy Btrfs partition |
+
+## `fs/fat`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| files found once for ReadAt and WriteAt | 2026-12-17 10:38 | n/a | 2026-12-17 17:54 | TestFiles: a page at the end of the 74 MB godeep.db in 15 us; 1500 random changes all read back right. TestSettings: one choice 1.4 ms, all 2.2 ms (2.97 s that morning). fsck of the partition not run. |
+
 ## `goboot`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -444,24 +618,33 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | docs: README, porting map, links | 2026-12-11 19:02 |  |  | Added docs/os/TraditionalOSTerms.md (linked from docs/README.md) mapping GoBoot and GoDeep to standard OS terminology: SecureROM/iBoot1/iBoot2/GoBoot stage 1 & 2 chainloading, ARM64 privilege levels (EL0-EL3), SASOS vs. monolithic/microkernel architecture, kernel vs. user space, capabilities, and RTKit coprocessors. |
 | hypervisor core: stage 2, MMIO decode, trace | 2026-12-11 19:01 |  |  | Phase 7 core built 2026-12-11: pkg/goboot/hv stage-2 tables in m1n1's 16 KB layout with trace/hook/proxy software entries and block splitting, data-abort decode (ISV and instruction emulation of LDR/STR/LDRS/LDUR/STUR/LDP/STP, vectors from llvm-mc), MMIO trace events matching hv_evt_mmiotrace; host-tested. Not built: EL2 guest entry/exit and lower-EL vectors, timer/IPI/AIC virtualization, vUART, vWDT, SPRR/GXF, run-guest host side. No guest can run yet; needs the Mac. |
 | install: make install goboot | 2026-12-11 20:56 | n/a | 2026-12-13 16:32 | Removed m1n1 build/install dependency completely: embedded clean apple,j316s DTB (assets/dtb/j316s.dtb) into GoBoot, allowed '-' DTB in boot= and built-in DTB fallback for embedded kernels, added pkg/goboot/pack + godeep goboot pack + info -short, updated native.sh/godeep-partition.sh/nosudo.sh/godev/sh slot to pack GoBoot directly (4.4 MB vs 14.5 MB, zero /boot/efi/m1n1 reads, no duplicate applem1 build, stable/promote use GoBoot too). make test, 50x -race, make goboot, make image BOARD=applem1, and make install DRY=1 pass; built-in DTB & direct goboot pack not yet tested on real Mac (needs next native boot). |
-| kboot: DTB fixups and kernel hand-off | 2026-12-11 18:54 |  | 2026-12-13 17:01 | Ported full m1n1 device handoff to GoBoot kboot: firmware version/compat table, DCP/VRAM carveout regions via live DART page-table search + dart-disp0 lock, GPU UAT regions + t6000 core/fuse/power OPP calculation, SIO ASC segments + merged fwdata/params via TopAllocator, ISP ASC segments + t6000 heap, and ACIO/PCIEC/ATC PHY tunables + USB4 DROM UUID/CRC8 + t6000 ATC efuses. Host-tested 50x -race end-to-end against j316s-linux.dtb and godeep's dcp/agx/sio/isp/acio FDT parsers; bare-metal GoBoot and applem1 kernel built. New handoffs not yet tested against real Mac; needs native boot. |
+| kboot: DART address filters (DAPF) | 2026-12-15 16:31 | n/a | 2026-12-16 09:20 | isp0's firmware boots under GoBoot with it (native boot 2026-12-16 09:20); it hung in stage 1 without. AOP and PMP run too. |
+| kboot: DTB fixups and kernel hand-off | 2026-12-11 18:54 |  | 2026-12-13 17:01 | GoBoot no longer dies on the ISP reset-vector load. screens/IMG_2500.JPG (2026-12-15 14:58) panicked in mmio.Window.Read64 at kboot_hw.go, FAR 0x385050000 (isp 0x384000000 + 0x1050000), after the GPU fuse line. The version register is still a 32-bit load, as in m1n1. RVBAR and status are 32-bit loads inside recover, and apple,isp-rvbar is omitted when the window faults, so the kernel boots without that vector. Host tests: go test -race ./pkg/goboot/kboot/. GoBoot image built (commit e2c7aec base). Not booted on the Mac. |
 | netbringup wifi | 2026-12-15 07:13 | n/a |  | pkg/goboot/netbringup: reuse SMC/PCIe/brcmfmac/netstack for netload :5650; wifi.conf + FDT prepare + DeviceNodes host-tested (-race); LAN DHCP path wired in cmd/goboot; Tailscale/sshd deferred; live join/DHCP needs GoBoot on M1 after make wififw |
 | payloads, chainload, SSD storage | 2026-12-11 18:50 |  | 2026-12-13 16:32 | Confirmed native 2026-12-13 16:32 (IMG_2478.JPG) and 19:23 (GODEEPDATA:/godeep/log.prev.txt, log.txt): payload walk (139 DTBs, boot=, chainload=), SSD ANS/GPT/FAT32 read, chainload= handoff from stage 1 (goboot-da5a9fe) to stage 2 (goboot-da5a9fe) with clean ASC/PMGR teardown, and chunked kernel unpack in 768 MB RAM. |
 | platform init: chickens, SMP, MCC, PMGR, cpufreq, WDT | 2026-12-11 18:10 |  | 2026-12-13 16:32 | Confirmed native 2026-12-13 16:32 (IMG_2478.JPG): 13 chicken/init edits, 3 MCC TZ carveouts unmapped, 4 MCC instances + SLC on, WDT off, PMGR 355 devices, cpufreq default p-states, all 9 secondaries in spin tables. |
 | proxy protocol and host client | 2026-12-11 18:58 |  |  | Phase 6 built 2026-12-11: pkg/goboot/proxy (m1n1 framing, checksums, memory transfers, events; matches proxyclient's proxy.py), server with a GoBoot target (register/memory/boot_args/base/chipid/udelay/reboot), godeep goboot proxy client (serial raw mode or TCP); host-tested with a real client and server over loopback. Not reachable on the Mac: USB CDC-ACM gadget not ported, no exposed UART. Not tested against real Mac; needs install and the gadget. |
 | raw image format and host tools | 2026-12-11 16:19 |  | 2026-12-13 19:23 | Confirmed native 2026-12-13 19:23 (GODEEPDATA:/godeep/log.prev.txt, log.txt): pkg/goboot/image + goboot wrap/rebase/info produced working stage-1 (booted by iBoot via kmutil --raw --entry-point 2048) and stage-2 (chainloaded) GoBoot images (goboot-da5a9fe). |
 | stage 1: make goboot-stage1 and 1TR script | 2026-12-11 21:43 | n/a | 2026-12-13 19:23 | Confirmed native 2026-12-13 19:23 and 21:14 (GODEEPDATA:/godeep/log.prev.txt, log.txt): iBoot booted GoBoot stage 1 (goboot-da5a9fe), which chainloaded GoBoot stage 2 (goboot-da5a9fe) from BOOTGODEEP1 and handed off to godeep (10/10 cores, SMP stress, Display, VFS, SQLite passing; 110 min uptime). m1n1 is completely out of the godeep boot chain. |
+| try_once one-shot candidate boot with auto-fallback | 2026-12-20 17:43 |  | 2026-12-20 20:31 | Confirmed natively end-to-end on M1 Pro (192.168.4.39, boot gobuild-1797816568, 2m14s total): Win11 godev hwloop remote uploaded try/Image.gz + try_once over GoOutside :5640, GoBoot stage2=goboot-5e83389 consumed try_once before entering candidate, TestGoBuild PASSED (3.944s/3.733s, ram: 320ms), and Mac auto-returned to stable GoDeep; fixed hwloop_remote.go to read log.prev.txt after logd rotation |
 
 ## `kernel`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | 18:34 native boot: rtc (smc-rtc) reads 2026-12-09T23:35Z; ntpd 'clock corrected by 5ms' from pool.ntp.org after Wi-Fi came up (16:03 boot timed out before Wi-Fi). |
+| NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | Quick retry runs on the Mac (2026-12-17): corrected at 29 s in a boot that joined Wi-Fi early, at 60 s in a test boot where the desktop joined it after its 45 s wait. The RTC is reset, so the clock shows 1976 until then. |
+
+## `kernel/dev`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| driver log lines from before the kernel log | 2026-12-16 10:50 | n/a | 2026-12-16 10:50 | Boot 20: the first HDMI try's lines are in log.txt, marked with how much earlier they were. |
 
 ## `kernel/font`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| JetBrains Mono built in as the default face | 2026-12-17 06:13 |  | 2026-12-17 06:30 | Seen in pictures from the 06:30 boot |
 | anti-aliased text, glyph cache | 2026-11-28 08:37 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | color emoji | 2026-11-28 08:37 | 2026-11-29 00:06 |  |  |
 | symbols the font has draw as text, not emoji badges | 2026-12-09 05:45 |  |  | ✓ in JetBrains Mono now text (was a colour badge). Badge only for emoji with a sprite or no glyph in any font. CJK still the replacement glyph: no CJK font. |
@@ -478,6 +661,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Mac function keys | 2026-12-15 05:48 |  |  | 2021 MacBook Pro row: F1/F2 brightness, F3 window list, F4 system panel, F5 says the microphone is not ported, F6 quiet, F7-F9 previous/play-pause/next, F10-F12 mute and volume. Fn held keeps F1-F12 and turns the arrows into home, end and page. On the 2026-12-15 07:48 native boot (g915da981) brightness changed the screen and F3-F12 opened menus (Windows, System Panel, Dictation, Quiet, Player, Volume); the music did not change. F6 and F7-F12 now change the player and redraw the bar (Vol %, Muted, the track, Quiet) and do not open a menu. A click on the bar pill still opens it. F3, F4 and F5 still open those panels because that is the action they have. Host tests cover the mapping and which keys open a panel (go test -race -count=50). Not confirmed on a native boot after this change. Not seen on Parallels. |
+| layouts with accents, repeat and Caps Lock settings | 2026-12-17 04:45 |  |  | German, French, Spanish, US accents, dead keys; one layout for terminals and Gio apps. Host-tested. Not tested on the Mac; needs a native boot. |
 
 ## `kernel/klog`
 
@@ -485,22 +669,60 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | console tape: 32 MB UTF-8, saved as console.txt | 2026-12-09 10:00 |  | 2026-12-09 16:03 | GODEEPDATA:godeep/console.txt and console.prev.txt written by the native boots of 12-09 16:03 and 18:34 (full console incl. shell sessions, read on Omarchy). Not yet seen on Parallels. |
 
+## `kernel/pgtable`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| 16 KB L3 page mapping (godeep.l3pages) | 2026-12-21 07:37 |  | 2026-12-21 07:43 | Confirmed natively on M1 Pro via 1m19s hwloop remote (boot l3pages-1797856970, BOOTARGS=godeep.l3pages): 4 GB RAM mapped as 16 KB L3 pages booted cleanly; TestMemBW PASS (10-core read 107.5/copy 40.5 GB/s, E-cluster avg 41.4/17.9 GB/s, P-cluster avg 32.8/11.5 GB/s); rules out 32 MB L2 blocks as the P-core 11.5 GB/s copy cause (narrows to EL1 vs EL2 VHE) |
+| 16 KB pages | 2026-12-16 16:30 | n/a | 2026-12-16 16:30 | Boots 16 and 17: the Mac runs on 16 KB pages, all cores, desktop, drivers and video as before. Whether they make memory faster is open: boot 16 read twice as fast as boot 15, boot 17 didn't, and the speed depends on the core that does the work. GoBoot and Parallels keep 4 KB. |
+
+## `kernel/rtkit`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| OSLog buffer address | 2026-12-15 18:57 | n/a |  | The reply now carries the address >> 12, as Linux does and its recorded AOP boot shows; it was sent unshifted. Needs a native boot with a firmware that asks (AOP) |
+| firmware crash reports decoded | 2026-12-16 10:59 | n/a | 2026-12-16 10:59 | Boot 22: dcpext0's own assertion read out of its report (AFKEndpointAdapter.cpp:512), with its version. That report had no register section, so registers are only host-tested. |
+
 ## `kernel/vfs`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | macOS-style / root and /Volumes/<NAME> default volume syntax | 2026-12-14 13:01 | n/a |  | Switched default drive/volume syntax from Win11-style VOLUME:PATH to macOS-style / root and /Volumes/<NAME> (vfs.IsRootVolume, vfs.MountPoint, vfs.FormatPath, vfs.Split); ls / shows Volumes/ + system root dirs (/ram, /proc, /sys, /Documents), ls /Volumes shows all mounted drives (/Volumes/GODEEPDATA, /Volumes/host, etc.), df displays MOUNTED ON paths, sqlite/mount9p/logd/completion and shell help/usage strings all default to /Volumes/... (legacy : kept only as quiet parser fallback); 50x -race VFS tests, apps/sh tests, go vet, and GOOS=godeep arm64 build pass |
 
+## `kernel/vt`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| wrapped-line reflow on terminal resize | 2026-12-20 20:39 |  |  | Added per-row soft-wrap tracking (mainWrap/altWrap/histWrap) and primary-screen reflow on Resize() in kernel/vt/vt.go (joins wrapped logical lines across scrollback + screen, re-wraps to newCols, preserves cursor & hard newlines, pulls scrollback back on widen, leaves alternate screen unreflowed); 5x host tests, nofakes, go vet, and applem1 kernel build pass; pending native Mac boot |
+
 ## `kernel/wm`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| CycleFocus cross-workspace switch and full damage on fullscreen exit | 2026-12-21 18:02 |  |  | CycleFocus now switches to target.ws when cycling to a window on another workspace and damages m.all() so the menu bar and newly focused window redraw cleanly over a fullscreen window; verified 3x |
+| bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  | 2026-12-17 10:30 | Added fitFull (non-notched scale-3 tray/menu trimming), fitLeft (left-of-notch menu trimming), and wm.State BarItems+Notch inspection; extended TestDesktop (rightclick, F6-F12 fnkeys + Now Playing, tray pill clicks) and TestSettings (macos scale-3 bar bounds check). Host 50x -race and applem1 build pass; not tested against the real Mac yet (needs next hwloop boot) |
+| compact macOS chrome font sizing, Appearance font controls, and MacOSParity doc | 2026-12-21 16:52 |  |  | Added wm.ChromeFontSize (12.5dp base, clamped gentle scaling) and 50% TopBarH cap so window title bars and menu bar stay compact at Retina + 150% text; added Text size (85%-150%) and Title bar & menu bar font (Auto/Compact/Regular/Large) controls in Settings -> Appearance; added docs/mac/MacOSParity.md; host-verified 3x, deploying to M1 Pro |
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
+| display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures. In the macos mode at scale 3 the bar's clock runs off the right edge (2026-12-17 09:31); not fixed. |
+| drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |
+| extended desktop on a second monitor | 2026-12-16 20:45 |  | 2026-12-17 17:38 | TestDesktop on a 1920x1080 ViewSonic over HDMI: a workspace of its own, a terminal opened on it, the port extends the desktop. Nobody has used it by hand yet. |
+| floating windows: title buttons, resize by edges, halves | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Title buttons and the live switch to tiling seen in pictures of the 07:27 boot. Left: resizing by edges and halves by hand |
+| fullscreen top-edge menu bar reveal and window switch | 2026-12-21 17:56 |  |  | Fixed kernel/wm barVisible() so top menu bar auto-reveals when moving pointer to top edge in fullscreen (macOS parity) and immediately reappears when switching focus to a non-fullscreen window like Doc; verified 3x with TestFullscreenBarRevealAndSwitch |
+| house look: rounded windows, menus and notices as cards | 2026-12-17 06:13 |  | 2026-12-17 09:31 | Rounded windows, card menus and notices looked at in the 09:31 boot's pictures, in both modes. Left: what the corners cost when a full screen is drawn, not measured on the Mac. |
+| menus hanging from the bar, searchable list | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Window menu and Omarchy's Go list in pictures from the 07:27 boot. Left: a person's clicks |
+| notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
+| pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
+| right-click menus | 2026-12-17 20:43 |  |  | Right button or two-finger click opens a menu at the pointer: desktop (new terminal, files, wallpaper, settings), title bar (minimize, full screen, tile, close), terminal (copy, paste), Files (open, rename, copy, trash; put back and delete with a question), other Gio apps an Edit menu (cut, copy, paste, select all). Host tests for routing and placement. Not tested on the Mac yet; needs a native boot and a person to right-click each place. gofar left out (ChromiumGo will replace it). |
+| scale-3 top-bar clock layout (notch-safe) | 2026-12-20 22:49 |  |  | Fixed scale-3 top-bar clock clipping and workspace overlap in kernel/wm/gdlbar.go (capped bar --font-size against TopBarH, added containerOverflows check to boxFits, added dropWorkspace fallback for bar-omarchy) + TestBarClockFitsAllScales across scales 1-3 on 3456x74 notched Retina; also added P-core HID5/SCTLR/TCR/MAIR readout and copy/off128/unroll64/align128 diagnostics to TestMemBW; 3x tests, nofakes, go vet, and applem1 build pass |
+| second monitor on any side, rotated | 2026-12-17 04:59 |  | 2026-12-17 17:47 | TestDesktop: left, above and below each reached by moving the pointer off that edge of the panel; turned 90, 180 and 270 (pictures kept as 'selftest displays turned N'). Nobody has used it by hand yet. |
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
+| tap-to-click, right-click context menus, and tray.icon IPC | 2026-12-21 07:40 |  | 2026-12-21 07:54 | Confirmed natively on M1 Pro (192.168.4.200, slot-b, ca138d2c): tray set status 'GoDeep Ready' published live pill to desktop top bar via tray.icon IPC and tray list verified it; tap-to-click and expanded right-click context menus running natively |
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
-| tray menus | 2026-12-15 05:48 |  |  | Volume, now playing, quiet and the clock open from the bar, in the Omarchy pill style. The clock menu is a Monday-first month with today marked. Wi-Fi Leave, Bluetooth and keyboard light are in their menus. Other programs cannot add a tray icon, and nothing posts notifications. Host tests cover the menu lines. Not seen on a native boot or on Parallels. Where macOS, Linux and Windows 11 all have a capability, platform_caps records whether godeep does. |
+| tray menus | 2026-12-15 05:48 |  |  | Volume, now playing, quiet and the clock open from the bar; the Wi-Fi and Bluetooth menus have their own row. The pills are in the 2026-12-17 09:31 boot's pictures; no picture of an open tray menu from the Mac yet. Other programs can't add a tray icon. |
 | wallpaper screen copy (fast decode) | 2026-12-09 05:30 |  |  | omarchystyle stores NAME.screen.webp (lossy q90) covering 3456x2234; desktop decodes it first: 115 ms vs 691 ms on Omarchy for 0-liftoff.webp. Not timed on the Mac yet. |
+| window contents drawn without what they cover | 2026-12-16 16:09 |  | 2026-12-16 16:09 | Boot 12: 1.4 ms to draw a 1080p window's frame on the Mac. It used to paint the desktop and the frame's gradient under every window's contents first; big copies use all cores now. Same pixels as before (host test). |
+| window overview (Mission Control) | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Live windows and workspaces, picture looked at; the names under the last row, cut off on boot 30, are whole on the 2026-12-17 09:31 boot. |
 
 ## `linux-app`
 
@@ -521,18 +743,27 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | live scan, auto-load bonds, and Gio pairing UI | 2026-12-13 12:38 |  |  | Fixed MX Master 3S reconnect & visibility: GoBoot kboot/adt.go now locates /arm-io/apcie/pci-bridge0/{wlan,bluetooth} calibration blobs (as well as /arm-io/{wlan,bluetooth} + walk fallback); ScanStream holds keeper during active LE scan so BCM4387 doesn't collide with OpLECreateConn/syncResolving; btUseStore avoids pinning to temporary memfs while NVMe mounts and always upgrades on real GODEEPDATA; bt ui preserves keeper autoconnect when bonds exist; top-bar pill displays connected device name + battery (e.g. MX Master 3S 90%); 50x -race and GOOS=godeep arm64 build pass; not yet verified on real Mac (needs next native boot) |
+| radio on/off and rename | 2026-12-17 04:37 |  | 2026-12-17 05:29 | TestBluetooth: 22 devices found, off and on, 21 found again; with a mouse connected in the boot before. Renaming isn't tested. |
 
 ## `net/netstack`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | DHCP, sshd listening | 2026-11-26 12:05 |  | 2026-12-05 12:37 | 18:34 native boot: sshd saw a TCP connection from 192.168.4.40 (no auth passed yet); no completed remote session yet. |
+| fixed address and DNS per network | 2026-12-17 04:37 |  | 2026-12-17 05:35 | TestWiFi: the lease's address as a fixed one and back to automatic, other name servers and back, the internet reached each time. |
 
 ## `net/tailscale`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | tsnet on the Mac (control login) | 2026-12-09 15:17 |  |  | No longer started at boot: 'tailscale auto' left NativeAutorun because Up blocks until the control server answers (up to 15 s + login). Run tailscale auto by hand after boot. Earlier: native boots 12-09 16:03 and 18:34 reached the control server, state NeedsLogin. |
+
+## `pkg/aac`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| AAC-LC decode | 2026-12-16 15:55 | n/a | n/a | Pure Go, every target. Equal to ffmpeg's decoder within 2e-6 on 13 streams (8 to 96 kHz, mono to 5.1) and the sound of phone and screen recordings; noise-coded bands are random by design and equally loud. HE-AAC plays its lower half only; no coupling channels. |
+| AAC-LC encoder | 2026-12-17 09:21 |  | 2026-12-17 09:31 | The sound of a film recorded on the Mac at 09:34 decodes in ffmpeg without an error, 236 frames; it was nearly silent because of the microphones' level. On the host ffmpeg decodes a test signal at 34.9 dB, 1.5 ms a frame. Left: short blocks, stereo. |
 
 ## `pkg/banquetframe`
 
@@ -545,6 +776,19 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | slot logos: lab coat on dev slots | 2026-12-11 19:50 |  |  | Dev slots (latest, slot-a, slot-b) draw the lab-coat gopher (assets/logo/m1n1-dev.logo from assets/labcoat.png, tools/mklogo); stable keeps the plain gopher. Wired into native.sh, godev native self-host and shell slot install; m1n1 and GoBoot both draw the payload. Payload checked by rendering it back on the host. Not seen on a native boot yet; needs the next make native. |
+| slot-a <-> slot-b A/B boot slot ring | 2026-12-09 |  | 2026-12-21 07:54 | Full A/B ring verified natively on M1 Pro (192.168.4.200): booted legacy/latest -> slot install slot-a -> clean SMC reboot into running: a -> slot install slot-b (ca138d2c) -> clean SMC reboot into running: b (target: slot-a, active: slot-b) with 0 PMU boot errors |
+
+## `pkg/compositor`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| night color and zoom | 2026-12-16 20:45 |  |  | Boot 29: both switch on and off on the Mac; the filter comes after the saved picture, so a person has to look at the panel |
+
+## `pkg/denoise`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| film noise filter | 2026-12-17 16:07 |  | 2026-12-17 16:55 | Runs in the recorder on the Mac: 2.92 ms a 1080p picture on all cores, film 31.1 Mbit/s (34.7 to 41.7 before at a worse QP). On a saved film x264 at QP 24 goes from 96 to 4.6 Mbit/s. Nobody has looked for ghosts behind movement yet. |
 
 ## `pkg/gdl`
 
@@ -559,6 +803,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Gio apps in Go Mono | 2026-12-10 11:55 |  |  | gioTheme (apps/sh/giodemo.go) and gotable's theme set material.Theme.Face = "Go Mono" (verified as gofont's typeface name); a style's own terminal font still wins in gioTheme. Host build and tests pass; not yet seen on a screen. |
 | Gio apps in godeep windows (CPU-drawn) | 2026-12-09 09:17 |  | 2026-12-09 | The demo drew in a native desktop window on 12-09 (user report). Bug: typed text in the text field shows reversed. Not yet run on Parallels. |
 | Gio demo by default at a native boot | 2026-12-09 09:36 |  | 2026-12-09 | Removed 2026-12-10 at the user's request: the boot loads nothing ahead of time (Cmd+D opens the demo). |
+| dragging inside Gio apps | 2026-12-16 23:46 |  | 2026-12-16 23:47 | Boot 30: a drag in Files works. Before, any drag in a Gio app made Gio's router panic and killed the app |
 
 ## `pkg/gooutside`
 
@@ -566,6 +811,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | discovery | 2026-12-09 12:25 |  |  | Peers on one host see each other (TestGoShareLoopbackDiscovery, -count=20; beacons also to 239.255.56.45). 12-09 native boots: gooutside listens on udp :5640 and goshare on :5644; no peer seen from the Mac yet. Not seen on Parallels. |
 | discovery: two peers on one Mac |  |  |  | macOS needs SO_REUSEPORT for a second bind of DiscoveryPort (Linux keeps it off); with it both sockets get every multicast and broadcast (checked with a probe on this Mac). TestGoShareLoopbackDiscovery passes 20x under -race on macOS. Linux behaviour unchanged, not rerun on Linux. |
+| host agent bridge and live secrets fetch | 2026-12-19 08:54 |  |  | StreamAgent (11) runs allowlisted host CLI (agy/claude/grok -p) and streams NDJSON text back to native godeep; StreamSecrets (12) syncs newer secrets/OAuth/config gated by mTLS Ed25519 key, same-user Tailscale, or loopback; TestAgentStream and TestSecretsStream pass 50x -race over real QUIC loopback; not tested from native Mac boot yet |
+| native link | 2026-12-15 11:59 | n/a |  | TestNativeConnectivity dialed 192.168.1.61:5640 from this Windows dev station and read proc:/version: godeep 0.1.0 godeep/arm64 go1.27.4 GOMAXPROCS=10. go test -tags gooutside -run TestNativeConnectivity ./tests/gooutside/. A hosted peer is rejected. |
 | remote desktop | 2026-12-09 19:25 |  |  | The GoOutside viewer (127.0.0.1:5645) shows StreamDesktop frames and sends a click back, scaled to the screen. Windows GoDeep Screen page connects and displays the frame. Host tests: a click is delivered over QUIC and the viewer scales it. Not shown against the Mac from this PC. Not run on Parallels or a native boot. |
 
 ## `pkg/hostipc`
@@ -578,9 +825,34 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| M1 Pro 1-to-1 built-in hardware SQLite table and live boot sync | 2026-12-14 10:55 | n/a |  | Generated docs/mac/hardware.db (236 built-in J316sAP/t6000 nodes mapped 1-to-1 to Apple Device Tree + FDT, incl. 55 security/isolation blocks: SecureROM, iBoot/1TR, SEPFW, MCC TZ, SEP, Touch ID/Mesa, AES, SPI NOR, SART, DARTs) and docs/mac/Hardware.md; wired logd auto-seed & live boot sync into GODEEPDATA:godeep/godeep.db (mac_hardware + summary/security views for GoDeep App SQL browser), cross-target hw shell builtin, and godev hardware gen/md/ls/sync-db/pull. Host-tested 50x -race and bare-metal applem1 kernel built; live boot sync not yet run on real Mac (needs next native boot). |
+| M1 Pro 1-to-1 built-in hardware SQLite table and live boot sync | 2026-12-14 10:55 | n/a | 2026-12-19 09:27 | Native boot agy-1797690359 logged machw: updated 173 built-in hardware status rows in godeep.db; godev hardware pull synced 174 rows into docs/mac/hardware.db and docs/mac/Hardware.md (123 of 236 confirmed natively, 0 failed, 1 untested) |
 | hw trace | 2026-12-14 15:26 | n/a |  | logd appends each driver d.Logf line to hw_trace (boot_id, t_ms, device, line) on the same flush as log.txt. A driver still starting stays starting, and last_boot_state is that last line. pcie0's first line records the ADT bases and tunable sizes. hw trace [device] prints the newest boot. Host tests pass. Not booted. |
-| per-hardware Go tests and human-visible demos tracked in SQLite | 2026-12-14 12:48 | n/a |  | Added go_test, test_status, demo_cmd, demo_desc, demo_status columns + live migration to mac_hardware (docs/mac/hardware.db + godeep.db + docs/mac/Hardware.md); all 236 built-in M1 Pro nodes mapped to TestNativeHardware/<cat>/<slug> in tests/native/hardware_test.go and human-visible proof demos via hw demo [list\|all\|<target>] & hw test in apps/sh/hwdemo.go; updated AGX row with 2026-12-14 12:09 compute pass (103 tests passing, 162 demos ready); 50x -race, -tags native compile, and GOOS=godeep arm64 build pass; live hw demo/test not yet run on real Mac (needs next native boot) |
+| per-hardware Go tests and human-visible demos tracked in SQLite | 2026-12-14 12:48 | n/a |  | Deleted tests/native/hardware_test.go which replayed saved hardware.db confirmed statuses without checking the live boot log; real native boot verification lives in tests/native/native_test.go |
+
+## `pkg/mp4`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| MP4 writer, fast start | 2026-12-17 09:21 |  | 2026-12-17 09:31 | A 5 s film recorded by hand on the Mac at 09:34: ffmpeg decodes all of it on the host without an error, 1920x1080 H.264 High with 150 pictures, and AAC. It also played to its end on the Mac. |
+| MP4, MOV and M4A files | 2026-12-16 15:55 | n/a | n/a | Tracks, sample places and times, edit lists, rotation, decoder configurations; agrees with ffprobe on every sample of 41 files. No fragmented files. Not wired to the player yet. |
+
+## `pkg/nfs3`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| pure-Go read-only RFC 1813 NFSv3/MOUNTv3 server | 2026-12-20 11:14 |  |  | passes loopback -race -count=50 + 5x live macOS kernel mount_nfs TestMacOSMount; read-only by design |
+
+## `pkg/panel`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| house look for every Gio app | 2026-12-17 06:13 |  | 2026-12-17 06:30 | Settings' Wi-Fi pane and windows looked at in pictures from the 06:30 boot, and the user said it looks good |
+
+## `pkg/prores`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| software ProRes decode | 2026-12-16 09:05 |  |  | Go decoder for progressive 4:2:2 and 4:4:4; every sample within 1 of ffmpeg's on two frames, 1.2 million fuzz inputs. Not wired to a player yet; no interlaced frames or alpha. |
 
 ## `pkg/settings`
 
@@ -589,6 +861,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | config documents | 2026-12-10 08:46 | n/a | n/a | csv and txt are projected by doctree too (same shapes as mksqlite's: csv header row names the columns, txt one content row per line; all TEXT). mksqlite's converters package is no longer imported: it blank-imports modernc.org/sqlite, which has no GOOS=godeep port, and broke the bare-metal kernel build since 9b348ca1. doctree tests -race -count=50 pass; applem1 kernel builds again. Not run on Parallels or a native boot. |
 | pictures in godeep.db are WebP | 2026-12-09 06:10 | n/a | n/a | Rule: convert only when no worse and smaller. WebP kept as is; PNG to lossless WebP when smaller (all 3 here); JPEG kept (lossless WebP 4.6x bigger). Encoder github.com/deepteams/webp, chosen by benchmark (docs/os/StyleSheets.md). Screen copies lossy WebP q90. |
 
+## `pkg/speech`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| text to speech (formant synthesizer) | 2026-12-16 20:45 |  |  | Spelling rules and samples have host tests; nobody has heard it yet |
+
 ## `pkg/uiview`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -596,11 +874,117 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | empty-ui-container | 2026-12-14 11:00 |  |  | Root app view (xaml/swiftui/qml) with sys event subscriptions; windows-app stripped to empty GoDeepView container and built+checked (34/34); mac-app stripped to empty GoDeepView container (not compiled on Windows) |
 | native views from templates | 2026-12-10 04:39 |  |  | Files and Devices join Focus as views godeep renders for every native UI. All three markups render; the Qt host on Omarchy loaded both against a real daemon (a volume click changes the listing, Volumes returns, devices/ports/features render). WPF GoDeepView and SwiftUI DocView/ViewDoc are still not compiled here (no .NET or Swift); needs a Windows build and a Mac build. iOS has no Focus page yet. |
 
+## `pkg/web`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| 64 MiB HTTP subresource LRU cache, singleflight, 128-conn pool, and expanded tracker blocklist | 2026-12-21 17:59 |  |  | Added thread-safe 64 MiB / 1024-entry HTTP subresource LRU cache (FromCache=true, bypassing HTML/Set-Cookie/no-store/redirects), singleflight concurrent GET deduplication, 128/16/16/90s connection pool tuning, and expanded analytics/ad/telemetry blocklist in pkg/web/fetch (protecting Google/GitHub/YouTube auth & asset hosts); verified 3x across pkg/web/fetch and pkg/web/content |
+| Blink UA stylesheet, logical CSS, and layout parity | 2026-12-21 16:05 |  |  | Aligned pkg/web/css/ua.go with Chromium Blink html.css, added CSS logical properties, border-color expansion, var() border width, font-size:0 collapse, intrinsicGridWidth for flex-grid buttons, table 100%-col & vertical-align, and block margin collapsing; verified against local Chromium webref: GitHub 24.63%->16.36%, Wikipedia 21.01%->18.37%, HN 9.92%->9.24% |
+| Brotli/zstd/gzip decode, 64KB buffers, DNS cache, rel=preconnect, and idle-EOF retry | 2026-12-21 18:57 |  |  | Added Caddy-style stdlib net/http upgrades in pkg/web/fetch/transport.go: Accept-Encoding gzip+br+zstd auto-decompression, 64 KiB read/write buffers + tight TLS/header timeouts, 5-min DNS cache, HTML <link rel=preconnect/dns-prefetch> socket warm-up, and 1-shot retry on stale keep-alive EOF; verified 3x across pkg/web/fetch and pkg/web/content |
+| Chromium CSSOM (758 properties, CSS.supports) and subresource Referer parity | 2026-12-21 16:09 |  |  | Matched local Chromium's exact 758 element.style CSSOM properties and Blink -webkit- aliases (cssom_props.txt, cssom.go), value canonicalization, and full CSS.supports(not/and/or/selector/font-tech); added strict-origin-when-cross-origin Referer headers for stylesheets, scripts, images, modules, and iframes (HN Referer netdiff -> 0); verified 3x across pkg/web/js, fetch, content, and webref |
+| Google accounts.google.com JS ordering, KeyboardEvent keyCode, and browser identity fidelity | 2026-12-21 17:40 |  |  | Fixed dynamic async=false script insertion-order execution (ReserveInOrder), KeyboardEvent keyCode/which/code for Enter submit, navigator.userAgentData/vendor, [native code] built-ins, window.chrome, Notification, and Intl timezone; accounts.google.com now loads with 0 jserrors and sends real batchexecute lookup on Next/Enter (server-side /v3/signin/rejected risk check still pending in pkg/web/fetch); verified 3x across pkg/web/js and pkg/web/content |
+| default Accept-Language en-US (fix accounts.google.com zh_CN) | 2026-12-21 16:59 |  |  | Overrode imroc/req ImpersonateChrome/Firefox/Safari default Accept-Language: zh-CN to en-US,en;q=0.9 in pkg/web/fetch/fetch.go; verified accounts.google.com renders crisp English Sign-In (zero missing-glyph boxes) and 3x TestDefaultAcceptLanguageEnglish |
+| remove github.com/imroc/req/v3, switch to stdlib net/http everywhere | 2026-12-21 18:42 |  |  | Deleted github.com/imroc/req/v3 from go.mod, go.sum, pkg/web/fetch, apps/gofar, and apps/sh/browse.go; replaced with stdlib net/http + http.Transport (HTTP/2, 128/16 pool, English Accept-Language, SameSite cookies, LRU cache, and BlockTrackers=true in desktop GoFar); verified 3x across pkg/web/fetch and apps/gofar |
+
+## `pkg/web/content`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Client redirect following (location.replace & meta refresh) | 2026-12-21 21:47 |  |  | LoadWithOptions follows up to 5 immediate JS location.replace/reload and meta refresh redirects preserving cookies (unblocks Google SearchGuard redirect); verified by go test -count=3 |
+
+## `pkg/web/css`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| lazy calc/viewport units, dynamic @media, font fallback lists | 2026-12-20 16:08 |  |  | UnitCalc lazy evaluation with real containing-block percentBase, dvh/svh/lvh/dvw/vmin/vmax/ch units, dynamic viewport-reactive @media rules in RuleSet/RefreshStyles, full comma-separated font-family fallback; 5x host tests, nofakes, go vet, and applem1 kernel build pass; not tested on Parallels or native Mac yet |
+
+## `pkg/web/fetch`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Accept-CH high-entropy Client Hints & iframe headers | 2026-12-21 20:50 |  |  | RFC 8942 per-origin Accept-CH/Critical-CH, Chrome/136 UA preset, iframe Sec-Fetch-Dest: iframe + Referrer-Policy, subresource Sec-Fetch/CORS headers; verified by go test -count=3 and live authcheck google |
+| Fetch §4.4 redirect Referer preservation | 2026-12-21 21:26 |  |  | Added CheckRedirect in buildClient preserving original request Referer across 302 redirects instead of Go net/http synthesizing intermediate Referer; verified by TestRedirectPreservesOriginalReferer and nofakes |
+
+## `pkg/web/js`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Canvas 2D pixel buffer & W3C BOM standards | 2026-12-21 20:50 |  |  | Real Go RGBA pixel-backed Canvas 2D (fillRect/strokeRect/paths/fillText/getImageData/putImageData/toDataURL PNG+JPEG/measureText), W3C performance User Timing, Screen/VisualViewport, Navigator.prototype, MediaQueryList, detached img.src fetch; verified by go test -count=3 |
+| Clean window namespace, iframe realm isolation & WebGL | 2026-12-21 21:47 |  |  | Eliminated all leaked __* globals from Object.getOwnPropertyNames(window), added cross-realm iframe.contentWindow constructors/prototypes, WebGL/WebGL2 contexts, and updated GoFar/authcheck callers to Runtime.Call; bgRequest 2261B vs Chromium 2311B; verified by go test -count=3 |
+| V8 Error.stack, WebIDL brands, chrome.runtime & Intl parity | 2026-12-21 22:56 |  |  | Added V8 Error.prototype.stack/captureStackTrace/stackTraceLimit, WebIDL HTMLDocument/Location/History/Performance/Permissions/NetworkInformation/Intl brands, [native code] accessor names, window.chrome.runtime; bgRequest 2283B vs Chromium 2325B (42B delta); verified by go test -count=3 and nofakes |
+| iframe.contentWindow, userAgentData, DST timezone, NavigatorPlugins & PushManager | 2026-12-21 21:24 |  |  | Fixed iframe.contentWindow Window globals (bgRequest 2893B->2187B, generate_204 fires), byte-identical userAgentData GREASE/arch, Go-backed DST timezone (OTZ 18B->30B), NavigatorPlugins, PushManager (browserinfo [1,1,null,1]), img load/error events; verified by go test -count=3 and live authcheck google |
+| modern SPA DOM APIs (AbortController, Mutation/Intersection/ResizeObserver, blob fetch, dataset) | 2026-12-21 07:49 |  |  | Wired AbortController/AbortSignal into fetch() & XHR via Go context.WithCancel (fetchAbort), upgraded MutationObserver/MutationRecord, layout-backed IntersectionObserver & ResizeObserver with scroll/resize transitions, structuredClone, URL.createObjectURL + fetch(blob:...), classList.toggle WebIDL coercion, and DOMStringMap dataset; 3x js/content tests, nofakes, go vet, and applem1 build pass |
+
+## `pkg/web/layout`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| float/clear, atomic inline-block/flex, Grid/Flexbox, Media L4, opacity | 2026-12-20 22:16 |  |  | Systemic pkg/web rendering upgrades verified against live Chrome (godev webref): Wikipedia pixdiff dropped 35.74% -> 20.94% (-41.4% relative, largest box 109,120px -> 1,242px, full 3-column Vector 2022 + floated infobox); GitHub height error cut 88.3% (+1148px -> +134px, full 2-column repo split); added CSS Media L4 not/or/calc(), float/clear + line wrapping, atomic inline-block/flex/table/grid + button/input, Flexbox margin:auto/align-self/contents, Grid multi-row areas/minmax/min-content, and paint opacity propagation; 3x pkg/web + apps/gofar tests, nofakes, go vet, and applem1 image build pass |
+| position:fixed pinning, positioned ancestor CB, column flex-grow | 2026-12-20 16:08 |  |  | Fixed position:fixed viewport containing block and scroll pinning in paint, position:absolute nearest positioned ancestor CB (skipping static wrappers), and column-flex flex-grow distribution; 5x host tests, nofakes, go vet, and applem1 kernel build pass; not tested on Parallels or native Mac yet |
+
+## `pkg/web/paint`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| dark mode (prefers-color-scheme), z-index, linear-gradient, box-shadow, SVG transforms | 2026-12-20 22:51 |  |  | Added per-Page/RuleSet prefers-color-scheme:dark\|light + live window.matchMedia change events (github.com/golang/go pixdiff vs Chrome dropped 91.58% -> 24.58%, -67pp; youtube.com 6.12%), z-index stacking order, linear-gradient with rounded-corner clipping, outer/inset SDF-Erfc box-shadow, and inline SVG <g transform>/viewBox/preserveAspectRatio/CSS sizing; 3x pkg/web + tools/webref tests, nofakes, go vet, and applem1 build pass |
+
+## `pkg/web/raster`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| SVG stroke/currentColor and system font fallback | 2026-12-20 16:08 |  |  | Added SVG stroke/stroke-width/stroke-opacity/currentColor rendering across rect/circle/ellipse/line/polyline/polygon/path and comma-separated font-family fallback resolution; 5x host tests, nofakes, and applem1 build pass; not tested on Parallels or native Mac yet |
+
+## `pkg/web/webrtc`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| hardware media bridge (Camera/Mic/Speakers/VideoSink) | 2026-12-20 22:46 |  |  | Added capability interfaces (CameraSource, MicSource, AudioSink, VideoSink) matching drivers/apple/{isp,aop,macaudio} and pkg/web/playback plus supervised MediaBridge (NV12/YUV->NRGBA, 3-ch downmix, 48k<->8k resample, G.711 u-law, VP8 RTP depacketizer, AudioRing, Manager.BindMedia, zero bare go); 5x host tests, nofakes, go vet, and applem1 build pass; pending live native call test |
+
+## `pkg/webm`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| pure-Go WebM/MKV EBML demuxer for hardware AVD playback | 2026-12-21 07:39 |  |  | Added streaming pure-Go EBML/Matroska/WebM demuxer (pkg/webm) supporting VP9/H.264/HEVC/AAC, Xiph/fixed/EBML lacing, and unknown-size clusters, wired into apps/sh/video.go (openMediaIndex) so .webm and .mkv play natively via hardware AVD + speakers; 5x pkg/webm + 3x sh tests, nofakes, go vet, and applem1 build pass; pending native .webm/.mkv playback test |
+
+## `pkg/yuv`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| video pictures to the screen | 2026-12-16 16:02 | n/a | 2026-12-16 16:17 | Boot 13: 5.7 ms per 1080p picture inside the player, 9.7 ms on one core. NV12 and P010 to BGRA, scaled and turned, BT.601/709/2020. Only 8-bit BT.709 unscaled was shown natively. |
+
+## `tests/weboauth`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| nofakes web-driver checks + loopback OAuth/OIDC PKCE | 2026-12-20 09:46 |  |  | Completed remaining OAuth/Auth bugs #1 (tab-scoped sessionStorage across cross-origin redirects), #3 (same-origin BroadcastChannel + window.open WindowProxy), #5 (localStorage Proxy enumeration hydration), #9 (SameSite Strict/Lax/None+Secure enforcement + Sec-Fetch/Origin/Referer stripping), and #10 (url.search/searchParams sync, location.hash hashchange, location.replace); added phase2_oauth_test.go over 127.0.0.1:0; 3x tests, nofakes, go vet, and full goboot.bin + applem1.img builds pass on Win11; not tested on native Mac yet |
+
+## `tools/anylinuxfs`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| pure-Go anylinuxfs CLI + macOS NFSv3 mounter | 2026-12-20 11:14 |  |  | Removed generated FAT32/GPT disk image tests (makeTestFAT32, block.MakeGPT, TestCLIBrowseAndCopyRealFAT32AndGPT); pure-logic plist/probe/alignment/socket tests pass -count=50. Not tested against a real FAT32/GPT/Linux partition; needs real macOS diskutil/device run |
+
+## `tools/nofakes`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Ban site-specific fake HTML replacements | 2026-12-21 23:19 |  |  | Deleted apps/gofar/gofargio/youtube_browse.go, youtube_browse_test.go, pkg/youtube/account.go, and RenderBrowseHTML*; removed renderYouTubeBrowsePage interception in webview.go; added reSiteHTMLOverride ban and unit tests in tools/nofakes; verified by go test -count=3 and nofakes |
+| ban external-service httptest stand-ins and purge fake OAuth/GitHub/AI/Git server tests | 2026-12-21 19:21 |  |  | Deleted tests/weboauth/ (3 files), apps/sh/ai_agent_test.go, apps/sh/git_https_test.go, and fake GitHub/AI httptest tests in webview_test.go, interact_test.go, fetch_test.go, and ai_test.go; tightened tools/nofakes to reject httptest servers standing in for OAuth/OIDC, GitHub, AI APIs, or Git remotes; OAuth/Google/GitHub login is now explicitly marked untested against real services |
+| ban saved-status native replay, in-memory/generated disk images, and fake DARTLookup | 2026-12-21 23:23 |  |  | Deleted tests/native/hardware_test.go, in-memory Btrfs disk builder tests in fs/btrfs/btrfs_test.go, generated FAT32/GPT disk image tests in tools/anylinuxfs/anylinuxfs_test.go, and synthetic DARTLookup handoff test in pkg/goboot/kboot/handoff_test.go; updated tools/nofakes scanner and no-fakes rules in CLAUDE.md, GEMINI.md, GROK.md, SKILL.md, and docs/Testing.md |
+
 ## `tools/sqlite-merge`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Added tools/sqlite-merge.sh (sqldiff --primarykey + events.id autoincrement rewrite), .gitattributes (*.db/*.sqlite merge=sqlite), tools/githooks/post-merge & install.sh, and real git-merge test (tools/sqlitemerge); installed in local .git/config |
+| sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Windows PC: winget SQLite.SQLite; make hooks wraps drivers with sh (quoted Program Files bash breaks spawn); Cursor agent-hooks coexistence via .git/hooks wrappers; git diff + 3-way merge of progress.db verified; nofakes deploy_slot_test path fixed |
+
+## `tools/webref`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| authcheck Google/GitHub login-to-password automation + WebCrypto/Canvas/ClientHints/ReferrerPolicy parity | 2026-12-21 20:06 |  |  | Built godev webref authcheck (GoFar vs local Chromium + --via-go proving Go stdlib net/http is accepted by Google); added WebCrypto ECDH/HKDF/PBKDF2, Canvas 2D gradients/patterns/TextMetrics/DOMMatrix (BotGuard now produces real 2896-byte token), byte-identical Sec-Ch-Ua client hints, Referrer-Policy + <base href> fix, deflate decoding, inline-block button layout boxes, trusted click/input events, and GoFar preventDefault fix; GitHub reaches password prompt cleanly, verified 3x across all 5 packages |
+| differential oracle (netdiff/boxdiff/pixdiff) | 2026-12-20 09:46 |  |  | Added live Chrome CDP capture (cdp.go), PureGo pkg/web capture (purego.go), and godev webref diff\|boxdiff\|pixdiff\|netdiff CLI; live webref diff against real Chrome on Win11 verified on example.com and local 127.0.0.1:0 test server |
+| local Chromium build auto-detection | 2026-12-21 15:52 |  |  | FindChrome now checks GODEEP_CHROME/CHROME_BIN and local ~/Documents/chromium_project/chromium/src/out/{Default,Release}/chrome.exe; verified live webref diffs against local Chromium (HN 9.92%, Wiki 21.01%, GitHub 24.63%, ECSTuning Modernizr audit) |
 
 ## Platforms
 
@@ -610,34 +994,34 @@ What macOS, a Linux desktop and Windows 11 provide, and whether godeep does. `ye
 |---|---|---|---|---|---|---|
 | desktop | app menu | yes | yes | yes | yes | The system panel lists every app. |
 | desktop | clipboard | yes | yes | yes | yes | Copy and paste, including the host clipboard when one is connected. |
-| desktop | file manager | yes | yes | yes | partial | The shell and GoFar open files. There is no spatial file window. |
+| desktop | file manager | yes | yes | yes | yes | The Files window (Cmd+E): volumes, folders, drag, trash with put back. Native 2026-12-16 23:47. |
 | desktop | keyboard backlight | yes | partial | no | partial | kbdlight and the battery menu. The 2021 function row has no backlight keys. Not confirmed on this boot. |
 | desktop | terminal | yes | yes | yes | yes | The shell in a window. |
 | desktop | web browser | yes | yes | yes | partial | GoFar. It is not a full browser. |
 | desktop | workspaces | yes | yes | yes | yes | Ten workspaces, from the bar or Super+number. |
-| keys | brightness keys | yes | yes | yes | partial | F1 and F2 call the panel. Fn keeps them as F-keys. Not confirmed on this boot. |
-| keys | dictation key | yes | partial | yes | no | F5 is the microphone key. The microphone array has no driver. Linux does not always have this key. |
+| keys | brightness keys | yes | yes | yes | yes | F1 and F2 set the panel's backlight; the user reported on 2026-12-16 that they work. Fn keeps them as F-keys. |
+| keys | dictation key | yes | partial | yes | no | F5 opens the microphone's settings. The microphones work (2026-12-15 19:24), but nothing turns speech into text. |
 | keys | fn chooses F-keys | yes | partial | no | yes | Fn held leaves F1–F12 as F-keys and turns the arrows into home, end and page. macOS does this; Windows does not. |
 | keys | media next | yes | yes | yes | partial | F9 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
 | keys | media play pause | yes | yes | yes | partial | F8 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
 | keys | media previous | yes | yes | yes | partial | F7 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
-| keys | search | yes | yes | yes | partial | F4 opens the system panel. It does not search files. |
+| keys | search | yes | yes | yes | yes | Cmd+Space or F4: apps, files and sums. Native 2026-12-16 23:40 for apps; a file hit hasn't been seen in the window yet. |
 | keys | volume keys | yes | yes | yes | partial | F11 and F12 change the software volume. The keys were not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
-| keys | window overview | yes | yes | yes | partial | F3 lists windows and a click focuses one. It is not a zoomed overview. |
-| media | media player | yes | yes | yes | partial | The player command and the function keys share one transport. Volume and quiet reset each boot. |
+| keys | window overview | yes | yes | yes | yes | Ctrl+Up or F3: every window live, and the workspaces. Native 2026-12-16 23:47. |
+| media | media player | yes | yes | yes | yes | Music and films in one player, with YouTube's controls. The controls haven't been seen on the Mac yet. |
 | media | music playback | yes | yes | yes | yes | play /Volumes/GODEEPDATA/Far.mp3 was heard on the Mac on 2026-12-15 05:24 (4m58s, completed). Far-2.mp3 was cut off by a reboot. The player command uses the same card and was not in that image. |
-| media | video playback | yes | yes | yes | no | mp4, webm and pictures are named in the playlist. No decoder plays them. |
+| media | video playback | yes | yes | yes | yes | H.264 in MP4, decoded by the Mac's own decoder at 1080p60, paced by the sound. Native 2026-12-16 16:17. H.265 and VP9 take the same path; WebM and MKV don't play. |
 | tray | battery | yes | yes | yes | yes | Percent, charge and lid, from the SMC when it is up. |
-| tray | bluetooth menu | yes | yes | yes | partial | The pill opens a menu; Open Bluetooth opens the devices window. |
+| tray | bluetooth menu | yes | yes | yes | partial | Connects and disconnects devices. What a click does passes TestBluetooth; clicking the menu itself needs a person. |
 | tray | calendar | yes | yes | yes | yes | The clock menu draws the month, Monday first, with today marked. |
 | tray | clock | yes | yes | yes | yes | The bar draws the time. Clicking it opens the clock menu. |
-| tray | do not disturb | yes | yes | yes | partial | F6 toggles quiet. Quiet resets each boot. There is no notification stream for it to suppress. |
-| tray | mute | yes | yes | yes | partial | Mute is in the volume menu and on F10. MP3 playback was heard on 2026-12-15. Mute was not tried on that boot. |
-| tray | network menu | yes | yes | yes | partial | Wi-Fi status and Leave. The menu does not list scan results. |
-| tray | notifications | yes | yes | yes | no | Nothing posts notifications, so there is no list to open. |
-| tray | now playing | yes | yes | yes | partial | A player pill while something is loaded. MP3 playback was heard on 2026-12-15 via play. This pill was not in that image. |
+| tray | do not disturb | yes | yes | yes | yes | F6 toggles quiet, which holds back banners and is kept in godeep.db. Not confirmed on the Mac. |
+| tray | mute | yes | yes | yes | yes | In the volume menu and on F10, kept in godeep.db. Not confirmed on the Mac. |
+| tray | network menu | yes | yes | yes | partial | Lists the networks in range and joins them. What a click does passes TestWiFi; clicking the menu itself needs a person. |
+| tray | notifications | yes | yes | yes | yes | Banners, and a list in the clock's menu, kept in godeep.db. Native 2026-12-16 23:40. Clicking one isn't tested. |
+| tray | now playing | yes | yes | yes | yes | A player pill while something is loaded. MP3 playback was heard on 2026-12-15 via play. This pill was not in that image. |
 | tray | power menu | yes | yes | yes | yes | Shut down, restart, and leave the desktop. |
-| tray | tray icons | yes | yes | yes | partial | Pills for godeep's own devices. Other programs cannot add an icon. |
-| tray | volume | yes | yes | yes | partial | A volume menu and software gain. Volume resets each boot. MP3 playback was heard on 2026-12-15. This menu was not in that image. |
+| tray | tray icons | yes | yes | yes | yes | Pills for godeep's own devices. Other programs cannot add an icon. |
+| tray | volume | yes | yes | yes | yes | The menu, the keys and the Sound pane share one level, kept in godeep.db. |
 
-19 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.
+7 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.

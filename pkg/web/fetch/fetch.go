@@ -1,0 +1,658 @@
+// Package fetch implements pure-Go HTTP(S) and VFS fetching using the Go
+// standard library net/http with cap.Net dialing, RFC 6265 CookieJar,
+// in-memory subresource caching, and tracker blocking.
+package fetch
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"godeep/pkg/web/cookies"
+)
+
+// MaxBody is the largest response body that will be kept.
+const MaxBody = 32 << 20
+
+// DefaultUserAgent identifies this engine when no impersonation preset is set.
+const DefaultUserAgent = "GoFar/0.2 (pure Go)"
+
+// Request describes an HTTP(S) request (GET, POST, PUT, PATCH, DELETE, etc.).
+type Request struct {
+	Method          string
+	URL             string
+	Header          http.Header
+	Body            []byte
+	OmitCredentials bool
+	InitiatorOrigin string // page origin ("scheme://host") for JS fetch/subresources; empty for direct top-level nav
+	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
+	Dest            string // "document", "empty", "script", "style", "image", "iframe"
+	// Referrer is the URL of the document (or style sheet) that asked for
+	// this resource. Do sends it as Referer under Chromium's default policy,
+	// strict-origin-when-cross-origin (ReferrerHeader), unless Header already
+	// has a Referer.
+	Referrer string
+}
+
+type reqMetaKey struct{}
+
+type reqMeta struct {
+	omitCredentials   bool
+	initiatorOrigin   string
+	isTopLevelNav     bool
+	mode              string
+	dest              string
+	hasExplicitAccept bool
+	// navigation is a document load the user started: a typed URL or link
+	// (Get with no referrer) or a form submission (Mode "navigate").
+	navigation bool
+}
+
+// Response is a fetched resource.
+type Response struct {
+	URL        string
+	StatusCode int
+	Header     http.Header
+	Body       []byte
+	FromCache  bool
+}
+
+// StatusError is returned for HTTP status codes >= 400. Body is still set.
+type StatusError struct {
+	URL    string
+	Status int
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("fetch %s: status %d", e.URL, e.Status)
+}
+
+// Fetcher performs HTTP(S) requests with Go's standard library net/http,
+// optional cap.Net dialing, an in-memory subresource cache, and a persistent
+// RFC 6265 cookie jar.
+type Fetcher struct {
+	Client        *http.Client
+	wrappedClient *http.Client
+	clientMu      sync.Mutex
+	Cookies       *cookies.CookieJar
+	UserAgent     string
+	Impersonate   string // "", "chrome", "firefox", "safari", "none"
+	uaMu          sync.RWMutex
+	Now           func() time.Time
+	Dial          func(ctx context.Context, network, addr string) (net.Conn, error)
+	ReadLocal     func(ctx context.Context, path string) ([]byte, error)
+	BlockTrackers bool
+	BlockedCount  atomic.Int64
+	// DisableCache turns off the in-memory subresource cache and the
+	// de-duplication of concurrent identical subresource GETs.
+	DisableCache bool
+	// Observe, when set, is called for every HTTP hop (redirects included)
+	// with the request exactly as sent on the wire (all headers, cookies
+	// included) and its response or error. It must not modify req or resp or
+	// read resp.Body; req.GetBody returns a fresh copy of the request body.
+	Observe func(req *http.Request, resp *http.Response, err error)
+
+	cacheOnce   sync.Once
+	respCache   *lruCache
+	flight      flightGroup
+	dns         *dnsCache
+	preconnMu   sync.Mutex
+	preconnSeen map[string]time.Time
+	chMu        sync.RWMutex
+	acceptCH    map[string]map[string]struct{}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
+
+type wrappedTransport struct {
+	base http.RoundTripper
+	fn   roundTripFunc
+}
+
+func (w *wrappedTransport) RoundTrip(r *http.Request) (*http.Response, error) { return w.fn(r) }
+
+// New returns a Fetcher configured with Go's standard library net/http,
+// a 30s timeout, high-concurrency connection pooling, and an in-memory
+// RFC 6265 cookie jar.
+func New() *Fetcher {
+	jar := cookies.NewCookieJar()
+	f := &Fetcher{
+		Cookies:     jar,
+		Impersonate: "chrome",
+		UserAgent:   ResolveUserAgent("chrome"),
+	}
+	f.Client = f.buildClient()
+	f.wrappedClient = f.Client
+	f.cache()
+	return f
+}
+
+func (f *Fetcher) buildClient() *http.Client {
+	if f.dns == nil {
+		f.dns = newDNSCache()
+	}
+	tr := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		MaxIdleConns:          128,
+		MaxIdleConnsPerHost:   16,
+		MaxConnsPerHost:       16,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		ReadBufferSize:        transportBufSize,
+		WriteBufferSize:       transportBufSize,
+		ForceAttemptHTTP2:     true,
+		DisableCompression:    true, // we handle gzip + br + zstd in wrapRoundTrip
+	}
+	if f.Dial != nil {
+		tr.DialContext = f.Dial
+	} else {
+		tr.DialContext = cachedDialContext(f.dns)
+	}
+	if f.Now != nil {
+		tr.TLSClientConfig = &tls.Config{Time: f.Now}
+	}
+	return &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(tr)},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			// Per Fetch Standard §4.4, redirects preserve the original
+			// request's Referer rather than synthesizing one from the
+			// intermediate redirect URL (which Go's net/http does by default).
+			if origRef := via[0].Header.Get("Referer"); origRef != "" {
+				req.Header.Set("Referer", origRef)
+			} else {
+				req.Header.Del("Referer")
+			}
+			return nil
+		},
+	}
+}
+
+func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
+	return func(r *http.Request) (*http.Response, error) {
+		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
+		r2 := r.Clone(r.Context())
+
+		if r2.Header.Get("User-Agent") == "" {
+			r2.Header.Set("User-Agent", f.GetUserAgent())
+		}
+		if r2.Header.Get("Accept-Language") == "" {
+			r2.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		}
+		autoDecompress := false
+		if r2.Header.Get("Accept-Encoding") == "" && r2.Header.Get("Range") == "" && r2.Method != http.MethodHead {
+			r2.Header.Set("Accept-Encoding", defaultAcceptEnc)
+			autoDecompress = true
+		}
+
+		var initU *url.URL
+		if meta.initiatorOrigin != "" {
+			initU, _ = url.Parse(meta.initiatorOrigin)
+		}
+
+		// Apply strict-origin-when-cross-origin Referer stripping on every hop
+		// so OAuth ?code=...&state=... query strings never leak cross-origin.
+		if rawRef := r2.Header.Get("Referer"); rawRef != "" {
+			if refU, err := url.Parse(rawRef); err == nil {
+				if stripped := StrictOriginWhenCrossOrigin(refU, r2.URL); stripped != "" {
+					r2.Header.Set("Referer", stripped)
+				} else {
+					r2.Header.Del("Referer")
+				}
+			}
+		}
+
+		// Fix Sec-Fetch-* and Accept headers: JS fetch()/subresource calls get
+		// CORS-mode headers, user navigations get Chromium's navigation set.
+		mode := strings.ToLower(strings.TrimSpace(meta.mode))
+		if meta.navigation {
+			site := ""
+			if initU != nil {
+				site = fetchSiteValue(initU, r2.URL)
+			}
+			applyNavigationHeaders(r2.Header, meta.dest, site, true)
+			if r2.Method == http.MethodGet || r2.Method == http.MethodHead {
+				r2.Header.Del("Origin")
+				if r2.Body == nil {
+					r2.Header.Del("Content-Type")
+				}
+			}
+		} else if mode != "" && mode != "navigate" {
+			r2.Header.Del("Sec-Fetch-User")
+			r2.Header.Del("Upgrade-Insecure-Requests")
+			r2.Header.Set("Sec-Fetch-Mode", mode)
+			dest := strings.TrimSpace(meta.dest)
+			if dest == "" {
+				dest = "empty"
+			}
+			r2.Header.Set("Sec-Fetch-Dest", dest)
+			if initU != nil {
+				r2.Header.Set("Sec-Fetch-Site", fetchSiteValue(initU, r2.URL))
+			} else {
+				r2.Header.Set("Sec-Fetch-Site", "none")
+			}
+			if !meta.hasExplicitAccept {
+				r2.Header.Set("Accept", "*/*")
+			}
+		} else {
+			if mode == "navigate" {
+				site := ""
+				if initU != nil {
+					site = fetchSiteValue(initU, r2.URL)
+				}
+				applyNavigationHeaders(r2.Header, meta.dest, site, false)
+			} else if initU != nil {
+				r2.Header.Set("Sec-Fetch-Site", fetchSiteValue(initU, r2.URL))
+			}
+			// On 302/303 POST->GET navigation redirects, strip POST-only Origin and Content-Type.
+			if r2.Method == http.MethodGet || r2.Method == http.MethodHead {
+				r2.Header.Del("Origin")
+				if r2.Body == nil {
+					r2.Header.Del("Content-Type")
+				}
+			}
+		}
+
+		// Enforce RFC 6265bis SameSite on outbound cookies for every hop.
+		f.clientMu.Lock()
+		jar := f.Cookies
+		f.clientMu.Unlock()
+		if jar != nil && !meta.omitCredentials {
+			sameSite := true
+			if initU != nil {
+				sameSite = SameSite(initU, r2.URL)
+			}
+			isTopNav := (meta.isTopLevelNav || mode == "" || mode == "navigate") && meta.dest != "iframe"
+			if cs := jar.CookiesForRequestMethod(r2.URL, sameSite, isTopNav, r2.Method); len(cs) > 0 {
+				parts := make([]string, len(cs))
+				for i, c := range cs {
+					parts[i] = c.Name + "=" + c.Value
+				}
+				if existing := r2.Header.Get("Cookie"); existing != "" {
+					r2.Header.Set("Cookie", existing+"; "+strings.Join(parts, "; "))
+				} else {
+					r2.Header.Set("Cookie", strings.Join(parts, "; "))
+				}
+			}
+		}
+
+		// Client hints follow the User-Agent actually sent on this hop, plus any
+		// high-entropy hints previously requested by this origin via Accept-CH.
+		secure := strings.EqualFold(r2.URL.Scheme, "https")
+		applyClientHints(r2.Header, secure, f.acceptedHintsFor(r2.URL))
+
+		resp, err := rt.RoundTrip(r2)
+		if err != nil && (r2.Method == http.MethodGet || r2.Method == http.MethodHead) && isRetryableIdleErr(err) && r2.Context().Err() == nil {
+			resp, err = rt.RoundTrip(r2.Clone(r2.Context()))
+		}
+		if err == nil && resp != nil && secure {
+			if f.recordAcceptCH(r2.URL, resp.Header, r2.Header) &&
+				(r2.Method == http.MethodGet || r2.Method == http.MethodHead) &&
+				r2.Context().Err() == nil {
+				// Critical-CH requested a high-entropy hint that was absent on
+				// this hop; retry once with the newly recorded hints.
+				if _, ok := ClientHintsFor(r2.Header.Get("User-Agent")); ok {
+					if resp.Body != nil {
+						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+						_ = resp.Body.Close()
+					}
+					if jar != nil && !meta.omitCredentials {
+						if cs := resp.Cookies(); len(cs) > 0 {
+							jar.SetCookies(r2.URL, cs)
+						}
+					}
+					r3 := r2.Clone(r2.Context())
+					applyClientHints(r3.Header, true, f.acceptedHintsFor(r3.URL))
+					r2 = r3
+					resp, err = rt.RoundTrip(r2)
+					if err == nil && resp != nil {
+						f.recordAcceptCH(r2.URL, resp.Header, r2.Header)
+					}
+				}
+			}
+		}
+		if f.Observe != nil {
+			f.Observe(r2, resp, err)
+		}
+		if err == nil && resp != nil {
+			if autoDecompress {
+				if derr := decompressResponse(resp); derr != nil {
+					_ = resp.Body.Close()
+					return nil, derr
+				}
+			}
+			if jar != nil && !meta.omitCredentials {
+				if cs := resp.Cookies(); len(cs) > 0 {
+					jar.SetCookies(r2.URL, cs)
+				}
+			}
+		}
+		return resp, err
+	}
+}
+
+func (f *Fetcher) client() *http.Client {
+	f.clientMu.Lock()
+	defer f.clientMu.Unlock()
+	if f.Client == nil {
+		f.Client = f.buildClient()
+		f.wrappedClient = f.Client
+	} else if f.wrappedClient != f.Client {
+		f.Client.Jar = nil
+		base := f.Client.Transport
+		if base == nil {
+			base = http.DefaultTransport
+		}
+		f.Client.Transport = &wrappedTransport{base: base, fn: f.wrapRoundTrip(base)}
+		f.wrappedClient = f.Client
+	}
+	return f.Client
+}
+
+// SetCookieJar attaches jar to Fetcher.Cookies.
+func (f *Fetcher) SetCookieJar(jar *cookies.CookieJar) {
+	if f == nil {
+		return
+	}
+	f.clientMu.Lock()
+	f.Cookies = jar
+	f.clientMu.Unlock()
+	// A new jar may be a different user: start the cache over.
+	f.PurgeCache()
+}
+
+// GetUserAgent returns the effective User-Agent string reported to servers.
+func (f *Fetcher) GetUserAgent() string {
+	if f == nil {
+		return DefaultUserAgent
+	}
+	f.uaMu.RLock()
+	ua := f.UserAgent
+	f.uaMu.RUnlock()
+	if ua != "" {
+		return ua
+	}
+	return DefaultUserAgent
+}
+
+// SetUserAgent updates the User-Agent string reported to servers.
+func (f *Fetcher) SetUserAgent(ua string) string {
+	if f == nil {
+		return DefaultUserAgent
+	}
+	resolved := ResolveUserAgent(ua)
+	if resolved == "" {
+		resolved = DefaultUserAgent
+	}
+	f.uaMu.Lock()
+	f.UserAgent = resolved
+	f.uaMu.Unlock()
+	return resolved
+}
+
+// Get fetches rawURL using HTTP GET.
+func (f *Fetcher) Get(ctx context.Context, rawURL string) (*Response, error) {
+	return f.Do(ctx, Request{Method: http.MethodGet, URL: rawURL})
+}
+
+// GetFrom fetches a subresource of the page or style sheet at referrer
+// (CSS, scripts, images, frames) with the Referer a browser would send.
+func (f *Fetcher) GetFrom(ctx context.Context, rawURL, referrer string) (*Response, error) {
+	return f.Do(ctx, Request{Method: http.MethodGet, URL: rawURL, Referrer: referrer})
+}
+
+// Do executes an HTTP(S) request with custom headers and body.
+func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
+	method := strings.ToUpper(strings.TrimSpace(r.Method))
+	if method == "" {
+		method = http.MethodGet
+	}
+	u, err := url.Parse(r.URL)
+	if err != nil {
+		return nil, fmt.Errorf("fetch: %w", err)
+	}
+	if u.Scheme == "file" {
+		if method != http.MethodGet {
+			return nil, fmt.Errorf("fetch: method %s not supported for file://", method)
+		}
+		var b []byte
+		var err error
+		if f.ReadLocal != nil {
+			b, err = f.ReadLocal(ctx, u.Path)
+		} else {
+			b, err = os.ReadFile(u.Path)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("fetch: %w", err)
+		}
+		return &Response{
+			URL:        u.String(),
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{http.DetectContentType(b)}},
+			Body:       b,
+		}, nil
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("fetch: unsupported scheme %q", u.Scheme)
+	}
+	if f.BlockTrackers && IsTrackerURL(u.String()) {
+		f.BlockedCount.Add(1)
+		return &Response{URL: u.String(), StatusCode: 204, Header: http.Header{}}, nil
+	}
+	return f.doCached(ctx, r, method, u)
+}
+
+// doHTTP sends r over the network, with no cache in front of it.
+func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.URL) (*Response, error) {
+	cli := f.client()
+	mode := strings.ToLower(strings.TrimSpace(r.Mode))
+	dest := strings.ToLower(strings.TrimSpace(r.Dest))
+	meta := reqMeta{
+		omitCredentials:   r.OmitCredentials,
+		initiatorOrigin:   strings.TrimSpace(r.InitiatorOrigin),
+		isTopLevelNav:     (mode == "" || mode == "navigate") && dest != "iframe",
+		mode:              mode,
+		dest:              dest,
+		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
+		navigation:        isUserNavigation(r, mode),
+	}
+	reqCtx := context.WithValue(ctx, reqMetaKey{}, meta)
+	var bodyReader io.Reader
+	if len(r.Body) > 0 {
+		bodyReader = bytes.NewReader(r.Body)
+	}
+	hreq, err := http.NewRequestWithContext(reqCtx, method, u.String(), bodyReader)
+	if err != nil {
+		return nil, err
+	}
+	for k, vs := range r.Header {
+		for _, v := range vs {
+			hreq.Header.Add(k, v)
+		}
+	}
+	if r.Referrer != "" && hreq.Header.Get("Referer") == "" {
+		if ref := ReferrerHeader(r.Referrer, u); ref != "" {
+			hreq.Header.Set("Referer", ref)
+		}
+	}
+
+	resp, err := cli.Do(hreq)
+	if err != nil {
+		return nil, err
+	}
+	if resp == nil {
+		return nil, errors.New("fetch: empty HTTP response")
+	}
+	if resp.Body != nil {
+		defer resp.Body.Close()
+	}
+
+	var body []byte
+	if resp.Body != nil {
+		body, err = io.ReadAll(io.LimitReader(resp.Body, MaxBody+1))
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(body)) > MaxBody {
+			body = body[:MaxBody]
+		}
+	}
+	finalURL := u.String()
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL.String()
+	}
+	res := &Response{
+		URL:        finalURL,
+		StatusCode: resp.StatusCode,
+		Header:     resp.Header.Clone(),
+		Body:       body,
+	}
+	if resp.StatusCode >= 400 {
+		return res, &StatusError{URL: finalURL, Status: resp.StatusCode}
+	}
+	return res, nil
+}
+
+// isUserNavigation reports whether r is a top-level document load: a Get
+// with no referrer or initiator (typed URL, bookmark, link the UI resolved)
+// or an explicit Mode "navigate" for the main document (form submission).
+// Iframe loads and subresources fetched with GetFrom are not.
+func isUserNavigation(r Request, mode string) bool {
+	dest := strings.ToLower(strings.TrimSpace(r.Dest))
+	if mode == "navigate" {
+		return dest == "" || dest == "document"
+	}
+	return mode == "" && dest == "" && r.Referrer == "" && strings.TrimSpace(r.InitiatorOrigin) == ""
+}
+
+// SameOrigin reports whether a and b have the same scheme, host, and effective port.
+func SameOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	if !strings.EqualFold(a.Hostname(), b.Hostname()) {
+		return false
+	}
+	return effectivePort(a) == effectivePort(b)
+}
+
+// SameSite reports whether a and b are schemefully same-site per RFC 6265bis.
+func SameSite(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	return siteKey(a.Hostname()) == siteKey(b.Hostname())
+}
+
+// StrictOriginWhenCrossOrigin implements the W3C Referrer Policy
+// "strict-origin-when-cross-origin":
+//   - Same-origin: full URL minus fragment and userinfo.
+//   - Cross-origin (same security level or upgrade): origin + "/" only (strips path & query).
+//   - Downgrade (https -> http): empty string (omits Referer).
+func StrictOriginWhenCrossOrigin(ref, target *url.URL) string {
+	if ref == nil || target == nil {
+		return ""
+	}
+	refScheme := strings.ToLower(ref.Scheme)
+	tgtScheme := strings.ToLower(target.Scheme)
+	if refScheme != "http" && refScheme != "https" {
+		return ""
+	}
+	if refScheme == "https" && tgtScheme == "http" {
+		return ""
+	}
+	if SameOrigin(ref, target) {
+		clean := *ref
+		clean.User = nil
+		clean.Fragment = ""
+		clean.RawFragment = ""
+		if clean.Path == "" && clean.Opaque == "" {
+			clean.Path = "/"
+		}
+		return clean.String()
+	}
+	if ref.Host == "" {
+		return ""
+	}
+	return refScheme + "://" + ref.Host + "/"
+}
+
+// ReferrerHeader is the Referer value for a request to target made by the
+// document or style sheet at referrer, under strict-origin-when-cross-origin
+// (Chromium's default). It is "" when no Referer is sent.
+func ReferrerHeader(referrer string, target *url.URL) string {
+	ref, err := url.Parse(referrer)
+	if err != nil {
+		return ""
+	}
+	return StrictOriginWhenCrossOrigin(ref, target)
+}
+
+func fetchSiteValue(initU, target *url.URL) string {
+	if SameOrigin(initU, target) {
+		return "same-origin"
+	}
+	if SameSite(initU, target) {
+		return "same-site"
+	}
+	return "cross-site"
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "ws":
+		return "80"
+	case "https", "wss":
+		return "443"
+	}
+	return ""
+}
+
+func siteKey(host string) string {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if h == "" {
+		return ""
+	}
+	if net.ParseIP(h) != nil {
+		return h
+	}
+	parts := strings.Split(h, ".")
+	if len(parts) <= 2 {
+		return h
+	}
+	last2 := parts[len(parts)-2] + "." + parts[len(parts)-1]
+	switch last2 {
+	case "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.jp", "ne.jp", "or.jp", "co.nz", "com.br", "com.cn":
+		if len(parts) >= 3 {
+			return parts[len(parts)-3] + "." + last2
+		}
+	}
+	return last2
+}

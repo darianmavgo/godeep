@@ -54,7 +54,7 @@ func iomfbFromFDT(n *fdt.Node, c *FDTConfig) {
 	root := n.Root()
 	root.Walk(func(x *fdt.Node) {
 		if c.Display.Base == 0 && x.Compatible("apple,display-subsystem") {
-			c.Display = dartUse(x)
+			c.Display = displayDART(x, c.PIODMA.Base)
 		}
 	})
 	// iBoot's framebuffer: memory-region "framebuffer", at the bus address
@@ -75,6 +75,22 @@ func iomfbFromFDT(n *fdt.Node, c *FDTConfig) {
 			}
 		}
 	}
+}
+
+// displayDART picks this pipe's stream among the display-subsystem's (disp0,
+// then each external one): the DART its piodma sits on. What iBoot left
+// mapped there (the framebuffer) is on the first, the internal display's.
+func displayDART(n *fdt.Node, piodma uint64) DARTUse {
+	u := dartUse(n)
+	if piodma == 0 || piodma == u.Base {
+		return u
+	}
+	for _, s := range dart.Streams(n) {
+		if s.Base == piodma {
+			return DARTUse{Base: s.Base, Stream: s.Stream}
+		}
+	}
+	return DARTUse{}
 }
 
 func dartUse(n *fdt.Node) DARTUse {

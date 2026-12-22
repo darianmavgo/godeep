@@ -155,6 +155,62 @@ func (im Images) Clear(ctx context.Context) error {
 	})
 }
 
+// ImageNamespaces returns every image namespace in the database, sorted by name.
+func (s *Store) ImageNamespaces(ctx context.Context) ([]string, error) {
+	var out []string
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT ns FROM images GROUP BY ns ORDER BY ns`)
+		if err != nil {
+			if noTable(err) {
+				return nil
+			}
+			return err
+		}
+		defer st.Close()
+		for st.Step() {
+			out = append(out, st.ColumnText(0))
+		}
+		return st.Err()
+	})
+	return out, err
+}
+
+// StoredImage is one image row across all namespaces (without its bytes).
+type StoredImage struct {
+	Namespace string
+	Image
+}
+
+// AllImages returns metadata for every picture in the images table, sorted by
+// namespace and name, without loading the image bytes.
+func (s *Store) AllImages(ctx context.Context) ([]StoredImage, error) {
+	var out []StoredImage
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT ns, ` + imageCols + ` FROM images ORDER BY ns, name`)
+		if err != nil {
+			if noTable(err) {
+				return nil
+			}
+			return err
+		}
+		defer st.Close()
+		for st.Step() {
+			im := Image{
+				Name:   st.ColumnText(1),
+				MIME:   st.ColumnText(2),
+				Width:  st.ColumnInt(3),
+				Height: st.ColumnInt(4),
+				Size:   st.ColumnInt64(5),
+				Meta:   json.RawMessage(st.ColumnText(6)),
+			}
+			im.Updated, _ = time.Parse(time.RFC3339Nano, st.ColumnText(7))
+			out = append(out, StoredImage{Namespace: st.ColumnText(0), Image: im})
+		}
+		return st.Err()
+	})
+	return out, err
+}
+
 // IsWebP reports whether data starts like a WebP file (RIFF....WEBP).
 func IsWebP(data []byte) bool {
 	return len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP"

@@ -1,0 +1,767 @@
+package skia
+
+import (
+	"image"
+	"image/color"
+	"image/draw"
+	"math"
+
+	xdraw "golang.org/x/image/draw"
+	"golang.org/x/image/font"
+	"golang.org/x/image/math/f64"
+	"golang.org/x/image/math/fixed"
+)
+
+// Fill paints r with c. Opaque colors replace pixels; others are blended.
+func Fill(dst *image.NRGBA, r image.Rectangle, c color.NRGBA) {
+	if dst == nil || c.A == 0 {
+		return
+	}
+	r = r.Intersect(dst.Bounds())
+	fillPixels(dst, r.Min.X, r.Min.Y, r.Max.X, r.Max.Y, c)
+}
+
+// FillRect paints an axis-aligned rectangle in CSS pixel coordinates.
+func FillRect(dst *image.NRGBA, x, y, w, h float64, c color.NRGBA) {
+	if dst == nil || w <= 0 || h <= 0 || c.A == 0 {
+		return
+	}
+	fillPixels(dst, int(math.Floor(x)), int(math.Floor(y)), int(math.Ceil(x+w)), int(math.Ceil(y+h)), c)
+}
+
+func fillPixels(dst *image.NRGBA, x0, y0, x1, y1 int, c color.NRGBA) {
+	b := dst.Bounds()
+	if x0 < b.Min.X {
+		x0 = b.Min.X
+	}
+	if y0 < b.Min.Y {
+		y0 = b.Min.Y
+	}
+	if x1 > b.Max.X {
+		x1 = b.Max.X
+	}
+	if y1 > b.Max.Y {
+		y1 = b.Max.Y
+	}
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	if c.A == 255 {
+		firstOff := dst.PixOffset(x0, y0)
+		rowLen := (x1 - x0) * 4
+		first := dst.Pix[firstOff : firstOff+rowLen]
+		for i := 0; i < len(first); i += 4 {
+			first[i] = c.R
+			first[i+1] = c.G
+			first[i+2] = c.B
+			first[i+3] = 255
+		}
+		for y := y0 + 1; y < y1; y++ {
+			off := dst.PixOffset(x0, y)
+			copy(dst.Pix[off:off+rowLen], first)
+		}
+		return
+	}
+	a := int(c.A)
+	inv := 255 - a
+	ra, ga, ba := int(c.R)*a, int(c.G)*a, int(c.B)*a
+	for y := y0; y < y1; y++ {
+		row := dst.Pix[dst.PixOffset(x0, y):dst.PixOffset(x1, y)]
+		for i := 0; i < len(row); i += 4 {
+			row[i] = uint8((ra + int(row[i])*inv) / 255)
+			row[i+1] = uint8((ga + int(row[i+1])*inv) / 255)
+			row[i+2] = uint8((ba + int(row[i+2])*inv) / 255)
+			row[i+3] = 255
+		}
+	}
+}
+
+// DrawImage scales src into r (destination coordinates; dst may be any
+// sub-rectangle of the page, such as the visible viewport). Equal sizes are
+// copied so canvas pixels stay exact; other sizes use bilinear filtering from
+// golang.org/x/image/draw. A partly visible image is scaled as a whole and
+// then clipped, so it is not squashed into the visible part.
+func DrawImage(dst *image.NRGBA, r image.Rectangle, src image.Image) {
+	DrawImageStyled(dst, r, src, 0, false)
+}
+
+// DrawImageStyled draws src into r with optional object-fit: cover center-cropping
+// and anti-aliased rounded-rectangle corner clipping (radius in device pixels).
+func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radius float64, cover bool) {
+	if dst == nil || src == nil || r.Empty() {
+		return
+	}
+	vis := r.Intersect(dst.Bounds())
+	if vis.Empty() {
+		return
+	}
+	sb := src.Bounds()
+	if sb.Empty() {
+		return
+	}
+
+	// Compute source sub-rect (center-cropped when cover is true).
+	sx0, sy0 := float64(sb.Min.X), float64(sb.Min.Y)
+	sw, sh := float64(sb.Dx()), float64(sb.Dy())
+	if cover && r.Dx() > 0 && r.Dy() > 0 && sw > 0 && sh > 0 {
+		dstAspect := float64(r.Dx()) / float64(r.Dy())
+		srcAspect := sw / sh
+		if srcAspect > dstAspect {
+			newW := sh * dstAspect
+			sx0 += (sw - newW) / 2
+			sw = newW
+		} else if srcAspect < dstAspect {
+			newH := sw / dstAspect
+			sy0 += (sh - newH) / 2
+			sh = newH
+		}
+	}
+
+	maxR := math.Min(float64(r.Dx()), float64(r.Dy())) / 2
+	if radius > maxR {
+		radius = maxR
+	}
+
+	isOpaque := false
+	if op, ok := src.(interface{ Opaque() bool }); ok {
+		isOpaque = op.Opaque()
+	}
+
+	if radius <= 0.5 {
+		if !cover && sb.Dx() == r.Dx() && sb.Dy() == r.Dy() {
+			sp := sb.Min.Add(vis.Min.Sub(r.Min))
+			if isOpaque {
+				if sn, ok := src.(*image.NRGBA); ok {
+					for y := 0; y < vis.Dy(); y++ {
+						copy(dst.Pix[dst.PixOffset(vis.Min.X, vis.Min.Y+y):dst.PixOffset(vis.Max.X, vis.Min.Y+y)],
+							sn.Pix[sn.PixOffset(sp.X, sp.Y+y):sn.PixOffset(sp.X+vis.Dx(), sp.Y+y)])
+					}
+					return
+				}
+				draw.Draw(dst, vis, src, sp, draw.Src)
+				return
+			}
+			draw.Draw(dst, vis, src, sp, draw.Over)
+			return
+		}
+		scaleX := float64(r.Dx()) / sw
+		scaleY := float64(r.Dy()) / sh
+		s2d := f64.Aff3{
+			scaleX, 0, float64(r.Min.X) - sx0*scaleX,
+			0, scaleY, float64(r.Min.Y) - sy0*scaleY,
+		}
+		op := draw.Over
+		if isOpaque {
+			op = draw.Src
+		}
+		xdraw.BiLinear.Transform(dst.SubImage(vis).(*image.NRGBA), s2d, src, sb, op, nil)
+		return
+	}
+
+	// Render visible portion into a temporary buffer, then composite with rounded-rect mask.
+	tmp := image.NewNRGBA(vis)
+	scaleX := float64(r.Dx()) / sw
+	scaleY := float64(r.Dy()) / sh
+	s2d := f64.Aff3{
+		scaleX, 0, float64(r.Min.X) - sx0*scaleX,
+		0, scaleY, float64(r.Min.Y) - sy0*scaleY,
+	}
+	xdraw.BiLinear.Transform(tmp, s2d, src, sb, draw.Src, nil)
+
+	rx0, ry0 := float64(r.Min.X), float64(r.Min.Y)
+	rx1, ry1 := float64(r.Max.X), float64(r.Max.Y)
+	midY0 := int(math.Ceil(ry0 + radius))
+	midY1 := int(math.Floor(ry1 - radius))
+
+	for y := vis.Min.Y; y < vis.Max.Y; y++ {
+		dstRow := dst.Pix[dst.PixOffset(vis.Min.X, y):dst.PixOffset(vis.Max.X, y)]
+		srcRow := tmp.Pix[tmp.PixOffset(vis.Min.X, y):tmp.PixOffset(vis.Max.X, y)]
+		if y >= midY0 && y < midY1 && isOpaque {
+			copy(dstRow, srcRow)
+			continue
+		}
+		py := float64(y) + 0.5
+		inMidY := y >= midY0 && y < midY1
+		for x := vis.Min.X; x < vis.Max.X; x++ {
+			off := (x - vis.Min.X) * 4
+			sa := srcRow[off+3]
+			if sa == 0 {
+				continue
+			}
+			px := float64(x) + 0.5
+			var cov float64
+			if inMidY || (px >= rx0+radius && px <= rx1-radius) {
+				cov = 1
+			} else {
+				cov = roundedRectCoverage(px, py, rx0, ry0, rx1, ry1, radius)
+				if cov <= 0 {
+					continue
+				}
+			}
+			if cov >= 1 && sa == 255 {
+				dstRow[off] = srcRow[off]
+				dstRow[off+1] = srcRow[off+1]
+				dstRow[off+2] = srcRow[off+2]
+				dstRow[off+3] = 255
+				continue
+			}
+			a := int(math.Round(float64(sa) * cov))
+			inv := 255 - a
+			dstRow[off] = uint8((int(srcRow[off])*a + int(dstRow[off])*inv) / 255)
+			dstRow[off+1] = uint8((int(srcRow[off+1])*a + int(dstRow[off+1])*inv) / 255)
+			dstRow[off+2] = uint8((int(srcRow[off+2])*a + int(dstRow[off+2])*inv) / 255)
+			dstRow[off+3] = 255
+		}
+	}
+}
+
+// roundedRectCoverage returns anti-aliased coverage in [0, 1] for pixel center (px, py)
+// inside rounded rectangle [x0, x1] x [y0, y1] with corner radius r.
+func roundedRectCoverage(px, py, x0, y0, x1, y1, r float64) float64 {
+	cx := (x0 + x1) * 0.5
+	cy := (y0 + y1) * 0.5
+	hx := (x1-x0)*0.5 - r
+	hy := (y1-y0)*0.5 - r
+	if hx < 0 {
+		hx = 0
+	}
+	if hy < 0 {
+		hy = 0
+	}
+	qx := math.Abs(px-cx) - hx
+	qy := math.Abs(py-cy) - hy
+	outX := math.Max(qx, 0)
+	outY := math.Max(qy, 0)
+	sd := math.Hypot(outX, outY) + math.Min(math.Max(qx, qy), 0) - r
+	cov := 0.5 - sd
+	if cov <= 0 {
+		return 0
+	}
+	if cov >= 1 {
+		return 1
+	}
+	return cov
+}
+
+// FillRoundedRect fills a rounded rectangle with anti-aliased corners.
+func FillRoundedRect(dst *image.NRGBA, x, y, w, h, radius float64, c color.NRGBA) {
+	if dst == nil || w <= 0 || h <= 0 || c.A == 0 {
+		return
+	}
+	if radius <= 0.5 {
+		FillRect(dst, x, y, w, h, c)
+		return
+	}
+	maxR := math.Min(w, h) * 0.5
+	if radius > maxR {
+		radius = maxR
+	}
+	b := dst.Bounds()
+	x0 := max(b.Min.X, int(math.Floor(x)))
+	y0 := max(b.Min.Y, int(math.Floor(y)))
+	x1 := min(b.Max.X, int(math.Ceil(x+w)))
+	y1 := min(b.Max.Y, int(math.Ceil(y+h)))
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	rx0, ry0, rx1, ry1 := x, y, x+w, y+h
+	midY0 := int(math.Ceil(ry0 + radius))
+	midY1 := int(math.Floor(ry1 - radius))
+	if midY0 < y0 {
+		midY0 = y0
+	}
+	if midY1 > y1 {
+		midY1 = y1
+	}
+	if midY0 < midY1 {
+		fillPixels(dst, x0, midY0, x1, midY1, c)
+	}
+	fillBand := func(by0, by1 int) {
+		for pyi := by0; pyi < by1; pyi++ {
+			py := float64(pyi) + 0.5
+			row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+			for pxi := x0; pxi < x1; pxi++ {
+				px := float64(pxi) + 0.5
+				cov := roundedRectCoverage(px, py, rx0, ry0, rx1, ry1, radius)
+				if cov <= 0 {
+					continue
+				}
+				off := (pxi - x0) * 4
+				a := int(math.Round(float64(c.A) * cov))
+				if a >= 255 {
+					row[off] = c.R
+					row[off+1] = c.G
+					row[off+2] = c.B
+					row[off+3] = 255
+				} else if a > 0 {
+					inv := 255 - a
+					row[off] = uint8((int(c.R)*a + int(row[off])*inv) / 255)
+					row[off+1] = uint8((int(c.G)*a + int(row[off+1])*inv) / 255)
+					row[off+2] = uint8((int(c.B)*a + int(row[off+2])*inv) / 255)
+					row[off+3] = 255
+				}
+			}
+		}
+	}
+	if y0 < midY0 {
+		fillBand(y0, min(y1, midY0))
+	}
+	if midY1 < y1 {
+		fillBand(max(y0, midY1), y1)
+	}
+}
+
+// StrokeRoundedRect draws an anti-aliased rounded rectangle border ring of thickness bw.
+func StrokeRoundedRect(dst *image.NRGBA, x, y, w, h, radius, bw float64, c color.NRGBA) {
+	if dst == nil || w <= 0 || h <= 0 || bw <= 0 || c.A == 0 {
+		return
+	}
+	maxR := math.Min(w, h) * 0.5
+	if radius > maxR {
+		radius = maxR
+	}
+	b := dst.Bounds()
+	x0 := max(b.Min.X, int(math.Floor(x)))
+	y0 := max(b.Min.Y, int(math.Floor(y)))
+	x1 := min(b.Max.X, int(math.Ceil(x+w)))
+	y1 := min(b.Max.Y, int(math.Ceil(y+h)))
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	rx0, ry0, rx1, ry1 := x, y, x+w, y+h
+	ix0, iy0, ix1, iy1 := x+bw, y+bw, x+w-bw, y+h-bw
+	inR := math.Max(0, radius-bw)
+	midY0 := max(y0, int(math.Ceil(ry0+radius)))
+	midY1 := min(y1, int(math.Floor(ry1-radius)))
+
+	// Straight left & right vertical segments in the middle band.
+	if midY0 < midY1 {
+		fillPixels(dst, x0, midY0, min(x1, int(math.Ceil(ix0))), midY1, c)
+		fillPixels(dst, max(x0, int(math.Floor(ix1))), midY0, x1, midY1, c)
+	}
+	strokeBand := func(by0, by1 int) {
+		for pyi := by0; pyi < by1; pyi++ {
+			py := float64(pyi) + 0.5
+			row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+			for pxi := x0; pxi < x1; pxi++ {
+				px := float64(pxi) + 0.5
+				outer := roundedRectCoverage(px, py, rx0, ry0, rx1, ry1, radius)
+				if outer <= 0 {
+					continue
+				}
+				inner := 0.0
+				if ix0 < ix1 && iy0 < iy1 {
+					inner = roundedRectCoverage(px, py, ix0, iy0, ix1, iy1, inR)
+				}
+				cov := outer - inner
+				if cov <= 0 {
+					continue
+				}
+				off := (pxi - x0) * 4
+				a := int(math.Round(float64(c.A) * cov))
+				if a >= 255 {
+					row[off] = c.R
+					row[off+1] = c.G
+					row[off+2] = c.B
+					row[off+3] = 255
+				} else if a > 0 {
+					inv := 255 - a
+					row[off] = uint8((int(c.R)*a + int(row[off])*inv) / 255)
+					row[off+1] = uint8((int(c.G)*a + int(row[off+1])*inv) / 255)
+					row[off+2] = uint8((int(c.B)*a + int(row[off+2])*inv) / 255)
+					row[off+3] = 255
+				}
+			}
+		}
+	}
+	if y0 < midY0 {
+		strokeBand(y0, min(y1, midY0))
+	}
+	if midY1 < y1 {
+		strokeBand(max(y0, midY1), y1)
+	}
+}
+
+// FillRadialGradient blends an elliptical radial gradient over [x, x+w] x [y, y+h].
+func FillRadialGradient(dst *image.NRGBA, x, y, w, h, cxFrac, cyFrac, rxFrac, ryFrac float64, startCol, endCol color.NRGBA, endStop float64) {
+	FillRadialGradientRounded(dst, x, y, w, h, 0, cxFrac, cyFrac, rxFrac, ryFrac, startCol, endCol, endStop)
+}
+
+// FillRadialGradientRounded blends an elliptical radial gradient clipped to a
+// rounded rectangle of corner radius rad.
+func FillRadialGradientRounded(dst *image.NRGBA, x, y, w, h, rad, cxFrac, cyFrac, rxFrac, ryFrac float64, startCol, endCol color.NRGBA, endStop float64) {
+	if dst == nil || w <= 0 || h <= 0 || (startCol.A == 0 && endCol.A == 0) {
+		return
+	}
+	maxR := math.Min(w, h) * 0.5
+	if rad > maxR {
+		rad = maxR
+	}
+	b := dst.Bounds()
+	x0 := max(b.Min.X, int(math.Floor(x)))
+	y0 := max(b.Min.Y, int(math.Floor(y)))
+	x1 := min(b.Max.X, int(math.Ceil(x+w)))
+	y1 := min(b.Max.Y, int(math.Ceil(y+h)))
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	rx0, ry0, rx1, ry1 := x, y, x+w, y+h
+	cx := x + w*cxFrac
+	cy := y + h*cyFrac
+	rx := w * rxFrac
+	ry := h * ryFrac
+	if rx <= 0 {
+		rx = 1
+	}
+	if ry <= 0 {
+		ry = 1
+	}
+	if endStop <= 0 {
+		endStop = 1
+	}
+	invRx := 1.0 / (rx * endStop)
+	invRy := 1.0 / (ry * endStop)
+	sr, sg, sb, sa := float64(startCol.R), float64(startCol.G), float64(startCol.B), float64(startCol.A)
+	er, eg, eb, ea := float64(endCol.R), float64(endCol.G), float64(endCol.B), float64(endCol.A)
+	if endCol.A == 0 {
+		er, eg, eb = sr, sg, sb // premultiplied fade to transparent without dark fringes
+	}
+	for pyi := y0; pyi < y1; pyi++ {
+		py := float64(pyi) + 0.5
+		dy := (py - cy) * invRy
+		dy2 := dy * dy
+		row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+		for pxi := x0; pxi < x1; pxi++ {
+			px := float64(pxi) + 0.5
+			cov := 1.0
+			if rad > 0.5 {
+				cov = roundedRectCoverage(px, py, rx0, ry0, rx1, ry1, rad)
+				if cov <= 0 {
+					continue
+				}
+			}
+			dx := (px - cx) * invRx
+			d2 := dx*dx + dy2
+			if d2 >= 1.0 && endCol.A == 0 {
+				continue
+			}
+			t := math.Sqrt(d2)
+			if t > 1 {
+				t = 1
+			}
+			u := 1 - t
+			a := int(math.Round((sa*u + ea*t) * cov))
+			if a <= 0 {
+				continue
+			}
+			r := int(math.Round(sr*u + er*t))
+			g := int(math.Round(sg*u + eg*t))
+			bl := int(math.Round(sb*u + eb*t))
+			off := (pxi - x0) * 4
+			inv := 255 - a
+			row[off] = uint8((r*a + int(row[off])*inv) / 255)
+			row[off+1] = uint8((g*a + int(row[off+1])*inv) / 255)
+			row[off+2] = uint8((bl*a + int(row[off+2])*inv) / 255)
+			row[off+3] = 255
+		}
+	}
+}
+
+// FillLinearGradient paints a multi-stop CSS linear-gradient over [x, x+w] x [y, y+h],
+// optionally clipped to a rounded rectangle of corner radius rad.
+// angleDeg follows CSS bearing degrees (0deg = to top, 90deg = to right, 180deg = to bottom).
+func FillLinearGradient(dst *image.NRGBA, x, y, w, h, rad, angleDeg float64, colors []color.NRGBA, stops []float64) {
+	if dst == nil || w <= 0 || h <= 0 || len(colors) < 2 || len(colors) != len(stops) {
+		return
+	}
+	maxR := math.Min(w, h) * 0.5
+	if rad > maxR {
+		rad = maxR
+	}
+	b := dst.Bounds()
+	x0 := max(b.Min.X, int(math.Floor(x)))
+	y0 := max(b.Min.Y, int(math.Floor(y)))
+	x1 := min(b.Max.X, int(math.Ceil(x+w)))
+	y1 := min(b.Max.Y, int(math.Ceil(y+h)))
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	// CSS gradient vector: 0deg points up (0, -1), 90deg points right (1, 0), 180deg points down (0, 1).
+	theta := angleDeg * math.Pi / 180.0
+	vx := math.Sin(theta)
+	vy := -math.Cos(theta)
+	// Gradient line length per CSS Images 3: |w*sin(theta)| + |h*cos(theta)|.
+	gradLen := math.Abs(w*vx) + math.Abs(h*vy)
+	if gradLen <= 1e-6 {
+		gradLen = 1
+	}
+	cx := x + w*0.5
+	cy := y + h*0.5
+	invLen := 1.0 / gradLen
+	rx0, ry0, rx1, ry1 := x, y, x+w, y+h
+
+	sample := func(t float64) (r, g, bl, a float64) {
+		if t <= stops[0] {
+			c := colors[0]
+			return float64(c.R), float64(c.G), float64(c.B), float64(c.A)
+		}
+		last := len(stops) - 1
+		if t >= stops[last] {
+			c := colors[last]
+			return float64(c.R), float64(c.G), float64(c.B), float64(c.A)
+		}
+		for i := 0; i < last; i++ {
+			if t <= stops[i+1] {
+				span := stops[i+1] - stops[i]
+				f := 0.0
+				if span > 1e-9 {
+					f = (t - stops[i]) / span
+				}
+				c0, c1 := colors[i], colors[i+1]
+				r0, g0, b0, a0 := float64(c0.R), float64(c0.G), float64(c0.B), float64(c0.A)
+				r1, g1, b1, a1 := float64(c1.R), float64(c1.G), float64(c1.B), float64(c1.A)
+				if c0.A == 0 {
+					r0, g0, b0 = r1, g1, b1
+				} else if c1.A == 0 {
+					r1, g1, b1 = r0, g0, b0
+				}
+				u := 1 - f
+				return r0*u + r1*f, g0*u + g1*f, b0*u + b1*f, a0*u + a1*f
+			}
+		}
+		c := colors[last]
+		return float64(c.R), float64(c.G), float64(c.B), float64(c.A)
+	}
+
+	for pyi := y0; pyi < y1; pyi++ {
+		py := float64(pyi) + 0.5
+		dyProj := (py - cy) * vy
+		row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+		for pxi := x0; pxi < x1; pxi++ {
+			px := float64(pxi) + 0.5
+			cov := 1.0
+			if rad > 0.5 {
+				cov = roundedRectCoverage(px, py, rx0, ry0, rx1, ry1, rad)
+				if cov <= 0 {
+					continue
+				}
+			}
+			t := 0.5 + ((px-cx)*vx+dyProj)*invLen
+			r, g, bl, af := sample(t)
+			a := int(math.Round(af * cov))
+			if a <= 0 {
+				continue
+			}
+			off := (pxi - x0) * 4
+			if a >= 255 {
+				row[off] = uint8(math.Round(r))
+				row[off+1] = uint8(math.Round(g))
+				row[off+2] = uint8(math.Round(bl))
+				row[off+3] = 255
+			} else {
+				inv := 255 - a
+				row[off] = uint8((int(math.Round(r))*a + int(row[off])*inv) / 255)
+				row[off+1] = uint8((int(math.Round(g))*a + int(row[off+1])*inv) / 255)
+				row[off+2] = uint8((int(math.Round(bl))*a + int(row[off+2])*inv) / 255)
+				row[off+3] = 255
+			}
+		}
+	}
+}
+
+// roundedRectSDF returns the signed distance from (px, py) to the rounded
+// rectangle [x0, x1] x [y0, y1] with corner radius r (negative inside, positive outside).
+func roundedRectSDF(px, py, x0, y0, x1, y1, r float64) float64 {
+	cx := (x0 + x1) * 0.5
+	cy := (y0 + y1) * 0.5
+	hx := (x1-x0)*0.5 - r
+	hy := (y1-y0)*0.5 - r
+	if hx < 0 {
+		hx = 0
+	}
+	if hy < 0 {
+		hy = 0
+	}
+	qx := math.Abs(px-cx) - hx
+	qy := math.Abs(py-cy) - hy
+	return math.Hypot(math.Max(qx, 0), math.Max(qy, 0)) + math.Min(math.Max(qx, qy), 0) - r
+}
+
+// FillBoxShadow renders one CSS box-shadow layer (outer or inset) with
+// anti-aliased rounded corners and smooth SDF Gaussian falloff for blur > 0.
+func FillBoxShadow(dst *image.NRGBA, x, y, w, h, radius, ox, oy, blur, spread float64, c color.NRGBA, inset bool) {
+	if dst == nil || w <= 0 || h <= 0 || c.A == 0 {
+		return
+	}
+	if blur < 0 {
+		blur = 0
+	}
+	maxR := math.Min(w, h) * 0.5
+	if radius > maxR {
+		radius = maxR
+	}
+	if radius < 0 {
+		radius = 0
+	}
+	b := dst.Bounds()
+	ex0, ey0, ex1, ey1 := x, y, x+w, y+h
+
+	if inset {
+		// Inset shadow: clipped inside the element box, darkens pixels outside the shifted inner cutout.
+		x0 := max(b.Min.X, int(math.Floor(ex0)))
+		y0 := max(b.Min.Y, int(math.Floor(ey0)))
+		x1 := min(b.Max.X, int(math.Ceil(ex1)))
+		y1 := min(b.Max.Y, int(math.Ceil(ey1)))
+		if x0 >= x1 || y0 >= y1 {
+			return
+		}
+		ix0, iy0 := ex0+ox+spread, ey0+oy+spread
+		ix1, iy1 := ex1+ox-spread, ey1+oy-spread
+		inR := math.Max(0, radius-spread)
+		inMaxR := math.Max(0, math.Min(ix1-ix0, iy1-iy0)*0.5)
+		if inR > inMaxR {
+			inR = inMaxR
+		}
+		sigma := blur * 0.5
+		invDenom := 0.0
+		if sigma > 0.25 {
+			invDenom = 1.0 / (sigma * math.Sqrt2)
+		}
+		for pyi := y0; pyi < y1; pyi++ {
+			py := float64(pyi) + 0.5
+			row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+			for pxi := x0; pxi < x1; pxi++ {
+				px := float64(pxi) + 0.5
+				elemCov := roundedRectCoverage(px, py, ex0, ey0, ex1, ey1, radius)
+				if elemCov <= 0 {
+					continue
+				}
+				var shCov float64
+				if ix0 >= ix1 || iy0 >= iy1 {
+					shCov = 1
+				} else {
+					sd := roundedRectSDF(px, py, ix0, iy0, ix1, iy1, inR)
+					if invDenom == 0 {
+						shCov = 0.5 + sd
+						if shCov < 0 {
+							shCov = 0
+						} else if shCov > 1 {
+							shCov = 1
+						}
+					} else {
+						shCov = 0.5 * math.Erfc(-sd*invDenom)
+					}
+				}
+				a := int(math.Round(float64(c.A) * elemCov * shCov))
+				if a <= 0 {
+					continue
+				}
+				off := (pxi - x0) * 4
+				inv := 255 - a
+				row[off] = uint8((int(c.R)*a + int(row[off])*inv) / 255)
+				row[off+1] = uint8((int(c.G)*a + int(row[off+1])*inv) / 255)
+				row[off+2] = uint8((int(c.B)*a + int(row[off+2])*inv) / 255)
+				row[off+3] = 255
+			}
+		}
+		return
+	}
+
+	// Outer shadow: positioned at (x+ox, y+oy), expanded by spread, blurred by blur,
+	// masked outside the element's border box so semi-transparent elements stay clean.
+	sx0, sy0 := ex0+ox-spread, ey0+oy-spread
+	sx1, sy1 := ex1+ox+spread, ey1+oy+spread
+	if sx0 >= sx1 || sy0 >= sy1 {
+		return
+	}
+	shR := math.Max(0, radius+spread)
+	shMaxR := math.Min(sx1-sx0, sy1-sy0) * 0.5
+	if shR > shMaxR {
+		shR = shMaxR
+	}
+	pad := math.Ceil(blur*1.5) + 1
+	x0 := max(b.Min.X, int(math.Floor(sx0-pad)))
+	y0 := max(b.Min.Y, int(math.Floor(sy0-pad)))
+	x1 := min(b.Max.X, int(math.Ceil(sx1+pad)))
+	y1 := min(b.Max.Y, int(math.Ceil(sy1+pad)))
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	sigma := blur * 0.5
+	invDenom := 0.0
+	if sigma > 0.25 {
+		invDenom = 1.0 / (sigma * math.Sqrt2)
+	}
+	// Fast skip bounds strictly inside the element's opaque interior.
+	skipX0 := ex0 + radius + 1
+	skipX1 := ex1 - radius - 1
+	skipY0 := ey0 + radius + 1
+	skipY1 := ey1 - radius - 1
+
+	for pyi := y0; pyi < y1; pyi++ {
+		py := float64(pyi) + 0.5
+		inSkipY := py > skipY0 && py < skipY1
+		row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+		for pxi := x0; pxi < x1; pxi++ {
+			px := float64(pxi) + 0.5
+			if inSkipY && px > skipX0 && px < skipX1 {
+				continue
+			}
+			elemCov := 0.0
+			if px >= ex0-1 && px <= ex1+1 && py >= ey0-1 && py <= ey1+1 {
+				elemCov = roundedRectCoverage(px, py, ex0, ey0, ex1, ey1, radius)
+				if elemCov >= 1 {
+					continue
+				}
+			}
+			sd := roundedRectSDF(px, py, sx0, sy0, sx1, sy1, shR)
+			var shCov float64
+			if invDenom == 0 {
+				shCov = 0.5 - sd
+				if shCov <= 0 {
+					continue
+				}
+				if shCov > 1 {
+					shCov = 1
+				}
+			} else {
+				if sd > pad {
+					continue
+				}
+				shCov = 0.5 * math.Erfc(sd*invDenom)
+				if shCov <= 0.002 {
+					continue
+				}
+			}
+			cov := shCov * (1 - elemCov)
+			a := int(math.Round(float64(c.A) * cov))
+			if a <= 0 {
+				continue
+			}
+			off := (pxi - x0) * 4
+			inv := 255 - a
+			row[off] = uint8((int(c.R)*a + int(row[off])*inv) / 255)
+			row[off+1] = uint8((int(c.G)*a + int(row[off+1])*inv) / 255)
+			row[off+2] = uint8((int(c.B)*a + int(row[off+2])*inv) / 255)
+			row[off+3] = 255
+		}
+	}
+}
+
+// DrawText draws s with its baseline at (x, baseline), matching GoFar's
+// glyph loop in engine/fonts.go (x/image/font masks, no hinting).
+func DrawText(dst *image.NRGBA, face *Face, s string, x, baseline float64, col color.NRGBA) {
+	if dst == nil || face == nil || face.Face == nil || s == "" || col.A == 0 {
+		return
+	}
+	d := &font.Drawer{
+		Dst:  dst,
+		Src:  image.NewUniform(col),
+		Face: face.Face,
+		Dot: fixed.Point26_6{
+			X: fixed.Int26_6(math.Round(x * 64)),
+			Y: fixed.Int26_6(math.Round(baseline * 64)),
+		},
+	}
+	d.DrawString(s)
+}

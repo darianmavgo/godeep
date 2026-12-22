@@ -135,6 +135,16 @@ func alias(root *fdt.Node, name string) *fdt.Node {
 	return root.Find(strings.TrimRight(string(p), "\x00"))
 }
 
+// byCompatible is the first node whose own (first) name is compat.
+func byCompatible(root *fdt.Node, compat string) (found *fdt.Node) {
+	root.Walk(func(n *fdt.Node) {
+		if c := n.Strings("compatible"); found == nil && len(c) > 0 && c[0] == compat {
+			found = n
+		}
+	})
+	return found
+}
+
 func removeChild(parent, child *fdt.Node) {
 	for i, c := range parent.Children {
 		if c == child {

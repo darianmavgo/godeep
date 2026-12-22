@@ -52,48 +52,12 @@ func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 	if env.Net == nil {
 		return errors.New("no network")
 	}
-	var pc net.PacketConn
-	var err error
-	host, port, _ := net.SplitHostPort(addr)
-	ip, parseErr := netip.ParseAddr(strings.TrimSuffix(host, "."))
-	useTS := parseErr == nil && tailscale.IsTailnetIP(ip)
-	if env.Tailscale != nil && env.Tailscale.Running() {
-		if parseErr != nil {
-			if tsp, ok := env.Tailscale.LookupPeer(host); ok {
-				addr = net.JoinHostPort(tsp.String(), port)
-				useTS = true
-			} else if _, serr := env.Tailscale.Status(ctx); serr == nil {
-				if tsp, ok := env.Tailscale.LookupPeer(host); ok {
-					addr = net.JoinHostPort(tsp.String(), port)
-					useTS = true
-				}
-			}
-		}
-	}
-	if useTS && env.Tailscale != nil && env.Tailscale.Running() {
-		pc, err = env.Tailscale.ListenPacket(ctx, "udp", ":0")
-	} else {
-		n, rerr := cap.Ready(ctx, env.Net)
-		if rerr != nil {
-			return rerr
-		}
-		pc, err = cap.ListenPacket(ctx, n, "udp", ":0")
-	}
+	cl, cleanup, resolved, err := dialGoOutsidePeer(ctx, env, addr)
 	if err != nil {
 		return err
 	}
-	defer pc.Close()
-	cfg, err := gooutsideClientConfig(env)
-	if err != nil {
-		return err
-	}
-	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	cl, err := gooutside.DialWithConfig(dctx, pc, addr, cfg)
-	cancel()
-	if err != nil {
-		return fmt.Errorf("%s: %w (is the cable in, and godeep up on the other side?)", addr, err)
-	}
-	defer cl.Close()
+	defer cleanup()
+	addr = resolved
 	out := env.out()
 
 	switch sub {
@@ -224,6 +188,62 @@ func withTargetPort(addr string) string {
 		return addr
 	}
 	return fmt.Sprintf("%s:%d", addr, gooutside.DefaultPort)
+}
+
+// dialGoOutsidePeer dials a GoOutside peer over LAN, USB-C, or Tailscale and
+// returns the connected Client plus a cleanup func closing client and socket.
+func dialGoOutsidePeer(ctx context.Context, env Env, addr string) (*gooutside.Client, func(), string, error) {
+	if env.Net == nil {
+		return nil, nil, "", errors.New("no network")
+	}
+	addr = withTargetPort(strings.TrimSpace(addr))
+	var pc net.PacketConn
+	var err error
+	host, port, _ := net.SplitHostPort(addr)
+	ip, parseErr := netip.ParseAddr(strings.TrimSuffix(host, "."))
+	useTS := parseErr == nil && tailscale.IsTailnetIP(ip)
+	if env.Tailscale != nil && env.Tailscale.Running() {
+		if parseErr != nil {
+			if tsp, ok := env.Tailscale.LookupPeer(host); ok {
+				addr = net.JoinHostPort(tsp.String(), port)
+				useTS = true
+			} else if _, serr := env.Tailscale.Status(ctx); serr == nil {
+				if tsp, ok := env.Tailscale.LookupPeer(host); ok {
+					addr = net.JoinHostPort(tsp.String(), port)
+					useTS = true
+				}
+			}
+		}
+	}
+	if useTS && env.Tailscale != nil && env.Tailscale.Running() {
+		pc, err = env.Tailscale.ListenPacket(ctx, "udp", ":0")
+	} else {
+		n, rerr := cap.Ready(ctx, env.Net)
+		if rerr != nil {
+			return nil, nil, "", rerr
+		}
+		pc, err = cap.ListenPacket(ctx, n, "udp", ":0")
+	}
+	if err != nil {
+		return nil, nil, "", err
+	}
+	cfg, err := gooutsideClientConfig(env)
+	if err != nil {
+		pc.Close()
+		return nil, nil, "", err
+	}
+	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	cl, err := gooutside.DialWithConfig(dctx, pc, addr, cfg)
+	cancel()
+	if err != nil {
+		pc.Close()
+		return nil, nil, "", fmt.Errorf("%s: %w (is godeep-hosted running on the peer?)", addr, err)
+	}
+	cleanup := func() {
+		_ = cl.Close()
+		_ = pc.Close()
+	}
+	return cl, cleanup, addr, nil
 }
 
 func readShellFile(ctx context.Context, env Env, arg string) ([]byte, error) {

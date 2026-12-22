@@ -57,9 +57,12 @@ const History = 2000
 type Term struct {
 	mu         sync.Mutex
 	cols, rows int
-	main, alt  [][]Cell // the screens; cur points at one
-	cur        *[][]Cell
-	hist       [][]Cell // scrollback of the main screen
+	main, alt         [][]Cell // the screens; cur points at one
+	cur               *[][]Cell
+	mainWrap, altWrap []bool // per-row soft-wrap flag (true if row wrapped onto next row)
+	curWrap           *[]bool
+	hist              [][]Cell // scrollback of the main screen
+	histWrap          []bool   // soft-wrap flag for each row in hist
 	x, y       int
 	wrapNext   bool // xterm's deferred wrap: the next printable goes to the next line
 	pen        Cell // attributes for new text
@@ -96,20 +99,39 @@ func New(cols, rows int) *Term {
 	t := &Term{cols: max(1, cols), rows: max(1, rows), changed: make(chan struct{}, 1), cursorOn: true, autowrap: true}
 	t.pen = Cell{R: ' ', FG: Default, BG: Default}
 	t.main = t.blankScreen()
+	t.mainWrap = make([]bool, t.rows)
 	t.alt = t.blankScreen()
+	t.altWrap = make([]bool, t.rows)
 	t.cur = &t.main
+	t.curWrap = &t.mainWrap
 	t.top, t.bot = 0, t.rows-1
 	t.dirty = make([]bool, t.rows)
 	t.allDirty()
 	return t
 }
 
-func (t *Term) blankLine() []Cell {
-	l := make([]Cell, t.cols)
+func blankLineN(cols int, bg Color) []Cell {
+	l := make([]Cell, cols)
 	for i := range l {
-		l[i] = Cell{R: ' ', FG: Default, BG: t.pen.BG}
+		l[i] = Cell{R: ' ', FG: Default, BG: bg}
 	}
 	return l
+}
+
+func (t *Term) blankLine() []Cell {
+	return blankLineN(t.cols, t.pen.BG)
+}
+
+func isBlankCell(c Cell) bool {
+	return (c.R == 0 || c.R == ' ') && c.BG == Default && c.Attr == 0
+}
+
+func rowTrimLen(row []Cell) int {
+	n := len(row)
+	for n > 0 && isBlankCell(row[n-1]) {
+		n--
+	}
+	return n
 }
 
 func (t *Term) blankScreen() [][]Cell {
@@ -151,11 +173,12 @@ func (t *Term) Size() (cols, rows int) {
 	return t.cols, t.rows
 }
 
-// Resize makes the terminal cols x rows (its window changed size), as
-// xterm does: text stays at the top left and is cut or padded on the
-// right; when rows shrink, lines above the cursor scroll off the top (into
-// the scrollback, on the main screen) so the cursor stays on screen. The
-// scroll region becomes the whole screen, every row dirty.
+// Resize makes the terminal cols x rows (its window changed size). On the
+// primary screen, soft-wrapped logical lines across scrollback and the active
+// screen are re-wrapped to the new width while preserving hard line breaks,
+// cursor position, and scrollback (up to History). The alternate screen uses
+// standard crop/pad without reflow. The scroll region becomes the whole screen
+// and every row is marked dirty.
 func (t *Term) Resize(cols, rows int) {
 	cols, rows = max(1, cols), max(1, rows)
 	t.mu.Lock()
@@ -163,47 +186,243 @@ func (t *Term) Resize(cols, rows int) {
 		t.mu.Unlock()
 		return
 	}
-	drop := max(0, t.y+1-rows) // cursor rows that would fall off the bottom
-	t.cols = cols
-	fit := func(s [][]Cell, current, main bool) [][]Cell {
-		if current && drop > 0 {
-			if main {
-				t.hist = append(t.hist, s[:drop]...)
-				if len(t.hist) > History {
-					t.hist = t.hist[len(t.hist)-History:]
-				}
-			}
-			s = s[drop:]
-		}
-		s = s[:min(len(s), rows)]
-		for i, l := range s {
-			switch {
-			case len(l) > cols:
-				s[i] = l[:cols:cols]
-			case len(l) < cols:
-				n := t.blankLine()
-				copy(n, l)
-				s[i] = n
-			}
-		}
-		for len(s) < rows {
-			s = append(s, t.blankLine())
-		}
-		return s
-	}
 	onMain := t.cur == &t.main
-	t.main = fit(t.main, onMain, true)
-	t.alt = fit(t.alt, !onMain, false)
+	t.reflowMain(cols, rows, onMain)
+	t.fitAlt(cols, rows, !onMain)
+	t.cols = cols
 	t.rows = rows
-	t.y = max(0, min(t.y-drop, rows-1))
-	t.x = min(t.x, cols-1)
-	t.savedX, t.savedY = min(t.savedX, cols-1), max(0, min(t.savedY-drop, rows-1))
-	t.wrapNext = false
 	t.top, t.bot = 0, rows-1
 	t.dirty = make([]bool, rows)
 	t.allDirty()
 	t.mu.Unlock()
 	t.notify()
+}
+
+func (t *Term) fitAlt(cols, rows int, onAlt bool) {
+	drop := 0
+	if onAlt {
+		drop = max(0, t.y+1-rows)
+	}
+	s := t.alt
+	w := t.altWrap
+	if drop > 0 {
+		s = s[drop:]
+		w = w[drop:]
+	}
+	s = s[:min(len(s), rows)]
+	w = w[:min(len(w), rows)]
+	for i, l := range s {
+		switch {
+		case len(l) > cols:
+			s[i] = l[:cols:cols]
+			w[i] = false
+		case len(l) < cols:
+			n := blankLineN(cols, Default)
+			copy(n, l)
+			s[i] = n
+			w[i] = false
+		}
+	}
+	for len(s) < rows {
+		s = append(s, blankLineN(cols, Default))
+		w = append(w, false)
+	}
+	t.alt = s
+	t.altWrap = w
+	if onAlt {
+		t.y = max(0, min(t.y-drop, rows-1))
+		t.x = min(t.x, cols-1)
+		t.wrapNext = false
+	}
+}
+
+func (t *Term) reflowMain(cols, rows int, onMain bool) {
+	histLen := len(t.hist)
+	allRows := make([][]Cell, histLen+len(t.main))
+	allWrap := make([]bool, histLen+len(t.main))
+	copy(allRows, t.hist)
+	copy(allRows[histLen:], t.main)
+	copy(allWrap, t.histWrap)
+	copy(allWrap[histLen:], t.mainWrap)
+
+	var curAbsY, curX int
+	var curWrapNext bool
+	if onMain {
+		curAbsY = histLen + t.y
+		curX = t.x
+		curWrapNext = t.wrapNext
+	} else {
+		curAbsY = histLen + t.savedY
+		curX = t.savedX
+	}
+	savedAbsY := histLen + t.savedY
+	savedX := t.savedX
+
+	lastUsed := min(curAbsY, len(allRows)-1)
+	for i := len(allRows) - 1; i > lastUsed; i-- {
+		if rowTrimLen(allRows[i]) > 0 || allWrap[i] {
+			lastUsed = i
+			break
+		}
+	}
+
+	var newRows [][]Cell
+	var newWrap []bool
+	newCurRow, newCurCol, newWrapNext := 0, 0, false
+	newSavedRow, newSavedCol := 0, 0
+	savedMapped := false
+
+	for r := 0; r <= lastUsed; {
+		startRow := r
+		endRow := r
+		for endRow < lastUsed && allWrap[endRow] {
+			endRow++
+		}
+		r = endRow + 1
+
+		hasCur := curAbsY >= startRow && curAbsY <= endRow
+		hasSaved := savedAbsY >= startRow && savedAbsY <= endRow
+
+		var curOff, savedOff int
+		if hasCur {
+			for k := startRow; k < curAbsY; k++ {
+				curOff += len(allRows[k])
+			}
+			if curWrapNext {
+				curOff += len(allRows[curAbsY])
+			} else {
+				curOff += curX
+			}
+		}
+		if hasSaved {
+			for k := startRow; k < savedAbsY; k++ {
+				savedOff += len(allRows[k])
+			}
+			savedOff += savedX
+		}
+
+		var logical []Cell
+		for k := startRow; k < endRow; k++ {
+			logical = append(logical, allRows[k]...)
+		}
+		endLen := rowTrimLen(allRows[endRow])
+		if hasCur && curAbsY == endRow && (endLen > 0 || startRow < endRow) {
+			target := curX
+			if curWrapNext {
+				target = len(allRows[endRow])
+			}
+			if target > endLen {
+				endLen = min(target, len(allRows[endRow]))
+			}
+		}
+		logical = append(logical, allRows[endRow][:endLen]...)
+
+		baseRow := len(newRows)
+		if len(logical) == 0 {
+			newRows = append(newRows, blankLineN(cols, Default))
+			newWrap = append(newWrap, false)
+			if hasCur {
+				newCurRow = baseRow
+				newCurCol = min(curOff, cols-1)
+				newWrapNext = false
+			}
+			if hasSaved {
+				newSavedRow = baseRow
+				newSavedCol = min(savedOff, cols-1)
+				savedMapped = true
+			}
+			continue
+		}
+
+		numRows := (len(logical) + cols - 1) / cols
+		for k := 0; k < numRows; k++ {
+			start := k * cols
+			end := min(start+cols, len(logical))
+			row := blankLineN(cols, Default)
+			copy(row, logical[start:end])
+			newRows = append(newRows, row)
+			newWrap = append(newWrap, k < numRows-1)
+		}
+
+		if hasCur {
+			if curOff == len(logical) && len(logical)%cols == 0 {
+				newCurRow = baseRow + numRows - 1
+				newCurCol = cols - 1
+				newWrapNext = true
+			} else if curOff < numRows*cols {
+				newCurRow = baseRow + curOff/cols
+				newCurCol = curOff % cols
+				newWrapNext = false
+			} else {
+				newCurRow = baseRow + numRows - 1
+				newCurCol = cols - 1
+				newWrapNext = false
+			}
+		}
+		if hasSaved {
+			if savedOff < numRows*cols {
+				newSavedRow = baseRow + savedOff/cols
+				newSavedCol = savedOff % cols
+			} else {
+				newSavedRow = baseRow + numRows - 1
+				newSavedCol = cols - 1
+			}
+			savedMapped = true
+		}
+	}
+
+	total := len(newRows)
+	var screenStart int
+	if total <= rows {
+		screenStart = 0
+		t.hist = nil
+		t.histWrap = nil
+		t.main = make([][]Cell, rows)
+		t.mainWrap = make([]bool, rows)
+		copy(t.main, newRows)
+		copy(t.mainWrap, newWrap)
+		for i := total; i < rows; i++ {
+			t.main[i] = blankLineN(cols, Default)
+		}
+	} else {
+		screenStart = total - rows
+		if newCurRow < screenStart {
+			screenStart = newCurRow
+		}
+		histCount := screenStart
+		if histCount > History {
+			drop := histCount - History
+			t.hist = make([][]Cell, History)
+			t.histWrap = make([]bool, History)
+			copy(t.hist, newRows[drop:screenStart])
+			copy(t.histWrap, newWrap[drop:screenStart])
+		} else if histCount > 0 {
+			t.hist = make([][]Cell, histCount)
+			t.histWrap = make([]bool, histCount)
+			copy(t.hist, newRows[:screenStart])
+			copy(t.histWrap, newWrap[:screenStart])
+		} else {
+			t.hist = nil
+			t.histWrap = nil
+		}
+		t.main = make([][]Cell, rows)
+		t.mainWrap = make([]bool, rows)
+		copy(t.main, newRows[screenStart:screenStart+rows])
+		copy(t.mainWrap, newWrap[screenStart:screenStart+rows])
+	}
+
+	if onMain {
+		t.y = max(0, min(newCurRow-screenStart, rows-1))
+		t.x = max(0, min(newCurCol, cols-1))
+		t.wrapNext = newWrapNext
+	}
+	if savedMapped {
+		t.savedY = max(0, min(newSavedRow-screenStart, rows-1))
+		t.savedX = max(0, min(newSavedCol, cols-1))
+	} else {
+		t.savedY = max(0, min(t.savedY, rows-1))
+		t.savedX = max(0, min(t.savedX, cols-1))
+	}
 }
 
 // Title is the last title set with OSC 0 or 2 ("" if none).
@@ -415,6 +634,7 @@ func (t *Term) control(b byte) {
 	case '\r':
 		t.x, t.wrapNext = 0, false
 	case '\n', 0x0b, 0x0c:
+		(*t.curWrap)[t.y] = false
 		t.x, t.wrapNext = 0, false
 		t.lineFeed()
 	case '\b':
@@ -465,8 +685,11 @@ func (t *Term) endOSC() {
 func (t *Term) reset() {
 	t.pen = Cell{R: ' ', FG: Default, BG: Default}
 	t.main, t.alt = t.blankScreen(), t.blankScreen()
+	t.mainWrap, t.altWrap = make([]bool, t.rows), make([]bool, t.rows)
 	t.cur = &t.main
+	t.curWrap = &t.mainWrap
 	t.hist = nil
+	t.histWrap = nil
 	t.x, t.y, t.wrapNext = 0, 0, false
 	t.top, t.bot = 0, t.rows-1
 	t.cursorOn, t.autowrap = true, true
@@ -475,6 +698,7 @@ func (t *Term) reset() {
 
 func (t *Term) print(r rune) {
 	if t.wrapNext && t.autowrap {
+		(*t.curWrap)[t.y] = true
 		t.x = 0
 		t.lineFeed()
 	}
@@ -512,17 +736,24 @@ func (t *Term) reverseIndex() {
 // scrollback (a line feed); CSI S and M don't keep them.
 func (t *Term) scrollUp(n int, history bool) {
 	s := *t.cur
+	w := *t.curWrap
 	n = min(n, t.bot-t.top+1)
 	for i := 0; i < n; i++ {
 		gone := s[t.top]
+		goneWrap := w[t.top]
 		if history && t.cur == &t.main && t.top == 0 {
 			t.hist = append(t.hist, gone)
+			t.histWrap = append(t.histWrap, goneWrap)
 			if len(t.hist) > History {
-				t.hist = t.hist[len(t.hist)-History:]
+				drop := len(t.hist) - History
+				t.hist = t.hist[drop:]
+				t.histWrap = t.histWrap[drop:]
 			}
 		}
 		copy(s[t.top:t.bot], s[t.top+1:t.bot+1])
+		copy(w[t.top:t.bot], w[t.top+1:t.bot+1])
 		s[t.bot] = t.blankLine()
+		w[t.bot] = false
 	}
 	for i := t.top; i <= t.bot; i++ {
 		t.dirty[i] = true
@@ -531,10 +762,13 @@ func (t *Term) scrollUp(n int, history bool) {
 
 func (t *Term) scrollDown(n int) {
 	s := *t.cur
+	w := *t.curWrap
 	n = min(n, t.bot-t.top+1)
 	for i := 0; i < n; i++ {
 		copy(s[t.top+1:t.bot+1], s[t.top:t.bot])
+		copy(w[t.top+1:t.bot+1], w[t.top:t.bot])
 		s[t.top] = t.blankLine()
+		w[t.top] = false
 	}
 	for i := t.top; i <= t.bot; i++ {
 		t.dirty[i] = true
@@ -641,6 +875,7 @@ func (t *Term) csi(final byte) {
 		for i := t.cols - n; i < t.cols; i++ {
 			row[i] = t.blankCell()
 		}
+		(*t.curWrap)[t.y] = false
 		t.dirty[t.y] = true
 	case '@':
 		row := (*t.cur)[t.y]
@@ -682,10 +917,13 @@ func (t *Term) eraseLine(mode int) {
 	row := (*t.cur)[t.y]
 	from, to := t.x, t.cols
 	switch mode {
+	case 0:
+		(*t.curWrap)[t.y] = false
 	case 1:
 		from, to = 0, min(t.x+1, t.cols)
 	case 2:
 		from, to = 0, t.cols
+		(*t.curWrap)[t.y] = false
 	}
 	for i := from; i < to; i++ {
 		row[i] = t.blankCell()
@@ -699,20 +937,24 @@ func (t *Term) eraseDisplay(mode int) {
 		t.eraseLine(0)
 		for y := t.y + 1; y < t.rows; y++ {
 			(*t.cur)[y] = t.blankLine()
+			(*t.curWrap)[y] = false
 			t.dirty[y] = true
 		}
 	case 1:
 		t.eraseLine(1)
 		for y := 0; y < t.y; y++ {
 			(*t.cur)[y] = t.blankLine()
+			(*t.curWrap)[y] = false
 			t.dirty[y] = true
 		}
 	case 2, 3:
 		for y := 0; y < t.rows; y++ {
 			(*t.cur)[y] = t.blankLine()
+			(*t.curWrap)[y] = false
 		}
 		if mode == 3 {
 			t.hist = nil
+			t.histWrap = nil
 		}
 		t.allDirty()
 	}
@@ -727,9 +969,12 @@ func (t *Term) altScreen(on, saveCursor bool) {
 			t.savedX, t.savedY, t.savedPen = t.x, t.y, t.pen
 		}
 		t.alt = t.blankScreen()
+		t.altWrap = make([]bool, t.rows)
 		t.cur = &t.alt
+		t.curWrap = &t.altWrap
 	} else {
 		t.cur = &t.main
+		t.curWrap = &t.mainWrap
 		if saveCursor {
 			t.x, t.y, t.pen = t.savedX, t.savedY, t.savedPen
 		}

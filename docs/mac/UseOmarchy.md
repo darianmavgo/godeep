@@ -40,6 +40,18 @@ This guide turns it into godeep's reference, with no second computer: boot Omarc
 
 `sh setup.sh --undo` puts Omarchy's boot configuration back.
 
+### A reboot came up in Omarchy
+
+`gooutside push -reboot`, and godeep's own `reboot`, reset the machine. The boot that was running may have been a one-shot (`asahi-bless --next`). The default volume is then Omarchy, so the machine comes back here instead of godeep. The kernel the dev station pushed is already in the latest slot (`/mnt/godeepdata/godeep/latest/Image.gz`). From this repo:
+
+```
+sh tools/omarchy/bootgodeep.sh -d -y
+```
+
+`-d` makes godeep the default boot volume, so the next reboot from godeep stays on godeep. `-y` reboots immediately. Without `-d`, only the next boot is godeep and the one after returns here.
+
+If the GoBoot menu appears and is counting down on Omarchy, choose GoDeep before it reaches zero. That choice follows `default=` in `/mnt/godeepdata/goboot/goboot.conf`. Set it with `default=godeep` and leave the rest of the file. If the picker does not offer godeep, hold the power button and pick GoDeep.
+
 ### Native godeep from Omarchy, without macOS
 
 `make native` (host tests first) or `sh tools/omarchy/native.sh` builds the Mac image here and installs it as `make native` does from macOS, then runs `asahi-bless --next` so the next boot (only that one) is godeep. `-r` reboots, `-t` adds `godeep.rtkittrace`, `-s` safe mode, `-b ARGS` more boot arguments, `-n` a dry run. Its `m1n1/boot.bin` starts from Omarchy's own (`/boot/efi/m1n1/boot.bin`): the same m1n1 and the device trees of the kernel Omarchy runs, so godeep sees exactly the devices Linux sees (the install-time trees lack the Neural Engine node, for one). `-o` uses godeep's partition's install-time `m1n1/boot.bin.uboot` instead. It needs the godeep toolchain (`make goos-godeep-goarch-arm64`, one time). Wi-Fi firmware without macOS: `sh tools/omarchy/wififw.sh`. Which system comes up after godeep's own `reboot` depends on the default boot volume (`sudo asahi-bless --get-boot`). To boot the godeep already installed, without building: `sh tools/omarchy/bootgodeep.sh` (next boot only is godeep, then reboots after 5 s; `-y` at once, `-n` no reboot, `-d` godeep stays the default). The host tests aren't run: run `make test` yourself.

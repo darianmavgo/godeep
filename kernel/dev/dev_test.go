@@ -267,3 +267,46 @@ func TestNeedsAddedLater(t *testing.T) {
 		t.Fatalf("user: %v %v", svc, err)
 	}
 }
+
+// TestLogQueue: logging doesn't wait for a stuck console, a full queue says
+// what it dropped, and what was queued when the driver ended is written.
+func TestLogQueue(t *testing.T) {
+	var mu sync.Mutex
+	var buf bytes.Buffer
+	stuck := make(chan struct{})
+	w := writerFunc(func(p []byte) (int, error) { <-stuck; mu.Lock(); defer mu.Unlock(); return buf.Write(p) })
+	logged := make(chan struct{})
+	Register(Driver{Compatible: "test,logqueue", Run: func(ctx context.Context, d *Device) error {
+		logf := d.LogQueue()
+		for i := range 400 {
+			logf("line %d", i)
+		}
+		close(logged)
+		d.Ready(nil)
+		<-ctx.Done()
+		return nil
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := NewManager(proc.NewTable(), nil, nil)
+	m.SetLog(w)
+	m.Start(ctx, []Node{{Name: "q0", Compatible: "test,logqueue"}})
+	select {
+	case <-logged:
+	case <-time.After(10 * time.Second):
+		t.Fatal("LogQueue waited for the console")
+	}
+	cancel()
+	close(stuck)
+	var got string
+	for range 1000 {
+		mu.Lock()
+		got = buf.String()
+		mu.Unlock()
+		if strings.Contains(got, "q0: line 255\n") && strings.Contains(got, "log lines dropped here)") {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("queued lines lost:\n%s", got)
+}

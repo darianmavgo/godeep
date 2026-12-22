@@ -51,6 +51,7 @@ func (c *Console) suspendRedrawn() {
 	c.Suspend()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.blind = false
 	c.ptrShown, c.under = false, nil // those pixels were the screen's
 	c.curShown = false
 	c.paintChrome()

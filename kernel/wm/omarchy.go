@@ -2,11 +2,8 @@ package wm
 
 import (
 	"context"
-	"fmt"
 	"image"
 	"image/color"
-	"strings"
-	"time"
 
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
@@ -84,6 +81,21 @@ func (m *Manager) barHeight() int {
 	return m.th.TopBarH
 }
 
+// topInset is where windows start: under the bar and, with the bar hidden,
+// still under the notch.
+func (m *Manager) topInset() int { return max(m.barHeight(), m.notch().Max.Y) }
+
+// ToggleBar hides the bar or shows it again.
+func (m *Manager) ToggleBar(ctx context.Context) error {
+	return m.do(ctx, func() {
+		m.th.ShowBar = !m.th.ShowBar
+		if m.th.Tiling {
+			m.retile()
+		}
+		m.damage = m.all()
+	})
+}
+
 func (m *Manager) damageBar() {
 	if m.th.ShowBar && m.size.X > 0 {
 		m.damage = m.damage.Union(image.Rect(0, 0, m.size.X, m.th.TopBarH))
@@ -118,20 +130,42 @@ func (m *Manager) switchWorkspace(ws int) {
 	if ws < 1 || ws > 10 || ws == m.ws {
 		return
 	}
+	if m.mon != nil && ws == m.otherWS { // on the other screen: go there
+		m.activate(!m.onMon)
+		m.setFocus(m.topOn(ws))
+		return
+	}
 	m.prevWS = m.ws
 	m.ws = ws
-	m.focus = nil
-	for i := len(m.wins) - 1; i >= 0; i-- {
-		if m.wins[i].visible() {
-			m.focus = m.wins[i]
-			break
-		}
-	}
+	m.focus = m.topOn(ws)
 	m.focusAtomic.Store(m.focus)
 	if m.th.Tiling {
 		m.retile()
 	}
-	m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+	m.damage = m.all()
+}
+
+// StepWorkspace goes to the workspace beside the current one: tiling, the
+// next that has windows, round the end; floating, the next of the ten.
+// dir 0 goes back to the one before.
+func (m *Manager) StepWorkspace(ctx context.Context, dir int) error {
+	return m.do(ctx, func() {
+		if dir == 0 {
+			m.switchWorkspace(m.prevWS)
+			return
+		}
+		if !m.th.Tiling {
+			m.switchWorkspace(m.ws + dir)
+			return
+		}
+		for i := 1; i < 10; i++ {
+			ws := (m.ws-1+dir*i+20)%10 + 1
+			if m.topOn(ws) != nil {
+				m.switchWorkspace(ws)
+				return
+			}
+		}
+	})
 }
 
 // MoveToWorkspace moves win to workspace ws (1..10), optionally following it.
@@ -151,19 +185,13 @@ func (m *Manager) MoveToWorkspace(ctx context.Context, win *Window, ws int, foll
 			m.setFocus(win)
 		} else {
 			if m.focus == win && ws != m.ws {
-				m.focus = nil
-				for i := len(m.wins) - 1; i >= 0; i-- {
-					if m.wins[i].visible() {
-						m.focus = m.wins[i]
-						break
-					}
-				}
+				m.focus = m.topOn(m.ws)
 				m.focusAtomic.Store(m.focus)
 			}
 			if m.th.Tiling {
 				m.retile()
 			}
-			m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+			m.damage = m.all()
 		}
 	})
 }
@@ -174,7 +202,7 @@ func (m *Manager) ToggleFloating(ctx context.Context, win *Window) error {
 		return nil
 	}
 	return m.do(ctx, func() {
-		if win.closed {
+		if win.closed || !m.th.Tiling {
 			return
 		}
 		win.fullscreen = 0
@@ -182,13 +210,12 @@ func (m *Manager) ToggleFloating(ctx context.Context, win *Window) error {
 		if win.floating {
 			win.slot = image.Rectangle{}
 			// center the floating window
-			win.at = image.Pt(max(m.th.BorderW, (m.size.X-win.w)/2),
-				max(m.barHeight()+m.th.TitleH+m.th.BorderW, (m.size.Y-win.h)/2))
+			win.at = m.centered(win)
 		}
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -205,13 +232,12 @@ func (m *Manager) ToggleSticky(ctx context.Context, win *Window) error {
 		if win.sticky && !win.floating {
 			win.floating = true
 			win.slot = image.Rectangle{}
-			win.at = image.Pt(max(m.th.BorderW, (m.size.X-win.w)/2),
-				max(m.barHeight()+m.th.TitleH+m.th.BorderW, (m.size.Y-win.h)/2))
+			win.at = m.centered(win)
 		}
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -224,7 +250,7 @@ func (m *Manager) ToggleSplit(ctx context.Context) error {
 			if m.th.Tiling {
 				m.retile()
 			}
-			m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+			m.damage = m.all()
 			return
 		}
 		m.flipNext = !m.flipNext
@@ -247,7 +273,7 @@ func (m *Manager) ToggleLayout(ctx context.Context) error {
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -256,25 +282,32 @@ func (m *Manager) ToggleFullscreen(ctx context.Context, win *Window, mode int) e
 	if win == nil {
 		return nil
 	}
-	return m.do(ctx, func() {
-		if win.closed {
-			return
+	return m.do(ctx, func() { m.toggleFullscreen(win, mode) })
+}
+
+func (m *Manager) toggleFullscreen(win *Window, mode int) {
+	if win.closed {
+		return
+	}
+	if win.fullscreen == mode {
+		win.fullscreen = 0
+		if win.floating { // back to the size it had
+			win.slot = win.unfull
+			win.unfull = image.Rectangle{}
+			win.notifyResize()
 		}
-		if win.fullscreen == mode {
-			win.fullscreen = 0
-			if win.floating {
-				win.slot = image.Rectangle{}
-			}
-		} else {
-			win.fullscreen = mode
+	} else {
+		if win.floating && win.fullscreen == 0 {
+			win.unfull = win.frame()
 		}
-		if m.th.Tiling || win.fullscreen != 0 {
-			m.retile()
-		}
-		m.raise(win)
-		m.setFocus(win)
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
-	})
+		win.fullscreen = mode
+	}
+	if m.th.Tiling || win.fullscreen != 0 {
+		m.retile()
+	}
+	m.raise(win)
+	m.setFocus(win)
+	m.damage = m.all()
 }
 
 // AdjustSplit changes the focused dwindle split, or the master ratio, by
@@ -294,7 +327,7 @@ func (m *Manager) AdjustSplit(ctx context.Context, delta float64) error {
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -305,7 +338,7 @@ func (m *Manager) ToggleGaps(ctx context.Context) error {
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -378,17 +411,8 @@ func (m *Manager) SwapDir(ctx context.Context, dx, dy int) error {
 			if m.th.Tiling {
 				m.retile()
 			}
-			m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+			m.damage = m.all()
 		}
-	})
-}
-
-// SetOverlay displays a centered Tokyo Night modal overlay (e.g. Super+K cheat sheet).
-func (m *Manager) SetOverlay(ctx context.Context, title string, lines []string) error {
-	return m.do(ctx, func() {
-		m.overlayTitle = title
-		m.overlayLines = append([]string(nil), lines...)
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
 	})
 }
 
@@ -397,8 +421,9 @@ func (m *Manager) ClearOverlay(ctx context.Context) error {
 	return m.do(ctx, func() {
 		if m.overlayTitle != "" {
 			m.overlayTitle = ""
-			m.overlayLines = nil
-			m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+			m.overlayLines, m.overlayHot = nil, nil
+			m.overlayMenu, m.overlayAnchor, m.barAsked = nil, "", ""
+			m.damage = m.all()
 		}
 	})
 }
@@ -424,12 +449,14 @@ func (m *Manager) SetTheme(ctx context.Context, th Theme) error {
 			th.Gap = 40
 		}
 		m.pxScale.Store(int32(th.Scale))
+		was := m.th.Tiling
 		m.opt.Theme = th
 		m.fitNotch()
-		if m.th.Tiling {
-			m.retile()
+		if was != th.Tiling {
+			m.rearrange()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.retile() // without tiling: what is full screen
+		m.damage = m.all()
 	})
 }
 
@@ -457,6 +484,7 @@ func (w *Window) Resize(ctx context.Context, nw, nh int) error {
 		w.w, w.h = nw, nh
 		w.pix = make([]byte, 4*nw*nh)
 		w.shown = make([]byte, 4*nw*nh)
+		w.settle()
 		w.m.damage = w.m.damage.Union(w.outer())
 	})
 }
@@ -476,47 +504,58 @@ func (w *Window) notifyResize() {
 	}
 }
 
-// retile computes tiled slots for visible tiled windows on the active
-// workspace, plus any fullscreen windows. Dwindle is the layout unless
-// this workspace was switched to master-and-stack.
+// retile computes tiled slots for visible tiled windows on the workspaces
+// on screen, plus any fullscreen windows. Dwindle is the layout unless a
+// workspace was switched to master-and-stack.
 func (m *Manager) retile() {
 	if m.size.X == 0 || m.size.Y == 0 {
 		return
 	}
 	target := m.splitTarget
 	m.splitTarget = nil
-	barH := m.barHeight()
+	m.gaps = nil
+	if m.mon != nil {
+		m.retileWS(m.otherWS, nil)
+	}
+	m.retileWS(m.ws, target)
+}
+
+func (m *Manager) retileWS(ws int, target *Window) {
 	gapsOut, gapsIn := m.th.GapsOut, m.th.GapsIn
 	if m.gapsOff {
 		gapsOut, gapsIn = 0, 0
 	}
+	scr := m.outRect(ws)
+	work := m.workRect(ws)
+	area := work.Inset(gapsOut)
 
 	var tiled []*Window
 	for _, w := range m.wins {
-		if !w.visible() {
+		if !w.visible() || w.ws != ws && !(ws == m.ws && (w.sticky || w.ws == 0)) {
 			continue
 		}
 		if w.fullscreen == 2 {
-			w.slot = image.Rect(0, 0, m.size.X, m.size.Y)
+			w.slot = scr
+			if scr.Min.X == 0 {
+				w.slot.Min.Y += m.notch().Max.Y
+			}
 			w.notifyResize()
 			continue
 		}
 		if w.fullscreen == 1 {
-			w.slot = image.Rect(gapsOut, barH+gapsOut, m.size.X-gapsOut, m.size.Y-gapsOut)
+			w.slot = area
 			w.notifyResize()
 			continue
 		}
-		if !w.floating {
+		if !w.floating && m.th.Tiling {
 			tiled = append(tiled, w)
 		}
 	}
 
-	area := image.Rect(gapsOut, barH+gapsOut, m.size.X-gapsOut, m.size.Y-gapsOut)
-	m.damage = m.damage.Union(image.Rect(0, barH, m.size.X, m.size.Y))
-	m.gaps = nil
-	master := m.ws >= 1 && m.masterWS[m.ws-1]
-	if !master && m.ws >= 1 {
-		m.droots[m.ws-1] = syncTiles(m.droots[m.ws-1], tiled, target, &m.flipNext)
+	m.damage = m.damage.Union(work)
+	master := ws >= 1 && m.masterWS[ws-1]
+	if !master && ws >= 1 {
+		m.droots[ws-1] = syncTiles(m.droots[ws-1], tiled, target, &m.flipNext)
 	}
 	n := len(tiled)
 	if n == 0 {
@@ -527,13 +566,13 @@ func (m *Manager) retile() {
 		tiled[0].notifyResize()
 		return
 	}
-	if master || m.ws < 1 {
+	if master || ws < 1 {
 		if master {
 			m.retileMaster(area, gapsIn, tiled)
 		}
 		return
 	}
-	m.placeDwindle(area, gapsIn, m.droots[m.ws-1])
+	m.placeDwindle(area, gapsIn, m.droots[ws-1])
 }
 
 // retileMaster is the master-and-stack layout (Super+Shift+J).
@@ -555,13 +594,13 @@ func (m *Manager) retileMaster(area image.Rectangle, gapsIn int, tiled []*Window
 			tiled[i+1].slot = image.Rect(stackX, y0, area.Max.X, y1)
 		}
 		if gapsIn > 0 {
-			m.gaps = []liveGap{{
+			m.gaps = append(m.gaps, liveGap{
 				master: true,
 				hit: GapHit{
 					Band: image.Rect(area.Min.X+masterW, area.Min.Y, area.Min.X+masterW+gapsIn, area.Max.Y),
 					Span: image.Rect(area.Min.X, area.Min.Y, area.Max.X-gapsIn, area.Max.Y),
 				},
-			}}
+			})
 		}
 	} else {
 		masterH := int(float64(area.Dy()-gapsIn) * m.masterRatio)
@@ -579,14 +618,14 @@ func (m *Manager) retileMaster(area image.Rectangle, gapsIn int, tiled []*Window
 			tiled[i+1].slot = image.Rect(x0, stackY, x1, area.Max.Y)
 		}
 		if gapsIn > 0 {
-			m.gaps = []liveGap{{
+			m.gaps = append(m.gaps, liveGap{
 				master: true,
 				hit: GapHit{
 					Band:      image.Rect(area.Min.X, area.Min.Y+masterH, area.Max.X, area.Min.Y+masterH+gapsIn),
 					Span:      image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Max.Y-gapsIn),
 					TopBottom: true,
 				},
-			}}
+			})
 		}
 	}
 	for _, w := range tiled {
@@ -599,134 +638,24 @@ func (m *Manager) fillGradientBorder(f, clip image.Rectangle, c1, c2 color.RGBA)
 	if r.Empty() {
 		return
 	}
-	w := max(1, f.Dx()-1)
+	row := gradientRow(f, r.Min.X, r.Max.X, c1, c2)
 	pix, stride := m.screen.Pix(), m.screen.Stride()
-	for x := r.Min.X; x < r.Max.X; x++ {
-		t := float64(x-f.Min.X) / float64(w)
-		c := mix(c1, c2, t)
-		for y := r.Min.Y; y < r.Max.Y; y++ {
-			p := pix[y*stride+4*x:]
-			p[0], p[1], p[2], p[3] = c.B, c.G, c.R, 0xff
-		}
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		copy(pix[y*stride+4*r.Min.X:], row)
 	}
 }
 
-func (m *Manager) drawBar(clip image.Rectangle) {
-	if m.barDoc != nil {
-		m.drawGDLBar(clip)
-		return
+// gradientRow is the pixels x0 to x1 of every row of a horizontal blend
+// across f.
+func gradientRow(f image.Rectangle, x0, x1 int, c1, c2 color.RGBA) []byte {
+	w := max(1, f.Dx()-1)
+	row := make([]byte, 4*(x1-x0))
+	for x := x0; x < x1; x++ {
+		c := mix(c1, c2, float64(x-f.Min.X)/float64(w))
+		p := row[4*(x-x0):]
+		p[0], p[1], p[2], p[3] = c.B, c.G, c.R, 0xff
 	}
-	th := m.th
-	barRect := image.Rect(0, 0, m.size.X, th.TopBarH)
-	r := barRect.Intersect(clip)
-	if r.Empty() {
-		return
-	}
-	gpu.Fill(m.screen, r, th.BarBG)
-	// Bottom 1px border line.
-	borderLine := image.Rect(0, th.TopBarH-max(1, th.Scale), m.size.X, th.TopBarH).Intersect(clip)
-	gpu.Fill(m.screen, borderLine, th.BarBorder)
-
-	s := th.Scale
-	f := th.Font
-	textY := (th.TopBarH - 13) / 2
-	if f != nil {
-		textY = (th.TopBarH - f.Height) / 2
-	}
-
-	// Left: the godeep logo (the menu badge).
-	x := 10 * s
-	iconS := th.TopBarH - 6*s
-	iconY := (th.TopBarH - iconS) / 2
-	if logo := m.barLogo(iconS); logo != nil {
-		gpu.DrawImage(m.screen, image.Pt(x, iconY), logo, r)
-	}
-	m.barMenuRect = image.Rect(x-4*s, 2*s, x+iconS+4*s, th.TopBarH-2*s)
-	x += iconS + 12*s
-
-	// Workspace pills 1..10.
-	occupied := [11]bool{}
-	for _, w := range m.wins {
-		if !w.closed && w.ws >= 1 && w.ws <= 10 {
-			occupied[w.ws] = true
-		}
-	}
-	pillW := 22 * s
-	pillH := th.TopBarH - 6*s
-	for i := 1; i <= 10; i++ {
-		pr := image.Rect(x, 3*s, x+pillW, 3*s+pillH)
-		m.barWSRects[i-1] = pr
-		label := fmt.Sprintf("%d", i%10)
-		if i == m.ws {
-			gpu.Fill(m.screen, pr.Intersect(r), th.BarAccent)
-			m.drawBarText(x+7*s, textY, label, color.RGBA{0x10, 0x11, 0x1a, 0xff}, r)
-		} else if occupied[i] {
-			gpu.Fill(m.screen, pr.Intersect(r), th.TitleFocus)
-			m.drawBarText(x+7*s, textY, label, th.BarFG, r)
-		} else {
-			m.drawBarText(x+7*s, textY, label, th.BarMuted, r)
-		}
-		x += pillW + 3*s
-	}
-
-	// Right: Power, then the tray pills sitting against it.
-	powerLabel := "Power"
-	powerPad := 8 * s
-	powerW := m.textWidth(powerLabel) + 2*powerPad
-	powerX := m.size.X - powerW - 8*s
-	m.barPowerRect = image.Rect(powerX, 3*s, powerX+powerW, th.TopBarH-3*s)
-	gpu.Fill(m.screen, m.barPowerRect.Intersect(r), th.TitleFocus)
-	m.drawBarText(powerX+powerPad, textY, powerLabel, th.Close, r)
-
-	var st BarStatus
-	if m.opt.Status != nil {
-		st = m.opt.Status()
-	}
-	m.barPills = layoutPills(st.Pills, powerX-4*s, 3*s, th.TopBarH-6*s, 4*s, powerPad, x+8*s, m.textWidth)
-	for _, h := range m.barPills {
-		bg := th.TitleFocus
-		fg := th.BarFG
-		if h.Alert {
-			fg = th.BarAlert
-			if fg.A == 0 {
-				fg = th.Close
-			}
-		}
-		gpu.Fill(m.screen, h.Rect.Intersect(r), bg)
-		m.drawBarText(h.Rect.Min.X+powerPad, textY, h.Label, fg, r)
-	}
-
-	// Clock, centered until it would cover the tray.
-	nowFn := m.opt.Now
-	if nowFn == nil {
-		nowFn = time.Now
-	}
-	clockFmt := m.dateFmt
-	if clockFmt == "" {
-		clockFmt = "Mon 15:04"
-	}
-	clock := nowFn().Format(clockFmt)
-	clockW := m.textWidth(clock)
-	trayLeft := powerX
-	if len(m.barPills) > 0 {
-		trayLeft = m.barPills[0].Rect.Min.X
-	}
-	clockX := (m.size.X - clockW) / 2
-	if clockX+clockW+8*s > trayLeft {
-		clockX = trayLeft - 8*s - clockW
-	}
-	if clockX < x+8*s {
-		clockX = x + 8*s
-	}
-	m.drawBarText(clockX, textY, clock, th.BarFG, r)
-
-	// Focused window title, in the room between the workspaces and the clock.
-	if m.focus != nil && m.focus.visible() && m.focus.title != "" {
-		maxW := clockX - 8*s - x
-		if shown := fitText(m.focus.title, maxW, m.textWidth); shown != "" {
-			m.drawBarText(x, textY, shown, th.BarMuted, r)
-		}
-	}
+	return row
 }
 
 func (m *Manager) textWidth(str string) int {
@@ -741,97 +670,5 @@ func (m *Manager) drawBarText(x, y int, str string, c color.RGBA, clip image.Rec
 		m.th.Font.String(m.screen.Pix(), m.screen.Stride(), clip, x, y, str, font.Regular, c)
 	} else {
 		drawText(m.screen, x, y, str, c, clip)
-	}
-}
-
-func (m *Manager) handleBarClick(p image.Point) {
-	if p.In(m.barMenuRect) && m.opt.BarMenu != nil {
-		m.opt.BarMenu()
-		return
-	}
-	for _, h := range m.barPills {
-		if p.In(h.Rect) {
-			if m.opt.BarPill != nil {
-				m.opt.BarPill(h.ID)
-			}
-			return
-		}
-	}
-	if p.In(m.barPowerRect) && m.opt.BarPower != nil {
-		m.opt.BarPower()
-		return
-	}
-	for i, r := range m.barWSRects {
-		if p.In(r) {
-			m.switchWorkspace(i + 1)
-			return
-		}
-	}
-}
-
-func (m *Manager) overlayLayout() (box, inner image.Rectangle, hdrH, lineH, linesY int) {
-	th := m.th
-	s := th.Scale
-	lineH = 20 * s
-	if th.Font != nil {
-		lineH = th.Font.Height + 6*s
-	}
-	w := min(m.size.X-40*s, 540*s)
-	h := min(m.size.Y-60*s, (len(m.overlayLines)+3)*lineH+24*s)
-	box = image.Rect((m.size.X-w)/2, (m.size.Y-h)/2, (m.size.X+w)/2, (m.size.Y+h)/2)
-	inner = box.Inset(th.BorderW)
-	hdrH = lineH + 8*s
-	linesY = inner.Min.Y + hdrH + 8*s
-	return
-}
-
-func (m *Manager) handleOverlayClick(p image.Point) {
-	if m.opt.OverlayClick == nil {
-		return
-	}
-	box, inner, _, lineH, linesY := m.overlayLayout()
-	if !p.In(box) {
-		m.opt.OverlayClick(-1)
-		return
-	}
-	if p.Y < linesY || p.Y >= inner.Max.Y || lineH <= 0 {
-		return
-	}
-	idx := (p.Y - linesY) / lineH
-	if idx >= 0 && idx < len(m.overlayLines) {
-		m.opt.OverlayClick(idx)
-	}
-}
-
-func (m *Manager) drawOverlay(clip image.Rectangle) {
-	th := m.th
-	s := th.Scale
-	box, inner, hdrH, lineH, linesY := m.overlayLayout()
-	if !box.Overlaps(clip) {
-		return
-	}
-	// Border + background.
-	m.fillGradientBorder(box, clip, th.BorderFocus, th.BorderFocus2)
-	gpu.Fill(m.screen, inner.Intersect(clip), th.BarBG)
-
-	// Header strip.
-	hdr := image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, inner.Min.Y+hdrH)
-	gpu.Fill(m.screen, hdr.Intersect(clip), th.TitleFocus)
-	m.drawBarText(hdr.Min.X+14*s, hdr.Min.Y+6*s, m.overlayTitle, th.BarAccent, inner.Intersect(clip))
-
-	// Lines (tab-separated lines render as two aligned columns).
-	y := linesY
-	col2X := inner.Min.X + 210*s
-	for _, line := range m.overlayLines {
-		if y+lineH > inner.Max.Y {
-			break
-		}
-		if left, right, ok := strings.Cut(line, "\t"); ok {
-			m.drawBarText(inner.Min.X+14*s, y, left, th.BarAccent, inner.Intersect(clip))
-			m.drawBarText(col2X, y, right, th.BarFG, inner.Intersect(clip))
-		} else {
-			m.drawBarText(inner.Min.X+14*s, y, line, th.BarFG, inner.Intersect(clip))
-		}
-		y += lineH
 	}
 }

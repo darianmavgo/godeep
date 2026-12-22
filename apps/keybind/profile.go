@@ -16,7 +16,7 @@ import (
 const ActiveKey = "current"
 
 // DefaultProfile is used when no profile has been chosen yet.
-const DefaultProfile = "godeep"
+const DefaultProfile = "macos"
 
 // Target selects where a profile is applied.
 const (
@@ -467,34 +467,6 @@ func buildMatch(r Rule, action, send string) Match {
 		}
 	}
 	return m
-}
-
-// CheatSheetLines formats the profile for GoDeep's Super+K overlay.
-func (p Profile) CheatSheetLines() []string {
-	lines := []string{
-		fmt.Sprintf("Profile: %s — %s", p.Name, p.Description),
-		"Switch profiles: keybind <macos|omarchy|godeep>  (keybind ls)",
-		"",
-	}
-	for _, r := range p.Bindings {
-		desc := r.Description
-		if desc == "" {
-			if r.Send != "" {
-				desc = "Send " + r.Send
-			} else {
-				desc = r.Action
-			}
-		}
-		scope := ""
-		if r.When != "" {
-			scope = " [" + r.When + "]"
-		}
-		lines = append(lines, fmt.Sprintf("  %-22s %s%s", r.Combo, desc, scope))
-	}
-	if len(p.Unbinds) > 0 {
-		lines = append(lines, "", "Disabled host bindings: "+strings.Join(p.Unbinds, ", "))
-	}
-	return lines
 }
 
 var keyAliases = map[string]string{

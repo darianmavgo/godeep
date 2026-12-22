@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -13,13 +15,20 @@ import (
 
 	"godeep/kernel/proc"
 	"godeep/kernel/prog"
+	"godeep/kernel/vfs"
 )
+
+// exitStatusErr carries a silent process exit code (e.g. grep's no-match 1).
+type exitStatusErr int
+
+func (e exitStatusErr) Error() string   { return fmt.Sprintf("exit status %d", int(e)) }
+func (e exitStatusErr) ExitStatus() int { return int(e) }
 
 // Text filters: they read stdin (a pipe, a < file, or the terminal until
 // ^D) and write stdout, so they compose: ps | grep sh | wc -l.
 
 func init() {
-	prog.Register(prog.Program{Name: "grep", Usage: "grep [-v] [-i] [-c] REGEXP: lines of stdin that match", Main: grep})
+	prog.Register(prog.Program{Name: "grep", Usage: "grep [-EFivnclqhH] [-e PAT] [PAT] [FILE...]: lines that match", Main: grep})
 	prog.Register(prog.Program{Name: "wc", Usage: "wc [-l]: count lines, words, bytes of stdin", Main: wc})
 	prog.Register(prog.Program{Name: "head", Usage: "head [-n N | -N]: the first N lines of stdin (10)", Main: head})
 	prog.Register(prog.Program{Name: "tail", Usage: "tail [-n N | -N]: the last N lines of stdin (10)", Main: tail})
@@ -43,28 +52,99 @@ func lines(ctx context.Context, r io.Reader, fn func(string) bool) error {
 	return sc.Err()
 }
 
+func openVFSFile(ctx context.Context, dir, name string) (fs.File, error) {
+	ns, ok := vfs.FromContext(ctx)
+	if !ok || ns == nil {
+		return nil, fmt.Errorf("%s: no filesystems", name)
+	}
+	target := strings.ReplaceAll(name, "\\", "/")
+	if !strings.HasPrefix(target, "/") && !strings.Contains(target, ":") {
+		base := strings.ReplaceAll(dir, "\\", "/")
+		if base == "" {
+			base = "/"
+		}
+		target = path.Join(base, target)
+	}
+	vol, rel, err := ns.Resolve(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	return vol.Open(rel)
+}
+
 func grep(ctx context.Context, p *proc.Proc) error {
-	invert, fold, count := false, false, false
+	var invert, fold, count, lineNum, listFiles, quiet, fixed, forceFile, noFile bool
+	var patterns []string
 	args := p.Args
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") && len(args[0]) > 1 {
-		for _, c := range args[0][1:] {
-			switch c {
+		arg := args[0]
+		args = args[1:]
+		if arg == "--" {
+			break
+		}
+		for i := 1; i < len(arg); i++ {
+			switch c := arg[i]; c {
+			case 'E':
+				fixed = false // Go's regexp is already extended (RE2)
+			case 'F':
+				fixed = true
 			case 'v':
 				invert = true
 			case 'i':
 				fold = true
 			case 'c':
 				count = true
+			case 'n':
+				lineNum = true
+			case 'l':
+				listFiles = true
+			case 'q':
+				quiet = true
+			case 'H':
+				forceFile = true
+				noFile = false
+			case 'h':
+				noFile = true
+				forceFile = false
+			case 'e':
+				if i+1 < len(arg) {
+					patterns = append(patterns, arg[i+1:])
+					i = len(arg)
+				} else if len(args) > 0 {
+					patterns = append(patterns, args[0])
+					args = args[1:]
+				} else {
+					return errors.New("option -e requires an argument")
+				}
 			default:
 				return fmt.Errorf("unknown flag -%c", c)
 			}
 		}
+	}
+	if len(patterns) == 0 {
+		if len(args) == 0 {
+			return errors.New("usage: grep [-EFivnclqhH] [-e PAT] [PAT] [FILE...]")
+		}
+		patterns = append(patterns, args[0])
 		args = args[1:]
 	}
-	if len(args) != 1 {
-		return errors.New("usage: grep [-v] [-i] [-c] REGEXP")
+	files := args
+
+	if fixed {
+		for i, pat := range patterns {
+			patterns[i] = regexp.QuoteMeta(pat)
+		}
 	}
-	pat := args[0]
+	var pat string
+	if len(patterns) == 1 {
+		pat = patterns[0]
+	} else {
+		wrapped := make([]string, len(patterns))
+		for i, p := range patterns {
+			wrapped[i] = "(?:" + p + ")"
+		}
+		pat = strings.Join(wrapped, "|")
+	}
 	if fold {
 		pat = "(?i)" + pat
 	}
@@ -72,31 +152,122 @@ func grep(ctx context.Context, p *proc.Proc) error {
 	if err != nil {
 		return err
 	}
-	n := 0
+
+	showFile := len(files) > 1
+	if forceFile {
+		showFile = true
+	}
+	if noFile {
+		showFile = false
+	}
+
 	w := bufio.NewWriter(p.Stdout)
-	var werr error // the reader went away: stop (don't read stdin forever)
-	err = lines(ctx, p.Stdin, func(l string) bool {
-		if re.MatchString(l) != invert {
-			n++
-			if !count {
-				w.WriteString(l)
-				if werr = w.WriteByte('\n'); werr != nil {
+	scanOne := func(r io.Reader, label string) (int, error) {
+		n := 0
+		lineNo := 0
+		var werr error // the reader went away: stop (don't read stdin forever)
+		err := lines(ctx, r, func(l string) bool {
+			lineNo++
+			if re.MatchString(l) != invert {
+				n++
+				if quiet {
 					return false
 				}
+				if listFiles {
+					w.WriteString(label)
+					werr = w.WriteByte('\n')
+					return false
+				}
+				if !count {
+					if showFile {
+						w.WriteString(label)
+						w.WriteByte(':')
+					}
+					if lineNum {
+						w.WriteString(strconv.Itoa(lineNo))
+						w.WriteByte(':')
+					}
+					w.WriteString(l)
+					if werr = w.WriteByte('\n'); werr != nil {
+						return false
+					}
+				}
+			}
+			return true
+		})
+		if werr != nil {
+			return n, werr
+		}
+		if err != nil {
+			return n, err
+		}
+		if count && !quiet && !listFiles {
+			if showFile {
+				fmt.Fprintf(w, "%s:%d\n", label, n)
+			} else {
+				fmt.Fprintln(w, n)
 			}
 		}
-		return true
-	})
-	if werr != nil {
-		return werr
+		return n, nil
 	}
-	if count {
-		fmt.Fprintln(w, n)
+
+	totalMatched := 0
+	if len(files) == 0 {
+		n, err := scanOne(p.Stdin, "(standard input)")
+		totalMatched += n
+		if ferr := w.Flush(); err == nil {
+			err = ferr
+		}
+		if err != nil {
+			return err
+		}
+		if totalMatched == 0 {
+			return exitStatusErr(1)
+		}
+		return nil
 	}
-	if ferr := w.Flush(); err == nil {
-		err = ferr
+
+	var firstErr error
+	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			firstErr = err
+			break
+		}
+		if f == "-" {
+			n, err := scanOne(p.Stdin, "(standard input)")
+			totalMatched += n
+			if err != nil && firstErr == nil {
+				firstErr = err
+			}
+		} else {
+			fp, err := openVFSFile(ctx, p.Dir, f)
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			n, serr := scanOne(fp, f)
+			_ = fp.Close()
+			totalMatched += n
+			if serr != nil && firstErr == nil {
+				firstErr = serr
+			}
+		}
+		if quiet && totalMatched > 0 {
+			break
+		}
 	}
-	return err
+	if ferr := w.Flush(); firstErr == nil {
+		firstErr = ferr
+	}
+	if firstErr != nil {
+		return firstErr
+	}
+	if totalMatched == 0 {
+		return exitStatusErr(1)
+	}
+	return nil
 }
 
 func wc(ctx context.Context, p *proc.Proc) error {

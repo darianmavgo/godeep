@@ -309,6 +309,7 @@ func (fs *fsys) open(name string, openmode int, mode uint32) (fileImpl, error) {
 				return nil, EISDIR
 			}
 			ip.data = nil
+			ip.Size = 0
 		}
 		if openmode&(O_DIRECTORY) == O_DIRECTORY {
 			if ip.Mode&S_IFMT != S_IFDIR {
@@ -356,10 +357,7 @@ func (fs *fsys) open(name string, openmode int, mode uint32) (fileImpl, error) {
 		openmode: openmode,
 		dev:      dev,
 	}
-	if openmode&O_APPEND != 0 {
-		f.offset = ip.Size
-	}
-	return f, nil
+	return f, nil // O_APPEND: write moves to the end, reading starts at 0
 }
 
 // fsysFile methods to implement fileImpl.
@@ -403,6 +401,9 @@ func ReadDirent(fd int, buf []byte) (int, error) {
 func (f *fsysFile) write(b []byte) (int, error) {
 	f.fsys.mu.Lock()
 	defer f.fsys.mu.Unlock()
+	if f.openmode&O_APPEND != 0 && f.dev == nil && len(b) > 0 {
+		f.offset = f.inode.Size
+	}
 	n, err := f.pwriteLocked(b, f.offset)
 	f.offset += int64(n)
 	return n, err
@@ -420,10 +421,7 @@ func (f *fsysFile) seek(offset int64, whence int) (int64, error) {
 	if offset < 0 {
 		return 0, EINVAL
 	}
-	if offset > f.inode.Size {
-		// simulate sparse file
-		f.inode.Size = f.offset + 1
-	}
+	// Past the end too: the file grows when something is written there.
 	f.offset = offset
 	return offset, nil
 }
@@ -520,9 +518,12 @@ func (f *fsysFile) pwriteLocked(b []byte, offset int64) (int, error) {
 		defer f.fsys.mu.Lock()
 		return f.dev.Pwrite(b, offset)
 	}
+	if len(b) == 0 {
+		return 0, nil
+	}
 	if offset > f.inode.Size {
 		f.inode.data = append(f.inode.data, make([]byte, offset-f.inode.Size)...)
-		f.inode.Size += offset
+		f.inode.Size = offset
 	}
 	f.fsys.mtime(f.inode)
 	n := copy(f.inode.data[offset:], b)

@@ -31,3 +31,5 @@ func ApplySystem(context.Context, *settings.Store) (Applied, error) {
 func ApplyIfNeeded(context.Context, *settings.Store) (string, error) { return "", nil }
 
 func SystemInSync(context.Context, *settings.Store, Policy, time.Time) bool { return true }
+
+func shouldApply(context.Context, *settings.Store, Policy, time.Time) bool { return false }

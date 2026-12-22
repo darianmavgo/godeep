@@ -216,7 +216,7 @@ func Boot(ctx context.Context, b Board) error {
 		b.Splash.Progress(0.10, "Starting drivers")
 	}
 
-	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(), BootSlot: b.BootSlot,
+	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(), BootSlot: b.BootSlot, Commit: Commit,
 		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, HostWiFi: b.HostWiFi, HostBluetooth: b.HostBluetooth, FS: vfs.New(ctx, mgr)}
 	if con.Size != nil {
 		env.TTY.SetSize(con.Size())

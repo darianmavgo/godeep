@@ -20,6 +20,7 @@
   <Border DockPanel.Dock="Left" Width="190" Background="#161922" BorderBrush="#262B38" BorderThickness="0,0,1,0" Padding="12">
     <StackPanel>
       <Button x:Name="nav_overview" Content="Overview" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsOverview}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsOverview}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
+      <Button x:Name="nav_stage" Content="Stage" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsStage}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsStage}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
       <Button x:Name="nav_banquet" Content="Banquet" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsBanquet}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsBanquet}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
       <Button x:Name="nav_focus" Content="Focus" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsFocus}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsFocus}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
       <Button x:Name="nav_devices" Content="Devices" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsDevices}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsDevices}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
@@ -136,6 +137,11 @@
       </StackPanel>
       <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,12,0,0">
         <TextBlock x:Name="cmd_output" FontFamily="Consolas" FontSize="12" Foreground="#C9D1D9" TextWrapping="Wrap" Text="{{.LastOut}}"/>
+      </Border>{{end}}{{if .IsStage}}
+      <TextBlock Text="Stage" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
+      <TextBlock x:Name="stage_caption" Margin="0,4,0,12" Foreground="#8B949E" Text="{{.StageCaption}}"/>
+      <Border Background="#07080C" BorderBrush="#262B38" BorderThickness="1" CornerRadius="8" Padding="8" HorizontalAlignment="Stretch">
+        {{if .StageImage}}<Image x:Name="stage" Stretch="Uniform" Height="460" Source="{{.StageImage}}"/>{{else}}<TextBlock x:Name="stage_wait" Margin="24" Foreground="#8B949E" Text="wazero is compiling the orbit module from godeep.db…"/>{{end}}
       </Border>{{end}}{{if .IsFocus}}
       <TextBlock x:Name="title" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC" Text="{{.Focus.Title}}"/>
       <TextBlock x:Name="remaining" Margin="0,4,0,0" Foreground="#8B949E" Text="{{.Focus.Remaining}}"/>

@@ -144,6 +144,13 @@ public enum ViewDocError: Error, CustomStringConvertible {
 }
 
 public enum ViewDoc {
+    public static func decodeFrame(_ data: Data) throws -> UIViewFrame {
+        guard let json = Proto.messageJSON("UIViewFrame", data, top: true) else {
+            throw ViewDocError.syntax("failed to decode UIViewFrame protobuf (\(data.count) bytes)")
+        }
+        return try JSONDecoder().decode(UIViewFrame.self, from: json)
+    }
+
     public static func parse(_ src: String) throws -> ViewNode {
         var p = Parser(src: Array(src.utf8))
         p.skip()

@@ -1,0 +1,895 @@
+// Package content loads a page and turns it into pixels: fetch, DOM, CSS,
+// WebAssembly canvases, layout, and paint. It is the milestone's content/
+// layer (Chromium's content embedding without a browser UI).
+package content
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"image"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"godeep/pkg/settings"
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
+	"godeep/pkg/web/layout"
+	"godeep/pkg/web/paint"
+	"godeep/pkg/web/raster"
+	"godeep/pkg/web/wasm"
+	"godeep/pkg/web/webrtc"
+	"godeep/pkg/web/ws"
+)
+
+// DefaultViewport is the layout width when none is configured.
+const DefaultViewport = 800
+
+// MediaTrackDesc describes a real hardware or host-provided media track.
+type MediaTrackDesc struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Label      string `json:"label"`
+	Width      int    `json:"width,omitempty"`
+	Height     int    `json:"height,omitempty"`
+	FrameRate  int    `json:"frameRate,omitempty"`
+	SampleRate int    `json:"sampleRate,omitempty"`
+}
+
+// MediaProvider supplies real camera/microphone capture (e.g. Apple ISP/AOP on
+// bare metal or host OS capture over hostipc). Nil means no capture hardware.
+type MediaProvider interface {
+	EnumerateDevices() []MediaTrackDesc
+	GetUserMedia(video, audio bool, width, height, fps int) ([]MediaTrackDesc, error)
+	StopTrack(id string)
+	SetTrackEnabled(id string, enabled bool)
+	LatestVideo(id string) image.Image
+	SetOnVideo(id string, cb func(image.Image))
+}
+
+// Options controls one render or page load.
+type Options struct {
+	ViewportWidth       float64
+	ViewportHeight      float64
+	Fetcher             *fetch.Fetcher
+	Store               *settings.Store                                                   // optional persistent profile store for origin localStorage
+	SessionStorage      map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
+	Broadcast           *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
+	OnWindowOpen        func(url, target, features string) *PopupHandle                   // optional popup opener callback for window.open()
+	OpenerPostMessage   func(dataJSON, targetOrigin string)                               // optional popup -> opener postMessage callback
+	OnWindowClose       func()                                                            // optional callback invoked on window.close()
+	Media               MediaProvider                                                     // optional real camera/mic provider
+	BindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
+	NoJS                bool                                                              // disable JavaScript execution
+	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
+	Settle              time.Duration                                                     // virtual clock settle duration after load
+	SkipExternalScripts bool                                                              // run inline scripts without fetching external src
+	WallClock           bool                                                              // use real wall clock for performance.now() instead of virtual clock
+	DarkMode            bool                                                              // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
+	ParentPostMessage   func(dataJSON, targetOrigin string)                               // optional cross-frame postMessage callback for iframe sub-realms
+	IframeDepth         int                                                               // nesting guard for sub-frame loading
+
+	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
+	// are ready, without waiting for <img> and CSS background-image
+	// downloads. They stream in on a bounded background pool; the page's
+	// owner picks them up in ConsumeDOMChanged / Tick / LayoutBox
+	// (ApplyAsyncImages). Page.Close cancels them.
+	AsyncImages bool
+	// OnUpdate is called (debounced, from a background goroutine) when async
+	// images are ready to attach, and once when the stream ends. It should
+	// only wake the owner's frame loop.
+	OnUpdate func()
+	// OnPreview is called once after HTML and CSS are ready (and async images
+	// have started) but before JavaScript executes, when the document has
+	// executable scripts. It delivers a viewport-sized rasterized preview so
+	// the UI can paint the styled page immediately while JS runs.
+	OnPreview func(img *image.NRGBA, title string)
+	// Spawn starts fn on a goroutine accounted to the caller's Proc. The
+	// context passed to fn ends when that goroutine should stop. Nil uses a
+	// plain goroutine (library and tool callers without a Proc).
+	Spawn func(fn func(context.Context))
+}
+
+// Result is a rasterized page.
+type Result struct {
+	Image    *image.NRGBA
+	URL      string
+	Warnings []string
+}
+
+// Page is a loaded document: its DOM, the computed styles of every element,
+// decoded images/canvases, and optional live JavaScript runtime.
+type Page struct {
+	URL               string // after redirects
+	Doc               *dom.Node
+	Base              *url.URL
+	Styles            map[*dom.Node]*css.Style
+	Replaced          map[*dom.Node]image.Image
+	Title             string
+	Warnings          []string
+	Runtime           *js.Runtime
+	JSDOM             *js.DOM
+	Console           []ConsoleEntry
+	Network           []NetworkEntry
+	JSErrors          []error
+	ScriptsRun        int
+	PendingNav        string
+	PendingNavReplace bool
+	PendingPost       *FormSubmission
+	PendingReload     bool
+	URLDirty          bool
+	DevToolsRev       uint64
+
+	devtoolsMu          sync.Mutex
+	fetchMu             sync.Mutex
+	fetchCancels        map[int]context.CancelFunc
+	wsMu                sync.Mutex
+	wsConns             map[int]*ws.Conn
+	popupsMu            sync.Mutex
+	nextPopupID         int
+	popups              map[int]*PopupHandle
+	rtc                 *webrtc.Manager
+	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	media               MediaProvider
+	nextConsoleID       int
+	nextNetworkID       int
+	fonts               *skia.Fonts
+	sheets              []string
+	ruleSet             *css.RuleSet
+	sheetsDirty         bool
+	fetcher             *fetch.Fetcher
+	store               *settings.Store
+	origin              string
+	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
+	ctx                 context.Context
+	cookies             map[string]string
+	localStorage        map[string]string
+	sessionStorage      map[string]map[string]string
+	broadcast           *BroadcastBus
+	onWindowOpen        func(url, target, features string) *PopupHandle
+	openerPostMessage   func(dataJSON, targetOrigin string)
+	onWindowClose       func()
+	stylesDirty         bool
+	dirtyStyleNodes     []*dom.Node
+	boxDirty            bool
+	frameDirty          bool
+	svgCache            map[*dom.Node]string
+	lastBox             *layout.Box
+	lastWidth           float64
+	lastFocused         *dom.Node
+	viewportW           float64
+	viewportH           float64
+	scrollX             float64
+	scrollY             float64
+	skipExternalScripts bool
+	wallClock           bool
+	darkMode            bool
+	darkModeSet         bool
+	esmLoaded           map[string]bool
+	esmBase             string
+	importMap           map[string]string
+	parentPostMessage   func(dataJSON, targetOrigin string)
+	iframeDepth         int
+	spawn               spawnFunc
+	async               *asyncImages
+	scriptPrefetch      map[*dom.Node]*scriptFetch // during runDocumentScripts
+	pointer             pointerState               // native mouse position and hover target
+}
+
+// Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
+// returns a PNG-ready image.
+func Render(ctx context.Context, raw string, opt Options) (*Result, error) {
+	p, err := LoadWithOptions(ctx, raw, opt)
+	if err != nil {
+		return nil, err
+	}
+	defer p.Close()
+	width := opt.ViewportWidth
+	if width <= 0 {
+		width = DefaultViewport
+	}
+	return &Result{URL: p.URL, Warnings: p.Warnings, Image: paint.Paint(p.Layout(width), width)}, nil
+}
+
+// Layout lays the page out at the given viewport width.
+func (p *Page) Layout(width float64) *layout.Box {
+	return p.LayoutFocused(width, nil)
+}
+
+// LayoutFocused lays the page out with optional focused form element for caret/focus ring.
+func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
+	p.ApplyAsyncImages()
+	p.FlushCanvases()
+	if p.stylesDirty || p.Styles == nil {
+		p.RefreshStyles()
+	}
+	return layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+}
+
+// Load fetches raw and everything the page needs to be laid out: style
+// sheets, images, scripts, and WebAssembly canvases. f may be nil.
+func Load(ctx context.Context, raw string, f *fetch.Fetcher) (*Page, error) {
+	return LoadWithOptions(ctx, raw, Options{Fetcher: f})
+}
+
+const maxClientRedirects = 5
+
+// LoadWithOptions fetches raw and loads it with opt. If the loaded document
+// immediately initiates a client-side navigation during initial load/settle
+// (via location.replace/assign/href, location.reload, or an immediate
+// <meta http-equiv="refresh" content="0;url=...">), LoadWithOptions follows
+// it up to maxClientRedirects hops using the same Fetcher (preserving cookies)
+// and retains the prior hops' Network entries in chronological order.
+func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error) {
+	abs, err := NormalizeURL(raw)
+	if err != nil {
+		return nil, err
+	}
+	f := opt.Fetcher
+	if f == nil {
+		f = fetch.New()
+	}
+	opt.Fetcher = f
+	var priorNet []NetworkEntry
+	var navReferrer, navOrigin string
+	for hop := 0; ; hop++ {
+		hopOpt := opt
+		if hop > 0 {
+			hopOpt.ReferrerPolicy = ""
+		}
+		start := time.Now()
+		var res *fetch.Response
+		if navReferrer != "" {
+			res, err = f.Do(ctx, fetch.Request{
+				Method:          http.MethodGet,
+				URL:             abs,
+				Mode:            "navigate",
+				Dest:            "document",
+				Referrer:        navReferrer,
+				InitiatorOrigin: navOrigin,
+			})
+		} else {
+			res, err = f.Get(ctx, abs)
+		}
+		dur := time.Since(start)
+		var se *fetch.StatusError
+		if err != nil && !(errors.As(err, &se) && res != nil && len(res.Body) > 0) {
+			return nil, err // an HTTP error with a body shows the server's page, like a browser
+		}
+		docURL := abs
+		if res.URL != "" {
+			docURL = res.URL
+		}
+		if hopOpt.ReferrerPolicy == "" && res.Header != nil {
+			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
+		}
+		page, loadErr := LoadHTMLWithOptions(ctx, docURL, string(res.Body), hopOpt)
+		if page != nil {
+			status := res.StatusCode
+			if status == 0 {
+				status = 200
+			}
+			errMsg := ""
+			if err != nil {
+				errMsg = err.Error()
+			}
+			docEntry := NetworkEntry{
+				Kind:       "document",
+				Method:     "GET",
+				URL:        docURL,
+				Status:     status,
+				DurationMS: dur.Milliseconds(),
+				Bytes:      len(res.Body),
+				Error:      errMsg,
+				ResBody:    previewText(string(res.Body), 2048),
+				Referer:    navReferrer,
+			}
+			page.PrependNetwork(docEntry)
+		}
+		nextURL := ""
+		if page != nil && loadErr == nil && ctx.Err() == nil && hop < maxClientRedirects {
+			nextURL = page.initialClientRedirect()
+		}
+		if nextURL == "" {
+			if page != nil && len(priorNet) > 0 {
+				page.prependNetworkSlice(priorNet)
+			}
+			return page, loadErr
+		}
+		priorNet = append(priorNet, page.NetworkSnapshot()...)
+		navReferrer = page.URL
+		navOrigin = page.origin
+		page.Close()
+		abs = nextURL
+	}
+}
+
+// initialClientRedirect returns the resolved target URL if the document
+// triggered an immediate navigation during initial load (location.replace /
+// assign / href, location.reload, or <meta http-equiv="refresh" content="0;url=...">).
+func (p *Page) initialClientRedirect() string {
+	if p == nil {
+		return ""
+	}
+	if nav := strings.TrimSpace(p.PendingNav); nav != "" {
+		resolved, err := p.Resolve(nav)
+		if err != nil {
+			return ""
+		}
+		if u, err := url.Parse(resolved); err == nil && (u.Scheme == "http" || u.Scheme == "https" || (u.Scheme == "file" && p.Base != nil && p.Base.Scheme == "file")) {
+			return resolved
+		}
+		return ""
+	}
+	if p.PendingReload && p.URL != "" {
+		return p.URL
+	}
+	if p.Doc != nil {
+		if target := findImmediateMetaRefresh(p.Doc); target != "" {
+			resolved, err := p.Resolve(target)
+			if err == nil && resolved != p.URL {
+				if u, err := url.Parse(resolved); err == nil && (u.Scheme == "http" || u.Scheme == "https" || (u.Scheme == "file" && p.Base != nil && p.Base.Scheme == "file")) {
+					return resolved
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// findImmediateMetaRefresh parses <meta http-equiv="refresh" content="..."> per
+// HTML §4.2.5.3 and returns the target URL when the delay is 0 seconds.
+func findImmediateMetaRefresh(doc *dom.Node) string {
+	var found string
+	doc.Walk(func(n *dom.Node) {
+		if found != "" || n.Type != dom.TypeElement || n.Tag != "meta" {
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(n.Get("http-equiv")), "refresh") {
+			return
+		}
+		content := strings.TrimSpace(n.Get("content"))
+		if content == "" {
+			return
+		}
+		// Parse leading integer/float seconds.
+		i := 0
+		for i < len(content) && ((content[i] >= '0' && content[i] <= '9') || content[i] == '.') {
+			i++
+		}
+		if i == 0 {
+			return
+		}
+		sec, err := strconv.ParseFloat(content[:i], 64)
+		if err != nil || sec > 0 {
+			return
+		}
+		rest := strings.TrimSpace(content[i:])
+		if len(rest) == 0 {
+			return
+		}
+		if rest[0] == ';' || rest[0] == ',' {
+			rest = strings.TrimSpace(rest[1:])
+		}
+		if len(rest) >= 4 && strings.EqualFold(rest[:4], "url=") {
+			rest = strings.TrimSpace(rest[4:])
+		}
+		if len(rest) >= 2 && ((rest[0] == '"' && rest[len(rest)-1] == '"') || (rest[0] == '\'' && rest[len(rest)-1] == '\'')) {
+			rest = strings.TrimSpace(rest[1 : len(rest)-1])
+		}
+		if rest != "" {
+			found = rest
+		}
+	})
+	return found
+}
+
+// LoadHTML builds a Page from markup already in hand, as if it had been
+// fetched from pageURL (which resolves its links and subresources).
+func LoadHTML(ctx context.Context, pageURL, markup string, f *fetch.Fetcher) (*Page, error) {
+	return LoadHTMLWithOptions(ctx, pageURL, markup, Options{Fetcher: f})
+}
+
+// LoadHTMLWithOptions builds a Page from markup with opt.
+func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Options) (*Page, error) {
+	abs := pageURL
+	f := opt.Fetcher
+	if f == nil {
+		f = fetch.New()
+	}
+	u, err := url.Parse(abs)
+	if err != nil {
+		return nil, err
+	}
+	var doc *dom.Node
+	if opt.NoJS {
+		doc, err = dom.ParseNoScript(markup)
+	} else {
+		doc, err = dom.ParseString(markup)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("content: parse: %w", err)
+	}
+	base := u
+	if b := doc.First("base"); b != nil {
+		if href := strings.TrimSpace(b.Get("href")); href != "" {
+			if bu, err := url.Parse(href); err == nil {
+				base = u.ResolveReference(bu)
+			}
+		}
+	}
+
+	vw := opt.ViewportWidth
+	if vw <= 0 {
+		vw = DefaultViewport
+	}
+	vh := opt.ViewportHeight
+	if vh <= 0 {
+		vh = 600
+	}
+	origin := ""
+	if base != nil && (base.Scheme == "http" || base.Scheme == "https") && base.Host != "" {
+		origin = base.Scheme + "://" + base.Host
+	}
+	out := &Page{
+		URL:                 abs,
+		Doc:                 doc,
+		Base:                base,
+		Replaced:            map[*dom.Node]image.Image{},
+		fonts:               skia.NewFonts(),
+		fetcher:             f,
+		store:               opt.Store,
+		sessionStorage:      opt.SessionStorage,
+		broadcast:           opt.Broadcast,
+		onWindowOpen:        opt.OnWindowOpen,
+		openerPostMessage:   opt.OpenerPostMessage,
+		onWindowClose:       opt.OnWindowClose,
+		bindWebRTC:          opt.BindWebRTC,
+		media:               opt.Media,
+		origin:              origin,
+		respRefPolicy:       fetch.ParseReferrerPolicy(opt.ReferrerPolicy),
+		ctx:                 ctx,
+		viewportW:           vw,
+		viewportH:           vh,
+		skipExternalScripts: opt.SkipExternalScripts,
+		wallClock:           opt.WallClock,
+		darkMode:            opt.DarkMode,
+		darkModeSet:         opt.DarkMode,
+		parentPostMessage:   opt.ParentPostMessage,
+		iframeDepth:         opt.IframeDepth,
+		spawn:               spawner(opt.Spawn),
+	}
+	if t := doc.First("title"); t != nil {
+		out.Title = strings.Join(strings.Fields(t.TextContent()), " ")
+	}
+	type sheetItem struct {
+		node   *dom.Node
+		inline string
+		href   string
+		media  string
+	}
+	type imgItem struct {
+		node *dom.Node
+		src  string
+	}
+	var sheetItems []sheetItem
+	var imgItems []imgItem
+	var wasmNodes []*dom.Node
+	var staticIframes []*dom.Node
+	var preconnectHrefs []string
+	replaced := out.Replaced
+
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil || ctx.Err() != nil {
+			return
+		}
+		switch n.Tag {
+		case "style":
+			media := strings.TrimSpace(n.Get("media"))
+			if isNonScreenMedia(media) {
+				break
+			}
+			sheetItems = append(sheetItems, sheetItem{node: n, inline: n.TextContent(), media: media})
+		case "link":
+			rel := n.Get("rel")
+			href := strings.TrimSpace(n.Get("href"))
+			if href != "" && hasWord(rel, "stylesheet") {
+				media := strings.TrimSpace(n.Get("media"))
+				if isNonScreenMedia(media) {
+					break
+				}
+				sheetItems = append(sheetItems, sheetItem{node: n, href: href, media: media})
+			} else if href != "" && (hasWord(rel, "preconnect") || hasWord(rel, "dns-prefetch")) {
+				if resolved, err := out.Resolve(href); err == nil {
+					preconnectHrefs = append(preconnectHrefs, resolved)
+				}
+			}
+		case "img":
+			if src := n.Get("src"); src != "" {
+				imgItems = append(imgItems, imgItem{node: n, src: src})
+			}
+		case "iframe":
+			if strings.TrimSpace(n.Get("src")) != "" || n.Get("srcdoc") != "" {
+				staticIframes = append(staticIframes, n)
+			}
+		case "script":
+			if strings.EqualFold(n.Get("type"), "application/wasm") {
+				wasmNodes = append(wasmNodes, n)
+			}
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(doc)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(preconnectHrefs) > 0 {
+		f.Preconnect(ctx, preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
+	}
+
+	// Fetch external stylesheets in parallel (bounded pool, sheetTimeout
+	// each); the cascade keeps document order because results land by index.
+	sheetTexts := make([]string, len(sheetItems))
+	sheetWarns := make([]string, len(sheetItems))
+	var sheetJobs []int
+	for i, it := range sheetItems {
+		if it.href == "" {
+			sheetTexts[i] = it.inline
+		} else {
+			sheetJobs = append(sheetJobs, i)
+		}
+	}
+	// Deduplicate identical image src URLs so repeated images fetch & decode once.
+	imgBySrc := map[string]*imageJob{}
+	var imgJobs []*imageJob
+	for _, it := range imgItems {
+		j := imgBySrc[it.src]
+		if j == nil {
+			j = &imageJob{ref: it.src}
+			imgBySrc[it.src] = j
+			imgJobs = append(imgJobs, j)
+		}
+		j.nodes = append(j.nodes, it.node)
+	}
+
+	// Overlap external <script src> prefetching with stylesheet fetching so
+	// scripts do not wait behind a sequential stylesheet RTT waterfall.
+	hasJS := !opt.NoJS && hasExecutableScripts(doc)
+	if hasJS && !opt.SkipExternalScripts {
+		if endScriptPrefetch := out.prefetchExternalScripts(ctx); endScriptPrefetch != nil {
+			defer func() {
+				out.scriptPrefetch = nil
+				endScriptPrefetch()
+			}()
+		}
+	}
+
+	// Synchronous images download alongside the stylesheets; async ones
+	// start once the styles are known, together with background images.
+	var wg sync.WaitGroup
+	if !opt.AsyncImages && len(imgJobs) > 0 {
+		wg.Add(1)
+		out.spawn(func(context.Context) {
+			defer wg.Done()
+			runPool(ctx, out.spawn, assetWorkers, len(imgJobs), func(ctx context.Context, i int) {
+				img, err := fetchImage(ctx, base, imgJobs[i].ref, f)
+				if err != nil {
+					imgJobs[i].warn = err.Error()
+					return
+				}
+				imgJobs[i].img = img
+			})
+		})
+	}
+	runPool(ctx, out.spawn, assetWorkers, len(sheetJobs), func(ctx context.Context, k int) {
+		i := sheetJobs[k]
+		b, err := out.fetchSubresource(ctx, sheetItems[i].href, "style", sheetItems[i].node, "text/css,*/*;q=0.1", sheetTimeout)
+		if err != nil {
+			sheetWarns[i] = err.Error()
+			return
+		}
+		sheetTexts[i] = string(b)
+	})
+	wg.Wait()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var sheets []string
+	for i := range sheetItems {
+		if sheetWarns[i] != "" {
+			out.Warnings = append(out.Warnings, sheetWarns[i])
+		} else if sheetTexts[i] != "" {
+			txt := sheetTexts[i]
+			if mq := sheetItems[i].media; mq != "" && !strings.EqualFold(mq, "all") {
+				txt = "@media " + mq + " { " + txt + " }"
+			}
+			sheets = append(sheets, txt)
+		}
+	}
+	if !opt.AsyncImages {
+		for _, j := range imgJobs {
+			if j.warn != "" {
+				out.Warnings = append(out.Warnings, j.warn)
+			} else if j.img != nil {
+				for _, node := range j.nodes {
+					replaced[node] = j.img
+				}
+			}
+		}
+	}
+	for _, wn := range wasmNodes {
+		if err := runWasm(ctx, doc, wn, base, f, replaced); err != nil {
+			return nil, err
+		}
+	}
+
+	out.sheets = sheets
+	out.RefreshStyles()
+	if opt.AsyncImages {
+		// Images download while scripts run and after the page is shown.
+		out.startAsyncImages(ctx, append(imgJobs, out.backgroundImageJobs()...), opt.OnUpdate)
+	} else {
+		out.fetchImagesSync(ctx, out.backgroundImageJobs())
+	}
+
+	if hasJS || (!opt.NoJS && len(staticIframes) > 0) {
+		if opt.OnPreview != nil && ctx.Err() == nil {
+			pw := max(1, int(math.Ceil(vw)))
+			ph := max(1, int(math.Ceil(vh)))
+			preview := image.NewNRGBA(image.Rect(0, 0, pw, ph))
+			paint.PaintInto(preview, out.Layout(vw))
+			opt.OnPreview(preview, out.Title)
+		}
+		if err := out.runDocumentScripts(ctx, opt.Settle, staticIframes); err != nil {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err))
+		}
+		if t := doc.First("title"); t != nil {
+			out.Title = strings.Join(strings.Fields(t.TextContent()), " ")
+		}
+	}
+	return out, nil
+}
+
+// Resolve makes ref absolute against the page's base URL. An http(s) page
+// may not reach file: URLs.
+func (p *Page) Resolve(ref string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(ref))
+	if err != nil {
+		return "", err
+	}
+	abs := p.Base.ResolveReference(u)
+	if abs.Scheme == "file" && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
+		return "", fmt.Errorf("blocked file URL from %s", p.Base.Scheme)
+	}
+	return abs.String(), nil
+}
+
+func runWasm(ctx context.Context, doc, script *dom.Node, base *url.URL, f *fetch.Fetcher, replaced map[*dom.Node]image.Image) error {
+	src := strings.TrimSpace(script.Get("src"))
+	if src == "" {
+		return fmt.Errorf("wasm: script has no src")
+	}
+	b, err := readRef(ctx, base, src, f)
+	if err != nil {
+		return fmt.Errorf("wasm: %w", err)
+	}
+	id := script.Get("data-canvas")
+	var canvas *dom.Node
+	if id != "" {
+		canvas = doc.ByID(id)
+	}
+	if canvas == nil {
+		canvas = doc.First("canvas")
+	}
+	if canvas == nil {
+		return fmt.Errorf("wasm: no canvas for %s", src)
+	}
+	w, h := canvasPixels(canvas)
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	if err := wasm.Run(ctx, b, img); err != nil {
+		return err
+	}
+	replaced[canvas] = img
+	return nil
+}
+
+func canvasPixels(n *dom.Node) (int, int) {
+	w, h := 300, 150
+	if v, err := strconv.Atoi(strings.TrimSpace(n.Get("width"))); err == nil && v > 0 {
+		w = v
+	}
+	if v, err := strconv.Atoi(strings.TrimSpace(n.Get("height"))); err == nil && v > 0 {
+		h = v
+	}
+	return w, h
+}
+
+func readRef(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher) ([]byte, error) {
+	if strings.HasPrefix(ref, "data:") {
+		return decodeData(ref)
+	}
+	u, err := url.Parse(ref)
+	if err != nil {
+		return nil, err
+	}
+	abs := base.ResolveReference(u)
+	if abs.Scheme == "file" && (base.Scheme == "http" || base.Scheme == "https") {
+		return nil, fmt.Errorf("blocked file URL from %s", base.Scheme)
+	}
+	// base is the document or style sheet the reference came from: the
+	// referrer, as in Chromium.
+	res, err := f.GetFrom(ctx, abs.String(), base.String())
+	if err != nil {
+		if res != nil && len(res.Body) > 0 {
+			return nil, err
+		}
+		return nil, err
+	}
+	return res.Body, nil
+}
+
+// subresourceCORS returns the Fetch mode ("cors" or "no-cors") and whether
+// credentials should be omitted for a subresource element el.
+func subresourceCORS(el *dom.Node, sameOrigin bool) (mode string, omitCreds bool) {
+	if el != nil {
+		isModule := el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
+		_, hasCORS := el.Attr["crossorigin"]
+		if isModule || hasCORS {
+			if strings.EqualFold(strings.TrimSpace(el.Get("crossorigin")), "use-credentials") {
+				return "cors", false
+			}
+			return "cors", !sameOrigin
+		}
+	}
+	return "no-cors", false
+}
+
+// fetchSubresource fetches a page subresource (script, stylesheet, image) with
+// Chromium-matching Sec-Fetch-*, Accept, Origin (for CORS), and document
+// Referrer-Policy Referer headers.
+func (p *Page) fetchSubresource(ctx context.Context, ref, dest string, el *dom.Node, accept string, timeout time.Duration) ([]byte, error) {
+	if strings.HasPrefix(ref, "data:") {
+		return decodeData(ref)
+	}
+	if p == nil || p.fetcher == nil || p.Base == nil {
+		return nil, fmt.Errorf("subresource: missing page fetcher or base URL")
+	}
+	u, err := url.Parse(strings.TrimSpace(ref))
+	if err != nil {
+		return nil, err
+	}
+	abs := p.Base.ResolveReference(u)
+	if abs.Scheme == "file" && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
+		return nil, fmt.Errorf("blocked file URL from %s", p.Base.Scheme)
+	}
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	sameOrigin := fetch.SameOrigin(p.Base, abs)
+	mode, omitCreds := subresourceCORS(el, sameOrigin)
+	hdr := make(http.Header)
+	if accept != "" {
+		hdr.Set("Accept", accept)
+	}
+	if refHdr := p.referrerFor(abs); refHdr != "" {
+		hdr.Set("Referer", refHdr)
+	}
+	if mode == "cors" && !sameOrigin && p.origin != "" {
+		hdr.Set("Origin", p.origin)
+	}
+	res, err := p.fetcher.Do(ctx, fetch.Request{
+		Method:          http.MethodGet,
+		URL:             abs.String(),
+		Header:          hdr,
+		OmitCredentials: omitCreds,
+		InitiatorOrigin: p.origin,
+		Mode:            mode,
+		Dest:            dest,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res.Body, nil
+}
+
+func decodeData(s string) ([]byte, error) {
+	rest := strings.TrimPrefix(s, "data:")
+	comma := strings.Index(rest, ",")
+	if comma < 0 {
+		return nil, fmt.Errorf("bad data url")
+	}
+	meta, data := rest[:comma], rest[comma+1:]
+	if strings.Contains(strings.ToLower(meta), ";base64") {
+		return base64.StdEncoding.DecodeString(data)
+	}
+	un, err := url.PathUnescape(data)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(un), nil
+}
+
+func hasWord(s, word string) bool {
+	for _, p := range strings.Fields(s) {
+		if strings.EqualFold(p, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// isNonScreenMedia reports whether a stylesheet's media attribute exclusively
+// targets non-screen media (e.g. "print", "speech", "aural") so GoFar can skip
+// downloading and parsing it.
+func isNonScreenMedia(media string) bool {
+	media = strings.TrimSpace(media)
+	if media == "" {
+		return false
+	}
+	sawAny := false
+	for _, part := range strings.Split(media, ",") {
+		q := strings.ToLower(strings.TrimSpace(part))
+		if q == "" {
+			continue
+		}
+		sawAny = true
+		fields := strings.Fields(q)
+		if len(fields) == 0 {
+			return false
+		}
+		idx := 0
+		if fields[0] == "only" {
+			idx = 1
+		}
+		if idx >= len(fields) {
+			return false
+		}
+		switch fields[idx] {
+		case "print", "speech", "aural", "braille", "embossed", "tty":
+			// Non-screen media query; keep checking remaining comma-separated queries.
+		default:
+			// Matches screen/all, a media feature like (min-width: ...), or "not ...".
+			return false
+		}
+	}
+	return sawAny
+}
+
+// NormalizeURL accepts an absolute URL or a filesystem path.
+func NormalizeURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", fmt.Errorf("empty url")
+	}
+	if strings.Contains(raw, "://") {
+		return raw, nil
+	}
+	abs, err := filepath.Abs(raw)
+	if err != nil {
+		return "", err
+	}
+	if st, err := os.Stat(abs); err == nil && !st.IsDir() {
+		u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
+		return u.String(), nil
+	}
+	if !strings.ContainsAny(raw, "/\\") && strings.Contains(raw, ".") {
+		return "https://" + raw, nil
+	}
+	return "", fmt.Errorf("not a url or file: %s", raw)
+}

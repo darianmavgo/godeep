@@ -189,28 +189,43 @@ func (m *Manager) wallpaperPix() (pix []byte, stride int, ok bool) {
 	if name == "" || m.size.X < 2 || m.size.Y < 2 {
 		return nil, 0, false
 	}
-	if m.wallName == name && m.wallImg == m.th.WallpaperImage && m.wallSize == m.size &&
+	fit := m.th.WallpaperFit
+	if m.wallName == name && m.wallFit == fit && m.wallImg == m.th.WallpaperImage && m.wallSize == m.size &&
 		m.wallBG1 == m.th.Background && m.wallBG2 == m.th.Background2 && m.wallPix != nil {
 		return m.wallPix, m.wallStride, true
 	}
+	renderFit := func(img image.Image, defFit string) []byte {
+		f := fit
+		if f == "" {
+			f = defFit
+		}
+		switch f {
+		case "contain":
+			return ContainZoomBGRX(img, m.size.X, m.size.Y, m.th.Background, m.th.Background2, 1.0)
+		case "center":
+			return ContainZoomBGRX(img, m.size.X, m.size.Y, m.th.Background, m.th.Background2, isometricZoom)
+		default:
+			return CompositeBGRX(img, m.size.X, m.size.Y, m.th.Background, m.th.Background2)
+		}
+	}
 	if m.th.WallpaperImage != nil {
-		buf := CompositeBGRX(m.th.WallpaperImage, m.size.X, m.size.Y, m.th.Background, m.th.Background2)
+		buf := renderFit(m.th.WallpaperImage, "cover")
 		if buf == nil {
 			m.wallPix = nil
 			return nil, 0, false
 		}
-		m.wallName, m.wallImg, m.wallSize = name, m.th.WallpaperImage, m.size
+		m.wallName, m.wallFit, m.wallImg, m.wallSize = name, fit, m.th.WallpaperImage, m.size
 		m.wallBG1, m.wallBG2, m.wallPix, m.wallStride = m.th.Background, m.th.Background2, buf, m.size.X*4
 		return buf, m.wallStride, true
 	}
 	if isIsometricWallpaper(name) {
 		pic := isometricPicture()
-		buf := ContainZoomBGRX(pic, m.size.X, m.size.Y, m.th.Background, m.th.Background2, isometricZoom)
+		buf := renderFit(pic, "center")
 		if buf == nil {
 			m.wallPix = nil
 			return nil, 0, false
 		}
-		m.wallName, m.wallImg, m.wallSize = name, nil, m.size
+		m.wallName, m.wallFit, m.wallImg, m.wallSize = name, fit, nil, m.size
 		m.wallBG1, m.wallBG2, m.wallPix, m.wallStride = m.th.Background, m.th.Background2, buf, m.size.X*4
 		return buf, m.wallStride, true
 	}
@@ -218,6 +233,16 @@ func (m *Manager) wallpaperPix() (pix []byte, stride int, ok bool) {
 	if img == nil {
 		m.wallPix = nil
 		return nil, 0, false
+	}
+	if fit == "contain" || fit == "center" {
+		buf := renderFit(img, "cover")
+		if buf == nil {
+			m.wallPix = nil
+			return nil, 0, false
+		}
+		m.wallName, m.wallFit, m.wallImg, m.wallSize = name, fit, nil, m.size
+		m.wallBG1, m.wallBG2, m.wallPix, m.wallStride = m.th.Background, m.th.Background2, buf, m.size.X*4
+		return buf, m.wallStride, true
 	}
 	stride = m.size.X * 4
 	buf := make([]byte, stride*m.size.Y)
@@ -231,7 +256,7 @@ func (m *Manager) wallpaperPix() (pix []byte, stride int, ok bool) {
 			dp[4*x+3] = 0xff
 		}
 	}
-	m.wallName, m.wallImg, m.wallSize = name, nil, m.size
+	m.wallName, m.wallFit, m.wallImg, m.wallSize = name, fit, nil, m.size
 	m.wallBG1, m.wallBG2, m.wallPix, m.wallStride = m.th.Background, m.th.Background2, buf, stride
 	return buf, stride, true
 }

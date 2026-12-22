@@ -176,6 +176,9 @@ func Run(ctx context.Context, d *dev.Device, c Config) error {
 		for _, n := range h.nics {
 			n.stop()
 		}
+		for _, hs := range h.audio {
+			h.svc.dropHeadset(hs)
+		}
 		for _, k := range h.disks { // their names go to the next run's devices
 			h.names.release(k.name)
 		}
@@ -263,10 +266,11 @@ func (n *Names) release(name string) {
 type Service struct {
 	mu            sync.Mutex
 	lines         []string
+	headsets      []*headset
 	sources       []input.Source
 	keys, dropped int
 	kbds          []*input.Keyboard
-	layout        *input.Layout
+	tune          *input.Tuning
 }
 
 func (s *Service) Devices() []string {
@@ -279,14 +283,14 @@ func (s *Service) Devices() []string {
 	return out
 }
 
-// SetLayout implements input.LayoutSetter for every USB keyboard, and the
+// Tune implements input.Tuner for every USB keyboard, and the
 // ones plugged in later.
-func (s *Service) SetLayout(l *input.Layout) {
+func (s *Service) Tune(t *input.Tuning) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.layout = l
+	s.tune = t
 	for _, k := range s.kbds {
-		k.SetLayout(l)
+		k.Tune(t)
 	}
 }
 
@@ -422,6 +426,7 @@ type hc struct {
 	reads       chan *readReq // mass-storage reads, served by this goroutine
 	sends       chan *sendReq // USB Ethernet frames out
 	nics        []*NIC
+	audio       []*headset
 }
 
 func (h *hc) alloc(size, align int) (*dma.Buffer, error) {
@@ -639,6 +644,9 @@ func (h *hc) poll(ctx context.Context, now time.Time) error {
 		case trbPortEv:
 			rescan = true
 		case trbTransferEv:
+			for _, hs := range h.audio {
+				hs.event(e, now)
+			}
 			for _, ep := range h.eps {
 				if ep.slot == e.slot() && ep.dci == e.ep() && ep.pending {
 					ep.pending = false
@@ -661,6 +669,7 @@ func (h *hc) poll(ctx context.Context, now time.Time) error {
 	if rescan {
 		h.scanPorts(ctx)
 	}
+	h.pumpAudio(ctx, now)
 	for _, hb := range h.hubs {
 		if hb.changed {
 			hb.changed = false
@@ -812,6 +821,7 @@ func (h *hc) enumerate(ctx context.Context, port int, route uint32, where string
 	}
 
 	var kinds []string
+	var heardAudio bool
 	for _, it := range cfg.Interfaces {
 		if it.Alt != 0 {
 			continue
@@ -834,6 +844,18 @@ func (h *hc) enumerate(ctx context.Context, port int, route uint32, where string
 				return d, fmt.Errorf("ethernet (NCM): %w", err)
 			}
 			kinds = append(kinds, "ethernet")
+			continue
+		case it.Class == usb.ClassAudio && it.Subclass == usb.SubclassAudioStream && it.Alt == 0 && !heardAudio:
+			heardAudio = true
+			if p, ok := usb.FindPlayback(cfg); ok {
+				mic, _ := usb.FindCapture(cfg)
+				name, err := h.newHeadset(ctx, d, p, mic)
+				if err != nil {
+					kinds = append(kinds, fmt.Sprintf("audio (%v)", err))
+				} else {
+					kinds = append(kinds, "audio "+name)
+				}
+			}
 			continue
 		case it.Class == usb.ClassMassStorage && it.Subclass == 6:
 			// UAS when the device has it and the link needs no streams
@@ -937,6 +959,7 @@ func (h *hc) control(ctx context.Context, d *device, s usb.Setup, buf *dma.Buffe
 			return nil, err
 		}
 		if c := e.code(); c != ccSuccess && c != ccShort {
+			h.restartEP0(ctx, d)
 			return nil, fmt.Errorf("transfer failed with code %d", c)
 		}
 		if e.param == dataTRB {
@@ -952,6 +975,7 @@ func (h *hc) control(ctx context.Context, d *device, s usb.Setup, buf *dma.Buffe
 		return nil, err
 	}
 	if c := e.code(); c != ccSuccess {
+		h.restartEP0(ctx, d)
 		return nil, fmt.Errorf("status stage failed with code %d", c)
 	}
 	if buf == nil {
@@ -960,11 +984,25 @@ func (h *hc) control(ctx context.Context, d *device, s usb.Setup, buf *dma.Buffe
 	return buf.Bytes[:max(0, n)], nil
 }
 
+// restartEP0 gets the control endpoint going after a failed transfer (a
+// device refuses a request with a stall, which halts the controller's side
+// until it is reset): the failed TRBs are dropped. The device clears its own
+// halt at the next SETUP.
+func (h *hc) restartEP0(ctx context.Context, d *device) {
+	if _, err := h.command(ctx, 0, 0, trbResetEP<<10|1<<16|uint32(d.slot)<<24); err != nil {
+		return // not halted
+	}
+	h.command(ctx, d.ep0.buf.Bus+uint64(d.ep0.enq*16)|uint64(d.ep0.pcs), 0, trbSetDequeue<<10|1<<16|uint32(d.slot)<<24)
+}
+
 // Endpoint types in an endpoint context.
 const (
+	epIsochOut    = 1
 	epBulkOut     = 2
+	epIsochIn     = 5
 	epBulkIn      = 6
 	epInterruptIn = 7
+	trbIsoch      = 5
 	slotHub       = 1 << 26
 )
 
@@ -986,7 +1024,7 @@ func supported(c usb.Config) bool {
 	for _, it := range c.Interfaces {
 		switch {
 		case it.Class == usb.ClassHub, it.Class == usb.ClassComm && (it.Subclass == usb.SubclassECM || it.Subclass == usb.SubclassNCM),
-			it.Class == usb.ClassMassStorage, it.Class == usb.ClassHID:
+			it.Class == usb.ClassMassStorage, it.Class == usb.ClassHID, it.Class == usb.ClassAudio:
 			return true
 		}
 	}
@@ -1017,13 +1055,18 @@ func (h *hc) configureEP(ctx context.Context, d *device, e usb.Endpoint, typ int
 	put32(in, h.inCtx(0)+4, binary.LittleEndian.Uint32(in[h.inCtx(0)+4:])|slotExtra[1])
 	put32(in, h.inCtx(0)+8, binary.LittleEndian.Uint32(in[h.inCtx(0)+8:])|slotExtra[2])
 	c := h.inCtx(dci)
-	if typ == epInterruptIn {
+	isoch := typ == epIsochOut || typ == epIsochIn
+	if typ == epInterruptIn || isoch {
 		put32(in, c, uint32(interval(d.speed, e.Interval))<<16)
 	}
-	put32(in, c+4, 3<<1|uint32(typ)<<3|uint32(e.MaxPacket)<<16) // CErr 3
+	cerr := uint32(3)
+	if isoch {
+		cerr = 0 // isochronous transfers are not retried
+	}
+	put32(in, c+4, cerr<<1|uint32(typ)<<3|uint32(e.MaxPacket)<<16)
 	binary.LittleEndian.PutUint64(in[c+8:], r.buf.Bus|1)
 	avg := uint32(e.MaxPacket)
-	if typ != epInterruptIn {
+	if typ == epBulkOut || typ == epBulkIn {
 		avg = 3072 // bulk: the spec's suggested average TRB length
 	}
 	put32(in, c+16, uint32(e.MaxPacket)<<16|avg) // max ESIT payload, average TRB length
@@ -1129,8 +1172,8 @@ func (h *hc) addKeyboard(d *device, k *input.Keyboard) {
 	h.kbds = append(h.kbds, k)
 	d.kbds = append(d.kbds, k)
 	h.svc.mu.Lock()
-	if h.svc.layout != nil {
-		k.SetLayout(h.svc.layout)
+	if h.svc.tune != nil {
+		k.Tune(h.svc.tune)
 	}
 	h.svc.kbds = append(h.svc.kbds, k)
 	h.svc.mu.Unlock()
@@ -1231,6 +1274,15 @@ func (h *hc) detach(ctx context.Context, d *device) {
 		}
 	}
 	h.disks = disks
+	audio := h.audio[:0]
+	for _, hs := range h.audio {
+		if hs.dev == d {
+			h.svc.dropHeadset(hs)
+		} else {
+			audio = append(audio, hs)
+		}
+	}
+	h.audio = audio
 	for _, name := range d.names {
 		if h.remove != nil {
 			h.remove(name)

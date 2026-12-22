@@ -247,6 +247,10 @@ func FromFDT(dev *fdt.Node) ([]Domain, error) {
 	return out, nil
 }
 
+// Address is the register of a power domain node, as a "resets" property
+// names it.
+func Address(d *fdt.Node) (uint64, error) { return regAddr(d) }
+
 func regAddr(d *fdt.Node) (uint64, error) {
 	if !d.Compatible("apple,pmgr-pwrstate") {
 		return 0, fmt.Errorf("pmgr: %s is not an apple,pmgr-pwrstate node", d.Path)

@@ -122,7 +122,8 @@ func TestWaitIdle(t *testing.T) {
 func TestMediaKind(t *testing.T) {
 	for name, want := range map[string]string{
 		"a.wav": "audio", "b.MP3": "audio", "c.gif": "gif", "d.PNG": "image",
-		"e.mp4": "video", "f.txt": "",
+		"e.mp4": "video", "f.txt": "", "g.webm": "video", "h.MKV": "video",
+		"i.mov": "video", "j.m4a": "audio",
 	} {
 		if got := mediaKind(name); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
@@ -180,8 +181,23 @@ func TestTrayMenus(t *testing.T) {
 	if trayAction(wm.PillVolume, "Louder") != "vol-up" || trayAction(wm.PillVolume, "Volume\t40%") != "" {
 		t.Fatal("volume actions")
 	}
-	if trayAction(wm.PillWiFi, "Leave") != "wifi-leave" || trayAction(wm.PillBattery, "Leave") != "" {
-		t.Fatal("leave")
+	s.Outputs = []string{"Speakers", "Jabra Evolve2 65"}
+	s.Output = "Speakers"
+	var sawSpeaker, sawJabra bool
+	for _, line := range volumeLines(s) {
+		if line == "Output\t▸ Speakers" {
+			sawSpeaker = true
+		}
+		if line == "Output\tJabra Evolve2 65" {
+			sawJabra = true
+		}
+	}
+	if !sawSpeaker || !sawJabra {
+		t.Fatalf("volume menu %v", volumeLines(s))
+	}
+	if trayAction(wm.PillVolume, "Output\tJabra Evolve2 65") != "output:Jabra Evolve2 65" ||
+		trayAction(wm.PillVolume, "Output\t▸ Speakers") != "output:Speakers" {
+		t.Fatal("output actions")
 	}
 	if trayAction(wm.PillMedia, "Pause") != "media-toggle" {
 		t.Fatal("pause")
@@ -200,8 +216,32 @@ func TestTrayMenus(t *testing.T) {
 		t.Fatalf("today not marked: %v", cal)
 	}
 	// 1 December 2026 is a Tuesday. Monday is a blank cell, then today.
-	dec := monthCalendar(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	dec := monthCalendar(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), false)
 	if !strings.HasPrefix(dec[2], "    [ 1]") {
 		t.Fatalf("1 Dec row %q", dec[2])
+	}
+	dec = monthCalendar(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), true)
+	if !strings.HasPrefix(dec[1], "Su") || !strings.HasPrefix(dec[2], "        [ 1]") {
+		t.Fatalf("Sunday first %q", dec[1:3])
+	}
+}
+
+func TestDeckVolKeysUnmute(t *testing.T) {
+	d := newDeck()
+	d.Do("mute")
+	if !d.muted {
+		t.Fatal("expected muted after mute")
+	}
+	d.Do("volup")
+	if d.muted {
+		t.Fatal("volup should unmute when volume > 0")
+	}
+	if label := volumeLabel(d.snap()); label == "Muted" {
+		t.Fatalf("volumeLabel after volup = %q, want non-Muted", label)
+	}
+	d.Do("mute")
+	d.Do("voldown")
+	if d.muted && d.volume > 0 {
+		t.Fatalf("voldown should unmute when volume > 0 (vol=%d)", d.volume)
 	}
 }

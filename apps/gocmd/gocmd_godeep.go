@@ -139,6 +139,34 @@ func goMain(ctx context.Context, p *proc.Proc) (err error) {
 		panic(r)
 	}()
 
+	// Apply caller environment variables (e.g. GOOS=linux GOARCH=arm64 go build)
+	// for the duration of this command, restoring prior values on return.
+	type savedEnv struct {
+		key string
+		val string
+		had bool
+	}
+	var restoreEnv []savedEnv
+	for _, kv := range p.Env {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			continue
+		}
+		prev, had := os.LookupEnv(k)
+		restoreEnv = append(restoreEnv, savedEnv{key: k, val: prev, had: had})
+		_ = os.Setenv(k, v)
+	}
+	defer func() {
+		for i := len(restoreEnv) - 1; i >= 0; i-- {
+			s := restoreEnv[i]
+			if s.had {
+				_ = os.Setenv(s.key, s.val)
+			} else {
+				_ = os.Unsetenv(s.key)
+			}
+		}
+	}()
+
 	// The caller's volumes, under /mnt for as long as this command runs:
 	// sources, GOCACHE and -o can be on a disk (GODEEPDATA:/bin/hello is
 	// /mnt/GODEEPDATA/bin/hello).
@@ -146,7 +174,16 @@ func goMain(ctx context.Context, p *proc.Proc) (err error) {
 	if ns, ok := vfs.FromContext(ctx); ok {
 		mounted, undo := mountVolumes(ctx, ns)
 		defer undo()
-		args = volumeArgs(args, func(vol string) bool { return mounted[vol] })
+		isMounted := func(vol string) bool { return mounted[vol] }
+		args = volumeArgs(args, isMounted)
+		if p.Dir != "" && p.Dir != "/" {
+			dir := volumePath(p.Dir, isMounted)
+			if prevDir, err := os.Getwd(); err == nil {
+				if os.Chdir(dir) == nil {
+					defer os.Chdir(prevDir)
+				}
+			}
+		}
 		// make toolchain-sync's GOROOT on GODEEPDATA: the whole standard
 		// library, for this command (GOROOT set by the caller wins).
 		if mounted["GODEEPDATA"] && os.Getenv("GOROOT") == "" {

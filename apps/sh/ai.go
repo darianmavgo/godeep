@@ -30,26 +30,38 @@ func init() {
 	for _, p := range ai.AllProviders() {
 		builtins[string(p)] = builtin{aiUsage(p), aiAgentCmd(p)}
 	}
-	builtins["gemini"] = builtin{"gemini ...: the same as antigravity", aiAgentCmd(ai.ProviderAntigravity)}
+	builtins["agy"] = builtin{aiUsageNamed("agy", ai.ProviderAntigravity), aiAgentCmd(ai.ProviderAntigravity)}
+	builtins["gemini"] = builtin{"gemini ...: the same as agy / antigravity", aiAgentCmd(ai.ProviderAntigravity)}
 	builtins["ai"] = builtin{
-		"ai [status | sync | default PROVIDER | approve on|off | sessions [rm ID]]: the AI agents (claude, grok, antigravity) and their credentials",
+		"ai [status | sync | default PROVIDER | approve on|off | sessions [rm ID]]: the AI agents (claude, grok, agy/antigravity) and their credentials",
 		aiCmd,
 	}
 }
 
 func aiUsage(p ai.Provider) string {
-	return fmt.Sprintf("%s [-m MODEL] [-p] [-y] [-c | -r ID] [PROMPT]: chat with %s (no prompt: interactive; -p: answer once; -y: run tools without asking; -c: continue the last chat). %s auth [import | key | model | base | clear]",
-		p, ai.DisplayName(p), p)
+	return aiUsageNamed(string(p), p)
+}
+
+func aiUsageNamed(cmd string, p ai.Provider) string {
+	authHelp := "auth [import | key | model | base | clear]"
+	if p == ai.ProviderAntigravity {
+		authHelp = "auth [import | key | login | client | project | peer | fetch | refresh | model | base | clear]"
+	}
+	return fmt.Sprintf("%s [-m MODEL] [--peer HOST] [-p | -i] [-y | --mode auto] [-c | -r ID] [PROMPT]: chat with %s (no prompt: interactive; -p: answer once; -i: prompt then stay interactive; --peer HOST: use host CLI over GoOutside with no local key; -y: run tools without asking; -c: continue the last chat). %s %s | models | sessions",
+		cmd, ai.DisplayName(p), cmd, authHelp)
 }
 
 // aiOpts are an agent command's flags.
 type aiOpts struct {
-	model    string
-	print    bool
-	yes      bool
-	noTools  bool
-	resume   string // session ID, or "last"
-	maxTurns int
+	model       string
+	peer        string
+	mode        string
+	print       bool
+	interactive bool
+	yes         bool
+	noTools     bool
+	resume      string // session ID, or "last"
+	maxTurns    int
 }
 
 func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) error {
@@ -59,6 +71,9 @@ func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) 
 		}
 		if len(args) > 0 && args[0] == "sessions" {
 			return aiSessionsCmd(ctx, env, p, args[1:])
+		}
+		if len(args) > 0 && args[0] == "models" {
+			return aiModelsCmd(ctx, env, p)
 		}
 		o := aiOpts{maxTurns: aiConfigInt(ctx, env, "max_turns", 25), yes: aiConfigBool(ctx, env, "auto_approve")}
 		var words []string
@@ -73,17 +88,36 @@ func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) 
 			}
 			var err error
 			switch a {
-			case "-p", "--print":
+			case "-p", "--print", "--prompt":
 				o.print = true
+			case "-i", "--prompt-interactive":
+				o.interactive = true
 			case "-y", "--yes", "--dangerously-skip-permissions":
 				o.yes = true
+			case "--mode":
+				var mode string
+				mode, err = next()
+				if err == nil {
+					m := strings.ToLower(strings.TrimSpace(mode))
+					switch m {
+					case "auto":
+						o.yes = true
+						o.mode = m
+					case "accept-edits", "plan":
+						o.mode = m
+					default:
+						err = fmt.Errorf("%s: unknown --mode %q (want auto, accept-edits, or plan)", p, mode)
+					}
+				}
+			case "--peer", "-a":
+				o.peer, err = next()
 			case "--no-tools":
 				o.noTools = true
 			case "-c", "--continue":
 				o.resume = "last"
 			case "-m", "--model":
 				o.model, err = next()
-			case "-r", "--resume":
+			case "-r", "--resume", "--conversation":
 				o.resume, err = next()
 			case "-h", "--help":
 				fmt.Fprintln(env.out(), aiUsage(p))
@@ -107,6 +141,17 @@ func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) 
 		if err != nil {
 			return err
 		}
+		if o.interactive {
+			if text != "" {
+				if err := aiTurn(ctx, env, pr, sess, &o, text); err != nil {
+					return err
+				}
+			}
+			if env.TTY == nil {
+				return nil
+			}
+			return aiREPL(ctx, env, pr, sess, &o)
+		}
 		if text != "" || o.print {
 			if text == "" {
 				return fmt.Errorf("usage: %s -p PROMPT", p)
@@ -118,6 +163,36 @@ func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) 
 		}
 		return aiREPL(ctx, env, pr, sess, &o)
 	}
+}
+
+func aiModelsCmd(ctx context.Context, env Env, p ai.Provider) error {
+	cur := aiResolveModel(ctx, env, p, "")
+	if p != ai.ProviderAntigravity {
+		fmt.Fprintf(env.out(), "%s: current model %s\n", p, cur)
+		return nil
+	}
+	cred, _, err := aiLoadCredential(ctx, env, p)
+	if err != nil {
+		fmt.Fprintf(env.out(), "agy: current model %s (%v)\n", cur, err)
+		return nil
+	}
+	cl, cleanup, err := aiHTTPClient(ctx, env)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	models, err := ai.ListGeminiModels(ctx, cl, aiResolveBaseURL(ctx, env, p), cred)
+	if err != nil {
+		return err
+	}
+	for _, m := range models {
+		mark := "  "
+		if m == cur {
+			mark = "* "
+		}
+		fmt.Fprintln(env.out(), mark+m)
+	}
+	return nil
 }
 
 // aiOpenSession resumes a stored conversation or starts a new one.
@@ -180,11 +255,28 @@ func aiPaint(env Env, color, s string) string {
 func aiREPL(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *aiOpts) error {
 	out := env.out()
 	p := sess.Provider
-	_, src, credErr := aiLoadCredential(ctx, env, p)
+	peer := ""
+	if o.peer != "" {
+		peer = o.peer
+	}
+	var src string
+	var credErr error
+	if peer != "" {
+		src = "GoOutside peer " + peer
+	} else {
+		_, src, credErr = aiLoadCredential(ctx, env, p)
+		if credErr != nil && p == ai.ProviderAntigravity {
+			if fallbackPeer := antigravityResolvePeer(ctx, env, ""); fallbackPeer != "" {
+				peer = fallbackPeer
+				src = "GoOutside peer " + fallbackPeer
+				credErr = nil
+			}
+		}
+	}
 	fmt.Fprintf(out, "%s %s\n", aiPaint(env, aiBold+aiMag, "✻ "+ai.DisplayName(p)), aiPaint(env, aiDim, "on godeep · "+sess.Model))
 	if credErr != nil {
-		// No chat without credentials: leave at once, back to the shell,
-		// rather than open a prompt whose every turn would fail.
+		// No chat without credentials or a peer: leave at once, back to the
+		// shell, rather than open a prompt whose every turn would fail.
 		fmt.Fprintln(out, aiPaint(env, aiRed, credErr.Error()))
 		return statusErr(1)
 	}
@@ -304,8 +396,16 @@ func aiSlash(ctx context.Context, env Env, sess *ai.Session, o *aiOpts, line str
 func aiTurn(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *aiOpts, text string) error {
 	out := env.out()
 	p := sess.Provider
+	if o.peer != "" {
+		return aiPeerTurn(ctx, env, sess, o, o.peer, text)
+	}
 	cred, _, err := aiLoadCredential(ctx, env, p)
 	if err != nil {
+		if p == ai.ProviderAntigravity {
+			if peer := antigravityResolvePeer(ctx, env, ""); peer != "" {
+				return aiPeerTurn(ctx, env, sess, o, peer, text)
+			}
+		}
 		return err
 	}
 	cl, cleanup, err := aiHTTPClient(ctx, env)
@@ -340,11 +440,19 @@ func aiTurn(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *ai
 				wrote = true
 			}
 		})
-		if err != nil && !wrote && p == ai.ProviderClaude && cred.Kind == "oauth" {
+		if err != nil && !wrote {
 			var apiErr *ai.APIError
-			fallback := ai.DefaultOAuthModel(p)
-			if errors.As(err, &apiErr) && apiErr.StatusCode == 429 && fallback != "" && req.Model != fallback {
-				fmt.Fprintln(out, aiPaint(env, aiYel, fmt.Sprintf("claude: %s rejected under OAuth (HTTP 429); switching to %s", req.Model, fallback)))
+			fallback := ""
+			reason := ""
+			if p == ai.ProviderClaude && cred.Kind == "oauth" && errors.As(err, &apiErr) && apiErr.StatusCode == 429 {
+				fallback = ai.DefaultFallbackModel(p)
+				reason = fmt.Sprintf("claude: %s rejected under OAuth (HTTP 429); switching to %s", req.Model, fallback)
+			} else if p == ai.ProviderAntigravity && errors.As(err, &apiErr) && (apiErr.StatusCode == 429 || apiErr.StatusCode == 404 || apiErr.StatusCode == 503) {
+				fallback = ai.DefaultFallbackModel(p)
+				reason = fmt.Sprintf("agy: %s unavailable (HTTP %d); switching to %s", req.Model, apiErr.StatusCode, fallback)
+			}
+			if fallback != "" && req.Model != fallback {
+				fmt.Fprintln(out, aiPaint(env, aiYel, reason))
 				sess.Model = fallback
 				req.Model = fallback
 				resp, err = client.Stream(ctx, req, cred, func(ev ai.Event) {
@@ -363,6 +471,14 @@ func aiTurn(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *ai
 			var apiErr *ai.APIError
 			if p == ai.ProviderClaude && cred.Kind == "oauth" && errors.As(err, &apiErr) && apiErr.StatusCode == 429 {
 				return fmt.Errorf("%w (OAuth rate limit or model restriction; try /model %s or store an API key with: secrets set ANTHROPIC_API_KEY)", err, ai.DefaultOAuthModel(p))
+			}
+			if p == ai.ProviderAntigravity && errors.As(err, &apiErr) {
+				switch apiErr.StatusCode {
+				case 401, 403:
+					return fmt.Errorf("%w (store a Gemini API key with: secrets set GEMINI_API_KEY, or agy auth key KEY)", err)
+				case 429:
+					return fmt.Errorf("%w (rate limit; try -m gemini-2.5-flash or /model gemini-2.5-flash)", err)
+				}
 			}
 			return err
 		}
@@ -396,19 +512,6 @@ func aiTurn(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *ai
 		sess.Messages = append(sess.Messages, ai.Message{Role: ai.RoleTool, ToolResults: results})
 	}
 	return fmt.Errorf("%s: stopped after %d tool rounds (ai.config max_turns)", p, maxTurns)
-}
-
-// aiHotkeyArg is which provider Super+A opens: Claude, Shift for Grok,
-// Alt for Antigravity. The index matches ai.AllProviders.
-func aiHotkeyArg(alt, shift bool) int {
-	switch {
-	case alt:
-		return 2
-	case shift:
-		return 1
-	default:
-		return 0
-	}
 }
 
 // aiApprove asks before a tool that writes or runs something. Without a

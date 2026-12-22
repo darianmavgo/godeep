@@ -23,17 +23,17 @@ func AllProviders() []Provider {
 	return []Provider{ProviderClaude, ProviderGrok, ProviderAntigravity}
 }
 
-// ParseProvider normalizes a provider name or alias ("gemini" -> "antigravity").
+// ParseProvider normalizes a provider name or alias ("agy", "gemini" -> "antigravity").
 func ParseProvider(name string) (Provider, error) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "claude", "anthropic":
 		return ProviderClaude, nil
 	case "grok", "xai":
 		return ProviderGrok, nil
-	case "antigravity", "gemini", "google":
+	case "antigravity", "agy", "gemini", "google":
 		return ProviderAntigravity, nil
 	default:
-		return "", fmt.Errorf("unknown provider %q (want claude, grok, or antigravity)", name)
+		return "", fmt.Errorf("unknown provider %q (want claude, grok, or antigravity/agy)", name)
 	}
 }
 
@@ -59,7 +59,7 @@ func DefaultModel(p Provider) string {
 	case ProviderGrok:
 		return "grok-4"
 	case ProviderAntigravity:
-		return "gemini-2.5-pro"
+		return "gemini-flash-lite-latest"
 	default:
 		return ""
 	}
@@ -73,6 +73,19 @@ func DefaultOAuthModel(p Provider) string {
 		return "claude-haiku-4-5-20251001"
 	}
 	return DefaultModel(p)
+}
+
+// DefaultFallbackModel returns a lighter model to retry once on HTTP 429
+// rate-limit errors when no output has been streamed yet.
+func DefaultFallbackModel(p Provider) string {
+	switch p {
+	case ProviderClaude:
+		return DefaultOAuthModel(p)
+	case ProviderAntigravity:
+		return "gemini-3.8-flash"
+	default:
+		return ""
+	}
 }
 
 // APIError is an HTTP error returned by a model provider API.
@@ -120,9 +133,10 @@ const (
 
 // ToolCall is a model-requested invocation of a declared tool.
 type ToolCall struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments"`
+	ID               string          `json:"id"`
+	Name             string          `json:"name"`
+	Arguments        json.RawMessage `json:"arguments"`
+	ThoughtSignature string          `json:"thought_signature,omitempty"`
 }
 
 // ToolResult is the output returned to the model for one ToolCall.
@@ -197,9 +211,10 @@ type Response struct {
 // Credential holds an API key or OAuth bearer token plus any extra secrets
 // that must always be redacted from returned errors.
 type Credential struct {
-	Kind    string   // "oauth" or "api_key"
-	Token   string
-	Secrets []string
+	Kind         string   // "oauth" or "api_key"
+	Token        string
+	QuotaProject string   // optional GCP quota project sent as x-goog-user-project
+	Secrets      []string
 }
 
 // Session is a persistent multi-turn conversation stored in godeep.db.

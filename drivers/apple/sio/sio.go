@@ -19,8 +19,7 @@
 //  6. a 4 KB shared buffer: MsgSetup param 1 = its bus address >> 12,
 //     param 2 = its size.
 //
-// DMA transfers (Linux's configure/issue/report with descriptors in the
-// shared buffer) are not implemented: nothing in godeep uses SIO yet.
+// Playback to a peripheral (the displays' sound) is in stream.go.
 package sio
 
 import (
@@ -37,6 +36,7 @@ import (
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
 	"godeep/kernel/mmio"
+	"godeep/kernel/proc"
 	"godeep/kernel/rtkit"
 )
 
@@ -118,12 +118,19 @@ type Config struct {
 
 // SIO is the published Smart I/O service.
 type SIO struct {
-	mu    sync.Mutex // one call at a time
-	send  func(context.Context, uint64) error
-	recv  <-chan uint64
-	tag   uint8
-	alloc *dma.Allocator
-	shmem *dma.Buffer
+	mu   sync.Mutex // one call at a time
+	send func(context.Context, uint64) error
+	recv <-chan uint64 // read by serve only
+	acks chan Msg
+	gone chan struct{} // closed when serve ends
+
+	streamMu sync.Mutex
+	streams  map[uint8]*Stream // by channel
+	slots    [descSlots]bool   // descriptors in use
+	cfgMu    sync.Mutex        // the configuration area of the shared buffer
+	tag      uint8
+	alloc    *dma.Allocator
+	shmem    *dma.Buffer
 
 	rtInfo   func() rtkit.Info
 	darts    []mmio.Regs
@@ -210,27 +217,18 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		if err != nil {
 			return fmt.Errorf("sio: firmware: %w (%s)%s", err, mb.Diag(), dartFaults(darts))
 		}
-		s, err := Start(bctx, rk, alloc, c.Params)
+		s, err := Start(bctx, d.Proc, rk, alloc, c.Params)
 		if err != nil {
 			return fmt.Errorf("%w (%s)%s", err, mb.Diag(), dartFaults(darts))
 		}
 		defer s.shmem.Free()
 		s.darts = darts
 		d.Ready(s)
-		for { // nothing calls SIO after bring-up: count what it sends
-			select {
-			case <-ctx.Done():
-				return nil
-			case v, ok := <-s.recv:
-				if !ok {
-					return errors.New("sio: endpoint closed")
-				}
-				if Unpack(v).Type == MsgReport {
-					s.reports.Add(1)
-				} else {
-					s.warn(v)
-				}
-			}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-s.gone:
+			return errors.New("sio: endpoint closed")
 		}
 	}}
 }
@@ -247,12 +245,14 @@ func dartFaults(darts []mmio.Regs) string {
 
 // Start opens endpoint 0x20 on booted firmware and runs SIO's own
 // bring-up: MsgStart, the firmware parameters, the shared buffer.
-func Start(ctx context.Context, rk *rtkit.RTKit, alloc *dma.Allocator, params []Param) (*SIO, error) {
+func Start(ctx context.Context, p *proc.Proc, rk *rtkit.RTKit, alloc *dma.Allocator, params []Param) (*SIO, error) {
 	recv, send, err := rk.Endpoint(ctx, Endpoint)
 	if err != nil {
 		return nil, err
 	}
-	s := &SIO{send: send, recv: recv, alloc: alloc, rtInfo: rk.Info}
+	s := &SIO{send: send, recv: recv, alloc: alloc, rtInfo: rk.Info,
+		acks: make(chan Msg, ntags), gone: make(chan struct{}), streams: map[uint8]*Stream{}}
+	p.Go(s.serve)
 	r, err := s.call(ctx, Msg{Type: MsgStart})
 	if err != nil {
 		return nil, fmt.Errorf("sio: start: %w", err)
@@ -277,9 +277,42 @@ func Start(ctx context.Context, rk *rtkit.RTKit, alloc *dma.Allocator, params []
 	return s, nil
 }
 
+// serve reads what the firmware sends: answers go to the call that waits,
+// reports to their channel's stream.
+func (s *SIO) serve(ctx context.Context) {
+	defer close(s.gone)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case v, ok := <-s.recv:
+			if !ok {
+				return
+			}
+			switch m := Unpack(v); m.Type {
+			case MsgReport:
+				s.reports.Add(1)
+				s.streamMu.Lock()
+				st := s.streams[m.EP]
+				s.streamMu.Unlock()
+				if st != nil {
+					st.report(m.Data)
+				}
+			case MsgAck, MsgNack, MsgStarted:
+				select {
+				case s.acks <- m:
+				default:
+					s.warn(v)
+				}
+			default:
+				s.warn(v)
+			}
+		}
+	}
+}
+
 // call sends m with the next tag and waits for its ACK (or, for
-// MsgStart, MsgStarted). A NACK is an error. Reports and unknown messages
-// that arrive meanwhile are counted.
+// MsgStart, MsgStarted). A NACK is an error.
 func (s *SIO) call(ctx context.Context, m Msg) (Msg, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -292,23 +325,17 @@ func (s *SIO) call(ctx context.Context, m Msg) (Msg, error) {
 	}
 	for {
 		select {
-		case v, ok := <-s.recv:
-			if !ok {
-				return Msg{}, errors.New("sio: endpoint closed")
-			}
-			r := Unpack(v)
+		case r := <-s.acks:
 			switch {
-			case r.Type == MsgReport:
-				s.reports.Add(1)
-			case r.Tag != m.Tag:
-				s.warn(v)
-			case r.Type == MsgAck, r.Type == MsgStarted:
-				return r, nil
+			case r.Tag != m.Tag: // late, to a call that gave up
+				s.warn(r.Pack())
 			case r.Type == MsgNack:
 				return r, fmt.Errorf("sio: NACK for %#016x (data %#x)", m.Pack(), r.Data)
 			default:
-				s.warn(v)
+				return r, nil
 			}
+		case <-s.gone:
+			return Msg{}, errors.New("sio: endpoint closed")
 		case <-ctx.Done():
 			return Msg{}, fmt.Errorf("sio: %#016x: %w", m.Pack(), ctx.Err())
 		}

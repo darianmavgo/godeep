@@ -42,7 +42,7 @@ func (c completer) Complete(ctx context.Context, before string) (int, []string) 
 	var cands []string
 	switch {
 	case cmdPos, first == "help":
-		cands = matching(commandNames(), word)
+		cands = matching(append(commandNames(), wasmAppNames(ctx, c.env)...), word)
 	case first == "enable":
 		var names []string
 		for _, f := range boardFeatures(c.env) {
@@ -123,7 +123,7 @@ func (c completer) paths(ctx context.Context, word string) []string {
 			out = append(out, dir+"Volumes/")
 		}
 		for _, n := range env.FS.Names(ctx) {
-			if (inVolumes || vfs.IsRootVolume(n)) && strings.HasPrefix(n, base) {
+			if (inVolumes != vfs.IsRootVolume(n)) && strings.HasPrefix(n, base) {
 				out = append(out, dir+n+"/")
 			}
 		}

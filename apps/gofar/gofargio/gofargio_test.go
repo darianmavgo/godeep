@@ -11,17 +11,16 @@ import (
 	"time"
 
 	"gioui.org/cpurender"
-	"gioui.org/font/gofont"
 	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
 	"github.com/ncruces/go-sqlite3"
 
 	"godeep/apps/gofar"
+	"godeep/pkg/panel"
 )
 
 // shot lays out the window and draws it on the CPU, as pkg/gioapp does.
@@ -56,10 +55,7 @@ func shot(t *testing.T, w *Window, name string, size image.Point) *image.RGBA {
 }
 
 func theme() *material.Theme {
-	th := material.NewTheme()
-	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
-	th.Palette.Bg = dark.page
-	return th
+	return panel.Theme(rgb(0x2b2d31), rgb(0x00bcd7), rgb(0x00bcd7), nil, nil)
 }
 
 func localOptions(closed *bool) Options {
@@ -144,10 +140,23 @@ func TestPageWindow(t *testing.T) {
 	if w.err != nil {
 		t.Fatal(w.err)
 	}
-	if len(w.rows) < 10 || len(w.images) != 1 {
-		t.Errorf("%d rows, %d images", len(w.rows), len(w.images))
+	if w.web.page == nil {
+		t.Fatalf("expected HTML page to load through pkg/web/content")
 	}
+	if w.title() != "Test page" {
+		t.Errorf("title = %q, want %q", w.title(), "Test page")
+	}
+	if done, total, finished := w.web.page.AsyncImageProgress(); !finished || done != 1 || total != 1 {
+		t.Errorf("image stream = %d/%d finished=%v, want 1/1 finished", done, total, finished)
+	}
+	// Images stream in after the page and are attached by the next frame.
 	shot(t, w.win, "page", image.Pt(1100, 760))
+	if len(w.web.page.Replaced) != 1 {
+		t.Errorf("got %d decoded replaced images, want 1", len(w.web.page.Replaced))
+	}
+	if w.web.box == nil || !w.web.cacheValid {
+		t.Errorf("expected cached web viewport render (box=%v cacheValid=%v)", w.web.box != nil, w.web.cacheValid)
+	}
 }
 
 func TestGridWindow(t *testing.T) {

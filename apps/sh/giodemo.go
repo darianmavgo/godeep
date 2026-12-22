@@ -4,26 +4,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"image/color"
+	"strings"
 	"time"
 
-	"gioui.org/font/gofont"
-	"gioui.org/font/opentype"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op/paint"
-	"gioui.org/text"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
 	"godeep/kernel/proc"
+	"godeep/kernel/style"
 	"godeep/kernel/wm"
 	"godeep/pkg/gioapp"
+	"godeep/pkg/panel"
 )
 
 // Apps are Gio, the desktop's chrome is GDL (docs/os/GUI.md §9). openGio
-// opens the Gio demo (Cmd+D; desktop -g 1) as a process
+// opens the Gio demo (Gio Demo in the apps; desktop -g 1) as a process
 // of its own, like a terminal: its goroutine owns the window until the
 // window is closed or Esc is pressed in it.
 func (dk *desktop) openGio(ctx context.Context) { dk.openGioAfter(ctx, 0, 0) }
@@ -60,10 +60,14 @@ func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Durati
 		if err != nil {
 			return err
 		}
-		th := gioTheme(st.theme, dk.assets.mono, dk.assets.bold)
+		th := gioTheme(st.theme, st.ttf, st.ttfBold)
 		demo := &gioDemo{th: th, close: cancel}
+		styleWake, stopStyle := dk.watchStyle()
+		defer stopStyle()
+		lastGen := st.gen
 		err = gioapp.Run(ctx, win, gioapp.Options{
-			Scale: float32(st.scale),
+			Wake:  styleWake,
+			Scale: float32(st.scale), Text: dk.textScale,
 			ReadClipboard: func() []byte {
 				data, err := pasteClipboard(ctx, dk.env, "")
 				if err != nil {
@@ -74,7 +78,13 @@ func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Durati
 			WriteClipboard: func(data []byte) {
 				_ = copyClipboard(ctx, dk.env, "", data)
 			},
-		}, demo.frame)
+		}, func(gtx layout.Context) {
+			if cur := dk.style.Load(); cur != nil && cur.gen != lastGen {
+				lastGen = cur.gen
+				applyGioTheme(th, cur.theme)
+			}
+			demo.frame(gtx)
+		})
 		if demo.closed {
 			return nil // Esc: closed by the user
 		}
@@ -87,28 +97,79 @@ func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Durati
 // the app's, not a close key: closing is the window's [x] or the app's
 // own close.
 func (dk *desktop) openGioApp(name string, mk func(th *material.Theme, close func()) GioApp) error {
+	return dk.openGioSized(name, image.Point{}, mk)
+}
+
+// openGioSized opens app floating above the tiles at size (in dp; zero: a
+// tile like any other). An app with a Window method is given its window
+// (to start drags), one with Drop what is dropped on it.
+func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *material.Theme, close func()) GioApp) error {
 	ctx := dk.ctx
 	if ctx == nil {
 		return errors.New("no desktop")
 	}
-	dk.env.Table.Spawn(ctx, dk.parent.PID, proc.Spec{Name: name, Main: func(ctx context.Context, p *proc.Proc) error {
+	child := dk.env.Table.Spawn(ctx, dk.parent.PID, proc.Spec{Name: name, Main: func(ctx context.Context, p *proc.Proc) error {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel() // closes the window
 		st := dk.style.Load()
 		sz := dk.m.Size()
-		win, err := dk.m.NewWindow(ctx, name, max(200, sz.X*2/3), max(200, sz.Y*3/4))
+		var win *wm.Window
+		var err error
+		if size == (image.Point{}) {
+			win, err = dk.m.NewWindow(ctx, name, max(200, sz.X*2/3), max(200, sz.Y*3/4))
+		} else {
+			win, err = dk.m.NewFloating(ctx, name, min(size.X*st.scale, sz.X*9/10), min(size.Y*st.scale, sz.Y*8/10))
+		}
 		if err != nil {
 			return err
 		}
-		app := mk(gioTheme(st.theme, dk.assets.mono, dk.assets.bold), cancel)
+		th := gioTheme(st.theme, st.ttf, st.ttfBold)
+		app := mk(th, cancel)
 		defer app.Closed()
-		var wake <-chan struct{}
-		if wk, ok := app.(interface{ Wake() <-chan struct{} }); ok {
-			wake = wk.Wake()
+		if a, ok := app.(interface {
+			Window(context.Context, *proc.Proc, *wm.Window)
+		}); ok {
+			a.Window(ctx, p, win)
 		}
+		var drop func(wm.Drop) bool
+		if a, ok := app.(interface{ Drop(wm.Drop) bool }); ok {
+			drop = a.Drop
+		}
+		var appWake <-chan struct{}
+		if wk, ok := app.(interface{ Wake() <-chan struct{} }); ok {
+			appWake = wk.Wake()
+		}
+		styleWake, stopStyle := dk.watchStyle()
+		defer stopStyle()
+		var wake <-chan struct{} = styleWake
+		if appWake != nil {
+			merged := make(chan struct{}, 1)
+			wake = merged
+			p.Go(func(pctx context.Context) {
+				for {
+					select {
+					case <-pctx.Done():
+						return
+					case <-appWake:
+					case <-styleWake:
+					}
+					select {
+					case merged <- struct{}{}:
+					default:
+					}
+				}
+			})
+		}
+		rightClick := func(image.Point) { dk.popup(name, editMenu, dk.editRun) }
+		if _, ok := app.(interface{ ContextMenus() }); ok {
+			rightClick = nil // the app opens its own (rightclick.go)
+		}
+		lastGen := st.gen
 		err = gioapp.Run(ctx, win, gioapp.Options{
-			Wake:  wake,
-			Scale: float32(st.scale),
+			Wake:       wake,
+			Drop:       drop,
+			RightClick: rightClick,
+			Scale:      float32(st.scale), Text: dk.textScale,
 			ReadClipboard: func() []byte {
 				data, err := pasteClipboard(ctx, dk.env, "")
 				if err != nil {
@@ -117,50 +178,53 @@ func (dk *desktop) openGioApp(name string, mk func(th *material.Theme, close fun
 				return data
 			},
 			WriteClipboard: func(data []byte) { _ = copyClipboard(ctx, dk.env, "", data) },
-		}, app.Frame)
+		}, func(gtx layout.Context) {
+			if cur := dk.style.Load(); cur != nil && cur.gen != lastGen {
+				lastGen = cur.gen
+				applyGioTheme(th, cur.theme)
+			}
+			app.Frame(gtx)
+		})
 		if ctx.Err() != nil {
 			return nil // closed by the app
 		}
 		return err
 	}})
+	dk.parent.Go(func(context.Context) { // an app that dies says so
+		err := child.Wait(ctx)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		if dk.env.Log != nil {
+			fmt.Fprintf(recorder{dk.env.Log}, "desktop: %s stopped: %v\n", name, err)
+		}
+		why, _, _ := strings.Cut(err.Error(), "\n")
+		_ = notify(ctx, dk.env, name, name+" stopped", why, "")
+	})
 	return nil
 }
 
-// gofontMono is Go Mono's typeface name in gofont.Collection: every Gio
-// app's text is monospace (proportional fonts break godeep's column
-// layouts).
-const gofontMono = "Go Mono"
-
-// gioTheme is a Material theme in the desktop style's colors and font, so
-// a Gio app looks like the chrome around it. The style's font (from
-// godeep.db) comes first, Go's fonts behind it.
+// gioTheme is the house look (pkg/panel) in the desktop style's colors and
+// font, so a Gio app looks like the Settings window and the chrome around it.
 func gioTheme(t wm.Theme, mono, bold []byte) *material.Theme {
-	th := material.NewTheme()
-	faces := gofont.Collection()
-	for _, b := range [][]byte{bold, mono} {
-		if len(b) == 0 {
-			continue
+	t = resolveThemeColors(t)
+	return panel.Theme(color.NRGBA(t.Background), color.NRGBA(t.TextFocus), color.NRGBA(t.BarAccent), mono, bold)
+}
+
+func applyGioTheme(th *material.Theme, t wm.Theme) {
+	t = resolveThemeColors(t)
+	panel.ApplyPalette(th, color.NRGBA(t.Background), color.NRGBA(t.TextFocus), color.NRGBA(t.BarAccent))
+}
+
+func resolveThemeColors(t wm.Theme) wm.Theme {
+	if t.Background.A == 0 { // no style: godeep's
+		if sheet, err := wm.Style(defaultStyle); err == nil {
+			if d, _, err := wm.FromSheet(sheet, 1); err == nil {
+				t = d
+			}
 		}
-		if f, err := opentype.ParseCollection(b); err == nil {
-			faces = append(f, faces...)
-		}
 	}
-	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces))
-	th.Face = gofontMono // godeep's UI is monospace; the style's own font below
-	if len(mono) > 0 {
-		if f, err := opentype.ParseCollection(mono); err == nil && len(f) > 0 {
-			th.Face = f[0].Font.Typeface
-		}
-	}
-	nrgba := func(c color.RGBA) color.NRGBA { return color.NRGBA{R: c.R, G: c.G, B: c.B, A: 0xff} }
-	th.Palette = material.Palette{
-		Bg: nrgba(t.Background), Fg: nrgba(t.TextFocus),
-		ContrastBg: nrgba(t.BarAccent), ContrastFg: nrgba(t.Background),
-	}
-	if t.Background.A == 0 {
-		th.Palette = material.NewTheme().Palette
-	}
-	return th
+	return t
 }
 
 // gioDemo is a small Material screen: a title, a counter button and a
@@ -195,25 +259,25 @@ func (d *gioDemo) frame(gtx layout.Context) {
 	}
 	d.field.SingleLine = true
 	d.list.Axis = layout.Vertical
-	in := layout.UniformInset(unit.Dp(24))
+	in := layout.UniformInset(style.PageInset)
 	rows := []layout.Widget{
-		material.H4(d.th, "Gio on godeep").Layout,
-		material.Body1(d.th, "Laid out by Gio, drawn on the CPU (cpurender), owned by this window's goroutine.").Layout,
-		material.Caption(d.th, "Esc closes this demo · Cmd+D opens it again").Layout,
+		panel.Title(d.th, "Gio on godeep"),
+		panel.Note(d.th, "Laid out by Gio, drawn on the CPU (cpurender), owned by this window's goroutine."),
 		func(gtx layout.Context) layout.Dimensions {
-			return material.Button(d.th, &d.btn, fmt.Sprintf("Clicked %d times", d.clicks)).Layout(gtx)
+			return panel.Card(gtx, d.th, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, panel.Line(d.th, 14, "A button", d.th.Fg)),
+					layout.Rigid(panel.Primary(d.th, &d.btn, fmt.Sprintf("Clicked %d times", d.clicks))))
+			})
 		},
 		func(gtx layout.Context) layout.Dimensions {
-			e := material.Editor(d.th, &d.field, "Type here")
-			return widget.Border{Color: d.th.ContrastBg, CornerRadius: unit.Dp(6), Width: unit.Dp(1)}.Layout(gtx,
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(8)).Layout(gtx, e.Layout)
-				})
+			return panel.Card(gtx, d.th, func(gtx layout.Context) layout.Dimensions { return panel.Field(gtx, d.th, &d.field, "Type here") })
 		},
+		panel.Note(d.th, "Esc closes this demo · Cmd+D opens it again"),
 	}
 	in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return material.List(d.th, &d.list).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
-			return layout.Inset{Bottom: unit.Dp(16)}.Layout(gtx, rows[i])
+			return layout.Inset{Bottom: style.RowGap}.Layout(gtx, rows[i])
 		})
 	})
 }

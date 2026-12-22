@@ -13,13 +13,15 @@ import (
 	"time"
 
 	"godeep/drivers/apple/macaudio"
+	"godeep/kernel/gpu"
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
+	"godeep/pkg/yuv"
 )
 
 func init() {
 	builtins["player"] = builtin{
-		"player [FILE...] | play | pause | next | prev | stop | vol [N|+|-] | mute | quiet | status: music (wav, mp3) and the transport the function keys use",
+		"player [FILE...] | play | pause | next | prev | stop | back | forward | vol [N|+|-] | mute | quiet | output [NAME] | status: music (wav, mp3, m4a), video (mp4, mov, webm, mkv) and the transport the function keys use",
 		playerCmd,
 	}
 }
@@ -31,11 +33,13 @@ type deck struct {
 	index   int
 	playing bool
 	paused  bool
-	volume  int // 0..100
+	ended   bool // a film played to its end and stays to be played again
+	volume  int  // 0..100
 	muted   bool
 	quiet   bool // Do Not Disturb. It does not change the music.
 	ode     bool // playing Ode to Joy, files is empty
 	note    string
+	output  string // "Speakers" or a USB headset name; "" is the speakers
 }
 
 func newDeck() deck { return deck{volume: 40} }
@@ -88,12 +92,35 @@ func (d *deck) Do(op string) {
 		d.playing = true
 	case "volup":
 		d.volume = min(100, d.volume+6)
+		if d.volume > 0 {
+			d.muted = false
+		}
 	case "voldown":
 		d.volume = max(0, d.volume-6)
+		if d.volume > 0 {
+			d.muted = false
+		}
 	case "mute":
 		d.muted = !d.muted
 	case "quiet":
 		d.quiet = !d.quiet
+	default: // vol:+5, vol:-5, vol:=70
+		v, ok := strings.CutPrefix(op, "vol:")
+		if !ok {
+			return
+		}
+		set := strings.HasPrefix(v, "=")
+		n, err := strconv.Atoi(strings.TrimPrefix(v, "="))
+		if err != nil {
+			return
+		}
+		if !set {
+			n += d.volume
+		}
+		d.volume = min(max(n, 0), 100)
+		if d.volume > 0 { // as a slider does
+			d.muted = false
+		}
 	}
 }
 
@@ -103,7 +130,7 @@ func (d *deck) Load(files []string) {
 	d.index = 0
 	d.ode = false
 	d.note = ""
-	d.paused = false
+	d.paused, d.ended = false, false
 	d.playing = len(d.files) > 0
 }
 
@@ -143,6 +170,8 @@ type playSnap struct {
 	Index, Count   int
 	Note           string
 	HasTrack       bool
+	Output         string
+	Outputs        []string
 }
 
 func (d deck) snap() playSnap {
@@ -150,14 +179,14 @@ func (d deck) snap() playSnap {
 		Title: d.title(), Playing: d.playing && !d.paused, Pause: d.paused,
 		Volume: d.volume, Muted: d.muted, Quiet: d.quiet,
 		Index: d.index, Count: len(d.files), Note: d.note,
-		HasTrack: d.ode || len(d.files) > 0,
+		HasTrack: d.ode || len(d.files) > 0, Output: d.output,
 	}
 }
 
 // mediaKind classifies a path the player was given.
 func mediaKind(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
-	case ".wav", ".mp3":
+	case ".wav", ".mp3", ".m4a":
 		return "audio"
 	case ".gif":
 		return "gif"
@@ -186,6 +215,64 @@ type livePlayer struct {
 	reason   string // why cancel was called: pause, next, prev, stop, ""
 	gen      int
 	gainBits atomic.Uint32
+	run      func(func(context.Context)) bool // of the process bound
+	film     *movie                           // the video loaded
+	// window opens a window of the desktop, while there is one.
+	window func(ctx context.Context, title string, w, h int) (gpu.Surface, error)
+	scale  func() float32                           // of the desktop
+	full   func(ctx context.Context, w gpu.Surface) // full screen, or not again
+}
+
+// setScreen tells the player how large the desktop draws and how to make a
+// window full screen.
+func (pl *livePlayer) setScreen(scale func() float32, full func(ctx context.Context, w gpu.Surface)) {
+	pl.mu.Lock()
+	pl.scale, pl.full = scale, full
+	pl.mu.Unlock()
+}
+
+// setWindows tells the player how to open windows (nil: the desktop is
+// gone).
+func (pl *livePlayer) setWindows(open func(ctx context.Context, title string, w, h int) (gpu.Surface, error)) {
+	pl.mu.Lock()
+	pl.window = open
+	pl.mu.Unlock()
+}
+
+// seek takes a film to the time that to makes of the one it is at. From its
+// end it goes on playing.
+func (pl *livePlayer) seek(to func(time.Duration) time.Duration) playSnap {
+	pl.mu.Lock()
+	if pl.film != nil {
+		at := pl.film.now()
+		if pl.deck.ended {
+			at = pl.film.index.Duration
+		}
+		pl.film.seek(to(at))
+		if pl.deck.ended {
+			pl.deck.ended, pl.deck.paused = false, false
+		}
+		if pl.cancel != nil && pl.reason == "" {
+			pl.reason = "seek"
+			pl.cancel()
+		}
+	}
+	s := pl.deck.snap()
+	pl.mu.Unlock()
+	pl.tell()
+	pl.poke()
+	return s
+}
+
+// tell shows the deck's state in the film's window.
+func (pl *livePlayer) tell() {
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	if pl.film == nil || pl.film.view == nil {
+		return
+	}
+	d := &pl.deck
+	pl.film.view.tell(filmState{paused: d.paused, ended: d.ended, volume: d.volume, muted: d.muted, more: d.index+1 < len(d.files)})
 }
 
 func (pl *livePlayer) syncGain() {
@@ -215,10 +302,20 @@ func (pl *livePlayer) bind(p *proc.Proc, env Env) {
 		return
 	}
 	pl.bound = true
+	pl.run = p.Go
 	pl.wake = make(chan struct{}, 1)
 	pl.changed = make(chan struct{}, 1)
 	pl.mu.Unlock()
-	if !p.Go(func(ctx context.Context) { pl.loop(ctx) }) {
+	if !p.Go(func(ctx context.Context) {
+		defer func() { // the next process, or desktop, may bind it
+			pl.mu.Lock()
+			pl.bound, pl.cancel = false, nil
+			pl.deck.playing, pl.deck.paused, pl.deck.ended = false, false, false
+			pl.mu.Unlock()
+			pl.notify()
+		}()
+		pl.loop(ctx)
+	}) {
 		pl.mu.Lock()
 		pl.bound = false
 		pl.mu.Unlock()
@@ -259,7 +356,7 @@ func (pl *livePlayer) notify() {
 func (pl *livePlayer) waitIdle(ctx context.Context) error {
 	pl.mu.Lock()
 	ch := pl.changed
-	playing := pl.deck.playing
+	playing := pl.deck.playing && !pl.deck.ended
 	note := pl.deck.note
 	pl.mu.Unlock()
 	for playing {
@@ -272,7 +369,7 @@ func (pl *livePlayer) waitIdle(ctx context.Context) error {
 		case <-ch:
 		}
 		pl.mu.Lock()
-		playing = pl.deck.playing
+		playing = pl.deck.playing && !pl.deck.ended
 		note = pl.deck.note
 		pl.mu.Unlock()
 	}
@@ -282,8 +379,37 @@ func (pl *livePlayer) waitIdle(ctx context.Context) error {
 	return nil
 }
 
+// setOutput chooses where the next samples go and restarts a track that
+// is already playing so it comes out of the new device.
+func (pl *livePlayer) setOutput(name string) playSnap {
+	pl.mu.Lock()
+	pl.deck.output = name
+	pl.reason = "output"
+	cancel := pl.cancel
+	s := pl.deck.snap()
+	pl.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return s
+}
+
 // apply runs op on the deck and wakes the playback goroutine.
 func (pl *livePlayer) apply(op string) playSnap {
+	switch op {
+	case "back":
+		op = "by:-10s"
+	case "forward":
+		op = "by:10s"
+	}
+	if by, ok := strings.CutPrefix(op, "by:"); ok {
+		d, _ := time.ParseDuration(by)
+		return pl.seek(func(at time.Duration) time.Duration { return at + d })
+	}
+	if to, ok := strings.CutPrefix(op, "to:"); ok {
+		ns, _ := strconv.ParseInt(to, 10, 64)
+		return pl.seek(func(time.Duration) time.Duration { return time.Duration(ns) })
+	}
 	pl.mu.Lock()
 	abandon := false
 	switch op {
@@ -307,6 +433,9 @@ func (pl *livePlayer) apply(op string) playSnap {
 		}
 	}
 	pl.deck.Do(op)
+	if !pl.deck.paused {
+		pl.deck.ended = false
+	}
 	if op == "play" && !pl.deck.playing && !pl.deck.ode && len(pl.deck.files) == 0 {
 		pl.deck.UseOde()
 	}
@@ -316,6 +445,7 @@ func (pl *livePlayer) apply(op string) playSnap {
 	pl.syncGain()
 	s := pl.deck.snap()
 	pl.mu.Unlock()
+	pl.tell()
 	pl.poke()
 	return s
 }
@@ -354,6 +484,7 @@ func (pl *livePlayer) load(files []string) playSnap {
 func (pl *livePlayer) loop(ctx context.Context) {
 	var cur *mediaClip
 	defer func() {
+		pl.setFilm(nil)
 		if cur != nil {
 			cur.Close()
 		}
@@ -361,6 +492,7 @@ func (pl *livePlayer) loop(ctx context.Context) {
 	for {
 		pl.mu.Lock()
 		want := pl.deck.playing && !pl.deck.paused
+		stopped := !pl.deck.playing
 		gen := pl.gen
 		file := pl.deck.current()
 		ode := pl.deck.ode
@@ -368,6 +500,18 @@ func (pl *livePlayer) loop(ctx context.Context) {
 		wake := pl.wake
 		pl.mu.Unlock()
 		if !want {
+			if stopped && cur != nil && cur.film != nil { // its window
+				pl.setFilm(nil)
+				cur.Close()
+				cur = nil
+			}
+			if cur != nil && cur.film != nil && cur.film.want.Load() > 0 {
+				cur.film.settle()
+				if err := cur.film.still(ctx, env); err != nil && ctx.Err() == nil && env.Log != nil {
+					fmt.Fprintf(recorder{env.Log}, "player: %v\n", err)
+				}
+				continue
+			}
 			select {
 			case <-ctx.Done():
 				return
@@ -380,7 +524,13 @@ func (pl *livePlayer) loop(ctx context.Context) {
 				cur.Close()
 				cur = nil
 			}
+			pl.setFilm(nil)
 			c, err := openClip(ctx, env, file, ode)
+			if err == nil && c.film != nil {
+				if err = pl.openFilm(ctx, env, c.film); err != nil {
+					c.Close()
+				}
+			}
 			if err != nil {
 				if ctx.Err() != nil {
 					return
@@ -395,6 +545,8 @@ func (pl *livePlayer) loop(ctx context.Context) {
 				continue
 			}
 			cur = c
+			pl.setFilm(c.film)
+			pl.tell()
 		}
 		playCtx, cancel := context.WithCancel(ctx)
 		pl.mu.Lock()
@@ -421,7 +573,7 @@ func (pl *livePlayer) loop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if reason == "pause" {
+		if reason == "pause" || reason == "output" || reason == "seek" {
 			continue
 		}
 		if reason == "next" || reason == "prev" || reason == "stop" || moved {
@@ -430,6 +582,20 @@ func (pl *livePlayer) loop(ctx context.Context) {
 				cur = nil
 			}
 			continue
+		}
+		// The last film stays in its window, to be played again.
+		if err == nil && cur.film != nil && cur.film.view != nil && cur.film.view.window != nil {
+			pl.mu.Lock()
+			stays := pl.gen == gen && pl.deck.index+1 >= len(pl.deck.files)
+			if stays {
+				pl.deck.paused, pl.deck.ended = true, true
+			}
+			pl.mu.Unlock()
+			if stays {
+				pl.tell()
+				pl.notify()
+				continue
+			}
 		}
 		if cur != nil {
 			cur.Close()
@@ -476,6 +642,37 @@ type mediaClip struct {
 	name string
 	f    io.Closer
 	next func() (float64, float64, bool)
+	film *movie // a video; next is nil
+}
+
+func (pl *livePlayer) setFilm(m *movie) {
+	pl.mu.Lock()
+	pl.film = m
+	pl.mu.Unlock()
+}
+
+// openFilm opens the film's window.
+func (pl *livePlayer) openFilm(ctx context.Context, env Env, m *movie) error {
+	pl.mu.Lock()
+	m.run = pl.run
+	open := pl.window
+	m.scale = 1
+	if open != nil && pl.scale != nil {
+		m.scale = pl.scale()
+	}
+	full := pl.full
+	pl.mu.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	size := videoWindowSize((&yuv.Image{Width: m.video.Width, Height: m.video.Height}).Size(m.video.Rotation), m.scale)
+	s, err := openSurface(ctx, env, open, path.Base(m.name), size)
+	if err != nil {
+		cancel()
+		return err
+	}
+	if open != nil && full != nil {
+		m.full = func(ctx context.Context) { full(ctx, s) }
+	}
+	return m.openView(ctx, cancel, s, func(op string) { pl.apply(op) })
 }
 
 func (c *mediaClip) Close() {
@@ -485,17 +682,45 @@ func (c *mediaClip) Close() {
 	}
 }
 
+// closer is a Close method's.
+type closer func()
+
+func (c closer) Close() error { c(); return nil }
+
 func openClip(ctx context.Context, env Env, file string, ode bool) (*mediaClip, error) {
 	if ode || file == "" {
 		return &mediaClip{name: "ode", next: macaudio.OdeToJoy()}, nil
 	}
 	kind := mediaKind(file)
 	switch kind {
-	case "video", "image", "gif":
-		return nil, fmt.Errorf("%s: %s playback is not ported (wav and mp3 play)", file, kind)
+	case "video":
+		m, err := openMovie(ctx, env, file)
+		if err != nil {
+			return nil, err
+		}
+		return &mediaClip{name: file, f: closer(m.Close), film: m}, nil
+	case "image", "gif":
+		return nil, fmt.Errorf("%s: the player plays sound and video; view shows pictures", file)
 	case "audio":
 	default:
-		return nil, fmt.Errorf("%s: not a wav or mp3", file)
+		return nil, fmt.Errorf("%s: not a wav, mp3, m4a, mp4, mov, webm or mkv", file)
+	}
+	if strings.EqualFold(path.Ext(file), ".m4a") {
+		r, index, err := openIndex(ctx, env, file)
+		if err != nil {
+			return nil, err
+		}
+		t, note := soundTrack(index)
+		if t == nil {
+			r.Close()
+			return nil, fmt.Errorf("%s: no sound to play (%s)", file, note)
+		}
+		next, err := soundFrom(r, t, 0, nil)
+		if err != nil {
+			r.Close()
+			return nil, err
+		}
+		return &mediaClip{name: file, f: r, next: next}, nil
 	}
 	vol, rel, err := openPath(ctx, env, file)
 	if err != nil {
@@ -514,8 +739,52 @@ func openClip(ctx context.Context, env Env, file string, ode bool) (*mediaClip, 
 }
 
 func playClip(ctx context.Context, env Env, pl *livePlayer, c *mediaClip) error {
+	if c.film == nil {
+		return playSamples(ctx, env, pl, c.next)
+	}
+	c.film.settle()
+	var speakers func(context.Context, func() (float64, float64, bool)) error
+	if hasSpeakers(env) {
+		speakers = func(ctx context.Context, next func() (float64, float64, bool)) error {
+			return playSamples(ctx, env, pl, next)
+		}
+	}
+	return c.film.play(ctx, env, speakers)
+}
+
+// hasSpeakers reports whether a sound card is or may come up.
+func hasSpeakers(env Env) bool {
+	if env.Dev == nil {
+		return false
+	}
+	for _, s := range env.Dev.List() {
+		if _, ok := s.Service.(audioPlayer); ok {
+			return true
+		}
+		if _, ok := s.Service.(headsetPlayer); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func playSamples(ctx context.Context, env Env, pl *livePlayer, next func() (float64, float64, bool)) error {
 	if env.Dev == nil {
 		return errors.New("no speaker card")
+	}
+	pl.mu.Lock()
+	out := pl.deck.output
+	pl.mu.Unlock()
+	samples := func() (float64, float64, bool) {
+		l, r, ok := next()
+		if !ok {
+			return 0, 0, false
+		}
+		g := pl.gain()
+		return l * g, r * g, true
+	}
+	if out != "" && out != "Speakers" {
+		return playHeadset(ctx, env, out, samples)
 	}
 	gctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	svc, err := env.Dev.Get(gctx, macaudio.ServiceName)
@@ -527,14 +796,27 @@ func playClip(ctx context.Context, env Env, pl *livePlayer, c *mediaClip) error 
 	if !ok {
 		return fmt.Errorf("sound is a %T", svc)
 	}
-	return p.Play(ctx, func() (float64, float64, bool) {
-		l, r, ok := c.next()
+	return p.Play(ctx, samples)
+}
+
+// headsetPlayer is a USB host that can play to a headset by the name the
+// audio menu shows (drivers/usb/xhci.Service).
+type headsetPlayer interface {
+	PlayHeadset(ctx context.Context, name string, next func() (float64, float64, bool)) error
+}
+
+func playHeadset(ctx context.Context, env Env, name string, next func() (float64, float64, bool)) error {
+	for _, st := range env.Dev.List() {
+		p, ok := st.Service.(headsetPlayer)
 		if !ok {
-			return 0, 0, false
+			continue
 		}
-		g := pl.gain()
-		return l * g, r * g, true
-	})
+		err := p.PlayHeadset(ctx, name, next)
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("sound: %s is not connected", name)
 }
 
 func playerCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
@@ -544,9 +826,9 @@ func playerCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 		return playerKeys(ctx, env)
 	}
 	switch args[0] {
-	case "play", "pause", "toggle", "next", "prev", "stop", "mute", "quiet", "status":
+	case "play", "pause", "toggle", "next", "prev", "stop", "back", "forward", "mute", "quiet", "status":
 		if args[0] == "status" {
-			writePlayer(env, session.snap())
+			writePlayer(env, withOutputs(env, session.snap()))
 			return nil
 		}
 		writePlayer(env, session.apply(args[0]))
@@ -554,12 +836,19 @@ func playerCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 			return playerKeys(ctx, env)
 		}
 		return nil
+	case "output":
+		s := session.snap()
+		if len(args) > 1 {
+			s = session.setOutput(strings.Join(args[1:], " "))
+		}
+		writePlayer(env, withOutputs(env, s))
+		return nil
 	case "vol":
 		return playerVol(env, args[1:])
 	}
 	for _, a := range args {
 		if strings.HasPrefix(a, "-") {
-			return errors.New("usage: player [FILE...] | play | pause | next | prev | stop | vol [N|+|-] | mute | quiet | status")
+			return errors.New("usage: player [FILE...] | play | pause | next | prev | stop | vol [N|+|-] | mute | quiet | output [NAME] | status")
 		}
 	}
 	writePlayer(env, session.load(args))
@@ -591,8 +880,14 @@ func playerVol(env Env, args []string) error {
 	session.syncGain()
 	s := session.deck.snap()
 	session.mu.Unlock()
+	session.tell()
 	writePlayer(env, s)
 	return nil
+}
+
+func withOutputs(env Env, s playSnap) playSnap {
+	s.Outputs = audioOutputs(env)
+	return s
 }
 
 func writePlayer(env Env, s playSnap) {
@@ -619,6 +914,14 @@ func writePlayer(env Env, s playSnap) {
 		fmt.Fprint(env.out(), "  quiet")
 	}
 	fmt.Fprintln(env.out())
+	if len(s.Outputs) > 0 {
+		sel := s.Output
+		if sel == "" {
+			sel = s.Outputs[0]
+		}
+		fmt.Fprintf(env.out(), "output %s\n", sel)
+		fmt.Fprintf(env.out(), "outputs %s\n", strings.Join(s.Outputs, ", "))
+	}
 	if s.Note != "" {
 		fmt.Fprintln(env.out(), s.Note)
 	}
@@ -702,7 +1005,7 @@ func applySessionKey(kind string, arg int) {
 // shows it. A click on the bar still opens that pill's menu.
 func macFnMenu(kind string) string {
 	switch kind {
-	case "mission", "menu", "dictation":
+	case "mission", "menu", "search", "dictation":
 		return kind
 	default:
 		return ""
@@ -718,7 +1021,7 @@ func macFnKind(action string) (kind string, arg int, ok bool) {
 	case input.FnMission:
 		return "mission", 0, true
 	case input.FnSpotlight:
-		return "menu", 0, true
+		return "search", 0, true
 	case input.FnDictation:
 		return "dictation", 0, true
 	case input.FnDoNotDisturb:

@@ -1,5 +1,5 @@
 // Package docgio draws the doc editor (apps/doc) in a Gio window, the way
-// Zed opens a file: a dark page, line numbers down the left, the current
+// Zed opens a file: the desktop style's page, line numbers down the left, the current
 // line lit, no chrome but a status line. It only draws doc.Editor's
 // Layout and turns Gio's input into doc.Keys; the editor decides the
 // rest. One goroutine (the window's) owns it.
@@ -29,27 +29,22 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/apps/doc"
+	"godeep/kernel/style"
+	"godeep/pkg/panel"
 )
 
-// Colors: Zed's One Dark.
-var (
-	bg        = rgb(0x282c34)
-	lineBg    = rgb(0x2c313c)
-	gutterFg  = rgb(0x495162)
-	gutterCur = rgb(0xabb2bf)
-	fg        = rgb(0xabb2bf)
-	heading   = rgb(0xe5e5e5)
-	quoteFg   = rgb(0x7f848e)
-	codeFg    = rgb(0x98c379)
-	codeBg    = rgb(0x21252b)
-	border    = rgb(0x3e4451)
-	caret     = rgb(0x528bff)
-	statusBg  = rgb(0x21252b)
-	statusFg  = rgb(0x7f848e)
-)
+// colors are the page's, from the house look (pkg/panel).
+type colors struct {
+	bg, lineBg, gutterFg, gutterCur, fg, heading, quoteFg, codeFg, codeBg, border, caret, statusBg, statusFg color.NRGBA
+}
 
-func rgb(c uint32) color.NRGBA {
-	return color.NRGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 0xff}
+func colorsOf(th *material.Theme) colors {
+	l := panel.Look(th)
+	return colors{
+		bg: l.Page, lineBg: l.Card, gutterFg: style.Mix(l.Text, l.Page, 0.4), gutterCur: l.Text,
+		fg: l.Text, heading: l.Text, quoteFg: l.Muted, codeFg: style.Good, codeBg: l.Card,
+		border: l.Control, caret: l.Accent, statusBg: l.Side, statusFg: l.Muted,
+	}
 }
 
 // Saver writes the document; it runs on the window's goroutine.
@@ -58,6 +53,7 @@ type Saver func() error
 // Window is the editor's window state.
 type Window struct {
 	th    *material.Theme
+	c     colors
 	ed    *doc.Editor
 	save  Saver
 	close func()
@@ -83,7 +79,7 @@ const AutosaveAfter = time.Second
 
 // New makes the window's state; save writes ed.Doc, close ends the window.
 func New(th *material.Theme, ed *doc.Editor, save Saver, close func()) *Window {
-	return &Window{th: th, ed: ed, save: save, close: close, advances: map[unit.Sp]float32{}}
+	return &Window{th: th, c: colorsOf(th), ed: ed, save: save, close: close, advances: map[unit.Sp]float32{}}
 }
 
 // Closed saves what is left; call it once the window is gone.
@@ -152,7 +148,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		gtx.Execute(op.InvalidateCmd{At: w.changed.Add(AutosaveAfter)})
 	}
 
-	paint.Fill(gtx.Ops, bg)
+	paint.Fill(gtx.Ops, w.c.bg)
 	full := gtx.Constraints.Max
 	area := clip.Rect{Max: full}.Push(gtx.Ops)
 	event.Op(gtx.Ops, tag)
@@ -197,37 +193,37 @@ func (w *Window) Frame(gtx layout.Context) {
 		h := lineHeight(gtx, sp)
 		adv := w.advance(gtx, sp)
 		if r.Line == curLine && !r.Border {
-			fill(gtx, image.Rect(0, y, full.X, y+h), lineBg)
+			fill(gtx, image.Rect(0, y, full.X, y+h), w.c.lineBg)
 		}
 		if doc.Block(r.Style) == "code" {
-			fill(gtx, image.Rect(w.textX-gtx.Dp(4), y, full.X-pad, y+h), codeBg)
+			fill(gtx, image.Rect(w.textX-gtx.Dp(4), y, full.X-pad, y+h), w.c.codeBg)
 		}
 		if r.Line != last {
-			c := gutterFg
+			c := w.c.gutterFg
 			if r.Line == curLine {
-				c = gutterCur
+				c = w.c.gutterCur
 			}
 			num := fmt.Sprintf("%*d", gutterCols-2, r.Line+1)
 			w.label(gtx, pad, y+(h-lineHeight(gtx, 13))/2, 13, num, c, font.Normal, font.Regular)
 		}
 		last = r.Line
-		c, weight, style := look(r)
-		w.label(gtx, w.textX, y, sp, r.Text, c, weight, style)
+		c, weight, slant := w.look(r)
+		w.label(gtx, w.textX, y, sp, r.Text, c, weight, slant)
 		if doc.Block(r.Style) == "done" && r.Prefix < len([]rune(r.Text)) {
 			x0 := w.textX + int(adv*float32(r.Prefix))
 			x1 := w.textX + int(adv*float32(len([]rune(r.Text))))
-			fill(gtx, image.Rect(x0, y+h/2, x1, y+h/2+max(1, gtx.Dp(1))), quoteFg)
+			fill(gtx, image.Rect(x0, y+h/2, x1, y+h/2+max(1, gtx.Dp(1))), w.c.quoteFg)
 		}
 		if i == w.view.CurRow {
 			x := w.textX + int(adv*float32(w.view.CurColumn))
-			fill(gtx, image.Rect(x, y+h/8, x+max(2, gtx.Dp(2)), y+h-h/8), caret)
+			fill(gtx, image.Rect(x, y+h/8, x+max(2, gtx.Dp(2)), y+h-h/8), w.c.caret)
 		}
 		w.rows = append(w.rows, drawn{row: i, y: y, h: h, adv: adv})
 		y += h
 	}
 
 	// The status line.
-	fill(gtx, image.Rect(0, body, full.X, full.Y), statusBg)
+	fill(gtx, image.Rect(0, body, full.X, full.Y), w.c.statusBg)
 	state := "saved"
 	if w.ed.Dirty {
 		state = "edited"
@@ -243,11 +239,11 @@ func (w *Window) Frame(gtx layout.Context) {
 	if w.ed.Note != "" {
 		status += " · " + w.ed.Note
 	}
-	w.label(gtx, pad, body+(statusH-lineHeight(gtx, 12))/2, 12, status, statusFg, font.Normal, font.Regular)
+	w.label(gtx, pad, body+(statusH-lineHeight(gtx, 12))/2, 12, status, w.c.statusFg, font.Normal, font.Regular)
 	hint := "Ctrl+T table · Ctrl+G borders · Ctrl+1-3 headings"
 	hw := int(w.advance(gtx, 12) * float32(len(hint)))
 	if hw+pad*2 < full.X-int(w.advance(gtx, 12)*float32(len([]rune(status)))) {
-		w.label(gtx, full.X-pad-hw, body+(statusH-lineHeight(gtx, 12))/2, 12, hint, gutterFg, font.Normal, font.Regular)
+		w.label(gtx, full.X-pad-hw, body+(statusH-lineHeight(gtx, 12))/2, 12, hint, w.c.gutterFg, font.Normal, font.Regular)
 	}
 }
 
@@ -258,20 +254,20 @@ func tableName(n string) string {
 	return n
 }
 
-func look(r doc.Row) (color.NRGBA, font.Weight, font.Style) {
-	c, wt, st := fg, font.Normal, font.Regular
+func (w *Window) look(r doc.Row) (color.NRGBA, font.Weight, font.Style) {
+	c, wt, st := w.c.fg, font.Normal, font.Regular
 	switch doc.Block(r.Style) {
 	case "h1", "h2", "h3":
-		c, wt = heading, font.Bold
+		c, wt = w.c.heading, font.Bold
 	case "quote":
-		c, st = quoteFg, font.Italic
+		c, st = w.c.quoteFg, font.Italic
 	case "code":
-		c = codeFg
+		c = w.c.codeFg
 	case "done":
-		c = quoteFg
+		c = w.c.quoteFg
 	}
 	if r.Border {
-		c = border
+		c = w.c.border
 	}
 	if doc.Has(r.Style, "bold") {
 		wt = font.Bold

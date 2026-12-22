@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Git custom merge driver for SQLite databases (*.db, *.sqlite) using sqldiff.
 #
-# Installed via .gitattributes (`*.db -text merge=sqlite`) and git config:
+# Installed by `make hooks` (tools/githooks/install.sh) with .gitattributes
+# (`*.db -text diff=sqlite merge=sqlite`) and git config:
 #   git config merge.sqlite.name "SQLite 3-way row merge using sqldiff"
 #   git config merge.sqlite.driver "tools/sqlite-merge.sh %O %A %B %P"
+# Needs sqldiff + sqlite3 on PATH (macOS: brew install sqlite; see docs/tooling/SQLiteGit.md).
 #
 # Arguments from Git:
 #   $1 (%O) = ancestor (base)
@@ -21,6 +23,7 @@ DBPATH="${4:-sqlite.db}"
 for bin in sqldiff sqlite3; do
 	if ! command -v "$bin" >/dev/null 2>&1; then
 		echo "sqlite-merge ($DBPATH): missing required tool '$bin' in PATH" >&2
+		echo "  run: make hooks   # after putting sqldiff on PATH; docs/tooling/SQLiteGit.md" >&2
 		exit 1
 	fi
 done

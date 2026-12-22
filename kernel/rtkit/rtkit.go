@@ -57,7 +57,14 @@ type RTKit struct {
 	syslogOut   func(string)  // SetSyslog: where the firmware's syslog goes
 	syslogLines int
 	epmaps      int // EPMAP pages seen
+	retain      bool
+
+	crashRead func(iova uint64, n int) []byte // SetCrashReader
 }
+
+// RetainBuffers keeps the shared buffers when Run ends, for firmware that
+// goes on running and writing to them (the PMP). Call it before Run.
+func (r *RTKit) RetainBuffers() { r.retain = true }
 
 // New prepares an RTKit client. Run must be started before Boot.
 func New(name string, mbox Mailbox, alloc *dma.Allocator, iommu dma.IOMMU) *RTKit {
@@ -70,7 +77,9 @@ func New(name string, mbox Mailbox, alloc *dma.Allocator, iommu dma.IOMMU) *RTKi
 // Run is the mailbox owner loop. It returns when ctx is done or the
 // coprocessor misbehaves (bad version, crash).
 func (r *RTKit) Run(ctx context.Context) error {
-	defer r.freeBuffers()
+	if !r.retain {
+		defer r.freeBuffers()
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -173,7 +182,8 @@ func (r *RTKit) management(ctx context.Context, v uint64) error {
 func (r *RTKit) system(ctx context.Context, ep uint8, v uint64) error {
 	switch {
 	case ep == EPOSLog && field(v, 63, 56) == bufferRequest:
-		// OSLog has its own layout: type 63:56, size 55:36, IOVA 35:0.
+		// OSLog has its own layout: type 63:56, size in bytes 55:36,
+		// IOVA >> 12 in 35:0.
 		size, iova := field(v, 55, 36), field(v, 35, 0)
 		if iova != 0 {
 			return r.send(ctx, ep, v)
@@ -182,12 +192,12 @@ func (r *RTKit) system(ctx context.Context, ep uint8, v uint64) error {
 		if err != nil {
 			return err
 		}
-		return r.send(ctx, ep, put(bufferRequest, 63, 56)|put(size, 55, 36)|put(io, 35, 0))
+		return r.send(ctx, ep, oslogReply(size, io))
 
 	case msgType(v) == bufferRequest:
 		pages, iova := bufferFields(v)
 		if ep == EPCrashlog && r.haveBuffer(ep) {
-			return fmt.Errorf("rtkit %s: coprocessor crashed (crashlog at iova %#x)", r.Name, iova)
+			return r.crashed(iova)
 		}
 		if iova != 0 {
 			// The firmware supplied its own buffer (the SMC's, in its SRAM).

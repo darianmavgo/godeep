@@ -174,13 +174,17 @@ func (c *Controller) PrepareSpeaker(p SpeakerPlan) error {
 
 // ArmTX is the serdes reset that has to finish before DMA starts.
 func (c *Controller) ArmTX(ctx context.Context, cl int) error {
+	return c.arm(ctx, cl, SERDES_TXA, SERDES_CONF)
+}
+
+func (c *Controller) arm(ctx context.Context, cl int, unit, confReg uint64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.validCluster(cl); err != nil {
 		return err
 	}
-	conf := clOff(cl, SERDES_TXA+SERDES_CONF)
-	status := clOff(cl, SERDES_TXA+SERDES_STATUS)
+	conf := clOff(cl, unit+confReg)
+	status := clOff(cl, unit+SERDES_STATUS)
 	c.rmw(conf, SERDES_CONF_SYNC_SEL, 0)
 	c.rmw(conf, SERDES_CONF_SYNC_SEL, 7<<16)
 	c.rmw(status, SERDES_STATUS_EN|SERDES_STATUS_RST, SERDES_STATUS_RST)
@@ -190,7 +194,7 @@ func (c *Controller) ArmTX(ctx context.Context, cl int) error {
 	if c.clusters.Read32(status)&SERDES_STATUS_RST != 0 {
 		return fmt.Errorf("mca: cluster %d serdes reset did not finish", cl)
 	}
-	c.say("cluster %d serdes reset cleared", cl)
+	c.say("cluster %d serdes %#x reset cleared", cl, unit)
 	c.rmw(conf, SERDES_CONF_SYNC_SEL, 0)
 	c.rmw(conf, SERDES_CONF_SYNC_SEL, uint32(cl+1)<<16)
 	return sleepLocked(ctx, &c.mu, 100*time.Microsecond)

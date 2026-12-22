@@ -131,19 +131,26 @@ func (s *State) prune() []*job {
 // statusErr is a command's failure that needs no message (false, test).
 type statusErr int
 
-func (e statusErr) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+func (e statusErr) Error() string   { return fmt.Sprintf("exit status %d", int(e)) }
+func (e statusErr) ExitStatus() int { return int(e) }
+
+// exitCoder is implemented by errors carrying a silent process exit status
+// (such as statusErr or coreutils grep's no-match exit 1).
+type exitCoder interface {
+	ExitStatus() int
+}
 
 // errInterrupted: the foreground pipeline was stopped with ^C; the rest
 // of the command list doesn't run.
 var errInterrupted = errors.New("interrupted")
 
 func exitStatus(err error) int {
-	var se statusErr
+	var ec exitCoder
 	switch {
 	case err == nil:
 		return 0
-	case errors.As(err, &se):
-		return int(se)
+	case errors.As(err, &ec):
+		return ec.ExitStatus()
 	case errors.Is(err, errInterrupted):
 		return 130
 	}
@@ -161,8 +168,8 @@ func (e *cmdError) Unwrap() error { return e.err }
 
 // report prints a command's error, unless it needs none.
 func report(w io.Writer, fallback string, err error) {
-	var se statusErr
-	if w == nil || err == nil || errors.As(err, &se) || errors.Is(err, errInterrupted) {
+	var ec exitCoder
+	if w == nil || err == nil || errors.As(err, &ec) || errors.Is(err, errInterrupted) {
 		return
 	}
 	name := fallback

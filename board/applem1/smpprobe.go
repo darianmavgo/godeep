@@ -264,7 +264,7 @@ func smpGateWalk(aff uint64, report func(string)) {
 func probeMemory(release uint64, step func(string) error) error {
 	ramStart, _ := runtime.MemRegion()
 	where := func(a uint64) string {
-		pa, attr, lvl, ok := pgtable.Walk(&pm, ptRoot, a)
+		pa, attr, lvl, ok := granule.Walk(&pm, ptRoot, a)
 		if !ok {
 			return fmt.Sprintf("%#x: NOT MAPPED (level %d)", a, lvl)
 		}

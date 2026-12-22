@@ -28,6 +28,15 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 | Desktop style sheets (captured from Omarchy) | `desktop.styles`, `desktop.style` (key `current`) | `desktop_styles` | `settings.StyleSheet`; `apps/sh/deskstyle.go` | `omarchystyle` (host), `desktop -s NAME` |
 | Pictures kept with the settings (a style's wallpapers): WebP, PNG or JPEG (`PictureMIME`); converted to lossless WebP only when that is smaller | `images` **table** (schema 12) | `images_usage` | `st.Images(style).Get/Put/List` | `settings sql 'SELECT * FROM images_usage'` |
 | Font files kept with the settings (a style's terminal font) | `fonts` **table** (schema 13) | `fonts_usage` | `st.Fonts(style).Get/Put/List` | `settings sql 'SELECT * FROM fonts_usage'` |
+| Each network's address and DNS servers | `net.setup` (key: the Wi-Fi network's name, or `wired`) | `net_setup` | `apps/sh/radios.go`; `net/netstack/setup.go` | `netset`, Settings |
+| Desktop choices: appearance, night color, zoom, narrator, sound, second monitor | `desktop.prefs` (keys `appearance`, `night`, `zoom`, `narrator`, `sound`, `displays`, `radios`, `keyboard`, `pointer`, `energy`, `mic`, `mode`) | `desktop_prefs` | `apps/sh/appearance.go`, `apps/sh/deskprefs.go`; applied by `apps/sh/deskmodes.go` and `apps/sh/deskhouse.go` within a second of any change | `appearance`, `night`, `zoom`, `narrator`, `displays`, `battery`, `mic`, `kbd`, `mouse`, Settings window |
+| Desktop modes: bar, menus, keys, windows | `desktop.modes` (key: mode name) | `desktop_modes` | `apps/deskmode` ([Modes.md](Modes.md)) | `mode`, Settings ▸ Desktop |
+| Notifications (the newest 200) | `notifications` **table** | the table | `st.AddNotification`, `st.Notifications`; `apps/sh/notify.go` | `notify TITLE [BODY]`, the clock's menu |
+| Where trashed files came from (the files stay on their volume, in `.Trash`) | `trash` **table** | the table | `st.AddTrash`, `st.Trash`; `apps/sh/trash.go` | `trash`, the Files window |
+| Screenshots (PNG) | `screenshots` **table** | `screenshot_list` (without the pictures) | `st.AddScreenshot`, `st.Screenshots`; `apps/sh/shot.go` | `screenshot ls`, `screenshot save ID PATH` |
+| Audio shots: what the microphone heard, as WAV (a self-test keeps one of what it plays) | `audio_shots` **table** | `audio_shot_list` (without the sound) | `st.AddAudioShot`, `st.AudioShots`; `apps/sh/audioshot.go` | `audioshot [SECONDS]`, `audioshot ls`, `audioshot play ID`, `audioshot save ID PATH` |
+| File names, for the search | `file_index` **table** | `file_index_usage` | `st.IndexFiles`, `st.SearchFiles`; `apps/sh/search.go` | `search TEXT`, `search -index` |
+| WASI programs run by wazero | `wasm_app` **table** | `wasm_apps` (name, usage, size, updated; the module stays in the table) | `st.WasmApp`, `st.PutWasmApp`, `st.DeleteWasmApp`; `apps/wasm.Seed` inserts `hello` when that row is missing | `wasm`, `hello [TEXT...]`, `settings sql 'SELECT name, size FROM wasm_apps'` |
 | Everything, summarised | – | `namespaces` | `st.Namespaces` | `settings` |
 
 ## Where it is

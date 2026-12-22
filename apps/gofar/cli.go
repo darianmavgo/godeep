@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imroc/req/v3"
-
 	"godeep/pkg/settings"
 )
 
@@ -265,7 +263,7 @@ type CLIEnv struct {
 	ReadFile  func(path string) ([]byte, error)
 	WriteFile func(path string, data []byte) error
 	Store     *settings.Store
-	Client    *req.Client
+	Client    *http.Client
 	ReqOpts   RequestOptions
 }
 

@@ -140,10 +140,10 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 	k := &transport{ctx: ctx, c: c, ctl: ctl, st: st}
 	k.kbd = input.Keyboard{Emit: k.emit, Events: st.kbdEvents}
 	if old := st.keyboard; old != nil {
-		k.kbd.SetLayout(old.Layout()) // a restarted driver keeps the layout
+		k.kbd.Tune(old.Tuned()) // a restarted driver keeps the tuning
 	}
 	st.set(func() { st.keyboard = &k.kbd })
-	k.tp = Trackpad{Events: st.tpEvents}
+	k.tp = Trackpad{Events: st.tpEvents, Tuned: k.kbd.Tuned}
 	st.set(func() {
 		st.mode = "blind reads"
 		if c.Ready != nil {
@@ -336,7 +336,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 // keyboard's and trackpad's events come from it (input.Sources).
 type Stats struct {
 	kbdEvents, tpEvents *input.Broadcaster
-	keyboard            *input.Keyboard // for SetLayout (its layout is atomic)
+	keyboard            *input.Keyboard // for Tune (its tuning is atomic)
 
 	booted, tp, replies, mtWrites int
 	tpTouch                       bool
@@ -358,12 +358,12 @@ func (s *Stats) set(f func()) {
 	f()
 }
 
-// SetLayout implements input.LayoutSetter: the internal keyboard's layout.
-func (s *Stats) SetLayout(l *input.Layout) {
+// Tune implements input.Tuner for the internal keyboard and trackpad.
+func (s *Stats) Tune(t *input.Tuning) {
 	var k *input.Keyboard
 	s.set(func() { k = s.keyboard })
 	if k != nil {
-		k.SetLayout(l)
+		k.Tune(t)
 	}
 }
 

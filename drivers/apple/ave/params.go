@@ -1,0 +1,168 @@
+package ave
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"math/big"
+)
+
+// Profile is the H.264 profile, by its profile_idc.
+type Profile int
+
+const (
+	Baseline Profile = 66
+	Main     Profile = 77
+	High     Profile = 100
+)
+
+// Params describe one video. The zero Profile is Main, the zero GOP 120
+// frames, the zero Quality DefaultQuality.
+type Params struct {
+	Width, Height  int // Width a multiple of 64, Height even
+	FPSNum, FPSDen int // frames a second: FPSNum / FPSDen
+	GOP            int // frames from one key frame to the next; 1: key frames only
+	Quality        int // 1 to 100; every frame gets the same QP, or with a BitRate none a better one
+	Profile        Profile
+	BitRate        int // bits a second to keep to by raising the QP; 0: whatever Quality takes. Doesn't work: the firmware ignores a picture's own QP
+	// Thrifty makes P pictures cheap. Without it the firmware spends most of
+	// a P picture on random motion vectors, 30 Mbit/s at 1080p whatever the
+	// QP (Linux's driver too). On a camera film at quality 60 it took a fifth
+	// of the bits for 0.3 dB less (2026-12-17, TestEncoderTune).
+	Thrifty bool
+}
+
+const (
+	DefaultQuality = 60
+	defaultGOP     = 120
+
+	// The encoder reads rows one picture width apart whatever stride it is
+	// told, and Linux tells it multiples of 64 (a 656 pixel wide video comes
+	// out skewed there).
+	widthStep   = 64
+	pageSize    = 0x4000
+	refSlots    = 2 // reconstructed pictures: one written, one referred to
+	frameSlots  = 3 // pictures the firmware holds at once
+	lowresSets  = 4
+	workSets    = 4
+	entropyPair = 2
+)
+
+// params is Params with everything the firmware's commands derive from them.
+type params struct {
+	w, h, cw, ch   int
+	fpsNum, fpsDen uint64
+	gop, refs, qp  int
+	profile        Profile
+	levelIDC       int
+	codedCap       int
+	thrifty        bool
+}
+
+// qualityQP is the QP macOS's VideoToolbox uses for quality index/100
+// (omacom/linux-aurora, ave-sess.c).
+var qualityQP = [101]uint8{
+	48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 47, 47, 47, 46, 46, 46, 45, 45, 44,
+	44, 44, 43, 43, 43, 42, 42, 42, 41, 41, 40, 40, 40, 39, 39, 39, 38, 38, 37, 37,
+	37, 36, 36, 35, 35, 35, 34, 34, 33, 33, 33, 32, 32, 31, 31, 30, 30, 29, 29, 29,
+	28, 28, 27, 27, 26, 26, 25, 25, 24, 24, 23, 23, 22, 22, 21, 21, 20, 20, 19, 18,
+	18, 17, 17, 16, 15, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
+	0,
+}
+
+// levels are H.264's table A-1 from level 2.1, the lowest that allows the
+// 4 Mbit/s Linux's driver assumes: level_idc, macroblocks a frame and a second.
+var levels = []struct{ idc, frame, rate int }{
+	{21, 792, 19800}, {22, 1620, 20250}, {30, 1620, 40500}, {31, 3600, 108000}, {32, 5120, 216000},
+	{40, 8192, 245760}, {41, 8192, 245760}, {42, 8704, 522240}, {50, 22080, 589824}, {51, 36864, 983040},
+	{52, 36864, 2073600},
+}
+
+func alignUp(v, a int) int { return (v + a - 1) / a * a }
+func divUp(v, a int) int   { return (v + a - 1) / a }
+
+func pow2(v int) int {
+	p := 1
+	for p < v {
+		p <<= 1
+	}
+	return p
+}
+
+func (in Params) resolve() (params, error) {
+	if in.Profile == 0 {
+		in.Profile = Main
+	}
+	if in.GOP == 0 {
+		in.GOP = defaultGOP
+	}
+	if in.Quality == 0 {
+		in.Quality = DefaultQuality
+	}
+	switch {
+	case in.Width < 64 || in.Width > 4096 || in.Width%widthStep != 0 || in.Height < 64 || in.Height > 4096 || in.Height%2 != 0:
+		return params{}, fmt.Errorf("ave: can't encode %dx%d: the width must be a multiple of 64, the height even, both 64 to 4096", in.Width, in.Height)
+	case in.FPSNum <= 0 || in.FPSDen <= 0 || in.FPSNum/in.FPSDen > 1000:
+		return params{}, fmt.Errorf("ave: bad frame rate %d/%d", in.FPSNum, in.FPSDen)
+	case in.GOP < 1 || in.Quality < 1 || in.Quality > 100 || in.BitRate < 0:
+		return params{}, fmt.Errorf("ave: bad key frame distance %d, quality %d or bit rate %d", in.GOP, in.Quality, in.BitRate)
+	case in.Profile != Baseline && in.Profile != Main && in.Profile != High:
+		return params{}, fmt.Errorf("ave: unknown profile %d", in.Profile)
+	}
+	p := params{w: in.Width, h: in.Height, cw: in.Width, ch: alignUp(in.Height, 16),
+		fpsNum: uint64(in.FPSNum), fpsDen: uint64(in.FPSDen), gop: in.GOP, refs: refSlots,
+		qp: int(qualityQP[in.Quality]), profile: in.Profile, thrifty: in.Thrifty}
+	if p.gop == 1 {
+		p.refs = 1
+	}
+	// Twice the picture: constant quality has no other bound.
+	p.codedCap = max(alignUp(2*alignUp(3*p.cw*p.ch/2, pageSize), pageSize), 0x3c000)
+	mbs := p.cw * p.ch / 256
+	side := max(p.cw, p.ch) / 16
+	for _, l := range levels {
+		if mbs <= l.frame && side*side <= 8*l.frame && uint64(mbs)*p.fpsNum <= uint64(l.rate)*p.fpsDen {
+			p.levelIDC = l.idc
+			return p, nil
+		}
+	}
+	return params{}, errors.New("ave: no H.264 level allows this size at this rate")
+}
+
+func (p *params) fpsInt() uint32 {
+	return uint32(max((p.fpsNum+p.fpsDen/2)/p.fpsDen, 1))
+}
+
+// double is num/den as the firmware's double, rounded down as Linux does.
+func double(num, den uint64) uint64 {
+	q := new(big.Float).SetPrec(53).SetMode(big.ToZero)
+	q.Quo(new(big.Float).SetUint64(num), new(big.Float).SetUint64(den))
+	f, _ := q.Float64()
+	return math.Float64bits(f)
+}
+
+// recon is where the parts of a reconstructed picture lie: compressed luma
+// and chroma tiles, then the two tables that describe them.
+type recon struct{ luma, chroma, lumaMeta, chromaMeta, size int }
+
+func (p *params) recon() recon {
+	lc, lr := divUp(p.cw, 32), divUp(p.ch+4, 32)
+	cc, cr := divUp(p.cw/2, 16), divUp(p.ch/2+4, 16)
+	r := recon{chroma: 1024 * lc * lr}
+	r.lumaMeta = alignUp(r.chroma+alignUp(512*cc*cr, 128), 128)
+	lm := alignUp(32*pow2(lc)*pow2(lr), 128)
+	r.chromaMeta = r.lumaMeta + lm
+	r.size = r.lumaMeta + alignUp(lm+alignUp(8*pow2(cc)*pow2(cr), 128), 128)
+	return r
+}
+
+// Sizes of the firmware's working buffers (ave-sizes.h, H.264).
+func (p *params) colocatedSize() int { return alignUp(8*p.w, 128) * divUp(p.h, 16) }
+func (p *params) lowresSize() int    { return alignUp(p.w, 64) * (p.ch/4 + 12) }
+func (p *params) searchSize() int    { return alignUp(4*p.w, 128)*divUp(p.h, 64) + 1024 }
+func (p *params) rowInfoSize() int   { return alignUp(16*p.w, pageSize) }
+func (p *params) rowPixelSize() int  { return alignUp(alignUp(64*p.w, 1024), pageSize) }
+func (p *params) rowDataSize() int   { return alignUp(56*divUp(p.w, 16), pageSize) }
+func (p *params) rowFWSize() int     { return alignUp(4*p.w, pageSize) }
+func (p *params) entropySize() int   { return alignUp(64*p.w, 1024) * max(8, divUp(p.h, 64)) }
+func (p *params) statsSize() int     { return alignUp(82*p.cw*p.ch/256, pageSize) }
+func (p *params) pictureSize() int   { return p.w * p.ch * 3 / 2 }

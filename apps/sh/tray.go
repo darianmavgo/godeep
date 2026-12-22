@@ -31,10 +31,30 @@ const (
 type trayState struct {
 	mu         sync.Mutex
 	st         wm.BarStatus
+	facts      trayFacts // st was made from them
 	prev       []time.Duration
 	prevAt     time.Time
-	icons      bool       // the bar's font has Nerd Font icons: labels are icons (iconLabels)
-	btStoreVol vfs.Volume // last GODEEPDATA volume handed to bluetooth.Host.UseStore
+	unread     int        // notifications not seen yet (deskhouse.go)
+	icons      bool             // the bar's font has Nerd Font icons: labels are icons (iconLabels)
+	btStoreVol vfs.Volume       // last GODEEPDATA volume handed to bluetooth.Host.UseStore
+	custom     *wm.TrayRegistry // third-party status pills registered via tray.icon IPC
+}
+
+func (s *trayState) registry() *wm.TrayRegistry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.custom == nil {
+		s.custom = wm.NewTrayRegistry()
+	}
+	return s.custom
+}
+
+func (s *trayState) applyCustom() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.custom != nil {
+		s.custom.Apply(&s.st)
+	}
 }
 
 // ensureBTStore binds saved Bluetooth bonds from GODEEPDATA as soon as both the
@@ -78,15 +98,29 @@ func (s *trayState) get() wm.BarStatus {
 	return s.st
 }
 
+func (s *trayState) now() trayFacts {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.facts
+}
+
 func (s *trayState) sample(env Env) {
 	f := readFacts(env, &s.prev, &s.prevAt)
 	st := formatTray(f)
-	addSessionPills(&st, session.snap(), wallNow(env)())
+	snap := session.snap()
+	snap.Outputs = audioOutputs(env)
+	addSessionPills(&st, snap, deskNow(env))
 	if s.icons {
 		iconLabels(&st, f)
 	}
 	s.mu.Lock()
-	s.st = st
+	if s.unread > 0 {
+		st.Pills = withNotes(st.Pills, s.unread)
+	}
+	if s.custom != nil {
+		s.custom.Apply(&st)
+	}
+	s.st, s.facts = st, f
 	s.mu.Unlock()
 }
 
@@ -117,11 +151,15 @@ type trayFacts struct {
 	WiFi *wifiFacts
 	BT   *btFacts
 	Bat  *batFacts
+
+	Commit   string
+	BootSlot string
 }
 
 type wifiFacts struct {
 	Booted, LinkUp, Associated bool
 	SSID, State                string
+	Snap                       brcmfmac.WiFiSnap
 }
 
 type btConnFact struct {
@@ -133,17 +171,21 @@ type btFacts struct {
 	State string
 	Conns []btConnFact
 	Bonds []string
+	Off   bool
+	Devs  []bluetooth.DeviceSnap
 }
 
 type batFacts struct {
 	Percent   int
 	Charging  bool
 	LidClosed bool
+	External  bool // a charger is connected, charging or not
 	OK        bool
 }
 
 func readFacts(env Env, prev *[]time.Duration, prevAt *time.Time) trayFacts {
 	var f trayFacts
+	f.Commit, f.BootSlot = env.Commit, env.BootSlot
 	f.GOMAXPROCS = runtime.GOMAXPROCS(0)
 	applySamples(readMetricSamples(), &f)
 	if env.Dev == nil {
@@ -171,14 +213,14 @@ func readFacts(env Env, prev *[]time.Duration, prevAt *time.Time) trayFacts {
 				snap := w.Snapshot()
 				f.WiFi = &wifiFacts{
 					Booted: snap.Booted, LinkUp: snap.LinkUp, Associated: snap.Associated,
-					SSID: snap.SSID, State: snap.State,
+					SSID: snap.SSID, State: snap.State, Snap: snap,
 				}
 			}
 		}
 		if f.BT == nil {
 			if b, ok := s.Service.(btSnapper); ok {
 				snap := b.Snapshot()
-				bf := &btFacts{State: snap.State, Bonds: append([]string(nil), snap.Bonds...)}
+				bf := &btFacts{State: snap.State, Off: snap.Off, Devs: snap.Devs, Bonds: append([]string(nil), snap.Bonds...)}
 				for _, c := range snap.Conns {
 					bf.Conns = append(bf.Conns, btConnFact{Name: c.Name, Battery: c.Battery})
 				}
@@ -189,7 +231,7 @@ func readFacts(env Env, prev *[]time.Duration, prevAt *time.Time) trayFacts {
 			if p, ok := s.Service.(powerSnapper); ok {
 				pct, ch, lid, ok := p.PowerStatus()
 				if ok {
-					f.Bat = &batFacts{Percent: pct, Charging: ch, LidClosed: lid, OK: true}
+					f.Bat = &batFacts{Percent: pct, Charging: ch, LidClosed: lid, External: onCharger(s.Service, ch), OK: true}
 				}
 			}
 		}
@@ -311,6 +353,18 @@ func coreBusy(prev, cur []time.Duration, el time.Duration) (avg float64, cores [
 // device, or a metric that did not read, leaves that pill out.
 func formatTray(f trayFacts) wm.BarStatus {
 	st := wm.BarStatus{Detail: map[string][]string{}}
+	if c := strings.TrimSpace(f.Commit); c != "" {
+		label := c
+		if f.BootSlot != "" {
+			label = f.BootSlot + ":" + c
+		}
+		st.Pills = append(st.Pills, wm.Pill{ID: "commit", Label: label})
+		lines := []string{"commit\t" + c}
+		if f.BootSlot != "" {
+			lines = append(lines, "slot\tslot-"+f.BootSlot)
+		}
+		st.Detail["commit"] = lines
+	}
 	if label := cpuLabel(f); label != "" {
 		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillCPU, Label: label})
 		st.Detail[wm.PillCPU] = cpuLines(f)
@@ -327,11 +381,11 @@ func formatTray(f trayFacts) wm.BarStatus {
 	if f.WiFi != nil {
 		label, alert := wifiLabel(*f.WiFi)
 		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillWiFi, Label: label, Alert: alert})
-		st.Detail[wm.PillWiFi] = wifiLines(*f.WiFi)
+		st.Detail[wm.PillWiFi], _ = wifiMenu(f.WiFi.Snap, wifiState{})
 	}
 	if f.BT != nil {
 		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillBluetooth, Label: btLabel(*f.BT)})
-		st.Detail[wm.PillBluetooth] = btLines(*f.BT)
+		st.Detail[wm.PillBluetooth], _ = btMenu(*f.BT)
 	}
 	if f.Bat != nil && f.Bat.OK {
 		label, alert := batLabel(*f.Bat)
@@ -391,7 +445,42 @@ func volumeLines(s playSnap) []string {
 	if s.Muted {
 		mute = "Unmute"
 	}
-	return []string{state, "Louder", "Quieter", mute, "Open Player"}
+	lines := []string{state, "Louder", "Quieter", mute, "Open Player"}
+	outs := s.Outputs
+	if len(outs) == 0 {
+		outs = []string{"Speakers"}
+	}
+	sel := s.Output
+	if sel == "" {
+		sel = outs[0]
+	}
+	for _, name := range outs {
+		mark := ""
+		if name == sel {
+			mark = "▸ "
+		}
+		lines = append(lines, "Output\t"+mark+name)
+	}
+	return lines
+}
+
+// audioOutputs is Speakers plus every USB headset the host controllers
+// published. The shell reads them from the device manager; it does not
+// keep its own list.
+func audioOutputs(env Env) []string {
+	out := []string{"Speakers"}
+	if env.Dev == nil {
+		return out
+	}
+	type headsets interface{ Headsets() []string }
+	for _, st := range env.Dev.List() {
+		h, ok := st.Service.(headsets)
+		if !ok {
+			continue
+		}
+		out = append(out, h.Headsets()...)
+	}
+	return out
 }
 
 func mediaLines(s playSnap) []string {
@@ -430,7 +519,7 @@ func quietLines(s playSnap) []string {
 
 // clockLines is the clock menu: the date, a Monday-first month, and quiet.
 func clockLines(now time.Time, s playSnap) []string {
-	lines := monthCalendar(now)
+	lines := monthCalendar(now, deskSunday())
 	q := "off"
 	if s.Quiet {
 		q = "on"
@@ -439,13 +528,17 @@ func clockLines(now time.Time, s playSnap) []string {
 	return lines
 }
 
-// monthCalendar is one month, Monday first, today in brackets.
-func monthCalendar(t time.Time) []string {
+// monthCalendar is one month, today in brackets.
+func monthCalendar(t time.Time, sundayFirst bool) []string {
 	year, month, today := t.Date()
 	first := time.Date(year, month, 1, 0, 0, 0, 0, t.Location())
 	lead := (int(first.Weekday()) + 6) % 7 // Monday is 0
 	dim := time.Date(year, month+1, 0, 0, 0, 0, 0, t.Location()).Day()
 	lines := []string{t.Format("Monday 2 January 2006"), "Mo  Tu  We  Th  Fr  Sa  Su"}
+	if sundayFirst {
+		lead = int(first.Weekday())
+		lines[1] = "Su  Mo  Tu  We  Th  Fr  Sa"
+	}
 	row := make([]string, 0, 7)
 	for range lead {
 		row = append(row, "    ")
@@ -470,6 +563,10 @@ func monthCalendar(t time.Time) []string {
 // trayAction is the click on a menu line. "" means the line is a label.
 func trayAction(id, line string) string {
 	switch line {
+	case "Sleep":
+		return "sleep"
+	case "Battery Settings…":
+		return "settings:battery"
 	case "Louder":
 		return "vol-up"
 	case "Quieter":
@@ -488,16 +585,20 @@ func trayAction(id, line string) string {
 		return "media-stop"
 	case "Toggle quiet", "Turn quiet off":
 		return "quiet"
-	case "Open Bluetooth":
-		return "bt-open"
+	}
+	if name, ok := strings.CutPrefix(line, "Output\t"); ok {
+		name = strings.TrimPrefix(name, "▸ ")
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return ""
+		}
+		return "output:" + name
+	}
+	switch line {
 	case "Keyboard light up":
 		return "kbd-up"
 	case "Keyboard light down":
 		return "kbd-down"
-	case "Leave":
-		if id == wm.PillWiFi {
-			return "wifi-leave"
-		}
 	}
 	return ""
 }
@@ -560,6 +661,8 @@ func iconLabels(st *wm.BarStatus, f trayFacts) {
 			}
 		case wm.PillBluetooth:
 			switch b := *f.BT; {
+			case b.Off:
+				p.Label = icBTOff
 			case len(b.Conns) == 1:
 				c := b.Conns[0]
 				name := clipLabel(c.Name)
@@ -629,7 +732,7 @@ func cpuLines(f trayFacts) []string {
 }
 
 func wifiLabel(w wifiFacts) (string, bool) {
-	if !w.Booted {
+	if !w.Booted || w.Snap.Off {
 		return "Wi-Fi off", false
 	}
 	if w.Associated {
@@ -644,28 +747,10 @@ func wifiLabel(w wifiFacts) (string, bool) {
 	return "Wi-Fi down", true
 }
 
-func wifiLines(w wifiFacts) []string {
-	ssid := w.SSID
-	if ssid == "" {
-		ssid = "-"
-	}
-	link := "down"
-	if w.LinkUp {
-		link = "up"
-	}
-	assoc := "no"
-	if w.Associated {
-		assoc = "yes"
-	}
-	lines := []string{"SSID\t" + ssid, "associated\t" + assoc, "link\t" + link}
-	if w.State != "" {
-		lines = append(lines, "state\t"+w.State)
-	}
-	lines = append(lines, "Leave")
-	return lines
-}
-
 func btLabel(b btFacts) string {
+	if b.Off {
+		return "BT off"
+	}
 	if len(b.Conns) == 1 {
 		c := b.Conns[0]
 		name := clipLabel(c.Name)
@@ -689,29 +774,6 @@ func btLabel(b btFacts) string {
 	return "BT 0"
 }
 
-func btLines(b btFacts) []string {
-	var lines []string
-	if len(b.Conns) == 0 {
-		lines = append(lines, "no connections")
-	}
-	for _, c := range b.Conns {
-		name := c.Name
-		if name == "" {
-			name = "device"
-		}
-		if c.Battery >= 0 {
-			lines = append(lines, fmt.Sprintf("%s\t%d%%", name, c.Battery))
-		} else {
-			lines = append(lines, name)
-		}
-	}
-	for _, name := range b.Bonds {
-		lines = append(lines, "bonded\t"+name)
-	}
-	lines = append(lines, "Open Bluetooth")
-	return lines
-}
-
 func batLabel(b batFacts) (string, bool) {
 	s := fmt.Sprintf("Bat %d%%", b.Percent)
 	if b.Charging {
@@ -723,7 +785,9 @@ func batLabel(b batFacts) (string, bool) {
 func batLines(b batFacts) []string {
 	ch := "on battery"
 	if b.Charging {
-		ch = "connected"
+		ch = "charging"
+	} else if b.External {
+		ch = "connected, not charging"
 	}
 	lid := "open"
 	if b.LidClosed {
@@ -735,6 +799,8 @@ func batLines(b batFacts) []string {
 		"lid\t" + lid,
 		"Keyboard light up",
 		"Keyboard light down",
+		"Sleep",
+		"Battery Settings…",
 	}
 }
 
@@ -777,7 +843,12 @@ func pillTitle(id string) string {
 		return "Quiet"
 	case wm.PillClock:
 		return "Clock"
+	case pillNotes:
+		return "Notifications"
 	default:
+		if name, ok := strings.CutPrefix(id, wm.CustomPillPrefix); ok {
+			return name
+		}
 		return id
 	}
 }

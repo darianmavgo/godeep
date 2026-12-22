@@ -1,6 +1,6 @@
 # DCP: the display coprocessor, from RTKit to a bar beside the notch
 
-Plan written 2026-12-07. Status: RTKit boots on the Mac (`dcp0`, 12-07 20:24). **2026-12-08 09:32 boot: steps 1–3 work on the Mac**: IOMFB ready in 587 ms, 6 modes, swaps of iBoot's buffer complete in 8.2 ms (`nextboot-6-iomfb.txt`); the ruler photo (`screens/IMG_2433.JPG`) puts the notch over x 1536–1920. **2026-12-08 11:47:** the desktop drew through `dcp0` (43 swaps, all complete, 12 ms each). **2026-12-08 22:14:** IOMFB comes up at boot (720 ms) and the desktop stays on it (392 frames, swaps complete). Brightness (`dcp brightness`, F1/F2) and vsync-paced presents are written and have not been confirmed on the panel. The bar in the 74 rows beside the notch, as its own DCP surface, is still the part that has not been seen.
+Plan written 2026-12-07. Status: RTKit boots on the Mac (`dcp0`, 12-07 20:24). **2026-12-08 09:32 boot: steps 1–3 work on the Mac**: IOMFB ready in 587 ms, 6 modes, swaps of iBoot's buffer complete in 8.2 ms (`nextboot-6-iomfb.txt`); the ruler photo (`screens/IMG_2433.JPG`) puts the notch over x 1536–1920. **2026-12-08 11:47:** the desktop drew through `dcp0` (43 swaps, all complete, 12 ms each). **2026-12-08 22:14:** IOMFB comes up at boot (720 ms) and the desktop stays on it (392 frames, swaps complete). **2026-12-16 14:55:** vsync-paced presents and the hardware pointer work (TestDCP; again 2026-12-17 09:31, 120 frames 8.33 ms apart), and the user reported that day that the brightness keys work. The notes below on what wasn't confirmed are from 2026-12-08. The bar in the 74 rows beside the notch, as its own DCP surface, is still the part that has not been seen.
 
 ## What we know about this Mac's DCP
 
@@ -80,6 +80,11 @@ Each step ends with a check on the real Mac, or (pure logic only) host tests 50x
 - Brightness comes with each swap: the brightness fields of Asahi's swap record. Brightness keys go to a `brightness` signal (the bar can show it) and fade over 150 ms.
 - Planes: `compositor.BackendCaps.MaxPlanes` set to what the firmware accepts per swap. GDL `layer: own` nodes (the bar, the launcher, the pointer) are promoted to planes. Moving one is a swap with new coordinates.
 - **Check:** `gpu demo` shows no tearing; the plane stats in the log show the pointer moving with no recomposite; the brightness keys work.
+
+Written 2026-12-16 (`TestDCP` checks the timing; what it looks like takes a person):
+- Presents already waited for swap_complete and used two buffers. A present cancelled while its swap was on the way forgot that swap, and the next one drew in the buffer on the panel; now it stays pending until the firmware answers.
+- The pointer is surface 1 (`pointer.go`, `gpu.Cursor`), the only other one this Mac's `apple,iomfb-surfaces` allows. It is always 64x64 and whole on the screen: a smaller or clipped blended surface crashes the firmware. A frame takes the pointer along; with no frame it gets a swap of its own after 2 ms.
+- The HDMI monitor gets the pointer too, shrunk with the picture. It still reads the panel's own buffers, so fast motion can tear there.
 
 ### 6. Later
 - ProMotion: switch modes, and drop to a low rate when idle.

@@ -1,0 +1,263 @@
+// Package dom is a small document tree built from golang.org/x/net/html,
+// the HTML parser Blink-shaped code in this repo stands in for.
+package dom
+
+import (
+	"io"
+	"strings"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
+)
+
+// Type discriminates nodes.
+type Type int
+
+const (
+	TypeDocument Type = iota
+	TypeElement
+	TypeText
+	TypeComment
+	TypeDoctype
+	TypeFragment
+)
+
+// Node is an element, character data, a doctype, a fragment, or the document.
+type Node struct {
+	Type Type
+	// Tag is the element's local name, or the doctype's name.
+	Tag string
+	// NS is "" for HTML elements, else "svg", "math", or a namespace URI.
+	NS   string
+	Attr map[string]string
+	// Text is the data of text and comment nodes.
+	Text     string
+	Parent   *Node
+	Children []*Node
+	// Content holds a <template>'s children, which are not in the tree.
+	Content *Node
+	// ShadowRoot holds an element's attached ShadowRoot fragment, if any.
+	ShadowRoot *Node
+	// ShadowHost points from a ShadowRoot fragment back to its host element.
+	ShadowHost *Node
+	// Owner is the document that created or adopted the node.
+	Owner *Node
+
+	attrOrder []string
+}
+
+// Parse reads an HTML document as a scripting-enabled browser would:
+// <noscript> contents stay unparsed.
+func Parse(r io.Reader) (*Node, error) {
+	return parse(r, true)
+}
+
+// ParseString parses an HTML document from s.
+func ParseString(s string) (*Node, error) {
+	if doc, ok := fastParseHTML(s); ok {
+		return doc, nil
+	}
+	return Parse(strings.NewReader(s))
+}
+
+// ParseNoScript parses s with scripting disabled, so <noscript> is live markup.
+func ParseNoScript(s string) (*Node, error) {
+	return parse(strings.NewReader(s), false)
+}
+
+func parse(r io.Reader, scripting bool) (*Node, error) {
+	root, err := html.ParseWithOptions(r, html.ParseOptionEnableScripting(scripting))
+	if err != nil {
+		return nil, err
+	}
+	doc := &Node{Type: TypeDocument}
+	convertChildren(doc, doc, root)
+	return doc, nil
+}
+
+// ParseFragment parses s as the innerHTML of context and returns a fragment.
+func ParseFragment(context *Node, s string) (*Node, error) {
+	tag := "body"
+	if context != nil && context.Type == TypeElement && context.NS == "" {
+		tag = context.Tag
+	}
+	nodes, err := html.ParseFragment(strings.NewReader(s), &html.Node{
+		Type: html.ElementNode, Data: tag, DataAtom: atom.Lookup([]byte(tag)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	doc := context.Document()
+	frag := &Node{Type: TypeFragment, Owner: doc}
+	for _, n := range nodes {
+		if c := convert(doc, frag, n); c != nil {
+			frag.Children = append(frag.Children, c)
+		}
+	}
+	return frag, nil
+}
+
+func convertChildren(doc, to *Node, n *html.Node) {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if ch := convert(doc, to, c); ch != nil {
+			to.Children = append(to.Children, ch)
+		}
+	}
+}
+
+func convert(doc, parent *Node, n *html.Node) *Node {
+	switch n.Type {
+	case html.ElementNode:
+		el := NewElement(doc, strings.ToLower(n.Data))
+		el.NS = n.Namespace
+		el.Parent = parent
+		for _, a := range n.Attr {
+			key := a.Key
+			if a.Namespace != "" {
+				key = a.Namespace + ":" + key
+			}
+			el.SetAttr(key, a.Val)
+		}
+		to := el
+		if el.Content != nil {
+			to = el.Content
+		}
+		convertChildren(doc, to, n)
+		return el
+	case html.TextNode:
+		return &Node{Type: TypeText, Text: n.Data, Parent: parent, Owner: doc}
+	case html.CommentNode:
+		return &Node{Type: TypeComment, Text: n.Data, Parent: parent, Owner: doc}
+	case html.DoctypeNode:
+		return &Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}
+	default:
+		return nil
+	}
+}
+
+// Get returns an attribute. Missing attributes are empty.
+func (n *Node) Get(key string) string {
+	if n == nil || n.Attr == nil {
+		return ""
+	}
+	if v, ok := n.Attr[key]; ok {
+		return v
+	}
+	if hasUpperASCII(key) {
+		return n.Attr[strings.ToLower(key)]
+	}
+	return ""
+}
+
+func hasUpperASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'A' && s[i] <= 'Z' {
+			return true
+		}
+	}
+	return false
+}
+
+// HasClass reports whether want is one of the whitespace-separated class names
+// on n without allocating.
+func (n *Node) HasClass(want string) bool {
+	if n == nil || n.Attr == nil || want == "" {
+		return false
+	}
+	return HasClassWord(n.Attr["class"], want)
+}
+
+// HasClassWord reports whether want appears as a whitespace-delimited token in s.
+func HasClassWord(s, want string) bool {
+	wlen := len(want)
+	if wlen == 0 || len(s) < wlen {
+		return false
+	}
+	i := 0
+	for i < len(s) {
+		for i < len(s) && isHTMLSpace(s[i]) {
+			i++
+		}
+		start := i
+		for i < len(s) && !isHTMLSpace(s[i]) {
+			i++
+		}
+		if i-start == wlen && s[start:i] == want {
+			return true
+		}
+	}
+	return false
+}
+
+func isHTMLSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
+}
+
+// Classes returns the class attribute split on whitespace.
+func (n *Node) Classes() []string {
+	if n == nil {
+		return nil
+	}
+	return strings.Fields(n.Get("class"))
+}
+
+// ByID walks the subtree for an element with that id.
+func (n *Node) ByID(id string) *Node {
+	if n == nil {
+		return nil
+	}
+	if n.Type == TypeElement && n.Get("id") == id {
+		return n
+	}
+	for _, c := range n.Children {
+		if f := c.ByID(id); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+// First returns the first element with the given tag.
+func (n *Node) First(tag string) *Node {
+	if n == nil {
+		return nil
+	}
+	tag = strings.ToLower(tag)
+	if n.Type == TypeElement && n.Tag == tag {
+		return n
+	}
+	for _, c := range n.Children {
+		if f := c.First(tag); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+// TextContent concatenates descendant text. Comments contribute nothing.
+func (n *Node) TextContent() string {
+	if n == nil {
+		return ""
+	}
+	if n.Type == TypeText {
+		return n.Text
+	}
+	var b strings.Builder
+	n.Walk(func(c *Node) {
+		if c.Type == TypeText {
+			b.WriteString(c.Text)
+		}
+	})
+	return b.String()
+}
+
+// Walk visits n and every descendant, preorder.
+func (n *Node) Walk(fn func(*Node)) {
+	if n == nil {
+		return
+	}
+	fn(n)
+	for _, c := range n.Children {
+		c.Walk(fn)
+	}
+}

@@ -15,6 +15,7 @@ import (
 
 	"gioui.org/widget/material"
 
+	"godeep/apps/deskmode"
 	"godeep/apps/keybind"
 	"godeep/kernel/dev"
 	"godeep/kernel/font"
@@ -25,8 +26,8 @@ import (
 	"godeep/kernel/tty"
 	"godeep/kernel/vt"
 	"godeep/kernel/wm"
-	"godeep/pkg/ai"
 	"godeep/pkg/settings"
+	"godeep/pkg/yuv"
 )
 
 // desktop: terminal windows on the screen. The desktop (this builtin's
@@ -39,11 +40,12 @@ import (
 // Keys: typed bytes come from this shell's terminal (TTY.Raw: the console
 // keyboard, the Mac's internal one, or the SSH/serial line this was started
 // from) and go to the focused window, ^C included. Super combinations are
-// the desktop's (they type nothing): Return opens a terminal, W closes the
-// focused one, Q leaves. A click on the empty desktop opens a terminal.
+// the desktop's (they type nothing). Which does what, what the bar and the
+// menus hold and whether windows tile or float is the desktop's mode, a row
+// in godeep.db (apps/deskmode, docs/os/Modes.md).
 
 func init() {
-	builtins["desktop"] = builtin{"desktop [-n N] [-t SECONDS] [-a 1] [-s STYLE] [-g 1]: the desktop, empty at start (nothing loaded ahead of time); a click on the desktop or Super+Return opens a terminal with its own sh, [x] or exit closes one, Super+Q leaves; -n N opens N terminals at start, -a 1 notes, top, lsdev and dmesg on workspaces 1-4, -g 1 the Gio demo (Esc closes it, Cmd+D opens it again); -s picks the style sheet (one stored in godeep.db, such as one captured from Omarchy by omarchystyle, or built in: " + strings.Join(wm.StyleNames(), ", ") + "; default: godeep.db's desktop.style current, else " + defaultStyle + ")", desktopCmd}
+	builtins["desktop"] = builtin{"desktop [-n N] [-t SECONDS] [-a 1] [-s STYLE] [-g 1]: the desktop, empty at start (nothing loaded ahead of time); Super+Return opens a terminal with its own sh, exit closes one; mode switches between macOS's and Omarchy's organization; -n N opens N terminals at start, -a 1 notes, top, lsdev and dmesg on workspaces 1-4, -g 1 the Gio demo (Esc closes it); -s picks the style sheet (one stored in godeep.db, such as one captured from Omarchy by omarchystyle, or built in: " + strings.Join(wm.StyleNames(), ", ") + "; default: godeep.db's desktop.style current, else " + defaultStyle + ")", desktopCmd}
 }
 
 // defaultStyle is the desktop's style sheet (kernel/wm/styles): the
@@ -141,31 +143,57 @@ func settleDisplays(ctx context.Context, env Env, max time.Duration) {
 }
 
 type desktop struct {
-	env    Env
-	parent *proc.Proc
-	m      *wm.Manager
-	style  atomic.Pointer[deskStyle] // swapped whole when the display's scale changes
-	sheet  *style.Sheet              // the style sheet the styles come from
-	assets deskAssets                // its wallpaper and terminal font, from godeep.db
-	kb     atomic.Pointer[keybind.Profile]
-	kbTok  settings.ChangeToken
+	env     Env
+	parent  *proc.Proc
+	m       *wm.Manager
+	style   atomic.Pointer[deskStyle] // swapped whole when the display's scale changes
+	look_   deskLook                  // what the styles are made from; under styling
+	mode    atomic.Pointer[liveMode]  // deskmodes.go
+	kb      atomic.Pointer[keybind.Profile]
+	follow  sync.Mutex // one refresh at a time
+	tok     settings.ChangeToken
+	fixed   bool // a self-test's mode: godeep.db's isn't followed
+	barPoke chan struct{}
+	acts    chan desktopAction
+	menuKey atomic.Int64                 // when a menu last took a key (time.Now().UnixNano())
+	menuUp  atomic.Bool                  // a menu of items has the keyboard
+	house   *housekeeper                 // notifications, night color, second monitor (deskhouse.go)
+	wifi    *wifiKeeper                  // the radios (radios.go)
+	styling sync.Mutex                   // one restyle at a time
+	disp    atomic.Pointer[displaysPref] // as last read
+	panel   gpu.Display                  // the built-in screen
+	input   lastInput                    // when the person last did something (energy.go)
+	layouts atomic.Int32                 // how many keyboard layouts there are to switch between
+
+	menuTitle string       // the open menu's; the main loop's
+	items     *openMenu    // the open menu of items, or nil; the main loop's
+	listed    []*wm.Window // the windows the open menu names (window:N); the main loop's
 
 	ctx context.Context // the desktop's: windows opened for commands live as long as it
 
-	mu    sync.Mutex
-	terms map[*wm.Window]*terminal
-	n     int // terminals opened so far (names)
+	mu          sync.Mutex
+	terms       map[*wm.Window]*terminal
+	gioWakes    map[chan struct{}]struct{} // open Gio windows notified on restyle
+	n           int                        // terminals opened so far (names)
+	dictateStop context.CancelFunc         // cancels active F5 dictation recording
 }
 
 // deskStyle is the desktop's look at one scale, from its style sheet: the
 // compositor's theme, the terminals' font, padding and colors.
 type deskStyle struct {
 	scale int
+	text  int // percent the text is larger
+	gen   int // the deskLook it was made from
 	theme wm.Theme
-	mono  *font.Face
-	pad   int
+
+	ttf, ttfBold []byte // the style's font files, for Gio apps
+	mono         *font.Face
+	pad          int
 
 	fg, bg, cursor [3]uint8
+	selFG, selBG   [3]uint8 // selected text
+	head, stripe   [3]uint8 // a table's header row and every other row
+	headFG, rule   [3]uint8 // its header's text and the line under it
 	ansi           [16][3]uint8
 }
 
@@ -177,6 +205,22 @@ type deskStyle struct {
 // per further 1728 px.
 func scaleFor(size image.Point) int { return max(1, (size.X+1727)/1728) }
 
+// sizing is the scale and text size the person chose, over what suits the
+// display.
+func (dk *desktop) sizing(d gpu.Display, size image.Point) (scale, text int) {
+	p := *dk.disp.Load()
+	if scale = p.Scale; scale < 1 {
+		scale = displayScale(d, size)
+	}
+	if text = p.Text; text < 1 {
+		text = 100
+	}
+	return scale, text
+}
+
+// textScale is for Gio apps, every frame.
+func (dk *desktop) textScale() float32 { return float32(dk.style.Load().text) / 100 }
+
 func displayScale(d gpu.Display, size image.Point) int {
 	if sc, ok := d.(gpu.Scaler); ok {
 		return max(1, sc.Scale())
@@ -184,25 +228,68 @@ func displayScale(d gpu.Display, size image.Point) int {
 	return scaleFor(size)
 }
 
-func newStyle(sheet *style.Sheet, as deskAssets, scale int) (*deskStyle, error) {
+// deskLook is what a deskStyle is made from: the style sheet, its wallpaper
+// and font, the mode's windows, and the person's appearance overrides. gen
+// counts its changes.
+type deskLook struct {
+	sheet   *style.Sheet
+	assets  deskAssets
+	mode    *deskmode.Mode
+	name    string // the style named in godeep.db when it was loaded
+	appear  appearancePref
+	wallPic image.Image // decoded override wallpaper from godeep.db, if any
+	gen     int
+}
+
+func newStyle(l deskLook, scale, text int) (*deskStyle, error) {
+	if scale < 1 {
+		scale = 1
+	}
+	if text < 1 {
+		text = 100
+	}
+	sheet, as := l.sheet, l.assets
 	theme, _, err := wm.FromSheet(sheet, scale)
 	if err != nil {
 		return nil, err
 	}
+	if m := l.mode; m != nil {
+		theme.Tiling = m.Windows == "tile"
+		theme.TitleH = m.TitleHeight * scale
+		theme.CloseButton, theme.ButtonsLeft = m.Buttons != "none", m.Buttons == "left"
+	}
 	theme.WallpaperImage = as.pic
-	theme.BarFont, theme.BarFontBold = as.mono, as.bold // Omarchy's bar is in the terminal font
-	size, pad := 15.0, 10.0
-	if l, ok := sheet.Length("terminal", "font-size"); ok && l >= 4 {
-		size = l
+	pad := 10.0
+	if v, ok := sheet.Length("terminal", "padding"); ok {
+		pad = v
 	}
-	if l, ok := sheet.Length("terminal", "padding"); ok {
-		pad = l
+	applyAppearance(&theme, &pad, l.appear, l.wallPic, scale)
+	// One face (JetBrains Mono Nerd Font, or the style's own) and one unified
+	// base size everywhere: bar, menus, window titles, Gio apps, and terminals
+	// all scale together by scale and text%.
+	theme.BarFont, theme.BarFontBold = as.mono, as.bold
+	if len(as.mono) == 0 {
+		theme.BarFont, theme.BarFontBold = font.DefaultTTF()
 	}
-	mono, err := terminalFont(as, size*float64(scale))
+	fontPx := wm.ScaledFontSize(wm.BaseFontSize, scale, text)
+	mono, err := terminalFont(as, fontPx)
 	if err != nil {
 		return nil, err
 	}
-	st := &deskStyle{scale: scale, theme: theme, mono: mono, pad: int(pad*float64(scale) + 0.5),
+	titlePx := wm.ChromeFontSize(scale, text) * titleFontScale(l.appear.TitleFont)
+	titleFace, err := terminalFont(as, titlePx)
+	if err != nil {
+		titleFace = mono
+		titlePx = fontPx
+	}
+	theme.Font = titleFace
+	if big, err := terminalFont(as, titlePx*wm.BigSize); err == nil {
+		theme.Big = big
+	}
+	if theme.TitleH > 0 {
+		theme.TitleH = max(theme.TitleH, titleFace.Height+6*scale)
+	}
+	st := &deskStyle{scale: scale, text: text, gen: l.gen, ttf: as.mono, ttfBold: as.bold, theme: theme, mono: mono, pad: int(pad*float64(scale) + 0.5),
 		fg: termFG, bg: termBG, cursor: termCursor, ansi: termANSI}
 	rgb := func(prop string, dst *[3]uint8) {
 		if c, ok := sheet.Color("terminal", prop); ok {
@@ -215,19 +302,34 @@ func newStyle(sheet *style.Sheet, as deskAssets, scale int) (*deskStyle, error) 
 	for i := range st.ansi {
 		rgb("color-"+strconv.Itoa(i), &st.ansi[i])
 	}
+	// Tables and the selection, in the house look's colors.
+	nc := func(c [3]uint8) color.NRGBA { return color.NRGBA{R: c[0], G: c[1], B: c[2], A: 0xff} }
+	b3 := func(c color.NRGBA) [3]uint8 { return [3]uint8{c.R, c.G, c.B} }
+	look := style.LookOf(nc(st.bg), nc(st.fg), color.NRGBA(theme.BarAccent))
+	st.head, st.headFG, st.rule = b3(look.Edge), b3(look.Accent), b3(look.Control)
+	st.stripe = b3(style.Lift(look.Page, 6))
+	st.selFG, st.selBG = b3(look.OnAccent), b3(look.Accent)
+	if l.appear.Accent == "" {
+		rgb("selection-color", &st.selFG)
+		rgb("selection-background", &st.selBG)
+	}
 	return st, nil
 }
 
-// restyle follows the display: when its new size calls for another scale
+// restyle follows the display, the person's choice (displays text, scale),
+// the style and the mode: when the display's new size calls for another scale
 // (Parallels reports GOP's 1024x768 first, then the window's Retina size),
-// the compositor gets the theme at that scale and every terminal re-lays
+// or one of the others changed, the compositor gets the theme at that scale and every terminal re-lays
 // itself out with the new font.
 func (dk *desktop) restyle(ctx context.Context, d gpu.Display, size image.Point) {
-	sc := displayScale(d, size)
-	if sc == dk.style.Load().scale {
+	dk.styling.Lock()
+	defer dk.styling.Unlock()
+	sc, text := dk.sizing(d, size)
+	old := dk.style.Load()
+	if sc == old.scale && text == old.text && dk.look_.gen == old.gen {
 		return
 	}
-	st, err := newStyle(dk.sheet, dk.assets, sc)
+	st, err := newStyle(dk.look_, sc, text)
 	if err != nil {
 		return
 	}
@@ -236,6 +338,35 @@ func (dk *desktop) restyle(ctx context.Context, d gpu.Display, size image.Point)
 	for _, t := range dk.list() {
 		t.screen.Invalidate() // wakes its renderer, which sees the new style
 	}
+	dk.pokeGio()
+}
+
+// watchStyle returns a wake channel signaled whenever restyle installs a new
+// deskStyle, so open Gio windows re-theme live.
+func (dk *desktop) watchStyle() (chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	dk.mu.Lock()
+	if dk.gioWakes == nil {
+		dk.gioWakes = map[chan struct{}]struct{}{}
+	}
+	dk.gioWakes[ch] = struct{}{}
+	dk.mu.Unlock()
+	return ch, func() {
+		dk.mu.Lock()
+		delete(dk.gioWakes, ch)
+		dk.mu.Unlock()
+	}
+}
+
+func (dk *desktop) pokeGio() {
+	dk.mu.Lock()
+	for ch := range dk.gioWakes {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	dk.mu.Unlock()
 }
 
 func (dk *desktop) list() []*terminal {
@@ -371,115 +502,34 @@ type desktopAction struct {
 	arg  int
 	flag bool
 	name string
+	ev   input.Event // menu_key
+	menu *openMenu   // popup
 }
 
-var omarchyCheatSheet = []string{
-	"macOS Shortcuts (preserved):",
-	"  Cmd+N / Cmd+Return      New terminal",
-	"  Cmd+D                   Gio demo app (apps are Gio)",
-	"  Cmd+W / Opt+Cmd+W       Close window / Close all",
-	"  Cmd+Q                   Quit / Power dialog (shut down, restart, console)",
-	"  Shift+Cmd+Q             Quit desktop immediately (to console)",
-	"  Opt+Cmd+Esc             Force quit desktop UI (to console)",
-	"  Ctrl+Opt+Cmd+Q          Shut down godeep immediately",
-	"  Cmd+` / Cmd+Tab         Cycle windows (Shift: reverse)",
-	"  Cmd+M / Shift+Cmd+M     Minimize / Restore all",
-	"  Cmd+H / Opt+Cmd+H       Hide / Hide others",
-	"  Cmd+C / Cmd+V           Copy / Paste host clipboard",
-	"  Ctrl+Cmd+Arrows/C/F     macOS tile left/right/top/center",
-	"",
-	"Function row (Fn held: the F-key, and arrows are home/end/page):",
-	"  F1 / F2                 Brightness down / up",
-	"  F3                      Windows on this desktop",
-	"  F4                      System panel",
-	"  F5                      Dictation (the microphone is not ported)",
-	"  F6                      Quiet",
-	"  F7 / F8 / F9            Previous / play-pause / next",
-	"  F10 / F11 / F12         Mute / volume down / up",
-	"",
-	"GoDeep Shortcuts (added):",
-	"  Super+1..0              Switch workspace 1..10",
-	"  Super+Shift+1..0        Move window to workspace (+follow)",
-	"  Super+Shift+Alt+1..0    Move window to workspace (no follow)",
-	"  Super+Arrows            Move focus left/right/up/down",
-	"  Super+Shift+Arrows      Swap window left/right/up/down",
-	"  Super+T / Super+O       Toggle floating / Sticky pop-out",
-	"  Super+J                 Flip the next dwindle split",
-	"  Super+Shift+J           Master-and-stack on this workspace",
-	"  Super+G                 Toggle gaps",
-	"  Super+F / Super+Alt+F   Fullscreen / Workspace max",
-	"  Super+= / Super+-       Grow / Shrink the focused split",
-	"  Super+` / Super+Space   System Panel with menu",
-	"  Super+A                 Claude (AI chat in a terminal)",
-	"  Super+Shift+A           Grok",
-	"  Super+Alt+A             Antigravity (Gemini)",
-	"  Super+K                 This cheat sheet",
-	"  Esc                     Close overlay",
-}
-
-func systemPanelLines(env Env, tray *trayState) []string {
+// aboutLines is what "About GoDeep" says.
+func aboutLines(env Env) []string {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
-	procs := 0
-	if env.Table != nil {
-		procs = len(env.Table.List())
-	}
-	up := time.Duration(0)
-	if !env.Boot.IsZero() {
-		up = time.Since(env.Boot).Round(time.Second)
-	}
 	lines := []string{
-		fmt.Sprintf("System: Go %s · up %s · %d procs · %d goroutines", runtime.Version(), up, procs, runtime.NumGoroutine()),
-		fmt.Sprintf("Memory: heap %d MB · sys %d MB · OS %s/%s", ms.HeapAlloc>>20, ms.Sys>>20, runtime.GOOS, runtime.GOARCH),
+		"Go\t" + runtime.Version() + ", " + runtime.GOOS + "/" + runtime.GOARCH,
+		fmt.Sprintf("Memory\theap %d MB of %d MB", ms.HeapAlloc>>20, ms.Sys>>20),
 	}
-	if tray != nil {
-		st := tray.get()
-		if len(st.Pills) > 0 {
-			var parts []string
-			for _, p := range st.Pills {
-				if p.Label != "" {
-					parts = append(parts, p.Label)
-				}
-			}
-			if len(parts) > 0 {
-				lines = append(lines, "Status: "+strings.Join(parts, " · "))
-			}
-		}
+	if env.Table != nil {
+		lines = append(lines, fmt.Sprintf("Processes\t%d, %d goroutines", len(env.Table.List()), runtime.NumGoroutine()))
+	}
+	if !env.Boot.IsZero() {
+		lines = append(lines, "Running for\t"+time.Since(env.Boot).Round(time.Second).String())
 	}
 	if env.Tailscale != nil {
 		if v4, _, ok := env.Tailscale.IPs(); ok && v4.IsValid() {
-			lines = append(lines, "Tailscale: connected ("+v4.String()+")")
-		} else {
-			lines = append(lines, "Tailscale: offline (run: tailscale up)")
+			lines = append(lines, "Tailscale\t"+v4.String())
 		}
 	}
-	lines = append(lines,
-		"",
-		"Apps (click one):",
-	)
-	for _, a := range menuApps {
-		lines = append(lines, a.line())
-	}
-	lines = append(lines,
-		"",
-		"AI:",
-		"  Super+A\tAI: Claude",
-		"  Super+Shift+A\tAI: Grok",
-		"  Super+Alt+A\tAI: Antigravity",
-		"",
-		"  Super+K\tShow full keybindings cheat sheet",
-		"",
-		"  Shift+Cmd+Q / Opt+Cmd+Esc\tQuit Desktop (console)",
-		"  Cmd+Q -> R\tRestart...",
-		"  Ctrl+Opt+Cmd+Q\tShut Down...",
-		"",
-		"Press Esc or click outside to close.",
-	)
 	return lines
 }
 
 // runDesktop runs the desktop on d with keys as the keyboard and n
-// terminals to start with, until Super+Q or ctx ends. started (tests) gets
+// terminals to start with, until it is left or ctx ends. started (tests) gets
 // the desktop once its compositor runs.
 func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet *style.Sheet, assets deskAssets, keys <-chan byte, n int, started func(*desktop)) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -489,26 +539,30 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		// console's framebuffer, so nothing else would stop the boot screen.
 		env.Splash.DropSplash()
 	}
-	st, err := newStyle(sheet, assets, displayScale(d, d.Size()))
+	disp := defDisplays
+	if store, err := godeepDB(ctx, env); err == nil {
+		disp = deskPref(ctx, store, "displays", defDisplays)
+	}
+	dk := &desktop{env: env, parent: p, terms: map[*wm.Window]*terminal{}, ctx: ctx, panel: d,
+		acts: make(chan desktopAction, 32), barPoke: make(chan struct{}, 1)}
+	dk.look_ = deskLook{sheet: sheet, assets: assets}
+	dk.disp.Store(&disp)
+	dk.startMode(ctx)
+	scale, text := dk.sizing(d, d.Size())
+	st, err := newStyle(dk.look_, scale, text)
 	if err != nil {
 		return err
 	}
 	theme := st.theme
-	dk := &desktop{env: env, parent: p, sheet: sheet, assets: assets, terms: map[*wm.Window]*terminal{}, ctx: ctx}
 	session.bind(p, env)
 	dk.style.Store(st)
-	dk.refreshKeybindings(ctx)
-	actions := make(chan desktopAction, 32)
+	actions := dk.acts
 	tray := &trayState{icons: wm.HasNerdIcons(theme.BarFont)}
-	// quitting: the quit screen (Cmd+Q) is up and takes every key.
-	var quitting atomic.Bool
-	// infoUp: the menu or the cheat sheet is up; the first key that isn't
-	// a shortcut closes it and goes on to the terminal (you started typing).
+	dk.house = newHousekeeper(dk, tray)
+	dk.wifi = newWifiKeeper(dk)
+	// infoUp: a menu of the bar or the cheat sheet is up; the first key that
+	// isn't a shortcut closes it and goes on to the terminal (you started typing).
 	var infoUp atomic.Bool
-	// superTap: Command went down alone and nothing else has been pressed
-	// since; releasing it then opens the menu (a tap of Super, as in
-	// Omarchy). Only the wm's input goroutine touches it.
-	superTap := false
 	act := func(kind string, arg int, flag bool) {
 		select {
 		case actions <- desktopAction{kind: kind, arg: arg, flag: flag}:
@@ -516,34 +570,34 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		}
 	}
 	dk.m = wm.NewWith(d, wm.Options{Theme: theme,
-		Now: func() time.Time {
-			// Display local time (EST = UTC-5) in the top bar.
-			return wallNow(env)().In(time.FixedZone("EST", -5*3600))
+		Now: func() time.Time { return deskNow(env) },
+		ToastClick: func(id int64, open bool) {
+			select {
+			case dk.house.clicks <- toastClick{id, open}:
+			default:
+			}
 		},
 		Keys: func(e input.Event) bool {
-			if quitting.Load() {
-				if e.Kind == input.KeyDown {
-					if kind := quitKey(e); kind != "" {
-						act(kind, 0, false)
-					}
-				}
-				return true
-			}
 			if input.IsModifier(e.Code) {
-				gui := e.Code == input.ModifierUsage+3 || e.Code == input.ModifierUsage+7
-				switch {
-				case e.Kind == input.KeyDown && gui && e.Mods&^(input.ModLGUI|input.ModRGUI) == 0:
-					superTap = true
-				case e.Kind == input.KeyDown:
-					superTap = false
-				case e.Kind == input.KeyUp && gui && superTap && e.Mods&(input.ModLGUI|input.ModRGUI) == 0:
-					superTap = false
-					act("menu", 0, false)
+				if e.Kind == input.KeyDown && e.Code&3 == 0 { // Ctrl silences the narrator
+					dk.house.voice.silence()
 				}
-				return gui // Command is the desktop's; the others reach the window
+				return false // apps see what is held (Cmd+click)
 			}
-			if e.Kind == input.KeyDown {
-				superTap = false
+			if dk.menuUp.Load() {
+				if heldKinds(e.Mods)&input.ModLGUI == 0 { // the menu has the keyboard
+					dk.menuKey.Store(time.Now().UnixNano())
+					if e.Kind == input.KeyDown || e.Kind == input.KeyRepeat {
+						select {
+						case actions <- desktopAction{kind: "menu_key", ev: e}:
+						default:
+						}
+					}
+					return true
+				}
+				if e.Kind == input.KeyDown && !strings.HasPrefix(dk.modeKey(e), "menu:") { // a menu's own key closes it, or opens the other
+					act("menu_close", 0, false) // a shortcut: it closes the menu and does its work
+				}
 			}
 			// MacBook function row. The SPI keyboard is taken in wmInput,
 			// which calls the same actions. This copy is for a key that
@@ -556,6 +610,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					}
 				}
 			}
+			if dk.filesWants(e) {
+				return false
+			}
 			// Escape without modifiers dismisses an open overlay if one is shown.
 			if e.Code == 0x29 && e.Mods == 0 {
 				if e.Kind == input.KeyDown {
@@ -566,6 +623,12 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			if e.Mods&(input.ModLGUI|input.ModRGUI) == 0 {
 				if e.Kind == input.KeyDown && infoUp.Load() {
 					act("esc", 0, false) // typing closes the menu / cheat sheet
+				}
+				if a := dk.modeKey(e); a != "" {
+					if e.Kind == input.KeyDown {
+						dk.do(a)
+					}
+					return true
 				}
 				// Ctrl+Shift+C / Ctrl+Shift+V copy/paste in terminal windows.
 				ctrl := e.Mods&(input.ModLCtrl|input.ModRCtrl) != 0
@@ -586,8 +649,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				}
 				return false
 			}
-			// Apply active keybinding profile from godeep.db (keybind app) before
-			// falling back to GoDeep's built-in defaults.
+			// The active keybinding profile (keybind) comes before the mode's keys.
 			if prof := dk.kb.Load(); prof != nil {
 				wctx := dk.windowContext(dk.m.FocusedNow())
 				if m, ok := prof.Lookup(e, wctx); ok {
@@ -595,160 +657,31 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						// Let non-terminal GUI apps (GoFar, Doc, etc.) receive the shortcut directly.
 						return wctx.IsTerminal
 					}
-					if e.Kind == input.KeyDown {
-						dispatchKeybindAction(act, m.Action)
-					}
-					return true
+					if elsewhere := m.Action == "none" && m.Rule.Action != "none" && m.Rule.FallbackAction != "none"; !elsewhere {
+						if e.Kind == input.KeyDown {
+							dk.do(m.Action)
+						}
+						return true
+					} // a rule for another app: the mode's key
 				}
 			}
-			// Let Gio/GUI apps handle Cmd+A/C/V/X/Z themselves when a terminal isn't focused.
-			// (Super+Shift+A stays the desktop's: Grok.)
-			if e.Mods&(input.ModLCtrl|input.ModRCtrl|input.ModLAlt|input.ModRAlt) == 0 && !dk.isTermWindow(dk.m.FocusedNow()) {
+			// Apps handle Cmd+A/C/V/X/Z themselves when a terminal isn't focused.
+			if heldKinds(e.Mods)&^input.ModLShift == input.ModLGUI && !dk.isTermWindow(dk.m.FocusedNow()) {
 				switch e.Code {
-				case 0x04: // A
-					if e.Mods&(input.ModLShift|input.ModRShift) == 0 {
+				case 0x04, 0x06, 0x19, 0x1b, 0x1d: // A, C, V, X, Z
+					if dk.modeKey(e) == "" || e.Mods&(input.ModLShift|input.ModRShift) == 0 {
 						return false
 					}
-				case 0x06, 0x19, 0x1b, 0x1d: // C, V, X, Z
-					return false
 				}
 			}
-			if e.Kind == input.KeyDown {
-				shift := e.Mods&(input.ModLShift|input.ModRShift) != 0
-				alt := e.Mods&(input.ModLAlt|input.ModRAlt) != 0
-				ctrl := e.Mods&(input.ModLCtrl|input.ModRCtrl) != 0
-				switch e.Code {
-				// --- macOS shortcuts (all preserved) ---
-				case 0x28, 0x11: // Cmd+Return, Cmd+N: new window
-					act("new", 0, false)
-				case 0x1a: // Cmd+W: close focused; Option+Cmd+W: close all
-					if alt {
-						act("close_all", 0, false)
-					} else {
-						act("close", 0, false)
-					}
-				case 0x14: // Cmd+Q: quit dialog; Shift+Cmd+Q: quit UI; Ctrl+Opt+Cmd+Q: shut down
-					if ctrl && alt {
-						act("halt", 0, false)
-					} else if shift {
-						act("quit", 0, false)
-					} else {
-						act("quit_ask", 0, false)
-					}
-				case 0x35: // Super+`: open System Panel with Menu
-					act("menu", 0, false)
-				case 0x2b: // Super+Tab: cycle windows (Shift reverses)
-					if shift {
-						act("cycle", -1, false)
-					} else {
-						act("cycle", 1, false)
-					}
-				case 0x10: // Cmd+M: minimize; Shift+Cmd+M: restore all
-					if shift {
-						act("restore_all", 0, false)
-					} else {
-						act("minimize", 0, false)
-					}
-				case 0x0b: // Cmd+H: hide focused; Option+Cmd+H: hide others
-					if alt {
-						act("hide_others", 0, false)
-					} else {
-						act("minimize", 0, false)
-					}
-				case 0x09: // Ctrl+Cmd+F / Cmd+F: fullscreen; Super+Alt+F: workspace max
-					if alt {
-						act("fullscreen", 1, false)
-					} else if ctrl {
-						act("tile_top", 0, false)
-					} else {
-						act("fullscreen", 2, false)
-					}
-				case 0x50: // Left: Ctrl+Cmd+Left (macOS tile), Super+Shift+Left (swap), Super+Left (focus)
-					if ctrl {
-						act("tile_left", 0, false)
-					} else if shift {
-						act("swap_dir", -1, false)
-					} else {
-						act("focus_dir", -1, false)
-					}
-				case 0x4f: // Right: Ctrl+Cmd+Right (macOS tile), Super+Shift+Right (swap), Super+Right (focus)
-					if ctrl {
-						act("tile_right", 0, false)
-					} else if shift {
-						act("swap_dir", 1, false)
-					} else {
-						act("focus_dir", 1, false)
-					}
-				case 0x52: // Up: Ctrl+Cmd+Up (macOS tile top), Super+Shift+Up (swap), Super+Up (focus)
-					if ctrl {
-						act("tile_top", 0, false)
-					} else if shift {
-						act("swap_dir_y", -1, false)
-					} else {
-						act("focus_dir_y", -1, false)
-					}
-				case 0x51: // Down: Ctrl+Cmd+Down (macOS restore), Super+Shift+Down (swap), Super+Down (focus)
-					if ctrl {
-						act("tile_restore", 0, false)
-					} else if shift {
-						act("swap_dir_y", 1, false)
-					} else {
-						act("focus_dir_y", 1, false)
-					}
-				case 0x06: // Ctrl+Cmd+C: center window; Cmd+C: copy focused terminal to Mac clipboard
-					if ctrl {
-						act("tile_center", 0, false)
-					} else {
-						act("copy", 0, false)
-					}
-				case 0x19: // Cmd+V: paste Mac clipboard into focused terminal
-					act("paste", 0, false)
-
-				// --- Omarchy shortcuts (non-conflicting) ---
-				case 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27: // Super+1..9, 0
-					ws := int(e.Code-0x1e) + 1
-					if shift {
-						act("move_ws", ws, !alt)
-					} else {
-						act("ws", ws, false)
-					}
-				case 0x07: // Cmd+D: the Gio demo app (apps are Gio: pkg/gioapp)
-					act("gio", 0, false)
-				case 0x17: // Super+T: toggle floating
-					act("float", 0, false)
-				case 0x0d: // Super+J: flip the next dwindle split; Super+Shift+J: master-and-stack
-					if shift {
-						act("layout", 0, false)
-					} else {
-						act("split", 0, false)
-					}
-				case 0x12: // Super+O: toggle sticky pop-out
-					act("sticky", 0, false)
-				case 0x2e: // Super+=: grow master split
-					act("ratio", 1, false)
-				case 0x2d: // Super+-: shrink master split
-					act("ratio", -1, false)
-				case 0x0a: // Super+G: toggle gaps
-					act("gaps", 0, false)
-				case 0x0e: // Super+K: toggle keybindings cheat sheet
-					act("help", 0, false)
-				case 0x04: // Super+A: Claude; Super+Shift+A: Grok; Super+Alt+A: Antigravity (Omarchy's AI keys)
-					act("ai", aiHotkeyArg(alt, shift), false)
-				case 0x2c: // Super+Space / Super+Alt+Space: Omarchy menu
-					act("menu", 0, false)
-				case 0x29: // Opt+Cmd+Esc: force quit UI; Super+Escape: toggle Mavgo menu
-					if alt {
-						act("quit", 0, false)
-					} else {
-						act("menu", 0, false)
-					}
-				}
+			if a := dk.modeKey(e); a != "" && e.Kind == input.KeyDown {
+				dk.do(a)
 			}
 			return true // Cmd/Super combinations are the desktop's
 		},
-		Desktop:  func(image.Point) { act("new", 0, false) },
-		BarMenu:  func() { act("menu", 0, false) },
-		BarPower: func() { act("quit_ask", 0, false) },
+		AppName:   appName,
+		BarMenu:   func(id string) { dk.do("menu:" + id) },
+		BarAction: dk.do,
 		BarPill: func(id string) {
 			select {
 			case actions <- desktopAction{kind: "pill", name: id}:
@@ -757,18 +690,39 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		},
 		Status:       func() wm.BarStatus { return tray.get() },
 		OverlayClick: func(line int) { act("overlay_click", line, false) },
+		RightClick:   dk.rightClick,
 	})
 	ran := make(chan error, 1)
 	if !p.Go(func(context.Context) { ran <- dk.m.Run(ctx) }) {
 		return proc.ErrKilled
 	}
-	watchBarDoc(ctx, env, p, dk.m)
+	_ = dk.m.SetBarMenus(ctx, barMenus(&dk.mode.Load().Mode))
+	dk.watchBarDoc(ctx, p)
+	session.setWindows(func(ctx context.Context, title string, w, h int) (gpu.Surface, error) {
+		screen := dk.m.Size()
+		r := yuv.Fit(image.Pt(w, h), image.Rect(0, 0, min(w, screen.X*3/4), min(h, screen.Y*3/4)))
+		win, err := dk.m.NewWindow(ctx, title, max(r.Dx(), 200), max(r.Dy(), 120))
+		if err != nil {
+			return nil, err
+		}
+		return win, nil
+	})
+	defer session.setWindows(nil)
+	session.setScreen(func() float32 { return float32(dk.style.Load().scale) }, func(ctx context.Context, w gpu.Surface) {
+		if win, ok := w.(*wm.Window); ok {
+			_ = dk.m.ToggleFullscreen(ctx, win, 2)
+		}
+	})
+	unpubMirror := dk.startMirrorPort(ctx)
+	defer unpubMirror()
+	unpubTray := dk.startTrayIconPort(ctx, tray)
+	defer unpubTray()
 	// Refresh the bar once a second: the clock, and the tray sample.
 	p.Go(func(pctx context.Context) {
 		tk := time.NewTicker(time.Second)
 		defer tk.Stop()
 		sample := func() {
-			dk.refreshKeybindings(pctx)
+			dk.refresh(pctx)
 			tray.ensureBTStore(pctx, env)
 			tray.sample(env)
 			_ = dk.m.RedrawBar(pctx)
@@ -800,7 +754,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	}
 	if env.Dev != nil {
 		p.Go(func(context.Context) {
-			wmInput(ctx, env.Dev, dk.m, p, func(action string) {
+			wmInput(ctx, env.Dev, dk.m, p, dk.touched, func(action string) {
 				if kind, arg, ok := macFnKind(action); ok {
 					act(kind, arg, false)
 				}
@@ -811,6 +765,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		p.Go(func(context.Context) { dk.route(ctx, keys) })
 	}
 	p.Go(func(context.Context) { dk.serveLook(ctx) })
+	dk.startHouse(ctx)
 	for range n {
 		dk.open(ctx)
 	}
@@ -818,49 +773,71 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		started(dk)
 	}
 	overlayKind := ""
+	// shut takes down whatever menu is up.
+	shut := func() {
+		if overlayKind != "" {
+			overlayKind = ""
+			dk.items = nil
+			dk.menuUp.Store(false)
+			_ = dk.clearOverlay(ctx)
+		}
+	}
+	show := func(m *openMenu) {
+		shut()
+		overlayKind, dk.items = "items", m
+		dk.menuUp.Store(true)
+		dk.showItems(ctx)
+	}
 	for {
 		select {
 		case a := <-actions:
 			switch a.kind {
 			case "new":
 				dk.open(ctx)
-			case "gio":
-				dk.openGio(ctx)
-			case "ai":
-				quitting.Store(false)
-				if overlayKind != "" {
-					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
+			case "app":
+				shut()
+				if app := findApp(a.name); app != nil {
+					app.open(ctx, dk)
 				}
-				if all := ai.AllProviders(); a.arg >= 0 && a.arg < len(all) {
-					dk.openApp(ctx, 0, string(all[a.arg]))
-				}
+			case "run":
+				shut()
+				dk.openApp(ctx, 0, a.name)
 			case "close":
 				if t := dk.focused(ctx); t != nil {
 					t.sh.Kill()
+				} else if w := dk.m.Focused(ctx); w != nil {
+					w.AskClose()
 				}
 			case "close_all":
-				dk.mu.Lock()
-				all := make([]*terminal, 0, len(dk.terms))
-				for _, t := range dk.terms {
-					all = append(all, t)
+				dk.closeAll(ctx, "")
+			case "quit_app":
+				app, n := dk.frontApp(ctx)
+				if n > 1 && app == terminalApp { // each has a shell of its own
+					show(askMenu(fmt.Sprintf("Quit Terminal and its %d shells?", n), "Quit", "quit_app_now"))
+				} else if n > 0 {
+					dk.closeAll(ctx, app)
 				}
-				dk.mu.Unlock()
-				for _, t := range all {
-					t.sh.Kill()
-				}
-			case "quit_ask":
-				overlayKind = "quit"
-				quitting.Store(true)
-				_ = dk.m.SetOverlay(ctx, "Quit", quitLines(dk.env))
+			case "quit_app_now":
+				app, _ := dk.frontApp(ctx)
+				dk.closeAll(ctx, app)
 			case "quit":
 				return nil
-			case "halt", "reboot":
-				if !dk.canPower() { // Return on the console-only quit screen
-					return nil
+			case "quit_ask":
+				dk.do("menu:system")
+			case "restart_ask", "shutdown_ask":
+				switch {
+				case !dk.canPower():
+					dk.house.banner("Power", "godeep can't turn this machine off")
+				case a.kind == "restart_ask":
+					show(askMenu("Restart now?", "Restart", "reboot"))
+				default:
+					show(askMenu("Shut down now?", "Shut Down", "halt"))
 				}
-				if err := dk.power(ctx, a.kind); err != nil {
-					_ = dk.m.SetOverlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
+			case "halt", "reboot":
+				if dk.canPower() {
+					if err := dk.power(ctx, a.kind); err != nil {
+						dk.house.banner("Power", err.Error())
+					}
 				}
 			case "cycle":
 				_ = dk.m.CycleFocus(ctx, a.arg)
@@ -882,6 +859,8 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileRestore)
 			case "ws":
 				_ = dk.m.SwitchWorkspace(ctx, a.arg)
+			case "step_ws":
+				_ = dk.m.StepWorkspace(ctx, a.arg)
 			case "move_ws":
 				_ = dk.m.MoveToWorkspace(ctx, dk.m.Focused(ctx), a.arg, a.flag)
 			case "focus_dir":
@@ -906,40 +885,113 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				_ = dk.m.AdjustSplit(ctx, float64(a.arg)*0.05)
 			case "gaps":
 				_ = dk.m.ToggleGaps(ctx)
-			case "help", "keys":
-				quitting.Store(false)
+			case "bar":
+				_ = dk.m.ToggleBar(ctx)
+			case "sleep":
+				shut()
+				dk.sleepNow()
+			case "about":
+				shut()
+				overlayKind = "help"
+				_ = dk.overlay(ctx, "About GoDeep", aboutLines(env))
+			case "key": // as if pressed
+				shut()
+				dk.press(a.name)
+			case "window":
+				if a.arg < len(dk.listed) {
+					_ = dk.m.Show(ctx, dk.listed[a.arg])
+				}
+			case "mode":
+				dk.switchMode(ctx, a.name)
+			case "style":
+				dk.chooseStyle(ctx, a.name)
+			case "nightlight":
+				p.Go(func(context.Context) {
+					_, _ = changePref(ctx, env, "night", defNight, func(n *nightPref) error {
+						if n.Mode = "on"; dk.house.warm.Load() {
+							n.Mode = "off"
+						}
+						return nil
+					})
+					dk.house.now()
+				})
+			case "help":
 				if overlayKind == "help" {
-					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
+					shut()
 				} else {
+					shut()
 					overlayKind = "help"
-					_ = dk.m.SetOverlay(ctx, dk.cheatSheetTitle(), dk.cheatSheetLines())
+					_ = dk.overlay(ctx, dk.cheatSheetTitle(), dk.cheatSheetLines())
 				}
 			case "menu":
-				quitting.Store(false)
-				if overlayKind == "menu" {
-					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
-				} else {
-					overlayKind = "menu"
-					_ = dk.m.SetOverlay(ctx, "System Panel (Super+`)", systemPanelLines(dk.env, tray))
+				if dk.items != nil && dk.items.id == a.name {
+					shut()
+				} else if m := dk.newMenu(ctx, a.name); m != nil {
+					show(m)
 				}
-			case "mission":
-				quitting.Store(false)
-				if overlayKind == "mission" {
-					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
-				} else {
-					overlayKind = "mission"
-					_ = dk.m.SetOverlay(ctx, "Windows", missionLines(dk.m.Mission(ctx)))
+			case "popup":
+				a.menu.at = dk.m.PointerAt(ctx)
+				show(a.menu)
+			case "menu_close":
+				if overlayKind == "items" {
+					shut()
 				}
-			case "dictation":
-				quitting.Store(false)
-				overlayKind = "dictation"
-				_ = dk.m.SetOverlay(ctx, "Dictation", []string{
-					"F5 is the microphone key.",
-					"The microphone array has no driver yet, so this key does not hear you.",
+			case "menu_key":
+				if dk.items == nil {
+					break
+				}
+				dk.items.point(dk.m.MenuSel(ctx))
+				switch do, to := dk.items.key(a.ev); {
+				case do == "":
+					if to != 0 { // the menu beside it in the bar
+						if m := dk.besideMenu(ctx, dk.items.id, to); m != nil {
+							show(m)
+						}
+						break
+					}
+					dk.showItems(ctx)
+				case do == menuEsc:
+					shut()
+				default:
+					m := dk.items
+					shut()
+					m.act(dk, do)
+				}
+			case "mission": // Mission Control
+				shut()
+				_ = dk.m.ToggleOverview(ctx)
+			case "search":
+				shut()
+				dk.openSearch(ctx)
+			case "files":
+				if a.name == "" {
+					a.name = "/Volumes/GODEEPDATA"
+				}
+				dk.openFiles(ctx, a.name)
+			case "shot":
+				dk.shoot(ctx, shotMenu[a.arg].kind)
+			case "shot_menu":
+				shut()
+				overlayKind = "shot"
+				_ = dk.menu(ctx, "Screenshot", shotMenuLines(&dk.mode.Load().Mode), everyLine)
+			case "zoom":
+				dk.zoomKey(ctx, map[int]string{1: "in", -1: "out", 0: "off"}[a.arg])
+			case "narrator":
+				dk.narratorKey(ctx)
+			case "next_layout":
+				dk.parent.Go(func(ctx context.Context) {
+					k, err := changePref(ctx, dk.env, "keyboard", defKeyboard, (*keyboardPref).next)
+					if err == nil {
+						dk.house.now()
+						dk.house.banner("Keyboard", input.Layouts[k.Layouts[0]].Label)
+					}
 				})
+			case "settings":
+				shut()
+				dk.openSettings(a.name, "")
+			case "dictation":
+				shut()
+				dk.dictateKey(ctx)
 			case "quiet", "media-toggle", "media", "mute", "volume":
 				// The key does the job. The bar shows quiet, the track, and
 				// the volume. A click on that pill is what opens the menu.
@@ -949,108 +1001,75 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				applySessionKey(a.kind, a.arg)
 				overlayKind = dk.barAfterSession(ctx, env, tray, overlayKind)
 			case "esc":
-				quitting.Store(false)
-				if overlayKind != "" {
-					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
-				}
+				shut()
 			case "pill":
-				quitting.Store(false)
-				lines := tray.get().Detail[a.name]
-				if lines == nil {
+				if overlayKind == "pill:"+a.name { // a second click closes it
+					shut()
+					break
+				}
+				shut()
+				lines, ok := dk.pillLines(tray, a.name)
+				if !ok {
 					lines = []string{"no details"}
 				}
 				overlayKind = "pill:" + a.name
-				_ = dk.m.SetOverlay(ctx, pillTitle(a.name), lines)
+				_ = dk.pillMenu(ctx, tray, a.name, lines)
+				if a.name == wm.PillWiFi {
+					dk.wifi.look()
+				}
+				if a.name == pillNotes || a.name == wm.PillClock {
+					dk.notesSeen(ctx)
+				}
 			case "tray":
 				id, ok := strings.CutPrefix(overlayKind, "pill:")
 				if !ok {
 					break
 				}
-				st := tray.get()
-				lines, ok := st.Detail[id]
+				lines, ok := dk.pillLines(tray, id)
 				if !ok {
 					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
+					_ = dk.clearOverlay(ctx)
 					break
 				}
-				_ = dk.m.SetOverlay(ctx, pillTitle(id), lines)
+				_ = dk.pillMenu(ctx, tray, id, lines)
 			case "overlay_click":
+				if a.arg == -1 {
+					shut()
+					break
+				}
 				if a.arg < 0 {
-					quitting.Store(false)
-					if overlayKind != "" {
-						overlayKind = ""
-						_ = dk.m.ClearOverlay(ctx)
-					}
 					break
 				}
 				switch overlayKind {
-				case "quit":
-					if dk.canPower() {
-						switch a.arg {
-						case 0:
-							if err := dk.power(ctx, "halt"); err != nil {
-								_ = dk.m.SetOverlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
-							}
-						case 1:
-							if err := dk.power(ctx, "reboot"); err != nil {
-								_ = dk.m.SetOverlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
-							}
-						case 2:
-							return nil
-						case 3:
-							quitting.Store(false)
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-						}
+				case "items":
+					dk.items.point(a.arg)
+					if do := dk.items.choose(); do != "" {
+						m := dk.items
+						shut()
+						m.act(dk, do)
 					} else {
-						switch a.arg {
-						case 0:
-							return nil
-						case 1:
-							quitting.Store(false)
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-						}
-					}
-				case "menu":
-					panel := systemPanelLines(dk.env, tray)
-					if a.arg >= 0 && a.arg < len(panel) {
-						line := panel[a.arg]
-						switch {
-						case menuApp(line) != nil:
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-							menuApp(line).open(ctx, dk)
-						case strings.Contains(line, "\tAI: "):
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-							_, name, _ := strings.Cut(line, "\tAI: ")
-							if p, err := ai.ParseProvider(name); err == nil {
-								dk.openApp(ctx, 0, string(p))
-							}
-						case strings.Contains(line, "keybindings cheat sheet"):
-							overlayKind = "help"
-							_ = dk.m.SetOverlay(ctx, dk.cheatSheetTitle(), dk.cheatSheetLines())
-						case strings.Contains(line, "Quit Desktop"):
-							return nil
-						case strings.Contains(line, "Restart...") || strings.Contains(line, "Shut Down..."):
-							overlayKind = "quit"
-							quitting.Store(true)
-							_ = dk.m.SetOverlay(ctx, "Quit", quitLines(dk.env))
-						}
+						dk.showItems(ctx)
 					}
 				default:
 					if id, ok := strings.CutPrefix(overlayKind, "pill:"); ok {
-						lines := tray.get().Detail[id]
-						if a.arg >= 0 && a.arg < len(lines) && dk.trayClick(ctx, id, lines[a.arg]) {
+						lines, _ := dk.pillLines(tray, id)
+						if menu, acts := dk.radioMenu(tray, id); menu != nil {
+							if dk.radioClick(menu, acts, a.arg, id == wm.PillBluetooth) {
+								overlayKind = ""
+								_ = dk.clearOverlay(ctx)
+							}
+						} else if a.arg >= 0 && a.arg < len(lines) && (dk.noteClick(ctx, lines, a.arg) || dk.trayClick(ctx, id, lines[a.arg])) {
 							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
+							_ = dk.clearOverlay(ctx)
 						}
-					} else if overlayKind == "mission" && a.arg >= 0 {
-						_ = dk.m.FocusMission(ctx, a.arg)
+					} else if overlayKind == "shot" && a.arg < len(shotMenu) {
 						overlayKind = ""
-						_ = dk.m.ClearOverlay(ctx)
+						_ = dk.clearOverlay(ctx)
+						if kind := shotMenu[a.arg].kind; kind == "show" {
+							dk.openShots(ctx, "")
+						} else {
+							dk.shoot(ctx, kind)
+						}
 					}
 				}
 			case "paste":
@@ -1092,54 +1111,16 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		case err := <-ran:
 			return err
 		}
-		infoUp.Store(overlayKind == "help" || overlayKind == "menu" || overlayKind == "mission" || overlayKind == "dictation" || strings.HasPrefix(overlayKind, "pill:"))
+		infoUp.Store(overlayKind == "help" || overlayKind == "shot" || strings.HasPrefix(overlayKind, "pill:"))
 	}
 }
 
-// quitLines is the quit screen.
-func quitLines(env Env) []string {
-	if env.NoPower || env.Halt == nil || env.Dev == nil {
-		return []string{
-			"  Return / C      Leave the desktop for the console",
-			"  Esc             Stay",
-		}
-	}
-	return []string{
-		"  Return / S      Shut down",
-		"  R               Restart",
-		"  C / Cmd+Q       Leave the desktop for the console",
-		"  Esc             Stay",
-	}
-}
-
-// quitKey maps a key press on the quit screen to an action ("": none).
-func quitKey(e input.Event) string {
-	gui := e.Mods&(input.ModLGUI|input.ModRGUI) != 0
-	if gui {
-		if e.Code == 0x14 { // Cmd+Q again
-			return "quit"
-		}
-		return ""
-	}
-	switch e.Code {
-	case 0x28, 0x58, 0x16: // Return, keypad Enter, S
-		return "halt"
-	case 0x15: // R
-		return "reboot"
-	case 0x06: // C
-		return "quit"
-	case 0x29: // Esc
-		return "esc"
-	}
-	return ""
-}
-
-// canPower: the quit screen offers shut down and restart.
+// canPower: godeep can shut this machine down and restart it.
 func (dk *desktop) canPower() bool {
 	return !dk.env.NoPower && dk.env.Halt != nil && dk.env.Dev != nil
 }
 
-// power shuts down or restarts from the quit screen.
+// power shuts down or restarts.
 func (dk *desktop) power(ctx context.Context, kind string) error {
 	if kind == "halt" {
 		dk.env.Halt()
@@ -1154,8 +1135,12 @@ func (dk *desktop) route(ctx context.Context, keys <-chan byte) {
 		var b byte
 		select {
 		case b = <-keys:
+			dk.touched()
 		case <-ctx.Done():
 			return
+		}
+		if dk.menuUp.Load() || time.Since(time.Unix(0, dk.menuKey.Load())) < menuKeyEcho {
+			continue // typed at a menu
 		}
 		t := dk.focused(ctx)
 		if t == nil {
@@ -1177,20 +1162,9 @@ func (dk *desktop) focused(ctx context.Context) *terminal {
 	return dk.terms[w]
 }
 
-func missionLines(wins []wm.MissionWin) []string {
-	if len(wins) == 0 {
-		return []string{"No windows"}
-	}
-	lines := make([]string, len(wins))
-	for i, w := range wins {
-		lines[i] = fmt.Sprintf("%s\tworkspace %d", w.Title, w.WS)
-	}
-	return lines
-}
-
 // barAfterSession redraws the bar after quiet, transport, mute, or volume.
 // A pill menu that a click already opened is refreshed. The key does not
-// open one, and it leaves the window list and the system panel alone.
+// open one, and it leaves other menus alone.
 func (dk *desktop) barAfterSession(ctx context.Context, env Env, tray *trayState, overlayKind string) string {
 	tray.sample(env)
 	_ = dk.m.RedrawBar(ctx)
@@ -1203,33 +1177,25 @@ func (dk *desktop) barAfterSession(ctx context.Context, env Env, tray *trayState
 	default:
 		return overlayKind
 	}
-	lines, ok := tray.get().Detail[id]
+	lines, ok := dk.pillLines(tray, id)
 	if !ok {
-		_ = dk.m.ClearOverlay(ctx)
+		_ = dk.clearOverlay(ctx)
 		return ""
 	}
-	_ = dk.m.SetOverlay(ctx, pillTitle(id), lines)
+	_ = dk.pillMenu(ctx, tray, id, lines)
 	return overlayKind
 }
 
 // trayClick runs a line of a tray menu. close means the menu should go
 // away. A label line does nothing.
 func (dk *desktop) trayClick(ctx context.Context, id, line string) (close bool) {
+	if name, ok := strings.CutPrefix(trayAction(id, line), "output:"); ok {
+		session.setOutput(name)
+		return false
+	}
 	switch trayAction(id, line) {
 	case "":
 		return false
-	case "wifi-leave":
-		dk.parent.Go(func(ctx context.Context) {
-			radio, _, _, err := findWifi(dk.env)
-			if err != nil || radio == nil {
-				return
-			}
-			_ = radio.Disconnect(ctx)
-		})
-		return true
-	case "bt-open":
-		dk.openBT(ctx)
-		return true
 	case "player-open":
 		dk.openApp(ctx, 0, "player")
 		return true
@@ -1237,6 +1203,12 @@ func (dk *desktop) trayClick(ctx context.Context, id, line string) (close bool) 
 		session.apply("volup")
 	case "vol-down":
 		session.apply("voldown")
+	case "sleep":
+		dk.sleepNow()
+		return true
+	case "settings:battery":
+		dk.openSettings("battery", "")
+		return true
 	case "mute":
 		session.apply("mute")
 	case "media-toggle":
@@ -1261,14 +1233,12 @@ func (dk *desktop) trayClick(ctx context.Context, id, line string) (close bool) 
 	return false
 }
 
-// deskApp is an app in the System Panel's Apps (Super+` or the bar's
-// menu): what it is called, its shortcut or command, and how it opens.
+// deskApp is an app: its name, what it is (with the shell command that
+// opens it in parentheses), and how it opens.
 type deskApp struct {
-	key, label string
-	open       func(ctx context.Context, dk *desktop)
+	name, label string
+	open        func(ctx context.Context, dk *desktop)
 }
-
-func (a deskApp) line() string { return "  " + a.key + "\t" + a.label }
 
 // inTerminal opens a terminal that runs cmd.
 func inTerminal(cmd string) func(context.Context, *desktop) {
@@ -1278,27 +1248,38 @@ func inTerminal(cmd string) func(context.Context, *desktop) {
 // menuApps are every app godeep has, in the order the menu shows them.
 // Gio apps get a window of their own; the others run in a terminal.
 var menuApps = []deskApp{
-	{"Super+Return", "Terminal: a shell (sh)", func(ctx context.Context, dk *desktop) { dk.open(ctx) }},
-	{"Doc", "Documents: the latest one, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
-	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit /ram/scratch.txt")},
-	{"GoFar", "Browser: darianhickman.com, in its own window (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
-	{"Bluetooth", "Bluetooth: devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
+	{"Terminal", "A shell (sh)", func(ctx context.Context, dk *desktop) { dk.open(ctx) }},
+	{"Files", "Folders, volumes and the trash (files)", func(ctx context.Context, dk *desktop) { dk.openFiles(ctx, "/Volumes/GODEEPDATA") }},
+	{"Screenshots", "The pictures taken (screenshot)", func(ctx context.Context, dk *desktop) { dk.openShots(ctx, "") }},
+	{"Doc", "The latest document, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
+	{"Edit", "Code and notes editor (edit)", func(ctx context.Context, dk *desktop) { dk.openEdit(ctx, "/ram/scratch.txt") }},
+	{"GoFar", "Web browser (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
+	{"Agy", "OS-native AI sidecar (agy-ui)", func(ctx context.Context, dk *desktop) { dk.openAgy(ctx) }},
+	{"Bluetooth", "Devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
+	{"Sleep", "Screen and keyboard light off until a key or the trackpad (battery sleep)", func(ctx context.Context, dk *desktop) { dk.sleepNow() }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
-	{"Keybind", "Keybinding profiles: macOS, Omarchy, GoDeep (keybind)", inTerminal("keybind")},
-	{"Settings", "godeep.db: every namespace (settings)", inTerminal("settings")},
+	{"Keybind", "Keybinding profiles (keybind)", inTerminal("keybind")},
+	{"Settings", "Wi-Fi, Bluetooth, network, ... (prefs)", func(ctx context.Context, dk *desktop) { dk.openSettings("", "") }},
+	{"Database", "godeep.db: every namespace (settings)", inTerminal("settings")},
 	{"Startup", "What starts after the boot (startup)", inTerminal("startup")},
+	{"Camera", "Record the camera and the microphone (camera)", func(ctx context.Context, dk *desktop) { dk.openCamera(ctx) }},
 	{"Player", "Music: play, pause, next, volume (player)", inTerminal("player")},
-	{"top", "Processes and memory (top)", inTerminal("top")},
-	{"lsdev", "Hardware and drivers (lsdev)", inTerminal("lsdev")},
-	{"dmesg", "The kernel log (dmesg)", inTerminal("dmesg")},
-	{"Super+D", "Gio demo (apps are Gio)", func(ctx context.Context, dk *desktop) { dk.openGio(ctx) }},
+	{"Claude", "AI in a terminal (claude)", inTerminal("claude")},
+	{"Grok", "AI in a terminal (grok)", inTerminal("grok")},
+	{"Antigravity", "AI in a terminal (agy)", inTerminal("agy")},
+	{"Activity", "Processes and memory (top)", inTerminal("top")},
+	{"Hardware", "Devices and drivers (lsdev)", inTerminal("lsdev")},
+	{"Kernel Log", "The kernel log (dmesg)", inTerminal("dmesg")},
+	{"Demo", "Run feature test & showcase (demo)", inTerminal("demo")},
+	{"Record Demo", "Run feature demo and record to MP4 (demo record)", inTerminal("demo record")},
+	{"Gio Demo", "What a Gio app looks like", func(ctx context.Context, dk *desktop) { dk.openGio(ctx) }},
 	{"Countdown", "Two goroutines counting down (countdown)", inTerminal("countdown 10")},
 }
 
-// menuApp is the app on a line of the panel, or nil.
-func menuApp(line string) *deskApp {
+// findApp is the app called name, or nil.
+func findApp(name string) *deskApp {
 	for i := range menuApps {
-		if menuApps[i].line() == line {
+		if strings.EqualFold(menuApps[i].name, name) {
 			return &menuApps[i]
 		}
 	}
@@ -1312,6 +1293,20 @@ func (dk *desktop) openGoFar(ctx context.Context, target string) {
 	})
 	if err != nil {
 		_ = dk.m.SetOverlay(ctx, "GoFar", []string{"", "  " + err.Error()})
+	}
+}
+
+// openEdit opens the Gio code/notes editor on target.
+func (dk *desktop) openEdit(_ context.Context, target string) {
+	if err := dk.openGioApp("Edit", newEditGioApp(dk.env, target)); err != nil {
+		_ = dk.m.SetOverlay(context.Background(), "Edit", []string{"", "  " + err.Error()})
+	}
+}
+
+// openAgy opens the OS-native Agy AI sidecar window.
+func (dk *desktop) openAgy(_ context.Context) {
+	if err := dk.openGioSized("Agy", image.Pt(780, 620), newAgyPanelApp(dk.env)); err != nil {
+		_ = dk.m.SetOverlay(context.Background(), "Agy", []string{"", "  " + err.Error()})
 	}
 }
 
@@ -1382,6 +1377,10 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string, ws i
 	availH := sz.Y - th.TopBarH - 2*th.GapsOut - 2*th.BorderW - th.TitleH
 	cols := max(20, (availW-2*pad)/cw)
 	rows := max(5, (availH-2*pad)/ch)
+	if !th.Tiling { // a window of its own, not a tile
+		cols, rows = min(cols, 100), min(rows, 30)
+		availW, availH = cols*cw+2*pad, rows*ch+2*pad
+	}
 	w, h := max(1, availW), max(1, availH)
 	title := name + " · sh"
 	if cmd != "" {
@@ -1567,16 +1566,16 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 				if ft != nil {
 					if ft.pinned && y == 0 {
 						rowCells = ft.header
-						rowBG = [3]uint8{0x24, 0x28, 0x3b}
+						rowBG = st.head
 						isHeader = true
 						cursorX = -1
 					} else if y == ft.headerVisRow {
-						rowBG = [3]uint8{0x24, 0x28, 0x3b}
+						rowBG = st.head
 						isHeader = true
 					} else if y >= ft.dataStartVis && y <= ft.dataEndVis && (y-ft.headerVisRow-1)%2 == 1 {
 						// Stripes follow the data rows, not the screen: they
 						// stay put on the text as it scrolls.
-						rowBG = [3]uint8{0x1e, 0x20, 0x30}
+						rowBG = st.stripe
 					}
 				}
 				dk.drawRowStyled(st, pix, stride, y, rowCells, cursorX, selX0, selX1, rowBG, isHeader)
@@ -1617,6 +1616,19 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 			}
 			back, lastCY = 0, -1
 			continue
+		case d := <-win.Drops(): // files as words of a command, text as it is
+			text := d.Text
+			if text == "" {
+				text = quoteAllPaths(d.Paths)
+			}
+			for _, b := range []byte(strings.ReplaceAll(text, "\n", "\r")) {
+				select {
+				case dt.in <- b:
+				case <-ctx.Done():
+					return
+				}
+			}
+			continue
 		case e := <-win.Events():
 			switch e.Kind {
 			case input.Wheel:
@@ -1638,6 +1650,9 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 					}
 				}
 			case input.Button:
+				if e.Code == 1 && e.Down {
+					dk.popup("Terminal", terminalMenu, nil)
+				}
 				if e.Code == 0 {
 					if e.Down {
 						selecting = true
@@ -1695,13 +1710,13 @@ func (dk *desktop) drawRowStyled(st *deskStyle, pix []byte, stride, y int, row [
 			bgc = vt.Palette(c.BG, &st.ansi, defaultBG)
 		}
 		if isTableHeader {
-			fg = [3]uint8{0x7a, 0xa2, 0xf7}
+			fg = st.headFG
 		}
 		if c.Attr&vt.Reverse != 0 {
 			fg, bgc = bgc, fg
 		}
 		if selX0 >= 0 && x >= selX0 && x <= selX1 {
-			fg, bgc = [3]uint8{0x1a, 0x1b, 0x26}, [3]uint8{0x7d, 0xcf, 0xff}
+			fg, bgc = st.selFG, st.selBG
 		} else if x == cursorX {
 			fg, bgc = st.bg, st.cursor
 		}
@@ -1721,7 +1736,7 @@ func (dk *desktop) drawRowStyled(st *deskStyle, pix []byte, stride, y int, row [
 	}
 	if isTableHeader {
 		u := max(1, st.scale)
-		fillRect(pix, stride, image.Rect(0, y0+ch-u, width, y0+ch), [3]uint8{0x29, 0x2e, 0x42})
+		fillRect(pix, stride, image.Rect(0, y0+ch-u, width, y0+ch), st.rule)
 	}
 }
 

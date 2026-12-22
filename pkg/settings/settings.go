@@ -23,10 +23,11 @@
 //	gofar's HTTP cache       hash table          hash_usage        s.Hash().Get/Put/Evict (hash.go)
 //	desktop style sheets     desktop.styles      desktop_styles    key: style name; value: StyleSheet (.gss text)
 //	the desktop's style      desktop.style       desktop_styles    key current: the style name `desktop` uses
-//	keybinding profiles      keybind.profiles    keybind_profiles  key: profile name (macos, omarchy, godeep, …); apps/keybind
+//	keybinding profiles      keybind.profiles    keybind_profiles  key: profile name (macos, omarchy, …); apps/keybind
 //	active keybind profile   keybind.active      keybind_active    key current: active profile and target scope
 //	images (wallpapers, …)   images table        images_usage      s.Images("omarchy-tokyo-night").Get/Put/List
 //	fonts (terminal fonts)   fonts table         fonts_usage       s.Fonts("omarchy-tokyo-night").Get/Put/List
+//	WASI programs (wazero)   wasm_app table      wasm_apps         s.WasmApp, s.PutWasmApp, s.DeleteWasmApp (apps/wasm runs them)
 //	UI documents (pkg/gdl)   ui_* tables         ui_tree           s.UIDoc, s.SaveUIDoc, s.SeedUIDoc (ui.go)
 //	target-organized views   -                   settings_by_target, target_settings
 //	(all of the above)       -                   namespaces        s.Namespaces
@@ -76,6 +77,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -116,7 +118,8 @@ const (
 	PathsConfig     = "fs.paths"         // standard virtual root paths (Home -> /, Documents -> GODEEPDATA:/Documents)
 	DesktopStyles   = "desktop.styles"   // key: style name; value: StyleSheet (a .gss and where it came from)
 	DesktopStyle    = "desktop.style"    // key current: the style name the desktop uses when not given -s
-	KeybindProfiles = "keybind.profiles" // key: profile name (macos, omarchy, godeep, …); value: JSON keybind.Profile
+	DesktopModes    = "desktop.modes"    // key: mode name (macos, omarchy); value: deskmode.Mode (bar, menus, keys, windows)
+	KeybindProfiles = "keybind.profiles" // key: profile name (macos, omarchy, …); value: JSON keybind.Profile
 	KeybindActive   = "keybind.active"   // key current: active keybinding profile & scope (apps/keybind)
 	pkgPrefix       = "pkg."             // pkg.<import path>: a package's own data (ForPackage)
 )
@@ -702,6 +705,31 @@ var migrations = []string{
 			updated, target
 		FROM settings_all
 		WHERE ns = 'keybind.active';`,
+	// wasm_app: a WASI program wazero runs (apps/wasm). The bytes stay in
+	// the table; wasm_apps is the view to read. The example hello is
+	// inserted by apps/wasm.Seed, not here, so a migration stays small.
+	`CREATE TABLE IF NOT EXISTS wasm_app (
+		name    TEXT PRIMARY KEY,
+		usage   TEXT NOT NULL DEFAULT '',
+		wasm    BLOB NOT NULL,
+		updated TEXT NOT NULL
+	) WITHOUT ROWID;
+	DROP VIEW IF EXISTS wasm_apps;
+	CREATE VIEW wasm_apps AS
+		SELECT name, usage, length(wasm) AS size, updated FROM wasm_app;`,
+	// notifications, trash, screenshots, file_index and desktop_prefs:
+	// the desktop's own rows (desktop.go).
+	desktopSchema,
+	// net_setup: each network's address and name servers (netsetup.go).
+	netSetupSchema,
+	// desktop_modes: the desktop's modes (apps/deskmode).
+	desktopModesSchema,
+	// audio_shots: what the microphone heard, as WAV (desktop.go).
+	audioShotSchema,
+	// web_*: browser state (cookies, localStorage, IDB, bookmarks, downloads, autofill, encrypted web_secrets).
+	webSchema,
+	// web_history: browser visited URLs and titles (web.go).
+	webHistorySchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
@@ -713,6 +741,8 @@ type Store struct {
 	file   string
 	target Target
 	schema int // the migrations this build knows; 0: all of them
+
+	held map[string][]Item // namespaces read already (Read)
 }
 
 var writeGen atomic.Uint64
@@ -889,9 +919,39 @@ func (s *Store) read(ctx context.Context, fn func(*sqlite3.Conn) error) error {
 	return err
 }
 
+// Read reads whole namespaces in one go and returns the store with them in
+// memory: its Get, Lookup and List answer from there, as of now. Every
+// other read opens the database again, which is slow when a window wants
+// twenty values. Use it for one look at the choices, and don't write
+// through it.
+func (s *Store) Read(ctx context.Context, namespaces ...string) (*Store, error) {
+	c := *s
+	c.held = map[string][]Item{}
+	for _, ns := range namespaces {
+		c.held[ns] = nil // known to have nothing, if so
+	}
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		for _, ns := range namespaces {
+			items, err := s.resolve(db, ns, nil)
+			if err != nil {
+				return err
+			}
+			c.held[ns] = items
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
 // List returns namespace ns's items, by key: for each key the value for
 // s's target (GOOS/GOARCH, then GOOS, then every platform).
 func (s *Store) List(ctx context.Context, ns string) ([]Item, error) {
+	if items, ok := s.held[ns]; ok {
+		return slices.Clone(items), ctx.Err()
+	}
 	var out []Item
 	err := s.read(ctx, func(db *sqlite3.Conn) error {
 		var err error
@@ -960,6 +1020,13 @@ func scanItem(st *sqlite3.Stmt) Item {
 
 // Lookup returns ns/key's item for s's target; false if there is none.
 func (s *Store) Lookup(ctx context.Context, ns, key string) (Item, bool, error) {
+	if items, ok := s.held[ns]; ok {
+		i := slices.IndexFunc(items, func(it Item) bool { return it.Key == key })
+		if i < 0 {
+			return Item{}, false, ctx.Err()
+		}
+		return items[i], true, ctx.Err()
+	}
 	var it Item
 	found := false
 	err := s.read(ctx, func(db *sqlite3.Conn) error {

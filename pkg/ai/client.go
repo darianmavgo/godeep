@@ -152,11 +152,19 @@ func redactCredErr(err error, cred Credential) error {
 
 // RefreshGoogleOAuth exchanges a refresh_token in oauth for a fresh access_token.
 func RefreshGoogleOAuth(ctx context.Context, httpClient *http.Client, tokenURL string, oauth map[string]any) error {
+	return RefreshGoogleOAuthAt(ctx, httpClient, tokenURL, oauth, time.Now())
+}
+
+// RefreshGoogleOAuthAt is RefreshGoogleOAuth using now for computing expiry_date.
+func RefreshGoogleOAuthAt(ctx context.Context, httpClient *http.Client, tokenURL string, oauth map[string]any, now time.Time) error {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
 	if tokenURL == "" {
 		tokenURL = GoogleTokenURL
+	}
+	if now.IsZero() {
+		now = time.Now()
 	}
 	refreshToken := mapString(oauth, "refresh_token", "refreshToken")
 	clientID := mapString(oauth, "client_id", "clientId")
@@ -202,9 +210,9 @@ func RefreshGoogleOAuth(ctx context.Context, httpClient *http.Client, tokenURL s
 		oauth["refresh_token"] = nr
 	}
 	if n := mapInt(got, "expires_in", "expiresIn"); n > 0 {
-		oauth["expiry_date"] = time.Now().Add(time.Duration(n) * time.Second).UnixMilli()
+		oauth["expiry_date"] = now.Add(time.Duration(n) * time.Second).UnixMilli()
 	} else {
-		oauth["expiry_date"] = time.Now().Add(time.Hour).UnixMilli()
+		oauth["expiry_date"] = now.Add(time.Hour).UnixMilli()
 	}
 	return nil
 }

@@ -37,7 +37,7 @@ The CPU computes every pixel and writes it into a linear buffer the display alre
 | Runtime panics and fault screens on the framebuffer | ✅ | ✅ 2026-11-27 18:42, 2026-12-01 06:12 (goroutine dumps on screen) | `screens/IMG_2351.JPG`, `IMG_2367..2371.JPG` |
 | The framebuffer as a `gpu.Display` (the console lends the screen to a compositor) | ✅ 2026-11-28 08:37 | ✅ 2026-12-01 14:47 (the desktop runs on it) | `drivers/simplefb/display.go`; `screens/IMG_2372.JPG` |
 | A full-screen program gives the screen back to the previous surface (the desktop) when it ends, not to the console | ✅ 2026-12-01 16:28 (after `gpu demo`) | ◐ same code (simplefb), not run natively | `TestDisplayRestoresPrevious` (deleted 2026-12-02: it used a fake) |
-| Tear-free updates (back buffer swapped at vsync) | ⬜ | ⬜ needs DCP (layer 2) | |
+| Tear-free updates (back buffer swapped at vsync) | ⬜ | ✅ 2026-12-16 14:55, through DCP (layer 2) | |
 
 ## Layer 2: display controller and hardware planes
 
@@ -49,12 +49,12 @@ The display controller is separate from the 3D GPU. It reads buffers from memory
 | Switching surfaces on screen (a page flip by another name: `SET_SCANOUT` to another resource) | ✅ 2026-11-27 | ⬜ | `gpu test`, the desktop |
 | The display follows the window: resize events, Retina full screen | ✅ 2026-11-29 | n/a | [`docs/parallels/Parallels.md`](../parallels/Parallels.md) "The display follows the window" |
 | A background surface (the console) when nothing else is shown | ✅ 2026-11-29 | n/a | `drivers/virtio/gpu/background_test.go` |
-| **Hardware cursor plane** (virtio-gpu cursor queue): moving the pointer is one small command instead of a recomposite and upload | ◐ 2026-12-01 16:45: the device accepts the commands (`lsdev gpu0`: "hardware cursor commands"); `prlctl capture` doesn't show cursor planes, so it still needs a look at the Parallels window | ⬜ needs DCP | `TestCursor` (deleted 2026-12-02: it used a fake), `TestHardwareCursor` (deleted 2026-12-02: it used a fake) |
+| **Hardware cursor plane** (virtio-gpu cursor queue): moving the pointer is one small command instead of a recomposite and upload | ◐ 2026-12-01 16:45: the device accepts the commands (`lsdev gpu0`: "hardware cursor commands"); `prlctl capture` doesn't show cursor planes, so it still needs a look at the Parallels window | ✅ 2026-12-16 14:55 (`TestDCP`: 240 moves in 2 s); nobody has looked at the arrow yet | `TestCursor` (deleted 2026-12-02: it used a fake), `TestHardwareCursor` (deleted 2026-12-02: it used a fake) |
 | DCP driver: RTKit display endpoint, IOMFB `swap_submit`, the desktop's frames on `dcp0` | n/a | ✅ 2026-12-08 11:47 (43 swaps, 12 ms) and 22:14 (IOMFB up at boot in 720 ms, 392 frames, all swaps complete) | `drivers/apple/dcp`; [`DCP.md`](../mac/DCP.md) |
-| Vsync-driven presents (no tearing) | ⬜ (no vsync in virtio-gpu 2D) | ◐ `gpu.Vsync` is written; not confirmed on the panel | |
-| Brightness keys, 120 Hz ProMotion modes | n/a | ◐ brightness (`iomfb/backlight.go`, `dcp brightness`, F1/F2) built 2026-12-08 evening, not run. Modes reported 2026-12-08 include 120 Hz | |
+| Vsync-driven presents (no tearing) | ⬜ (no vsync in virtio-gpu 2D) | ✅ 2026-12-16 14:55; on 2026-12-17 09:31 120 frames 8.33 ms apart (8.31 to 8.35). Nobody has looked at the glass for tearing | `TestDCP` |
+| Brightness keys, 120 Hz ProMotion modes | n/a | ✅ 120 Hz (`TestDCP`); ✅ brightness keys, by the user's report of 2026-12-16 (boot not known) | `iomfb/backlight.go` |
 | More than one plane per frame (direct scanout of a window) | ⬜ | ⬜ DCP | `pkg/compositor` has a plane planner; the backends offer one plane |
-| External display (HDMI through DP855) | n/a | ◐ `drivers/apple/dp855` built 2026-11-29; needs DCP | |
+| External display (HDMI) | n/a | ✅ 2026-12-16 11:03: 2560x1440 at 60 Hz, mirrored since 12:18. Nobody has looked at the picture yet. ◐ as a desktop of its own: not tested with a monitor | `TestHDMI`; `drivers/apple/dcp/hdmi.go` (the second DCP, not DP855) |
 
 ## Layer 3: 2D blitter and fixed-function acceleration
 
@@ -78,6 +78,10 @@ Apps can't safely share one framebuffer, so each draws into its own surface and 
 | Core Animation-style layer tree and compositor (`pkg/ca`, `pkg/compositor`, display backend interface) | ✅ 2026-11-28 21:56 | ✅ 2026-12-01 14:47 (one flattened plane) | |
 | Omarchy-style desktop: tiling, gaps, workspaces 1–10, Super binds with macOS shortcuts kept, top bar (Mavgo) with clock and power | ✅ 2026-11-28 23:20 | ✅ 2026-12-01 14:47 | commit 12a5534; `screens/IMG_2372..2377.JPG` |
 | Keybindings cheat sheet (Super+K) and menu (Super+Space) | ✅ 2026-11-28 23:20 | ✅ 2026-12-01 14:47 | `screens/IMG_2372.JPG`, `IMG_2373.JPG` |
+| Desktop modes: macos (floating windows, title buttons, menus hanging from the bar) and omarchy (tiling, one searchable list) | ⬜ not run | ✅ 2026-12-17 07:27 | `TestDesktop`; its pictures in `godeep.db`; [`Modes.md`](Modes.md) |
+| Files, search, notices, screenshots, window overview, dragging files | ⬜ not run | ✅ 2026-12-16 23:40 and 23:47 | `TestDesktop`; [`Desktop.md`](Desktop.md) |
+| House look: one font, rounded cards, menus and notices; the Settings window | ⬜ not run | ✅ 2026-12-17 05:22 (Settings), 06:30 (apps), 09:31 (windows and menus). Most panes show empty values at first | `TestSettings`; `pkg/panel` |
+| Video in a window: 1080p60 H.264 from the hardware decoder | n/a | ✅ 2026-12-16 16:17 | `TestVideo`; `drivers/apple/avd`, `pkg/yuv` |
 | Style sheets (`.gss`, `kernel/style`): the look as data; `desktop -s NAME`; default `godeep` (gopher blue-green on charcoal); Omarchy captured into `godeep.db` by `tools/omarchystyle` (schema 12, 2026-12-08) | ◐ captured and read back on Omarchy at 3456x2234; not yet looked at in the VM window | ◐ same database, not yet on the Mac's panel | [`StyleSheets.md`](StyleSheets.md) |
 | Logo in the bar | ✅ 2026-12-01 09:46 | ✅ 2026-12-01 14:47 | commit 3cba8bd |
 | Copy and paste with the Mac's clipboard (`clipd`) | ✅ 2026-12-01 04:20 | n/a | commit 4c40804 |
@@ -101,7 +105,7 @@ Apps rarely set individual pixels. They describe shapes, curves, text and transf
 | Typing Unicode in the shell (UTF-8 line editor) | ✅ 2026-12-01 16:11 (`pdlook` unicode shot: é ü ß → and emoji) | ◐ not run natively | `TestUnicodeLine` |
 | Vector toolkit: paths with curves, anti-aliased lines, circles, rings, rounded rectangles, gradients, alpha masks (`golang.org/x/image/vector`) | ✅ 2026-12-01 16:14 | ◐ not run natively | `kernel/gpu/draw.go`; `gpu demo` screenshot |
 | `gpu demo`: every primitive animated full screen | ✅ 2026-12-01 16:14: 129 fps at 1024x768 on 8 cores (5.8 ms draw, 1.8 ms present per frame) | ◐ not run natively | `gpu demo 3` output |
-| Tear-free animation | ⬜ (no vsync; captures can show tearing) | ⬜ DCP | |
+| Tear-free animation | ⬜ (no vsync; captures can show tearing) | ✅ 2026-12-16 14:55, through DCP (layer 2) | |
 | HTML/CSS rendering (GoFar engine on `tdewolff/canvas`) | ◐ 2026-11-30 20:18, full screen | ⬜ | `apps/gofar`, `browse` |
 | Immediate-mode widgets (Gio: buttons, lists, text, Material), drawn on the CPU | ◐ 2026-12-09: `third_party/gioui` `cpurender` and `pkg/gioapp` host-tested; Cmd+D opens a demo. Not seen in the Parallels window | ◐ a native boot is built to open the demo (`desktop -g 1`); not run on the Mac | [`GUI.md`](GUI.md) §9 |
 | Declarative UI from godeep.db (GDL): the top bar drawn from `bar.gdl` in the style's font, with Nerd Font icons when the font has them | ◐ 2026-12-09: host-tested through the real layout/paint/raster on the db style. Not seen in the VM window | ◐ not run natively | [`GDL.md`](GDL.md) |
@@ -118,14 +122,14 @@ At the top, the CPU stops drawing and only records command buffers (state, geome
 | AGX stage 1, bring-up: GPU identity, UAT page tables, firmware handoff | n/a | ✅ 2026-12-07 20:24: handoff answered (the 12-01 reset was a Normal-NC load of m1n1's write-back UAT pages; those pages are write-back now). On by default (`godeep.noagx`) | [`docs/mac/AGX.md`](../mac/AGX.md) |
 | AGX stage 2, firmware boot: RTKit over UAT, InitData, "firmware initialized" | n/a | ✅ 2026-12-08 11:47 (`nextboot-5-agx.txt`): power loop running, calibration matched. No firmware log lines and no compute job | [`docs/mac/AGX.md`](../mac/AGX.md) |
 | AGX stages 3–5: compute jobs, shaders, rendering, a GPU `gpu.Display` | n/a | ◐ scaffolding 2026-11-29 22:36, placeholder shaders | `drivers/apple/agx/display.go` |
-| A compute job runs on the GPU and writes a buffer | n/a | ⬜ | |
+| A compute job runs on the GPU and writes a buffer | n/a | ✅ 2026-12-14 12:09 | `agx test`, `screens/IMG_2487.MOV`; `TestAGX` |
 | A GPU-rendered frame on screen | n/a | ⬜ | |
 | The compositor on the GPU | n/a | ⬜ | |
 
 ## Next milestones, in order
 
-1. **See the 2026-12-09 desktop on a real screen.** Boot splash, the style and font from `godeep.db`, the GDL bar, and the Gio demo (`desktop -g 1`). Host tests pass; neither Parallels nor the Mac has shown them yet.
-2. **Native layer 2, the rest of DCP.** Brightness (F1/F2) and vsync-paced presents. Swaps already complete (2026-12-08).
+1. **The extended desktop and sound on an HDMI monitor.** The port and mirroring work (2026-12-16); both of these need a monitor plugged in, one with sound for the second.
+2. **Settings' first second, and the bar at the largest scale.** Panes show empty values until the system has been read, and the clock runs off the edge (seen 2026-12-17).
 3. **Parallels: confirm the hardware cursor by eye**, or fall back to the software arrow.
 4. **Native: the CPU desktop at full speed.** 10 cores are on (2026-12-05). Run `gpu demo` and `gpu bench` at 3456x2234 to measure the real CPU budget (the `fbbench` of `GUI.md` §2).
-5. **Native layer 6: AGX compute.** Firmware init landed (2026-12-08). The next step is one compute job that writes a buffer, then a rendered frame.
+5. **Native layer 6: a rendered frame.** Compute jobs run on the GPU (2026-12-14); the tiler and 3D rendering come next.

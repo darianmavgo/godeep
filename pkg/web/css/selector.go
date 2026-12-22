@@ -1,0 +1,515 @@
+package css
+
+import (
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// Compound is one simple-selector sequence.
+type Compound struct {
+	Tag     string
+	ID      string
+	Classes []string
+	Attrs   []AttrSel
+	Pseudos []Pseudo
+}
+
+// AttrSel is [name], or [name op value] with op one of = ~= |= ^= $= *=.
+type AttrSel struct {
+	Name, Op, Value string
+	FoldCase        bool
+}
+
+// Pseudo is a pseudo-class. A and B hold an+b for the nth family; Args holds
+// the list inside :not(), :is(), and :where().
+type Pseudo struct {
+	Name string
+	A, B int
+	Args []Selector
+}
+
+// Selector is a compound list. Combs[i] joins Parts[i] and Parts[i+1]
+// and is ' ' (descendant), '>' (child), '+' (next sibling), or '~'.
+type Selector struct {
+	Parts []Compound
+	Combs []byte
+}
+
+// Spec is the (id, class, type) specificity.
+func (s Selector) Spec() [3]int {
+	var spec [3]int
+	for _, c := range s.Parts {
+		if c.ID != "" {
+			spec[0]++
+		}
+		spec[1] += len(c.Classes) + len(c.Attrs)
+		if c.Tag != "" && c.Tag != "*" {
+			spec[2]++
+		}
+		for _, p := range c.Pseudos {
+			switch p.Name {
+			case "where":
+			case "not", "is", "has":
+				var most [3]int
+				for _, a := range p.Args {
+					if sp := a.Spec(); lessSpec(most, sp) {
+						most = sp
+					}
+				}
+				for i := range spec {
+					spec[i] += most[i]
+				}
+			default:
+				spec[1]++
+			}
+		}
+	}
+	return spec
+}
+
+func lessSpec(a, b [3]int) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	return false
+}
+
+type selError string
+
+func (e selError) Error() string { return string(e) }
+
+const errSel = selError("selector")
+
+// ParseSelectors parses a comma list as querySelector does: one bad selector
+// makes the whole list an error.
+func ParseSelectors(s string) ([]Selector, error) {
+	p := &selParser{s: s}
+	list, err := p.list(false)
+	if err != nil {
+		return nil, err
+	}
+	if p.i < len(p.s) {
+		return nil, errSel
+	}
+	return list, nil
+}
+
+// parseSelectorList is the stylesheet version. It keeps the selectors it
+// understands, so one unsupported selector does not drop its neighbors.
+func parseSelectorList(s string) []Selector {
+	var out []Selector
+	for _, part := range splitTop(s, ',') {
+		if sel, err := parseSelector(part); err == nil {
+			out = append(out, sel)
+		}
+	}
+	return out
+}
+
+func parseSelector(s string) (Selector, error) {
+	list, err := ParseSelectors(s)
+	if err != nil || len(list) != 1 {
+		return Selector{}, errSel
+	}
+	return list[0], nil
+}
+
+// splitTop splits on sep outside of quotes, brackets, and parentheses.
+func splitTop(s string, sep byte) []string {
+	var out []string
+	start, depth, quote := 0, 0, byte(0)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\\':
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(' || c == '[':
+			depth++
+		case c == ')' || c == ']':
+			depth--
+		case c == sep && depth <= 0:
+			out = append(out, s[start:i])
+			start = i + 1
+		}
+	}
+	return append(out, s[start:])
+}
+
+type selParser struct {
+	s     string
+	i     int
+	depth int
+}
+
+func (p *selParser) peek() byte {
+	if p.i < len(p.s) {
+		return p.s[p.i]
+	}
+	return 0
+}
+
+func (p *selParser) space() bool {
+	start := p.i
+	for p.i < len(p.s) && isSpace(p.s[p.i]) {
+		p.i++
+	}
+	return p.i > start
+}
+
+// list parses up to the end of input, or up to ')' when nested.
+func (p *selParser) list(nested bool) ([]Selector, error) {
+	var out []Selector
+	for {
+		sel, err := p.complex(nested)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sel)
+		if p.peek() != ',' {
+			return out, nil
+		}
+		p.i++
+	}
+}
+
+func (p *selParser) relativeList() ([]Selector, error) {
+	var out []Selector
+	for {
+		p.space()
+		var lead byte = ' '
+		if ch := p.peek(); ch == '>' || ch == '+' || ch == '~' {
+			lead = ch
+			p.i++
+			p.space()
+		}
+		sel, err := p.complex(true)
+		if err != nil {
+			return nil, err
+		}
+		// Prepend :scope + lead combinator so MatchScope(sel, candidate, anchor)
+		// evaluates the relative selector anchored at the :has() subject element.
+		scopePart := Compound{Pseudos: []Pseudo{{Name: "scope"}}}
+		sel.Parts = append([]Compound{scopePart}, sel.Parts...)
+		sel.Combs = append([]byte{lead}, sel.Combs...)
+		out = append(out, sel)
+		if p.peek() != ',' {
+			return out, nil
+		}
+		p.i++
+	}
+}
+
+func (p *selParser) complex(nested bool) (Selector, error) {
+	var sel Selector
+	p.space()
+	for {
+		c, err := p.compound()
+		if err != nil {
+			return sel, err
+		}
+		sel.Parts = append(sel.Parts, c)
+		spaced := p.space()
+		switch ch := p.peek(); {
+		case p.i >= len(p.s), ch == ',', ch == ')' && nested:
+			return sel, nil
+		case ch == '>' || ch == '+' || ch == '~':
+			p.i++
+			p.space()
+			sel.Combs = append(sel.Combs, ch)
+		case spaced:
+			sel.Combs = append(sel.Combs, ' ')
+		default:
+			return sel, errSel
+		}
+	}
+}
+
+func (p *selParser) compound() (Compound, error) {
+	var c Compound
+	start := p.i
+	if p.peek() == '*' {
+		c.Tag = "*"
+		p.i++
+	} else if name := p.ident(); name != "" {
+		c.Tag = strings.ToLower(name)
+	}
+	for p.i < len(p.s) {
+		switch p.s[p.i] {
+		case '#':
+			p.i++
+			id := p.ident()
+			if id == "" || c.ID != "" && c.ID != id {
+				return c, errSel
+			}
+			c.ID = id
+		case '.':
+			p.i++
+			cl := p.ident()
+			if cl == "" {
+				return c, errSel
+			}
+			c.Classes = append(c.Classes, cl)
+		case '[':
+			a, err := p.attr()
+			if err != nil {
+				return c, err
+			}
+			c.Attrs = append(c.Attrs, a)
+		case ':':
+			ps, err := p.pseudo()
+			if err != nil {
+				return c, err
+			}
+			c.Pseudos = append(c.Pseudos, ps)
+		default:
+			if p.i == start {
+				return c, errSel
+			}
+			return c, nil
+		}
+	}
+	if p.i == start {
+		return c, errSel
+	}
+	return c, nil
+}
+
+// ident reads a CSS identifier, resolving backslash escapes.
+func (p *selParser) ident() string {
+	var b strings.Builder
+	start := p.i
+	for p.i < len(p.s) {
+		c := p.s[p.i]
+		switch {
+		case c == '\\' && p.i+1 < len(p.s) && p.s[p.i+1] != '\n':
+			p.i++
+			b.WriteRune(p.escape())
+		case c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80:
+			b.WriteByte(c)
+			p.i++
+		case c >= '0' && c <= '9':
+			if p.i == start || p.i == start+1 && p.s[start] == '-' {
+				p.i = start
+				return ""
+			}
+			b.WriteByte(c)
+			p.i++
+		case c == '-':
+			b.WriteByte(c)
+			p.i++
+		default:
+			if b.String() == "-" {
+				p.i = start
+				return ""
+			}
+			return b.String()
+		}
+	}
+	if b.String() == "-" {
+		p.i = start
+		return ""
+	}
+	return b.String()
+}
+
+// escape reads what follows a backslash.
+func (p *selParser) escape() rune {
+	start := p.i
+	for p.i < len(p.s) && p.i-start < 6 && unhex(p.s[p.i]) >= 0 {
+		p.i++
+	}
+	if p.i == start {
+		r, n := utf8.DecodeRuneInString(p.s[p.i:])
+		p.i += n
+		return r
+	}
+	v, _ := strconv.ParseInt(p.s[start:p.i], 16, 32)
+	if p.i < len(p.s) && isSpace(p.s[p.i]) {
+		p.i++
+	}
+	if v == 0 || !utf8.ValidRune(rune(v)) {
+		return utf8.RuneError
+	}
+	return rune(v)
+}
+
+func (p *selParser) str() (string, error) {
+	q := p.s[p.i]
+	p.i++
+	var b strings.Builder
+	for p.i < len(p.s) {
+		c := p.s[p.i]
+		p.i++
+		switch {
+		case c == q:
+			return b.String(), nil
+		case c == '\\' && p.i < len(p.s):
+			if p.s[p.i] == '\n' {
+				p.i++
+				continue
+			}
+			b.WriteRune(p.escape())
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return "", errSel
+}
+
+func (p *selParser) attr() (AttrSel, error) {
+	var a AttrSel
+	p.i++
+	p.space()
+	if a.Name = strings.ToLower(p.ident()); a.Name == "" {
+		return a, errSel
+	}
+	p.space()
+	if c := p.peek(); c != ']' {
+		if c != '=' {
+			if c == 0 || !strings.ContainsRune("~|^$*", rune(c)) {
+				return a, errSel
+			}
+			a.Op = string(c)
+			p.i++
+		}
+		if p.peek() != '=' {
+			return a, errSel
+		}
+		a.Op += "="
+		p.i++
+		p.space()
+		if q := p.peek(); q == '"' || q == '\'' {
+			v, err := p.str()
+			if err != nil {
+				return a, err
+			}
+			a.Value = v
+		} else if a.Value = p.ident(); a.Value == "" {
+			return a, errSel
+		}
+		p.space()
+		switch flag := p.ident(); strings.ToLower(flag) {
+		case "":
+		case "i":
+			a.FoldCase = true
+		case "s":
+		default:
+			return a, errSel
+		}
+		p.space()
+	}
+	if p.peek() != ']' {
+		return a, errSel
+	}
+	p.i++
+	return a, nil
+}
+
+func (p *selParser) pseudo() (Pseudo, error) {
+	var ps Pseudo
+	p.i++
+	if ps.Name = strings.ToLower(p.ident()); ps.Name == "" {
+		return ps, errSel // includes ::pseudo-elements
+	}
+	if p.peek() != '(' {
+		switch ps.Name {
+		case "first-child", "last-child", "only-child", "first-of-type", "last-of-type",
+			"only-of-type", "empty", "root", "scope", "link", "any-link", "visited", "hover",
+			"active", "focus", "focus-visible", "focus-within", "target", "checked",
+			"disabled", "enabled", "placeholder-shown", "required", "optional", "defined", "popover-open", "modal", "open",
+			"valid", "invalid", "read-only", "read-write", "indeterminate":
+			return ps, nil
+		}
+		return ps, errSel
+	}
+	p.i++
+	switch ps.Name {
+	case "not", "is", "where":
+		if p.depth++; p.depth > 32 {
+			return ps, errSel
+		}
+		args, err := p.list(true)
+		p.depth--
+		if err != nil || p.peek() != ')' {
+			return ps, errSel
+		}
+		ps.Args = args
+	case "has":
+		if p.depth++; p.depth > 32 {
+			return ps, errSel
+		}
+		args, err := p.relativeList()
+		p.depth--
+		if err != nil || p.peek() != ')' {
+			return ps, errSel
+		}
+		ps.Args = args
+	case "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type":
+		end := strings.IndexByte(p.s[p.i:], ')')
+		if end < 0 {
+			return ps, errSel
+		}
+		var ok bool
+		if ps.A, ps.B, ok = parseNth(p.s[p.i : p.i+end]); !ok {
+			return ps, errSel
+		}
+		p.i += end
+	default:
+		return ps, errSel
+	}
+	p.i++
+	return ps, nil
+}
+
+// parseNth parses the an+b microsyntax.
+func parseNth(s string) (a, b int, ok bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	switch s {
+	case "odd":
+		return 2, 1, true
+	case "even":
+		return 2, 0, true
+	}
+	n := strings.IndexByte(s, 'n')
+	if n < 0 {
+		v, err := strconv.Atoi(s)
+		return 0, v, err == nil
+	}
+	switch head := s[:n]; head {
+	case "", "+":
+		a = 1
+	case "-":
+		a = -1
+	default:
+		v, err := strconv.Atoi(head)
+		if err != nil {
+			return 0, 0, false
+		}
+		a = v
+	}
+	tail := strings.TrimSpace(s[n+1:])
+	if tail == "" {
+		return a, 0, true
+	}
+	if tail[0] != '+' && tail[0] != '-' {
+		return 0, 0, false
+	}
+	num := strings.TrimSpace(tail[1:])
+	if num == "" || num[0] == '+' || num[0] == '-' {
+		return 0, 0, false
+	}
+	v, err := strconv.Atoi(num)
+	if tail[0] == '-' {
+		v = -v
+	}
+	return a, v, err == nil
+}

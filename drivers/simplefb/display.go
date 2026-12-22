@@ -36,6 +36,7 @@ func (c *Console) suspendLocked() {
 	shadow.Pix = make([]byte, len(c.fb.Pix))
 	shadow.Flush = nil // off-screen copy; flushing it would clean the real screen
 	c.fb = &shadow
+	c.blind = true // Resume redraws everything; Mirror, which shows the shadow, turns drawing on
 }
 
 // Resume gives the console the screen back and redraws it.
@@ -45,7 +46,7 @@ func (c *Console) Resume() {
 	if c.screen == nil {
 		return
 	}
-	c.fb, c.screen = c.screen, nil
+	c.fb, c.screen, c.blind = c.screen, nil, false
 	c.splash, c.splashOwns = nil, false // the text is back: no boot screen over it
 	c.ptrShown, c.under = false, nil    // those pixels were the shadow's
 	c.curShown = false

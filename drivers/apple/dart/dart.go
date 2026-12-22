@@ -111,6 +111,17 @@ func (t *Tables) Map(phys uint64, size int, bus uint64) error {
 	return nil
 }
 
+// Unmap removes [bus, bus+size), which Map added. Invalidate the DART's TLB
+// before the memory is used for anything else.
+func (t *Tables) Unmap(size int, bus uint64) {
+	for off := uint64(0); off < uint64(size); off += PageSize {
+		iova := bus + off
+		if l2 := t.l2At[iova>>25&(entries-1)]; l2 != nil {
+			binary.LittleEndian.PutUint64(l2.Bytes[8*(iova>>14&(entries-1)):], 0)
+		}
+	}
+}
+
 // putEntry writes L1 entry i of a mirrored table: the high word first, so
 // the valid bit (bit 0) goes in last.
 func putEntry(m mmio.Regs, i, e uint64) {
@@ -162,6 +173,15 @@ func Attach(r mmio.Regs, stream int, t *Tables) error {
 		r.Write32(ERROR, e) // a stale fault from before: clear it
 	}
 	return nil
+}
+
+// Detach turns the stream's translation off.
+func Detach(r mmio.Regs, stream int) error {
+	r.Write32(TCR0+4*uint64(stream), 0)
+	for i := uint64(0); i < 4; i++ {
+		r.Write32(TTBR0+16*uint64(stream)+4*i, 0)
+	}
+	return Invalidate(r, stream)
 }
 
 // ErrLocked is Attach on a DART the boot loader locked: its TTBRs and TCRs

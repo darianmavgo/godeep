@@ -14,7 +14,7 @@ import (
 // deskAssets is what a style stored in godeep.db brings beside its sheet.
 type deskAssets struct {
 	pic        image.Image // the wallpaper (background-image), decoded; nil: none or built in
-	mono, bold []byte      // the terminal font's files; nil: Go Mono
+	mono, bold []byte      // the terminal font's files; nil: the built-in JetBrains Mono
 }
 
 // desktopStyle is the desktop's style sheet, wallpaper and terminal font. name "" is the
@@ -99,7 +99,7 @@ func storedFont(ctx context.Context, env Env, st *settings.Store, name string) (
 		fs := st.Fonts(ns)
 		r, ok, err := fs.Get(ctx, "regular")
 		if err != nil {
-			fmt.Fprintf(env.errOut(), "desktop: style %s: font: %v: Go Mono\n", ns, err)
+			fmt.Fprintf(env.errOut(), "desktop: style %s: font: %v: using JetBrains Mono\n", ns, err)
 			return nil, nil, false
 		}
 		if !ok || len(r.Data) == 0 {
@@ -130,7 +130,7 @@ func storedFont(ctx context.Context, env Env, st *settings.Store, name string) (
 }
 
 // terminalFont is the terminals' face at size pixels: the style's font
-// from godeep.db, or Go Mono when it has none or it doesn't parse.
+// from godeep.db, or the built-in JetBrains Mono when it has none or it doesn't parse.
 func terminalFont(as deskAssets, size float64) (*font.Face, error) {
 	if len(as.mono) > 0 {
 		if f, err := font.MonoFrom(as.mono, as.bold, size); err == nil {

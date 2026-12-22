@@ -57,6 +57,7 @@ type Console struct {
 	mu     sync.Mutex
 	fb     *Framebuffer // where drawing goes: the screen, or a shadow while suspended
 	screen *Framebuffer // the real framebuffer while suspended (display.go); nil otherwise
+	blind  bool         // suspended and nobody reads the shadow: keep the text, draw nothing
 
 	dispOnce sync.Once
 	disp     *display
@@ -240,6 +241,9 @@ func (c *Console) SetHeader(s string) {
 
 // paintChrome paints the flat full-screen Tokyo Night console background and header.
 func (c *Console) paintChrome() {
+	if c.blind {
+		return
+	}
 	c.fb.fill(0, c.fb.Height, c.bg)
 	if !c.styled {
 		return
@@ -248,7 +252,7 @@ func (c *Console) paintChrome() {
 }
 
 func (c *Console) drawTitleBar() {
-	if !c.styled {
+	if !c.styled || c.blind {
 		return
 	}
 	bar := image.Rect(0, 0, c.fb.Width, c.titleH)
@@ -368,6 +372,9 @@ func (c *Console) cellColors(ca cellAttr, rev, sel, cursor bool) (fg, bg [3]uint
 }
 
 func (c *Console) glyph(r rune, ca cellAttr, col, row int, sel, cursor bool) {
+	if c.blind {
+		return
+	}
 	rev := r&revBit != 0
 	r &^= revBit
 	fgRGB, bgRGB := c.cellColors(ca, rev, sel, cursor)
@@ -429,6 +436,9 @@ func (c *Console) cell(col, row int) {
 }
 
 func (c *Console) drawRow(row int) {
+	if c.blind {
+		return
+	}
 	i := c.top() - c.view + row
 	if c.plainRow(i) {
 		// One rectangle for the row, then ink only where there is a
@@ -492,6 +502,9 @@ func (c *Console) redraw() {
 
 // shiftRows moves the text area's pixels up (n > 0) or down by n rows.
 func (c *Console) shiftRows(n int) {
+	if c.blind {
+		return
+	}
 	if !c.styled {
 		line := c.ch * c.fb.Stride
 		used := c.rows * line
@@ -746,7 +759,8 @@ func (c *Console) ptrScale() int { return max(1, c.scale) }
 
 // hidePointer restores the pixels under the pointer (before drawing text).
 func (c *Console) hidePointer() {
-	if !c.ptrShown {
+	if !c.ptrShown || c.blind {
+		c.ptrShown = false
 		return
 	}
 	s, i := c.ptrScale(), 0
@@ -771,7 +785,7 @@ func (c *Console) hidePointer() {
 
 // showPointer saves the pixels under the pointer and draws it.
 func (c *Console) showPointer() {
-	if !c.ptrOn || c.ptrShown {
+	if !c.ptrOn || c.ptrShown || c.blind {
 		return
 	}
 	s := c.ptrScale()

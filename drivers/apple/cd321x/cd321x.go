@@ -34,6 +34,7 @@ const (
 	RegIntEvent1         = 0x14 // 8-byte interrupt event status
 	RegIntClear1         = 0x18 // 8-byte interrupt clear
 	RegStatus            = 0x1a // port status (plug, polarity, roles)
+	RegPowerState        = 0x20 // 1 byte: system power state, 0 (S0) to 5 (S5)
 	RegActiveContractPDO = 0x34 // 4-byte negotiated USB-PD PDO
 	RegPowerStatus       = 0x3f // 2-byte power connection & role
 
@@ -49,6 +50,7 @@ const (
 	CmdSwapToSource     = "SWSr" // request power role swap to source
 	CmdClearDeadBattery = "DBfg" // clear dead-battery flag
 	CmdSendSourceCaps   = "SSrC" // resend source capabilities
+	CmdSetPowerState    = "SSPS" // set the system power state (1 byte)
 
 	CmdTimeout = 500 * time.Millisecond
 )
@@ -232,6 +234,27 @@ func (c *Controller) ClearDeadBattery(ctx context.Context) error {
 	return err
 }
 
+// PowerUp puts the controller in S0, the running system's state, and
+// returns the one it was in. The boot chain leaves it lower, where it sees
+// chargers and other computers but not a device that needs power from us
+// (Linux: cd321x_switch_power_state; m1n1: tps6598x_powerup).
+func (c *Controller) PowerUp(ctx context.Context) (was byte, err error) {
+	b, err := c.bus.ReadReg(ctx, c.addr, RegPowerState, 1)
+	if err != nil || len(b) < 1 {
+		return 0, fmt.Errorf("cd321x: power state: %v", err)
+	}
+	if was = b[0]; was == 0 {
+		return 0, nil
+	}
+	if _, err := c.Exec4CC(ctx, CmdSetPowerState, []byte{0}, 0); err != nil {
+		return was, err
+	}
+	if b, err = c.bus.ReadReg(ctx, c.addr, RegPowerState, 1); err != nil || len(b) < 1 || b[0] != 0 {
+		return was, fmt.Errorf("cd321x: power state is %v after asking for S0 (%v)", b, err)
+	}
+	return was, nil
+}
+
 // Devices reports live USB-C port status and PD contract for lsdev.
 func (c *Controller) Devices() []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -286,6 +309,11 @@ func driverFor(compat string) dev.Driver {
 			return fmt.Errorf("cd321x: %s is not an I2C bus", c.Bus)
 		}
 		ctl := New(bus, c.Addr)
+		if was, err := ctl.PowerUp(ctx); err != nil {
+			d.Logf("%v", err) // it still reports chargers and computers
+		} else {
+			d.Logf("power state S%d, now S0", was)
+		}
 		d.Ready(ctl)
 		<-ctx.Done()
 		return nil

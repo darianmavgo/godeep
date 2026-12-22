@@ -23,7 +23,7 @@ var targetGroup = map[string]string{
 
 	"goboot": "mac", "goboot-menu": "mac", "goboot-push": "mac", "goboot-stage1": "mac",
 	"goboot-ref": "mac", "native": "mac", "deploy": "mac", "slots": "mac",
-	"slot": "mac", "promote": "mac", "push": "mac",
+	"slot": "mac", "promote": "mac", "push": "mac", "hwloop": "mac",
 
 	"efiboot": "parallels", "parallels-setup": "parallels", "parallels-data": "parallels",
 	"parallels": "parallels", "parallels-open": "parallels", "ssh-parallels": "parallels",
@@ -38,12 +38,14 @@ var targetGroup = map[string]string{
 	"parallels-hot": "watch", "hosted-hot": "watch", "gofar-hot": "watch",
 	"linux-hot": "watch", "macos-hot": "watch", "win11-hot": "watch",
 	"gooutside-hot": "watch", "logrecv-hot": "watch", "launch": "watch", "stop": "watch",
+	"fleet": "watch",
 
 	"check": "check", "check-parallels": "check", "check-omarchy": "check",
-	"check-native": "check", "check-focus": "check", "check-web": "check",
+	"check-native": "check", "check-native-link": "check", "check-focus": "check", "check-web": "check",
+	"webref": "check",
 
 	"firmware": "data", "firmware-wifi": "data", "firmware-bt": "data",
 	"toolchain-sync": "data", "vars": "data", "config": "data", "progress": "data",
-	"hardware": "data", "secrets": "data", "keys": "data",
-	"omarchy-ref": "data", "omarchy-kit": "data", "devicetree": "data",
+	"hardware": "data", "secrets": "data", "agy-setup": "data", "sync-cookies": "data", "keys": "data", "hooks": "data",
+	"omarchy-ref": "data", "omarchy-kit": "data", "devicetree": "data", "lease": "data",
 }

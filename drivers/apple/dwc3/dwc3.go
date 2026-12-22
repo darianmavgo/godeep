@@ -147,7 +147,7 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 }
 
 // Service is the port's lsdev entry; it passes on what the current xHCI
-// instance offers (devices, input sources, keyboard layout).
+// instance offers (devices, input sources, keyboard tuning).
 type Service struct {
 	mu     sync.Mutex
 	label  string
@@ -156,7 +156,7 @@ type Service struct {
 	fault  string
 	cables int
 	hc     *xhci.Service
-	layout *input.Layout
+	tune   *input.Tuning
 }
 
 func (s *Service) set(f func(*Service)) { s.mu.Lock(); f(s); s.mu.Unlock() }
@@ -192,13 +192,65 @@ func (s *Service) InputSources() []input.Source {
 	return hc.InputSources()
 }
 
-func (s *Service) SetLayout(l *input.Layout) {
+func (s *Service) host() *xhci.Service {
 	s.mu.Lock()
-	s.layout = l
+	defer s.mu.Unlock()
+	return s.hc
+}
+
+// Headsets, PlayHeadset and HeadsetTest are those of the controller that
+// runs while a cable is in: the audio menu and the player look for them on
+// every device's service.
+func (s *Service) Headsets() []string {
+	if hc := s.host(); hc != nil {
+		return hc.Headsets()
+	}
+	return nil
+}
+
+func (s *Service) PlayHeadset(ctx context.Context, name string, next func() (float64, float64, bool)) error {
+	if hc := s.host(); hc != nil {
+		return hc.PlayHeadset(ctx, name, next)
+	}
+	return fmt.Errorf("usb audio: %s is not connected", name)
+}
+
+// Microphones, MicrophoneFormat and RecordHeadset are the controller's too.
+func (s *Service) Microphones() []string {
+	if hc := s.host(); hc != nil {
+		return hc.Microphones()
+	}
+	return nil
+}
+
+func (s *Service) MicrophoneFormat(name string) (channels, rate int) {
+	if hc := s.host(); hc != nil {
+		return hc.MicrophoneFormat(name)
+	}
+	return 0, 0
+}
+
+func (s *Service) RecordHeadset(ctx context.Context, name string, f func([]float32) bool) error {
+	if hc := s.host(); hc != nil {
+		return hc.RecordHeadset(ctx, name, f)
+	}
+	return fmt.Errorf("usb audio: %s is not connected", name)
+}
+
+func (s *Service) HeadsetTest(ctx context.Context) (string, error) {
+	if hc := s.host(); hc != nil {
+		return hc.HeadsetTest(ctx)
+	}
+	return "", errors.New("dwc3: no cable")
+}
+
+func (s *Service) Tune(t *input.Tuning) {
+	s.mu.Lock()
+	s.tune = t
 	hc := s.hc
 	s.mu.Unlock()
 	if hc != nil {
-		hc.SetLayout(l)
+		hc.Tune(t)
 	}
 }
 
@@ -397,8 +449,8 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 				Ready: func(hc *xhci.Service) {
 					svc.set(func(s *Service) {
 						s.state, s.hc = mode, hc
-						if s.layout != nil {
-							hc.SetLayout(s.layout)
+						if s.tune != nil {
+							hc.Tune(s.tune)
 						}
 					})
 				}})

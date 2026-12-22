@@ -2,6 +2,7 @@ package input
 
 import (
 	"fmt"
+	"sync/atomic"
 	"time"
 )
 
@@ -14,7 +15,7 @@ const (
 // Keyboard turns successive HID keyboard states (modifier byte + up to 6
 // pressed usages, the boot-keyboard report every HID keyboard can give)
 // into console bytes and key events: newly pressed keys produce their bytes
-// (US layout), the last one held repeats. Not safe for concurrent use: the
+// (in the layout of its Tuning), the last one held repeats. Not safe for concurrent use: the
 // driver goroutine that owns the device calls it.
 type Keyboard struct {
 	Emit   func([]byte) // console bytes
@@ -26,8 +27,9 @@ type Keyboard struct {
 	held     byte // usage code repeating, 0 if none
 	heldMods byte
 	next     time.Time
-	layout   layoutRef // US until SetLayout
-	fn       byte      // Apple report's fn byte; 0 on other keyboards
+	dead     rune // the accent waiting for a letter, 0 if none
+	tune     atomic.Pointer[Tuning]
+	fn       byte // Apple report's fn byte; 0 on other keyboards
 }
 
 // SetFn records the Apple keyboard's fn byte for the next State. Any
@@ -41,6 +43,8 @@ func (d *Keyboard) State(mods byte, keys []byte, now time.Time) {
 	if cur[0] == 0x01 { // ErrorRollOver: too many keys; keep the old state
 		return
 	}
+	tune := d.Tuned()
+	mods = tune.remapCaps(mods, &cur)
 	if d.Events != nil {
 		// Modifiers get events of their own (usages 0xe0..0xe7, as HID
 		// numbers them), so a tap of Command alone can mean something.
@@ -69,17 +73,18 @@ func (d *Keyboard) State(mods byte, keys []byte, now time.Time) {
 			continue
 		}
 		code := FnChord(uint16(k), fn)
+		// Super (Command) combinations are shortcuts, not text: events only.
+		var b []byte
+		if k != capsUsage && mods&(ModLGUI|ModRGUI) == 0 {
+			b = d.typed(tune.layout(), byte(code), mods)
+		}
 		if d.Events != nil {
-			d.Events.Send(Event{Kind: KeyDown, Code: code, Mods: mods, Fn: fn, Time: now})
+			d.Events.Send(Event{Kind: KeyDown, Code: code, Mods: mods, Fn: fn, Time: now, Text: printable(b), Typed: true})
 		}
-		if k == 0x39 { // Caps Lock
+		if k == capsUsage {
 			d.caps = !d.caps
-			continue
 		}
-		if mods&(ModLGUI|ModRGUI) != 0 {
-			continue // Super (Command) combinations are shortcuts, not text: events only
-		}
-		if b := d.layout.get().translate(byte(code), mods, d.caps); len(b) > 0 {
+		if len(b) > 0 {
 			if d.Emit != nil {
 				d.Emit(b)
 			}
@@ -87,8 +92,10 @@ func (d *Keyboard) State(mods byte, keys []byte, now time.Time) {
 		}
 	}
 	switch {
+	case pressed != 0 && tune.delay() < 0: // no repeat
+		d.held = 0
 	case pressed != 0:
-		d.held, d.heldMods, d.next = pressed, mods, now.Add(RepeatDelay)
+		d.held, d.heldMods, d.next = pressed, mods, now.Add(tune.delay())
 	case !contains(cur, d.held):
 		d.held = 0
 	default:
@@ -102,11 +109,53 @@ func (d *Keyboard) Tick(now time.Time) {
 	if d.held == 0 || now.Before(d.next) {
 		return
 	}
-	code := byte(FnChord(uint16(d.held), FnHeld(d.fn)))
-	if b := d.layout.get().translate(code, d.heldMods, d.caps); len(b) > 0 && d.Emit != nil {
-		d.Emit(b)
+	tune, fn := d.Tuned(), FnHeld(d.fn)
+	code := FnChord(uint16(d.held), fn)
+	if b, dead := tune.layout().translate(byte(code), d.heldMods, d.caps); len(b) > 0 && !dead {
+		if d.Events != nil {
+			d.Events.Send(Event{Kind: KeyRepeat, Code: code, Mods: d.heldMods, Fn: fn, Time: now, Text: printable(b), Typed: true})
+		}
+		if d.Emit != nil {
+			d.Emit(b)
+		}
 	}
-	d.next = now.Add(RepeatRate)
+	d.next = now.Add(tune.rate())
+}
+
+// typed is what pressing code types now, with the accent of a dead key
+// pressed before it.
+func (d *Keyboard) typed(l *Layout, code, mods byte) []byte {
+	b, dead := l.translate(code, mods, d.caps)
+	accent := d.dead
+	if dead {
+		r := []rune(string(b))[0]
+		if accent == 0 {
+			d.dead = r
+			return nil
+		}
+		d.dead = 0
+		return []byte(compose(accent, string(r)))
+	}
+	if accent == 0 || len(b) == 0 {
+		return b
+	}
+	d.dead = 0
+	if printable(b) == "" { // backspace, escape, an arrow: the accent is dropped
+		if code == 0x2a || code == 0x29 {
+			return nil
+		}
+		return b
+	}
+	return []byte(compose(accent, string(b)))
+}
+
+// printable is b as text for a field: "" for control characters and
+// sequences.
+func printable(b []byte) string {
+	if len(b) == 0 || b[0] < 0x20 || b[0] == 0x7f {
+		return ""
+	}
+	return string(b)
 }
 
 func contains(a [6]byte, k byte) bool {

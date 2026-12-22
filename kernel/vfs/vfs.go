@@ -24,6 +24,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"godeep/fs/apfs"
+	"godeep/fs/btrfs"
 	"godeep/fs/ext4"
 	"godeep/fs/fat"
 	"godeep/fs/sqlfs"
@@ -79,9 +81,10 @@ type NS struct {
 	ctx context.Context // the namespace's lifetime: opened volumes read with it
 	dev *dev.Manager    // nil: no block volumes
 
-	mu     sync.Mutex
-	mounts map[string]Volume
-	open   map[string]openVol // block volumes already opened
+	mu      sync.Mutex
+	mounts  map[string]Volume
+	open    map[string]openVol // block volumes already opened (keyed by raw name, e.g. "nvme0p2")
+	aliases map[string]string  // friendly volume name -> raw block name ("Macintosh HD" -> "nvme0p2")
 
 	// A view (View) narrows base: it sees only allow (nil: every volume),
 	// read-only if ro, and can't mount or unmount.
@@ -183,7 +186,7 @@ type openVol struct {
 // by every user, and do their I/O with it, not with the ctx of whichever
 // command happened to open them first.
 func New(ctx context.Context, mgr *dev.Manager) *NS {
-	return &NS{ctx: ctx, dev: mgr, mounts: map[string]Volume{}, open: map[string]openVol{}}
+	return &NS{ctx: ctx, dev: mgr, mounts: map[string]Volume{}, open: map[string]openVol{}, aliases: map[string]string{}}
 }
 
 // Context returns the namespace's lifetime context. Mounted volumes (such
@@ -253,14 +256,30 @@ func (n *NS) Open(ctx context.Context, name string) (Volume, error) {
 	if v := named(n.dev)[name]; v != nil {
 		return v, nil
 	}
-	disk := diskOf(n.dev, name)
+	rawName := name
+	disk := diskOf(n.dev, rawName)
+	if disk == nil {
+		n.mu.Lock()
+		mapped, ok := n.aliases[name]
+		n.mu.Unlock()
+		if !ok {
+			n.blockEntries(ctx)
+			n.mu.Lock()
+			mapped, ok = n.aliases[name]
+			n.mu.Unlock()
+		}
+		if ok {
+			rawName = mapped
+			disk = diskOf(n.dev, rawName)
+		}
+	}
 	n.mu.Lock()
-	if o, ok := n.open[name]; ok && same(o.disk, disk) {
+	if o, ok := n.open[rawName]; ok && same(o.disk, disk) {
 		n.mu.Unlock()
 		return o.v, nil
 	}
 	n.mu.Unlock()
-	d, err := BlockVolume(ctx, n.dev, name)
+	d, err := BlockVolume(ctx, n.dev, rawName)
 	if err != nil {
 		return nil, err
 	}
@@ -271,10 +290,10 @@ func (n *NS) Open(ctx context.Context, name string) (Volume, error) {
 	n.date(f)
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if o, ok := n.open[name]; ok && same(o.disk, disk) {
+	if o, ok := n.open[rawName]; ok && same(o.disk, disk) {
 		return o.v, nil // opened concurrently: share that one
 	}
-	n.open[name] = openVol{disk: disk, v: f}
+	n.open[rawName] = openVol{disk: disk, v: f}
 	return f, nil
 }
 
@@ -284,8 +303,15 @@ func (n *NS) Open(ctx context.Context, name string) (Volume, error) {
 func (n *NS) Forget(name string) error {
 	r := n.root()
 	r.mu.Lock()
-	o, ok := r.open[name]
-	delete(r.open, name)
+	key := name
+	if mapped, ok := r.aliases[name]; ok {
+		key = mapped
+	}
+	o, ok := r.open[key]
+	delete(r.open, key)
+	if key != name {
+		delete(r.open, name)
+	}
 	r.mu.Unlock()
 	if !ok {
 		return nil
@@ -317,8 +343,105 @@ func diskOf(mgr *dev.Manager, name string) block.Device {
 	return nil
 }
 
-// Names lists the volumes that hold a filesystem: mounts, then disks and
-// partitions with one godeep can read.
+// blockEntry pairs a collision-free human-readable volume name with its raw
+// block device name ("nvme0" or "nvme0p2").
+type blockEntry struct {
+	friendly string
+	raw      string
+}
+
+// blockEntries discovers readable whole disks and partitions on n.dev, assigns
+// collision-free friendly names via FriendlyName, and updates n.aliases.
+func (n *NS) blockEntries(ctx context.Context) []blockEntry {
+	if n.dev == nil {
+		return nil
+	}
+	used := map[string]bool{}
+	var mountedVols []Volume
+	n.mu.Lock()
+	for name, v := range n.mounts {
+		used[name] = true
+		if v != nil && reflect.TypeOf(v).Comparable() {
+			mountedVols = append(mountedVols, v)
+		}
+	}
+	openSnap := make(map[string]openVol, len(n.open))
+	for k, o := range n.open {
+		openSnap[k] = o
+	}
+	n.mu.Unlock()
+
+	for name := range named(n.dev) {
+		used[name] = true
+	}
+
+	isMountedVol := func(v Volume) bool {
+		if v == nil || !reflect.TypeOf(v).Comparable() {
+			return false
+		}
+		for _, mv := range mountedVols {
+			if mv == v {
+				return true
+			}
+		}
+		return false
+	}
+
+	identifyOrCached := func(raw string, parentDisk, dev block.Device) (fsType, label string, alreadyMounted, ok bool) {
+		if o, found := openSnap[raw]; found && same(o.disk, parentDisk) {
+			if isMountedVol(o.v) {
+				return o.v.Type(), o.v.Label(), true, true
+			}
+			return o.v.Type(), o.v.Label(), false, true
+		}
+		t, l, err := Identify(ctx, dev)
+		if err != nil {
+			return "", "", false, false
+		}
+		return t, l, false, true
+	}
+
+	disks := Disks(n.dev)
+	names := make([]string, 0, len(disks))
+	for name := range disks {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var entries []blockEntry
+	aliases := map[string]string{}
+	for _, name := range names {
+		d := disks[name]
+		if !used[name] {
+			if t, l, mounted, ok := identifyOrCached(name, d, d); ok && !mounted {
+				friendly := UniqueFriendlyName(FriendlyName(nil, t, l), name, used)
+				used[friendly] = true
+				aliases[friendly] = name
+				entries = append(entries, blockEntry{friendly: friendly, raw: name})
+			}
+		}
+		parts, _, _ := block.Partitions(ctx, d)
+		for _, p := range parts {
+			pn := fmt.Sprintf("%sp%d", name, p.Index)
+			t, l, mounted, ok := identifyOrCached(pn, d, p)
+			if !ok || mounted {
+				continue
+			}
+			friendly := UniqueFriendlyName(FriendlyName(p, t, l), pn, used)
+			used[friendly] = true
+			aliases[friendly] = pn
+			entries = append(entries, blockEntry{friendly: friendly, raw: pn})
+		}
+	}
+
+	n.mu.Lock()
+	n.aliases = aliases
+	n.mu.Unlock()
+	return entries
+}
+
+// Names lists the volumes that hold a filesystem: mounts, named shares, then
+// disks and partitions with friendly names godeep can read.
 func (n *NS) Names(ctx context.Context) []string {
 	if n.base != nil {
 		var out []string
@@ -350,29 +473,10 @@ func (n *NS) Names(ctx context.Context) []string {
 	}
 	sort.Strings(shares)
 	out = append(out, shares...)
-	disks := Disks(n.dev)
-	names := make([]string, 0, len(disks))
-	for name := range disks {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		d := disks[name]
-		if !seen[name] {
-			if _, _, err := Identify(ctx, d); err == nil {
-				seen[name] = true
-				out = append(out, name)
-			}
-		}
-		parts, _, _ := block.Partitions(ctx, d)
-		for _, p := range parts {
-			pn := fmt.Sprintf("%sp%d", name, p.Index)
-			if !seen[pn] {
-				if _, _, err := Identify(ctx, p); err == nil {
-					seen[pn] = true
-					out = append(out, pn)
-				}
-			}
+	for _, e := range n.blockEntries(ctx) {
+		if !seen[e.friendly] {
+			seen[e.friendly] = true
+			out = append(out, e.friendly)
 		}
 	}
 	return out
@@ -487,6 +591,61 @@ func Disks(mgr *dev.Manager) map[string]block.Device {
 	return out
 }
 
+// FriendlyName returns a clean human-readable name for a partition using its
+// filesystem label, GPT partition name, partition type, or filesystem type.
+func FriendlyName(p *block.Partition, fsType, label string) string {
+	clean := func(s string) string {
+		s = strings.TrimSpace(strings.TrimRight(s, "\x00"))
+		s = strings.ReplaceAll(s, "/", "-")
+		s = strings.ReplaceAll(s, ":", "-")
+		if s == "." || s == ".." {
+			return ""
+		}
+		return s
+	}
+	if l := clean(label); l != "" && !strings.EqualFold(l, "NO NAME") {
+		return l
+	}
+	if p != nil {
+		if n := clean(p.Name); n != "" {
+			if strings.EqualFold(n, "Apple_APFS") {
+				return "Apple APFS"
+			}
+			return n
+		}
+		if t := clean(p.Type); t != "" {
+			if t == "APFS" {
+				return "Apple APFS"
+			}
+			return t
+		}
+	}
+	if f := clean(fsType); f != "" {
+		if strings.EqualFold(f, "apfs") {
+			return "Apple APFS"
+		}
+		return f
+	}
+	return ""
+}
+
+// UniqueFriendlyName returns a collision-free volume name derived from base
+// (falling back to raw if base is empty or conflicts with root/reserved names).
+func UniqueFriendlyName(base, raw string, used map[string]bool) string {
+	if base == "" || base == "Volumes" || IsRootVolume(base) {
+		base = raw
+	}
+	if !used[base] {
+		return base
+	}
+	for i := 2; ; i++ {
+		cand := fmt.Sprintf("%s %d", base, i)
+		if !used[cand] {
+			return cand
+		}
+	}
+}
+
 // BlockVolume finds "nvme0" (a whole disk) or "nvme0p2" (its 2nd partition).
 func BlockVolume(ctx context.Context, mgr *dev.Manager, name string) (block.Device, error) {
 	all := Disks(mgr)
@@ -522,8 +681,15 @@ func BlockVolume(ctx context.Context, mgr *dev.Manager, name string) (block.Devi
 // open. sqlfs is identified from its superblock alone: mounting it opens a
 // database, and a device must have only one mount (the namespace's).
 func Identify(ctx context.Context, d block.Device) (fsType, label string, err error) {
-	if label, ok := sqlfs.Identify(block.NewReader(ctx, d)); ok {
+	r := block.NewReader(ctx, d)
+	if label, ok := sqlfs.Identify(r); ok {
 		return "sqlfs", label, nil
+	}
+	if label, ok := apfs.Identify(r); ok {
+		return "apfs", label, nil
+	}
+	if label, ok := btrfs.Identify(r); ok {
+		return "btrfs", label, nil
 	}
 	v, err := OpenFS(ctx, d)
 	if err != nil {
@@ -538,6 +704,18 @@ func OpenFS(ctx context.Context, d block.Device) (Volume, error) {
 	case sqlfs.Probe(r):
 		// read-only if d can't be written (fenced, or a read-only medium)
 		f, err := sqlfs.Mount(ctx, d)
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
+	case apfs.Probe(r):
+		f, err := apfs.Open(r)
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
+	case btrfs.Probe(r):
+		f, err := btrfs.Open(r)
 		if err != nil {
 			return nil, err
 		}
@@ -567,7 +745,7 @@ func OpenFS(ctx context.Context, d block.Device) (Volume, error) {
 		}
 		return f, nil
 	}
-	return nil, errors.New("no filesystem godeep can read (sqlfs, ext2/3/4, FAT)")
+	return nil, errors.New("no filesystem godeep can read (sqlfs, ext2/3/4, FAT, APFS)")
 }
 
 // ReadOnly returns v without its write methods (it no longer implements

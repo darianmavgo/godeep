@@ -7,7 +7,6 @@ func BuiltinProfiles() []Profile {
 	return []Profile{
 		macosProfile(),
 		omarchyProfile(),
-		godeepProfile(),
 	}
 }
 
@@ -254,34 +253,6 @@ func omarchyProfile() Profile {
 	return Profile{
 		Name:        "omarchy",
 		Description: "Stock Omarchy defaults (Super+1..0 workspaces, Super+W/Q close, Super+T float)",
-		Bindings:    rules,
-	}
-}
-
-// godeepProfile mirrors GoDeep's native hybrid macOS + Omarchy desktop defaults.
-func godeepProfile() Profile {
-	rules := []Rule{
-		{Combo: "SUPER + W", Description: "Close focused window", Action: "close"},
-		{Combo: "SUPER + Q", Description: "Quit / power dialog", Action: "quit_app"},
-		{Combo: "SUPER + T", Description: "Toggle floating/tiling", Action: "float"},
-		{Combo: "SUPER + F", Description: "Toggle fullscreen", Action: "fullscreen"},
-		{Combo: "SUPER + S", Description: "Save (non-terminal)", When: "not-terminal", Send: "CTRL + S"},
-	}
-	for i := 1; i <= 9; i++ {
-		rules = append(rules, Rule{
-			Combo:       fmt.Sprintf("SUPER + %d", i),
-			Description: fmt.Sprintf("Switch to workspace %d", i),
-			Action:      fmt.Sprintf("workspace:%d", i),
-		})
-	}
-	rules = append(rules, Rule{
-		Combo:       "SUPER + 0",
-		Description: "Switch to workspace 10",
-		Action:      "workspace:10",
-	})
-	return Profile{
-		Name:        "godeep",
-		Description: "GoDeep default hybrid macOS + Omarchy bindings",
 		Bindings:    rules,
 	}
 }

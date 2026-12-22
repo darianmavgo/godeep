@@ -1,0 +1,49 @@
+/* The bar of macOS mode, laid out as macOS lays out its menu bar: the logo's
+   menu, the app in front in bold, its menus; at the right what is going on,
+   search and the clock. Which menus and what is in them: the mode
+   (docs/os/Modes.md). Colors are the theme's, as var(--bar-*). `ui reset
+   bar-macos` puts this one back. What comes before `notch` stays left of a
+   notch, what comes after it right. */
+@doc "bar-macos";
+bar: row { align: center; padding: 0 8px 0 6px; gap: 2px;
+  background: var(--bar-bg); border-bottom: 1px; border-color: var(--bar-border);
+
+  logo: row { align: center; padding: 0 8px; height: 24px; radius: 5px; shrink: 0;
+    on-click: "menu logo";
+    :hover { background: var(--bar-border); }
+    logo-icon: icon { src: "gopher"; size: 20px; }
+  }
+  app: row { align: center; padding: 0 8px; height: 22px; radius: 5px; shrink: 0;
+    on-click: "menu app";
+    :hover { background: var(--bar-border); }
+    app-label: text { bind: signal(app); color: var(--bar-fg); weight: bold; }
+  }
+  menus: list { bind: signal(menus); item: "menu-title"; gap: 2px; align: center; shrink: 0;
+    menu-title: row { height: 22px; padding: 0 8px; align: center; radius: 5px;
+      on-click: "menu {id}";
+      :active { background: var(--bar-border); }
+      :hover { background: var(--bar-border); }
+      menu-label: text { bind: item.label; color: var(--bar-fg); }
+    }
+  }
+  notch: spacer { width: 0; grow: 0; shrink: 0; }
+  fill: spacer { grow: 1; }
+
+  tray: list { bind: signal(tray); item: "tray-pill"; gap: 2px; align: center; shrink: 0;
+    tray-pill: row { height: 22px; padding: 0 8px; align: center; radius: 5px;
+      on-click: "pill {id}";
+      :hover { background: var(--bar-border); }
+      tray-label: text { bind: item.label; color: var(--bar-fg); :alert { color: var(--bar-alert); } }
+    }
+  }
+  search: row { height: 22px; padding: 0 8px; align: center; radius: 5px; shrink: 0;
+    on-click: "do search";
+    :hover { background: var(--bar-border); }
+    search-label: text { bind: signal(search); color: var(--bar-fg); }
+  }
+  clock: row { height: 22px; padding: 0 8px; align: center; radius: 5px; shrink: 0;
+    on-click: "pill clock";
+    :hover { background: var(--bar-border); }
+    clock-label: text { bind: signal(clock); format: "Mon Jan 2 15:04"; color: var(--bar-fg); }
+  }
+}

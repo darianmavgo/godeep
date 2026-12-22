@@ -14,6 +14,8 @@
 #   make everywhere64          godeep-hosted for every 64-bit GOOS/GOARCH, plus both bare-metal images
 #   make test                  nofakes, go vet, go test
 #   make config                variables kept in godeep.db (godev config set PD_CPUS 4)
+#   make clean-appledouble     remove macOS ._* / .DS_Store clutter on BOOTGODEEP* / GODEEPDATA
+#   make sync-godeepdata       COPYFILE_DISABLE=1 sync (SRC=... DEST=...) to GODEEPDATA + clean AppleDouble
 
 GODEV := go run ./cmd/godeep godev
 
@@ -23,15 +25,40 @@ $(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $(v))),$(eval expo
 .DEFAULT_GOAL := help
 Makefile: ;
 
-# One godev run for all the goals (make native install: install sees native
+# Local macOS volume hygiene targets (run directly rather than forwarding to godev).
+LOCAL_TARGETS := clean-appledouble sync-godeepdata
+
+.PHONY: clean-appledouble sync-godeepdata
+
+clean-appledouble:
+	@for vol in /Volumes/BOOTGODEEP1 /Volumes/BOOTGODEEP2 /Volumes/GODEEPDATA; do \
+		if [ -d "$$vol" ]; then \
+			echo "Cleaning AppleDouble files on $$vol ..."; \
+			find "$$vol" -name '._*' -delete 2>/dev/null || true; \
+			find "$$vol" -name '.DS_Store' -delete 2>/dev/null || true; \
+		fi; \
+	done
+
+sync-godeepdata:
+	@if [ ! -d /Volumes/GODEEPDATA ]; then \
+		echo "error: /Volumes/GODEEPDATA is not mounted" >&2; \
+		exit 1; \
+	fi
+	@if [ -n "$(SRC)" ]; then \
+		COPYFILE_DISABLE=1 rsync -rt --no-perms --no-owner --no-group --exclude='._*' --exclude='.DS_Store' "$(SRC)" "/Volumes/GODEEPDATA/$(DEST)"; \
+	fi
+	@$(MAKE) --no-print-directory clean-appledouble
+
+# One godev run for all other goals (make native install: install sees native
 # already did it). The goals are phony: kernel/ and tools/ are directories.
-ifneq ($(MAKECMDGOALS),)
-.PHONY: $(MAKECMDGOALS)
-$(firstword $(MAKECMDGOALS)):
-	@$(GODEV) $(MAKECMDGOALS)
-$(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS)):
+GODEV_GOALS := $(filter-out $(LOCAL_TARGETS),$(MAKECMDGOALS))
+ifneq ($(GODEV_GOALS),)
+.PHONY: $(GODEV_GOALS)
+$(firstword $(GODEV_GOALS)):
+	@$(GODEV) $(GODEV_GOALS)
+$(wordlist 2,$(words $(GODEV_GOALS)),$(GODEV_GOALS)):
 	@:
-else
+else ifeq ($(MAKECMDGOALS),)
 .PHONY: help
 help:
 	@$(GODEV) help

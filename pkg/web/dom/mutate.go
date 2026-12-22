@@ -1,0 +1,336 @@
+package dom
+
+import (
+	"sort"
+	"strings"
+)
+
+// Error is a DOMException: Name is the exception name scripts see.
+type Error struct{ Name, Message string }
+
+func (e *Error) Error() string { return e.Name + ": " + e.Message }
+
+func hierarchy(msg string) error { return &Error{"HierarchyRequestError", msg} }
+
+// NewElement returns a detached HTML element owned by doc.
+func NewElement(doc *Node, tag string) *Node {
+	n := &Node{Type: TypeElement, Tag: tag, Attr: map[string]string{}, Owner: doc}
+	if tag == "template" {
+		n.Content = &Node{Type: TypeFragment, Owner: doc}
+	}
+	return n
+}
+
+// Document returns the owner document, or n itself when n is one.
+func (n *Node) Document() *Node {
+	if n == nil {
+		return nil
+	}
+	if n.Type == TypeDocument {
+		return n
+	}
+	return n.Owner
+}
+
+// Root returns the topmost ancestor, which is n when it is detached.
+func (n *Node) Root() *Node {
+	for n != nil && n.Parent != nil {
+		n = n.Parent
+	}
+	return n
+}
+
+// Contains reports whether other is n or a descendant of n.
+func (n *Node) Contains(other *Node) bool {
+	for ; other != nil; other = other.Parent {
+		if other == n {
+			return true
+		}
+	}
+	return false
+}
+
+// Index is n's position in its parent, or -1.
+func (n *Node) Index() int {
+	if n == nil || n.Parent == nil {
+		return -1
+	}
+	for i, c := range n.Parent.Children {
+		if c == n {
+			return i
+		}
+	}
+	return -1
+}
+
+// Sibling returns the node delta positions away under the same parent.
+func (n *Node) Sibling(delta int) *Node {
+	i := n.Index()
+	if i < 0 {
+		return nil
+	}
+	if j := i + delta; j >= 0 && j < len(n.Parent.Children) {
+		return n.Parent.Children[j]
+	}
+	return nil
+}
+
+// HasAttr reports whether the attribute is present.
+func (n *Node) HasAttr(key string) bool {
+	if n == nil || n.Attr == nil {
+		return false
+	}
+	if _, ok := n.Attr[key]; ok {
+		return true
+	}
+	if hasUpperASCII(key) {
+		_, ok := n.Attr[strings.ToLower(key)]
+		return ok
+	}
+	return false
+}
+
+// SetAttr sets an attribute, keeping first-set order for AttrNames.
+func (n *Node) SetAttr(key, val string) {
+	key = strings.ToLower(key)
+	if n.Attr == nil {
+		n.Attr = map[string]string{}
+	}
+	if _, ok := n.Attr[key]; !ok {
+		n.attrOrder = append(n.attrOrder, key)
+	}
+	n.Attr[key] = val
+}
+
+// RemoveAttr deletes an attribute.
+func (n *Node) RemoveAttr(key string) {
+	key = strings.ToLower(key)
+	delete(n.Attr, key)
+	for i, k := range n.attrOrder {
+		if k == key {
+			n.attrOrder = append(n.attrOrder[:i:i], n.attrOrder[i+1:]...)
+			return
+		}
+	}
+}
+
+// AttrNames lists attribute names in the order they were set. Names written
+// straight into Attr come last, sorted.
+func (n *Node) AttrNames() []string {
+	if n == nil {
+		return nil
+	}
+	out := make([]string, 0, len(n.Attr))
+	seen := map[string]bool{}
+	for _, k := range n.attrOrder {
+		if _, ok := n.Attr[k]; ok && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	tail := len(out)
+	for k := range n.Attr {
+		if !seen[k] {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out[tail:])
+	return out
+}
+
+// Remove detaches n from its parent.
+func (n *Node) Remove() {
+	i := n.Index()
+	if i < 0 {
+		return
+	}
+	p := n.Parent
+	// A fresh slice, so callers ranging over the old one are not disturbed.
+	p.Children = append(p.Children[:i:i], p.Children[i+1:]...)
+	n.Parent = nil
+}
+
+// checkInsert is the DOM standard's "ensure pre-insertion validity", where
+// replacing is the child that the insertion will take the place of.
+func (n *Node) checkInsert(child, ref, replacing *Node) error {
+	switch n.Type {
+	case TypeDocument, TypeFragment, TypeElement:
+	default:
+		return hierarchy("this node cannot have children")
+	}
+	if child.Contains(n) {
+		return hierarchy("the new child contains the parent")
+	}
+	inTemplate := false
+	child.Walk(func(c *Node) {
+		inTemplate = inTemplate || c.Content != nil && c.Content.Contains(n)
+	})
+	if inTemplate {
+		return hierarchy("the new child contains the parent")
+	}
+	if ref != nil && ref.Parent != n {
+		return &Error{"NotFoundError", "the reference node is not a child of this node"}
+	}
+	if child.Type == TypeDocument {
+		return hierarchy("a document cannot be inserted")
+	}
+	if n.Type != TypeDocument {
+		if child.Type == TypeDoctype {
+			return hierarchy("a doctype belongs in a document")
+		}
+		return nil
+	}
+	added := []*Node{child}
+	if child.Type == TypeFragment {
+		added = child.Children
+	}
+	els, types := 0, 0
+	for _, a := range added {
+		switch a.Type {
+		case TypeText:
+			return hierarchy("text cannot be a child of a document")
+		case TypeElement:
+			els++
+		case TypeDoctype:
+			types++
+		}
+	}
+	if els+types == 0 {
+		return nil
+	}
+	pos := len(n.Children)
+	if ref != nil {
+		pos = ref.Index()
+	}
+	for i, c := range n.Children {
+		if c == replacing || c == child {
+			continue
+		}
+		switch c.Type {
+		case TypeElement:
+			els++
+			if types > 0 && i < pos {
+				return hierarchy("a doctype must precede the document element")
+			}
+		case TypeDoctype:
+			if types > 0 {
+				return hierarchy("a document has one doctype")
+			}
+			if els > 0 && i >= pos {
+				return hierarchy("the document element must follow the doctype")
+			}
+		}
+	}
+	if els > 1 {
+		return hierarchy("a document has one element child")
+	}
+	return nil
+}
+
+// InsertBefore inserts child before ref, or at the end when ref is nil. A
+// fragment's children are moved and the fragment is left empty.
+func (n *Node) InsertBefore(child, ref *Node) error {
+	if err := n.checkInsert(child, ref, nil); err != nil {
+		return err
+	}
+	if ref == child {
+		ref = child.Sibling(1)
+	}
+	n.insert(child, ref)
+	return nil
+}
+
+// ReplaceChild puts child where old is.
+func (n *Node) ReplaceChild(child, old *Node) error {
+	if err := n.checkInsert(child, old, old); err != nil {
+		return err
+	}
+	if child == old {
+		return nil
+	}
+	ref := old.Sibling(1)
+	if ref == child {
+		ref = child.Sibling(1)
+	}
+	old.Remove()
+	n.insert(child, ref)
+	return nil
+}
+
+func (n *Node) insert(child, ref *Node) {
+	added := []*Node{child}
+	if child.Type == TypeFragment {
+		added = child.Children
+		child.Children = nil
+	} else {
+		child.Remove()
+	}
+	at := len(n.Children)
+	if ref != nil {
+		at = ref.Index()
+	}
+	kids := make([]*Node, 0, len(n.Children)+len(added))
+	kids = append(kids, n.Children[:at]...)
+	kids = append(kids, added...)
+	kids = append(kids, n.Children[at:]...)
+	n.Children = kids
+	doc := n.Document()
+	for _, a := range added {
+		a.Parent = n
+		a.Adopt(doc)
+	}
+}
+
+// Adopt makes doc the owner of n's subtree.
+func (n *Node) Adopt(doc *Node) {
+	if n.Owner == doc {
+		return
+	}
+	n.Walk(func(c *Node) {
+		c.Owner = doc
+		if c.Content != nil {
+			c.Content.Adopt(doc)
+		}
+	})
+}
+
+// ReplaceChildren removes every child and then inserts frag, if not nil.
+func (n *Node) ReplaceChildren(frag *Node) {
+	for _, c := range n.Children {
+		c.Parent = nil
+	}
+	n.Children = nil
+	if frag != nil {
+		n.insert(frag, nil)
+	}
+}
+
+// Clone copies n, and its descendants when deep is set. The copy is detached.
+func (n *Node) Clone(deep bool) *Node {
+	c := &Node{Type: n.Type, Tag: n.Tag, NS: n.NS, Text: n.Text, Owner: n.Owner}
+	if n.Attr != nil {
+		c.Attr = map[string]string{}
+		for _, k := range n.AttrNames() {
+			c.SetAttr(k, n.Attr[k])
+		}
+	}
+	if n.Content != nil {
+		c.Content = &Node{Type: TypeFragment, Owner: n.Owner}
+		if deep {
+			c.Content = n.Content.Clone(true)
+		}
+	}
+	if deep {
+		for _, ch := range n.Children {
+			k := ch.Clone(true)
+			k.Parent = c
+			c.Children = append(c.Children, k)
+		}
+		if n.Type == TypeDocument {
+			for _, k := range c.Children {
+				k.Adopt(c)
+			}
+		}
+	}
+	return c
+}

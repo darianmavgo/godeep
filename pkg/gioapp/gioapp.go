@@ -14,6 +14,7 @@ import (
 	"context"
 	"image"
 	"io"
+	"strings"
 	"time"
 
 	"gioui.org/cpurender"
@@ -23,6 +24,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	kinput "godeep/kernel/input"
 	"godeep/kernel/wm"
 )
 
@@ -31,6 +33,9 @@ type Options struct {
 	// Scale is pixels per dp and per sp: the display's scale (2 on the
 	// Mac's Retina panel). Zero means 1.
 	Scale float32
+	// Text, when it is set, is how much larger than Scale text is (1: not).
+	// It is asked for every frame.
+	Text func() float32
 	// ReadClipboard returns UTF-8 clipboard bytes for Gio's Ctrl/Cmd+V paste.
 	ReadClipboard func() []byte
 	// WriteClipboard stores UTF-8 clipboard bytes from Gio's Ctrl/Cmd+C/X.
@@ -38,6 +43,15 @@ type Options struct {
 	// Wake, when it is set, asks for a new frame: the app's own
 	// goroutines send on it when they have news (a page loaded).
 	Wake <-chan struct{}
+	// Drop, when it is set, gets what is dropped on the window, on Run's
+	// goroutine; returning false types it where the caret is, which is
+	// also what happens without one.
+	Drop func(wm.Drop) bool
+	// RightClick, when it is set, takes the right button instead of the
+	// app, with where it went down in the window (pixels), on Run's
+	// goroutine; the app sees neither the press nor its release. Without
+	// it the app gets them as Gio's secondary button.
+	RightClick func(at image.Point)
 }
 
 // Run shows frame in w until ctx ends (it returns ctx's error) or the
@@ -69,9 +83,13 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 			buf.Pix[i] = 0xff
 		}
 		ops.Reset()
+		text := scale
+		if opt.Text != nil {
+			text *= opt.Text()
+		}
 		gtx := layout.Context{
 			Ops: &ops, Now: time.Now(), Source: router.Source(),
-			Metric:      unit.Metric{PxPerDp: scale, PxPerSp: scale},
+			Metric:      unit.Metric{PxPerDp: scale, PxPerSp: text},
 			Constraints: layout.Exact(b.Size()),
 		}
 		frame(gtx)
@@ -88,6 +106,15 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		}
 		return w.Present(ctx, b)
 	}
+	take := func(e kinput.Event) {
+		if opt.RightClick != nil && e.Kind == kinput.Button && e.Code == 1 {
+			if e.Down {
+				opt.RightClick(tr.pos.Round())
+			}
+			return
+		}
+		router.Queue(tr.events(e)...)
+	}
 	if err := draw(); err != nil {
 		return err
 	}
@@ -102,15 +129,19 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 				return err
 			}
 		case e := <-w.Events():
-			router.Queue(tr.events(e)...)
+			take(e)
 			// Take what else is waiting before drawing: one frame per batch.
 			for more := true; more; {
 				select {
 				case e := <-w.Events():
-					router.Queue(tr.events(e)...)
+					take(e)
 				default:
 					more = false
 				}
+			}
+		case d := <-w.Drops():
+			if opt.Drop == nil || !opt.Drop(d) {
+				router.Queue(tr.typed(dropText(d))...)
 			}
 		case <-timer.C:
 		case <-opt.Wake:
@@ -119,6 +150,14 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 			return err
 		}
 	}
+}
+
+// dropText is d as text: what was dragged, or its paths.
+func dropText(d wm.Drop) string {
+	if d.Text != "" {
+		return d.Text
+	}
+	return strings.Join(d.Paths, " ")
 }
 
 func handleClipboard(router *input.Router, opt Options) bool {

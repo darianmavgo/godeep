@@ -10,7 +10,8 @@ import (
 
 // The Type-C PHY's SuperSpeed half (Linux's phy-apple-atc.c on t6000:
 // USB 3 host mode, and USB4/Thunderbolt mode with all four lanes for the
-// port's host router, drivers/apple/acio; no DisplayPort or device mode). Per cable:
+// port's host router, drivers/apple/acio; DisplayPort on all four lanes is in
+// atcdp.go; no device mode). Per cable:
 // power the PHY up, apply the tunables m1n1 copies into the device tree,
 // set the lanes and crossbar for the plug's orientation, take the PHY out
 // of reset; after the core is up, run the pipehandler's BIST sequence and
@@ -124,7 +125,8 @@ func (a *atc) powerUSB4(swap bool) error {
 	return a.configure(swap, true)
 }
 
-func (a *atc) configure(swap, usb4 bool) error {
+// wake powers the PHY's blocks and takes its registers out of reset.
+func (a *atc) wake() error {
 	c := a.core
 	mmio.Modify(c, ATCPHY_MISC, 0, MISC_RESET_N)
 	mmio.Modify(c, ATCPHY_POWER_CTRL, 0, POWER_SLEEP_SMALL)
@@ -137,7 +139,14 @@ func (a *atc) configure(swap, usb4 bool) error {
 	}
 	mmio.Modify(c, ATCPHY_POWER_CTRL, POWER_CLAMP_EN, 0)
 	mmio.Modify(c, ATCPHY_POWER_CTRL, 0, POWER_APB_RESET_N)
+	return nil
+}
 
+func (a *atc) configure(swap, usb4 bool) error {
+	c := a.core
+	if err := a.wake(); err != nil {
+		return err
+	}
 	lane0, lane1 := 0, 1
 	if swap {
 		lane0, lane1 = 1, 0
@@ -153,21 +162,7 @@ func (a *atc) configure(swap, usb4 bool) error {
 		apply(c, a.t.LaneDP[lane1])
 	}
 
-	// post-tunable (t8103 generation, which t6000 is)
-	mmio.Modify(c, AUSPLL_FSM_CTRL, 0, 0x1fe000)
-	mmio.Modify(c, AUSPLL_APB_CMD_OVERRIDE, 0, 1<<28)
-	for _, b := range []uint32{1 << 3, 1 << 1, 1 << 5} { // common small, big, clamp overrides
-		mmio.Modify(c, ACIOPHY_CFG0, 0, b)
-		udelay()
-	}
-	for _, sh := range []uint{6, 2, 10} { // TX small, big, clamp overrides
-		mmio.Modify(c, ACIOPHY_SLEEP_CTRL, 3<<sh, 3<<sh)
-		udelay()
-	}
-	for _, sh := range []uint{12, 8, 16} { // RX big, small, clamp overrides
-		mmio.Modify(c, ACIOPHY_CFG0, 3<<sh, 3<<sh)
-		udelay()
-	}
+	a.postTunable()
 
 	mmio.Modify(c, CIO3PLL_CLK_CTRL, 0, 1<<1) // PCLK
 	mmio.Modify(c, CIO3PLL_CLK_CTRL, 0, 1<<5) // REFCLK
@@ -204,6 +199,26 @@ func (a *atc) configure(swap, usb4 bool) error {
 	}
 	mmio.Modify(c, ATCPHY_POWER_CTRL, 0, POWER_PHY_RESET_N)
 	return nil
+}
+
+// postTunable overrides the sleep and clamp signals of the common, TX and RX
+// blocks (t8103 generation, which t6000 is).
+func (a *atc) postTunable() {
+	c := a.core
+	mmio.Modify(c, AUSPLL_FSM_CTRL, 0, 0x1fe000)
+	mmio.Modify(c, AUSPLL_APB_CMD_OVERRIDE, 0, 1<<28)
+	for _, b := range []uint32{1 << 3, 1 << 1, 1 << 5} { // common small, big, clamp overrides
+		mmio.Modify(c, ACIOPHY_CFG0, 0, b)
+		udelay()
+	}
+	for _, sh := range []uint{6, 2, 10} { // TX small, big, clamp overrides
+		mmio.Modify(c, ACIOPHY_SLEEP_CTRL, 3<<sh, 3<<sh)
+		udelay()
+	}
+	for _, sh := range []uint{12, 8, 16} { // RX big, small, clamp overrides
+		mmio.Modify(c, ACIOPHY_CFG0, 3<<sh, 3<<sh)
+		udelay()
+	}
 }
 
 // powerOff puts the PHY back to sleep (Linux's atcphy_power_off).

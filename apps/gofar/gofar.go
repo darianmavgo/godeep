@@ -28,6 +28,7 @@ import (
 	"golang.org/x/net/html"
 
 	"godeep/kernel/font"
+	"godeep/pkg/web/content"
 	"godeep/kernel/gpu"
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
@@ -173,33 +174,38 @@ func OpenPage(
 	return doc, nil
 }
 
-// runPageScripts runs doc's scripts (script.go) and lays the page out
-// again from the DOM they leave.
+// ScriptLog is what a page's scripts did.
+type ScriptLog struct {
+	Ran     int
+	Console []string
+	Errors  []string
+}
+
+// runPageScripts runs doc's scripts via pkg/web/content (QuickJS) and
+// updates doc.Scripts.
 func runPageScripts(
 	ctx context.Context, doc *Document, raw []byte,
 	readLocal func(path string) ([]byte, error),
 	fetchHTTP func(ctx context.Context, u string) ([]byte, error),
 ) {
-	root, err := html.Parse(bytes.NewReader(raw))
-	if err != nil {
+	page, err := content.LoadHTMLWithOptions(ctx, doc.Target, string(raw), content.Options{
+		SkipExternalScripts: true,
+	})
+	if err != nil || page == nil {
 		return
 	}
-	load := func(ctx context.Context, src string) ([]byte, error) {
-		return readResource(ctx, doc.Target, src, readLocal, fetchHTTP)
+	log := &ScriptLog{Ran: page.ScriptsRun}
+	for _, c := range page.Console {
+		log.Console = append(log.Console, c.Text)
 	}
-	doc.Scripts = runScripts(ctx, root, doc.Target, load)
-	if doc.Scripts == nil {
-		return
+	for _, e := range page.JSErrors {
+		log.Errors = append(log.Errors, e.Error())
 	}
-	doc.Blocks = BuildBlocks(root)
-	var b bytes.Buffer
-	if html.Render(&b, root) == nil {
-		if title, lines := parseHTML(b.Bytes()); len(lines) > 0 {
-			doc.Lines = lines
-			if title != "" {
-				doc.Title = title
-			}
-		}
+	if log.Ran > 0 || len(log.Console) > 0 || len(log.Errors) > 0 {
+		doc.Scripts = log
+	}
+	if page.Title != "" {
+		doc.Title = page.Title
 	}
 }
 
@@ -1070,6 +1076,9 @@ func ResolveHref(baseTarget, href string) string {
 			return baseTarget
 		case strings.HasPrefix(href, "/") || strings.Contains(href, ":"):
 			return href
+		}
+		if strings.Contains(baseTarget, `\`) {
+			return filepath.Join(filepath.Dir(baseTarget), filepath.FromSlash(href))
 		}
 		return pathpkg.Join(pathpkg.Dir(baseTarget), href)
 	}

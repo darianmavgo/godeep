@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>chromiumgo</title>
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+  <header class="top">chromiumgo <span class="muted">pure Go · wazero · sqlite</span></header>
+  <h1>A browser engine in Go</h1>
+  <p class="lead">Block layout, inline text, a decoded image, and a canvas painted by WebAssembly.</p>
+  <div class="card">
+    <h2>Styled boxes</h2>
+    <p>This card is a block with padding, a border, and an inline image.</p>
+    <img src="mark.png" alt="mark" width="64" height="64">
+  </div>
+  <div class="card accent">
+    <h2>WASM canvas</h2>
+    <p>The rectangles below are drawn by <code>draw.wasm</code>, not by the paint loop.</p>
+    <canvas id="stage" width="280" height="120"></canvas>
+  </div>
+  <script type="application/wasm" src="draw.wasm" data-canvas="stage"></script>
+</body>
+</html>

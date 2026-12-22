@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"image/color"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -103,17 +102,6 @@ type ComputeResult struct {
 	StartTS  uint64
 	EndTS    uint64
 	Duration time.Duration
-}
-
-// RenderJob describes a 2D/3D vertex+fragment render pass into a color target (Stage 5).
-type RenderJob struct {
-	VM          *VM
-	Width       uint32
-	Height      uint32
-	ColorVA     uint64
-	ColorStride uint32
-	ClearColor  color.RGBA
-	VertexCount uint32
 }
 
 // ComputeQueue holds the persistent firmware workqueue, notifier, and context
@@ -838,9 +826,4 @@ func (g *GPU) SelfTest(ctx context.Context, count int) (string, error) {
 		nopRes.Duration.Round(time.Microsecond), nopRes.Stamp,
 		count, seqRes.Duration.Round(time.Microsecond), seqRes.Stamp,
 		seqRes.EndTS-seqRes.StartTS), nil
-}
-
-// SubmitRender is Stage 5 (not yet implemented: requires tiler and buffer manager).
-func (g *GPU) SubmitRender(_ context.Context, _ RenderJob) (uint32, error) {
-	return 0, errors.New("agx: Stage 5 render submission not implemented (needs tiler and buffer manager)")
 }
