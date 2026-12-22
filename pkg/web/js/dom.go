@@ -607,6 +607,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "computed":
 		return d.host.ComputedStyle(n, toStr(arg(1))), nil
 	case "viewport":
+		if d.host == nil {
+			return []any{1280.0, 720.0, 0.0, 0.0}, nil
+		}
 		w, h, sx, sy := d.host.Viewport()
 		return []any{w, h, sx, sy}, nil
 	case "scrollTo":

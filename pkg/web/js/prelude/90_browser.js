@@ -66,8 +66,58 @@
       getIsInstalled() { return false; },
       runningState() { return "cannot_run"; },
     };
+    const runtime = {
+      OnInstalledReason: {
+        CHROME_UPDATE: "chrome_update",
+        INSTALL: "install",
+        SHARED_MODULE_UPDATE: "shared_module_update",
+        UPDATE: "update",
+      },
+      OnRestartRequiredReason: {
+        APP_UPDATE: "app_update",
+        OS_UPDATE: "os_update",
+        PERIODIC: "periodic",
+      },
+      PlatformArch: {
+        ARM: "arm",
+        ARM64: "arm64",
+        MIPS: "mips",
+        MIPS64: "mips64",
+        X86_32: "x86-32",
+        X86_64: "x86-64",
+      },
+      PlatformNaclArch: {
+        ARM: "arm",
+        MIPS: "mips",
+        MIPS64: "mips64",
+        X86_32: "x86-32",
+        X86_64: "x86-64",
+      },
+      PlatformOs: {
+        ANDROID: "android",
+        CROS: "cros",
+        FUCHSIA: "fuchsia",
+        LINUX: "linux",
+        MAC: "mac",
+        OPENBSD: "openbsd",
+        WIN: "win",
+      },
+      RequestUpdateCheckStatus: {
+        NO_UPDATE: "no_update",
+        THROTTLED: "throttled",
+        UPDATE_AVAILABLE: "update_available",
+      },
+      id: undefined,
+      connect() {
+        throw new TypeError("Error in invocation of runtime.connect(optional string extensionId, optional object connectInfo): chrome.runtime.connect() called from a webpage must specify an Extension ID (string) for its first argument.");
+      },
+      sendMessage() {
+        throw new TypeError("Error in invocation of runtime.sendMessage(optional string extensionId, any message, optional object options, optional function callback): chrome.runtime.sendMessage() called from a webpage must specify an Extension ID (string) for its first argument.");
+      },
+    };
     define(g, "chrome", {
       app,
+      runtime,
       csi() { return { startE: t0 * 1000, onloadT: t0 * 1000, pageT: Date.now() - t0 * 1000, tran: 15 }; },
       loadTimes() {
         return {
@@ -109,7 +159,16 @@
     define(g, "Notification", Notification);
   }
 
-  // ---- interface brands -----------------------------------------------------
+  // ---- interface brands & inheritance ---------------------------------------
+  if (typeof g.Performance === "function" && typeof g.EventTarget === "function") {
+    if (Object.getPrototypeOf(g.Performance.prototype) !== g.EventTarget.prototype) {
+      Object.setPrototypeOf(g.Performance.prototype, g.EventTarget.prototype);
+      Object.setPrototypeOf(g.Performance, g.EventTarget);
+    }
+  }
+  if (g.document && typeof g.HTMLDocument === "function" && Object.getPrototypeOf(g.document) !== g.HTMLDocument.prototype) {
+    Object.setPrototypeOf(g.document, g.HTMLDocument.prototype);
+  }
   // Every global interface the prelude wrote in JS (the engine's own already
   // have theirs) gets its name as Symbol.toStringTag.
   for (const name of Object.getOwnPropertyNames(g)) {
@@ -119,7 +178,9 @@
     if (typeof C !== "function" || engineGlobals.has(name) || !C.prototype || typeof C.prototype !== "object") continue;
     brand(C.prototype, name);
   }
-  if (g.document && g.HTMLDocument && g.document instanceof g.HTMLDocument) brand(g.HTMLDocument.prototype, "HTMLDocument");
+  if (g.HTMLDocument && g.HTMLDocument.prototype) brand(g.HTMLDocument.prototype, "HTMLDocument");
+  if (g.console && typeof g.console === "object") brand(g.console, "console");
+  if (g.Intl && typeof g.Intl === "object") brand(g.Intl, "Intl");
   // QuickJS's global object may refuse a new prototype (then it is not a
   // Window by inheritance): brand it directly.
   if (Object.prototype.toString.call(g) !== "[object Window]") {
@@ -137,7 +198,14 @@
   const native = new WeakMap();
   const seen = new WeakSet();
   const keyName = (k) => (typeof k === "symbol" ? "[" + (k.description || "") + "]" : k);
-  const note = (f, name) => { if (!native.has(f)) native.set(f, name); };
+  const note = (f, name) => {
+    if (!native.has(f)) {
+      native.set(f, name);
+      if ((name.startsWith("get ") || name.startsWith("set ")) && (f.name === "" || f.name === "get" || f.name === "set")) {
+        try { Object.defineProperty(f, "name", { value: name, configurable: true }); } catch (_) {}
+      }
+    }
+  };
   const mark = (o, depth) => {
     if (o === null || (typeof o !== "object" && typeof o !== "function") || seen.has(o)) return;
     seen.add(o);

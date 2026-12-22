@@ -217,6 +217,13 @@
   const histStack = [{ state: null, url: initialURL }];
   let histIdx = 0;
 
+  class Location {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    valueOf() { return this; }
+  }
+  define(g, "Location", Location);
+  const locationSetFromHistory = new WeakMap();
+
   function makeLocation(initial) {
     let cur = parseURL(initial || "about:blank");
     cur._raw = initial || "about:blank";
@@ -226,107 +233,133 @@
       if (u && u !== cur._raw) { try { cur = parseURL(u); cur._raw = u; } catch (_) {} }
     };
     const sameDoc = (a, b) => a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
-    return {
-      _setFromHistory(u) {
-        try { cur = parseURL(u); cur._raw = u; } catch (_) {}
+    const loc = Object.create(Location.prototype);
+    locationSetFromHistory.set(loc, (u) => {
+      try { cur = parseURL(u); cur._raw = u; } catch (_) {}
+    });
+    Object.defineProperties(loc, {
+      href: {
+        get() { sync(); return curHref(); },
+        set(v) { this.assign(v); },
+        enumerable: true,
+        configurable: false,
       },
-      get href() { sync(); return curHref(); },
-      set href(v) { this.assign(v); },
-      get origin() { sync(); return cur.origin; },
-      get protocol() { sync(); return cur.protocol; },
-      get host() { sync(); return cur.host; },
-      get hostname() { sync(); return cur.hostname; },
-      get port() { sync(); return cur.port; },
-      get pathname() { sync(); return cur.pathname; },
-      get search() { sync(); return cur.search; },
-      get hash() { sync(); return cur.hash; },
-      set hash(v) {
-        sync();
-        const oldURL = curHref();
-        const s = String(v == null ? "" : v);
-        const nextHash = s === "" || s === "#" ? "" : (s[0] === "#" ? s : "#" + s);
-        if (cur.hash === nextHash) return;
-        cur.hash = nextHash;
-        const newURL = curHref();
-        cur._raw = newURL;
-        histStack.splice(histIdx + 1);
-        histStack.push({ state: null, url: newURL });
-        histIdx = histStack.length - 1;
-        host("pushState", newURL);
-        g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL }));
+      origin: { get() { sync(); return cur.origin; }, enumerable: true, configurable: false },
+      protocol: { get() { sync(); return cur.protocol; }, enumerable: true, configurable: false },
+      host: { get() { sync(); return cur.host; }, enumerable: true, configurable: false },
+      hostname: { get() { sync(); return cur.hostname; }, enumerable: true, configurable: false },
+      port: { get() { sync(); return cur.port; }, enumerable: true, configurable: false },
+      pathname: { get() { sync(); return cur.pathname; }, enumerable: true, configurable: false },
+      search: { get() { sync(); return cur.search; }, enumerable: true, configurable: false },
+      hash: {
+        get() { sync(); return cur.hash; },
+        set(v) {
+          sync();
+          const oldURL = curHref();
+          const s = String(v == null ? "" : v);
+          const nextHash = s === "" || s === "#" ? "" : (s[0] === "#" ? s : "#" + s);
+          if (cur.hash === nextHash) return;
+          cur.hash = nextHash;
+          const newURL = curHref();
+          cur._raw = newURL;
+          histStack.splice(histIdx + 1);
+          histStack.push({ state: null, url: newURL });
+          histIdx = histStack.length - 1;
+          host("pushState", newURL);
+          g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL }));
+        },
+        enumerable: true,
+        configurable: false,
       },
-      assign(v) {
-        sync();
-        const oldURL = curHref();
-        const next = new URL(String(v), oldURL);
-        if (sameDoc(cur, next) && next.hash !== cur.hash) {
-          this.hash = next.hash;
-          return;
-        }
-        cur = parseURL(next.href);
-        cur._raw = next.href;
-        histStack.splice(histIdx + 1);
-        histStack.push({ state: null, url: next.href });
-        histIdx = histStack.length - 1;
-        host("navigate", next.href);
+      assign: {
+        value: function assign(v) {
+          sync();
+          const oldURL = curHref();
+          const next = new URL(String(v), oldURL);
+          if (sameDoc(cur, next) && next.hash !== cur.hash) {
+            this.hash = next.hash;
+            return;
+          }
+          cur = parseURL(next.href);
+          cur._raw = next.href;
+          histStack.splice(histIdx + 1);
+          histStack.push({ state: null, url: next.href });
+          histIdx = histStack.length - 1;
+          host("navigate", next.href);
+        },
+        enumerable: true,
+        configurable: false,
       },
-      replace(v) {
-        sync();
-        const oldURL = curHref();
-        const next = new URL(String(v), oldURL);
-        const isHashOnly = sameDoc(cur, next) && next.hash !== cur.hash;
-        cur = parseURL(next.href);
-        cur._raw = next.href;
-        histStack[histIdx] = { state: histStack[histIdx] ? histStack[histIdx].state : null, url: next.href };
-        if (isHashOnly) {
-          host("replaceState", next.href);
-          g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: next.href }));
-          return;
-        }
-        host("navigateReplace", next.href);
+      replace: {
+        value: function replace(v) {
+          sync();
+          const oldURL = curHref();
+          const next = new URL(String(v), oldURL);
+          const isHashOnly = sameDoc(cur, next) && next.hash !== cur.hash;
+          cur = parseURL(next.href);
+          cur._raw = next.href;
+          histStack[histIdx] = { state: histStack[histIdx] ? histStack[histIdx].state : null, url: next.href };
+          if (isHashOnly) {
+            host("replaceState", next.href);
+            g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: next.href }));
+            return;
+          }
+          host("navigateReplace", next.href);
+        },
+        enumerable: true,
+        configurable: false,
       },
-      reload() { host("reload"); },
-      toString() { return this.href; },
-      ancestorOrigins: [],
-    };
+      reload: { value: function reload() { host("reload"); }, enumerable: true, configurable: false },
+      toString: { value: function toString() { return this.href; }, enumerable: true, configurable: false },
+      ancestorOrigins: { get() { return []; }, enumerable: true, configurable: false },
+    });
+    return loc;
   }
   define(g, "location", makeLocation(initialURL));
   if (_int.__navTimingEntry && _int.__navTimingEntry._e) _int.__navTimingEntry._e.name = g.location.href;
   define(g, "origin", g.location.origin);
 
-  define(g, "history", {
-    get length() { return histStack.length; },
-    get state() { return histStack[histIdx].state; },
-    scrollRestoration: "auto",
+  let scrollRestorationMode = "auto";
+  class History {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get length() { return histStack.length; }
+    get state() { return histStack[histIdx].state; }
+    get scrollRestoration() { return scrollRestorationMode; }
+    set scrollRestoration(v) { if (v === "auto" || v === "manual") scrollRestorationMode = v; }
     pushState(state, _title, url) {
       const next = url != null ? new URL(String(url), g.location.href).href : g.location.href;
       histStack.splice(histIdx + 1);
       histStack.push({ state, url: next });
       histIdx = histStack.length - 1;
-      g.location._setFromHistory(next);
+      const setH = locationSetFromHistory.get(g.location);
+      if (setH) setH(next);
       host("pushState", next);
-    },
+    }
     replaceState(state, _title, url) {
       const next = url != null ? new URL(String(url), g.location.href).href : g.location.href;
       histStack[histIdx] = { state, url: next };
-      g.location._setFromHistory(next);
+      const setH = locationSetFromHistory.get(g.location);
+      if (setH) setH(next);
       host("replaceState", next);
-    },
-    back() { this.go(-1); },
-    forward() { this.go(1); },
+    }
+    back() { this.go(-1); }
+    forward() { this.go(1); }
     go(delta = 0) {
       const ni = histIdx + Number(delta);
       if (ni >= 0 && ni < histStack.length) {
         histIdx = ni;
         const entry = histStack[histIdx];
         if (entry && entry.url) {
-          g.location._setFromHistory(entry.url);
+          const setH = locationSetFromHistory.get(g.location);
+          if (setH) setH(entry.url);
           host("replaceState", entry.url);
         }
         g.dispatchEvent(new PopStateEvent("popstate", { state: entry ? entry.state : null }));
       }
-    },
-  });
+    }
+  }
+  define(g, "History", History);
+  define(g, "history", Object.create(History.prototype));
 
   // ---- viewport, screen, scroll -------------------------------------------
   const vp = () => (typeof __dom === "function" ? __dom("viewport") : [1280, 720, 0, 0]) || [1280, 720, 0, 0];
@@ -342,6 +375,8 @@
     devicePixelRatio: { get: () => 1, configurable: true },
     screenX: { get: () => 0, configurable: true },
     screenY: { get: () => 0, configurable: true },
+    screenLeft: { get: () => 0, configurable: true },
+    screenTop: { get: () => 0, configurable: true },
   });
   define(g, "scrollTo", (x, y) => {
     if (x && typeof x === "object") { y = x.top || 0; x = x.left || 0; }
@@ -875,6 +910,77 @@
     preventSilentAccess: () => Promise.resolve(),
   };
 
+  class PermissionStatus extends EventTarget {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get name() { return this._name; }
+    get state() { return this._state; }
+  }
+  _int.__defineHandlers(PermissionStatus.prototype, ["onchange"]);
+  class Permissions {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    query(desc) {
+      if (!desc || typeof desc !== "object" || !desc.name) {
+        return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': required member name is undefined."));
+      }
+      const st = Object.create(PermissionStatus.prototype);
+      Object.defineProperties(st, {
+        _name: { value: String(desc.name) },
+        _state: { value: "prompt" },
+      });
+      return Promise.resolve(st);
+    }
+  }
+  class NetworkInformation extends EventTarget {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get effectiveType() { return "4g"; }
+    get downlink() { return 10; }
+    get rtt() { return 50; }
+    get saveData() { return false; }
+  }
+  _int.__defineHandlers(NetworkInformation.prototype, ["onchange"]);
+  class Clipboard extends EventTarget {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    readText() { return Promise.resolve(""); }
+    writeText() { return Promise.resolve(); }
+  }
+  class StorageManager {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    estimate() { return Promise.resolve({ quota: 100 * 1024 * 1024, usage: 0 }); }
+    persisted() { return Promise.resolve(false); }
+    persist() { return Promise.resolve(false); }
+  }
+  class LockManager {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    request(_name, cbOrOpts, cb) { return Promise.resolve((typeof cbOrOpts === "function" ? cbOrOpts : cb)({})); }
+  }
+  const swReady = new Promise(() => {});
+  class ServiceWorkerContainer extends EventTarget {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get controller() { return null; }
+    get ready() { return swReady; }
+    register() { return Promise.reject(new Error("serviceWorker not supported")); }
+    getRegistrations() { return Promise.resolve([]); }
+    getRegistration() { return Promise.resolve(undefined); }
+  }
+  class CredentialsContainer {
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
+  Object.setPrototypeOf(credentialsContainer, CredentialsContainer.prototype);
+  define(g, "PermissionStatus", PermissionStatus);
+  define(g, "Permissions", Permissions);
+  define(g, "NetworkInformation", NetworkInformation);
+  define(g, "Clipboard", Clipboard);
+  define(g, "StorageManager", StorageManager);
+  define(g, "LockManager", LockManager);
+  define(g, "ServiceWorkerContainer", ServiceWorkerContainer);
+  define(g, "CredentialsContainer", CredentialsContainer);
+  const navPermissions = Object.create(Permissions.prototype);
+  const navClipboard = Object.create(Clipboard.prototype);
+  const navStorage = Object.create(StorageManager.prototype);
+  const navLocks = Object.create(LockManager.prototype);
+  const navServiceWorker = Object.create(ServiceWorkerContainer.prototype);
+  const navConnection = Object.create(NetworkInformation.prototype);
+
   const navLanguages = Object.freeze(["en-US", "en"]);
   const navCPUs = (() => { const n = typeof __webapi === "function" ? Number(__webapi("cpus")) : 0; return n >= 1 ? Math.floor(n) : 1; })();
   define(g, "navigator", {
@@ -905,27 +1011,11 @@
     userAgentData: uaData,
     credentials: credentialsContainer,
     mediaDevices,
-    permissions: {
-      query: ({ name }) => Promise.resolve(Object.assign(new EventTarget(), { name, state: "prompt", onchange: null })),
-    },
-    clipboard: {
-      readText: () => Promise.resolve(""),
-      writeText: () => Promise.resolve(),
-    },
-    storage: {
-      estimate: () => Promise.resolve({ quota: 100 * 1024 * 1024, usage: 0 }),
-      persisted: () => Promise.resolve(false),
-    },
-    locks: {
-      request: (_name, cbOrOpts, cb) => Promise.resolve((typeof cbOrOpts === "function" ? cbOrOpts : cb)({})),
-    },
-    serviceWorker: Object.assign(new EventTarget(), {
-      controller: null,
-      ready: new Promise(() => {}),
-      register: () => Promise.reject(new Error("serviceWorker not supported")),
-      getRegistrations: () => Promise.resolve([]),
-      getRegistration: () => Promise.resolve(undefined),
-    }),
+    permissions: navPermissions,
+    clipboard: navClipboard,
+    storage: navStorage,
+    locks: navLocks,
+    serviceWorker: navServiceWorker,
     sendBeacon: (url, data) => {
       try {
         if (typeof g.fetch === "function") {
@@ -942,7 +1032,7 @@
       }
     },
     vibrate: () => false,
-    connection: Object.assign(new EventTarget(), { effectiveType: "4g", downlink: 10, rtt: 50, saveData: false }),
+    connection: navConnection,
     plugins: null,
     mimeTypes: null,
   });
@@ -1029,7 +1119,15 @@
   define(g, "PushManager", PushManager);
 
   // ---- Storage (localStorage / sessionStorage) ----------------------------
-  function Storage() {}
+  class Storage {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get length() { return 0; }
+    key() { return null; }
+    getItem() { return null; }
+    setItem() {}
+    removeItem() {}
+    clear() {}
+  }
   define(g, "Storage", Storage);
 
   function makeStorage(kind) {

@@ -23,10 +23,146 @@
   define(g, "top", g);
   define(g, "parent", g);
 
+  // V8-compatible Error.prototype.stack, Error.captureStackTrace, and Error.stackTraceLimit.
+  const rawStacks = new WeakMap();
+  const formattedStacks = new WeakMap();
+  const customStacks = new WeakMap();
+  const origErrorCtor = g.Error;
+
+  function errorHeader(obj) {
+    const name = obj && obj.name !== undefined ? String(obj.name) : "Error";
+    const msg = obj && obj.message !== undefined ? String(obj.message) : "";
+    if (!name) return msg;
+    if (!msg) return name;
+    return name + ": " + msg;
+  }
+
+  function parseQuickJSFrames(raw) {
+    if (typeof raw !== "string" || !raw) return [];
+    const lines = raw.split("\n");
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line && /^\s+at\s+/.test(line)) out.push(line);
+    }
+    return out;
+  }
+
+  function trimFrames(frames, dropCount, ctorOpt) {
+    let list = dropCount > 0 ? frames.slice(dropCount) : frames.slice();
+    if (typeof ctorOpt === "function") {
+      const cname = ctorOpt.name;
+      if (cname) {
+        const re = new RegExp("^\\s+at\\s+" + cname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\(");
+        const idx = list.findIndex((l) => re.test(l));
+        if (idx >= 0) list = list.slice(idx + 1);
+      }
+    }
+    const lim = g.Error.stackTraceLimit;
+    if (typeof lim === "number") {
+      if (!(lim > 0)) return [];
+      if (Number.isFinite(lim)) list = list.slice(0, Math.floor(lim));
+    }
+    return list;
+  }
+
+  function getStack() {
+    if (this === null || (typeof this !== "object" && typeof this !== "function")) return undefined;
+    if (customStacks.has(this)) return customStacks.get(this);
+    if (formattedStacks.has(this)) return formattedStacks.get(this);
+    const frames = rawStacks.get(this);
+    if (frames === undefined) return "";
+    const header = errorHeader(this);
+    const str = frames.length ? header + "\n" + frames.join("\n") : header;
+    formattedStacks.set(this, str);
+    return str;
+  }
+
+  function setStack(v) {
+    if (this === null || (typeof this !== "object" && typeof this !== "function")) return;
+    customStacks.set(this, v);
+    formattedStacks.delete(this);
+  }
+
+  Object.defineProperty(origErrorCtor.prototype, "stack", {
+    get: getStack,
+    set: setStack,
+    enumerable: false,
+    configurable: true,
+  });
+
+  Object.defineProperty(origErrorCtor, "stackTraceLimit", {
+    value: 10,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+
+  define(origErrorCtor, "captureStackTrace", function captureStackTrace(targetObject, constructorOpt) {
+    if (targetObject === null || (typeof targetObject !== "object" && typeof targetObject !== "function")) {
+      throw new TypeError("invalid_argument");
+    }
+    const raw = new origErrorCtor().stack;
+    const frames = trimFrames(parseQuickJSFrames(raw), 1, constructorOpt);
+    rawStacks.set(targetObject, frames);
+    formattedStacks.delete(targetObject);
+    customStacks.delete(targetObject);
+    if (!(targetObject instanceof origErrorCtor)) {
+      Object.defineProperty(targetObject, "stack", {
+        get: getStack,
+        set: setStack,
+        enumerable: false,
+        configurable: true,
+      });
+    } else if (Object.prototype.hasOwnProperty.call(targetObject, "stack")) {
+      try { delete targetObject.stack; } catch (_) {}
+    }
+  });
+
+  function wrapErrorCtor(Orig) {
+    const attach = (inst) => {
+      if (inst && typeof inst === "object") {
+        const raw = Object.prototype.hasOwnProperty.call(inst, "stack") ? inst.stack : "";
+        let parsed = parseQuickJSFrames(raw);
+        if (parsed.length && /^\s+at\s+(Reflect\.)?(construct|apply)\s+\(/.test(parsed[0])) parsed.shift();
+        if (parsed.length && /^\s+at\s+(construct|apply)\s+\(/.test(parsed[0])) parsed.shift();
+        const frames = trimFrames(parsed, 0, null);
+        try { delete inst.stack; } catch (_) {}
+        rawStacks.set(inst, frames);
+      }
+      return inst;
+    };
+    const wrapped = new Proxy(Orig, {
+      construct(target, args, newTarget) {
+        const nt = newTarget === wrapped ? target : newTarget;
+        const inst = Reflect.construct(target, args, nt);
+        return attach(inst);
+      },
+      apply(target, thisArg, args) {
+        const inst = Reflect.apply(target, thisArg, args);
+        return attach(inst);
+      },
+    });
+    try {
+      Object.defineProperty(Orig.prototype, "constructor", { value: wrapped, writable: true, enumerable: false, configurable: true });
+    } catch (_) {}
+    return wrapped;
+  }
+
+  for (const errName of ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError"]) {
+    if (typeof g[errName] === "function") {
+      define(g, errName, wrapErrorCtor(g[errName]));
+    }
+  }
+
   // console
   const fmt = (args) => args.map((a) => {
     if (typeof a === "string") return a;
-    if (a instanceof Error) return a.name + ": " + a.message + (a.stack ? "\n" + a.stack : "");
+    if (a instanceof Error) {
+      const header = a.name + (a.message ? ": " + a.message : "");
+      if (a.stack) return a.stack.startsWith(a.name) ? a.stack : header + "\n" + a.stack;
+      return header;
+    }
     if (a && typeof a === "object") {
       if (a.nodeType) return "<" + (a.nodeName || "node").toLowerCase() + ">";
       try { return JSON.stringify(a); } catch (e) { return String(a); }
@@ -123,9 +259,33 @@
     "fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart", "connectEnd", "secureConnectionStart",
     "requestStart", "responseStart", "responseEnd", "domLoading", "domInteractive", "domContentLoadedEventStart",
     "domContentLoadedEventEnd", "domComplete", "loadEventStart", "loadEventEnd"];
-  const timing = {};
-  for (const n of timingNames) timing[n] = n === "secureConnectionStart" || n.startsWith("unload") || n.startsWith("redirect") ? 0 : origin;
-  timing.toJSON = function () { const o = {}; for (const n of timingNames) o[n] = this[n]; return o; };
+  const timing = Object.create(null);
+  class PerformanceTiming {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    toJSON() { const o = {}; for (const n of timingNames) o[n] = this[n]; return o; }
+  }
+  const timingObj = Object.create(PerformanceTiming.prototype);
+  for (const n of timingNames) timingObj[n] = n === "secureConnectionStart" || n.startsWith("unload") || n.startsWith("redirect") ? 0 : origin;
+  class PerformanceNavigation {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get type() { return 0; }
+    get redirectCount() { return 0; }
+    toJSON() { return { type: 0, redirectCount: 0 }; }
+  }
+  PerformanceNavigation.TYPE_NAVIGATE = PerformanceNavigation.prototype.TYPE_NAVIGATE = 0;
+  PerformanceNavigation.TYPE_RELOAD = PerformanceNavigation.prototype.TYPE_RELOAD = 1;
+  PerformanceNavigation.TYPE_BACK_FORWARD = PerformanceNavigation.prototype.TYPE_BACK_FORWARD = 2;
+  PerformanceNavigation.TYPE_RESERVED = PerformanceNavigation.prototype.TYPE_RESERVED = 255;
+  const navObj = Object.create(PerformanceNavigation.prototype);
+  class MemoryInfo {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get usedJSHeapSize() { return 10000000; }
+    get totalJSHeapSize() { return 10000000; }
+    get jsHeapSizeLimit() { return 2172649472; }
+  }
+  const memObj = Object.create(MemoryInfo.prototype);
+  define(g, "PerformanceTiming", PerformanceTiming);
+  define(g, "PerformanceNavigation", PerformanceNavigation);
   class PerformanceEntry {
     constructor(name, entryType, startTime, duration) {
       Object.defineProperty(this, "_e", { value: { name: String(name), entryType, startTime, duration } });
@@ -174,7 +334,7 @@
     }
     const name = String(mark);
     if (timingNames.includes(name)) {
-      const v = timing[name];
+      const v = timingObj[name];
       if (!v) throw new DOMException("'" + name + "' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.", "InvalidAccessError");
       return v - origin;
     }
@@ -185,14 +345,15 @@
     throw syntaxError("Failed to execute 'measure' on 'Performance': The mark '" + name + "' does not exist.");
   };
   const byStart = (list) => list.slice().sort((a, b) => a.startTime - b.startTime);
-  const performance = {
-    get timeOrigin() { return origin; },
-    now: () => __now(),
+  class Performance {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get timeOrigin() { return origin; }
+    now() { return __now(); }
     mark(name, options) {
       const m = new PerformanceMark(name, options);
       timelineEntries.push(m);
       return m;
-    },
+    }
     measure(name, startOrOptions, endMark) {
       if (arguments.length === 0) throw new TypeError("Failed to execute 'measure' on 'Performance': 1 argument required, but only 0 present.");
       const isOpts = startOrOptions !== null && typeof startOrOptions === "object";
@@ -216,26 +377,30 @@
       const m = makeMeasure(name, start, end, detail);
       timelineEntries.push(m);
       return m;
-    },
-    getEntries: () => byStart(timelineEntries),
-    getEntriesByType: (t) => byStart(timelineEntries.filter((e) => e.entryType === String(t))),
-    getEntriesByName: (n, t) => byStart(timelineEntries.filter((e) => e.name === String(n) && (t === undefined || e.entryType === String(t)))),
-    clearMarks(name) { clearEntries("mark", name); },
-    clearMeasures(name) { clearEntries("measure", name); },
-    clearResourceTimings() {},
-    setResourceTimingBufferSize() {},
-    timing,
-    navigation: { type: 0, redirectCount: 0, TYPE_NAVIGATE: 0, TYPE_RELOAD: 1, TYPE_BACK_FORWARD: 2, TYPE_RESERVED: 255, toJSON() { return { type: 0, redirectCount: 0 }; } },
-    memory: { usedJSHeapSize: 0, totalJSHeapSize: 0, jsHeapSizeLimit: 0 },
-    toJSON() { return { timeOrigin: origin, timing: timing.toJSON(), navigation: this.navigation.toJSON() }; },
-    addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; },
-  };
+    }
+    getEntries() { return byStart(timelineEntries); }
+    getEntriesByType(t) { return byStart(timelineEntries.filter((e) => e.entryType === String(t))); }
+    getEntriesByName(n, t) { return byStart(timelineEntries.filter((e) => e.name === String(n) && (t === undefined || e.entryType === String(t)))); }
+    clearMarks(name) { clearEntries("mark", name); }
+    clearMeasures(name) { clearEntries("measure", name); }
+    clearResourceTimings() {}
+    setResourceTimingBufferSize() {}
+    get timing() { return timingObj; }
+    get navigation() { return navObj; }
+    get memory() { return memObj; }
+    toJSON() { return { timeOrigin: origin, timing: timingObj.toJSON(), navigation: navObj.toJSON() }; }
+    addEventListener() {}
+    removeEventListener() {}
+    dispatchEvent() { return true; }
+  }
+  const performance = Object.create(Performance.prototype);
   function clearEntries(type, name) {
     for (let i = timelineEntries.length - 1; i >= 0; i--) {
       const e = timelineEntries[i];
       if (e.entryType === type && (name === undefined || e.name === String(name))) timelineEntries.splice(i, 1);
     }
   }
+  define(g, "Performance", Performance);
   define(g, "performance", performance);
   define(g, "PerformanceEntry", PerformanceEntry);
   define(g, "PerformanceMark", PerformanceMark);
@@ -433,7 +598,6 @@
     return clone(v);
   });
 
-  if (!Error.captureStackTrace) define(Error, "captureStackTrace", function (o) { try { o.stack = new Error().stack; } catch (e) {} });
   if (typeof g.reportError !== "function") define(g, "reportError", function (e) { console.error(e); });
 
   // Accelerate large-string ASCII RegExp.prototype.test/exec with pure-Go coregex (SIMD + Lazy DFA).
@@ -586,28 +750,50 @@
         function DateTimeFormat(loc, opts) {
           if (!(this instanceof DateTimeFormat)) return new DateTimeFormat(loc, opts);
           this._locale = pickLocale(loc);
-          this._opts = Object.assign({ timeZone: defaultZone(), calendar: "gregory", numberingSystem: "latn" }, opts || {});
+          const o = opts && typeof opts === "object" ? Object.assign({}, opts) : {};
+          const hasParts = o.dateStyle !== undefined || o.timeStyle !== undefined ||
+            o.weekday !== undefined || o.era !== undefined || o.year !== undefined ||
+            o.month !== undefined || o.day !== undefined || o.dayPeriod !== undefined ||
+            o.hour !== undefined || o.minute !== undefined || o.second !== undefined ||
+            o.fractionalSecondDigits !== undefined || o.timeZoneName !== undefined;
+          this._opts = Object.assign(
+            { calendar: "gregory", numberingSystem: "latn", timeZone: defaultZone() },
+            hasParts ? {} : { year: "numeric", month: "numeric", day: "numeric" },
+            o,
+          );
           if (this._opts.timeZone == null) this._opts.timeZone = defaultZone();
         }
-        DateTimeFormat.prototype.format = function (d) {
+        DateTimeFormat.prototype.format = function format(d) {
           const dt = d instanceof Date ? d : new Date(d ?? Date.now());
-          return isNaN(dt.getTime()) ? "Invalid Date" : dt.toISOString().slice(0, 10);
+          if (isNaN(dt.getTime())) return "Invalid Date";
+          return (dt.getMonth() + 1) + "/" + dt.getDate() + "/" + dt.getFullYear();
         };
-        DateTimeFormat.prototype.formatToParts = function (d) { return [{ type: "literal", value: this.format(d) }]; };
-        DateTimeFormat.prototype.resolvedOptions = function () { return Object.assign({ locale: this._locale }, this._opts); };
-        DateTimeFormat.supportedLocalesOf = function (locs) { return IntlObj.getCanonicalLocales(locs); };
+        DateTimeFormat.prototype.formatToParts = function formatToParts(d) { return [{ type: "literal", value: this.format(d) }]; };
+        DateTimeFormat.prototype.resolvedOptions = function resolvedOptions() { return Object.assign({ locale: this._locale }, this._opts); };
+        DateTimeFormat.supportedLocalesOf = function supportedLocalesOf(locs) { return IntlObj.getCanonicalLocales(locs); };
+        Object.defineProperty(DateTimeFormat.prototype, Symbol.toStringTag, { value: "Intl.DateTimeFormat", configurable: true });
         return DateTimeFormat;
       })(),
       NumberFormat: (() => {
         function NumberFormat(loc, opts) {
           if (!(this instanceof NumberFormat)) return new NumberFormat(loc, opts);
           this._locale = pickLocale(loc);
-          this._opts = Object.assign({ style: "decimal", numberingSystem: "latn" }, opts || {});
+          this._opts = Object.assign({
+            numberingSystem: "latn",
+            style: "decimal",
+            minimumIntegerDigits: 1,
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 3,
+            useGrouping: "auto",
+            notation: "standard",
+            signDisplay: "auto",
+          }, opts || {});
         }
-        NumberFormat.prototype.format = function (n) { return String(Number(n)); };
-        NumberFormat.prototype.formatToParts = function (n) { return [{ type: "integer", value: this.format(n) }]; };
-        NumberFormat.prototype.resolvedOptions = function () { return Object.assign({ locale: this._locale }, this._opts); };
-        NumberFormat.supportedLocalesOf = function (locs) { return IntlObj.getCanonicalLocales(locs); };
+        NumberFormat.prototype.format = function format(n) { return String(Number(n)); };
+        NumberFormat.prototype.formatToParts = function formatToParts(n) { return [{ type: "integer", value: this.format(n) }]; };
+        NumberFormat.prototype.resolvedOptions = function resolvedOptions() { return Object.assign({ locale: this._locale }, this._opts); };
+        NumberFormat.supportedLocalesOf = function supportedLocalesOf(locs) { return IntlObj.getCanonicalLocales(locs); };
+        Object.defineProperty(NumberFormat.prototype, Symbol.toStringTag, { value: "Intl.NumberFormat", configurable: true });
         return NumberFormat;
       })(),
       RelativeTimeFormat: class RelativeTimeFormat {

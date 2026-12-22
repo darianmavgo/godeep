@@ -1887,9 +1887,15 @@
   }
   mix(Document, parentNode);
   _int.__defineHandlers(Document.prototype, _int.__handlerNames.concat(["onreadystatechange", "onvisibilitychange", "onfullscreenchange", "onpointerlockchange", "onselectionchange"]));
+  class HTMLDocument extends Document {
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
+  class XMLDocument extends Document {
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
   define(g, "Document", Document);
-  define(g, "HTMLDocument", Document);
-  define(g, "XMLDocument", Document);
+  define(g, "HTMLDocument", HTMLDocument);
+  define(g, "XMLDocument", XMLDocument);
   define(g, "DocumentFragment", DocumentFragment);
 
   define(g, "DOMParser", class DOMParser {
