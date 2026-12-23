@@ -63,6 +63,18 @@ type builder struct {
 	pc       int   // of the instruction being lowered
 }
 
+// call emits a call, with its target if it has always been the same.
+func (b *builder) call(op Op, pc int, slot int32, inputs []int) int {
+	call := b.emit(op, RepTagged, inputs...)
+	if b.fb != nil && slot >= 0 && int(slot) < len(b.fb.CallICs) {
+		if ic := &b.fb.CallICs[slot]; ic.State == value.ICMonomorphic && ic.Target != nil {
+			call.CalleeTarget = ic.Target
+			call.Deopt = b.snapshotDeopt(pc, "CallIC target mismatch")
+		}
+	}
+	return call.ID
+}
+
 func (b *builder) newNode(op Op, rep Rep, inputs ...int) *Node {
 	n := &Node{
 		ID:     len(b.g.AllNodes),
@@ -477,15 +489,7 @@ func (b *builder) build() error {
 				for i := int32(0); i < ins.C; i++ {
 					inputs = append(inputs, b.ensureTagged(b.regState[ins.B+i]))
 				}
-				call := b.emit(OpCall, RepTagged, inputs...)
-				if b.fb != nil && ins.FBSlot >= 0 && int(ins.FBSlot) < len(b.fb.CallICs) {
-					cic := &b.fb.CallICs[ins.FBSlot]
-					if cic.State == value.ICMonomorphic && cic.Target != nil {
-						call.CalleeTarget = cic.Target
-						call.Deopt = b.snapshotDeopt(pc, "CallIC target mismatch")
-					}
-				}
-				b.accNode = call.ID
+				b.accNode = b.call(OpCall, pc, ins.FBSlot, inputs)
 
 			case ignition.OpCallProperty:
 				inputs := make([]int, 0, 2+int(ins.C))
@@ -494,7 +498,7 @@ func (b *builder) build() error {
 				for i := int32(0); i < ins.C; i++ {
 					inputs = append(inputs, b.ensureTagged(b.regState[ins.B+1+i]))
 				}
-				b.accNode = b.emit(OpCallMethod, RepTagged, inputs...).ID
+				b.accNode = b.call(OpCallMethod, pc, ins.FBSlot, inputs)
 
 			case ignition.OpConstruct:
 				inputs := make([]int, 0, 1+int(ins.C))

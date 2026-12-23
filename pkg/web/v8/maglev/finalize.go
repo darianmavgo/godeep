@@ -4,6 +4,7 @@ package maglev
 // its user expects, every node a register, and every jump the moves into the
 // Phis of its target.
 func Finalize(g *Graph) {
+	g.dropPhis()
 	for _, blk := range g.Blocks {
 		tagged := map[int]int{}
 		var out []*Node
@@ -69,22 +70,25 @@ func Finalize(g *Graph) {
 	}
 	g.NumValRegs, g.NumI32Regs, g.NumF64Regs, g.NumBoolReg = count[RepTagged], count[RepInt32], count[RepFloat64], count[RepBool]
 
+	// The last register of each bank is for order.
+	spare := count
+	g.NumValRegs++
+	g.NumI32Regs++
+	g.NumF64Regs++
+	g.NumBoolReg++
+
 	edge := func(from, to int) *Edge {
 		b := g.Blocks[to]
 		e := &Edge{To: to}
 		i := predIndex(b, from)
-		dst := map[Move]bool{}
+
 		for _, phi := range b.Phis {
 			src := g.AllNodes[phi.Inputs[i]]
-			if src == phi {
-				continue
+			if src != phi {
+				e.Moves = append(e.Moves, Move{Rep: phi.Rep, Dst: phi.Reg, Src: src.Reg})
 			}
-			if dst[Move{Rep: phi.Rep, Dst: src.Reg}] {
-				e.Staged = true
-			}
-			dst[Move{Rep: phi.Rep, Dst: phi.Reg}] = true
-			e.Moves = append(e.Moves, Move{Rep: phi.Rep, Dst: phi.Reg, Src: src.Reg})
 		}
+		e.Moves = order(e.Moves, spare)
 		return e
 	}
 	for _, blk := range g.Blocks {
@@ -107,6 +111,80 @@ func Finalize(g *Graph) {
 				n.T, n.F = edge(blk.ID, n.TrueBlock), edge(blk.ID, n.FalseBlock)
 			}
 		}
+	}
+}
+
+// order puts moves that happen at once in an order in which they can be done
+// one after the other. A cycle goes through the spare register of its bank.
+func order(moves []Move, spare [4]int) []Move {
+	out := make([]Move, 0, len(moves))
+	for len(moves) > 0 {
+		wait := moves[:0:0]
+		for i, m := range moves {
+			free := true
+			for j, o := range moves {
+				if i != j && o.Rep == m.Rep && o.Src == m.Dst {
+					free = false
+					break
+				}
+			}
+			if free {
+				out = append(out, m)
+			} else {
+				wait = append(wait, m)
+			}
+		}
+		if len(wait) == len(moves) {
+			m := wait[0]
+			out = append(out, Move{Rep: m.Rep, Dst: spare[m.Rep], Src: m.Dst})
+			for i := range wait {
+				if o := &wait[i]; o.Rep == m.Rep && o.Src == m.Dst {
+					o.Src = spare[m.Rep]
+				}
+			}
+		}
+		moves = wait
+	}
+	return out
+}
+
+// dropPhis removes the Phis that only other Phis use.
+func (g *Graph) dropPhis() {
+	used := make([]bool, len(g.AllNodes))
+	var work []int
+	use := func(id *int) {
+		if *id >= 0 && !used[*id] {
+			used[*id] = true
+			work = append(work, *id)
+		}
+	}
+	for _, blk := range g.Blocks {
+		for _, n := range blk.Nodes {
+			if n.Op != OpNop {
+				for i := range n.Inputs {
+					use(&n.Inputs[i])
+				}
+				n.Deopt.Refs(use)
+			}
+		}
+	}
+	for len(work) > 0 {
+		n := g.AllNodes[work[len(work)-1]]
+		work = work[:len(work)-1]
+		if n.Op == OpPhi {
+			for i := range n.Inputs {
+				use(&n.Inputs[i])
+			}
+		}
+	}
+	for _, blk := range g.Blocks {
+		var phis []*Node
+		for _, p := range blk.Phis {
+			if used[p.ID] {
+				phis = append(phis, p)
+			}
+		}
+		blk.Phis = phis
 	}
 }
 

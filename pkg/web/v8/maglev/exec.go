@@ -486,44 +486,16 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 		if next == nil {
 			return value.Value{}, nil
 		}
-		if next.Staged {
-			staged := make([]value.Value, len(next.Moves))
-			for i, m := range next.Moves {
-				switch m.Rep {
-				case RepInt32:
-					staged[i].Int = i32[m.Src]
-				case RepFloat64:
-					staged[i].Num = f64[m.Src]
-				case RepBool:
-					staged[i].Bool = bools[m.Src]
-				default:
-					staged[i] = vals[m.Src]
-				}
-			}
-			for i, m := range next.Moves {
-				switch m.Rep {
-				case RepInt32:
-					i32[m.Dst] = staged[i].Int
-				case RepFloat64:
-					f64[m.Dst] = staged[i].Num
-				case RepBool:
-					bools[m.Dst] = staged[i].Bool
-				default:
-					vals[m.Dst] = staged[i]
-				}
-			}
-		} else {
-			for i := range next.Moves {
-				switch m := &next.Moves[i]; m.Rep {
-				case RepInt32:
-					i32[m.Dst] = i32[m.Src]
-				case RepFloat64:
-					f64[m.Dst] = f64[m.Src]
-				case RepBool:
-					bools[m.Dst] = bools[m.Src]
-				default:
-					vals[m.Dst] = vals[m.Src]
-				}
+		for i := range next.Moves {
+			switch m := &next.Moves[i]; m.Rep {
+			case RepInt32:
+				i32[m.Dst] = i32[m.Src]
+			case RepFloat64:
+				f64[m.Dst] = f64[m.Src]
+			case RepBool:
+				bools[m.Dst] = bools[m.Src]
+			default:
+				vals[m.Dst] = vals[m.Src]
 			}
 		}
 		blk = g.Blocks[next.To]

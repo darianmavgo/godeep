@@ -175,13 +175,13 @@ func runFunctionInlining(g *Graph) {
 	for _, blk := range g.Blocks {
 		var out []*maglev.Node
 		for _, n := range blk.Nodes {
-			if n.Op != maglev.OpCall || n.CalleeTarget == nil || n.Deopt == nil || len(n.Inputs) == 0 {
+			if n.Op != maglev.OpCall && n.Op != maglev.OpCallMethod || n.CalleeTarget == nil || n.Deopt == nil || len(n.Inputs) == 0 {
 				out = append(out, n)
 				continue
 			}
 			calleeFn := n.CalleeTarget
 			calleeBA, ok := calleeFn.Bytecode.(*ignition.BytecodeArray)
-			if !ok || calleeBA == nil || calleeBA == g.Bytecode || calleeBA.RestParam || !maglev.CanCompile(calleeBA) {
+			if !ok || calleeBA == nil || calleeBA == g.Bytecode || calleeBA.IsClass || calleeBA.RestParam || !maglev.CanCompile(calleeBA) {
 				out = append(out, n)
 				continue
 			}
@@ -207,13 +207,17 @@ func runFunctionInlining(g *Graph) {
 					hasReturn = true
 				}
 			}
-			if !inlinable || !hasReturn {
+			callee := 0 // input with the function; the arguments follow
+			if n.Op == maglev.OpCallMethod {
+				callee = 1
+			}
+			if !inlinable || !hasReturn || !passesThis(calleeBA, cblk, callee == 1) {
 				out = append(out, n)
 				continue
 			}
 
 			// Emit OpCheckFunction guard before the inlined body.
-			chk := newGraphNode(g, maglev.OpCheckFunction, maglev.RepTagged, n.Inputs[0])
+			chk := newGraphNode(g, maglev.OpCheckFunction, maglev.RepTagged, n.Inputs[callee])
 			chk.CalleeTarget = calleeFn
 			chk.Deopt = cloneDeopt(n.Deopt, "CallIC target mismatch")
 			out = append(out, chk)
@@ -236,9 +240,15 @@ func runFunctionInlining(g *Graph) {
 				case maglev.OpNop:
 					continue
 				case maglev.OpParam:
-					argPos := 1 + int(cn.Imm)
+					argPos := callee + 1 + int(cn.Imm)
 					if argPos < len(n.Inputs) {
 						idMap[cn.ID] = n.Inputs[argPos]
+					} else {
+						idMap[cn.ID] = getUndef()
+					}
+				case maglev.OpLoadThis:
+					if callee == 1 {
+						idMap[cn.ID] = n.Inputs[0]
 					} else {
 						idMap[cn.ID] = getUndef()
 					}
@@ -271,11 +281,41 @@ func runFunctionInlining(g *Graph) {
 	}
 }
 
+// passesThis reports whether this in the body blk of ba is just what the caller
+// passes. A sloppy function makes an object of it, which does not matter if the
+// body only uses it as an object whose shape it checks.
+func passesThis(ba *ignition.BytecodeArray, blk *maglev.Block, method bool) bool {
+	this := map[int]bool{}
+	checked := map[int]bool{}
+	for _, n := range blk.Nodes {
+		if n.Op == maglev.OpLoadThis {
+			this[n.ID] = true
+			if ba.IsArrow || !ba.Strict && !method {
+				return false
+			}
+			continue
+		}
+		for i, in := range n.Inputs {
+			if !this[in] || ba.Strict {
+				continue
+			}
+			switch {
+			case n.Op == maglev.OpCheckMaps:
+				checked[in] = true
+			case n.Op == maglev.OpLoadTaggedField && i == 0 && checked[in]:
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // isInlinableCalleeOp allows only what a script cannot observe: when a guard in
 // the inlined body fails, the whole call is made again in Ignition.
 func isInlinableCalleeOp(op maglev.Op) bool {
 	switch op {
-	case maglev.OpNop, maglev.OpParam, maglev.OpReturn,
+	case maglev.OpNop, maglev.OpParam, maglev.OpLoadThis, maglev.OpReturn,
 		maglev.OpConstInt32, maglev.OpConstFloat64, maglev.OpConstTagged,
 		maglev.OpCheckedSmiUntag, maglev.OpCheckedNumberUntag, maglev.OpCheckMaps,
 		maglev.OpInt32ToTagged, maglev.OpFloat64ToTagged, maglev.OpBoolToTagged, maglev.OpInt32ToFloat64,

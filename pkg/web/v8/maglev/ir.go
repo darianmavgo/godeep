@@ -199,11 +199,10 @@ type Node struct {
 	T, F   *Edge
 }
 
-// Edge is a jump to a block and what to move into its Phis.
+// Edge is a jump to a block and what to move into its Phis, in order.
 type Edge struct {
-	To     int
-	Moves  []Move
-	Staged bool // a source is also a destination
+	To    int
+	Moves []Move
 }
 
 // Move copies one register of a bank.
