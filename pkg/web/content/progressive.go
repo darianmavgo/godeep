@@ -260,19 +260,35 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		if img == nil {
 			return nil, fmt.Errorf("image %s: empty", j.ref)
 		}
+		p.setReadable(img)
 		return img, nil
-	}
-	cacheKey := resolveImageCacheKey(p.Base, j.ref)
-	if cacheKey != "" {
-		if img, ok := defaultImageCache.get(cacheKey); ok {
-			return img, nil
-		}
 	}
 	var el *dom.Node
 	if j.el != nil {
 		el = j.el
 	} else if !j.bg && len(j.nodes) > 0 {
 		el = j.nodes[0]
+	}
+	cacheKey := resolveImageCacheKey(p.Base, j.ref)
+	// Which pictures scripts may read (from a canvas) goes by how each was
+	// loaded, so one loaded with CORS is another picture than one without.
+	own := false
+	if u, err := url.Parse(cacheKey); err == nil && cacheKey != "" {
+		own = fetch.SameOrigin(p.Base, u)
+	}
+	cors := false
+	if el != nil && !own && cacheKey != "" {
+		if _, cors = el.Attr["crossorigin"]; cors {
+			cacheKey = "cors " + p.origin + " " + strings.ToLower(el.Get("crossorigin")) + " " + cacheKey
+		}
+	}
+	if cacheKey != "" {
+		if img, ok := defaultImageCache.get(cacheKey); ok {
+			if own || cors {
+				p.setReadable(img)
+			}
+			return img, nil
+		}
 	}
 	start := time.Now()
 	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", el, imageAcceptHeader, imageTimeout, j.referrer, j.referrerPolicy, j.mask)
@@ -306,6 +322,11 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 	}
 	if img == nil {
 		return nil, fmt.Errorf("image %s: empty", j.ref)
+	}
+	if meta.Readable {
+		p.setReadable(img)
+	} else if own || cors {
+		return img, nil // sent on to another origin: not one for the cache
 	}
 	if cacheKey != "" {
 		defaultImageCache.put(cacheKey, img)

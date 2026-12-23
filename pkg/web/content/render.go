@@ -119,6 +119,7 @@ type Page struct {
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
 	parked            map[weak.Pointer[dom.Node]]image.Image // of elements outside the document
+	readable          readableImages
 	Title             string
 	Warnings          []string
 	Runtime           *js.Runtime
@@ -981,6 +982,7 @@ func (p *Page) fetchSubresource(ctx context.Context, ref, dest string, el *dom.N
 
 type subresourceMeta struct {
 	URL            string
+	Readable       bool // scripts may read it: it's the page's own, or CORS lets them
 	Status         int
 	Referer        string
 	Origin         string
@@ -1066,6 +1068,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, e
 	if res != nil {
 		if res.StatusCode != 0 {
 			meta.Status = res.StatusCode
+		}
+		if final, err := url.Parse(res.URL); err == nil {
+			meta.Readable = mode == "cors" || fetch.SameOrigin(p.Base, final)
 		}
 		if res.Header != nil {
 			meta.ReferrerPolicy = fetch.ParseReferrerPolicy(res.Header.Get("Referrer-Policy"))

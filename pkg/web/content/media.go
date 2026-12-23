@@ -154,6 +154,9 @@ func (m *mediaPicture) ForSize(size image.Point) image.Image {
 }
 
 func (m *mediaPicture) Bounds() image.Rectangle { return image.Rectangle{Max: m.size} }
+// Frame is the frame itself, which can be smaller than the video.
+func (m *mediaPicture) Frame() image.Image { return m.frame }
+
 func (m *mediaPicture) ColorModel() color.Model { return color.NRGBAModel }
 func (m *mediaPicture) Opaque() bool            { return true }
 func (m *mediaPicture) At(x, y int) color.Color {

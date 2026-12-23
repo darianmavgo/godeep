@@ -2,9 +2,12 @@ package content
 
 import (
 	"image"
+	"strings"
+	"sync"
 	"weak"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 )
 
 // Page.Replaced holds the pictures of the elements in the document. An
@@ -62,6 +65,7 @@ func (p *Page) sortPictures() {
 		}
 		p.parked[weak.Make(n)] = img
 	}
+	p.forgetReadable()
 	for n := range p.svgCache {
 		if _, ok := p.Replaced[n]; !ok {
 			delete(p.svgCache, n)
@@ -80,4 +84,67 @@ func (p *Page) inDocument(n *dom.Node) bool {
 		}
 	}
 	return n != nil
+}
+
+// readableImages are the pictures that the page's scripts may read the pixels
+// of. The goroutines that load pictures add to it.
+type readableImages struct {
+	mu sync.Mutex
+	m  map[image.Image]struct{}
+}
+
+func (p *Page) setReadable(img image.Image) {
+	p.readable.mu.Lock()
+	defer p.readable.mu.Unlock()
+	if p.readable.m == nil {
+		p.readable.m = map[image.Image]struct{}{}
+	}
+	p.readable.m[img] = struct{}{}
+}
+
+// forgetReadable drops the pictures that no element shows any more, once
+// there are many of them.
+func (p *Page) forgetReadable() {
+	p.readable.mu.Lock()
+	defer p.readable.mu.Unlock()
+	if len(p.readable.m) < 64+2*(len(p.Replaced)+len(p.parked)) {
+		return
+	}
+	used := make(map[image.Image]struct{}, len(p.Replaced)+len(p.parked))
+	for _, img := range p.Replaced {
+		used[img] = struct{}{}
+	}
+	for _, img := range p.parked {
+		used[img] = struct{}{}
+	}
+	for img := range p.readable.m {
+		if _, ok := used[img]; !ok {
+			delete(p.readable.m, img)
+		}
+	}
+}
+
+// canvasSource is what drawImage draws for the element with this id, and
+// whether scripts may read the canvas afterwards.
+func (p *Page) canvasSource(id int) (image.Image, bool) {
+	n := p.JSDOM.Node(id)
+	img := p.picture(n)
+	if img == nil {
+		return nil, false
+	}
+	if _, ok := img.(*mediaPicture); ok {
+		src := n.Get("src")
+		if strings.HasPrefix(src, "blob:") {
+			return img, true // from the page's own MediaSource
+		}
+		if p.Base == nil {
+			return img, false
+		}
+		u, err := p.Base.Parse(src)
+		return img, src != "" && err == nil && fetch.SameOrigin(p.Base, u)
+	}
+	p.readable.mu.Lock()
+	defer p.readable.mu.Unlock()
+	_, ok := p.readable.m[img]
+	return img, ok
 }

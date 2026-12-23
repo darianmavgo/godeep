@@ -11,9 +11,12 @@ import (
 	"godeep/pkg/web/fetch"
 )
 
+// scriptCase is an async function in a page, and what it gives as a string.
+type scriptCase struct{ name, js, want string }
+
 // streamCases are async functions of Streams, Fetch and XHR and what they
 // give in Chromium, as a string.
-var streamCases = []struct{ name, js, want string }{
+var streamCases = []scriptCase{
 	{"pipeThrough", `async()=>(await all(R().body.pipeThrough(new TextDecoderStream()))).join("|")`, `héllo {"a":1}`},
 	{"split character", `async () => (await all(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([0xc3])); c.enqueue(new Uint8Array([0xa9, 65])); c.close() } }).pipeThrough(new TextDecoderStream()))).join("|")`, `éA`},
 	{"tee", `async()=>{const[a,b]=R().body.tee();return (await new Response(a).text())+(await new Response(b).text()).length}`, `héllo {"a":1}13`},
@@ -69,7 +72,6 @@ func TestStreamsAndFetch(t *testing.T) {
 			io.WriteString(w, `<!doctype html><script>
 			globalThis.all = async (s) => { const r = []; for await (const c of s) r.push(c); return r };
 			globalThis.R = () => new Response('héllo {"a":1}');
-			globalThis.run = (f) => { globalThis.res = undefined; f().then((v) => res = "" + v, (e) => res = "rejected: " + e) };
 			</script>`)
 		case "/missing":
 			w.WriteHeader(404)
@@ -92,13 +94,19 @@ func TestStreamsAndFetch(t *testing.T) {
 	}))
 	defer srv.Close()
 	defer close(stop)
-	p, err := LoadWithOptions(context.Background(), srv.URL, Options{Fetcher: fetch.New(), WallClock: true, Settle: time.Millisecond})
+	runCases(t, srv.URL, streamCases)
+}
+
+// runCases runs the cases one after the other in the page at url.
+func runCases(t *testing.T, url string, cases []scriptCase) {
+	t.Helper()
+	p, err := LoadWithOptions(context.Background(), url, Options{Fetcher: fetch.New(), WallClock: true, Settle: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	for _, c := range streamCases {
-		if err := p.Runtime.Eval("run("+c.js+")", c.name); err != nil {
+	for _, c := range cases {
+		if err := p.Runtime.Eval(`res = undefined; (`+c.js+`)().then((v) => res = "" + v, (e) => res = "rejected: " + e)`, c.name); err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
 		}

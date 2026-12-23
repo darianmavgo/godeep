@@ -2168,6 +2168,34 @@
     lineWidth: 1, font: "10px sans-serif", globalAlpha: 1, textAlign: "start", textBaseline: "alphabetic",
     comp: "source-over",
   });
+  // What an image source is to __canvas2d: [kind, id], or
+  // null when it has no picture yet.
+  const bitmaps = new WeakMap(); // ImageBitmap -> { id, width, height }
+  function imageSource(v, name) {
+    const empty = (what) => new DOMException("Failed to execute '" + name + "': The image source is " + what + ".", "InvalidStateError");
+    const bm = bitmaps.get(v);
+    if (bm) {
+      if (!bm.id) throw empty("detached");
+      return ["bitmap", bm.id];
+    }
+    if (v instanceof g.HTMLCanvasElement || (g.OffscreenCanvas && v instanceof g.OffscreenCanvas)) {
+      if (!v.width || !v.height) throw empty("a canvas element with a width or height of 0");
+      const ctx = canvasCtxs.get(v) || webglCtxs.get(v);
+      if (!ctx) return null;
+      if (ctx._ensureFB) ctx._ensureFB();
+      ctx._flush();
+      return ctx._gid ? ["bitmap", ctx._gid] : null;
+    }
+    if (v instanceof g.HTMLImageElement || v instanceof g.HTMLVideoElement) return ["node", _int.__idOf(v)];
+    if (g.SVGImageElement && v instanceof g.SVGImageElement) return null;
+    throw new TypeError("Failed to execute '" + name + "': The provided value is not of type '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)'.");
+  }
+  // readable is v, what __canvas2d gave for a bitmap's pixels, unless it says
+  // that scripts may not read them.
+  const readable = (v, name) => {
+    if (v === false) throw new DOMException("Failed to execute '" + name + "': The canvas has been tainted by cross-origin data.", "SecurityError");
+    return v;
+  };
   class CanvasRenderingContext2D {
     constructor(canvas) {
       this._canvas = canvas;
@@ -2420,7 +2448,19 @@
       if (this._gid) { this._g.length = 0; this._gpush("reset"); this._gms = null; }
       this.clearRect(0, 0, this.canvas.width || 300, this.canvas.height || 150);
     }
-    drawImage() {}
+    drawImage(image, ...r) {
+      const n = r.length >= 8 ? 8 : r.length >= 4 ? 4 : 2;
+      if (r.length < 2 || (r.length > 2 && r.length < 4) || (r.length > 4 && r.length < 8)) {
+        throw new TypeError("Failed to execute 'drawImage' on 'CanvasRenderingContext2D': " + (r.length < 2 ? "3 arguments required, but only " + arguments.length + " present." : "Valid arities are: [3, 5, 9], but " + arguments.length + " arguments provided."));
+      }
+      r = r.slice(0, n).map(num);
+      const src = imageSource(image, "drawImage' on 'CanvasRenderingContext2D");
+      if (!src || !fin(...r) || !this._gensure()) return;
+      this._gsyncM();
+      this._gflush();
+      c2d("draw", this._gid, src[0], src[1], this._s.globalAlpha, this.imageSmoothingEnabled === false ? 0 : 1, ...r);
+      if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
+    }
     createImageData(a, b, settings) {
       if (a instanceof ImageData) return new ImageData(a.width, a.height);
       a = Math.abs(Math.trunc(num(a))); b = Math.abs(Math.trunc(num(b)));
@@ -2436,7 +2476,7 @@
       this._flush();
       this._gflush();
       const img = new ImageData(w, h, settings);
-      const b64 = this._gid ? c2d("get", this._gid, x, y, w, h) : "";
+      const b64 = this._gid ? readable(c2d("get", this._gid, x, y, w, h), "getImageData' on 'CanvasRenderingContext2D") : "";
       if (b64) img.data.set(b64ToClamped(b64, w * h * 4));
       return img;
     }
@@ -2455,7 +2495,7 @@
     _encode(type, quality) {
       this._flush();
       this._gflush();
-      return this._gid ? c2d("encode", this._gid, String(type || "image/png"), quality === undefined ? -1 : num(quality)) : null;
+      return this._gid ? readable(c2d("encode", this._gid, String(type || "image/png"), quality === undefined ? -1 : num(quality)), "toDataURL' on 'HTMLCanvasElement") : null;
     }
   }
   // Drawing state Chrome exposes as prototype accessors; the values are kept
@@ -2471,11 +2511,12 @@
     filter: "none", direction: "inherit", lang: "inherit", fontKerning: "auto", fontStretch: "normal",
     fontVariantCaps: "normal", letterSpacing: "0px", wordSpacing: "0px", textRendering: "auto",
   };
+  const is2D = (v) => v instanceof CanvasRenderingContext2D || v instanceof g.OffscreenCanvasRenderingContext2D;
   for (const [name, def] of Object.entries(ctxDefaults)) {
     const slot = "_" + name;
     Object.defineProperty(CanvasRenderingContext2D.prototype, name, {
-      get() { if (!(this instanceof CanvasRenderingContext2D)) throw new TypeError("Illegal invocation"); return slot in this ? this[slot] : def; },
-      set(v) { if (!(this instanceof CanvasRenderingContext2D)) throw new TypeError("Illegal invocation"); Object.defineProperty(this, slot, { value: typeof def === "number" ? +v : (typeof def === "boolean" ? !!v : String(v)), writable: true, configurable: true }); },
+      get() { if (!is2D(this)) throw new TypeError("Illegal invocation"); return slot in this ? this[slot] : def; },
+      set(v) { if (!is2D(this)) throw new TypeError("Illegal invocation"); Object.defineProperty(this, slot, { value: typeof def === "number" ? +v : (typeof def === "boolean" ? !!v : String(v)), writable: true, configurable: true }); },
       enumerable: true, configurable: true,
     });
   }
@@ -2590,6 +2631,7 @@
     for (const c of Array.from(__dirtyCanvases)) c._flush();
   });
   define(g, "CanvasRenderingContext2D", CanvasRenderingContext2D);
+  define(_int, "__canvas", { c2d, c2dFree, bitmaps, imageSource, ImageData, bytesToB64Chunked, CanvasRenderingContext2D });
 
   // ---- WebGLRenderingContext & WebGL2RenderingContext ----------------------
   class WebGLObject {}
@@ -4655,7 +4697,6 @@
   for (const [k, fn] of Object.entries({
     moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {}, requestResize() { return Promise.resolve(); },
     find() { return false; }, captureEvents() {}, releaseEvents() {},
-    createImageBitmap(src) { return Promise.resolve({ width: (src && src.width) || 0, height: (src && src.height) || 0, close() {} }); },
     showOpenFilePicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
     showSaveFilePicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
     showDirectoryPicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
@@ -4749,7 +4790,7 @@
     "HTMLMenuBarElement HTMLMenuItemCheckboxElement HTMLMenuItemElement HTMLMenuItemRadioElement HTMLMenuListElement HTMLMicrophoneElement " +
     "HTMLOptionsCollection HTMLParamElement HTMLSelectedContentElement HTMLSubMenuElement HTMLUserMediaElement Highlight HighlightRegistry IDBCursor " +
     "IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest IDBTransaction IDBVersionChangeEvent " +
-    "IIRFilterNode IdentityCredential IdentityCredentialError IdentityProvider IdleDeadline IdleDetector ImageBitmap ImageBitmapRenderingContext " +
+    "IIRFilterNode IdentityCredential IdentityCredentialError IdentityProvider IdleDeadline IdleDetector ImageBitmapRenderingContext " +
     "ImageCapture ImageDecoder ImageTrack ImageTrackList InputDeviceCapabilities InputDeviceInfo InstallResultEvent IntegrityViolationReportBody " +
     "InteractionContentfulPaint InterestEvent Keyboard KeyboardLayoutMap KeyframeEffect LanguageDetector LanguageModel LargestContentfulPaint " +
     "LaunchParams LaunchQueue LayoutShift LayoutShiftAttribution LinearAccelerationSensor Lock MIDIAccess MIDIConnectionEvent MIDIInput MIDIInputMap " +
@@ -4759,7 +4800,7 @@
     "MediaStreamTrackEvent MediaStreamTrackGenerator MediaStreamTrackProcessor MediaStreamTrackVideoStats NamedNodeMap NavigateEvent Navigation " +
     "NavigationActivation NavigationCurrentEntryChangeEvent NavigationDestination NavigationHistoryEntry NavigationPrecommitController " +
     "NavigationPreloadManager NavigationTransition NavigatorLogin NavigatorManagedData NodeFilter NodeIterator NodeRange NotRestoredReasonDetails " +
-    "NotRestoredReasons OTPCredential Observable OfflineAudioCompletionEvent OffscreenCanvas OffscreenCanvasRenderingContext2D OpaqueRange " +
+    "NotRestoredReasons OTPCredential Observable OfflineAudioCompletionEvent OpaqueRange " +
     "OrientationSensor Origin OverconstrainedError PageRevealEvent PageSwapEvent PannerNode PasswordCredential PaymentAddress PaymentManager " +
     "PaymentMethodChangeEvent PaymentRequest PaymentRequestUpdateEvent PaymentResponse PerformanceElementTiming PerformanceEventTiming " +
     "PerformanceLongAnimationFrameTiming PerformanceLongTaskTiming PerformanceObserverEntryList PerformancePaintTiming PerformanceScriptTiming " +

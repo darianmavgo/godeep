@@ -405,6 +405,7 @@ func (p *Page) EnsureJS() error {
 	}
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
+	rt.SetPictures(p.canvasSource)
 	if p.cookies == nil {
 		p.cookies = map[string]string{}
 	}

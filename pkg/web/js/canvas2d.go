@@ -54,6 +54,7 @@ type canvasState struct {
 
 type canvas2d struct {
 	img   *image.RGBA
+	taint bool // it has a picture of another origin: scripts may not read it
 	st    canvasState
 	stack []canvasState
 
@@ -68,12 +69,21 @@ type canvasHost struct {
 	next  int
 	m     map[int]*canvas2d
 	fonts *skia.Fonts
+
+	// picture is what an element shows, and whether scripts may read it.
+	picture func(node int) (img image.Image, readable bool)
 }
 
 func (r *Runtime) initCanvasHost() {
 	h := &canvasHost{m: map[int]*canvas2d{}}
 	r.canvases = h
 	_ = r.Register("__canvas2d", h.call)
+}
+
+// SetPictures sets where canvases get the pictures of elements from, by id:
+// what the element shows (nil: nothing), and whether scripts may read it.
+func (r *Runtime) SetPictures(f func(node int) (img image.Image, readable bool)) {
+	r.canvases.picture = f
 }
 
 // CanvasImage returns the backing unpremultiplied NRGBA image for a __canvas2d bitmap id, or nil.
@@ -143,9 +153,9 @@ func (c *canvas2d) resize(w, h int) {
 //	__canvas2d("free", id)
 //	__canvas2d("size", id, w, h)                 clears the bitmap and state
 //	__canvas2d("run", id, cmds)                  draw a command batch
-//	__canvas2d("get", id, x, y, w, h)            → base64 of w*h*4 RGBA bytes
+//	__canvas2d("get", id, x, y, w, h)            → base64 of w*h*4 RGBA bytes, false if tainted
 //	__canvas2d("put", id, dx, dy, w, h, b64, dirtyX, dirtyY, dirtyW, dirtyH)
-//	__canvas2d("encode", id, type, quality)      → [mime, base64]
+//	__canvas2d("encode", id, type, quality)      → [mime, base64], false if tainted
 //	__canvas2d("measure", font, text, align, baseline) → TextMetrics values
 //	__canvas2d("color", css)                     → serialized colour, or null
 func (h *canvasHost) call(a []any) (any, error) {
@@ -170,14 +180,31 @@ func (h *canvasHost) call(a []any) (any, error) {
 	get := func() *canvas2d { return h.m[int(num(1))] }
 	switch op {
 	case "new":
-		h.next++
-		h.m[h.next] = newCanvas2d(int(num(1)), int(num(2)))
-		return h.next, nil
+		return h.add(newCanvas2d(h.fit(int(num(1)), int(num(2))))), nil
+	case "draw":
+		c := get()
+		if c == nil || len(a) < 6 {
+			return nil, nil
+		}
+		var r []float64
+		for i := 6; i < len(a); i++ {
+			r = append(r, num(i))
+		}
+		h.draw(c, str(2), int(num(3)), num(4), num(5) != 0, r)
+	case "grab":
+		img, size, readable := h.source(str(1), int(num(2)))
+		if img == nil {
+			return nil, nil
+		}
+		return h.grab(img, size, readable), nil
+	case "decode":
+		return h.decode(str(1)), nil
 	case "free":
 		delete(h.m, int(num(1)))
 	case "size":
 		if c := get(); c != nil {
-			c.resize(int(num(2)), int(num(3)))
+			c.resize(0, 0)
+			c.resize(h.fit(int(num(2)), int(num(3))))
 		}
 	case "run":
 		if c := get(); c != nil {
@@ -185,6 +212,9 @@ func (h *canvasHost) call(a []any) (any, error) {
 		}
 	case "get":
 		if c := get(); c != nil {
+			if c.taint {
+				return false, nil
+			}
 			return base64.StdEncoding.EncodeToString(c.getImageData(int(num(2)), int(num(3)), int(num(4)), int(num(5)))), nil
 		}
 	case "put":
@@ -198,6 +228,9 @@ func (h *canvasHost) call(a []any) (any, error) {
 		}
 	case "encode":
 		if c := get(); c != nil {
+			if c.taint {
+				return false, nil
+			}
 			mime, b, err := c.encode(str(2), num(3))
 			if err != nil {
 				return nil, err
@@ -729,6 +762,13 @@ func (c *canvas2d) fillPolys(polys [][]pt, evenOdd bool, col color.NRGBA, alpha 
 // composite paints col onto the bitmap through m respecting
 // globalCompositeOperation, globalAlpha, and the clip.
 func (c *canvas2d) composite(m *mask, col color.NRGBA, alpha float64) {
+	r, g, b, a := float64(col.R), float64(col.G), float64(col.B), float64(col.A)/255
+	c.compositeWith(m, func(int, int) (float64, float64, float64, float64) { return r, g, b, a }, alpha)
+}
+
+// compositeWith is composite with the colour that paint gives for each pixel:
+// red, green and blue from 0 to 255, not multiplied by alpha, from 0 to 1.
+func (c *canvas2d) compositeWith(m *mask, paint func(x, y int) (r, g, b, a float64), alpha float64) {
 	op := c.st.comp
 	if op == "" {
 		op = "source-over"
@@ -736,8 +776,7 @@ func (c *canvas2d) composite(m *mask, col color.NRGBA, alpha float64) {
 	if !(alpha > 0) && op != "source-in" && op != "destination-in" && op != "copy" {
 		return
 	}
-	ca := float64(col.A) / 255 * min(max(alpha, 0), 1)
-	cr, cg, cb := float64(col.R), float64(col.G), float64(col.B)
+	alpha = min(max(alpha, 0), 1)
 	pix := c.img.Pix
 	bw, bh := c.img.Rect.Dx(), c.img.Rect.Dy()
 
@@ -764,7 +803,11 @@ func (c *canvas2d) composite(m *mask, col color.NRGBA, alpha float64) {
 			x := m.x0 + i
 			cv := c.at(m, j*m.w+i, x, y)
 			o := y*c.img.Stride + x*4
-			a := ca * cv
+			var cr, cg, cb, a float64
+			if cv > 0 {
+				cr, cg, cb, a = paint(x, y)
+				a *= alpha * cv
+			}
 			switch op {
 			case "source-over":
 				if a <= 0 {
