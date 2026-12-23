@@ -1160,7 +1160,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| host tests on Windows | 2026-12-23 13:17 | n/a | n/a | Full go test ./... passes on the PC. TestAppViewHelpMenu passes with the real GoDeepUI.exe: it looks where godev win11 builds it, allows a slow first start, and skips only its window part when the app isn't built. TestTwoKernels, TestHostDir and TestImportRTKitCoverage pass on Windows too. |
+| host tests on Windows | 2026-12-23 13:17 | n/a | n/a | Two pkg/web/content tests no longer depend on timing: TestParallelScriptsRunInDocumentOrder and TestSPAAbortControllerAndFetchSignal wait on server handshakes, 600 loaded runs each without a failure. The browser's script order was never wrong. Full go test ./... passes on the PC. |
 
 ## `tests/weboauth`
 

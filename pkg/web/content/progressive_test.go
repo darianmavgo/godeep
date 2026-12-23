@@ -197,24 +197,25 @@ func TestParallelStylesheetsKeepCascadeOrder(t *testing.T) {
 }
 
 func TestParallelScriptsRunInDocumentOrder(t *testing.T) {
-	var inflight, maxInflight atomic.Int32
+	// a.js is answered only after b.js, so b.js must be asked for while a.js is
+	// still being fetched. Fetched one at a time, a.js never gets its answer.
+	bSent := make(chan struct{})
+	var aGaveUp atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cur := inflight.Add(1)
-		defer inflight.Add(-1)
-		for {
-			m := maxInflight.Load()
-			if cur <= m || maxInflight.CompareAndSwap(m, cur) {
-				break
-			}
-		}
 		w.Header().Set("Content-Type", "text/javascript")
 		switch r.URL.Path {
 		case "/a.js":
-			time.Sleep(400 * time.Millisecond)
+			select {
+			case <-bSent:
+			case <-r.Context().Done(): // the page's script timeout
+				aGaveUp.Store(true)
+				return
+			}
 			w.Write([]byte(`window.order = (window.order || "") + "a";`))
 		case "/b.js":
-			time.Sleep(100 * time.Millisecond)
 			w.Write([]byte(`window.order = (window.order || "") + "b";`))
+			w.(http.Flusher).Flush()
+			close(bSent)
 		default:
 			http.NotFound(w, r)
 		}
@@ -231,15 +232,15 @@ func TestParallelScriptsRunInDocumentOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
+	if aGaveUp.Load() {
+		t.Fatal("scripts fetched one at a time: b.js was not asked for while a.js was in flight")
+	}
 	got, err := p.EvalConsole("window.order")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(got, "aib") {
 		t.Fatalf("window.order = %s, want aib (document order)", got)
-	}
-	if m := maxInflight.Load(); m < 2 {
-		t.Fatalf("scripts fetched one at a time (max in flight %d)", m)
 	}
 }
 
