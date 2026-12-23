@@ -55,6 +55,10 @@ After a clean merge that touches `docs/progress.db`, the `post-merge` hook regen
 go test ./tools/sqlitemerge/   # real git 3-way merge of two bots on a copy of progress.db
 ```
 
+## In godeep's shell
+
+`git merge` and `git pull` there merge three ways without other programs (`apps/sh/gitmerge.go`): text with `internal/merge3`, databases with `internal/sqlmerge`, which applies theirs' row changes to ours by the same rules as the script. Where both sides changed one value it keeps theirs and prints the row. It does not run the `post-merge` hook, and it does not follow renames: a file renamed on one side and edited on the other is a conflict.
+
 ## Manual merge without the driver
 
 If hooks were never installed and git left a binary conflict on `docs/progress.db`:
