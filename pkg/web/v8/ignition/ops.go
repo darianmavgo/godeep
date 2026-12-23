@@ -577,6 +577,18 @@ func Get(ctx Ctx, h Host, v V, key string, recv V) (V, error) {
 	default:
 		o = protoOfPrim(h, v)
 	}
+	if o != nil {
+		if p, i, ok := o.Find(key); ok {
+			if p == nil {
+				return V{}, nil
+			}
+			x := p.Slots[i]
+			if x.Kind() == value.KindAccessor {
+				return callGetter(ctx, h, x.Acc(), recv)
+			}
+			return x, nil
+		}
+	}
 	for ; o != nil; o = o.Proto {
 		if o.Exotic {
 			if o.ProxyData() != nil {
@@ -624,7 +636,13 @@ func GetV(ctx Ctx, h Host, v V, key string) (V, error) { return Get(ctx, h, v, k
 
 // Has implements [[HasProperty]].
 func Has(ctx Ctx, h Host, v V, key string) (bool, error) {
-	for o := v.Object(h.Shapes()); o != nil; o = o.Proto {
+	o := v.Object(h.Shapes())
+	if o != nil {
+		if p, _, ok := o.Find(key); ok {
+			return p != nil, nil
+		}
+	}
+	for ; o != nil; o = o.Proto {
 		if o.Exotic {
 			if o.ProxyData() != nil {
 				return proxyHas(ctx, h, o, key)
@@ -670,7 +688,31 @@ func Set(ctx Ctx, h Host, v V, key string, val V, recv V) (bool, error) {
 		start = protoOfPrim(h, v)
 	}
 	same := value.StrictEqual(v, recv)
-	for o := start; o != nil; o = o.Proto {
+	o := start
+	if o != nil {
+		if p, i, ok := o.Find(key); ok {
+			if p != nil {
+				f := p.Shape.Flags(i)
+				if f&value.AccessorProp != 0 {
+					set := p.Slots[i].Acc().Set
+					if set.Kind() == value.KindUndefined {
+						return false, nil
+					}
+					_, err := h.Call(ctx, set, recv, []V{val})
+					return true, err
+				}
+				if f&value.Writable == 0 {
+					return false, nil
+				}
+				if p == o && same {
+					o.Slots[i] = val
+					return true, nil
+				}
+			}
+			o = nil
+		}
+	}
+	for ; o != nil; o = o.Proto {
 		var d *Desc
 		if o.Exotic {
 			if o.ProxyData() != nil {
@@ -1240,6 +1282,7 @@ func SetProto(ctx Ctx, h Host, v, p V) (bool, error) {
 		o.ArrOwner.SetProto(po)
 	}
 	o.Proto = po
+	o.Moved()
 	return true, nil
 }
 

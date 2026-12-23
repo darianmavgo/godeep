@@ -1619,6 +1619,17 @@ func declareFunc(ctx Ctx, h Host, f *frame, name string, v V) error {
 
 const chainMisses = 16
 
+// near reports whether p, or the end of the chain if it is nil, is so close
+// to o in the prototype chain that a ChainIC can hold what is between them.
+func near(o, p *value.Object) bool {
+	for i := 0; i < len(value.ChainIC{}.Protos); i++ {
+		if o = o.Proto; o == p {
+			return true
+		}
+	}
+	return p == nil && o.Proto == nil
+}
+
 // LoadNamed reads v.key.
 func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error) {
 	var o, start *value.Object
@@ -1669,7 +1680,22 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 		}
 	}
 	if o != nil {
-		if i := o.Shape.Lookup(key); i >= 0 {
+		p, i, ok := o.Find(key)
+		if ok {
+			switch {
+			case p == nil:
+				return V{}, nil
+			case p != o && (c.Misses >= chainMisses || !near(o, p)):
+				if r := p.Slots[i]; r.Kind() != value.KindAccessor {
+					return r, nil
+				} else {
+					return callGetter(ctx, h, r.Acc(), v)
+				}
+			}
+		} else if i = o.Shape.Lookup(key); i >= 0 {
+			p = o
+		}
+		if p == o {
 			r := o.Slots[i]
 			if r.Kind() != value.KindAccessor {
 				if v.Kind() == value.KindObject {
@@ -1728,11 +1754,29 @@ func StoreNamed(ctx Ctx, h Host, v V, key string, x V, strict bool, ic *value.Pr
 	}
 	c := ic.Known()
 	if c.Next != nil && c.Recv == o.Shape.ID && !o.NoExt && c.Match(o.Proto) {
+		o.Moved()
 		o.Shape = c.Next
 		o.Slots = append(o.Slots, x)
 		return nil
 	}
-	i := o.Shape.Lookup(key)
+	holder, i, ok := o.Find(key)
+	if ok && holder != o {
+		switch {
+		case holder != nil:
+			a := holder.Slots[i]
+			if a.Kind() != value.KindAccessor || a.Acc().Set.Kind() == value.KindUndefined {
+				return SetNamed(ctx, h, v, key, x, strict)
+			}
+			_, err := h.Call(ctx, a.Acc().Set, v, []V{x})
+			return err
+		case !o.NoExt && (c.Misses >= chainMisses || !near(o, nil)):
+			o.Set(key, x)
+			return nil
+		}
+		i = -1
+	} else if !ok {
+		i = o.Shape.Lookup(key)
+	}
 	if i >= 0 {
 		if o.Shape.Flags(i)&(value.Writable|value.AccessorProp) == value.Writable {
 			if !o.Shape.Dict() {

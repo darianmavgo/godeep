@@ -16,9 +16,22 @@ func hierarchy(msg string) error { return &Error{"HierarchyRequestError", msg} }
 func NewElement(doc *Node, tag string) *Node {
 	n := &Node{Type: TypeElement, Tag: tag, Attr: map[string]string{}, Owner: doc}
 	if tag == "template" {
-		n.Content = &Node{Type: TypeFragment, Owner: doc}
+		n.Content = &Node{Type: TypeFragment, Owner: doc.inert()}
 	}
 	return n
+}
+
+// inert is the document that owns what is in the templates of doc. It has no
+// window, so nothing in it runs or loads. It is kept in doc.Content.
+func (doc *Node) inert() *Node {
+	if doc == nil || doc.Type != TypeDocument {
+		return doc
+	}
+	if doc.Content == nil {
+		doc.Content = &Node{Type: TypeDocument}
+		doc.Content.Content = doc.Content
+	}
+	return doc.Content
 }
 
 // Document returns the owner document, or n itself when n is one.
@@ -169,12 +182,14 @@ func (n *Node) checkInsert(child, ref, replacing *Node) error {
 	if child.Contains(n) {
 		return hierarchy("the new child contains the parent")
 	}
-	inTemplate := false
-	child.Walk(func(c *Node) {
-		inTemplate = inTemplate || c.Content != nil && c.Content.Contains(n)
-	})
-	if inTemplate {
-		return hierarchy("the new child contains the parent")
+	if n.Root().Type == TypeFragment { // maybe the content of a template
+		inTemplate := false
+		child.Walk(func(c *Node) {
+			inTemplate = inTemplate || c.Type == TypeElement && c.Content != nil && c.Content.Contains(n)
+		})
+		if inTemplate {
+			return hierarchy("the new child contains the parent")
+		}
 	}
 	if ref != nil && ref.Parent != n {
 		return &Error{"NotFoundError", "the reference node is not a child of this node"}
@@ -277,11 +292,15 @@ func (n *Node) insert(child, ref *Node) {
 	if ref != nil {
 		at = ref.Index()
 	}
-	kids := make([]*Node, 0, len(n.Children)+len(added))
-	kids = append(kids, n.Children[:at]...)
-	kids = append(kids, added...)
-	kids = append(kids, n.Children[at:]...)
-	n.Children = kids
+	if at == len(n.Children) {
+		n.Children = append(n.Children, added...)
+	} else {
+		kids := make([]*Node, 0, len(n.Children)+len(added))
+		kids = append(kids, n.Children[:at]...)
+		kids = append(kids, added...)
+		kids = append(kids, n.Children[at:]...)
+		n.Children = kids
+	}
 	doc := n.Document()
 	for _, a := range added {
 		a.Parent = n
@@ -298,8 +317,8 @@ func (n *Node) Adopt(doc *Node) {
 	}
 	n.Walk(func(c *Node) {
 		c.Owner = doc
-		if c.Content != nil {
-			c.Content.Adopt(doc)
+		if c.Type == TypeElement && c.Content != nil {
+			c.Content.Adopt(doc.inert())
 		}
 	})
 }
@@ -325,8 +344,8 @@ func (n *Node) Clone(deep bool) *Node {
 			c.SetAttr(k, n.Attr[k])
 		}
 	}
-	if n.Content != nil {
-		c.Content = &Node{Type: TypeFragment, Owner: n.Owner}
+	if n.Type == TypeElement && n.Content != nil {
+		c.Content = &Node{Type: TypeFragment, Owner: n.Owner.inert()}
 		if deep {
 			c.Content = n.Content.Clone(true)
 		}
@@ -344,4 +363,20 @@ func (n *Node) Clone(deep bool) *Node {
 		}
 	}
 	return c
+}
+
+// ShadowRootNode is the topmost ancestor of n when a shadow root is taken for
+// a child of its host (the DOM standard's shadow-including root).
+func (n *Node) ShadowRootNode() *Node {
+	for n != nil {
+		switch {
+		case n.Parent != nil:
+			n = n.Parent
+		case n.ShadowHost != nil:
+			n = n.ShadowHost
+		default:
+			return n
+		}
+	}
+	return nil
 }

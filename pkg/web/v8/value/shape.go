@@ -72,6 +72,9 @@ type ShapeTree struct {
 	AsyncGenFuncProto, AsyncGenProto          *Object
 	IterProto, AsyncIterProto, ArrayIterProto *Object
 	ThrowTypeError                            Value
+
+	found *[lookupCount]lookup
+	epoch uint32 // goes up when an object that the lookup cache depends on changes
 }
 
 // NewShapeTree creates an isolated Hidden Class tree.
@@ -182,6 +185,7 @@ func (o *Object) MakeDict() { o.toDict() }
 func (o *Object) Touch() {
 	o.toDict()
 	o.Shape.ID = o.Tree.newID()
+	o.Moved()
 }
 
 // Count is the number of properties.
@@ -235,6 +239,7 @@ type Object struct {
 	Exotic         bool // has its own rules for getting or defining properties
 	NoExt          bool // not extensible
 	ImmutableProto bool // Object.prototype
+	watched        bool // the lookup cache depends on it; see Moved
 	weak           *weakTable
 }
 
@@ -276,6 +281,7 @@ func (o *Object) toDict() {
 }
 
 func (o *Object) add(key string, v Value, flags PropFlags) int {
+	o.Moved()
 	s := o.Shape
 	if !s.dict {
 		if len(s.entries) < dictLimit {
@@ -303,6 +309,7 @@ func (o *Object) setFlags(i int, flags PropFlags) {
 	if o.Shape.entries[i].flags == flags {
 		return
 	}
+	o.Moved()
 	o.toDict()
 	o.Shape.entries[i].flags = flags
 	o.Shape.ID = o.Tree.newID() // cached slots of the old layout are stale
@@ -412,6 +419,7 @@ func (o *Object) Delete(key string) bool {
 }
 
 func (o *Object) remove(i int) {
+	o.Moved()
 	o.toDict()
 	s := o.Shape
 	if s.table != nil {

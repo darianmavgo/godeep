@@ -25,7 +25,7 @@ func (n *Node) writeChildren(b *strings.Builder) {
 	if n == nil {
 		return
 	}
-	if n.Content != nil {
+	if n.Type == TypeElement && n.Content != nil {
 		n = n.Content
 	}
 	for _, c := range n.Children {

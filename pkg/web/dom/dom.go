@@ -34,7 +34,8 @@ type Node struct {
 	Text     string
 	Parent   *Node
 	Children []*Node
-	// Content holds a <template>'s children, which are not in the tree.
+	// Content holds a <template>'s children, which are not in the tree. A
+	// document keeps the owner of such nodes here.
 	Content *Node
 	// ShadowRoot holds an element's attached ShadowRoot fragment, if any.
 	ShadowRoot *Node
@@ -153,7 +154,7 @@ func convert(doc, parent *Node, n *html.Node) *Node {
 		}
 		to := el
 		if el.Content != nil {
-			to = el.Content
+			to, doc = el.Content, el.Content.Owner
 		}
 		convertChildren(doc, to, n)
 		return el

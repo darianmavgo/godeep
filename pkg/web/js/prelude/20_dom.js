@@ -30,15 +30,15 @@
       cacheGen = domGen;
     }
   }
-  const D = (...a) => {
-    const isMut = MUT_OPS.has(a[0]);
+  const D = (op, id, a, b, c) => {
+    const isMut = MUT_OPS.has(op);
     if (isMut) domGen++;
-    const res = rawD(...a);
+    const res = rawD(op, id, a, b, c);
     if (isMut && _int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
   };
   define(_int, "__bumpDomGen", () => { domGen++; });
-  const call = (...a) => { try { return D(...a); } catch (e) { _int.__rethrow(e); } };
+  const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
   const ID = Symbol("id");
   const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes;
   const idOf = (n) => (n == null ? 0 : n[ID] || 0);
@@ -62,8 +62,11 @@
     setWrapper(id, w);
     return w;
   }
+  // wrap also takes what operations such as "parentNode" return: the wrapper
+  // if there is one, else the id.
   function wrap(id) {
     if (!id) return null;
+    if (typeof id === "object") return id;
     let w = wrapperOf(id);
     if (w) return w;
     const [type, tag, ns] = rawD("info", id);
@@ -272,9 +275,13 @@
   const inOrderScript = (e) => explicitSync.has(e) && !e.hasAttribute("async") && e.hasAttribute("src") && String(e.getAttribute("type") || "").trim().toLowerCase() !== "module";
   function connected(node) {
     if (node[NT] !== 1 && node[NT] !== 11) return;
-    const els = rawD("arrivals", node[ID], !!(g.customElements && _int.__hasCustom()));
+    arrived(rawD("arrivals", node[ID], registry.size > 0), 0);
+  }
+  // arrived does what elements that got into the page have to do. els has
+  // the id, tag and namespace of each, from index i on.
+  function arrived(els, i) {
     let moved = false; // a callback may have taken a later element out again
-    for (let i = 0; i < els.length; i += 3) {
+    for (; i < els.length; i += 3) {
       const id = els[i], t = els[i + 1];
       if (t !== "script" && !t.includes("-")) {
         if (!moved || wrap(id).isConnected) __host("resource", id);
@@ -287,18 +294,51 @@
         continue;
       }
       moved = true;
-      const didUpgrade = _int.__upgrade(e);
-      if (!didUpgrade && typeof e.connectedCallback === "function") _int.__guard(e.connectedCallback, e, []);
+      const def = e[DEF];
+      if (!def) upgrade(e);
+      else if (def.connected) _int.__guard(def.connected, e, []);
     }
   }
   function disconnected(node) {
-    if (!node || node[NT] !== 1 || !g.customElements || !_int.__hasCustom()) return;
+    if (!node || node[NT] !== 1 || !registry.size) return;
     const els = rawD("customs", node[ID]);
     for (let i = 0; i < els.length; i += 3) {
-      const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]);
-      if (typeof e.disconnectedCallback === "function") _int.__guard(e.disconnectedCallback, e, []);
+      const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]), def = e[DEF];
+      if (def && def.disconnected) _int.__guard(def.disconnected, e, []);
     }
   }
+  // The registry of custom elements. DEF of an element is its definition once
+  // it has been constructed.
+  const DEF = Symbol("definition");
+  const registry = new Map(), definitions = new Map(); // by name, by class
+  // upgrade constructs el if its name is defined, and calls the callbacks for
+  // what it has already.
+  function upgrade(el) {
+    const def = registry.get(el[LN]);
+    if (!def || el[DEF] || el[NS] !== "") return false;
+    if (otherDocuments && el.ownerDocument !== g.document) return false;
+    def.stack.push(el);
+    Object.setPrototypeOf(el, def.C.prototype);
+    el[DEF] = def;
+    try { Reflect.construct(def.C, []); } catch (e) { _int.__reportError(e); } finally { def.stack.pop(); }
+    if (def.attribute && def.observed.size) {
+      const a = rawD("attrs", el[ID]);
+      for (let i = 0; i < a.length; i += 2) if (def.observed.has(a[i])) _int.__guard(def.attribute, el, [a[i], null, a[i + 1], null]);
+    }
+    if (def.connected && rawD("connected", el[ID])) _int.__guard(def.connected, el, []);
+    return true;
+  }
+  // upgradeCopy upgrades what is in a new copy of a node.
+  function upgradeCopy(node) {
+    if (!registry.size || node[NT] !== 1 && node[NT] !== 11) return;
+    if (otherDocuments && node.ownerDocument !== g.document) return;
+    const els = rawD("customs", node[ID]);
+    for (let i = 0; i < els.length; i += 3) upgrade(wrapKnown(els[i], 1, els[i + 1], els[i + 2]));
+  }
+  // Until a script gets at another document, or at what is in a template,
+  // every node belongs to g.document.
+  let otherDocuments = false;
+  const otherDocument = (id) => { otherDocuments = true; return wrap(id); };
   define(_int, "__markStarted", (id) => started.add(wrap(id)));
   define(_int, "__loaded", (id, ok) => {
     const e = wrap(id);
@@ -321,17 +361,21 @@
       return names[t];
     }
     get baseURI() { checkNode(this); return document.baseURI; }
-    get ownerDocument() { checkNode(this); return this[NT] === 9 ? null : g.document; }
-    get parentNode() { return wrap(rawD("parent", checkNode(this))); }
+    get ownerDocument() {
+      const id = checkNode(this);
+      if (this[NT] === 9) return null;
+      return otherDocuments ? wrap(rawD("owner", id)) : g.document;
+    }
+    get parentNode() { return wrap(rawD("parentNode", checkNode(this))); }
     get parentElement() { const p = this.parentNode; return p && p.nodeType === 1 ? p : null; }
     get childNodes() { return nodeList(rawD("children", checkNode(this))); }
-    get firstChild() { return wrap(rawD("first", checkNode(this))); }
-    get lastChild() { return wrap(rawD("last", checkNode(this))); }
-    get nextSibling() { return wrap(rawD("next", checkNode(this))); }
-    get previousSibling() { return wrap(rawD("prev", checkNode(this))); }
+    get firstChild() { return wrap(rawD("firstChild", checkNode(this))); }
+    get lastChild() { return wrap(rawD("lastChild", checkNode(this))); }
+    get nextSibling() { return wrap(rawD("nextSibling", checkNode(this))); }
+    get previousSibling() { return wrap(rawD("prevSibling", checkNode(this))); }
     hasChildNodes() { return rawD("count", checkNode(this)) > 0; }
-    get isConnected() { return rawD("connected", checkNode(this)); }
-    getRootNode() { checkNode(this); let n = this; for (let p = n.parentNode; p; p = p.parentNode) n = p; return n; }
+    get isConnected() { return rawD("isConnected", checkNode(this)); }
+    getRootNode(opt) { checkNode(this); let n = this; for (let p = n.parentNode || opt && opt.composed && n._host; p; p = n.parentNode || opt && opt.composed && n._host) n = p; return n; }
     get nodeValue() { const id = checkNode(this); const t = this[NT]; return t === 3 || t === 8 ? rawD("data", id) : null; }
     set nodeValue(v) { checkNode(this); const t = this[NT]; if (t === 3 || t === 8) this.data = v; }
     get textContent() {
@@ -349,9 +393,12 @@
       const t = this.nodeType;
       if (t === 3 || t === 8) { this.data = v; return; }
       if (t === 9 || t === 10) return;
-      const removed = watched(this, "childList") ? Array.from(this.childNodes) : null;
+      const who = watched(this, "childList");
+      const removed = who && Array.from(this.childNodes);
+      const gone = registry.size && rawD("connected", this[ID]) ? rawD("customs", this[ID]) : null;
       D("setText", this[ID], v == null ? "" : String(v));
-      if (removed) {
+      if (gone) left(this, gone);
+      if (who) {
         const added = Array.from(this.childNodes);
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
@@ -359,52 +406,64 @@
     appendChild(c) { return this.insertBefore(c, null); }
     insertBefore(c, ref) {
       need(c, "insertBefore");
-      const frag = c.nodeType === 11;
-      const fragKids = frag ? Array.from(c.childNodes) : null;
-      const added = watched(this, "childList") ? (frag ? fragKids : [c]) : null;
-      const wasConnected = !frag && c.nodeType === 1 && c.isConnected;
-      let oldParent = !frag && observing ? c.parentNode : null;
-      if (oldParent && !watched(oldParent, "childList")) oldParent = null;
-      const oldPrev = oldParent ? c.previousSibling : null;
-      const oldNext = oldParent ? c.nextSibling : null;
-      const prevSib = added ? (ref ? ref.previousSibling : this.lastChild) : null;
-      if (oldParent) record("childList", oldParent, { removedNodes: [c], previousSibling: oldPrev, nextSibling: oldNext });
-      call("insert", this[ID], c[ID], idOf(ref));
-      if (wasConnected) disconnected(c);
-      if (added && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
-      if (this.isConnected) {
-        if (frag) for (const n of fragKids) connected(n); else connected(c);
-        if (this.localName === "script" && !started.has(this)) connected(this);
+      let who = null, added, prevSib, oldWho = null, oldParent, oldPrev, oldNext;
+      if (observing) {
+        const frag = c[NT] === 11;
+        who = watched(this, "childList");
+        if (who) {
+          added = frag ? Array.from(c.childNodes) : [c];
+          prevSib = ref ? ref.previousSibling : this.lastChild;
+          if (prevSib === c) prevSib = c.previousSibling;
+        }
+        oldParent = frag ? null : c.parentNode;
+        oldWho = oldParent && watched(oldParent, "childList");
+        if (oldWho) { oldPrev = c.previousSibling; oldNext = c.nextSibling; }
+      }
+      const res = call("insert", this[ID], c[ID], idOf(ref), registry.size > 0);
+      const flags = typeof res === "number" ? res : res[0];
+      if (flags & 1) disconnected(c);
+      if (oldWho) record("childList", oldParent, { removedNodes: [c], previousSibling: oldPrev, nextSibling: oldNext });
+      if (who && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
+      if (flags & 2) {
+        if (res !== flags) arrived(res, 1);
+        if (this[LN] === "script" && !started.has(this)) connected(this);
       }
       return c;
     }
     removeChild(c) {
       need(c, "removeChild");
       if (rawD("parent", c[ID]) !== this[ID]) throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError");
-      const wasConnected = c.nodeType === 1 && c.isConnected;
-      const seen = watched(this, "childList"), next = seen ? c.nextSibling : null, prev = seen ? c.previousSibling : null;
+      const wasConnected = c[NT] === 1 && registry.size > 0 && rawD("connected", c[ID]);
+      const who = watched(this, "childList");
+      const next = who && c.nextSibling, prev = who && c.previousSibling;
       D("remove", c[ID]);
       if (wasConnected) disconnected(c);
-      if (seen) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
+      if (who) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
       return c;
     }
     replaceChild(n, old) {
       need(n, "replaceChild"); need(old, "replaceChild");
       const frag = n.nodeType === 11;
       const fragKids = frag ? Array.from(n.childNodes) : null;
-      const added = watched(this, "childList") ? (frag ? fragKids : [n]) : null;
-      const prevSib = added ? old.previousSibling : null;
-      const nextSib = added ? old.nextSibling : null;
-      const oldWasConnected = old.nodeType === 1 && old.isConnected;
+      const who = watched(this, "childList");
+      const oldParent = !frag && observing && n !== old ? n.parentNode : null;
+      const oldWho = oldParent && watched(oldParent, "childList");
+      const oldPrev = oldWho && n.previousSibling, oldNext = oldWho && n.nextSibling;
+      const prevSib = who && old.previousSibling;
+      const nextSib = who && old.nextSibling;
+      const oldWasConnected = old[NT] === 1 && rawD("connected", old[ID]);
+      const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("connected", n[ID]);
       call("replace", this[ID], n[ID], old[ID]);
+      if (wasConnected) disconnected(n);
       if (oldWasConnected) disconnected(old);
-      if (added) record("childList", this, { addedNodes: added, removedNodes: [old], previousSibling: prevSib, nextSibling: nextSib });
-      if (this.isConnected) {
+      if (oldWho) record("childList", oldParent, { removedNodes: [n], previousSibling: oldPrev, nextSibling: oldNext });
+      if (who) record("childList", this, { addedNodes: frag ? fragKids : [n], removedNodes: [old], previousSibling: prevSib, nextSibling: nextSib });
+      if (rawD("connected", this[ID])) {
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
       return old;
     }
-    cloneNode(deep = false) { return wrap(rawD("clone", this[ID], !!deep)); }
+    cloneNode(deep = false) { const c = wrap(rawD("clone", this[ID], !!deep)); upgradeCopy(c); return c; }
     contains(o) { return o != null && rawD("contains", this[ID], idOf(o)); }
     compareDocumentPosition(o) { return rawD("compare", this[ID], need(o, "compareDocumentPosition")); }
     isSameNode(o) { return this === o; }
@@ -490,9 +549,10 @@
   class CharacterData extends Node {
     get data() { return rawD("data", this[ID]); }
     set data(v) {
-      const seen = watched(this, "characterData"), old = seen ? this.data : null;
+      const who = watched(this, "characterData");
+      const old = who && this.data;
       D("setData", this[ID], v == null ? "" : String(v));
-      if (seen) record("characterData", this, { oldValue: old });
+      if (who) record("characterData", this, { oldValue: old });
     }
     get length() { return this.data.length; }
     substringData(o, c) { return this.data.substr(o, c); }
@@ -534,13 +594,7 @@
     get mode() { return this._mode; }
     get innerHTML() { return rawD("innerHTML", this[ID]); }
     set innerHTML(v) {
-      const removed = watched(this, "childList") ? Array.from(this.childNodes) : null;
-      D("setInnerHTML", this[ID], String(v));
-      if (removed) {
-        const added = Array.from(this.childNodes);
-        if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
-      }
-      if (this.host && this.host.isConnected) for (const c of Array.from(this.childNodes)) connected(c);
+      setHTML(this, v == null ? "" : String(v));
     }
     get activeElement() { return null; }
     get adoptedStyleSheets() { return _int.__adopted(this); }
@@ -550,11 +604,36 @@
   define(g, "CDATASection", Text);
   define(g, "ProcessingInstruction", CharacterData);
 
+  // setHTML is the innerHTML setter of elements and shadow roots.
+  function setHTML(n, html) {
+    const who = watched(n, "childList");
+    const removed = who && Array.from(n.childNodes);
+    const inPage = rawD("connected", n[ID]);
+    const gone = inPage && registry.size ? rawD("customs", n[ID]) : null;
+    call("setInnerHTML", n[ID], html);
+    if (gone) left(n, gone);
+    if (who) {
+      const added = Array.from(n.childNodes);
+      if (removed.length || added.length) record("childList", n, { removedNodes: removed, addedNodes: added });
+    }
+    if (inPage) for (const c of Array.from(n.childNodes)) connected(c);
+  }
+  // left calls disconnectedCallback for the custom elements in els, which
+  // were below n, that are not in the page any more.
+  function left(n, els) {
+    for (let i = 0; i < els.length; i += 3) {
+      const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]), def = e[DEF];
+      if (e !== n && def && def.disconnected && !rawD("connected", e[ID])) _int.__guard(def.disconnected, e, []);
+    }
+  }
+  // classWatched reports whether a script wants to know when the class
+  // attribute of e changes.
+  const classWatched = (e) => (e[DEF] && e[DEF].observed.has("class")) || watched(e, "attributes");
+
   // ---- Element --------------------------------------------------------------
   class DOMTokenList {
     constructor(el, attr) { this._el = el; this._attr = attr; }
     _get() { const v = this._el.getAttribute(this._attr); return v ? v.split(/[\t\n\f\r ]+/).filter(Boolean) : []; }
-    _plain() { const el = this._el; return this._attr === "class" && !el.attributeChangedCallback && !watched(el, "attributes"); }
     _set(list) { this._el.setAttribute(this._attr, list.join(" ")); }
     get length() { return this._get().length; }
     get value() { return this._el.getAttribute(this._attr) || ""; }
@@ -562,7 +641,7 @@
     item(i) { return this._get()[i] ?? null; }
     contains(t) { return this._get().includes(String(t)); }
     add(...ts) {
-      if (this._plain() && ts.length === 1) {
+      if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
         const t = String(ts[0]);
         if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
         if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
@@ -574,7 +653,7 @@
       this._set(l);
     }
     remove(...ts) {
-      if (this._plain() && ts.length === 1) {
+      if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
         D("classOp", this._el[ID], "remove", String(ts[0]));
         return;
       }
@@ -584,7 +663,7 @@
       t = String(t);
       if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
       if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
-      if (this._plain() && force === undefined) {
+      if (force === undefined && this._attr === "class" && !classWatched(this._el)) {
         return !!D("classOp", this._el[ID], "toggle", t);
       }
       const has = this.contains(t);
@@ -811,29 +890,27 @@
         if (!/^[^\t\n\f\r />=\x00]+$/.test(n)) throw new DOMException("'" + n + "' is not a valid attribute name.", "InvalidCharacterError");
         if (validAttrNames.size < 512) validAttrNames.add(n);
       }
-      const seen = watched(this, "attributes"), cb = this.attributeChangedCallback;
-      const old = seen || cb ? this.getAttribute(n) : null;
-      const low = n.toLowerCase();
-      const relink = this[LN] === "link" && (low === "href" || low === "rel") && this.getAttribute(n) !== String(v);
-      D("setAttr", this[ID], n, String(v));
-      if (seen) record("attributes", this, { attributeName: low, oldValue: old });
-      if (cb) { const obs = this.constructor.observedAttributes; if (obs && obs.includes(low)) _int.__guard(cb, this, [low, old, String(v)]); }
-      if (relink || this[LN] === "img" && low === "src" && String(v) !== "") __host("resource", this[ID]);
+      v = String(v);
+      const low = this[NS] === "" ? n.toLowerCase() : n, tag = this[LN], def = this[DEF];
+      const who = watched(this, "attributes");
+      const mine = def !== undefined && def.observed.has(low);
+      const old = who || mine ? rawD("getAttr", this[ID], n) : null;
+      const relink = tag === "link" && (low === "href" || low === "rel") && this.getAttribute(n) !== v;
+      D("setAttr", this[ID], n, v);
+      if (who) record("attributes", this, { attributeName: low, oldValue: old });
+      if (mine) _int.__guard(def.attribute, this, [low, old, v, null]);
+      if (relink || tag === "img" && low === "src" && v !== "") __host("resource", this[ID]);
     }
     setAttributeNS(ns, n, v) { this.setAttribute(String(n).replace(/^.*:/, ""), v); }
     removeAttribute(n) {
       n = String(n);
-      const low = n.toLowerCase();
-      const cb = this.attributeChangedCallback;
-      const seen = watched(this, "attributes"), needOld = seen || !!cb;
-      const had = needOld ? this.hasAttribute(n) : false;
-      const old = had ? this.getAttribute(n) : null;
+      const low = this[NS] === "" ? n.toLowerCase() : n, def = this[DEF];
+      const old = rawD("getAttr", checkNode(this), n);
+      if (old === null) return;
+      const who = watched(this, "attributes");
       D("removeAttr", this[ID], n);
-      if (had && seen) record("attributes", this, { attributeName: low, oldValue: old });
-      if (had && cb) {
-        const obs = this.constructor && this.constructor.observedAttributes;
-        if (obs && obs.includes(low)) _int.__guard(cb, this, [low, old, null, null]);
-      }
+      if (who) record("attributes", this, { attributeName: low, oldValue: old });
+      if (def !== undefined && def.observed.has(low)) _int.__guard(def.attribute, this, [low, old, null, null]);
     }
     removeAttributeNS(ns, n) { this.removeAttribute(n); }
     toggleAttribute(n, force) {
@@ -917,13 +994,8 @@
     }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
-      const removed = watched(this, "childList") ? Array.from(this.childNodes) : null;
-      call("setInnerHTML", checkNode(this), v == null ? "" : String(v));
-      if (removed) {
-        const added = Array.from(this.childNodes);
-        if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
-      }
-      if (this.isConnected) for (const c of Array.from(this.childNodes)) connected(c);
+      checkNode(this);
+      setHTML(this, v == null ? "" : String(v));
     }
     get outerHTML() { return rawD("outerHTML", checkNode(this)); }
     set outerHTML(v) {
@@ -970,7 +1042,7 @@
     attachShadow(init = {}) {
       const e = ex(this);
       if (e.shadow) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(rawD("attachShadow", this[ID]));
+      const s = wrap(D("attachShadow", this[ID]));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode || "open";
       e.shadow = s;
@@ -1077,12 +1149,16 @@
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
     constructor() {
-      const up = _int.__upgradingElement && _int.__upgradingElement();
-      if (up) return up;
-      const name = g.customElements && g.customElements.getName(new.target);
-      if (!name) throw new TypeError("Illegal constructor");
-      const el = wrap(rawD("create", name));
+      const def = definitions.get(new.target);
+      if (!def) throw new TypeError("Illegal constructor");
+      const up = def.stack[def.stack.length - 1];
+      if (up) { // a second super() for it makes a new element
+        def.stack[def.stack.length - 1] = null;
+        return up;
+      }
+      const el = wrapKnown(rawD("create", def.name), 1, def.name, "");
       Object.setPrototypeOf(el, new.target.prototype);
+      el[DEF] = def;
       return el;
     }
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
@@ -1233,7 +1309,7 @@
   Script.supports = (t) => t === "classic" || t === "module";
   html("HTMLNoScriptElement", ["noscript"]);
   html("HTMLTemplateElement", ["template"]);
-  Object.defineProperty(g.HTMLTemplateElement.prototype, "content", { get() { return wrap(rawD("content", this[ID])); } });
+  Object.defineProperty(g.HTMLTemplateElement.prototype, "content", { get() { otherDocuments = true; return wrap(rawD("content", checkNode(this))); } });
   html("HTMLSlotElement", ["slot"], [["name"]]);
   g.HTMLSlotElement.prototype.assignedNodes = () => [];
   g.HTMLSlotElement.prototype.assignedElements = () => [];
@@ -1799,57 +1875,53 @@
     foreignObject: g.SVGForeignObjectElement, symbol: g.SVGSymbolElement, tspan: g.SVGTSpanElement };
   define(g, "MathMLElement", class MathMLElement extends Element {});
 
-  // custom elements: define() upgrades existing and future elements by
-  // switching their prototype and running the constructor's callbacks.
-  const registry = new Map(), whenDefined = new Map();
-  define(_int, "__hasCustom", () => registry.size > 0);
-  const upgradeStack = [];
-  const upgrade = (el) => {
-    const C = registry.get(el.localName);
-    if (!C || Object.getPrototypeOf(el) === C.prototype) return false;
-    Object.setPrototypeOf(el, C.prototype);
-    upgradeStack.push(el);
-    try { Reflect.construct(C, []); } catch (e) { _int.__reportError(e); } finally { upgradeStack.pop(); }
-    const cb = el.attributeChangedCallback;
-    if (typeof cb === "function") {
-      const obs = C.observedAttributes;
-      if (obs && obs.length) {
-        for (let i = 0; i < obs.length; i++) {
-          const attr = String(obs[i]).toLowerCase();
-          if (el.hasAttribute(attr)) _int.__guard(cb, el, [attr, null, el.getAttribute(attr), null]);
-        }
-      }
-    }
-    if (el.isConnected && typeof el.connectedCallback === "function") _int.__guard(el.connectedCallback, el, []);
-    return true;
-  };
+  // custom elements: define() reads the callbacks and the attributes to watch
+  // from the class once, and upgrades the elements of the page.
+  const whenDefined = new Map();
+  let defining = false;
   define(g, "customElements", {
     define(name, C) {
-      if (registry.has(name)) throw new DOMException("the name \"" + name + "\" has already been used with this registry", "NotSupportedError");
-      registry.set(name, C);
-      for (const el of g.document.querySelectorAll(name)) upgrade(el);
+      const failed = "Failed to execute 'define' on 'CustomElementRegistry': ";
+      if (typeof C !== "function") throw new TypeError(failed + "parameter 2 is not of type 'Function'.");
+      name = String(name);
+      if (!/^[a-z][^\0\t\n\f\r \/>A-Z]*$/.test(name) || !name.includes("-")) throw new DOMException(failed + "\"" + name + "\" is not a valid custom element name", "SyntaxError");
+      if (registry.has(name)) throw new DOMException(failed + "the name \"" + name + "\" has already been used with this registry", "NotSupportedError");
+      if (definitions.has(C)) throw new DOMException(failed + "this constructor has already been used with this registry", "NotSupportedError");
+      if (defining) throw new DOMException(failed + "definition is already running", "NotSupportedError");
+      const def = { name, C, stack: [], observed: new Set(), connected: undefined, disconnected: undefined, adopted: undefined, attribute: undefined };
+      defining = true;
+      try {
+        const proto = C.prototype;
+        if (proto === null || typeof proto !== "object") throw new TypeError(failed + "constructor prototype is not an object");
+        const callback = (k) => {
+          const f = proto[k];
+          if (f !== undefined && typeof f !== "function") throw new TypeError(failed + "\"" + k + "\" is not a function");
+          return f;
+        };
+        def.connected = callback("connectedCallback");
+        def.disconnected = callback("disconnectedCallback");
+        def.adopted = callback("adoptedCallback");
+        def.attribute = callback("attributeChangedCallback");
+        if (def.attribute) { const l = C.observedAttributes; if (l !== undefined) for (const a of l) def.observed.add(String(a)); }
+      } finally { defining = false; }
+      registry.set(name, def);
+      definitions.set(C, def);
+      for (const id of rawD("named", name)) upgrade(wrap(id));
       const w = whenDefined.get(name);
-      if (w) w.resolve(C);
+      if (w) { whenDefined.delete(name); w.resolve(C); }
     },
-    get(name) { return registry.get(name); },
-    getName(C) { for (const [n, c] of registry) if (c === C) return n; return null; },
+    get(name) { const d = registry.get(name); return d && d.C; },
+    getName(C) { const d = definitions.get(C); return d ? d.name : null; },
     whenDefined(name) {
-      if (registry.has(name)) return Promise.resolve(registry.get(name));
+      if (registry.has(name)) return Promise.resolve(registry.get(name).C);
       let w = whenDefined.get(name);
       if (!w) { let resolve; const p = new Promise((r) => { resolve = r; }); w = { p, resolve }; whenDefined.set(name, w); }
       return w.p;
     },
-    upgrade(root) {
-      if (root && root.nodeType === 1) upgrade(root);
-      if (root && typeof root.querySelectorAll === "function") {
-        for (const el of root.querySelectorAll("*")) upgrade(el);
-      }
-    },
+    upgrade(root) { need(root, "upgrade"); upgradeCopy(root); },
   });
   // `new MyElement()` for a defined custom element makes the element itself.
   const HTMLElementBase = HTMLElement;
-  define(_int, "__upgradingElement", () => (upgradeStack.length ? upgradeStack[upgradeStack.length - 1] : null));
-  define(_int, "__upgrade", (el) => (registry.size && registry.has(el.localName)) ? upgrade(el) : false);
 
   function protoFor(type, tag, ns) {
     switch (type) {
@@ -2231,25 +2303,26 @@
         low = tag.toLowerCase();
         if (validTagNames.size < 256) validTagNames.set(tag, low);
       }
-      const el = wrapKnown(rawD("create", low), 1, low, "");
+      const other = this !== g.document;
+      const el = wrapKnown(other ? rawD("create", low, this[ID]) : rawD("create", low), 1, low, "");
       if (low === "script") forceAsync.add(el);
       if (opts) {
         const is = typeof opts === "string" ? opts : opts.is;
         if (is) el.setAttribute("is", is);
       }
-      if (_int.__hasCustom && _int.__hasCustom()) _int.__upgrade(el);
+      if (!other && registry.has(low)) upgrade(el);
       return el;
     }
     createElementNS(ns, qname, opts) {
       const local = String(qname).replace(/^.*:/, "");
       if (ns === HTML_NS || ns === null || ns === "") return this.createElement(local, opts);
-      return wrap(rawD("createNS", String(ns), local));
+      return wrap(rawD("createNS", String(ns), local, this[ID]));
     }
-    createTextNode(s) { return wrapKnown(rawD("createText", String(s)), 3, "", ""); }
-    createComment(s) { return wrapKnown(rawD("createComment", String(s)), 8, "", ""); }
+    createTextNode(s) { return wrapKnown(rawD("createText", String(s), this[ID]), 3, "", ""); }
+    createComment(s) { return wrapKnown(rawD("createComment", String(s), this[ID]), 8, "", ""); }
     createCDATASection(s) { return this.createTextNode(s); }
     createProcessingInstruction(t, s) { return this.createComment("?" + t + " " + s + "?"); }
-    createDocumentFragment() { return wrapKnown(rawD("createFragment"), 11, "", ""); }
+    createDocumentFragment() { return wrapKnown(rawD("createFragment", this[ID]), 11, "", ""); }
     createAttribute(n) { return new Attr(null, String(n).toLowerCase(), ""); }
     createEvent(type) {
       const map = { event: Event, events: Event, htmlevents: Event, customevent: CustomEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
@@ -2271,15 +2344,11 @@
     }
     getElementsByName(n) { return this.querySelectorAll("[name=\"" + String(n).replace(/"/g, "\\\"") + "\"]"); }
     importNode(n, deep) {
-      const clone = n.cloneNode(deep);
-      if (_int.__hasCustom && _int.__hasCustom() && clone) {
-        if (clone.nodeType === 1 && clone.localName.includes("-")) _int.__upgrade(clone);
-        if ((clone.nodeType === 1 || clone.nodeType === 11) && typeof clone.querySelectorAll === "function") {
-          for (const el of clone.querySelectorAll("*")) {
-            if (el.localName.includes("-")) _int.__upgrade(el);
-          }
-        }
-      }
+      need(n, "importNode");
+      if (n[NT] === 9) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.", "NotSupportedError");
+      const clone = wrap(rawD("clone", n[ID], !!deep));
+      if (otherDocuments) rawD("adopt", clone[ID], this[ID]);
+      upgradeCopy(clone);
       return clone;
     }
     get all() {
@@ -2300,7 +2369,7 @@
       }
       return e.all;
     }
-    adoptNode(n) { if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID]); return n; }
+    adoptNode(n) { need(n, "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
     get defaultView() { return this === g.document ? g : null; }
     get activeElement() { return focused && focused.isConnected ? focused : this.body; }
     hasFocus() { return true; }
@@ -2345,8 +2414,8 @@
     get timeline() { return { currentTime: __now() }; }
     get implementation() {
       return {
-        createHTMLDocument: (title) => { const d = wrap(call("parseDocument", "<!DOCTYPE html><html><head><title></title></head><body></body></html>")); if (title !== undefined) d.title = title; return d; },
-        createDocument: () => wrap(call("parseDocument", "")),
+        createHTMLDocument: (title) => { const d = otherDocument(call("parseDocument", "<!DOCTYPE html><html><head><title></title></head><body></body></html>")); if (title !== undefined) d.title = title; return d; },
+        createDocument: () => otherDocument(call("parseDocument", "")),
         createDocumentType: (name) => ({ nodeType: 10, name, publicId: "", systemId: "" }),
         hasFeature: () => true,
       };
@@ -2431,7 +2500,7 @@
   define(g, "DocumentFragment", DocumentFragment);
 
   define(g, "DOMParser", class DOMParser {
-    parseFromString(s, type) { return wrap(call("parseDocument", String(s))); }
+    parseFromString(s, type) { return otherDocument(call("parseDocument", String(s))); }
   });
   define(g, "XMLSerializer", class XMLSerializer {
     serializeToString(n) { return n.nodeType === 1 ? n.outerHTML : n.nodeType === 9 ? n.documentElement.outerHTML : n.nodeType === 3 ? n.data : ""; }
