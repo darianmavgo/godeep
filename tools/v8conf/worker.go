@@ -179,7 +179,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	iso := v8.NewIsolate(v8.DefaultTierConfig())
+	iso := v8.NewIsolate(tiers())
 	read := func(name string) (string, error) {
 		b, err := os.ReadFile(name)
 		if err != nil {

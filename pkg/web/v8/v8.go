@@ -18,6 +18,7 @@ import (
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/collate"
 	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/native"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -127,6 +128,7 @@ type Isolate struct {
 	metas        map[*ignition.Source]*value.Object
 	Console      []string
 	OSRCount     int
+	native       *native.Engine
 }
 
 const (

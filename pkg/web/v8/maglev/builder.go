@@ -52,6 +52,7 @@ type inEdge struct {
 }
 
 type builder struct {
+	live     *liveness
 	ba       *ignition.BytecodeArray
 	fb       *value.FeedbackVector
 	g        *Graph
@@ -110,10 +111,21 @@ func throws(op Op) bool {
 func (b *builder) snapshotDeopt(bcPC int, reason string) *DeoptInfo {
 	regs := make([]int, len(b.regState))
 	copy(regs, b.regState)
+	acc := b.accNode
+	if b.live != nil {
+		for r := range regs {
+			if !b.live.has(bcPC, r) {
+				regs[r] = -1
+			}
+		}
+		if !b.live.has(bcPC, len(regs)) {
+			acc = -1
+		}
+	}
 	return &DeoptInfo{
 		BytecodePC: bcPC,
 		Reason:     reason,
-		AccNode:    b.accNode,
+		AccNode:    acc,
 		RegNodes:   regs,
 	}
 }
@@ -176,6 +188,7 @@ func (b *builder) build() error {
 	code := b.ba.Code
 	n := len(code)
 
+	b.live = findLive(b.ba)
 	leaders := map[int]bool{0: true}
 	loopHeaders := map[int]bool{}
 	for pc, ins := range code {
@@ -240,6 +253,11 @@ func (b *builder) build() error {
 			acc:  b.accNode,
 			try:  b.try,
 		})
+		// A loop may be compiled for numbers that are checked before it.
+		to := b.g.Blocks[toBlk]
+		if l := b.curBlk.Nodes; to.IsLoopHeader && (b.fb == nil || !b.fb.NoLoopGuards) && len(l) > 0 && l[len(l)-1].Op == OpJump {
+			l[len(l)-1].Deopt = b.snapshotDeopt(to.BytecodeStart, ignition.LoopGuard)
+		}
 	}
 
 	b.curBlk = b.g.Blocks[0]
