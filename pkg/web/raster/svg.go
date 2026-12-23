@@ -530,7 +530,13 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			ry := parseSVGLen(sh.attrs["y"])
 			rw := parseSVGLen(sh.attrs["width"])
 			rh := parseSVGLen(sh.attrs["height"])
-			rad := parseSVGLen(sh.attrs["rx"]) * effSX
+			radX, radY := parseSVGLen(sh.attrs["rx"]), parseSVGLen(sh.attrs["ry"])
+			if sh.attrs["rx"] == "" {
+				radX = radY
+			} else if sh.attrs["ry"] == "" {
+				radY = radX
+			}
+			radX, radY = radX*effSX, radY*effSY
 			x0, y0 := stx(rx), sty(ry)
 			x1, y1 := stx(rx+rw), sty(ry+rh)
 			if x1 < x0 {
@@ -541,15 +547,10 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			}
 			pw, ph := x1-x0, y1-y0
 			if hasFill {
-				if rad > 0.5 {
-					FillRoundedRect(img, x0, y0, pw, ph, Round(rad), fillCol)
-				} else {
-					FillRect(img, x0, y0, pw, ph, fillCol)
-				}
+				fillPolygons(img, [][][2]float64{roundedRect(x0, y0, pw, ph, radX, radY)}, fillCol)
 			}
 			if hasStroke && pw > 0 && ph > 0 {
-				pts := [][2]float64{{x0, y0}, {x0 + pw, y0}, {x0 + pw, y0 + ph}, {x0, y0 + ph}}
-				strokePolyline(img, pts, true, sw, strokeCol)
+				strokePolyline(img, roundedRect(x0, y0, pw, ph, radX, radY), true, sw, strokeCol)
 			}
 		case "circle":
 			cx := stx(parseSVGLen(sh.attrs["cx"]))
@@ -865,12 +866,35 @@ func blendPixel(dst *image.NRGBA, x, y int, c color.NRGBA) {
 		dst.Pix[off], dst.Pix[off+1], dst.Pix[off+2], dst.Pix[off+3] = c.R, c.G, c.B, 255
 		return
 	}
+	// What is there may be see-through itself, and its color then counts for less.
 	sa := uint32(c.A)
-	inv := 255 - sa
-	dst.Pix[off] = uint8((uint32(c.R)*sa + uint32(dst.Pix[off])*inv) / 255)
-	dst.Pix[off+1] = uint8((uint32(c.G)*sa + uint32(dst.Pix[off+1])*inv) / 255)
-	dst.Pix[off+2] = uint8((uint32(c.B)*sa + uint32(dst.Pix[off+2])*inv) / 255)
-	dst.Pix[off+3] = uint8(min(255, int(sa)+int(dst.Pix[off+3])*int(inv)/255))
+	under := uint32(dst.Pix[off+3]) * (255 - sa) / 255
+	all := sa + under
+	if all == 0 {
+		return
+	}
+	dst.Pix[off] = uint8((uint32(c.R)*sa + uint32(dst.Pix[off])*under + all/2) / all)
+	dst.Pix[off+1] = uint8((uint32(c.G)*sa + uint32(dst.Pix[off+1])*under + all/2) / all)
+	dst.Pix[off+2] = uint8((uint32(c.B)*sa + uint32(dst.Pix[off+2])*under + all/2) / all)
+	dst.Pix[off+3] = uint8(all)
+}
+
+// roundedRect is the outline of a rectangle whose corners are quarters of an
+// ellipse.
+func roundedRect(x, y, w, h, rx, ry float64) [][2]float64 {
+	rx, ry = min(rx, w/2), min(ry, h/2)
+	if rx <= 0 || ry <= 0 {
+		return [][2]float64{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}
+	}
+	steps := min(max(int(math.Ceil(2*math.Sqrt(max(rx, ry)))), 4), 64)
+	var out [][2]float64
+	for corner, c := range [4][2]float64{{x + w - rx, y + h - ry}, {x + rx, y + h - ry}, {x + rx, y + ry}, {x + w - rx, y + ry}} {
+		for i := range steps + 1 {
+			sin, cos := math.Sincos(math.Pi / 2 * (float64(corner) + float64(i)/float64(steps)))
+			out = append(out, [2]float64{c[0] + rx*cos, c[1] + ry*sin})
+		}
+	}
+	return out
 }
 
 // svgSubRows is how many lines across a pixel row fillPolygons samples; along

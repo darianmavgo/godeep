@@ -40,6 +40,26 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.BackgroundImage, "none")
 	case "mask-image":
 		return or(st.MaskImage, "none")
+	case "fill", "stroke":
+		v := st.SVG.Get(prop)
+		if v == "currentcolor" {
+			return cssColor(st.Color)
+		}
+		if c, _, ok := ParseColor(v); ok {
+			return cssColor(c)
+		}
+		if prop == "fill" {
+			return or(v, "rgb(0, 0, 0)")
+		}
+		return or(v, "none")
+	case "stroke-width":
+		w := or(st.SVG.Get(prop), "1px")
+		if _, err := strconv.ParseFloat(w, 64); err == nil {
+			w += "px"
+		}
+		return w
+	case "fill-opacity", "stroke-opacity":
+		return or(st.SVG.Get(prop), "1")
 	case "color-scheme":
 		return or(st.ColorScheme, "normal")
 	case "opacity":

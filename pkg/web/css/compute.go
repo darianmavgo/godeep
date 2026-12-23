@@ -137,6 +137,7 @@ type Style struct {
 
 	Content     string
 	HasContent  bool
+	SVG         *SVGStyle // nil when nothing is set
 	Before      *Style
 	After       *Style
 	Placeholder *Style // ::placeholder, when a rule sets it: only its color is used
@@ -293,6 +294,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		FlexBasis:      Length{Unit: UnitAuto},
 		Visibility:     parent.Visibility,
 		PointerEvents:  parent.PointerEvents,
+		SVG:            parent.SVG,
 		JustifyContent: "normal",
 		JustifyItems:   "stretch",
 		JustifySelf:    "auto",
@@ -408,6 +410,13 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 					for _, p := range []string{"padding-top", "padding-right", "padding-bottom", "padding-left"} {
 						consider(&Decl{Prop: p, Value: cp}, OriginAuthor, [3]int{0, 0, 0}, -2)
 					}
+				}
+			}
+		}
+		if svgElement(n) {
+			for _, a := range svgAttrs {
+				if v := strings.TrimSpace(n.Get(a)); v != "" {
+					consider(&Decl{Prop: a, Value: v}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 			}
 		}
@@ -835,6 +844,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			case "visible", "hidden", "collapse":
 				st.Visibility = v
 			}
+		}
+	}
+	for id := propFill; id <= propStrokeOpacity; id++ {
+		if has(id) {
+			st.setSVG(id, strVal(id))
 		}
 	}
 	if has(propPointerEvents) {

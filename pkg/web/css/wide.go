@@ -36,6 +36,7 @@ var initials = map[propID]string{
 	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "left",
 	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal",
 	propVisibility: "visible", propPointerEvents: "auto",
+	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
 }
 
 var initialDecls = func() map[propID]*declParsed {

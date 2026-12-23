@@ -9,9 +9,11 @@ import (
 	"hash/maphash"
 	"image"
 	"image/color"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -620,10 +622,19 @@ func svgHasDrawableShapes(n *dom.Node) bool {
 	return false
 }
 
-func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node) string {
+// serializeSVGWithUses writes n as a document of its own, with what the page's
+// styles make of its shapes.
+func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style) string {
 	var b strings.Builder
-	var write func(*dom.Node, int)
-	write = func(cur *dom.Node, depth int) {
+	attr := func(name, value string) {
+		b.WriteByte(' ')
+		b.WriteString(name)
+		b.WriteString(`="`)
+		b.WriteString(strings.ReplaceAll(value, `"`, "&quot;"))
+		b.WriteByte('"')
+	}
+	var write func(cur *dom.Node, depth int, used bool)
+	write = func(cur *dom.Node, depth int, used bool) {
 		if cur == nil || depth > 8 {
 			return
 		}
@@ -632,6 +643,10 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node) string {
 			b.WriteString(cur.Text)
 			return
 		case dom.TypeElement:
+			st := styles[cur]
+			if cur != n && st != nil && st.Display == "none" && cur.Tag != "defs" && cur.Tag != "symbol" && !used {
+				return
+			}
 			if cur.Tag == "use" {
 				href := cur.Get("href")
 				if href == "" {
@@ -641,10 +656,10 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node) string {
 					if target := defs[href[1:]]; target != nil {
 						if target.Tag == "symbol" {
 							for _, ch := range target.Children {
-								write(ch, depth+1)
+								write(ch, depth+1, true)
 							}
 						} else {
-							write(target, depth+1)
+							write(target, depth+1, true)
 						}
 					}
 				}
@@ -689,23 +704,40 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node) string {
 					b.WriteByte('"')
 				}
 			}
-			for k, v := range cur.Attr {
-				b.WriteByte(' ')
-				b.WriteString(k)
-				b.WriteString(`="`)
-				b.WriteString(strings.ReplaceAll(v, `"`, "&quot;"))
-				b.WriteByte('"')
+
+			for _, k := range slices.Sorted(maps.Keys(cur.Attr)) {
+				if st == nil || !css.SVGAttr(k) || st.SVG.Get(k) == "" { // nothing is styled in what isn't shown
+					attr(k, cur.Attr[k])
+				}
+			}
+			if st != nil {
+				var above *css.SVGStyle
+				if p := styles[cur.Parent]; p != nil && cur != n {
+					above = p.SVG
+				}
+				st.SVG.Each(func(name, v string) {
+					if cur != n && v == above.Get(name) && cur.Get(name) == "" {
+						return // it inherits it, in a <use> maybe from elsewhere
+					}
+					if root := styles[n]; v == "currentcolor" && !used && root != nil && st.Color != root.Color {
+						v = fmt.Sprintf("rgba(%d,%d,%d,%g)", st.Color.R, st.Color.G, st.Color.B, float64(st.Color.A)/255)
+					}
+					attr(name, v)
+				})
+				if cur != n && st.Opacity != 1 && cur.Get("opacity") == "" {
+					attr("opacity", strconv.FormatFloat(st.Opacity, 'g', -1, 64))
+				}
 			}
 			b.WriteByte('>')
 			for _, ch := range cur.Children {
-				write(ch, depth+1)
+				write(ch, depth+1, used)
 			}
 			b.WriteString("</")
 			b.WriteString(cur.Tag)
 			b.WriteByte('>')
 		}
 	}
-	write(n, 0)
+	write(n, 0, false)
 	return b.String()
 }
 
@@ -718,16 +750,27 @@ type svgState struct {
 
 var svgSeed = maphash.MakeSeed()
 
-// hashSVG hashes an svg's markup without building it, and reports whether it
+// hashSVG hashes an svg's markup and the styles of it without building it, and reports whether it
 // has a <use>, whose target is elsewhere.
-func hashSVG(n *dom.Node) (hash uint64, uses bool) {
+func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style) (hash uint64, uses bool) {
 	hash = maphash.String(svgSeed, n.Tag) + maphash.String(svgSeed, n.Text)*3
 	for k, v := range n.Attr {
 		hash += maphash.String(svgSeed, k)*31 ^ maphash.String(svgSeed, v)
 	}
+	if st := styles[n]; st != nil {
+		st.SVG.Each(func(name, v string) {
+			hash += maphash.String(svgSeed, name)*37 ^ maphash.String(svgSeed, v)
+		})
+		c := st.Color
+		hash = hash*31 + uint64(c.R)<<24 + uint64(c.G)<<16 + uint64(c.B)<<8 + uint64(c.A)
+		hash = hash*31 + math.Float64bits(st.Opacity)
+		if st.Display == "none" {
+			hash++
+		}
+	}
 	uses = n.Tag == "use"
 	for _, c := range n.Children {
-		h, u := hashSVG(c)
+		h, u := hashSVG(c, styles)
 		hash = hash*1099511628211 + h
 		uses = uses || u
 	}
@@ -796,7 +839,7 @@ func (p *Page) syncInlineSVGs() {
 					}
 				}
 			}
-			hash, uses := hashSVG(n)
+			hash, uses := hashSVG(n, p.Styles)
 			seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH}
 			if p.svgCache[n] == seen && !uses {
 				return
@@ -805,7 +848,7 @@ func (p *Page) syncInlineSVGs() {
 				defs = map[string]*dom.Node{}
 				collectDefs(p.Doc)
 			}
-			markup := serializeSVGWithUses(n, defs)
+			markup := serializeSVGWithUses(n, defs, p.Styles)
 			if uses {
 				seen.hash = maphash.String(svgSeed, markup)
 				if p.svgCache[n] == seen {
