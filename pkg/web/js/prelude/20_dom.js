@@ -1056,6 +1056,7 @@
   _int.__defineHandlers(HTMLElement.prototype, _int.__handlerNames);
   define(g, "HTMLElement", HTMLElement);
   define(_int, "__focused", () => focused);
+  define(_int, "__focusedID", () => (focused && focused.isConnected ? idOf(focused) : 0));
   define(_int, "__setFocused", (el) => { focused = el; });
 
   // reflect: string, bool, int, url (resolved against the document) attributes.

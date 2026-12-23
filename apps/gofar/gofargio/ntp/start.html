@@ -87,8 +87,9 @@
   var $ = function (id) { return document.getElementById(id); };
   function dialog(title, name, url) {
     $('heading').textContent = title;
-    $('name').setAttribute('value', name); $('url').setAttribute('value', url); $('old').setAttribute('value', url);
+    $('name').value = name; $('url').value = url; $('old').value = url;
     $('scrim').style.display = 'block';
+    $('name').focus();
   }
   if ($('add')) $('add').addEventListener('click', function () { dialog('Add shortcut', '', ''); });
   $('cancel').addEventListener('click', function () { $('scrim').style.display = 'none'; });

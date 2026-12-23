@@ -105,11 +105,13 @@ type webState struct {
 
 	// Text entry: the focus ring and caret overlay, and the key.Event
 	// fallback for platforms that send no key.EditEvent.
-	caretAt    time.Time // last keystroke or focus change: the caret shows solid
-	editSeen   bool      // an EditEvent arrived: printable key.Events are not typed
-	pendingKey string    // a printable key.Event's text, waiting a frame for its EditEvent
-	pendingFrm uint64    // the frame pendingKey arrived in
-	frameN     uint64    // webView frames
+	caretAt     time.Time // last keystroke or focus change: the caret shows solid
+	scriptFocus *dom.Node // what syncWebFocus last saw focused by the page's scripts
+	used        bool      // the user has clicked or typed in this page
+	editSeen    bool      // an EditEvent arrived: printable key.Events are not typed
+	pendingKey  string    // a printable key.Event's text, waiting a frame for its EditEvent
+	pendingFrm  uint64    // the frame pendingKey arrived in
+	frameN      uint64    // webView frames
 
 	// Fast resize: blit the cached slice while the size keeps changing.
 	lastSize       image.Point
@@ -130,6 +132,7 @@ func (ws *webState) reset() {
 	ws.scrollTarget = 0
 	ws.scrollAnimating = false
 	ws.scrollLastFrame = time.Time{}
+	ws.scriptFocus, ws.used = nil, false
 	ws.focused = nil
 	ws.previewImg = nil
 	ws.previewOp = paint.ImageOp{}
@@ -789,6 +792,7 @@ func (w *Tab) webView(gtx layout.Context) {
 		if dirty {
 			ws.dirtyLayout = true
 			ws.dirtyPaint = true
+			w.syncWebFocus()
 		}
 		if wantsFrame {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
@@ -1102,8 +1106,40 @@ func (w *Tab) drainPageSignals() {
 	}
 	if next := strings.TrimSpace(ws.page.PendingNav); next != "" {
 		ws.page.PendingNav = ""
+		// A page that goes on by itself, before the user has done anything in
+		// it, takes its place in the history: Back would only be sent on again.
+		if ws.page.PendingNavReplace || !ws.used {
+			w.navigateReplace(normalizeWebNav(ws.page, next))
+			return
+		}
 		w.navigate(normalizeWebNav(ws.page, next), true)
 	}
+}
+
+// navigateReplace loads target in place of the page shown now.
+func (w *Tab) navigateReplace(target string) {
+	if w.at >= 0 && w.at < len(w.history) {
+		w.history[w.at] = target
+		w.navigate(target, false)
+		return
+	}
+	w.navigate(target, true)
+}
+
+// syncWebFocus gives the keyboard to the text field a script has focused.
+func (w *Tab) syncWebFocus() {
+	ws := &w.web
+	n := ws.page.FocusedByScript()
+	if n == ws.scriptFocus {
+		return
+	}
+	ws.scriptFocus = n
+	if n == nil || n == ws.focused || !isTextInput(n) {
+		return
+	}
+	ws.focused = n
+	ws.caretAt = time.Now()
+	ws.dirtyLayout, ws.dirtyPaint = true, true
 }
 
 func (w *Tab) handleWebEvents(gtx layout.Context, size image.Point, scale, viewCSSH float64) {
@@ -1718,6 +1754,7 @@ func (w *Tab) ClickWeb(docX, docY float64, mods key.Modifiers) string {
 		}
 	}
 	w.poke()
+	ws.used = true
 	res := ws.page.Click(docX, docY, ws.focused)
 	return w.applyWebResult(res, mods)
 }
@@ -1737,6 +1774,9 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 			ws.dirtyLayout = true
 			ws.dirtyPaint = true
 		}
+	}
+	if res.Navigate == "" && res.Post == nil {
+		w.syncWebFocus()
 	}
 	if res.Changed {
 		ws.dirtyLayout = true
@@ -1814,6 +1854,7 @@ func (w *Tab) BackspaceWebText() {
 // it: the viewport repaints this frame and the caret shows solid.
 func (w *Tab) webKeyInput(ev content.KeyInputEvent) {
 	ws := &w.web
+	ws.used = true
 	res := ws.page.KeyInput(ws.focused, ev)
 	ws.caretAt = time.Now()
 	ws.dirtyLayout = true

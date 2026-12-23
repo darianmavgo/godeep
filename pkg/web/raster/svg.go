@@ -42,6 +42,12 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 // DecodeSVGWithOptions rasterizes an SVG document using currentColor and optional
 // CSS target dimensions (targetW, targetH in px; <= 0 uses SVG width/height/viewBox).
 func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH float64) (image.Image, string, error) {
+	return decodeSVG(b, currentColor, targetW, targetH, 1)
+}
+
+// decodeSVG is DecodeSVGWithOptions with zoom device pixels to a CSS px. An
+// svg without a viewBox is zoomed too, though its CSS size doesn't scale it.
+func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float64) (image.Image, string, error) {
 	dec := xml.NewDecoder(bytes.NewReader(b))
 	dec.Strict = false
 
@@ -441,10 +447,11 @@ func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH f
 		w = w * 1024 / h
 		h = 1024
 	}
+	w, h = w*zoom, h*zoom
 	iw, ih := max(int(math.Ceil(w)), 1), max(int(math.Ceil(h)), 1)
 	img := image.NewNRGBA(image.Rect(0, 0, iw, ih))
 
-	sx, sy := 1.0, 1.0
+	sx, sy := zoom, zoom
 	offX, offY := 0.0, 0.0
 	if hasVB && vbW > 0 && vbH > 0 {
 		if strings.HasPrefix(preserveAR, "none") {
@@ -964,7 +971,13 @@ type SVG struct {
 	*image.NRGBA
 	markup []byte
 	color  color.NRGBA
-	dense  atomic.Pointer[image.NRGBA]
+	w, h   float64
+	dense  atomic.Pointer[denseSVG]
+}
+
+type denseSVG struct {
+	*image.NRGBA
+	zoom float64
 }
 
 // NewSVG is DecodeSVGWithOptions with its result kept as an SVG.
@@ -977,7 +990,7 @@ func NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (*SVG, error)
 	if !ok {
 		return nil, errors.New("svg: not drawn")
 	}
-	return &SVG{NRGBA: n, markup: markup, color: currentColor}, nil
+	return &SVG{NRGBA: n, markup: markup, color: currentColor, w: w, h: h}, nil
 }
 
 // at is the picture to draw into size device pixels.
@@ -987,13 +1000,12 @@ func (s *SVG) at(size image.Point) image.Image {
 	if k < 1.2 || size.X > 4096 || size.Y > 4096 { // the same size, but for rounding
 		return s.NRGBA
 	}
-	w, h := math.Round(float64(own.X)*k), math.Round(float64(own.Y)*k)
-	if d := s.dense.Load(); d != nil && d.Bounds().Size() == image.Pt(int(w), int(h)) {
-		return d
+	if d := s.dense.Load(); d != nil && d.zoom == k {
+		return d.NRGBA
 	}
-	img, _, err := DecodeSVGWithOptions(s.markup, s.color, w, h)
+	img, _, err := decodeSVG(s.markup, s.color, s.w, s.h, k)
 	if d, ok := img.(*image.NRGBA); err == nil && ok {
-		s.dense.Store(d)
+		s.dense.Store(&denseSVG{d, k})
 		return d
 	}
 	return s.NRGBA
