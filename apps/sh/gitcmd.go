@@ -48,10 +48,10 @@ const gitUsage = `usage: git COMMAND [ARGS]
   commit [-a] [--allow-empty] -m MSG
   log [-n N] [--oneline]            show [REV]
   branch [-d] [NAME [START]]        checkout [-b NAME] REV | -- PATH...
-  switch [-c] NAME                  merge BRANCH (fast-forward)
+  switch [-c] NAME                  merge BRANCH | --abort
   tag [-d] [-a -m MSG] [NAME [REV]] reset [--soft|--mixed|--hard] [REV]
   remote [-v | add NAME URL | remove NAME | get-url NAME | set-url NAME URL]
-  fetch [REMOTE]                    pull [REMOTE]
+  fetch [REMOTE]                    pull [REMOTE [BRANCH]]
   push [-f] [--tags] [REMOTE [REFSPEC...]]
   ls-remote [REMOTE|URL]            rev-parse [--short|--abbrev-ref|--show-toplevel] [REV]
   config [--global] [-l | KEY [VALUE]]
@@ -195,6 +195,11 @@ func gitCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 			}
 			return nil
 		}
+		if unmerged, err := gitUnmerged(r); err != nil {
+			return err
+		} else if len(unmerged) > 0 && !short {
+			fmt.Fprintf(out, "Conflicts to resolve:\n  %s\n", strings.Join(unmerged, "\n  "))
+		}
 		fmt.Fprint(out, st.String())
 		return nil
 
@@ -227,6 +232,9 @@ func gitCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		}
 		for _, a := range args {
 			if a == "-A" || a == "--all" || a == "." && g.prefix == "" {
+				if err := gitResolved(r, nil); err != nil {
+					return err
+				}
 				if err := wt.AddWithOptions(&git.AddOptions{All: true}); err != nil {
 					return fmt.Errorf("git add: %w", err)
 				}
@@ -234,6 +242,9 @@ func gitCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 			}
 			if strings.HasPrefix(a, "-") {
 				return fmt.Errorf("git add: unknown option %s", a)
+			}
+			if err := gitResolved(r, func(name string) bool { return inPath(name, g.path(a)) }); err != nil {
+				return err
 			}
 			if _, err := wt.Add(g.path(a)); err != nil {
 				return fmt.Errorf("git add %s: %w", a, err)
@@ -253,6 +264,9 @@ func gitCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 			if a == "-r" || a == "-f" || a == "--cached" {
 				continue
 			}
+			if err := gitResolved(r, func(name string) bool { return inPath(name, g.path(a)) }); err != nil {
+				return err
+			}
 			if _, err := wt.Remove(g.path(a)); err != nil {
 				return fmt.Errorf("git rm %s: %w", a, err)
 			}
@@ -261,6 +275,10 @@ func gitCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		return nil
 
 	case "commit":
+		merging := ""
+		if ref, err := r.Reference(gitMergeHead, false); err == nil {
+			merging = ref.Hash().String()
+		}
 		msg, all, empty, err := gitCommitArgs(args)
 		if err != nil {
 			return err
@@ -270,9 +288,18 @@ func gitCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 			return err
 		}
 		sig := gitSignature(ctx, env, r)
-		hash, err := wt.Commit(msg, &git.CommitOptions{Author: sig, Committer: sig, All: all, AllowEmptyCommits: empty})
+		opts := &git.CommitOptions{Author: sig, Committer: sig, All: all, AllowEmptyCommits: empty}
+		if err := gitCommitMerge(r, opts, merging); err != nil {
+			return err
+		}
+		hash, err := wt.Commit(msg, opts)
 		if err != nil {
 			return err
+		}
+		if merging != "" {
+			if err := r.Storer.RemoveReference(gitMergeHead); err != nil {
+				return err
+			}
 		}
 		branch := "HEAD"
 		if head, err := r.Head(); err == nil && head.Name().IsBranch() {
@@ -286,7 +313,7 @@ func gitCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		return gitCheckout(g, out, sub, args)
 
 	case "merge":
-		return gitMerge(g, out, args)
+		return gitMerge(gctx, env, g, out, args)
 
 	case "tag":
 		return gitTag(ctx, env, r, out, args)
@@ -310,9 +337,7 @@ func gitCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		if err != nil {
 			return err
 		}
-		remote := gitRemoteArg(args)
-		err = wt.PullContext(gctx, &git.PullOptions{RemoteName: remote, Auth: gitAuthFor(ctx, env, gitRemoteURL(r, remote)), Progress: out})
-		return gitUpToDate(out, err)
+		return gitPull(gctx, env, g, wt, out, args)
 
 	case "push":
 		opts := &git.PushOptions{RemoteName: "origin", Progress: out}
@@ -858,46 +883,6 @@ func gitRestorePaths(g *gitRepo, out io.Writer, paths []string) error {
 	return nil
 }
 
-func gitMerge(g *gitRepo, out io.Writer, args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: git merge BRANCH (fast-forward only)")
-	}
-	wt, err := g.worktree()
-	if err != nil {
-		return err
-	}
-	h, err := g.r.ResolveRevision(plumbing.Revision(args[0]))
-	if err != nil {
-		return err
-	}
-	head, err := g.r.Head()
-	if err != nil {
-		return err
-	}
-	if head.Hash() == *h {
-		fmt.Fprintln(out, "Already up to date.")
-		return nil
-	}
-	theirs, err := g.r.CommitObject(*h)
-	if err != nil {
-		return err
-	}
-	ours, err := g.r.CommitObject(head.Hash())
-	if err != nil {
-		return err
-	}
-	if ok, err := ours.IsAncestor(theirs); err != nil {
-		return err
-	} else if !ok {
-		return fmt.Errorf("git merge: not possible to fast-forward %s to %s (only fast-forward merges are supported)", head.Name().Short(), args[0])
-	}
-	if err := wt.Reset(&git.ResetOptions{Commit: *h, Mode: git.MergeReset}); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "Updating %s..%s\nFast-forward\n", head.Hash().String()[:7], h.String()[:7])
-	return nil
-}
-
 func gitTag(ctx context.Context, env Env, r *git.Repository, out io.Writer, args []string) error {
 	var annotate, del bool
 	var msg string
@@ -988,8 +973,18 @@ func gitReset(g *gitRepo, out io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
+	if mode != git.SoftReset {
+		if err := gitResolved(g.r, nil); err != nil {
+			return err
+		}
+	}
 	if err := wt.Reset(&git.ResetOptions{Commit: *h, Mode: mode}); err != nil {
 		return err
+	}
+	if mode != git.SoftReset { // a merge under way is given up, as git does
+		if err := g.r.Storer.RemoveReference(gitMergeHead); err != nil {
+			return err
+		}
 	}
 	if mode == git.HardReset {
 		c, err := g.r.CommitObject(*h)

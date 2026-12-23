@@ -15,20 +15,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"godeep/internal/kernelbuild"
 )
 
-// board is a bare-metal board's link addresses (board/*/mem.go).
-type board struct {
-	textStart, ramBase, tags string
-}
+// board is a bare-metal board's link addresses; the shell's build command
+// on GoDeep uses the same table (internal/kernelbuild).
+type board = kernelbuild.Board
 
-var boards = map[string]board{
-	// board/virt (Parallels): TEXT_START = RAM base (0x40000000) + 0x10000
-	"virt": {"0x40010000", "0x40000000", ""},
-	// board/applem1: RAM at DRAM base (1 TB) + 4 GB, kernel 1 MB in
-	// (entry_arm64.s IMAGE_BASE = TEXT_START - 0x1000)
-	"applem1": {"0x10100100000", "0x10100000000", "applem1"},
-}
+var boards = kernelbuild.Boards
 
 func boardOf(r *Run) board {
 	if b, ok := boards[r.V("BOARD")]; ok {
@@ -64,14 +59,9 @@ func (r *Run) imagePath(boardName string) string {
 }
 
 // godeepEnv is the environment for the GOOS=godeep toolchain. GOROOT:
-// mise (Omarchy) exports the host Go's. preemptibleloops: a preemption
-// check on every loop back-edge, so stop-the-world and the 10 ms timeslice
-// reach a busy core without an interrupt (the Mac has none yet).
+// mise (Omarchy) exports the host Go's.
 func (r *Run) godeepEnv() []string {
-	return []string{
-		"GOROOT=" + filepath.Dir(filepath.Dir(r.V("GODEEP_GO"))),
-		"GOOS=godeep", "GOARCH=arm64", "GOEXPERIMENT=simd,preemptibleloops",
-	}
+	return append([]string{"GOROOT=" + filepath.Dir(filepath.Dir(r.V("GODEEP_GO")))}, kernelbuild.Env()...)
 }
 
 // gitShortCommit reads the checked-out HEAD short SHA from .git without spawning git.
@@ -191,14 +181,20 @@ func (r *Run) tsnetOverlay() (path string, cleanup func(), err error) {
 	if err != nil {
 		return "", nil, err
 	}
+	// wazero's compiler (apps/wasm) gets its code pages from the board.
+	wazeroDir, err := modPkgDir("github.com/tetratelabs/wazero")
+	if err != nil {
+		return "", nil, err
+	}
 	overlay := struct {
 		Replace map[string]string
 	}{
 		Replace: map[string]string{
-			filepath.Join(tstunDir, "wrap_injection_errno.go"): stub,
-			filepath.Join(neterrDir, "neterror_godeep.go"):     r.Path("tools/godeep-overlay/neterror_godeep.go"),
-			filepath.Join(osfsDir, "os_posix.go"):              r.Path("tools/godeep-overlay/osfs_godeep.go"),
-			filepath.Join(gitDir, "worktree_godeep.go"):        r.Path("tools/godeep-overlay/worktree_godeep.go"),
+			filepath.Join(tstunDir, "wrap_injection_errno.go"):                      stub,
+			filepath.Join(neterrDir, "neterror_godeep.go"):                          r.Path("tools/godeep-overlay/neterror_godeep.go"),
+			filepath.Join(osfsDir, "os_posix.go"):                                   r.Path("tools/godeep-overlay/osfs_godeep.go"),
+			filepath.Join(gitDir, "worktree_godeep.go"):                             r.Path("tools/godeep-overlay/worktree_godeep.go"),
+			filepath.Join(wazeroDir, "internal", "platform", "mmap_unsupported.go"): r.Path("tools/godeep-overlay/wazero_mmap_godeep.go"),
 		},
 	}
 	if err := r.addModerncOverlay(modPkgDir, overlay.Replace); err != nil {
@@ -326,23 +322,13 @@ func init() {
 			}
 		}
 		b := boardOf(r)
-		ld := r.V("GODEEP_LDFLAGS")
-		if ld == "" {
-			ld = "-s -w -T " + b.textStart + " -R 0x1000"
-		}
-		if sha := gitShortCommit(r.root); sha != "" {
-			ld += " -X godeep/kernel.Commit=" + sha
-		}
 		// The go command and its tools run in the kernel (apps/gocmd), each
-		// run with its packages as a new process has them.
-		ld += " -fresh=" + goFresh
+		// run with its packages as a new process has them (-fresh).
+		ld := b.LinkFlags(r.V("GODEEP_LDFLAGS"), gitShortCommit(r.root))
 		if r.On("NOGC") {
 			ld += " -X main.noGC=1"
 		}
-		tags := "tamago"
-		if extra := r.V("GODEEP_TAGS"); extra != "" {
-			tags = extra + ",tamago"
-		}
+		tags := kernelbuild.BuildTags(r.V("GODEEP_TAGS"))
 		overlay, cleanup, err := r.tsnetOverlay()
 		if err != nil {
 			return err
@@ -363,7 +349,7 @@ func init() {
 			return err
 		}
 		n := r.V("BOARD")
-		return r.Go(nil, "run", "./cmd/godeep", "mkimage", "-ram", boardOf(r).ramBase, "-o", r.imagePath(n), r.kernelPath(n))
+		return r.Go(nil, "run", "./cmd/godeep", "mkimage", "-ram", boardOf(r).RAMBase, "-o", r.imagePath(n), r.kernelPath(n))
 	})
 
 	add("hosted", "bin/GOOS-GOARCH/godeep for this host", func(r *Run, _ []string) error {
@@ -613,11 +599,6 @@ func everywhere64(r *Run, _ []string) error {
 	return nil
 }
 
-// goFresh is the kernel's -fresh link flag: the go command's packages are
-// reset for each go command, and its tools' for each run of a tool
-// (cmd/internal/fresh.GoCommand in the toolchain; cmd/go/inproc).
-const goFresh = "cmd/go/invoke;cmd/compile/invoke,cmd/asm/invoke,cmd/link/invoke"
-
 // gorootZipCurrent reports whether the zip exists, has the layout of now
 // (entries relative to GOROOT, with runtime/cgo's headers) and is newer
 // than the toolchain files in it.
@@ -631,14 +612,15 @@ func gorootZipCurrent(path, goroot string) bool {
 		return false
 	}
 	defer zr.Close()
-	include, cgo := false, false
+	include, cgo, gotest := false, false, false
 	for _, f := range zr.File {
 		include = include || strings.HasPrefix(f.Name, "pkg/include/")
 		cgo = cgo || f.Name == "src/runtime/cgo/abi_arm64.h"
+		gotest = gotest || f.Name == "src/testing/internal/testdeps/deps.go" // go test in godeep
 		src, err := os.Stat(filepath.Join(goroot, filepath.FromSlash(f.Name)))
 		if err != nil || src.ModTime().After(st.ModTime()) {
 			return false
 		}
 	}
-	return include && cgo
+	return include && cgo && gotest
 }

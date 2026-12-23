@@ -59,6 +59,7 @@ type Config struct {
 	SRAMSize     uint64
 	MailboxIRQs  []int       // the mailbox's interrupts (AIC ids), if the board has AIC
 	Trace        bool        // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
+	OnPowerHold  func()      // called when the power button was held for PowerButtonHold
 	OnEvent      func(Event) // optional async callback for power button / lid events
 }
 
@@ -76,6 +77,21 @@ type Event struct {
 	Kind    EventKind
 	Raw     uint32
 	Pressed bool // for EventPowerButton (true=pressed) or EventLid (true=closed)
+}
+
+func (e Event) String() string {
+	what := "notification"
+	switch {
+	case e.Kind == EventPowerButton && e.Pressed:
+		what = "power button pressed"
+	case e.Kind == EventPowerButton:
+		what = "power button released"
+	case e.Kind == EventLid && e.Pressed:
+		what = "lid closed"
+	case e.Kind == EventLid:
+		what = "lid opened"
+	}
+	return fmt.Sprintf("%s (event %#08x)", what, e.Raw)
 }
 
 // DecodeEvent interprets an SMC notification payload (high 32 bits of msgNotify).
@@ -185,8 +201,24 @@ func Driver(regs func(base uint64) mmio.Regs64, ready func(*SMC)) dev.Driver {
 			return fmt.Errorf("%w (CPU control was %#x; %s)", err, was, mb.Diag())
 		}
 		s.now = mb.SendNow
-		s.onEvent = c.OnEvent
+		// A held power button shuts the machine down, so the log keeps the
+		// raw event: a real press can be told from a lost release.
+		buttons := make(chan bool, 8)
+		s.onEvent = func(ev Event) {
+			if ev.Kind != EventOther {
+				d.Logf("%s", ev)
+			}
+			if ev.Kind == EventPowerButton {
+				select {
+				case buttons <- ev.Pressed:
+				default:
+				}
+			}
+		}
 		s.StartPump(d.Proc.Go)
+		if c.OnPowerHold != nil {
+			d.Proc.Go(func(ctx context.Context) { s.watchHold(ctx, buttons, d.Logf, c.OnPowerHold) })
+		}
 		// Ask the SMC firmware to route hardware notifications (power button,
 		// lid, AC changes) to the AP instead of handling them in pre-OS mode
 		// (Asahi macsmc probe: apple_smc_write_flag(smc, SMC_KEY(NTAP), 1)).

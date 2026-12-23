@@ -40,6 +40,7 @@ func (r *rig) gtx() layout.Context {
 }
 
 func (r *rig) frame(dt time.Duration, fn func(gtx layout.Context)) {
+	r.router.WakeupTime() // a window asks after each frame, which clears it
 	r.now = r.now.Add(dt)
 	r.ops.Reset()
 	fn(r.gtx())

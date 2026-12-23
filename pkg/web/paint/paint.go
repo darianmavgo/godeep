@@ -37,6 +37,14 @@ func PaintScaled(dst *image.NRGBA, root *layout.Box, scale float64) {
 	paintIn(dst, root, scale, dst.Bounds())
 }
 
+// PaintStill is PaintScaled without what stays in place when the window
+// scrolls: the boxes fixed to it, and the shift of the sticky ones.
+func PaintStill(dst *image.NRGBA, root *layout.Box, scale float64) {
+	const away = -1 << 28
+	r := dst.Bounds()
+	paintIn(dst, root, scale, image.Rect(r.Min.X, away, r.Max.X, away+r.Dy()))
+}
+
 // paintIn paints the part of the window that dst is. The window shows view.
 func paintIn(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rectangle) {
 	b := dst.Bounds()

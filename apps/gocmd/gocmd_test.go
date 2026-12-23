@@ -49,3 +49,19 @@ func TestGoRegistered(t *testing.T) {
 		t.Fatal("host go command ran")
 	}
 }
+
+func TestRunsProgram(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"-C", "/build", "test", "-v", "./..."}, true},
+		{[]string{"run", "."}, true},
+		{[]string{"-C", "test", "build"}, false},
+		{nil, false},
+	} {
+		if got := runsProgram(c.args); got != c.want {
+			t.Errorf("runsProgram(%q) = %v, want %v", c.args, got, c.want)
+		}
+	}
+}

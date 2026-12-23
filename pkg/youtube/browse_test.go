@@ -162,9 +162,7 @@ func TestParseBrowseVideos(t *testing.T) {
 }
 
 func TestBrowseLiveSearch(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping live YouTube browse test in -short mode")
-	}
+	live(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

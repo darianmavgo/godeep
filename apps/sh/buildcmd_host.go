@@ -6,6 +6,8 @@ import (
 	"context"
 	"os"
 	"os/exec"
+
+	"godeep/kernel/proc"
 )
 
 // runHostGo runs the host go tool in the directory godeep-hosted was started
@@ -25,4 +27,13 @@ func runHostGo(ctx context.Context, env Env, args ...string) error {
 	cmd.Stdout = env.out()
 	cmd.Stderr = env.out()
 	return cmd.Run()
+}
+
+// buildKernel builds the Mac kernel with the host's go tool and returns the
+// image's path.
+func buildKernel(ctx context.Context, env Env, _ *proc.Proc) (string, error) {
+	if err := runHostGo(ctx, env, "run", "./cmd/godeep", "godev", "image", "BOARD=applem1"); err != nil {
+		return "", err
+	}
+	return "host:/bin/godeep-arm64/godeep-applem1.img", nil
 }

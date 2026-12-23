@@ -28,6 +28,7 @@ func godeepSchedSnapshot(s *godeep.SchedState) {
 	s.Now = nanotime()
 	s.GCWaiting = sched.gcwaiting.Load()
 	s.StopWait = sched.stopwait
+	s.SafeWait = sched.safePointWait
 	s.NPIdle = sched.npidle.Load()
 	s.NMSpinning = sched.nmspinning.Load()
 	s.NMIdle = sched.nmidle
@@ -61,6 +62,7 @@ func godeepSchedSnapshot(s *godeep.SchedState) {
 			sp.M = mp.id
 		}
 		sp.Preempt = pp.preempt
+		sp.SafePoint = atomic.Load(&pp.runSafePointFn) != 0
 	}
 	for mp := (*m)(atomic.Loadp(unsafe.Pointer(&allm))); mp != nil; mp = mp.alllink {
 		if s.NM == len(s.M) {

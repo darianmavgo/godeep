@@ -192,8 +192,8 @@ func (w *Tab) statusBar(gtx layout.Context) layout.Dimensions {
 				return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					s := w.hover
 					if s == "" {
-						if w.web.page != nil {
-							s = w.web.page.URL
+						if w.web.has() {
+							s = w.web.url()
 						} else if w.doc != nil {
 							s = w.doc.Target
 						}
@@ -204,7 +204,7 @@ func (w *Tab) statusBar(gtx layout.Context) layout.Dimensions {
 			layout.Rigid(gap(12)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				engine := fmt.Sprintf("gofar · %d layers", gofar.MaxLayers)
-				if w.web.page != nil {
+				if w.web.has() {
 					engine = "gofar · blink + quickjs"
 				} else if w.doc != nil && w.doc.Grid != nil {
 					engine = "gofar · banquet"

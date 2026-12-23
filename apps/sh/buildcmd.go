@@ -7,24 +7,29 @@ import (
 	"godeep/kernel/proc"
 )
 
-// build is one command on every target (skill one-app): it needs the host's
-// go tool, so on bare metal it says so (runHostGo in buildcmd_godeep.go).
+// build is one command on every target (skill one-app). Hosted, the host's
+// go tool builds the checkout; on bare metal the go command in this kernel
+// builds the source tree on GODEEPDATA (buildcmd_godeep.go).
 func init() {
 	builtins["build"] = builtin{
-		"build image | build push: build the Mac kernel with the host go (BOARD=applem1). push also sends it and reboots the peer",
+		"build image | install | push: build the Mac kernel (BOARD=applem1). install also puts it in the other boot slot of this machine; push sends it to the peer and reboots that",
 		buildCmd,
 	}
 }
 
 func buildCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
-	if len(args) != 1 || (args[0] != "image" && args[0] != "push") {
-		return errors.New("usage: build image | build push")
+	if len(args) != 1 || (args[0] != "image" && args[0] != "install" && args[0] != "push") {
+		return errors.New("usage: build image | build install | build push")
 	}
-	if err := runHostGo(ctx, env, "run", "./cmd/godev", "image", "BOARD=applem1"); err != nil {
+	img, err := buildKernel(ctx, env, p)
+	if err != nil {
 		return err
 	}
-	if args[0] == "push" {
-		return targetCmd(ctx, env, p, []string{"push", "-reboot"})
+	switch args[0] {
+	case "install":
+		return slotInstallCmd(ctx, env, img)
+	case "push":
+		return targetCmd(ctx, env, p, []string{"push", "-reboot", img})
 	}
 	return nil
 }

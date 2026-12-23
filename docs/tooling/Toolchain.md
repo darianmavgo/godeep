@@ -31,3 +31,33 @@ Status (2026-12-10): written to this Mac's GODEEPDATA from Omarchy. On the
 host, both kernels built from a copy of the tree with an empty module cache
 and GOPROXY=off. Not yet built from inside godeep: that needs a boot (and
 the Parallels data disk is 128 MiB, too small for the tree).
+
+## `build` in godeep's shell
+
+`build image` runs the kernel's own go command on `GODEEPDATA:/go/godeep`
+with the arguments a host uses (`internal/kernelbuild`, shared with
+`cmd/godev`) and writes `GODEEPDATA:/go/out/godeep-applem1.{elf,img}`. The
+build cache is `GODEEPDATA:/go/cache`. `build install` then puts the image in
+the other boot slot (`slot install`; no reboot), and `build push` sends it to
+the peer. `make toolchain-sync` writes the commit it copied to
+`go/godeep/COMMIT`, which is the commit such a kernel shows.
+
+With `TOOLCHAIN_DIR=PATH/src.zip` it writes both trees as one uncompressed
+archive instead (about 200 MB, 11,800 files). Copied to
+`GODEEPDATA:/go/src.zip`, `build` reads it in place (`fs/zipfs`), so the FAT
+holds one file. The archive wins over the directories when both are there.
+
+Status (2026-12-23): compiles into the Mac kernel. Not run on the Mac:
+needs a boot of that kernel and the tree on GODEEPDATA.
+
+## `go test` and `go run` in godeep's shell
+
+Both build WebAssembly (`GOOS=wasip1 GOARCH=wasm`, unless the caller sets
+GOOS or GOARCH) and run the result in wazero, one Proc per program
+(`docs/tooling/DevTools.md` §2.2).
+
+Status (2026-12-23): the go command with these changes ran on Windows with
+its tools in-process and wazero's interpreter: passing and failing tests, a
+test stopped by `-timeout`, and `go run`. In godeep itself it is not run
+yet: that needs a boot and `selftest TestGoTest`. Of the 188 packages with
+tests, 148 pass as WebAssembly on Windows with wazero's compiler (`-short`).

@@ -85,6 +85,12 @@ func (w *Tab) FindStep(delta int) {
 }
 
 func (w *Tab) updateFindMatches(scrollToFirst bool) {
+	if w.web.away != nil {
+		if w.find.input.Text() != w.find.query {
+			w.find.boxRef = nil // look when the page is back
+		}
+		return
+	}
 	q := w.find.input.Text()
 	box := w.web.box
 	if box == nil && w.web.page != nil {
@@ -109,7 +115,7 @@ func (w *Tab) updateFindMatches(scrollToFirst bool) {
 }
 
 func (w *Tab) scrollToFindMatch() {
-	if w.find.cur < 0 || w.find.cur >= len(w.find.matches) || w.web.page == nil {
+	if w.find.cur < 0 || w.find.cur >= len(w.find.matches) || !w.web.has() {
 		return
 	}
 	m := w.find.matches[w.find.cur]
@@ -238,7 +244,7 @@ func (w *Tab) findBar(gtx layout.Context) layout.Dimensions {
 	}
 	// Re-sync matches if layout changed while find bar is open.
 	if w.web.box != w.find.boxRef {
-		w.updateFindMatches(false)
+		w.updateFindMatches(w.find.input.Text() != w.find.query)
 	}
 
 	h := gtx.Dp(unit.Dp(34))

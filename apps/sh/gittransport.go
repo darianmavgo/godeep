@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/cache"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
 	"github.com/go-git/go-git/v5/plumbing/storer"
@@ -112,9 +114,10 @@ type gitFileSession struct {
 	ep      *transport.Endpoint
 	receive bool
 
-	mu sync.Mutex
-	up transport.UploadPackSession
-	rp transport.ReceivePackSession
+	mu  sync.Mutex
+	sto storer.Storer
+	up  transport.UploadPackSession
+	rp  transport.ReceivePackSession
 }
 
 func (s *gitFileSession) open(ctx context.Context) error {
@@ -127,6 +130,7 @@ func (s *gitFileSession) open(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.sto = sto
 	t := server.NewClient(server.MapLoader{s.ep.String(): sto})
 	if s.receive {
 		s.rp, err = t.NewReceivePackSession(s.ep, nil)
@@ -154,6 +158,9 @@ func (s *gitFileSession) UploadPack(ctx context.Context, req *packp.UploadPackRe
 	if err := s.open(ctx); err != nil {
 		return nil, err
 	}
+	// go-git's server fails on a commit it doesn't have: one of ours that
+	// was never pushed.
+	req.Haves = slices.DeleteFunc(req.Haves, func(h plumbing.Hash) bool { return s.sto.HasEncodedObject(h) != nil })
 	return s.up.UploadPack(ctx, req)
 }
 

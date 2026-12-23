@@ -107,9 +107,18 @@ func Main(argv []string) {
 // -fresh=cmd/go/invoke (the godeep kernel), each call starts with the go
 // command's packages as a new process of it has them (cmd/internal/fresh).
 func MainTools(argv []string, tools []string, run base.ToolRunner) {
+	MainPrograms(argv, tools, run, nil)
+}
+
+// MainPrograms is MainTools, also running what the go command built with
+// runProgram instead of starting it: test binaries, and go run's program.
+func MainPrograms(argv []string, tools []string, run base.ToolRunner, runProgram base.ProgramRunner) {
 	fresh.Start("cmd/go/invoke")
 	if run != nil {
 		base.SetToolRunner(tools, run)
+	}
+	if runProgram != nil {
+		base.SetProgramRunner(runProgram)
 	}
 	os.Args = append([]string(nil), argv...)
 	// A trimmed kernel binary has no baked-in GOROOT. /goroot is the

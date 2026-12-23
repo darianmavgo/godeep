@@ -49,7 +49,19 @@ var zoomLevels = []float64{0.50, 0.67, 0.75, 0.80, 0.90, 1.00, 1.10, 1.25, 1.50,
 // webState holds the live Blink DOM/CSS/layout/paint + QuickJS viewport state
 // for an HTML/web tab.
 type webState struct {
-	page     *content.Page
+	page *content.Page
+	away *awayPage // the page while its tasks run; page is nil then
+	held []heldEvent
+	// What the last run of the page's tasks came to, until a frame has used it.
+	ticked bool
+	tick   tickResult
+	side   [2][]sideItem // the navigator's items, for while the page is away
+	ring   fieldRing
+	// Until when this frame waits for scripts that events start.
+	waitUntil time.Time
+	margin    margin
+	paints    uint64 // how often the page has been painted anew
+
 	rawBytes int
 
 	box      *weblayout.Box
@@ -124,6 +136,12 @@ func (ws *webState) reset() {
 		_ = ws.page.Close()
 		ws.page = nil
 	}
+	if ws.away != nil {
+		ws.away.leave()
+		ws.away = nil
+	}
+	ws.held, ws.ticked, ws.side, ws.ring = nil, false, [2][]sideItem{}, fieldRing{}
+	ws.margin = margin{}
 	ws.rawBytes = 0
 	ws.box = nil
 	ws.docW, ws.docH = 0, 0
@@ -745,6 +763,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, scale, ws.focused, ws.cacheScrollY)
 	} else {
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
+		ws.paints++
 	}
 	ws.cacheImg.Rect = image.Rect(0, 0, viewPx.X, viewPx.Y)
 
@@ -778,7 +797,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 // Page.KeyInput.
 func (w *Tab) webView(gtx layout.Context) {
 	ws := &w.web
-	if ws.page == nil {
+	if !ws.has() {
 		return
 	}
 	size := gtx.Constraints.Max
@@ -797,17 +816,27 @@ func (w *Tab) webView(gtx layout.Context) {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
 
-	// Advance QuickJS timers, posted async tasks, and animation frames.
-	if dirty, nextWait, wantsFrame := ws.page.Tick(); dirty || wantsFrame || nextWait > 0 {
-		if dirty {
-			ws.dirtyLayout = true
-			ws.dirtyPaint = true
-			w.syncWebFocus()
-		}
-		if wantsFrame {
+	// Run the page's timers, tasks and animation frames. Before its first
+	// picture there is nothing to show meanwhile, so that comes first.
+	w.takeBack(0)
+	switch {
+	case ws.away != nil || ws.ticked:
+	case !ws.cacheValid:
+		w.poke()
+	default:
+		w.sendAway(viewCSSW)
+		w.takeBack(tickWait)
+	}
+	if ws.away != nil {
+		w.awayView(gtx, size, scale, viewCSSH)
+		return
+	}
+	if ws.ticked {
+		ws.ticked = false
+		if ws.tick.wantsFrame {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
-		} else if nextWait > 0 {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(nextWait)})
+		} else if ws.tick.wait > 0 {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(ws.tick.wait)})
 		}
 	}
 
@@ -825,8 +854,15 @@ func (w *Tab) webView(gtx layout.Context) {
 
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &ws.viewTag)
+	ws.waitUntil = time.Now().Add(tickWait)
 	w.handleWebEvents(gtx, size, scale, viewCSSH)
-	w.flushPendingKey()
+	if ws.away == nil {
+		w.flushPendingKey()
+	}
+	if ws.away != nil {
+		w.awayPicture(gtx, size, scale, viewCSSH)
+		return
+	}
 
 	// Re-check signals & DOM mutations triggered by click/key/input events.
 	w.drainPageSignals()
@@ -847,6 +883,7 @@ func (w *Tab) webView(gtx layout.Context) {
 		pointer.CursorText.Add(gtx.Ops)
 	}
 
+	paints := ws.paints
 	igtx := gtx
 	igtx.Constraints = layout.Exact(size)
 	switch {
@@ -863,6 +900,7 @@ func (w *Tab) webView(gtx layout.Context) {
 		w.paintWebHoverHighlight(gtx, size, scale)
 		w.paintWebClickFeedback(gtx, size, scale)
 		w.paintFocusedInput(gtx, size, scale)
+		w.keepMargin(gtx, ws.paints != paints)
 	}
 
 	w.paintScrollbar(gtx, size, viewCSSH)
@@ -1050,6 +1088,7 @@ const caretBlink = 530 * time.Millisecond
 // in it, solid for a moment after every keystroke, so typing shows at once.
 func (w *Tab) paintFocusedInput(gtx layout.Context, size image.Point, scale float64) {
 	ws := &w.web
+	ws.ring.shown = false
 	n := ws.focused
 	if n == nil || !isTextInput(n) || ws.box == nil {
 		return
@@ -1060,7 +1099,29 @@ func (w *Tab) paintFocusedInput(gtx layout.Context, size image.Point, scale floa
 	}
 	_, y, _, _, _ := ws.page.Rect(n)
 	down := y + ws.scrollY - b.Y // a bar that stays in place moves with the window
-	r := docRectToViewport([4]float64{b.X, b.Y + down, b.W, b.H}, ws.scrollY, scale, size)
+	cx, cy, ch := b.CaretX, b.CaretY+down, b.CaretH
+	if ch <= 0 {
+		cx = b.X + b.BorderW[3] + b.Pad[3]
+		cy = b.Y + down + b.BorderW[0] + b.Pad[0]
+		ch = b.H - b.BorderW[0] - b.BorderW[2] - b.Pad[0] - b.Pad[2]
+	}
+	ws.ring = fieldRing{shown: true, field: [4]float64{b.X, b.Y + down, b.W, b.H}, caret: [4]float64{cx, cy, 1 / scale, math.Max(ch, 10)}}
+	w.paintRing(gtx, size, scale)
+}
+
+// fieldRing is where the ring and the caret of the focused text field are, in
+// CSS px of the document.
+type fieldRing struct {
+	shown        bool
+	field, caret [4]float64
+}
+
+func (w *Tab) paintRing(gtx layout.Context, size image.Point, scale float64) {
+	ws := &w.web
+	if !ws.ring.shown {
+		return
+	}
+	r := docRectToViewport(ws.ring.field, ws.scrollY, scale, size)
 	if r.Empty() {
 		return
 	}
@@ -1075,14 +1136,7 @@ func (w *Tab) paintFocusedInput(gtx layout.Context, size image.Point, scale floa
 		elapsed = 0
 	}
 	if (elapsed/caretBlink)%2 == 0 {
-		cx, cy, ch := b.CaretX, b.CaretY+down, b.CaretH
-		if ch <= 0 {
-			cx = b.X + b.BorderW[3] + b.Pad[3]
-			cy = b.Y + b.BorderW[0] + b.Pad[0]
-			ch = b.H - b.BorderW[0] - b.BorderW[2] - b.Pad[0] - b.Pad[2]
-		}
-		ch = math.Max(ch, 10)
-		caret := docRectToViewport([4]float64{cx, cy, 1 / scale, ch}, ws.scrollY, scale, size)
+		caret := docRectToViewport(ws.ring.caret, ws.scrollY, scale, size)
 		caret.Max.X = caret.Min.X + max(2, gtx.Dp(2))
 		if caret = caret.Intersect(r); !caret.Empty() {
 			paint.FillShape(gtx.Ops, focusCyan, clip.Rect(caret).Op())
@@ -1154,95 +1208,125 @@ func (w *Tab) syncWebFocus() {
 	ws.dirtyLayout, ws.dirtyPaint = true, true
 }
 
+// nextWebEvent is the next event for the page.
+func (w *Tab) nextWebEvent(gtx layout.Context) (event.Event, bool) {
+	tag := &w.web.viewTag
+	return gtx.Event(
+		key.FocusFilter{Target: tag},
+		key.Filter{Focus: tag, Name: key.NamePageUp},
+		key.Filter{Focus: tag, Name: key.NamePageDown},
+		key.Filter{Focus: tag, Name: key.NameUpArrow, Optional: key.ModShortcut},
+		key.Filter{Focus: tag, Name: key.NameDownArrow, Optional: key.ModShortcut},
+		key.Filter{Focus: tag, Name: key.NameHome},
+		key.Filter{Focus: tag, Name: key.NameEnd},
+		key.Filter{Focus: tag, Name: key.NameSpace, Optional: key.ModShift},
+		key.Filter{Focus: tag, Name: key.NameReturn},
+		key.Filter{Focus: tag, Name: key.NameEnter},
+		key.Filter{Focus: tag, Name: key.NameDeleteBackward},
+		key.Filter{Focus: tag, Name: key.NameDeleteForward},
+		key.Filter{Focus: tag, Name: key.NameTab, Optional: key.ModShift},
+		key.Filter{Focus: tag, Name: key.NameEscape},
+		key.Filter{Focus: tag, Name: "C", Required: key.ModShortcut},
+		// Every other unmodified (or shifted) key: the printable ones
+		// type when no EditEvent comes for them (flushPendingKey).
+		key.Filter{Focus: tag, Optional: key.ModShift},
+		pointer.Filter{
+			Target:  tag,
+			Kinds:   pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel | pointer.Move | pointer.Leave | pointer.Scroll,
+			ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
+		},
+	)
+}
+
 func (w *Tab) handleWebEvents(gtx layout.Context, size image.Point, scale, viewCSSH float64) {
 	ws := &w.web
-	tag := &ws.viewTag
+	held := ws.held
+	ws.held = nil
+	for i, h := range held {
+		if ws.away != nil {
+			ws.held = append(ws.held, held[i:]...)
+			break
+		}
+		w.webEvent(gtx, h.ev, size, scale, viewCSSH, h.scrollY)
+	}
 	for {
-		ev, ok := gtx.Event(
-			key.FocusFilter{Target: tag},
-			key.Filter{Focus: tag, Name: key.NamePageUp},
-			key.Filter{Focus: tag, Name: key.NamePageDown},
-			key.Filter{Focus: tag, Name: key.NameUpArrow, Optional: key.ModShortcut},
-			key.Filter{Focus: tag, Name: key.NameDownArrow, Optional: key.ModShortcut},
-			key.Filter{Focus: tag, Name: key.NameHome},
-			key.Filter{Focus: tag, Name: key.NameEnd},
-			key.Filter{Focus: tag, Name: key.NameSpace, Optional: key.ModShift},
-			key.Filter{Focus: tag, Name: key.NameReturn},
-			key.Filter{Focus: tag, Name: key.NameEnter},
-			key.Filter{Focus: tag, Name: key.NameDeleteBackward},
-			key.Filter{Focus: tag, Name: key.NameDeleteForward},
-			key.Filter{Focus: tag, Name: key.NameTab, Optional: key.ModShift},
-			key.Filter{Focus: tag, Name: key.NameEscape},
-			key.Filter{Focus: tag, Name: "C", Required: key.ModShortcut},
-			// Every other unmodified (or shifted) key: the printable ones
-			// type when no EditEvent comes for them (flushPendingKey).
-			key.Filter{Focus: tag, Optional: key.ModShift},
-			pointer.Filter{
-				Target:  tag,
-				Kinds:   pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel | pointer.Move | pointer.Leave | pointer.Scroll,
-				ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
-			},
-		)
+		ev, ok := w.nextWebEvent(gtx)
 		if !ok {
 			return
 		}
-		switch e := ev.(type) {
-		case key.EditEvent:
-			// The platform types: its key.Events' text is never typed again.
-			ws.editSeen = true
-			ws.pendingKey = ""
-			if ws.focused != nil && isTextInput(ws.focused) && e.Text != "" {
-				w.TypeWebText(e.Text)
+		if ws.away != nil {
+			w.awayEvent(gtx, ev, size, scale, viewCSSH)
+			continue
+		}
+		w.webEvent(gtx, ev, size, scale, viewCSSH, ws.scrollY)
+	}
+}
+
+// webEvent gives the page an event that came when it was scrolled to scrollY.
+func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, scale, viewCSSH, scrollY float64) {
+	ws := &w.web
+	tag := &ws.viewTag
+	switch e := ev.(type) {
+	case key.EditEvent:
+		// The platform types: its key.Events' text is never typed again.
+		ws.editSeen = true
+		ws.pendingKey = ""
+		if ws.focused != nil && isTextInput(ws.focused) && e.Text != "" {
+			w.typeText(e.Text)
+		}
+	case key.Event:
+		if e.State != key.Press {
+			return
+		}
+		if txt := printableKeyText(e); txt != "" && !ws.editSeen && ws.focused != nil && isTextInput(ws.focused) {
+			// Wait a frame for this key's EditEvent before typing it.
+			if ws.pendingKey != "" {
+				w.typeText(ws.pendingKey)
 			}
-		case key.Event:
-			if e.State != key.Press {
-				continue
-			}
-			if txt := printableKeyText(e); txt != "" && !ws.editSeen && ws.focused != nil && isTextInput(ws.focused) {
-				// Wait a frame for this key's EditEvent before typing it.
-				if ws.pendingKey != "" {
-					w.TypeWebText(ws.pendingKey)
+			ws.pendingKey, ws.pendingFrm = txt, ws.frameN
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		w.handleWebKey(gtx, e, viewCSSH)
+	case pointer.Event:
+		if w.scrollbarEvent(gtx, e, size, viewCSSH) {
+			return
+		}
+		switch e.Kind {
+		case pointer.Scroll:
+			deltaCSS := float64(e.Scroll.Y) / scale
+			if ws.page != nil && ws.page.MenuOpen() {
+				took := ws.page.ScrollMenu(float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY, deltaCSS)
+				ws.dirtyLayout, ws.dirtyPaint = true, true
+				if took {
+					return
 				}
-				ws.pendingKey, ws.pendingFrm = txt, ws.frameN
-				gtx.Execute(op.InvalidateCmd{})
 			}
-			w.handleWebKey(gtx, e, viewCSSH)
-		case pointer.Event:
-			if w.scrollbarEvent(gtx, e, size, viewCSSH) {
-				continue
-			}
-			switch e.Kind {
-			case pointer.Scroll:
-				deltaCSS := float64(e.Scroll.Y) / scale
-				if ws.page != nil && ws.page.MenuOpen() {
-					took := ws.page.ScrollMenu(float64(e.Position.X)/scale, float64(e.Position.Y)/scale+ws.scrollY, deltaCSS)
-					ws.dirtyLayout, ws.dirtyPaint = true, true
-					if took {
-						continue
-					}
-				}
-				if math.Abs(deltaCSS) < 24 {
-					// Fine trackpad gesture: direct 1:1 tracking with zero lag.
-					w.scrollWebBy(deltaCSS)
-				} else {
-					// Mouse wheel or fast scroll impulse: smooth eased glide.
-					w.smoothScrollWebBy(deltaCSS)
-				}
-			case pointer.Move:
+			w.scrollWheel(deltaCSS)
+		case pointer.Move:
+			docX := float64(e.Position.X) / scale
+			docY := float64(e.Position.Y)/scale + scrollY
+			w.updateWebHover(docX, docY)
+		case pointer.Leave:
+			w.clearWebHover()
+		case pointer.Press:
+			if e.Buttons.Contain(pointer.ButtonPrimary) || e.Buttons == 0 {
+				gtx.Execute(key.FocusCmd{Tag: tag})
 				docX := float64(e.Position.X) / scale
-				docY := float64(e.Position.Y)/scale + ws.scrollY
-				w.updateWebHover(docX, docY)
-			case pointer.Leave:
-				w.clearWebHover()
-			case pointer.Press:
-				if e.Buttons.Contain(pointer.ButtonPrimary) || e.Buttons == 0 {
-					gtx.Execute(key.FocusCmd{Tag: tag})
-					docX := float64(e.Position.X) / scale
-					docY := float64(e.Position.Y)/scale + ws.scrollY
-					w.ClickWeb(docX, docY, e.Modifiers)
-				}
+				docY := float64(e.Position.Y)/scale + scrollY
+				w.click(docX, docY, e.Modifiers, nil)
 			}
 		}
+	}
+}
+
+// scrollWheel scrolls by what a wheel or a trackpad sent.
+func (w *Tab) scrollWheel(deltaCSS float64) {
+	if math.Abs(deltaCSS) < 24 {
+		// Fine trackpad gesture: direct 1:1 tracking with zero lag.
+		w.scrollWebBy(deltaCSS)
+	} else {
+		// Mouse wheel or fast scroll impulse: smooth eased glide.
+		w.smoothScrollWebBy(deltaCSS)
 	}
 }
 
@@ -1256,7 +1340,7 @@ func (w *Tab) flushPendingKey() {
 	txt := ws.pendingKey
 	ws.pendingKey = ""
 	if ws.focused != nil && isTextInput(ws.focused) {
-		w.TypeWebText(txt)
+		w.typeText(txt)
 	}
 }
 
@@ -1297,7 +1381,7 @@ func printableKeyText(e key.Event) string {
 
 func (w *Tab) scrollWebBy(deltaCSS float64) {
 	ws := &w.web
-	if ws.page == nil || deltaCSS == 0 {
+	if !ws.has() || deltaCSS == 0 {
 		return
 	}
 	next := ws.scrollY + deltaCSS
@@ -1312,13 +1396,13 @@ func (w *Tab) scrollWebBy(deltaCSS float64) {
 	ws.scrollLastFrame = time.Time{}
 	if math.Abs(next-ws.scrollY) > 0.01 {
 		ws.scrollY = next
-		ws.page.ScrollTo(0, ws.scrollY)
+		ws.pageScrolled()
 	}
 }
 
 func (w *Tab) smoothScrollWebTo(targetCSS float64) {
 	ws := &w.web
-	if ws.page == nil {
+	if !ws.has() {
 		return
 	}
 	if targetCSS < 0 {
@@ -1334,19 +1418,19 @@ func (w *Tab) smoothScrollWebTo(targetCSS float64) {
 		ws.scrollLastFrame = time.Time{}
 		if math.Abs(diff) > 0.01 {
 			ws.scrollY = ws.scrollTarget
-			ws.page.ScrollTo(0, ws.scrollY)
+			ws.pageScrolled()
 		}
 		return
 	}
 	// Advance immediately for instant visual feedback, then glide smoothly.
 	ws.scrollY += diff * 0.35
-	ws.page.ScrollTo(0, ws.scrollY)
+	ws.pageScrolled()
 	ws.scrollAnimating = true
 }
 
 func (w *Tab) smoothScrollWebBy(deltaCSS float64) {
 	ws := &w.web
-	if ws.page == nil || deltaCSS == 0 {
+	if !ws.has() || deltaCSS == 0 {
 		return
 	}
 	base := ws.scrollY
@@ -1358,7 +1442,7 @@ func (w *Tab) smoothScrollWebBy(deltaCSS float64) {
 
 func (w *Tab) advanceSmoothScroll(now time.Time) bool {
 	ws := &w.web
-	if ws.page == nil || !ws.scrollAnimating {
+	if !ws.has() || !ws.scrollAnimating {
 		return false
 	}
 	if ws.scrollTarget < 0 {
@@ -1379,12 +1463,12 @@ func (w *Tab) advanceSmoothScroll(now time.Time) bool {
 		ws.scrollY = ws.scrollTarget
 		ws.scrollAnimating = false
 		ws.scrollLastFrame = time.Time{}
-		ws.page.ScrollTo(0, ws.scrollY)
+		ws.pageScrolled()
 		return false
 	}
 	alpha := 1.0 - math.Exp(-dt.Seconds()*18.0)
 	ws.scrollY += diff * alpha
-	ws.page.ScrollTo(0, ws.scrollY)
+	ws.pageScrolled()
 	return true
 }
 
@@ -1549,12 +1633,10 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	case key.NameEnd:
 		w.smoothScrollWebTo(ws.scrollMx)
 	case key.NameTab:
-		w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)}), 0)
-		w.poke()
+		w.webKeyInput(content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)})
 	case key.NameEscape:
 		if ws.focused != nil {
-			w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Escape"}), 0)
-			w.poke()
+			w.webKeyInput(content.KeyInputEvent{Key: "Escape"})
 		}
 	case key.NameReturn, key.NameEnter:
 		if ws.focused != nil {
@@ -1583,11 +1665,8 @@ func (w *Tab) clearWebHover() {
 
 func (w *Tab) updateWebHover(docX, docY float64) {
 	ws := &w.web
-	ws.hoverPtr = false
-	ws.hoverText = false
-	ws.hasHoverRect = false
-	w.hover = ""
 	if ws.page == nil {
+		w.clearWebHover()
 		return
 	}
 	if ws.box == nil {
@@ -1597,10 +1676,18 @@ func (w *Tab) updateWebHover(docX, docY float64) {
 	// out events, coalesced to one per frame.
 	if now := time.Now(); now.Sub(ws.moveAt) >= 16*time.Millisecond {
 		ws.moveAt = now
-		if ws.page.MouseMove(docX, docY) {
-			ws.dirtyLayout, ws.dirtyPaint = true, true
-		}
+		w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
+			return content.ClickResult{Changed: p.MouseMove(docX, docY)}
+		}, func(content.ClickResult) { w.showHover(docX, docY) })
+		return
 	}
+	w.showHover(docX, docY)
+}
+
+// showHover shows what is under the mouse.
+func (w *Tab) showHover(docX, docY float64) {
+	ws := &w.web
+	w.clearWebHover()
 	href, cursor := ws.page.HoverInfo(docX, docY)
 	if href != "" {
 		w.hover = normalizeWebNav(ws.page, href)
@@ -1765,9 +1852,21 @@ func docRectToViewport(box [4]float64, scrollY, scale float64, size image.Point)
 // navigating links or submitting forms. It returns the resolved target URL if a
 // navigation or form submission occurred.
 func (w *Tab) ClickWeb(docX, docY float64, mods key.Modifiers) string {
+	to := ""
+	w.takeBack(-1)
+	w.click(docX, docY, mods, func(url string) { to = url })
+	w.takeBack(-1)
+	return to
+}
+
+// click clicks the page and tells went, if there is one, where that led.
+func (w *Tab) click(docX, docY float64, mods key.Modifiers, went func(url string)) {
 	ws := &w.web
+	if went == nil {
+		went = func(string) {}
+	}
 	if ws.page == nil {
-		return ""
+		return
 	}
 	if ws.box == nil {
 		w.EnsureWebLayout(ws.viewW, ws.viewH)
@@ -1790,11 +1889,13 @@ func (w *Tab) ClickWeb(docX, docY float64, mods key.Modifiers) string {
 		// Before the page sees the click: YouTube's own script cancels it
 		// and loads its watch page in place.
 		if u := normalizeWebNav(ws.page, href); w.playYouTube(u) {
-			return u
+			went(u)
+			return
 		}
 	}
-	res := ws.page.Click(docX, docY, ws.focused)
-	return w.applyWebResult(res, mods)
+	w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
+		return p.Click(docX, docY, focused)
+	}, func(res content.ClickResult) { went(w.applyWebResult(res, mods)) })
 }
 
 // playYouTube opens the YouTube video u in the hardware player and reports
@@ -1877,6 +1978,12 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 // TypeWebText appends text to the currently focused text input or textarea and
 // notifies QuickJS via content.Page.KeyInput.
 func (w *Tab) TypeWebText(text string) {
+	w.takeBack(-1)
+	w.typeText(text)
+	w.takeBack(-1)
+}
+
+func (w *Tab) typeText(text string) {
 	ws := &w.web
 	if ws.page == nil || ws.focused == nil || text == "" {
 		return
@@ -1899,12 +2006,15 @@ func (w *Tab) BackspaceWebText() {
 func (w *Tab) webKeyInput(ev content.KeyInputEvent) {
 	ws := &w.web
 	ws.used = true
-	res := ws.page.KeyInput(ws.focused, ev)
-	ws.caretAt = time.Now()
-	ws.dirtyLayout = true
-	ws.dirtyPaint = true
-	w.applyWebResult(res, 0)
-	w.poke()
+	w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
+		res := p.KeyInput(focused, ev)
+		res.Changed = true
+		return res
+	}, func(res content.ClickResult) {
+		ws.caretAt = time.Now()
+		w.applyWebResult(res, 0)
+		w.poke()
+	})
 }
 
 func (w *Tab) setWebFocused(n *dom.Node) {
@@ -1928,7 +2038,7 @@ func (w *Tab) activateFocusedElement() {
 		return
 	}
 	if x, y, bw, bh, ok := ws.page.Rect(el); ok && bw > 0 && bh > 0 {
-		w.ClickWeb(x+bw/2, y+ws.scrollY+bh/2, 0)
+		w.click(x+bw/2, y+ws.scrollY+bh/2, 0, nil)
 		return
 	}
 	if el.Tag == "a" {
@@ -2354,9 +2464,13 @@ func collectFormValsForDoc(doc, form, submitter *dom.Node) url.Values {
 // via Page.Outline and Page.ScrollYForNode for the left navigator panel.
 func (w *Tab) webSideItems() (heads, links []sideItem) {
 	ws := &w.web
+	if ws.away != nil {
+		return ws.side[0], ws.side[1]
+	}
 	if ws.page == nil || ws.page.Doc == nil {
 		return nil, nil
 	}
+	defer func() { ws.side = [2][]sideItem{heads, links} }()
 	rawHeads, rawLinks := ws.page.Outline()
 	for i, h := range rawHeads {
 		if i >= 60 {

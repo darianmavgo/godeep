@@ -7,12 +7,14 @@ package wasm
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"runtime"
+	"strings"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
@@ -74,7 +76,14 @@ type Config struct {
 	Stdout      io.Writer
 	Stderr      io.Writer
 	MemoryBytes int64 // 0: wazero's own limit. proc.Limits.Memory, in bytes.
-	Interpreter bool  // force the interpreter. GOOS=godeep always does.
+	Interpreter bool  // force the interpreter
+	// Compile the module to machine code on GOOS=godeep too, where the
+	// default is the interpreter.
+	Compiler bool
+	// Files: the module sees the whole file system of package os (all of it,
+	// not a capability), as a program the go command starts would.
+	Files bool
+	Env   []string // KEY=VALUE
 }
 
 // Run executes module, a WASI command, and returns when its _start returns
@@ -83,8 +92,9 @@ type Config struct {
 // wazero's compiler may start goroutines of its own (the same exception as
 // gVisor and x/crypto/ssh). Call Run from a Proc so those goroutines carry
 // the Proc's labels and a panic on this goroutine stays inside the Proc.
-// GOOS=godeep has no executable-code allocator wired to wazero, so there
-// the interpreter runs the module.
+// On GOOS=godeep the interpreter runs the module unless cfg.Compiler: the
+// compiler's code goes in the board's executable pool
+// (tools/godeep-overlay/wazero_mmap_godeep.go).
 func Run(ctx context.Context, module []byte, cfg Config) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -93,8 +103,11 @@ func Run(ctx context.Context, module []byte, cfg Config) error {
 	// inside a WASI call: without it, a running function can sit on its
 	// goroutine until it returns.
 	rt := wazero.NewRuntimeConfig().WithCloseOnContextDone(true)
-	if cfg.Interpreter || runtime.GOOS == "godeep" {
+	switch {
+	case cfg.Interpreter || runtime.GOOS == "godeep" && !cfg.Compiler:
 		rt = wazero.NewRuntimeConfigInterpreter().WithCloseOnContextDone(true)
+	case cfg.Compiler:
+		rt = wazero.NewRuntimeConfigCompiler().WithCloseOnContextDone(true)
 	}
 	if pages := memoryPages(cfg.MemoryBytes); pages > 0 {
 		rt = rt.WithMemoryLimitPages(pages)
@@ -131,6 +144,15 @@ func Run(ctx context.Context, module []byte, cfg Config) error {
 		WithStdout(out).
 		WithStderr(errOut).
 		WithStartFunctions("_start")
+	for _, kv := range cfg.Env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			mc = mc.WithEnv(k, v)
+		}
+	}
+	if cfg.Files {
+		mc = mc.WithFSConfig(wazero.NewFSConfig().WithDirMount("/", "/")).
+			WithSysWalltime().WithSysNanotime().WithSysNanosleep().WithRandSource(rand.Reader)
+	}
 	_, err := r.InstantiateWithConfig(ctx, module, mc)
 	if err == nil {
 		return nil

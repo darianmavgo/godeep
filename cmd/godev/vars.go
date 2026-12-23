@@ -30,7 +30,7 @@ func lit(s string) func(*Run) string { return func(*Run) string { return s } }
 var varTable = []Var{
 	// building
 	{"BOARD", "bare-metal board: virt (Parallels) or applem1 (this Mac)", lit("virt")},
-	{"GODEEP_TAGS", "build tags for the kernel (default: the board's)", func(r *Run) string { return boardOf(r).tags }},
+	{"GODEEP_TAGS", "build tags for the kernel (default: the board's)", func(r *Run) string { return boardOf(r).Tags }},
 	{"GODEEP_GO", "the GOOS=godeep go command", func(r *Run) string { return r.Path("goos-godeep-goarch-arm64/bin/go" + exe(runtime.GOOS)) }},
 	{"GODEEP_GO_SRC", "where the godeep Go toolchain's source is", func(r *Run) string { return r.Path("goos-godeep-goarch-arm64") }},
 	{"GODEEP_LDFLAGS", "kernel link flags (default: -s -w -T TEXT_START -R 0x1000)", nil},
@@ -65,7 +65,7 @@ var varTable = []Var{
 	{"BOOTGODEEP1_MNT", "deploy local: mount point for BOOTGODEEP1 (default /Volumes/BOOTGODEEP1 on macOS)", nil},
 	{"BOOTGODEEP2_MNT", "deploy local: mount point for BOOTGODEEP2 (default /Volumes/BOOTGODEEP2 on macOS)", nil},
 	{"PRIVATE_DIR", "private credentials directory (secrets.env and ai/ CLI auth files; default: ../godeep-private)", func(r *Run) string { return filepath.Join(filepath.Dir(r.root), "godeep-private") }},
-	{"TOOLCHAIN_DIR", "toolchain: where to write go/root and go/godeep (default: go/ on GODEEPDATA, when mounted here)", toolchainDir},
+	{"TOOLCHAIN_DIR", "toolchain: where to write go/root and go/godeep (default: go/ on GODEEPDATA, when mounted here); a name ending in .zip: one archive of both, for GODEEPDATA:/go/src.zip", toolchainDir},
 	{"LOG", "check-native: a log file instead of GODEEPDATA's", nil},
 	{"ADT_DEPTH", "adt: ioreg depth", nil},
 	{"ADT_NAME", "adt: ioreg node name", nil},
