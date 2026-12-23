@@ -117,7 +117,7 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params []byt
 	switch method {
 	case "daemon.ping":
 		return &hostipc.PingResult{
-			Version:     Version,
+			Version:     Release(),
 			Goos:        runtime.GOOS,
 			Goarch:      runtime.GOARCH,
 			GoVersion:   runtime.Version(),
@@ -430,7 +430,7 @@ func (s *hostIPCService) buildCatalog(ctx context.Context) *hostipc.CatalogResul
 	}
 
 	return &hostipc.CatalogResult{
-		Version:  Version,
+		Version:  Release(),
 		Board:    s.board.Info,
 		Commands: cmds,
 		Features: feats,

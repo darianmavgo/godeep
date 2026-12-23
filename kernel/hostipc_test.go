@@ -159,7 +159,7 @@ func TestHostIPCRemoteConn(t *testing.T) {
 		cl := hostipc.NewClient(cli, p.Go)
 		defer cl.Close()
 		var ping hostipc.PingResult
-		if err := cl.Call(pctx, "daemon.ping", nil, &ping); err != nil || ping.Version != Version {
+		if err := cl.Call(pctx, "daemon.ping", nil, &ping); err != nil || ping.Version != Release() {
 			t.Errorf("ping: version=%q err=%v", ping.Version, err)
 		}
 		err := cl.Call(pctx, "daemon.shutdown", nil, nil)

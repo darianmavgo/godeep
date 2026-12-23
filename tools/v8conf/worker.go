@@ -196,6 +196,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		w.RegisterHostFunc("print", func(context.Context, value.Value, []value.Value) (value.Value, error) {
 			return value.Undefined(), nil
 		})
+		w.InstallD8Realm()
 		_, _ = w.EvalNamed(ctx, harness+natives, fileURL(filepath.Join(root, "test", "mjsunit", "mjsunit.js")))
 		perf(w)
 	}
@@ -206,6 +207,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	}
 	iso.SetExperimentalRegexp(experimentalRegexp)
 	iso.SetStackKB(stackKB)
+	iso.InstallD8Realm()
 	parts := []part{{file, isModule, src}}
 	var modules map[string]string
 	if strings.Contains(src, "// JS_BUNDLE_") {

@@ -40,6 +40,14 @@ func boardOf(r *Run) board {
 // hostBin is bin/GOOS-GOARCH for this host.
 func hostBin() string { return "bin/" + runtime.GOOS + "-" + runtime.GOARCH }
 
+// hostedLDFlags stamps kernel.Commit into a host godeep binary.
+func hostedLDFlags(r *Run) []string {
+	if sha := gitShortCommit(r.root); sha != "" {
+		return []string{"-ldflags", "-X godeep/kernel.Commit=" + sha}
+	}
+	return nil
+}
+
 func exe(goos string) string {
 	if goos == "windows" {
 		return ".exe"
@@ -360,9 +368,7 @@ func init() {
 
 	add("hosted", "bin/GOOS-GOARCH/godeep for this host", func(r *Run, _ []string) error {
 		args := []string{"build"}
-		if sha := gitShortCommit(r.root); sha != "" {
-			args = append(args, "-ldflags", "-X godeep/kernel.Commit="+sha)
-		}
+		args = append(args, hostedLDFlags(r)...)
 		args = append(args, "-o", hostBin()+"/godeep"+exe(runtime.GOOS), "./cmd/godeep")
 		return r.Go(nil, args...)
 	})
@@ -594,7 +600,7 @@ func everywhere64(r *Run, _ []string) error {
 			return "links only with cgo (CGO_ENABLED=1 and a CC for it)"
 		}
 		return ""
-	})
+	}, hostedLDFlags(r)...)
 	if err != nil {
 		return err
 	}

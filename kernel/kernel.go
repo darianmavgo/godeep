@@ -45,9 +45,15 @@ const Version = "0.1.0"
 // Commit is set at link time via -ldflags "-X godeep/kernel.Commit=...".
 var Commit = "dev"
 
+// Release is the version string published to proc:/version, the boot
+// banner, sshd, and the native UIs: "{version} {commit}".
+func Release() string {
+	return Version + " " + Commit
+}
+
 // Header returns the boot/console banner label: "GoDeep {version} {commit}".
 func Header() string {
-	return "GoDeep " + Version + " " + Commit
+	return "GoDeep " + Release()
 }
 
 // How long processes get to exit after a shutdown request.
@@ -191,7 +197,7 @@ type Board struct {
 func Boot(ctx context.Context, b Board) error {
 	con := b.Console
 	banner := fmt.Sprintf("godeep %s (%s/%s, %s, GOMAXPROCS=%d)\n",
-		Version, runtime.GOOS, runtime.GOARCH, runtime.Version(), runtime.GOMAXPROCS(0))
+		Release(), runtime.GOOS, runtime.GOARCH, runtime.Version(), runtime.GOMAXPROCS(0))
 	if b.Info != "" {
 		banner += b.Info + "\n"
 	}
@@ -244,7 +250,7 @@ func Boot(ctx context.Context, b Board) error {
 	_ = ram.Mkdir("tmp")
 	_ = ram.Mkdir("cache")
 	env.FS.Mount("ram", ram)
-	env.FS.Mount("proc", procfs.Proc(tab, env.Boot, Version))
+	env.FS.Mount("proc", procfs.Proc(tab, env.Boot, Release()))
 	env.FS.Mount("sys", procfs.Sys(mgr))
 	for name, v := range b.Volumes {
 		env.FS.Mount(name, v)
@@ -404,7 +410,7 @@ func Boot(ctx context.Context, b Board) error {
 	// The native UI apps' service: the board's socket or pipe if it has
 	// one, and sshd's forwards (env.HostIPC) for other computers.
 	env.HostIPC = startHostIPC(ctx, tab, env, b)
-	init := env.Table.Spawn(ctx, 0, proc.Spec{Name: "init", Stdout: env.TTY, Main: initd.Main(env, Version, b.Autorun, b.Desktop)})
+	init := env.Table.Spawn(ctx, 0, proc.Spec{Name: "init", Stdout: env.TTY, Main: initd.Main(env, Release(), b.Autorun, b.Desktop)})
 
 	var shutdown bool
 	select {

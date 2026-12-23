@@ -25,7 +25,7 @@ func TestProc(t *testing.T) {
 		<-ctx.Done()
 		return nil
 	}})
-	f := Proc(tab, time.Now(), "test")
+	f := Proc(tab, time.Now(), "test abcdef12")
 	// Spawn returns before the Proc's goroutines start: wait for both.
 	for deadline := time.Now().Add(5 * time.Second); ; {
 		b, _ := fs.ReadFile(f, "1/goroutines")
@@ -51,6 +51,9 @@ func TestProc(t *testing.T) {
 	}
 	if b, _ := fs.ReadFile(f, "meminfo"); !strings.Contains(string(b), "HeapAlloc\t") {
 		t.Errorf("meminfo %q", b)
+	}
+	if b, _ := fs.ReadFile(f, "version"); !strings.Contains(string(b), "godeep test abcdef12 ") {
+		t.Errorf("version %q", b)
 	}
 	if b, _ := fs.ReadFile(f, "1/goroutines"); strings.Count(string(b), "\n") != 2 {
 		t.Errorf("goroutines %q", b)

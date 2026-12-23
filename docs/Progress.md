@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-473 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+475 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -650,6 +650,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | Quick retry runs on the Mac (2026-12-17): corrected at 29 s in a boot that joined Wi-Fi early, at 60 s in a test boot where the desktop joined it after its 45 s wait. The RTC is reset, so the clock shows 1976 until then. |
+| commit id in proc:/version and UI version | 2026-12-23 08:44 |  |  | proc:/version, boot banner, sshd, and native UI ping now publish kernel.Release (version plus 8-char commit). Hosted and air builds stamp kernel.Commit. Host tests TestProc and TestHostIPCRemoteConn passed 50x. Native confirmation pending deploy. |
 
 ## `kernel/dev`
 
@@ -1061,6 +1062,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | base64 read and locale variants | 2026-12-23 07:03 |  |  | Uint8Array base64 counts trailing whitespace in read, rejects a leftover character when the output buffer is full, and walks UTF-16. Intl.Locale rejects a variants string longer than 179. mjsunit base64-streaming-chunk-boundaries and regress-557076207 pass. Host tests 50x. Race detector not run: CGO unavailable. Not run on the Mac yet. |
 | calls between optimized functions | 2026-12-23 02:31 |  |  | Optimized code calls optimized code directly: a small call takes 93 ns, from 140. typeof tests, === and object literals are cheaper too. The saved BBC News page loads in about 3.05 s on the PC; before today's work it took about 4 s. mjsunit unchanged at 4342 of 4410. Host only. |
 | closed pages are freed | 2026-12-23 02:14 |  | 2026-12-23 02:13 | Confirmed on the Mac at 96987ba2 and dcb6b98c: BBC News opened and closed repeatedly, memory from the system stayed at 1.6 GB or less where 41455116 climbed to 4 GB and restarted the Mac; a closed YouTube page was freed too (323 MB live). A page that used FinalizationRegistry or drew on a canvas had been kept for good. |
+| d8 Realm | 2026-12-23 08:30 |  |  | d8 Realm.create, createAllowCrossRealmAccess, global, detachGlobal, navigate and dispose. Private fields on a foreign or detached global throw TypeError no access. Host TestD8RealmPrivateAccess passed 50x; mjsunit regress-crbug-1321899 and 1339722 pass 8 of 8. Not confirmed on a native boot of this change. |
 | d8 Worker | 2026-12-23 07:21 |  |  | d8 Worker runs each worker on a goroutine with its own isolate. postMessage, getMessage, terminate, SharedArrayBuffer and Atomics work across workers. Host tests 50x. mjsunit Worker tests in the default suites and mjsunit/d8 pass; wasm Worker tests stay skipped. Not confirmed on a native boot. |
 | date ranges per language | 2026-12-23 03:03 |  |  | formatRange and formatRangeToParts write what two dates share once, as Chrome does (Jan 10 – 20, 2007), from Chrome's own patterns for each language. New tests also check that scripts that never end stop when their page closes and don't hold up the garbage collector. mjsunit 4345 of 4410, no regressions. Host only. |
 | deferred evaluation stack overflow | 2026-12-23 07:50 |  |  | A stack overflow at the start of deferred module evaluation is recorded as the module error, so defineProperty throws RangeError. modules-import-defer-stack-overflow-on-sync-eval passes. Host tests 50x. regress-559893859 still fails. Not confirmed on a native boot script. |
