@@ -962,6 +962,9 @@ func (iso *Isolate) installArray() {
 		iso.depth++
 		defer func() { iso.depth-- }()
 		for i := 0; i < n; i++ {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
 			v, ok, err := iso.elem(ctx, o, i)
 			if err != nil {
 				return 0, err

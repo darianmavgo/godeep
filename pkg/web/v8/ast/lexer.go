@@ -13,6 +13,7 @@ import (
 type SyntaxError struct {
 	Msg  string
 	Line int
+	Col  int
 	// Kind is the error's constructor when it is not SyntaxError.
 	Kind string
 }
@@ -39,7 +40,9 @@ func NewLexer(src string) *Lexer {
 }
 
 func (l *Lexer) fail(pos int, msg string) {
-	panic(&SyntaxError{Msg: msg, Line: 1 + strings.Count(l.src[:min(pos, len(l.src))], "\n")})
+	at := min(pos, len(l.src))
+	lineStart := strings.LastIndex(l.src[:at], "\n") + 1
+	panic(&SyntaxError{Msg: msg, Line: 1 + strings.Count(l.src[:at], "\n"), Col: at - lineStart + 1})
 }
 
 func (l *Lexer) lineComment() {

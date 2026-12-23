@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -715,6 +716,15 @@ func (d *DOM) call(a []any) (res any, err error) {
 			out = append(out, v)
 		}
 		return out, nil
+	case "offset":
+		x, y, parent := d.offset(n)
+		return []any{x, y, d.ID(parent)}, nil
+	case "client":
+		x, y, w, h := d.client(n)
+		return []any{x, y, w, h}, nil
+	case "scrollSize":
+		w, h := d.scrollSize(n)
+		return []any{w, h}, nil
 	case "computed":
 		return d.host.ComputedStyle(n, toStr(arg(1))), nil
 	case "viewport":
@@ -731,6 +741,83 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	}
 	return nil, fmt.Errorf("__dom: unknown op %q", op)
+}
+
+// px is a length n has, such as border-left-width.
+func (d *DOM) px(n *dom.Node, prop string) float64 {
+	v, _ := strconv.ParseFloat(strings.TrimSuffix(d.host.ComputedStyle(n, prop), "px"), 64)
+	return v
+}
+
+// offset is the offsetParent of n, and where n is in it (CSSOM View 7).
+func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
+	x, y, _, _, ok := d.host.Rect(n)
+	if !ok {
+		return 0, 0, nil
+	}
+	_, _, sx, sy := d.host.Viewport()
+	pos := d.host.ComputedStyle(n, "position")
+	if n.Tag == "body" || n.Tag == "html" || pos == "fixed" {
+		return x + sx, y + sy, nil
+	}
+	for p := n; ; {
+		if p.Parent == nil {
+			p = p.ShadowHost
+		} else {
+			p = p.Parent
+		}
+		if p == nil {
+			return x + sx, y + sy, nil
+		}
+		if p.Type != dom.TypeElement {
+			continue
+		}
+		if p.Tag == "body" {
+			return x + sx, y + sy, p
+		}
+		holds := d.host.ComputedStyle(p, "position") != "static"
+		if !holds {
+			t := d.host.ComputedStyle(p, "transform")
+			holds = t != "" && t != "none"
+		}
+		if holds || pos == "static" && (p.Tag == "td" || p.Tag == "th" || p.Tag == "table") {
+			px, py, _, _, _ := d.host.Rect(p)
+			return x - px - d.px(p, "border-left-width"), y - py - d.px(p, "border-top-width"), p
+		}
+	}
+}
+
+// client is the widths of the left and top borders of n, and the size of what
+// is inside its borders. Something in a line has none, and the page's is the
+// window.
+func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
+	if n.Tag == "html" && n.NS == "" {
+		w, h, _, _ = d.host.Viewport()
+		return 0, 0, w, h
+	}
+	_, _, w, h, ok := d.host.Rect(n)
+	if !ok || d.host.ComputedStyle(n, "display") == "inline" {
+		return 0, 0, 0, 0
+	}
+	x, y = d.px(n, "border-left-width"), d.px(n, "border-top-width")
+	return x, y, max(0, w-x-d.px(n, "border-right-width")), max(0, h-y-d.px(n, "border-bottom-width"))
+}
+
+// scrollSize is the size of what is in n, shown or not.
+func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
+	_, _, w, h = d.client(n)
+	if n.Tag == "html" && n.NS == "" {
+		_, _, rw, rh, _ := d.host.Rect(n)
+		return max(w, rw), max(h, rh)
+	}
+	if s, ok := d.host.(interface {
+		ScrollSize(*dom.Node) (w, h float64, ok bool)
+	}); ok && w+h > 0 {
+		if sw, sh, ok := s.ScrollSize(n); ok {
+			return sw, sh
+		}
+	}
+	return w, h
 }
 
 // attrKey lowercases attribute names on HTML elements, as the DOM does.

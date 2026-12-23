@@ -108,7 +108,10 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 		maxLine = max(maxLine, cur-trailing)
 		cur, trailing, empty, space = 0, 0, true, false
 	}
-	for _, a := range e.collect(nodes, cbW, -1, true) {
+	atoms := e.collect(nodes, cbW, -1, true)
+	defer e.release(atoms)
+	for i := range atoms {
+		a := &atoms[i]
 		switch a.kind {
 		case atomBreak:
 			flush()
@@ -140,6 +143,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	clamp := e.clamp
 	e.clamp = nil // boxes on the lines have lines of their own
 	atoms := e.collect(nodes, maxW, cbH, false)
+	defer e.release(atoms)
 	e.clamp = clamp
 	var held []heldAt
 	for _, c := range e.held[mark:] {
@@ -333,6 +337,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 
 	if clamp != nil {
 		if len(lines) > *clamp {
+			b.clamped = lines[*clamp].height
 			lines = lines[:*clamp]
 			last := &lines[len(lines)-1]
 			last.ellipsis(e, block, last.maxW)
@@ -342,7 +347,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	var out []Line
 	for i := range lines {
 		ln := &lines[i]
+		full := 0.0
 		if block.TextOverflow == "ellipsis" && block.Overflow == "hidden" && ln.width > ln.maxW+0.5 {
+			full = ln.width
 			ln.ellipsis(e, block, ln.maxW)
 		}
 		shift := 0.0
@@ -360,6 +367,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			Y:        ln.y,
 			H:        ln.height,
 			Baseline: ln.y + ln.ascent,
+			Full:     full,
 		}
 		px := ln.x + shift
 		for _, r := range ln.runs {
@@ -371,10 +379,11 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			case "bottom":
 				r.rise = r.down - ln.descent
 			}
+			r.X, r.rise = r.X+r.moved[0], r.rise-r.moved[1]
 			r.Rise = r.rise
 			top := line.Baseline - r.rise - r.up // of the margin
 			if r.Box != nil {
-				shiftBox(r.Box, r.X+r.Box.Margin[3]-r.Box.X, top+r.Box.Margin[0]-r.Box.Y)
+				shiftBox(r.Box, r.X+r.Box.Margin[3]+r.Box.moved[0]-r.Box.X, top+r.Box.Margin[0]+r.Box.moved[1]-r.Box.Y)
 			} else if r.ImgW > 0 || r.ImgH > 0 {
 				r.Y, r.W = top+r.drop, r.ImgW
 			}

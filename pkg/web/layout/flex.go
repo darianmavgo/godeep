@@ -177,6 +177,7 @@ func (e *engine) layoutFlexItem(n *dom.Node, x, y, w, cbH float64) *Box {
 // minInlineWidth is the width of the widest piece of a line that can't break.
 func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 	atoms := e.collect(nodes, cbW, -1, true)
+	defer func() { e.release(atoms) }()
 	w := 0.0
 	for i := range atoms {
 		if a := &atoms[i]; a.kind == atomFloat {
@@ -197,7 +198,7 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 // minContentWidth is the width of the border box of n when every line that
 // can end does.
 func (e *engine) minContentWidth(n *dom.Node, cbW float64) float64 {
-	key := intrKey{node: n, cbW: int64(math.Round(cbW * 4)), min: true}
+	key := e.widthKey(n, cbW, true)
 	if v, ok := e.intrCache[key]; ok {
 		return v
 	}

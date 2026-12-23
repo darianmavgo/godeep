@@ -30,6 +30,7 @@ func (iso *Isolate) DrainMicrotasks(ctx context.Context) error {
 	}()
 	iso.ctx = ctx
 	iso.finalize()
+	iso.settleShared(ctx)
 	if len(iso.waiters) > 0 {
 		iso.expireWaiters(ctx)
 	}

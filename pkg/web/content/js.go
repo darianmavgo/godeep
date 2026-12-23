@@ -1166,6 +1166,9 @@ func (p *Page) TextRects(n *dom.Node, from, to int) []float64 {
 	return out
 }
 
+// ScrollSize is the size of what is in n, shown or not.
+func (p *Page) ScrollSize(n *dom.Node) (w, h float64, ok bool) { return p.boxIndex().ScrollSize(n) }
+
 // view is what is in the window.
 func (p *Page) view() layout.View {
 	_, h, _, _ := p.Viewport()

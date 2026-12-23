@@ -39,6 +39,8 @@ type Box struct {
 	CaretY   float64
 	CaretH   float64
 	Caption  [2]float64 // how much of the top and the bottom is a table's captions, which its background and border leave out
+	moved    [2]float64 // how far position: relative and transform take it from its place
+	clamped  float64    // the height of the first line that line-clamp leaves out
 	Merged   bool       // a cell whose borders are among its table's Rules
 	Rules    []Rule
 	base     float64 // the baseline, when no line has it (an empty text field)
@@ -55,6 +57,7 @@ type Line struct {
 	Y, H, Baseline float64
 	Runs           []Run
 	Inlines        []Inline // the inline elements on it, outer ones first
+	Full           float64  // its width before "…" took the place of its end, else 0
 }
 
 // Run is text, an atomic image, or an atomic inline box (inline-block/inline-flex) on a line.
@@ -183,6 +186,11 @@ type engine struct {
 	anons        map[anonKey]*dom.Node
 	item         *dom.Node // the item of a flex box or a grid that is about to be laid out
 	tops         map[*dom.Node]knownTop
+	wordsOf      map[wordsKey][]atom
+	segments     map[*dom.Node][]segment
+	byRoom       map[*dom.Node]bool
+	spare        [][]atom
+	unstyled     *css.Style
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
 }
 
@@ -281,7 +289,10 @@ func (e *engine) style(n *dom.Node) *css.Style {
 			return s
 		}
 	}
-	return css.Initial()
+	if e.unstyled == nil {
+		e.unstyled = css.Initial()
+	}
+	return e.unstyled
 }
 
 func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
@@ -620,36 +631,44 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	}
 	e.placeAll(b, mark)
 
-	if st.Position == "relative" {
-		dx, dy := 0.0, 0.0
-		if st.Left.Unit != css.UnitAuto {
-			if v, ok := css.Resolve(st.Left, font, cbW); ok {
-				dx = v
-			}
-		} else if st.Right.Unit != css.UnitAuto {
-			if v, ok := css.Resolve(st.Right, font, cbW); ok {
-				dx = -v
-			}
-		}
-		if st.Top.Unit != css.UnitAuto {
-			if v, ok := css.Resolve(st.Top, font, cbH); ok {
-				dy = v
-			}
-		} else if st.Bottom.Unit != css.UnitAuto {
-			if v, ok := css.Resolve(st.Bottom, font, cbH); ok {
-				dy = -v
-			}
-		}
-		if dx != 0 || dy != 0 {
-			shiftBox(b, dx, dy)
-		}
+	if d := relativeOffset(st, cbW, cbH); d != [2]float64{} {
+		shiftBox(b, d[0], d[1])
+		b.moved = d
 	}
 	if st.Position != "absolute" && st.Position != "fixed" && st.Transform != "" && st.Transform != "none" {
 		if tdx, tdy := evalTransformTranslate(st.Transform, font, b.W, b.H); tdx != 0 || tdy != 0 {
 			shiftBox(b, tdx, tdy)
+			b.moved[0], b.moved[1] = b.moved[0]+tdx, b.moved[1]+tdy
 		}
 	}
 	return b
+}
+
+// relativeOffset is how far position: relative takes something from its place.
+func relativeOffset(st *css.Style, cbW, cbH float64) [2]float64 {
+	if st.Position != "relative" {
+		return [2]float64{}
+	}
+	dx, dy := 0.0, 0.0
+	if st.Left.Unit != css.UnitAuto {
+		if v, ok := css.Resolve(st.Left, st.FontSize, cbW); ok {
+			dx = v
+		}
+	} else if st.Right.Unit != css.UnitAuto {
+		if v, ok := css.Resolve(st.Right, st.FontSize, cbW); ok {
+			dx = -v
+		}
+	}
+	if st.Top.Unit != css.UnitAuto {
+		if v, ok := css.Resolve(st.Top, st.FontSize, cbH); ok {
+			dy = v
+		}
+	} else if st.Bottom.Unit != css.UnitAuto {
+		if v, ok := css.Resolve(st.Bottom, st.FontSize, cbH); ok {
+			dy = -v
+		}
+	}
+	return [2]float64{dx, dy}
 }
 
 // evalTransformTranslate evaluates CSS transform translate/translateX/translateY/
@@ -1140,7 +1159,7 @@ func (e *engine) intrinsicBorderBoxWidth(n *dom.Node, cbW float64) float64 {
 	if n == nil || n.Type != dom.TypeElement {
 		return 0
 	}
-	key := intrKey{node: n, cbW: int64(math.Round(cbW * 4))}
+	key := e.widthKey(n, cbW, false)
 	if v, ok := e.intrCache[key]; ok {
 		return v
 	}
@@ -1430,9 +1449,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			if (mlAuto || mrAuto) && child.W < contentW {
 				switch {
 				case mlAuto && mrAuto:
-					shiftBox(child, (contentW-child.W)/2-(child.X-contentX), 0)
+					shiftBox(child, (contentW-child.W)/2-(child.X-child.moved[0]-contentX), 0)
 				case mlAuto:
-					shiftBox(child, contentW-child.W-(child.X-contentX), 0)
+					shiftBox(child, contentW-child.W-(child.X-child.moved[0]-contentX), 0)
 				}
 			} else {
 				align := st.AlignItems
@@ -1441,9 +1460,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				}
 				switch align {
 				case "center":
-					shiftBox(child, (contentW-child.W)/2-(child.X-contentX), 0)
+					shiftBox(child, (contentW-child.W)/2-(child.X-child.moved[0]-contentX), 0)
 				case "flex-end":
-					shiftBox(child, contentW-child.W-(child.X-contentX), 0)
+					shiftBox(child, contentW-child.W-(child.X-child.moved[0]-contentX), 0)
 				}
 			}
 			boxes = append(boxes, child)
@@ -1971,7 +1990,20 @@ func isAtomicInlineDisplay(d string) bool {
 	return false
 }
 
+// partition is the blocks in n and the runs of inline content between them.
 func (e *engine) partition(n *dom.Node) []segment {
+	segs, ok := e.segments[n]
+	if !ok {
+		segs = e.partitionUncached(n)
+		if e.segments == nil {
+			e.segments = map[*dom.Node][]segment{}
+		}
+		e.segments[n] = segs
+	}
+	return segs
+}
+
+func (e *engine) partitionUncached(n *dom.Node) []segment {
 	hasBlock := false
 	for _, c := range e.composedChildren(n) {
 		if e.isBlock(c) || e.containsBlock(c) || c.Type == dom.TypeElement && tablePart(e.style(c).Display) {
@@ -2128,8 +2160,9 @@ func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 	return h, ascent, h - ascent
 }
 
+// collect is what nodes put on lines. The caller releases it.
 func (e *engine) collect(nodes []*dom.Node, cbW, cbH float64, forMeasure bool) []atom {
-	var out []atom
+	out := e.atomRoom()
 	for _, n := range nodes {
 		e.collectOne(n, cbW, cbH, forMeasure, &out)
 	}
@@ -2143,10 +2176,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	if n.Type == dom.TypeText {
 		st := e.style(n.Parent)
 		start := len(*out)
-		e.appendText(n.Text, st, out)
-		for i := start; i < len(*out); i++ {
-			(*out)[i].node = n.Parent
-		}
+		*out = append(*out, e.words(n, st)...)
 		if !forMeasure && len(*out) > start {
 			u := e.standing(n.Parent)
 			for i := start; i < len(*out); i++ {
@@ -2233,6 +2263,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			a := atom{kind: atomImage, st: st, img: img, w: m[3] + w + m[1], h: h, margin: m, node: n, wrap: e.wraps(n)}
 			if !forMeasure {
 				a.upright = e.standingBox(n, st, m[0]+h+m[2], 0)
+				a.moved = relativeOffset(st, cbW, cbH)
 			}
 			*out = append(*out, a)
 			return
@@ -2283,6 +2314,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		}
 		*out = append(*out, a)
 	}
+	first := len(*out)
 	gap(marL, n.Parent)
 	gap(padL+st.BorderWidth[3], n)
 	before := len(*out)
@@ -2297,6 +2329,12 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	if len(*out) > before {
 		gap(padR+st.BorderWidth[1], n)
 		gap(marR, n.Parent)
+	}
+	if d := relativeOffset(st, cbW, cbH); d != [2]float64{} && !forMeasure {
+		for i := first; i < len(*out); i++ {
+			a := &(*out)[i]
+			a.moved[0], a.moved[1] = a.moved[0]+d[0], a.moved[1]+d[1]
+		}
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/collate"
@@ -95,6 +96,19 @@ type Isolate struct {
 	hosted                 *value.Env
 	preparing              bool // Error.prepareStackTrace is running
 
+	// Start runs fn on a new goroutine. Worker uses it. The host may replace
+	// it so the goroutine is accounted to a Proc.
+	Start func(func())
+	// ReadFile loads a script for Worker and importScripts.
+	ReadFile func(name string) (string, error)
+	// PrepareWorker, if set, runs on each new worker isolate before its script.
+	PrepareWorker func(*Isolate)
+	wake          chan struct{}
+	pendMu        sync.Mutex
+	pending       []waiter
+	kids          []*d8Worker
+	nextWait      uint64
+
 	// ModuleHost loads modules; without it every import fails.
 	ModuleHost   ModuleHost
 	modules      map[string]*module // by URL, and type if not JavaScript
@@ -118,6 +132,8 @@ func NewIsolate(cfg TierConfig) *Isolate {
 	}
 	iso := &Isolate{collected: &collected{},
 		shapes: value.NewShapeTree(), cells: map[string]*value.Cell{}, cfg: cfg,
+		wake:      make(chan struct{}, 1),
+		Start:     func(fn func()) { go fn() },
 		errProtos: map[string]*value.Object{}, taProtos: map[string]*value.Object{},
 		protos: map[string]*value.Object{}, intr: map[string]V{}, symFor: map[string]*value.Symbol{},
 		regs: make([]V, regBlock), privateOnNonExtensible: true,
@@ -278,6 +294,7 @@ func (iso *Isolate) EnterCall(fn *value.Function, this V, args []V) (*ignition.C
 	iso.top = c
 	iso.depth++
 	if iso.calls++; iso.calls&0xff == 0 {
+		iso.settleShared(iso.ctx)
 		if err := iso.ctx.Err(); err != nil {
 			iso.LeaveCall(c)
 			return nil, err
@@ -322,7 +339,12 @@ func (iso *Isolate) syntaxError(err error) error {
 		if se.Kind != "" {
 			kind = se.Kind
 		}
-		return ignition.Throw(iso, kind, "%s", se.Msg)
+		ex := ignition.Throw(iso, kind, "%s", se.Msg)
+		if js, ok := ex.(*ignition.JSException); ok && js.Val.Obj() != nil {
+			js.Val.Obj().Define("line", value.Smi(int32(se.Line)), value.HiddenFlags)
+			js.Val.Obj().Define("column", value.Smi(int32(se.Col)), value.HiddenFlags)
+		}
+		return ex
 	}
 	return ignition.Throw(iso, kind, "%s", err.Error())
 }

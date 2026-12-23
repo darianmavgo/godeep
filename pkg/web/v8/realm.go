@@ -235,4 +235,5 @@ func (iso *Isolate) installBuiltins() {
 	iso.installIntl()
 	iso.installTemporal()
 	iso.installMisc()
+	iso.installWorker()
 }

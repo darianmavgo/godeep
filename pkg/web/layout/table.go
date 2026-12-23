@@ -2,7 +2,6 @@ package layout
 
 import (
 	"image/color"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -165,7 +164,7 @@ func spanAttr(n *dom.Node, name string, most int) int {
 
 // tableOf measures the table n, which goes in a box cbW wide.
 func (e *engine) tableOf(n *dom.Node, cbW float64) *table {
-	key := intrKey{node: n, cbW: int64(math.Round(cbW * 4))}
+	key := e.widthKey(n, cbW, false)
 	if t := e.tables[key]; t != nil {
 		return t
 	}
