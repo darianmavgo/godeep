@@ -31,6 +31,8 @@ type Box struct {
 	BorderW  [4]float64
 	Margin   [4]float64
 	Focused  bool
+	Pinned   bool        // it stays in place when the page scrolls
+	abs      []*absChild // the elements out of the flow that are placed in it
 	CaretX   float64
 	CaretY   float64
 	CaretH   float64
@@ -125,7 +127,12 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	if icbH <= 0 {
 		icbH = -1
 	}
-	return e.layoutBlock(el, 0, 0, viewport, icbH)
+	b := e.layoutBlock(el, 0, 0, viewport, icbH)
+	e.placeRest(viewport, vh)
+	if b != nil {
+		sortTree(b)
+	}
+	return b
 }
 
 type intrKey struct {
@@ -151,6 +158,9 @@ type engine struct {
 	intrCache    map[intrKey]float64
 	posCB        [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
 	floats       []floatRect
+	pending      []*absChild // elements out of the flow that wait for the box they are placed in
+	held         []*absChild // those met on the line being put together
+	inside       *dom.Node   // the positioned inline element whose content is being collected
 	clamp        *int // lines left in the nearest box with -webkit-line-clamp
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
 }
@@ -455,8 +465,12 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	var contentH float64
 	var absNodes []*dom.Node
 
+	mark := len(e.pending)
+	savedInside := e.inside
+	e.inside = nil
+	defer func() { e.inside = savedInside }()
 	savedPosCB := e.posCB
-	if st.Position != "" && st.Position != "static" {
+	if holdsAbsolute(st) {
 		padW := contentW + pad[1] + pad[3]
 		padH := specH + pad[0] + pad[2]
 		if !heightSet {
@@ -502,7 +516,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	default:
 		segs := e.partition(n)
 		if len(segs) == 1 && segs[0].block == nil {
-			b.Lines = e.wrapLines(segs[0].inlines, st, contentX, contentY, contentW, childCBH)
+			b.Lines = e.wrapLines(b, segs[0].inlines, st, contentX, contentY, contentW, childCBH)
 			for _, ln := range b.Lines {
 				if bottom := ln.Y + ln.H - contentY; bottom > contentH {
 					contentH = bottom
@@ -515,10 +529,6 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			for _, seg := range segs {
 				if seg.block != nil {
 					cst := e.style(seg.block)
-					if cst.Position == "absolute" || cst.Position == "fixed" {
-						absNodes = append(absNodes, seg.block)
-						continue
-					}
 					if cst.Clear == "left" || cst.Clear == "right" || cst.Clear == "both" {
 						cy = e.nextFloatClearY(cy, cst.Clear)
 					}
@@ -583,7 +593,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 					hasPrevBlock = true
 					continue
 				}
-				lines := e.wrapLines(seg.inlines, st, contentX, cy, contentW, childCBH)
+				lines := e.wrapLines(b, seg.inlines, st, contentX, cy, contentW, childCBH)
 				if len(lines) == 0 {
 					continue
 				}
@@ -647,28 +657,10 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	b.W = contentW + pad[1] + pad[3] + bw[1] + bw[3]
 	b.H = contentH + pad[0] + pad[2] + bw[0] + bw[2]
 
-	// Second pass: lay out absolute/fixed children now that containing block padding box is known.
-	if len(absNodes) > 0 {
-		cbAbsX, cbAbsY, cbAbsW, cbAbsH := e.posCB[0], e.posCB[1], e.posCB[2], e.posCB[3]
-		if st.Position != "" && st.Position != "static" {
-			cbAbsX = b.X + bw[3]
-			cbAbsY = b.Y + bw[0]
-			cbAbsW = b.W - bw[3] - bw[1]
-			cbAbsH = b.H - bw[0] - bw[2]
-			if cbAbsW < 0 {
-				cbAbsW = 0
-			}
-			if cbAbsH < 0 {
-				cbAbsH = 0
-			}
-		}
-		for _, an := range absNodes {
-			if pos := e.layoutPositioned(an, cbAbsX, cbAbsY, cbAbsW, cbAbsH); pos != nil {
-				b.Children = append(b.Children, pos)
-			}
-		}
+	for _, an := range absNodes {
+		e.holdItem(an, b, contentX, contentY)
 	}
-	sortChildrenPaintOrder(b, n)
+	e.placeAll(b, mark)
 
 	if st.Position == "relative" {
 		dx, dy := 0.0, 0.0
@@ -993,103 +985,6 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	return strutH
 }
 
-func (e *engine) layoutPositioned(n *dom.Node, cbX, cbY, cbW, cbH float64) *Box {
-	st := e.style(n)
-	if st.Display == "none" || n.HasAttr("hidden") || n.HasAttr("popover") || (n.Tag == "dialog" && !n.HasAttr("open")) {
-		return nil
-	}
-	baseX, baseY := cbX, cbY
-	if st.Position == "fixed" {
-		baseX, baseY = 0, 0
-		vw, vh := css.Viewport()
-		if vw > 0 {
-			cbW = vw
-		}
-		if vh > 0 {
-			cbH = vh
-		}
-	}
-	var left, right, top, bottom float64
-	hasL, hasR, hasT, hasB := false, false, false, false
-	if st.Left.Unit != css.UnitAuto {
-		if v, ok := css.Resolve(st.Left, st.FontSize, cbW); ok {
-			left, hasL = v, true
-		}
-	}
-	if st.Right.Unit != css.UnitAuto {
-		if v, ok := css.Resolve(st.Right, st.FontSize, cbW); ok {
-			right, hasR = v, true
-		}
-	}
-	if st.Top.Unit != css.UnitAuto {
-		if v, ok := css.Resolve(st.Top, st.FontSize, cbH); ok {
-			top, hasT = v, true
-		}
-	}
-	if st.Bottom.Unit != css.UnitAuto {
-		if v, ok := css.Resolve(st.Bottom, st.FontSize, cbH); ok {
-			bottom, hasB = v, true
-		}
-	}
-
-	availW := cbW
-	if st.Width.Unit == css.UnitAuto {
-		if hasL && hasR {
-			availW = cbW - left - right
-			if availW < 0 {
-				availW = 0
-			}
-		} else {
-			ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
-			mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
-			iw := e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
-			if iw > 0 && iw < availW {
-				availW = iw
-			}
-		}
-	}
-	availH := cbH
-	if st.Height.Unit == css.UnitAuto && hasT && hasB && cbH >= 0 {
-		availH = cbH - top - bottom
-		if availH < 0 {
-			availH = 0
-		}
-	}
-
-	px, py := baseX, baseY
-	if hasL {
-		px = baseX + left
-	}
-	if hasT {
-		py = baseY + top
-	}
-	child := e.layoutBlock(n, px, py, availW, availH)
-	if child == nil {
-		return nil
-	}
-	if st.Height.Unit == css.UnitAuto && hasT && hasB && availH > child.H {
-		child.H = availH
-	}
-	dx, dy := 0.0, 0.0
-	if !hasL && hasR {
-		targetX := baseX + cbW - right - child.W
-		dx = targetX - child.X
-	}
-	if !hasT && hasB && cbH >= 0 {
-		targetY := baseY + cbH - bottom - child.H
-		dy = targetY - child.Y
-	}
-	if dx != 0 || dy != 0 {
-		shiftBox(child, dx, dy)
-	}
-	if st.Transform != "" && st.Transform != "none" {
-		if tdx, tdy := evalTransformTranslate(st.Transform, st.FontSize, child.W, child.H); tdx != 0 || tdy != 0 {
-			shiftBox(child, tdx, tdy)
-		}
-	}
-	return child
-}
-
 func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool, absNodes *[]*dom.Node) float64 {
 	var items []*dom.Node
 	var collectGridItems func(parent *dom.Node)
@@ -1313,6 +1208,16 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		}
 	}
 
+	if heightSet && st.GridTemplateRows == "" { // rows of no set height share what is left
+		free := specH - rowGap*float64(maxRow-1)
+		for _, h := range rowH {
+			free -= h
+		}
+		for r := range rowH {
+			rowH[r] += max(0, free) / float64(maxRow)
+		}
+	}
+
 	// Compute cumulative row Y positions.
 	rowY := make([]float64, maxRow)
 	cy := contentY
@@ -1358,6 +1263,8 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				dy += freeY / 2
 			case aa == "flex-end" || aa == "end":
 				dy += freeY
+			case aa == "" || aa == "stretch" || aa == "normal":
+				e.stretchItem(child, freeY)
 			}
 		}
 		if dy != 0 {
@@ -1691,6 +1598,8 @@ func (e *engine) layoutGridAreas(b *Box, st *css.Style, items []*dom.Node, conte
 				dy += (rowH[li.rect.r0] - li.outerH) / 2
 			case "flex-end", "end":
 				dy += rowH[li.rect.r0] - li.outerH
+			case "", "stretch", "normal":
+				e.stretchItem(li.box, rowH[li.rect.r0]-li.outerH)
 			}
 		}
 		shiftBox(li.box, 0, dy)
@@ -2158,9 +2067,6 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	for _, seg := range segs {
 		if seg.block != nil {
 			cst := e.style(seg.block)
-			if cst.Position == "absolute" || cst.Position == "fixed" {
-				continue
-			}
 			ml, _ := marginUsed(cst.Margin[3], cst.FontSize, cbW)
 			mr, _ := marginUsed(cst.Margin[1], cst.FontSize, cbW)
 			w := e.intrinsicBorderBoxWidth(seg.block, cbW) + ml + mr
@@ -2424,7 +2330,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 						itemW = iw
 					}
 				}
-				lines := e.wrapLines([]*dom.Node{it}, st, contentX, cy, itemW, -1)
+				lines := e.wrapLines(b, []*dom.Node{it}, st, contentX, cy, itemW, -1)
 				if len(lines) > 0 {
 					h := lines[len(lines)-1].Y + lines[len(lines)-1].H - cy
 					child = &Box{Anon: true, Style: st, X: contentX, Y: cy, W: itemW, H: h, ContentW: itemW, ContentH: h, Lines: lines}
@@ -2641,7 +2547,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			if it.Type == dom.TypeElement {
 				child = e.layoutFlexItem(it, cx, cy, baseW[i], flexCBH)
 			} else {
-				wrapped := e.wrapLines([]*dom.Node{it}, st, cx, cy, baseW[i], -1)
+				wrapped := e.wrapLines(b, []*dom.Node{it}, st, cx, cy, baseW[i], -1)
 				if len(wrapped) > 0 {
 					h := wrapped[len(wrapped)-1].Y + wrapped[len(wrapped)-1].H - cy
 					child = &Box{Anon: true, Style: st, X: cx, Y: cy, W: baseW[i], H: h, ContentW: baseW[i], ContentH: h, Lines: wrapped}
@@ -2740,9 +2646,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				if ch.Style == nil || ch.Style.Height.Unit == css.UnitAuto {
 					targetH := crossH - ch.Margin[0] - ch.Margin[2]
 					if targetH > ch.H {
-						delta := targetH - ch.H
-						ch.H = targetH
-						ch.ContentH += delta
+						e.stretch(ch, targetH-ch.H)
 					}
 				}
 			case "center":
@@ -3327,7 +3231,7 @@ func (e *engine) containsBlock(n *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement {
 		return false
 	}
-	if d := e.style(n).Display; d == "none" || isAtomicInlineDisplay(d) {
+	if st := e.style(n); st.Display == "none" || isAtomicInlineDisplay(st.Display) || outOfFlow(st) {
 		// An atomic inline (inline-block, inline-flex, ...) is one box on its
 		// parent's line: block descendants (Material buttons' absolutely
 		// positioned ripple layers) stay inside it and never split the line.
@@ -3406,8 +3310,8 @@ func (e *engine) isBlock(n *dom.Node) bool {
 	if st.Display == "none" {
 		return false
 	}
-	if st.Position == "absolute" || st.Position == "fixed" {
-		return true
+	if outOfFlow(st) {
+		return false // it stands on the line, and takes no room there
 	}
 	if st.Float == "left" || st.Float == "right" {
 		return true
@@ -3530,6 +3434,12 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	if n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden") {
 		return
 	}
+	if outOfFlow(st) {
+		if !forMeasure {
+			e.held = append(e.held, &absChild{node: n, box: &Box{Node: n, Style: st}, at: len(*out), inside: e.inside})
+		}
+		return
+	}
 	if n.Tag == "br" {
 		*out = append(*out, atom{kind: atomBreak, st: st})
 		return
@@ -3614,9 +3524,14 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		gap(leadGap)
 	}
 	before := len(*out)
+	inside := e.inside
+	if holdsAbsolute(st) {
+		e.inside = n
+	}
 	for _, c := range e.composedChildren(n) {
 		e.collectOne(c, cbW, cbH, forMeasure, out)
 	}
+	e.inside = inside
 	if trailGap > 0 && len(*out) > before {
 		gap(trailGap)
 	}

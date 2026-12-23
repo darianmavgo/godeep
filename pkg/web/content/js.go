@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+	"weak"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -893,6 +894,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 		settle = 150 * time.Millisecond
 	}
 	wait := max(10*time.Second, settle*2)
+	p.startImageEvents()
 	_ = p.Runtime.Settle(ctx, settle, wait)
 	p.FlushCanvases()
 	p.JSErrors = append(p.JSErrors[:0], p.Runtime.Errors()...)
@@ -1429,6 +1431,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if img := p.picture(n); img != nil {
 				b := img.Bounds()
 				return []any{b.Dx(), b.Dy()}, nil
+			}
+			if src, ok := p.broken[weak.Make(n)]; ok && src == n.Get("src") {
+				return []any{0, 0}, nil
 			}
 		}
 		return nil, nil

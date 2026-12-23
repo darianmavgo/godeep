@@ -578,9 +578,7 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 		if n.Get("src") != src {
 			return // changed again: that download reports
 		}
-		event := "error"
 		if img != nil {
-			event = "load"
 			if p.picture(n) != img {
 				p.Replaced[n] = img
 				if n.Parent != nil {
@@ -588,7 +586,7 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 				}
 			}
 		}
-		_, _ = p.Runtime.Call("__dispatchEventByID", id, event, false)
+		p.fireImageEvent(n, img != nil)
 	})
 }
 
@@ -725,6 +723,9 @@ func (p *Page) startAsyncImages(ctx context.Context, jobs []*imageJob, onUpdate 
 			a.mu.Unlock()
 			if err == nil {
 				poke()
+			}
+			if ctx.Err() == nil {
+				p.imageDone(j)
 			}
 		})
 		a.mu.Lock()

@@ -119,6 +119,8 @@ type Page struct {
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
 	parked            map[weak.Pointer[dom.Node]]image.Image // of elements outside the document
+	broken            map[weak.Pointer[dom.Node]]string      // the src of pictures that failed
+	imageEvents       imageEvents
 	readable          readableImages
 	Title             string
 	Warnings          []string
@@ -816,6 +818,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	if !opt.AsyncImages {
 		for _, j := range imgJobs {
+			out.imageDone(j)
 			if j.warn != "" && !j.preload {
 				out.Warnings = append(out.Warnings, j.warn)
 			} else if j.img != nil {

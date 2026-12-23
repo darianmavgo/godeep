@@ -117,12 +117,21 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 	return math.Ceil(maxLine)
 }
 
-func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH float64) []Line {
+// wrapLines puts nodes on lines. What is out of the flow becomes a child of b.
+func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, maxW, cbH float64) []Line {
+	mark := len(e.held)
 	clamp := e.clamp
 	e.clamp = nil // boxes on the lines have lines of their own
 	atoms := e.collect(nodes, maxW, cbH, false)
 	e.clamp = clamp
+	var held []heldAt
+	for _, c := range e.held[mark:] {
+		b.Children = append(b.Children, c.box)
+		held = append(held, heldAt{child: c})
+	}
+	e.held = e.held[:mark]
 	if len(atoms) == 0 || clamp != nil && *clamp <= 0 {
+		e.placeHeld(held, nil, x, y, maxW, block.TextAlign)
 		return nil
 	}
 	strutH, strutA, strutD := e.strut(block)
@@ -191,7 +200,17 @@ func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH 
 		empty, space = true, false
 		lineX, limit, penY = lineBoxBounds(penY)
 	}
+	next := 0
+	note := func(i int) { // the elements held before atom i stand here
+		for ; next < len(held) && held[next].child.at <= i; next++ {
+			held[next].line = len(lines)
+			if !empty {
+				held[next].x = cur.width
+			}
+		}
+	}
 	for i := range atoms {
+		note(i)
 		a := &atoms[i]
 		if clamp != nil && len(lines) > *clamp {
 			break // there is a line more than are shown
@@ -247,6 +266,7 @@ func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH 
 			empty, space = false, false
 		}
 	}
+	note(len(atoms))
 	flush(false)
 
 	if clamp != nil {
@@ -292,6 +312,7 @@ func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH 
 		}
 		out = append(out, line)
 	}
+	e.placeHeld(held, out, x, y, maxW, block.TextAlign)
 	return out
 }
 

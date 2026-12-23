@@ -286,3 +286,97 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 	}
 	return max(w, chrome)
 }
+
+// stretch makes a box higher that was laid out with the height of its
+// content, and places the content of a flex box anew.
+func (e *engine) stretch(b *Box, by float64) {
+	b.H += by
+	b.ContentH += by
+	defer e.placeAgain(b)
+	st := b.Style
+	if by <= 0 || st == nil || b.Anon || !strings.HasSuffix(st.Display, "flex") {
+		return
+	}
+	var items []*Box
+	for _, c := range b.Children {
+		if c.Style != nil && !c.Anon && outOfFlow(c.Style) {
+			continue
+		}
+		items = append(items, c)
+	}
+	autoMargin := func(c *Box, side int) bool { return !c.Anon && c.Style != nil && c.Style.Margin[side].Unit == css.UnitAuto }
+	if st.FlexDirection == "column" || st.FlexDirection == "column-reverse" {
+		grow, autos := 0.0, 0.0
+		for _, c := range items {
+			if !c.Anon && c.Style != nil {
+				grow += c.Style.FlexGrow
+			}
+			for _, side := range []int{0, 2} {
+				if autoMargin(c, side) {
+					autos++
+				}
+			}
+		}
+		at := 0.0
+		if grow == 0 && autos == 0 {
+			switch st.JustifyContent {
+			case "center":
+				at = by / 2
+			case "flex-end":
+				at = by
+			}
+		}
+		for i, c := range items {
+			if grow == 0 && autoMargin(c, 0) {
+				at += by / autos
+			}
+			shiftBox(c, 0, at)
+			switch {
+			case grow > 0:
+				if !c.Anon && c.Style != nil && c.Style.FlexGrow > 0 {
+					share := by * c.Style.FlexGrow / max(grow, 1)
+					e.stretch(c, share)
+					at += share
+				}
+			case autoMargin(c, 2):
+				at += by / autos
+			case autos == 0 && st.JustifyContent == "space-between" && i+1 < len(items):
+				at += by / float64(len(items)-1)
+			}
+		}
+		return
+	}
+	if st.FlexWrap == "wrap" || st.FlexWrap == "wrap-reverse" {
+		return
+	}
+	for _, c := range items {
+		align := st.AlignItems
+		if !c.Anon && c.Style != nil && c.Style.AlignSelf != "" && c.Style.AlignSelf != "auto" {
+			align = c.Style.AlignSelf
+		}
+		top, bottom := autoMargin(c, 0), autoMargin(c, 2)
+		switch {
+		case top && bottom:
+			shiftBox(c, 0, by/2)
+		case top:
+			shiftBox(c, 0, by)
+		case bottom:
+		case align == "center":
+			shiftBox(c, 0, by/2)
+		case align == "flex-end":
+			shiftBox(c, 0, by)
+		case (align == "stretch" || align == "") && (c.Anon || c.Style == nil || c.Style.Height.Unit == css.UnitAuto):
+			e.stretch(c, by)
+		}
+	}
+}
+
+// stretchItem makes a grid item as high as its area if its height is auto.
+func (e *engine) stretchItem(b *Box, by float64) {
+	if b.Style == nil || b.Style.Height.Unit != css.UnitAuto || b.Style.AspectRatio > 0 || b.Image != nil {
+		return
+	}
+	if _, ok := e.replacedElem(b.Node); !ok {
+		e.stretch(b, by)
+	}
+}

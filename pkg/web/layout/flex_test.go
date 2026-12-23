@@ -41,3 +41,22 @@ func TestFlexRowWidths(t *testing.T) {
 		}
 	}
 }
+
+// A box as high as its row places its own items by that height.
+func TestStretchedFlexBox(t *testing.T) {
+	for _, c := range []struct {
+		style string
+		y, h  float64
+	}{
+		{"align-items:center", 40, 20},
+		{"align-items:flex-end", 80, 20},
+		{"", 0, 100},
+		{"flex-direction:column;justify-content:center", 40, 20},
+		{"flex-direction:column;justify-content:flex-end", 80, 20},
+	} {
+		doc, styles := styled(t, `<!doctype html><body style="margin:0"><div style="display:flex"><div style="height:100px;width:10px"></div><div style="display:flex;`+c.style+`"><div id=t><div style="height:20px;width:20px"></div></div></div></div>`)
+		if b := Layout(doc, styles, nil, skia.NewFonts(), 800).ByID("t"); b.Y != c.y || b.H != c.h {
+			t.Errorf("%q: at %v, %v high, want %v, %v", c.style, b.Y, b.H, c.y, c.h)
+		}
+	}
+}
