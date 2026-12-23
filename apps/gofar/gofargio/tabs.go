@@ -157,6 +157,11 @@ func (w *Window) selectTab(i int) {
 func (w *Window) setCur(i int) {
 	if i != w.cur {
 		w.opened = 0
+		for j, t := range w.tabs {
+			if j != i {
+				t.web.margin = margin{} // only for the tab shown
+			}
+		}
 	}
 	w.cur = i
 }

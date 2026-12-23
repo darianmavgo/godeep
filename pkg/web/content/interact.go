@@ -201,6 +201,17 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 	return box.Extent()
 }
 
+// PaintStill paints the part of p that dst is, as it was last laid out, without
+// what stays in place when the window scrolls. It reports false if p has
+// changed since.
+func (p *Page) PaintStill(dst *image.NRGBA, scale float64) bool {
+	if p.lastBox == nil || p.boxDirty || p.stylesDirty {
+		return false
+	}
+	paint.PaintStill(dst, p.lastBox, scale)
+	return true
+}
+
 // HitTest returns the deepest DOM node at CSS document coordinates (docX, docY).
 func (p *Page) HitTest(docX, docY float64) *dom.Node {
 	if p == nil || p.Doc == nil {

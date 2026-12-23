@@ -496,7 +496,7 @@ func TestWebViewHoverOutlineTickAndFormPost(t *testing.T) {
 		t.Fatalf("missing #next box")
 	}
 	lx, ly := boxCenter(linkBox)
-	w.updateWebHover(lx, ly)
+	hoverWeb(w, lx, ly)
 	if !w.web.hoverPtr || w.hover != srv.URL+"/page2" {
 		t.Errorf("hover #next: ptr=%v hover=%q, want true %q", w.web.hoverPtr, w.hover, srv.URL+"/page2")
 	}
@@ -505,7 +505,7 @@ func TestWebViewHoverOutlineTickAndFormPost(t *testing.T) {
 		t.Fatalf("missing #field box")
 	}
 	fx, fy := boxCenter(fieldBox)
-	w.updateWebHover(fx, fy)
+	hoverWeb(w, fx, fy)
 	if !w.web.hoverText {
 		t.Errorf("hover #field: hoverText=%v, want true", w.web.hoverText)
 	}
@@ -574,7 +574,7 @@ func TestFindInPageAndHoverCleanup(t *testing.T) {
 		t.Fatal("missing #lnk box")
 	}
 	lx, ly := boxCenter(lnkBox)
-	w.updateWebHover(lx, ly)
+	hoverWeb(w, lx, ly)
 	if !w.web.hoverPtr || w.hover != "https://example.com" {
 		t.Fatalf("hover #lnk: ptr=%v hover=%q", w.web.hoverPtr, w.hover)
 	}
@@ -918,7 +918,7 @@ func TestWebViewHoverURLPill(t *testing.T) {
 		t.Fatal("missing #reg box")
 	}
 	rx, ry := boxCenter(regBox)
-	w.updateWebHover(rx, ry)
+	hoverWeb(w, rx, ry)
 	if w.hover != "https://pkg.go.dev/net/http" {
 		t.Fatalf("hover #reg = %q", w.hover)
 	}
@@ -930,7 +930,7 @@ func TestWebViewHoverURLPill(t *testing.T) {
 		t.Fatal("missing #yt box")
 	}
 	yx, yy := boxCenter(ytBox)
-	w.updateWebHover(yx, yy)
+	hoverWeb(w, yx, yy)
 	if w.hover != ytURL {
 		t.Fatalf("hover #yt = %q, want %q", w.hover, ytURL)
 	}

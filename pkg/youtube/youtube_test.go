@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -42,10 +43,17 @@ func TestParseVideoID(t *testing.T) {
 	}
 }
 
-func TestLiveResolveAndMux(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping live YouTube test in -short mode")
+// live skips a test that contacts YouTube unless it is asked for: YouTube takes
+// many automatic requests from one address for a bot.
+func live(t *testing.T) {
+	t.Helper()
+	if os.Getenv("YOUTUBE_LIVE") != "1" {
+		t.Skip("set YOUTUBE_LIVE=1 to contact YouTube")
 	}
+}
+
+func TestLiveResolveAndMux(t *testing.T) {
+	live(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
@@ -141,9 +149,7 @@ func TestLiveResolveAndMux(t *testing.T) {
 }
 
 func TestLiveLongStreamPast12MiBAndSample(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping live YouTube long-stream test in -short mode")
-	}
+	live(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 

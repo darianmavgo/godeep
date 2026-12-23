@@ -27,7 +27,7 @@ import (
 
 // tickWait is how long a frame waits for the page's tasks. Most end sooner,
 // and then the frame shows what they did.
-const tickWait = 10 * time.Millisecond
+var tickWait = 10 * time.Millisecond
 
 // maxHeld is how many clicks and keys are kept for a page that is away.
 const maxHeld = 256
@@ -38,6 +38,8 @@ type awayPage struct {
 	done  chan struct{}
 	state atomic.Int32 // awayRunning, then one of the others
 	tick  tickResult   // set before done is closed
+	then  func()       // what the window does with an event's result
+	late  bool         // a frame has gone by without the page
 
 	url, title string
 	focused    *dom.Node
@@ -65,10 +67,37 @@ type heldEvent struct {
 
 // sendAway runs the page's tasks, and lays it out if they changed it.
 func (w *Tab) sendAway(viewCSSW float64) {
+	w.runAway(viewCSSW, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
+		var t tickResult
+		t.dirty, t.wait, t.wantsFrame = p.Tick()
+		return t, focused
+	}, nil)
+}
+
+// script gives the page an event, whose scripts can take long too, and gives
+// the window the result.
+func (w *Tab) script(run func(p *content.Page, focused *dom.Node) content.ClickResult, then func(content.ClickResult)) {
+	ws := &w.web
+	var res content.ClickResult
+	w.runAway(ws.viewW, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
+		res = run(p, focused)
+		if res.Blur {
+			focused = nil
+		} else if res.Focus != nil {
+			focused = res.Focus
+		}
+		return tickResult{dirty: p.ConsumeDOMChanged() || res.Changed}, focused
+	}, func() { then(res) })
+	w.takeBack(max(time.Millisecond, time.Until(ws.waitUntil)))
+}
+
+// runAway has the page to itself until run is done, which says what came of
+// it and which element has the focus then.
+func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tickResult, *dom.Node), then func()) {
 	ws := &w.web
 	p := ws.page
 	a := &awayPage{
-		page: p, done: make(chan struct{}), url: p.URL, title: p.Title,
+		page: p, done: make(chan struct{}), then: then, url: p.URL, title: p.Title,
 		focused: ws.focused, typing: isTextInput(ws.focused), scripted: ws.scriptFocus, box: ws.box,
 	}
 	scrollY := ws.scrollY
@@ -81,11 +110,11 @@ func (w *Tab) sendAway(viewCSSW float64) {
 			close(a.done)
 			w.poke()
 		}()
-		t := &a.tick
-		t.dirty, t.wait, t.wantsFrame = p.Tick()
-		if t.dirty && a.state.Load() == awayRunning {
+		var focused *dom.Node
+		a.tick, focused = run(p, a.focused)
+		if a.tick.dirty && viewCSSW > 0 && a.state.Load() == awayRunning {
 			p.ScrollTo(0, scrollY)
-			p.LayoutBox(viewCSSW, a.focused)
+			p.LayoutBox(viewCSSW, focused)
 		}
 	})
 }
@@ -121,10 +150,20 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 	ws.away = nil
 	ws.page, ws.focused, ws.scriptFocus, ws.box = a.page, a.focused, a.scripted, a.box
 	ws.page.ScrollTo(0, ws.scrollY)
-	ws.ticked, ws.tick = true, a.tick
 	if a.tick.dirty {
 		ws.dirtyLayout, ws.dirtyPaint = true, true
-		w.syncWebFocus()
+	}
+	switch {
+	case a.then == nil:
+		ws.ticked, ws.tick = true, a.tick
+		if a.tick.dirty {
+			w.syncWebFocus()
+		}
+	default:
+		if a.late { // show what came of it before the page's tasks run
+			ws.ticked, ws.tick = true, tickResult{wantsFrame: true}
+		}
+		a.then()
 	}
 	return true
 }
@@ -186,17 +225,129 @@ func (ws *webState) pageScrolled() {
 	}
 }
 
+// margin is the page around what the window shows, as it was a moment ago: what
+// comes into view while the page is away. It holds the rows from lo to hi of
+// the document, row y in row y modulo its height, so that scrolling paints only
+// what is new.
+type margin struct {
+	img    *image.NRGBA
+	op     paint.ImageOp
+	scale  float64
+	lo, hi int
+	at     time.Time // when it was begun
+	of     uint64    // webState.paints then
+}
+
+// marginEvery is how often the margin of a page that changes is painted.
+const marginEvery = 250 * time.Millisecond
+
+// keepMargin paints a piece of what the margin lacks: half a window above and
+// below. painted: this frame has painted all of the page, which is enough.
+func (w *Tab) keepMargin(gtx layout.Context, painted bool) {
+	ws := &w.web
+	m := &ws.margin
+	h := ws.cacheSize.Y
+	if ws.page == nil || !ws.cacheValid || ws.scrollMx <= 0 || h < 4 {
+		return
+	}
+	soon := func(d time.Duration) { gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(d)}) }
+	top, scale := ws.cacheScrollY, ws.cacheScale
+	size := image.Pt(ws.cacheSize.X, 2*h)
+	from := max(0, top-h/2)
+	to := max(from, min(top+h+h/2, int(ws.docH*scale)))
+	switch {
+	case m.img == nil || m.img.Rect.Size() != size || m.scale != scale:
+		*m = margin{img: image.NewNRGBA(image.Rectangle{Max: size}), scale: scale, lo: top + h, hi: top + h, at: gtx.Now, of: ws.paints}
+	case m.of != ws.paints:
+		if left := marginEvery - gtx.Now.Sub(m.at); left > 0 {
+			soon(left)
+			return
+		}
+		m.lo, m.hi, m.at, m.of = top+h, top+h, gtx.Now, ws.paints
+	case m.hi < from || m.lo > to:
+		m.lo, m.hi = top+h, top+h
+	}
+	if m.hi >= to && m.lo <= from {
+		return
+	}
+	if painted {
+		soon(16 * time.Millisecond)
+		return
+	}
+	a, b := m.hi, min(to, m.hi+h/4)
+	if m.hi >= to {
+		a, b = max(from, m.lo-h/4), m.lo
+	}
+	for y := a; y < b; {
+		row := y % size.Y
+		end := min(b, y+size.Y-row)
+		part := &image.NRGBA{Pix: m.img.Pix[row*m.img.Stride:], Stride: m.img.Stride, Rect: image.Rect(0, y, size.X, end)}
+		if !ws.page.PaintStill(part, scale) {
+			return
+		}
+		y = end
+	}
+	if m.hi >= to {
+		m.lo = a
+		m.hi = min(m.hi, m.lo+size.Y)
+	} else {
+		m.hi = b
+		m.lo = max(m.lo, m.hi-size.Y)
+	}
+	m.op = paint.NewImageOp(&image.RGBA{Pix: m.img.Pix, Stride: m.img.Stride, Rect: m.img.Rect})
+	if m.hi < to || m.lo > from {
+		soon(16 * time.Millisecond)
+	}
+}
+
+// draw draws the margin in a window scrolled to top.
+func (m *margin) draw(gtx layout.Context, top int) {
+	for y := m.lo; y < m.hi; {
+		n := m.img.Rect.Dy()
+		row := y % n
+		end := min(m.hi, y+n-row)
+		cl := clip.Rect(image.Rect(0, y-top, m.img.Rect.Dx(), end-top)).Push(gtx.Ops)
+		drawAt(gtx, m.op, m.img.Rect.Size(), y-row-top)
+		cl.Pop()
+		y = end
+	}
+}
+
+// drawAt draws a picture of the page whose top is y px down the window.
+func drawAt(gtx layout.Context, img paint.ImageOp, size image.Point, y int) {
+	defer op.Offset(image.Pt(0, y)).Push(gtx.Ops).Pop()
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	img.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+}
+
 // awayView shows the last picture of a page that is away.
 func (w *Tab) awayView(gtx layout.Context, size image.Point, scale, viewCSSH float64) {
 	ws := &w.web
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &ws.viewTag)
+	w.awayEvents(gtx, size, scale, viewCSSH)
+	w.awayPicture(gtx, size, scale, viewCSSH)
+}
+
+func (w *Tab) awayEvents(gtx layout.Context, size image.Point, scale, viewCSSH float64) {
 	for {
 		ev, ok := w.nextWebEvent(gtx)
 		if !ok {
-			break
+			return
 		}
 		w.awayEvent(gtx, ev, size, scale, viewCSSH)
+	}
+}
+
+func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH float64) {
+	ws := &w.web
+	ws.away.late = true
+	switch {
+	case ws.hoverPtr:
+		pointer.CursorPointer.Add(gtx.Ops)
+	case ws.hoverText:
+		pointer.CursorText.Add(gtx.Ops)
 	}
 	if ws.cacheValid {
 		img := ws.cacheImg
@@ -204,13 +355,11 @@ func (w *Tab) awayView(gtx layout.Context, size image.Point, scale, viewCSSH flo
 		back := focusCyan
 		back.R, back.G, back.B, back.A = img.Pix[n], img.Pix[n+1], img.Pix[n+2], 0xff
 		paint.Fill(gtx.Ops, back) // where the picture ends
-		by := ws.cacheScrollY - int(math.Round(ws.scrollY*scale))
-		st := op.Offset(image.Pt(0, by)).Push(gtx.Ops)
-		cl := clip.Rect{Max: ws.cacheSize}.Push(gtx.Ops)
-		ws.cacheOp.Add(gtx.Ops)
-		paint.PaintOp{}.Add(gtx.Ops)
-		cl.Pop()
-		st.Pop()
+		top := int(math.Round(ws.scrollY * scale))
+		if m := &ws.margin; m.hi > m.lo && m.scale == scale {
+			m.draw(gtx, top)
+		}
+		drawAt(gtx, ws.cacheOp, ws.cacheSize, ws.cacheScrollY-top)
 		w.paintFindHighlights(gtx, size, scale)
 		w.paintWebClickFeedback(gtx, size, scale)
 		w.paintRing(gtx, size, scale)
