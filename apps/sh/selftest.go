@@ -107,6 +107,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestFiles", "any", testFiles},
 		{"TestSQLite", "any", testSQLite},
 		{"TestGoBuild", "any", testGoBuild},
+		{"TestGoTest", "any", testGoTest},
 		{"TestAgy", "asked", testAgy},
 	}
 	here := guestTarget(env)

@@ -49,3 +49,15 @@ holds one file. The archive wins over the directories when both are there.
 
 Status (2026-12-23): compiles into the Mac kernel. Not run on the Mac:
 needs a boot of that kernel and the tree on GODEEPDATA.
+
+## `go test` and `go run` in godeep's shell
+
+Both build WebAssembly (`GOOS=wasip1 GOARCH=wasm`, unless the caller sets
+GOOS or GOARCH) and run the result in wazero, one Proc per program
+(`docs/tooling/DevTools.md` §2.2).
+
+Status (2026-12-23): the go command with these changes ran on Windows with
+its tools in-process and wazero's interpreter: passing and failing tests, a
+test stopped by `-timeout`, and `go run`. In godeep itself it is not run
+yet: that needs a boot and `selftest TestGoTest`. Of the 188 packages with
+tests, 148 pass as WebAssembly on Windows with wazero's compiler (`-short`).

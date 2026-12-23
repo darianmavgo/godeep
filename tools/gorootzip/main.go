@@ -41,11 +41,13 @@ func run(goBin, out string) error {
 
 	// For godeep, and for Linux: a plain program links for Linux, while one
 	// for godeep needs a board package (the kernel's).
+	// WebAssembly is what godeep runs itself: go test, go run.
 	var dirs []string
 	seen := map[string]bool{}
-	for _, goos := range []string{"godeep", "linux"} {
-		cmd := exec.Command(goBin, "list", "-f", "{{.Dir}}", "-deps", "testing")
-		cmd.Env = append(os.Environ(), "GOROOT="+goroot, "GOOS="+goos, "GOARCH=arm64", "CGO_ENABLED=0", "GO111MODULE=off")
+	for _, target := range []string{"godeep/arm64", "linux/arm64", "wasip1/wasm"} {
+		goos, goarch, _ := strings.Cut(target, "/")
+		cmd := exec.Command(goBin, "list", "-f", "{{.Dir}}", "-deps", "testing", "testing/internal/testdeps")
+		cmd.Env = append(os.Environ(), "GOROOT="+goroot, "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GO111MODULE=off")
 		b, err := cmd.Output()
 		if err != nil {
 			return cmdErr(goBin, err)

@@ -231,6 +231,12 @@ func RunErr(cmdargs ...any) error {
 func RunStdin(cmdline []string) {
 	env := slices.Clip(cfg.OrigEnv)
 	env = AppendPATH(env)
+	if RunsPrograms() {
+		if err := RunProgram(context.Background(), "", env, cmdline, os.Stdin, os.Stdout); err != nil {
+			Errorf("%v", err)
+		}
+		return
+	}
 	for try := range 3 {
 		cmd := exec.Command(cmdline[0], cmdline[1:]...)
 		cmd.Stdin = os.Stdin

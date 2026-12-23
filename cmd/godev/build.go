@@ -181,14 +181,20 @@ func (r *Run) tsnetOverlay() (path string, cleanup func(), err error) {
 	if err != nil {
 		return "", nil, err
 	}
+	// wazero's compiler (apps/wasm) gets its code pages from the board.
+	wazeroDir, err := modPkgDir("github.com/tetratelabs/wazero")
+	if err != nil {
+		return "", nil, err
+	}
 	overlay := struct {
 		Replace map[string]string
 	}{
 		Replace: map[string]string{
-			filepath.Join(tstunDir, "wrap_injection_errno.go"): stub,
-			filepath.Join(neterrDir, "neterror_godeep.go"):     r.Path("tools/godeep-overlay/neterror_godeep.go"),
-			filepath.Join(osfsDir, "os_posix.go"):              r.Path("tools/godeep-overlay/osfs_godeep.go"),
-			filepath.Join(gitDir, "worktree_godeep.go"):        r.Path("tools/godeep-overlay/worktree_godeep.go"),
+			filepath.Join(tstunDir, "wrap_injection_errno.go"):                      stub,
+			filepath.Join(neterrDir, "neterror_godeep.go"):                          r.Path("tools/godeep-overlay/neterror_godeep.go"),
+			filepath.Join(osfsDir, "os_posix.go"):                                   r.Path("tools/godeep-overlay/osfs_godeep.go"),
+			filepath.Join(gitDir, "worktree_godeep.go"):                             r.Path("tools/godeep-overlay/worktree_godeep.go"),
+			filepath.Join(wazeroDir, "internal", "platform", "mmap_unsupported.go"): r.Path("tools/godeep-overlay/wazero_mmap_godeep.go"),
 		},
 	}
 	if err := r.addModerncOverlay(modPkgDir, overlay.Replace); err != nil {
@@ -606,14 +612,15 @@ func gorootZipCurrent(path, goroot string) bool {
 		return false
 	}
 	defer zr.Close()
-	include, cgo := false, false
+	include, cgo, gotest := false, false, false
 	for _, f := range zr.File {
 		include = include || strings.HasPrefix(f.Name, "pkg/include/")
 		cgo = cgo || f.Name == "src/runtime/cgo/abi_arm64.h"
+		gotest = gotest || f.Name == "src/testing/internal/testdeps/deps.go" // go test in godeep
 		src, err := os.Stat(filepath.Join(goroot, filepath.FromSlash(f.Name)))
 		if err != nil || src.ModTime().After(st.ModTime()) {
 			return false
 		}
 	}
-	return include && cgo
+	return include && cgo && gotest
 }

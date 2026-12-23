@@ -1716,6 +1716,13 @@ func (r *runTestActor) Act(b *work.Builder, ctx context.Context, a *work.Action)
 
 		base.StartSigHandlers()
 		t0 = time.Now()
+		if base.RunsPrograms() {
+			err = base.RunProgram(ctx, cmd.Dir, cmd.Env, args, nil, stdout)
+			if ctx.Err() != nil {
+				cancelKilled = true
+			}
+			break
+		}
 		err = cmd.Run()
 
 		if !base.IsETXTBSY(err) {
