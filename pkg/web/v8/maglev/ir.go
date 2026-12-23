@@ -184,7 +184,7 @@ func (d *DeoptInfo) Refs(f func(*int)) {
 // Slot of an OpRuntime that works on an iterator.
 const (
 	IterOther = 1 + iota
-	IterStep // the next element, which OpGetIterator made easy for arrays
+	IterStep  // the next element, which OpGetIterator made easy for arrays
 )
 
 // Node is a single SSA value or side-effecting instruction in a Maglev Block.

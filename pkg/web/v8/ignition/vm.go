@@ -28,6 +28,8 @@ type Host interface {
 	MakeError(kind, msg string) V
 	Call(ctx context.Context, callee, this V, args []V) (V, error)
 	Construct(ctx context.Context, callee V, args []V, newTarget V) (V, error)
+	// Frames is where the frames of calls come from.
+	Frames() *FramePool
 	NewRegExp(pattern, flags string) (V, error)
 	NewPendingPromise() (V, func(V), func(V))
 	// Await calls done in a microtask once v has settled.
@@ -129,6 +131,27 @@ type frame struct {
 	outer     *value.Env // a program's environment before its own scopes
 }
 
+// FramePool keeps the frames of finished calls for the next ones.
+type FramePool struct{ free []*frame }
+
+func (p *FramePool) get() *frame {
+	n := len(p.free)
+	if n == 0 {
+		return &frame{}
+	}
+	f := p.free[n-1]
+	p.free = p.free[:n-1]
+	return f
+}
+
+func (p *FramePool) put(f *frame) {
+	if len(p.free) < 256 {
+		clear(f.handlers[:cap(f.handlers)])
+		*f = frame{handlers: f.handlers[:0]}
+		p.free = append(p.free, f)
+	}
+}
+
 type signal uint8
 
 const (
@@ -172,15 +195,21 @@ func Run(ctx Ctx, h Host, fn *value.Function, this V, args []V) (V, error) {
 // RunWithTarget is Run with a new.target.
 func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTarget V) (V, error) {
 	ba := Prepare(fn)
-	f := &frame{ba: ba, env: fn.ClosureEnv, args: args, newTarget: newTarget}
-	f.info.Fn, f.info.This, f.info.Ctor, f.info.Args = fn, this, newTarget.Kind() != value.KindUndefined, args
 	keep := ba.IsAsync || ba.IsGenerator
+	var f *frame
 	if keep {
-		f.regs = make([]V, ba.NumRegs)
+		f = &frame{regs: make([]V, ba.NumRegs)}
 	} else {
+		pool := h.Frames()
+		f = pool.get()
 		f.regs = h.Regs(ba.NumRegs)
-		defer h.FreeRegs(f.regs)
+		defer func() {
+			h.FreeRegs(f.regs)
+			pool.put(f)
+		}()
 	}
+	f.ba, f.env, f.args, f.newTarget = ba, fn.ClosureEnv, args, newTarget
+	f.info.Fn, f.info.This, f.info.Ctor, f.info.Args = fn, this, newTarget.Kind() != value.KindUndefined, args
 	SetArgs(h, ba, f.regs, args)
 	if keep {
 		f.args = append([]V(nil), args...)

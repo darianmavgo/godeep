@@ -48,8 +48,9 @@ type Shape struct {
 	children  map[propEntry]*Shape
 	first     *Shape // the child sharing entries
 	dict      bool
-	indexKeys bool // some key is an array index, so key order needs sorting
-	dead      int  // tombstones, dictionary only
+	indexKeys bool     // some key is an array index, so key order needs sorting
+	dead      int      // tombstones, dictionary only
+	enum      []string // what EnumKeys returned, not for dictionaries
 }
 
 const (
@@ -584,6 +585,37 @@ func (s *Shape) HasIndex() bool {
 			if _, ok := ParseIndex(e.key); ok {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// EnumKeys returns the names of the enumerable properties in order, which the
+// caller must not modify. It reports false if their order needs sorting or the
+// shape belongs to one object.
+func (s *Shape) EnumKeys() ([]string, bool) {
+	if s.dict || s.indexKeys {
+		return nil, false
+	}
+	if s.enum == nil {
+		s.enum = make([]string, 0, len(s.entries))
+		for i := range s.entries {
+			if e := &s.entries[i]; e.flags&Enumerable != 0 && !IsSymbolKey(e.key) {
+				s.enum = append(s.enum, e.key)
+			}
+		}
+	}
+	return s.enum, true
+}
+
+// HasEnum reports whether some property with a string name is enumerable.
+func (s *Shape) HasEnum() bool {
+	if k, ok := s.EnumKeys(); ok {
+		return len(k) > 0
+	}
+	for i := range s.entries {
+		if e := &s.entries[i]; e.flags&Enumerable != 0 && e.flags&deletedProp == 0 && !IsSymbolKey(e.key) {
+			return true
 		}
 	}
 	return false

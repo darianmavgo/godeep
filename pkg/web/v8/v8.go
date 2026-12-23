@@ -30,6 +30,7 @@ type (
 // Hidden Class (Shape) tree, global object, prototypes, call stack, and 4-tier pipeline.
 type Isolate struct {
 	temporal *temporalClasses
+	frames   ignition.FramePool
 	started  []started // scripts whose unused syntax trees are still there
 	shapes   *value.ShapeTree
 	global   *value.Object
@@ -297,6 +298,9 @@ func (iso *Isolate) Regs(n int) []V {
 	iso.regTop += n
 	return r
 }
+
+// Frames is where the frames of calls in Ignition come from.
+func (iso *Isolate) Frames() *ignition.FramePool { return &iso.frames }
 
 // FreeRegs takes registers back.
 func (iso *Isolate) FreeRegs(r []V) {
