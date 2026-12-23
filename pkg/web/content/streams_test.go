@@ -1,0 +1,116 @@
+package content
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"godeep/pkg/web/fetch"
+)
+
+// streamCases are async functions of Streams, Fetch and XHR and what they
+// give in Chromium, as a string.
+var streamCases = []struct{ name, js, want string }{
+	{"pipeThrough", `async()=>(await all(R().body.pipeThrough(new TextDecoderStream()))).join("|")`, `héllo {"a":1}`},
+	{"tee", `async()=>{const[a,b]=R().body.tee();return (await new Response(a).text())+(await new Response(b).text()).length}`, `héllo {"a":1}13`},
+	{"Response(stream)", `async()=>new Response(R().body).text()`, `héllo {"a":1}`},
+	{"Response(bytes)", `async()=>new Response(new Uint8Array([104,105])).text()`, `hi`},
+	{"Request.text", `async()=>new Request("/x",{method:"POST",body:"hi"}).text()`, `hi`},
+	{"Request type", `async()=>new Request("/x",{method:"POST",body:new URLSearchParams("a=1")}).headers.get("Content-Type")`, `application/x-www-form-urlencoded;charset=UTF-8`},
+	{"clone", `async()=>{const r=R();const c=r.clone();return await r.text()+await c.text()}`, `héllo {"a":1}héllo {"a":1}`},
+	{"clone after body", `async()=>{const r=R();r.body;const c=r.clone();return await r.text()+await c.text()}`, `héllo {"a":1}héllo {"a":1}`},
+	{"late", `async()=>all(new ReadableStream({async start(c){c.enqueue(1);await new Promise(r=>setTimeout(r,20));c.enqueue(2);c.close()}}))`, `1,2`},
+	{"pull", `async()=>{let i=0;return all(new ReadableStream({pull(c){if(i++<3)c.enqueue(i);else c.close()}}))}`, `1,2,3`},
+	{"async pull", `async()=>{let i=0;return all(new ReadableStream({async pull(c){await 0;if(i++<3)c.enqueue(i);else c.close()}}))}`, `1,2,3`},
+	{"cancel", `async()=>{let why;const s=new ReadableStream({cancel(r){why=r}});await s.cancel("bye");return why}`, `bye`},
+	{"break", `async()=>{let c=0;const s=new ReadableStream({pull(k){k.enqueue(1)},cancel(){c=1}});for await(const x of s)break;return c+","+s.locked}`, `1,false`},
+	{"transform", `async()=>all(ReadableStream.from([1,2,3]).pipeThrough(new TransformStream({transform(x,c){if(x!=2)c.enqueue(x*10)},flush(c){c.enqueue("end")}})))`, `10,30,end`},
+	{"pipeTo", `async()=>{const got=[];await ReadableStream.from("abc").pipeTo(new WritableStream({async write(x){await 0;got.push(x)},close(){got.push("closed")}}));return got}`, `a,b,c,closed`},
+	{"pipeTo sink error", `async()=>{let c;const s=new ReadableStream({pull(k){k.enqueue(1)},cancel(e){c=e}});try{await s.pipeTo(new WritableStream({write(){throw new Error("full")}}))}catch(e){return e.message+","+(c&&c.message)}}`, `full,full`},
+	{"pipeTo abort", `async()=>{const a=new AbortController();setTimeout(()=>a.abort(),10);try{await new ReadableStream({}).pipeTo(new WritableStream(),{signal:a.signal})}catch(e){return e.name}}`, `AbortError`},
+	{"writer", `async()=>{const log=[];const w=new WritableStream({write(x){log.push(x)}}).getWriter();const d=w.desiredSize;w.write(1);const e=w.desiredSize;await w.ready;w.write(2);await w.close();return [d,e,...log]}`, `1,0,1,2`},
+	{"gzip", `async()=>{const z=await new Response(R().body.pipeThrough(new CompressionStream("gzip"))).bytes();return [z[0],z[1],await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("gzip"))).text()]}`, `31,139,héllo {"a":1}`},
+	{"byob", `async()=>{const r=R().body.getReader({mode:"byob"});const a=await r.read(new Uint8Array(4));const b=await r.read(new Uint8Array(100));const c=await r.read(new Uint8Array(1));return [a.value.length,b.value.length,c.done]}`, `4,10,true`},
+	{"json", `async()=>(await Response.json({a:[1]}).json()).a`, `1`},
+	{"headers", `async()=>[...new Headers([["B"," 2 "],["a","1"],["b","3"]])].join(";")`, `a,1;b,2, 3`},
+	{"formData", `async()=>{const f=new FormData;f.append("é","ü");f.append("f",new File(["x\r\ny"],"n.txt",{type:"text/css"}));const g=await new Response(f).formData();const u=g.get("f");return [g.get("é"),u.name,u.type,await u.text()]}`, "ü,n.txt,text/css,x\r\ny"},
+	{"fetch data", `async()=>(await fetch("data:text/plain,h%C3%A9 i")).text()`, `hé i`},
+	{"fetch data b64", `async()=>{const r=await fetch("data:text/plain;base64,aGk=");return [r.headers.get("content-type"),await r.text()]}`, `text/plain,hi`},
+	{"blob url", `async()=>(await fetch(URL.createObjectURL(new Blob(["bb"])))).text()`, `bb`},
+	{"xhr", `()=>new Promise(r=>{const x=new XMLHttpRequest;const s=[];for(const e of ["loadstart","load","loadend","progress"])x.addEventListener(e,()=>s.push(e));x.onreadystatechange=()=>s.push(x.readyState);x.addEventListener("loadend",()=>r(s.join()+" "+x.status+x.responseText));x.open("GET","data:text/plain,hi");x.send()})`, `1,loadstart,2,3,4,progress,load,loadend 200hi`},
+	{"tags", `async()=>[R(),new Headers,R().body].join()`, `[object Response],[object Headers],[object ReadableStream]`},
+	{"read twice", `async () => { const r = R(); await r.text(); try { await r.text() } catch (e) { return [r.bodyUsed, e.name] } }`, `true,TypeError`},
+	{"source error", `async () => { try { await all(new ReadableStream({ start(c) { c.enqueue(1); setTimeout(() => c.error(new Error("boom")), 5) } })) } catch (e) { return e.message } }`, `boom`},
+	{"bad gzip", `async () => { try { await new Response(new Blob(["nope"]).stream().pipeThrough(new DecompressionStream("gzip"))).text() } catch (e) { return e.name } }`, `TypeError`},
+	{"GET body", `async () => { try { new Request("/x", { body: "a" }) } catch (e) { return e.name } }`, `TypeError`},
+
+	// From the server below.
+	{"empty 404", `async () => { const r = await fetch("/missing"); return [r.ok, r.status, (await r.text()).length] }`, `false,404,0`},
+	{"204", `async () => { const r = await fetch("/none"); return [r.status, r.body] }`, `204,`},
+	{"redirect", `async () => { const r = await fetch("/moved"); return [r.redirected, new URL(r.url).pathname, await r.text()] }`, `true,/echo,GET  `},
+	{"post text", `async () => (await fetch("/echo", { method: "POST", body: "hé" })).text()`, `POST text/plain;charset=UTF-8 hé`},
+	{"post request", `async () => (await fetch(new Request("/echo", { method: "POST", body: "hi", headers: { "Content-Type": "application/json" } }))).text()`, `POST application/json hi`},
+	{"post gzip", `async () => { const z = await new Response(R().body.pipeThrough(new CompressionStream("gzip"))).blob(); const r = await fetch("/echo", { method: "POST", body: z }); return new Response((await r.blob()).slice(6).stream().pipeThrough(new DecompressionStream("gzip"))).text() }`, `héllo {"a":1}`},
+	{"abort", `async () => { const a = new AbortController(); setTimeout(() => a.abort(), 20); try { await fetch("/slow", { signal: a.signal }) } catch (e) { return e.name } }`, `AbortError`},
+	{"xhr json", `() => new Promise((r) => { const x = new XMLHttpRequest; x.responseType = "json"; x.onload = () => r([x.status, x.response.a, x.getResponseHeader("content-type")]); x.open("GET", "/json"); x.send() })`, `200,1,application/json`},
+	{"xhr 404", `() => new Promise((r) => { const x = new XMLHttpRequest; x.onload = () => r("load " + x.status); x.onerror = () => r("error"); x.open("GET", "/missing"); x.send() })`, `load 404`},
+	{"xhr timeout", `() => new Promise((r) => { const x = new XMLHttpRequest; x.timeout = 20; x.ontimeout = () => r("timeout " + x.readyState); x.open("GET", "/slow"); x.send() })`, `timeout 4`},
+}
+
+func TestStreamsAndFetch(t *testing.T) {
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			io.WriteString(w, `<!doctype html><script>
+			globalThis.all = async (s) => { const r = []; for await (const c of s) r.push(c); return r };
+			globalThis.R = () => new Response('héllo {"a":1}');
+			globalThis.run = (f) => { globalThis.res = undefined; f().then((v) => res = "" + v, (e) => res = "rejected: " + e) };
+			</script>`)
+		case "/missing":
+			w.WriteHeader(404)
+		case "/none":
+			w.WriteHeader(204)
+		case "/moved":
+			http.Redirect(w, r, "/echo", http.StatusFound)
+		case "/json":
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"a":1}`)
+		case "/slow":
+			select {
+			case <-r.Context().Done():
+			case <-stop:
+			}
+		case "/echo":
+			io.WriteString(w, r.Method+" "+r.Header.Get("Content-Type")+" ")
+			io.Copy(w, r.Body)
+		}
+	}))
+	defer srv.Close()
+	defer close(stop)
+	p, err := LoadWithOptions(context.Background(), srv.URL, Options{Fetcher: fetch.New(), WallClock: true, Settle: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, c := range streamCases {
+		if err := p.Runtime.Eval("run("+c.js+")", c.name); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		got := "nothing after 5 s"
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			p.Tick()
+			if v, ok := p.Runtime.V8().GetGlobal("res"); ok && v.ToString() != "undefined" {
+				got = v.ToString()
+				break
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

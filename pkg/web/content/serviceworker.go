@@ -127,12 +127,14 @@ const swGlobalPrelude = `
       if (req.headers && typeof req.headers.forEach === "function") {
         req.headers.forEach((v, k) => { hdrs[k] = v; });
       }
-      const bodyStr = req._body != null ? String(req._body) : "";
+      const sent = req._body;
+      const bodyStr = !sent ? "" : sent.bytes ? new TextDecoder().decode(sent.bytes) : sent.text || "";
       const raw = g.__swFetchSync(req.method || "GET", req.url || "", JSON.stringify(hdrs), bodyStr);
       const parsed = JSON.parse(raw);
       if (!parsed.ok) return Promise.reject(new TypeError(parsed.err || "Failed to fetch"));
       const body = parsed.bodyB64 ? Uint8Array.from(atob(parsed.bodyB64), (c) => c.charCodeAt(0)) : (parsed.body || "");
-      const resp = new Response(body, { status: parsed.status || 200, headers: parsed.headers || {} });
+      const status = parsed.status || 200;
+      const resp = new Response([204, 205, 304].includes(status) ? null : body, { status, headers: parsed.headers || {} });
       Object.defineProperty(resp, "url", { value: parsed.url || req.url || "", configurable: true });
       return Promise.resolve(resp);
     } catch (e) {
@@ -186,7 +188,7 @@ const swGlobalPrelude = `
       return;
     }
     ev._respondPromise.then((resp) => {
-      if (!resp) {
+      if (!resp || resp.type === "error") {
         g.__swFetchResult = JSON.stringify({ handled: false });
         g.__swFetchDone = true;
         return;

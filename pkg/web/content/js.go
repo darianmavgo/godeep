@@ -1738,7 +1738,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			dur := time.Since(start)
 			rt.Post(func() {
 				defer rt.Done()
-				if err != nil && (res == nil || len(res.Body) == 0) {
+				var bad *fetch.StatusError // an answer, whatever its status, is not a failure
+				if err != nil && (res == nil || len(res.Body) == 0 && !errors.As(err, &bad)) {
 					status := 0
 					if res != nil {
 						status = res.StatusCode
@@ -1789,6 +1790,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 			})
 		})
 		return true, nil
+	case "compress", "decompress":
+		if len(a) < 3 {
+			return nil, nil
+		}
+		in, err := base64.StdEncoding.DecodeString(fmt.Sprint(a[2]))
+		if err != nil {
+			return nil, nil
+		}
+		out, err := squeeze(op == "compress", fmt.Sprint(a[1]), in)
+		if err != nil {
+			return nil, nil // the page gets a TypeError
+		}
+		return base64.StdEncoding.EncodeToString(out), nil
 	case "fetchAbort":
 		if len(a) > 1 {
 			id := toIntAny(a[1])
