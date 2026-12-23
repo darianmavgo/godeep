@@ -207,7 +207,7 @@ func (iso *Isolate) InstallD8Realm() {
 // dynamicFunctionAllowed fails if script calls the Function constructor of
 // another realm, whose global object it has no access to.
 func (iso *Isolate) dynamicFunctionAllowed() error {
-	if iso.top == nil || iso.top.Up == nil { // the top is the constructor's
+	if iso.unsafeFunctionCtor || iso.top == nil || iso.top.Up == nil { // the top is the constructor's
 		return nil
 	}
 	caller := iso.top.Up.Fn
