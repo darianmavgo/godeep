@@ -318,7 +318,7 @@ var direct = map[maglev.Op]struct {
 
 func (e *emitter) ins(n *maglev.Ins) {
 	const i32, f64, boolean = maglev.RepInt32, maglev.RepFloat64, maglev.RepBool
-	if d, ok := direct[n.Op]; ok {
+	if d, ok := direct[n.Node.Op]; ok {
 		e.load(d.in, n.R0)
 		e.load(d.in, n.R1)
 		e.op(d.op)
@@ -332,7 +332,7 @@ func (e *emitter) ins(n *maglev.Ins) {
 		e.store(i32, reg)
 	}
 	second := func() {
-		switch n.Op {
+		switch n.Node.Op {
 		case maglev.OpInt32AddImmWithOverflow, maglev.OpInt32SubImmWithOverflow, maglev.OpInt32MulImmWithOverflow:
 			e.int(int64(n.Imm))
 		default:
@@ -341,7 +341,7 @@ func (e *emitter) ins(n *maglev.Ins) {
 	}
 	if n.InRep == maglev.RepTagged && len(n.Args) > 0 {
 		out := i32
-		if n.Op == maglev.OpCheckedNumberUntag {
+		if n.Node.Op == maglev.OpCheckedNumberUntag {
 			out = f64
 		}
 		c := e.newCell(out, -1)
@@ -350,7 +350,7 @@ func (e *emitter) ins(n *maglev.Ins) {
 		e.store(out, reg)
 		return
 	}
-	switch n.Op {
+	switch n.Node.Op {
 	case maglev.OpNop:
 	case maglev.OpConstInt32:
 		e.int(int64(n.Imm))
@@ -410,7 +410,7 @@ func (e *emitter) ins(n *maglev.Ins) {
 		e.op(wI32Add)
 		e.tee(lInt)
 		e.load(i32, n.R0)
-		if n.Op == maglev.OpInt32AddImmWithOverflow {
+		if n.Node.Op == maglev.OpInt32AddImmWithOverflow {
 			if n.Imm >= 0 {
 				e.op(wI32LtS)
 			} else {

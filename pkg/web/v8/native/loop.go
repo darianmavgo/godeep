@@ -134,7 +134,7 @@ func last(b *maglev.Block) *maglev.Ins {
 
 func jumpsBack(b, h *maglev.Block) bool {
 	n := last(b)
-	return n != nil && n.Op == maglev.OpJumpLoop && n.T.Block == h
+	return n != nil && n.Node.Op == maglev.OpJumpLoop && n.T.Block == h
 }
 
 // edges returns the jumps at the end of a block.
@@ -166,7 +166,7 @@ func compiles(b *maglev.Block) bool {
 }
 
 func known(n *maglev.Ins) bool {
-	switch n.Op {
+	switch n.Node.Op {
 	case maglev.OpNop, maglev.OpConstInt32, maglev.OpConstFloat64, maglev.OpConstBool, maglev.OpJump:
 		return true
 	case maglev.OpJumpLoop:
@@ -178,5 +178,5 @@ func known(n *maglev.Ins) bool {
 	case maglev.OpFloat64Pow:
 		return false
 	}
-	return n.Op >= maglev.OpInt32ToFloat64 && n.Op <= maglev.OpFloat64Equal
+	return n.Node.Op >= maglev.OpInt32ToFloat64 && n.Node.Op <= maglev.OpFloat64Equal
 }
