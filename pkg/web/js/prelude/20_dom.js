@@ -1633,7 +1633,7 @@
     if (!(ev instanceof MouseEvent)) return null;
     for (const el of path) {
       if (el.nodeType !== 1 || !/^(input|a|button|label|select|textarea|summary)$/.test(el.localName)) {
-        if (!ev._bubbles) return null;
+        if (!ev.bubbles) return null;
         continue;
       }
       const t = el.localName === "input" ? (el.getAttribute("type") || "").toLowerCase() : "", box = t === "checkbox";

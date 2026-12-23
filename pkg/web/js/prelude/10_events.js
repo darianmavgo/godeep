@@ -9,77 +9,75 @@
   const __now = g.__now;
   const define = _int.__define;
   const L = Symbol("listeners");
+  // What an event knows is in one object under X: scripts that list or
+  // stringify an event see isTrusted and nothing else, as in Chrome.
+  const X = Symbol("event");
+  _int.__event = X;
   // isTrusted is an own, unforgeable accessor on every event, as in Chrome
   // ([LegacyUnforgeable]): one shared getter, not on Event.prototype.
-  const isTrustedGetter = { get isTrusted() { return this._trusted; } };
+  const isTrustedGetter = { get isTrusted() { return this[X].trusted; } };
   const isTrustedDesc = Object.getOwnPropertyDescriptor(isTrustedGetter, "isTrusted");
   isTrustedDesc.enumerable = true;
   isTrustedDesc.configurable = false;
 
   const checkEvent = (o) => {
-    if (!o || typeof o._type !== "string") throw new TypeError("Illegal invocation");
+    if (!o || !o[X]) throw new TypeError("Illegal invocation");
   };
 
   class Event {
     constructor(type, init = {}) {
       if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
-      this._type = String(type);
-      this._bubbles = !!init.bubbles;
-      this._cancelable = !!init.cancelable;
-      this._composed = !!init.composed;
-      this._target = null;
-      this._current = null;
-      this._phase = 0;
-      this._canceled = false;
-      this._stop = false;
-      this._stopNow = false;
-      this._passive = false;
-      this._dispatching = false;
-      this._trusted = false;
+      this[X] = { type: String(type), bubbles: !!init.bubbles, cancelable: !!init.cancelable, composed: !!init.composed,
+        target: null, current: null, phase: 0, canceled: false, stop: false, stopNow: false, passive: false,
+        dispatching: false, trusted: false, path: null, timeStamp: typeof __now === "function" ? __now() : 0 };
       Object.defineProperty(this, "isTrusted", isTrustedDesc);
-      this._timeStamp = typeof __now === "function" ? __now() : 0;
     }
-    get type() { checkEvent(this); return this._type; }
-    get target() { checkEvent(this); return this._target; }
-    get srcElement() { checkEvent(this); return this._target; }
-    get currentTarget() { checkEvent(this); return this._current; }
-    get eventPhase() { checkEvent(this); return this._phase; }
-    get bubbles() { checkEvent(this); return this._bubbles; }
-    get cancelable() { checkEvent(this); return this._cancelable; }
-    get composed() { checkEvent(this); return this._composed; }
-    get defaultPrevented() { checkEvent(this); return this._canceled; }
-    get timeStamp() { checkEvent(this); return this._timeStamp; }
-    get returnValue() { checkEvent(this); return !this._canceled; }
+    get type() { checkEvent(this); return this[X].type; }
+    get target() { checkEvent(this); return this[X].target; }
+    get srcElement() { checkEvent(this); return this[X].target; }
+    get currentTarget() { checkEvent(this); return this[X].current; }
+    get eventPhase() { checkEvent(this); return this[X].phase; }
+    get bubbles() { checkEvent(this); return this[X].bubbles; }
+    get cancelable() { checkEvent(this); return this[X].cancelable; }
+    get composed() { checkEvent(this); return this[X].composed; }
+    get defaultPrevented() { checkEvent(this); return this[X].canceled; }
+    get timeStamp() { checkEvent(this); return this[X].timeStamp; }
+    get returnValue() { checkEvent(this); return !this[X].canceled; }
     set returnValue(v) { checkEvent(this); if (!v) this.preventDefault(); }
-    get cancelBubble() { checkEvent(this); return this._stop; }
-    set cancelBubble(v) { checkEvent(this); if (v) this._stop = true; }
-    composedPath() { return this._path ? this._path.slice() : []; }
-    preventDefault() { if (this._cancelable && !this._passive) this._canceled = true; }
-    stopPropagation() { this._stop = true; }
-    stopImmediatePropagation() { this._stop = true; this._stopNow = true; }
+    get cancelBubble() { checkEvent(this); return this[X].stop; }
+    set cancelBubble(v) { checkEvent(this); if (v) this[X].stop = true; }
+    composedPath() { return this[X].path ? this[X].path.slice() : []; }
+    preventDefault() { if (this[X].cancelable && !this[X].passive) this[X].canceled = true; }
+    stopPropagation() { this[X].stop = true; }
+    stopImmediatePropagation() { this[X].stop = true; this[X].stopNow = true; }
     initEvent(type, bubbles, cancelable) {
-      if (this._dispatching) return;
-      this._type = String(type); this._bubbles = !!bubbles; this._cancelable = !!cancelable;
-      this._canceled = false; this._stop = false; this._stopNow = false;
+      if (this[X].dispatching) return;
+      this[X].type = String(type); this[X].bubbles = !!bubbles; this[X].cancelable = !!cancelable;
+      this[X].canceled = false; this[X].stop = false; this[X].stopNow = false;
     }
   }
   Event.NONE = 0; Event.CAPTURING_PHASE = 1; Event.AT_TARGET = 2; Event.BUBBLING_PHASE = 3;
   for (const k of ["NONE", "CAPTURING_PHASE", "AT_TARGET", "BUBBLING_PHASE"]) Event.prototype[k] = Event[k];
 
   const sub = (name, Base, fields, post) => {
+    const names = Object.keys(fields);
     const C = class extends Base {
       constructor(type, init = {}) {
         super(type, init);
-        for (const [k, d] of Object.entries(fields)) this[k] = init[k] !== undefined ? init[k] : d;
+        const s = this[X];
+        for (const k of names) { const v = init[k]; s[k] = v !== undefined ? v : fields[k]; }
         if (post) post.call(this, init || {});
       }
     };
+    for (const k of names) {
+      Object.defineProperty(C.prototype, k, { get() { checkEvent(this); return this[X][k]; }, enumerable: true, configurable: true });
+    }
     Object.defineProperty(C, "name", { value: name });
     define(g, name, C);
     return C;
   };
   define(g, "Event", Event);
-  sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b, c, d) { this.initEvent(t, b, c); this.detail = d; };
+  sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b, c, d) { this.initEvent(t, b, c); this[X].detail = d; };
   const UIEvent = sub("UIEvent", Event, { view: null, detail: 0, which: 0 });
   const mouse = { screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, offsetX: 0, offsetY: 0, x: 0, y: 0,
     movementX: 0, movementY: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, button: 0, buttons: 0, relatedTarget: null };
@@ -115,13 +113,13 @@
     // Only what the init dictionary left out is filled in.
     if (typeof this.key !== "string" || this.key === "" || init.keyCode !== undefined || init.which !== undefined || init.charCode !== undefined) return;
     const [kc, code] = legacyKey(this.key);
-    if (this._type === "keypress") {
+    if (this[X].type === "keypress") {
       const cc = this.key === "Enter" ? 13 : [...this.key].length === 1 ? this.key.codePointAt(0) : 0;
-      this.charCode = cc; this.keyCode = cc; this.which = cc;
+      const s = this[X]; s.charCode = cc; s.keyCode = cc; s.which = cc;
     } else {
-      this.keyCode = kc; this.which = kc;
+      this[X].keyCode = kc; this[X].which = kc;
     }
-    if (init.code === undefined && this.code === "") this.code = code;
+    if (init.code === undefined && this.code === "") this[X].code = code;
   });
   KeyboardEvent.prototype.getModifierState = MouseEvent.prototype.getModifierState;
   sub("FocusEvent", UIEvent, { relatedTarget: null });
@@ -150,7 +148,7 @@
   const userEvent = (kind, type, init) => {
     const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
     const ev = new C(type, Object.assign({ view: g }, init));
-    ev._trusted = true;
+    ev[X].trusted = true;
     return ev;
   };
   // __userInput dispatches one trusted event and reports whether it was
@@ -213,7 +211,7 @@
     dispatchEvent(ev) {
       const self = this ?? g;
       if (!(ev instanceof Event)) throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
-      if (ev._dispatching) throw new DOMException("The event is already being dispatched.", "InvalidStateError");
+      if (ev[X].dispatching) throw new DOMException("The event is already being dispatched.", "InvalidStateError");
       return dispatch(self, ev);
     }
     when(type, opts) {
@@ -231,48 +229,48 @@
 
   function invoke(target, ev, phase) {
     // A handler is not for the capture phase.
-    if (phase !== 1 && target.nodeType === 1) attrHandler(target, ev._type);
+    if (phase !== 1 && target.nodeType === 1) attrHandler(target, ev[X].type);
     const map = target[L];
-    const list = map && map.get(ev._type);
-    ev._current = target;
-    ev._phase = phase;
+    const list = map && map.get(ev[X].type);
+    ev[X].current = target;
+    ev[X].phase = phase;
     if (list && list.length) {
       for (const l of list.slice()) {
         if (l.removed) continue;
         if (phase === 1 && !l.capture) continue;
         if (phase === 3 && l.capture) continue;
-        if (l.once) target.removeEventListener(ev._type, l.cb, { capture: l.capture });
-        ev._passive = l.passive;
+        if (l.once) target.removeEventListener(ev[X].type, l.cb, { capture: l.capture });
+        ev[X].passive = l.passive;
         try {
           if (typeof l.cb === "function") l.cb.call(target, ev);
           else if (l.cb && typeof l.cb.handleEvent === "function") l.cb.handleEvent(ev);
         } catch (e) { _int.__reportError(e); }
-        ev._passive = false;
-        if (ev._stopNow) break;
+        ev[X].passive = false;
+        if (ev[X].stopNow) break;
       }
     }
   }
 
   // __dispatchTo sends an event of the browser itself. It reports whether
   // nobody has cancelled it.
-  _int.__dispatchTo = (target, ev) => { ev._trusted = true; return dispatch(target, ev); };
+  _int.__dispatchTo = (target, ev) => { ev[X].trusted = true; return dispatch(target, ev); };
 
   function dispatch(target, ev) {
-    ev._dispatching = true;
-    ev._target = target;
+    ev[X].dispatching = true;
+    ev[X].target = target;
     const path = [target];
     for (let p = _int.__eventParent(target, ev); p; p = _int.__eventParent(p, ev)) path.push(p);
-    ev._path = path;
-    const done = ev._type === "click" ? _int.__clicked(path, ev) : null;
-    for (let i = path.length - 1; i > 0 && !ev._stop; i--) invoke(path[i], ev, 1);
-    if (!ev._stop) invoke(target, ev, 2);
-    if (ev._bubbles) for (let i = 1; i < path.length && !ev._stop; i++) invoke(path[i], ev, 3);
-    ev._dispatching = false;
-    ev._current = null;
-    ev._phase = 0;
-    ev._stop = false; ev._stopNow = false;
-    if (done) done(ev._canceled);
-    return !ev._canceled;
+    ev[X].path = path;
+    const done = ev[X].type === "click" ? _int.__clicked(path, ev) : null;
+    for (let i = path.length - 1; i > 0 && !ev[X].stop; i--) invoke(path[i], ev, 1);
+    if (!ev[X].stop) invoke(target, ev, 2);
+    if (ev[X].bubbles) for (let i = 1; i < path.length && !ev[X].stop; i++) invoke(path[i], ev, 3);
+    ev[X].dispatching = false;
+    ev[X].current = null;
+    ev[X].phase = 0;
+    ev[X].stop = false; ev[X].stopNow = false;
+    if (done) done(ev[X].canceled);
+    return !ev[X].canceled;
   }
   define(_int, "__dispatch", dispatch);
   define(_int, "__eventParent", () => null);
