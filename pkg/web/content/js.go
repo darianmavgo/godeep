@@ -988,7 +988,8 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 	for _, n := range links {
 		p.linkDone(n, p.sheets.of[n] != nil)
 	}
-	_, _ = p.Runtime.Call("__finishLoad")
+	_, _ = p.Runtime.Call("__domReady")
+	p.holdLoad(-1)
 
 	if len(staticIframes) > 0 {
 		for _, ifr := range staticIframes[0] {
@@ -1011,6 +1012,19 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 		p.RefreshStyles()
 	}
 	return nil
+}
+
+// holdLoad counts what the load event of the window waits for: the page itself,
+// and the scripts and stylesheets that scripts have added to it meanwhile. The
+// event fires when nothing is left, once.
+func (p *Page) holdLoad(n int) {
+	if p.loaded {
+		return
+	}
+	if p.loadHolds += n; p.loadHolds < 0 {
+		p.loaded = true
+		_, _ = p.Runtime.Call("__loadDone")
+	}
 }
 
 func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName string) {
@@ -1725,6 +1739,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					ctx := p.ctxOrBG()
 					base := p.Base
 					p.Runtime.Begin()
+					p.holdLoad(1)
 					start := time.Now()
 					from := p.from(n)
 					p.spawn(func(context.Context) {
@@ -1739,6 +1754,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 						p.Runtime.Post(func() {
 							defer p.Runtime.Done()
 							run := func() {
+								defer p.holdLoad(-1)
 								if err != nil {
 									p.AddNetwork(NetworkEntry{
 										Kind:       "script",

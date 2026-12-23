@@ -158,3 +158,27 @@ func TestBorderStyleAndWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotesInURL(t *testing.T) {
+	for in, want := range map[string]string{
+		`url("data:image/svg+xml,<svg a=\"b\"/>")`: `data:image/svg+xml,<svg a="b"/>`,
+		`url('it\'s.png') no-repeat`:               `it's.png`,
+		`url("a\20 b.png")`:                        `a b.png`,
+	} {
+		if got := parseBackgroundURL(in); got != want {
+			t.Errorf("%s: %q", in, got)
+		}
+	}
+}
+
+// The end of a script's selector closes what is open in it.
+func TestSelectorEnd(t *testing.T) {
+	for s, ok := range map[string]bool{
+		`[class^="go-Main"`: true, `[class^="go-Main`: true, `[id`: true, `a:not(.b`: true, `li:nth-child(2n`: true,
+		`[`: false, `a:not(`: false, `a]`: false, `a:nope(b`: false, `[a=`: false,
+	} {
+		if _, err := ParseSelectors(s); (err == nil) != ok {
+			t.Errorf("%s: %v", s, err)
+		}
+	}
+}
