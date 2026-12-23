@@ -50,6 +50,11 @@ holds one file. The archive wins over the directories when both are there.
 `make toolchain-push ADDR=HOST:5640` writes the archive and sends it there: how
 to refresh the source from a dev station.
 
+A dev cycle on GoDeep, in a checkout on GODEEPDATA (`git clone`): edit, `build test
+PACKAGE...`, `build image` or `build install`, then `godev progress set ...`,
+`git add PATH...`, `godev progress commit` and `git push`, as on a host. After a
+merge, `godev progress md` writes docs/Progress.md again.
+
 The tools run one at a time, whatever `-p` is: their packages hold one run's
 state (`cmd/go/inproc`). While it builds, `build` prints the kernel's memory
 every 30 seconds. The link needs the most, about 1.3 GB: every package is read

@@ -1,4 +1,4 @@
-package godev
+package progress
 
 import (
 	"fmt"
@@ -55,7 +55,7 @@ var platformSeed = []PlatformCap{
 
 func seedPlatforms(db *sqlite3.Conn) error {
 	for _, row := range platformSeed {
-		err := progressExec(db, `INSERT OR IGNORE INTO platform_caps
+		err := execSQL(db, `INSERT OR IGNORE INTO platform_caps
 			(capability, area, macos, linux, win11, godeep, notes)
 			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			row.Capability, row.Area, row.MacOS, row.Linux, row.Win11, row.GoDeep, row.Notes)
@@ -68,14 +68,14 @@ func seedPlatforms(db *sqlite3.Conn) error {
 
 func platformList(db *sqlite3.Conn) ([]PlatformCap, error) {
 	var n int
-	err := progressQuery(db, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'platform_caps'`, nil, func(st *sqlite3.Stmt) {
+	err := query(db, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'platform_caps'`, nil, func(st *sqlite3.Stmt) {
 		n = st.ColumnInt(0)
 	})
 	if err != nil || n == 0 {
 		return nil, err
 	}
 	var out []PlatformCap
-	err = progressQuery(db, `SELECT capability, area, macos, linux, win11, godeep, notes
+	err = query(db, `SELECT capability, area, macos, linux, win11, godeep, notes
 		FROM platform_caps ORDER BY area, capability`, nil, func(st *sqlite3.Stmt) {
 		out = append(out, PlatformCap{
 			Capability: st.ColumnText(0), Area: st.ColumnText(1),
@@ -86,7 +86,7 @@ func platformList(db *sqlite3.Conn) ([]PlatformCap, error) {
 	return out, err
 }
 
-func progressQuery(db *sqlite3.Conn, sql string, args []string, fn func(*sqlite3.Stmt)) error {
+func query(db *sqlite3.Conn, sql string, args []string, fn func(*sqlite3.Stmt)) error {
 	st, _, err := db.Prepare(sql)
 	if err != nil {
 		return err
@@ -108,7 +108,7 @@ func platformSet(db *sqlite3.Conn, capability, godeep, notes string) error {
 		return fmt.Errorf("godeep must be yes, partial or no, not %q", godeep)
 	}
 	var n int
-	err := progressQuery(db, `SELECT count(*) FROM platform_caps WHERE capability = ?`, []string{capability}, func(st *sqlite3.Stmt) {
+	err := query(db, `SELECT count(*) FROM platform_caps WHERE capability = ?`, []string{capability}, func(st *sqlite3.Stmt) {
 		n = st.ColumnInt(0)
 	})
 	if err != nil {
@@ -118,12 +118,12 @@ func platformSet(db *sqlite3.Conn, capability, godeep, notes string) error {
 		return fmt.Errorf("no platform capability %q (add it to platformSeed)", capability)
 	}
 	if godeep != "" {
-		if err := progressExec(db, `UPDATE platform_caps SET godeep = ? WHERE capability = ?`, godeep, capability); err != nil {
+		if err := execSQL(db, `UPDATE platform_caps SET godeep = ? WHERE capability = ?`, godeep, capability); err != nil {
 			return err
 		}
 	}
 	if notes != "" {
-		if err := progressExec(db, `UPDATE platform_caps SET notes = ? WHERE capability = ?`, notes, capability); err != nil {
+		if err := execSQL(db, `UPDATE platform_caps SET notes = ? WHERE capability = ?`, notes, capability); err != nil {
 			return err
 		}
 	}

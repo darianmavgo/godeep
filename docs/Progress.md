@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-501 capabilities of 135 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
+502 capabilities of 135 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -113,6 +113,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | git merge and pull merge three ways | 2026-12-23 12:24 | n/a |  | Shell git merges diverged branches: text, SQLite databases row by row, conflicts left in the files with --abort and commit to end them. On the PC it remade this repository's merge commits: 47 of 49 like the installed git (databases compared by rows), the other two are renames, which it does not follow. It no longer moves the branch when a pull finds uncommitted changes. Not tested in godeep: needs a native boot |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
 | git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  | 2026-12-21 07:34 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410, up 8h28m): git clone https://github.com/octocat/Hello-World.git /ram/hwtest enumerated 13 objects, checked out README, and git log -n 1 returned 7fd1a60 |
+| godev progress in the shell | 2026-12-23 13:29 | n/a |  | godev progress set, ls, message, commit and md work in a checkout on a volume, with the shell's git (internal/progress, shared with cmd/godev). Tested on a host directory; not run on the Mac yet |
 | macOS-style top menu bar tray with commit ID | 2026-12-22 10:18 |  |  | Removed memory usage pill and Bluetooth device name from bar; reordered pills to macOS order (CPU, commit, Bluetooth, Volume, Wi-Fi, Battery with pct before icon) so commit stays visible past the notch; verified 50x with TestFormatTray/TestIconLabels/TestTrayMenus |
 | media player | 2026-12-15 05:48 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): player vol 55, mute/unmute, quiet (Do Not Disturb), and YouTube 60fps video transport all verified live on hardware Speakers + AVD |
 | microphone settings, meter, recording | 2026-12-17 04:59 | n/a | 2026-12-17 05:29 | TestSettings: muted is exact silence, level 400% is four times the room's noise. How a recording sounds needs a person. |

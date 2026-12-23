@@ -59,7 +59,7 @@ The dev SSH keys live in godeep.db, namespace `dev.ssh`: `host_ed25519` and `id_
 | shell loops and `shasum -a 256` for `gooutside-dist`/`debug-dist`/`gofar-all` | `crossBuild` and `crypto/sha256` |
 | recursive `make -j` for `everywhere64` | a goroutine per build, bounded by the core count, with an ok/skip/FAIL table |
 | `air` with `.air*.toml`, `tools/air-parallels.sh` | air itself, a tool in go.mod (`go tool air`): `godev parallels-hot`, `gofar-hot`, `hosted-hot`, `gooutside-hot`, `logrecv-hot`, `linux-hot`, `macos-hot`, `win11-hot`, `launch OS` start it with their `.air*.toml` (docs/MigratingAir.md). `hot`, `hot-gofar` and `hot-hosted` are aliases |
-| `tools/progress-log.sh` (sh, head, cmp) | `godev progress` (progress.go: the frozen log's `--check`; progressdb.go: the progress table `set`, `ls`, `md`, `message`, `commit`). The script and `tools/hot-windows.ps1` are one-line wrappers. |
+| `tools/progress-log.sh` (sh, head, cmp) | `godev progress` (progress.go: the frozen log's `--check`; internal/progress: the progress table `set`, `ls`, `md`, `message`, `commit`). The script and `tools/hot-windows.ps1` are one-line wrappers. |
 
 Still outside Go, because nothing in Go can replace these:
 - `prlctl` and `prl_disk_tool` (Parallels)

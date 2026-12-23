@@ -12,7 +12,7 @@ import (
 
 // The old progress log of the native-Mac work: docs/TargetMyMacProgress.log
 // (and .2.log, … parts). Frozen since 2026-12-09: progress is recorded in
-// the progress table (progressdb.go, docs/progress.db). The log stays as
+// the progress table (internal/progress, docs/progress.db). The log stays as
 // history, still guarded: a part is never edited, renamed or deleted, and
 // the pre-commit hook runs godev progress --check (tools/progress-log.sh).
 //
@@ -23,10 +23,10 @@ const progressBase = "TargetMyMacProgress"
 var progressPart = regexp.MustCompile(`^docs/` + progressBase + `(\.[0-9]+)?\.log$`)
 
 func init() {
-	addArgs("progress", "progress set DRIVER CAPABILITY [--started T] [--parallels T] [--native T] [--notes TEXT] | ls [DRIVER] | platforms | platform set CAPABILITY [--godeep yes|partial|no] [--notes TEXT] | message | commit [--trailer LINE] | md [--check] | --check [REV] [--staged]: the progress table (docs/progress.db, docs/Progress.md)", progress)
+	addArgs("progress", "progress set DRIVER CAPABILITY [--started T] [--parallels T] [--native T] [--notes TEXT] | ls [DRIVER] | platforms | platform set CAPABILITY [--godeep yes|partial|no] [--notes TEXT] | message | commit [--trailer LINE] | md [--check] | --check [REV] [--staged]: the progress table (docs/progress.db, docs/Progress.md)", progressCmd)
 }
 
-func progress(r *Run, args []string) error {
+func progressCmd(r *Run, args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
 		case "set", "ls", "md", "message", "commit", "platforms", "platform":
