@@ -291,7 +291,12 @@ func (iso *Isolate) installString() {
 			return str(value.UnitString(u[0])), nil
 		}
 		return str(value.DecodeUTF16(u)), nil
-	})
+	}).Fn().Quick = func(_ V, a []V) (V, bool) {
+		if len(a) != 1 || a[0].Kind != value.KindSmi || uint32(a[0].Int) >= 0x80 {
+			return V{}, false
+		}
+		return str(value.UnitString(uint16(a[0].Int))), true
+	}
 	iso.method(c, "fromCodePoint", 1, func(ctx Ctx, _ V, a []V) (V, error) {
 		var b []byte
 		for _, x := range a {
@@ -385,14 +390,28 @@ func (iso *Isolate) installString() {
 			return str(""), err
 		}
 		return str(value.UnitString(u)), nil
-	})
+	}).Fn().Quick = func(this V, a []V) (V, bool) {
+		if this.Kind != value.KindString || len(a) == 0 || a[0].Kind != value.KindSmi {
+			return V{}, false
+		}
+		if u, ok := this.StrUnit(int(a[0].Int)); ok && u < 0x80 {
+			return str(value.UnitString(u)), true
+		}
+		return V{}, false
+	}
 	def("charCodeAt", 1, func(ctx Ctx, s V, a []V) (V, error) {
 		_, u, ok, err := unit(ctx, s, arg(a, 0))
 		if !ok {
 			return value.FromNumber(math.NaN()), err
 		}
 		return value.Smi(int32(u)), nil
-	})
+	}).Fn().Quick = func(this V, a []V) (V, bool) {
+		if this.Kind != value.KindString || len(a) == 0 || a[0].Kind != value.KindSmi {
+			return V{}, false
+		}
+		u, ok := this.StrUnit(int(a[0].Int))
+		return value.Smi(int32(u)), ok
+	}
 	def("codePointAt", 1, func(ctx Ctx, s V, a []V) (V, error) {
 		i, u, ok, err := unit(ctx, s, arg(a, 0))
 		if !ok {

@@ -621,7 +621,12 @@ func (iso *Isolate) installArray() {
 	iso.method(c, "isArray", 1, func(_ Ctx, _ V, a []V) (V, error) {
 		b, err := iso.isArray(arg(a, 0))
 		return boolv(b), err
-	})
+	}).Fn().Quick = func(_ V, a []V) (V, bool) {
+		if len(a) == 0 || a[0].Kind == value.KindObject {
+			return V{}, false
+		}
+		return boolv(a[0].Kind == value.KindArray), true
+	}
 	// create makes the result of from and of.
 	create := func(ctx Ctx, this V, args ...V) (V, bool, error) {
 		if !this.IsConstructor() || this.Kind == value.KindFunction && this.Fn() == ctor {

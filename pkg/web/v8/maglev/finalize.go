@@ -60,14 +60,7 @@ func Finalize(g *Graph) {
 	}
 
 	g.sweep()
-	var count [4]int
-	for _, n := range g.AllNodes {
-		if n == nil {
-			continue
-		}
-		n.Reg = count[n.Rep]
-		count[n.Rep]++
-	}
+	count := g.allocate()
 	g.NumValRegs, g.NumI32Regs, g.NumF64Regs, g.NumBoolReg = count[RepTagged], count[RepInt32], count[RepFloat64], count[RepBool]
 
 	// The last register of each bank is for order.
@@ -112,6 +105,86 @@ func Finalize(g *Graph) {
 			}
 		}
 	}
+}
+
+// allocate gives every node a register of its bank and returns how many there
+// are. A node that only its own block uses gets one that the blocks share, and
+// gives it back after its last use: registers are cleared for each call, so
+// they are kept few.
+func (g *Graph) allocate() [4]int {
+	home := make([]int, len(g.AllNodes)) // the block that makes the node
+	last := make([]int, len(g.AllNodes)) // its last use there, or -1 if another block uses it
+	for _, blk := range g.Blocks {
+		for _, n := range blk.Phis {
+			last[n.ID] = -1
+		}
+		for i, n := range blk.Nodes {
+			home[n.ID], last[n.ID] = blk.ID, i
+		}
+	}
+	for _, blk := range g.Blocks {
+		use := func(id, at int) {
+			if id < 0 || last[id] < 0 {
+				return
+			}
+			if home[id] != blk.ID {
+				last[id] = -1
+			} else {
+				last[id] = max(last[id], at)
+			}
+		}
+		for i, n := range blk.Nodes {
+			for _, id := range n.Inputs {
+				use(id, i)
+			}
+			n.Deopt.Refs(func(id *int) { use(*id, i) })
+		}
+		// A Phi takes its input when the block before it ends.
+		for i, p := range blk.Preds {
+			for _, phi := range blk.Phis {
+				if id := phi.Inputs[i]; id >= 0 && last[id] >= 0 {
+					if home[id] != p {
+						last[id] = -1
+					} else {
+						last[id] = len(g.Blocks[p].Nodes)
+					}
+				}
+			}
+		}
+	}
+	var count [4]int
+	for _, n := range g.AllNodes {
+		if n != nil && last[n.ID] < 0 {
+			n.Reg = count[n.Rep]
+			count[n.Rep]++
+		}
+	}
+	own := count
+	for _, blk := range g.Blocks {
+		var free [4][]int
+		next := own
+		ends := make([][]*Node, len(blk.Nodes)+1)
+		for i, n := range blk.Nodes {
+			if last[n.ID] >= 0 {
+				if f := free[n.Rep]; len(f) > 0 {
+					n.Reg = f[len(f)-1]
+					free[n.Rep] = f[:len(f)-1]
+				} else {
+					n.Reg = next[n.Rep]
+					next[n.Rep]++
+				}
+				ends[last[n.ID]] = append(ends[last[n.ID]], n)
+			}
+			// A node never shares a register with its inputs.
+			for _, x := range ends[i] {
+				free[x.Rep] = append(free[x.Rep], x.Reg)
+			}
+		}
+		for i := range count {
+			count[i] = max(count[i], next[i])
+		}
+	}
+	return count
 }
 
 // order puts moves that happen at once in an order in which they can be done

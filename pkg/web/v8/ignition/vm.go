@@ -363,9 +363,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpPopEnv:
 			f.env = f.env.Parent
 		case OpCopyEnv:
-			e := *f.env
-			e.Slots = append([]V(nil), e.Slots...)
-			f.env = &e
+			f.env = f.env.Copy()
 		case OpLdaContext:
 			acc = f.env.At(ins.A).Slots[ins.B]
 			if ins.C > 0 && acc.Kind >= value.KindHole {
@@ -1539,8 +1537,10 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 			return value.Smi(int32(v.StrLen())), nil
 		}
 		start = h.StringProto()
-	default:
+	case value.KindUndefined, value.KindNull:
 		return Get(ctx, h, v, key, v)
+	default:
+		start = protoOfPrim(h, v)
 	}
 	c := &ic.Chain
 	if o != nil {
@@ -1583,7 +1583,14 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 		}
 	}
 	n := value.ChainIC{Recv: recv, Kind: v.Kind, Misses: c.Misses}
-	for p := start; p != nil && !p.Exotic; p = p.Proto {
+	// Array.prototype and String.prototype are exotic only for the names that
+	// arrays and strings have themselves.
+	named := key != "length"
+	if named {
+		_, index := value.ParseIndex(key)
+		named = !index
+	}
+	for p := start; p != nil && (!p.Exotic || named && (p.ArrOwner != nil || p == h.StringProto())); p = p.Proto {
 		if int(n.N) < len(n.Protos) {
 			n.Protos[n.N], n.Shapes[n.N] = p, p.Shape.ID
 		}

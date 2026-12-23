@@ -69,7 +69,7 @@ type Runtime struct {
 	wasm     *wasmState
 	canvases *canvasHost
 	v8iso    *v8.Isolate
-	v8Funcs  map[string]struct{}
+	builtins int // properties of the global object that are not the page's
 
 	internalVal value.Value
 	hasInternal bool
@@ -150,7 +150,6 @@ func (r *Runtime) taskCtx() (context.Context, context.CancelFunc) {
 func (r *Runtime) EvalAny(src string) (any, error) {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
-	r.trackV8Funcs(src)
 	v, err := r.v8iso.Eval(ctx, src)
 	r.microtasks()
 	if err != nil {
@@ -187,7 +186,6 @@ func (r *Runtime) RunPrelude() error {
 func (r *Runtime) Eval(src, name string) error {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
-	r.trackV8Funcs(src)
 	_, err := r.v8iso.EvalNamed(ctx, src, name)
 	if err != nil {
 		r.report(err)

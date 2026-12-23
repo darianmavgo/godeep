@@ -20,6 +20,7 @@ type Function struct {
 	Props   *Object
 	Native  NativeFunc // non-nil for built-in functions
 	New     NativeNew  // non-nil for built-in constructors
+	Quick   QuickFunc  // for some built-ins: the common cases, without a stack frame
 	Bound   *Bound     // non-nil for bound functions
 	HomeObj *Object    // object owning this method (for super.method)
 	Fields  *Function  // class constructor: function that defines instance fields, or nil

@@ -642,7 +642,13 @@ func (iso *Isolate) installObject() {
 		}
 		b, err := ignition.HasOwn(ctx, iso, o, k)
 		return boolv(b), err
-	})
+	}).Fn().Quick = func(this V, a []V) (V, bool) {
+		if this.Kind != value.KindObject || len(a) == 0 || a[0].Kind != value.KindString {
+			return V{}, false
+		}
+		o := this.Obj()
+		return boolv(!o.Exotic && o.Shape.Lookup(a[0].Str) >= 0), !o.Exotic
+	}
 	legacyLookup("__lookupGetter__", false)
 	legacyLookup("__lookupSetter__", true)
 	iso.method(p, "isPrototypeOf", 1, func(ctx Ctx, this V, a []V) (V, error) {

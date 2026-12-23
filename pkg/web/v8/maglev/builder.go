@@ -16,7 +16,7 @@ const maxCode = 3000
 // Sparkplug. Compile fails for the few others that use an instruction it does
 // not know.
 func CanCompile(ba *ignition.BytecodeArray) bool {
-	return ba != nil && len(ba.Code) > 0 && len(ba.Code) <= maxCode && !ba.HasExceptions && !ba.NeedsEnv &&
+	return ba != nil && len(ba.Code) > 0 && len(ba.Code) <= maxCode && !ba.HasExceptions &&
 		!ba.IgnitionOnly && !ba.IsAsync && !ba.IsGenerator && !ba.NoOpt
 }
 
@@ -388,6 +388,12 @@ func (b *builder) build() error {
 			case ignition.OpStaGlobal:
 				g := b.emit(OpStoreGlobal, RepTagged, b.ensureTagged(b.accNode))
 				g.Name, g.Strict, g.IC = b.ba.Names[ins.A], ins.B == 1, b.ic(ins)
+			case ignition.OpPushEnv:
+				b.emit(OpPushEnv, RepTagged).Imm = ins.A
+			case ignition.OpPopEnv:
+				b.emit(OpPopEnv, RepTagged)
+			case ignition.OpCopyEnv:
+				b.emit(OpCopyEnv, RepTagged)
 			case ignition.OpLdaContext, ignition.OpStaContext:
 				var g *Node
 				if ins.Op == ignition.OpLdaContext {

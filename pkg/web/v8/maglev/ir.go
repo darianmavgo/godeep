@@ -110,6 +110,9 @@ const (
 	OpStoreGlobal
 	OpLoadContext  // Slot of the Env Imm levels up; Name: check for the hole
 	OpStoreContext // the same
+	OpPushEnv      // the current Env becomes a new one for Scopes[Imm]
+	OpPopEnv
+	OpCopyEnv
 	OpThrowIfHole
 	OpGetPrivate
 	OpSetPrivate

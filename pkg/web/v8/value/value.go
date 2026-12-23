@@ -34,6 +34,10 @@ const (
 // NativeFunc is a host-implemented Go function callable from JS.
 type NativeFunc func(ctx context.Context, this Value, args []Value) (Value, error)
 
+// QuickFunc does what a built-in does if that takes neither a script's code nor
+// an exception, and otherwise reports false, having done nothing.
+type QuickFunc func(this Value, args []Value) (Value, bool)
+
 // Value is a compact tagged JavaScript value.
 type Value struct {
 	Kind Kind

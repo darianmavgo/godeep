@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"godeep/pkg/web/v8"
-	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/turboshaft"
 	"godeep/pkg/web/v8/value"
@@ -55,7 +54,6 @@ func (s V8Summary) Format() string {
 
 func (r *Runtime) initV8Host() {
 	r.v8iso = v8.NewIsolate(v8.DefaultTierConfig())
-	r.v8Funcs = make(map[string]struct{})
 	r.bindV8Console()
 	_ = r.Register("__v8", func(args []any) (any, error) {
 		if len(args) == 0 {
@@ -123,19 +121,6 @@ func (r *Runtime) registerV8HostFunc(name string, fn func(args []any) (any, erro
 	})
 }
 
-func (r *Runtime) trackV8Funcs(src string) {
-	if r.v8Funcs == nil || len(src) == 0 {
-		return
-	}
-	if prog, err := ast.Parse(src); err == nil {
-		for _, s := range prog.Body {
-			if fd, ok := s.(*ast.FuncDecl); ok && fd.Name != "" {
-				r.v8Funcs[fd.Name] = struct{}{}
-			}
-		}
-	}
-}
-
 // V8 returns the Runtime's pure-Go 4-tier V8 Isolate.
 func (r *Runtime) V8() *v8.Isolate { return r.v8iso }
 
@@ -151,7 +136,6 @@ func (r *Runtime) EvalV8(ctx context.Context, src string) (value.Value, error) {
 		ctx, cancel = r.taskCtx()
 		defer cancel()
 	}
-	r.trackV8Funcs(src)
 	return r.v8iso.Eval(ctx, src)
 }
 
@@ -193,6 +177,7 @@ func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 	if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
 		return fmt.Errorf("js: prelude microtasks: %w", err)
 	}
+	r.builtins = len(r.v8iso.Global().OwnKeys(true))
 	return nil
 }
 
@@ -220,16 +205,14 @@ func (r *Runtime) V8Stats() V8Summary {
 	if r.v8iso == nil {
 		return V8Summary{}
 	}
-	names := make([]string, 0, len(r.v8Funcs))
-	for name := range r.v8Funcs {
-		names = append(names, name)
-	}
+	names := r.v8iso.Global().OwnKeys(true)
+	names = append([]string(nil), names[min(r.builtins, len(names)):]...)
 	sort.Strings(names)
 
 	out := V8Summary{OSRCount: r.v8iso.OSRCount}
 	for _, name := range names {
 		fn, ok := r.v8iso.LookupFunction(name)
-		if !ok {
+		if !ok || fn.Bytecode == nil {
 			continue
 		}
 		st := V8FuncStats{

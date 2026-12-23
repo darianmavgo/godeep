@@ -69,6 +69,21 @@ func TestTiersAgree(t *testing.T) {
 			for (let i = 0; i < 20; i++) f(false); let r; try { f(true); } catch (e) { r = e.message; } f(false) + r;`, "undefinednowhere is not defined"},
 		{"closure variables", `function mk() { let n = 0; return [() => { n += 2; return n; }, () => n]; }
 			const [inc, get] = mk(); for (let i = 0; i < 25; i++) inc(); get();`, "50"},
+		{"functions made in a loop", `function f(n) { const l = []; let sum = 0; for (let i = 0; i < n; i++) { const k = i * 2; l.push(() => { sum += k; return i + k; }); i += 0; } return l.map(g => g()).join() + ":" + sum; }
+			for (let i = 0; i < 20; i++) f(4); f(3);`, "0,3,6:6"},
+		{"captured parameters, with a deopt between", `function f(a, b) { const g = () => a + ":" + b; a = a + 1; { let c = a * 2; const h = () => c; b = b + c; a = h() + 1; } return g(); }
+			for (let i = 0; i < 20; i++) f(i, 2); f("x", "y") + " " + f(1.5, 2);`, "NaN:yNaN 6:7"},
+		{"captured variable read too early", `function f(k) { const g = () => x; if (k) g(); let x = 5; return g(); }
+			for (let i = 0; i < 20; i++) f(false); let r; try { f(true); } catch (e) { r = e.message; } f(false) + r;`, "5Cannot access 'x' before initialization"},
+		{"methods of primitives and arrays that are replaced", `function f(s, a) { return s.charCodeAt(0) + s.charAt(1) + (5).toFixed(0) + a.slice(1).length + s.length + a.length + s[0]; }
+			for (let i = 0; i < 20; i++) f("abc", [1, 2]); let r = f("é€", [1]);
+			String.prototype.charCodeAt = () => "own"; Array.prototype.slice = () => "xy"; Number.prototype.toFixed = () => "n"; r + " " + f("abc", [1]);`, "233€5021é ownbn231a"},
+		{"properties found through Array.prototype and String.prototype", `Array.prototype.extra = "e"; String.prototype.extra = "s"; Array.prototype[3] = "three";
+			function f(o) { return o.extra + o.length + o[3]; } const o = Object.create(Array.prototype), p = Object.create(String.prototype);
+			for (let i = 0; i < 20; i++) { f([1]); f("ab"); f(o); f(p); } const r = [f([1]), f("ab"), f(o), f(p)].join(); delete Array.prototype[3]; r;`, "e1three,s2undefined,e4three,s0undefined"},
+		{"built-ins with arguments of other kinds", `function f(s, i) { return [s.charCodeAt(i), s.charAt(i), String.fromCharCode(i), Array.isArray(i), Object.prototype.hasOwnProperty.call(s, i)].join("|"); }
+			for (let i = 0; i < 20; i++) f("abc", 1); [f("abc", 7), f("abc", "1"), f("abc", 1.7), f("abc", [2]), f("abc")].join(" ");`,
+			"NaN||\u0007|false|false 98|b|\u0001|false|true 98|b|\u0001|false|false 99|c|\u0002|true|true 97|a|\u0000|false|false"},
 		{"constructor", `function P(x) { this.x = x; if (x === 99) return { x: "other" }; }
 			for (let i = 0; i < 20; i++) new P(i); new P(4).x + new P(99).x;`, "4other"},
 		{"NaN comparisons", `function f(a, b) { return [a < b, a >= b, a === b, a != b].join(); }

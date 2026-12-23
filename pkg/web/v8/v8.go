@@ -442,6 +442,11 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 		}
 		return iso.Construct(ctx, b.Target, args, target)
 	}
+	if fn.Quick != nil && target.Kind == value.KindUndefined {
+		if v, ok := fn.Quick(this, args); ok {
+			return v, nil
+		}
+	}
 	c := iso.newInfo()
 	c.Fn, c.This, c.Ctor = fn, this, target.Kind != value.KindUndefined
 	if err := iso.Enter(c); err != nil {

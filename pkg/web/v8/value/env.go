@@ -25,13 +25,52 @@ type Env struct {
 
 // NewEnv creates an Env for info inside parent.
 func NewEnv(parent *Env, info *ScopeInfo) *Env {
-	e := &Env{Parent: parent, Info: info, Slots: make([]Value, len(info.Names))}
+	e := makeEnv(len(info.Names))
+	e.Parent, e.Info = parent, info
 	for i, h := range info.Holes {
 		if h {
 			e.Slots[i].Kind = KindHole
 		}
 	}
 	return e
+}
+
+// makeEnv makes an Env with n slots, in one piece if there are few.
+func makeEnv(n int) *Env {
+	switch n {
+	case 1:
+		e := &struct {
+			Env
+			s [1]Value
+		}{}
+		e.Slots = e.s[:]
+		return &e.Env
+	case 2:
+		e := &struct {
+			Env
+			s [2]Value
+		}{}
+		e.Slots = e.s[:]
+		return &e.Env
+	case 3, 4:
+		e := &struct {
+			Env
+			s [4]Value
+		}{}
+		e.Slots = e.s[:n:n]
+		return &e.Env
+	}
+	return &Env{Slots: make([]Value, n)}
+}
+
+// Copy returns a copy of e with slots of its own.
+func (e *Env) Copy() *Env {
+	c := makeEnv(len(e.Slots))
+	s := c.Slots
+	copy(s, e.Slots)
+	*c = *e
+	c.Slots = s
+	return c
 }
 
 // At returns the Env depth levels up.
