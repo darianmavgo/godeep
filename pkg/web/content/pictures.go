@@ -58,8 +58,8 @@ func (p *Page) sortPictures() {
 			continue
 		}
 		delete(p.Replaced, n)
-		if n.Tag == "svg" {
-			continue // drawn again from its markup
+		if n.Tag == "svg" || n.Tag == "iframe" {
+			continue // drawn again from its markup, or closed
 		}
 		if p.parked == nil {
 			p.parked = map[weak.Pointer[dom.Node]]image.Image{}

@@ -1,0 +1,292 @@
+package content
+
+import (
+	"image"
+	"math"
+	"time"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/layout"
+	"godeep/pkg/web/paint"
+)
+
+// scrolling is where the boxes that scroll in a page are scrolled to.
+type scrolling struct {
+	at    map[*dom.Node][2]float64
+	tell  []*dom.Node // those whose "scroll" event is due
+	asked *float64    // where a script wants the window
+
+	// What the wheel moves, until it has been still for a moment. nil is the
+	// window.
+	wheel   *dom.Node
+	wheelAt time.Time
+	goal    [2]float64 // where wheel is going
+	going   bool
+}
+
+// wheelRest is how long the wheel must be still before it can move something
+// else than what it moved last.
+const wheelRest = 250 * time.Millisecond
+
+// scrollBoxes puts what is in the boxes of a new layout where it was.
+func (p *Page) scrollBoxes(root *layout.Box) {
+	for n := range p.scroll.at {
+		up := n
+		for up != nil && up != p.Doc {
+			up = up.Up()
+		}
+		if up == nil {
+			delete(p.scroll.at, n)
+		}
+	}
+	layout.ScrollTo(root, p.scroll.at)
+}
+
+// scrollBox scrolls the box of n and reports whether it moved.
+func (p *Page) scrollBox(n *dom.Node, x, y float64) bool {
+	b := p.boxIndex().Box(n)
+	if b == nil || math.IsNaN(x) || math.IsNaN(y) || !b.ScrollTo(x, y) {
+		return false
+	}
+	if p.scroll.at == nil {
+		p.scroll.at = map[*dom.Node][2]float64{}
+	}
+	if b.Scrolled == [2]float64{} {
+		delete(p.scroll.at, n)
+	} else {
+		p.scroll.at[n] = b.Scrolled
+	}
+	p.boxes = nil // it has where they were
+	for _, m := range p.scroll.tell {
+		if m == n {
+			return true
+		}
+	}
+	p.scroll.tell = append(p.scroll.tell, n)
+	return true
+}
+
+// ScrollElement scrolls what is in n so that x, y of it is at its top left.
+func (p *Page) ScrollElement(n *dom.Node, x, y float64) {
+	p.scroll.going = p.scroll.going && p.scroll.wheel != n
+	if p.scrollBox(n, x, y) {
+		p.frameDirty = true
+	}
+}
+
+// ScrollOffset is how far what is in n is scrolled.
+func (p *Page) ScrollOffset(n *dom.Node) (x, y float64) {
+	if _, ok := p.scroll.at[n]; !ok {
+		return 0, 0
+	}
+	b := p.boxIndex().Box(n) // it may have less in it now, or be hidden
+	if b == nil {
+		return 0, 0
+	}
+	return b.Scrolled[0], b.Scrolled[1]
+}
+
+// ScrollWindow is ScrollTo for a script: the window follows.
+func (p *Page) ScrollWindow(x, y float64) {
+	p.ScrollTo(x, y)
+	y = p.scrollY
+	p.scroll.asked = &y
+}
+
+// ScrollAsked is where a script has scrolled the window to since the last call.
+func (p *Page) ScrollAsked() (y float64, ok bool) {
+	if p == nil || p.scroll.asked == nil {
+		return 0, false
+	}
+	y, p.scroll.asked = *p.scroll.asked, nil
+	return y, true
+}
+
+// tellScrolled sends the "scroll" events that are due.
+func (p *Page) tellScrolled() {
+	tell := p.scroll.tell
+	if len(tell) == 0 {
+		return
+	}
+	p.scroll.tell = nil
+	for _, n := range tell {
+		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "scroll", false)
+	}
+	_, _ = p.Runtime.Call("__scheduleObserverCheck")
+}
+
+// ScrollerAt is the element that a wheel over a point of the document scrolls
+// by dx, dy: the innermost that isn't at its end. It is nil for the window.
+func (p *Page) ScrollerAt(docX, docY, dx, dy float64) *dom.Node {
+	return p.scrollerFrom(p.HitTest(docX, docY), dx, dy)
+}
+
+func (p *Page) scrollerFrom(n *dom.Node, dx, dy float64) *dom.Node {
+	for ; n != nil; n = n.Up() {
+		b := p.boxIndex().Box(n)
+		_, byX, byY := b.Scrollable()
+		if !byX && !byY {
+			continue
+		}
+		mx, my := b.ScrollRange()
+		at := b.Scrolled
+		if byY && (dy > 0 && at[1] < my-0.5 || dy < 0 && at[1] > 0.5) ||
+			byX && (dx > 0 && at[0] < mx-0.5 || dx < 0 && at[0] > 0.5) {
+			return n
+		}
+	}
+	return nil
+}
+
+// Wheel scrolls the box under a point of the document by dx, dy, or starts to
+// if smooth is set: StepWheel does the rest. took is false if the window is to
+// scroll. What moved is in part.
+func (p *Page) Wheel(docX, docY, dx, dy float64, smooth bool, now time.Time) (part image.Rectangle, took bool) {
+	s := &p.scroll
+	if now.Sub(s.wheelAt) > wheelRest || s.wheel != nil && p.boxIndex().Box(s.wheel) == nil {
+		s.wheel, s.going = p.ScrollerAt(docX, docY, dx, dy), false
+	}
+	s.wheelAt = now
+	if s.wheel == nil {
+		if n, moved := p.scrollFrame(docX, docY, dx, dy); moved {
+			p.frameDirty = true
+			x, y, w, h, _ := p.Rect(n)
+			return image.Rect(int(x+p.scrollX)-1, int(y+p.scrollY)-1, int(x+p.scrollX+w)+2, int(y+p.scrollY+h)+2), true
+		}
+	}
+	if s.wheel == nil {
+		return part, false
+	}
+	return p.push(dx, dy, smooth), true
+}
+
+// push scrolls what the wheel moves on by dx, dy.
+func (p *Page) push(dx, dy float64, smooth bool) (part image.Rectangle) {
+	s := &p.scroll
+	b := p.boxIndex().Box(s.wheel)
+	_, byX, byY := b.Scrollable()
+	if !s.going {
+		s.goal = b.Scrolled
+	}
+	mx, my := b.ScrollRange()
+	if byX {
+		s.goal[0] = max(0, min(mx, s.goal[0]+dx))
+	}
+	if byY {
+		s.goal[1] = max(0, min(my, s.goal[1]+dy))
+	}
+	s.going = true
+	part, _ = p.StepWheel(map[bool]float64{true: 0.35, false: 1}[smooth])
+	return part
+}
+
+// ScrollFrom scrolls the innermost box around n that can still go that way by
+// dy, but not by more than most of what it shows unless whole is set. took is
+// false if the window is to scroll.
+func (p *Page) ScrollFrom(n *dom.Node, dy float64, whole bool) (part image.Rectangle, took bool) {
+	if n = p.scrollerFrom(n, 0, dy); n == nil {
+		return part, false
+	}
+	s := &p.scroll
+	if s.wheel != n {
+		s.wheel, s.going = n, false
+	}
+	s.wheelAt = time.Time{}
+	if b := p.boxIndex().Box(n); !whole {
+		most := max(20, b.H*0.85)
+		dy = max(-most, min(most, dy))
+	}
+	return p.push(0, dy, true), true
+}
+
+// StepWheel moves what the wheel moves on by a part of the way that is left.
+func (p *Page) StepWheel(by float64) (part image.Rectangle, going bool) {
+	s := &p.scroll
+	if p == nil || !s.going {
+		return part, false
+	}
+	b := p.boxIndex().Box(s.wheel)
+	if b == nil {
+		s.going = false
+		return part, false
+	}
+	dx, dy := s.goal[0]-b.Scrolled[0], s.goal[1]-b.Scrolled[1]
+	if math.Abs(dx) < 0.5 && math.Abs(dy) < 0.5 {
+		by = 1
+	}
+	s.going = by < 1
+	if p.scrollBox(s.wheel, b.Scrolled[0]+dx*by, b.Scrolled[1]+dy*by) {
+		if x, y, w, h, ok := p.Rect(s.wheel); ok {
+			x, y = x+p.scrollX, y+p.scrollY
+			part = image.Rect(int(math.Floor(x)), int(math.Floor(y)), int(math.Ceil(x+w)), int(math.Ceil(y+h)))
+		}
+	}
+	return part, s.going
+}
+
+// PaintPart paints again what is in part, in CSS pixels of the document, of a
+// dst that RenderViewport painted.
+func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) {
+	if p.lastBox == nil || part.Empty() {
+		return
+	}
+	px := func(v int) int { return int(math.Round(float64(v) * scale)) }
+	paint.PaintPart(dst, p.lastBox, scale, image.Rect(px(part.Min.X)-1, px(part.Min.Y)-1, px(part.Max.X)+1, px(part.Max.Y)+1))
+}
+
+// ScrollBar is the scroll bar of a box in the page, in CSS pixels of the
+// window: where its thumb is, and what it is of.
+type ScrollBar struct {
+	Of         *dom.Node
+	X, Top, H  float64 // the right end of the bar, and the track
+	Thumb      float64 // the top of the thumb
+	ThumbH     float64
+	At, Range  float64
+	X0, Y0, Y1 float64 // the left, top and bottom of the box
+}
+
+// ScrollBarOf is the scroll bar of n, if it scrolls down.
+func (p *Page) ScrollBarOf(n *dom.Node) (bar ScrollBar, ok bool) {
+	if p == nil || n == nil {
+		return bar, false
+	}
+	b := p.boxIndex().Box(n)
+	_, _, byY := b.Scrollable()
+	if !byY {
+		return bar, false
+	}
+	_, my := b.ScrollRange()
+	x, y, w, h, _ := p.Rect(n)
+	top, tall := y+b.BorderW[0], h-b.BorderW[0]-b.BorderW[2]
+	if my <= 0 || tall < 30 {
+		return bar, false
+	}
+	bar = ScrollBar{Of: n, X: x + w - b.BorderW[1], Top: top, H: tall, At: b.Scrolled[1], Range: my, X0: x, Y0: y, Y1: y + h}
+	bar.ThumbH = max(20, tall*tall/(tall+my))
+	bar.Thumb = top + (tall-bar.ThumbH)*bar.At/my
+	return bar, true
+}
+
+// ScrollBarAt is the scroll bar of the innermost box that scrolls down under a
+// point of the document.
+func (p *Page) ScrollBarAt(docX, docY float64) (bar ScrollBar, ok bool) {
+	for n := p.HitTest(docX, docY); n != nil; n = n.Up() {
+		if bar, ok = p.ScrollBarOf(n); ok {
+			return bar, true
+		}
+	}
+	return bar, false
+}
+
+// DragScrollBar puts the top of the thumb of n's scroll bar at top.
+func (p *Page) DragScrollBar(n *dom.Node, top float64) (part image.Rectangle) {
+	bar, ok := p.ScrollBarOf(n)
+	if !ok || bar.H <= bar.ThumbH {
+		return part
+	}
+	s := &p.scroll
+	s.wheel, s.going = n, true
+	s.goal = [2]float64{p.boxIndex().Box(n).Scrolled[0], bar.Range * max(0, min(1, (top-bar.Top)/(bar.H-bar.ThumbH)))}
+	part, _ = p.StepWheel(1)
+	return part
+}

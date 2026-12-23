@@ -98,6 +98,9 @@ func edgeColor(c color.NRGBA, dark bool) color.NRGBA {
 	if black {
 		c.R, c.G, c.B = 0x54, 0x54, 0x54
 	}
+	if !dark && min(c.R, c.G, c.B) >= 0xec {
+		return c // light enough
+	}
 	v := float64(max(c.R, c.G, c.B)) / 255
 	by := min(1, v+0.33) / v
 	if dark {

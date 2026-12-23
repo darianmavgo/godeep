@@ -231,6 +231,9 @@ func (p *Page) HitTest(docX, docY float64) *dom.Node {
 // HoverInfo returns the resolved link URL (if hovering an <a>) and the pointer
 // cursor kind ("default", "pointer", or "text") at CSS document coordinates.
 func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
+	if _, f, x, y := p.frameAt(docX, docY); f != nil {
+		return f.page.HoverInfo(x, y)
+	}
 	n := p.HitTest(docX, docY)
 	cursor = "default"
 	if _, in := p.menuAt(docX, docY); in {
@@ -275,6 +278,9 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 	}
 	if p.MenuOpen() {
 		return p.clickMenu(docX, docY)
+	}
+	if res, took := p.clickFrame(docX, docY, currentFocus); took {
+		return res
 	}
 	target := box.HitTest(docX, docY, p.view())
 	if target == nil {
@@ -472,6 +478,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	if p == nil || p.Doc == nil {
 		return res
 	}
+	if res, took := p.keyFrame(focused, ev); took {
+		return res
+	}
 	if ev.Key == "Escape" && p.CloseMenu() {
 		res.Handled, res.Changed, res.Focus = true, true, focused
 		return res
@@ -591,6 +600,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(p.Doc), "scroll", true)
 		_, _ = p.Runtime.Call("__scheduleObserverCheck")
 	}
+	p.tellScrolled()
 	// Run what has arrived, but give the window its frame after tickBudget:
 	// a page that loads can have seconds of tasks waiting.
 	more := false
@@ -609,13 +619,17 @@ drained:
 	if title, _ := p.Doc.Title(); title != "" {
 		p.Title = title
 	}
+	framesDirty, framesWait, framesWant := p.tickFrames()
 	playing := p.tickMedia()
-	dirty = p.ConsumeDOMChanged() || imgs
+	dirty = p.ConsumeDOMChanged() || imgs || framesDirty
 	if d, ok := p.Runtime.NextTimer(); ok {
 		nextWait = d
 		more = more || d == 0 // due already: the timers ran out of budget
 	}
-	return dirty, nextWait, more || playing || p.Runtime.WantsFrame()
+	if framesWait > 0 && !more {
+		nextWait = minWait(nextWait, framesWait)
+	}
+	return dirty, nextWait, more || playing || framesWant || p.Runtime.WantsFrame()
 }
 
 // HasMedia reports whether the page has video or audio to look after, whose
@@ -794,6 +808,10 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 	if p.Runtime == nil || p.JSDOM == nil {
 		p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
 		return p.ConsumeDOMChanged()
+	}
+	if _, f, x, y := p.frameAt(docX, docY); f != nil && f.page.MouseMove(x, y) {
+		f.layout()
+		p.frameDirty = true
 	}
 	init := p.mouseInitJSON(target, docX, docY, 0, 0, 0)
 	oldHover := p.pointer.hover

@@ -1,6 +1,10 @@
 package layout
 
-import "godeep/pkg/web/dom"
+import (
+	"math"
+
+	"godeep/pkg/web/dom"
+)
 
 // ScrollSize is the size of what is in n, from the inside of its top left
 // border: at least what its borders leave, and as far as anything in it
@@ -10,6 +14,11 @@ func (ix *Index) ScrollSize(n *dom.Node) (w, h float64, ok bool) {
 	if b == nil {
 		return 0, 0, false
 	}
+	w, h = b.scrollSize()
+	return w, h, true
+}
+
+func (b *Box) scrollSize() (w, h float64) {
 	x0, y0 := b.X+b.BorderW[3], b.Y+b.BorderW[0]
 	right, bottom := b.X+b.W-b.BorderW[1], b.Y+b.H-b.BorderW[2]
 	var walk func(p *Box, own bool)
@@ -23,8 +32,8 @@ func (ix *Index) ScrollSize(n *dom.Node) (w, h float64, ok bool) {
 				return
 			}
 			if own && !c.Anon && c.Style != nil && !outOfFlow(c.Style) {
-				right = max(right, c.X+c.W+max(0, c.Margin[1])+padR)
-				bottom = max(bottom, c.Y+c.H+max(0, c.Margin[2])+padB)
+				right = max(right, c.X-c.stuck[0]+c.W+max(0, c.Margin[1])+padR)
+				bottom = max(bottom, c.Y-c.stuck[1]+c.H+max(0, c.Margin[2])+padB)
 			} else if !c.Anon {
 				right, bottom = max(right, c.X+c.W), max(bottom, c.Y+c.H)
 			}
@@ -56,6 +65,9 @@ func (ix *Index) ScrollSize(n *dom.Node) (w, h float64, ok bool) {
 			}
 		}
 	}
+	// What it holds is moved up and to the left by how far it is scrolled.
+	inW, inH := right-x0, bottom-y0
+	right, bottom = math.Inf(-1), math.Inf(-1)
 	walk(b, true)
-	return right - x0, bottom - y0, true
+	return max(inW, right-x0+b.Scrolled[0]), max(inH, bottom-y0+b.Scrolled[1])
 }

@@ -62,6 +62,19 @@ func Scroll(dst *image.NRGBA, root *layout.Box, scale float64, from int) {
 	}
 }
 
+// PaintPart paints part of dst again, which holds what PaintScaled painted.
+func PaintPart(dst *image.NRGBA, root *layout.Box, scale float64, part image.Rectangle) {
+	if part = part.Intersect(dst.Rect); !part.Empty() {
+		paintIn(dst.SubImage(part).(*image.NRGBA), root, scale, dst.Rect)
+	}
+}
+
+// PaintFrame paints root, which is a page in another, into dst: a part of view,
+// which it shows. What is behind it is seen through it if it has no background.
+func PaintFrame(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rectangle) {
+	paintOver(dst, root, scale, view, pageBacked(root))
+}
+
 // movers finds the boxes that are not where they were on the page.
 type movers struct {
 	s        float64

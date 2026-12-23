@@ -46,11 +46,18 @@ func PaintStill(dst *image.NRGBA, root *layout.Box, scale float64) {
 
 // paintIn paints the part of the window that dst is. The window shows view.
 func paintIn(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rectangle) {
+	paintOver(dst, root, scale, view, true)
+}
+
+// paintOver is paintIn over what is in dst, if fill isn't set.
+func paintOver(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rectangle, fill bool) {
 	b := dst.Bounds()
 	if b.Empty() {
 		return
 	}
-	skia.Fill(dst, b, pageBackground(root))
+	if fill {
+		skia.Fill(dst, b, pageBackground(root))
+	}
 	p := painter{
 		dst:     dst,
 		s:       scale,
@@ -184,10 +191,25 @@ func snapped(x0, y0, x1, y1 float64) image.Rectangle {
 	return r
 }
 
+// framed is a picture that paints itself: the page in an iframe.
+type framed interface {
+	PaintFrame(dst *image.NRGBA, r image.Rectangle, scale float64)
+}
+
 func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad skia.Radii, cover bool) {
 	y0 += p.offY
 	y1 += p.offY
 	r := snapped(x0*p.s, y0*p.s, x1*p.s, y1*p.s)
+	if f, ok := img.(framed); ok {
+		if part := r.Intersect(p.dst.Bounds()); !part.Empty() {
+			dst := p.dst.SubImage(part).(*image.NRGBA)
+			if rad.Max() > 0.5 {
+				defer skia.ClipCorners(dst, r, rad.Scale(p.s))()
+			}
+			f.PaintFrame(dst, r, p.s)
+		}
+		return
+	}
 	skia.DrawImageStyled(p.dst, r, img, rad.Scale(p.s), cover)
 }
 
@@ -263,6 +285,22 @@ func pageBackground(root *layout.Box) color.NRGBA {
 		return color.NRGBA{R: 18, G: 18, B: 18, A: 255}
 	}
 	return white
+}
+
+// pageBacked reports whether root says what its background is.
+func pageBacked(root *layout.Box) bool {
+	if root == nil || root.Style == nil {
+		return false
+	}
+	if root.Style.HasBG || root.Style.UsedDarkScheme {
+		return true
+	}
+	for _, c := range root.Children {
+		if c != nil && c.Node != nil && c.Node.Tag == "body" && c.Style != nil && c.Style.HasBG {
+			return true
+		}
+	}
+	return false
 }
 
 // overWhite makes c opaque, as nothing but white is behind a page.

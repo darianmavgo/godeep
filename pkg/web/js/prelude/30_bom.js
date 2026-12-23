@@ -402,7 +402,7 @@
     screenTop: { get: () => 0, configurable: true },
   });
   define(g, "scrollTo", (x, y) => {
-    if (x && typeof x === "object") { y = x.top || 0; x = x.left || 0; }
+    if (x && typeof x === "object") { const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
     if (typeof __dom === "function") __dom("scrollTo", Number(x) || 0, Number(y) || 0);
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
   });
@@ -2128,7 +2128,7 @@
   define(_int, "__deliverWindowMessage", (dataJSON, origin) => {
     let data = null;
     try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
-    g.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || ""), source: null }));
+    g.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || ""), source: host("hasParent") ? g.parent : null }));
   });
   if (host("hasOpener")) {
     const openerWin = {

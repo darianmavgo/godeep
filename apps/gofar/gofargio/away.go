@@ -101,7 +101,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 	p := ws.page
 	a := &awayPage{
 		page: p, done: make(chan struct{}), then: then, url: p.URL, title: p.Title,
-		focused: ws.focused, typing: isTextInput(ws.focused), scripted: ws.scriptFocus, box: ws.box,
+		focused: ws.focused, typing: takesText(ws.focused), scripted: ws.scriptFocus, box: ws.box,
 	}
 	scrollY := ws.scrollY
 	ws.away, ws.page, ws.focused, ws.scriptFocus, ws.box = a, nil, nil, nil, nil
@@ -231,7 +231,7 @@ func (ws *webState) typing() bool {
 	if ws.away != nil {
 		return ws.away.typing
 	}
-	return isTextInput(ws.focused)
+	return takesText(ws.focused)
 }
 
 func (ws *webState) hasFocus() bool {
@@ -383,6 +383,7 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 		w.paintWebClickFeedback(gtx, size, scale)
 		w.paintRing(gtx, size, scale)
 	}
+	w.paintInnerBar(gtx, size, scale)
 	w.paintScrollbar(gtx, size, viewCSSH)
 	w.paintActionToast(gtx, size)
 }
@@ -395,7 +396,11 @@ func (w *Tab) awayEvent(gtx layout.Context, ev event.Event, size image.Point, sc
 		if w.scrollbarEvent(gtx, e, size, viewCSSH) {
 			return
 		}
-		if e.Kind == pointer.Scroll {
+		if e.Kind == pointer.Drag && ws.inner.drag == nil {
+			return
+		}
+		// The page knows what is to scroll in a box of its own.
+		if e.Kind == pointer.Scroll && !ws.overInner(float64(e.Position.X)/scale, float64(e.Position.Y)/scale) {
 			w.scrollWheel(float64(e.Scroll.Y) / scale)
 			gtx.Execute(op.InvalidateCmd{})
 			return
@@ -409,10 +414,13 @@ func (w *Tab) holdEvent(gtx layout.Context, ev event.Event, scrollY float64) {
 	ws := &w.web
 	switch e := ev.(type) {
 	case pointer.Event:
-		if e.Kind != pointer.Press {
+		switch e.Kind {
+		case pointer.Press:
+			gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})
+		case pointer.Scroll, pointer.Drag, pointer.Release, pointer.Cancel: // of a box in the page
+		default:
 			return
 		}
-		gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})
 	case key.Event:
 		if e.State != key.Press {
 			return

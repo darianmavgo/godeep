@@ -37,6 +37,7 @@ audio:not([controls]) { display: none !important; }
 audio { width: 300px; height: 54px; }
 span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub, sup, u, ins, s, strike, del, label { display: inline; }
 img, canvas, button, input, select, textarea { display: inline-block; }
+iframe { border: 2px inset #eeeeee; }
 input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: fieldtext; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }
 button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset light-dark(#767676, #858585); background-color: light-dark(#efefef, #6b6b6b); color: buttontext; text-align: center; }
 input::placeholder, textarea::placeholder { color: #757575; }

@@ -860,13 +860,43 @@ func (d *DOM) call(a []any) (res any, err error) {
 		w, h, sx, sy := d.host.Viewport()
 		return []any{w, h, sx, sy}, nil
 	case "scrollTo":
-		d.host.ScrollTo(toFloat(arg(0)), toFloat(arg(1)))
+		x, y := toFloat(arg(0)), toFloat(arg(1))
+		if root := d.doc.First("html"); root != nil && x+y > 0 {
+			_, _, cw, ch := d.client(root)
+			w, h := d.scrollSize(root)
+			x, y = min(x, max(0, w-cw)), min(y, max(0, h-ch))
+		}
+		if s, ok := d.host.(interface{ ScrollWindow(x, y float64) }); ok {
+			s.ScrollWindow(x, y)
+		} else {
+			d.host.ScrollTo(x, y)
+		}
+		return nil, nil
+	case "scrolled":
+		x, y := d.scrolled(n)
+		return []any{x, y}, nil
+	case "scrollElement":
+		if s, ok := d.host.(interface {
+			ScrollElement(n *dom.Node, x, y float64)
+		}); ok && d.shown(n) {
+			s.ScrollElement(n, toFloat(arg(1)), toFloat(arg(2)))
+		}
 		return nil, nil
 	case "adopt":
 		n.Adopt(d.owner(node(1)))
 		return nil, nil
 	}
 	return nil, fmt.Errorf("__dom: unknown op %q", op)
+}
+
+// scrolled is how far what is in n is scrolled.
+func (d *DOM) scrolled(n *dom.Node) (x, y float64) {
+	if s, ok := d.host.(interface {
+		ScrollOffset(*dom.Node) (x, y float64)
+	}); ok && n != nil {
+		return s.ScrollOffset(n)
+	}
+	return 0, 0
 }
 
 // px is a length n has, such as border-left-width.
@@ -891,6 +921,10 @@ func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
 			p = p.ShadowHost
 		} else {
 			p = p.Parent
+		}
+		if p != nil && p.Type == dom.TypeElement { // where it is doesn't depend on that
+			dx, dy := d.scrolled(p)
+			x, y = x+dx, y+dy
 		}
 		if p == nil {
 			return x + sx, y + sy, nil

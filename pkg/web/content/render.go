@@ -187,6 +187,9 @@ type Page struct {
 	onWindowOpen                          func(url, target, features string) *PopupHandle
 	openerPostMessage                     func(dataJSON, targetOrigin string)
 	onWindowClose                         func()
+	scroll                                scrolling
+	frames                                map[*dom.Node]*frame // what the iframes show
+	fitting                               bool                 // fitFrames runs
 	stylesDirty                           bool
 	styler                                *css.Styler
 	svgsDirty                             bool // syncInlineSVGs has work before the next layout
@@ -257,7 +260,12 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 		p.syncInlineSVGs()
 	}
 	p.sortPictures()
+	p.showFrames()
+	styling.Lock()
+	p.useViewport()
 	box := layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+	styling.Unlock()
+	p.scrollBoxes(box)
 	p.loadWebFonts()
 	return box
 }

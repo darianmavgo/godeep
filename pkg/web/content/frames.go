@@ -1,0 +1,478 @@
+package content
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/layout"
+	"godeep/pkg/web/paint"
+)
+
+// frame is the document in an <iframe>: a page of its own, which its element
+// shows like a picture. It belongs to whoever has the page around it.
+type frame struct {
+	src    frameSource
+	page   *Page // nil while it loads, and if nothing of it can be seen
+	cancel context.CancelFunc
+	asked  bool                 // it is loading
+	loaded atomic.Pointer[Page] // on its way to page
+	gone   atomic.Bool
+	ticked time.Time
+	focus  *dom.Node
+}
+
+// frameSource is what a frame shows.
+type frameSource struct {
+	url, markup, referrerPolicy string
+	origin                      string
+	noScripts                   bool
+}
+
+// maxFrames is how many frames of a page are kept. Each has a runtime.
+const maxFrames = 24
+
+// Bounds, ColorModel and At make a frame the picture of its element.
+func (f *frame) Bounds() image.Rectangle { return image.Rect(0, 0, 300, 150) }
+func (f *frame) ColorModel() color.Model { return color.NRGBAModel }
+func (f *frame) At(x, y int) color.Color { return color.NRGBA{} }
+
+// PaintFrame paints the document at r of dst.
+func (f *frame) PaintFrame(dst *image.NRGBA, r image.Rectangle, scale float64) {
+	if f.page == nil || f.page.lastBox == nil {
+		return
+	}
+	top := int(f.page.scrollY*scale + 0.5)
+	in := *dst.SubImage(r).(*image.NRGBA)
+	if in.Rect.Empty() {
+		return
+	}
+	in.Rect = in.Rect.Sub(r.Min).Add(image.Pt(0, top))
+	paint.PaintFrame(&in, f.page.lastBox, scale, image.Rect(0, top, r.Dx(), top+r.Dy()))
+}
+
+func (f *frame) close() {
+	f.gone.Store(true)
+	if sub := f.loaded.Swap(nil); sub != nil {
+		_ = sub.Close()
+	}
+	if f.cancel != nil {
+		f.cancel()
+	}
+	if f.page != nil {
+		_ = f.page.Close()
+		f.page = nil
+	}
+}
+
+// refusesFrame reports whether the answer h from u doesn't want to be shown in
+// a page of origin parent.
+func refusesFrame(h http.Header, u, parent string) bool {
+	own := ""
+	if v, err := url.Parse(u); err == nil {
+		own = v.Scheme + "://" + v.Host
+	}
+	for _, policy := range h.Values("Content-Security-Policy") {
+		for _, d := range strings.FieldsFunc(policy, func(r rune) bool { return r == ';' || r == ',' }) {
+			w := strings.Fields(strings.ToLower(d))
+			if len(w) == 0 || w[0] != "frame-ancestors" {
+				continue
+			}
+			for _, s := range w[1:] {
+				if s == "*" || s == "'self'" && strings.EqualFold(own, parent) || sourceAllows(s, parent) {
+					return false
+				}
+			}
+			return true // it takes the place of the older header
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(h.Get("X-Frame-Options"))) {
+	case "deny":
+		return true
+	case "sameorigin":
+		return !strings.EqualFold(own, parent)
+	}
+	return false
+}
+
+// sourceAllows reports whether the source expression s of a policy, a scheme or
+// a host with or without one, takes in origin.
+func sourceAllows(s, origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || strings.HasPrefix(s, "'") {
+		return false
+	}
+	if strings.HasSuffix(s, ":") {
+		return s == u.Scheme+":"
+	}
+	if scheme, rest, ok := strings.Cut(s, "://"); ok {
+		if scheme != u.Scheme && !(scheme == "http" && u.Scheme == "https") {
+			return false
+		}
+		s = rest
+	}
+	s, _, _ = strings.Cut(s, "/")
+	host, port, _ := strings.Cut(s, ":")
+	if port != "" && port != "*" && port != u.Port() {
+		return false
+	}
+	if tail, ok := strings.CutPrefix(host, "*"); ok {
+		return strings.HasSuffix(u.Hostname(), tail)
+	}
+	return host == u.Hostname()
+}
+
+// openFrame shows src in the iframe n, in place of what it showed. done is
+// called when that has loaded.
+func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
+	p.closeFrame(n)
+	if p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || strings.TrimSpace(src.markup) == "" {
+		done()
+		return
+	}
+	at, _ := url.Parse(src.url)
+	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.ctxOrBG(), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
+	f := &frame{src: src, cancel: cancel, asked: true}
+	if p.frames == nil {
+		p.frames = map[*dom.Node]*frame{}
+	}
+	p.frames[n] = f
+	w, h := 300.0, 150.0
+	if !p.fitting {
+		p.ensureBox()
+	}
+	if fw, fh := p.frameSize(n); fw > 0 && fh > 0 {
+		w, h = fw, fh
+	}
+	rt, parentOrigin, dark := p.Runtime, p.origin, p.DarkMode()
+	id := p.JSDOM.ID(n)
+	opt := Options{
+		ViewportWidth:  w,
+		ViewportHeight: h,
+		Fetcher:        p.fetcher,
+		Store:          p.store,
+		SessionStorage: p.sessionStorage,
+		Broadcast:      p.broadcast,
+		BindWebRTC:     p.bindWebRTC,
+		Sound:          p.sound,
+		SoundDelay:     p.soundDelay,
+		VideoDecoder:   p.videoDecoder,
+		ReferrerPolicy: src.referrerPolicy,
+		NoJS:           src.noScripts,
+		WallClock:      p.wallClock,
+		DarkMode:       dark && p.darkModeSet,
+		Settle:         150 * time.Millisecond,
+		IframeDepth:    p.iframeDepth + 1,
+		AsyncImages:    p.onUpdate != nil,
+		OnUpdate:       p.onUpdate,
+		Spawn:          p.spawn,
+		ParentPostMessage: func(dataJSON, targetOrigin string) {
+			if targetOrigin != "*" && targetOrigin != "" && parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin) {
+				return
+			}
+			rt.Post(func() {
+				_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, src.origin)
+			})
+		},
+	}
+	p.spawn(func(context.Context) {
+		sub, err := LoadHTMLWithOptions(ctx, src.url, src.markup, opt)
+		if err != nil && sub != nil {
+			_ = sub.Close()
+			sub = nil
+		}
+		f.loaded.Store(sub)
+		if f.gone.Load() { // nothing takes it any more
+			if sub := f.loaded.Swap(nil); sub != nil {
+				_ = sub.Close()
+			}
+		}
+		rt.Post(func() {
+			f.asked = false
+			if sub := f.loaded.Swap(nil); sub != nil {
+				f.page = sub
+				p.boxDirty, p.frameDirty = true, true
+			}
+			done()
+		})
+	})
+}
+
+// closeFrame forgets what n shows.
+func (p *Page) closeFrame(n *dom.Node) {
+	if f := p.frames[n]; f != nil {
+		f.close()
+		delete(p.frames, n)
+		p.dropPicture(n)
+	}
+}
+
+func (p *Page) closeFrames() {
+	for n := range p.frames {
+		p.closeFrame(n)
+	}
+}
+
+// frameSize is the size of what is inside the borders and the padding of n.
+func (p *Page) frameSize(n *dom.Node) (w, h float64) {
+	_, _, w, h = p.frameRect(n)
+	return w, h
+}
+
+// frameRect is where that is in the layout.
+func (p *Page) frameRect(n *dom.Node) (x, y, w, h float64) {
+	ix := p.boxes
+	if ix == nil || p.boxesOf != p.lastBox {
+		ix = layout.NewIndex(p.lastBox)
+		p.boxes, p.boxesOf = ix, p.lastBox
+	}
+	x, y, w, h, _ = ix.NodeRect(n)
+	if b := ix.Box(n); b != nil {
+		x, y = x+b.BorderW[3]+b.Pad[3], y+b.BorderW[0]+b.Pad[0]
+		w, h = b.ContentW, b.ContentH
+	}
+	return x, y, w, h
+}
+
+// fitFrames lays out the frames for the layout that was just made.
+func (p *Page) fitFrames() {
+	p.fitting = true
+	defer func() { p.fitting = false }()
+	for n, f := range p.frames {
+		if !p.inDocument(n) {
+			p.closeFrame(n)
+			continue
+		}
+		w, h := p.frameSize(n)
+		switch {
+		case w <= 2 || h <= 2: // it has done its work, or waits to be shown
+			if f.page != nil {
+				_ = f.page.Close()
+				f.page = nil
+			}
+		case f.page == nil && !f.asked:
+			p.openFrame(n, f.src, func() {})
+		case f.page != nil:
+			f.page.SetViewport(w, h)
+			f.layout()
+		}
+	}
+}
+
+func (f *frame) layout() {
+	box := f.page.LayoutBox(f.page.viewportW, f.focus)
+	_, h := box.Extent()
+	if y, ok := f.page.ScrollAsked(); ok {
+		f.page.scrollY = y
+	}
+	f.page.scrollY = max(0, min(f.page.scrollY, h-f.page.viewportH))
+}
+
+// showFrames gives the frames that have a document to their elements, which
+// draw them.
+func (p *Page) showFrames() {
+	for n, f := range p.frames {
+		if f.page != nil && p.inDocument(n) {
+			p.Replaced[n] = f
+		} else {
+			delete(p.Replaced, n)
+		}
+	}
+}
+
+// awayFrame is how often the scripts of a frame run that can't be seen.
+const awayFrame = 500 * time.Millisecond
+
+// tickFrames runs the scripts of the frames.
+func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
+	now := time.Now()
+	for n, f := range p.frames {
+		if f.page == nil {
+			continue
+		}
+		_, y, _, h, ok := p.Rect(n)
+		seen := ok && y+h > -100 && y < p.viewportH+100
+		if !seen && now.Sub(f.ticked) < awayFrame {
+			wait = minWait(wait, awayFrame)
+			continue
+		}
+		f.ticked = now
+		changed, next, wants := f.page.Tick()
+		if changed {
+			f.layout()
+			dirty = dirty || seen
+		} else if y, ok := f.page.ScrollAsked(); ok {
+			f.page.scrollY = y
+			f.layout()
+			dirty = dirty || seen
+		}
+		if seen {
+			wantsFrame = wantsFrame || wants
+			if next > 0 {
+				wait = minWait(wait, next)
+			}
+		}
+		if to := f.page.PendingNav; to != "" {
+			f.page.PendingNav = ""
+			p.goFrame(n, to)
+		}
+	}
+	return dirty, wait, wantsFrame
+}
+
+func minWait(a, b time.Duration) time.Duration {
+	if a == 0 {
+		return b
+	}
+	return min(a, b)
+}
+
+// goFrame loads what is at to in n.
+func (p *Page) goFrame(n *dom.Node, to string) {
+	p.fetchFrame(n, to, func() {
+		if p.inDocument(n) {
+			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
+		}
+	})
+}
+
+// frameAt is the frame at a point of the document, and the point in it.
+func (p *Page) frameAt(docX, docY float64) (n *dom.Node, f *frame, x, y float64) {
+	if len(p.frames) == 0 {
+		return nil, nil, 0, 0
+	}
+	n = p.HitTest(docX, docY)
+	if f = p.frames[n]; f == nil || f.page == nil {
+		return nil, nil, 0, 0
+	}
+	fx, fy, fw, fh := p.frameRect(n)
+	x, y = docX-fx, docY-fy-p.boxIndex().ShownAt(n, p.view())
+	if x < 0 || y < 0 || x >= fw || y >= fh {
+		return nil, nil, 0, 0
+	}
+	return n, f, x, y + f.page.scrollY
+}
+
+// clickFrame gives a click to the frame under it.
+func (p *Page) clickFrame(docX, docY float64, focus *dom.Node) (res ClickResult, took bool) {
+	n, f, x, y := p.frameAt(docX, docY)
+	if f == nil {
+		return res, false
+	}
+	if focus != nil && focus != n {
+		p.dispatchFocus(focus, nil)
+	}
+	p.frameResult(n, f, f.page.Click(x, y, f.focus), &res)
+	if f.focus != nil {
+		res.Focus = n
+	} else {
+		res.Blur = true
+	}
+	res.Handled = true
+	return res, true
+}
+
+// keyFrame gives a key to the frame in n.
+func (p *Page) keyFrame(n *dom.Node, ev KeyInputEvent) (res ClickResult, took bool) {
+	f := p.frames[n]
+	if f == nil || f.page == nil {
+		return res, false
+	}
+	p.frameResult(n, f, f.page.KeyInput(f.focus, ev), &res)
+	res.Handled = true
+	if f.focus == nil {
+		res.Blur = true
+	}
+	return res, true
+}
+
+// frameResult is what in came to in a frame, for the page around it.
+func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResult) {
+	if in.Focus != nil {
+		f.focus = in.Focus
+	} else if in.Blur {
+		f.focus = nil
+	}
+	if in.ScrollTo != nil {
+		f.page.scrollY = *in.ScrollTo
+	}
+	res.VideoURL = in.VideoURL
+	res.Changed = true
+	p.frameDirty = true
+	if in.Post != nil {
+		res.Post = in.Post
+	}
+	if in.Navigate != "" {
+		if f.outward(in.Navigate) {
+			res.Navigate = in.Navigate
+		} else {
+			p.goFrame(n, in.Navigate)
+			return
+		}
+	}
+	if f.page != nil {
+		f.layout()
+	}
+}
+
+// outward reports whether the link of the frame to the address goes to the
+// whole window, as its target or <base target> says.
+func (f *frame) outward(to string) bool {
+	all := func(t string) bool {
+		t = strings.ToLower(strings.TrimSpace(t))
+		return t == "_top" || t == "_parent" || t == "_blank"
+	}
+	if b := f.page.Doc.First("base"); b != nil && all(b.Get("target")) {
+		return true
+	}
+	out := false
+	f.page.Doc.Walk(func(n *dom.Node) {
+		if n.Tag == "a" && all(n.Get("target")) {
+			if abs, err := f.page.Resolve(n.Get("href")); err == nil && abs == to {
+				out = true
+			}
+		}
+	})
+	return out
+}
+
+// scrollFrame scrolls the frame under a point by dy.
+func (p *Page) scrollFrame(docX, docY, dx, dy float64) (n *dom.Node, took bool) {
+	n, f, x, y := p.frameAt(docX, docY)
+	if f == nil {
+		return nil, false
+	}
+	if _, took = f.page.Wheel(x, y, dx, dy, false, time.Now()); took {
+		return n, true
+	}
+	was := f.page.scrollY
+	if strings.EqualFold(n.Get("scrolling"), "no") {
+		return nil, false
+	}
+	f.page.scrollY += dy
+	f.layout()
+	return n, f.page.scrollY != was
+}
+
+// postToFrame gives a message from a script to the document in n.
+func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
+	f := p.frames[n]
+	if f == nil || f.page == nil {
+		return f != nil && f.asked
+	}
+	if target == "/" {
+		target = p.origin
+	}
+	if target != "*" && target != "" && !strings.EqualFold(strings.TrimSuffix(target, "/"), f.src.origin) {
+		return true
+	}
+	f.page.DeliverMessage(dataJSON, p.origin)
+	return true
+}
