@@ -253,12 +253,11 @@ func collectFleetSnapshot(ctx context.Context, repoRoot string, peers []string) 
 		nodes[0] = collectNodeSnapshot(ctx, repoRoot)
 	}()
 
-	client := &http.Client{Timeout: 3 * time.Second}
 	for i, peer := range peers {
 		wg.Add(1)
 		go func(idx int, baseURL string) {
 			defer wg.Done()
-			nodes[idx] = fetchPeerNode(ctx, client, baseURL)
+			nodes[idx] = fetchPeerNode(ctx, peerClient, baseURL)
 		}(i+1, peer)
 	}
 	wg.Wait()
@@ -266,6 +265,22 @@ func collectFleetSnapshot(ctx context.Context, repoRoot string, peers []string) 
 		GeneratedAt: time.Now().UTC(),
 		Nodes:       nodes,
 	}
+}
+
+const (
+	peerConnectTimeout = 3 * time.Second
+	peerTimeout        = 20 * time.Second
+)
+
+// peerClient is shared, so that its idle connections are reused.
+var peerClient = newPeerClient()
+
+// newPeerClient has two limits: a peer that is off is given up on quickly,
+// but one that answers slowly because it is busy is not reported offline.
+func newPeerClient() *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: peerConnectTimeout}).DialContext
+	return &http.Client{Transport: tr, Timeout: peerTimeout}
 }
 
 func fetchPeerNode(ctx context.Context, client *http.Client, baseURL string) FleetNodeSnapshot {
@@ -978,8 +993,11 @@ function render(data) {
     '<td class="age">' + esc(g.notes) + '</td></tr>'
   ).join('');
 }
-refresh();
-setInterval(refresh, 3000);
+// The next refresh waits for this one: a busy peer can take longer than 3 s.
+(async function loop() {
+  await refresh();
+  setTimeout(loop, 3000);
+})();
 </script>
 </body>
 </html>

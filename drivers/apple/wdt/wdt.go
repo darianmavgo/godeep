@@ -13,6 +13,7 @@ package wdt
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"godeep/kernel/dev"
@@ -45,6 +46,7 @@ var Compatibles = []string{"apple,t6000-wdt", "apple,t8103-wdt", "apple,wdt"}
 type Watchdog struct {
 	r       mmio.Regs
 	timeout time.Duration
+	expire  atomic.Bool // no more petting
 }
 
 // New returns a watchdog on regs. It doesn't touch the hardware.
@@ -61,8 +63,17 @@ func (w *Watchdog) Arm(timeout time.Duration) {
 	w.r.Write32(CTRL, CTRL_RESET_EN)
 }
 
-// Pet restarts the countdown.
-func (w *Watchdog) Pet() { w.r.Write32(CUR_TIME, 0) }
+// Pet restarts the countdown, unless Expire was called.
+func (w *Watchdog) Pet() {
+	if !w.expire.Load() {
+		w.r.Write32(CUR_TIME, 0)
+	}
+}
+
+// Expire lets the countdown run out: the machine resets within the timeout.
+// It is for a kernel that has died on one core while others still run, and
+// with them the goroutine that pets the watchdog.
+func (w *Watchdog) Expire() { w.expire.Store(true) }
 
 // Stop disarms the watchdog.
 func (w *Watchdog) Stop() { w.r.Write32(CTRL, 0) }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -1130,16 +1131,16 @@ func (r *Runner) changeDir(ctx context.Context, cmd, path string) uint8 {
 	return 0
 }
 
-func absPath(dir, path string) string {
-	if path == "" {
+func absPath(dir, name string) string {
+	if name == "" {
 		return ""
 	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
+	if !path.IsAbs(name) {
+		name = path.Join(dir, name)
 	}
-	// Note that [filepath.Join] cleans its result, but an already absolute
+	// Note that [path.Join] cleans its result, but an already absolute
 	// path needs cleaning too, such as turning "/a/../b" into "/b".
-	return filepath.Clean(path)
+	return path.Clean(name)
 }
 
 func (r *Runner) absPath(path string) string {

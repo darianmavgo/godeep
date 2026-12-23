@@ -158,6 +158,7 @@ func earlyScreen() {
 		uartBase = e.AppleUART
 		uartIsApple = true
 	}
+	heapMemOK = fdt.ScanMemory(unsafe.Slice((*byte)(unsafe.Pointer(uintptr(bootFDT))), size), &heapMem)
 	testFaultAt = parseTestFault(e.Bootargs)
 	earlyBootargs = e.Bootargs
 	earlySpinLo, earlySpinHi = e.SpinLo, e.SpinHi

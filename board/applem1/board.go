@@ -167,9 +167,7 @@ func NewBoard() kernel.Board {
 		}
 		nodes = len(fromFDT(root))
 		devices = append(devices, checkMemory(root))
-		if s := addHeap2(root); s != "" {
-			devices = append(devices, s)
-		}
+		devices = append(devices, heapInfo())
 		bootRoot = root
 		blog("smp: start\n")
 		if smpDebug = bootArg(root, "godeep.smpdebug"); smpDebug {

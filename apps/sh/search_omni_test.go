@@ -40,7 +40,7 @@ func TestSearchOmniBookmarksAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Seed godeep.db with a bookmark and an optional web_history table.
+	// Seed godeep.db with bookmarks and visited pages.
 	if _, err := st.Query(ctx, `
 		INSERT INTO web_bookmarks (url, title, created) VALUES
 		('https://golang.org/doc', 'Go Documentation', 100),
@@ -49,12 +49,7 @@ func TestSearchOmniBookmarksAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := st.Query(ctx, `
-		CREATE TABLE IF NOT EXISTS web_history (
-			url TEXT PRIMARY KEY,
-			title TEXT NOT NULL,
-			visited INTEGER NOT NULL
-		);
-		INSERT INTO web_history (url, title, visited) VALUES
+		INSERT INTO web_history (url, title, visited_at) VALUES
 		('https://pkg.go.dev/gioui.org', 'Gio UI Package Docs', 300),
 		('https://golang.org/doc', 'Go Documentation', 250);
 	`, true); err != nil {

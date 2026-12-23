@@ -9,11 +9,11 @@ type fbSpan struct {
 // wbHole is a physical range to map write-back inside a non-cacheable window.
 type wbHole struct{ base, size uint64 }
 
-// maxWBHoles is the framebuffer or the spin table, plus the regions
-// ScanEarly keeps. maxWBSpans is the alternating pieces one window can
+// maxWBHoles is the framebuffer or the spin table, the regions ScanEarly
+// keeps and the heap's further ranges. maxWBSpans is the alternating pieces one window can
 // become when every hole sits inside it and none touch.
 const (
-	maxWBHoles = 10
+	maxWBHoles = 10 + maxHeapRanges
 	maxWBSpans = maxWBHoles*2 + 1
 )
 
