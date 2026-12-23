@@ -124,10 +124,11 @@ type Style struct {
 
 	Vars *Vars // inherited custom properties
 
-	Content    string
-	HasContent bool
-	Before     *Style
-	After      *Style
+	Content     string
+	HasContent  bool
+	Before      *Style
+	After       *Style
+	Placeholder *Style // ::placeholder, when a rule sets it: only its color is used
 }
 
 // LayoutEqual reports whether a and b have identical layout-affecting properties

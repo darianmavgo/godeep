@@ -21,6 +21,7 @@ import (
 // Box is a border box in document coordinates.
 type Box struct {
 	Node     *dom.Node
+	Anon     bool // holds a parent's bare text; Style is the parent's
 	Style    *css.Style
 	X, Y     float64
 	W, H     float64
@@ -583,7 +584,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 						h = bottom
 					}
 				}
-				anon := &Box{Style: st, X: contentX, Y: cy, W: contentW, H: h, ContentW: contentW, ContentH: h, Lines: lines}
+				anon := &Box{Anon: true, Style: st, X: contentX, Y: cy, W: contentW, H: h, ContentW: contentW, ContentH: h, Lines: lines}
 				b.Children = append(b.Children, anon)
 				cy += h
 				prevMB = 0
@@ -918,7 +919,10 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		} else {
 			display = n.Get("placeholder")
 			isPlaceholder = true
-			col = color.NRGBA{R: 138, G: 138, B: 146, A: 255}
+			col = color.NRGBA{R: 0x75, G: 0x75, B: 0x75, A: 255} // Chromium's default
+			if st.Placeholder != nil {
+				col = st.Placeholder.Color
+			}
 		}
 	} else if n.Tag == "input" && inType == "password" {
 		display = strings.Repeat("•", utf8.RuneCountInString(val))
@@ -2440,7 +2444,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				lines := e.wrapLines([]*dom.Node{it}, st, contentX, cy, itemW, -1)
 				if len(lines) > 0 {
 					h := lines[len(lines)-1].Y + lines[len(lines)-1].H - cy
-					child = &Box{Style: st, X: contentX, Y: cy, W: itemW, H: h, ContentW: itemW, ContentH: h, Lines: lines}
+					child = &Box{Anon: true, Style: st, X: contentX, Y: cy, W: itemW, H: h, ContentW: itemW, ContentH: h, Lines: lines}
 				}
 			}
 			if child == nil {
@@ -2768,7 +2772,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				wrapped := e.wrapLines([]*dom.Node{it}, st, cx, cy, baseW[i], -1)
 				if len(wrapped) > 0 {
 					h := wrapped[len(wrapped)-1].Y + wrapped[len(wrapped)-1].H - cy
-					child = &Box{Style: st, X: cx, Y: cy, W: baseW[i], H: h, ContentW: baseW[i], ContentH: h, Lines: wrapped}
+					child = &Box{Anon: true, Style: st, X: cx, Y: cy, W: baseW[i], H: h, ContentW: baseW[i], ContentH: h, Lines: wrapped}
 				}
 			}
 			if child == nil {

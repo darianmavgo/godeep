@@ -148,6 +148,9 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radiu
 	if vis.Empty() {
 		return
 	}
+	if s, ok := src.(*SVG); ok {
+		src = s.at(r.Size())
+	}
 	sb := src.Bounds()
 	if sb.Empty() {
 		return

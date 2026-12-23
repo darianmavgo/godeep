@@ -19,7 +19,7 @@
     background: transparent; color: #202124; font-family: inherit; font-size: 16px; }
   #q::placeholder { color: #5f6368; }
   .in { position: absolute; top: 6px; width: 36px; height: 36px; border-radius: 18px; }
-  .in svg { position: absolute; left: 7px; top: 7px; }
+  .in svg { position: absolute; left: 7.5px; top: 7.5px; }
   #voice { right: 50px; }
   #lens { right: 10px; }
   @media (min-width: 560px) { #search { width: 449px; } #q { width: 315px; } }
@@ -52,7 +52,7 @@
   #dialog input[type=text] { display: block; width: 340px; height: 32px; margin-bottom: 16px; padding: 0 8px; border-radius: 4px;
     border: 1px solid {{.C.Edge}}; background: {{.C.Page}}; color: {{.C.Text}}; font-size: 13px; }
   #buttons { display: flex; justify-content: flex-end; gap: 8px; }
-  #buttons button { height: 32px; padding: 0 16px; border-radius: 16px; border: 1px solid {{.C.Edge}}; }
+  #buttons button { height: 32px; line-height: 30px; padding: 0 16px; border-radius: 16px; border: 1px solid {{.C.Edge}}; }
   #buttons #done { background: {{.C.Button}}; color: {{.C.ButtonText}}; border: 1px solid {{.C.Button}}; }
   #toast { position: fixed; left: 16px; bottom: 16px; padding: 12px 16px; border-radius: 8px; background: {{.C.Button}}; color: {{.C.ButtonText}}; display: none; }
 </style>
@@ -87,7 +87,7 @@
   var $ = function (id) { return document.getElementById(id); };
   function dialog(title, name, url) {
     $('heading').textContent = title;
-    $('name').value = name; $('url').value = url; $('old').value = url;
+    $('name').setAttribute('value', name); $('url').setAttribute('value', url); $('old').setAttribute('value', url);
     $('scrim').style.display = 'block';
   }
   if ($('add')) $('add').addEventListener('click', function () { dialog('Add shortcut', '', ''); });

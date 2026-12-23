@@ -468,7 +468,7 @@ func (a *Style) bakedEqual(b *Style) bool {
 		return a == b
 	}
 	return a.Color == b.Color && a.BackgroundImage == b.BackgroundImage && a.MaskImage == b.MaskImage &&
-		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After)
+		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After) && a.Placeholder.bakedEqual(b.Placeholder)
 }
 
 // inheritEqual reports whether children inherit the same from a and b.
@@ -546,6 +546,10 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if s.rs.after.count > 0 {
 		s.match(&s.rs.after, n)
 	}
+	after := len(s.hits)
+	if s.rs.placeholder.count > 0 && (n.Tag == "input" || n.Tag == "textarea") {
+		s.match(&s.rs.placeholder, n)
+	}
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part.
@@ -560,7 +564,9 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		var h uint64
 		for i, c := range s.hits {
 			x := uint64(c.seq) + 1
-			if i >= before {
+			if i >= after {
+				x |= 3 << 32
+			} else if i >= before {
 				x |= 2 << 32
 			} else if i >= main {
 				x |= 1 << 32
@@ -591,10 +597,13 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			st.Before = p
 		}
 	}
-	if len(s.hits) > before {
-		if p := computeStyle(n, st, take(before, len(s.hits)), "after", s.dark, root, s.remCache); p.HasContent && p.Display != "none" {
+	if after > before {
+		if p := computeStyle(n, st, take(before, after), "after", s.dark, root, s.remCache); p.HasContent && p.Display != "none" {
 			st.After = p
 		}
+	}
+	if len(s.hits) > after {
+		st.Placeholder = computeStyle(n, st, take(after, len(s.hits)), "placeholder", s.dark, root, s.remCache)
 	}
 	if share {
 		if len(s.shared) > 1<<14 {

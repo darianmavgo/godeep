@@ -31,7 +31,8 @@ type Pseudo struct {
 
 // Selector is a compound list. Combs[i] joins Parts[i] and Parts[i+1]
 // and is ' ' (descendant), '>' (child), '+' (next sibling), or '~'.
-// PseudoElem is "before" or "after" for ::before / ::after rules.
+// PseudoElem is "before", "after" or "placeholder" for rules on those
+// pseudo-elements.
 type Selector struct {
 	Parts      []Compound
 	Combs      []byte
@@ -282,7 +283,7 @@ func (p *selParser) compound() (Compound, string, error) {
 			if p.i+1 < len(p.s) && p.s[p.i+1] == ':' {
 				p.i += 2
 				name := strings.ToLower(p.ident())
-				if (name == "before" || name == "after") && pseudoElem == "" && p.peek() != '(' {
+				if (name == "before" || name == "after" || name == "placeholder") && pseudoElem == "" && p.peek() != '(' {
 					pseudoElem = name
 					continue
 				}

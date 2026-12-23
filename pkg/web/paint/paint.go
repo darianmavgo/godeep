@@ -155,7 +155,7 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 	if b == nil {
 		return
 	}
-	if b.Style != nil && b.Style.Opacity < 1 {
+	if b.Style != nil && b.Style.Opacity < 1 && !b.Anon {
 		p.opacity *= b.Style.Opacity
 	}
 	if p.opacity <= 0 {
@@ -202,7 +202,9 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 
 	deferBorder := false
 	visible := b.Style == nil || (b.Style.Visibility != "hidden" && b.Style.Visibility != "collapse")
-	if inView && visible {
+	// An anonymous box has its parent's style for its text,
+	// and the parent has already painted the background, border and shadows.
+	if inView && visible && !b.Anon {
 		// Outer box-shadows paint behind background/borders in reverse CSS declaration order.
 		if b.Style != nil && len(b.Style.BoxShadows) > 0 && b.W > 0 && b.H > 0 {
 			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)

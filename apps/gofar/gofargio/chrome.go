@@ -190,6 +190,9 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	button := func(c *widget.Clickable, cx int, name string, on bool) {
 		s := gtx.Dp(toolSize)
 		col := w.pal.icon
+		if name == "account" && w.pal.light {
+			col = rgb(0x0952c8)
+		}
 		if !on {
 			col = w.pal.off
 		}
@@ -267,7 +270,7 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	left := gtx.Dp(37)
 	defer clip.Rect{Min: image.Pt(left, 0), Max: image.Pt(max(left, right), sz.Y)}.Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(image.Pt(max(0, right-left), sz.Y))
-	defer op.Offset(image.Pt(left, 0)).Push(gtx.Ops).Pop()
+	defer op.Offset(image.Pt(left, gtx.Dp(2))).Push(gtx.Ops).Pop()
 	layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.Y = 0 // W centers only what is free to be lower
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

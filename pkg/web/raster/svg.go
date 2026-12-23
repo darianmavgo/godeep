@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 func isSVG(b []byte) bool {
@@ -863,21 +864,13 @@ func fillEllipse(dst *image.NRGBA, cx, cy, rx, ry float64, c color.NRGBA) {
 	if rx <= 0 || ry <= 0 {
 		return
 	}
-	b := dst.Bounds()
-	y0 := max(int(math.Floor(cy-ry)), b.Min.Y)
-	y1 := min(int(math.Ceil(cy+ry)), b.Max.Y)
-	for y := y0; y < y1; y++ {
-		dy := (float64(y) + 0.5 - cy) / ry
-		if dy*dy >= 1 {
-			continue
-		}
-		dx := rx * math.Sqrt(1-dy*dy)
-		x0 := max(int(math.Floor(cx-dx)), b.Min.X)
-		x1 := min(int(math.Ceil(cx+dx)), b.Max.X)
-		for x := x0; x < x1; x++ {
-			blendPixel(dst, x, y, c)
-		}
+	n := min(max(int(math.Ceil(4*math.Sqrt(math.Max(rx, ry))))*4, 24), 512)
+	pts := make([][2]float64, n)
+	for i := range pts {
+		sin, cos := math.Sincos(2 * math.Pi * float64(i) / float64(n))
+		pts[i] = [2]float64{cx + rx*cos, cy + ry*sin}
 	}
+	fillPolygons(dst, [][][2]float64{pts}, c)
 }
 
 func blendPixel(dst *image.NRGBA, x, y int, c color.NRGBA) {
@@ -894,48 +887,116 @@ func blendPixel(dst *image.NRGBA, x, y int, c color.NRGBA) {
 	dst.Pix[off+3] = uint8(min(255, int(sa)+int(dst.Pix[off+3])*int(inv)/255))
 }
 
+// svgSubRows is how many lines across a pixel row fillPolygons samples; along
+// each it takes the exact part of a pixel that is covered.
+const svgSubRows = 5
+
+// fillPolygons fills polys (even-odd) with smooth edges.
 func fillPolygons(dst *image.NRGBA, polys [][][2]float64, c color.NRGBA) {
 	b := dst.Bounds()
+	minX, maxX := float64(b.Max.X), float64(b.Min.X)
 	minY, maxY := float64(b.Max.Y), float64(b.Min.Y)
 	for _, p := range polys {
 		for _, pt := range p {
-			if pt[1] < minY {
-				minY = pt[1]
-			}
-			if pt[1] > maxY {
-				maxY = pt[1]
-			}
+			minX, maxX = math.Min(minX, pt[0]), math.Max(maxX, pt[0])
+			minY, maxY = math.Min(minY, pt[1]), math.Max(maxY, pt[1])
 		}
 	}
+	left := max(int(math.Floor(minX)), b.Min.X)
+	right := min(int(math.Ceil(maxX)), b.Max.X)
 	y0 := max(int(math.Floor(minY)), b.Min.Y)
 	y1 := min(int(math.Ceil(maxY)), b.Max.Y)
+	if left >= right || y0 >= y1 {
+		return
+	}
+	cover := make([]float64, right-left)
 	var xs []float64
 	for y := y0; y < y1; y++ {
-		sy := float64(y) + 0.5
-		xs = xs[:0]
-		for _, poly := range polys {
-			n := len(poly)
-			for i := 0; i < n; i++ {
-				p1 := poly[i]
-				p2 := poly[(i+1)%n]
-				if (p1[1] <= sy && p2[1] > sy) || (p2[1] <= sy && p1[1] > sy) {
-					t := (sy - p1[1]) / (p2[1] - p1[1])
-					xs = append(xs, p1[0]+t*(p2[0]-p1[0]))
+		clear(cover)
+		for sub := range svgSubRows {
+			sy := float64(y) + (float64(sub)+0.5)/svgSubRows
+			xs = xs[:0]
+			for _, poly := range polys {
+				n := len(poly)
+				for i := 0; i < n; i++ {
+					p1 := poly[i]
+					p2 := poly[(i+1)%n]
+					if (p1[1] <= sy && p2[1] > sy) || (p2[1] <= sy && p1[1] > sy) {
+						t := (sy - p1[1]) / (p2[1] - p1[1])
+						xs = append(xs, p1[0]+t*(p2[0]-p1[0]))
+					}
 				}
 			}
+			sort.Float64s(xs)
+			for i := 0; i+1 < len(xs); i += 2 {
+				a := math.Max(xs[i], float64(left)) - float64(left)
+				z := math.Min(xs[i+1], float64(right)) - float64(left)
+				if z <= a {
+					continue
+				}
+				first, last := int(a), min(int(z), len(cover)-1)
+				if first == last {
+					cover[first] += z - a
+					continue
+				}
+				cover[first] += float64(first+1) - a
+				for x := first + 1; x < last; x++ {
+					cover[x]++
+				}
+				cover[last] += z - float64(last)
+			}
 		}
-		if len(xs) < 2 {
-			continue
-		}
-		sort.Float64s(xs)
-		for i := 0; i+1 < len(xs); i += 2 {
-			x0 := max(int(math.Floor(xs[i])), b.Min.X)
-			x1 := min(int(math.Ceil(xs[i+1])), b.Max.X)
-			for x := x0; x < x1; x++ {
-				blendPixel(dst, x, y, c)
+		for i, v := range cover {
+			if v <= 0 {
+				continue
+			}
+			px := c
+			if px.A = uint8(math.Round(float64(c.A) * math.Min(1, v/svgSubRows))); px.A > 0 {
+				blendPixel(dst, left+i, y, px)
 			}
 		}
 	}
+}
+
+// SVG is an inline svg drawn at its CSS size, which can be drawn again for a
+// denser screen or a zoomed page.
+type SVG struct {
+	*image.NRGBA
+	markup []byte
+	color  color.NRGBA
+	dense  atomic.Pointer[image.NRGBA]
+}
+
+// NewSVG is DecodeSVGWithOptions with its result kept as an SVG.
+func NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (*SVG, error) {
+	img, _, err := DecodeSVGWithOptions(markup, currentColor, w, h)
+	if err != nil {
+		return nil, err
+	}
+	n, ok := img.(*image.NRGBA)
+	if !ok {
+		return nil, errors.New("svg: not drawn")
+	}
+	return &SVG{NRGBA: n, markup: markup, color: currentColor}, nil
+}
+
+// at is the picture to draw into size device pixels.
+func (s *SVG) at(size image.Point) image.Image {
+	own := s.Bounds().Size()
+	k := math.Min(float64(size.X)/float64(own.X), float64(size.Y)/float64(own.Y))
+	if k < 1.2 || size.X > 4096 || size.Y > 4096 { // the same size, but for rounding
+		return s.NRGBA
+	}
+	w, h := math.Round(float64(own.X)*k), math.Round(float64(own.Y)*k)
+	if d := s.dense.Load(); d != nil && d.Bounds().Size() == image.Pt(int(w), int(h)) {
+		return d
+	}
+	img, _, err := DecodeSVGWithOptions(s.markup, s.color, w, h)
+	if d, ok := img.(*image.NRGBA); err == nil && ok {
+		s.dense.Store(d)
+		return d
+	}
+	return s.NRGBA
 }
 
 func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {

@@ -809,7 +809,7 @@ func (p *Page) syncInlineSVGs() {
 					return
 				}
 			}
-			if img, _, err := skia.DecodeSVGWithOptions([]byte(markup), curColor, targetW, targetH); err == nil && img != nil {
+			if img, err := skia.NewSVG([]byte(markup), curColor, targetW, targetH); err == nil {
 				p.Replaced[n] = img
 				p.svgCache[n] = seen
 				p.boxDirty = true
