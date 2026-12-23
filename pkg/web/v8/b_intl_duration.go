@@ -202,7 +202,7 @@ func (iso *Isolate) installDurationFormat(class intlClass, rec func(kv ...any) V
 		}
 		d, err := iso.toDuration(ctx, arg(a, 0))
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, iso.temporalErr(err)
 		}
 		l, units := x.(*durationFormat).parts(d)
 		return l, units, nil
@@ -225,7 +225,7 @@ func (iso *Isolate) installDurationFormat(class intlClass, rec func(kv ...any) V
 			return V{}, err
 		}
 		f := x.(*durationFormat)
-		kv := []any{"locale", f.loc.base(), "numberingSystem", f.nu, "style", f.style}
+		kv := []any{"locale", f.loc.resolved("nu"), "numberingSystem", f.nu, "style", f.style}
 		for i, unit := range tDurationFields {
 			style, display := f.styles[i], "auto"
 			if style == "fractional" {

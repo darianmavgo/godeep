@@ -2532,7 +2532,7 @@ func (iso *Isolate) temporalFormat(f *dateFormat, x any) (*dateFormat, float64, 
 		if clock {
 			g.hour, g.minute, g.second = "numeric", "numeric", "numeric"
 		}
-		if !date {
+		if !year {
 			g.era = ""
 		}
 		return &g, nsToMs(dt.UTC()), nil

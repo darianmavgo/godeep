@@ -21,6 +21,7 @@ func TestCaseOfLanguages(t *testing.T) {
 	for _, c := range [][3]string{
 		{"lt", "I\u0301 J\u0303 Į\u0301 Ì I", "i\u0307\u0301 j\u0307\u0303 į\u0307\u0301 i\u0307\u0300 i"},
 		{"tr", "Iİ I\u0307", "ıi i"},
+		{"az", "I\u0323\u0307 I\u0300\u0307", "i\u0323 ı\u0300\u0307"},
 		{"el", "ΣΑΣ", "σας"},
 	} {
 		if s := lowerIn(c[0], c[1]); s != c[2] {

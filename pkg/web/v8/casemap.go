@@ -45,7 +45,28 @@ func lowerIn(lang, s string) string {
 	switch lang {
 	case "tr", "az":
 		// A capital I with a dot is i, with or without its dot apart.
-		s = strings.NewReplacer("I\u0307", "i", "İ", "i", "I", "ı").Replace(s)
+		var b strings.Builder
+		for len(s) > 0 {
+			i := strings.IndexAny(s, "Iİ")
+			if i < 0 {
+				break
+			}
+			b.WriteString(s[:i])
+			if s = s[i:]; s[0] != 'I' {
+				b.WriteByte('i')
+				s = s[len("İ"):]
+				continue
+			}
+			s = s[1:]
+			if a, at := accentAbove(s); a == 0x307 {
+				b.WriteByte('i')
+				b.WriteString(s[:at])
+				s = s[at+2:]
+			} else {
+				b.WriteString("ı")
+			}
+		}
+		s = b.String() + s
 	case "lt":
 		return lowerLithuanian(s)
 	}

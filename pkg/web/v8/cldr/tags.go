@@ -192,6 +192,13 @@ func (t *Tag) language(region, variant bool) bool {
 
 func (t *Tag) und() bool {
 	for i, v := range t.Variants {
+		for j := i + 1; j < len(t.Variants); j++ {
+			if n := *t; n.replace("und_"+v+"_"+t.Variants[j], false, i) {
+				n.Variants = slices.DeleteFunc(n.Variants, func(x string) bool { return x == t.Variants[j] })
+				*t = n
+				return true
+			}
+		}
 		if t.replace("und_"+v, false, i) {
 			return true
 		}
@@ -276,6 +283,15 @@ func Subdivision(s string) string {
 		to += "zzzz"
 	}
 	return strings.ToLower(to)
+}
+
+// Type returns the current name of the type of a Unicode extension keyword:
+// level1 for primary of the key ks.
+func Type(key, s string) string {
+	if to := load().types[key+":"+s]; to != "" {
+		return to
+	}
+	return s
 }
 
 // Zone returns the name of a time zone as it is written, and the name ICU
