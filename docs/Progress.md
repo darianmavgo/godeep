@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-454 capabilities of 132 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
+455 capabilities of 132 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1051,6 +1051,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | base64 read and locale variants | 2026-12-23 07:03 |  |  | Uint8Array base64 counts trailing whitespace in read, rejects a leftover character when the output buffer is full, and walks UTF-16. Intl.Locale rejects a variants string longer than 179. mjsunit base64-streaming-chunk-boundaries and regress-557076207 pass. Host tests 50x. Race detector not run: CGO unavailable. Not run on the Mac yet. |
 | calls between optimized functions | 2026-12-23 02:31 |  |  | Optimized code calls optimized code directly: a small call takes 93 ns, from 140. typeof tests, === and object literals are cheaper too. The saved BBC News page loads in about 3.05 s on the PC; before today's work it took about 4 s. mjsunit unchanged at 4342 of 4410. Host only. |
 | closed pages are freed | 2026-12-23 02:14 |  | 2026-12-23 02:13 | Confirmed on the Mac at 96987ba2 and dcb6b98c: BBC News opened and closed repeatedly, memory from the system stayed at 1.6 GB or less where 41455116 climbed to 4 GB and restarted the Mac; a closed YouTube page was freed too (323 MB live). A page that used FinalizationRegistry or drew on a canvas had been kept for good. |
+| d8 Worker | 2026-12-23 07:21 |  |  | d8 Worker runs each worker on a goroutine with its own isolate. postMessage, getMessage, terminate, SharedArrayBuffer and Atomics work across workers. Host tests 50x. mjsunit Worker tests in the default suites and mjsunit/d8 pass; wasm Worker tests stay skipped. Not confirmed on a native boot. |
 | date ranges per language | 2026-12-23 03:03 |  |  | formatRange and formatRangeToParts write what two dates share once, as Chrome does (Jan 10 – 20, 2007), from Chrome's own patterns for each language. New tests also check that scripts that never end stop when their page closes and don't hold up the garbage collector. mjsunit 4345 of 4410, no regressions. Host only. |
 | for-in and frame reuse | 2026-12-23 06:52 |  |  | for-in keeps the enumerable names per hidden class: 6x faster on small objects (PC). Finished calls in Ignition give their frame to the next one, which saves an allocation per call. mjsunit unchanged. |
 | functions with closures reach Maglev and Turboshaft | 2026-12-23 02:23 |  |  | Any function whose variables an inner function uses had stayed in Sparkplug; now it is optimized like others. Methods of strings, numbers and arrays are cached at the call, common built-ins such as charCodeAt skip the stack frame, registers are shared between blocks, and each page script is parsed once, not twice. A saved BBC News load runs about 10% faster on the PC. mjsunit unchanged at 4342 of 4410. Host only. |

@@ -1558,6 +1558,7 @@ func (iso *Isolate) installDataView() {
 
 // waiter is a pending Atomics.waitAsync.
 type waiter struct {
+	id      uint64
 	buf     *value.JSArrayBuffer
 	at      int
 	until   time.Time // zero: no timeout
@@ -1566,9 +1567,11 @@ type waiter struct {
 
 // expireWaiters settles the waits whose time is up.
 func (iso *Isolate) expireWaiters(ctx Ctx) {
+	iso.settleShared(ctx)
 	left := iso.waiters[:0]
 	for _, w := range iso.waiters {
 		if !w.until.IsZero() && !time.Now().Before(w.until) {
+			dropAsync(w)
 			w.resolve(ctx, str("timed-out"))
 		} else {
 			left = append(left, w)
@@ -1690,17 +1693,8 @@ func (iso *Isolate) installAtomics() {
 				return V{}, err
 			}
 		}
-		at, woken, left := ta.ByteOffset+i*ta.BytesPerElement, 0, iso.waiters[:0]
-		for _, w := range iso.waiters {
-			if w.buf == ta.Buffer && w.at == at && float64(woken) < n {
-				woken++
-				w.resolve(ctx, str("ok"))
-			} else {
-				left = append(left, w)
-			}
-		}
-		clear(iso.waiters[len(left):])
-		iso.waiters = left
+		at := ta.ByteOffset + i*ta.BytesPerElement
+		woken := notifyShared(iso, ctx, ta.Buffer, at, n)
 		return num(float64(woken)), nil
 	})
 	rmw("or", func(a, b uint64) uint64 { return a | b })
@@ -1738,18 +1732,25 @@ func (iso *Isolate) installAtomics() {
 			return V{}, err
 		}
 		res, async := V{}, false
-		if toBits(ta, ta.GetElement(i)) != toBits(ta, v) {
+		ta.Buffer.Lock()
+		same := sharedBits(ta, i) == toBits(ta, v)
+		if !same {
+			ta.Buffer.Unlock()
 			res = str("not-equal")
 		} else if t <= 0 {
+			ta.Buffer.Unlock()
 			res = str("timed-out")
 		} else {
 			p := iso.newPromise()
 			resolve, _ := iso.resolvers(p)
-			w := waiter{buf: ta.Buffer, at: ta.ByteOffset + i*ta.BytesPerElement, resolve: resolve}
+			w := waiter{id: iso.nextWait, buf: ta.Buffer, at: ta.ByteOffset + i*ta.BytesPerElement, resolve: resolve}
+			iso.nextWait++
 			if t < 1e12 {
 				w.until = time.Now().Add(time.Duration(t * float64(time.Millisecond)))
 			}
 			iso.waiters = append(iso.waiters, w)
+			addAsync(iso, w)
+			ta.Buffer.Unlock()
 			res, async = value.FromObject(p), true
 		}
 		r := iso.newObj(iso.objProto)
@@ -1762,22 +1763,7 @@ func (iso *Isolate) installAtomics() {
 		if err != nil {
 			return V{}, err
 		}
-		if toBits(ta, ta.GetElement(i)) != toBits(ta, v) {
-			return str("not-equal"), nil
-		}
-		// Only this goroutine can run JavaScript, so nothing can notify.
-		var done <-chan time.Time
-		if !math.IsInf(t, 1) {
-			tm := time.NewTimer(time.Duration(math.Max(t, 0) * float64(time.Millisecond)))
-			defer tm.Stop()
-			done = tm.C
-		}
-		select {
-		case <-done:
-			return str("timed-out"), nil
-		case <-ctx.Done():
-			return V{}, ctx.Err()
-		}
+		return waitShared(ctx, iso, ta, i, v, t)
 	})
 	rmw("xor", func(a, b uint64) uint64 { return a ^ b })
 }

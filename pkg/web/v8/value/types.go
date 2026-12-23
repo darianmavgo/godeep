@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/big"
 	"strings"
+	"sync"
 )
 
 // SymbolKeyPrefix marks internal property keys representing ECMAScript Symbols.
@@ -87,6 +88,21 @@ type JSArrayBuffer struct {
 	Shared        bool
 	Growable      bool
 	MaxByteLength int
+	mu            sync.Mutex // held while a shared buffer's bytes are read or written
+}
+
+// Lock holds a shared buffer still for one access. Other buffers need no lock.
+func (b *JSArrayBuffer) Lock() {
+	if b != nil && b.Shared {
+		b.mu.Lock()
+	}
+}
+
+// Unlock releases a lock taken by Lock.
+func (b *JSArrayBuffer) Unlock() {
+	if b != nil && b.Shared {
+		b.mu.Unlock()
+	}
 }
 
 // JSTypedArray is the internal backing store for ECMAScript TypedArray views.
@@ -136,6 +152,8 @@ func (ta *JSTypedArray) GetElement(i int) Value {
 	if off < 0 || off+ta.BytesPerElement > len(ta.Buffer.Data) {
 		return Undefined()
 	}
+	ta.Buffer.Lock()
+	defer ta.Buffer.Unlock()
 	b := ta.Buffer.Data[off : off+ta.BytesPerElement]
 	switch ta.Kind {
 	case "Uint8Array", "Uint8ClampedArray":
@@ -174,6 +192,8 @@ func (ta *JSTypedArray) SetElement(i int, v Value) {
 	if off < 0 || off+ta.BytesPerElement > len(ta.Buffer.Data) {
 		return
 	}
+	ta.Buffer.Lock()
+	defer ta.Buffer.Unlock()
 	b := ta.Buffer.Data[off : off+ta.BytesPerElement]
 	switch ta.Kind {
 	case "Uint8Array":

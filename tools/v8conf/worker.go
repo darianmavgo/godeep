@@ -163,6 +163,30 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	iso := v8.NewIsolate(v8.DefaultTierConfig())
+	read := func(name string) (string, error) {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			b, err = os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		}
+		return string(b), err
+	}
+	iso.ReadFile = read
+	started := time.Now()
+	perf := func(iso *v8.Isolate) {
+		iso.RegisterHostFunc("__perfNow", func(context.Context, value.Value, []value.Value) (value.Value, error) {
+			return value.FromNumber(float64(time.Since(started).Microseconds()) / 1000), nil
+		})
+		_, _ = iso.Eval(ctx, "globalThis.performance = {now: function() { return __perfNow(); }}")
+	}
+	iso.PrepareWorker = func(w *v8.Isolate) {
+		w.ReadFile = read
+		w.RegisterHostFunc("print", func(context.Context, value.Value, []value.Value) (value.Value, error) {
+			return value.Undefined(), nil
+		})
+		_, _ = w.EvalNamed(ctx, harness+natives, fileURL(filepath.Join(root, "test", "mjsunit", "mjsunit.js")))
+		perf(w)
+	}
+	perf(iso)
 	iso.SetPrivateOnNonExtensible(privateOnNonExtensible)
 	if chunking {
 		iso.SetIteratorChunking()
@@ -267,6 +291,20 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		}
 		if err == nil {
 			err = iso.DrainMicrotasks(ctx)
+		}
+	}
+	for n := 0; err == nil && n < 10000; n++ {
+		if iso.DeliverWorkerMessages(ctx) > 0 {
+			err = iso.DrainMicrotasks(ctx)
+			continue
+		}
+		if !iso.WorkersWaiting() {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			err = ctx.Err()
+		case <-time.After(time.Millisecond):
 		}
 	}
 	for n := 0; err == nil && len(timers) > 0 && n < 10000; n++ {
