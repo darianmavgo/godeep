@@ -956,7 +956,9 @@ func (iso *Isolate) installRegExp() {
 			lim, limited = uint32(value.ToInt32(f)), true
 			return lim, err
 		}
+		var was value.JSRegExp // before the limit's valueOf can compile another
 		if o := iso.plainRegExp(this); o != nil && iso.ctorIsPlain(ctor) {
+			was = *o.RegExpData()
 			// Nobody sees that this is read before the constructor, but it may
 			// change exec.
 			if _, err := limit(); err != nil {
@@ -971,16 +973,12 @@ func (iso *Isolate) installRegExp() {
 			defer func() {
 				iso.re.in, iso.re.last, iso.re.caps = savedIn, savedLast, savedCaps
 			}()
-			pr := o.RegExpData().Prog.(*regexp.Program)
+			pr := was.Prog.(*regexp.Program)
 			if pr.Flags.Sticky {
 				var err error
-				if pr, err = iso.compileRegExp(o.RegExpData().Pattern, strings.Replace(o.RegExpData().Flags, "y", "", 1)); err != nil {
+				if pr, err = iso.compileRegExp(was.Pattern, strings.Replace(was.Flags, "y", "", 1)); err != nil {
 					return V{}, err
 				}
-			}
-			lim, err := limit()
-			if err != nil {
-				return V{}, err
 			}
 			if lim == 0 {
 				return iso.array(nil), nil
