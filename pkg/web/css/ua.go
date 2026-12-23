@@ -11,7 +11,10 @@ li { display: list-item; }
 :focus-visible { outline: auto 1px -webkit-focus-ring-color; }
 html:focus-visible, body:focus-visible, iframe:focus-visible { outline: none; }
 input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline-offset: 2px; }
-abbr[title] { text-decoration: dotted underline; }
+ruby, rt { text-indent: 0; }
+rt { line-height: normal; }
+ruby > rt { display: block; font-size: 50%; text-align: center; }
+abbr[title], acronym[title] { text-decoration: dotted underline; }
 q::before { content: open-quote; }
 q::after { content: close-quote; }
 ul, menu, dir { list-style-type: disc; }

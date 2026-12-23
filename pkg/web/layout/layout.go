@@ -183,6 +183,7 @@ type engine struct {
 	pseudoStyles map[*dom.Node]*css.Style
 	pseudoMarker map[*dom.Node]*dom.Node
 	pseudoAlt    map[*dom.Node]*dom.Node
+	pseudoRuby   map[*dom.Node][]*dom.Node
 	numbers      map[*dom.Node]int // of the items of the lists that have been counted
 	counted      map[*dom.Node]bool
 	contents     map[contentKey]string // of counters and quotes, nil until one is asked for
@@ -1805,6 +1806,9 @@ func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 		kids = expandShadowSlots(n.Children, host.Children)
 	} else {
 		kids = n.Children
+	}
+	if n.Tag == "ruby" {
+		kids = e.ruby(n, kids)
 	}
 	if n.Type == dom.TypeElement {
 		if st := e.styles[n]; st != nil && (st.Before != nil || st.After != nil || st.ListInside && st.Display == "list-item") {
