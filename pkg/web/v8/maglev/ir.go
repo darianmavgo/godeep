@@ -176,27 +176,26 @@ type Node struct {
 	ID           int
 	Op           Op
 	Rep          Rep
-	Inputs       []int
+	InRep        Rep  // representation of the input that may have several; set by Finalize
+	Strict       bool // failed assignments throw; an undeclared typeof does not
 	Imm          int32
-	F64          float64
-	ConstVal     value.Value
 	ShapeID      uint32
+	Inputs       []int
+	F64          float64
+	ConstVal     *value.Value // of OpConstTagged and OpCloneArray
 	Slot         int
-	PolyEntries  [4]value.PropertyICEntry
-	PolyCount    int
+	Poly         []value.PropertyICEntry
 	CalleeTarget *value.Function
 	Name         string
 	TrueBlock    int
 	FalseBlock   int
 	IC           *value.PropertyIC
-	PC           int  // bytecode the node comes from
-	Strict       bool // failed assignments throw; an undeclared typeof does not
+	PC           int // bytecode the node comes from
 	Deopt        *DeoptInfo
 
 	// Set by Finalize.
 	Reg    int // register within its Rep bank
 	R0, R1 int // registers of the first two inputs
-	InRep  Rep // representation of the input that may have several
 	T, F   *Edge
 }
 
@@ -228,7 +227,7 @@ type Block struct {
 type Graph struct {
 	Bytecode   *ignition.BytecodeArray
 	Blocks     []*Block
-	AllNodes   []*Node
+	AllNodes   []*Node // by ID; nil once Finalize has found that nothing uses it
 	NumI32Regs int
 	NumF64Regs int
 	NumValRegs int
@@ -258,3 +257,6 @@ func (g *Graph) Disassemble() string {
 	}
 	return b.String()
 }
+
+// Ref returns v for Node.ConstVal.
+func Ref(v value.Value) *value.Value { return &v }

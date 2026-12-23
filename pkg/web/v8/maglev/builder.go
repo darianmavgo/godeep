@@ -128,7 +128,7 @@ func (b *builder) ensureFloat64(nodeID, bcPC int) int {
 func (b *builder) ensureTagged(nodeID int) int {
 	if nodeID < 0 {
 		c := b.emit(OpConstTagged, RepTagged)
-		c.ConstVal = value.Undefined()
+		c.ConstVal = Ref(value.Undefined())
 		return c.ID
 	}
 	n := b.g.AllNodes[nodeID]
@@ -210,7 +210,7 @@ func (b *builder) build() error {
 	b.curBlk = b.g.Blocks[0]
 	b.regState = make([]int, b.ba.NumRegs)
 	undef := b.emit(OpConstTagged, RepTagged)
-	undef.ConstVal = value.Undefined()
+	undef.ConstVal = Ref(value.Undefined())
 	for i := range b.regState {
 		if i < len(b.ba.Params) {
 			p := b.emit(OpParam, RepTagged)
@@ -332,28 +332,28 @@ func (b *builder) build() error {
 					b.accNode = c.ID
 				} else {
 					c := b.emit(OpConstTagged, RepTagged)
-					c.ConstVal = cv
+					c.ConstVal = Ref(cv)
 					b.accNode = c.ID
 				}
 			case ignition.OpLdaUndefined:
 				c := b.emit(OpConstTagged, RepTagged)
-				c.ConstVal = value.Undefined()
+				c.ConstVal = Ref(value.Undefined())
 				b.accNode = c.ID
 			case ignition.OpLdaNull:
 				c := b.emit(OpConstTagged, RepTagged)
-				c.ConstVal = value.Null()
+				c.ConstVal = Ref(value.Null())
 				b.accNode = c.ID
 			case ignition.OpLdaTrue:
 				c := b.emit(OpConstTagged, RepTagged)
-				c.ConstVal = value.FromBool(true)
+				c.ConstVal = Ref(value.FromBool(true))
 				b.accNode = c.ID
 			case ignition.OpLdaFalse:
 				c := b.emit(OpConstTagged, RepTagged)
-				c.ConstVal = value.FromBool(false)
+				c.ConstVal = Ref(value.FromBool(false))
 				b.accNode = c.ID
 			case ignition.OpLdaHole:
 				c := b.emit(OpConstTagged, RepTagged)
-				c.ConstVal = value.Hole()
+				c.ConstVal = Ref(value.Hole())
 				b.accNode = c.ID
 			case ignition.OpLdaThis:
 				b.accNode = b.emit(OpLoadThis, RepTagged).ID
@@ -460,7 +460,7 @@ func (b *builder) build() error {
 
 			case ignition.OpCloneArray:
 				c := b.emit(OpCloneArray, RepTagged)
-				c.ConstVal = b.ba.Constants[ins.A]
+				c.ConstVal = Ref(b.ba.Constants[ins.A])
 				b.accNode = c.ID
 			case ignition.OpCreateRegExp:
 				c := b.emit(OpCreateRegExp, RepTagged)
@@ -785,7 +785,7 @@ func (b *builder) lowerBinarySmi(pc int, ins ignition.Instruction) {
 		return
 	}
 	c := b.emit(OpConstTagged, RepTagged)
-	c.ConstVal = value.Smi(imm)
+	c.ConstVal = Ref(value.Smi(imm))
 	op := map[ignition.Opcode]ignition.Opcode{ignition.OpAddSmi: ignition.OpAdd, ignition.OpSubSmi: ignition.OpSub, ignition.OpMulSmi: ignition.OpMul}[ins.Op]
 	b.binary(op, b.accNode, c.ID)
 }
@@ -860,8 +860,7 @@ func (b *builder) lowerGetNamed(pc int, ins ignition.Instruction) {
 		}
 		if ic.State == value.ICPolymorphic && ic.Count >= 2 {
 			ld := b.emit(OpLoadPolymorphicField, RepTagged, objNode)
-			ld.PolyEntries = ic.Entries
-			ld.PolyCount = ic.Count
+			ld.Poly = append([]value.PropertyICEntry(nil), ic.Entries[:ic.Count]...)
 			ld.Deopt = b.snapshotDeopt(pc, "Polymorphic Map miss on GetNamedProperty")
 			b.accNode = ld.ID
 			b.g.SpecOps++
@@ -888,8 +887,7 @@ func (b *builder) lowerSetNamed(pc int, ins ignition.Instruction) {
 		}
 		if ic.State == value.ICPolymorphic && ic.Count >= 2 {
 			st := b.emit(OpStorePolymorphicField, RepTagged, objNode, valNode)
-			st.PolyEntries = ic.Entries
-			st.PolyCount = ic.Count
+			st.Poly = append([]value.PropertyICEntry(nil), ic.Entries[:ic.Count]...)
 			st.Deopt = b.snapshotDeopt(pc, "Polymorphic Map miss on SetNamedProperty")
 			b.g.SpecOps++
 			return

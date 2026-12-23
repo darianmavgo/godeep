@@ -223,7 +223,7 @@ func runFunctionInlining(g *Graph) {
 			getUndef := func() int {
 				if undefID < 0 {
 					u := newGraphNode(g, maglev.OpConstTagged, maglev.RepTagged)
-					u.ConstVal = value.Undefined()
+					u.ConstVal = maglev.Ref(value.Undefined())
 					out = append(out, u)
 					undefID = u.ID
 				}

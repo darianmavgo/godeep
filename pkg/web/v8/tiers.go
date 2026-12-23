@@ -81,7 +81,7 @@ func (iso *Isolate) optimize(ba *ignition.BytecodeArray, fb *value.FeedbackVecto
 	}
 	if score >= iso.cfg.TurboshaftThreshold {
 		if c, err := turboshaft.Compile(ba, fb); err == nil {
-			ba.Turboshaft = c
+			ba.Turboshaft, ba.Maglev = c, nil
 			return value.TierTurboshaft
 		}
 		ba.NoOpt = true

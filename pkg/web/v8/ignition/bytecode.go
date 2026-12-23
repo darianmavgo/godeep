@@ -286,10 +286,28 @@ type Template struct {
 // Functions are compiled when first called: until Prepare has run only the
 // fields that describe the function are set.
 type BytecodeArray struct {
-	Name          string
+	Name        string
+	Source      string
+	Length      int
+	IsArrow     bool
+	IsAsync     bool
+	IsGenerator bool
+	IsMethod    bool
+	IsClass     bool
+	IsDerived   bool
+	Strict      bool
+	IsEval      bool
+	self        bool
+	opts        ast.Options // of the enclosing eval code
+	src         *Source
+	fn          *ast.Func
+	Feedback    *value.FeedbackVector // shared by all closures of the function
+	*Compiled                         // nil until compiled: most functions of a page never run
+}
+
+// Compiled is what compiling a function adds to it.
+type Compiled struct {
 	Params        []string // one per parameter; the first registers hold the arguments
-	Source        string
-	Length        int
 	NumRegs       int
 	Code          []Instruction
 	Constants     []value.Value
@@ -305,13 +323,6 @@ type BytecodeArray struct {
 	HasExceptions bool
 	NeedsEnv      bool // has Envs of its own
 	RestParam     bool
-	IsArrow       bool
-	IsAsync       bool
-	IsGenerator   bool
-	IsMethod      bool
-	IsClass       bool
-	IsDerived     bool
-	Strict        bool
 	IgnitionOnly  bool
 	NoOpt         bool // an optimizing compiler has refused it
 
@@ -320,20 +331,14 @@ type BytecodeArray struct {
 	AnnexB []string // vars unless something of that name is in the way
 	Funcs  []string
 	Lex    []LexDecl
-	IsEval bool
 
-	// Feedback and optimized code are shared by all closures of the function.
-	Feedback                      *value.FeedbackVector
+	// Optimized code is shared by all closures of the function.
 	Sparkplug, Maglev, Turboshaft any
 	Fast                          []Instruction // Code with common sequences fused, once Sparkplug has run
 
 	MappedSlots []int // Env slot of each parameter, for a mapped arguments object
 
-	pos  []position
-	src  *Source
-	fn   *ast.Func
-	opts ast.Options // of the enclosing eval code
-	self bool
+	pos []position
 }
 
 // LexDecl is a top-level let, const or class of a script.

@@ -58,8 +58,12 @@ func Finalize(g *Graph) {
 		blk.Nodes = out
 	}
 
+	g.sweep()
 	var count [4]int
 	for _, n := range g.AllNodes {
+		if n == nil {
+			continue
+		}
 		n.Reg = count[n.Rep]
 		count[n.Rep]++
 	}
@@ -103,6 +107,36 @@ func Finalize(g *Graph) {
 				n.T, n.F = edge(blk.ID, n.TrueBlock), edge(blk.ID, n.FalseBlock)
 			}
 		}
+	}
+}
+
+// sweep removes the nodes that building and optimizing left unused, so that
+// they take neither memory nor registers.
+func (g *Graph) sweep() {
+	used := make([]bool, len(g.AllNodes))
+	use := func(id *int) {
+		if *id >= 0 {
+			used[*id] = true
+		}
+	}
+	for _, blk := range g.Blocks {
+		for _, l := range [][]*Node{blk.Phis, blk.Nodes} {
+			for _, n := range l {
+				used[n.ID] = true
+				for i := range n.Inputs {
+					use(&n.Inputs[i])
+				}
+				n.Deopt.Refs(use)
+			}
+		}
+	}
+	for i := range used {
+		if !used[i] {
+			g.AllNodes[i] = nil
+		}
+	}
+	for _, blk := range g.Blocks {
+		blk.Nodes = append([]*Node(nil), blk.Nodes...)
 	}
 }
 

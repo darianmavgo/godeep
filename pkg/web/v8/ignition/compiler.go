@@ -14,7 +14,7 @@ func CompileProgram(prog *ast.Program) (*BytecodeArray, error) {
 
 // CompileScript compiles prog, which was parsed with opts.
 func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeArray {
-	ba := &BytecodeArray{Name: "<script>", Strict: prog.Strict, IsEval: opts.Eval, src: &Source{Text: prog.Src, Name: name}, opts: opts}
+	ba := &BytecodeArray{Name: "<script>", Strict: prog.Strict, IsEval: opts.Eval, src: &Source{Text: prog.Src, Name: name}, opts: opts, Compiled: &Compiled{}}
 	ba.Vars, ba.AnnexB = prog.VarNames, prog.AnnexB
 	for _, v := range prog.LexVars {
 		ba.Lex = append(ba.Lex, LexDecl{v.Name, v.Kind == ast.VarConst || v.Kind == ast.VarUsing || v.Kind == ast.VarAwaitUsing})
@@ -57,7 +57,7 @@ func CompileModule(prog *ast.Program, name string) *ModuleCode {
 	m := &ModuleCode{Vars: scopeInfo(prog.Fn.Scope), Lex: scopeInfo(prog.Scope)}
 	// Both Envs exist even when empty.
 	compile := func(async bool, code func(c *compiler)) *BytecodeArray {
-		ba := &BytecodeArray{Name: "", Strict: true, IsAsync: async, src: src}
+		ba := &BytecodeArray{Name: "", Strict: true, IsAsync: async, src: src, Compiled: &Compiled{}}
 		c := newCompiler(ba, prog.Fn)
 		c.scope = prog.Scope
 		code(c)
@@ -148,7 +148,7 @@ func newCompiler(ba *BytecodeArray, f *ast.Func) *compiler {
 // compileFunc generates the code of a function described by describe.
 func compileFunc(ba *BytecodeArray) {
 	f := ba.fn
-	ba.fn = nil
+	ba.fn, ba.Compiled = nil, &Compiled{}
 	c := newCompiler(ba, f)
 	c.scope = f.Scope.Parent
 	n := int32(len(f.Params))

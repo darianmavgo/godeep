@@ -75,7 +75,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case OpConstFloat64:
 				f64[n.Reg] = n.F64
 			case OpConstTagged:
-				vals[n.Reg] = n.ConstVal
+				vals[n.Reg] = *n.ConstVal
 
 			case OpCheckedSmiUntag:
 				switch n.InRep {
@@ -270,8 +270,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				v := &vals[n.R0]
 				slot := -1
 				if v.Kind == value.KindObject {
-					for i := range n.PolyEntries[:n.PolyCount] {
-						if e := &n.PolyEntries[i]; e.ShapeID == v.Obj().Shape.ID {
+					for i := range n.Poly {
+						if e := &n.Poly[i]; e.ShapeID == v.Obj().Shape.ID {
 							slot = e.Slot
 							break
 						}
