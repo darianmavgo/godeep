@@ -2328,14 +2328,21 @@
   define(g, "getSelection", () => selection);
 
   // ---- Document -----------------------------------------------------------
+  // titleOf is the element with the title of a document: the first title that
+  // is not the name of a picture, but the root's own if the document is one.
+  const titleOf = (doc) => {
+    const root = doc.documentElement, svg = root && root.namespaceURI === SVG_NS && root.localName === "svg";
+    for (const t of doc.querySelectorAll("title")) if (svg ? t.parentNode === root && t.namespaceURI === SVG_NS : t.namespaceURI === HTML_NS) return t;
+    return null;
+  };
   class Document extends Node {
     get documentElement() { return wrap(rawD("elements", this[ID])[0] || 0); }
     get head() { const h = this.documentElement; return h ? h.querySelector("head") : null; }
     get body() { const h = this.documentElement; if (!h) return null; for (const c of h.children) if (c.localName === "body" || c.localName === "frameset") return c; return null; }
     set body(b) { const h = this.documentElement; const old = this.body; if (old) h.replaceChild(b, old); else h.appendChild(b); }
     get doctype() { for (const c of this.childNodes) if (c.nodeType === 10) return c; return null; }
-    get title() { const t = this.querySelector("title"); return t ? t.textContent.replace(/[\t\n\f\r ]+/g, " ").trim() : ""; }
-    set title(v) { let t = this.querySelector("title"); if (!t) { t = this.createElement("title"); const h = this.head; if (h) h.appendChild(t); else return; } t.textContent = v; }
+    get title() { const t = titleOf(this); return t ? t.textContent.replace(/[\t\n\f\r ]+/g, " ").trim() : ""; }
+    set title(v) { let t = titleOf(this); if (!t) { t = this.createElement("title"); const h = this.head; if (h) h.appendChild(t); else return; } t.textContent = v; }
     createElement(tag, opts) {
       tag = String(tag);
       let low = validTagNames.get(tag);

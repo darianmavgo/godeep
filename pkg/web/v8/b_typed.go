@@ -1655,8 +1655,7 @@ func (iso *Isolate) installAtomics() {
 			if err := recheck(ta, full); err != nil {
 				return V{}, err
 			}
-			old := ta.GetElement(i)
-			ta.SetElement(i, fromBits(ta, f(toBits(ta, old), toBits(ta, v))))
+			old := ta.Update(i, func(old V) (V, bool) { return fromBits(ta, f(toBits(ta, old), toBits(ta, v))), true })
 			if name == "store" {
 				return v, nil
 			}
@@ -1681,12 +1680,8 @@ func (iso *Isolate) installAtomics() {
 		if err := recheck(ta, "Atomics.compareExchange"); err != nil {
 			return V{}, err
 		}
-		old := ta.GetElement(i)
 		mask := uint64(math.MaxUint64) >> (64 - 8*ta.BytesPerElement)
-		if toBits(ta, old)&mask == toBits(ta, want)&mask {
-			ta.SetElement(i, v)
-		}
-		return old, nil
+		return ta.Update(i, func(old V) (V, bool) { return v, toBits(ta, old)&mask == toBits(ta, want)&mask }), nil
 	})
 	rmw("exchange", func(_, b uint64) uint64 { return b })
 	iso.method(o, "isLockFree", 1, func(ctx Ctx, _ V, a []V) (V, error) {

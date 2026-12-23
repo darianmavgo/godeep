@@ -840,10 +840,13 @@ func (iso *Isolate) installFunction() {
 					if k == "arguments" {
 						return ignition.CallArguments(iso, c), nil
 					}
-					if c = c.Up; c == nil || c.Fn.Bytecode == nil || c.Fn.Strict || c.Fn.Name == "<script>" {
-						return value.Null(), nil
+					// Code of eval counts as part of the function that has it.
+					for c = c.Up; c != nil; c = c.Up {
+						if ba, ok := c.Fn.Bytecode.(*ignition.BytecodeArray); !ok || !ba.IsEval {
+							break
+						}
 					}
-					if ba, ok := c.Fn.Bytecode.(*ignition.BytecodeArray); ok && ba.IsEval {
+					if c == nil || c.Fn.Bytecode == nil || c.Fn.Strict || c.Fn.Name == "<script>" {
 						return value.Null(), nil
 					}
 					return value.FromFunc(c.Fn), nil

@@ -336,7 +336,7 @@ func TestChromiumReceiverSuperCallerAndFunctionSource(t *testing.T) {
 			var got;
 			eval("got = f()");
 			return got;
-		})()`, "null"},
+		})().name + (() => { function f() { return f.caller } return eval("f()").toString().slice(0, 5) })()`, "() =>"},
 		{`eval("function" + " ".repeat(65535) + " f(){}"); f.toString()`, "function f() { [native code] }"},
 	}
 	for _, tc := range cases {

@@ -281,6 +281,39 @@ func (n *Node) First(tag string) *Node {
 	return nil
 }
 
+// Title is the title of document n, and whether it has a title element. That
+// is the first one of HTML: a title inside a picture (SVG) names the picture.
+// Only if n is an SVG document itself does the title of its root count.
+func (n *Node) Title() (string, bool) {
+	var find func(n *Node, ns string, deep bool) *Node
+	find = func(n *Node, ns string, deep bool) *Node {
+		for _, c := range n.Children {
+			if c.Type != TypeElement {
+				continue
+			}
+			if c.Tag == "title" && c.NS == ns {
+				return c
+			}
+			if deep {
+				if t := find(c, ns, true); t != nil {
+					return t
+				}
+			}
+		}
+		return nil
+	}
+	t := find(n, "", true)
+	for _, c := range n.Children {
+		if c.Type == TypeElement && c.Tag == "svg" && c.NS == "svg" {
+			t = find(c, "svg", false)
+		}
+	}
+	if t == nil {
+		return "", false
+	}
+	return strings.Join(strings.Fields(t.TextContent()), " "), true
+}
+
 // TextContent concatenates descendant text. Comments contribute nothing.
 func (n *Node) TextContent() string {
 	if n == nil {

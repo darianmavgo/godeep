@@ -9,7 +9,6 @@
   const __now = g.__now;
   const __console = g.__console;
   const __caught = g.__caught;
-  const __coregex = g.__coregex;
   const __webapi = g.__webapi;
   const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
   const define = (o, name, value) =>
@@ -413,52 +412,6 @@
     if (arguments.length === 0) throw new TypeError("Failed to execute 'reportError' on 'Window': 1 argument required, but only 0 present.");
     _int.__reportError(e);
   });
-
-  // Accelerate large-string ASCII RegExp.prototype.test/exec with pure-Go coregex (SIMD + Lazy DFA).
-  if (typeof __coregex === "function") {
-    const origExec = RegExp.prototype.exec;
-    const origTest = RegExp.prototype.test;
-    const COREGEX_MIN_LEN = 256;
-    define(RegExp.prototype, "test", function (s) {
-      const str = String(s);
-      if (str.length >= COREGEX_MIN_LEN && !this.sticky && !this.unicode) {
-        const start = this.global ? (this.lastIndex | 0) : 0;
-        const r = __coregex("test", this.source, this.flags, str, start);
-        if (r !== null && r !== undefined) {
-          if (this.global) {
-            if (typeof r === "number" && r >= 0) { this.lastIndex = r; return true; }
-            this.lastIndex = 0; return false;
-          }
-          return !!r;
-        }
-      }
-      return origTest.call(this, str);
-    });
-    define(RegExp.prototype, "exec", function (s) {
-      const str = String(s);
-      if (str.length >= COREGEX_MIN_LEN && !this.sticky && !this.unicode) {
-        const start = this.global ? (this.lastIndex | 0) : 0;
-        const idx = __coregex("exec", this.source, this.flags, str, start);
-        if (idx !== null && idx !== undefined) {
-          if (idx.length === 0) {
-            if (this.global) this.lastIndex = 0;
-            return null;
-          }
-          const out = new Array(idx.length >> 1);
-          for (let i = 0; i < out.length; i++) {
-            const a = idx[i * 2], b = idx[i * 2 + 1];
-            out[i] = a < 0 ? undefined : str.slice(a, b);
-          }
-          out.index = idx[0];
-          out.input = str;
-          out.groups = undefined;
-          if (this.global) this.lastIndex = idx[1];
-          return out;
-        }
-      }
-      return origExec.call(this, str);
-    });
-  }
 
   // ECMA-262 §21.4.4.18: Date.prototype.getTimezoneOffset() must reflect real
   // OS DST transitions (QuickJS's transpiled libc on Windows omits DST).

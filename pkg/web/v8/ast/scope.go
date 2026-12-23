@@ -287,6 +287,11 @@ func (r *resolver) declLex(id *Ident, kind VarKind) *Var {
 	if s.catch && s.Parent.Lookup(id.Name) != nil {
 		r.dup(id)
 	}
+	if f := s.Fn; f != nil && f.BodyScope == s && f.Scope != s {
+		if v := f.Scope.Lookup(id.Name); v != nil && v.Kind == VarParam {
+			r.dup(id)
+		}
+	}
 	if s == r.prog.Scope {
 		for _, n := range r.prog.VarNames {
 			if n == id.Name {

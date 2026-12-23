@@ -516,9 +516,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	head := doc.First("head")
 	out.bodyPolicy = metaPolicy(doc, head)
 	out.docNow()
-	if t := doc.First("title"); t != nil {
-		out.Title = strings.Join(strings.Fields(t.TextContent()), " ")
-	}
+	out.Title, _ = doc.Title()
 	type sheetItem struct {
 		node   *dom.Node
 		inline string
@@ -871,8 +869,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		if err := out.runDocumentScripts(ctx, opt.Settle, staticIframes); err != nil {
 			out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err))
 		}
-		if t := doc.First("title"); t != nil {
-			out.Title = strings.Join(strings.Fields(t.TextContent()), " ")
+		if title, ok := doc.Title(); ok {
+			out.Title = title
 		}
 		// Fetch any CSS background/mask images activated by JS class toggles or
 		// dynamically injected stylesheets.
