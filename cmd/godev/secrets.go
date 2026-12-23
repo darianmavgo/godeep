@@ -86,7 +86,8 @@ func (r *Run) secrets() (map[string]settings.SecretCopy, error) {
 	}
 	// GODEEPDATA first: one changed in godeep there (secrets set) comes
 	// back here before going out again.
-	data := r.godeepDataStore()
+	data, done := r.godeepDataStore()
+	defer done()
 	if data != nil {
 		theirs, err := data.ExportSecrets(r.ctx)
 		if err != nil {
@@ -368,8 +369,9 @@ func oauthExpiryMS(m map[string]any) int64 {
 
 // godeepDataStore is GODEEPDATA's godeep.db when the volume is mounted
 // here, else nil: at GODEEPDATA_MNT when it is set, otherwise at its
-// default (/Volumes/GODEEPDATA) or /mnt/godeepdata (Omarchy).
-func (r *Run) godeepDataStore() *settings.Store {
+// default (/Volumes/GODEEPDATA) or /mnt/godeepdata (Omarchy). Call done
+// when finished with it: a volume held open can't be removed or ejected.
+func (r *Run) godeepDataStore() (st *settings.Store, done func()) {
 	mnt, from := r.vars.lookup(r, "GODEEPDATA_MNT")
 	places := []string{mnt}
 	if from == "default" {
@@ -386,7 +388,7 @@ func (r *Run) godeepDataStore() *settings.Store {
 		if err != nil {
 			continue
 		}
-		return settings.Open(vol)
+		return settings.Open(vol), func() { vol.Close() }
 	}
-	return nil
+	return nil, func() {}
 }

@@ -65,16 +65,16 @@ func init() {
 }
 
 // firmwareStores are the godeep.db files to keep firmware in, GODEEPDATA's
-// first.
-func (r *Run) firmwareStores() []*settings.Store {
-	var out []*settings.Store
-	if st := r.godeepDataStore(); st != nil {
-		out = append(out, st)
+// first. Call done when finished with them.
+func (r *Run) firmwareStores() (stores []*settings.Store, done func()) {
+	st, done := r.godeepDataStore()
+	if st != nil {
+		stores = append(stores, st)
 	}
 	if r.vars.store != nil {
-		out = append(out, r.vars.store)
+		stores = append(stores, r.vars.store)
 	}
-	return out
+	return stores, done
 }
 
 // firmwareFiles are the firmware files in the checkout, as repo paths.
@@ -107,7 +107,9 @@ func firmwareKeyOK(key string) bool {
 // lacks. It returns how many it wrote.
 func restoreFirmware(r *Run) (int, error) {
 	n := 0
-	for _, st := range r.firmwareStores() {
+	stores, done := r.firmwareStores()
+	defer done()
+	for _, st := range stores {
 		c := st.Cache(firmwareNS)
 		keys, err := c.Keys(r.ctx)
 		if err != nil {
@@ -144,7 +146,9 @@ func restoreFirmware(r *Run) (int, error) {
 func saveFirmware(r *Run) (int, error) {
 	files := firmwareFiles(r.root)
 	n := 0
-	for _, st := range r.firmwareStores() {
+	stores, done := r.firmwareStores()
+	defer done()
+	for _, st := range stores {
 		c := st.Cache(firmwareNS)
 		for _, k := range files {
 			b, err := os.ReadFile(filepath.Join(r.root, filepath.FromSlash(k)))

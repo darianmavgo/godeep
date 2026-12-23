@@ -40,13 +40,15 @@ func TestDesktopFontConsistency(t *testing.T) {
 				t.Fatalf("%s (%dx, %d%%): %v", name, p.scale, p.text, err)
 			}
 			want := wm.ScaledFontSize(wm.BaseFontSize, p.scale, p.text)
-			if math.Abs(st.theme.Font.Size-want) > 1e-6 {
-				t.Errorf("%s (%dx, %d%%): theme.Font.Size = %v, want %v", name, p.scale, p.text, st.theme.Font.Size, want)
+			if math.Abs(st.mono.Size-want) > 1e-6 {
+				t.Errorf("%s (%dx, %d%%): mono.Size = %v, want %v", name, p.scale, p.text, st.mono.Size, want)
 			}
-			if math.Abs(st.mono.Size-st.theme.Font.Size) > 1e-6 {
-				t.Errorf("%s (%dx, %d%%): mono.Size = %v != theme.Font.Size = %v", name, p.scale, p.text, st.mono.Size, st.theme.Font.Size)
+			// Window titles and the bar have their own, smaller size.
+			chrome := wm.ChromeFontSize(p.scale, p.text)
+			if math.Abs(st.theme.Font.Size-chrome) > 1e-6 {
+				t.Errorf("%s (%dx, %d%%): theme.Font.Size = %v, want %v", name, p.scale, p.text, st.theme.Font.Size, chrome)
 			}
-			wantBig := want * wm.BigSize
+			wantBig := chrome * wm.BigSize
 			if math.Abs(st.theme.Big.Size-wantBig) > 1e-6 {
 				t.Errorf("%s (%dx, %d%%): theme.Big.Size = %v, want %v", name, p.scale, p.text, st.theme.Big.Size, wantBig)
 			}

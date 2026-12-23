@@ -156,7 +156,9 @@ func (r *Run) findExistingGeminiKey() (string, string) {
 	if v, ok, err := r.vars.store.Secret(r.ctx, "GEMINI_API_KEY"); err == nil && ok && v != "" {
 		return v, r.vars.store.Path()
 	}
-	if data := r.godeepDataStore(); data != nil {
+	data, done := r.godeepDataStore()
+	defer done()
+	if data != nil {
 		if v, ok, err := data.Secret(r.ctx, "GEMINI_API_KEY"); err == nil && ok && v != "" {
 			return v, data.Path()
 		}
@@ -203,7 +205,9 @@ func (r *Run) importAndVerifyADC(oauth map[string]any) error {
 	if cred.QuotaProject != "" {
 		_ = r.vars.store.Put(r.ctx, settings.Antigravity, "project", cred.QuotaProject)
 	}
-	if data := r.godeepDataStore(); data != nil {
+	data, done := r.godeepDataStore()
+	defer done()
+	if data != nil {
 		_ = data.Put(r.ctx, settings.Antigravity, "oauth", oauth)
 		if cred.QuotaProject != "" {
 			_ = data.Put(r.ctx, settings.Antigravity, "project", cred.QuotaProject)

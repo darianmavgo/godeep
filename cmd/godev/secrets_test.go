@@ -85,10 +85,12 @@ func TestSecretsReadsPrivateDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer hostVol.Close()
 	dataVol, err := hostdir.Open(dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer dataVol.Close()
 	// Create GODEEPDATA's godeep.db so godeepDataStore discovers it.
 	dataStore := settings.Open(dataVol)
 	if err := dataStore.Put(ctx, settings.Env, "INIT", "1"); err != nil {

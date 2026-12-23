@@ -42,8 +42,7 @@ const (
 	Border = 1
 
 	// BaseFontSize is the shared logical font size (in dp/sp at 1x scale and
-	// 100% text size) used across UI chrome (bar, menus, window titles), Gio
-	// apps, and terminals so all text scales together harmoniously.
+	// 100% text size) of Gio apps and terminals, so their text scales together.
 	BaseFontSize = 14.0
 
 	// ChromeBaseFontSize is the compact logical font size (in dp at 1x scale)
