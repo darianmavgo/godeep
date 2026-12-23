@@ -1,6 +1,8 @@
 package godev
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -191,5 +193,89 @@ func TestFirstSentenceAndWrap(t *testing.T) {
 	w := wrap("one two three four", "  ", 10)
 	if w != "  one two\n  three\n  four\n" {
 		t.Errorf("%q", w)
+	}
+}
+
+// TestProgressCommitLeavesOutEventsInGit: rows someone committed with plain
+// git commit, still marked pending, don't show up in the next commit message,
+// also when they come in through a merge.
+func TestProgressCommitLeavesOutEventsInGit(t *testing.T) {
+	root := t.TempDir()
+	// The user's own git settings and hooks stay out of it.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	git("config", "user.name", "test")
+	git("config", "user.email", "test@example.com")
+	path := filepath.Join(root, "docs", "progress.db")
+	r := &Run{ctx: t.Context(), root: root}
+	at := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	set := func(capability string) {
+		t.Helper()
+		at = at.Add(time.Minute)
+		if err := progressTx(path, true, func(db *sqlite3.Conn) error {
+			_, err := progressSet(db, progressChange{driver: "apps/sh", capability: capability, agent: "claude",
+				fields: map[string]string{"notes": "It works."}}, at)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeMD := func() error {
+		return os.WriteFile(filepath.Join(root, "docs", "Progress.md"), []byte(at.String()), 0o644)
+	}
+	commit := func() error { return progressCommit(r, path, nil, false, writeMD) }
+	subject := func() string { return git("log", "-1", "--format=%s") }
+	pending := func() (n int) {
+		t.Helper()
+		if err := progressTx(path, false, func(db *sqlite3.Conn) error {
+			ev, err := progressPending(db)
+			n = len(ev)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	set("first") // no commit yet
+	if err := commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := subject(); got != "sh: first: It works" || pending() != 0 {
+		t.Fatalf("subject %q, %d pending", got, pending())
+	}
+
+	// Another thread commits its row with plain git, and it is merged here.
+	git("checkout", "-q", "-b", "other")
+	set("theirs")
+	git("commit", "-qam", "their own title")
+	git("checkout", "-q", "main")
+	git("commit", "-q", "--allow-empty", "-m", "meanwhile")
+	git("merge", "-q", "--no-edit", "other")
+	if pending() == 0 {
+		t.Fatal("the merge brought no pending rows: nothing to test")
+	}
+	if err := commit(); err == nil {
+		t.Fatalf("nothing new, yet it committed %q", subject())
+	}
+
+	set("mine")
+	if err := commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := git("log", "-1", "--format=%B"); !strings.HasPrefix(got, "sh: mine: It works\n") || strings.Contains(got, "theirs") {
+		t.Fatalf("message:\n%s", got)
+	}
+	if n := pending(); n != 0 {
+		t.Fatalf("%d rows still marked pending", n)
 	}
 }
