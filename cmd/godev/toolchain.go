@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"godeep/internal/kernelbuild"
 )
 
 // make toolchain-sync: what the go command in the kernel needs to build godeep
@@ -176,7 +178,7 @@ func (r *Run) moduleTree() (map[string]treeFile, error) {
 		replace = o.Replace
 	}
 	files := map[string]treeFile{}
-	for _, tags := range []string{"tamago", boards["applem1"].tags + ",tamago"} {
+	for _, tags := range []string{kernelbuild.BuildTags(""), kernelbuild.BuildTags(boards["applem1"].Tags)} {
 		args := []string{"list", "-deps", "-json", "-tags", tags}
 		if overlay != "" {
 			args = append(args, "-overlay", overlay)
@@ -218,6 +220,10 @@ func (r *Run) moduleTree() (map[string]treeFile, error) {
 	}
 	for _, f := range []string{"go.mod", "go.sum"} {
 		files[f] = treeFile{src: r.Path(f)}
+	}
+	// The tree has no .git: the commit it was made from (build image in godeep).
+	if sha := gitShortCommit(r.root); sha != "" {
+		files[kernelbuild.CommitFile] = treeFile{data: []byte(sha + "\n")}
 	}
 	// API keys and AI credentials stay in godeep.db: a kernel built from this tree seeds none.
 	for _, f := range []string{imageSecretsFile, imageAIAuthFile} {

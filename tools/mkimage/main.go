@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 )
@@ -44,13 +45,27 @@ func Main() {
 }
 
 func build(path string, ram uint64) ([]byte, string, error) {
-	f, err := elf.Open(path)
+	r, err := os.Open(path)
 	if err != nil {
 		return nil, "", err
 	}
-	defer f.Close()
+	defer r.Close()
+	img, info, err := Image(r, ram)
+	if err != nil {
+		err = fmt.Errorf("%s: %w", path, err)
+	}
+	return img, info, err
+}
+
+// Image is the arm64 Image of the kernel ELF r for a loader that puts it at
+// ram, and a line that describes it.
+func Image(r io.ReaderAt, ram uint64) ([]byte, string, error) {
+	f, err := elf.NewFile(r)
+	if err != nil {
+		return nil, "", err
+	}
 	if f.Machine != elf.EM_AARCH64 {
-		return nil, "", fmt.Errorf("%s is not an arm64 ELF", path)
+		return nil, "", fmt.Errorf("not an arm64 ELF")
 	}
 	var loads []*elf.Prog
 	for _, p := range f.Progs {
