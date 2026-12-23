@@ -253,6 +253,10 @@ func Prepare(fn *value.Function) *BytecodeArray {
 	return ba
 }
 
+// LoopGuard is why code is given up on if a loop starts with a value that is
+// not the number it was compiled for.
+const LoopGuard = "not a number before a loop"
+
 // NoteDeopt records that fn's optimized code met something it was not
 // compiled for and is to be thrown away.
 func NoteDeopt(fn *value.Function, reason string) {
@@ -260,6 +264,9 @@ func NoteDeopt(fn *value.Function, reason string) {
 		fn.Feedback.DeoptCount++
 		fn.Feedback.InvocationCount, fn.Feedback.LoopTicks = 0, 0 // earn the next tier again
 		fn.Feedback.DeoptReason = reason
+		if reason == LoopGuard {
+			fn.Feedback.NoLoopGuards = true
+		}
 	}
 	fn.CurrentTier = value.TierIgnition
 	if ba, ok := fn.Bytecode.(*BytecodeArray); ok {
