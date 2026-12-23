@@ -160,6 +160,14 @@ const (
 	propViewTransition
 	propWillChange
 	propBlendMode
+	propTransitionProperty
+	propTransitionDuration
+	propTransitionDelay
+	propAnimationName
+	propAnimationDuration
+	propAnimationDelay
+	propAnimationCount
+	propAnimationState
 	propCount // must remain <= 192 for [3]uint64 bitmask
 )
 
@@ -194,6 +202,14 @@ var propByName = map[string]propID{
 	"outline-color":              propOutlineColor,
 	"outline-offset":             propOutlineOffset,
 	"view-transition-name":       propViewTransition,
+	"transition-property":        propTransitionProperty,
+	"transition-duration":        propTransitionDuration,
+	"transition-delay":           propTransitionDelay,
+	"animation-name":             propAnimationName,
+	"animation-duration":         propAnimationDuration,
+	"animation-delay":            propAnimationDelay,
+	"animation-iteration-count":  propAnimationCount,
+	"animation-play-state":       propAnimationState,
 	"will-change":                propWillChange,
 	"mix-blend-mode":             propBlendMode,
 	"isolation":                  propIsolation,

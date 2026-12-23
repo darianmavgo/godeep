@@ -704,6 +704,12 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 				emit("flex-basis", fields[2], imp, order, out)
 			}
 		}
+	case "transition", "animation", "-webkit-transition", "-webkit-animation":
+		expandMotion(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
+	case "transition-property", "transition-duration", "transition-delay", "-webkit-transition-property", "-webkit-transition-duration", "-webkit-transition-delay",
+		"animation-name", "animation-duration", "animation-delay", "animation-iteration-count", "animation-play-state",
+		"-webkit-animation-name", "-webkit-animation-duration", "-webkit-animation-delay", "-webkit-animation-iteration-count", "-webkit-animation-play-state":
+		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "overflow":
 		emit("overflow-x", val, imp, order, out)
 		emit("overflow-y", val, imp, order, out)

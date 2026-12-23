@@ -220,7 +220,8 @@ type Page struct {
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	top                                   *url.URL // the page in the address bar
-	crossSiteFrame                        bool     // this page is, or is inside, another site's frame
+	motions                               motions
+	crossSiteFrame                        bool // this page is, or is inside, another site's frame
 	spawn                                 spawnFunc
 	async                                 *asyncImages
 	scriptPrefetch                        map[*dom.Node]*scriptFetch // during runDocumentScripts

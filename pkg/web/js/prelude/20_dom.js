@@ -2671,6 +2671,16 @@
     const el = wrap(id);
     if (el) el.dispatchEvent(new Event(typ, { bubbles: !!bubbles }));
   };
+  // __motion tells the page of a transition or an animation.
+  _int.__motion = (id, type, name, elapsedTime) => {
+    const el = wrap(id);
+    if (!el) return;
+    const init = { bubbles: true, cancelable: type === "transitionend", elapsedTime };
+    _int.__dispatchTo(el, type.startsWith("transition")
+      ? new TransitionEvent(type, Object.assign(init, { propertyName: name }))
+      : new AnimationEvent(type, Object.assign(init, { animationName: name })));
+  };
+  _int.__motionHeard = () => __host("motionHeard");
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
   _int.__clickByID = (id) => { const el = wrap(id); if (el && el.click) el.click(); };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };

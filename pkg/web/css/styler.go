@@ -50,11 +50,20 @@ type Styler struct {
 type Result struct {
 	// Changed are the styles that are new since the last Update.
 	Changed []*Style
+	// Moves are the elements whose style changed, if what they are now has
+	// transitions or animations.
+	Moves []Move
 	// Layout is set when a new style needs another layout: it lays out
 	// differently from the old one, or a layout holds copies of what changed.
 	Layout bool
 	// Elements is how many elements were restyled.
 	Elements int
+}
+
+// Move is an element whose style changed. Old is nil if it had none.
+type Move struct {
+	Node     *dom.Node
+	Old, New *Style
 }
 
 // record is what a Styler remembers about one element (dom.Node.StyleRec).
@@ -412,6 +421,9 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		s.res.Elements++
 		if st != old {
 			s.res.Changed = append(s.res.Changed, st)
+			if st.Motion != nil {
+				s.res.Moves = append(s.res.Moves, Move{n, old, st})
+			}
 			if !st.LayoutEqual(old) || !st.bakedEqual(old) {
 				s.res.Layout = true
 			}
@@ -495,6 +507,7 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) {
 		}
 	}
 	s.res.Changed = append(s.res.Changed, res.Changed...)
+	s.res.Moves = append(s.res.Moves, res.Moves...)
 	s.res.Layout = s.res.Layout || res.Layout
 	s.res.Elements += res.Elements
 }

@@ -166,6 +166,8 @@ type Style struct {
 
 	Vars *Vars // inherited custom properties
 
+	Motion *Motion // nil if nothing of it takes time
+
 	Content        string
 	HasContent     bool
 	ContentParts   []ContentPart // if it isn't only text
@@ -887,6 +889,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propViewTransition) && !strings.EqualFold(or(strings.TrimSpace(strVal(propViewTransition)), "none"), "none") {
 		st.Isolated = true
 	}
+	st.Motion = computeMotion(has, strVal)
 	if has(propWillChange) && stacks(strVal(propWillChange)) {
 		st.Isolated = true
 	}

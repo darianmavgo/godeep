@@ -457,6 +457,13 @@ func (p *Page) EnsureJS() error {
 		p.Runtime = nil
 		return err
 	}
+	rt.Idle = func() bool {
+		if !p.motions.heard || !p.stylesDirty || p.Styles == nil {
+			return false
+		}
+		p.RefreshStyles()
+		return true
+	}
 	if err := rt.RunPrelude(); err != nil {
 		rt.Close()
 		p.Runtime = nil
@@ -611,6 +618,7 @@ func (p *Page) RefreshStyles() {
 	styling.Unlock()
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
+	p.startMotions(res.Moves)
 	if res.Elements == 0 {
 		return
 	}
@@ -2334,6 +2342,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.PendingNavReplace = false
 			}
 		}
+		return nil, nil
+	case "motionHeard":
+		p.motions.heard = true
 		return nil, nil
 	case "navigateReplace":
 		if len(a) > 1 {

@@ -55,6 +55,10 @@ type Runtime struct {
 	virtual *VirtualClock
 	console Console
 
+	// Idle, if set, is called when Settle on a virtual clock has nothing due,
+	// where a window would draw. It reports whether it changed anything.
+	Idle func() bool
+
 	timers   timerHeap
 	timerSeq int
 	rafs     []int
@@ -426,6 +430,7 @@ type timer struct {
 	interval time.Duration
 	repeat   bool
 	index    int
+	fn       func() // of the browser itself (After), else the script's with id
 }
 
 type timerHeap []*timer
@@ -512,10 +517,21 @@ func (r *Runtime) runDue() bool {
 			t.due = now + t.interval
 			heap.Push(&r.timers, t)
 		}
-		r.Call("__fireTimer", t.id)
+		if t.fn != nil {
+			t.fn()
+		} else {
+			r.Call("__fireTimer", t.id)
+		}
 		ran = true
 	}
 	return ran
+}
+
+// After calls fn, a task of the browser itself, once d of page time has
+// passed. Settle doesn't wait for it by the wall clock. Owner goroutine only.
+func (r *Runtime) After(d time.Duration, fn func()) {
+	r.timerSeq++
+	heap.Push(&r.timers, &timer{id: -1, seq: r.timerSeq, due: r.clock.Now() + max(d, 0), fn: fn})
 }
 
 // Frame runs pending animation-frame callbacks.
@@ -564,10 +580,19 @@ func (r *Runtime) Settle(ctx context.Context, limit, wait time.Duration) error {
 		if r.clock.Now()-start >= limit {
 			return nil
 		}
+		if r.virtual != nil && r.Idle != nil && r.Idle() {
+			continue
+		}
 		// Nothing due now. What is the next thing?
 		next := time.Duration(-1)
-		if len(r.timers) > 0 {
+		if r.virtual != nil && len(r.timers) > 0 {
 			next = r.timers[0].due
+		} else {
+			for _, t := range r.timers {
+				if t.fn == nil && (next < 0 || t.due < next) {
+					next = t.due
+				}
+			}
 		}
 		if len(r.rafs) > 0 && (next < 0 || nextFrame < next) {
 			next = nextFrame

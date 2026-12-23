@@ -57,6 +57,9 @@ var wideShorthands = func() map[string][]string {
 		"font":       {"font-size", "font-weight", "font-style", "font-family", "line-height"},
 		"background": {"background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y"},
 	}
+	for name, all := range motionLonghands {
+		m[name], m["-webkit-"+name] = all, all
+	}
 	m["overflow"] = []string{"overflow-x", "overflow-y"}
 	m["columns"] = []string{"column-count", "column-width"}
 	m["list-style"] = []string{"list-style-type", "list-style-position"}
@@ -229,6 +232,9 @@ func inheritProp(st, from *Style, id propID) {
 		st.VerticalAlign = from.VerticalAlign
 	case propTextOverflow:
 		st.TextOverflow = from.TextOverflow
+	case propTransitionProperty, propTransitionDuration, propTransitionDelay,
+		propAnimationName, propAnimationDuration, propAnimationDelay, propAnimationCount, propAnimationState:
+		st.Motion = from.Motion
 	}
 }
 
