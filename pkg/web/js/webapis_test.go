@@ -692,3 +692,29 @@ func TestDropDownSelection(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+// TestPresentation checks the Presentation API of a browser without displays.
+func TestPresentation(t *testing.T) {
+	p := loadPage(t, 800, 600)
+	var got []string
+	evalTo(t, p, `
+		const name = (f) => { try { f(); return "ok"; } catch (e) { return e.name; } };
+		const r = new PresentationRequest(["cast:233637DE", "https://example.test/x"]);
+		navigator.presentation.defaultRequest = r;
+		window.out = [];
+		r.getAvailability().then((a) => out.push("available " + a.value + " " + (a instanceof PresentationAvailability)));
+		r.start().catch((e) => out.push("start " + e.name));
+		a = [r instanceof EventTarget, navigator.presentation.defaultRequest === r, String(r), r.onconnectionavailable].map(String);
+		return a.concat(name(() => new PresentationRequest("https://a.test/")), name(() => new PresentationRequest([])),
+			name(() => new PresentationRequest("http://a.test/")), name(() => new PresentationRequest("https://")),
+			name(() => new PresentationAvailability()), name(() => { navigator.presentation.defaultRequest = {}; }));`, &got)
+	want := []string{"true", "true", "[object PresentationRequest]", "null", "ok", "NotSupportedError", "SecurityError", "SyntaxError", "TypeError", "TypeError"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	evalTo(t, p, `return window.out;`, &got)
+	slices.Sort(got)
+	if want := []string{"available false true", "start NotFoundError"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

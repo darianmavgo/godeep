@@ -122,7 +122,7 @@
       }
     }
     const m = /^([a-zA-Z][a-zA-Z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/.exec(s);
-    if (!m) throw new TypeError("Invalid URL: " + raw);
+    if (!m || /^(https?|wss?|ftp):[\/\\]*$/i.test(s)) throw new TypeError("Invalid URL: " + raw);
     const protocol = m[1].toLowerCase();
     const auth = m[2] || "";
     let username = "", password = "", hostport = auth;
@@ -1125,6 +1125,50 @@
   }
   define(g, "ServiceWorker", ServiceWorker);
   define(g, "ServiceWorkerRegistration", ServiceWorkerRegistration);
+  // Presentation API: there are no displays to present on, and the API says so.
+  class PresentationAvailability extends EventTarget {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get value() { return false; }
+  }
+  _int.__defineHandlers(PresentationAvailability.prototype, ["onchange"]);
+  class PresentationRequest extends EventTarget {
+    #availability = null;
+    constructor(urls) {
+      if (arguments.length === 0) throw new TypeError("Failed to construct 'PresentationRequest': 1 argument required, but only 0 present.");
+      super();
+      const list = urls !== null && typeof urls === "object" && urls[Symbol.iterator] ? Array.from(urls, String) : [String(urls)];
+      const fail = (msg, name) => { throw new DOMException("Failed to construct 'PresentationRequest': " + msg, name); };
+      let known = 0;
+      for (const s of list) {
+        let u;
+        try { u = new URL(s, g.document.baseURI); } catch { fail("'" + s + "' can't be resolved to a valid URL.", "SyntaxError"); }
+        if (u.protocol === "http:" && g.location.protocol === "https:") fail("Presentation of an insecure document [" + s + "] is prohibited from a secure context.", "SecurityError");
+        if (/^(https?|cast|cast-dial):$/.test(u.protocol)) known++;
+      }
+      if (!known) fail("An empty sequence of URLs is not supported.", "NotSupportedError");
+    }
+    start() { return Promise.reject(new DOMException("No screens found.", "NotFoundError")); }
+    reconnect(id) {
+      if (arguments.length === 0) return Promise.reject(new TypeError("Failed to execute 'reconnect' on 'PresentationRequest': 1 argument required, but only 0 present."));
+      return Promise.reject(new DOMException("Unknown presentation ID", "NotFoundError"));
+    }
+    getAvailability() { return Promise.resolve(this.#availability ||= Object.setPrototypeOf(new EventTarget(), PresentationAvailability.prototype)); }
+  }
+  _int.__defineHandlers(PresentationRequest.prototype, ["onconnectionavailable"]);
+  class Presentation {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get defaultRequest() { return presentationDefault; }
+    set defaultRequest(v) {
+      if (v !== null && v !== undefined && !(v instanceof PresentationRequest)) throw new TypeError("Failed to set the 'defaultRequest' property on 'Presentation': Failed to convert value to 'PresentationRequest'.");
+      presentationDefault = v || null;
+    }
+    get receiver() { return null; }
+  }
+  let presentationDefault = null;
+  for (const C of [Presentation, PresentationRequest, PresentationAvailability]) {
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+    define(g, C.name, C);
+  }
   class CredentialsContainer {
     constructor() { throw new TypeError("Illegal constructor"); }
   }
@@ -1178,6 +1222,7 @@
     clipboard: navClipboard,
     storage: navStorage,
     locks: navLocks,
+    presentation: Object.create(Presentation.prototype),
     serviceWorker: navServiceWorker,
     sendBeacon: (url, data) => {
       try {
