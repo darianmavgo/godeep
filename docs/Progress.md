@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-467 capabilities of 132 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+468 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1124,6 +1124,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Windows PC: winget SQLite.SQLite; make hooks wraps drivers with sh (quoted Program Files bash breaks spawn); Cursor agent-hooks coexistence via .git/hooks wrappers; git diff + 3-way merge of progress.db verified; nofakes deploy_slot_test path fixed |
+
+## `tools/v8conf`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| wasm module URLs | 2026-12-23 07:55 |  |  | v8conf rejects a module URL that ends in .wasm, the way d8 does, so import and import.defer of data:text/javascript,//.wasm fail. regress-572815316 passes. Not confirmed on a native boot script. |
 
 ## `tools/webref`
 
