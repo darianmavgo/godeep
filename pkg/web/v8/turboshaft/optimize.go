@@ -69,7 +69,7 @@ func insertBeforeTerminator(blk *maglev.Block, n *maglev.Node) {
 }
 
 func cloneDeopt(d *maglev.DeoptInfo, reason string) *maglev.DeoptInfo {
-	return &maglev.DeoptInfo{BytecodePC: d.BytecodePC, Reason: reason, AccNode: d.AccNode, RegNodes: append([]int(nil), d.RegNodes...)}
+	return &maglev.DeoptInfo{BytecodePC: d.BytecodePC, Reason: reason, AccNode: d.AccNode, RegNodes: append([]int(nil), d.RegNodes...), Site: d.Site}
 }
 
 // replaceUses rewrites all references to oldID with newID across the graph
@@ -168,6 +168,12 @@ func runTrivialPhiElimination(g *Graph) {
 	}
 }
 
+// sameRealm reports whether code of a may run as part of b.
+func sameRealm(a, b *ignition.BytecodeArray) bool {
+	s, t := a.Src(), b.Src()
+	return s == t || s != nil && t != nil && s.Realm == t.Realm
+}
+
 // runFunctionInlining inlines monomorphic single-block non-recursive callees
 // recorded in CallICs, guarded by OpCheckFunction with exact deoptimization back
 // to the caller's call site if the callee or any speculative guard mismatches.
@@ -181,7 +187,7 @@ func runFunctionInlining(g *Graph) {
 			}
 			calleeFn := n.CalleeTarget
 			calleeBA, ok := calleeFn.Bytecode.(*ignition.BytecodeArray)
-			if !ok || calleeBA == nil || calleeBA == g.Bytecode || calleeBA.IsClass || calleeBA.RestParam || !maglev.CanCompile(calleeBA) {
+			if !ok || calleeBA == nil || calleeBA == g.Bytecode || !sameRealm(calleeBA, g.Bytecode) || calleeBA.IsClass || calleeBA.RestParam || !maglev.CanCompile(calleeBA) {
 				out = append(out, n)
 				continue
 			}
@@ -265,6 +271,7 @@ func runFunctionInlining(g *Graph) {
 					cloned.ID, cloned.Inputs, cloned.PC = id, mappedInputs, n.PC
 					if cn.Deopt != nil {
 						cloned.Deopt = cloneDeopt(n.Deopt, "inlined: "+cn.Deopt.Reason)
+						cloned.Deopt.Site = cn.Deopt.Site
 					}
 					idMap[cn.ID] = cloned.ID
 					out = append(out, cloned)
