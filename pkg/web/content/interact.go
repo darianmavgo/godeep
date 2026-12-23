@@ -615,6 +615,10 @@ drained:
 	return dirty, nextWait, more || playing || p.Runtime.WantsFrame()
 }
 
+// HasMedia reports whether the page has video or audio to look after, whose
+// decoders tell nobody when they have something.
+func (p *Page) HasMedia() bool { return p != nil && p.mediaEls != nil && len(p.mediaEls.players) > 0 }
+
 // Outline returns headings (h1..h4) and links (a[href]) for sidebar navigation.
 func (p *Page) Outline() (headings, links []OutlineItem) {
 	if p == nil || p.Doc == nil {

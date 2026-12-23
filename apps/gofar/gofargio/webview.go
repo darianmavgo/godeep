@@ -821,15 +821,26 @@ func (w *Tab) webView(gtx layout.Context) {
 	// Run the page's timers, tasks and animation frames. Before its first
 	// picture there is nothing to show meanwhile, so that comes first.
 	w.takeBack(0)
+	var early []event.Event
 	switch {
 	case ws.away != nil || ws.ticked:
 	case !ws.cacheValid:
 		w.poke()
 	default:
+		// Keys and clicks come first: what is typed shows in this frame, and
+		// the page's own tasks run in the next.
+		var typed bool
+		if early, typed = w.earlyEvents(gtx); typed {
+			gtx.Execute(op.InvalidateCmd{})
+			break
+		}
 		w.sendAway(viewCSSW)
 		w.takeBack(tickWait)
 	}
 	if ws.away != nil {
+		for _, ev := range early {
+			w.awayEvent(gtx, ev, size, scale, viewCSSH)
+		}
 		w.awayView(gtx, size, scale, viewCSSH)
 		return
 	}
@@ -840,6 +851,14 @@ func (w *Tab) webView(gtx layout.Context) {
 		} else if ws.tick.wait > 0 {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(ws.tick.wait)})
 		}
+		idle := idleTick
+		if ws.page.HasMedia() {
+			idle = mediaTick
+		}
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(idle)})
+	}
+	for _, ev := range early {
+		ws.held = append(ws.held, heldEvent{ev, ws.scrollY})
 	}
 
 	ws.frameN++
@@ -910,6 +929,33 @@ func (w *Tab) webView(gtx layout.Context) {
 	w.paintHoverPill(gtx, size)
 	// Top-center action toast (e.g. "Opening hardware video player…").
 	w.paintActionToast(gtx, size)
+}
+
+// A page that has nothing to do is still looked at this often, for what comes
+// without waking the window: fonts, and what decoders have ready.
+const (
+	idleTick  = 200 * time.Millisecond
+	mediaTick = 30 * time.Millisecond
+)
+
+// earlyEvents takes the events that are waiting for the page, and reports
+// whether a key or a click is among them.
+func (w *Tab) earlyEvents(gtx layout.Context) (evs []event.Event, typed bool) {
+	for {
+		ev, ok := w.nextWebEvent(gtx)
+		if !ok {
+			return evs, typed
+		}
+		evs = append(evs, ev)
+		switch e := ev.(type) {
+		case key.EditEvent:
+			typed = true
+		case key.Event:
+			typed = typed || e.State == key.Press
+		case pointer.Event:
+			typed = typed || e.Kind == pointer.Press
+		}
+	}
 }
 
 // resizeSettle is how long the fast resize path blits the cached slice:

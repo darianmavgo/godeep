@@ -3,10 +3,10 @@
 // GDL (docs/os/GUI.md §9, decided 2026-12-09).
 //
 // Gio's own app package needs a host OS and a GPU API. Here the window's
-// goroutine owns the whole loop instead: it lays out a frame, draws it on
-// the CPU (third_party/gioui cpurender), copies it into the wm.Window's
-// pixels and presents it, then waits for input, a resize or Gio's next
-// animation tick. One goroutine, one window, one rectangle.
+// goroutine owns the whole loop instead: it lays out a frame, draws what the
+// frame changes on the CPU (paint.go, third_party/gioui cpurender) into the
+// wm.Window's pixels and presents that, then waits for input, a resize or
+// Gio's next animation tick. A frame that changes nothing draws nothing.
 package gioapp
 
 import (
@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"gioui.org/cpurender"
 	"gioui.org/io/input"
 	"gioui.org/io/transfer"
 	"gioui.org/layout"
@@ -68,20 +67,13 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 	var (
 		router input.Router
 		ops    op.Ops
-		r      cpurender.Renderer
 		tr     = translator{scale: scale, start: time.Now()}
-		buf    *image.RGBA
+		pt     painter
 		timer  = time.NewTimer(time.Hour)
 	)
 	defer timer.Stop()
 	draw := func() error {
 		b := w.Bounds()
-		if buf == nil || buf.Rect != b {
-			buf = image.NewRGBA(b)
-		}
-		for i := range buf.Pix {
-			buf.Pix[i] = 0xff
-		}
 		ops.Reset()
 		text := scale
 		if opt.Text != nil {
@@ -96,15 +88,14 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		router.Frame(&ops)
 		tr.imeSel = router.EditorState().Selection.Range
 		pasted := handleClipboard(&router, opt)
-		r.Render(buf, &ops)
-		toBGRX(w.Pix(), w.Stride(), buf, b)
+		damage := pt.draw(w.Pix(), w.Stride(), b, &ops)
 		// Gio asks for the next frame (an animation, a blinking caret).
 		if pasted {
 			timer.Reset(0)
 		} else if at, ok := router.WakeupTime(); ok {
 			timer.Reset(max(0, time.Until(at)))
 		}
-		return w.Present(ctx, b)
+		return w.Present(ctx, damage) // nothing, if it is empty
 	}
 	take := func(e kinput.Event) {
 		if opt.RightClick != nil && e.Kind == kinput.Button && e.Code == 1 {
