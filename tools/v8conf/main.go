@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/v8"
+	jit "godeep/pkg/web/v8/native"
 )
 
 const defaultSuites = "mjsunit,mjsunit/es6,mjsunit/es7,mjsunit/es8,mjsunit/es9,mjsunit/harmony,mjsunit/regexp,mjsunit/iterator-helpers,mjsunit/regress"
@@ -57,7 +58,7 @@ func main() {
 	big := flag.Bool("big", false, "run tests that need more memory or time again, with V8's own limits")
 	heap := flag.Int("heap", 900, "internal: MB of heap a worker may use")
 	dir262 := flag.String("test262", "", "run test262 from this checkout instead; -suite then names directories under its test/")
-	flag.IntVar(&nativeAfter, "native", 0, "times around a loop on numbers before it gets machine code; 0: never")
+	flag.IntVar(&nativeAfter, "native", jit.Hot, "times around a loop on numbers before it gets machine code; 0: never")
 	depth := flag.Int("depth", 2, "with -test262: how many directories make an area")
 	flag.Parse()
 

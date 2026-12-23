@@ -81,7 +81,7 @@ func Describe(v V) string {
 	case value.KindSymbol:
 		return v.Sym().String()
 	case value.KindFunction:
-		s := v.Fn().Source
+		s := v.Fn().Source()
 		if s == "" {
 			s = "function " + v.Fn().Name + "() { [native code] }"
 		}
@@ -2236,21 +2236,35 @@ func ProtoFromCtor(ctx Ctx, h Host, newTarget V, def *value.Object) (*value.Obje
 	if err != nil {
 		return def, err
 	}
-	if !p.IsObject() {
-		return def, functionRealm(h, newTarget)
+	if p.IsObject() {
+		return p.Object(h.Shapes()), nil
 	}
-	return p.Object(h.Shapes()), nil
+	r, err := FunctionRealm(h, newTarget)
+	if now := h.Shapes().Intrinsics; err == nil && r != now {
+		return r.Counterpart(now, def), nil
+	}
+	return def, err
 }
 
-// functionRealm fails like GetFunctionRealm, for a revoked proxy.
-func functionRealm(h Host, f V) error {
-	for f.Kind() == value.KindObject && f.Obj().ProxyData() != nil {
-		if f.Obj().ProxyData().Revoked {
-			return Throw(h, "TypeError", "Cannot perform 'get' on a proxy that has been revoked")
+// FunctionRealm implements GetFunctionRealm.
+func FunctionRealm(h Host, f V) (*value.Intrinsics, error) {
+	for {
+		switch {
+		case f.Kind() == value.KindObject && f.Obj().ProxyData() != nil:
+			if f.Obj().ProxyData().Revoked {
+				return nil, Throw(h, "TypeError", "Cannot perform 'get' on a proxy that has been revoked")
+			}
+			f = f.Obj().ProxyData().Target
+		case f.Kind() == value.KindFunction && f.Fn().Bound != nil:
+			f = f.Fn().Bound.Target
+		case f.Kind() == value.KindFunction && f.Fn().Realm != nil:
+			return f.Fn().Realm, nil
+		case f.Kind() == value.KindFunction:
+			return h.Shapes().Main, nil
+		default:
+			return h.Shapes().Intrinsics, nil
 		}
-		f = f.Obj().ProxyData().Target
 	}
-	return nil
 }
 
 // CopyData implements CopyDataProperties.

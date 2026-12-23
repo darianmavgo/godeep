@@ -1319,7 +1319,8 @@ func (iso *Isolate) installIntl() {
 			}
 			return value.FromObject(o), err
 		}
-		f = &value.Function{Name: name, NParams: n, New: build, Strict: true}
+		f = &value.Function{Name: name, NParams: n, New: build, Strict: true, Realm: iso.realm()}
+		iso.in.SetDefault(full, p)
 		f.Native = func(ctx Ctx, this V, a []V) (V, error) {
 			if !call {
 				return V{}, iso.typeError("Constructor %s requires 'new'", full)

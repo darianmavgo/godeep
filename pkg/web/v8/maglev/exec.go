@@ -518,7 +518,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 							vals[n.Reg] = v
 							continue
 						}
-					} else if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && !f.IsClass {
+					} else if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && !f.IsClass && f.Realm == info.Fn.Realm {
 						v, err := call(ctx, host, f, cba, this, a)
 						host.FreeRegs(a)
 						if err != nil {

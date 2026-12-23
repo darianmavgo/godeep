@@ -9,7 +9,7 @@ import (
 // decides whether another realm may touch it.
 type jsRealm struct {
 	global   *value.Object
-	cells    map[string]*value.Cell
+	state    *realmState
 	token    int
 	detached bool
 }
@@ -32,7 +32,7 @@ func (iso *Isolate) ensureRealms() {
 		return
 	}
 	iso.markRealm(iso.global, 0)
-	iso.realms = []jsRealm{{global: iso.global, cells: iso.cells, token: 0}}
+	iso.realms = []jsRealm{{global: iso.global, state: iso.realmState, token: 0}}
 }
 
 // CheckRealmAccess fails when v is a realm global the current realm may not
@@ -54,7 +54,7 @@ func (iso *Isolate) CheckRealmAccess(v V) error {
 		return nil
 	}
 	r := iso.realms[mark.id]
-	if mark.detached || r.detached || iso.curRealm < 0 || iso.curRealm >= len(iso.realms) || r.token != iso.realms[iso.curRealm].token {
+	if mark.detached || r.detached || iso.realmState.id < 0 || iso.realmState.id >= len(iso.realms) || r.token != iso.realms[iso.realmState.id].token {
 		return ignition.Throw(iso, "TypeError", "no access")
 	}
 	return nil
@@ -62,32 +62,37 @@ func (iso *Isolate) CheckRealmAccess(v V) error {
 
 func (iso *Isolate) newRealm(sameToken bool) int {
 	iso.ensureRealms()
-	g := iso.newRealmGlobal()
-	token := iso.realms[iso.curRealm].token
+	token := iso.realms[iso.realmState.id].token
 	if !sameToken {
 		iso.nextToken++
 		token = iso.nextToken
 	}
 	id := len(iso.realms)
-	iso.markRealm(g, id)
-	iso.realms = append(iso.realms, jsRealm{global: g, cells: map[string]*value.Cell{}, token: token})
+	iso.realms = append(iso.realms, jsRealm{})
+	iso.fillRealm(id, token)
 	return id
 }
 
-func (iso *Isolate) newRealmGlobal() *value.Object {
-	src := iso.realms[0].global
-	g := iso.newObj(src.Proto)
-	g.MakeDict()
-	for _, k := range src.Keys() {
-		if k == "globalThis" {
-			continue
-		}
-		if v, ok := src.Get(k); ok {
-			g.Define(k, v, value.HiddenFlags)
+// fillRealm puts a new global object, with built-ins of its own, in realm id.
+func (iso *Isolate) fillRealm(id, token int) {
+	r := newRealmState(&value.Intrinsics{})
+	r.id = id
+	old := iso.realmState
+	iso.useState(r)
+	defer iso.useState(old)
+	iso.installBuiltins()
+	// What the host has added to the first realm is shared.
+	first := iso.realms[0].global
+	for _, k := range first.Keys() {
+		if v, ok := first.Get(k); ok && !r.global.HasOwn(k) && v.Kind() == value.KindFunction && v.Fn().Native != nil && v.Fn().Realm == nil {
+			r.global.Define(k, v, value.HiddenFlags)
 		}
 	}
-	g.Define("globalThis", g.Self(), value.HiddenFlags)
-	return g
+	if first.HasOwn("Realm") {
+		iso.InstallD8Realm()
+	}
+	iso.markRealm(r.global, id)
+	iso.realms[id] = jsRealm{global: r.global, state: r, token: token}
 }
 
 func (iso *Isolate) realmIndex(v V) (int, error) {
@@ -114,7 +119,7 @@ func (iso *Isolate) InstallD8Realm() {
 	o := iso.newObj(iso.objProto)
 	iso.method(o, "current", 0, func(Ctx, V, []V) (V, error) {
 		iso.ensureRealms()
-		return value.Smi(int32(iso.curRealm)), nil
+		return value.Smi(int32(iso.realmState.id)), nil
 	})
 	iso.method(o, "create", 0, func(Ctx, V, []V) (V, error) {
 		return value.Smi(int32(iso.newRealm(false))), nil
@@ -134,7 +139,7 @@ func (iso *Isolate) InstallD8Realm() {
 		if err != nil {
 			return V{}, err
 		}
-		if i == 0 || i == iso.curRealm {
+		if i == 0 || i == iso.realmState.id {
 			return V{}, ignition.Throw(iso, "Error", "Invalid realm index")
 		}
 		iso.realms[i].detached = true
@@ -146,7 +151,7 @@ func (iso *Isolate) InstallD8Realm() {
 		if err != nil {
 			return V{}, err
 		}
-		if i == 0 || i == iso.curRealm {
+		if i == 0 || i == iso.realmState.id {
 			return V{}, ignition.Throw(iso, "Error", "Invalid realm index")
 		}
 		iso.realms[i].detached = true
@@ -194,9 +199,24 @@ func (iso *Isolate) InstallD8Realm() {
 				return value.Smi(int32(mark.id)), nil
 			}
 		}
-		return value.Smi(int32(iso.curRealm)), nil
+		return value.Smi(int32(iso.realmState.id)), nil
 	})
 	iso.global.Define("Realm", o.Self(), value.HiddenFlags)
+}
+
+// dynamicFunctionAllowed fails if script calls the Function constructor of
+// another realm, whose global object it has no access to.
+func (iso *Isolate) dynamicFunctionAllowed() error {
+	if iso.top == nil || iso.top.Up == nil { // the top is the constructor's
+		return nil
+	}
+	caller := iso.top.Up.Fn
+	if caller == nil || caller.Realm == iso.realm() {
+		return nil
+	}
+	global := iso.global.Self()
+	defer iso.EnterRealm(iso.EnterRealm(caller.Realm))
+	return iso.CheckRealmAccess(global)
 }
 
 func (iso *Isolate) evalInRealm(ctx Ctx, i int, src string) (V, error) {
@@ -204,13 +224,9 @@ func (iso *Isolate) evalInRealm(ctx Ctx, i int, src string) (V, error) {
 	if r.detached || r.global == nil {
 		return V{}, ignition.Throw(iso, "Error", "Invalid realm index")
 	}
-	if r.cells == nil {
-		r.cells = map[string]*value.Cell{}
-		iso.realms[i].cells = r.cells
-	}
-	oldG, oldC, oldR := iso.global, iso.cells, iso.curRealm
-	iso.global, iso.cells, iso.curRealm = r.global, r.cells, i
-	defer func() { iso.global, iso.cells, iso.curRealm = oldG, oldC, oldR }()
+	old := iso.realmState
+	iso.useState(r.state)
+	defer iso.useState(old)
 	return iso.Eval(ctx, src)
 }
 
@@ -219,18 +235,16 @@ func (iso *Isolate) navigateRealm(v V, sameOrigin bool) error {
 	if err != nil {
 		return err
 	}
-	if i == 0 || i == iso.curRealm {
+	if i == 0 || i == iso.realmState.id {
 		return ignition.Throw(iso, "Error", "Invalid realm index")
 	}
 	old := iso.realms[i]
 	iso.realmOf[old.global] = realmMark{id: i, detached: true}
-	g := iso.newRealmGlobal()
 	token := old.token
 	if !sameOrigin {
 		iso.nextToken++
 		token = iso.nextToken
 	}
-	iso.markRealm(g, i)
-	iso.realms[i] = jsRealm{global: g, cells: map[string]*value.Cell{}, token: token}
+	iso.fillRealm(i, token)
 	return nil
 }

@@ -33,6 +33,7 @@ func DefaultTierConfig() TierConfig {
 		TurboshaftThreshold: 128,
 		OSRLoopThreshold:    256,
 		MaxDeoptsBeforePin:  3,
+		NativeThreshold:     native.Hot,
 	}
 }
 

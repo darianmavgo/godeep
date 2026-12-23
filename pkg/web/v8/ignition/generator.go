@@ -57,6 +57,9 @@ func newGenerator(ctx Ctx, h Host, f *frame) (V, signal, error) {
 
 // resume continues f with v.
 func (f *frame) resume(ctx Ctx, h Host, mode int32, v V) (V, signal, error) {
+	if r := h.EnterRealm(f.info.Fn.Realm); r != f.info.Fn.Realm {
+		defer h.EnterRealm(r)
+	}
 	in := &f.ba.Code[f.pc-1]
 	f.acc = v
 	switch in.Op {
@@ -345,7 +348,7 @@ func (f *frame) asyncIterator(ctx Ctx, h Host, v V) (it, next V, err error) {
 func AsyncFromSync(h Host, it, next V) V {
 	o := value.NewObject(h.Shapes(), h.Shapes().AsyncIterProto)
 	method := func(name string, f func(ctx Ctx, args []V, resolve func(V)) (res V, closing, final bool, err error)) {
-		o.Define(name, value.FromFunc(&value.Function{Name: name, NParams: 1, Native: func(ctx Ctx, _ V, args []V) (V, error) {
+		o.Define(name, value.FromFunc(&value.Function{Name: name, NParams: 1, Realm: h.Shapes().Realm(), Native: func(ctx Ctx, _ V, args []V) (V, error) {
 			p, resolve, reject := h.NewPendingPromise()
 			res, closing, final, err := f(ctx, args, resolve)
 			if final {

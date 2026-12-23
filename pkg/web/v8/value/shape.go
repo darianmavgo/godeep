@@ -66,6 +66,15 @@ type ShapeTree struct {
 	nextID  uint32
 	Symbols map[string]*Symbol // Symbol.Key -> *Symbol
 
+	*Intrinsics             // of the realm that runs
+	Main        *Intrinsics // of the first realm
+
+	found *[lookupCount]lookup
+	epoch uint32 // goes up when an object that the lookup cache depends on changes
+}
+
+// Intrinsics are the objects that a realm makes others from.
+type Intrinsics struct {
 	ObjProto, FuncProto, ArrayProto           *Object
 	GenFuncProto, GenProto                    *Object
 	AsyncFuncProto                            *Object
@@ -73,13 +82,42 @@ type ShapeTree struct {
 	IterProto, AsyncIterProto, ArrayIterProto *Object
 	ThrowTypeError                            Value
 
-	found *[lookupCount]lookup
-	epoch uint32 // goes up when an object that the lookup cache depends on changes
+	State any // the rest of the realm, which is the host's
+
+	// The prototypes that constructors give, by constructor, and back.
+	defaults map[string]*Object
+	names    map[*Object]string
+}
+
+// Realm returns the realm that runs, as functions have it: nil for the first.
+func (st *ShapeTree) Realm() *Intrinsics {
+	if st.Intrinsics == st.Main {
+		return nil
+	}
+	return st.Intrinsics
+}
+
+// SetDefault says that p is the prototype for the constructor called name.
+func (in *Intrinsics) SetDefault(name string, p *Object) {
+	if in.defaults == nil {
+		in.defaults, in.names = map[string]*Object{}, map[*Object]string{}
+	}
+	in.defaults[name], in.names[p] = p, name
+}
+
+// Counterpart returns what p, a constructor's prototype in realm from, is in
+// this one.
+func (in *Intrinsics) Counterpart(from *Intrinsics, p *Object) *Object {
+	if q := in.defaults[from.names[p]]; q != nil {
+		return q
+	}
+	return p
 }
 
 // NewShapeTree creates an isolated Hidden Class tree.
 func NewShapeTree() *ShapeTree {
-	return &ShapeTree{Root: &Shape{ID: 1}, nextID: 2, Symbols: make(map[string]*Symbol)}
+	in := &Intrinsics{}
+	return &ShapeTree{Intrinsics: in, Main: in, Root: &Shape{ID: 1}, nextID: 2, Symbols: make(map[string]*Symbol)}
 }
 
 func (st *ShapeTree) newID() uint32 {

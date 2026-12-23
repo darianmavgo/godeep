@@ -44,7 +44,7 @@ func (iso *Isolate) incompatible(name string, this V) error {
 
 // fn makes a built-in function.
 func (iso *Isolate) fn(name string, n int, f nativeFn) V {
-	return value.FromFunc(&value.Function{Name: name, NParams: n, Native: f, Strict: true})
+	return value.FromFunc(&value.Function{Name: name, NParams: n, Native: f, Strict: true, Realm: iso.realm()})
 }
 
 // method defines a built-in method on o.
@@ -80,7 +80,7 @@ func (iso *Isolate) tag(o *value.Object, name string) {
 // ctor defines a global constructor with its prototype. Without call the
 // function can only be used with new.
 func (iso *Isolate) ctor(name string, n int, proto *value.Object, call nativeFn, new value.NativeNew) *value.Function {
-	f := &value.Function{Name: name, NParams: n, Native: call, New: new, Strict: true}
+	f := &value.Function{Name: name, NParams: n, Native: call, New: new, Strict: true, Realm: iso.realm()}
 	if call == nil {
 		f.Native = func(Ctx, V, []V) (V, error) {
 			return V{}, iso.typeError("Constructor %s requires 'new'", name)
@@ -89,6 +89,7 @@ func (iso *Isolate) ctor(name string, n int, proto *value.Object, call nativeFn,
 	p := f.Own(iso.shapes)
 	if proto != nil {
 		p.Define("prototype", proto.Self(), 0)
+		iso.in.SetDefault(name, proto)
 		proto.Define("constructor", value.FromFunc(f), value.HiddenFlags)
 	}
 	iso.global.Define(name, value.FromFunc(f), value.HiddenFlags)
@@ -172,7 +173,7 @@ func (iso *Isolate) installBuiltins() {
 	iso.objProto = o(nil)
 	iso.objProto.ImmutableProto = true
 	t.ObjProto = iso.objProto
-	fp := &value.Function{Native: func(Ctx, V, []V) (V, error) { return V{}, nil }, Strict: true}
+	fp := &value.Function{Native: func(Ctx, V, []V) (V, error) { return V{}, nil }, Strict: true, Realm: iso.realm()}
 	iso.funcProto = fp.Own(t)
 	iso.funcProto.Proto = iso.objProto
 	t.FuncProto = iso.funcProto
@@ -195,7 +196,7 @@ func (iso *Isolate) installBuiltins() {
 	gp := o(iso.objProto)
 	iso.global = o(gp)
 	iso.global.MakeDict()
-	gc := &value.Function{Strict: true}
+	gc := &value.Function{Strict: true, Realm: iso.realm()}
 	gc.Native = func(Ctx, V, []V) (V, error) { return iso.global.Self(), nil }
 	gc.New = func(Ctx, V, []V) (V, error) { return iso.global.Self(), nil }
 	gc.Own(t).Define("prototype", gp.Self(), 0)
