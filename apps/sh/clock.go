@@ -85,7 +85,16 @@ func readClock(ctx context.Context, st *settings.Store) clockPref {
 	}
 	_, _ = st.Get(ctx, settings.ClockConfig, "date_format", &c.Format)
 	deskClock.Store(&c)
+	setLocal(c.loc)
 	return c
+}
+
+// setLocal makes loc the zone of time.Local on godeep, where no host sets it:
+// web pages (Date, Intl, Temporal) and log times read that one.
+func setLocal(loc *time.Location) {
+	if runtime.GOOS == "godeep" && time.Local.String() != loc.String() {
+		time.Local = loc
+	}
 }
 
 // setClock stores one key of clock.config and applies it.
