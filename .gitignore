@@ -2,6 +2,7 @@
 /bin/
 *.elf
 *.bin
+!pkg/web/v8/cldr/data.bin
 *.img
 *.iso
 *.efi
