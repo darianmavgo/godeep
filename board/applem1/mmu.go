@@ -82,6 +82,7 @@ func hwinit0() {
 		blog("el2vhe: kernel at EL2, HCR_EL2.E2H=1 TGE=1 (godeep.el2)\n")
 	}
 	earlyScreen() // stage 1, and the fault screen from here on
+	findHeapMore()
 
 	ramStart, ramEnd := runtime.MemRegion()
 	textStart, textEnd := runtime.TextRegion()
@@ -118,20 +119,13 @@ func hwinit0() {
 	// they read and write.
 	check("DMA", pt.Add(DMA_BASE, DMA_BASE+DMA_SIZE, pgtable.NormalNC))
 	check("EXEC", pt.Add(EXEC_BASE, EXEC_BASE+EXEC_SIZE, pgtable.NormalExec))
-	var mappedWB bool
-	if hasEarlyArg(earlyBootargs, bigHeapArg) && !heap2Taken() {
-		mappedWB = mapAbove(EXEC_BASE+EXEC_SIZE, HEAP2_START)
-		check("heap2", pt.Add(HEAP2_START, HEAP2_END, pgtable.Normal))
-		mappedWB = mapAbove(HEAP2_END, DRAM_BASE+DRAM_SIZE) || mappedWB
-		heap2Mapped = true
-	} else {
-		mappedWB = mapAbove(EXEC_BASE+EXEC_SIZE, DRAM_BASE+DRAM_SIZE)
-	}
+	mappedWB := mapAbove(EXEC_BASE+EXEC_SIZE, DRAM_BASE+DRAM_SIZE)
 	root, err := pt.Build()
 	check("build", err)
 	ptRoot = root
 	blog("built, switching\n")
 	mmu_switch(root)
+	giveHeapMore()
 	fbCacheable = mappedWB    // cleans after this; before it the framebuffer is still non-cacheable
 	uartReady = uartBase != 0 // below Limit, so mapped as Device
 	stage(StageTables)
@@ -146,7 +140,7 @@ func mapBelowRAM(ramStart uint64) {
 		holes[n] = wbHole{lo, hi - lo}
 		n++
 	}
-	addWBWindow(DRAM_BASE, ramStart, holes[:n], "below RAM", "spin table")
+	addWBWindow(DRAM_BASE, ramStart, holes[:n], "below RAM", "spin table or heap")
 }
 
 // mapAbove maps [above, dramEnd), DRAM above the kernel. The framebuffer and the GPU's
@@ -171,7 +165,7 @@ func mapAbove(above, dramEnd uint64) (mappedWB bool) {
 				name = "framebuffer"
 				mappedWB = true
 			} else {
-				name = "uat"
+				name = "uat or heap"
 			}
 		} else if ns > 1 {
 			name = "around framebuffer"
@@ -181,27 +175,15 @@ func mapAbove(above, dramEnd uint64) (mappedWB bool) {
 	return mappedWB
 }
 
-// heap2Taken reports whether the framebuffer or the GPU's memory reaches into
-// the heap's second range. board.go checks the whole tree before the heap may
-// use the range; this only keeps the map of those two as it is.
-func heap2Taken() bool {
-	holes, n := earlyHoles()
-	if earlyFBSize != 0 && n < len(holes) {
-		holes[n] = wbHole{earlyFBBase, earlyFBSize}
-		n++
-	}
-	for _, h := range holes[:n] {
-		if h.base < HEAP2_END && h.base+h.size > HEAP2_START {
-			return true
-		}
-	}
-	return false
-}
-
-// earlyHoles is the GPU reserved memory ScanEarly found, as write-back holes.
+// earlyHoles is what is write-back outside godeep's own regions: the GPU
+// reserved memory ScanEarly found, and the heap's further ranges.
 func earlyHoles() (h [maxWBHoles]wbHole, n int) {
 	for i := 0; i < earlyNWB && n < len(h); i++ {
 		h[n] = wbHole{earlyWB[i].Base, earlyWB[i].Size}
+		n++
+	}
+	for i := 0; i < heapMoreN && n < len(h); i++ {
+		h[n] = wbHole{heapMore[i].Base, heapMore[i].Size}
 		n++
 	}
 	return h, n

@@ -404,7 +404,11 @@ func (f *numFormat) wrap(t *numText, sign rune, approx bool, compact string) {
 			case markCurrency:
 				l = append(l, part{"currency", f.currencyText("other")})
 			case markPercent:
-				l = append(l, part{"percentSign", f.symbol("percentSign")})
+				typ := "percentSign"
+				if f.style == "unit" {
+					typ = "unit"
+				}
+				l = append(l, part{typ, f.symbol("percentSign")})
 			case markMinus:
 				l = append(l, part{"minusSign", f.symbol("minusSign")})
 			case markPlus:

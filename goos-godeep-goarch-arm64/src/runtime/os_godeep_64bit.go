@@ -15,11 +15,11 @@ func MemRegion() (start uint64, end uint64) {
 }
 
 // MemSize returns how much physical RAM the Go runtime may use: MemRegion and
-// the board's second range (godeep.HeapMore), if there is one.
+// the board's further ranges (godeep.HeapMore).
 func MemSize() uint64 {
 	n := uint64(godeep.RamSize)
-	if godeep.HeapMore != 0 && godeep.HeapMoreEnd > godeep.HeapMore {
-		n += uint64(godeep.HeapMoreEnd - godeep.HeapMore)
+	for _, r := range godeep.HeapMore[:godeep.HeapMoreN] {
+		n += uint64(r.End - r.Start)
 	}
 	return n
 }

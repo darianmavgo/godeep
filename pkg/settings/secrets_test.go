@@ -14,6 +14,7 @@ func TestSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer vol.Close()
 	st := Open(vol)
 	if _, ok, err := st.Secret(ctx, "ANTHROPIC_API_KEY"); err != nil || ok {
 		t.Fatalf("empty: ok=%v err=%v", ok, err)
@@ -60,6 +61,7 @@ func TestMergeSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer vol.Close()
 	st := Open(vol)
 	old := time.Now().Add(-time.Hour)
 	got, err := st.MergeSecrets(ctx, map[string]SecretCopy{"XAI_API_KEY": {Value: "a", Source: "env on dev", Updated: old}}, "image")

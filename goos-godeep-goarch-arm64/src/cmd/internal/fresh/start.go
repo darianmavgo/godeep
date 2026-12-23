@@ -8,3 +8,6 @@ package fresh
 
 // start is runtime.freshStart.
 func start(root string) bool
+
+// stop is runtime.freshStop.
+func stop(root string)

@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"sync"
 
 	"godeep/kernel/proc"
 	"godeep/kernel/prog"
 )
 
 func init() {
-	prog.Register(prog.Program{Name: "crash", Usage: "crash panic|nil|write|leaf|frame|recover|storm|child: fail on purpose, to check that only this process dies (docs/os/UnderstandingGoRoutineFailure.md)", Main: crash})
+	prog.Register(prog.Program{Name: "crash", Usage: "crash panic|nil|write|leaf|frame|recover|storm|child|fatal: fail on purpose, to check that only this process dies, or with fatal that the machine restarts (docs/os/UnderstandingGoRoutineFailure.md)", Main: crash})
 }
 
 // crashTarget is nil: reading through it makes the CPU take a data abort on
@@ -45,6 +46,8 @@ func crashFrame(p *[1 << 10]uint64, n int) uint64 {
 //	recover  a nil read that the program recovers from itself (exits 0)
 //	storm    8 goroutines x 500 faults recovered, with GC running
 //	child    a nil read in a goroutine the process started (p.Go)
+//	fatal    a fatal runtime error, which nothing can contain: the watchdog
+//	         must restart the machine within its timeout (bare metal only)
 func crash(ctx context.Context, p *proc.Proc) error {
 	what := "panic"
 	if len(p.Args) > 0 {
@@ -53,6 +56,11 @@ func crash(ctx context.Context, p *proc.Proc) error {
 	switch what {
 	case "panic":
 		panic("crash: on purpose")
+	case "fatal":
+		if runtime.GOOS != "godeep" {
+			return fmt.Errorf("crash: fatal: only on bare metal")
+		}
+		new(sync.Mutex).Unlock()
 	case "nil":
 		fmt.Fprintln(p.Stdout, "crash: reading through a nil pointer")
 		return fmt.Errorf("crash: read %d: no fault", crashTarget[7])

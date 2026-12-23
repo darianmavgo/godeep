@@ -43,6 +43,9 @@ func TestTemporal(t *testing.T) {
 		{`new Intl.DateTimeFormat('en',{dateStyle:'full'}).format(T.PlainDate.from('2024-01-02'))`, "Tuesday, January 2, 2024"},
 		{`new Intl.DateTimeFormat('en',{timeStyle:'short'}).format(T.PlainDate.from('2024-01-02'))`, "TypeError"},
 		{`T.PlainTime.from('13:02').toLocaleString()`, "1:02:00 PM"},
+		{`T.PlainDate.from("2000-12-01").until("2001-01-01", {largestUnit: "months"})`, "P1M"},
+		{`T.PlainDate.from("2012-01-01").until("2012-02-01", {largestUnit: "months", smallestUnit: "weeks", roundingMode: "ceil"})`, "P1M"},
+		{`T.PlainDate.from("-271821-04-19").until("+275760-09-13", {smallestUnit: "day", roundingIncrement: 2})`, "P200000000D"},
 		{`new Date(0).toTemporalInstant()`, "1970-01-01T00:00:00Z"},
 		{`new (class D extends T.PlainDate {})(2024,1,1).constructor.name`, "D"},
 	} {

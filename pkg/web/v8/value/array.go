@@ -147,10 +147,28 @@ func (a *Array) SetIndex(i int, v Value) {
 	case i-n > maxGap && i > 4*n && a.Tree != nil:
 		a.MakeSlow()
 		a.SetIndex(i, v)
+	case i >= sparseFrom && i-n > maxGap && i >= cap(a.Elements) && a.Tree != nil && a.used() < i/16:
+		a.MakeSlow()
+		a.SetIndex(i, v)
 	default:
 		a.grow(i)
 		a.Elements = append(a.Elements, v)
 	}
+}
+
+// sparseFrom is the length from which an array that is mostly holes gives up
+// its element storage.
+const sparseFrom = 1 << 16
+
+// used counts the elements that are not holes.
+func (a *Array) used() int {
+	n := 0
+	for i := range a.Elements {
+		if a.Elements[i].Kind() != KindHole {
+			n++
+		}
+	}
+	return n
 }
 
 func (a *Array) grow(n int) {

@@ -94,6 +94,7 @@ type Isolate struct {
 	maxDepth               int
 	stackSlots             int
 	parseDepth             int
+	noBlock                bool // Atomics.wait throws
 	realms                 []jsRealm
 	realmOf                map[*value.Object]realmMark
 	curRealm               int
@@ -226,6 +227,9 @@ func (iso *Isolate) SetExperimentalRegexp(on bool) {
 	}
 	iso.experimentalRegexp = on
 }
+
+// SetCanBlock says whether Atomics.wait may block. It may not in a window.
+func (iso *Isolate) SetCanBlock(on bool) { iso.noBlock = !on }
 
 // SetDisallowCodegenFromStrings makes eval and the Function constructors throw.
 func (iso *Isolate) SetDisallowCodegenFromStrings(on bool) { iso.disallowCodegen = on }
@@ -561,14 +565,15 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 			iso.depth++
 			iso.slots += iso.minFrame()
 			defer func() { iso.depth--; iso.slots -= iso.minFrame() }()
-			trap, err := ignition.GetMethod(ctx, iso, px.Handler, "apply")
+			target, handler := px.Target, px.Handler // looking up the trap can revoke the proxy
+			trap, err := ignition.GetMethod(ctx, iso, handler, "apply")
 			if err != nil {
 				return V{}, err
 			}
 			if trap.Kind() == value.KindUndefined {
-				return iso.Call(ctx, px.Target, this, args)
+				return iso.Call(ctx, target, this, args)
 			}
-			return iso.Call(ctx, trap, px.Handler, []V{px.Target, this, iso.array(append([]V(nil), args...))})
+			return iso.Call(ctx, trap, handler, []V{target, this, iso.array(append([]V(nil), args...))})
 		}
 	}
 	return V{}, ignition.Throw(iso, "TypeError", "%s is not a function", ignition.Describe(callee))
@@ -669,14 +674,15 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 		iso.depth++
 		iso.slots += iso.minFrame()
 		defer func() { iso.depth--; iso.slots -= iso.minFrame() }()
-		trap, err := ignition.GetMethod(ctx, iso, px.Handler, "construct")
+		target, handler := px.Target, px.Handler // looking up the trap can revoke the proxy
+		trap, err := ignition.GetMethod(ctx, iso, handler, "construct")
 		if err != nil {
 			return V{}, err
 		}
 		if trap.Kind() == value.KindUndefined {
-			return iso.Construct(ctx, px.Target, args, newTarget)
+			return iso.Construct(ctx, target, args, newTarget)
 		}
-		v, err := iso.Call(ctx, trap, px.Handler, []V{px.Target, iso.array(append([]V(nil), args...)), newTarget})
+		v, err := iso.Call(ctx, trap, handler, []V{target, iso.array(append([]V(nil), args...)), newTarget})
 		if err == nil && !v.IsObject() {
 			err = ignition.Throw(iso, "TypeError", "proxy [[Construct]] must return an object")
 		}

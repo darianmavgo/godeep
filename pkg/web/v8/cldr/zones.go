@@ -195,6 +195,9 @@ func (l *Locale) locationName(id string) string {
 
 // offsetName writes an offset in seconds, such as GMT+5:30.
 func (l *Locale) offsetName(off int, short bool) string {
+	if zero := strings.TrimSpace(strings.Replace(l.Get(ZoneNames, "/gmtFormat"), "{0}", "", 1)); off == 0 {
+		return zero // gmtZeroFormat is this in every language but a few
+	}
 	pattern, minus, _ := strings.Cut(l.Get(ZoneNames, "/hourFormat"), ";")
 	if off < 0 {
 		off, pattern = -off, minus

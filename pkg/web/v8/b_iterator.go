@@ -387,7 +387,7 @@ func (iso *Isolate) installIterators() {
 	limit("drop", func(this, next V, n float64) (func(Ctx) (V, bool, error), func(Ctx) error) {
 		return func(ctx Ctx) (V, bool, error) {
 			for ; n > 0; n-- {
-				if _, ok, err := ignition.IterNext(ctx, iso, this, next); !ok || err != nil {
+				if ok, err := ignition.IterStep(ctx, iso, this, next); !ok || err != nil {
 					return V{}, false, err
 				}
 			}
@@ -597,6 +597,7 @@ func (iso *Isolate) installIterators() {
 		o.Data = &wrapped{it, next}
 		return value.FromObject(o), nil
 	})
+	iso.installZip(c)
 	iso.method(c, "concat", 0, func(ctx Ctx, _ V, a []V) (V, error) {
 		type item struct{ v, m V }
 		var items []item

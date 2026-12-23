@@ -687,7 +687,7 @@ func Set(ctx Ctx, h Host, v V, key string, val V, recv V) (bool, error) {
 		}
 		start = protoOfPrim(h, v)
 	}
-	same := value.StrictEqual(v, recv)
+	same := v.IsObject() && value.StrictEqual(v, recv)
 	o := start
 	if o != nil {
 		if p, i, ok := o.Find(key); ok {
@@ -723,7 +723,7 @@ func Set(ctx Ctx, h Host, v V, key string, val V, recv V) (bool, error) {
 			}
 			if ta := o.TypedArrayData(); ta != nil {
 				if i, ok := numericKey(key); ok {
-					if o == start && same {
+					if recv.Kind() == value.KindObject && recv.Obj() == o {
 						return true, SetTyped(ctx, h, ta, i, val)
 					}
 					if i < 0 || i >= ta.Len() {
@@ -1039,16 +1039,16 @@ func DefineOwn(ctx Ctx, h Host, v V, key string, d Desc) (bool, error) {
 func defineArray(ctx Ctx, h Host, a *value.Array, key string, d Desc) (bool, error) {
 	if key == "length" {
 		if d.HasValue {
-			f := value.Writable
-			if a.LenRO {
-				f = 0
-			}
 			// The value is converted before anything is checked.
 			tmp := value.NewArrayLen(a.Len(), nil)
 			if _, err := setArrayLength(ctx, h, tmp, d.Value); err != nil {
 				return false, err
 			}
 			d.Value = value.NumberValue(float64(tmp.Len()))
+			f := value.Writable
+			if a.LenRO {
+				f = 0
+			}
 			if !compatible(true, &d, data(value.NumberValue(float64(a.Len())), f)) {
 				return false, nil
 			}
@@ -1348,10 +1348,12 @@ func proxyTrap(ctx Ctx, h Host, o *value.Object, name string) (trap, target, han
 	if err := h.Descend(); err != nil {
 		return trap, target, handler, err
 	}
-	if trap, err = GetMethod(ctx, h, p.Handler, name); err != nil {
+	// Looking up the trap can revoke the proxy.
+	target, handler = p.Target, p.Handler
+	if trap, err = GetMethod(ctx, h, handler, name); err != nil {
 		h.Ascend()
 	}
-	return trap, p.Target, p.Handler, err
+	return trap, target, handler, err
 }
 
 func proxyGet(ctx Ctx, h Host, o *value.Object, key string, recv V) (V, error) {
@@ -2142,6 +2144,10 @@ func Compare(ctx Ctx, h Host, op Opcode, a, b V) (bool, error) {
 		if a.Kind() == value.KindBigInt || b.Kind() == value.KindBigInt {
 			// A string that is no BigInt compares false with everything.
 			for _, p := range []*V{&a, &b} {
+				switch p.Kind() {
+				case value.KindBool, value.KindNull, value.KindUndefined:
+					*p = value.FromNumber(p.ToNumber())
+				}
 				if p.Kind() == value.KindString {
 					x, ok := value.ParseBigIntString(p.Str())
 					if !ok {
@@ -2227,10 +2233,24 @@ func ProtoFromCtor(ctx Ctx, h Host, newTarget V, def *value.Object) (*value.Obje
 		return def, nil
 	}
 	p, err := GetV(ctx, h, newTarget, "prototype")
-	if err != nil || !p.IsObject() {
+	if err != nil {
 		return def, err
 	}
+	if !p.IsObject() {
+		return def, functionRealm(h, newTarget)
+	}
 	return p.Object(h.Shapes()), nil
+}
+
+// functionRealm fails like GetFunctionRealm, for a revoked proxy.
+func functionRealm(h Host, f V) error {
+	for f.Kind() == value.KindObject && f.Obj().ProxyData() != nil {
+		if f.Obj().ProxyData().Revoked {
+			return Throw(h, "TypeError", "Cannot perform 'get' on a proxy that has been revoked")
+		}
+		f = f.Obj().ProxyData().Target
+	}
+	return nil
 }
 
 // CopyData implements CopyDataProperties.
