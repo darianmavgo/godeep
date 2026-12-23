@@ -16,6 +16,7 @@ func TestSmallDifferences(t *testing.T) {
 		{`Function("a = 1", "var a; return a")()`, "1"},
 		{`const big = "a".repeat(1 << 20); let q; try { big.replace(/(a+)/, "$1".repeat(1 << 12)); q = "ok" } catch (e) { q = e.name } q`, "RangeError"},
 		{`const re = /a/; re[Symbol.split]("abba", { valueOf() { re.compile("b"); return -1 } }).join()`, ",bb,"},
+		{`{ let seen = 0; const re = /./; re[Symbol.split]("abc", { valueOf() { Object.defineProperty(re, "unicode", { get() { seen++ } }); return 2 } }).length + "," + seen }`, "2,0"},
 		{`/\p{Script=Unknown}/u.test("\u0378") + "," + /\p{Script=Zzzz}/u.test("a")`, "true,false"},
 		{`/\p{Script=Latin}/u.test("a") + "," + /\p{scx=Greek}/u.test("a")`, "true,false"},
 	} {
