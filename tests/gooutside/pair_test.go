@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -180,6 +181,9 @@ func writeKeypair(t *testing.T) (privPath, authPath string) {
 func buildHosted(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "godeep")
+	if runtime.GOOS == "windows" {
+		bin += ".exe" // Windows runs a file only by its extension
+	}
 	cmd := exec.Command("go", "build", "-o", bin, "./cmd/godeep")
 	cmd.Dir = moduleRoot(t)
 	out, err := cmd.CombinedOutput()
@@ -296,7 +300,9 @@ func stopKernel(cmd *exec.Cmd) {
 		cmd.Wait()
 		close(done)
 	}()
-	_ = cmd.Process.Signal(syscall.SIGTERM)
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		_ = cmd.Process.Kill() // Windows has no SIGTERM
+	}
 	select {
 	case <-done:
 	case <-time.After(8 * time.Second):

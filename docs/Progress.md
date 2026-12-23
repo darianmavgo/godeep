@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-499 capabilities of 134 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
+500 capabilities of 135 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1134,6 +1134,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | video pictures to the screen | 2026-12-16 16:02 | n/a | 2026-12-16 16:17 | Boot 13: 5.7 ms per 1080p picture inside the player, 9.7 ms on one core. NV12 and P010 to BGRA, scaled and turned, BT.601/709/2020. Only 8-bit BT.709 unscaled was shown natively. |
+
+## `tests/gooutside`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| host tests on Windows | 2026-12-23 13:17 | n/a | n/a | TestTwoKernels, TestHostDir and TestImportRTKitCoverage pass on Windows: the test kernel is built as godeep.exe and killed where there is no SIGTERM, hostdir's test closes its folder, linuxref coverage prints forward slashes. Full go test ./... on the PC then fails only TestAppViewHelpMenu in a clone without GoDeepUI.exe (build windows-app first). |
 
 ## `tests/weboauth`
 
