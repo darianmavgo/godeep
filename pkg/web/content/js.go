@@ -1122,6 +1122,9 @@ func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
 	return x - p.scrollX, y - p.scrollY, w, h, true
 }
 
+// ScrollSize is the size of what is in n, shown or not.
+func (p *Page) ScrollSize(n *dom.Node) (w, h float64, ok bool) { return p.boxIndex().ScrollSize(n) }
+
 // view is what is in the window.
 func (p *Page) view() layout.View {
 	_, h, _, _ := p.Viewport()

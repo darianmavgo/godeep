@@ -931,12 +931,12 @@
     closest(s) { return wrap(call("closest", this[ID], String(s))); }
     getBoundingClientRect() { const [x, y, w, h] = D("rect", this[ID]); return new DOMRect(x, y, w, h); }
     getClientRects() { const r = this.getBoundingClientRect(); return r.width || r.height ? [r] : []; }
-    get clientWidth() { return Math.round(D("rect", checkNode(this))[2]); }
-    get clientHeight() { return Math.round(D("rect", checkNode(this))[3]); }
-    get clientTop() { checkNode(this); return 0; }
-    get clientLeft() { checkNode(this); return 0; }
-    get scrollWidth() { return this.clientWidth; }
-    get scrollHeight() { return this.clientHeight; }
+    get clientWidth() { return Math.round(D("client", checkNode(this))[2]); }
+    get clientHeight() { return Math.round(D("client", checkNode(this))[3]); }
+    get clientTop() { return Math.round(D("client", checkNode(this))[1]); }
+    get clientLeft() { return Math.round(D("client", checkNode(this))[0]); }
+    get scrollWidth() { return Math.round(D("scrollSize", checkNode(this))[0]); }
+    get scrollHeight() { return Math.round(D("scrollSize", checkNode(this))[1]); }
     get scrollTop() { return ex(this).scrollTop || 0; }
     set scrollTop(v) { ex(this).scrollTop = Number(v) || 0; }
     get scrollLeft() { return ex(this).scrollLeft || 0; }
@@ -1072,9 +1072,9 @@
     get outerText() { return this.textContent; }
     get offsetWidth() { return Math.round(D("rect", checkNode(this))[2]); }
     get offsetHeight() { return Math.round(D("rect", checkNode(this))[3]); }
-    get offsetTop() { return Math.round(D("rect", checkNode(this))[1] + g.scrollY); }
-    get offsetLeft() { return Math.round(D("rect", checkNode(this))[0] + g.scrollX); }
-    get offsetParent() { checkNode(this); if (this[LN] === "body" || this[LN] === "html") return null; return this.isConnected ? g.document.body : null; }
+    get offsetTop() { return Math.round(D("offset", checkNode(this))[1]); }
+    get offsetLeft() { return Math.round(D("offset", checkNode(this))[0]); }
+    get offsetParent() { return wrap(D("offset", checkNode(this))[2]); }
     get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v; }
     set tabIndex(v) { this.setAttribute("tabindex", v); }
     get isContentEditable() { return this.getAttribute("contenteditable") === "true" || this.getAttribute("contenteditable") === ""; }
