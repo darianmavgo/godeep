@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"godeep/kernel/proc"
+	"godeep/kernel/vfs"
 	"godeep/pkg/youtube"
 )
 
@@ -133,7 +136,12 @@ func youtubeCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 		fmt.Fprintf(env.out(), "youtube: matched [%s] %s\n", results[0].ID, results[0].Title)
 	}
 
-	v, err := yt.Resolve(ctx, videoID, o.maxHeight)
+	resolve := func(h int) (*youtube.Video, error) { return yt.Resolve(ctx, videoID, h) }
+	limit := int64(youtubeMaxBytes)
+	if o.urlOnly {
+		limit = math.MaxInt64 // nothing is downloaded
+	}
+	v, err := resolveYouTubeToFit(o.maxHeight, limit, resolve)
 	if err != nil {
 		return err
 	}
@@ -223,14 +231,70 @@ func youtubePlaySample(ctx context.Context, env Env, p *proc.Proc, yt *youtube.C
 	return nil
 }
 
+// youtubeMaxBytes caps one download. The whole video is held in memory while
+// it is muxed, again as a file on the RAM disk, and again when the player opens
+// it, and the Mac gives the Go heap 4 GB: a 506 MiB video ran it out and reset
+// the machine.
+const youtubeMaxBytes = 320 << 20
+
+// youtubeHeights are the qualities tried, best first, until one fits.
+var youtubeHeights = []int{1080, 720, 480, 360, 240, 144}
+
+// resolveYouTubeToFit resolves the best quality up to maxHeight whose download
+// is at most limit bytes.
+func resolveYouTubeToFit(maxHeight int, limit int64, resolve func(height int) (*youtube.Video, error)) (*youtube.Video, error) {
+	v, err := resolve(maxHeight)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range youtubeHeights {
+		if v.TotalBytes() <= limit {
+			return v, nil
+		}
+		if h >= maxHeight {
+			continue
+		}
+		if v, err = resolve(h); err != nil {
+			return nil, err
+		}
+	}
+	if n := v.TotalBytes(); n > limit {
+		return nil, fmt.Errorf("youtube: %q is too long to play: %s at the lowest quality, and the limit is %s", v.Title, formatBytes(n), formatBytes(limit))
+	}
+	return v, nil
+}
+
+// removeOldYouTube frees the RAM disk of earlier downloads. A player that has
+// one open keeps its own copy.
+func removeOldYouTube(w vfs.Writable) {
+	old, err := fs.Glob(w, "youtube-*.mp4")
+	if err != nil {
+		return
+	}
+	for _, name := range old {
+		_ = w.Remove(name)
+	}
+}
+
 func downloadYouTubeToVFS(ctx context.Context, env Env, yt *youtube.Client, v *youtube.Video, dstPath string, out io.Writer) error {
 	w, rel, err := writable(ctx, env, dstPath)
 	if err != nil {
 		return fmt.Errorf("youtube: %w", err)
 	}
+	if strings.HasPrefix(dstPath, "ram:") {
+		removeOldYouTube(w)
+	}
 	f, err := w.Create(rel)
 	if err != nil {
 		return fmt.Errorf("youtube: create %s: %w", dstPath, err)
+	}
+	if g, ok := f.(interface{ Grow(int64) error }); ok {
+		if n := v.TotalBytes(); n > 0 {
+			if err := g.Grow(n); err != nil {
+				f.Close()
+				return fmt.Errorf("youtube: %w", err)
+			}
+		}
 	}
 	var lastStage string
 	var lastPrint time.Time
@@ -276,12 +340,17 @@ func launchYouTubeFromGoFar(env Env, rawURL string) {
 		}
 		defer cleanup()
 		yt := youtube.NewClient(hc)
-		v, err := yt.Resolve(ctx, videoID, 1080)
+		fail := func(err error) {
+			_ = notify(ctx, env, "YouTube", "Can't play this video", err.Error(), "")
+		}
+		v, err := resolveYouTubeToFit(1080, youtubeMaxBytes, func(h int) (*youtube.Video, error) { return yt.Resolve(ctx, videoID, h) })
 		if err != nil {
+			fail(err)
 			return
 		}
 		dstPath := "ram:/youtube-" + v.ID + ".mp4"
 		if err := downloadYouTubeToVFS(ctx, env, yt, v, dstPath, nil); err != nil {
+			fail(err)
 			return
 		}
 		session.load([]string{dstPath})

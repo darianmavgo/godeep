@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -265,6 +266,27 @@ func (w *writer) Write(p []byte) (int, error) {
 	n, err := w.f.WriteAt(w.name, p, w.off)
 	w.off += int64(n)
 	return n, err
+}
+
+// Grow makes room for n more bytes at once, for a writer that knows its size.
+// Without it a large file is reallocated again and again as it grows, and the
+// dead copies add up to several times its size.
+func (w *writer) Grow(n int64) error {
+	f := w.f
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	nd, err := f.walk(w.name)
+	if err != nil {
+		return &fs.PathError{Op: "grow", Path: w.name, Err: err}
+	}
+	if n < 0 {
+		return &fs.PathError{Op: "grow", Path: w.name, Err: fs.ErrInvalid}
+	}
+	if f.used > f.Limit || n > f.Limit-f.used {
+		return &fs.PathError{Op: "grow", Path: w.name, Err: ErrFull}
+	}
+	nd.data = slices.Grow(nd.data, int(n))
+	return nil
 }
 
 func (w *writer) Close() error { return nil }

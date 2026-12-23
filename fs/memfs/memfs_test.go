@@ -144,3 +144,33 @@ func TestConcurrent(t *testing.T) {
 		t.Fatalf("used %d", f.Used())
 	}
 }
+
+func TestGrow(t *testing.T) {
+	f := New("ram")
+	f.Limit = 1000
+	w, err := f.Create("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := w.(interface{ Grow(int64) error })
+	if err := g.Grow(1001); err == nil {
+		t.Fatal("Grow past Limit succeeded")
+	}
+	if err := g.Grow(800); err != nil {
+		t.Fatal(err)
+	}
+	if f.Used() != 0 {
+		t.Fatalf("Grow counted %d bytes as used", f.Used())
+	}
+	w.Write([]byte("x"))
+	first := &f.root.kids["a"].data[0]
+	for range 799 {
+		w.Write([]byte("x"))
+	}
+	if &f.root.kids["a"].data[0] != first {
+		t.Fatal("the file was reallocated after Grow")
+	}
+	if fi, err := f.Stat("a"); err != nil || fi.Size() != 800 || f.Used() != 800 {
+		t.Fatalf("size %v, used %d, err %v", fi, f.Used(), err)
+	}
+}
