@@ -32,9 +32,9 @@ input[type="hidden"] { display: none !important; }
 span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub, sup, u, ins, s, strike, del, label { display: inline; }
 img, canvas, button, input, select, textarea { display: inline-block; }
 input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: #000000; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }
-button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px solid #767676; background-color: #efefef; text-align: center; }
+button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset #767676; background-color: #efefef; text-align: center; }
 input::placeholder, textarea::placeholder { color: #757575; }
-input { padding: 1px 2px; border: 2px solid #767676; background-color: #ffffff; }
+input { padding: 1px 2px; border: 2px inset #767676; background-color: #ffffff; }
 input[type="checkbox"], input[type="radio"], input[type="range"] { padding: 0; border: 0; background-color: transparent; }
 input[type="checkbox"] { margin: 3px 3px 3px 4px; }
 input[type="radio"] { margin: 3px 3px 0 5px; }
@@ -73,7 +73,7 @@ sub { vertical-align: sub; font-size: smaller; }
 sup { vertical-align: super; font-size: smaller; }
 body { margin: 8px; }
 a[href] { color: #0000ee; text-decoration: underline; }
-hr { border: 1px solid #808080; margin: 0.5em 0; }
+hr { border: 1px inset #808080; margin: 0.5em 0; }
 `
 
 // ParseUserAgent parses UserAgent with a fresh declaration order.

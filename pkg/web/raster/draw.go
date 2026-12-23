@@ -399,20 +399,7 @@ func StrokeBorder(dst *image.NRGBA, x, y, w, h float64, radii Radii, bw [4]float
 		}
 	}
 	oneColor := cols[0] == cols[1] && cols[1] == cols[2] && cols[2] == cols[3]
-	// side is the side a pixel of the ring belongs to: corners are split
-	// along the line from the outer to the inner corner.
-	side := func(px, py float64) int {
-		if oneColor {
-			return 0
-		}
-		best, at := math.Inf(1), 0
-		for i, d := range [4]float64{py - ry0, rx1 - px, ry1 - py, px - rx0} {
-			if bw[i] > 0 && d/bw[i] < best {
-				best, at = d/bw[i], i
-			}
-		}
-		return at
-	}
+	sides := Border{Width: bw}
 	for pyi := y0; pyi < y1; pyi++ {
 		if pyi == midY0 {
 			pyi = midY1
@@ -446,7 +433,10 @@ func StrokeBorder(dst *image.NRGBA, x, y, w, h float64, radii Radii, bw [4]float
 			if cov <= 0 {
 				continue
 			}
-			c := cols[side(px, py)]
+			c := cols[0]
+			if !oneColor {
+				c = sides.colorAt(px, py, rx0, ry0, rx1, ry1, cols)
+			}
 			off := (pxi - x0) * 4
 			a := int(math.Round(float64(c.A) * cov))
 			if a >= 255 {

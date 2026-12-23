@@ -91,6 +91,10 @@ const (
 	propBorderRightWidth
 	propBorderBottomWidth
 	propBorderLeftWidth
+	propBorderTopStyle
+	propBorderRightStyle
+	propBorderBottomStyle
+	propBorderLeftStyle
 	propBorderColor
 	propBorderTopColor
 	propBorderRightColor
@@ -287,6 +291,10 @@ var propByName = map[string]propID{
 	"border-right-width":         propBorderRightWidth,
 	"border-bottom-width":        propBorderBottomWidth,
 	"border-left-width":          propBorderLeftWidth,
+	"border-top-style":           propBorderTopStyle,
+	"border-right-style":         propBorderRightStyle,
+	"border-bottom-style":        propBorderBottomStyle,
+	"border-left-style":          propBorderLeftStyle,
 	"border-color":               propBorderColor,
 	"border-top-color":           propBorderTopColor,
 	"border-right-color":         propBorderRightColor,

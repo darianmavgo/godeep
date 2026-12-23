@@ -123,6 +123,7 @@ type Style struct {
 	BorderWidth          [4]float64 // pixels
 	BorderColor          color.NRGBA
 	BorderColors         [4]color.NRGBA // top right bottom left
+	BorderStyles         [4]LineStyle   // of sides that have a width
 	BorderRadius         Length         // of all corners, unless CornersDiffer
 	CornerRadius         [4]Length      // top left, top right, bottom right, bottom left
 	CornersDiffer        bool
@@ -460,10 +461,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if cs, err := strconv.ParseFloat(strings.TrimSpace(n.Get("cellspacing")), 64); err == nil && cs >= 0 && n.Tag == "table" {
 				consider(&Decl{Prop: "border-spacing", Value: strconv.FormatFloat(cs, 'g', -1, 64) + "px"}, OriginAuthor, [3]int{0, 0, 0}, -2)
 			}
-			if w := tableBorder(n); w != "" {
+			if w, style, col := tableBorder(n); w != "" {
 				for _, side := range [4]string{"top", "right", "bottom", "left"} {
 					consider(&Decl{Prop: "border-" + side + "-width", Value: w}, OriginAuthor, [3]int{0, 0, 0}, -2)
-					consider(&Decl{Prop: "border-" + side + "-color", Value: "gray"}, OriginAuthor, [3]int{0, 0, 0}, -2)
+					consider(&Decl{Prop: "border-" + side + "-style", Value: style}, OriginAuthor, [3]int{0, 0, 0}, -2)
+					consider(&Decl{Prop: "border-" + side + "-color", Value: col}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 			}
 			if n.Tag == "table" && (strings.EqualFold(strings.TrimSpace(n.Get("align")), "center") || (n.Parent != nil && n.Parent.Tag == "center")) {
@@ -1546,17 +1548,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		}
 	}
-	bwProps := [4]propID{propBorderTopWidth, propBorderRightWidth, propBorderBottomWidth, propBorderLeftWidth}
-	for i, pid := range bwProps {
-		if has(pid) {
-			w := wins[pid]
-			if !w.parsed.hasVar && w.parsed.numOK {
-				st.BorderWidth[i] = w.parsed.numVal
-			} else {
-				st.BorderWidth[i] = parseBorderWidth(sideOf(pid, strVal(pid)), st.FontSize)
-			}
-		}
-	}
+	st.computeBorders(has, strVal, wins[:])
 	st.BorderColor = st.Color
 	if has(propBorderColor) {
 		if c, current, ok := colVal(propBorderColor); ok && !current {
@@ -1602,32 +1594,36 @@ func parseAspectRatio(s string) (float64, bool) {
 	return 0, false
 }
 
-// tableBorder is the width of the border that a table's border attribute gives
-// n, the table or a cell in it, or "".
-func tableBorder(n *dom.Node) string {
+// tableBorder is the border that a table's border and bordercolor attributes
+// give n, the table or a cell in it. The width is "" if they give none.
+func tableBorder(n *dom.Node) (width, style, col string) {
 	if n.Tag == "tr" {
-		return ""
+		return
 	}
 	for cur := n; cur != nil; cur = cur.Parent {
 		if cur.Tag != "table" {
 			continue
 		}
 		if !cur.HasAttr("border") {
-			return ""
+			return
 		}
 		w, err := strconv.Atoi(strings.TrimSpace(cur.Get("border")))
 		if err != nil {
 			w = 1
 		}
 		if w <= 0 {
-			return ""
+			return
 		}
+		style, col = "outset", "currentcolor"
 		if n != cur {
-			w = 1
+			w, style = 1, "inset"
 		}
-		return strconv.Itoa(w) + "px"
+		if c := strings.TrimSpace(cur.Get("bordercolor")); c != "" {
+			style, col = "solid", c
+		}
+		return strconv.Itoa(w) + "px", style, col
 	}
-	return ""
+	return
 }
 
 // Anonymous is the style of a box that no element has, in one styled parent.

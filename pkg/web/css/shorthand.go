@@ -16,6 +16,7 @@ var varShorthands = func() map[string][]string {
 		"inset-block":    {"top", "bottom"},
 		"inset-inline":   {"left", "right"},
 		"border-color":   {"border-top-color", "border-right-color", "border-bottom-color", "border-left-color"},
+		"border-style":   borderStyles[:],
 		"flex":           {"flex-grow", "flex-shrink", "flex-basis"},
 		"flex-flow":      {"flex-direction", "flex-wrap"},
 		"font":           wideShorthands["font"],

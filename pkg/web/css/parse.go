@@ -854,28 +854,11 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit("border-bottom-right-radius", val, imp, order, out)
 	case "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
 		"border-inline-start-style", "border-inline-end-style", "border-block-start-style", "border-block-end-style":
-		low := strings.ToLower(strings.TrimSpace(val))
-		if low == "none" || low == "hidden" {
-			switch prop {
-			case "border-style":
-				for _, s := range [4]string{"border-top-width", "border-right-width", "border-bottom-width", "border-left-width"} {
-					emit(s, "0", imp, order, out)
-				}
-			case "border-top-style", "border-block-start-style":
-				emit("border-top-width", "0", imp, order, out)
-			case "border-right-style", "border-inline-end-style":
-				emit("border-right-width", "0", imp, order, out)
-			case "border-bottom-style", "border-block-end-style":
-				emit("border-bottom-width", "0", imp, order, out)
-			case "border-left-style", "border-inline-start-style":
-				emit("border-left-width", "0", imp, order, out)
-			}
-		}
+		expandBorderStyle(prop, val, imp, order, out)
 	}
 }
 
-func parseBorderShorthand(val string) (width, col string) {
-	style := ""
+func parseBorderShorthand(val string) (width, col, style string) {
 	for _, tok := range tokenize(val) {
 		low := strings.ToLower(tok)
 		switch {
@@ -898,32 +881,33 @@ func parseBorderShorthand(val string) (width, col string) {
 	if style == "" {
 		style = "none"
 	}
-	if style == "none" || style == "hidden" {
-		width = "0"
-	}
 	if width == "" {
 		width = "medium"
 	}
 	if col == "" {
 		col = "currentcolor"
 	}
-	return width, col
+	return width, col, style
 }
 
 func expandBorder(val string, imp bool, order *int, out *[]Decl) {
-	width, col := parseBorderShorthand(val)
+	width, col, style := parseBorderShorthand(val)
 	for _, name := range []string{"border-top-width", "border-right-width", "border-bottom-width", "border-left-width"} {
 		emit(name, width, imp, order, out)
 	}
 	for _, name := range []string{"border-top-color", "border-right-color", "border-bottom-color", "border-left-color"} {
 		emit(name, col, imp, order, out)
 	}
+	for _, name := range borderStyles {
+		emit(name, style, imp, order, out)
+	}
 }
 
 func expandSideBorder(side, val string, imp bool, order *int, out *[]Decl) {
-	width, col := parseBorderShorthand(val)
+	width, col, style := parseBorderShorthand(val)
 	emit(side+"-width", width, imp, order, out)
 	emit(side+"-color", col, imp, order, out)
+	emit(side+"-style", style, imp, order, out)
 }
 
 // expandFont expands the CSS Fonts 4 `font` shorthand:
@@ -1016,14 +1000,6 @@ func isFontSizeToken(tok string) bool {
 	return false
 }
 
-func isBorderStyle(s string) bool {
-	switch s {
-	case "none", "hidden", "solid", "dashed", "dotted", "double", "groove", "ridge", "inset", "outset":
-		return true
-	}
-	return false
-}
-
 func isBorderWidth(s string) bool {
 	switch s {
 	case "thin", "medium", "thick":
@@ -1076,12 +1052,12 @@ func varSides(val string) []string {
 func sideOf(id propID, val string) string {
 	side := 0
 	switch id {
-	case propMarginTop, propPaddingTop, propTop, propBorderTopWidth:
-	case propMarginRight, propPaddingRight, propRight, propBorderRightWidth:
+	case propMarginTop, propPaddingTop, propTop, propBorderTopWidth, propBorderTopStyle:
+	case propMarginRight, propPaddingRight, propRight, propBorderRightWidth, propBorderRightStyle:
 		side = 1
-	case propMarginBottom, propPaddingBottom, propBottom, propBorderBottomWidth:
+	case propMarginBottom, propPaddingBottom, propBottom, propBorderBottomWidth, propBorderBottomStyle:
 		side = 2
-	case propMarginLeft, propPaddingLeft, propLeft, propBorderLeftWidth:
+	case propMarginLeft, propPaddingLeft, propLeft, propBorderLeftWidth, propBorderLeftStyle:
 		side = 3
 	default:
 		return val

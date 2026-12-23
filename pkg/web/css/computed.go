@@ -344,10 +344,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		case "border-" + name + "-width":
 			return cssPx(st.BorderWidth[i])
 		case "border-" + name + "-style":
-			if st.BorderWidth[i] > 0 {
-				return "solid"
-			}
-			return "none"
+			return st.BorderStyles[i].String()
 		case "border-" + name + "-color":
 			return cssColor(st.BorderColors[i])
 		}

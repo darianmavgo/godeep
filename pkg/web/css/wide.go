@@ -64,7 +64,7 @@ var wideShorthands = func() map[string][]string {
 	m["text-decoration"] = decorationProps
 	border := []string{}
 	for _, side := range []string{"top", "right", "bottom", "left"} {
-		both := []string{"border-" + side + "-width", "border-" + side + "-color"}
+		both := []string{"border-" + side + "-width", "border-" + side + "-color", "border-" + side + "-style"}
 		m["border-"+side] = both
 		border = append(border, both...)
 	}
@@ -202,6 +202,8 @@ func inheritProp(st, from *Style, id propID) {
 		st.Padding[id-propPaddingTop] = from.Padding[id-propPaddingTop]
 	case propBorderTopWidth, propBorderRightWidth, propBorderBottomWidth, propBorderLeftWidth:
 		st.BorderWidth[id-propBorderTopWidth] = from.BorderWidth[id-propBorderTopWidth]
+	case propBorderTopStyle, propBorderRightStyle, propBorderBottomStyle, propBorderLeftStyle:
+		st.BorderStyles[id-propBorderTopStyle] = from.BorderStyles[id-propBorderTopStyle]
 	case propBorderColor:
 		st.BorderColor, st.BorderColors = from.BorderColor, from.BorderColors
 	case propBorderTopColor, propBorderRightColor, propBorderBottomColor, propBorderLeftColor:

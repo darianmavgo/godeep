@@ -500,7 +500,8 @@ func (p painter) border(b *layout.Box, rad skia.Radii) {
 		c := b.Style.BorderColor
 		cols = [4]color.NRGBA{c, c, c, c}
 	}
-	if plainField(b, cols) {
+	plain := plainField(b, cols)
+	if plain {
 		bt, br, bb, bl = 1, 1, 1, 1
 	}
 	if p.opacity < 1 {
@@ -508,25 +509,19 @@ func (p painter) border(b *layout.Box, rad skia.Radii) {
 			cols[i] = p.applyOpacity(cols[i])
 		}
 	}
-	if rad.Max() > 0.5 {
-		x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
-		w0 := math.Round((b.X+b.W)*p.s) - x0
-		h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
-		skia.StrokeBorder(p.dst, x0, y0, w0, h0, rad.Scale(p.s), [4]float64{bt * p.s, br * p.s, bb * p.s, bl * p.s}, cols)
-		return
+	x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
+	w0 := math.Round((b.X+b.W)*p.s) - x0
+	h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
+	line := skia.Border{Color: cols}
+	for i, w := range [4]float64{bt, br, bb, bl} {
+		if w > 0 {
+			line.Width[i] = max(1, math.Floor(w*p.s+0.01))
+			if style := b.Style.BorderStyles[i]; style != css.LineNone && !plain {
+				line.Style[i] = style.String()
+			}
+		}
 	}
-	if bt > 0 && cols[0].A > 0 {
-		p.rect(b.X, b.Y, b.W, bt, cols[0])
-	}
-	if bb > 0 && cols[2].A > 0 {
-		p.rect(b.X, b.Y+b.H-bb, b.W, bb, cols[2])
-	}
-	if bl > 0 && cols[3].A > 0 {
-		p.rect(b.X, b.Y+bt, bl, b.H-bt-bb, cols[3])
-	}
-	if br > 0 && cols[1].A > 0 {
-		p.rect(b.X+b.W-br, b.Y+bt, br, b.H-bt-bb, cols[1])
-	}
+	line.Draw(p.dst, x0, y0, w0, h0, rad.Scale(p.s))
 }
 
 // videoPoster stands for a video with controls: without them the page draws

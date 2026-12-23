@@ -138,3 +138,23 @@ func TestPlaceholderStyle(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 }
+
+func TestBorderStyleAndWidth(t *testing.T) {
+	for decl, want := range map[string]struct {
+		width [4]float64
+		style string
+	}{
+		"border-width:1px":                                       {[4]float64{}, "none"},
+		"border-style:solid":                                     {[4]float64{3, 3, 3, 3}, "solid"},
+		"border:dashed red":                                      {[4]float64{3, 3, 3, 3}, "dashed"},
+		"border:1px solid;border-style:none dotted":              {[4]float64{0, 1, 0, 1}, "none dotted"},
+		"border:1px solid;border-top:0":                          {[4]float64{0, 1, 1, 1}, "none solid solid"},
+		"border-top-width:2px;border-top-style:var(--no,double)": {[4]float64{2, 0, 0, 0}, "double none none"},
+		"border-block-end:4px ridge":                             {[4]float64{0, 0, 4, 0}, "none none ridge"},
+	} {
+		st := sheetStyle(t, `#x{`+decl+`}`, `<p id=x>`)
+		if got := st.Computed("border-style", nil); st.BorderWidth != want.width || got != want.style {
+			t.Errorf("%s: %v %s", decl, st.BorderWidth, got)
+		}
+	}
+}
