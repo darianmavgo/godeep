@@ -2923,7 +2923,7 @@ func (e *engine) intrinsicCellContentW(cell *dom.Node, cbW float64) float64 {
 }
 
 func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {
-	if n.Tag != "img" && n.Tag != "canvas" && n.Tag != "video" && !(n.Tag == "svg" && e.replaced[n] != nil) {
+	if n.Tag != "img" && n.Tag != "canvas" && n.Tag != "video" && n.Tag != "svg" {
 		return nil, false
 	}
 	return e.replaced[n], true
@@ -2968,6 +2968,29 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 		if !bok {
 			ah, bok = 150, true
 		}
+	}
+	if n.Tag == "svg" && img == nil { // it draws nothing, but takes its room
+		if vb := strings.Fields(strings.ReplaceAll(n.Get("viewBox"), ",", " ")); len(vb) == 4 {
+			iw, _ = strconv.ParseFloat(vb[2], 64)
+			ih, _ = strconv.ParseFloat(vb[3], 64)
+		}
+		switch {
+		case aok && bok:
+			return aw, ah
+		case iw <= 0 || ih <= 0:
+			if !aok {
+				aw = 300
+			}
+			if !bok {
+				ah = 150
+			}
+			return aw, ah
+		case aok:
+			return aw, ih * aw / iw
+		case bok:
+			return iw * ah / ih, ah
+		}
+		return iw, ih
 	}
 	switch {
 	case aok && bok:
@@ -3127,7 +3150,11 @@ func (e *engine) partition(n *dom.Node) []segment {
 	}
 	var segs []segment
 	var inl []*dom.Node
+	space := func(c *dom.Node) bool { return c.Type == dom.TypeText && strings.TrimSpace(c.Text) == "" }
 	flush := func() {
+		for hasBlock && len(inl) > 0 && space(inl[len(inl)-1]) {
+			inl = inl[:len(inl)-1]
+		}
 		if len(inl) == 0 {
 			return
 		}
@@ -3153,8 +3180,8 @@ func (e *engine) partition(n *dom.Node) []segment {
 				addChildren(c)
 				continue
 			}
-			if hasBlock && c.Type == dom.TypeText && strings.TrimSpace(c.Text) == "" {
-				continue
+			if hasBlock && len(inl) == 0 && space(c) {
+				continue // next to a block it shows nothing
 			}
 			inl = append(inl, c)
 		}
@@ -3298,7 +3325,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		return
 	}
 	framedPicture := false // it's laid out as a box
-	if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" || (n.Tag == "svg" && e.replaced[n] != nil) {
+	if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" || n.Tag == "svg" {
 		if st.Display == "block" {
 			return
 		}

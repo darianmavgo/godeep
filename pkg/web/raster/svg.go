@@ -461,9 +461,21 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			sy = float64(ih) / vbH
 		} else {
 			scale := math.Min(float64(iw)/vbW, float64(ih)/vbH)
+			if strings.Contains(preserveAR, "slice") {
+				scale = math.Max(float64(iw)/vbW, float64(ih)/vbH)
+			}
 			sx, sy = scale, scale
-			offX = (float64(iw) - vbW*scale) * 0.5
-			offY = (float64(ih) - vbH*scale) * 0.5
+			part := func(low, high string) float64 {
+				switch {
+				case strings.Contains(preserveAR, low):
+					return 0
+				case strings.Contains(preserveAR, high):
+					return 1
+				}
+				return 0.5
+			}
+			offX = (float64(iw) - vbW*scale) * part("xmin", "xmax")
+			offY = (float64(ih) - vbH*scale) * part("ymin", "ymax")
 		}
 	}
 	tx := func(x float64) float64 { return offX + (x-vbX)*sx }
@@ -542,12 +554,12 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		case "circle":
 			cx := stx(parseSVGLen(sh.attrs["cx"]))
 			cy := sty(parseSVGLen(sh.attrs["cy"]))
-			r := parseSVGLen(sh.attrs["r"]) * effAvg
+			r := parseSVGLen(sh.attrs["r"])
 			if hasFill {
-				fillEllipse(img, cx, cy, r, r, fillCol)
+				fillEllipse(img, cx, cy, r*effSX, r*effSY, fillCol)
 			}
 			if hasStroke && r > 0 {
-				strokeEllipse(img, cx, cy, r, r, sw, strokeCol)
+				strokeEllipse(img, cx, cy, r*effSX, r*effSY, sw, strokeCol)
 			}
 		case "ellipse":
 			cx := stx(parseSVGLen(sh.attrs["cx"]))
@@ -945,6 +957,7 @@ type SVG struct {
 type denseSVG struct {
 	*image.NRGBA
 	zoom float64
+	size image.Point // if it was drawn for another shape
 }
 
 // NewSVG is DecodeSVGWithOptions with its result kept as an SVG.
@@ -963,12 +976,10 @@ func NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (*SVG, error)
 // Sized reports whether the picture says how big it is; one that doesn't
 // has only a shape.
 func (s *SVG) Sized() bool {
-	low := strings.ToLower(string(s.markup[:min(len(s.markup), 4096)]))
-	i := strings.Index(low, "<svg")
-	if i < 0 {
+	tag := s.tag()
+	if tag == "" {
 		return true
 	}
-	tag, _, _ := strings.Cut(low[i:], ">")
 	for _, name := range []string{"width", "height"} {
 		for _, f := range strings.Fields(strings.ReplaceAll(tag, " =", "=")) {
 			if v, ok := strings.CutPrefix(f, name+"="); ok && !strings.Contains(v, "%") {
@@ -979,9 +990,34 @@ func (s *SVG) Sized() bool {
 	return !strings.Contains(tag, "viewbox")
 }
 
+// tag is the start tag of the svg element, in lower case.
+func (s *SVG) tag() string {
+	low := strings.ToLower(string(s.markup[:min(len(s.markup), 4096)]))
+	i := strings.Index(low, "<svg")
+	if i < 0 {
+		return ""
+	}
+	tag, _, _ := strings.Cut(low[i:], ">")
+	return tag
+}
+
+func (s *SVG) hasViewBox() bool { return strings.Contains(s.tag(), "viewbox") }
+
 // at is the picture to draw into size device pixels.
 func (s *SVG) at(size image.Point) image.Image {
 	own := s.Bounds().Size()
+	if d := s.dense.Load(); d != nil && d.size == size {
+		return d.NRGBA
+	}
+	// In a box of another shape it isn't stretched, but placed as its
+	// preserveAspectRatio says.
+	if dx, dy := float64(size.X)-float64(size.Y)*float64(own.X)/float64(own.Y), float64(size.Y)-float64(size.X)*float64(own.Y)/float64(own.X); math.Abs(dx) > 1.5 && math.Abs(dy) > 1.5 && size.X <= 4096 && size.Y <= 4096 && s.hasViewBox() {
+		img, _, err := decodeSVG(s.markup, s.color, float64(size.X), float64(size.Y), 1)
+		if d, ok := img.(*image.NRGBA); err == nil && ok {
+			s.dense.Store(&denseSVG{NRGBA: d, size: size})
+			return d
+		}
+	}
 	k := math.Min(float64(size.X)/float64(own.X), float64(size.Y)/float64(own.Y))
 	if k > 0.8 && k < 1.2 || size.X > 4096 || size.Y > 4096 { // the same size, but for rounding
 		return s.NRGBA
@@ -991,7 +1027,7 @@ func (s *SVG) at(size image.Point) image.Image {
 	}
 	img, _, err := decodeSVG(s.markup, s.color, s.w, s.h, k)
 	if d, ok := img.(*image.NRGBA); err == nil && ok {
-		s.dense.Store(&denseSVG{d, k})
+		s.dense.Store(&denseSVG{NRGBA: d, zoom: k})
 		return d
 	}
 	return s.NRGBA
