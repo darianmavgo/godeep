@@ -187,6 +187,8 @@ type Page struct {
 	boxesOf             *layout.Box
 	imageSlots          chan struct{} // bounds the downloads loadScriptImage starts
 	tickScrollY         float64
+	menu                *openMenu // the drop-down that is open
+	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
 	svgCache            map[*dom.Node]svgState

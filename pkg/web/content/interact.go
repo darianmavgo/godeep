@@ -195,6 +195,9 @@ func (p *Page) HitTest(docX, docY float64) *dom.Node {
 	if box == nil {
 		return nil
 	}
+	if _, in := p.menuAt(docX, docY); in {
+		return p.menu.sel
+	}
 	return box.HitTest(docX, docY)
 }
 
@@ -203,6 +206,9 @@ func (p *Page) HitTest(docX, docY float64) *dom.Node {
 func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 	n := p.HitTest(docX, docY)
 	cursor = "default"
+	if _, in := p.menuAt(docX, docY); in {
+		return "", cursor
+	}
 	for cur := n; cur != nil; cur = cur.Parent {
 		if cur.Type != dom.TypeElement {
 			continue
@@ -239,6 +245,9 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 	box := p.LayoutBox(p.viewportW, currentFocus)
 	if box == nil {
 		return res
+	}
+	if p.MenuOpen() {
+		return p.clickMenu(docX, docY)
 	}
 	target := box.HitTest(docX, docY)
 	if target == nil {
@@ -288,6 +297,25 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 				res.Changed = true
 			} else {
 				res.Focus = cur
+			}
+			return res
+		}
+		if sel := cur; cur.Tag == "select" || cur.Tag == "option" {
+			for sel != nil && sel.Tag != "select" {
+				sel = sel.Parent
+			}
+			if sel == nil || sel.HasAttr("disabled") || downPrevented {
+				return res
+			}
+			if sel != currentFocus {
+				p.dispatchFocus(currentFocus, sel)
+			}
+			res.Focus = sel
+			res.Changed = true
+			if layout.IsMenu(sel) {
+				p.openMenu(sel)
+			} else if cur.Tag == "option" && !layout.Disabled(cur) {
+				p.choose(sel, cur, &res)
 			}
 			return res
 		}
@@ -401,7 +429,12 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	if p == nil || p.Doc == nil {
 		return res
 	}
+	if ev.Key == "Escape" && p.CloseMenu() {
+		res.Handled, res.Changed, res.Focus = true, true, focused
+		return res
+	}
 	if ev.Key == "Tab" {
+		p.CloseMenu()
 		next := p.nextFocusable(focused, ev.Shift)
 		if next != focused {
 			p.dispatchFocus(focused, next)
@@ -446,6 +479,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 
+	if focused.Tag == "select" {
+		p.keySelect(focused, ev, &res)
+	}
 	if isEditableNode(focused) {
 		val := nodeValue(focused)
 		inputType, data := "", (*string)(nil)
@@ -693,7 +729,13 @@ func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, deta
 // when the element under it changes, then pointermove and mousemove, all
 // trusted. It reports whether the page's DOM changed.
 func (p *Page) MouseMove(docX, docY float64) bool {
-	if p == nil || p.Doc == nil || p.Runtime == nil || p.JSDOM == nil {
+	if p == nil || p.Doc == nil {
+		return false
+	}
+	if changed, in := p.hoverMenu(docX, docY); in {
+		return changed
+	}
+	if p.Runtime == nil || p.JSDOM == nil {
 		return false
 	}
 	if p.pointer.known && p.pointer.x == docX && p.pointer.y == docY {

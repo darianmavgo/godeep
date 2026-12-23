@@ -1206,6 +1206,13 @@ func (w *Tab) handleWebEvents(gtx layout.Context, size image.Point, scale, viewC
 			switch e.Kind {
 			case pointer.Scroll:
 				deltaCSS := float64(e.Scroll.Y) / scale
+				if ws.page != nil && ws.page.MenuOpen() {
+					took := ws.page.ScrollMenu(float64(e.Position.X)/scale, float64(e.Position.Y)/scale+ws.scrollY, deltaCSS)
+					ws.dirtyLayout, ws.dirtyPaint = true, true
+					if took {
+						continue
+					}
+				}
 				if math.Abs(deltaCSS) < 24 {
 					// Fine trackpad gesture: direct 1:1 tracking with zero lag.
 					w.scrollWebBy(deltaCSS)
@@ -1458,6 +1465,13 @@ func (w *Tab) paintHoverPill(gtx layout.Context, size image.Point) {
 	st.Pop()
 }
 
+// selectKeys are the keys that a drop-down takes.
+var selectKeys = map[key.Name]string{
+	key.NameDownArrow: "ArrowDown", key.NameUpArrow: "ArrowUp", key.NameLeftArrow: "ArrowLeft", key.NameRightArrow: "ArrowRight",
+	key.NamePageDown: "PageDown", key.NamePageUp: "PageUp", key.NameHome: "Home", key.NameEnd: "End",
+	key.NameReturn: "Enter", key.NameEnter: "Enter",
+}
+
 func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	ws := &w.web
 	if ws.page == nil {
@@ -1493,6 +1507,16 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 			w.webKeyInput(content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)})
 		}
 		return
+	}
+	if ws.page.TakesArrows(ws.focused) && e.Modifiers&^key.ModShift == 0 {
+		if k := selectKeys[e.Name]; k != "" {
+			w.webKeyInput(content.KeyInputEvent{Key: k})
+			return
+		}
+		if txt := printableKeyText(e); txt != "" {
+			w.webKeyInput(content.KeyInputEvent{Text: txt})
+			return
+		}
 	}
 	switch e.Name {
 	case key.NameDownArrow:

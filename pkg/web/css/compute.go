@@ -89,6 +89,7 @@ type Style struct {
 	MinHeight, MaxHeight Length
 	AspectRatio          float64   // width / height when > 0
 	ObjectFit            string    // fill, cover, contain
+	Appearance           string    // none: a form field is drawn by the page
 	Overflow             string    // visible, hidden (also for auto and scroll)
 	ScrollY              bool      // overflow-y is auto or scroll
 	TextOverflow         string    // clip, ellipsis
@@ -171,7 +172,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.GridArea == b.GridArea && a.GridColumn == b.GridColumn &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
 		a.GridRow == b.GridRow && a.GridRowStart == b.GridRowStart && a.GridRowEnd == b.GridRowEnd &&
-		a.AspectRatio == b.AspectRatio &&
+		a.AspectRatio == b.AspectRatio && a.Appearance == b.Appearance &&
 		a.Transform == b.Transform && a.Visibility == b.Visibility &&
 		a.Content == b.Content && a.HasContent == b.HasContent &&
 		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After)
@@ -1014,6 +1015,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				st.HasContent = true
 			}
 		}
+	}
+	if has(propAppearance) {
+		st.Appearance = strings.ToLower(strings.TrimSpace(strVal(propAppearance)))
 	}
 	if has(propObjectFit) {
 		w := wins[propObjectFit]

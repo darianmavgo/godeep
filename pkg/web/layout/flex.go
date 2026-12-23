@@ -295,6 +295,9 @@ func (e *engine) stretch(b *Box, by float64) {
 	defer e.placeAgain(b)
 	st := b.Style
 	if by <= 0 || st == nil || b.Anon || !strings.HasSuffix(st.Display, "flex") {
+		if n := b.Node; by > 0 && st != nil && !b.Anon && n != nil && !strings.HasSuffix(st.Display, "grid") && (n.Tag == "button" || n.Tag == "input" || IsMenu(n)) {
+			shiftBoxContents(b, 0, by/2) // it stays in the middle
+		}
 		return
 	}
 	var items []*Box

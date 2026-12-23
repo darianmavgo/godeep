@@ -159,6 +159,9 @@ func baseline(b *Box, st *css.Style) (float64, bool) {
 		if n.Tag == "input" { // a check box stands on the line
 			return b.H, true
 		}
+		if n.Tag == "select" && !IsMenu(n) { // a list
+			return b.H - 3, true
+		}
 		if n.Tag == "textarea" || n.Tag != "button" && st.Display == "inline-block" && st.Overflow == "hidden" {
 			return 0, false
 		}

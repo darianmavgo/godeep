@@ -178,7 +178,7 @@ func (e *engine) place(c *absChild, x, y, w, h float64) {
 		return css.Length{Unit: css.UnitPx, Value: max(0, v)}
 	}
 	_, repl := e.replacedElem(n)
-	if t := strings.ToLower(n.Get("type")); n.Tag == "input" && (t == "checkbox" || t == "radio") {
+	if isField(n) || n.Tag == "button" {
 		repl = true // it has a size of its own
 	}
 	if st.Width.Unit == css.UnitAuto && !repl {

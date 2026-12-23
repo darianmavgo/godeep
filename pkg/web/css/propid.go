@@ -102,6 +102,7 @@ const (
 	propLineClamp
 	propOverflowWrap
 	propWordBreak
+	propAppearance
 	propCount // must remain <= 128 for [2]uint64 bitmask
 )
 
@@ -162,6 +163,9 @@ var propByName = map[string]propID{
 	"overflow":                   propOverflow,
 	"aspect-ratio":               propAspectRatio,
 	"object-fit":                 propObjectFit,
+	"appearance":                 propAppearance,
+	"-webkit-appearance":         propAppearance,
+	"-moz-appearance":            propAppearance,
 	"content":                    propContent,
 	"text-align":                 propTextAlign,
 	"text-decoration":            propTextDecoration,
@@ -369,6 +373,8 @@ func preparseDecl(prop, val string) *declParsed {
 		}
 	case propAspectRatio:
 		dp.numVal, dp.numOK = parseAspectRatio(val)
+	case propAppearance:
+		dp.strVal = strings.ToLower(strings.TrimSpace(val))
 	case propObjectFit:
 		switch f := strings.ToLower(strings.TrimSpace(val)); f {
 		case "cover", "contain", "fill":

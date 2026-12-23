@@ -171,6 +171,7 @@ type engine struct {
 	inside       *dom.Node   // the positioned inline element whose content is being collected
 	clamp        *int // lines left in the nearest box with -webkit-line-clamp
 	stands       map[*dom.Node]upright // what standing has worked out
+	fill         *dom.Node // the form field that is about to be made as wide as what holds it
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
 }
 
@@ -283,6 +284,8 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden") {
 		return nil
 	}
+	fill := e.fill == n
+	e.fill = nil
 	font := st.FontSize
 	pad := resolveSides(st.Padding, font, cbW)
 	bw := st.BorderWidth
@@ -347,15 +350,10 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		if contentW < 0 {
 			contentW = 0
 		}
-		if n.Tag == "input" {
-			if t := strings.ToLower(strings.TrimSpace(n.Get("type"))); t == "checkbox" || t == "radio" {
-				contentW = 14
-				widthSet = true
-			}
-		}
-		if !widthSet && (n.Tag == "input" || n.Tag == "textarea") && st.Display == "inline-block" && st.FlexGrow == 0 && contentW > 220 {
-			contentW = 220
-		} else if n.Tag == "button" && st.Display == "inline-block" {
+		if w, _, ok := e.fieldSize(n, st); ok && !fill {
+			contentW = w
+			widthSet = true
+		} else if !fill && (n.Tag == "button" || n.Tag == "select") {
 			intr := e.intrinsicBorderBoxWidth(n, cbW) - pad[1] - pad[3] - bw[1] - bw[3]
 			if intr > 0 && intr < contentW {
 				contentW = intr
@@ -514,6 +512,8 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	}()
 
 	switch {
+	case IsMenu(n):
+		contentH = e.layoutMenu(b, n, st, contentX, contentY, contentW, specH, heightSet)
 	case (n.Tag == "input" || n.Tag == "textarea") && len(n.Children) == 0:
 		contentH = e.layoutInput(b, n, st, contentX, contentY, contentW, specH, heightSet)
 	case st.Display == "table" || st.Display == "inline-table":
@@ -635,6 +635,17 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	// There is no scrolling inside boxes yet, so one that should scroll shows
 	// all of its content, and so do those around it.
 	b.scrolls = st.ScrollY || holdsScroller(b)
+	if !heightSet && n.Tag == "select" && !IsMenu(n) {
+		size := 4
+		if !n.HasAttr("multiple") || n.HasAttr("size") {
+			size = attrInt(n, "size", 4)
+		}
+		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+		contentH = float64(size) * (face.Ascent + face.Descent + 2)
+		b.Focused = n == e.focused
+	} else if _, h, ok := e.fieldSize(n, st); ok && !heightSet {
+		contentH = h
+	}
 	if heightSet && (specH > contentH || !b.scrolls && !growsWithContent(st)) {
 		contentH = specH
 	}
@@ -910,11 +921,9 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	if n == e.focused {
 		b.Focused = true
 	}
-	if n.Tag == "input" && (inType == "checkbox" || inType == "radio") {
-		if b.ContentW > 16 && st.Width.Unit == css.UnitAuto {
-			b.ContentW = 14
-		}
-		return 14
+	_, ownH, _ := e.fieldSize(n, st)
+	if n.Tag == "input" && (inType == "checkbox" || inType == "radio" || inType == "range") {
+		return ownH
 	}
 	strutH, strutA, _ := e.strut(st)
 	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
@@ -925,11 +934,7 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	isBtn := n.Tag == "input" && (inType == "submit" || inType == "button" || inType == "reset")
 	if display == "" {
 		if isBtn {
-			if inType == "reset" {
-				display = "Reset"
-			} else {
-				display = "Submit"
-			}
+			display = buttonLabel(n)
 		} else {
 			display = n.Get("placeholder")
 			isPlaceholder = true
@@ -991,10 +996,7 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		b.CaretY = lineY
 		b.CaretH = strutH
 	}
-	if n.Tag == "textarea" {
-		return strutH * 3
-	}
-	return strutH
+	return ownH
 }
 
 func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool, absNodes *[]*dom.Node) float64 {
@@ -1189,6 +1191,7 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			itemCBH = sumH
 		}
 
+		e.fill = p.node
 		child := e.layoutBlock(p.node, colX[p.colStart], contentY, availW, itemCBH)
 		p.box = child
 		if child != nil {
@@ -1551,6 +1554,7 @@ func (e *engine) layoutGridAreas(b *Box, st *css.Style, items []*dom.Node, conte
 					w += colGap
 				}
 			}
+			e.fill = pi.node
 			child := e.layoutBlock(pi.node, colX[pi.rect.c0], 0, w, -1)
 			if child == nil {
 				continue
@@ -1621,6 +1625,7 @@ func (e *engine) layoutGridAreas(b *Box, st *css.Style, items []*dom.Node, conte
 		}
 	}
 	for _, it := range unplaced {
+		e.fill = it
 		child := e.layoutBlock(it, contentX, cy, contentW, -1)
 		if child != nil {
 			b.Children = append(b.Children, child)
@@ -2012,18 +2017,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		}
 		return clamp(iw + chrome)
 	}
-	if (n.Tag == "input" || n.Tag == "textarea") && len(n.Children) == 0 {
-		if n.Tag == "input" {
-			if t := strings.ToLower(strings.TrimSpace(n.Get("type"))); t == "checkbox" || t == "radio" {
-				return clamp(16)
-			}
-		}
-		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
-		txt := n.Get("value")
-		if txt == "" {
-			txt = n.Get("placeholder")
-		}
-		w := math.Max(180, face.Measure(txt)+8)
+	if w, _, ok := e.fieldSize(n, st); ok {
 		return clamp(w + chrome)
 	}
 	if st.Display == "flex" || st.Display == "inline-flex" {
@@ -2333,6 +2327,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				itemCBH := -1.0
 				if heightSet {
 					itemCBH = specH
+				}
+				if align == "stretch" && !mlAuto && !mrAuto {
+					e.fill = it
 				}
 				child = e.layoutBlock(it, contentX, cy, itemCBW, itemCBH)
 			} else {

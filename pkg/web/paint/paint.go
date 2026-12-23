@@ -363,19 +363,8 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 	if unclip != nil {
 		unclip()
 	}
-	if inView && b.Node != nil && b.Node.Tag == "input" {
-		if t := strings.ToLower(b.Node.Get("type")); t == "checkbox" || t == "radio" {
-			if b.Node.HasAttr("checked") {
-				rad := ownRad
-				if t == "radio" {
-					rad = skia.Round(math.Min(b.W, b.H) / 2)
-				}
-				p.roundedRect(b.X+1, b.Y+1, math.Max(0, b.W-2), math.Max(0, b.H-2), rad, color.NRGBA{R: 37, G: 99, B: 235, A: 255})
-				// Crisp white inner indicator.
-				inset := math.Max(3, math.Min(b.W, b.H)*0.28)
-				p.roundedRect(b.X+inset, b.Y+inset, math.Max(2, b.W-2*inset), math.Max(2, b.H-2*inset), rad.Scale(0.5), color.NRGBA{R: 255, G: 255, B: 255, A: 255})
-			}
-		}
+	if inView && visible {
+		p.control(b)
 	}
 	if inView && b.Focused {
 		ringCol := color.NRGBA{R: 76, G: 139, B: 245, A: 220}
@@ -447,6 +436,9 @@ func (p painter) border(b *layout.Box, rad skia.Radii) {
 	if cols[0].A == 0 && cols[1].A == 0 && cols[2].A == 0 && cols[3].A == 0 && b.Style.BorderColor.A > 0 {
 		c := b.Style.BorderColor
 		cols = [4]color.NRGBA{c, c, c, c}
+	}
+	if plainField(b, cols) {
+		bt, br, bb, bl = 1, 1, 1, 1
 	}
 	if p.opacity < 1 {
 		for i := range cols {

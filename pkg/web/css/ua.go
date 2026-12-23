@@ -21,10 +21,21 @@ input[type="hidden"] { display: none !important; }
 span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub, sup, u, ins, s, strike, del, label { display: inline; }
 img, canvas, button, input, select, textarea { display: inline-block; }
 input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: #000000; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }
-button { box-sizing: border-box; padding: 1px 6px; border: 2px solid #767676; background-color: #efefef; text-align: center; }
+button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px solid #767676; background-color: #efefef; text-align: center; }
 input { padding: 1px 2px; border: 2px solid #767676; background-color: #ffffff; }
-input[type="checkbox"], input[type="radio"] { padding: 0; border: 0; background-color: transparent; }
-textarea { padding: 2px; border: 1px solid #767676; background-color: #ffffff; font-family: monospace; white-space: pre-wrap; }
+input[type="checkbox"], input[type="radio"], input[type="range"] { padding: 0; border: 0; background-color: transparent; }
+input[type="checkbox"] { margin: 3px 3px 3px 4px; }
+input[type="radio"] { margin: 3px 3px 0 5px; }
+input[type="range"] { margin: 2px; }
+input, button, select { appearance: auto; }
+select { box-sizing: border-box; border: 1px solid #767676; background-color: #ffffff; white-space: nowrap; }
+select[size], select[multiple] { overflow-x: hidden; overflow-y: scroll; }
+select[size] option, select[multiple] option, select[size] optgroup, select[multiple] optgroup { display: block; padding: 0 2px 1px; min-height: 1.2em; }
+select[size="1"]:not([multiple]) option, select[size="1"]:not([multiple]) optgroup { display: none; }
+option:checked { background-color: #cecece; }
+button:disabled, input:disabled, textarea:disabled, select:disabled, option:disabled { color: rgba(16, 16, 16, 0.3); }
+button:disabled, input:disabled, textarea:disabled, select:disabled { border-color: rgba(118, 118, 118, 0.3); }
+textarea { overflow-x: hidden; overflow-y: auto; padding: 2px; border: 1px solid #767676; background-color: #ffffff; font-family: monospace; white-space: pre-wrap; }
 h1 { font-size: 2em; font-weight: 700; margin: 0.67em 0; }
 h2 { font-size: 1.5em; font-weight: 700; margin: 0.83em 0; }
 h3 { font-size: 1.17em; font-weight: 700; margin: 1em 0; }

@@ -95,6 +95,8 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return "auto"
 	case "overflow", "overflow-x", "overflow-y":
 		return or(st.Overflow, "visible")
+	case "appearance", "-webkit-appearance":
+		return or(st.Appearance, "none")
 	case "object-fit":
 		return or(st.ObjectFit, "fill")
 	case "transform":

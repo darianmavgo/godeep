@@ -125,6 +125,8 @@ func inheritProp(st, from *Style, id propID) {
 		st.ScrollY = from.ScrollY
 	case propAspectRatio:
 		st.AspectRatio = from.AspectRatio
+	case propAppearance:
+		st.Appearance = from.Appearance
 	case propObjectFit:
 		st.ObjectFit = from.ObjectFit
 	case propWidth:
