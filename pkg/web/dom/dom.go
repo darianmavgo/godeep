@@ -357,3 +357,11 @@ func (n *Node) Walk(fn func(*Node)) {
 		c.Walk(fn)
 	}
 }
+
+// Up is what n is in: its parent, or for a shadow root its host.
+func (n *Node) Up() *Node {
+	if n.Parent == nil {
+		return n.ShadowHost
+	}
+	return n.Parent
+}

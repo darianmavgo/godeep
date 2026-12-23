@@ -55,7 +55,7 @@ func (a *atom) width() float64 {
 
 // wraps reports whether lines may break around n, as its parent says.
 func (e *engine) wraps(n *dom.Node) bool {
-	st := e.style(n.Parent)
+	st := e.style(parent(n))
 	return st == nil || st.WhiteSpace != "nowrap" && st.WhiteSpace != "pre"
 }
 
@@ -822,8 +822,8 @@ func (e *engine) acrossElements(atoms []atom) {
 // wrapBetween reports whether lines can break between the elements a and b,
 // as the innermost element around both says.
 func (e *engine) wrapBetween(a, b *dom.Node) bool {
-	for ; b != nil && b.Type == dom.TypeElement; b = b.Parent {
-		for p := a; p != nil; p = p.Parent {
+	for ; b != nil && b.Type == dom.TypeElement; b = parent(b) {
+		for p := a; p != nil; p = parent(p) {
 			if p == b {
 				ws := e.style(b).WhiteSpace
 				return ws != "nowrap" && ws != "pre"

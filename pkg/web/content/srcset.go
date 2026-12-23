@@ -176,6 +176,7 @@ func (p *Page) choosePicture(n *dom.Node) string {
 		n.Density = 0
 		return src
 	}
+	css.SetViewport(p.viewportW, p.viewportH) // vw is of this page, not of the one styled last
 	media := func(q string) bool { return css.EvalMediaFor(q, p.viewportW, p.viewportH, p.DarkMode()) }
 	from := func(set, sizes string) candidate {
 		all := parseSrcset(set)

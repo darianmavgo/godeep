@@ -1749,7 +1749,7 @@ func (w *Tab) showHover(docX, docY float64) {
 }
 
 func interactiveAncestor(n *dom.Node) *dom.Node {
-	for cur := n; cur != nil; cur = cur.Parent {
+	for cur := n; cur != nil; cur = cur.Up() {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
@@ -2382,7 +2382,7 @@ func resolveWebHref(page *content.Page, href string) string {
 }
 
 func ancestorTag(n *dom.Node, tag string) *dom.Node {
-	for cur := n; cur != nil; cur = cur.Parent {
+	for cur := n; cur != nil; cur = cur.Up() {
 		if cur.Type == dom.TypeElement && cur.Tag == tag {
 			return cur
 		}

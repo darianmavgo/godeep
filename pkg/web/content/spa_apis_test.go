@@ -497,7 +497,7 @@ func TestSPAClosestMatchesClassListToggleDataset(t *testing.T) {
 			if (btn.closest(".card.featured") !== card) throw new Error("closest ancestor failed");
 			if (btn.closest("article") !== null) throw new Error("closest miss should return null");
 			let selErr = "";
-			try { btn.matches("[invalid"); } catch (e) { selErr = e.name; }
+			try { btn.matches("[in="); } catch (e) { selErr = e.name; }
 			if (selErr !== "SyntaxError") throw new Error("invalid selector should throw SyntaxError, got " + selErr);
 
 			// 2. classList.toggle(cls, force) including truthy/falsy coercion
