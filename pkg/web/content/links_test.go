@@ -24,6 +24,10 @@ function add(name, rel, href, as) {
 }
 add("sheet", "stylesheet", "data:text/css,p{margin-left:30px}");
 add("preload", "preload", "data:text/css,p{margin-left:90px}", "style");
+const late = document.createElement("link");
+late.onload = () => { log.push("late " + late.rel); late.rel = "stylesheet"; late.href = late.getAttribute("href"); };
+document.head.appendChild(late);
+late.rel = "preload"; late.as = "style"; late.href = "data:text/css,p{padding-left:5px}";
 add("broken", "stylesheet", "data:nothing");
 log.push("script");
 </script>`, Options{Fetcher: fetch.New(), ViewportWidth: 400, ViewportHeight: 300})
@@ -32,11 +36,11 @@ log.push("script");
 	}
 	defer p.Close()
 	p.LayoutBox(400, nil)
-	got, err := p.EvalConsole(`(r => log[0] + ";" + log.slice(1).sort().join() + ";" + [r.left - 8, r.width, r.height])(document.getElementById("p").getBoundingClientRect())`)
+	got, err := p.EvalConsole(`(r => log[0] + ";" + log.slice(1).sort().join() + ";" + [r.left - 8, r.width, r.height, log.length])(document.getElementById("p").getBoundingClientRect())`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `script;broken failed,page,preload false,print,sheet true;30,50,70`; got != want && got != `"`+want+`"` {
+	if want := `script;broken failed,late preload,late stylesheet,page,preload false,print,sheet true;30,55,70,8`; got != want && got != `"`+want+`"` {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }

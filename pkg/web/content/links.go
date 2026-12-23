@@ -15,7 +15,7 @@ import (
 type linkFetch struct {
 	href, dest, accept string
 	timeout            time.Duration
-	cors               bool
+	cors, sheet        bool
 }
 
 // fetchOf reports what the link n downloads, if anything.
@@ -26,7 +26,7 @@ func fetchOf(n *dom.Node) (linkFetch, bool) {
 	}
 	switch rel := n.Get("rel"); {
 	case hasWord(rel, "stylesheet"):
-		l.dest = "style"
+		l.dest, l.sheet = "style", true
 	case hasWord(rel, "preload"):
 		if isNonScreenMedia(strings.TrimSpace(n.Get("media"))) {
 			return l, false
@@ -83,10 +83,10 @@ func (p *Page) loadLink(n *dom.Node) {
 				p.AddNetwork(entry)
 			}
 			now, ok := fetchOf(n)
-			if !ok || now.href != l.href {
+			if !ok || now != l {
 				return // it names something else by now
 			}
-			if err == nil && hasWord(n.Get("rel"), "stylesheet") && isConnected(n) {
+			if err == nil && l.sheet && isConnected(n) {
 				txt := string(b)
 				if u, uerr := url.Parse(meta.URL); uerr == nil && u.Scheme != "" {
 					if p.cssReferrers == nil {

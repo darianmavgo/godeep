@@ -1558,7 +1558,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "style":
 					p.setSheet(n, styleText(n))
 				case "link":
-					p.loadLink(n)
+					if isConnected(n) {
+						p.loadLink(n)
+					}
 				case "img":
 					p.loadScriptImage(n, toIntAny(a[1]))
 				case "iframe":

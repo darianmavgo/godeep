@@ -790,10 +790,12 @@
       const old = observers.size ? this.getAttribute(n) : null;
       const cb = this.attributeChangedCallback;
       const prev = cb ? this.getAttribute(n) : null;
+      const low = n.toLowerCase();
+      const relink = this[LN] === "link" && (low === "href" || low === "rel") && this.getAttribute(n) !== String(v);
       D("setAttr", this[ID], n, String(v));
       if (observers.size) record("attributes", this, { attributeName: n.toLowerCase(), oldValue: old });
       if (cb) { const obs = this.constructor.observedAttributes; if (obs && obs.includes(n.toLowerCase())) _int.__guard(cb, this, [n.toLowerCase(), prev, String(v)]); }
-      if (this[LN] === "img" && n.toLowerCase() === "src" && String(v) !== "") __host("resource", this[ID]);
+      if (relink || this[LN] === "img" && low === "src" && String(v) !== "") __host("resource", this[ID]);
     }
     setAttributeNS(ns, n, v) { this.setAttribute(String(n).replace(/^.*:/, ""), v); }
     removeAttribute(n) {
