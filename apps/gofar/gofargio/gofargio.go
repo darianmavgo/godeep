@@ -73,6 +73,8 @@ type Options struct {
 	BindWebRTC func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	// Sound plays the sound of <video> and <audio>; nil leaves them silent.
 	Sound content.SoundFunc
+	// SoundDelay is how long after Sound takes a sample it is heard.
+	SoundDelay time.Duration
 	// VideoDecoder decodes H.264 in hardware; nil leaves pages with AV1.
 	VideoDecoder content.VideoDecoderFunc
 	// OnCustomize, when set, opens godeep's appearance settings.

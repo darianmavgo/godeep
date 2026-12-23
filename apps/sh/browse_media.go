@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"godeep/drivers/apple/macaudio"
 	"godeep/pkg/mp4"
 	"godeep/pkg/web/content"
 	"godeep/pkg/yuv"
@@ -51,4 +52,9 @@ func (d *pageDecoder) DecodeAt(ctx context.Context, b []byte, at time.Duration) 
 	}
 	d.first = false
 	return d.pictureDecoder.DecodeAt(ctx, b, at)
+}
+
+// pageMedia is what a page needs to play video and sound.
+func pageMedia(env Env) content.Options {
+	return content.Options{Sound: pageSound(env), SoundDelay: macaudio.Delay, VideoDecoder: pageVideoDecoder(env)}
 }

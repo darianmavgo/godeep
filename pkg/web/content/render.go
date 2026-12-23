@@ -73,6 +73,7 @@ type Options struct {
 	Media               MediaProvider                                                     // optional real camera/mic provider
 	BindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
 	Sound               SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
+	SoundDelay          time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
 	VideoDecoder        VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	NoJS                bool                                                              // disable JavaScript execution
 	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
@@ -156,6 +157,7 @@ type Page struct {
 	popups                                map[int]*PopupHandle
 	rtc                                   *webrtc.Manager
 	sound                                 SoundFunc
+	soundDelay                            time.Duration
 	videoDecoder                          VideoDecoderFunc
 	mediaEls                              *mediaHost
 	webFonts                              []webFontSrc // the @font-face rules, by their number in fonts
@@ -502,6 +504,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		bindWebRTC:          opt.BindWebRTC,
 		onUpdate:            opt.OnUpdate,
 		sound:               opt.Sound,
+		soundDelay:          opt.SoundDelay,
 		videoDecoder:        opt.VideoDecoder,
 		media:               opt.Media,
 		origin:              origin,

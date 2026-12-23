@@ -99,6 +99,12 @@ type mediaPicture struct {
 	pl    *mediaPlayer
 }
 
+// playedSound is one call of the SoundFunc.
+type playedSound struct {
+	stop context.CancelFunc
+	done chan error
+}
+
 type mediaFrame struct {
 	at  time.Duration
 	img *image.NRGBA
@@ -111,6 +117,8 @@ type mediaPlayer struct {
 	cancel context.CancelFunc
 	sound  SoundFunc
 	open   VideoDecoderFunc
+	delay  time.Duration // from when sound is asked for until it is heard
+	ctx    context.Context
 
 	mu       sync.Mutex
 	wake     *sync.Cond // something the decoder waits for changed
@@ -141,7 +149,9 @@ type mediaPlayer struct {
 	told                   time.Time     // of the last timeupdate
 	toldLength             time.Duration // of the last durationchange
 	pic                    *mediaPicture
-	soundStop              context.CancelFunc
+	playing                *playedSound // nil: no sound is on
+	soundAt                time.Time    // when to try again after the sound failed
+	soundErr               string       // the failure last told
 }
 
 // ForSize returns the frame for drawing it at size pixels, and has the next
@@ -154,6 +164,7 @@ func (m *mediaPicture) ForSize(size image.Point) image.Image {
 }
 
 func (m *mediaPicture) Bounds() image.Rectangle { return image.Rectangle{Max: m.size} }
+
 // Frame is the frame itself, which can be smaller than the video.
 func (m *mediaPicture) Frame() image.Image { return m.frame }
 
@@ -241,7 +252,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		return value.FromNumber(float64(id)), nil
 	case "open":
 		h.last++
-		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, duration: -1, toldLength: -1,
+		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, delay: p.soundDelay, duration: -1, toldLength: -1,
 			rate: num(4), volume: num(2), paused: true}
 		if on(3) {
 			pl.volume = 0
@@ -249,7 +260,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		pl.wake = sync.NewCond(&pl.mu)
 		h.players[id], h.sources[h.last] = pl, pl
 		ctx, cancel := context.WithCancel(p.ctxOrBG())
-		pl.cancel = cancel
+		pl.ctx, pl.cancel = ctx, cancel
 		context.AfterFunc(ctx, pl.close)
 		p.spawn(func(context.Context) { pl.decode(ctx) })
 		return value.FromNumber(float64(h.last)), nil
@@ -572,6 +583,13 @@ func (b *mediaBuffer) append(data []byte) error {
 				return err
 			}
 			b.init = init
+			b.pl.mu.Lock()
+			if b.pl.duration < 0 { // the page did not say
+				if b.pl.duration = f.Duration; f.Duration <= 0 {
+					b.pl.duration = forever
+				}
+			}
+			b.pl.mu.Unlock()
 			for _, t := range f.Tracks {
 				if (t.Kind == "soun") == b.audio {
 					b.pl.mu.Lock()
@@ -762,11 +780,23 @@ func (pl *mediaPlayer) now() time.Duration {
 	if !pl.running {
 		return pl.base
 	}
-	t := pl.base + time.Duration(float64(time.Since(pl.since))*pl.rate)
+	return pl.at(time.Now())
+}
+
+// at is where the clock is, or will be, at a moment. It stands still until
+// pl.since, when that is yet to come.
+func (pl *mediaPlayer) at(moment time.Time) time.Duration {
+	t := pl.base + time.Duration(float64(max(0, moment.Sub(pl.since)))*pl.rate)
 	if pl.duration >= 0 {
 		t = min(t, pl.duration)
 	}
 	return t
+}
+
+// audible reports whether there is sound to play. A muted element doesn't
+// use the speakers.
+func (pl *mediaPlayer) audible() bool {
+	return pl.sound != nil && pl.volume > 0 && pl.stream(true) != nil
 }
 
 func (pl *mediaPlayer) run(on bool) {
@@ -774,6 +804,11 @@ func (pl *mediaPlayer) run(on bool) {
 	defer pl.mu.Unlock()
 	if pl.running != on {
 		pl.base, pl.since, pl.running = pl.now(), time.Now(), on
+		if on && pl.audible() {
+			// The sound asked for now is heard after the delay: the pictures
+			// wait for it, so both begin at the same place.
+			pl.since = pl.since.Add(pl.delay)
+		}
 		pl.wake.Broadcast()
 	}
 }
@@ -953,9 +988,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		fire("canplaythrough")
 	}
 
-	pl.mu.Lock()
-	running := pl.running
-	pl.mu.Unlock()
+	running := pl.isRunning()
 	switch {
 	case atEnd && !pl.paused && !pl.ended && !pl.seeking:
 		pl.run(false)
@@ -969,7 +1002,6 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		fire("timeupdate", "pause", "ended")
 	case !pl.paused && !running && ready >= 3 && !pl.seeking && !pl.ended && (video == nil || pl.pic != nil):
 		pl.run(true)
-		p.startSound(pl)
 		fire("playing")
 	case running && ready < 3 && !atEnd:
 		pl.run(false)
@@ -979,10 +1011,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		pl.told = time.Now()
 		fire("timeupdate")
 	}
-	if pl.paused && pl.soundStop != nil {
-		pl.soundStop()
-		pl.soundStop = nil
-	}
+	p.stepSound(pl)
 	return !pl.paused || pl.seeking || pl.pic == nil && video != nil
 }
 
@@ -1117,28 +1146,47 @@ func (b *mediaBuffer) keyBefore(t time.Duration) int {
 	return -1
 }
 
-// startSound plays the element's sound while the clock runs.
-func (p *Page) startSound(pl *mediaPlayer) {
-	if pl.sound == nil || pl.soundStop != nil {
-		return
-	}
+func (pl *mediaPlayer) isRunning() bool {
 	pl.mu.Lock()
-	b := pl.stream(true)
+	defer pl.mu.Unlock()
+	return pl.running
+}
+
+// stepSound has the element's sound on while the clock runs, off when it is
+// paused or muted, and tries again when it failed.
+func (p *Page) stepSound(pl *mediaPlayer) {
+	pl.mu.Lock()
+	on, running := pl.audible() && !pl.paused, pl.running
 	pl.mu.Unlock()
-	if b == nil {
+	if s := pl.playing; s != nil {
+		select {
+		case err := <-s.done:
+			s.stop()
+			pl.playing, pl.soundAt = nil, time.Now().Add(time.Second)
+			if err != nil && err.Error() != pl.soundErr {
+				pl.soundErr = err.Error()
+				p.AddConsole("error", "sound: "+pl.soundErr)
+			}
+		default:
+			if !on {
+				s.stop()
+				pl.playing = nil
+			}
+		}
+	}
+	if !on || !running || pl.playing != nil || time.Now().Before(pl.soundAt) {
 		return
 	}
-	ctx, cancel := context.WithCancel(p.ctxOrBG())
-	pl.soundStop = cancel
+	ctx, cancel := context.WithCancel(pl.ctx) // ends with the player
+	s := &playedSound{stop: cancel, done: make(chan error, 1)}
+	pl.playing = s
 	p.spawn(func(context.Context) {
-		stop := context.AfterFunc(ctx, cancel)
-		defer stop()
-		s := &soundStream{pl: pl}
-		_ = pl.sound(ctx, func() (float64, float64, bool) {
+		stream := &soundStream{pl: pl}
+		s.done <- pl.sound(ctx, func() (float64, float64, bool) {
 			if ctx.Err() != nil {
 				return 0, 0, false
 			}
-			return s.next()
+			return stream.next()
 		})
 	})
 }
@@ -1178,14 +1226,15 @@ var silence = make([]float32, soundRate/100)
 func (s *soundStream) fill() {
 	pl := s.pl
 	pl.mu.Lock()
-	b, now, rate := pl.stream(true), pl.now(), pl.rate
+	b, rate := pl.stream(true), pl.rate
+	now := pl.at(time.Now().Add(pl.delay)) // when this is heard
 	s.volume = pl.volume
 	if pl.closed || !pl.running || b == nil || rate <= 0 {
 		pl.mu.Unlock()
 		s.left, s.right, s.step = silence, silence, 1
 		return
 	}
-	if d := s.at - now; d < -gapAllowed || d > 3*gapAllowed {
+	if d := s.at - now; d < -gapAllowed || d > gapAllowed {
 		s.at = now
 	}
 	i := b.after(s.at - 5*time.Millisecond)
