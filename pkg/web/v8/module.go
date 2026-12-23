@@ -107,7 +107,7 @@ func (iso *Isolate) runModule(ctx Ctx, m *module) (V, error) {
 }
 
 func (iso *Isolate) parseModule(src, url string) (*module, error) {
-	prog, err := ast.ParseModule(src)
+	prog, err := ast.ParseModuleWith(src, ast.Options{ExperimentalRegexp: iso.experimentalRegexp})
 	if err != nil {
 		return nil, iso.syntaxError(err)
 	}

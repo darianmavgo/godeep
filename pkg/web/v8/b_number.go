@@ -4,7 +4,6 @@ import (
 	"math"
 	"math/big"
 	"math/bits"
-	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
@@ -631,7 +630,7 @@ func (iso *Isolate) installMath() {
 		}
 		return num(math.Sqrt(sum) * big), nil
 	})
-	iso.method(m, "random", 0, func(Ctx, V, []V) (V, error) { return value.FromNumber(rand.Float64()), nil })
+	iso.method(m, "random", 0, func(Ctx, V, []V) (V, error) { return value.FromNumber(iso.mathRandom()), nil })
 	iso.method(m, "sumPrecise", 1, func(ctx Ctx, _ V, a []V) (V, error) {
 		sum := new(big.Float).SetPrec(2200)
 		inf, nan, any := 0, false, false

@@ -50,12 +50,15 @@ type inst struct {
 // Program is a compiled regular expression. It must not be used by two
 // goroutines at a time.
 type Program struct {
-	Flags Flags
-	NCap  int // capture groups, with group 0
-	Names []Name
-	code  []inst
-	nreg  int
-	uni   bool
+	Flags            Flags
+	NCap             int // capture groups, with group 0
+	Names            []Name
+	code             []inst
+	nreg             int
+	uni              bool
+	deep             bool  // a huge count of a body that can match nothing
+	late             error // a size limit that V8 reports when the pattern is first run
+	Source, FlagText string
 	// What a match must start with.
 	first    *Set
 	prefix   string // literal prefix, if ASCII
@@ -72,8 +75,11 @@ type compiler struct {
 const maxCode = 1 << 20
 
 // Check reports a syntax error in a regular expression.
-func Check(pattern, flags string) error {
-	f, ok := ParseFlags(flags)
+func Check(pattern, flags string) error { return CheckWith(pattern, flags, false) }
+
+// CheckWith is Check; experimental accepts V8's l flag.
+func CheckWith(pattern, flags string, experimental bool) error {
+	f, ok := ParseFlagsWith(flags, experimental)
 	if !ok {
 		return &Error{"Invalid regular expression flags"}
 	}
@@ -87,7 +93,14 @@ func Compile(pattern string, f Flags) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
+	late := v8Size(n, ps.plain)
 	p, err := build(n, ps, f)
+	if err == nil && late != nil {
+		p.late = late
+		if p.ascii != nil {
+			p.ascii.late = late
+		}
+	}
 	if err == nil && !ps.uni {
 		if a, pruned := asciiOnly(n); pruned {
 			p.ascii, err = build(a, ps, f)
@@ -440,6 +453,9 @@ func (c *compiler) repeat(n *node, back bool, follow *Set) {
 		return
 	}
 	w := minWidth(body)
+	if w == 0 && n.min > 1<<21 && body.kind != nEmpty {
+		c.p.deep = true
+	}
 	reset := func() {
 		if n.c1 > n.c0 {
 			c.emit(inst{op: opReset, x: 2 * n.c0, y: 2 * n.c1})
@@ -529,6 +545,76 @@ func (in *Input) Slice(a, b int) string {
 		return in.s[a:b]
 	}
 	return value.DecodeUTF16(in.u[a:b])
+}
+
+// v8Size refuses patterns that V8's regexp compiler cannot hold. V8 counts
+// each atom of the compiled program, unrolls repetitions of two or three,
+// and runs out of compiler stack on long chains of groups and choices.
+func v8Size(n *node, plain int) error {
+	size, depth := 0, plain*10
+	root := n
+	var walk func(n *node)
+	walk = func(n *node) {
+		switch n.kind {
+		case nEmpty, nAssert:
+		case nChar, nSet:
+			size++
+		case nBackref:
+			size++
+			depth += 8
+		case nCat:
+			for _, s := range n.sub {
+				walk(s)
+			}
+		case nAlt:
+			for _, s := range n.sub {
+				if n == root && s.kind == nGroup {
+					d := depth
+					walk(s)
+					depth = d + (depth-d)/3
+					continue
+				}
+				walk(s)
+			}
+			// A lone disjunction is not a chain of compiler frames.
+			if n != root {
+				depth += 10 * (len(n.sub) - 1)
+			}
+		case nGroup:
+			depth += 30
+			walk(n.sub[0])
+		case nLook:
+			walk(n.sub[0])
+		case nRepeat:
+			s0 := size
+			walk(n.sub[0])
+			body := size - s0
+			switch {
+			case n.min >= 2 && n.min <= 3 && n.max == n.min && body > 100:
+				size = s0 + body*n.min
+			case n.min == 0 && n.max == 1, n.min == 1 && n.max < 0:
+				depth += 20
+			case n.min == 0 && n.max < 0:
+				depth += 10
+			}
+		}
+	}
+	walk(n)
+	if depth > 104200 {
+		return &Error{"Stack overflow"}
+	}
+	if size > 32767 {
+		return &Error{"Regular expression too large"}
+	}
+	return nil
+}
+
+// SetSource remembers the pattern and flags for errors raised at run time.
+func (p *Program) SetSource(pattern, flags string) {
+	p.Source, p.FlagText = pattern, flags
+	if p.ascii != nil {
+		p.ascii.Source, p.ascii.FlagText = pattern, flags
+	}
 }
 
 // Next returns the index after i, by code point if uni is set.

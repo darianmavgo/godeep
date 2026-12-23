@@ -394,6 +394,134 @@ func (iso *Isolate) installIterators() {
 			return ignition.IterNext(ctx, iso, this, next)
 		}, func(ctx Ctx) error { return ignition.IterClose(ctx, iso, this) }
 	})
+	iso.installChunking = func() {
+		chunkSize := func(ctx Ctx, this V, v V) (float64, error) {
+			n, err := ignition.ToNumber(ctx, iso, v)
+			if err != nil {
+				return 0, iso.closeWith(ctx, this, err)
+			}
+			if n != n || n == 0 || math.IsInf(n, 0) || n != math.Trunc(n) || n < 0 || n > 1<<32-1 {
+				return 0, iso.closeWith(ctx, this, iso.throw("RangeError", "%s is not a valid chunk size", ignition.Describe2(v)))
+			}
+			return n, nil
+		}
+		iso.method(ip, "chunks", 1, func(ctx Ctx, this V, a []V) (V, error) {
+			if err := object("chunks", this); err != nil {
+				return V{}, err
+			}
+			next, err := ignition.GetV(ctx, iso, this, "next")
+			if err != nil {
+				return V{}, err
+			}
+			size, err := chunkSize(ctx, this, arg(a, 0))
+			if err != nil {
+				return V{}, err
+			}
+			done := false
+			return iso.newHelper(func(ctx Ctx) (V, bool, error) {
+				if done {
+					return V{}, false, nil
+				}
+				var chunk []V
+				for float64(len(chunk)) < size {
+					if err := iso.poll(ctx, len(chunk)); err != nil {
+						return V{}, false, err
+					}
+					v, ok, err := ignition.IterNext(ctx, iso, this, next)
+					if err != nil {
+						return V{}, false, err
+					}
+					if !ok {
+						done = true
+						break
+					}
+					chunk = append(chunk, v)
+				}
+				if len(chunk) == 0 {
+					return V{}, false, nil
+				}
+				return iso.array(chunk), true, nil
+			}, func(ctx Ctx) error {
+				if done {
+					return nil
+				}
+				return ignition.IterClose(ctx, iso, this)
+			}), nil
+		})
+		iso.method(ip, "windows", 1, func(ctx Ctx, this V, a []V) (V, error) {
+			if err := object("windows", this); err != nil {
+				return V{}, err
+			}
+			next, err := ignition.GetV(ctx, iso, this, "next")
+			if err != nil {
+				return V{}, err
+			}
+			size, err := chunkSize(ctx, this, arg(a, 0))
+			if err != nil {
+				return V{}, err
+			}
+			partial := false
+			if u := arg(a, 1); u.Kind != kindUndef {
+				if u.Kind != value.KindString {
+					return closing(ctx, this, iso.typeError("undersized must be a string"))
+				}
+				switch u.Str {
+				case "only-full":
+				case "allow-partial":
+					partial = true
+				default:
+					return closing(ctx, this, iso.typeError("%s is not a valid undersized value", ignition.Describe2(u)))
+				}
+			}
+			var buf []V
+			start := 0
+			filled := false
+			done := false
+			snapshot := func() V {
+				out := make([]V, len(buf))
+				for i := range buf {
+					out[i] = buf[(start+i)%len(buf)]
+				}
+				return iso.array(out)
+			}
+			return iso.newHelper(func(ctx Ctx) (V, bool, error) {
+				if done {
+					return V{}, false, nil
+				}
+				for {
+					if err := iso.poll(ctx, len(buf)); err != nil {
+						return V{}, false, err
+					}
+					v, ok, err := ignition.IterNext(ctx, iso, this, next)
+					if err != nil {
+						return V{}, false, err
+					}
+					if !ok {
+						done = true
+						if partial && !filled && len(buf) > 0 {
+							return snapshot(), true, nil
+						}
+						return V{}, false, nil
+					}
+					if filled {
+						buf[start] = v
+						start = (start + 1) % len(buf)
+						return snapshot(), true, nil
+					}
+					buf = append(buf, v)
+					if float64(len(buf)) == size {
+						filled = true
+						return snapshot(), true, nil
+					}
+				}
+			}, func(ctx Ctx) error {
+				if done {
+					return nil
+				}
+				return ignition.IterClose(ctx, iso, this)
+			}), nil
+		})
+	}
 	lazy("flatMap", func(this, next, fn V) (func(Ctx) (V, bool, error), func(Ctx) error) {
 		i := -1
 		var in, inNext V
@@ -474,7 +602,7 @@ func (iso *Isolate) installIterators() {
 		var items []item
 		for _, v := range a {
 			if !v.IsObject() {
-				return V{}, iso.typeError("%s is not an object", ignition.Describe(v))
+				return V{}, iso.typeError("Iterator.concat called on non-object")
 			}
 			m, err := ignition.GetMethod(ctx, iso, v, value.SymIterator.Key)
 			if err != nil {
@@ -506,8 +634,11 @@ func (iso *Isolate) installIterators() {
 					}
 				}
 				v, ok, err := ignition.IterNext(ctx, iso, it, next)
-				if ok || err != nil {
-					return v, ok, err
+				if err != nil {
+					return V{}, false, iso.closeWith(ctx, it, err)
+				}
+				if ok {
+					return v, ok, nil
 				}
 				it = V{}
 			}

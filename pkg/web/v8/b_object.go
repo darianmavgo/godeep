@@ -729,7 +729,10 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 		if n := len(parts); n > 0 {
 			body, parts = parts[n-1], parts[:n-1]
 		}
-		prog, err := ast.ParseFunction(strings.Join(parts, ","), body, async, gen)
+		if err := iso.codegenAllowed(); err != nil {
+			return V{}, err
+		}
+		prog, err := ast.ParseFunctionWith(strings.Join(parts, ","), body, async, gen, ast.Options{ExperimentalRegexp: iso.experimentalRegexp})
 		if err != nil {
 			return V{}, iso.syntaxError(err)
 		}
@@ -815,6 +818,9 @@ func (iso *Isolate) installFunction() {
 	for _, k := range []string{"arguments", "caller"} {
 		p.Define(k, V{Kind: value.KindAccessor, Ref: &value.Accessor{
 			Get: iso.fn("get "+k, 0, func(_ Ctx, this V, _ []V) (V, error) {
+				if this.Kind == value.KindFunction && this.Fn().Bytecode == nil && this.Fn().Native != nil && !this.Fn().Strict {
+					return value.Null(), nil
+				}
 				if this.Kind == value.KindFunction && this.Fn().Bytecode != nil && !this.Fn().Strict && !this.Fn().IsArrow && !this.Fn().IsMethod && !this.Fn().IsAsync && !this.Fn().IsGenerator {
 					c := activation(this.Fn())
 					if c == nil {
@@ -834,6 +840,9 @@ func (iso *Isolate) installFunction() {
 				return t.ThrowTypeError.Fn().Native(nil, V{}, nil)
 			}),
 			Set: iso.fn("set "+k, 1, func(_ Ctx, this V, _ []V) (V, error) {
+				if this.Kind == value.KindFunction && this.Fn().Bytecode == nil && this.Fn().Native != nil && !this.Fn().Strict {
+					return V{}, nil
+				}
 				if this.Kind == value.KindFunction && this.Fn().Bytecode != nil && !this.Fn().Strict && !this.Fn().IsArrow && !this.Fn().IsMethod && !this.Fn().IsAsync && !this.Fn().IsGenerator {
 					return V{}, nil
 				}

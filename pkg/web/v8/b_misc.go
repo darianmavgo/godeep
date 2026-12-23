@@ -2,6 +2,7 @@ package v8
 
 import (
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"godeep/pkg/web/v8/ast"
@@ -17,7 +18,7 @@ func (iso *Isolate) selfHosted(o *value.Object, name string, n int, src string) 
 		if f.Kind != kindUndef {
 			return f
 		}
-		prog, err := ast.ParseWith("("+src+")", ast.Options{Eval: true, Function: true, Strict: true})
+		prog, err := ast.ParseWith("("+src+")", ast.Options{Eval: true, Function: true, Strict: true, ExperimentalRegexp: iso.experimentalRegexp})
 		if err != nil {
 			panic("v8: " + name + ": " + err.Error())
 		}
@@ -214,35 +215,117 @@ func (iso *Isolate) installMisc() {
 		}
 		return value.DecodeUTF16(value.EncodeUTF16(string(b))), nil
 	})
-	iso.method(g, "queueMicrotask", 1, func(_ Ctx, _ V, a []V) (V, error) {
+	g.Define("queueMicrotask", iso.fn("queueMicrotask", 1, func(_ Ctx, _ V, a []V) (V, error) {
 		fn := arg(a, 0)
 		if err := iso.callable(fn); err != nil {
 			return V{}, err
 		}
-		iso.EnqueueMicrotask(func(ctx Ctx) { _, _ = iso.Call(ctx, fn, V{}, nil) })
-		return V{}, nil
-	})
-	con := iso.newObj(iso.objProto)
-	for _, name := range []string{"debug", "error", "info", "log", "warn"} {
-		iso.method(con, name, 0, func(ctx Ctx, _ V, a []V) (V, error) {
-			parts := make([]string, len(a))
-			for i, v := range a {
-				if v.Kind == value.KindSymbol {
-					parts[i] = v.Sym().String()
-					continue
-				}
-				s, err := ignition.ToStr(ctx, iso, v)
-				if err != nil {
-					return V{}, err
-				}
-				parts[i] = s
+		iso.EnqueueMicrotask(func(ctx Ctx) {
+			if _, err := iso.Call(ctx, fn, V{}, nil); err != nil {
+				iso.reportError(ctx, err)
 			}
-			iso.Console = append(iso.Console, strings.Join(parts, " "))
+		})
+		return V{}, nil
+	}), value.DefaultFlags)
+	con := iso.newObj(iso.objProto)
+	consoleText := func(ctx Ctx, a []V) (string, error) {
+		parts := make([]string, len(a))
+		for i, v := range a {
+			if v.Kind == value.KindSymbol {
+				parts[i] = v.Sym().String()
+				continue
+			}
+			s, err := ignition.ToStr(ctx, iso, v)
+			if err != nil {
+				return "", err
+			}
+			parts[i] = s
+		}
+		return strings.Join(parts, " "), nil
+	}
+	consoleMethod := func(name string, f nativeFn) {
+		con.Define(name, iso.fn(name, 0, f), value.DefaultFlags)
+	}
+	for _, name := range []string{"debug", "error", "info", "log", "warn", "trace", "dir"} {
+		consoleMethod(name, func(ctx Ctx, _ V, a []V) (V, error) {
+			s, err := consoleText(ctx, a)
+			if err != nil {
+				return V{}, err
+			}
+			iso.Console = append(iso.Console, s)
 			return V{}, nil
 		})
 	}
+	consoleMethod("assert", func(ctx Ctx, _ V, a []V) (V, error) {
+		if arg(a, 0).Truthy() {
+			return V{}, nil
+		}
+		if len(a) > 1 {
+			if _, err := consoleText(ctx, a[1:]); err != nil {
+				return V{}, err
+			}
+		}
+		return V{}, iso.throw("Error", "console.assert failed")
+	})
+	label := func(ctx Ctx, a []V) (string, error) {
+		if len(a) == 0 {
+			return "default", nil
+		}
+		return ignition.ToStr(ctx, iso, a[0])
+	}
+	timers := map[string]time.Time{}
+	consoleMethod("time", func(ctx Ctx, _ V, a []V) (V, error) {
+		k, err := label(ctx, a)
+		if err != nil {
+			return V{}, err
+		}
+		if _, ok := timers[k]; !ok {
+			timers[k] = time.Now()
+		}
+		return V{}, nil
+	})
+	consoleMethod("timeEnd", func(ctx Ctx, _ V, a []V) (V, error) {
+		k, err := label(ctx, a)
+		if err != nil {
+			return V{}, err
+		}
+		delete(timers, k)
+		return V{}, nil
+	})
+	consoleMethod("timeLog", func(ctx Ctx, _ V, a []V) (V, error) {
+		if _, err := label(ctx, a); err != nil {
+			return V{}, err
+		}
+		if len(a) > 1 {
+			if _, err := consoleText(ctx, a[1:]); err != nil {
+				return V{}, err
+			}
+		}
+		return V{}, nil
+	})
+	consoleMethod("timeStamp", func(ctx Ctx, _ V, a []V) (V, error) {
+		_, err := label(ctx, a)
+		return V{}, err
+	})
 	g.Define("console", value.FromObject(con), value.HiddenFlags)
 	iso.installDisposable()
+}
+
+// reportError hands an exception that escaped a microtask to onerror.
+func (iso *Isolate) reportError(ctx Ctx, err error) {
+	exc, ok := ignition.ToException(ctx, iso, err)
+	if !ok {
+		return
+	}
+	h, herr := ignition.GetV(ctx, iso, iso.global.Self(), "onerror")
+	if herr != nil || !h.IsCallable() {
+		return
+	}
+	msg, merr := ignition.ToStr(ctx, iso, exc)
+	if merr != nil {
+		msg = "Uncaught"
+	}
+	_, _ = iso.Call(ctx, h, iso.global.Self(), []V{str("Uncaught " + msg), str(""), intv(0), intv(0), exc})
 }
 
 type disposable struct {

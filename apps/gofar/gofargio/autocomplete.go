@@ -36,6 +36,7 @@ type autocompleteState struct {
 	query    string
 	items    []urlSuggestion
 	selected int // -1 when nothing is highlighted via keyboard
+	hovered  int // last row under the pointer, -1 when none
 	clicks   [maxAutocompleteItems]widget.Clickable
 	anchorX  int
 	anchorW  int
@@ -43,12 +44,14 @@ type autocompleteState struct {
 
 func (a *autocompleteState) init() {
 	a.selected = -1
+	a.hovered = -1
 }
 
 func (a *autocompleteState) dismiss() {
 	a.open = false
 	a.items = nil
 	a.selected = -1
+	a.hovered = -1
 }
 
 // filterSuggestions returns up to limit deduplicated suggestions from bookmarks
@@ -179,6 +182,7 @@ func (w *Tab) handleAutocompleteClicks(gtx layout.Context) {
 		return
 	}
 	anyHovered := false
+	hover := -1
 	for i := 0; i < len(w.ac.items) && i < len(w.ac.clicks); i++ {
 		if w.ac.clicks[i].Clicked(gtx) {
 			dest := w.ac.items[i].URL
@@ -189,7 +193,17 @@ func (w *Tab) handleAutocompleteClicks(gtx layout.Context) {
 		}
 		if w.ac.clicks[i].Hovered() || w.ac.clicks[i].Pressed() {
 			anyHovered = true
+			hover = i
 		}
+	}
+	// Moving onto a suggestion makes it the active row, as in Chrome.
+	if hover != w.ac.hovered {
+		if hover >= 0 {
+			w.ac.selected = hover
+		} else if w.ac.selected == w.ac.hovered {
+			w.ac.selected = -1
+		}
+		w.ac.hovered = hover
 	}
 	if !gtx.Focused(&w.bar) && !anyHovered {
 		w.ac.dismiss()
@@ -242,11 +256,8 @@ func (w *Tab) autocompleteOverlay(gtx layout.Context) {
 		c := &w.ac.clicks[i]
 		selected := i == w.ac.selected
 		c.Layout(rgtx, func(gtx layout.Context) layout.Dimensions {
-			switch {
-			case selected:
+			if selected || c.Hovered() || c.Pressed() {
 				w.rounded(gtx, rowSz, w.pal.chosen)
-			case c.Hovered():
-				w.rounded(gtx, rowSz, withAlpha(w.pal.ink, 0x16))
 			}
 			pointer.CursorPointer.Add(gtx.Ops)
 			layout.Inset{Left: 8, Right: 8, Top: 3, Bottom: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

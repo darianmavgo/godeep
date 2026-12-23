@@ -5,13 +5,81 @@ import (
 	"encoding/hex"
 	"math"
 	"math/big"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
+	"weak"
 
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 )
+
+// bufCharge is a backing store counted against the mock allocator limit.
+type bufCharge struct {
+	b weak.Pointer[value.JSArrayBuffer]
+	n int
+}
+
+// SetArrayBufferLimit makes ArrayBuffer backing stores share a byte budget,
+// as V8's --mock-arraybuffer-allocator-limit does. Stores of 64 bytes or
+// less stay on the heap and are not counted.
+func (iso *Isolate) SetArrayBufferLimit(n int) { iso.bufferLimit = n }
+
+func (iso *Isolate) liveBuffers() int {
+	live := iso.bufCharges[:0]
+	total := 0
+	for _, c := range iso.bufCharges {
+		b := c.b.Value()
+		if b == nil || b.Detached {
+			continue
+		}
+		live = append(live, c)
+		total += c.n
+	}
+	clear(iso.bufCharges[len(live):])
+	iso.bufCharges = live
+	return total
+}
+
+// bufferRoom reports whether n more backing-store bytes fit the budget.
+func (iso *Isolate) bufferRoom(n int) bool {
+	if iso.bufferLimit <= 0 || n <= 64 {
+		return true
+	}
+	if n > iso.bufferLimit {
+		return false
+	}
+	if iso.liveBuffers()+n <= iso.bufferLimit {
+		return true
+	}
+	runtime.GC()
+	return iso.liveBuffers()+n <= iso.bufferLimit
+}
+
+func (iso *Isolate) rechargeBuffer(b *value.JSArrayBuffer) {
+	if iso.bufferLimit <= 0 {
+		return
+	}
+	for i, c := range iso.bufCharges {
+		if c.b.Value() == b {
+			if len(b.Data) <= 64 {
+				iso.bufCharges[i].n = 0
+			} else {
+				iso.bufCharges[i].n = len(b.Data)
+			}
+			return
+		}
+	}
+	iso.chargeBuffer(b)
+}
+
+func (iso *Isolate) chargeBuffer(b *value.JSArrayBuffer) {
+	if iso.bufferLimit <= 0 || b == nil || len(b.Data) <= 64 {
+		return
+	}
+	iso.bufCharges = append(iso.bufCharges, bufCharge{weak.Make(b), len(b.Data)})
+}
 
 const maxBuffer = 1 << 31 // bytes of one ArrayBuffer
 
@@ -34,7 +102,9 @@ func typedSize(kind string) int {
 
 func (iso *Isolate) newBuffer(data []byte) *value.Object {
 	o := iso.newObj(iso.abProto)
-	o.Data = &value.JSArrayBuffer{Data: data, MaxByteLength: len(data)}
+	b := &value.JSArrayBuffer{Data: data, MaxByteLength: len(data)}
+	o.Data = b
+	iso.chargeBuffer(b)
 	return o
 }
 
@@ -54,7 +124,7 @@ func bufferOf(v V, shared bool) *value.JSArrayBuffer {
 
 // allocBytes makes n zero bytes with room for limit.
 func (iso *Isolate) allocBytes(n, limit int) ([]byte, error) {
-	if n > maxBuffer || limit > maxBuffer {
+	if n > maxBuffer || limit > maxBuffer || !iso.bufferRoom(n) {
 		return nil, iso.throw("RangeError", "Array buffer allocation failed")
 	}
 	if limit > n && limit > 1<<24 {
@@ -116,6 +186,7 @@ func (iso *Isolate) installBuffers() {
 			if b.Data, err = iso.allocBytes(n, b.MaxByteLength); err != nil {
 				return V{}, err
 			}
+			iso.chargeBuffer(b)
 			o.Data = b
 			return value.FromObject(o), nil
 		})
@@ -167,10 +238,11 @@ func (iso *Isolate) installBuffers() {
 			if n > b.MaxByteLength || shared && n < len(b.Data) {
 				return V{}, iso.throw("RangeError", "%s: Invalid length parameter", full)
 			}
-			if n > maxBuffer {
+			if n > maxBuffer || n > len(b.Data) && !iso.bufferRoom(n-len(b.Data)) {
 				return V{}, iso.throw("RangeError", "Array buffer allocation failed")
 			}
 			b.Data = resizeBytes(b.Data, n)
+			iso.rechargeBuffer(b)
 			return V{}, nil
 		})
 		iso.method(p, "slice", 2, func(ctx Ctx, t V, a []V) (V, error) {
@@ -254,6 +326,14 @@ func (iso *Isolate) installBuffers() {
 				if n > maxBuffer {
 					return V{}, iso.throw("RangeError", "Array buffer allocation failed")
 				}
+				// The source is detached by the transfer, so its bytes are free.
+				was := b.Detached
+				b.Detached = true
+				room := iso.bufferRoom(n)
+				b.Detached = was
+				if !room {
+					return V{}, iso.throw("RangeError", "Array buffer allocation failed")
+				}
 				o := iso.newBuffer(resizeBytes(b.Data, n))
 				if keep {
 					o.ArrayBufferData().Growable, o.ArrayBufferData().MaxByteLength = true, b.MaxByteLength
@@ -287,6 +367,12 @@ func (iso *Isolate) newTyped(kind string, proto *value.Object, n int) (*value.Ob
 		if n > 1<<32 {
 			return nil, iso.throw("RangeError", "Invalid typed array length: %d", n)
 		}
+		return nil, iso.throw("RangeError", "Array buffer allocation failed")
+	}
+	if iso.bufferLimit > 0 && n*size > iso.bufferLimit {
+		return nil, iso.throw("RangeError", "Invalid typed array length: %d", n)
+	}
+	if !iso.bufferRoom(n * size) {
 		return nil, iso.throw("RangeError", "Array buffer allocation failed")
 	}
 	o := iso.newObj(proto)
@@ -492,7 +578,12 @@ func (iso *Isolate) installTypedArrays() {
 	names, readers, lens := iso.readers()
 	for _, name := range names {
 		f := readers[name]
-		def(name, lens[name], func(ctx Ctx, this V, _ *value.JSTypedArray, n int, a []V) (V, error) { return f(ctx, this, n, a) })
+		def(name, lens[name], func(ctx Ctx, this V, _ *value.JSTypedArray, n int, a []V) (V, error) {
+			prev := iso.typedReaders
+			iso.typedReaders = true
+			defer func() { iso.typedReaders = prev }()
+			return f(ctx, this, n, a)
+		})
 	}
 	for _, k := range []iterKind{iterValues, iterKeys, iterEntries} {
 		f := def(k.String(), 0, func(_ Ctx, this V, _ *value.JSTypedArray, _ int, _ []V) (V, error) {
@@ -608,6 +699,14 @@ func (iso *Isolate) installTypedArrays() {
 			v, err := iso.Call(ctx, a[0], arg(a, 1), []V{ta.GetElement(i), intv(i), this})
 			if err != nil {
 				return V{}, err
+			}
+			if d.Buffer.Detached {
+				return V{}, iso.typeError("Cannot perform %%TypedArray%%.prototype.map on a detached ArrayBuffer")
+			}
+			if d.Buffer == ta.Buffer {
+				if l, ok := d.Bounds(); !ok || l < n {
+					return V{}, iso.typeError("Cannot perform %%TypedArray%%.prototype.map on a detached ArrayBuffer")
+				}
 			}
 			if err := ignition.SetTyped(ctx, iso, d, i, v); err != nil {
 				return V{}, err

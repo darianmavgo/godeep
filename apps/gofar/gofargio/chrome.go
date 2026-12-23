@@ -208,8 +208,11 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	button(&w.accountBtn, width-gtx.Dp(23+toolPitch), "account", true)
 	button(&w.menuBtn, width-gtx.Dp(23), "more", true)
 	x := gtx.Dp(fieldLeft)
-	st := op.Offset(image.Pt(x, mid-gtx.Dp(fieldH)/2)).Push(gtx.Ops)
-	w.field(gtx, image.Pt(max(gtx.Dp(80), width-x-gtx.Dp(fieldRight)), gtx.Dp(fieldH)))
+	origin := image.Pt(x, mid-gtx.Dp(fieldH)/2)
+	sz := image.Pt(max(gtx.Dp(80), width-x-gtx.Dp(fieldRight)), gtx.Dp(fieldH))
+	w.omni.rect = image.Rectangle{Min: origin, Max: origin.Add(sz)}
+	st := op.Offset(origin).Push(gtx.Ops)
+	w.field(gtx, sz)
 	st.Pop()
 	return layout.Dimensions{Size: image.Pt(width, h)}
 }
@@ -217,14 +220,17 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 // field is the address field: what is typed there is opened or searched.
 func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	w.ac.anchorX, w.ac.anchorW = gtx.Dp(fieldLeft), sz.X
+	w.omniboxEvents(gtx)
 	r := sz.Y / 2
-	if gtx.Focused(&w.bar) && w.bar.Len() > 0 {
+	focused := gtx.Focused(&w.bar)
+	fillc := w.omniboxFill(focused)
+	if focused && w.bar.Len() > 0 {
 		rrect(gtx, sz, r, w.pal.accent)
 		in := op.Offset(image.Pt(2, 2)).Push(gtx.Ops)
-		rrect(gtx, sz.Sub(image.Pt(4, 4)), r-2, w.pal.field)
+		rrect(gtx, sz.Sub(image.Pt(4, 4)), r-2, fillc)
 		in.Pop()
 	} else {
-		rrect(gtx, sz, r, w.pal.field)
+		rrect(gtx, sz, r, fillc)
 	}
 	chip := gtx.Dp(24)
 	c := image.Pt(gtx.Dp(17), sz.Y/2)
@@ -268,17 +274,33 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	}
 
 	left := gtx.Dp(37)
-	defer clip.Rect{Min: image.Pt(left, 0), Max: image.Pt(max(left, right), sz.Y)}.Push(gtx.Ops).Pop()
-	gtx.Constraints = layout.Exact(image.Pt(max(0, right-left), sz.Y))
-	defer op.Offset(image.Pt(left, gtx.Dp(2))).Push(gtx.Ops).Pop()
-	layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.Y = 0 // W centers only what is free to be lower
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		e := material.Editor(w.th, &w.bar, searchHint())
-		e.Font, e.TextSize = prose, 14
-		e.Color, e.HintColor, e.SelectionColor = w.pal.ink, w.pal.ink, withAlpha(w.pal.accent, 0x60)
-		return e.Layout(gtx)
-	})
+	w.omni.right = right
+	switch {
+	case gtx.Focused(&w.bar):
+		w.omni.focused = true
+		w.omni.focusAsked = false
+	case !w.omni.focusAsked:
+		w.omni.focused = false
+	}
+	func() {
+		defer clip.Rect{Min: image.Pt(left, 0), Max: image.Pt(max(left, right), sz.Y)}.Push(gtx.Ops).Pop()
+		egtx := gtx
+		egtx.Constraints = layout.Exact(image.Pt(max(0, right-left), sz.Y))
+		defer op.Offset(image.Pt(left, gtx.Dp(2))).Push(gtx.Ops).Pop()
+		layout.W.Layout(egtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.Y = 0 // W centers only what is free to be lower
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			e := material.Editor(w.th, &w.bar, searchHint())
+			e.Font, e.TextSize = prose, 14
+			e.Color, e.HintColor, e.SelectionColor = w.pal.ink, w.pal.ink, withAlpha(w.pal.accent, 0x60)
+			d := e.Layout(gtx)
+			top := gtx.Dp(2) + (sz.Y-d.Size.Y)/2
+			w.omni.editor = image.Rect(left, top, left+d.Size.X, top+d.Size.Y)
+			return d
+		})
+	}()
+	w.omniboxSettle(gtx)
+	w.omniboxInput(gtx, sz)
 }
 
 // ---- menus: tab search, the account and ⋮

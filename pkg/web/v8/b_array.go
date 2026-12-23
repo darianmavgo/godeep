@@ -23,7 +23,8 @@ func (iso *Isolate) elem(ctx Ctx, o V, i int) (V, bool, error) {
 		}
 	} else if ta := o.Obj(); ta != nil && ta.TypedArrayData() != nil {
 		if i >= ta.TypedArrayData().Len() {
-			return V{}, false, nil
+			// %TypedArray%.prototype methods still visit a detached index.
+			return V{}, iso.typedReaders, nil
 		}
 		return ta.TypedArrayData().GetElement(i), true, nil
 	}
@@ -771,6 +772,12 @@ func (iso *Isolate) installArray() {
 			if err != nil {
 				return V{}, err
 			}
+			if name == "join" && l > 1<<32-1 {
+				return V{}, iso.typeError("Invalid array length")
+			}
+			prev := iso.typedReaders
+			iso.typedReaders = false
+			defer func() { iso.typedReaders = prev }()
 			return f(ctx, o, l, a)
 		})
 	}
@@ -810,6 +817,9 @@ func (iso *Isolate) installArray() {
 				if n >= maxLen {
 					return V{}, iso.typeError("Invalid array length")
 				}
+				if r.Kind == value.KindArray && n >= math.MaxUint32 {
+					return V{}, iso.throw("RangeError", "Invalid array length")
+				}
 				if err := iso.put(ctx, r, plain, n, e); err != nil {
 					return V{}, err
 				}
@@ -828,11 +838,19 @@ func (iso *Isolate) installArray() {
 			if n+m > maxLen {
 				return V{}, iso.typeError("Invalid array length")
 			}
-			err = iso.eachPresent(ctx, e, 0, m, func(j int, v V) error { return iso.put(ctx, r, plain, n+j, v) })
+			err = iso.eachPresent(ctx, e, 0, m, func(j int, v V) error {
+				if r.Kind == value.KindArray && n+j >= math.MaxUint32 {
+					return iso.throw("RangeError", "Invalid array length")
+				}
+				return iso.put(ctx, r, plain, n+j, v)
+			})
 			if err != nil {
 				return V{}, err
 			}
 			n += m
+		}
+		if r.Kind == value.KindArray && n > math.MaxUint32 {
+			n = math.MaxUint32
 		}
 		return r, iso.setLength(ctx, r, n)
 	})

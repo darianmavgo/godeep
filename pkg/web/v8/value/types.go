@@ -201,7 +201,11 @@ func (ta *JSTypedArray) SetElement(i int, v Value) {
 	case "Float32Array":
 		binary.LittleEndian.PutUint32(b, math.Float32bits(float32(v.ToNumber())))
 	case "Float64Array":
-		binary.LittleEndian.PutUint64(b, math.Float64bits(v.ToNumber()))
+		bits := math.Float64bits(v.ToNumber())
+		if bits&0x7ff0000000000000 == 0x7ff0000000000000 && bits&0x000fffffffffffff != 0 {
+			bits |= 0x0008000000000000
+		}
+		binary.LittleEndian.PutUint64(b, bits)
 	case "BigInt64Array", "BigUint64Array":
 		var u uint64
 		if v.Kind == KindBigInt && v.Big() != nil {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,7 +36,7 @@ func watchMemory(max uint64) {
 const natives = `
 function __noop(x) { return undefined; }
 function __true() { return true; }
-function gc(o) { if (o && typeof o == "object" && o.execution === "async") return Promise.resolve(); }
+function gc(o) { if (o && (typeof o == "object" || typeof o == "function") && o.execution === "async") return Promise.resolve(); }
 Object.defineProperty(globalThis, Symbol.toStringTag, {value: "global", configurable: true});
 for (let m of ["assert", "count", "countReset", "dir", "group", "groupEnd", "profile", "profileEnd", "time", "timeEnd", "timeLog", "timeStamp", "trace", "context"]) {
   if (!console[m]) console[m] = {[m]() {}}[m];
@@ -46,7 +47,7 @@ var nativeBodies = map[string]string{
 	"PrepareFunctionForOptimization": "__noop", "OptimizeFunctionOnNextCall": "__noop",
 	"OptimizeMaglevOnNextCall": "__noop", "OptimizeOsr": "__noop", "DeoptimizeFunction": "__noop",
 	"NeverOptimizeFunction": "__noop", "ClearFunctionFeedback": "__noop", "CompileBaseline": "__noop",
-	"DeoptimizeNow": "__noop", "ToFastProperties": "__noop", "OptimizeObjectForAddingMultipleProperties": "__noop",
+	"DeoptimizeNow": "__noop", "ToFastProperties": "(x=>x)", "OptimizeObjectForAddingMultipleProperties": "(x=>x)",
 	"EnsureFeedbackVectorForFunction": "__noop", "FinalizeOptimization": "__noop",
 	"DisableOptimizationFinalization": "__noop", "WaitForBackgroundOptimization": "__noop",
 	"SimulateNewspaceFull": "__noop", "DebugPrint": "__noop", "FlattenString": "(x=>x)",
@@ -87,6 +88,11 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	src := string(b)
 	throws := false
 	privateOnNonExtensible := true
+	disallowCodegen := false
+	bufferLimit := 0
+	chunking := false
+	experimentalRegexp := false
+	var randomSeed uint64
 	for _, line := range strings.Split(src, "\n") {
 		if l, ok := strings.CutPrefix(line, "// Files:"); ok {
 			for _, f := range strings.Fields(l) {
@@ -106,6 +112,27 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 				privateOnNonExtensible = false
 			} else if strings.Contains(line, "--js-nonextensible-applies-to-private") {
 				privateOnNonExtensible = true
+			}
+			if strings.Contains(line, "--js-iterator-chunking") {
+				chunking = true
+			}
+			for _, f := range strings.Fields(line) {
+				if f == "--enable-experimental-regexp-engine" {
+					experimentalRegexp = true
+				}
+			}
+			if strings.Contains(line, "--disallow-code-generation-from-strings") {
+				disallowCodegen = true
+			}
+			if _, rest, ok := strings.Cut(line, "--random-seed="); ok {
+				if n, err := strconv.ParseUint(strings.Fields(rest)[0], 10, 64); err == nil {
+					randomSeed = n
+				}
+			}
+			if _, rest, ok := strings.Cut(line, "--mock-arraybuffer-allocator-limit="); ok {
+				if n, err := strconv.Atoi(strings.Fields(rest)[0]); err == nil {
+					bufferLimit = n
+				}
 			}
 			if f := skipFlags.FindString(line); f != "" {
 				return result{Test: name, Status: "skip", Msg: f}
@@ -127,6 +154,10 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	defer cancel()
 	iso := v8.NewIsolate(v8.DefaultTierConfig())
 	iso.SetPrivateOnNonExtensible(privateOnNonExtensible)
+	if chunking {
+		iso.SetIteratorChunking()
+	}
+	iso.SetExperimentalRegexp(experimentalRegexp)
 	parts := []part{{file, isModule, src}}
 	var modules map[string]string
 	if strings.Contains(src, "// JS_BUNDLE_") {
@@ -168,6 +199,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	iso.RegisterHostFunc("version", func(context.Context, value.Value, []value.Value) (value.Value, error) {
 		return value.FromString("15.0"), nil
 	})
+	iso.MakeHostConstructor("version")
 	iso.RegisterHostFunc("readbuffer", func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 {
 			return value.Undefined(), ignition.Throw(iso, "Error", "Error loading file")
@@ -194,9 +226,17 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		}
 		return value.Undefined(), nil
 	})
-	if _, err := iso.Eval(ctx, harness+natives); err != nil {
+	if _, err := iso.EvalNamed(ctx, harness+natives, fileURL(filepath.Join(root, "test", "mjsunit", "mjsunit.js"))); err != nil {
 		r.Msg = "harness: " + firstLines(err.Error())
 		return r
+	}
+	if throws {
+		iso.TrackRejections()
+	}
+	iso.SetDisallowCodegenFromStrings(disallowCodegen)
+	iso.SetArrayBufferLimit(bufferLimit)
+	if randomSeed != 0 {
+		iso.SetRandomSeed(randomSeed)
 	}
 	var done []value.Value // the promises of modules
 	for _, p := range parts {
@@ -243,6 +283,9 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		}
 	}
 	if throws {
+		if v, ok := iso.UnhandledRejection(); ok && err == nil {
+			err = &ignition.JSException{Val: v}
+		}
 		if err == nil {
 			r.Msg = "did not throw"
 		} else {

@@ -7,17 +7,21 @@ import (
 
 // Options says what surrounds the source being parsed.
 type Options struct {
-	Eval       bool // eval code; its var declarations belong to the caller
-	Strict     bool
-	Function   bool // inside a function: new.target is allowed
-	SuperProp  bool
-	SuperCall  bool
-	NoArgs     bool // in a class field initializer: arguments is an error
-	PrivateEnv bool // private names may come from outside
+	Eval               bool // eval code; its var declarations belong to the caller
+	Strict             bool
+	Function           bool // inside a function: new.target is allowed
+	SuperProp          bool
+	SuperCall          bool
+	NoArgs             bool // in a class field initializer: arguments is an error
+	PrivateEnv         bool // private names may come from outside
+	ExperimentalRegexp bool // V8's experimental regexp l flag
 }
 
 // CheckRegExp, when set, reports an error in a regular expression literal.
 var CheckRegExp func(pattern, flags string) error
+
+// CheckExperimentalRegExp is CheckRegExp when the experimental l flag is allowed.
+var CheckExperimentalRegExp func(pattern, flags string) error
 
 // Parse parses a script.
 func Parse(src string) (*Program, error) { return ParseWith(src, Options{}) }
@@ -35,7 +39,7 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 			prog, err = nil, se
 		}
 	}()
-	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval}
+	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval, experimentalRegexp: opt.ExperimentalRegexp}
 	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
 	if module != nil {
 		p.lex.html = false
@@ -51,6 +55,11 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 
 // ParseFunction parses the parts given to the Function constructor.
 func ParseFunction(params, body string, async, generator bool) (*Program, error) {
+	return ParseFunctionWith(params, body, async, generator, Options{})
+}
+
+// ParseFunctionWith is ParseFunction with the options of the surrounding code.
+func ParseFunctionWith(params, body string, async, generator bool, opt Options) (*Program, error) {
 	head := "function"
 	if async {
 		head = "async function"
@@ -63,7 +72,7 @@ func ParseFunction(params, body string, async, generator bool) (*Program, error)
 		// An unnamed function expression: the constructor's "anonymous" name
 		// is not a binding inside the body (Function("return typeof anonymous")).
 		src := "(" + head + " (" + params + "\n) {\n" + body + "\n})"
-		prog, err := ParseWith(src, Options{})
+		prog, err := ParseWith(src, Options{ExperimentalRegexp: opt.ExperimentalRegexp})
 		if err != nil {
 			return nil, err
 		}
@@ -105,18 +114,19 @@ type label struct {
 }
 
 type parser struct {
-	lex     *Lexer
-	src     string
-	cur     Token
-	prevEnd int
-	fn      *fnState
-	cover   int // position of a {a = 1} not yet turned into a pattern, or -1
-	dup     int // the value of cover that stands for a second __proto__
-	arrowAt int // where the innermost assignment expression starts
-	depth   int
-	noIn    bool
-	module  *Module // nil in a script
-	eval    bool    // eval code
+	lex                *Lexer
+	experimentalRegexp bool
+	src                string
+	cur                Token
+	prevEnd            int
+	fn                 *fnState
+	cover              int // position of a {a = 1} not yet turned into a pattern, or -1
+	dup                int // the value of cover that stands for a second __proto__
+	arrowAt            int // where the innermost assignment expression starts
+	depth              int
+	noIn               bool
+	module             *Module // nil in a script
+	eval               bool    // eval code
 }
 
 func (p *parser) next() Token {
@@ -1188,6 +1198,9 @@ func (p *parser) arrow(items []Expr, async bool, pos int) Expr {
 		}
 		f.Params = append(f.Params, p.binding(it, pos))
 	}
+	if len(f.Params) > maxArgs {
+		p.fail(pos, "Too many parameters in function definition (only 65534 allowed)")
+	}
 	if up.up == nil && !up.isFn {
 		p.fn.isFn = true
 	}
@@ -2066,6 +2079,9 @@ func (p *parser) args() []Expr {
 	}
 	p.next()
 	p.noIn = noIn
+	if len(out) > maxArgs {
+		p.fail(p.cur.Pos, "Too many arguments in function call (only 65534 allowed)")
+	}
 	return out
 }
 
@@ -2152,8 +2168,12 @@ func (p *parser) primary() Expr {
 	case TokSlash, TokSlashAssign:
 		re := p.lex.RegExp(t)
 		p.cur = re
-		if CheckRegExp != nil {
-			if err := CheckRegExp(re.Lit, re.Flags); err != nil {
+		check := CheckRegExp
+		if p.experimentalRegexp && CheckExperimentalRegExp != nil {
+			check = CheckExperimentalRegExp
+		}
+		if check != nil {
+			if err := check(re.Lit, re.Flags); err != nil {
 				p.fail(t.Pos, "%s", err.Error())
 			}
 		}
@@ -2299,10 +2319,8 @@ func (p *parser) parenOrArrow() Expr {
 		if spreadPos >= 0 {
 			p.fail(spreadPos, "Unexpected token '...'")
 		}
-		if len(items) == 0 && !p.is(TokEOF) {
-			p.unexpected(end)
-		}
-		p.unexpected(p.cur)
+		// The closing parenthesis is where the list stopped being an expression.
+		p.unexpected(end)
 	}
 	p.checkCover()
 	p.cover = saved

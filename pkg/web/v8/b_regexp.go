@@ -10,7 +10,10 @@ import (
 	"godeep/pkg/web/v8/value"
 )
 
-func init() { ast.CheckRegExp = regexp.Check }
+func init() {
+	ast.CheckRegExp = regexp.Check
+	ast.CheckExperimentalRegExp = func(pattern, flags string) error { return regexp.CheckWith(pattern, flags, true) }
+}
 
 // regExpState is what the isolate keeps for RegExp.
 type regExpState struct {
@@ -31,7 +34,7 @@ func (iso *Isolate) compileRegExp(pattern, flags string) (*regexp.Program, error
 	if p := iso.re.cache[key]; p != nil {
 		return p, nil
 	}
-	f, ok := regexp.ParseFlags(flags)
+	f, ok := regexp.ParseFlagsWith(flags, iso.experimentalRegexp)
 	if !ok {
 		return nil, iso.throw("SyntaxError", "Invalid flags supplied to RegExp constructor '%s'", flags)
 	}
@@ -39,6 +42,7 @@ func (iso *Isolate) compileRegExp(pattern, flags string) (*regexp.Program, error
 	if err != nil {
 		return nil, iso.throw("SyntaxError", "Invalid regular expression: /%s/%s: %s", pattern, flags, err)
 	}
+	p.SetSource(pattern, flags)
 	if len(iso.re.cache) >= 1000 {
 		clear(iso.re.cache)
 	}
@@ -101,6 +105,8 @@ func (iso *Isolate) runRegExp(ctx Ctx, p *regexp.Program, in *regexp.Input, s V,
 	c, err := p.Exec(ctx, in, at)
 	if errors.Is(err, regexp.ErrStack) {
 		err = iso.tooDeep()
+	} else if re, ok := err.(*regexp.Error); ok {
+		err = iso.throw("SyntaxError", "Invalid regular expression: /%s/%s: %s", p.Source, p.FlagText, re.Error())
 	}
 	if c != nil {
 		iso.re.in, iso.re.last = in, s
@@ -418,8 +424,11 @@ func (iso *Isolate) installRegExp() {
 	flags := []struct {
 		c    byte
 		name string
-	}{{'d', "hasIndices"}, {'g', "global"}, {'i', "ignoreCase"}, {'m', "multiline"}, {'s', "dotAll"}, {'u', "unicode"}, {'v', "unicodeSets"}, {'y', "sticky"}}
+	}{{'d', "hasIndices"}, {'g', "global"}, {'i', "ignoreCase"}, {'l', "linear"}, {'m', "multiline"}, {'s', "dotAll"}, {'u', "unicode"}, {'v', "unicodeSets"}, {'y', "sticky"}}
 	for _, f := range flags {
+		if f.name == "linear" && !iso.experimentalRegexp {
+			continue
+		}
 		iso.getter(p, f.name, f.name, func(_ Ctx, this V, _ []V) (V, error) {
 			if this.Kind == value.KindObject {
 				if d := this.Obj().RegExpData(); d != nil {
@@ -441,6 +450,9 @@ func (iso *Isolate) installRegExp() {
 		}
 		var b []byte
 		for _, f := range flags {
+			if f.name == "linear" && !iso.experimentalRegexp {
+				continue
+			}
 			v, err := ignition.GetV(ctx, iso, this, f.name)
 			if err != nil {
 				return V{}, err
@@ -944,6 +956,12 @@ func (iso *Isolate) installRegExp() {
 		}
 		var l []V
 		if o := iso.plainRegExp(this); o != nil && iso.ctorIsPlain(ctor) {
+			// V8's split does not update the legacy RegExp statics.
+			savedIn, savedLast := iso.re.in, iso.re.last
+			savedCaps := append([]int32(nil), iso.re.caps...)
+			defer func() {
+				iso.re.in, iso.re.last, iso.re.caps = savedIn, savedLast, savedCaps
+			}()
 			pr := o.RegExpData().Prog.(*regexp.Program)
 			if pr.Flags.Sticky {
 				var err error

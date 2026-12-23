@@ -684,9 +684,14 @@ func (c *compiler) object(e *ast.ObjectLit) {
 				c.emitFB(OpDefineNamed, o, c.name(p.Key.Name), 0, &c.ba.NumPropFB)
 				break
 			}
-			c.expr(p.Value)
-			if anonymous(p.Value) {
-				c.emit(OpSetFuncName, key, 0, 0)
+			if ce, ok := p.Value.(*ast.ClassExpr); ok && ce.Name == "" {
+				c.nameKey = key + 1
+				c.expr(p.Value)
+			} else {
+				c.expr(p.Value)
+				if anonymous(p.Value) {
+					c.emit(OpSetFuncName, key, 0, 0)
+				}
 			}
 			c.emit(OpDefineKeyed, o, key, 0)
 		}
@@ -899,6 +904,8 @@ func (c *compiler) yield(e *ast.YieldExpr) {
 // --- Classes ---
 
 func (c *compiler) class(e *ast.ClassExpr, name string) {
+	nameKey := c.nameKey - 1
+	c.nameKey = 0
 	n := c.nreg
 	strict := c.fn.Strict
 	c.fn.Strict = true
@@ -1006,6 +1013,11 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		c.ldar(ctor)
 		c.initVar(e.NameVar)
 	}
+	if nameKey >= 0 {
+		// The inferred name is visible to static initializers.
+		c.ldar(ctor)
+		c.emit(OpSetFuncName, nameKey, 0, 0)
+	}
 	if e.Statics != nil {
 		c.closure(e.Statics, "<static_initializer>")
 		c.emit(OpRunStatics, ctor, 0, 0)
@@ -1047,9 +1059,14 @@ func (c *compiler) fieldDef(d *ast.FieldDef) {
 		if d.Key.Private != nil {
 			name = d.Key.Private.Name
 		}
-		c.named(d.Init, name)
-		if d.KeyRef != nil && anonymous(d.Init) {
-			c.emit(OpSetFuncName, key, 0, 0)
+		if ce, ok := d.Init.(*ast.ClassExpr); ok && ce.Name == "" && d.KeyRef != nil {
+			c.nameKey = key + 1
+			c.expr(d.Init)
+		} else {
+			c.named(d.Init, name)
+			if d.KeyRef != nil && anonymous(d.Init) {
+				c.emit(OpSetFuncName, key, 0, 0)
+			}
 		}
 	}
 	c.emit(OpDefineField, key, private, 0)

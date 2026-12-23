@@ -79,6 +79,8 @@ type parser struct {
 	sets  bool // v
 	mods  mods
 	ncap  int
+	plain int  // non-capturing groups
+	may   bool // the last class operand may contain strings
 	total int
 	names []Name
 	named bool // \k is a backreference
@@ -139,10 +141,14 @@ func chars(s string, uni bool) []rune {
 // Flags holds the flags of a regular expression.
 type Flags struct {
 	Indices, Global, IgnoreCase, Multiline, DotAll, Unicode, UnicodeSets, Sticky bool
+	Linear                                                                       bool // V8's experimental l flag; the same engine runs it
 }
 
 // ParseFlags reads flags and reports false if one is unknown or repeated.
-func ParseFlags(s string) (f Flags, ok bool) {
+func ParseFlags(s string) (f Flags, ok bool) { return ParseFlagsWith(s, false) }
+
+// ParseFlagsWith is ParseFlags; experimental accepts V8's l flag.
+func ParseFlagsWith(s string, experimental bool) (f Flags, ok bool) {
 	for _, c := range s {
 		var p *bool
 		switch c {
@@ -152,6 +158,11 @@ func ParseFlags(s string) (f Flags, ok bool) {
 			p = &f.Global
 		case 'i':
 			p = &f.IgnoreCase
+		case 'l':
+			if !experimental {
+				return f, false
+			}
+			p = &f.Linear
 		case 'm':
 			p = &f.Multiline
 		case 's':
@@ -442,6 +453,7 @@ func (p *parser) group() (*node, bool) {
 	p.i++
 	switch c {
 	case ':':
+		p.plain++
 		return end(p.disjunction()), true
 	case '=', '!':
 		n := &node{kind: nLook, neg: c == '!', c0: p.ncap}
@@ -878,6 +890,9 @@ func (p *parser) class() *node {
 	if p.sets {
 		s, l := p.classSet()
 		if neg {
+			if p.may {
+				p.fail("Negated character class may contain strings")
+			}
 			for _, x := range l {
 				if len(chars(x, true)) != 1 {
 					p.fail("Negated character class may contain strings")
@@ -1051,7 +1066,7 @@ func (p *parser) classSet() (*Set, []string) {
 			neg := p.eat('^')
 			s, l = p.classSet()
 			if neg {
-				if len(l) > 0 {
+				if p.may || len(l) > 0 {
 					p.fail("Negated character class may contain strings")
 				}
 				s = s.invert()
@@ -1075,6 +1090,7 @@ func (p *parser) classSet() (*Set, []string) {
 			for {
 				if p.eat('}') {
 					end()
+					p.may = len(l) > 0
 					return fold(s), l, -1
 				}
 				if p.eat('|') {
@@ -1084,18 +1100,25 @@ func (p *parser) classSet() (*Set, []string) {
 				if p.i >= len(p.src) {
 					p.fail("Invalid escape")
 				}
-				b = value.AppendRune(b, p.setChar())
+				c := p.setChar()
+				if c >= 0xD800 && c <= 0xDFFF {
+					b = append(b, 0xED, 0x80|byte(c>>6)&0x3F, 0x80|byte(c)&0x3F)
+				} else {
+					b = value.AppendRune(b, c)
+				}
 				n++
 			}
 		}
 		if p.peek(0) == '\\' && p.i+1 < len(p.src) {
 			p.i++
 			if s, l = p.classEscape(true); s != nil {
+				p.may = len(l) > 0
 				return s, l, -1
 			}
 			p.i--
 		}
 		c = p.setChar()
+		p.may = false
 		return newSet(c, c), nil, c
 	}
 	closed := func() bool {
@@ -1105,9 +1128,11 @@ func (p *parser) classSet() (*Set, []string) {
 		return p.eat(']')
 	}
 	if closed() {
+		p.may = false
 		return newSet(), nil
 	}
 	s, l, c := operand()
+	may := p.may
 	if op := string(p.src[p.i:min(p.i+2, len(p.src))]); op == "--" || op == "&&" {
 		s = fold(s)
 		for !closed() {
@@ -1119,6 +1144,9 @@ func (p *parser) classSet() (*Set, []string) {
 				p.fail("Invalid character in character class")
 			}
 			t, m, _ := operand()
+			if op == "&&" {
+				may = may && p.may
+			}
 			t = fold(t)
 			in := map[string]bool{}
 			for _, x := range m {
@@ -1137,6 +1165,7 @@ func (p *parser) classSet() (*Set, []string) {
 				s = intersect(s, t.invert())
 			}
 		}
+		p.may = may
 		return s, l
 	}
 	sets := []*Set{}
@@ -1158,7 +1187,9 @@ func (p *parser) classSet() (*Set, []string) {
 		}
 		var m []string
 		s, m, c = operand()
+		may = may || p.may
 		l = append(l, m...)
 	}
+	p.may = may
 	return fold(union(sets...)), l
 }

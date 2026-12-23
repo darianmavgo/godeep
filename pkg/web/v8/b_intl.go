@@ -2596,9 +2596,18 @@ func (iso *Isolate) installLocale(class intlClass, strs func([]string) V, rec fu
 				return nil, o.err
 			}
 			t.variants = nil
+			posix := false
 			for _, p := range strings.Split(strings.ToLower(x), "-") {
 				if len(p) < 4 || len(p) > 8 || len(p) == 4 && !isDigits(p[:1]) || !validType(p) || slices.Contains(t.variants, p) {
 					return nil, bad
+				}
+				if p == "posix" {
+					if posix {
+						return nil, bad
+					}
+					posix = true
+					t.set("va", "posix")
+					continue
 				}
 				t.variants = append(t.variants, p)
 			}

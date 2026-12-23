@@ -89,11 +89,27 @@ func (iso *Isolate) settle(p *value.JSPromise, state value.PromiseState, v V) {
 		return
 	}
 	p.State, p.Result = state, v
+	if iso.trackRejects && state == value.PromiseRejected && !p.Handled {
+		iso.rejected = append(iso.rejected, p)
+	}
 	l := p.Reactions
 	p.Reactions = nil
 	for _, r := range l {
 		iso.EnqueueMicrotask(func(ctx Ctx) { r(ctx, state, v) })
 	}
+}
+
+// TrackRejections remembers rejected promises so UnhandledRejection can report them.
+func (iso *Isolate) TrackRejections() { iso.trackRejects = true }
+
+// UnhandledRejection is the reason of a rejection that still has no handler.
+func (iso *Isolate) UnhandledRejection() (V, bool) {
+	for _, p := range iso.rejected {
+		if !p.Handled {
+			return p.Result, true
+		}
+	}
+	return V{}, false
 }
 
 func (iso *Isolate) react(p *value.JSPromise, r value.PromiseReaction) {
@@ -156,6 +172,7 @@ func (iso *Isolate) resolvers(o *value.Object) (resolve, reject func(ctx Ctx, v 
 				}
 			}
 			a, b := iso.resolverFns(res, rej)
+			iso.jobPromise = p
 			if _, err := iso.Call(ctx, then, v, []V{a, b}); err != nil {
 				if e, ok := ignition.ToException(ctx, iso, err); ok {
 					rej(ctx, e)
@@ -315,7 +332,12 @@ func (iso *Isolate) then(p *value.JSPromise, onF, onR V, cp *capability) {
 	var next *value.JSPromise
 	if cp != nil && iso.isPromise(cp.promise) {
 		next = cp.promise.Obj().PromiseData()
-		defer func() { waits(p, promiseLink{next: next}) }()
+		defer func() {
+			if l, ok := p.Waiter.(promiseLink); ok && l.fn != nil {
+				return
+			}
+			waits(p, promiseLink{next: next})
+		}()
 	}
 	iso.react(p, func(ctx Ctx, s value.PromiseState, v V) {
 		h := onF

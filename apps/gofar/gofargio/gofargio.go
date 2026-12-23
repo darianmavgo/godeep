@@ -127,22 +127,23 @@ type Tab struct {
 	pal  palette
 	wake chan struct{}
 
-	ctx     context.Context // ends when the window closes
-	stop    context.CancelFunc
-	cancel  context.CancelFunc // the running load
+	ctx      context.Context // ends when the window closes
+	stop     context.CancelFunc
+	cancel   context.CancelFunc // the running load
 	seq      int
 	pages    chan loaded
 	previews chan loadedPreview
 	imgs     chan loadedImage
-	loading bool
-	started time.Time
-	took    time.Duration
+	loading  bool
+	started  time.Time
+	took     time.Duration
 
 	bar                         widget.Editor
+	omni                        omniboxPointer
 	backBtn, fwdBtn             widget.Clickable
 	accountBtn, menuBtn         widget.Clickable
 	reloadBtn, prevBtn, nextBtn widget.Clickable
-	starBtn, zoomBtn    widget.Clickable
+	starBtn, zoomBtn            widget.Clickable
 	history                     []string
 	at                          int // history[at] is shown
 
@@ -211,7 +212,7 @@ func newTab(win *Window, target string) *Tab {
 		pages:    make(chan loaded, 4),
 		previews: make(chan loadedPreview, 4),
 		imgs:     make(chan loadedImage, 64),
-		links: map[linkKey]*widget.Clickable{}, sideClicks: map[string]*widget.Clickable{},
+		links:    map[linkKey]*widget.Clickable{}, sideClicks: map[string]*widget.Clickable{},
 		images: map[string]paint.ImageOp{}, sizes: map[string]image.Point{},
 		showSide: win.showSide,
 	}

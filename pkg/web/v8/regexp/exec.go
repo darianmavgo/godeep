@@ -41,6 +41,12 @@ func (p *Program) Exec(ctx context.Context, in *Input, start int) ([]int32, erro
 	if start > in.n {
 		return nil, nil
 	}
+	if p.late != nil {
+		return nil, p.late
+	}
+	if p.deep {
+		return nil, ErrStack
+	}
 	if in.u == nil && p.ascii != nil {
 		return p.ascii.Exec(ctx, in, start)
 	}

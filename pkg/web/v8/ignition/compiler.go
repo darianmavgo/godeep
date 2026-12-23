@@ -2,10 +2,58 @@ package ignition
 
 import (
 	"math"
+	"strings"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/value"
 )
+
+// sourceURL returns the last //# sourceURL= or //@ sourceURL= of src.
+func sourceURL(src string) string {
+	if !strings.Contains(src, "sourceURL=") {
+		return ""
+	}
+	url := ""
+	take := func(rest string) {
+		if !strings.HasPrefix(rest, "# sourceURL=") && !strings.HasPrefix(rest, "@ sourceURL=") {
+			return
+		}
+		rest = rest[len("# sourceURL="):]
+		end := 0
+		for end < len(rest) && rest[end] != '\n' && rest[end] != '\r' && rest[end] != ' ' && rest[end] != '\t' && rest[end] != '"' && rest[end] != '\'' {
+			end++
+		}
+		url = rest[:end]
+	}
+	for i := 0; i < len(src); i++ {
+		switch src[i] {
+		case '\'', '"', '`':
+			q := src[i]
+			for i++; i < len(src) && src[i] != q; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+			}
+		case '/':
+			if i+1 >= len(src) {
+				continue
+			}
+			if src[i+1] == '/' {
+				take(src[i+2:])
+				for i < len(src) && src[i] != '\n' {
+					i++
+				}
+			} else if src[i+1] == '*' {
+				j := strings.Index(src[i+2:], "*/")
+				if j < 0 {
+					return url
+				}
+				i += j + 3
+			}
+		}
+	}
+	return url
+}
 
 // CompileProgram compiles a script or eval code.
 func CompileProgram(prog *ast.Program) (*BytecodeArray, error) {
@@ -14,6 +62,9 @@ func CompileProgram(prog *ast.Program) (*BytecodeArray, error) {
 
 // CompileScript compiles prog, which was parsed with opts.
 func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeArray {
+	if u := sourceURL(prog.Src); u != "" {
+		name = u
+	}
 	ba := &BytecodeArray{Name: "<script>", Strict: prog.Strict, IsEval: opts.Eval, src: &Source{Text: prog.Src, Name: name}, opts: opts, Compiled: &Compiled{}}
 	ba.Vars, ba.AnnexB = prog.VarNames, prog.AnnexB
 	for _, v := range prog.LexVars {
@@ -139,6 +190,7 @@ type compiler struct {
 	labels     []string // labels of the statement about to be compiled
 	patSrc     [2]int   // source range of the value a pattern takes apart
 	disposer   int32    // register of what the innermost using scope disposes of
+	nameKey    int32    // 1+ register of a computed key that names the next anonymous class
 }
 
 func newCompiler(ba *BytecodeArray, f *ast.Func) *compiler {
@@ -149,6 +201,7 @@ func newCompiler(ba *BytecodeArray, f *ast.Func) *compiler {
 func compileFunc(ba *BytecodeArray) {
 	f := ba.fn
 	ba.fn, ba.Compiled = nil, &Compiled{}
+	ba.start = int32(f.Pos)
 	c := newCompiler(ba, f)
 	c.scope = f.Scope.Parent
 	n := int32(len(f.Params))
@@ -1461,5 +1514,5 @@ func (c *compiler) putOr(r ref, init bool) {
 // ast.ParseFunction, consists of.
 func CompileFunction(prog *ast.Program) *BytecodeArray {
 	f := prog.Body[0].(*ast.ExprStmt).Expr.(*ast.FuncExpr).Fn
-	return describe(f, "anonymous", &Source{Text: prog.Src}, ast.Options{})
+	return describe(f, "anonymous", &Source{Text: prog.Src, Name: sourceURL(prog.Src), FromEval: true}, ast.Options{})
 }

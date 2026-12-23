@@ -52,7 +52,12 @@ type Module struct {
 
 // ParseModule parses the source text of a module.
 func ParseModule(src string) (*Program, error) {
-	return parse(src, Options{Strict: true}, &Module{})
+	return ParseModuleWith(src, Options{})
+}
+
+// ParseModuleWith is ParseModule with the options of the surrounding code.
+func ParseModuleWith(src string, opt Options) (*Program, error) {
+	return parse(src, Options{Strict: true, ExperimentalRegexp: opt.ExperimentalRegexp}, &Module{})
 }
 
 const defaultName = "*default*"

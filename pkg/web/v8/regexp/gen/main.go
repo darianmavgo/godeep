@@ -17,7 +17,7 @@ import (
 
 // The binary properties of ECMAScript that are not computed from others.
 const wanted = "AHex Alpha Bidi_C Bidi_M CI Cased CWCF CWCM CWKCF CWL CWT CWU Dash DI Dep Dia Emoji EComp EMod EBase EPres ExtPict Ext " +
-	"Gr_Base Gr_Ext Hex IDSB IDST IDC IDS Ideo Join_C LOE Lower Math NChar Pat_Syn Pat_WS QMark Radical RI STerm SD UIdeo Upper VS WSpace XIDC XIDS"
+	"Gr_Base Gr_Ext Hex IDSB IDST IDC IDS Ideo Join_C LOE Lower Math NChar Pat_Syn Pat_WS QMark Radical RI STerm SD Term UIdeo Upper VS WSpace XIDC XIDS"
 
 func ranges(l []bool) string {
 	var b strings.Builder

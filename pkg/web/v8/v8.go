@@ -12,6 +12,7 @@ package v8
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
@@ -49,30 +50,41 @@ type Isolate struct {
 	arrayValues, arrayIterNext       *value.Function
 	guards                           guards
 
-	symFor     map[string]*value.Symbol
-	symbolID   uint64
-	templates  map[string]V
-	ctx        Ctx // of the latest call, for promises settled by the host
-	microtasks []func(Ctx)
-	kept       map[V]struct{} // what WeakRefs have shown in this job
-	collected  collected
-	tasks      uint64
-	waiters    []waiter
-	re         regExpState
-	draining   bool
-	jobBase    *ignition.CallInfo // top of the stack when the current job began
-	jobPromise *value.JSPromise   // settled by the current job, unless its function has one
+	symFor       map[string]*value.Symbol
+	symbolID     uint64
+	templates    map[string]V
+	ctx          Ctx // of the latest call, for promises settled by the host
+	microtasks   []func(Ctx)
+	kept         map[V]struct{} // what WeakRefs have shown in this job
+	collected    collected
+	tasks        uint64
+	waiters      []waiter
+	re           regExpState
+	draining     bool
+	jobBase      *ignition.CallInfo // top of the stack when the current job began
+	jobPromise   *value.JSPromise   // settled by the current job, unless its function has one
+	rejected     []*value.JSPromise // rejected before a handler was attached
+	trackRejects bool
 
 	cfg TierConfig
 	// privateOnNonExtensible is V8's --js-nonextensible-applies-to-private,
 	// shipped on: a private member cannot be added to a non-extensible object.
 	privateOnNonExtensible bool
+	disallowCodegen        bool
+	experimentalRegexp     bool
+	installChunking        func()
+	hiddenFns              map[*value.Function]bool
+	randSeed               uint64
+	randS0, randS1         uint64
+	bufferLimit            int
+	bufCharges             []bufCharge
 	top                    *ignition.CallInfo
 	freeInfo               *ignition.CallInfo
 	depth                  int
 	regs                   []V
 	regTop                 int
 	joining                []any // arrays being joined, to stop cycles
+	typedReaders           bool  // a %TypedArray%.prototype reader is running
 	hosted                 *value.Env
 	preparing              bool // Error.prepareStackTrace is running
 
@@ -126,8 +138,57 @@ func (iso *Isolate) PrivateOnNonExtensible() bool         { return iso.privateOn
 // on or off. Tests that pass --no-js-nonextensible-applies-to-private need it off.
 func (iso *Isolate) SetPrivateOnNonExtensible(on bool) { iso.privateOnNonExtensible = on }
 
+// SetIteratorChunking adds Iterator.prototype.chunks and windows.
+func (iso *Isolate) SetIteratorChunking() {
+	if iso.installChunking != nil {
+		iso.installChunking()
+		iso.installChunking = nil
+	}
+}
+
+// SetExperimentalRegexp enables V8's experimental regexp engine l flag.
+func (iso *Isolate) SetExperimentalRegexp(on bool) {
+	if on && !iso.experimentalRegexp && iso.regExpProto != nil {
+		iso.getter(iso.regExpProto, "linear", "linear", func(_ Ctx, this V, _ []V) (V, error) {
+			if this.Kind == value.KindObject {
+				if d := this.Obj().RegExpData(); d != nil {
+					return boolv(strings.IndexByte(d.Flags, 'l') >= 0), nil
+				}
+				if this.Obj() == iso.regExpProto {
+					return V{}, nil
+				}
+			}
+			return V{}, iso.typeError("RegExp.prototype.linear getter called on non-RegExp object")
+		})
+	}
+	iso.experimentalRegexp = on
+}
+
+// SetDisallowCodegenFromStrings makes eval and the Function constructors throw.
+func (iso *Isolate) SetDisallowCodegenFromStrings(on bool) { iso.disallowCodegen = on }
+
+func (iso *Isolate) codegenAllowed() error {
+	if iso.disallowCodegen {
+		return iso.throw("EvalError", "Code generation from strings disallowed for this context")
+	}
+	return nil
+}
+
 // RegisterHostFunc binds a Go host function directly onto the Isolate's global object,
 // callable from Ignition, Sparkplug, Maglev, and Turboshaft.
+// MakeHostConstructor lets a host function be called with new, as d8's version is.
+func (iso *Isolate) MakeHostConstructor(name string) {
+	v, ok := iso.global.Get(name)
+	if !ok || v.Kind != value.KindFunction {
+		return
+	}
+	f := v.Fn()
+	f.New = func(ctx context.Context, nt value.Value, _ []value.Value) (value.Value, error) {
+		o, err := iso.newFrom(ctx, nt, iso.objProto)
+		return value.FromObject(o), err
+	}
+}
+
 func (iso *Isolate) RegisterHostFunc(name string, fn value.NativeFunc) {
 	iso.global.Set(name, value.FromFunc(&value.Function{Name: name, Native: fn}))
 }
@@ -235,7 +296,7 @@ func (iso *Isolate) Eval(ctx context.Context, src string) (V, error) {
 // EvalNamed is Eval for a script with a name, which stack traces show.
 func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (v V, err error) {
 	defer iso.contain(iso.depth, &err)
-	prog, err := ast.Parse(src)
+	prog, err := ast.ParseWith(src, ast.Options{ExperimentalRegexp: iso.experimentalRegexp})
 	if err != nil {
 		return V{}, fmt.Errorf("parse: %w", err)
 	}
@@ -252,9 +313,13 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 	if src.Kind != value.KindString {
 		return src, nil
 	}
+	if err := iso.codegenAllowed(); err != nil {
+		return V{}, err
+	}
 	if err := iso.CheckDepth(); err != nil {
 		return V{}, err
 	}
+	opts.ExperimentalRegexp = iso.experimentalRegexp
 	prog, err := ast.ParseWith(src.Str, opts)
 	if err != nil {
 		return V{}, iso.syntaxError(err)
@@ -265,6 +330,14 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 	}
 	ba := ignition.CompileScript(prog, "", opts)
 	ba.Name = "eval"
+	if src := ba.Src(); src != nil {
+		src.FromEval = true
+	}
+	if src := ba.Src(); src != nil && opts.Eval {
+		if src.Name == "" {
+			src.EvalOrigin = iso.evalOrigin()
+		}
+	}
 	return ignition.Run(ctx, iso, ignition.NewClosure(ba, env), iso.global.Self(), nil)
 }
 
@@ -447,7 +520,15 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 	}
 	this := value.FromObject(value.NewObject(iso.shapes, proto))
 	if fn.IsClass {
-		if err := ignition.InitFields(ctx, iso, fn, this); err != nil {
+		// The constructor is on the stack while its instance fields run.
+		info := iso.newInfo()
+		info.Fn, info.This, info.Ctor, info.PC, info.Args, info.Promise = fn, this, true, 0, args, nil
+		info.Up = iso.top
+		iso.top = info
+		err := ignition.InitFields(ctx, iso, fn, this)
+		iso.top = info.Up
+		iso.freeCallInfo(info)
+		if err != nil {
 			return V{}, err
 		}
 	}
@@ -507,6 +588,9 @@ func (iso *Isolate) IndexedProtos(p *value.Object) bool {
 	for ; p != nil; p = p.Proto {
 		if p == iso.arrProto && p.Proto == iso.objProto && iso.objProto.Proto == nil {
 			g := &iso.guards
+			if arr := p.ArrOwner; arr != nil && (arr.Slow || arr.Len() > 0) {
+				return true
+			}
 			if a, o := p.Shape.ID, iso.objProto.Shape.ID; a != g.idxArr || o != g.idxObj {
 				g.idxArr, g.idxObj, g.indexed = a, o, iso.hasIndex(p) || iso.hasIndex(iso.objProto)
 			}

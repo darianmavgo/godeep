@@ -297,6 +297,7 @@ type BytecodeArray struct {
 	IsDerived   bool
 	Strict      bool
 	IsEval      bool
+	start       int32 // source offset of the function
 	self        bool
 	opts        ast.Options // of the enclosing eval code
 	src         *Source
@@ -352,6 +353,9 @@ type Source struct {
 	Text  string
 	Name  string
 	lines []int32
+	// EvalOrigin is "eval at f (file:line:col)" for code made by eval.
+	EvalOrigin string
+	FromEval   bool
 }
 
 // Line returns the 1-based line and column of offset pos.
@@ -370,6 +374,14 @@ func (s *Source) Line(pos int) (line, col int) {
 
 // Src returns the script the function comes from.
 func (ba *BytecodeArray) Src() *Source { return ba.src }
+
+// Start is the source offset where this function begins.
+func (ba *BytecodeArray) Start() int {
+	if ba.fn != nil {
+		return ba.fn.Pos
+	}
+	return int(ba.start)
+}
 
 // Pos returns the source range recorded for the instruction at pc, or the
 // last one before it.

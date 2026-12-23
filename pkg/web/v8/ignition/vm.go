@@ -1314,6 +1314,9 @@ func assignLookup(ctx Ctx, h Host, env *value.Env, name string, v V, mode int32)
 		} else if c == 3 || c == 4 {
 			return throwUsing(h, c == 4)
 		} else if c == 2 {
+			if mode == 1 {
+				return throwConst(h)
+			}
 			return nil
 		}
 	}

@@ -251,10 +251,12 @@ class GdOmnibox extends HTMLElement {
           padding: 0 12px;
           gap: 8px;
         }
+        form:hover:not(:focus-within) { background: color-mix(in srgb, var(--omnibox-bg) 88%, var(--text)); }
         form:focus-within {
           background: var(--omnibox-focus);
           border-color: var(--accent);
         }
+        form, form input { cursor: text; }
         .kind-pill {
           font-size: 10px;
           font-weight: 600;
@@ -287,10 +289,32 @@ class GdOmnibox extends HTMLElement {
     this.shadowRoot.querySelector('#back').addEventListener('click', () => this.dispatchEvent(new CustomEvent('nav-back')));
     this.shadowRoot.querySelector('#fwd').addEventListener('click', () => this.dispatchEvent(new CustomEvent('nav-forward')));
     this.shadowRoot.querySelector('#reload').addEventListener('click', () => this.dispatchEvent(new CustomEvent('nav-reload')));
-    this.shadowRoot.querySelector('#nav-form').addEventListener('submit', e => {
+    const form = this.shadowRoot.querySelector('#nav-form');
+    const input = this.shadowRoot.querySelector('input');
+    form.addEventListener('submit', e => {
       e.preventDefault();
-      const val = this.shadowRoot.querySelector('input').value.trim();
+      const val = input.value.trim();
       if (val) this.dispatchEvent(new CustomEvent('nav-go', { detail: val }));
+    });
+    // Chrome on macOS: the click that focuses the omnibox selects all of it
+    // on mouseup, unless the pointer was dragged.
+    let selectOnUp = false, downX = 0, downY = 0;
+    form.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      const focused = this.shadowRoot.activeElement === input;
+      selectOnUp = !focused && !e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey;
+      downX = e.clientX; downY = e.clientY;
+      if (!focused) input.focus();
+    });
+    window.addEventListener('mousemove', e => {
+      if (selectOnUp && Math.hypot(e.clientX - downX, e.clientY - downY) > 4) selectOnUp = false;
+    });
+    window.addEventListener('mouseup', e => {
+      if (selectOnUp && e.button === 0) {
+        // After the input's own mouseup, which would otherwise place a caret.
+        queueMicrotask(() => input.select());
+      }
+      selectOnUp = false;
     });
   }
 }

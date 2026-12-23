@@ -178,7 +178,9 @@ func (iso *Isolate) installBuiltins() {
 	t.FuncProto = iso.funcProto
 	iso.arrProto = o(iso.objProto)
 	t.ArrayProto = iso.arrProto
-	iso.arrProto.Define("length", value.Smi(0), value.Writable)
+	ap := value.NewArray(nil, iso.objProto)
+	ap.Tree, ap.Props = iso.arrProto.Tree, iso.arrProto
+	iso.arrProto.ArrOwner, iso.arrProto.Exotic = ap, true
 	for _, p := range []**value.Object{
 		&iso.strProto, &iso.numProto, &iso.boolProto, &iso.bigIntProto, &iso.symProto, &iso.errProto,
 		&iso.mapProto, &iso.setProto, &iso.weakMapProto, &iso.weakSetProto, &iso.regExpProto, &iso.promiseProto,
@@ -188,8 +190,16 @@ func (iso *Isolate) installBuiltins() {
 	}
 	t.GenFuncProto, t.AsyncFuncProto, t.AsyncGenFuncProto = o(iso.funcProto), o(iso.funcProto), o(iso.funcProto)
 	t.ArrayIterProto, t.GenProto, t.AsyncGenProto = o(t.IterProto), o(t.IterProto), o(t.AsyncIterProto)
-	iso.global = o(iso.objProto)
+	// V8 puts an anonymous global prototype between the global object and
+	// Object.prototype. Its constructor returns the global object.
+	gp := o(iso.objProto)
+	iso.global = o(gp)
 	iso.global.MakeDict()
+	gc := &value.Function{Strict: true}
+	gc.Native = func(Ctx, V, []V) (V, error) { return iso.global.Self(), nil }
+	gc.New = func(Ctx, V, []V) (V, error) { return iso.global.Self(), nil }
+	gc.Own(t).Define("prototype", gp.Self(), 0)
+	gp.Define("constructor", value.FromFunc(gc), value.HiddenFlags)
 	t.ThrowTypeError = iso.fn("", 0, func(Ctx, V, []V) (V, error) {
 		return V{}, iso.typeError("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them")
 	})

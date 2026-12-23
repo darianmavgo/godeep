@@ -46,6 +46,8 @@ func RenderCall(s string) string {
 				b.WriteString("(...)")
 			case c == '(':
 				b.WriteString(RenderCall(s[1 : e-1]))
+			case c == '{':
+				b.WriteString(renderObject(s[i:e]))
 			default:
 				b.WriteString(intermediate)
 			}
@@ -70,6 +72,36 @@ func RenderCall(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// renderObject prints an object literal the way V8's CallPrinter does:
+// an empty literal stays {}, and each property becomes an intermediate value.
+func renderObject(s string) string {
+	if len(s) < 2 || s[len(s)-1] != '}' {
+		return intermediate
+	}
+	body := s[1 : len(s)-1]
+	n := 0
+	start := 0
+	count := func(part string) {
+		if strings.TrimSpace(part) != "" {
+			n++
+		}
+	}
+	for i := 0; i < len(body); {
+		switch body[i] {
+		case '(', '[', '{', '\'', '"', '`':
+			i = skipGroup(body, i)
+		case ',':
+			count(body[start:i])
+			i++
+			start = i
+		default:
+			i++
+		}
+	}
+	count(body[start:])
+	return "{" + strings.Repeat(intermediate, n) + "}"
 }
 
 func wordByte(c byte) bool {
