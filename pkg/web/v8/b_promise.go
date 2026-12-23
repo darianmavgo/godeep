@@ -141,7 +141,7 @@ func (iso *Isolate) resolvers(o *value.Object) (resolve, reject func(ctx Ctx, v 
 			iso.settle(p, value.PromiseFulfilled, v)
 			return
 		}
-		if v.Kind == value.KindObject && v.Obj() == o {
+		if v.Kind() == value.KindObject && v.Obj() == o {
 			iso.settle(p, value.PromiseRejected, iso.MakeError("TypeError", "Chaining cycle detected for promise #<Promise>"))
 			return
 		}
@@ -159,7 +159,7 @@ func (iso *Isolate) resolvers(o *value.Object) (resolve, reject func(ctx Ctx, v 
 		iso.EnqueueMicrotask(func(ctx Ctx) {
 			res, rej := iso.resolvers(o)
 			if then.Fn() != nil && then.Fn() == iso.intr["PromiseThen"].Fn() && iso.isPromise(v) {
-				if c, err := iso.speciesCtor(ctx, v); err == nil && (c.Kind == kindUndef || c.Fn() == iso.promiseCtor) {
+				if c, err := iso.speciesCtor(ctx, v); err == nil && (c.Kind() == kindUndef || c.Fn() == iso.promiseCtor) {
 					iso.react(v.Obj().PromiseData(), func(ctx Ctx, s value.PromiseState, x V) {
 						if s == value.PromiseRejected {
 							rej(ctx, x)
@@ -217,7 +217,7 @@ func (iso *Isolate) NewRejectedPromise(v V) V {
 }
 
 func (iso *Isolate) isPromise(v V) bool {
-	return v.Kind == value.KindObject && v.Obj().PromiseData() != nil
+	return v.Kind() == value.KindObject && v.Obj().PromiseData() != nil
 }
 
 // AttachPromiseHandlers calls one of the functions when p settles.
@@ -286,7 +286,7 @@ type capability struct {
 }
 
 func (iso *Isolate) newCapability(ctx Ctx, c V) (*capability, error) {
-	if c.Kind == value.KindFunction && c.Fn() == iso.promiseCtor {
+	if c.Kind() == value.KindFunction && c.Fn() == iso.promiseCtor {
 		o := iso.newPromise()
 		res, rej := iso.resolvers(o)
 		return &capability{
@@ -300,7 +300,7 @@ func (iso *Isolate) newCapability(ctx Ctx, c V) (*capability, error) {
 	}
 	cp := &capability{}
 	ex := iso.fn("", 2, func(_ Ctx, _ V, a []V) (V, error) {
-		if cp.resV.Kind != kindUndef || cp.rejV.Kind != kindUndef {
+		if cp.resV.Kind() != kindUndef || cp.rejV.Kind() != kindUndef {
 			return V{}, iso.typeError("Promise executor has already been invoked with non-undefined arguments")
 		}
 		cp.resV, cp.rejV = arg(a, 0), arg(a, 1)
@@ -321,7 +321,7 @@ func (iso *Isolate) newCapability(ctx Ctx, c V) (*capability, error) {
 
 // fns returns the resolving functions as JavaScript values.
 func (iso *Isolate) fns(cp *capability) (V, V) {
-	if cp.resV.Kind == kindUndef {
+	if cp.resV.Kind() == kindUndef {
 		cp.resV, cp.rejV = iso.resolverFns(func(ctx Ctx, v V) { _ = cp.resolve(ctx, v) }, func(ctx Ctx, v V) { _ = cp.reject(ctx, v) })
 	}
 	return cp.resV, cp.rejV
@@ -564,7 +564,7 @@ func (iso *Isolate) installPromise() {
 		if err != nil {
 			return V{}, err
 		}
-		if k.Kind == kindUndef {
+		if k.Kind() == kindUndef {
 			k = value.FromFunc(iso.promiseCtor)
 		}
 		cp, err := iso.newCapability(ctx, k)
@@ -583,7 +583,7 @@ func (iso *Isolate) installPromise() {
 		if err != nil {
 			return V{}, err
 		}
-		if k.Kind == kindUndef {
+		if k.Kind() == kindUndef {
 			k = value.FromFunc(iso.promiseCtor)
 		}
 		fn := arg(a, 0)

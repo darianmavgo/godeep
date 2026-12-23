@@ -43,13 +43,13 @@ func (iso *Isolate) hiddenFrame(fn *value.Function) bool {
 			if o == nil {
 				return
 			}
-			if v, ok := o.Get(k); ok && v.Kind == value.KindFunction {
+			if v, ok := o.Get(k); ok && v.Kind() == value.KindFunction {
 				iso.hiddenFns[v.Fn()] = true
 			}
 		}
 		add(iso.funcProto, "call")
 		add(iso.funcProto, "apply")
-		if r, ok := iso.global.Get("Reflect"); ok && r.Kind == value.KindObject {
+		if r, ok := iso.global.Get("Reflect"); ok && r.Kind() == value.KindObject {
 			add(r.Obj(), "apply")
 			add(r.Obj(), "construct")
 		}
@@ -119,11 +119,11 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 }
 
 func (iso *Isolate) toplevel(s *callSite) bool {
-	return s.this.IsNullish() || s.this.Kind == value.KindHole || s.this.Kind == value.KindObject && s.this.Obj() == iso.global
+	return s.this.IsNullish() || s.this.Kind() == value.KindHole || s.this.Kind() == value.KindObject && s.this.Obj() == iso.global
 }
 
 func (s *callSite) typeName() string {
-	switch s.this.Kind {
+	switch s.this.Kind() {
 	case value.KindUndefined, value.KindNull, value.KindHole:
 		return ""
 	case value.KindFunction:
@@ -146,8 +146,8 @@ func (s *callSite) typeName() string {
 		}
 		for p := s.this.Obj(); p != nil && p.ProxyData() == nil; p = p.Proto {
 			if d := p.GetOwnDescriptor(value.SymToStringTag.Key); d != nil {
-				if !d.IsAccessor() && d.Value.Kind == value.KindString {
-					return d.Value.Str
+				if !d.IsAccessor() && d.Value.Kind() == value.KindString {
+					return d.Value.Str()
 				}
 				break
 			}
@@ -161,7 +161,7 @@ func (s *callSite) typeName() string {
 // function, as V8 does when it prints a stack frame.
 func (iso *Isolate) inferredMethod(s *callSite) string {
 	var o *value.Object
-	switch s.this.Kind {
+	switch s.this.Kind() {
 	case value.KindObject:
 		o = s.this.Obj()
 	case value.KindFunction:
@@ -186,7 +186,7 @@ func (iso *Isolate) inferredMethod(s *callSite) string {
 			if i < 0 {
 				continue
 			}
-			if v := o.Slots[i]; v.Kind == value.KindFunction && v.Fn() == s.fn {
+			if v := o.Slots[i]; v.Kind() == value.KindFunction && v.Fn() == s.fn {
 				s.method = k
 				return k
 			}
@@ -201,8 +201,8 @@ func (s *callSite) name() string {
 		return ""
 	}
 	if p := s.fn.Props; p != nil {
-		if d := p.GetOwnDescriptor("name"); d != nil && d.Value.Kind == value.KindString {
-			return d.Value.Str
+		if d := p.GetOwnDescriptor("name"); d != nil && d.Value.Kind() == value.KindString {
+			return d.Value.Str()
 		}
 	}
 	return s.fn.Name
@@ -398,7 +398,7 @@ func (iso *Isolate) stackLimit() int {
 		return 10
 	}
 	d := c.GetOwnDescriptor("stackTraceLimit")
-	if d == nil || !d.Value.IsNumeric() || d.Value.Kind == value.KindBigInt {
+	if d == nil || !d.Value.IsNumeric() || d.Value.Kind() == value.KindBigInt {
 		return -1
 	}
 	n := d.Value.ToNumber()
@@ -418,7 +418,7 @@ func (iso *Isolate) formatTrace(ctx Ctx, o V, t *trace) (V, error) {
 	t.done = true
 	if t.lazy && ctx != nil {
 		n := "Error"
-		if v, err := ignition.GetV(ctx, iso, o, "name"); err == nil && v.Kind != kindUndef {
+		if v, err := ignition.GetV(ctx, iso, o, "name"); err == nil && v.Kind() != kindUndef {
 			if s, err := ignition.ToStr(ctx, iso, v); err == nil {
 				n = s
 			}
@@ -466,7 +466,7 @@ func (iso *Isolate) addStack(o *value.Object, header string, sites []callSite) {
 	t := &trace{header: header, sites: sites}
 	if o.Data == nil {
 		o.Data = t
-		o.Define("stack", V{Kind: value.KindAccessor, Ref: iso.stackAccessor()}, value.Configurable|value.AccessorProp)
+		o.Define("stack", value.FromAccessor(iso.stackAccessor()), value.Configurable|value.AccessorProp)
 		return
 	}
 	v, _ := iso.formatTrace(nil, o.Self(), t)
@@ -501,7 +501,7 @@ func (iso *Isolate) MakeError(name, msg string) V {
 func (iso *Isolate) errorString(ctx Ctx, this V) (string, error) {
 	get := func(k, def string) (string, error) {
 		v, err := ignition.GetV(ctx, iso, this, k)
-		if err != nil || v.Kind == kindUndef {
+		if err != nil || v.Kind() == kindUndef {
 			return def, err
 		}
 		return ignition.ToStr(ctx, iso, v)
@@ -524,7 +524,7 @@ func (iso *Isolate) errorString(ctx Ctx, this V) (string, error) {
 
 func (iso *Isolate) installErrors() {
 	iso.intr["stackGet"] = iso.fn("stack", 0, func(ctx Ctx, this V, _ []V) (V, error) {
-		if this.Kind != value.KindObject {
+		if this.Kind() != value.KindObject {
 			return V{}, nil
 		}
 		o := this.Obj()
@@ -551,7 +551,7 @@ func (iso *Isolate) installErrors() {
 		msgAt := n - 1
 		var self *value.Function
 		mk := func(ctx Ctx, nt V, a []V) (V, error) {
-			if nt.Kind == kindUndef {
+			if nt.Kind() == kindUndef {
 				nt = value.FromFunc(self)
 			}
 			o, err := iso.newFrom(ctx, nt, proto)
@@ -563,16 +563,16 @@ func (iso *Isolate) installErrors() {
 			limit := iso.stackLimit()
 			if limit >= 0 {
 				var skip *value.Function
-				if nt.Kind == value.KindFunction {
+				if nt.Kind() == value.KindFunction {
 					skip = nt.Fn()
 				}
 				sites = iso.capture(limit, 1, skip)
 			}
 			if limit >= 0 {
 				o.Data = &trace{sites: sites}
-				o.Define("stack", V{Kind: value.KindAccessor, Ref: iso.stackAccessor()}, value.Configurable|value.AccessorProp)
+				o.Define("stack", value.FromAccessor(iso.stackAccessor()), value.Configurable|value.AccessorProp)
 			}
-			if m := arg(a, msgAt); m.Kind != kindUndef {
+			if m := arg(a, msgAt); m.Kind() != kindUndef {
 				s, err := ignition.ToStr(ctx, iso, m)
 				if err != nil {
 					return V{}, err
@@ -603,7 +603,7 @@ func (iso *Isolate) installErrors() {
 					t.header = name
 				}
 				t.lazy = true
-				if m, err := ignition.GetV(ctx, iso, value.FromObject(o), "message"); err == nil && m.Kind != kindUndef {
+				if m, err := ignition.GetV(ctx, iso, value.FromObject(o), "message"); err == nil && m.Kind() != kindUndef {
 					t.msg, _ = ignition.ToStr(ctx, iso, m)
 				}
 			}
@@ -652,7 +652,7 @@ func (iso *Isolate) installErrors() {
 		}
 		var skip *value.Function
 		drop := 1
-		if f := arg(a, 1); f.Kind == value.KindFunction {
+		if f := arg(a, 1); f.Kind() == value.KindFunction {
 			skip, drop = f.Fn(), 0
 		}
 		header, err := iso.errorString(ctx, o)
@@ -663,7 +663,7 @@ func (iso *Isolate) installErrors() {
 		// The trace belongs to the property, so that objects with other data
 		// can have one as well.
 		owner := func(this V) bool {
-			return this.Kind == value.KindObject && this.Obj() == x
+			return this.Kind() == value.KindObject && this.Obj() == x
 		}
 		get := iso.fn("stack", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 			if !owner(this) {
@@ -677,12 +677,12 @@ func (iso *Isolate) installErrors() {
 			}
 			return V{}, nil
 		})
-		x.Define("stack", V{Kind: value.KindAccessor, Ref: &value.Accessor{Get: get, Set: set}}, value.Configurable|value.AccessorProp)
+		x.Define("stack", value.FromAccessor(&value.Accessor{Get: get, Set: set}), value.Configurable|value.AccessorProp)
 		return V{}, nil
 	})
 	iso.method(c, "isError", 1, func(_ Ctx, _ V, a []V) (V, error) {
 		v := arg(a, 0)
-		return boolv(v.Kind == value.KindObject && v.Obj().IsError), nil
+		return boolv(v.Kind() == value.KindObject && v.Obj().IsError), nil
 	})
 	iso.method(iso.errProto, "toString", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 		if !this.IsObject() {
@@ -704,7 +704,7 @@ func (iso *Isolate) installCallSite() {
 	p.Define("constructor", cs, value.HiddenFlags)
 	def := func(name string, f func(s *callSite) V) {
 		iso.method(p, name, 0, func(_ Ctx, this V, _ []V) (V, error) {
-			if this.Kind == value.KindObject {
+			if this.Kind() == value.KindObject {
 				if s, ok := this.Obj().Data.(*callSite); ok {
 					return f(s), nil
 				}

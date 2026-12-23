@@ -543,7 +543,7 @@ func parseDate(loc *time.Location, s string) float64 {
 }
 
 func (iso *Isolate) thisDate(this V, name string) (*value.JSDate, error) {
-	if this.Kind == value.KindObject && this.Obj().DateData() != nil {
+	if this.Kind() == value.KindObject && this.Obj().DateData() != nil {
 		return this.Obj().DateData(), nil
 	}
 	return nil, iso.incompatible("Date.prototype."+name, this)
@@ -582,7 +582,7 @@ func (iso *Isolate) installDate() {
 			t = now()
 		case 1:
 			v := a[0]
-			if v.Kind == value.KindObject && v.Obj().DateData() != nil {
+			if v.Kind() == value.KindObject && v.Obj().DateData() != nil {
 				t = v.Obj().DateData().Ms
 				break
 			}
@@ -590,8 +590,8 @@ func (iso *Isolate) installDate() {
 			if err != nil {
 				return V{}, err
 			}
-			if v.Kind == value.KindString {
-				t = parseDate(loc, v.Str)
+			if v.Kind() == value.KindString {
+				t = parseDate(loc, v.Str())
 			} else if t, err = ignition.ToNumber(ctx, iso, v); err != nil {
 				return V{}, err
 			}
@@ -805,9 +805,9 @@ func (iso *Isolate) installDate() {
 		h := arg(a, 0)
 		order := []string{"toString", "valueOf"}
 		switch {
-		case h.Kind == value.KindString && h.Str == "number":
+		case h.Kind() == value.KindString && h.Str() == "number":
 			order = []string{"valueOf", "toString"}
-		case h.Kind == value.KindString && (h.Str == "string" || h.Str == "default"):
+		case h.Kind() == value.KindString && (h.Str() == "string" || h.Str() == "default"):
 		default:
 			return V{}, iso.typeError("Invalid hint: %s", ignition.Describe2(h))
 		}

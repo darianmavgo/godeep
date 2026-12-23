@@ -133,10 +133,10 @@ func roundedDigits(f float64, n int, fixed bool) (digits string, exp int) {
 }
 
 func (iso *Isolate) thisNum(name string, v V) (float64, error) {
-	if v.Kind == value.KindObject && v.Obj().Boxed() != nil {
+	if v.Kind() == value.KindObject && v.Obj().Boxed() != nil {
 		v = *v.Obj().Boxed()
 	}
-	if v.Kind == value.KindSmi || v.Kind == value.KindNumber {
+	if v.Kind() == value.KindSmi || v.Kind() == value.KindNumber {
 		return v.ToNumber(), nil
 	}
 	return 0, iso.typeError("Number.prototype.%s requires that 'this' be a Number", name)
@@ -153,13 +153,13 @@ func (iso *Isolate) installNumber() {
 			if err != nil {
 				return V{}, err
 			}
-			if x.Kind == value.KindBigInt {
+			if x.Kind() == value.KindBigInt {
 				f, _ := new(big.Float).SetInt(x.Big()).Float64()
 				x = num(f)
 			}
 			v = x
 		}
-		if nt.Kind == kindUndef {
+		if nt.Kind() == kindUndef {
 			return v, nil
 		}
 		o, err := iso.newFrom(ctx, nt, p)
@@ -177,7 +177,7 @@ func (iso *Isolate) installNumber() {
 	test := func(name string, f func(float64) bool) {
 		iso.method(c, name, 1, func(_ Ctx, _ V, a []V) (V, error) {
 			v := arg(a, 0)
-			return boolv((v.Kind == value.KindSmi || v.Kind == value.KindNumber) && f(v.ToNumber())), nil
+			return boolv((v.Kind() == value.KindSmi || v.Kind() == value.KindNumber) && f(v.ToNumber())), nil
 		})
 	}
 	finite := func(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
@@ -187,7 +187,7 @@ func (iso *Isolate) installNumber() {
 	test("isSafeInteger", func(f float64) bool { return f == math.Trunc(f) && math.Abs(f) <= maxLen })
 	g := iso.global
 	pf := iso.method(g, "parseFloat", 1, func(ctx Ctx, _ V, a []V) (V, error) {
-		if v := arg(a, 0); v.Kind == value.KindSmi {
+		if v := arg(a, 0); v.Kind() == value.KindSmi {
 			return v, nil
 		}
 		s, err := ignition.ToStr(ctx, iso, arg(a, 0))
@@ -238,7 +238,7 @@ func (iso *Isolate) installNumber() {
 		if n < 0 || n > 100 {
 			return V{}, iso.throw("RangeError", "toExponential() argument must be between 0 and 100")
 		}
-		if arg(a, 0).Kind == kindUndef {
+		if arg(a, 0).Kind() == kindUndef {
 			return str(fixExp(strconv.FormatFloat(x+0, 'e', -1, 64))), nil
 		}
 		if x == 0 {
@@ -273,7 +273,7 @@ func (iso *Isolate) installNumber() {
 		return str(toFixed(x, int(n))), nil
 	})
 	def("toPrecision", 1, func(ctx Ctx, x float64, a []V) (V, error) {
-		if arg(a, 0).Kind == kindUndef {
+		if arg(a, 0).Kind() == kindUndef {
 			return str(value.NumberToString(x)), nil
 		}
 		n, err := ignition.ToInt(ctx, iso, a[0])
@@ -314,7 +314,7 @@ func (iso *Isolate) installNumber() {
 	})
 	def("toString", 1, func(ctx Ctx, x float64, a []V) (V, error) {
 		r := 10.0
-		if v := arg(a, 0); v.Kind != kindUndef {
+		if v := arg(a, 0); v.Kind() != kindUndef {
 			var err error
 			if r, err = ignition.ToInt(ctx, iso, v); err != nil {
 				return V{}, err
@@ -348,10 +348,10 @@ func (iso *Isolate) installNumber() {
 		return value.FromObject(o), nil
 	})
 	thisBool := func(name string, v V) (V, error) {
-		if v.Kind == value.KindObject && v.Obj().Boxed() != nil {
+		if v.Kind() == value.KindObject && v.Obj().Boxed() != nil {
 			v = *v.Obj().Boxed()
 		}
-		if v.Kind != value.KindBool {
+		if v.Kind() != value.KindBool {
 			return V{}, iso.typeError("Boolean.prototype.%s requires that 'this' be a Boolean", name)
 		}
 		return v, nil
@@ -397,7 +397,7 @@ func (iso *Isolate) installBigInt() {
 		if err != nil {
 			return V{}, err
 		}
-		if x.Kind == value.KindSmi || x.Kind == value.KindNumber {
+		if x.Kind() == value.KindSmi || x.Kind() == value.KindNumber {
 			n := x.ToNumber()
 			if n != math.Trunc(n) || math.IsInf(n, 0) {
 				return V{}, iso.throw("RangeError", "The number %s cannot be converted to a BigInt because it is not an integer", value.NumberToString(n))
@@ -442,10 +442,10 @@ func (iso *Isolate) installBigInt() {
 	as("asUintN", false)
 	as("asIntN", true)
 	this := func(name string, v V) (*big.Int, error) {
-		if v.Kind == value.KindObject && v.Obj().Boxed() != nil {
+		if v.Kind() == value.KindObject && v.Obj().Boxed() != nil {
 			v = *v.Obj().Boxed()
 		}
-		if v.Kind != value.KindBigInt {
+		if v.Kind() != value.KindBigInt {
 			return nil, iso.typeError("BigInt.prototype.%s requires that 'this' be a BigInt", name)
 		}
 		return v.Big(), nil
@@ -464,7 +464,7 @@ func (iso *Isolate) installBigInt() {
 			return V{}, err
 		}
 		r := 10.0
-		if v := arg(a, 0); v.Kind != kindUndef {
+		if v := arg(a, 0); v.Kind() != kindUndef {
 			if r, err = ignition.ToInt(ctx, iso, v); err != nil {
 				return V{}, err
 			}
@@ -494,8 +494,8 @@ func (iso *Isolate) installMath() {
 	one := func(name string, f func(float64) float64) {
 		iso.method(m, name, 1, func(ctx Ctx, _ V, a []V) (V, error) {
 			v := arg(a, 0)
-			if v.Kind == value.KindNumber {
-				return num(f(v.Num)), nil
+			if v.Kind() == value.KindNumber {
+				return num(f(v.Num())), nil
 			}
 			x, err := ignition.ToNumber(ctx, iso, v)
 			if err != nil {
@@ -566,8 +566,8 @@ func (iso *Isolate) installMath() {
 		iso.method(m, name, 2, func(ctx Ctx, _ V, a []V) (V, error) {
 			r := math.Inf(int(sign))
 			for i, v := range a {
-				if v.Kind == value.KindSmi {
-					if f := float64(v.Int); (f-r)*sign < 0 || i == 0 {
+				if v.Kind() == value.KindSmi {
+					if f := float64(v.Int()); (f-r)*sign < 0 || i == 0 {
 						r = f
 					} else if f == 0 && r == 0 && sign < 0 {
 						r = 0
@@ -638,7 +638,7 @@ func (iso *Isolate) installMath() {
 		inf, nan, any := 0, false, false
 		negz := true
 		err := ignition.Iterate(ctx, iso, arg(a, 0), func(v V) error {
-			if v.Kind != value.KindSmi && v.Kind != value.KindNumber {
+			if v.Kind() != value.KindSmi && v.Kind() != value.KindNumber {
 				return iso.typeError("%s is not a number", ignition.Describe(v))
 			}
 			f := v.ToNumber()

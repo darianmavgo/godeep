@@ -153,7 +153,7 @@ func (iso *Isolate) SetIteratorChunking() {
 func (iso *Isolate) SetExperimentalRegexp(on bool) {
 	if on && !iso.experimentalRegexp && iso.regExpProto != nil {
 		iso.getter(iso.regExpProto, "linear", "linear", func(_ Ctx, this V, _ []V) (V, error) {
-			if this.Kind == value.KindObject {
+			if this.Kind() == value.KindObject {
 				if d := this.Obj().RegExpData(); d != nil {
 					return boolv(strings.IndexByte(d.Flags, 'l') >= 0), nil
 				}
@@ -182,7 +182,7 @@ func (iso *Isolate) codegenAllowed() error {
 // MakeHostConstructor lets a host function be called with new, as d8's version is.
 func (iso *Isolate) MakeHostConstructor(name string) {
 	v, ok := iso.global.Get(name)
-	if !ok || v.Kind != value.KindFunction {
+	if !ok || v.Kind() != value.KindFunction {
 		return
 	}
 	f := v.Fn()
@@ -202,7 +202,7 @@ func (iso *Isolate) SetGlobal(name string, v V) { iso.global.Set(name, v) }
 // GetGlobal retrieves a global variable, whichever way a script declared it.
 func (iso *Isolate) GetGlobal(name string) (V, bool) {
 	if c := iso.cells[name]; c != nil {
-		return c.V, c.V.Kind != value.KindHole
+		return c.V, c.V.Kind() != value.KindHole
 	}
 	return iso.global.Get(name)
 }
@@ -210,7 +210,7 @@ func (iso *Isolate) GetGlobal(name string) (V, bool) {
 // LookupFunction looks up a top-level global JS function by name.
 func (iso *Isolate) LookupFunction(name string) (*value.Function, bool) {
 	v, ok := iso.GetGlobal(name)
-	if !ok || v.Kind != value.KindFunction {
+	if !ok || v.Kind() != value.KindFunction {
 		return nil, false
 	}
 	return v.Fn(), true
@@ -342,7 +342,7 @@ var evalThis = &value.ScopeInfo{Names: []string{".this"}, Consts: []uint8{1}, Ho
 
 // DirectEval implements eval with access to the variables in env.
 func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options) (V, error) {
-	if src.Kind != value.KindString {
+	if src.Kind() != value.KindString {
 		return src, nil
 	}
 	if err := iso.codegenAllowed(); err != nil {
@@ -352,7 +352,7 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 		return V{}, err
 	}
 	opts.ExperimentalRegexp = iso.experimentalRegexp
-	prog, err := ast.ParseWith(src.Str, opts)
+	prog, err := ast.ParseWith(src.Str(), opts)
 	if err != nil {
 		return V{}, iso.syntaxError(err)
 	}
@@ -405,7 +405,7 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 	if len(args) > maxArgs {
 		return V{}, iso.tooDeep()
 	}
-	switch callee.Kind {
+	switch callee.Kind() {
 	case value.KindFunction:
 		fn := callee.Fn()
 		if fn.Bytecode != nil {
@@ -429,7 +429,7 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 			if err != nil {
 				return V{}, err
 			}
-			if trap.Kind == value.KindUndefined {
+			if trap.Kind() == value.KindUndefined {
 				return iso.Call(ctx, px.Target, this, args)
 			}
 			return iso.Call(ctx, trap, px.Handler, []V{px.Target, this, iso.array(append([]V(nil), args...))})
@@ -464,21 +464,21 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 		if len(b.Args) > 0 {
 			args = append(append(make([]V, 0, len(b.Args)+len(args)), b.Args...), args...)
 		}
-		if target.Kind == value.KindUndefined {
+		if target.Kind() == value.KindUndefined {
 			return iso.Call(ctx, b.Target, b.This, args)
 		}
-		if target.Kind == value.KindFunction && target.Fn() == fn {
+		if target.Kind() == value.KindFunction && target.Fn() == fn {
 			target = b.Target
 		}
 		return iso.Construct(ctx, b.Target, args, target)
 	}
-	if fn.Quick != nil && target.Kind == value.KindUndefined {
+	if fn.Quick != nil && target.Kind() == value.KindUndefined {
 		if v, ok := fn.Quick(this, args); ok {
 			return v, nil
 		}
 	}
 	c := iso.newInfo()
-	c.Fn, c.This, c.Ctor = fn, this, target.Kind != value.KindUndefined
+	c.Fn, c.This, c.Ctor = fn, this, target.Kind() != value.KindUndefined
 	if err := iso.Enter(c); err != nil {
 		return V{}, err
 	}
@@ -512,7 +512,7 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 	if err := ctx.Err(); err != nil {
 		return V{}, err
 	}
-	if newTarget.Kind == value.KindUndefined {
+	if newTarget.Kind() == value.KindUndefined {
 		newTarget = callee
 	}
 	if len(args) > maxArgs {
@@ -521,7 +521,7 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 	if !callee.IsConstructor() {
 		return V{}, ignition.Throw(iso, "TypeError", "%s is not a constructor", ignition.Describe(callee))
 	}
-	if callee.Kind == value.KindObject {
+	if callee.Kind() == value.KindObject {
 		px := callee.Obj().ProxyData()
 		if err := iso.CheckDepth(); err != nil {
 			return V{}, err
@@ -535,7 +535,7 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 		if err != nil {
 			return V{}, err
 		}
-		if trap.Kind == value.KindUndefined {
+		if trap.Kind() == value.KindUndefined {
 			return iso.Construct(ctx, px.Target, args, newTarget)
 		}
 		v, err := iso.Call(ctx, trap, px.Handler, []V{px.Target, iso.array(append([]V(nil), args...)), newTarget})
@@ -549,7 +549,7 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 		return iso.callNative(ctx, fn, V{}, args, newTarget)
 	}
 	if fn.IsDerived {
-		return ignition.RunWithTarget(ctx, iso, fn, V{Kind: value.KindHole}, args, newTarget)
+		return ignition.RunWithTarget(ctx, iso, fn, value.Hole(), args, newTarget)
 	}
 	proto, err := ignition.ProtoFromCtor(ctx, iso, newTarget, iso.objProto)
 	if err != nil {

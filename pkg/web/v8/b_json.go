@@ -93,7 +93,7 @@ func (p *jsonParser) unexpected(msg string) error {
 	if pos >= l-around {
 		to, b = l, ""
 	}
-	return p.iso.throw("SyntaxError", "Unexpected token '%s', %s\"%s\"%s is not valid JSON", tok, a, slice(src, from, to).Str, b)
+	return p.iso.throw("SyntaxError", "Unexpected token '%s', %s\"%s\"%s is not valid JSON", tok, a, slice(src, from, to).Str(), b)
 }
 
 func (p *jsonParser) space() {
@@ -426,7 +426,7 @@ func (iso *Isolate) revive(ctx Ctx, holder V, key string, fn V, nd *jsonNode) (V
 			if err != nil {
 				return err
 			}
-			if x.Kind == kindUndef {
+			if x.Kind() == kindUndef {
 				_, err = ignition.Delete(ctx, iso, v, k)
 			} else {
 				_, err = ignition.DefineOwn(ctx, iso, v, k, dataDesc(x))
@@ -548,7 +548,7 @@ func (w *jsonWriter) newline() {
 func (w *jsonWriter) circular(at int, key string, idx bool) error {
 	name := func(v V) string {
 		n := "Object"
-		switch v.Kind {
+		switch v.Kind() {
 		case value.KindArray:
 			n = "Array"
 		case value.KindObject:
@@ -585,7 +585,7 @@ func (w *jsonWriter) write(holder func() V, key string, idx bool, v V) (bool, er
 	if w.n++; w.n&1023 == 0 && w.ctx.Err() != nil {
 		return false, w.ctx.Err()
 	}
-	if v.IsObject() || v.Kind == value.KindBigInt {
+	if v.IsObject() || v.Kind() == value.KindBigInt {
 		tj, err := ignition.GetV(w.ctx, iso, v, "toJSON")
 		if err != nil {
 			return false, err
@@ -596,19 +596,19 @@ func (w *jsonWriter) write(holder func() V, key string, idx bool, v V) (bool, er
 			}
 		}
 	}
-	if w.fn.Kind != kindUndef {
+	if w.fn.Kind() != kindUndef {
 		var err error
 		if v, err = iso.Call(w.ctx, w.fn, holder(), []V{str(key), v}); err != nil {
 			return false, err
 		}
 	}
-	if v.Kind == value.KindObject {
+	if v.Kind() == value.KindObject {
 		if r, ok := v.Obj().Data.(*rawJSON); ok {
 			w.b = append(w.b, r.s...)
 			return true, nil
 		}
 		if b := v.Obj().Boxed(); b != nil {
-			switch b.Kind {
+			switch b.Kind() {
 			case value.KindSmi, value.KindNumber:
 				f, err := ignition.ToNumber(w.ctx, iso, v)
 				if err != nil {
@@ -626,25 +626,25 @@ func (w *jsonWriter) write(holder func() V, key string, idx bool, v V) (bool, er
 			}
 		}
 	}
-	switch v.Kind {
+	switch v.Kind() {
 	case value.KindNull:
 		w.b = append(w.b, "null"...)
 		return true, nil
 	case value.KindBool:
-		w.b = strconv.AppendBool(w.b, v.Bool)
+		w.b = strconv.AppendBool(w.b, v.Bool())
 		return true, nil
 	case value.KindSmi:
-		w.b = strconv.AppendInt(w.b, int64(v.Int), 10)
+		w.b = strconv.AppendInt(w.b, int64(v.Int()), 10)
 		return true, nil
 	case value.KindNumber:
-		if math.IsNaN(v.Num) || math.IsInf(v.Num, 0) {
+		if math.IsNaN(v.Num()) || math.IsInf(v.Num(), 0) {
 			w.b = append(w.b, "null"...)
 		} else {
-			w.b = append(w.b, value.NumberToString(v.Num)...)
+			w.b = append(w.b, value.NumberToString(v.Num())...)
 		}
 		return true, nil
 	case value.KindString:
-		w.b = quoteJSON(w.b, v.Str)
+		w.b = quoteJSON(w.b, v.Str())
 		return true, nil
 	case value.KindBigInt:
 		return false, iso.typeError("Do not know how to serialize a BigInt")
@@ -689,7 +689,7 @@ func (w *jsonWriter) write(holder func() V, key string, idx bool, v V) (bool, er
 				return false, err
 			}
 			k := ""
-			if e.IsObject() || w.fn.Kind != kindUndef || e.Kind == value.KindBigInt {
+			if e.IsObject() || w.fn.Kind() != kindUndef || e.Kind() == value.KindBigInt {
 				k = indexKey(i)
 			}
 			ok, err := w.write(self, k, true, e)
@@ -768,9 +768,9 @@ func (iso *Isolate) stringify(ctx Ctx, v, replacer, space V) (V, error) {
 				if err != nil {
 					return V{}, err
 				}
-				ok := e.Kind == value.KindString || e.IsNumeric()
-				if e.Kind == value.KindObject && e.Obj().Boxed() != nil {
-					k := e.Obj().Boxed().Kind
+				ok := e.Kind() == value.KindString || e.IsNumeric()
+				if e.Kind() == value.KindObject && e.Obj().Boxed() != nil {
+					k := e.Obj().Boxed().Kind()
 					ok = k == value.KindString || k == value.KindSmi || k == value.KindNumber
 				}
 				if !ok {
@@ -787,8 +787,8 @@ func (iso *Isolate) stringify(ctx Ctx, v, replacer, space V) (V, error) {
 			}
 		}
 	}
-	if space.Kind == value.KindObject && space.Obj().Boxed() != nil {
-		switch space.Obj().Boxed().Kind {
+	if space.Kind() == value.KindObject && space.Obj().Boxed() != nil {
+		switch space.Obj().Boxed().Kind() {
 		case value.KindSmi, value.KindNumber:
 			f, err := ignition.ToNumber(ctx, iso, space)
 			if err != nil {
@@ -803,13 +803,13 @@ func (iso *Isolate) stringify(ctx Ctx, v, replacer, space V) (V, error) {
 			space = str(s)
 		}
 	}
-	switch space.Kind {
+	switch space.Kind() {
 	case value.KindSmi, value.KindNumber:
 		if f := space.ToNumber(); f >= 1 {
 			w.gap = strings.Repeat(" ", int(math.Min(f, 10)))
 		}
 	case value.KindString:
-		w.gap = slice(space, 0, min(10, space.StrLen())).Str
+		w.gap = slice(space, 0, min(10, space.StrLen())).Str()
 	}
 	ok, err := w.write(func() V {
 		o := iso.newObj(iso.objProto)
@@ -863,7 +863,7 @@ func (iso *Isolate) installJSON() {
 		return value.FromObject(o), nil
 	})
 	iso.method(j, "isRawJSON", 1, func(_ Ctx, _ V, a []V) (V, error) {
-		if v := arg(a, 0); v.Kind == value.KindObject {
+		if v := arg(a, 0); v.Kind() == value.KindObject {
 			_, ok := v.Obj().Data.(*rawJSON)
 			return boolv(ok), nil
 		}

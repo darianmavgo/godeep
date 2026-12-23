@@ -195,7 +195,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		}
 		return args[i].ToNumber()
 	}
-	on := func(i int) bool { return i < len(args) && args[i].Kind == value.KindBool && args[i].Bool }
+	on := func(i int) bool { return i < len(args) && args[i].Kind() == value.KindBool && args[i].Bool() }
 	bytes := func(i int) []byte {
 		if i >= len(args) || args[i].Obj() == nil {
 			return nil
@@ -228,9 +228,9 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	}
 	none := value.Undefined()
 	id := int(num(1))
-	switch op := args[0].Str; op {
+	switch op := args[0].Str(); op {
 	case "type":
-		return value.FromString(p.mediaType(args[1].Str)), nil
+		return value.FromString(p.mediaType(args[1].Str())), nil
 	case "id":
 		v, err := p.Runtime.Call("__idOf", args[1])
 		if err != nil {
@@ -276,7 +276,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		switch op {
 		case "add":
 			h.last++
-			b := &mediaBuffer{pl: pl, audio: strings.HasPrefix(strings.TrimSpace(strings.ToLower(args[2].Str)), "audio/")}
+			b := &mediaBuffer{pl: pl, audio: strings.HasPrefix(strings.TrimSpace(strings.ToLower(args[2].Str())), "audio/")}
 			h.bufs[h.last] = b
 			pl.mu.Lock()
 			pl.bufs = append(pl.bufs, b)
@@ -344,7 +344,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	if pl == nil {
 		return none, nil
 	}
-	switch args[0].Str {
+	switch args[0].Str() {
 	case "ranges":
 		pl.mu.Lock()
 		r := pl.buffered()

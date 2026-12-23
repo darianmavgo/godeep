@@ -383,19 +383,19 @@ func (c *compiler) name(s string) int32 {
 
 func (c *compiler) constant(v V) {
 	i := -1
-	if v.Kind == value.KindString {
-		if j, ok := c.smis[v.Str]; ok {
+	if v.Kind() == value.KindString {
+		if j, ok := c.smis[v.Str()]; ok {
 			i = int(j)
 		}
 	}
 	if i < 0 {
 		i = len(c.ba.Constants)
 		c.ba.Constants = append(c.ba.Constants, v)
-		if v.Kind == value.KindString {
+		if v.Kind() == value.KindString {
 			if c.smis == nil {
 				c.smis = map[string]int32{}
 			}
-			c.smis[v.Str] = int32(i)
+			c.smis[v.Str()] = int32(i)
 		}
 	}
 	c.emit(OpLdaConstant, int32(i), 0, 0)

@@ -109,14 +109,14 @@ func (iso *Isolate) newBuffer(data []byte) *value.Object {
 }
 
 func typedOf(v V) *value.JSTypedArray {
-	if v.Kind == value.KindObject {
+	if v.Kind() == value.KindObject {
 		return v.Obj().TypedArrayData()
 	}
 	return nil
 }
 
 func bufferOf(v V, shared bool) *value.JSArrayBuffer {
-	if v.Kind == value.KindObject && v.Obj().ArrayBufferData() != nil && v.Obj().ArrayBufferData().Shared == shared {
+	if v.Kind() == value.KindObject && v.Obj().ArrayBufferData() != nil && v.Obj().ArrayBufferData().Shared == shared {
 		return v.Obj().ArrayBufferData()
 	}
 	return nil
@@ -169,7 +169,7 @@ func (iso *Isolate) installBuffers() {
 				if err != nil {
 					return V{}, err
 				}
-				if m.Kind != kindUndef {
+				if m.Kind() != kindUndef {
 					if b.MaxByteLength, err = ignition.ToIndex(ctx, iso, m, "Invalid array buffer max length"); err != nil {
 						return V{}, err
 					}
@@ -268,7 +268,7 @@ func (iso *Isolate) installBuffers() {
 			if err != nil {
 				return V{}, err
 			}
-			if k.Kind == kindUndef {
+			if k.Kind() == kindUndef {
 				k = value.FromFunc(c)
 			}
 			r, err := iso.Construct(ctx, k, []V{intv(l)}, V{})
@@ -298,7 +298,7 @@ func (iso *Isolate) installBuffers() {
 		}
 		iso.method(c.Own(iso.shapes), "isView", 1, func(_ Ctx, _ V, a []V) (V, error) {
 			v := arg(a, 0)
-			return boolv(v.Kind == value.KindObject && (v.Obj().TypedArrayData() != nil || v.Obj().DataViewData() != nil)), nil
+			return boolv(v.Kind() == value.KindObject && (v.Obj().TypedArrayData() != nil || v.Obj().DataViewData() != nil)), nil
 		})
 		get("detached", func(b *value.JSArrayBuffer) V { return boolv(b.Detached) })
 		for _, m := range []string{"transfer", "transferToFixedLength"} {
@@ -308,7 +308,7 @@ func (iso *Isolate) installBuffers() {
 					return V{}, err
 				}
 				n := len(b.Data)
-				if x := arg(a, 0); x.Kind != kindUndef {
+				if x := arg(a, 0); x.Kind() != kindUndef {
 					if n, err = ignition.ToIndex(ctx, iso, x, "Array buffer allocation failed"); err != nil {
 						return V{}, err
 					}
@@ -408,7 +408,7 @@ func (iso *Isolate) speciesTyped(ctx Ctx, o V, name string, want int, args ...V)
 	if err != nil {
 		return V{}, nil, err
 	}
-	if c.Kind == kindUndef {
+	if c.Kind() == kindUndef {
 		c = iso.intr[ta.Kind]
 	}
 	r, d, err := iso.createTyped(ctx, c, name, want, args...)
@@ -480,7 +480,7 @@ func (iso *Isolate) installTypedArrays() {
 			return V{}, iso.typeError("%s is not a constructor", ignition.Describe(this))
 		}
 		fn := arg(a, 1)
-		if fn.Kind != kindUndef {
+		if fn.Kind() != kindUndef {
 			if err := iso.callable(fn); err != nil {
 				return V{}, err
 			}
@@ -491,7 +491,7 @@ func (iso *Isolate) installTypedArrays() {
 			return V{}, err
 		}
 		var l []V
-		if m.Kind != kindUndef {
+		if m.Kind() != kindUndef {
 			l, err = iso.listWith(ctx, src, m)
 		}
 		if err != nil {
@@ -499,7 +499,7 @@ func (iso *Isolate) installTypedArrays() {
 		}
 		n := len(l)
 		var o V
-		if m.Kind == kindUndef {
+		if m.Kind() == kindUndef {
 			if o, err = ignition.ToObj(iso, src); err != nil {
 				return V{}, err
 			}
@@ -513,12 +513,12 @@ func (iso *Isolate) installTypedArrays() {
 		}
 		for i := 0; i < n; i++ {
 			var v V
-			if m.Kind != kindUndef {
+			if m.Kind() != kindUndef {
 				v = l[i]
 			} else if v, err = ignition.GetIdx(ctx, iso, o, i); err != nil {
 				return V{}, err
 			}
-			if fn.Kind != kindUndef {
+			if fn.Kind() != kindUndef {
 				if v, err = iso.Call(ctx, fn, arg(a, 2), []V{v, intv(i)}); err != nil {
 					return V{}, err
 				}
@@ -834,7 +834,7 @@ func (iso *Isolate) installTypedArrays() {
 		for i := range l {
 			l[i] = ta.GetElement(i)
 		}
-		if fn.Kind == kindUndef {
+		if fn.Kind() == kindUndef {
 			c := compare(ta)
 			slices.SortStableFunc(l, func(a, b V) int { return int(c(a, b)) })
 			return l, nil
@@ -932,7 +932,7 @@ func (iso *Isolate) installTypedArrays() {
 			return V{}, err
 		}
 		args := []V{value.FromObject(ta.BufferObj), intv(ta.ByteOffset + from*ta.BytesPerElement)}
-		if arg(a, 1).Kind != kindUndef || !ta.Track {
+		if arg(a, 1).Kind() != kindUndef || !ta.Track {
 			to, err := iso.relIndex(ctx, arg(a, 1), n, n)
 			if err != nil {
 				return V{}, err
@@ -977,7 +977,7 @@ func (iso *Isolate) constructTyped(ctx Ctx, kind string, size int, def *value.Ob
 	if err != nil {
 		return V{}, err
 	}
-	if x.Kind == value.KindObject && x.Obj().ArrayBufferData() != nil {
+	if x.Kind() == value.KindObject && x.Obj().ArrayBufferData() != nil {
 		b := x.Obj().ArrayBufferData()
 		off, err := ignition.ToIndex(ctx, iso, arg(a, 1), "Start offset is too large:")
 		if err != nil {
@@ -986,7 +986,7 @@ func (iso *Isolate) constructTyped(ctx Ctx, kind string, size int, def *value.Ob
 		if off%size != 0 {
 			return V{}, iso.throw("RangeError", "start offset of %s should be a multiple of %d", kind, size)
 		}
-		n, track := 0, arg(a, 2).Kind == kindUndef
+		n, track := 0, arg(a, 2).Kind() == kindUndef
 		if !track {
 			if n, err = ignition.ToIndex(ctx, iso, a[2], "Invalid typed array length: "+ignition.Describe2(a[2])); err != nil {
 				return V{}, err
@@ -1033,7 +1033,7 @@ func (iso *Isolate) constructTyped(ctx Ctx, kind string, size int, def *value.Ob
 	}
 	var l []V
 	n := 0
-	if m.Kind != kindUndef {
+	if m.Kind() != kindUndef {
 		if l, err = iso.listWith(ctx, x, m); err != nil {
 			return V{}, err
 		}
@@ -1047,7 +1047,7 @@ func (iso *Isolate) constructTyped(ctx Ctx, kind string, size int, def *value.Ob
 	}
 	for i := 0; i < n; i++ {
 		var v V
-		if m.Kind != kindUndef {
+		if m.Kind() != kindUndef {
 			v = l[i]
 		} else if v, err = ignition.GetIdx(ctx, iso, x, i); err != nil {
 			return V{}, err
@@ -1169,26 +1169,26 @@ func (iso *Isolate) installBase64() {
 	p := iso.taProtos["Uint8Array"]
 	c := iso.intr["Uint8Array"].Fn().Own(iso.shapes)
 	option := func(ctx Ctx, o V, key string, vals ...string) (string, error) {
-		if o.Kind == kindUndef {
+		if o.Kind() == kindUndef {
 			return vals[0], nil
 		}
 		v, err := ignition.GetV(ctx, iso, o, key)
-		if err != nil || v.Kind == kindUndef {
+		if err != nil || v.Kind() == kindUndef {
 			return vals[0], err
 		}
-		if v.Kind == value.KindString && slices.Contains(vals, v.Str) {
-			return v.Str, nil
+		if v.Kind() == value.KindString && slices.Contains(vals, v.Str()) {
+			return v.Str(), nil
 		}
 		return "", iso.typeError("Invalid option : %s", key)
 	}
 	opts := func(v V) error {
-		if v.Kind != kindUndef && !v.IsObject() {
+		if v.Kind() != kindUndef && !v.IsObject() {
 			return iso.typeError("Options argument must be an object")
 		}
 		return nil
 	}
 	strArg := func(name string, v V) error {
-		if v.Kind != value.KindString {
+		if v.Kind() != value.KindString {
 			return iso.typeError("Input must be a string")
 		}
 		return nil
@@ -1209,7 +1209,7 @@ func (iso *Isolate) installBase64() {
 		if err != nil {
 			return 0, nil, nil, err
 		}
-		n, b, bad := iso.fromBase64(a[0].Str, al, last, limit)
+		n, b, bad := iso.fromBase64(a[0].Str(), al, last, limit)
 		return n, b, bad, nil
 	}
 	unhex := func(s string, limit int) (int, []byte, error) {
@@ -1259,7 +1259,7 @@ func (iso *Isolate) installBase64() {
 		if err := strArg("Uint8Array.fromHex", arg(a, 0)); err != nil {
 			return V{}, err
 		}
-		_, b, err := unhex(a[0].Str, math.MaxInt)
+		_, b, err := unhex(a[0].Str(), math.MaxInt)
 		if err != nil {
 			return V{}, err
 		}
@@ -1305,7 +1305,7 @@ func (iso *Isolate) installBase64() {
 		if err != nil {
 			return V{}, err
 		}
-		n, b, err := unhex(a[0].Str, len(dst))
+		n, b, err := unhex(a[0].Str(), len(dst))
 		copy(dst, b)
 		return result(n, len(b)), err
 	})
@@ -1322,7 +1322,7 @@ func (iso *Isolate) installBase64() {
 			return V{}, err
 		}
 		omit := false
-		if o.Kind != kindUndef {
+		if o.Kind() != kindUndef {
 			v, err := ignition.GetV(ctx, iso, o, "omitPadding")
 			if err != nil {
 				return V{}, err
@@ -1368,7 +1368,7 @@ func (iso *Isolate) installBase64() {
 
 // listWith returns the values of src, whose iterator method m is known.
 func (iso *Isolate) listWith(ctx Ctx, src, m V) ([]V, error) {
-	if src.Kind == value.KindArray && iso.PlainArrayIteration(src.Arr()) {
+	if src.Kind() == value.KindArray && iso.PlainArrayIteration(src.Arr()) {
 		return ignition.List(ctx, iso, src)
 	}
 	it, err := iso.Call(ctx, m, src, nil)
@@ -1391,7 +1391,7 @@ func (iso *Isolate) installDataView() {
 	p := iso.dvProto
 	iso.ctor("DataView", 1, p, nil, func(ctx Ctx, nt V, a []V) (V, error) {
 		x := arg(a, 0)
-		if x.Kind != value.KindObject || x.Obj().ArrayBufferData() == nil {
+		if x.Kind() != value.KindObject || x.Obj().ArrayBufferData() == nil {
 			return V{}, iso.typeError("First argument to DataView constructor must be an ArrayBuffer")
 		}
 		b := x.Obj().ArrayBufferData()
@@ -1407,7 +1407,7 @@ func (iso *Isolate) installDataView() {
 			return V{}, iso.throw("RangeError", "%s", badOff)
 		}
 		size := len(b.Data)
-		n, track := size-off, arg(a, 2).Kind == kindUndef
+		n, track := size-off, arg(a, 2).Kind() == kindUndef
 		badLen := "Invalid DataView length " + ignition.Describe2(arg(a, 2))
 		if !track {
 			if n, err = ignition.ToIndex(ctx, iso, a[2], badLen); err != nil {
@@ -1435,7 +1435,7 @@ func (iso *Isolate) installDataView() {
 	})
 	iso.tag(p, "DataView")
 	this := func(name string, v V) (*value.JSDataView, error) {
-		if v.Kind == value.KindObject && v.Obj().DataViewData() != nil {
+		if v.Kind() == value.KindObject && v.Obj().DataViewData() != nil {
 			return v.Obj().DataViewData(), nil
 		}
 		return nil, iso.incompatible("DataView.prototype."+name, v)
@@ -1655,7 +1655,7 @@ func (iso *Isolate) installAtomics() {
 			return V{}, err
 		}
 		n := math.Inf(1)
-		if c := arg(a, 2); c.Kind != kindUndef {
+		if c := arg(a, 2); c.Kind() != kindUndef {
 			if n, err = ignition.ToInt(ctx, iso, c); err != nil {
 				return V{}, err
 			}
@@ -1677,7 +1677,7 @@ func (iso *Isolate) installAtomics() {
 	rmw("store", func(_, b uint64) uint64 { return b })
 	rmw("sub", func(a, b uint64) uint64 { return a - b })
 	iso.method(o, "pause", 0, func(_ Ctx, _ V, a []V) (V, error) {
-		if v := arg(a, 0); v.Kind != kindUndef && !(v.IsNumeric() && v.ToNumber() == math.Trunc(v.ToNumber())) {
+		if v := arg(a, 0); v.Kind() != kindUndef && !(v.IsNumeric() && v.ToNumber() == math.Trunc(v.ToNumber())) {
 			return V{}, iso.typeError("Atomics.pause argument must be undefined or an integer")
 		}
 		return V{}, nil
@@ -1695,7 +1695,7 @@ func (iso *Isolate) installAtomics() {
 			return
 		}
 		t = math.Inf(1)
-		if x := arg(a, 3); x.Kind != kindUndef {
+		if x := arg(a, 3); x.Kind() != kindUndef {
 			if t, err = ignition.ToNumber(ctx, iso, x); t != t {
 				t = math.Inf(1)
 			}

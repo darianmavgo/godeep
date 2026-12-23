@@ -34,7 +34,7 @@ func (iso *Isolate) closeWith(ctx Ctx, it V, err error) error {
 
 // flattenable implements GetIteratorFlattenable.
 func (iso *Isolate) flattenable(ctx Ctx, v V, allowString bool) (it, next V, err error) {
-	if !v.IsObject() && !(allowString && v.Kind == value.KindString) {
+	if !v.IsObject() && !(allowString && v.Kind() == value.KindString) {
 		return V{}, V{}, iso.typeError("%s is not an object", ignition.Describe(v))
 	}
 	m, err := ignition.GetMethod(ctx, iso, v, value.SymIterator.Key)
@@ -42,7 +42,7 @@ func (iso *Isolate) flattenable(ctx Ctx, v V, allowString bool) (it, next V, err
 		return V{}, V{}, err
 	}
 	it = v
-	if m.Kind != kindUndef {
+	if m.Kind() != kindUndef {
 		if it, err = iso.Call(ctx, m, v, nil); err != nil {
 			return V{}, V{}, err
 		}
@@ -63,7 +63,7 @@ func (iso *Isolate) installIterators() {
 	self = iso.ctor("Iterator", 0, ip, func(Ctx, V, []V) (V, error) {
 		return V{}, iso.typeError("Constructor Iterator requires 'new'")
 	}, func(ctx Ctx, nt V, _ []V) (V, error) {
-		if nt.Kind == value.KindFunction && nt.Fn() == self {
+		if nt.Kind() == value.KindFunction && nt.Fn() == self {
 			return V{}, iso.typeError("Abstract class Iterator not directly constructable")
 		}
 		o, err := iso.newFrom(ctx, nt, ip)
@@ -76,7 +76,7 @@ func (iso *Isolate) installIterators() {
 			if !this.IsObject() {
 				return V{}, iso.typeError("Iterator.prototype.%s setter called on non-object", name)
 			}
-			if this.Kind == value.KindObject && this.Obj() == ip {
+			if this.Kind() == value.KindObject && this.Obj() == ip {
 				return V{}, iso.typeError("Cannot assign to this property on Iterator.prototype")
 			}
 			has, err := ignition.HasOwn(ctx, iso, this, key)
@@ -95,7 +95,7 @@ func (iso *Isolate) installIterators() {
 	hp := iso.newObj(ip)
 	iso.protos["IteratorHelper"] = hp
 	helper := func(name string, this V) (*iterHelper, error) {
-		if this.Kind == value.KindObject {
+		if this.Kind() == value.KindObject {
 			if h, ok := this.Obj().Data.(*iterHelper); ok {
 				if h.running {
 					return nil, iso.typeError("Generator is already running")
@@ -256,7 +256,7 @@ func (iso *Isolate) installIterators() {
 			return V{}, err
 		}
 		sep := ","
-		if s := arg(a, 0); s.Kind != kindUndef {
+		if s := arg(a, 0); s.Kind() != kindUndef {
 			var err error
 			if sep, err = ignition.ToStr(ctx, iso, s); err != nil {
 				return closing(ctx, this, err)
@@ -297,8 +297,8 @@ func (iso *Isolate) installIterators() {
 			return V{}, err
 		}
 		skip := 0.0
-		if s := arg(a, 1); s.Kind != kindUndef {
-			if s.Kind != value.KindSmi && s.Kind != value.KindNumber || s.ToNumber() != s.ToNumber() || !math.IsInf(s.ToNumber(), 0) && s.ToNumber() != math.Trunc(s.ToNumber()) {
+		if s := arg(a, 1); s.Kind() != kindUndef {
+			if s.Kind() != value.KindSmi && s.Kind() != value.KindNumber || s.ToNumber() != s.ToNumber() || !math.IsInf(s.ToNumber(), 0) && s.ToNumber() != math.Trunc(s.ToNumber()) {
 				return closing(ctx, this, iso.typeError("%s is not an integral number", ignition.Describe2(s)))
 			}
 			if skip = s.ToNumber(); skip < 0 || skip > maxLen && !math.IsInf(skip, 1) {
@@ -461,11 +461,11 @@ func (iso *Isolate) installIterators() {
 				return V{}, err
 			}
 			partial := false
-			if u := arg(a, 1); u.Kind != kindUndef {
-				if u.Kind != value.KindString {
+			if u := arg(a, 1); u.Kind() != kindUndef {
+				if u.Kind() != value.KindString {
 					return closing(ctx, this, iso.typeError("undersized must be a string"))
 				}
-				switch u.Str {
+				switch u.Str() {
 				case "only-full":
 				case "allow-partial":
 					partial = true
@@ -527,7 +527,7 @@ func (iso *Isolate) installIterators() {
 		var in, inNext V
 		return func(ctx Ctx) (V, bool, error) {
 				for {
-					if in.Kind != kindUndef {
+					if in.Kind() != kindUndef {
 						v, ok, err := ignition.IterNext(ctx, iso, in, inNext)
 						if err != nil {
 							return V{}, false, iso.closeWith(ctx, this, err)
@@ -550,7 +550,7 @@ func (iso *Isolate) installIterators() {
 					}
 				}
 			}, func(ctx Ctx) error {
-				if in.Kind != kindUndef {
+				if in.Kind() != kindUndef {
 					if err := ignition.IterClose(ctx, iso, in); err != nil {
 						return iso.closeWith(ctx, this, err)
 					}
@@ -562,7 +562,7 @@ func (iso *Isolate) installIterators() {
 	wp := iso.newObj(ip)
 	type wrapped struct{ it, next V }
 	iso.method(wp, "next", 0, func(ctx Ctx, this V, _ []V) (V, error) {
-		if this.Kind == value.KindObject {
+		if this.Kind() == value.KindObject {
 			if w, ok := this.Obj().Data.(*wrapped); ok {
 				return iso.Call(ctx, w.next, w.it, nil)
 			}
@@ -570,13 +570,13 @@ func (iso *Isolate) installIterators() {
 		return V{}, iso.incompatible("%WrapForValidIteratorPrototype%.next", this)
 	})
 	iso.method(wp, "return", 0, func(ctx Ctx, this V, _ []V) (V, error) {
-		if this.Kind == value.KindObject {
+		if this.Kind() == value.KindObject {
 			if w, ok := this.Obj().Data.(*wrapped); ok {
 				m, err := ignition.GetMethod(ctx, iso, w.it, "return")
 				if err != nil {
 					return V{}, err
 				}
-				if m.Kind == kindUndef {
+				if m.Kind() == kindUndef {
 					return ignition.IterResult(iso, V{}, true), nil
 				}
 				return iso.Call(ctx, m, w.it, nil)
@@ -608,7 +608,7 @@ func (iso *Isolate) installIterators() {
 			if err != nil {
 				return V{}, err
 			}
-			if m.Kind == kindUndef {
+			if m.Kind() == kindUndef {
 				return V{}, iso.typeError("%s is not iterable", ignition.Describe(v))
 			}
 			items = append(items, item{v, m})
@@ -616,7 +616,7 @@ func (iso *Isolate) installIterators() {
 		var it, next V
 		return iso.newHelper(func(ctx Ctx) (V, bool, error) {
 			for {
-				if it.Kind == kindUndef {
+				if it.Kind() == kindUndef {
 					if len(items) == 0 {
 						return V{}, false, nil
 					}
@@ -643,7 +643,7 @@ func (iso *Isolate) installIterators() {
 				it = V{}
 			}
 		}, func(ctx Ctx) error {
-			if it.Kind == kindUndef {
+			if it.Kind() == kindUndef {
 				return nil
 			}
 			return ignition.IterClose(ctx, iso, it)
@@ -666,7 +666,7 @@ func (iso *Isolate) installIterators() {
 	iso.tag(t.AsyncGenProto, "AsyncGenerator")
 	iso.symMethod(ip, value.SymDispose, "[Symbol.dispose]", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 		m, err := ignition.GetMethod(ctx, iso, this, "return")
-		if err == nil && m.Kind != kindUndef {
+		if err == nil && m.Kind() != kindUndef {
 			_, err = iso.Call(ctx, m, this, nil)
 		}
 		return V{}, err
@@ -675,7 +675,7 @@ func (iso *Isolate) installIterators() {
 		p, resolve, reject := iso.NewPendingPromise()
 		m, err := ignition.GetMethod(ctx, iso, this, "return")
 		if err == nil {
-			if m.Kind == kindUndef {
+			if m.Kind() == kindUndef {
 				resolve(V{})
 				return p, nil
 			}

@@ -211,19 +211,19 @@ type localeData struct{ tag localeTag }
 
 // localeList implements CanonicalizeLocaleList.
 func (iso *Isolate) localeList(ctx Ctx, v V) ([]string, error) {
-	if v.Kind == kindUndef {
+	if v.Kind() == kindUndef {
 		return nil, nil
 	}
 	var out []string
 	add := func(x V) error {
 		s := ""
-		if x.Kind == value.KindObject {
+		if x.Kind() == value.KindObject {
 			if l, ok := x.Obj().Data.(*localeData); ok {
 				s = l.tag.String()
 			}
 		}
 		if s == "" {
-			if x.Kind != value.KindString && !x.IsObject() {
+			if x.Kind() != value.KindString && !x.IsObject() {
 				return iso.typeError("Incorrect locale information provided")
 			}
 			var err error
@@ -240,10 +240,10 @@ func (iso *Isolate) localeList(ctx Ctx, v V) ([]string, error) {
 		}
 		return nil
 	}
-	if v.Kind == value.KindString {
+	if v.Kind() == value.KindString {
 		return out, add(v)
 	}
-	if v.Kind == value.KindObject {
+	if v.Kind() == value.KindObject {
 		if _, ok := v.Obj().Data.(*localeData); ok {
 			return out, add(v)
 		}
@@ -312,7 +312,7 @@ type options struct {
 }
 
 func (o *options) raw(key string) V {
-	if o.err != nil || o.o.Kind == kindUndef {
+	if o.err != nil || o.o.Kind() == kindUndef {
 		return V{}
 	}
 	var v V
@@ -322,7 +322,7 @@ func (o *options) raw(key string) V {
 
 func (o *options) str(key, def string, vals ...string) string {
 	v := o.raw(key)
-	if v.Kind == kindUndef || o.err != nil {
+	if v.Kind() == kindUndef || o.err != nil {
 		return def
 	}
 	var s string
@@ -337,7 +337,7 @@ func (o *options) str(key, def string, vals ...string) string {
 
 // typ reads an option whose value is a type of a Unicode extension.
 func (o *options) typ(key string) string {
-	if v := o.raw(key); v.Kind != kindUndef && o.err == nil {
+	if v := o.raw(key); v.Kind() != kindUndef && o.err == nil {
 		var s string
 		if s, o.err = ignition.ToStr(o.ctx, o.iso, v); o.err != nil {
 			return ""
@@ -352,7 +352,7 @@ func (o *options) typ(key string) string {
 
 func (o *options) boolean(key string) (val, ok bool) {
 	v := o.raw(key)
-	return v.Truthy(), v.Kind != kindUndef
+	return v.Truthy(), v.Kind() != kindUndef
 }
 
 func (o *options) num(key string, lo, hi, def int) int {
@@ -360,7 +360,7 @@ func (o *options) num(key string, lo, hi, def int) int {
 }
 
 func (o *options) checkNum(v V, key string, lo, hi, def int) int {
-	if v.Kind == kindUndef || o.err != nil {
+	if v.Kind() == kindUndef || o.err != nil {
 		return def
 	}
 	var f float64
@@ -376,7 +376,7 @@ func (o *options) checkNum(v V, key string, lo, hi, def int) int {
 
 func (iso *Isolate) getOptions(ctx Ctx, v V, coerce bool) (*options, error) {
 	o := &options{who: iso.intlWho, iso: iso, ctx: ctx, o: v}
-	if v.Kind != kindUndef && !v.IsObject() {
+	if v.Kind() != kindUndef && !v.IsObject() {
 		if !coerce {
 			return nil, iso.typeError("Incorrect options information provided")
 		}
@@ -488,9 +488,9 @@ func (iso *Isolate) newNumFormat(ctx Ctx, locales, opts V) (*numFormat, error) {
 	if f.notation == "compact" {
 		f.grouping = "min2"
 	}
-	if g := o.raw("useGrouping"); g.Kind != kindUndef && o.err == nil {
+	if g := o.raw("useGrouping"); g.Kind() != kindUndef && o.err == nil {
 		switch {
-		case g.Kind == value.KindBool && g.Bool:
+		case g.Kind() == value.KindBool && g.Bool():
 			f.grouping = "always"
 		case !g.Truthy():
 			f.grouping = "false"
@@ -532,8 +532,8 @@ func (f *numFormat) readDigits(o *options, defMin, defMax int) {
 	if f.increment != 1 {
 		defMax = defMin
 	}
-	hasSig := mnsd.Kind != kindUndef || mxsd.Kind != kindUndef
-	hasFrac := mnfd.Kind != kindUndef || mxfd.Kind != kindUndef
+	hasSig := mnsd.Kind() != kindUndef || mxsd.Kind() != kindUndef
+	hasFrac := mnfd.Kind() != kindUndef || mxfd.Kind() != kindUndef
 	needSig, needFrac := hasSig || f.priority != "auto", true
 	if f.priority == "auto" && (hasSig || !hasFrac && f.notation == "compact") {
 		needFrac = false
@@ -662,8 +662,8 @@ func roundDecimal(d string, n, keep int, neg bool, mode string) (string, int) {
 
 // decimal returns the digits of v and where the point is among them.
 func decimal(v V) (d string, n int, neg bool) {
-	if v.Kind == value.KindString {
-		s := v.Str
+	if v.Kind() == value.KindString {
+		s := v.Str()
 		s, neg = strings.CutPrefix(strings.TrimPrefix(s, "+"), "-")
 		s, e, _ := strings.Cut(strings.ToLower(s), "e")
 		a, b, _ := strings.Cut(s, ".")
@@ -671,7 +671,7 @@ func decimal(v V) (d string, n int, neg bool) {
 		s = strings.TrimLeft(a+b, "0")
 		return s, n + len(a) - (len(a+b) - len(s)), neg
 	}
-	if v.Kind == value.KindBigInt {
+	if v.Kind() == value.KindBigInt {
 		s := v.Big().String()
 		neg = v.Big().Sign() < 0
 		s = strings.TrimPrefix(s, "-")
@@ -780,7 +780,7 @@ func (f *numFormat) text(v V, approx bool) *numText {
 	t := &numText{plural: "other"}
 	neg, zero := false, false
 	x := 0.0
-	if v.Kind != value.KindBigInt && v.Kind != value.KindString {
+	if v.Kind() != value.KindBigInt && v.Kind() != value.KindString {
 		x = v.ToNumber()
 	}
 	compact := ""
@@ -861,11 +861,11 @@ var decimalText = regexp.MustCompile(`^[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE](
 // are, since they can be more precise than a number.
 func (iso *Isolate) intlNumber(ctx Ctx, v V) (V, error) {
 	x, err := ignition.ToPrimitive(ctx, iso, v, "number")
-	if err != nil || x.Kind == value.KindBigInt {
+	if err != nil || x.Kind() == value.KindBigInt {
 		return x, err
 	}
-	if x.Kind == value.KindString {
-		s := strings.TrimFunc(x.Str, value.IsSpace)
+	if x.Kind() == value.KindString {
+		s := strings.TrimFunc(x.Str(), value.IsSpace)
 		if m := decimalText.FindStringSubmatch(s); m != nil && len(m[1]) < 6 {
 			return str(s), nil
 		}
@@ -988,7 +988,7 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 	if o.err != nil {
 		return nil, o.err
 	}
-	if tz.Kind == kindUndef {
+	if tz.Kind() == kindUndef {
 		f.zone, f.tz = time.Local, hostZone()
 	} else {
 		s, err := ignition.ToStr(ctx, iso, tz)
@@ -1256,7 +1256,7 @@ func (iso *Isolate) newCollator(ctx Ctx, locales, opts V) (*collator, error) {
 
 func (iso *Isolate) localeCompare(ctx Ctx, a, b string, locales, opts V) (V, error) {
 	c := &collator{sensitivity: "variant"}
-	if locales.Kind != kindUndef || opts.Kind != kindUndef {
+	if locales.Kind() != kindUndef || opts.Kind() != kindUndef {
 		var err error
 		if c, err = iso.newCollator(ctx, locales, opts); err != nil {
 			return V{}, err
@@ -1317,7 +1317,7 @@ func (iso *Isolate) installIntl() {
 		legacy := name == "NumberFormat" || name == "DateTimeFormat"
 		var f *value.Function
 		build := func(ctx Ctx, nt V, a []V) (V, error) {
-			if nt.Kind == kindUndef {
+			if nt.Kind() == kindUndef {
 				nt = value.FromFunc(f)
 			}
 			o, err := iso.newFrom(ctx, nt, p)
@@ -1334,7 +1334,7 @@ func (iso *Isolate) installIntl() {
 				return V{}, iso.typeError("Constructor %s requires 'new'", full)
 			}
 			o, err := build(ctx, V{}, a)
-			if err != nil || !legacy || this.Kind != value.KindObject {
+			if err != nil || !legacy || this.Kind() != value.KindObject {
 				return o, err
 			}
 			if ok, err := ignition.OrdinaryInstance(ctx, iso, value.FromFunc(f), this); !ok || err != nil {
@@ -1380,11 +1380,11 @@ func (iso *Isolate) installIntl() {
 			same = func(a, _ any) bool { return a != nil }
 		}
 		return p, func(m string, this V) (any, error) {
-			if this.Kind == value.KindObject && this.Obj().Data != nil && same(this.Obj().Data, zero) {
+			if this.Kind() == value.KindObject && this.Obj().Data != nil && same(this.Obj().Data, zero) {
 				return this.Obj().Data, nil
 			}
-			if legacy && this.Kind == value.KindObject {
-				if d := this.Obj().GetOwnDescriptor(iso.intlLegacy.Key); d != nil && d.Value.Kind == value.KindObject && same(d.Value.Obj().Data, zero) {
+			if legacy && this.Kind() == value.KindObject {
+				if d := this.Obj().GetOwnDescriptor(iso.intlLegacy.Key); d != nil && d.Value.Kind() == value.KindObject && same(d.Value.Obj().Data, zero) {
 					return d.Value.Obj().Data, nil
 				}
 			}
@@ -1418,7 +1418,7 @@ func (iso *Isolate) installIntl() {
 			return V{}, err
 		}
 		f := x.(*numFormat)
-		if f.bound.Kind == kindUndef {
+		if f.bound.Kind() == kindUndef {
 			f.bound = iso.fn("", 1, func(ctx Ctx, _ V, a []V) (V, error) {
 				v, err := iso.intlNumber(ctx, arg(a, 0))
 				if err != nil {
@@ -1446,7 +1446,7 @@ func (iso *Isolate) installIntl() {
 			return nil, V{}, V{}, err
 		}
 		for i, k := range []string{"start", "end"} {
-			if arg(a, i).Kind == kindUndef {
+			if arg(a, i).Kind() == kindUndef {
 				return nil, V{}, V{}, iso.typeError("Invalid argument %s", k)
 			}
 		}
@@ -1522,7 +1522,7 @@ func (iso *Isolate) installIntl() {
 	})
 	when := func(ctx Ctx, v V) (float64, error) {
 		t := float64(time.Now().UnixMilli())
-		if v.Kind != kindUndef {
+		if v.Kind() != kindUndef {
 			var err error
 			if t, err = ignition.ToNumber(ctx, iso, v); err != nil {
 				return 0, err
@@ -1554,7 +1554,7 @@ func (iso *Isolate) installIntl() {
 			return V{}, err
 		}
 		f := x.(*dateFormat)
-		if f.bound.Kind == kindUndef {
+		if f.bound.Kind() == kindUndef {
 			f.bound = iso.fn("", 1, func(ctx Ctx, _ V, a []V) (V, error) {
 				l, err := show(ctx, f, arg(a, 0))
 				return str(joinPartList(l)), err
@@ -1578,7 +1578,7 @@ func (iso *Isolate) installIntl() {
 		if err != nil {
 			return nil, nil, err
 		}
-		if arg(a, 0).Kind == kindUndef || arg(a, 1).Kind == kindUndef {
+		if arg(a, 0).Kind() == kindUndef || arg(a, 1).Kind() == kindUndef {
 			return nil, nil, iso.typeError("startDate or endDate cannot be undefined")
 		}
 		f := x.(*dateFormat)
@@ -1647,7 +1647,7 @@ func (iso *Isolate) installIntl() {
 			return V{}, err
 		}
 		c := x.(*collator)
-		if c.bound.Kind == kindUndef {
+		if c.bound.Kind() == kindUndef {
 			c.bound = iso.fn("", 2, func(ctx Ctx, _ V, a []V) (V, error) {
 				s, err := ignition.ToStr(ctx, iso, arg(a, 0))
 				if err != nil {
@@ -1715,7 +1715,7 @@ func (iso *Isolate) installIntl() {
 		if err != nil {
 			return V{}, err
 		}
-		if arg(a, 0).Kind == kindUndef || arg(a, 1).Kind == kindUndef {
+		if arg(a, 0).Kind() == kindUndef || arg(a, 1).Kind() == kindUndef {
 			return V{}, iso.typeError("Invalid argument")
 		}
 		s, err := ignition.ToNumber(ctx, iso, a[0])
@@ -1773,12 +1773,12 @@ func (iso *Isolate) installIntl() {
 		}
 		f := x.(*listFormat)
 		var l []string
-		if v.Kind != kindUndef {
+		if v.Kind() != kindUndef {
 			if err := ignition.Iterate(ctx, iso, v, func(e V) error {
-				if e.Kind != value.KindString {
+				if e.Kind() != value.KindString {
 					return iso.typeError("Iterable yielded %s which is not a string", ignition.Describe2(e))
 				}
-				l = append(l, e.Str)
+				l = append(l, e.Str())
 				return nil
 			}); err != nil {
 				return nil, err
@@ -2081,7 +2081,7 @@ func (iso *Isolate) installSegmenter(class intlClass, rec func(kv ...any) V) {
 	}
 	iso.method(sp, "containing", 1, func(ctx Ctx, t V, a []V) (V, error) {
 		g, ok := (*segments)(nil), false
-		if t.Kind == value.KindObject {
+		if t.Kind() == value.KindObject {
 			g, ok = t.Obj().Data.(*segments)
 		}
 		if !ok {
@@ -2095,7 +2095,7 @@ func (iso *Isolate) installSegmenter(class intlClass, rec func(kv ...any) V) {
 		return item(g, i), nil
 	})
 	iso.symMethod(sp, value.SymIterator, "[Symbol.iterator]", 0, func(_ Ctx, t V, _ []V) (V, error) {
-		if t.Kind == value.KindObject {
+		if t.Kind() == value.KindObject {
 			if g, ok := t.Obj().Data.(*segments); ok {
 				o := iso.newObj(ip)
 				o.Data = &segIter{s: g}
@@ -2105,7 +2105,7 @@ func (iso *Isolate) installSegmenter(class intlClass, rec func(kv ...any) V) {
 		return V{}, iso.incompatible("%SegmentsPrototype%[Symbol.iterator]", t)
 	})
 	iso.method(ip, "next", 0, func(_ Ctx, t V, _ []V) (V, error) {
-		if t.Kind == value.KindObject {
+		if t.Kind() == value.KindObject {
 			if it, ok := t.Obj().Data.(*segIter); ok {
 				if it.i >= len(it.s.ends) {
 					return ignition.IterResult(iso, V{}, true), nil
@@ -2242,11 +2242,11 @@ func segmentText(s, gran string) (ends []int, word []bool) {
 func (iso *Isolate) installLocale(class intlClass, strs func([]string) V, rec func(kv ...any) V) {
 	p, this := class("Locale", 1, false, func(ctx Ctx, a []V) (any, error) {
 		v := arg(a, 0)
-		if v.Kind != value.KindString && !v.IsObject() {
+		if v.Kind() != value.KindString && !v.IsObject() {
 			return nil, iso.typeError("First argument to Intl.Locale constructor can't be empty or missing")
 		}
 		s := ""
-		if v.Kind == value.KindObject {
+		if v.Kind() == value.KindObject {
 			if l, ok := v.Obj().Data.(*localeData); ok {
 				s = l.tag.String()
 			}
@@ -2284,7 +2284,7 @@ func (iso *Isolate) installLocale(class intlClass, strs func([]string) V, rec fu
 			}
 			t.region = strings.ToUpper(x)
 		}
-		if v := o.raw("variants"); v.Kind != kindUndef && o.err == nil {
+		if v := o.raw("variants"); v.Kind() != kindUndef && o.err == nil {
 			var x string
 			if x, o.err = ignition.ToStr(ctx, iso, v); o.err != nil {
 				return nil, o.err

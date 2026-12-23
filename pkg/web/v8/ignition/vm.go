@@ -168,7 +168,7 @@ func Run(ctx Ctx, h Host, fn *value.Function, this V, args []V) (V, error) {
 func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTarget V) (V, error) {
 	ba := Prepare(fn)
 	f := &frame{ba: ba, env: fn.ClosureEnv, args: args, newTarget: newTarget}
-	f.info.Fn, f.info.This, f.info.Ctor, f.info.Args = fn, this, newTarget.Kind != value.KindUndefined, args
+	f.info.Fn, f.info.This, f.info.Ctor, f.info.Args = fn, this, newTarget.Kind() != value.KindUndefined, args
 	keep := ba.IsAsync || ba.IsGenerator
 	if keep {
 		f.regs = make([]V, ba.NumRegs)
@@ -301,21 +301,21 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		switch ins.Op {
 		case OpNop:
 		case OpLdaZero:
-			acc = V{Kind: value.KindSmi}
+			acc = value.Smi(0)
 		case OpLdaSmi:
-			acc = V{Kind: value.KindSmi, Int: ins.A}
+			acc = value.Smi(ins.A)
 		case OpLdaConstant:
 			acc = ba.Constants[ins.A]
 		case OpLdaUndefined:
 			acc = V{}
 		case OpLdaNull:
-			acc = V{Kind: value.KindNull}
+			acc = value.Null()
 		case OpLdaTrue:
-			acc = V{Kind: value.KindBool, Bool: true}
+			acc = value.FromBool(true)
 		case OpLdaFalse:
-			acc = V{Kind: value.KindBool}
+			acc = value.FromBool(false)
 		case OpLdaHole:
-			acc = V{Kind: value.KindHole}
+			acc = value.Hole()
 		case OpLdaThis:
 			if !ba.Strict && !f.info.This.IsObject() {
 				f.info.This = CoerceThis(h, f.info.This)
@@ -337,7 +337,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpMov:
 			regs[ins.B] = regs[ins.A]
 		case OpThrowIfHole:
-			if acc.Kind == value.KindHole {
+			if acc.Kind() == value.KindHole {
 				err = throwName(h, ba.Names[ins.A])
 			}
 		case OpThrowConst:
@@ -370,14 +370,14 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			f.env = f.env.Copy()
 		case OpLdaContext:
 			acc = f.env.At(ins.A).Slots[ins.B]
-			if ins.C > 0 && acc.Kind >= value.KindHole {
-				if acc = acc.Deref(); acc.Kind == value.KindHole {
+			if ins.C > 0 && acc.Kind() >= value.KindHole {
+				if acc = acc.Deref(); acc.Kind() == value.KindHole {
 					err = throwName(h, ba.Names[ins.C-1])
 				}
 			}
 		case OpStaContext:
 			s := &f.env.At(ins.A).Slots[ins.B]
-			if ins.C > 0 && s.Kind == value.KindHole {
+			if ins.C > 0 && s.Kind() == value.KindHole {
 				err = throwName(h, ba.Names[ins.C-1])
 				continue
 			}
@@ -397,9 +397,9 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 
 		case OpAdd:
 			l := &regs[ins.A]
-			if l.Kind == value.KindSmi && acc.Kind == value.KindSmi {
-				if s := int64(l.Int) + int64(acc.Int); s == int64(int32(s)) {
-					acc.Int = int32(s)
+			if l.Kind() == value.KindSmi && acc.Kind() == value.KindSmi {
+				if s := int64(l.Int()) + int64(acc.Int()); s == int64(int32(s)) {
+					acc = value.Smi(int32(s))
 					if p := &fb.BinaryOps[ins.FBSlot]; *p == value.BinaryNone {
 						*p = value.BinarySignedSmall
 					}
@@ -409,9 +409,9 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			acc, err = f.binary(ctx, h, ins, *l, acc, fb)
 		case OpSub:
 			l := &regs[ins.A]
-			if l.Kind == value.KindSmi && acc.Kind == value.KindSmi {
-				if s := int64(l.Int) - int64(acc.Int); s == int64(int32(s)) {
-					acc.Int = int32(s)
+			if l.Kind() == value.KindSmi && acc.Kind() == value.KindSmi {
+				if s := int64(l.Int()) - int64(acc.Int()); s == int64(int32(s)) {
+					acc = value.Smi(int32(s))
 					if p := &fb.BinaryOps[ins.FBSlot]; *p == value.BinaryNone {
 						*p = value.BinarySignedSmall
 					}
@@ -422,13 +422,13 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpMul, OpDiv, OpMod, OpPow, OpBitwiseAnd, OpBitwiseOr, OpBitwiseXor, OpShiftLeft, OpShiftRight, OpShiftRightLogical:
 			acc, err = f.binary(ctx, h, ins, regs[ins.A], acc, fb)
 		case OpAddSmi, OpSubSmi, OpMulSmi:
-			if acc.Kind == value.KindSmi && ins.Op != OpMulSmi {
+			if acc.Kind() == value.KindSmi && ins.Op != OpMulSmi {
 				d := int64(ins.A)
 				if ins.Op == OpSubSmi {
 					d = -d
 				}
-				if s := int64(acc.Int) + d; s == int64(int32(s)) {
-					acc.Int = int32(s)
+				if s := int64(acc.Int()) + d; s == int64(int32(s)) {
+					acc = value.Smi(int32(s))
 					if p := &fb.BinaryOps[ins.FBSlot]; *p == value.BinaryNone {
 						*p = value.BinarySignedSmall
 					}
@@ -464,14 +464,14 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 				acc, err = ToNumeric(ctx, h, acc)
 			}
 		case OpToString:
-			if acc.Kind != value.KindString {
+			if acc.Kind() != value.KindString {
 				var s string
 				if s, err = ToStr(ctx, h, acc); err == nil {
 					acc = value.FromString(s)
 				}
 			}
 		case OpToKey:
-			switch acc.Kind {
+			switch acc.Kind() {
 			case value.KindString, value.KindSmi:
 			case value.KindSymbol:
 				h.Shapes().Symbols[acc.Sym().Key] = acc.Sym()
@@ -496,16 +496,16 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			l := &regs[ins.A]
 			fb.CompareOps[ins.FBSlot].Record(*l, acc)
 			var b bool
-			if l.Kind == value.KindSmi && acc.Kind == value.KindSmi {
+			if l.Kind() == value.KindSmi && acc.Kind() == value.KindSmi {
 				switch ins.Op {
 				case OpTestLessThan:
-					b = l.Int < acc.Int
+					b = l.Int() < acc.Int()
 				case OpTestLessThanOrEqual:
-					b = l.Int <= acc.Int
+					b = l.Int() <= acc.Int()
 				case OpTestGreaterThan:
-					b = l.Int > acc.Int
+					b = l.Int() > acc.Int()
 				default:
-					b = l.Int >= acc.Int
+					b = l.Int() >= acc.Int()
 				}
 			} else {
 				b, err = Compare(ctx, h, ins.Op, *l, acc)
@@ -537,11 +537,11 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 				pc = int(ins.A)
 			}
 		case OpJumpIfUndefined:
-			if acc.Kind == value.KindUndefined {
+			if acc.Kind() == value.KindUndefined {
 				pc = int(ins.A)
 			}
 		case OpJumpIfToken:
-			if regs[ins.C].Int == ins.B {
+			if regs[ins.C].Int() == ins.B {
 				pc = int(ins.A)
 			}
 		case OpJumpLoop:
@@ -563,7 +563,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpGetNamedProperty:
 			o := &regs[ins.A]
 			ic := &fb.PropertyICs[ins.FBSlot]
-			if o.Kind == value.KindObject && ic.Count > 0 && ic.Entries[0].ShapeID == o.Obj().Shape.ID {
+			if o.Kind() == value.KindObject && ic.Count > 0 && ic.Entries[0].ShapeID == o.Obj().Shape.ID {
 				acc = o.Obj().Slots[ic.Entries[0].Slot]
 				continue
 			}
@@ -571,7 +571,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpSetNamedProperty:
 			o := &regs[ins.A]
 			ic := &fb.PropertyICs[ins.FBSlot]
-			if o.Kind == value.KindObject && ic.Count > 0 && ic.Entries[0].ShapeID == o.Obj().Shape.ID {
+			if o.Kind() == value.KindObject && ic.Count > 0 && ic.Entries[0].ShapeID == o.Obj().Shape.ID {
 				o.Obj().Slots[ic.Entries[0].Slot] = acc
 				continue
 			}
@@ -596,7 +596,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpSetFuncName:
 			setFuncName(h, acc, regs[ins.A], ins.B)
 		case OpSetProtoLit:
-			if acc.IsObject() || acc.Kind == value.KindNull {
+			if acc.IsObject() || acc.Kind() == value.KindNull {
 				regs[ins.A].Obj().Proto = acc.Object(h.Shapes())
 			}
 		case OpGetSuper:
@@ -662,7 +662,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			a.Elements, err = f.spread(ctx, h, a.Elements, acc)
 
 		case OpCreateClass:
-			super := V{Kind: value.KindHole}
+			super := value.Hole()
 			if ins.B >= 0 {
 				super = regs[ins.B]
 			}
@@ -697,7 +697,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpInitFields:
 			if ins.C == 1 {
 				err = InitFields(ctx, h, regs[ins.A].Fn(), acc)
-			} else if acc.Kind != value.KindHole {
+			} else if acc.Kind() != value.KindHole {
 				err = Throw(h, "ReferenceError", "Super constructor may only be called once")
 			} else {
 				acc = regs[ins.B]
@@ -706,16 +706,16 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			switch v := regs[ins.A]; {
 			case v.IsObject():
 				acc = v
-			case v.Kind != value.KindUndefined:
+			case v.Kind() != value.KindUndefined:
 				err = Throw(h, "TypeError", "Derived constructors may only return object or undefined")
-			case acc.Kind == value.KindHole:
+			case acc.Kind() == value.KindHole:
 				err = throwName(h, ".this")
 			}
 
 		case OpGetIterator:
 			it := regs[ins.A : ins.A+3]
 			it[2] = value.FromBool(false)
-			if acc.Kind == value.KindArray && ins.B == 0 && h.PlainArrayIteration(acc.Arr()) {
+			if acc.Kind() == value.KindArray && ins.B == 0 && h.PlainArrayIteration(acc.Arr()) {
 				it[0], it[1] = acc, value.Smi(0)
 				continue
 			}
@@ -727,7 +727,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpIterStep, OpForOfStep:
 			it := regs[ins.A : ins.A+3]
 			var ok bool
-			if ins.C == 1 && it[1].Kind != value.KindSmi {
+			if ins.C == 1 && it[1].Kind() != value.KindSmi {
 				acc, err = V{}, iterSkip(ctx, h, it)
 				break
 			}
@@ -760,8 +760,8 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			acc = value.FromArray(value.NewArray(l, h.ArrayProto()))
 		case OpIterClose, OpIterCloseQuiet:
 			it := regs[ins.A : ins.A+3]
-			if !it[2].Bool && it[1].Kind != value.KindSmi {
-				it[2].Bool = true
+			if !it[2].Bool() && it[1].Kind() != value.KindSmi {
+				it[2] = value.FromBool(true)
 				e := IterClose(ctx, h, it[0])
 				if ins.Op == OpIterClose || ctx.Err() != nil {
 					err = e
@@ -772,7 +772,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			if m, err = GetMethod(ctx, h, regs[ins.A], "return"); err != nil {
 				continue
 			}
-			if m.Kind == value.KindUndefined {
+			if m.Kind() == value.KindUndefined {
 				pc = int(ins.B)
 				continue
 			}
@@ -826,7 +826,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			} else {
 				args = regs[ins.B : ins.B+ins.C]
 			}
-			if fn.Kind == value.KindFunction && fn.Fn() == h.EvalFn() {
+			if fn.Kind() == value.KindFunction && fn.Fn() == h.EvalFn() {
 				if acc = (V{}); len(args) > 0 {
 					acc, err = h.DirectEval(ctx, args[0], f.env, ba.Evals[ins.FBSlot].Options)
 				}
@@ -867,7 +867,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpDispose:
 			if ins.B < 0 {
 				h.DisposeFailed(ctx, regs[ins.A], acc)
-			} else if regs[ins.B].Int == tokThrow {
+			} else if regs[ins.B].Int() == tokThrow {
 				h.DisposeFailed(ctx, regs[ins.A], regs[ins.C])
 			}
 		case OpDisposeStep:
@@ -911,7 +911,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			return acc, sigReturn, nil
 
 		case OpFusedLoadSmi:
-			acc = V{Kind: value.KindSmi, Int: ins.A}
+			acc = value.Smi(ins.A)
 			regs[ins.C] = acc
 			pc++
 		case OpFusedMov:
@@ -923,7 +923,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpFusedGetNamed:
 			o := &regs[ins.A]
 			ic := &fb.PropertyICs[ins.FBSlot]
-			if o.Kind == value.KindObject && ic.Count > 0 && ic.Entries[0].ShapeID == o.Obj().Shape.ID {
+			if o.Kind() == value.KindObject && ic.Count > 0 && ic.Entries[0].ShapeID == o.Obj().Shape.ID {
 				acc = o.Obj().Slots[ic.Entries[0].Slot]
 				regs[ins.C] = acc
 				pc++
@@ -932,32 +932,32 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			acc, err = LoadNamed(ctx, h, *o, ba.Names[ins.B], ic)
 		case OpFusedGetKeyed:
 			acc = regs[ins.B]
-			if o := &regs[ins.A]; acc.Kind == value.KindSmi && o.Kind == value.KindArray && uint(acc.Int) < uint(len(o.Arr().Elements)) {
-				if e := &o.Arr().Elements[acc.Int]; e.Kind != value.KindHole {
+			if o := &regs[ins.A]; acc.Kind() == value.KindSmi && o.Kind() == value.KindArray && uint(acc.Int()) < uint(len(o.Arr().Elements)) {
+				if e := &o.Arr().Elements[acc.Int()]; e.Kind() != value.KindHole {
 					acc = *e
 					pc++
 				}
 			}
 		case OpFusedAdd, OpFusedSub, OpFusedMul, OpFusedAddSmi:
 			r := &regs[ins.B]
-			if r.Kind == value.KindSmi {
+			if r.Kind() == value.KindSmi {
 				var s int64
 				if ins.Op == OpFusedAddSmi {
-					s = int64(r.Int) + int64(ins.A)
-				} else if l := &regs[ins.A]; l.Kind != value.KindSmi {
+					s = int64(r.Int()) + int64(ins.A)
+				} else if l := &regs[ins.A]; l.Kind() != value.KindSmi {
 					s = math.MaxInt64
 				} else if ins.Op == OpFusedAdd {
-					s = int64(l.Int) + int64(r.Int)
+					s = int64(l.Int()) + int64(r.Int())
 				} else if ins.Op == OpFusedSub {
-					s = int64(l.Int) - int64(r.Int)
-				} else if s = int64(l.Int) * int64(r.Int); s == 0 {
+					s = int64(l.Int()) - int64(r.Int())
+				} else if s = int64(l.Int()) * int64(r.Int()); s == 0 {
 					s = math.MaxInt64 // may be -0
 				}
 				if s == int64(int32(s)) {
 					if p := &fb.BinaryOps[ins.FBSlot]; *p == value.BinaryNone {
 						*p = value.BinarySignedSmall
 					}
-					acc = V{Kind: value.KindSmi, Int: int32(s)}
+					acc = value.Smi(int32(s))
 					regs[ins.C] = acc
 					pc += 2
 					continue
@@ -966,18 +966,18 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			acc = *r
 		case OpFusedLess, OpFusedLessEqual:
 			l, r := &regs[ins.A], &regs[ins.B]
-			if l.Kind != value.KindSmi || r.Kind != value.KindSmi {
+			if l.Kind() != value.KindSmi || r.Kind() != value.KindSmi {
 				acc = *r
 				continue
 			}
 			if p := &fb.CompareOps[ins.FBSlot]; *p == value.CompareNone {
 				*p = value.CompareSignedSmall
 			}
-			if l.Int < r.Int || l.Int == r.Int && ins.Op == OpFusedLessEqual {
-				acc = V{Kind: value.KindBool, Bool: true}
+			if l.Int() < r.Int() || l.Int() == r.Int() && ins.Op == OpFusedLessEqual {
+				acc = value.FromBool(true)
 				pc += 2
 			} else {
-				acc = V{Kind: value.KindBool}
+				acc = value.FromBool(false)
 				pc = int(ins.C)
 			}
 
@@ -1016,7 +1016,7 @@ func IncDec(ctx Ctx, h Host, v V, inc bool, hint *value.BinaryOpHint) (V, error)
 	}
 	one := value.Smi(d)
 	var r V
-	if n.Kind == value.KindBigInt {
+	if n.Kind() == value.KindBigInt {
 		r, err = bigOp(h, OpAdd, n.Big(), value.FromBigInt(bigSmall(d)).Big())
 	} else {
 		r = value.Add(n, one)
@@ -1033,7 +1033,7 @@ func BitNot(ctx Ctx, h Host, v V) (V, error) {
 	if err != nil {
 		return V{}, err
 	}
-	if n.Kind == value.KindBigInt {
+	if n.Kind() == value.KindBigInt {
 		return value.FromBigInt(new(big.Int).Not(n.Big())), nil
 	}
 	return value.Smi(^n.ToInt32()), nil
@@ -1053,7 +1053,7 @@ func testIn(ctx Ctx, h Host, key, o V) (V, error) {
 	if !o.IsObject() {
 		return V{}, Throw(h, "TypeError", "Cannot use 'in' operator to search for '%s' in %s", Describe2(key), Describe2(o))
 	}
-	if i, ok := indexOf(key); ok && o.Kind == value.KindArray && i < len(o.Arr().Elements) && o.Arr().Elements[i].Kind != value.KindHole {
+	if i, ok := indexOf(key); ok && o.Kind() == value.KindArray && i < len(o.Arr().Elements) && o.Arr().Elements[i].Kind() != value.KindHole {
 		return value.FromBool(true), nil
 	}
 	k, err := ToKey(ctx, h, key)
@@ -1087,7 +1087,7 @@ func (f *frame) arguments(h Host, mode int32) V {
 		o.Define(value.SymIterator.Key, v, value.HiddenFlags)
 	}
 	if mode == 2 {
-		o.Define("callee", V{Kind: value.KindAccessor, Ref: &value.Accessor{Get: t.ThrowTypeError, Set: t.ThrowTypeError}}, value.AccessorProp)
+		o.Define("callee", value.FromAccessor(&value.Accessor{Get: t.ThrowTypeError, Set: t.ThrowTypeError}), value.AccessorProp)
 	} else {
 		o.Define("callee", value.FromFunc(f.info.Fn), value.HiddenFlags)
 	}
@@ -1136,7 +1136,7 @@ var withInfo = &value.ScopeInfo{}
 
 func globalLookup(ctx Ctx, h Host, name string) (v V, ok bool, err error) {
 	if c := h.Cells()[name]; c != nil {
-		if c.V.Kind == value.KindHole {
+		if c.V.Kind() == value.KindHole {
 			return V{}, true, throwName(h, name)
 		}
 		return c.V, true, nil
@@ -1152,7 +1152,7 @@ func globalLookup(ctx Ctx, h Host, name string) (v V, ok bool, err error) {
 // LoadGlobal reads a global variable.
 func LoadGlobal(ctx Ctx, h Host, name string, typeof bool, ic *value.PropertyIC) (V, error) {
 	if ic.Cell != nil {
-		if ic.Cell.V.Kind == value.KindHole {
+		if ic.Cell.V.Kind() == value.KindHole {
 			return V{}, throwName(h, name)
 		}
 		return ic.Cell.V, nil
@@ -1163,7 +1163,7 @@ func LoadGlobal(ctx Ctx, h Host, name string, typeof bool, ic *value.PropertyIC)
 	}
 	if c := h.Cells()[name]; c != nil {
 		ic.Cell = c
-	} else if i := g.Shape.Lookup(name); i >= 0 && g.Slots[i].Kind != value.KindAccessor {
+	} else if i := g.Shape.Lookup(name); i >= 0 && g.Slots[i].Kind() != value.KindAccessor {
 		ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: i}
 		ic.Count = 1
 		return g.Slots[i], nil
@@ -1196,7 +1196,7 @@ func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.Prope
 		}
 	}
 	if c != nil {
-		if c.V.Kind == value.KindHole {
+		if c.V.Kind() == value.KindHole {
 			return throwName(h, name)
 		}
 		if c.Const {
@@ -1212,7 +1212,7 @@ func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.Prope
 		plain := true
 		for p := h.Global().Proto; p != nil; p = p.Proto {
 			if d := p.GetOwnDescriptor(name); d != nil || p.Exotic {
-				plain = d != nil && d.Get.Kind == value.KindUndefined && d.Set.Kind == value.KindUndefined && d.Writable
+				plain = d != nil && d.Get.Kind() == value.KindUndefined && d.Set.Kind() == value.KindUndefined && d.Writable
 				break
 			}
 		}
@@ -1287,7 +1287,7 @@ func lookup(ctx Ctx, h Host, env *value.Env, name string, mode int32) (v, recv V
 		return e.Dyn[name], V{}, nil
 	}
 	v = e.Slots[i].Deref()
-	if v.Kind == value.KindHole && mode != 2 {
+	if v.Kind() == value.KindHole && mode != 2 {
 		return V{}, V{}, throwName(h, name)
 	}
 	return v, V{}, nil
@@ -1308,7 +1308,7 @@ func assignLookup(ctx Ctx, h Host, env *value.Env, name string, v V, mode int32)
 		return nil
 	}
 	if mode != 2 {
-		if e.Slots[i].Kind == value.KindHole {
+		if e.Slots[i].Kind() == value.KindHole {
 			return throwName(h, name)
 		}
 		if c := e.Info.Consts[i]; c == 1 {
@@ -1524,7 +1524,7 @@ const chainMisses = 16
 func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error) {
 	var o, start *value.Object
 	recv := uint32(0)
-	switch v.Kind {
+	switch v.Kind() {
 	case value.KindObject:
 		o = v.Obj()
 	case value.KindFunction:
@@ -1551,19 +1551,19 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 		if o.Exotic {
 			return Get(ctx, h, v, key, v)
 		}
-		if v.Kind == value.KindObject {
+		if v.Kind() == value.KindObject {
 			if s := ic.Lookup(o.Shape.ID); s >= 0 {
 				return o.Slots[s], nil
 			}
 		}
 		recv, start = o.Shape.ID, o.Proto
 	}
-	if c.Recv == recv && c.Kind == v.Kind && c.Match(start) {
+	if c.Recv == recv && c.Kind == v.Kind() && c.Match(start) {
 		x := o
 		if c.N > 0 {
 			x = c.Protos[c.N-1]
 		}
-		if r := x.Slots[c.Slot]; r.Kind != value.KindAccessor {
+		if r := x.Slots[c.Slot]; r.Kind() != value.KindAccessor {
 			return r, nil
 		} else {
 			return callGetter(ctx, h, r.Acc(), v)
@@ -1572,21 +1572,21 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 	if o != nil {
 		if i := o.Shape.Lookup(key); i >= 0 {
 			r := o.Slots[i]
-			if r.Kind != value.KindAccessor {
-				if v.Kind == value.KindObject {
+			if r.Kind() != value.KindAccessor {
+				if v.Kind() == value.KindObject {
 					if !o.Shape.Dict() {
 						ic.RecordLoad(o.Shape.ID, i)
 					}
 				} else {
-					*c = value.ChainIC{Recv: recv, Kind: v.Kind, Slot: int32(i), Misses: c.Misses}
+					*c = value.ChainIC{Recv: recv, Kind: v.Kind(), Slot: int32(i), Misses: c.Misses}
 				}
 				return r, nil
 			}
-			*c = value.ChainIC{Recv: recv, Kind: v.Kind, Slot: int32(i), Misses: c.Misses}
+			*c = value.ChainIC{Recv: recv, Kind: v.Kind(), Slot: int32(i), Misses: c.Misses}
 			return callGetter(ctx, h, r.Acc(), v)
 		}
 	}
-	n := value.ChainIC{Recv: recv, Kind: v.Kind, Misses: c.Misses}
+	n := value.ChainIC{Recv: recv, Kind: v.Kind(), Misses: c.Misses}
 	// Array.prototype and String.prototype are exotic only for the names that
 	// arrays and strings have themselves.
 	named := key != "length"
@@ -1608,7 +1608,7 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 			n.Misses++
 			*c = n
 		}
-		if r := p.Slots[i]; r.Kind != value.KindAccessor {
+		if r := p.Slots[i]; r.Kind() != value.KindAccessor {
 			return r, nil
 		} else {
 			return callGetter(ctx, h, r.Acc(), v)
@@ -1619,7 +1619,7 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 
 // StoreNamed writes v.key = x.
 func StoreNamed(ctx Ctx, h Host, v V, key string, x V, strict bool, ic *value.PropertyIC) error {
-	if v.Kind != value.KindObject || v.Obj().Exotic {
+	if v.Kind() != value.KindObject || v.Obj().Exotic {
 		return SetNamed(ctx, h, v, key, x, strict)
 	}
 	o := v.Obj()
@@ -1644,7 +1644,7 @@ func StoreNamed(ctx Ctx, h Host, v V, key string, x V, strict bool, ic *value.Pr
 		}
 		return SetNamed(ctx, h, v, key, x, strict)
 	}
-	n := value.ChainIC{Recv: o.Shape.ID, Kind: v.Kind, Misses: c.Misses}
+	n := value.ChainIC{Recv: o.Shape.ID, Kind: v.Kind(), Misses: c.Misses}
 	p := o.Proto
 	for ; p != nil && int(n.N) < len(n.Protos) && !p.Exotic && p.Shape.Lookup(key) < 0; p = p.Proto {
 		n.Protos[n.N], n.Shapes[n.N] = p, p.Shape.ID
@@ -1685,11 +1685,11 @@ func deleteProp(ctx Ctx, h Host, v V, key string, strict bool) (V, error) {
 	o, _ := ToObj(h, v)
 	ok, err := Delete(ctx, h, o, key)
 	if err == nil && !ok && strict {
-		if o.Kind == value.KindObject && o.Obj().ProxyData() != nil {
+		if o.Kind() == value.KindObject && o.Obj().ProxyData() != nil {
 			return V{}, Throw(h, "TypeError", "'deleteProperty' on proxy: trap returned falsish for property '%s'", KeyName(h, key))
 		}
 		d := Describe(o)
-		if o.Kind == value.KindArray {
+		if o.Kind() == value.KindArray {
 			d = "[object Array]"
 		}
 		err = Throw(h, "TypeError", "Cannot delete property '%s' of %s", KeyName(h, key), d)
@@ -1712,7 +1712,7 @@ func deleteKeyed(ctx Ctx, h Host, v, key V, strict bool) (V, error) {
 
 func funcKeyName(h Host, key V, prefix string) string {
 	n := ""
-	if key.Kind == value.KindSymbol {
+	if key.Kind() == value.KindSymbol {
 		if s := key.Sym(); !s.NoDesc {
 			n = s.Desc
 			if !value.IsPrivateKey(s.Key) {
@@ -1728,17 +1728,17 @@ func funcKeyName(h Host, key V, prefix string) string {
 func rename(h Host, f *value.Function, name string) {
 	f.Name = name
 	if f.Props != nil {
-		if d := f.Props.GetOwnDescriptor("name"); d == nil || d.Value.Kind == value.KindString && !f.IsClass {
+		if d := f.Props.GetOwnDescriptor("name"); d == nil || d.Value.Kind() == value.KindString && !f.IsClass {
 			f.Props.Define("name", value.FromString(name), value.Configurable)
 		}
 	}
 }
 
 func setFuncName(h Host, fn, key V, kind int32) {
-	if fn.Kind == value.KindFunction {
+	if fn.Kind() == value.KindFunction {
 		if d := fn.Fn().Props; fn.Fn().IsClass && d != nil {
 			// A static member called name wins.
-			if x := d.GetOwnDescriptor("name"); x != nil && (x.IsAccessor() || x.Value.Kind != value.KindString || x.Value.Str != "") {
+			if x := d.GetOwnDescriptor("name"); x != nil && (x.IsAccessor() || x.Value.Kind() != value.KindString || x.Value.Str() != "") {
 				return
 			}
 			fn.Fn().Name = funcKeyName(h, key, "")
@@ -1778,8 +1778,8 @@ func (f *frame) createClass(ctx Ctx, h Host, fn *value.Function, super V) (ctor,
 	t := h.Shapes()
 	parent, protoParent := t.FuncProto, h.ObjectProto()
 	switch {
-	case super.Kind == value.KindHole:
-	case super.Kind == value.KindNull:
+	case super.Kind() == value.KindHole:
+	case super.Kind() == value.KindNull:
 		protoParent = nil
 	case !super.IsConstructor():
 		text := f.ba.Text(f.info.PC)
@@ -1792,7 +1792,7 @@ func (f *frame) createClass(ctx Ctx, h Host, fn *value.Function, super V) (ctor,
 		if err != nil {
 			return V{}, V{}, err
 		}
-		if !p.IsObject() && p.Kind != value.KindNull {
+		if !p.IsObject() && p.Kind() != value.KindNull {
 			return V{}, V{}, Throw(h, "TypeError", "Class extends value does not have valid prototype property %s", p.ToString())
 		}
 		parent, protoParent = super.Object(t), p.Object(t)
@@ -1813,7 +1813,7 @@ func superConstruct(ctx Ctx, h Host, parent V, self *value.Function, args []V, n
 			name = "class '" + self.Name + "'"
 		}
 		p := "null"
-		if parent.Kind != value.KindNull {
+		if parent.Kind() != value.KindNull {
 			p = Describe(parent)
 		}
 		return V{}, Throw(h, "TypeError", "Super constructor %s of %s is not a constructor", p, name)
@@ -1879,8 +1879,8 @@ func getPrivate(ctx Ctx, h Host, v V, name *value.Symbol) (V, error) {
 	if o := v.Object(h.Shapes()); o != nil {
 		if i := o.Shape.Lookup(name.Key); i >= 0 {
 			x := o.Slots[i]
-			if x.Kind == value.KindAccessor {
-				if x.Acc().Get.Kind == value.KindUndefined {
+			if x.Kind() == value.KindAccessor {
+				if x.Acc().Get.Kind() == value.KindUndefined {
 					return V{}, Throw(h, "TypeError", "'%s' was defined without a getter", name.Desc)
 				}
 				return callGetter(ctx, h, x.Acc(), v)
@@ -1900,8 +1900,8 @@ func setPrivate(ctx Ctx, h Host, v V, name *value.Symbol, x V) error {
 	}
 	if o := v.Object(h.Shapes()); o != nil {
 		if i := o.Shape.Lookup(name.Key); i >= 0 {
-			if a := o.Slots[i]; a.Kind == value.KindAccessor {
-				if a.Acc().Set.Kind == value.KindUndefined {
+			if a := o.Slots[i]; a.Kind() == value.KindAccessor {
+				if a.Acc().Set.Kind() == value.KindUndefined {
 					return Throw(h, "TypeError", "'%s' was defined without a setter", name.Desc)
 				}
 				_, err := h.Call(ctx, a.Acc().Set, v, []V{x})
@@ -1966,18 +1966,19 @@ func definePrivateMethod(ctx Ctx, h Host, home *value.Object, this V, name *valu
 		return nil
 	}
 	a := &value.Accessor{}
-	if i >= 0 && o.Slots[i].Kind == value.KindAccessor {
-		*a = *o.Slots[i].Acc()
+	if i >= 0 && o.Slots[i].Kind() == value.KindAccessor {
+		old := o.Slots[i].Acc()
+		a.Get, a.Set = old.Get, old.Set
 	}
 	p := &a.Get
 	if kind == MethodSet {
 		p = &a.Set
 	}
-	if p.Kind != value.KindUndefined {
+	if p.Kind() != value.KindUndefined {
 		return Throw(h, "TypeError", "Cannot initialize private methods of class %s twice on the same object", privateClassName(name))
 	}
 	*p = fn
-	o.Define(name.Key, V{Kind: value.KindAccessor, Ref: a}, value.AccessorProp)
+	o.Define(name.Key, value.FromAccessor(a), value.AccessorProp)
 	return nil
 }
 
@@ -2018,7 +2019,7 @@ func autoAccessor(ctx Ctx, h Host, target, key V, slot *value.Symbol) error {
 		}
 		return V{}, setPrivate(ctx, h, this, slot, x)
 	})
-	if key.Kind == value.KindSymbol && value.IsPrivateKey(key.Sym().Key) {
+	if key.Kind() == value.KindSymbol && value.IsPrivateKey(key.Sym().Key) {
 		if err := checkPrivateExtensible(ctx, h, target, key.Sym(), false); err != nil {
 			return err
 		}

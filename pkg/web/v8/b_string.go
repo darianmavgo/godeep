@@ -16,7 +16,7 @@ const maxStringLen = 1<<29 - 24
 
 // thisStr converts the receiver of a String.prototype method.
 func (iso *Isolate) thisStr(ctx Ctx, this V, name string) (V, error) {
-	switch this.Kind {
+	switch this.Kind() {
 	case value.KindString:
 		return this, nil
 	case value.KindUndefined, value.KindNull:
@@ -32,9 +32,9 @@ func slice(s V, from, to int) V {
 		return str("")
 	}
 	if s.StrASCII() {
-		return V{Kind: value.KindString, Str: s.Str[from:to], Int: s.Int}
+		return s.StrASCIISlice(from, to)
 	}
-	return str(value.UTF16Slice(s.Str, from, to))
+	return str(value.UTF16Slice(s.Str(), from, to))
 }
 
 // indexIn finds needle in s at or after code unit from.
@@ -44,12 +44,12 @@ func indexIn(s, needle V, from int) int {
 		return -1
 	}
 	if s.StrASCII() {
-		if i := strings.Index(s.Str[from:], needle.Str); i >= 0 {
+		if i := strings.Index(s.Str()[from:], needle.Str()); i >= 0 {
 			return from + i
 		}
 		return -1
 	}
-	u, w := value.UTF16(s.Str), value.UTF16(needle.Str)
+	u, w := value.UTF16(s.Str()), value.UTF16(needle.Str())
 	for i := from; i+len(w) <= len(u); i++ {
 		if matchAt(u, w, i) {
 			return i
@@ -63,9 +63,9 @@ func lastIndexIn(s, needle V, from int) int {
 		if !needle.StrASCII() {
 			return -1
 		}
-		return strings.LastIndex(s.Str[:min(len(s.Str), from+len(needle.Str))], needle.Str)
+		return strings.LastIndex(s.Str()[:min(len(s.Str()), from+len(needle.Str()))], needle.Str())
 	}
-	u, w := value.UTF16(s.Str), value.UTF16(needle.Str)
+	u, w := value.UTF16(s.Str()), value.UTF16(needle.Str())
 	for i := min(from, len(u)-len(w)); i >= 0; i-- {
 		if matchAt(u, w, i) {
 			return i
@@ -94,10 +94,10 @@ func (iso *Isolate) isRegExp(ctx Ctx, v V) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if m.Kind != kindUndef {
+	if m.Kind() != kindUndef {
 		return m.Truthy(), nil
 	}
-	return v.Kind == value.KindObject && v.Obj().RegExpData() != nil, nil
+	return v.Kind() == value.KindObject && v.Obj().RegExpData() != nil, nil
 }
 
 // substitute implements GetSubstitution.
@@ -117,13 +117,13 @@ func (iso *Isolate) substitute(ctx Ctx, matched V, s V, pos int, caps []V, group
 			b.WriteByte('$')
 			i++
 		case d == '&':
-			b.WriteString(matched.Str)
+			b.WriteString(matched.Str())
 			i++
 		case d == '`':
-			b.WriteString(slice(s, 0, pos).Str)
+			b.WriteString(slice(s, 0, pos).Str())
 			i++
 		case d == '\'':
-			b.WriteString(slice(s, min(pos+matched.StrLen(), s.StrLen()), s.StrLen()).Str)
+			b.WriteString(slice(s, min(pos+matched.StrLen(), s.StrLen()), s.StrLen()).Str())
 			i++
 		case d >= '0' && d <= '9':
 			n, l := int(d-'0'), 1
@@ -136,11 +136,11 @@ func (iso *Isolate) substitute(ctx Ctx, matched V, s V, pos int, caps []V, group
 				b.WriteByte('$')
 				continue
 			}
-			if caps[n-1].Kind != kindUndef {
-				b.WriteString(caps[n-1].Str)
+			if caps[n-1].Kind() != kindUndef {
+				b.WriteString(caps[n-1].Str())
 			}
 			i += l
-		case d == '<' && groups.Kind != kindUndef:
+		case d == '<' && groups.Kind() != kindUndef:
 			e := strings.IndexByte(repl[i+2:], '>')
 			if e < 0 {
 				b.WriteByte('$')
@@ -150,7 +150,7 @@ func (iso *Isolate) substitute(ctx Ctx, matched V, s V, pos int, caps []V, group
 			if err != nil {
 				return "", err
 			}
-			if v.Kind != kindUndef {
+			if v.Kind() != kindUndef {
 				x, err := ignition.ToStr(ctx, iso, v)
 				if err != nil {
 					return "", err
@@ -258,7 +258,7 @@ func (iso *Isolate) installString() {
 	mk := func(ctx Ctx, nt V, a []V) (V, error) {
 		s := str("")
 		if len(a) > 0 {
-			if a[0].Kind == value.KindSymbol && nt.Kind == kindUndef {
+			if a[0].Kind() == value.KindSymbol && nt.Kind() == kindUndef {
 				return str(a[0].Sym().String()), nil
 			}
 			x, err := ignition.ToStr(ctx, iso, a[0])
@@ -267,7 +267,7 @@ func (iso *Isolate) installString() {
 			}
 			s = str(x)
 		}
-		if nt.Kind == kindUndef {
+		if nt.Kind() == kindUndef {
 			return s, nil
 		}
 		o, err := iso.newFrom(ctx, nt, p)
@@ -292,10 +292,10 @@ func (iso *Isolate) installString() {
 		}
 		return str(value.DecodeUTF16(u)), nil
 	}).Fn().Quick = func(_ V, a []V) (V, bool) {
-		if len(a) != 1 || a[0].Kind != value.KindSmi || uint32(a[0].Int) >= 0x80 {
+		if len(a) != 1 || a[0].Kind() != value.KindSmi || uint32(a[0].Int()) >= 0x80 {
 			return V{}, false
 		}
-		return str(value.UnitString(uint16(a[0].Int))), true
+		return str(value.UnitString(uint16(a[0].Int()))), true
 	}
 	iso.method(c, "fromCodePoint", 1, func(ctx Ctx, _ V, a []V) (V, error) {
 		var b []byte
@@ -371,8 +371,8 @@ func (iso *Isolate) installString() {
 		return slice(s, int(f), int(f)+1), nil
 	})
 	unit := func(ctx Ctx, s, x V) (int, uint16, bool, error) {
-		f := float64(x.Int)
-		if x.Kind != value.KindSmi {
+		f := float64(x.Int())
+		if x.Kind() != value.KindSmi {
 			var err error
 			if f, err = ignition.ToInt(ctx, iso, x); err != nil {
 				return 0, 0, false, err
@@ -391,10 +391,10 @@ func (iso *Isolate) installString() {
 		}
 		return str(value.UnitString(u)), nil
 	}).Fn().Quick = func(this V, a []V) (V, bool) {
-		if this.Kind != value.KindString || len(a) == 0 || a[0].Kind != value.KindSmi {
+		if this.Kind() != value.KindString || len(a) == 0 || a[0].Kind() != value.KindSmi {
 			return V{}, false
 		}
-		if u, ok := this.StrUnit(int(a[0].Int)); ok && u < 0x80 {
+		if u, ok := this.StrUnit(int(a[0].Int())); ok && u < 0x80 {
 			return str(value.UnitString(u)), true
 		}
 		return V{}, false
@@ -406,10 +406,10 @@ func (iso *Isolate) installString() {
 		}
 		return value.Smi(int32(u)), nil
 	}).Fn().Quick = func(this V, a []V) (V, bool) {
-		if this.Kind != value.KindString || len(a) == 0 || a[0].Kind != value.KindSmi {
+		if this.Kind() != value.KindString || len(a) == 0 || a[0].Kind() != value.KindSmi {
 			return V{}, false
 		}
-		u, ok := this.StrUnit(int(a[0].Int))
+		u, ok := this.StrUnit(int(a[0].Int()))
 		return value.Smi(int32(u)), ok
 	}
 	def("codePointAt", 1, func(ctx Ctx, s V, a []V) (V, error) {
@@ -425,7 +425,7 @@ func (iso *Isolate) installString() {
 		return value.Smi(int32(u)), nil
 	})
 	def("concat", 1, func(ctx Ctx, s V, a []V) (V, error) {
-		out := s.Str
+		out := s.Str()
 		for _, x := range a {
 			t, err := ignition.ToStr(ctx, iso, x)
 			if err != nil {
@@ -451,7 +451,7 @@ func (iso *Isolate) installString() {
 			if err != nil {
 				return V{}, err
 			}
-			pos, has := 0.0, arg(a, 1).Kind != kindUndef
+			pos, has := 0.0, arg(a, 1).Kind() != kindUndef
 			if has {
 				if pos, err = ignition.ToInt(ctx, iso, a[1]); err != nil {
 					return V{}, err
@@ -462,9 +462,9 @@ func (iso *Isolate) installString() {
 	}
 	at := func(s, x V, i int) bool {
 		if s.StrASCII() {
-			return strings.HasPrefix(s.Str[i:], x.Str)
+			return strings.HasPrefix(s.Str()[i:], x.Str())
 		}
-		return matchAt(value.UTF16(s.Str), value.UTF16(x.Str), i)
+		return matchAt(value.UTF16(s.Str()), value.UTF16(x.Str()), i)
 	}
 	search("endsWith", func(s, x V, pos int, has bool) bool {
 		if !has {
@@ -485,7 +485,7 @@ func (iso *Isolate) installString() {
 		}
 		return intv(indexIn(s, str(x), int(min(max(pos, 0), float64(s.StrLen()))))), nil
 	})
-	def("isWellFormed", 0, func(_ Ctx, s V, _ []V) (V, error) { return boolv(wellFormed(s.Str) == s.Str), nil })
+	def("isWellFormed", 0, func(_ Ctx, s V, _ []V) (V, error) { return boolv(wellFormed(s.Str()) == s.Str()), nil })
 	def("lastIndexOf", 1, func(ctx Ctx, s V, a []V) (V, error) {
 		x, err := ignition.ToStr(ctx, iso, arg(a, 0))
 		if err != nil {
@@ -507,11 +507,11 @@ func (iso *Isolate) installString() {
 			return V{}, err
 		}
 		iso.intlWho = "String.prototype.localeCompare"
-		return iso.localeCompare(ctx, s.Str, x, arg(a, 1), arg(a, 2))
+		return iso.localeCompare(ctx, s.Str(), x, arg(a, 1), arg(a, 2))
 	})
 	def("normalize", 0, func(ctx Ctx, s V, a []V) (V, error) {
 		f := "NFC"
-		if x := arg(a, 0); x.Kind != kindUndef {
+		if x := arg(a, 0); x.Kind() != kindUndef {
 			var err error
 			if f, err = ignition.ToStr(ctx, iso, x); err != nil {
 				return V{}, err
@@ -524,7 +524,7 @@ func (iso *Isolate) installString() {
 		if s.StrASCII() {
 			return s, nil
 		}
-		return str(form.String(s.Str)), nil
+		return str(form.String(s.Str())), nil
 	})
 	pad := func(name string, start bool) {
 		def(name, 1, func(ctx Ctx, s V, a []V) (V, error) {
@@ -536,7 +536,7 @@ func (iso *Isolate) installString() {
 				return s, nil
 			}
 			fill := " "
-			if x := arg(a, 1); x.Kind != kindUndef {
+			if x := arg(a, 1); x.Kind() != kindUndef {
 				if fill, err = ignition.ToStr(ctx, iso, x); err != nil {
 					return V{}, err
 				}
@@ -550,11 +550,11 @@ func (iso *Isolate) installString() {
 			}
 			f := str(fill)
 			l := f.StrLen()
-			fs := slice(str(strings.Repeat(fill, need/l+1)), 0, need).Str
+			fs := slice(str(strings.Repeat(fill, need/l+1)), 0, need).Str()
 			if start {
-				return str(value.Concat(fs, s.Str)), nil
+				return str(value.Concat(fs, s.Str())), nil
 			}
-			return str(value.Concat(s.Str, fs)), nil
+			return str(value.Concat(s.Str(), fs)), nil
 		})
 	}
 	pad("padEnd", false)
@@ -567,13 +567,13 @@ func (iso *Isolate) installString() {
 		if f < 0 || math.IsInf(f, 0) {
 			return V{}, iso.throw("RangeError", "Invalid count value: %s", ignition.Describe2(arg(a, 0)))
 		}
-		if len(s.Str) == 0 {
+		if len(s.Str()) == 0 {
 			return s, nil
 		}
-		if f*float64(len(s.Str)) > maxStringLen {
+		if f*float64(len(s.Str())) > maxStringLen {
 			return V{}, iso.throw("RangeError", "Invalid string length")
 		}
-		return joinParts(!s.StrASCII(), strings.Repeat(s.Str, int(f))), nil
+		return joinParts(!s.StrASCII(), strings.Repeat(s.Str(), int(f))), nil
 	})
 	// viaSymbol hands the call to a method of the argument, as replace does.
 	viaSymbol := func(ctx Ctx, this V, name string, sym *value.Symbol, x V, rest ...V) (V, bool, error) {
@@ -609,7 +609,7 @@ func (iso *Isolate) installString() {
 			}
 		}
 		m, err := ignition.GetMethod(ctx, iso, x, sym.Key)
-		if err != nil || m.Kind == kindUndef {
+		if err != nil || m.Kind() == kindUndef {
 			return V{}, false, err
 		}
 		v, err := iso.Call(ctx, m, x, append([]V{this}, rest...))
@@ -653,7 +653,7 @@ func (iso *Isolate) installString() {
 				} else if t, err = iso.substitute(ctx, pv, s, pos, nil, V{}, rs); err != nil {
 					return V{}, err
 				}
-				b.WriteString(slice(s, last, pos).Str)
+				b.WriteString(slice(s, last, pos).Str())
 				b.WriteString(t)
 				if b.Len() > maxStringLen {
 					return V{}, iso.throw("RangeError", "Invalid string length")
@@ -664,7 +664,7 @@ func (iso *Isolate) installString() {
 				}
 				pos = indexIn(s, pv, pos+max(l, 1))
 			}
-			b.WriteString(slice(s, last, s.StrLen()).Str)
+			b.WriteString(slice(s, last, s.StrLen()).Str())
 			return joinParts(true, b.String()), nil
 		})
 	}
@@ -713,7 +713,7 @@ func (iso *Isolate) installString() {
 			return V{}, err
 		}
 		limit := uint32(math.MaxUint32)
-		if lim.Kind != kindUndef {
+		if lim.Kind() != kindUndef {
 			f, err := ignition.ToNumber(ctx, iso, lim)
 			if err != nil {
 				return V{}, err
@@ -727,10 +727,10 @@ func (iso *Isolate) installString() {
 		if limit == 0 {
 			return iso.array(nil), nil
 		}
-		if x.Kind == kindUndef {
+		if x.Kind() == kindUndef {
 			return iso.array([]V{s}), nil
 		}
-		if s.Str == "" {
+		if s.Str() == "" {
 			if sep == "" {
 				return iso.array(nil), nil
 			}
@@ -764,7 +764,7 @@ func (iso *Isolate) installString() {
 			return V{}, err
 		}
 		l := float64(n - from)
-		if x := arg(a, 1); x.Kind != kindUndef {
+		if x := arg(a, 1); x.Kind() != kindUndef {
 			f, err := ignition.ToInt(ctx, iso, x)
 			if err != nil {
 				return V{}, err
@@ -780,7 +780,7 @@ func (iso *Isolate) installString() {
 			return V{}, err
 		}
 		t := n
-		if x := arg(a, 1); x.Kind != kindUndef {
+		if x := arg(a, 1); x.Kind() != kindUndef {
 			if t, err = ignition.ToInt(ctx, iso, x); err != nil {
 				return V{}, err
 			}
@@ -792,34 +792,34 @@ func (iso *Isolate) installString() {
 		l, err := iso.caseLocale(ctx, arg(a, 0))
 		if l == "tr" || l == "az" {
 			// A capital I with a dot is i, with or without its dot apart.
-			return str(lower(strings.NewReplacer("I\u0307", "i", "İ", "i", "I", "ı").Replace(s.Str))), err
+			return str(lower(strings.NewReplacer("I\u0307", "i", "İ", "i", "I", "ı").Replace(s.Str()))), err
 		}
-		return str(lower(s.Str)), err
+		return str(lower(s.Str())), err
 	})
 	def("toLocaleUpperCase", 0, func(ctx Ctx, s V, a []V) (V, error) {
 		l, err := iso.caseLocale(ctx, arg(a, 0))
 		if l == "tr" || l == "az" {
-			return str(upper(strings.ReplaceAll(s.Str, "i", "İ"))), err
+			return str(upper(strings.ReplaceAll(s.Str(), "i", "İ"))), err
 		}
-		return str(upper(s.Str)), err
+		return str(upper(s.Str())), err
 	})
-	def("toLowerCase", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(lower(s.Str)), nil })
+	def("toLowerCase", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(lower(s.Str())), nil })
 	for _, name := range []string{"toString", "valueOf"} {
 		iso.method(p, name, 0, func(_ Ctx, this V, _ []V) (V, error) {
-			if this.Kind == value.KindString {
+			if this.Kind() == value.KindString {
 				return this, nil
 			}
-			if this.Kind == value.KindObject && this.Obj().Boxed() != nil && this.Obj().Boxed().Kind == value.KindString {
+			if this.Kind() == value.KindObject && this.Obj().Boxed() != nil && this.Obj().Boxed().Kind() == value.KindString {
 				return *this.Obj().Boxed(), nil
 			}
 			return V{}, iso.typeError("String.prototype.%s requires that 'this' be a String", name)
 		})
 	}
-	def("toUpperCase", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(upper(s.Str)), nil })
-	def("toWellFormed", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(wellFormed(s.Str)), nil })
-	def("trim", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(value.TrimSpace(s.Str, true, true)), nil })
-	te := def("trimEnd", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(value.TrimSpace(s.Str, false, true)), nil })
-	ts := def("trimStart", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(value.TrimSpace(s.Str, true, false)), nil })
+	def("toUpperCase", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(upper(s.Str())), nil })
+	def("toWellFormed", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(wellFormed(s.Str())), nil })
+	def("trim", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(value.TrimSpace(s.Str(), true, true)), nil })
+	te := def("trimEnd", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(value.TrimSpace(s.Str(), false, true)), nil })
+	ts := def("trimStart", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(value.TrimSpace(s.Str(), true, false)), nil })
 	p.Define("trimLeft", ts, value.HiddenFlags)
 	p.Define("trimRight", te, value.HiddenFlags)
 	for _, x := range [][3]string{
@@ -839,19 +839,19 @@ func (iso *Isolate) installString() {
 				}
 				attr = " " + x[2] + `="` + strings.ReplaceAll(v, `"`, "&quot;") + `"`
 			}
-			return str("<" + x[1] + attr + ">" + s.Str + "</" + x[1] + ">"), nil
+			return str("<" + x[1] + attr + ">" + s.Str() + "</" + x[1] + ">"), nil
 		})
 	}
 	ip := iso.newObj(iso.shapes.IterProto)
 	iso.symMethod(p, value.SymIterator, "[Symbol.iterator]", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 		s, err := iso.thisStr(ctx, this, "[Symbol.iterator]")
 		it := iso.newObj(ip)
-		it.Data = &stringIter{s: s.Str}
+		it.Data = &stringIter{s: s.Str()}
 		return value.FromObject(it), err
 	})
 	iso.method(ip, "next", 0, func(_ Ctx, this V, _ []V) (V, error) {
 		var it *stringIter
-		if this.Kind == value.KindObject {
+		if this.Kind() == value.KindObject {
 			it, _ = this.Obj().Data.(*stringIter)
 		}
 		if it == nil {
@@ -893,12 +893,12 @@ func (iso *Isolate) installSymbol() {
 	p := iso.symProto
 	next := func(desc V) (V, error) {
 		iso.symbolID++
-		s := &value.Symbol{ID: iso.symbolID, NoDesc: desc.Kind == kindUndef, Desc: desc.Str, Key: value.SymbolKeyPrefix + indexKey(int(iso.symbolID))}
+		s := &value.Symbol{ID: iso.symbolID, NoDesc: desc.Kind() == kindUndef, Desc: desc.Str(), Key: value.SymbolKeyPrefix + indexKey(int(iso.symbolID))}
 		return value.FromSymbol(s), nil
 	}
 	f := iso.ctor("Symbol", 0, p, func(ctx Ctx, _ V, a []V) (V, error) {
 		d := arg(a, 0)
-		if d.Kind != kindUndef {
+		if d.Kind() != kindUndef {
 			s, err := ignition.ToStr(ctx, iso, d)
 			if err != nil {
 				return V{}, err
@@ -927,7 +927,7 @@ func (iso *Isolate) installSymbol() {
 	})
 	iso.method(c, "keyFor", 1, func(_ Ctx, _ V, a []V) (V, error) {
 		s := arg(a, 0)
-		if s.Kind != value.KindSymbol {
+		if s.Kind() != value.KindSymbol {
 			return V{}, iso.typeError("%s is not a symbol", ignition.Describe2(s))
 		}
 		if s.Sym().Registered {
@@ -936,10 +936,10 @@ func (iso *Isolate) installSymbol() {
 		return V{}, nil
 	})
 	this := func(name string, v V) (V, error) {
-		if v.Kind == value.KindSymbol {
+		if v.Kind() == value.KindSymbol {
 			return v, nil
 		}
-		if v.Kind == value.KindObject && v.Obj().Boxed() != nil && v.Obj().Boxed().Kind == value.KindSymbol {
+		if v.Kind() == value.KindObject && v.Obj().Boxed() != nil && v.Obj().Boxed().Kind() == value.KindSymbol {
 			return *v.Obj().Boxed(), nil
 		}
 		return V{}, iso.typeError("%s requires that 'this' be a Symbol", name)

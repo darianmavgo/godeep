@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-427 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
+428 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -1030,6 +1030,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | calls between optimized functions | 2026-12-23 02:31 |  |  | Optimized code calls optimized code directly: a small call takes 93 ns, from 140. typeof tests, === and object literals are cheaper too. The saved BBC News page loads in about 3.05 s on the PC; before today's work it took about 4 s. mjsunit unchanged at 4342 of 4410. Host only. |
 | closed pages are freed | 2026-12-23 02:14 |  |  | Any page that drew on a canvas was kept forever, because the canvas code registers its contexts with FinalizationRegistry. Tests now load and close pages with 17 kinds of script work, a pending fetch and a cancelled load, and check that each engine is freed; canvas and registry fail without 20f3a201, all pass with it. Not yet seen on the Mac. |
 | functions with closures reach Maglev and Turboshaft | 2026-12-23 02:23 |  |  | Any function whose variables an inner function uses had stayed in Sparkplug; now it is optimized like others. Methods of strings, numbers and arrays are cached at the call, common built-ins such as charCodeAt skip the stack frame, registers are shared between blocks, and each page script is parsed once, not twice. A saved BBC News load runs about 10% faster on the PC. mjsunit unchanged at 4342 of 4410. Host only. |
+| value layout | 2026-12-23 02:50 |  |  | The fields of a value are private to pkg/web/v8/value, and everything else calls Kind, Int, Num, Str and Bool. No change in behavior; the smaller layout follows. Host only. |
 
 ## `pkg/web/webrtc`
 

@@ -24,7 +24,7 @@ type (
 type JSException struct{ Val V }
 
 func (e *JSException) Error() string {
-	if e.Val.Kind == value.KindObject && e.Val.Obj().IsError {
+	if e.Val.Kind() == value.KindObject && e.Val.Obj().IsError {
 		return "Uncaught " + e.Val.ToString()
 	}
 	return "Uncaught " + Describe(e.Val)
@@ -41,9 +41,9 @@ func Throw(h Host, kind, format string, a ...any) error {
 
 // Describe renders a value for an error message, without running any script.
 func Describe(v V) string {
-	switch v.Kind {
+	switch v.Kind() {
 	case value.KindString:
-		s := v.Str
+		s := v.Str()
 		if len(s) > 100 {
 			s = value.UTF16Slice(s, 0, 60) + "...<omitted>..."
 		}
@@ -68,8 +68,8 @@ func Describe(v V) string {
 		parts := make([]string, n)
 		for i := range parts {
 			if x := v.Arr().GetIndex(i); !x.IsNullish() {
-				if x.Kind == value.KindString {
-					parts[i] = x.Str
+				if x.Kind() == value.KindString {
+					parts[i] = x.Str()
 				} else if x.IsObject() {
 					parts[i] = "#<Object>"
 				} else {
@@ -96,7 +96,7 @@ func CtorName(o *value.Object) string {
 		return "Object"
 	}
 	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
-		if d := p.GetOwnDescriptor("constructor"); d != nil && d.Value.Kind == value.KindFunction {
+		if d := p.GetOwnDescriptor("constructor"); d != nil && d.Value.Kind() == value.KindFunction {
 			if n := d.Value.Fn().Name; n != "" {
 				return n
 			}
@@ -156,7 +156,7 @@ func ToPrimitive(ctx Ctx, h Host, v V, hint string) (V, error) {
 
 // ToNumeric returns a Smi, Number or BigInt.
 func ToNumeric(ctx Ctx, h Host, v V) (V, error) {
-	switch v.Kind {
+	switch v.Kind() {
 	case value.KindSmi, value.KindNumber, value.KindBigInt:
 		return v, nil
 	case value.KindSymbol:
@@ -173,14 +173,14 @@ func ToNumeric(ctx Ctx, h Host, v V) (V, error) {
 
 // ToNumber implements ToNumber.
 func ToNumber(ctx Ctx, h Host, v V) (float64, error) {
-	if v.Kind == value.KindSmi {
-		return float64(v.Int), nil
+	if v.Kind() == value.KindSmi {
+		return float64(v.Int()), nil
 	}
 	n, err := ToNumeric(ctx, h, v)
 	if err != nil {
 		return 0, err
 	}
-	if n.Kind == value.KindBigInt {
+	if n.Kind() == value.KindBigInt {
 		return 0, Throw(h, "TypeError", "Cannot convert a BigInt value to a number")
 	}
 	return n.ToNumber(), nil
@@ -188,9 +188,9 @@ func ToNumber(ctx Ctx, h Host, v V) (float64, error) {
 
 // ToStr implements ToString.
 func ToStr(ctx Ctx, h Host, v V) (string, error) {
-	switch v.Kind {
+	switch v.Kind() {
 	case value.KindString:
-		return v.Str, nil
+		return v.Str(), nil
 	case value.KindSymbol:
 		return "", Throw(h, "TypeError", "Cannot convert a Symbol value to a string")
 	case value.KindObject, value.KindArray, value.KindFunction:
@@ -205,11 +205,11 @@ func ToStr(ctx Ctx, h Host, v V) (string, error) {
 
 // ToKey implements ToPropertyKey.
 func ToKey(ctx Ctx, h Host, v V) (string, error) {
-	switch v.Kind {
+	switch v.Kind() {
 	case value.KindString:
-		return v.Str, nil
+		return v.Str(), nil
 	case value.KindSmi:
-		return strconv.Itoa(int(v.Int)), nil
+		return strconv.Itoa(int(v.Int())), nil
 	case value.KindSymbol:
 		h.Shapes().Symbols[v.Sym().Key] = v.Sym()
 		return v.Sym().Key, nil
@@ -235,8 +235,8 @@ func KeyValue(h Host, key string) V {
 
 // ToInt implements ToIntegerOrInfinity.
 func ToInt(ctx Ctx, h Host, v V) (float64, error) {
-	if v.Kind == value.KindSmi {
-		return float64(v.Int), nil
+	if v.Kind() == value.KindSmi {
+		return float64(v.Int()), nil
 	}
 	f, err := ToNumber(ctx, h, v)
 	if err != nil || f != f {
@@ -272,26 +272,26 @@ func ToBig(ctx Ctx, h Host, v V) (*big.Int, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch p.Kind {
+	switch p.Kind() {
 	case value.KindBigInt:
 		return p.Big(), nil
 	case value.KindBool:
-		if p.Bool {
+		if p.Bool() {
 			return big.NewInt(1), nil
 		}
 		return new(big.Int), nil
 	case value.KindString:
-		if b, ok := value.ParseBigIntString(p.Str); ok {
+		if b, ok := value.ParseBigIntString(p.Str()); ok {
 			return b, nil
 		}
-		return nil, Throw(h, "SyntaxError", "Cannot convert %s to a BigInt", p.Str)
+		return nil, Throw(h, "SyntaxError", "Cannot convert %s to a BigInt", p.Str())
 	}
 	return nil, Throw(h, "TypeError", "Cannot convert %s to a BigInt", p.ToString())
 }
 
 // ToObj implements ToObject.
 func ToObj(h Host, v V) (V, error) {
-	switch v.Kind {
+	switch v.Kind() {
 	case value.KindUndefined, value.KindNull:
 		return V{}, Throw(h, "TypeError", "Cannot convert undefined or null to object")
 	case value.KindObject, value.KindArray, value.KindFunction:
@@ -300,12 +300,12 @@ func ToObj(h Host, v V) (V, error) {
 	o := value.NewObject(h.Shapes(), protoOfPrim(h, v))
 	b := v
 	o.Data = &b
-	o.Exotic = v.Kind == value.KindString
+	o.Exotic = v.Kind() == value.KindString
 	return value.FromObject(o), nil
 }
 
 func protoOfPrim(h Host, v V) *value.Object {
-	switch v.Kind {
+	switch v.Kind() {
 	case value.KindString:
 		return h.StringProto()
 	case value.KindSmi, value.KindNumber:
@@ -395,7 +395,7 @@ func exoticOwn(ctx Ctx, h Host, o *value.Object, key string) (d *Desc, handled b
 			}
 			return data(o.TypedArrayData().GetElement(i), f), true, nil
 		}
-	case o.Boxed() != nil && o.Boxed().Kind == value.KindString:
+	case o.Boxed() != nil && o.Boxed().Kind() == value.KindString:
 		if key == "length" {
 			return data(value.Smi(int32(o.Boxed().StrLen())), 0), true, nil
 		}
@@ -419,7 +419,7 @@ func exoticOwn(ctx Ctx, h Host, o *value.Object, key string) (d *Desc, handled b
 				return nil, handled, err
 			}
 			v := p.Deref()
-			if v.Kind == value.KindHole {
+			if v.Kind() == value.KindHole {
 				return nil, true, throwName(h, key)
 			}
 			return data(v, value.Writable|value.Enumerable), true, nil
@@ -496,7 +496,7 @@ func HasOwn(ctx Ctx, h Host, v V, key string) (bool, error) {
 }
 
 func callGetter(ctx Ctx, h Host, a *value.Accessor, recv V) (V, error) {
-	if a.Get.Kind == value.KindUndefined {
+	if a.Get.Kind() == value.KindUndefined {
 		return V{}, nil
 	}
 	return h.Call(ctx, a.Get, recv, nil)
@@ -505,7 +505,7 @@ func callGetter(ctx Ctx, h Host, a *value.Accessor, recv V) (V, error) {
 // Get implements [[Get]] on an object, or on the prototype of a primitive.
 func Get(ctx Ctx, h Host, v V, key string, recv V) (V, error) {
 	var o *value.Object
-	switch v.Kind {
+	switch v.Kind() {
 	case value.KindObject:
 		o = v.Obj()
 	case value.KindArray:
@@ -551,7 +551,7 @@ func Get(ctx Ctx, h Host, v V, key string, recv V) (V, error) {
 				if p, handled, err := nsVar(n, key); err != nil {
 					return V{}, err
 				} else if p != nil {
-					if v := p.Deref(); v.Kind != value.KindHole {
+					if v := p.Deref(); v.Kind() != value.KindHole {
 						return v, nil
 					}
 					return V{}, throwName(h, key)
@@ -575,7 +575,7 @@ func Get(ctx Ctx, h Host, v V, key string, recv V) (V, error) {
 		}
 		if i := o.Shape.Lookup(key); i >= 0 {
 			x := o.Slots[i]
-			if x.Kind == value.KindAccessor {
+			if x.Kind() == value.KindAccessor {
 				return callGetter(ctx, h, x.Acc(), recv)
 			}
 			return x, nil
@@ -627,7 +627,7 @@ func Set(ctx Ctx, h Host, v V, key string, val V, recv V) (bool, error) {
 		if v.IsNullish() {
 			return false, Throw(h, "TypeError", "Cannot set properties of %s (setting '%s')", v.ToString(), KeyName(h, key))
 		}
-		if v.Kind == value.KindString {
+		if v.Kind() == value.KindString {
 			if d, _, _ := exoticOwn(ctx, h, &value.Object{Data: &v}, key); d != nil {
 				return false, nil
 			}
@@ -686,7 +686,7 @@ func Set(ctx Ctx, h Host, v V, key string, val V, recv V) (bool, error) {
 			d = o.GetOwnDescriptor(key)
 		}
 		if d.IsAccessor() {
-			if d.Set.Kind == value.KindUndefined {
+			if d.Set.Kind() == value.KindUndefined {
 				return false, nil
 			}
 			_, err := h.Call(ctx, d.Set, recv, []V{val})
@@ -745,7 +745,7 @@ func setError(ctx Ctx, h Host, v V, key string) error {
 		return Throw(h, "TypeError", "Cannot create property '%s' on %s '%s'", KeyName(h, key), v.Typeof(), v.ToString())
 	}
 	for p := v; p.IsObject(); {
-		if p.Kind == value.KindObject {
+		if p.Kind() == value.KindObject {
 			if n, ok := p.Obj().Data.(*value.Namespace); ok && !value.IsSymbolKey(key) {
 				if n.Vars[key] == nil {
 					break
@@ -763,25 +763,25 @@ func setError(ctx Ctx, h Host, v V, key string) error {
 			}
 			if !d.Writable {
 				kind := "object"
-				if v.Kind == value.KindArray {
+				if v.Kind() == value.KindArray {
 					kind = "object"
 					return Throw(h, "TypeError", "Cannot assign to read only property '%s' of object '[object Array]'", KeyName(h, key))
 				}
-				if v.Kind == value.KindFunction {
+				if v.Kind() == value.KindFunction {
 					kind = "function"
 				}
 				return Throw(h, "TypeError", "Cannot assign to read only property '%s' of %s '%s'", KeyName(h, key), kind, Describe(v))
 			}
 			break
 		}
-		if v.Kind == value.KindObject && v.Obj().ProxyData() != nil {
+		if v.Kind() == value.KindObject && v.Obj().ProxyData() != nil {
 			return Throw(h, "TypeError", "'set' on proxy: trap returned falsish for property '%s'", KeyName(h, key))
 		}
 		if p, err = GetProto(ctx, h, p); err != nil {
 			return err
 		}
 	}
-	if v.Kind == value.KindObject && v.Obj().ProxyData() != nil {
+	if v.Kind() == value.KindObject && v.Obj().ProxyData() != nil {
 		return Throw(h, "TypeError", "'set' on proxy: trap returned falsish for property '%s'", KeyName(h, key))
 	}
 	return Throw(h, "TypeError", "Cannot add property %s, object is not extensible", KeyName(h, key))
@@ -810,8 +810,8 @@ func SetTyped(ctx Ctx, h Host, ta *value.JSTypedArray, i int, val V) error {
 
 func setArrayLength(ctx Ctx, h Host, a *value.Array, val V) (bool, error) {
 	n := 0
-	if val.Kind == value.KindSmi && val.Int >= 0 {
-		n = int(val.Int)
+	if val.Kind() == value.KindSmi && val.Int() >= 0 {
+		n = int(val.Int())
 	} else {
 		u, err := ToNumber(ctx, h, val)
 		if err != nil {
@@ -1036,7 +1036,7 @@ func defineArray(ctx Ctx, h Host, a *value.Array, key string, d Desc) (bool, err
 
 // CreateData implements CreateDataPropertyOrThrow.
 func CreateData(ctx Ctx, h Host, v V, key string, val V) error {
-	if v.Kind == value.KindObject && !v.Obj().Exotic && !v.Obj().NoExt && v.Obj().Shape.Lookup(key) < 0 {
+	if v.Kind() == value.KindObject && !v.Obj().Exotic && !v.Obj().NoExt && v.Obj().Shape.Lookup(key) < 0 {
 		v.Obj().Set(key, val)
 		return nil
 	}
@@ -1105,7 +1105,7 @@ func OwnKeys(ctx Ctx, h Host, v V) ([]string, error) {
 		case o.ArrOwner != nil:
 			a := o.ArrOwner
 			for i := range a.Elements {
-				if a.Elements[i].Kind != value.KindHole {
+				if a.Elements[i].Kind() != value.KindHole {
 					pre = append(pre, strconv.Itoa(i))
 				}
 			}
@@ -1126,7 +1126,7 @@ func OwnKeys(ctx Ctx, h Host, v V) ([]string, error) {
 			return pre, nil
 		case o.TypedArrayData() != nil:
 			n = o.TypedArrayData().Len()
-		case o.Boxed() != nil && o.Boxed().Kind == value.KindString:
+		case o.Boxed() != nil && o.Boxed().Kind() == value.KindString:
 			n = o.Boxed().StrLen()
 		default:
 			if n, ok := o.Data.(*value.Namespace); ok {
@@ -1146,7 +1146,7 @@ func OwnKeys(ctx Ctx, h Host, v V) ([]string, error) {
 	if pre != nil {
 		keys = append(pre, keys...)
 	}
-	if o.Boxed() != nil && o.Boxed().Kind == value.KindString {
+	if o.Boxed() != nil && o.Boxed().Kind() == value.KindString {
 		k := 0
 		for k < len(keys) {
 			if _, ok := value.ParseIndex(keys[k]); !ok {
@@ -1261,7 +1261,7 @@ func proxyGet(ctx Ctx, h Host, o *value.Object, key string, recv V) (V, error) {
 		return V{}, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return Get(ctx, h, t, key, recv)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t, KeyValue(h, key), recv})
@@ -1276,7 +1276,7 @@ func proxyGet(ctx Ctx, h Host, o *value.Object, key string, recv V) (V, error) {
 		if !d.IsAccessor() && !d.Writable && !value.SameValue(d.Value, r) {
 			return V{}, Throw(h, "TypeError", "'get' on proxy: property '%s' is a read-only and non-configurable data property on the proxy target but the proxy did not return its actual value (expected '%s' but got '%s')", KeyName(h, key), Describe(d.Value), Describe(r))
 		}
-		if d.IsAccessor() && d.Get.Kind == value.KindUndefined && r.Kind != value.KindUndefined {
+		if d.IsAccessor() && d.Get.Kind() == value.KindUndefined && r.Kind() != value.KindUndefined {
 			return V{}, Throw(h, "TypeError", "'get' on proxy: property '%s' is a non-configurable accessor property on the proxy target and does not have a getter function, but the trap did not return 'undefined' (got '%s')", KeyName(h, key), Describe(r))
 		}
 	}
@@ -1289,7 +1289,7 @@ func proxySet(ctx Ctx, h Host, o *value.Object, key string, val, recv V) (bool, 
 		return false, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return Set(ctx, h, t, key, val, recv)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t, KeyValue(h, key), val, recv})
@@ -1304,7 +1304,7 @@ func proxySet(ctx Ctx, h Host, o *value.Object, key string, val, recv V) (bool, 
 		if !d.IsAccessor() && !d.Writable && !value.SameValue(d.Value, val) {
 			return false, Throw(h, "TypeError", "'set' on proxy: trap returned truish for property '%s' which exists in the proxy target as a non-configurable and non-writable data property with a different value", KeyName(h, key))
 		}
-		if d.IsAccessor() && d.Set.Kind == value.KindUndefined {
+		if d.IsAccessor() && d.Set.Kind() == value.KindUndefined {
 			return false, Throw(h, "TypeError", "'set' on proxy: trap returned truish for property '%s' which exists in the proxy target as a non-configurable and non-writable accessor property without a setter", KeyName(h, key))
 		}
 	}
@@ -1317,7 +1317,7 @@ func proxyHas(ctx Ctx, h Host, o *value.Object, key string) (bool, error) {
 		return false, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return Has(ctx, h, t, key)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t, KeyValue(h, key)})
@@ -1344,7 +1344,7 @@ func proxyDelete(ctx Ctx, h Host, o *value.Object, key string) (bool, error) {
 		return false, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return Delete(ctx, h, t, key)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t, KeyValue(h, key)})
@@ -1374,7 +1374,7 @@ func proxyGetOwn(ctx Ctx, h Host, o *value.Object, key string) (*Desc, error) {
 		return nil, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return GetOwn(ctx, h, t, key)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t, KeyValue(h, key)})
@@ -1382,14 +1382,14 @@ func proxyGetOwn(ctx Ctx, h Host, o *value.Object, key string) (*Desc, error) {
 		return nil, err
 	}
 	name := KeyName(h, key)
-	if !r.IsObject() && r.Kind != value.KindUndefined {
+	if !r.IsObject() && r.Kind() != value.KindUndefined {
 		return nil, Throw(h, "TypeError", "'getOwnPropertyDescriptor' on proxy: trap returned neither object nor undefined for property '%s'", name)
 	}
 	td, err := GetOwn(ctx, h, t, key)
 	if err != nil {
 		return nil, err
 	}
-	if r.Kind == value.KindUndefined {
+	if r.Kind() == value.KindUndefined {
 		if td == nil {
 			return nil, nil
 		}
@@ -1431,7 +1431,7 @@ func proxyDefine(ctx Ctx, h Host, o *value.Object, key string, d Desc) (bool, er
 		return false, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return DefineOwn(ctx, h, t, key, d)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t, KeyValue(h, key), FromDesc(h, &d)})
@@ -1467,7 +1467,7 @@ func proxyOwnKeys(ctx Ctx, h Host, o *value.Object) ([]string, error) {
 		return nil, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return OwnKeys(ctx, h, t)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t})
@@ -1481,7 +1481,7 @@ func proxyOwnKeys(ctx Ctx, h Host, o *value.Object) ([]string, error) {
 	seen := make(map[string]bool, len(list))
 	keys := make([]string, len(list))
 	for i, k := range list {
-		if k.Kind != value.KindString && k.Kind != value.KindSymbol {
+		if k.Kind() != value.KindString && k.Kind() != value.KindSymbol {
 			return nil, Throw(h, "TypeError", "%s is not a valid property name", Describe(k))
 		}
 		keys[i], _ = ToKey(ctx, h, k)
@@ -1519,14 +1519,14 @@ func proxyGetProto(ctx Ctx, h Host, o *value.Object) (V, error) {
 		return V{}, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return GetProto(ctx, h, t)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t})
 	if err != nil {
 		return V{}, err
 	}
-	if !r.IsObject() && r.Kind != value.KindNull {
+	if !r.IsObject() && r.Kind() != value.KindNull {
 		return V{}, Throw(h, "TypeError", "'getPrototypeOf' on proxy: trap returned neither object nor null")
 	}
 	ext, err := IsExtensible(ctx, h, t)
@@ -1546,7 +1546,7 @@ func proxySetProto(ctx Ctx, h Host, o *value.Object, p V) (bool, error) {
 		return false, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return SetProto(ctx, h, t, p)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t, p})
@@ -1570,7 +1570,7 @@ func proxyIsExtensible(ctx Ctx, h Host, o *value.Object) (bool, error) {
 		return false, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return IsExtensible(ctx, h, t)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t})
@@ -1590,7 +1590,7 @@ func proxyPreventExtensions(ctx Ctx, h Host, o *value.Object) (bool, error) {
 		return false, err
 	}
 	defer h.Ascend()
-	if trap.Kind == value.KindUndefined {
+	if trap.Kind() == value.KindUndefined {
 		return PreventExtensions(ctx, h, t)
 	}
 	r, err := h.Call(ctx, trap, hd, []V{t})
@@ -1638,13 +1638,13 @@ func ToDesc(ctx Ctx, h Host, v V) (Desc, error) {
 	if d.Get, d.HasGet, err = get("get"); err != nil {
 		return d, err
 	}
-	if d.HasGet && d.Get.Kind != value.KindUndefined && !d.Get.IsCallable() {
+	if d.HasGet && d.Get.Kind() != value.KindUndefined && !d.Get.IsCallable() {
 		return d, Throw(h, "TypeError", "Getter must be a function: %s", Describe(d.Get))
 	}
 	if d.Set, d.HasSet, err = get("set"); err != nil {
 		return d, err
 	}
-	if d.HasSet && d.Set.Kind != value.KindUndefined && !d.Set.IsCallable() {
+	if d.HasSet && d.Set.Kind() != value.KindUndefined && !d.Set.IsCallable() {
 		return d, Throw(h, "TypeError", "Setter must be a function: %s", Describe(d.Set))
 	}
 	if d.IsAccessor() && (d.HasValue || d.HasWritable) {
@@ -1682,7 +1682,7 @@ func FromDesc(h Host, d *Desc) V {
 
 // LengthOf implements LengthOfArrayLike.
 func LengthOf(ctx Ctx, h Host, v V) (int, error) {
-	if v.Kind == value.KindArray {
+	if v.Kind() == value.KindArray {
 		return v.Arr().Len(), nil
 	}
 	l, err := GetV(ctx, h, v, "length")
@@ -1694,8 +1694,8 @@ func LengthOf(ctx Ctx, h Host, v V) (int, error) {
 
 // GetIdx reads v[i].
 func GetIdx(ctx Ctx, h Host, v V, i int) (V, error) {
-	if v.Kind == value.KindArray {
-		if x, ok := v.Arr().GetOwn(i); ok && x.Kind != value.KindAccessor {
+	if v.Kind() == value.KindArray {
+		if x, ok := v.Arr().GetOwn(i); ok && x.Kind() != value.KindAccessor {
 			return x, nil
 		}
 	}
@@ -1704,7 +1704,7 @@ func GetIdx(ctx Ctx, h Host, v V, i int) (V, error) {
 
 // ListFromArrayLike implements CreateListFromArrayLike.
 func ListFromArrayLike(ctx Ctx, h Host, v V) ([]V, error) {
-	if v.Kind == value.KindArray && v.Arr().Dense() {
+	if v.Kind() == value.KindArray && v.Arr().Dense() {
 		return append([]V(nil), v.Arr().Elements...), nil
 	}
 	if !v.IsObject() {
@@ -1731,10 +1731,10 @@ func ListFromArrayLike(ctx Ctx, h Host, v V) ([]V, error) {
 // GetKeyed reads obj[key].
 func GetKeyed(ctx Ctx, h Host, obj, key V) (V, error) {
 	if i, ok := indexOf(key); ok {
-		switch obj.Kind {
+		switch obj.Kind() {
 		case value.KindArray:
 			if i < len(obj.Arr().Elements) {
-				if x := obj.Arr().Elements[i]; x.Kind != value.KindHole {
+				if x := obj.Arr().Elements[i]; x.Kind() != value.KindHole {
 					return x, nil
 				}
 			}
@@ -1765,12 +1765,12 @@ func GetKeyed(ctx Ctx, h Host, obj, key V) (V, error) {
 }
 
 func indexOf(key V) (int, bool) {
-	switch key.Kind {
+	switch key.Kind() {
 	case value.KindSmi:
-		return int(key.Int), key.Int >= 0
+		return int(key.Int()), key.Int() >= 0
 	case value.KindNumber:
-		if key.Num >= 0 && key.Num < math.MaxUint32 && key.Num == math.Trunc(key.Num) {
-			return int(key.Num), true
+		if key.Num() >= 0 && key.Num() < math.MaxUint32 && key.Num() == math.Trunc(key.Num()) {
+			return int(key.Num()), true
 		}
 	}
 	return 0, false
@@ -1779,10 +1779,10 @@ func indexOf(key V) (int, bool) {
 // SetKeyed writes obj[key] = val.
 func SetKeyed(ctx Ctx, h Host, obj, key, val V, strict bool) error {
 	if i, ok := indexOf(key); ok {
-		switch obj.Kind {
+		switch obj.Kind() {
 		case value.KindArray:
 			a := obj.Arr()
-			if a.Plain() && i < len(a.Elements) && a.Elements[i].Kind != value.KindHole {
+			if a.Plain() && i < len(a.Elements) && a.Elements[i].Kind() != value.KindHole {
 				a.Elements[i] = val
 				return nil
 			}
@@ -1808,8 +1808,8 @@ func SetKeyed(ctx Ctx, h Host, obj, key, val V, strict bool) error {
 
 // Describe2 is Describe without quotes around a string.
 func Describe2(v V) string {
-	if v.Kind == value.KindString {
-		return v.Str
+	if v.Kind() == value.KindString {
+		return v.Str()
 	}
 	return Describe(v)
 }
@@ -1837,11 +1837,11 @@ func BinaryOp(ctx Ctx, h Host, op Opcode, a, b V) (V, error) {
 				return V{}, err
 			}
 		}
-		if a.Kind == value.KindString || b.Kind == value.KindString {
-			if a.Kind == value.KindSymbol || b.Kind == value.KindSymbol {
+		if a.Kind() == value.KindString || b.Kind() == value.KindString {
+			if a.Kind() == value.KindSymbol || b.Kind() == value.KindSymbol {
 				return V{}, Throw(h, "TypeError", "Cannot convert a Symbol value to a string")
 			}
-			if len(a.Str)+len(b.Str) > maxString {
+			if len(a.Str())+len(b.Str()) > maxString {
 				return V{}, Throw(h, "RangeError", "Invalid string length")
 			}
 			return value.Add(a, b), nil
@@ -1855,8 +1855,8 @@ func BinaryOp(ctx Ctx, h Host, op Opcode, a, b V) (V, error) {
 		if b, err = ToNumeric(ctx, h, b); err != nil {
 			return V{}, err
 		}
-		if a.Kind == value.KindBigInt || b.Kind == value.KindBigInt {
-			if a.Kind != b.Kind {
+		if a.Kind() == value.KindBigInt || b.Kind() == value.KindBigInt {
+			if a.Kind() != b.Kind() {
 				return V{}, Throw(h, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
 			}
 			return bigOp(h, op, a.Big(), b.Big())
@@ -1979,14 +1979,14 @@ func bigOp(h Host, op Opcode, a, b *big.Int) (V, error) {
 
 // Negate implements unary minus.
 func Negate(ctx Ctx, h Host, v V) (V, error) {
-	if v.Kind == value.KindSmi && v.Int != 0 && v.Int != math.MinInt32 {
-		return value.Smi(-v.Int), nil
+	if v.Kind() == value.KindSmi && v.Int() != 0 && v.Int() != math.MinInt32 {
+		return value.Smi(-v.Int()), nil
 	}
 	n, err := ToNumeric(ctx, h, v)
 	if err != nil {
 		return V{}, err
 	}
-	if n.Kind == value.KindBigInt {
+	if n.Kind() == value.KindBigInt {
 		return value.FromBigInt(new(big.Int).Neg(n.Big())), nil
 	}
 	return value.NumberValue(-n.ToNumber()), nil
@@ -2022,8 +2022,8 @@ func Compare(ctx Ctx, h Host, op Opcode, a, b V) (bool, error) {
 		if b, err = ToPrimitive(ctx, h, b, "number"); err != nil {
 			return false, err
 		}
-		if a.Kind == value.KindString && b.Kind == value.KindString {
-			c := value.CompareStrings(a.Str, b.Str)
+		if a.Kind() == value.KindString && b.Kind() == value.KindString {
+			c := value.CompareStrings(a.Str(), b.Str())
 			switch op {
 			case OpTestLessThan:
 				return c < 0, nil
@@ -2034,14 +2034,14 @@ func Compare(ctx Ctx, h Host, op Opcode, a, b V) (bool, error) {
 			}
 			return c >= 0, nil
 		}
-		if a.Kind == value.KindSymbol || b.Kind == value.KindSymbol {
+		if a.Kind() == value.KindSymbol || b.Kind() == value.KindSymbol {
 			return false, Throw(h, "TypeError", "Cannot convert a Symbol value to a number")
 		}
-		if a.Kind == value.KindBigInt || b.Kind == value.KindBigInt {
+		if a.Kind() == value.KindBigInt || b.Kind() == value.KindBigInt {
 			// A string that is no BigInt compares false with everything.
 			for _, p := range []*V{&a, &b} {
-				if p.Kind == value.KindString {
-					x, ok := value.ParseBigIntString(p.Str)
+				if p.Kind() == value.KindString {
+					x, ok := value.ParseBigIntString(p.Str())
 					if !ok {
 						return false, nil
 					}
@@ -2070,7 +2070,7 @@ func InstanceOf(ctx Ctx, h Host, v, target V) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if m.Kind != value.KindUndefined && !(m.Kind == value.KindFunction && m.Fn() == h.OrdinaryHasInstance()) {
+	if m.Kind() != value.KindUndefined && !(m.Kind() == value.KindFunction && m.Fn() == h.OrdinaryHasInstance()) {
 		r, err := h.Call(ctx, m, target, []V{v})
 		return r.Truthy(), err
 	}
@@ -2085,7 +2085,7 @@ func OrdinaryInstance(ctx Ctx, h Host, c, v V) (bool, error) {
 	if !c.IsCallable() {
 		return false, nil
 	}
-	if c.Kind == value.KindFunction && c.Fn().Bound != nil {
+	if c.Kind() == value.KindFunction && c.Fn().Bound != nil {
 		return InstanceOf(ctx, h, v, c.Fn().Bound.Target)
 	}
 	if !v.IsObject() {
@@ -2104,13 +2104,13 @@ func OrdinaryInstance(ctx Ctx, h Host, c, v V) (bool, error) {
 // InProtoChain reports whether p is a prototype of v.
 func InProtoChain(ctx Ctx, h Host, v, p V) (bool, error) {
 	for proxies := 0; ; {
-		if v.Kind == value.KindObject && v.Obj().ProxyData() != nil {
+		if v.Kind() == value.KindObject && v.Obj().ProxyData() != nil {
 			if proxies++; proxies > 100000 {
 				return false, Throw(h, "RangeError", "Maximum call stack size exceeded")
 			}
 		}
 		var err error
-		if v, err = GetProto(ctx, h, v); err != nil || v.Kind == value.KindNull {
+		if v, err = GetProto(ctx, h, v); err != nil || v.Kind() == value.KindNull {
 			return false, err
 		}
 		if value.StrictEqual(v, p) {
@@ -2153,7 +2153,7 @@ func CopyData(ctx Ctx, h Host, dst *value.Object, src V, except map[string]bool)
 			continue
 		}
 		v := d.Value
-		if d.IsAccessor() || src.Kind == value.KindObject && src.Obj().ProxyData() != nil {
+		if d.IsAccessor() || src.Kind() == value.KindObject && src.Obj().ProxyData() != nil {
 			if v, err = GetV(ctx, h, src, k); err != nil {
 				return err
 			}

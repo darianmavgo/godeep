@@ -220,7 +220,7 @@ func TestEvalV8RealRuntimeDOMHostBridge(t *testing.T) {
 
 	// Verify V8Element.prototype.hotWork promoted to Turboshaft!
 	fnVal, ok := rt.V8().GetGlobal("__v8HotMethod")
-	if !ok || fnVal.Kind != value.KindFunction || fnVal.Fn() == nil {
+	if !ok || fnVal.Kind() != value.KindFunction || fnVal.Fn() == nil {
 		t.Fatalf("__v8HotMethod not found")
 	}
 	if fnVal.Fn().CurrentTier != value.TierTurboshaft {

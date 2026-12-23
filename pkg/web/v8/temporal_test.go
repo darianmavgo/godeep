@@ -50,8 +50,8 @@ func TestTemporal(t *testing.T) {
 		if err != nil {
 			t.Fatal(c[0], err)
 		}
-		if v.Str != c[1] {
-			t.Errorf("%s = %q, want %q", c[0], v.Str, c[1])
+		if v.Str() != c[1] {
+			t.Errorf("%s = %q, want %q", c[0], v.Str(), c[1])
 		}
 	}
 }

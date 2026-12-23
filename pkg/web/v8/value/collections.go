@@ -14,21 +14,21 @@ type mapKey struct {
 }
 
 func keyOf(v Value) mapKey {
-	switch v.Kind {
+	switch v.Kind() {
 	case KindBool:
-		if v.Bool {
+		if v.Bool() {
 			return mapKey{kind: KindBool, num: 1}
 		}
 		return mapKey{kind: KindBool}
 	case KindSmi:
-		return mapKey{kind: KindNumber, num: float64(v.Int)}
+		return mapKey{kind: KindNumber, num: float64(v.Int())}
 	case KindNumber:
-		if math.IsNaN(v.Num) {
+		if math.IsNaN(v.Num()) {
 			return mapKey{kind: KindNumber, str: "NaN"}
 		}
-		return mapKey{kind: KindNumber, num: v.Num + 0} // -0 and 0 are one key
+		return mapKey{kind: KindNumber, num: v.Num() + 0} // -0 and 0 are one key
 	case KindString:
-		return mapKey{kind: KindString, str: v.Str}
+		return mapKey{kind: KindString, str: v.Str()}
 	case KindBigInt:
 		b := v.Big()
 		if b == nil {
@@ -44,7 +44,7 @@ func keyOf(v Value) mapKey {
 	case KindFunction:
 		return mapKey{kind: KindFunction, ref: v.Fn()}
 	}
-	return mapKey{kind: v.Kind}
+	return mapKey{kind: v.Kind()}
 }
 
 // JSMapEntry is one key-value pair in an ordered JS Map.
@@ -106,7 +106,7 @@ func (m *JSMap) Set(key, val Value) {
 	if m.index == nil {
 		m.index = make(map[mapKey]int32)
 	}
-	if key.Kind == KindNumber && key.Num == 0 {
+	if key.Kind() == KindNumber && key.Num() == 0 {
 		key = Smi(0)
 	}
 	t := m.table()

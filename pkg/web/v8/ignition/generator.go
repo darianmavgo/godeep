@@ -85,7 +85,7 @@ func (f *frame) resume(ctx Ctx, h Host, mode int32, v V) (V, signal, error) {
 // Resume implements next, throw and return of generators.
 func Resume(ctx Ctx, h Host, this V, name string, mode int32, v V) (V, error) {
 	var g *Generator
-	if this.Kind == value.KindObject {
+	if this.Kind() == value.KindObject {
 		g, _ = this.Obj().Data.(*Generator)
 	}
 	if g == nil || g.async {
@@ -177,7 +177,7 @@ func (f *frame) driveAsync(ctx Ctx, h Host, v V, s signal, err error, resolve, r
 func ResumeAsync(ctx Ctx, h Host, this V, name string, mode int32, v V) (V, error) {
 	p, resolve, reject := h.NewPendingPromise()
 	var g *Generator
-	if this.Kind == value.KindObject {
+	if this.Kind() == value.KindObject {
 		g, _ = this.Obj().Data.(*Generator)
 	}
 	if g == nil || !g.async {
@@ -284,13 +284,13 @@ func (g *Generator) drive(ctx Ctx, h Host, v V, s signal, err error) error {
 
 func delegateCall(ctx Ctx, h Host, r []V, async bool) (V, error) {
 	it, val := r[0], r[3]
-	switch r[4].Int {
+	switch r[4].Int() {
 	case ModeThrow:
 		m, err := GetMethod(ctx, h, it, "throw")
 		if err != nil {
 			return V{}, err
 		}
-		if m.Kind == value.KindUndefined {
+		if m.Kind() == value.KindUndefined {
 			if err := IterClose(ctx, h, it); err != nil {
 				return V{}, err
 			}
@@ -302,7 +302,7 @@ func delegateCall(ctx Ctx, h Host, r []V, async bool) (V, error) {
 		if err != nil {
 			return V{}, err
 		}
-		if m.Kind == value.KindUndefined {
+		if m.Kind() == value.KindUndefined {
 			r[4] = value.Smi(modeQuit)
 			return val, nil
 		}
@@ -321,7 +321,7 @@ func (f *frame) asyncIterator(ctx Ctx, h Host, v V) (it, next V, err error) {
 			return V{}, V{}, err
 		}
 	}
-	if m.Kind != value.KindUndefined {
+	if m.Kind() != value.KindUndefined {
 		return iteratorFrom(ctx, h, v, m, "Symbol.asyncIterator")
 	}
 	var ok V
@@ -392,7 +392,7 @@ func AsyncFromSync(h Host, it, next V) V {
 		if err != nil {
 			return V{}, false, false, err
 		}
-		if m.Kind == value.KindUndefined {
+		if m.Kind() == value.KindUndefined {
 			var v V
 			if len(args) > 0 {
 				v = args[0]
@@ -408,7 +408,7 @@ func AsyncFromSync(h Host, it, next V) V {
 		if err != nil {
 			return V{}, false, false, err
 		}
-		if m.Kind == value.KindUndefined {
+		if m.Kind() == value.KindUndefined {
 			if err = IterClose(ctx, h, it); err == nil {
 				err = Throw(h, "TypeError", "The iterator does not provide a 'throw' method")
 			}

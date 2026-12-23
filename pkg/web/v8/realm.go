@@ -70,7 +70,7 @@ func (iso *Isolate) accessor(o *value.Object, key, name string, get, set nativeF
 	if set != nil {
 		a.Set = iso.fn("set "+name, 1, set)
 	}
-	o.Define(key, V{Kind: value.KindAccessor, Ref: a}, value.Configurable|value.AccessorProp)
+	o.Define(key, value.FromAccessor(a), value.Configurable|value.AccessorProp)
 }
 
 func (iso *Isolate) tag(o *value.Object, name string) {
@@ -118,7 +118,7 @@ func (iso *Isolate) newFrom(ctx Ctx, newTarget V, def *value.Object) (*value.Obj
 // speciesCtor implements SpeciesConstructor; it returns Undefined for the default.
 func (iso *Isolate) speciesCtor(ctx Ctx, o V) (V, error) {
 	c, err := ignition.GetV(ctx, iso, o, "constructor")
-	if err != nil || c.Kind == kindUndef {
+	if err != nil || c.Kind() == kindUndef {
 		return V{}, err
 	}
 	if !c.IsObject() {
@@ -143,14 +143,14 @@ func (iso *Isolate) callable(v V) error {
 
 // relIndex resolves a relative index argument against length n.
 func (iso *Isolate) relIndex(ctx Ctx, v V, n, def int) (int, error) {
-	if v.Kind == value.KindSmi {
-		i := int(v.Int)
+	if v.Kind() == value.KindSmi {
+		i := int(v.Int())
 		if i < 0 {
 			return max(n+i, 0), nil
 		}
 		return min(i, n), nil
 	}
-	if v.Kind == kindUndef {
+	if v.Kind() == kindUndef {
 		return def, nil
 	}
 	f, err := ignition.ToInt(ctx, iso, v)

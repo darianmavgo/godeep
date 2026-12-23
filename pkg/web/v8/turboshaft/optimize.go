@@ -519,7 +519,7 @@ func tryUnboxPhiInt32(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
 		switch {
 		case in.Rep == maglev.RepInt32:
 		case in.Op == maglev.OpInt32ToTagged:
-		case in.Op == maglev.OpConstTagged && in.ConstVal.Kind == value.KindSmi && i < len(blk.Preds) && blk.Preds[i] >= 0:
+		case in.Op == maglev.OpConstTagged && in.ConstVal.Kind() == value.KindSmi && i < len(blk.Preds) && blk.Preds[i] >= 0:
 		default:
 			return false
 		}
@@ -537,9 +537,9 @@ func tryUnboxPhiInt32(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
 			unboxedInputs[i] = inID
 		case in.Op == maglev.OpInt32ToTagged:
 			unboxedInputs[i] = in.Inputs[0]
-		case in.Op == maglev.OpConstTagged && in.ConstVal.Kind == value.KindSmi:
+		case in.Op == maglev.OpConstTagged && in.ConstVal.Kind() == value.KindSmi:
 			c := newGraphNode(g, maglev.OpConstInt32, maglev.RepInt32)
-			c.Imm = in.ConstVal.Int
+			c.Imm = in.ConstVal.Int()
 			insertBeforeTerminator(g.Blocks[blk.Preds[i]], c)
 			unboxedInputs[i] = c.ID
 		}
@@ -580,9 +580,9 @@ func tryUnboxPhiFloat64(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
 			hasFloatSource = true
 		case in.Op == maglev.OpFloat64ToTagged:
 			hasFloatSource = true
-		case in.Op == maglev.OpConstTagged && in.ConstVal.Kind == value.KindNumber && i < len(blk.Preds) && blk.Preds[i] >= 0:
+		case in.Op == maglev.OpConstTagged && in.ConstVal.Kind() == value.KindNumber && i < len(blk.Preds) && blk.Preds[i] >= 0:
 			hasFloatSource = true
-		case (in.Rep == maglev.RepInt32 || in.Op == maglev.OpInt32ToTagged || (in.Op == maglev.OpConstTagged && in.ConstVal.Kind == value.KindSmi)) &&
+		case (in.Rep == maglev.RepInt32 || in.Op == maglev.OpInt32ToTagged || (in.Op == maglev.OpConstTagged && in.ConstVal.Kind() == value.KindSmi)) &&
 			i < len(blk.Preds) && blk.Preds[i] >= 0:
 		default:
 			return false

@@ -54,7 +54,7 @@ func (iso *Isolate) DisposeStep(ctx Ctx, d V) (V, bool, error) {
 			return V{}, false, nil
 		}
 		s.list = s.list[:len(s.list)-1]
-		if x.method.Kind == kindUndef {
+		if x.method.Kind() == kindUndef {
 			s.need = true
 			continue
 		}

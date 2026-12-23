@@ -29,7 +29,7 @@ func NewEnv(parent *Env, info *ScopeInfo) *Env {
 	e.Parent, e.Info = parent, info
 	for i, h := range info.Holes {
 		if h {
-			e.Slots[i].Kind = KindHole
+			e.Slots[i] = Hole()
 		}
 	}
 	return e
@@ -88,11 +88,11 @@ type Cell struct {
 }
 
 // Ref returns the value that stands for the variable at p of another module.
-func Ref(p *Value) Value { return Value{Kind: KindRef, Ref: &Object{Data: p}} }
+func Ref(p *Value) Value { return Value{kind: KindRef, ref: &Object{Data: p}} }
 
 // Deref returns the value of a variable whose slot holds v.
 func (v Value) Deref() Value {
-	if v.Kind == KindRef {
+	if v.Kind() == KindRef {
 		return *v.Obj().Boxed()
 	}
 	return v

@@ -142,7 +142,7 @@ func (iso *Isolate) installProxy() {
 	})
 	def("setPrototypeOf", 2, func(ctx Ctx, o V, a []V) (V, error) {
 		p := arg(a, 1)
-		if !p.IsObject() && p.Kind != value.KindNull {
+		if !p.IsObject() && p.Kind() != value.KindNull {
 			return V{}, iso.typeError("Object prototype may only be an Object or null: %s", ignition.Describe2(p))
 		}
 		ok, err := ignition.SetProto(ctx, iso, o, p)

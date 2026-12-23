@@ -98,13 +98,13 @@ func (iso *Isolate) installCollections() {
 	iso.species(mapCtor)
 	iso.species(setCtor)
 	thisMap := func(name string, v V) (*value.JSMap, error) {
-		if v.Kind == value.KindObject && v.Obj().MapData() != nil {
+		if v.Kind() == value.KindObject && v.Obj().MapData() != nil {
 			return v.Obj().MapData(), nil
 		}
 		return nil, iso.incompatible("Map.prototype."+name, v)
 	}
 	thisSet := func(name string, v V) (*value.JSMap, error) {
-		if v.Kind == value.KindObject && v.Obj().SetData() != nil {
+		if v.Kind() == value.KindObject && v.Obj().SetData() != nil {
 			return v.Obj().SetData(), nil
 		}
 		return nil, iso.incompatible("Set.prototype."+name, v)
@@ -181,7 +181,7 @@ func (iso *Isolate) installCollections() {
 				return V{}, err
 			}
 			k := a[0]
-			if k.Kind == value.KindNumber && k.Num == 0 {
+			if k.Kind() == value.KindNumber && k.Num() == 0 {
 				k = value.Smi(0)
 			}
 			if v, ok := has(k); ok {
@@ -229,7 +229,7 @@ func (iso *Isolate) installCollections() {
 	}{{mip, "Map Iterator", false}, {sip, "Set Iterator", true}} {
 		iso.method(x.p, "next", 0, func(_ Ctx, this V, _ []V) (V, error) {
 			var it *collIter
-			if this.Kind == value.KindObject {
+			if this.Kind() == value.KindObject {
 				it, _ = this.Obj().Data.(*collIter)
 			}
 			if it == nil || it.set != x.set {
@@ -420,13 +420,13 @@ func (iso *Isolate) installCollections() {
 	coll("WeakMap", wmp, "set", true, func(o *value.Object) { o.Data = value.NewJSWeakMap() })
 	coll("WeakSet", wsp, "add", false, func(o *value.Object) { o.Data = value.NewJSWeakSet() })
 	thisWM := func(name string, v V) (*value.JSWeakMap, error) {
-		if v.Kind == value.KindObject && v.Obj().WeakMapData() != nil {
+		if v.Kind() == value.KindObject && v.Obj().WeakMapData() != nil {
 			return v.Obj().WeakMapData(), nil
 		}
 		return nil, iso.incompatible("WeakMap.prototype."+name, v)
 	}
 	thisWS := func(name string, v V) (*value.JSWeakMap, error) {
-		if v.Kind == value.KindObject && v.Obj().WeakSetData() != nil {
+		if v.Kind() == value.KindObject && v.Obj().WeakSetData() != nil {
 			return v.Obj().WeakSetData().JSWeakMap, nil
 		}
 		return nil, iso.incompatible("WeakSet.prototype."+name, v)
@@ -500,7 +500,7 @@ func (iso *Isolate) installCollections() {
 		return value.FromObject(o), nil
 	})
 	iso.method(wrp, "deref", 0, func(_ Ctx, this V, _ []V) (V, error) {
-		if this.Kind == value.KindObject {
+		if this.Kind() == value.KindObject {
 			if r, ok := this.Obj().Data.(*weakRef); ok {
 				v := r.to.Value()
 				iso.keepDuringJob(v)
@@ -523,7 +523,7 @@ func (iso *Isolate) installCollections() {
 		return value.FromObject(o), nil
 	})
 	reg := func(name string, this V) (*registry, error) {
-		if this.Kind == value.KindObject {
+		if this.Kind() == value.KindObject {
 			if r, ok := this.Obj().Data.(*registry); ok {
 				return r, nil
 			}
@@ -542,7 +542,7 @@ func (iso *Isolate) installCollections() {
 			return V{}, iso.typeError("FinalizationRegistry.prototype.register: target and holdings must not be same")
 		}
 		t := arg(a, 2)
-		if t.Kind != kindUndef && !value.CanBeWeak(t) {
+		if t.Kind() != kindUndef && !value.CanBeWeak(t) {
 			return V{}, iso.typeError("Invalid unregisterToken ('%s')", ignition.Describe2(t))
 		}
 		r.register(a[0], arg(a, 1), t)

@@ -109,9 +109,9 @@ func (b *builder) ensureInt32(nodeID, bcPC int) int {
 	if n.Rep == RepInt32 {
 		return nodeID
 	}
-	if n.Op == OpConstTagged && n.ConstVal.Kind == value.KindSmi {
+	if n.Op == OpConstTagged && n.ConstVal.Kind() == value.KindSmi {
 		c := b.emit(OpConstInt32, RepInt32)
-		c.Imm = n.ConstVal.Int
+		c.Imm = n.ConstVal.Int()
 		return c.ID
 	}
 	u := b.emit(OpCheckedSmiUntag, RepInt32, nodeID)
@@ -338,9 +338,9 @@ func (b *builder) build() error {
 				b.accNode = c.ID
 			case ignition.OpLdaConstant:
 				cv := b.ba.Constants[ins.A]
-				if cv.Kind == value.KindNumber {
+				if cv.Kind() == value.KindNumber {
 					c := b.emit(OpConstFloat64, RepFloat64)
-					c.F64 = cv.Num
+					c.F64 = cv.Num()
 					b.accNode = c.ID
 				} else {
 					c := b.emit(OpConstTagged, RepTagged)
@@ -645,7 +645,7 @@ func (b *builder) binary(op ignition.Opcode, l, r int) {
 
 // bitOperand converts an operand of a bitwise operator.
 func (b *builder) bitOperand(id int, hint value.BinaryOpHint, pc int) int {
-	if n := b.g.AllNodes[id]; hint == value.BinarySignedSmall || n.Rep == RepInt32 || n.Op == OpConstTagged && n.ConstVal.Kind == value.KindSmi {
+	if n := b.g.AllNodes[id]; hint == value.BinarySignedSmall || n.Rep == RepInt32 || n.Op == OpConstTagged && n.ConstVal.Kind() == value.KindSmi {
 		return b.ensureInt32(id, pc)
 	}
 	t := b.emit(OpTruncateToInt32, RepInt32, id)
@@ -857,9 +857,9 @@ func (b *builder) lowerCompare(pc int, ins ignition.Instruction) {
 		if of.Op != OpTypeOf {
 			of, is = is, of
 		}
-		if of.Op == OpTypeOf && is.Op == OpConstTagged && is.ConstVal.Kind == value.KindString {
+		if of.Op == OpTypeOf && is.Op == OpConstTagged && is.ConstVal.Kind() == value.KindString {
 			n := b.emit(OpTypeOfIs, RepBool, of.Inputs[0])
-			n.Name = is.ConstVal.Str
+			n.Name = is.ConstVal.Str()
 			b.accNode = n.ID
 			return
 		}

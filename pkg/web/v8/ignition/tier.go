@@ -42,7 +42,7 @@ func UnaryOp(ctx Ctx, h Host, op Opcode, v V) (V, error) {
 	case OpToNumeric:
 		return ToNumeric(ctx, h, v)
 	case OpToString:
-		if v.Kind == value.KindString {
+		if v.Kind() == value.KindString {
 			return v, nil
 		}
 		s, err := ToStr(ctx, h, v)
@@ -60,7 +60,7 @@ func TestOp(ctx Ctx, h Host, op Opcode, l, r V) (bool, error) {
 		return Looser(ctx, h, l, r)
 	case OpTestIn:
 		v, err := testIn(ctx, h, l, r)
-		return v.Bool, err
+		return v.Bool(), err
 	case OpTestInstanceOf:
 		return InstanceOf(ctx, h, l, r)
 	}

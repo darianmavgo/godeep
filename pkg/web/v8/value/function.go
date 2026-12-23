@@ -98,7 +98,7 @@ func (f *Function) Own(tree *ShapeTree) *Object {
 // Object returns the object that holds v's own properties and prototype, or
 // nil if v is a primitive.
 func (v Value) Object(tree *ShapeTree) *Object {
-	switch v.Kind {
+	switch v.Kind() {
 	case KindObject:
 		return v.Obj()
 	case KindArray:

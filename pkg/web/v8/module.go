@@ -735,14 +735,14 @@ func (iso *Isolate) Import(ctx Ctx, spec, options V, deferred bool, src *ignitio
 
 // importType reads the type out of the options of import().
 func (iso *Isolate) importType(ctx Ctx, options V) (string, error) {
-	if options.Kind == kindUndef {
+	if options.Kind() == kindUndef {
 		return "", nil
 	}
 	if !options.IsObject() {
 		return "", iso.typeError("The second argument to import() must be an object")
 	}
 	with, err := ignition.GetV(ctx, iso, options, "with")
-	if err != nil || with.Kind == kindUndef {
+	if err != nil || with.Kind() == kindUndef {
 		return "", err
 	}
 	if !with.IsObject() {
@@ -769,7 +769,7 @@ func (iso *Isolate) importType(ctx Ctx, options V) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if v.Kind != value.KindString {
+		if v.Kind() != value.KindString {
 			bad = true
 			continue
 		}

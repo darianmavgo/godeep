@@ -73,7 +73,7 @@ func (d *DOM) registerNamed() {
 		return
 	}
 	iso.RegisterHostFunc("__namedProps", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
-		if len(a) < 2 || a[0].Kind != value.KindObject || !a[1].IsCallable() {
+		if len(a) < 2 || a[0].Kind() != value.KindObject || !a[1].IsCallable() {
 			return value.Undefined(), nil
 		}
 		o, find := a[0].Obj(), a[1]
@@ -83,7 +83,7 @@ func (d *DOM) registerNamed() {
 				return value.Undefined(), false, nil
 			}
 			v, err := iso.Call(ctx, find, value.Undefined(), []value.Value{value.FromString(name)})
-			return v, err == nil && v.Kind != value.KindUndefined, err
+			return v, err == nil && v.Kind() != value.KindUndefined, err
 		}}
 		return value.Undefined(), nil
 	})

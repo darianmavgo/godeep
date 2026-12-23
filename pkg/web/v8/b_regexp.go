@@ -74,7 +74,7 @@ func (iso *Isolate) NewRegExp(pattern, flags string) (V, error) {
 
 func (iso *Isolate) regExpCreate(ctx Ctx, p V, flags string) (V, error) {
 	s := ""
-	if p.Kind != kindUndef {
+	if p.Kind() != kindUndef {
 		var err error
 		if s, err = ignition.ToStr(ctx, iso, p); err != nil {
 			return V{}, err
@@ -86,7 +86,7 @@ func (iso *Isolate) regExpCreate(ctx Ctx, p V, flags string) (V, error) {
 // plainRegExp returns the object if scripts have not changed how it or
 // RegExp.prototype behave.
 func (iso *Isolate) plainRegExp(v V) *value.Object {
-	if v.Kind != value.KindObject || v.Obj().RegExpData() == nil || v.Obj().Shape != iso.re.shape || v.Obj().Proto != iso.regExpProto || v.Obj().Slots[0].Kind != value.KindSmi {
+	if v.Kind() != value.KindObject || v.Obj().RegExpData() == nil || v.Obj().Shape != iso.re.shape || v.Obj().Proto != iso.regExpProto || v.Obj().Slots[0].Kind() != value.KindSmi {
 		return nil
 	}
 	p := iso.regExpProto
@@ -128,8 +128,8 @@ func (iso *Isolate) builtinExec(ctx Ctx, r V, in *regexp.Input, s V) ([]int32, *
 	o := r.Obj()
 	p := o.RegExpData().Prog.(*regexp.Program)
 	li := o.Slots[0]
-	last := max(int(li.Int), 0)
-	if li.Kind != value.KindSmi {
+	last := max(int(li.Int()), 0)
+	if li.Kind() != value.KindSmi {
 		var err error
 		if last, err = ignition.ToLength(ctx, iso, li); err != nil {
 			return nil, nil, err
@@ -220,12 +220,12 @@ func (iso *Isolate) regExpExec(ctx Ctx, r V, in *regexp.Input, s V) (V, error) {
 		}
 		if ex.IsCallable() && ex.Fn() != iso.intr["RegExpExec"].Fn() {
 			v, err := iso.Call(ctx, ex, r, []V{s})
-			if err == nil && !v.IsObject() && v.Kind != value.KindNull {
+			if err == nil && !v.IsObject() && v.Kind() != value.KindNull {
 				err = iso.typeError("RegExp exec method returned something other than an Object or null")
 			}
 			return v, err
 		}
-		if r.Kind != value.KindObject || r.Obj().RegExpData() == nil {
+		if r.Kind() != value.KindObject || r.Obj().RegExpData() == nil {
 			return V{}, iso.incompatible("RegExp.prototype.exec", r)
 		}
 	}
@@ -319,9 +319,9 @@ func (iso *Isolate) installRegExp() {
 		if err != nil {
 			return V{}, err
 		}
-		if nt.Kind == kindUndef {
+		if nt.Kind() == kindUndef {
 			nt = value.FromFunc(ctor)
-			if isRe && fl.Kind == kindUndef {
+			if isRe && fl.Kind() == kindUndef {
 				c, err := ignition.GetV(ctx, iso, x, "constructor")
 				if err != nil || value.StrictEqual(c, nt) {
 					return x, err
@@ -329,16 +329,16 @@ func (iso *Isolate) installRegExp() {
 			}
 		}
 		pat := x
-		if x.Kind == value.KindObject && x.Obj().RegExpData() != nil {
+		if x.Kind() == value.KindObject && x.Obj().RegExpData() != nil {
 			pat = str(x.Obj().RegExpData().Pattern)
-			if fl.Kind == kindUndef {
+			if fl.Kind() == kindUndef {
 				fl = str(x.Obj().RegExpData().Flags)
 			}
 		} else if isRe {
 			if pat, err = ignition.GetV(ctx, iso, x, "source"); err != nil {
 				return V{}, err
 			}
-			if fl.Kind == kindUndef {
+			if fl.Kind() == kindUndef {
 				if fl, err = ignition.GetV(ctx, iso, x, "flags"); err != nil {
 					return V{}, err
 				}
@@ -350,12 +350,12 @@ func (iso *Isolate) installRegExp() {
 		}
 		o := iso.allocRegExp(proto)
 		ps, fs := "", ""
-		if pat.Kind != kindUndef {
+		if pat.Kind() != kindUndef {
 			if ps, err = ignition.ToStr(ctx, iso, pat); err != nil {
 				return V{}, err
 			}
 		}
-		if fl.Kind != kindUndef {
+		if fl.Kind() != kindUndef {
 			if fs, err = ignition.ToStr(ctx, iso, fl); err != nil {
 				return V{}, err
 			}
@@ -366,10 +366,10 @@ func (iso *Isolate) installRegExp() {
 	iso.species(ctor)
 	c := ctor.Own(iso.shapes)
 	iso.method(c, "escape", 1, func(_ Ctx, _ V, a []V) (V, error) {
-		if arg(a, 0).Kind != value.KindString {
+		if arg(a, 0).Kind() != value.KindString {
 			return V{}, iso.typeError("%s is not a string", ignition.Describe2(arg(a, 0)))
 		}
-		return str(escapeRegExp(a[0].Str)), nil
+		return str(escapeRegExp(a[0].Str())), nil
 	})
 	legacy := func(key string, f func() V, names ...string) {
 		get := iso.fn("get "+key, 0, func(Ctx, V, []V) (V, error) { return f(), nil })
@@ -384,14 +384,14 @@ func (iso *Isolate) installRegExp() {
 			return V{}, nil
 		})
 		for _, n := range append([]string{key}, names...) {
-			c.Define(n, V{Kind: value.KindAccessor, Ref: &value.Accessor{Get: get, Set: set}}, value.Configurable|value.AccessorProp)
+			c.Define(n, value.FromAccessor(&value.Accessor{Get: get, Set: set}), value.Configurable|value.AccessorProp)
 		}
 	}
 	legacy("input", func() V { return iso.re.last }, "$_")
 	legacy("lastMatch", func() V { return capture(iso.re.in, iso.re.caps, 0) }, "$&")
 	legacy("lastParen", func() V {
 		if n := len(iso.re.caps) / 2; n > 1 {
-			if v := capture(iso.re.in, iso.re.caps, n-1); v.Kind != kindUndef {
+			if v := capture(iso.re.in, iso.re.caps, n-1); v.Kind() != kindUndef {
 				return v
 			}
 		}
@@ -402,7 +402,7 @@ func (iso *Isolate) installRegExp() {
 	for i := 1; i < 10; i++ {
 		legacy("$"+string(rune('0'+i)), func() V {
 			if 2*i < len(iso.re.caps) {
-				if v := capture(iso.re.in, iso.re.caps, i); v.Kind != kindUndef {
+				if v := capture(iso.re.in, iso.re.caps, i); v.Kind() != kindUndef {
 					return v
 				}
 			}
@@ -411,7 +411,7 @@ func (iso *Isolate) installRegExp() {
 	}
 
 	iso.getter(p, "source", "source", func(_ Ctx, this V, _ []V) (V, error) {
-		if this.Kind == value.KindObject {
+		if this.Kind() == value.KindObject {
 			if d := this.Obj().RegExpData(); d != nil {
 				return str(escapeSource(d.Pattern)), nil
 			}
@@ -430,7 +430,7 @@ func (iso *Isolate) installRegExp() {
 			continue
 		}
 		iso.getter(p, f.name, f.name, func(_ Ctx, this V, _ []V) (V, error) {
-			if this.Kind == value.KindObject {
+			if this.Kind() == value.KindObject {
 				if d := this.Obj().RegExpData(); d != nil {
 					return boolv(strings.IndexByte(d.Flags, f.c) >= 0), nil
 				}
@@ -464,7 +464,7 @@ func (iso *Isolate) installRegExp() {
 		return str(string(b)), nil
 	})
 	iso.intr["RegExpExec"] = iso.method(p, "exec", 1, func(ctx Ctx, this V, a []V) (V, error) {
-		if this.Kind != value.KindObject || this.Obj().RegExpData() == nil {
+		if this.Kind() != value.KindObject || this.Obj().RegExpData() == nil {
 			return V{}, iso.incompatible("RegExp.prototype.exec", this)
 		}
 		s, err := ignition.ToStr(ctx, iso, arg(a, 0))
@@ -503,24 +503,24 @@ func (iso *Isolate) installRegExp() {
 		}
 	}
 	iso.method(p, "compile", 2, func(ctx Ctx, this V, a []V) (V, error) {
-		if this.Kind != value.KindObject || this.Obj().RegExpData() == nil {
+		if this.Kind() != value.KindObject || this.Obj().RegExpData() == nil {
 			return V{}, iso.incompatible("RegExp.prototype.compile", this)
 		}
 		x, fl := arg(a, 0), arg(a, 1)
 		var ps, fs string
 		var err error
-		if x.Kind == value.KindObject && x.Obj().RegExpData() != nil {
-			if fl.Kind != kindUndef {
+		if x.Kind() == value.KindObject && x.Obj().RegExpData() != nil {
+			if fl.Kind() != kindUndef {
 				return V{}, iso.typeError("Cannot supply flags when constructing one RegExp from another")
 			}
 			ps, fs = x.Obj().RegExpData().Pattern, x.Obj().RegExpData().Flags
 		} else {
-			if x.Kind != kindUndef {
+			if x.Kind() != kindUndef {
 				if ps, err = ignition.ToStr(ctx, iso, x); err != nil {
 					return V{}, err
 				}
 			}
-			if fl.Kind != kindUndef {
+			if fl.Kind() != kindUndef {
 				if fs, err = ignition.ToStr(ctx, iso, fl); err != nil {
 					return V{}, err
 				}
@@ -557,7 +557,7 @@ func (iso *Isolate) installRegExp() {
 			return boolv(c != nil), err
 		}
 		v, err := iso.regExpExec(ctx, this, in, s)
-		return boolv(err == nil && v.Kind != value.KindNull), err
+		return boolv(err == nil && v.Kind() != value.KindNull), err
 	})
 	flagsOf := func(ctx Ctx, r V) (string, error) {
 		if o := iso.plainRegExp(r); o != nil {
@@ -609,7 +609,7 @@ func (iso *Isolate) installRegExp() {
 				if err != nil {
 					return V{}, err
 				}
-				if r.Kind == value.KindNull {
+				if r.Kind() == value.KindNull {
 					break
 				}
 				v, err := ignition.GetV(ctx, iso, r, "0")
@@ -646,7 +646,7 @@ func (iso *Isolate) installRegExp() {
 	ip := iso.newObj(iso.shapes.IterProto)
 	iso.method(ip, "next", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 		var it *matchIter
-		if this.Kind == value.KindObject {
+		if this.Kind() == value.KindObject {
 			it, _ = this.Obj().Data.(*matchIter)
 		}
 		if it == nil {
@@ -656,7 +656,7 @@ func (iso *Isolate) installRegExp() {
 			return ignition.IterResult(iso, V{}, true), nil
 		}
 		r, err := iso.regExpExec(ctx, it.r, it.in, it.s)
-		if err != nil || r.Kind == value.KindNull {
+		if err != nil || r.Kind() == value.KindNull {
 			it.done = true
 			if err != nil {
 				return V{}, err
@@ -684,7 +684,7 @@ func (iso *Isolate) installRegExp() {
 		if err != nil {
 			return V{}, err
 		}
-		if k.Kind == kindUndef {
+		if k.Kind() == kindUndef {
 			k = value.FromFunc(ctor)
 		}
 		return iso.Construct(ctx, k, []V{this, str(flags)}, V{})
@@ -759,7 +759,7 @@ func (iso *Isolate) installRegExp() {
 				var t string
 				if fn {
 					args := append(caps, intv(pos), s)
-					if groups.Kind != kindUndef {
+					if groups.Kind() != kindUndef {
 						args = append(args, groups)
 					}
 					if len(args) > 65525 {
@@ -818,7 +818,7 @@ func (iso *Isolate) installRegExp() {
 			if err != nil {
 				return V{}, err
 			}
-			if r.Kind == value.KindNull {
+			if r.Kind() == value.KindNull {
 				break
 			}
 			results = append(results, r)
@@ -845,12 +845,13 @@ func (iso *Isolate) installRegExp() {
 				return V{}, err
 			}
 			var caps []V
+			index := 0.0
 			for i := 0; i < max(n, 1); i++ {
 				v, err := ignition.GetIdx(ctx, iso, r, i)
 				if err != nil {
 					return V{}, err
 				}
-				if v.Kind != kindUndef || i == 0 {
+				if v.Kind() != kindUndef || i == 0 {
 					t, err := ignition.ToStr(ctx, iso, v)
 					if err != nil {
 						return V{}, err
@@ -867,11 +868,10 @@ func (iso *Isolate) installRegExp() {
 					if err != nil {
 						return V{}, err
 					}
-					caps[0].Num = min(max(f, 0), float64(in.Len()))
+					index = min(max(f, 0), float64(in.Len()))
 				}
 			}
-			pos := int(caps[0].Num)
-			caps[0] = str(caps[0].Str)
+			pos := int(index)
 			groups, err := ignition.GetV(ctx, iso, r, "groups")
 			if err != nil {
 				return V{}, err
@@ -879,7 +879,7 @@ func (iso *Isolate) installRegExp() {
 			var t string
 			if fn {
 				args := append(append([]V(nil), caps...), intv(pos), s)
-				if groups.Kind != kindUndef {
+				if groups.Kind() != kindUndef {
 					args = append(args, groups)
 				}
 				if len(args) > 65525 {
@@ -893,7 +893,7 @@ func (iso *Isolate) installRegExp() {
 					return V{}, err
 				}
 			} else {
-				if groups.Kind != kindUndef {
+				if groups.Kind() != kindUndef {
 					if groups, err = ignition.ToObj(iso, groups); err != nil {
 						return V{}, err
 					}
@@ -941,14 +941,14 @@ func (iso *Isolate) installRegExp() {
 				return V{}, err
 			}
 		}
-		if r.Kind == value.KindNull {
+		if r.Kind() == value.KindNull {
 			return value.Smi(-1), nil
 		}
 		return ignition.GetV(ctx, iso, r, "index")
 	})
 	def("", 2, value.SymSplit, func(ctx Ctx, this V, in *regexp.Input, s V, a []V) (V, error) {
 		limit := func() (uint32, error) {
-			if arg(a, 1).Kind == kindUndef {
+			if arg(a, 1).Kind() == kindUndef {
 				return 1<<32 - 1, nil
 			}
 			f, err := ignition.ToNumber(ctx, iso, a[1])
@@ -1020,7 +1020,7 @@ func (iso *Isolate) installRegExp() {
 		if err != nil {
 			return V{}, err
 		}
-		if k.Kind == kindUndef {
+		if k.Kind() == kindUndef {
 			k = value.FromFunc(ctor)
 		}
 		fv, err := ignition.GetV(ctx, iso, this, "flags")
@@ -1052,7 +1052,7 @@ func (iso *Isolate) installRegExp() {
 			if err != nil {
 				return V{}, err
 			}
-			if z.Kind != value.KindNull {
+			if z.Kind() != value.KindNull {
 				return iso.array(nil), nil
 			}
 			return iso.array([]V{s}), nil
@@ -1067,7 +1067,7 @@ func (iso *Isolate) installRegExp() {
 				return V{}, err
 			}
 			e := from
-			if z.Kind != value.KindNull {
+			if z.Kind() != value.KindNull {
 				li, err := ignition.GetV(ctx, iso, r, "lastIndex")
 				if err != nil {
 					return V{}, err

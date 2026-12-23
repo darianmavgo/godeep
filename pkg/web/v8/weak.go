@@ -11,7 +11,7 @@ import (
 // keepDuringJob keeps v until the host's current call and the microtasks
 // after it are over, so that a WeakRef does not change under a script.
 func (iso *Isolate) keepDuringJob(v V) {
-	if v.Kind == kindUndef {
+	if v.Kind() == kindUndef {
 		return
 	}
 	if iso.kept == nil {
@@ -56,7 +56,7 @@ func (r *registry) register(target, held, token V) {
 	r.next++
 	c := collectedCell{r.self, r.next}
 	r.cells[c.cell] = held
-	if token.Kind != kindUndef {
+	if token.Kind() != kindUndef {
 		v, ok := r.tokens.Get(token)
 		if !ok {
 			v = value.FromObject(&value.Object{Data: &tokenCells{}})

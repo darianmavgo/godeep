@@ -15,7 +15,7 @@ import (
 func (iso *Isolate) selfHosted(o *value.Object, name string, n int, src string) {
 	var f V
 	get := func() V {
-		if f.Kind != kindUndef {
+		if f.Kind() != kindUndef {
 			return f
 		}
 		prog, err := ast.ParseWith("("+src+")", ast.Options{Eval: true, Function: true, Strict: true, ExperimentalRegexp: iso.experimentalRegexp})
@@ -231,7 +231,7 @@ func (iso *Isolate) installMisc() {
 	consoleText := func(ctx Ctx, a []V) (string, error) {
 		parts := make([]string, len(a))
 		for i, v := range a {
-			if v.Kind == value.KindSymbol {
+			if v.Kind() == value.KindSymbol {
 				parts[i] = v.Sym().String()
 				continue
 			}
@@ -371,7 +371,7 @@ func (iso *Isolate) installDisposable() {
 			return value.FromObject(o), nil
 		})
 		this := func(m string, v V) (*disposeStack, error) {
-			if v.Kind == value.KindObject {
+			if v.Kind() == value.KindObject {
 				if s, ok := v.Obj().Data.(*disposeStack); ok && s.async == async {
 					return s, nil
 				}
@@ -504,13 +504,13 @@ func (iso *Isolate) disposeMethod(ctx Ctx, v V, async bool) (V, error) {
 	key := value.SymDispose.Key
 	if async {
 		m, err := ignition.GetMethod(ctx, iso, v, value.SymAsyncDispose.Key)
-		if err != nil || m.Kind != kindUndef {
+		if err != nil || m.Kind() != kindUndef {
 			return m, err
 		}
 		if m, err = ignition.GetMethod(ctx, iso, v, key); err != nil {
 			return V{}, err
 		}
-		if m.Kind != kindUndef {
+		if m.Kind() != kindUndef {
 			// What a synchronous method returns is not awaited.
 			return iso.fn("", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 				_, err := iso.Call(ctx, m, this, nil)
@@ -519,7 +519,7 @@ func (iso *Isolate) disposeMethod(ctx Ctx, v V, async bool) (V, error) {
 		}
 	} else {
 		m, err := ignition.GetMethod(ctx, iso, v, key)
-		if err != nil || m.Kind != kindUndef {
+		if err != nil || m.Kind() != kindUndef {
 			return m, err
 		}
 	}
@@ -532,7 +532,7 @@ func (iso *Isolate) disposeAsync(ctx Ctx, l []disposable, failed error, done fun
 	for len(l) > 0 {
 		d := l[len(l)-1]
 		l = l[:len(l)-1]
-		if d.method.Kind == kindUndef {
+		if d.method.Kind() == kindUndef {
 			need = true
 			continue
 		}

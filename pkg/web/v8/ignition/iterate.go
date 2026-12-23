@@ -219,8 +219,8 @@ func iteratorFrom(ctx Ctx, h Host, v, m V, name string) (it, next V, err error) 
 		return V{}, V{}, Throw(h, "TypeError", "Result of the %s method is not an object", name)
 	}
 	next, err = GetV(ctx, h, it, "next")
-	if next.Kind == value.KindSmi {
-		next = V{Kind: value.KindNumber, Num: float64(next.Int)} // a Smi marks a plain array
+	if next.Kind() == value.KindSmi {
+		next = value.FromNumber(float64(next.Int())) // a Smi marks a plain array
 	}
 	return it, next, err
 }
@@ -274,36 +274,36 @@ func IterNext(ctx Ctx, h Host, it, next V) (v V, ok bool, err error) {
 // iterStep advances the iterator record it, which counts as done after a
 // failure too.
 func iterStep(ctx Ctx, h Host, it []V) (v V, ok bool, err error) {
-	if it[2].Bool {
+	if it[2].Bool() {
 		return V{}, false, nil
 	}
-	if it[1].Kind == value.KindSmi {
-		a, i := it[0].Arr(), int(it[1].Int)
-		if i < len(a.Elements) && a.Elements[i].Kind != value.KindHole {
-			it[1].Int++
+	if it[1].Kind() == value.KindSmi {
+		a, i := it[0].Arr(), int(it[1].Int())
+		if i < len(a.Elements) && a.Elements[i].Kind() != value.KindHole {
+			it[1] = value.Smi(int32(i) + 1)
 			return a.Elements[i], true, nil
 		}
 		if i < a.Len() {
-			it[1].Int++
+			it[1] = value.Smi(int32(i) + 1)
 			v, err = GetIdx(ctx, h, it[0], i)
 			return v, err == nil, err
 		}
-		it[2].Bool = true
+		it[2] = value.FromBool(true)
 		return V{}, false, nil
 	}
 	v, ok, err = IterNext(ctx, h, it[0], it[1])
 	if !ok {
-		it[2].Bool = true
+		it[2] = value.FromBool(true)
 	}
 	return v, ok, err
 }
 
 // iterSkip advances it without looking at the value.
 func iterSkip(ctx Ctx, h Host, it []V) error {
-	if it[2].Bool {
+	if it[2].Bool() {
 		return nil
 	}
-	it[2].Bool = true // unless all goes well
+	it[2] = value.FromBool(true) // unless all goes well
 	if !it[1].IsCallable() {
 		return Throw(h, "TypeError", "%s is not a function", Describe(it[1]))
 	}
@@ -312,14 +312,14 @@ func iterSkip(ctx Ctx, h Host, it []V) error {
 		return err
 	}
 	done, err := iterDone(ctx, h, res)
-	it[2].Bool = done || err != nil
+	it[2] = value.FromBool(done || err != nil)
 	return err
 }
 
 // IterClose calls the return method of an iterator that is given up.
 func IterClose(ctx Ctx, h Host, it V) error {
 	m, err := GetMethod(ctx, h, it, "return")
-	if err != nil || m.Kind == value.KindUndefined {
+	if err != nil || m.Kind() == value.KindUndefined {
 		return err
 	}
 	r, err := h.Call(ctx, m, it, nil)
@@ -332,7 +332,7 @@ func IterClose(ctx Ctx, h Host, it V) error {
 // Iterate calls fn with every value of iterable v, closing the iterator if
 // fn fails.
 func Iterate(ctx Ctx, h Host, v V, fn func(V) error) error {
-	if v.Kind == value.KindArray && h.PlainArrayIteration(v.Arr()) {
+	if v.Kind() == value.KindArray && h.PlainArrayIteration(v.Arr()) {
 		for i := 0; i < v.Arr().Len(); i++ {
 			x, err := GetIdx(ctx, h, v, i)
 			if err != nil {
@@ -378,10 +378,10 @@ func List(ctx Ctx, h Host, v V) ([]V, error) {
 }
 
 func (f *frame) spread(ctx Ctx, h Host, l []V, v V) ([]V, error) {
-	if v.Kind == value.KindArray && h.PlainArrayIteration(v.Arr()) && v.Arr().Dense() {
+	if v.Kind() == value.KindArray && h.PlainArrayIteration(v.Arr()) && v.Arr().Dense() {
 		return append(l, v.Arr().Elements...), nil
 	}
-	if v.Kind == value.KindArray && h.PlainArrayIteration(v.Arr()) {
+	if v.Kind() == value.KindArray && h.PlainArrayIteration(v.Arr()) {
 		err := Iterate(ctx, h, v, func(x V) error { l = append(l, x); return nil })
 		return l, err
 	}
@@ -420,7 +420,7 @@ func forInPrepare(ctx Ctx, h Host, v V) (*value.Object, error) {
 			return nil, err
 		}
 		it.o = o
-		if o.Kind == value.KindObject && !o.Obj().Exotic {
+		if o.Kind() == value.KindObject && !o.Obj().Exotic {
 			it.shape = o.Obj().Shape
 		}
 		var seen map[string]bool

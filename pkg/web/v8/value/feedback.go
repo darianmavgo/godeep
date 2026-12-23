@@ -40,11 +40,11 @@ const (
 func (h *BinaryOpHint) Record(a, b, res Value) {
 	var obs BinaryOpHint
 	switch {
-	case a.Kind == KindSmi && b.Kind == KindSmi && res.Kind == KindSmi:
+	case a.Kind() == KindSmi && b.Kind() == KindSmi && res.Kind() == KindSmi:
 		obs = BinarySignedSmall
 	case a.IsNumeric() && b.IsNumeric() && res.IsNumeric():
 		obs = BinaryNumber
-	case a.Kind == KindString || b.Kind == KindString:
+	case a.Kind() == KindString || b.Kind() == KindString:
 		obs = BinaryString
 	default:
 		obs = BinaryAny
@@ -78,11 +78,11 @@ const (
 func (h *CompareOpHint) Record(a, b Value) {
 	var obs CompareOpHint
 	switch {
-	case a.Kind == KindSmi && b.Kind == KindSmi:
+	case a.Kind() == KindSmi && b.Kind() == KindSmi:
 		obs = CompareSignedSmall
 	case a.IsNumeric() && b.IsNumeric():
 		obs = CompareNumber
-	case a.Kind == KindString && b.Kind == KindString:
+	case a.Kind() == KindString && b.Kind() == KindString:
 		obs = CompareString
 	default:
 		obs = CompareAny

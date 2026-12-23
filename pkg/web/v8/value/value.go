@@ -40,44 +40,56 @@ type QuickFunc func(this Value, args []Value) (Value, bool)
 
 // Value is a compact tagged JavaScript value.
 type Value struct {
-	Kind Kind
-	Bool bool
-	Int  int32
-	Num  float64
-	Str  string
-	Ref  any // what the kind points to: see Obj, Arr, Fn, Acc, Sym and Big
+	kind Kind
+	flag bool
+	int_ int32
+	num  float64
+	str  string
+	ref  any // what the kind points to: see Obj, Arr, Fn, Acc, Sym and Big
 }
+
+// Kind returns what v is.
+func (v Value) Kind() Kind { return v.kind }
+
+// Bool, Int, Num and Str return what a value of KindBool, KindSmi, KindNumber
+// or KindString holds.
+func (v Value) Bool() bool   { return v.flag }
+func (v Value) Int() int32   { return v.int_ }
+func (v Value) Num() float64 { return v.num }
+func (v Value) Str() string  { return v.str }
 
 // Obj returns the object that v holds, or nil if it holds something else. Arr,
 // Fn, Acc, Sym and Big are the same for the other kinds with a pointer.
-func (v Value) Obj() *Object   { p, _ := v.Ref.(*Object); return p }
-func (v Value) Arr() *Array    { p, _ := v.Ref.(*Array); return p }
-func (v Value) Fn() *Function  { p, _ := v.Ref.(*Function); return p }
-func (v Value) Acc() *Accessor { p, _ := v.Ref.(*Accessor); return p }
-func (v Value) Sym() *Symbol   { p, _ := v.Ref.(*Symbol); return p }
-func (v Value) Big() *big.Int  { p, _ := v.Ref.(*big.Int); return p }
+func (v Value) Obj() *Object   { p, _ := v.ref.(*Object); return p }
+func (v Value) Arr() *Array    { p, _ := v.ref.(*Array); return p }
+func (v Value) Fn() *Function  { p, _ := v.ref.(*Function); return p }
+func (v Value) Acc() *Accessor { p, _ := v.ref.(*Accessor); return p }
+func (v Value) Sym() *Symbol   { p, _ := v.ref.(*Symbol); return p }
+func (v Value) Big() *big.Int  { p, _ := v.ref.(*big.Int); return p }
 
-func Undefined() Value           { return Value{Kind: KindUndefined} }
-func Null() Value                { return Value{Kind: KindNull} }
-func FromBool(b bool) Value      { return Value{Kind: KindBool, Bool: b} }
-func Smi(n int32) Value          { return Value{Kind: KindSmi, Int: n} }
-func FromNumber(f float64) Value { return Value{Kind: KindNumber, Num: f} }
+func Undefined() Value           { return Value{} }
+func Null() Value                { return Value{kind: KindNull} }
+func FromBool(b bool) Value      { return Value{kind: KindBool, flag: b} }
+func Smi(n int32) Value          { return Value{kind: KindSmi, int_: n} }
+func FromNumber(f float64) Value { return Value{kind: KindNumber, num: f} }
 func FromString(s string) Value {
-	info := int32(strWide)
 	if IsASCII(s) {
-		info = strASCII
+		return fromStr(s, strASCII)
 	}
-	return Value{Kind: KindString, Str: s, Int: info}
+	return fromStr(s, strWide)
 }
-func FromObject(o *Object) Value { return Value{Kind: KindObject, Ref: o} }
-func FromArray(a *Array) Value   { return Value{Kind: KindArray, Ref: a} }
-func FromFunc(f *Function) Value { return Value{Kind: KindFunction, Ref: f} }
-func FromSymbol(s *Symbol) Value { return Value{Kind: KindSymbol, Ref: s} }
+
+func fromStr(s string, info int32) Value { return Value{kind: KindString, str: s, int_: info} }
+func FromAccessor(a *Accessor) Value     { return Value{kind: KindAccessor, ref: a} }
+func FromObject(o *Object) Value         { return Value{kind: KindObject, ref: o} }
+func FromArray(a *Array) Value           { return Value{kind: KindArray, ref: a} }
+func FromFunc(f *Function) Value         { return Value{kind: KindFunction, ref: f} }
+func FromSymbol(s *Symbol) Value         { return Value{kind: KindSymbol, ref: s} }
 func FromBigInt(b *big.Int) Value {
 	if b == nil {
 		b = new(big.Int)
 	}
-	return Value{Kind: KindBigInt, Ref: new(big.Int).Set(b)}
+	return Value{kind: KindBigInt, ref: new(big.Int).Set(b)}
 }
 
 // ParseBigIntString parses an ECMAScript BigInt string ("", decimal, 0x, 0b, 0o).
@@ -98,7 +110,7 @@ func ParseBigIntString(raw string) (*big.Int, bool) {
 	return new(big.Int).SetString(s, 10)
 }
 func FromNative(fn NativeFunc) Value {
-	return Value{Kind: KindFunction, Ref: &Function{Native: fn}}
+	return FromFunc(&Function{Native: fn})
 }
 
 // FromInt64 returns a Smi if n fits in int32, otherwise a Number.
@@ -111,22 +123,22 @@ func FromInt64(n int64) Value {
 
 // IsNumeric reports whether v is a Smi or Float64 Number.
 func (v Value) IsNumeric() bool {
-	return v.Kind == KindSmi || v.Kind == KindNumber
+	return v.Kind() == KindSmi || v.Kind() == KindNumber
 }
 
 // Truthy implements ECMAScript ToBoolean.
 func (v Value) Truthy() bool {
-	switch v.Kind {
+	switch v.Kind() {
 	case KindUndefined, KindNull:
 		return false
 	case KindBool:
-		return v.Bool
+		return v.Bool()
 	case KindSmi:
-		return v.Int != 0
+		return v.Int() != 0
 	case KindNumber:
-		return v.Num != 0 && !math.IsNaN(v.Num)
+		return v.Num() != 0 && !math.IsNaN(v.Num())
 	case KindString:
-		return len(v.Str) != 0
+		return len(v.Str()) != 0
 	case KindBigInt:
 		return v.Big() != nil && v.Big().Sign() != 0
 	default:
@@ -136,22 +148,22 @@ func (v Value) Truthy() bool {
 
 // ToNumber implements ECMAScript ToNumber.
 func (v Value) ToNumber() float64 {
-	switch v.Kind {
+	switch v.Kind() {
 	case KindUndefined:
 		return math.NaN()
 	case KindNull:
 		return 0
 	case KindBool:
-		if v.Bool {
+		if v.Bool() {
 			return 1
 		}
 		return 0
 	case KindSmi:
-		return float64(v.Int)
+		return float64(v.Int())
 	case KindNumber:
-		return v.Num
+		return v.Num()
 	case KindString:
-		return StringToNumber(v.Str)
+		return StringToNumber(v.Str())
 	default:
 		return math.NaN()
 	}
@@ -159,8 +171,8 @@ func (v Value) ToNumber() float64 {
 
 // ToInt32 implements ECMAScript ToInt32.
 func (v Value) ToInt32() int32 {
-	if v.Kind == KindSmi {
-		return v.Int
+	if v.Kind() == KindSmi {
+		return v.Int()
 	}
 	return ToInt32(v.ToNumber())
 }
@@ -172,22 +184,22 @@ func (v Value) ToUint32() uint32 {
 
 // ToString implements ECMAScript ToString.
 func (v Value) ToString() string {
-	switch v.Kind {
+	switch v.Kind() {
 	case KindUndefined:
 		return "undefined"
 	case KindNull:
 		return "null"
 	case KindBool:
-		if v.Bool {
+		if v.Bool() {
 			return "true"
 		}
 		return "false"
 	case KindSmi:
-		return strconv.FormatInt(int64(v.Int), 10)
+		return strconv.FormatInt(int64(v.Int()), 10)
 	case KindNumber:
-		return NumberToString(v.Num)
+		return NumberToString(v.Num())
 	case KindString:
-		return v.Str
+		return v.Str()
 	case KindArray:
 		if v.Arr() == nil {
 			return ""
@@ -195,7 +207,7 @@ func (v Value) ToString() string {
 		els := v.Arr().Snapshot()
 		parts := make([]string, len(els))
 		for i, el := range els {
-			if el.Kind == KindUndefined || el.Kind == KindNull {
+			if el.Kind() == KindUndefined || el.Kind() == KindNull {
 				parts[i] = ""
 			} else {
 				parts[i] = el.ToString()
@@ -230,13 +242,13 @@ func (v Value) ToString() string {
 			}
 			if v.Obj().IsError {
 				name := "Error"
-				if nv, ok := v.Obj().Get("name"); ok && nv.Kind == KindObject && nv.Obj().IsError {
+				if nv, ok := v.Obj().Get("name"); ok && nv.Kind() == KindObject && nv.Obj().IsError {
 					name = "" // it may be the error itself
-				} else if ok && nv.Kind != KindUndefined {
+				} else if ok && nv.Kind() != KindUndefined {
 					name = nv.ToString()
 				}
 				msg := ""
-				if mv, ok := v.Obj().Get("message"); ok && mv.Kind != KindUndefined && !(mv.Kind == KindObject && mv.Obj().IsError) {
+				if mv, ok := v.Obj().Get("message"); ok && mv.Kind() != KindUndefined && !(mv.Kind() == KindObject && mv.Obj().IsError) {
 					msg = mv.ToString()
 				}
 				if name == "" {
@@ -256,7 +268,7 @@ func (v Value) ToString() string {
 
 // Typeof implements the JavaScript typeof operator.
 func (v Value) Typeof() string {
-	switch v.Kind {
+	switch v.Kind() {
 	case KindUndefined:
 		return "undefined"
 	case KindNull:
@@ -288,16 +300,16 @@ func StrictEqual(a, b Value) bool {
 	if a.IsNumeric() && b.IsNumeric() {
 		return a.ToNumber() == b.ToNumber()
 	}
-	if a.Kind != b.Kind {
+	if a.Kind() != b.Kind() {
 		return false
 	}
-	switch a.Kind {
+	switch a.Kind() {
 	case KindUndefined, KindNull:
 		return true
 	case KindBool:
-		return a.Bool == b.Bool
+		return a.Bool() == b.Bool()
 	case KindString:
-		return a.Str == b.Str
+		return a.Str() == b.Str()
 	case KindObject:
 		return a.Obj() == b.Obj()
 	case KindArray:
@@ -318,41 +330,41 @@ func StrictEqual(a, b Value) bool {
 
 // AbstractEqual implements JavaScript ==.
 func AbstractEqual(a, b Value) bool {
-	if a.Kind == b.Kind || (a.IsNumeric() && b.IsNumeric()) {
+	if a.Kind() == b.Kind() || (a.IsNumeric() && b.IsNumeric()) {
 		return StrictEqual(a, b)
 	}
-	if (a.Kind == KindNull && b.Kind == KindUndefined) || (a.Kind == KindUndefined && b.Kind == KindNull) {
+	if (a.Kind() == KindNull && b.Kind() == KindUndefined) || (a.Kind() == KindUndefined && b.Kind() == KindNull) {
 		return true
 	}
-	if a.IsNumeric() && b.Kind == KindString {
+	if a.IsNumeric() && b.Kind() == KindString {
 		return a.ToNumber() == b.ToNumber()
 	}
-	if a.Kind == KindString && b.IsNumeric() {
+	if a.Kind() == KindString && b.IsNumeric() {
 		return a.ToNumber() == b.ToNumber()
 	}
-	if a.Kind == KindBool {
+	if a.Kind() == KindBool {
 		return AbstractEqual(FromNumber(a.ToNumber()), b)
 	}
-	if b.Kind == KindBool {
+	if b.Kind() == KindBool {
 		return AbstractEqual(a, FromNumber(b.ToNumber()))
 	}
-	if a.Kind == KindBigInt && b.Kind == KindString {
-		if bi, ok := ParseBigIntString(b.Str); ok {
+	if a.Kind() == KindBigInt && b.Kind() == KindString {
+		if bi, ok := ParseBigIntString(b.Str()); ok {
 			return a.Big() != nil && a.Big().Cmp(bi) == 0
 		}
 		return false
 	}
-	if a.Kind == KindString && b.Kind == KindBigInt {
-		if bi, ok := ParseBigIntString(a.Str); ok {
+	if a.Kind() == KindString && b.Kind() == KindBigInt {
+		if bi, ok := ParseBigIntString(a.Str()); ok {
 			return b.Big() != nil && bi.Cmp(b.Big()) == 0
 		}
 		return false
 	}
-	if a.Kind == KindBigInt && b.IsNumeric() {
+	if a.Kind() == KindBigInt && b.IsNumeric() {
 		cmp, ok := compareBigIntNumber(a.Big(), b.ToNumber())
 		return ok && cmp == 0
 	}
-	if a.IsNumeric() && b.Kind == KindBigInt {
+	if a.IsNumeric() && b.Kind() == KindBigInt {
 		cmp, ok := compareBigIntNumber(b.Big(), a.ToNumber())
 		return ok && cmp == 0
 	}
@@ -379,14 +391,14 @@ func compareBigIntNumber(b *big.Int, f float64) (int, bool) {
 
 // Add implements JavaScript + (numeric addition or string concatenation).
 func Add(a, b Value) Value {
-	if a.Kind == KindSmi && b.Kind == KindSmi {
-		s := int64(a.Int) + int64(b.Int)
+	if a.Kind() == KindSmi && b.Kind() == KindSmi {
+		s := int64(a.Int()) + int64(b.Int())
 		if s >= math.MinInt32 && s <= math.MaxInt32 {
 			return Smi(int32(s))
 		}
 		return FromNumber(float64(s))
 	}
-	if a.Kind == KindString || b.Kind == KindString {
+	if a.Kind() == KindString || b.Kind() == KindString {
 		return concatValues(a, b)
 	}
 	return FromNumber(a.ToNumber() + b.ToNumber())
@@ -394,8 +406,8 @@ func Add(a, b Value) Value {
 
 // Sub implements JavaScript -.
 func Sub(a, b Value) Value {
-	if a.Kind == KindSmi && b.Kind == KindSmi {
-		s := int64(a.Int) - int64(b.Int)
+	if a.Kind() == KindSmi && b.Kind() == KindSmi {
+		s := int64(a.Int()) - int64(b.Int())
 		if s >= math.MinInt32 && s <= math.MaxInt32 {
 			return Smi(int32(s))
 		}
@@ -406,9 +418,9 @@ func Sub(a, b Value) Value {
 
 // Mul implements JavaScript *.
 func Mul(a, b Value) Value {
-	if a.Kind == KindSmi && b.Kind == KindSmi {
-		s := int64(a.Int) * int64(b.Int)
-		if s == 0 && (a.Int < 0 || b.Int < 0) {
+	if a.Kind() == KindSmi && b.Kind() == KindSmi {
+		s := int64(a.Int()) * int64(b.Int())
+		if s == 0 && (a.Int() < 0 || b.Int() < 0) {
 			return FromNumber(math.Copysign(0, -1))
 		}
 		if s >= math.MinInt32 && s <= math.MaxInt32 {
@@ -426,8 +438,8 @@ func Div(a, b Value) Value {
 
 // Mod implements JavaScript %.
 func Mod(a, b Value) Value {
-	if a.Kind == KindSmi && b.Kind == KindSmi && b.Int != 0 {
-		if r := a.Int % b.Int; r != 0 || a.Int >= 0 {
+	if a.Kind() == KindSmi && b.Kind() == KindSmi && b.Int() != 0 {
+		if r := a.Int() % b.Int(); r != 0 || a.Int() >= 0 {
 			return Smi(r)
 		}
 		return FromNumber(math.Copysign(0, -1))
@@ -437,119 +449,119 @@ func Mod(a, b Value) Value {
 
 // LessThan implements JavaScript <.
 func LessThan(a, b Value) bool {
-	if a.Kind == KindSmi && b.Kind == KindSmi {
-		return a.Int < b.Int
+	if a.Kind() == KindSmi && b.Kind() == KindSmi {
+		return a.Int() < b.Int()
 	}
-	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big() != nil && b.Big() != nil {
+	if a.Kind() == KindBigInt && b.Kind() == KindBigInt && a.Big() != nil && b.Big() != nil {
 		return a.Big().Cmp(b.Big()) < 0
 	}
-	if a.Kind == KindBigInt && b.IsNumeric() {
+	if a.Kind() == KindBigInt && b.IsNumeric() {
 		cmp, ok := compareBigIntNumber(a.Big(), b.ToNumber())
 		return ok && cmp < 0
 	}
-	if a.IsNumeric() && b.Kind == KindBigInt {
+	if a.IsNumeric() && b.Kind() == KindBigInt {
 		cmp, ok := compareBigIntNumber(b.Big(), a.ToNumber())
 		return ok && cmp > 0
 	}
-	if a.Kind == KindString && b.Kind == KindString {
-		return CompareStrings(a.Str, b.Str) < 0
+	if a.Kind() == KindString && b.Kind() == KindString {
+		return CompareStrings(a.Str(), b.Str()) < 0
 	}
 	return a.ToNumber() < b.ToNumber()
 }
 
 // LessEqual implements JavaScript <=.
 func LessEqual(a, b Value) bool {
-	if a.Kind == KindSmi && b.Kind == KindSmi {
-		return a.Int <= b.Int
+	if a.Kind() == KindSmi && b.Kind() == KindSmi {
+		return a.Int() <= b.Int()
 	}
-	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big() != nil && b.Big() != nil {
+	if a.Kind() == KindBigInt && b.Kind() == KindBigInt && a.Big() != nil && b.Big() != nil {
 		return a.Big().Cmp(b.Big()) <= 0
 	}
-	if a.Kind == KindBigInt && b.IsNumeric() {
+	if a.Kind() == KindBigInt && b.IsNumeric() {
 		cmp, ok := compareBigIntNumber(a.Big(), b.ToNumber())
 		return ok && cmp <= 0
 	}
-	if a.IsNumeric() && b.Kind == KindBigInt {
+	if a.IsNumeric() && b.Kind() == KindBigInt {
 		cmp, ok := compareBigIntNumber(b.Big(), a.ToNumber())
 		return ok && cmp >= 0
 	}
-	if a.Kind == KindString && b.Kind == KindString {
-		return CompareStrings(a.Str, b.Str) <= 0
+	if a.Kind() == KindString && b.Kind() == KindString {
+		return CompareStrings(a.Str(), b.Str()) <= 0
 	}
 	return a.ToNumber() <= b.ToNumber()
 }
 
 // GreaterThan implements JavaScript >.
 func GreaterThan(a, b Value) bool {
-	if a.Kind == KindSmi && b.Kind == KindSmi {
-		return a.Int > b.Int
+	if a.Kind() == KindSmi && b.Kind() == KindSmi {
+		return a.Int() > b.Int()
 	}
-	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big() != nil && b.Big() != nil {
+	if a.Kind() == KindBigInt && b.Kind() == KindBigInt && a.Big() != nil && b.Big() != nil {
 		return a.Big().Cmp(b.Big()) > 0
 	}
-	if a.Kind == KindBigInt && b.IsNumeric() {
+	if a.Kind() == KindBigInt && b.IsNumeric() {
 		cmp, ok := compareBigIntNumber(a.Big(), b.ToNumber())
 		return ok && cmp > 0
 	}
-	if a.IsNumeric() && b.Kind == KindBigInt {
+	if a.IsNumeric() && b.Kind() == KindBigInt {
 		cmp, ok := compareBigIntNumber(b.Big(), a.ToNumber())
 		return ok && cmp < 0
 	}
-	if a.Kind == KindString && b.Kind == KindString {
-		return CompareStrings(a.Str, b.Str) > 0
+	if a.Kind() == KindString && b.Kind() == KindString {
+		return CompareStrings(a.Str(), b.Str()) > 0
 	}
 	return a.ToNumber() > b.ToNumber()
 }
 
 // GreaterEqual implements JavaScript >=.
 func GreaterEqual(a, b Value) bool {
-	if a.Kind == KindSmi && b.Kind == KindSmi {
-		return a.Int >= b.Int
+	if a.Kind() == KindSmi && b.Kind() == KindSmi {
+		return a.Int() >= b.Int()
 	}
-	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big() != nil && b.Big() != nil {
+	if a.Kind() == KindBigInt && b.Kind() == KindBigInt && a.Big() != nil && b.Big() != nil {
 		return a.Big().Cmp(b.Big()) >= 0
 	}
-	if a.Kind == KindBigInt && b.IsNumeric() {
+	if a.Kind() == KindBigInt && b.IsNumeric() {
 		cmp, ok := compareBigIntNumber(a.Big(), b.ToNumber())
 		return ok && cmp >= 0
 	}
-	if a.IsNumeric() && b.Kind == KindBigInt {
+	if a.IsNumeric() && b.Kind() == KindBigInt {
 		cmp, ok := compareBigIntNumber(b.Big(), a.ToNumber())
 		return ok && cmp <= 0
 	}
-	if a.Kind == KindString && b.Kind == KindString {
-		return CompareStrings(a.Str, b.Str) >= 0
+	if a.Kind() == KindString && b.Kind() == KindString {
+		return CompareStrings(a.Str(), b.Str()) >= 0
 	}
 	return a.ToNumber() >= b.ToNumber()
 }
 
 func concatValues(a, b Value) Value {
 	s := Concat(a.ToString(), b.ToString())
-	if (a.Kind != KindString || a.Int == strASCII) && (b.Kind != KindString || b.Int == strASCII) && a.Kind < KindObject && b.Kind < KindObject {
-		return Value{Kind: KindString, Str: s, Int: strASCII}
+	if (a.Kind() != KindString || a.strInfo() == strASCII) && (b.Kind() != KindString || b.strInfo() == strASCII) && a.Kind() < KindObject && b.Kind() < KindObject {
+		return fromStr(s, strASCII)
 	}
-	if a.Int == strWide || b.Int == strWide {
-		return Value{Kind: KindString, Str: s, Int: strWide}
+	if a.strInfo() == strWide || b.strInfo() == strWide {
+		return fromStr(s, strWide)
 	}
 	return FromString(s)
 }
 
 // IsNullish reports undefined or null.
-func (v Value) IsNullish() bool { return v.Kind == KindUndefined || v.Kind == KindNull }
+func (v Value) IsNullish() bool { return v.Kind() == KindUndefined || v.Kind() == KindNull }
 
 // IsObject reports whether v is an Object in the language's sense.
 func (v Value) IsObject() bool {
-	return v.Kind == KindObject || v.Kind == KindArray || v.Kind == KindFunction
+	return v.Kind() == KindObject || v.Kind() == KindArray || v.Kind() == KindFunction
 }
 
 // IsCallable reports whether v can be called.
 func (v Value) IsCallable() bool {
-	return v.Kind == KindFunction || (v.Kind == KindObject && v.Obj().ProxyData() != nil && v.Obj().ProxyData().Callable)
+	return v.Kind() == KindFunction || (v.Kind() == KindObject && v.Obj().ProxyData() != nil && v.Obj().ProxyData().Callable)
 }
 
 // IsConstructor reports whether v can be used with new.
 func (v Value) IsConstructor() bool {
-	switch v.Kind {
+	switch v.Kind() {
 	case KindFunction:
 		return v.Fn().IsCtor()
 	case KindObject:

@@ -11,7 +11,7 @@ import (
 // partner. Every function here keeps the form canonical, so equal JavaScript
 // strings are equal Go strings.
 
-// StrInfo values of Value.Int on a KindString.
+// What is known about a string value: see strInfo.
 const (
 	strUnknown = 0
 	strASCII   = 1
@@ -211,37 +211,42 @@ func UTF16Len(s string) int {
 	return n
 }
 
+func (v Value) strInfo() int32 { return v.int_ }
+
 // StrLen is UTF16Len for a string value, using what is known about it.
 func (v Value) StrLen() int {
-	if v.Int == strASCII {
-		return len(v.Str)
+	if v.strInfo() == strASCII {
+		return len(v.Str())
 	}
-	if v.Int == strWide && len(v.Str) >= 256 {
-		return len(UTF16(v.Str)) // scripts ask on every turn of a loop
+	if v.strInfo() == strWide && len(v.Str()) >= 256 {
+		return len(UTF16(v.Str())) // scripts ask on every turn of a loop
 	}
-	return UTF16Len(v.Str)
+	return UTF16Len(v.Str())
 }
 
 // StrASCII reports whether a string value is all ASCII.
 func (v Value) StrASCII() bool {
-	return v.Int == strASCII || (v.Int == strUnknown && IsASCII(v.Str))
+	return v.strInfo() == strASCII || (v.strInfo() == strUnknown && IsASCII(v.Str()))
 }
+
+// StrASCIISlice returns s[from:to] for an ASCII string value.
+func (v Value) StrASCIISlice(from, to int) Value { return fromStr(v.Str()[from:to], strASCII) }
 
 // StrUnit returns code unit i of a string value.
 func (v Value) StrUnit(i int) (uint16, bool) {
-	if v.Int == strASCII {
-		if i < 0 || i >= len(v.Str) {
+	if v.strInfo() == strASCII {
+		if i < 0 || i >= len(v.Str()) {
 			return 0, false
 		}
-		return uint16(v.Str[i]), true
+		return uint16(v.Str()[i]), true
 	}
-	if v.Int == strWide && i >= 0 {
-		if u := UTF16(v.Str); i < len(u) {
+	if v.strInfo() == strWide && i >= 0 {
+		if u := UTF16(v.Str()); i < len(u) {
 			return u[i], true
 		}
 		return 0, false
 	}
-	return UTF16CharCodeAt(v.Str, i)
+	return UTF16CharCodeAt(v.Str(), i)
 }
 
 // UTF16CharCodeAt returns the UTF-16 code unit at index idx.

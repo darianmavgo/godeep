@@ -182,7 +182,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	none := func(context.Context, value.Value, []value.Value) (value.Value, error) { return value.Undefined(), nil }
 	iso.RegisterHostFunc("print", func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		for _, a := range args {
-			if _, err := ignition.ToStr(ctx, iso, a); err != nil && a.Kind != value.KindSymbol {
+			if _, err := ignition.ToStr(ctx, iso, a); err != nil && a.Kind() != value.KindSymbol {
 				return value.Undefined(), err
 			}
 		}
@@ -396,10 +396,10 @@ func describe(ctx context.Context, iso *v8.Isolate, err error) string {
 	}
 	iso.SetGlobal("__exc", je.Val)
 	v, err2 := iso.Eval(ctx, `(function(e){ function where(e) { Error.prepareStackTrace = undefined; let m = /(?:Error|\n).*mjsunit\/(?!mjsunit\.js)([\w\/.-]+:\d+)/.exec(String(e.stack)); return m ? " @" + m[1].replace(/.*:/, "") : "" } try { return (typeof e == "object" && e !== null && e.constructor ? e.constructor.name + ": " + e.message + where(e) : "threw " + String(e)) + "" } catch (_) { return "unprintable exception" } })(__exc)`)
-	if err2 != nil || v.Kind != value.KindString {
+	if err2 != nil || v.Kind() != value.KindString {
 		return err.Error()
 	}
-	return v.Str
+	return v.Str()
 }
 
 // expand inlines d8.file.execute and rewrites %Natives; it returns the name

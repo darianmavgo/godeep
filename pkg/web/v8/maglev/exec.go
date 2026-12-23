@@ -91,10 +91,10 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					i32[n.Reg] = i
 				case RepTagged:
 					v := &vals[n.R0]
-					if v.Kind != value.KindSmi {
+					if v.Kind() != value.KindSmi {
 						return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
 					}
-					i32[n.Reg] = v.Int
+					i32[n.Reg] = v.Int()
 				default:
 					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
 				}
@@ -107,11 +107,11 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					f64[n.Reg] = f64[n.R0]
 				default:
 					if n.InRep == RepTagged {
-						if v := &vals[n.R0]; v.Kind == value.KindSmi {
-							f64[n.Reg] = float64(v.Int)
+						if v := &vals[n.R0]; v.Kind() == value.KindSmi {
+							f64[n.Reg] = float64(v.Int())
 							continue
-						} else if v.Kind == value.KindNumber {
-							f64[n.Reg] = v.Num
+						} else if v.Kind() == value.KindNumber {
+							f64[n.Reg] = v.Num()
 							continue
 						}
 					}
@@ -126,11 +126,11 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					i32[n.Reg] = value.ToInt32(f64[n.R0])
 				default:
 					if n.InRep == RepTagged {
-						if v := &vals[n.R0]; v.Kind == value.KindSmi {
-							i32[n.Reg] = v.Int
+						if v := &vals[n.R0]; v.Kind() == value.KindSmi {
+							i32[n.Reg] = v.Int()
 							continue
-						} else if v.Kind == value.KindNumber {
-							i32[n.Reg] = value.ToInt32(v.Num)
+						} else if v.Kind() == value.KindNumber {
+							i32[n.Reg] = value.ToInt32(v.Num())
 							continue
 						}
 					}
@@ -139,21 +139,21 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 
 			case OpCheckMaps:
 				v := &vals[n.R0]
-				if v.Kind != value.KindObject || v.Obj().Shape.ID != n.ShapeID {
+				if v.Kind() != value.KindObject || v.Obj().Shape.ID != n.ShapeID {
 					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
 				}
 			case OpCheckFunction:
 				v := &vals[n.R0]
-				if v.Kind != value.KindFunction || v.Fn() != n.CalleeTarget {
+				if v.Kind() != value.KindFunction || v.Fn() != n.CalleeTarget {
 					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
 				}
 
 			case OpInt32ToTagged:
-				vals[n.Reg] = value.Value{Kind: value.KindSmi, Int: i32[n.R0]}
+				vals[n.Reg] = value.Smi(i32[n.R0])
 			case OpFloat64ToTagged:
 				vals[n.Reg] = value.NumberValue(f64[n.R0])
 			case OpBoolToTagged:
-				vals[n.Reg] = value.Value{Kind: value.KindBool, Bool: bools[n.R0]}
+				vals[n.Reg] = value.FromBool(bools[n.R0])
 			case OpInt32ToFloat64:
 				f64[n.Reg] = float64(i32[n.R0])
 
@@ -270,7 +270,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case OpLoadPolymorphicField, OpStorePolymorphicField:
 				v := &vals[n.R0]
 				slot := -1
-				if v.Kind == value.KindObject {
+				if v.Kind() == value.KindObject {
 					for i := range n.Poly {
 						if e := &n.Poly[i]; e.ShapeID == v.Obj().Shape.ID {
 							slot = e.Slot
@@ -306,9 +306,9 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 
 			case OpGetKeyed:
 				o := &vals[n.R0]
-				if n.InRep == RepInt32 && o.Kind == value.KindArray {
+				if n.InRep == RepInt32 && o.Kind() == value.KindArray {
 					if i := int(i32[n.R1]); i >= 0 && i < len(o.Arr().Elements) {
-						if e := &o.Arr().Elements[i]; e.Kind != value.KindHole {
+						if e := &o.Arr().Elements[i]; e.Kind() != value.KindHole {
 							vals[n.Reg] = *e
 							continue
 						}
@@ -323,9 +323,9 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case OpSetKeyed:
 				o := &vals[n.R0]
 				x := vals[g.AllNodes[n.Inputs[2]].Reg]
-				if n.InRep == RepInt32 && o.Kind == value.KindArray {
+				if n.InRep == RepInt32 && o.Kind() == value.KindArray {
 					if i := int(i32[n.R1]); i >= 0 && i < len(o.Arr().Elements) && o.Arr().Plain() {
-						if e := &o.Arr().Elements[i]; e.Kind != value.KindHole {
+						if e := &o.Arr().Elements[i]; e.Kind() != value.KindHole {
 							*e = x
 							continue
 						}
@@ -356,8 +356,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				env = env.Copy()
 			case OpLoadContext:
 				v := env.At(n.Imm).Slots[n.Slot]
-				if v.Kind >= value.KindHole && n.Name != "" {
-					if v = v.Deref(); v.Kind == value.KindHole {
+				if v.Kind() >= value.KindHole && n.Name != "" {
+					if v = v.Deref(); v.Kind() == value.KindHole {
 						info.PC = n.PC
 						return value.Value{}, ignition.HoleError(host, n.Name)
 					}
@@ -365,13 +365,13 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				vals[n.Reg] = v
 			case OpStoreContext:
 				s := &env.At(n.Imm).Slots[n.Slot]
-				if s.Kind == value.KindHole && n.Name != "" {
+				if s.Kind() == value.KindHole && n.Name != "" {
 					info.PC = n.PC
 					return value.Value{}, ignition.HoleError(host, n.Name)
 				}
 				*s = vals[n.R0]
 			case OpThrowIfHole:
-				if vals[n.R0].Kind == value.KindHole {
+				if vals[n.R0].Kind() == value.KindHole {
 					info.PC = n.PC
 					return value.Value{}, ignition.HoleError(host, n.Name)
 				}
@@ -413,8 +413,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case OpGenericCompare:
 				if n.Imm == int32(ignition.OpTestEqualStrict) {
 					a, b := &vals[n.R0], &vals[n.R1]
-					if a.Kind != b.Kind && !a.IsNumeric() || a.Kind <= value.KindNull {
-						bools[n.Reg] = a.Kind == b.Kind
+					if a.Kind() != b.Kind() && !a.IsNumeric() || a.Kind() <= value.KindNull {
+						bools[n.Reg] = a.Kind() == b.Kind()
 						continue
 					}
 				}
@@ -497,7 +497,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					next = n.T
 				}
 			case OpBranchIfUndefined:
-				if next = n.F; vals[n.R0].Kind == value.KindUndefined {
+				if next = n.F; vals[n.R0].Kind() == value.KindUndefined {
 					next = n.T
 				}
 			case OpJump:

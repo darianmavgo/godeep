@@ -379,7 +379,7 @@ func (o *Object) DefineProperty(key string, desc PropDesc) {
 				a.Set = o.Slots[i].Acc().Set
 			}
 		}
-		o.Define(key, Value{Kind: KindAccessor, Ref: a}, f|AccessorProp)
+		o.Define(key, FromAccessor(a), f|AccessorProp)
 		return
 	}
 	if desc.Writable {
@@ -444,7 +444,7 @@ func (o *Object) remove(i int) {
 func (o *Object) Get(key string) (Value, bool) {
 	for cur := o; cur != nil; cur = cur.Proto {
 		if i := cur.Shape.Lookup(key); i >= 0 {
-			if v := cur.Slots[i]; v.Kind != KindAccessor {
+			if v := cur.Slots[i]; v.Kind() != KindAccessor {
 				return v, true
 			}
 			return Undefined(), true

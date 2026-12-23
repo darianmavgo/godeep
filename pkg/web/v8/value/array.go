@@ -27,7 +27,7 @@ type Array struct {
 const maxGap = 1 << 16
 
 // Hole is the marker for a missing element. It never leaves an Array.
-func Hole() Value { return Value{Kind: KindHole} }
+func Hole() Value { return Value{kind: KindHole} }
 
 // NewArray creates a dense JSArray owning elems.
 func NewArray(elems []Value, proto *Object) *Array {
@@ -81,7 +81,7 @@ func (a *Array) Dense() bool {
 		return false
 	}
 	for i := range a.Elements {
-		if a.Elements[i].Kind == KindHole {
+		if a.Elements[i].Kind() == KindHole {
 			return false
 		}
 	}
@@ -110,7 +110,7 @@ func (a *Array) SetProto(p *Object) {
 func (a *Array) GetOwn(i int) (Value, bool) {
 	if i >= 0 && i < len(a.Elements) {
 		v := a.Elements[i]
-		return v, v.Kind != KindHole
+		return v, v.Kind() != KindHole
 	}
 	if a.Slow && i >= 0 {
 		if s := a.Props.Shape.Lookup(strconv.Itoa(i)); s >= 0 {
@@ -122,7 +122,7 @@ func (a *Array) GetOwn(i int) (Value, bool) {
 
 // GetIndex reads own data element i, or Undefined if there is none.
 func (a *Array) GetIndex(i int) Value {
-	if v, ok := a.GetOwn(i); ok && v.Kind != KindAccessor {
+	if v, ok := a.GetOwn(i); ok && v.Kind() != KindAccessor {
 		return v
 	}
 	return Undefined()
@@ -154,7 +154,7 @@ func (a *Array) SetIndex(i int, v Value) {
 
 func (a *Array) grow(n int) {
 	for len(a.Elements) < n {
-		a.Elements = append(a.Elements, Value{Kind: KindHole})
+		a.Elements = append(a.Elements, Hole())
 	}
 }
 
@@ -172,7 +172,7 @@ func (a *Array) MakeSlow() {
 		f = Enumerable | Writable
 	}
 	for i, v := range a.Elements {
-		if v.Kind != KindHole {
+		if v.Kind() != KindHole {
 			p.Define(strconv.Itoa(i), v, f)
 		}
 	}
@@ -215,11 +215,11 @@ func (a *Array) DeleteIndex(i int) bool {
 	if a.Slow {
 		return a.Props.Delete(strconv.Itoa(i))
 	}
-	if i < len(a.Elements) && a.Elements[i].Kind != KindHole {
+	if i < len(a.Elements) && a.Elements[i].Kind() != KindHole {
 		if a.Sealed || a.Frozen {
 			return false
 		}
-		a.Elements[i] = Value{Kind: KindHole}
+		a.Elements[i] = Hole()
 	}
 	return true
 }
@@ -241,7 +241,7 @@ func (a *Array) Snapshot() []Value {
 		return out
 	}
 	for i, v := range a.Elements {
-		if v.Kind != KindHole {
+		if v.Kind() != KindHole {
 			out[i] = v
 		}
 	}
@@ -273,7 +273,7 @@ func (a *Array) Integrity() (sealed, frozen bool) {
 	if !a.Slow {
 		has := false
 		for i := range a.Elements {
-			if a.Elements[i].Kind != KindHole {
+			if a.Elements[i].Kind() != KindHole {
 				has = true
 				break
 			}

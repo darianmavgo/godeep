@@ -82,7 +82,7 @@ func (c *tClass) result(data any, err error) (V, error) {
 
 // slot is the state of a Temporal object, or nil.
 func slot(v V) any {
-	if v.Kind != value.KindObject {
+	if v.Kind() != value.KindObject {
 		return nil
 	}
 	switch v.Obj().Data.(type) {
@@ -140,7 +140,7 @@ func (iso *Isolate) whole(ctx Ctx, v V) (float64, error) {
 func (iso *Isolate) wholes(ctx Ctx, a []V, def ...int) ([]int, error) {
 	out := make([]int, len(def))
 	for i, d := range def {
-		if v := arg(a, i); v.Kind == kindUndef && d >= 0 {
+		if v := arg(a, i); v.Kind() == kindUndef && d >= 0 {
 			out[i] = d
 		} else {
 			f, err := iso.whole(ctx, v)
@@ -163,7 +163,7 @@ func (o *options) mode(def temporal.Mode) temporal.Mode {
 
 func (o *options) increment() int {
 	v := o.raw("roundingIncrement")
-	if v.Kind == kindUndef || o.err != nil {
+	if v.Kind() == kindUndef || o.err != nil {
 		return 1
 	}
 	f, err := o.iso.whole(o.ctx, v)
@@ -177,7 +177,7 @@ func (o *options) increment() int {
 // unit reads a unit option: NoUnit if it is not given.
 func (o *options) unit(key string, auto bool) temporal.Unit {
 	s := o.str(key, "")
-	if o.err != nil || s == "" && o.raw(key).Kind == kindUndef {
+	if o.err != nil || s == "" && o.raw(key).Kind() == kindUndef {
 		return temporal.NoUnit
 	}
 	if s == "auto" && auto {
@@ -203,7 +203,7 @@ func (o *options) fail(format string, a ...any) {
 // digits reads fractionalSecondDigits: -1 for auto.
 func (o *options) digits() int {
 	v := o.raw("fractionalSecondDigits")
-	if v.Kind == kindUndef || o.err != nil {
+	if v.Kind() == kindUndef || o.err != nil {
 		return -1
 	}
 	if !v.IsNumeric() {
@@ -295,10 +295,10 @@ func (iso *Isolate) difference(ctx Ctx, v V, first, last, smallest, def temporal
 
 // roundTo reads the argument of a round method, which may be just a unit.
 func (iso *Isolate) roundTo(ctx Ctx, v V) (*options, error) {
-	if v.Kind == kindUndef {
+	if v.Kind() == kindUndef {
 		return nil, iso.typeError("Options must be an object or a unit")
 	}
-	if v.Kind == value.KindString {
+	if v.Kind() == value.KindString {
 		o := iso.newObj(nil)
 		o.Set("smallestUnit", v)
 		v = value.FromObject(o)
@@ -334,21 +334,21 @@ func (iso *Isolate) toCalendar(v V) (*temporal.Calendar, error) {
 	case *tMonthDay:
 		return x.cal, nil
 	}
-	if v.Kind != value.KindString {
+	if v.Kind() != value.KindString {
 		return nil, iso.typeError("Calendar must be a string")
 	}
-	return temporal.ParseCalendar(v.Str)
+	return temporal.ParseCalendar(v.Str())
 }
 
 // calendarArg is the calendar argument of a constructor.
 func (iso *Isolate) calendarArg(v V) (*temporal.Calendar, error) {
-	if v.Kind == kindUndef {
+	if v.Kind() == kindUndef {
 		return temporal.ISO, nil
 	}
-	if v.Kind != value.KindString {
+	if v.Kind() != value.KindString {
 		return nil, iso.typeError("Calendar must be a string")
 	}
-	return temporal.CalendarByID(v.Str)
+	return temporal.CalendarByID(v.Str())
 }
 
 // calendarOf is the calendar of a property bag.
@@ -359,7 +359,7 @@ func (iso *Isolate) calendarOf(ctx Ctx, item V) (*temporal.Calendar, error) {
 		}
 	}
 	v, err := ignition.GetV(ctx, iso, item, "calendar")
-	if err != nil || v.Kind == kindUndef {
+	if err != nil || v.Kind() == kindUndef {
 		return temporal.ISO, err
 	}
 	return iso.toCalendar(v)
@@ -369,10 +369,10 @@ func (iso *Isolate) toZone(v V) (*temporal.Zone, error) {
 	if z, ok := slot(v).(*tZoned); ok {
 		return z.zone, nil
 	}
-	if v.Kind != value.KindString {
+	if v.Kind() != value.KindString {
 		return nil, iso.typeError("Time zone must be a string")
 	}
-	return temporal.ParseZone(v.Str)
+	return temporal.ParseZone(v.Str())
 }
 
 // tFields are the properties read from an object.
@@ -404,10 +404,11 @@ func (iso *Isolate) fields(ctx Ctx, item V, cal *temporal.Calendar, names string
 		if err != nil {
 			return nil, err
 		}
-		if p.Kind != value.KindString {
+		if p.Kind() != value.KindString {
 			return nil, iso.typeError("%s must be a string", name)
 		}
-		return &p.Str, nil
+		s := p.Str()
+		return &s, nil
 	}
 	for _, name := range strings.Fields(names) {
 		if strings.HasPrefix(name, "era") && !cal.HasEras() {
@@ -417,7 +418,7 @@ func (iso *Isolate) fields(ctx Ctx, item V, cal *temporal.Calendar, names string
 		if err != nil {
 			return nil, err
 		}
-		if v.Kind == kindUndef {
+		if v.Kind() == kindUndef {
 			continue
 		}
 		f.any = true
@@ -488,7 +489,7 @@ func (iso *Isolate) partial(ctx Ctx, v V, cal *temporal.Calendar, names string) 
 		if err != nil {
 			return nil, err
 		}
-		if x.Kind != kindUndef {
+		if x.Kind() != kindUndef {
 			return nil, iso.typeError("%s is not allowed here", k)
 		}
 	}
@@ -543,7 +544,7 @@ func (iso *Isolate) overflow(ctx Ctx, opts V) (bool, error) {
 }
 
 func (iso *Isolate) wantString(v V, what string) error {
-	if v.Kind != value.KindString {
+	if v.Kind() != value.KindString {
 		return iso.typeError("%s must be an object or a string", what)
 	}
 	return nil
@@ -584,7 +585,7 @@ func (iso *Isolate) toDate(ctx Ctx, v, opts V) (*tDate, error) {
 	if err := iso.wantString(v, "Temporal.PlainDate"); err != nil {
 		return nil, err
 	}
-	p, err := temporal.ParseDateTime(v.Str)
+	p, err := temporal.ParseDateTime(v.Str())
 	if err != nil {
 		return nil, err
 	}
@@ -637,7 +638,7 @@ func (iso *Isolate) toDateTime(ctx Ctx, v, opts V) (*tDateTime, error) {
 	if err := iso.wantString(v, "Temporal.PlainDateTime"); err != nil {
 		return nil, err
 	}
-	p, err := temporal.ParseDateTime(v.Str)
+	p, err := temporal.ParseDateTime(v.Str())
 	if err != nil {
 		return nil, err
 	}
@@ -700,7 +701,7 @@ func (iso *Isolate) toTime(ctx Ctx, v, opts V) (*tTime, error) {
 	if err := iso.wantString(v, "Temporal.PlainTime"); err != nil {
 		return nil, err
 	}
-	t, err := temporal.ParseTime(v.Str)
+	t, err := temporal.ParseTime(v.Str())
 	if err != nil {
 		return nil, err
 	}
@@ -732,7 +733,7 @@ func (iso *Isolate) toMonth(ctx Ctx, v, opts V) (*tMonth, error) {
 	if err := iso.wantString(v, "Temporal.PlainYearMonth"); err != nil {
 		return nil, err
 	}
-	p, err := temporal.ParseMonth(v.Str)
+	p, err := temporal.ParseMonth(v.Str())
 	if err != nil {
 		return nil, err
 	}
@@ -779,7 +780,7 @@ func (iso *Isolate) toMonthDay(ctx Ctx, v, opts V) (*tMonthDay, error) {
 	if err := iso.wantString(v, "Temporal.PlainMonthDay"); err != nil {
 		return nil, err
 	}
-	p, err := temporal.ParseMonthDay(v.Str)
+	p, err := temporal.ParseMonthDay(v.Str())
 	if err != nil {
 		return nil, err
 	}
@@ -820,12 +821,12 @@ func (iso *Isolate) toInstant(ctx Ctx, v V) (*big.Int, error) {
 	if err := iso.wantString(v, "Temporal.Instant"); err != nil {
 		return nil, err
 	}
-	p, err := temporal.ParseDateTime(v.Str)
+	p, err := temporal.ParseDateTime(v.Str())
 	if err != nil {
 		return nil, err
 	}
 	if !p.Offset.Has && !p.Offset.Exact || p.Time == nil {
-		return nil, iso.throw("RangeError", "Invalid time value: %s", v.Str)
+		return nil, iso.throw("RangeError", "Invalid time value: %s", v.Str())
 	}
 	ns := temporal.DateTime{Date: p.Date, Time: *p.Time}.UTC()
 	if !p.Offset.Exact {
@@ -877,12 +878,12 @@ func (iso *Isolate) toZoned(ctx Ctx, v, opts V) (*tZoned, error) {
 	if err := iso.wantString(v, "Temporal.ZonedDateTime"); err != nil {
 		return nil, err
 	}
-	p, err := temporal.ParseDateTime(v.Str)
+	p, err := temporal.ParseDateTime(v.Str())
 	if err != nil {
 		return nil, err
 	}
 	if p.Zone == "" {
-		return nil, iso.throw("RangeError", "Time zone is missing: %s", v.Str)
+		return nil, iso.throw("RangeError", "Time zone is missing: %s", v.Str())
 	}
 	z, err := temporal.ZoneByID(p.Zone)
 	if err != nil {
@@ -928,7 +929,7 @@ func (iso *Isolate) durationFields(ctx Ctx, v V, d temporal.Duration) (temporal.
 		if err != nil {
 			return d, err
 		}
-		if x.Kind == kindUndef {
+		if x.Kind() == kindUndef {
 			continue
 		}
 		found = true
@@ -960,12 +961,12 @@ func (iso *Isolate) toDuration(ctx Ctx, v V) (temporal.Duration, error) {
 	if err := iso.wantString(v, "Temporal.Duration"); err != nil {
 		return temporal.Duration{}, err
 	}
-	return temporal.ParseDuration(v.Str)
+	return temporal.ParseDuration(v.Str())
 }
 
 // relative reads the relativeTo option.
 func (iso *Isolate) relative(ctx Ctx, v V) (*temporal.Relative, error) {
-	if v.Kind == kindUndef {
+	if v.Kind() == kindUndef {
 		return nil, nil
 	}
 	in := func(z *temporal.Zone, cal *temporal.Calendar, d temporal.Date, t *temporal.Time, o temporal.Offsets) (*temporal.Relative, error) {
@@ -1014,7 +1015,7 @@ func (iso *Isolate) relative(ctx Ctx, v V) (*temporal.Relative, error) {
 	if err := iso.wantString(v, "relativeTo"); err != nil {
 		return nil, err
 	}
-	p, err := temporal.ParseDateTime(v.Str)
+	p, err := temporal.ParseDateTime(v.Str())
 	if err != nil {
 		return nil, err
 	}
@@ -1159,7 +1160,7 @@ func (iso *Isolate) installTemporal() {
 	iso.installDuration(t, class)
 	iso.installNow(t, ns)
 	iso.method(iso.dateProto, "toTemporalInstant", 0, func(_ Ctx, this V, _ []V) (V, error) {
-		if this.Kind != value.KindObject || this.Obj().DateData() == nil {
+		if this.Kind() != value.KindObject || this.Obj().DateData() == nil {
 			return V{}, iso.typeError("this is not a Date object.")
 		}
 		ms := this.Obj().DateData().Ms
@@ -1361,7 +1362,7 @@ func (iso *Isolate) installPlainDate(t *temporalClasses, class tClassMaker) {
 	})
 	tMethod(c, "toPlainDateTime", 0, func(ctx Ctx, x *tDate, a []V) (V, error) {
 		dt := temporal.DateTime{Date: x.d}
-		if v := arg(a, 0); v.Kind != kindUndef {
+		if v := arg(a, 0); v.Kind() != kindUndef {
 			y, err := iso.toTime(ctx, v, V{})
 			if err != nil {
 				return V{}, err
@@ -1377,7 +1378,7 @@ func (iso *Isolate) installPlainDate(t *temporalClasses, class tClassMaker) {
 			if err != nil {
 				return V{}, err
 			}
-			if v.Kind != kindUndef {
+			if v.Kind() != kindUndef {
 				if at, err = ignition.GetV(ctx, iso, item, "plainTime"); err != nil {
 					return V{}, err
 				}
@@ -1388,7 +1389,7 @@ func (iso *Isolate) installPlainDate(t *temporalClasses, class tClassMaker) {
 		if err != nil {
 			return V{}, err
 		}
-		if at.Kind == kindUndef {
+		if at.Kind() == kindUndef {
 			n, err := z.StartOfDay(x.d)
 			return t.zoned.result(&tZoned{n, z, x.cal}, err)
 		}
@@ -1624,7 +1625,7 @@ func (iso *Isolate) installPlainDateTime(t *temporalClasses, class tClassMaker) 
 	})
 	tMethod(c, "withPlainTime", 0, func(ctx Ctx, x *tDateTime, a []V) (V, error) {
 		dt := temporal.DateTime{Date: x.dt.Date}
-		if v := arg(a, 0); v.Kind != kindUndef {
+		if v := arg(a, 0); v.Kind() != kindUndef {
 			y, err := iso.toTime(ctx, v, V{})
 			if err != nil {
 				return V{}, err
@@ -1819,7 +1820,7 @@ func (iso *Isolate) installInstant(t *temporalClasses, class tClassMaker) {
 			return V{}, o.err
 		}
 		var z *temporal.Zone
-		if tz.Kind != kindUndef {
+		if tz.Kind() != kindUndef {
 			if z, err = iso.toZone(tz); err != nil {
 				return V{}, err
 			}
@@ -1843,10 +1844,10 @@ func (iso *Isolate) installZoned(t *temporalClasses, class tClassMaker) {
 		if err := temporal.CheckInstant(n); err != nil {
 			return nil, err
 		}
-		if arg(a, 1).Kind != value.KindString {
+		if arg(a, 1).Kind() != value.KindString {
 			return nil, iso.typeError("Time zone must be a string")
 		}
-		z, err := temporal.ZoneByID(a[1].Str)
+		z, err := temporal.ZoneByID(a[1].Str())
 		if err != nil {
 			return nil, err
 		}
@@ -1933,7 +1934,7 @@ func (iso *Isolate) installZoned(t *temporalClasses, class tClassMaker) {
 	})
 	tMethod(c, "withPlainTime", 0, func(ctx Ctx, x *tZoned, a []V) (V, error) {
 		d := x.local().Date
-		if v := arg(a, 0); v.Kind != kindUndef {
+		if v := arg(a, 0); v.Kind() != kindUndef {
 			y, err := iso.toTime(ctx, v, V{})
 			if err != nil {
 				return V{}, err
@@ -2014,10 +2015,10 @@ func (iso *Isolate) installZoned(t *temporalClasses, class tClassMaker) {
 	})
 	tMethod(c, "getTimeZoneTransition", 1, func(ctx Ctx, x *tZoned, a []V) (V, error) {
 		v := arg(a, 0)
-		if v.Kind == kindUndef {
+		if v.Kind() == kindUndef {
 			return V{}, iso.typeError("direction is required")
 		}
-		if v.Kind == value.KindString {
+		if v.Kind() == value.KindString {
 			o := iso.newObj(nil)
 			o.Set("direction", v)
 			v = value.FromObject(o)
@@ -2238,7 +2239,7 @@ func (iso *Isolate) installDuration(t *temporalClasses, class tClassMaker) {
 	c := class("Duration", 0, func(ctx Ctx, a []V) (any, error) {
 		var d temporal.Duration
 		for i := range d {
-			if v := arg(a, i); v.Kind != kindUndef {
+			if v := arg(a, i); v.Kind() != kindUndef {
 				var err error
 				if d[i], err = iso.integral(ctx, v); err != nil {
 					return nil, err
@@ -2346,11 +2347,11 @@ func (iso *Isolate) installDuration(t *temporalClasses, class tClassMaker) {
 	})
 	tMethod(c, "total", 1, func(ctx Ctx, x *tDuration, a []V) (V, error) {
 		v := arg(a, 0)
-		if v.Kind == value.KindString {
+		if v.Kind() == value.KindString {
 			o := iso.newObj(nil)
 			o.Set("unit", v)
 			v = value.FromObject(o)
-		} else if v.Kind == kindUndef {
+		} else if v.Kind() == kindUndef {
 			return V{}, iso.typeError("Options must be an object or a unit")
 		}
 		o, err := iso.getOptions(ctx, v, false)
@@ -2404,7 +2405,7 @@ func (iso *Isolate) installNow(t *temporalClasses, ns *value.Object) {
 	local := func(name string, mk func(z *tZoned) V) {
 		iso.method(now, name, 0, func(_ Ctx, _ V, a []V) (V, error) {
 			v := arg(a, 0)
-			if v.Kind == kindUndef {
+			if v.Kind() == kindUndef {
 				v = str(hostZone())
 			}
 			z, err := iso.toZone(v)
@@ -2435,7 +2436,7 @@ func (iso *Isolate) temporalLocale(ctx Ctx, x any, locales, opts V, need, def st
 		if err != nil {
 			return V{}, err
 		}
-		if tz.Kind != kindUndef {
+		if tz.Kind() != kindUndef {
 			return V{}, iso.typeError("Invalid option : timeZone")
 		}
 	}

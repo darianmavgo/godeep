@@ -167,7 +167,7 @@ func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 	}
 	r.internalVal = value.Undefined()
 	r.hasInternal = false
-	if iv, ok := r.v8iso.GetGlobal("__internal"); ok && iv.Kind != value.KindUndefined && iv.Kind != value.KindNull {
+	if iv, ok := r.v8iso.GetGlobal("__internal"); ok && iv.Kind() != value.KindUndefined && iv.Kind() != value.KindNull {
 		r.internalVal = iv
 		r.hasInternal = true
 	}
@@ -244,17 +244,17 @@ func v8ValueToGo(v value.Value) any {
 }
 
 func v8ValueToGoSeen(v value.Value, seen map[*value.Object]bool) any {
-	switch v.Kind {
+	switch v.Kind() {
 	case value.KindUndefined, value.KindNull:
 		return nil
 	case value.KindBool:
-		return v.Bool
+		return v.Bool()
 	case value.KindSmi:
-		return int64(v.Int)
+		return int64(v.Int())
 	case value.KindNumber:
-		return v.Num
+		return v.Num()
 	case value.KindString:
-		return v.Str
+		return v.Str()
 	case value.KindArray:
 		if v.Arr() == nil {
 			return []any{}

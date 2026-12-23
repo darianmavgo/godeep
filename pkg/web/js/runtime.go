@@ -293,7 +293,7 @@ func (r *Runtime) EvalValue(src, name string) (string, error) {
 		return "", err
 	}
 	r.microtasks()
-	if val.Kind == value.KindUndefined {
+	if val.Kind() == value.KindUndefined {
 		return "undefined", nil
 	}
 	return val.ToString(), nil
@@ -311,14 +311,14 @@ func (r *Runtime) Call(fn string, args ...any) (any, error) {
 
 	var callee value.Value
 	var found bool
-	if r.hasInternal && r.internalVal.Kind == value.KindObject && r.internalVal.Obj() != nil {
-		if fv, ok := r.internalVal.Obj().Get(fn); ok && fv.Kind != value.KindUndefined {
+	if r.hasInternal && r.internalVal.Kind() == value.KindObject && r.internalVal.Obj() != nil {
+		if fv, ok := r.internalVal.Obj().Get(fn); ok && fv.Kind() != value.KindUndefined {
 			callee = fv
 			found = true
 		}
 	}
 	if !found {
-		if fv, ok := r.v8iso.GetGlobal(fn); ok && fv.Kind != value.KindUndefined {
+		if fv, ok := r.v8iso.GetGlobal(fn); ok && fv.Kind() != value.KindUndefined {
 			callee = fv
 			found = true
 		}
@@ -369,9 +369,9 @@ func (r *Runtime) report(err error) {
 	r.errs = append(r.errs, err)
 	msg := "Uncaught " + err.Error()
 	var je *ignition.JSException
-	if errors.As(err, &je) && je.Val.Kind == value.KindObject && je.Val.Obj() != nil {
-		if sv, ok := je.Val.Obj().Get("stack"); ok && sv.Kind == value.KindString && sv.Str != "" {
-			msg = "Uncaught " + strings.TrimRight(sv.Str, "\n")
+	if errors.As(err, &je) && je.Val.Kind() == value.KindObject && je.Val.Obj() != nil {
+		if sv, ok := je.Val.Obj().Get("stack"); ok && sv.Kind() == value.KindString && sv.Str() != "" {
+			msg = "Uncaught " + strings.TrimRight(sv.Str(), "\n")
 		}
 	}
 	r.console("error", msg)
