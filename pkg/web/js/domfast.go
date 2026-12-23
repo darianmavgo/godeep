@@ -1,0 +1,155 @@
+package js
+
+import (
+	"context"
+	"strings"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/v8/value"
+)
+
+// What the "insert" operation says about the node and its new parent.
+const (
+	insertedFrom = 1 // the node was in the page
+	insertedInto = 2 // the parent is in the page
+)
+
+// owner is the document to make nodes for: doc, or the page's if that is nil.
+func (d *DOM) owner(doc *dom.Node) *dom.Node {
+	if doc == nil || doc.Type != dom.TypeDocument {
+		return d.doc
+	}
+	return doc
+}
+
+// walkShadow visits the elements below n: each before its shadow tree, and
+// that before its children.
+func (d *DOM) walkShadow(n *dom.Node, fn func(*dom.Node)) {
+	if n.ShadowRoot != nil {
+		d.walkShadow(n.ShadowRoot, fn)
+	}
+	for _, c := range n.Children {
+		if c.Type == dom.TypeElement {
+			fn(c)
+			d.walkShadow(c, fn)
+		}
+	}
+}
+
+// arrivals appends the id, tag and namespace of the elements from n down that
+// load or run something when they enter the page (load), and of custom
+// elements (custom).
+func (d *DOM) arrivals(out []any, n *dom.Node, load, custom bool) []any {
+	if n == nil {
+		return out
+	}
+	visit := func(e *dom.Node) {
+		switch e.Tag {
+		case "script", "link", "img", "iframe", "style":
+			if !load {
+				return
+			}
+		default:
+			if !custom || strings.IndexByte(e.Tag, '-') < 0 {
+				return
+			}
+		}
+		out = append(out, d.ID(e), e.Tag, e.NS)
+	}
+	if n.Type == dom.TypeElement {
+		visit(n)
+	}
+	d.walkShadow(n, visit)
+	return out
+}
+
+// registerFast puts the operations that scripts use most in front of
+// DOM.call, which has to box every argument and result.
+func (d *DOM) registerFast() {
+	iso := d.r.v8iso
+	if iso == nil {
+		return
+	}
+	slow, ok := iso.GetGlobal("__dom")
+	if !ok {
+		return
+	}
+	iso.RegisterHostFunc("__dom", func(ctx context.Context, this value.Value, a []value.Value) (value.Value, error) {
+		if len(a) >= 2 && a[0].Kind() == value.KindString {
+			if a[1].Kind() == value.KindSmi {
+				if n := d.Node(int(a[1].Int())); n != nil {
+					if v, ok := d.fast(a[0].Str(), n, a[2:]); ok {
+						return v, nil
+					}
+				}
+			}
+		}
+		return iso.Call(ctx, slow, this, a)
+	})
+}
+
+// wrapper is n's wrapper object, or its id if it has none yet, or 0.
+func (d *DOM) wrapper(n *dom.Node) value.Value {
+	if n == nil {
+		return value.Smi(0)
+	}
+	r := d.ref(n)
+	if r.w != nil {
+		return value.FromObject(r.w)
+	}
+	return value.Smi(int32(r.id))
+}
+
+// fast does op on n if it is one of the common ones that only read.
+func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) {
+	switch op {
+	case "parentNode":
+		return d.wrapper(n.Parent), true
+	case "firstChild":
+		if len(n.Children) == 0 {
+			return value.Smi(0), true
+		}
+		return d.wrapper(n.Children[0]), true
+	case "lastChild":
+		if len(n.Children) == 0 {
+			return value.Smi(0), true
+		}
+		return d.wrapper(n.Children[len(n.Children)-1]), true
+	case "nextSibling":
+		return d.wrapper(n.Sibling(1)), true
+	case "prevSibling":
+		return d.wrapper(n.Sibling(-1)), true
+	case "owner":
+		return d.wrapper(d.owner(n.Document())), true
+	case "connected":
+		return value.FromBool(d.shown(n)), true
+	case "isConnected":
+		return value.FromBool(n.ShadowRootNode().Type == dom.TypeDocument), true
+	case "count":
+		return value.Smi(int32(len(n.Children))), true
+	case "data":
+		return value.FromString(n.Text), true
+	case "contains":
+		if len(a) == 1 && a[0].Kind() == value.KindSmi {
+			return value.FromBool(n.Contains(d.Node(int(a[0].Int())))), true
+		}
+	case "getAttr", "hasAttr":
+		if len(a) != 1 || a[0].Kind() != value.KindString {
+			return value.Value{}, false
+		}
+		k := attrKey(n, a[0].Str())
+		has := n.HasAttr(k)
+		if op == "hasAttr" {
+			return value.FromBool(has), true
+		}
+		if !has {
+			return value.Null(), true
+		}
+		return value.FromString(n.Get(k)), true
+	case "watched":
+		if len(a) == 1 && a[0].Kind() == value.KindSmi {
+			return value.FromBool(d.watcher(n, n, uint8(a[0].Int())) != nil), true
+		}
+	}
+	return value.Value{}, false
+}

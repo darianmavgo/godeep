@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-470 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+471 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -977,6 +977,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | atob and btoa | 2026-12-23 08:08 |  |  | Done in Go instead of a script loop; 32 cases give Chrome's answers. Not run on the Mac yet |
 | canvas pictures | 2026-12-22 21:57 |  | 2026-12-22 22:02 | drawImage draws images, canvases, bitmaps and video frames (it did nothing), and OffscreenCanvas and createImageBitmap work, so fonts.google.com's page fills in, on Windows and on the M1 Pro with c9bc82c5. Pictures of other origins can't be read back, and a page's canvases hold 512 MB at most. Video into a canvas has no test. Gradients and patterns are still one colour |
 | cheaper DOM changes | 2026-12-23 08:08 |  |  | A change asks only the mutation observers above it instead of all of them, in Chrome's order, and changes or measurements of elements outside the page no longer lay it out. YouTube's video page did 9.8 s of work instead of 11.5 with the first part, one run each on Windows. Nodes taken out of a watched tree are not watched until the task ends, as Chrome does; not run on the Mac yet |
+| custom elements and DOM calls | 2026-12-23 08:21 |  |  | Custom elements follow the HTML standard more closely and Polymer lists are created about 32% faster: template contents are inert until imported (this caused Polymer's couldn't decode Array as JSON warnings), elements in shadow trees get connectedCallback and disconnectedCallback, observedAttributes is read once in define, one DOM call to insert a node, and a cache for property lookups by shape and name. mjsunit 4,413 of 4,463. Not tested on Parallels or the Mac; adoptedCallback is never called |
 | drop-down selection | 2026-12-23 02:41 |  |  | A drop-down with no selected attribute reports its first enabled option in selectedIndex, selectedOptions, option.selected and FormData, as Chrome does; a script can still choose none. js and content tests pass on a clean export of main plus this change. Host only. |
 | element and attribute names | 2026-12-23 02:15 |  |  | createElement and setAttribute take every name Chromium takes, such as _ and a quoted attribute name; a BBC script failed on createElement('_'). Host tests only. |
 | element offsets and scroll sizes | 2026-12-23 07:23 |  |  | offsetParent, offsetLeft and Top, client and scroll sizes give Chrome's numbers, so YouTube's "more" is in its place; scroll bars take no room. Compared with Chrome on Windows; not run on the Mac yet |

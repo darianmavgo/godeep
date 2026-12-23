@@ -230,7 +230,8 @@
   define(g, "EventTarget", EventTarget);
 
   function invoke(target, ev, phase) {
-    if (target.nodeType === 1) attrHandler(target, ev._type);
+    // A handler is not for the capture phase.
+    if (phase !== 1 && target.nodeType === 1) attrHandler(target, ev._type);
     const map = target[L];
     const list = map && map.get(ev._type);
     ev._current = target;

@@ -52,6 +52,8 @@ type DOM struct {
 	// may get there, so that a look at a window property that does not exist
 	// costs little.
 	names map[string]struct{}
+
+	shadows bool // there are or were shadow roots
 }
 
 // learn adds the ids and names of the elements below n to d.names.
@@ -82,6 +84,7 @@ func (d *DOM) registerNamed() {
 		}
 		o, find := a[0].Obj(), a[1]
 		o.Exotic = true
+		o.Moved()
 		o.Data = &value.Named{Get: func(ctx context.Context, name string) (value.Value, bool, error) {
 			if _, ok := d.names[name]; !ok {
 				return value.Undefined(), false, nil
@@ -98,6 +101,7 @@ func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}}
 	d.learn(doc)
 	r.Register("__dom", d.call)
+	d.registerFast()
 	d.registerNamed()
 	d.registerWrappers()
 	return d
@@ -446,33 +450,62 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return out, nil
 	case "create":
-		el := dom.NewElement(d.doc, strings.ToLower(toStr(arg(0))))
+		el := dom.NewElement(d.owner(node(1)), strings.ToLower(toStr(arg(0))))
 		return d.ID(el), nil
 	case "createNS":
-		el := dom.NewElement(d.doc, toStr(arg(1)))
+		el := dom.NewElement(d.owner(node(2)), toStr(arg(1)))
 		el.NS = nsShort(toStr(arg(0)))
 		return d.ID(el), nil
 	case "createText":
-		return d.ID(&dom.Node{Type: dom.TypeText, Text: toStr(arg(0)), Owner: d.doc}), nil
+		return d.ID(&dom.Node{Type: dom.TypeText, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createComment":
-		return d.ID(&dom.Node{Type: dom.TypeComment, Text: toStr(arg(0)), Owner: d.doc}), nil
+		return d.ID(&dom.Node{Type: dom.TypeComment, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createFragment":
-		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.doc}), nil
+		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.owner(node(0))}), nil
 	case "attachShadow":
-		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.doc, ShadowHost: n}
+		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.owner(n.Document()), ShadowHost: n}
 		if n != nil {
 			n.ShadowRoot = frag
+			d.shadows = true
 			d.changedIn(n)
 		}
 		return d.ID(frag), nil
-	case "insert": // parent, child, ref
-		d.changedIn(node(1)) // it may move from elsewhere
-		if err := n.InsertBefore(node(1), node(2)); err != nil {
+	case "insert": // parent, child, ref, whether there are custom elements
+		// Returns what insertBefore needs to know: a sum of insertedFrom and
+		// insertedInto or, if elements have work to do now, a list of that
+		// and then what "arrivals" gives.
+		c, res := node(1), 0
+		if d.shown(c) {
+			d.changed()
+			res |= insertedFrom
+		}
+		var added []*dom.Node
+		if c != nil {
+			if added = []*dom.Node{c}; c.Type == dom.TypeFragment {
+				added = append([]*dom.Node(nil), c.Children...)
+			}
+		}
+		if err := n.InsertBefore(c, node(2)); err != nil {
 			return nil, asDOMError(err)
 		}
-		d.invalidateIdx()
-		d.changedIn(n)
-		return nil, nil
+		if d.shown(n) {
+			res |= insertedInto
+			d.changed()
+		}
+		if res != 0 {
+			d.invalidateIdx()
+		}
+		if res&insertedInto == 0 {
+			return res, nil
+		}
+		out := []any{res}
+		for _, a := range added {
+			out = d.arrivals(out, a, true, arg(3) == true)
+		}
+		if len(out) == 1 {
+			return res, nil
+		}
+		return out, nil
 	case "replace": // parent, new, old
 		d.changedIn(node(1))
 		if err := n.ReplaceChild(node(1), node(2)); err != nil {
@@ -490,6 +523,24 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	case "clone":
 		return d.ID(n.Clone(arg(1) == true)), nil
+	case "owner":
+		return d.ID(d.owner(n.Document())), nil
+	case "connected": // to the page
+		return d.shown(n), nil
+	case "isConnected": // to any document
+		return n.ShadowRootNode().Type == dom.TypeDocument, nil
+	case "named": // [id, ...] of the elements of the page with a tag, also in shadow trees
+		tag := toStr(arg(0))
+		if !d.shadows && d.useIdx(d.doc) {
+			return d.idList(d.byTag[tag]), nil
+		}
+		var out []*dom.Node
+		d.walkShadow(d.doc, func(e *dom.Node) {
+			if e.Tag == tag {
+				out = append(out, e)
+			}
+		})
+		return d.idList(out), nil
 	case "content": // a template's content fragment
 		if n.Content == nil {
 			return 0, nil
@@ -527,8 +578,6 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.learn(doc)
 		return d.ID(doc), nil
-	case "connected":
-		return n != nil && d.doc.Contains(n), nil
 	case "watch": // id, kinds of changes to n itself and to what is in it
 		r := d.ref(n)
 		r.own, r.below = uint8(toInt(arg(1))), uint8(toInt(arg(2)))
@@ -691,27 +740,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		// [id, tag, ns, ...] of the elements from n down that need work when
 		// they enter the document (scripts, resources and, if arg 1 is set,
 		// custom elements) or leave it (custom elements).
-		custom := op == "customs" || arg(1) == true
-		var out []any
-		visit := func(e *dom.Node) bool {
-			switch e.Tag {
-			case "script", "link", "img", "iframe", "style":
-				if op == "customs" {
-					return true
-				}
-			default:
-				if !custom || !strings.Contains(e.Tag, "-") {
-					return true
-				}
-			}
-			out = append(out, d.ID(e), e.Tag, e.NS)
-			return true
-		}
-		if n.Type == dom.TypeElement {
-			visit(n)
-		}
-		walkElements(n, visit)
-		return out, nil
+		return d.arrivals(nil, n, op == "arrivals", op == "customs" || arg(1) == true), nil
 	case "rects": // [x, y, w, h, ...] of a list of ids; x is NaN without a box
 		ids, _ := arg(0).([]any)
 		out := make([]any, 0, 4*len(ids))
@@ -759,7 +788,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		d.host.ScrollTo(toFloat(arg(0)), toFloat(arg(1)))
 		return nil, nil
 	case "adopt":
-		n.Adopt(d.doc)
+		n.Adopt(d.owner(node(1)))
 		return nil, nil
 	}
 	return nil, fmt.Errorf("__dom: unknown op %q", op)

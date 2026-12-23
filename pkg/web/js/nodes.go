@@ -83,15 +83,21 @@ func (t *nodeTable) sweep() {
 	}
 }
 
-// ref returns n's entry, making one if needed, and keeps n for a while.
-func (d *DOM) ref(n *dom.Node) *nodeRef {
-	first, _ := n.Script.(*nodeRef)
-	r := first
+// known returns n's entry, or nil if it has none.
+func (d *DOM) known(n *dom.Node) *nodeRef {
+	r, _ := n.Script.(*nodeRef)
 	for r != nil && r.d != d {
 		r = r.other
 	}
+	return r
+}
+
+// ref returns n's entry, making one if needed, and keeps n for a while.
+func (d *DOM) ref(n *dom.Node) *nodeRef {
+	r := d.known(n)
 	t := &d.nodes
 	if r == nil {
+		first, _ := n.Script.(*nodeRef)
 		r = &nodeRef{d: d, id: t.add(n), other: first}
 		n.Script = r
 	}
