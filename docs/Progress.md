@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-488 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+489 capabilities of 133 drivers and subsystems: 187 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -150,7 +150,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  | 2026-12-21 09:34 | Made EL2 VHE host mode (HCR_EL2.E2H=1, TGE=1) the default on board/applem1 (with godeep.el1 opt-out fallback); 3x board/applem1 tests, nofakes, and go vet pass; running zero-bootargs hwloop remote TestSMP,TestAIC,TestMemBW,TestGoBuild on M1 Pro |
-| Go heap over 4 GB | 2026-12-22 20:56 |  |  | On by default: the heap gets all RAM the boot loader reports as usable and nothing has reserved, computed from the device tree at each boot, in up to 9 ranges that the runtime's sbrk moves through. On this Mac's recorded tree that is 13.7 GB of the 16: firmware and display keep 0.6 GB, GoBoot's own region 0.8 GB, the DMA and code regions 0.75 GB. godeep.heap4g keeps the old 4 GB. Host tests: 20000 random memory layouts, and the allocator source over plain memory. Not tested on the Mac: needs a try_once boot. |
+| Go heap over 4 GB | 2026-12-22 20:56 |  | 2026-12-23 12:50 | On by default: the heap gets all RAM the boot loader reports as usable and nothing has reserved, computed from the device tree at each boot, in up to 9 ranges that the runtime's sbrk moves through. da9175f7 on the Mac: 13.7 GB in 5 ranges, booted on the first try; engine checks and BBC News pass. Firmware, display and boot areas keep 0.6 GB, GoBoot's own region 0.8 GB, the DMA and code regions 0.75 GB. godeep.heap4g keeps the old 4 GB. Use of the ranges past the first 4 GB is not seen yet: build image is running. |
 | whole machine stalls and resumes | 2026-12-23 06:24 |  |  | Seen once, on b9758fe4: from 02:38:10 to 05:26:57 on 2026-12-23 the Mac didn't answer, then it ran on without a restart. The cores did not stop: a garbage collection waited at mark termination (forEachP), and what allocates presumably waited behind it, while the watchdog was still petted. The hang monitor now names the Ps such a round waits for, or says that all have run it (host tests; in the native build 03892f84 since 11:48, with no hang there so far). Nobody touched the Mac at either time. Needs: the next report, to find the cause. |
 
 ## `board/applem1/smp`
@@ -481,6 +481,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | armed by the first instructions | 2026-12-16 16:30 | n/a |  | An unattended test boot that hangs before the watchdog's driver now resets after 60 s instead of needing the power button; other boots turn it off. Never seen to bite. |
+| restart after a fatal runtime error | 2026-12-23 12:53 |  |  | After a fatal error on one core, the other cores could go on petting the watchdog, so the Mac stayed frozen for good; the error text goes to the boot framebuffer, which the desktop has replaced, so it looked like a plain freeze. Now the board stops the petting and the Mac should restart within 30 s. crash fatal causes such an error on purpose. Builds; not tested on the Mac: needs crash fatal there. The text is still not visible under the desktop, nor saved. |
 | watchdog, reboot | 2026-11-25 20:04 | n/a | 2026-11-26 |  |
 
 ## `drivers/arm/pl011`
