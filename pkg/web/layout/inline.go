@@ -103,9 +103,9 @@ func (e *engine) isInline(n *dom.Node) bool {
 	if st.Display != "inline" || st.Float == "left" || st.Float == "right" || outOfFlow(st) {
 		return false
 	}
-	p := n.Parent
+	p := parent(n)
 	for p != nil && p.Type == dom.TypeElement && e.style(p).Display == "contents" {
-		p = p.Parent
+		p = parent(p)
 	}
 	if p == nil {
 		return false
@@ -134,14 +134,14 @@ func (e *engine) findStanding(n *dom.Node) upright {
 	if n == nil {
 		return u
 	}
-	if n.Parent == nil || !e.isInline(n) {
+	if parent(n) == nil || !e.isInline(n) {
 		if d := e.decorated(n, st, false, 0); d != nil {
 			u.look = looks(d, 0, unseen(st))
 		}
 		return u
 	}
-	p := e.standing(n.Parent)
-	u = e.align(u, st, e.style(n.Parent))
+	p := e.standing(parent(n))
+	u = e.align(u, st, e.style(parent(n)))
 	u.rise += p.rise
 	if u.edge == "" {
 		u.edge = p.edge
@@ -155,8 +155,8 @@ func (e *engine) findStanding(n *dom.Node) upright {
 // standingBox is how a box or picture of n stands on its line: up and down
 // are from its baseline to the edges of its margin.
 func (e *engine) standingBox(n *dom.Node, st *css.Style, up, down float64) upright {
-	p := e.standing(n.Parent)
-	u := e.align(upright{up: up, down: down}, st, e.style(n.Parent))
+	p := e.standing(parent(n))
+	u := e.align(upright{up: up, down: down}, st, e.style(parent(n)))
 	u.rise += p.rise
 	if f := p.look.gone(); f > 0 || unseen(st) {
 		u.look = looks(nil, f, unseen(st))
@@ -230,14 +230,14 @@ func (e *engine) inlines(lines []Line) {
 			r := &ln.Runs[ri]
 			n := r.Node
 			if n != nil && (r.Box != nil || r.ImgW > 0 || r.ImgH > 0) {
-				n = n.Parent
+				n = parent(n)
 			}
 			if n == nil {
 				continue
 			}
 			if n != last {
 				last, chain, up = n, chain[:0], up[:0]
-				for ; n != nil && n.Type == dom.TypeElement; n = n.Parent {
+				for ; n != nil && n.Type == dom.TypeElement; n = parent(n) {
 					st := e.style(n)
 					if st.Display == "contents" {
 						continue
@@ -263,7 +263,7 @@ func (e *engine) inlines(lines []Line) {
 						}
 						face := e.styleFace(st)
 						pad := resolveSides(st.Padding, st.FontSize, 0)
-						in := Inline{Node: n, Style: st, X: r.X, BorderW: st.BorderWidth, Faint: e.standing(n.Parent).look.gone()}
+						in := Inline{Node: n, Style: st, X: r.X, BorderW: st.BorderWidth, Faint: e.standing(parent(n)).look.gone()}
 						in.Y = ln.Baseline - rise - face.Ascent - pad[0] - in.BorderW[0]
 						in.H = face.Ascent + face.Descent + pad[0] + pad[2] + in.BorderW[0] + in.BorderW[2]
 						if ok {
@@ -374,4 +374,13 @@ func (e *engine) trimLines(b *Box, st *css.Style, y float64) float64 {
 		shiftBox(c, 0, y-top)
 	}
 	return max(0, end-top)
+}
+
+// parent is what n is in: for what is at the top of a shadow tree, the host.
+func parent(n *dom.Node) *dom.Node {
+	p := n.Parent
+	if p != nil && p.ShadowHost != nil {
+		return p.ShadowHost
+	}
+	return p
 }
