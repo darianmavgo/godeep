@@ -105,6 +105,9 @@ type Namespace struct {
 	// Ready, if set, runs the module before the first use of a deferred
 	// namespace.
 	Ready func() error
+	// Deferred is set on the namespace of import defer. "then" is not an
+	// export of that namespace, even after the module has run.
+	Deferred bool
 }
 
 // Named is the Data of an Exotic object some of whose properties are found by

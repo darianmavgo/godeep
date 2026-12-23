@@ -425,6 +425,7 @@ func (m *module) namespace(deferred bool) *value.Object {
 	tag := "Module"
 	if deferred {
 		tag = "Deferred Module"
+		n.Deferred = true
 		n.Ready = func() error { return m.runDeferred(n) }
 	}
 	o.Data, o.Exotic, o.NoExt = n, true, false
@@ -549,10 +550,19 @@ func (e *evaluation) inner(ctx Ctx, m *module) error {
 
 // asyncParts lists the modules under m, itself included, with a top-level await.
 func (m *module) asyncParts(l []*module, seen map[*module]bool) []*module {
-	if seen[m] || m.status == modEvaluating || m.status == modEvaluated {
+	if seen[m] || m.status == modEvaluating {
 		return l
 	}
 	seen[m] = true
+	if m.status == modEvaluated || m.status == modEvaluatingAsync {
+		// A cycle member can be evaluated while its root is still awaiting.
+		if root := m.cycleRoot; root != nil && root != m && root.status != modEvaluated {
+			return root.asyncParts(l, seen)
+		}
+		if m.status == modEvaluated {
+			return l
+		}
+	}
 	if m.async {
 		if !slices.Contains(l, m) {
 			l = append(l, m)

@@ -479,20 +479,18 @@ func forInPrepare(ctx Ctx, h Host, v V) (*value.Object, error) {
 							enum = d != nil && d.Enumerable
 						}
 					}
-					if !first || !enum {
-						if seen == nil {
-							seen = map[string]bool{}
-							for _, s := range it.keys {
-								seen[s] = true
-							}
+					if seen == nil {
+						seen = map[string]bool{}
+						for _, s := range it.keys {
+							seen[s] = true
 						}
-						seen[k] = true
 					}
+					if seen[k] {
+						continue
+					}
+					seen[k] = true
 					if enum {
 						it.keys = append(it.keys, k)
-						if seen != nil {
-							seen[k] = true
-						}
 					}
 				}
 			}
