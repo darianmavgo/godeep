@@ -27,9 +27,14 @@ func outOfFlow(st *css.Style) bool { return st.Position == "absolute" || st.Posi
 
 func transformed(st *css.Style) bool { return st.Transform != "" && st.Transform != "none" }
 
+// holdsFixed reports whether fixed descendants are placed in the box too.
+func holdsFixed(st *css.Style) bool {
+	return transformed(st) || st.Filters != nil || st.Backdrop != nil
+}
+
 // holdsAbsolute reports whether absolute descendants are placed in the box.
 func holdsAbsolute(st *css.Style) bool {
-	return st.Position != "" && st.Position != "static" || transformed(st)
+	return st.Position != "" && st.Position != "static" || holdsFixed(st)
 }
 
 // hold makes the empty box of n, at the place the flow would give it.
@@ -86,7 +91,7 @@ func (e *engine) placeAll(b *Box, mark int) {
 	wait := append([]*absChild(nil), e.pending[mark:]...)
 	e.pending = e.pending[:mark]
 	for _, c := range wait {
-		if !holdsAbsolute(st) || c.box.Style.Position == "fixed" && !transformed(st) {
+		if !holdsAbsolute(st) || c.box.Style.Position == "fixed" && !holdsFixed(st) {
 			e.pending = append(e.pending, c)
 			continue
 		}
@@ -187,7 +192,8 @@ func (e *engine) place(c *absChild, x, y, w, h float64) {
 			cp.Width = px(w-left-right-m[1]-m[3], chrome)
 		} else if v, ok := inset(st.Height, h); ok && st.AspectRatio > 0 {
 			cp.Width = css.Length{Unit: css.UnitPx, Value: v * st.AspectRatio}
-		} else if fit := e.intrinsicBorderBoxWidth(n, w); fit > 0 {
+		} else {
+			fit := e.intrinsicBorderBoxWidth(n, w)
 			room := w - left - right - m[1] - m[3]
 			if !hasL && !hasR && c.fx == 0 {
 				room -= c.sx
@@ -245,7 +251,7 @@ func (e *engine) place(c *absChild, x, y, w, h float64) {
 	dy := along(b.H, h, top, bottom, hasT, hasB, 0, 2, c.sy, c.roomH, c.fy, true)
 	b.Margin = m
 	if transformed(st) {
-		tx, ty := evalTransformTranslate(st.Transform, font, b.W, b.H)
+		tx, ty := b.turn(st)
 		dx, dy = dx+tx, dy+ty
 	}
 	shiftBox(b, x+dx-b.X, y+dy-b.Y)
@@ -284,7 +290,7 @@ func (e *engine) placeHeld(held []heldAt, lines []Line, x, y, w float64, align s
 		}
 		// The first and last lines of the element make the box.
 		st := e.style(c.inside)
-		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+		face := e.styleFace(st)
 		x0, y0, x1, y1 := c.box.X, c.box.Y, c.box.X, c.box.Y
 		found := false
 		for _, ln := range lines {

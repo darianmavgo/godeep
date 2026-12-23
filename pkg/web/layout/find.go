@@ -40,63 +40,7 @@ func FindBox(b *Box, target *dom.Node) *Box {
 // generated (FindBox), or for an inline element the union of its line
 // fragments (text, images and atomic boxes of its descendants).
 func NodeRect(root *Box, target *dom.Node) (x, y, w, h float64, ok bool) {
-	if b := FindBox(root, target); b != nil {
-		return b.X, b.Y, b.W, b.H, true
-	}
-	var minX, minY, maxX, maxY float64
-	found, own := false, false
-	add := func(x0, y0, x1, y1 float64) {
-		if !found {
-			minX, minY, maxX, maxY = x0, y0, x1, y1
-			found = true
-			return
-		}
-		minX, minY = min(minX, x0), min(minY, y0)
-		maxX, maxY = max(maxX, x1), max(maxY, y1)
-	}
-	var walk func(b *Box)
-	walk = func(b *Box) {
-		if b == nil {
-			return
-		}
-		for _, ln := range b.Lines {
-			for i := range ln.Inlines {
-				if in := &ln.Inlines[i]; in.Node == target {
-					found, own = found && own, true // its parts, not what is in them
-					add(in.X, in.Y, in.X+in.W, in.Y+in.H)
-				}
-			}
-			for _, r := range ln.Runs {
-				if !inside(r.Node, target) {
-					if r.Box != nil {
-						walk(r.Box)
-					}
-					continue
-				}
-				if !own {
-					add(r.rect(&ln))
-				}
-			}
-		}
-		for _, c := range b.Children {
-			walk(c)
-		}
-	}
-	walk(root)
-	if !found {
-		return 0, 0, 0, 0, false
-	}
-	return minX, minY, maxX - minX, maxY - minY, true
-}
-
-// inside reports whether n is target or one of its descendants.
-func inside(n, target *dom.Node) bool {
-	for cur := n; cur != nil; cur = cur.Parent {
-		if cur == target {
-			return true
-		}
-	}
-	return false
+	return NewIndex(root).NodeRect(target)
 }
 
 // Index answers NodeRect for one layout without searching the whole tree for
@@ -106,7 +50,11 @@ type Index struct {
 	runs  map[*dom.Node]fragment
 	parts map[*dom.Node]fragment // of inline elements
 
+	pieces map[*dom.Node][][4]float64 // the parts of inline elements, one for each line
+	holder map[*dom.Node]*Box         // what holds the boxes that are in an inline element
+
 	movers map[*dom.Node]*mover // what moves the boxes that don't stay put
+	turned map[*dom.Node]*turning
 }
 
 // fragment is the union of the line runs one node made.
@@ -122,11 +70,16 @@ func (f *fragment) add(x0, y0, x1, y1 float64) {
 
 // NewIndex indexes the boxes and line runs below root.
 func NewIndex(root *Box) *Index {
-	ix := &Index{boxes: map[*dom.Node]*Box{}, runs: map[*dom.Node]fragment{}, parts: map[*dom.Node]fragment{}, movers: map[*dom.Node]*mover{}}
+	ix := &Index{boxes: map[*dom.Node]*Box{}, runs: map[*dom.Node]fragment{}, parts: map[*dom.Node]fragment{}, pieces: map[*dom.Node][][4]float64{}, holder: map[*dom.Node]*Box{}, movers: map[*dom.Node]*mover{}, turned: map[*dom.Node]*turning{}}
 	var walk func(*Box, *mover, float64)
+	var turn *turning
 	walk = func(b *Box, in *mover, bottom float64) {
 		if b == nil {
 			return
+		}
+		if b.Turn != nil {
+			turn = &turning{b, turn}
+			defer func() { turn = turn.in }()
 		}
 		if b.Pinned || b.sticks() {
 			in = &mover{b, in, bottom}
@@ -135,6 +88,9 @@ func NewIndex(root *Box) *Index {
 		if b.Node != nil {
 			if _, dup := ix.boxes[b.Node]; !dup {
 				ix.boxes[b.Node] = b
+				if turn != nil {
+					ix.turned[b.Node] = turn
+				}
 				if in != nil {
 					ix.movers[b.Node] = in
 				}
@@ -148,6 +104,7 @@ func NewIndex(root *Box) *Index {
 					f.add(old.x0, old.y0, old.x1, old.y1)
 				}
 				ix.parts[in.Node] = f
+				ix.pieces[in.Node] = append(ix.pieces[in.Node], [4]float64{in.X, in.Y, in.W, in.H})
 			}
 			for _, r := range ln.Runs {
 				if r.Node != nil {
@@ -163,6 +120,9 @@ func NewIndex(root *Box) *Index {
 			}
 		}
 		for _, c := range b.Children {
+			if c != nil && c.Node != nil && !c.Anon && c.Node.Parent != b.Node && c.Style != nil && !outOfFlow(c.Style) && !floats(c.Style) {
+				ix.holder[c.Node] = b
+			}
 			walk(c, in, bottom)
 		}
 	}
@@ -181,7 +141,16 @@ func (ix *Index) NodeRect(target *dom.Node) (x, y, w, h float64, ok bool) {
 	if b := ix.boxes[target]; b != nil {
 		return b.X, b.Y, b.W, b.H, true
 	}
-	if f, ok := ix.parts[target]; ok {
+	if all := ix.blocksIn(target, ix.pieces[target]); len(all) > 0 {
+		// Those with nothing in them only count if all are like that.
+		var f fragment
+		for _, r := range all {
+			if g := (fragment{x0: r[0], y0: r[1], x1: r[0] + r[2], y1: r[1] + r[3]}); f.x0 == f.x1 || f.y0 == f.y1 {
+				f = g
+			} else if r[2] > 0 && r[3] > 0 {
+				f.add(g.x0, g.y0, g.x1, g.y1)
+			}
+		}
 		return f.x0, f.y0, f.x1 - f.x0, f.y1 - f.y0, true
 	}
 	// Something in a line of its own: the fragments of its descendants.
@@ -208,4 +177,44 @@ func (ix *Index) NodeRect(target *dom.Node) (x, y, w, h float64, ok bool) {
 		return 0, 0, 0, 0, false
 	}
 	return sum.x0, sum.y0, sum.x1 - sum.x0, sum.y1 - sum.y0, true
+}
+
+// blocksIn adds to the parts of the inline element n the blocks in it. Each
+// is in a box as wide as what holds n, and that box is a part of n too.
+func (ix *Index) blocksIn(n *dom.Node, parts [][4]float64) [][4]float64 {
+	if len(ix.holder) == 0 {
+		return parts
+	}
+	out := parts[:len(parts):len(parts)]
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		for _, c := range n.Children {
+			b := ix.boxes[c]
+			if b == nil {
+				if c.Type == dom.TypeElement {
+					walk(c)
+				}
+				continue
+			}
+			if in := ix.holder[c]; in != nil {
+				out = append(out, [4]float64{in.X + in.BorderW[3] + in.Pad[3], b.Y, in.ContentW, b.H})
+			}
+		}
+	}
+	walk(n)
+	return out
+}
+
+// Pieces are the boxes n is in, one for each line of an inline element, as x,
+// y, width and height.
+func (ix *Index) Pieces(n *dom.Node) [][4]float64 {
+	if ix.boxes[n] == nil {
+		if all := ix.blocksIn(n, ix.pieces[n]); len(all) > 0 {
+			return all
+		}
+	}
+	if x, y, w, h, ok := ix.NodeRect(n); ok {
+		return [][4]float64{{x, y, w, h}}
+	}
+	return nil
 }

@@ -42,8 +42,7 @@ func (r Radii) Union(o Radii) Radii {
 }
 
 // Fit scales radii down together until those of each side of a w by h box
-// fit in it (CSS Backgrounds 5.5). One corner may take half of the shorter
-// side at most.
+// fit in it (CSS Backgrounds 5.5).
 func (r Radii) Fit(w, h float64) Radii {
 	f := 1.0
 	for i := range r {
@@ -54,25 +53,24 @@ func (r Radii) Fit(w, h float64) Radii {
 			f = min(f, max(side, 0)/sum)
 		}
 	}
-	most := max(0, min(w, h)/2)
-	for i := range r {
-		r[i] = min(r[i]*f, most)
-	}
-	return r
+	return r.Scale(f)
 }
 
-// at is the radius of the corner nearest to a point.
-func (r Radii) at(px, py, x0, y0, x1, y1 float64) float64 {
-	right, low := px > (x0+x1)*0.5, py > (y0+y1)*0.5
+// distance is how far a point is outside the box with round corners, less
+// than zero inside.
+func (r Radii) distance(px, py, x0, y0, x1, y1 float64) float64 {
 	switch {
-	case right && low:
-		return r[2]
-	case right:
-		return r[1]
-	case low:
-		return r[3]
+	case px < x0+r[0] && py < y0+r[0]:
+		return hypot(px-x0-r[0], py-y0-r[0]) - r[0]
+	case px > x1-r[1] && py < y0+r[1]:
+		return hypot(px-x1+r[1], py-y0-r[1]) - r[1]
+	case px > x1-r[2] && py > y1-r[2]:
+		return hypot(px-x1+r[2], py-y1+r[2]) - r[2]
+	case px < x0+r[3] && py > y1-r[3]:
+		return hypot(px-x0-r[3], py-y1+r[3]) - r[3]
 	}
-	return r[0]
+	dx, dy := max(x0-px, px-x1), max(y0-py, py-y1)
+	return hypot(max(dx, 0), max(dy, 0)) + min(max(dx, dy), 0)
 }
 
 // inner are the radii inside borders of these widths: top, right, bottom,

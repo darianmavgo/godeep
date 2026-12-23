@@ -46,6 +46,9 @@ func (ix *Index) ScrollSize(n *dom.Node) (w, h float64, ok bool) {
 				right = max(right, ln.Runs[0].X+ln.Full+padR)
 			}
 			for _, r := range ln.Runs {
+				if r.hangs {
+					continue
+				}
 				right = max(right, r.X+r.W+padR)
 				if r.Box != nil {
 					take(r.Box)

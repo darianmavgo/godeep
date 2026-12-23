@@ -34,7 +34,7 @@ func parseWide(v string) wideKeyword {
 var initials = map[propID]string{
 	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
 	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "left",
-	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal",
+	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propTextShadow: "none",
 	propVisibility: "visible", propPointerEvents: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
@@ -57,6 +57,8 @@ var wideShorthands = func() map[string][]string {
 		"font":       {"font-size", "font-weight", "font-style", "font-family", "line-height"},
 		"background": {"background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y"},
 	}
+	m["overflow"] = []string{"overflow-x", "overflow-y"}
+	m["outline"] = []string{"outline-width", "outline-style", "outline-color"}
 	border := []string{}
 	for _, side := range []string{"top", "right", "bottom", "left"} {
 		both := []string{"border-" + side + "-width", "border-" + side + "-color"}
@@ -127,16 +129,30 @@ func inheritProp(st, from *Style, id propID) {
 		st.FlexBasis = from.FlexBasis
 	case propTransform:
 		st.Transform = from.Transform
+	case propTransformOrigin:
+		st.TransformOrigin = from.TransformOrigin
 	case propGap:
 		st.Gap, st.RowGap, st.ColGap = from.Gap, from.RowGap, from.ColGap
 	case propRowGap:
 		st.RowGap = from.RowGap
 	case propColumnGap:
 		st.ColGap = from.ColGap
-	case propOverflow:
-		st.Overflow = from.Overflow
-	case propScrollY:
-		st.ScrollY = from.ScrollY
+	case propOverflowX:
+		st.OverflowX = from.OverflowX
+	case propOverflowY:
+		st.OverflowY = from.OverflowY
+	case propFilter:
+		st.Filters = from.Filters
+	case propBackdropFilter:
+		st.Backdrop = from.Backdrop
+	case propOutlineWidth:
+		st.Outline.Width = from.Outline.Width
+	case propOutlineStyle:
+		st.Outline.Style = from.Outline.Style
+	case propOutlineColor:
+		st.Outline.Color = from.Outline.Color
+	case propOutlineOffset:
+		st.Outline.Offset = from.Outline.Offset
 	case propAspectRatio:
 		st.AspectRatio = from.AspectRatio
 	case propAppearance:

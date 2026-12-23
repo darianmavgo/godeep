@@ -23,7 +23,20 @@ const (
 	UnitCh
 	UnitCalc   // lazy calc(), clamp(), min(), max() expression resolved with containing block & viewport
 	UnitNumber // unitless multiplier, used for line-height
+
+	UnitMinContent // as narrow as the content goes
+	UnitMaxContent // as wide as the content would like to be
+	UnitFitContent // that, or the room there is
+	UnitStretch    // the room there is
 )
+
+// ByContent reports whether l is a word for a size that only layout knows.
+func (l Length) ByContent() bool { return l.Unit >= UnitMinContent }
+
+// OfRoom reports whether l is a part of the box around the element.
+func (l Length) OfRoom() bool {
+	return l.Unit == UnitPercent || l.Unit == UnitCalc && strings.Contains(l.Expr, "%")
+}
 
 // Length is an unresolved CSS length.
 type Length struct {
@@ -133,6 +146,14 @@ func parseLen(s string) (Length, bool) {
 		return Length{}, false
 	case "0":
 		return Length{Unit: UnitPx}, true
+	case "min-content", "-webkit-min-content", "-moz-min-content":
+		return Length{Unit: UnitMinContent}, true
+	case "max-content", "-webkit-max-content", "-moz-max-content", "content":
+		return Length{Unit: UnitMaxContent}, true
+	case "fit-content", "-webkit-fit-content", "-moz-fit-content":
+		return Length{Unit: UnitFitContent}, true
+	case "stretch", "-webkit-fill-available", "-moz-available":
+		return Length{Unit: UnitStretch}, true
 	}
 	if strings.HasPrefix(s, "calc(") || strings.HasPrefix(s, "clamp(") || strings.HasPrefix(s, "min(") || strings.HasPrefix(s, "max(") {
 		if _, ok := evalMathFuncVP(s, RootFontSize, 100, DefaultViewportW, DefaultViewportH); ok {

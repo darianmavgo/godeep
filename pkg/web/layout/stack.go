@@ -54,7 +54,9 @@ func (at places) of(b *Box) *Place {
 func stackIn(b, context *Box, at places, bottom float64) {
 	b.Layers = nil
 	at.flow = at.of(b)
-	if b.Clips() || b.Pinned || b.sticks() {
+	if b.Turn != nil { // what is in it is painted apart from the rest
+		at.flow = &Place{Box: b, Bottom: bottom}
+	} else if b.Clips() || b.Pinned || b.sticks() {
 		at.flow = &Place{b, at.flow, bottom}
 	}
 	b.Inside = at.flow
@@ -63,7 +65,7 @@ func stackIn(b, context *Box, at places, bottom float64) {
 		if holdsAbsolute(st) {
 			at.abs = at.flow
 		}
-		if transformed(st) {
+		if holdsFixed(st) {
 			at.fixed = at.flow
 		}
 		switch st.Display {
@@ -114,13 +116,16 @@ func (b *Box) stacking(item bool) (layer, context bool, z int) {
 	if st.HasZIndex && (placed || item) {
 		return true, true, st.ZIndex
 	}
-	context = st.Opacity < 1 || transformed(st) || st.Isolated || st.Position == "fixed" || st.Position == "sticky"
+	context = st.Opacity < 1 || holdsFixed(st) || st.Isolated || st.Position == "fixed" || st.Position == "sticky"
 	return placed || context, context, 0
 }
 
 // at is how far below its place in the layout what is in pl is shown. ok is
 // false if a box that clips it hides the point x, pageY of the page.
 func (pl *Place) at(x, pageY float64, v View) (off float64, ok bool) {
+	if pl == v.base {
+		return v.baseOff, !v.baseOut
+	}
 	if pl == nil {
 		return 0, true
 	}

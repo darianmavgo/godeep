@@ -16,7 +16,7 @@ func TestWideKeywords(t *testing.T) {
 		{`button { font-family: inherit }`, func(s *Style) any { return s.FontFamily }, "georgia"},
 		{`button { font-family: unset }`, func(s *Style) any { return s.FontFamily }, "georgia"},
 		{`button { font-family: revert }`, func(s *Style) any { return s.FontFamily }, "arial"},
-		{`button { font-family: initial }`, func(s *Style) any { return s.FontFamily }, "sans-serif"},
+		{`button { font-family: initial }`, func(s *Style) any { return s.FontFamily }, "serif"},
 		{`button { font: inherit }`, func(s *Style) any { return [3]any{s.FontSize, s.FontWeight, s.FontStyle} }, [3]any{20.0, 700, "italic"}},
 		{`button { font: inherit; font-size: 12px }`, func(s *Style) any { return s.FontSize }, 12.0},
 		{`button { font-size: 12px; all: unset }`, func(s *Style) any { return [3]any{s.FontSize, s.Display, s.BorderWidth[0]} }, [3]any{20.0, "inline", 0.0}},

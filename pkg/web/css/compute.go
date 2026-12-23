@@ -61,6 +61,10 @@ type Style struct {
 	BGImg           image.Image // decoded CSS background-image (also used for ::before/::after)
 	MaskImg         image.Image // decoded CSS mask-image (alpha mask applied to background)
 	BoxShadows      []BoxShadow
+	TextShadows     []BoxShadow
+	Filters         []Filter
+	Backdrop        []Filter // backdrop-filter
+	Outline         Outline
 	Opacity         float64
 
 	FontSize      float64
@@ -72,6 +76,8 @@ type Style struct {
 	WhiteSpace    string // normal, nowrap, pre, pre-wrap, pre-line
 	OverflowWrap  string // normal, break-word
 	WordBreak     string // normal, break-all, keep-all
+	LetterSpacing float64
+	TextTransform string // uppercase, lowercase, capitalize, or none of them
 	LineHeight    Length
 
 	BoxSizing string // content-box or border-box
@@ -80,7 +86,7 @@ type Style struct {
 	Clear     string // none, left, right, both
 	ZIndex    int
 	HasZIndex bool
-	Isolated  bool // isolation: isolate
+	Isolated  bool // isolation: isolate, or anything else that only makes a stacking context
 	Top       Length
 	Right     Length
 	Bottom    Length
@@ -93,6 +99,7 @@ type Style struct {
 	ObjectFit            string    // fill, cover, contain
 	Appearance           string    // none: a form field is drawn by the page
 	Overflow             string    // visible, hidden (also for auto and scroll)
+	OverflowX, OverflowY string    // as they are written, or empty
 	FlowRoot             bool      // display is flow-root; Display says block
 	ScrollY              bool      // overflow-y is auto or scroll
 	TextOverflow         string    // clip, ellipsis
@@ -119,7 +126,8 @@ type Style struct {
 	Order             int
 	Visibility        string // visible, hidden, collapse
 	PointerEvents     string // auto, none
-	Transform         string // raw transform value (translate/translateX/translateY/scale)
+	Transform         string // the functions of translate, rotate, scale and transform, as they are written
+	TransformOrigin   string
 	Gap               float64
 	RowGap            float64
 	ColGap            float64
@@ -170,7 +178,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.TextOverflow == b.TextOverflow && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.TextTransform == b.TextTransform && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
@@ -182,7 +190,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
 		a.GridRow == b.GridRow && a.GridRowStart == b.GridRowStart && a.GridRowEnd == b.GridRowEnd &&
 		a.AspectRatio == b.AspectRatio && a.Appearance == b.Appearance &&
-		a.Transform == b.Transform && a.Visibility == b.Visibility &&
+		a.Transform == b.Transform && a.TransformOrigin == b.TransformOrigin && a.Visibility == b.Visibility &&
 		a.Content == b.Content && a.HasContent == b.HasContent &&
 		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After)
 }
@@ -197,7 +205,7 @@ func Initial() *Style {
 		FontSize:       16,
 		FontWeight:     400,
 		FontStyle:      "normal",
-		FontFamily:     "sans-serif",
+		FontFamily:     "serif", // Chrome's standard font
 		TextAlign:      "left",
 		VerticalAlign:  "baseline",
 		WhiteSpace:     "normal",
@@ -277,6 +285,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		WhiteSpace:     parent.WhiteSpace,
 		OverflowWrap:   parent.OverflowWrap,
 		WordBreak:      parent.WordBreak,
+		LetterSpacing:  parent.LetterSpacing,
+		TextTransform:  parent.TextTransform,
+		TextShadows:    parent.TextShadows,
 		LineHeight:     parent.LineHeight,
 		BoxSizing:      "content-box",
 		Position:       "static",
@@ -431,6 +442,13 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				}
 			}
 		}
+		if n.Tag == "svg" { // a number is the size it is drawn at, which layout asks for
+			for _, a := range [2]string{"width", "height"} {
+				if v := strings.TrimSpace(n.Get(a)); strings.HasSuffix(v, "%") {
+					consider(&Decl{Prop: a, Value: v}, OriginAuthor, [3]int{0, 0, 0}, -2)
+				}
+			}
+		}
 		if svgElement(n) {
 			for _, a := range svgAttrs {
 				if v := strings.TrimSpace(n.Get(a)); v != "" {
@@ -451,6 +469,20 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 
 	// inherit, initial, unset and revert.
 	var inherits []propID
+	// widen gives id the value that a keyword stands for, and reports whether
+	// it has a declaration still.
+	widen := func(id propID, wide wideKeyword) bool {
+		initial, inherited := initialDecls[id]
+		switch {
+		case wide == wideInitial && inherited:
+			wins[id].val, wins[id].parsed = initials[id], initial
+			return true
+		case wide == wideInherit && !inherited:
+			inherits = append(inherits, id)
+		}
+		mask[id>>6] &^= uint64(1) << (id & 63) // it has that value already
+		return false
+	}
 	for word := range mask {
 		for left := mask[word]; left != 0; left &= left - 1 {
 			id := propID(word<<6 + bits.TrailingZeros64(left))
@@ -468,17 +500,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 					continue
 				}
 			}
-			initial, inherited := initialDecls[id]
-			switch wide := wins[id].parsed.wide; {
-			case wide == notWide:
-				continue
-			case wide == wideInitial && inherited:
-				wins[id].val, wins[id].parsed = initials[id], initial
-				continue
-			case wide == wideInherit && !inherited:
-				inherits = append(inherits, id)
+			if wide := wins[id].parsed.wide; wide != notWide {
+				widen(id, wide)
 			}
-			mask[word] &^= uint64(1) << (id & 63) // it has that value already
 		}
 	}
 
@@ -497,6 +521,26 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 		parent.Vars.expand(own)
 		st.Vars = parent.Vars.With(own)
+	}
+
+	// A declaration whose variables have no value is as good as unset (CSS
+	// Variables 3.1), and one can turn out to be a keyword.
+	for word := range mask {
+		for left := mask[word]; left != 0; left &= left - 1 {
+			id := propID(word<<6 + bits.TrailingZeros64(left))
+			w := &wins[id]
+			if !w.parsed.hasVar || !strings.Contains(w.val, "var(") {
+				continue
+			}
+			v, ok := substVars(w.val, 0, func(name string, depth int) string { return resolveVars(st.Vars.Get(name), st.Vars, depth) })
+			if !ok || strings.TrimSpace(v) == "" {
+				widen(id, wideUnset)
+			} else if wide := parseWide(v); wide != notWide {
+				widen(id, wide)
+			} else {
+				w.val = v
+			}
+		}
 	}
 
 	has := func(id propID) bool { return (mask[id>>6] & (uint64(1) << (id & 63))) != 0 }
@@ -519,7 +563,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if !w.parsed.hasVar {
 			return w.parsed.lenVal, w.parsed.lenOK
 		}
-		return parseLen(expand(w.val))
+		return parseLen(sideOf(id, expand(w.val)))
 	}
 	// Resolve CSS color-scheme before evaluating colors so light-dark() and
 	// dark CanvasText defaults match Chromium/Blink.
@@ -626,6 +670,21 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.TextOverflow = "ellipsis"
 		}
 	}
+	if has(propLetterSpacing) {
+		if l, ok := parseLen(strVal(propLetterSpacing)); ok && l.Unit != UnitAuto {
+			st.LetterSpacing, _ = Resolve(l, st.FontSize, st.FontSize)
+		} else {
+			st.LetterSpacing = 0 // normal
+		}
+	}
+	if has(propTextTransform) {
+		st.TextTransform = ""
+		for _, v := range strings.Fields(strings.ToLower(strVal(propTextTransform))) {
+			if v == "uppercase" || v == "lowercase" || v == "capitalize" {
+				st.TextTransform = v
+			}
+		}
+	}
 	if has(propWordBreak) {
 		switch v := strings.ToLower(strings.TrimSpace(strVal(propWordBreak))); v {
 		case "break-all", "keep-all", "normal":
@@ -667,6 +726,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propIsolation) {
 		st.Isolated = strings.EqualFold(strings.TrimSpace(strVal(propIsolation)), "isolate")
+	}
+	if has(propViewTransition) && !strings.EqualFold(or(strings.TrimSpace(strVal(propViewTransition)), "none"), "none") {
+		st.Isolated = true
+	}
+	if has(propWillChange) && stacks(strVal(propWillChange)) {
+		st.Isolated = true
+	}
+	if has(propBlendMode) && !strings.EqualFold(or(strings.TrimSpace(strVal(propBlendMode)), "normal"), "normal") {
+		st.Isolated = true
 	}
 	if has(propZIndex) {
 		w := wins[propZIndex]
@@ -919,6 +987,23 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.Transform = strings.TrimSpace(strVal(propTransform))
 		}
 	}
+	if has(propTranslate) || has(propRotate) || has(propScale) {
+		own := [3]string{}
+		for i, id := range [3]propID{propTranslate, propRotate, propScale} {
+			if has(id) {
+				own[i] = strVal(id)
+			}
+		}
+		if first := ownTransforms(own[0], own[1], own[2]); first != "" {
+			if st.Transform == "none" {
+				st.Transform = ""
+			}
+			st.Transform = first + st.Transform
+		}
+	}
+	if has(propTransformOrigin) {
+		st.TransformOrigin = strings.TrimSpace(strVal(propTransformOrigin))
+	}
 	if has(propGap) {
 		fields := strings.Fields(strVal(propGap))
 		if len(fields) > 0 {
@@ -1047,21 +1132,26 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	st.setCorners(corners)
-	if has(propScrollY) {
-		v := strings.ToLower(strings.TrimSpace(strVal(propScrollY)))
-		st.ScrollY = v == "auto" || v == "scroll"
-	}
-	if has(propOverflow) {
-		w := wins[propOverflow]
-		if !w.parsed.hasVar && w.parsed.strVal != "" {
-			st.Overflow = w.parsed.strVal
+	for i, id := range [2]propID{propOverflowX, propOverflowY} {
+		if !has(id) {
+			continue
+		}
+		f := strings.Fields(strings.ToLower(strVal(id))) // both, if they are one variable
+		if len(f) == 0 {
+			continue
+		}
+		v := f[min(i, len(f)-1)]
+		switch v {
+		case "visible", "hidden", "clip", "scroll", "auto":
+		case "overlay":
+			v = "auto"
+		default:
+			continue
+		}
+		if i == 0 {
+			st.OverflowX = v
 		} else {
-			switch strings.ToLower(strings.TrimSpace(strVal(propOverflow))) {
-			case "hidden", "clip", "scroll", "auto":
-				st.Overflow = "hidden"
-			default:
-				st.Overflow = "visible"
-			}
+			st.OverflowY = v
 		}
 	}
 	if has(propAspectRatio) {
@@ -1138,16 +1228,40 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		} else {
 			shadows = parseBoxShadows(strVal(propBoxShadow), st.FontSize)
 		}
-		if len(shadows) > 0 {
-			resolved := make([]BoxShadow, len(shadows))
-			copy(resolved, shadows)
-			for i := range resolved {
-				if !resolved[i].HasCol {
-					resolved[i].Color = st.Color
-					resolved[i].HasCol = true
-				}
-			}
-			st.BoxShadows = resolved
+		st.BoxShadows = st.shadows(shadows)
+	}
+	if has(propTextShadow) {
+		st.TextShadows = st.shadows(parseBoxShadows(strVal(propTextShadow), st.FontSize))
+	}
+	if has(propFilter) {
+		st.Filters = parseFilters(strVal(propFilter), st)
+	}
+	if has(propBackdropFilter) {
+		st.Backdrop = parseFilters(strVal(propBackdropFilter), st)
+	}
+	if has(propOutlineWidth) || has(propOutlineStyle) {
+		width := "medium"
+		if has(propOutlineWidth) {
+			width, _, _ = outlineParts(strVal(propOutlineWidth))
+		}
+		st.Outline.Width = parseBorderWidth(width, st.FontSize)
+		if has(propOutlineStyle) {
+			_, st.Outline.Style, _ = outlineParts(strVal(propOutlineStyle))
+		}
+		st.Outline.Color = st.Color
+		if st.Outline.Style == "auto" {
+			st.Outline.Color, st.Outline.Width = focusRing, max(st.Outline.Width, 2)
+		}
+	}
+	if has(propOutlineColor) {
+		_, _, v := outlineParts(strVal(propOutlineColor))
+		if c, current, ok := ParseColor(v); ok && !current {
+			st.Outline.Color = c
+		}
+	}
+	if has(propOutlineOffset) {
+		if l, ok := parseLen(strVal(propOutlineOffset)); ok {
+			st.Outline.Offset, _ = Resolve(l, st.FontSize, 0)
 		}
 	}
 	if has(propTextAlign) {
@@ -1194,7 +1308,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if has(propHeight) {
-		if l, ok := lenVal(propHeight); ok {
+		if l, ok := lenVal(propHeight); ok && !l.ByContent() {
 			st.Height = l
 		}
 	}
@@ -1209,12 +1323,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if has(propMinHeight) {
-		if l, ok := lenVal(propMinHeight); ok {
+		if l, ok := lenVal(propMinHeight); ok && !l.ByContent() {
 			st.MinHeight = l
 		}
 	}
 	if has(propMaxHeight) {
-		if l, ok := lenVal(propMaxHeight); ok {
+		if l, ok := lenVal(propMaxHeight); ok && !l.ByContent() {
 			st.MaxHeight = l
 		}
 	}
@@ -1241,7 +1355,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if !w.parsed.hasVar && w.parsed.numOK {
 				st.BorderWidth[i] = w.parsed.numVal
 			} else {
-				st.BorderWidth[i] = parseBorderWidth(strVal(pid), st.FontSize)
+				st.BorderWidth[i] = parseBorderWidth(sideOf(pid, strVal(pid)), st.FontSize)
 			}
 		}
 	}
@@ -1269,6 +1383,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	for _, id := range inherits {
 		inheritProp(st, parent, id)
 	}
+	st.setOverflow()
 	return st
 }
 

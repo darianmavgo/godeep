@@ -33,8 +33,9 @@ func TestWrapText(t *testing.T) {
 		{"normal", "", "one  two\nthree four", "one two|three four"},
 		{"nowrap", "white-space:nowrap", "one two three", "one two three"},
 		{"pre", "white-space:pre", "one  two\n three", "one  two| three"},
-		{"pre-wrap", "white-space:pre-wrap", "a  b two three\n four", "a  b two|three| four"},
-		{"pre-wrap in a span", "", `<span style="white-space:pre-wrap">one two three</span>`, "one two|three"},
+		{"pre-wrap", "white-space:pre-wrap", "a  b two three\n four", "a  b two |three| four"}, // the space hangs over the edge
+		{"pre-wrap in the middle", "white-space:pre-wrap;text-align:center", "one two  three", "one two  |three"},
+		{"pre-wrap in a span", "", `<span style="white-space:pre-wrap">one two three</span>`, "one two |three"},
 		{"pre-line", "white-space:pre-line", "a  b\nc", "a b|c"},
 		{"spaces of two elements", "", "<b>a </b> <i> b</i>", "a b"},
 		{"nowrap span", "", `one <span style="white-space:nowrap">two three</span> x`, "one|two three|x"},
@@ -55,7 +56,7 @@ func TestWrapText(t *testing.T) {
 		{"ellipsis without overflow", "white-space:nowrap;text-overflow:ellipsis", "one two three", "one two three"},
 		{"clamp", clamp, "one two three four five six", "one two|three fou…"},
 		{"clamp not needed", clamp, "one two three", "one two|three"},
-		{"clamp pre-wrap span", clamp, `<a><span style="white-space:pre-wrap">one two three four five</span></a>`, "one two|three fou…"},
+		{"clamp pre-wrap span", clamp, `<a><span style="white-space:pre-wrap">one two three four five</span></a>`, "one two |three fou…"},
 		{"clamp blocks", clamp, "<div>one</div><div>two three four</div><div>five</div>", "one|two three…"},
 		{"clamp of an ordinary box", "-webkit-line-clamp:1", "one two three", "one two|three"},
 	} {

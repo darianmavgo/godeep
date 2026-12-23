@@ -258,23 +258,7 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 // roundedRectCoverage returns anti-aliased coverage in [0, 1] for pixel center (px, py)
 // inside rounded rectangle [x0, x1] x [y0, y1] with corner radius r.
 func roundedRectCoverage(px, py, x0, y0, x1, y1 float64, radii Radii) float64 {
-	r := radii.at(px, py, x0, y0, x1, y1)
-	cx := (x0 + x1) * 0.5
-	cy := (y0 + y1) * 0.5
-	hx := (x1-x0)*0.5 - r
-	hy := (y1-y0)*0.5 - r
-	if hx < 0 {
-		hx = 0
-	}
-	if hy < 0 {
-		hy = 0
-	}
-	qx := math.Abs(px-cx) - hx
-	qy := math.Abs(py-cy) - hy
-	outX := max(qx, 0)
-	outY := max(qy, 0)
-	sd := hypot(outX, outY) + min(max(qx, qy), 0) - r
-	cov := 0.5 - sd
+	cov := 0.5 - radii.distance(px, py, x0, y0, x1, y1)
 	if cov <= 0 {
 		return 0
 	}
@@ -679,20 +663,7 @@ func FillLinearGradient(dst *image.NRGBA, x, y, w, h float64, radii Radii, angle
 // roundedRectSDF returns the signed distance from (px, py) to the rounded
 // rectangle [x0, x1] x [y0, y1] with corner radius r (negative inside, positive outside).
 func roundedRectSDF(px, py, x0, y0, x1, y1 float64, radii Radii) float64 {
-	r := radii.at(px, py, x0, y0, x1, y1)
-	cx := (x0 + x1) * 0.5
-	cy := (y0 + y1) * 0.5
-	hx := (x1-x0)*0.5 - r
-	hy := (y1-y0)*0.5 - r
-	if hx < 0 {
-		hx = 0
-	}
-	if hy < 0 {
-		hy = 0
-	}
-	qx := math.Abs(px-cx) - hx
-	qy := math.Abs(py-cy) - hy
-	return hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - r
+	return radii.distance(px, py, x0, y0, x1, y1)
 }
 
 // FillBoxShadow renders one CSS box-shadow layer (outer or inset) with

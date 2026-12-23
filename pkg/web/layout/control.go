@@ -84,7 +84,7 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 		return 0, 0, false
 	}
 	strutH, _, _ := e.strut(st)
-	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+	face := e.styleFace(st)
 	digit := face.Measure("0")
 	if digit != face.Measure("i") {
 		digit = math.Floor(digit)
@@ -135,7 +135,7 @@ func buttonLabel(n *dom.Node) string {
 func (e *engine) layoutMenu(b *Box, n *dom.Node, st *css.Style, x, y, w, specH float64, heightSet bool) float64 {
 	b.Focused = n == e.focused
 	_, h, _ := e.fieldSize(n, st)
-	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+	face := e.styleFace(st)
 	if st.Appearance != "none" {
 		x += menuLead
 		w -= menuLead + menuArrow

@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -591,6 +592,7 @@ func (p *Page) RefreshStyles() {
 	if res.Elements == 0 {
 		return
 	}
+	p.frameDirty = true
 	p.svgsDirty = true
 	p.attachStyleImages(res.Changed)
 	p.loadStyleImages(res.Changed)
@@ -622,6 +624,18 @@ func svgHasDrawableShapes(n *dom.Node) bool {
 		}
 	}
 	return false
+}
+
+// viewBoxSize is the size of the drawing in n in its own units.
+func viewBoxSize(n *dom.Node) (w, h float64) {
+	if f := strings.Fields(strings.ReplaceAll(n.Get("viewBox"), ",", " ")); len(f) == 4 {
+		w, _ = strconv.ParseFloat(f[2], 64)
+		h, _ = strconv.ParseFloat(f[3], 64)
+		return w, h
+	}
+	w, _ = strconv.ParseFloat(strings.TrimSuffix(n.Get("width"), "px"), 64)
+	h, _ = strconv.ParseFloat(strings.TrimSuffix(n.Get("height"), "px"), 64)
+	return w, h
 }
 
 // serializeSVGWithUses writes n as a document of its own, with what the page's
@@ -656,6 +670,16 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				}
 				if strings.HasPrefix(href, "#") {
 					if target := defs[href[1:]]; target != nil {
+						tr := cur.Get("transform")
+						if x, y := cur.Get("x"), cur.Get("y"); x != "" || y != "" {
+							tr += " translate(" + cmp.Or(x, "0") + "," + cmp.Or(y, "0") + ")"
+						}
+						if tr != "" {
+							b.WriteString("<g")
+							attr("transform", tr)
+							b.WriteByte('>')
+							defer b.WriteString("</g>")
+						}
 						if target.Tag == "symbol" {
 							for _, ch := range target.Children {
 								write(ch, depth+1, true)
@@ -708,6 +732,9 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 			}
 
 			for _, k := range slices.Sorted(maps.Keys(cur.Attr)) {
+				if k == "transform" && cur != n && st != nil && st.Transform != "" {
+					continue
+				}
 				if st == nil || !css.SVGAttr(k) || st.SVG.Get(k) == "" { // nothing is styled in what isn't shown
 					attr(k, cur.Attr[k])
 				}
@@ -726,6 +753,16 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 					}
 					attr(name, v)
 				})
+				if cur != n && st.Transform != "" {
+					w, h := viewBoxSize(n)
+					if m, ok := st.TransformMatrix(w, h); ok {
+						x, y := 0.0, 0.0 // unless it says so, it turns about the corner of the drawing
+						if st.TransformOrigin != "" {
+							x, y = st.Origin(w, h)
+						}
+						attr("transform", css.Matrix{A: 1, D: 1, E: x, F: y}.Mul(m).Mul(css.Matrix{A: 1, D: 1, E: -x, F: -y}).String())
+					}
+				}
 				if cur != n && st.Opacity != 1 && cur.Get("opacity") == "" {
 					attr("opacity", strconv.FormatFloat(st.Opacity, 'g', -1, 64))
 				}
@@ -758,6 +795,9 @@ func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style) (hash uint64, uses bo
 	hash = maphash.String(svgSeed, n.Tag) + maphash.String(svgSeed, n.Text)*3
 	for k, v := range n.Attr {
 		hash += maphash.String(svgSeed, k)*31 ^ maphash.String(svgSeed, v)
+	}
+	if st := styles[n]; st != nil && st.Transform != "" {
+		hash += maphash.String(svgSeed, st.Transform)*41 ^ maphash.String(svgSeed, st.TransformOrigin)
 	}
 	if st := styles[n]; st != nil {
 		st.SVG.Each(func(name, v string) {
@@ -1136,8 +1176,31 @@ func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
 	if !ok {
 		return 0, 0, 0, 0, false
 	}
+	x, y, w, h = p.boxIndex().Turned(n, x, y, w, h)
 	y += p.boxIndex().ShownAt(n, p.view())
 	return x - p.scrollX, y - p.scrollY, w, h, true
+}
+
+// Rects returns the boxes n is in, as x, y, w and h of each, relative to the
+// viewport: an inline element has one on each line.
+func (p *Page) Rects(n *dom.Node) []float64 {
+	ix := p.boxIndex()
+	dx, dy := -p.scrollX, ix.ShownAt(n, p.view())-p.scrollY
+	var out []float64
+	for _, r := range ix.Pieces(n) {
+		x, y, w, h := ix.Turned(n, r[0], r[1], r[2], r[3])
+		out = append(out, x+dx, y+dy, w, h)
+	}
+	return out
+}
+
+// FlatRect is Rect without what transforms do to the size of n.
+func (p *Page) FlatRect(n *dom.Node) (x, y, w, h float64, ok bool) {
+	x, y, w, h, ok = p.boxIndex().NodeRect(n)
+	if ok {
+		x, y = x-p.scrollX, y+p.boxIndex().ShownAt(n, p.view())-p.scrollY
+	}
+	return x, y, w, h, ok
 }
 
 // ElementAt returns the element shown at a point of the viewport, nil if the
@@ -1230,13 +1293,35 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 	}
 	// Only these depend on layout, which is not worth doing for the others.
 	var used *css.Used
-	if name := strings.ToLower(prop); name == "width" || name == "height" ||
+	if name := strings.ToLower(prop); name == "width" || name == "height" || strings.HasPrefix(name, "transform") ||
 		strings.HasPrefix(name, "margin") || strings.HasPrefix(name, "padding") {
 		if b := p.boxIndex().Box(n); b != nil {
 			used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 		}
 	}
-	return st.Computed(prop, used)
+	if v := st.Computed(prop, used); prop != "display" || !strings.HasPrefix(v, "inline") || !p.standsAlone(n, st) {
+		return v
+	} else if v = strings.TrimPrefix(strings.TrimPrefix(v, "inline"), "-"); v != "" && v != "block" {
+		return v
+	}
+	return "block"
+}
+
+// standsAlone reports whether n is a block whatever its display says.
+func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
+	if st.Float == "left" || st.Float == "right" || st.Position == "absolute" || st.Position == "fixed" {
+		return true
+	}
+	for up := n.Parent; up != nil; up = up.Parent {
+		pst := p.Styles[up]
+		if pst == nil {
+			return false
+		}
+		if pst.Display != "contents" {
+			return strings.HasSuffix(pst.Display, "flex") || strings.HasSuffix(pst.Display, "grid")
+		}
+	}
+	return false
 }
 
 // Viewport returns the viewport size and scroll offset.
@@ -1682,6 +1767,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 					})
 				}
 			}
+		}
+		return nil, nil
+	case "focus":
+		if len(a) > 1 {
+			p.setFocusState(p.JSDOM.Node(toIntAny(a[1])))
 		}
 		return nil, nil
 	case "resource":

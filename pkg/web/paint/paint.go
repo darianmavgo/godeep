@@ -6,9 +6,9 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"strings"
 
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/raster"
 )
@@ -78,7 +78,8 @@ type painter struct {
 	view       layout.View
 	offY       float64
 	opacity    float64
-	page       *painter // the one that paints all of dst
+	page       *painter // the one that paints all of dst, or of the turned box at base
+	base       *layout.Place
 }
 
 // into is p for what is in b: clipped, if b clips it. The painter is false if
@@ -88,8 +89,7 @@ func (p painter) into(b *layout.Box) (in painter, undo func(), ok bool) {
 	if b.W <= 1.5 || b.H <= 1.5 { // what is only for screen readers
 		return p, nil, false
 	}
-	box := image.Rect(int(math.Floor((b.X+b.BorderW[3])*p.s)), int(math.Floor((b.Y+p.offY+b.BorderW[0])*p.s)),
-		int(math.Ceil((b.X+b.W-b.BorderW[1])*p.s)), int(math.Ceil((b.Y+p.offY+b.H-b.BorderW[2])*p.s)))
+	box := snapped((b.X+b.BorderW[3])*p.s, (b.Y+p.offY+b.BorderW[0])*p.s, (b.X+b.W-b.BorderW[1])*p.s, (b.Y+p.offY+b.H-b.BorderW[2])*p.s)
 	clip := box.Intersect(p.dst.Bounds())
 	if clip.Empty() {
 		return p, nil, false
@@ -108,7 +108,7 @@ func (p painter) place(to, here *layout.Place) (in painter, undo []func(), ok bo
 	if to == here {
 		return p, nil, true
 	}
-	if to == nil {
+	if to == p.base {
 		q := *p.page
 		q.page, q.opacity = p.page, p.opacity
 		return q, nil, true
@@ -173,17 +173,29 @@ func (p painter) roundedRect(x, y, w, h float64, rad skia.Radii, c color.NRGBA) 
 	skia.FillRoundedRect(p.dst, x0, y0, math.Round((x+w)*p.s)-x0, math.Round((y+h)*p.s)-y0, rad.Scale(p.s), c)
 }
 
+// snapped is the pixels nearest to a rectangle, one wide and high at least.
+func snapped(x0, y0, x1, y1 float64) image.Rectangle {
+	r := image.Rectangle{Min: image.Pt(int(math.Round(x0)), int(math.Round(y0))), Max: image.Pt(int(math.Round(x1)), int(math.Round(y1)))}
+	if x1 > x0 {
+		r.Max.X = max(r.Max.X, r.Min.X+1)
+	}
+	if y1 > y0 {
+		r.Max.Y = max(r.Max.Y, r.Min.Y+1)
+	}
+	return r
+}
+
 func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad skia.Radii, cover bool) {
 	y0 += p.offY
 	y1 += p.offY
-	r := image.Rect(int(math.Floor(x0*p.s)), int(math.Floor(y0*p.s)), int(math.Ceil(x1*p.s)), int(math.Ceil(y1*p.s)))
+	r := snapped(x0*p.s, y0*p.s, x1*p.s, y1*p.s)
 	skia.DrawImageStyled(p.dst, r, img, rad.Scale(p.s), cover)
 }
 
 func (p painter) maskedColor(x0, y0, x1, y1 float64, mask image.Image, col color.NRGBA) {
 	y0 += p.offY
 	y1 += p.offY
-	r := image.Rect(int(math.Floor(x0*p.s)), int(math.Floor(y0*p.s)), int(math.Ceil(x1*p.s)), int(math.Ceil(y1*p.s)))
+	r := snapped(x0*p.s, y0*p.s, x1*p.s, y1*p.s)
 	skia.DrawMaskedColor(p.dst, r, mask, col)
 }
 
@@ -254,15 +266,6 @@ func overWhite(c color.NRGBA) color.NRGBA {
 	return color.NRGBA{R: mix(c.R), G: mix(c.G), B: mix(c.B), A: 255}
 }
 
-// hiddenBy reports whether a transform moves a box out of sight.
-func hiddenBy(transform string) bool {
-	if transform == "" {
-		return false
-	}
-	tr := strings.ToLower(transform)
-	return strings.Contains(tr, "scale(0)") || strings.Contains(tr, "translatey(-100%") || strings.Contains(tr, "translatey(-200%") || strings.Contains(tr, "translatex(-100%")
-}
-
 // box paints b and what is in it, apart from the layers of boxes further out.
 // p is where b is shown.
 func (p painter) box(b *layout.Box) {
@@ -275,15 +278,21 @@ func (p painter) box(b *layout.Box) {
 	if p.opacity <= 0 {
 		return
 	}
-	if b.Style != nil && hiddenBy(b.Style.Transform) {
+	if b.Turn != nil {
+		p.turned(b)
 		return
 	}
+	p.plain(b)
+}
+
+// straight paints b as it is before it is turned.
+func (p painter) straight(b *layout.Box) {
 	if b.Caption != [2]float64{} { // the background and the border are those of the table without its captions
 		grid := *b
 		grid.Y += b.Caption[0]
 		grid.H -= b.Caption[0] + b.Caption[1]
-		grid.Caption, grid.Children, grid.Lines, grid.Rules, grid.Focused, grid.Layers = [2]float64{}, nil, nil, nil, false, nil
-		p.box(&grid)
+		grid.Caption, grid.Children, grid.Lines, grid.Rules, grid.Focused, grid.Layers, grid.Turn = [2]float64{}, nil, nil, nil, false, nil, nil
+		p.straight(&grid)
 		rest := *b
 		rest.Caption, rest.Anon = [2]float64{}, true
 		b = &rest
@@ -309,6 +318,9 @@ func (p painter) box(b *layout.Box) {
 	// An anonymous box has its parent's style for its text,
 	// and the parent has already painted the background, border and shadows.
 	if inView && visible && !b.Anon {
+		if b.Style != nil && b.Style.Backdrop != nil {
+			p.backdrop(b, ownRad)
+		}
 		// Outer box-shadows paint behind background/borders in reverse CSS declaration order.
 		if b.Style != nil && len(b.Style.BoxShadows) > 0 && b.W > 0 && b.H > 0 {
 			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
@@ -371,7 +383,7 @@ func (p painter) box(b *layout.Box) {
 			imgRad := ownRad.Grow(-b.BorderW[0])
 			cover := b.Style != nil && b.Style.ObjectFit == "cover"
 			p.imageStyled(x0, y0, x0+math.Round(b.ContentW), y0+math.Round(b.ContentH), b.Image, imgRad, cover)
-		} else if b.Node != nil && b.Node.Tag == "video" && b.ContentW > 0 && b.ContentH > 0 {
+		} else if b.Node != nil && b.Node.Tag == "video" && b.Node.HasAttr("controls") && b.ContentW > 0 && b.ContentH > 0 {
 			x0 := math.Floor(b.X + b.BorderW[3] + b.Pad[3])
 			y0 := math.Floor(b.Y + b.BorderW[0] + b.Pad[0])
 			imgRad := ownRad.Grow(-b.BorderW[0])
@@ -386,6 +398,11 @@ func (p painter) box(b *layout.Box) {
 		var ok bool
 		childPainter, unclip, ok = p.into(b)
 		clippedOut = !ok
+	}
+	if b.Turn != nil {
+		in := childPainter
+		childPainter.page, childPainter.base = &in, b.Inside
+		in.page, in.base = &in, b.Inside
 	}
 
 	over := 0
@@ -422,10 +439,16 @@ func (p painter) box(b *layout.Box) {
 					childPainter.imageStyled(math.Floor(r.X), math.Floor(r.Y), math.Ceil(r.X+r.ImgW), math.Ceil(r.Y+r.ImgH), r.Img, imgRad, cover)
 					continue
 				}
-				if r.Img == nil && r.Node != nil && r.Node.Tag == "video" && r.ImgW > 0 && r.ImgH > 0 {
+				if r.Img == nil && r.Node != nil && r.Node.Tag == "video" && r.Node.HasAttr("controls") && r.ImgW > 0 && r.ImgH > 0 {
 					imgRad := styleRadii(r.Style, r.ImgW, r.ImgH)
 					childPainter.videoPoster(math.Floor(r.X), math.Floor(r.Y), math.Ceil(r.ImgW), math.Ceil(r.ImgH), imgRad)
 					continue
+				}
+				if len(r.Shadows) > 0 && r.Text != "" {
+					for i := len(r.Shadows) - 1; i >= 0; i-- {
+						sh, s := r.Shadows[i], childPainter.s
+						skia.DrawTextShadow(childPainter.dst, r.Face.Scaled(s), r.Text, (r.X+sh.OffsetX)*s, math.Round((ln.Baseline-r.Rise+childPainter.offY+sh.OffsetY)*s), sh.Blur*s/2, childPainter.applyOpacity(sh.Color))
+					}
 				}
 				if r.Text != "" && r.X <= childPainter.maxX+ln.H && r.X+r.W+ln.H >= childPainter.minX {
 					skia.DrawText(childPainter.dst, r.Face.Scaled(childPainter.s), r.Text, r.X*childPainter.s, math.Round((ln.Baseline-r.Rise+childPainter.offY)*childPainter.s), childPainter.applyOpacity(r.Color))
@@ -453,7 +476,10 @@ func (p painter) box(b *layout.Box) {
 	if inView && visible {
 		p.control(b)
 	}
-	if inView && b.Focused {
+	if inView && visible && b.Style != nil && !b.Anon {
+		p.outline(b, ownRad)
+	}
+	if inView && b.Focused && (b.Style == nil || b.Style.Outline.Style == "") && (b.Node == nil || b.Node.State&dom.Focus == 0 || b.Node.State&dom.FocusVisible != 0) {
 		ringCol := color.NRGBA{R: 76, G: 139, B: 245, A: 220}
 		if ownRad.Max() > 0.5 {
 			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
@@ -534,7 +560,8 @@ func (p painter) border(b *layout.Box, rad skia.Radii) {
 	}
 }
 
-// videoPoster paints a crisp dark poster box with a centered circular badge and
+// videoPoster stands for a video with controls: without them the page draws
+// its own, and an empty video is seen through. It paints a crisp dark poster box with a centered circular badge and
 // white play triangle for <video> elements that have no live frame attached yet.
 func (p painter) videoPoster(x, y, w, h float64, rad skia.Radii) {
 	if w <= 0 || h <= 0 {

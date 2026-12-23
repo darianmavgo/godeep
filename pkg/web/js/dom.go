@@ -764,6 +764,16 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return []any{0.0, 0.0, 0.0, 0.0}, nil
 		}
 		return []any{x, y, w, h}, nil
+	case "pieces": // [x, y, w, h, ...] of an element, by line
+		out := []any{}
+		if host, ok := d.host.(interface{ Rects(*dom.Node) []float64 }); ok && n != nil && n.NS != "svg" {
+			for _, v := range host.Rects(n) {
+				out = append(out, v)
+			}
+		} else if x, y, w, h, ok := d.rect(n); ok {
+			out = append(out, x, y, w, h)
+		}
+		return out, nil
 	case "elementAt":
 		return d.ID(d.host.ElementAt(toFloat(arg(1)), toFloat(arg(2)))), nil
 	case "textRects": // [x, y, w, h, ...] of a part of a text, by line
@@ -807,7 +817,7 @@ func (d *DOM) px(n *dom.Node, prop string) float64 {
 
 // offset is the offsetParent of n, and where n is in it (CSSOM View 7).
 func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
-	x, y, _, _, ok := d.rect(n)
+	x, y, _, _, ok := d.flat(n)
 	if !ok {
 		return 0, 0, nil
 	}
@@ -837,7 +847,7 @@ func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
 			holds = t != "" && t != "none"
 		}
 		if holds || pos == "static" && (p.Tag == "td" || p.Tag == "th" || p.Tag == "table") {
-			px, py, _, _, _ := d.rect(p)
+			px, py, _, _, _ := d.flat(p)
 			return x - px - d.px(p, "border-left-width"), y - py - d.px(p, "border-top-width"), p
 		}
 	}
@@ -851,7 +861,7 @@ func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 		w, h, _, _ = d.host.Viewport()
 		return 0, 0, w, h
 	}
-	_, _, w, h, ok := d.rect(n)
+	_, _, w, h, ok := d.flat(n)
 	if !ok || d.host.ComputedStyle(n, "display") == "inline" {
 		return 0, 0, 0, 0
 	}
@@ -863,7 +873,7 @@ func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
 	_, _, w, h = d.client(n)
 	if n.Tag == "html" && n.NS == "" {
-		_, _, rw, rh, _ := d.rect(n)
+		_, _, rw, rh, _ := d.flat(n)
 		w, h = max(w, rw), max(h, rh)
 		if s, ok := d.host.(interface {
 			ScrollSize(*dom.Node) (w, h float64, ok bool)
@@ -996,6 +1006,16 @@ func (d *DOM) rect(n *dom.Node) (x, y, w, h float64, ok bool) {
 		return 0, 0, 0, 0, false
 	}
 	return d.host.Rect(n)
+}
+
+// flat is rect as it is before transforms, which offsetWidth and the like tell.
+func (d *DOM) flat(n *dom.Node) (x, y, w, h float64, ok bool) {
+	if host, has := d.host.(interface {
+		FlatRect(*dom.Node) (x, y, w, h float64, ok bool)
+	}); has && d.shown(n) {
+		return host.FlatRect(n)
+	}
+	return d.rect(n)
 }
 
 // changedIn notes that the page has changed if n is in it.

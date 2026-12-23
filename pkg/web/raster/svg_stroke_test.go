@@ -32,7 +32,6 @@ func TestSVGStrokeCurrentColorAndPrimitives(t *testing.T) {
 }
 
 func TestFontFallbackListResolution(t *testing.T) {
-	loadBuiltins()
 	monoFam := resolveFontFamily(`"JetBrains Mono", "Fira Code", monospace`)
 	wantMono := genericFamilies["monospace"]
 	if monoFam != wantMono {
