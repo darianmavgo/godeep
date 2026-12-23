@@ -273,7 +273,7 @@ func (f *dateFormat) fill(pattern string, ms float64) []part {
 			s = field(s)
 		}
 		// V8 keeps the plain spaces that pages expect.
-		s = strings.NewReplacer("\u202f", " ", "\u2009", " ").Replace(s)
+		s = spaces.Replace(s)
 		if n := len(l); typ == "literal" && n > 0 && l[n-1].typ == typ {
 			l[n-1].val += s
 		} else if s != "" {
@@ -315,4 +315,125 @@ func (f *dateFormat) resolvedParts() (kv []any) {
 		}
 	}
 	return kv
+}
+
+// spaces turns the kinds of spaces of a pattern into the plain ones that pages
+// expect, as V8 does.
+var spaces = strings.NewReplacer("\u202f", " ", "\u2009", " ")
+
+// formatRange writes two times as one range, without what they share, and says
+// for each part which of the two it is from.
+func (f *dateFormat) formatRange(from, to float64) (l []part, source []string) {
+	single := func() ([]part, []string) {
+		l := f.parts(from)
+		return l, slices.Repeat([]string{"shared"}, len(l))
+	}
+	a, b := splitDate(from+zoneAt(f.zone, from)), splitDate(to+zoneAt(f.zone, to))
+	diff := -1
+	for i, same := range []bool{a.y > 0 == (b.y > 0), a.y == b.y, a.mon == b.mon, a.d == b.d, a.h/12 == b.h/12, a.h == b.h, a.min == b.min, a.s == b.s, a.ms == b.ms} {
+		if !same {
+			diff = i
+			break
+		}
+	}
+	if diff < 0 {
+		return single()
+	}
+	whole := f.pattern()
+	if f.ranges == nil {
+		h := hourLetters[f.hc]
+		f.ranges = f.loc.data().Ranges(cldr.Skeleton(whole), h, (&numFormat{loc: f.loc, nu: f.nu}).symbol("decimal"))
+	}
+	hours := func(p string) string { return cldr.Join(f.setHours(cldr.Split(p))) }
+	add := func(p ...part) {
+		for _, x := range p {
+			if n := len(l); x.typ == "literal" && n > 0 && l[n-1].typ == x.typ {
+				l[n-1].val += x.val
+			} else if x.val != "" {
+				l = append(l, x)
+			}
+		}
+	}
+	// glue writes a pattern such as "{0} – {1}".
+	glue := func(p string, put func(i int)) {
+		for p != "" {
+			i := strings.IndexByte(p, '{')
+			if i < 0 || i+2 >= len(p) {
+				break
+			}
+			add(part{"literal", spaces.Replace(p[:i])})
+			put(int(p[i+1] - '0'))
+			p = p[i+3:]
+		}
+		add(part{"literal", spaces.Replace(p)})
+	}
+	first, second := "startRange", "endRange"
+	both := func(pattern string) {
+		glue(f.ranges.Fallback, func(i int) {
+			if len(l) == 0 && i == 1 {
+				first, second = second, first
+			}
+			add(f.fill(pattern, []float64{from, to}[i])...)
+		})
+	}
+	switch p := f.ranges.By[diff]; {
+	case p.First != "":
+		x, y := from, to
+		if p.LaterFirst {
+			x, y = to, from
+			first, second = second, first
+		}
+		add(f.fill(hours(p.First), x)...)
+		add(f.fill(hours(p.Second), y)...)
+	case p.Second != "":
+		both(hours(p.Second))
+	case cldr.Ignores(whole, diff):
+		return single()
+	case diff >= cldr.DiffAMPM && f.ranges.Date != "" && f.ranges.Clock != "":
+		glue(f.ranges.Glue, func(i int) {
+			if i == 1 {
+				add(f.fill(f.ranges.Date, from)...)
+			} else {
+				n := l
+				l = nil
+				both(hours(f.ranges.Clock))
+				l, n = n, l
+				add(n...)
+			}
+		})
+	default:
+		both(whole)
+	}
+
+	// The parts of one date are those from the first field that is there twice
+	// to the last.
+	at := func(i int) *[2]int { return &[2]int{i, i} }
+	var s [2]*[2]int
+	for i := range l {
+		if l[i].typ == "literal" {
+			continue
+		}
+		for j := i + 1; j < len(l); j++ {
+			if l[j].typ == l[i].typ {
+				if s[0] == nil {
+					s[0], s[1] = at(i), at(j)
+				}
+				s[0][1] = max(s[0][1], i)
+				s[1][0], s[1][1] = min(s[1][0], j), max(s[1][1], j)
+				break
+			}
+		}
+	}
+	for i := range l {
+		w := "shared"
+		if s[0] != nil {
+			if i >= s[0][0] && i <= s[0][1] {
+				w = first
+			} else if i >= s[1][0] && i <= s[1][1] {
+				w = second
+			}
+		}
+		source = append(source, w)
+	}
+	return l, source
 }

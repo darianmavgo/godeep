@@ -891,8 +891,9 @@ type dateFormat struct {
 	h12                                                                     bool
 	hc, ca, nu                                                              string
 	bound                                                                   V
-	plain                                                                   bool   // made without any option that names a part of a date
-	pat                                                                     string // the date pattern, once it is known
+	plain                                                                   bool         // made without any option that names a part of a date
+	pat                                                                     string       // the date pattern, once it is known
+	ranges                                                                  *cldr.Ranges // the patterns for two dates, once they are known
 }
 
 func fixedZone(s string) (*time.Location, string, bool) {
@@ -1573,7 +1574,7 @@ func (iso *Isolate) installIntl() {
 		}
 		return iso.partsArray(l, nil), nil
 	})
-	dRange := func(ctx Ctx, name string, this V, a []V) ([]part, []part, error) {
+	dRange := func(ctx Ctx, name string, this V, a []V) ([]part, []string, error) {
 		x, err := dThis(name, this)
 		if err != nil {
 			return nil, nil, err
@@ -1585,43 +1586,37 @@ func (iso *Isolate) installIntl() {
 		if p, q := slot(a[0]), slot(a[1]); (p != nil || q != nil) && reflect.TypeOf(p) != reflect.TypeOf(q) {
 			return nil, nil, iso.typeError("startDate and endDate must be of the same type")
 		}
-		s, err := show(ctx, f, a[0])
-		if err != nil {
-			return nil, nil, err
-		}
-		e, err := show(ctx, f, a[1])
-		return s, e, err
-	}
-	iso.method(dp, "formatRange", 2, func(ctx Ctx, this V, a []V) (V, error) {
-		s, e, err := dRange(ctx, "formatRange", this, a)
-		if err != nil {
-			return V{}, err
-		}
-		x, y := joinPartList(s), joinPartList(e)
-		if x == y {
-			return str(x), nil
-		}
-		return str(x + " – " + y), nil
-	})
-	iso.method(dp, "formatRangeToParts", 2, func(ctx Ctx, this V, a []V) (V, error) {
-		s, e, err := dRange(ctx, "formatRangeToParts", this, a)
-		if err != nil {
-			return V{}, err
-		}
-		l := s
-		src := func(i int) string { return "shared" }
-		if joinPartList(s) != joinPartList(e) {
-			l = append(append(append([]part{}, s...), part{"literal", " – "}), e...)
-			src = func(i int) string {
-				if i < len(s) {
-					return "startRange"
-				} else if i == len(s) {
-					return "shared"
+		var t [2]float64
+		if slot(a[0]) == nil {
+			for i := range t {
+				if t[i], err = ignition.ToNumber(ctx, iso, a[i]); err != nil {
+					return nil, nil, err
 				}
-				return "endRange"
 			}
 		}
-		return iso.partsArray(l, func(o *value.Object, i int) { o.Set("source", str(src(i))) }), nil
+		for i := range t {
+			if p := slot(a[i]); p != nil {
+				f, t[i], err = iso.temporalFormat(x.(*dateFormat), p)
+			} else {
+				t[i], err = when(ctx, value.FromNumber(t[i]))
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		l, from := f.formatRange(t[0], t[1])
+		return l, from, nil
+	}
+	iso.method(dp, "formatRange", 2, func(ctx Ctx, this V, a []V) (V, error) {
+		l, _, err := dRange(ctx, "formatRange", this, a)
+		return str(joinPartList(l)), err
+	})
+	iso.method(dp, "formatRangeToParts", 2, func(ctx Ctx, this V, a []V) (V, error) {
+		l, from, err := dRange(ctx, "formatRangeToParts", this, a)
+		if err != nil {
+			return V{}, err
+		}
+		return iso.partsArray(l, func(o *value.Object, i int) { o.Set("source", str(from[i])) }), nil
 	})
 	iso.method(dp, "resolvedOptions", 0, func(_ Ctx, this V, _ []V) (V, error) {
 		x, err := dThis("resolvedOptions", this)

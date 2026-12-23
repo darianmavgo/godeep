@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-429 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
+430 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -1030,6 +1030,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | WeakMap, WeakSet, WeakRef and FinalizationRegistry are weak | 2026-12-22 21:14 |  |  | They kept everything put in them for as long as the page lived; now keys, and values only reachable through their keys, are collected, WeakRefs empty and FinalizationRegistry callbacks run. A WeakMap that dies before its keys leaves its values with them until they join more maps. Not run on Parallels or the Mac |
 | calls between optimized functions | 2026-12-23 02:31 |  |  | Optimized code calls optimized code directly: a small call takes 93 ns, from 140. typeof tests, === and object literals are cheaper too. The saved BBC News page loads in about 3.05 s on the PC; before today's work it took about 4 s. mjsunit unchanged at 4342 of 4410. Host only. |
 | closed pages are freed | 2026-12-23 02:14 |  |  | Any page that drew on a canvas was kept forever, because the canvas code registers its contexts with FinalizationRegistry. Tests now load and close pages with 17 kinds of script work, a pending fetch and a cancelled load, and check that each engine is freed; canvas and registry fail without 20f3a201, all pass with it. Not yet seen on the Mac. |
+| date ranges per language | 2026-12-23 03:03 |  |  | formatRange and formatRangeToParts write what two dates share once, as Chrome does (Jan 10 – 20, 2007), from Chrome's own patterns for each language. New tests also check that scripts that never end stop when their page closes and don't hold up the garbage collector. mjsunit 4345 of 4410, no regressions. Host only. |
 | functions with closures reach Maglev and Turboshaft | 2026-12-23 02:23 |  |  | Any function whose variables an inner function uses had stayed in Sparkplug; now it is optimized like others. Methods of strings, numbers and arrays are cached at the call, common built-ins such as charCodeAt skip the stack frame, registers are shared between blocks, and each page script is parsed once, not twice. A saved BBC News load runs about 10% faster on the PC. mjsunit unchanged at 4342 of 4410. Host only. |
 | value layout | 2026-12-23 02:50 |  |  | A value takes 16 bytes, from 48, without unsafe code. The saved BBC News page loads in about 2.6 s on the PC, from 3.1 s, and allocates 1.7 GB, from 2.0 GB; many script benchmarks run 1.3 to 2 times as fast. mjsunit 4344 of 4410 and Intl 236 of 287, no regressions. Host only. |
 

@@ -2449,7 +2449,7 @@ func (iso *Isolate) temporalLocale(ctx Ctx, x any, locales, opts V, need, def st
 			return V{}, iso.throw("RangeError", "Calendar %s does not match %s", z.cal.ID, f.ca)
 		}
 		g := *f
-		g.pat = ""
+		g.pat, g.ranges = "", nil
 		g.tz, g.zone = z.zone.ID, time.FixedZone("", int(z.zone.Offset(z.ns)/1e9))
 		if l, err := time.LoadLocation(z.zone.ID); err == nil {
 			g.zone = l
