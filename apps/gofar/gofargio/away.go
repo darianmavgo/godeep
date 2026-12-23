@@ -100,7 +100,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 	p := ws.page
 	a := &awayPage{
 		page: p, done: make(chan struct{}), then: then, url: p.URL, title: p.Title,
-		focused: ws.focused, typing: isTextInput(ws.focused), scripted: ws.scriptFocus, box: ws.box,
+		focused: ws.focused, typing: takesText(ws.focused), scripted: ws.scriptFocus, box: ws.box,
 	}
 	scrollY := ws.scrollY
 	ws.away, ws.page, ws.focused, ws.scriptFocus, ws.box = a, nil, nil, nil, nil
@@ -232,7 +232,7 @@ func (ws *webState) typing() bool {
 	if ws.away != nil {
 		return ws.away.typing
 	}
-	return isTextInput(ws.focused)
+	return takesText(ws.focused)
 }
 
 func (ws *webState) hasFocus() bool {

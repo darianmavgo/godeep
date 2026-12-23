@@ -69,6 +69,12 @@ func PaintPart(dst *image.NRGBA, root *layout.Box, scale float64, part image.Rec
 	}
 }
 
+// PaintFrame paints root, which is a page in another, into dst: a part of view,
+// which it shows. What is behind it is seen through it if it has no background.
+func PaintFrame(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rectangle) {
+	paintOver(dst, root, scale, view, pageBacked(root))
+}
+
 // movers finds the boxes that are not where they were on the page.
 type movers struct {
 	s        float64

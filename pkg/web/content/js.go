@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf16"
@@ -370,6 +371,7 @@ func (p *Page) Close() error {
 		return nil
 	}
 	p.stopAsyncImages()
+	p.closeFrames()
 	if p.broadcast != nil {
 		p.broadcast.Unregister(p)
 	}
@@ -586,17 +588,27 @@ func (p *Page) InvalidateSheets() {
 	p.styler = nil
 }
 
-// RefreshStyles recomputes CSS styles from current <style> and <link> elements.
-func (p *Page) RefreshStyles() {
+// styling is held while a page is styled or laid out: what vw and vh are is the
+// same for all of them, and pages load beside each other.
+var styling sync.Mutex
+
+func (p *Page) useViewport() {
 	if p.viewportW > 0 && p.viewportH > 0 {
 		css.SetViewport(p.viewportW, p.viewportH)
 	}
+}
+
+// RefreshStyles recomputes CSS styles from current <style> and <link> elements.
+func (p *Page) RefreshStyles() {
+	styling.Lock()
+	p.useViewport()
 	p.checkSheets()
 	if p.styler == nil || p.sheets.dirty {
 		p.loadSheets()
 	}
 	p.styler.SetDarkMode(p.DarkMode())
 	res := p.styler.Update(p.Doc)
+	styling.Unlock()
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
 	if res.Elements == 0 {
@@ -1172,8 +1184,13 @@ func (p *Page) layoutPage(w float64) {
 		p.syncInlineSVGs()
 	}
 	p.sortPictures()
+	p.showFrames()
+	styling.Lock()
+	p.useViewport()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	styling.Unlock()
 	p.scrollBoxes(p.lastBox)
+	p.fitFrames()
 	p.placeMenu()
 	p.lastWidth = w
 	p.boxDirty = false
@@ -1832,6 +1849,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "sheet":
 		return p.handleSheet(a[1:]), nil
+	case "framePost":
+		if len(a) > 3 {
+			return p.postToFrame(p.JSDOM.Node(toIntAny(a[1])), fmt.Sprint(a[2]), fmt.Sprint(a[3])), nil
+		}
+		return false, nil
 	case "canvas":
 		return p.handleCanvasOp(a[1:]), nil
 	case "canvasBatch":
@@ -2385,21 +2407,32 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		}
 	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
-		if subDoc, err := dom.ParseString(srcdoc); err == nil {
-			subDoc.Walk(func(s *dom.Node) {
-				if isExecutableScript(s) && strings.TrimSpace(s.Get("src")) == "" {
-					if body := strings.TrimSpace(s.TextContent()); body != "" {
-						_ = p.Runtime.Eval(body, "iframe-srcdoc")
-					}
-				}
-			})
+		at := p.URL
+		if p.Base != nil {
+			at = p.Base.String()
 		}
-		p.Runtime.Post(fireLoad)
+		p.Runtime.Begin()
+		rt := p.Runtime
+		p.openFrame(n, frameSource{url: at, markup: srcdoc, origin: p.origin, noScripts: noFrameScripts(n)}, func() {
+			defer rt.Done()
+			fireLoad()
+		})
 		return
 	}
-	src := strings.TrimSpace(n.Get("src"))
+	p.fetchFrame(n, strings.TrimSpace(n.Get("src")), fireLoad)
+}
+
+// noFrameScripts reports whether the sandbox of n forbids scripts.
+func noFrameScripts(n *dom.Node) bool {
+	return n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-scripts")
+}
+
+// fetchFrame loads the document at src into the iframe n, and calls fireLoad
+// then.
+func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 	low := strings.ToLower(src)
 	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
+		p.closeFrame(n)
 		p.Runtime.Post(fireLoad)
 		return
 	}
@@ -2472,40 +2505,20 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 				Bytes:      len(res.Body),
 			})
 		})
-		if p.iframeDepth < 2 && len(res.Body) > 0 {
-			subCtx, subCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
-			refPolicy := ""
-			if res.Header != nil {
-				refPolicy = res.Header.Get("Referrer-Policy")
-			}
-			subPage, serr := LoadHTMLWithOptions(subCtx, finalURL, string(res.Body), Options{
-				ViewportWidth:  300,
-				ViewportHeight: 150,
-				Fetcher:        p.fetcher,
-				Store:          p.store,
-				SessionStorage: p.sessionStorage,
-				Broadcast:      p.broadcast,
-				BindWebRTC:     p.bindWebRTC,
-				ReferrerPolicy: refPolicy,
-				Settle:         150 * time.Millisecond,
-				IframeDepth:    p.iframeDepth + 1,
-				ParentPostMessage: func(dataJSON, targetOrigin string) {
-					if targetOrigin != "*" && targetOrigin != "" && parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin) {
-						return
-					}
-					rt.Post(func() {
-						_, _ = rt.Call("__deliverIframeMessage", p.JSDOM.ID(n), dataJSON, iframeOrigin)
-					})
-				},
-			})
-			subCancel()
-			if serr == nil && subPage != nil {
-				subPage.Close()
-			}
+		source := frameSource{url: finalURL, origin: iframeOrigin}
+		if ct := strings.ToLower(res.Header.Get("Content-Type")); ct == "" || strings.Contains(ct, "html") {
+			source.markup = string(res.Body)
+			source.referrerPolicy = res.Header.Get("Referrer-Policy")
+		}
+		if refusesFrame(res.Header, finalURL, parentOrigin) {
+			source.markup = ""
 		}
 		rt.Post(func() {
-			defer rt.Done()
-			fireLoad()
+			source.noScripts = noFrameScripts(n)
+			p.openFrame(n, source, func() {
+				defer rt.Done()
+				fireLoad()
+			})
 		})
 	})
 }

@@ -490,7 +490,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				}
 			}
 		}
-		if n.Tag == "img" || n.Tag == "video" {
+		if n.Tag == "img" || n.Tag == "video" || n.Tag == "iframe" {
 			for _, a := range [2]string{"width", "height"} {
 				v := strings.TrimSuffix(strings.TrimSpace(n.Get(a)), "px")
 				if f, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 64); err == nil && f >= 0 {
@@ -498,6 +498,13 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 						v += "px"
 					}
 					consider(&Decl{Prop: a, Value: v}, OriginAuthor, [3]int{0, 0, 0}, -2)
+				}
+			}
+		}
+		if n.Tag == "iframe" {
+			if b := strings.ToLower(strings.TrimSpace(n.Get("frameborder"))); b == "0" || b == "no" {
+				for _, side := range [4]string{"top", "right", "bottom", "left"} {
+					consider(&Decl{Prop: "border-" + side + "-width", Value: "0"}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 			}
 		}

@@ -1336,14 +1336,14 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		// The platform types: its key.Events' text is never typed again.
 		ws.editSeen = true
 		ws.pendingKey = ""
-		if ws.focused != nil && isTextInput(ws.focused) && e.Text != "" {
+		if ws.focused != nil && takesText(ws.focused) && e.Text != "" {
 			w.typeText(e.Text)
 		}
 	case key.Event:
 		if e.State != key.Press {
 			return
 		}
-		if txt := printableKeyText(e); txt != "" && !ws.editSeen && ws.focused != nil && isTextInput(ws.focused) {
+		if txt := printableKeyText(e); txt != "" && !ws.editSeen && ws.focused != nil && takesText(ws.focused) {
 			// Wait a frame for this key's EditEvent before typing it.
 			if ws.pendingKey != "" {
 				w.typeText(ws.pendingKey)
@@ -1406,7 +1406,7 @@ func (w *Tab) flushPendingKey() {
 	}
 	txt := ws.pendingKey
 	ws.pendingKey = ""
-	if ws.focused != nil && isTextInput(ws.focused) {
+	if ws.focused != nil && takesText(ws.focused) {
 		w.typeText(txt)
 	}
 }
@@ -1646,7 +1646,7 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 		}
 		return
 	}
-	inText := ws.focused != nil && isTextInput(ws.focused)
+	inText := ws.focused != nil && takesText(ws.focused)
 	if inText {
 		switch e.Name {
 		case key.NameDeleteBackward:
@@ -2642,3 +2642,7 @@ func looksLikeDirectVideoURL(raw string) bool {
 	}
 	return false
 }
+
+// takesText reports whether what is typed goes to n: a text field, or the one
+// that has the focus in a frame.
+func takesText(n *dom.Node) bool { return isTextInput(n) || n != nil && n.Tag == "iframe" }

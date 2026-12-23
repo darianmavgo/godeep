@@ -156,6 +156,7 @@ func CaptureScreenshot(ctx context.Context, chromePath, targetURL, outPNG string
 		"--disable-gpu",
 		"--disable-dev-shm-usage",
 		"--hide-scrollbars",
+		"--disable-lcd-text", // gofar has no coloured edges either
 		fmt.Sprintf("--window-size=%d,%d", width, height),
 		"--screenshot=" + absOut,
 		targetURL,

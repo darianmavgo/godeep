@@ -2122,7 +2122,7 @@
   define(_int, "__deliverWindowMessage", (dataJSON, origin) => {
     let data = null;
     try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
-    g.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || ""), source: null }));
+    g.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || ""), source: host("hasParent") ? g.parent : null }));
   });
   if (host("hasOpener")) {
     const openerWin = {

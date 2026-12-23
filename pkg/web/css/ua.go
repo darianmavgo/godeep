@@ -31,6 +31,7 @@ script, style, template, title, noscript, c-data, option, optgroup, [hidden] { d
 input[type="hidden"] { display: none !important; }
 span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub, sup, u, ins, s, strike, del, label { display: inline; }
 img, canvas, button, input, select, textarea { display: inline-block; }
+iframe { border: 2px inset #eeeeee; }
 input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: #000000; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }
 button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset #767676; background-color: #efefef; text-align: center; }
 input::placeholder, textarea::placeholder { color: #757575; }

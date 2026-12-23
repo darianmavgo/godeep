@@ -148,6 +148,13 @@ func (p *Page) Wheel(docX, docY, dx, dy float64, smooth bool, now time.Time) (pa
 	}
 	s.wheelAt = now
 	if s.wheel == nil {
+		if n, moved := p.scrollFrame(docX, docY, dx, dy); moved {
+			p.frameDirty = true
+			x, y, w, h, _ := p.Rect(n)
+			return image.Rect(int(x+p.scrollX)-1, int(y+p.scrollY)-1, int(x+p.scrollX+w)+2, int(y+p.scrollY+h)+2), true
+		}
+	}
+	if s.wheel == nil {
 		return part, false
 	}
 	return p.push(dx, dy, smooth), true

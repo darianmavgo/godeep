@@ -436,7 +436,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 				mh -= pad[0] + pad[2] + bw[0] + bw[2]
 			}
 			if mh >= 0 && specH > mh {
-				if st.Width.Unit == css.UnitAuto && specH > 0 {
+				if st.Width.Unit == css.UnitAuto && specH > 0 && n.Tag != "iframe" {
 					contentW = contentW * mh / specH
 				}
 				specH = mh
@@ -1602,13 +1602,22 @@ func shiftBox(b *Box, dx, dy float64) {
 }
 
 func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {
-	if n.Tag != "img" && n.Tag != "canvas" && n.Tag != "video" && n.Tag != "svg" {
+	if n.Tag != "img" && n.Tag != "canvas" && n.Tag != "video" && n.Tag != "svg" && n.Tag != "iframe" {
 		return nil, false
 	}
 	return e.replaced[n], true
 }
 
 func replacedSize(n *dom.Node, img image.Image, specW, specH float64, wSet, hSet bool) (float64, float64) {
+	if n.Tag == "iframe" { // its size says nothing about its shape
+		if !wSet {
+			specW = 300
+		}
+		if !hSet {
+			specH = 150
+		}
+		return specW, specH
+	}
 	iw, ih := intrinsic(n, img)
 	switch {
 	case wSet && hSet:
@@ -2061,7 +2070,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		return
 	}
 	framedPicture := false // it's laid out as a box
-	if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" || n.Tag == "svg" {
+	if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" || n.Tag == "svg" || n.Tag == "iframe" {
 		if st.Display == "block" {
 			return
 		}
