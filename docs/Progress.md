@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-518 capabilities of 135 drivers and subsystems: 195 confirmed native, 10 seen on Parallels.
+519 capabilities of 135 drivers and subsystems: 195 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1002,6 +1002,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | W3C Cache and CacheStorage (window.caches) | 2026-12-22 10:08 |  |  | Implemented spec-compliant Cache (match/matchAll/put/add/addAll/delete/keys) and CacheStorage (open/has/delete/keys/match) wired to window.caches. |
 | WebGL 1.0 full constants/methods and Performance eventCounts/interactionCount | 2026-12-22 07:50 |  |  | Added full Khronos WebGL 1.0 constants/methods on WebGLRenderingContext.prototype and performance.eventCounts/interactionCount/onresourcetimingbufferfull; verified via webref authcheck google (JS API gaps 2609 -> 2392, 388 total closed). |
 | WebIDL Event/Node brand checks, Element HTML methods & OfflineAudioContext DSP | 2026-12-22 07:32 |  |  | Added WebIDL Illegal invocation brand checks on Event.prototype and Node.prototype getters, legacy Node constants, Element.getHTML/setHTMLUnsafe/webkitRequestFullscreen/moveBefore, and BaseAudioContext + OfflineAudioContext pure-JS Web Audio DSP renderer; verified via TestEventNodeBrandChecksAndOfflineAudioDSP and webref authcheck (JS API gaps reduced 2780 -> 2609; GitHub login passes; Google MI613e still rejected by BotGuard despite Go HTTP/2 --via-go acceptance). |
+| XML and SVG documents | 2026-12-23 14:56 |  |  | DOMParser, XMLHttpRequest and createDocument make real XML documents (namespaces, capitals, parsererror, XML output) where they used to parse everything as HTML. SVG names keep their capitals (linearGradient, viewBox), every SVG element has its own class, and getElementsByTagNameNS follows the namespace. Checked against Chrome |
 | atob and btoa | 2026-12-23 08:08 |  |  | Done in Go instead of a script loop; 32 cases give Chrome's answers. Not run on the Mac yet |
 | canvas pictures | 2026-12-22 21:57 |  | 2026-12-22 22:02 | drawImage draws images, canvases, bitmaps and video frames (it did nothing), and OffscreenCanvas and createImageBitmap work, so fonts.google.com's page fills in, on Windows and on the M1 Pro with c9bc82c5. Pictures of other origins can't be read back, and a page's canvases hold 512 MB at most. Video into a canvas has no test. Gradients and patterns are still one colour |
 | canvas shapes and long element lists | 2026-12-23 14:14 |  |  | Filling a canvas shape looks only at the sides that cross each line, and gives the same pixels as the plain method on 3,000 random shapes: the Chart.js app of Speedometer 3.1 takes 20% less time on the PC. A list from getElementsByTagName with more than 16 elements is read without running script for each element. Not run on Parallels or the Mac |

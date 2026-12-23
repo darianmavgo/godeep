@@ -151,7 +151,14 @@ func (d *DOM) ensureIdx() {
 	walkElements(d.doc, func(e *dom.Node) bool {
 		d.idxSize++
 		if e.Tag != "" {
-			d.byTag[e.Tag] = append(d.byTag[e.Tag], e)
+			tag := e.Tag
+			if e.NS != "" { // a selector has it without capitals or prefix
+				tag = strings.ToLower(tag)
+				if l := dom.Local(tag); l != tag {
+					d.byTag[l] = append(d.byTag[l], e)
+				}
+			}
+			d.byTag[tag] = append(d.byTag[tag], e)
 		}
 		if id := e.Get("id"); id != "" {
 			d.byID[id] = append(d.byID[id], e)
@@ -354,16 +361,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	case "getAttr":
 		k := attrKey(n, toStr(arg(1)))
-		if !n.HasAttr(k) {
-			return nil, nil
+		if v, ok := n.Attr[k]; ok {
+			return v, nil
 		}
-		return n.Get(k), nil
+		return nil, nil
 	case "hasAttr":
-		return n.HasAttr(attrKey(n, toStr(arg(1)))), nil
+		_, ok := n.Attr[attrKey(n, toStr(arg(1)))]
+		return ok, nil
 	case "setAttr":
 		k := attrKey(n, toStr(arg(1)))
 		v := toStr(arg(2))
-		if n.HasAttr(k) && n.Get(k) == v {
+		if old, ok := n.Attr[k]; ok && old == v {
 			return nil, nil
 		}
 		n.SetAttr(k, v)
@@ -457,7 +465,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.ID(el), nil
 	case "createNS":
 		el := dom.NewElement(d.owner(node(2)), toStr(arg(1)))
-		el.NS = nsShort(toStr(arg(0)))
+		el.NS = dom.ShortNS(toStr(arg(0)))
 		return d.ID(el), nil
 	case "createText":
 		return d.ID(&dom.Node{Type: dom.TypeText, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
@@ -550,9 +558,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return d.ID(n.Content), nil
 	case "innerHTML":
+		if n.IsXML() {
+			return n.InnerXML(), nil
+		}
 		return n.InnerHTML(), nil
 	case "outerHTML":
+		if n.IsXML() {
+			return n.XML(), nil
+		}
 		return n.OuterHTML(), nil
+	case "xml":
+		return n.XML(), nil
 	case "setInnerHTML":
 		frag, err := dom.ParseFragment(n, toStr(arg(1)))
 		if err != nil {
@@ -581,6 +597,27 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.learn(doc)
 		return d.ID(doc), nil
+	case "parseXML": // text, media type
+		doc := dom.ParseXML(toStr(arg(0)), toStr(arg(1)))
+		d.learn(doc)
+		return d.ID(doc), nil
+	case "newXML": // media type
+		return d.ID(dom.NewXML(toStr(arg(0)))), nil
+	case "namespace": // the URI of a prefix at n
+		if uri, _ := n.Namespace(toStr(arg(1))); uri != "" {
+			return uri, nil
+		}
+		return nil, nil
+	case "attrNS": // the full name of n's attribute with a namespace and local name
+		uri, local := toStr(arg(1)), toStr(arg(2))
+		for _, k := range n.AttrNames() {
+			if i := strings.IndexByte(k, ':'); i > 0 && k[i+1:] == local {
+				if at, ok := n.Namespace(k[:i]); at == uri || !ok && uri != "" {
+					return k, nil
+				}
+			}
+		}
+		return attrKey(n, local), nil
 	case "watch": // id, kinds of changes to n itself and to what is in it
 		r := d.ref(n)
 		r.own, r.below = uint8(toInt(arg(1))), uint8(toInt(arg(2)))
@@ -668,24 +705,36 @@ func (d *DOM) call(a []any) (res any, err error) {
 			})
 			return d.idList(out), nil
 		}
-	case "byTag":
-		tag := strings.ToLower(toStr(arg(1)))
-		if tag != "*" && d.useIdx(n) {
-			cand := d.byTag[tag]
-			if n == d.doc {
-				return d.idList(cand), nil
+	case "byTag": // a list, in another list if not all are HTML elements
+		name := toStr(arg(1))
+		tag := strings.ToLower(name)
+		var out []*dom.Node
+		foreign := false
+		add := func(e *dom.Node) bool {
+			if e.NS == "" && e.Tag == tag || e.NS != "" && e.Tag == name || tag == "*" {
+				out = append(out, e)
+				foreign = foreign || e.NS != ""
 			}
-			var out []*dom.Node
-			for _, e := range cand {
-				if isDescendant(e, n) {
-					out = append(out, e)
+			return true
+		}
+		if tag == name && tag != "*" && d.useIdx(n) {
+			for _, e := range d.byTag[tag] {
+				if n == d.doc || isDescendant(e, n) {
+					add(e)
 				}
 			}
-			return d.idList(out), nil
+		} else {
+			d.walk(n, add)
 		}
+		if foreign && tag != "*" {
+			return []any{d.idList(out)}, nil
+		}
+		return d.idList(out), nil
+	case "byTagNS": // namespace ("*" for any), local name
+		uri, name := toStr(arg(1)), toStr(arg(2))
 		var out []*dom.Node
 		d.walk(n, func(e *dom.Node) bool {
-			if tag == "*" || e.Tag == tag {
+			if (uri == "*" || e.NS == dom.ShortNS(uri)) && (name == "*" || e.NS == "" && e.Tag == name || e.NS != "" && dom.Local(e.Tag) == name) {
 				out = append(out, e)
 			}
 			return true
@@ -899,18 +948,6 @@ func attrKey(n *dom.Node, k string) string {
 		return strings.ToLower(k)
 	}
 	return k
-}
-
-func nsShort(uri string) string {
-	switch uri {
-	case "http://www.w3.org/1999/xhtml", "":
-		return ""
-	case "http://www.w3.org/2000/svg":
-		return "svg"
-	case "http://www.w3.org/1998/Math/MathML":
-		return "math"
-	}
-	return uri
 }
 
 func hasClasses(e *dom.Node, want []string) bool {

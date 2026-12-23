@@ -834,6 +834,8 @@
   // ---- XMLHttpRequest -----------------------------------------------------
   class XMLHttpRequestEventTarget extends EventTarget {}
   class XMLHttpRequestUpload extends XMLHttpRequestEventTarget {}
+  // xmlOf is the document in a response, or null if it has an error.
+  const xmlOf = (r) => { const d = new DOMParser().parseFromString(r.text, r.xml); return d.querySelector("parsererror") ? null : d; };
   class XMLHttpRequest extends XMLHttpRequestEventTarget {
     constructor() {
       super();
@@ -881,7 +883,12 @@
       if (this.responseType === "" || this.responseType === "text") return this.responseText;
       return this._res ? this._res.value : null;
     }
-    get responseXML() { return this._res && this.responseType === "document" ? this._res.value : null; }
+    get responseXML() {
+      if (this.responseType !== "" && this.responseType !== "document") throw new DOMException("Failed to read the 'responseXML' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'document' (was '" + this.responseType + "').", "InvalidStateError");
+      const r = this._res;
+      if (!r || this.readyState !== 4) return null;
+      return this.responseType === "document" ? r.value : r.xml ? r.doc ??= xmlOf(r) : null;
+    }
     abort() {
       const run = this._run;
       if (run) { this._run = null; run.abort(); this._reset(); this._end("abort"); }
@@ -919,7 +926,12 @@
             size = got.bytes ? got.bytes.length : text.length;
             res = { text };
             if (kind === "json") { try { res = { value: JSON.parse(text) }; } catch (_) { res = { value: null }; } }
-            else if (kind === "document") res = { value: new DOMParser().parseFromString(text, "text/html") };
+            else {
+              const type = (this._mime || resp.headers.get("content-type") || "text/xml").split(";")[0].trim().toLowerCase();
+              if (type === "image/svg+xml" || type === "application/xhtml+xml") res.xml = type;
+              else if (/^(text|application)\/xml$|\+xml$/.test(type)) res.xml = "application/xml";
+              if (kind === "document") res = { value: res.xml ? xmlOf(res) : type === "text/html" ? new DOMParser().parseFromString(text, type) : null };
+            }
           }
           if (!mine()) return;
           this._res = res;

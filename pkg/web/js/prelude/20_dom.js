@@ -49,7 +49,7 @@
   };
 
   const HTML_NS = "http://www.w3.org/1999/xhtml", SVG_NS = "http://www.w3.org/2000/svg", MATH_NS = "http://www.w3.org/1998/Math/MathML";
-  const nsURI = (ns) => (ns === "" ? HTML_NS : ns === "svg" ? SVG_NS : ns === "math" ? MATH_NS : ns);
+  const nsURI = (ns) => (ns === "" ? HTML_NS : ns === "svg" ? SVG_NS : ns === "math" ? MATH_NS : ns === "none" ? null : ns);
 
   const NT = Symbol("nt"), LN = Symbol("ln"), NS = Symbol("ns");
   function wrapKnown(id, type, tag, ns) {
@@ -361,12 +361,13 @@
     if (!o || !o[ID]) throw new TypeError("Illegal invocation");
     return o[ID];
   };
+  let anyXML = false; // whether a document was made from XML
   class Node extends EventTarget {
     get nodeType() { checkNode(this); return this[NT]; }
     get nodeName() {
       checkNode(this);
       const t = this[NT], tag = this[LN], ns = this[NS];
-      if (t === 1) return ns === "" ? tag.toUpperCase() : tag;
+      if (t === 1) return ns === "" && !(anyXML && this.ownerDocument[NS] === "xml") ? tag.toUpperCase() : tag;
       if (t === 10) return tag;
       return names[t];
     }
@@ -539,10 +540,10 @@
       return res;
     },
     getElementsByTagName(t) {
-      const s = String(t), low = s === "*" ? "*" : s.toLowerCase();
-      return collectionTag(rawD("byTag", this[ID], low), low);
+      const s = String(t), ids = rawD("byTag", this[ID], s);
+      return typeof ids[0] === "object" ? collection(ids[0]) : collectionTag(ids, s.toLowerCase());
     },
-    getElementsByTagNameNS(ns, t) { return collection(rawD("byTag", this[ID], String(t))); },
+    getElementsByTagNameNS(ns, t) { return collection(rawD("byTagNS", this[ID], ns === null ? "" : String(ns), String(t))); },
     getElementsByClassName(c) { return collection(rawD("byClass", this[ID], String(c))); },
   };
   const childNode = {
@@ -857,7 +858,7 @@
   });
 
   class Attr {
-    constructor(el, name, value) { this.ownerElement = el; this.name = name; this.localName = name; this._value = value; this.namespaceURI = null; this.prefix = null; this.specified = true; }
+    constructor(el, name, value) { this.ownerElement = el; this.name = name; const i = name.indexOf(":"); this.localName = i > 0 ? name.slice(i + 1) : name; this._value = value; this.prefix = i > 0 ? name.slice(0, i) : null; this.namespaceURI = el && (i > 0 || name === "xmlns") ? rawD("namespace", el[ID], i > 0 ? this.prefix : name) : null; this.specified = true; }
     get value() { return this.ownerElement ? this.ownerElement.getAttribute(this.name) : this._value; }
     set value(v) { if (this.ownerElement) this.ownerElement.setAttribute(this.name, v); else this._value = String(v); }
     get nodeName() { return this.name; }
@@ -871,9 +872,9 @@
 
   class Element extends Node {
     get tagName() { return this.nodeName; }
-    get localName() { checkNode(this); return this[LN]; }
+    get localName() { checkNode(this); const n = this[LN]; return this[NS] === "" ? n : n.slice(n.indexOf(":") + 1); }
     get namespaceURI() { return nsURI(rawD("info", checkNode(this))[2]); }
-    get prefix() { checkNode(this); return null; }
+    get prefix() { checkNode(this); const n = this[LN], i = this[NS] === "" ? 0 : n.indexOf(":"); return i > 0 ? n.slice(0, i) : null; }
     get id() { return this.getAttribute("id") || ""; }
     set id(v) { this.setAttribute("id", v); }
     get className() { return this.getAttribute("class") || ""; }
@@ -890,9 +891,9 @@
     get customElementRegistry() { checkNode(this); return g.customElements || null; }
     get activeViewTransition() { checkNode(this); return null; }
     getAttribute(n) { return rawD("getAttr", checkNode(this), String(n)); }
-    getAttributeNS(ns, n) { return rawD("getAttr", checkNode(this), String(n)); }
+    getAttributeNS(ns, n) { return rawD("getAttr", checkNode(this), rawD("attrNS", this[ID], ns === null ? "" : String(ns), String(n))); }
     hasAttribute(n) { return rawD("hasAttr", checkNode(this), String(n)); }
-    hasAttributeNS(ns, n) { return rawD("hasAttr", checkNode(this), String(n)); }
+    hasAttributeNS(ns, n) { return rawD("hasAttr", checkNode(this), rawD("attrNS", this[ID], ns === null ? "" : String(ns), String(n))); }
     hasAttributes() { return rawD("attrs", checkNode(this)).length > 0; }
     setAttribute(n, v) {
       n = String(n);
@@ -911,7 +912,7 @@
       if (mine) _int.__guard(def.attribute, this, [low, old, v, null]);
       if (relink || tag === "img" && low === "src" && v !== "") __host("resource", this[ID]);
     }
-    setAttributeNS(ns, n, v) { this.setAttribute(String(n).replace(/^.*:/, ""), v); }
+    setAttributeNS(ns, n, v) { if (this.ownerDocument[NS] === "xml") return this.setAttribute(n, v); this.setAttribute(String(n).replace(/^.*:/, ""), v); }
     removeAttribute(n) {
       n = String(n);
       const low = this[NS] === "" ? n.toLowerCase() : n, def = this[DEF];
@@ -1909,9 +1910,14 @@
     createSVGMatrix() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; }
   };
   define(g, "SVGSVGElement", SVGSVGElement);
-  for (const n of ["SVGPathElement", "SVGGElement", "SVGRectElement", "SVGCircleElement", "SVGUseElement", "SVGTextElement", "SVGPolygonElement", "SVGLineElement", "SVGEllipseElement", "SVGPolylineElement", "SVGDefsElement", "SVGImageElement", "SVGForeignObjectElement", "SVGSymbolElement", "SVGTSpanElement"])
-    define(g, n, class extends SVGGraphicsElement {});
-  const svgClasses = { svg: SVGSVGElement, path: g.SVGPathElement, g: g.SVGGElement, rect: g.SVGRectElement, circle: g.SVGCircleElement, use: g.SVGUseElement, text: g.SVGTextElement,
+  for (const n of ["SVGPathElement", "SVGGElement", "SVGRectElement", "SVGCircleElement", "SVGUseElement", "SVGTextElement", "SVGPolygonElement", "SVGLineElement", "SVGEllipseElement", "SVGPolylineElement", "SVGDefsElement", "SVGImageElement", "SVGForeignObjectElement", "SVGSymbolElement", "SVGTSpanElement", "SVGAElement", "SVGSwitchElement"])
+    define(g, n, { [n]: class extends SVGGraphicsElement {} }[n]);
+  for (const n of ["SVGTitleElement", "SVGDescElement", "SVGMetadataElement", "SVGStyleElement", "SVGScriptElement", "SVGStopElement", "SVGMaskElement", "SVGClipPathElement", "SVGPatternElement", "SVGMarkerElement", "SVGFilterElement", "SVGViewElement", "SVGGradientElement"])
+    if (!g[n]) define(g, n, { [n]: class extends SVGElement {} }[n]);
+  for (const n of ["SVGLinearGradientElement", "SVGRadialGradientElement"]) if (!g[n]) define(g, n, { [n]: class extends g.SVGGradientElement {} }[n]);
+  const svgClasses = { a: g.SVGAElement, switch: g.SVGSwitchElement, title: g.SVGTitleElement, desc: g.SVGDescElement, metadata: g.SVGMetadataElement, style: g.SVGStyleElement, script: g.SVGScriptElement,
+    stop: g.SVGStopElement, mask: g.SVGMaskElement, clipPath: g.SVGClipPathElement, pattern: g.SVGPatternElement, marker: g.SVGMarkerElement, filter: g.SVGFilterElement, view: g.SVGViewElement,
+    linearGradient: g.SVGLinearGradientElement, radialGradient: g.SVGRadialGradientElement, svg: SVGSVGElement, path: g.SVGPathElement, g: g.SVGGElement, rect: g.SVGRectElement, circle: g.SVGCircleElement, use: g.SVGUseElement, text: g.SVGTextElement,
     polygon: g.SVGPolygonElement, line: g.SVGLineElement, ellipse: g.SVGEllipseElement, polyline: g.SVGPolylineElement, defs: g.SVGDefsElement, image: g.SVGImageElement,
     foreignObject: g.SVGForeignObjectElement, symbol: g.SVGSymbolElement, tspan: g.SVGTSpanElement };
   define(g, "MathMLElement", class MathMLElement extends Element {});
@@ -1967,13 +1973,13 @@
   function protoFor(type, tag, ns) {
     switch (type) {
       case 1:
-        if (ns === "svg") return (svgClasses[tag] || SVGGraphicsElement).prototype;
+        if (ns === "svg") return (svgClasses[tag] || SVGElement).prototype;
         if (ns === "math") return g.MathMLElement.prototype;
         if (ns !== "") return Element.prototype;
         return (classes[tag] || (tag.includes("-") ? HTMLElementBase : (/^(article|section|nav|aside|header|footer|main|address|figure|figcaption|summary|b|i|u|s|em|strong|small|code|kbd|samp|var|sub|sup|mark|abbr|cite|dfn|bdi|bdo|ruby|rt|rp|wbr|center|hgroup|search|tt|big|strike|nobr|acronym|noembed|noframes|plaintext)$/.test(tag) ? HTMLElementBase : g.HTMLUnknownElement))).prototype;
       case 3: return Text.prototype;
       case 8: return Comment.prototype;
-      case 9: return g.Document.prototype;
+      case 9: return ns === "xml" ? XMLDocument.prototype : g.Document.prototype;
       case 10: return DocumentType.prototype;
       case 11: return DocumentFragment.prototype;
     }
@@ -2351,6 +2357,7 @@
         low = tag.toLowerCase();
         if (validTagNames.size < 256) validTagNames.set(tag, low);
       }
+      if (this[NS] === "xml") return wrap(rawD("createNS", this[LN] === "application/xhtml+xml" ? HTML_NS : "", tag, this[ID]));
       const other = this !== g.document;
       const el = wrapKnown(other ? rawD("create", low, this[ID]) : rawD("create", low), 1, low, "");
       if (low === "script") forceAsync.add(el);
@@ -2362,9 +2369,9 @@
       return el;
     }
     createElementNS(ns, qname, opts) {
-      const local = String(qname).replace(/^.*:/, "");
-      if (ns === HTML_NS || ns === null || ns === "") return this.createElement(local, opts);
-      return wrap(rawD("createNS", String(ns), local, this[ID]));
+      const local = String(qname).replace(/^.*:/, ""), xml = this[NS] === "xml";
+      if (ns === HTML_NS && !xml) return this.createElement(local, opts);
+      return wrap(rawD("createNS", ns === null ? "" : String(ns), ns === HTML_NS || ns === SVG_NS || ns === MATH_NS ? local : String(qname), this[ID]));
     }
     createTextNode(s) { return wrapKnown(rawD("createText", String(s), this[ID]), 3, "", ""); }
     createComment(s) { return wrapKnown(rawD("createComment", String(s), this[ID]), 8, "", ""); }
@@ -2429,7 +2436,7 @@
     get characterSet() { return "UTF-8"; }
     get charset() { return "UTF-8"; }
     get inputEncoding() { return "UTF-8"; }
-    get contentType() { return "text/html"; }
+    get contentType() { return this[NS] === "xml" ? this[LN] : "text/html"; }
     get designMode() { return "off"; }
     set designMode(v) {}
     get dir() { return this.documentElement ? this.documentElement.dir : ""; }
@@ -2463,7 +2470,13 @@
     get implementation() {
       return {
         createHTMLDocument: (title) => { const d = otherDocument(call("parseDocument", "<!DOCTYPE html><html><head><title></title></head><body></body></html>")); if (title !== undefined) d.title = title; return d; },
-        createDocument: () => otherDocument(call("parseDocument", "")),
+        createDocument: (ns, name, type) => {
+          anyXML = true;
+          const d = otherDocument(rawD("newXML", ns === HTML_NS ? "application/xhtml+xml" : ns === SVG_NS ? "image/svg+xml" : "application/xml"));
+          if (type && type[ID]) d.appendChild(type);
+          if (name !== null && name !== undefined && name !== "") d.appendChild(d.createElementNS(ns, name));
+          return d;
+        },
         createDocumentType: (name) => ({ nodeType: 10, name, publicId: "", systemId: "" }),
         hasFeature: () => true,
       };
@@ -2548,10 +2561,16 @@
   define(g, "DocumentFragment", DocumentFragment);
 
   define(g, "DOMParser", class DOMParser {
-    parseFromString(s, type) { return otherDocument(call("parseDocument", String(s))); }
+    parseFromString(s, type) {
+      s = String(s); type = String(type);
+      if (type === "text/html") return otherDocument(call("parseDocument", s));
+      if (!/^(text\/xml|application\/xml|application\/xhtml\+xml|image\/svg\+xml)$/.test(type)) throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': The provided value '" + type + "' is not a valid enum value of type SupportedType.");
+      anyXML = true;
+      return otherDocument(rawD("parseXML", s, type));
+    }
   });
   define(g, "XMLSerializer", class XMLSerializer {
-    serializeToString(n) { return n.nodeType === 1 ? n.outerHTML : n.nodeType === 9 ? n.documentElement.outerHTML : n.nodeType === 3 ? n.data : ""; }
+    serializeToString(n) { return rawD("xml", need(n, "serializeToString' on 'XMLSerializer")); }
   });
 
   define(g, "document", wrap(rawD("doc")));
