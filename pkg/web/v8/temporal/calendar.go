@@ -655,7 +655,7 @@ func (c *Calendar) MonthDayFrom(f Fields, constrain bool) (Date, error) {
 		y := 1972
 		if f.Year != nil {
 			if y = *f.Year; y > maxYear || y < -maxYear {
-				y = 1972 + y%400
+				y = 2000 + y%400 // the leap years repeat
 			}
 		}
 		info := isoYear(y)

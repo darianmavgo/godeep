@@ -223,5 +223,6 @@ func (iso *Isolate) installBuiltins() {
 	iso.installRegExp()
 	iso.installDate()
 	iso.installIntl()
+	iso.installTemporal()
 	iso.installMisc()
 }

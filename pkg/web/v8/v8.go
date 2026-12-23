@@ -28,10 +28,11 @@ type (
 // Isolate is an isolated pure-Go V8 JavaScript execution instance with its own
 // Hidden Class (Shape) tree, global object, prototypes, call stack, and 4-tier pipeline.
 type Isolate struct {
-	started []started // scripts whose unused syntax trees are still there
-	shapes  *value.ShapeTree
-	global  *value.Object
-	cells   map[string]*value.Cell
+	temporal *temporalClasses
+	started  []started // scripts whose unused syntax trees are still there
+	shapes   *value.ShapeTree
+	global   *value.Object
+	cells    map[string]*value.Cell
 
 	objProto, funcProto, arrProto, strProto, numProto *value.Object
 	boolProto, bigIntProto, symProto                  *value.Object

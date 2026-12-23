@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -920,6 +921,7 @@ type dateFormat struct {
 	h12                                                                     bool
 	hc, ca, nu                                                              string
 	bound                                                                   V
+	plain                                                                   bool // made without any option that names a part of a date
 }
 
 func fixedZone(s string) (*time.Location, string, bool) {
@@ -1007,7 +1009,9 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 			if !validType(s) {
 				return nil, iso.throw("RangeError", "Invalid %s : %s", k.key, s)
 			}
-			_ = k.p
+			if k.key == "calendar" && strings.EqualFold(s, "iso8601") {
+				f.ca = "iso8601"
+			}
 		}
 	}
 	h12, hasH12 := o.boolean("hour12")
@@ -1083,6 +1087,7 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 		if required != "date" && clock {
 			need = false
 		}
+		f.plain = need
 		if need && defaults != "time" {
 			f.year, f.month, f.day = "numeric", "numeric", "numeric"
 		}
@@ -1766,6 +1771,21 @@ func (iso *Isolate) installIntl() {
 		}
 		return t, nil
 	}
+	// show formats a time in milliseconds or a Temporal object.
+	show := func(ctx Ctx, f *dateFormat, v V) ([]part, error) {
+		if x := slot(v); x != nil && !isDuration(v) {
+			g, t, err := iso.temporalFormat(f, x)
+			if err != nil {
+				return nil, err
+			}
+			return g.parts(t), nil
+		}
+		t, err := when(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		return f.parts(t), nil
+	}
 	iso.getter(dp, "format", "format", func(_ Ctx, this V, _ []V) (V, error) {
 		x, err := dThis("format", this)
 		if err != nil {
@@ -1774,11 +1794,8 @@ func (iso *Isolate) installIntl() {
 		f := x.(*dateFormat)
 		if f.bound.Kind == kindUndef {
 			f.bound = iso.fn("", 1, func(ctx Ctx, _ V, a []V) (V, error) {
-				t, err := when(ctx, arg(a, 0))
-				if err != nil {
-					return V{}, err
-				}
-				return str(joinPartList(f.parts(t))), nil
+				l, err := show(ctx, f, arg(a, 0))
+				return str(joinPartList(l)), err
 			})
 		}
 		return f.bound, nil
@@ -1788,11 +1805,11 @@ func (iso *Isolate) installIntl() {
 		if err != nil {
 			return V{}, err
 		}
-		t, err := when(ctx, arg(a, 0))
+		l, err := show(ctx, x.(*dateFormat), arg(a, 0))
 		if err != nil {
 			return V{}, err
 		}
-		return iso.partsArray(x.(*dateFormat).parts(t), nil), nil
+		return iso.partsArray(l, nil), nil
 	})
 	dRange := func(ctx Ctx, name string, this V, a []V) ([]part, []part, error) {
 		x, err := dThis(name, this)
@@ -1802,16 +1819,16 @@ func (iso *Isolate) installIntl() {
 		if arg(a, 0).Kind == kindUndef || arg(a, 1).Kind == kindUndef {
 			return nil, nil, iso.typeError("startDate or endDate cannot be undefined")
 		}
-		s, err := when(ctx, a[0])
-		if err != nil {
-			return nil, nil, err
-		}
-		e, err := when(ctx, a[1])
-		if err != nil {
-			return nil, nil, err
-		}
 		f := x.(*dateFormat)
-		return f.parts(s), f.parts(e), nil
+		if p, q := slot(a[0]), slot(a[1]); (p != nil || q != nil) && reflect.TypeOf(p) != reflect.TypeOf(q) {
+			return nil, nil, iso.typeError("startDate and endDate must be of the same type")
+		}
+		s, err := show(ctx, f, a[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		e, err := show(ctx, f, a[1])
+		return s, e, err
 	}
 	iso.method(dp, "formatRange", 2, func(ctx Ctx, this V, a []V) (V, error) {
 		s, e, err := dRange(ctx, "formatRange", this, a)
