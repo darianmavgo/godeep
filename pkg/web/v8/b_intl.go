@@ -3,8 +3,8 @@ package v8
 import (
 	"fmt"
 	"math"
-	"math/big"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,12 +13,14 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"godeep/pkg/web/v8/cldr"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 )
 
-// Intl formats for English only: other locales are accepted and resolve to
-// themselves when they are well formed, but their text is English.
+// Intl takes its language data from package cldr (b_intl_number.go,
+// b_intl_date.go, b_intl_names.go). Still in English for every language: the
+// long names of time zones. Calendars other than the Gregorian are not shown.
 
 func isAlpha(s string) bool {
 	for i := 0; i < len(s); i++ {
@@ -264,13 +266,22 @@ func (iso *Isolate) localeList(ctx Ctx, v V) ([]string, error) {
 	return out, nil
 }
 
-// availableLangs are the languages that resolve to themselves.
-var availableLangs = strings.Fields("af am ar as az be bg bn bs ca cs cy da de el en es et eu fa fi fil fr ga gl gu he hi hr hu hy id is it ja ka kk km kn ko ky lo lt lv mk ml mn mr ms my nb ne nl no or pa pl ps pt ro ru sd si sk sl sq sr sv sw ta te th tk tr uk ur uz vi yo zh zu")
+// available shortens a tag to a locale that there is data for.
+func (t localeTag) available() (localeTag, bool) {
+	t.variants = nil
+	for _, f := range []func(){func() {}, func() { t.region = "" }, func() { t.script = "" }} {
+		if f(); cldr.Supported(t.base()) {
+			return t, true
+		}
+	}
+	return t, false
+}
 
 func (iso *Isolate) resolveLocale(ctx Ctx, v V) (localeTag, error) {
 	l, err := iso.localeList(ctx, v)
 	for _, s := range l {
-		if t, _ := parseLocale(s); slices.Contains(availableLangs, t.lang) {
+		t, _ := parseLocale(s)
+		if t, ok := t.available(); ok {
 			return t, err
 		}
 	}
@@ -402,53 +413,7 @@ type numFormat struct {
 	bound                                            V
 }
 
-var currencyDigits = map[string]int{"JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "XAF": 0, "XOF": 0, "XPF": 0, "PYG": 0, "UGX": 0, "RWF": 0, "KMF": 0, "GNF": 0, "DJF": 0, "BIF": 0, "VUV": 0, "BHD": 3, "KWD": 3, "OMR": 3, "JOD": 3, "TND": 3, "LYD": 3, "IQD": 3}
-
-var currencySymbols = map[string]string{"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "INR": "₹", "CNY": "CN¥", "KRW": "₩", "BRL": "R$", "CAD": "CA$", "AUD": "A$", "MXN": "MX$", "NZD": "NZ$", "HKD": "HK$", "ILS": "₪", "VND": "₫", "TWD": "NT$", "XAF": "FCFA", "XOF": "F\u202fCFA", "XPF": "CFPF", "PHP": "₱"}
-
-var currencyNames = map[string]string{"USD": "US dollars", "EUR": "euros", "GBP": "British pounds", "JPY": "Japanese yen", "INR": "Indian rupees", "CNY": "Chinese yuan", "CAD": "Canadian dollars", "AUD": "Australian dollars", "MXN": "Mexican pesos", "BRL": "Brazilian reals", "KRW": "South Korean won", "CHF": "Swiss francs"}
-
-var units = map[string][3]string{ // short, narrow, long
-	"acre": {" ac", "ac", " acres"}, "bit": {" bit", "bit", " bits"}, "byte": {" byte", "B", " bytes"}, "celsius": {"°C", "°C", " degrees Celsius"},
-	"centimeter": {" cm", "cm", " centimeters"}, "day": {" days", "d", " days"}, "degree": {" deg", "°", " degrees"}, "fahrenheit": {"°F", "°", " degrees Fahrenheit"},
-	"fluid-ounce": {" fl oz", "fl oz", " fluid ounces"}, "foot": {" ft", "′", " feet"}, "gallon": {" gal", "gal", " gallons"}, "gigabit": {" Gb", "Gb", " gigabits"},
-	"gigabyte": {" GB", "GB", " gigabytes"}, "gram": {" g", "g", " grams"}, "hectare": {" ha", "ha", " hectares"}, "hour": {" hr", "h", " hours"}, "inch": {" in", "″", " inches"},
-	"kilobit": {" kb", "kb", " kilobits"}, "kilobyte": {" kB", "kB", " kilobytes"}, "kilogram": {" kg", "kg", " kilograms"}, "kilometer": {" km", "km", " kilometers"},
-	"liter": {" L", "L", " liters"}, "megabit": {" Mb", "Mb", " megabits"}, "megabyte": {" MB", "MB", " megabytes"}, "meter": {" m", "m", " meters"}, "microsecond": {" μs", "μs", " microseconds"},
-	"mile": {" mi", "mi", " miles"}, "mile-scandinavian": {" smi", "smi", " mile-scandinavian"}, "milliliter": {" mL", "mL", " milliliters"}, "millimeter": {" mm", "mm", " millimeters"},
-	"millisecond": {" ms", "ms", " milliseconds"}, "minute": {" min", "m", " minutes"}, "month": {" mths", "m", " months"}, "nanosecond": {" ns", "ns", " nanoseconds"},
-	"ounce": {" oz", "oz", " ounces"}, "percent": {"%", "%", " percent"}, "petabyte": {" PB", "PB", " petabytes"}, "pound": {" lb", "#", " pounds"}, "second": {" sec", "s", " seconds"},
-	"stone": {" st", "st", " stones"}, "terabit": {" Tb", "Tb", " terabits"}, "terabyte": {" TB", "TB", " terabytes"}, "week": {" wks", "w", " weeks"}, "yard": {" yd", "yd", " yards"}, "year": {" yrs", "y", " years"},
-}
-
-func unitText(u, disp string, one bool) string {
-	x := units[u]
-	switch disp {
-	case "narrow":
-		return x[1]
-	case "long":
-		if one {
-			switch u {
-			case "foot":
-				return " foot"
-			case "inch":
-				return " inch"
-			case "celsius":
-				return " degree Celsius"
-			case "fahrenheit":
-				return " degree Fahrenheit"
-			case "percent":
-				return " percent"
-			}
-			return strings.TrimSuffix(x[2], "s")
-		}
-		return x[2]
-	}
-	if one {
-		return strings.TrimSuffix(x[0], "s")
-	}
-	return x[0]
-}
+var unitNames = strings.Fields("acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gigabit gigabyte gram hectare hour inch kilobit kilobyte kilogram kilometer liter megabit megabyte meter microsecond mile mile-scandinavian milliliter millimeter millisecond minute month nanosecond ounce percent petabyte pound second stone terabit terabyte week yard year")
 
 func (iso *Isolate) newNumFormat(ctx Ctx, locales, opts V) (*numFormat, error) {
 	t, err := iso.resolveLocale(ctx, locales)
@@ -459,11 +424,13 @@ func (iso *Isolate) newNumFormat(ctx Ctx, locales, opts V) (*numFormat, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &numFormat{loc: t, nu: "latn"}
+	f := &numFormat{loc: t}
 	o.str("localeMatcher", "", "lookup", "best fit")
-	if nu := o.str("numberingSystem", ""); nu != "" && o.err == nil && !validType(nu) {
+	nu := o.str("numberingSystem", "")
+	if nu != "" && o.err == nil && !validType(nu) {
 		return nil, iso.throw("RangeError", "Invalid numberingSystem : %s", nu)
 	}
+	f.nu = f.loc.numbering(nu)
 	f.style = o.str("style", "decimal", "decimal", "percent", "currency", "unit")
 	f.currency = o.str("currency", "")
 	if o.err == nil && f.currency != "" && (len(f.currency) != 3 || !isAlpha(f.currency)) {
@@ -478,8 +445,7 @@ func (iso *Isolate) newNumFormat(ctx Ctx, locales, opts V) (*numFormat, error) {
 	f.unit = o.str("unit", "")
 	if o.err == nil && f.unit != "" {
 		a, b, _ := strings.Cut(f.unit, "-per-")
-		_, ok := units[a]
-		if _, ok2 := units[b]; !ok || b != "" && !ok2 {
+		if !slices.Contains(unitNames, a) || b != "" && !slices.Contains(unitNames, b) {
 			return nil, iso.throw("RangeError", "Invalid unit argument for Intl.NumberFormat() '%s'", f.unit)
 		}
 	}
@@ -491,10 +457,7 @@ func (iso *Isolate) newNumFormat(ctx Ctx, locales, opts V) (*numFormat, error) {
 	lo, hi := 0, 3
 	switch f.style {
 	case "currency":
-		lo = 2
-		if d, ok := currencyDigits[f.currency]; ok {
-			lo = d
-		}
+		lo = cldr.CurrencyDigits(f.currency)
 		hi = lo
 		if f.notation != "standard" {
 			lo, hi = 0, 0
@@ -636,6 +599,15 @@ func roundDecimal(d string, n, keep int, neg bool, mode string) (string, int) {
 
 // decimal returns the digits of v and where the point is among them.
 func decimal(v V) (d string, n int, neg bool) {
+	if v.Kind == value.KindString {
+		s := v.Str
+		s, neg = strings.CutPrefix(strings.TrimPrefix(s, "+"), "-")
+		s, e, _ := strings.Cut(strings.ToLower(s), "e")
+		a, b, _ := strings.Cut(s, ".")
+		n, _ = strconv.Atoi(e)
+		s = strings.TrimLeft(a+b, "0")
+		return s, n + len(a) - (len(a+b) - len(s)), neg
+	}
 	if v.Kind == value.KindBigInt {
 		s := v.Big().String()
 		neg = v.Big().Sign() < 0
@@ -655,9 +627,6 @@ func (f *numFormat) digits(d string, n int, neg bool) (string, string) {
 	d = strings.TrimLeft(d, "0")
 	if d == "" {
 		n = 0
-	} else {
-		full, fn := decimalTrim(d, n)
-		d, n = full, fn
 	}
 	bySig, byFrac := false, false
 	switch {
@@ -703,41 +672,23 @@ func (f *numFormat) digits(d string, n int, neg bool) (string, string) {
 	return ip, fp
 }
 
-func decimalTrim(d string, n int) (string, int) { return d, n }
+func (f *numFormat) parts(v V) []part { return f.text(v, false).parts() }
 
-func group(ip string, mode string) []part {
-	if mode == "false" || len(ip) <= 3 || mode == "min2" && len(ip) < 5 {
-		return []part{{"integer", ip}}
-	}
-	var l []part
-	k := len(ip) % 3
-	if k > 0 {
-		l = append(l, part{"integer", ip[:k]})
-	}
-	for ; k < len(ip); k += 3 {
-		if len(l) > 0 {
-			l = append(l, part{"group", ","})
-		}
-		l = append(l, part{"integer", ip[k : k+3]})
-	}
-	return l
-}
-
-func (f *numFormat) parts(v V) []part {
-	var body []part
-	neg, zero, one := false, false, false
+// text formats a number, or with approx one that is about that much.
+func (f *numFormat) text(v V, approx bool) *numText {
+	t := &numText{plural: "other"}
+	neg, zero := false, false
 	x := 0.0
-	if v.Kind != value.KindBigInt {
+	if v.Kind != value.KindBigInt && v.Kind != value.KindString {
 		x = v.ToNumber()
 	}
-	exp := 0
 	compact := ""
 	switch {
 	case x != x:
-		body = []part{{"nan", "NaN"}}
+		t.body = []part{{"nan", f.symbol("nan")}}
 	case math.IsInf(x, 0):
 		neg = x < 0
-		body = []part{{"infinity", "∞"}}
+		t.body = []part{{"infinity", f.symbol("infinity")}}
 	default:
 		d, n, ng := decimal(v)
 		neg = ng
@@ -745,145 +696,77 @@ func (f *numFormat) parts(v V) []part {
 		if f.style == "percent" {
 			n += 2
 		}
-		shift := 0
-		if !zero {
-			switch f.notation {
-			case "scientific":
-				shift = n - 1
-			case "engineering":
-				shift = int(math.Floor(float64(n-1)/3)) * 3
-			case "compact":
-				shift = min(max((n-1)/3*3, 0), 12)
+		shift := func(n int) int {
+			switch {
+			case zero:
+			case f.notation == "scientific":
+				return n - 1
+			case f.notation == "engineering":
+				return int(math.Floor(float64(n-1)/3)) * 3
+			case f.notation == "compact":
+				return f.compactShift(n - 1)
 			}
+			return 0
 		}
-		ip, fp := f.digits(d, n-shift, neg)
-		if f.notation == "compact" && len(ip) > 3 && shift < 12 && !zero {
-			shift += 3
-			ip, fp = f.digits(d, n-shift, neg)
-		}
-		exp = shift
-		if f.notation == "compact" && shift > 0 {
-			compact = map[int]string{3: "K", 6: "M", 9: "B", 12: "T"}[shift]
-			if f.compact == "long" {
-				compact = map[int]string{3: "thousand", 6: "million", 9: "billion", 12: "trillion"}[shift]
+		exp := shift(n)
+		ip, fp := f.digits(d, n-exp, neg)
+		if f.notation != "standard" && !zero {
+			// Rounding can make 999.9 a thousand.
+			if i := strings.TrimLeft(ip, "0"); len(i) > max(n-exp, 0) && i != "" {
+				if e := shift(n + 1); e != exp {
+					exp = e
+					ip, fp = f.digits(d, n-exp, neg)
+				}
+				n++
 			}
 		}
 		zero = strings.Trim(ip+fp, "0") == ""
-		one = ip == "1" && fp == ""
-		body = group(ip, f.grouping)
+		dec, sep := "decimal", "group"
+		if f.style == "currency" {
+			for k, s := range map[*string]string{&dec: "currencyDecimal", &sep: "currencyGroup"} {
+				if f.loc.data().Get(cldr.Core, "n/"+f.nu+"/symbols/"+s) != "" {
+					*k = s
+				}
+			}
+		}
+		key := "decimalFormat"
+		if f.style == "currency" && f.display != "name" {
+			key = "currencyFormat"
+		} else if f.style == "percent" {
+			key = "percentFormat"
+		}
+		t.body = f.group(ip, parseNumPattern(f.pattern("patterns/"+key)), f.symbol(sep))
 		if fp != "" {
-			body = append(body, part{"decimal", "."}, part{"fraction", fp})
+			t.body = append(t.body, part{"decimal", f.symbol(dec)}, part{"fraction", localDigits(fp, f.nu)})
 		}
-		if f.notation == "scientific" || f.notation == "engineering" {
-			body = append(body, part{"exponentSeparator", "E"})
+		switch f.notation {
+		case "scientific", "engineering":
+			t.exp = append(t.exp, part{"exponentSeparator", f.symbol("exponential")})
 			if exp < 0 {
-				body = append(body, part{"exponentMinusSign", "-"})
-				exp = -exp
+				t.exp = append(t.exp, part{"exponentMinusSign", f.symbol("minusSign")})
 			}
-			body = append(body, part{"exponentInteger", strconv.Itoa(exp)})
-		}
-		if compact != "" {
-			if f.compact == "long" {
-				body = append(body, part{"literal", " "})
+			t.exp = append(t.exp, part{"exponentInteger", localDigits(strconv.Itoa(max(exp, -exp)), f.nu)})
+			t.plural = f.loc.data().Plural(ip, fp, 0, false)
+		case "compact":
+			t.plural = f.loc.data().Plural(ip, fp, 0, false)
+			if exp > 0 {
+				compact = f.compactPattern(min(n-1, 14), t.plural)
+				t.plural = f.loc.data().Plural(ip, fp, exp, false)
 			}
-			body = append(body, part{"compact", compact})
+		default:
+			t.plural = f.loc.data().Plural(ip, fp, 0, false)
 		}
 	}
-	mode, acc := strings.CutSuffix(f.sign, " accounting")
-	sign := ""
-	switch mode {
-	case "auto":
-		if neg {
-			sign = "-"
-		}
-	case "always":
-		if sign = "+"; neg {
-			sign = "-"
-		}
-	case "exceptZero":
-		if !zero && x == x {
-			if sign = "+"; neg {
-				sign = "-"
-			}
-		}
-	case "negative":
-		if neg && !zero {
-			sign = "-"
-		}
-	}
-	var l []part
-	paren := acc && sign == "-"
+	mode := strings.TrimSuffix(f.sign, " accounting")
+	sign := rune(0)
 	switch {
-	case paren:
-		l = append(l, part{"literal", "("})
-	case sign == "-":
-		l = append(l, part{"minusSign", "-"})
-	case sign == "+":
-		l = append(l, part{"plusSign", "+"})
+	case neg && (mode == "auto" || mode == "always" || (mode == "exceptZero" || mode == "negative") && !zero):
+		sign = markMinus
+	case !neg && (mode == "always" || mode == "exceptZero" && !zero && x == x):
+		sign = markPlus
 	}
-	switch f.style {
-	case "currency":
-		sym := f.currency
-		switch f.display {
-		case "symbol", "narrowSymbol":
-			if s := currencySymbols[f.currency]; s != "" {
-				sym = s
-				if f.display == "narrowSymbol" {
-					sym = strings.TrimLeft(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-				}
-			}
-		case "name":
-			sym = f.currency
-			if s := currencyNames[f.currency]; s != "" {
-				sym = s
-				if one {
-					sym = strings.TrimSuffix(s, "s")
-				}
-			}
-			l = append(append(l, body...), part{"literal", " "}, part{"currency", sym})
-			return l
-		}
-		l = append(l, part{"currency", sym})
-		if unicode.IsLetter(rune(sym[len(sym)-1])) {
-			l = append(l, part{"literal", "\u00a0"})
-		}
-		l = append(l, body...)
-	case "percent":
-		l = append(append(l, body...), part{"percentSign", "%"})
-	case "unit":
-		l = append(l, body...)
-		a, b, per := strings.Cut(f.unit, "-per-")
-		t := unitText(a, f.unitDisp, one)
-		if per {
-			switch {
-			case f.unit == "mile-per-hour" && f.unitDisp != "long":
-				t = " mph"
-				if f.unitDisp == "narrow" {
-					t = "mph"
-				}
-			case f.unitDisp == "long":
-				t += " per" + unitText(b, "long", true)
-			default:
-				u := unitText(b, "narrow", true)
-				t += "/" + strings.TrimSpace(u)
-			}
-		}
-		if strings.HasPrefix(t, " ") {
-			l = append(l, part{"literal", " "})
-			t = t[1:]
-		}
-		typ := "unit"
-		if f.unit == "percent" && t == "%" {
-			typ = "percentSign"
-		}
-		l = append(l, part{typ, t})
-	default:
-		l = append(l, body...)
-	}
-	if paren {
-		l = append(l, part{"literal", ")"})
-	}
-	return l
+	f.wrap(t, sign, approx, compact)
+	return t
 }
 
 func (iso *Isolate) formatNumber(ctx Ctx, v, locales, opts V) (V, error) {
@@ -894,16 +777,20 @@ func (iso *Isolate) formatNumber(ctx Ctx, v, locales, opts V) (V, error) {
 	return str(joinPartList(f.parts(v))), nil
 }
 
-// intlNumber converts the argument of format, keeping long decimal strings
-// as BigInts where possible.
+var decimalText = regexp.MustCompile(`^[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE]([-+]?[0-9]+))?$`)
+
+// intlNumber converts the argument of format, keeping decimal strings as they
+// are, since they can be more precise than a number.
 func (iso *Isolate) intlNumber(ctx Ctx, v V) (V, error) {
 	x, err := ignition.ToPrimitive(ctx, iso, v, "number")
 	if err != nil || x.Kind == value.KindBigInt {
 		return x, err
 	}
-	if x.Kind == value.KindString && len(x.Str) > 15 && isDigits(strings.TrimPrefix(x.Str, "-")) {
-		b, _ := new(big.Int).SetString(x.Str, 10)
-		return value.FromBigInt(b), nil
+	if x.Kind == value.KindString {
+		s := strings.TrimFunc(x.Str, value.IsSpace)
+		if m := decimalText.FindStringSubmatch(s); m != nil && len(m[1]) < 6 {
+			return str(s), nil
+		}
 	}
 	f, err := ignition.ToNumber(ctx, iso, x)
 	return num(f), err
@@ -921,7 +808,8 @@ type dateFormat struct {
 	h12                                                                     bool
 	hc, ca, nu                                                              string
 	bound                                                                   V
-	plain                                                                   bool // made without any option that names a part of a date
+	plain                                                                   bool   // made without any option that names a part of a date
+	pat                                                                     string // the date pattern, once it is known
 }
 
 func fixedZone(s string) (*time.Location, string, bool) {
@@ -999,7 +887,7 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 	if err != nil {
 		return nil, err
 	}
-	f := &dateFormat{loc: t, ca: "gregory", nu: "latn"}
+	f := &dateFormat{loc: t, ca: "gregory"}
 	o.str("localeMatcher", "", "lookup", "best fit")
 	for _, k := range []struct {
 		key string
@@ -1014,6 +902,7 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 			}
 		}
 	}
+	f.nu = f.loc.numbering(f.nu)
 	h12, hasH12 := o.boolean("hour12")
 	f.hc = o.str("hourCycle", "", "h11", "h12", "h23", "h24")
 	tz := o.raw("timeZone")
@@ -1095,212 +984,9 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 			f.hour, f.minute, f.second = "numeric", "numeric", "numeric"
 		}
 	}
-	f.h12 = true
-	switch {
-	case hasH12:
-		f.h12 = h12
-		f.hc = "h23"
-		if h12 {
-			f.hc = "h12"
-		}
-	case f.hc != "":
-		f.h12 = f.hc == "h11" || f.hc == "h12"
-	default:
-		f.hc = "h12"
-		if hc, ok := t.get("hc"); ok {
-			f.hc = hc
-			f.h12 = hc == "h11" || hc == "h12"
-		} else if t.lang != "en" || t.region == "GB" {
-			f.hc, f.h12 = "h23", false
-		}
-	}
+	f.hc = f.loc.hourCycle(f.hc, h12, hasH12)
+	f.h12 = f.hc == "h11" || f.hc == "h12"
 	return f, nil
-}
-
-func two(n int) string { return fmt.Sprintf("%02d", n) }
-
-func (f *dateFormat) parts(ms float64) []part {
-	g := *f
-	switch f.dateStyle {
-	case "full":
-		g.weekday, g.year, g.month, g.day = "long", "numeric", "long", "numeric"
-	case "long":
-		g.year, g.month, g.day = "numeric", "long", "numeric"
-	case "medium":
-		g.year, g.month, g.day = "numeric", "short", "numeric"
-	case "short":
-		g.year, g.month, g.day = "2-digit", "numeric", "numeric"
-	}
-	if f.timeStyle != "" {
-		g.hour, g.minute = "numeric", "2-digit"
-		if f.timeStyle != "short" {
-			g.second = "2-digit"
-		}
-		if f.timeStyle == "full" {
-			g.tzName = "long"
-		}
-		if f.timeStyle == "long" {
-			g.tzName = "short"
-		}
-	}
-	d := splitDate(ms + zoneAt(f.zone, ms))
-	var l []part
-	lit := func(s string) {
-		if len(l) > 0 {
-			l = append(l, part{"literal", s})
-		}
-	}
-	name := func(s, w string) string {
-		switch w {
-		case "short":
-			return s[:3]
-		case "narrow":
-			return s[:1]
-		}
-		return s
-	}
-	n := func(v int, w string) string {
-		if w == "2-digit" {
-			return two(v % 100)
-		}
-		return strconv.Itoa(v)
-	}
-	if g.weekday != "" {
-		l = append(l, part{"weekday", name(dayNames[d.wd], g.weekday)})
-	}
-	year := d.y
-	if g.era != "" && year <= 0 {
-		year = 1 - year
-	}
-	textMonth := g.month != "" && g.month != "numeric" && g.month != "2-digit"
-	switch {
-	case textMonth:
-		lit(", ")
-		l = append(l, part{"month", name(monthNames[d.mon], g.month)})
-		if g.day != "" {
-			lit(" ")
-			l = append(l, part{"day", n(d.d, g.day)})
-		}
-		if g.year != "" {
-			if g.day != "" {
-				lit(", ")
-			} else {
-				lit(" ")
-			}
-			l = append(l, part{"year", n(year, g.year)})
-		}
-	default:
-		sep := ", "
-		for _, x := range []part{{"month", ""}, {"day", ""}, {"year", ""}} {
-			v := ""
-			switch {
-			case x.typ == "month" && g.month != "":
-				v = n(d.mon+1, g.month)
-			case x.typ == "day" && g.day != "":
-				v = n(d.d, g.day)
-			case x.typ == "year" && g.year != "":
-				v = n(year, g.year)
-			}
-			if v == "" {
-				continue
-			}
-			lit(sep)
-			sep = "/"
-			l = append(l, part{x.typ, v})
-		}
-	}
-	if g.era != "" {
-		lit(" ")
-		e := map[string][2]string{"long": {"Before Christ", "Anno Domini"}, "short": {"BC", "AD"}, "narrow": {"B", "A"}}[g.era]
-		l = append(l, part{"era", e[b2i(d.y > 0)]})
-	}
-	if g.hour+g.minute+g.second+g.dayPeriod != "" || g.frac > 0 {
-		if f.dateStyle == "full" || f.dateStyle == "long" {
-			lit(" at ")
-		} else {
-			lit(", ")
-		}
-		start := len(l)
-		colon := func() {
-			if len(l) > start {
-				l = append(l, part{"literal", ":"})
-			}
-		}
-		if g.hour != "" {
-			h := d.h
-			switch g.hc {
-			case "h11":
-				h %= 12
-			case "h12":
-				if h %= 12; h == 0 {
-					h = 12
-				}
-			case "h24":
-				if h == 0 {
-					h = 24
-				}
-			}
-			if g.hour == "2-digit" || !g.h12 {
-				l = append(l, part{"hour", two(h)})
-			} else {
-				l = append(l, part{"hour", strconv.Itoa(h)})
-			}
-		}
-		if g.minute != "" {
-			colon()
-			if len(l) > start || g.second != "" {
-				l = append(l, part{"minute", two(d.min)})
-			} else {
-				l = append(l, part{"minute", strconv.Itoa(d.min)})
-			}
-		}
-		if g.second != "" {
-			colon()
-			if len(l) > start {
-				l = append(l, part{"second", two(d.s)})
-			} else {
-				l = append(l, part{"second", strconv.Itoa(d.s)})
-			}
-		}
-		if g.frac > 0 {
-			if len(l) > start {
-				l = append(l, part{"literal", "."})
-			}
-			l = append(l, part{"fractionalSecond", fmt.Sprintf("%03d", d.ms)[:g.frac]})
-		}
-		if g.dayPeriod != "" {
-			if len(l) > start {
-				l = append(l, part{"literal", " "})
-			}
-			p := "at night"
-			switch {
-			case d.h == 12:
-				p = "noon"
-			case d.h >= 6 && d.h < 12:
-				p = "in the morning"
-			case d.h > 12 && d.h < 18:
-				p = "in the afternoon"
-			case d.h >= 18 && d.h < 21:
-				p = "in the evening"
-			}
-			l = append(l, part{"dayPeriod", p})
-		} else if g.hour != "" && g.h12 {
-			ap := "AM"
-			if d.h >= 12 {
-				ap = "PM"
-			}
-			l = append(l, part{"literal", " "}, part{"dayPeriod", ap})
-		}
-	}
-	if g.tzName != "" {
-		if g.hour+g.minute+g.second == "" {
-			lit(", ")
-		} else {
-			lit(" ")
-		}
-		l = append(l, part{"timeZoneName", f.zoneText(ms, g.tzName)})
-	}
-	return l
 }
 
 func b2i(b bool) int {
@@ -1543,24 +1229,15 @@ func (iso *Isolate) installIntl() {
 		case "collation":
 			l = strings.Fields("emoji eor")
 		case "currency":
-			for c := range currencySymbols {
-				l = append(l, c)
-			}
-			for c := range currencyDigits {
-				if !slices.Contains(l, c) {
-					l = append(l, c)
-				}
-			}
+			l = cldr.Currencies()
 		case "numberingSystem":
-			l = []string{"latn"}
+			l = cldr.NumberingSystems()
 		case "timeZone":
 			for _, z := range zoneByOffsets {
 				l = append(l, z)
 			}
 		case "unit":
-			for u := range units {
-				l = append(l, u)
-			}
+			l = append(l, unitNames...)
 		default:
 			return V{}, iso.throw("RangeError", "Invalid key : %s", k)
 		}
@@ -1611,7 +1288,8 @@ func (iso *Isolate) installIntl() {
 				}
 				var out []string
 				for _, s := range l {
-					if t, _ := parseLocale(s); slices.Contains(availableLangs, t.lang) {
+					t, _ := parseLocale(s)
+					if _, ok := t.available(); ok {
 						out = append(out, s)
 					}
 				}
@@ -1704,15 +1382,16 @@ func (iso *Isolate) installIntl() {
 		if err != nil {
 			return V{}, err
 		}
-		x, y := joinPartList(f.parts(s)), joinPartList(f.parts(e))
-		if x == y {
-			return str("~" + x), nil
+		l, _ := f.formatRange(s, e)
+		return str(joinPartList(l)), nil
+	})
+	iso.method(np, "formatRangeToParts", 2, func(ctx Ctx, this V, a []V) (V, error) {
+		f, s, e, err := nRange(ctx, "formatRangeToParts", this, a)
+		if err != nil {
+			return V{}, err
 		}
-		sep := "–"
-		if f.style == "currency" {
-			sep = " – "
-		}
-		return str(x + sep + y), nil
+		l, src := f.formatRange(s, e)
+		return iso.partsArray(l, func(o *value.Object, i int) { o.Set("source", str(src[i])) }), nil
 	})
 	digits := func(f *numFormat, kv []any) []any {
 		kv = append(kv, "minimumIntegerDigits", f.minInt)
@@ -1730,7 +1409,7 @@ func (iso *Isolate) installIntl() {
 			return V{}, err
 		}
 		f := x.(*numFormat)
-		kv := []any{"locale", f.loc.base(), "numberingSystem", f.nu, "style", f.style}
+		kv := []any{"locale", f.loc.resolved("nu"), "numberingSystem", f.nu, "style", f.style}
 		sign, acc := strings.CutSuffix(f.sign, " accounting")
 		if f.style == "currency" {
 			cs := "standard"
@@ -1867,22 +1546,14 @@ func (iso *Isolate) installIntl() {
 			return V{}, err
 		}
 		f := x.(*dateFormat)
-		kv := []any{"locale", f.loc.base(), "calendar", f.ca, "numberingSystem", f.nu, "timeZone", f.tz}
+		kv := []any{"locale", f.loc.resolved(slices.DeleteFunc([]string{"nu", "hc"}, func(k string) bool { v, _ := f.loc.get(k); return k == "hc" && v != f.hc })...), "calendar", f.ca, "numberingSystem", f.nu, "timeZone", f.tz}
 		if f.hour != "" || f.timeStyle != "" {
 			kv = append(kv, "hourCycle", f.hc, "hour12", f.h12)
 		}
-		minute, second := f.minute, f.second
-		if f.hour != "" && minute != "" {
-			minute = "2-digit"
+		if f.dateStyle+f.timeStyle == "" {
+			kv = append(kv, f.resolvedParts()...)
 		}
-		if minute != "" && second != "" {
-			minute, second = "2-digit", "2-digit"
-		}
-		kv = append(kv, "weekday", f.weekday, "era", f.era, "year", f.year, "month", f.month, "day", f.day, "dayPeriod", f.dayPeriod, "hour", f.hour, "minute", minute, "second", second)
-		if f.frac > 0 {
-			kv = append(kv, "fractionalSecondDigits", f.frac)
-		}
-		return rec(append(kv, "timeZoneName", f.tzName, "dateStyle", f.dateStyle, "timeStyle", f.timeStyle)...), nil
+		return rec(append(kv, "dateStyle", f.dateStyle, "timeStyle", f.timeStyle)...), nil
 	})
 
 	// Collator
@@ -1936,29 +1607,12 @@ func (iso *Isolate) installIntl() {
 		return r, o.err
 	})
 	sel := func(r *plural, v float64) string {
-		s := joinPartList(r.nf.parts(num(math.Abs(v))))
-		if r.typ == "cardinal" {
-			if s == "1" {
-				return "one"
-			}
+		if !finiteAll(v) {
 			return "other"
 		}
-		if !isDigits(s) {
-			return "other"
-		}
-		t := s[max(len(s)-2, 0):]
-		if len(t) == 2 && t[0] == '1' {
-			return "other"
-		}
-		switch t[len(t)-1] {
-		case '1':
-			return "one"
-		case '2':
-			return "two"
-		case '3':
-			return "few"
-		}
-		return "other"
+		d, n, _ := decimal(num(math.Abs(v)))
+		ip, fp := r.nf.digits(d, n, false)
+		return r.loc.data().Plural(ip, fp, 0, r.typ == "ordinal")
 	}
 	iso.method(pp, "select", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		x, err := pThis("select", this)
@@ -1979,17 +1633,22 @@ func (iso *Isolate) installIntl() {
 		if arg(a, 0).Kind == kindUndef || arg(a, 1).Kind == kindUndef {
 			return V{}, iso.typeError("Invalid argument")
 		}
-		if _, err := ignition.ToNumber(ctx, iso, a[0]); err != nil {
-			return V{}, err
-		}
-		f, err := ignition.ToNumber(ctx, iso, a[1])
+		s, err := ignition.ToNumber(ctx, iso, a[0])
 		if err != nil {
 			return V{}, err
 		}
-		if x.(*plural).typ == "cardinal" {
-			return str("other"), nil
+		e, err := ignition.ToNumber(ctx, iso, a[1])
+		if err != nil {
+			return V{}, err
 		}
-		return str(sel(x.(*plural), f)), nil
+		if math.IsNaN(s) || math.IsNaN(e) {
+			return V{}, iso.throw("RangeError", "Invalid argument")
+		}
+		r := x.(*plural)
+		if r.typ == "ordinal" {
+			return str(sel(r, e)), nil
+		}
+		return str(cldr.RangePlural(r.loc.lang, sel(r, s), sel(r, e))), nil
 	})
 	iso.method(pp, "resolvedOptions", 0, func(_ Ctx, this V, _ []V) (V, error) {
 		x, err := pThis("resolvedOptions", this)
@@ -1997,10 +1656,8 @@ func (iso *Isolate) installIntl() {
 			return V{}, err
 		}
 		r := x.(*plural)
-		cats := []string{"one", "other"}
-		if r.typ == "ordinal" {
-			cats = []string{"few", "one", "two", "other"}
-		}
+		cats := r.loc.data().Categories(r.typ == "ordinal")
+		slices.Sort(cats[:len(cats)-1])
 		kv := digits(r.nf, []any{"locale", r.loc.base(), "type", r.typ})
 		return rec(append(kv, "pluralCategories", strs(cats), "roundingIncrement", r.nf.increment, "roundingMode", r.nf.rounding, "roundingPriority", r.nf.priority, "trailingZeroDisplay", r.nf.zeros)...), nil
 	})
@@ -2043,35 +1700,7 @@ func (iso *Isolate) installIntl() {
 				return nil, err
 			}
 		}
-		word := map[string]string{"conjunction": "and", "disjunction": "or", "unit": ""}[f.typ]
-		if f.typ == "conjunction" && f.style == "short" {
-			word = "&"
-		}
-		sep, end, pair := ", ", ", "+word+" ", " "+word+" "
-		if f.typ == "conjunction" && f.style == "narrow" {
-			end, pair = ", ", ", "
-		}
-		if f.typ == "unit" {
-			end, pair = ", ", ", "
-			if f.style == "narrow" {
-				sep, end, pair = " ", " ", " "
-			}
-		}
-		var out []part
-		for i, s := range l {
-			if i > 0 {
-				switch {
-				case len(l) == 2:
-					out = append(out, part{"literal", pair})
-				case i == len(l)-1:
-					out = append(out, part{"literal", end})
-				default:
-					out = append(out, part{"literal", sep})
-				}
-			}
-			out = append(out, part{"element", s})
-		}
-		return out, nil
+		return listText(f.loc.data(), f.typ, f.style, l), nil
 	}
 	iso.method(lp, "format", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		l, err := listParts(ctx, "format", this, arg(a, 0))
@@ -2094,6 +1723,7 @@ func (iso *Isolate) installIntl() {
 	type relFormat struct {
 		loc            localeTag
 		style, numeric string
+		nu             string
 		nf             *numFormat
 	}
 	rp, rThis := class("RelativeTimeFormat", 0, false, func(ctx Ctx, a []V) (any, error) {
@@ -2106,16 +1736,20 @@ func (iso *Isolate) installIntl() {
 			return nil, err
 		}
 		o.str("localeMatcher", "", "lookup", "best fit")
-		if nu := o.str("numberingSystem", ""); nu != "" && o.err == nil && !validType(nu) {
+		nu := o.str("numberingSystem", "")
+		if nu != "" && o.err == nil && !validType(nu) {
 			return nil, iso.throw("RangeError", "Invalid numberingSystem : %s", nu)
 		}
 		f := &relFormat{loc: t}
+		f.nu = f.loc.numbering(nu)
 		f.style = o.str("style", "long", "long", "short", "narrow")
 		f.numeric = o.str("numeric", "always", "always", "auto")
 		if o.err != nil {
 			return nil, o.err
 		}
-		f.nf, err = iso.newNumFormat(ctx, V{}, V{})
+		if f.nf, err = iso.newNumFormat(ctx, V{}, V{}); err == nil {
+			f.nf.loc, f.nf.nu = f.loc, f.nu
+		}
 		return f, err
 	})
 	relParts := func(ctx Ctx, name string, this V, a []V) ([]part, string, error) {
@@ -2139,42 +1773,26 @@ func (iso *Isolate) installIntl() {
 		if !finiteAll(v) {
 			return nil, "", iso.throw("RangeError", "Invalid time value")
 		}
+		key := "f/" + unit
+		if f.style != "long" {
+			key += "-" + f.style
+		}
+		d := f.loc.data()
 		if f.numeric == "auto" {
-			key := unit + strconv.FormatFloat(v+0, 'g', -1, 64)
-			s := map[string]string{"day0": "today", "day1": "tomorrow", "day-1": "yesterday", "second0": "now"}[key]
-			if s == "" && unit != "day" && (v == 0 || v == 1 || v == -1) && !(v != 0 && (unit == "hour" || unit == "minute" || unit == "second")) {
-				s = map[float64]string{0: "this ", 1: "next ", -1: "last "}[v] + unit
-			}
-			if s != "" {
+			if s := d.Get(cldr.Core, key+"/relative/"+strconv.FormatFloat(v+0, 'g', -1, 64)); s != "" {
 				return []part{{"literal", s}}, "", nil
 			}
 		}
-		l := f.nf.parts(num(math.Abs(v)))
-		one := joinPartList(l) == "1"
-		text := unit
-		if f.style != "long" {
-			text = map[string]string{"second": "sec.", "minute": "min.", "hour": "hr.", "week": "wk.", "month": "mo.", "quarter": "qtr.", "year": "yr."}[unit]
-			if f.style == "narrow" {
-				text = map[string]string{"second": "s", "minute": "min", "hour": "h", "week": "w", "month": "mo", "quarter": "q", "year": "y", "day": "d"}[unit]
-			}
-			if text == "" {
-				text = unit
-			}
-		}
-		if !one && f.style != "narrow" {
-			if unit == "quarter" && f.style == "short" {
-				text = "qtrs."
-			} else if !strings.HasSuffix(text, ".") {
-				text += "s"
-			}
-		}
-		if f.style != "narrow" {
-			text = " " + text
-		}
+		n := f.nf.text(num(math.Abs(v)), false)
+		when := "/relativeTime/future/"
 		if math.Signbit(v) {
-			return append(l, part{"literal", text + " ago"}), unit, nil
+			when = "/relativeTime/past/"
 		}
-		return append(append([]part{{"literal", "in "}}, l...), part{"literal", text}), unit, nil
+		pre, suf := around(pluralOf(d, cldr.Core, key+when, n.plural), "literal")
+		if pre == nil {
+			return suf, "", nil
+		}
+		return tidyParts(pre, n.parts(), suf), unit, nil
 	}
 	iso.method(rp, "format", 2, func(ctx Ctx, this V, a []V) (V, error) {
 		l, _, err := relParts(ctx, "Intl.RelativeTimeFormat.prototype.format", this, a)
@@ -2194,7 +1812,7 @@ func (iso *Isolate) installIntl() {
 			return V{}, err
 		}
 		f := x.(*relFormat)
-		return rec("locale", f.loc.base(), "style", f.style, "numeric", f.numeric, "numberingSystem", "latn"), nil
+		return rec("locale", f.loc.resolved("nu"), "style", f.style, "numeric", f.numeric, "numberingSystem", f.nu), nil
 	})
 
 	// DisplayNames
@@ -2243,54 +1861,53 @@ func (iso *Isolate) installIntl() {
 				return bad()
 			}
 			code = t.String()
-			if name = langNames[t.lang]; name != "" && t.region != "" {
-				if d := map[string]string{"en-US": "American English", "en-GB": "British English", "en-AU": "Australian English", "en-CA": "Canadian English", "fr-CA": "Canadian French", "fr-CH": "Swiss French", "es-MX": "Mexican Spanish", "es-ES": "European Spanish", "pt-BR": "Brazilian Portuguese", "pt-PT": "European Portuguese"}[t.lang+"-"+t.region]; d != "" && f.langDisplay == "dialect" {
-					name = d
-				} else {
-					r := regionNames[t.region]
-					if r == "" {
-						r = t.region
-					}
-					name += " (" + r + ")"
-				}
-			}
+			name = languageName(f.loc.data(), t, f.style != "long", f.langDisplay == "dialect")
 		case "region":
 			if !(len(code) == 2 && isAlpha(code) || len(code) == 3 && isDigits(code)) {
 				return bad()
 			}
 			code = strings.ToUpper(code)
-			name = regionNames[code]
+			if name = f.loc.data().Get(cldr.Names, "rs/"+code); name == "" || f.style == "long" {
+				name = f.loc.data().Get(cldr.Names, "r/"+code)
+			}
 		case "script":
 			if len(code) != 4 || !isAlpha(code) {
 				return bad()
 			}
 			code = strings.ToUpper(code[:1]) + strings.ToLower(code[1:])
-			name = map[string]string{"Latn": "Latin", "Cyrl": "Cyrillic", "Arab": "Arabic", "Hans": "Simplified Han", "Hant": "Traditional Han", "Grek": "Greek", "Hebr": "Hebrew", "Jpan": "Japanese", "Kore": "Korean", "Deva": "Devanagari", "Thai": "Thai"}[code]
+			if name = f.loc.data().Get(cldr.Names, "sa/"+code); name == "" {
+				name = f.loc.data().Get(cldr.Names, "s/"+code)
+			}
 		case "currency":
 			if len(code) != 3 || !isAlpha(code) {
 				return bad()
 			}
 			code = strings.ToUpper(code)
-			if name = currencyNames[code]; name != "" {
-				w := strings.Fields(strings.TrimSuffix(name, "s"))
-				for i := range w {
-					w[i] = strings.ToUpper(w[i][:1]) + w[i][1:]
+			if l := f.loc.data().List(cldr.Money, "s/"+code); len(l) > 1 {
+				name = l[1]
+				if f.style != "long" {
+					g := numFormat{loc: f.loc, currency: code, display: map[string]string{"short": "symbol", "narrow": "narrowSymbol"}[f.style]}
+					name = g.currencyText("other")
 				}
-				name = strings.Join(w, " ")
-			}
-			if f.style != "long" && currencySymbols[code] != "" {
-				name = currencySymbols[code]
 			}
 		case "calendar":
 			if !validType(code) {
 				return bad()
 			}
-			name = map[string]string{"gregory": "Gregorian Calendar", "iso8601": "Gregorian Calendar (Year First)", "buddhist": "Buddhist Calendar", "japanese": "Japanese Calendar"}[code]
+			key := strings.ToLower(code)
+			if k := map[string]string{"gregory": "gregorian", "ethioaa": "ethiopic-amete-alem", "islamicc": "islamic-civil"}[key]; k != "" {
+				key = k
+			}
+			name = f.loc.data().Get(cldr.Names, "t/"+key)
 		case "dateTimeField":
-			name = map[string]string{"era": "era", "year": "year", "quarter": "quarter", "month": "month", "weekOfYear": "week", "weekday": "day of the week", "day": "day", "dayPeriod": "AM/PM", "hour": "hour", "minute": "minute", "second": "second", "timeZoneName": "time zone"}[code]
-			if name == "" {
+			key := map[string]string{"era": "era", "year": "year", "quarter": "quarter", "month": "month", "weekOfYear": "week", "weekday": "weekday", "day": "day", "dayPeriod": "dayperiod", "hour": "hour", "minute": "minute", "second": "second", "timeZoneName": "zone"}[code]
+			if key == "" {
 				return bad()
 			}
+			if f.style != "long" {
+				key += "-" + f.style
+			}
+			name = f.loc.data().Get(cldr.Core, "f/"+key+"/dn")
 		}
 		if name == "" {
 			if f.fallback == "none" {
@@ -2316,10 +1933,6 @@ func (iso *Isolate) installIntl() {
 	iso.installSegmenter(class, rec)
 	iso.installLocale(class, strs, rec)
 }
-
-var langNames = map[string]string{"en": "English", "es": "Spanish", "fr": "French", "de": "German", "ja": "Japanese", "zh": "Chinese", "ko": "Korean", "it": "Italian", "pt": "Portuguese", "ru": "Russian", "ar": "Arabic", "hi": "Hindi", "nl": "Dutch", "sv": "Swedish", "pl": "Polish", "tr": "Turkish", "he": "Hebrew", "da": "Danish", "fi": "Finnish", "no": "Norwegian", "nb": "Norwegian Bokmål", "cs": "Czech", "el": "Greek", "hu": "Hungarian", "th": "Thai", "vi": "Vietnamese", "uk": "Ukrainian", "id": "Indonesian", "ro": "Romanian", "bg": "Bulgarian", "hr": "Croatian", "sk": "Slovak", "fa": "Persian", "bn": "Bangla", "ta": "Tamil", "te": "Telugu", "ur": "Urdu", "ms": "Malay", "fil": "Filipino", "ca": "Catalan", "sr": "Serbian"}
-
-var regionNames = map[string]string{"US": "United States", "GB": "United Kingdom", "CA": "Canada", "DE": "Germany", "FR": "France", "JP": "Japan", "CN": "China", "IN": "India", "BR": "Brazil", "MX": "Mexico", "ES": "Spain", "IT": "Italy", "AU": "Australia", "KR": "South Korea", "RU": "Russia", "NL": "Netherlands", "SE": "Sweden", "CH": "Switzerland", "AT": "Austria", "BE": "Belgium", "PL": "Poland", "PT": "Portugal", "TR": "Türkiye", "UA": "Ukraine", "IE": "Ireland", "NZ": "New Zealand", "ZA": "South Africa", "AR": "Argentina", "NO": "Norway", "DK": "Denmark", "FI": "Finland", "GR": "Greece", "IL": "Israel", "SG": "Singapore", "HK": "Hong Kong SAR China", "TW": "Taiwan", "419": "Latin America", "001": "world"}
 
 type intlClass = func(name string, n int, call bool, mk func(ctx Ctx, a []V) (any, error)) (*value.Object, func(m string, this V) (any, error))
 
