@@ -968,8 +968,7 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 		return
 	}
 	p.ensureModuleLoader() // for import() in classic scripts
-	id := p.JSDOM.ID(s)
-	_, _ = p.Runtime.Call("__markStarted", id)
+	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
 
 	srcAttr := strings.TrimSpace(s.Get("src"))
 	var code string
@@ -1015,7 +1014,7 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 				Referer:    scriptReferer,
 			})
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
-			_, _ = p.Runtime.Call("__loaded", id, false)
+			_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), false)
 			return
 		}
 		p.AddNetwork(NetworkEntry{
@@ -1036,7 +1035,7 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 	}
 	if strings.TrimSpace(code) == "" {
 		if srcAttr != "" {
-			_, _ = p.Runtime.Call("__loaded", id, true)
+			_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), true)
 		}
 		return
 	}
@@ -1047,24 +1046,24 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 				modURL = p.Base.ResolveReference(u).String()
 			}
 		}
-		_, _ = p.Runtime.Call("__setCurrentScript", id)
+		_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 		if err := p.executeESModule(ctx, code, modURL); err != nil {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 		}
 		_, _ = p.Runtime.Call("__setCurrentScript", 0)
 		if srcAttr != "" {
-			_, _ = p.Runtime.Call("__loaded", id, true)
+			_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), true)
 		}
 		return
 	}
-	_, _ = p.Runtime.Call("__setCurrentScript", id)
+	_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 	p.ScriptsRun++
 	if err := p.Runtime.Eval(code, name); err != nil {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", 0)
 	if srcAttr != "" {
-		_, _ = p.Runtime.Call("__loaded", id, true)
+		_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), true)
 	}
 }
 
@@ -1581,8 +1580,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				if srcAttr == "" {
 					p.executeScriptNode(p.ctxOrBG(), n, "dynamic-script")
 				} else if !p.skipExternalScripts {
-					id := p.JSDOM.ID(n)
-					_, _ = p.Runtime.Call("__markStarted", id)
+					_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
 					// A script whose .async was set to false runs in insertion
 					// order, however its download races the others (HTML's
 					// in-order list). Boq/Wiz module loaders (accounts.google.com)
@@ -1618,7 +1616,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 										Error:      err.Error(),
 									})
 									p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
-									_, _ = p.Runtime.Call("__loaded", id, false)
+									_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), false)
 									return
 								}
 								p.AddNetwork(NetworkEntry{
@@ -1631,13 +1629,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 								})
 								code := string(b)
 								if strings.EqualFold(strings.TrimSpace(n.Get("type")), "module") {
-									_, _ = p.Runtime.Call("__setCurrentScript", id)
+									_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
 									if eerr := p.executeESModule(ctx, code, resolved); eerr != nil {
 										p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 									}
 									_, _ = p.Runtime.Call("__setCurrentScript", 0)
 								} else if strings.TrimSpace(code) != "" {
-									_, _ = p.Runtime.Call("__setCurrentScript", id)
+									_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
 									p.ScriptsRun++
 									p.muteErrors(resolved, from)
 									if eerr := p.Runtime.Eval(code, resolved); eerr != nil {
@@ -1645,7 +1643,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 									}
 									_, _ = p.Runtime.Call("__setCurrentScript", 0)
 								}
-								_, _ = p.Runtime.Call("__loaded", id, true)
+								_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), true)
 							}
 							if complete != nil {
 								complete(run)
@@ -2224,9 +2222,12 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	if p == nil || n == nil || p.Runtime == nil || p.JSDOM == nil {
 		return
 	}
-	id := p.JSDOM.ID(n)
+	// Nothing else may keep n until it has loaded: its id alone would not. One
+	// that has been taken out of the page has no document that could load.
 	fireLoad := func() {
-		_, _ = p.Runtime.Call("__dispatchEventByID", id, "load", false)
+		if n.ShadowRootNode().Type == dom.TypeDocument {
+			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
+		}
 	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
 		if subDoc, err := dom.ParseString(srcdoc); err == nil {
@@ -2338,7 +2339,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 						return
 					}
 					rt.Post(func() {
-						_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, iframeOrigin)
+						_, _ = rt.Call("__deliverIframeMessage", p.JSDOM.ID(n), dataJSON, iframeOrigin)
 					})
 				},
 			})

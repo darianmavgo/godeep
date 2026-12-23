@@ -1,8 +1,16 @@
 package content
 
 import (
+	"context"
+	"image"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // When custom elements are made, and what they hear of. The results are the
@@ -58,5 +66,65 @@ b.click();
 	const want = "a down,b attr,a attr,a up"
 	if got, err := p.EvalConsole(`L.join()`); err != nil || strings.Trim(got, `"`) != want {
 		t.Errorf("got %v (%v), want %s", got, err, want)
+	}
+}
+
+// Elements that a script has dropped while they load still get their event:
+// what is loading keeps them. Only an iframe has to
+// be in the page, since it has no document otherwise.
+func TestDroppedElementsHearOfLoad(t *testing.T) {
+	reply := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-reply
+		switch r.URL.Path {
+		case "/a.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			io.WriteString(w, `ran = true`)
+		case "/a.png":
+			w.Header().Set("Content-Type", "image/png")
+			png.Encode(w, image.NewGray(image.Rect(0, 0, 1, 1)))
+		case "/a.html":
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, `<p>x`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	p := scripted(t, `<!doctype html><body><script>1</script>`)
+	eval := func(src string) string {
+		t.Helper()
+		got, err := p.EvalConsole(src)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		return strings.Trim(got, `"`)
+	}
+	eval(`var L = [], ran = false;
+addEventListener("error", (e) => L.push("uncaught " + e.message));
+(() => {
+  const add = (tag, src) => { for (let i = 0; i < 5; i++) {
+    const e = document.createElement(tag);
+    for (const t of ["load", "error"]) e.addEventListener(t, () => L.push(src + " " + t));
+    e.src = "` + srv.URL + `/" + src;
+    if (tag !== "img") { document.body.append(e); e.remove(); }
+  } };
+  add("img", "a.png"); add("img", "none.png"); add("script", "a.js"); add("script", "none.js"); add("iframe", "a.html");
+  const f = document.createElement("iframe"); f.src = "` + srv.URL + `/a.html"; f.onload = () => L.push("frame load"); document.body.append(f);
+})()`)
+	for i := 0; i < 10; i++ { // ids are kept for two tasks
+		eval(`for (let i = 0; i < 5; i++) document.body.append(document.createElement("b"))`)
+		p.Tick()
+		p.LayoutBox(800, nil)
+		time.Sleep(3 * time.Millisecond)
+		runtime.GC()
+	}
+	close(reply)
+	if err := p.Runtime.Settle(context.Background(), time.Second, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	const want = "5 a.js load,5 a.png load,1 frame load,5 none.js error,5 none.png error"
+	if got := eval(`[...new Set(L)].sort().map((x) => L.filter((y) => y === x).length + " " + x).join()`); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
