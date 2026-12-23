@@ -15,6 +15,7 @@ func TestSmallDifferences(t *testing.T) {
 		{`let a; try { Function("a = 1", "let a"); a = "ok" } catch (e) { a = e.name } a`, "SyntaxError"},
 		{`Function("a = 1", "var a; return a")()`, "1"},
 		{`const big = "a".repeat(1 << 20); let q; try { big.replace(/(a+)/, "$1".repeat(1 << 12)); q = "ok" } catch (e) { q = e.name } q`, "RangeError"},
+		{`const re = /a/; re[Symbol.split]("abba", { valueOf() { re.compile("b"); return -1 } }).join()`, ",bb,"},
 		{`/\p{Script=Unknown}/u.test("\u0378") + "," + /\p{Script=Zzzz}/u.test("a")`, "true,false"},
 		{`/\p{Script=Latin}/u.test("a") + "," + /\p{scx=Greek}/u.test("a")`, "true,false"},
 	} {
