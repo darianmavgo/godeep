@@ -548,8 +548,12 @@ func FormatBrowserStateSQL(state BrowserState) string {
 
 	// 1. Cookies
 	for _, c := range state.Cookies {
+		table, column, value := "web_cookies", "", ""
+		if c.PartitionKey != "" {
+			table, column, value = "web_cookies_partitioned", ", partition_key", ", "+sqlQuote(c.PartitionKey)
+		}
 		fmt.Fprintf(&b,
-			"INSERT OR REPLACE INTO web_cookies (domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms) VALUES (%s, %s, %s, %s, %d, %d, %d, %d, %d, %d);\n",
+			"INSERT OR REPLACE INTO "+table+" (domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms"+column+") VALUES (%s, %s, %s, %s, %d, %d, %d, %d, %d, %d"+strings.ReplaceAll(value, "%", "%%")+");\n",
 			sqlQuote(c.Domain), sqlQuote(c.Path), sqlQuote(c.Name), sqlQuote(c.Value),
 			boolToInt(c.HostOnly), boolToInt(c.Secure), boolToInt(c.HttpOnly),
 			c.SameSite, c.ExpiresMS, c.CreatedMS,

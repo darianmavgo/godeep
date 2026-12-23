@@ -49,15 +49,16 @@ var namedColors = map[string]uint32{
 
 // systemColors are CSS2 system colors with GoFar's fixed light-theme values.
 var systemColors = map[string]uint32{
-	"activeborder": 0xb4b4b4, "activecaption": 0xcccccc, "appworkspace": 0xffffff, "background": 0x6363ce,
-	"buttonface": 0xdddddd, "buttonhighlight": 0xffffff, "buttonshadow": 0x888888, "buttontext": 0x000000,
-	"captiontext": 0x000000, "graytext": 0x808080, "highlight": 0xb5d5ff, "highlighttext": 0x000000,
-	"inactiveborder": 0xffffff, "inactivecaption": 0xffffff, "inactivecaptiontext": 0x7f7f7f,
-	"infobackground": 0xfbfcc5, "infotext": 0x000000, "menu": 0xf7f7f7, "menutext": 0x000000,
-	"scrollbar": 0xffffff, "threeddarkshadow": 0x666666, "threedface": 0xc0c0c0, "threedhighlight": 0xdddddd,
-	"threedlightshadow": 0xc0c0c0, "threedshadow": 0x888888, "window": 0xffffff, "windowframe": 0xcccccc,
+	"activeborder": 0x000000, "activecaption": 0xffffff, "appworkspace": 0xffffff, "background": 0xffffff,
+	"buttonface": 0xf0f0f0, "buttonhighlight": 0xf0f0f0, "buttonshadow": 0xf0f0f0, "buttontext": 0x000000,
+	"captiontext": 0x000000, "graytext": 0x6d6d6d, "highlight": 0x0078d4, "highlighttext": 0xffffff,
+	"inactiveborder": 0x000000, "inactivecaption": 0xffffff, "inactivecaptiontext": 0x808080,
+	"infobackground": 0xffffff, "infotext": 0x000000, "menu": 0xffffff, "menutext": 0x000000,
+	"scrollbar": 0xffffff, "threeddarkshadow": 0x000000, "threedface": 0xf0f0f0, "threedhighlight": 0x000000,
+	"threedlightshadow": 0x000000, "threedshadow": 0x000000, "window": 0xffffff, "windowframe": 0x000000,
+	"selecteditem": 0x1967d2, "selecteditemtext": 0xffffff, "accentcolor": 0x0075ff, "accentcolortext": 0xffffff,
 	"windowtext": 0x000000, "canvas": 0xffffff, "canvastext": 0x000000, "linktext": 0x0000ee, "visitedtext": 0x551a8b,
-	"buttonborder": 0x767676, "field": 0xffffff, "fieldtext": 0x000000, "mark": 0xffff00, "marktext": 0x000000,
+	"buttonborder": 0x000000, "field": 0xffffff, "fieldtext": 0x000000, "mark": 0xffff00, "marktext": 0x000000,
 }
 
 // darkSystemColors are CSS Color 4 system colors when the used color-scheme is dark
@@ -66,9 +67,9 @@ var darkSystemColors = map[string]uint32{
 	"canvas": 0x121212, "canvastext": 0xffffff,
 	"window": 0x121212, "windowtext": 0xffffff,
 	"field": 0x3b3b3b, "fieldtext": 0xffffff,
-	"buttonface": 0x6b6b6b, "buttontext": 0xffffff, "buttonborder": 0x858585,
+	"buttonface": 0x6b6b6b, "buttontext": 0xffffff, "buttonborder": 0xffffff, "threedface": 0x6b6b6b,
 	"linktext": 0x9e9eff, "visitedtext": 0xd0adf0,
-	"graytext": 0x9e9e9e, "highlight": 0x1967d2, "highlighttext": 0xffffff,
+	"graytext": 0x808080, "highlight": 0x1967d2, "highlighttext": 0xffffff,
 	"mark": 0xffff00, "marktext": 0x000000,
 }
 

@@ -43,7 +43,7 @@ type storedCookie struct {
 	Secure       bool
 	HttpOnly     bool
 	SameSite     http.SameSite
-	PartitionKey string // CHIPS top-level site when Partitioned attribute is set
+	PartitionKey string    // of a Partitioned cookie (PartitionKey), else ""
 	Expires      time.Time // zero means session cookie
 	Persistent   bool
 	Created      time.Time
@@ -166,6 +166,8 @@ func (j *CookieJar) AttachStore(ctx context.Context, st *settings.Store) error {
 			HttpOnly: r.HttpOnly,
 			SameSite: http.SameSite(r.SameSite),
 			Created:  time.UnixMilli(r.CreatedMS),
+
+			PartitionKey: r.PartitionKey,
 		}
 		if r.ExpiresMS > 0 {
 			sc.Expires = time.UnixMilli(r.ExpiresMS)
@@ -205,16 +207,10 @@ func (j *CookieJar) Count() int {
 	return n
 }
 
-// SetCookies stores cookies received from an HTTP response for u.
+// SetCookies stores cookies received from an HTTP response for u, loaded into
+// the tab itself.
 func (j *CookieJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
-	if j == nil || u == nil || len(cookies) == 0 {
-		return
-	}
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	for _, c := range cookies {
-		j.storeOneLocked(u, c, false)
-	}
+	j.SetCookiesInPartition(u, PartitionKey(u, u, false), cookies)
 }
 
 // Cookies returns the cookies to send in an HTTP request to u.
@@ -232,25 +228,21 @@ func (j *CookieJar) CookiesForRequest(u *url.URL, sameSite bool, isTopLevelNav b
 // SameSite rules taking the HTTP method into account (SameSite=Lax only permits
 // safe top-level navigations).
 func (j *CookieJar) CookiesForRequestMethod(u *url.URL, sameSite bool, isTopLevelNav bool, method string) []*http.Cookie {
-	return j.CookiesForRequestWithSite(u, "", sameSite, isTopLevelNav, method)
+	return j.CookiesInPartition(u, PartitionKey(u, u, false), sameSite, isTopLevelNav, method)
 }
 
-// CookiesForRequestWithSite returns cookies to send for u under topLevelSite,
-// enforcing both RFC 6265bis SameSite and CHIPS Partitioned cookie isolation.
-func (j *CookieJar) CookiesForRequestWithSite(u *url.URL, topLevelSite string, sameSite bool, isTopLevelNav bool, method string) []*http.Cookie {
+// CookiesInPartition returns cookies to send for u: under the SameSite rules,
+// and of the Partitioned ones those of partition (a PartitionKey).
+func (j *CookieJar) CookiesInPartition(u *url.URL, partition string, sameSite bool, isTopLevelNav bool, method string) []*http.Cookie {
 	if j == nil || u == nil {
 		return nil
 	}
-	partKey := strings.ToLower(strings.TrimSpace(topLevelSite))
 	j.mu.RLock()
 	defer j.mu.RUnlock()
-	matched := j.matchingLocked(u, true)
+	matched := j.matchingLocked(u, partition, true)
 	safeNav := isTopLevelNav && isSafeMethod(method)
 	var out []*http.Cookie
 	for _, c := range matched {
-		if c.PartitionKey != "" && c.PartitionKey != partKey {
-			continue
-		}
 		if !sameSite {
 			switch c.SameSite {
 			case http.SameSiteStrictMode:
@@ -270,17 +262,16 @@ func (j *CookieJar) CookiesForRequestWithSite(u *url.URL, topLevelSite string, s
 	return out
 }
 
-// SetCookiesForSite stores Set-Cookie values for u scoped to topLevelSite for
-// any cookie carrying the CHIPS Partitioned attribute.
-func (j *CookieJar) SetCookiesForSite(u *url.URL, topLevelSite string, cookies []*http.Cookie) {
+// SetCookiesInPartition stores cookies received from an HTTP response for u,
+// the Partitioned ones in partition (a PartitionKey).
+func (j *CookieJar) SetCookiesInPartition(u *url.URL, partition string, cookies []*http.Cookie) {
 	if j == nil || u == nil || len(cookies) == 0 {
 		return
 	}
-	partKey := strings.ToLower(strings.TrimSpace(topLevelSite))
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	for _, c := range cookies {
-		j.storeOneLockedPartitioned(u, c, false, partKey)
+		j.storeOneLocked(u, c, false, partition)
 	}
 }
 
@@ -293,14 +284,15 @@ func isSafeMethod(method string) bool {
 }
 
 // DocumentCookie returns the "name=value; name2=value2" string visible to
-// JavaScript's document.cookie (omitting HttpOnly cookies).
-func (j *CookieJar) DocumentCookie(u *url.URL) string {
+// JavaScript's document.cookie (omitting HttpOnly cookies) in a page at u,
+// with the Partitioned cookies of partition (a PartitionKey).
+func (j *CookieJar) DocumentCookie(u *url.URL, partition string) string {
 	if j == nil || u == nil {
 		return ""
 	}
 	j.mu.RLock()
 	defer j.mu.RUnlock()
-	matched := j.matchingLocked(u, false)
+	matched := j.matchingLocked(u, partition, false)
 	if len(matched) == 0 {
 		return ""
 	}
@@ -313,7 +305,7 @@ func (j *CookieJar) DocumentCookie(u *url.URL) string {
 
 // SetDocumentCookie parses and stores a cookie assigned via document.cookie.
 // Per RFC 6265 / HTML, HttpOnly cookies cannot be created or overwritten by JS.
-func (j *CookieJar) SetDocumentCookie(u *url.URL, raw string) {
+func (j *CookieJar) SetDocumentCookie(u *url.URL, partition, raw string) {
 	if j == nil || u == nil {
 		return
 	}
@@ -324,14 +316,10 @@ func (j *CookieJar) SetDocumentCookie(u *url.URL, raw string) {
 	c.HttpOnly = false
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.storeOneLocked(u, c, true)
+	j.storeOneLocked(u, c, true, partition)
 }
 
-func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool) {
-	j.storeOneLockedPartitioned(u, c, fromJS, "")
-}
-
-func (j *CookieJar) storeOneLockedPartitioned(u *url.URL, c *http.Cookie, fromJS bool, topLevelSite string) {
+func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, partition string) {
 	if c == nil || c.Name == "" {
 		return
 	}
@@ -380,10 +368,10 @@ func (j *CookieJar) storeOneLockedPartitioned(u *url.URL, c *http.Cookie, fromJS
 
 	partKey := ""
 	if c.Partitioned {
-		partKey = topLevelSite
-		if partKey == "" {
-			partKey = canonicalHost(u.Hostname())
+		if partition == "" {
+			return // no partition to keep it in
 		}
+		partKey = partition
 	}
 	key := cookieKey{domain: domain, path: path, name: c.Name, partitionKey: partKey}
 	if fromJS {
@@ -443,7 +431,7 @@ func (j *CookieJar) storeOneLockedPartitioned(u *url.URL, c *http.Cookie, fromJS
 	}
 }
 
-func (j *CookieJar) matchingLocked(u *url.URL, includeHTTPOnly bool) []*storedCookie {
+func (j *CookieJar) matchingLocked(u *url.URL, partition string, includeHTTPOnly bool) []*storedCookie {
 	host := canonicalHost(u.Hostname())
 	if host == "" {
 		return nil
@@ -461,6 +449,9 @@ func (j *CookieJar) matchingLocked(u *url.URL, includeHTTPOnly bool) []*storedCo
 			continue
 		}
 		if c.HttpOnly && !includeHTTPOnly {
+			continue
+		}
+		if c.PartitionKey != "" && c.PartitionKey != partition {
 			continue
 		}
 		if c.Secure && !isHTTPS {
@@ -508,9 +499,11 @@ func (j *CookieJar) upsertDBLocked(c *storedCookie) {
 			SameSite:  int(c.SameSite),
 			ExpiresMS: expMS,
 			CreatedMS: c.Created.UnixMilli(),
+
+			PartitionKey: c.PartitionKey,
 		})
 	}
-	if j.db == nil {
+	if j.db == nil || c.PartitionKey != "" { // that table has no column for it
 		return
 	}
 	_, _ = j.db.Exec(`
@@ -530,9 +523,9 @@ func (j *CookieJar) upsertDBLocked(c *storedCookie) {
 
 func (j *CookieJar) deleteDBLocked(k cookieKey) {
 	if j.store != nil {
-		_ = j.store.WebCookieDelete(context.Background(), k.domain, k.path, k.name)
+		_ = j.store.WebCookieDelete(context.Background(), k.domain, k.path, k.name, k.partitionKey)
 	}
-	if j.db == nil {
+	if j.db == nil || k.partitionKey != "" {
 		return
 	}
 	_, _ = j.db.Exec(`DELETE FROM cookies WHERE domain = ? AND path = ? AND name = ?`, k.domain, k.path, k.name)

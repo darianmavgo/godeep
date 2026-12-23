@@ -1655,6 +1655,7 @@
     if (el.hasAttribute(name) === on) return;
     if (on) D("setAttr", el[ID], name, ""); else D("removeAttr", el[ID], name);
   };
+  const setMixed = (el, on) => { if (!!ex(el).indeterminate !== on) { ex(el).indeterminate = on; D("setMixed", el[ID], on); } };
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
   const valueProp = (C) => defProps(C.prototype, {
     value: { get() { checkNode(this); return this.getAttribute("value") ?? (this.localName === "textarea" ? this.textContent : ""); },
@@ -1701,12 +1702,12 @@
       const was = el.hasAttribute("checked"), mixed = ex(el).indeterminate;
       const other = box ? null : uncheckGroup(el);
       setFlag(el, "checked", !box || !was);
-      if (box) ex(el).indeterminate = false;
+      if (box) setMixed(el, false);
       return (canceled) => {
         if (canceled) {
           setFlag(el, "checked", was);
           if (other) setFlag(other, "checked", true);
-          if (box) ex(el).indeterminate = mixed;
+          if (box) setMixed(el, !!mixed);
         } else if (el.isConnected && (box || !was)) {
           _int.__dispatchTo(el, new Event("input", { bubbles: true, composed: true }));
           _int.__dispatchTo(el, new Event("change", { bubbles: true }));
@@ -1726,7 +1727,7 @@
     type: { get() { const t = (this.getAttribute("type") || "text").toLowerCase(); return t; }, set(v) { this.setAttribute("type", v); } },
     checked: { get() { checkNode(this); return this.hasAttribute("checked"); }, set(v) { checkNode(this); if (v && this.type === "radio") uncheckGroup(this); setFlag(this, "checked", !!v); } },
     defaultChecked: { get() { return this.hasAttribute("checked"); }, set(v) { this.toggleAttribute("checked", !!v); } },
-    indeterminate: { get() { return !!ex(this).indeterminate; }, set(v) { ex(this).indeterminate = !!v; } },
+    indeterminate: { get() { return !!ex(this).indeterminate; }, set(v) { setMixed(this, !!v); } },
     selectionStart: { get() { return this.value.length; }, set() {} },
     selectionEnd: { get() { return this.value.length; }, set() {} },
     selectionDirection: { get() { checkNode(this); return "none"; }, set() {} },

@@ -365,6 +365,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return v, nil
 		}
 		return nil, nil
+	case "setMixed":
+		to := n.State &^ dom.Mixed
+		if on, _ := arg(1).(bool); on {
+			to |= dom.Mixed
+		}
+		if to != n.State {
+			n.State = to
+			n.MarkStyle(dom.StyleAttr)
+			d.attrChanged(n, "checked")
+		}
+		return nil, nil
 	case "hasAttr":
 		_, ok := n.Attr[attrKey(n, toStr(arg(1)))]
 		return ok, nil

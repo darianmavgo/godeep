@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
+	"godeep/pkg/web/cookies"
 )
 
 // DefaultCookieSyncURL is the default sign-in page opened by `godev sync-cookies`.
@@ -42,6 +44,15 @@ type CDPCookie struct {
 	Secure   bool    `json:"secure"`
 	Session  bool    `json:"session"`
 	SameSite string  `json:"sameSite"`
+
+	// PartitionKey is set for a Partitioned cookie.
+	PartitionKey *CDPPartitionKey `json:"partitionKey"`
+}
+
+// CDPPartitionKey is the DevTools Protocol's Network.CookiePartitionKey.
+type CDPPartitionKey struct {
+	TopLevelSite         string `json:"topLevelSite"`
+	HasCrossSiteAncestor bool   `json:"hasCrossSiteAncestor"`
 }
 
 // CookieSyncOptions configures a CDP cookie pull from local Chrome/Chromium.
@@ -167,6 +178,16 @@ func ConvertCDPCookie(c CDPCookie, now time.Time) (settings.WebCookie, bool) {
 			return settings.WebCookie{}, false
 		}
 	}
+	partition := ""
+	if k := c.PartitionKey; k != nil {
+		top, err := url.Parse(k.TopLevelSite)
+		if err == nil {
+			partition = cookies.PartitionKey(top, top, k.HasCrossSiteAncestor)
+		}
+		if partition == "" {
+			return settings.WebCookie{}, false // an opaque one: its page is gone
+		}
+	}
 	return settings.WebCookie{
 		Domain:    dom,
 		Path:      path,
@@ -178,6 +199,8 @@ func ConvertCDPCookie(c CDPCookie, now time.Time) (settings.WebCookie, bool) {
 		SameSite:  MapCDPSameSite(c.SameSite),
 		ExpiresMS: expiresMS,
 		CreatedMS: nowMS,
+
+		PartitionKey: partition,
 	}, true
 }
 
@@ -264,7 +287,7 @@ func SummarizeCookies(cookies []settings.WebCookie) string {
 }
 
 // FormatCookieUpsertSQL formats cookies as idempotent SQLite UPSERT statements
-// targeting godeep.db's web_cookies table. Text columns are encoded via
+// targeting godeep.db's cookie tables. Text columns are encoded via
 // CAST(X'<hex>' AS TEXT) so arbitrary cookie values (quotes, newlines, NULs,
 // shell metacharacters) are always safe.
 //
@@ -278,10 +301,14 @@ func FormatCookieUpsertSQL(cookies []settings.WebCookie) string {
 			}
 			return 0
 		}
+		table, column, value, key := "web_cookies", "", "", ""
+		if c.PartitionKey != "" {
+			table, column, value, key = "web_cookies_partitioned", ", partition_key", ", "+sqlHexText(c.PartitionKey), "partition_key, "
+		}
 		fmt.Fprintf(&b,
-			"INSERT INTO web_cookies(domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms) "+
-				"VALUES(%s, %s, %s, %s, %d, %d, %d, %d, %d, %d) "+
-				"ON CONFLICT(domain, path, name) DO UPDATE SET "+
+			"INSERT INTO "+table+"(domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms"+column+") "+
+				"VALUES(%s, %s, %s, %s, %d, %d, %d, %d, %d, %d"+value+") "+
+				"ON CONFLICT("+key+"domain, path, name) DO UPDATE SET "+
 				"value = excluded.value, host_only = excluded.host_only, secure = excluded.secure, "+
 				"http_only = excluded.http_only, same_site = excluded.same_site, "+
 				"expires_ms = excluded.expires_ms, created_ms = excluded.created_ms;\n",

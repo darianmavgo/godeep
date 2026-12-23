@@ -27,8 +27,7 @@ func (e *engine) markerStyle(n *dom.Node, st *css.Style) *css.Style {
 	cp.Display, cp.Position, cp.Float = "inline", "static", "none"
 	cp.TextTransform, cp.WhiteSpace = "", "pre"
 	if !cp.HasContent && strings.HasPrefix(st.ListType, "disclosure") {
-		cp.FontSize *= 0.75 // the triangles are smaller than those of fonts
-		cp.Display, cp.Width = "inline-block", css.Length{Unit: css.UnitPx, Value: m.FontSize * 1.0596}
+		cp.Display = "inline-block"
 	}
 	return &cp
 }
@@ -42,10 +41,8 @@ func (e *engine) markerText(n *dom.Node, st, mst *css.Style) string {
 	switch kind {
 	case "", "circle", "square":
 		return ""
-	case "disclosure-closed":
-		return "▶ "
-	case "disclosure-open":
-		return "▼ "
+	case "disclosure-closed", "disclosure-open":
+		return ""
 	}
 	if q := kind[0]; q == '"' || q == '\'' {
 		return kind[1 : len(kind)-1]
@@ -189,9 +186,16 @@ func (e *engine) markerInside(n *dom.Node, st *css.Style) *dom.Node {
 	mst.Content = e.markerText(n, st, mst)
 	mst.ContentParts = nil
 	if mst.Content == "" && !mst.HasContent {
+		px := func(v float64) css.Length { return css.Length{Unit: css.UnitPx, Value: v} }
+		if strings.HasPrefix(st.ListType, "disclosure") {
+			size := mst.FontSize * disclosure
+			mst.Display, mst.BoxSizing = "inline-block", "border-box"
+			mst.Width, mst.Height, mst.Margin[1] = px(size), px(size), px(mst.FontSize*0.4)
+			mst.VerticalAlign = "0px"
+			return e.pseudoNode(n, "::marker", mst, &e.pseudoMarker)
+		}
 		size, y := e.bulletPlace(mst)
 		bullet(mst, st.ListType)
-		px := func(v float64) css.Length { return css.Length{Unit: css.UnitPx, Value: v} }
 		mst.Display, mst.BoxSizing = "inline-block", "border-box"
 		mst.Width, mst.Height, mst.Margin[1] = px(size), px(size), px(mst.FontSize+1)
 		mst.VerticalAlign = strconv.FormatFloat(math.Round(e.styleFace(mst).Ascent)-y-size, 'f', 0, 64) + "px"
@@ -227,6 +231,10 @@ func (e *engine) marker(b *Box, n *dom.Node, st *css.Style, x, y float64) float6
 	} else {
 		ascent := math.Round(face.Ascent)
 		size, down := e.bulletPlace(mst)
+		if strings.HasPrefix(st.ListType, "disclosure") {
+			size = mst.FontSize * disclosure
+			down = ascent - size
+		}
 		m.W, m.H = size, size
 		m.X, m.Y = x-math.Floor(ascent*2/3)-7, base-ascent+down
 		bullet(mst, st.ListType)
@@ -247,8 +255,22 @@ func (e *engine) bulletPlace(st *css.Style) (size, down float64) {
 	return math.Floor((off + 1) / 2), math.Floor(3 * (ascent - off) / 2)
 }
 
+// disclosure is the size of the triangle of a <summary>, in that of its text.
+const disclosure = 0.66
+
+// Disclosure is the triangle that b is the marker of, or "".
+func Disclosure(b *Box) string {
+	if b.Node == nil || b.Node.Tag != "::marker" || b.Style == nil || b.Style.HasContent || !strings.HasPrefix(b.Style.ListType, "disclosure") {
+		return ""
+	}
+	return b.Style.ListType
+}
+
 // bullet gives st the shape of a bullet.
 func bullet(st *css.Style, kind string) {
+	if strings.HasPrefix(kind, "disclosure") {
+		return
+	}
 	if kind != "square" {
 		st.BorderRadius = css.Length{Unit: css.UnitPercent, Value: 50}
 	}

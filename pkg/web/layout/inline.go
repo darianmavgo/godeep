@@ -25,7 +25,7 @@ type Inline struct {
 func (in *Inline) Painted() bool {
 	st := in.Style
 	return st != nil && (st.HasBG && st.Background.A > 0 || st.BGImg != nil || st.LinearGrad != nil || st.RadialGrad != nil || len(st.BoxShadows) > 0 ||
-		in.BorderW != [4]float64{})
+		in.BorderW != [4]float64{} || st.Outline.Width > 0 && st.Outline.Style != "" && st.Outline.Style != "none")
 }
 
 // Box is the box to paint for it.

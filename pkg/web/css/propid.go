@@ -135,6 +135,8 @@ const (
 	propFontVariantCaps
 	propTextBox
 	propAppearance
+	propAccentColor
+	propResize
 	propBGSize
 	propBGRepeat
 	propBGX
@@ -239,6 +241,8 @@ var propByName = map[string]propID{
 	"aspect-ratio":               propAspectRatio,
 	"object-fit":                 propObjectFit,
 	"appearance":                 propAppearance,
+	"accent-color":               propAccentColor,
+	"resize":                     propResize,
 	"-webkit-appearance":         propAppearance,
 	"-moz-appearance":            propAppearance,
 	"content":                    propContent,
@@ -476,7 +480,7 @@ func preparseDecl(prop, val string) *declParsed {
 		dp.strVal = strings.TrimSpace(val)
 	case propAspectRatio:
 		dp.numVal, dp.numOK = parseAspectRatio(val)
-	case propAppearance:
+	case propAppearance, propAccentColor, propResize:
 		dp.strVal = strings.ToLower(strings.TrimSpace(val))
 	case propObjectFit:
 		switch f := strings.ToLower(strings.TrimSpace(val)); f {

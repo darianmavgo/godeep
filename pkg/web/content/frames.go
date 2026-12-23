@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 )
@@ -136,7 +137,8 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		done()
 		return
 	}
-	ctx, cancel := context.WithCancel(p.ctxOrBG())
+	at, _ := url.Parse(src.url)
+	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.ctxOrBG(), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
 	f := &frame{src: src, cancel: cancel, asked: true}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}

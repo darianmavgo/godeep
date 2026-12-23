@@ -1,0 +1,56 @@
+package cookies
+
+import (
+	"net"
+	"net/url"
+	"strings"
+
+	"golang.org/x/net/publicsuffix"
+)
+
+// crossSite marks the partition of a request with another site between it
+// and the page in the address bar.
+const crossSite = " cross-site"
+
+// PartitionKey names the partition (CHIPS) that Partitioned cookies are kept
+// in for a request to u: the site of the page in the address bar, top, and
+// whether another site comes between, as in Chromium. crossSiteFrame says
+// that the request is made in a frame that is, or is inside, a page of
+// another site than top's. For a page loaded into the tab itself top is u.
+// The key is "" when top is no web page: there is no partition then.
+func PartitionKey(top, u *url.URL, crossSiteFrame bool) string {
+	key := site(top)
+	if key == "" {
+		return ""
+	}
+	if crossSiteFrame || key != site(u) {
+		key += crossSite
+	}
+	return key
+}
+
+func site(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	domain := RegistrableDomain(u.Hostname())
+	if scheme != "http" && scheme != "https" || domain == "" {
+		return ""
+	}
+	return scheme + "://" + domain
+}
+
+// RegistrableDomain is the part of host that one owner registers, by the
+// Public Suffix List: "example.co.uk" for "www.example.co.uk". An address, a
+// single label or a public suffix is its own.
+func RegistrableDomain(host string) string {
+	h := canonicalHost(host)
+	if net.ParseIP(h) != nil {
+		return h
+	}
+	if d, err := publicsuffix.EffectiveTLDPlusOne(h); err == nil {
+		return d
+	}
+	return h
+}

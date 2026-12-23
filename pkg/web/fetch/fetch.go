@@ -45,6 +45,27 @@ type Request struct {
 	Referrer string
 }
 
+type topLevelKey struct{}
+
+type topLevel struct {
+	page           *url.URL
+	crossSiteFrame bool
+}
+
+// WithTopLevel says which page is in the address bar for the requests made
+// with ctx, and whether they are made in a frame that is, or is inside, a page
+// of another site. Partitioned cookies are kept by it. Without it a request is
+// taken to be made by the page in the address bar, or to load it.
+func WithTopLevel(ctx context.Context, page *url.URL, crossSiteFrame bool) context.Context {
+	return context.WithValue(ctx, topLevelKey{}, topLevel{page, crossSiteFrame})
+}
+
+// TopLevel is what WithTopLevel has put in ctx.
+func TopLevel(ctx context.Context) (page *url.URL, crossSiteFrame, ok bool) {
+	t, ok := ctx.Value(topLevelKey{}).(topLevel)
+	return t.page, t.crossSiteFrame, ok
+}
+
 type reqMetaKey struct{}
 
 type reqMeta struct {
@@ -57,6 +78,7 @@ type reqMeta struct {
 	// navigation is a document load the user started: a typed URL or link
 	// (Get with no referrer) or a form submission (Mode "navigate").
 	navigation bool
+	referrer   string
 }
 
 // Response is a fetched resource.
@@ -290,13 +312,15 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		f.clientMu.Lock()
 		jar := f.Cookies
 		f.clientMu.Unlock()
+		partition := ""
 		if jar != nil && !meta.omitCredentials {
+			partition = meta.partition(r2.Context(), r2.URL, initU)
 			sameSite := true
 			if initU != nil {
 				sameSite = SameSite(initU, r2.URL)
 			}
 			isTopNav := (meta.isTopLevelNav || mode == "" || mode == "navigate") && meta.dest != "iframe"
-			if cs := jar.CookiesForRequestMethod(r2.URL, sameSite, isTopNav, r2.Method); len(cs) > 0 {
+			if cs := jar.CookiesInPartition(r2.URL, partition, sameSite, isTopNav, r2.Method); len(cs) > 0 {
 				parts := make([]string, len(cs))
 				for i, c := range cs {
 					parts[i] = c.Name + "=" + c.Value
@@ -349,7 +373,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					}
 					if jar != nil && !meta.omitCredentials {
 						if cs := resp.Cookies(); len(cs) > 0 {
-							jar.SetCookies(r2.URL, cs)
+							jar.SetCookiesInPartition(r2.URL, partition, cs)
 						}
 					}
 					r3 := r2.Clone(r2.Context())
@@ -374,12 +398,27 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 			if jar != nil && !meta.omitCredentials {
 				if cs := resp.Cookies(); len(cs) > 0 {
-					jar.SetCookies(r2.URL, cs)
+					jar.SetCookiesInPartition(r2.URL, partition, cs)
 				}
 			}
 		}
 		return resp, err
 	}
+}
+
+// partition is the partition of the Partitioned cookies that go with a request
+// to u, one hop of it.
+func (m reqMeta) partition(ctx context.Context, u, initiator *url.URL) string {
+	if page, crossSiteFrame, ok := TopLevel(ctx); ok {
+		return cookies.PartitionKey(page, u, crossSiteFrame)
+	}
+	top := u
+	if !m.isTopLevelNav && initiator != nil {
+		top = initiator
+	} else if m.mode == "" && m.referrer != "" { // GetFrom
+		top, _ = url.Parse(m.referrer)
+	}
+	return cookies.PartitionKey(top, u, false)
 }
 
 func (f *Fetcher) client() *http.Client {
@@ -513,6 +552,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		dest:              dest,
 		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
 		navigation:        isUserNavigation(r, mode),
+		referrer:          r.Referrer,
 	}
 	reqCtx := context.WithValue(ctx, reqMetaKey{}, meta)
 	var bodyReader io.Reader
@@ -635,7 +675,7 @@ func SameSite(a, b *url.URL) bool {
 	if !strings.EqualFold(a.Scheme, b.Scheme) {
 		return false
 	}
-	return siteKey(a.Hostname()) == siteKey(b.Hostname())
+	return cookies.RegistrableDomain(a.Hostname()) == cookies.RegistrableDomain(b.Hostname())
 }
 
 // StrictOriginWhenCrossOrigin implements the W3C Referrer Policy
@@ -703,26 +743,4 @@ func effectivePort(u *url.URL) string {
 		return "443"
 	}
 	return ""
-}
-
-func siteKey(host string) string {
-	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
-	if h == "" {
-		return ""
-	}
-	if net.ParseIP(h) != nil {
-		return h
-	}
-	parts := strings.Split(h, ".")
-	if len(parts) <= 2 {
-		return h
-	}
-	last2 := parts[len(parts)-2] + "." + parts[len(parts)-1]
-	switch last2 {
-	case "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.jp", "ne.jp", "or.jp", "co.nz", "com.br", "com.cn":
-		if len(parts) >= 3 {
-			return parts[len(parts)-3] + "." + last2
-		}
-	}
-	return last2
 }
