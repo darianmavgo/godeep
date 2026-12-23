@@ -21,6 +21,7 @@ type Array struct {
 	Sealed   bool
 	NoExt    bool
 	LenRO    bool // length is not writable
+	weak     *weakTable
 }
 
 const maxGap = 1 << 16

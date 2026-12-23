@@ -37,6 +37,7 @@ type Function struct {
 
 	CurrentTier Tier
 	DeoptReason string
+	weak        *weakTable
 }
 
 // Bound is the state of a bound function.

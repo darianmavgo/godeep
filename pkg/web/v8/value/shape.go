@@ -244,6 +244,7 @@ type Object struct {
 	Exotic          bool // has its own rules for getting or defining properties
 	NoExt           bool // not extensible
 	ImmutableProto  bool // Object.prototype
+	weak            *weakTable
 }
 
 // NewObject allocates an empty JSObject with the Isolate's root Shape.

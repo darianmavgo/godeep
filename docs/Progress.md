@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-382 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
+383 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -985,6 +985,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Milestone 2: All 5 GoFar DOM/BOM prelude files boot natively on Pure-Go V8 | 2026-12-22 11:49 |  | 2026-12-22 15:08 | Confirmed natively on M1 Pro (192.168.4.200, b:b39133b8) through webterm: example.com, Wikipedia and Hacker News load with 0 console errors, DOM queries answer. GitHub (5 console errors) and YouTube (2) still hit parser and builtin gaps. |
 | Pure-Go V8 4-tier pipeline (Ignition, Sparkplug, Maglev, Turboshaft + ARM64/AMD64 codegen) | 2026-12-22 11:04 |  |  | Implemented pure-Go zero-unsafe 4-tier JS execution pipeline in pkg/web/v8: ast lexer/parser, tagged Value + Hidden Classes (Shapes) + FeedbackVector/ICs, Tier 0 Ignition accumulator bytecode compiler & interpreter with OSR, Tier 1 Sparkplug single-pass peephole baseline compiler, Tier 2 Maglev feedback-specialized CFG/SSA compiler with exact deoptimization back to Ignition, Tier 3 Turboshaft SSA optimizer (Loop Phi unboxing, constant folding, algebraic simplification, GVN/CheckMaps elim, LICM, Escape Analysis scalar replacement, DCE), and ARM64/AMD64 machine code lowering. Verified 50x host tests, benchmarks (Ignition 70.7us -> Turboshaft 29.8us, 2.38x), go vet, and nofakes. Not yet wired into pkg/web/js DOM prelude or tested on Parallels/native Mac. |
 | Temporal | 2026-12-22 20:53 |  |  | The arithmetic is in pkg/web/v8/temporal with host tests: 17 calendars, durations, rounding, time zones and ISO 8601 text. Scripts cannot use it yet: the Temporal global is not installed. Chinese, Korean and Umm al-Qura years outside ICU's tables are approximated |
+| WeakMap, WeakSet, WeakRef and FinalizationRegistry are weak | 2026-12-22 21:14 |  |  | They kept everything put in them for as long as the page lived; now keys, and values only reachable through their keys, are collected, WeakRefs empty and FinalizationRegistry callbacks run. A WeakMap that dies before its keys leaves its values with them until they join more maps. Not run on Parallels or the Mac |
 
 ## `pkg/web/webrtc`
 

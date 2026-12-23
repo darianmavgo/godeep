@@ -53,6 +53,8 @@ type Isolate struct {
 	templates  map[string]V
 	ctx        Ctx // of the latest call, for promises settled by the host
 	microtasks []func(Ctx)
+	kept       map[V]struct{} // what WeakRefs have shown in this job
+	collected  collected
 	waiters    []waiter
 	re         regExpState
 	draining   bool

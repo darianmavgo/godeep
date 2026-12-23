@@ -427,7 +427,7 @@ func (iso *Isolate) installCollections() {
 	}
 	thisWS := func(name string, v V) (*value.JSWeakMap, error) {
 		if v.Kind == value.KindObject && v.Obj.WeakSetData != nil {
-			return &v.Obj.WeakSetData.JSWeakMap, nil
+			return v.Obj.WeakSetData.JSWeakMap, nil
 		}
 		return nil, iso.incompatible("WeakSet.prototype."+name, v)
 	}
@@ -485,31 +485,31 @@ func (iso *Isolate) installCollections() {
 		return this, err
 	})
 
-	// WeakRef and FinalizationRegistry never see a collection: nothing says
-	// when, or that, one must happen.
-	type weakRef struct{ v V }
+	type weakRef struct{ to value.Weak }
 	wrp := iso.newObj(iso.objProto)
 	iso.ctor("WeakRef", 1, wrp, nil, func(ctx Ctx, nt V, a []V) (V, error) {
-		if _, ok := value.WeakKey(arg(a, 0)); !ok {
+		if !value.CanBeWeak(arg(a, 0)) {
 			return V{}, iso.typeError("WeakRef: target must be an object")
 		}
 		o, err := iso.newFrom(ctx, nt, wrp)
 		if err != nil {
 			return V{}, err
 		}
-		o.Data = &weakRef{a[0]}
+		o.Data = &weakRef{value.MakeWeak(a[0])}
+		iso.keepDuringJob(a[0])
 		return value.FromObject(o), nil
 	})
 	iso.method(wrp, "deref", 0, func(_ Ctx, this V, _ []V) (V, error) {
 		if this.Kind == value.KindObject {
 			if r, ok := this.Obj.Data.(*weakRef); ok {
-				return r.v, nil
+				v := r.to.Value()
+				iso.keepDuringJob(v)
+				return v, nil
 			}
 		}
 		return V{}, iso.incompatible("WeakRef.prototype.deref", this)
 	})
 	iso.tag(wrp, "WeakRef")
-	type registry struct{ tokens *value.JSWeakMap }
 	frp := iso.newObj(iso.objProto)
 	iso.ctor("FinalizationRegistry", 1, frp, nil, func(ctx Ctx, nt V, a []V) (V, error) {
 		if !arg(a, 0).IsCallable() {
@@ -519,7 +519,7 @@ func (iso *Isolate) installCollections() {
 		if err != nil {
 			return V{}, err
 		}
-		o.Data = &registry{value.NewJSWeakMap()}
+		o.Data = newRegistry(iso, a[0])
 		return value.FromObject(o), nil
 	})
 	reg := func(name string, this V) (*registry, error) {
@@ -535,15 +535,17 @@ func (iso *Isolate) installCollections() {
 		if err != nil {
 			return V{}, err
 		}
-		if _, ok := value.WeakKey(arg(a, 0)); !ok {
+		if !value.CanBeWeak(arg(a, 0)) {
 			return V{}, iso.typeError("FinalizationRegistry.prototype.register: invalid target")
 		}
 		if value.SameValue(arg(a, 0), arg(a, 1)) {
 			return V{}, iso.typeError("FinalizationRegistry.prototype.register: target and holdings must not be same")
 		}
-		if t := arg(a, 2); t.Kind != kindUndef && !r.tokens.Set(t, V{}) {
+		t := arg(a, 2)
+		if t.Kind != kindUndef && !value.CanBeWeak(t) {
 			return V{}, iso.typeError("Invalid unregisterToken ('%s')", ignition.Describe2(t))
 		}
+		r.register(a[0], arg(a, 1), t)
 		return V{}, nil
 	})
 	iso.method(frp, "unregister", 1, func(_ Ctx, this V, a []V) (V, error) {
@@ -551,10 +553,10 @@ func (iso *Isolate) installCollections() {
 		if err != nil {
 			return V{}, err
 		}
-		if _, ok := value.WeakKey(arg(a, 0)); !ok {
+		if !value.CanBeWeak(arg(a, 0)) {
 			return V{}, iso.typeError("Invalid unregisterToken ('%s')", ignition.Describe2(arg(a, 0)))
 		}
-		return boolv(r.tokens.Delete(a[0])), nil
+		return boolv(r.unregister(a[0])), nil
 	})
 	iso.tag(frp, "FinalizationRegistry")
 }

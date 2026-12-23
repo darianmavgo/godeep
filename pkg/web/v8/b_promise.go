@@ -21,8 +21,14 @@ func (iso *Isolate) DrainMicrotasks(ctx context.Context) error {
 		return nil
 	}
 	iso.draining = true
-	defer func() { iso.draining = false }()
+	defer func() {
+		iso.draining = false
+		if iso.depth == 0 {
+			iso.kept = nil
+		}
+	}()
 	iso.ctx = ctx
+	iso.finalize()
 	if len(iso.waiters) > 0 {
 		iso.expireWaiters(ctx)
 	}

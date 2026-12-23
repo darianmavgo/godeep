@@ -28,6 +28,7 @@ type Symbol struct {
 	Brand      string // for a private method: what its receiver must be
 	Registered bool   // made by Symbol.for
 	Key        string // unique internal key: SymbolKeyPrefix + ID
+	weak       *weakTable
 }
 
 // PropKey converts a Value to its internal property-key string (Symbol key for
