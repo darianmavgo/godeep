@@ -92,7 +92,7 @@ const errSel = selError("selector")
 // ParseSelectors parses a comma list as querySelector does: one bad selector
 // makes the whole list an error.
 func ParseSelectors(s string) ([]Selector, error) {
-	p := &selParser{s: s}
+	p := &selParser{s: s, open: true}
 	list, err := p.list(false)
 	if err != nil {
 		return nil, err
@@ -151,6 +151,7 @@ func splitTop(s string, sep byte) []string {
 }
 
 type selParser struct {
+	open  bool // the end of the text closes what is open, as for a script's selector
 	s     string
 	i     int
 	depth int
@@ -396,7 +397,22 @@ func (p *selParser) str() (string, error) {
 			b.WriteByte(c)
 		}
 	}
+	if p.open {
+		return b.String(), nil
+	}
 	return "", errSel
+}
+
+// close goes past the bracket c.
+func (p *selParser) close(c byte) bool {
+	if p.i >= len(p.s) {
+		return p.open
+	}
+	if p.s[p.i] != c {
+		return false
+	}
+	p.i++
+	return true
 }
 
 func (p *selParser) attr() (AttrSel, error) {
@@ -407,7 +423,7 @@ func (p *selParser) attr() (AttrSel, error) {
 		return a, errSel
 	}
 	p.space()
-	if c := p.peek(); c != ']' {
+	if c := p.peek(); c != ']' && (c != 0 || !p.open) {
 		if c != '=' {
 			if c == 0 || !strings.ContainsRune("~|^$*", rune(c)) {
 				return a, errSel
@@ -441,10 +457,9 @@ func (p *selParser) attr() (AttrSel, error) {
 		}
 		p.space()
 	}
-	if p.peek() != ']' {
+	if !p.close(']') {
 		return a, errSel
 	}
-	p.i++
 	return a, nil
 }
 
@@ -473,7 +488,7 @@ func (p *selParser) pseudo() (Pseudo, error) {
 		}
 		args, err := p.list(true)
 		p.depth--
-		if err != nil || p.peek() != ')' {
+		if err != nil || p.peek() != ')' && (p.i < len(p.s) || !p.open) {
 			return ps, errSel
 		}
 		ps.Args = args
@@ -483,14 +498,14 @@ func (p *selParser) pseudo() (Pseudo, error) {
 		}
 		args, err := p.relativeList()
 		p.depth--
-		if err != nil || p.peek() != ')' {
+		if err != nil || p.peek() != ')' && (p.i < len(p.s) || !p.open) {
 			return ps, errSel
 		}
 		ps.Args = args
 	case "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type":
 		end := strings.IndexByte(p.s[p.i:], ')')
 		if end < 0 {
-			return ps, errSel
+			end = len(p.s) - p.i
 		}
 		var ok bool
 		if ps.A, ps.B, ok = parseNth(p.s[p.i : p.i+end]); !ok {
@@ -500,7 +515,9 @@ func (p *selParser) pseudo() (Pseudo, error) {
 	default:
 		return ps, errSel
 	}
-	p.i++
+	if !p.close(')') {
+		return ps, errSel
+	}
 	return ps, nil
 }
 

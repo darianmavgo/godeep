@@ -236,7 +236,7 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 	if _, in := p.menuAt(docX, docY); in {
 		return "", cursor
 	}
-	for cur := n; cur != nil; cur = cur.Parent {
+	for cur := n; cur != nil; cur = cur.Up() {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
@@ -305,7 +305,7 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 
 	// Walk up to find the nearest interactive element.
 	byLabel := false
-	for cur := target; cur != nil; cur = cur.Parent {
+	for cur := target; cur != nil; cur = cur.Up() {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
@@ -614,6 +614,10 @@ drained:
 	}
 	return dirty, nextWait, more || playing || p.Runtime.WantsFrame()
 }
+
+// HasMedia reports whether the page has video or audio to look after, whose
+// decoders tell nobody when they have something.
+func (p *Page) HasMedia() bool { return p != nil && p.mediaEls != nil && len(p.mediaEls.players) > 0 }
 
 // Outline returns headings (h1..h4) and links (a[href]) for sidebar navigation.
 func (p *Page) Outline() (headings, links []OutlineItem) {

@@ -101,7 +101,7 @@ func (b *Box) ByID(id string) *Box {
 				}
 				continue
 			}
-			for n := run.Node; n != nil && n != b.Node; n = n.Parent {
+			for n := run.Node; n != nil && n != b.Node; n = parent(n) {
 				if n.Type == dom.TypeElement && n.Get("id") == id {
 					return &Box{Node: n, X: run.X, Y: line.Y, W: run.W, H: line.H}
 				}
@@ -2008,11 +2008,11 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		return
 	}
 	if n.Type == dom.TypeText {
-		st := e.style(n.Parent)
+		st := e.style(parent(n))
 		start := len(*out)
 		*out = append(*out, e.words(n, st)...)
 		if !forMeasure && len(*out) > start {
-			u := e.standing(n.Parent)
+			u := e.standing(parent(n))
 			for i := start; i < len(*out); i++ {
 				(*out)[i].upright = u
 			}
@@ -2160,7 +2160,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		*out = append(*out, a)
 	}
 	first := len(*out)
-	gap(marL, n.Parent)
+	gap(marL, parent(n))
 	gap(padL+st.BorderWidth[3], n)
 	before := len(*out)
 	inside := e.inside
@@ -2172,7 +2172,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	}
 	e.inside = inside
 	gap(padR+st.BorderWidth[1], n)
-	gap(marR, n.Parent)
+	gap(marR, parent(n))
 	if len(*out) == before && before == first && !forMeasure && !e.quirks { // it has a place, though there is nothing in it
 		*out = append(*out, atom{kind: atomGap, st: st, face: e.styleFace(st), node: n, upright: e.standing(n)})
 	}

@@ -23,7 +23,7 @@ func (e *engine) words(n *dom.Node, st *css.Style) []atom {
 	if !ok {
 		e.appendText(n.Text, st, &w)
 		for i := range w {
-			w[i].node = n.Parent
+			w[i].node = parent(n)
 		}
 		if e.wordsOf == nil {
 			e.wordsOf = map[wordsKey][]atom{}

@@ -203,6 +203,9 @@ func boxRadius(b *layout.Box) skia.Radii {
 	if b == nil {
 		return skia.Radii{}
 	}
+	if b.Style != nil && plainField(b, b.Style.BorderColors) && isButton(b) && !restyled(b) {
+		return skia.Round(3) // a button as the browser draws it
+	}
 	return styleRadii(b.Style, b.W, b.H)
 }
 
@@ -501,6 +504,11 @@ func (p painter) border(b *layout.Box, rad skia.Radii) {
 		cols = [4]color.NRGBA{c, c, c, c}
 	}
 	plain := plainField(b, cols)
+	if plain && restyled(b) {
+		plain = false
+		black := color.NRGBA{A: 255}
+		cols = [4]color.NRGBA{black, black, black, black}
+	}
 	if plain {
 		bt, br, bb, bl = 1, 1, 1, 1
 	}
