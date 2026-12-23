@@ -1610,12 +1610,49 @@
     defaultValue: { get() { const e = ex(this); return "def" in e ? e.def : this.localName === "textarea" ? this.textContent : this.getAttribute("value") ?? ""; },
       set(v) { const e = ex(this); if ("def" in e) e.def = String(v); else if (this.localName === "textarea") this.textContent = v; else this.setAttribute("value", v); }, configurable: true },
   });
+  // uncheckGroup returns the radio button that was checked instead of el.
   const uncheckGroup = (el) => {
     const name = el.getAttribute("name");
-    if (!name) return;
+    let was = null;
+    if (!name) return was;
     for (const r of (el.form || el.getRootNode()).querySelectorAll("input")) {
-      if (r !== el && r.type === "radio" && r.getAttribute("name") === name && r.form === el.form) setFlag(r, "checked", false);
+      if (r !== el && r.type === "radio" && r.getAttribute("name") === name && r.form === el.form) {
+        if (r.hasAttribute("checked")) was = r;
+        setFlag(r, "checked", false);
+      }
     }
+    return was;
+  };
+  // A click changes a checkbox or radio button before its listeners run (HTML
+  // "legacy-pre-activation behavior"), and not through the property, which a
+  // script may have replaced: React compares the two to see the change. A
+  // cancelled click takes it back, and another one is followed by input and
+  // change events.
+  _int.__clicked = (path, ev) => {
+    if (!(ev instanceof MouseEvent)) return null;
+    for (const el of path) {
+      if (el.nodeType !== 1 || !/^(input|a|button|label|select|textarea|summary)$/.test(el.localName)) {
+        if (!ev._bubbles) return null;
+        continue;
+      }
+      const t = el.localName === "input" ? (el.getAttribute("type") || "").toLowerCase() : "", box = t === "checkbox";
+      if (!box && t !== "radio" || el.hasAttribute("disabled")) return null;
+      const was = el.hasAttribute("checked"), mixed = ex(el).indeterminate;
+      const other = box ? null : uncheckGroup(el);
+      setFlag(el, "checked", !box || !was);
+      if (box) ex(el).indeterminate = false;
+      return (canceled) => {
+        if (canceled) {
+          setFlag(el, "checked", was);
+          if (other) setFlag(other, "checked", true);
+          if (box) ex(el).indeterminate = mixed;
+        } else if (el.isConnected && (box || !was)) {
+          _int.__dispatchTo(el, new Event("input", { bubbles: true, composed: true }));
+          _int.__dispatchTo(el, new Event("change", { bubbles: true }));
+        }
+      };
+    }
+    return null;
   };
   const control = { get form() { checkNode(this); return this.closest("form"); }, get labels() { checkNode(this); return this.id ? g.document.querySelectorAll("label[for='" + this.id + "']") : []; },
     checkValidity() { return true; }, reportValidity() { return true; }, setCustomValidity() {},
@@ -1719,18 +1756,7 @@
     const tag = el.localName;
     if (tag === "input") {
       const t = (el.getAttribute("type") || "text").toLowerCase();
-      if (t === "checkbox") {
-        el.checked = !el.checked;
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-        return;
-      }
-      if (t === "radio") {
-        el.checked = true;
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-        return;
-      }
+      if (t === "checkbox" || t === "radio") return; // __clicked did it
       if (t === "submit" || t === "image") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
@@ -2557,6 +2583,7 @@
     if (el) el.dispatchEvent(new Event(typ, { bubbles: !!bubbles }));
   };
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
+  _int.__clickByID = (id) => { const el = wrap(id); if (el && el.click) el.click(); };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };
   _int.__submitForm = (fid, sid) => {
     const f = wrap(fid);

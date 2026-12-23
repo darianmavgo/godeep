@@ -263,6 +263,7 @@
     const path = [target];
     for (let p = _int.__eventParent(target, ev); p; p = _int.__eventParent(p, ev)) path.push(p);
     ev._path = path;
+    const done = ev._type === "click" ? _int.__clicked(path, ev) : null;
     for (let i = path.length - 1; i > 0 && !ev._stop; i--) invoke(path[i], ev, 1);
     if (!ev._stop) invoke(target, ev, 2);
     if (ev._bubbles) for (let i = 1; i < path.length && !ev._stop; i++) invoke(path[i], ev, 3);
@@ -270,10 +271,12 @@
     ev._current = null;
     ev._phase = 0;
     ev._stop = false; ev._stopNow = false;
+    if (done) done(ev._canceled);
     return !ev._canceled;
   }
   define(_int, "__dispatch", dispatch);
   define(_int, "__eventParent", () => null);
+  define(_int, "__clicked", () => null);
 
   // on* handler properties: element.onclick = fn adds one listener that
   // calls whatever the property holds.
