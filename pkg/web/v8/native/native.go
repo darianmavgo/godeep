@@ -91,7 +91,7 @@ func (e *Engine) Loop(ctx context.Context, g *maglev.Graph, head *maglev.Block, 
 	}
 	le := binary.LittleEndian
 	for _, x := range l.given {
-		i, f, ok := untag(x.n.Op, &vals[x.n.R0])
+		i, f, ok := untag(x.n.Node.Op, &vals[x.n.R0])
 		if !ok {
 			return head, 0, false
 		}

@@ -56,9 +56,9 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 	blk := g.Blocks[0]
 	for {
 		var next *Edge
-		code := blk.Code
+		code := blk.Run
 	run:
-		for pc := range code {
+		for pc := 0; pc < len(code); pc++ {
 			n := &code[pc]
 			switch n.Op {
 			case OpNop:
@@ -150,6 +150,22 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				if v.Kind() != value.KindObject || v.Obj().Shape.ID != n.ShapeID {
 					return shapeMiss(*v, ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
 				}
+			case OpCheckMapsLoad:
+				v := &vals[n.R0]
+				if v.Kind() != value.KindObject || v.Obj().Shape.ID != n.ShapeID {
+					return shapeMiss(*v, ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
+				}
+				pc++
+				n = &code[pc]
+				vals[n.Reg] = v.Obj().Slots[n.Slot]
+			case OpCheckMapsStore:
+				v := &vals[n.R0]
+				if v.Kind() != value.KindObject || v.Obj().Shape.ID != n.ShapeID {
+					return shapeMiss(*v, ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
+				}
+				pc++
+				n = &code[pc]
+				v.Obj().Slots[n.Slot] = vals[n.R1]
 			case OpCheckFunction:
 				v := &vals[n.R0]
 				if v.Kind() != value.KindFunction || v.Fn() != n.CalleeTarget {
@@ -260,6 +276,20 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				bools[n.Reg] = i32[n.R0] >= i32[n.R1]
 			case OpInt32Equal:
 				bools[n.Reg] = i32[n.R0] == i32[n.R1]
+			case OpInt32EqualBranch:
+				is := i32[n.R0] == i32[n.R1]
+				bools[n.Reg] = is
+				pc++
+				if next = code[pc].F; is {
+					next = code[pc].T
+				}
+			case OpInt32LessThanBranch:
+				is := i32[n.R0] < i32[n.R1]
+				bools[n.Reg] = is
+				pc++
+				if next = code[pc].F; is {
+					next = code[pc].T
+				}
 			case OpFloat64LessThan:
 				bools[n.Reg] = f64[n.R0] < f64[n.R1]
 			case OpFloat64LessEqual:
@@ -430,21 +460,29 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					goto thrown
 				}
 				vals[n.Reg] = v
-			case OpGenericCompare:
-				if n.Imm == int32(ignition.OpTestEqualStrict) {
-					a, b := &vals[n.R0], &vals[n.R1]
-					if a.Kind() != b.Kind() && !a.IsNumeric() || a.Kind() <= value.KindNull {
-						bools[n.Reg] = a.Kind() == b.Kind()
-						continue
+			case OpGenericCompare, OpGenericCompareBranch:
+				a, b := &vals[n.R0], n.ConstVal
+				if b == nil {
+					b = &vals[n.R1]
+				}
+				is := false
+				if n.Imm == int32(ignition.OpTestEqualStrict) && (a.Kind() != b.Kind() && !a.IsNumeric() || a.Kind() <= value.KindNull) {
+					is = a.Kind() == b.Kind()
+				} else {
+					info.PC = n.PC
+					var err error
+					if is, err = ignition.TestOp(ctx, host, ignition.Opcode(n.Imm), *a, *b); err != nil {
+						fail, at = err, n.Node
+						goto thrown
 					}
 				}
-				info.PC = n.PC
-				b, err := ignition.TestOp(ctx, host, ignition.Opcode(n.Imm), vals[n.R0], vals[n.R1])
-				if err != nil {
-					fail, at = err, n.Node
-					goto thrown
+				bools[n.Reg] = is
+				if n.Op == OpGenericCompareBranch {
+					pc++
+					if next = code[pc].F; is {
+						next = code[pc].T
+					}
 				}
-				bools[n.Reg] = b
 			case OpGenericLoadNamed:
 				info.PC = n.PC
 				v, err := ignition.LoadNamed(ctx, host, vals[n.R0], n.Name, n.IC)
@@ -605,7 +643,9 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			}
 		}
 		if next == nil {
-			return value.Value{}, nil
+			if next = blk.Fall; next == nil {
+				return value.Value{}, nil
+			}
 		}
 		for i := range next.Moves {
 			switch m := &next.Moves[i]; m.Rep {
