@@ -125,7 +125,7 @@ const (
 	OpTypeOfIs       // typeof is Name
 	OpGenericUnary   // Imm is the bytecode
 	OpGenericBinary  // Imm is the bytecode
-	OpGenericCompare // Imm is the bytecode
+	OpGenericCompare // Imm is the bytecode; ConstVal: the right side, if that is a constant
 	OpGenericLoadNamed
 	OpGenericStoreNamed
 	OpRequireObject // TypeError for undefined and null
@@ -147,6 +147,14 @@ const (
 	OpJumpLoop
 	OpReturn
 	OpThrow
+
+	// A node and the one after it at once, only in an Ins. The second one stays
+	// in the code, for what it needs and for who starts there.
+	OpCheckMapsLoad
+	OpCheckMapsStore
+	OpInt32EqualBranch
+	OpInt32LessThanBranch
+	OpGenericCompareBranch
 )
 
 // DeoptInfo records the exact Ignition frame state needed to bail out from
@@ -255,7 +263,9 @@ type Block struct {
 	Phis          []*Node
 	Nodes         []*Node
 	Code          []Ins // of Nodes, made by Finalize
-	Native        any   // for the Native of the graph
+	Run           []Ins // Code without a jump at its end, which goes to Fall
+	Fall          *Edge
+	Native        any // for the Native of the graph
 }
 
 // Graph is the SSA CFG built by Maglev.
