@@ -15,6 +15,7 @@ No fake hardware. Never write, keep or use anything that stands in for hardware:
 - Progress goes in the progress table (`docs/progress.db`, below), not the frozen `docs/TargetMyMacProgress.log`.
 - At the end of a dev cycle, commit with `godev progress commit`, push `main`, and deploy the Mac. Skill `ship-main`. Do not ask.
 - When the user is not watching, keep working and arm the wake loop before the turn ends. Skill `keep-working` (`.claude/skills/keep-working`, `.agents/skills/keep-working`, `.cursor/skills/keep-working`).
+- Kill wait times. No waiting for shell or terminal. Execute steps with double time backoff do 3 rounds and then declare failure if the step still has not succeeded. Skill `kill-wait` (`.claude/skills/kill-wait`, `.agents/skills/kill-wait`, `.cursor/skills/kill-wait`).
 - Tests start with `go test`, one directory and build tag per target (`docs/Testing.md`): `make test` (host, pure logic), `make check-parallels` (Parallels, `tests/parallels`), `make check-omarchy` (Omarchy on this Mac), `make check-native` (a native boot's log). `make check` lists those targets.
 - Native Mac status and plan: `docs/mac/NativeMac.md`. Package tour: `docs/os/Layout.md`.
 
