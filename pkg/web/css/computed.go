@@ -1,0 +1,298 @@
+package css
+
+import (
+	"fmt"
+	"image/color"
+	"strconv"
+	"strings"
+)
+
+// Used are the sizes layout gave an element's box, in pixels. The sides are
+// top, right, bottom and left.
+type Used struct {
+	W, H   float64 // of the border box
+	Pad    [4]float64
+	Border [4]float64
+	Margin [4]float64
+}
+
+var sideNames = [4]string{"top", "right", "bottom", "left"}
+
+// Computed is the value getComputedStyle gives for a property (CSSOM 9), with
+// used the element's box, nil if it has none. It is "" for a property GoFar
+// doesn't know.
+func (st *Style) Computed(prop string, used *Used) string {
+	if strings.HasPrefix(prop, "--") {
+		return strings.TrimSpace(resolveVars(st.Vars.Get(prop), st.Vars, 0))
+	}
+	prop = strings.TrimPrefix(strings.ToLower(prop), "-webkit-")
+	switch prop {
+	case "display":
+		return st.Display
+	case "color":
+		return cssColor(st.Color)
+	case "background-color":
+		return cssColor(st.Background)
+	case "background-image":
+		return or(st.BackgroundImage, "none")
+	case "mask-image":
+		return or(st.MaskImage, "none")
+	case "color-scheme":
+		return or(st.ColorScheme, "normal")
+	case "opacity":
+		return cssNumber(st.Opacity)
+	case "visibility":
+		return or(st.Visibility, "visible")
+	case "pointer-events":
+		return or(st.PointerEvents, "auto")
+
+	case "font-size":
+		return cssPx(st.FontSize)
+	case "font-weight":
+		return strconv.Itoa(st.FontWeight)
+	case "font-style":
+		return st.FontStyle
+	case "font-family":
+		return st.FontFamily
+	case "text-align":
+		return st.TextAlign
+	case "vertical-align":
+		return or(st.VerticalAlign, "baseline")
+	case "white-space":
+		return st.WhiteSpace
+	case "line-height":
+		switch st.LineHeight.Unit {
+		case UnitAuto:
+			return "normal"
+		case UnitNumber:
+			return cssPx(st.LineHeight.Value * st.FontSize)
+		}
+		return st.length(st.LineHeight, st.FontSize, "normal")
+
+	case "box-sizing":
+		return or(st.BoxSizing, "content-box")
+	case "position":
+		return or(st.Position, "static")
+	case "float", "css-float":
+		return or(st.Float, "none")
+	case "clear":
+		return or(st.Clear, "none")
+	case "z-index":
+		if st.HasZIndex {
+			return strconv.Itoa(st.ZIndex)
+		}
+		return "auto"
+	case "overflow", "overflow-x", "overflow-y":
+		return or(st.Overflow, "visible")
+	case "object-fit":
+		return or(st.ObjectFit, "fill")
+	case "transform":
+		return or(st.Transform, "none")
+	case "aspect-ratio":
+		if st.AspectRatio > 0 {
+			return cssNumber(st.AspectRatio) + " / 1"
+		}
+		return "auto"
+
+	case "width":
+		if used == nil {
+			return st.length(st.Width, -1, "auto")
+		}
+		return cssPx(st.contentSize(used.W, used.Pad[1]+used.Pad[3]+used.Border[1]+used.Border[3]))
+	case "height":
+		if used == nil {
+			return st.length(st.Height, -1, "auto")
+		}
+		return cssPx(st.contentSize(used.H, used.Pad[0]+used.Pad[2]+used.Border[0]+used.Border[2]))
+	case "min-width":
+		return st.length(st.MinWidth, -1, "auto")
+	case "min-height":
+		return st.length(st.MinHeight, -1, "auto")
+	case "max-width":
+		return st.length(st.MaxWidth, -1, "none")
+	case "max-height":
+		return st.length(st.MaxHeight, -1, "none")
+	case "top":
+		return st.length(st.Top, -1, "auto")
+	case "right":
+		return st.length(st.Right, -1, "auto")
+	case "bottom":
+		return st.length(st.Bottom, -1, "auto")
+	case "left":
+		return st.length(st.Left, -1, "auto")
+
+	case "margin", "padding", "border-width", "border-color", "border-style", "border-radius":
+		format := strings.Replace(prop, "border-", "border-%s-", 1)
+		names := sideNames
+		if prop == "margin" || prop == "padding" {
+			format = prop + "-%s"
+		} else if prop == "border-radius" {
+			names = [4]string{"top-left", "top-right", "bottom-right", "bottom-left"}
+		}
+		var v [4]string
+		for i, name := range names {
+			v[i] = st.Computed(fmt.Sprintf(format, name), used)
+		}
+		return fourSides(v)
+	case "border-top-left-radius":
+		return st.corner(0)
+	case "border-top-right-radius":
+		return st.corner(1)
+	case "border-bottom-right-radius":
+		return st.corner(2)
+	case "border-bottom-left-radius":
+		return st.corner(3)
+
+	case "flex-direction":
+		return or(st.FlexDirection, "row")
+	case "flex-wrap":
+		return or(st.FlexWrap, "nowrap")
+	case "flex-grow":
+		return cssNumber(st.FlexGrow)
+	case "flex-shrink":
+		return cssNumber(st.FlexShrink)
+	case "flex-basis":
+		return st.length(st.FlexBasis, -1, "auto")
+	case "order":
+		return strconv.Itoa(st.Order)
+	case "justify-content":
+		return st.JustifyContent
+	case "justify-items":
+		return st.JustifyItems
+	case "justify-self":
+		return st.JustifySelf
+	case "align-items":
+		return st.AlignItems
+	case "align-self":
+		return st.AlignSelf
+	case "row-gap":
+		return cssPx(max(st.RowGap, st.Gap))
+	case "column-gap":
+		return cssPx(max(st.ColGap, st.Gap))
+	case "gap":
+		row, col := st.Computed("row-gap", nil), st.Computed("column-gap", nil)
+		if row == col {
+			return row
+		}
+		return row + " " + col
+	case "grid-template-columns":
+		return or(st.GridTemplateCols, "none")
+	case "grid-template-rows":
+		return or(st.GridTemplateRows, "none")
+	case "grid-template-areas":
+		return or(st.GridTemplateAreas, "none")
+	case "content":
+		if st.HasContent {
+			return strconv.Quote(st.Content)
+		}
+		return "normal"
+
+	// GoFar shows the end of a transition or animation at once.
+	case "transition-duration", "transition-delay", "animation-duration", "animation-delay":
+		return "0s"
+	case "animation-name":
+		return "none"
+	}
+	for i, name := range sideNames {
+		switch prop {
+		case "margin-" + name:
+			if used != nil {
+				return cssPx(used.Margin[i])
+			}
+			return st.length(st.Margin[i], -1, "auto")
+		case "padding-" + name:
+			if used != nil {
+				return cssPx(used.Pad[i])
+			}
+			return st.length(st.Padding[i], -1, "0px")
+		case "border-" + name + "-width":
+			return cssPx(st.BorderWidth[i])
+		case "border-" + name + "-style":
+			if st.BorderWidth[i] > 0 {
+				return "solid"
+			}
+			return "none"
+		case "border-" + name + "-color":
+			return cssColor(st.BorderColors[i])
+		}
+	}
+	return ""
+}
+
+// contentSize is a border box's size without edges, its padding and borders,
+// unless box-sizing counts them in.
+func (st *Style) contentSize(size, edges float64) float64 {
+	if st.BoxSizing == "border-box" {
+		return size
+	}
+	return max(0, size-edges)
+}
+
+// corner is the radius of corner i.
+func (st *Style) corner(i int) string {
+	if st.CornersDiffer {
+		return st.length(st.CornerRadius[i], -1, "0px")
+	}
+	return st.length(st.BorderRadius, -1, "0px")
+}
+
+// length gives l in pixels, or as it is written if it is a percentage and
+// base is -1.
+func (st *Style) length(l Length, base float64, auto string) string {
+	switch {
+	case l.Unit == UnitAuto:
+		return auto
+	case l.Unit == UnitPercent && base < 0:
+		return cssNumber(l.Value) + "%"
+	case l.Unit == UnitCalc && base < 0 && strings.Contains(l.Expr, "%"):
+		return l.Expr
+	}
+	v, ok := Resolve(l, st.FontSize, base)
+	if !ok {
+		return auto
+	}
+	return cssPx(v)
+}
+
+func or(s, otherwise string) string {
+	if s == "" {
+		return otherwise
+	}
+	return s
+}
+
+func cssNumber(v float64) string {
+	s := strconv.FormatFloat(v, 'f', 4, 64)
+	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	if s == "-0" {
+		return "0"
+	}
+	return s
+}
+
+func cssPx(v float64) string { return cssNumber(v) + "px" }
+
+func cssColor(c color.NRGBA) string {
+	if c.A == 0 {
+		// Styles keep no color for transparent black.
+		return "rgba(0, 0, 0, 0)"
+	}
+	if c.A == 255 {
+		return fmt.Sprintf("rgb(%d, %d, %d)", c.R, c.G, c.B)
+	}
+	a := strconv.FormatFloat(float64(c.A)/255, 'f', 3, 64)
+	return fmt.Sprintf("rgba(%d, %d, %d, %s)", c.R, c.G, c.B, strings.TrimRight(a, "0"))
+}
+
+// fourSides writes a shorthand's four values in as few as they need.
+func fourSides(v [4]string) string {
+	switch {
+	case v[3] != v[1]:
+		return strings.Join(v[:], " ")
+	case v[2] != v[0]:
+		return strings.Join(v[:3], " ")
+	case v[1] != v[0]:
+		return v[0] + " " + v[1]
+	}
+	return v[0]
+}

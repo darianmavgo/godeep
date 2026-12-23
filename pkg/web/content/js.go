@@ -1058,15 +1058,20 @@ func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
 	return layout.FindBox(b, target)
 }
 
-// Rect returns the border box of n relative to the viewport: its own box,
-// including atomic inline boxes on line runs (buttons, inputs), or for an
-// inline element the union of its line fragments.
-func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
+// boxIndex is the index of the page's boxes as they are now.
+func (p *Page) boxIndex() *layout.Index {
 	root := p.ensureBox()
 	if p.boxes == nil || p.boxesOf != root {
 		p.boxes, p.boxesOf = layout.NewIndex(root), root
 	}
-	x, y, w, h, ok = p.boxes.NodeRect(n)
+	return p.boxes
+}
+
+// Rect returns the border box of n relative to the viewport: its own box,
+// including atomic inline boxes on line runs (buttons, inputs), or for an
+// inline element the union of its line fragments.
+func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
+	x, y, w, h, ok = p.boxIndex().NodeRect(n)
 	if !ok {
 		return 0, 0, 0, 0, false
 	}
@@ -1082,46 +1087,15 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 	if st == nil {
 		st = css.Initial()
 	}
-	switch strings.ToLower(prop) {
-	case "display":
-		return st.Display
-	case "color":
-		return fmt.Sprintf("rgb(%d, %d, %d)", st.Color.R, st.Color.G, st.Color.B)
-	case "background-color":
-		if st.Background.A == 0 {
-			return "rgba(0, 0, 0, 0)"
+	// Only these depend on layout, which is not worth doing for the others.
+	var used *css.Used
+	if name := strings.ToLower(prop); name == "width" || name == "height" ||
+		strings.HasPrefix(name, "margin") || strings.HasPrefix(name, "padding") {
+		if b := p.boxIndex().Box(n); b != nil {
+			used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 		}
-		return fmt.Sprintf("rgb(%d, %d, %d)", st.Background.R, st.Background.G, st.Background.B)
-	case "font-size":
-		return fmt.Sprintf("%gpx", st.FontSize)
-	case "font-weight":
-		return strconv.Itoa(st.FontWeight)
-	case "font-style":
-		return st.FontStyle
-	case "font-family":
-		return st.FontFamily
-	case "text-align":
-		return st.TextAlign
-	case "white-space":
-		return st.WhiteSpace
-	case "width":
-		if st.Width.Unit == css.UnitPx {
-			return fmt.Sprintf("%gpx", st.Width.Value)
-		}
-		if _, _, w, _, ok := p.Rect(n); ok {
-			return fmt.Sprintf("%gpx", w)
-		}
-		return "auto"
-	case "height":
-		if st.Height.Unit == css.UnitPx {
-			return fmt.Sprintf("%gpx", st.Height.Value)
-		}
-		if _, _, _, h, ok := p.Rect(n); ok {
-			return fmt.Sprintf("%gpx", h)
-		}
-		return "auto"
 	}
-	return ""
+	return st.Computed(prop, used)
 }
 
 // Viewport returns the viewport size and scroll offset.

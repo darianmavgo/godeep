@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-386 capabilities of 130 drivers and subsystems: 166 confirmed native, 10 seen on Parallels.
+387 capabilities of 130 drivers and subsystems: 166 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -917,6 +917,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | CSS Color 5 light-dark() and color-scheme parity | 2026-12-22 07:32 |  |  | Implemented color-scheme (normal/light/dark/light dark), dark Canvas/CanvasText system colors, and light-dark() in pkg/web/css + pkg/web/paint; verified via TestColorSchemeAndLightDark (50x) and webref diff https://example.com (pixdiff dropped 99.95% -> 6.15%). Not yet tested on Parallels or native Mac. |
 | CSS Fonts 4 font shorthand expansion | 2026-12-22 07:50 |  |  | Implemented CSS font shorthand (style/weight/size/line-height/family) in pkg/web/css/parse.go; verified via TestFontShorthand (50x) and webref diff https://example.com (pixdiff 6.15% -> 4.47%, html/body exact match). |
 | CSS logical border/radius properties and live GoFar Facebook test | 2026-12-22 11:18 |  |  | Expanded CSS logical border/radius properties (border-inline-*/border-block-*/border-start-*/border-end-*/border-top-left-radius etc.) and fixed StrokeRoundedRect scroll offset in paint.go; added TestNativeGoFarFacebook live GoOutside test; Facebook login page (QR card, inputs, pill buttons) now matches Chrome |
+| getComputedStyle values | 2026-12-22 21:26 |  |  | Page scripts get the computed value of custom properties and of every property GoFar styles with, in Chromium's format, and used sizes from layout; they got an empty string for all but 11 before. YouTube's scripts read such values to size the player. Checked on Windows with a local page, not on YouTube itself. transform is given as written, not as a matrix |
 | incremental styles (only what changed), rem from the root | 2026-12-22 17:42 |  | 2026-12-22 19:45 | On the M1 Pro YouTube text is a normal size and results scroll. webterm load times there, 8e4368d0 to 2e2fd0ca: YouTube 7.2 to 4.6 s, GitHub golang/go 21.4 to 3.8 s, Wikipedia 19.6 to 2.6 s (all of the engine work together, not only this). Checked by a random differential test against full restyles; -race not run (no cgo here). Left: JS freezes, icons, rounded corners |
 | lazy calc/viewport units, dynamic @media, font fallback lists | 2026-12-20 16:08 |  |  | UnitCalc lazy evaluation with real containing-block percentBase, dvh/svh/lvh/dvw/vmin/vmax/ch units, dynamic viewport-reactive @media rules in RuleSet/RefreshStyles, full comma-separated font-family fallback; 5x host tests, nofakes, go vet, and applem1 kernel build pass; not tested on Parallels or native Mac yet |
 

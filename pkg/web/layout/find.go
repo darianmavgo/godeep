@@ -146,6 +146,9 @@ func NewIndex(root *Box) *Index {
 	return ix
 }
 
+// Box is the box target generated, nil if it is inline or not displayed.
+func (ix *Index) Box(target *dom.Node) *Box { return ix.boxes[target] }
+
 // NodeRect is what the function NodeRect returns for the indexed layout.
 func (ix *Index) NodeRect(target *dom.Node) (x, y, w, h float64, ok bool) {
 	if target == nil {
