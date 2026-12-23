@@ -71,6 +71,10 @@ type Options struct {
 	// BindWebRTC, when set, is invoked whenever JS creates an RTCPeerConnection
 	// so the host can attach a live hardware MediaBridge to it.
 	BindWebRTC func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	// Sound plays the sound of <video> and <audio>; nil leaves them silent.
+	Sound content.SoundFunc
+	// VideoDecoder decodes H.264 in hardware; nil leaves pages with AV1.
+	VideoDecoder content.VideoDecoderFunc
 	// OnCustomize, when set, opens godeep's appearance settings.
 	OnCustomize func()
 	// Go starts fn on a goroutine accounted to the window's process.

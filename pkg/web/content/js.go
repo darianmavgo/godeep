@@ -375,6 +375,7 @@ func (p *Page) Close() error {
 		_ = c.Close(1001, "page closed")
 	}
 	p.closeServiceWorkers()
+	p.closeMedia()
 	if p.rtc != nil {
 		p.rtc.Close()
 		p.rtc = nil
@@ -433,6 +434,11 @@ func (p *Page) EnsureJS() error {
 		return err
 	}
 	if err := rt.RunPrelude(); err != nil {
+		rt.Close()
+		p.Runtime = nil
+		return err
+	}
+	if err := p.startMedia(); err != nil {
 		rt.Close()
 		p.Runtime = nil
 		return err
@@ -1487,7 +1493,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					base := p.Base
 					p.Runtime.Begin()
 					start := time.Now()
-					go func() {
+					p.spawn(func(context.Context) {
 						b, err := p.fetchSubresource(ctx, srcAttr, "script", n, "*/*", scriptTimeout)
 						dur := time.Since(start)
 						resolved := srcAttr
@@ -1543,7 +1549,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 								run()
 							}
 						})
-					}()
+					})
 				}
 			}
 		}
@@ -1723,7 +1729,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
-		go func() {
+		p.spawn(func(context.Context) {
 			defer func() {
 				fetchCancel()
 				p.fetchMu.Lock()
@@ -1801,7 +1807,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), "", base64.StdEncoding.EncodeToString(res.Body))
 				}
 			})
-		}()
+		})
 		return true, nil
 	case "fetchAbort":
 		if len(a) > 1 {
@@ -1836,7 +1842,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			c := p.wsConns[id]
 			p.wsMu.Unlock()
 			if c != nil {
-				go func() { _ = c.WriteText(msg) }()
+				p.spawn(func(context.Context) { _ = c.WriteText(msg) })
 			}
 		}
 		return nil, nil
@@ -1849,7 +1855,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.wsMu.Unlock()
 			if c != nil {
 				if data, err := base64.StdEncoding.DecodeString(b64); err == nil {
-					go func() { _ = c.WriteBinary(data) }()
+					p.spawn(func(context.Context) { _ = c.WriteBinary(data) })
 				}
 			}
 		}
@@ -1872,7 +1878,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			delete(p.wsConns, id)
 			p.wsMu.Unlock()
 			if c != nil {
-				go func() { _ = c.Close(code, reason) }()
+				p.spawn(func(context.Context) { _ = c.Close(code, reason) })
 			}
 			if p.Runtime != nil {
 				rt := p.Runtime
@@ -2174,7 +2180,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	start := time.Now()
 	rt := p.Runtime
 	rt.Begin()
-	go func() {
+	p.spawn(func(context.Context) {
 		reqHeader := make(http.Header)
 		if ref := p.referrerFor(u); ref != "" {
 			reqHeader.Set("Referer", ref)
@@ -2258,7 +2264,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 			defer rt.Done()
 			fireLoad()
 		})
-	}()
+	})
 }
 
 func (p *Page) ctxOrBG() context.Context {
@@ -2603,7 +2609,7 @@ func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
 
 	target := u.String()
 	ctx := p.ctxOrBG()
-	go func() {
+	p.spawn(func(context.Context) {
 		start := time.Now()
 		dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		conn, derr := ws.Dial(dialCtx, target, ws.DialOptions{
@@ -2682,7 +2688,7 @@ func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
 				})
 			}
 		}
-	}()
+	})
 }
 
 // documentURL is the URL of the document itself, which is what browsers send

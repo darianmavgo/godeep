@@ -1,0 +1,351 @@
+// Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
+// Evaluated after the prelude as (media) => {...}; media is the host function.
+(function (media) {
+  const g = globalThis;
+  const ids = new WeakMap();
+  const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
+  const task = (fn) => setTimeout(fn, 0);
+  const fire = (t, type) => t.dispatchEvent(new Event(type));
+  const def = (name, v) => Object.defineProperty(g, name, { value: v, writable: true, configurable: true, enumerable: false });
+  const getters = (proto, o) => { for (const k in o) Object.defineProperty(proto, k, { configurable: true, enumerable: true, get: o[k][0] || o[k], set: o[k][1] }); };
+  const err = (name, msg) => new DOMException(msg || name, name);
+
+  class TimeRanges {
+    #r;
+    constructor(r) { this.#r = r || []; }
+    get length() { return this.#r.length / 2; }
+    #at(i, k) { if (!(i >= 0 && i < this.length)) throw err("IndexSizeError"); return this.#r[2 * i + k]; }
+    start(i) { return this.#at(i, 0); }
+    end(i) { return this.#at(i, 1); }
+  }
+  def("TimeRanges", TimeRanges);
+
+  class SourceBufferList extends EventTarget {
+    constructor() { super(); this.length = 0; }
+    [Symbol.iterator]() { return Array.prototype[Symbol.iterator].call(this); }
+  }
+  const add = (l, b) => { l[l.length++] = b; task(() => fire(l, "addsourcebuffer")); };
+  const drop = (l, b) => {
+    const i = Array.prototype.indexOf.call(l, b);
+    if (i < 0) return;
+    Array.prototype.splice.call(l, i, 1);
+    task(() => fire(l, "removesourcebuffer"));
+  };
+  const priv = new WeakMap(); // MediaSource and SourceBuffer internals
+
+  class SourceBuffer extends EventTarget {
+    constructor() {
+      super();
+      this.mode = "segments"; this.appendWindowStart = 0; this.appendWindowEnd = Infinity;
+      this.audioTracks = []; this.videoTracks = []; this.textTracks = [];
+    }
+    get updating() { return priv.get(this).updating; }
+    get buffered() {
+      const p = priv.get(this);
+      if (!p.ms) throw err("InvalidStateError");
+      return new TimeRanges(media("buffered", p.id, []));
+    }
+    get timestampOffset() { return priv.get(this).offset; }
+    set timestampOffset(v) { const p = priv.get(this); p.offset = +v; media("offset", p.id, +v); }
+    appendBuffer(data) {
+      const p = this._idle();
+      reopen(p.ms);
+      let e = null;
+      try { media("append", p.id, data); } catch (x) {
+        if (/QuotaExceeded/.test(x)) throw err("QuotaExceededError", "the buffer is full");
+        e = x;
+      }
+      this._update(p, () => {
+        if (!e) return;
+        fire(this, "error");
+        priv.get(p.ms).fail(String(e.message || e));
+      });
+    }
+    remove(from, to) {
+      const p = this._idle();
+      reopen(p.ms);
+      media("remove", p.id, +from, +to);
+      this._update(p);
+    }
+    abort() {
+      const p = priv.get(this);
+      if (!p.ms || priv.get(p.ms).state !== "open") throw err("InvalidStateError");
+      if (p.updating) { p.run++; p.updating = false; fire(this, "abort"); fire(this, "updateend"); }
+      media("abort", p.id);
+    }
+    changeType(type) {
+      const p = this._idle();
+      if (!MediaSource.isTypeSupported(type)) throw err("NotSupportedError");
+      media("abort", p.id);
+    }
+    _idle() {
+      const p = priv.get(this);
+      if (!p.ms || p.updating) throw err("InvalidStateError", "the SourceBuffer is still updating or was removed");
+      return p;
+    }
+    _update(p, end) {
+      const run = ++p.run;
+      p.updating = true;
+      task(() => {
+        if (p.run !== run) return;
+        fire(this, "updatestart");
+        p.updating = false;
+        if (end) end();
+        fire(this, "update");
+        fire(this, "updateend");
+      });
+    }
+  }
+  const reopen = (ms) => {
+    const p = priv.get(ms);
+    if (p.state !== "ended") return;
+    p.state = "open";
+    media("eos", p.id, false);
+    task(() => fire(ms, "sourceopen"));
+  };
+
+  class MediaSource extends EventTarget {
+    constructor() {
+      super();
+      priv.set(this, { state: "closed", id: 0, el: null, fail: () => {} });
+      this.sourceBuffers = new SourceBufferList();
+      this.activeSourceBuffers = new SourceBufferList();
+    }
+    get readyState() { return priv.get(this).state; }
+    get duration() { const p = priv.get(this); return p.id ? media("duration", p.id) : NaN; }
+    set duration(v) {
+      const p = priv.get(this);
+      if (!(v >= 0)) throw new TypeError("bad duration");
+      if (p.state !== "open") throw err("InvalidStateError");
+      media("duration", p.id, +v);
+    }
+    addSourceBuffer(type) {
+      const p = priv.get(this);
+      if (!type) throw new TypeError("empty type");
+      if (!MediaSource.isTypeSupported(type)) throw err("NotSupportedError", type + " is not supported");
+      if (p.state !== "open") throw err("InvalidStateError");
+      const b = new SourceBuffer();
+      priv.set(b, { id: media("add", p.id, String(type)), ms: this, updating: false, run: 0, offset: 0 });
+      add(this.sourceBuffers, b);
+      add(this.activeSourceBuffers, b);
+      return b;
+    }
+    removeSourceBuffer(b) {
+      const p = priv.get(b);
+      if (!p || p.ms !== this) throw err("NotFoundError");
+      media("drop", p.id);
+      p.ms = null; p.run++; p.updating = false;
+      drop(this.sourceBuffers, b);
+      drop(this.activeSourceBuffers, b);
+    }
+    endOfStream(why) {
+      const p = priv.get(this);
+      if (p.state !== "open") throw err("InvalidStateError");
+      p.state = "ended";
+      media("eos", p.id, true);
+      if (why) p.fail(why);
+      task(() => fire(this, "sourceended"));
+    }
+    setLiveSeekableRange() {}
+    clearLiveSeekableRange() {}
+    static isTypeSupported(t) { return !!t && media("type", String(t)) === "probably"; }
+    static get canConstructInDedicatedWorker() { return false; }
+  }
+  def("MediaSource", MediaSource);
+  def("SourceBuffer", SourceBuffer);
+  def("SourceBufferList", SourceBufferList);
+
+  const urls = new Map();
+  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  URL.createObjectURL = function createObjectURL(o) {
+    if (!(o instanceof MediaSource)) return create.call(URL, o);
+    const u = "blob:" + location.origin + "/" + crypto.randomUUID();
+    urls.set(u, o);
+    return u;
+  };
+  URL.revokeObjectURL = function revokeObjectURL(u) { if (!urls.delete(String(u))) revoke.call(URL, u); };
+
+  class MediaError { constructor(code, message) { this.code = code; this.message = message; } }
+  Object.assign(MediaError, { MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 });
+  Object.assign(MediaError.prototype, { MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 });
+  def("MediaError", MediaError);
+
+  // One record for each element that was given something to play.
+  const els = new WeakMap();
+  const of = (el) => { let e = els.get(el); if (!e) els.set(el, (e = { src: "", ms: null, vol: 1, muted: null, rate: 1, plays: [], error: null, net: 0 })); return e; };
+  const TIME = 0, PAUSED = 1, SEEKING = 2, ENDED = 3, READY = 4, DURATION = 5, W = 6, H = 7, SHOWN = 8, DROPPED = 9;
+  const idle = [0, true, false, false, 0, NaN, 0, 0, 0, 0];
+  const state = (el) => { const e = els.get(el); return e && e.live ? media("state", idOf(el), []) : idle; };
+  const settle = (e, x) => { const l = e.plays; e.plays = []; for (const [ok, no] of l) x ? no(x) : ok(); };
+  const fail = (el, code, msg) => {
+    const e = of(el);
+    e.error = new MediaError(code, msg); e.net = code === 4 ? 3 : 1;
+    settle(e, err("NotSupportedError", msg));
+    fire(el, "error");
+  };
+  const M = HTMLMediaElement.prototype, V = HTMLVideoElement.prototype;
+
+  function load(el) {
+    const e = of(el), had = e.live;
+    if (e.ms) {
+      const p = priv.get(e.ms);
+      for (const b of [...e.ms.sourceBuffers]) e.ms.removeSourceBuffer(b);
+      p.state = "closed"; p.id = 0; p.el = null;
+      const ms = e.ms;
+      task(() => fire(ms, "sourceclose"));
+      e.ms = null;
+    }
+    e.live = false; e.error = null; e.net = 0;
+    media("close", idOf(el));
+    settle(e, err("AbortError", "The play() request was interrupted by a new load request."));
+    if (had) task(() => fire(el, "emptied"));
+    let src = e.src || el.getAttribute("src") || "";
+    if (!src) for (const s of el.querySelectorAll("source")) {
+      if (s.type && !el.canPlayType(s.type)) continue;
+      if ((src = s.src)) break;
+    }
+    if (!src) return;
+    const run = (e.run = (e.run || 0) + 1);
+    e.live = true; e.net = 2;
+    const sid = media("open", idOf(el), e.vol, el.muted, e.rate);
+    task(() => fire(el, "loadstart"));
+    const ms = urls.get(src);
+    if (ms) {
+      const p = priv.get(ms);
+      e.ms = ms; p.id = sid; p.el = el; p.state = "open";
+      p.fail = (msg) => fail(el, 3, msg);
+      task(() => { if (e.run === run) fire(ms, "sourceopen"); });
+      return;
+    }
+    fetch(src).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); }).then((b) => {
+      if (e.run !== run) return;
+      media("file", sid, b);
+      e.net = 1;
+    }).catch((x) => { if (e.run === run) fail(el, 4, String(x && x.message || x)); });
+  }
+  const ready = (el) => { const e = of(el); if (!e.live && (e.src || el.getAttribute("src") || el.querySelector("source"))) load(el); return e; };
+
+  Object.assign(M, {
+    canPlayType(t) { return media("type", String(t)); },
+    load() { load(this); },
+    play() {
+      const e = ready(this);
+      if (e.error) return Promise.reject(err("NotSupportedError", e.error.message));
+      if (!e.live) return new Promise((ok, no) => { e.plays.push([ok, no]); });
+      const was = state(this);
+      media("play", idOf(this));
+      if (was[PAUSED]) task(() => fire(this, "play"));
+      if (!was[PAUSED] && was[READY] > 2) return Promise.resolve();
+      return new Promise((ok, no) => { e.plays.push([ok, no]); });
+    },
+    pause() {
+      const e = of(this);
+      if (state(this)[PAUSED]) return;
+      media("pause", idOf(this));
+      task(() => { fire(this, "timeupdate"); fire(this, "pause"); });
+      settle(e, err("AbortError", "The play() request was interrupted by a call to pause()."));
+    },
+    fastSeek(t) { this.currentTime = t; },
+  });
+  const srcAttr = Object.getOwnPropertyDescriptor(M, "src");
+  getters(M, {
+    src: [function () { const e = els.get(this); return (e && e.src) || srcAttr.get.call(this); }, function (v) {
+      v = String(v);
+      const e = of(this);
+      e.src = urls.has(v) ? v : "";
+      srcAttr.set.call(this, v);
+      load(this);
+    }],
+    currentSrc: function () { return this.src; },
+    currentTime: [function () { return state(this)[TIME]; }, function (t) {
+      const e = of(this);
+      if (e.live) media("seek", idOf(this), +t);
+    }],
+    paused: function () { return state(this)[PAUSED]; },
+    seeking: function () { return state(this)[SEEKING]; },
+    ended: function () { return state(this)[ENDED]; },
+    readyState: function () { return state(this)[READY]; },
+    duration: function () { return state(this)[DURATION]; },
+    networkState: function () { return of(this).net; },
+    error: function () { return of(this).error; },
+    volume: [function () { return of(this).vol; }, function (v) {
+      if (!(v >= 0 && v <= 1)) throw err("IndexSizeError");
+      const e = of(this);
+      if (e.vol === v) return;
+      e.vol = v;
+      if (e.live) media("volume", idOf(this), v, this.muted);
+      task(() => fire(this, "volumechange"));
+    }],
+    muted: [function () { const e = of(this); return e.muted === null ? this.hasAttribute("muted") : e.muted; }, function (v) {
+      const e = of(this);
+      if (this.muted === !!v) return;
+      e.muted = !!v;
+      if (e.live) media("volume", idOf(this), e.vol, e.muted);
+      task(() => fire(this, "volumechange"));
+    }],
+    defaultMuted: [function () { return this.hasAttribute("muted"); }, function (v) { this.toggleAttribute("muted", !!v); }],
+    playbackRate: [function () { return of(this).rate; }, function (v) {
+      const e = of(this);
+      if (e.rate === +v) return;
+      e.rate = +v;
+      if (e.live) media("rate", idOf(this), +v);
+      task(() => fire(this, "ratechange"));
+    }],
+    buffered: function () { const e = els.get(this); return new TimeRanges(e && e.live ? media("ranges", idOf(this), []) : []); },
+    seekable: function () { const d = state(this)[DURATION]; return new TimeRanges(d > 0 && d < Infinity ? [0, d] : []); },
+    played: function () { const t = state(this)[TIME]; return new TimeRanges(t > 0 ? [0, t] : []); },
+  });
+  getters(V, {
+    videoWidth: function () { return state(this)[W]; },
+    videoHeight: function () { return state(this)[H]; },
+    webkitDecodedFrameCount: function () { return state(this)[SHOWN] + state(this)[DROPPED]; },
+    webkitDroppedFrameCount: function () { return state(this)[DROPPED]; },
+  });
+  V.getVideoPlaybackQuality = function () {
+    const s = state(this);
+    return { creationTime: performance.now(), droppedVideoFrames: s[DROPPED], totalVideoFrames: s[SHOWN] + s[DROPPED], corruptedVideoFrames: 0 };
+  };
+  const frames = new Map();
+  let frameID = 0;
+  V.requestVideoFrameCallback = function (fn) {
+    const id = ++frameID, from = state(this)[SHOWN];
+    const look = (now) => {
+      if (!frames.has(id)) return;
+      const s = state(this);
+      if (s[SHOWN] === from) { frames.set(id, requestAnimationFrame(look)); return; }
+      frames.delete(id);
+      fn(now, { presentationTime: now, expectedDisplayTime: now, width: s[W], height: s[H], mediaTime: s[TIME], presentedFrames: s[SHOWN] });
+    };
+    frames.set(id, requestAnimationFrame(look));
+    return id;
+  };
+  V.cancelVideoFrameCallback = function (id) { cancelAnimationFrame(frames.get(id)); frames.delete(id); };
+
+  if (navigator.mediaCapabilities) navigator.mediaCapabilities.decodingInfo = (c) => {
+    const ok = ["video", "audio"].every((k) => !c[k] || media("type", String(c[k].contentType)) === "probably");
+    return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok, configuration: c });
+  };
+
+  // An element in the markup loads by itself only to autoplay. Others wait for
+  // play(), whatever preload says, since a file is loaded whole.
+  g.addEventListener("DOMContentLoaded", () => {
+    for (const el of document.querySelectorAll("video[autoplay], audio[autoplay]")) ready(el);
+  });
+  // GoFar draws no controls: a click on a video that asks for them plays or
+  // pauses it. With a hardware decoder it opens the video player instead.
+  g.addEventListener("click", (ev) => {
+    const el = ev.target;
+    if (ev.defaultPrevented || !(el instanceof HTMLVideoElement) || !el.controls) return;
+    if (!els.get(el)?.live && media("type", 'video/mp4; codecs="avc1.4d401e"')) return;
+    if (el.paused) el.play().catch(() => {}); else el.pause();
+  });
+
+  // From the player: something happened to an element.
+  return (el, type, msg) => {
+    const e = of(el);
+    if (type === "error") { fail(el, 3, msg); return; }
+    if (type === "playing") settle(e);
+    if (type === "canplaythrough" && el.hasAttribute("autoplay") && state(el)[PAUSED] && !e.auto) { e.auto = true; el.play().catch(() => {}); }
+    fire(el, type);
+  };
+})

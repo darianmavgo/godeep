@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-381 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
+382 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -906,6 +906,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | ES module CORS Origin & network trace parity | 2026-12-22 07:32 |  |  | Routed ES module imports through fetchSubresource with CORS mode/Origin/Referer headers, recorded Origin on NetworkEntry, and wired Origin into tools/webref NetHop; verified via pkg/web/content and tools/webref tests. |
 | ES module importer Referer propagation | 2026-12-22 10:08 |  |  | Tracked importing ES module URLs in esmImporter and passed them through fetchSubresourceWithReferrer using document Referrer-Policy so dynamic/static module imports send importer URL Referer. |
 | Goroutine-backed Service Workers | 2026-12-22 10:51 |  |  | Mapped W3C Service Workers 1-to-1 to supervised goroutines owning isolated QuickJS runtimes and channel mailboxes (install/activate waitUntil, FetchEvent respondWith interception + network fallback, bidirectional postMessage, unregister, and Page.Close shutdown); verified 20x with TestServiceWorkerGoroutineLifecycleFetchAndMessaging |
+| In-page video and audio (MediaSource) | 2026-12-22 21:06 |  |  | <video>, <audio> and MediaSource play inside GoFar's pages: AV1 decoded in Go, AAC sound, seeking, pause and loop. Checked on Windows only: a whole 19 s YouTube video through YouTube's own player, and a 720p AV1 clip (2 of 672 frames dropped, about 60 MB for the player, 1 ms to draw a frame). Coded data is capped at 32 MB of video and 8 MB of sound for each stream. Page fetches and sockets now start through Options.Spawn, so a panic ends GoFar and not the kernel. Not tested against real speakers, the Mac's H.264 decoder (AVD) in a page, Parallels or the GoFar window; needs a native boot. YouTube's video box is too tall for 4:3 videos, and a file (not MediaSource) is loaded whole, up to 32 MB |
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
 | WHATWG bare-origin trailing-slash URL normalization | 2026-12-22 07:50 |  |  | Normalized bare http/https origin docURLs to trailing slash in LoadWithOptions; verified via webref diff https://example.com (netdiff 1 -> 0 divergences). |
 

@@ -70,6 +70,8 @@ type Options struct {
 	OnWindowClose       func()                                                            // optional callback invoked on window.close()
 	Media               MediaProvider                                                     // optional real camera/mic provider
 	BindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
+	Sound               SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
+	VideoDecoder        VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	NoJS                bool                                                              // disable JavaScript execution
 	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
 	Settle              time.Duration                                                     // virtual clock settle duration after load
@@ -142,6 +144,9 @@ type Page struct {
 	nextPopupID         int
 	popups              map[int]*PopupHandle
 	rtc                 *webrtc.Manager
+	sound               SoundFunc
+	videoDecoder        VideoDecoderFunc
+	mediaEls            *mediaHost
 	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	media               MediaProvider
 	nextConsoleID       int
@@ -477,6 +482,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		openerPostMessage:   opt.OpenerPostMessage,
 		onWindowClose:       opt.OnWindowClose,
 		bindWebRTC:          opt.BindWebRTC,
+		sound:               opt.Sound,
+		videoDecoder:        opt.VideoDecoder,
 		media:               opt.Media,
 		origin:              origin,
 		respRefPolicy:       fetch.ParseReferrerPolicy(opt.ReferrerPolicy),

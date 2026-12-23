@@ -226,6 +226,19 @@ func (m *movie) Close() {
 	m.file.Close()
 }
 
+// findVideoEngine returns the hardware decoder, or nil.
+func findVideoEngine(env Env) videoEngine {
+	if env.Dev == nil {
+		return nil
+	}
+	for _, s := range env.Dev.List() {
+		if e, ok := s.Service.(videoEngine); ok {
+			return e
+		}
+	}
+	return nil
+}
+
 // decoder opens a decoder for the video track. prepare makes what it
 // decodes of a sample; first is true for the first one.
 func (m *movie) decoder(env Env, show func(*yuv.Image) error) (d pictureDecoder, prepare func(b []byte, first bool) ([]byte, error), err error) {
@@ -237,14 +250,7 @@ func (m *movie) decoder(env Env, show func(*yuv.Image) error) (d pictureDecoder,
 	default:
 		return nil, nil, fmt.Errorf("%s video isn't supported", m.video.Codec)
 	}
-	var engine videoEngine
-	if env.Dev != nil {
-		for _, s := range env.Dev.List() {
-			if e, ok := s.Service.(videoEngine); ok {
-				engine = e
-			}
-		}
-	}
+	engine := findVideoEngine(env)
 	if engine == nil {
 		return nil, nil, fmt.Errorf("%s video needs a hardware decoder, which this machine has no driver for", m.video.Codec)
 	}

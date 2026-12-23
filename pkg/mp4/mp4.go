@@ -468,7 +468,7 @@ func (t *Track) entry(b []byte) error {
 	var find func(kind string, body []byte) error
 	find = func(kind string, body []byte) error {
 		switch kind {
-		case "avcC", "hvcC", "vpcC":
+		case "avcC", "hvcC", "vpcC", "av1C":
 			t.Config = body
 		case "wave":
 			return each(body, find)

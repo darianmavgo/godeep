@@ -207,7 +207,7 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
-		if cur.Tag == "video" {
+		if cur.Tag == "video" && !p.playsMedia(cur) {
 			if src := p.videoSourceURL(cur); src != "" {
 				return src, "pointer"
 			}
@@ -531,12 +531,13 @@ drained:
 			p.Title = title
 		}
 	}
+	playing := p.tickMedia()
 	dirty = p.ConsumeDOMChanged() || imgs
 	if d, ok := p.Runtime.NextTimer(); ok {
 		nextWait = d
 		more = more || d == 0 // due already: the timers ran out of budget
 	}
-	return dirty, nextWait, more || p.Runtime.WantsFrame()
+	return dirty, nextWait, more || playing || p.Runtime.WantsFrame()
 }
 
 // Outline returns headings (h1..h4) and links (a[href]) for sidebar navigation.

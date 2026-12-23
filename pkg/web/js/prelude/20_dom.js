@@ -1598,14 +1598,18 @@
     }
   });
 
-  // media: no playback yet; the element exists and says it can't play.
+  // media: what elements answer until pkg/web/content/media.js adds playback.
   const Media = html("HTMLMediaElement", [], [["src", "url"], ["autoplay", "bool"], ["controls", "bool"], ["loop", "bool"], ["muted", "bool"], ["preload"], ["crossOrigin", "", "crossorigin"]]);
   Object.assign(Media.prototype, {
     play() { return Promise.reject(new DOMException("media playback is not supported yet", "NotSupportedError")); },
     pause() {}, load() {}, canPlayType() { return ""; }, fastSeek() {}, setSinkId() { return Promise.resolve(); },
     captureStream() { return null; }, addTextTrack() { return {}; },
   });
-  Object.defineProperties(Media.prototype, {
+  const accessors = (proto, o) => {
+    for (const k in o) o[k].configurable = o[k].enumerable = true;
+    Object.defineProperties(proto, o);
+  };
+  accessors(Media.prototype, {
     paused: { get() { return true; } }, ended: { get() { return false; } }, readyState: { get() { return 0; } }, networkState: { get() { return 0; } },
     currentTime: { get() { return 0; }, set() {} }, duration: { get() { return NaN; } }, volume: { get() { return ex(this).volume ?? 1; }, set(v) { ex(this).volume = v; } },
     playbackRate: { get() { return 1; }, set() {} }, defaultPlaybackRate: { get() { return 1; }, set() {} },
@@ -1629,7 +1633,7 @@
   Object.assign(Media, { NETWORK_EMPTY: 0, NETWORK_IDLE: 1, NETWORK_LOADING: 2, NETWORK_NO_SOURCE: 3, HAVE_NOTHING: 0, HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3, HAVE_ENOUGH_DATA: 4 });
   const Video = class HTMLVideoElement extends Media {};
   html("HTMLVideoElement", ["video"], [["poster", "url"], ["playsInline", "bool", "playsinline"]], Video);
-  Object.defineProperties(Video.prototype, { videoWidth: { get() { return 0; } }, videoHeight: { get() { return 0; } } });
+  accessors(Video.prototype, { videoWidth: { get() { return 0; } }, videoHeight: { get() { return 0; } } });
   Video.prototype.requestVideoFrameCallback = function () { return 0; };
   Video.prototype.getVideoPlaybackQuality = function () { return { droppedVideoFrames: 0, totalVideoFrames: 0 }; };
   html("HTMLAudioElement", ["audio"], null, class HTMLAudioElement extends Media {});

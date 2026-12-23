@@ -150,6 +150,11 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radiu
 	}
 	if s, ok := src.(*SVG); ok {
 		src = s.at(r.Size())
+	} else if s, ok := src.(interface{ ForSize(image.Point) image.Image }); ok {
+		src = s.ForSize(r.Size()) // a video frame
+		if src == nil {
+			return
+		}
 	}
 	sb := src.Bounds()
 	if sb.Empty() {
@@ -184,7 +189,7 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radiu
 	}
 
 	if radius <= 0.5 {
-		if !cover && sb.Dx() == r.Dx() && sb.Dy() == r.Dy() {
+		if sb.Dx() == r.Dx() && sb.Dy() == r.Dy() {
 			sp := sb.Min.Add(vis.Min.Sub(r.Min))
 			if isOpaque {
 				if sn, ok := src.(*image.NRGBA); ok {
@@ -215,14 +220,20 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radiu
 	}
 
 	// Render visible portion into a temporary buffer, then composite with rounded-rect mask.
-	tmp := image.NewNRGBA(vis)
+	var tmp *image.NRGBA
 	scaleX := float64(r.Dx()) / sw
 	scaleY := float64(r.Dy()) / sh
 	s2d := f64.Aff3{
 		scaleX, 0, float64(r.Min.X) - sx0*scaleX,
 		0, scaleY, float64(r.Min.Y) - sy0*scaleY,
 	}
-	xdraw.BiLinear.Transform(tmp, s2d, src, sb, draw.Src, nil)
+	if sn, ok := src.(*image.NRGBA); ok && sb.Dx() == r.Dx() && sb.Dy() == r.Dy() {
+		// Already the right size: a video frame.
+		tmp = &image.NRGBA{Pix: sn.Pix, Stride: sn.Stride, Rect: sn.Rect.Add(r.Min.Sub(sb.Min))}
+	} else {
+		tmp = image.NewNRGBA(vis)
+		xdraw.BiLinear.Transform(tmp, s2d, src, sb, draw.Src, nil)
+	}
 
 	rx0, ry0 := float64(r.Min.X), float64(r.Min.Y)
 	rx1, ry1 := float64(r.Max.X), float64(r.Max.Y)

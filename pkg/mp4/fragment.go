@@ -53,17 +53,17 @@ func (f *File) readMoof(b []byte, moofOffset int64, trex map[uint32]trexDefaults
 
 func (f *File) readTraf(b []byte, moofOffset int64, trex map[uint32]trexDefaults) error {
 	var (
-		track        *Track
-		baseOffset   = moofOffset
-		hasBaseOff   bool
-		defDuration  uint32
-		defSize      uint32
-		defFlags     uint32
-		hasTfdt      bool
-		decodeTime   int64
-		truns        [][]byte
-		u32          = binary.BigEndian.Uint32
-		u64          = binary.BigEndian.Uint64
+		track       *Track
+		baseOffset  = moofOffset
+		hasBaseOff  bool
+		defDuration uint32
+		defSize     uint32
+		defFlags    uint32
+		hasTfdt     bool
+		decodeTime  int64
+		truns       [][]byte
+		u32         = binary.BigEndian.Uint32
+		u64         = binary.BigEndian.Uint64
 	)
 
 	err := each(b, func(kind string, body []byte) error {
@@ -251,4 +251,12 @@ func (f *File) finishFragments() {
 		}
 	}
 	f.Duration = longest
+}
+
+// End is when the last sample of a fragmented track ends.
+func (t *Track) End() time.Duration {
+	if t.timescale == 0 {
+		return 0
+	}
+	return ticks(t.decodeEnd+t.shift, t.timescale)
 }

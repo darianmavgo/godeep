@@ -1,0 +1,1235 @@
+package content
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"image"
+	"image/color"
+	"math"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"godeep/pkg/aac"
+	"godeep/pkg/mp4"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/v8/value"
+	"godeep/pkg/yuv"
+)
+
+// Media playback for <video> and <audio>: media.js is what scripts see
+// (MediaSource and HTMLMediaElement), this file is the player. One
+// mediaPlayer belongs to each element that was given something to play. The
+// page's goroutine moves it on in Page.Tick and fires its events; one
+// goroutine decodes pictures ahead, and one hands sound to Options.Sound.
+
+//go:embed media.js
+var mediaJS string
+
+// SoundFunc plays the stereo sound that next returns, at soundRate samples a
+// second, until next reports false or ctx ends.
+type SoundFunc func(ctx context.Context, next func() (left, right float64, ok bool)) error
+
+// VideoDecoder decodes one stream and gives its pictures, in the order to
+// show them, to the function it was opened with.
+type VideoDecoder interface {
+	DecodeAt(ctx context.Context, sample []byte, at time.Duration) error
+	Flush(ctx context.Context) error
+	Close()
+}
+
+// VideoDecoderFunc opens a decoder for a track (avc1), usually hardware.
+type VideoDecoderFunc func(t *mp4.Track, show func(*yuv.Image) error) (VideoDecoder, error)
+
+const (
+	soundRate = 48000
+	// gapAllowed is how far apart two samples may be and still be one range.
+	gapAllowed = 100 * time.Millisecond
+	// framesAhead is how many pictures wait to be shown.
+	framesAhead = 4
+	// The most coded data one SourceBuffer keeps: over a minute of 1080p.
+	// Past it, what was shown over keepBehind ago goes; if that isn't enough
+	// an append fails with QuotaExceededError and the page tries again later.
+	maxVideoBuffer = 32 << 20
+	maxAudioBuffer = 8 << 20
+	keepBehind     = 10 * time.Second
+)
+
+// mediaHost is a page's media state. Only the page's goroutine uses it.
+type mediaHost struct {
+	handler value.Value // media.js: (element, type, message)
+	els     map[int]value.Value
+	players map[int]*mediaPlayer // by element
+	sources map[int]*mediaPlayer
+	bufs    map[int]*mediaBuffer
+	last    int // the last id given out
+}
+
+// mediaSample is one coded picture or piece of sound.
+type mediaSample struct {
+	track       *mp4.Track
+	decode, end time.Duration // of decoding: end is where the next one begins
+	show        time.Duration
+	key         bool
+	data        []byte
+}
+
+// mediaBuffer is a SourceBuffer.
+type mediaBuffer struct {
+	pl      *mediaPlayer
+	audio   bool
+	init    []byte // the last initialization segment
+	pending []byte // the start of a box whose end was not appended yet
+	offset  time.Duration
+
+	// Guarded by pl.mu:
+	track   *mp4.Track
+	samples []mediaSample // by decode time
+	size    int
+	ranges  []time.Duration // cached: start, end, start, end...
+}
+
+// mediaPicture is a video's current frame as a replaced element's image. Its
+// size is the video's; ForSize gives the pixels.
+type mediaPicture struct {
+	size  image.Point
+	frame *image.NRGBA
+	pl    *mediaPlayer
+}
+
+type mediaFrame struct {
+	at  time.Duration
+	img *image.NRGBA
+}
+
+// mediaPlayer plays one element.
+type mediaPlayer struct {
+	id     int
+	node   *dom.Node
+	cancel context.CancelFunc
+	sound  SoundFunc
+	open   VideoDecoderFunc
+
+	mu       sync.Mutex
+	wake     *sync.Cond // something the decoder waits for changed
+	closed   bool
+	bufs     []*mediaBuffer
+	duration time.Duration // -1: not known
+	eos      bool          // endOfStream, or a whole file
+
+	// The clock: base at since, moving while running.
+	base    time.Duration
+	since   time.Time
+	running bool
+	rate    float64
+	volume  float64 // 0 when muted
+
+	gen    int          // counts seeks
+	frames []mediaFrame // decoded, to be shown
+	spare  []*image.NRGBA
+	want   image.Point // the pixels the page draws the video with
+	err    error
+
+	shown, dropped int
+
+	// Only the page's goroutine:
+	paused, seeking, ended bool
+	seekTold, seekShown    bool // the seeking event was fired; its picture is up
+	ready                  int
+	told                   time.Time     // of the last timeupdate
+	toldLength             time.Duration // of the last durationchange
+	pic                    *mediaPicture
+	soundStop              context.CancelFunc
+}
+
+// ForSize returns the frame for drawing it at size pixels, and has the next
+// ones decoded to that size.
+func (m *mediaPicture) ForSize(size image.Point) image.Image {
+	m.pl.mu.Lock()
+	m.pl.want = size
+	m.pl.mu.Unlock()
+	return m.frame
+}
+
+func (m *mediaPicture) Bounds() image.Rectangle { return image.Rectangle{Max: m.size} }
+func (m *mediaPicture) ColorModel() color.Model { return color.NRGBAModel }
+func (m *mediaPicture) Opaque() bool            { return true }
+func (m *mediaPicture) At(x, y int) color.Color {
+	b := m.frame.Rect
+	return m.frame.At(x*b.Dx()/m.size.X, y*b.Dy()/m.size.Y)
+}
+
+// startMedia adds media playback to the page's scripts.
+func (p *Page) startMedia() error {
+	iso := p.Runtime.V8()
+	h := &mediaHost{els: map[int]value.Value{}, players: map[int]*mediaPlayer{}, sources: map[int]*mediaPlayer{}, bufs: map[int]*mediaBuffer{}}
+	ctx := p.ctxOrBG()
+	setup, err := iso.EvalNamed(ctx, mediaJS, "media.js")
+	if err != nil {
+		return err
+	}
+	host := value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		return p.mediaCall(h, args)
+	})
+	h.handler, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host})
+	if err != nil {
+		return err
+	}
+	p.mediaEls = h
+	return nil
+}
+
+// mediaCall is what media.js calls.
+func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) {
+	if len(args) < 2 {
+		return value.Undefined(), nil
+	}
+	num := func(i int) float64 {
+		if i >= len(args) {
+			return math.NaN()
+		}
+		return args[i].ToNumber()
+	}
+	on := func(i int) bool { return i < len(args) && args[i].Kind == value.KindBool && args[i].Bool }
+	bytes := func(i int) []byte {
+		if i >= len(args) || args[i].Obj == nil {
+			return nil
+		}
+		if b := args[i].Obj.ArrayBufferData; b != nil {
+			return b.Data
+		}
+		if v := args[i].Obj.TypedArrayData; v != nil {
+			if n, ok := v.Bounds(); ok {
+				return v.Buffer.Data[v.ByteOffset:][:n*v.BytesPerElement]
+			}
+		}
+		return nil
+	}
+	// Lists go back in the empty array that media.js passes last.
+	fill := func(out ...value.Value) (value.Value, error) {
+		a := args[len(args)-1]
+		if a.Arr == nil {
+			return value.Undefined(), errors.New("media: no array to fill")
+		}
+		a.Arr.Elements = append(a.Arr.Elements[:0], out...)
+		return a, nil
+	}
+	list := func(r []time.Duration) (value.Value, error) {
+		out := make([]value.Value, len(r))
+		for i, d := range r {
+			out[i] = value.FromNumber(d.Seconds())
+		}
+		return fill(out...)
+	}
+	none := value.Undefined()
+	id := int(num(1))
+	switch op := args[0].Str; op {
+	case "type":
+		return value.FromString(p.mediaType(args[1].Str)), nil
+	case "id":
+		v, err := p.Runtime.Call("__idOf", args[1])
+		if err != nil {
+			return none, err
+		}
+		id = toIntAny(v)
+		h.els[id] = args[1]
+		return value.FromNumber(float64(id)), nil
+	case "open":
+		h.last++
+		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, duration: -1, toldLength: -1,
+			rate: num(4), volume: num(2), paused: true}
+		if on(3) {
+			pl.volume = 0
+		}
+		pl.wake = sync.NewCond(&pl.mu)
+		h.players[id], h.sources[h.last] = pl, pl
+		ctx, cancel := context.WithCancel(p.ctxOrBG())
+		pl.cancel = cancel
+		context.AfterFunc(ctx, pl.close)
+		p.spawn(func(context.Context) { pl.decode(ctx) })
+		return value.FromNumber(float64(h.last)), nil
+	case "close":
+		if pl := h.players[id]; pl != nil {
+			pl.cancel()
+			delete(h.players, id)
+			for s, q := range h.sources {
+				if q == pl {
+					delete(h.sources, s)
+				}
+			}
+			if pl.pic != nil && p.Replaced[pl.node] == image.Image(pl.pic) {
+				delete(p.Replaced, pl.node)
+				p.boxDirty, p.frameDirty = true, true
+			}
+		}
+		return none, nil
+	case "add", "file", "duration", "eos":
+		pl := h.sources[id]
+		if pl == nil {
+			return none, errors.New("the MediaSource is closed")
+		}
+		switch op {
+		case "add":
+			h.last++
+			b := &mediaBuffer{pl: pl, audio: strings.HasPrefix(strings.TrimSpace(strings.ToLower(args[2].Str)), "audio/")}
+			h.bufs[h.last] = b
+			pl.mu.Lock()
+			pl.bufs = append(pl.bufs, b)
+			pl.mu.Unlock()
+			return value.FromNumber(float64(h.last)), nil
+		case "file":
+			return none, pl.file(append([]byte(nil), bytes(2)...), p)
+		case "duration":
+			pl.mu.Lock()
+			defer pl.mu.Unlock()
+			if len(args) > 2 {
+				pl.duration = seconds(num(2))
+			}
+			if pl.duration < 0 {
+				return value.FromNumber(math.NaN()), nil
+			}
+			return value.FromNumber(length(pl.duration)), nil
+		case "eos":
+			pl.mu.Lock()
+			pl.eos = on(2)
+			if pl.eos {
+				for _, b := range pl.bufs {
+					if n := len(b.samples); n > 0 {
+						pl.duration = max(pl.duration, b.samples[n-1].end)
+					}
+				}
+			}
+			pl.wake.Broadcast()
+			pl.mu.Unlock()
+		}
+		return none, nil
+	case "append", "remove", "abort", "offset", "buffered", "drop":
+		b := h.bufs[id]
+		if b == nil {
+			return none, errors.New("the SourceBuffer was removed")
+		}
+		switch op {
+		case "append":
+			return none, b.append(bytes(2))
+		case "abort":
+			b.pending = nil
+		case "offset":
+			b.offset = seconds(num(2))
+		case "remove":
+			b.remove(seconds(num(2)), seconds(num(3)))
+		case "buffered":
+			b.pl.mu.Lock()
+			r := b.buffered()
+			b.pl.mu.Unlock()
+			return list(r)
+		case "drop":
+			delete(h.bufs, id)
+			b.pl.mu.Lock()
+			for i, o := range b.pl.bufs {
+				if o == b {
+					b.pl.bufs = append(b.pl.bufs[:i:i], b.pl.bufs[i+1:]...)
+					break
+				}
+			}
+			b.pl.mu.Unlock()
+		}
+		return none, nil
+	}
+	pl := h.players[id]
+	if pl == nil {
+		return none, nil
+	}
+	switch args[0].Str {
+	case "ranges":
+		pl.mu.Lock()
+		r := pl.buffered()
+		pl.mu.Unlock()
+		return list(r)
+	case "play":
+		if pl.ended {
+			pl.seek(0)
+		}
+		pl.paused = false
+	case "pause":
+		pl.paused = true
+		pl.run(false)
+	case "seek":
+		pl.seek(seconds(num(2)))
+	case "rate":
+		pl.mu.Lock()
+		pl.base, pl.since = pl.now(), time.Now()
+		pl.rate = min(max(num(2), 0), 16)
+		pl.mu.Unlock()
+	case "volume":
+		pl.mu.Lock()
+		pl.volume = num(2)
+		if on(3) {
+			pl.volume = 0
+		}
+		pl.mu.Unlock()
+	case "state":
+		pl.mu.Lock()
+		defer pl.mu.Unlock()
+		d := math.NaN()
+		if pl.ready > 0 {
+			d = length(pl.duration)
+		}
+		var size image.Point
+		if v := pl.stream(false); v != nil && v.track != nil && pl.ready > 0 {
+			size = image.Pt(v.track.Width, v.track.Height)
+		}
+		return fill(
+			value.FromNumber(pl.now().Seconds()), value.FromBool(pl.paused), value.FromBool(pl.seeking), value.FromBool(pl.ended),
+			value.FromNumber(float64(pl.ready)), value.FromNumber(d), value.FromNumber(float64(size.X)), value.FromNumber(float64(size.Y)),
+			value.FromNumber(float64(pl.shown)), value.FromNumber(float64(pl.dropped)),
+		)
+	}
+	return none, nil
+}
+
+// forever stands for an infinite duration (a live stream).
+const forever = time.Duration(math.MaxInt64)
+
+func seconds(s float64) time.Duration {
+	switch {
+	case math.IsNaN(s) || s < -1e6:
+		return 0
+	case s > 1e8:
+		return forever
+	}
+	return time.Duration(s * 1e9)
+}
+
+func length(d time.Duration) float64 {
+	if d == forever {
+		return math.Inf(1)
+	}
+	return d.Seconds()
+}
+
+// mediaType answers canPlayType: "probably", "maybe" or "".
+func (p *Page) mediaType(t string) string {
+	mime, rest, _ := strings.Cut(strings.ToLower(t), ";")
+	mime = strings.TrimSpace(mime)
+	if mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" {
+		return ""
+	}
+	codecs := ""
+	for rest != "" {
+		// A list of codecs is quoted, and has commas but no semicolons.
+		var f string
+		f, rest, _ = strings.Cut(rest, ";")
+		k, v, _ := strings.Cut(strings.TrimSpace(f), "=")
+		v = strings.Trim(strings.TrimSpace(v), `"`)
+		n, err := strconv.ParseFloat(v, 64)
+		switch k {
+		case "codecs":
+			codecs = v
+		case "width", "height", "framerate", "channels":
+			if most := map[string]float64{"width": 1920, "height": 1088, "framerate": 60, "channels": 6}[k]; err != nil || n > most {
+				return ""
+			}
+		case "bitrate", "eotf":
+			if k == "eotf" && v != "bt709" {
+				return ""
+			}
+		default: // cryptoblockformat, tunnelmode, decode-to-texture...
+			if v != "false" {
+				return ""
+			}
+		}
+	}
+	if codecs == "" {
+		return "maybe"
+	}
+	answer := "probably"
+	for _, c := range strings.Split(codecs, ",") {
+		c = strings.TrimSpace(c)
+		switch {
+		case p.mediaCodec(c):
+		case c == "avc1.42001e" || c == "avc1.42e01e":
+			// Without a decoder for it, "maybe" and not "": players (YouTube's)
+			// take "" for baseline H.264 to mean there is no video at all, and
+			// never ask about AV1. isTypeSupported still says false.
+			answer = "maybe"
+		default:
+			return ""
+		}
+	}
+	return answer
+}
+
+func (p *Page) mediaCodec(c string) bool {
+	switch {
+	case c == "mp4a.40.2" || c == "mp4a.40.02" || c == "mp4a.67":
+		return true
+	case strings.HasPrefix(c, "avc1.") || strings.HasPrefix(c, "avc3."):
+		return p.videoDecoder != nil
+	case strings.HasPrefix(c, "av01.0."): // Main profile; levels to 5.1
+		// A machine that decodes H.264 in hardware is better off with it.
+		f := strings.Split(c, ".")
+		level, err := strconv.Atoi(strings.TrimRight(f[2], "mh"))
+		return p.videoDecoder == nil && err == nil && level <= 13 && (len(f) < 4 || f[3] == "08" || f[3] == "10")
+	}
+	return false
+}
+
+// file takes a whole MP4 as what to play.
+func (pl *mediaPlayer) file(b []byte, p *Page) error {
+	f, err := mp4.Open(readerOf(b), int64(len(b)))
+	if err != nil {
+		return err
+	}
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	for _, t := range f.Tracks {
+		audio := t.Kind == "soun"
+		if pl.stream(audio) != nil || !audio && t.Kind != "vide" {
+			continue
+		}
+		if t.Codec == "mp4a" || t.Codec == "av01" || strings.HasPrefix(t.Codec, "avc") && pl.open != nil {
+			m := &mediaBuffer{pl: pl, audio: audio, track: t, samples: samplesOf(t, b, f.Duration, 0)}
+			pl.bufs = append(pl.bufs, m)
+		}
+	}
+	if len(pl.bufs) == 0 {
+		return errors.New("no stream in this file can be decoded")
+	}
+	pl.duration, pl.eos = f.Duration, true
+	pl.wake.Broadcast()
+	return nil
+}
+
+type readerOf []byte
+
+func (b readerOf) ReadAt(p []byte, at int64) (int, error) {
+	if at < 0 || at >= int64(len(b)) {
+		return 0, errors.New("media: read past the end")
+	}
+	n := copy(p, b[at:])
+	if n < len(p) {
+		return n, errors.New("media: read past the end")
+	}
+	return n, nil
+}
+
+// samplesOf lists t's samples, which end at end, with their data in b.
+func samplesOf(t *mp4.Track, b []byte, end, offset time.Duration) []mediaSample {
+	out := make([]mediaSample, 0, len(t.Samples))
+	for i, s := range t.Samples {
+		if s.Offset < 0 || s.Size < 0 || s.Offset+int64(s.Size) > int64(len(b)) {
+			break // cut short
+		}
+		next := end
+		if i+1 < len(t.Samples) {
+			next = t.Samples[i+1].Decode
+		}
+		out = append(out, mediaSample{track: t, decode: s.Decode + offset, end: max(next, s.Decode) + offset, show: s.Show + offset,
+			key: s.Key, data: b[s.Offset : s.Offset+int64(s.Size)]})
+	}
+	return out
+}
+
+// append takes the next bytes of a stream of segments, cut anywhere.
+func (b *mediaBuffer) append(data []byte) error {
+	if len(b.pending)+len(data) > 2*maxVideoBuffer {
+		return errors.New("QuotaExceededError: the segment is too large")
+	}
+	b.pending = append(b.pending, data...)
+	var moof []byte
+	at := 0
+	for {
+		rest := b.pending[at:]
+		if len(rest) < 8 {
+			break
+		}
+		size := int(uint32(rest[0])<<24 | uint32(rest[1])<<16 | uint32(rest[2])<<8 | uint32(rest[3]))
+		if size == 1 && len(rest) >= 16 { // a 64-bit size
+			size = 0
+			for _, c := range rest[8:16] {
+				size = size<<8 | int(c)
+			}
+		}
+		if size < 8 || size > maxVideoBuffer {
+			b.pending = nil
+			return errors.New("not an MP4 segment")
+		}
+		if size > len(rest) {
+			break
+		}
+		box := rest[:size]
+		switch string(rest[4:8]) {
+		case "moov":
+			init := append([]byte(nil), box...)
+			f, err := mp4.Open(readerOf(init), int64(len(init)))
+			if err != nil {
+				b.pending = nil
+				return err
+			}
+			b.init = init
+			for _, t := range f.Tracks {
+				if (t.Kind == "soun") == b.audio {
+					b.pl.mu.Lock()
+					b.track = t
+					b.pl.wake.Broadcast()
+					b.pl.mu.Unlock()
+				}
+			}
+		case "moof":
+			moof = box
+		case "mdat":
+			if moof != nil && b.init != nil {
+				if err := b.fragment(moof, box); err != nil {
+					b.pending = nil
+					return err
+				}
+			}
+			moof = nil
+		}
+		at += size
+		if moof == nil {
+			b.pending = b.pending[at:]
+			at = 0
+		}
+	}
+	if len(b.pending) == 0 {
+		b.pending = nil // let go of the bytes already taken
+	}
+	return nil
+}
+
+// fragment adds the samples of one movie fragment, in place of what was
+// buffered for the same time.
+func (b *mediaBuffer) fragment(moof, mdat []byte) error {
+	all := append(append(append(make([]byte, 0, len(b.init)+len(moof)+len(mdat)), b.init...), moof...), mdat...)
+	f, err := mp4.Open(readerOf(all), int64(len(all)))
+	if err != nil {
+		return err
+	}
+	for _, t := range f.Tracks {
+		if (t.Kind == "soun") != b.audio || len(t.Samples) == 0 {
+			continue
+		}
+		b.pl.mu.Lock()
+		track := b.track
+		b.pl.mu.Unlock()
+		add := samplesOf(t, all, t.End(), b.offset)
+		size := 0
+		for i := range add {
+			add[i].track = track
+			size += len(add[i].data)
+		}
+		if len(add) == 0 {
+			continue
+		}
+		b.pl.mu.Lock()
+		most := maxVideoBuffer
+		if b.audio {
+			most = maxAudioBuffer
+		}
+		if b.size+size > most {
+			b.cut(0, b.keyTime(b.pl.now()-keepBehind))
+		}
+		if b.size+size > most {
+			b.pl.mu.Unlock()
+			return errors.New("QuotaExceededError: the buffer is full")
+		}
+		b.cut(add[0].decode, add[len(add)-1].end)
+		i := b.after(add[0].decode)
+		b.samples = append(b.samples[:i:i], append(add, b.samples[i:]...)...)
+		b.size += size
+		b.ranges = nil
+		b.pl.wake.Broadcast()
+		b.pl.mu.Unlock()
+	}
+	return nil
+}
+
+// after is the index of the first sample at or after t. pl.mu is held, as
+// for the methods below.
+func (b *mediaBuffer) after(t time.Duration) int {
+	lo, hi := 0, len(b.samples)
+	for lo < hi {
+		if m := (lo + hi) / 2; b.samples[m].decode < t {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	return lo
+}
+
+func (b *mediaBuffer) cut(from, to time.Duration) {
+	i, j := b.after(from), b.after(to)
+	// Pictures after a removed one need it until the next key.
+	for i < j && j < len(b.samples) && !b.samples[j].key {
+		j++
+	}
+	if i >= j {
+		return
+	}
+	for _, s := range b.samples[i:j] {
+		b.size -= len(s.data)
+	}
+	b.samples = append(b.samples[:i:i], b.samples[j:]...)
+	b.ranges = nil
+}
+
+// keyTime is when the last key sample before t is decoded, or 0.
+func (b *mediaBuffer) keyTime(t time.Duration) time.Duration {
+	if i := b.keyBefore(t); i > 0 {
+		return b.samples[i].decode
+	}
+	return 0
+}
+
+func (b *mediaBuffer) remove(from, to time.Duration) {
+	b.pl.mu.Lock()
+	b.cut(from, to)
+	b.pl.mu.Unlock()
+}
+
+// buffered lists the time ranges that have samples.
+func (b *mediaBuffer) buffered() []time.Duration {
+	if b.ranges != nil || len(b.samples) == 0 {
+		return b.ranges
+	}
+	var end time.Duration // of decoding, of the sample before
+	for _, s := range b.samples {
+		n := len(b.ranges)
+		if n == 0 || s.decode > end+gapAllowed {
+			b.ranges = append(b.ranges, s.show, s.show)
+			n += 2
+		}
+		b.ranges[n-2] = min(b.ranges[n-2], s.show)
+		b.ranges[n-1] = max(b.ranges[n-1], s.show+s.end-s.decode)
+		end = s.end
+	}
+	return b.ranges
+}
+
+// buffered is what all streams have. A stream that ended has all until the
+// longest one's end.
+func (pl *mediaPlayer) buffered() []time.Duration {
+	var out []time.Duration
+	var most time.Duration
+	for _, b := range pl.bufs {
+		if r := b.buffered(); len(r) > 0 {
+			most = max(most, r[len(r)-1])
+		}
+	}
+	for i, b := range pl.bufs {
+		r := append([]time.Duration(nil), b.buffered()...)
+		if pl.eos && len(r) > 0 {
+			r[len(r)-1] = most
+		}
+		if i == 0 {
+			out = r
+			continue
+		}
+		var both []time.Duration
+		for x, y := 0, 0; x < len(out) && y < len(r); {
+			if from, to := max(out[x], r[y]), min(out[x+1], r[y+1]); from < to {
+				both = append(both, from, to)
+			}
+			if out[x+1] < r[y+1] {
+				x += 2
+			} else {
+				y += 2
+			}
+		}
+		out = both
+	}
+	return out
+}
+
+func (pl *mediaPlayer) stream(audio bool) *mediaBuffer {
+	for _, b := range pl.bufs {
+		if b.audio == audio {
+			return b
+		}
+	}
+	return nil
+}
+
+// now is the clock.
+func (pl *mediaPlayer) now() time.Duration {
+	if !pl.running {
+		return pl.base
+	}
+	t := pl.base + time.Duration(float64(time.Since(pl.since))*pl.rate)
+	if pl.duration >= 0 {
+		t = min(t, pl.duration)
+	}
+	return t
+}
+
+func (pl *mediaPlayer) run(on bool) {
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	if pl.running != on {
+		pl.base, pl.since, pl.running = pl.now(), time.Now(), on
+		pl.wake.Broadcast()
+	}
+}
+
+func (pl *mediaPlayer) seek(t time.Duration) {
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	if pl.duration >= 0 {
+		t = min(t, pl.duration)
+	}
+	pl.base, pl.running = max(t, 0), false
+	pl.gen++
+	for _, f := range pl.frames {
+		pl.recycle(f.img)
+	}
+	pl.frames = pl.frames[:0]
+	pl.seeking, pl.ended = true, false
+	pl.seekTold, pl.seekShown = false, false
+	pl.wake.Broadcast()
+}
+
+func (pl *mediaPlayer) close() {
+	pl.mu.Lock()
+	pl.closed = true
+	pl.wake.Broadcast()
+	pl.mu.Unlock()
+}
+
+func (pl *mediaPlayer) recycle(m *image.NRGBA) {
+	if m != nil && len(pl.spare) < 3 {
+		pl.spare = append(pl.spare, m)
+	}
+}
+
+// readyAt is readyState for the time t.
+func (pl *mediaPlayer) readyAt(t time.Duration) int {
+	if len(pl.bufs) == 0 || pl.duration < 0 {
+		return 0
+	}
+	for _, b := range pl.bufs {
+		if b.track == nil {
+			return 0
+		}
+	}
+	r := pl.buffered()
+	for i := 0; i < len(r); i += 2 {
+		if t < r[i]-gapAllowed || t >= r[i+1] {
+			continue
+		}
+		switch left := r[i+1] - t; {
+		case left > 2*time.Second || pl.eos && i+2 == len(r) || r[i+1] >= pl.duration-gapAllowed:
+			return 4
+		case left > 200*time.Millisecond:
+			return 3
+		}
+		return 2
+	}
+	if pl.eos && len(r) > 0 && t >= r[len(r)-1] {
+		return 2
+	}
+	return 1
+}
+
+// tickMedia moves every player on. It reports whether one needs the next
+// frame, and marks the page for painting when a picture changed.
+func (p *Page) tickMedia() (active bool) {
+	h := p.mediaEls
+	if h == nil {
+		return false
+	}
+	for id, pl := range h.players {
+		if h.players[id] != pl {
+			continue // an event's script closed it
+		}
+		fire := func(types ...string) {
+			for _, t := range types {
+				p.fireMedia(h, id, t, "")
+			}
+		}
+		if p.stepMedia(pl, fire) {
+			active = true
+		}
+		pl.mu.Lock()
+		err := pl.err
+		pl.err = nil
+		pl.mu.Unlock()
+		if err != nil {
+			pl.run(false)
+			p.fireMedia(h, id, "error", err.Error())
+		}
+	}
+	return active
+}
+
+func (p *Page) fireMedia(h *mediaHost, id int, typ, msg string) {
+	iso := p.Runtime.V8()
+	p.Runtime.RunPosted(func() {
+		_, err := iso.Call(p.ctxOrBG(), h.handler, value.Undefined(), []value.Value{h.els[id], value.FromString(typ), value.FromString(msg)})
+		if err != nil {
+			p.AddConsole("error", err.Error())
+		}
+	})
+}
+
+func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
+	pl.mu.Lock()
+	now := pl.now()
+	was, ready := pl.ready, pl.readyAt(now)
+	duration := pl.duration
+	atEnd := duration >= 0 && now >= duration && ready > 0
+	if r := pl.buffered(); pl.eos && len(r) > 0 && now >= r[len(r)-1]-time.Millisecond {
+		atEnd = true
+	}
+	// The picture for now.
+	shown := false
+	video := pl.stream(false)
+	for len(pl.frames) > 0 && (pl.frames[0].at <= now || pl.pic == nil || pl.seeking && !pl.seekShown) {
+		if len(pl.frames) > 1 && pl.frames[1].at <= now {
+			pl.dropped++
+			pl.recycle(pl.frames[0].img)
+			pl.frames = append(pl.frames[:0], pl.frames[1:]...)
+			continue
+		}
+		f := pl.frames[0]
+		pl.frames = append(pl.frames[:0], pl.frames[1:]...)
+		size := f.img.Rect.Size()
+		if video != nil && video.track != nil && video.track.Width > 0 {
+			size = image.Pt(video.track.Width, video.track.Height)
+		}
+		if pl.pic == nil || pl.pic.size != size {
+			pl.pic = &mediaPicture{size: size, pl: pl}
+			p.boxDirty = true
+		} else {
+			pl.recycle(pl.pic.frame)
+		}
+		pl.pic.frame = f.img
+		pl.shown++
+		shown, pl.seekShown = true, true
+		pl.wake.Broadcast()
+		break
+	}
+	pl.mu.Unlock()
+	if shown {
+		p.frameDirty = true
+		if p.Replaced[pl.node] != image.Image(pl.pic) {
+			p.Replaced[pl.node] = pl.pic
+			p.boxDirty = true
+		}
+	}
+
+	pl.ready = ready
+	if ready > 0 && duration != pl.toldLength {
+		pl.toldLength = duration
+		fire("durationchange")
+	}
+	if was < 1 && ready >= 1 {
+		if video != nil {
+			fire("resize")
+		}
+		fire("loadedmetadata")
+	}
+	if pl.seeking && !pl.seekTold {
+		pl.seekTold = true
+		fire("seeking")
+	}
+	if pl.seeking && ready >= 2 && (video == nil || pl.seekShown || atEnd) {
+		pl.seeking = false
+		fire("timeupdate", "seeked")
+	}
+	if was < 2 && ready >= 2 {
+		fire("loadeddata")
+	}
+	if was < 3 && ready >= 3 {
+		fire("canplay")
+	}
+	if was < 4 && ready >= 4 {
+		fire("canplaythrough")
+	}
+
+	pl.mu.Lock()
+	running := pl.running
+	pl.mu.Unlock()
+	switch {
+	case atEnd && !pl.paused && !pl.ended && !pl.seeking:
+		pl.run(false)
+		if pl.node != nil {
+			if _, loop := pl.node.Attr["loop"]; loop {
+				pl.seek(0)
+				return true
+			}
+		}
+		pl.ended, pl.paused = true, true
+		fire("timeupdate", "pause", "ended")
+	case !pl.paused && !running && ready >= 3 && !pl.seeking && !pl.ended && (video == nil || pl.pic != nil):
+		pl.run(true)
+		p.startSound(pl)
+		fire("playing")
+	case running && ready < 3 && !atEnd:
+		pl.run(false)
+		fire("waiting")
+	}
+	if running && time.Since(pl.told) >= 250*time.Millisecond {
+		pl.told = time.Now()
+		fire("timeupdate")
+	}
+	if pl.paused && pl.soundStop != nil {
+		pl.soundStop()
+		pl.soundStop = nil
+	}
+	return !pl.paused || pl.seeking || pl.pic == nil && video != nil
+}
+
+// decode decodes pictures a little ahead of the clock until ctx ends.
+func (pl *mediaPlayer) decode(ctx context.Context) {
+	var d VideoDecoder
+	var track *mp4.Track // that d was opened for
+	defer func() {
+		if d != nil {
+			d.Close()
+		}
+	}()
+	gen := -1
+	var next, from time.Duration // to decode, and the first to show
+	var table yuv.Table
+	show := func(im *yuv.Image) error {
+		pl.mu.Lock()
+		defer pl.mu.Unlock()
+		if pl.gen != gen || im.At+20*time.Millisecond < from {
+			return nil
+		}
+		if pl.running && im.At+100*time.Millisecond < pl.now() {
+			pl.dropped++
+			return nil
+		}
+		want := pl.want
+		var dst *image.NRGBA
+		if want.X <= 0 || want.Y <= 0 || want.X > 4096 || want.Y > 4096 {
+			want = image.Pt(im.Width, im.Height)
+		}
+		for i, s := range pl.spare {
+			if s.Rect.Max == want {
+				dst = s
+				pl.spare = append(pl.spare[:i], pl.spare[i+1:]...)
+				break
+			}
+		}
+		pl.mu.Unlock()
+		if dst == nil {
+			dst = image.NewNRGBA(image.Rectangle{Max: want})
+		}
+		drawVideo(dst, im, &table)
+		pl.mu.Lock()
+		if pl.gen == gen {
+			pl.frames = append(pl.frames, mediaFrame{at: im.At, img: dst})
+		}
+		return nil
+	}
+	for {
+		pl.mu.Lock()
+		var s mediaSample
+		for {
+			if pl.closed {
+				pl.mu.Unlock()
+				return
+			}
+			b := pl.stream(false)
+			if b != nil && len(b.samples) > 0 {
+				seek := gen != pl.gen
+				t := next
+				if seek {
+					t = pl.base
+				} else if now := pl.now(); pl.running && now > next+time.Second {
+					// Too slow: go on at the last key picture before now.
+					if i := b.keyBefore(now); i >= 0 && b.samples[i].decode > next {
+						next, t, seek = b.samples[i].decode, b.samples[i].decode, true
+					}
+				}
+				i := b.after(t)
+				if seek {
+					i = b.keyBefore(t)
+				}
+				if (seek || len(pl.frames) < framesAhead) && i >= 0 && i < len(b.samples) && (seek || b.samples[i].decode <= next+gapAllowed) {
+					if seek {
+						if gen != pl.gen {
+							from = pl.base
+						}
+						gen = pl.gen
+						if d != nil {
+							d.Close()
+							d = nil
+						}
+					}
+					s = b.samples[i]
+					break
+				}
+			}
+			pl.wake.Wait()
+		}
+		pl.mu.Unlock()
+		next = s.end
+		if d != nil && s.track != track && s.track.Codec != "av01" {
+			_ = d.Flush(ctx)
+			d.Close()
+			d = nil
+		}
+		var err error
+		if d == nil {
+			track = s.track
+			if track.Codec == "av01" {
+				d = newAV1Decoder(show)
+			} else if pl.open != nil {
+				d, err = pl.open(track, show)
+			} else {
+				err = errors.New(track.Codec + " video isn't supported")
+			}
+		}
+		if err == nil {
+			err = d.DecodeAt(ctx, s.data, s.show)
+		}
+		if err != nil && ctx.Err() == nil {
+			pl.mu.Lock()
+			pl.err = err
+			pl.mu.Unlock()
+			return
+		}
+	}
+}
+
+// keyBefore is the index of the last key sample shown at or before t, or of
+// the first one if t is just before it; -1 if there is none.
+func (b *mediaBuffer) keyBefore(t time.Duration) int {
+	i := b.after(t + time.Nanosecond)
+	for i--; i >= 0; i-- {
+		if b.samples[i].key && b.samples[i].show <= t {
+			return i
+		}
+	}
+	if len(b.samples) > 0 && b.samples[0].key && b.samples[0].show <= t+gapAllowed {
+		return 0
+	}
+	return -1
+}
+
+// startSound plays the element's sound while the clock runs.
+func (p *Page) startSound(pl *mediaPlayer) {
+	if pl.sound == nil || pl.soundStop != nil {
+		return
+	}
+	pl.mu.Lock()
+	b := pl.stream(true)
+	pl.mu.Unlock()
+	if b == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(p.ctxOrBG())
+	pl.soundStop = cancel
+	p.spawn(func(context.Context) {
+		stop := context.AfterFunc(ctx, cancel)
+		defer stop()
+		s := &soundStream{pl: pl}
+		_ = pl.sound(ctx, func() (float64, float64, bool) {
+			if ctx.Err() != nil {
+				return 0, 0, false
+			}
+			return s.next()
+		})
+	})
+}
+
+// soundStream turns a player's sound into samples for the speakers.
+type soundStream struct {
+	pl          *mediaPlayer
+	d           *aac.Decoder
+	track       *mp4.Track
+	left, right []float32
+	place, step float64 // in left
+	volume      float64
+	at          time.Duration // the next frame to decode
+}
+
+func (s *soundStream) next() (l, r float64, ok bool) {
+	for int(s.place) >= len(s.left) {
+		s.place -= float64(len(s.left))
+		s.fill()
+	}
+	i := int(s.place)
+	l, r = float64(s.left[i])*s.volume, float64(s.right[i])*s.volume
+	if j := i + 1; s.step != 1 && j < len(s.left) {
+		f := s.place - float64(i)
+		l += (float64(s.left[j])*s.volume - l) * f
+		r += (float64(s.right[j])*s.volume - r) * f
+	}
+	s.place += s.step
+	return l, r, true
+}
+
+// silence is what plays when there is no sound to play: 10 ms.
+var silence = make([]float32, soundRate/100)
+
+// fill decodes the frame for the clock's time: the next one, unless the
+// clock is elsewhere.
+func (s *soundStream) fill() {
+	pl := s.pl
+	pl.mu.Lock()
+	b, now, rate := pl.stream(true), pl.now(), pl.rate
+	s.volume = pl.volume
+	if pl.closed || !pl.running || b == nil || rate <= 0 {
+		pl.mu.Unlock()
+		s.left, s.right, s.step = silence, silence, 1
+		return
+	}
+	if d := s.at - now; d < -gapAllowed || d > 3*gapAllowed {
+		s.at = now
+	}
+	i := b.after(s.at - 5*time.Millisecond)
+	if i >= len(b.samples) || b.samples[i].decode > s.at+gapAllowed {
+		pl.mu.Unlock()
+		s.left, s.right, s.step = silence, silence, 1
+		return
+	}
+	f := b.samples[i]
+	pl.mu.Unlock()
+	s.at = f.end
+	if s.d == nil || f.track != s.track {
+		s.track = f.track
+		var err error
+		if s.d, err = aac.NewDecoder(f.track.Config); err != nil {
+			s.d = nil
+		}
+	}
+	s.left, s.right, s.step = silence, silence, 1
+	if s.d == nil {
+		return
+	}
+	if out, err := s.d.Decode(f.data); err == nil && len(out) > 0 {
+		s.left, s.right = aac.Stereo(out)
+		s.step = float64(s.d.Rate) / soundRate * rate
+	}
+}
+
+// closeMedia stops every player.
+func (p *Page) closeMedia() {
+	if p.mediaEls == nil {
+		return
+	}
+	for _, pl := range p.mediaEls.players {
+		pl.cancel()
+	}
+	p.mediaEls = nil
+}
+
+// playsMedia reports whether n was given something to play in the page.
+func (p *Page) playsMedia(n *dom.Node) bool {
+	if p.mediaEls != nil {
+		for _, pl := range p.mediaEls.players {
+			if pl.node == n {
+				return true
+			}
+		}
+	}
+	return false
+}
