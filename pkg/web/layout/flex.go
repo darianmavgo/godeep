@@ -287,6 +287,38 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 	return max(w, chrome)
 }
 
+// justify shares free room, which there may be less than none of, among the
+// boxes of one line of a flex box; one of freeX and freeY is 0.
+func justify(boxes []*Box, how string, freeX, freeY float64) {
+	if len(boxes) == 0 {
+		return
+	}
+	at, step := 0.0, 0.0
+	switch how {
+	case "center":
+		at = 0.5
+	case "flex-end":
+		at = 1
+	case "space-between":
+		if len(boxes) > 1 {
+			step = 1 / float64(len(boxes)-1)
+		}
+	case "space-around":
+		step = 1 / float64(len(boxes))
+		at = step / 2
+	case "space-evenly":
+		step = 1 / float64(len(boxes)+1)
+		at = step
+	}
+	if step > 0 && freeX+freeY < 0 {
+		return
+	}
+	for i, b := range boxes {
+		k := at + step*float64(i)
+		shiftBox(b, freeX*k, freeY*k)
+	}
+}
+
 // stretch makes a box higher that was laid out with the height of its
 // content, and places the content of a flex box anew.
 func (e *engine) stretch(b *Box, by float64) {

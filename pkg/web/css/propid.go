@@ -442,10 +442,8 @@ func normalizeDisplay(v string) string {
 		"table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group",
 		"list-item", "contents":
 		return d
-	case "flow-root":
-		return "block"
-	case "-webkit-box":
-		return d // see LineClamp
+	case "flow-root", "-webkit-box":
+		return d // see FlowRoot, LineClamp
 	case "-webkit-flex":
 		return "flex"
 	case "-webkit-inline-flex":
@@ -492,7 +490,7 @@ func normalizeJustify(v string) string {
 	case "space-between":
 		return "space-between"
 	case "space-around", "space-evenly":
-		return "space-around"
+		return strings.ToLower(strings.TrimSpace(v))
 	}
 	return ""
 }

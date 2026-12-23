@@ -143,9 +143,10 @@ func TestQuirksModeLineHeightAndFormMargin(t *testing.T) {
 	if math.Abs(afterImg.Y-10) > 0.5 {
 		t.Fatalf("after-img Y = %.1f, want 10.0 in quirks mode", afterImg.Y)
 	}
-	// Total #wrap height: 10 (img) + 2 (after-img) + 20 (form) + 16 (quirks form margin-bottom 1em) = 48.
-	if math.Abs(wrap.H-48) > 0.5 {
-		t.Fatalf("wrap H = %.1f, want 48.0 (10 + 2 + 20 + 16 quirks form margin-bottom)", wrap.H)
+	// The 1em that quirks mode puts below a form sticks out of #wrap, as any
+	// margin there does.
+	if math.Abs(wrap.H-32) > 0.5 || math.Abs(root.H-48) > 0.5 {
+		t.Fatalf("wrap H = %.1f, root H = %.1f, want 32 (10 + 2 + 20) and 48", wrap.H, root.H)
 	}
 }
 

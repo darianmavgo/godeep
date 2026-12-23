@@ -32,6 +32,7 @@ type Box struct {
 	Margin   [4]float64
 	Focused  bool
 	Pinned   bool        // it stays in place when the page scrolls
+	end      margins     // those at the bottom of what is in it, which stick out of it
 	abs      []*absChild // the elements out of the flow that are placed in it
 	CaretX   float64
 	CaretY   float64
@@ -128,6 +129,7 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 		focused:   focused,
 		intrCache: map[intrKey]float64{},
 		stands:    map[*dom.Node]upright{},
+		tops:      map[*dom.Node]knownTop{},
 		posCB:     [4]float64{0, 0, viewport, vh},
 		quirks:    isQuirksDoc(doc),
 	}
@@ -172,6 +174,8 @@ type engine struct {
 	clamp        *int // lines left in the nearest box with -webkit-line-clamp
 	stands       map[*dom.Node]upright // what standing has worked out
 	fill         *dom.Node // the form field that is about to be made as wide as what holds it
+	inFlow       *dom.Node // the block that is about to be laid out between others
+	tops         map[*dom.Node]knownTop
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
 }
 
@@ -284,8 +288,8 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden") {
 		return nil
 	}
-	fill := e.fill == n
-	e.fill = nil
+	fill, inFlow := e.fill == n, e.inFlow == n
+	e.fill, e.inFlow = nil, nil
 	font := st.FontSize
 	pad := resolveSides(st.Padding, font, cbW)
 	bw := st.BorderWidth
@@ -490,7 +494,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	establishesBFC := st.Overflow == "hidden" ||
 		st.Float == "left" || st.Float == "right" ||
 		st.Position == "absolute" || st.Position == "fixed" ||
-		st.Display == "inline-block" || st.Display == "table" || st.Display == "inline-table" ||
+		st.Display == "inline-block" || st.FlowRoot || st.Display == "table" || st.Display == "inline-table" ||
 		st.Display == "table-cell" || st.Display == "flex" || st.Display == "inline-flex" ||
 		st.Display == "grid" || st.Display == "inline-grid" ||
 		(n.Tag == "html" || n.Tag == "body")
@@ -532,93 +536,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 				}
 			}
 		} else {
-			cy := contentY
-			prevMB := 0.0
-			hasPrevBlock := false
-			for _, seg := range segs {
-				if seg.block != nil {
-					cst := e.style(seg.block)
-					if cst.Clear == "left" || cst.Clear == "right" || cst.Clear == "both" {
-						cy = e.nextFloatClearY(cy, cst.Clear)
-					}
-					if cst.Float == "left" || cst.Float == "right" {
-						child := e.layoutBlock(seg.block, contentX, cy, contentW, childCBH)
-						if child == nil {
-							continue
-						}
-						fw := child.Margin[3] + child.W + child.Margin[1]
-						fh := child.Margin[0] + child.H + child.Margin[2]
-						fy, availL, availR := e.findFloatY(cy, fw, fh, contentX, contentX+contentW)
-						fx := availL
-						if cst.Float == "right" {
-							fx = availR - fw
-							if fx < availL {
-								fx = availL
-							}
-						}
-						shiftBox(child, fx+child.Margin[3]-child.X, fy+child.Margin[0]-child.Y)
-						b.Children = append(b.Children, child)
-						e.floats = append(e.floats, floatRect{
-							side: cst.Float,
-							x:    fx,
-							y:    fy,
-							w:    fw,
-							h:    fh,
-						})
-						continue
-					}
-					childX, childW := contentX, contentW
-					childIsBFC := cst.Overflow == "hidden" || cst.Display == "table" || cst.Display == "flex" || cst.Display == "grid"
-					if childIsBFC && len(e.floats) > 0 {
-						availL, availR := e.floatBoundsAt(cy, 1, contentX, contentX+contentW)
-						if availR-availL < 40 && (availL > contentX || availR < contentX+contentW) {
-							cy = e.nextFloatClearY(cy, "both")
-						} else {
-							childX = availL
-							childW = availR - availL
-						}
-					}
-					child := e.layoutBlock(seg.block, childX, cy, childW, childCBH)
-					if child == nil {
-						continue
-					}
-					if hasPrevBlock {
-						if overlap := marginCollapseOverlap(prevMB, child.Margin[0]); overlap != 0 {
-							shiftBox(child, 0, -overlap)
-							cy -= overlap
-						}
-					}
-					if child.Style != nil && child.Style.Display == "inline-block" && child.W < childW {
-						switch st.TextAlign {
-						case "right":
-							shiftBox(child, childW-child.W, 0)
-						case "center":
-							shiftBox(child, (childW-child.W)/2, 0)
-						}
-					}
-					b.Children = append(b.Children, child)
-					cy += child.Margin[0] + child.H + child.Margin[2]
-					prevMB = child.Margin[2]
-					hasPrevBlock = true
-					continue
-				}
-				lines := e.wrapLines(b, seg.inlines, st, contentX, cy, contentW, childCBH)
-				if len(lines) == 0 {
-					continue
-				}
-				var h float64
-				for _, ln := range lines {
-					if bottom := ln.Y + ln.H - cy; bottom > h {
-						h = bottom
-					}
-				}
-				anon := &Box{Anon: true, Style: st, X: contentX, Y: cy, W: contentW, H: h, ContentW: contentW, ContentH: h, Lines: lines}
-				b.Children = append(b.Children, anon)
-				cy += h
-				prevMB = 0
-				hasPrevBlock = false
-			}
-			contentH = cy - contentY
+			contentH = e.flow(b, segs, st, contentX, contentY, contentW, childCBH, inFlow, heightSet)
 		}
 	}
 	if establishesBFC && len(e.floats) > 0 {
@@ -2364,13 +2282,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				}
 				switch align {
 				case "center":
-					if child.W < contentW {
-						shiftBox(child, (contentW-child.W)/2-(child.X-contentX), 0)
-					}
+					shiftBox(child, (contentW-child.W)/2-(child.X-contentX), 0)
 				case "flex-end":
-					if child.W < contentW {
-						shiftBox(child, contentW-child.W-(child.X-contentX), 0)
-					}
+					shiftBox(child, contentW-child.W-(child.X-contentX), 0)
 				}
 			}
 			boxes = append(boxes, child)
@@ -2467,25 +2381,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					}
 					usedH = availH
 				} else {
-					switch st.JustifyContent {
-					case "center":
-						for _, ch := range boxes {
-							shiftBox(ch, 0, extra/2)
-						}
-					case "flex-end":
-						for _, ch := range boxes {
-							shiftBox(ch, 0, extra)
-						}
-					case "space-between":
-						if len(boxes) > 1 {
-							step := extra / float64(len(boxes)-1)
-							for i, ch := range boxes {
-								shiftBox(ch, 0, step*float64(i))
-							}
-						}
-					}
+					justify(boxes, st.JustifyContent, 0, extra)
 				}
 			}
+		} else if heightSet && availH < usedH {
+			justify(boxes, st.JustifyContent, 0, availH-usedH)
 		}
 		return usedH
 	}
@@ -2606,43 +2506,25 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					}
 				}
 			} else {
-				switch st.JustifyContent {
-				case "center":
-					for _, ch := range boxes {
-						shiftBox(ch, extraW/2, 0)
-					}
-				case "flex-end":
-					for _, ch := range boxes {
-						shiftBox(ch, extraW, 0)
-					}
-				case "space-between":
-					if len(boxes) > 1 {
-						step := extraW / float64(len(boxes)-1)
-						for i, ch := range boxes {
-							shiftBox(ch, step*float64(i), 0)
-						}
-					}
-				case "space-around":
-					step := extraW / float64(len(boxes))
-					for i, ch := range boxes {
-						shiftBox(ch, step*(float64(i)+0.5), 0)
-					}
-				}
+				justify(boxes, st.JustifyContent, extraW, 0)
 			}
+		} else {
+			justify(boxes, st.JustifyContent, extraW, 0)
 		}
 		crossH := maxH
-		if len(lines) == 1 && heightSet && specH > crossH {
+		if len(lines) == 1 && heightSet && (specH > crossH || st.FlexWrap != "wrap" && st.FlexWrap != "wrap-reverse") {
 			crossH = specH
 		}
 		for _, ch := range boxes {
 			mtAuto := ch.Style != nil && ch.Style.Margin[0].Unit == css.UnitAuto
 			mbAuto := ch.Style != nil && ch.Style.Margin[2].Unit == css.UnitAuto
-			if (mtAuto || mbAuto) && ch.H < crossH {
-				switch {
+			free := crossH - ch.Margin[0] - ch.H - ch.Margin[2]
+			if mtAuto || mbAuto {
+				switch free := max(free, 0); {
 				case mtAuto && mbAuto:
-					shiftBox(ch, 0, (crossH-ch.H)/2)
+					shiftBox(ch, 0, free/2)
 				case mtAuto:
-					shiftBox(ch, 0, crossH-ch.H)
+					shiftBox(ch, 0, free)
 				}
 				continue
 			}
@@ -2659,13 +2541,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					}
 				}
 			case "center":
-				if ch.H < crossH {
-					shiftBox(ch, 0, (crossH-ch.H)/2)
-				}
+				shiftBox(ch, 0, free/2)
 			case "flex-end":
-				if ch.H < crossH {
-					shiftBox(ch, 0, crossH-ch.H)
-				}
+				shiftBox(ch, 0, free)
 			}
 		}
 		cy += maxH
@@ -2674,19 +2552,6 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		}
 	}
 	return cy - contentY
-}
-
-func marginCollapseOverlap(mb, mt float64) float64 {
-	var collapsed float64
-	switch {
-	case mb >= 0 && mt >= 0:
-		collapsed = math.Max(mb, mt)
-	case mb <= 0 && mt <= 0:
-		collapsed = math.Min(mb, mt)
-	default:
-		collapsed = mb + mt
-	}
-	return (mb + mt) - collapsed
 }
 
 func shiftBoxContents(b *Box, dx, dy float64) {

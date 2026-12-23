@@ -28,6 +28,9 @@ func (st *Style) Computed(prop string, used *Used) string {
 	prop = strings.TrimPrefix(strings.ToLower(prop), "-webkit-")
 	switch prop {
 	case "display":
+		if st.FlowRoot && st.Display == "block" {
+			return "flow-root"
+		}
 		return st.Display
 	case "color":
 		return cssColor(st.Color)

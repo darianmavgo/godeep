@@ -86,7 +86,7 @@ func inheritProp(st, from *Style, id propID) {
 	case propOpacity:
 		st.Opacity = from.Opacity
 	case propDisplay:
-		st.Display = from.Display
+		st.Display, st.FlowRoot = from.Display, from.FlowRoot
 	case propBoxSizing:
 		st.BoxSizing = from.BoxSizing
 	case propPosition:

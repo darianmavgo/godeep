@@ -92,6 +92,7 @@ type Style struct {
 	ObjectFit            string    // fill, cover, contain
 	Appearance           string    // none: a form field is drawn by the page
 	Overflow             string    // visible, hidden (also for auto and scroll)
+	FlowRoot             bool      // display is flow-root; Display says block
 	ScrollY              bool      // overflow-y is auto or scroll
 	TextOverflow         string    // clip, ellipsis
 	LineClamp            int       // the lines to show at most (-webkit-line-clamp), 0: all
@@ -151,7 +152,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		return false
 	}
 	return a.Display == b.Display &&
-		a.BoxSizing == b.BoxSizing &&
+		a.FlowRoot == b.FlowRoot && a.BoxSizing == b.BoxSizing &&
 		a.Position == b.Position &&
 		a.Float == b.Float && a.Clear == b.Clear &&
 		a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom && a.Left == b.Left &&
@@ -577,6 +578,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.Display = w.parsed.strVal
 		} else {
 			st.Display = normalizeDisplay(strVal(propDisplay))
+		}
+		if st.FlowRoot = st.Display == "flow-root"; st.FlowRoot {
+			st.Display = "block"
 		}
 		if st.Display == "-webkit-box" {
 			// Used for nothing but -webkit-line-clamp any more.
