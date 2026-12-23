@@ -52,8 +52,8 @@ func (s V8Summary) Format() string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func (r *Runtime) initV8Host() {
-	r.v8iso = v8.NewIsolate(v8.DefaultTierConfig())
+func (r *Runtime) initV8Host(cfg v8.TierConfig) {
+	r.v8iso = v8.NewIsolate(cfg)
 	r.v8iso.SetCanBlock(false)
 	r.bindV8Console()
 	r.initUncaught()
@@ -132,7 +132,7 @@ func (r *Runtime) V8() *v8.Isolate { return r.v8iso }
 // host bindings (console, __now, __dom, __host, __timer, __webapi, etc.).
 func (r *Runtime) EvalV8(ctx context.Context, src string) (value.Value, error) {
 	if r.v8iso == nil {
-		r.initV8Host()
+		r.initV8Host(v8.DefaultTierConfig())
 	}
 	if ctx == nil {
 		var cancel context.CancelFunc
@@ -147,7 +147,7 @@ func (r *Runtime) EvalV8(ctx context.Context, src string) (value.Value, error) {
 // globalThis.__internal, and strips all internal __* globals from globalThis.
 func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 	if r.v8iso == nil {
-		r.initV8Host()
+		r.initV8Host(v8.DefaultTierConfig())
 	}
 	if ctx == nil {
 		var cancel context.CancelFunc
@@ -356,4 +356,12 @@ func goToV8Value(iso *v8.Isolate, v any) value.Value {
 	default:
 		return value.FromString(fmt.Sprint(x))
 	}
+}
+
+// NativeLoops returns how many loops of the page's scripts have machine code.
+func (r *Runtime) NativeLoops() int {
+	if r.v8iso == nil {
+		return 0
+	}
+	return r.v8iso.NativeCount()
 }

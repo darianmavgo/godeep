@@ -8,6 +8,7 @@ import (
 	"godeep/pkg/web/v8/codegen"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/maglev"
+	"godeep/pkg/web/v8/native"
 	"godeep/pkg/web/v8/sparkplug"
 	"godeep/pkg/web/v8/turboshaft"
 	"godeep/pkg/web/v8/value"
@@ -20,6 +21,7 @@ type TierConfig struct {
 	TurboshaftThreshold int
 	OSRLoopThreshold    int
 	MaxDeoptsBeforePin  int
+	NativeThreshold     int // times around a loop on numbers before it gets machine code; 0: never
 }
 
 // DefaultTierConfig returns V8-style tier-up thresholds tuned for responsive
@@ -83,6 +85,7 @@ func (iso *Isolate) optimize(ba *ignition.BytecodeArray, fb *value.FeedbackVecto
 	if score >= iso.cfg.TurboshaftThreshold {
 		if c, err := turboshaft.Compile(ba, fb); err == nil {
 			ba.Turboshaft, ba.Maglev, ba.Top = c, nil, &c.Graph.Graph
+			c.Graph.Native = iso.nativeLoops()
 			return value.TierTurboshaft
 		}
 		ba.NoOpt = true
@@ -94,9 +97,32 @@ func (iso *Isolate) optimize(ba *ignition.BytecodeArray, fb *value.FeedbackVecto
 			ba.NoOpt = true
 			return value.TierSparkplug
 		}
+		c.Graph.Native = iso.nativeLoops()
 		ba.Maglev = c
 	}
 	return value.TierMaglev
+}
+
+// nativeLoops returns what compiles loops to machine code, or nil if that is
+// off or the machine has none.
+func (iso *Isolate) nativeLoops() maglev.Native {
+	if iso.cfg.NativeThreshold > 0 && iso.native == nil {
+		if iso.native = native.New(context.Background(), iso.cfg.NativeThreshold); iso.native == nil {
+			iso.cfg.NativeThreshold = 0
+		}
+	}
+	if iso.native == nil {
+		return nil // not a nil Engine in an interface
+	}
+	return iso.native
+}
+
+// SetNativeLoops turns the machine code of number loops on or off, for the
+// functions that are optimized from then on.
+func (iso *Isolate) SetNativeLoops(on bool) {
+	if iso.cfg.NativeThreshold, iso.native = 0, nil; on {
+		iso.cfg.NativeThreshold = native.Hot
+	}
 }
 
 // OnLoopBackEdge implements OSR (On-Stack Replacement): a loop that becomes
@@ -131,4 +157,12 @@ func (iso *Isolate) EmitMachineCode(fn *value.Function, arch string) (*codegen.M
 		return codegen.LowerTurboshaftAMD64(ts.Graph), nil
 	}
 	return nil, fmt.Errorf("v8: unsupported arch %q", arch)
+}
+
+// NativeCount returns how many loops have machine code.
+func (iso *Isolate) NativeCount() int {
+	if iso.native == nil {
+		return 0
+	}
+	return iso.native.Compiled
 }

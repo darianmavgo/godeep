@@ -244,3 +244,14 @@ The table below compares **Shell scripting**, **Python**, **JavaScript (ES 2026)
 | **Pure-Go Implementation Maturity** | **Excellent**: `mvdan.cc/sh/v3` (already in `godeep`) | **Partial**: `go.starlark.net` (subset), `go-python/gpython` (partial 3.4) | **Low**: No complete pure-Go ES2026 engine yet (`goja` is ~ES5.1 + partial ES6+) | **Medium**: `goja` covers ES5.1–ES6 partially; QuickJS-NG on `wazero` covers ES2023+ in pure Go | **Excellent**: `modernc.org/sqlite` (`ccgo`) and `ncruces/go-sqlite3` (`wazero`) |
 | **Implementation Effort in Go (from scratch)** | Medium (~20–40k LOC) | Large (~100k+ LOC + stdlib) | Very Large (~200k+ LOC + Intl/Temporal + Web APIs) | Large (~120k+ LOC for JS core + ~150k+ LOC for DOM/Web APIs) | Large (~150k+ LOC for full planner + B-Tree + WAL) |
 | **Role in GoFar** | Automation, dev tools, `sh` integration | Extensions, data/ML notebooks, scripting | Future-proof web apps & modern JS standards | Running ~90% of today's real-world web | Local storage, history, bookmarks, IndexedDB/OPFS backing, structured DOM/VFS queries |
+
+## Machine code for scripts (`jsjit`)
+
+`pkg/web/v8/native` compiles hot loops that only work on numbers to machine code, through wazero and the board's executable pool. It is off by default. The switch is in godeep.db (`pkg.godeep/pkg/web/v8`, key `tiers`) and counts for pages opened after a change:
+
+```
+jsjit test        # results and speed with and without it, on this machine; ends in PASS or FAIL
+jsjit on | off    # for every page opened from then on
+jsjit default     # forget the choice
+jsjit             # what holds now
+```

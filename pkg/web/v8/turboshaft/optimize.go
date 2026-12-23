@@ -27,7 +27,7 @@ func Compile(ba *ignition.BytecodeArray, fb *value.FeedbackVector) (*Code, error
 	runEscapeAnalysis(g)
 	// 2. Loop Phi Unboxing (SimplifiedLowering: Int32 & Float64 loop accumulators/indices)
 	runTrivialPhiElimination(g)
-	runLoopPhiUnboxing(g)
+	runPhiUnboxing(g)
 	// 3. Constant Folding & Algebraic Simplification (MachineOptimizationReducer)
 	runConstantFoldAndAlgebraic(g)
 	// 4. Global Value Numbering & Redundant Guard Elimination (ValueNumberingReducer)
@@ -481,165 +481,165 @@ func replaceObject(g *Graph, blk *maglev.Block, alloc *maglev.Node, commit bool)
 	return true
 }
 
-// runLoopPhiUnboxing promotes loop-header Phis to RepInt32 or RepFloat64,
-// eliminating Smi/Number boxing on back-edges and tag checks inside hot loops
-// (including array-indexed `arr[i]` loops, coupled induction variables, and
-// Float64 numerical accumulators).
-func runLoopPhiUnboxing(g *Graph) {
-	for {
-		changed := false
+// runPhiUnboxing gives a number or a condition instead of a tagged value to
+// every Phi that only ever has those: loop counters, sums, flags, and what they
+// are merged with in the loop. That holds for Phis that depend on each other if
+// it holds for all else that goes into them. What a loop starts with is checked
+// before it, if the loop needs a number.
+func runPhiUnboxing(g *Graph) {
+	const none, ints, floats, conds, other = 0, 1, 2, 3, 4
+	kind := map[int]int{}
+	join := func(a, b int) int {
+		if a+b > conds && a != b && a != none && b != none {
+			return other
+		}
+		return max(a, b)
+	}
+	of := func(id int) int {
+		if id < 0 {
+			return other
+		}
+		switch n := g.AllNodes[id]; {
+		case n.Rep == maglev.RepInt32, n.Op == maglev.OpInt32ToTagged:
+			return ints
+		case n.Rep == maglev.RepFloat64, n.Op == maglev.OpFloat64ToTagged:
+			return floats
+		case n.Op == maglev.OpConstTagged && n.ConstVal.Kind() == value.KindSmi:
+			return ints
+		case n.Op == maglev.OpConstTagged && n.ConstVal.Kind() == value.KindNumber:
+			return floats
+		case n.Rep == maglev.RepBool, n.Op == maglev.OpBoolToTagged, n.Op == maglev.OpConstTagged && n.ConstVal.Kind() == value.KindBool:
+			return conds
+		case n.Op == maglev.OpPhi && n.Rep == maglev.RepTagged:
+			return kind[id]
+		}
+		return other
+	}
+	// wanted is what the loops check their Phis for.
+	wanted := map[int]int{}
+	for _, blk := range g.Blocks {
+		for _, n := range blk.Nodes {
+			switch n.Op {
+			case maglev.OpCheckedSmiUntag:
+				wanted[n.Inputs[0]] = max(wanted[n.Inputs[0]], ints)
+			case maglev.OpCheckedNumberUntag:
+				wanted[n.Inputs[0]] = floats
+			}
+		}
+	}
+	// guard returns the end of the block before a loop if a check can go there.
+	guard := func(blk *maglev.Block, i int) *maglev.Node {
+		if l := g.Blocks[blk.Preds[i]].Nodes; blk.IsLoopHeader && len(l) > 0 {
+			if j := l[len(l)-1]; j.Op == maglev.OpJump && j.Deopt != nil {
+				return j
+			}
+		}
+		return nil
+	}
+	for changed := true; changed; {
+		changed = false
 		for _, blk := range g.Blocks {
-			if !blk.IsLoopHeader {
+			for _, phi := range blk.Phis {
+				if phi.Rep != maglev.RepTagged {
+					continue
+				}
+				k := kind[phi.ID]
+				if len(phi.Inputs) != len(blk.Preds) || slices.Contains(blk.Preds, -1) {
+					k = other
+				}
+				for i, id := range phi.Inputs {
+					x := of(id)
+					if w := wanted[phi.ID]; x == other && k != other && w != none && g.AllNodes[id].Op != maglev.OpConstTagged && guard(blk, i) != nil {
+						x = w
+					}
+					k = join(k, x)
+				}
+				if k != kind[phi.ID] {
+					kind[phi.ID], changed = k, true
+				}
+			}
+		}
+	}
+
+	number := func(id int) bool { return kind[id] == ints || kind[id] == floats }
+	reps := []maglev.Rep{ints: maglev.RepInt32, floats: maglev.RepFloat64, conds: maglev.RepBool}
+	for _, blk := range g.Blocks {
+		for _, phi := range blk.Phis {
+			if k := kind[phi.ID]; k != none && k != other {
+				phi.Rep = reps[k]
+				g.Stats.LoopPhisUnboxed++
+			}
+		}
+	}
+	for _, blk := range g.Blocks {
+		for _, phi := range blk.Phis {
+			if phi.Rep == maglev.RepTagged || kind[phi.ID] == none {
 				continue
 			}
-			for _, phi := range blk.Phis {
-				if phi.Rep != maglev.RepTagged || len(phi.Inputs) < 2 {
-					continue
+			for i, id := range phi.Inputs {
+				in := g.AllNodes[id]
+				if in.Op == maglev.OpInt32ToTagged || in.Op == maglev.OpFloat64ToTagged || in.Op == maglev.OpBoolToTagged {
+					id = in.Inputs[0]
+					in = g.AllNodes[id]
 				}
-				if tryUnboxPhiInt32(g, blk, phi) {
-					changed = true
-					continue
+				if in.Rep != phi.Rep {
+					var c *maglev.Node
+					switch {
+					case phi.Rep == maglev.RepBool:
+						c = newGraphNode(g, maglev.OpConstBool, maglev.RepBool)
+						if in.ConstVal.Bool() {
+							c.Imm = 1
+						}
+					case in.Op == maglev.OpConstTagged && phi.Rep == maglev.RepInt32:
+						c = newGraphNode(g, maglev.OpConstInt32, maglev.RepInt32)
+						c.Imm = in.ConstVal.Int()
+					case in.Op == maglev.OpConstTagged:
+						c = newGraphNode(g, maglev.OpConstFloat64, maglev.RepFloat64)
+						c.F64 = in.ConstVal.ToNumber()
+					case in.Op == maglev.OpConstInt32:
+						c = newGraphNode(g, maglev.OpConstFloat64, maglev.RepFloat64)
+						c.F64 = float64(in.Imm)
+					case in.Rep == maglev.RepTagged:
+						op := maglev.OpCheckedSmiUntag
+						if phi.Rep == maglev.RepFloat64 {
+							op = maglev.OpCheckedNumberUntag
+						}
+						c = newGraphNode(g, op, phi.Rep, id)
+						d := guard(blk, i).Deopt
+						c.Deopt = cloneDeopt(d, d.Reason)
+					default:
+						c = newGraphNode(g, maglev.OpInt32ToFloat64, maglev.RepFloat64, id)
+					}
+					insertBeforeTerminator(g.Blocks[blk.Preds[i]], c)
+					id = c.ID
 				}
-				if tryUnboxPhiFloat64(g, blk, phi) {
-					changed = true
-				}
-			}
-		}
-		if !changed {
-			break
-		}
-	}
-}
-
-func tryUnboxPhiInt32(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
-	for i, inID := range phi.Inputs {
-		if inID == phi.ID {
-			continue
-		}
-		in := g.AllNodes[inID]
-		switch {
-		case in.Rep == maglev.RepInt32:
-		case in.Op == maglev.OpInt32ToTagged:
-		case in.Op == maglev.OpConstTagged && in.ConstVal.Kind() == value.KindSmi && i < len(blk.Preds) && blk.Preds[i] >= 0:
-		default:
-			return false
-		}
-	}
-
-	unboxedInputs := make([]int, len(phi.Inputs))
-	for i, inID := range phi.Inputs {
-		if inID == phi.ID {
-			unboxedInputs[i] = phi.ID
-			continue
-		}
-		in := g.AllNodes[inID]
-		switch {
-		case in.Rep == maglev.RepInt32:
-			unboxedInputs[i] = inID
-		case in.Op == maglev.OpInt32ToTagged:
-			unboxedInputs[i] = in.Inputs[0]
-		case in.Op == maglev.OpConstTagged && in.ConstVal.Kind() == value.KindSmi:
-			c := newGraphNode(g, maglev.OpConstInt32, maglev.RepInt32)
-			c.Imm = in.ConstVal.Int()
-			insertBeforeTerminator(g.Blocks[blk.Preds[i]], c)
-			unboxedInputs[i] = c.ID
-		}
-	}
-
-	phi.Rep = maglev.RepInt32
-	phi.Inputs = unboxedInputs
-	g.Stats.LoopPhisUnboxed++
-
-	for _, b2 := range g.Blocks {
-		for _, n := range b2.Nodes {
-			if len(n.Inputs) == 1 && n.Inputs[0] == phi.ID {
-				switch n.Op {
-				case maglev.OpCheckedSmiUntag, maglev.OpTruncateToInt32:
-					replaceUses(g, n.ID, phi.ID)
-					n.Op = maglev.OpNop
-					g.Stats.RedundantChecksEliminated++
-				case maglev.OpCheckedNumberUntag:
-					n.Op = maglev.OpInt32ToFloat64
-					n.Deopt = nil
-					g.Stats.RedundantChecksEliminated++
-				}
+				phi.Inputs[i] = id
 			}
 		}
 	}
-	return true
-}
 
-func tryUnboxPhiFloat64(g *Graph, blk *maglev.Block, phi *maglev.Node) bool {
-	hasFloatSource := false
-	for i, inID := range phi.Inputs {
-		if inID == phi.ID {
-			continue
-		}
-		in := g.AllNodes[inID]
-		switch {
-		case in.Rep == maglev.RepFloat64:
-			hasFloatSource = true
-		case in.Op == maglev.OpFloat64ToTagged:
-			hasFloatSource = true
-		case in.Op == maglev.OpConstTagged && in.ConstVal.Kind() == value.KindNumber && i < len(blk.Preds) && blk.Preds[i] >= 0:
-			hasFloatSource = true
-		case (in.Rep == maglev.RepInt32 || in.Op == maglev.OpInt32ToTagged || (in.Op == maglev.OpConstTagged && in.ConstVal.Kind() == value.KindSmi)) &&
-			i < len(blk.Preds) && blk.Preds[i] >= 0:
-		default:
-			return false
-		}
-	}
-	if !hasFloatSource {
-		return false
-	}
-
-	unboxedInputs := make([]int, len(phi.Inputs))
-	for i, inID := range phi.Inputs {
-		if inID == phi.ID {
-			unboxedInputs[i] = phi.ID
-			continue
-		}
-		in := g.AllNodes[inID]
-		switch {
-		case in.Rep == maglev.RepFloat64:
-			unboxedInputs[i] = inID
-		case in.Op == maglev.OpFloat64ToTagged:
-			unboxedInputs[i] = in.Inputs[0]
-		case in.Op == maglev.OpConstInt32:
-			c := newGraphNode(g, maglev.OpConstFloat64, maglev.RepFloat64)
-			c.F64 = float64(in.Imm)
-			insertBeforeTerminator(g.Blocks[blk.Preds[i]], c)
-			unboxedInputs[i] = c.ID
-		case in.Rep == maglev.RepInt32:
-			conv := newGraphNode(g, maglev.OpInt32ToFloat64, maglev.RepFloat64, inID)
-			insertBeforeTerminator(g.Blocks[blk.Preds[i]], conv)
-			unboxedInputs[i] = conv.ID
-		case in.Op == maglev.OpInt32ToTagged:
-			conv := newGraphNode(g, maglev.OpInt32ToFloat64, maglev.RepFloat64, in.Inputs[0])
-			insertBeforeTerminator(g.Blocks[blk.Preds[i]], conv)
-			unboxedInputs[i] = conv.ID
-		case in.Op == maglev.OpConstTagged && in.ConstVal.IsNumeric():
-			c := newGraphNode(g, maglev.OpConstFloat64, maglev.RepFloat64)
-			c.F64 = in.ConstVal.ToNumber()
-			insertBeforeTerminator(g.Blocks[blk.Preds[i]], c)
-			unboxedInputs[i] = c.ID
-		}
-	}
-
-	phi.Rep = maglev.RepFloat64
-	phi.Inputs = unboxedInputs
-	g.Stats.LoopPhisUnboxed++
-
-	for _, b2 := range g.Blocks {
-		for _, n := range b2.Nodes {
-			if n.Op == maglev.OpCheckedNumberUntag && len(n.Inputs) == 1 && n.Inputs[0] == phi.ID {
-				replaceUses(g, n.ID, phi.ID)
+	for _, blk := range g.Blocks {
+		for _, n := range blk.Nodes {
+			if len(n.Inputs) != 1 || !number(n.Inputs[0]) {
+				continue
+			}
+			same := false
+			switch ints := kind[n.Inputs[0]] == ints; n.Op {
+			case maglev.OpCheckedSmiUntag, maglev.OpTruncateToInt32:
+				same = ints
+			case maglev.OpCheckedNumberUntag:
+				if same = !ints; ints {
+					n.Op, n.Deopt = maglev.OpInt32ToFloat64, nil
+					g.Stats.RedundantChecksEliminated++
+				}
+			}
+			if same {
+				replaceUses(g, n.ID, n.Inputs[0])
 				n.Op = maglev.OpNop
 				g.Stats.RedundantChecksEliminated++
 			}
 		}
 	}
-	return true
 }
 
 // runConstantFoldAndAlgebraic folds constant arithmetic/bitwise ops and simplifies
