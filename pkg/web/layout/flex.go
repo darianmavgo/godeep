@@ -179,6 +179,12 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 	atoms := e.collect(nodes, cbW, -1, true)
 	w := 0.0
 	for i := range atoms {
+		if a := &atoms[i]; a.kind == atomFloat {
+			ml, _ := marginUsed(a.st.Margin[3], a.st.FontSize, cbW)
+			mr, _ := marginUsed(a.st.Margin[1], a.st.FontSize, cbW)
+			w = max(w, e.minContentWidth(a.node, cbW)+ml+mr)
+			continue
+		}
 		if i == 0 || canBreak(atoms, i) || atoms[i-1].kind == atomSpace || atoms[i-1].kind == atomChance {
 			if k := atoms[i].kind; k != atomSpace && k != atomBreak && k != atomChance {
 				w = max(w, clusterWidth(atoms, i))

@@ -378,7 +378,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			widthSet = true
 		} else if !widthSet && (st.Float == "left" || st.Float == "right") {
 			intr := e.intrinsicBorderBoxWidth(n, cbW) - pad[1] - pad[3] - bw[1] - bw[3]
-			if intr > 0 && intr < contentW {
+			if intr < contentW {
 				contentW = intr
 			}
 			widthSet = true
@@ -1951,6 +1951,9 @@ func (e *engine) containsBlock(n *dom.Node) bool {
 		return false
 	}
 	for _, c := range e.composedChildren(n) {
+		if c.Type == dom.TypeElement && floats(e.style(c)) {
+			continue // it goes beside the line it is on
+		}
 		if e.isBlock(c) || e.containsBlock(c) {
 			return true
 		}
@@ -2011,6 +2014,10 @@ func (e *engine) partition(n *dom.Node) []segment {
 			if closedDetails && (c.Type != dom.TypeElement || c.Tag != "summary") {
 				continue
 			}
+			if len(inl) > 0 && c.Type == dom.TypeElement && floats(e.style(c)) {
+				inl = append(inl, c) // it goes beside the line it is on
+				continue
+			}
 			if e.isBlock(c) {
 				flush()
 				segs = append(segs, segment{block: c})
@@ -2032,6 +2039,11 @@ func (e *engine) partition(n *dom.Node) []segment {
 	addChildren(n)
 	flush()
 	return segs
+}
+
+// floats reports whether something with this style goes to a side.
+func floats(st *css.Style) bool {
+	return st.Display != "none" && !outOfFlow(st) && (st.Float == "left" || st.Float == "right")
 }
 
 func (e *engine) isBlock(n *dom.Node) bool {
@@ -2167,6 +2179,18 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		*out = append(*out, atom{kind: atomChance, st: st, wrap: e.wraps(n)})
 		return
 	}
+	if floats(st) {
+		a := atom{kind: atomFloat, st: st, node: n}
+		if forMeasure {
+			ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
+			mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
+			a.w = e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
+		} else if a.box = e.layoutBlock(n, 0, 0, cbW, cbH); a.box != nil {
+			a.w = a.box.Margin[3] + a.box.W + a.box.Margin[1]
+		}
+		*out = append(*out, a)
+		return
+	}
 	framedPicture := false // it's laid out as a box
 	if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" || n.Tag == "svg" {
 		if st.Display == "block" {
@@ -2226,7 +2250,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		slotW := cbW
 		if st.Width.Unit == css.UnitAuto {
 			iw := e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
-			if iw > 0 && iw < slotW {
+			if iw < slotW {
 				slotW = iw
 			}
 		}
