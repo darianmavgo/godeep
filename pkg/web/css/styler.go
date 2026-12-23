@@ -502,7 +502,8 @@ func (a *Style) bakedEqual(b *Style) bool {
 
 // inheritEqual reports whether children inherit the same from a and b.
 func (a *Style) inheritEqual(b *Style) bool {
-	return a == b || a.Color == b.Color && a.SVG.equal(b.SVG) && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
+	return a == b || a.Color == b.Color && a.SVG.equal(b.SVG) &&
+		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
 		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak &&

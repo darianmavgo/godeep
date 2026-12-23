@@ -40,6 +40,20 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.BackgroundImage, "none")
 	case "mask-image":
 		return or(st.MaskImage, "none")
+	case "table-layout":
+		return or(st.TableLayout, "auto")
+	case "border-collapse":
+		if st.BorderCollapse {
+			return "collapse"
+		}
+		return "separate"
+	case "border-spacing":
+		return cssNumber(st.BorderSpacing[0]) + "px " + cssNumber(st.BorderSpacing[1]) + "px"
+	case "caption-side":
+		if st.CaptionBottom {
+			return "bottom"
+		}
+		return "top"
 	case "fill", "stroke":
 		v := st.SVG.Get(prop)
 		if v == "currentcolor" {

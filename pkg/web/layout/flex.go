@@ -189,7 +189,7 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 }
 
 // minContentWidth is the width of the border box of n when every line that
-// can end does. Of a table it is a lower bound.
+// can end does.
 func (e *engine) minContentWidth(n *dom.Node, cbW float64) float64 {
 	key := intrKey{node: n, cbW: int64(math.Round(cbW * 4)), min: true}
 	if v, ok := e.intrCache[key]; ok {
@@ -211,6 +211,14 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 			return 0 // it gives way
 		}
 		return e.intrinsicBorderBoxWidth(n, cbW)
+	}
+	if isTable(st) {
+		t := e.tableOf(n, cbW)
+		if t.collapse {
+			return t.least + t.border[1] + t.border[3]
+		}
+		pad := resolveSides(st.Padding, st.FontSize, cbW)
+		return t.least + pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
 	}
 	if ownWidth && st.Width.Unit != css.UnitAuto && st.Width.Unit != css.UnitPercent {
 		return e.intrinsicBorderBoxWidth(n, cbW)

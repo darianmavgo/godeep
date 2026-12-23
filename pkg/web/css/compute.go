@@ -137,6 +137,10 @@ type Style struct {
 
 	Content     string
 	HasContent  bool
+	TableLayout    string // fixed, or empty for auto
+	BorderCollapse bool
+	BorderSpacing  [2]float64 // between columns, between rows
+	CaptionBottom  bool
 	SVG         *SVGStyle // nil when nothing is set
 	Before      *Style
 	After       *Style
@@ -164,6 +168,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight &&
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
+		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
 		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.TextOverflow == b.TextOverflow && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
@@ -295,6 +300,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		Visibility:     parent.Visibility,
 		PointerEvents:  parent.PointerEvents,
 		SVG:            parent.SVG,
+		BorderCollapse: parent.BorderCollapse,
+		BorderSpacing:  parent.BorderSpacing,
+		CaptionBottom:  parent.CaptionBottom,
 		JustifyContent: "normal",
 		JustifyItems:   "stretch",
 		JustifySelf:    "auto",
@@ -390,6 +398,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 					ha += "px"
 				}
 				consider(&Decl{Prop: "height", Value: ha}, OriginAuthor, [3]int{0, 0, 0}, -1)
+			}
+			if cs, err := strconv.ParseFloat(strings.TrimSpace(n.Get("cellspacing")), 64); err == nil && cs >= 0 && n.Tag == "table" {
+				consider(&Decl{Prop: "border-spacing", Value: strconv.FormatFloat(cs, 'g', -1, 64) + "px"}, OriginAuthor, [3]int{0, 0, 0}, -2)
+			}
+			if w := tableBorder(n); w != "" {
+				for _, side := range [4]string{"top", "right", "bottom", "left"} {
+					consider(&Decl{Prop: "border-" + side + "-width", Value: w}, OriginAuthor, [3]int{0, 0, 0}, -2)
+					consider(&Decl{Prop: "border-" + side + "-color", Value: "gray"}, OriginAuthor, [3]int{0, 0, 0}, -2)
+				}
 			}
 			if n.Tag == "table" && (strings.EqualFold(strings.TrimSpace(n.Get("align")), "center") || (n.Parent != nil && n.Parent.Tag == "center")) {
 				consider(&Decl{Prop: "margin-left", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
@@ -846,6 +863,29 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		}
 	}
+	if has(propTableLayout) {
+		st.TableLayout = ""
+		if strings.EqualFold(strings.TrimSpace(strVal(propTableLayout)), "fixed") {
+			st.TableLayout = "fixed"
+		}
+	}
+	if has(propBorderCollapse) {
+		st.BorderCollapse = strings.EqualFold(strings.TrimSpace(strVal(propBorderCollapse)), "collapse")
+	}
+	if has(propCaptionSide) {
+		st.CaptionBottom = strings.EqualFold(strings.TrimSpace(strVal(propCaptionSide)), "bottom")
+	}
+	if has(propBorderSpacing) {
+		if f := strings.Fields(strVal(propBorderSpacing)); len(f) == 1 || len(f) == 2 {
+			a, aok := parseLen(f[0])
+			b, bok := parseLen(f[len(f)-1])
+			x, xok := Resolve(a, st.FontSize, 0)
+			y, yok := Resolve(b, st.FontSize, 0)
+			if aok && bok && xok && yok && x >= 0 && y >= 0 {
+				st.BorderSpacing = [2]float64{x, y}
+			}
+		}
+	}
 	for id := propFill; id <= propStrokeOpacity; id++ {
 		if has(id) {
 			st.setSVG(id, strVal(id))
@@ -1240,6 +1280,41 @@ func parseAspectRatio(s string) (float64, bool) {
 		return f, true
 	}
 	return 0, false
+}
+
+// tableBorder is the width of the border that a table's border attribute gives
+// n, the table or a cell in it, or "".
+func tableBorder(n *dom.Node) string {
+	if n.Tag == "tr" {
+		return ""
+	}
+	for cur := n; cur != nil; cur = cur.Parent {
+		if cur.Tag != "table" {
+			continue
+		}
+		if !cur.HasAttr("border") {
+			return ""
+		}
+		w, err := strconv.Atoi(strings.TrimSpace(cur.Get("border")))
+		if err != nil {
+			w = 1
+		}
+		if w <= 0 {
+			return ""
+		}
+		if n != cur {
+			w = 1
+		}
+		return strconv.Itoa(w) + "px"
+	}
+	return ""
+}
+
+// Anonymous is the style of a box that no element has, in one styled parent.
+func Anonymous(parent *Style, display string) *Style {
+	st := computeStyle(&dom.Node{Type: dom.TypeElement}, parent, nil, "anonymous", parent.UsedDarkScheme, RootFontSize, nil)
+	st.Display = display
+	return st
 }
 
 // ancestorTableCellPadding returns the CSS length value of the nearest

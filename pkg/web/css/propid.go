@@ -107,6 +107,10 @@ const (
 	propBGRepeat
 	propBGX
 	propBGY
+	propTableLayout
+	propBorderCollapse
+	propBorderSpacing
+	propCaptionSide
 	propFill
 	propStroke
 	propStrokeWidth
@@ -216,6 +220,10 @@ var propByName = map[string]propID{
 	"clear":                      propClear,
 	"box-shadow":                 propBoxShadow,
 	"vertical-align":             propVerticalAlign,
+	"table-layout": propTableLayout,
+	"border-collapse": propBorderCollapse,
+	"border-spacing": propBorderSpacing,
+	"caption-side": propCaptionSide,
 	"fill": propFill,
 	"stroke": propStroke,
 	"stroke-width": propStrokeWidth,
@@ -449,7 +457,7 @@ func preparseDecl(prop, val string) *declParsed {
 func normalizeDisplay(v string) string {
 	switch d := strings.ToLower(strings.TrimSpace(v)); d {
 	case "block", "inline", "inline-block", "none", "flex", "inline-flex", "grid", "inline-grid",
-		"table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group",
+		"table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group", "table-caption", "table-column", "table-column-group",
 		"list-item", "contents":
 		return d
 	case "flow-root", "-webkit-box":

@@ -185,17 +185,28 @@ func (e *engine) flow(b *Box, segs []segment, st *css.Style, x, y, w, cbH float6
 		if !top {
 			edge += last.and(m.margins).size()
 		}
+		cleared := false
 		if cst.Clear == "left" || cst.Clear == "right" || cst.Clear == "both" {
 			if to := e.nextFloatClearY(edge, cst.Clear); to > edge {
-				edge, top = to, false
+				edge, top, cleared = to, false, true
 			}
 		}
 		cx, cw := x, w
 		if len(e.floats) > 0 && (cst.Overflow == "hidden" || cst.FlowRoot || cst.Display == "table" || cst.Display == "flex" || cst.Display == "grid") {
-			if l, r := e.floatBoundsAt(edge, 1, x, x+w); r-l < 40 && (l > x || r < x+w) {
-				edge = e.nextFloatClearY(edge, "both")
-			} else {
-				cx, cw = l, r-l
+			need := e.widthBesideFloats(seg.block, cst, w)
+			for {
+				l, r := e.floatBoundsAt(edge, 1, x, x+w)
+				if cx, cw = l, r-l; cw >= min(need, w) {
+					break
+				}
+				next, ok := e.nextFloatStepY(edge, 1)
+				if !ok || next <= edge {
+					break
+				}
+				edge, top = next, false
+			}
+			if cst.Width.Unit == css.UnitPercent {
+				cw = w // what it is a part of
 			}
 		}
 		own, _ := marginUsed(cst.Margin[0], cst.FontSize, cw)
@@ -215,7 +226,11 @@ func (e *engine) flow(b *Box, segs []segment, st *css.Style, x, y, w, cbH float6
 		}
 		b.Children = append(b.Children, child)
 		if m.through && child.H == 0 {
-			last = last.and(m.margins)
+			if cleared { // it stands below the floats, and so does what comes next
+				cy, last = edge, margins{}
+			} else {
+				last = last.and(m.margins)
+			}
 			continue
 		}
 		cy, top = edge+child.H, false
@@ -229,6 +244,23 @@ func (e *engine) flow(b *Box, segs []segment, st *css.Style, x, y, w, cbH float6
 		return cy - y
 	}
 	return cy + last.size() - y
+}
+
+// widthBesideFloats is the room a block that floats can't reach into needs
+// beside them. With less it goes below.
+func (e *engine) widthBesideFloats(n *dom.Node, st *css.Style, w float64) float64 {
+	need := 40.0
+	if isTable(st) {
+		need = e.minContentWidth(n, w)
+	}
+	if v, ok := css.Resolve(st.Width, st.FontSize, w); ok && st.Width.Unit != css.UnitAuto {
+		if st.BoxSizing != "border-box" {
+			pad := resolveSides(st.Padding, st.FontSize, w)
+			v += pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
+		}
+		need = max(v, need)
+	}
+	return need
 }
 
 // addFloat puts child, laid out at the top left of the room there is, where

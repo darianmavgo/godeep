@@ -8,7 +8,10 @@ address, blockquote, pre, figure, figcaption, hr, form, aside, dialog,
 details, summary, fieldset, legend, c-wiz { display: block; }
 center { display: block; text-align: center; }
 li { display: list-item; }
-table { display: table; box-sizing: border-box; text-align: left; }
+table { display: table; box-sizing: border-box; text-align: left; border-spacing: 2px; border-collapse: separate; }
+caption { display: table-caption; text-align: center; }
+col { display: table-column; }
+colgroup { display: table-column-group; }
 thead { display: table-header-group; vertical-align: middle; }
 tbody { display: table-row-group; vertical-align: middle; }
 tfoot { display: table-footer-group; vertical-align: middle; }

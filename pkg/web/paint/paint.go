@@ -178,6 +178,17 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 	}
 	// Fixed and sticky boxes move with the window.
 	p.offY = b.Shift(p.offY, parentBottom, layout.View{Top: p.viewTop, H: p.maxY - p.minY})
+	if b.Caption != [2]float64{} { // the background and the border are those of the table without its captions
+		grid := *b
+		grid.Y += b.Caption[0]
+		grid.H -= b.Caption[0] + b.Caption[1]
+		grid.Caption, grid.Children, grid.Lines, grid.Rules, grid.Focused = [2]float64{}, nil, nil, nil, false
+		off := p
+		off.box(&grid, parentBottom)
+		rest := *b
+		rest.Caption, rest.Anon = [2]float64{}, true
+		b = &rest
+	}
 	ownRad := boxRadius(b)
 	isRoot := b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body")
 	by := b.Y + p.offY
@@ -336,6 +347,11 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 			childPainter.box(c, nextParentBottom)
 		}
 	}
+	if inView && visible {
+		for _, r := range b.Rules {
+			p.rule(b, r)
+		}
+	}
 	if unclip != nil {
 		unclip()
 	}
@@ -363,6 +379,20 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 			p.rect(b.CaretX, b.CaretY+1, 1.5, math.Max(4, b.CaretH-2), caretCol)
 		}
 	}
+}
+
+// rule paints a border that the cells of a table share, on whole pixels.
+func (p painter) rule(b *layout.Box, r layout.Rule) {
+	x0, y0 := math.Ceil((b.X+r.X)*p.s-0.5), math.Ceil((b.Y+p.offY+r.Y)*p.s-0.5)
+	thick := max(1, math.Floor(r.Thick*p.s))
+	w, h := thick, thick
+	if r.W > r.Thick {
+		w = math.Ceil((b.X+r.X+r.W)*p.s-0.5) - x0
+	}
+	if r.H > r.Thick {
+		h = math.Ceil((b.Y+p.offY+r.Y+r.H)*p.s-0.5) - y0
+	}
+	skia.FillRect(p.dst, x0, y0, w, h, p.applyOpacity(r.Color))
 }
 
 func hasBorder(b *layout.Box) bool {
@@ -403,7 +433,7 @@ func orderedChildren(children []*layout.Box) []*layout.Box {
 }
 
 func (p painter) border(b *layout.Box, rad skia.Radii) {
-	if b.Style == nil || !hasBorder(b) {
+	if b.Style == nil || b.Merged || len(b.Rules) > 0 || !hasBorder(b) {
 		return
 	}
 	bt, br, bb, bl := b.BorderW[0], b.BorderW[1], b.BorderW[2], b.BorderW[3]
