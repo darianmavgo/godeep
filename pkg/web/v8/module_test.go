@@ -84,6 +84,85 @@ func TestModules(t *testing.T) {
 	}
 }
 
+func TestDeferredForIn(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	iso.ModuleHost = sources{
+		"deferred1": "Object.defineProperty(globalThis.targetProto, 'addedDuringEval', { value: 1, enumerable: true, configurable: true, writable: true }); export const m1 = 1;",
+		"deferred2": "delete globalThis.receiver2.b; export const m2 = 1;",
+		"deferred3": "delete globalThis.receiver3.b; export const m3 = 1;",
+	}
+	ctx := context.Background()
+	_, _ = iso.Eval(ctx, "var out = null")
+	p, err := iso.EvalModule(ctx, `
+		import defer * as ns1 from 'deferred1';
+		import defer * as ns2 from 'deferred2';
+		import defer * as ns3 from 'deferred3';
+		function forInKeys(object) {
+		  const keys = [];
+		  for (const key in object) keys.push(key);
+		  return keys;
+		}
+		globalThis.targetProto = Object.create(ns1);
+		const proto1 = Object.create(globalThis.targetProto);
+		const receiver1 = { own: 1 };
+		Object.setPrototypeOf(receiver1, proto1);
+		forInKeys(receiver1);
+		const a = forInKeys(receiver1);
+		globalThis.receiver2 = { a: 1, b: 2 };
+		Object.setPrototypeOf(globalThis.receiver2, ns2);
+		const b = forInKeys(globalThis.receiver2);
+		globalThis.receiver3 = { 0: 1, m3: 2, b: 3 };
+		Object.setPrototypeOf(globalThis.receiver3, Object.create(ns3));
+		const c = forInKeys(globalThis.receiver3);
+		out = [a, b, c];
+	`, "main")
+	if err == nil {
+		err = iso.DrainMicrotasks(ctx)
+	}
+	if err == nil {
+		if s, v := PromiseResult(p); s != value.PromiseFulfilled {
+			err = errors.New("not fulfilled: " + v.ToString())
+		}
+	}
+	v, _ := iso.GetGlobal("out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := v.ToString(), "own,addedDuringEval,m1,a,m2,0,m3"; got != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+}
+
+func TestDeferredStackOverflow(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	iso.ModuleHost = sources{"deferred": ""}
+	ctx := context.Background()
+	_, _ = iso.Eval(ctx, "var out = null")
+	p, err := iso.EvalModule(ctx, `
+		import defer * as ns from 'deferred';
+		function recurse() {
+		  try { recurse(); } catch (e) {}
+		  Object.defineProperty(ns, 'x', { value: 1 });
+		}
+		try { recurse(); out = 'no throw'; } catch (e) { out = e.name; }
+	`, "main")
+	if err == nil {
+		err = iso.DrainMicrotasks(ctx)
+	}
+	if err == nil {
+		if s, v := PromiseResult(p); s != value.PromiseFulfilled {
+			err = errors.New("not fulfilled: " + v.ToString())
+		}
+	}
+	v, _ := iso.GetGlobal("out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.ToString(); got != "RangeError" {
+		t.Fatalf("got %s", got)
+	}
+}
+
 func (s sources) CheckAttribute(key, _ string) error {
 	if key != "type" {
 		return errors.New("bad attribute " + key)

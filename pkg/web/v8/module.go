@@ -454,6 +454,7 @@ func (m *module) namespace(deferred bool) *value.Object {
 	tag := "Module"
 	if deferred {
 		tag = "Deferred Module"
+		n.Deferred = true
 		n.Ready = func() error { return m.runDeferred(n) }
 	}
 	o.Data, o.Exotic, o.NoExt = n, true, false
@@ -484,6 +485,11 @@ func (m *module) evaluate(ctx Ctx) V {
 	m.resolve, m.reject = iso.resolvers(m.promise)
 	e := &evaluation{}
 	if err := e.inner(ctx, m); err != nil {
+		// A stack overflow at the entry check happens before the module is
+		// pushed, so the error still has to be recorded on the module.
+		if m.err == nil {
+			m.err, m.status, m.cycleRoot = err, modEvaluated, m
+		}
 		for _, x := range e.stack {
 			x.status, x.err, x.cycleRoot = modEvaluated, err, x
 		}

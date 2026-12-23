@@ -471,7 +471,12 @@ func nsVar(n *value.Namespace, key string) (p *V, handled bool, err error) {
 	if value.IsSymbolKey(key) {
 		return nil, false, nil
 	}
-	if n.Ready != nil && key != "then" {
+	// A deferred namespace is not a thenable: "then" is an ordinary absent
+	// property and does not run the module.
+	if n.Deferred && key == "then" {
+		return nil, false, nil
+	}
+	if n.Ready != nil {
 		if err := n.Ready(); err != nil {
 			return nil, true, err
 		}
@@ -1165,7 +1170,15 @@ func OwnKeys(ctx Ctx, h Host, v V) ([]string, error) {
 						return nil, err
 					}
 				}
-				pre = append(pre, n.Names...)
+				if n.Deferred {
+					for _, name := range n.Names {
+						if name != "then" {
+							pre = append(pre, name)
+						}
+					}
+				} else {
+					pre = append(pre, n.Names...)
+				}
 			}
 		}
 		for i := 0; i < n; i++ {
