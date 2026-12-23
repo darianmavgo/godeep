@@ -297,6 +297,16 @@ func (p *webPart) covers(r rune) bool {
 
 // find is what draws r, and the font that would if it were loaded.
 func (wf *webFace) find(r rune) (g webGlyph, missing *webFont) {
+	if r >= firstLigature {
+		if l, ok := wf.fs.ligature(r); ok {
+			for i := range wf.parts {
+				if p := &wf.parts[i]; p.web == l.web && p.face != nil {
+					adv := p.face.HorizontalAdvance(l.gid) * p.scale
+					return webGlyph{part: i, gid: l.gid, adv: fixed.Int26_6(math.Round(float64(adv) * 64))}, nil
+				}
+			}
+		}
+	}
 	for i := range wf.parts {
 		p := &wf.parts[i]
 		if !p.covers(r) {

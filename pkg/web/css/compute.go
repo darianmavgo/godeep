@@ -1637,7 +1637,7 @@ func firstFamily(s string) string {
 	var families []string
 	for _, part := range strings.Split(s, ",") {
 		f := strings.TrimSpace(part)
-		f = strings.Trim(f, `"' `)
+		f = unescape(strings.Trim(f, `"' `))
 		if f == "" {
 			continue
 		}

@@ -97,6 +97,10 @@ type Fonts struct {
 	web    []*webFont
 	wanted bool              // one of web is
 	lists  map[string]string // font-family lists that were resolved
+
+	ligaMu     sync.Mutex
+	ligas      []ligature
+	ligaByName map[ligaName]rune // 0: the font has none for the text
 }
 
 type fontKey struct {

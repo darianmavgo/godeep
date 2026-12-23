@@ -51,3 +51,10 @@ func TestContentStrings(t *testing.T) {
 		}
 	}
 }
+
+func TestFontFamilyEscapes(t *testing.T) {
+	// How Font Awesome 5 is minified.
+	if got := firstFamily(`Font Awesome\ 5 Pro, "Font Awesome 5 Pro"`); got != "font awesome 5 pro, font awesome 5 pro" {
+		t.Errorf("got %q", got)
+	}
+}

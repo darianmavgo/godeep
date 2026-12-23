@@ -2139,6 +2139,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 
 	segs := e.partition(n)
 	maxW := 0.0
+	line := 0.0 // floats stand side by side, with text beside them
 	for _, seg := range segs {
 		if seg.block != nil {
 			cst := e.style(seg.block)
@@ -2148,15 +2149,20 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 			ml, _ := marginUsed(cst.Margin[3], cst.FontSize, cbW)
 			mr, _ := marginUsed(cst.Margin[1], cst.FontSize, cbW)
 			w := e.intrinsicBorderBoxWidth(seg.block, cbW) + ml + mr
-			if w > maxW {
-				maxW = w
+			if cst.Clear == "left" || cst.Clear == "right" || cst.Clear == "both" {
+				line = 0
 			}
+			if cst.Float == "left" || cst.Float == "right" {
+				line += max(w, 0)
+				maxW = max(maxW, line)
+				continue
+			}
+			maxW = max(maxW, w)
+			line = 0
 			continue
 		}
-		w := e.intrinsicInlineWidth(seg.inlines, cbW)
-		if w > maxW {
-			maxW = w
-		}
+		line += e.intrinsicInlineWidth(seg.inlines, cbW)
+		maxW = max(maxW, line)
 	}
 	return clamp(maxW + chrome)
 }
@@ -3961,12 +3967,14 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 	if text == "" || st.FontSize <= 0 {
 		return
 	}
-	if lowFam := strings.ToLower(st.FontFamily); strings.Contains(lowFam, "material icon") || strings.Contains(lowFam, "material symbol") {
+	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+	if icon, ok := face.Ligature(strings.TrimSpace(text)); ok {
+		text = icon
+	} else if lowFam := strings.ToLower(st.FontFamily); strings.Contains(lowFam, "material icon") || strings.Contains(lowFam, "material symbol") {
 		if glyph, ok := materialIconGlyph(strings.TrimSpace(text)); ok {
 			text = glyph
 		}
 	}
-	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
 	if st.WhiteSpace == "pre" {
 		start := 0
 		for i := 0; i <= len(text); i++ {
