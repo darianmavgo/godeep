@@ -36,16 +36,19 @@ the Parallels data disk is 128 MiB, too small for the tree).
 
 `build image` runs the kernel's own go command on `GODEEPDATA:/go/godeep`
 with the arguments a host uses (`internal/kernelbuild`, shared with
-`cmd/godev`) and writes `GODEEPDATA:/go/out/godeep-applem1.{elf,img}`. The
-build cache is `GODEEPDATA:/go/cache`. `build install` then puts the image in
-the other boot slot (`slot install`; no reboot), and `build push` sends it to
-the peer. `make toolchain-sync` writes the commit it copied to
+`cmd/godev`) and writes `GODEEPDATA:/go/out/godeep-applem1.img`. The build cache is
+`GODEEPDATA:/go/cache`. `build install` then has the next restart start it, once
+(`godeep/try/Image.gz` and `godeep/try_once`, which GoBoot removes before it
+starts that kernel): the restart after that is the installed version again.
+`build push` sends it to the peer. `make toolchain-sync` writes the commit it copied to
 `go/godeep/COMMIT`, which is the commit such a kernel shows.
 
 With `TOOLCHAIN_DIR=PATH/src.zip` it writes both trees as one uncompressed
 archive instead (about 200 MB, 11,800 files). Copied to
 `GODEEPDATA:/go/src.zip`, `build` reads it in place (`fs/zipfs`), so the FAT
 holds one file. The archive wins over the directories when both are there.
+`make toolchain-push ADDR=HOST:5640` writes the archive and sends it there: how
+to refresh the source from a dev station.
 
 The tools run one at a time, whatever `-p` is: their packages hold one run's
 state (`cmd/go/inproc`). While it builds, `build` prints the kernel's memory

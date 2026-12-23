@@ -122,6 +122,9 @@ func testFiles(ctx context.Context, env Env) error {
 			name, called = to, to
 		default: // as SQLite does: pages, at the end too
 			b := some(1 + r.IntN(9000))
+			if r.IntN(30) == 0 { // over many clusters: these go to the disk in one piece
+				b = some(150_000 + r.IntN(1_000_000))
+			}
 			off := r.IntN(min(len(has)+1, biggest))
 			_, err = w.WriteAt(called, b, int64(off))
 			now := bytes.Clone(has)
@@ -164,6 +167,10 @@ func testFiles(ctx context.Context, env Env) error {
 			return fmt.Errorf("at the end: %w", err)
 		}
 	}
+	big, err := bigFile(w, names[0], some)
+	if err != nil {
+		return err
+	}
 	if err := clean(); err != nil {
 		return err
 	}
@@ -180,5 +187,25 @@ func testFiles(ctx context.Context, env Env) error {
 		}
 		speed = fmt.Sprintf("a page at the end of godeep.db (%d MB) in %v", fi.Size()>>20, time.Since(t0)/reads)
 	}
-	return passed{fmt.Sprintf("%s: %d random changes in %v %v, all read back right; %s", vol.Type(), steps, took.Round(time.Millisecond), counts, speed)}
+	return passed{fmt.Sprintf("%s: %d random changes in %v %v, all read back right; %s; %s", vol.Type(), steps, took.Round(time.Millisecond), counts, big, speed)}
+}
+
+// bigFile writes a file of 64 MB as a build writes its results, reads it back
+// and says how fast both went.
+func bigFile(w vfs.Writable, name string, some func(int) []byte) (string, error) {
+	const size = 64 << 20
+	b := bytes.Repeat(some(1<<20+7), size>>20)[:size]
+	t0 := time.Now()
+	if err := w.WriteFile(name, b); err != nil {
+		return "", err
+	}
+	wrote := time.Since(t0)
+	got := make([]byte, size)
+	t0 = time.Now()
+	if n, err := w.ReadAt(name, got, 0); err != nil && err != io.EOF || !bytes.Equal(got[:n], b) {
+		return "", fmt.Errorf("%s: a file of %d bytes read back wrong (%d, %v)", name, size, n, err)
+	}
+	read := time.Since(t0)
+	rate := func(d time.Duration) float64 { return size / 1e6 / d.Seconds() }
+	return fmt.Sprintf("64 MB written at %.0f MB/s, read at %.0f MB/s", rate(wrote), rate(read)), nil
 }
