@@ -963,7 +963,8 @@ func (iso *Isolate) installArray() {
 			return 0, err
 		}
 		iso.depth++
-		defer func() { iso.depth-- }()
+		iso.slots += iso.minFrame()
+		defer func() { iso.depth--; iso.slots -= iso.minFrame() }()
 		for i := 0; i < n; i++ {
 			if err := ctx.Err(); err != nil {
 				return 0, err

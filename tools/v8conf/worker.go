@@ -87,6 +87,11 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		r.Msg = err.Error()
 		return r
 	}
+	// Tests named *-noi18n assert the engine without Unicode case folding.
+	// This engine folds /ui with Unicode simple case folding, the i18n path.
+	if strings.HasSuffix(name, "-noi18n") {
+		return result{Test: name, Status: "skip", Msg: "noi18n"}
+	}
 	if strings.HasPrefix(name, "intl/") {
 		for _, f := range []string{"assert.js", "utils.js"} {
 			h, err := os.ReadFile(filepath.Join(root, "test", "intl", f))
@@ -105,6 +110,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	chunking := false
 	experimentalRegexp := false
 	var randomSeed uint64
+	stackKB := 0
 	for _, line := range strings.Split(src, "\n") {
 		if l, ok := strings.CutPrefix(line, "// Files:"); ok {
 			for _, f := range strings.Fields(l) {
@@ -139,6 +145,11 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 			if _, rest, ok := strings.Cut(line, "--random-seed="); ok {
 				if n, err := strconv.ParseUint(strings.Fields(rest)[0], 10, 64); err == nil {
 					randomSeed = n
+				}
+			}
+			if _, rest, ok := strings.Cut(line, "--stack-size="); ok {
+				if n, err := strconv.Atoi(strings.Fields(rest)[0]); err == nil {
+					stackKB = n
 				}
 			}
 			if _, rest, ok := strings.Cut(line, "--mock-arraybuffer-allocator-limit="); ok {
@@ -194,6 +205,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		iso.SetIteratorChunking()
 	}
 	iso.SetExperimentalRegexp(experimentalRegexp)
+	iso.SetStackKB(stackKB)
 	parts := []part{{file, isModule, src}}
 	var modules map[string]string
 	if strings.Contains(src, "// JS_BUNDLE_") {

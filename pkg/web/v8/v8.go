@@ -90,6 +90,10 @@ type Isolate struct {
 	top                    *ignition.CallInfo
 	freeInfo               *ignition.CallInfo
 	depth                  int
+	slots                  int // registers and arguments of the frames now running
+	maxDepth               int
+	stackSlots             int
+	parseDepth             int
 	internal               bool // the script that is being compiled is the host's
 	regs                   []V
 	regTop                 int
@@ -121,10 +125,11 @@ type Isolate struct {
 }
 
 const (
-	maxDepth  = 7000
-	regBlock  = 1 << 14
-	maxFrames = 200
-	maxArgs   = 125000 // about as many as fit on V8's stack
+	maxDepth   = 7000
+	regBlock   = 1 << 14
+	maxFrames  = 200
+	maxArgs    = 125000 // about as many as fit on V8's stack
+	stackLimit = 125000 // registers and arguments of every frame together
 )
 
 // NewIsolate creates a fresh V8 Isolate with standard ECMAScript builtins registered.
@@ -139,6 +144,7 @@ func NewIsolate(cfg TierConfig) *Isolate {
 		errProtos: map[string]*value.Object{}, taProtos: map[string]*value.Object{},
 		protos: map[string]*value.Object{}, intr: map[string]V{}, symFor: map[string]*value.Symbol{},
 		regs: make([]V, regBlock), privateOnNonExtensible: true,
+		maxDepth: maxDepth, stackSlots: stackLimit, parseDepth: 3000,
 	}
 	iso.installBuiltins()
 	return iso
@@ -169,6 +175,33 @@ func (iso *Isolate) SetIteratorChunking() {
 		iso.installChunking()
 		iso.installChunking = nil
 	}
+}
+
+// SetStackKB sets the stack V8's --stack-size names, in kilobytes. The
+// default limits are those of a 984 KB stack.
+func (iso *Isolate) SetStackKB(kb int) {
+	if kb <= 0 {
+		return
+	}
+	const def = 984
+	iso.maxDepth = max(64, maxDepth*kb/def)
+	iso.stackSlots = max(2048, stackLimit*kb/def)
+	iso.parseDepth = max(64, 3000*kb/def)
+}
+
+func (iso *Isolate) parseOptions() ast.Options {
+	return ast.Options{ExperimentalRegexp: iso.experimentalRegexp, NestLimit: iso.parseDepth}
+}
+
+func (iso *Isolate) minFrame() int {
+	d, lim := iso.maxDepth, iso.stackSlots
+	if d < 1 {
+		d = maxDepth
+	}
+	if lim < 1 {
+		lim = stackLimit
+	}
+	return (lim + d - 1) / d
 }
 
 // SetExperimentalRegexp enables V8's experimental regexp engine l flag.
@@ -244,47 +277,81 @@ func (iso *Isolate) tooDeep() error {
 	return ignition.Throw(iso, "RangeError", "Maximum call stack size exceeded")
 }
 
-// CheckDepth fails when calls nest too deep.
-func (iso *Isolate) CheckDepth() error {
-	if iso.depth > maxDepth {
+// frameCost is the stack a call of fn with args needs: its registers and
+// arguments, and at least iso.minFrame() so that maxDepth small frames fill the stack.
+func (iso *Isolate) frameCost(fn *value.Function, args []V) int {
+	cost := 1 + len(args)
+	if fn != nil {
+		if ba, ok := fn.Bytecode.(*ignition.BytecodeArray); ok {
+			cost += ba.NumRegs
+		}
+	}
+	if min := iso.minFrame(); cost < min {
+		return min
+	}
+	return cost
+}
+
+func (iso *Isolate) room(cost int) error {
+	depth, limit := iso.maxDepth, iso.stackSlots
+	if depth < 1 {
+		depth = maxDepth
+	}
+	if limit < 1 {
+		limit = stackLimit
+	}
+	if iso.depth > depth || iso.slots+cost > limit {
 		return iso.tooDeep()
 	}
 	return nil
 }
 
+// CheckDepth fails when calls nest too deep.
+func (iso *Isolate) CheckDepth() error {
+	return iso.room(iso.minFrame())
+}
+
 // Enter puts a function on the call stack.
 func (iso *Isolate) Enter(c *ignition.CallInfo) error {
-	if iso.depth > maxDepth {
-		return iso.tooDeep()
+	cost := iso.frameCost(c.Fn, c.Args)
+	if err := iso.room(cost); err != nil {
+		return err
 	}
-	c.Up, c.Depth = iso.top, iso.depth
+	c.Up, c.Depth, c.Slots = iso.top, iso.depth, iso.slots
 	iso.top = c
 	iso.depth++
+	iso.slots += cost
 	return nil
 }
 
 // Descend counts an operation that may nest without calling a function.
 func (iso *Isolate) Descend() error {
-	if iso.depth > maxDepth {
-		return iso.tooDeep()
+	cost := iso.minFrame()
+	if err := iso.room(cost); err != nil {
+		return err
 	}
 	iso.depth++
+	iso.slots += cost
 	return nil
 }
 
 // Ascend ends what Descend began.
-func (iso *Isolate) Ascend() { iso.depth-- }
+func (iso *Isolate) Ascend() {
+	iso.depth--
+	iso.slots -= iso.minFrame()
+}
 
 // Leave takes it off again.
 func (iso *Isolate) Leave(c *ignition.CallInfo) {
-	iso.top, iso.depth = c.Up, c.Depth
+	iso.top, iso.depth, iso.slots = c.Up, c.Depth, c.Slots
 	c.Up = nil
 }
 
 // EnterCall puts a call of fn on the call stack.
 func (iso *Isolate) EnterCall(fn *value.Function, this V, args []V) (*ignition.CallInfo, error) {
-	if iso.depth > maxDepth {
-		return nil, iso.tooDeep()
+	cost := iso.frameCost(fn, args)
+	if err := iso.room(cost); err != nil {
+		return nil, err
 	}
 	c := iso.freeInfo
 	if c == nil {
@@ -292,9 +359,10 @@ func (iso *Isolate) EnterCall(fn *value.Function, this V, args []V) (*ignition.C
 	} else {
 		iso.freeInfo = c.Up
 	}
-	c.Fn, c.This, c.Args, c.Up, c.Depth = fn, this, args, iso.top, iso.depth
+	c.Fn, c.This, c.Args, c.Up, c.Depth, c.Slots = fn, this, args, iso.top, iso.depth, iso.slots
 	iso.top = c
 	iso.depth++
+	iso.slots += cost
 	if iso.calls++; iso.calls&0xff == 0 {
 		iso.settleShared(iso.ctx)
 		if err := iso.ctx.Err(); err != nil {
@@ -307,7 +375,7 @@ func (iso *Isolate) EnterCall(fn *value.Function, this V, args []V) (*ignition.C
 
 // LeaveCall takes it off again.
 func (iso *Isolate) LeaveCall(c *ignition.CallInfo) {
-	iso.top, iso.depth = c.Up, c.Depth
+	iso.top, iso.depth, iso.slots = c.Up, c.Depth, c.Slots
 	iso.freeCallInfo(c)
 }
 
@@ -366,7 +434,7 @@ func (iso *Isolate) EvalInternal(ctx context.Context, src, name string) (V, erro
 // EvalNamed is Eval for a script with a name, which stack traces show.
 func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (v V, err error) {
 	defer iso.contain(iso.depth, &err)
-	prog, err := ast.ParseWith(src, ast.Options{ExperimentalRegexp: iso.experimentalRegexp})
+	prog, err := ast.ParseWith(src, iso.parseOptions())
 	if err != nil {
 		if se, ok := err.(*ast.SyntaxError); ok {
 			se.File = name
@@ -394,6 +462,7 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 		return V{}, err
 	}
 	opts.ExperimentalRegexp = iso.experimentalRegexp
+	opts.NestLimit = iso.parseDepth
 	prog, err := ast.ParseWith(src.Str(), opts)
 	if err != nil {
 		return V{}, iso.syntaxError(err, "")
@@ -466,7 +535,8 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 				return V{}, ignition.Throw(iso, "TypeError", "Cannot perform 'apply' on a proxy that has been revoked")
 			}
 			iso.depth++
-			defer func() { iso.depth-- }()
+			iso.slots += iso.minFrame()
+			defer func() { iso.depth--; iso.slots -= iso.minFrame() }()
 			trap, err := ignition.GetMethod(ctx, iso, px.Handler, "apply")
 			if err != nil {
 				return V{}, err
@@ -502,7 +572,8 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 			return V{}, err
 		}
 		iso.depth++
-		defer func() { iso.depth-- }()
+		iso.slots += iso.minFrame()
+		defer func() { iso.depth--; iso.slots -= iso.minFrame() }()
 		if len(b.Args) > 0 {
 			args = append(append(make([]V, 0, len(b.Args)+len(args)), b.Args...), args...)
 		}
@@ -572,7 +643,8 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 			return V{}, ignition.Throw(iso, "TypeError", "Cannot perform 'construct' on a proxy that has been revoked")
 		}
 		iso.depth++
-		defer func() { iso.depth-- }()
+		iso.slots += iso.minFrame()
+		defer func() { iso.depth--; iso.slots -= iso.minFrame() }()
 		trap, err := ignition.GetMethod(ctx, iso, px.Handler, "construct")
 		if err != nil {
 			return V{}, err

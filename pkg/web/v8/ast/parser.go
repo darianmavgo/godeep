@@ -15,6 +15,7 @@ type Options struct {
 	NoArgs             bool // in a class field initializer: arguments is an error
 	PrivateEnv         bool // private names may come from outside
 	ExperimentalRegexp bool // V8's experimental regexp l flag
+	NestLimit          int  // parser nesting; 0 means 3000
 }
 
 // CheckRegExp, when set, reports an error in a regular expression literal.
@@ -39,7 +40,11 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 			prog, err = nil, se
 		}
 	}()
-	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval, experimentalRegexp: opt.ExperimentalRegexp}
+	nest := opt.NestLimit
+	if nest <= 0 {
+		nest = 3000
+	}
+	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval, experimentalRegexp: opt.ExperimentalRegexp, nestLimit: nest}
 	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
 	if module != nil {
 		p.lex.html = false
@@ -72,7 +77,7 @@ func ParseFunctionWith(params, body string, async, generator bool, opt Options) 
 		// An unnamed function expression: the constructor's "anonymous" name
 		// is not a binding inside the body (Function("return typeof anonymous")).
 		src := "(" + head + " (" + params + "\n) {\n" + body + "\n})"
-		prog, err := ParseWith(src, Options{ExperimentalRegexp: opt.ExperimentalRegexp})
+		prog, err := ParseWith(src, Options{ExperimentalRegexp: opt.ExperimentalRegexp, NestLimit: opt.NestLimit})
 		if err != nil {
 			return nil, err
 		}
@@ -125,6 +130,7 @@ type parser struct {
 	dup                int // the value of cover that stands for a second __proto__
 	arrowAt            int // where the innermost assignment expression starts
 	depth              int
+	nestLimit          int
 	noIn               bool
 	module             *Module // nil in a script
 	eval               bool    // eval code
@@ -215,7 +221,11 @@ func (p *parser) semi() {
 }
 
 func (p *parser) enter() {
-	if p.depth++; p.depth > 3000 {
+	limit := p.nestLimit
+	if limit <= 0 {
+		limit = 3000
+	}
+	if p.depth++; p.depth > limit {
 		panic(&SyntaxError{Kind: "RangeError", Msg: "Maximum call stack size exceeded", Line: 1})
 	}
 }
@@ -2002,6 +2012,8 @@ func (p *parser) index() Expr {
 // tail parses member accesses, and calls if allowed, after e.
 func (p *parser) tail(e Expr, pos int, calls bool) Expr {
 	chain := false
+	start := p.depth
+	defer func() { p.depth = start }()
 	for {
 		switch p.cur.Kind {
 		case TokDot:
@@ -2042,6 +2054,7 @@ func (p *parser) tail(e Expr, pos int, calls bool) Expr {
 			if !calls {
 				return e
 			}
+			p.enter()
 			c := &CallExpr{Callee: e, Pos: pos, End: p.prevEnd}
 			c.Args = p.callArgs()
 			if id, ok := e.(*Ident); ok && id.Name == "eval" && !id.Paren {

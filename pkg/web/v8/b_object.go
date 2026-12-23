@@ -738,7 +738,7 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 		if err := iso.codegenAllowed(); err != nil {
 			return V{}, err
 		}
-		prog, err := ast.ParseFunctionWith(strings.Join(parts, ","), body, async, gen, ast.Options{ExperimentalRegexp: iso.experimentalRegexp})
+		prog, err := ast.ParseFunctionWith(strings.Join(parts, ","), body, async, gen, iso.parseOptions())
 		if err != nil {
 			return V{}, iso.syntaxError(err, "")
 		}
