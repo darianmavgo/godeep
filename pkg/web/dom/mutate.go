@@ -97,15 +97,32 @@ func (n *Node) HasAttr(key string) bool {
 		return true
 	}
 	if hasUpperASCII(key) {
-		_, ok := n.Attr[strings.ToLower(key)]
-		return ok
+		if _, ok := n.Attr[strings.ToLower(key)]; ok {
+			return true
+		}
+	}
+	if n.NS == "svg" {
+		for k := range n.Attr {
+			if strings.EqualFold(k, key) {
+				return true
+			}
+		}
 	}
 	return false
 }
 
+// attrName is the name an attribute is kept under: only those of HTML elements
+// have no capitals.
+func (n *Node) attrName(key string) string {
+	if n.NS == "" {
+		return strings.ToLower(key)
+	}
+	return key
+}
+
 // SetAttr sets an attribute, keeping first-set order for AttrNames.
 func (n *Node) SetAttr(key, val string) {
-	key = strings.ToLower(key)
+	key = n.attrName(key)
 	if n.Attr == nil {
 		n.Attr = map[string]string{}
 	}
@@ -121,7 +138,7 @@ func (n *Node) SetAttr(key, val string) {
 
 // RemoveAttr deletes an attribute.
 func (n *Node) RemoveAttr(key string) {
-	key = strings.ToLower(key)
+	key = n.attrName(key)
 	if _, ok := n.Attr[key]; ok {
 		delete(n.Attr, key)
 		n.MarkStyle(StyleAttr)

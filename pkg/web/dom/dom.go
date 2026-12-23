@@ -155,7 +155,11 @@ func convertChildren(doc, to *Node, n *html.Node) {
 func convert(doc, parent *Node, n *html.Node) *Node {
 	switch n.Type {
 	case html.ElementNode:
-		el := NewElement(doc, strings.ToLower(n.Data))
+		name := n.Data
+		if n.Namespace == "" {
+			name = strings.ToLower(name)
+		}
+		el := NewElement(doc, name)
 		el.NS = n.Namespace
 		el.Parent = parent
 		for _, a := range n.Attr {
@@ -182,7 +186,8 @@ func convert(doc, parent *Node, n *html.Node) *Node {
 	}
 }
 
-// Get returns an attribute. Missing attributes are empty.
+// Get returns an attribute. Missing attributes are empty. In SVG, whose names
+// have capitals (viewBox), any case will do.
 func (n *Node) Get(key string) string {
 	if n == nil || n.Attr == nil {
 		return ""
@@ -191,7 +196,16 @@ func (n *Node) Get(key string) string {
 		return v
 	}
 	if hasUpperASCII(key) {
-		return n.Attr[strings.ToLower(key)]
+		if v, ok := n.Attr[strings.ToLower(key)]; ok {
+			return v
+		}
+	}
+	if n.NS == "svg" {
+		for k, v := range n.Attr {
+			if strings.EqualFold(k, key) {
+				return v
+			}
+		}
 	}
 	return ""
 }
@@ -279,6 +293,39 @@ func (n *Node) First(tag string) *Node {
 		}
 	}
 	return nil
+}
+
+// Title is the title of document n, and whether it has a title element. That
+// is the first one of HTML: a title inside a picture (SVG) names the picture.
+// Only if n is an SVG document itself does the title of its root count.
+func (n *Node) Title() (string, bool) {
+	var find func(n *Node, ns string, deep bool) *Node
+	find = func(n *Node, ns string, deep bool) *Node {
+		for _, c := range n.Children {
+			if c.Type != TypeElement {
+				continue
+			}
+			if c.Tag == "title" && c.NS == ns {
+				return c
+			}
+			if deep {
+				if t := find(c, ns, true); t != nil {
+					return t
+				}
+			}
+		}
+		return nil
+	}
+	t := find(n, "", true)
+	for _, c := range n.Children {
+		if c.Type == TypeElement && c.Tag == "svg" && c.NS == "svg" {
+			t = find(c, "svg", false)
+		}
+	}
+	if t == nil {
+		return "", false
+	}
+	return strings.Join(strings.Fields(t.TextContent()), " "), true
 }
 
 // TextContent concatenates descendant text. Comments contribute nothing.

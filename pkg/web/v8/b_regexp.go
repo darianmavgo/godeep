@@ -955,7 +955,9 @@ func (iso *Isolate) installRegExp() {
 			return uint32(value.ToInt32(f)), err
 		}
 		var l []V
-		if o := iso.plainRegExp(this); o != nil && iso.ctorIsPlain(ctor) {
+		// The valueOf of a limit can change the expression, so then every step
+		// is done in its order.
+		if o := iso.plainRegExp(this); o != nil && iso.ctorIsPlain(ctor) && arg(a, 1).Kind() != value.KindObject {
 			// V8's split does not update the legacy RegExp statics.
 			savedIn, savedLast := iso.re.in, iso.re.last
 			savedCaps := append([]int32(nil), iso.re.caps...)

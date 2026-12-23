@@ -543,9 +543,16 @@ func (s *Styler) match(idx *ruleIndex, n *dom.Node) {
 		}
 	}
 	try(idx.universal)
-	try(idx.byTag[n.Tag])
+	if n.NS == "" {
+		try(idx.byTag[n.Tag])
+	} else {
+		try(idx.byTag[strings.ToLower(dom.Local(n.Tag))])
+	}
 	if len(idx.byAttr) > 0 {
 		for k := range n.Attr {
+			if n.NS != "" {
+				k = strings.ToLower(k)
+			}
 			try(idx.byAttr[k])
 		}
 	}

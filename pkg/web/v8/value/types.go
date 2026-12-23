@@ -147,6 +147,33 @@ func (ta *JSTypedArray) IsBig() bool {
 
 // GetElement reads element i of the TypedArray, or Undefined if out of bounds.
 func (ta *JSTypedArray) GetElement(i int) Value {
+	if ta == nil || ta.Buffer == nil {
+		return Undefined()
+	}
+	ta.Buffer.Lock()
+	defer ta.Buffer.Unlock()
+	return ta.get(i)
+}
+
+// Update replaces element i with what f makes of it, unless that says not to,
+// and returns what it was. Nobody else gets at the buffer in between.
+func (ta *JSTypedArray) Update(i int, f func(old Value) (v Value, set bool)) Value {
+	if ta == nil || ta.Buffer == nil {
+		return Undefined()
+	}
+	ta.Buffer.Lock()
+	defer ta.Buffer.Unlock()
+	old := ta.get(i)
+	if old.Kind() == KindUndefined {
+		return old
+	}
+	if v, set := f(old); set {
+		ta.set(i, v)
+	}
+	return old
+}
+
+func (ta *JSTypedArray) get(i int) Value {
 	if ta == nil || ta.Buffer == nil || i < 0 || i >= ta.Len() {
 		return Undefined()
 	}
@@ -154,8 +181,6 @@ func (ta *JSTypedArray) GetElement(i int) Value {
 	if off < 0 || off+ta.BytesPerElement > len(ta.Buffer.Data) {
 		return Undefined()
 	}
-	ta.Buffer.Lock()
-	defer ta.Buffer.Unlock()
 	b := ta.Buffer.Data[off : off+ta.BytesPerElement]
 	switch ta.Kind {
 	case "Uint8Array", "Uint8ClampedArray":
@@ -187,6 +212,15 @@ func (ta *JSTypedArray) GetElement(i int) Value {
 
 // SetElement writes element i of the TypedArray.
 func (ta *JSTypedArray) SetElement(i int, v Value) {
+	if ta == nil || ta.Buffer == nil {
+		return
+	}
+	ta.Buffer.Lock()
+	defer ta.Buffer.Unlock()
+	ta.set(i, v)
+}
+
+func (ta *JSTypedArray) set(i int, v Value) {
 	if ta == nil || ta.Buffer == nil || i < 0 || i >= ta.Len() {
 		return
 	}
@@ -194,8 +228,6 @@ func (ta *JSTypedArray) SetElement(i int, v Value) {
 	if off < 0 || off+ta.BytesPerElement > len(ta.Buffer.Data) {
 		return
 	}
-	ta.Buffer.Lock()
-	defer ta.Buffer.Unlock()
 	b := ta.Buffer.Data[off : off+ta.BytesPerElement]
 	switch ta.Kind {
 	case "Uint8Array":

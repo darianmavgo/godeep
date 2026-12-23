@@ -147,15 +147,14 @@ func lookupProperty(name, val string, hasVal bool) *Set {
 				if t := unicode.Scripts[n]; t != nil {
 					return fromTable(t)
 				}
-				if n == "Unknown" {
-					var l []*Set
-					for _, t := range unicode.Scripts {
-						l = append(l, fromTable(t))
-					}
-					return union(l...).invert()
-				}
+			}
+			if val == "Unknown" || val == "Zzzz" {
+				return unknownScript()
 			}
 		case "Script_Extensions", "scx":
+			if val == "Unknown" || val == "Zzzz" {
+				return unknownScript()
+			}
 			if d, ok := props.scripts[val]; ok {
 				return decodeRanges(d)
 			}
@@ -177,6 +176,16 @@ func lookupProperty(name, val string, hasVal bool) *Set {
 		return decodeRanges(d)
 	}
 	return nil
+}
+
+// unknownScript has the code points without a script. They have no
+// Script_Extensions either.
+func unknownScript() *Set {
+	var l []*Set
+	for _, t := range unicode.Scripts {
+		l = append(l, fromTable(t))
+	}
+	return union(l...).invert()
 }
 
 // stringProperty returns the members of a property of strings.
