@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-491 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+492 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -92,6 +92,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  | 2026-12-19 09:27 | Boot agy-1797690359 (commit 38b4f90): TestAgy PASS natively on M1 Pro over Wi-Fi + TLS with GEMINI_API_KEY (secrets) and gemini-flash-lite-latest: internet 243ms, clock synced 14:27Z, streaming reply OK in 727ms, multi-turn read_file /proc/version tool call in 1.217s; claude/grok native boots still separate |
+| AI agents: run_shell time limit | 2026-12-23 12:44 | n/a |  | run_shell takes timeout_seconds (default 60, max 1800) and says when a command was stopped by the limit, also if it printed nothing. Drafted by Qwen (local), reviewed and fixed by Claude. Host tests pass and the Mac image builds; not run natively yet. |
 | Appearance settings pane and command | 2026-12-19 21:21 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): appearance builtin reports live theme/accent/wallpaper/corners/border/gaps/shadow/bar/density state from godeep.db |
 | F5 speech-to-text dictation (dictate + Gemini API + aop.Mic) | 2026-12-21 07:43 |  |  | Implemented pure-Go 16kHz mono WAV encoder + Gemini generateContent speech-to-text transcription over cap.Net in apps/sh/dictate.go, dictate [SECONDS]/--file builtin, and MacBook F5 key toggle (press to record from aop.Mic, press again to transcribe + copy to clipboard); 5x host tests, nofakes, go vet, and applem1 build pass; pending native Mac mic + API key test |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |

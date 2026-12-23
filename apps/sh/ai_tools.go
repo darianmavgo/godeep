@@ -23,6 +23,9 @@ const (
 	aiMaxReadBytes   = 64 << 10
 	aiMaxSearchFile  = 512 << 10
 	aiMaxShellOutput = 64 << 10
+
+	aiShellTimeout    = 60 * time.Second // run_shell's limit unless timeout_seconds says otherwise
+	aiShellMaxTimeout = 30 * time.Minute
 )
 
 func aiToolDefs() []ai.ToolDef {
@@ -95,7 +98,8 @@ func aiToolDefs() []ai.ToolDef {
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"command": map[string]any{"type": "string", "description": "Shell command line to run"},
+					"command":         map[string]any{"type": "string", "description": "Shell command line to run"},
+					"timeout_seconds": map[string]any{"type": "integer", "description": "Optional time limit (default 60, max 1800); set it for builds, tests and downloads"},
 				},
 				"required": []string{"command"},
 			},
@@ -524,9 +528,18 @@ func aiToolSearchFiles(ctx context.Context, env Env, raw json.RawMessage) (strin
 	return b.String(), nil
 }
 
+// aiShellLimit is how long run_shell lets a command run, from its timeout_seconds.
+func aiShellLimit(secs int) time.Duration {
+	if secs <= 0 {
+		return aiShellTimeout
+	}
+	return time.Duration(min(secs, int(aiShellMaxTimeout/time.Second))) * time.Second
+}
+
 func aiToolRunShell(ctx context.Context, env Env, p *proc.Proc, raw json.RawMessage) (string, error) {
 	var args struct {
-		Command string `json:"command"`
+		Command        string `json:"command"`
+		TimeoutSeconds int    `json:"timeout_seconds"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return "", fmt.Errorf("run_shell: bad arguments: %w", err)
@@ -535,7 +548,8 @@ func aiToolRunShell(ctx context.Context, env Env, p *proc.Proc, raw json.RawMess
 	if cmd == "" {
 		return "", errors.New("run_shell: command is required")
 	}
-	runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	limit := aiShellLimit(args.TimeoutSeconds)
+	runCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
 	buf := &cappedBuffer{max: aiMaxShellOutput}
@@ -556,6 +570,12 @@ func aiToolRunShell(ctx context.Context, env Env, p *proc.Proc, raw json.RawMess
 
 	err := runMvdan(runCtx, cmdEnv, p, cmd)
 	out := buf.String()
+	if errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+		if out != "" && !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+		return out + fmt.Sprintf("(stopped: the command hit its time limit of %s; pass a larger timeout_seconds, at most %d)", limit, int(aiShellMaxTimeout.Seconds())), nil
+	}
 	if err != nil {
 		if out == "" {
 			return "", err
