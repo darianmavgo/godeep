@@ -120,8 +120,10 @@ type Page struct {
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
 	parked            map[weak.Pointer[dom.Node]]image.Image // of elements outside the document
-	broken            map[weak.Pointer[dom.Node]]string      // the src of pictures that failed
-	chosen            map[weak.Pointer[dom.Node]]string      // the file of each picture that has several
+	loadHolds         int                                    // see holdLoad
+	loaded            bool
+	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
+	chosen            map[weak.Pointer[dom.Node]]string // the file of each picture that has several
 	imageEvents       imageEvents
 	docInfo           atomic.Pointer[docInfo] // for docSeen
 	bodyPolicy        string                  // the referrer policy of a <meta> outside the head

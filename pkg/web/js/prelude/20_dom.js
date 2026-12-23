@@ -2587,10 +2587,12 @@
 
   // Go -> JS internal helpers (invoked via Runtime.Call on _int, never exposed on window).
   _int.__setReadyState = (s) => { _int.__readyState = s; };
-  _int.__finishLoad = () => {
+  _int.__domReady = () => {
     _int.__readyState = "interactive";
     g.document.dispatchEvent(new Event("readystatechange"));
     g.document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+  };
+  _int.__loadDone = () => {
     _int.__readyState = "complete";
     g.document.dispatchEvent(new Event("readystatechange"));
     const b = g.document.body;

@@ -56,12 +56,18 @@ func (p *Page) loadLink(n *dom.Node) {
 	}
 	ctx, from, rt := p.ctxOrBG(), p.from(n), p.Runtime
 	rt.Begin()
+	if l.sheet {
+		p.holdLoad(1)
+	}
 	p.spawn(func(context.Context) {
 		start := time.Now()
 		b, meta, err := p.fetchSubresourceWithMeta(ctx, l.href, l.dest, from, l.accept, l.timeout, "", "", l.cors)
 		dur := time.Since(start)
 		rt.Post(func() {
 			defer rt.Done()
+			if l.sheet {
+				defer p.holdLoad(-1)
+			}
 			if strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://") {
 				kind := l.dest
 				if kind == "style" {
