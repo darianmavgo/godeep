@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-487 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+488 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -127,6 +127,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
 | time zone and calendar | 2026-12-17 04:45 |  | 2026-12-23 01:28 | Every IANA zone with summer time, week start, clock formats; replaces the fixed EST. Web pages use the chosen zone too: on the M1 Pro with 940487b0 Date, Intl and Temporal say America/New_York (they said UTC). Changing the zone was not tried there |
 | trash with restore | 2026-12-16 20:45 |  | 2026-12-16 23:47 | TestDesktop passes again; its trash step waits for the entry now. Before that, native since 2026-12-16 23:47. |
+| unzip | 2026-12-23 12:35 | n/a |  | Shell unzip [-l] [-o] FILE.zip [-d DIR]: refuses the whole archive before writing if an entry is unsafe (.., absolute, backslash, colon, symlink) or a file exists without -o; a file that fails its checksum is removed. First drafts by Qwen (qwen3:8b, local), reviewed and fixed by Claude. Host tests on real zips pass 50 times (no race detector: this PC has no gcc); the Mac image builds; not run natively yet. |
 | video playback | 2026-12-16 16:02 |  | 2026-12-16 16:17 | Boot 13, TestVideo: 239 of 240 pictures of a 1080p60 H.264 film shown in a desktop window, 0.03 ms late on average, paced by the sound; seeking works. H.265 and VP9 in MP4 and MOV use the same path; ProRes is decoded in Go on every target and not tried on a screen. No person has watched it. No WebM. |
 | volume keys unmute speaker icon | 2026-12-21 16:57 |  |  | Fixed volup/voldown in apps/sh/player.go to clear d.muted when volume > 0 (matching macOS and vol:+N slider behavior) so pressing F11/F12 or tray Louder/Quieter unmutes and updates the speaker icon immediately; verified 3x with TestDeckVolKeysUnmute |
 | wifi auto address | 2026-12-14 20:44 |  |  | wifi auto ignores the address it already had. The 2026-12-14 banner printed 169.254.15.15/16, the USB gadget link-local, as the Wi-Fi address. It now waits for a prefix the stack did not already have, and otherwise says it is waiting for DHCP. Host test TestFreshAddr passes (-race x20). Not booted. The stack still stays on the first NIC, so no lease is requested on wlan0 while the gadget holds the link. |
