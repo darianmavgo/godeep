@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-434 capabilities of 131 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
+435 capabilities of 131 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -140,6 +140,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  | 2026-12-21 09:34 | Made EL2 VHE host mode (HCR_EL2.E2H=1, TGE=1) the default on board/applem1 (with godeep.el1 opt-out fallback); 3x board/applem1 tests, nofakes, and go vet pass; running zero-bootargs hwloop remote TestSMP,TestAIC,TestMemBW,TestGoBuild on M1 Pro |
 | Go heap over 4 GB | 2026-12-22 20:56 |  |  | Written, off unless the boot argument godeep.bigheap is given: a second 4 GB range (0x102_C000_0000-0x103_C000_0000) that the runtime's sbrk moves to when the first is used up. The allocator logic passes 60 randomized runs over real memory on the PC and both bare-metal images build. Not tested on the Mac: needs a try_once boot with godeep.bigheap |
+| whole machine stalls and resumes | 2026-12-23 06:24 |  |  | Seen once, cause unknown: on b9758fe4 every core stopped from 02:38:10 to 05:26:57 on 2026-12-23 (10,127 s) and then ran on without a restart. It began as a forced garbage collection was in mark termination, after a BBC window was closed. Neither the hang monitor in the idle loop nor the 30 s watchdog acted meanwhile, and no lid or power event was logged. Needs: what woke it, and a way to reproduce it. |
 
 ## `board/applem1/smp`
 
@@ -1031,7 +1032,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Temporal | 2026-12-22 21:59 |  | 2026-12-23 01:28 | Scripts can use Temporal: all eight types, Temporal.Now, Date.toTemporalInstant and formatting by Intl.DateTimeFormat; mjsunit 4261 of 4410. On the M1 Pro with 940487b0 Temporal.Now gives the right local time and zone in a page. Left: text in calendars other than Gregorian (Intl.DateTimeFormat refuses them), Intl.DurationFormat, test262 not run |
 | WeakMap, WeakSet, WeakRef and FinalizationRegistry are weak | 2026-12-22 21:14 |  |  | They kept everything put in them for as long as the page lived; now keys, and values only reachable through their keys, are collected, WeakRefs empty and FinalizationRegistry callbacks run. A WeakMap that dies before its keys leaves its values with them until they join more maps. Not run on Parallels or the Mac |
 | calls between optimized functions | 2026-12-23 02:31 |  |  | Optimized code calls optimized code directly: a small call takes 93 ns, from 140. typeof tests, === and object literals are cheaper too. The saved BBC News page loads in about 3.05 s on the PC; before today's work it took about 4 s. mjsunit unchanged at 4342 of 4410. Host only. |
-| closed pages are freed | 2026-12-23 02:14 |  |  | Any page that drew on a canvas was kept forever, because the canvas code registers its contexts with FinalizationRegistry. Tests now load and close pages with 17 kinds of script work, a pending fetch and a cancelled load, and check that each engine is freed; canvas and registry fail without 20f3a201, all pass with it. Not yet seen on the Mac. |
+| closed pages are freed | 2026-12-23 02:14 |  | 2026-12-23 02:13 | Confirmed on the Mac at 96987ba2 and dcb6b98c: BBC News opened and closed repeatedly, memory from the system stayed at 1.6 GB or less where 41455116 climbed to 4 GB and restarted the Mac; a closed YouTube page was freed too (323 MB live). A page that used FinalizationRegistry or drew on a canvas had been kept for good. |
 | date ranges per language | 2026-12-23 03:03 |  |  | formatRange and formatRangeToParts write what two dates share once, as Chrome does (Jan 10 – 20, 2007), from Chrome's own patterns for each language. New tests also check that scripts that never end stop when their page closes and don't hold up the garbage collector. mjsunit 4345 of 4410, no regressions. Host only. |
 | functions with closures reach Maglev and Turboshaft | 2026-12-23 02:23 |  |  | Any function whose variables an inner function uses had stayed in Sparkplug; now it is optimized like others. Methods of strings, numbers and arrays are cached at the call, common built-ins such as charCodeAt skip the stack frame, registers are shared between blocks, and each page script is parsed once, not twice. A saved BBC News load runs about 10% faster on the PC. mjsunit unchanged at 4342 of 4410. Host only. |
 | time zone names per language | 2026-12-23 03:14 |  |  | Time zone names (short, long, generic and offset) follow ICU's rules with Chrome's own names in each language; Date's text uses the same names. 255 of V8's 287 Intl tests pass. Host tests only, not run on Parallels or the Mac |
