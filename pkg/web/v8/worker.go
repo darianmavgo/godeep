@@ -3,7 +3,6 @@ package v8
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"math"
 	"math/big"
 	"strconv"
@@ -499,19 +498,7 @@ func (iso *Isolate) reportWorkerError(ctx context.Context, err error, src string
 	if !on.IsCallable() {
 		return false
 	}
-	line, col := 0, 0
-	var se *ast.SyntaxError
-	var js *ignition.JSException
-	if errors.As(err, &se) {
-		line, col = se.Line, se.Col
-	} else if errors.As(err, &js) && js.Val.Obj() != nil {
-		if l, ok := js.Val.Obj().Get("line"); ok {
-			line = int(l.ToNumber())
-		}
-		if c, ok := js.Val.Obj().Get("column"); ok {
-			col = int(c.ToNumber())
-		}
-	}
+	_, line, col := iso.Where(err)
 	msg := err.Error()
 	v, callErr := iso.Call(ctx, on, iso.global.Self(), []V{str(msg), str("unnamed"), value.Smi(int32(line)), value.Smi(int32(col))})
 	return callErr == nil && v.Kind() == value.KindBool && v.Bool()

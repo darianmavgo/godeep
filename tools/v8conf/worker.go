@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"godeep/pkg/web/v8"
+	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 )
@@ -264,7 +266,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		r.Msg = "harness: " + firstLines(err.Error())
 		return r
 	}
-	if throws {
+	if throws || strings.HasPrefix(name, "message/") {
 		iso.TrackRejections()
 	}
 	iso.SetDisallowCodegenFromStrings(disallowCodegen)
@@ -329,6 +331,24 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 			r.Msg = "the module never finished"
 			return r
 		}
+	}
+	if strings.HasPrefix(name, "message/") {
+		if v, ok := iso.UnhandledRejection(); ok && err == nil {
+			err = iso.Caught(v)
+		}
+		out, e := os.ReadFile(strings.TrimSuffix(file, filepath.Ext(file)) + ".out")
+		if e != nil {
+			return result{Test: name, Status: "skip", Msg: "no .out"}
+		}
+		want, ok := expectedMessage(string(out))
+		if !ok {
+			return result{Test: name, Status: "skip", Msg: "prints something else"}
+		}
+		got := message(ctx, iso, err)
+		if r.Status = "pass"; got != want {
+			r.Status, r.Msg = "fail", fmt.Sprintf("%s | not %s", got, want)
+		}
+		return r
 	}
 	if throws {
 		if v, ok := iso.UnhandledRejection(); ok && err == nil {
@@ -412,7 +432,7 @@ func bundle(src string) (run []part, modules map[string]string) {
 		if i+1 < len(loc) {
 			end = loc[i+1][0]
 		}
-		kind, name, text := src[l[2]:l[3]], "", src[l[1]:end]
+		kind, name, text := src[l[2]:l[3]], "", strings.TrimPrefix(strings.TrimPrefix(src[l[1]:end], "\r"), "\n")
 		if l[4] >= 0 {
 			name = src[l[4]:l[5]]
 		}
@@ -423,6 +443,42 @@ func bundle(src string) (run []part, modules map[string]string) {
 		}
 	}
 	return run, modules
+}
+
+var outHead = regexp.MustCompile(`(?m)^\*%\(basename\)s:(\d+): (.*)\r?\n(?:(.*)\r?\n( *)\^)?`)
+
+// expectedMessage reads what V8 prints about an uncaught exception as
+// "line:column: message".
+func expectedMessage(out string) (string, bool) {
+	m := outHead.FindStringSubmatch(out)
+	if m == nil {
+		return "", false
+	}
+	return fmt.Sprintf("%s:%d: %s", m[1], len(m[4])+1, strings.TrimSpace(m[2])), true
+}
+
+// message says the same of err.
+func message(ctx context.Context, iso *v8.Isolate, err error) string {
+	_, line, col := iso.Where(err)
+	var se *ast.SyntaxError
+	if errors.As(err, &se) {
+		kind := se.Kind
+		if kind == "" {
+			kind = "SyntaxError"
+		}
+		return fmt.Sprintf("%d:%d: %s: %s", line, col, kind, se.Msg)
+	}
+	je, ok := err.(*ignition.JSException)
+	if !ok {
+		return fmt.Sprint(err)
+	}
+	iso.SetGlobal("__exc", je.Val)
+	v, err := iso.Eval(ctx, `(function(e){ try { return String(e) } catch (_) { return "exception" } })(__exc)`)
+	if err != nil {
+		return err.Error()
+	}
+	msg, _, _ := strings.Cut(v.ToString(), "\n")
+	return fmt.Sprintf("%d:%d: %s", line, col, msg)
 }
 
 // describe asks the thrown value itself for its message, since assertion

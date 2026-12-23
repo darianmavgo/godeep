@@ -14,6 +14,7 @@ type SyntaxError struct {
 	Msg  string
 	Line int
 	Col  int
+	File string // the script's name, if the parser's caller has filled it in
 	// Kind is the error's constructor when it is not SyntaxError.
 	Kind string
 }

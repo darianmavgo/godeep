@@ -1795,9 +1795,8 @@ func (p *parser) binary(min int) Expr {
 		if !p.is(TokIn) || min > 8 || p.noIn {
 			p.unexpected(t)
 		}
-		p.next()
-		rpos := p.cur.Pos
-		left = &BinaryExpr{Op: TokIn, Left: &Ident{Name: t.Lit, Pos: t.Pos}, Right: p.binary(9), Pos: rpos, End: p.prevEnd}
+		in := p.next()
+		left = &BinaryExpr{Op: TokIn, Left: &Ident{Name: t.Lit, Pos: t.Pos}, Right: p.binary(9), Pos: in.Pos, End: p.prevEnd}
 	} else {
 		left = p.unary()
 	}
@@ -1824,7 +1823,6 @@ func (p *parser) binary(min int) Expr {
 		if op == TokStarStar {
 			next = prec
 		}
-		rpos := p.cur.Pos
 		right := p.binary(next)
 		if op == TokAnd || op == TokOr || op == TokNullish {
 			for _, s := range []Expr{left, right} {
@@ -1834,7 +1832,7 @@ func (p *parser) binary(min int) Expr {
 			}
 			left = &LogicalExpr{Op: op, Left: left, Right: right}
 		} else {
-			left = &BinaryExpr{Op: op, Left: left, Right: right, Pos: rpos, End: p.prevEnd}
+			left = &BinaryExpr{Op: op, Left: left, Right: right, Pos: opTok.Pos, End: p.prevEnd}
 		}
 	}
 }

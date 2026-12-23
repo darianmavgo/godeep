@@ -25,6 +25,7 @@ func (iso *Isolate) DrainMicrotasks(ctx context.Context) error {
 		iso.draining = false
 		if iso.depth == 0 {
 			iso.kept = nil
+			iso.frames.Forget()
 			iso.tasks++
 		}
 	}()
@@ -81,7 +82,7 @@ func waits(p *value.JSPromise, w any) {
 
 func (iso *Isolate) newPromise() *value.Object {
 	o := iso.newObj(iso.promiseProto)
-	o.Data = &value.JSPromise{}
+	o.Data = &value.JSPromise{Self: o}
 	return o
 }
 
@@ -113,7 +114,24 @@ func (iso *Isolate) UnhandledRejection() (V, bool) {
 	return V{}, false
 }
 
+// Rejections returns the promises that were rejected since the last call and
+// still have no handler, and those of earlier calls that got one since.
+func (iso *Isolate) Rejections() (unhandled, handled []*value.JSPromise) {
+	for _, p := range iso.rejected {
+		if !p.Handled {
+			p.Told = true
+			unhandled = append(unhandled, p)
+		}
+	}
+	handled = iso.handledLate
+	iso.rejected, iso.handledLate = nil, nil
+	return unhandled, handled
+}
+
 func (iso *Isolate) react(p *value.JSPromise, r value.PromiseReaction) {
+	if p.Told && !p.Handled {
+		iso.handledLate = append(iso.handledLate, p)
+	}
 	p.Handled = true
 	if p.State == value.PromisePending {
 		p.Reactions = append(p.Reactions, r)
@@ -383,7 +401,7 @@ func (iso *Isolate) installPromise() {
 		if err != nil {
 			return V{}, err
 		}
-		o.Data = &value.JSPromise{}
+		o.Data = &value.JSPromise{Self: o}
 		res, rej := iso.resolvers(o)
 		x, y := iso.resolverFns(res, rej)
 		if _, err := iso.Call(ctx, ex, V{}, []V{x, y}); err != nil {

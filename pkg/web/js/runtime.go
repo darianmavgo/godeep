@@ -78,6 +78,9 @@ type Runtime struct {
 	modNormalize func(baseName, moduleName string) (string, error)
 	// DocumentURL is import.meta.url of inline modules.
 	DocumentURL string
+	// Muted has the names of scripts from other origins that did not allow
+	// this page to read them: errors in them are only "Script error.".
+	Muted map[string]bool
 	// ModulePrefetch, if set, starts fetching modules that will be loaded next.
 	ModulePrefetch func(urls []string)
 
@@ -363,11 +366,19 @@ func (r *Runtime) microtasks() {
 	if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
 		r.report(err)
 	}
+	for n := 0; n < 100 && r.rejections(); n++ {
+		if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
+			r.report(err)
+		}
+	}
 }
 
 func (r *Runtime) report(err error) {
 	r.errs = append(r.errs, err)
-	msg := "Uncaught " + err.Error()
+	if r.dispatchUncaught(err) {
+		return
+	}
+	msg := "Uncaught " + strings.TrimPrefix(err.Error(), "Uncaught ")
 	var je *ignition.JSException
 	if errors.As(err, &je) && je.Val.Kind() == value.KindObject && je.Val.Obj() != nil {
 		if sv, ok := je.Val.Obj().Get("stack"); ok && sv.Kind() == value.KindString && sv.Str() != "" {

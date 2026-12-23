@@ -357,6 +357,7 @@ type Source struct {
 	// EvalOrigin is "eval at f (file:line:col)" for code made by eval.
 	EvalOrigin string
 	FromEval   bool
+	Internal   bool // a script of the host, not of the page: hidden from stack traces
 }
 
 // Line returns the 1-based line and column of offset pos.

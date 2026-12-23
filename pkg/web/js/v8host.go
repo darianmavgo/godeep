@@ -55,6 +55,7 @@ func (s V8Summary) Format() string {
 func (r *Runtime) initV8Host() {
 	r.v8iso = v8.NewIsolate(v8.DefaultTierConfig())
 	r.bindV8Console()
+	r.initUncaught()
 	_ = r.Register("__v8", func(args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil
@@ -161,7 +162,7 @@ func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("js: %s: %w", n, err)
 		}
-		if _, err := r.v8iso.Eval(ctx, string(b)); err != nil {
+		if _, err := r.v8iso.EvalInternal(ctx, string(b), n); err != nil {
 			return fmt.Errorf("js: %s: %w", n, err)
 		}
 	}

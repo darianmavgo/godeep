@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"weak"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/value"
@@ -135,6 +136,47 @@ type frame struct {
 type FramePool struct {
 	free    []*frame
 	scratch []*Scratch
+	caught  [4]caught // the last ones that scripts caught in this task
+	nCaught int
+}
+
+// caught is an exception that a script caught. It does not keep the value,
+// and what that knows of the stack, from being collected.
+type caught struct {
+	JSException
+	obj weak.Pointer[value.Object] // instead of Val
+}
+
+// Catch notes that a script catches e, so that it is still known where e is
+// from if the script throws it again or reports it.
+func (p *FramePool) Catch(e *JSException) {
+	c := caught{JSException: *e}
+	if e.Val.Kind() == value.KindObject {
+		c.obj, c.Val = weak.Make(e.Val.Obj()), V{}
+	}
+	p.caught[p.nCaught%len(p.caught)] = c
+	p.nCaught++
+}
+
+// Caught returns v as the exception that a script has caught.
+func (p *FramePool) Caught(v V) *JSException {
+	for i := range min(p.nCaught, len(p.caught)) {
+		c := &p.caught[(p.nCaught-1-i)%len(p.caught)]
+		if v.Kind() == value.KindObject && c.obj.Value() == v.Obj() || c.obj == (weak.Pointer[value.Object]{}) && value.SameValue(c.Val, v) {
+			e := c.JSException
+			e.Val = v
+			return &e
+		}
+	}
+	return &JSException{Val: v}
+}
+
+// Forget drops the caught exceptions at the end of a task.
+func (p *FramePool) Forget() {
+	if p.nCaught > 0 {
+		clear(p.caught[:])
+		p.nCaught = 0
+	}
 }
 
 // Scratch is what a call in optimized code needs besides its registers for
@@ -346,6 +388,10 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 
 	for {
 		if err != nil {
+			je, _ := err.(*JSException)
+			if je != nil {
+				je.Locate(ba, info.PC)
+			}
 			n := len(f.handlers)
 			if n == 0 {
 				return V{}, sigReturn, err
@@ -353,6 +399,9 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			v, ok := ToException(ctx, h, err)
 			if !ok {
 				return V{}, sigReturn, err
+			}
+			if je != nil {
+				h.Frames().Catch(je)
 			}
 			acc, err = v, nil
 			pc = int(f.handlers[n-1].PC)
@@ -949,7 +998,11 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpLeaveTry:
 			f.handlers = f.handlers[:len(f.handlers)-1]
 		case OpThrow:
-			err = &JSException{Val: acc}
+			if ins.A == 1 {
+				err = h.Frames().Caught(acc)
+			} else {
+				err = &JSException{Val: acc}
+			}
 		case OpThrowMsg:
 			err = Throw(h, [...]string{"TypeError", "ReferenceError", "SyntaxError"}[ins.A], "%s", ba.Names[ins.B])
 		case OpReturn:

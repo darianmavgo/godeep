@@ -1029,7 +1029,8 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 			Referer:    scriptReferer,
 		})
 		code = string(b)
-		name = srcAttr
+		name = resolved
+		p.muteErrors(resolved, p.from(s))
 	} else {
 		code = s.TextContent()
 	}
@@ -1065,6 +1066,22 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 	if srcAttr != "" {
 		_, _ = p.Runtime.Call("__loaded", id, true)
 	}
+}
+
+// muteErrors hides from the page what goes wrong in the script at address if
+// it is of another origin and was loaded without asking that for permission.
+func (p *Page) muteErrors(address string, from fetchFrom) {
+	u, err := url.Parse(address)
+	doc := p.documentURL()
+	if err != nil || doc == nil || u.Scheme == "data" || u.Scheme == "blob" {
+		return
+	}
+	same := fetch.SameOrigin(doc, u)
+	mode, _ := from.subresourceCORS(same)
+	if p.Runtime.Muted == nil {
+		p.Runtime.Muted = map[string]bool{}
+	}
+	p.Runtime.Muted[address] = !same && mode == "no-cors"
 }
 
 // ---- js.Host implementation -------------------------------------------------
@@ -1622,7 +1639,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 								} else if strings.TrimSpace(code) != "" {
 									_, _ = p.Runtime.Call("__setCurrentScript", id)
 									p.ScriptsRun++
-									if eerr := p.Runtime.Eval(code, srcAttr); eerr != nil {
+									p.muteErrors(resolved, from)
+									if eerr := p.Runtime.Eval(code, resolved); eerr != nil {
 										p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 									}
 									_, _ = p.Runtime.Call("__setCurrentScript", 0)

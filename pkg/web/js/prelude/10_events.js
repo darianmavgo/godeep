@@ -128,8 +128,8 @@
   sub("InputEvent", UIEvent, { data: null, inputType: "", isComposing: false, dataTransfer: null });
   sub("CompositionEvent", UIEvent, { data: "" });
   sub("TouchEvent", UIEvent, { touches: [], targetTouches: [], changedTouches: [], ctrlKey: false, shiftKey: false, altKey: false, metaKey: false });
-  sub("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: null });
-  sub("PromiseRejectionEvent", Event, { promise: null, reason: undefined });
+  _int.__ErrorEvent = sub("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: null });
+  _int.__PromiseRejectionEvent = sub("PromiseRejectionEvent", Event, { promise: null, reason: undefined });
   sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [] });
   sub("ProgressEvent", Event, { lengthComputable: false, loaded: 0, total: 0 });
   sub("HashChangeEvent", Event, { oldURL: "", newURL: "" });
@@ -251,6 +251,10 @@
       }
     }
   }
+
+  // __dispatchTo sends an event of the browser itself. It reports whether
+  // nobody has cancelled it.
+  _int.__dispatchTo = (target, ev) => { ev._trusted = true; return dispatch(target, ev); };
 
   function dispatch(target, ev) {
     ev._dispatching = true;

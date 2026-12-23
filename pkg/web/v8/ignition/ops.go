@@ -21,7 +21,37 @@ type (
 )
 
 // JSException is a JavaScript value travelling as a Go error.
-type JSException struct{ Val V }
+type JSException struct {
+	Val V
+	// Code and PC say where it was thrown, once it has left an instruction.
+	Code *BytecodeArray
+	PC   int
+	// At is where the error is instead, for one in a script that never ran.
+	At *Place
+}
+
+// Place is a position in a script. Lines and columns count from 1.
+type Place struct {
+	Script    string
+	Line, Col int
+}
+
+// Locate notes that e came out of the instruction at pc of fn, if it is not
+// known where it is from. The host's own scripts are no answer.
+func (e *JSException) Locate(ba *BytecodeArray, pc int) {
+	if e.Code == nil || e.Code.src != nil && e.Code.src.Internal {
+		e.Code, e.PC = ba, pc
+	}
+}
+
+// ThrowOf is what the OpThrow at pc of ba throws. The end of a finally block
+// and the like throw something again.
+func ThrowOf(h Host, ba *BytecodeArray, pc int, v V) *JSException {
+	if ba.Code[pc].A == 1 {
+		return h.Frames().Caught(v)
+	}
+	return &JSException{Val: v}
+}
 
 func (e *JSException) Error() string {
 	if e.Val.Kind() == value.KindObject && e.Val.Obj().IsError {

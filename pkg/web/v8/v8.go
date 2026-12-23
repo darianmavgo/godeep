@@ -73,6 +73,7 @@ type Isolate struct {
 	jobPromise   *value.JSPromise   // settled by the current job, unless its function has one
 	rejected     []*value.JSPromise // rejected before a handler was attached
 	trackRejects bool
+	handledLate  []*value.JSPromise // got a handler after the host was told
 
 	cfg TierConfig
 	// privateOnNonExtensible is V8's --js-nonextensible-applies-to-private,
@@ -89,6 +90,7 @@ type Isolate struct {
 	top                    *ignition.CallInfo
 	freeInfo               *ignition.CallInfo
 	depth                  int
+	internal               bool // the script that is being compiled is the host's
 	regs                   []V
 	regTop                 int
 	joining                []any // arrays being joined, to stop cycles
@@ -333,16 +335,15 @@ func (iso *Isolate) FreeRegs(r []V) {
 
 // --- Running code ---
 
-func (iso *Isolate) syntaxError(err error) error {
+func (iso *Isolate) syntaxError(err error, script string) error {
 	kind := "SyntaxError"
 	if se, ok := err.(*ast.SyntaxError); ok {
 		if se.Kind != "" {
 			kind = se.Kind
 		}
 		ex := ignition.Throw(iso, kind, "%s", se.Msg)
-		if js, ok := ex.(*ignition.JSException); ok && js.Val.Obj() != nil {
-			js.Val.Obj().Define("line", value.Smi(int32(se.Line)), value.HiddenFlags)
-			js.Val.Obj().Define("column", value.Smi(int32(se.Col)), value.HiddenFlags)
+		if js, ok := ex.(*ignition.JSException); ok {
+			js.At = &ignition.Place{Script: script, Line: se.Line, Col: se.Col}
 		}
 		return ex
 	}
@@ -354,14 +355,26 @@ func (iso *Isolate) Eval(ctx context.Context, src string) (V, error) {
 	return iso.EvalNamed(ctx, src, "")
 }
 
+// EvalInternal runs a script of the host, whose functions are not shown in
+// stack traces.
+func (iso *Isolate) EvalInternal(ctx context.Context, src, name string) (V, error) {
+	iso.internal = true
+	defer func() { iso.internal = false }()
+	return iso.EvalNamed(ctx, src, name)
+}
+
 // EvalNamed is Eval for a script with a name, which stack traces show.
 func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (v V, err error) {
 	defer iso.contain(iso.depth, &err)
 	prog, err := ast.ParseWith(src, ast.Options{ExperimentalRegexp: iso.experimentalRegexp})
 	if err != nil {
+		if se, ok := err.(*ast.SyntaxError); ok {
+			se.File = name
+		}
 		return V{}, fmt.Errorf("parse: %w", err)
 	}
 	ba := ignition.CompileScript(prog, name, ast.Options{})
+	ba.Src().Internal = iso.internal
 	iso.remember(len(src), ba)
 	fn := ignition.NewClosure(ba, nil)
 	return ignition.Run(ctx, iso, fn, iso.global.Self(), nil)
@@ -383,7 +396,7 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 	opts.ExperimentalRegexp = iso.experimentalRegexp
 	prog, err := ast.ParseWith(src.Str(), opts)
 	if err != nil {
-		return V{}, iso.syntaxError(err)
+		return V{}, iso.syntaxError(err, "")
 	}
 	if !opts.Function {
 		env = value.NewEnv(env, evalThis)

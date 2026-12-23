@@ -8,6 +8,7 @@
   const __raf = g.__raf;
   const __now = g.__now;
   const __console = g.__console;
+  const __caught = g.__caught;
   const __coregex = g.__coregex;
   const __webapi = g.__webapi;
   const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
@@ -57,17 +58,31 @@
     timeLog: (l = "default") => __console("log", l + ": " + (__now() - (timesStart.get(l) || 0)) + " ms"),
   });
 
-  // Uncaught errors in callbacks go to onerror / "error" listeners, then the console.
-  _int.__reportError = (e) => {
+  // Uncaught errors go to "error" listeners, then to the console. info is
+  // [message, filename, lineno, colno], or null for a script whose errors this
+  // page may not see. The result is true if a listener has handled the error.
+  let reporting = false; // no events for errors in those listeners
+  _int.__dispatchError = (info, e) => {
+    if (reporting || !_int.__ErrorEvent) return false;
+    reporting = true;
     try {
-      if (typeof ErrorEvent === "function" && typeof g.dispatchEvent === "function") {
-        const ev = new ErrorEvent("error", { message: (e && e.message) || String(e), error: e, cancelable: true });
-        if (typeof g.onerror === "function" && g.onerror(ev.message, "", 0, 0, e) === true) return;
-        if (!g.dispatchEvent(ev)) return;
-      }
-    } catch (_) {}
-    __console("error", "Uncaught " + fmt([e]));
+      const [message, filename, lineno, colno] = info || ["Script error.", "", 0, 0];
+      return !_int.__dispatchTo(g, new _int.__ErrorEvent("error", { message, filename, lineno, colno, error: info ? e : null, cancelable: true }));
+    } catch (_) {
+      return false;
+    } finally {
+      reporting = false;
+    }
   };
+  _int.__reportError = (e) => {
+    if (!_int.__dispatchError(__caught(e), e)) __console("error", "Uncaught " + fmt([e]));
+  };
+  const rejection = (type, promise, reason) =>
+    !_int.__PromiseRejectionEvent || _int.__dispatchTo(g, new _int.__PromiseRejectionEvent(type, { promise, reason, cancelable: type === "unhandledrejection" }));
+  _int.__reportRejection = (promise, reason) => {
+    if (rejection("unhandledrejection", promise, reason)) __console("error", "Uncaught (in promise) " + fmt([reason]));
+  };
+  _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
   const guard = (fn, thisArg, args) => {
     try { return fn.apply(thisArg, args); } catch (e) { _int.__reportError(e); }
   };
@@ -419,7 +434,10 @@
     return clone(v);
   });
 
-  if (typeof g.reportError !== "function") define(g, "reportError", function (e) { console.error(e); });
+  if (typeof g.reportError !== "function") define(g, "reportError", function (e) {
+    if (arguments.length === 0) throw new TypeError("Failed to execute 'reportError' on 'Window': 1 argument required, but only 0 present.");
+    _int.__reportError(e);
+  });
 
   // Accelerate large-string ASCII RegExp.prototype.test/exec with pure-Go coregex (SIMD + Lazy DFA).
   if (typeof __coregex === "function") {

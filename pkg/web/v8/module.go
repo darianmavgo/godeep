@@ -109,7 +109,7 @@ func (iso *Isolate) runModule(ctx Ctx, m *module) (V, error) {
 func (iso *Isolate) parseModule(src, url string) (*module, error) {
 	prog, err := ast.ParseModuleWith(src, ast.Options{ExperimentalRegexp: iso.experimentalRegexp})
 	if err != nil {
-		return nil, iso.syntaxError(err)
+		return nil, iso.syntaxError(err, url)
 	}
 	m := &module{iso: iso, url: url, prog: prog, code: ignition.CompileModule(prog, url), async: prog.Module.Async}
 	prog.Body, prog.Fn.Funcs = nil, nil
@@ -408,6 +408,9 @@ func (m *module) namespace(deferred bool) *value.Object {
 	*p = o
 	n := &value.Namespace{Vars: map[string]*V{}}
 	for _, name := range m.exportedNames(map[*module]bool{}) {
+		if deferred && name == "then" {
+			continue // or a promise would run the module to ask for it
+		}
 		b := m.resolveExport(name, map[exportKey]bool{})
 		if b == nil || b.ambiguous {
 			continue
@@ -547,12 +550,19 @@ func (e *evaluation) inner(ctx Ctx, m *module) error {
 	return nil
 }
 
-// asyncParts lists the modules under m, itself included, with a top-level await.
+// asyncParts lists the modules under m, itself included, with a top-level
+// await, and the cycles that are still waiting for one.
 func (m *module) asyncParts(l []*module, seen map[*module]bool) []*module {
-	if seen[m] || m.status == modEvaluating || m.status == modEvaluated {
+	if seen[m] || m.status == modEvaluating {
 		return l
 	}
 	seen[m] = true
+	if m.status == modEvaluatingAsync || m.status == modEvaluated {
+		if r := m.cycleRoot; r != nil && r.status == modEvaluatingAsync && !slices.Contains(l, r) {
+			l = append(l, r)
+		}
+		return l
+	}
 	if m.async {
 		if !slices.Contains(l, m) {
 			l = append(l, m)
@@ -717,8 +727,22 @@ func (iso *Isolate) Import(ctx Ctx, spec, options V, deferred bool, src *ignitio
 			_ = fail(ctx, err)
 			return
 		}
-		if deferred && len(m.asyncParts(nil, map[*module]bool{})) == 0 {
-			res(ctx, value.FromObject(m.namespace(true)))
+		if deferred {
+			// Only what must be awaited runs now.
+			parts := m.asyncParts(nil, map[*module]bool{})
+			left := len(parts)
+			if left == 0 {
+				res(ctx, value.FromObject(m.namespace(true)))
+			}
+			for _, x := range parts {
+				iso.react(x.evaluate(ctx).Obj().PromiseData(), func(ctx Ctx, st value.PromiseState, v V) {
+					if left--; st == value.PromiseRejected {
+						rej(ctx, v)
+					} else if left == 0 {
+						res(ctx, value.FromObject(m.namespace(true)))
+					}
+				})
+			}
 			return
 		}
 		p := m.evaluate(ctx)
@@ -726,7 +750,7 @@ func (iso *Isolate) Import(ctx Ctx, spec, options V, deferred bool, src *ignitio
 			if st == value.PromiseRejected {
 				rej(ctx, v)
 			} else {
-				res(ctx, value.FromObject(m.namespace(deferred)))
+				res(ctx, value.FromObject(m.namespace(false)))
 			}
 		})
 	})

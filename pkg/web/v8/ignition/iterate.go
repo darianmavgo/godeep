@@ -505,7 +505,7 @@ func forInPrepare(ctx Ctx, h Host, v V) (*value.Object, error) {
 			if !p.IsObject() {
 				break
 			}
-			if seen == nil && !p.Object(h.Shapes()).Exotic && p.Object(h.Shapes()).Shape.Count() > 0 {
+			if seen == nil && (p.Object(h.Shapes()).Exotic || p.Object(h.Shapes()).Shape.Count() > 0) {
 				seen = map[string]bool{}
 				for _, s := range it.keys {
 					seen[s] = true

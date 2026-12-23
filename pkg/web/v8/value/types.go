@@ -78,6 +78,8 @@ type JSPromise struct {
 	Result    Value
 	Reactions []PromiseReaction
 	Handled   bool
+	Told      bool    // the host knows that it was rejected and not handled
+	Self      *Object // the promise
 }
 
 // JSArrayBuffer is the internal backing store for an ECMAScript ArrayBuffer or SharedArrayBuffer.

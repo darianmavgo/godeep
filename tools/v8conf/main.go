@@ -125,7 +125,7 @@ func listTests(root string, suites []string, run string) ([]string, error) {
 		}
 		for _, f := range files {
 			name := strings.TrimSuffix(filepath.ToSlash(strings.TrimPrefix(f, filepath.Join(root, "test")+string(filepath.Separator))), ".js")
-			if name == "mjsunit/mjsunit" || name == "intl/assert" || name == "intl/utils" || name == "mjsunit/mjsunit_numfuzz" || imported.MatchString(name) || (re != nil && !re.MatchString(name)) {
+			if name == "mjsunit/mjsunit" || strings.HasPrefix(name, "message/") && !hasOut(f) || name == "intl/assert" || name == "intl/utils" || name == "mjsunit/mjsunit_numfuzz" || imported.MatchString(name) || (re != nil && !re.MatchString(name)) {
 				continue
 			}
 			out = append(out, name)
@@ -143,6 +143,12 @@ func listTests(root string, suites []string, run string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// hasOut says whether a test of the message suite says what it prints.
+func hasOut(f string) bool {
+	_, err := os.Stat(strings.TrimSuffix(f, filepath.Ext(f)) + ".out")
+	return err == nil
 }
 
 // bigHeap is V8's own heap limit on a 64-bit machine, in MB.

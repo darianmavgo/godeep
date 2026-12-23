@@ -1,9 +1,11 @@
 package v8
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
+	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 )
@@ -31,8 +33,12 @@ type trace struct {
 
 // hiddenFrame reports builtins that V8 leaves out of stack traces.
 func (iso *Isolate) hiddenFrame(fn *value.Function) bool {
-	if fn == nil || fn.Bytecode != nil {
+	if fn == nil {
 		return false
+	}
+	if fn.Bytecode != nil {
+		b, ok := fn.Bytecode.(*ignition.BytecodeArray)
+		return ok && b.Src() != nil && b.Src().Internal
 	}
 	if fn.Bound != nil {
 		return true
@@ -244,10 +250,14 @@ func (s *callSite) position() (file string, offset, line, col int) {
 	if b == nil || b.Src() == nil {
 		return "", 0, 0, 0
 	}
+	return position(b, s.pc)
+}
+
+func position(b *ignition.BytecodeArray, pc int) (file string, offset, line, col int) {
 	src := b.Src()
-	start, end, _ := b.Pos(s.pc)
-	if s.pc < len(b.Code) && end <= len(src.Text) {
-		switch b.Code[s.pc].Op {
+	start, end, _ := b.Pos(pc)
+	if pc < len(b.Code) && end <= len(src.Text) {
+		switch b.Code[pc].Op {
 		case ignition.OpCallProperty, ignition.OpCallPropertySpread:
 			// The name of the method.
 			i := end
@@ -266,6 +276,42 @@ func (s *callSite) position() (file string, offset, line, col int) {
 	line, col = src.Line(min(start, len(src.Text)))
 	return src.Name, start, line, col
 }
+
+// Where says where err was thrown: the script, and the line and column in it.
+// All are empty if that is not known.
+func (iso *Isolate) Where(err error) (script string, line, col int) {
+	var se *ast.SyntaxError
+	if errors.As(err, &se) {
+		return se.File, se.Line, se.Col
+	}
+	var je *ignition.JSException
+	if !errors.As(err, &je) {
+		return "", 0, 0
+	}
+	if je.At != nil {
+		return je.At.Script, je.At.Line, je.At.Col
+	}
+	if b := je.Code; b != nil && b.Src() != nil && !b.Src().Internal {
+		script, _, line, col = position(b, je.PC)
+		return script, line, col
+	}
+	// An error knows where it was made.
+	if o := je.Val.Obj(); je.Val.Kind() == value.KindObject && o != nil {
+		if t := traceOf(o); t != nil {
+			for i := range t.sites {
+				if s := &t.sites[i]; s.ba() != nil && !iso.hiddenFrame(s.fn) {
+					script, _, line, col = s.position()
+					return script, line, col
+				}
+			}
+		}
+	}
+	return "", 0, 0
+}
+
+// Caught returns v as the exception that a script has just caught, with where
+// it was thrown.
+func (iso *Isolate) Caught(v V) *ignition.JSException { return iso.frames.Caught(v) }
 
 func identByte(c byte) bool {
 	return c == '_' || c == '$' || c == '#' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
@@ -458,6 +504,13 @@ func (iso *Isolate) formatTrace(ctx Ctx, o V, t *trace) (V, error) {
 }
 
 type tracer interface{ stackTrace() *trace }
+
+func traceOf(o *value.Object) *trace {
+	if t, ok := o.Data.(tracer); ok {
+		return t.stackTrace()
+	}
+	return nil
+}
 
 func (t *trace) stackTrace() *trace { return t }
 

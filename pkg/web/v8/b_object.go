@@ -740,7 +740,7 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 		}
 		prog, err := ast.ParseFunctionWith(strings.Join(parts, ","), body, async, gen, ast.Options{ExperimentalRegexp: iso.experimentalRegexp})
 		if err != nil {
-			return V{}, iso.syntaxError(err)
+			return V{}, iso.syntaxError(err, "")
 		}
 		f := ignition.NewClosure(ignition.CompileFunction(prog), nil)
 		f.Source = dynamicFunctionSource(f.Source)

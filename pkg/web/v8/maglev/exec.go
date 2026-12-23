@@ -574,7 +574,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				return vals[n.R0], nil
 			case OpThrow:
 				info.PC = n.PC
-				fail, at = &ignition.JSException{Val: vals[n.R0]}, n.Node
+				fail, at = ignition.ThrowOf(host, g.Bytecode, n.PC, vals[n.R0]), n.Node
 				goto thrown
 			}
 		}
@@ -597,6 +597,9 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 		continue
 
 	thrown:
+		if je, ok := fail.(*ignition.JSException); ok {
+			je.Locate(g.Bytecode, at.PC)
+		}
 		if len(scr.Tries) == 0 || at.Deopt == nil {
 			return value.Value{}, fail
 		}
@@ -641,6 +644,9 @@ func catch(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *
 	v, ok := ignition.ToException(ctx, host, err)
 	if !ok {
 		return value.Value{}, err
+	}
+	if je, ok := err.(*ignition.JSException); ok {
+		host.Frames().Catch(je)
 	}
 	_, regs := state(host, g, n.Deopt, vals, i32, f64, bools)
 	if n.Op == OpRuntime && n.Slot != 0 {
