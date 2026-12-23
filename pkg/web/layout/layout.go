@@ -129,6 +129,7 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 }
 
 type intrKey struct {
+	min  bool // min-content
 	node *dom.Node
 	cbW  int64 // rounded to 0.25px to avoid float noise
 }
@@ -2574,62 +2575,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		return usedH
 	}
 
-	// Row flexbox layout: compute hypothetical main sizes (flex-basis -> width -> intrinsic),
-	// split into flex lines when flex-wrap is wrap/wrap-reverse, then resolve each line.
-	hypoW := make([]float64, len(items))
-	hasSpecBase := make([]bool, len(items))
-	grows := make([]float64, len(items))
-	shrinks := make([]float64, len(items))
-	for i := range shrinks {
-		shrinks[i] = 1
-	}
+	// Row flexbox layout: split the items into lines by their hypothetical
+	// sizes, then resolve the lengths of each line (CSS Flexbox 9.7).
+	flex := make([]flexItem, len(items))
 	for i, it := range items {
-		if it.Type == dom.TypeElement {
-			cst := e.style(it)
-			grows[i] = cst.FlexGrow
-			shrinks[i] = cst.FlexShrink
-			pad := resolveSides(cst.Padding, cst.FontSize, contentW)
-			bw := cst.BorderWidth
-			ml, _ := marginUsed(cst.Margin[3], cst.FontSize, contentW)
-			mr, _ := marginUsed(cst.Margin[1], cst.FontSize, contentW)
-			mainLen := cst.FlexBasis
-			if mainLen.Unit == css.UnitAuto {
-				mainLen = cst.Width
-			}
-			if mainLen.Unit != css.UnitAuto {
-				if w, ok := css.Resolve(mainLen, cst.FontSize, contentW); ok {
-					if cst.BoxSizing != "border-box" {
-						w += pad[1] + pad[3] + bw[1] + bw[3]
-					}
-					w += ml + mr
-					if cst.MaxWidth.Unit != css.UnitAuto {
-						if mw, ok := css.Resolve(cst.MaxWidth, cst.FontSize, contentW); ok {
-							if cst.BoxSizing != "border-box" {
-								mw += pad[1] + pad[3] + bw[1] + bw[3]
-							}
-							mw += ml + mr
-							if mw >= 0 && w > mw {
-								w = mw
-							}
-						}
-					}
-					hypoW[i] = w
-					hasSpecBase[i] = true
-					continue
-				}
-			}
-			iw := e.intrinsicBorderBoxWidth(it, contentW) + ml + mr
-			if iw > contentW {
-				iw = contentW
-			}
-			hypoW[i] = iw
-			continue
-		}
-		iw := e.intrinsicInlineWidth([]*dom.Node{it}, contentW)
-		if iw > contentW {
-			iw = contentW
-		}
-		hypoW[i] = iw
+		flex[i] = e.flexItem(it, contentW)
 	}
 
 	type flexLine struct {
@@ -2643,7 +2593,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		start := 0
 		lineW := 0.0
 		for i := range items {
-			w := hypoW[i]
+			w := flex[i].hypothetical()
 			need := w
 			if i > start {
 				need += gap
@@ -2669,6 +2619,10 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		rowGap = st.Gap
 	}
 	cy := contentY
+	flexCBH := -1.0
+	if heightSet {
+		flexCBH = specH
+	}
 	for li, fl := range lines {
 		lineItems := items[fl.start:fl.end]
 		nItems := len(lineItems)
@@ -2677,71 +2631,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		if availW < 0 {
 			availW = 0
 		}
-		baseW := make([]float64, nItems)
-		totalFixed := 0.0
-		totalGrow := 0.0
-		for i := 0; i < nItems; i++ {
-			gi := fl.start + i
-			baseW[i] = hypoW[gi]
-			totalFixed += baseW[i]
-			totalGrow += grows[gi]
-		}
-		if totalFixed > availW && totalFixed > 0 {
-			overflow := totalFixed - availW
-			totalScaledShrink := 0.0
-			for i := 0; i < nItems; i++ {
-				gi := fl.start + i
-				if shrinks[gi] > 0 && baseW[i] > 0 {
-					totalScaledShrink += shrinks[gi] * baseW[i]
-				}
-			}
-			if totalScaledShrink > 0 {
-				newTotal := 0.0
-				for i := 0; i < nItems; i++ {
-					gi := fl.start + i
-					if shrinks[gi] > 0 && baseW[i] > 0 {
-						delta := overflow * (shrinks[gi] * baseW[i] / totalScaledShrink)
-						baseW[i] -= delta
-						if baseW[i] < 0 {
-							baseW[i] = 0
-						}
-					}
-					newTotal += baseW[i]
-				}
-				totalFixed = newTotal
-			}
-		}
-		remaining := availW - totalFixed
-		if remaining < 0 {
-			remaining = 0
-		}
-		for i := 0; i < nItems; i++ {
-			gi := fl.start + i
-			if totalGrow > 0 && grows[gi] > 0 {
-				baseW[i] += remaining * (grows[gi] / totalGrow)
-				// Respect max-width when distributing flex-grow.
-				if it := lineItems[i]; it.Type == dom.TypeElement {
-					cst := e.style(it)
-					if cst.MaxWidth.Unit != css.UnitAuto {
-						if mw, ok := css.Resolve(cst.MaxWidth, cst.FontSize, contentW); ok {
-							pad := resolveSides(cst.Padding, cst.FontSize, contentW)
-							ml, _ := marginUsed(cst.Margin[3], cst.FontSize, contentW)
-							mr, _ := marginUsed(cst.Margin[1], cst.FontSize, contentW)
-							if cst.BoxSizing != "border-box" {
-								mw += pad[1] + pad[3] + cst.BorderWidth[1] + cst.BorderWidth[3]
-							}
-							mw += ml + mr
-							if mw >= 0 && baseW[i] > mw {
-								baseW[i] = mw
-							}
-						}
-					}
-				}
-			}
-			if baseW[i] < 1 {
-				baseW[i] = 1
-			}
-		}
+		baseW := resolveFlex(flex[fl.start:fl.end], availW)
 
 		cx := contentX
 		maxH := 0.0
@@ -2749,7 +2639,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		for i, it := range lineItems {
 			var child *Box
 			if it.Type == dom.TypeElement {
-				child = e.layoutFlexItem(it, cx, cy, baseW[i])
+				child = e.layoutFlexItem(it, cx, cy, baseW[i], flexCBH)
 			} else {
 				wrapped := e.wrapLines([]*dom.Node{it}, st, cx, cy, baseW[i], -1)
 				if len(wrapped) > 0 {
@@ -2870,34 +2760,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			cy += rowGap
 		}
 	}
-	_ = hasSpecBase
 	return cy - contentY
-}
-
-// layoutFlexItem lays out a row flex item at its already-resolved flex outer
-// width so percentage width/max-width (e.g. flex-basis: 50%; max-width: 50%)
-// are not re-applied a second time against the item's own slot width.
-func (e *engine) layoutFlexItem(n *dom.Node, x, y, slotW float64) *Box {
-	st := e.style(n)
-	if st != nil && (st.Width.Unit == css.UnitPercent || st.MaxWidth.Unit == css.UnitPercent || st.FlexBasis.Unit != css.UnitAuto) {
-		orig := e.styles[n]
-		cp := *st
-		if cp.Width.Unit == css.UnitPercent {
-			cp.Width = css.Length{Unit: css.UnitAuto}
-		}
-		if cp.MaxWidth.Unit == css.UnitPercent {
-			cp.MaxWidth = css.Length{Unit: css.UnitAuto}
-		}
-		e.styles[n] = &cp
-		box := e.layoutBlock(n, x, y, slotW, -1)
-		if orig != nil {
-			e.styles[n] = orig
-		} else {
-			delete(e.styles, n)
-		}
-		return box
-	}
-	return e.layoutBlock(n, x, y, slotW, -1)
 }
 
 func marginCollapseOverlap(mb, mt float64) float64 {

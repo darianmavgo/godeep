@@ -1,0 +1,288 @@
+package layout
+
+import (
+	"math"
+	"strings"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+)
+
+// flexItem is what a row needs to know to size an item. The widths take in
+// its margins.
+type flexItem struct {
+	base         float64
+	min, max     float64
+	grow, shrink float64
+	chrome       float64 // margins, borders and padding, which don't shrink
+}
+
+func (f *flexItem) clamp(w float64) float64 { return max(f.min, min(f.max, w)) }
+
+func (f *flexItem) hypothetical() float64 { return f.clamp(f.base) }
+
+func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
+	if n.Type != dom.TypeElement {
+		return flexItem{
+			base: e.intrinsicInlineWidth([]*dom.Node{n}, contentW),
+			min:  e.minInlineWidth([]*dom.Node{n}, contentW), max: math.Inf(1), shrink: 1,
+		}
+	}
+	st := e.style(n)
+	pad := resolveSides(st.Padding, st.FontSize, contentW)
+	inner := pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
+	ml, _ := marginUsed(st.Margin[3], st.FontSize, contentW)
+	mr, _ := marginUsed(st.Margin[1], st.FontSize, contentW)
+	// outer is a length as the width of the item with its margins.
+	outer := func(l css.Length) (float64, bool) {
+		if l.Unit == css.UnitAuto {
+			return 0, false
+		}
+		w, ok := css.Resolve(l, st.FontSize, contentW)
+		if !ok || w < 0 {
+			return 0, false
+		}
+		if st.BoxSizing == "border-box" {
+			w = max(w, inner)
+		} else {
+			w += inner
+		}
+		return w + ml + mr, true
+	}
+	f := flexItem{max: math.Inf(1), grow: st.FlexGrow, shrink: st.FlexShrink, chrome: inner + ml + mr}
+	if w, ok := outer(st.MaxWidth); ok {
+		f.max = w
+	}
+	width, hasWidth := outer(st.Width)
+	if w, ok := outer(st.FlexBasis); ok {
+		f.base = w
+	} else if hasWidth {
+		f.base = width
+	} else {
+		f.base = e.intrinsicBorderBoxWidth(n, contentW) + ml + mr
+	}
+	if w, ok := outer(st.MinWidth); ok {
+		f.min = w
+	} else if st.Overflow != "hidden" && f.shrink > 0 {
+		// An item doesn't get narrower than its longest word, unless it says so.
+		f.min = min(e.minContentWidthUncached(n, contentW, false)+ml+mr, f.max)
+		if hasWidth {
+			f.min = min(f.min, width)
+		}
+	}
+	f.min = max(f.min, f.chrome)
+	return f
+}
+
+// resolveFlex divides avail among the items of a line.
+func resolveFlex(items []flexItem, avail float64) []float64 {
+	w := make([]float64, len(items))
+	frozen := make([]bool, len(items))
+	total := 0.0
+	for i := range items {
+		w[i] = items[i].hypothetical()
+		total += w[i]
+	}
+	growing := total < avail
+	left := 0
+	for i := range items {
+		f := &items[i]
+		if growing && (f.grow <= 0 || f.base > w[i]) || !growing && (f.shrink <= 0 || f.base < w[i]) {
+			frozen[i] = true
+		} else {
+			left++
+		}
+	}
+	first := math.NaN()
+	for left > 0 {
+		free, factors, scaled := avail, 0.0, 0.0
+		for i := range items {
+			f := &items[i]
+			switch {
+			case frozen[i]:
+				free -= w[i]
+				continue
+			case growing:
+				factors += f.grow
+			default:
+				factors += f.shrink
+				scaled += f.shrink * max(0, f.base-f.chrome)
+			}
+			free -= f.base
+		}
+		if math.IsNaN(first) {
+			first = free
+		}
+		if factors < 1 && math.Abs(first*factors) < math.Abs(free) {
+			free = first * factors
+		}
+		violation := 0.0
+		want := make([]float64, len(items))
+		for i := range items {
+			if frozen[i] {
+				continue
+			}
+			f := &items[i]
+			want[i] = f.base
+			if growing {
+				want[i] += free * f.grow / factors
+			} else if scaled > 0 {
+				want[i] += free * f.shrink * max(0, f.base-f.chrome) / scaled
+			}
+			w[i] = f.clamp(want[i])
+			violation += w[i] - want[i]
+		}
+		for i := range items {
+			if !frozen[i] && (violation == 0 || violation > 0 && w[i] > want[i] || violation < 0 && w[i] < want[i]) {
+				frozen[i] = true
+				left--
+			}
+		}
+	}
+	return w
+}
+
+// layoutFlexItem lays out an item of a row, w wide with its margins.
+func (e *engine) layoutFlexItem(n *dom.Node, x, y, w, cbH float64) *Box {
+	st := e.style(n)
+	if st.Display == "none" {
+		return nil
+	}
+	cp := *st
+	auto := css.Length{Unit: css.UnitAuto}
+	cp.MinWidth, cp.MaxWidth = auto, auto
+	pad := resolveSides(st.Padding, st.FontSize, w)
+	ml, _ := marginUsed(st.Margin[3], st.FontSize, w)
+	mr, _ := marginUsed(st.Margin[1], st.FontSize, w)
+	width := w - ml - mr
+	if st.BoxSizing != "border-box" {
+		width -= pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
+	}
+	cp.Width = css.Length{Unit: css.UnitPx, Value: max(0, width)}
+	orig, had := e.styles[n]
+	e.styles[n] = &cp
+	b := e.layoutBlock(n, x, y, w, cbH)
+	if had {
+		e.styles[n] = orig
+	} else {
+		delete(e.styles, n)
+	}
+	if b != nil && b.Style == &cp {
+		b.Style = st
+	}
+	return b
+}
+
+// minInlineWidth is the width of the widest piece of a line that can't break.
+func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
+	atoms := e.collect(nodes, cbW, -1, true)
+	w := 0.0
+	for i := range atoms {
+		if i == 0 || canBreak(atoms, i) || atoms[i-1].kind == atomSpace || atoms[i-1].kind == atomChance {
+			if k := atoms[i].kind; k != atomSpace && k != atomBreak && k != atomChance {
+				w = max(w, clusterWidth(atoms, i))
+			}
+		}
+	}
+	return math.Ceil(w)
+}
+
+// minContentWidth is the width of the border box of n when every line that
+// can end does. Of a table or a grid it is a lower bound.
+func (e *engine) minContentWidth(n *dom.Node, cbW float64) float64 {
+	key := intrKey{node: n, cbW: int64(math.Round(cbW * 4)), min: true}
+	if v, ok := e.intrCache[key]; ok {
+		return v
+	}
+	v := e.minContentWidthUncached(n, cbW, true)
+	e.intrCache[key] = v
+	return v
+}
+
+// minContentWidthUncached leaves out the width n is given if ownWidth is false.
+func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool) float64 {
+	st := e.style(n)
+	if st.Display == "none" {
+		return 0
+	}
+	if _, ok := e.replacedElem(n); ok || n.Tag == "input" || n.Tag == "textarea" || n.Tag == "select" {
+		if st.Width.Unit == css.UnitPercent || st.MaxWidth.Unit == css.UnitPercent {
+			return 0 // it gives way
+		}
+		return e.intrinsicBorderBoxWidth(n, cbW)
+	}
+	if ownWidth && st.Width.Unit != css.UnitAuto && st.Width.Unit != css.UnitPercent {
+		return e.intrinsicBorderBoxWidth(n, cbW)
+	}
+	pad := resolveSides(st.Padding, st.FontSize, cbW)
+	chrome := pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
+	w := 0.0
+	outer := func(c *dom.Node) float64 {
+		cst := e.style(c)
+		if cst.Position == "absolute" || cst.Position == "fixed" {
+			return 0
+		}
+		ml, _ := marginUsed(cst.Margin[3], cst.FontSize, cbW)
+		mr, _ := marginUsed(cst.Margin[1], cst.FontSize, cbW)
+		return e.minContentWidth(c, cbW) + ml + mr
+	}
+	if strings.HasSuffix(st.Display, "flex") {
+		row := st.FlexDirection != "column" && st.FlexDirection != "column-reverse" && st.FlexWrap != "wrap" && st.FlexWrap != "wrap-reverse"
+		sum, count := 0.0, 0
+		var walk func(parent *dom.Node)
+		walk = func(parent *dom.Node) {
+			for _, c := range e.composedChildren(parent) {
+				cw := 0.0
+				switch {
+				case c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "":
+					cw = e.minInlineWidth([]*dom.Node{c}, cbW)
+				case c.Type != dom.TypeElement:
+					continue
+				default:
+					cst := e.style(c)
+					if cst.Display == "none" || cst.Position == "absolute" || cst.Position == "fixed" {
+						continue
+					}
+					if cst.Display == "contents" {
+						walk(c)
+						continue
+					}
+					cw = outer(c)
+				}
+				sum += cw
+				count++
+				w = max(w, cw)
+			}
+		}
+		walk(n)
+		if row {
+			w = max(w, sum+st.ColGap*float64(max(count-1, 0)))
+		}
+	} else {
+		for _, seg := range e.partition(n) {
+			if seg.block != nil {
+				w = max(w, outer(seg.block))
+			} else {
+				w = max(w, e.minInlineWidth(seg.inlines, cbW))
+			}
+		}
+	}
+	w += chrome
+	limit := func(l css.Length) (float64, bool) {
+		if l.Unit == css.UnitAuto || l.Unit == css.UnitPercent {
+			return 0, false
+		}
+		v, ok := css.Resolve(l, st.FontSize, cbW)
+		if st.BoxSizing != "border-box" {
+			v += chrome
+		}
+		return v, ok
+	}
+	if v, ok := limit(st.MaxWidth); ok {
+		w = min(w, v)
+	}
+	if v, ok := limit(st.MinWidth); ok {
+		w = max(w, v)
+	}
+	return max(w, chrome)
+}
