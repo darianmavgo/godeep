@@ -10,7 +10,7 @@
   "buttons": "left",
   "menus": [
     {"id": "logo", "items": [
-      {"label": "About GoDeep", "action": "about"},
+      {"label": "About System", "action": "about"},
       {"rule": true},
       {"label": "System Settings…", "action": "settings"},
       {"label": "Desktop Mode", "list": "modes"},

@@ -506,7 +506,7 @@ type desktopAction struct {
 	menu *openMenu   // popup
 }
 
-// aboutLines is what "About GoDeep" says.
+// aboutLines is the software About System shows.
 func aboutLines(env Env) []string {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
@@ -892,8 +892,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				dk.sleepNow()
 			case "about":
 				shut()
-				overlayKind = "help"
-				_ = dk.overlay(ctx, "About GoDeep", aboutLines(env))
+				dk.openAbout(groupOverview)
 			case "key": // as if pressed
 				shut()
 				dk.press(a.name)
@@ -1268,6 +1267,7 @@ var menuApps = []deskApp{
 	{"Grok", "AI in a terminal (grok)", inTerminal("grok")},
 	{"Antigravity", "AI in a terminal (agy)", inTerminal("agy")},
 	{"Activity", "Processes and memory (top)", inTerminal("top")},
+	{"About System", "The software, the hardware and the Mac's whole device tree (about)", func(ctx context.Context, dk *desktop) { dk.openAbout(groupOverview) }},
 	{"Hardware", "Devices and drivers (lsdev)", inTerminal("lsdev")},
 	{"Kernel Log", "The kernel log (dmesg)", inTerminal("dmesg")},
 	{"Demo", "Run feature test & showcase (demo)", inTerminal("demo")},
