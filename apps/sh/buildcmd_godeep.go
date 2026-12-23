@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"time"
 
+	"godeep/fs/zipfs"
 	"godeep/internal/kernelbuild"
 	"godeep/kernel/proc"
 	"godeep/kernel/prog"
@@ -16,14 +18,17 @@ import (
 	"godeep/tools/mkimage"
 )
 
-// Where the kernel builds itself: make toolchain-sync's source tree, with
-// the build cache and the results beside it.
+// Where the kernel builds itself: the source from make toolchain-sync, one
+// archive read in place or a directory tree, with the build cache and the
+// results beside it.
 const (
-	selfVolume = "GODEEPDATA"
-	selfSource = "go/godeep"
-	selfOut    = "go/out"
-	selfELF    = selfOut + "/godeep-applem1.elf"
-	selfImage  = selfOut + "/godeep-applem1.img"
+	selfArchive = "go/src.zip"
+	selfMount   = "gosrc" // the archive, while a build reads it
+	selfVolume  = "GODEEPDATA"
+	selfSource  = "go/godeep"
+	selfOut     = "go/out"
+	selfELF     = selfOut + "/godeep-applem1.elf"
+	selfImage   = selfOut + "/godeep-applem1.img"
 )
 
 // buildKernel builds the Mac kernel with the go command in this kernel and
@@ -44,11 +49,27 @@ func buildKernel(ctx context.Context, env Env, p *proc.Proc) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("build: %s: is read-only", selfVolume)
 	}
-	if _, err := readVFSFile(ctx, vol, selfSource+"/go.mod"); err != nil {
-		return "", fmt.Errorf("build: no source tree at %s:/%s (make toolchain-sync writes it): %w", selfVolume, selfSource, err)
+	src, srcDir, goroot := vfs.Volume(vol), selfSource, "" // go finds GODEEPDATA:/go/root itself
+	srcVol := selfVolume
+	if b, err := readVFSFile(ctx, vol, selfArchive); err == nil {
+		if !env.FS.CanMount() {
+			return "", errors.New("build: this shell can't mount volumes")
+		}
+		z, err := zipfs.New(bytes.NewReader(b), int64(len(b)), selfMount)
+		if err != nil {
+			return "", fmt.Errorf("build: %s:/%s: %w", selfVolume, selfArchive, err)
+		}
+		env.FS.Mount(selfMount, z)
+		defer env.FS.Unmount(selfMount)
+		src, srcVol, srcDir, goroot = z, selfMount, "godeep", "/mnt/"+selfMount+"/root"
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("build: %s:/%s: %w", selfVolume, selfArchive, err)
+	}
+	if _, err := readVFSFile(ctx, src, srcDir+"/go.mod"); err != nil {
+		return "", fmt.Errorf("build: no source at %s:/%s or /%s (make toolchain-sync writes it): %w", selfVolume, selfArchive, selfSource, err)
 	}
 	// Trees from before CommitFile build too: their kernel shows no commit.
-	commit, _ := readVFSFile(ctx, vol, selfSource+"/"+kernelbuild.CommitFile)
+	commit, _ := readVFSFile(ctx, src, srcDir+"/"+kernelbuild.CommitFile)
 	mkdirAllVFS(w, selfOut)
 
 	board := kernelbuild.Boards["applem1"]
@@ -60,17 +81,21 @@ func buildKernel(ctx context.Context, env Env, p *proc.Proc) (string, error) {
 	if p != nil {
 		parent = p.PID
 	}
+	// The cache is on the disk: in memory it would take the heap the
+	// compiler needs, and a restart would lose it.
+	goEnv := append(kernelbuild.Env(), "CGO_ENABLED=0", "GOTOOLCHAIN=local", "GOWORK=off",
+		"GOCACHE=/mnt/"+selfVolume+"/go/cache")
+	if goroot != "" {
+		goEnv = append(goEnv, "GOROOT="+goroot)
+	}
 	start := time.Now()
 	child := env.Table.Spawn(programContext(ctx, env), parent, proc.Spec{
 		Name: "go",
-		Args: []string{"-C", selfVolume + ":/" + selfSource, "build", "-mod=vendor",
+		Args: []string{"-C", srcVol + ":/" + srcDir, "build", "-mod=vendor",
 			"-tags", kernelbuild.BuildTags(board.Tags), "-trimpath",
 			"-ldflags", board.LinkFlags("", string(commit)),
 			"-o", selfVolume + ":/" + selfELF, "./cmd/godeep"},
-		// The cache is on the disk: in memory it would take the heap the
-		// compiler needs, and a restart would lose it.
-		Env: append(kernelbuild.Env(), "CGO_ENABLED=0", "GOTOOLCHAIN=local", "GOWORK=off",
-			"GOCACHE=/mnt/"+selfVolume+"/go/cache"),
+		Env:    goEnv,
 		Stdout: env.out(),
 		Main:   gocmd.Main,
 	})
