@@ -910,7 +910,7 @@
       D("setAttr", this[ID], n, v);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (mine) _int.__guard(def.attribute, this, [low, old, v, null]);
-      if (relink || tag === "img" && low === "src" && v !== "") __host("resource", this[ID]);
+      if (relink || tag === "img" && (low === "src" && v !== "" || low === "srcset" || low === "sizes" && this.hasAttribute("srcset"))) __host("resource", this[ID]);
     }
     setAttributeNS(ns, n, v) { if (this.ownerDocument[NS] === "xml") return this.setAttribute(n, v); this.setAttribute(String(n).replace(/^.*:/, ""), v); }
     removeAttribute(n) {
@@ -1336,8 +1336,8 @@
     height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) ? Math.round(rawD("rect", this[ID])[3]) || this.naturalHeight : v; }, set(v) { this.setAttribute("height", v); } },
     naturalWidth: { get() { return (__host("imageSize", this[ID]) || [0, 0])[0]; } },
     naturalHeight: { get() { return (__host("imageSize", this[ID]) || [0, 0])[1]; } },
-    complete: { get() { return !this.getAttribute("src") || __host("imageSize", this[ID]) !== null; } },
-    currentSrc: { get() { return this.src; } },
+    complete: { get() { return !this.getAttribute("src") && !this.getAttribute("srcset") || __host("imageSize", this[ID]) !== null; } },
+    currentSrc: { get() { const s = __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
   });
   Img.prototype.decode = function () { return Promise.resolve(); };
   define(g, "Image", function Image(w, h) {

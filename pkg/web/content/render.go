@@ -121,6 +121,7 @@ type Page struct {
 	Replaced          map[*dom.Node]image.Image
 	parked            map[weak.Pointer[dom.Node]]image.Image // of elements outside the document
 	broken            map[weak.Pointer[dom.Node]]string      // the src of pictures that failed
+	chosen            map[weak.Pointer[dom.Node]]string      // the file of each picture that has several
 	imageEvents       imageEvents
 	docInfo           atomic.Pointer[docInfo] // for docSeen
 	bodyPolicy        string                  // the referrer policy of a <meta> outside the head
@@ -452,6 +453,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if err != nil {
 		return nil, err
 	}
+	markup = strings.TrimPrefix(markup, "\uFEFF")
 	var doc *dom.Node
 	if opt.NoJS {
 		doc, err = dom.ParseNoScript(markup)
@@ -564,13 +566,13 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				sheetItems = append(sheetItems, sheetItem{node: n, href: href, media: media})
 			} else if hasWord(rel, "preload") {
 				media := strings.TrimSpace(n.Get("media"))
-				if isNonScreenMedia(media) {
+				if isNonScreenMedia(media) || strings.TrimSpace(media) != "" && !css.EvalMediaFor(media, vw, vh, out.DarkMode()) {
 					break
 				}
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = firstSrcsetURL(n.Get("imagesrcset"))
+					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), vw, func(q string) bool { return css.EvalMediaFor(q, vw, vh, out.DarkMode()) }), 1).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})
@@ -581,11 +583,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				}
 			}
 		case "img":
-			src := strings.TrimSpace(n.Get("src"))
-			if src == "" {
-				src = firstSrcsetURL(n.Get("srcset"))
-			}
-			if src != "" {
+			if src := out.choosePicture(n); src != "" {
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 			}
 		case "video":
@@ -811,7 +809,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			Referer:    meta.Referer,
 			Origin:     meta.Origin,
 		})
-		sheetTexts[i], sheetReadable[i] = string(b), meta.Readable
+		sheetTexts[i], sheetReadable[i] = sheetText(b), meta.Readable
 	})
 	wg.Wait()
 

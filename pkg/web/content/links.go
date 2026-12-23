@@ -87,7 +87,7 @@ func (p *Page) loadLink(n *dom.Node) {
 				return // it names something else by now
 			}
 			if err == nil && l.sheet && isConnected(n) {
-				txt := string(b)
+				txt := sheetText(b)
 				if u, uerr := url.Parse(meta.URL); uerr == nil && u.Scheme != "" {
 					if p.cssReferrers == nil {
 						p.cssReferrers = map[string]cssReferrer{}

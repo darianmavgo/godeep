@@ -228,23 +228,8 @@ func escapeCSSString(s string) string {
 	return s
 }
 
-// firstSrcsetURL extracts the first image candidate URL from an HTML srcset or
-// imagesrcset attribute (handling URLs that may contain commas only when
-// followed by a non-whitespace descriptor).
-func firstSrcsetURL(srcset string) string {
-	s := strings.TrimSpace(srcset)
-	if s == "" {
-		return ""
-	}
-	// Strip leading commas.
-	s = strings.TrimLeft(s, ", \t\r\n")
-	if s == "" {
-		return ""
-	}
-	// Candidate URL runs until whitespace or a trailing comma.
-	end := strings.IndexAny(s, " \t\r\n")
-	if end >= 0 {
-		s = s[:end]
-	}
-	return strings.TrimRight(s, ",")
+// sheetText is the text of a stylesheet's file, without the byte order mark
+// that some begin with: it would be taken for a part of the first selector.
+func sheetText(b []byte) string {
+	return strings.TrimPrefix(string(b), "\uFEFF")
 }

@@ -50,6 +50,8 @@ type Node struct {
 	StyleRec   any
 	// State is what the person does with the element.
 	State State
+	// Density is how many pixels of an img's file make a CSS pixel; 0 is one.
+	Density float32
 	// Script is what package js keeps about the node.
 	Script any
 

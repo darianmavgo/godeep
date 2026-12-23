@@ -568,12 +568,12 @@ func (p *Page) loadStyleImages(changed []*css.Style) {
 // n, and fires load or error when it ends. The script goes on meanwhile, as
 // in any browser.
 func (p *Page) loadScriptImage(n *dom.Node, id int) {
-	src := n.Get("src")
+	src := p.choosePicture(n)
 	if src == "" || p.fetcher == nil || p.Runtime == nil {
 		return
 	}
 	p.downloadImage(&imageJob{ref: src, from: p.from(n)}, func(img image.Image) {
-		if n.Get("src") != src {
+		if p.imageSrc(n) != src {
 			return // changed again: that download reports
 		}
 		if img != nil {
@@ -769,7 +769,7 @@ func (p *Page) ApplyAsyncImages() bool {
 				if _, exists := p.Replaced[n]; exists {
 					continue // JS or an <img> claimed it meanwhile
 				}
-			} else if n.Get("src") != j.ref {
+			} else if n.Tag == "img" && p.imageSrc(n) != j.ref {
 				continue // JS changed the src; js.go loads the new one
 			}
 			p.Replaced[n] = j.img

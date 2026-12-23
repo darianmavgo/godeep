@@ -1638,6 +1638,9 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 	if img != nil {
 		b := img.Bounds()
 		iw, ih = float64(b.Dx()), float64(b.Dy())
+		if d := float64(n.Density); d > 0 && n.Tag == "img" {
+			iw, ih = iw/d, ih/d
+		}
 	}
 	if n.Tag == "canvas" || (n.Tag == "video" && img == nil) {
 		if !aok {
