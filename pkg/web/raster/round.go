@@ -1,6 +1,9 @@
 package skia
 
-import "math"
+import (
+	"image"
+	"math"
+)
 
 // Radii are the radii of a box's corners: top left, top right, bottom right
 // and bottom left.
@@ -80,4 +83,60 @@ func (r Radii) inner(bw [4]float64) Radii {
 		r[i] = math.Max(0, r[i]-max(bw[i], bw[(i+3)%4]))
 	}
 	return r
+}
+
+// ClipCorners keeps what is painted next inside a box with round corners: it
+// saves the pixels at the corners, and the function it returns puts back what
+// lies outside them. A nil function has nothing to put back.
+func ClipCorners(dst *image.NRGBA, box image.Rectangle, radii Radii) (restore func()) {
+	radii = radii.Fit(float64(box.Dx()), float64(box.Dy()))
+	type corner struct {
+		r   image.Rectangle
+		pix []byte
+	}
+	var saved []corner
+	for i, rad := range radii {
+		n := int(math.Ceil(rad))
+		if rad <= 0.5 {
+			continue
+		}
+		at := box.Min
+		if i == 1 || i == 2 {
+			at.X = box.Max.X - n
+		}
+		if i >= 2 {
+			at.Y = box.Max.Y - n
+		}
+		r := image.Rectangle{Min: at, Max: at.Add(image.Pt(n, n))}.Intersect(dst.Bounds())
+		if r.Empty() {
+			continue
+		}
+		pix := make([]byte, 0, r.Dx()*r.Dy()*4)
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			pix = append(pix, dst.Pix[dst.PixOffset(r.Min.X, y):dst.PixOffset(r.Max.X-1, y)+4]...)
+		}
+		saved = append(saved, corner{r, pix})
+	}
+	if saved == nil {
+		return nil
+	}
+	return func() {
+		x0, y0, x1, y1 := float64(box.Min.X), float64(box.Min.Y), float64(box.Max.X), float64(box.Max.Y)
+		for _, c := range saved {
+			old := c.pix
+			for y := c.r.Min.Y; y < c.r.Max.Y; y++ {
+				off := dst.PixOffset(c.r.Min.X, y)
+				for x := c.r.Min.X; x < c.r.Max.X; x, off, old = x+1, off+4, old[4:] {
+					cov := roundedRectCoverage(float64(x)+0.5, float64(y)+0.5, x0, y0, x1, y1, radii)
+					if cov >= 1 {
+						continue
+					}
+					for k := range 4 {
+						was, is := float64(old[k]), float64(dst.Pix[off+k])
+						dst.Pix[off+k] = uint8(was + (is-was)*cov + 0.5)
+					}
+				}
+			}
+		}
+	}
 }

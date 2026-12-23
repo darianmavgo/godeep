@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-402 capabilities of 130 drivers and subsystems: 172 confirmed native, 10 seen on Parallels.
+405 capabilities of 130 drivers and subsystems: 172 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -968,6 +968,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Nested column-flex height/grow, line-height units, and block-in-inline | 2026-12-22 07:50 |  |  | Propagated definite cbH into column-flex items, re-laid out grown flex items, added em/rem/% line-height strut units, and laid out block-in-inline boxes; verified via TestNestedColumnFlexGrowAndHeightPercent (50x) and webref diff https://github.com/login (pixdiff 17.08% -> 3.56%). |
 | float/clear, atomic inline-block/flex, Grid/Flexbox, Media L4, opacity | 2026-12-20 22:16 |  |  | Systemic pkg/web rendering upgrades verified against live Chrome (godev webref): Wikipedia pixdiff dropped 35.74% -> 20.94% (-41.4% relative, largest box 109,120px -> 1,242px, full 3-column Vector 2022 + floated infobox); GitHub height error cut 88.3% (+1148px -> +134px, full 2-column repo split); added CSS Media L4 not/or/calc(), float/clear + line wrapping, atomic inline-block/flex/table/grid + button/input, Flexbox margin:auto/align-self/contents, Grid multi-row areas/minmax/min-content, and paint opacity propagation; 3x pkg/web + apps/gofar tests, nofakes, go vet, and applem1 image build pass |
 | position:fixed pinning, positioned ancestor CB, column flex-grow | 2026-12-20 16:08 |  |  | Fixed position:fixed viewport containing block and scroll pinning in paint, position:absolute nearest positioned ancestor CB (skipping static wrappers), and column-flex flex-grow distribution; 5x host tests, nofakes, go vet, and applem1 kernel build pass; not tested on Parallels or native Mac yet |
+| set heights | 2026-12-23 01:30 |  |  | A box keeps its set height when its content is taller, and what it hides can't be clicked or lengthen the page: w3schools' menu bar no longer covers a third of the page. Seen on Windows with w3schools, GitHub, Wikipedia, pkg.go.dev and BBC. Boxes that should scroll still grow, as nothing scrolls inside a box yet; not seen natively |
 | text wrapping | 2026-12-22 22:07 |  |  | YouTube's titles wrap onto two lines and end in an ellipsis: pre-wrap and pre-line wrap, -webkit-line-clamp, text-overflow, overflow-wrap, word-break, nowrap spans, no-break spaces, and breaks after hyphens and between Chinese and Japanese characters. Seen on a local page on Windows, not on YouTube yet. Compiled for bare metal, not run there; Thai has no breaks |
 | width of boxes with floats | 2026-12-22 21:48 |  | 2026-12-22 21:53 | A box as wide as its content counts floats side by side, so w3schools' top menu is one row and no longer covers the page. On the M1 Pro: with bc09258e the top menu of w3schools.com/js is one row and no longer covers the page |
 
@@ -977,12 +978,14 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Corner radius and border of each side | 2026-12-22 21:19 |  |  | Each corner has its own radius, and a rounded border may leave out a side or color each one, so YouTube's search box and like/dislike buttons are round on one side as in Chromium. Checked on Windows with a page made of the same CSS, not on YouTube itself. Elliptical corners are drawn round |
 | dark mode (prefers-color-scheme), z-index, linear-gradient, box-shadow, SVG transforms | 2026-12-20 22:51 |  |  | Added per-Page/RuleSet prefers-color-scheme:dark\|light + live window.matchMedia change events (github.com/golang/go pixdiff vs Chrome dropped 91.58% -> 24.58%, -67pp; youtube.com 6.12%), z-index stacking order, linear-gradient with rounded-corner clipping, outer/inset SDF-Erfc box-shadow, and inline SVG <g transform>/viewBox/preserveAspectRatio/CSS sizing; 3x pkg/web + tools/webref tests, nofakes, go vet, and applem1 build pass |
+| round corners | 2026-12-23 01:30 |  |  | Round corners cut off all of a box's content, not only a picture directly inside it, as YouTube's thumbnails need. Seen on a test page on Windows, not on YouTube or natively |
 
 ## `pkg/web/raster`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AVIF images (gav1d) | 2026-12-22 20:39 |  | 2026-12-22 20:46 | YouTube results show their thumbnails in the GoFar window on the M1 Pro (2e2fd0ca), about 20 s after opening. YouTube sends AVIF whatever the Accept header says. About 2 ms each on the PC |
+| SVG colours | 2026-12-23 01:30 |  |  | SVG pictures take every CSS colour (names, rgb(), hsl()), where seven names and hex worked. Windows only so far |
 | SVG stroke/currentColor and system font fallback | 2026-12-20 16:08 |  |  | Added SVG stroke/stroke-width/stroke-opacity/currentColor rendering across rect/circle/ellipse/line/polyline/polygon/path and comma-separated font-family fallback resolution; 5x host tests, nofakes, and applem1 build pass; not tested on Parallels or native Mac yet |
 | Web fonts (@font-face, WOFF2) | 2026-12-22 21:15 |  | 2026-12-22 21:30 | On the M1 Pro with 93dbe1f4 YouTube draws in Roboto, and w3schools in its own font with its icons. Still wrong there: ecstuning.com's phone, chat, search and cart icons are empty boxes |
 | Windows Verdana and Arial system font loading | 2026-12-22 07:50 |  |  | Loaded native Windows arial.ttf and verdana.ttf families in sysfont_windows.go; verified via pkg/web/raster (50x) and HN/Wikipedia webref diffs. |

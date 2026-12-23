@@ -9,6 +9,10 @@ func (b *Box) HitTest(x, y float64) *dom.Node {
 	if b == nil {
 		return nil
 	}
+	inside := x >= b.X && x < b.X+b.W && y >= b.Y && y < b.Y+b.H
+	if !inside && b.clips() {
+		return nil
+	}
 	for i := len(b.Children) - 1; i >= 0; i-- {
 		if n := b.Children[i].HitTest(x, y); n != nil {
 			return n
@@ -32,7 +36,7 @@ func (b *Box) HitTest(x, y float64) *dom.Node {
 				}
 			}
 		}
-		if x >= b.X && x < b.X+b.W && y >= b.Y && y < b.Y+b.H {
+		if inside {
 			return b.Node
 		}
 	}
@@ -55,6 +59,9 @@ func extent(b *Box, w, h *float64) {
 	if b.Y+b.H > *h {
 		*h = b.Y + b.H
 	}
+	if b.clips() {
+		return
+	}
 	for _, ln := range b.Lines {
 		if ln.Y+ln.H > *h {
 			*h = ln.Y + ln.H
@@ -72,4 +79,9 @@ func extent(b *Box, w, h *float64) {
 	for _, c := range b.Children {
 		extent(c, w, h)
 	}
+}
+
+// clips reports whether what sticks out of b is hidden. The page itself scrolls.
+func (b *Box) clips() bool {
+	return b.Style != nil && !b.Anon && b.Style.Overflow == "hidden" && !(b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body"))
 }

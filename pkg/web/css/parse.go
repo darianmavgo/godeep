@@ -595,7 +595,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"box-sizing", "position", "float", "clear", "z-index", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap",
-		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "overflow", "aspect-ratio", "object-fit", "content",
+		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "content",
 		"font-size", "font-weight", "font-style", "font-family",
 		"text-align", "text-decoration", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "vertical-align", "color-scheme",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row", "grid-row-start", "grid-row-end",
@@ -667,7 +667,15 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 				emit("flex-basis", fields[2], imp, order, out)
 			}
 		}
+	case "overflow":
+		emit(prop, val, imp, order, out)
+		if f := strings.Fields(val); len(f) > 0 {
+			emit(scrollY, f[len(f)-1], imp, order, out)
+		}
 	case "overflow-x", "overflow-y":
+		if prop == "overflow-y" {
+			emit(scrollY, val, imp, order, out)
+		}
 		switch strings.ToLower(strings.TrimSpace(val)) {
 		case "hidden", "clip", "scroll", "auto":
 			emit("overflow", "hidden", imp, order, out)

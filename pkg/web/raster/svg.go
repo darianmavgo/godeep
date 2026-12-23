@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"godeep/pkg/web/css"
 )
 
 func isSVG(b []byte) bool {
@@ -825,46 +827,11 @@ func parseSVGNums(s string) []float64 {
 }
 
 func parseSVGColor(s string) (color.NRGBA, bool) {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if s == "" || s == "none" || s == "transparent" {
-		return color.NRGBA{}, false
+	c, current, ok := css.ParseColor(strings.TrimSpace(s))
+	if current {
+		return color.NRGBA{A: 255}, true
 	}
-	if strings.HasPrefix(s, "#") {
-		h := s[1:]
-		switch len(h) {
-		case 3:
-			r, err1 := strconv.ParseUint(h[0:1]+h[0:1], 16, 8)
-			g, err2 := strconv.ParseUint(h[1:2]+h[1:2], 16, 8)
-			b, err3 := strconv.ParseUint(h[2:3]+h[2:3], 16, 8)
-			if err1 == nil && err2 == nil && err3 == nil {
-				return color.NRGBA{uint8(r), uint8(g), uint8(b), 255}, true
-			}
-		case 6:
-			r, err1 := strconv.ParseUint(h[0:2], 16, 8)
-			g, err2 := strconv.ParseUint(h[2:4], 16, 8)
-			b, err3 := strconv.ParseUint(h[4:6], 16, 8)
-			if err1 == nil && err2 == nil && err3 == nil {
-				return color.NRGBA{uint8(r), uint8(g), uint8(b), 255}, true
-			}
-		}
-	}
-	switch s {
-	case "black", "currentcolor":
-		return color.NRGBA{0, 0, 0, 255}, true
-	case "white":
-		return color.NRGBA{255, 255, 255, 255}, true
-	case "red":
-		return color.NRGBA{255, 0, 0, 255}, true
-	case "green":
-		return color.NRGBA{0, 128, 0, 255}, true
-	case "blue":
-		return color.NRGBA{0, 0, 255, 255}, true
-	case "yellow":
-		return color.NRGBA{255, 255, 0, 255}, true
-	case "gray", "grey":
-		return color.NRGBA{128, 128, 128, 255}, true
-	}
-	return color.NRGBA{}, false
+	return c, ok && c.A > 0
 }
 
 func fillEllipse(dst *image.NRGBA, cx, cy, rx, ry float64, c color.NRGBA) {

@@ -45,7 +45,7 @@ func PaintScaled(dst *image.NRGBA, root *layout.Box, scale float64) {
 		viewTop: float64(b.Min.Y) / scale,
 		opacity: 1,
 	}
-	p.box(root, skia.Radii{}, math.Inf(1))
+	p.box(root, math.Inf(1))
 }
 
 type painter struct {
@@ -160,7 +160,7 @@ func pageBackground(root *layout.Box) color.NRGBA {
 	return white
 }
 
-func (p painter) box(b *layout.Box, clipRad skia.Radii, parentBottom float64) {
+func (p painter) box(b *layout.Box, parentBottom float64) {
 	if b == nil {
 		return
 	}
@@ -201,15 +201,15 @@ func (p painter) box(b *layout.Box, clipRad skia.Radii, parentBottom float64) {
 		}
 	}
 	ownRad := boxRadius(b)
+	isRoot := b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body")
 	by := b.Y + p.offY
 	inView := b.H <= 0 || (by+b.H >= p.minY && by <= p.maxY)
 
 	// If overflow is hidden and the box is completely outside the viewport, skip subtree.
-	if !inView && b.Style != nil && b.Style.Overflow == "hidden" {
+	if !inView && b.Style != nil && b.Style.Overflow == "hidden" && !isRoot {
 		return
 	}
 
-	deferBorder := false
 	visible := b.Style == nil || (b.Style.Visibility != "hidden" && b.Style.Visibility != "collapse")
 	// An anonymous box has its parent's style for its text,
 	// and the parent has already painted the background, border and shadows.
@@ -271,28 +271,24 @@ func (p painter) box(b *layout.Box, clipRad skia.Radii, parentBottom float64) {
 				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), true)
 			}
 		}
-		if b.Style != nil && b.Style.Overflow == "hidden" && ownRad.Max() > 0.5 && hasBorder(b) {
-			deferBorder = true
-		} else {
-			p.border(b, ownRad)
-		}
+		p.border(b, ownRad)
 		if b.Image != nil && b.ContentW > 0 && b.ContentH > 0 {
 			x0 := math.Floor(b.X + b.BorderW[3] + b.Pad[3])
 			y0 := math.Floor(b.Y + b.BorderW[0] + b.Pad[0])
-			imgRad := ownRad.Grow(-b.BorderW[0]).Union(clipRad)
+			imgRad := ownRad.Grow(-b.BorderW[0])
 			cover := b.Style != nil && b.Style.ObjectFit == "cover"
 			p.imageStyled(x0, y0, x0+math.Round(b.ContentW), y0+math.Round(b.ContentH), b.Image, imgRad, cover)
 		} else if b.Node != nil && b.Node.Tag == "video" && b.ContentW > 0 && b.ContentH > 0 {
 			x0 := math.Floor(b.X + b.BorderW[3] + b.Pad[3])
 			y0 := math.Floor(b.Y + b.BorderW[0] + b.Pad[0])
-			imgRad := ownRad.Grow(-b.BorderW[0]).Union(clipRad)
+			imgRad := ownRad.Grow(-b.BorderW[0])
 			p.videoPoster(x0, y0, math.Round(b.ContentW), math.Round(b.ContentH), imgRad)
 		}
 	}
 
 	childPainter := p
 	clippedOut := false
-	isRoot := b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body")
+	var unclip func() // puts back what the content painted outside round corners
 	if !isRoot && b.Style != nil && b.Style.Overflow == "hidden" {
 		if b.W <= 1.5 || b.H <= 1.5 {
 			// 0px/1px sr-only visually-hidden clip boxes hide their interior.
@@ -309,6 +305,9 @@ func (p painter) box(b *layout.Box, clipRad skia.Radii, parentBottom float64) {
 				childPainter.dst = p.dst.SubImage(clip).(*image.NRGBA)
 				childPainter.minY = float64(clip.Min.Y) / p.s
 				childPainter.maxY = float64(clip.Max.Y) / p.s
+				if ownRad.Max() > 0.5 {
+					unclip = skia.ClipCorners(childPainter.dst, image.Rect(cx0, cy0, cx1, cy1), ownRad.Grow(-b.BorderW[0]).Scale(p.s))
+				}
 			}
 		}
 	}
@@ -321,22 +320,21 @@ func (p painter) box(b *layout.Box, clipRad skia.Radii, parentBottom float64) {
 			}
 			for _, r := range ln.Runs {
 				if r.Box != nil {
-					childPainter.box(r.Box, clipRad, parentBottom)
+					childPainter.box(r.Box, parentBottom)
 					continue
 				}
 				if r.Img != nil {
-					imgRad := clipRad
+					var imgRad skia.Radii
 					cover := false
 					if r.Style != nil {
 						cover = r.Style.ObjectFit == "cover"
-						imgRad = imgRad.Union(styleRadii(r.Style, r.ImgW, r.ImgH))
+						imgRad = styleRadii(r.Style, r.ImgW, r.ImgH)
 					}
 					childPainter.imageStyled(math.Floor(r.X), math.Floor(ln.Y), math.Ceil(r.X+r.ImgW), math.Ceil(ln.Y+r.ImgH), r.Img, imgRad, cover)
 					continue
 				}
 				if r.Img == nil && r.Node != nil && r.Node.Tag == "video" && r.ImgW > 0 && r.ImgH > 0 {
-					imgRad := clipRad
-					imgRad = imgRad.Union(styleRadii(r.Style, r.ImgW, r.ImgH))
+					imgRad := styleRadii(r.Style, r.ImgW, r.ImgH)
 					childPainter.videoPoster(math.Floor(r.X), math.Floor(ln.Y), math.Ceil(r.ImgW), math.Ceil(r.ImgH), imgRad)
 					continue
 				}
@@ -347,10 +345,6 @@ func (p painter) box(b *layout.Box, clipRad skia.Radii, parentBottom float64) {
 		}
 	}
 
-	childClip := skia.Radii{}
-	if b.Style != nil && b.Style.Overflow == "hidden" && ownRad.Max() > 0.5 {
-		childClip = ownRad.Grow(-b.BorderW[0])
-	}
 	if !clippedOut {
 		nextParentBottom := parentBottom
 		if !isRoot && b.H > 0 {
@@ -358,16 +352,11 @@ func (p painter) box(b *layout.Box, clipRad skia.Radii, parentBottom float64) {
 		}
 		children := orderedChildren(b.Children)
 		for _, c := range children {
-			cClip := skia.Radii{}
-			// Only propagate parent rounded clip onto non-positioned children filling the container.
-			if childClip.Max() > 0 && (c.Style == nil || (c.Style.Position != "absolute" && c.Style.Position != "fixed")) {
-				cClip = childClip
-			}
-			childPainter.box(c, cClip, nextParentBottom)
+			childPainter.box(c, nextParentBottom)
 		}
 	}
-	if deferBorder {
-		p.border(b, ownRad)
+	if unclip != nil {
+		unclip()
 	}
 	if inView && b.Node != nil && b.Node.Tag == "input" {
 		if t := strings.ToLower(b.Node.Get("type")); t == "checkbox" || t == "radio" {

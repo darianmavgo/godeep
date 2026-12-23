@@ -98,6 +98,7 @@ const (
 	propContent
 	propColorScheme
 	propTextOverflow
+	propScrollY
 	propLineClamp
 	propOverflowWrap
 	propWordBreak
@@ -166,6 +167,7 @@ var propByName = map[string]propID{
 	"text-decoration":            propTextDecoration,
 	"white-space":                propWhiteSpace,
 	"text-overflow":              propTextOverflow,
+	scrollY:                      propScrollY,
 	"-webkit-line-clamp":         propLineClamp,
 	"overflow-wrap":              propOverflowWrap,
 	"word-break":                 propWordBreak,
@@ -486,3 +488,7 @@ func normalizeAlign(v string) string {
 	}
 	return ""
 }
+
+// scrollY is the vertical part of overflow, which the overflow property here
+// doesn't tell from the horizontal one.
+const scrollY = "-godeep-scroll-y"

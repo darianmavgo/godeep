@@ -88,7 +88,8 @@ type Style struct {
 	MinHeight, MaxHeight Length
 	AspectRatio          float64   // width / height when > 0
 	ObjectFit            string    // fill, cover, contain
-	Overflow             string    // visible, hidden
+	Overflow             string    // visible, hidden (also for auto and scroll)
+	ScrollY              bool      // overflow-y is auto or scroll
 	TextOverflow         string    // clip, ellipsis
 	LineClamp            int       // the lines to show at most (-webkit-line-clamp), 0: all
 	Margin               [4]Length // top right bottom left
@@ -158,7 +159,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight &&
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.TextOverflow == b.TextOverflow && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.TextOverflow == b.TextOverflow && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
@@ -942,6 +943,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	st.BorderRadius = corners[0]
 	if corners[1] != corners[0] || corners[2] != corners[0] || corners[3] != corners[0] {
 		st.CornerRadius, st.CornersDiffer = corners, true
+	}
+	if has(propScrollY) {
+		v := strings.ToLower(strings.TrimSpace(strVal(propScrollY)))
+		st.ScrollY = v == "auto" || v == "scroll"
 	}
 	if has(propOverflow) {
 		w := wins[propOverflow]

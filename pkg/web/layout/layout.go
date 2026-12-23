@@ -19,6 +19,7 @@ import (
 
 // Box is a border box in document coordinates.
 type Box struct {
+	scrolls  bool // it, or something in its flow, should scroll
 	Node     *dom.Node
 	Anon     bool // holds a parent's bare text; Style is the parent's
 	Style    *css.Style
@@ -609,22 +610,13 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	}
 
 	natural := contentH
-	if st.MinHeight.Unit != css.UnitAuto {
-		if mh, ok := css.Resolve(st.MinHeight, font, cbH); ok {
-			if st.BoxSizing == "border-box" {
-				mh -= pad[0] + pad[2] + bw[0] + bw[2]
-			}
-			if mh > contentH {
-				contentH = mh
-			}
-		}
-	}
-	if heightSet && specH > contentH {
+	// Content taller than a set height sticks out of the box. Tables grow, and
+	// so does a box whose height comes from its aspect ratio, unless it clips.
+	// There is no scrolling inside boxes yet, so one that should scroll shows
+	// all of its content, and so do those around it.
+	b.scrolls = st.ScrollY || holdsScroller(b)
+	if heightSet && (specH > contentH || !b.scrolls && !growsWithContent(st)) {
 		contentH = specH
-	}
-	// A button's content is in the middle of it. Flex and grid place their own.
-	if n.Tag == "button" && contentH > natural && !strings.HasSuffix(st.Display, "flex") && !strings.HasSuffix(st.Display, "grid") {
-		shiftBoxContents(b, 0, (contentH-natural)/2)
 	}
 	if st.MaxHeight.Unit != css.UnitAuto {
 		if mh, ok := css.Resolve(st.MaxHeight, font, cbH); ok && mh >= 0 {
@@ -635,6 +627,20 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 				contentH = mh
 			}
 		}
+	}
+	if st.MinHeight.Unit != css.UnitAuto {
+		if mh, ok := css.Resolve(st.MinHeight, font, cbH); ok {
+			if st.BoxSizing == "border-box" {
+				mh -= pad[0] + pad[2] + bw[0] + bw[2]
+			}
+			if mh > contentH {
+				contentH = mh
+			}
+		}
+	}
+	// A button's content is in the middle of it. Flex and grid place their own.
+	if n.Tag == "button" && contentH > natural && !strings.HasSuffix(st.Display, "flex") && !strings.HasSuffix(st.Display, "grid") {
+		shiftBoxContents(b, 0, (contentH-natural)/2)
 	}
 	b.ContentH = contentH
 	b.W = contentW + pad[1] + pad[3] + bw[1] + bw[3]
@@ -3797,4 +3803,30 @@ var materialIconMap = map[string]string{
 func materialIconGlyph(name string) (string, bool) {
 	g, ok := materialIconMap[strings.ToLower(name)]
 	return g, ok
+}
+
+// growsWithContent reports whether a box may be higher than its set height.
+func growsWithContent(st *css.Style) bool {
+	return strings.HasPrefix(st.Display, "table") || st.Display == "inline-table" ||
+		st.Height.Unit == css.UnitAuto && st.AspectRatio > 0 && st.Overflow != "hidden"
+}
+
+// holdsScroller reports whether something in the flow of b should scroll.
+func holdsScroller(b *Box) bool {
+	in := func(c *Box) bool {
+		return c != nil && c.scrolls && (c.Style == nil || c.Style.Position != "absolute" && c.Style.Position != "fixed")
+	}
+	for _, c := range b.Children {
+		if in(c) {
+			return true
+		}
+	}
+	for _, l := range b.Lines {
+		for i := range l.Runs {
+			if in(l.Runs[i].Box) {
+				return true
+			}
+		}
+	}
+	return false
 }
