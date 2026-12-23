@@ -245,18 +245,28 @@
     forEach(fn, t) { for (let i = 0; i < this._ids.length; i++) fn.call(t, this.item(i), i, this); }
     *[Symbol.iterator]() { for (let i = 0; i < this._ids.length; i++) yield this.item(i); }
   }
-  const lazyColHandler = {
+  // lazyColHandler makes the first element that a script asks for alone. When
+  // it goes on to another one, the list gets them all as properties and the
+  // proxy no longer has a trap, so a loop over the list runs no script here.
+  const lazyColHandler = () => ({
+    first: "",
     get(target, prop, receiver) {
       if (typeof prop === "string") {
         const idx = Number(prop);
-        if (idx >= 0 && idx < target._ids.length && String(idx) === prop) return target.item(idx);
+        if (idx >= 0 && idx < target._ids.length && String(idx) === prop) {
+          if (this.first === "") this.first = prop;
+          else if (this.first !== prop) {
+            this.get = undefined;
+            for (let i = 0; i < target._ids.length; i++) Object.defineProperty(target, i, { value: target.item(i), enumerable: true, configurable: true });
+          }
+          return target.item(idx);
+        }
       }
-      const v = Reflect.get(target, prop, receiver);
-      return typeof v === "function" ? v.bind(target) : v;
+      return Reflect.get(target, prop, receiver);
     },
-  };
+  });
   const collectionTag = (ids, tag) => {
-    if (ids.length > 16) return new Proxy(new LazyHTMLCollection(ids, tag), lazyColHandler);
+    if (ids.length > 16) return new Proxy(new LazyHTMLCollection(ids, tag), lazyColHandler());
     if (tag === "*") return collection(ids);
     const out = new Array(ids.length);
     for (let i = 0; i < ids.length; i++) out[i] = wrapKnown(ids[i], 1, tag, "");
