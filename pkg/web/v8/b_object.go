@@ -868,6 +868,10 @@ func (iso *Isolate) installFunction() {
 			}
 			b.Args = append(b.Args, a[1:]...)
 		}
+		pr, err := ignition.GetProto(ctx, iso, this)
+		if err != nil {
+			return V{}, err
+		}
 		f := &value.Function{Bound: b, Strict: true}
 		length := 0.0
 		if own, err := ignition.HasOwn(ctx, iso, this, "length"); err != nil {
@@ -892,10 +896,6 @@ func (iso *Isolate) installFunction() {
 		}
 		o := f.Own(t)
 		o.Define("length", num(length), value.Configurable)
-		pr, err := ignition.GetProto(ctx, iso, this)
-		if err != nil {
-			return V{}, err
-		}
 		o.Proto = pr.Object(t)
 		return value.FromFunc(f), nil
 	})

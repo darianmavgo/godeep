@@ -1232,6 +1232,9 @@ func (c *compiler) ref(t ast.Expr, later ...ast.Expr) ref {
 	r := ref{t: t}
 	m, ok := t.(*ast.MemberExpr)
 	if !ok {
+		if _, ok := t.(*ast.CallExpr); ok {
+			c.assignTo(t, false)
+		}
 		return r
 	}
 	if s, ok := m.Object.(*ast.SuperExpr); ok {
@@ -1370,7 +1373,7 @@ func (c *compiler) assignTo(t ast.Expr, init bool) {
 		}
 		for _, e := range t.Elements {
 			if e == nil {
-				c.emit(OpIterStep, it, 0, 0)
+				c.emit(OpIterStep, it, 0, 1)
 				continue
 			}
 			elem(e, OpIterStep)
@@ -1438,6 +1441,9 @@ func (c *compiler) assignTo(t ast.Expr, init bool) {
 		}
 		c.ldar(v)
 	default:
+		if _, ok := t.(*ast.CallExpr); ok { // the call still happens
+			c.expr(t)
+		}
 		c.emit(OpThrowMsg, 1, c.name("Invalid left-hand side in assignment"), 0)
 	}
 	c.nreg = n

@@ -1289,7 +1289,7 @@ func (f *dateFormat) parts(ms float64) []part {
 			if d.h >= 12 {
 				ap = "PM"
 			}
-			l = append(l, part{"literal", "\u202f"}, part{"dayPeriod", ap})
+			l = append(l, part{"literal", " "}, part{"dayPeriod", ap})
 		}
 	}
 	if g.tzName != "" {
@@ -1839,7 +1839,7 @@ func (iso *Isolate) installIntl() {
 		if x == y {
 			return str(x), nil
 		}
-		return str(x + "\u2009–\u2009" + y), nil
+		return str(x + " – " + y), nil
 	})
 	iso.method(dp, "formatRangeToParts", 2, func(ctx Ctx, this V, a []V) (V, error) {
 		s, e, err := dRange(ctx, "formatRangeToParts", this, a)
@@ -1849,7 +1849,7 @@ func (iso *Isolate) installIntl() {
 		l := s
 		src := func(i int) string { return "shared" }
 		if joinPartList(s) != joinPartList(e) {
-			l = append(append(append([]part{}, s...), part{"literal", "\u2009–\u2009"}), e...)
+			l = append(append(append([]part{}, s...), part{"literal", " – "}), e...)
 			src = func(i int) string {
 				if i < len(s) {
 					return "startRange"
@@ -2589,6 +2589,20 @@ func (iso *Isolate) installLocale(class intlClass, strs func([]string) V, rec fu
 				return nil, bad
 			}
 			t.region = strings.ToUpper(x)
+		}
+		if v := o.raw("variants"); v.Kind != kindUndef && o.err == nil {
+			var x string
+			if x, o.err = ignition.ToStr(ctx, iso, v); o.err != nil {
+				return nil, o.err
+			}
+			t.variants = nil
+			for _, p := range strings.Split(strings.ToLower(x), "-") {
+				if len(p) < 4 || len(p) > 8 || len(p) == 4 && !isDigits(p[:1]) || !validType(p) || slices.Contains(t.variants, p) {
+					return nil, bad
+				}
+				t.variants = append(t.variants, p)
+			}
+			slices.Sort(t.variants)
 		}
 		for _, k := range [][2]string{{"calendar", "ca"}, {"collation", "co"}, {"firstDayOfWeek", "fw"}, {"hourCycle", "hc"}, {"caseFirst", "kf"}, {"numeric", "kn"}, {"numberingSystem", "nu"}} {
 			switch k[0] {

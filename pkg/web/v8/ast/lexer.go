@@ -510,7 +510,10 @@ func (l *Lexer) RegExp(t Token) Token {
 	t.Kind, t.Lit = TokRegExp, l.src[start:l.pos]
 	l.pos++
 	start = l.pos
-	for l.pos < len(l.src) && identPartAt(l.src, l.pos) {
+	for l.pos < len(l.src) && (identPartAt(l.src, l.pos) || l.src[l.pos] == '\\') {
+		if l.src[l.pos] == '\\' {
+			l.fail(t.Pos, "Invalid regular expression flags")
+		}
 		_, n := utf8.DecodeRuneInString(l.src[l.pos:])
 		l.pos += n
 	}

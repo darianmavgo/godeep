@@ -247,7 +247,7 @@ func (p *jsonParser) value() (V, *jsonNode, error) {
 	}
 	switch c := p.s[p.i]; {
 	case c == '{', c == '[':
-		if p.depth++; p.depth > maxDepth {
+		if p.depth++; p.depth > 100000 { // the parser's own calls are small
 			return V{}, nil, p.iso.throw("RangeError", "Maximum call stack size exceeded")
 		}
 		var nd *jsonNode
@@ -684,7 +684,7 @@ func (w *jsonWriter) write(holder func() V, key string, idx bool, v V) (bool, er
 				w.b = append(w.b, ',')
 			}
 			w.newline()
-			e, _, err := iso.elem(w.ctx, v, i)
+			e, err := ignition.GetIdx(w.ctx, iso, v, i)
 			if err != nil {
 				return false, err
 			}
@@ -764,7 +764,7 @@ func (iso *Isolate) stringify(ctx Ctx, v, replacer, space V) (V, error) {
 			}
 			seen := map[string]bool{}
 			for i := 0; i < n; i++ {
-				e, _, err := iso.elem(ctx, replacer, i)
+				e, err := ignition.GetIdx(ctx, iso, replacer, i)
 				if err != nil {
 					return V{}, err
 				}

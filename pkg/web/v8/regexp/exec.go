@@ -477,8 +477,12 @@ func backref[T byte | uint16](p *Program, m *matcher, i *inst, in []T, pos int) 
 			k += w
 		}
 	}
-	if i.behind {
-		return at, true
+	if !i.behind {
+		at += n
 	}
-	return pos + n, true
+	// With the u flag a match never ends inside a surrogate pair.
+	if p.uni && n > 0 && at > 0 && at < len(in) && rune(in[at-1])&^0x3ff == 0xd800 && rune(in[at])&^0x3ff == 0xdc00 {
+		return pos, false
+	}
+	return at, true
 }

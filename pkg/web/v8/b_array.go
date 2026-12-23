@@ -23,7 +23,7 @@ func (iso *Isolate) elem(ctx Ctx, o V, i int) (V, bool, error) {
 		}
 	} else if ta := o.Obj(); ta != nil && ta.TypedArrayData() != nil {
 		if i >= ta.TypedArrayData().Len() {
-			return V{}, true, nil
+			return V{}, false, nil
 		}
 		return ta.TypedArrayData().GetElement(i), true, nil
 	}

@@ -5,9 +5,11 @@ import (
 	"math/big"
 	"math/bits"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 
+	"godeep/pkg/web/v8/fmath"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 )
@@ -62,10 +64,22 @@ func numberToRadix(f float64, radix int) string {
 			}
 		}
 	}
-	// The integer part of a float64 is exact, including values above 2^53.
-	// Converting it with big.Int keeps every digit; dividing in float64 does not.
-	whole, _ := new(big.Float).SetFloat64(integer).Int(nil)
-	s := whole.Text(radix)
+	// Digits that a double cannot tell apart are zeros, as in V8.
+	zeros, r := 0, float64(radix)
+	for integer/r >= 1<<53 {
+		integer /= r
+		zeros++
+	}
+	var ib []byte
+	for {
+		m := math.Mod(integer, r)
+		ib = append(ib, digits[int(m)])
+		if integer = (integer - m) / r; integer <= 0 {
+			break
+		}
+	}
+	slices.Reverse(ib)
+	s := string(ib) + strings.Repeat("0", zeros)
 	if len(fb) > 0 {
 		s += "." + string(fb)
 	}
@@ -490,26 +504,26 @@ func (iso *Isolate) installMath() {
 		})
 	}
 	one("abs", math.Abs)
-	one("acos", math.Acos)
-	one("acosh", math.Acosh)
-	one("asin", math.Asin)
-	one("asinh", math.Asinh)
-	one("atan", math.Atan)
-	one("atanh", math.Atanh)
+	one("acos", fmath.Acos)
+	one("acosh", fmath.Acosh)
+	one("asin", fmath.Asin)
+	one("asinh", fmath.Asinh)
+	one("atan", fmath.Atan)
+	one("atanh", fmath.Atanh)
 	one("ceil", math.Ceil)
-	one("cbrt", math.Cbrt)
-	one("expm1", math.Expm1)
+	one("cbrt", fmath.Cbrt)
+	one("expm1", fmath.Expm1)
 	one("clz32", func(f float64) float64 { return float64(bits.LeadingZeros32(uint32(value.ToInt32(f)))) })
-	one("cos", math.Cos)
-	one("cosh", math.Cosh)
-	one("exp", math.Exp)
+	one("cos", fmath.Cos)
+	one("cosh", fmath.Cosh)
+	one("exp", fmath.Exp)
 	one("floor", math.Floor)
 	one("fround", func(f float64) float64 { return float64(float32(f)) })
 	one("f16round", func(f float64) float64 { return float64(value.Float16ToFloat32(value.Float64ToFloat16(f))) })
-	one("log", math.Log)
-	one("log1p", math.Log1p)
-	one("log2", math.Log2)
-	one("log10", math.Log10)
+	one("log", fmath.Log)
+	one("log1p", fmath.Log1p)
+	one("log2", fmath.Log2)
+	one("log10", fmath.Log10)
 	one("round", func(f float64) float64 {
 		if math.Abs(f) >= 1<<52 || f != f {
 			return f
@@ -528,11 +542,11 @@ func (iso *Isolate) installMath() {
 		}
 		return f
 	})
-	one("sin", math.Sin)
-	one("sinh", math.Sinh)
+	one("sin", fmath.Sin)
+	one("sinh", fmath.Sinh)
 	one("sqrt", math.Sqrt)
-	one("tan", math.Tan)
-	one("tanh", math.Tanh)
+	one("tan", fmath.Tan)
+	one("tanh", fmath.Tanh)
 	one("trunc", math.Trunc)
 	two := func(name string, f func(a, b float64) float64) {
 		iso.method(m, name, 2, func(ctx Ctx, _ V, a []V) (V, error) {
@@ -544,7 +558,7 @@ func (iso *Isolate) installMath() {
 			return num(f(x, y)), err
 		})
 	}
-	two("atan2", math.Atan2)
+	two("atan2", fmath.Atan2)
 	two("imul", func(a, b float64) float64 { return float64(value.ToInt32(a) * value.ToInt32(b)) })
 	two("pow", value.Pow)
 	minmax := func(name string, sign float64) {

@@ -122,7 +122,7 @@ func (iso *Isolate) builtinExec(ctx Ctx, r V, in *regexp.Input, s V) ([]int32, *
 	o := r.Obj()
 	p := o.RegExpData().Prog.(*regexp.Program)
 	li := o.Slots[0]
-	last := int(li.Int)
+	last := max(int(li.Int), 0)
 	if li.Kind != value.KindSmi {
 		var err error
 		if last, err = ignition.ToLength(ctx, iso, li); err != nil {

@@ -266,6 +266,24 @@ func iterStep(ctx Ctx, h Host, it []V) (v V, ok bool, err error) {
 	return v, ok, err
 }
 
+// iterSkip advances it without looking at the value.
+func iterSkip(ctx Ctx, h Host, it []V) error {
+	if it[2].Bool {
+		return nil
+	}
+	it[2].Bool = true // unless all goes well
+	if !it[1].IsCallable() {
+		return Throw(h, "TypeError", "%s is not a function", Describe(it[1]))
+	}
+	res, err := h.Call(ctx, it[1], it[0], nil)
+	if err != nil {
+		return err
+	}
+	done, err := iterDone(ctx, h, res)
+	it[2].Bool = done || err != nil
+	return err
+}
+
 // IterClose calls the return method of an iterator that is given up.
 func IterClose(ctx Ctx, h Host, it V) error {
 	m, err := GetMethod(ctx, h, it, "return")

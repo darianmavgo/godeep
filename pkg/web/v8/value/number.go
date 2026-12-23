@@ -1,6 +1,7 @@
 package value
 
 import (
+	"godeep/pkg/web/v8/fmath"
 	"math"
 	"math/big"
 	"strconv"
@@ -279,5 +280,8 @@ func Pow(a, b float64) float64 {
 	if b != b || ((a == 1 || a == -1) && math.IsInf(b, 0)) {
 		return math.NaN()
 	}
-	return math.Pow(a, b)
+	if b == 0.5 && !math.IsInf(a, 0) {
+		return math.Sqrt(a + 0)
+	}
+	return fmath.Pow(a, b)
 }

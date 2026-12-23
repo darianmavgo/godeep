@@ -725,6 +725,10 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpIterStep, OpForOfStep:
 			it := regs[ins.A : ins.A+3]
 			var ok bool
+			if ins.C == 1 && it[1].Kind != value.KindSmi {
+				acc, err = V{}, iterSkip(ctx, h, it)
+				break
+			}
 			acc, ok, err = iterStep(ctx, h, it)
 			if !ok && err == nil && ins.Op == OpForOfStep {
 				pc = int(ins.B)

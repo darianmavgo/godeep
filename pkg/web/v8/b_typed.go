@@ -406,7 +406,18 @@ func (iso *Isolate) installTypedArrays() {
 		}
 		var l []V
 		if m.Kind != kindUndef {
-			l, err = ignition.List(ctx, iso, src)
+			// The iterator method is not looked up again.
+			var it, next V
+			if it, err = iso.Call(ctx, m, src, nil); err != nil {
+				return V{}, err
+			}
+			if !it.IsObject() {
+				return V{}, iso.typeError("Result of the Symbol.iterator method is not an object")
+			}
+			if next, err = ignition.GetV(ctx, iso, it, "next"); err != nil {
+				return V{}, err
+			}
+			err = ignition.IterateFrom(ctx, iso, it, next, func(x V) error { l = append(l, x); return nil })
 		}
 		if err != nil {
 			return V{}, err
@@ -1286,13 +1297,14 @@ func (iso *Isolate) installDataView() {
 		if off > len(b.Data) {
 			return V{}, iso.throw("RangeError", "%s", badOff)
 		}
-		n, track := len(b.Data)-off, arg(a, 2).Kind == kindUndef
+		size := len(b.Data)
+		n, track := size-off, arg(a, 2).Kind == kindUndef
 		badLen := "Invalid DataView length " + ignition.Describe2(arg(a, 2))
 		if !track {
 			if n, err = ignition.ToIndex(ctx, iso, a[2], badLen); err != nil {
 				return V{}, err
 			}
-			if off+n > len(b.Data) {
+			if off+n > size {
 				return V{}, iso.throw("RangeError", "%s", badLen)
 			}
 		}

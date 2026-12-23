@@ -22,7 +22,7 @@ func TestTemporal(t *testing.T) {
 		{`T.ZonedDateTime.from('2024-03-10T00:00[America/New_York]').add({days:1})`, "2024-03-11T00:00:00-04:00[America/New_York]"},
 		{`T.ZonedDateTime.from('2024-06-10T00:00[America/New_York]').getTimeZoneTransition('next')`, "2024-11-03T01:00:00-05:00[America/New_York]"},
 		{`T.ZonedDateTime.from('2024-06-10T13:45:10[America/New_York]').round('hour')`, "2024-06-10T14:00:00-04:00[America/New_York]"},
-		{`T.ZonedDateTime.from('2024-06-10T13:45:10[America/New_York]').toLocaleString()`, "6/10/2024, 1:45:10\u202fPM EDT"},
+		{`T.ZonedDateTime.from('2024-06-10T13:45:10[America/New_York]').toLocaleString()`, "6/10/2024, 1:45:10 PM EDT"},
 		{`T.Instant.from('2024-06-10T13:45:10.123456789Z').toString({smallestUnit:'millisecond'})`, "2024-06-10T13:45:10.123Z"},
 		{`T.Instant.from('2024-06-10T13:45:10+02:00').epochNanoseconds`, "1718019910000000000"},
 		{`T.Instant.fromEpochMilliseconds(-1)`, "1969-12-31T23:59:59.999Z"},
@@ -42,7 +42,7 @@ func TestTemporal(t *testing.T) {
 		{`T.PlainDate.prototype.add.call({})`, "TypeError"},
 		{`new Intl.DateTimeFormat('en',{dateStyle:'full'}).format(T.PlainDate.from('2024-01-02'))`, "Tuesday, January 2, 2024"},
 		{`new Intl.DateTimeFormat('en',{timeStyle:'short'}).format(T.PlainDate.from('2024-01-02'))`, "TypeError"},
-		{`T.PlainTime.from('13:02').toLocaleString()`, "1:02:00\u202fPM"},
+		{`T.PlainTime.from('13:02').toLocaleString()`, "1:02:00 PM"},
 		{`new Date(0).toTemporalInstant()`, "1970-01-01T00:00:00Z"},
 		{`new (class D extends T.PlainDate {})(2024,1,1).constructor.name`, "D"},
 	} {
