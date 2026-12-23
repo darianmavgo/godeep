@@ -236,7 +236,7 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 	if _, in := p.menuAt(docX, docY); in {
 		return "", cursor
 	}
-	for cur := n; cur != nil; cur = cur.Parent {
+	for cur := n; cur != nil; cur = cur.Up() {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
@@ -305,7 +305,7 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 
 	// Walk up to find the nearest interactive element.
 	byLabel := false
-	for cur := target; cur != nil; cur = cur.Parent {
+	for cur := target; cur != nil; cur = cur.Up() {
 		if cur.Type != dom.TypeElement {
 			continue
 		}

@@ -1667,12 +1667,12 @@ func parseBackgroundURL(s string) string {
 		return ""
 	}
 	if rest[0] == '"' || rest[0] == '\'' {
-		q := rest[0]
-		end := strings.IndexByte(rest[1:], q)
-		if end < 0 {
+		p := selParser{s: rest}
+		v, err := p.str()
+		if err != nil {
 			return ""
 		}
-		return strings.TrimSpace(rest[1 : 1+end])
+		return strings.TrimSpace(v)
 	}
 	end := strings.IndexByte(rest, ')')
 	if end < 0 {

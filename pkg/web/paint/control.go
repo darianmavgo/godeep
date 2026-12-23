@@ -98,6 +98,9 @@ func segmentDistance(x, y float64, a, b [2]float64) float64 {
 	return math.Hypot(x-a[0]-t*dx, y-a[1]-t*dy)
 }
 
+// ownBorder is the border color of fields and buttons without one from the page.
+var ownBorder = color.NRGBA{R: 118, G: 118, B: 118, A: 255}
+
 // plainField reports whether b is a text field or button whose border is the
 // browser's own, which it draws as a thin line.
 func plainField(b *layout.Box, cols [4]color.NRGBA) bool {
@@ -105,5 +108,32 @@ func plainField(b *layout.Box, cols [4]color.NRGBA) bool {
 		return false
 	}
 	c := cols[0]
-	return c.R == 118 && c.G == 118 && c.B == 118 && cols == [4]color.NRGBA{c, c, c, c}
+	c.A = 255 // less for one that is disabled
+	return c == ownBorder && cols == [4]color.NRGBA{cols[0], cols[0], cols[0], cols[0]}
+}
+
+// isButton reports whether b is a button, of either element.
+func isButton(b *layout.Box) bool {
+	if b.Node == nil {
+		return false
+	}
+	switch strings.ToLower(b.Node.Get("type")) {
+	case "button", "submit", "reset":
+		return b.Node.Tag == "input" || b.Node.Tag == "button"
+	}
+	return b.Node.Tag == "button"
+}
+
+// restyled reports whether the page gave b, which has the browser's border,
+// another background or corners. Chrome then draws the border as a raised or
+// sunken one.
+func restyled(b *layout.Box) bool {
+	if b.Style.UsedDarkScheme || b.Node.HasAttr("disabled") {
+		return false
+	}
+	own := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	if isButton(b) {
+		own = color.NRGBA{R: 239, G: 239, B: 239, A: 255}
+	}
+	return !b.Style.HasBG || b.Style.Background != own || b.Style.BackgroundImage != "" || styleRadii(b.Style, b.W, b.H).Max() > 0
 }
