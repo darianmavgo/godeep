@@ -47,7 +47,7 @@ type collectedCell struct {
 type tokenCells struct{ cells []int }
 
 func newRegistry(iso *Isolate, cleanup V) *registry {
-	r := &registry{cleanup: cleanup, cells: map[int]V{}, tokens: value.NewJSWeakMap(), due: &iso.collected}
+	r := &registry{cleanup: cleanup, cells: map[int]V{}, tokens: value.NewJSWeakMap(), due: iso.collected}
 	r.self = weak.Make(r)
 	return r
 }

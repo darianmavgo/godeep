@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-412 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
+413 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -1015,6 +1015,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Smaller values, objects and functions | 2026-12-22 21:42 |  | 2026-12-22 21:46 | Value 80 to 48 bytes, Object 192 to 96, Function 288 to 144: one reference instead of a field per type. Live memory is 11 to 19% lower on five saved web apps with the same number of objects, and engine benchmarks are the same or up to 20% faster on a PC. Not run on Parallels. On the M1 Pro: with 20169c36 one signed-in YouTube results page has 757 MB live in the heap profile, 1171 MB with 93dbe1f4 (other memory changes are in between) |
 | Temporal | 2026-12-22 21:59 |  | 2026-12-23 01:28 | Scripts can use Temporal: all eight types, Temporal.Now, Date.toTemporalInstant and formatting by Intl.DateTimeFormat; mjsunit 4261 of 4410. On the M1 Pro with 940487b0 Temporal.Now gives the right local time and zone in a page. Left: text in calendars other than Gregorian (Intl.DateTimeFormat refuses them), Intl.DurationFormat, test262 not run |
 | WeakMap, WeakSet, WeakRef and FinalizationRegistry are weak | 2026-12-22 21:14 |  |  | They kept everything put in them for as long as the page lived; now keys, and values only reachable through their keys, are collected, WeakRefs empty and FinalizationRegistry callbacks run. A WeakMap that dies before its keys leaves its values with them until they join more maps. Not run on Parallels or the Mac |
+| closed pages are freed | 2026-12-23 02:07 |  |  | A page that used FinalizationRegistry is freed when it closes: the runtime's cleanup held a pointer into the Isolate and so kept the whole page. Host test loads and drops an engine; not yet seen on the Mac, other causes still being looked for. |
 
 ## `pkg/web/webrtc`
 

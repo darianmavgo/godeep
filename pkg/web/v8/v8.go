@@ -58,7 +58,7 @@ type Isolate struct {
 	ctx          Ctx // of the latest call, for promises settled by the host
 	microtasks   []func(Ctx)
 	kept         map[V]struct{} // what WeakRefs have shown in this job
-	collected    collected
+	collected    *collected     // apart: a cleanup that points into the Isolate would keep it
 	tasks        uint64
 	waiters      []waiter
 	re           regExpState
@@ -111,7 +111,7 @@ func NewIsolate(cfg TierConfig) *Isolate {
 	if cfg.SparkplugThreshold <= 0 {
 		cfg = DefaultTierConfig()
 	}
-	iso := &Isolate{
+	iso := &Isolate{collected: &collected{},
 		shapes: value.NewShapeTree(), cells: map[string]*value.Cell{}, cfg: cfg,
 		errProtos: map[string]*value.Object{}, taProtos: map[string]*value.Object{},
 		protos: map[string]*value.Object{}, intr: map[string]V{}, symFor: map[string]*value.Symbol{},
