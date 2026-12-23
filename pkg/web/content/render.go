@@ -99,6 +99,8 @@ type Options struct {
 	// executable scripts. It delivers a viewport-sized rasterized preview so
 	// the UI can paint the styled page immediately while JS runs.
 	OnPreview func(img *image.NRGBA, title string)
+	// PreviewScale is how many pixels of the preview make a CSS px; 0 is 1.
+	PreviewScale float64
 	// Spawn starts fn on a goroutine accounted to the caller's Proc. The
 	// context passed to fn ends when that goroutine should stop. Nil uses a
 	// plain goroutine (library and tool callers without a Proc).
@@ -871,10 +873,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 
 	if hasJS || (!opt.NoJS && len(staticIframes) > 0) {
 		if opt.OnPreview != nil && ctx.Err() == nil {
-			pw := max(1, int(math.Ceil(vw)))
-			ph := max(1, int(math.Ceil(vh)))
+			scale := opt.PreviewScale
+			if scale <= 0 {
+				scale = 1
+			}
+			pw := max(1, int(math.Round(vw*scale)))
+			ph := max(1, int(math.Round(vh*scale)))
 			preview := image.NewNRGBA(image.Rect(0, 0, pw, ph))
-			paint.PaintInto(preview, out.Layout(vw))
+			paint.PaintScaled(preview, out.Layout(vw), scale)
 			opt.OnPreview(preview, out.Title)
 		}
 		if err := out.runDocumentScripts(ctx, opt.Settle, staticIframes); err != nil {

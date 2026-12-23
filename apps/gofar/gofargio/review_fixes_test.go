@@ -25,16 +25,17 @@ type rig struct {
 	ops    op.Ops
 	now    time.Time
 	size   image.Point
+	scale  float32
 }
 
-func newRig(size image.Point) *rig { return &rig{now: time.Now(), size: size} }
+func newRig(size image.Point) *rig { return &rig{now: time.Now(), size: size, scale: 1} }
 
 func (r *rig) gtx() layout.Context {
 	return layout.Context{
 		Ops:         &r.ops,
 		Now:         r.now,
 		Source:      r.router.Source(),
-		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Metric:      unit.Metric{PxPerDp: r.scale, PxPerSp: r.scale},
 		Constraints: layout.Exact(r.size),
 	}
 }
@@ -291,14 +292,15 @@ func TestWebInputFocusTypingAndCaret(t *testing.T) {
 		t.Fatalf("TypeWebText: dirtyPaint=%v dirtyLayout=%v value=%q", w.web.dirtyPaint, w.web.dirtyLayout, field.Get("value"))
 	}
 
-	// The focused field has a cyan ring and caret, painted this frame.
+	// The focused field has the ring that Chromium gives one without an
+	// outline of its own, painted this frame.
 	run()
 	img := image.NewRGBA(image.Rectangle{Max: r.size})
 	var cr cpurender.Renderer
 	cr.Render(img, &r.ops)
 	ring := docRectToViewport([4]float64{b.X, b.Y, b.W, b.H}, 0, 1, r.size)
-	if n := countCyan(img, ring.Inset(-6)); n < ring.Dx() {
-		t.Fatalf("focus ring: %d cyan pixels around %v, want at least %d", n, ring, ring.Dx())
+	if n := countRing(img, ring.Inset(-6)); n < ring.Dx() {
+		t.Fatalf("focus ring: %d blue pixels around %v, want at least %d", n, ring, ring.Dx())
 	}
 
 	// Escape blurs the field.
@@ -309,13 +311,13 @@ func TestWebInputFocusTypingAndCaret(t *testing.T) {
 	}
 }
 
-func countCyan(img *image.RGBA, r image.Rectangle) int {
+func countRing(img *image.RGBA, r image.Rectangle) int {
 	n := 0
 	r = r.Intersect(img.Bounds())
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		for x := r.Min.X; x < r.Max.X; x++ {
 			c := img.RGBAAt(x, y)
-			if c.B > 0xb0 && c.G > 0xa0 && c.R < 0x80 {
+			if c.B > 0xc0 && c.G > 0x60 && c.G < 0xa0 && c.R < 0x60 {
 				n++
 			}
 		}
@@ -465,7 +467,6 @@ func TestNewTabPlusButton(t *testing.T) {
 	}
 	settle(t, w)
 }
-
 
 func TestPlusStaysOnScreenWithManyTabs(t *testing.T) {
 	page := writeHTML(t, "one.html", `<!doctype html><title>One</title><p>one</p>`)

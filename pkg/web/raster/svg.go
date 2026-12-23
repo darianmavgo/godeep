@@ -2,16 +2,21 @@ package skia
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"image"
 	"image/color"
 	"io"
 	"math"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	xdraw "golang.org/x/image/draw"
+	"golang.org/x/image/math/f64"
 
 	"godeep/pkg/web/css"
 )
@@ -58,6 +63,11 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	hasVB := false
 	preserveAR := "xmidymid meet"
 
+	// svgClip is the clipPath an element is cut to, in m's units.
+	type svgClip struct {
+		id string
+		m  svgMatrix
+	}
 	type svgShape struct {
 		tag         string
 		attrs       map[string]string
@@ -74,6 +84,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		fontWeight  int
 		fontFamily  string
 		hasFillAttr bool
+		clip        svgClip
 	}
 	type svgDef struct {
 		shapes []svgShape
@@ -95,6 +106,8 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	gradColors := map[string]color.NRGBA{}
 	var curGradID string
 	skipDepth := 0
+	clips := map[string][]svgShape{}
+	curClip := "" // the clipPath whose shapes are being read
 	textIdx := -1
 	xmlDepth := 0
 
@@ -110,6 +123,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		textAnchor  string
 		fontWeight  int
 		fontFamily  string
+		clip        svgClip
 	}
 	stack := []groupState{{
 		fill:        "#000000",
@@ -205,6 +219,9 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			if tr := attrs["transform"]; tr != "" {
 				next.m = next.m.mul(parseSVGTransform(tr))
 			}
+			if c := attrs["clip-path"]; strings.HasPrefix(c, "url(") {
+				next.clip = svgClip{strings.TrimPrefix(strings.Trim(c[4:], `)"' `), "#"), next.m}
+			}
 			stack = append(stack, next)
 
 			if id := attrs["id"]; id != "" && tag != "lineargradient" && tag != "radialgradient" && tag != "clippath" && tag != "mask" {
@@ -224,6 +241,12 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			}
 
 			recordShape := func(sh svgShape) {
+				if curClip != "" {
+					sh.fill, sh.fillOp, sh.stroke, sh.op, sh.hasFillAttr, sh.clip = "#fff", 1, "none", 1, true, svgClip{}
+					clips[curClip] = append(clips[curClip], sh)
+					return
+				}
+				sh.clip = next.clip
 				if skipDepth == 0 && defsDepth == 0 {
 					shapes = append(shapes, sh)
 				}
@@ -235,6 +258,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 					rel := sh
 					if back, ok := df.base.inverse(); ok {
 						rel.m = back.mul(sh.m)
+						rel.clip.m = back.mul(sh.clip.m)
 					}
 					d.shapes = append(d.shapes, rel)
 				}
@@ -259,6 +283,9 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				defsDepth++
 			case "clippath", "mask", "title", "desc", "metadata", "style":
 				skipDepth++
+				if tag == "clippath" && !strings.EqualFold(attrs["clippathunits"], "objectBoundingBox") {
+					curClip = attrs["id"]
+				}
 			case "lineargradient", "radialgradient":
 				curGradID = attrs["id"]
 			case "stop":
@@ -269,7 +296,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 						}
 					}
 				}
-			case "rect", "circle", "ellipse", "polygon", "polyline", "line", "path":
+			case "rect", "circle", "ellipse", "polygon", "polyline", "line", "path", "image":
 				recordShape(svgShape{
 					tag: tag, attrs: attrs,
 					fill: next.fill, fillOp: next.fillOp,
@@ -301,6 +328,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 						m:        next.m,
 						fontSize: next.fontSize, textAnchor: next.textAnchor,
 						fontWeight: next.fontWeight, fontFamily: next.fontFamily,
+						clip: next.clip,
 					})
 					textIdx = len(shapes) - 1
 				}
@@ -319,6 +347,9 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			if tag == "clippath" || tag == "mask" || tag == "title" || tag == "desc" || tag == "metadata" || tag == "style" {
 				if skipDepth > 0 {
 					skipDepth--
+				}
+				if tag == "clippath" {
+					curClip = ""
 				}
 			}
 			for len(defFrames) > 0 && defFrames[len(defFrames)-1].depth == xmlDepth {
@@ -377,6 +408,11 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				cp := ds
 				cp.m = um.mul(ds.m)
 				cp.op *= sh.op
+				if cp.clip.id == "" {
+					cp.clip = sh.clip
+				} else {
+					cp.clip.m = um.mul(ds.clip.m)
+				}
 				if !ds.hasFillAttr && sh.fill != "" {
 					cp.fill = sh.fill
 					cp.fillOp *= sh.fillOp
@@ -477,16 +513,20 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		return col, col.A > 0
 	}
 
-	for _, sh := range shapes {
+	draw := func(img *image.NRGBA, sh svgShape) {
 		fillCol, hasFill := resolvePaint(sh.fill, sh.op*sh.fillOp)
 		strokeCol, hasStroke := resolvePaint(sh.stroke, sh.op*sh.strokeOp)
 		if sh.strokeWidth <= 0 {
 			hasStroke = false
 		}
-		if !hasFill && !hasStroke {
-			continue
-		}
 		m := page.mul(sh.m)
+		if sh.tag == "image" {
+			drawSVGImage(img, sh.attrs, m, clamp01(sh.op))
+			return
+		}
+		if !hasFill && !hasStroke {
+			return
+		}
 		effSX, effSY := math.Hypot(m[0], m[1]), math.Hypot(m[2], m[3])
 		effAvg := math.Min(effSX, effSY)
 		upright := math.Abs(m[1]) < 1e-9 && math.Abs(m[2]) < 1e-9
@@ -538,7 +578,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				if hasStroke && rx > 0 && ry > 0 {
 					strokePolyline(img, outline(), true, sw, strokeCol)
 				}
-				continue
+				return
 			}
 			if hasFill {
 				fillEllipse(img, cx, cy, rx, ry, fillCol)
@@ -597,11 +637,11 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			}
 		case "text":
 			if !hasFill {
-				continue
+				return
 			}
 			txt := strings.TrimSpace(sh.text)
 			if txt == "" {
-				continue
+				return
 			}
 			if svgFonts == nil {
 				svgFonts = NewFonts()
@@ -627,7 +667,73 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			DrawText(img, face, txt, px, py, fillCol)
 		}
 	}
+	for i := 0; i < len(shapes); {
+		clip := shapes[i].clip
+		outline := expandUses(clips[clip.id], 0)
+		if clip.id == "" || len(outline) == 0 {
+			draw(img, shapes[i])
+			i++
+			continue
+		}
+		// What one clipPath cuts is drawn apart, then through its outline.
+		layer, hole := image.NewNRGBA(img.Rect), image.NewNRGBA(img.Rect)
+		for ; i < len(shapes) && shapes[i].clip == clip; i++ {
+			draw(layer, shapes[i])
+		}
+		for _, sh := range outline {
+			sh.m = clip.m.mul(sh.m)
+			draw(hole, sh)
+		}
+		xdraw.DrawMask(img, img.Rect, layer, image.Point{}, hole, image.Point{}, xdraw.Over)
+	}
 	return img, "svg", nil
+}
+
+// drawSVGImage draws an <image> that carries its picture in a data: URL.
+func drawSVGImage(dst *image.NRGBA, attrs map[string]string, m svgMatrix, op float64) {
+	head, body, ok := strings.Cut(attrs["href"], ",")
+	if !ok || op <= 0 || !strings.HasPrefix(strings.ToLower(head), "data:") {
+		return
+	}
+	var raw []byte
+	var err error
+	if text, uerr := url.PathUnescape(body); uerr == nil {
+		body = text
+	}
+	if raw = []byte(body); strings.HasSuffix(strings.ToLower(head), ";base64") {
+		raw, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(strings.Join(strings.Fields(body), ""), "="))
+	}
+	if err != nil {
+		return
+	}
+	src, _, err := Decode(raw)
+	if err != nil || src.Bounds().Empty() {
+		return
+	}
+	sb := src.Bounds()
+	sw, sh := float64(sb.Dx()), float64(sb.Dy())
+	x, y := parseSVGLen(attrs["x"]), parseSVGLen(attrs["y"])
+	w, h := parseSVGLen(attrs["width"]), parseSVGLen(attrs["height"])
+	switch {
+	case w <= 0 && h <= 0:
+		w, h = sw, sh
+	case w <= 0:
+		w = h * sw / sh
+	case h <= 0:
+		h = w * sh / sw
+	}
+	kx, ky := w/sw, h/sh
+	if !strings.HasPrefix(strings.ToLower(attrs["preserveaspectratio"]), "none") {
+		k := math.Min(kx, ky)
+		x, y = x+(w-sw*k)/2, y+(h-sh*k)/2
+		kx, ky = k, k
+	}
+	t := m.mul(svgMatrix{kx, 0, 0, ky, x - float64(sb.Min.X)*kx, y - float64(sb.Min.Y)*ky})
+	var opt *xdraw.Options
+	if op < 1 {
+		opt = &xdraw.Options{SrcMask: image.NewUniform(color.Alpha{A: uint8(math.Round(op * 255))})}
+	}
+	xdraw.CatmullRom.Transform(dst, f64.Aff3{t[0], t[2], t[4], t[1], t[3], t[5]}, src, sb, xdraw.Over, opt)
 }
 
 func strokePolyline(img *image.NRGBA, pts [][2]float64, closed bool, width float64, col color.NRGBA) {
