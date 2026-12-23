@@ -2,6 +2,7 @@ package gofargio
 
 import (
 	"image"
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -293,14 +294,18 @@ func TestWebInputFocusTypingAndCaret(t *testing.T) {
 	}
 
 	// The focused field has the ring that Chromium gives one without an
-	// outline of its own, painted this frame.
+	// outline of its own. The flash of the click is over by then.
+	r.frame(time.Second, w.webView)
 	run()
 	img := image.NewRGBA(image.Rectangle{Max: r.size})
 	var cr cpurender.Renderer
 	cr.Render(img, &r.ops)
 	ring := docRectToViewport([4]float64{b.X, b.Y, b.W, b.H}, 0, 1, r.size)
-	if n := countRing(img, ring.Inset(-6)); n < ring.Dx() {
-		t.Fatalf("focus ring: %d blue pixels around %v, want at least %d", n, ring, ring.Dx())
+	// It is dark, on the edge of the field, in a white one.
+	for y, want := range map[int]uint8{ring.Min.Y - 1: 255, ring.Min.Y: 16, ring.Min.Y + 1: 16, ring.Max.Y - 2: 16, ring.Max.Y - 1: 16, ring.Max.Y: 255} {
+		if c := img.RGBAAt(ring.Min.X+ring.Dx()/2, y); c != (color.RGBA{want, want, want, 255}) {
+			t.Errorf("focus ring: %v at y %d of a field at %v, want gray %d", c, y, ring, want)
+		}
 	}
 
 	// Escape blurs the field.
@@ -309,20 +314,6 @@ func TestWebInputFocusTypingAndCaret(t *testing.T) {
 	if w.web.focused != nil {
 		t.Fatalf("Escape left focus on %v", w.web.focused)
 	}
-}
-
-func countRing(img *image.RGBA, r image.Rectangle) int {
-	n := 0
-	r = r.Intersect(img.Bounds())
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			c := img.RGBAAt(x, y)
-			if c.B > 0xc0 && c.G > 0x60 && c.G < 0xa0 && c.R < 0x60 {
-				n++
-			}
-		}
-	}
-	return n
 }
 
 // ---- Bug 3: fast resize

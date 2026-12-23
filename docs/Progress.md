@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-535 capabilities of 135 drivers and subsystems: 197 confirmed native, 10 seen on Parallels.
+536 capabilities of 135 drivers and subsystems: 197 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1073,6 +1073,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | borders in all styles | 2026-12-23 15:08 |  |  | Dashed, dotted, double, grooved, raised and sunken borders, and sides of several colours cut at their corners, are drawn as Chrome draws them. Seen in GoFar on Windows beside Chrome, not yet on Parallels or the Mac. Left: collapsed table borders are always solid |
 | dark mode (prefers-color-scheme), z-index, linear-gradient, box-shadow, SVG transforms | 2026-12-20 22:51 |  |  | Added per-Page/RuleSet prefers-color-scheme:dark\|light + live window.matchMedia change events (github.com/golang/go pixdiff vs Chrome dropped 91.58% -> 24.58%, -67pp; youtube.com 6.12%), z-index stacking order, linear-gradient with rounded-corner clipping, outer/inset SDF-Erfc box-shadow, and inline SVG <g transform>/viewBox/preserveAspectRatio/CSS sizing; 3x pkg/web + tools/webref tests, nofakes, go vet, and applem1 build pass |
 | filters, shadows and outlines | 2026-12-23 13:52 |  |  | filter, backdrop-filter, text-shadow, outline, opacity of a whole group, one large round corner, and turned boxes; compared by eye with Chrome's pictures of test pages. Clip in one direction and blend modes are not done. Not run on Parallels or the Mac yet |
+| focus ring of outline: auto | 2026-12-23 18:38 |  |  | Drawn as Chrome does: 2 pixels of #101010 on the edge of the element with a white line around it, white in dark for color-scheme: dark; pixels compared with Chrome's screenshot. GoFar's own test asserts it. The dark one is from Chromium's source, not compared. Same-settings numbers for the form controls: 60 controls 2,792,429 to 1,024,432, 60 more cases 4,638,027 to 1,563,053 |
 | round corners | 2026-12-23 01:30 |  | 2026-12-23 01:39 | Round corners cut off all of a box's content, not only a picture directly inside it: YouTube's thumbnails have round corners on the M1 Pro with bb67ff82 |
 | scrolling | 2026-12-23 08:30 |  |  | Scrolling moves what is painted and paints only the new strip and the fixed and stuck boxes, letters are kept, rounded sides go row by row, no copy per frame. GoFar window on Windows at scale 2: median frame about 5 ms on BBC, 2 to 5 on Wikipedia and w3schools, from about 22; p95 25 to 61 ms. Same pixels as a full paint (TestScrollIsLikePaintingAll). Not run on Parallels or the Mac yet; z-index still only orders siblings |
 | underlines, clip-path, hidden and faint text | 2026-12-23 14:54 |  |  | Lines along text in all styles, leaving room for letters; clip and clip-path; opacity and visibility of inline elements; shadows blurred exactly. Live pages, pixels that differ from Chrome at 1280x800: GitHub 5.4% (17.9% before), Wikipedia 9.6% (14.8%). Left: borders of two colours meeting at a corner, dashed borders, areas that scroll inside a page |

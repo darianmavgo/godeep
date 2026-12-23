@@ -180,12 +180,12 @@ func (p painter) focusRing(b *layout.Box, o css.Outline) {
 		w, h := math.Round((b.X+b.W+d)*p.s)-x0, math.Round((b.Y+p.offY+b.H+d)*p.s)-y0
 		skia.StrokeRoundedRect(p.dst, x0, y0, w, h, rad.Grow(1).Scale(p.s), max(1, math.Round(2*p.s)), p.applyOpacity(c))
 	}
-	white := gray(255, 255)
+	inner, outer := o.Color, gray(255, 255)
 	if b.Style.UsedDarkScheme {
-		white = gray(16, 255)
+		inner, outer = outer, gray(16, 255)
 	}
-	ring(d+2, white)
-	ring(d+1, o.Color)
+	ring(d+2, outer)
+	ring(d+1, inner)
 }
 
 // outline paints the line around b that takes no room.
