@@ -31,3 +31,27 @@ func TestPagesRedefineProperties(t *testing.T) {
 		t.Fatalf("%s, %v", got, err)
 	}
 }
+
+// A click takes a check box out of the mixed state, unless a script cancels it.
+func TestMixedCheckBox(t *testing.T) {
+	p, err := LoadHTMLWithOptions(context.Background(), "https://spa.test/", `<!doctype html><style>#c:indeterminate{margin-left:77px}</style><body><input type=checkbox id=c>`, Options{ViewportWidth: 800, ViewportHeight: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	got, err := p.EvalV8(context.Background(), `(() => {
+		const at = () => c.indeterminate + " " + c.matches(":indeterminate") + " " + getComputedStyle(c).marginLeft + "; ";
+		let s = at();
+		c.indeterminate = true;
+		s += at();
+		c.addEventListener("click", (e) => e.preventDefault(), { once: true });
+		c.click();
+		s += at();
+		c.click();
+		return s + at() + c.checked;
+	})()`)
+	const on = "true true 77px; "
+	if err != nil || got != "false false 4px; "+on+on+"false false 4px; true" {
+		t.Fatalf("%s, %v", got, err)
+	}
+}

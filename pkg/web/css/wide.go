@@ -34,7 +34,7 @@ func parseWide(v string) wideKeyword {
 var initials = map[propID]string{
 	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
 	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "left",
-	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propFontVariantCaps: "normal",
+	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propFontVariantCaps: "normal",
 	propVisibility: "visible", propPointerEvents: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
@@ -182,6 +182,10 @@ func inheritProp(st, from *Style, id propID) {
 		st.AspectRatio = from.AspectRatio
 	case propAppearance:
 		st.Appearance = from.Appearance
+	case propAccentColor:
+		st.Accent = from.Accent
+	case propResize:
+		st.Resize = from.Resize
 	case propObjectFit:
 		st.ObjectFit = from.ObjectFit
 	case propWidth:

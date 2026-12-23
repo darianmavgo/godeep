@@ -8,6 +8,10 @@ address, blockquote, pre, figure, figcaption, hr, form, aside, dialog,
 details, summary, fieldset, legend, c-wiz { display: block; }
 center { display: block; text-align: center; }
 li { display: list-item; }
+:focus-visible { outline: auto 1px -webkit-focus-ring-color; }
+html:focus-visible, body:focus-visible, iframe:focus-visible { outline: none; }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline-offset: 2px; }
+abbr[title] { text-decoration: dotted underline; }
 q::before { content: open-quote; }
 q::after { content: close-quote; }
 ul, menu, dir { list-style-type: disc; }
@@ -31,23 +35,36 @@ script, style, template, title, noscript, c-data, option, optgroup, [hidden] { d
 input[type="hidden"] { display: none !important; }
 span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub, sup, u, ins, s, strike, del, label { display: inline; }
 img, canvas, button, input, select, textarea { display: inline-block; }
-input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: #000000; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }
-button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset #767676; background-color: #efefef; text-align: center; }
+input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: fieldtext; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }
+button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset light-dark(#767676, #858585); background-color: light-dark(#efefef, #6b6b6b); color: buttontext; text-align: center; }
 input::placeholder, textarea::placeholder { color: #757575; }
-input { padding: 1px 2px; border: 2px inset #767676; background-color: #ffffff; }
+input { padding: 1px 2px; border: 2px inset light-dark(#767676, #858585); background-color: field; }
 input[type="checkbox"], input[type="radio"], input[type="range"] { padding: 0; border: 0; background-color: transparent; }
 input[type="checkbox"] { margin: 3px 3px 3px 4px; }
 input[type="radio"] { margin: 3px 3px 0 5px; }
 input[type="range"] { margin: 2px; }
-input, button, select { appearance: auto; }
-select { box-sizing: border-box; border: 1px solid #767676; background-color: #ffffff; white-space: nowrap; }
+input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"], input[type="week"] { padding: 0 0 0 1px; font-family: monospace; }
+input[type="color"] { box-sizing: border-box; width: 50px; height: 27px; border: 1px solid #767676; padding: 1px 2px; background-color: #efefef; }
+input[type="file"] { padding: 0; border: 0; background-color: transparent; color: inherit; }
+progress, meter { display: inline-block; box-sizing: border-box; height: 1em; width: 10em; vertical-align: -0.2em; appearance: auto; }
+meter { width: 5em; }
+fieldset { margin: 0 2px; border: 2px groove threedface; padding: 0.35em 0.75em 0.625em; }
+legend { padding: 0 2px; }
+mark { background-color: #ffff00; color: #000000; }
+dialog { position: absolute; left: 0; right: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 1em; background-color: canvas; color: canvastext; }
+input, button, select, textarea { appearance: auto; }
+select { box-sizing: border-box; border: 1px solid light-dark(#767676, #858585); background-color: field; white-space: nowrap; }
 select[size], select[multiple] { overflow-x: hidden; overflow-y: scroll; }
 select[size] option, select[multiple] option, select[size] optgroup, select[multiple] optgroup { display: block; padding: 0 2px 1px; min-height: 1.2em; }
 select[size="1"]:not([multiple]) option, select[size="1"]:not([multiple]) optgroup { display: none; }
-option:checked { background-color: #cecece; }
-button:disabled, input:disabled, textarea:disabled, select:disabled, option:disabled { color: rgba(16, 16, 16, 0.3); }
+option:checked { background-color: light-dark(#cecece, #545454); }
+button:disabled, input[type="submit"]:disabled, input[type="button"]:disabled, input[type="reset"]:disabled, input[type="color"]:disabled { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); }
+input:disabled, textarea:disabled { color: light-dark(#545454, #aaaaaa); background-color: light-dark(rgba(239, 239, 239, 0.3), rgba(59, 59, 59, 0.3)); }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled, input[type="range"]:disabled, input[type="file"]:disabled { background-color: transparent; }
+select:disabled { opacity: 0.7; color: graytext; }
+option:disabled { color: graytext; }
 button:disabled, input:disabled, textarea:disabled, select:disabled { border-color: rgba(118, 118, 118, 0.3); }
-textarea { overflow-x: hidden; overflow-y: auto; padding: 2px; border: 1px solid #767676; background-color: #ffffff; font-family: monospace; white-space: pre-wrap; }
+textarea { overflow-x: hidden; overflow-y: auto; padding: 2px; border: 1px solid light-dark(#767676, #858585); background-color: field; font-family: monospace; white-space: pre-wrap; }
 h1 { font-size: 2em; font-weight: 700; margin: 0.67em 0; }
 h2 { font-size: 1.5em; font-weight: 700; margin: 0.83em 0; }
 h3 { font-size: 1.17em; font-weight: 700; margin: 1em 0; }
@@ -73,7 +90,7 @@ sub { vertical-align: sub; font-size: smaller; }
 sup { vertical-align: super; font-size: smaller; }
 body { margin: 8px; }
 a[href] { color: #0000ee; text-decoration: underline; }
-hr { border: 1px inset #808080; margin: 0.5em 0; }
+hr { color: #808080; border: 1px inset; margin: 0.5em auto; }
 `
 
 // ParseUserAgent parses UserAgent with a fresh declaration order.
