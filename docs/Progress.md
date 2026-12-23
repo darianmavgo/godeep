@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-437 capabilities of 131 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
+438 capabilities of 131 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -932,6 +932,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | incremental styles (only what changed), rem from the root | 2026-12-22 17:42 |  | 2026-12-22 19:45 | On the M1 Pro YouTube text is a normal size and results scroll. webterm load times there, 8e4368d0 to 2e2fd0ca: YouTube 7.2 to 4.6 s, GitHub golang/go 21.4 to 3.8 s, Wikipedia 19.6 to 2.6 s (all of the engine work together, not only this). Checked by a random differential test against full restyles; -race not run (no cgo here). Left: JS freezes, icons, rounded corners |
 | inherit, initial, unset and revert | 2026-12-23 02:13 |  |  | Every property takes CSS's own keywords, as Chrome computes them. 'font-family: inherit' was read as a font's name, so buttons that ask for their parent's font got another one since form fields have fonts of their own. Not yet seen on the Mac |
 | lazy calc/viewport units, dynamic @media, font fallback lists | 2026-12-20 16:08 |  |  | UnitCalc lazy evaluation with real containing-block percentBase, dvh/svh/lvh/dvw/vmin/vmax/ch units, dynamic viewport-reactive @media rules in RuleSet/RefreshStyles, full comma-separated font-family fallback; 5x host tests, nofakes, go vet, and applem1 kernel build pass; not tested on Parallels or native Mac yet |
+| styles after a change | 2026-12-23 06:29 |  |  | Rules with :has() keep an index of the elements they look for, so a change no longer searches the page: styling after changes takes 0.4 s of YouTube's video page, from 1.9 s, and the page settles after 14 s, from 17 (one live load each on the PC). :has(:empty) still misses a change of text. Not seen on the Mac yet |
 
 ## `pkg/web/fetch`
 

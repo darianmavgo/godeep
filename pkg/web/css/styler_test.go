@@ -16,7 +16,7 @@ func randomSelector(r *rand.Rand) string {
 		if r.IntN(2) == 0 || s == "" {
 			s += fmt.Sprintf(".c%d", r.IntN(6))
 		}
-		switch r.IntN(23) {
+		switch r.IntN(28) {
 		case 16:
 			s += fmt.Sprintf(":not(.c%d + .c%d)", r.IntN(6), r.IntN(6))
 		case 0:
@@ -47,6 +47,14 @@ func randomSelector(r *rand.Rand) string {
 			s += fmt.Sprintf(":has(+ .c%d)", r.IntN(6))
 		case 14:
 			s += fmt.Sprintf(":is(.c%d, .c%d)", r.IntN(6), r.IntN(6))
+		case 17:
+			s += ":has([data-x])"
+		case 18:
+			s += ":has(> span, #i1)"
+		case 19:
+			s += fmt.Sprintf(":not(:has(.c%d p))", r.IntN(6))
+		case 20:
+			s += fmt.Sprintf(":has([hidden]:not(.c%d), p.c1)", r.IntN(6))
 		case 15:
 			s += "[hidden]"
 		}

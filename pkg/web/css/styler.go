@@ -39,6 +39,8 @@ type Styler struct {
 	gen     uint32
 	mutated []*dom.Node // changed since the last Update, for :has()
 	empties []*dom.Node // elements an :empty rule looks at
+	has     *hasIndex   // nil until a :has() needs it
+	root    *dom.Node
 	res     Result
 }
 
@@ -91,6 +93,7 @@ func (s *Styler) Update(doc *dom.Node) Result { return s.update(doc, nil, false)
 
 func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 	s.res = Result{}
+	s.root = root
 	vw, vh := Viewport()
 	dark := s.rs.DarkMode()
 	if !s.built || vw != s.vw || vh != s.vh || dark != s.dark {
@@ -122,6 +125,7 @@ func (s *Styler) rebuild(root *dom.Node, inherit *Style) {
 	s.shared = map[shareKey]*Style{}
 	s.empties = s.empties[:0]
 	s.built = true
+	s.has = nil
 	s.gen++
 	s.children(root, inherit, true, true)
 	root.StyleMarks = 0
@@ -200,7 +204,7 @@ func (s *Styler) retryHas(n *dom.Node, rec *record) {
 func (s *Styler) matchHasRules(n *dom.Node, old uint64) (bits uint64, need restyle) {
 	for i := range s.rs.feat.has {
 		h := &s.rs.feat.has[i]
-		if !matchCompound(&h.stripped, n, nil) || !matchCompound(&h.full, n, nil) {
+		if !s.matchHasCompound(h, n) {
 			continue
 		}
 		bits ^= 1 << (i & 63)
@@ -251,12 +255,19 @@ func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
 		rec := s.rec(c)
 		if rec == nil || c.StyleMarks&dom.StyleNew != 0 {
 			s.forget(c)
+			if s.has != nil {
+				s.has.addTree(c)
+			}
 			continue // computed from scratch
 		}
 		if c.StyleMarks&dom.StyleAttr != 0 {
 			self, below, next := s.names(c)
 			if self != rec.self || below != rec.below || next != rec.next {
 				s.mutated = append(s.mutated, c)
+				if s.has != nil {
+					s.has.remove(c)
+					s.has.add(c)
+				}
 				rec.need = max(rec.need, restyleSelf)
 				if below != rec.below {
 					rec.need = restyleTree
@@ -298,6 +309,9 @@ func (s *Styler) forget(n *dom.Node) {
 		return
 	}
 	delete(s.Styles, n)
+	if s.has != nil {
+		s.has.remove(n)
+	}
 	rec.watched = false
 	n.StyleRec = nil
 	if rec.shadow != nil {
