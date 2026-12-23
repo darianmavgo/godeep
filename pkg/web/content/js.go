@@ -621,7 +621,7 @@ func svgHasDrawableShapes(n *dom.Node) bool {
 		if c.Type != dom.TypeElement {
 			continue
 		}
-		switch c.Tag {
+		switch strings.ToLower(c.Tag) {
 		case "path", "rect", "circle", "ellipse", "polygon", "text", "use":
 			return true
 		case "defs", "symbol", "clippath", "mask", "title", "desc", "metadata", "style":

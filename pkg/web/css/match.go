@@ -90,7 +90,7 @@ func matchCompound(c *Compound, n, scope *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement {
 		return false
 	}
-	if c.Tag != "" && c.Tag != "*" && c.Tag != n.Tag {
+	if c.Tag != "" && c.Tag != "*" && c.Tag != n.Tag && (n.NS == "" || !strings.EqualFold(c.Tag, dom.Local(n.Tag))) {
 		return false
 	}
 	if c.ID != "" && n.Get("id") != c.ID {
