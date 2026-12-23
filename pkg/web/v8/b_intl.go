@@ -2274,6 +2274,10 @@ func (iso *Isolate) installLocale(class intlClass, strs func([]string) V, rec fu
 			if x, o.err = ignition.ToStr(ctx, iso, v); o.err != nil {
 				return nil, o.err
 			}
+			// ICU rejects a variants string longer than 179 bytes.
+			if len(x) > 179 {
+				return nil, bad
+			}
 			t.variants = nil
 			posix := false
 			for _, p := range strings.Split(strings.ToLower(x), "-") {
