@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-498 capabilities of 134 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
+499 capabilities of 134 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -107,6 +107,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | YouTube player controls | 2026-12-17 09:21 |  |  | Fixed fullscreen volume/mute OSD reveal & 3s auto-hide in apps/sh/filmui.go: F10/F11/F12 volume and mute state updates now reveal the player controls bar immediately in fullscreen and auto-hide after controlsStay (3s), with TestFilmControlsVolumeOSDAutoHide 5x passing |
 | audio shots | 2026-12-17 10:28 | n/a | 2026-12-17 10:30 | TestSound on the Mac: left 54 dB and right 56 dB over the room, six tones from 250 Hz to 8 kHz at 26 to 71 dB, a voice and music; 8 shots in audio_shots, their spectrograms looked at. A person hasn't listened to them; audioshot play not tried |
 | camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | TestRecord passes (12-17 10:30): 5 s, 150 pictures, tone 47 dB over the room, played back with none left out, seek. 41.7 Mbit/s at QP 33 (128 at QP 24), mostly the sensor's noise; QP 36 not run on the Mac yet |
+| curl -w times | 2026-12-23 13:14 | n/a |  | A step that happened shows at least 1 µs in curl -w; a local connection took less than one step of Windows' clock and showed as 0, which means the step didn't happen (TestCurl failed 39 of 60 runs that way). 440 runs pass on the PC. Not run natively yet. |
 | desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git merge and pull merge three ways | 2026-12-23 12:24 | n/a |  | Shell git merges diverged branches: text, SQLite databases row by row, conflicts left in the files with --abort and commit to end them. On the PC it remade this repository's merge commits: 47 of 49 like the installed git (databases compared by rows), the other two are renames, which it does not follow. It no longer moves the branch when a pull finds uncommitted changes. Not tested in godeep: needs a native boot |
