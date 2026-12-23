@@ -332,7 +332,13 @@
     });
     return loc;
   }
-  define(g, "location", makeLocation(initialURL));
+  // Assigning to window.location goes to that address ([PutForwards=href]).
+  const pageLocation = makeLocation(initialURL);
+  Object.defineProperty(g, "location", {
+    get: function location() { return pageLocation; },
+    set: function location(v) { pageLocation.href = v; },
+    enumerable: true, configurable: false,
+  });
   if (_int.__navTimingEntry && _int.__navTimingEntry._e) _int.__navTimingEntry._e.name = g.location.href;
   define(g, "origin", g.location.origin);
 
