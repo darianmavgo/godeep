@@ -17,6 +17,7 @@ import (
 	"godeep/pkg/web/v8/cldr"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
+	"godeep/pkg/web/v8/words"
 )
 
 // Intl takes its language data from package cldr (b_intl_number.go,
@@ -2008,6 +2009,7 @@ func (iso *Isolate) installIntl() {
 
 	iso.installSegmenter(class, rec)
 	iso.installDurationFormat(class, rec)
+	iso.installBreakIterator(class, rec)
 	iso.installLocale(class, strs, rec)
 }
 
@@ -2171,8 +2173,10 @@ func segmentText(s, gran string) (ends []int, word []bool) {
 		}
 		return j
 	}
-	letter := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
-	cjk := func(r rune) bool { return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Thai) }
+	letter := func(r rune) bool {
+		return words.Of(r) != words.None || unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+	}
+	cjk := func(r rune) bool { return words.Of(r) != words.None }
 	pos := 0
 	for i := 0; i < len(l); {
 		j := cluster(i)
@@ -2181,8 +2185,23 @@ func segmentText(s, gran string) (ends []int, word []bool) {
 		case "word":
 			if letter(l[i].r) {
 				isWord = true
-				if cjk(l[i].r) {
-					break
+				if in := words.Of(l[i].r); in != words.None {
+					// The whole run, whose words have no spaces between them.
+					var run []rune
+					for j = i; j < len(l) && (words.Of(l[j].r) == in || j > i && extend(l[j].r)); j++ {
+						run = append(run, l[j].r)
+					}
+					start := i
+					for _, end := range words.Split(run, in) {
+						if end < len(run) && extend(run[end]) {
+							continue
+						}
+						for ; i < start+end; i++ {
+							pos += l[i].w
+						}
+						ends, word = append(ends, pos), append(word, true)
+					}
+					continue
 				}
 				for j < len(l) {
 					r := l[j].r

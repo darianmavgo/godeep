@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-431 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
+432 capabilities of 131 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -1034,6 +1034,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | date ranges per language | 2026-12-23 03:03 |  |  | formatRange and formatRangeToParts write what two dates share once, as Chrome does (Jan 10 – 20, 2007), from Chrome's own patterns for each language. New tests also check that scripts that never end stop when their page closes and don't hold up the garbage collector. mjsunit 4345 of 4410, no regressions. Host only. |
 | functions with closures reach Maglev and Turboshaft | 2026-12-23 02:23 |  |  | Any function whose variables an inner function uses had stayed in Sparkplug; now it is optimized like others. Methods of strings, numbers and arrays are cached at the call, common built-ins such as charCodeAt skip the stack frame, registers are shared between blocks, and each page script is parsed once, not twice. A saved BBC News load runs about 10% faster on the PC. mjsunit unchanged at 4342 of 4410. Host only. |
 | value layout | 2026-12-23 02:50 |  |  | A value takes 16 bytes, from 48, without unsafe code. The saved BBC News page loads in about 2.6 s on the PC, from 3.1 s, and allocates 1.7 GB, from 2.0 GB; many script benchmarks run 1.3 to 2 times as fast. mjsunit 4344 of 4410 and Intl 236 of 287, no regressions. Host only. |
+
+## `pkg/web/v8/words`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| words without spaces | 2026-12-23 03:09 |  |  | Intl.Segmenter finds the words of Chinese, Japanese, Thai, Lao, Khmer and Burmese with ICU's word lists, 1.5 MB packed; before, it cut after each character. Intl.v8BreakIterator is new. Chrome may use a trained model for Thai and Burmese, so a few breaks can differ. V8's Intl suite 253 of 287. Host only. |
 
 ## `pkg/web/webrtc`
 

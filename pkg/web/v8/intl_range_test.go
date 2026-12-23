@@ -54,3 +54,20 @@ func TestDurationFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestWordBreaks(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	for src, want := range map[string]string{
+		`[...new Intl.Segmenter("ja",{granularity:"word"}).segment("東京都に住んでいる。OK go")].map(x=>x.segment+(x.isWordLike?"":"_")).join("|")`:                                               "東京|都|に|住|んで|いる|。_|OK| _|go",
+		`[...new Intl.Segmenter("th",{granularity:"word"}).segment("ภาษาไทยง่ายมาก 5")].map(x=>x.segment).join("|")`:                                                                    "ภาษา|ไทย|ง่าย|มาก| |5",
+		`{let b=Intl.v8BreakIterator("en"),s="It is 42",l=[],p;b.adoptText(s);b.first();while((p=b.next())!=-1)l.push(p+b.breakType());l.join()}`:                                       "2letter,3none,5letter,6none,8number",
+		`{let b=new Intl.v8BreakIterator("en",{type:"line"}),s="Well-known (big) 日本、語",l=[],a=b.first(),p;b.adoptText(s);while((p=b.next())!=-1){l.push(s.slice(a,p));a=p}l.join("|")}`: "Well-|known |(big) |日|本、|語",
+	} {
+		v, err := iso.Eval(context.Background(), src)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if v.Str() != want {
+			t.Errorf("%s = %q, want %q", src, v.Str(), want)
+		}
+	}
+}
