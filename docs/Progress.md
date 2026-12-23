@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-475 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+477 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -650,6 +650,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | Quick retry runs on the Mac (2026-12-17): corrected at 29 s in a boot that joined Wi-Fi early, at 60 s in a test boot where the desktop joined it after its 45 s wait. The RTC is reset, so the clock shows 1976 until then. |
+| commit id in proc:/version and UI version | 2026-12-23 08:44 |  |  | proc:/version, boot banner, sshd, and native UI ping now publish kernel.Release (version plus 8-char commit). Hosted and air builds stamp kernel.Commit. Host tests TestProc and TestHostIPCRemoteConn passed 50x. Native confirmation pending deploy. |
+| kill-wait skill | 2026-12-23 08:45 |  |  | Added kill-wait skill for Grok, Claude, and Gemini: no waiting for shell or terminal; double time backoff; 3 rounds; then declare failure. |
 
 ## `kernel/dev`
 

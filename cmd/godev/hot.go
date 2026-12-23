@@ -46,7 +46,11 @@ func init() {
 // it with args.
 func airGodeep(r *Run, config, out string, args ...string) error {
 	bin := out + exe(runtime.GOOS)
-	a := []string{"tool", "air", "-c", config, "-build.cmd", "go build -o " + bin + " ./cmd/godeep", "-build.entrypoint", bin}
+	build := "go build -o " + bin + " ./cmd/godeep"
+	if sha := gitShortCommit(r.root); sha != "" {
+		build = "go build -ldflags \"-X godeep/kernel.Commit=" + sha + "\" -o " + bin + " ./cmd/godeep"
+	}
+	a := []string{"tool", "air", "-c", config, "-build.cmd", build, "-build.entrypoint", bin}
 	if len(args) > 0 {
 		a = append(a, "-build.args_bin", strings.Join(args, ","))
 	}
