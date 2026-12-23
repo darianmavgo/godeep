@@ -45,8 +45,11 @@ type Box struct {
 	Rules    []Rule
 	base     float64 // the baseline, when no line has it (an empty text field)
 
-	Children  []*Box
+	Children  []*Box // in the order of the document
 	Lines     []Line
+	Layer     bool    // it's among the Layers of a box further out, and not painted with what holds it
+	Layers    []Layer // if it's a stacking context
+	Inside    *Place  // where what is in it goes
 	Image     image.Image
 	BGImage   image.Image
 	MaskImage image.Image
@@ -147,7 +150,7 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	b := e.layoutBlock(el, 0, 0, viewport, icbH)
 	e.placeRest(viewport, vh)
 	if b != nil {
-		sortTree(b)
+		Stack(b)
 	}
 	return b
 }
@@ -758,119 +761,6 @@ func evalTransformTranslate(raw string, font, boxW, boxH float64) (dx, dy float6
 		}
 	}
 	return dx, dy
-}
-
-// sortChildrenPaintOrder orders b.Children in CSS 2.1 Appendix E painting order
-// so forward painting and reverse HitTest respect z-index and DOM order even
-// when absolute/fixed boxes are laid out in the second pass.
-func sortChildrenPaintOrder(b *Box, parent *dom.Node) {
-	if b == nil || len(b.Children) <= 1 {
-		return
-	}
-	isFlexOrGrid := b.Style != nil && (b.Style.Display == "flex" || b.Style.Display == "inline-flex" || b.Style.Display == "grid" || b.Style.Display == "inline-grid")
-	needsSort := false
-	for _, c := range b.Children {
-		if c != nil && c.Style != nil && (c.Style.Position != "" && c.Style.Position != "static" || c.Style.HasZIndex || maxDescendantZ(c) > 0) {
-			needsSort = true
-			break
-		}
-	}
-	if !needsSort {
-		return
-	}
-	domIdx := make(map[*dom.Node]int, len(parent.Children))
-	if parent != nil {
-		for i, ch := range parent.Children {
-			domIdx[ch] = i
-		}
-	}
-	type key struct {
-		tier  int
-		z     int
-		order int
-	}
-	keys := make([]key, len(b.Children))
-	for i, c := range b.Children {
-		ord := i
-		if c != nil && c.Node != nil {
-			if idx, ok := domIdx[c.Node]; ok {
-				ord = idx
-			}
-		} else if c != nil && len(c.Lines) > 0 && len(c.Lines[0].Runs) > 0 {
-			for cur := c.Lines[0].Runs[0].Node; cur != nil && cur != parent; cur = cur.Parent {
-				if idx, ok := domIdx[cur]; ok {
-					ord = idx
-					break
-				}
-			}
-		}
-		k := key{tier: 1, order: ord}
-		if c != nil && c.Style != nil {
-			pos := (c.Style.Position != "" && c.Style.Position != "static") || isFlexOrGrid
-			if pos {
-				if c.Style.HasZIndex && c.Style.ZIndex < 0 {
-					k.tier = 0
-					k.z = c.Style.ZIndex
-				} else if c.Style.HasZIndex && c.Style.ZIndex > 0 {
-					k.tier = 3
-					k.z = c.Style.ZIndex
-				} else if dz := maxDescendantZ(c); dz > 0 {
-					k.tier = 3
-					k.z = dz
-				} else {
-					k.tier = 2
-				}
-			} else if dz := maxDescendantZ(c); dz > 0 {
-				k.tier = 3
-				k.z = dz
-			}
-		}
-		keys[i] = k
-	}
-	idx := make([]int, len(b.Children))
-	for i := range idx {
-		idx[i] = i
-	}
-	sort.SliceStable(idx, func(i, j int) bool {
-		a, d := keys[idx[i]], keys[idx[j]]
-		if a.tier != d.tier {
-			return a.tier < d.tier
-		}
-		if a.z != d.z {
-			return a.z < d.z
-		}
-		return a.order < d.order
-	})
-	ordered := make([]*Box, len(b.Children))
-	for i, orig := range idx {
-		ordered[i] = b.Children[orig]
-	}
-	b.Children = ordered
-}
-
-// maxDescendantZ returns the highest explicit positive z-index among
-// descendants of b that are not trapped inside a child stacking context.
-func maxDescendantZ(b *Box) int {
-	if b == nil {
-		return 0
-	}
-	if b.Style != nil && b.Style.HasZIndex {
-		// Explicit z-index establishes its own stacking context.
-		return 0
-	}
-	best := 0
-	for _, c := range b.Children {
-		if c == nil {
-			continue
-		}
-		if c.Style != nil && c.Style.HasZIndex && c.Style.ZIndex > best {
-			best = c.Style.ZIndex
-		}
-		if d := maxDescendantZ(c); d > best {
-			best = d
-		}
-	}
-	return best
 }
 
 func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool) float64 {
@@ -2228,10 +2118,14 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		}
 		img := e.replaced[n]
 		w, h := replacedSize(n, img, 0, 0, false, false)
-		if st.Width.Unit != css.UnitAuto || st.Height.Unit != css.UnitAuto {
+		// While the room is being worked out, there is nothing to take a part of.
+		given := func(l css.Length) bool {
+			return l.Unit != css.UnitAuto && !(forMeasure && l.Unit == css.UnitPercent)
+		}
+		if given(st.Width) || st.Height.Unit != css.UnitAuto {
 			var sw, sh float64
 			ws, hs := false, false
-			if st.Width.Unit != css.UnitAuto {
+			if given(st.Width) {
 				if v, ok := css.Resolve(st.Width, st.FontSize, cbW); ok {
 					sw, ws = v, true
 				}
@@ -2249,7 +2143,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			}
 			w = cbW
 		}
-		if st.MaxWidth.Unit != css.UnitAuto {
+		if given(st.MaxWidth) {
 			if mw, ok := css.Resolve(st.MaxWidth, st.FontSize, cbW); ok && mw > 0 && w > mw {
 				if st.Height.Unit == css.UnitAuto && w > 0 {
 					h = h * mw / w

@@ -26,6 +26,7 @@ const (
 	propBoxSizing
 	propPosition
 	propZIndex
+	propIsolation
 	propTop
 	propRight
 	propBottom
@@ -142,6 +143,7 @@ var propByName = map[string]propID{
 	"box-sizing":                 propBoxSizing,
 	"position":                   propPosition,
 	"z-index":                    propZIndex,
+	"isolation":                  propIsolation,
 	"top":                        propTop,
 	"right":                      propRight,
 	"bottom":                     propBottom,

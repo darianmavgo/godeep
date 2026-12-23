@@ -80,6 +80,7 @@ type Style struct {
 	Clear     string // none, left, right, both
 	ZIndex    int
 	HasZIndex bool
+	Isolated  bool // isolation: isolate
 	Top       Length
 	Right     Length
 	Bottom    Length
@@ -663,6 +664,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				st.Position = p
 			}
 		}
+	}
+	if has(propIsolation) {
+		st.Isolated = strings.EqualFold(strings.TrimSpace(strVal(propIsolation)), "isolate")
 	}
 	if has(propZIndex) {
 		w := wins[propZIndex]

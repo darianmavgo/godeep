@@ -2420,7 +2420,7 @@
         hasFeature: () => true,
       };
     }
-    elementFromPoint(x, y) { return _int.__hitTest ? _int.__hitTest(x, y) : null; }
+    elementFromPoint(x, y) { return wrap(rawD("elementAt", 0, +x, +y)); }
     elementsFromPoint(x, y) { const e = this.elementFromPoint(x, y); const out = []; for (let n = e; n; n = n.parentElement) out.push(n); return out; }
     caretRangeFromPoint() { return null; }
     caretPositionFromPoint() { return null; }

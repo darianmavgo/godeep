@@ -318,18 +318,3 @@ func within(n, of *dom.Node) bool {
 	}
 	return false
 }
-
-// sortTree puts the boxes in the order they are painted.
-func sortTree(b *Box) {
-	for i := range b.Lines {
-		for j := range b.Lines[i].Runs {
-			if in := b.Lines[i].Runs[j].Box; in != nil {
-				sortTree(in)
-			}
-		}
-	}
-	for _, c := range b.Children {
-		sortTree(c)
-	}
-	sortChildrenPaintOrder(b, b.Node)
-}

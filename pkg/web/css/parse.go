@@ -601,7 +601,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
 		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "-webkit-mask-image", "mask", "-webkit-mask", "box-shadow", "opacity", "visibility", "pointer-events", "transform",
-		"box-sizing", "position", "float", "clear", "z-index", "top", "right", "bottom", "left",
+		"box-sizing", "position", "float", "clear", "z-index", "isolation", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "appearance", "-webkit-appearance", "content",

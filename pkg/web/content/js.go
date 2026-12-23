@@ -1141,6 +1141,34 @@ func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
 	return x - p.scrollX, y - p.scrollY, w, h, true
 }
 
+// ElementAt returns the element shown at a point of the viewport, nil if the
+// point is outside it.
+func (p *Page) ElementAt(x, y float64) *dom.Node {
+	w, h, _, _ := p.Viewport()
+	if !(x >= 0 && y >= 0 && x < w && y < h) {
+		return nil
+	}
+	box := p.ensureBox()
+	if box == nil {
+		return nil
+	}
+	n := box.HitTest(x+p.scrollX, y+p.scrollY, p.view())
+	for n != nil && n.Type != dom.TypeElement {
+		n = n.Parent
+	}
+	if n == nil {
+		return p.Doc.First("html")
+	}
+	// The page doesn't see into shadow trees.
+	for up := n; up != nil; up = up.Parent {
+		if up.ShadowHost != nil {
+			n = up.ShadowHost
+			up = n
+		}
+	}
+	return n
+}
+
 // TextRects returns where the UTF-16 units from to to of the text n are, as
 // x, y, w and h of each line, relative to the viewport.
 func (p *Page) TextRects(n *dom.Node, from, to int) []float64 {

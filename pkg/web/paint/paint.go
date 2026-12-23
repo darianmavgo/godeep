@@ -6,7 +6,6 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"sort"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -55,7 +54,12 @@ func paintIn(dst *image.NRGBA, root *layout.Box, scale float64, view image.Recta
 		view:    layout.View{Top: float64(view.Min.Y) / scale, H: float64(view.Dy()) / scale},
 		opacity: 1,
 	}
-	p.box(root, math.Inf(1))
+	if root == nil {
+		return
+	}
+	p.page = &p
+	p.offY = root.Shift(0, math.Inf(1), p.view)
+	p.box(root)
 }
 
 type painter struct {
@@ -66,6 +70,71 @@ type painter struct {
 	view       layout.View
 	offY       float64
 	opacity    float64
+	page       *painter // the one that paints all of dst
+}
+
+// into is p for what is in b: clipped, if b clips it. The painter is false if
+// nothing of that can be seen. undo, if there is one, puts back what was
+// painted outside round corners.
+func (p painter) into(b *layout.Box) (in painter, undo func(), ok bool) {
+	if b.W <= 1.5 || b.H <= 1.5 { // what is only for screen readers
+		return p, nil, false
+	}
+	box := image.Rect(int(math.Floor((b.X+b.BorderW[3])*p.s)), int(math.Floor((b.Y+p.offY+b.BorderW[0])*p.s)),
+		int(math.Ceil((b.X+b.W-b.BorderW[1])*p.s)), int(math.Ceil((b.Y+p.offY+b.H-b.BorderW[2])*p.s)))
+	clip := box.Intersect(p.dst.Bounds())
+	if clip.Empty() {
+		return p, nil, false
+	}
+	p.dst = p.dst.SubImage(clip).(*image.NRGBA)
+	p.minY, p.maxY = float64(clip.Min.Y)/p.s, float64(clip.Max.Y)/p.s
+	p.minX, p.maxX = float64(clip.Min.X)/p.s, float64(clip.Max.X)/p.s
+	if rad := boxRadius(b); rad.Max() > 0.5 {
+		undo = skia.ClipCorners(p.dst, box, rad.Grow(-b.BorderW[0]).Scale(p.s))
+	}
+	return p, undo, true
+}
+
+// place is p, which paints in the place here, for what is in to.
+func (p painter) place(to, here *layout.Place) (in painter, undo []func(), ok bool) {
+	if to == here {
+		return p, nil, true
+	}
+	if to == nil {
+		q := *p.page
+		q.page, q.opacity = p.page, p.opacity
+		return q, nil, true
+	}
+	in, undo, ok = p.place(to.Up, here)
+	if !ok {
+		return in, undo, false
+	}
+	in.offY = to.Box.Shift(in.offY, to.Bottom+in.offY, p.view)
+	if to.Box.Clips() {
+		var u func()
+		if in, u, ok = in.into(to.Box); u != nil {
+			undo = append(undo, u)
+		}
+	}
+	return in, undo, ok
+}
+
+// layers paints layers of b. p is for what is in b, all of which may be hidden.
+func (p painter) layers(b *layout.Box, ls []layout.Layer, hidden bool) {
+	for i := range ls {
+		l := &ls[i]
+		if hidden && l.In == b.Inside {
+			continue
+		}
+		in, undo, ok := p.place(l.In, b.Inside)
+		if ok {
+			in.offY = l.Box.Shift(in.offY, l.Bottom+in.offY, p.view)
+			in.box(l.Box)
+		}
+		for i := len(undo) - 1; i >= 0; i-- {
+			undo[i]()
+		}
+	}
 }
 
 func (p painter) applyOpacity(c color.NRGBA) color.NRGBA {
@@ -186,7 +255,9 @@ func hiddenBy(transform string) bool {
 	return strings.Contains(tr, "scale(0)") || strings.Contains(tr, "translatey(-100%") || strings.Contains(tr, "translatey(-200%") || strings.Contains(tr, "translatex(-100%")
 }
 
-func (p painter) box(b *layout.Box, parentBottom float64) {
+// box paints b and what is in it, apart from the layers of boxes further out.
+// p is where b is shown.
+func (p painter) box(b *layout.Box) {
 	if b == nil {
 		return
 	}
@@ -199,15 +270,12 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 	if b.Style != nil && hiddenBy(b.Style.Transform) {
 		return
 	}
-	// Fixed and sticky boxes move with the window.
-	p.offY = b.Shift(p.offY, parentBottom, p.view)
 	if b.Caption != [2]float64{} { // the background and the border are those of the table without its captions
 		grid := *b
 		grid.Y += b.Caption[0]
 		grid.H -= b.Caption[0] + b.Caption[1]
-		grid.Caption, grid.Children, grid.Lines, grid.Rules, grid.Focused = [2]float64{}, nil, nil, nil, false
-		off := p
-		off.box(&grid, parentBottom)
+		grid.Caption, grid.Children, grid.Lines, grid.Rules, grid.Focused, grid.Layers = [2]float64{}, nil, nil, nil, false, nil
+		p.box(&grid)
 		rest := *b
 		rest.Caption, rest.Anon = [2]float64{}, true
 		b = &rest
@@ -224,8 +292,8 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 	}
 	near := b.H <= 0 || by+b.H+tall >= p.minY && by-tall <= p.maxY
 
-	// If overflow is hidden and the box is completely outside the viewport, skip subtree.
-	if !inView && b.Style != nil && b.Style.Overflow == "hidden" && !isRoot {
+	// If what it clips can't be seen, only layers that are placed further out can.
+	if !inView && len(b.Layers) == 0 && b.Style != nil && b.Style.Overflow == "hidden" && !isRoot {
 		return
 	}
 
@@ -307,29 +375,16 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 	clippedOut := false
 	var unclip func() // puts back what the content painted outside round corners
 	if !isRoot && b.Style != nil && b.Style.Overflow == "hidden" {
-		if b.W <= 1.5 || b.H <= 1.5 {
-			// 0px/1px sr-only visually-hidden clip boxes hide their interior.
-			clippedOut = true
-		} else {
-			cx0 := int(math.Floor((b.X + b.BorderW[3]) * p.s))
-			cy0 := int(math.Floor((b.Y + p.offY + b.BorderW[0]) * p.s))
-			cx1 := int(math.Ceil((b.X + b.W - b.BorderW[1]) * p.s))
-			cy1 := int(math.Ceil((b.Y + p.offY + b.H - b.BorderW[2]) * p.s))
-			clip := image.Rect(cx0, cy0, cx1, cy1).Intersect(p.dst.Bounds())
-			if clip.Empty() {
-				clippedOut = true
-			} else {
-				childPainter.dst = p.dst.SubImage(clip).(*image.NRGBA)
-				childPainter.minY = float64(clip.Min.Y) / p.s
-				childPainter.maxY = float64(clip.Max.Y) / p.s
-				childPainter.minX = float64(clip.Min.X) / p.s
-				childPainter.maxX = float64(clip.Max.X) / p.s
-				if ownRad.Max() > 0.5 {
-					unclip = skia.ClipCorners(childPainter.dst, image.Rect(cx0, cy0, cx1, cy1), ownRad.Grow(-b.BorderW[0]).Scale(p.s))
-				}
-			}
-		}
+		var ok bool
+		childPainter, unclip, ok = p.into(b)
+		clippedOut = !ok
 	}
+
+	over := 0
+	for over < len(b.Layers) && b.Layers[over].Z < 0 {
+		over++
+	}
+	childPainter.layers(b, b.Layers[:over], clippedOut)
 
 	if near && visible && !clippedOut {
 		for _, ln := range b.Lines {
@@ -339,12 +394,14 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 			}
 			for i := range ln.Inlines {
 				if in := &ln.Inlines[i]; in.Painted() {
-					childPainter.box(in.Box(), parentBottom)
+					childPainter.box(in.Box())
 				}
 			}
 			for _, r := range ln.Runs {
 				if r.Box != nil {
-					childPainter.box(r.Box, parentBottom)
+					if !r.Box.Layer {
+						childPainter.box(r.Box)
+					}
 					continue
 				}
 				if r.Img != nil {
@@ -370,15 +427,13 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 	}
 
 	if !clippedOut {
-		nextParentBottom := parentBottom
-		if !isRoot && b.H > 0 {
-			nextParentBottom = by + b.H
-		}
-		children := orderedChildren(b.Children)
-		for _, c := range children {
-			childPainter.box(c, nextParentBottom)
+		for _, c := range b.Children {
+			if c != nil && !c.Layer {
+				childPainter.box(c)
+			}
 		}
 	}
+	childPainter.layers(b, b.Layers[over:], clippedOut)
 	if inView && visible {
 		for _, r := range b.Rules {
 			p.rule(b, r)
@@ -429,39 +484,6 @@ func (p painter) rule(b *layout.Box, r layout.Rule) {
 
 func hasBorder(b *layout.Box) bool {
 	return b.BorderW[0] > 0 || b.BorderW[1] > 0 || b.BorderW[2] > 0 || b.BorderW[3] > 0
-}
-
-// orderedChildren returns children in CSS stacking order (negative z-index,
-// normal flow / z-index: 0, positive z-index) while preserving document order
-// for equal z-index. When no child has a non-zero z-index, it returns children
-// directly with zero allocations.
-func orderedChildren(children []*layout.Box) []*layout.Box {
-	if len(children) <= 1 {
-		return children
-	}
-	needsSort := false
-	for _, c := range children {
-		if c != nil && c.Style != nil && c.Style.HasZIndex && c.Style.ZIndex != 0 {
-			needsSort = true
-			break
-		}
-	}
-	if !needsSort {
-		return children
-	}
-	ordered := make([]*layout.Box, len(children))
-	copy(ordered, children)
-	sort.SliceStable(ordered, func(i, j int) bool {
-		zi, zj := 0, 0
-		if ordered[i] != nil && ordered[i].Style != nil && ordered[i].Style.HasZIndex {
-			zi = ordered[i].Style.ZIndex
-		}
-		if ordered[j] != nil && ordered[j].Style != nil && ordered[j].Style.HasZIndex {
-			zj = ordered[j].Style.ZIndex
-		}
-		return zi < zj
-	})
-	return ordered
 }
 
 func (p painter) border(b *layout.Box, rad skia.Radii) {

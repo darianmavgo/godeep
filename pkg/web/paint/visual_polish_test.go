@@ -33,6 +33,7 @@ func TestZIndexStackingOrder(t *testing.T) {
 		},
 	}
 
+	layout.Stack(root)
 	img := Paint(root, 60)
 	if got := img.NRGBAAt(20, 20); got != red {
 		t.Fatalf("at (20,20) got %+v, want red (z-index: 10 on top)", got)

@@ -118,8 +118,11 @@ func (e *reach) add(b *layout.Box) {
 		o := outside(b)
 		e.rect(b.X-o, b.Y-o, b.W+2*o, b.H+2*o)
 	}
-	if b.Style != nil && b.Style.Overflow == "hidden" {
-		return
+	if b.Clips() {
+		if p := b.Style.Position; p != "" && p != "static" || b.Style.Transform != "" && b.Style.Transform != "none" {
+			return
+		}
+		// It doesn't clip the absolute boxes in it.
 	}
 	for _, l := range b.Lines {
 		for i := range l.Runs {

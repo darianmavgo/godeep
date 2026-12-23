@@ -80,6 +80,11 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return cssNumber(st.Opacity)
 	case "visibility":
 		return or(st.Visibility, "visible")
+	case "isolation":
+		if st.Isolated {
+			return "isolate"
+		}
+		return "auto"
 	case "pointer-events":
 		return or(st.PointerEvents, "auto")
 

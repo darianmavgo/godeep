@@ -2,6 +2,7 @@ package layout
 
 import (
 	"math"
+	"strings"
 
 	"godeep/pkg/web/dom"
 )
@@ -11,47 +12,75 @@ import (
 // the innermost box. Later siblings paint over earlier ones, so they are
 // tested first.
 func (b *Box) HitTest(x, y float64, v View) *dom.Node {
-	return b.hit(x, y, 0, math.Inf(1), v)
-}
-
-// hit is HitTest for a point of the page, in a box that is shown off below
-// its place in the layout.
-func (b *Box) hit(x, pageY, off, parentBottom float64, v View) *dom.Node {
 	if b == nil {
 		return nil
 	}
-	off = b.Shift(off, parentBottom, v)
-	y := pageY - off
-	inside := x >= b.X && x < b.X+b.W && y >= b.Y && y < b.Y+b.H
-	if !inside && b.clips() {
+	n := b.hit(x, y, b.Shift(0, math.Inf(1), v), v)
+	for n != nil && n.Parent != nil && (n.Type == dom.TypeElement && (n.Tag == "" || strings.HasPrefix(n.Tag, "::"))) {
+		n = n.Parent // what CSS makes isn't an element
+	}
+	return n
+}
+
+// hit is HitTest for a point of the page, in a box that is shown off below
+// its place in the layout. What is painted last is looked at first.
+func (b *Box) hit(x, pageY, off float64, v View) *dom.Node {
+	if b == nil {
 		return nil
 	}
-	parentBottom = b.bottomFor(off, parentBottom)
-	for i := len(b.Children) - 1; i >= 0; i-- {
-		if n := b.Children[i].hit(x, pageY, off, parentBottom, v); n != nil {
+	i := len(b.Layers) - 1
+	for ; i >= 0 && b.Layers[i].Z >= 0; i-- {
+		if n := b.Layers[i].hit(x, pageY, v); n != nil {
 			return n
 		}
 	}
+	y := pageY - off
+	inside := b.contains(x, y)
 	visible := b.Style == nil || (b.Style.Visibility != "hidden" && b.Style.Visibility != "collapse" && b.Style.PointerEvents != "none")
-	if visible {
-		for _, ln := range b.Lines {
-			if y < ln.Y || y >= ln.Y+ln.H {
-				continue
-			}
-			for _, r := range ln.Runs {
-				if r.Box != nil {
-					if n := r.Box.hit(x, pageY, off, parentBottom, v); n != nil {
-						return n
-					}
-					continue
-				}
-				if x >= r.X && x < r.X+r.W && r.Node != nil {
-					return r.Node
-				}
+	if inside || !b.Clips() {
+		if n := b.hitFlow(x, pageY, off, visible, v); n != nil {
+			return n
+		}
+	}
+	for ; i >= 0; i-- {
+		if n := b.Layers[i].hit(x, pageY, v); n != nil {
+			return n
+		}
+	}
+	if inside && visible {
+		return b.Node
+	}
+	return nil
+}
+
+func (b *Box) hitFlow(x, pageY, off float64, visible bool, v View) *dom.Node {
+	for i := len(b.Children) - 1; i >= 0; i-- {
+		if c := b.Children[i]; c != nil && !c.Layer {
+			if n := c.hit(x, pageY, off, v); n != nil {
+				return n
 			}
 		}
-		if inside {
-			return b.Node
+	}
+	if !visible {
+		return nil
+	}
+	y := pageY - off
+	for _, ln := range b.Lines {
+		if y < ln.Y || y >= ln.Y+ln.H {
+			continue
+		}
+		for _, r := range ln.Runs {
+			if r.Box != nil {
+				if !r.Box.Layer {
+					if n := r.Box.hit(x, pageY, off, v); n != nil {
+						return n
+					}
+				}
+				continue
+			}
+			if x >= r.X && x < r.X+r.W && r.Node != nil {
+				return r.Node
+			}
 		}
 	}
 	return nil
@@ -73,7 +102,7 @@ func extent(b *Box, w, h *float64) {
 	if b.Y+b.H > *h {
 		*h = b.Y + b.H
 	}
-	if b.clips() {
+	if b.Clips() {
 		return
 	}
 	for _, ln := range b.Lines {
@@ -95,7 +124,7 @@ func extent(b *Box, w, h *float64) {
 	}
 }
 
-// clips reports whether what sticks out of b is hidden. The page itself scrolls.
-func (b *Box) clips() bool {
+// Clips reports whether what sticks out of b is hidden. The page itself scrolls.
+func (b *Box) Clips() bool {
 	return b.Style != nil && !b.Anon && b.Style.Overflow == "hidden" && !(b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body"))
 }

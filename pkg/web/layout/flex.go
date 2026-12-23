@@ -179,6 +179,16 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 	atoms := e.collect(nodes, cbW, -1, true)
 	defer func() { e.release(atoms) }()
 	w := 0.0
+	for i := range atoms { // pictures give way, and boxes go as narrow as they can
+		a := &atoms[i]
+		if a.kind == atomImage && (a.st.Width.Unit == css.UnitPercent || a.st.MaxWidth.Unit == css.UnitPercent) {
+			a.w = a.margin[1] + a.margin[3]
+		} else if a.kind == atomBox && a.node != nil {
+			ml, _ := marginUsed(a.st.Margin[3], a.st.FontSize, cbW)
+			mr, _ := marginUsed(a.st.Margin[1], a.st.FontSize, cbW)
+			a.w = min(a.w, e.minContentWidth(a.node, cbW)+ml+mr)
+		}
+	}
 	for i := range atoms {
 		if a := &atoms[i]; a.kind == atomFloat {
 			ml, _ := marginUsed(a.st.Margin[3], a.st.FontSize, cbW)

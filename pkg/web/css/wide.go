@@ -93,6 +93,8 @@ func inheritProp(st, from *Style, id propID) {
 		st.BoxSizing = from.BoxSizing
 	case propPosition:
 		st.Position = from.Position
+	case propIsolation:
+		st.Isolated = from.Isolated
 	case propZIndex:
 		st.ZIndex, st.HasZIndex = from.ZIndex, from.HasZIndex
 	case propTop:
