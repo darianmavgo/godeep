@@ -220,15 +220,15 @@ var propByName = map[string]propID{
 	"clear":                      propClear,
 	"box-shadow":                 propBoxShadow,
 	"vertical-align":             propVerticalAlign,
-	"table-layout": propTableLayout,
-	"border-collapse": propBorderCollapse,
-	"border-spacing": propBorderSpacing,
-	"caption-side": propCaptionSide,
-	"fill": propFill,
-	"stroke": propStroke,
-	"stroke-width": propStrokeWidth,
-	"fill-opacity": propFillOpacity,
-	"stroke-opacity": propStrokeOpacity,
+	"table-layout":               propTableLayout,
+	"border-collapse":            propBorderCollapse,
+	"border-spacing":             propBorderSpacing,
+	"caption-side":               propCaptionSide,
+	"fill":                       propFill,
+	"stroke":                     propStroke,
+	"stroke-width":               propStrokeWidth,
+	"fill-opacity":               propFillOpacity,
+	"stroke-opacity":             propStrokeOpacity,
 	"color-scheme":               propColorScheme,
 }
 
@@ -236,7 +236,7 @@ type declParsed struct {
 	id         propID
 	hasVar     bool
 	wide       wideKeyword // the value is inherit, initial, unset or revert
-	hasRem     bool // rewritten when the root font size is not 16px
+	hasRem     bool        // rewritten when the root font size is not 16px
 	lenVal     Length
 	lenOK      bool
 	colVal     color.NRGBA

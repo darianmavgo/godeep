@@ -135,16 +135,16 @@ type Style struct {
 
 	Vars *Vars // inherited custom properties
 
-	Content     string
-	HasContent  bool
+	Content        string
+	HasContent     bool
 	TableLayout    string // fixed, or empty for auto
 	BorderCollapse bool
 	BorderSpacing  [2]float64 // between columns, between rows
 	CaptionBottom  bool
-	SVG         *SVGStyle // nil when nothing is set
-	Before      *Style
-	After       *Style
-	Placeholder *Style // ::placeholder, when a rule sets it: only its color is used
+	SVG            *SVGStyle // nil when nothing is set
+	Before         *Style
+	After          *Style
+	Placeholder    *Style // ::placeholder, when a rule sets it: only its color is used
 }
 
 // LayoutEqual reports whether a and b have identical layout-affecting properties
@@ -487,11 +487,14 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		for prop, w := range customWins {
 			switch w.parsed.wide {
 			case notWide:
-				own[prop] = strings.TrimSpace(w.val)
+				if own[prop] = strings.TrimSpace(w.val); own[prop] == "" {
+					own[prop] = " " // empty, which isn't the same as not there
+				}
 			case wideInitial:
 				own[prop] = "" // var() takes its fallback
 			}
 		}
+		parent.Vars.expand(own)
 		st.Vars = parent.Vars.With(own)
 	}
 
@@ -1660,9 +1663,19 @@ func parsePctFrac(s string) (float64, bool) {
 
 // resolveVars expands CSS var(--name[, fallback]) expressions up to depth 8.
 func resolveVars(s string, vars *Vars, depth int) string {
+	out, _ := substVars(s, depth, func(name string, depth int) string {
+		return resolveVars(vars.Get(name), vars, depth)
+	})
+	return out
+}
+
+// substVars puts what get returns in place of each var() of s, or else its
+// fallback. Without either it reports false.
+func substVars(s string, depth int, get func(name string, depth int) string) (string, bool) {
 	if depth > 8 || !strings.Contains(s, "var(") {
-		return s
+		return s, true
 	}
+	ok := true
 	var out strings.Builder
 	i := 0
 	for i < len(s) {
@@ -1699,14 +1712,18 @@ func resolveVars(s string, vars *Vars, depth int) string {
 			fallback = strings.TrimSpace(inner[comma+1:])
 		}
 		name = strings.TrimSpace(name)
-		if val := vars.Get(name); val != "" {
-			out.WriteString(resolveVars(val, vars, depth+1))
-		} else if fallback != "" {
-			out.WriteString(resolveVars(fallback, vars, depth+1))
+		if val := get(name, depth+1); val != "" {
+			out.WriteString(val)
+		} else if strings.Contains(inner, ",") {
+			v, vok := substVars(fallback, depth+1, get)
+			out.WriteString(v)
+			ok = ok && vok
+		} else {
+			ok = false
 		}
 		i = end + 1
 	}
-	return out.String()
+	return out.String(), ok
 }
 
 func resolveFontSize(s string, parent float64) float64 {

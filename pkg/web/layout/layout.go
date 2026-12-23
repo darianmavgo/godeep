@@ -172,13 +172,13 @@ type engine struct {
 	intrCache    map[intrKey]float64
 	posCB        [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
 	floats       []floatRect
-	pending      []*absChild // elements out of the flow that wait for the box they are placed in
-	held         []*absChild // those met on the line being put together
-	inside       *dom.Node   // the positioned inline element whose content is being collected
-	clamp        *int // lines left in the nearest box with -webkit-line-clamp
+	pending      []*absChild           // elements out of the flow that wait for the box they are placed in
+	held         []*absChild           // those met on the line being put together
+	inside       *dom.Node             // the positioned inline element whose content is being collected
+	clamp        *int                  // lines left in the nearest box with -webkit-line-clamp
 	stands       map[*dom.Node]upright // what standing has worked out
-	fill         *dom.Node // the form field that is about to be made as wide as what holds it
-	inFlow       *dom.Node // the block that is about to be laid out between others
+	fill         *dom.Node             // the form field that is about to be made as wide as what holds it
+	inFlow       *dom.Node             // the block that is about to be laid out between others
 	tables       map[intrKey]*table
 	anons        map[anonKey]*dom.Node
 	item         *dom.Node // the item of a flex box or a grid that is about to be laid out

@@ -365,7 +365,9 @@ func (e *engine) stretch(b *Box, by float64) {
 		}
 		items = append(items, c)
 	}
-	autoMargin := func(c *Box, side int) bool { return !c.Anon && c.Style != nil && c.Style.Margin[side].Unit == css.UnitAuto }
+	autoMargin := func(c *Box, side int) bool {
+		return !c.Anon && c.Style != nil && c.Style.Margin[side].Unit == css.UnitAuto
+	}
 	if st.FlexDirection == "column" || st.FlexDirection == "column-reverse" {
 		grow, autos := 0.0, 0.0
 		for _, c := range items {
