@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-389 capabilities of 130 drivers and subsystems: 166 confirmed native, 10 seen on Parallels.
+389 capabilities of 130 drivers and subsystems: 167 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -90,7 +90,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Settings panes open without waiting | 2026-12-17 18:01 |  | 2026-12-17 17:57 | A pane's values took 2.07 s before Wi-Fi joined (waiting for the network stack); now 72 ms, the Network pane says 'the network is still starting' (picture looked at). |
 | Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Panes are empty for seconds: their values took 2.97 s on the Mac (12-17 10:30), not the battery's, which take 1 ms. Every choice opened godeep.db again and fs/fat walked its whole cluster chain for each page. Now one read for all, and fs/fat remembers; neither has run on the Mac yet |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
-| YouTube hardware video playback (youtube/yt + GoFar hook) | 2026-12-20 21:34 |  | 2026-12-20 21:38 | A click on a YouTube video goes to the hardware player before the page sees it: on dd311d32 YouTube's own script canceled the click and showed its offline page instead. A video from another site is downloaded under GoFar's name (w3schools refuses Go's default with 403), and a failure is a notification, not silence. Host test covers the canceled click; not yet run on the Mac |
+| YouTube hardware video playback (youtube/yt + GoFar hook) | 2026-12-20 21:34 |  | 2026-12-20 21:38 | On the M1 Pro with 93dbe1f4 a click on a YouTube result opens the hardware player again, before the page sees the click (YouTube's script had canceled it and shown an offline page), and w3schools' plain video plays too: it is downloaded under GoFar's name, and a failure is a notification |
 | YouTube player controls | 2026-12-17 09:21 |  |  | Fixed fullscreen volume/mute OSD reveal & 3s auto-hide in apps/sh/filmui.go: F10/F11/F12 volume and mute state updates now reveal the player controls bar immediately in fullscreen and auto-hide after controlsStay (3s), with TestFilmControlsVolumeOSDAutoHide 5x passing |
 | audio shots | 2026-12-17 10:28 | n/a | 2026-12-17 10:30 | TestSound on the Mac: left 54 dB and right 56 dB over the room, six tones from 250 Hz to 8 kHz at 26 to 71 dB, a voice and music; 8 shots in audio_shots, their spectrograms looked at. A person hasn't listened to them; audioshot play not tried |
 | camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | TestRecord passes (12-17 10:30): 5 s, 150 pictures, tone 47 dB over the room, played back with none left out, seek. 41.7 Mbit/s at QP 33 (128 at QP 24), mostly the sensor's noise; QP 36 not run on the Mac yet |
@@ -976,7 +976,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AVIF images (gav1d) | 2026-12-22 20:39 |  | 2026-12-22 20:46 | YouTube results show their thumbnails in the GoFar window on the M1 Pro (2e2fd0ca), about 20 s after opening. YouTube sends AVIF whatever the Accept header says. About 2 ms each on the PC |
 | SVG stroke/currentColor and system font fallback | 2026-12-20 16:08 |  |  | Added SVG stroke/stroke-width/stroke-opacity/currentColor rendering across rect/circle/ellipse/line/polyline/polygon/path and comma-separated font-family fallback resolution; 5x host tests, nofakes, and applem1 build pass; not tested on Parallels or native Mac yet |
-| Web fonts (@font-face, WOFF2) | 2026-12-22 21:15 |  |  | GoFar's pages draw with the fonts they bring: @font-face with unicode-range, weight ranges and variable weights, from WOFF2 (own decoder, fuzzed), WOFF, TrueType and OpenType; each file is fetched once text needs it. Icon codes like \f002 are characters now. Checked on Windows with Google Fonts' Roboto and Lobster and Font Awesome 6. Not checked on the Mac or on ecstuning.com; no ligatures, so icon fonts that use names (Material Icons) still show words; document.fonts doesn't report loads, and canvas text doesn't use web fonts |
+| Web fonts (@font-face, WOFF2) | 2026-12-22 21:15 |  | 2026-12-22 21:30 | On the M1 Pro with 93dbe1f4 YouTube draws in Roboto, and w3schools in its own font with its icons. Still wrong there: ecstuning.com's phone, chat, search and cart icons are empty boxes |
 | Windows Verdana and Arial system font loading | 2026-12-22 07:50 |  |  | Loaded native Windows arial.ttf and verdana.ttf families in sysfont_windows.go; verified via pkg/web/raster (50x) and HN/Wikipedia webref diffs. |
 
 ## `pkg/web/v8`
