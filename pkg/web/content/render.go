@@ -183,6 +183,7 @@ type Page struct {
 	onWindowOpen                          func(url, target, features string) *PopupHandle
 	openerPostMessage                     func(dataJSON, targetOrigin string)
 	onWindowClose                         func()
+	scroll                                scrolling
 	stylesDirty                           bool
 	styler                                *css.Styler
 	svgsDirty                             bool // syncInlineSVGs has work before the next layout
@@ -252,6 +253,7 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	}
 	p.sortPictures()
 	box := layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+	p.scrollBoxes(box)
 	p.loadWebFonts()
 	return box
 }

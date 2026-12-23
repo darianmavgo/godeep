@@ -870,6 +870,48 @@
   const extra = new WeakMap(); // per-element JS state: classList, style, dataset, shadow, values
   const ex = (el) => { checkNode(el); let e = extra.get(el); if (!e) extra.set(el, (e = {})); return e; };
 
+  // Scrolling. The root element stands for the window.
+  const num = (v) => { v = Number(v); return Number.isFinite(v) ? v : 0; };
+  const isWindow = (el) => el === g.document.documentElement;
+  const scrollAt = (el) => {
+    if (!isWindow(el)) return call("scrolled", checkNode(el));
+    const v = call("viewport");
+    return [v[2], v[3]];
+  };
+  const scrollArgs = (x, y) => (x !== null && typeof x === "object" ? [x.left ?? null, x.top ?? null] : [x, y]);
+  // scrollBox scrolls what is in el. null leaves it as it is that way.
+  const scrollBox = (el, x, y) => {
+    const id = checkNode(el);
+    if (x === null || y === null) {
+      const at = scrollAt(el);
+      x ??= at[0]; y ??= at[1];
+    }
+    if (isWindow(el)) g.scrollTo(num(x), num(y)); else call("scrollElement", id, num(x), num(y));
+  };
+  // intoView scrolls all that el is in until it can be seen.
+  const intoView = (el, block, inline, ifNeeded) => {
+    const by = (how, a, b, lo, hi) => {
+      if (ifNeeded && a >= lo && b <= hi) return 0;
+      if (how === "start") return a - lo;
+      if (how === "end") return b - hi;
+      if (how === "center") return (a + b - lo - hi) / 2;
+      if (a >= lo && b <= hi || a < lo && b > hi) return 0;
+      return (a < lo) === (b - a <= hi - lo) ? a - lo : b - hi;
+    };
+    const root = g.document.documentElement;
+    for (let p = el.parentNode; p; p = p.parentNode || p.host) {
+      if (p.nodeType !== 1 || p === root) continue;
+      if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
+      const r = el.getBoundingClientRect(), q = p.getBoundingClientRect();
+      const x = q.left + p.clientLeft, y = q.top + p.clientTop;
+      const dx = by(inline, r.left, r.right, x, x + p.clientWidth), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
+      if (dx || dy) p.scrollBy(dx, dy);
+    }
+    const r = el.getBoundingClientRect(), v = call("viewport");
+    const dx = by(inline, r.left, r.right, 0, v[0]), dy = by(block, r.top, r.bottom, 0, v[1]);
+    if (dx || dy) g.scrollTo(v[2] + dx, v[3] + dy);
+  };
+
   class Element extends Node {
     get tagName() { return this.nodeName; }
     get localName() { checkNode(this); const n = this[LN]; return this[NS] === "" ? n : n.slice(n.indexOf(":") + 1); }
@@ -1047,13 +1089,22 @@
     get clientLeft() { return Math.round(rawD("client", checkNode(this))[0]); }
     get scrollWidth() { return Math.round(rawD("scrollSize", checkNode(this))[0]); }
     get scrollHeight() { return Math.round(rawD("scrollSize", checkNode(this))[1]); }
-    get scrollTop() { return ex(this).scrollTop || 0; }
-    set scrollTop(v) { ex(this).scrollTop = Number(v) || 0; }
-    get scrollLeft() { return ex(this).scrollLeft || 0; }
-    set scrollLeft(v) { ex(this).scrollLeft = Number(v) || 0; }
-    scrollTo() {} scroll() {} scrollBy() {}
-    scrollIntoView() { const r = this.getBoundingClientRect(); g.scrollTo(0, g.scrollY + r.top); }
-    scrollIntoViewIfNeeded() { this.scrollIntoView(); }
+    get scrollTop() { return scrollAt(this)[1]; }
+    set scrollTop(v) { scrollBox(this, null, v); }
+    get scrollLeft() { return scrollAt(this)[0]; }
+    set scrollLeft(v) { scrollBox(this, v, null); }
+    scrollTo(x, y) { if (arguments.length) scrollBox(this, ...scrollArgs(x, y)); }
+    scroll(x, y) { if (arguments.length) scrollBox(this, ...scrollArgs(x, y)); }
+    scrollBy(x, y) {
+      if (!arguments.length) return;
+      const [l, t] = scrollAt(this), [dx, dy] = scrollArgs(x, y);
+      scrollBox(this, l + num(dx), t + num(dy));
+    }
+    scrollIntoView(how) {
+      const o = how !== null && typeof how === "object" ? how : { block: how === false ? "end" : "start" };
+      intoView(this, o.block || "start", o.inline || "nearest");
+    }
+    scrollIntoViewIfNeeded(center) { intoView(this, center === false ? "nearest" : "center", "nearest", true); }
     attachShadow(init = {}) {
       const e = ex(this);
       if (e.shadow) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");

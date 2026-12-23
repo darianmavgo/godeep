@@ -80,6 +80,7 @@ type webState struct {
 	scrollTarget    float64
 	scrollAnimating bool
 	scrollLastFrame time.Time
+	inner           innerScroll
 
 	// Instant first-paint preview shown while JS is still executing.
 	previewImg   *image.NRGBA
@@ -152,6 +153,7 @@ func (ws *webState) reset() {
 	ws.scrollTarget = 0
 	ws.scrollAnimating = false
 	ws.scrollLastFrame = time.Time{}
+	ws.inner = innerScroll{}
 	ws.scriptFocus, ws.used = nil, false
 	ws.focused = nil
 	ws.previewImg = nil
@@ -721,6 +723,10 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 		ws.dirtyPaint = true
 	}
 	ws.scrollMx = math.Max(0, ws.docH-viewCSSH)
+	if y, ok := ws.page.ScrollAsked(); ok {
+		ws.scrollY, ws.scrollAnimating = min(y, ws.scrollMx), false
+		ws.page.ScrollTo(0, ws.scrollY)
+	}
 	if ws.scrollY < 0 {
 		ws.scrollY = 0
 	}
@@ -750,7 +756,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		w.EnsureWebLayout(viewCSSW, viewCSSH)
 	}
 	scrollPx := int(math.Round(ws.scrollY * scale))
-	if ws.cacheValid && !ws.dirtyPaint &&
+	if ws.cacheValid && ws.inner.part.Empty() && !ws.dirtyPaint &&
 		ws.cacheSize == viewPx &&
 		ws.cacheScrollY == scrollPx &&
 		math.Abs(ws.cacheScale-scale) < 0.001 &&
@@ -763,6 +769,10 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	ws.cacheImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
 	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
 		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, scale, ws.focused, ws.cacheScrollY)
+		if !ws.inner.part.Empty() {
+			ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
+			ws.paints++
+		}
 	} else {
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
 		ws.paints++
@@ -785,6 +795,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
 	ws.cacheValid = true
 	ws.dirtyLayout = false
+	ws.inner.part = image.Rectangle{}
 	ws.dirtyPaint = false
 	ws.cacheSize = viewPx
 	ws.cacheScrollY = scrollPx
@@ -817,6 +828,7 @@ func (w *Tab) webView(gtx layout.Context) {
 	if w.advanceSmoothScroll(gtx.Now) {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
+	w.stepInner(gtx)
 
 	// Run the page's timers, tasks and animation frames. Before its first
 	// picture there is nothing to show meanwhile, so that comes first.
@@ -905,6 +917,7 @@ func (w *Tab) webView(gtx layout.Context) {
 		w.keepMargin(gtx, ws.paints != paints)
 	}
 
+	w.paintInnerBar(gtx, size, scale)
 	w.paintScrollbar(gtx, size, viewCSSH)
 	// Floating bottom-left hover URL preview pill (Chrome/Safari style).
 	w.paintHoverPill(gtx, size)
@@ -1235,6 +1248,7 @@ func (w *Tab) nextWebEvent(gtx layout.Context) (event.Event, bool) {
 		pointer.Filter{
 			Target:  tag,
 			Kinds:   pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel | pointer.Move | pointer.Leave | pointer.Scroll,
+			ScrollX: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
 			ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
 		},
 	)
@@ -1291,18 +1305,22 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		}
 		w.handleWebKey(gtx, e, viewCSSH)
 	case pointer.Event:
-		if w.scrollbarEvent(gtx, e, size, viewCSSH) {
+		if w.scrollbarEvent(gtx, e, size, viewCSSH) || w.innerBarEvent(gtx, e, scale) {
 			return
 		}
 		switch e.Kind {
 		case pointer.Scroll:
 			deltaCSS := float64(e.Scroll.Y) / scale
+			across := float64(e.Scroll.X) / scale
 			if ws.page != nil && ws.page.MenuOpen() {
 				took := ws.page.ScrollMenu(float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY, deltaCSS)
 				ws.dirtyLayout, ws.dirtyPaint = true, true
 				if took {
 					return
 				}
+			}
+			if w.innerWheel(gtx, float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY, across, deltaCSS) {
+				return
 			}
 			w.scrollWheel(deltaCSS)
 		case pointer.Move:
@@ -1609,30 +1627,30 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	switch e.Name {
 	case key.NameDownArrow:
 		if e.Modifiers.Contain(key.ModShortcut) {
-			w.smoothScrollWebTo(ws.scrollMx)
+			w.keyScroll(gtx, math.Inf(1))
 		} else {
-			w.smoothScrollWebBy(56)
+			w.keyScroll(gtx, 56)
 		}
 	case key.NameUpArrow:
 		if e.Modifiers.Contain(key.ModShortcut) {
-			w.smoothScrollWebTo(0)
+			w.keyScroll(gtx, math.Inf(-1))
 		} else {
-			w.smoothScrollWebBy(-56)
+			w.keyScroll(gtx, -56)
 		}
 	case key.NamePageDown:
-		w.smoothScrollWebBy(math.Max(120, viewCSSH*0.85))
+		w.keyScroll(gtx, math.Max(120, viewCSSH*0.85))
 	case key.NamePageUp:
-		w.smoothScrollWebBy(-math.Max(120, viewCSSH*0.85))
+		w.keyScroll(gtx, -math.Max(120, viewCSSH*0.85))
 	case key.NameSpace:
 		if e.Modifiers.Contain(key.ModShift) {
-			w.smoothScrollWebBy(-math.Max(120, viewCSSH*0.85))
+			w.keyScroll(gtx, -math.Max(120, viewCSSH*0.85))
 		} else {
-			w.smoothScrollWebBy(math.Max(120, viewCSSH*0.85))
+			w.keyScroll(gtx, math.Max(120, viewCSSH*0.85))
 		}
 	case key.NameHome:
-		w.smoothScrollWebTo(0)
+		w.keyScroll(gtx, math.Inf(-1))
 	case key.NameEnd:
-		w.smoothScrollWebTo(ws.scrollMx)
+		w.keyScroll(gtx, math.Inf(1))
 	case key.NameTab:
 		w.webKeyInput(content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)})
 	case key.NameEscape:
@@ -1697,12 +1715,14 @@ func (w *Tab) followMouse(gtx layout.Context, scale float64) {
 	m.moved, m.since = false, time.Time{}
 	ws.moveAt = gtx.Now
 	if !m.in {
+		ws.inner.shown = ws.inner.drag != nil
 		w.clearWebHover()
 		w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
 			return content.ClickResult{Changed: p.MouseLeave()}
 		}, func(content.ClickResult) {})
 		return
 	}
+	ws.inner.bar, ws.inner.shown = ws.page.ScrollBarAt(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY)
 	w.updateWebHover(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY)
 }
 
@@ -1911,6 +1931,7 @@ func (w *Tab) click(docX, docY float64, mods key.Modifiers, went func(url string
 	}
 	ws.clickAt = time.Now()
 	ws.clickPos = [2]float64{docX, docY}
+	ws.inner.keys = ws.page.HitTest(docX, docY)
 	ws.hasClickRect = ws.hasHoverRect
 	ws.clickRect = ws.hoverRect
 	if !ws.hasClickRect && ws.box != nil {

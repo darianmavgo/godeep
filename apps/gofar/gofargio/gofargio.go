@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"time"
 
@@ -581,30 +582,30 @@ func (w *Tab) keys(gtx layout.Context) {
 		case "\\":
 			w.toggleSide()
 		case key.NamePageUp:
-			w.smoothScrollWebBy(-max(120.0, w.web.viewH*0.85))
+			w.keyScroll(gtx, -max(120.0, w.web.viewH*0.85))
 		case key.NamePageDown:
-			w.smoothScrollWebBy(max(120.0, w.web.viewH*0.85))
+			w.keyScroll(gtx, max(120.0, w.web.viewH*0.85))
 		case key.NameSpace:
 			if e.Modifiers.Contain(key.ModShift) {
-				w.smoothScrollWebBy(-max(120.0, w.web.viewH*0.85))
+				w.keyScroll(gtx, -max(120.0, w.web.viewH*0.85))
 			} else {
-				w.smoothScrollWebBy(max(120.0, w.web.viewH*0.85))
+				w.keyScroll(gtx, max(120.0, w.web.viewH*0.85))
 			}
 		case key.NameHome:
-			w.smoothScrollWebTo(0)
+			w.keyScroll(gtx, math.Inf(-1))
 		case key.NameEnd:
-			w.smoothScrollWebTo(w.web.scrollMx)
+			w.keyScroll(gtx, math.Inf(1))
 		case key.NameUpArrow:
 			if e.Modifiers.Contain(key.ModShortcut) {
-				w.smoothScrollWebTo(0)
+				w.keyScroll(gtx, math.Inf(-1))
 			} else {
-				w.smoothScrollWebBy(-56)
+				w.keyScroll(gtx, -56)
 			}
 		case key.NameDownArrow:
 			if e.Modifiers.Contain(key.ModShortcut) {
-				w.smoothScrollWebTo(w.web.scrollMx)
+				w.keyScroll(gtx, math.Inf(1))
 			} else {
-				w.smoothScrollWebBy(56)
+				w.keyScroll(gtx, 56)
 			}
 		case key.NameEscape:
 			if w.ac.open {

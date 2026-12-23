@@ -39,7 +39,7 @@ func (b *Box) Shift(off, parentBottom float64, v View) float64 {
 }
 
 func (b *Box) sticks() bool {
-	return b.Style != nil && b.Style.Position == "sticky" && b.Style.Top.Unit != css.UnitAuto
+	return !b.held && b.Style != nil && b.Style.Position == "sticky" && b.Style.Top.Unit != css.UnitAuto
 }
 
 // bottomFor is the parentBottom of what is in b.

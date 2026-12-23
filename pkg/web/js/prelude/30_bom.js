@@ -396,7 +396,7 @@
     screenTop: { get: () => 0, configurable: true },
   });
   define(g, "scrollTo", (x, y) => {
-    if (x && typeof x === "object") { y = x.top || 0; x = x.left || 0; }
+    if (x && typeof x === "object") { const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
     if (typeof __dom === "function") __dom("scrollTo", Number(x) || 0, Number(y) || 0);
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
   });

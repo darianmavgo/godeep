@@ -62,6 +62,13 @@ func Scroll(dst *image.NRGBA, root *layout.Box, scale float64, from int) {
 	}
 }
 
+// PaintPart paints part of dst again, which holds what PaintScaled painted.
+func PaintPart(dst *image.NRGBA, root *layout.Box, scale float64, part image.Rectangle) {
+	if part = part.Intersect(dst.Rect); !part.Empty() {
+		paintIn(dst.SubImage(part).(*image.NRGBA), root, scale, dst.Rect)
+	}
+}
+
 // movers finds the boxes that are not where they were on the page.
 type movers struct {
 	s        float64

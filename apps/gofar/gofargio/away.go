@@ -364,6 +364,7 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 		w.paintWebClickFeedback(gtx, size, scale)
 		w.paintRing(gtx, size, scale)
 	}
+	w.paintInnerBar(gtx, size, scale)
 	w.paintScrollbar(gtx, size, viewCSSH)
 	w.paintActionToast(gtx, size)
 }
@@ -376,13 +377,20 @@ func (w *Tab) awayEvent(gtx layout.Context, ev event.Event, size image.Point, sc
 		if w.scrollbarEvent(gtx, e, size, viewCSSH) {
 			return
 		}
+		if e.Kind == pointer.Drag && ws.inner.drag == nil {
+			return
+		}
 		switch e.Kind {
 		case pointer.Scroll:
+			if ws.overInner(float64(e.Position.X)/scale, float64(e.Position.Y)/scale) {
+				break // the page knows what is to scroll
+			}
 			w.scrollWheel(float64(e.Scroll.Y) / scale)
 			gtx.Execute(op.InvalidateCmd{})
 			return
 		case pointer.Press:
 			gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})
+		case pointer.Drag, pointer.Release, pointer.Cancel: // of a bar in the page
 		default:
 			return
 		}

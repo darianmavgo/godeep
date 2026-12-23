@@ -20,7 +20,6 @@ import (
 
 // Box is a border box in document coordinates.
 type Box struct {
-	scrolls  bool // it, or something in its flow, should scroll
 	Node     *dom.Node
 	Anon     bool // holds a parent's bare text; Style is the parent's
 	Style    *css.Style
@@ -41,6 +40,10 @@ type Box struct {
 	Caption  [2]float64 // how much of the top and the bottom is a table's captions, which its background and border leave out
 	moved    [2]float64 // how far position: relative and transform take it from its place
 	clamped  float64    // the height of the first line that line-clamp leaves out
+	Scrolled [2]float64 // how far what is in it is scrolled
+	sticky   []stuck    // what sticks in it when it is scrolled
+	held     bool       // it's among the sticky ones of a box that scrolls
+	stuck    [2]float64 // how far it is from its place then
 	Merged   bool       // a cell whose borders are among its table's Rules
 	Rules    []Rule
 	least    float64 // the least height of its content
@@ -154,6 +157,7 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	b := e.layoutBlock(el, 0, 0, viewport, icbH)
 	e.placeRest(viewport, vh)
 	if b != nil {
+		findSticky(b)
 		Stack(b)
 	}
 	return b
@@ -606,9 +610,6 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	natural := contentH
 	// Content taller than a set height sticks out of the box. Tables grow, and
 	// so does a box whose height comes from its aspect ratio, unless it clips.
-	// There is no scrolling inside boxes yet, so one that should scroll shows
-	// all of its content, and so do those around it.
-	b.scrolls = st.ScrollY || holdsScroller(b)
 	if !heightSet && n.Tag == "select" && !IsMenu(n) {
 		size := 4
 		if !n.HasAttr("multiple") || n.HasAttr("size") {
@@ -620,7 +621,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	} else if _, h, ok := e.fieldSize(n, st); ok && !heightSet {
 		contentH = h
 	}
-	if heightSet && (specH > contentH || !b.scrolls && !growsWithContent(st)) {
+	if heightSet && (specH > contentH || !growsWithContent(st)) {
 		contentH = specH
 	}
 	if st.MaxHeight.Unit != css.UnitAuto {
@@ -2234,24 +2235,4 @@ func materialIconGlyph(name string) (string, bool) {
 func growsWithContent(st *css.Style) bool {
 	return strings.HasPrefix(st.Display, "table") || st.Display == "inline-table" ||
 		st.Height.Unit == css.UnitAuto && st.AspectRatio > 0 && st.Overflow != "hidden"
-}
-
-// holdsScroller reports whether something in the flow of b should scroll.
-func holdsScroller(b *Box) bool {
-	in := func(c *Box) bool {
-		return c != nil && c.scrolls && (c.Style == nil || c.Style.Position != "absolute" && c.Style.Position != "fixed")
-	}
-	for _, c := range b.Children {
-		if in(c) {
-			return true
-		}
-	}
-	for _, l := range b.Lines {
-		for i := range l.Runs {
-			if in(l.Runs[i].Box) {
-				return true
-			}
-		}
-	}
-	return false
 }

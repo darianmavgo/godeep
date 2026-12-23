@@ -1172,6 +1172,7 @@ func (p *Page) layoutPage(w float64) {
 	}
 	p.sortPictures()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	p.scrollBoxes(p.lastBox)
 	p.placeMenu()
 	p.lastWidth = w
 	p.boxDirty = false
