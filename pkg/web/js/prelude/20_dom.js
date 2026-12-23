@@ -554,6 +554,9 @@
     after(...a) { const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this.nextSibling); },
     replaceWith(...a) { const p = this.parentNode; if (p) p.replaceChild(oneNode(a), this); },
   };
+  // defProp defines a property as browsers do: pages may replace it.
+  const defProp = (o, k, d) => Object.defineProperty(o, k, { enumerable: true, configurable: true, ...d });
+  const defProps = (o, ds) => { for (const k of Object.keys(ds)) defProp(o, k, ds[k]); };
   const mix = (C, m) => Object.defineProperties(C.prototype, Object.getOwnPropertyDescriptors(m));
 
   // ---- CharacterData ------------------------------------------------------
@@ -1240,7 +1243,7 @@
   define(_int, "__reflect", reflect);
   const common = [["title"], ["lang"], ["dir"], ["nonce"], ["autocapitalize"], ["autocorrect", "bool"], ["enterKeyHint", "", "enterkeyhint"], ["inputMode", "", "inputmode"], ["virtualKeyboardPolicy", "", "virtualkeyboardpolicy"], ["writingSuggestions", "", "writingsuggestions"]];
   reflect(HTMLElement, common);
-  Object.defineProperties(HTMLElement.prototype, {
+  defProps(HTMLElement.prototype, {
     translate: { configurable: true, enumerable: true, get() { const v = this.getAttribute("translate"); return v === null ? true : v.toLowerCase() !== "no"; }, set(v) { this.setAttribute("translate", v ? "yes" : "no"); } },
     popover: { configurable: true, enumerable: true, get() { return this.getAttribute("popover"); }, set(v) { if (v === null) this.removeAttribute("popover"); else this.setAttribute("popover", String(v)); } },
     focusGroup: { configurable: true, enumerable: true, get() { checkNode(this); return {}; }, set() { checkNode(this); } },
@@ -1266,12 +1269,12 @@
       set(v) { try { const u = new URL(this.href); u[k] = v; this.href = u.href; } catch (e) {} }, configurable: true };
   }
   const Anchor = html("HTMLAnchorElement", ["a"], [["href", "url"], ["target"], ["rel"], ["download"], ["hreflang"], ["type"], ["referrerPolicy", "", "referrerpolicy"], ["ping"]]);
-  Object.defineProperties(Anchor.prototype, urlParts);
-  Object.defineProperty(Anchor.prototype, "relList", { get() { return new DOMTokenList(this, "rel"); } });
+  defProps(Anchor.prototype, urlParts);
+  defProp(Anchor.prototype, "relList", { get() { return new DOMTokenList(this, "rel"); } });
   Anchor.prototype.toString = function () { return this.href; };
-  Object.defineProperty(Anchor.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
+  defProp(Anchor.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
   const Area = html("HTMLAreaElement", ["area"], [["href", "url"], ["target"], ["alt"], ["coords"], ["shape"], ["rel"]]);
-  Object.defineProperties(Area.prototype, urlParts);
+  defProps(Area.prototype, urlParts);
 
   html("HTMLDivElement", ["div"], [["align"]]);
   html("HTMLSpanElement", ["span"]);
@@ -1303,21 +1306,21 @@
     });
   }
   html("HTMLTitleElement", ["title"]);
-  Object.defineProperty(g.HTMLTitleElement.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
+  defProp(g.HTMLTitleElement.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
   html("HTMLMetaElement", ["meta"], [["name"], ["content"], ["httpEquiv", "", "http-equiv"], ["charset"]]);
   html("HTMLBaseElement", ["base"], [["href", "url"], ["target"]]);
   const Link = html("HTMLLinkElement", ["link"], [["href", "url"], ["rel"], ["media"], ["type"], ["as"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["hreflang"], ["sizes"], ["disabled", "bool"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
-  Object.defineProperty(Link.prototype, "relList", { get() { return new DOMTokenList(this, "rel"); } });
-  Object.defineProperty(Link.prototype, "sheet", { get() { return _int.__sheetFor(this); } });
+  defProp(Link.prototype, "relList", { get() { return new DOMTokenList(this, "rel"); } });
+  defProp(Link.prototype, "sheet", { get() { return _int.__sheetFor(this); } });
   const Style = html("HTMLStyleElement", ["style"], [["media"], ["type"]]);
-  Object.defineProperty(Style.prototype, "sheet", { get() { return _int.__sheetFor(this); } });
-  Object.defineProperty(Style.prototype, "disabled", {
+  defProp(Style.prototype, "sheet", { get() { return _int.__sheetFor(this); } });
+  defProp(Style.prototype, "disabled", {
     get() { const s = this.sheet; return !!s && s.disabled; },
     set(v) { const s = this.sheet; if (s) s.disabled = v; }, enumerable: true, configurable: true,
   });
   const Script = html("HTMLScriptElement", ["script"], [["src", "url"], ["type"], ["async", "bool"], ["defer", "bool"], ["noModule", "bool", "nomodule"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["charset"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
-  Object.defineProperty(Script.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; }, configurable: true });
-  Object.defineProperty(Script.prototype, "async", {
+  defProp(Script.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; }, configurable: true });
+  defProp(Script.prototype, "async", {
     get() { return forceAsync.has(this) || this.hasAttribute("async"); },
     set(v) { forceAsync.delete(this); if (v) explicitSync.delete(this); else explicitSync.add(this); this.toggleAttribute("async", !!v); },
     configurable: true, enumerable: true,
@@ -1325,13 +1328,13 @@
   Script.supports = (t) => t === "classic" || t === "module";
   html("HTMLNoScriptElement", ["noscript"]);
   html("HTMLTemplateElement", ["template"]);
-  Object.defineProperty(g.HTMLTemplateElement.prototype, "content", { get() { otherDocuments = true; return wrap(rawD("content", checkNode(this))); } });
+  defProp(g.HTMLTemplateElement.prototype, "content", { get() { otherDocuments = true; return wrap(rawD("content", checkNode(this))); } });
   html("HTMLSlotElement", ["slot"], [["name"]]);
   g.HTMLSlotElement.prototype.assignedNodes = () => [];
   g.HTMLSlotElement.prototype.assignedElements = () => [];
 
   const Img = html("HTMLImageElement", ["img"], [["src", "url"], ["alt"], ["srcset"], ["sizes"], ["crossOrigin", "", "crossorigin"], ["useMap", "", "usemap"], ["isMap", "bool", "ismap"], ["referrerPolicy", "", "referrerpolicy"], ["decoding"], ["loading"], ["fetchPriority", "", "fetchpriority"]]);
-  Object.defineProperties(Img.prototype, {
+  defProps(Img.prototype, {
     width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) ? Math.round(rawD("rect", this[ID])[2]) || this.naturalWidth : v; }, set(v) { this.setAttribute("width", v); } },
     height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) ? Math.round(rawD("rect", this[ID])[3]) || this.naturalHeight : v; }, set(v) { this.setAttribute("height", v); } },
     naturalWidth: { get() { return (__host("imageSize", this[ID]) || [0, 0])[0]; } },
@@ -1351,12 +1354,12 @@
   html("HTMLPictureElement", ["picture"]);
   html("HTMLSourceElement", ["source"], [["src", "url"], ["srcset"], ["type"], ["media"], ["sizes"]]);
   const Iframe = html("HTMLIFrameElement", ["iframe"], [["src", "url"], ["srcdoc"], ["name"], ["allow"], ["width"], ["height"], ["loading"], ["referrerPolicy", "", "referrerpolicy"], ["allowFullscreen", "bool", "allowfullscreen"], ["allowPaymentRequest", "bool", "allowpaymentrequest"], ["align"], ["frameBorder", "", "frameborder"], ["longDesc", "url", "longdesc"], ["marginHeight", "", "marginheight"], ["marginWidth", "", "marginwidth"], ["scrolling"], ["credentialless", "bool"], ["csp"], ["privateToken", "", "privatetoken"]]);
-  Object.defineProperty(Iframe.prototype, "sandbox", {
+  defProp(Iframe.prototype, "sandbox", {
     get() { checkNode(this); return new DOMTokenList(this, "sandbox"); },
     set(v) { this.setAttribute("sandbox", String(v)); },
     configurable: true,
   });
-  Object.defineProperty(Iframe.prototype, "featurePolicy", { get() { checkNode(this); return { allowedFeatures() { return []; }, features() { return []; }, allowsFeature() { return false; }, getAllowlistForFeature() { return []; } }; }, configurable: true });
+  defProp(Iframe.prototype, "featurePolicy", { get() { checkNode(this); return { allowedFeatures() { return []; }, features() { return []; }, allowsFeature() { return false; }, getAllowlistForFeature() { return []; } }; }, configurable: true });
   Iframe.prototype.getSVGDocument = function () { checkNode(this); return null; };
   const iframeDocs = new WeakMap();
   const iframeWins = new WeakMap();
@@ -1559,13 +1562,13 @@
     }
     return w;
   }
-  Object.defineProperty(Iframe.prototype, "contentDocument", { get() { checkNode(this); return ensureIframeDoc(this); }, configurable: true });
-  Object.defineProperty(Iframe.prototype, "contentWindow", { get() { checkNode(this); return ensureIframeWin(this); }, configurable: true });
+  defProp(Iframe.prototype, "contentDocument", { get() { checkNode(this); return ensureIframeDoc(this); }, configurable: true });
+  defProp(Iframe.prototype, "contentWindow", { get() { checkNode(this); return ensureIframeWin(this); }, configurable: true });
   html("HTMLEmbedElement", ["embed"], [["src", "url"], ["type"], ["width"], ["height"]]);
   html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
   html("HTMLLabelElement", ["label"], [["htmlFor", "", "for"]]);
-  Object.defineProperty(g.HTMLLabelElement.prototype, "control", { get() { const f = this.htmlFor; return f ? g.document.getElementById(f) : this.querySelector("input,select,textarea,button"); } });
+  defProp(g.HTMLLabelElement.prototype, "control", { get() { const f = this.htmlFor; return f ? g.document.getElementById(f) : this.querySelector("input,select,textarea,button"); } });
   html("HTMLFieldSetElement", ["fieldset"], [["disabled", "bool"], ["name"]]);
   html("HTMLLegendElement", ["legend"]);
   html("HTMLDetailsElement", ["details"], [["open", "bool"]]);
@@ -1596,7 +1599,7 @@
     if (on) D("setAttr", el[ID], name, ""); else D("removeAttr", el[ID], name);
   };
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
-  const valueProp = (C) => Object.defineProperties(C.prototype, {
+  const valueProp = (C) => defProps(C.prototype, {
     value: { get() { checkNode(this); return this.getAttribute("value") ?? (this.localName === "textarea" ? this.textContent : ""); },
       set(v) {
         const e = ex(this), area = this.localName === "textarea";
@@ -1662,7 +1665,7 @@
   const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["minLength", "int", "minlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["list"], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["width", "int"], ["height", "int"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
   valueProp(Input);
   mix(Input, control);
-  Object.defineProperties(Input.prototype, {
+  defProps(Input.prototype, {
     type: { get() { const t = (this.getAttribute("type") || "text").toLowerCase(); return t; }, set(v) { this.setAttribute("type", v); } },
     checked: { get() { checkNode(this); return this.hasAttribute("checked"); }, set(v) { checkNode(this); if (v && this.type === "radio") uncheckGroup(this); setFlag(this, "checked", !!v); } },
     defaultChecked: { get() { return this.hasAttribute("checked"); }, set(v) { this.toggleAttribute("checked", !!v); } },
@@ -1681,10 +1684,10 @@
   valueProp(TextArea);
   mix(TextArea, control);
   Object.assign(TextArea.prototype, { select() {}, setSelectionRange() {}, setRangeText() {} });
-  Object.defineProperties(TextArea.prototype, { selectionStart: { get() { return this.value.length; }, set() {} }, selectionEnd: { get() { return this.value.length; }, set() {} }, type: { get() { return "textarea"; } } });
+  defProps(TextArea.prototype, { selectionStart: { get() { return this.value.length; }, set() {} }, selectionEnd: { get() { return this.value.length; }, set() {} }, type: { get() { return "textarea"; } } });
   const Button = html("HTMLButtonElement", ["button"], [["name"], ["disabled", "bool"], ["value"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"], ["autofocus", "bool"]]);
   mix(Button, control);
-  Object.defineProperty(Button.prototype, "type", { get() { const t = (this.getAttribute("type") || "submit").toLowerCase(); return ["submit", "reset", "button"].includes(t) ? t : "submit"; }, set(v) { this.setAttribute("type", v); } });
+  defProp(Button.prototype, "type", { get() { const t = (this.getAttribute("type") || "submit").toLowerCase(); return ["submit", "reset", "button"].includes(t) ? t : "submit"; }, set(v) { this.setAttribute("type", v); } });
   const Select = html("HTMLSelectElement", ["select"], [["name"], ["disabled", "bool"], ["multiple", "bool"], ["required", "bool"], ["size", "int"]]);
   mix(Select, control);
   // A drop-down always shows an option: the last one marked as selected, or else
@@ -1702,7 +1705,7 @@
     all.forEach((o, j) => setFlag(o, "selected", j === i));
     ex(s).none = i < 0;
   };
-  Object.defineProperties(Select.prototype, {
+  defProps(Select.prototype, {
     options: { get() { return this.querySelectorAll("option"); } },
     selectedOptions: { get() { return chosen(this); } },
     selectedIndex: { get() { return Array.from(this.options).indexOf(chosen(this)[0]); }, set(i) { i |= 0; choose(this, (o, j) => j === i); } },
@@ -1713,7 +1716,7 @@
   Select.prototype.add = function (o, before) { this.insertBefore(o, typeof before === "number" ? this.options[before] || null : before || null); };
   Select.prototype.item = function (i) { return this.options[i] || null; };
   const Option = html("HTMLOptionElement", ["option"], [["disabled", "bool"], ["label"]]);
-  Object.defineProperties(Option.prototype, {
+  defProps(Option.prototype, {
     value: { get() { return this.getAttribute("value") ?? this.textContent.trim(); }, set(v) { this.setAttribute("value", v); } },
     text: { get() { return this.textContent; }, set(v) { this.textContent = v; } },
     selected: { get() { checkNode(this); const s = this.closest("select"); return s && !s.multiple ? chosen(s)[0] === this : this.hasAttribute("selected"); },
@@ -1735,8 +1738,8 @@
   html("HTMLOptGroupElement", ["optgroup"], [["disabled", "bool"], ["label"]]);
   html("HTMLDataListElement", ["datalist"]);
   const Form = html("HTMLFormElement", ["form"], [["action", "url"], ["method"], ["name"], ["target"], ["enctype"], ["noValidate", "bool", "novalidate"], ["autocomplete"], ["acceptCharset", "", "accept-charset"]]);
-  Object.defineProperty(Form.prototype, "elements", { get() { return this.querySelectorAll("input,select,textarea,button,fieldset,output,object"); } });
-  Object.defineProperty(Form.prototype, "length", { get() { return this.elements.length; } });
+  defProp(Form.prototype, "elements", { get() { return this.querySelectorAll("input,select,textarea,button,fieldset,output,object"); } });
+  defProp(Form.prototype, "length", { get() { return this.elements.length; } });
   Object.assign(Form.prototype, {
     submit() { if (typeof __host === "function") __host("submitForm", this[ID], 0); },
     requestSubmit(submitter) {
@@ -1859,7 +1862,7 @@
   });
   Object.defineProperty(Canvas.prototype, "content", { configurable: true, enumerable: true, get() { checkNode(this); return null; } });
   _int.__defineHandlers(Canvas.prototype, ["onelementgeometryupdate", "onpaint"]);
-  Object.defineProperties(Canvas.prototype, {
+  defProps(Canvas.prototype, {
     width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) || v < 0 ? 300 : v; }, set(v) { this.setAttribute("width", v >>> 0); if (_int.__canvasResized) _int.__canvasResized(this); } },
     height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) || v < 0 ? 150 : v; }, set(v) { this.setAttribute("height", v >>> 0); if (_int.__canvasResized) _int.__canvasResized(this); } },
   });
