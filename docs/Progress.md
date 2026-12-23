@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-378 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
+379 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -138,6 +138,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  | 2026-12-21 09:34 | Made EL2 VHE host mode (HCR_EL2.E2H=1, TGE=1) the default on board/applem1 (with godeep.el1 opt-out fallback); 3x board/applem1 tests, nofakes, and go vet pass; running zero-bootargs hwloop remote TestSMP,TestAIC,TestMemBW,TestGoBuild on M1 Pro |
+| Go heap over 4 GB | 2026-12-22 20:56 |  |  | Not done. The heap is fixed at 4 GB of the Mac's 16 (RAM_SIZE, mem.go) and running out resets the machine with no text saved: three YouTube results windows took it from 2.4 to 3.8 GB in a minute and reset it (2e2fd0ca, 2026-12-22 20:55); one alone sits at the 3.4 GB GC limit. The DMA and EXEC regions and GoBoot (0x10280000000-0x102b4000000) are right above, so it needs a second heap region above GoBoot, mapped cacheable. Also wanted: a line saved across the reset, since pstore finds no record after one |
 
 ## `board/applem1/smp`
 
