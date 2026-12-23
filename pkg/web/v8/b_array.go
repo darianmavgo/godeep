@@ -1260,7 +1260,7 @@ func (iso *Isolate) installArray() {
 		if err != nil {
 			return V{}, err
 		}
-		if l, ok := dense(o); ok && plain && len(l) == n {
+		if l, ok := dense(o); ok && plain && len(l) == n && (len(items) <= del || !iso.IndexedProtos(o.Arr().Proto)) {
 			r.Arr().Elements = append([]V(nil), l[start:start+del]...)
 			if d := len(items) - del; d <= 0 {
 				copy(l[start:], items)
@@ -1461,6 +1461,7 @@ func (iso *Isolate) installArray() {
 		if it.done {
 			return ignition.IterResult(iso, V{}, true), nil
 		}
+		i := it.i // before the length, whose getter may call next too
 		var n int
 		if o := it.o; o.Kind() == value.KindArray {
 			n = o.Arr().Len()
@@ -1475,12 +1476,11 @@ func (iso *Isolate) installArray() {
 				return V{}, err
 			}
 		}
-		i := it.i
 		if i >= n {
 			it.done, it.o = true, V{}
 			return ignition.IterResult(iso, V{}, true), nil
 		}
-		it.i++
+		it.i = i + 1
 		if it.kind == iterKeys {
 			return ignition.IterResult(iso, intv(i), false), nil
 		}

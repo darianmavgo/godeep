@@ -194,7 +194,9 @@ func waitShared(ctx Ctx, iso *Isolate, ta *value.JSTypedArray, i int, v V, t flo
 	case <-wake:
 		return str("ok"), nil
 	case <-timeout:
-		forgetSync(buf, wake)
+		if !forgetSync(buf, wake) { // notify has counted this one
+			return str("ok"), nil
+		}
 		return str("timed-out"), nil
 	case <-ctx.Done():
 		forgetSync(buf, wake)
@@ -217,12 +219,15 @@ func newBig(s string) (*big.Int, bool) {
 	return new(big.Int).SetString(s, 10)
 }
 
-func forgetSync(buf *value.JSArrayBuffer, wake chan struct{}) {
+// forgetSync reports whether the waiter was still there.
+func forgetSync(buf *value.JSArrayBuffer, wake chan struct{}) (found bool) {
 	waitMu.Lock()
+	defer waitMu.Unlock()
 	list := sharedWaits[buf]
 	left := list[:0]
 	for _, a := range list {
 		if a.wake == wake {
+			found = true
 			continue
 		}
 		left = append(left, a)
@@ -232,7 +237,7 @@ func forgetSync(buf *value.JSArrayBuffer, wake chan struct{}) {
 	} else {
 		sharedWaits[buf] = left
 	}
-	waitMu.Unlock()
+	return found
 }
 
 // clone is a message copied out of one isolate, ready for another.

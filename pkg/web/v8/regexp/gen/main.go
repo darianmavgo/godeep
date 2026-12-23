@@ -85,12 +85,15 @@ func main() {
 		lo, _ := strconv.ParseInt(a, 16, 32)
 		hi, _ := strconv.ParseInt(b, 16, 32)
 		l := strings.Fields(m["scx"])
-		if len(l) == 0 && m["sc"] != "" {
+		if (len(l) == 0 || l[0] == "<script>") && m["sc"] != "" {
 			l = []string{m["sc"]}
 		}
 		for c := lo; c <= hi; c++ {
 			for k, t := range bin {
 				_, t[c] = m[k]
+			}
+			for _, t := range scx {
+				t[c] = false
 			}
 			for _, s := range l {
 				if scx[s] == nil {
@@ -118,7 +121,10 @@ func main() {
 				gcNames = append(gcNames, p[2:])
 			}
 		case "block":
+			// Its properties are those of all its code points, but for what
+			// the lines after it say.
 			block = parse(nil, p[2:])
+			set(p[1], block)
 		case "cp":
 			set(p[1], parse(block, p[2:]))
 		case "unassigned":

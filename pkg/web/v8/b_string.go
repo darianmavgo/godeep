@@ -117,8 +117,28 @@ func (iso *Isolate) substitute(ctx Ctx, matched V, s V, pos int, caps []V, group
 	if !strings.Contains(repl, "$") {
 		return repl, nil
 	}
+	// A result that is too long is not made first.
+	if long := matched.StrLen(); long > 1<<10 {
+		n := 0
+		for i := strings.IndexByte(repl, '$'); i >= 0 && i+1 < len(repl); i++ {
+			if repl[i] == '$' {
+				if d := int(repl[i+1] - '0'); repl[i+1] == '&' {
+					n += long
+				} else if d > 0 && d <= 9 && d <= len(caps) && caps[d-1].Kind() != kindUndef && (i+2 == len(repl) || repl[i+2] < '0' || repl[i+2] > '9') {
+					n += caps[d-1].StrLen()
+				}
+				i++
+			}
+		}
+		if n > maxStringLen {
+			return "", iso.throw("RangeError", "Invalid string length")
+		}
+	}
 	var b strings.Builder
 	for i := 0; i < len(repl); i++ {
+		if b.Len() > maxStringLen {
+			return "", iso.throw("RangeError", "Invalid string length")
+		}
 		c := repl[i]
 		if c != '$' || i+1 >= len(repl) {
 			b.WriteByte(c)

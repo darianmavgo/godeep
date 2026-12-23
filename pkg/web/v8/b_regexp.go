@@ -947,12 +947,21 @@ func (iso *Isolate) installRegExp() {
 		return ignition.GetV(ctx, iso, r, "index")
 	})
 	def("", 2, value.SymSplit, func(ctx Ctx, this V, in *regexp.Input, s V, a []V) (V, error) {
+		lim, limited := uint32(1<<32-1), arg(a, 1).Kind() == kindUndef
 		limit := func() (uint32, error) {
-			if arg(a, 1).Kind() == kindUndef {
-				return 1<<32 - 1, nil
+			if limited {
+				return lim, nil
 			}
 			f, err := ignition.ToNumber(ctx, iso, a[1])
-			return uint32(value.ToInt32(f)), err
+			lim, limited = uint32(value.ToInt32(f)), true
+			return lim, err
+		}
+		if o := iso.plainRegExp(this); o != nil && iso.ctorIsPlain(ctor) {
+			// Nobody sees that this is read before the constructor, but it may
+			// change exec.
+			if _, err := limit(); err != nil {
+				return V{}, err
+			}
 		}
 		var l []V
 		if o := iso.plainRegExp(this); o != nil && iso.ctorIsPlain(ctor) {
@@ -1039,7 +1048,7 @@ func (iso *Isolate) installRegExp() {
 		if err != nil {
 			return V{}, err
 		}
-		lim, err := limit()
+		_, err = limit()
 		if err != nil {
 			return V{}, err
 		}
