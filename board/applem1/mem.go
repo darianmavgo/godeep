@@ -25,11 +25,11 @@ const (
 	EXEC_BASE = DMA_BASE + DMA_SIZE       // NormalExec JIT code pool
 	EXEC_SIZE = 0x1000_0000               // 256 MB
 
-	// A second range for the Go heap (heapmore.go), used with godeep.bigheap:
-	// above GoBoot, whose memory ends at +10.8 GB, and below the lowest of the
-	// firmware's reserved ranges at the top (0x103_d9e6_0000 on this Mac).
-	HEAP2_START = DRAM_BASE + 0x2_C000_0000 // +11 GB
-	HEAP2_END   = DRAM_BASE + 0x3_C000_0000 // +15 GB
+	// GoBoot's own memory (board/goboot mem.go), which the heap leaves alone:
+	// the other cores wait there until godeep starts them, and its boot log
+	// is at the end. The heap gets the rest of the RAM (heapmore.go).
+	GOBOOT_START = DRAM_BASE + 0x2_8000_0000 // +10 GB
+	GOBOOT_END   = GOBOOT_START + 0x3400_0000
 
 	wdtBase = 0x2_922b_0000 // soc/watchdog, armed by entry_arm64.s
 

@@ -63,7 +63,7 @@ func memAlloc(n uintptr) unsafe.Pointer {
 		return p
 	}
 	p := sbrk(n)
-	if p == nil && sbrkMore() {
+	for p == nil && sbrkMore() {
 		p = sbrk(n)
 	}
 	return p
@@ -293,7 +293,7 @@ func sysReserveAlignedSbrk(size, align uintptr) (unsafe.Pointer, uintptr) {
 		// Round up bloc to align, then allocate size.
 		p = alignUp(bloc, align)
 		r := sbrk(p + size - bloc)
-		if r == nil && sbrkMore() {
+		for r == nil && sbrkMore() {
 			p = alignUp(bloc, align)
 			r = sbrk(p + size - bloc)
 		}

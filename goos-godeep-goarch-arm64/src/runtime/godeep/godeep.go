@@ -34,13 +34,13 @@ var (
 	Bloc    uintptr
 	BlocMax uintptr
 
-	// HeapMore and HeapMoreEnd bound a second range of RAM, above the first
-	// one and not touching it, that the heap moves on to when the first is
-	// used up. 0: there is none. The board maps it as ordinary cached memory
-	// first, then stores HeapMoreEnd and, last and atomically, HeapMore. It
-	// may do that at any time before the first range runs out.
-	HeapMore    uintptr
-	HeapMoreEnd uintptr
+	// HeapMore are further ranges of RAM that the heap moves on to, in this
+	// order, when the one before is used up. They touch neither each other
+	// nor the first one. The board maps them as ordinary cached memory
+	// first, then stores them and, last and atomically, HeapMoreN. It may do
+	// that at any time before the first range runs out.
+	HeapMore  [8]HeapRange
+	HeapMoreN uint32
 )
 
 // Runtime hooks installed by the board during Hwinit1 / SMP bring-up.
@@ -82,3 +82,6 @@ var (
 	// kernel clock sync (RTC / NTP).
 	WallOffset int64
 )
+
+// HeapRange is RAM from Start up to End.
+type HeapRange struct{ Start, End uintptr }

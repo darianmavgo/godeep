@@ -50,9 +50,16 @@ func Init() {
 			if s := smcDev.Load(); s != nil {
 				s.PowerOffNow()
 			}
-		} else if console != nil {
-			console.EndSplash()
-			console.Resume()
+		} else {
+			// The other cores may go on for a while, and would pet the
+			// watchdog for as long as they do.
+			if w := watchdog.Load(); w != nil {
+				w.Expire()
+			}
+			if console != nil {
+				console.EndSplash()
+				console.Resume()
+			}
 		}
 		for {
 		}

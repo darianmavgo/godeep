@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-493 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+494 capabilities of 133 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -41,7 +41,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| GoDeep builds its own kernel (build image, build install) | 2026-12-23 11:39 | n/a |  | build reads the source and the Go library from one archive on GODEEPDATA without unpacking it (go/src.zip, fs/zipfs), so the FAT holds one file instead of 11,800; make toolchain-sync TOOLCHAIN_DIR=src.zip writes it. On the PC the same tree builds the Mac kernel offline in 23 s with a warm cache. Not run on the real Mac: needs a boot of this kernel and src.zip on GODEEPDATA. |
+| GoDeep builds its own kernel (build image, build install) | 2026-12-23 11:39 | n/a | 2026-12-23 12:50 | build image works on the Mac: da9175f7 built the source in go/src.zip in 1m47s, with the cache that an unfinished first run left, and at most 5052 MB from the system in the samples. The first run, on 74369b13 with a 4 GB heap, stopped the whole machine after 5 minutes at 3.8 GB, with no message saved. Needs: a build from an empty cache, a boot of the image it made, build install. |
 | go build in the kernel (tools in-process) | 2026-12-10 09:57 |  | 2026-12-16 14:46 | TestGoBuild passes natively: a linux/arm64 program (the same size as the host's build) compiled and linked twice from an empty cache in about 7 s each, byte-identical, and once from and onto ram: in 0.5 s. What broke the link was the in-memory file system (syscall/fs_godeep.go), fixed in the previous cycle. A program for GOOS=godeep still needs a board package to link. Next: output to GODEEPDATA, then build an image and install it in a slot. |
 | go build reads and writes volumes | 2026-12-10 10:05 |  | 2026-12-20 21:00 | Confirmed natively on M1 Pro GODEEPDATA SSD (87e9f7f8): cd /Volumes/GODEEPDATA/hellotest && GOOS=linux GOARCH=arm64 go build -o hello main.go compiled a 2290 KB ELF binary directly onto GODEEPDATA via Proc.Dir/Proc.Env forwarding |
 | go test and go run in the kernel (WebAssembly) | 2026-12-23 11:59 | n/a |  | go test and go run build GOOS=wasip1 and run each program in wazero as a Proc of its own, capped at 1 GiB. The edited go command ran on Windows with its tools in-process and wazero's interpreter: passing, failing and timed-out tests and go run, with the GOROOT the kernel embeds; the Mac image builds. Not tested in godeep: needs a native boot and selftest TestGoTest. Left: GODEEPDATA's source archive has no _test.go files yet, so godeep's own tests need a checkout there; SQLite packages don't compile for wasip1; wazero's compiler (GODEEP_WASM=compiler) is untried on the Mac |
@@ -152,7 +152,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  | 2026-12-21 09:34 | Made EL2 VHE host mode (HCR_EL2.E2H=1, TGE=1) the default on board/applem1 (with godeep.el1 opt-out fallback); 3x board/applem1 tests, nofakes, and go vet pass; running zero-bootargs hwloop remote TestSMP,TestAIC,TestMemBW,TestGoBuild on M1 Pro |
-| Go heap over 4 GB | 2026-12-22 20:56 |  |  | Written, off unless the boot argument godeep.bigheap is given: a second 4 GB range (0x102_C000_0000-0x103_C000_0000) that the runtime's sbrk moves to when the first is used up. The allocator logic passes 60 randomized runs over real memory on the PC and both bare-metal images build. Not tested on the Mac: needs a try_once boot with godeep.bigheap |
+| Go heap over 4 GB | 2026-12-22 20:56 |  | 2026-12-23 12:50 | On by default: the heap gets all RAM the boot loader reports as usable and nothing has reserved, computed from the device tree at each boot, in up to 9 ranges that the runtime's sbrk moves through. da9175f7 on the Mac: 13.7 GB in 5 ranges, booted on the first try; engine checks and BBC News pass, and build image took 5052 MB from the system, so the second range is used. Firmware, display and boot areas keep 0.6 GB, GoBoot's own region 0.8 GB, the DMA and code regions 0.75 GB. godeep.heap4g keeps the old 4 GB. The last ranges have not been filled yet. |
 | whole machine stalls and resumes | 2026-12-23 06:24 |  |  | Seen once, on b9758fe4: from 02:38:10 to 05:26:57 on 2026-12-23 the Mac didn't answer, then it ran on without a restart. The cores did not stop: a garbage collection waited at mark termination (forEachP), and what allocates presumably waited behind it, while the watchdog was still petted. The hang monitor now names the Ps such a round waits for, or says that all have run it (host tests; in the native build 03892f84 since 11:48, with no hang there so far). Nobody touched the Mac at either time. Needs: the next report, to find the cause. |
 
 ## `board/applem1/smp`
@@ -483,6 +483,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | armed by the first instructions | 2026-12-16 16:30 | n/a |  | An unattended test boot that hangs before the watchdog's driver now resets after 60 s instead of needing the power button; other boots turn it off. Never seen to bite. |
+| restart after a fatal runtime error | 2026-12-23 12:53 |  |  | After a fatal error on one core, the other cores could go on petting the watchdog, so the Mac stayed frozen for good; the error text goes to the boot framebuffer, which the desktop has replaced, so it looked like a plain freeze. Now the board stops the petting and the Mac should restart within 30 s. crash fatal causes such an error on purpose. Builds; not tested on the Mac: needs crash fatal there. The text is still not visible under the desktop, nor saved. |
 | watchdog, reboot | 2026-11-25 20:04 | n/a | 2026-11-26 |  |
 
 ## `drivers/arm/pl011`
