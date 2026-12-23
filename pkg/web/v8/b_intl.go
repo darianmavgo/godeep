@@ -53,8 +53,6 @@ type localeTag struct {
 	private              string
 }
 
-var langAliases = map[string]string{"iw": "he", "in": "id", "ji": "yi", "jw": "jv", "mo": "ro", "tl": "fil", "sh": "sr-Latn", "no": "no", "cmn": "zh", "eng": "en", "fra": "fr", "deu": "de", "spa": "es"}
-
 func parseLocale(s string) (t localeTag, ok bool) {
 	p := strings.Split(strings.ToLower(s), "-")
 	for _, x := range p {
@@ -66,10 +64,6 @@ func parseLocale(s string) (t localeTag, ok bool) {
 		return t, false
 	}
 	t.lang = p[0]
-	if a, ok := langAliases[t.lang]; ok {
-		l, sc, _ := strings.Cut(a, "-")
-		t.lang, t.script = l, sc
-	}
 	p = p[1:]
 	if len(p) > 0 && len(p[0]) == 4 && isAlpha(p[0]) {
 		t.script = strings.ToUpper(p[0][:1]) + p[0][1:]
@@ -77,9 +71,6 @@ func parseLocale(s string) (t localeTag, ok bool) {
 	}
 	if len(p) > 0 && (len(p[0]) == 2 && isAlpha(p[0]) || len(p[0]) == 3 && isDigits(p[0])) {
 		t.region = strings.ToUpper(p[0])
-		if t.region == "DD" {
-			t.region = "DE"
-		}
 		p = p[1:]
 	}
 	for len(p) > 0 && (len(p[0]) >= 5 || len(p[0]) == 4 && p[0][0] >= '0' && p[0][0] <= '9') {
@@ -130,6 +121,9 @@ func parseLocale(s string) (t localeTag, ok bool) {
 				if key == "ca" && v == "gregorian" {
 					v = "gregory"
 				}
+				if key == "rg" || key == "sd" {
+					v = cldr.Subdivision(v)
+				}
 				if !slices.ContainsFunc(t.u, func(x [2]string) bool { return x[0] == key }) {
 					t.u = append(t.u, [2]string{key, v})
 				}
@@ -140,7 +134,16 @@ func parseLocale(s string) (t localeTag, ok bool) {
 		}
 	}
 	slices.Sort(t.ext)
+	t.setTag(t.cldr().Canonical())
 	return t, true
+}
+
+func (t localeTag) cldr() cldr.Tag {
+	return cldr.Tag{Lang: t.lang, Script: t.script, Region: t.region, Variants: t.variants}
+}
+
+func (t *localeTag) setTag(x cldr.Tag) {
+	t.lang, t.script, t.region, t.variants = x.Lang, x.Script, x.Region, x.Variants
 }
 
 func (t localeTag) base() string {
@@ -301,6 +304,7 @@ func (iso *Isolate) caseLocale(ctx Ctx, v V) (string, error) {
 
 // options reads the options bag of an Intl constructor.
 type options struct {
+	who string // the function that asks, for messages
 	iso *Isolate
 	ctx Ctx
 	o   V
@@ -326,9 +330,24 @@ func (o *options) str(key, def string, vals ...string) string {
 		return def
 	}
 	if len(vals) > 0 && !slices.Contains(vals, s) {
-		o.err = o.iso.throw("RangeError", "Value %s out of range for Intl options property %s", s, key)
+		o.err = o.iso.throw("RangeError", "Value %s out of range for %s options property %s", s, o.who, key)
 	}
 	return s
+}
+
+// typ reads an option whose value is a type of a Unicode extension.
+func (o *options) typ(key string) string {
+	if v := o.raw(key); v.Kind != kindUndef && o.err == nil {
+		var s string
+		if s, o.err = ignition.ToStr(o.ctx, o.iso, v); o.err != nil {
+			return ""
+		}
+		if validType(s) {
+			return strings.ToLower(s)
+		}
+		o.err = o.iso.throw("RangeError", "Invalid %s : %s", key, s)
+	}
+	return ""
 }
 
 func (o *options) boolean(key string) (val, ok bool) {
@@ -356,7 +375,7 @@ func (o *options) checkNum(v V, key string, lo, hi, def int) int {
 }
 
 func (iso *Isolate) getOptions(ctx Ctx, v V, coerce bool) (*options, error) {
-	o := &options{iso: iso, ctx: ctx, o: v}
+	o := &options{who: iso.intlWho, iso: iso, ctx: ctx, o: v}
 	if v.Kind != kindUndef && !v.IsObject() {
 		if !coerce {
 			return nil, iso.typeError("Incorrect options information provided")
@@ -427,10 +446,7 @@ func (iso *Isolate) newNumFormat(ctx Ctx, locales, opts V) (*numFormat, error) {
 	}
 	f := &numFormat{loc: t}
 	o.str("localeMatcher", "", "lookup", "best fit")
-	nu := o.str("numberingSystem", "")
-	if nu != "" && o.err == nil && !validType(nu) {
-		return nil, iso.throw("RangeError", "Invalid numberingSystem : %s", nu)
-	}
+	nu := o.typ("numberingSystem")
 	f.nu = f.loc.numbering(nu)
 	f.style = o.str("style", "decimal", "decimal", "percent", "currency", "unit")
 	f.currency = o.str("currency", "")
@@ -447,7 +463,7 @@ func (iso *Isolate) newNumFormat(ctx Ctx, locales, opts V) (*numFormat, error) {
 	if o.err == nil && f.unit != "" {
 		a, b, _ := strings.Cut(f.unit, "-per-")
 		if !slices.Contains(unitNames, a) || b != "" && !slices.Contains(unitNames, b) {
-			return nil, iso.throw("RangeError", "Invalid unit argument for Intl.NumberFormat() '%s'", f.unit)
+			return nil, iso.throw("RangeError", "Invalid unit argument for %s() '%s'", o.who, f.unit)
 		}
 	}
 	if o.err == nil && f.unit == "" && f.style == "unit" {
@@ -486,7 +502,7 @@ func (iso *Isolate) newNumFormat(ctx Ctx, locales, opts V) (*numFormat, error) {
 				case "min2", "auto", "always":
 					f.grouping = s
 				default:
-					return nil, iso.throw("RangeError", "Value %s out of range for Intl.NumberFormat options property useGrouping", s)
+					return nil, iso.throw("RangeError", "Value %s out of range for %s options property useGrouping", s, o.who)
 				}
 			}
 		}
@@ -906,7 +922,9 @@ func fixedZone(s string) (*time.Location, string, bool) {
 // hostZone names the time zone of this computer.
 func hostZone() string {
 	if n := time.Local.String(); n != "Local" && n != "" {
-		return n
+		if _, id := cldr.Zone(n); id != "" {
+			return id
+		}
 	}
 	y := time.Now().Year()
 	_, a := time.Date(y, 1, 1, 0, 0, 0, 0, time.Local).Zone()
@@ -921,28 +939,31 @@ var zoneByOffsets = map[[2]int]string{
 	{0, 0}: "UTC", {0, -60}: "Europe/London", {-60, -60}: "Africa/Lagos", {-60, -120}: "Europe/Berlin",
 	{-120, -120}: "Africa/Johannesburg", {-120, -180}: "Europe/Helsinki", {-180, -180}: "Europe/Moscow",
 	{-210, -210}: "Asia/Tehran", {-240, -240}: "Asia/Dubai", {-270, -270}: "Asia/Kabul", {-300, -300}: "Asia/Karachi",
-	{-330, -330}: "Asia/Kolkata", {-345, -345}: "Asia/Kathmandu", {-360, -360}: "Asia/Dhaka", {-390, -390}: "Asia/Yangon",
+	{-330, -330}: "Asia/Calcutta", {-345, -345}: "Asia/Katmandu", {-360, -360}: "Asia/Dhaka", {-390, -390}: "Asia/Rangoon",
 	{-420, -420}: "Asia/Bangkok", {-480, -480}: "Asia/Shanghai", {-540, -540}: "Asia/Tokyo", {-570, -570}: "Australia/Darwin",
 	{-630, -570}: "Australia/Adelaide", {-600, -600}: "Australia/Brisbane", {-660, -600}: "Australia/Sydney",
 	{-780, -720}: "Pacific/Auckland", {60, 60}: "Atlantic/Cape_Verde", {120, 120}: "America/Noronha",
-	{180, 180}: "America/Sao_Paulo", {180, 120}: "America/Nuuk", {210, 150}: "America/St_Johns", {240, 180}: "America/Halifax",
+	{180, 180}: "America/Sao_Paulo", {180, 120}: "America/Godthab", {210, 150}: "America/St_Johns", {240, 180}: "America/Halifax",
 	{240, 240}: "America/Puerto_Rico", {300, 240}: "America/New_York", {300, 300}: "America/Bogota", {360, 300}: "America/Chicago",
 	{360, 360}: "America/Mexico_City", {420, 360}: "America/Denver", {420, 420}: "America/Phoenix",
 	{480, 420}: "America/Los_Angeles", {540, 480}: "America/Anchorage", {600, 600}: "Pacific/Honolulu",
 }
 
-// zoneCase writes a time zone name the way the database does.
-func zoneCase(s string) string {
-	var b strings.Builder
-	up := true
-	for _, c := range strings.ToLower(s) {
-		if up {
-			c = unicode.ToUpper(c)
-		}
-		up = c == '/' || c == '_' || c == '-'
-		b.WriteRune(c)
+// loadZone finds a time zone by any of its names, in any case. Its name is
+// the one that ICU gives it.
+func loadZone(s string) (*time.Location, string) {
+	name, id := cldr.Zone(s)
+	if name == "" {
+		return nil, ""
 	}
-	return strings.NewReplacer("_Of_", "_of_", "_Es_", "_es_", "-Au-", "-au-", "Etc/Gmt", "Etc/GMT", "_In_", "_in_").Replace(b.String())
+	if id == "Etc/UTC" || id == "Etc/GMT" {
+		return time.UTC, "UTC"
+	}
+	z, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, ""
+	}
+	return z, id
 }
 
 func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults string) (*dateFormat, error) {
@@ -956,19 +977,10 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 	}
 	f := &dateFormat{loc: t, ca: "gregory"}
 	o.str("localeMatcher", "", "lookup", "best fit")
-	for _, k := range []struct {
-		key string
-		p   *string
-	}{{"calendar", &f.ca}, {"numberingSystem", &f.nu}} {
-		if s := o.str(k.key, ""); s != "" && o.err == nil {
-			if !validType(s) {
-				return nil, iso.throw("RangeError", "Invalid %s : %s", k.key, s)
-			}
-			if k.key == "calendar" && strings.EqualFold(s, "iso8601") {
-				f.ca = "iso8601"
-			}
-		}
+	if ca := o.typ("calendar"); ca == "iso8601" {
+		f.ca = ca
 	}
+	f.nu = o.typ("numberingSystem")
 	f.nu = f.loc.numbering(f.nu)
 	h12, hasH12 := o.boolean("hour12")
 	f.hc = o.str("hourCycle", "", "h11", "h12", "h23", "h24")
@@ -985,12 +997,8 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 		}
 		if z, name, ok := fixedZone(s); ok {
 			f.zone, f.tz = z, name
-		} else if u := strings.ToUpper(s); u == "UTC" || u == "GMT" || u == "ETC/UTC" || u == "ETC/GMT" {
-			f.zone, f.tz = time.UTC, "UTC"
-		} else if z, err := time.LoadLocation(zoneCase(s)); err == nil && s != "" && u != "LOCAL" {
-			f.zone, f.tz = z, zoneCase(s)
-		} else if z, err := time.LoadLocation(u); err == nil && s != "" && u != "LOCAL" {
-			f.zone, f.tz = z, u
+		} else if z, name := loadZone(s); z != nil {
+			f.zone, f.tz = z, name
 		} else {
 			return nil, iso.throw("RangeError", "Invalid time zone specified: %s", s)
 		}
@@ -1019,15 +1027,7 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 	clock := f.dayPeriod+f.hour+f.minute+f.second != "" || f.frac > 0
 	if f.dateStyle+f.timeStyle != "" {
 		if date || clock || f.era+f.tzName != "" {
-			for _, k := range [][2]string{{"weekday", f.weekday}, {"era", f.era}, {"year", f.year}, {"month", f.month}, {"day", f.day}, {"dayPeriod", f.dayPeriod}, {"hour", f.hour}, {"minute", f.minute}, {"second", f.second}, {"fractionalSecondDigits", strconv.Itoa(f.frac)}, {"timeZoneName", f.tzName}} {
-				if k[1] != "" && k[1] != "0" {
-					st := "dateStyle"
-					if f.dateStyle == "" {
-						st = "timeStyle"
-					}
-					return nil, iso.typeError("Can't set option %s when %s is used", k[0], st)
-				}
-			}
+			return nil, iso.typeError("Invalid option : option")
 		}
 		if required == "date" && f.timeStyle != "" {
 			return nil, iso.typeError("Invalid option : timeStyle")
@@ -1105,6 +1105,9 @@ func (f *dateFormat) zoneText(ms float64, style string) string {
 }
 
 func (iso *Isolate) formatDate(ctx Ctx, ms float64, locales, opts V, required string) (V, error) {
+	if math.IsNaN(ms) {
+		return str("Invalid Date"), nil
+	}
 	def := required
 	if required == "any" {
 		def = "all"
@@ -1112,9 +1115,6 @@ func (iso *Isolate) formatDate(ctx Ctx, ms float64, locales, opts V, required st
 	f, err := iso.newDateFormat(ctx, locales, opts, required, def)
 	if err != nil {
 		return V{}, err
-	}
-	if math.IsNaN(ms) {
-		return str("Invalid Date"), nil
 	}
 	return str(joinPartList(f.parts(ms))), nil
 }
@@ -1235,9 +1235,7 @@ func (iso *Isolate) newCollator(ctx Ctx, locales, opts V) (*collator, error) {
 	c := &collator{loc: t, co: "default"}
 	c.usage = o.str("usage", "sort", "sort", "search")
 	o.str("localeMatcher", "", "lookup", "best fit")
-	if co := o.str("collation", ""); co != "" && o.err == nil && !validType(co) {
-		return nil, iso.throw("RangeError", "Invalid collation : %s", co)
-	}
+	o.typ("collation")
 	n, has := o.boolean("numeric")
 	if !has {
 		v, ok := t.get("kn")
@@ -1273,6 +1271,8 @@ func (iso *Isolate) installIntl() {
 	in := iso.newObj(iso.objProto)
 	iso.global.Define("Intl", value.FromObject(in), value.HiddenFlags)
 	iso.tag(in, "Intl")
+	iso.symbolID++
+	iso.intlLegacy = &value.Symbol{ID: iso.symbolID, Desc: "IntlLegacyConstructedSymbol", Key: value.SymbolKeyPrefix + indexKey(int(iso.symbolID))}
 	strs := func(l []string) V {
 		out := make([]V, len(l))
 		for i, s := range l {
@@ -1300,9 +1300,7 @@ func (iso *Isolate) installIntl() {
 		case "numberingSystem":
 			l = cldr.NumberingSystems()
 		case "timeZone":
-			for _, z := range zoneByOffsets {
-				l = append(l, z)
-			}
+			l = append(slices.DeleteFunc(cldr.Zones(), func(z string) bool { return strings.HasPrefix(z, "Etc/U") || !strings.Contains(z, "/") }), "UTC")
 		case "unit":
 			l = append(l, unitNames...)
 		default:
@@ -1316,6 +1314,7 @@ func (iso *Isolate) installIntl() {
 	class := func(name string, n int, call bool, mk func(ctx Ctx, a []V) (any, error)) (*value.Object, func(m string, this V) (any, error)) {
 		p := iso.newObj(iso.objProto)
 		full := "Intl." + name
+		legacy := name == "NumberFormat" || name == "DateTimeFormat"
 		var f *value.Function
 		build := func(ctx Ctx, nt V, a []V) (V, error) {
 			if nt.Kind == kindUndef {
@@ -1325,15 +1324,27 @@ func (iso *Isolate) installIntl() {
 			if err != nil {
 				return V{}, err
 			}
+			iso.intlWho = full
 			o.Data, err = mk(ctx, a)
 			return value.FromObject(o), err
 		}
 		f = &value.Function{Name: name, NParams: n, New: build, Strict: true}
-		f.Native = func(ctx Ctx, _ V, a []V) (V, error) {
+		f.Native = func(ctx Ctx, this V, a []V) (V, error) {
 			if !call {
 				return V{}, iso.typeError("Constructor %s requires 'new'", full)
 			}
-			return build(ctx, V{}, a)
+			o, err := build(ctx, V{}, a)
+			if err != nil || !legacy || this.Kind != value.KindObject {
+				return o, err
+			}
+			if ok, err := ignition.OrdinaryInstance(ctx, iso, value.FromFunc(f), this); !ok || err != nil {
+				return o, err
+			}
+			if this.Obj().HasOwn(iso.intlLegacy.Key) {
+				return V{}, iso.typeError("Cannot redefine property: IntlLegacyConstructedSymbol")
+			}
+			this.Obj().Define(iso.intlLegacy.Key, o, 0)
+			return this, nil
 		}
 		c := f.Own(iso.shapes)
 		c.Define("prototype", value.FromObject(p), 0)
@@ -1371,6 +1382,11 @@ func (iso *Isolate) installIntl() {
 		return p, func(m string, this V) (any, error) {
 			if this.Kind == value.KindObject && this.Obj().Data != nil && same(this.Obj().Data, zero) {
 				return this.Obj().Data, nil
+			}
+			if legacy && this.Kind == value.KindObject {
+				if d := this.Obj().GetOwnDescriptor(iso.intlLegacy.Key); d != nil && d.Value.Kind == value.KindObject && same(d.Value.Obj().Data, zero) {
+					return d.Value.Obj().Data, nil
+				}
 			}
 			return nil, iso.incompatible(full+".prototype."+m, this)
 		}
@@ -1804,10 +1820,7 @@ func (iso *Isolate) installIntl() {
 			return nil, err
 		}
 		o.str("localeMatcher", "", "lookup", "best fit")
-		nu := o.str("numberingSystem", "")
-		if nu != "" && o.err == nil && !validType(nu) {
-			return nil, iso.throw("RangeError", "Invalid numberingSystem : %s", nu)
-		}
+		nu := o.typ("numberingSystem")
 		f := &relFormat{loc: t}
 		f.nu = f.loc.numbering(nu)
 		f.style = o.str("style", "long", "long", "short", "narrow")
@@ -2379,44 +2392,19 @@ func (iso *Isolate) installLocale(class intlClass, strs func([]string) V, rec fu
 		})
 	}
 	method("toString", func(t localeTag) V { return str(t.String()) })
-	likely := map[string][2]string{"en": {"Latn", "US"}, "es": {"Latn", "ES"}, "fr": {"Latn", "FR"}, "de": {"Latn", "DE"}, "ja": {"Jpan", "JP"}, "zh": {"Hans", "CN"}, "ko": {"Kore", "KR"}, "it": {"Latn", "IT"}, "pt": {"Latn", "BR"}, "ru": {"Cyrl", "RU"}, "ar": {"Arab", "EG"}, "hi": {"Deva", "IN"}, "nl": {"Latn", "NL"}, "sv": {"Latn", "SE"}, "pl": {"Latn", "PL"}, "tr": {"Latn", "TR"}, "he": {"Hebr", "IL"}, "da": {"Latn", "DK"}, "fi": {"Latn", "FI"}, "uk": {"Cyrl", "UA"}, "vi": {"Latn", "VN"}, "th": {"Thai", "TH"}, "sr": {"Cyrl", "RS"}, "und": {"Latn", "US"}}
 	mk := func(t localeTag) V {
 		o := iso.newObj(p)
 		o.Data = &localeData{t}
 		return value.FromObject(o)
 	}
 	method("maximize", func(t localeTag) V {
-		if l, ok := likely[t.lang]; ok {
-			if t.lang == "und" {
-				t.lang = "en"
-			}
-			if t.script == "" {
-				t.script = l[0]
-				if t.lang == "zh" && (t.region == "TW" || t.region == "HK" || t.region == "MO") {
-					t.script = "Hant"
-				}
-			}
-			if t.region == "" {
-				t.region = l[1]
-				if t.lang == "zh" && t.script == "Hant" {
-					t.region = "TW"
-				}
-			}
+		if x, ok := t.cldr().Maximize(); ok {
+			t.setTag(x)
 		}
 		return mk(t)
 	})
 	method("minimize", func(t localeTag) V {
-		if l, ok := likely[t.lang]; ok {
-			if t.script == l[0] {
-				t.script = ""
-			}
-			if t.region == l[1] && t.script == "" {
-				t.region = ""
-			}
-			if t.lang == "und" {
-				t.lang = "en"
-			}
-		}
+		t.setTag(t.cldr().Minimize())
 		return mk(t)
 	})
 	first := func(k string, def ...string) func(t localeTag) V {
@@ -2433,7 +2421,8 @@ func (iso *Isolate) installLocale(class intlClass, strs func([]string) V, rec fu
 	method("getNumberingSystems", first("nu", "latn"))
 	method("getTextInfo", func(t localeTag) V {
 		d := "ltr"
-		if slices.Contains([]string{"ar", "he", "fa", "ur", "yi", "ps", "sd"}, t.lang) {
+		x, _ := t.cldr().Maximize()
+		if slices.Contains([]string{"Adlm", "Arab", "Hebr", "Mand", "Nkoo", "Rohg", "Samr", "Syrc", "Thaa"}, x.Script) {
 			d = "rtl"
 		}
 		return rec("direction", d)

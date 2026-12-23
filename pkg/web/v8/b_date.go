@@ -794,6 +794,7 @@ func (iso *Isolate) installDate() {
 			if err != nil {
 				return V{}, err
 			}
+			iso.intlWho = "Date.prototype." + x.name
 			return iso.formatDate(ctx, d.Ms, arg(a, 0), arg(a, 1), x.need)
 		})
 	}

@@ -487,6 +487,7 @@ func (iso *Isolate) installString() {
 		if err != nil {
 			return V{}, err
 		}
+		iso.intlWho = "String.prototype.localeCompare"
 		return iso.localeCompare(ctx, s.Str, x, arg(a, 1), arg(a, 2))
 	})
 	def("normalize", 0, func(ctx Ctx, s V, a []V) (V, error) {
@@ -771,14 +772,15 @@ func (iso *Isolate) installString() {
 	def("toLocaleLowerCase", 0, func(ctx Ctx, s V, a []V) (V, error) {
 		l, err := iso.caseLocale(ctx, arg(a, 0))
 		if l == "tr" || l == "az" {
-			return str(strings.ToLowerSpecial(unicode.TurkishCase, s.Str)), err
+			// A capital I with a dot is i, with or without its dot apart.
+			return str(lower(strings.NewReplacer("I\u0307", "i", "İ", "i", "I", "ı").Replace(s.Str))), err
 		}
 		return str(lower(s.Str)), err
 	})
 	def("toLocaleUpperCase", 0, func(ctx Ctx, s V, a []V) (V, error) {
 		l, err := iso.caseLocale(ctx, arg(a, 0))
 		if l == "tr" || l == "az" {
-			return str(strings.ToUpperSpecial(unicode.TurkishCase, s.Str)), err
+			return str(upper(strings.ReplaceAll(s.Str, "i", "İ"))), err
 		}
 		return str(upper(s.Str)), err
 	})

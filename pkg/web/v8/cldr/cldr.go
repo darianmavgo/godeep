@@ -48,10 +48,13 @@ type tables struct {
 	money   map[string]string
 	week    map[string]string
 	ranges  map[string]string
+	likely  map[string]string
+	zones   map[string]string            // by name in lower case: the name, or the name and the one it stands for
+	aliases map[string]map[string]string // language, script, territory, variant, subdivision
 }
 
 var load = sync.OnceValue(func() *tables {
-	t := &tables{locales: map[string]*Locale{}, alias: map[string]string{}}
+	t := &tables{locales: map[string]*Locale{}, alias: map[string]string{}, aliases: map[string]map[string]string{}}
 	n := binary.LittleEndian.Uint32(data)
 	head, _ := io.ReadAll(flate.NewReader(bytes.NewReader(data[4 : 4+n])))
 	rest := data[4+n:]
@@ -87,6 +90,15 @@ var load = sync.OnceValue(func() *tables {
 			t.week = m
 		case "ranges":
 			t.ranges = m
+		case "likely":
+			t.likely = m
+		case "zones":
+			t.zones = map[string]string{}
+			for k, v := range m {
+				t.zones[strings.ToLower(k)] = strings.TrimSuffix(k+"="+v, "=")
+			}
+		default:
+			t.aliases[strings.TrimPrefix(k, "alias-")] = m
 		}
 	}
 	return t
@@ -218,26 +230,6 @@ func Supported(tag string) bool {
 	s := strings.ReplaceAll(tag, "-", "_")
 	return s != "root" && (t.locales[s] != nil || t.alias[s] != "")
 }
-
-// home has the region where a language is mostly spoken, for tags without
-// one.
-var home = func() map[string]string {
-	m := map[string]string{}
-	for e := range strings.FieldsSeq(`af=ZA am=ET ar=EG as=IN az=AZ be=BY bg=BG bn=BD br=FR bs=BA ca=ES ceb=PH cs=CZ cy=GB da=DK de=DE
-		ee=GH el=GR en=US es=ES et=EE eu=ES fa=IR fi=FI fil=PH fo=FO fr=FR fy=NL ga=IE gd=GB gl=ES gu=IN ha=NG haw=US he=IL
-		hi=IN hr=HR hu=HU hy=AM id=ID ig=NG is=IS it=IT ja=JP jv=ID ka=GE kk=KZ km=KH kn=IN ko=KR kok=IN ku=TR ky=KG lb=LU
-		ln=CD lo=LA lt=LT lv=LV mg=MG mi=NZ mk=MK ml=IN mn=MN mr=IN ms=MY mt=MT my=MM nb=NO ne=NP nl=NL nn=NO no=NO or=IN
-		pa=IN pl=PL ps=AF pt=BR qu=PE rm=CH ro=RO ru=RU rw=RW sa=IN sd=PK si=LK sk=SK sl=SI so=SO sq=AL sr=RS su=ID sv=SE
-		sw=TZ ta=IN te=IN tg=TJ th=TH ti=ET tk=TM to=TO tr=TR tt=RU ug=CN uk=UA ur=PK uz=UZ vi=VN wo=SN xh=ZA yi=UA yo=NG
-		zh=CN zu=ZA`) {
-		a, b, _ := strings.Cut(e, "=")
-		m[a] = b
-	}
-	return m
-}()
-
-// Home returns the region of a language, or "".
-func Home(lang string) string { return home[lang] }
 
 // Currencies returns the codes that have a name.
 func Currencies() []string {

@@ -330,6 +330,7 @@ func (iso *Isolate) installNumber() {
 	})
 	def("valueOf", 0, func(_ Ctx, x float64, _ []V) (V, error) { return num(x), nil })
 	def("toLocaleString", 0, func(ctx Ctx, x float64, a []V) (V, error) {
+		iso.intlWho = "Number.prototype.toLocaleString"
 		return iso.formatNumber(ctx, num(x), arg(a, 0), arg(a, 1))
 	})
 
@@ -454,6 +455,7 @@ func (iso *Isolate) installBigInt() {
 		if err != nil {
 			return V{}, err
 		}
+		iso.intlWho = "BigInt.prototype.toLocaleString"
 		return iso.formatNumber(ctx, value.FromBigInt(b), arg(a, 0), arg(a, 1))
 	})
 	iso.method(p, "toString", 0, func(ctx Ctx, t V, a []V) (V, error) {

@@ -52,6 +52,8 @@ type Isolate struct {
 
 	symFor       map[string]*value.Symbol
 	symbolID     uint64
+	intlWho      string // the function that makes an Intl object, for messages
+	intlLegacy   *value.Symbol
 	templates    map[string]V
 	ctx          Ctx // of the latest call, for promises settled by the host
 	microtasks   []func(Ctx)

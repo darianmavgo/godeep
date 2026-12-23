@@ -562,4 +562,173 @@ func common(w *bytes.Buffer) {
 		ranges[k] = strings.Join(l, ",")
 	}
 	line("ranges", ranges)
+	locales(line)
+	zones(line)
+}
+
+// trie is a BytesTrie of ICU (common/bytestrie.cpp), read only to list what
+// it has.
+type trie []byte
+
+func (t trie) value(p int) (v, next int) {
+	b := func(i int) int { return int(t[p+i]) }
+	switch l := b(0) >> 1; {
+	case l < 0x51:
+		return l - 0x10, p + 1
+	case l < 0x6c:
+		return (l-0x51)<<8 | b(1), p + 2
+	case l < 0x7e:
+		return (l-0x6c)<<16 | b(1)<<8 | b(2), p + 3
+	case l == 0x7e:
+		return b(1)<<16 | b(2)<<8 | b(3), p + 4
+	}
+	return b(1)<<24 | b(2)<<16 | b(3)<<8 | b(4), p + 5
+}
+
+func (t trie) delta(p int) (v, next int) {
+	b := func(i int) int { return int(t[p+i]) }
+	switch l := b(0); {
+	case l < 0xc0:
+		return l, p + 1
+	case l < 0xf0:
+		return (l-0xc0)<<8 | b(1), p + 2
+	case l < 0xfe:
+		return (l-0xf0)<<16 | b(1)<<8 | b(2), p + 3
+	case l == 0xfe:
+		return b(1)<<16 | b(2)<<8 | b(3), p + 4
+	}
+	return b(1)<<24 | b(2)<<16 | b(3)<<8 | b(4), p + 5
+}
+
+// walk calls f for each key that has a value.
+func (t trie) walk(p int, key string, f func(key string, v int)) {
+	n := int(t[p])
+	switch {
+	case n >= 0x20:
+		v, next := t.value(p)
+		f(key, v)
+		if n&1 == 0 {
+			t.walk(next, key, f)
+		}
+	case n >= 0x10:
+		n -= 0xf
+		t.walk(p+1+n, key+string(t[p+1:p+1+n]), f)
+	default:
+		p++
+		if n == 0 {
+			n = int(t[p])
+			p++
+		}
+		t.branch(p, n+1, key, f)
+	}
+}
+
+func (t trie) branch(p, n int, key string, f func(key string, v int)) {
+	for n > 5 {
+		d, next := t.delta(p + 1)
+		t.branch(next+d, n>>1, key, f)
+		n -= n >> 1
+		p = next
+	}
+	for ; n > 1; n-- {
+		v, next := t.value(p + 1)
+		if k := key + string(t[p:p+1]); t[p+1]&1 != 0 {
+			f(k, v)
+		} else {
+			t.walk(next+v, k, f)
+		}
+		p = next
+	}
+	t.walk(p+1, key+string(t[p:p+1]), f)
+}
+
+// locales writes the aliases of language tags and the likely subtags.
+func locales(line func(string, map[string]string)) {
+	al := file("misc", "metadata").kids["alias"]
+	for _, k := range []string{"language", "script", "territory", "variant", "subdivision"} {
+		m := map[string]string{}
+		for from, n := range al.kids[k].kids {
+			m[from] = strings.ReplaceAll(n.kids["replacement"].str, " ", ",")
+		}
+		line("alias-"+k, m)
+	}
+	b, err := os.ReadFile(filepath.Join(*icu, "source/common/unicode/uscript.h"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	scripts := map[int]string{}
+	for _, m := range regexp.MustCompile(`USCRIPT_\w+\s*=\s*(\d+),\s*/\*\s*(\w{4})\s*\*/`).FindAllStringSubmatch(string(b), -1) {
+		n, _ := strconv.Atoi(m[1])
+		scripts[n] = m[2]
+	}
+	l := file("misc", "langInfo").kids["likely"]
+	var lsr []string
+	for _, x := range l.kids["lsrnum"].arr {
+		n, _ := strconv.Atoi(x.str)
+		if n < 2 { // none, and "the script does not matter"
+			lsr = append(lsr, x.str)
+			continue
+		}
+		c := n & 0xffffff
+		lang, reg := c%(27*27*27), c/(27*27*27)%(27*27)
+		s := string(rune('a'+lang%27-1)) + string(rune('a'+lang/27%27-1))
+		if lang >= 27*27 {
+			s += string(rune('a' + lang/(27*27) - 1))
+		}
+		r := ""
+		if reg < 27 {
+			r = l.kids["m49"].arr[reg].str
+		} else {
+			r = string(rune('A'+reg%27-1)) + string(rune('A'+reg/27-1))
+		}
+		sc := scripts[n>>24]
+		if sc == "" {
+			log.Fatalf("no script %d", n>>24)
+		}
+		lsr = append(lsr, s+"-"+sc+"-"+r)
+	}
+	t := l.kids["trie"]
+	hex := t.str
+	for _, x := range t.arr {
+		hex += x.str
+	}
+	raw := make(trie, len(hex)/2)
+	if _, err := fmt.Sscanf(hex, "%x", (*[]byte)(&raw)); err != nil {
+		log.Fatal(err)
+	}
+	m := map[string]string{}
+	raw.walk(0, "", func(k string, v int) {
+		// The last character of a subtag has its top bit set.
+		var p []string
+		s := ""
+		for _, c := range []byte(k) {
+			if s += string(rune(c & 0x7f)); c >= 0x80 || c == '*' {
+				p = append(p, s)
+				s = ""
+			}
+		}
+		if s != "" {
+			log.Fatalf("likely: %q", k)
+		}
+		m[strings.Join(p, "-")] = lsr[v]
+	})
+	line("likely", m)
+}
+
+// zones writes the names of time zones, each with the one that ICU calls it
+// by if that is another.
+func zones(line func(string, map[string]string)) {
+	t := file("misc", "timezoneTypes")
+	m := map[string]string{}
+	for k := range t.at("typeMap/timezone").kids {
+		if k != "Etc:Unknown" {
+			m[strings.ReplaceAll(k, ":", "/")] = ""
+		}
+	}
+	for k, n := range t.at("typeAlias/timezone").kids {
+		if k = strings.ReplaceAll(k, ":", "/"); k != "US/Pacific-New" && k != "Canada/East-Saskatchewan" {
+			m[k] = n.str
+		}
+	}
+	line("zones", m)
 }
