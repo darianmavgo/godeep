@@ -59,7 +59,7 @@ func ParseModule(src string) (*Program, error) {
 
 // ParseModuleWith is ParseModule with the options of the surrounding code.
 func ParseModuleWith(src string, opt Options) (*Program, error) {
-	return parse(src, Options{Strict: true, ExperimentalRegexp: opt.ExperimentalRegexp}, &Module{})
+	return parse(src, Options{Strict: true, ExperimentalRegexp: opt.ExperimentalRegexp, NestLimit: opt.NestLimit}, &Module{})
 }
 
 const defaultName = "*default*"

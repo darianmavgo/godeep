@@ -407,7 +407,8 @@ func (iso *Isolate) revive(ctx Ctx, holder V, key string, fn V, nd *jsonNode) (V
 		return V{}, err
 	}
 	iso.depth++
-	defer func() { iso.depth-- }()
+	iso.slots += iso.minFrame()
+	defer func() { iso.depth--; iso.slots -= iso.minFrame() }()
 	v, err := ignition.GetV(ctx, iso, holder, key)
 	if err != nil {
 		return V{}, err
