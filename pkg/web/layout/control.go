@@ -85,9 +85,11 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	}
 	strutH, _, _ := e.strut(st)
 	face := e.styleFace(st)
-	digit := face.Measure("0")
-	if digit != face.Measure("i") {
-		digit = math.Floor(digit)
+	// Fields are as many letters wide as they say, by the letter x. Chrome
+	// has whole pixels for it where the font is drawn by its own rules.
+	letter, one := face.Measure("x"), face.Measure("i")
+	if whole := st.FontSize == math.Trunc(st.FontSize); whole == (letter == one) {
+		letter = math.Round(letter)
 	}
 	switch n.Tag {
 	case "select":
@@ -103,7 +105,7 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 		}
 		return menuLead + w + menuArrow, face.Ascent + face.Descent + 2, true
 	case "textarea":
-		return math.Ceil(digit*float64(attrInt(n, "cols", 20)) + barWidth), strutH * float64(attrInt(n, "rows", 2)), true
+		return math.Ceil(letter*float64(attrInt(n, "cols", 20)) + barWidth), strutH * float64(attrInt(n, "rows", 2)), true
 	}
 	switch strings.ToLower(strings.TrimSpace(n.Get("type"))) {
 	case "checkbox", "radio":
@@ -113,8 +115,11 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	case "range":
 		return 129, 16, true
 	}
-	// Room for one letter is as wide as the font's widest: here, Arial's.
-	return digit*float64(attrInt(n, "size", 20)) + max(0, math.Round(2.68*st.FontSize)-digit), strutH, true
+	widest := face.Widest // there is room for that one once
+	if widest == 0 {
+		widest = math.Round(2.66 * st.FontSize) // Arial's
+	}
+	return math.Ceil(letter*float64(attrInt(n, "size", 20)) + max(0, widest-letter)), strutH, true
 }
 
 // buttonLabel is what an <input> that is a button says.

@@ -32,7 +32,10 @@ type fontFile struct {
 
 // lineMetrics are the heights of a line in parts of the font size, where they
 // aren't what the font library says.
-type lineMetrics struct{ ascent, descent, gap float64 }
+type lineMetrics struct {
+	ascent, descent, gap float64
+	widest               float64 // room for any letter
+}
 
 func (ff *fontFile) open() *opentype.Font {
 	ff.once.Do(func() {
@@ -174,14 +177,15 @@ func readLineMetrics(b []byte) *lineMetrics {
 	if em == 0 {
 		return nil
 	}
+	widest := (i16(head+40) - i16(head+36)) / em
 	const useTypo = 1 << 7
 	if int(u16(os2+62))&useTypo != 0 {
-		return &lineMetrics{i16(os2+68) / em, -i16(os2+70) / em, max(i16(os2+72), 0) / em}
+		return &lineMetrics{i16(os2+68) / em, -i16(os2+70) / em, max(i16(os2+72), 0) / em, widest}
 	}
 	up, down := u16(os2+74), u16(os2+76)
 	if up+down == 0 {
 		return nil
 	}
 	gap := i16(hhea+8) - (up + down - i16(hhea+4) + i16(hhea+6))
-	return &lineMetrics{up / em, down / em, max(gap, 0) / em}
+	return &lineMetrics{up / em, down / em, max(gap, 0) / em, widest}
 }

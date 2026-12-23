@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math/bits"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -62,6 +63,10 @@ type Style struct {
 	MaskImg         image.Image // decoded CSS mask-image (alpha mask applied to background)
 	BoxShadows      []BoxShadow
 	TextShadows     []BoxShadow
+	Decoration      Decoration
+	UnderlineOffset Length     // auto if it goes by the font
+	InkThrough      bool       // a line below the text goes through its letters
+	Clip            *ClipShape // what can be seen of it, nil for all
 	Filters         []Filter
 	Backdrop        []Filter // backdrop-filter
 	Outline         Outline
@@ -71,12 +76,19 @@ type Style struct {
 	FontWeight    int
 	FontStyle     string // normal or italic
 	FontFamily    string
+	mono          bool   // the family is monospace and nothing else
+	fixedSize     bool   // the font size doesn't go by the browser's own
 	TextAlign     string // left, right, center
 	VerticalAlign string // baseline, top, middle, bottom, sub, super, text-top, text-bottom
 	WhiteSpace    string // normal, nowrap, pre, pre-wrap, pre-line
+	TabSize       Length // a number is spaces, auto 8 of them
 	OverflowWrap  string // normal, break-word
 	WordBreak     string // normal, break-all, keep-all
 	LetterSpacing float64
+	WordSpacing   float64
+	SmallCaps     string // "", small-caps, or all-small-caps for capitals too
+	TrimOver      string // what is above this goes from the first line: text, cap or ex
+	TrimUnder     string // below the last line: text or alphabetic
 	TextTransform string // uppercase, lowercase, capitalize, or none of them
 	LineHeight    Length
 
@@ -103,6 +115,8 @@ type Style struct {
 	FlowRoot             bool      // display is flow-root; Display says block
 	ScrollY              bool      // overflow-y is auto or scroll
 	TextOverflow         string    // clip, ellipsis
+	ListType             string    // of the marker of a list item; "" is disc
+	ListInside           bool      // the marker is on the first line
 	LineClamp            int       // the lines to show at most (-webkit-line-clamp), 0: all
 	Margin               [4]Length // top right bottom left
 	Padding              [4]Length
@@ -131,6 +145,11 @@ type Style struct {
 	Gap               float64
 	RowGap            float64
 	ColGap            float64
+	HasColGap         bool    // it isn't normal, which is 1em between columns of text
+	ColumnCount       int     // 0: auto
+	ColumnWidth       float64 // 0: auto
+	ColumnSpan        bool    // over all columns
+	Unbroken          bool    // it stays in one column
 	GridTemplateCols  string
 	GridTemplateRows  string
 	GridTemplateAreas string
@@ -146,13 +165,17 @@ type Style struct {
 
 	Content        string
 	HasContent     bool
-	TableLayout    string // fixed, or empty for auto
+	ContentParts   []ContentPart // if it isn't only text
+	Counters       *Counters
+	Quotes         []string // nil: “ ” and ‘ ’
+	TableLayout    string   // fixed, or empty for auto
 	BorderCollapse bool
 	BorderSpacing  [2]float64 // between columns, between rows
 	CaptionBottom  bool
 	SVG            *SVGStyle // nil when nothing is set
 	Before         *Style
 	After          *Style
+	Marker         *Style // ::marker, when a rule sets it
 	Placeholder    *Style // ::placeholder, when a rule sets it: only its color is used
 }
 
@@ -176,14 +199,15 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.Margin == b.Margin && a.Padding == b.Padding && a.BorderWidth == b.BorderWidth &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight &&
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
-		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
+		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.TextTransform == b.TextTransform && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
-		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap &&
+		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
+		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.Unbroken == b.Unbroken &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridArea == b.GridArea && a.GridColumn == b.GridColumn &&
@@ -191,7 +215,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.GridRow == b.GridRow && a.GridRowStart == b.GridRowStart && a.GridRowEnd == b.GridRowEnd &&
 		a.AspectRatio == b.AspectRatio && a.Appearance == b.Appearance &&
 		a.Transform == b.Transform && a.TransformOrigin == b.TransformOrigin && a.Visibility == b.Visibility &&
-		a.Content == b.Content && a.HasContent == b.HasContent &&
+		a.Content == b.Content && a.HasContent == b.HasContent && slices.Equal(a.ContentParts, b.ContentParts) && a.Counters.equal(b.Counters) && slices.Equal(a.Quotes, b.Quotes) &&
 		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After)
 }
 
@@ -271,55 +295,65 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		parent = Initial()
 	}
 	st := &Style{
-		Display:        "inline",
-		Color:          parent.Color,
-		ColorScheme:    parent.ColorScheme,
-		UsedDarkScheme: parent.UsedDarkScheme,
-		Opacity:        1,
-		FontSize:       parent.FontSize,
-		FontWeight:     parent.FontWeight,
-		FontStyle:      parent.FontStyle,
-		FontFamily:     parent.FontFamily,
-		TextAlign:      parent.TextAlign,
-		VerticalAlign:  "baseline",
-		WhiteSpace:     parent.WhiteSpace,
-		OverflowWrap:   parent.OverflowWrap,
-		WordBreak:      parent.WordBreak,
-		LetterSpacing:  parent.LetterSpacing,
-		TextTransform:  parent.TextTransform,
-		TextShadows:    parent.TextShadows,
-		LineHeight:     parent.LineHeight,
-		BoxSizing:      "content-box",
-		Position:       "static",
-		Float:          "none",
-		Clear:          "none",
-		ObjectFit:      "fill",
-		Overflow:       "visible",
-		Top:            Length{Unit: UnitAuto},
-		Right:          Length{Unit: UnitAuto},
-		Bottom:         Length{Unit: UnitAuto},
-		Left:           Length{Unit: UnitAuto},
-		Width:          Length{Unit: UnitAuto},
-		Height:         Length{Unit: UnitAuto},
-		MinWidth:       Length{Unit: UnitAuto},
-		MaxWidth:       Length{Unit: UnitAuto},
-		MinHeight:      Length{Unit: UnitAuto},
-		MaxHeight:      Length{Unit: UnitAuto},
-		FlexDirection:  "row",
-		FlexWrap:       "nowrap",
-		FlexShrink:     1,
-		FlexBasis:      Length{Unit: UnitAuto},
-		Visibility:     parent.Visibility,
-		PointerEvents:  parent.PointerEvents,
-		SVG:            parent.SVG,
-		BorderCollapse: parent.BorderCollapse,
-		BorderSpacing:  parent.BorderSpacing,
-		CaptionBottom:  parent.CaptionBottom,
-		JustifyContent: "normal",
-		JustifyItems:   "stretch",
-		JustifySelf:    "auto",
-		AlignItems:     "stretch",
-		AlignSelf:      "auto",
+		Display:         "inline",
+		Color:           parent.Color,
+		ColorScheme:     parent.ColorScheme,
+		UsedDarkScheme:  parent.UsedDarkScheme,
+		Opacity:         1,
+		FontSize:        parent.FontSize,
+		FontWeight:      parent.FontWeight,
+		FontStyle:       parent.FontStyle,
+		FontFamily:      parent.FontFamily,
+		mono:            parent.mono,
+		fixedSize:       parent.fixedSize,
+		TextAlign:       parent.TextAlign,
+		VerticalAlign:   "baseline",
+		WhiteSpace:      parent.WhiteSpace,
+		OverflowWrap:    parent.OverflowWrap,
+		WordBreak:       parent.WordBreak,
+		LetterSpacing:   parent.LetterSpacing,
+		WordSpacing:     parent.WordSpacing,
+		SmallCaps:       parent.SmallCaps,
+		TextTransform:   parent.TextTransform,
+		ListType:        parent.ListType,
+		ListInside:      parent.ListInside,
+		TabSize:         parent.TabSize,
+		Quotes:          parent.Quotes,
+		TextShadows:     parent.TextShadows,
+		UnderlineOffset: parent.UnderlineOffset,
+		InkThrough:      parent.InkThrough,
+		LineHeight:      parent.LineHeight,
+		BoxSizing:       "content-box",
+		Position:        "static",
+		Float:           "none",
+		Clear:           "none",
+		ObjectFit:       "fill",
+		Overflow:        "visible",
+		Top:             Length{Unit: UnitAuto},
+		Right:           Length{Unit: UnitAuto},
+		Bottom:          Length{Unit: UnitAuto},
+		Left:            Length{Unit: UnitAuto},
+		Width:           Length{Unit: UnitAuto},
+		Height:          Length{Unit: UnitAuto},
+		MinWidth:        Length{Unit: UnitAuto},
+		MaxWidth:        Length{Unit: UnitAuto},
+		MinHeight:       Length{Unit: UnitAuto},
+		MaxHeight:       Length{Unit: UnitAuto},
+		FlexDirection:   "row",
+		FlexWrap:        "nowrap",
+		FlexShrink:      1,
+		FlexBasis:       Length{Unit: UnitAuto},
+		Visibility:      parent.Visibility,
+		PointerEvents:   parent.PointerEvents,
+		SVG:             parent.SVG,
+		BorderCollapse:  parent.BorderCollapse,
+		BorderSpacing:   parent.BorderSpacing,
+		CaptionBottom:   parent.CaptionBottom,
+		JustifyContent:  "normal",
+		JustifyItems:    "stretch",
+		JustifySelf:     "auto",
+		AlignItems:      "stretch",
+		AlignSelf:       "auto",
 		Margin: [4]Length{
 			{Unit: UnitPx}, {Unit: UnitPx}, {Unit: UnitPx}, {Unit: UnitPx},
 		},
@@ -330,9 +364,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 
 	var wins [propCount]winner
-	var mask [2]uint64
+	var mask [3]uint64
 	var customWins map[string]winner
 
+	place := uint16(unlayered) // of the layer of what is considered
 	consider := func(d *Decl, origin Origin, spec [3]int, order int) {
 		rank := 1
 		if origin == OriginAuthor {
@@ -345,7 +380,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				rank = 3
 			}
 		}
-		key := cascadeKey(rank, spec)
+		at := place
+		if d.Important && spec[0] != 0xffff { // the first layer is the strongest then
+			at = unlayered - place
+		}
+		key := cascadeKey(rank<<12|int(at), spec)
 		dp, val := d.parsed, d.Value
 		if dp == nil { // a Decl made outside Parse
 			dp = preparseDecl(d.Prop, d.Value)
@@ -384,14 +423,21 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 
 	for _, r := range matched {
+		if place = r.place; r.Layer == "" {
+			place = unlayered
+		}
 		for i := range r.Decls {
 			consider(&r.Decls[i], r.Origin, r.Spec, r.base+r.Decls[i].Order)
 		}
 	}
+	place = 0 // what attributes say is weaker than any layer
 	// Blink quirks.css: in quirks mode (document without <!DOCTYPE>),
 	// form has margin-block-end: 1em (margin-bottom: 1em).
 	if pseudoElem == "" && n.Tag == "form" && isQuirksMode(n) {
 		consider(&Decl{Prop: "margin-bottom", Value: "1em"}, OriginUA, [3]int{0, 0, 1}, -3)
+	}
+	if pseudoElem == "" && n.Tag == "table" && parent.TextAlign != "left" && (isQuirksMode(n) || inCenter(n)) {
+		consider(&Decl{Prop: "text-align", Value: "left"}, OriginUA, [3]int{0, 0, 0}, -3)
 	}
 	// Legacy HTML presentational attributes (specificity 0,0,0, Author origin).
 	if pseudoElem == "" {
@@ -442,6 +488,17 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				}
 			}
 		}
+		if n.Tag == "img" || n.Tag == "video" {
+			for _, a := range [2]string{"width", "height"} {
+				v := strings.TrimSuffix(strings.TrimSpace(n.Get(a)), "px")
+				if f, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 64); err == nil && f >= 0 {
+					if !strings.HasSuffix(v, "%") {
+						v += "px"
+					}
+					consider(&Decl{Prop: a, Value: v}, OriginAuthor, [3]int{0, 0, 0}, -2)
+				}
+			}
+		}
 		if n.Tag == "svg" { // a number is the size it is drawn at, which layout asks for
 			for _, a := range [2]string{"width", "height"} {
 				if v := strings.TrimSpace(n.Get(a)); strings.HasSuffix(v, "%") {
@@ -457,6 +514,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		}
 		if inline := strings.TrimSpace(n.Get("style")); inline != "" {
+			place = unlayered
 			ord := 0
 			decls := parseDecls(inline, &ord)
 			for i := range decls {
@@ -537,6 +595,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				widen(id, wideUnset)
 			} else if wide := parseWide(v); wide != notWide {
 				widen(id, wide)
+			} else if w.parsed.whole != "" {
+				if rootFont != RootFontSize {
+					v = remToPx(v, rootFont)
+				}
+				if d := partOf(w.parsed.whole, v, id); d != nil {
+					w.val, w.parsed = d.Value, d.parsed
+				} else {
+					widen(id, wideUnset)
+				}
 			} else {
 				w.val = v
 			}
@@ -594,6 +661,18 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if st.FontSize < 0 {
 			st.FontSize = 0
 		}
+	}
+	if has(propFontFamily) || has(propFontSize) {
+		st.genericSize(has(propFontFamily), has(propFontSize), func() (string, string) {
+			family, size := "", ""
+			if has(propFontFamily) {
+				family = strVal(propFontFamily)
+			}
+			if has(propFontSize) {
+				size = strVal(propFontSize)
+			}
+			return family, size
+		}, parent)
 	}
 	if has(propFontWeight) {
 		st.FontWeight = resolveWeight(strVal(propFontWeight), parent.FontWeight)
@@ -684,6 +763,37 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				st.TextTransform = v
 			}
 		}
+	}
+	if has(propListStyleType) {
+		st.ListType = listType(strVal(propListStyleType))
+	}
+	if has(propWordSpacing) {
+		st.WordSpacing = 0
+		if l, ok := parseLen(strVal(propWordSpacing)); ok && l.Unit != UnitAuto {
+			st.WordSpacing, _ = Resolve(l, st.FontSize, st.FontSize)
+		}
+	}
+	if has(propFontVariantCaps) {
+		st.SmallCaps = ""
+		if v := strings.ToLower(strings.TrimSpace(strVal(propFontVariantCaps))); v == "small-caps" || v == "all-small-caps" {
+			st.SmallCaps = v
+		}
+	}
+	if has(propTextBox) {
+		st.TrimOver, st.TrimUnder = textBox(strVal(propTextBox))
+	}
+	if has(propTabSize) {
+		v := strings.TrimSpace(strVal(propTabSize))
+		if n, err := strconv.ParseFloat(v, 64); err == nil && n >= 0 {
+			st.TabSize = Length{Value: n, Unit: UnitNumber}
+		} else if l, ok := parseLen(v); ok && l.Unit != UnitAuto && l.Unit != UnitPercent {
+			if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
+				st.TabSize = Length{Value: px, Unit: UnitPx}
+			}
+		}
+	}
+	if has(propListStylePosition) {
+		st.ListInside = slices.Contains(strings.Fields(strings.ToLower(strVal(propListStylePosition))), "inside")
 	}
 	if has(propWordBreak) {
 		switch v := strings.ToLower(strings.TrimSpace(strVal(propWordBreak))); v {
@@ -1005,20 +1115,20 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		st.TransformOrigin = strings.TrimSpace(strVal(propTransformOrigin))
 	}
 	if has(propGap) {
-		fields := strings.Fields(strVal(propGap))
+		fields := tokenize(strVal(propGap))
 		if len(fields) > 0 {
 			if l, ok := parseLen(fields[0]); ok {
 				if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
 					st.Gap = px
 					st.RowGap = px
-					st.ColGap = px
+					st.ColGap, st.HasColGap = px, true
 				}
 			}
 		}
 		if len(fields) > 1 {
 			if l, ok := parseLen(fields[1]); ok {
 				if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
-					st.ColGap = px
+					st.ColGap, st.HasColGap = px, true
 				}
 			}
 		}
@@ -1033,9 +1143,35 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propColumnGap) {
 		if l, ok := parseLen(strVal(propColumnGap)); ok {
 			if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
-				st.ColGap = px
+				st.ColGap, st.HasColGap = px, true
 			}
 		}
+	}
+	if has(propColumnCount) {
+		for _, v := range strings.Fields(strVal(propColumnCount)) {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				st.ColumnCount = min(n, 1000)
+			}
+		}
+	}
+	if has(propColumnWidth) {
+		for _, v := range strings.Fields(strVal(propColumnWidth)) {
+			if _, err := strconv.Atoi(v); err == nil {
+				continue // that is their number
+			}
+			if l, ok := parseLen(v); ok && l.Unit != UnitAuto && l.Unit != UnitPercent {
+				if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
+					st.ColumnWidth = max(px, 1)
+				}
+			}
+		}
+	}
+	if has(propColumnSpan) {
+		st.ColumnSpan = strings.EqualFold(strings.TrimSpace(strVal(propColumnSpan)), "all")
+	}
+	if has(propBreakInside) {
+		v := strings.ToLower(strings.TrimSpace(strVal(propBreakInside)))
+		st.Unbroken = v == "avoid" || v == "avoid-column"
 	}
 	if has(propGridTemplateCols) {
 		w := wins[propGridTemplateCols]
@@ -1166,11 +1302,33 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		raw := strings.TrimSpace(strVal(propContent))
 		low := strings.ToLower(raw)
 		if low != "" && low != "none" && low != "normal" {
-			if text, ok := contentStrings(raw); ok {
-				st.Content = text
+			if parts, ok := contentParts(raw); ok {
 				st.HasContent = true
+				if len(parts) == 1 && parts[0].Kind == ContentText {
+					st.Content = parts[0].Text
+				} else {
+					st.ContentParts = parts
+				}
 			}
 		}
+	}
+	if has(propCounterReset) || has(propCounterIncrement) || has(propCounterSet) {
+		c := &Counters{}
+		if has(propCounterReset) {
+			c.Reset = counterOps(strVal(propCounterReset), 0)
+		}
+		if has(propCounterIncrement) {
+			c.Add = counterOps(strVal(propCounterIncrement), 1)
+		}
+		if has(propCounterSet) {
+			c.Set = counterOps(strVal(propCounterSet), 0)
+		}
+		if len(c.Reset)+len(c.Add)+len(c.Set) > 0 {
+			st.Counters = c
+		}
+	}
+	if has(propQuotes) {
+		st.Quotes = quoteMarks(strVal(propQuotes))
 	}
 	if has(propAppearance) {
 		st.Appearance = strings.ToLower(strings.TrimSpace(strVal(propAppearance)))
@@ -1258,6 +1416,46 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if c, current, ok := ParseColor(v); ok && !current {
 			st.Outline.Color = c
 		}
+	}
+	if has(propTextDecoration) {
+		st.Decoration.Lines = decorationLines(strVal(propTextDecoration))
+	}
+	st.Decoration.Thick = Length{Unit: UnitAuto}
+	if st.Decoration.Lines != 0 {
+		if has(propDecorationStyle) {
+			if st.Decoration.Style = strings.ToLower(strings.TrimSpace(strVal(propDecorationStyle))); st.Decoration.Style == "solid" {
+				st.Decoration.Style = ""
+			}
+		}
+		if has(propDecorationColor) {
+			if c, current, ok := ParseColor(strVal(propDecorationColor)); ok && !current {
+				st.Decoration.Color, st.Decoration.HasColor = c, true
+			}
+		}
+		if has(propDecorationThickness) {
+			if l, ok := parseLen(strVal(propDecorationThickness)); ok {
+				st.Decoration.Thick = l
+			}
+		}
+	}
+	if has(propUnderlineOffset) {
+		if l, ok := parseLen(strVal(propUnderlineOffset)); ok {
+			st.UnderlineOffset = l
+		}
+	}
+	if has(propSkipInk) {
+		st.InkThrough = strings.EqualFold(strings.TrimSpace(strVal(propSkipInk)), "none")
+	}
+	if has(propClip) && (st.Position == "absolute" || st.Position == "fixed") {
+		st.Clip = parseClip(strVal(propClip))
+	}
+	if has(propClipPath) {
+		if c := parseClipPath(strVal(propClipPath)); c != nil {
+			st.Clip = c
+		}
+	}
+	if st.Clip != nil {
+		st.Isolated = true
 	}
 	if has(propOutlineOffset) {
 		if l, ok := parseLen(strVal(propOutlineOffset)); ok {
@@ -2019,4 +2217,44 @@ func isQuirksMode(n *dom.Node) bool {
 		}
 	}
 	return true
+}
+
+// inCenter reports whether n is in a <center>, which doesn't centre what is
+// in tables, only the tables.
+func inCenter(n *dom.Node) bool {
+	for p := n.Parent; p != nil && p.Tag != "table"; p = p.Parent {
+		if p.Tag == "center" {
+			return true
+		}
+	}
+	return false
+}
+
+// textBox reads the text-box property: "normal", or which sides are trimmed
+// and up to where.
+func textBox(s string) (over, under string) {
+	trim := ""
+	over, under = "text", "text"
+	edges := 0
+	for _, f := range strings.Fields(strings.ToLower(s)) {
+		switch f {
+		case "normal", "none":
+			return "", ""
+		case "trim-start", "trim-end", "trim-both":
+			trim = f
+		case "text", "cap", "ex", "alphabetic":
+			if edges == 0 && f != "alphabetic" {
+				over = f
+			} else if f == "text" || f == "alphabetic" {
+				under = f
+			}
+			edges++
+		}
+	}
+	if trim == "trim-start" {
+		under = ""
+	} else if trim == "trim-end" {
+		over = ""
+	}
+	return over, under
 }

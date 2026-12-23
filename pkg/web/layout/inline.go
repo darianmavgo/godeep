@@ -3,6 +3,7 @@ package layout
 import (
 	"image"
 	"math"
+	"strings"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -17,6 +18,7 @@ type Inline struct {
 	X, Y, W, H float64
 	BorderW    [4]float64 // top right bottom left
 	Cut        [2]bool    // it goes on: from the line before, on the line after
+	Faint      float64    // what the opacity of those it is in takes away
 }
 
 // Painted reports whether there is anything to paint for it but its content.
@@ -56,6 +58,7 @@ type upright struct {
 	up, down, rise float64
 	edge           string
 	moved          [2]float64 // how far position: relative takes it from its place
+	look           *look      // how it differs from plain text, nil if it doesn't
 }
 
 func (e *engine) styleFace(st *css.Style) *skia.Face {
@@ -127,8 +130,14 @@ func (e *engine) standing(n *dom.Node) upright {
 func (e *engine) findStanding(n *dom.Node) upright {
 	st := e.style(n)
 	_, up, down := e.strut(st)
-	u := upright{up: up, down: down}
-	if n == nil || n.Parent == nil || !e.isInline(n) {
+	u := upright{up: up, down: down, look: looks(nil, 0, unseen(st))}
+	if n == nil {
+		return u
+	}
+	if n.Parent == nil || !e.isInline(n) {
+		if d := e.decorated(n, st, false, 0); d != nil {
+			u.look = looks(d, 0, unseen(st))
+		}
 		return u
 	}
 	p := e.standing(n.Parent)
@@ -136,6 +145,9 @@ func (e *engine) findStanding(n *dom.Node) upright {
 	u.rise += p.rise
 	if u.edge == "" {
 		u.edge = p.edge
+	}
+	if d, f := e.decorated(n, st, true, u.rise), 1-(1-p.look.gone())*st.Opacity; d != nil || f > 0 {
+		u.look = looks(d, f, unseen(st))
 	}
 	return u
 }
@@ -146,6 +158,9 @@ func (e *engine) standingBox(n *dom.Node, st *css.Style, up, down float64) uprig
 	p := e.standing(n.Parent)
 	u := e.align(upright{up: up, down: down}, st, e.style(n.Parent))
 	u.rise += p.rise
+	if f := p.look.gone(); f > 0 || unseen(st) {
+		u.look = looks(nil, f, unseen(st))
+	}
 	if u.edge == "" {
 		u.edge = p.edge
 	}
@@ -193,6 +208,9 @@ func lineBaseline(b *Box, last bool) (float64, bool) {
 		}
 		if y, ok := lineBaseline(c, last); ok {
 			return y, true
+		}
+		if b.Style != nil && !b.Anon && (strings.HasSuffix(b.Style.Display, "flex") || strings.HasSuffix(b.Style.Display, "grid")) {
+			return c.Y + c.H, true // its first item stands on its bottom edge
 		}
 	}
 	return 0, false
@@ -245,7 +263,7 @@ func (e *engine) inlines(lines []Line) {
 						}
 						face := e.styleFace(st)
 						pad := resolveSides(st.Padding, st.FontSize, 0)
-						in := Inline{Node: n, Style: st, X: r.X, BorderW: st.BorderWidth}
+						in := Inline{Node: n, Style: st, X: r.X, BorderW: st.BorderWidth, Faint: e.standing(n.Parent).look.gone()}
 						in.Y = ln.Baseline - rise - face.Ascent - pad[0] - in.BorderW[0]
 						in.H = face.Ascent + face.Descent + pad[0] + pad[2] + in.BorderW[0] + in.BorderW[2]
 						if ok {
@@ -328,3 +346,32 @@ func pictureRun(img image.Image, w, h float64, m [4]float64, n *dom.Node, st *cs
 
 // halfLeading is what a line's height puts above its text.
 func halfLeading(extra float64) float64 { return math.Floor(extra / 2) }
+
+// trimLines takes from the first and the last line of b what text-box says,
+// and returns how high they are then.
+func (e *engine) trimLines(b *Box, st *css.Style, y float64) float64 {
+	first, last := &b.Lines[0], &b.Lines[len(b.Lines)-1]
+	face := e.styleFace(st)
+	end := last.Y + last.H
+	switch st.TrimUnder {
+	case "text":
+		end = last.Baseline + face.Descent
+	case "alphabetic":
+		end = last.Baseline
+	}
+	m := face.Face.Metrics()
+	top := first.Y
+	switch st.TrimOver {
+	case "text":
+		top = first.Baseline - face.Ascent
+	case "cap":
+		top = first.Baseline - float64(m.CapHeight)/64
+	case "ex":
+		top = first.Baseline - float64(m.XHeight)/64
+	}
+	shiftLines(b.Lines, 0, y-top)
+	for _, c := range b.Children {
+		shiftBox(c, 0, y-top)
+	}
+	return max(0, end-top)
+}

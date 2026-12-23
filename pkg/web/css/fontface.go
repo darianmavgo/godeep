@@ -215,31 +215,3 @@ func unescape(s string) string {
 func isHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
-
-// contentStrings joins the strings of a content property. It reports false
-// if there is anything else in it but alternative text after a slash.
-func contentStrings(s string) (string, bool) {
-	var b strings.Builder
-	any := false
-	for s = strings.TrimSpace(s); s != ""; s = strings.TrimSpace(s) {
-		if s[0] == '/' && any {
-			break
-		}
-		if s[0] != '"' && s[0] != '\'' {
-			return "", false
-		}
-		end := 1
-		for end < len(s) && s[end] != s[0] {
-			if s[end] == '\\' {
-				end++
-			}
-			end++
-		}
-		if end >= len(s) {
-			return "", false
-		}
-		b.WriteString(unescape(s[1:end]))
-		s, any = s[end+1:], true
-	}
-	return b.String(), any
-}

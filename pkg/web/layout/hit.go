@@ -36,6 +36,11 @@ func (b *Box) hit(x, pageY, off float64, v View) *dom.Node {
 		pageY = y + off
 		v.base, v.baseOff, v.baseOut = b.Inside, off, b.Clips() && !b.contains(x, y)
 	}
+	if b.Style != nil && b.Style.Clip != nil && !b.Anon {
+		if x0, y0, x1, y1, _, _ := b.Style.Clip.Within(b.W, b.H, b.Style.FontSize); x < b.X+x0 || x >= b.X+x1 || pageY-off < b.Y+y0 || pageY-off >= b.Y+y1 {
+			return nil
+		}
+	}
 	i := len(b.Layers) - 1
 	for ; i >= 0 && b.Layers[i].Z >= 0; i-- {
 		if n := b.Layers[i].hit(x, pageY, v); n != nil {
@@ -86,7 +91,7 @@ func (b *Box) hitFlow(x, pageY, off float64, visible bool, v View) *dom.Node {
 				}
 				continue
 			}
-			if x >= r.X && x < r.X+r.W && r.Node != nil {
+			if x >= r.X && x < r.X+r.W && r.Node != nil && !r.Hidden() {
 				return r.Node
 			}
 		}

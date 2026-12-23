@@ -54,7 +54,7 @@ type fallbackFace struct {
 
 	mu    sync.Mutex
 	buf   sfnt.Buffer
-	from  map[rune]font.Face // for the characters it was asked for
+	from  map[rune]ownFace // for the characters it was asked for
 	faces map[*fallback]font.Face
 }
 
@@ -65,17 +65,25 @@ func ignorable(r rune) bool {
 		r >= 0xfe00 && r <= 0xfe0f || r == 0xfeff || r == 0xad
 }
 
-// face is the font that has r, or the font itself if none has.
-func (f *fallbackFace) face(r rune) font.Face {
+// ownFace is a font at one size and as it is in its file.
+type ownFace struct {
+	font.Face
+	file *opentype.Font
+}
+
+func (f *fallbackFace) face(r rune) font.Face { return f.find(r).Face }
+
+// find is the font that has r, or the font itself if none has.
+func (f *fallbackFace) find(r rune) ownFace {
 	if r < 0x80 {
-		return f.Face
+		return ownFace{f.Face, f.own}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if got, ok := f.from[r]; ok {
 		return got
 	}
-	got := f.Face
+	got := ownFace{f.Face, f.own}
 	has := func(x *opentype.Font) bool {
 		i, err := x.GlyphIndex(&f.buf, r)
 		return err == nil && i != 0
@@ -97,12 +105,12 @@ func (f *fallbackFace) face(r rune) font.Face {
 				}
 				f.faces[fb] = nf
 			}
-			got = f.faces[fb]
+			got = ownFace{f.faces[fb], x}
 			break
 		}
 	}
 	if f.from == nil || len(f.from) > 20000 {
-		f.from = map[rune]font.Face{}
+		f.from = map[rune]ownFace{}
 	}
 	f.from[r] = got
 	return got
@@ -129,10 +137,42 @@ func (f *fallbackFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) {
 	return f.face(r).GlyphAdvance(r)
 }
 
-func (f *fallbackFace) Kern(a, b rune) fixed.Int26_6 {
+func (f *fallbackFace) Kern(a, b rune) fixed.Int26_6 { return to26(f.fineKern(a, b)) }
+
+func (f *fallbackFace) fineKern(a, b rune) float64 {
 	if f.face(a) != f.Face || f.face(b) != f.Face {
 		return 0
 	}
 	// opentype.Face.Kern gives font units, whatever the size of the font.
-	return fixed.Int26_6(math.Round(float64(f.Face.Kern(a, b)) * f.size * 64 / float64(f.own.UnitsPerEm())))
+	return float64(f.Face.Kern(a, b)) * f.size / float64(f.own.UnitsPerEm())
+}
+
+// fineAdvance is the width of r as the font has it. Fixed point numbers are
+// off by half a pixel after a hundred characters.
+func (f *fallbackFace) fineAdvance(r rune) float64 {
+	if ignorable(r) {
+		return 0
+	}
+	x := f.find(r).file
+	em := x.UnitsPerEm()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i, err := x.GlyphIndex(&f.buf, r)
+	if err != nil {
+		return 0
+	}
+	adv, err := x.GlyphAdvance(&f.buf, i, fixed.Int26_6(em)<<6, font.HintingNone)
+	if err != nil {
+		return 0
+	}
+	return float64(adv) / 64 * f.size / float64(em)
+}
+
+func to26(v float64) fixed.Int26_6 { return fixed.Int26_6(math.Round(v * 64)) }
+
+// fineFace is a font that knows widths better than in 64ths of a pixel.
+type fineFace interface {
+	font.Face
+	fineAdvance(r rune) float64
+	fineKern(a, b rune) float64
 }

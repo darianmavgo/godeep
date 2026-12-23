@@ -407,12 +407,23 @@ func (t *table) measure(e *engine, cbW float64) {
 				sumFree += col.max
 			}
 		}
+		// Up to the widest they ask for, they grow by how much more they ask
+		// than they need, and from there on by how wide they are.
+		room := 0.0
+		for _, i := range free {
+			room += in[i].max - in[i].min
+		}
+		grow := max(0, least-sumMin)
+		toMost := min(grow, room)
 		for _, i := range free {
 			part := 1 / float64(len(free))
 			if sumFree > 0 {
 				part = in[i].max / sumFree
 			}
-			in[i].min += part * max(0, least-sumMin)
+			if room > 0 {
+				in[i].min += toMost * (in[i].max - in[i].min) / room
+			}
+			in[i].min += part * (grow - toMost)
 			in[i].max = max(in[i].min, in[i].max+part*max(0, most-sumMax))
 		}
 		if share > sumShare && shareless > 0 {
