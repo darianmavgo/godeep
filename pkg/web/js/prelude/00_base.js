@@ -225,10 +225,12 @@
     }
     measure(name, startOrOptions, endMark) {
       if (arguments.length === 0) throw new TypeError("Failed to execute 'measure' on 'Performance': 1 argument required, but only 0 present.");
-      const isOpts = startOrOptions !== null && typeof startOrOptions === "object";
+      // Options without any of their members count as not given, so an end
+      // mark may follow them.
+      const o = startOrOptions !== null && (typeof startOrOptions === "object" || typeof startOrOptions === "function") ? startOrOptions : undefined;
+      const isOpts = o !== undefined && (o.detail !== undefined || o.duration !== undefined || o.end !== undefined || o.start !== undefined);
       let start, end, detail;
       if (isOpts) {
-        const o = startOrOptions;
         if (endMark !== undefined) throw new TypeError("Failed to execute 'measure' on 'Performance': If a non-empty PerformanceMeasureOptions object was passed, |end_mark| must not be passed.");
         if (o.start === undefined && o.end === undefined) throw new TypeError("Failed to execute 'measure' on 'Performance': If a non-empty PerformanceMeasureOptions object was passed, at least one of its 'start' or 'end' properties must be present.");
         if (o.start !== undefined && o.end !== undefined && o.duration !== undefined) throw new TypeError("Failed to execute 'measure' on 'Performance': If a non-empty PerformanceMeasureOptions object was passed, it must not have all of its 'start', 'duration', and 'end' properties defined.");
@@ -241,7 +243,7 @@
         else start = 0;
       } else {
         end = endMark !== undefined ? markTime(endMark) : __now();
-        start = startOrOptions !== undefined ? markTime(startOrOptions) : 0;
+        start = o === undefined && startOrOptions !== undefined && startOrOptions !== null ? markTime(startOrOptions) : 0;
       }
       const m = makeMeasure(name, start, end, detail);
       timelineEntries.push(m);

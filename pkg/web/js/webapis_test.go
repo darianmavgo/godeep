@@ -488,6 +488,9 @@ func TestPerformanceUserTiming(t *testing.T) {
 		out.afterClearMeasures = performance.getEntriesByType("measure").length;
 		performance.clearMarks();
 		out.afterClearAll = performance.getEntries().length;
+		performance.mark("e", { startTime: 35 });
+		out.empty = [[{}, "e"], [null, "e"], [{ other: 1 }, "e"], [undefined, "e"], [{ detail: undefined }, "e"]].map((a) => performance.measure("x", ...a).duration);
+		try { performance.measure("x", { start: 1 }, "e"); } catch (e) { out.both = e.name; }
 		out.toJSON = typeof performance.toJSON().timeOrigin;
 		return out;`, &got)
 	check := func(k string, want any) {
@@ -510,6 +513,8 @@ func TestPerformanceUserTiming(t *testing.T) {
 	check("sorted", true)
 	check("count", 7)
 	check("missing", "SyntaxError")
+	check("empty", []any{35, 35, 35, 35, 35})
+	check("both", "TypeError")
 	check("reserved", "SyntaxError")
 	check("negative", "TypeError")
 	check("json", "name,entryType,startTime,duration,detail")
