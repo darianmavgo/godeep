@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-385 capabilities of 130 drivers and subsystems: 166 confirmed native, 10 seen on Parallels.
+386 capabilities of 130 drivers and subsystems: 166 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -953,6 +953,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Button content centred | 2026-12-22 21:21 |  |  | Boxes, icons and text sit in the middle of a button whose height comes from height or min-height, and the text's baseline moves with it; only text lines were moved before. Checked on Windows, not on YouTube itself |
 | CSS Grid alignment & HTML Quirks Mode layout parity (Google & HN 0px root delta) | 2026-12-22 14:14 |  |  | Implemented justify-items/justify-self/place-items/place-self/grid-template-rows/grid-row/2D grid-area/auto-margin alignment (Google homepage logo exact 504,128 272x92 matching Chrome to 0px) and <br> empty line-boxes + Blink quirks.css form margin + Quirks Mode 3.4 line-height (HN html exact 1280x1249 matching Chrome to 0px); zero regressions on GitHub/Wikipedia; verified by go test and nofakes |
 | Initial containing block (ICB) viewport height | 2026-12-22 07:32 |  |  | Passed viewport height as ICB cbH for root html layout so html/body height:100% resolves against viewport; verified via TestRootInitialContainingBlockHeight (50x) and webref diff https://github.com/login (html and body now match 1280x720). Remaining: nested column-flex grow redistribution for footer. |
 | Nested column-flex height/grow, line-height units, and block-in-inline | 2026-12-22 07:50 |  |  | Propagated definite cbH into column-flex items, re-laid out grown flex items, added em/rem/% line-height strut units, and laid out block-in-inline boxes; verified via TestNestedColumnFlexGrowAndHeightPercent (50x) and webref diff https://github.com/login (pixdiff 17.08% -> 3.56%). |
