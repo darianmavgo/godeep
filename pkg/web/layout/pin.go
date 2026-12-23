@@ -8,7 +8,13 @@ import (
 )
 
 // View is the part of the page that is in the window.
-type View struct{ Top, H float64 }
+type View struct {
+	Top, H float64
+
+	base    *Place // the inside of the turned box that is looked in
+	baseOff float64
+	baseOut bool // the point isn't in it
+}
 
 // Shift is how far below its place in the layout b is shown in v, if what
 // holds it is off below its own: fixed boxes go with the window, and sticky

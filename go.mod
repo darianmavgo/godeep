@@ -13,8 +13,10 @@ require (
 	github.com/darianmavgo/mksqlite v1.3.2-0.20261105224221-583c22762a26
 	github.com/deepteams/webp v1.2.9
 	github.com/gen2brain/gav1d v0.4.1
+	github.com/go-fonts/liberation v0.3.3
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.4
+	github.com/go-text/typesetting v0.3.5
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
 	github.com/hajimehoshi/go-mp3 v0.3.4
@@ -63,7 +65,6 @@ require (
 	github.com/gaissmai/bart v0.29.0 // indirect
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3 // indirect
-	github.com/go-text/typesetting v0.3.5
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect

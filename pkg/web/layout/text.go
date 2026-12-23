@@ -2,7 +2,7 @@ package layout
 
 import (
 	"image"
-	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -87,7 +87,7 @@ func canBreak(atoms []atom, i int) bool {
 
 // clusterWidth is the width of atoms[i] and what can't be parted from it.
 func clusterWidth(atoms []atom, i int) float64 {
-	w := atoms[i].width()
+	w, spaces := atoms[i].width(), 0.0 // the spaces at the end stick out
 	for j := i + 1; j < len(atoms); j++ {
 		if atoms[j].kind == atomFloat {
 			continue
@@ -96,8 +96,14 @@ func clusterWidth(atoms []atom, i int) float64 {
 			break
 		}
 		w += atoms[j].width()
+		switch a := &atoms[j]; {
+		case a.kind == atomSpace && !a.keep:
+			spaces += a.width()
+		case a.kind != atomGap:
+			spaces = 0
+		}
 	}
-	return w
+	return w - spaces
 }
 
 // intrinsicInlineWidth is how wide nodes are if lines only end where they must.
@@ -134,7 +140,7 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 	}
 	flush()
 	// Add tiny ceil slack so wrapped text never breaks unnecessarily on float rounding.
-	return math.Ceil(maxLine + max(floats, 0))
+	return ceil(maxLine + max(floats, 0))
 }
 
 // wrapLines puts nodes on lines. What is out of the flow becomes a child of b.
@@ -252,12 +258,12 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			break // there is a line more than are shown
 		}
 		breakAll := a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all"
-		if !empty && !breakAll && canBreak(atoms, i) && cur.width+clusterWidth(atoms, i) > limit {
+		if !empty && !breakAll && canBreak(atoms, i) && cur.width+clusterWidth(atoms, i) > limit+slack {
 			flush(false)
 		}
 		if empty && !breakAll && limit < maxW && (a.kind == atomWord || a.kind == atomImage || a.kind == atomBox) {
 			// What doesn't fit beside the floats goes below them.
-			for w := cur.width + clusterWidth(atoms, i); w > limit && limit < maxW; {
+			for w := cur.width + clusterWidth(atoms, i); w > limit+slack && limit < maxW; {
 				y, ok := e.nextFloatStepY(penY, strutH)
 				if !ok || y <= penY {
 					break
@@ -265,9 +271,11 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				lineX, limit, penY = lineBoxBounds(y)
 			}
 		}
-		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Node: a.node, upright: a.upright}
+		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Shadows: a.st.TextShadows, Node: a.node, upright: a.upright}
 		switch a.kind {
 		case atomBreak:
+			cur.trimSpace()
+			cur.add(Run{Color: a.st.Color, Node: a.node, upright: a.upright})
 			flush(true)
 		case atomChance:
 		case atomFloat:
@@ -278,7 +286,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			if space && len(cur.runs) > 0 {
 				used -= cur.runs[len(cur.runs)-1].W
 			}
-			if !empty && (len(waiting) > 0 || used+a.w > limit) {
+			if !empty && (len(waiting) > 0 || used+a.w > limit+slack) {
 				waiting = append(waiting, a)
 				continue
 			}
@@ -294,6 +302,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			if !a.keep && (empty || space) {
 				continue
 			}
+			run.hangs = a.keep && a.wrap
 			cur.add(run)
 			empty, space = false, !a.keep
 		case atomWord:
@@ -370,6 +379,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			Full:     full,
 		}
 		px := ln.x + shift
+		if len(ln.over) > 0 {
+			ln.runs = append(ln.runs, ln.over...)
+		}
 		for _, r := range ln.runs {
 			r.X = px + r.lead
 			px += r.W
@@ -404,6 +416,7 @@ type built struct {
 	height          float64
 	edges           float64 // the highest of what goes to the line's top or bottom
 	bottom          bool    // that goes to the bottom
+	over            []Run   // the spaces that hang past its end
 }
 
 func (b *built) add(r Run) {
@@ -433,20 +446,26 @@ func (b *built) settle() {
 
 // trimSpace takes the spaces off the end of the line.
 func (b *built) trimSpace() {
-	for len(b.runs) > 0 {
-		last := b.runs[len(b.runs)-1]
-		if last.Text == "" || strings.Trim(last.Text, " ") != "" {
+	for i := len(b.runs) - 1; i >= 0; i-- {
+		r := b.runs[i]
+		if r.Text == "" && r.Box == nil && r.ImgW == 0 && r.ImgH == 0 {
+			continue // only the edge of an inline element
+		}
+		if strings.Trim(r.Text, " ") != "" || r.Text == "" {
 			return
 		}
-		b.width -= last.W
-		b.runs = b.runs[:len(b.runs)-1]
+		b.width -= r.W
+		b.runs = slices.Delete(b.runs, i, i+1)
+		if r.hangs && i == len(b.runs) {
+			b.over = append([]Run{r}, b.over...)
+		}
 	}
 }
 
 // ellipsis ends the line with "…", in place of what doesn't fit before it.
 func (b *built) ellipsis(e *engine, block *css.Style, maxW float64) {
 	const dots = "…"
-	face := e.fonts.Face(block.FontFamily, block.FontSize, block.FontWeight, block.FontStyle == "italic")
+	face := e.styleFace(block)
 	r := Run{Text: dots, Face: face, Color: block.Color}
 	for i := len(b.runs) - 1; i >= 0; i-- { // in the style of the text it ends
 		if t := &b.runs[i]; t.Face != nil && t.Text != "" {
@@ -480,6 +499,7 @@ func (b *built) ellipsis(e *engine, block *css.Style, maxW float64) {
 		b.runs = b.runs[:len(b.runs)-1]
 	}
 	b.trimSpace()
+	b.over = nil
 	b.runs = append(b.runs, r)
 	b.width += r.W
 }
@@ -505,13 +525,21 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 	if text == "" || st.FontSize <= 0 {
 		return
 	}
-	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+	face := e.styleFace(st)
 	if icon, ok := face.Ligature(strings.TrimSpace(text)); ok {
 		text = icon
 	} else if lowFam := strings.ToLower(st.FontFamily); strings.Contains(lowFam, "material icon") || strings.Contains(lowFam, "material symbol") {
 		if glyph, ok := materialIconGlyph(strings.TrimSpace(text)); ok {
 			text = glyph
 		}
+	}
+	switch st.TextTransform {
+	case "uppercase":
+		text = strings.ToUpper(text)
+	case "lowercase":
+		text = strings.ToLower(text)
+	case "capitalize":
+		text = capitalize(text)
 	}
 	if st.WhiteSpace == "pre" {
 		start := 0
@@ -577,6 +605,19 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 		})
 		i = j
 	}
+}
+
+// capitalize makes the first letter of every word a capital.
+func capitalize(s string) string {
+	inWord := false
+	return strings.Map(func(r rune) rune {
+		was := inWord
+		inWord = unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || was && (r == '\'' || r == '’')
+		if inWord && !was {
+			return unicode.ToTitle(r)
+		}
+		return r
+	}, s)
 }
 
 // isSpace reports whether c is white space that CSS collapses. A no-break

@@ -290,6 +290,7 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 	res.Handled = true
 
 	// Dispatch real DOM mouse events when a JS runtime is active.
+	p.keyFocus = false
 	prevented, downPrevented := p.dispatchMouseClick(target, docX, docY)
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
@@ -463,6 +464,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		p.CloseMenu()
 		next := p.nextFocusable(focused, ev.Shift)
 		if next != focused {
+			p.keyFocus = true
 			p.dispatchFocus(focused, next)
 			res.Focus = next
 			if next == nil {
@@ -761,15 +763,19 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 	if changed, in := p.hoverMenu(docX, docY); in {
 		return changed
 	}
-	if p.Runtime == nil || p.JSDOM == nil {
-		return false
-	}
 	if p.pointer.known && p.pointer.x == docX && p.pointer.y == docY {
 		return false
 	}
 	target := p.HitTest(docX, docY)
 	if target != nil && target.Type == dom.TypeText {
 		target = target.Parent
+	}
+	if target != p.pointer.hover {
+		p.setHover(target)
+	}
+	if p.Runtime == nil || p.JSDOM == nil {
+		p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
+		return p.ConsumeDOMChanged()
 	}
 	init := p.mouseInitJSON(target, docX, docY, 0, 0, 0)
 	oldHover := p.pointer.hover
@@ -814,6 +820,7 @@ func (p *Page) dispatchMouseClick(target *dom.Node, x, y float64) (prevented, do
 
 func (p *Page) dispatchFocus(old, next *dom.Node) {
 	if p.Runtime == nil || p.JSDOM == nil {
+		p.setFocusState(next)
 		return
 	}
 	if old != nil && old != next {

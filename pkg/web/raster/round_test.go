@@ -16,7 +16,7 @@ func TestRadiiFit(t *testing.T) {
 		{Radii{0, 40, 40, 0}, 64, 40, Radii{0, 20, 20, 0}},
 		{Round(5), 100, 40, Round(5)},
 		{Round(999), 100, 40, Round(20)},
-		{Radii{10, 30, 10, 30}, 20, 200, Radii{5, 10, 5, 10}},
+		{Radii{10, 30, 10, 30}, 20, 200, Radii{5, 15, 5, 15}},
 		{Round(5), 0, 40, Radii{}},
 	} {
 		if got := c.in.Fit(c.w, c.h); got != c.want {

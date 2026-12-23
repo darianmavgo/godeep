@@ -184,6 +184,8 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return MatchAnyScope(p.Args, n, scope)
 	case "has":
 		return matchHas(p.Args, n)
+	case "hover", "active", "focus", "focus-visible", "focus-within":
+		return n.State&stateOf[p.Name] != 0
 	case "root":
 		return n.Parent != nil && n.Parent.Type == dom.TypeDocument
 	case "scope":
@@ -225,9 +227,11 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	case "optional":
 		return (n.Tag == "input" || n.Tag == "select" || n.Tag == "textarea") && !n.HasAttr("required")
 	}
-	// :hover, :active, :focus, :visited, and :target parse but never match.
+	// :visited, :target and others parse but never match.
 	return false
 }
+
+var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin}
 
 func isControl(tag string) bool {
 	switch tag {

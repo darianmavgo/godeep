@@ -1,60 +1,37 @@
-//go:build darwin
-
 package skia
 
-import (
-	"os"
+const windowsMetrics = false
 
-	"golang.org/x/image/font/opentype"
-)
-
+// The fonts of macOS, and what Chrome takes for the names that aren't fonts.
+// Arial stands in for Helvetica and San Francisco, which it is as wide as and
+// nearly as wide as.
 func init() {
-	// Load native macOS TrueType system fonts when present (100% pure Go, CGO_ENABLED=0).
-	// Falls back transparently to embedded Go fonts if any system path is unavailable.
-	loadBuiltins()
-	loadFile := func(fam, path string, weight int, italic bool) {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return
-		}
-		f, err := opentype.Parse(b)
-		if err != nil {
-			return
-		}
-		builtin[fam] = append(builtin[fam], &fontFile{f: f, weight: weight, italic: italic})
-	}
+	const dir = "/System/Library/Fonts/"
+	const more = dir + "Supplemental/"
 	addFallbacks(
-		[2]string{"/System/Library/Fonts/Apple Symbols.ttf", ""},
-		[2]string{"/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc"},
-		[2]string{"/System/Library/Fonts/Hiragino Sans GB.ttc", ""},
-		[2]string{"/System/Library/Fonts/AppleSDGothicNeo.ttc", ""},
+		[2]string{dir + "Apple Symbols.ttf", ""},
+		[2]string{dir + "ヒラギノ角ゴシック W3.ttc", dir + "ヒラギノ角ゴシック W6.ttc"},
+		[2]string{dir + "Hiragino Sans GB.ttc", ""},
+		[2]string{dir + "AppleSDGothicNeo.ttc", ""},
 	)
-	// Sans-serif (Arial / Helvetica)
-	loadFile("sys-sans", "/System/Library/Fonts/Supplemental/Arial.ttf", 400, false)
-	loadFile("sys-sans", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 700, false)
-	loadFile("sys-sans", "/System/Library/Fonts/Supplemental/Arial Italic.ttf", 400, true)
-	loadFile("sys-sans", "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf", 700, true)
-	if len(builtin["sys-sans"]) > 0 {
-		for _, k := range []string{"sans-serif", "system-ui", "ui-sans-serif", "-apple-system", "blinkmacsystemfont", "helvetica", "arial"} {
-			genericFamilies[k] = "sys-sans"
-		}
+	for name, file := range map[string]string{
+		"arial": "Arial", "comic sans ms": "Comic Sans MS", "courier new": "Courier New", "georgia": "Georgia",
+		"times new roman": "Times New Roman", "trebuchet ms": "Trebuchet MS", "verdana": "Verdana",
+	} {
+		families[name] = installed(more+file, ".ttf", " Bold.ttf", " Italic.ttf", " Bold Italic.ttf")
 	}
-	// Serif (Georgia)
-	loadFile("sys-serif", "/System/Library/Fonts/Supplemental/Georgia.ttf", 400, false)
-	loadFile("sys-serif", "/System/Library/Fonts/Supplemental/Georgia Bold.ttf", 700, false)
-	loadFile("sys-serif", "/System/Library/Fonts/Supplemental/Georgia Italic.ttf", 400, true)
-	loadFile("sys-serif", "/System/Library/Fonts/Supplemental/Georgia Bold Italic.ttf", 700, true)
-	if len(builtin["sys-serif"]) > 0 {
-		for _, k := range []string{"serif", "ui-serif", "georgia", "times", "times new roman"} {
-			genericFamilies[k] = "sys-serif"
-		}
+	families["tahoma"] = installed(more+"Tahoma", ".ttf", " Bold.ttf")
+	families["arial black"] = installed(more, "Arial Black.ttf")
+	families["impact"] = installed(more, "Impact.ttf")
+	families["menlo"] = &fontFamily{}
+	for i := range 4 {
+		families["menlo"].fonts = append(families["menlo"].fonts, &fontFile{weight: 400 + i%2*300, italic: i >= 2, path: dir + "Menlo.ttc", face: i})
 	}
-	// Monospace (Courier New)
-	loadFile("sys-mono", "/System/Library/Fonts/Supplemental/Courier New.ttf", 400, false)
-	loadFile("sys-mono", "/System/Library/Fonts/Supplemental/Courier New Bold.ttf", 700, false)
-	if len(builtin["sys-mono"]) > 0 {
-		for _, k := range []string{"monospace", "ui-monospace", "courier", "courier new", "menlo", "monaco", "consolas"} {
-			genericFamilies[k] = "sys-mono"
-		}
+	genericFamilies = map[string]string{
+		"serif": "times new roman", "sans-serif": "arial", "monospace": "menlo", "ui-monospace": "menlo",
+		"system-ui": "arial", "ui-sans-serif": "arial", "-apple-system": "arial", "blinkmacsystemfont": "arial",
+		"cursive": "comic sans ms", "fantasy": "impact", "ui-serif": "times new roman",
+		"helvetica": "arial", "helvetica neue": "arial", "geneva": "verdana", "times": "times new roman",
+		"courier": "courier new", "monaco": "menlo",
 	}
 }

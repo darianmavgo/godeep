@@ -515,7 +515,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	}
 	switch prop {
 	case "margin", "padding":
-		sides := boxSides(val)
+		sides := varSides(val)
 		if sides == nil {
 			return
 		}
@@ -600,17 +600,19 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
-		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "-webkit-mask-image", "mask", "-webkit-mask", "box-shadow", "opacity", "visibility", "pointer-events", "transform",
-		"box-sizing", "position", "float", "clear", "z-index", "isolation", "top", "right", "bottom", "left",
+		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "-webkit-mask-image", "mask", "-webkit-mask", "box-shadow", "opacity", "visibility", "pointer-events", "transform", "transform-origin", "translate", "rotate", "scale",
+		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "appearance", "-webkit-appearance", "content",
 		"font-size", "font-weight", "font-style", "font-family",
-		"text-align", "text-decoration", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "vertical-align", "color-scheme",
+		"text-align", "text-decoration", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
 		emit(prop, val, imp, order, out)
+	case "-webkit-transform", "-webkit-transform-origin":
+		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "word-wrap":
 		emit("overflow-wrap", val, imp, order, out)
 	case "line-clamp":
@@ -678,18 +680,12 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			}
 		}
 	case "overflow":
-		emit(prop, val, imp, order, out)
-		if f := strings.Fields(val); len(f) > 0 {
-			emit(scrollY, f[len(f)-1], imp, order, out)
-		}
-	case "overflow-x", "overflow-y":
-		if prop == "overflow-y" {
-			emit(scrollY, val, imp, order, out)
-		}
-		switch strings.ToLower(strings.TrimSpace(val)) {
-		case "hidden", "clip", "scroll", "auto":
-			emit("overflow", "hidden", imp, order, out)
-		}
+		emit("overflow-x", val, imp, order, out)
+		emit("overflow-y", val, imp, order, out)
+	case "outline":
+		expandOutline(val, imp, order, out)
+	case "-webkit-filter", "-webkit-backdrop-filter":
+		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "flex-flow":
 		for _, tok := range strings.Fields(strings.ToLower(val)) {
 			switch tok {
@@ -700,7 +696,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			}
 		}
 	case "inset":
-		sides := boxSides(val)
+		sides := varSides(val)
 		if sides != nil {
 			names := [4]string{"top", "right", "bottom", "left"}
 			for i, name := range names {
@@ -719,7 +715,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "border-top", "border-right", "border-bottom", "border-left":
 		expandSideBorder(prop, val, imp, order, out)
 	case "border-width":
-		sides := boxSides(val)
+		sides := varSides(val)
 		if sides == nil {
 			return
 		}
@@ -1010,6 +1006,35 @@ func boxSides(val string) []string {
 	default:
 		return nil
 	}
+}
+
+// varSides is boxSides, but every side gets the whole value if it has a
+// variable, which may be several of them. sideOf splits it once it is known.
+func varSides(val string) []string {
+	if strings.Contains(val, "var(") {
+		return []string{val, val, val, val}
+	}
+	return boxSides(val)
+}
+
+// sideOf is a side's part of a value that varSides left whole.
+func sideOf(id propID, val string) string {
+	side := 0
+	switch id {
+	case propMarginTop, propPaddingTop, propTop, propBorderTopWidth:
+	case propMarginRight, propPaddingRight, propRight, propBorderRightWidth:
+		side = 1
+	case propMarginBottom, propPaddingBottom, propBottom, propBorderBottomWidth:
+		side = 2
+	case propMarginLeft, propPaddingLeft, propLeft, propBorderLeftWidth:
+		side = 3
+	default:
+		return val
+	}
+	if sides := boxSides(val); sides != nil {
+		return sides[side]
+	}
+	return val
 }
 
 func emit(prop, val string, imp bool, order *int, out *[]Decl) {

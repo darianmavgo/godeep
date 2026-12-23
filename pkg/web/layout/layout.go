@@ -50,6 +50,7 @@ type Box struct {
 	Layer     bool    // it's among the Layers of a box further out, and not painted with what holds it
 	Layers    []Layer // if it's a stacking context
 	Inside    *Place  // where what is in it goes
+	Turn      *Turn   // what a transform does to it, besides moving it
 	Image     image.Image
 	BGImage   image.Image
 	MaskImage image.Image
@@ -69,6 +70,7 @@ type Run struct {
 	X, W       float64
 	Face       *skia.Face
 	Color      color.NRGBA
+	Shadows    []css.BoxShadow
 	Img        image.Image
 	ImgW, ImgH float64
 	Y          float64    // the top of a picture
@@ -78,6 +80,7 @@ type Run struct {
 	Style      *css.Style // computed style for replaced inline runs
 
 	upright
+	hangs      bool    // a space past the end of the line that is still part of its element
 	lead, drop float64 // from the start and the top of the run to its picture
 }
 
@@ -309,6 +312,9 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden") {
 		return nil
 	}
+	if cp := e.sized(n, st, cbW, cbW); cp != st {
+		return e.layoutAs(n, cp, x, y, cbW, cbH)
+	}
 	fill, inFlow, item := e.fill == n, e.inFlow == n, e.item == n
 	e.fill, e.inFlow, e.item = nil, nil, nil
 	font := st.FontSize
@@ -358,14 +364,9 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	repl, isRepl := e.replacedElem(n)
 	if isRepl {
 		contentW, specH = replacedSize(n, repl, contentW, specH, widthSet, heightSet)
-		// Per SVG / CSS Sizing spec, an <svg> with only a viewBox (no width/height
-		// attributes or CSS lengths) has an aspect ratio but no fixed intrinsic size,
-		// so it fits its containing block instead of expanding to raw viewBox units (e.g. 960x960).
-		if n.Tag == "svg" && !widthSet && !heightSet && n.Get("width") == "" && n.Get("height") == "" && cbW > 0 && contentW > cbW {
-			if contentW > 0 {
-				specH = specH * cbW / contentW
-			}
-			contentW = cbW
+		if !widthSet && !heightSet && e.fluid(n, st) {
+			w := max(0, cbW-ml-mr-bw[3]-bw[1]-pad[3]-pad[1])
+			contentW, specH = w, specH*w/contentW
 		}
 		widthSet, heightSet = true, true
 	}
@@ -498,6 +499,10 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		b.W = contentW + pad[1] + pad[3] + bw[1] + bw[3]
 		b.H = specH + pad[0] + pad[2] + bw[0] + bw[2]
 		b.Image = repl
+		if st.Position != "absolute" && st.Position != "fixed" && transformed(st) {
+			b.moved[0], b.moved[1] = b.turn(st)
+			shiftBox(b, b.moved[0], b.moved[1])
+		}
 		return b
 	}
 
@@ -592,7 +597,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		if !n.HasAttr("multiple") || n.HasAttr("size") {
 			size = attrInt(n, "size", 4)
 		}
-		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+		face := e.styleFace(st)
 		contentH = float64(size) * (face.Ascent + face.Descent + 2)
 		b.Focused = n == e.focused
 	} else if _, h, ok := e.fieldSize(n, st); ok && !heightSet {
@@ -639,7 +644,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		b.moved = d
 	}
 	if st.Position != "absolute" && st.Position != "fixed" && st.Transform != "" && st.Transform != "none" {
-		if tdx, tdy := evalTransformTranslate(st.Transform, font, b.W, b.H); tdx != 0 || tdy != 0 {
+		if tdx, tdy := b.turn(st); tdx != 0 || tdy != 0 {
 			shiftBox(b, tdx, tdy)
 			b.moved[0], b.moved[1] = b.moved[0]+tdx, b.moved[1]+tdy
 		}
@@ -674,95 +679,6 @@ func relativeOffset(st *css.Style, cbW, cbH float64) [2]float64 {
 	return [2]float64{dx, dy}
 }
 
-// evalTransformTranslate evaluates CSS transform translate/translateX/translateY/
-// translate3d functions (respecting preceding scale factors, e.g.
-// "scale(.75) translateY(-39px)").
-func evalTransformTranslate(raw string, font, boxW, boxH float64) (dx, dy float64) {
-	sx, sy := 1.0, 1.0
-	s := strings.TrimSpace(raw)
-	for len(s) > 0 {
-		open := strings.IndexByte(s, '(')
-		if open < 0 {
-			break
-		}
-		close := strings.IndexByte(s[open+1:], ')')
-		if close < 0 {
-			break
-		}
-		fn := strings.ToLower(strings.TrimSpace(s[:open]))
-		argStr := strings.TrimSpace(s[open+1 : open+1+close])
-		s = strings.TrimSpace(s[open+1+close+1:])
-		args := strings.Split(argStr, ",")
-		parseArgLen := func(rawArg string, ref float64) (float64, bool) {
-			a := strings.TrimSpace(rawArg)
-			if a == "" {
-				return 0, false
-			}
-			if strings.HasSuffix(a, "%") {
-				if v, err := strconv.ParseFloat(strings.TrimSuffix(a, "%"), 64); err == nil {
-					return ref * v / 100.0, true
-				}
-				return 0, false
-			}
-			if l, ok := css.ParseLength(a); ok {
-				return css.Resolve(l, font, ref)
-			}
-			return 0, false
-		}
-		switch fn {
-		case "scale":
-			if len(args) >= 1 {
-				if v, err := strconv.ParseFloat(strings.TrimSpace(args[0]), 64); err == nil {
-					sx *= v
-					if len(args) >= 2 {
-						if vy, err := strconv.ParseFloat(strings.TrimSpace(args[1]), 64); err == nil {
-							sy *= vy
-						}
-					} else {
-						sy *= v
-					}
-				}
-			}
-		case "scalex":
-			if len(args) >= 1 {
-				if v, err := strconv.ParseFloat(strings.TrimSpace(args[0]), 64); err == nil {
-					sx *= v
-				}
-			}
-		case "scaley":
-			if len(args) >= 1 {
-				if v, err := strconv.ParseFloat(strings.TrimSpace(args[0]), 64); err == nil {
-					sy *= v
-				}
-			}
-		case "translatex":
-			if len(args) >= 1 {
-				if v, ok := parseArgLen(args[0], boxW); ok {
-					dx += sx * v
-				}
-			}
-		case "translatey":
-			if len(args) >= 1 {
-				if v, ok := parseArgLen(args[0], boxH); ok {
-					dy += sy * v
-				}
-			}
-		case "translate", "translate3d":
-			if len(args) >= 1 {
-				if v, ok := parseArgLen(args[0], boxW); ok {
-					dx += sx * v
-				}
-			}
-			if len(args) >= 2 {
-				if v, ok := parseArgLen(args[1], boxH); ok {
-					dy += sy * v
-				}
-			}
-		}
-	}
-	return dx, dy
-}
-
 func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool) float64 {
 	inType := strings.ToLower(strings.TrimSpace(n.Get("type")))
 	if n == e.focused {
@@ -773,7 +689,7 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		return ownH
 	}
 	strutH, strutA, _ := e.strut(st)
-	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+	face := e.styleFace(st)
 	val := n.Get("value")
 	isPlaceholder := false
 	display := val
@@ -1063,6 +979,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	if st.Display == "none" {
 		return 0
 	}
+	st = e.sized(n, st, cbW, math.Inf(1))
 	pad := resolveSides(st.Padding, st.FontSize, cbW)
 	bw := st.BorderWidth
 	chrome := pad[1] + pad[3] + bw[1] + bw[3]
@@ -1099,7 +1016,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		if t.collapse {
 			chrome = t.border[1] + t.border[3]
 		}
-		if w := st.Width; w.Unit != css.UnitAuto && w.Unit != css.UnitPercent {
+		if w := st.Width; w.Unit != css.UnitAuto && !w.OfRoom() {
 			if v, ok := css.Resolve(w, st.FontSize, cbW); ok {
 				if st.BoxSizing != "border-box" {
 					v += chrome
@@ -1110,7 +1027,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		return max(clamp(t.most+chrome), t.least+chrome)
 	}
 	// Per CSS Sizing L3, percentage widths behave as auto during intrinsic sizing.
-	if st.Width.Unit != css.UnitAuto && st.Width.Unit != css.UnitPercent {
+	if st.Width.Unit != css.UnitAuto && !st.Width.OfRoom() {
 		if w, ok := css.Resolve(st.Width, st.FontSize, cbW); ok {
 			if st.BoxSizing != "border-box" {
 				w += chrome
@@ -1135,8 +1052,8 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 				iw = iw * mh / ih
 			}
 		}
-		if n.Tag == "svg" && !hs && n.Get("width") == "" && n.Get("height") == "" && cbW > 0 && iw > cbW {
-			iw = cbW
+		if !hs && e.fluid(n, st) {
+			iw = 0
 		}
 		return clamp(iw + chrome)
 	}
@@ -1544,6 +1461,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				cx += gap
 			}
 		}
+		maxH = max(maxH, alignBaselines(boxes, st))
 		usedW := cx - contentX
 		extraW := contentW - usedW
 		if extraW > 0 && len(boxes) > 0 {
@@ -2017,7 +1935,7 @@ func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 		}
 		return 0, 0, 0
 	}
-	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+	face := e.styleFace(st)
 	explicitLH := false
 	switch st.LineHeight.Unit {
 	case css.UnitPx:
@@ -2092,7 +2010,11 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		return
 	}
 	if n.Tag == "br" {
-		*out = append(*out, atom{kind: atomBreak, st: st})
+		a := atom{kind: atomBreak, st: st, node: n}
+		if !forMeasure {
+			a.upright = e.standing(n)
+		}
+		*out = append(*out, a)
 		return
 	}
 	if n.Tag == "wbr" {
@@ -2118,9 +2040,10 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		}
 		img := e.replaced[n]
 		w, h := replacedSize(n, img, 0, 0, false, false)
+		fluid := e.fluid(n, st)
 		// While the room is being worked out, there is nothing to take a part of.
 		given := func(l css.Length) bool {
-			return l.Unit != css.UnitAuto && !(forMeasure && l.Unit == css.UnitPercent)
+			return l.Unit != css.UnitAuto && !(forMeasure && l.OfRoom())
 		}
 		if given(st.Width) || st.Height.Unit != css.UnitAuto {
 			var sw, sh float64
@@ -2135,13 +2058,15 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 					sh, hs = v, true
 				}
 			}
+			fluid = fluid && !ws && !hs
 			w, h = replacedSize(n, img, sw, sh, ws, hs)
 		}
-		if n.Tag == "svg" && st.Width.Unit == css.UnitAuto && st.Height.Unit == css.UnitAuto && n.Get("width") == "" && n.Get("height") == "" && cbW > 0 && w > cbW {
-			if w > 0 {
-				h = h * cbW / w
-			}
-			w = cbW
+		if fluid && forMeasure {
+			w = 0
+		} else if fluid {
+			m := resolveSides(st.Margin, st.FontSize, cbW)
+			room := max(0, cbW-m[1]-m[3])
+			w, h = room, h*room/w
 		}
 		if given(st.MaxWidth) {
 			if mw, ok := css.Resolve(st.MaxWidth, st.FontSize, cbW); ok && mw > 0 && w > mw {
@@ -2201,7 +2126,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		if w == 0 {
 			return
 		}
-		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+		face := e.styleFace(st)
 		a := atom{kind: atomGap, st: st, face: face, advance: w, node: n}
 		if !forMeasure && !e.quirks {
 			a.upright = e.standing(n)

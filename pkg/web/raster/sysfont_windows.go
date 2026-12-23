@@ -1,93 +1,67 @@
-//go:build windows
-
 package skia
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
-
-	"golang.org/x/image/font/opentype"
 )
 
+const windowsMetrics = true
+
+// The fonts of Windows, and what Chrome takes for the names that aren't fonts.
 func init() {
-	// Load native Windows 11 TrueType system fonts when present (100% pure Go, CGO_ENABLED=0).
-	// Falls back transparently to embedded Go fonts if any system path is unavailable.
-	loadBuiltins()
-	winDir := os.Getenv("WINDIR")
-	if winDir == "" {
-		winDir = `C:\Windows`
-	}
-	fontsDir := filepath.Join(winDir, "Fonts")
-	loadFile := func(fam, name string, weight int, italic bool) {
-		b, err := os.ReadFile(filepath.Join(fontsDir, name))
-		if err != nil {
-			return
-		}
-		f, err := opentype.Parse(b)
-		if err != nil {
-			return
-		}
-		builtin[fam] = append(builtin[fam], &fontFile{f: f, weight: weight, italic: italic})
-	}
-	at := func(name string) string { return filepath.Join(fontsDir, name) }
+	dir := filepath.Join(cmp.Or(os.Getenv("WINDIR"), `C:\Windows`), "Fonts") + `\`
 	addFallbacks(
-		[2]string{at("seguisym.ttf"), ""},
-		[2]string{at("YuGothR.ttc"), at("YuGothB.ttc")},
-		[2]string{at("msgothic.ttc"), ""},
-		[2]string{at("msyh.ttc"), at("msyhbd.ttc")},
-		[2]string{at("malgun.ttf"), at("malgunbd.ttf")},
+		[2]string{dir + "seguisym.ttf", ""},
+		[2]string{dir + "YuGothR.ttc", dir + "YuGothB.ttc"},
+		[2]string{dir + "msgothic.ttc", ""},
+		[2]string{dir + "msyh.ttc", dir + "msyhbd.ttc"},
+		[2]string{dir + "malgun.ttf", dir + "malgunbd.ttf"},
 	)
-	// Sans-serif (Segoe UI — Windows 11 native system font with broad Latin/Cyrillic/Greek/Arabic coverage)
-	loadFile("sys-sans", "segoeui.ttf", 400, false)
-	loadFile("sys-sans", "segoeuib.ttf", 700, false)
-	loadFile("sys-sans", "segoeuii.ttf", 400, true)
-	loadFile("sys-sans", "segoeuiz.ttf", 700, true)
-	if len(builtin["sys-sans"]) > 0 {
-		for _, k := range []string{"sans-serif", "system-ui", "ui-sans-serif", "-apple-system", "blinkmacsystemfont", "segoe ui"} {
-			genericFamilies[k] = "sys-sans"
+	for name, files := range map[string][]string{
+		"arial":                  {"arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"},
+		"arial black":            {"ariblk.ttf"},
+		"bahnschrift":            {"bahnschrift.ttf"},
+		"calibri":                {"calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"},
+		"cambria":                {"cambria.ttc", "cambriab.ttf", "cambriai.ttf", "cambriaz.ttf"},
+		"candara":                {"candara.ttf", "candarab.ttf", "candarai.ttf", "candaraz.ttf"},
+		"century gothic":         {"gothic.ttf", "gothicb.ttf", "gothici.ttf", "gothicbi.ttf"},
+		"comic sans ms":          {"comic.ttf", "comicbd.ttf", "comici.ttf", "comicz.ttf"},
+		"consolas":               {"consola.ttf", "consolab.ttf", "consolai.ttf", "consolaz.ttf"},
+		"constantia":             {"constan.ttf", "constanb.ttf", "constani.ttf", "constanz.ttf"},
+		"corbel":                 {"corbel.ttf", "corbelb.ttf", "corbeli.ttf", "corbelz.ttf"},
+		"courier new":            {"cour.ttf", "courbd.ttf", "couri.ttf", "courbi.ttf"},
+		"franklin gothic medium": {"framd.ttf", "", "framdit.ttf"},
+		"garamond":               {"gara.ttf", "garabd.ttf", "garait.ttf"},
+		"georgia":                {"georgia.ttf", "georgiab.ttf", "georgiai.ttf", "georgiaz.ttf"},
+		"impact":                 {"impact.ttf"},
+		"lucida console":         {"lucon.ttf"},
+		"lucida sans unicode":    {"l_10646.ttf"},
+		"palatino linotype":      {"pala.ttf", "palab.ttf", "palai.ttf", "palabi.ttf"},
+		"segoe ui":               {"segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf"},
+		"segoe ui symbol":        {"seguisym.ttf"},
+		"sylfaen":                {"sylfaen.ttf"},
+		"tahoma":                 {"tahoma.ttf", "tahomabd.ttf"},
+		"times new roman":        {"times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf"},
+		"trebuchet ms":           {"trebuc.ttf", "trebucbd.ttf", "trebucit.ttf", "trebucbi.ttf"},
+		"verdana":                {"verdana.ttf", "verdanab.ttf", "verdanai.ttf", "verdanaz.ttf"},
+	} {
+		families[name] = installed(dir, files...)
+	}
+	more := func(name string, weight int, files ...string) {
+		for i, f := range files {
+			families[name].fonts = append(families[name].fonts, &fontFile{weight: weight, italic: i == 1, path: dir + f})
 		}
 	}
-	// Arial (standard Windows web sans-serif)
-	loadFile("sys-arial", "arial.ttf", 400, false)
-	loadFile("sys-arial", "arialbd.ttf", 700, false)
-	loadFile("sys-arial", "ariali.ttf", 400, true)
-	loadFile("sys-arial", "arialbi.ttf", 700, true)
-	if len(builtin["sys-arial"]) > 0 {
-		for _, k := range []string{"arial", "helvetica", "helvetica neue"} {
-			genericFamilies[k] = "sys-arial"
-		}
-	} else if len(builtin["sys-sans"]) > 0 {
-		genericFamilies["arial"] = "sys-sans"
-		genericFamilies["helvetica"] = "sys-sans"
-	}
-	// Verdana (used by Hacker News and classic web layouts)
-	loadFile("sys-verdana", "verdana.ttf", 400, false)
-	loadFile("sys-verdana", "verdanab.ttf", 700, false)
-	loadFile("sys-verdana", "verdanai.ttf", 400, true)
-	loadFile("sys-verdana", "verdanaz.ttf", 700, true)
-	if len(builtin["sys-verdana"]) > 0 {
-		for _, k := range []string{"verdana", "geneva"} {
-			genericFamilies[k] = "sys-verdana"
-		}
-	}
-	// Serif (Georgia)
-	loadFile("sys-serif", "georgia.ttf", 400, false)
-	loadFile("sys-serif", "georgiab.ttf", 700, false)
-	loadFile("sys-serif", "georgiai.ttf", 400, true)
-	loadFile("sys-serif", "georgiaz.ttf", 700, true)
-	if len(builtin["sys-serif"]) > 0 {
-		for _, k := range []string{"serif", "ui-serif", "georgia", "times", "times new roman"} {
-			genericFamilies[k] = "sys-serif"
-		}
-	}
-	// Monospace (Consolas)
-	loadFile("sys-mono", "consola.ttf", 400, false)
-	loadFile("sys-mono", "consolab.ttf", 700, false)
-	loadFile("sys-mono", "consolai.ttf", 400, true)
-	loadFile("sys-mono", "consolaz.ttf", 700, true)
-	if len(builtin["sys-mono"]) > 0 {
-		for _, k := range []string{"monospace", "ui-monospace", "consolas", "courier", "courier new", "menlo", "monaco"} {
-			genericFamilies[k] = "sys-mono"
-		}
+	more("arial", 900, "ariblk.ttf")
+	more("calibri", 300, "calibril.ttf", "calibrili.ttf")
+	more("segoe ui", 300, "segoeuil.ttf", "seguili.ttf")
+	more("segoe ui", 350, "segoeuisl.ttf", "seguisli.ttf")
+	more("segoe ui", 600, "seguisb.ttf", "seguisbi.ttf")
+	more("segoe ui", 900, "seguibl.ttf", "seguibli.ttf")
+	genericFamilies = map[string]string{
+		"serif": "times new roman", "sans-serif": "arial", "monospace": "consolas", "system-ui": "segoe ui",
+		"cursive": "comic sans ms", "fantasy": "impact", "math": "cambria",
+		"helvetica": "arial", "times": "times new roman", "courier": "courier new",
 	}
 }

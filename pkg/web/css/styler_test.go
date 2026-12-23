@@ -16,7 +16,19 @@ func randomSelector(r *rand.Rand) string {
 		if r.IntN(2) == 0 || s == "" {
 			s += fmt.Sprintf(".c%d", r.IntN(6))
 		}
-		switch r.IntN(28) {
+		switch r.IntN(34) {
+		case 28:
+			s += ":hover"
+		case 29:
+			s += ":not(:hover)"
+		case 30:
+			s += fmt.Sprintf(":is(.c%d:hover, .c%d:focus):first-child", r.IntN(6), r.IntN(6))
+		case 31:
+			s += ":has(:focus)"
+		case 32:
+			s += ":not(.c2 :hover)"
+		case 33:
+			s += ":focus-within:not(:empty)"
 		case 16:
 			s += fmt.Sprintf(":not(.c%d + .c%d)", r.IntN(6), r.IntN(6))
 		case 0:
@@ -130,6 +142,8 @@ func elements(root *dom.Node) (els, texts []*dom.Node) {
 	return els, texts
 }
 
+func first(els, _ []*dom.Node) []*dom.Node { return els }
+
 // flat is a style without the way its custom properties are layered.
 func flat(st *Style) Style {
 	c := *st
@@ -173,7 +187,7 @@ func TestStylerMatchesFullRestyle(t *testing.T) {
 			for range 1 + r.IntN(3) {
 				els, texts := elements(body)
 				pick := els[r.IntN(len(els))]
-				op := r.IntN(8)
+				op := r.IntN(10)
 				log = append(log, fmt.Sprint(op))
 				switch op {
 				case 0, 1, 2:
@@ -199,15 +213,21 @@ func TestStylerMatchesFullRestyle(t *testing.T) {
 					if len(texts) > 0 {
 						texts[r.IntN(len(texts))].Text = []string{"", "x"}[r.IntN(2)]
 					}
+				case 8, 9:
+					pick.State ^= []dom.State{dom.Hover, dom.Focus, dom.FocusWithin}[r.IntN(3)]
+					pick.MarkStyle(dom.StyleAttr)
 				case 7:
 					doc.First("html").SetAttr("class", []string{"big", ""}[r.IntN(2)])
 				}
 			}
 			s.Update(doc)
 			clone := doc.Clone(true)
+			exp, _ := elements(clone)
+			for i, n := range first(elements(doc)) {
+				exp[i].State = n.State
+			}
 			want := NewRuleSet(rules).Apply(clone)
 			got, _ := elements(doc)
-			exp, _ := elements(clone)
 			if len(s.Styles) != len(got) {
 				t.Fatalf("seed %d step %d: %d styles for %d elements", seed, step, len(s.Styles), len(got))
 			}

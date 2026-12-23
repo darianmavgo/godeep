@@ -754,6 +754,15 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		if child == nil {
 			continue
 		}
+		if l := p.st.Height; p.node.Type == dom.TypeElement && !child.Anon && (l.Unit == css.UnitPercent || l.OfRoom()) {
+			if area := spanOf(rowY, rowH, p.rowStart, p.rowSpan); area != knownAt(p) {
+				room := spanOf(colX, colW, p.colStart, p.colSpan)
+				if again := e.layoutGridItem(b, p, st, colX[p.colStart], contentY, room, area); again != nil {
+					child, p.box = again, again
+					heights[i].max = again.Margin[0] + again.H + again.Margin[2]
+				}
+			}
+		}
 		dy := rowY[p.rowStart] - contentY
 		free := spanOf(rowY, rowH, p.rowStart, p.rowSpan) - heights[i].max
 		how := p.st.AlignSelf
@@ -771,7 +780,7 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			dy += free / 2
 		case how == "flex-end":
 			dy += free
-		case free > 0 && how != "flex-start" && !child.Anon:
+		case free > 0 && how != "flex-start" && how != "baseline" && !child.Anon:
 			e.stretchItem(child, free)
 		}
 		if dy != 0 {

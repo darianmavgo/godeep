@@ -6,64 +6,9 @@ import (
 	"sync"
 
 	"golang.org/x/image/font"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/gofont/gobolditalic"
-	"golang.org/x/image/font/gofont/goitalic"
-	"golang.org/x/image/font/gofont/gomono"
-	"golang.org/x/image/font/gofont/gomonobold"
-	"golang.org/x/image/font/gofont/gomonobolditalic"
-	"golang.org/x/image/font/gofont/gomonoitalic"
-	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 )
-
-// Faces are the Go fonts GoFar's engine/fonts.go registers (goregular and
-// the bold, italic, and mono companions), opened with the same
-// opentype.FaceOptions: Size is the CSS pixel size, DPI is 72, hinting is
-// off. Generic families map the way GoFar maps them.
-
-type fontFile struct {
-	f      *opentype.Font
-	weight int
-	italic bool
-}
-
-var (
-	builtinOnce sync.Once
-	builtin     map[string][]*fontFile
-)
-
-func loadBuiltins() {
-	builtinOnce.Do(func() {
-		builtin = map[string][]*fontFile{}
-		add := func(fam string, ttf []byte, w int, it bool) {
-			f, err := opentype.Parse(ttf)
-			if err != nil {
-				return
-			}
-			builtin[fam] = append(builtin[fam], &fontFile{f, w, it})
-		}
-		add("go", goregular.TTF, 400, false)
-		add("go", gobold.TTF, 700, false)
-		add("go", goitalic.TTF, 400, true)
-		add("go", gobolditalic.TTF, 700, true)
-		add("go mono", gomono.TTF, 400, false)
-		add("go mono", gomonobold.TTF, 700, false)
-		add("go mono", gomonoitalic.TTF, 400, true)
-		add("go mono", gomonobolditalic.TTF, 700, true)
-	})
-}
-
-// genericFamilies matches GoFar's engine/fonts.go map.
-var genericFamilies = map[string]string{
-	"serif": "go", "sans-serif": "go", "monospace": "go mono", "cursive": "go", "fantasy": "go",
-	"system-ui": "go", "ui-serif": "go", "ui-sans-serif": "go", "ui-monospace": "go mono",
-	"-apple-system": "go", "blinkmacsystemfont": "go",
-	"courier": "go mono", "courier new": "go mono", "menlo": "go mono", "monaco": "go mono", "consolas": "go mono",
-	"helvetica": "go", "arial": "go", "times": "go", "times new roman": "go", "verdana": "go", "georgia": "go",
-	"go": "go", "go mono": "go mono",
-}
 
 // Face is a font at one size. Metrics are in CSS pixels, rounded the way
 // GoFar rounds ascent and descent.
@@ -111,7 +56,7 @@ func (f *Face) Scaled(s float64) *Face {
 	if f == nil || s == 1 || f.fonts == nil {
 		return f
 	}
-	return f.fonts.face(f.key.family, f.Size*s, f.key.weight, f.key.italic)
+	return f.fonts.face(f.key.family, f.Size*s, f.key.weight, f.key.italic).Spaced(float64(f.key.gap) / 64 * s)
 }
 
 // Fonts caches faces for a document.
@@ -133,11 +78,24 @@ type fontKey struct {
 	size   float64
 	weight int
 	italic bool
+	gap    fixed.Int26_6 // what letter-spacing adds after each character
+}
+
+// Spaced is the same font with px more after each character.
+func (f *Face) Spaced(px float64) *Face {
+	gap := fixed.Int26_6(math.Round(px * 64))
+	if f == nil || gap == f.key.gap || f.fonts == nil {
+		return f
+	}
+	key := f.key
+	key.gap = gap
+	f.fonts.mu.Lock()
+	defer f.fonts.mu.Unlock()
+	return f.fonts.faceLocked(key)
 }
 
 // NewFonts returns an empty face cache.
 func NewFonts() *Fonts {
-	loadBuiltins()
 	return &Fonts{cache: map[fontKey]*Face{}}
 }
 
@@ -157,29 +115,10 @@ func (fs *Fonts) Face(family string, sizePx float64, weight int, italic bool) *F
 	return fs.face(fam, sizePx, weight, italic)
 }
 
-func resolveFontFamily(list string) string {
-	for _, part := range strings.Split(list, ",") {
-		name := strings.ToLower(strings.Trim(strings.TrimSpace(part), `"' `))
-		if name == "" {
-			continue
-		}
-		if fam := genericFamilies[name]; fam != "" {
-			return fam
-		}
-		if len(builtin[name]) > 0 {
-			return name
-		}
-	}
-	if fam := genericFamilies["sans-serif"]; fam != "" {
-		return fam
-	}
-	return "go"
-}
-
 func (fs *Fonts) face(fam string, sizePx float64, weight int, italic bool) *Face {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
-	return fs.faceLocked(fontKey{fam, sizePx, weight, italic})
+	return fs.faceLocked(fontKey{family: fam, size: sizePx, weight: weight, italic: italic})
 }
 
 func (fs *Fonts) faceLocked(key fontKey) *Face {
@@ -195,28 +134,28 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 				f.hasASCII = false // measuring it says that it's wanted
 				break
 			}
-			f.asciiAdv[r] = g.adv
+			f.asciiAdv[r] = g.adv + key.gap
 		}
 		fs.cache[key] = f
 		return f
 	}
 	fam, sizePx, weight, italic := key.family, key.size, key.weight, key.italic
-	ff := pickVariant(builtin[fam], weight, italic)
-	if ff == nil {
-		ff = pickVariant(builtin["go"], weight, italic)
+	ff := pickVariant(variants(fam), weight, italic)
+	if ff == nil || ff.open() == nil {
+		ff = pickVariant(variants("go"), weight, italic)
 	}
-	xf, err := opentype.NewFace(ff.f, &opentype.FaceOptions{
+	xf, err := opentype.NewFace(ff.open(), &opentype.FaceOptions{
 		Size:    sizePx,
 		DPI:     72,
 		Hinting: font.HintingNone,
 	})
 	if err != nil {
-		ff = builtin["go"][0]
-		xf, _ = opentype.NewFace(builtin["go"][0].f, &opentype.FaceOptions{Size: sizePx, DPI: 72, Hinting: font.HintingNone})
+		ff = variants("go")[0]
+		xf, _ = opentype.NewFace(ff.open(), &opentype.FaceOptions{Size: sizePx, DPI: 72, Hinting: font.HintingNone})
 	}
 	m := xf.Metrics()
 	f := &Face{
-		Face:     &fallbackFace{Face: xf, own: ff.f, size: sizePx, bold: weight >= 600},
+		Face:     &fallbackFace{Face: xf, own: ff.open(), size: sizePx, bold: weight >= 600},
 		Size:     sizePx,
 		Ascent:   math.Round(float64(m.Ascent) / 64),
 		Descent:  math.Round(float64(m.Descent) / 64),
@@ -226,12 +165,15 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 	}
 	for r := rune(0); r < 128; r++ {
 		if a, ok := xf.GlyphAdvance(r); ok {
-			f.asciiAdv[r] = a
+			f.asciiAdv[r] = a + key.gap
 		}
 	}
 	gap := math.Round(float64(m.Height)/64 - float64(m.Ascent+m.Descent)/64)
 	if gap > 0 {
 		f.LineGap = gap
+	}
+	if l := ff.lines; l != nil {
+		f.Ascent, f.Descent, f.LineGap = math.Round(l.ascent*sizePx), math.Round(l.descent*sizePx), math.Round(l.gap*sizePx)
 	}
 	fs.cache[key] = f
 	return f
@@ -277,7 +219,7 @@ func (f *Face) Measure(s string) float64 {
 			continue
 		}
 		a, _ := f.Face.GlyphAdvance(r) // the box of a character the font lacks has a width too
-		adv += a
+		adv += a + f.key.gap
 	}
 	return float64(adv) / 64
 }

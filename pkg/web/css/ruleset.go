@@ -228,6 +228,11 @@ type features struct {
 	has        []hasCompound
 	hasSibling bool // some :has() looks at following siblings
 	siblings   bool // some selector uses + or ~
+	// state are compounds with :hover and the like, without what else about
+	// them can change unseen.
+	state     map[string][]stateCompound // by their id, class or tag
+	stateUsed dom.State
+	count     uint64
 	// opaque: a selector nests such conditions where they can't be traced, so
 	// every change restyles the document.
 	opaque bool
@@ -244,6 +249,13 @@ const (
 type hasCompound struct {
 	full, stripped Compound
 	below          bool
+}
+
+type stateCompound struct {
+	c    Compound
+	bits dom.State
+	u    featUse
+	hash uint64
 }
 
 // compoundSet finds the compounds that match an element.
@@ -404,6 +416,9 @@ func (f *features) compound(c *Compound, u featUse, level int) {
 			f.selector(&p.Args[j], u, l)
 		}
 	}
+	if level != inArgument {
+		f.stateful(*c, u)
+	}
 	switch level {
 	case inArgument:
 		return // the compound holding the argument covers it
@@ -446,6 +461,7 @@ func (f *features) compound(c *Compound, u featUse, level int) {
 // hasArg notes the names in a compound inside :has(): a change to one makes
 // the element count as changed, and :has() is then tried again above it.
 func (f *features) hasArg(c *Compound) {
+	f.stateful(*c, useSelf)
 	if anyPseudo(*c, isHas) {
 		f.opaque = true
 	}
@@ -496,6 +512,53 @@ func isMoving(p *Pseudo) bool {
 	}
 	return false
 }
+func isState(p *Pseudo) bool { return stateOf[p.Name] != 0 }
+
+// stateful notes c if it asks about a state.
+func (f *features) stateful(c Compound, u featUse) {
+	var bits dom.State
+	anyPseudo(c, func(p *Pseudo) bool {
+		bits |= stateOf[p.Name]
+		return false
+	})
+	if bits == 0 {
+		return
+	}
+	f.stateUsed |= bits
+	c = strip(c, func(p *Pseudo) bool { return isState(p) || isMoving(p) || isEmpty(p) || isHas(p) })
+	key := ""
+	switch {
+	case c.ID != "":
+		key = "#" + c.ID
+	case len(c.Classes) > 0:
+		key = "." + c.Classes[0]
+	case c.Tag != "" && c.Tag != "*":
+		key = c.Tag
+	}
+	if f.state == nil {
+		f.state = map[string][]stateCompound{}
+	}
+	f.count++
+	f.state[key] = append(f.state[key], stateCompound{c, bits, u, f.count * 0x9E3779B97F4A7C15})
+}
+
+// eachState calls fn for the compounds that a change of n's state is about.
+func (f *features) eachState(n *dom.Node, fn func(*stateCompound)) {
+	try := func(list []stateCompound) {
+		for i := range list {
+			if sc := &list[i]; sc.bits&n.State != 0 && matchCompound(&sc.c, n, nil) {
+				fn(sc)
+			}
+		}
+	}
+	try(f.state[""])
+	try(f.state[n.Tag])
+	if id := n.Get("id"); id != "" {
+		try(f.state["#"+id])
+	}
+	eachClass(n.Get("class"), func(c string) { try(f.state["."+c]) })
+}
+
 func isEmpty(p *Pseudo) bool { return p.Name == "empty" }
 func isHas(p *Pseudo) bool   { return p.Name == "has" }
 

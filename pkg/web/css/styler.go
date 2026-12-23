@@ -2,6 +2,7 @@ package css
 
 import (
 	"hash/maphash"
+	"slices"
 	"strings"
 	"sync"
 
@@ -32,9 +33,10 @@ type Styler struct {
 	remCache map[*declParsed]*remDecl
 	shared   map[shareKey]*Style // styles by the rules that made them
 
-	filter ancestorFilter
-	hits   []*crule
-	rules  []*Rule
+	filter   ancestorFilter
+	inShadow dom.State // that rules in shadow trees ask for
+	hits     []*crule
+	rules    []*Rule
 
 	gen     uint32
 	mutated []*dom.Node // changed since the last Update, for :has()
@@ -361,8 +363,14 @@ func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
 			}
 		}
 	}
+	if n.State&f.stateUsed != 0 {
+		f.eachState(n, func(sc *stateCompound) { put(sc.u, sc.hash*uint64(sc.bits&n.State)) })
+	}
 	return self, below, next
 }
+
+// Uses reports whether some rule asks for one of these states.
+func (s *Styler) Uses(st dom.State) bool { return s.rs.feat.stateUsed&st != 0 || s.inShadow&st != 0 }
 
 func isEmptyElement(n *dom.Node) bool { return matchPseudo(&Pseudo{Name: "empty"}, n, nil) }
 
@@ -461,6 +469,7 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) {
 		}
 		rec.shadow, rec.shadowCSS = NewStyler(rs), css
 		rec.shadow.Shadow = s.Shadow
+		s.inShadow |= rs.feat.stateUsed
 		rec.shadow.rootFont = s.rootFont
 		rec.shadow.remCache = map[*declParsed]*remDecl{}
 	}
@@ -496,7 +505,7 @@ func (a *Style) bakedEqual(b *Style) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Color == b.Color && a.SVG.equal(b.SVG) && a.BackgroundImage == b.BackgroundImage && a.MaskImage == b.MaskImage &&
+	return a.Color == b.Color && slices.Equal(a.TextShadows, b.TextShadows) && a.SVG.equal(b.SVG) && a.BackgroundImage == b.BackgroundImage && a.MaskImage == b.MaskImage &&
 		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After) && a.Placeholder.bakedEqual(b.Placeholder)
 }
 
@@ -506,7 +515,7 @@ func (a *Style) inheritEqual(b *Style) bool {
 		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.TextTransform == b.TextTransform && slices.Equal(a.TextShadows, b.TextShadows) &&
 		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents &&
 		a.Vars.equal(b.Vars)
 }
@@ -605,6 +614,13 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			x *= 0x9e3779b97f4a7c15
 			x ^= x >> 29
 			h += x * 0xbf58476d1ce4e5b9
+		}
+		if n.Tag == "svg" {
+			for _, a := range [2]string{"width", "height"} {
+				if v := n.Get(a); strings.HasSuffix(v, "%") {
+					h = (h ^ maphash.String(nameSeed, v)) * 0x100000001b3
+				}
+			}
 		}
 		if svgElement(n) {
 			for i, a := range svgAttrs {

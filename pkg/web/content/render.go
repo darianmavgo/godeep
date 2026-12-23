@@ -140,79 +140,81 @@ type Page struct {
 	URLDirty          bool
 	DevToolsRev       uint64
 
-	devtoolsMu          sync.Mutex
-	fetchMu             sync.Mutex
-	fetchCancels        map[int]context.CancelFunc
-	wsMu                sync.Mutex
-	wsConns             map[int]*ws.Conn
-	swMu                sync.Mutex
-	nextSWID            int
-	sws                 map[int]*serviceWorker
-	popupsMu            sync.Mutex
-	nextPopupID         int
-	popups              map[int]*PopupHandle
-	rtc                 *webrtc.Manager
-	sound               SoundFunc
-	videoDecoder        VideoDecoderFunc
-	mediaEls            *mediaHost
-	webFonts            []webFontSrc // the @font-face rules, by their number in fonts
-	fontMu              sync.Mutex
-	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
-	onUpdate            func()   // Options.OnUpdate
-	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
-	media               MediaProvider
-	nextConsoleID       int
-	nextNetworkID       int
-	fonts               *skia.Fonts
-	urlImages           map[string]image.Image
-	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
-	attemptedImages     map[string]bool        // image refs already fetched/attempted on this Page
-	sheets              sheets
-	fetcher             *fetch.Fetcher
-	store               *settings.Store
-	origin              string
-	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
-	ctx                 context.Context
-	cookies             map[string]string
-	localStorage        map[string]string
-	sessionStorage      map[string]map[string]string
-	broadcast           *BroadcastBus
-	onWindowOpen        func(url, target, features string) *PopupHandle
-	openerPostMessage   func(dataJSON, targetOrigin string)
-	onWindowClose       func()
-	stylesDirty         bool
-	styler              *css.Styler
-	svgsDirty           bool // syncInlineSVGs has work before the next layout
-	boxes               *layout.Index
-	boxesOf             *layout.Box
-	imageSlots          chan struct{} // bounds the downloads loadScriptImage starts
-	tickScrollY         float64
-	menu                *openMenu // the drop-down that is open
-	typed               typeahead
-	boxDirty            bool
-	frameDirty          bool
-	svgCache            map[*dom.Node]svgState
-	lastBox             *layout.Box
-	lastWidth           float64
-	lastFocused         *dom.Node
-	viewportW           float64
-	viewportH           float64
-	scrollX             float64
-	scrollY             float64
-	skipExternalScripts bool
-	wallClock           bool
-	darkMode            bool
-	darkModeSet         bool
-	esmLoaded           map[string]bool
-	esmImporter         map[string]string
-	esmPrefetch         map[string]*scriptFetch // by URL
-	importMap           map[string]string
-	parentPostMessage   func(dataJSON, targetOrigin string)
-	iframeDepth         int
-	spawn               spawnFunc
-	async               *asyncImages
-	scriptPrefetch      map[*dom.Node]*scriptFetch // during runDocumentScripts
-	pointer             pointerState               // native mouse position and hover target
+	devtoolsMu                            sync.Mutex
+	fetchMu                               sync.Mutex
+	fetchCancels                          map[int]context.CancelFunc
+	wsMu                                  sync.Mutex
+	wsConns                               map[int]*ws.Conn
+	swMu                                  sync.Mutex
+	nextSWID                              int
+	sws                                   map[int]*serviceWorker
+	popupsMu                              sync.Mutex
+	nextPopupID                           int
+	popups                                map[int]*PopupHandle
+	rtc                                   *webrtc.Manager
+	sound                                 SoundFunc
+	videoDecoder                          VideoDecoderFunc
+	mediaEls                              *mediaHost
+	webFonts                              []webFontSrc // the @font-face rules, by their number in fonts
+	fontMu                                sync.Mutex
+	fontsIn                               []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
+	onUpdate                              func()   // Options.OnUpdate
+	bindWebRTC                            func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	media                                 MediaProvider
+	nextConsoleID                         int
+	nextNetworkID                         int
+	fonts                                 *skia.Fonts
+	urlImages                             map[string]image.Image
+	cssReferrers                          map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
+	attemptedImages                       map[string]bool        // image refs already fetched/attempted on this Page
+	sheets                                sheets
+	fetcher                               *fetch.Fetcher
+	store                                 *settings.Store
+	origin                                string
+	respRefPolicy                         string // from the document response; <meta name=referrer> overrides it
+	ctx                                   context.Context
+	cookies                               map[string]string
+	localStorage                          map[string]string
+	sessionStorage                        map[string]map[string]string
+	broadcast                             *BroadcastBus
+	onWindowOpen                          func(url, target, features string) *PopupHandle
+	openerPostMessage                     func(dataJSON, targetOrigin string)
+	onWindowClose                         func()
+	stylesDirty                           bool
+	styler                                *css.Styler
+	svgsDirty                             bool // syncInlineSVGs has work before the next layout
+	boxes                                 *layout.Index
+	boxesOf                               *layout.Box
+	imageSlots                            chan struct{} // bounds the downloads loadScriptImage starts
+	tickScrollY                           float64
+	menu                                  *openMenu // the drop-down that is open
+	typed                                 typeahead
+	boxDirty                              bool
+	frameDirty                            bool
+	svgCache                              map[*dom.Node]svgState
+	lastBox                               *layout.Box
+	lastWidth                             float64
+	lastFocused                           *dom.Node
+	viewportW                             float64
+	viewportH                             float64
+	scrollX                               float64
+	scrollY                               float64
+	skipExternalScripts                   bool
+	wallClock                             bool
+	darkMode                              bool
+	darkModeSet                           bool
+	esmLoaded                             map[string]bool
+	esmImporter                           map[string]string
+	esmPrefetch                           map[string]*scriptFetch // by URL
+	importMap                             map[string]string
+	parentPostMessage                     func(dataJSON, targetOrigin string)
+	iframeDepth                           int
+	spawn                                 spawnFunc
+	async                                 *asyncImages
+	scriptPrefetch                        map[*dom.Node]*scriptFetch // during runDocumentScripts
+	hovered, focusOn, focusShown, focusIn []*dom.Node                // what has these states
+	keyFocus                              bool                       // the keyboard moved the focus last
+	pointer                               pointerState               // native mouse position and hover target
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and

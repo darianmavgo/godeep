@@ -77,7 +77,7 @@ func (m *movers) find(b *layout.Box, was, is, wasEnd, isEnd float64) {
 	}
 	was0, is0 := was, is
 	was, is = b.Shift(was, wasEnd, m.old), b.Shift(is, isEnd, m.now)
-	if is-was != is0-was0 {
+	if is-was != is0-was0 || b.Style != nil && b.Style.Backdrop != nil {
 		e := reach{x0: math.Inf(1), y0: math.Inf(1), x1: math.Inf(-1), y1: math.Inf(-1)}
 		e.add(b)
 		if e.x0 < e.x1 && e.y0 < e.y1 {
@@ -114,6 +114,35 @@ func (e *reach) add(b *layout.Box) {
 	if b == nil || unseen(b) {
 		return
 	}
+	if b.Turn != nil {
+		in := reachIn(b)
+		if in.x0 < in.x1 && in.y0 < in.y1 {
+			e.rect(b.Turn.Around(b, in.x0, in.y0, in.x1-in.x0, in.y1-in.y0))
+		}
+		return
+	}
+	in := reachIn(b)
+	e.x0, e.y0, e.x1, e.y1 = min(e.x0, in.x0), min(e.y0, in.y0), max(e.x1, in.x1), max(e.y1, in.y1)
+}
+
+// reachIn is how far b goes before it is turned.
+func reachIn(b *layout.Box) reach {
+	e := ownReach(b)
+	if b.Style != nil && !b.Anon && e.x0 < e.x1 {
+		d := spread(b.Style.Filters)
+		e.x0, e.y0, e.x1, e.y1 = e.x0-d, e.y0-d, e.x1+d, e.y1+d
+	}
+	return e
+}
+
+// ownReach is how far it goes before its filters.
+func ownReach(b *layout.Box) reach {
+	e := reach{x0: math.Inf(1), y0: math.Inf(1), x1: math.Inf(-1), y1: math.Inf(-1)}
+	e.own(b)
+	return e
+}
+
+func (e *reach) own(b *layout.Box) {
 	if shows(b) {
 		o := outside(b)
 		e.rect(b.X-o, b.Y-o, b.W+2*o, b.H+2*o)
@@ -156,7 +185,7 @@ func (e *reach) add(b *layout.Box) {
 
 // unseen reports whether nothing in b is painted.
 func unseen(b *layout.Box) bool {
-	return b.Style != nil && !b.Anon && (b.Style.Opacity <= 0 || hiddenBy(b.Style.Transform))
+	return b.Style != nil && !b.Anon && (b.Style.Opacity <= 0)
 }
 
 // shows reports whether b itself may be painted, apart from what is in it.
@@ -172,7 +201,7 @@ func shows(b *layout.Box) bool {
 		}
 	}
 	return !b.Anon && st.Visibility != "hidden" && st.Visibility != "collapse" &&
-		(st.HasBG && st.Background.A > 0 || st.LinearGrad != nil || st.RadialGrad != nil || len(st.BoxShadows) > 0 || hasBorder(b))
+		(st.HasBG && st.Background.A > 0 || st.LinearGrad != nil || st.RadialGrad != nil || len(st.BoxShadows) > 0 || hasBorder(b) || st.Backdrop != nil || st.Outline.Width > 0)
 }
 
 // outside is how far b's shadows reach out of it.
@@ -184,6 +213,9 @@ func outside(b *layout.Box) (d float64) {
 		if !s.Inset {
 			d = max(d, max(math.Abs(s.OffsetX), math.Abs(s.OffsetY))+2*s.Blur+max(0, s.Spread)+1)
 		}
+	}
+	if o, ok := b.Style.Outlined(); ok {
+		d = max(d, o.Width+o.Offset+1)
 	}
 	return d
 }

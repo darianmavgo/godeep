@@ -1025,7 +1025,11 @@
     msMatchesSelector(s) { return this.matches(s); }
     closest(s) { return wrap(call("closest", this[ID], String(s))); }
     getBoundingClientRect() { const [x, y, w, h] = rawD("rect", this[ID]); return new DOMRect(x, y, w, h); }
-    getClientRects() { const r = this.getBoundingClientRect(); return r.width || r.height ? [r] : []; }
+    getClientRects() {
+      const r = rawD("pieces", this[ID]), out = [];
+      for (let i = 0; i < r.length; i += 4) out.push(new DOMRect(r[i], r[i + 1], r[i + 2], r[i + 3]));
+      return out;
+    }
     get clientWidth() { return Math.round(rawD("client", checkNode(this))[2]); }
     get clientHeight() { return Math.round(rawD("client", checkNode(this))[3]); }
     get clientTop() { return Math.round(rawD("client", checkNode(this))[1]); }
@@ -1146,6 +1150,7 @@
 
   // ---- HTML elements ------------------------------------------------------
   let focused = null;
+  const setFocused = (el) => { focused = el; if (typeof __host === "function") __host("focus", el ? idOf(el) : 0); };
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
     constructor() {
@@ -1182,12 +1187,12 @@
     focus() {
       if (focused === this) return;
       const old = focused;
-      focused = this;
+      setFocused(this);
       if (old) { old.dispatchEvent(new FocusEvent("blur", { relatedTarget: this })); old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: this })); }
       this.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
       this.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
     }
-    blur() { if (focused === this) { focused = null; this.dispatchEvent(new FocusEvent("blur")); this.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); } }
+    blur() { if (focused === this) { setFocused(null); this.dispatchEvent(new FocusEvent("blur")); this.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); } }
     click() {
       if (this.hasAttribute("disabled")) return;
       const ev = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: g, detail: 1 });
@@ -1207,7 +1212,7 @@
   define(g, "HTMLElement", HTMLElement);
   define(_int, "__focused", () => focused);
   define(_int, "__focusedID", () => (focused && focused.isConnected ? idOf(focused) : 0));
-  define(_int, "__setFocused", (el) => { focused = el; });
+  define(_int, "__setFocused", setFocused);
 
   // reflect: string, bool, int, url (resolved against the document) attributes.
   const reflect = (C, spec) => {

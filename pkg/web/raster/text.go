@@ -81,7 +81,7 @@ func DrawText(dst *image.NRGBA, face *Face, s string, x, baseline float64, col c
 		case g.mask != nil:
 			fillMask(dst, to.Min, g.mask, col)
 		}
-		dot += g.adv
+		dot += g.adv + face.key.gap
 	}
 }
 
@@ -93,6 +93,7 @@ func fillMask(dst *image.NRGBA, to image.Point, mask *image.Alpha, col color.NRG
 		return
 	}
 	const m = 0xffff
+	ink := inkCurve(col)
 	sr, sg, sb, sa := col.RGBA()
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		cover := mask.Pix[(y-to.Y)*mask.Stride+r.Min.X-to.X:][:r.Dx()]
@@ -101,6 +102,7 @@ func fillMask(dst *image.NRGBA, to image.Point, mask *image.Alpha, col color.NRG
 			if c == 0 {
 				continue
 			}
+			c = ink[c]
 			p := pix[4*i : 4*i+4 : 4*i+4]
 			switch {
 			case c == 255 && sa == m:
@@ -113,7 +115,7 @@ func fillMask(dst *image.NRGBA, to image.Point, mask *image.Alpha, col color.NRG
 				p[2] = uint8((uint32(p[2])*0x101*a + sb*ma) / m >> 8)
 			default:
 				at := image.Pt(r.Min.X+i, y)
-				draw.DrawMask(dst, image.Rectangle{Min: at, Max: at.Add(image.Pt(1, 1))}, image.NewUniform(col), image.Point{}, mask, at.Sub(to), draw.Over)
+				draw.DrawMask(dst, image.Rectangle{Min: at, Max: at.Add(image.Pt(1, 1))}, image.NewUniform(col), image.Point{}, image.NewUniform(color.Alpha{A: c}), image.Point{}, draw.Over)
 			}
 		}
 	}

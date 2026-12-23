@@ -22,7 +22,11 @@ func TestFillMask(t *testing.T) {
 				want := image.NewNRGBA(got.Rect)
 				copy(want.Pix, got.Pix)
 				fillMask(got, to, mask, col)
-				draw.DrawMask(want, mask.Rect.Add(to), image.NewUniform(col), image.Point{}, mask, image.Point{}, draw.Over)
+				inked := image.NewAlpha(mask.Rect)
+				for i, v := range mask.Pix {
+					inked.Pix[i] = inkCurve(col)[v]
+				}
+				draw.DrawMask(want, mask.Rect.Add(to), image.NewUniform(col), image.Point{}, inked, image.Point{}, draw.Over)
 				if !bytes.Equal(got.Pix, want.Pix) {
 					t.Errorf("%v on %v at %v differs", col, bg, to)
 				}

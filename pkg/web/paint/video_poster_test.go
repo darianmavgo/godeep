@@ -18,11 +18,11 @@ func TestVideoPosterAndPlayBadge(t *testing.T) {
 	}{
 		{
 			name: "block",
-			html: `<body style="margin:0;background:#ffffff"><video id="v" style="display:block;width:320px;height:180px"></video></body>`,
+			html: `<body style="margin:0;background:#ffffff"><video id="v" controls style="display:block;width:320px;height:180px"></video></body>`,
 		},
 		{
 			name: "inline",
-			html: `<body style="margin:0;background:#ffffff"><video id="v" width="320" height="180"></video></body>`,
+			html: `<body style="margin:0;background:#ffffff"><video id="v" controls width="320" height="180"></video></body>`,
 		},
 	}
 

@@ -48,11 +48,24 @@ type Node struct {
 	// StyleRec is what it keeps about the node.
 	StyleMarks StyleMark
 	StyleRec   any
+	// State is what the person does with the element.
+	State State
 	// Script is what package js keeps about the node.
 	Script any
 
 	attrOrder []string
 }
+
+// State is a set of what selectors like :hover ask about.
+type State uint8
+
+const (
+	Hover State = 1 << iota
+	Active
+	Focus
+	FocusVisible
+	FocusWithin
+)
 
 // StyleMark is a set of changes to a node since its style was last computed.
 type StyleMark uint8

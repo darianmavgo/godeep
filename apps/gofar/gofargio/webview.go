@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
@@ -102,6 +103,7 @@ type webState struct {
 	hasHoverRect bool
 	hoverRect    [4]float64 // CSS doc coords: x, y, w, h
 	moveAt       time.Time  // last native mousemove sent to the page (~60 Hz)
+	mouse        mouseAt
 	clickAt      time.Time
 	clickPos     [2]float64 // CSS doc coords: x, y
 	hasClickRect bool
@@ -1252,6 +1254,7 @@ func (w *Tab) handleWebEvents(gtx layout.Context, size image.Point, scale, viewC
 	for {
 		ev, ok := w.nextWebEvent(gtx)
 		if !ok {
+			w.followMouse(gtx, scale)
 			return
 		}
 		if ws.away != nil {
@@ -1303,11 +1306,9 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 			}
 			w.scrollWheel(deltaCSS)
 		case pointer.Move:
-			docX := float64(e.Position.X) / scale
-			docY := float64(e.Position.Y)/scale + scrollY
-			w.updateWebHover(docX, docY)
+			ws.mouse.at, ws.mouse.in, ws.mouse.moved = e.Position, true, true
 		case pointer.Leave:
-			w.clearWebHover()
+			ws.mouse.in, ws.mouse.moved = false, true
 		case pointer.Press:
 			if e.Buttons.Contain(pointer.ButtonPrimary) || e.Buttons == 0 {
 				gtx.Execute(key.FocusCmd{Tag: tag})
@@ -1663,6 +1664,48 @@ func (w *Tab) clearWebHover() {
 	w.hover = ""
 }
 
+// mouseAt is where the mouse is in the window, for a page that is told at most
+// once a frame, and again when it has scrolled under a mouse that is still.
+type mouseAt struct {
+	at        f32.Point
+	in, moved bool
+	scrollY   float64 // of the page when it was last told or found moved
+	since     time.Time
+}
+
+// followMouse tells the page where the mouse is now.
+func (w *Tab) followMouse(gtx layout.Context, scale float64) {
+	ws := &w.web
+	m := &ws.mouse
+	if ws.away != nil || ws.page == nil {
+		return
+	}
+	due := ws.moveAt.Add(16 * time.Millisecond)
+	if m.in && m.scrollY != ws.scrollY {
+		m.scrollY, m.since = ws.scrollY, gtx.Now
+	}
+	if !m.moved {
+		if m.since.IsZero() {
+			return
+		}
+		due = m.since.Add(100 * time.Millisecond) // it has come to rest
+	}
+	if gtx.Now.Before(due) {
+		gtx.Execute(op.InvalidateCmd{At: due})
+		return
+	}
+	m.moved, m.since = false, time.Time{}
+	ws.moveAt = gtx.Now
+	if !m.in {
+		w.clearWebHover()
+		w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
+			return content.ClickResult{Changed: p.MouseLeave()}
+		}, func(content.ClickResult) {})
+		return
+	}
+	w.updateWebHover(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY)
+}
+
 func (w *Tab) updateWebHover(docX, docY float64) {
 	ws := &w.web
 	if ws.page == nil {
@@ -1673,15 +1716,10 @@ func (w *Tab) updateWebHover(docX, docY float64) {
 		w.EnsureWebLayout(ws.viewW, ws.viewH)
 	}
 	// Pages see the mouse as in Chrome: trusted pointer/mouse move, over and
-	// out events, coalesced to one per frame.
-	if now := time.Now(); now.Sub(ws.moveAt) >= 16*time.Millisecond {
-		ws.moveAt = now
-		w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
-			return content.ClickResult{Changed: p.MouseMove(docX, docY)}
-		}, func(content.ClickResult) { w.showHover(docX, docY) })
-		return
-	}
-	w.showHover(docX, docY)
+	// out events.
+	w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
+		return content.ClickResult{Changed: p.MouseMove(docX, docY)}
+	}, func(content.ClickResult) { w.showHover(docX, docY) })
 }
 
 // showHover shows what is under the mouse.

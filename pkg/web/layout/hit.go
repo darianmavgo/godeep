@@ -28,6 +28,14 @@ func (b *Box) hit(x, pageY, off float64, v View) *dom.Node {
 	if b == nil {
 		return nil
 	}
+	if b.Turn != nil {
+		y, ok := 0.0, false
+		if x, y, ok = b.Turn.back(b, x, pageY-off); !ok {
+			return nil
+		}
+		pageY = y + off
+		v.base, v.baseOff, v.baseOut = b.Inside, off, b.Clips() && !b.contains(x, y)
+	}
 	i := len(b.Layers) - 1
 	for ; i >= 0 && b.Layers[i].Z >= 0; i-- {
 		if n := b.Layers[i].hit(x, pageY, v); n != nil {

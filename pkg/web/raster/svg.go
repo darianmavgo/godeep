@@ -68,10 +68,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		strokeOp    float64
 		op          float64
 		text        string
-		scaleX      float64
-		scaleY      float64
-		transX      float64
-		transY      float64
+		m           svgMatrix
 		fontSize    float64
 		textAnchor  string
 		fontWeight  int
@@ -87,12 +84,9 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		vbH    float64
 	}
 	type defFrame struct {
-		id     string
-		depth  int
-		baseSX float64
-		baseSY float64
-		baseTX float64
-		baseTY float64
+		id    string
+		depth int
+		base  svgMatrix
 	}
 	var shapes []svgShape
 	defs := map[string]*svgDef{}
@@ -111,10 +105,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		strokeWidth float64
 		strokeOp    float64
 		op          float64
-		scaleX      float64
-		scaleY      float64
-		transX      float64
-		transY      float64
+		m           svgMatrix
 		fontSize    float64
 		textAnchor  string
 		fontWeight  int
@@ -127,8 +118,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		strokeWidth: 1.0,
 		strokeOp:    1.0,
 		op:          1.0,
-		scaleX:      1.0,
-		scaleY:      1.0,
+		m:           svgMatrix{1, 0, 0, 1, 0, 0},
 		fontSize:    12.0,
 		textAnchor:  "start",
 		fontWeight:  400,
@@ -213,7 +203,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				next.fontFamily = ff
 			}
 			if tr := attrs["transform"]; tr != "" {
-				applySVGTransform(tr, &next.scaleX, &next.scaleY, &next.transX, &next.transY)
+				next.m = next.m.mul(parseSVGTransform(tr))
 			}
 			stack = append(stack, next)
 
@@ -230,10 +220,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				}
 				defs[id] = d
 				defFrames = append(defFrames, defFrame{
-					id: id, depth: xmlDepth,
-					baseSX: cur.scaleX, baseSY: cur.scaleY,
-					baseTX: cur.transX, baseTY: cur.transY,
-				})
+					id: id, depth: xmlDepth, base: cur.m})
 			}
 
 			recordShape := func(sh svgShape) {
@@ -246,13 +233,8 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 						continue
 					}
 					rel := sh
-					if df.baseSX != 0 {
-						rel.scaleX = sh.scaleX / df.baseSX
-						rel.transX = (sh.transX - df.baseTX) / df.baseSX
-					}
-					if df.baseSY != 0 {
-						rel.scaleY = sh.scaleY / df.baseSY
-						rel.transY = (sh.transY - df.baseTY) / df.baseSY
+					if back, ok := df.base.inverse(); ok {
+						rel.m = back.mul(sh.m)
 					}
 					d.shapes = append(d.shapes, rel)
 				}
@@ -292,8 +274,8 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 					tag: tag, attrs: attrs,
 					fill: next.fill, fillOp: next.fillOp,
 					stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
-					op:     next.op,
-					scaleX: next.scaleX, scaleY: next.scaleY, transX: next.transX, transY: next.transY,
+					op:          next.op,
+					m:           next.m,
 					hasFillAttr: attrs["fill"] != "",
 				})
 			case "use":
@@ -304,9 +286,8 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 						tag: "__use__", attrs: attrs,
 						fill: next.fill, fillOp: next.fillOp,
 						stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
-						op:     next.op,
-						scaleX: next.scaleX, scaleY: next.scaleY,
-						transX: next.transX + ux*next.scaleX, transY: next.transY + uy*next.scaleY,
+						op:          next.op,
+						m:           next.m.mul(svgMatrix{1, 0, 0, 1, ux, uy}),
 						hasFillAttr: attrs["fill"] != "",
 					})
 				}
@@ -316,8 +297,8 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 						tag: tag, attrs: attrs,
 						fill: next.fill, fillOp: next.fillOp,
 						stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
-						op:     next.op,
-						scaleX: next.scaleX, scaleY: next.scaleY, transX: next.transX, transY: next.transY,
+						op:       next.op,
+						m:        next.m,
 						fontSize: next.fontSize, textAnchor: next.textAnchor,
 						fontWeight: next.fontWeight, fontFamily: next.fontFamily,
 					})
@@ -375,8 +356,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			if d == nil || len(d.shapes) == 0 {
 				continue
 			}
-			usx, usy := sh.scaleX, sh.scaleY
-			utx, uty := sh.transX, sh.transY
+			um := sh.m
 			if d.hasVB && d.vbW > 0 && d.vbH > 0 {
 				uw := parseSVGLen(sh.attrs["width"])
 				uh := parseSVGLen(sh.attrs["height"])
@@ -387,22 +367,15 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				}
 				if uw > 0 && uh > 0 {
 					s := math.Min(uw/d.vbW, uh/d.vbH)
-					utx += ((uw-d.vbW*s)*0.5 - d.vbX*s) * usx
-					uty += ((uh-d.vbH*s)*0.5 - d.vbY*s) * usy
-					usx *= s
-					usy *= s
+					um = um.mul(svgMatrix{s, 0, 0, s, (uw-d.vbW*s)*0.5 - d.vbX*s, (uh-d.vbH*s)*0.5 - d.vbY*s})
 				} else {
-					utx -= d.vbX * usx
-					uty -= d.vbY * usy
+					um = um.mul(svgMatrix{1, 0, 0, 1, -d.vbX, -d.vbY})
 				}
 			}
 			inst := make([]svgShape, 0, len(d.shapes))
 			for _, ds := range d.shapes {
 				cp := ds
-				cp.scaleX = ds.scaleX * usx
-				cp.scaleY = ds.scaleY * usy
-				cp.transX = utx + ds.transX*usx
-				cp.transY = uty + ds.transY*usy
+				cp.m = um.mul(ds.m)
 				cp.op *= sh.op
 				if !ds.hasFillAttr && sh.fill != "" {
 					cp.fill = sh.fill
@@ -453,7 +426,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	iw, ih := max(int(math.Ceil(w)), 1), max(int(math.Ceil(h)), 1)
 	img := image.NewNRGBA(image.Rect(0, 0, iw, ih))
 
-	sx, sy := zoom, zoom
+	sx, sy := float64(iw)*zoom/w, float64(ih)*zoom/h // up to the edge of the last pixels
 	offX, offY := 0.0, 0.0
 	if hasVB && vbW > 0 && vbH > 0 {
 		if strings.HasPrefix(preserveAR, "none") {
@@ -478,8 +451,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			offY = (float64(ih) - vbH*scale) * part("ymin", "ymax")
 		}
 	}
-	tx := func(x float64) float64 { return offX + (x-vbX)*sx }
-	ty := func(y float64) float64 { return offY + (y-vbY)*sy }
+	page := svgMatrix{sx, 0, 0, sy, offX - vbX*sx, offY - vbY*sy}
 	var svgFonts *Fonts
 
 	resolvePaint := func(raw string, op float64) (color.NRGBA, bool) {
@@ -505,7 +477,6 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		return col, col.A > 0
 	}
 
-	avgScale := math.Min(sx, sy)
 	for _, sh := range shapes {
 		fillCol, hasFill := resolvePaint(sh.fill, sh.op*sh.fillOp)
 		strokeCol, hasStroke := resolvePaint(sh.stroke, sh.op*sh.strokeOp)
@@ -515,11 +486,17 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		if !hasFill && !hasStroke {
 			continue
 		}
-		stx := func(x float64) float64 { return tx(sh.transX + x*sh.scaleX) }
-		sty := func(y float64) float64 { return ty(sh.transY + y*sh.scaleY) }
-		effSX := math.Abs(sh.scaleX) * sx
-		effSY := math.Abs(sh.scaleY) * sy
+		m := page.mul(sh.m)
+		effSX, effSY := math.Hypot(m[0], m[1]), math.Hypot(m[2], m[3])
 		effAvg := math.Min(effSX, effSY)
+		upright := math.Abs(m[1]) < 1e-9 && math.Abs(m[2]) < 1e-9
+		// Curves are made in units of a pixel, and then put in their place.
+		place := func(pts [][2]float64) [][2]float64 {
+			for i, p := range pts {
+				pts[i][0], pts[i][1] = m.at(p[0]/max(effSX, 1e-9), p[1]/max(effSY, 1e-9))
+			}
+			return pts
+		}
 		sw := sh.strokeWidth * effAvg
 		if sw < 0.75 {
 			sw = 0.75
@@ -537,36 +514,32 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				radY = radX
 			}
 			radX, radY = radX*effSX, radY*effSY
-			x0, y0 := stx(rx), sty(ry)
-			x1, y1 := stx(rx+rw), sty(ry+rh)
-			if x1 < x0 {
-				x0, x1 = x1, x0
-			}
-			if y1 < y0 {
-				y0, y1 = y1, y0
-			}
-			pw, ph := x1-x0, y1-y0
+			pw, ph := rw*effSX, rh*effSY
+			outline := func() [][2]float64 { return place(roundedRect(rx*effSX, ry*effSY, pw, ph, radX, radY)) }
 			if hasFill {
-				fillPolygons(img, [][][2]float64{roundedRect(x0, y0, pw, ph, radX, radY)}, fillCol)
+				fillPolygons(img, [][][2]float64{outline()}, fillCol)
 			}
 			if hasStroke && pw > 0 && ph > 0 {
-				strokePolyline(img, roundedRect(x0, y0, pw, ph, radX, radY), true, sw, strokeCol)
+				strokePolyline(img, outline(), true, sw, strokeCol)
 			}
-		case "circle":
-			cx := stx(parseSVGLen(sh.attrs["cx"]))
-			cy := sty(parseSVGLen(sh.attrs["cy"]))
-			r := parseSVGLen(sh.attrs["r"])
-			if hasFill {
-				fillEllipse(img, cx, cy, r*effSX, r*effSY, fillCol)
+		case "circle", "ellipse":
+			ux, uy := parseSVGLen(sh.attrs["cx"]), parseSVGLen(sh.attrs["cy"])
+			rx, ry := parseSVGLen(sh.attrs["r"]), 0.0
+			if ry = rx; sh.tag == "ellipse" {
+				rx, ry = parseSVGLen(sh.attrs["rx"]), parseSVGLen(sh.attrs["ry"])
 			}
-			if hasStroke && r > 0 {
-				strokeEllipse(img, cx, cy, r*effSX, r*effSY, sw, strokeCol)
+			cx, cy := m.at(ux, uy)
+			rx, ry = rx*effSX, ry*effSY
+			if !upright && rx != ry {
+				outline := func() [][2]float64 { return place(roundedRect(ux*effSX-rx, uy*effSY-ry, 2*rx, 2*ry, rx, ry)) }
+				if hasFill {
+					fillPolygons(img, [][][2]float64{outline()}, fillCol)
+				}
+				if hasStroke && rx > 0 && ry > 0 {
+					strokePolyline(img, outline(), true, sw, strokeCol)
+				}
+				continue
 			}
-		case "ellipse":
-			cx := stx(parseSVGLen(sh.attrs["cx"]))
-			cy := sty(parseSVGLen(sh.attrs["cy"]))
-			rx := parseSVGLen(sh.attrs["rx"]) * effSX
-			ry := parseSVGLen(sh.attrs["ry"]) * effSY
 			if hasFill {
 				fillEllipse(img, cx, cy, rx, ry, fillCol)
 			}
@@ -575,15 +548,16 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			}
 		case "line":
 			if hasStroke {
-				x1, y1 := stx(parseSVGLen(sh.attrs["x1"])), sty(parseSVGLen(sh.attrs["y1"]))
-				x2, y2 := stx(parseSVGLen(sh.attrs["x2"])), sty(parseSVGLen(sh.attrs["y2"]))
+				x1, y1 := m.at(parseSVGLen(sh.attrs["x1"]), parseSVGLen(sh.attrs["y1"]))
+				x2, y2 := m.at(parseSVGLen(sh.attrs["x2"]), parseSVGLen(sh.attrs["y2"]))
 				strokeSegment(img, x1, y1, x2, y2, sw, strokeCol)
 			}
 		case "polyline":
 			nums := parseSVGNums(sh.attrs["points"])
 			var pts [][2]float64
 			for i := 0; i+1 < len(nums); i += 2 {
-				pts = append(pts, [2]float64{stx(nums[i]), sty(nums[i+1])})
+				x, y := m.at(nums[i], nums[i+1])
+				pts = append(pts, [2]float64{x, y})
 			}
 			if hasFill && len(pts) >= 3 {
 				fillPolygons(img, [][][2]float64{pts}, fillCol)
@@ -595,7 +569,8 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			nums := parseSVGNums(sh.attrs["points"])
 			var pts [][2]float64
 			for i := 0; i+1 < len(nums); i += 2 {
-				pts = append(pts, [2]float64{stx(nums[i]), sty(nums[i+1])})
+				x, y := m.at(nums[i], nums[i+1])
+				pts = append(pts, [2]float64{x, y})
 			}
 			if hasFill && len(pts) >= 3 {
 				fillPolygons(img, [][][2]float64{pts}, fillCol)
@@ -604,7 +579,10 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				strokePolyline(img, pts, true, sw, strokeCol)
 			}
 		case "path":
-			polys := flattenSVGPath(sh.attrs["d"], stx, sty)
+			polys := flattenSVGPath(sh.attrs["d"], func(x float64) float64 { return x * effSX }, func(y float64) float64 { return y * effSY })
+			for i := range polys {
+				place(polys[i])
+			}
 			if len(polys) > 0 {
 				if hasFill {
 					fillPolygons(img, polys, fillCol)
@@ -630,8 +608,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			}
 			x := parseSVGLen(sh.attrs["x"])
 			y := parseSVGLen(sh.attrs["y"])
-			px := stx(x)
-			py := sty(y)
+			px, py := m.at(x, y)
 			fsize := sh.fontSize * effSY
 			if fsize < 6 {
 				fsize = 6
@@ -650,7 +627,6 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			DrawText(img, face, txt, px, py, fillCol)
 		}
 	}
-	_ = avgScale
 	return img, "svg", nil
 }
 
@@ -721,7 +697,35 @@ func strokeSegment(img *image.NRGBA, x0, y0, x1, y1, width float64, col color.NR
 	}
 }
 
-func applySVGTransform(tr string, sx, sy, tx, ty *float64) {
+// svgMatrix takes x, y to m[0]*x+m[2]*y+m[4], m[1]*x+m[3]*y+m[5].
+type svgMatrix [6]float64
+
+func (m svgMatrix) at(x, y float64) (float64, float64) {
+	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
+}
+
+// mul is the matrix that does n and then m.
+func (m svgMatrix) mul(n svgMatrix) svgMatrix {
+	e, f := m.at(n[4], n[5])
+	return svgMatrix{
+		m[0]*n[0] + m[2]*n[1], m[1]*n[0] + m[3]*n[1],
+		m[0]*n[2] + m[2]*n[3], m[1]*n[2] + m[3]*n[3], e, f,
+	}
+}
+
+func (m svgMatrix) inverse() (svgMatrix, bool) {
+	det := m[0]*m[3] - m[1]*m[2]
+	if math.Abs(det) < 1e-12 {
+		return m, false
+	}
+	b := svgMatrix{m[3] / det, -m[1] / det, -m[2] / det, m[0] / det, 0, 0}
+	x, y := b.at(m[4], m[5])
+	b[4], b[5] = -x, -y
+	return b, true
+}
+
+func parseSVGTransform(tr string) svgMatrix {
+	m := svgMatrix{1, 0, 0, 1, 0, 0}
 	s := strings.ToLower(tr)
 	for len(s) > 0 {
 		open := strings.IndexByte(s, '(')
@@ -737,30 +741,37 @@ func applySVGTransform(tr string, sx, sy, tx, ty *float64) {
 			fn = fn[idx+1:]
 		}
 		args := parseSVGNums(s[open+1 : open+1+close])
+		s = s[open+1+close+1:]
+		if len(args) == 0 {
+			continue
+		}
+		arg := func(i int, otherwise float64) float64 {
+			if i < len(args) {
+				return args[i]
+			}
+			return otherwise
+		}
+		part := math.Pi / 180
 		switch fn {
 		case "scale":
-			if len(args) >= 1 {
-				ax := args[0]
-				ay := ax
-				if len(args) >= 2 {
-					ay = args[1]
-				}
-				*sx *= ax
-				*sy *= ay
-			}
+			m = m.mul(svgMatrix{args[0], 0, 0, arg(1, args[0]), 0, 0})
 		case "translate":
-			if len(args) >= 1 {
-				ax := args[0]
-				ay := 0.0
-				if len(args) >= 2 {
-					ay = args[1]
-				}
-				*tx += ax * (*sx)
-				*ty += ay * (*sy)
+			m = m.mul(svgMatrix{1, 0, 0, 1, args[0], arg(1, 0)})
+		case "rotate":
+			sin, cos := math.Sincos(args[0] * part)
+			x, y := arg(1, 0), arg(2, 0)
+			m = m.mul(svgMatrix{1, 0, 0, 1, x, y}).mul(svgMatrix{cos, sin, -sin, cos, 0, 0}).mul(svgMatrix{1, 0, 0, 1, -x, -y})
+		case "skewx":
+			m = m.mul(svgMatrix{1, 0, math.Tan(args[0] * part), 1, 0, 0})
+		case "skewy":
+			m = m.mul(svgMatrix{1, math.Tan(args[0] * part), 0, 1, 0, 0})
+		case "matrix":
+			if len(args) == 6 {
+				m = m.mul(svgMatrix(args))
 			}
 		}
-		s = s[open+1+close+1:]
 	}
+	return m
 }
 
 func clamp01(v float64) float64 {

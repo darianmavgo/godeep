@@ -2,7 +2,6 @@ package layout
 
 import (
 	"math"
-	"strings"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -90,9 +89,7 @@ func (e *engine) asksRoom(n *dom.Node) bool {
 	if st.Display == "none" {
 		return false
 	}
-	part := func(l css.Length) bool {
-		return l.Unit == css.UnitPercent || l.Unit == css.UnitCalc && strings.Contains(l.Expr, "%")
-	}
+	part := css.Length.OfRoom
 	return part(st.Width) || part(st.MinWidth) || part(st.MaxWidth) || part(st.FlexBasis) ||
 		part(st.Margin[1]) || part(st.Margin[3]) || part(st.Padding[1]) || part(st.Padding[3])
 }

@@ -28,7 +28,7 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 			min:  e.minInlineWidth([]*dom.Node{n}, contentW), max: math.Inf(1), shrink: 1,
 		}
 	}
-	st := e.style(n)
+	st := e.sized(n, e.style(n), contentW, contentW)
 	pad := resolveSides(st.Padding, st.FontSize, contentW)
 	inner := pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
 	ml, _ := marginUsed(st.Margin[3], st.FontSize, contentW)
@@ -58,6 +58,9 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 		f.base = w
 	} else if hasWidth {
 		f.base = width
+	} else if e.fluid(n, st) {
+		f.base = contentW
+		return f
 	} else {
 		f.base = e.intrinsicBorderBoxWidth(n, contentW) + ml + mr
 	}
@@ -202,7 +205,7 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 			}
 		}
 	}
-	return math.Ceil(w)
+	return ceil(w)
 }
 
 // minContentWidth is the width of the border box of n when every line that
@@ -223,6 +226,7 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 	if st.Display == "none" {
 		return 0
 	}
+	st = e.sized(n, st, cbW, 0)
 	if _, ok := e.replacedElem(n); ok || n.Tag == "input" || n.Tag == "textarea" || n.Tag == "select" {
 		if st.Width.Unit == css.UnitPercent || st.MaxWidth.Unit == css.UnitPercent {
 			return 0 // it gives way
@@ -237,7 +241,7 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 		pad := resolveSides(st.Padding, st.FontSize, cbW)
 		return t.least + pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
 	}
-	if ownWidth && st.Width.Unit != css.UnitAuto && st.Width.Unit != css.UnitPercent {
+	if ownWidth && st.Width.Unit != css.UnitAuto && !st.Width.OfRoom() {
 		return e.intrinsicBorderBoxWidth(n, cbW)
 	}
 	pad := resolveSides(st.Padding, st.FontSize, cbW)
@@ -300,13 +304,13 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 		if l.Unit == css.UnitAuto || l.Unit == css.UnitPercent {
 			return 0, false
 		}
-		v, ok := css.Resolve(l, st.FontSize, cbW)
+		v, ok := css.Resolve(l, st.FontSize, 0) // there is no room to take a part of
 		if st.BoxSizing != "border-box" {
 			v += chrome
 		}
 		return v, ok
 	}
-	if v, ok := limit(st.MaxWidth); ok {
+	if v, ok := limit(st.MaxWidth); ok && !st.MaxWidth.OfRoom() {
 		w = min(w, v)
 	}
 	if v, ok := limit(st.MinWidth); ok {
@@ -475,4 +479,43 @@ func (e *engine) stretchItem(b *Box, by float64) {
 	if _, ok := e.replacedElem(b.Node); !ok {
 		e.stretch(b, by)
 	}
+}
+
+// alignBaselines moves down the items of a row that stand on one baseline so
+// that they do, and returns how high they are together.
+func alignBaselines(items []*Box, st *css.Style) float64 {
+	var ups []float64
+	up, down := 0.0, 0.0
+	for _, c := range items {
+		how := st.AlignItems
+		if !c.Anon && c.Style != nil {
+			if s := c.Style.AlignSelf; s != "" && s != "auto" {
+				how = s
+			}
+			if c.Style.Margin[0].Unit == css.UnitAuto || c.Style.Margin[2].Unit == css.UnitAuto {
+				how = ""
+			}
+		}
+		if how != "baseline" {
+			ups = append(ups, -1)
+			continue
+		}
+		base := c.H // without text it stands on its bottom edge
+		if y, ok := lineBaseline(c, false); ok {
+			base = y - c.Y
+		} else if n := c.Node; n != nil && n.Tag == "input" {
+			if v, ok := baseline(c, c.Style); ok {
+				base = v
+			}
+		}
+		ups = append(ups, c.Margin[0]+base)
+		up = max(up, c.Margin[0]+base)
+		down = max(down, c.H-base+c.Margin[2])
+	}
+	for i, c := range items {
+		if ups[i] >= 0 {
+			shiftBox(c, 0, up-ups[i])
+		}
+	}
+	return up + down
 }

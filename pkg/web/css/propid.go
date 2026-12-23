@@ -43,6 +43,10 @@ const (
 	propVisibility
 	propPointerEvents
 	propTransform
+	propTransformOrigin
+	propTranslate
+	propRotate
+	propScale
 	propGap
 	propRowGap
 	propColumnGap
@@ -62,7 +66,7 @@ const (
 	propRadiusTR
 	propRadiusBR
 	propRadiusBL
-	propOverflow
+	propOverflowX
 	propAspectRatio
 	propObjectFit
 	propTextAlign
@@ -99,10 +103,12 @@ const (
 	propContent
 	propColorScheme
 	propTextOverflow
-	propScrollY
+	propOverflowY
 	propLineClamp
 	propOverflowWrap
 	propWordBreak
+	propLetterSpacing
+	propTextTransform
 	propAppearance
 	propBGSize
 	propBGRepeat
@@ -117,6 +123,16 @@ const (
 	propStrokeWidth
 	propFillOpacity
 	propStrokeOpacity
+	propTextShadow
+	propFilter
+	propBackdropFilter
+	propOutlineWidth
+	propOutlineStyle
+	propOutlineColor
+	propOutlineOffset
+	propViewTransition
+	propWillChange
+	propBlendMode
 	propCount // must remain <= 128 for [2]uint64 bitmask
 )
 
@@ -143,6 +159,16 @@ var propByName = map[string]propID{
 	"box-sizing":                 propBoxSizing,
 	"position":                   propPosition,
 	"z-index":                    propZIndex,
+	"text-shadow":                propTextShadow,
+	"filter":                     propFilter,
+	"backdrop-filter":            propBackdropFilter,
+	"outline-width":              propOutlineWidth,
+	"outline-style":              propOutlineStyle,
+	"outline-color":              propOutlineColor,
+	"outline-offset":             propOutlineOffset,
+	"view-transition-name":       propViewTransition,
+	"will-change":                propWillChange,
+	"mix-blend-mode":             propBlendMode,
 	"isolation":                  propIsolation,
 	"top":                        propTop,
 	"right":                      propRight,
@@ -162,6 +188,10 @@ var propByName = map[string]propID{
 	"visibility":                 propVisibility,
 	"pointer-events":             propPointerEvents,
 	"transform":                  propTransform,
+	"transform-origin":           propTransformOrigin,
+	"translate":                  propTranslate,
+	"rotate":                     propRotate,
+	"scale":                      propScale,
 	"gap":                        propGap,
 	"row-gap":                    propRowGap,
 	"column-gap":                 propColumnGap,
@@ -179,7 +209,8 @@ var propByName = map[string]propID{
 	"border-top-right-radius":    propRadiusTR,
 	"border-bottom-right-radius": propRadiusBR,
 	"border-bottom-left-radius":  propRadiusBL,
-	"overflow":                   propOverflow,
+	"overflow-x":                 propOverflowX,
+	"overflow-y":                 propOverflowY,
 	"aspect-ratio":               propAspectRatio,
 	"object-fit":                 propObjectFit,
 	"appearance":                 propAppearance,
@@ -190,10 +221,11 @@ var propByName = map[string]propID{
 	"text-decoration":            propTextDecoration,
 	"white-space":                propWhiteSpace,
 	"text-overflow":              propTextOverflow,
-	scrollY:                      propScrollY,
 	"-webkit-line-clamp":         propLineClamp,
 	"overflow-wrap":              propOverflowWrap,
 	"word-break":                 propWordBreak,
+	"letter-spacing":             propLetterSpacing,
+	"text-transform":             propTextTransform,
 	"line-height":                propLineHeight,
 	"width":                      propWidth,
 	"height":                     propHeight,
@@ -385,20 +417,12 @@ func preparseDecl(prop, val string) *declParsed {
 		case "none", "auto":
 			dp.strVal = p
 		}
-	case propTransform:
+	case propTransform, propTransformOrigin, propTranslate, propRotate, propScale:
 		dp.strVal = strings.TrimSpace(val)
 	case propGridTemplateCols, propGridTemplateRows, propGridTemplateAreas, propGridArea,
 		propGridColumn, propGridColumnStart, propGridColumnEnd,
 		propGridRow, propGridRowStart, propGridRowEnd:
 		dp.strVal = strings.TrimSpace(val)
-	case propOverflow:
-		dp.strVal = "visible"
-		for _, tok := range strings.Fields(strings.ToLower(val)) {
-			if tok == "hidden" || tok == "clip" || tok == "scroll" || tok == "auto" {
-				dp.strVal = "hidden"
-				break
-			}
-		}
 	case propAspectRatio:
 		dp.numVal, dp.numOK = parseAspectRatio(val)
 	case propAppearance:
@@ -521,14 +545,12 @@ func normalizeAlign(v string) string {
 	switch d := strings.ToLower(strings.TrimSpace(v)); d {
 	case "stretch", "flex-start", "center", "flex-end":
 		return d
-	case "start", "self-start", "left", "baseline":
+	case "start", "self-start", "left":
 		return "flex-start"
-	case "end", "self-end", "right":
+	case "baseline", "first baseline":
+		return "baseline"
+	case "end", "self-end", "right", "last baseline":
 		return "flex-end"
 	}
 	return ""
 }
-
-// scrollY is the vertical part of overflow, which the overflow property here
-// doesn't tell from the horizontal one.
-const scrollY = "-godeep-scroll-y"

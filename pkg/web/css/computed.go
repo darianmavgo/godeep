@@ -106,6 +106,13 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.OverflowWrap, "normal")
 	case "word-break":
 		return or(st.WordBreak, "normal")
+	case "letter-spacing":
+		if st.LetterSpacing == 0 {
+			return "normal"
+		}
+		return cssPx(st.LetterSpacing)
+	case "text-transform":
+		return or(st.TextTransform, "none")
 	case "text-overflow":
 		return or(st.TextOverflow, "clip")
 	case "-webkit-line-clamp":
@@ -135,14 +142,51 @@ func (st *Style) Computed(prop string, used *Used) string {
 			return strconv.Itoa(st.ZIndex)
 		}
 		return "auto"
-	case "overflow", "overflow-x", "overflow-y":
-		return or(st.Overflow, "visible")
+	case "overflow-x":
+		return or(st.OverflowX, "visible")
+	case "overflow-y":
+		return or(st.OverflowY, "visible")
+	case "overflow":
+		if x, y := or(st.OverflowX, "visible"), or(st.OverflowY, "visible"); x != y {
+			return x + " " + y
+		}
+		return or(st.OverflowX, "visible")
+	case "filter":
+		return filterText(st.Filters)
+	case "backdrop-filter", "-webkit-backdrop-filter":
+		return filterText(st.Backdrop)
+	case "text-shadow":
+		return shadowText(st.TextShadows)
+	case "outline-style":
+		return or(st.Outline.Style, "none")
+	case "outline-width":
+		if _, ok := st.Outlined(); !ok {
+			return "0px"
+		}
+		return cssPx(st.Outline.Width)
+	case "outline-color":
+		return cssColor(st.Outline.Color)
+	case "outline-offset":
+		return cssPx(st.Outline.Offset)
 	case "appearance", "-webkit-appearance":
 		return or(st.Appearance, "none")
 	case "object-fit":
 		return or(st.ObjectFit, "fill")
 	case "transform":
-		return or(st.Transform, "none")
+		w, h := 0.0, 0.0
+		if used != nil {
+			w, h = used.W, used.H
+		}
+		if m, ok := st.TransformMatrix(w, h); ok {
+			return m.String()
+		}
+		return "none"
+	case "transform-origin":
+		if used == nil {
+			return or(st.TransformOrigin, "50% 50%")
+		}
+		x, y := st.Origin(used.W, used.H)
+		return cssPx(x) + " " + cssPx(y)
 	case "aspect-ratio":
 		if st.AspectRatio > 0 {
 			return cssNumber(st.AspectRatio) + " / 1"
@@ -297,9 +341,17 @@ func (st *Style) length(l Length, base float64, auto string) string {
 	switch {
 	case l.Unit == UnitAuto:
 		return auto
+	case l.Unit == UnitMinContent:
+		return "min-content"
+	case l.Unit == UnitMaxContent:
+		return "max-content"
+	case l.Unit == UnitFitContent:
+		return "fit-content"
+	case l.Unit == UnitStretch:
+		return "stretch"
 	case l.Unit == UnitPercent && base < 0:
 		return cssNumber(l.Value) + "%"
-	case l.Unit == UnitCalc && base < 0 && strings.Contains(l.Expr, "%"):
+	case l.Unit == UnitCalc && base < 0 && l.OfRoom():
 		return l.Expr
 	}
 	v, ok := Resolve(l, st.FontSize, base)

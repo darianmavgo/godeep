@@ -59,7 +59,7 @@ type upright struct {
 }
 
 func (e *engine) styleFace(st *css.Style) *skia.Face {
-	return e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+	return e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic").Spaced(st.LetterSpacing)
 }
 
 // align sets the rise of u, which has style st in an element with style
@@ -310,7 +310,7 @@ func shiftLines(lines []Line, dx, dy float64) {
 
 // framed reports whether a picture has more to it than the picture.
 func framed(st *css.Style) bool {
-	if st.HasBG || len(st.BoxShadows) > 0 || st.BorderWidth != [4]float64{} {
+	if transformed(st) || st.HasBG || st.Filters != nil || st.Opacity < 1 || st.Outline.Width > 0 || len(st.BoxShadows) > 0 || st.BorderWidth != [4]float64{} {
 		return true
 	}
 	for _, p := range st.Padding {
