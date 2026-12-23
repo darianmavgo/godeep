@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-448 capabilities of 132 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
+449 capabilities of 132 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1052,6 +1052,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | more functions reach the optimizing tiers | 2026-12-23 06:37 |  |  | Functions with destructuring, object and call spread, for-in, arguments, delete, super and derived constructors are now optimized by Maglev and Turboshaft (OpRuntime calls the interpreter's own helpers); they stayed in Ignition and Sparkplug before. PC microbenchmarks: destructuring 2x faster, derived classes and spreads 1.2 to 1.4x. mjsunit and Intl unchanged. Static count in YouTube's saved scripts only; the live page is not measured. Left: try/catch, for-of, async functions. |
 | optimized code layout | 2026-12-23 07:08 |  |  | Optimized code runs from a flat list of instructions with their registers next to each other, instead of following a pointer per operation, and calls reuse their scratch registers instead of clearing 450 bytes. The saved BBC page loads 5 to 10% faster than with the build before it (PC). mjsunit 4,347 of 4,410. |
 | other calendars in dates | 2026-12-23 06:27 |  |  | Intl.DateTimeFormat writes the 16 other calendars of Chrome (Japanese, Buddhist, Chinese, Dangi, Hebrew, Islamic, Persian and more) with each language's names and patterns, and Thai and Persian use their own calendar by default. 268 of V8's 287 Intl tests pass. Host tests only, not run on Parallels or the Mac |
+| script memory | 2026-12-23 07:11 |  |  | Regular expressions are compiled when they are first run, property caches are 56 instead of 184 bytes, and bytecode keeps no spare room: the saved BBC page has 258 MB in use instead of 318, of which 60 MB are the saved files (PC). mjsunit 4,348 of 4,410, language tests unchanged. |
 | time zone names per language | 2026-12-23 03:14 |  |  | Time zone names (short, long, generic and offset) follow ICU's rules with Chrome's own names in each language; Date's text uses the same names. 255 of V8's 287 Intl tests pass. Host tests only, not run on Parallels or the Mac |
 | try and for-of in optimized code | 2026-12-23 06:47 |  |  | Functions with try, catch, finally, for-of and array patterns are now optimized by Maglev and Turboshaft; an exception goes on in Ignition at its handler with the state at that point. PC microbenchmark: try 2x faster, for-of the same. The saved BBC page loads no faster (best 2.6 s before and after); YouTube not measured. mjsunit also passes with all functions optimized after 3 calls. Left: async functions and generators stay in the lower tiers. |
 | value layout | 2026-12-23 02:50 |  |  | A value takes 16 bytes, from 48, without unsafe code. The saved BBC News page loads in about 2.6 s on the PC, from 3.1 s, and allocates 1.7 GB, from 2.0 GB; many script benchmarks run 1.3 to 2 times as fast. mjsunit 4344 of 4410 and Intl 236 of 287, no regressions. Host only. |

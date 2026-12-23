@@ -1,6 +1,10 @@
 package regexp
 
-import "godeep/pkg/web/v8/value"
+import (
+	"slices"
+
+	"godeep/pkg/web/v8/value"
+)
 
 type opcode uint8
 
@@ -57,13 +61,15 @@ type Program struct {
 	nreg             int
 	uni              bool
 	deep             bool  // a huge count of a body that can match nothing
-	late             error // a size limit that V8 reports when the pattern is first run
+	late             error // a size limit, which is reported when the pattern is run
+	pattern          string
 	Source, FlagText string
 	// What a match must start with.
 	first    *Set
 	prefix   string // literal prefix, if ASCII
 	anchored bool
 	ascii    *Program // for ASCII input, without the parts that need other characters
+	tried    bool     // whether ascii is set, if there is to be one
 	m        matcher
 }
 
@@ -87,25 +93,49 @@ func CheckWith(pattern, flags string, experimental bool) error {
 	return err
 }
 
-// Compile compiles a pattern.
+// Compile checks a pattern. Its code is made when it is first run: pages have
+// many expressions that never are.
 func Compile(pattern string, f Flags) (*Program, error) {
-	n, ps, err := parse(pattern, f)
+	_, ps, err := parse(pattern, f)
 	if err != nil {
 		return nil, err
 	}
-	late := v8Size(n, ps.plain)
-	p, err := build(n, ps, f)
-	if err == nil && late != nil {
-		p.late = late
-		if p.ascii != nil {
-			p.ascii.late = late
+	return &Program{Flags: f, NCap: ps.ncap, Names: ps.names, uni: ps.uni, pattern: pattern}, nil
+}
+
+// prepare returns the program to run on ASCII or on other input.
+func (p *Program) prepare(ascii bool) (*Program, error) {
+	if p.late != nil {
+		return nil, p.late
+	}
+	if ascii && p.ascii != nil {
+		return p.ascii, nil
+	}
+	if p.code != nil && (p.tried || !ascii) {
+		return p, nil
+	}
+	n, ps, err := parse(p.pattern, p.Flags)
+	if err == nil {
+		err = v8Size(n, ps.plain)
+	}
+	if err == nil && ascii {
+		p.tried = true
+		if !ps.uni {
+			if a, pruned := asciiOnly(n); pruned {
+				if p.ascii, err = build(a, ps, p.Flags); err == nil {
+					p.ascii.Source, p.ascii.FlagText = p.Source, p.FlagText
+					return p.ascii, nil
+				}
+			}
 		}
 	}
-	if err == nil && !ps.uni {
-		if a, pruned := asciiOnly(n); pruned {
-			p.ascii, err = build(a, ps, f)
+	if err == nil && p.code == nil {
+		var q *Program
+		if q, err = build(n, ps, p.Flags); err == nil {
+			p.code, p.nreg, p.deep, p.first, p.prefix, p.anchored = q.code, q.nreg, q.deep, q.first, q.prefix, q.anchored
 		}
 	}
+	p.late = err
 	return p, err
 }
 
@@ -123,6 +153,7 @@ func build(n *node, ps *parser, f Flags) (prog *Program, err error) {
 	c := &compiler{p: p}
 	c.node(n, false, nil)
 	c.emit(inst{op: opMatch})
+	p.code = slices.Clone(p.code)
 	s, null := first(n)
 	if !null {
 		p.first = s
@@ -612,9 +643,6 @@ func v8Size(n *node, plain int) error {
 // SetSource remembers the pattern and flags for errors raised at run time.
 func (p *Program) SetSource(pattern, flags string) {
 	p.Source, p.FlagText = pattern, flags
-	if p.ascii != nil {
-		p.ascii.Source, p.ascii.FlagText = pattern, flags
-	}
 }
 
 // Next returns the index after i, by code point if uni is set.

@@ -278,7 +278,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				if v.Kind() == value.KindObject {
 					for i := range n.Poly {
 						if e := &n.Poly[i]; e.ShapeID == v.Obj().Shape.ID {
-							slot = e.Slot
+							slot = int(e.Slot)
 							break
 						}
 					}

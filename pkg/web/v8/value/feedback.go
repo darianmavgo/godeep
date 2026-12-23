@@ -111,23 +111,21 @@ const (
 	ICMegamorphic
 )
 
-// PropertyICEntry caches a ShapeID -> property slot mapping (and optional
-// target ShapeID for transitioning stores).
+// PropertyICEntry caches a ShapeID -> property slot mapping.
 type PropertyICEntry struct {
-	ShapeID       uint32
-	Slot          int
-	TargetShapeID uint32 // non-zero if store transitions ShapeID -> TargetShapeID
+	ShapeID uint32
+	Slot    int32
 }
 
 // PropertyIC is a per-bytecode-site Inline Cache for named property access.
 type PropertyIC struct {
 	State   ICState
+	Count   uint8
 	Entries [4]PropertyICEntry
-	Count   int
 
 	// Chain caches a property found on the prototype chain, or, for a store,
-	// the transition that adds it. See ChainIC.
-	Chain ChainIC
+	// the transition that adds it. See ChainIC. It is nil until there is one.
+	Chain *ChainIC
 	Cell  *Cell // for a global: the script-level binding
 }
 
@@ -143,6 +141,25 @@ type ChainIC struct {
 	Next   *Shape
 	Protos [3]*Object
 	Shapes [3]uint32
+}
+
+var noChain ChainIC
+
+// Known returns what is known about a property on the prototype chain. It is
+// not to be changed.
+func (ic *PropertyIC) Known() *ChainIC {
+	if ic.Chain == nil {
+		return &noChain
+	}
+	return ic.Chain
+}
+
+// Learn sets Chain.
+func (ic *PropertyIC) Learn(c ChainIC) {
+	if ic.Chain == nil {
+		ic.Chain = new(ChainIC)
+	}
+	*ic.Chain = c
 }
 
 // Match reports whether the prototype chain starting at p is as recorded.
@@ -161,13 +178,13 @@ func (ic *PropertyIC) RecordLoad(shapeID uint32, slot int) {
 	if ic.State == ICMegamorphic {
 		return
 	}
-	for i := 0; i < ic.Count; i++ {
+	for i := range ic.Entries[:ic.Count] {
 		if ic.Entries[i].ShapeID == shapeID {
 			return
 		}
 	}
-	if ic.Count < len(ic.Entries) {
-		ic.Entries[ic.Count] = PropertyICEntry{ShapeID: shapeID, Slot: slot}
+	if int(ic.Count) < len(ic.Entries) {
+		ic.Entries[ic.Count] = PropertyICEntry{ShapeID: shapeID, Slot: int32(slot)}
 		ic.Count++
 		if ic.Count == 1 {
 			ic.State = ICMonomorphic
@@ -181,9 +198,9 @@ func (ic *PropertyIC) RecordLoad(shapeID uint32, slot int) {
 
 // Lookup returns the cached slot for shapeID, or -1 on IC miss.
 func (ic *PropertyIC) Lookup(shapeID uint32) int {
-	for i := 0; i < ic.Count; i++ {
+	for i := range ic.Entries[:ic.Count] {
 		if ic.Entries[i].ShapeID == shapeID {
-			return ic.Entries[i].Slot
+			return int(ic.Entries[i].Slot)
 		}
 	}
 	return -1

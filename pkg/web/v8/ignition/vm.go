@@ -1209,7 +1209,7 @@ func LoadGlobal(ctx Ctx, h Host, name string, typeof bool, ic *value.PropertyIC)
 	if c := h.Cells()[name]; c != nil {
 		ic.Cell = c
 	} else if i := g.Shape.Lookup(name); i >= 0 && g.Slots[i].Kind() != value.KindAccessor {
-		ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: i}
+		ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: int32(i)}
 		ic.Count = 1
 		return g.Slots[i], nil
 	}
@@ -1233,7 +1233,7 @@ func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.Prope
 		ic.Cell = c
 		if c == nil {
 			if i := g.Shape.Lookup(name); i >= 0 && g.Shape.Flags(i)&(value.Writable|value.AccessorProp) == value.Writable {
-				ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: i}
+				ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: int32(i)}
 				ic.Count = 1
 				g.Slots[i] = v
 				return nil
@@ -1591,7 +1591,7 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 	default:
 		start = protoOfPrim(h, v)
 	}
-	c := &ic.Chain
+	c := ic.Known()
 	if o != nil {
 		if o.Exotic {
 			return Get(ctx, h, v, key, v)
@@ -1623,11 +1623,11 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 						ic.RecordLoad(o.Shape.ID, i)
 					}
 				} else {
-					*c = value.ChainIC{Recv: recv, Kind: v.Kind(), Slot: int32(i), Misses: c.Misses}
+					ic.Learn(value.ChainIC{Recv: recv, Kind: v.Kind(), Slot: int32(i), Misses: c.Misses})
 				}
 				return r, nil
 			}
-			*c = value.ChainIC{Recv: recv, Kind: v.Kind(), Slot: int32(i), Misses: c.Misses}
+			ic.Learn(value.ChainIC{Recv: recv, Kind: v.Kind(), Slot: int32(i), Misses: c.Misses})
 			return callGetter(ctx, h, r.Acc(), v)
 		}
 	}
@@ -1651,7 +1651,7 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 		if int(n.N) <= len(n.Protos) && n.Misses < chainMisses {
 			n.Slot = int32(i)
 			n.Misses++
-			*c = n
+			ic.Learn(n)
 		}
 		if r := p.Slots[i]; r.Kind() != value.KindAccessor {
 			return r, nil
@@ -1672,7 +1672,7 @@ func StoreNamed(ctx Ctx, h Host, v V, key string, x V, strict bool, ic *value.Pr
 		o.Slots[s] = x
 		return nil
 	}
-	c := &ic.Chain
+	c := ic.Known()
 	if c.Next != nil && c.Recv == o.Shape.ID && !o.NoExt && c.Match(o.Proto) {
 		o.Shape = c.Next
 		o.Slots = append(o.Slots, x)
@@ -1702,14 +1702,14 @@ func StoreNamed(ctx Ctx, h Host, v V, key string, x V, strict bool, ic *value.Pr
 	if !o.Shape.Dict() && n.Misses < chainMisses {
 		n.Next = o.Shape
 		n.Misses++
-		*c = n
+		ic.Learn(n)
 	}
 	return nil
 }
 
 // DefineNamed adds a property to an object literal under construction.
 func DefineNamed(o *value.Object, key string, x V, ic *value.PropertyIC) {
-	c := &ic.Chain
+	c := ic.Known()
 	if c.Next != nil && c.Recv == o.Shape.ID {
 		o.Shape = c.Next
 		o.Slots = append(o.Slots, x)
@@ -1719,7 +1719,7 @@ func DefineNamed(o *value.Object, key string, x V, ic *value.PropertyIC) {
 	n := len(o.Slots)
 	o.Define(key, x, value.DefaultFlags)
 	if !o.Shape.Dict() && len(o.Slots) == n+1 {
-		*c = value.ChainIC{Recv: from, Kind: value.KindObject, Next: o.Shape}
+		ic.Learn(value.ChainIC{Recv: from, Kind: value.KindObject, Next: o.Shape})
 	}
 }
 
