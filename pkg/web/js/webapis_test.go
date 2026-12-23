@@ -23,6 +23,7 @@ import (
 	"image/png"
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -660,5 +661,34 @@ func TestElementAndAttributeNames(t *testing.T) {
 		return no;`, &got)
 	if len(got) > 0 {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestDropDownSelection(t *testing.T) {
+	p := loadPage(t, 300, 200)
+	var got []string
+	evalTo(t, p, `
+		const out = [], f = document.createElement("form");
+		document.body.append(f);
+		const show = (s) => [s.selectedIndex, s.value, Array.from(s.selectedOptions, (o) => o.value).join("+"), Array.from(s.options, (o) => +o.selected).join(""), new FormData(f).getAll("s").join("+")].join("|");
+		const make = (h) => { f.innerHTML = h; return f.firstChild; };
+		let s = make("<select name=s><option>a<option>b</select>");
+		out.push(show(s));
+		s.value = "b"; out.push(show(s));
+		s.value = "nothing"; out.push(show(s));
+		s.options[1].selected = true; out.push(show(s));
+		s.options[1].selected = false; out.push(show(s));
+		s.selectedIndex = -1; out.push(show(s));
+		out.push(show(make("<select name=s><option disabled>a<optgroup disabled><option>b</optgroup><option>c</select>")));
+		out.push(show(make("<select name=s><option disabled selected>a<option>b</select>")));
+		out.push(show(make("<select name=s><option selected>a<option selected>b</select>")));
+		out.push(show(make("<select name=s size=3><option>a<option>b</select>")));
+		out.push(show(make("<select name=s multiple><option>a<option selected>b<option selected>c</select>")));
+		out.push(show(make("<select name=s></select>")));
+		return out;`, &got)
+	want := []string{"0|a|a|10|a", "1|b|b|01|b", "-1|||00|", "1|b|b|01|b", "0|a|a|10|a", "-1|||00|",
+		"2|c|c|001|c", "0|a|a|10|", "1|b|b|01|b", "-1|||00|", "1|b|b+c|011|b+c", "-1||||"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

@@ -1533,11 +1533,26 @@
   Object.defineProperty(Button.prototype, "type", { get() { const t = (this.getAttribute("type") || "submit").toLowerCase(); return ["submit", "reset", "button"].includes(t) ? t : "submit"; }, set(v) { this.setAttribute("type", v); } });
   const Select = html("HTMLSelectElement", ["select"], [["name"], ["disabled", "bool"], ["multiple", "bool"], ["required", "bool"], ["size", "int"]]);
   mix(Select, control);
+  // A drop-down always shows an option: the last one marked as selected, or else
+  // the first that is not disabled, unless a script chose one that is not there.
+  const chosen = (s) => {
+    const all = Array.from(s.options), l = all.filter((o) => o.hasAttribute("selected"));
+    if (s.multiple) return l;
+    if (l.length) return l.slice(-1);
+    if (parseInt(s.getAttribute("size"), 10) > 1 || ex(s).none) return l;
+    const o = all.find((o) => !o.disabled && !(o.parentNode.localName === "optgroup" && o.parentNode.disabled));
+    return o ? [o] : l;
+  };
+  const choose = (s, is) => {
+    const all = Array.from(s.options), i = all.findIndex(is);
+    all.forEach((o, j) => setFlag(o, "selected", j === i));
+    ex(s).none = i < 0;
+  };
   Object.defineProperties(Select.prototype, {
     options: { get() { return this.querySelectorAll("option"); } },
-    selectedOptions: { get() { return Array.from(this.options).filter((o) => o.selected); } },
-    selectedIndex: { get() { return Array.from(this.options).findIndex((o) => o.selected); }, set(i) { Array.from(this.options).forEach((o, j) => { o.selected = j === i; }); } },
-    value: { get() { const o = this.selectedOptions[0] || this.options[0]; return o ? o.value : ""; }, set(v) { Array.from(this.options).forEach((o) => { o.selected = o.value === String(v); }); } },
+    selectedOptions: { get() { return chosen(this); } },
+    selectedIndex: { get() { return Array.from(this.options).indexOf(chosen(this)[0]); }, set(i) { i |= 0; choose(this, (o, j) => j === i); } },
+    value: { get() { const o = chosen(this)[0]; return o ? o.value : ""; }, set(v) { v = String(v); choose(this, (o) => o.value === v); } },
     length: { get() { return this.options.length; } },
     type: { get() { return this.multiple ? "select-multiple" : "select-one"; } },
   });
@@ -1547,10 +1562,11 @@
   Object.defineProperties(Option.prototype, {
     value: { get() { return this.getAttribute("value") ?? this.textContent.trim(); }, set(v) { this.setAttribute("value", v); } },
     text: { get() { return this.textContent; }, set(v) { this.textContent = v; } },
-    selected: { get() { checkNode(this); return this.hasAttribute("selected"); },
+    selected: { get() { checkNode(this); const s = this.closest("select"); return s && !s.multiple ? chosen(s)[0] === this : this.hasAttribute("selected"); },
       set(v) {
-        const s = v && this.closest("select");
-        if (s && !s.multiple) for (const o of s.options) if (o !== this) setFlag(o, "selected", false);
+        const s = this.closest("select");
+        if (s) ex(s).none = false;
+        if (v && s && !s.multiple) for (const o of s.options) if (o !== this) setFlag(o, "selected", false);
         setFlag(this, "selected", !!v);
       } },
     defaultSelected: { get() { return this.hasAttribute("selected"); }, set(v) { this.toggleAttribute("selected", !!v); } },

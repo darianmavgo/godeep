@@ -1457,11 +1457,7 @@
           } else if (tag === "button") {
             if (el === submitter) this._entries.push([name, el.value]);
           } else if (tag === "select") {
-            if (el.multiple) {
-              for (const o of el.selectedOptions) this._entries.push([name, o.value]);
-            } else {
-              this._entries.push([name, el.value]);
-            }
+            for (const o of el.selectedOptions) if (!o.disabled) this._entries.push([name, o.value]);
           } else if (tag === "textarea") {
             this._entries.push([name, el.value]);
           }
