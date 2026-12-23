@@ -6,6 +6,7 @@
 //	go run ./tools/v8conf -suite mjsunit/es6   # one directory
 //	go run ./tools/v8conf -run array-splice -v # some tests, with messages
 //	go run ./tools/v8conf -base old.json       # what changed since old.json
+//	go run ./tools/v8conf -test262 DIR         # test262 instead, see test262.go
 //
 // The checkout comes from -v8, then $V8_SRC, then the usual Chromium
 // locations under the home directory. No test is copied into this repo.
@@ -19,6 +20,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,15 +54,24 @@ func main() {
 	worker := flag.Bool("worker", false, "internal: run tests named on stdin")
 	big := flag.Bool("big", false, "run tests that need more memory or time again, with V8's own limits")
 	heap := flag.Int("heap", 900, "internal: MB of heap a worker may use")
+	dir262 := flag.String("test262", "", "run test262 from this checkout instead; -suite then names directories under its test/")
+	depth := flag.Int("depth", 2, "with -test262: how many directories make an area")
 	flag.Parse()
 
-	root, err := findV8(*src)
+	root, err := *src, error(nil)
+	if !strings.HasSuffix(root, ".zip") { // of test/test262, for -test262
+		root, err = findV8(root)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "v8conf:", err)
 		os.Exit(1)
 	}
 	if *worker {
-		runWorker(root, *limit, *heap)
+		runWorker(root, *dir262, *limit, *heap)
+		return
+	}
+	if *dir262 != "" {
+		main262(root, *dir262, *suites, *run, *workers, *limit, *heap, *depth, *verbose, *out, *base)
 		return
 	}
 	tests, err := listTests(root, strings.Split(*suites, ","), *run)
@@ -78,14 +89,65 @@ func main() {
 			fmt.Fprintln(os.Stderr, "v8conf:", err)
 		}
 	}
-	if *out != "" {
-		b, _ := json.MarshalIndent(results, "", " ")
-		if err := os.WriteFile(*out, b, 0o644); err != nil {
-			fmt.Fprintln(os.Stderr, "v8conf:", err)
-			os.Exit(1)
-		}
+	save(*out, results)
+}
+
+func save(file string, results []result) {
+	if file == "" {
+		return
+	}
+	b, _ := json.MarshalIndent(results, "", " ")
+	if err := os.WriteFile(file, b, 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, "v8conf:", err)
+		os.Exit(1)
 	}
 }
+
+func main262(root, dir, suites, run string, workers int, limit time.Duration, heap, depth int, verbose bool, out, base string) {
+	if suites == defaultSuites {
+		suites = "annexB,built-ins,intl402,language,staging"
+	}
+	own, suite, err := open262(root, dir)
+	var x expectations
+	if err == nil {
+		x, err = readStatus(own)
+	}
+	var tests []string
+	var skipped []result
+	if err == nil {
+		tests, skipped, err = list262(suite, strings.Split(suites, ","), run)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "v8conf:", err)
+		os.Exit(1)
+	}
+	test262 = dir
+	kept := tests[:0]
+	for _, t := range tests {
+		if x.of(t) == "SKIP" {
+			skipped = append(skipped, result{Test: t, Status: "skip", Msg: "V8 skips it"})
+		} else {
+			kept = append(kept, t)
+		}
+	}
+	results := append(runAll(root, kept, workers, limit, heap), skipped...)
+	if verbose {
+		for _, r := range results {
+			if r.Status != "pass" && r.Status != "skip" && x.of(r.Test) == "" {
+				fmt.Printf("%-8s %s: %s\n", r.Status, r.Test, r.Msg)
+			}
+		}
+	}
+	report262(results, x, depth)
+	if base != "" {
+		if err := compare(base, results); err != nil {
+			fmt.Fprintln(os.Stderr, "v8conf:", err)
+		}
+	}
+	save(out, results)
+}
+
+var test262 string // the checkout that workers are told of
 
 func findV8(arg string) (string, error) {
 	var tries []string
@@ -257,7 +319,7 @@ func (t *tail) Write(p []byte) (int, error) {
 }
 
 func startWorker(exe, root string, limit time.Duration, heap int) (*proc, error) {
-	cmd := exec.Command(exe, "-worker", "-v8", root, "-timeout", limit.String(), "-heap", strconv.Itoa(heap))
+	cmd := exec.Command(exe, "-worker", "-v8", root, "-test262", test262, "-timeout", limit.String(), "-heap", strconv.Itoa(heap))
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -312,14 +374,18 @@ func (w *proc) stop() {
 	_ = w.cmd.Wait()
 }
 
-func runWorker(root string, limit time.Duration, heap int) {
+func runWorker(root, dir262 string, limit time.Duration, heap int) {
 	if err := limitMemory(uintptr(heap+heap/3) << 20); err != nil {
 		fmt.Fprintln(os.Stderr, "v8conf: memory limit:", err)
 		os.Exit(1)
 	}
 	debug.SetMemoryLimit(int64(heap) << 20 * 2 / 3)
 	debug.SetGCPercent(200)
-	harness, err := os.ReadFile(filepath.Join(root, "test", "mjsunit", "mjsunit.js"))
+	var harness []byte
+	var err error
+	if dir262 == "" {
+		harness, err = os.ReadFile(filepath.Join(root, "test", "mjsunit", "mjsunit.js"))
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -329,10 +395,21 @@ func runWorker(root string, limit time.Duration, heap int) {
 	// deoptimized", the state V8's stress modes report, for which mjsunit.js skips
 	// its is-it-optimized assertions.
 	harness = bytes.ReplaceAll(harness, []byte("return %GetOptimizationStatus(fun);"), []byte("return 5;"))
+	var own, suite fs.FS
+	if dir262 != "" {
+		if own, suite, err = open262(root, dir262); err != nil {
+			fmt.Fprintln(os.Stderr, "v8conf:", err)
+			os.Exit(1)
+		}
+	}
 	enc := json.NewEncoder(os.Stdout)
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
-		_ = enc.Encode(runTest(root, string(harness), sc.Text(), limit))
+		if name := sc.Text(); strings.HasPrefix(name, t262) {
+			_ = enc.Encode(run262(own, suite, name, limit))
+		} else {
+			_ = enc.Encode(runTest(root, string(harness), name, limit))
+		}
 	}
 }
 

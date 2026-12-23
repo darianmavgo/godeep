@@ -176,8 +176,13 @@ func (o *options) increment() int {
 
 // unit reads a unit option: NoUnit if it is not given.
 func (o *options) unit(key string, auto bool) temporal.Unit {
-	s := o.str(key, "")
-	if o.err != nil || s == "" && o.raw(key).Kind() == kindUndef {
+	v := o.raw(key)
+	if o.err != nil || v.Kind() == kindUndef {
+		return temporal.NoUnit
+	}
+	s, err := ignition.ToStr(o.ctx, o.iso, v)
+	if err != nil {
+		o.err = err
 		return temporal.NoUnit
 	}
 	if s == "auto" && auto {
@@ -1993,7 +1998,11 @@ func (iso *Isolate) installZoned(t *temporalClasses, class tClassMaker) {
 			if err != nil {
 				return V{}, err
 			}
-			n := temporal.Round(new(big.Int).Sub(x.ns, from), to.Sub(to, from), m)
+			gone, length := new(big.Int).Sub(x.ns, from), to.Sub(to, from)
+			if gone.Cmp(length) >= 0 { // the clocks went back over midnight
+				gone.Sub(length, big.NewInt(1))
+			}
+			n := temporal.Round(gone, length, m)
 			n.Add(n, from)
 			return c.result(&tZoned{n, x.zone, x.cal}, temporal.CheckInstant(n))
 		}
@@ -2452,6 +2461,9 @@ func (iso *Isolate) temporalLocale(ctx Ctx, x any, locales, opts V, need, def st
 	if err != nil {
 		return V{}, err
 	}
+	if (need == "year-month" || need == "month-day") && f.timeStyle != "" {
+		return V{}, iso.typeError("Invalid option : timeStyle")
+	}
 	if zoned {
 		if z.cal != temporal.ISO && z.cal.ID != f.ca {
 			return V{}, iso.throw("RangeError", "Calendar %s does not match %s", z.cal.ID, f.ca)
@@ -2519,6 +2531,9 @@ func (iso *Isolate) temporalFormat(f *dateFormat, x any) (*dateFormat, float64, 
 		}
 		if clock {
 			g.hour, g.minute, g.second = "numeric", "numeric", "numeric"
+		}
+		if !date {
+			g.era = ""
 		}
 		return &g, nsToMs(dt.UTC()), nil
 	}

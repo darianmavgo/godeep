@@ -1248,7 +1248,7 @@ func (iso *Isolate) installIntl() {
 		case "numberingSystem":
 			l = cldr.NumberingSystems()
 		case "timeZone":
-			l = append(slices.DeleteFunc(cldr.Zones(), func(z string) bool { return strings.HasPrefix(z, "Etc/U") || !strings.Contains(z, "/") }), "UTC")
+			l = append(slices.DeleteFunc(cldr.Zones(), func(z string) bool { return strings.HasPrefix(z, "Etc/U") || z == "Etc/GMT" || !strings.Contains(z, "/") }), "UTC")
 		case "unit":
 			l = append(l, unitNames...)
 		default:

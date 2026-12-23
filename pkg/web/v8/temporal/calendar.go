@@ -647,7 +647,7 @@ func (c *Calendar) YearMonthFrom(f Fields, constrain bool) (Date, error) {
 // MonthDayFrom resolves a month and day to a date in a reference year: the
 // latest one up to 1972 that has the day, or else the first one after.
 func (c *Calendar) MonthDayFrom(f Fields, constrain bool) (Date, error) {
-	if err := c.need(f, c != ISO && f.Code == nil, true); err != nil {
+	if err := c.need(f, c != ISO && (f.Code == nil || f.Month != nil), true); err != nil {
 		return Date{}, err
 	}
 	day, code := *f.Day, ""
@@ -714,7 +714,7 @@ func (c *Calendar) MonthDayFrom(f Fields, constrain bool) (Date, error) {
 	if !constrain {
 		return Date{}, rangeErr("Invalid day: %d", day)
 	}
-	if bestLen == 0 { // a leap month that no year near has
+	if bestLen == 0 || leap && bestLen < 30 && c.ID != "hebrew" { // no year near has the leap month with this day
 		return c.MonthDayFrom(Fields{Code: ptr(fmt.Sprintf("M%02d", num)), Day: &day}, true)
 	}
 	return best, nil
@@ -744,7 +744,7 @@ func (c *Calendar) balance(y, m int) (int, int) {
 
 // Add moves a date by years, months, weeks and days in that order.
 func (c *Calendar) Add(d Date, u DateDuration, constrain bool) (Date, error) {
-	const far = 2 * maxDays
+	const far = 2*maxDays + 1000
 	if u.Years > maxYear || u.Years < -maxYear || u.Months > 13*maxYear || u.Months < -13*maxYear || u.Weeks > far || u.Weeks < -far || u.Days > far || u.Days < -far {
 		return Date{}, rangeErr("Date is outside the supported range")
 	}
@@ -781,22 +781,21 @@ func (c *Calendar) Until(a, b Date, largest Unit) DateDuration {
 		// past reports whether a moved by years and months is beyond b.
 		past := func(years, months int) bool {
 			y := from.Year + years
-			var cs int
-			if months == 0 {
-				if cs = cmp(y, to.Year); cs == 0 {
-					cs = strings.Compare(from.Code, to.Code)
+			beyond := func(year, month int) bool {
+				if year == 0 {
+					year = month
 				}
-			} else {
-				m, _ := c.month(c.year(y), from.Code, true)
-				y, m = c.balance(y, m+months)
-				if cs = cmp(y, to.Year); cs == 0 {
-					cs = cmp(m, to.Month)
+				if year == 0 {
+					year = cmp(from.Day, to.Day)
 				}
+				return year*sign > 0
 			}
-			if cs == 0 {
-				cs = cmp(from.Day, to.Day)
+			if months == 0 && beyond(cmp(y, to.Year), strings.Compare(from.Code, to.Code)) {
+				return true
 			}
-			return cs*sign > 0
+			m, _ := c.month(c.year(y), from.Code, true)
+			y, m = c.balance(y, m+months)
+			return beyond(cmp(y, to.Year), cmp(m, to.Month))
 		}
 		years, months := 0, 0
 		if largest == Year {
@@ -805,7 +804,7 @@ func (c *Calendar) Until(a, b Date, largest Unit) DateDuration {
 				years -= sign
 			}
 		} else {
-			months = (to.Year - from.Year) * c.months()
+			months = (to.Year-from.Year)*c.months() + to.Month - from.Month
 			if months -= 2 * sign; months*sign < 0 {
 				months = 0
 			}
