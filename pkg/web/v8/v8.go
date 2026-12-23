@@ -64,6 +64,7 @@ type Isolate struct {
 	// shipped on: a private member cannot be added to a non-extensible object.
 	privateOnNonExtensible bool
 	disallowCodegen        bool
+	unsafeFunctionCtor     bool
 	experimentalRegexp     bool
 	hiddenFns              map[*value.Function]bool
 	randSeed               uint64
@@ -215,6 +216,10 @@ func (iso *Isolate) SetCanBlock(on bool) { iso.noBlock = !on }
 
 // SetDisallowCodegenFromStrings makes eval and the Function constructors throw.
 func (iso *Isolate) SetDisallowCodegenFromStrings(on bool) { iso.disallowCodegen = on }
+
+// SetAllowUnsafeFunctionConstructor lets a script call the Function constructor
+// of a realm whose global object it has no access to, as V8's flag of that name.
+func (iso *Isolate) SetAllowUnsafeFunctionConstructor(on bool) { iso.unsafeFunctionCtor = on }
 
 func (iso *Isolate) codegenAllowed() error {
 	if iso.disallowCodegen {

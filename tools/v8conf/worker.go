@@ -106,6 +106,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	throws := false
 	privateOnNonExtensible := true
 	disallowCodegen := false
+	unsafeFunctionCtor := false
 	bufferLimit := 0
 	chunking := false
 	experimentalRegexp := false
@@ -114,16 +115,16 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	for _, line := range strings.Split(src, "\n") {
 		if l, ok := strings.CutPrefix(line, "// Files:"); ok {
 			for _, f := range strings.Fields(l) {
-			h, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
-			if err != nil {
-				r.Msg = err.Error()
-				return r
-			}
-			text, missing := expand(root, string(h), 0)
-			if missing != "" {
-				return result{Test: name, Status: "skip", Msg: missing}
-			}
-			harness += "\n" + text
+				h, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+				if err != nil {
+					r.Msg = err.Error()
+					return r
+				}
+				text, missing := expand(root, string(h), 0)
+				if missing != "" {
+					return result{Test: name, Status: "skip", Msg: missing}
+				}
+				harness += "\n" + text
 			}
 		}
 		if strings.HasPrefix(line, "// Flags:") && strings.Contains(line, "--throws") {
@@ -145,6 +146,9 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 			}
 			if strings.Contains(line, "--disallow-code-generation-from-strings") {
 				disallowCodegen = true
+			}
+			if strings.Contains(line, "--allow-unsafe-function-constructor") {
+				unsafeFunctionCtor = true
 			}
 			if _, rest, ok := strings.Cut(line, "--random-seed="); ok {
 				if n, err := strconv.ParseUint(strings.Fields(rest)[0], 10, 64); err == nil {
@@ -288,6 +292,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		iso.TrackRejections()
 	}
 	iso.SetDisallowCodegenFromStrings(disallowCodegen)
+	iso.SetAllowUnsafeFunctionConstructor(unsafeFunctionCtor)
 	iso.SetArrayBufferLimit(bufferLimit)
 	if randomSeed != 0 {
 		iso.SetRandomSeed(randomSeed)
