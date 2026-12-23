@@ -18,6 +18,7 @@ import (
 
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/cache"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/go-git/go-billy/v5"
@@ -45,7 +46,39 @@ type vfsLockTable struct {
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
 	writers map[string]*vfsRWFile
+	// exec is the files git has as executable. Volumes can't be told
+	// (vfs.Writable has no modes, FAT has nowhere to put one), and without
+	// this every such file would show as changed, and lose its mode in the
+	// next commit.
+	exec map[string]bool
 }
+
+func (t *vfsLockTable) setExec(full string, on bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if on {
+		if t.exec == nil {
+			t.exec = map[string]bool{}
+		}
+		t.exec[full] = true
+	} else {
+		delete(t.exec, full)
+	}
+}
+
+// info is fi with the mode git knows.
+func (t *vfsLockTable) info(full string, fi os.FileInfo) os.FileInfo {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.exec[full] && fi.Mode().IsRegular() {
+		return execInfo{fi}
+	}
+	return fi
+}
+
+type execInfo struct{ os.FileInfo }
+
+func (i execInfo) Mode() os.FileMode { return i.FileInfo.Mode() | 0o111 }
 
 // writer is the file open for writing at full, or nil.
 func (t *vfsLockTable) writer(full string) *vfsRWFile {
@@ -137,7 +170,7 @@ func (b *vfsBilly) Stat(name string) (os.FileInfo, error) {
 	if err != nil {
 		return nil, &fs.PathError{Op: "stat", Path: name, Err: notExist(err)}
 	}
-	return fi, nil
+	return b.locks.info(full, fi), nil
 }
 
 // notExist keeps fs.ErrNotExist visible to os.IsNotExist, which go-git
@@ -166,7 +199,7 @@ func (b *vfsBilly) ReadDir(name string) ([]os.FileInfo, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, fi)
+		out = append(out, b.locks.info(path.Join(full, e.Name()), fi))
 	}
 	return out, nil
 }
@@ -304,7 +337,7 @@ func (b *vfsBilly) Open(name string) (billy.File, error) {
 	return b.OpenFile(name, os.O_RDONLY, 0)
 }
 
-func (b *vfsBilly) OpenFile(name string, flag int, _ os.FileMode) (billy.File, error) {
+func (b *vfsBilly) OpenFile(name string, flag int, perm os.FileMode) (billy.File, error) {
 	full, err := b.resolve(name)
 	if err != nil {
 		return nil, err
@@ -341,6 +374,9 @@ func (b *vfsBilly) OpenFile(name string, flag int, _ os.FileMode) (billy.File, e
 	}
 	st, serr := fs.Stat(b.vol, full)
 	exists := serr == nil
+	if !exists && flag&os.O_CREATE != 0 {
+		b.locks.setExec(full, perm&0o111 != 0)
+	}
 	switch {
 	case exists && flag&os.O_CREATE != 0 && flag&os.O_EXCL != 0:
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrExist}
@@ -664,6 +700,15 @@ func openVFSGitRepo(ctx context.Context, env Env, dir string) (*vfsRepo, error) 
 			r, err := git.Open(filesystem.NewStorage(dot, cache.NewObjectLRUDefault()), wt)
 			if err != nil {
 				return nil, err
+			}
+			idx, err := r.Storer.Index()
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range idx.Entries {
+				if e.Mode == filemode.Executable {
+					wt.locks.setExec(join(e.Name), true)
+				}
 			}
 			return &vfsRepo{r: r, wt: wt, root: cur, vol: volName, prefix: relBelow(cur, rel)}, nil
 		}

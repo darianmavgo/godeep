@@ -30,3 +30,11 @@ const GoCommand = "cmd/go/invoke;cmd/compile/invoke,cmd/asm/invoke,cmd/link/invo
 func Start(root string) bool {
 	return start(root)
 }
+
+// Stop frees what the packages of root hold: their variables go back to
+// what the binary holds, as Start does, but nothing is initialised. Call it
+// when root's program has finished and nothing it started still runs; the
+// next thing to use root's packages must be Start.
+func Stop(root string) {
+	stop(root)
+}

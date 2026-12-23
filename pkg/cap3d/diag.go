@@ -99,7 +99,8 @@ var diagReadSink uint64
 // MeasureByteReadMBps measures actual sequential byte-read bandwidth (MB/s) on
 // buf using the same 3-of-4-byte BGRA access pattern as BlitToSurface. On
 // Apple M1 Pro, Normal Non-Cacheable DMA buffers measure orders of magnitude
-// slower than cached Go heap RAM. Bounded to <= 20 ms so startup never stalls.
+// slower than cached Go heap RAM. It stops after the first pass that ends 10 ms
+// or more from the start, so startup never stalls.
 func MeasureByteReadMBps(buf []byte) float64 {
 	n := len(buf)
 	if n < 4096 {
@@ -109,25 +110,20 @@ func MeasureByteReadMBps(buf []byte) float64 {
 		n = 256 * 1024
 	}
 	n &^= 3
-	const maxDur = 20 * time.Millisecond
-	t0 := time.Now()
+	// Many clock steps long: Windows' clock moves in steps of 0.5 ms or more,
+	// and one pass over cached RAM is shorter than that.
+	const minDur = 10 * time.Millisecond
 	var sum uint64
 	var bytesRead int64
-	for passes := 0; passes < 64; passes++ {
+	var el time.Duration
+	for t0 := time.Now(); el < minDur; el = time.Since(t0) {
 		for i := 0; i < n; i += 4 {
 			sum += uint64(buf[i]) + uint64(buf[i+1]) + uint64(buf[i+2])
 		}
 		bytesRead += int64(n/4) * 3
-		if passes >= 1 && time.Since(t0) >= maxDur {
-			break
-		}
 	}
 	diagReadSink ^= sum
-	el := time.Since(t0).Seconds()
-	if el <= 0 {
-		return 0
-	}
-	return float64(bytesRead) / (1024 * 1024) / el
+	return float64(bytesRead) / (1024 * 1024) / el.Seconds()
 }
 
 // FormatDiagReport builds a multi-line forensic summary explaining frame

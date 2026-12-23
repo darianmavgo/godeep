@@ -24,6 +24,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	asm "cmd/asm/invoke"
 	compile "cmd/compile/invoke"
@@ -88,7 +89,10 @@ func Run(name, dir string, env, args []string, out io.Writer, goroutine func(fun
 		}
 		defer os.Chdir(prev)
 	}
-	defer setenv(env)()
+	// GOGC is one setting for the whole program: compile must not raise it for
+	// itself, as it does unless GOGC is set (cmd/compile/internal/base,
+	// AdjustStartingHeap).
+	defer setenv(append(env[:len(env):len(env)], "GOGC=100"))()
 
 	prevArgs, prevFlags, prevUsage := os.Args, flag.CommandLine, flag.Usage
 	prevStdout, prevStderr, prevHook := os.Stdout, os.Stderr, os.ExitHook
@@ -122,7 +126,9 @@ func Run(name, dir string, env, args []string, out io.Writer, goroutine func(fun
 		runtime.Goexit()
 	}
 	done := make(chan any, 1)
+	ended := make(chan struct{})
 	if !goroutine(func() {
+		defer close(ended) // after the tool's own deferred calls
 		defer func() {
 			if r := recover(); r != nil {
 				done <- r
@@ -147,6 +153,14 @@ func Run(name, dir string, env, args []string, out io.Writer, goroutine func(fun
 	}
 	if code != 0 {
 		return ExitError(code)
+	}
+	// Free the tool's memory now, not when the same tool runs next: the last
+	// compile of a build would stay through its link. After a failure
+	// goroutines of the tool may still be running, so it keeps its state.
+	select {
+	case <-ended:
+		fresh.Stop("cmd/" + name + "/invoke")
+	case <-time.After(time.Second): // another goroutine called os.Exit
 	}
 	return nil
 }

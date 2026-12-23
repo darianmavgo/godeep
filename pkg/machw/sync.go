@@ -52,16 +52,12 @@ func SyncLive(ctx context.Context, db *sqlite3.Conn, info BootInfo) (updated int
 		return 0, err
 	}
 	byID := make(map[string]*Row, len(rows))
-	byCompatReg := make(map[string]*Row, len(rows))
-	byCompat := make(map[string][]*Row)
 	for i := range rows {
 		r := &rows[i]
 		byID[r.ID] = r
-		if r.RegBase != "" {
-			byCompatReg[r.Compatible+"|"+strings.ToLower(r.RegBase)] = r
-		}
-		byCompat[r.Compatible] = append(byCompat[r.Compatible], r)
 	}
+
+	match := NewMatcher(rows)
 
 	type observation struct {
 		status string
@@ -93,32 +89,13 @@ func SyncLive(ctx context.Context, db *sqlite3.Conn, info BootInfo) (updated int
 		if isReady && powerOnly(st.Compatible) {
 			status = StatusUntested
 		}
-		stateText := formatDevState(st)
+		stateText := FormatDevState(st)
 		if line := info.LastLine[st.Name]; line != "" {
 			stateText = line
 		}
 
-		// 1. Direct match by (compatible, reg[0].Base).
-		matched := false
-		if len(st.Reg) > 0 {
-			key := st.Compatible + "|" + fmt.Sprintf("%#x", st.Reg[0].Base)
-			if r, ok := byCompatReg[key]; ok {
-				record(r.ID, status, stateText)
-				matched = true
-			}
-		}
-		// 2. Named aliases used by board/applem1.
-		if !matched {
-			for _, id := range aliasTargets(st.Name, st.Compatible) {
-				record(id, status, stateText)
-				matched = true
-			}
-		}
-		// 3. Unique compatible fallback (for single-instance hardware like apple,t6000-smc).
-		if !matched {
-			if list := byCompat[st.Compatible]; len(list) == 1 {
-				record(list[0].ID, status, stateText)
-			}
+		for _, id := range match.IDs(st) {
+			record(id, status, stateText)
 		}
 	}
 
@@ -393,7 +370,9 @@ func statusRank(s string) int {
 	}
 }
 
-func formatDevState(st dev.Status) string {
+// FormatDevState is a device's state with its error, or with what its driver
+// says about itself.
+func FormatDevState(st dev.Status) string {
 	base := string(st.State)
 	if st.Err != nil {
 		return base + ": " + st.Err.Error()

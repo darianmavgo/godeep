@@ -37,6 +37,12 @@ func BuildFromFDT(dtb []byte) ([]Row, error) {
 	if err != nil {
 		return nil, fmt.Errorf("machw parse dtb: %w", err)
 	}
+	return BuildFromTree(root), nil
+}
+
+// BuildFromTree is BuildFromFDT for a tree that is parsed already (the one the
+// Mac booted with).
+func BuildFromTree(root *fdt.Node) []Row {
 	var rows []Row
 	seen := map[string]bool{}
 
@@ -86,7 +92,7 @@ func BuildFromFDT(dtb []byte) ([]Row, error) {
 		}
 		return rows[i].ID < rows[j].ID
 	})
-	return rows, nil
+	return rows
 }
 
 func siliconSecurityRows() []Row {

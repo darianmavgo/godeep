@@ -8,3 +8,5 @@ package fresh
 
 // The bootstrap toolchain is built with a Go without fresh starts.
 func start(root string) bool { return false }
+
+func stop(root string) {}

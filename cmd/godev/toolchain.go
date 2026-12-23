@@ -60,6 +60,11 @@ func init() {
 			for rel, f := range mod {
 				all["godeep/"+rel] = f
 			}
+			extras, err := r.extras(all)
+			if err != nil {
+				return err
+			}
+			all[kernelbuild.ExtrasFile] = treeFile{data: extras}
 			n, err := zipTree(dest, all)
 			if err != nil {
 				return fmt.Errorf("toolchain: %s: %w", dest, err)
@@ -130,7 +135,13 @@ type treeFile struct {
 
 // gorootTree is GOROOT for the kernel's go command.
 func (r *Run) gorootTree() (map[string]treeFile, error) {
-	goroot := r.V("GODEEP_GO_SRC")
+	// This checkout's own library, whatever toolchain GODEEP_GO_SRC names: the
+	// board code and the runtime change together, so one from another commit
+	// may not build this kernel.
+	goroot := r.Path("goos-godeep-goarch-arm64")
+	if _, err := os.Stat(filepath.Join(goroot, "src/internal/buildcfg/zbootstrap.go")); err != nil {
+		return nil, fmt.Errorf("toolchain: %s is not built, and the kernel's source needs its own (make toolchain-godeep): %w", goroot, err)
+	}
 	files := map[string]treeFile{}
 	for _, f := range []string{"VERSION", "go.env"} {
 		files[f] = treeFile{src: filepath.Join(goroot, f)}
@@ -172,6 +183,8 @@ type listPkg struct {
 	}
 	GoFiles, CgoFiles, SFiles, HFiles, EmbedFiles []string
 	IgnoredGoFiles, IgnoredOtherFiles             []string
+	TestGoFiles, XTestGoFiles                     []string
+	TestEmbedFiles, XTestEmbedFiles               []string
 	Error                                         *struct{ Err string }
 }
 
@@ -237,6 +250,9 @@ func (r *Run) moduleTree() (map[string]treeFile, error) {
 			}
 		}
 	}
+	if err := r.testFiles(files); err != nil {
+		return nil, err
+	}
 	for _, f := range []string{"go.mod", "go.sum"} {
 		files[f] = treeFile{src: r.Path(f)}
 	}
@@ -263,6 +279,89 @@ func (r *Run) moduleTree() (map[string]treeFile, error) {
 		}
 	}
 	return files, nil
+}
+
+// testFiles adds what go test reads: every package's tests and testdata, and
+// the modules the tests import. godeep runs tests as WebAssembly (apps/gocmd).
+func (r *Run) testFiles(files map[string]treeFile) error {
+	var out bytes.Buffer
+	env := append(r.godeepEnv(), "GOOS=wasip1", "GOARCH=wasm", "GOEXPERIMENT=")
+	// -e: some packages don't build for wasip1, and the rest still count.
+	if err := r.capture(env, &out, r.V("GODEEP_GO"), "list", "-e", "-deps", "-test", "-json", "./..."); err != nil {
+		return err
+	}
+	pkgs, err := decodePkgs(&out)
+	if err != nil {
+		return err
+	}
+	for _, p := range pkgs {
+		if p.Standard || p.Module == nil || p.Dir == "" || strings.Contains(p.ImportPath, " ") || strings.HasSuffix(p.ImportPath, ".test") {
+			continue
+		}
+		dir := "vendor/" + p.ImportPath
+		names := pkgFiles(p)
+		if p.Module.Main {
+			rel, err := filepath.Rel(r.root, p.Dir)
+			if err != nil || strings.HasPrefix(rel, "..") || strings.HasPrefix(filepath.ToSlash(rel), "bin/") {
+				continue
+			}
+			dir = filepath.ToSlash(rel)
+			// Files of tests for other systems are ignored files here.
+			for _, l := range [][]string{p.TestGoFiles, p.XTestGoFiles, p.TestEmbedFiles, p.XTestEmbedFiles, p.IgnoredGoFiles} {
+				names = append(names, l...)
+			}
+			err = filepath.WalkDir(filepath.Join(p.Dir, "testdata"), func(f string, d fs.DirEntry, err error) error {
+				if err != nil {
+					if os.IsNotExist(err) {
+						return nil
+					}
+					return err
+				}
+				if d.Type().IsRegular() {
+					rel, _ := filepath.Rel(p.Dir, f)
+					names = append(names, filepath.ToSlash(rel))
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+		}
+		for _, name := range names {
+			if at := path.Join(dir, name); files[at].src == "" {
+				files[at] = treeFile{src: filepath.Join(p.Dir, filepath.FromSlash(name))}
+			}
+		}
+	}
+	return nil
+}
+
+// extras lists the files of the archive that a checkout lacks
+// (kernelbuild.ExtrasFile).
+func (r *Run) extras(all map[string]treeFile) ([]byte, error) {
+	var out bytes.Buffer
+	if err := r.capture(nil, &out, "git", "ls-files", "-z"); err != nil {
+		return nil, err
+	}
+	tracked := map[string]bool{}
+	for _, f := range strings.Split(out.String(), "\x00") {
+		tracked[f] = true
+	}
+	var list []string
+	for name := range all {
+		in, ok := strings.CutPrefix(name, "godeep/")
+		if !ok {
+			if in, ok = strings.CutPrefix(name, "root/src/"); !ok {
+				continue
+			}
+			in = "goos-godeep-goarch-arm64/src/" + in
+		}
+		if !tracked[in] && !strings.HasPrefix(name, "godeep/vendor/") && name != "godeep/"+kernelbuild.CommitFile {
+			list = append(list, name)
+		}
+	}
+	slices.Sort(list)
+	return []byte(strings.Join(list, "\n") + "\n"), nil
 }
 
 // pkgFiles are the files of p's directory that a build reads with any tags.
@@ -293,8 +392,12 @@ func (r *Run) goList(args []string) ([]listPkg, error) {
 	if err := r.capture(r.godeepEnv(), &out, r.V("GODEEP_GO"), args...); err != nil {
 		return nil, err
 	}
+	return decodePkgs(&out)
+}
+
+func decodePkgs(out io.Reader) ([]listPkg, error) {
 	var pkgs []listPkg
-	dec := json.NewDecoder(&out)
+	dec := json.NewDecoder(out)
 	for {
 		var p listPkg
 		if err := dec.Decode(&p); err == io.EOF {

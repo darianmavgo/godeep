@@ -1045,6 +1045,18 @@ func (b *Builder) build(ctx context.Context, a *Action) (err error) {
 	}
 
 	a.built = objpkg
+	if base.RunsTool("compile") && !cfg.BuildWork {
+		// The work directory is in memory where tools run in-process
+		// (godeep), and would hold every package until the build ends. Use
+		// the archive updateBuildID just put in the cache, as a build that
+		// finds the package there does.
+		if file, _, err := cache.GetFile(cache.Default(), a.actionID); err == nil {
+			a.built = file
+			if err := sh.RemoveAll(objpkg); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 

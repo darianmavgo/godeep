@@ -32,6 +32,12 @@ const Fresh = "cmd/go/invoke;cmd/compile/invoke,cmd/asm/invoke,cmd/link/invoke"
 // short commit the tree was made from: the tree has no .git.
 const CommitFile = "COMMIT"
 
+// ExtrasFile, beside the two trees in the archive make toolchain-sync writes,
+// lists the files git doesn't have (keys, firmware, generated sources), one
+// path in the archive on each line. A build of a checkout takes them from the
+// archive.
+const ExtrasFile = "EXTRAS"
+
 // RAM is the board's RAM base as a number (tools/mkimage).
 func (b Board) RAM() (uint64, error) { return strconv.ParseUint(b.RAMBase, 0, 64) }
 
@@ -61,3 +67,8 @@ func (b Board) LinkFlags(base, commit string) string {
 	}
 	return base + " -fresh=" + Fresh
 }
+
+// CompileFlags is -gcflags for a build inside godeep, where the packages
+// being linked are all in memory: the kernel is linked without debug
+// information (-w), so the compiler need not write it, a quarter of them.
+const CompileFlags = "all=-dwarf=false"

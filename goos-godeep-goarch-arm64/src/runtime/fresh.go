@@ -97,6 +97,27 @@ func freshCopy(lo, hi uintptr) []byte {
 //
 //go:linkname freshStart cmd/internal/fresh.start
 func freshStart(name string) bool {
+	r := freshReset(name)
+	if r == nil {
+		return false
+	}
+	doInit(r.tasks)
+	return true
+}
+
+// freshStop returns the packages of root to their state at startup and
+// leaves them there, so that what their variables held can be collected:
+// what the exit of root's process would free. The caller has seen root's
+// main function finish; nothing may run root's code until its next start.
+//
+//go:linkname freshStop cmd/internal/fresh.stop
+func freshStop(name string) {
+	freshReset(name)
+}
+
+// freshReset puts the variables of root's packages back to what the binary
+// holds. It returns nil if root is not a fresh root of this program.
+func freshReset(name string) *freshRoot {
 	var r *freshRoot
 	for i := range fresh_roots {
 		if fresh_roots[i].name == name {
@@ -104,7 +125,7 @@ func freshStart(name string) bool {
 		}
 	}
 	if r == nil {
-		return false
+		return nil
 	}
 	// No GC runs while the world is stopped this way, so the pointers
 	// dropped here need no write barriers.
@@ -120,8 +141,7 @@ func freshStart(name string) bool {
 		}
 	}
 	startTheWorldGC(stw)
-	doInit(r.tasks)
-	return true
+	return r
 }
 
 func freshRestore(a, b, lo uintptr, saved []byte) {
