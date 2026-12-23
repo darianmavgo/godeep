@@ -459,10 +459,7 @@ func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols int) (
 	hasRow, hasCol := make([]bool, len(items)), make([]bool, len(items))
 	for i, it := range items {
 		p := &placed[i]
-		p.node, p.st = it, css.Initial()
-		if it.Type == dom.TypeElement {
-			p.st = e.style(it)
-		}
+		p.node, p.st = it, e.style(it)
 		if a, ok := areas.find(p.st); ok {
 			p.rowStart, p.rowSpan, p.colStart, p.colSpan = a.r0, a.r1-a.r0+1, a.c0, a.c1-a.c0+1
 			hasRow[i], hasCol[i] = true, true
@@ -533,21 +530,42 @@ func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols int) (
 	return placed, ncols, max(rows, 1)
 }
 
-// gridShareOf is what an item asks of its columns.
-func (e *engine) gridShareOf(n *dom.Node, start, span int, cbW float64) gridShare {
+// sharesNeeded reports which of an item's widths sizeGridTracks looks at:
+// the one with no line ended, and the one with every line ended that can be.
+func sharesNeeded(tracks []gridTrack, room gridRoom) (most, least bool) {
+	most = room.size < 0 && !room.least
+	for _, t := range tracks {
+		grows := t.maxKind == sizeAuto || t.maxKind == sizeMaxContent
+		most = most || t.minKind == sizeMaxContent || grows && !room.least
+		least = least || t.minKind == sizeMinContent || t.maxKind == sizeMinContent || t.fit > 0
+	}
+	return most, least
+}
+
+// gridShareOf is what an item asks of its columns. max is only right if most
+// is set, and min if least is.
+func (e *engine) gridShareOf(n *dom.Node, start, span int, cbW float64, most, least bool) gridShare {
 	s := gridShare{start: start, span: span}
 	if n.Type != dom.TypeElement {
 		s.min = e.minInlineWidth([]*dom.Node{n}, cbW)
-		s.auto, s.max = s.min, e.intrinsicInlineWidth([]*dom.Node{n}, cbW)
+		if s.auto = s.min; most {
+			s.max = e.intrinsicInlineWidth([]*dom.Node{n}, cbW)
+		}
 		return s
 	}
 	st := e.style(n)
 	ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
 	mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
-	s.min = e.minContentWidth(n, cbW) + ml + mr
-	s.max = max(s.min, e.intrinsicBorderBoxWidth(n, cbW)+ml+mr)
+	auto := st.Width.Unit == css.UnitAuto || st.Width.Unit == css.UnitPercent
+	free := auto && (st.Overflow == "hidden" || st.MinWidth.Unit != css.UnitAuto) // content doesn't hold it open
+	if most || least || !free {
+		s.min = e.minContentWidth(n, cbW) + ml + mr
+	}
+	if most {
+		s.max = max(s.min, e.intrinsicBorderBoxWidth(n, cbW)+ml+mr)
+	}
 	s.auto = s.min
-	if auto := st.Width.Unit == css.UnitAuto || st.Width.Unit == css.UnitPercent; auto && (st.Overflow == "hidden" || st.MinWidth.Unit != css.UnitAuto) {
+	if free {
 		pad := resolveSides(st.Padding, st.FontSize, cbW)
 		inner := pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
 		w := 0.0
@@ -559,7 +577,10 @@ func (e *engine) gridShareOf(n *dom.Node, start, span int, cbW float64) gridShar
 		} else {
 			w += inner
 		}
-		s.auto = min(s.auto, w+ml+mr)
+		if w += ml + mr; most || least {
+			w = min(s.min, w)
+		}
+		s.auto = w
 	}
 	return s
 }
@@ -574,12 +595,14 @@ func (e *engine) gridContentWidth(n *dom.Node, st *css.Style, cbW float64, least
 	tracks := parseGridTracks(st.GridTemplateCols, -1, st.ColGap, st.FontSize)
 	placed, cols, _ := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(tracks))
 	tracks = padTracks(tracks, cols)
+	room := gridRoom{size: -1, least: least}
+	needMost, needLeast := sharesNeeded(tracks, room)
 	shares := make([]gridShare, len(placed))
 	for i, p := range placed {
-		shares[i] = e.gridShareOf(p.node, p.colStart, p.colSpan, cbW)
+		shares[i] = e.gridShareOf(p.node, p.colStart, p.colSpan, cbW, needMost, needLeast)
 	}
 	sum, count := 0.0, 0
-	for _, w := range sizeGridTracks(tracks, shares, st.ColGap, gridRoom{size: -1, least: least}) {
+	for _, w := range sizeGridTracks(tracks, shares, st.ColGap, room) {
 		if w >= 0 {
 			sum += w
 			count++
@@ -668,14 +691,16 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 	ask := slices.ContainsFunc(cols, func(t gridTrack) bool {
 		return t.minKind != sizeFixed || t.maxKind != sizeFixed && t.maxKind != sizeFlex
 	})
+	columns := gridRoom{size: contentW, stretch: stretch}
+	most, least := sharesNeeded(cols, columns)
 	shares := make([]gridShare, len(placed))
 	for i, p := range placed {
 		shares[i] = gridShare{start: p.colStart, span: p.colSpan}
 		if ask {
-			shares[i] = e.gridShareOf(p.node, p.colStart, p.colSpan, contentW)
+			shares[i] = e.gridShareOf(p.node, p.colStart, p.colSpan, contentW, most, least)
 		}
 	}
-	colW := sizeGridTracks(cols, shares, st.ColGap, gridRoom{size: contentW, stretch: stretch})
+	colW := sizeGridTracks(cols, shares, st.ColGap, columns)
 	colX := placeGridTracks(colW, contentX, contentW, st.ColGap, st.JustifyContent)
 
 	// Rows whose height doesn't depend on what is in them are known already.

@@ -186,6 +186,11 @@ type engine struct {
 	anons        map[anonKey]*dom.Node
 	item         *dom.Node // the item of a flex box or a grid that is about to be laid out
 	tops         map[*dom.Node]knownTop
+	wordsOf      map[wordsKey][]atom
+	segments     map[*dom.Node][]segment
+	byRoom       map[*dom.Node]bool
+	spare        [][]atom
+	unstyled     *css.Style
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
 }
 
@@ -284,7 +289,10 @@ func (e *engine) style(n *dom.Node) *css.Style {
 			return s
 		}
 	}
-	return css.Initial()
+	if e.unstyled == nil {
+		e.unstyled = css.Initial()
+	}
+	return e.unstyled
 }
 
 func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
@@ -1151,7 +1159,7 @@ func (e *engine) intrinsicBorderBoxWidth(n *dom.Node, cbW float64) float64 {
 	if n == nil || n.Type != dom.TypeElement {
 		return 0
 	}
-	key := intrKey{node: n, cbW: int64(math.Round(cbW * 4))}
+	key := e.widthKey(n, cbW, false)
 	if v, ok := e.intrCache[key]; ok {
 		return v
 	}
@@ -1982,7 +1990,20 @@ func isAtomicInlineDisplay(d string) bool {
 	return false
 }
 
+// partition is the blocks in n and the runs of inline content between them.
 func (e *engine) partition(n *dom.Node) []segment {
+	segs, ok := e.segments[n]
+	if !ok {
+		segs = e.partitionUncached(n)
+		if e.segments == nil {
+			e.segments = map[*dom.Node][]segment{}
+		}
+		e.segments[n] = segs
+	}
+	return segs
+}
+
+func (e *engine) partitionUncached(n *dom.Node) []segment {
 	hasBlock := false
 	for _, c := range e.composedChildren(n) {
 		if e.isBlock(c) || e.containsBlock(c) || c.Type == dom.TypeElement && tablePart(e.style(c).Display) {
@@ -2139,8 +2160,9 @@ func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 	return h, ascent, h - ascent
 }
 
+// collect is what nodes put on lines. The caller releases it.
 func (e *engine) collect(nodes []*dom.Node, cbW, cbH float64, forMeasure bool) []atom {
-	var out []atom
+	out := e.atomRoom()
 	for _, n := range nodes {
 		e.collectOne(n, cbW, cbH, forMeasure, &out)
 	}
@@ -2154,10 +2176,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	if n.Type == dom.TypeText {
 		st := e.style(n.Parent)
 		start := len(*out)
-		e.appendText(n.Text, st, out)
-		for i := start; i < len(*out); i++ {
-			(*out)[i].node = n.Parent
-		}
+		*out = append(*out, e.words(n, st)...)
 		if !forMeasure && len(*out) > start {
 			u := e.standing(n.Parent)
 			for i := start; i < len(*out); i++ {

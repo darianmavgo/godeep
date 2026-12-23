@@ -108,7 +108,10 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 		maxLine = max(maxLine, cur-trailing)
 		cur, trailing, empty, space = 0, 0, true, false
 	}
-	for _, a := range e.collect(nodes, cbW, -1, true) {
+	atoms := e.collect(nodes, cbW, -1, true)
+	defer e.release(atoms)
+	for i := range atoms {
+		a := &atoms[i]
 		switch a.kind {
 		case atomBreak:
 			flush()
@@ -140,6 +143,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	clamp := e.clamp
 	e.clamp = nil // boxes on the lines have lines of their own
 	atoms := e.collect(nodes, maxW, cbH, false)
+	defer e.release(atoms)
 	e.clamp = clamp
 	var held []heldAt
 	for _, c := range e.held[mark:] {
