@@ -188,7 +188,7 @@ func startChrome(ctx context.Context, chromePath string, width, height int, head
 		fmt.Sprintf("--window-size=%d,%d", width, height),
 	}
 	if !headful {
-		args = append(args, "--headless=new", "--disable-gpu", "--hide-scrollbars")
+		args = append(args, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--disable-lcd-text")
 	}
 	args = append(args, extraArgs...)
 	args = append(args, "about:blank")
