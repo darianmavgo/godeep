@@ -15,6 +15,7 @@ import (
 // give in Chromium, as a string.
 var streamCases = []struct{ name, js, want string }{
 	{"pipeThrough", `async()=>(await all(R().body.pipeThrough(new TextDecoderStream()))).join("|")`, `héllo {"a":1}`},
+	{"split character", `async () => (await all(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([0xc3])); c.enqueue(new Uint8Array([0xa9, 65])); c.close() } }).pipeThrough(new TextDecoderStream()))).join("|")`, `éA`},
 	{"tee", `async()=>{const[a,b]=R().body.tee();return (await new Response(a).text())+(await new Response(b).text()).length}`, `héllo {"a":1}13`},
 	{"Response(stream)", `async()=>new Response(R().body).text()`, `héllo {"a":1}`},
 	{"Response(bytes)", `async()=>new Response(new Uint8Array([104,105])).text()`, `hi`},

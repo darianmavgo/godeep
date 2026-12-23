@@ -118,6 +118,7 @@ func New(opt Options) (*Runtime, error) {
 	r.initCSSOMHost()
 	r.initCanvasHost()
 	r.initWebAPIHost()
+	r.initTextHost()
 	return r, nil
 }
 
