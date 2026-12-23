@@ -85,6 +85,16 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 		r.Msg = err.Error()
 		return r
 	}
+	if strings.HasPrefix(name, "intl/") {
+		for _, f := range []string{"assert.js", "utils.js"} {
+			h, err := os.ReadFile(filepath.Join(root, "test", "intl", f))
+			if err != nil {
+				r.Msg = err.Error()
+				return r
+			}
+			harness += "\n" + string(h)
+		}
+	}
 	src := string(b)
 	throws := false
 	privateOnNonExtensible := true

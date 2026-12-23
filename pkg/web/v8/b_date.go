@@ -128,7 +128,7 @@ var (
 
 func yearString(y int) string {
 	if y < 0 {
-		return fmt.Sprintf("-%06d", -y)
+		return fmt.Sprintf("-%04d", -y)
 	}
 	return fmt.Sprintf("%04d", y)
 }

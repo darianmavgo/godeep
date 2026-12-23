@@ -3,6 +3,7 @@ package v8
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"reflect"
 	"regexp"
 	"slices"
@@ -460,13 +461,10 @@ func (iso *Isolate) newNumFormat(ctx Ctx, locales, opts V) (*numFormat, error) {
 		lo = cldr.CurrencyDigits(f.currency)
 		hi = lo
 		if f.notation != "standard" {
-			lo, hi = 0, 0
+			lo, hi = 0, 3
 		}
 	case "percent":
 		hi = 0
-	}
-	if f.notation == "compact" {
-		lo, hi = 0, 0
 	}
 	f.readDigits(o, lo, hi)
 	f.compact = o.str("compactDisplay", "short", "short", "long")
@@ -500,45 +498,94 @@ func (iso *Isolate) newNumFormat(ctx Ctx, locales, opts V) (*numFormat, error) {
 	return f, o.err
 }
 
+// readDigits implements SetNumberFormatDigitOptions.
 func (f *numFormat) readDigits(o *options, defMin, defMax int) {
 	f.minInt = o.num("minimumIntegerDigits", 1, 21, 1)
 	mnfd, mxfd := o.raw("minimumFractionDigits"), o.raw("maximumFractionDigits")
 	mnsd, mxsd := o.raw("minimumSignificantDigits"), o.raw("maximumSignificantDigits")
 	f.increment = o.num("roundingIncrement", 1, 5000, 1)
+	if o.err == nil && !slices.Contains([]int{1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000}, f.increment) {
+		o.err = o.iso.throw("RangeError", "roundingIncrement value is out of range.")
+	}
 	f.rounding = o.str("roundingMode", "halfExpand", "ceil", "floor", "expand", "trunc", "halfCeil", "halfFloor", "halfExpand", "halfTrunc", "halfEven")
 	f.priority = o.str("roundingPriority", "auto", "auto", "morePrecision", "lessPrecision")
 	f.zeros = o.str("trailingZeroDisplay", "auto", "auto", "stripIfInteger")
 	if o.err != nil {
 		return
 	}
-	if !slices.Contains([]int{1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000}, f.increment) {
-		o.err = o.iso.throw("RangeError", "roundingIncrement value is out of range.")
-		return
+	if f.increment != 1 {
+		defMax = defMin
 	}
-	if mnsd.Kind != kindUndef || mxsd.Kind != kindUndef {
+	hasSig := mnsd.Kind != kindUndef || mxsd.Kind != kindUndef
+	hasFrac := mnfd.Kind != kindUndef || mxfd.Kind != kindUndef
+	needSig, needFrac := hasSig || f.priority != "auto", true
+	if f.priority == "auto" && (hasSig || !hasFrac && f.notation == "compact") {
+		needFrac = false
+	}
+	if needSig {
 		f.minSig = o.checkNum(mnsd, "minimumSignificantDigits", 1, 21, 1)
 		f.maxSig = o.checkNum(mxsd, "maximumSignificantDigits", f.minSig, 21, 21)
-		if f.priority == "auto" {
-			f.minFrac, f.maxFrac = defMin, defMax
-			return
-		}
 	}
-	lo := o.checkNum(mnfd, "minimumFractionDigits", 0, 100, -1)
-	hi := o.checkNum(mxfd, "maximumFractionDigits", 0, 100, -1)
+	f.minFrac, f.maxFrac = defMin, defMax
 	switch {
-	case lo < 0 && hi < 0:
-		lo, hi = defMin, defMax
-		if f.notation == "compact" && f.maxSig == 0 {
-			f.minSig, f.maxSig, f.priority = 1, 2, "morePrecision"
+	case needFrac && hasFrac:
+		lo := o.checkNum(mnfd, "minimumFractionDigits", 0, 100, -1)
+		hi := o.checkNum(mxfd, "maximumFractionDigits", 0, 100, -1)
+		switch {
+		case lo < 0:
+			lo = min(defMin, hi)
+		case hi < 0:
+			hi = max(defMax, lo)
+		case lo > hi && o.err == nil:
+			o.err = o.iso.throw("RangeError", "maximumFractionDigits value is out of range.")
 		}
-	case lo < 0:
-		lo = min(defMin, hi)
-	case hi < 0:
-		hi = max(defMax, lo)
-	case lo > hi && o.err == nil:
-		o.err = o.iso.throw("RangeError", "maximumFractionDigits value is out of range.")
+		f.minFrac, f.maxFrac = lo, hi
+	case !needFrac && !needSig:
+		f.minFrac, f.maxFrac, f.minSig, f.maxSig, f.priority = 0, 0, 1, 2, "morePrecision"
 	}
-	f.minFrac, f.maxFrac = lo, hi
+	if f.increment != 1 && o.err == nil {
+		if f.maxSig > 0 {
+			o.err = o.iso.typeError("roundingIncrement value is invalid.")
+		} else if f.minFrac != f.maxFrac {
+			o.err = o.iso.throw("RangeError", "maximumFractionDigits not equal to minimumFractionDigits")
+		}
+	}
+}
+
+// roundIncrement rounds a decimal string to a multiple of inc in its last
+// digit kept.
+func roundIncrement(d string, n, keep, inc int, neg bool, mode string) (string, int) {
+	if d == "" {
+		return d, n
+	}
+	x, _ := new(big.Int).SetString(d, 10)
+	unit := big.NewInt(int64(inc))
+	ten := func(k int) *big.Int { return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(k)), nil) }
+	if s := len(d) - keep; s >= 0 {
+		unit.Mul(unit, ten(s))
+	} else {
+		x.Mul(x, ten(-s))
+	}
+	q, r := new(big.Int).QuoRem(x, unit, new(big.Int))
+	// What is left, as one digit and whether there is more after it, is
+	// rounded as any number is.
+	rest := "0"
+	switch c := r.Lsh(r, 1).Cmp(unit); {
+	case c == 0:
+		rest = "5"
+	case c > 0:
+		rest = "6"
+	case r.Sign() != 0:
+		rest = "1"
+	}
+	t := "0" + q.String()
+	t, _ = roundDecimal(t+rest, len(t), len(t), neg, mode)
+	q.SetString(t, 10)
+	s := q.Mul(q, big.NewInt(int64(inc))).String()
+	if s == "0" {
+		return "", 0
+	}
+	return s, len(s) - (keep - n)
 }
 
 // roundDecimal rounds a decimal string (digits with the point after n of
@@ -640,7 +687,9 @@ func (f *numFormat) digits(d string, n int, neg bool) (string, string) {
 		byFrac = !bySig
 	}
 	minFrac := f.minFrac
-	if byFrac {
+	if byFrac && f.increment > 1 {
+		d, n = roundIncrement(d, n, n+f.maxFrac, f.increment, neg, f.rounding)
+	} else if byFrac {
 		d, n = roundDecimal(d, n, n+f.maxFrac, neg, f.rounding)
 	} else {
 		d, n = roundDecimal(d, n, f.maxSig, neg, f.rounding)
@@ -672,6 +721,42 @@ func (f *numFormat) digits(d string, n int, neg bool) (string, string) {
 	return ip, fp
 }
 
+// scaled rounds a number for its notation: it returns the digits, the
+// exponent, and for the compact notation the size (10^mag) that picks its
+// pattern.
+func (f *numFormat) scaled(d string, n int, neg bool) (ip, fp string, exp, mag int) {
+	zero := strings.Trim(d, "0") == ""
+	shift := func(n int) int {
+		switch {
+		case zero:
+		case f.notation == "scientific":
+			return n - 1
+		case f.notation == "engineering":
+			return int(math.Floor(float64(n-1)/3)) * 3
+		case f.notation == "compact":
+			return f.compactShift(n - 1)
+		}
+		return 0
+	}
+	if t := strings.TrimLeft(d, "0"); !zero {
+		n -= len(d) - len(t)
+		d = t
+	}
+	exp = shift(n)
+	ip, fp = f.digits(d, n-exp, neg)
+	if f.notation != "standard" && !zero {
+		// Rounding can make 999.9 a thousand.
+		if i := strings.TrimLeft(ip, "0"); i != "" && len(i) > max(n-exp, 0) {
+			if e := shift(n + 1); e != exp {
+				exp = e
+				ip, fp = f.digits(d, n-exp, neg)
+			}
+			n++
+		}
+	}
+	return ip, fp, exp, n - 1
+}
+
 func (f *numFormat) parts(v V) []part { return f.text(v, false).parts() }
 
 // text formats a number, or with approx one that is about that much.
@@ -696,30 +781,7 @@ func (f *numFormat) text(v V, approx bool) *numText {
 		if f.style == "percent" {
 			n += 2
 		}
-		shift := func(n int) int {
-			switch {
-			case zero:
-			case f.notation == "scientific":
-				return n - 1
-			case f.notation == "engineering":
-				return int(math.Floor(float64(n-1)/3)) * 3
-			case f.notation == "compact":
-				return f.compactShift(n - 1)
-			}
-			return 0
-		}
-		exp := shift(n)
-		ip, fp := f.digits(d, n-exp, neg)
-		if f.notation != "standard" && !zero {
-			// Rounding can make 999.9 a thousand.
-			if i := strings.TrimLeft(ip, "0"); len(i) > max(n-exp, 0) && i != "" {
-				if e := shift(n + 1); e != exp {
-					exp = e
-					ip, fp = f.digits(d, n-exp, neg)
-				}
-				n++
-			}
-		}
+		ip, fp, exp, mag := f.scaled(d, n, neg)
 		zero = strings.Trim(ip+fp, "0") == ""
 		dec, sep := "decimal", "group"
 		if f.style == "currency" {
@@ -746,11 +808,11 @@ func (f *numFormat) text(v V, approx bool) *numText {
 				t.exp = append(t.exp, part{"exponentMinusSign", f.symbol("minusSign")})
 			}
 			t.exp = append(t.exp, part{"exponentInteger", localDigits(strconv.Itoa(max(exp, -exp)), f.nu)})
-			t.plural = f.loc.data().Plural(ip, fp, 0, false)
+			t.plural = f.loc.data().Plural(ip, fp, exp, false)
 		case "compact":
 			t.plural = f.loc.data().Plural(ip, fp, 0, false)
 			if exp > 0 {
-				compact = f.compactPattern(min(n-1, 14), t.plural)
+				compact = f.compactPattern(min(mag, 14), t.plural)
 				t.plural = f.loc.data().Plural(ip, fp, exp, false)
 			}
 		default:
@@ -790,6 +852,11 @@ func (iso *Isolate) intlNumber(ctx Ctx, v V) (V, error) {
 		s := strings.TrimFunc(x.Str, value.IsSpace)
 		if m := decimalText.FindStringSubmatch(s); m != nil && len(m[1]) < 6 {
 			return str(s), nil
+		}
+		if len(s) > 2 && s[0] == '0' && !strings.Contains(s, "_") {
+			if b, ok := new(big.Int).SetString(s, 0); ok {
+				return value.FromBigInt(b), nil
+			}
 		}
 	}
 	f, err := ignition.ToNumber(ctx, iso, x)
@@ -1600,9 +1667,11 @@ func (iso *Isolate) installIntl() {
 		if err != nil {
 			return nil, err
 		}
-		r := &plural{loc: t, nf: &numFormat{notation: "standard", grouping: "false", sign: "never", style: "decimal"}}
+		r := &plural{loc: t, nf: &numFormat{loc: t, nu: "latn", grouping: "false", sign: "never", style: "decimal"}}
 		o.str("localeMatcher", "", "lookup", "best fit")
 		r.typ = o.str("type", "cardinal", "cardinal", "ordinal")
+		r.nf.notation = o.str("notation", "standard", "standard", "scientific", "engineering", "compact")
+		r.nf.compact = o.str("compactDisplay", "short", "short", "long")
 		r.nf.readDigits(o, 0, 3)
 		return r, o.err
 	})
@@ -1611,8 +1680,8 @@ func (iso *Isolate) installIntl() {
 			return "other"
 		}
 		d, n, _ := decimal(num(math.Abs(v)))
-		ip, fp := r.nf.digits(d, n, false)
-		return r.loc.data().Plural(ip, fp, 0, r.typ == "ordinal")
+		ip, fp, exp, _ := r.nf.scaled(d, n, false)
+		return r.loc.data().Plural(ip, fp, exp, r.typ == "ordinal")
 	}
 	iso.method(pp, "select", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		x, err := pThis("select", this)
@@ -1657,7 +1726,6 @@ func (iso *Isolate) installIntl() {
 		}
 		r := x.(*plural)
 		cats := r.loc.data().Categories(r.typ == "ordinal")
-		slices.Sort(cats[:len(cats)-1])
 		kv := digits(r.nf, []any{"locale", r.loc.base(), "type", r.typ})
 		return rec(append(kv, "pluralCategories", strs(cats), "roundingIncrement", r.nf.increment, "roundingMode", r.nf.rounding, "roundingPriority", r.nf.priority, "trailingZeroDisplay", r.nf.zeros)...), nil
 	})

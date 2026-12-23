@@ -53,6 +53,13 @@ func holds(rule, ip, fp string, exp int) bool {
 			ip += d
 		}
 	}
+	for range -exp {
+		d := "0"
+		if n := len(ip); n > 0 {
+			ip, d = ip[:n-1], ip[n-1:]
+		}
+		fp = d + fp
+	}
 	ip = strings.TrimLeft(ip, "0")
 	small := ip // enough digits for any rule
 	if len(small) > 15 {

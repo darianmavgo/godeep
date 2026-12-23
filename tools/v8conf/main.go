@@ -125,7 +125,7 @@ func listTests(root string, suites []string, run string) ([]string, error) {
 		}
 		for _, f := range files {
 			name := strings.TrimSuffix(filepath.ToSlash(strings.TrimPrefix(f, filepath.Join(root, "test")+string(filepath.Separator))), ".js")
-			if name == "mjsunit/mjsunit" || name == "mjsunit/mjsunit_numfuzz" || imported.MatchString(name) || (re != nil && !re.MatchString(name)) {
+			if name == "mjsunit/mjsunit" || name == "intl/assert" || name == "intl/utils" || name == "mjsunit/mjsunit_numfuzz" || imported.MatchString(name) || (re != nil && !re.MatchString(name)) {
 				continue
 			}
 			out = append(out, name)
