@@ -22,6 +22,7 @@ func IsSymbolKey(k string) bool {
 
 // Symbol is an ECMAScript Symbol value.
 type Symbol struct {
+	head       head
 	ID         uint64
 	Desc       string
 	NoDesc     bool   // Symbol() has description undefined

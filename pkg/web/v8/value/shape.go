@@ -188,6 +188,7 @@ func (s *Shape) Count() int { return len(s.entries) - s.dead }
 
 // Accessor is the getter/setter pair of an accessor property.
 type Accessor struct {
+	head     head
 	Get, Set Value // KindUndefined when absent
 }
 
@@ -216,6 +217,7 @@ func (d *PropDesc) IsAccessor() bool {
 
 // Object is a V8-style JSObject backed by a Hidden Class (Shape) and flat Slots.
 type Object struct {
+	head  head
 	Tree  *ShapeTree
 	Shape *Shape
 	Slots []Value

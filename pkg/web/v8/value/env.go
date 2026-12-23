@@ -88,7 +88,7 @@ type Cell struct {
 }
 
 // Ref returns the value that stands for the variable at p of another module.
-func Ref(p *Value) Value { return Value{kind: KindRef, ref: &Object{Data: p}} }
+func Ref(p *Value) Value { return Value{FromObject(&Object{Data: p}).p, tag(KindRef)} }
 
 // Deref returns the value of a variable whose slot holds v.
 func (v Value) Deref() Value {

@@ -211,7 +211,7 @@ func UTF16Len(s string) int {
 	return n
 }
 
-func (v Value) strInfo() int32 { return v.int_ }
+func (v Value) strInfo() int32 { return int32(uint8(v.bits)) }
 
 // StrLen is UTF16Len for a string value, using what is known about it.
 func (v Value) StrLen() int {

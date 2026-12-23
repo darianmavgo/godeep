@@ -9,6 +9,7 @@ type NativeNew func(ctx context.Context, newTarget Value, args []Value) (Value, 
 // Function represents a compiled JavaScript closure or a built-in function,
 // with its multi-tier code slots.
 type Function struct {
+	head       head
 	Name       string
 	NParams    int // the length property
 	Source     string

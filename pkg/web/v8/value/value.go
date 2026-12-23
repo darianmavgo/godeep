@@ -38,40 +38,142 @@ type NativeFunc func(ctx context.Context, this Value, args []Value) (Value, erro
 // an exception, and otherwise reports false, having done nothing.
 type QuickFunc func(this Value, args []Value) (Value, bool)
 
-// Value is a compact tagged JavaScript value.
+// Value is a JavaScript value in two words, as a large page holds millions and
+// the engine copies them all the time. The top 16 bits of bits are the Kind,
+// and what is below them depends on it: a Smi, a bool, or what is known about a
+// string. A Number has the bits of its float64 plus numberBase there, which
+// puts it above every Kind. Whatever has a pointer is reached through p.
+//
+// The zero Value is undefined.
 type Value struct {
-	kind Kind
-	flag bool
-	int_ int32
-	num  float64
-	str  string
-	ref  any // what the kind points to: see Obj, Arr, Fn, Acc, Sym and Big
+	p    *head
+	bits uint64
 }
 
-// Kind returns what v is.
-func (v Value) Kind() Kind { return v.kind }
+// head starts everything that a Value can point to. self is the pointer to the
+// whole, set when the first Value is made of it.
+type head struct{ self any }
 
-// Bool, Int, Num and Str return what a value of KindBool, KindSmi, KindNumber
-// or KindString holds.
-func (v Value) Bool() bool   { return v.flag }
-func (v Value) Int() int32   { return v.int_ }
-func (v Value) Num() float64 { return v.num }
-func (v Value) Str() string  { return v.str }
+// strBox is the string of a Value.
+type strBox struct {
+	head head
+	s    string
+}
+
+type bigBox struct {
+	head head
+	n    big.Int
+}
+
+const (
+	kindShift  = 48
+	numberTag  = 15
+	numberBase = numberTag << kindShift
+)
+
+// Kinds have to fit below the numbers.
+const _ = uint(numberTag - 1 - KindRef)
+
+func tag(k Kind) uint64 { return uint64(k) << kindShift }
+
+// Kind returns what v is.
+func (v Value) Kind() Kind {
+	if t := v.bits >> kindShift; t < numberTag {
+		return Kind(t)
+	}
+	return KindNumber
+}
+
+// Bool returns whether v is true itself.
+func (v Value) Bool() bool { return v.bits == uint64(KindBool)<<kindShift|1 }
+
+// Int returns the number that a KindSmi holds.
+func (v Value) Int() int32 { return int32(uint32(v.bits)) }
+
+// Num returns the number that a KindNumber holds.
+func (v Value) Num() float64 { return math.Float64frombits(v.bits - numberBase) }
+
+// Str returns the string that a KindString holds, and "" for others.
+func (v Value) Str() string {
+	if v.p != nil {
+		if b, ok := v.p.self.(*strBox); ok {
+			return b.s
+		}
+	}
+	return ""
+}
 
 // Obj returns the object that v holds, or nil if it holds something else. Arr,
 // Fn, Acc, Sym and Big are the same for the other kinds with a pointer.
-func (v Value) Obj() *Object   { p, _ := v.ref.(*Object); return p }
-func (v Value) Arr() *Array    { p, _ := v.ref.(*Array); return p }
-func (v Value) Fn() *Function  { p, _ := v.ref.(*Function); return p }
-func (v Value) Acc() *Accessor { p, _ := v.ref.(*Accessor); return p }
-func (v Value) Sym() *Symbol   { p, _ := v.ref.(*Symbol); return p }
-func (v Value) Big() *big.Int  { p, _ := v.ref.(*big.Int); return p }
+func (v Value) Obj() *Object {
+	if v.p == nil {
+		return nil
+	}
+	p, _ := v.p.self.(*Object)
+	return p
+}
 
-func Undefined() Value           { return Value{} }
-func Null() Value                { return Value{kind: KindNull} }
-func FromBool(b bool) Value      { return Value{kind: KindBool, flag: b} }
-func Smi(n int32) Value          { return Value{kind: KindSmi, int_: n} }
-func FromNumber(f float64) Value { return Value{kind: KindNumber, num: f} }
+func (v Value) Arr() *Array {
+	if v.p == nil {
+		return nil
+	}
+	p, _ := v.p.self.(*Array)
+	return p
+}
+
+func (v Value) Fn() *Function {
+	if v.p == nil {
+		return nil
+	}
+	p, _ := v.p.self.(*Function)
+	return p
+}
+
+func (v Value) Acc() *Accessor {
+	if v.p == nil {
+		return nil
+	}
+	p, _ := v.p.self.(*Accessor)
+	return p
+}
+
+func (v Value) Sym() *Symbol {
+	if v.p == nil {
+		return nil
+	}
+	p, _ := v.p.self.(*Symbol)
+	return p
+}
+
+func (v Value) Big() *big.Int {
+	if v.p == nil {
+		return nil
+	}
+	if b, ok := v.p.self.(*bigBox); ok {
+		return &b.n
+	}
+	return nil
+}
+
+func Undefined() Value { return Value{} }
+func Null() Value      { return Value{bits: tag(KindNull)} }
+
+func FromBool(b bool) Value {
+	if b {
+		return Value{bits: tag(KindBool) | 1}
+	}
+	return Value{bits: tag(KindBool)}
+}
+
+func Smi(n int32) Value { return Value{bits: tag(KindSmi) | uint64(uint32(n))} }
+
+func FromNumber(f float64) Value {
+	if f != f {
+		return Value{bits: numberBase + 0x7ff8<<kindShift} // other NaNs could leave no room for numberBase
+	}
+	return Value{bits: numberBase + math.Float64bits(f)}
+}
+
 func FromString(s string) Value {
 	if IsASCII(s) {
 		return fromStr(s, strASCII)
@@ -79,17 +181,92 @@ func FromString(s string) Value {
 	return fromStr(s, strWide)
 }
 
-func fromStr(s string, info int32) Value { return Value{kind: KindString, str: s, int_: info} }
-func FromAccessor(a *Accessor) Value     { return Value{kind: KindAccessor, ref: a} }
-func FromObject(o *Object) Value         { return Value{kind: KindObject, ref: o} }
-func FromArray(a *Array) Value           { return Value{kind: KindArray, ref: a} }
-func FromFunc(f *Function) Value         { return Value{kind: KindFunction, ref: f} }
-func FromSymbol(s *Symbol) Value         { return Value{kind: KindSymbol, ref: s} }
-func FromBigInt(b *big.Int) Value {
-	if b == nil {
-		b = new(big.Int)
+// charBoxes has the strings of one ASCII character, which scripts make by the
+// thousand.
+var charBoxes = func() (l [128]strBox) {
+	for i := range l {
+		l[i].s = asciiChars[i : i+1]
 	}
-	return Value{kind: KindBigInt, ref: new(big.Int).Set(b)}
+	return l
+}()
+
+func init() {
+	for i := range charBoxes {
+		charBoxes[i].head.self = &charBoxes[i]
+	}
+}
+
+func fromStr(s string, info uint64) Value {
+	if len(s) <= 1 {
+		if s == "" {
+			return Value{bits: tag(KindString) | strASCII}
+		}
+		if s[0] < 0x80 {
+			return Value{&charBoxes[s[0]].head, tag(KindString) | strASCII}
+		}
+	}
+	b := &strBox{s: s}
+	b.head.self = b
+	return Value{&b.head, tag(KindString) | info}
+}
+
+func FromObject(o *Object) Value {
+	if o == nil {
+		return Value{bits: tag(KindObject)}
+	}
+	if o.head.self == nil {
+		o.head.self = o
+	}
+	return Value{&o.head, tag(KindObject)}
+}
+
+func FromArray(a *Array) Value {
+	if a == nil {
+		return Value{bits: tag(KindArray)}
+	}
+	if a.head.self == nil {
+		a.head.self = a
+	}
+	return Value{&a.head, tag(KindArray)}
+}
+
+func FromFunc(f *Function) Value {
+	if f == nil {
+		return Value{bits: tag(KindFunction)}
+	}
+	if f.head.self == nil {
+		f.head.self = f
+	}
+	return Value{&f.head, tag(KindFunction)}
+}
+
+func FromSymbol(s *Symbol) Value {
+	if s == nil {
+		return Value{bits: tag(KindSymbol)}
+	}
+	if s.head.self == nil {
+		s.head.self = s
+	}
+	return Value{&s.head, tag(KindSymbol)}
+}
+
+func FromAccessor(a *Accessor) Value {
+	if a == nil {
+		return Value{bits: tag(KindAccessor)}
+	}
+	if a.head.self == nil {
+		a.head.self = a
+	}
+	return Value{&a.head, tag(KindAccessor)}
+}
+
+func FromBigInt(n *big.Int) Value {
+	b := &bigBox{}
+	b.head.self = b
+	if n != nil {
+		b.n.Set(n)
+	}
+	return Value{&b.head, tag(KindBigInt)}
 }
 
 // ParseBigIntString parses an ECMAScript BigInt string ("", decimal, 0x, 0b, 0o).

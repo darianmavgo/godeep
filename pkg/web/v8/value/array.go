@@ -10,6 +10,7 @@ import "strconv"
 // in slow mode: Elements is empty and the elements are properties of Props
 // under their decimal keys.
 type Array struct {
+	head     head
 	Elements []Value
 	Extra    int     // logical length when larger than len(Elements)
 	front    []Value // free space in front of Elements, see Unshift
@@ -27,7 +28,7 @@ type Array struct {
 const maxGap = 1 << 16
 
 // Hole is the marker for a missing element. It never leaves an Array.
-func Hole() Value { return Value{kind: KindHole} }
+func Hole() Value { return Value{bits: tag(KindHole)} }
 
 // NewArray creates a dense JSArray owning elems.
 func NewArray(elems []Value, proto *Object) *Array {
