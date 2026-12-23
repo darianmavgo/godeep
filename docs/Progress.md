@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-513 capabilities of 135 drivers and subsystems: 191 confirmed native, 10 seen on Parallels.
+514 capabilities of 135 drivers and subsystems: 191 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1007,6 +1007,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | cheaper DOM changes | 2026-12-23 08:08 |  |  | A change asks only the mutation observers above it instead of all of them, in Chrome's order, and changes or measurements of elements outside the page no longer lay it out. YouTube's video page did 9.8 s of work instead of 11.5 with the first part, one run each on Windows. Nodes taken out of a watched tree are not watched until the task ends, as Chrome does; not run on the Mac yet |
 | clicks on checkboxes and radio buttons | 2026-12-23 14:19 |  |  | A click changes the box before the click event's listeners run and without going through the checked property, takes the change back if a listener cancels it, and sends input and change events after it. A click on a label sends the box a click of its own. In React and Angular apps ticking a box now has an effect; the eight TodoMVC apps of Speedometer 3.1 end like in Chrome. Not run on Parallels or the Mac |
 | custom elements and DOM calls | 2026-12-23 08:21 |  |  | Custom elements follow the HTML standard more closely and Polymer lists are created about 32% faster: template contents are inert until imported (this caused Polymer's couldn't decode Array as JSON warnings), elements in shadow trees get connectedCallback and disconnectedCallback, observedAttributes is read once in define, one DOM call to insert a node, and a cache for property lookups by shape and name. mjsunit 4,413 of 4,463. Not tested on Parallels or the Mac; adoptedCallback is never called |
+| document title | 2026-12-23 14:23 |  |  | The title is the first title element of HTML, for scripts and for the tab, not one inside an SVG picture; setting it no longer renames the picture. Seen in the news site (Next.js) of Speedometer 3.1, which now ends with as many elements as in Chrome. Not run on Parallels or the Mac |
 | drop-down selection | 2026-12-23 02:41 |  |  | A drop-down with no selected attribute reports its first enabled option in selectedIndex, selectedOptions, option.selected and FormData, as Chrome does; a script can still choose none. js and content tests pass on a clean export of main plus this change. Host only. |
 | element and attribute names | 2026-12-23 02:15 |  |  | createElement and setAttribute take every name Chromium takes, such as _ and a quoted attribute name; a BBC script failed on createElement('_'). Host tests only. |
 | element offsets and scroll sizes | 2026-12-23 07:23 |  |  | offsetParent, offsetLeft and Top, client and scroll sizes give Chrome's numbers, so YouTube's "more" is in its place; scroll bars take no room. Compared with Chrome on Windows; not run on the Mac yet |

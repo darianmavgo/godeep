@@ -602,10 +602,8 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 drained:
 	wf := p.Runtime.WantsFrame()
 	p.Runtime.Tick(wf)
-	if t := p.Doc.First("title"); t != nil {
-		if title := strings.Join(strings.Fields(t.TextContent()), " "); title != "" {
-			p.Title = title
-		}
+	if title, _ := p.Doc.Title(); title != "" {
+		p.Title = title
 	}
 	playing := p.tickMedia()
 	dirty = p.ConsumeDOMChanged() || imgs
