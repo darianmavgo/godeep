@@ -108,14 +108,14 @@ func bytesHas(b []byte, s string) bool {
 func viewOf(v *watchState, s *godeep.SchedState) {
 	v.Now = s.Now
 	v.GCWaiting = s.GCWaiting
-	v.StopWait, v.NPIdle = s.StopWait, s.NPIdle
+	v.StopWait, v.SafeWait, v.NPIdle = s.StopWait, s.SafeWait, s.NPIdle
 	v.NMSpinning, v.GlobalRunQ = s.NMSpinning, s.GlobalRunQ
 	v.GOMAXPROCS, v.GCCycles = s.GOMAXPROCS, s.GCCycles
 	v.Retakes, v.Preempts = s.Retakes, s.Preempts
 	v.NP, v.NM = min(s.NP, len(v.P)), min(s.NM, len(v.M))
 	for i := 0; i < v.NP; i++ {
 		p := &s.P[i]
-		v.P[i] = watchP{ID: p.ID, Status: p.Status, Tick: p.SchedTick, RunQ: p.RunQ, M: p.M, Preempt: p.Preempt}
+		v.P[i] = watchP{ID: p.ID, Status: p.Status, Tick: p.SchedTick, RunQ: p.RunQ, M: p.M, Preempt: p.Preempt, SafePoint: p.SafePoint}
 	}
 	for i := 0; i < v.NM; i++ {
 		m := &s.M[i]
