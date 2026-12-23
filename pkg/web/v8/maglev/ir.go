@@ -120,6 +120,7 @@ const (
 	// Unary & Generic fallbacks
 	OpLogicalNot
 	OpTypeOf
+	OpTypeOfIs       // typeof is Name
 	OpGenericUnary   // Imm is the bytecode
 	OpGenericBinary  // Imm is the bytecode
 	OpGenericCompare // Imm is the bytecode

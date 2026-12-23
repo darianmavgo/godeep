@@ -329,7 +329,7 @@ func isInlinableCalleeOp(op maglev.Op) bool {
 		maglev.OpInt32LessThan, maglev.OpInt32LessEqual, maglev.OpInt32GreaterThan, maglev.OpInt32GreaterEqual, maglev.OpInt32Equal,
 		maglev.OpFloat64LessThan, maglev.OpFloat64LessEqual, maglev.OpFloat64GreaterThan, maglev.OpFloat64GreaterEqual, maglev.OpFloat64Equal,
 		maglev.OpTruncateToInt32, maglev.OpInt32Mod, maglev.OpFloat64Mod,
-		maglev.OpLoadTaggedField, maglev.OpLoadPolymorphicField, maglev.OpLogicalNot, maglev.OpTypeOf:
+		maglev.OpLoadTaggedField, maglev.OpLoadPolymorphicField, maglev.OpLogicalNot, maglev.OpTypeOf, maglev.OpTypeOfIs:
 		return true
 	default:
 		return false
@@ -1063,7 +1063,7 @@ func isPureOp(op maglev.Op) bool {
 		maglev.OpInt32GreaterThan, maglev.OpInt32GreaterEqual, maglev.OpInt32Equal,
 		maglev.OpFloat64LessThan, maglev.OpFloat64LessEqual,
 		maglev.OpFloat64GreaterThan, maglev.OpFloat64GreaterEqual, maglev.OpFloat64Equal,
-		maglev.OpLogicalNot, maglev.OpTypeOf:
+		maglev.OpLogicalNot, maglev.OpTypeOf, maglev.OpTypeOfIs:
 		return true
 	default:
 		return false

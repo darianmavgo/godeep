@@ -52,6 +52,10 @@ type Host interface {
 	// the calls nest too deep; CheckDepth is Enter without the call.
 	Enter(*CallInfo) error
 	Leave(*CallInfo)
+	// EnterCall is Enter with a new entry for a call of fn, and LeaveCall
+	// takes it back.
+	EnterCall(fn *value.Function, this V, args []V) (*CallInfo, error)
+	LeaveCall(*CallInfo)
 	CheckDepth() error
 	// The disposal of using declarations: a disposer collects values, and each
 	// DisposeStep disposes of some, until there is something to await or all
@@ -151,7 +155,7 @@ func NoteDeopt(fn *value.Function, reason string) {
 	}
 	fn.CurrentTier = value.TierIgnition
 	if ba, ok := fn.Bytecode.(*BytecodeArray); ok {
-		ba.Maglev, ba.Turboshaft = nil, nil
+		ba.Maglev, ba.Turboshaft, ba.Top = nil, nil, nil
 	}
 }
 
@@ -639,7 +643,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			}
 
 		case OpCreateObject:
-			acc = value.FromObject(value.NewObject(h.Shapes(), h.ObjectProto()))
+			acc = value.FromObject(value.NewObjectFor(ins.A, h.Shapes(), h.ObjectProto()))
 		case OpCreateArray:
 			acc = value.FromArray(value.NewArray(append([]V(nil), regs[ins.A:ins.A+ins.B]...), h.ArrayProto()))
 		case OpCloneArray:

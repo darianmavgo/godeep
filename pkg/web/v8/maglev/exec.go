@@ -288,7 +288,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				}
 
 			case OpCreateObject:
-				vals[n.Reg] = value.FromObject(value.NewObject(host.Shapes(), host.ObjectProto()))
+				vals[n.Reg] = value.FromObject(value.NewObjectFor(n.Imm, host.Shapes(), host.ObjectProto()))
 			case OpCreateArray:
 				vals[n.Reg] = value.FromArray(value.NewArray(gather(g, vals, n.Inputs), host.ArrayProto()))
 			case OpCloneArray:
@@ -394,6 +394,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				} else {
 					bools[n.Reg] = !truthy(n, vals, i32, f64, bools)
 				}
+			case OpTypeOfIs:
+				bools[n.Reg] = vals[n.R0].Typeof() == n.Name
 			case OpTypeOf, OpGenericUnary:
 				info.PC = n.PC
 				v, err := ignition.UnaryOp(ctx, host, ignition.Opcode(n.Imm), vals[n.R0])
@@ -409,6 +411,13 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				}
 				vals[n.Reg] = v
 			case OpGenericCompare:
+				if n.Imm == int32(ignition.OpTestEqualStrict) {
+					a, b := &vals[n.R0], &vals[n.R1]
+					if a.Kind != b.Kind && !a.IsNumeric() || a.Kind <= value.KindNull {
+						bools[n.Reg] = a.Kind == b.Kind
+						continue
+					}
+				}
 				info.PC = n.PC
 				b, err := ignition.TestOp(ctx, host, ignition.Opcode(n.Imm), vals[n.R0], vals[n.R1])
 				if err != nil {
@@ -441,9 +450,19 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				for i, id := range in {
 					a[i] = vals[g.AllNodes[id].Reg]
 				}
-				if f := callee.Fn(); f != nil && f.Quick != nil && n.Op != OpConstruct {
-					if v, ok := f.Quick(this, a); ok {
+				if f := callee.Fn(); f != nil && n.Op != OpConstruct {
+					if f.Quick != nil {
+						if v, ok := f.Quick(this, a); ok {
+							host.FreeRegs(a)
+							vals[n.Reg] = v
+							continue
+						}
+					} else if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && !f.IsClass {
+						v, err := call(ctx, host, f, cba, this, a)
 						host.FreeRegs(a)
+						if err != nil {
+							return v, err
+						}
 						vals[n.Reg] = v
 						continue
 					}
@@ -514,6 +533,25 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 		}
 		blk = g.Blocks[next.To]
 	}
+}
+
+// call calls fn, whose code is cba, in its Turboshaft code.
+func call(ctx context.Context, host ignition.Host, fn *value.Function, cba *ignition.BytecodeArray, this value.Value, args []value.Value) (value.Value, error) {
+	if fn.Feedback == nil {
+		fn.Feedback = cba.Feedback
+	}
+	fn.Feedback.InvocationCount++
+	fn.CurrentTier = value.TierTurboshaft
+	info, err := host.EnterCall(fn, this, args)
+	if err != nil {
+		return value.Value{}, err
+	}
+	g := cba.Top.(*Graph)
+	vals := host.Regs(g.NumValRegs)
+	v, err := exec(ctx, host, info, g, vals, args)
+	host.FreeRegs(vals)
+	host.LeaveCall(info)
+	return v, err
 }
 
 // deopt gives up on the optimized code: it continues in Ignition with the

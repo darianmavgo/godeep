@@ -468,7 +468,9 @@ func (b *builder) build() error {
 				b.emit(OpSetKeyed, RepTagged, objN, keyN, valN).Strict = ins.C == 1
 
 			case ignition.OpCreateObject:
-				b.accNode = b.emit(OpCreateObject, RepTagged).ID
+				c := b.emit(OpCreateObject, RepTagged)
+				c.Imm = ins.A
+				b.accNode = c.ID
 			case ignition.OpCreateArray:
 				inputs := make([]int, 0, int(ins.B))
 				for i := int32(0); i < ins.B; i++ {
@@ -849,6 +851,18 @@ func (b *builder) lowerCompare(pc int, ins ignition.Instruction) {
 		b.accNode = n.ID
 		b.g.SpecOps++
 		return
+	}
+	if ins.Op == ignition.OpTestEqualStrict || ins.Op == ignition.OpTestEqual {
+		of, is := b.g.AllNodes[lhs], b.g.AllNodes[rhs]
+		if of.Op != OpTypeOf {
+			of, is = is, of
+		}
+		if of.Op == OpTypeOf && is.Op == OpConstTagged && is.ConstVal.Kind == value.KindString {
+			n := b.emit(OpTypeOfIs, RepBool, of.Inputs[0])
+			n.Name = is.ConstVal.Str
+			b.accNode = n.ID
+			return
+		}
 	}
 	n := b.emit(OpGenericCompare, RepBool, b.ensureTagged(lhs), b.ensureTagged(rhs))
 	n.Imm = int32(ins.Op)

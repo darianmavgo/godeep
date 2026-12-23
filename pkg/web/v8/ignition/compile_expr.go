@@ -641,7 +641,7 @@ func spanOf(e ast.Expr) (int, int) {
 }
 
 func (c *compiler) object(e *ast.ObjectLit) {
-	c.emit(OpCreateObject, 0, 0, 0)
+	c.emit(OpCreateObject, int32(min(len(e.Props), 32)), 0, 0)
 	if len(e.Props) == 0 {
 		return
 	}

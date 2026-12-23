@@ -69,6 +69,13 @@ func TestTiersAgree(t *testing.T) {
 			for (let i = 0; i < 20; i++) f(false); let r; try { f(true); } catch (e) { r = e.message; } f(false) + r;`, "undefinednowhere is not defined"},
 		{"closure variables", `function mk() { let n = 0; return [() => { n += 2; return n; }, () => n]; }
 			const [inc, get] = mk(); for (let i = 0; i < 25; i++) inc(); get();`, "50"},
+		{"typeof compared with a string", `function f(x) { return [typeof x === "function", "object" == typeof x, typeof x !== "undefined", typeof x === "nothing", typeof x == 5].map(Number).join(""); }
+			for (let i = 0; i < 20; i++) f(i); [f(f), f(null), f(), f(new Proxy(f, {})), f("s"), f([]), f(class {}), typeof nowhere === "undefined"].join();`, "10100,01100,00000,10100,00100,01100,10100,true"},
+		{"strict equality of all kinds", `function f(a, b) { return a === b; }
+			const o = {}, l = [undefined, null, false, 0, -0, 1.5, NaN, "", "a", o, [], f, 1n, Symbol.iterator];
+			for (let i = 0; i < 20; i++) f("a", i); l.map(a => l.map(b => +f(a, b)).join("")).map(s => parseInt(s, 2)).join();`, "8192,4096,2048,1536,1536,256,0,64,32,16,8,4,2,1"},
+		{"deep recursion and errors through direct calls", `function g(n) { if (n === 0) throw new RangeError("end"); return g(n - 1) + 1; } function h(n) { return n ? h(n - 1) + 1 : 0; } function deep() { return deep() + 1; }
+			for (let i = 0; i < 20; i++) h(9); let r = h(500); try { g(50); } catch (e) { r += e.message + e.stack.split("\n").length; } try { deep(); } catch (e) { r += e.name; } r + h(3);`, "500end11RangeError3"},
 		{"functions made in a loop", `function f(n) { const l = []; let sum = 0; for (let i = 0; i < n; i++) { const k = i * 2; l.push(() => { sum += k; return i + k; }); i += 0; } return l.map(g => g()).join() + ":" + sum; }
 			for (let i = 0; i < 20; i++) f(4); f(3);`, "0,3,6:6"},
 		{"captured parameters, with a deopt between", `function f(a, b) { const g = () => a + ":" + b; a = a + 1; { let c = a * 2; const h = () => c; b = b + c; a = h() + 1; } return g(); }

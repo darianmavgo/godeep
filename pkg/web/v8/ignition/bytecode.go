@@ -131,7 +131,7 @@ const (
 	OpCopyDataPropsExcept // acc = rest of acc without the B keys from regs[A]
 	OpRequireObject       // TypeError if acc is null or undefined; B: name+1
 
-	OpCreateObject   // acc = {}
+	OpCreateObject   // acc = {}, with room for A properties
 	OpCreateArray    // acc = [regs[A : A+B]]
 	OpCloneArray     // acc = copy of the array Constants[A]
 	OpCreateRegExp   // acc = /Names[A]/Names[B]
@@ -297,6 +297,7 @@ type BytecodeArray struct {
 	IsDerived   bool
 	Strict      bool
 	IsEval      bool
+	Top         any   // graph of Turboshaft's code, which optimized code calls directly
 	start       int32 // source offset of the function
 	self        bool
 	opts        ast.Options // of the enclosing eval code

@@ -240,6 +240,15 @@ func NewObject(tree *ShapeTree, proto *Object) *Object {
 	return &Object{Tree: tree, Shape: tree.Root, Proto: proto}
 }
 
+// NewObjectFor is NewObject with room for n properties.
+func NewObjectFor(n int32, tree *ShapeTree, proto *Object) *Object {
+	o := NewObject(tree, proto)
+	if n > 0 {
+		o.Slots = make([]Value, 0, n)
+	}
+	return o
+}
+
 // Self returns the JavaScript value o stands for: the function or array that
 // owns it, or the object itself.
 func (o *Object) Self() Value {

@@ -60,6 +60,7 @@ type Isolate struct {
 	kept         map[V]struct{} // what WeakRefs have shown in this job
 	collected    *collected     // apart: a cleanup that points into the Isolate would keep it
 	tasks        uint64
+	calls        uint64 // direct calls, to look at the context now and then
 	waiters      []waiter
 	re           regExpState
 	draining     bool
@@ -256,6 +257,35 @@ func (iso *Isolate) Ascend() { iso.depth-- }
 func (iso *Isolate) Leave(c *ignition.CallInfo) {
 	iso.top, iso.depth = c.Up, c.Depth
 	c.Up = nil
+}
+
+// EnterCall puts a call of fn on the call stack.
+func (iso *Isolate) EnterCall(fn *value.Function, this V, args []V) (*ignition.CallInfo, error) {
+	if iso.depth > maxDepth {
+		return nil, iso.tooDeep()
+	}
+	c := iso.freeInfo
+	if c == nil {
+		c = &ignition.CallInfo{}
+	} else {
+		iso.freeInfo = c.Up
+	}
+	c.Fn, c.This, c.Args, c.Up, c.Depth = fn, this, args, iso.top, iso.depth
+	iso.top = c
+	iso.depth++
+	if iso.calls++; iso.calls&0xff == 0 {
+		if err := iso.ctx.Err(); err != nil {
+			iso.LeaveCall(c)
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+// LeaveCall takes it off again.
+func (iso *Isolate) LeaveCall(c *ignition.CallInfo) {
+	iso.top, iso.depth = c.Up, c.Depth
+	iso.freeCallInfo(c)
 }
 
 // Regs returns n zeroed registers.
