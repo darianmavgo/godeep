@@ -122,7 +122,6 @@ func New(opt Options) (*Runtime, error) {
 	r.registerCore()
 	r.initWasmHost()
 	r.initCryptoHost()
-	r.initRegexHost()
 	r.initCSSOMHost()
 	r.initCanvasHost()
 	r.initWebAPIHost()
