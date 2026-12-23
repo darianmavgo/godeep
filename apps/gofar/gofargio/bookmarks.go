@@ -153,8 +153,8 @@ func (w *Window) recordHistory(rawURL, title string) {
 
 // currentURL returns the tab's active URL or target.
 func (w *Tab) currentURL() string {
-	if w.web.page != nil && strings.TrimSpace(w.web.page.URL) != "" {
-		return strings.TrimSpace(w.web.page.URL)
+	if u := strings.TrimSpace(w.web.url()); u != "" {
+		return u
 	}
 	if w.at >= 0 && w.at < len(w.history) && strings.TrimSpace(w.history[w.at]) != "" {
 		return strings.TrimSpace(w.history[w.at])
