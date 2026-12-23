@@ -292,7 +292,11 @@ type Event struct {
 }
 
 func progressPending(db *sqlite3.Conn) ([]Event, error) {
-	st, _, err := db.Prepare(`SELECT id, at, agent, driver, capability, field, value FROM events WHERE committed IS NULL ORDER BY id`)
+	return progressEvents(db, "WHERE committed IS NULL")
+}
+
+func progressEvents(db *sqlite3.Conn, where string) ([]Event, error) {
+	st, _, err := db.Prepare("SELECT id, at, agent, driver, capability, field, value FROM events " + where + " ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -302,6 +306,47 @@ func progressPending(db *sqlite3.Conn) ([]Event, error) {
 		out = append(out, Event{st.ColumnInt64(0), st.ColumnText(1), st.ColumnText(2), st.ColumnText(3), st.ColumnText(4), st.ColumnText(5), st.ColumnText(6)})
 	}
 	return out, st.Err()
+}
+
+// key is what an event says, without its id: a merge numbers the other
+// side's events anew.
+func (e Event) key() Event { e.ID = 0; return e }
+
+// eventsInGit are the events in the progress database of the last commit,
+// and of the commit being merged if a merge is under way.
+func eventsInGit(r *Run) (map[Event]bool, error) {
+	in := map[Event]bool{}
+	for _, rev := range []string{"HEAD", "MERGE_HEAD"} {
+		git := func(args ...string) ([]byte, error) {
+			return exec.CommandContext(r.ctx, "git", append([]string{"-C", r.root}, args...)...).Output()
+		}
+		if _, err := git("cat-file", "-e", rev+":"+progressDB); err != nil {
+			continue // no such commit, or no database in it
+		}
+		b, err := git("cat-file", "blob", rev+":"+progressDB)
+		if err != nil {
+			return nil, fmt.Errorf("%s in %s: %w", progressDB, rev, err)
+		}
+		dir, err := os.MkdirTemp("", "godev-progress-*")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(dir)
+		path := filepath.Join(dir, "progress.db")
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			return nil, err
+		}
+		if err := progressTx(path, false, func(db *sqlite3.Conn) error {
+			events, err := progressEvents(db, "")
+			for _, e := range events {
+				in[e.key()] = true
+			}
+			return err
+		}); err != nil {
+			return nil, fmt.Errorf("%s in %s: %w", progressDB, rev, err)
+		}
+	}
+	return in, nil
 }
 
 // shortDriver is a driver's last path element: drivers/apple/dcp → dcp.
@@ -690,20 +735,34 @@ func dash(s string) string {
 // progressCommit makes the commit message from the pending events, marks
 // them committed, regenerates docs/Progress.md, stages both progress files
 // and commits whatever is staged. A failed commit puts the events back.
+//
+// Events that a plain git commit took are still marked pending in the
+// database it committed, and merges carry them to everyone. They are marked
+// here too, but the message is only about events that aren't in git yet.
 func progressCommit(r *Run, dbPath string, trailers []string, dry bool, writeMD func() error) error {
+	inGit, err := eventsInGit(r)
+	if err != nil {
+		return err
+	}
 	var msg string
 	var ids []int64
 	read := func(db *sqlite3.Conn) error {
-		events, err := progressPending(db)
+		pending, err := progressPending(db)
 		if err != nil {
 			return err
+		}
+		var events []Event
+		for _, e := range pending {
+			ids = append(ids, e.ID)
+			if !inGit[e.key()] {
+				events = append(events, e)
+			}
 		}
 		if len(events) == 0 {
 			return errors.New("nothing pending: update the table first (godev progress set DRIVER CAPABILITY ...)")
 		}
 		rows := map[[2]string]Capability{}
 		for _, e := range events {
-			ids = append(ids, e.ID)
 			k := [2]string{e.Driver, e.Capability}
 			if _, ok := rows[k]; !ok {
 				c, _, err := progressGet(db, e.Driver, e.Capability)
