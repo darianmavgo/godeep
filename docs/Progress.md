@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-474 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+475 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -924,6 +924,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | drop-down lists | 2026-12-23 02:36 |  |  | A <select> shows its option and opens a list: mouse, wheel, arrow keys, typing, Enter and Escape, groups and disabled options, with input and change events. Lists with size or multiple show their options (a click chooses one; no Ctrl-click yet). Text boxes, text areas, check boxes and radio buttons have Chrome's sizes and look, within 1 px in 30 cases but for list boxes' scroll bars. selectedIndex is -1 until an option is chosen (js prelude). Seen on the PC only, not on the Mac |
 | image load events | 2026-12-23 01:59 |  |  | Pictures in a page's own HTML fire load and error, so pages that wait for them go on (BBC's grey placeholders). Tested on Windows; the window's load event still doesn't wait for pictures. Not seen natively |
 | link events | 2026-12-23 03:11 |  |  | A link whose href or rel changes after it is in the page loads what it names now, so preloads that turn into stylesheets apply; the value it already has loads nothing again. Host tests pass; not seen on the Mac yet |
+| load events of dropped iframes | 2026-12-23 08:42 |  |  | An iframe that a script removes while it loads no longer ends in Uncaught Error: no such node. Discarded elements are freed since d00d7264, and the load event was sent to an iframe by an id that nothing kept. A removed iframe now gets no load event, as in Chrome, and a loading script keeps its element. Ad code on bbc.com/news did this. Not run on Parallels or the Mac |
 | script types | 2026-12-23 02:13 |  |  | Pictures, sound, video and CSV that come through a script element aren't run, nor what a server marks nosniff without a script type, as in Chromium (BBC's tracking pixel). Not yet seen on the Mac |
 | styles from scripts | 2026-12-23 01:43 |  | 2026-12-23 01:48 | Stylesheets that scripts write to work: insertRule and deleteRule, edited rules, adoptedStyleSheets, style elements whose text comes later or that are removed, disabled and media. BBC's menu is no longer drawn open. One added rule restyles only what it matches, 1.1 ms with 5,000 elements and 3,000 rules on Windows. Links with media=print that a script turns on still do nothing. On the M1 Pro with 6227396f BBC shows its front page |
 
