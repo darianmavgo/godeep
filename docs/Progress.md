@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-538 capabilities of 136 drivers and subsystems: 197 confirmed native, 10 seen on Parallels.
+539 capabilities of 136 drivers and subsystems: 197 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1084,6 +1084,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | round corners | 2026-12-23 01:30 |  | 2026-12-23 01:39 | Round corners cut off all of a box's content, not only a picture directly inside it: YouTube's thumbnails have round corners on the M1 Pro with bb67ff82 |
 | scrolling | 2026-12-23 08:30 |  |  | Scrolling moves what is painted and paints only the new strip and the fixed and stuck boxes, letters are kept, rounded sides go row by row, no copy per frame. GoFar window on Windows at scale 2: median frame about 5 ms on BBC, 2 to 5 on Wikipedia and w3schools, from about 22; p95 25 to 61 ms. Same pixels as a full paint (TestScrollIsLikePaintingAll). Not run on Parallels or the Mac yet; z-index still only orders siblings |
 | underlines, clip-path, hidden and faint text | 2026-12-23 14:54 |  |  | Lines along text in all styles, leaving room for letters; clip and clip-path; opacity and visibility of inline elements; shadows blurred exactly. Live pages, pixels that differ from Chrome at 1280x800: GitHub 5.4% (17.9% before), Wikipedia 9.6% (14.8%). Left: borders of two colours meeting at a corner, dashed borders, areas that scroll inside a page |
+| video and audio controls | 2026-12-23 18:46 |  |  | Drawn as Chromium draws them (sizes and icons from its sources) and worked by clicks: play, pause, mute, the time line. Colour difference on 14 players: 5,233,938 to 213,901; the rest is mostly that Chrome had not loaded its files yet when it took the picture. Played, muted and sought a real sound file in a test on the PC, without speakers. Not seen on Parallels or the Mac. Left: full screen, the menu, the volume slider; a file's length shows only once it plays |
 
 ## `pkg/web/raster`
 

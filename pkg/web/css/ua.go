@@ -33,6 +33,8 @@ th { font-weight: 700; text-align: center; }
 area, base, basefont, datalist, head, link, meta, noembed, noframes, param, rp,
 script, style, template, title, noscript, c-data, option, optgroup, [hidden] { display: none; }
 input[type="hidden"] { display: none !important; }
+audio:not([controls]) { display: none !important; }
+audio { width: 300px; height: 54px; }
 span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub, sup, u, ins, s, strike, del, label { display: inline; }
 img, canvas, button, input, select, textarea { display: inline-block; }
 input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: fieldtext; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }

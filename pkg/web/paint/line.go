@@ -64,11 +64,6 @@ func (p painter) run(ln *layout.Line, r *layout.Run) {
 		p.imageStyled(x0, y0, x1, y1, r.Img, rad, cover)
 		return
 	}
-	if r.Node != nil && r.Node.Tag == "video" && r.Node.HasAttr("controls") && r.ImgW > 0 && r.ImgH > 0 {
-		x0, y0, x1, y1 := p.onPixels(r.X, r.Y, r.ImgW, r.ImgH)
-		p.videoPoster(x0, y0, x1-x0, y1-y0, styleRadii(r.Style, r.ImgW, r.ImgH))
-		return
-	}
 	if r.Text == "" {
 		return
 	}

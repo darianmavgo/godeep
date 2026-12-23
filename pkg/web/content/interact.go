@@ -290,6 +290,9 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 	}
 	res.Handled = true
 
+	if layout.HasControls(target) {
+		_ = p.EnsureJS() // which works them, on a page without scripts too
+	}
 	// Dispatch real DOM mouse events when a JS runtime is active.
 	p.keyFocus = false
 	prevented, downPrevented := p.dispatchMouseClick(target, docX, docY)
@@ -414,7 +417,7 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 			return res
 		}
 		if cur.Tag == "video" {
-			if src := p.videoSourceURL(cur); src != "" {
+			if src := p.videoSourceURL(cur); src != "" && !p.onVideoControl(cur, docX, docY) {
 				res.VideoURL = src
 				return res
 			}
@@ -1341,6 +1344,17 @@ func setNodeValue(n *dom.Node, v string) {
 			_ = n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: v, Owner: n.Document()}, nil)
 		}
 	}
+}
+
+// onVideoControl reports whether what is at a point of the video n works on
+// its own, and doesn't play it.
+func (p *Page) onVideoControl(n *dom.Node, x, y float64) bool {
+	b := layout.FindBox(p.lastBox, n)
+	if b == nil || b.MediaFace == nil {
+		return false
+	}
+	kind, _ := b.MediaPartAt(x-b.X, y-b.Y)
+	return kind == "mute" || kind == "timeline" || kind == "menu"
 }
 
 // videoSourceURL extracts and resolves the media URL from a <video src="...">
