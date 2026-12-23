@@ -28,6 +28,8 @@ type Host interface {
 	MakeError(kind, msg string) V
 	Call(ctx context.Context, callee, this V, args []V) (V, error)
 	Construct(ctx context.Context, callee V, args []V, newTarget V) (V, error)
+	// Frames is where the frames of calls come from.
+	Frames() *FramePool
 	NewRegExp(pattern, flags string) (V, error)
 	NewPendingPromise() (V, func(V), func(V))
 	// Await calls done in a microtask once v has settled.
@@ -129,6 +131,61 @@ type frame struct {
 	outer     *value.Env // a program's environment before its own scopes
 }
 
+// FramePool keeps the frames of finished calls for the next ones.
+type FramePool struct {
+	free    []*frame
+	scratch []*Scratch
+}
+
+// Scratch is what a call in optimized code needs besides its registers for
+// tagged values. The numbers are not cleared between calls.
+type Scratch struct {
+	I32   [32]int32
+	F64   [32]float64
+	Bool  [32]bool
+	Iter  [3]V      // the registers of an iterator, after an operation on it
+	Tries []Handler // the active ones
+}
+
+// Scratch returns an unused Scratch.
+func (p *FramePool) Scratch() *Scratch {
+	n := len(p.scratch)
+	if n == 0 {
+		return &Scratch{}
+	}
+	s := p.scratch[n-1]
+	p.scratch = p.scratch[:n-1]
+	return s
+}
+
+// PutScratch takes s back.
+func (p *FramePool) PutScratch(s *Scratch) {
+	if len(p.scratch) < 256 {
+		s.Iter = [3]V{}
+		clear(s.Tries[:cap(s.Tries)]) // they would keep what they refer to alive
+		s.Tries = s.Tries[:0]
+		p.scratch = append(p.scratch, s)
+	}
+}
+
+func (p *FramePool) get() *frame {
+	n := len(p.free)
+	if n == 0 {
+		return &frame{}
+	}
+	f := p.free[n-1]
+	p.free = p.free[:n-1]
+	return f
+}
+
+func (p *FramePool) put(f *frame) {
+	if len(p.free) < 256 {
+		clear(f.handlers[:cap(f.handlers)])
+		*f = frame{handlers: f.handlers[:0]}
+		p.free = append(p.free, f)
+	}
+}
+
 type signal uint8
 
 const (
@@ -172,15 +229,21 @@ func Run(ctx Ctx, h Host, fn *value.Function, this V, args []V) (V, error) {
 // RunWithTarget is Run with a new.target.
 func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTarget V) (V, error) {
 	ba := Prepare(fn)
-	f := &frame{ba: ba, env: fn.ClosureEnv, args: args, newTarget: newTarget}
-	f.info.Fn, f.info.This, f.info.Ctor, f.info.Args = fn, this, newTarget.Kind() != value.KindUndefined, args
 	keep := ba.IsAsync || ba.IsGenerator
+	var f *frame
 	if keep {
-		f.regs = make([]V, ba.NumRegs)
+		f = &frame{regs: make([]V, ba.NumRegs)}
 	} else {
+		pool := h.Frames()
+		f = pool.get()
 		f.regs = h.Regs(ba.NumRegs)
-		defer h.FreeRegs(f.regs)
+		defer func() {
+			h.FreeRegs(f.regs)
+			pool.put(f)
+		}()
 	}
+	f.ba, f.env, f.args, f.newTarget = ba, fn.ClosureEnv, args, newTarget
+	f.info.Fn, f.info.This, f.info.Ctor, f.info.Args = fn, this, newTarget.Kind() != value.KindUndefined, args
 	SetArgs(h, ba, f.regs, args)
 	if keep {
 		f.args = append([]V(nil), args...)
@@ -1146,7 +1209,7 @@ func LoadGlobal(ctx Ctx, h Host, name string, typeof bool, ic *value.PropertyIC)
 	if c := h.Cells()[name]; c != nil {
 		ic.Cell = c
 	} else if i := g.Shape.Lookup(name); i >= 0 && g.Slots[i].Kind() != value.KindAccessor {
-		ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: i}
+		ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: int32(i)}
 		ic.Count = 1
 		return g.Slots[i], nil
 	}
@@ -1170,7 +1233,7 @@ func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.Prope
 		ic.Cell = c
 		if c == nil {
 			if i := g.Shape.Lookup(name); i >= 0 && g.Shape.Flags(i)&(value.Writable|value.AccessorProp) == value.Writable {
-				ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: i}
+				ic.Entries[0] = value.PropertyICEntry{ShapeID: g.Shape.ID, Slot: int32(i)}
 				ic.Count = 1
 				g.Slots[i] = v
 				return nil
@@ -1528,7 +1591,7 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 	default:
 		start = protoOfPrim(h, v)
 	}
-	c := &ic.Chain
+	c := ic.Known()
 	if o != nil {
 		if o.Exotic {
 			return Get(ctx, h, v, key, v)
@@ -1560,11 +1623,11 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 						ic.RecordLoad(o.Shape.ID, i)
 					}
 				} else {
-					*c = value.ChainIC{Recv: recv, Kind: v.Kind(), Slot: int32(i), Misses: c.Misses}
+					ic.Learn(value.ChainIC{Recv: recv, Kind: v.Kind(), Slot: int32(i), Misses: c.Misses})
 				}
 				return r, nil
 			}
-			*c = value.ChainIC{Recv: recv, Kind: v.Kind(), Slot: int32(i), Misses: c.Misses}
+			ic.Learn(value.ChainIC{Recv: recv, Kind: v.Kind(), Slot: int32(i), Misses: c.Misses})
 			return callGetter(ctx, h, r.Acc(), v)
 		}
 	}
@@ -1588,7 +1651,7 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 		if int(n.N) <= len(n.Protos) && n.Misses < chainMisses {
 			n.Slot = int32(i)
 			n.Misses++
-			*c = n
+			ic.Learn(n)
 		}
 		if r := p.Slots[i]; r.Kind() != value.KindAccessor {
 			return r, nil
@@ -1609,7 +1672,7 @@ func StoreNamed(ctx Ctx, h Host, v V, key string, x V, strict bool, ic *value.Pr
 		o.Slots[s] = x
 		return nil
 	}
-	c := &ic.Chain
+	c := ic.Known()
 	if c.Next != nil && c.Recv == o.Shape.ID && !o.NoExt && c.Match(o.Proto) {
 		o.Shape = c.Next
 		o.Slots = append(o.Slots, x)
@@ -1639,14 +1702,14 @@ func StoreNamed(ctx Ctx, h Host, v V, key string, x V, strict bool, ic *value.Pr
 	if !o.Shape.Dict() && n.Misses < chainMisses {
 		n.Next = o.Shape
 		n.Misses++
-		*c = n
+		ic.Learn(n)
 	}
 	return nil
 }
 
 // DefineNamed adds a property to an object literal under construction.
 func DefineNamed(o *value.Object, key string, x V, ic *value.PropertyIC) {
-	c := &ic.Chain
+	c := ic.Known()
 	if c.Next != nil && c.Recv == o.Shape.ID {
 		o.Shape = c.Next
 		o.Slots = append(o.Slots, x)
@@ -1656,7 +1719,7 @@ func DefineNamed(o *value.Object, key string, x V, ic *value.PropertyIC) {
 	n := len(o.Slots)
 	o.Define(key, x, value.DefaultFlags)
 	if !o.Shape.Dict() && len(o.Slots) == n+1 {
-		*c = value.ChainIC{Recv: from, Kind: value.KindObject, Next: o.Shape}
+		ic.Learn(value.ChainIC{Recv: from, Kind: value.KindObject, Next: o.Shape})
 	}
 }
 

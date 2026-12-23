@@ -451,7 +451,7 @@ func replaceObject(g *Graph, blk *maglev.Block, alloc *maglev.Node, commit bool)
 			continue
 		}
 		if n.Op == maglev.OpDefineNamed && i < 0 {
-			if n.IC.Chain.Next == nil || n.Name == "__proto__" {
+			if n.IC.Chain == nil || n.IC.Chain.Next == nil || n.Name == "__proto__" {
 				return false
 			}
 			keys, vals, shape = append(keys, n.Name), append(vals, n.Inputs[1]), n.IC.Chain.Next.ID

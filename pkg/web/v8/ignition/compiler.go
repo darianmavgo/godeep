@@ -2,6 +2,7 @@ package ignition
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/v8/ast"
@@ -322,7 +323,11 @@ func (c *compiler) hoist(l []*ast.FuncDecl, s *ast.Scope) {
 	}
 }
 
-func (c *compiler) finish() { c.names, c.smis, c.ctls = nil, nil, nil }
+func (c *compiler) finish() {
+	c.names, c.smis, c.ctls = nil, nil, nil
+	// Without the room that append left.
+	c.ba.Code, c.ba.pos = slices.Clone(c.ba.Code), slices.Clone(c.ba.pos)
+}
 
 // --- Emission ---
 

@@ -447,6 +447,10 @@ func forInPrepare(ctx Ctx, h Host, v V) (*value.Object, error) {
 		it.o = o
 		if o.Kind() == value.KindObject && !o.Obj().Exotic {
 			it.shape = o.Obj().Shape
+			if keys, ok := it.shape.EnumKeys(); ok && !inheritsEnum(o.Obj().Proto) {
+				it.keys, it.own = keys, len(keys)
+				return &value.Object{Data: it}, nil
+			}
 		}
 		var seen map[string]bool
 		for p, first := o, true; ; first = false {
@@ -510,6 +514,16 @@ func forInPrepare(ctx Ctx, h Host, v V) (*value.Object, error) {
 		}
 	}
 	return &value.Object{Data: it}, nil
+}
+
+// inheritsEnum reports whether for-in may find something in p or above it.
+func inheritsEnum(p *value.Object) bool {
+	for ; p != nil; p = p.Proto {
+		if p.Exotic || p.Shape.HasEnum() {
+			return true
+		}
+	}
+	return false
 }
 
 func forInNext(ctx Ctx, h Host, it *forIn) (V, bool, error) {

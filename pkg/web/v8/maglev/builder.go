@@ -981,13 +981,13 @@ func (b *builder) lowerCompare(pc int, ins ignition.Instruction) {
 
 func (b *builder) lowerGetNamed(pc int, ins ignition.Instruction) {
 	objNode := b.ensureTagged(b.regState[ins.A])
-	if ic := b.ic(ins); ic.Chain.Kind == 0 {
+	if ic := b.ic(ins); ic.Chain == nil {
 		if ic.State == value.ICMonomorphic && ic.Count == 1 {
 			chk := b.emit(OpCheckMaps, RepTagged, objNode)
 			chk.ShapeID = ic.Entries[0].ShapeID
 			chk.Deopt = b.snapshotDeopt(pc, "Map mismatch on GetNamedProperty")
 			ld := b.emit(OpLoadTaggedField, RepTagged, objNode)
-			ld.Slot = ic.Entries[0].Slot
+			ld.Slot = int(ic.Entries[0].Slot)
 			b.accNode = ld.ID
 			b.g.SpecOps++
 			return
@@ -1009,13 +1009,13 @@ func (b *builder) lowerGetNamed(pc int, ins ignition.Instruction) {
 func (b *builder) lowerSetNamed(pc int, ins ignition.Instruction) {
 	objNode := b.ensureTagged(b.regState[ins.A])
 	valNode := b.ensureTagged(b.accNode)
-	if ic := b.ic(ins); ic.Chain.Kind == 0 {
+	if ic := b.ic(ins); ic.Chain == nil {
 		if ic.State == value.ICMonomorphic && ic.Count == 1 {
 			chk := b.emit(OpCheckMaps, RepTagged, objNode)
 			chk.ShapeID = ic.Entries[0].ShapeID
 			chk.Deopt = b.snapshotDeopt(pc, "Map mismatch on SetNamedProperty")
 			st := b.emit(OpStoreTaggedField, RepTagged, objNode, valNode)
-			st.Slot = ic.Entries[0].Slot
+			st.Slot = int(ic.Entries[0].Slot)
 			b.g.SpecOps++
 			return
 		}

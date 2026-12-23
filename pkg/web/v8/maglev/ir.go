@@ -184,7 +184,7 @@ func (d *DeoptInfo) Refs(f func(*int)) {
 // Slot of an OpRuntime that works on an iterator.
 const (
 	IterOther = 1 + iota
-	IterStep // the next element, which OpGetIterator made easy for arrays
+	IterStep  // the next element, which OpGetIterator made easy for arrays
 )
 
 // Node is a single SSA value or side-effecting instruction in a Maglev Block.
@@ -210,14 +210,28 @@ type Node struct {
 	Deopt        *DeoptInfo
 
 	// Set by Finalize.
-	Reg    int // register within its Rep bank
-	R0, R1 int // registers of the first two inputs
-	T, F   *Edge
+	Reg  int // register within its Rep bank
+	T, F *Edge
+	Args []int32 // registers of all inputs
+}
+
+// Ins is a Node as it is executed: what most operations need is next to each
+// other in memory, in the order of execution. The rest is in the Node.
+type Ins struct {
+	Op         Op
+	InRep      Rep
+	Reg        int32
+	R0, R1, R2 int32
+	Imm        int32
+	Slot       int32
+	ShapeID    uint32
+	*Node
 }
 
 // Edge is a jump to a block and what to move into its Phis, in order.
 type Edge struct {
 	To    int
+	Block *Block
 	Moves []Move
 }
 
@@ -236,6 +250,7 @@ type Block struct {
 	Succs         []int
 	Phis          []*Node
 	Nodes         []*Node
+	Code          []Ins // of Nodes, made by Finalize
 }
 
 // Graph is the SSA CFG built by Maglev.
