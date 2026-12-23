@@ -208,7 +208,10 @@ func (iso *Isolate) isArray(v V) (bool, error) {
 }
 
 func (iso *Isolate) isArrayOp(v V, op string) (bool, error) {
-	for v.Kind == value.KindObject && v.Obj.ProxyData != nil {
+	for n := 0; v.Kind == value.KindObject && v.Obj.ProxyData != nil; n++ {
+		if n > maxDepth {
+			return false, iso.tooDeep()
+		}
 		if v.Obj.ProxyData.Revoked {
 			return false, iso.typeError("Cannot perform '%s' on a proxy that has been revoked", op)
 		}
@@ -754,8 +757,19 @@ func dynamicFunctionSource(src string) string {
 	return src
 }
 
+// longFunctionTokenOffset reports a gap from the function keyword to '('
+// that V8 cannot store, so Function.prototype.toString returns native code.
+func longFunctionTokenOffset(src string) bool {
+	lp := strings.IndexByte(src, '(')
+	fn := strings.Index(src, "function")
+	if fn < 0 || lp < 0 || fn > lp {
+		return false
+	}
+	return value.UTF16Len(src[fn+len("function"):lp]) >= 65534
+}
+
 func functionSource(f *value.Function) string {
-	if f.Source != "" {
+	if f.Source != "" && !longFunctionTokenOffset(f.Source) {
 		return f.Source
 	}
 	if f.Bound != nil {
@@ -810,6 +824,9 @@ func (iso *Isolate) installFunction() {
 						return ignition.CallArguments(iso, c), nil
 					}
 					if c = c.Up; c == nil || c.Fn.Bytecode == nil || c.Fn.Strict || c.Fn.Name == "<script>" {
+						return value.Null(), nil
+					}
+					if ba, ok := c.Fn.Bytecode.(*ignition.BytecodeArray); ok && ba.IsEval {
 						return value.Null(), nil
 					}
 					return value.FromFunc(c.Fn), nil

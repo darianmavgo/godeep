@@ -523,7 +523,7 @@ func (r *resolver) annexB(f *FuncDecl) {
 	}
 	s := r.s.Parent
 	for ; s.Kind != ScopeFunc; s = s.Parent {
-		if v := s.Lookup(f.Name); v != nil && !(s.Kind == ScopeCatch && s.simple) && s.Kind != ScopeClass {
+		if v := s.Lookup(f.Name); v != nil && v.Kind != VarFunc && !(s.Kind == ScopeCatch && s.simple) && s.Kind != ScopeClass {
 			return
 		}
 	}

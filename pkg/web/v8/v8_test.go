@@ -297,6 +297,59 @@ func TestNumberToStringRadixKeepsExactIntegerDigits(t *testing.T) {
 	}
 }
 
+func TestChromiumReceiverSuperCallerAndFunctionSource(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	ctx := context.Background()
+	cases := []struct{ src, want string }{
+		{`(() => {
+			function veryLongString() {
+				return "Lorem ipsum dolor sit amet, consectetur adipiscing elit." +
+					"Nam vulputate metus est. Maecenas quis pellentesque eros," +
+					"ac mattis augue. Nam porta purus vitae tincidunt blandit." +
+					"Aliquam lacus dui, blandit id consectetur id, hendrerit ut" +
+					"felis. Class aptent taciti sociosqu ad litora torquent per" +
+					"conubia nostra, per inceptos himenaeos. Ut posuere eros et" +
+					"tempus luctus. Nullam condimentum aliquam odio, at dignissim" +
+					"augue tincidunt in. Nam mattis vitae mauris eget dictum." +
+					"Nam accumsan dignissim turpis a turpis duis.";
+			}
+			try { Date.prototype.setDate.call(veryLongString); } catch (e) {
+				return e.message.length < 256 && /...<omitted>.../.test(e.message);
+			}
+			return false;
+		})()`, "true"},
+		{`(() => {
+			function Base() {}
+			Object.defineProperty(Base.prototype, "ownReadOnly", {value: 1});
+			var o = {__proto__: Base.prototype, ownReadOnly: 42, m() { super.ownReadOnly = 55; return this.ownReadOnly; }};
+			return o.m();
+		})()`, "42"},
+		{`(() => {
+			"use strict";
+			function Base() {}
+			Object.defineProperty(Base.prototype, "ownReadOnly", {value: 1});
+			var o = {__proto__: Base.prototype, m() { super.ownReadOnly = 55; }};
+			try { o.m(); return "no"; } catch (e) { return e.name; }
+		})()`, "TypeError"},
+		{`(() => {
+			function f() { return f.caller; }
+			var got;
+			eval("got = f()");
+			return got;
+		})()`, "null"},
+		{`eval("function" + " ".repeat(65535) + " f(){}"); f.toString()`, "function f() { [native code] }"},
+	}
+	for _, tc := range cases {
+		got, err := iso.Eval(ctx, tc.src)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.src, err)
+		}
+		if got.ToString() != tc.want {
+			t.Errorf("got %q, want %q", got.ToString(), tc.want)
+		}
+	}
+}
+
 func TestLanguageFeaturesClassesExceptionsArraysBuiltins(t *testing.T) {
 	ctx := context.Background()
 	iso := NewIsolate(DefaultTierConfig())

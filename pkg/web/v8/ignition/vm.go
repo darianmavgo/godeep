@@ -601,7 +601,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpGetSuper:
 			acc, err = getSuper(ctx, h, regs[ins.A], acc, regs[ins.B])
 		case OpSetSuper:
-			err = setSuper(ctx, h, regs[ins.A], regs[ins.C], acc, regs[ins.B])
+			err = setSuper(ctx, h, regs[ins.A], regs[ins.C], acc, regs[ins.B], f.ba.Strict)
 		case OpGetPrivate:
 			acc, err = getPrivate(ctx, h, regs[ins.A], regs[ins.B].Sym)
 		case OpSetPrivate:
@@ -1425,7 +1425,13 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 	}
 	for _, l := range [][]string{ba.Vars, annexB} {
 		for _, n := range l {
-			if g.Shape.Lookup(n) < 0 && !g.NoExt {
+			if g.Shape.Lookup(n) < 0 {
+				if g.NoExt {
+					if ba.IsEval {
+						return Throw(h, "TypeError", "Cannot add property %s, object is not extensible", n)
+					}
+					continue
+				}
 				g.Define(n, V{}, fl)
 			}
 		}
@@ -1819,7 +1825,7 @@ func getSuper(ctx Ctx, h Host, home, key, this V) (V, error) {
 	return Get(ctx, h, p, k, this)
 }
 
-func setSuper(ctx Ctx, h Host, home, key, v, this V) error {
+func setSuper(ctx Ctx, h Host, home, key, v, this V, strict bool) error {
 	k, err := ToKey(ctx, h, key)
 	if err != nil {
 		return err
@@ -1829,10 +1835,24 @@ func setSuper(ctx Ctx, h Host, home, key, v, this V) error {
 		return err
 	}
 	ok, err := Set(ctx, h, p, k, v, this)
-	if err == nil && !ok {
-		err = setError(ctx, h, this, k)
+	if err != nil || ok || !strict {
+		return err
 	}
-	return err
+	// A failed super assignment names the home object's prototype, except
+	// when the receiver already has an accessor that cannot be replaced.
+	if this.IsObject() {
+		d, err := GetOwn(ctx, h, this, k)
+		if err != nil {
+			return err
+		}
+		if d != nil && d.IsAccessor() {
+			return Throw(h, "TypeError", "Cannot redefine property: %s", KeyName(h, k))
+		}
+		if d != nil && !d.Writable {
+			return Throw(h, "TypeError", "Cannot assign to read only property '%s' of object '%s'", KeyName(h, k), Describe(p))
+		}
+	}
+	return setError(ctx, h, p, k)
 }
 
 func getPrivate(ctx Ctx, h Host, v V, name *value.Symbol) (V, error) {

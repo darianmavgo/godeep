@@ -432,6 +432,10 @@ func (c *compiler) enterVars(s *ast.Scope, params bool) {
 				hole = true
 			}
 			c.emit(OpStar, int32(v.Index), 0, 0)
+		} else if v.Kind == ast.VarVar {
+			// A reused register still holds an earlier value.
+			c.emit(OpLdaUndefined, 0, 0, 0)
+			c.emit(OpStar, int32(v.Index), 0, 0)
 		}
 	}
 }

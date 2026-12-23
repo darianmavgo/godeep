@@ -542,11 +542,11 @@ func parseDate(loc *time.Location, s string) float64 {
 	return math.NaN()
 }
 
-func (iso *Isolate) thisDate(this V) (*value.JSDate, error) {
+func (iso *Isolate) thisDate(this V, name string) (*value.JSDate, error) {
 	if this.Kind == value.KindObject && this.Obj.DateData != nil {
 		return this.Obj.DateData, nil
 	}
-	return nil, iso.typeError("this is not a Date object.")
+	return nil, iso.incompatible("Date.prototype."+name, this)
 }
 
 func (iso *Isolate) installDate() {
@@ -622,7 +622,7 @@ func (iso *Isolate) installDate() {
 
 	text := func(name string, f func(t float64) string) V {
 		return iso.method(p, name, 0, func(_ Ctx, this V, _ []V) (V, error) {
-			d, err := iso.thisDate(this)
+			d, err := iso.thisDate(this, name)
 			if err != nil {
 				return V{}, err
 			}
@@ -637,7 +637,7 @@ func (iso *Isolate) installDate() {
 	text("toDateString", func(t float64) string { return dateString(local(t)) })
 	text("toTimeString", func(t float64) string { return timeString(loc, local(t), t) })
 	iso.method(p, "toISOString", 0, func(_ Ctx, this V, _ []V) (V, error) {
-		d, err := iso.thisDate(this)
+		d, err := iso.thisDate(this, "toISOString")
 		if err != nil {
 			return V{}, err
 		}
@@ -652,7 +652,7 @@ func (iso *Isolate) installDate() {
 	})
 	get := func(name string, f func(t float64) float64) {
 		iso.method(p, name, 0, func(_ Ctx, this V, _ []V) (V, error) {
-			d, err := iso.thisDate(this)
+			d, err := iso.thisDate(this, name)
 			if err != nil {
 				return V{}, err
 			}
@@ -680,7 +680,7 @@ func (iso *Isolate) installDate() {
 	get("getTimezoneOffset", func(t float64) float64 { return -zoneAt(loc, t)/60000 + 0 })
 	get("getYear", func(t float64) float64 { return float64(local(t).y - 1900) })
 	iso.method(p, "setTime", 1, func(ctx Ctx, this V, a []V) (V, error) {
-		d, err := iso.thisDate(this)
+		d, err := iso.thisDate(this, "setTime")
 		if err != nil {
 			return V{}, err
 		}
@@ -700,7 +700,7 @@ func (iso *Isolate) installDate() {
 				full = "setUTC" + name
 			}
 			iso.method(p, full, n, func(ctx Ctx, this V, a []V) (V, error) {
-				d, err := iso.thisDate(this)
+				d, err := iso.thisDate(this, full)
 				if err != nil {
 					return V{}, err
 				}
@@ -743,7 +743,7 @@ func (iso *Isolate) installDate() {
 	set("Month", 1, 2)
 	set("Seconds", 5, 2)
 	iso.method(p, "setYear", 1, func(ctx Ctx, this V, a []V) (V, error) {
-		d, err := iso.thisDate(this)
+		d, err := iso.thisDate(this, "setYear")
 		if err != nil {
 			return V{}, err
 		}
@@ -790,7 +790,7 @@ func (iso *Isolate) installDate() {
 	})
 	for _, x := range []struct{ name, need string }{{"toLocaleString", "any"}, {"toLocaleDateString", "date"}, {"toLocaleTimeString", "time"}} {
 		iso.method(p, x.name, 0, func(ctx Ctx, this V, a []V) (V, error) {
-			d, err := iso.thisDate(this)
+			d, err := iso.thisDate(this, x.name)
 			if err != nil {
 				return V{}, err
 			}

@@ -51,10 +51,15 @@ func Describe(v V) string {
 	case value.KindSymbol:
 		return v.Sym.String()
 	case value.KindFunction:
-		if v.Fn.Source != "" {
-			return v.Fn.Source
+		s := v.Fn.Source
+		if s == "" {
+			s = "function " + v.Fn.Name + "() { [native code] }"
 		}
-		return "function " + v.Fn.Name + "() { [native code] }"
+		// V8 shortens a long function in an error message.
+		if n := value.UTF16Len(s); n > 128 {
+			s = value.UTF16Slice(s, 0, 111) + "...<omitted>..." + value.UTF16Slice(s, n-2, n)
+		}
+		return s
 	case value.KindArray:
 		n := v.Arr.Len()
 		if n > 20 {
