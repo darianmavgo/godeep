@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/v8/ast"
+	"godeep/pkg/web/v8/collate"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 )
@@ -35,6 +36,8 @@ type Isolate struct {
 	shapes   *value.ShapeTree
 	global   *value.Object
 	cells    map[string]*value.Cell
+
+	collation *collate.Order // of localeCompare without a language
 
 	objProto, funcProto, arrProto, strProto, numProto *value.Object
 	boolProto, bigIntProto, symProto                  *value.Object

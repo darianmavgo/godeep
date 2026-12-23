@@ -12,9 +12,8 @@ import (
 	"time"
 	"unicode"
 
-	"golang.org/x/text/unicode/norm"
-
 	"godeep/pkg/web/v8/cldr"
+	"godeep/pkg/web/v8/collate"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/v8/words"
@@ -22,7 +21,7 @@ import (
 
 // Intl takes its language data from package cldr (b_intl_number.go,
 // b_intl_date.go, b_intl_names.go). Still in English for every language: the
-// long names of time zones. Calendars other than the Gregorian are not shown.
+// long names of time zones. Collation is package collate.
 
 func isAlpha(s string) bool {
 	for i := 0; i < len(s); i++ {
@@ -902,7 +901,10 @@ func fixedZone(s string) (*time.Location, string, bool) {
 	if len(s) < 3 || s[0] != '+' && s[0] != '-' {
 		return nil, "", false
 	}
-	d := strings.Replace(s[1:], ":", "", 1)
+	d := s[1:]
+	if len(d) == 5 && d[2] == ':' {
+		d = d[:2] + d[3:]
+	}
 	if len(d) != 2 && len(d) != 4 || !isDigits(d) {
 		return nil, "", false
 	}
@@ -1094,102 +1096,13 @@ type collator struct {
 	loc                               localeTag
 	usage, sensitivity, caseFirst, co string
 	numeric, punct                    bool
+	order                             *collate.Order
+	opt                               collate.Options
 	bound                             V
 }
 
-// collKey maps a character to its place in the root collation: white space,
-// punctuation, symbols, digits, letters.
-func collKey(r rune) int {
-	switch {
-	case value.IsSpace(r):
-		return int(r)
-	case r < 128 && !unicode.IsLetter(r) && !unicode.IsDigit(r):
-		if i := strings.IndexRune("_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$", r); i >= 0 {
-			return 0x100 + i
-		}
-		return 0x90
-	case unicode.IsDigit(r):
-		return 0x100000 + int(r)
-	case unicode.IsLetter(r):
-		return 0x200000 + int(unicode.ToLower(r))
-	}
-	return 0x1000 + int(r)
-}
-
 func (c *collator) compare(a, b string) int {
-	if a == b {
-		return 0
-	}
-	x, y := []rune(norm.NFD.String(a)), []rune(norm.NFD.String(b))
-	accent, cas := 0, 0
-	i, j := 0, 0
-	skip := func(l []rune, i int) int {
-		for i < len(l) && c.punct && (unicode.IsPunct(l[i]) || unicode.IsSpace(l[i])) {
-			i++
-		}
-		return i
-	}
-	marks := func(l []rune, i int) (string, int) {
-		k := i
-		for k < len(l) && unicode.Is(unicode.Mn, l[k]) {
-			k++
-		}
-		return string(l[i:k]), k
-	}
-	for {
-		i, j = skip(x, i), skip(y, j)
-		if i >= len(x) || j >= len(y) {
-			if i < len(x) {
-				return 1
-			}
-			if j < len(y) {
-				return -1
-			}
-			break
-		}
-		if c.numeric && unicode.IsDigit(x[i]) && unicode.IsDigit(y[j]) {
-			num := func(l []rune, i int) (string, int) {
-				k := i
-				for k < len(l) && unicode.IsDigit(l[k]) {
-					k++
-				}
-				return strings.TrimLeft(string(l[i:k]), "0"), k
-			}
-			var p, q string
-			p, i = num(x, i)
-			q, j = num(y, j)
-			if len(p) != len(q) {
-				return 2*b2i(len(p) > len(q)) - 1
-			}
-			if p != q {
-				return strings.Compare(p, q)
-			}
-			continue
-		}
-		p, q := collKey(x[i]), collKey(y[j])
-		if p != q {
-			return 2*b2i(p > q) - 1
-		}
-		if cas == 0 && x[i] != y[j] {
-			cas = 1
-			if unicode.IsLower(x[i]) != (c.caseFirst == "upper") {
-				cas = -1
-			}
-		}
-		var m, n string
-		m, i = marks(x, i+1)
-		n, j = marks(y, j+1)
-		if accent == 0 {
-			accent = strings.Compare(m, n)
-		}
-	}
-	if accent != 0 && (c.sensitivity == "accent" || c.sensitivity == "variant") {
-		return accent
-	}
-	if cas != 0 && (c.sensitivity == "case" || c.sensitivity == "variant") {
-		return cas
-	}
-	return 0
+	return c.order.Compare(a, b, c.opt)
 }
 
 func (iso *Isolate) newCollator(ctx Ctx, locales, opts V) (*collator, error) {
@@ -1201,37 +1114,103 @@ func (iso *Isolate) newCollator(ctx Ctx, locales, opts V) (*collator, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &collator{loc: t, co: "default"}
+	c := &collator{co: "default"}
 	c.usage = o.str("usage", "sort", "sort", "search")
 	o.str("localeMatcher", "", "lookup", "best fit")
-	o.typ("collation")
-	n, has := o.boolean("numeric")
-	if !has {
-		v, ok := t.get("kn")
-		n = ok && v != "false"
+	co := o.typ("collation")
+	num, hasNum := o.boolean("numeric")
+	first := o.str("caseFirst", "", "upper", "lower", "false")
+	c.sensitivity = o.str("sensitivity", "variant", "base", "accent", "case", "variant")
+	punct, hasPunct := o.boolean("ignorePunctuation")
+	if o.err != nil {
+		return nil, o.err
 	}
-	c.numeric = n
-	c.caseFirst = o.str("caseFirst", "", "upper", "lower", "false")
+
+	// A value of the tag counts, and stays in it, unless it is not one of the
+	// service or an option says otherwise.
+	pick := func(key, opt string, ok func(string) bool) string {
+		v, has := t.get(key)
+		if has && !ok(v) {
+			t.unset(key)
+			has = false
+		}
+		if opt != "" && ok(opt) {
+			if has && v != opt {
+				t.unset(key)
+			}
+			return opt
+		}
+		if has {
+			return v
+		}
+		return ""
+	}
+	name := t.icu()
+	types := collate.Types(name)
+	co = pick("co", co, func(s string) bool { return slices.Contains(types, s) })
+	if c.usage == "search" {
+		co = "search"
+		t.unset("co")
+	} else if co != "" {
+		c.co = co
+	}
+	kn, tagged := t.get("kn")
+	if tagged && kn != "" && kn != "true" && kn != "false" {
+		t.unset("kn")
+		tagged = false
+	} else if kn == "true" {
+		t.set("kn", "")
+	}
+	c.numeric = tagged && kn != "false"
+	if hasNum && num != c.numeric {
+		t.unset("kn")
+		c.numeric = num
+	}
+	c.order = collate.For(name, co)
+	c.caseFirst = pick("kf", first, func(s string) bool { return s == "upper" || s == "lower" || s == "false" })
 	if c.caseFirst == "" {
-		c.caseFirst = "false"
-		if v, ok := t.get("kf"); ok {
-			c.caseFirst = v
+		c.caseFirst = map[byte]string{0: "false", 'u': "upper", 'l': "lower"}[c.order.CaseFirst]
+	}
+	if c.punct = punct; !hasPunct {
+		c.punct = c.order.Shifted
+	}
+	c.loc = t
+	c.opt = collate.Options{Strength: collate.Tertiary, CaseFirst: c.caseFirst[0], Numeric: c.numeric, Shifted: c.punct}
+	switch c.sensitivity {
+	case "base":
+		c.opt.Strength = collate.Primary
+	case "accent":
+		c.opt.Strength = collate.Secondary
+	case "case":
+		c.opt.Strength, c.opt.Case = collate.Primary, true
+	}
+	return c, nil
+}
+
+// icu is the tag as ICU names its data, with the script if it says more than
+// the language does (zh-TW: zh_Hant_TW).
+func (t localeTag) icu() string {
+	if m, ok := t.cldr().Maximize(); ok && t.script == "" {
+		if d, ok := (cldr.Tag{Lang: t.lang}).Maximize(); ok && d.Script != m.Script {
+			t.script = m.Script
 		}
 	}
-	c.sensitivity = o.str("sensitivity", "variant", "base", "accent", "case", "variant")
-	c.punct, _ = o.boolean("ignorePunctuation")
-	return c, o.err
+	t.variants = nil
+	return strings.ReplaceAll(t.base(), "-", "_")
 }
 
 func (iso *Isolate) localeCompare(ctx Ctx, a, b string, locales, opts V) (V, error) {
-	c := &collator{sensitivity: "variant"}
 	if locales.Kind() != kindUndef || opts.Kind() != kindUndef {
-		var err error
-		if c, err = iso.newCollator(ctx, locales, opts); err != nil {
+		c, err := iso.newCollator(ctx, locales, opts)
+		if err != nil {
 			return V{}, err
 		}
+		return intv(c.compare(a, b)), nil
 	}
-	return intv(c.compare(a, b)), nil
+	if iso.collation == nil {
+		iso.collation = collate.For("en_US", "")
+	}
+	return intv(iso.collation.Compare(a, b, collate.Options{Strength: collate.Tertiary})), nil
 }
 
 // --- The namespace ---
@@ -1263,7 +1242,7 @@ func (iso *Isolate) installIntl() {
 		case "calendar":
 			l = slices.Clone(calendarIDs)
 		case "collation":
-			l = strings.Fields("emoji eor")
+			l = collate.AllTypes()
 		case "currency":
 			l = cldr.Currencies()
 		case "numberingSystem":
@@ -1631,7 +1610,7 @@ func (iso *Isolate) installIntl() {
 			return V{}, err
 		}
 		c := x.(*collator)
-		return rec("locale", c.loc.base(), "usage", c.usage, "sensitivity", c.sensitivity, "ignorePunctuation", c.punct, "collation", c.co, "numeric", c.numeric, "caseFirst", c.caseFirst), nil
+		return rec("locale", c.loc.resolved("co", "kf", "kn"), "usage", c.usage, "sensitivity", c.sensitivity, "ignorePunctuation", c.punct, "collation", c.co, "numeric", c.numeric, "caseFirst", c.caseFirst), nil
 	})
 
 	// PluralRules

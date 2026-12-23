@@ -211,34 +211,13 @@ func lower(s string) string {
 		return strings.ToLower(s)
 	}
 	var b []byte
-	cased := func(r rune) bool { return unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r) }
-	ignorable := func(r rune) bool {
-		return r == '\'' || r == '.' || r == ':' || r == '·' || r == 0xad || r == '’' || unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Lm, r) || unicode.Is(unicode.Sk, r)
-	}
 	for i := 0; i < len(s); {
 		r, n := value.DecodeRune(s[i:])
 		switch r {
 		case 'İ':
 			b = append(b, "i̇"...)
 		case 'Σ':
-			before, after := false, false
-			for j := i; j > 0; {
-				p, m := utf8.DecodeLastRuneInString(s[:j])
-				j -= m
-				if !ignorable(p) {
-					before = cased(p)
-					break
-				}
-			}
-			for j := i + n; j < len(s); {
-				p, m := value.DecodeRune(s[j:])
-				j += m
-				if !ignorable(p) {
-					after = cased(p)
-					break
-				}
-			}
-			if before && !after {
+			if casedBefore(s[:i]) && !casedNext(s[i+n:]) {
 				b = append(b, "ς"...)
 			} else {
 				b = append(b, "σ"...)
@@ -790,18 +769,11 @@ func (iso *Isolate) installString() {
 	})
 	def("toLocaleLowerCase", 0, func(ctx Ctx, s V, a []V) (V, error) {
 		l, err := iso.caseLocale(ctx, arg(a, 0))
-		if l == "tr" || l == "az" {
-			// A capital I with a dot is i, with or without its dot apart.
-			return str(lower(strings.NewReplacer("I\u0307", "i", "İ", "i", "I", "ı").Replace(s.Str()))), err
-		}
-		return str(lower(s.Str())), err
+		return str(lowerIn(l, s.Str())), err
 	})
 	def("toLocaleUpperCase", 0, func(ctx Ctx, s V, a []V) (V, error) {
 		l, err := iso.caseLocale(ctx, arg(a, 0))
-		if l == "tr" || l == "az" {
-			return str(upper(strings.ReplaceAll(s.Str(), "i", "İ"))), err
-		}
-		return str(upper(s.Str())), err
+		return str(upperIn(l, s.Str())), err
 	})
 	def("toLowerCase", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(lower(s.Str())), nil })
 	for _, name := range []string{"toString", "valueOf"} {

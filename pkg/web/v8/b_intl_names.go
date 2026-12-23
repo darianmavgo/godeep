@@ -32,7 +32,9 @@ func listText(d *cldr.Locale, typ, style string, l []string) []part {
 			}
 			_, sep, _ := strings.Cut(p, "{0}")
 			sep, end, _ := strings.Cut(sep, "{1}")
-			out = append(out, part{"literal", sep})
+			if sep != "" {
+				out = append(out, part{"literal", sep})
+			}
 			tail = end + tail
 		}
 		out = append(out, part{"element", s})
