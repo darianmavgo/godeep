@@ -3,6 +3,8 @@ package godev
 import (
 	"fmt"
 	"os"
+
+	"godeep/internal/kernelbuild"
 )
 
 // GoDeep native (board/applem1) is the OS that boots on Apple Silicon.
@@ -40,19 +42,12 @@ func printGodeepNativeRecipe(r *Run) {
 		sha = "UNKNOWN"
 	}
 	goBin := r.V("GODEEP_GO")
-	ld := r.V("GODEEP_LDFLAGS")
-	if ld == "" {
-		ld = "-s -w -T " + b.textStart + " -R 0x1000"
-	}
-	ld += " -X godeep/kernel.Commit=" + sha + " -fresh=" + goFresh
+	ld := b.LinkFlags(r.V("GODEEP_LDFLAGS"), sha)
 	if r.On("NOGC") {
 		ld += " -X main.noGC=1"
 	}
 	rr := r.With("BOARD", "applem1")
-	tags := "tamago"
-	if extra := rr.V("GODEEP_TAGS"); extra != "" {
-		tags = extra + ",tamago"
-	}
+	tags := kernelbuild.BuildTags(rr.V("GODEEP_TAGS"))
 	env := rr.godeepEnv()
 	fmt.Fprintln(os.Stderr, `# =============================================================================
 # GoDeep native (Apple Silicon / board/applem1) — the OS, not GoBoot
@@ -70,7 +65,7 @@ func printGodeepNativeRecipe(r *Run) {
 	fmt.Fprintln(os.Stderr, "# Package as Image:")
 	fmt.Fprintln(os.Stderr, commandLine(nil, "go", []string{
 		"run", "./cmd/godeep", "mkimage",
-		"-ram", b.ramBase,
+		"-ram", b.RAMBase,
 		"-o", r.imagePath("applem1"),
 		r.kernelPath("applem1"),
 	}))

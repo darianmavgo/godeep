@@ -31,3 +31,16 @@ Status (2026-12-10): written to this Mac's GODEEPDATA from Omarchy. On the
 host, both kernels built from a copy of the tree with an empty module cache
 and GOPROXY=off. Not yet built from inside godeep: that needs a boot (and
 the Parallels data disk is 128 MiB, too small for the tree).
+
+## `build` in godeep's shell
+
+`build image` runs the kernel's own go command on `GODEEPDATA:/go/godeep`
+with the arguments a host uses (`internal/kernelbuild`, shared with
+`cmd/godev`) and writes `GODEEPDATA:/go/out/godeep-applem1.{elf,img}`. The
+build cache is `GODEEPDATA:/go/cache`. `build install` then puts the image in
+the other boot slot (`slot install`; no reboot), and `build push` sends it to
+the peer. `make toolchain-sync` writes the commit it copied to
+`go/godeep/COMMIT`, which is the commit such a kernel shows.
+
+Status (2026-12-23): compiles into the Mac kernel. Not run on the Mac:
+needs a boot of that kernel and the tree on GODEEPDATA.

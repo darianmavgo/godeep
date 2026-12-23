@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-481 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+482 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -41,6 +41,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| GoDeep builds its own kernel (build image, build install) | 2026-12-23 11:39 | n/a |  | The shell's build command on bare metal compiles GODEEPDATA:/go/godeep with the kernel's own go command and makes the bootable image; build install puts it in the other boot slot. The build's flags are shared with godev (internal/kernelbuild). Hosted build called a package that is not a program and is fixed. The Mac kernel compiles with it; not run on the real Mac: needs a boot of this kernel and a fresh make toolchain-sync on GODEEPDATA. |
 | go build in the kernel (tools in-process) | 2026-12-10 09:57 |  | 2026-12-16 14:46 | TestGoBuild passes natively: a linux/arm64 program (the same size as the host's build) compiled and linked twice from an empty cache in about 7 s each, byte-identical, and once from and onto ram: in 0.5 s. What broke the link was the in-memory file system (syscall/fs_godeep.go), fixed in the previous cycle. A program for GOOS=godeep still needs a board package to link. Next: output to GODEEPDATA, then build an image and install it in a slot. |
 | go build reads and writes volumes | 2026-12-10 10:05 |  | 2026-12-20 21:00 | Confirmed natively on M1 Pro GODEEPDATA SSD (87e9f7f8): cd /Volumes/GODEEPDATA/hellotest && GOOS=linux GOARCH=arm64 go build -o hello main.go compiled a 2290 KB ELF binary directly onto GODEEPDATA via Proc.Dir/Proc.Env forwarding |
 

@@ -30,7 +30,7 @@ func lit(s string) func(*Run) string { return func(*Run) string { return s } }
 var varTable = []Var{
 	// building
 	{"BOARD", "bare-metal board: virt (Parallels) or applem1 (this Mac)", lit("virt")},
-	{"GODEEP_TAGS", "build tags for the kernel (default: the board's)", func(r *Run) string { return boardOf(r).tags }},
+	{"GODEEP_TAGS", "build tags for the kernel (default: the board's)", func(r *Run) string { return boardOf(r).Tags }},
 	{"GODEEP_GO", "the GOOS=godeep go command", func(r *Run) string { return r.Path("goos-godeep-goarch-arm64/bin/go" + exe(runtime.GOOS)) }},
 	{"GODEEP_GO_SRC", "where the godeep Go toolchain's source is", func(r *Run) string { return r.Path("goos-godeep-goarch-arm64") }},
 	{"GODEEP_LDFLAGS", "kernel link flags (default: -s -w -T TEXT_START -R 0x1000)", nil},
