@@ -947,38 +947,33 @@ func (iso *Isolate) installRegExp() {
 		return ignition.GetV(ctx, iso, r, "index")
 	})
 	def("", 2, value.SymSplit, func(ctx Ctx, this V, in *regexp.Input, s V, a []V) (V, error) {
-		lim, limited := uint32(1<<32-1), arg(a, 1).Kind() == kindUndef
 		limit := func() (uint32, error) {
-			if limited {
-				return lim, nil
+			if arg(a, 1).Kind() == kindUndef {
+				return 1<<32 - 1, nil
 			}
 			f, err := ignition.ToNumber(ctx, iso, a[1])
-			lim, limited = uint32(value.ToInt32(f)), true
-			return lim, err
-		}
-		var was value.JSRegExp // before the limit's valueOf can compile another
-		if o := iso.plainRegExp(this); o != nil && iso.ctorIsPlain(ctor) {
-			was = *o.RegExpData()
-			// Nobody sees that this is read before the constructor, but it may
-			// change exec.
-			if _, err := limit(); err != nil {
-				return V{}, err
-			}
+			return uint32(value.ToInt32(f)), err
 		}
 		var l []V
-		if o := iso.plainRegExp(this); o != nil && iso.ctorIsPlain(ctor) {
+		// The valueOf of a limit can change the expression, so then every step
+		// is done in its order.
+		if o := iso.plainRegExp(this); o != nil && iso.ctorIsPlain(ctor) && arg(a, 1).Kind() != value.KindObject {
 			// V8's split does not update the legacy RegExp statics.
 			savedIn, savedLast := iso.re.in, iso.re.last
 			savedCaps := append([]int32(nil), iso.re.caps...)
 			defer func() {
 				iso.re.in, iso.re.last, iso.re.caps = savedIn, savedLast, savedCaps
 			}()
-			pr := was.Prog.(*regexp.Program)
+			pr := o.RegExpData().Prog.(*regexp.Program)
 			if pr.Flags.Sticky {
 				var err error
-				if pr, err = iso.compileRegExp(was.Pattern, strings.Replace(was.Flags, "y", "", 1)); err != nil {
+				if pr, err = iso.compileRegExp(o.RegExpData().Pattern, strings.Replace(o.RegExpData().Flags, "y", "", 1)); err != nil {
 					return V{}, err
 				}
+			}
+			lim, err := limit()
+			if err != nil {
+				return V{}, err
 			}
 			if lim == 0 {
 				return iso.array(nil), nil
@@ -1046,7 +1041,7 @@ func (iso *Isolate) installRegExp() {
 		if err != nil {
 			return V{}, err
 		}
-		_, err = limit()
+		lim, err := limit()
 		if err != nil {
 			return V{}, err
 		}
