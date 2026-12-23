@@ -1071,7 +1071,14 @@ func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
 	if !ok {
 		return 0, 0, 0, 0, false
 	}
+	y += p.boxIndex().ShownAt(n, p.view())
 	return x - p.scrollX, y - p.scrollY, w, h, true
+}
+
+// view is what is in the window.
+func (p *Page) view() layout.View {
+	_, h, _, _ := p.Viewport()
+	return layout.View{Top: p.scrollY, H: h}
 }
 
 // ComputedStyle returns a computed CSS property string for n.

@@ -48,10 +48,10 @@ func TestHiddenContent(t *testing.T) {
 	if _, h := root.Extent(); h != 100 {
 		t.Errorf("the page is %v high, want 100", h)
 	}
-	if n := root.HitTest(5, 40); n == nil || n.Get("id") != "a" {
+	if n := root.HitTest(5, 40, View{}); n == nil || n.Get("id") != "a" {
 		t.Errorf("at 40 px: %v, want the link", n)
 	}
-	if n := root.HitTest(5, 80); n == nil || n.Get("id") != "p" {
+	if n := root.HitTest(5, 80, View{}); n == nil || n.Get("id") != "p" {
 		t.Errorf("at 80 px: %v, want the paragraph", n)
 	}
 }

@@ -176,30 +176,8 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 			return
 		}
 	}
-	// CSS position: fixed — pin relative to the current viewport scroll origin.
-	if b.Pinned {
-		p.offY = p.viewTop
-	}
-	// CSS position: sticky — pin vertically at top offset while scrolling within parent bounds.
-	if b.Style != nil && b.Style.Position == "sticky" && b.Style.Top.Unit != css.UnitAuto {
-		if topPx, ok := css.Resolve(b.Style.Top, b.Style.FontSize, p.maxY-p.minY); ok {
-			desiredY := p.viewTop + topPx
-			curY := b.Y + p.offY
-			if desiredY > curY {
-				delta := desiredY - curY
-				if !math.IsInf(parentBottom, 1) {
-					maxDelta := (parentBottom - b.H) - curY
-					if maxDelta < 0 {
-						maxDelta = 0
-					}
-					if delta > maxDelta {
-						delta = maxDelta
-					}
-				}
-				p.offY += delta
-			}
-		}
-	}
+	// Fixed and sticky boxes move with the window.
+	p.offY = b.Shift(p.offY, parentBottom, layout.View{Top: p.viewTop, H: p.maxY - p.minY})
 	ownRad := boxRadius(b)
 	isRoot := b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body")
 	by := b.Y + p.offY
@@ -369,9 +347,9 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 	if inView && b.Focused {
 		ringCol := color.NRGBA{R: 76, G: 139, B: 245, A: 220}
 		if ownRad.Max() > 0.5 {
-			x0, y0 := math.Round(b.X*p.s), math.Round(b.Y*p.s)
+			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
 			w0 := math.Round((b.X+b.W)*p.s) - x0
-			h0 := math.Round((b.Y+b.H)*p.s) - y0
+			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
 			skia.StrokeRoundedRect(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), 2*p.s, ringCol)
 		} else {
 			p.rect(b.X, b.Y, b.W, 2, ringCol)

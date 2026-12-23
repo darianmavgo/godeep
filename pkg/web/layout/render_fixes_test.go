@@ -83,7 +83,7 @@ func TestAtomicInlineBlockAndInlineFlexSideBySide(t *testing.T) {
 		t.Errorf("inline boxes not ordered left-to-right: a.X=%.1f b.X=%.1f c.X=%.1f", a.X, b.X, c.X)
 	}
 	// HitTest must resolve inside atomic inline boxes.
-	if hit := root.HitTest(b.X+10, b.Y+10); hit == nil {
+	if hit := root.HitTest(b.X+10, b.Y+10, View{}); hit == nil {
 		t.Errorf("HitTest missed inline-flex box b")
 	}
 }

@@ -882,7 +882,7 @@ func (s *WebSession) Exec(ctx context.Context, line string) error {
 			if !ok {
 				return fmt.Errorf("element %q has no layout box", rest)
 			}
-			cx, cy = x+w/2, y+h/2
+			cx, cy = x+w/2, y+s.scrollY+h/2
 		}
 	doClick:
 		res := s.page.Click(cx, cy, s.focused)

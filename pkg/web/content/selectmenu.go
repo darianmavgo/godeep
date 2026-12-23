@@ -57,19 +57,12 @@ func (p *Page) placeMenu() {
 		p.menu = nil
 		return
 	}
-	top := p.scrollY
-	pinned := false
-	for n := m.sel; n != nil; n = n.Parent {
-		if st := p.Styles[n]; st != nil && st.Position == "fixed" {
-			top, pinned = 0, true
-		}
-	}
 	vh := p.viewportH
 	if vh <= 0 {
 		_, vh = css.Viewport()
 	}
-	m.Menu = layout.NewMenu(m.sel, b.Style, p.fonts, b.X, b.Y, b.W, b.H, top, top+vh, m.first, m.hot)
-	m.Box.Pinned = pinned
+	y := b.Y + layout.NewIndex(p.lastBox).ShownAt(m.sel, p.view())
+	m.Menu = layout.NewMenu(m.sel, b.Style, p.fonts, b.X, y, b.W, b.H, p.scrollY, p.scrollY+vh, m.first, m.hot)
 	p.lastBox.Children = append(p.lastBox.Children, m.Box)
 }
 
@@ -80,9 +73,6 @@ func (p *Page) menuAt(x, y float64) (row *dom.Node, in bool) {
 		return nil, false
 	}
 	b := p.menu.Box
-	if b.Pinned {
-		y -= p.scrollY
-	}
 	if x < b.X || x >= b.X+b.W || y < b.Y || y >= b.Y+b.H {
 		return nil, false
 	}

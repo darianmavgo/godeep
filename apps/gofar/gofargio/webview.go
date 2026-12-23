@@ -1052,7 +1052,9 @@ func (w *Tab) paintFocusedInput(gtx layout.Context, size image.Point, scale floa
 	if b == nil || b.W <= 0 || b.H <= 0 {
 		return
 	}
-	r := docRectToViewport([4]float64{b.X, b.Y, b.W, b.H}, ws.scrollY, scale, size)
+	_, y, _, _, _ := ws.page.Rect(n)
+	down := y + ws.scrollY - b.Y // a bar that stays in place moves with the window
+	r := docRectToViewport([4]float64{b.X, b.Y + down, b.W, b.H}, ws.scrollY, scale, size)
 	if r.Empty() {
 		return
 	}
@@ -1067,7 +1069,7 @@ func (w *Tab) paintFocusedInput(gtx layout.Context, size image.Point, scale floa
 		elapsed = 0
 	}
 	if (elapsed/caretBlink)%2 == 0 {
-		cx, cy, ch := b.CaretX, b.CaretY, b.CaretH
+		cx, cy, ch := b.CaretX, b.CaretY+down, b.CaretH
 		if ch <= 0 {
 			cx = b.X + b.BorderW[3] + b.Pad[3]
 			cy = b.Y + b.BorderW[0] + b.Pad[0]
@@ -1610,8 +1612,8 @@ func (w *Tab) updateWebHover(docX, docY float64) {
 	}
 	if ws.hoverPtr && ws.box != nil {
 		if n := interactiveAncestor(ws.page.HitTest(docX, docY)); n != nil {
-			if b := findBoxForNode(ws.box, n); b != nil && b.W > 0 && b.H > 0 {
-				ws.hoverRect = [4]float64{b.X, b.Y, b.W, b.H}
+			if x, y, bw, bh, ok := ws.page.Rect(n); ok && bw > 0 && bh > 0 {
+				ws.hoverRect = [4]float64{x, y + ws.scrollY, bw, bh}
 				ws.hasHoverRect = true
 			}
 		}
@@ -1775,8 +1777,8 @@ func (w *Tab) ClickWeb(docX, docY float64, mods key.Modifiers) string {
 	ws.clickRect = ws.hoverRect
 	if !ws.hasClickRect && ws.box != nil {
 		if n := interactiveAncestor(ws.page.HitTest(docX, docY)); n != nil {
-			if b := findBoxForNode(ws.box, n); b != nil && b.W > 0 && b.H > 0 {
-				ws.clickRect = [4]float64{b.X, b.Y, b.W, b.H}
+			if x, y, bw, bh, ok := ws.page.Rect(n); ok && bw > 0 && bh > 0 {
+				ws.clickRect = [4]float64{x, y + ws.scrollY, bw, bh}
 				ws.hasClickRect = true
 			}
 		}
@@ -1924,8 +1926,8 @@ func (w *Tab) activateFocusedElement() {
 	if el == nil || ws.page == nil {
 		return
 	}
-	if b := findBoxForNode(ws.box, el); b != nil && b.W > 0 && b.H > 0 {
-		w.ClickWeb(b.X+b.W/2, b.Y+b.H/2, 0)
+	if x, y, bw, bh, ok := ws.page.Rect(el); ok && bw > 0 && bh > 0 {
+		w.ClickWeb(x+bw/2, y+ws.scrollY+bh/2, 0)
 		return
 	}
 	if el.Tag == "a" {

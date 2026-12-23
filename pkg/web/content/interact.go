@@ -198,7 +198,7 @@ func (p *Page) HitTest(docX, docY float64) *dom.Node {
 	if _, in := p.menuAt(docX, docY); in {
 		return p.menu.sel
 	}
-	return box.HitTest(docX, docY)
+	return box.HitTest(docX, docY, p.view())
 }
 
 // HoverInfo returns the resolved link URL (if hovering an <a>) and the pointer
@@ -249,7 +249,7 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 	if p.MenuOpen() {
 		return p.clickMenu(docX, docY)
 	}
-	target := box.HitTest(docX, docY)
+	target := box.HitTest(docX, docY, p.view())
 	if target == nil {
 		if currentFocus != nil {
 			p.dispatchFocus(currentFocus, nil)
