@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-482 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+483 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -148,7 +148,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  | 2026-12-21 09:34 | Made EL2 VHE host mode (HCR_EL2.E2H=1, TGE=1) the default on board/applem1 (with godeep.el1 opt-out fallback); 3x board/applem1 tests, nofakes, and go vet pass; running zero-bootargs hwloop remote TestSMP,TestAIC,TestMemBW,TestGoBuild on M1 Pro |
 | Go heap over 4 GB | 2026-12-22 20:56 |  |  | Written, off unless the boot argument godeep.bigheap is given: a second 4 GB range (0x102_C000_0000-0x103_C000_0000) that the runtime's sbrk moves to when the first is used up. The allocator logic passes 60 randomized runs over real memory on the PC and both bare-metal images build. Not tested on the Mac: needs a try_once boot with godeep.bigheap |
-| whole machine stalls and resumes | 2026-12-23 06:24 |  |  | Seen once, on b9758fe4: from 02:38:10 to 05:26:57 on 2026-12-23 the Mac didn't answer, then it ran on without a restart. The cores did not stop: a garbage collection waited at mark termination (forEachP), and what allocates presumably waited behind it, while the watchdog was still petted. The hang monitor now names the Ps such a round waits for, or says that all have run it (host tests; not seen on a real hang yet). Nobody touched the Mac at either time. Needs: the next report, to find the cause. |
+| whole machine stalls and resumes | 2026-12-23 06:24 |  |  | Seen once, on b9758fe4: from 02:38:10 to 05:26:57 on 2026-12-23 the Mac didn't answer, then it ran on without a restart. The cores did not stop: a garbage collection waited at mark termination (forEachP), and what allocates presumably waited behind it, while the watchdog was still petted. The hang monitor now names the Ps such a round waits for, or says that all have run it (host tests; in the native build 03892f84 since 11:48, with no hang there so far). Nobody touched the Mac at either time. Needs: the next report, to find the cause. |
 
 ## `board/applem1/smp`
 
@@ -437,6 +437,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | battery, charger, lid, temperatures | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 | lsdev: battery 100%, charger connected, lid open. |
 | clean SMC reboot and PMU NVMEM boot-error counter clear | 2026-12-20 20:57 |  | 2026-12-20 21:05 | Confirmed natively on M1 Pro (192.168.4.39, 87e9f7f8): first boot logged 'smc-reboot: PMU logged 1 boot error(s) and 0 panic(s); clearing', then clean 'rebooting via smc' (MBSE rest -> clear PMU -> phra) rebooted back into GoDeep with 0 PMU boot errors and zero iBoot BootRecoveryAssistant screen |
 | key reads | 2026-11-26 16:28 | n/a | 2026-12-02 22:21 | TB0T/Ts0P about 30 C, CLKM each second. |
+| power button and lid events in the log | 2026-12-23 11:53 |  |  | Each press, release and lid change is logged with its raw event (host tests; not yet seen from the real button). Why: on 2026-12-23 at 11:48 the first start of 03892f84 powered off after 3.7 s because the power button read as held for 2 s, and the Mac started again by itself or by hand. Not known: a real hold, or a release that was lost. Needs: the log lines from the next time. |
 | power off, power button | 2026-11-26 16:28 | n/a |  | Sleep shut the Mac down: NTAP was never enabled, so SMC handled lid/Touch ID itself; any 0x7101 press powered off at once; fatal exits called PowerOffNow (wiped pstore). Now: NTAP=1 at start, real t6000 payloads decoded (0x720106xx button, 0x7203 lid), tap toggles light sleep, 2 s hold = clean shutdown, crashes no longer cut power. Host tests 50x pass; not yet confirmed on the Mac. |
 
 ## `drivers/apple/spi`
