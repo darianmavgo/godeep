@@ -63,7 +63,7 @@ func (iso *Isolate) installIterators() {
 	self = iso.ctor("Iterator", 0, ip, func(Ctx, V, []V) (V, error) {
 		return V{}, iso.typeError("Constructor Iterator requires 'new'")
 	}, func(ctx Ctx, nt V, _ []V) (V, error) {
-		if nt.Kind == value.KindFunction && nt.Fn == self {
+		if nt.Kind == value.KindFunction && nt.Fn() == self {
 			return V{}, iso.typeError("Abstract class Iterator not directly constructable")
 		}
 		o, err := iso.newFrom(ctx, nt, ip)
@@ -76,7 +76,7 @@ func (iso *Isolate) installIterators() {
 			if !this.IsObject() {
 				return V{}, iso.typeError("Iterator.prototype.%s setter called on non-object", name)
 			}
-			if this.Kind == value.KindObject && this.Obj == ip {
+			if this.Kind == value.KindObject && this.Obj() == ip {
 				return V{}, iso.typeError("Cannot assign to this property on Iterator.prototype")
 			}
 			has, err := ignition.HasOwn(ctx, iso, this, key)
@@ -96,7 +96,7 @@ func (iso *Isolate) installIterators() {
 	iso.protos["IteratorHelper"] = hp
 	helper := func(name string, this V) (*iterHelper, error) {
 		if this.Kind == value.KindObject {
-			if h, ok := this.Obj.Data.(*iterHelper); ok {
+			if h, ok := this.Obj().Data.(*iterHelper); ok {
 				if h.running {
 					return nil, iso.typeError("Generator is already running")
 				}
@@ -435,7 +435,7 @@ func (iso *Isolate) installIterators() {
 	type wrapped struct{ it, next V }
 	iso.method(wp, "next", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 		if this.Kind == value.KindObject {
-			if w, ok := this.Obj.Data.(*wrapped); ok {
+			if w, ok := this.Obj().Data.(*wrapped); ok {
 				return iso.Call(ctx, w.next, w.it, nil)
 			}
 		}
@@ -443,7 +443,7 @@ func (iso *Isolate) installIterators() {
 	})
 	iso.method(wp, "return", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 		if this.Kind == value.KindObject {
-			if w, ok := this.Obj.Data.(*wrapped); ok {
+			if w, ok := this.Obj().Data.(*wrapped); ok {
 				m, err := ignition.GetMethod(ctx, iso, w.it, "return")
 				if err != nil {
 					return V{}, err

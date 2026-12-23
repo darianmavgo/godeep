@@ -70,7 +70,7 @@ func (iso *Isolate) accessor(o *value.Object, key, name string, get, set nativeF
 	if set != nil {
 		a.Set = iso.fn("set "+name, 1, set)
 	}
-	o.Define(key, V{Kind: value.KindAccessor, Acc: a}, value.Configurable|value.AccessorProp)
+	o.Define(key, V{Kind: value.KindAccessor, Ref: a}, value.Configurable|value.AccessorProp)
 }
 
 func (iso *Isolate) tag(o *value.Object, name string) {
@@ -193,7 +193,7 @@ func (iso *Isolate) installBuiltins() {
 	t.ThrowTypeError = iso.fn("", 0, func(Ctx, V, []V) (V, error) {
 		return V{}, iso.typeError("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them")
 	})
-	te := t.ThrowTypeError.Fn.Own(t)
+	te := t.ThrowTypeError.Fn().Own(t)
 	te.Define("name", str(""), 0)
 	te.Define("length", value.Smi(0), 0)
 	te.NoExt = true
@@ -205,7 +205,7 @@ func (iso *Isolate) installBuiltins() {
 	g.Define("Infinity", value.FromNumber(math.Inf(1)), 0)
 	iso.evalFn = iso.method(g, "eval", 1, func(ctx Ctx, _ V, a []V) (V, error) {
 		return iso.DirectEval(ctx, arg(a, 0), nil, ast.Options{Eval: true})
-	}).Fn
+	}).Fn()
 
 	iso.installObject()
 	iso.installFunction()

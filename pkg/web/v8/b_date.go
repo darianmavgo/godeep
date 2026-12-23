@@ -543,8 +543,8 @@ func parseDate(loc *time.Location, s string) float64 {
 }
 
 func (iso *Isolate) thisDate(this V, name string) (*value.JSDate, error) {
-	if this.Kind == value.KindObject && this.Obj.DateData != nil {
-		return this.Obj.DateData, nil
+	if this.Kind == value.KindObject && this.Obj().DateData() != nil {
+		return this.Obj().DateData(), nil
 	}
 	return nil, iso.incompatible("Date.prototype."+name, this)
 }
@@ -582,8 +582,8 @@ func (iso *Isolate) installDate() {
 			t = now()
 		case 1:
 			v := a[0]
-			if v.Kind == value.KindObject && v.Obj.DateData != nil {
-				t = v.Obj.DateData.Ms
+			if v.Kind == value.KindObject && v.Obj().DateData() != nil {
+				t = v.Obj().DateData().Ms
 				break
 			}
 			v, err := ignition.ToPrimitive(ctx, iso, v, "default")
@@ -607,7 +607,7 @@ func (iso *Isolate) installDate() {
 		if err != nil {
 			return V{}, err
 		}
-		o.DateData = &value.JSDate{Ms: t}
+		o.Data = &value.JSDate{Ms: t}
 		return value.FromObject(o), nil
 	}).Own(iso.shapes)
 	iso.method(c, "now", 0, func(Ctx, V, []V) (V, error) { return num(now()), nil })

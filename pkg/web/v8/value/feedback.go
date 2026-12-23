@@ -218,6 +218,7 @@ type FeedbackVector struct {
 	InvocationCount int
 	LoopTicks       int
 	DeoptCount      int
+	DeoptReason     string // of the last one
 	BinaryOps       []BinaryOpHint
 	CompareOps      []CompareOpHint
 	PropertyICs     []PropertyIC

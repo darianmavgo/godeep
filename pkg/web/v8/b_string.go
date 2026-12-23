@@ -97,7 +97,7 @@ func (iso *Isolate) isRegExp(ctx Ctx, v V) (bool, error) {
 	if m.Kind != kindUndef {
 		return m.Truthy(), nil
 	}
-	return v.Kind == value.KindObject && v.Obj.RegExpData != nil, nil
+	return v.Kind == value.KindObject && v.Obj().RegExpData() != nil, nil
 }
 
 // substitute implements GetSubstitution.
@@ -254,12 +254,12 @@ func lower(s string) string {
 func (iso *Isolate) installString() {
 	p := iso.strProto
 	empty := str("")
-	p.Boxed, p.Exotic = &empty, true
+	p.Data, p.Exotic = &empty, true
 	mk := func(ctx Ctx, nt V, a []V) (V, error) {
 		s := str("")
 		if len(a) > 0 {
 			if a[0].Kind == value.KindSymbol && nt.Kind == kindUndef {
-				return str(a[0].Sym.String()), nil
+				return str(a[0].Sym().String()), nil
 			}
 			x, err := ignition.ToStr(ctx, iso, a[0])
 			if err != nil {
@@ -274,7 +274,7 @@ func (iso *Isolate) installString() {
 		if err != nil {
 			return V{}, err
 		}
-		o.Boxed, o.Exotic = &s, true
+		o.Data, o.Exotic = &s, true
 		return value.FromObject(o), nil
 	}
 	c := iso.ctor("String", 1, p, func(ctx Ctx, _ V, a []V) (V, error) { return mk(ctx, V{}, a) }, mk).Own(iso.shapes)
@@ -788,8 +788,8 @@ func (iso *Isolate) installString() {
 			if this.Kind == value.KindString {
 				return this, nil
 			}
-			if this.Kind == value.KindObject && this.Obj.Boxed != nil && this.Obj.Boxed.Kind == value.KindString {
-				return *this.Obj.Boxed, nil
+			if this.Kind == value.KindObject && this.Obj().Boxed() != nil && this.Obj().Boxed().Kind == value.KindString {
+				return *this.Obj().Boxed(), nil
 			}
 			return V{}, iso.typeError("String.prototype.%s requires that 'this' be a String", name)
 		})
@@ -831,7 +831,7 @@ func (iso *Isolate) installString() {
 	iso.method(ip, "next", 0, func(_ Ctx, this V, _ []V) (V, error) {
 		var it *stringIter
 		if this.Kind == value.KindObject {
-			it, _ = this.Obj.Data.(*stringIter)
+			it, _ = this.Obj().Data.(*stringIter)
 		}
 		if it == nil {
 			return V{}, iso.incompatible("String Iterator.prototype.next", this)
@@ -898,7 +898,7 @@ func (iso *Isolate) installSymbol() {
 		s := iso.symFor[k]
 		if s == nil {
 			v, _ := next(str(k))
-			s = v.Sym
+			s = v.Sym()
 			s.Registered = true
 			iso.symFor[k] = s
 		}
@@ -909,8 +909,8 @@ func (iso *Isolate) installSymbol() {
 		if s.Kind != value.KindSymbol {
 			return V{}, iso.typeError("%s is not a symbol", ignition.Describe2(s))
 		}
-		if s.Sym.Registered {
-			return str(s.Sym.Desc), nil
+		if s.Sym().Registered {
+			return str(s.Sym().Desc), nil
 		}
 		return V{}, nil
 	})
@@ -918,24 +918,24 @@ func (iso *Isolate) installSymbol() {
 		if v.Kind == value.KindSymbol {
 			return v, nil
 		}
-		if v.Kind == value.KindObject && v.Obj.Boxed != nil && v.Obj.Boxed.Kind == value.KindSymbol {
-			return *v.Obj.Boxed, nil
+		if v.Kind == value.KindObject && v.Obj().Boxed() != nil && v.Obj().Boxed().Kind == value.KindSymbol {
+			return *v.Obj().Boxed(), nil
 		}
 		return V{}, iso.typeError("%s requires that 'this' be a Symbol", name)
 	}
 	iso.getter(p, "description", "description", func(_ Ctx, t V, _ []V) (V, error) {
 		s, err := this("Symbol.prototype.description", t)
-		if err != nil || s.Sym.NoDesc {
+		if err != nil || s.Sym().NoDesc {
 			return V{}, err
 		}
-		return str(s.Sym.Desc), nil
+		return str(s.Sym().Desc), nil
 	})
 	iso.method(p, "toString", 0, func(_ Ctx, t V, _ []V) (V, error) {
 		s, err := this("Symbol.prototype.toString", t)
 		if err != nil {
 			return V{}, err
 		}
-		return str(s.Sym.String()), nil
+		return str(s.Sym().String()), nil
 	})
 	iso.method(p, "valueOf", 0, func(_ Ctx, t V, _ []V) (V, error) { return this("Symbol.prototype.valueOf", t) })
 	p.Define(value.SymToPrimitive.Key, iso.fn("[Symbol.toPrimitive]", 1, func(_ Ctx, t V, _ []V) (V, error) {

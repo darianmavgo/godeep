@@ -70,7 +70,7 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 }
 
 func (iso *Isolate) toplevel(s *callSite) bool {
-	return s.this.IsNullish() || s.this.Kind == value.KindHole || s.this.Kind == value.KindObject && s.this.Obj == iso.global
+	return s.this.IsNullish() || s.this.Kind == value.KindHole || s.this.Kind == value.KindObject && s.this.Obj() == iso.global
 }
 
 func (s *callSite) typeName() string {
@@ -78,8 +78,8 @@ func (s *callSite) typeName() string {
 	case value.KindUndefined, value.KindNull, value.KindHole:
 		return ""
 	case value.KindFunction:
-		if s.this.Fn.IsClass || s.this.Fn.New != nil {
-			return s.this.Fn.Name
+		if s.this.Fn().IsClass || s.this.Fn().New != nil {
+			return s.this.Fn().Name
 		}
 		return "Function"
 	case value.KindArray:
@@ -91,7 +91,7 @@ func (s *callSite) typeName() string {
 	case value.KindBool:
 		return "Boolean"
 	case value.KindObject:
-		return ignition.CtorName(s.this.Obj)
+		return ignition.CtorName(s.this.Obj())
 	}
 	return "Object"
 }
@@ -247,7 +247,7 @@ func (iso *Isolate) addStack(o *value.Object, header string, sites []callSite) {
 	t := &trace{header: header, sites: sites}
 	if o.Data == nil {
 		o.Data = t
-		o.Define("stack", V{Kind: value.KindAccessor, Acc: iso.stackAccessor()}, value.Configurable|value.AccessorProp)
+		o.Define("stack", V{Kind: value.KindAccessor, Ref: iso.stackAccessor()}, value.Configurable|value.AccessorProp)
 		return
 	}
 	v, _ := iso.formatTrace(nil, o.Self(), t)
@@ -340,13 +340,13 @@ func (iso *Isolate) installErrors() {
 			if limit >= 0 {
 				var skip *value.Function
 				if nt.Kind == value.KindFunction {
-					skip = nt.Fn
+					skip = nt.Fn()
 				}
 				sites = iso.capture(limit, 1, skip)
 			}
 			if limit >= 0 {
 				o.Data = &trace{sites: sites}
-				o.Define("stack", V{Kind: value.KindAccessor, Acc: iso.stackAccessor()}, value.Configurable|value.AccessorProp)
+				o.Define("stack", V{Kind: value.KindAccessor, Ref: iso.stackAccessor()}, value.Configurable|value.AccessorProp)
 			}
 			if m := arg(a, msgAt); m.Kind != kindUndef {
 				s, err := ignition.ToStr(ctx, iso, m)
@@ -425,7 +425,7 @@ func (iso *Isolate) installErrors() {
 		var skip *value.Function
 		drop := 1
 		if f := arg(a, 1); f.Kind == value.KindFunction {
-			skip, drop = f.Fn, 0
+			skip, drop = f.Fn(), 0
 		}
 		header, err := iso.errorString(ctx, o)
 		if err != nil {
@@ -436,12 +436,12 @@ func (iso *Isolate) installErrors() {
 		// can have one as well.
 		get := iso.fn("stack", 0, func(ctx Ctx, _ V, _ []V) (V, error) { return iso.formatTrace(ctx, o, t) })
 		set := iso.fn("stack", 1, func(_ Ctx, _ V, a []V) (V, error) { t.val, t.done = arg(a, 0), true; return V{}, nil })
-		x.Define("stack", V{Kind: value.KindAccessor, Acc: &value.Accessor{Get: get, Set: set}}, value.Configurable|value.AccessorProp)
+		x.Define("stack", V{Kind: value.KindAccessor, Ref: &value.Accessor{Get: get, Set: set}}, value.Configurable|value.AccessorProp)
 		return V{}, nil
 	})
 	iso.method(c, "isError", 1, func(_ Ctx, _ V, a []V) (V, error) {
 		v := arg(a, 0)
-		return boolv(v.Kind == value.KindObject && v.Obj.IsError), nil
+		return boolv(v.Kind == value.KindObject && v.Obj().IsError), nil
 	})
 	iso.method(iso.errProto, "toString", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 		if !this.IsObject() {
@@ -459,7 +459,7 @@ func (iso *Isolate) installCallSite() {
 	def := func(name string, f func(s *callSite) V) {
 		iso.method(p, name, 0, func(_ Ctx, this V, _ []V) (V, error) {
 			if this.Kind == value.KindObject {
-				if s, ok := this.Obj.Data.(*callSite); ok {
+				if s, ok := this.Obj().Data.(*callSite); ok {
 					return f(s), nil
 				}
 			}

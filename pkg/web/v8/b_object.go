@@ -46,7 +46,7 @@ func (iso *Isolate) definePropertyOrThrow(ctx Ctx, o V, key string, d value.Prop
 	if err != nil || ok {
 		return err
 	}
-	if o.Kind == value.KindObject && o.Obj.ProxyData != nil {
+	if o.Kind == value.KindObject && o.Obj().ProxyData() != nil {
 		return iso.typeError("'defineProperty' on proxy: trap returned falsish for property '%s'", ignition.KeyName(iso, key))
 	}
 	if own, _ := ignition.HasOwn(ctx, iso, o, key); !own {
@@ -96,9 +96,9 @@ func (iso *Isolate) defineProperties(ctx Ctx, o, props V) error {
 func (iso *Isolate) setIntegrity(ctx Ctx, v V, frozen bool) (bool, error) {
 	switch {
 	case v.Kind == value.KindArray:
-		v.Arr.Freeze(frozen)
+		v.Arr().Freeze(frozen)
 		return true, nil
-	case v.Kind == value.KindFunction || !v.Obj.Exotic:
+	case v.Kind == value.KindFunction || !v.Obj().Exotic:
 		v.Object(iso.shapes).Freeze(frozen)
 		return true, nil
 	}
@@ -125,7 +125,7 @@ func (iso *Isolate) setIntegrity(ctx Ctx, v V, frozen bool) (bool, error) {
 			}
 		}
 		if err := iso.definePropertyOrThrow(ctx, v, k, d); err != nil {
-			if v.Obj.TypedArrayData != nil && frozen {
+			if v.Obj().TypedArrayData() != nil && frozen {
 				return false, iso.typeError("Cannot freeze array buffer views with elements")
 			}
 			return false, err
@@ -175,16 +175,16 @@ func (iso *Isolate) objectToString(ctx Ctx, this V, _ []V) (V, error) {
 	case o.IsCallable():
 		tag = "Function"
 	case o.Kind != value.KindObject:
-	case o.Obj.IsArguments:
+	case o.Obj().IsArguments:
 		tag = "Arguments"
-	case o.Obj.IsError:
+	case o.Obj().IsError:
 		tag = "Error"
-	case o.Obj.DateData != nil:
+	case o.Obj().DateData() != nil:
 		tag = "Date"
-	case o.Obj.RegExpData != nil:
+	case o.Obj().RegExpData() != nil:
 		tag = "RegExp"
-	case o.Obj.Boxed != nil:
-		switch o.Obj.Boxed.Kind {
+	case o.Obj().Boxed() != nil:
+		switch o.Obj().Boxed().Kind {
 		case value.KindString:
 			tag = "String"
 		case value.KindSmi, value.KindNumber:
@@ -208,16 +208,16 @@ func (iso *Isolate) isArray(v V) (bool, error) {
 }
 
 func (iso *Isolate) isArrayOp(v V, op string) (bool, error) {
-	for n := 0; v.Kind == value.KindObject && v.Obj.ProxyData != nil; n++ {
+	for n := 0; v.Kind == value.KindObject && v.Obj().ProxyData() != nil; n++ {
 		if n > maxDepth {
 			return false, iso.tooDeep()
 		}
-		if v.Obj.ProxyData.Revoked {
+		if v.Obj().ProxyData().Revoked {
 			return false, iso.typeError("Cannot perform '%s' on a proxy that has been revoked", op)
 		}
-		v = v.Obj.ProxyData.Target
+		v = v.Obj().ProxyData().Target
 	}
-	return v.Kind == value.KindArray || v.Kind == value.KindObject && v.Obj == iso.arrProto, nil
+	return v.Kind == value.KindArray || v.Kind == value.KindObject && v.Obj() == iso.arrProto, nil
 }
 
 func (iso *Isolate) groupBy(ctx Ctx, items, fn V, key func(V) (V, error), add func(k, v V)) error {
@@ -251,7 +251,7 @@ func (iso *Isolate) installObject() {
 	}
 	var self *value.Function
 	self = iso.ctor("Object", 1, p, call, func(ctx Ctx, nt V, a []V) (V, error) {
-		if nt.Kind == value.KindFunction && nt.Fn == self {
+		if nt.Kind == value.KindFunction && nt.Fn() == self {
 			return call(ctx, V{}, a)
 		}
 		o, err := iso.newFrom(ctx, nt, p)
@@ -373,7 +373,7 @@ func (iso *Isolate) installObject() {
 		ok, err := ignition.PreventExtensions(ctx, iso, o)
 		if err == nil && !ok {
 			err = iso.typeError("Cannot prevent extensions")
-			if o.Kind == value.KindObject && o.Obj.ProxyData != nil {
+			if o.Kind == value.KindObject && o.Obj().ProxyData() != nil {
 				err = iso.typeError("'preventExtensions' on proxy: trap returned falsish")
 			}
 		}
@@ -391,7 +391,7 @@ func (iso *Isolate) installObject() {
 			ok, err := iso.setIntegrity(ctx, o, x.frozen)
 			if err == nil && !ok {
 				err = iso.typeError("Cannot %s", x.verb)
-				if o.Kind == value.KindObject && o.Obj.ProxyData != nil {
+				if o.Kind == value.KindObject && o.Obj().ProxyData() != nil {
 					err = iso.typeError("'preventExtensions' on proxy: trap returned falsish")
 				}
 			}
@@ -443,10 +443,10 @@ func (iso *Isolate) installObject() {
 		if err != nil || ok {
 			return err
 		}
-		if o.Kind == value.KindObject && o.Obj.ProxyData != nil {
+		if o.Kind == value.KindObject && o.Obj().ProxyData() != nil {
 			return iso.typeError("'setPrototypeOf' on proxy: trap returned falsish for property 'undefined'")
 		}
-		if o.Kind == value.KindObject && o.Obj.ImmutableProto {
+		if o.Kind == value.KindObject && o.Obj().ImmutableProto {
 			return iso.typeError("Immutable prototype object 'Object.prototype' cannot have their prototype set")
 		}
 		if ext, _ := ignition.IsExtensible(ctx, iso, o); !ext {
@@ -555,7 +555,7 @@ func (iso *Isolate) installObject() {
 			return V{Kind: value.KindString, Str: s}, err
 		}, func(k, v V) {
 			if l, ok := o.Get(k.Str); ok {
-				l.Arr.Elements = append(l.Arr.Elements, v)
+				l.Arr().Elements = append(l.Arr().Elements, v)
 			} else {
 				o.Define(k.Str, iso.array([]V{v}), value.DefaultFlags)
 			}
@@ -813,10 +813,10 @@ func (iso *Isolate) installFunction() {
 		return c
 	}
 	for _, k := range []string{"arguments", "caller"} {
-		p.Define(k, V{Kind: value.KindAccessor, Acc: &value.Accessor{
+		p.Define(k, V{Kind: value.KindAccessor, Ref: &value.Accessor{
 			Get: iso.fn("get "+k, 0, func(_ Ctx, this V, _ []V) (V, error) {
-				if this.Kind == value.KindFunction && this.Fn.Bytecode != nil && !this.Fn.Strict && !this.Fn.IsArrow && !this.Fn.IsMethod && !this.Fn.IsAsync && !this.Fn.IsGenerator {
-					c := activation(this.Fn)
+				if this.Kind == value.KindFunction && this.Fn().Bytecode != nil && !this.Fn().Strict && !this.Fn().IsArrow && !this.Fn().IsMethod && !this.Fn().IsAsync && !this.Fn().IsGenerator {
+					c := activation(this.Fn())
 					if c == nil {
 						return value.Null(), nil
 					}
@@ -831,13 +831,13 @@ func (iso *Isolate) installFunction() {
 					}
 					return value.FromFunc(c.Fn), nil
 				}
-				return t.ThrowTypeError.Fn.Native(nil, V{}, nil)
+				return t.ThrowTypeError.Fn().Native(nil, V{}, nil)
 			}),
 			Set: iso.fn("set "+k, 1, func(_ Ctx, this V, _ []V) (V, error) {
-				if this.Kind == value.KindFunction && this.Fn.Bytecode != nil && !this.Fn.Strict && !this.Fn.IsArrow && !this.Fn.IsMethod && !this.Fn.IsAsync && !this.Fn.IsGenerator {
+				if this.Kind == value.KindFunction && this.Fn().Bytecode != nil && !this.Fn().Strict && !this.Fn().IsArrow && !this.Fn().IsMethod && !this.Fn().IsAsync && !this.Fn().IsGenerator {
 					return V{}, nil
 				}
-				return t.ThrowTypeError.Fn.Native(nil, V{}, nil)
+				return t.ThrowTypeError.Fn().Native(nil, V{}, nil)
 			}),
 		}}, value.Configurable|value.AccessorProp)
 	}
@@ -910,7 +910,7 @@ func (iso *Isolate) installFunction() {
 	})
 	iso.method(p, "toString", 0, func(_ Ctx, this V, _ []V) (V, error) {
 		if this.Kind == value.KindFunction {
-			return str(functionSource(this.Fn)), nil
+			return str(functionSource(this.Fn())), nil
 		}
 		if this.IsCallable() {
 			return str("function () { [native code] }"), nil
@@ -921,7 +921,7 @@ func (iso *Isolate) installFunction() {
 		b, err := ignition.OrdinaryInstance(ctx, iso, this, arg(a, 0))
 		return boolv(b), err
 	})
-	iso.hasInstance = hi.Fn
+	iso.hasInstance = hi.Fn()
 	p.Define(value.SymHasInstance.Key, hi, 0)
 }
 

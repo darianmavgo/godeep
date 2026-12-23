@@ -13,9 +13,6 @@ type Function struct {
 	NParams    int // the length property
 	Source     string
 	Bytecode   any // *ignition.BytecodeArray
-	Sparkplug  any // *sparkplug.Code
-	Maglev     any // *maglev.Code
-	Turboshaft any // *turboshaft.Code
 	Feedback   *FeedbackVector
 	ClosureEnv *Env
 	// Props holds the function's own properties and prototype. It is created
@@ -25,7 +22,7 @@ type Function struct {
 	New     NativeNew  // non-nil for built-in constructors
 	Bound   *Bound     // non-nil for bound functions
 	HomeObj *Object    // object owning this method (for super.method)
-	Fields  Value      // class constructor: function that defines instance fields, or Undefined
+	Fields  *Function  // class constructor: function that defines instance fields, or nil
 
 	IsArrow     bool
 	IsAsync     bool
@@ -36,7 +33,6 @@ type Function struct {
 	Strict      bool
 
 	CurrentTier Tier
-	DeoptReason string
 	weak        *weakTable
 }
 
@@ -103,11 +99,11 @@ func (f *Function) Own(tree *ShapeTree) *Object {
 func (v Value) Object(tree *ShapeTree) *Object {
 	switch v.Kind {
 	case KindObject:
-		return v.Obj
+		return v.Obj()
 	case KindArray:
-		return v.Arr.Own()
+		return v.Arr().Own()
 	case KindFunction:
-		return v.Fn.Own(tree)
+		return v.Fn().Own(tree)
 	}
 	return nil
 }

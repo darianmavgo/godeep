@@ -194,13 +194,13 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	}
 	on := func(i int) bool { return i < len(args) && args[i].Kind == value.KindBool && args[i].Bool }
 	bytes := func(i int) []byte {
-		if i >= len(args) || args[i].Obj == nil {
+		if i >= len(args) || args[i].Obj() == nil {
 			return nil
 		}
-		if b := args[i].Obj.ArrayBufferData; b != nil {
+		if b := args[i].Obj().ArrayBufferData(); b != nil {
 			return b.Data
 		}
-		if v := args[i].Obj.TypedArrayData; v != nil {
+		if v := args[i].Obj().TypedArrayData(); v != nil {
 			if n, ok := v.Bounds(); ok {
 				return v.Buffer.Data[v.ByteOffset:][:n*v.BytesPerElement]
 			}
@@ -210,10 +210,10 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	// Lists go back in the empty array that media.js passes last.
 	fill := func(out ...value.Value) (value.Value, error) {
 		a := args[len(args)-1]
-		if a.Arr == nil {
+		if a.Arr() == nil {
 			return value.Undefined(), errors.New("media: no array to fill")
 		}
-		a.Arr.Elements = append(a.Arr.Elements[:0], out...)
+		a.Arr().Elements = append(a.Arr().Elements[:0], out...)
 		return a, nil
 	}
 	list := func(r []time.Duration) (value.Value, error) {

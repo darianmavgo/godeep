@@ -577,7 +577,7 @@ func (m *module) runAsync(ctx Ctx) {
 		m.failed(ctx, err)
 		return
 	}
-	m.iso.react(p.Obj.PromiseData, func(ctx Ctx, s value.PromiseState, v V) {
+	m.iso.react(p.Obj().PromiseData(), func(ctx Ctx, s value.PromiseState, v V) {
 		if s == value.PromiseRejected {
 			m.failed(ctx, &ignition.JSException{Val: v})
 		} else {
@@ -656,7 +656,7 @@ func (m *module) runDeferred(n *value.Namespace) error {
 	ctx := m.iso.curCtx()
 	m.evaluate(ctx)
 	if m.promise != nil {
-		m.promise.PromiseData.Handled = true
+		m.promise.PromiseData().Handled = true
 	}
 	if m.err == nil {
 		n.Ready = nil
@@ -722,7 +722,7 @@ func (iso *Isolate) Import(ctx Ctx, spec, options V, deferred bool, src *ignitio
 			return
 		}
 		p := m.evaluate(ctx)
-		iso.react(p.Obj.PromiseData, func(ctx Ctx, st value.PromiseState, v V) {
+		iso.react(p.Obj().PromiseData(), func(ctx Ctx, st value.PromiseState, v V) {
 			if st == value.PromiseRejected {
 				rej(ctx, v)
 			} else {
@@ -799,13 +799,13 @@ func (iso *Isolate) ImportMeta(src *ignition.Source) V {
 
 // PromiseResult returns the state of the promise p and its result.
 func PromiseResult(p V) (value.PromiseState, V) {
-	d := p.Obj.PromiseData
+	d := p.Obj().PromiseData()
 	return d.State, d.Result
 }
 
 // OnRejected calls f if the promise p is rejected.
 func (iso *Isolate) OnRejected(p V, f func(V)) {
-	iso.react(p.Obj.PromiseData, func(_ Ctx, s value.PromiseState, v V) {
+	iso.react(p.Obj().PromiseData(), func(_ Ctx, s value.PromiseState, v V) {
 		if s == value.PromiseRejected {
 			f(v)
 		}

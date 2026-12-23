@@ -211,7 +211,7 @@ func (iso *Isolate) localeList(ctx Ctx, v V) ([]string, error) {
 	add := func(x V) error {
 		s := ""
 		if x.Kind == value.KindObject {
-			if l, ok := x.Obj.Data.(*localeData); ok {
+			if l, ok := x.Obj().Data.(*localeData); ok {
 				s = l.tag.String()
 			}
 		}
@@ -237,7 +237,7 @@ func (iso *Isolate) localeList(ctx Ctx, v V) ([]string, error) {
 		return out, add(v)
 	}
 	if v.Kind == value.KindObject {
-		if _, ok := v.Obj.Data.(*localeData); ok {
+		if _, ok := v.Obj().Data.(*localeData); ok {
 			return out, add(v)
 		}
 	}
@@ -636,8 +636,8 @@ func roundDecimal(d string, n, keep int, neg bool, mode string) (string, int) {
 // decimal returns the digits of v and where the point is among them.
 func decimal(v V) (d string, n int, neg bool) {
 	if v.Kind == value.KindBigInt {
-		s := v.Big.String()
-		neg = v.Big.Sign() < 0
+		s := v.Big().String()
+		neg = v.Big().Sign() < 0
 		s = strings.TrimPrefix(s, "-")
 		return s, len(s), neg
 	}
@@ -1619,8 +1619,8 @@ func (iso *Isolate) installIntl() {
 			same = func(a, _ any) bool { return a != nil }
 		}
 		return p, func(m string, this V) (any, error) {
-			if this.Kind == value.KindObject && this.Obj.Data != nil && same(this.Obj.Data, zero) {
-				return this.Obj.Data, nil
+			if this.Kind == value.KindObject && this.Obj().Data != nil && same(this.Obj().Data, zero) {
+				return this.Obj().Data, nil
 			}
 			return nil, iso.incompatible(full+".prototype."+m, this)
 		}
@@ -2371,7 +2371,7 @@ func (iso *Isolate) installSegmenter(class intlClass, rec func(kv ...any) V) {
 	iso.method(sp, "containing", 1, func(ctx Ctx, t V, a []V) (V, error) {
 		g, ok := (*segments)(nil), false
 		if t.Kind == value.KindObject {
-			g, ok = t.Obj.Data.(*segments)
+			g, ok = t.Obj().Data.(*segments)
 		}
 		if !ok {
 			return V{}, iso.incompatible("%SegmentsPrototype%.containing", t)
@@ -2385,7 +2385,7 @@ func (iso *Isolate) installSegmenter(class intlClass, rec func(kv ...any) V) {
 	})
 	iso.symMethod(sp, value.SymIterator, "[Symbol.iterator]", 0, func(_ Ctx, t V, _ []V) (V, error) {
 		if t.Kind == value.KindObject {
-			if g, ok := t.Obj.Data.(*segments); ok {
+			if g, ok := t.Obj().Data.(*segments); ok {
 				o := iso.newObj(ip)
 				o.Data = &segIter{s: g}
 				return value.FromObject(o), nil
@@ -2395,7 +2395,7 @@ func (iso *Isolate) installSegmenter(class intlClass, rec func(kv ...any) V) {
 	})
 	iso.method(ip, "next", 0, func(_ Ctx, t V, _ []V) (V, error) {
 		if t.Kind == value.KindObject {
-			if it, ok := t.Obj.Data.(*segIter); ok {
+			if it, ok := t.Obj().Data.(*segIter); ok {
 				if it.i >= len(it.s.ends) {
 					return ignition.IterResult(iso, V{}, true), nil
 				}
@@ -2536,7 +2536,7 @@ func (iso *Isolate) installLocale(class intlClass, strs func([]string) V, rec fu
 		}
 		s := ""
 		if v.Kind == value.KindObject {
-			if l, ok := v.Obj.Data.(*localeData); ok {
+			if l, ok := v.Obj().Data.(*localeData); ok {
 				s = l.tag.String()
 			}
 		}

@@ -228,7 +228,7 @@ func (iso *Isolate) installMisc() {
 			parts := make([]string, len(a))
 			for i, v := range a {
 				if v.Kind == value.KindSymbol {
-					parts[i] = v.Sym.String()
+					parts[i] = v.Sym().String()
 					continue
 				}
 				s, err := ignition.ToStr(ctx, iso, v)
@@ -267,8 +267,8 @@ func (iso *Isolate) suppress(ctx Ctx, prev error, err error) error {
 		return err
 	}
 	e := iso.MakeError("SuppressedError", "An error was suppressed during disposal.")
-	e.Obj.Define("error", b, value.HiddenFlags)
-	e.Obj.Define("suppressed", a, value.HiddenFlags)
+	e.Obj().Define("error", b, value.HiddenFlags)
+	e.Obj().Define("suppressed", a, value.HiddenFlags)
 	return &ignition.JSException{Val: e}
 }
 
@@ -289,7 +289,7 @@ func (iso *Isolate) installDisposable() {
 		})
 		this := func(m string, v V) (*disposeStack, error) {
 			if v.Kind == value.KindObject {
-				if s, ok := v.Obj.Data.(*disposeStack); ok && s.async == async {
+				if s, ok := v.Obj().Data.(*disposeStack); ok && s.async == async {
 					return s, nil
 				}
 			}

@@ -312,8 +312,8 @@ func (r *Runtime) Call(fn string, args ...any) (any, error) {
 
 	var callee value.Value
 	var found bool
-	if r.hasInternal && r.internalVal.Kind == value.KindObject && r.internalVal.Obj != nil {
-		if fv, ok := r.internalVal.Obj.Get(fn); ok && fv.Kind != value.KindUndefined {
+	if r.hasInternal && r.internalVal.Kind == value.KindObject && r.internalVal.Obj() != nil {
+		if fv, ok := r.internalVal.Obj().Get(fn); ok && fv.Kind != value.KindUndefined {
 			callee = fv
 			found = true
 		}
@@ -370,8 +370,8 @@ func (r *Runtime) report(err error) {
 	r.errs = append(r.errs, err)
 	msg := "Uncaught " + err.Error()
 	var je *ignition.JSException
-	if errors.As(err, &je) && je.Val.Kind == value.KindObject && je.Val.Obj != nil {
-		if sv, ok := je.Val.Obj.Get("stack"); ok && sv.Kind == value.KindString && sv.Str != "" {
+	if errors.As(err, &je) && je.Val.Kind == value.KindObject && je.Val.Obj() != nil {
+		if sv, ok := je.Val.Obj().Get("stack"); ok && sv.Kind == value.KindString && sv.Str != "" {
 			msg = "Uncaught " + strings.TrimRight(sv.Str, "\n")
 		}
 	}

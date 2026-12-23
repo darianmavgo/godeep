@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/turboshaft"
 	"godeep/pkg/web/v8/value"
 )
@@ -394,9 +395,9 @@ func TestMaglevAndTurboshaftExpandedCoverageAndOptimizations(t *testing.T) {
 		if chooseFn.CurrentTier != value.TierTurboshaft {
 			t.Fatalf("expected choose in Turboshaft, got %s", chooseFn.CurrentTier)
 		}
-		if sumFn.Turboshaft.(*turboshaft.Code).Graph.Stats.LoopPhisUnboxed == 0 {
+		if ignition.Prepare(sumFn).Turboshaft.(*turboshaft.Code).Graph.Stats.LoopPhisUnboxed == 0 {
 			t.Fatalf("expected sumTyped index/accumulator loop Phis to unbox, stats=%+v",
-				sumFn.Turboshaft.(*turboshaft.Code).Graph.Stats)
+				ignition.Prepare(sumFn).Turboshaft.(*turboshaft.Code).Graph.Stats)
 		}
 	})
 
@@ -473,7 +474,7 @@ func TestMaglevAndTurboshaftExpandedCoverageAndOptimizations(t *testing.T) {
 		if sumSq.CurrentTier != value.TierTurboshaft {
 			t.Fatalf("expected sumSquares in Turboshaft, got %s", sumSq.CurrentTier)
 		}
-		st := sumSq.Turboshaft.(*turboshaft.Code).Graph.Stats
+		st := ignition.Prepare(sumSq).Turboshaft.(*turboshaft.Code).Graph.Stats
 		if st.InlinedCalls == 0 {
 			t.Fatalf("expected Turboshaft to inline monomorphic sq(i) call, stats=%+v", st)
 		}
@@ -527,7 +528,7 @@ func TestMaglevAndTurboshaftExpandedCoverageAndOptimizations(t *testing.T) {
 		if intFn.CurrentTier != value.TierTurboshaft || bitFn.CurrentTier != value.TierTurboshaft {
 			t.Fatalf("expected Turboshaft for integrate (%s) and bitMix (%s)", intFn.CurrentTier, bitFn.CurrentTier)
 		}
-		intStats := intFn.Turboshaft.(*turboshaft.Code).Graph.Stats
+		intStats := ignition.Prepare(intFn).Turboshaft.(*turboshaft.Code).Graph.Stats
 		if intStats.LoopPhisUnboxed < 2 {
 			t.Fatalf("expected both Int32 counter and Float64 accumulator loop Phis unboxed, stats=%+v", intStats)
 		}

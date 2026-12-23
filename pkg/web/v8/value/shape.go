@@ -226,25 +226,13 @@ type Object struct {
 	FnOwner  *Function
 	ArrOwner *Array
 
-	MapData         *JSMap         // non-nil for Map instances
-	SetData         *JSMap         // non-nil for Set instances
-	WeakMapData     *JSWeakMap     // non-nil for WeakMap instances
-	WeakSetData     *JSWeakSet     // non-nil for WeakSet instances
-	ProxyData       *JSProxy       // non-nil for Proxy instances
-	RegExpData      *JSRegExp      // non-nil for RegExp instances
-	PromiseData     *JSPromise     // non-nil for Promise instances
-	ArrayBufferData *JSArrayBuffer // non-nil for ArrayBuffer instances
-	TypedArrayData  *JSTypedArray  // non-nil for TypedArray instances
-	DataViewData    *JSDataView    // non-nil for DataView instances
-	DateData        *JSDate        // non-nil for Date instances
-	Boxed           *Value         // non-nil for Number, String, Boolean, Symbol and BigInt objects
-	Data            any            // state of other built-ins (iterators, generators, ...)
-	IsError         bool           // true for Error / TypeError / etc. instances
-	IsArguments     bool
-	Exotic          bool // has its own rules for getting or defining properties
-	NoExt           bool // not extensible
-	ImmutableProto  bool // Object.prototype
-	weak            *weakTable
+	Data           any  // state of a built-in: see MapData to Boxed; iterators, generators and others have their own types
+	IsError        bool // true for Error / TypeError / etc. instances
+	IsArguments    bool
+	Exotic         bool // has its own rules for getting or defining properties
+	NoExt          bool // not extensible
+	ImmutableProto bool // Object.prototype
+	weak           *weakTable
 }
 
 // NewObject allocates an empty JSObject with the Isolate's root Shape.
@@ -320,7 +308,7 @@ func (o *Object) descAt(i int) *PropDesc {
 		HasEnumerable: true, HasConfigurable: true,
 	}
 	if f&AccessorProp != 0 {
-		a := o.Slots[i].Acc
+		a := o.Slots[i].Acc()
 		d.HasGet, d.Get, d.HasSet, d.Set = true, a.Get, true, a.Set
 		return d
 	}
@@ -376,13 +364,13 @@ func (o *Object) DefineProperty(key string, desc PropDesc) {
 		a := &Accessor{Get: desc.Get, Set: desc.Set}
 		if i >= 0 && o.Shape.entries[i].flags&AccessorProp != 0 {
 			if !desc.HasGet {
-				a.Get = o.Slots[i].Acc.Get
+				a.Get = o.Slots[i].Acc().Get
 			}
 			if !desc.HasSet {
-				a.Set = o.Slots[i].Acc.Set
+				a.Set = o.Slots[i].Acc().Set
 			}
 		}
-		o.Define(key, Value{Kind: KindAccessor, Acc: a}, f|AccessorProp)
+		o.Define(key, Value{Kind: KindAccessor, Ref: a}, f|AccessorProp)
 		return
 	}
 	if desc.Writable {

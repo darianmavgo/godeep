@@ -104,14 +104,14 @@ func (t *weakTable) remove(i int) {
 // symbols that are not registered with Symbol.for.
 func weakTableOf(v Value) **weakTable {
 	switch {
-	case v.Kind == KindObject && v.Obj != nil:
-		return &v.Obj.weak
-	case v.Kind == KindArray && v.Arr != nil:
-		return &v.Arr.weak
-	case v.Kind == KindFunction && v.Fn != nil:
-		return &v.Fn.weak
-	case v.Kind == KindSymbol && v.Sym != nil && !v.Sym.Registered:
-		return &v.Sym.weak
+	case v.Kind == KindObject && v.Obj() != nil:
+		return &v.Obj().weak
+	case v.Kind == KindArray && v.Arr() != nil:
+		return &v.Arr().weak
+	case v.Kind == KindFunction && v.Fn() != nil:
+		return &v.Fn().weak
+	case v.Kind == KindSymbol && v.Sym() != nil && !v.Sym().Registered:
+		return &v.Sym().weak
 	}
 	return nil
 }
@@ -178,13 +178,13 @@ type Weak struct {
 func MakeWeak(v Value) (w Weak) {
 	switch v.Kind {
 	case KindObject:
-		w.obj = weak.Make(v.Obj)
+		w.obj = weak.Make(v.Obj())
 	case KindArray:
-		w.arr = weak.Make(v.Arr)
+		w.arr = weak.Make(v.Arr())
 	case KindFunction:
-		w.fn = weak.Make(v.Fn)
+		w.fn = weak.Make(v.Fn())
 	case KindSymbol:
-		w.sym = weak.Make(v.Sym)
+		w.sym = weak.Make(v.Sym())
 	}
 	return w
 }
@@ -212,12 +212,12 @@ func OnCollect(v Value, f func()) {
 	call := func(f func()) { f() }
 	switch v.Kind {
 	case KindObject:
-		runtime.AddCleanup(v.Obj, call, f)
+		runtime.AddCleanup(v.Obj(), call, f)
 	case KindArray:
-		runtime.AddCleanup(v.Arr, call, f)
+		runtime.AddCleanup(v.Arr(), call, f)
 	case KindFunction:
-		runtime.AddCleanup(v.Fn, call, f)
+		runtime.AddCleanup(v.Fn(), call, f)
 	case KindSymbol:
-		runtime.AddCleanup(v.Sym, call, f)
+		runtime.AddCleanup(v.Sym(), call, f)
 	}
 }

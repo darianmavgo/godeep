@@ -34,8 +34,8 @@ type Symbol struct {
 // PropKey converts a Value to its internal property-key string (Symbol key for
 // Symbols, ToString for all other values).
 func PropKey(v Value) string {
-	if v.Kind == KindSymbol && v.Sym != nil {
-		return v.Sym.Key
+	if v.Kind == KindSymbol && v.Sym() != nil {
+		return v.Sym().Key
 	}
 	return v.ToString()
 }
@@ -204,9 +204,9 @@ func (ta *JSTypedArray) SetElement(i int, v Value) {
 		binary.LittleEndian.PutUint64(b, math.Float64bits(v.ToNumber()))
 	case "BigInt64Array", "BigUint64Array":
 		var u uint64
-		if v.Kind == KindBigInt && v.Big != nil {
+		if v.Kind == KindBigInt && v.Big() != nil {
 			mask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 64), big.NewInt(1))
-			u = new(big.Int).And(v.Big, mask).Uint64()
+			u = new(big.Int).And(v.Big(), mask).Uint64()
 		} else {
 			u = uint64(int64(v.ToNumber()))
 		}

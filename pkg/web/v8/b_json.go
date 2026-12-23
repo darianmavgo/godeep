@@ -552,7 +552,7 @@ func (w *jsonWriter) circular(at int, key string, idx bool) error {
 		case value.KindArray:
 			n = "Array"
 		case value.KindObject:
-			n = ignition.CtorName(v.Obj)
+			n = ignition.CtorName(v.Obj())
 		case value.KindFunction:
 			n = "Function"
 		}
@@ -603,11 +603,11 @@ func (w *jsonWriter) write(holder func() V, key string, idx bool, v V) (bool, er
 		}
 	}
 	if v.Kind == value.KindObject {
-		if r, ok := v.Obj.Data.(*rawJSON); ok {
+		if r, ok := v.Obj().Data.(*rawJSON); ok {
 			w.b = append(w.b, r.s...)
 			return true, nil
 		}
-		if b := v.Obj.Boxed; b != nil {
+		if b := v.Obj().Boxed(); b != nil {
 			switch b.Kind {
 			case value.KindSmi, value.KindNumber:
 				f, err := ignition.ToNumber(w.ctx, iso, v)
@@ -769,8 +769,8 @@ func (iso *Isolate) stringify(ctx Ctx, v, replacer, space V) (V, error) {
 					return V{}, err
 				}
 				ok := e.Kind == value.KindString || e.IsNumeric()
-				if e.Kind == value.KindObject && e.Obj.Boxed != nil {
-					k := e.Obj.Boxed.Kind
+				if e.Kind == value.KindObject && e.Obj().Boxed() != nil {
+					k := e.Obj().Boxed().Kind
 					ok = k == value.KindString || k == value.KindSmi || k == value.KindNumber
 				}
 				if !ok {
@@ -787,8 +787,8 @@ func (iso *Isolate) stringify(ctx Ctx, v, replacer, space V) (V, error) {
 			}
 		}
 	}
-	if space.Kind == value.KindObject && space.Obj.Boxed != nil {
-		switch space.Obj.Boxed.Kind {
+	if space.Kind == value.KindObject && space.Obj().Boxed() != nil {
+		switch space.Obj().Boxed().Kind {
 		case value.KindSmi, value.KindNumber:
 			f, err := ignition.ToNumber(ctx, iso, space)
 			if err != nil {
@@ -864,7 +864,7 @@ func (iso *Isolate) installJSON() {
 	})
 	iso.method(j, "isRawJSON", 1, func(_ Ctx, _ V, a []V) (V, error) {
 		if v := arg(a, 0); v.Kind == value.KindObject {
-			_, ok := v.Obj.Data.(*rawJSON)
+			_, ok := v.Obj().Data.(*rawJSON)
 			return boolv(ok), nil
 		}
 		return boolv(false), nil

@@ -41,13 +41,17 @@ type Value struct {
 	Int  int32
 	Num  float64
 	Str  string
-	Obj  *Object
-	Arr  *Array
-	Fn   *Function
-	Acc  *Accessor
-	Sym  *Symbol
-	Big  *big.Int
+	Ref  any // what the kind points to: see Obj, Arr, Fn, Acc, Sym and Big
 }
+
+// Obj returns the object that v holds, or nil if it holds something else. Arr,
+// Fn, Acc, Sym and Big are the same for the other kinds with a pointer.
+func (v Value) Obj() *Object   { p, _ := v.Ref.(*Object); return p }
+func (v Value) Arr() *Array    { p, _ := v.Ref.(*Array); return p }
+func (v Value) Fn() *Function  { p, _ := v.Ref.(*Function); return p }
+func (v Value) Acc() *Accessor { p, _ := v.Ref.(*Accessor); return p }
+func (v Value) Sym() *Symbol   { p, _ := v.Ref.(*Symbol); return p }
+func (v Value) Big() *big.Int  { p, _ := v.Ref.(*big.Int); return p }
 
 func Undefined() Value           { return Value{Kind: KindUndefined} }
 func Null() Value                { return Value{Kind: KindNull} }
@@ -61,15 +65,15 @@ func FromString(s string) Value {
 	}
 	return Value{Kind: KindString, Str: s, Int: info}
 }
-func FromObject(o *Object) Value { return Value{Kind: KindObject, Obj: o} }
-func FromArray(a *Array) Value   { return Value{Kind: KindArray, Arr: a} }
-func FromFunc(f *Function) Value { return Value{Kind: KindFunction, Fn: f} }
-func FromSymbol(s *Symbol) Value { return Value{Kind: KindSymbol, Sym: s} }
+func FromObject(o *Object) Value { return Value{Kind: KindObject, Ref: o} }
+func FromArray(a *Array) Value   { return Value{Kind: KindArray, Ref: a} }
+func FromFunc(f *Function) Value { return Value{Kind: KindFunction, Ref: f} }
+func FromSymbol(s *Symbol) Value { return Value{Kind: KindSymbol, Ref: s} }
 func FromBigInt(b *big.Int) Value {
 	if b == nil {
 		b = new(big.Int)
 	}
-	return Value{Kind: KindBigInt, Big: new(big.Int).Set(b)}
+	return Value{Kind: KindBigInt, Ref: new(big.Int).Set(b)}
 }
 
 // ParseBigIntString parses an ECMAScript BigInt string ("", decimal, 0x, 0b, 0o).
@@ -90,7 +94,7 @@ func ParseBigIntString(raw string) (*big.Int, bool) {
 	return new(big.Int).SetString(s, 10)
 }
 func FromNative(fn NativeFunc) Value {
-	return Value{Kind: KindFunction, Fn: &Function{Native: fn}}
+	return Value{Kind: KindFunction, Ref: &Function{Native: fn}}
 }
 
 // FromInt64 returns a Smi if n fits in int32, otherwise a Number.
@@ -120,7 +124,7 @@ func (v Value) Truthy() bool {
 	case KindString:
 		return len(v.Str) != 0
 	case KindBigInt:
-		return v.Big != nil && v.Big.Sign() != 0
+		return v.Big() != nil && v.Big().Sign() != 0
 	default:
 		return true
 	}
@@ -181,10 +185,10 @@ func (v Value) ToString() string {
 	case KindString:
 		return v.Str
 	case KindArray:
-		if v.Arr == nil {
+		if v.Arr() == nil {
 			return ""
 		}
-		els := v.Arr.Snapshot()
+		els := v.Arr().Snapshot()
 		parts := make([]string, len(els))
 		for i, el := range els {
 			if el.Kind == KindUndefined || el.Kind == KindNull {
@@ -195,40 +199,40 @@ func (v Value) ToString() string {
 		}
 		return strings.Join(parts, ",")
 	case KindFunction:
-		if v.Fn != nil {
-			if v.Fn.Source != "" {
-				return v.Fn.Source
+		if v.Fn() != nil {
+			if v.Fn().Source != "" {
+				return v.Fn().Source
 			}
-			if v.Fn.Name != "" {
-				return fmt.Sprintf("function %s() { [bytecode] }", v.Fn.Name)
+			if v.Fn().Name != "" {
+				return fmt.Sprintf("function %s() { [bytecode] }", v.Fn().Name)
 			}
 		}
 		return "function () { [bytecode] }"
 	case KindSymbol:
-		return v.Sym.String()
+		return v.Sym().String()
 	case KindBigInt:
-		if v.Big == nil {
+		if v.Big() == nil {
 			return "0"
 		}
-		return v.Big.String()
+		return v.Big().String()
 	case KindObject:
-		if v.Obj != nil {
-			if v.Obj.RegExpData != nil {
-				pat := v.Obj.RegExpData.Pattern
+		if v.Obj() != nil {
+			if v.Obj().RegExpData() != nil {
+				pat := v.Obj().RegExpData().Pattern
 				if pat == "" {
 					pat = "(?:)"
 				}
-				return "/" + pat + "/" + v.Obj.RegExpData.Flags
+				return "/" + pat + "/" + v.Obj().RegExpData().Flags
 			}
-			if v.Obj.IsError {
+			if v.Obj().IsError {
 				name := "Error"
-				if nv, ok := v.Obj.Get("name"); ok && nv.Kind == KindObject && nv.Obj.IsError {
+				if nv, ok := v.Obj().Get("name"); ok && nv.Kind == KindObject && nv.Obj().IsError {
 					name = "" // it may be the error itself
 				} else if ok && nv.Kind != KindUndefined {
 					name = nv.ToString()
 				}
 				msg := ""
-				if mv, ok := v.Obj.Get("message"); ok && mv.Kind != KindUndefined && !(mv.Kind == KindObject && mv.Obj.IsError) {
+				if mv, ok := v.Obj().Get("message"); ok && mv.Kind != KindUndefined && !(mv.Kind == KindObject && mv.Obj().IsError) {
 					msg = mv.ToString()
 				}
 				if name == "" {
@@ -266,8 +270,8 @@ func (v Value) Typeof() string {
 	case KindBigInt:
 		return "bigint"
 	case KindObject:
-		if v.Obj != nil && v.Obj.ProxyData != nil {
-			return v.Obj.ProxyData.Target.Typeof()
+		if v.Obj() != nil && v.Obj().ProxyData() != nil {
+			return v.Obj().ProxyData().Target.Typeof()
 		}
 		return "object"
 	default:
@@ -291,18 +295,18 @@ func StrictEqual(a, b Value) bool {
 	case KindString:
 		return a.Str == b.Str
 	case KindObject:
-		return a.Obj == b.Obj
+		return a.Obj() == b.Obj()
 	case KindArray:
-		return a.Arr == b.Arr
+		return a.Arr() == b.Arr()
 	case KindFunction:
-		return a.Fn == b.Fn
+		return a.Fn() == b.Fn()
 	case KindSymbol:
-		return a.Sym == b.Sym
+		return a.Sym() == b.Sym()
 	case KindBigInt:
-		if a.Big == nil || b.Big == nil {
-			return a.Big == b.Big
+		if a.Big() == nil || b.Big() == nil {
+			return a.Big() == b.Big()
 		}
-		return a.Big.Cmp(b.Big) == 0
+		return a.Big().Cmp(b.Big()) == 0
 	default:
 		return false
 	}
@@ -330,22 +334,22 @@ func AbstractEqual(a, b Value) bool {
 	}
 	if a.Kind == KindBigInt && b.Kind == KindString {
 		if bi, ok := ParseBigIntString(b.Str); ok {
-			return a.Big != nil && a.Big.Cmp(bi) == 0
+			return a.Big() != nil && a.Big().Cmp(bi) == 0
 		}
 		return false
 	}
 	if a.Kind == KindString && b.Kind == KindBigInt {
 		if bi, ok := ParseBigIntString(a.Str); ok {
-			return b.Big != nil && bi.Cmp(b.Big) == 0
+			return b.Big() != nil && bi.Cmp(b.Big()) == 0
 		}
 		return false
 	}
 	if a.Kind == KindBigInt && b.IsNumeric() {
-		cmp, ok := compareBigIntNumber(a.Big, b.ToNumber())
+		cmp, ok := compareBigIntNumber(a.Big(), b.ToNumber())
 		return ok && cmp == 0
 	}
 	if a.IsNumeric() && b.Kind == KindBigInt {
-		cmp, ok := compareBigIntNumber(b.Big, a.ToNumber())
+		cmp, ok := compareBigIntNumber(b.Big(), a.ToNumber())
 		return ok && cmp == 0
 	}
 	return false
@@ -432,15 +436,15 @@ func LessThan(a, b Value) bool {
 	if a.Kind == KindSmi && b.Kind == KindSmi {
 		return a.Int < b.Int
 	}
-	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big != nil && b.Big != nil {
-		return a.Big.Cmp(b.Big) < 0
+	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big() != nil && b.Big() != nil {
+		return a.Big().Cmp(b.Big()) < 0
 	}
 	if a.Kind == KindBigInt && b.IsNumeric() {
-		cmp, ok := compareBigIntNumber(a.Big, b.ToNumber())
+		cmp, ok := compareBigIntNumber(a.Big(), b.ToNumber())
 		return ok && cmp < 0
 	}
 	if a.IsNumeric() && b.Kind == KindBigInt {
-		cmp, ok := compareBigIntNumber(b.Big, a.ToNumber())
+		cmp, ok := compareBigIntNumber(b.Big(), a.ToNumber())
 		return ok && cmp > 0
 	}
 	if a.Kind == KindString && b.Kind == KindString {
@@ -454,15 +458,15 @@ func LessEqual(a, b Value) bool {
 	if a.Kind == KindSmi && b.Kind == KindSmi {
 		return a.Int <= b.Int
 	}
-	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big != nil && b.Big != nil {
-		return a.Big.Cmp(b.Big) <= 0
+	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big() != nil && b.Big() != nil {
+		return a.Big().Cmp(b.Big()) <= 0
 	}
 	if a.Kind == KindBigInt && b.IsNumeric() {
-		cmp, ok := compareBigIntNumber(a.Big, b.ToNumber())
+		cmp, ok := compareBigIntNumber(a.Big(), b.ToNumber())
 		return ok && cmp <= 0
 	}
 	if a.IsNumeric() && b.Kind == KindBigInt {
-		cmp, ok := compareBigIntNumber(b.Big, a.ToNumber())
+		cmp, ok := compareBigIntNumber(b.Big(), a.ToNumber())
 		return ok && cmp >= 0
 	}
 	if a.Kind == KindString && b.Kind == KindString {
@@ -476,15 +480,15 @@ func GreaterThan(a, b Value) bool {
 	if a.Kind == KindSmi && b.Kind == KindSmi {
 		return a.Int > b.Int
 	}
-	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big != nil && b.Big != nil {
-		return a.Big.Cmp(b.Big) > 0
+	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big() != nil && b.Big() != nil {
+		return a.Big().Cmp(b.Big()) > 0
 	}
 	if a.Kind == KindBigInt && b.IsNumeric() {
-		cmp, ok := compareBigIntNumber(a.Big, b.ToNumber())
+		cmp, ok := compareBigIntNumber(a.Big(), b.ToNumber())
 		return ok && cmp > 0
 	}
 	if a.IsNumeric() && b.Kind == KindBigInt {
-		cmp, ok := compareBigIntNumber(b.Big, a.ToNumber())
+		cmp, ok := compareBigIntNumber(b.Big(), a.ToNumber())
 		return ok && cmp < 0
 	}
 	if a.Kind == KindString && b.Kind == KindString {
@@ -498,15 +502,15 @@ func GreaterEqual(a, b Value) bool {
 	if a.Kind == KindSmi && b.Kind == KindSmi {
 		return a.Int >= b.Int
 	}
-	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big != nil && b.Big != nil {
-		return a.Big.Cmp(b.Big) >= 0
+	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big() != nil && b.Big() != nil {
+		return a.Big().Cmp(b.Big()) >= 0
 	}
 	if a.Kind == KindBigInt && b.IsNumeric() {
-		cmp, ok := compareBigIntNumber(a.Big, b.ToNumber())
+		cmp, ok := compareBigIntNumber(a.Big(), b.ToNumber())
 		return ok && cmp >= 0
 	}
 	if a.IsNumeric() && b.Kind == KindBigInt {
-		cmp, ok := compareBigIntNumber(b.Big, a.ToNumber())
+		cmp, ok := compareBigIntNumber(b.Big(), a.ToNumber())
 		return ok && cmp <= 0
 	}
 	if a.Kind == KindString && b.Kind == KindString {
@@ -536,16 +540,16 @@ func (v Value) IsObject() bool {
 
 // IsCallable reports whether v can be called.
 func (v Value) IsCallable() bool {
-	return v.Kind == KindFunction || (v.Kind == KindObject && v.Obj.ProxyData != nil && v.Obj.ProxyData.Callable)
+	return v.Kind == KindFunction || (v.Kind == KindObject && v.Obj().ProxyData() != nil && v.Obj().ProxyData().Callable)
 }
 
 // IsConstructor reports whether v can be used with new.
 func (v Value) IsConstructor() bool {
 	switch v.Kind {
 	case KindFunction:
-		return v.Fn.IsCtor()
+		return v.Fn().IsCtor()
 	case KindObject:
-		return v.Obj.ProxyData != nil && v.Obj.ProxyData.Ctor
+		return v.Obj().ProxyData() != nil && v.Obj().ProxyData().Ctor
 	}
 	return false
 }

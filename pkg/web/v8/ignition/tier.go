@@ -68,7 +68,7 @@ func TestOp(ctx Ctx, h Host, op Opcode, l, r V) (bool, error) {
 }
 
 // GetPrivate reads v.#x.
-func GetPrivate(ctx Ctx, h Host, v, name V) (V, error) { return getPrivate(ctx, h, v, name.Sym) }
+func GetPrivate(ctx Ctx, h Host, v, name V) (V, error) { return getPrivate(ctx, h, v, name.Sym()) }
 
 // SetPrivate writes v.#x.
-func SetPrivate(ctx Ctx, h Host, v, name, x V) error { return setPrivate(ctx, h, v, name.Sym, x) }
+func SetPrivate(ctx Ctx, h Host, v, name, x V) error { return setPrivate(ctx, h, v, name.Sym(), x) }

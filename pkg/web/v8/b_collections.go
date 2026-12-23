@@ -93,19 +93,19 @@ func (iso *Isolate) installCollections() {
 	}
 
 	mp, sp := iso.mapProto, iso.setProto
-	mapCtor := coll("Map", mp, "set", true, func(o *value.Object) { o.MapData = &value.JSMap{} })
-	setCtor := coll("Set", sp, "add", false, func(o *value.Object) { o.SetData = &value.JSMap{} })
+	mapCtor := coll("Map", mp, "set", true, func(o *value.Object) { o.Data = &value.JSMap{} })
+	setCtor := coll("Set", sp, "add", false, func(o *value.Object) { o.Data = &value.JSSet{} })
 	iso.species(mapCtor)
 	iso.species(setCtor)
 	thisMap := func(name string, v V) (*value.JSMap, error) {
-		if v.Kind == value.KindObject && v.Obj.MapData != nil {
-			return v.Obj.MapData, nil
+		if v.Kind == value.KindObject && v.Obj().MapData() != nil {
+			return v.Obj().MapData(), nil
 		}
 		return nil, iso.incompatible("Map.prototype."+name, v)
 	}
 	thisSet := func(name string, v V) (*value.JSMap, error) {
-		if v.Kind == value.KindObject && v.Obj.SetData != nil {
-			return v.Obj.SetData, nil
+		if v.Kind == value.KindObject && v.Obj().SetData() != nil {
+			return v.Obj().SetData(), nil
 		}
 		return nil, iso.incompatible("Set.prototype."+name, v)
 	}
@@ -141,7 +141,7 @@ func (iso *Isolate) installCollections() {
 				if !ok {
 					return V{}, nil
 				}
-				if this.Obj.SetData != nil {
+				if this.Obj().SetData() != nil {
 					v = k
 				}
 				if _, err := iso.Call(ctx, a[0], arg(a, 1), []V{v, k, this}); err != nil {
@@ -230,7 +230,7 @@ func (iso *Isolate) installCollections() {
 		iso.method(x.p, "next", 0, func(_ Ctx, this V, _ []V) (V, error) {
 			var it *collIter
 			if this.Kind == value.KindObject {
-				it, _ = this.Obj.Data.(*collIter)
+				it, _ = this.Obj().Data.(*collIter)
 			}
 			if it == nil || it.set != x.set {
 				return V{}, iso.incompatible(x.name+".prototype.next", this)
@@ -255,12 +255,12 @@ func (iso *Isolate) installCollections() {
 	mc := mapCtor.Own(t)
 	iso.method(mc, "groupBy", 2, func(ctx Ctx, _ V, a []V) (V, error) {
 		o := iso.newObj(mp)
-		o.MapData = &value.JSMap{}
+		o.Data = &value.JSMap{}
 		err := iso.groupBy(ctx, arg(a, 0), arg(a, 1), func(k V) (V, error) { return k, nil }, func(k, v V) {
-			if l, ok := o.MapData.Get(k); ok {
-				l.Arr.Elements = append(l.Arr.Elements, v)
+			if l, ok := o.MapData().Get(k); ok {
+				l.Arr().Elements = append(l.Arr().Elements, v)
 			} else {
-				o.MapData.Set(k, iso.array([]V{v}))
+				o.MapData().Set(k, iso.array([]V{v}))
 			}
 		})
 		return value.FromObject(o), err
@@ -269,7 +269,7 @@ func (iso *Isolate) installCollections() {
 	// Set methods
 	newSet := func(m *value.JSMap) V {
 		o := iso.newObj(sp)
-		o.SetData = m
+		o.Data = (*value.JSSet)(m)
 		return value.FromObject(o)
 	}
 	clone := func(m *value.JSMap) *value.JSMap {
@@ -417,17 +417,17 @@ func (iso *Isolate) installCollections() {
 
 	// Weak collections
 	wmp, wsp := iso.weakMapProto, iso.weakSetProto
-	coll("WeakMap", wmp, "set", true, func(o *value.Object) { o.WeakMapData = value.NewJSWeakMap() })
-	coll("WeakSet", wsp, "add", false, func(o *value.Object) { o.WeakSetData = value.NewJSWeakSet() })
+	coll("WeakMap", wmp, "set", true, func(o *value.Object) { o.Data = value.NewJSWeakMap() })
+	coll("WeakSet", wsp, "add", false, func(o *value.Object) { o.Data = value.NewJSWeakSet() })
 	thisWM := func(name string, v V) (*value.JSWeakMap, error) {
-		if v.Kind == value.KindObject && v.Obj.WeakMapData != nil {
-			return v.Obj.WeakMapData, nil
+		if v.Kind == value.KindObject && v.Obj().WeakMapData() != nil {
+			return v.Obj().WeakMapData(), nil
 		}
 		return nil, iso.incompatible("WeakMap.prototype."+name, v)
 	}
 	thisWS := func(name string, v V) (*value.JSWeakMap, error) {
-		if v.Kind == value.KindObject && v.Obj.WeakSetData != nil {
-			return v.Obj.WeakSetData.JSWeakMap, nil
+		if v.Kind == value.KindObject && v.Obj().WeakSetData() != nil {
+			return v.Obj().WeakSetData().JSWeakMap, nil
 		}
 		return nil, iso.incompatible("WeakSet.prototype."+name, v)
 	}
@@ -501,7 +501,7 @@ func (iso *Isolate) installCollections() {
 	})
 	iso.method(wrp, "deref", 0, func(_ Ctx, this V, _ []V) (V, error) {
 		if this.Kind == value.KindObject {
-			if r, ok := this.Obj.Data.(*weakRef); ok {
+			if r, ok := this.Obj().Data.(*weakRef); ok {
 				v := r.to.Value()
 				iso.keepDuringJob(v)
 				return v, nil
@@ -524,7 +524,7 @@ func (iso *Isolate) installCollections() {
 	})
 	reg := func(name string, this V) (*registry, error) {
 		if this.Kind == value.KindObject {
-			if r, ok := this.Obj.Data.(*registry); ok {
+			if r, ok := this.Obj().Data.(*registry); ok {
 				return r, nil
 			}
 		}

@@ -34,20 +34,20 @@ func typedSize(kind string) int {
 
 func (iso *Isolate) newBuffer(data []byte) *value.Object {
 	o := iso.newObj(iso.abProto)
-	o.ArrayBufferData = &value.JSArrayBuffer{Data: data, MaxByteLength: len(data)}
+	o.Data = &value.JSArrayBuffer{Data: data, MaxByteLength: len(data)}
 	return o
 }
 
 func typedOf(v V) *value.JSTypedArray {
 	if v.Kind == value.KindObject {
-		return v.Obj.TypedArrayData
+		return v.Obj().TypedArrayData()
 	}
 	return nil
 }
 
 func bufferOf(v V, shared bool) *value.JSArrayBuffer {
-	if v.Kind == value.KindObject && v.Obj.ArrayBufferData != nil && v.Obj.ArrayBufferData.Shared == shared {
-		return v.Obj.ArrayBufferData
+	if v.Kind == value.KindObject && v.Obj().ArrayBufferData() != nil && v.Obj().ArrayBufferData().Shared == shared {
+		return v.Obj().ArrayBufferData()
 	}
 	return nil
 }
@@ -116,7 +116,7 @@ func (iso *Isolate) installBuffers() {
 			if b.Data, err = iso.allocBytes(n, b.MaxByteLength); err != nil {
 				return V{}, err
 			}
-			o.ArrayBufferData = b
+			o.Data = b
 			return value.FromObject(o), nil
 		})
 		iso.species(c)
@@ -226,7 +226,7 @@ func (iso *Isolate) installBuffers() {
 		}
 		iso.method(c.Own(iso.shapes), "isView", 1, func(_ Ctx, _ V, a []V) (V, error) {
 			v := arg(a, 0)
-			return boolv(v.Kind == value.KindObject && (v.Obj.TypedArrayData != nil || v.Obj.DataViewData != nil)), nil
+			return boolv(v.Kind == value.KindObject && (v.Obj().TypedArrayData() != nil || v.Obj().DataViewData() != nil)), nil
 		})
 		get("detached", func(b *value.JSArrayBuffer) V { return boolv(b.Detached) })
 		for _, m := range []string{"transfer", "transferToFixedLength"} {
@@ -256,7 +256,7 @@ func (iso *Isolate) installBuffers() {
 				}
 				o := iso.newBuffer(resizeBytes(b.Data, n))
 				if keep {
-					o.ArrayBufferData.Growable, o.ArrayBufferData.MaxByteLength = true, b.MaxByteLength
+					o.ArrayBufferData().Growable, o.ArrayBufferData().MaxByteLength = true, b.MaxByteLength
 				}
 				b.Data, b.Detached = nil, true
 				return value.FromObject(o), nil
@@ -292,7 +292,7 @@ func (iso *Isolate) newTyped(kind string, proto *value.Object, n int) (*value.Ob
 	o := iso.newObj(proto)
 	b := iso.newBuffer(make([]byte, n*size))
 	o.Exotic = true
-	o.TypedArrayData = &value.JSTypedArray{Kind: kind, Buffer: b.ArrayBufferData, BufferObj: b, Length: n, BytesPerElement: size}
+	o.Data = &value.JSTypedArray{Kind: kind, Buffer: b.ArrayBufferData(), BufferObj: b, Length: n, BytesPerElement: size}
 	return o, nil
 }
 
@@ -707,7 +707,7 @@ func (iso *Isolate) installTypedArrays() {
 	})
 	compare := func(ta *value.JSTypedArray) func(a, b V) float64 {
 		if ta.IsBig() {
-			return func(a, b V) float64 { return float64(a.Big.Cmp(b.Big)) }
+			return func(a, b V) float64 { return float64(a.Big().Cmp(b.Big())) }
 		}
 		return func(a, b V) float64 {
 			x, y := a.ToNumber(), b.ToNumber()
@@ -785,7 +785,7 @@ func (iso *Isolate) installTypedArrays() {
 		}
 		l, err := sorted(ctx, ta, n, fn)
 		for i, v := range l {
-			o.TypedArrayData.SetElement(i, v)
+			o.TypedArrayData().SetElement(i, v)
 		}
 		return value.FromObject(o), err
 	})
@@ -795,7 +795,7 @@ func (iso *Isolate) installTypedArrays() {
 			return V{}, err
 		}
 		for i := 0; i < n; i++ {
-			o.TypedArrayData.SetElement(i, ta.GetElement(n-1-i))
+			o.TypedArrayData().SetElement(i, ta.GetElement(n-1-i))
 		}
 		return value.FromObject(o), nil
 	})
@@ -818,8 +818,8 @@ func (iso *Isolate) installTypedArrays() {
 		if err != nil {
 			return V{}, err
 		}
-		copyTyped(o.TypedArrayData, 0, ta, 0, min(n, ta.Len()))
-		o.TypedArrayData.SetElement(int(i), v)
+		copyTyped(o.TypedArrayData(), 0, ta, 0, min(n, ta.Len()))
+		o.TypedArrayData().SetElement(int(i), v)
 		return value.FromObject(o), nil
 	})
 	iso.method(p, "subarray", 2, func(ctx Ctx, this V, a []V) (V, error) {
@@ -878,8 +878,8 @@ func (iso *Isolate) constructTyped(ctx Ctx, kind string, size int, def *value.Ob
 	if err != nil {
 		return V{}, err
 	}
-	if x.Kind == value.KindObject && x.Obj.ArrayBufferData != nil {
-		b := x.Obj.ArrayBufferData
+	if x.Kind == value.KindObject && x.Obj().ArrayBufferData() != nil {
+		b := x.Obj().ArrayBufferData()
 		off, err := ignition.ToIndex(ctx, iso, arg(a, 1), "Start offset is too large:")
 		if err != nil {
 			return V{}, err
@@ -910,7 +910,7 @@ func (iso *Isolate) constructTyped(ctx Ctx, kind string, size int, def *value.Ob
 		}
 		o := iso.newObj(proto)
 		o.Exotic = true
-		o.TypedArrayData = &value.JSTypedArray{Kind: kind, Buffer: b, BufferObj: x.Obj, ByteOffset: off, Length: n, BytesPerElement: size, Track: track && b.Growable}
+		o.Data = &value.JSTypedArray{Kind: kind, Buffer: b, BufferObj: x.Obj(), ByteOffset: off, Length: n, BytesPerElement: size, Track: track && b.Growable}
 		return value.FromObject(o), nil
 	}
 	if s := typedOf(x); s != nil {
@@ -922,10 +922,10 @@ func (iso *Isolate) constructTyped(ctx Ctx, kind string, size int, def *value.Ob
 		if err != nil {
 			return V{}, err
 		}
-		if s.IsBig() != o.TypedArrayData.IsBig() {
+		if s.IsBig() != o.TypedArrayData().IsBig() {
 			return V{}, iso.typeError("Cannot mix BigInt and other types, use explicit conversions")
 		}
-		copyTyped(o.TypedArrayData, 0, s, 0, n)
+		copyTyped(o.TypedArrayData(), 0, s, 0, n)
 		return value.FromObject(o), nil
 	}
 	m, err := ignition.GetMethod(ctx, iso, x, value.SymIterator.Key)
@@ -953,7 +953,7 @@ func (iso *Isolate) constructTyped(ctx Ctx, kind string, size int, def *value.Ob
 		} else if v, err = ignition.GetIdx(ctx, iso, x, i); err != nil {
 			return V{}, err
 		}
-		if err := ignition.SetTyped(ctx, iso, o.TypedArrayData, i, v); err != nil {
+		if err := ignition.SetTyped(ctx, iso, o.TypedArrayData(), i, v); err != nil {
 			return V{}, err
 		}
 	}
@@ -1068,7 +1068,7 @@ func (iso *Isolate) fromBase64(s, alphabet, last string, limit int) (read int, o
 
 func (iso *Isolate) installBase64() {
 	p := iso.taProtos["Uint8Array"]
-	c := iso.intr["Uint8Array"].Fn.Own(iso.shapes)
+	c := iso.intr["Uint8Array"].Fn().Own(iso.shapes)
 	option := func(ctx Ctx, o V, key string, vals ...string) (string, error) {
 		if o.Kind == kindUndef {
 			return vals[0], nil
@@ -1130,7 +1130,7 @@ func (iso *Isolate) installBase64() {
 	fresh := func(b []byte) V {
 		o, _ := iso.newTyped("Uint8Array", p, 0)
 		bo := iso.newBuffer(b)
-		o.TypedArrayData.Buffer, o.TypedArrayData.BufferObj, o.TypedArrayData.Length = bo.ArrayBufferData, bo, len(b)
+		o.TypedArrayData().Buffer, o.TypedArrayData().BufferObj, o.TypedArrayData().Length = bo.ArrayBufferData(), bo, len(b)
 		return value.FromObject(o)
 	}
 	this := func(name string, v V) (*value.JSTypedArray, error) {
@@ -1271,10 +1271,10 @@ func (iso *Isolate) installDataView() {
 	p := iso.dvProto
 	iso.ctor("DataView", 1, p, nil, func(ctx Ctx, nt V, a []V) (V, error) {
 		x := arg(a, 0)
-		if x.Kind != value.KindObject || x.Obj.ArrayBufferData == nil {
+		if x.Kind != value.KindObject || x.Obj().ArrayBufferData() == nil {
 			return V{}, iso.typeError("First argument to DataView constructor must be an ArrayBuffer")
 		}
-		b := x.Obj.ArrayBufferData
+		b := x.Obj().ArrayBufferData()
 		badOff := "Start offset " + ignition.Describe2(arg(a, 1)) + " is outside the bounds of the buffer"
 		off, err := ignition.ToIndex(ctx, iso, arg(a, 1), badOff)
 		if err != nil {
@@ -1309,13 +1309,13 @@ func (iso *Isolate) installDataView() {
 		if !track && off+n > len(b.Data) {
 			return V{}, iso.throw("RangeError", "%s", badLen)
 		}
-		o.DataViewData = &value.JSDataView{Buffer: b, BufferObj: x.Obj, ByteOffset: off, ByteLength: n, Track: track && b.Growable}
+		o.Data = &value.JSDataView{Buffer: b, BufferObj: x.Obj(), ByteOffset: off, ByteLength: n, Track: track && b.Growable}
 		return value.FromObject(o), nil
 	})
 	iso.tag(p, "DataView")
 	this := func(name string, v V) (*value.JSDataView, error) {
-		if v.Kind == value.KindObject && v.Obj.DataViewData != nil {
-			return v.Obj.DataViewData, nil
+		if v.Kind == value.KindObject && v.Obj().DataViewData() != nil {
+			return v.Obj().DataViewData(), nil
 		}
 		return nil, iso.incompatible("DataView.prototype."+name, v)
 	}

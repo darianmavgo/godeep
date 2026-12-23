@@ -80,7 +80,7 @@ func waits(p *value.JSPromise, w any) {
 
 func (iso *Isolate) newPromise() *value.Object {
 	o := iso.newObj(iso.promiseProto)
-	o.PromiseData = &value.JSPromise{}
+	o.Data = &value.JSPromise{}
 	return o
 }
 
@@ -109,7 +109,7 @@ func (iso *Isolate) react(p *value.JSPromise, r value.PromiseReaction) {
 // resolvers makes the pair of functions that settle o once.
 func (iso *Isolate) resolvers(o *value.Object) (resolve, reject func(ctx Ctx, v V)) {
 	done := false
-	p := o.PromiseData
+	p := o.PromiseData()
 	reject = func(_ Ctx, v V) {
 		if !done {
 			done = true
@@ -125,7 +125,7 @@ func (iso *Isolate) resolvers(o *value.Object) (resolve, reject func(ctx Ctx, v 
 			iso.settle(p, value.PromiseFulfilled, v)
 			return
 		}
-		if v.Kind == value.KindObject && v.Obj == o {
+		if v.Kind == value.KindObject && v.Obj() == o {
 			iso.settle(p, value.PromiseRejected, iso.MakeError("TypeError", "Chaining cycle detected for promise #<Promise>"))
 			return
 		}
@@ -142,16 +142,16 @@ func (iso *Isolate) resolvers(o *value.Object) (resolve, reject func(ctx Ctx, v 
 		}
 		iso.EnqueueMicrotask(func(ctx Ctx) {
 			res, rej := iso.resolvers(o)
-			if then.Fn != nil && then.Fn == iso.intr["PromiseThen"].Fn && iso.isPromise(v) {
-				if c, err := iso.speciesCtor(ctx, v); err == nil && (c.Kind == kindUndef || c.Fn == iso.promiseCtor) {
-					iso.react(v.Obj.PromiseData, func(ctx Ctx, s value.PromiseState, x V) {
+			if then.Fn() != nil && then.Fn() == iso.intr["PromiseThen"].Fn() && iso.isPromise(v) {
+				if c, err := iso.speciesCtor(ctx, v); err == nil && (c.Kind == kindUndef || c.Fn() == iso.promiseCtor) {
+					iso.react(v.Obj().PromiseData(), func(ctx Ctx, s value.PromiseState, x V) {
 						if s == value.PromiseRejected {
 							rej(ctx, x)
 						} else {
 							res(ctx, x)
 						}
 					})
-					waits(v.Obj.PromiseData, promiseLink{next: p})
+					waits(v.Obj().PromiseData(), promiseLink{next: p})
 					return
 				}
 			}
@@ -200,7 +200,7 @@ func (iso *Isolate) NewRejectedPromise(v V) V {
 }
 
 func (iso *Isolate) isPromise(v V) bool {
-	return v.Kind == value.KindObject && v.Obj.PromiseData != nil
+	return v.Kind == value.KindObject && v.Obj().PromiseData() != nil
 }
 
 // AttachPromiseHandlers calls one of the functions when p settles.
@@ -213,7 +213,7 @@ func (iso *Isolate) AttachPromiseHandlers(p V, onFulfilled, onRejected value.Nat
 		})
 		return
 	}
-	iso.react(p.Obj.PromiseData, func(ctx Ctx, s value.PromiseState, v V) {
+	iso.react(p.Obj().PromiseData(), func(ctx Ctx, s value.PromiseState, v V) {
 		f := onFulfilled
 		if s == value.PromiseRejected {
 			f = onRejected
@@ -230,9 +230,9 @@ func (iso *Isolate) Await(ctx Ctx, v V, waiter *ignition.CallInfo, done func(ctx
 	if err != nil {
 		return err
 	}
-	iso.react(p.Obj.PromiseData, func(ctx Ctx, s value.PromiseState, v V) { done(ctx, v, s == value.PromiseRejected) })
+	iso.react(p.Obj().PromiseData(), func(ctx Ctx, s value.PromiseState, v V) { done(ctx, v, s == value.PromiseRejected) })
 	if waiter != nil {
-		waits(p.Obj.PromiseData, waiter)
+		waits(p.Obj().PromiseData(), waiter)
 	}
 	return nil
 }
@@ -247,7 +247,7 @@ func (iso *Isolate) promiseResolve(ctx Ctx, c, v V) (V, error) {
 			return v, nil
 		}
 	}
-	if c.Fn == iso.promiseCtor {
+	if c.Fn() == iso.promiseCtor {
 		o := iso.newPromise()
 		res, _ := iso.resolvers(o)
 		res(ctx, v)
@@ -269,7 +269,7 @@ type capability struct {
 }
 
 func (iso *Isolate) newCapability(ctx Ctx, c V) (*capability, error) {
-	if c.Kind == value.KindFunction && c.Fn == iso.promiseCtor {
+	if c.Kind == value.KindFunction && c.Fn() == iso.promiseCtor {
 		o := iso.newPromise()
 		res, rej := iso.resolvers(o)
 		return &capability{
@@ -314,7 +314,7 @@ func (iso *Isolate) fns(cp *capability) (V, V) {
 func (iso *Isolate) then(p *value.JSPromise, onF, onR V, cp *capability) {
 	var next *value.JSPromise
 	if cp != nil && iso.isPromise(cp.promise) {
-		next = cp.promise.Obj.PromiseData
+		next = cp.promise.Obj().PromiseData()
 		defer func() { waits(p, promiseLink{next: next}) }()
 	}
 	iso.react(p, func(ctx Ctx, s value.PromiseState, v V) {
@@ -360,7 +360,7 @@ func (iso *Isolate) installPromise() {
 		if err != nil {
 			return V{}, err
 		}
-		o.PromiseData = &value.JSPromise{}
+		o.Data = &value.JSPromise{}
 		res, rej := iso.resolvers(o)
 		x, y := iso.resolverFns(res, rej)
 		if _, err := iso.Call(ctx, ex, V{}, []V{x, y}); err != nil {
@@ -408,7 +408,7 @@ func (iso *Isolate) installPromise() {
 				vals = append(vals, V{})
 				var np V
 				var err error
-				if resolve.Fn != nil && resolve.Fn == iso.intr["PromiseResolve"].Fn {
+				if resolve.Fn() != nil && resolve.Fn() == iso.intr["PromiseResolve"].Fn() {
 					np, err = iso.promiseResolve(ctx, this, v)
 				} else {
 					np, err = iso.Call(ctx, resolve, this, []V{v})
@@ -420,7 +420,7 @@ func (iso *Isolate) installPromise() {
 				x, y := each(ctx, cp, i, &vals, &left)
 				_, err = iso.invoke(ctx, np, "then", x, y)
 				if iso.isPromise(np) && iso.isPromise(cp.promise) {
-					waits(np.Obj.PromiseData, promiseLink{cp.promise.Obj.PromiseData, self.Fn, i})
+					waits(np.Obj().PromiseData(), promiseLink{cp.promise.Obj().PromiseData(), self.Fn(), i})
 				}
 				return err
 			})
@@ -472,7 +472,7 @@ func (iso *Isolate) installPromise() {
 	}, list)
 	aggregate := func(vals []V) V {
 		e := iso.MakeError("AggregateError", "All promises were rejected")
-		e.Obj.Define("errors", iso.array(vals), value.HiddenFlags)
+		e.Obj().Define("errors", iso.array(vals), value.HiddenFlags)
 		return e
 	}
 	all("any", func(ctx Ctx, cp *capability, i int, vals *[]V, left *int) (V, V) {
@@ -549,7 +549,7 @@ func (iso *Isolate) installPromise() {
 		if err != nil {
 			return V{}, err
 		}
-		iso.then(this.Obj.PromiseData, arg(a, 0), arg(a, 1), cp)
+		iso.then(this.Obj().PromiseData(), arg(a, 0), arg(a, 1), cp)
 		return cp.promise, nil
 	})
 	iso.method(p, "catch", 1, func(ctx Ctx, this V, a []V) (V, error) { return iso.invoke(ctx, this, "then", V{}, arg(a, 0)) })

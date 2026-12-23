@@ -120,8 +120,8 @@ func roundedDigits(f float64, n int, fixed bool) (digits string, exp int) {
 }
 
 func (iso *Isolate) thisNum(name string, v V) (float64, error) {
-	if v.Kind == value.KindObject && v.Obj.Boxed != nil {
-		v = *v.Obj.Boxed
+	if v.Kind == value.KindObject && v.Obj().Boxed() != nil {
+		v = *v.Obj().Boxed()
 	}
 	if v.Kind == value.KindSmi || v.Kind == value.KindNumber {
 		return v.ToNumber(), nil
@@ -132,7 +132,7 @@ func (iso *Isolate) thisNum(name string, v V) (float64, error) {
 func (iso *Isolate) installNumber() {
 	p := iso.numProto
 	zero := value.Smi(0)
-	p.Boxed = &zero
+	p.Data = &zero
 	mk := func(ctx Ctx, nt V, a []V) (V, error) {
 		v := value.Smi(0)
 		if len(a) > 0 {
@@ -141,7 +141,7 @@ func (iso *Isolate) installNumber() {
 				return V{}, err
 			}
 			if x.Kind == value.KindBigInt {
-				f, _ := new(big.Float).SetInt(x.Big).Float64()
+				f, _ := new(big.Float).SetInt(x.Big()).Float64()
 				x = num(f)
 			}
 			v = x
@@ -153,7 +153,7 @@ func (iso *Isolate) installNumber() {
 		if err != nil {
 			return V{}, err
 		}
-		o.Boxed = &v
+		o.Data = &v
 		return value.FromObject(o), nil
 	}
 	c := iso.ctor("Number", 1, p, func(ctx Ctx, _ V, a []V) (V, error) { return mk(ctx, V{}, a) }, mk).Own(iso.shapes)
@@ -323,19 +323,19 @@ func (iso *Isolate) installNumber() {
 	// Boolean
 	bp := iso.boolProto
 	no := boolv(false)
-	bp.Boxed = &no
+	bp.Data = &no
 	iso.ctor("Boolean", 1, bp, func(_ Ctx, _ V, a []V) (V, error) { return boolv(arg(a, 0).Truthy()), nil }, func(ctx Ctx, nt V, a []V) (V, error) {
 		o, err := iso.newFrom(ctx, nt, bp)
 		if err != nil {
 			return V{}, err
 		}
 		b := boolv(arg(a, 0).Truthy())
-		o.Boxed = &b
+		o.Data = &b
 		return value.FromObject(o), nil
 	})
 	thisBool := func(name string, v V) (V, error) {
-		if v.Kind == value.KindObject && v.Obj.Boxed != nil {
-			v = *v.Obj.Boxed
+		if v.Kind == value.KindObject && v.Obj().Boxed() != nil {
+			v = *v.Obj().Boxed()
 		}
 		if v.Kind != value.KindBool {
 			return V{}, iso.typeError("Boolean.prototype.%s requires that 'this' be a Boolean", name)
@@ -428,13 +428,13 @@ func (iso *Isolate) installBigInt() {
 	as("asUintN", false)
 	as("asIntN", true)
 	this := func(name string, v V) (*big.Int, error) {
-		if v.Kind == value.KindObject && v.Obj.Boxed != nil {
-			v = *v.Obj.Boxed
+		if v.Kind == value.KindObject && v.Obj().Boxed() != nil {
+			v = *v.Obj().Boxed()
 		}
 		if v.Kind != value.KindBigInt {
 			return nil, iso.typeError("BigInt.prototype.%s requires that 'this' be a BigInt", name)
 		}
-		return v.Big, nil
+		return v.Big(), nil
 	}
 	iso.method(p, "toLocaleString", 0, func(ctx Ctx, t V, a []V) (V, error) {
 		b, err := this("toLocaleString", t)

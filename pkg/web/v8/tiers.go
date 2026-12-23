@@ -46,7 +46,7 @@ func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this V, args
 		if score >= iso.cfg.MaglevThreshold && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin && maglev.CanCompile(ba) {
 			tier = iso.optimize(ba, fb, score)
 		}
-		fn.CurrentTier, fn.Sparkplug, fn.Maglev, fn.Turboshaft = tier, ba.Sparkplug, ba.Maglev, ba.Turboshaft
+		fn.CurrentTier = tier
 		var g *maglev.Graph
 		switch tier {
 		case value.TierMaglev:
@@ -115,14 +115,13 @@ func (iso *Isolate) EmitMachineCode(fn *value.Function, arch string) (*codegen.M
 	if fn == nil || fn.Bytecode == nil {
 		return nil, fmt.Errorf("v8: function has no bytecode")
 	}
-	ts, ok := fn.Turboshaft.(*turboshaft.Code)
+	ba := ignition.Prepare(fn)
+	ts, ok := ba.Turboshaft.(*turboshaft.Code)
 	if !ok {
-		ba := ignition.Prepare(fn)
 		var err error
 		if ts, err = turboshaft.Compile(ba, fn.Feedback); err != nil {
 			return nil, err
 		}
-		fn.Turboshaft = ts
 	}
 	switch strings.ToLower(arch) {
 	case "arm64", "aarch64":

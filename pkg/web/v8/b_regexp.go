@@ -51,7 +51,7 @@ func (iso *Isolate) initRegExp(o *value.Object, pattern, flags string) error {
 	if err != nil {
 		return err
 	}
-	o.RegExpData = &value.JSRegExp{Pattern: pattern, Flags: flags, Prog: p}
+	o.Data = &value.JSRegExp{Pattern: pattern, Flags: flags, Prog: p}
 	return nil
 }
 
@@ -82,7 +82,7 @@ func (iso *Isolate) regExpCreate(ctx Ctx, p V, flags string) (V, error) {
 // plainRegExp returns the object if scripts have not changed how it or
 // RegExp.prototype behave.
 func (iso *Isolate) plainRegExp(v V) *value.Object {
-	if v.Kind != value.KindObject || v.Obj.RegExpData == nil || v.Obj.Shape != iso.re.shape || v.Obj.Proto != iso.regExpProto || v.Obj.Slots[0].Kind != value.KindSmi {
+	if v.Kind != value.KindObject || v.Obj().RegExpData() == nil || v.Obj().Shape != iso.re.shape || v.Obj().Proto != iso.regExpProto || v.Obj().Slots[0].Kind != value.KindSmi {
 		return nil
 	}
 	p := iso.regExpProto
@@ -90,11 +90,11 @@ func (iso *Isolate) plainRegExp(v V) *value.Object {
 		return nil
 	}
 	for i := range p.Slots {
-		if a, b := &p.Slots[i], &iso.re.slots[i]; a.Fn != b.Fn || a.Acc != b.Acc {
+		if a, b := &p.Slots[i], &iso.re.slots[i]; a.Fn() != b.Fn() || a.Acc() != b.Acc() {
 			return nil
 		}
 	}
-	return v.Obj
+	return v.Obj()
 }
 
 func (iso *Isolate) runRegExp(ctx Ctx, p *regexp.Program, in *regexp.Input, s V, at int) ([]int32, error) {
@@ -119,8 +119,8 @@ func capture(in *regexp.Input, c []int32, i int) V {
 // builtinExec implements RegExpBuiltinExec up to making the result: it
 // returns the captures or nil.
 func (iso *Isolate) builtinExec(ctx Ctx, r V, in *regexp.Input, s V) ([]int32, *regexp.Program, error) {
-	o := r.Obj
-	p := o.RegExpData.Prog.(*regexp.Program)
+	o := r.Obj()
+	p := o.RegExpData().Prog.(*regexp.Program)
 	li := o.Slots[0]
 	last := int(li.Int)
 	if li.Kind != value.KindSmi {
@@ -128,7 +128,7 @@ func (iso *Isolate) builtinExec(ctx Ctx, r V, in *regexp.Input, s V) ([]int32, *
 		if last, err = ignition.ToLength(ctx, iso, li); err != nil {
 			return nil, nil, err
 		}
-		p = o.RegExpData.Prog.(*regexp.Program)
+		p = o.RegExpData().Prog.(*regexp.Program)
 	}
 	state := p.Flags.Global || p.Flags.Sticky
 	if !state {
@@ -212,14 +212,14 @@ func (iso *Isolate) regExpExec(ctx Ctx, r V, in *regexp.Input, s V) (V, error) {
 		if err != nil {
 			return V{}, err
 		}
-		if ex.IsCallable() && ex.Fn != iso.intr["RegExpExec"].Fn {
+		if ex.IsCallable() && ex.Fn() != iso.intr["RegExpExec"].Fn() {
 			v, err := iso.Call(ctx, ex, r, []V{s})
 			if err == nil && !v.IsObject() && v.Kind != value.KindNull {
 				err = iso.typeError("RegExp exec method returned something other than an Object or null")
 			}
 			return v, err
 		}
-		if r.Kind != value.KindObject || r.Obj.RegExpData == nil {
+		if r.Kind != value.KindObject || r.Obj().RegExpData() == nil {
 			return V{}, iso.incompatible("RegExp.prototype.exec", r)
 		}
 	}
@@ -323,10 +323,10 @@ func (iso *Isolate) installRegExp() {
 			}
 		}
 		pat := x
-		if x.Kind == value.KindObject && x.Obj.RegExpData != nil {
-			pat = str(x.Obj.RegExpData.Pattern)
+		if x.Kind == value.KindObject && x.Obj().RegExpData() != nil {
+			pat = str(x.Obj().RegExpData().Pattern)
 			if fl.Kind == kindUndef {
-				fl = str(x.Obj.RegExpData.Flags)
+				fl = str(x.Obj().RegExpData().Flags)
 			}
 		} else if isRe {
 			if pat, err = ignition.GetV(ctx, iso, x, "source"); err != nil {
@@ -378,7 +378,7 @@ func (iso *Isolate) installRegExp() {
 			return V{}, nil
 		})
 		for _, n := range append([]string{key}, names...) {
-			c.Define(n, V{Kind: value.KindAccessor, Acc: &value.Accessor{Get: get, Set: set}}, value.Configurable|value.AccessorProp)
+			c.Define(n, V{Kind: value.KindAccessor, Ref: &value.Accessor{Get: get, Set: set}}, value.Configurable|value.AccessorProp)
 		}
 	}
 	legacy("input", func() V { return iso.re.last }, "$_")
@@ -406,10 +406,10 @@ func (iso *Isolate) installRegExp() {
 
 	iso.getter(p, "source", "source", func(_ Ctx, this V, _ []V) (V, error) {
 		if this.Kind == value.KindObject {
-			if d := this.Obj.RegExpData; d != nil {
+			if d := this.Obj().RegExpData(); d != nil {
 				return str(escapeSource(d.Pattern)), nil
 			}
-			if this.Obj == p {
+			if this.Obj() == p {
 				return str("(?:)"), nil
 			}
 		}
@@ -422,10 +422,10 @@ func (iso *Isolate) installRegExp() {
 	for _, f := range flags {
 		iso.getter(p, f.name, f.name, func(_ Ctx, this V, _ []V) (V, error) {
 			if this.Kind == value.KindObject {
-				if d := this.Obj.RegExpData; d != nil {
+				if d := this.Obj().RegExpData(); d != nil {
 					return boolv(strings.IndexByte(d.Flags, f.c) >= 0), nil
 				}
-				if this.Obj == p {
+				if this.Obj() == p {
 					return V{}, nil
 				}
 			}
@@ -452,7 +452,7 @@ func (iso *Isolate) installRegExp() {
 		return str(string(b)), nil
 	})
 	iso.intr["RegExpExec"] = iso.method(p, "exec", 1, func(ctx Ctx, this V, a []V) (V, error) {
-		if this.Kind != value.KindObject || this.Obj.RegExpData == nil {
+		if this.Kind != value.KindObject || this.Obj().RegExpData() == nil {
 			return V{}, iso.incompatible("RegExp.prototype.exec", this)
 		}
 		s, err := ignition.ToStr(ctx, iso, arg(a, 0))
@@ -491,17 +491,17 @@ func (iso *Isolate) installRegExp() {
 		}
 	}
 	iso.method(p, "compile", 2, func(ctx Ctx, this V, a []V) (V, error) {
-		if this.Kind != value.KindObject || this.Obj.RegExpData == nil {
+		if this.Kind != value.KindObject || this.Obj().RegExpData() == nil {
 			return V{}, iso.incompatible("RegExp.prototype.compile", this)
 		}
 		x, fl := arg(a, 0), arg(a, 1)
 		var ps, fs string
 		var err error
-		if x.Kind == value.KindObject && x.Obj.RegExpData != nil {
+		if x.Kind == value.KindObject && x.Obj().RegExpData() != nil {
 			if fl.Kind != kindUndef {
 				return V{}, iso.typeError("Cannot supply flags when constructing one RegExp from another")
 			}
-			ps, fs = x.Obj.RegExpData.Pattern, x.Obj.RegExpData.Flags
+			ps, fs = x.Obj().RegExpData().Pattern, x.Obj().RegExpData().Flags
 		} else {
 			if x.Kind != kindUndef {
 				if ps, err = ignition.ToStr(ctx, iso, x); err != nil {
@@ -514,7 +514,7 @@ func (iso *Isolate) installRegExp() {
 				}
 			}
 		}
-		if err := iso.initRegExp(this.Obj, ps, fs); err != nil {
+		if err := iso.initRegExp(this.Obj(), ps, fs); err != nil {
 			return V{}, err
 		}
 		return this, ignition.Put(ctx, iso, this, "lastIndex", value.Smi(0))
@@ -549,7 +549,7 @@ func (iso *Isolate) installRegExp() {
 	})
 	flagsOf := func(ctx Ctx, r V) (string, error) {
 		if o := iso.plainRegExp(r); o != nil {
-			return o.RegExpData.Flags, nil
+			return o.RegExpData().Flags, nil
 		}
 		v, err := ignition.GetV(ctx, iso, r, "flags")
 		if err != nil {
@@ -560,7 +560,7 @@ func (iso *Isolate) installRegExp() {
 	isUni := func(f string) bool { return strings.ContainsAny(f, "uv") }
 	// each calls f with every match of an unmodified global expression.
 	each := func(ctx Ctx, o *value.Object, in *regexp.Input, s V, f func(c []int32) error) error {
-		pr := o.RegExpData.Prog.(*regexp.Program)
+		pr := o.RegExpData().Prog.(*regexp.Program)
 		o.Slots[0] = value.Smi(0)
 		uni := pr.Flags.Unicode || pr.Flags.UnicodeSets
 		for at := 0; at <= in.Len(); {
@@ -635,7 +635,7 @@ func (iso *Isolate) installRegExp() {
 	iso.method(ip, "next", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 		var it *matchIter
 		if this.Kind == value.KindObject {
-			it, _ = this.Obj.Data.(*matchIter)
+			it, _ = this.Obj().Data.(*matchIter)
 		}
 		if it == nil {
 			return V{}, iso.incompatible("%RegExpStringIterator%.prototype.next", this)
@@ -723,7 +723,7 @@ func (iso *Isolate) installRegExp() {
 		var b strings.Builder
 		at := 0
 		if o := iso.plainRegExp(this); o != nil {
-			pr := o.RegExpData.Prog.(*regexp.Program)
+			pr := o.RegExpData().Prog.(*regexp.Program)
 			one := func(c []int32) error {
 				pos, end := int(c[0]), int(c[1])
 				b.WriteString(in.Slice(at, pos))
@@ -742,7 +742,7 @@ func (iso *Isolate) installRegExp() {
 				}
 				groups := V{}
 				if len(pr.Names) > 0 {
-					groups, _ = iso.matchResult(pr, in, s, c).Arr.Own().Get("groups")
+					groups, _ = iso.matchResult(pr, in, s, c).Arr().Own().Get("groups")
 				}
 				var t string
 				if fn {
@@ -901,7 +901,7 @@ func (iso *Isolate) installRegExp() {
 	})
 	def("", 1, value.SymSearch, func(ctx Ctx, this V, in *regexp.Input, s V, _ []V) (V, error) {
 		if o := iso.plainRegExp(this); o != nil {
-			c, err := iso.runRegExp(ctx, o.RegExpData.Prog.(*regexp.Program), in, s, 0)
+			c, err := iso.runRegExp(ctx, o.RegExpData().Prog.(*regexp.Program), in, s, 0)
 			if err != nil || c == nil {
 				return value.Smi(-1), err
 			}
@@ -944,10 +944,10 @@ func (iso *Isolate) installRegExp() {
 		}
 		var l []V
 		if o := iso.plainRegExp(this); o != nil && iso.ctorIsPlain(ctor) {
-			pr := o.RegExpData.Prog.(*regexp.Program)
+			pr := o.RegExpData().Prog.(*regexp.Program)
 			if pr.Flags.Sticky {
 				var err error
-				if pr, err = iso.compileRegExp(o.RegExpData.Pattern, strings.Replace(o.RegExpData.Flags, "y", "", 1)); err != nil {
+				if pr, err = iso.compileRegExp(o.RegExpData().Pattern, strings.Replace(o.RegExpData().Flags, "y", "", 1)); err != nil {
 					return V{}, err
 				}
 			}
@@ -1089,14 +1089,14 @@ func (iso *Isolate) installRegExp() {
 	iso.re.proto = p.Shape
 	iso.re.slots = append([]V(nil), p.Slots...)
 	cp := c.Shape.Lookup(value.SymSpecies.Key)
-	iso.re.species = c.Slots[cp].Acc
+	iso.re.species = c.Slots[cp].Acc()
 }
 
 // ctorIsPlain reports whether RegExp[Symbol.species] is the original.
 func (iso *Isolate) ctorIsPlain(ctor *value.Function) bool {
 	c := ctor.Own(iso.shapes)
 	i := c.Shape.Lookup(value.SymSpecies.Key)
-	return i >= 0 && c.Slots[i].Acc == iso.re.species
+	return i >= 0 && c.Slots[i].Acc() == iso.re.species
 }
 
 // escapeRegExp implements RegExp.escape.

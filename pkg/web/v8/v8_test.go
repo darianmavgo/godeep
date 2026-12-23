@@ -64,7 +64,7 @@ func TestFullTierProgressionIgnitionToTurboshaft(t *testing.T) {
 	if fn.CurrentTier != value.TierSparkplug {
 		t.Fatalf("tier after 4 calls = %s, want Sparkplug", fn.CurrentTier)
 	}
-	if sp := fn.Sparkplug.(*sparkplug.Code); sp.FusedCnt == 0 {
+	if sp := ignition.Prepare(fn).Sparkplug.(*sparkplug.Code); sp.FusedCnt == 0 {
 		t.Fatalf("expected Sparkplug single-pass peephole fusion > 0")
 	}
 
@@ -78,7 +78,7 @@ func TestFullTierProgressionIgnitionToTurboshaft(t *testing.T) {
 	if fn.CurrentTier != value.TierMaglev {
 		t.Fatalf("tier after 9 calls = %s, want Maglev", fn.CurrentTier)
 	}
-	if mc := fn.Maglev.(*maglev.Code); mc.Graph.SpecOps == 0 {
+	if mc := ignition.Prepare(fn).Maglev.(*maglev.Code); mc.Graph.SpecOps == 0 {
 		t.Fatalf("expected Maglev feedback-specialized ops > 0")
 	}
 
@@ -92,7 +92,7 @@ func TestFullTierProgressionIgnitionToTurboshaft(t *testing.T) {
 	if fn.CurrentTier != value.TierTurboshaft {
 		t.Fatalf("tier after 18 calls = %s, want Turboshaft", fn.CurrentTier)
 	}
-	tc := fn.Turboshaft.(*turboshaft.Code)
+	tc := ignition.Prepare(fn).Turboshaft.(*turboshaft.Code)
 	if tc.Graph.Stats.LoopPhisUnboxed == 0 {
 		t.Fatalf("expected Turboshaft to unbox loop Phis, stats=%+v", tc.Graph.Stats)
 	}
@@ -193,8 +193,8 @@ func TestDeoptimizationOnTypeAndHiddenClassChange(t *testing.T) {
 	if r.ToNumber() != 42 {
 		t.Fatalf("deopt getX(p2) = %v, want 42", r.ToNumber())
 	}
-	if getXFn.Feedback.DeoptCount == 0 || !strings.Contains(getXFn.DeoptReason, "Map mismatch") {
-		t.Fatalf("expected Map mismatch deopt, count=%d reason=%q", getXFn.Feedback.DeoptCount, getXFn.DeoptReason)
+	if getXFn.Feedback.DeoptCount == 0 || !strings.Contains(getXFn.Feedback.DeoptReason, "Map mismatch") {
+		t.Fatalf("expected Map mismatch deopt, count=%d reason=%q", getXFn.Feedback.DeoptCount, getXFn.Feedback.DeoptReason)
 	}
 }
 
@@ -229,7 +229,7 @@ func TestTurboshaftOptimizationsConstantFoldAndEscapeAnalysis(t *testing.T) {
 	if fn.CurrentTier != value.TierTurboshaft {
 		t.Fatalf("expected Turboshaft, got %s", fn.CurrentTier)
 	}
-	st := fn.Turboshaft.(*turboshaft.Code).Graph.Stats
+	st := ignition.Prepare(fn).Turboshaft.(*turboshaft.Code).Graph.Stats
 	if st.ScalarReplacedAllocs == 0 {
 		t.Fatalf("expected Escape Analysis to scalar-replace non-escaping tmp object, stats=%+v", st)
 	}

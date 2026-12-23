@@ -453,10 +453,10 @@ func TestDOMStyleIIFEWithHostFuncsAndTurboshaftTierUp(t *testing.T) {
 
 	// Verify Element.prototype.computeScore tiered all the way up to Turboshaft!
 	fnVal, ok := iso.GetGlobal("__computeScoreFn")
-	if !ok || fnVal.Kind != value.KindFunction || fnVal.Fn == nil {
+	if !ok || fnVal.Kind != value.KindFunction || fnVal.Fn() == nil {
 		t.Fatalf("__computeScoreFn not found")
 	}
-	if fnVal.Fn.CurrentTier != value.TierTurboshaft {
-		t.Fatalf("Element.prototype.computeScore tier = %s, want Turboshaft", fnVal.Fn.CurrentTier)
+	if fnVal.Fn().CurrentTier != value.TierTurboshaft {
+		t.Fatalf("Element.prototype.computeScore tier = %s, want Turboshaft", fnVal.Fn().CurrentTier)
 	}
 }

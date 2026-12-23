@@ -138,12 +138,12 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 
 			case OpCheckMaps:
 				v := &vals[n.R0]
-				if v.Kind != value.KindObject || v.Obj.Shape.ID != n.ShapeID {
+				if v.Kind != value.KindObject || v.Obj().Shape.ID != n.ShapeID {
 					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 			case OpCheckFunction:
 				v := &vals[n.R0]
-				if v.Kind != value.KindFunction || v.Fn != n.CalleeTarget {
+				if v.Kind != value.KindFunction || v.Fn() != n.CalleeTarget {
 					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 
@@ -263,15 +263,15 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				bools[n.Reg] = f64[n.R0] == f64[n.R1]
 
 			case OpLoadTaggedField:
-				vals[n.Reg] = vals[n.R0].Obj.Slots[n.Slot]
+				vals[n.Reg] = vals[n.R0].Obj().Slots[n.Slot]
 			case OpStoreTaggedField:
-				vals[n.R0].Obj.Slots[n.Slot] = vals[n.R1]
+				vals[n.R0].Obj().Slots[n.Slot] = vals[n.R1]
 			case OpLoadPolymorphicField, OpStorePolymorphicField:
 				v := &vals[n.R0]
 				slot := -1
 				if v.Kind == value.KindObject {
 					for i := range n.PolyEntries[:n.PolyCount] {
-						if e := &n.PolyEntries[i]; e.ShapeID == v.Obj.Shape.ID {
+						if e := &n.PolyEntries[i]; e.ShapeID == v.Obj().Shape.ID {
 							slot = e.Slot
 							break
 						}
@@ -281,9 +281,9 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					return deopt(ctx, host, info, g, n.Deopt, vals, i32, f64, bools, args)
 				}
 				if n.Op == OpLoadPolymorphicField {
-					vals[n.Reg] = v.Obj.Slots[slot]
+					vals[n.Reg] = v.Obj().Slots[slot]
 				} else {
-					v.Obj.Slots[slot] = vals[n.R1]
+					v.Obj().Slots[slot] = vals[n.R1]
 				}
 
 			case OpCreateObject:
@@ -291,7 +291,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case OpCreateArray:
 				vals[n.Reg] = value.FromArray(value.NewArray(gather(g, vals, n.Inputs), host.ArrayProto()))
 			case OpCloneArray:
-				vals[n.Reg] = value.FromArray(value.NewArray(append([]value.Value(nil), n.ConstVal.Arr.Elements...), host.ArrayProto()))
+				vals[n.Reg] = value.FromArray(value.NewArray(append([]value.Value(nil), n.ConstVal.Arr().Elements...), host.ArrayProto()))
 			case OpCreateRegExp:
 				v, err := host.NewRegExp(ba.Names[n.Imm], ba.Names[n.Slot])
 				if err != nil {
@@ -301,13 +301,13 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case OpCreateClosure:
 				vals[n.Reg] = value.FromFunc(ignition.NewClosure(ba.SubFuncs[n.Imm], fn.ClosureEnv))
 			case OpDefineNamed:
-				ignition.DefineNamed(vals[n.R0].Obj, n.Name, vals[n.R1], n.IC)
+				ignition.DefineNamed(vals[n.R0].Obj(), n.Name, vals[n.R1], n.IC)
 
 			case OpGetKeyed:
 				o := &vals[n.R0]
 				if n.InRep == RepInt32 && o.Kind == value.KindArray {
-					if i := int(i32[n.R1]); i >= 0 && i < len(o.Arr.Elements) {
-						if e := &o.Arr.Elements[i]; e.Kind != value.KindHole {
+					if i := int(i32[n.R1]); i >= 0 && i < len(o.Arr().Elements) {
+						if e := &o.Arr().Elements[i]; e.Kind != value.KindHole {
 							vals[n.Reg] = *e
 							continue
 						}
@@ -323,8 +323,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				o := &vals[n.R0]
 				x := vals[g.AllNodes[n.Inputs[2]].Reg]
 				if n.InRep == RepInt32 && o.Kind == value.KindArray {
-					if i := int(i32[n.R1]); i >= 0 && i < len(o.Arr.Elements) && o.Arr.Plain() {
-						if e := &o.Arr.Elements[i]; e.Kind != value.KindHole {
+					if i := int(i32[n.R1]); i >= 0 && i < len(o.Arr().Elements) && o.Arr().Plain() {
+						if e := &o.Arr().Elements[i]; e.Kind != value.KindHole {
 							*e = x
 							continue
 						}
@@ -547,7 +547,7 @@ func deopt(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *
 					o = value.FromObject(value.NewObject(host.Shapes(), host.ObjectProto()))
 					made[id] = o
 					for i, k := range v.Keys {
-						o.Obj.Set(k, read(v.Vals[i]))
+						o.Obj().Set(k, read(v.Vals[i]))
 					}
 				}
 				return o

@@ -30,19 +30,19 @@ func keyOf(v Value) mapKey {
 	case KindString:
 		return mapKey{kind: KindString, str: v.Str}
 	case KindBigInt:
-		b := v.Big
+		b := v.Big()
 		if b == nil {
 			b = new(big.Int)
 		}
 		return mapKey{kind: KindBigInt, str: b.String()}
 	case KindSymbol:
-		return mapKey{kind: KindSymbol, ref: v.Sym}
+		return mapKey{kind: KindSymbol, ref: v.Sym()}
 	case KindObject:
-		return mapKey{kind: KindObject, ref: v.Obj}
+		return mapKey{kind: KindObject, ref: v.Obj()}
 	case KindArray:
-		return mapKey{kind: KindArray, ref: v.Arr}
+		return mapKey{kind: KindArray, ref: v.Arr()}
 	case KindFunction:
-		return mapKey{kind: KindFunction, ref: v.Fn}
+		return mapKey{kind: KindFunction, ref: v.Fn()}
 	}
 	return mapKey{kind: v.Kind}
 }

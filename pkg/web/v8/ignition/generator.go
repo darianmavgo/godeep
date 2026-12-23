@@ -86,7 +86,7 @@ func (f *frame) resume(ctx Ctx, h Host, mode int32, v V) (V, signal, error) {
 func Resume(ctx Ctx, h Host, this V, name string, mode int32, v V) (V, error) {
 	var g *Generator
 	if this.Kind == value.KindObject {
-		g, _ = this.Obj.Data.(*Generator)
+		g, _ = this.Obj().Data.(*Generator)
 	}
 	if g == nil || g.async {
 		return V{}, Throw(h, "TypeError", "%s method called on incompatible receiver %s", name, Describe(this))
@@ -125,7 +125,7 @@ func Resume(ctx Ctx, h Host, this V, name string, mode int32, v V) (V, error) {
 // startAsync runs an async function up to its first await.
 func startAsync(ctx Ctx, h Host, f *frame) (V, error) {
 	p, resolve, reject := h.NewPendingPromise()
-	f.info.Promise = p.Obj.PromiseData
+	f.info.Promise = p.Obj().PromiseData()
 	if err := h.Enter(&f.info); err != nil {
 		return settle(ctx, h, p, V{}, err, resolve, reject)
 	}
@@ -178,12 +178,12 @@ func ResumeAsync(ctx Ctx, h Host, this V, name string, mode int32, v V) (V, erro
 	p, resolve, reject := h.NewPendingPromise()
 	var g *Generator
 	if this.Kind == value.KindObject {
-		g, _ = this.Obj.Data.(*Generator)
+		g, _ = this.Obj().Data.(*Generator)
 	}
 	if g == nil || !g.async {
 		return settle(ctx, h, p, V{}, Throw(h, "TypeError", "%s method called on incompatible receiver %s", name, Describe(this)), resolve, reject)
 	}
-	g.queue = append(g.queue, genRequest{mode, v, resolve, reject, p.Obj.PromiseData})
+	g.queue = append(g.queue, genRequest{mode, v, resolve, reject, p.Obj().PromiseData()})
 	return p, g.pump(ctx, h)
 }
 

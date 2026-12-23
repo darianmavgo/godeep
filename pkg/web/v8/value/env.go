@@ -18,7 +18,7 @@ type Env struct {
 	Slots  []Value
 	Info   *ScopeInfo
 	Dyn    map[string]Value // variables added by a direct eval
-	With   Value            // object of a with statement, or Undefined
+	With   *Value           // object of a with statement, or nil
 }
 
 // NewEnv creates an Env for info inside parent.
@@ -47,12 +47,12 @@ type Cell struct {
 }
 
 // Ref returns the value that stands for the variable at p of another module.
-func Ref(p *Value) Value { return Value{Kind: KindRef, Obj: &Object{Boxed: p}} }
+func Ref(p *Value) Value { return Value{Kind: KindRef, Ref: &Object{Data: p}} }
 
 // Deref returns the value of a variable whose slot holds v.
 func (v Value) Deref() Value {
 	if v.Kind == KindRef {
-		return *v.Obj.Boxed
+		return *v.Obj().Boxed()
 	}
 	return v
 }

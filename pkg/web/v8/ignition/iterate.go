@@ -246,7 +246,7 @@ func iterStep(ctx Ctx, h Host, it []V) (v V, ok bool, err error) {
 		return V{}, false, nil
 	}
 	if it[1].Kind == value.KindSmi {
-		a, i := it[0].Arr, int(it[1].Int)
+		a, i := it[0].Arr(), int(it[1].Int)
 		if i < len(a.Elements) && a.Elements[i].Kind != value.KindHole {
 			it[1].Int++
 			return a.Elements[i], true, nil
@@ -282,8 +282,8 @@ func IterClose(ctx Ctx, h Host, it V) error {
 // Iterate calls fn with every value of iterable v, closing the iterator if
 // fn fails.
 func Iterate(ctx Ctx, h Host, v V, fn func(V) error) error {
-	if v.Kind == value.KindArray && h.PlainArrayIteration(v.Arr) {
-		for i := 0; i < v.Arr.Len(); i++ {
+	if v.Kind == value.KindArray && h.PlainArrayIteration(v.Arr()) {
+		for i := 0; i < v.Arr().Len(); i++ {
 			x, err := GetIdx(ctx, h, v, i)
 			if err != nil {
 				return err
@@ -328,10 +328,10 @@ func List(ctx Ctx, h Host, v V) ([]V, error) {
 }
 
 func (f *frame) spread(ctx Ctx, h Host, l []V, v V) ([]V, error) {
-	if v.Kind == value.KindArray && h.PlainArrayIteration(v.Arr) && v.Arr.Dense() {
-		return append(l, v.Arr.Elements...), nil
+	if v.Kind == value.KindArray && h.PlainArrayIteration(v.Arr()) && v.Arr().Dense() {
+		return append(l, v.Arr().Elements...), nil
 	}
-	if v.Kind == value.KindArray && h.PlainArrayIteration(v.Arr) {
+	if v.Kind == value.KindArray && h.PlainArrayIteration(v.Arr()) {
 		err := Iterate(ctx, h, v, func(x V) error { l = append(l, x); return nil })
 		return l, err
 	}
@@ -370,15 +370,15 @@ func forInPrepare(ctx Ctx, h Host, v V) (*value.Object, error) {
 			return nil, err
 		}
 		it.o = o
-		if o.Kind == value.KindObject && !o.Obj.Exotic {
-			it.shape = o.Obj.Shape
+		if o.Kind == value.KindObject && !o.Obj().Exotic {
+			it.shape = o.Obj().Shape
 		}
 		var seen map[string]bool
 		for p, first := o, true; ; first = false {
 			x := p.Object(h.Shapes())
 			skip := !first && !x.Exotic && x.Shape.Count() == 0
 			if !skip {
-				proxy := x.ProxyData != nil
+				proxy := x.ProxyData() != nil
 				it.proxy = it.proxy || proxy
 				keys, err := OwnKeys(ctx, h, p)
 				if err != nil {
@@ -442,7 +442,7 @@ func forInNext(ctx Ctx, h Host, it *forIn) (V, bool, error) {
 		i := it.i
 		k := it.keys[i]
 		it.i++
-		if i < it.own && it.shape != nil && it.o.Obj.Shape == it.shape && !it.shape.Dict() {
+		if i < it.own && it.shape != nil && it.o.Obj().Shape == it.shape && !it.shape.Dict() {
 			return value.FromString(k), true, nil
 		}
 		ok, err := forInHas(ctx, h, it, k)

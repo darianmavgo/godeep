@@ -233,16 +233,16 @@ func (r *Runtime) V8Stats() V8Summary {
 			continue
 		}
 		st := V8FuncStats{
-			Name:        name,
-			Tier:        fn.CurrentTier,
-			DeoptReason: fn.DeoptReason,
+			Name: name,
+			Tier: fn.CurrentTier,
 		}
 		if fn.Feedback != nil {
 			st.Invocations = fn.Feedback.InvocationCount
 			st.LoopTicks = fn.Feedback.LoopTicks
 			st.Deopts = fn.Feedback.DeoptCount
+			st.DeoptReason = fn.Feedback.DeoptReason
 		}
-		if tc, ok := fn.Turboshaft.(*turboshaft.Code); ok && tc != nil {
+		if tc, ok := ignition.Prepare(fn).Turboshaft.(*turboshaft.Code); ok && tc != nil {
 			st.Turboshaft = tc.Graph.Stats
 			if mc, err := r.v8iso.EmitMachineCode(fn, "arm64"); err == nil {
 				st.ARM64Bytes = len(mc.Bytes)
@@ -273,29 +273,29 @@ func v8ValueToGoSeen(v value.Value, seen map[*value.Object]bool) any {
 	case value.KindString:
 		return v.Str
 	case value.KindArray:
-		if v.Arr == nil {
+		if v.Arr() == nil {
 			return []any{}
 		}
-		out := make([]any, len(v.Arr.Elements))
-		for i, el := range v.Arr.Elements {
+		out := make([]any, len(v.Arr().Elements))
+		for i, el := range v.Arr().Elements {
 			out[i] = v8ValueToGoSeen(el, seen)
 		}
 		return out
 	case value.KindObject:
-		if v.Obj == nil {
+		if v.Obj() == nil {
 			return nil
 		}
-		if v.Obj.IsError {
+		if v.Obj().IsError {
 			return v.ToString()
 		}
-		if seen[v.Obj] {
+		if seen[v.Obj()] {
 			return nil
 		}
-		seen[v.Obj] = true
-		defer delete(seen, v.Obj)
+		seen[v.Obj()] = true
+		defer delete(seen, v.Obj())
 		out := make(map[string]any)
-		for _, k := range v.Obj.Keys() {
-			pv, _ := v.Obj.Get(k)
+		for _, k := range v.Obj().Keys() {
+			pv, _ := v.Obj().Get(k)
 			out[k] = v8ValueToGoSeen(pv, seen)
 		}
 		return out

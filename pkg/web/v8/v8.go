@@ -148,7 +148,7 @@ func (iso *Isolate) LookupFunction(name string) (*value.Function, bool) {
 	if !ok || v.Kind != value.KindFunction {
 		return nil, false
 	}
-	return v.Fn, true
+	return v.Fn(), true
 }
 
 // --- Call stack and registers ---
@@ -301,7 +301,7 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 	}
 	switch callee.Kind {
 	case value.KindFunction:
-		fn := callee.Fn
+		fn := callee.Fn()
 		if fn.Bytecode != nil {
 			if fn.IsClass {
 				return V{}, ignition.Throw(iso, "TypeError", "Class constructor %s cannot be invoked without 'new'", fn.Name)
@@ -310,7 +310,7 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 		}
 		return iso.callNative(ctx, fn, this, args, V{})
 	case value.KindObject:
-		if px := callee.Obj.ProxyData; px != nil && px.Callable {
+		if px := callee.Obj().ProxyData(); px != nil && px.Callable {
 			if err := iso.CheckDepth(); err != nil {
 				return V{}, err
 			}
@@ -361,7 +361,7 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 		if target.Kind == value.KindUndefined {
 			return iso.Call(ctx, b.Target, b.This, args)
 		}
-		if target.Kind == value.KindFunction && target.Fn == fn {
+		if target.Kind == value.KindFunction && target.Fn() == fn {
 			target = b.Target
 		}
 		return iso.Construct(ctx, b.Target, args, target)
@@ -411,7 +411,7 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 		return V{}, ignition.Throw(iso, "TypeError", "%s is not a constructor", ignition.Describe(callee))
 	}
 	if callee.Kind == value.KindObject {
-		px := callee.Obj.ProxyData
+		px := callee.Obj().ProxyData()
 		if err := iso.CheckDepth(); err != nil {
 			return V{}, err
 		}
@@ -433,7 +433,7 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 		}
 		return v, err
 	}
-	fn := callee.Fn
+	fn := callee.Fn()
 	if fn.Bytecode == nil {
 		return iso.callNative(ctx, fn, V{}, args, newTarget)
 	}
@@ -496,8 +496,8 @@ func (iso *Isolate) PlainArrayIteration(a *value.Array) bool {
 			g.noReturn[i] = p.Shape.ID
 		}
 	}
-	return slotOf(iso.arrProto, value.SymIterator.Key, &g.arrShape, &g.arrSlot).Fn == iso.arrayValues &&
-		slotOf(iso.shapes.ArrayIterProto, "next", &g.iterShape, &g.iterSlot).Fn == iso.arrayIterNext
+	return slotOf(iso.arrProto, value.SymIterator.Key, &g.arrShape, &g.arrSlot).Fn() == iso.arrayValues &&
+		slotOf(iso.shapes.ArrayIterProto, "next", &g.iterShape, &g.iterSlot).Fn() == iso.arrayIterNext
 }
 
 // IndexedProtos reports whether p, the prototype of an array, or one of its

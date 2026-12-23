@@ -21,7 +21,7 @@ func (iso *Isolate) NewDisposer() V {
 
 // AddDisposable implements ignition.Host.
 func (iso *Isolate) AddDisposable(ctx Ctx, d, v V, async bool) error {
-	s := d.Obj.Data.(*disposer)
+	s := d.Obj().Data.(*disposer)
 	if v.IsNullish() {
 		if async {
 			s.list = append(s.list, disposable{async: true})
@@ -40,13 +40,13 @@ func (iso *Isolate) AddDisposable(ctx Ctx, d, v V, async bool) error {
 
 // DisposeFailed implements ignition.Host.
 func (iso *Isolate) DisposeFailed(ctx Ctx, d, err V) {
-	s := d.Obj.Data.(*disposer)
+	s := d.Obj().Data.(*disposer)
 	s.failed = iso.suppress(ctx, s.failed, &ignition.JSException{Val: err})
 }
 
 // DisposeStep implements ignition.Host.
 func (iso *Isolate) DisposeStep(ctx Ctx, d V) (V, bool, error) {
-	s := d.Obj.Data.(*disposer)
+	s := d.Obj().Data.(*disposer)
 	for len(s.list) > 0 {
 		x := s.list[len(s.list)-1]
 		if !x.async && s.need && !s.waited {

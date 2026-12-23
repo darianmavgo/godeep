@@ -62,7 +62,7 @@ func (r *registry) register(target, held, token V) {
 			v = value.FromObject(&value.Object{Data: &tokenCells{}})
 			r.tokens.Set(token, v)
 		}
-		t := v.Obj.Data.(*tokenCells)
+		t := v.Obj().Data.(*tokenCells)
 		t.cells = append(t.cells, c.cell)
 	}
 	due := r.due
@@ -81,7 +81,7 @@ func (r *registry) unregister(token V) bool {
 	}
 	r.tokens.Delete(token)
 	found := false
-	for _, c := range v.Obj.Data.(*tokenCells).cells {
+	for _, c := range v.Obj().Data.(*tokenCells).cells {
 		if _, ok := r.cells[c]; ok {
 			delete(r.cells, c)
 			found = true

@@ -14,18 +14,18 @@ const maxLen = 1<<53 - 1
 // elem reads element i of o and whether it exists.
 func (iso *Isolate) elem(ctx Ctx, o V, i int) (V, bool, error) {
 	if o.Kind == value.KindArray {
-		a := o.Arr
+		a := o.Arr()
 		if i < len(a.Elements) && a.Elements[i].Kind != value.KindHole {
 			return a.Elements[i], true, nil
 		}
 		if !a.Slow && !iso.IndexedProtos(a.Proto) {
 			return V{}, false, iso.poll(ctx, i)
 		}
-	} else if ta := o.Obj; ta != nil && ta.TypedArrayData != nil {
-		if i >= ta.TypedArrayData.Len() {
+	} else if ta := o.Obj(); ta != nil && ta.TypedArrayData() != nil {
+		if i >= ta.TypedArrayData().Len() {
 			return V{}, true, nil
 		}
-		return ta.TypedArrayData.GetElement(i), true, nil
+		return ta.TypedArrayData().GetElement(i), true, nil
 	}
 	if err := iso.poll(ctx, i); err != nil {
 		return V{}, false, err
@@ -54,8 +54,8 @@ func (iso *Isolate) setElem(ctx Ctx, o V, i int, v V) error {
 }
 
 func (iso *Isolate) setLength(ctx Ctx, o V, n int) error {
-	if o.Kind == value.KindArray && o.Arr.Plain() && n <= math.MaxUint32 {
-		o.Arr.SetLen(n)
+	if o.Kind == value.KindArray && o.Arr().Plain() && n <= math.MaxUint32 {
+		o.Arr().SetLen(n)
 		return nil
 	}
 	return ignition.Put(ctx, iso, o, "length", intv(n))
@@ -72,8 +72,8 @@ func (iso *Isolate) deleteElem(ctx Ctx, o V, i int) error {
 
 // dense returns the elements of an ordinary array without holes.
 func dense(o V) ([]V, bool) {
-	if o.Kind == value.KindArray && o.Arr.Dense() {
-		return o.Arr.Elements, true
+	if o.Kind == value.KindArray && o.Arr().Dense() {
+		return o.Arr().Elements, true
 	}
 	return nil, false
 }
@@ -81,7 +81,7 @@ func dense(o V) ([]V, bool) {
 // packed reports whether all of o is in Elements and its holes, if any, read
 // as undefined, so that elements can be moved about.
 func (iso *Isolate) packed(o V) bool {
-	return o.Kind == value.KindArray && o.Arr.Plain() && len(o.Arr.Elements) > 0 && o.Arr.Extra == 0 && !iso.IndexedProtos(o.Arr.Proto)
+	return o.Kind == value.KindArray && o.Arr().Plain() && len(o.Arr().Elements) > 0 && o.Arr().Extra == 0 && !iso.IndexedProtos(o.Arr().Proto)
 }
 
 func (iso *Isolate) newArrayLen(n int) (V, error) {
@@ -112,7 +112,7 @@ func (iso *Isolate) speciesArray(ctx Ctx, o V, n int) (r V, plain bool, err erro
 			}
 		}
 	}
-	if c.Kind == kindUndef || c.Kind == value.KindFunction && c.Fn == iso.intr["Array"].Fn {
+	if c.Kind == kindUndef || c.Kind == value.KindFunction && c.Fn() == iso.intr["Array"].Fn() {
 		r, err = iso.newArrayLen(n)
 		return r, true, err
 	}
@@ -126,7 +126,7 @@ func (iso *Isolate) speciesArray(ctx Ctx, o V, n int) (r V, plain bool, err erro
 // put stores result element i.
 func (iso *Isolate) put(ctx Ctx, r V, plain bool, i int, v V) error {
 	if plain {
-		r.Arr.SetIndex(i, v)
+		r.Arr().SetIndex(i, v)
 		return nil
 	}
 	return ignition.CreateData(ctx, iso, r, indexKey(i), v)
@@ -261,13 +261,13 @@ func (iso *Isolate) readers() (names []string, m map[string]listFn, length map[s
 			return V{}, err
 		}
 		x := arg(a, 0)
-		ta := o.Kind == value.KindObject && o.Obj.TypedArrayData != nil
+		ta := o.Kind == value.KindObject && o.Obj().TypedArrayData() != nil
 		for i := from; i < n; i++ {
 			v, ok, err := iso.elem(ctx, o, i)
 			if err != nil {
 				return V{}, err
 			}
-			if ok && value.StrictEqual(v, x) && !(ta && i >= o.Obj.TypedArrayData.Len()) {
+			if ok && value.StrictEqual(v, x) && !(ta && i >= o.Obj().TypedArrayData().Len()) {
 				return intv(i), nil
 			}
 		}
@@ -290,13 +290,13 @@ func (iso *Isolate) readers() (names []string, m map[string]listFn, length map[s
 			}
 		}
 		x := arg(a, 0)
-		ta := o.Kind == value.KindObject && o.Obj.TypedArrayData != nil
+		ta := o.Kind == value.KindObject && o.Obj().TypedArrayData() != nil
 		for i := int(max(from, -1)); i >= 0; i-- {
 			v, ok, err := iso.elem(ctx, o, i)
 			if err != nil {
 				return V{}, err
 			}
-			if ok && value.StrictEqual(v, x) && !(ta && i >= o.Obj.TypedArrayData.Len()) {
+			if ok && value.StrictEqual(v, x) && !(ta && i >= o.Obj().TypedArrayData().Len()) {
 				return intv(i), nil
 			}
 		}
@@ -352,22 +352,22 @@ func (iso *Isolate) readers() (names []string, m map[string]listFn, length map[s
 func identity(o V) any {
 	switch o.Kind {
 	case value.KindArray:
-		return o.Arr
+		return o.Arr()
 	case value.KindFunction:
-		return o.Fn
+		return o.Fn()
 	}
-	return o.Obj
+	return o.Obj()
 }
 
 // present lists the elements below n of an array that is mostly holes.
 func (iso *Isolate) present(o V, n int) (l []int, sparse bool) {
-	if o.Kind != value.KindArray || o.Arr.Proto != iso.arrProto || iso.IndexedProtos(o.Arr.Proto) || n <= 2*len(o.Arr.Elements)+1000 {
+	if o.Kind != value.KindArray || o.Arr().Proto != iso.arrProto || iso.IndexedProtos(o.Arr().Proto) || n <= 2*len(o.Arr().Elements)+1000 {
 		return nil, false
 	}
-	if o.Arr.Slow {
-		for _, k := range o.Arr.Props.OwnKeys(true) {
+	if o.Arr().Slow {
+		for _, k := range o.Arr().Props.OwnKeys(true) {
 			if i, ok := value.ParseIndex(k); ok && i < n {
-				if d := o.Arr.Props.GetOwnDescriptor(k); n < 1<<24 && (d.Get.Kind != value.KindUndefined || d.Set.Kind != value.KindUndefined || d.Value.IsObject()) {
+				if d := o.Arr().Props.GetOwnDescriptor(k); n < 1<<24 && (d.Get.Kind != value.KindUndefined || d.Set.Kind != value.KindUndefined || d.Value.IsObject()) {
 					return nil, false // may change the array as it is read
 				}
 				l = append(l, i)
@@ -375,8 +375,8 @@ func (iso *Isolate) present(o V, n int) (l []int, sparse bool) {
 		}
 		return l, true
 	}
-	for i := range min(n, len(o.Arr.Elements)) {
-		if o.Arr.Elements[i].Kind != value.KindHole {
+	for i := range min(n, len(o.Arr().Elements)) {
+		if o.Arr().Elements[i].Kind != value.KindHole {
 			l = append(l, i)
 		}
 	}
@@ -427,7 +427,7 @@ func (iso *Isolate) joinWith(ctx Ctx, o V, n int, sep string, every bool, conv f
 		}
 		var v V
 		var err error
-		if o.Kind == value.KindObject && o.Obj.Exotic && o.Obj.TypedArrayData == nil {
+		if o.Kind == value.KindObject && o.Obj().Exotic && o.Obj().TypedArrayData() == nil {
 			if v, err = ignition.GetIdx(ctx, iso, o, i); err == nil {
 				err = iso.poll(ctx, i)
 			}
@@ -623,7 +623,7 @@ func (iso *Isolate) installArray() {
 	})
 	// create makes the result of from and of.
 	create := func(ctx Ctx, this V, args ...V) (V, bool, error) {
-		if !this.IsConstructor() || this.Kind == value.KindFunction && this.Fn == ctor {
+		if !this.IsConstructor() || this.Kind == value.KindFunction && this.Fn() == ctor {
 			if len(args) > 0 {
 				r, err := iso.newArrayLen(int(args[0].ToNumber()))
 				return r, true, err
@@ -668,7 +668,7 @@ func (iso *Isolate) installArray() {
 				i++
 				return err
 			}
-			if items.Kind == value.KindArray && iso.PlainArrayIteration(items.Arr) {
+			if items.Kind == value.KindArray && iso.PlainArrayIteration(items.Arr()) {
 				err = ignition.Iterate(ctx, iso, items, add)
 			} else {
 				var it, next V
@@ -756,7 +756,7 @@ func (iso *Isolate) installArray() {
 	// Array.prototype
 	recv := func(ctx Ctx, this V, name string) (V, int, error) {
 		if this.Kind == value.KindArray {
-			return this, this.Arr.Len(), nil
+			return this, this.Arr().Len(), nil
 		}
 		if this.IsNullish() {
 			return V{}, 0, iso.typeError("Array.prototype.%s called on null or undefined", name)
@@ -816,8 +816,8 @@ func (iso *Isolate) installArray() {
 				n++
 				continue
 			}
-			if l, ok := dense(e); ok && plain && !r.Arr.Slow && n == len(r.Arr.Elements) {
-				r.Arr.Elements = append(r.Arr.Elements, l...)
+			if l, ok := dense(e); ok && plain && !r.Arr().Slow && n == len(r.Arr().Elements) {
+				r.Arr().Elements = append(r.Arr().Elements, l...)
 				n += len(l)
 				continue
 			}
@@ -1001,11 +1001,11 @@ func (iso *Isolate) installArray() {
 		return r, err
 	})
 	def("pop", 0, func(ctx Ctx, o V, n int, _ []V) (V, error) {
-		if o.Kind == value.KindArray && o.Arr.Plain() && n > 0 && n == len(o.Arr.Elements) && o.Arr.Elements[n-1].Kind != value.KindHole {
-			v := o.Arr.Elements[n-1]
-			o.Arr.Elements[n-1] = V{}
-			o.Arr.Elements = o.Arr.Elements[:n-1]
-			o.Arr.Extra = 0
+		if o.Kind == value.KindArray && o.Arr().Plain() && n > 0 && n == len(o.Arr().Elements) && o.Arr().Elements[n-1].Kind != value.KindHole {
+			v := o.Arr().Elements[n-1]
+			o.Arr().Elements[n-1] = V{}
+			o.Arr().Elements = o.Arr().Elements[:n-1]
+			o.Arr().Extra = 0
 			return v, nil
 		}
 		if n == 0 {
@@ -1021,8 +1021,8 @@ func (iso *Isolate) installArray() {
 		return v, iso.setLength(ctx, o, n-1)
 	})
 	def("push", 1, func(ctx Ctx, o V, n int, a []V) (V, error) {
-		if o.Kind == value.KindArray && o.Arr.Plain() && n == len(o.Arr.Elements) && !iso.IndexedProtos(o.Arr.Proto) {
-			o.Arr.Elements = append(o.Arr.Elements, a...)
+		if o.Kind == value.KindArray && o.Arr().Plain() && n == len(o.Arr().Elements) && !iso.IndexedProtos(o.Arr().Proto) {
+			o.Arr().Elements = append(o.Arr().Elements, a...)
 			return intv(n + len(a)), nil
 		}
 		if n+len(a) > maxLen {
@@ -1042,7 +1042,7 @@ func (iso *Isolate) installArray() {
 			}
 			return o, nil
 		}
-		if ta := o.Obj; ta != nil && ta.TypedArrayData != nil && n > ta.TypedArrayData.Len() {
+		if ta := o.Obj(); ta != nil && ta.TypedArrayData() != nil && n > ta.TypedArrayData().Len() {
 			return V{}, iso.typeError("Cannot delete property '%d' of %s", n-1, ignition.Describe(o))
 		}
 		for i := 0; i < n/2; i++ {
@@ -1079,7 +1079,7 @@ func (iso *Isolate) installArray() {
 			return V{}, iso.setLength(ctx, o, 0)
 		}
 		if iso.packed(o) {
-			l := o.Arr.Elements
+			l := o.Arr().Elements
 			v := l[0]
 			if v.Kind == value.KindHole {
 				v = V{}
@@ -1087,7 +1087,7 @@ func (iso *Isolate) installArray() {
 			l[0] = V{}
 			// Moving the start along makes a queue's shift cheap; the space is
 			// reclaimed when the array next grows.
-			o.Arr.Elements = l[1:]
+			o.Arr().Elements = l[1:]
 			return v, nil
 		}
 		v, err := ignition.GetIdx(ctx, iso, o, 0)
@@ -1104,7 +1104,7 @@ func (iso *Isolate) installArray() {
 	})
 	def("unshift", 1, func(ctx Ctx, o V, n int, a []V) (V, error) {
 		if iso.packed(o) {
-			o.Arr.Unshift(a)
+			o.Arr().Unshift(a)
 			return intv(n + len(a)), nil
 		}
 		if len(a) > 0 {
@@ -1137,7 +1137,7 @@ func (iso *Isolate) installArray() {
 			return V{}, err
 		}
 		if l, ok := dense(o); ok && plain && from+cnt <= len(l) {
-			r.Arr.Elements = append([]V(nil), l[from:from+cnt]...)
+			r.Arr().Elements = append([]V(nil), l[from:from+cnt]...)
 			return r, nil
 		}
 		if err = iso.eachPresent(ctx, o, from, from+cnt, func(i int, v V) error { return iso.put(ctx, r, plain, i-from, v) }); err != nil {
@@ -1179,8 +1179,8 @@ func (iso *Isolate) installArray() {
 	})
 	// The comparison function is checked before the length is read.
 	sorted, _ := p.Get("sort")
-	inner := sorted.Fn.Native
-	sorted.Fn.Native = func(ctx Ctx, this V, a []V) (V, error) {
+	inner := sorted.Fn().Native
+	sorted.Fn().Native = func(ctx Ctx, this V, a []V) (V, error) {
 		if err := iso.checkCompare(arg(a, 0)); err != nil {
 			return V{}, err
 		}
@@ -1217,17 +1217,17 @@ func (iso *Isolate) installArray() {
 			return V{}, err
 		}
 		if l, ok := dense(o); ok && plain && len(l) == n {
-			r.Arr.Elements = append([]V(nil), l[start:start+del]...)
+			r.Arr().Elements = append([]V(nil), l[start:start+del]...)
 			if d := len(items) - del; d <= 0 {
 				copy(l[start:], items)
 				copy(l[start+len(items):], l[start+del:])
 				clear(l[n+d:])
-				o.Arr.Elements = l[:n+d]
+				o.Arr().Elements = l[:n+d]
 			} else {
 				l = append(l, make([]V, d)...)
 				copy(l[start+len(items):], l[start+del:n])
 				copy(l[start:], items)
-				o.Arr.Elements = l
+				o.Arr().Elements = l
 			}
 			return r, nil
 		}
@@ -1398,13 +1398,13 @@ func (iso *Isolate) installArray() {
 	iso.method(p, "entries", 0, iter(iterEntries))
 	iso.method(p, "keys", 0, iter(iterKeys))
 	v := iso.method(p, "values", 0, iter(iterValues))
-	iso.arrayValues = v.Fn
+	iso.arrayValues = v.Fn()
 	p.Define(value.SymIterator.Key, v, value.HiddenFlags)
 	ip := iso.shapes.ArrayIterProto
 	iso.arrayIterNext = iso.method(ip, "next", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 		var it *arrayIter
 		if this.Kind == value.KindObject {
-			it, _ = this.Obj.Data.(*arrayIter)
+			it, _ = this.Obj().Data.(*arrayIter)
 		}
 		if it == nil {
 			return V{}, iso.incompatible("Array Iterator.prototype.next", this)
@@ -1414,10 +1414,10 @@ func (iso *Isolate) installArray() {
 		}
 		var n int
 		if o := it.o; o.Kind == value.KindArray {
-			n = o.Arr.Len()
-		} else if o.Kind == value.KindObject && o.Obj.TypedArrayData != nil {
+			n = o.Arr().Len()
+		} else if o.Kind == value.KindObject && o.Obj().TypedArrayData() != nil {
 			var ok bool
-			if n, ok = o.Obj.TypedArrayData.Bounds(); !ok {
+			if n, ok = o.Obj().TypedArrayData().Bounds(); !ok {
 				return V{}, iso.typeError("Cannot perform Array Iterator.prototype.next on a detached or out-of-bounds ArrayBuffer")
 			}
 		} else {
@@ -1443,7 +1443,7 @@ func (iso *Isolate) installArray() {
 			v = iso.array([]V{intv(i), v})
 		}
 		return ignition.IterResult(iso, v, false), nil
-	}).Fn
+	}).Fn()
 	iso.tag(ip, "Array Iterator")
 
 	u := iso.newObj(nil)
@@ -1479,8 +1479,8 @@ func (iso *Isolate) newArrayIter(o V, kind iterKind) V {
 // eachPresent calls f with the elements of o in [from, to) that exist. Large
 // sparse arrays are walked by their keys.
 func (iso *Isolate) eachPresent(ctx Ctx, o V, from, to int, f func(i int, v V) error) error {
-	if to-from > 1<<17 && o.IsObject() && !(o.Kind == value.KindObject && o.Obj.Exotic) {
-		if o.Kind != value.KindArray || o.Arr.Slow || o.Arr.Extra > len(o.Arr.Elements) {
+	if to-from > 1<<17 && o.IsObject() && !(o.Kind == value.KindObject && o.Obj().Exotic) {
+		if o.Kind != value.KindArray || o.Arr().Slow || o.Arr().Extra > len(o.Arr().Elements) {
 			var at []int
 			seen := map[int]bool{}
 			for p := o; p.IsObject(); {

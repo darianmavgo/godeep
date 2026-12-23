@@ -128,8 +128,8 @@ func (d *DOM) registerWrappers() {
 	})
 	iso.RegisterHostFunc("__setWrapper", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if n := id(a); n != nil && len(a) > 1 && a[1].Kind == value.KindObject {
-			d.ref(n).w = a[1].Obj
-			a[1].Obj.Data = n
+			d.ref(n).w = a[1].Obj()
+			a[1].Obj().Data = n
 		}
 		return value.Value{}, nil
 	})
@@ -137,7 +137,7 @@ func (d *DOM) registerWrappers() {
 	iso.RegisterHostFunc("__holdNodes", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		var l []*dom.Node
 		if len(a) > 0 && a[0].Kind == value.KindArray {
-			for _, v := range a[0].Arr.Elements {
+			for _, v := range a[0].Arr().Elements {
 				if n := d.Node(int(v.ToNumber())); n != nil {
 					l = append(l, n)
 				}
