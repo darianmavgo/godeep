@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 )
 
@@ -569,5 +570,45 @@ func TestObserversOncePerFrameAndTimerBudget(t *testing.T) {
 	fired, _ := p.EvalV8(context.Background(), "String(fired)")
 	if fired != "40" || ticks < 10 {
 		t.Fatalf("fired %s timers of 5 ms in %d ticks, want 40 in at least 10", fired, ticks)
+	}
+}
+
+// A script and the person typing work on the same field: each sees what the
+// other did, and the form sends what the field shows.
+func TestScriptAndTypingShareFieldState(t *testing.T) {
+	p, err := LoadHTMLWithOptions(context.Background(), "https://spa.test/", `<!doctype html><body><form id="f" action="/s">
+		<input id="q" name="q" value="start"><textarea id="ta" name="ta">old</textarea>
+		<input type="checkbox" id="c" name="c">
+		<input type="radio" id="r1" name="r" value="1" checked><input type="radio" id="r2" name="r" value="2">
+		<select id="s" name="s"><option value="a" selected>A<option value="b">B</select></form>`, Options{ViewportWidth: 800, ViewportHeight: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	eval := func(src, want string) {
+		t.Helper()
+		if got, err := p.EvalV8(context.Background(), src); err != nil || got != want {
+			t.Fatalf("%s = %q, %v; want %q", src, got, err, want)
+		}
+	}
+	q := p.Doc.ByID("q")
+	typed := func(n *dom.Node, s string) {
+		for _, r := range s {
+			p.KeyInput(n, KeyInputEvent{Key: string(r), Text: string(r)})
+		}
+	}
+	eval(`for (const id of ["q", "ta", "c", "r1", "r2", "s"]) globalThis[id] = document.getElementById(id); q.value`, "start")
+	eval(`(q.value = "", [q.value, q.defaultValue].join())`, ",start")
+	typed(q, "Go")
+	eval("q.value", "Go")
+	if got := nodeValue(q); got != "Go" {
+		t.Fatalf("field shows %q, want Go", got)
+	}
+	eval(`(ta.value = "a\r\nb", ta.value + "|" + ta.defaultValue)`, "a\nb|old")
+	typed(p.Doc.ByID("ta"), "c")
+	eval("ta.value", "a\nbc")
+	eval(`(c.checked = true, r2.checked = true, s.value = "b", [r1.checked, r1.defaultChecked, s.selectedIndex].join())`, "false,false,1")
+	if got := p.collectFormValues(p.Doc.ByID("f"), nil).Encode(); got != "c=on&q=Go&r=2&s=b&ta=a%0Abc" {
+		t.Fatalf("form sends %s", got)
 	}
 }

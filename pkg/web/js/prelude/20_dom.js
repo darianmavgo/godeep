@@ -1408,26 +1408,40 @@
   html("HTMLFontElement", ["font"]);
   html("HTMLUnknownElement", []);
 
-  define(_int, "__controlValue", (id) => {
-    const el = wrappers.get(id);
-    if (!el) return null;
-    const e = extra.get(el);
-    if (e && "value" in e) return String(e.value);
-    return null;
+
+  // Form controls: the page's view (layout, typing, form data) reads and
+  // writes the live value, checked and selected in the element's attributes,
+  // so scripts use the same place. Setting them this way is not an attribute
+  // change scripts can observe. A value set by a script keeps the default it
+  // replaced in ex(el).def.
+  const setLive = (el, name, v) => { if (rawD("getAttr", el[ID], name) !== v) D("setAttr", el[ID], name, v); };
+  const setFlag = (el, name, on) => {
+    if (el.hasAttribute(name) === on) return;
+    if (on) D("setAttr", el[ID], name, ""); else D("removeAttr", el[ID], name);
+  };
+  const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
+  const valueProp = (C) => Object.defineProperties(C.prototype, {
+    value: { get() { checkNode(this); return this.getAttribute("value") ?? (this.localName === "textarea" ? this.textContent : ""); },
+      set(v) {
+        const e = ex(this), area = this.localName === "textarea";
+        if (!("def" in e)) e.def = this.defaultValue;
+        v = v === null ? "" : String(v);
+        if (area) v = v.replace(/\r\n?/g, "\n");
+        else if (oneLine.has(this.type)) v = v.replace(/[\r\n]/g, "");
+        setLive(this, "value", v);
+        if (area && this.textContent !== v) D("setText", this[ID], v);
+        _int.__changed && _int.__changed();
+      }, configurable: true },
+    defaultValue: { get() { const e = ex(this); return "def" in e ? e.def : this.localName === "textarea" ? this.textContent : this.getAttribute("value") ?? ""; },
+      set(v) { const e = ex(this); if ("def" in e) e.def = String(v); else if (this.localName === "textarea") this.textContent = v; else this.setAttribute("value", v); }, configurable: true },
   });
-  define(_int, "__controlChecked", (id) => {
-    const el = wrappers.get(id);
-    if (!el) return null;
-    const e = extra.get(el);
-    if (e && "checked" in e) return !!e.checked;
-    return null;
-  });
-  // form controls: value and checked have a "dirty" state separate from the attribute.
-  const valueProp = (C, defAttr = "value") => Object.defineProperties(C.prototype, {
-    value: { get() { const e = ex(this); return "value" in e ? e.value : (this.getAttribute(defAttr) ?? (this.localName === "textarea" ? this.textContent : "")); },
-      set(v) { ex(this).value = v == null ? "" : String(v); _int.__changed && _int.__changed(); }, configurable: true },
-    defaultValue: { get() { return this.localName === "textarea" ? this.textContent : this.getAttribute("value") ?? ""; }, set(v) { if (this.localName === "textarea") this.textContent = v; else this.setAttribute("value", v); }, configurable: true },
-  });
+  const uncheckGroup = (el) => {
+    const name = el.getAttribute("name");
+    if (!name) return;
+    for (const r of (el.form || el.getRootNode()).querySelectorAll("input")) {
+      if (r !== el && r.type === "radio" && r.getAttribute("name") === name && r.form === el.form) setFlag(r, "checked", false);
+    }
+  };
   const control = { get form() { checkNode(this); return this.closest("form"); }, get labels() { checkNode(this); return this.id ? g.document.querySelectorAll("label[for='" + this.id + "']") : []; },
     checkValidity() { return true; }, reportValidity() { return true; }, setCustomValidity() {},
     get validity() { checkNode(this); return { valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
@@ -1437,7 +1451,7 @@
   mix(Input, control);
   Object.defineProperties(Input.prototype, {
     type: { get() { const t = (this.getAttribute("type") || "text").toLowerCase(); return t; }, set(v) { this.setAttribute("type", v); } },
-    checked: { get() { const e = ex(this); return "checked" in e ? e.checked : this.hasAttribute("checked"); }, set(v) { ex(this).checked = !!v; } },
+    checked: { get() { checkNode(this); return this.hasAttribute("checked"); }, set(v) { checkNode(this); if (v && this.type === "radio") uncheckGroup(this); setFlag(this, "checked", !!v); } },
     defaultChecked: { get() { return this.hasAttribute("checked"); }, set(v) { this.toggleAttribute("checked", !!v); } },
     indeterminate: { get() { return !!ex(this).indeterminate; }, set(v) { ex(this).indeterminate = !!v; } },
     selectionStart: { get() { return this.value.length; }, set() {} },
@@ -1474,7 +1488,12 @@
   Object.defineProperties(Option.prototype, {
     value: { get() { return this.getAttribute("value") ?? this.textContent.trim(); }, set(v) { this.setAttribute("value", v); } },
     text: { get() { return this.textContent; }, set(v) { this.textContent = v; } },
-    selected: { get() { const e = ex(this); return "selected" in e ? e.selected : this.hasAttribute("selected"); }, set(v) { ex(this).selected = !!v; } },
+    selected: { get() { checkNode(this); return this.hasAttribute("selected"); },
+      set(v) {
+        const s = v && this.closest("select");
+        if (s && !s.multiple) for (const o of s.options) if (o !== this) setFlag(o, "selected", false);
+        setFlag(this, "selected", !!v);
+      } },
     defaultSelected: { get() { return this.hasAttribute("selected"); }, set(v) { this.toggleAttribute("selected", !!v); } },
     index: { get() { const s = this.closest("select"); return s ? Array.from(s.options).indexOf(this) : 0; } },
   });
@@ -1511,24 +1530,12 @@
       const t = (el.getAttribute("type") || "text").toLowerCase();
       if (t === "checkbox") {
         el.checked = !el.checked;
-        el.toggleAttribute("checked", el.checked);
         el.dispatchEvent(new Event("input", { bubbles: true }));
         el.dispatchEvent(new Event("change", { bubbles: true }));
         return;
       }
       if (t === "radio") {
-        const name = el.getAttribute("name");
-        if (name) {
-          const scope = el.form || g.document;
-          for (const r of scope.querySelectorAll('input[type="radio"]')) {
-            if (r.getAttribute("name") === name && r !== el) {
-              r.checked = false;
-              r.removeAttribute("checked");
-            }
-          }
-        }
         el.checked = true;
-        el.setAttribute("checked", "");
         el.dispatchEvent(new Event("input", { bubbles: true }));
         el.dispatchEvent(new Event("change", { bubbles: true }));
         return;

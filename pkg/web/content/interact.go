@@ -927,42 +927,6 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	p.PendingNav = u.String()
 }
 
-func (p *Page) jsControlValue(n *dom.Node) (string, bool) {
-	if p == nil || p.Runtime == nil || p.JSDOM == nil || n == nil {
-		return "", false
-	}
-	id := p.JSDOM.ID(n)
-	if id == 0 {
-		return "", false
-	}
-	v, err := p.Runtime.Call("__controlValue", id)
-	if err != nil || v == nil {
-		return "", false
-	}
-	if s, ok := v.(string); ok {
-		return s, true
-	}
-	return "", false
-}
-
-func (p *Page) jsControlChecked(n *dom.Node) (bool, bool) {
-	if p == nil || p.Runtime == nil || p.JSDOM == nil || n == nil {
-		return false, false
-	}
-	id := p.JSDOM.ID(n)
-	if id == 0 {
-		return false, false
-	}
-	v, err := p.Runtime.Call("__controlChecked", id)
-	if err != nil || v == nil {
-		return false, false
-	}
-	if b, ok := v.(bool); ok {
-		return b, true
-	}
-	return false, false
-}
-
 func (p *Page) collectFormValues(form, submitter *dom.Node) url.Values {
 	vals := url.Values{}
 	root := form
@@ -989,14 +953,8 @@ func (p *Page) collectFormValues(form, submitter *dom.Node) url.Values {
 					switch t {
 					case "checkbox", "radio":
 						checked := n.HasAttr("checked")
-						if b, ok := p.jsControlChecked(n); ok {
-							checked = b
-						}
 						if name != "" && checked {
 							v := n.Get("value")
-							if jv, ok := p.jsControlValue(n); ok {
-								v = jv
-							}
 							if v == "" {
 								v = "on"
 							}
@@ -1005,27 +963,18 @@ func (p *Page) collectFormValues(form, submitter *dom.Node) url.Values {
 					case "submit":
 						if name != "" && n == submitter {
 							v := n.Get("value")
-							if jv, ok := p.jsControlValue(n); ok {
-								v = jv
-							}
 							vals.Add(name, v)
 						}
 					case "button", "reset", "image", "file":
 					default:
 						if name != "" {
 							v := n.Get("value")
-							if jv, ok := p.jsControlValue(n); ok {
-								v = jv
-							}
 							vals.Add(name, v)
 						}
 					}
 				case "textarea":
 					if name != "" {
 						v := nodeValue(n)
-						if jv, ok := p.jsControlValue(n); ok {
-							v = jv
-						}
 						vals.Add(name, v)
 					}
 				case "button":
