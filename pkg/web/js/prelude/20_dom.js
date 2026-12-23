@@ -784,7 +784,7 @@
     setAttribute(n, v) {
       n = String(n);
       if (!validAttrNames.has(n)) {
-        if (!/^[^\s"'>/=\x00-\x1f\x7f]+$/.test(n)) throw new DOMException("'" + n + "' is not a valid attribute name.", "InvalidCharacterError");
+        if (!/^[^\t\n\f\r />=\x00]+$/.test(n)) throw new DOMException("'" + n + "' is not a valid attribute name.", "InvalidCharacterError");
         if (validAttrNames.size < 512) validAttrNames.add(n);
       }
       const old = observers.size ? this.getAttribute(n) : null;
@@ -1978,7 +1978,7 @@
       tag = String(tag);
       let low = validTagNames.get(tag);
       if (low === undefined) {
-        if (!/^[A-Za-z][^\s/>\x00]*$/.test(tag)) throw new DOMException("The tag name provided ('" + tag + "') is not a valid name.", "InvalidCharacterError");
+        if (!/^(?:[A-Za-z][^\t\n\f\r />\x00]*|[:_\x80-\uffff][-.:\w\x80-\uffff]*)$/.test(tag)) throw new DOMException("The tag name provided ('" + tag + "') is not a valid name.", "InvalidCharacterError");
         low = tag.toLowerCase();
         if (validTagNames.size < 256) validTagNames.set(tag, low);
       }

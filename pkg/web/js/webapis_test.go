@@ -644,3 +644,21 @@ func equalInts(a, b []int) bool {
 	}
 	return true
 }
+
+// The names that DOM's "valid element local name" and "valid attribute local
+// name" accept, as Chromium does.
+func TestElementAndAttributeNames(t *testing.T) {
+	p := loadPage(t, 300, 200)
+	var got []string
+	evalTo(t, p, `
+		const no = [];
+		for (const n of ["_", "_a", ":x", "a:b", "é", "a\"b", "a<", "x\u00a0y", "日本-1"]) { try { document.createElement(n) } catch (e) { no.push("refused " + n) } }
+		for (const n of ["", "1", "-", "a b", "a/", "a>", "_ b", "_\"", "@"]) { try { document.createElement(n); no.push("took " + n) } catch (e) { if (e.name !== "InvalidCharacterError") no.push(e.name) } }
+		const d = document.createElement("div");
+		for (const n of ["@click", "a\"", "_", "1", "(x)", "'"]) { try { d.setAttribute(n, "v"); if (d.getAttribute(n) !== "v") no.push("lost " + n) } catch (e) { no.push("refused attribute " + n) } }
+		for (const n of ["", "a b", "a=", "a/", "a>"]) { try { d.setAttribute(n, "v"); no.push("took attribute " + n) } catch (e) {} }
+		return no;`, &got)
+	if len(got) > 0 {
+		t.Errorf("%q", got)
+	}
+}
