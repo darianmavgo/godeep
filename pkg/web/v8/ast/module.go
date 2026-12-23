@@ -29,6 +29,8 @@ type ImportEntry struct {
 	Request int
 	Name    string
 	Local   *Ident
+	Pos     int // of the name
+	start   int // where the entry is if Local is declared twice
 }
 
 // ExportEntry exports, under Name, a local variable, or something of another
@@ -142,14 +144,22 @@ func (p *parser) request(deferred bool) int {
 }
 
 func (p *parser) importDecl() {
-	p.next()
+	start := p.next().Pos
 	if p.is(TokString) {
 		p.request(false)
 		return
 	}
 	m := p.module
 	first := len(m.Imports)
-	add := func(name string, id *Ident) { m.Imports = append(m.Imports, ImportEntry{Name: name, Local: id}) }
+	add := func(name string, pos int, id *Ident) {
+		m.Imports = append(m.Imports, ImportEntry{Name: name, Local: id, Pos: pos, start: id.Pos})
+	}
+	local := func() *Ident {
+		if p.cur.Kind >= TokVar {
+			p.fail(p.cur.Pos, "Unexpected reserved word")
+		}
+		return p.bindingIdent()
+	}
 	deferred := false
 	if p.word("defer") && p.peek().Kind == TokStar {
 		p.next()
@@ -157,7 +167,8 @@ func (p *parser) importDecl() {
 	}
 	list := deferred || !p.is(TokIdent)
 	if !list {
-		add("default", p.bindingIdent())
+		pos := p.cur.Pos
+		add("default", pos, p.bindingIdent())
 		list = p.eat(TokComma)
 	}
 	switch {
@@ -167,23 +178,27 @@ func (p *parser) importDecl() {
 			p.unexpected(p.cur)
 		}
 		p.next()
-		add("", p.bindingIdent())
+		add("", start, p.bindingIdent())
+		m.Imports[len(m.Imports)-1].start = start
 	default:
 		p.expect(TokLBrace)
 		for !p.is(TokRBrace) {
 			t := p.exportName()
 			if p.word("as") {
 				p.next()
-				add(t.Lit, p.bindingIdent())
+				add(t.Lit, t.Pos, local())
 			} else {
 				if t.Kind == TokString {
 					p.unexpected(p.cur)
+				}
+				if t.Kind >= TokVar {
+					p.fail(t.Pos, "Unexpected reserved word")
 				}
 				n := p.identName(t)
 				if n == "eval" || n == "arguments" {
 					p.fail(t.Pos, "Unexpected eval or arguments in strict mode")
 				}
-				add(n, &Ident{Name: n, Pos: t.Pos})
+				add(n, t.Pos, &Ident{Name: n, Pos: t.Pos})
 			}
 			if !p.is(TokRBrace) {
 				p.expect(TokComma)
@@ -198,17 +213,30 @@ func (p *parser) importDecl() {
 }
 
 func (p *parser) addExport(e ExportEntry) {
-	for _, x := range p.module.Exports {
-		if x.Name == e.Name && e.Name != "" {
-			p.fail(e.Pos, "Duplicate export of '%s'", e.Name)
-		}
-	}
 	p.module.Exports = append(p.module.Exports, e)
 }
 
+// checkDuplicates reports the last name that is exported twice.
+func (p *parser) checkDuplicates() {
+	seen := map[string]bool{}
+	var last *ExportEntry
+	for i := range p.module.Exports {
+		if e := &p.module.Exports[i]; e.Name != "" {
+			if seen[e.Name] {
+				last = e
+			}
+			seen[e.Name] = true
+		}
+	}
+	if last != nil {
+		p.fail(last.Pos, "Duplicate export of '%s'", last.Name)
+	}
+}
+
 func (p *parser) exportDecl() Stmt {
-	pos := p.next().Pos
-	local := func(id *Ident) { p.addExport(ExportEntry{Name: id.Name, Local: id.Name, Request: -1, Pos: id.Pos}) }
+	p.next()
+	pos := p.cur.Pos
+	local := func(id *Ident) { p.addExport(ExportEntry{Name: id.Name, Local: id.Name, Request: -1, Pos: pos}) }
 	switch t := p.cur; {
 	case t.Kind == TokDefault:
 		p.next()
@@ -218,6 +246,7 @@ func (p *parser) exportDecl() Stmt {
 		e := ExportEntry{Pos: t.Pos}
 		if p.word("as") {
 			p.next()
+			e.Pos = p.cur.Pos
 			e.Name = p.exportName().Lit
 		}
 		e.Request = p.from(false)

@@ -573,7 +573,7 @@ func (iso *Isolate) installString() {
 					return V{}, false, err
 				}
 				if fl.IsNullish() {
-					return V{}, false, iso.typeError("String.prototype.%s called with a non-global RegExp argument", name)
+					return V{}, false, iso.typeError("The .flags property of the argument to String.prototype.%s cannot be null or undefined", name)
 				}
 				s, err := ignition.ToStr(ctx, iso, fl)
 				if err != nil {

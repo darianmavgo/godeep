@@ -1,8 +1,6 @@
 package ignition
 
 import (
-	"strings"
-
 	"godeep/pkg/web/v8/value"
 )
 
@@ -21,158 +19,6 @@ func (f *frame) pcNow() int {
 
 const intermediate = "(intermediate value)"
 
-// RenderCall shortens the text of a callee for a message.
-func RenderCall(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	if hasWord(s, "function") || hasWord(s, "class") || hasWord(s, "async") || strings.Contains(s, "=>") {
-		return intermediate
-	}
-	if hasWord(s, "new") {
-		if i := newEnd(s); i > 0 && i < len(s) {
-			return intermediate + RenderCall(" "+s[i:])
-		}
-		return intermediate
-	}
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		switch c := s[i]; {
-		case c == '(' || c == '{' || c == '`':
-			e := skipGroup(s, i)
-			switch {
-			case c == '(' && i > 0:
-				b.WriteString("(...)")
-			case c == '(':
-				b.WriteString(RenderCall(s[1 : e-1]))
-			case c == '{':
-				b.WriteString(renderObject(s[i:e]))
-			default:
-				b.WriteString(intermediate)
-			}
-			i = e
-		case c == '\'' || c == '"':
-			e := skipGroup(s, i)
-			b.WriteString(`"` + s[i+1:e-1] + `"`)
-			i = e
-		case c == ' ' || c == '\n' || c == '\r' || c == '\t':
-			// Keep one blank between words only.
-			j := i
-			for j < len(s) && strings.IndexByte(" \n\r\t", s[j]) >= 0 {
-				j++
-			}
-			if i > 0 && j < len(s) && wordByte(s[i-1]) && wordByte(s[j]) {
-				b.WriteByte(' ')
-			}
-			i = j
-		default:
-			b.WriteByte(c)
-			i++
-		}
-	}
-	return b.String()
-}
-
-// renderObject prints an object literal the way V8's CallPrinter does:
-// an empty literal stays {}, and each property becomes an intermediate value.
-func renderObject(s string) string {
-	if len(s) < 2 || s[len(s)-1] != '}' {
-		return intermediate
-	}
-	body := s[1 : len(s)-1]
-	n := 0
-	start := 0
-	count := func(part string) {
-		if strings.TrimSpace(part) != "" {
-			n++
-		}
-	}
-	for i := 0; i < len(body); {
-		switch body[i] {
-		case '(', '[', '{', '\'', '"', '`':
-			i = skipGroup(body, i)
-		case ',':
-			count(body[start:i])
-			i++
-			start = i
-		default:
-			i++
-		}
-	}
-	count(body[start:])
-	return "{" + strings.Repeat(intermediate, n) + "}"
-}
-
-func wordByte(c byte) bool {
-	return c == '_' || c == '$' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
-}
-
-// hasWord reports whether s starts with word w, after any parentheses.
-func hasWord(s, w string) bool {
-	s = strings.TrimLeft(s, "( ")
-	return strings.HasPrefix(s, w) && (len(s) == len(w) || !wordByte(s[len(w)]))
-}
-
-// newEnd returns where the new expression at the start of s ends.
-func newEnd(s string) int {
-	if s[0] == '(' {
-		return skipGroup(s, 0)
-	}
-	if i := strings.IndexByte(s, '('); i > 0 {
-		return skipGroup(s, i)
-	}
-	return -1
-}
-
-// skipGroup returns the end of the bracket or string that starts at s[i].
-func skipGroup(s string, i int) int {
-	switch c := s[i]; c {
-	case '\'', '"', '`':
-		for i++; i < len(s); i++ {
-			if s[i] == '\\' {
-				i++
-			} else if s[i] == c {
-				return i + 1
-			}
-		}
-		return len(s)
-	}
-	depth := 0
-	for i < len(s) {
-		switch s[i] {
-		case '(', '[', '{':
-			depth++
-		case ')', ']', '}':
-			depth--
-			if depth == 0 {
-				return i + 1
-			}
-		case '\'', '"', '`':
-			i = skipGroup(s, i)
-			continue
-		}
-		i++
-	}
-	return len(s)
-}
-
-func (f *frame) notCallable(h Host, v V) error {
-	s := f.source()
-	if s == "" {
-		s = Describe(v)
-	}
-	return Throw(h, "TypeError", "%s is not a function", s)
-}
-
-func (f *frame) notConstructor(h Host, v V) error {
-	s := f.source()
-	if s == "" {
-		s = Describe(v)
-	}
-	return Throw(h, "TypeError", "%s is not a constructor", s)
-}
-
 func (f *frame) notDestructurable(h Host, v V, ins *Instruction) error {
 	s := f.source()
 	if s == "" || s == intermediate {
@@ -182,17 +28,6 @@ func (f *frame) notDestructurable(h Host, v V, ins *Instruction) error {
 		return Throw(h, "TypeError", "Cannot destructure property '%s' of '%s' as it is %s.", f.ba.Names[ins.B-1], s, v.ToString())
 	}
 	return Throw(h, "TypeError", "Cannot destructure '%s' as it is %s.", s, v.ToString())
-}
-
-func notIterable(h Host, v V, s string) error {
-	if s == "" {
-		s = Describe(v)
-		if v.IsNullish() {
-			s += " is not iterable (cannot read property Symbol(Symbol.iterator))"
-			return Throw(h, "TypeError", "%s", s)
-		}
-	}
-	return Throw(h, "TypeError", "%s is not iterable", s)
 }
 
 // --- Iterators ---
@@ -229,17 +64,17 @@ func iteratorFrom(ctx Ctx, h Host, v, m V, name string) (it, next V, err error) 
 func Iterator(ctx Ctx, h Host, v V) (it, next V, err error) { return openIterator(ctx, h, v, "") }
 
 func (f *frame) iterator(ctx Ctx, h Host, v V) (it, next V, err error) {
-	text := ""
-	if v.IsNullish() || !v.IsObject() {
-		text = f.source()
-	} else if m, e := GetV(ctx, h, v, value.SymIterator.Key); e == nil && !m.IsCallable() {
-		return V{}, V{}, notIterable(h, v, f.source())
-	} else if e != nil {
-		return V{}, V{}, e
-	} else {
-		return iteratorFrom(ctx, h, v, m, "Symbol.iterator")
+	if v.IsNullish() {
+		return V{}, V{}, f.noIterator(h, v, false)
 	}
-	return openIterator(ctx, h, v, text)
+	m, err := GetV(ctx, h, v, value.SymIterator.Key)
+	if err != nil {
+		return V{}, V{}, err
+	}
+	if !m.IsCallable() {
+		return V{}, V{}, f.noIterator(h, v, false)
+	}
+	return iteratorFrom(ctx, h, v, m, "Symbol.iterator")
 }
 
 func notIterResult(h Host, v V) error {

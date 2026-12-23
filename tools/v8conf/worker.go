@@ -454,7 +454,7 @@ func expectedMessage(out string) (string, bool) {
 	if m == nil {
 		return "", false
 	}
-	return fmt.Sprintf("%s:%d: %s", m[1], len(m[4])+1, strings.TrimSpace(m[2])), true
+	return fmt.Sprintf("%s:%d: %s", m[1], len(m[4])+1, strings.ReplaceAll(strings.TrimSpace(m[2]), "%%", "%")), true
 }
 
 // message says the same of err.

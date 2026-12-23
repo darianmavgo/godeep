@@ -1267,6 +1267,19 @@ func GetMethod(ctx Ctx, h Host, v V, key string) (V, error) {
 	return f, nil
 }
 
+// IteratorMethod returns v[Symbol.iterator] for the function called name,
+// whose first argument v is; undefined if v has none.
+func IteratorMethod(ctx Ctx, h Host, v V, name string) (V, error) {
+	f, err := Get(ctx, h, v, value.SymIterator.Key, v)
+	if err != nil || f.IsNullish() {
+		return V{}, err
+	}
+	if !f.IsCallable() {
+		return V{}, Throw(h, "TypeError", "%s requires that the property of the first argument, items[Symbol.iterator], when exists, be a function", name)
+	}
+	return f, nil
+}
+
 // --- Proxies ---
 
 // proxyTrap looks up a trap. Unless it fails, the caller has to call Ascend:
@@ -1780,9 +1793,12 @@ func GetKeyed(ctx Ctx, h Host, obj, key V) (V, error) {
 	}
 	if obj.IsNullish() {
 		k := ""
-		if key.IsObject() {
-			k = Describe(key)
-		} else {
+		switch {
+		case key.IsObject():
+			return V{}, Throw(h, "TypeError", "Cannot read properties of %s", obj.ToString())
+		case key.Kind() == value.KindSymbol && key.Sym() == value.SymIterator:
+			return V{}, notIterable(h, obj, "")
+		default:
 			k = key.ToString()
 		}
 		return V{}, Throw(h, "TypeError", "Cannot read properties of %s (reading '%s')", obj.ToString(), k)

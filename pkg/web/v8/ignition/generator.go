@@ -331,11 +331,7 @@ func (f *frame) asyncIterator(ctx Ctx, h Host, v V) (it, next V, err error) {
 		}
 	}
 	if !ok.IsCallable() {
-		s := f.source()
-		if s == "" {
-			s = Describe(v)
-		}
-		return V{}, V{}, Throw(h, "TypeError", "%s is not async iterable", s)
+		return V{}, V{}, f.noIterator(h, v, true)
 	}
 	if it, next, err = iteratorFrom(ctx, h, v, ok, "Symbol.iterator"); err != nil {
 		return V{}, V{}, err

@@ -269,6 +269,10 @@ type Instruction struct {
 
 type position struct{ pc, start, end int32 }
 
+// point is a place that errors of an instruction are reported at, if it is
+// not where the text of the instruction starts.
+type point struct{ pc, at int32 }
+
 // EvalSite describes the place of a direct eval call.
 type EvalSite struct {
 	Options ast.Options
@@ -340,7 +344,8 @@ type Compiled struct {
 
 	MappedSlots []int // Env slot of each parameter, for a mapped arguments object
 
-	pos []position
+	pos    []position
+	points []point
 }
 
 // LexDecl is a top-level let, const or class of a script.
@@ -394,6 +399,16 @@ func (ba *BytecodeArray) Pos(pc int) (start, end int, exact bool) {
 	}
 	p := ba.pos[i]
 	return int(p.start), int(p.end), int(p.pc) == pc
+}
+
+// Place returns where an error of the instruction at pc is, if that is not
+// the start of its text.
+func (ba *BytecodeArray) Place(pc int) (at int, ok bool) {
+	i := sort.Search(len(ba.points), func(i int) bool { return int(ba.points[i].pc) >= pc })
+	if i == len(ba.points) || int(ba.points[i].pc) != pc {
+		return 0, false
+	}
+	return int(ba.points[i].at), true
 }
 
 // Text returns the source text recorded for the instruction at pc.

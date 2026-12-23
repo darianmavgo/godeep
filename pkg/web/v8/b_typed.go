@@ -486,7 +486,7 @@ func (iso *Isolate) installTypedArrays() {
 			}
 		}
 		src := arg(a, 0)
-		m, err := ignition.GetMethod(ctx, iso, src, value.SymIterator.Key)
+		m, err := ignition.IteratorMethod(ctx, iso, src, "%TypedArray%.from")
 		if err != nil {
 			return V{}, err
 		}
@@ -1027,7 +1027,7 @@ func (iso *Isolate) constructTyped(ctx Ctx, kind string, size int, def *value.Ob
 		copyTyped(o.TypedArrayData(), 0, s, 0, n)
 		return value.FromObject(o), nil
 	}
-	m, err := ignition.GetMethod(ctx, iso, x, value.SymIterator.Key)
+	m, err := ignition.IteratorMethod(ctx, iso, x, "TypedArray's constructor")
 	if err != nil {
 		return V{}, err
 	}
@@ -1438,6 +1438,13 @@ func (iso *Isolate) installDataView() {
 		}
 		size := len(b.Data)
 		n, track := size-off, arg(a, 2).Kind() == kindUndef
+		if !track {
+			f, err := ignition.ToNumber(ctx, iso, a[2])
+			if err != nil {
+				return V{}, err
+			}
+			a[2] = value.FromNumber(f)
+		}
 		badLen := "Invalid DataView length " + ignition.Describe2(arg(a, 2))
 		if !track {
 			if n, err = ignition.ToIndex(ctx, iso, a[2], badLen); err != nil {

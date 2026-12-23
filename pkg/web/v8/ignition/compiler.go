@@ -189,7 +189,8 @@ type compiler struct {
 	ctls       []*ctl
 	opts       [][]int  // short-circuit jumps of the enclosing optional chains
 	labels     []string // labels of the statement about to be compiled
-	patSrc     [2]int   // source range of the value a pattern takes apart
+	patSrc     span     // the value a pattern takes apart
+	opPos      int      // of the operator that the next store is for, or 0
 	disposer   int32    // register of what the innermost using scope disposes of
 	nameKey    int32    // 1+ register of a computed key that names the next anonymous class
 }
@@ -327,6 +328,7 @@ func (c *compiler) finish() {
 	c.names, c.smis, c.ctls = nil, nil, nil
 	// Without the room that append left.
 	c.ba.Code, c.ba.pos = slices.Clone(c.ba.Code), slices.Clone(c.ba.pos)
+	c.ba.points = slices.Clone(c.ba.points)
 }
 
 // --- Emission ---
@@ -353,6 +355,68 @@ func (c *compiler) at(start, end int) {
 		c.ba.pos = c.ba.pos[:n-1]
 	}
 	c.ba.pos = append(c.ba.pos, position{pc, int32(start), int32(end)})
+}
+
+// span is the text that an error names, where it is reported, and what an
+// iterator knows of it (iterText and so on).
+type span struct {
+	start, end, at int
+	kind           int32
+}
+
+// spanOf returns the span of e, which is at start to end.
+func spanOf(e ast.Expr, start, end int) span {
+	s := span{start, end, start, iterText}
+	switch e := e.(type) {
+	case *ast.CallExpr:
+		if _, ok := e.Callee.(*ast.FuncExpr); ok {
+			s.kind = iterUnnamed
+			break
+		}
+		s = span{e.Pos, e.End, e.Pos, iterCall}
+		if m, ok := e.Callee.(*ast.MemberExpr); ok && m.Index == nil {
+			s.at = m.NamePos
+		}
+	case *ast.NewExpr:
+		s = span{e.Pos, e.End, start, iterCall}
+	case *ast.AssignExpr:
+		s.at = e.OpPos
+	case *ast.MemberExpr:
+		if e.Index == nil {
+			s.at = e.NamePos
+		}
+	}
+	return s
+}
+
+// atSpan is at for the text s.
+func (c *compiler) atSpan(s span) {
+	if s.end == 0 {
+		return
+	}
+	c.at(s.start, s.end)
+	if s.at != s.start {
+		c.point(s.at)
+	}
+}
+
+// storing says that the operator at pos does the store that follows.
+func (c *compiler) storing(pos int, store func()) {
+	c.opPos = pos
+	store()
+	c.opPos = 0
+}
+
+// stored is called after an instruction that stores and may fail.
+func (c *compiler) stored() {
+	if c.opPos > 0 {
+		c.point(c.opPos)
+	}
+}
+
+// point says where errors of the last instruction are.
+func (c *compiler) point(at int) {
+	c.ba.points = append(c.ba.points, point{int32(len(c.ba.Code) - 1), int32(at)})
 }
 
 func (c *compiler) pc() int32 { return int32(len(c.ba.Code)) }
@@ -617,12 +681,15 @@ func (c *compiler) store(id *ast.Ident) {
 	case id.Dynamic:
 		c.emit(OpStaLookup, c.name(id.Name), b32(c.strict()), 0)
 		c.at(id.Pos, id.Pos+len(id.Name))
+		c.stored()
 	case v == nil:
 		c.emitFB(OpStaGlobal, c.name(id.Name), b32(c.strict()), 0, &c.ba.NumPropFB)
 		c.at(id.Pos, id.Pos+len(id.Name))
+		c.stored()
 	case v.Kind == ast.VarFnName:
 		if c.strict() {
 			c.emit(OpThrowConst, 0, 0, 0)
+			c.stored()
 		}
 	case v.Kind == ast.VarConst, v.Kind == ast.VarUsing, v.Kind == ast.VarAwaitUsing:
 		if id.Check && !v.Import && !v.Exported {
@@ -636,6 +703,7 @@ func (c *compiler) store(id *ast.Ident) {
 		}
 		c.emit(OpThrowConst, using, 0, 0)
 		c.at(id.Pos, id.Pos+len(id.Name))
+		c.stored()
 	case v.Captured:
 		n := int32(0)
 		if id.Check {
@@ -717,7 +785,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 			} else {
 				c.named(d.Init, targetName(d.Target))
 				if _, ok := d.Target.(*ast.Ident); !ok {
-					c.patternPos(d.Init)
+					c.patSrc = spanOf(d.Init, d.Pos, d.End)
 				}
 			}
 			c.addDisposable(s.Using)
@@ -1033,8 +1101,9 @@ func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
 		if s.IsAwait {
 			op = OpGetAsyncIterator
 		}
-		c.emit(op, iter, 0, 0)
-		c.at(s.Pos, s.End)
+		src := spanOf(s.Iter, s.Pos, s.End)
+		c.emit(op, iter, 0, src.kind)
+		c.atSpan(src)
 		c.push(l)
 		start = c.pc()
 		if s.IsAwait {
@@ -1366,6 +1435,10 @@ func (c *compiler) put(r ref) {
 		c.emitFB(OpSetNamedProperty, r.obj, c.name(m.Property), b32(c.strict()), &c.ba.NumPropFB)
 	}
 	c.at(m.NamePos, m.End)
+	if r.private && m.Private != nil && m.Private.Var != nil && m.Private.Var.Method {
+		return // V8 reports these at the name
+	}
+	c.stored()
 }
 
 // deflt replaces acc by the default value d if it is undefined.
@@ -1379,18 +1452,30 @@ func (c *compiler) deflt(d ast.Expr, name string) {
 	c.patch(e)
 }
 
-// patternPos records what a destructuring pattern takes apart.
-func (c *compiler) patternPos(e ast.Expr) {
-	if id, ok := e.(*ast.Ident); ok {
-		c.patSrc = [2]int{id.Pos, id.Pos + len(id.Name)}
+// patternPos is where the value of p is loaded for.
+func patternPos(p ast.ObjectPatternProp) int {
+	v := p.Value
+	if a, ok := v.(*ast.AssignPattern); ok {
+		v = a.Left
 	}
+	switch v := v.(type) {
+	case *ast.Ident:
+		return v.Pos
+	case *ast.MemberExpr:
+		return v.Pos
+	case *ast.ObjectPattern:
+		return v.Pos
+	case *ast.ArrayPattern:
+		return v.Pos
+	}
+	return p.Key.Pos
 }
 
 // assignTo stores acc in a binding or assignment target. init says that the
 // names are being initialized.
 func (c *compiler) assignTo(t ast.Expr, init bool) {
 	src := c.patSrc
-	c.patSrc = [2]int{}
+	c.patSrc = span{}
 	n := c.nreg
 	switch t := t.(type) {
 	case *ast.Ident:
@@ -1411,8 +1496,11 @@ func (c *compiler) assignTo(t ast.Expr, init bool) {
 	case *ast.ArrayPattern:
 		v := c.star()
 		it := c.regs(3)
-		c.emit(OpGetIterator, it, 0, 0)
-		c.at(src[0], src[1])
+		if src.end == 0 {
+			src = span{t.Pos, t.Pos + 1, t.Pos, iterUnnamed}
+		}
+		c.emit(OpGetIterator, it, 0, src.kind)
+		c.atSpan(src)
 		h := c.jump(OpEnterTry)
 		c.push(&ctl{kind: ctlIter, iter: it})
 		m := c.nreg
@@ -1453,7 +1541,14 @@ func (c *compiler) assignTo(t ast.Expr, init bool) {
 			name = c.name(t.Props[0].Key.Name) + 1
 		}
 		c.emit(OpRequireObject, 0, name, 0)
-		c.at(src[0], src[1])
+		if len(t.Props) > 0 && t.Props[0].Key.Computed == nil && src.end > 0 {
+			src.at = patternPos(t.Props[0])
+		}
+		if src.end > 0 {
+			c.atSpan(src)
+		} else {
+			c.at(t.Pos, t.Pos)
+		}
 		v := c.star()
 		keys := int32(-1)
 		if t.Rest != nil {

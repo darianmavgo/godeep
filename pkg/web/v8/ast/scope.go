@@ -44,6 +44,7 @@ type Var struct {
 	Index    int  // slot or register, assigned by the compiler
 	Hole     bool // must start as uninitialized
 	Param    bool // body var that starts with the parameter's value
+	Method   bool // private method or accessor
 	Import   bool // stands for a variable of another module
 	Exported bool // by a module; V8 lets writing such a const fail before it checks for initialization
 	initSeq  int
@@ -157,7 +158,11 @@ type resolver struct {
 	seq   int
 	local bool // top-level var declarations are locals (strict eval)
 	evals []*Scope
-	keys  int
+	// Of a module: its imports are being declared, and its top-level functions,
+	// which may not be declared twice.
+	importing bool
+	funcs     map[string]bool
+	keys      int
 }
 
 func resolve(prog *Program, opt Options, p *parser) {
@@ -177,7 +182,10 @@ func resolve(prog *Program, opt Options, p *parser) {
 	}
 	prog.Scope = r.push(kind)
 	if prog.Module != nil {
+		r.p.checkDuplicates()
+		r.importing = true
 		r.declareImports(prog.Module)
+		r.importing = false
 	}
 	r.declareAll(prog.Body, true)
 	r.stmts(prog.Body)
@@ -198,6 +206,21 @@ func (r *resolver) push(kind ScopeKind) *Scope {
 func (r *resolver) pop() { r.s = r.s.Parent }
 
 func (r *resolver) dup(id *Ident) {
+	if m := r.prog.Module; m != nil && r.s == r.prog.Scope {
+		// Imports are declared first, wherever they are.
+		at := -1
+		for _, e := range m.Imports {
+			if e.Local.Name == id.Name {
+				at = max(at, e.start)
+			}
+		}
+		if at >= 0 && !r.importing {
+			at = max(at, id.Pos)
+		}
+		if at >= 0 {
+			r.p.fail(at, "Identifier '%s' has already been declared", id.Name)
+		}
+	}
 	r.p.fail(id.Pos, "Identifier '%s' has already been declared", id.Name)
 }
 
@@ -217,6 +240,9 @@ func (r *resolver) declVar(id *Ident, kind VarKind) {
 			s.hoisted = map[string]bool{}
 		}
 		s.hoisted[id.Name] = true
+	}
+	if s == r.prog.Fn.Scope && r.funcs[id.Name] {
+		r.dup(id)
 	}
 	r.varIn(s, id, kind)
 }
@@ -319,12 +345,21 @@ func (r *resolver) declareAll(body []Stmt, fnTop bool) {
 
 func (r *resolver) declFunc(f *FuncDecl, fnTop bool) {
 	if !fnTop {
-		r.declLex(f.Id, VarFunc)
+		r.declLex(&Ident{Name: f.Name, Pos: f.Fn.Pos}, VarFunc)
 		return
 	}
 	if r.fn == r.prog.Fn {
 		if v := r.s.Lookup(f.Name); v != nil {
 			r.dup(f.Id)
+		}
+		if r.prog.Module != nil {
+			if r.funcs[f.Name] {
+				r.dup(&Ident{Name: f.Name, Pos: f.Fn.Pos})
+			}
+			if r.funcs == nil {
+				r.funcs = map[string]bool{}
+			}
+			r.funcs[f.Name] = true
 		}
 		if !r.local {
 			r.prog.Funcs = append(r.prog.Funcs, f)
@@ -932,6 +967,9 @@ func (r *resolver) class(c *ClassExpr) {
 			r.ident(m.KeyVar)
 		default:
 			if m.Key.Private != nil {
+				if v := private.Lookup(m.Key.Private.Name); v != nil {
+					v.Method = true
+				}
 				field(m.Static)
 				priv[si] = append(priv[si], &FieldDef{Key: m.Key, Method: m.Fn, Kind: m.Kind})
 				continue

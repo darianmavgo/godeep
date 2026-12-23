@@ -146,6 +146,7 @@ func (c *compiler) binary(op ast.TokenKind, left func() int32, loadLeft func(), 
 		if o != OpNop {
 			loadLeft()
 			c.emitFB(o, imm, 0, 0, &c.ba.NumBinaryFB)
+			c.point(pos)
 			return
 		}
 	}
@@ -154,11 +155,13 @@ func (c *compiler) binary(op ast.TokenKind, left func() int32, loadLeft func(), 
 	o := binaryOps[op]
 	if o >= OpTestEqual && o <= OpTestGreaterThanOrEqual {
 		c.emitFB(o, l, 0, 0, &c.ba.NumCompareFB)
+		c.point(pos)
 	} else if o == OpTestIn || o == OpTestInstanceOf {
 		c.emit(o, l, 0, 0)
 		c.at(pos, end)
 	} else {
 		c.emitFB(o, l, 0, 0, &c.ba.NumBinaryFB)
+		c.point(pos)
 	}
 	if op == ast.TokNeq || op == ast.TokStrictNeq {
 		c.emit(OpLogicalNot, 0, 0, 0)
@@ -225,7 +228,7 @@ func (c *compiler) expr(e ast.Expr) {
 	case *ast.ImportMeta:
 		c.emit(OpImportMeta, 0, 0, 0)
 	case *ast.ArrayLit:
-		c.array(e.Elements)
+		c.array(e.Elements, false)
 	case *ast.ObjectLit:
 		c.object(e)
 	case *ast.FuncExpr:
@@ -237,6 +240,7 @@ func (c *compiler) expr(e ast.Expr) {
 	case *ast.AwaitExpr:
 		c.expr(e.Arg)
 		c.emit(OpAwait, 0, 0, 0)
+		c.point(e.Pos)
 	case *ast.UnaryExpr:
 		c.unary(e)
 	case *ast.UpdateExpr:
@@ -290,7 +294,7 @@ func (c *compiler) expr(e ast.Expr) {
 	case *ast.NewExpr:
 		f := c.operand(e.Callee, e.Args...)
 		if hasSpread(e.Args) {
-			c.array(e.Args)
+			c.array(e.Args, true)
 			a := c.star()
 			c.emitFB(OpConstructSpread, f, a, 0, &c.ba.NumCallFB)
 		} else {
@@ -462,7 +466,7 @@ func (c *compiler) callExpr(e *ast.CallExpr) {
 		c.optional()
 	}
 	if hasSpread(e.Args) {
-		c.array(e.Args)
+		c.array(e.Args, true)
 		a := c.star()
 		if e.Eval {
 			c.ba.Evals = append(c.ba.Evals, EvalSite{c.evalOptions(e.EvalScope), recv})
@@ -514,7 +518,7 @@ func (c *compiler) superCall(e *ast.CallExpr, s *ast.SuperExpr) {
 	c.load(s.NewTarget)
 	c.star()
 	if hasSpread(e.Args) {
-		c.array(e.Args)
+		c.array(e.Args, true)
 		c.star()
 		c.emit(OpSuperCall, f, -1, 0)
 	} else {
@@ -581,7 +585,7 @@ func constantOf(e ast.Expr) (V, bool) {
 	return V{}, false
 }
 
-func (c *compiler) array(l []ast.Expr) {
+func (c *compiler) array(l []ast.Expr, args bool) {
 	n := c.nreg
 	vals := make([]V, 0, len(l))
 	for _, e := range l {
@@ -611,15 +615,22 @@ func (c *compiler) array(l []ast.Expr) {
 	c.emit(OpCreateArray, a, 0, 0)
 	c.emit(OpStar, a, 0, 0)
 	m := c.nreg
-	for _, e := range l {
+	for i, e := range l {
 		switch s := e.(type) {
 		case nil:
 			c.emit(OpLdaHole, 0, 0, 0)
 			c.emit(OpArrayPush, a, 0, 0)
 		case *ast.SpreadExpr:
 			c.expr(s.Arg)
-			c.emit(OpArraySpread, a, 0, 0)
-			c.at(spanOf(s.Arg))
+			src := spanOf(s.Arg, s.Pos, s.End)
+			switch {
+			case args && i == len(l)-1:
+				src = span{s.Pos, s.End, src.at, iterText}
+			case args:
+				src.kind = iterUnnamed
+			}
+			c.emit(OpArraySpread, a, src.kind, b32(args && i == len(l)-1))
+			c.atSpan(src)
 		default:
 			c.expr(e)
 			c.emit(OpArrayPush, a, 0, 0)
@@ -628,16 +639,6 @@ func (c *compiler) array(l []ast.Expr) {
 	}
 	c.ldar(a)
 	c.nreg = n
-}
-
-func spanOf(e ast.Expr) (int, int) {
-	switch e := e.(type) {
-	case *ast.Ident:
-		return e.Pos, e.Pos + len(e.Name)
-	case *ast.MemberExpr:
-		return e.Pos, e.End
-	}
-	return 0, 0
 }
 
 func (c *compiler) object(e *ast.ObjectLit) {
@@ -792,7 +793,8 @@ func (c *compiler) update(e *ast.UpdateExpr, used bool) {
 		op = OpDec
 	}
 	c.emitFB(op, 0, 0, 0, &c.ba.NumBinaryFB)
-	c.put(r)
+	c.point(e.OpPos)
+	c.storing(e.OpPos, func() { c.put(r) })
 	if old >= 0 {
 		c.ldar(old)
 	}
@@ -808,17 +810,17 @@ func (c *compiler) assign(e *ast.AssignExpr) {
 				name = ""
 			}
 			c.named(e.Right, name)
-			c.store(id)
+			c.storing(e.OpPos, func() { c.store(id) })
 			return
 		}
 		if _, ok := e.Left.(*ast.MemberExpr); ok {
 			r := c.ref(e.Left, e.Right)
 			c.expr(e.Right)
-			c.put(r)
+			c.storing(e.OpPos, func() { c.put(r) })
 			return
 		}
 		c.expr(e.Right)
-		c.patternPos(e.Right)
+		c.patSrc = spanOf(e.Right, e.Pos, e.End)
 		c.assignTo(e.Left, false)
 		return
 	}
@@ -830,8 +832,8 @@ func (c *compiler) assign(e *ast.AssignExpr) {
 			}
 			c.get(r)
 			return c.star()
-		}, func() { c.get(r) }, e.Right, 0, 0)
-		c.put(r)
+		}, func() { c.get(r) }, e.Right, e.OpPos, e.OpPos)
+		c.storing(e.OpPos, func() { c.put(r) })
 		return
 	}
 	c.get(r)
@@ -841,7 +843,7 @@ func (c *compiler) assign(e *ast.AssignExpr) {
 		name = id.Name
 	}
 	c.named(e.Right, name)
-	c.put(r)
+	c.storing(e.OpPos, func() { c.put(r) })
 	c.patch(j)
 }
 
@@ -863,6 +865,7 @@ func (c *compiler) yield(e *ast.YieldExpr) {
 			c.emit(OpAwait, 0, 0, 0)
 		}
 		j := c.jump(OpYield)
+		c.point(e.Tok)
 		giveBack()
 		c.patch(j)
 		return
@@ -873,8 +876,9 @@ func (c *compiler) yield(e *ast.YieldExpr) {
 	if async {
 		op = OpGetAsyncIterator
 	}
-	c.emit(op, it, 1, 0)
-	c.at(e.Pos, e.End)
+	src := spanOf(e.Arg, e.Pos, e.End)
+	c.emit(op, it, 1, src.kind)
+	c.atSpan(src)
 	c.emit(OpLdaUndefined, 0, 0, 0)
 	c.emit(OpStar, it+3, 0, 0)
 	c.emit(OpLdaZero, 0, 0, 0)
@@ -953,8 +957,11 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		c.emit(OpCreateClosure, int32(len(c.ba.SubFuncs)-1), 0, 0)
 	}
 	c.emit(OpCreateClass, 0, super, ctor)
-	if e.Super != nil {
-		c.at(spanOf(e.Super))
+	switch s := e.Super.(type) {
+	case *ast.Ident:
+		c.at(s.Pos, s.Pos+len(s.Name))
+	case *ast.MemberExpr:
+		c.at(s.Pos, s.End)
 	}
 	m := c.nreg
 	for _, x := range e.Members {

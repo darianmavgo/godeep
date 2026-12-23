@@ -69,9 +69,8 @@ type module struct {
 
 // binding is the result of ResolveExport.
 type binding struct {
-	m         *module
-	name      string // local variable; "" for the namespace
-	ambiguous bool
+	m    *module
+	name string // local variable; "" for the namespace
 }
 
 // EvalModule runs src as the module at url, with all it imports. The promise
@@ -271,17 +270,51 @@ type exportKey struct {
 	name string
 }
 
-// resolveExport finds the variable that m exports as name; nil if there is none.
-func (m *module) resolveExport(name string, seen map[exportKey]bool) *binding {
+// exportRef is where something of another module is named, for messages.
+type exportRef struct {
+	m    *module // that names it
+	req  int     // the request there that it is of
+	name string
+	pos  int
+}
+
+func (r exportRef) fail(format string) error { return r.failed(format, r.specifier(), r.name) }
+
+func (r exportRef) specifier() string { return r.m.prog.Module.Requests[r.req].Specifier }
+
+func (r exportRef) failed(format string, a ...any) error {
+	err := ignition.Throw(r.m.iso, "SyntaxError", format, a...)
+	if je, ok := err.(*ignition.JSException); ok {
+		line, col := r.m.code.Body.Src().Line(r.pos)
+		je.At = &ignition.Place{Script: r.m.url, Line: line, Col: col}
+	}
+	return err
+}
+
+// resolveExport finds the variable that r is. If there is none the result is
+// an error, or nil for something that export * need not have.
+func (r exportRef) resolve(seen map[exportKey]bool, must bool) (*binding, error) {
+	b, err := r.m.deps[r.req].resolveExport(r, seen, must)
+	if b == nil && err == nil && must {
+		err = r.fail("The requested module '%s' does not provide an export named '%s'")
+	}
+	return b, err
+}
+
+func (m *module) resolveExport(from exportRef, seen map[exportKey]bool, must bool) (*binding, error) {
+	name := from.name
 	if m.prog == nil {
 		if name == "default" {
-			return &binding{m: m, name: "*default*"}
+			return &binding{m: m, name: "*default*"}, nil
 		}
-		return nil
+		return nil, nil
 	}
 	k := exportKey{m, name}
 	if seen[k] {
-		return nil
+		if must {
+			return nil, from.failed("Detected cycle while resolving name '%s' in '%s'", name, from.specifier())
+		}
+		return nil, nil
 	}
 	seen[k] = true
 	mod := m.prog.Module
@@ -291,41 +324,44 @@ func (m *module) resolveExport(name string, seen map[exportKey]bool) *binding {
 		}
 		if e.Request >= 0 {
 			if e.Import == "" {
-				return &binding{m: m.deps[e.Request]}
+				return &binding{m: m.deps[e.Request]}, nil
 			}
-			return m.deps[e.Request].resolveExport(e.Import, seen)
+			return exportRef{m, e.Request, e.Import, e.Pos}.resolve(seen, must)
 		}
 		for _, i := range mod.Imports {
 			if i.Local.Name == e.Local && i.Name != "" {
-				return m.deps[i.Request].resolveExport(i.Name, seen)
+				return exportRef{m, i.Request, i.Name, i.Pos}.resolve(seen, must)
 			} else if i.Local.Name == e.Local && !mod.Requests[i.Request].Defer {
-				return &binding{m: m.deps[i.Request]}
+				return &binding{m: m.deps[i.Request]}, nil
 			}
 		}
-		return &binding{m: m, name: e.Local}
+		return &binding{m: m, name: e.Local}, nil
 	}
 	if name == "default" {
-		return nil
+		return nil, nil
 	}
 	var star *binding
 	for _, e := range mod.Exports {
 		if e.Name != "" {
 			continue
 		}
-		b := m.deps[e.Request].resolveExport(name, seen)
+		b, err := exportRef{m, e.Request, name, e.Pos}.resolve(seen, false)
+		if err != nil {
+			return nil, err
+		}
 		if b == nil {
 			continue
-		}
-		if b.ambiguous {
-			return b
 		}
 		if star == nil {
 			star = b
 		} else if star.m != b.m || star.name != b.name {
-			return &binding{ambiguous: true}
+			if from.m == nil {
+				return nil, nil // a namespace leaves it out
+			}
+			return nil, from.fail("The requested module '%s' contains conflicting star exports for name '%s'")
 		}
 	}
-	return star
+	return star, nil
 }
 
 func (m *module) link(ctx Ctx) error {
@@ -357,30 +393,13 @@ func (m *module) linkInner(ctx Ctx, done *[]*module) error {
 		}
 	}
 	mod := m.prog.Module
-	resolve := func(req int, name string) (*binding, error) {
-		b := m.deps[req].resolveExport(name, map[exportKey]bool{})
-		if b == nil {
-			return nil, ignition.Throw(m.iso, "SyntaxError", "The requested module '%s' does not provide an export named '%s'", mod.Requests[req].Specifier, name)
-		}
-		if b.ambiguous {
-			return nil, ignition.Throw(m.iso, "SyntaxError", "The requested module '%s' contains conflicting star exports for name '%s'", mod.Requests[req].Specifier, name)
-		}
-		return b, nil
-	}
-	for _, e := range mod.Exports {
-		if e.Request >= 0 && e.Name != "" && e.Import != "" {
-			if _, err := resolve(e.Request, e.Import); err != nil {
-				return err
-			}
-		}
-	}
 	for _, i := range mod.Imports {
 		s := m.slot(i.Local.Name)
 		if i.Name == "" {
 			*s = value.FromObject(m.deps[i.Request].namespace(mod.Requests[i.Request].Defer))
 			continue
 		}
-		b, err := resolve(i.Request, i.Name)
+		b, err := exportRef{m, i.Request, i.Name, i.Pos}.resolve(map[exportKey]bool{}, true)
 		if err != nil {
 			return err
 		}
@@ -388,6 +407,13 @@ func (m *module) linkInner(ctx Ctx, done *[]*module) error {
 			*s = value.FromObject(b.m.namespace(false))
 		} else {
 			*s = value.Ref(b.m.slot(b.name))
+		}
+	}
+	for _, e := range mod.Exports {
+		if e.Request >= 0 && e.Name != "" && e.Import != "" {
+			if _, err := (exportRef{m, e.Request, e.Import, e.Pos}).resolve(map[exportKey]bool{{m, e.Name}: true}, true); err != nil {
+				return err
+			}
 		}
 	}
 	_, err := ignition.Run(ctx, m.iso, ignition.NewClosure(m.code.Init, m.env), V{}, nil)
@@ -411,8 +437,8 @@ func (m *module) namespace(deferred bool) *value.Object {
 		if deferred && name == "then" {
 			continue // or a promise would run the module to ask for it
 		}
-		b := m.resolveExport(name, map[exportKey]bool{})
-		if b == nil || b.ambiguous {
+		b, err := m.resolveExport(exportRef{name: name}, map[exportKey]bool{}, false)
+		if b == nil || err != nil {
 			continue
 		}
 		v := &V{}

@@ -28,6 +28,7 @@ type Lexer struct {
 	src  string
 	pos  int
 	html bool // <!-- and --> are comments
+	bad  int  // where the last invalid escape sequence is wrong
 }
 
 // NewLexer creates a lexer for src.
@@ -219,9 +220,10 @@ func (l *Lexer) template(t *Token, end, more TokenKind) {
 		switch c {
 		case '\\':
 			var msg string
+			l.bad = l.pos
 			b, msg = l.escape(b, t, true)
 			if msg != "" && t.BadEscape == "" {
-				t.BadEscape = msg
+				t.BadEscape, t.OctalPos = msg, l.bad
 			}
 		case '\r':
 			b = append(b, '\n')
@@ -267,8 +269,9 @@ func (l *Lexer) str(t *Token, q byte) {
 		}
 		var msg string
 		pos := l.pos
+		l.bad = pos
 		if b, msg = l.escape(b, t, false); msg != "" {
-			l.fail(pos, msg)
+			l.fail(l.bad, msg)
 		}
 	}
 }
@@ -320,6 +323,7 @@ func (l *Lexer) escape(b []byte, t *Token, tpl bool) ([]byte, string) {
 				n++
 			}
 			if n == 0 || i >= len(l.src) || l.src[i] != '}' {
+				l.bad = i
 				return b, "Invalid Unicode escape sequence"
 			}
 			l.pos = i + 1
@@ -336,7 +340,11 @@ func (l *Lexer) escape(b []byte, t *Token, tpl bool) ([]byte, string) {
 			return append(b, 0), ""
 		}
 		if tpl {
-			return b, "Octal escape sequences are not allowed in template strings"
+			l.bad = l.pos - 1
+			return b, "Octal escape sequences are not allowed in template strings."
+		}
+		if !t.Octal {
+			t.OctalPos = l.pos - 1
 		}
 		t.Octal = true
 		if c >= '8' {

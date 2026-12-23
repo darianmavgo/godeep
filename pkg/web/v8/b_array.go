@@ -655,7 +655,7 @@ func (iso *Isolate) installArray() {
 		if items.IsNullish() {
 			return V{}, iso.typeError("%s is not iterable", items.ToString())
 		}
-		m, err := ignition.GetMethod(ctx, iso, items, value.SymIterator.Key)
+		m, err := ignition.IteratorMethod(ctx, iso, items, "%Array%.from")
 		if err != nil {
 			return V{}, err
 		}
@@ -763,6 +763,9 @@ func (iso *Isolate) installArray() {
 	recv := func(ctx Ctx, this V, name string) (V, int, error) {
 		if this.Kind() == value.KindArray {
 			return this, this.Arr().Len(), nil
+		}
+		if this.IsNullish() && name == "sort" {
+			return V{}, 0, iso.typeError("Cannot convert undefined or null to object")
 		}
 		if this.IsNullish() {
 			return V{}, 0, iso.typeError("Array.prototype.%s called on null or undefined", name)

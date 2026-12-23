@@ -37,6 +37,8 @@ type (
 	VarDecl struct {
 		Target Expr // *Ident, *ArrayPattern or *ObjectPattern
 		Init   Expr // may be nil
+		// Where Init is, and the last token of Target.
+		Pos, End, last int
 	}
 	VarDeclList struct {
 		Kind  TokenKind // TokVar, TokLet, TokConst
@@ -204,13 +206,17 @@ type (
 		Exprs    []Expr
 		Pos, End int
 	}
-	RegExpLit   struct{ Pattern, Flags string }
-	SpreadExpr  struct{ Arg Expr }
+	RegExpLit  struct{ Pattern, Flags string }
+	SpreadExpr struct {
+		Arg      Expr
+		Pos, End int // of Arg
+	}
 	RestElement struct{ Arg Expr }
 
 	ArrayPattern struct {
 		Elements []Expr // nil for elision
 		Rest     Expr
+		Pos      int
 	}
 	ObjectPatternProp struct {
 		Key   PropKey
@@ -263,6 +269,7 @@ type (
 		Value     Expr
 		shorthand bool
 		coverInit bool // {a = 1}, only valid as a pattern
+		Pos       int  // of the value of a spread
 	}
 	ObjectLit struct {
 		Props []ObjectProp
@@ -296,15 +303,20 @@ type (
 	YieldExpr struct {
 		Delegate bool
 		Arg      Expr
-		Pos, End int
+		Pos, End int // of Arg, or of the yield without one
+		Tok      int // of the yield
 	}
-	AwaitExpr struct{ Arg Expr }
+	AwaitExpr struct {
+		Arg Expr
+		Pos int
+	}
 	UnaryExpr struct {
 		Op  TokenKind
 		Arg Expr
 	}
 	UpdateExpr struct {
 		Op     TokenKind // TokInc or TokDec
+		OpPos  int
 		Arg    Expr
 		Prefix bool
 	}
@@ -322,6 +334,8 @@ type (
 	AssignExpr struct {
 		Op          TokenKind // TokAssign, TokPlusAssign, etc.
 		Left, Right Expr
+		Pos, End    int // of Right
+		OpPos       int
 		paren       bool
 	}
 	MemberExpr struct {
