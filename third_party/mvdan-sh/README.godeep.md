@@ -5,7 +5,7 @@ shell interpreter that runs godeep's shell lines and scripts
 (`apps/sh/mvdan.go`). `cmd/`, the upstream tests and testdata are left out.
 `go.mod` at the repo root replaces the module with this directory.
 
-## The one change: pipes in memory
+## Change 1: pipes in memory
 
 Upstream, a pipeline (`a | b`), a here-document or here-string and a
 command substitution go through `os.Pipe`, because on Unix their ends are
@@ -24,3 +24,11 @@ Every build (bare-metal and hosted) runs the same path, so host tests cover
 what the Mac runs. Cost, as on js/wasm: `SetReadDeadline` is a no-op, so a
 `read` builtin blocked on an empty pipe wakes on the next write rather than
 on cancellation.
+
+## Change 2: slash paths on every host
+
+godeep's paths always use `/` (`/Volumes/GODEEPDATA/godeep`). Upstream
+resolves folders and globs with `path/filepath`, so on Windows `/ram` was
+not an absolute path: `cd sub` failed and `echo /Volumes/*` matched
+nothing. `absPath` (`interp/builtin.go`) and the globbing in
+`expand/expand.go` use `path` instead. On Unix and godeep nothing changes.

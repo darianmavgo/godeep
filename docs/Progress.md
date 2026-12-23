@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-492 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+493 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -124,6 +124,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | search apps and files | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: Cmd+Space, typing finds an app; picture looked at; 12,731 names of GODEEPDATA indexed. A file hit in the window not seen yet |
 | secrets (API keys) | 2026-12-10 07:49 |  |  | PRIVATE_DIR (default ../godeep-private) wired into make secrets / make native: loads secrets.env (newer-wins) and ai/{claude.credentials.json,grok.auth.json,antigravity.oauth_creds.json} (freshest expiry wins) into host godeep.db, GODEEPDATA godeep.db, and gitignored apps/sh/secrets/{secrets,ai_auth}.json (scrubbed by make toolchain). apps/sh seeds ai_auth.json on first use and supports Grok OIDC auth; pkg/settings grok_auth view redacts oauth. Verified: 50x -race on cmd/godev, apps/sh, pkg/settings; full make native built and installed to Mac latest slot with claude/grok/antigravity auth synced. Not tested on a live native boot yet; needs reboot into godeep and real API keys in godeep-private/secrets.env for long-lived CLI use. |
 | self-tests for Wi-Fi, Bluetooth and settings | 2026-12-17 05:22 | n/a | 2026-12-17 05:29 | TestDesktop and TestSettings pass in one boot (2026-12-17 05:40); TestWiFi and TestBluetooth in the one before. |
+| shell cd and globs on Windows | 2026-12-23 12:52 | n/a | n/a | cd into a subfolder and patterns such as /Volumes/* work in GoDeep's shell on Windows: the vendored mvdan-sh resolves paths with slashes on every host. The build tool now closes GODEEPDATA after reading its godeep.db, and tests outdated by the smaller title font and the web_history schema are corrected. All of apps/sh, cmd/godev and pkg/settings pass on the Windows PC; the Mac image builds. |
 | show commit ID and boot slot in top menu bar | 2026-12-21 19:06 |  |  | Passed kernel.Commit through sh.Env into the desktop top bar as a compact commit pill (e.g. a:49fda93) with click-through commit/slot details; verified 3x with TestTray |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
 | time zone and calendar | 2026-12-17 04:45 |  | 2026-12-23 01:28 | Every IANA zone with summer time, week start, clock formats; replaces the fixed EST. Web pages use the chosen zone too: on the M1 Pro with 940487b0 Date, Intl and Temporal say America/New_York (they said UTC). Changing the zone was not tried there |
