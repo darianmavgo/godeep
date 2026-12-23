@@ -2,6 +2,7 @@ package paint
 
 import (
 	"image"
+	"image/color"
 	"math"
 
 	"godeep/pkg/web/css"
@@ -158,17 +159,47 @@ func saturation(v float64) [12]float64 {
 		0.213 - 0.213*v, 0.715 - 0.715*v, 0.072 + 0.928*v, 0}
 }
 
+// focusRing paints the ring of outline: auto as Chrome does: a dark one on the
+// edge of b, whatever its width, with a white one around it.
+func (p painter) focusRing(b *layout.Box, o css.Outline) {
+	d := o.Offset - min(1, b.BorderW[0], b.BorderW[1], b.BorderW[2], b.BorderW[3])
+	rad := skia.Round(3)
+	switch own := styleRadii(b.Style, b.W, b.H); {
+	case own.Max() > 0:
+		rad = own.Grow(d)
+		for i := range rad {
+			rad[i] = max(rad[i], 3)
+		}
+	case b.Node != nil && b.Style.Appearance != "none" && layout.FieldType(b.Node) == "radio":
+		rad = skia.Round(math.Max(b.W, b.H) / 2)
+	case ownField(b) || layout.FieldType(b.Node) == "checkbox":
+		rad = skia.Round(2)
+	}
+	ring := func(d float64, c color.NRGBA) {
+		x0, y0 := math.Round((b.X-d)*p.s), math.Round((b.Y+p.offY-d)*p.s)
+		w, h := math.Round((b.X+b.W+d)*p.s)-x0, math.Round((b.Y+p.offY+b.H+d)*p.s)-y0
+		skia.StrokeRoundedRect(p.dst, x0, y0, w, h, rad.Grow(1).Scale(p.s), max(1, math.Round(2*p.s)), p.applyOpacity(c))
+	}
+	white := gray(255, 255)
+	if b.Style.UsedDarkScheme {
+		white = gray(16, 255)
+	}
+	ring(d+2, white)
+	ring(d+1, o.Color)
+}
+
 // outline paints the line around b that takes no room.
 func (p painter) outline(b *layout.Box, rad skia.Radii) {
 	o, ok := b.Style.Outlined()
 	if !ok {
 		return
 	}
+	if o.Style == "auto" {
+		p.focusRing(b, o)
+		return
+	}
 	d := o.Offset + o.Width
 	x0, y0 := math.Round((b.X-d)*p.s), math.Round((b.Y+p.offY-d)*p.s)
 	w, h := math.Round((b.X+b.W+d)*p.s)-x0, math.Round((b.Y+p.offY+b.H+d)*p.s)-y0
-	if o.Style == "auto" && rad.Max() <= 0.5 {
-		rad = skia.Round(1)
-	}
 	skia.StrokeRoundedRect(p.dst, x0, y0, w, h, rad.Grow(d).Scale(p.s), max(1, math.Round(o.Width*p.s)), p.applyOpacity(o.Color))
 }

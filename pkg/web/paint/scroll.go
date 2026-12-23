@@ -196,7 +196,7 @@ func shows(b *layout.Box) bool {
 	}
 	if b.Node != nil {
 		switch b.Node.Tag {
-		case "input", "select", "video":
+		case "input", "select", "video", "audio", "progress", "meter", "textarea", "::marker":
 			return true
 		}
 	}

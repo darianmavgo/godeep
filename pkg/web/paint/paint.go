@@ -8,7 +8,6 @@ import (
 	"math"
 
 	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/raster"
 )
@@ -206,6 +205,9 @@ func boxRadius(b *layout.Box) skia.Radii {
 	if b.Style != nil && plainField(b, b.Style.BorderColors) && isButton(b) && !restyled(b) {
 		return skia.Round(3) // a button as the browser draws it
 	}
+	if ownField(b) && layout.FieldType(b.Node) == "color" {
+		return skia.Round(3)
+	}
 	return styleRadii(b.Style, b.W, b.H)
 }
 
@@ -321,6 +323,12 @@ func (p painter) straight(b *layout.Box) {
 	// An anonymous box has its parent's style for its text,
 	// and the parent has already painted the background, border and shadows.
 	if inView && visible && !b.Anon {
+		if ownField(b) {
+			if ownRad.Max() == 0 {
+				defer p.corners(b)()
+			}
+			b = p.disabledField(b)
+		}
 		if b.Style != nil && b.Style.Backdrop != nil {
 			p.backdrop(b, ownRad)
 		}
@@ -379,7 +387,8 @@ func (p painter) straight(b *layout.Box) {
 				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), true)
 			}
 		}
-		p.border(b, ownRad)
+		p.withLegend(b, func(b *layout.Box) { p.border(b, ownRad) })
+		p.fileButton(b)
 		if b.Image != nil && b.ContentW > 0 && b.ContentH > 0 {
 			x0, y0, x1, y1 := p.onPixels(b.X+b.BorderW[3]+b.Pad[3], b.Y+b.BorderW[0]+b.Pad[0], b.ContentW, b.ContentH)
 			imgRad := ownRad.Grow(-b.BorderW[0])
@@ -451,19 +460,7 @@ func (p painter) straight(b *layout.Box) {
 	if inView && visible && b.Style != nil && !b.Anon {
 		p.outline(b, ownRad)
 	}
-	if inView && b.Focused && (b.Style == nil || b.Style.Outline.Style == "") && (b.Node == nil || b.Node.State&dom.Focus == 0 || b.Node.State&dom.FocusVisible != 0) {
-		ringCol := color.NRGBA{R: 76, G: 139, B: 245, A: 220}
-		if ownRad.Max() > 0.5 {
-			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
-			w0 := math.Round((b.X+b.W)*p.s) - x0
-			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
-			skia.StrokeRoundedRect(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), 2*p.s, ringCol)
-		} else {
-			p.rect(b.X, b.Y, b.W, 2, ringCol)
-			p.rect(b.X, b.Y+b.H-2, b.W, 2, ringCol)
-			p.rect(b.X, b.Y, 2, b.H, ringCol)
-			p.rect(b.X+b.W-2, b.Y, 2, b.H, ringCol)
-		}
+	if inView && b.Focused {
 		if b.CaretH > 0 {
 			caretCol := color.NRGBA{R: 242, G: 241, B: 237, A: 255}
 			if b.Style != nil && b.Style.Color.A > 0 {
@@ -506,8 +503,10 @@ func (p painter) border(b *layout.Box, rad skia.Radii) {
 	plain := plainField(b, cols)
 	if plain && restyled(b) {
 		plain = false
-		black := color.NRGBA{A: 255}
-		cols = [4]color.NRGBA{black, black, black, black}
+		if isButton(b) && !b.Node.HasAttr("disabled") {
+			black := color.NRGBA{A: 255}
+			cols = [4]color.NRGBA{black, black, black, black}
+		}
 	}
 	if plain {
 		bt, br, bb, bl = 1, 1, 1, 1

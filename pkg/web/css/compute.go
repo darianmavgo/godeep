@@ -107,18 +107,20 @@ type Style struct {
 	Width, Height        Length
 	MinWidth, MaxWidth   Length
 	MinHeight, MaxHeight Length
-	AspectRatio          float64   // width / height when > 0
-	ObjectFit            string    // fill, cover, contain
-	Appearance           string    // none: a form field is drawn by the page
-	Overflow             string    // visible, hidden (also for auto and scroll)
-	OverflowX, OverflowY string    // as they are written, or empty
-	FlowRoot             bool      // display is flow-root; Display says block
-	ScrollY              bool      // overflow-y is auto or scroll
-	TextOverflow         string    // clip, ellipsis
-	ListType             string    // of the marker of a list item; "" is disc
-	ListInside           bool      // the marker is on the first line
-	LineClamp            int       // the lines to show at most (-webkit-line-clamp), 0: all
-	Margin               [4]Length // top right bottom left
+	AspectRatio          float64     // width / height when > 0
+	ObjectFit            string      // fill, cover, contain
+	Appearance           string      // none: a form field is drawn by the page
+	Accent               color.NRGBA // of check boxes, sliders and the like, if it has one
+	Resize               string      // none: the corner of a textarea can't be dragged
+	Overflow             string      // visible, hidden (also for auto and scroll)
+	OverflowX, OverflowY string      // as they are written, or empty
+	FlowRoot             bool        // display is flow-root; Display says block
+	ScrollY              bool        // overflow-y is auto or scroll
+	TextOverflow         string      // clip, ellipsis
+	ListType             string      // of the marker of a list item; "" is disc
+	ListInside           bool        // the marker is on the first line
+	LineClamp            int         // the lines to show at most (-webkit-line-clamp), 0: all
+	Margin               [4]Length   // top right bottom left
 	Padding              [4]Length
 	BorderWidth          [4]float64 // pixels
 	BorderColor          color.NRGBA
@@ -316,6 +318,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		WordSpacing:     parent.WordSpacing,
 		SmallCaps:       parent.SmallCaps,
 		TextTransform:   parent.TextTransform,
+		Accent:          parent.Accent,
 		ListType:        parent.ListType,
 		ListInside:      parent.ListInside,
 		TabSize:         parent.TabSize,
@@ -444,6 +447,41 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if pseudoElem == "" {
 		if bg := strings.TrimSpace(n.Get("bgcolor")); bg != "" {
 			consider(&Decl{Prop: "background-color", Value: bg}, OriginAuthor, [3]int{0, 0, 0}, -2)
+		}
+		if n.Tag == "hr" {
+			hint := func(prop, val string) { consider(&Decl{Prop: prop, Value: val}, OriginAuthor, [3]int{0, 0, 0}, -2) }
+			px := func(name string) string {
+				v := strings.TrimSpace(n.Get(name))
+				if _, err := strconv.ParseFloat(v, 64); err == nil {
+					v += "px"
+				}
+				return v
+			}
+			if w := px("width"); w != "" {
+				hint("width", w)
+			}
+			col := strings.TrimSpace(n.Get("color"))
+			if col == "" && n.HasAttr("noshade") {
+				col = "darkgray"
+			}
+			if col != "" {
+				hint("background-color", col)
+			}
+			for _, side := range [4]string{"top", "right", "bottom", "left"} {
+				if col != "" {
+					hint("border-"+side+"-style", "solid")
+					hint("border-"+side+"-color", col)
+				}
+			}
+			if v, err := strconv.Atoi(strings.TrimSpace(n.Get("size"))); err == nil && v > 1 {
+				hint("height", strconv.Itoa(v-2)+"px")
+			}
+			switch strings.ToLower(n.Get("align")) {
+			case "left":
+				hint("margin-left", "0")
+			case "right":
+				hint("margin-right", "0")
+			}
 		}
 		if n.Tag == "table" || n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
 			if wa := strings.TrimSpace(n.Get("width")); wa != "" && n.Tag != "tr" {
@@ -1332,6 +1370,17 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propQuotes) {
 		st.Quotes = quoteMarks(strVal(propQuotes))
 	}
+	if has(propResize) {
+		st.Resize = strVal(propResize)
+	}
+	if has(propAccentColor) {
+		st.Accent = color.NRGBA{}
+		if c, current, ok := ParseColor(strVal(propAccentColor)); current {
+			st.Accent = st.Color
+		} else if ok {
+			st.Accent = c
+		}
+	}
 	if has(propAppearance) {
 		st.Appearance = strings.ToLower(strings.TrimSpace(strVal(propAppearance)))
 	}
@@ -1550,20 +1599,29 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	st.computeBorders(has, strVal, wins[:])
 	st.BorderColor = st.Color
+	w, _, _ := tableBorder(n)
+	own := w != "" // that of a table by its attribute is the text's
 	if has(propBorderColor) {
 		if c, current, ok := colVal(propBorderColor); ok && !current {
-			st.BorderColor = c
+			st.BorderColor, own = c, true
 		}
 	}
 	st.BorderColors = [4]color.NRGBA{st.BorderColor, st.BorderColor, st.BorderColor, st.BorderColor}
 	bcProps := [4]propID{propBorderTopColor, propBorderRightColor, propBorderBottomColor, propBorderLeftColor}
 	for i, pid := range bcProps {
+		own := own
 		if has(pid) {
 			if c, current, ok := colVal(pid); ok {
 				if current {
 					c = st.Color
 				}
-				st.BorderColors[i] = c
+				st.BorderColors[i], own = c, own || !current
+			}
+		}
+		switch st.BorderStyles[i] {
+		case LineInset, LineOutset, LineRidge, LineGroove:
+			if !own { // one that looks carved isn't of the text's color
+				st.BorderColors[i] = color.NRGBA{238, 238, 238, 255}
 			}
 		}
 	}

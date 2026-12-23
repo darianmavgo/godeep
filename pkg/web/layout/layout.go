@@ -36,6 +36,8 @@ type Box struct {
 	end      margins     // those at the bottom of what is in it, which stick out of it
 	abs      []*absChild // the elements out of the flow that are placed in it
 	CaretX   float64
+	Button   float64 // how wide the button of a file field is
+	Legend   *Box    // the one in the top border of a fieldset
 	CaretY   float64
 	CaretH   float64
 	Caption  [2]float64 // how much of the top and the bottom is a table's captions, which its background and border leave out
@@ -559,6 +561,11 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 	}()
 
+	if leg := e.legendOf(n, st); leg != nil {
+		back := e.raiseLegend(leg, pad[0]+bw[0], pad[0], contentW)
+		defer back(b)
+	}
+
 	b.least = 0
 	if mh, ok := css.Resolve(st.MinHeight, font, cbH); ok && st.MinHeight.Unit != css.UnitAuto {
 		if st.BoxSizing == "border-box" {
@@ -571,6 +578,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		contentH = e.layoutMenu(b, n, st, contentX, contentY, contentW, specH, heightSet)
 	case (n.Tag == "input" || n.Tag == "textarea") && len(n.Children) == 0:
 		contentH = e.layoutInput(b, n, st, contentX, contentY, contentW, specH, heightSet)
+	case isGauge(n): // what is in it is for browsers without them
 	case tbl != nil:
 		contentH = e.layoutTable(b, tbl, contentX, contentY, contentW, specH, heightSet, &absNodes)
 	case st.Display == "grid" || st.Display == "inline-grid":
@@ -707,7 +715,19 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		b.Focused = true
 	}
 	_, ownH, _ := e.fieldSize(n, st)
-	if n.Tag == "input" && (inType == "checkbox" || inType == "radio" || inType == "range") {
+	if n.Tag == "input" && (inType == "checkbox" || inType == "radio" || inType == "range" || inType == "color") {
+		return ownH
+	}
+	if inType == "file" && st.Appearance != "base" {
+		e.layoutFile(b, n, st, contentX, contentY, contentW)
+		return ownH
+	}
+	if n.Tag == "input" && IsDate(n) {
+		h := ownH
+		if heightSet {
+			h = specH
+		}
+		e.layoutDate(b, n, st, contentX, contentY, h)
 		return ownH
 	}
 	strutH, strutA, _ := e.strut(st)
@@ -723,7 +743,7 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		} else {
 			display = n.Get("placeholder")
 			isPlaceholder = true
-			col = color.NRGBA{R: 0x75, G: 0x75, B: 0x75, A: 255} // Chromium's default
+			col = placeholderColor
 			if st.Placeholder != nil {
 				col = st.Placeholder.Color
 				col.A = uint8(math.Round(float64(col.A) * st.Placeholder.Opacity))
@@ -759,6 +779,11 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		if vis.Len() > 0 {
 			if (isBtn || st.TextAlign == "center") && contentW > w {
 				lineX = contentX + (contentW-w)*0.5
+			} else if !isBtn && st.TextAlign == "right" && contentW > w {
+				lineX = contentX + contentW - w
+				if inType == "number" && st.Appearance != "none" && st.Appearance != "textfield" {
+					lineX = contentX + max(0, contentW-w-barWidth) // where its arrows show
+				}
 			}
 			b.Lines = []Line{{
 				Y:        lineY,

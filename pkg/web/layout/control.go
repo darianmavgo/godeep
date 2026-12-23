@@ -114,6 +114,15 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 		return face.Measure(buttonLabel(n)), strutH, true
 	case "range":
 		return 129, 16, true
+	case "color":
+		return 44, 23, true
+	case "file":
+		return math.Ceil(34 * face.Measure("0")), face.Ascent + face.Descent + 6, true
+	case "date", "time", "datetime-local", "month", "week":
+		typ := FieldType(n)
+		_, letters, fields := dateParts(typ, "")
+		iw, ih := dateIcon(typ, st.FontSize)
+		return float64(letters)*face.Measure("0") + float64(2*fields) + iw, max(ih, strutH+2), true
 	}
 	widest := face.Widest // there is room for that one once
 	if widest == 0 {
