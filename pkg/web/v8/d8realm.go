@@ -9,6 +9,7 @@ import (
 // decides whether another realm may touch it.
 type jsRealm struct {
 	global   *value.Object
+	cells    map[string]*value.Cell
 	token    int
 	detached bool
 }
@@ -61,8 +62,7 @@ func (iso *Isolate) CheckRealmAccess(v V) error {
 
 func (iso *Isolate) newRealm(sameToken bool) int {
 	iso.ensureRealms()
-	g := iso.newObj(iso.global.Proto)
-	g.MakeDict()
+	g := iso.newRealmGlobal()
 	token := iso.realms[iso.curRealm].token
 	if !sameToken {
 		iso.nextToken++
@@ -70,8 +70,24 @@ func (iso *Isolate) newRealm(sameToken bool) int {
 	}
 	id := len(iso.realms)
 	iso.markRealm(g, id)
-	iso.realms = append(iso.realms, jsRealm{global: g, token: token})
+	iso.realms = append(iso.realms, jsRealm{global: g, cells: map[string]*value.Cell{}, token: token})
 	return id
+}
+
+func (iso *Isolate) newRealmGlobal() *value.Object {
+	src := iso.realms[0].global
+	g := iso.newObj(src.Proto)
+	g.MakeDict()
+	for _, k := range src.Keys() {
+		if k == "globalThis" {
+			continue
+		}
+		if v, ok := src.Get(k); ok {
+			g.Define(k, v, value.HiddenFlags)
+		}
+	}
+	g.Define("globalThis", g.Self(), value.HiddenFlags)
+	return g
 }
 
 func (iso *Isolate) realmIndex(v V) (int, error) {
@@ -144,7 +160,58 @@ func (iso *Isolate) InstallD8Realm() {
 	iso.method(o, "navigateSameOrigin", 1, func(_ Ctx, _ V, a []V) (V, error) {
 		return value.Undefined(), iso.navigateRealm(arg(a, 0), true)
 	})
+	iso.method(o, "eval", 2, func(ctx Ctx, _ V, a []V) (V, error) {
+		i, err := iso.realmIndex(arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		src, err := ignition.ToStr(ctx, iso, arg(a, 1))
+		if err != nil {
+			return V{}, err
+		}
+		if len(a) > 2 && a[2].IsObject() {
+			if _, err := ignition.GetV(ctx, iso, a[2], "type"); err != nil {
+				return V{}, err
+			}
+		}
+		i, err = iso.realmIndex(arg(a, 0))
+		if err != nil {
+			return V{}, err
+		}
+		return iso.evalInRealm(ctx, i, src)
+	})
+	iso.method(o, "owner", 1, func(_ Ctx, _ V, a []V) (V, error) {
+		iso.ensureRealms()
+		v := arg(a, 0)
+		if !v.IsObject() {
+			return V{}, ignition.Throw(iso, "Error", "Invalid argument")
+		}
+		if o := v.Object(iso.shapes); o != nil {
+			if mark, ok := iso.realmOf[o]; ok {
+				if mark.detached {
+					return value.Undefined(), nil
+				}
+				return value.Smi(int32(mark.id)), nil
+			}
+		}
+		return value.Smi(int32(iso.curRealm)), nil
+	})
 	iso.global.Define("Realm", o.Self(), value.HiddenFlags)
+}
+
+func (iso *Isolate) evalInRealm(ctx Ctx, i int, src string) (V, error) {
+	r := iso.realms[i]
+	if r.detached || r.global == nil {
+		return V{}, ignition.Throw(iso, "Error", "Invalid realm index")
+	}
+	if r.cells == nil {
+		r.cells = map[string]*value.Cell{}
+		iso.realms[i].cells = r.cells
+	}
+	oldG, oldC, oldR := iso.global, iso.cells, iso.curRealm
+	iso.global, iso.cells, iso.curRealm = r.global, r.cells, i
+	defer func() { iso.global, iso.cells, iso.curRealm = oldG, oldC, oldR }()
+	return iso.Eval(ctx, src)
 }
 
 func (iso *Isolate) navigateRealm(v V, sameOrigin bool) error {
@@ -157,14 +224,13 @@ func (iso *Isolate) navigateRealm(v V, sameOrigin bool) error {
 	}
 	old := iso.realms[i]
 	iso.realmOf[old.global] = realmMark{id: i, detached: true}
-	g := iso.newObj(iso.global.Proto)
-	g.MakeDict()
+	g := iso.newRealmGlobal()
 	token := old.token
 	if !sameOrigin {
 		iso.nextToken++
 		token = iso.nextToken
 	}
 	iso.markRealm(g, i)
-	iso.realms[i] = jsRealm{global: g, token: token}
+	iso.realms[i] = jsRealm{global: g, cells: map[string]*value.Cell{}, token: token}
 	return nil
 }

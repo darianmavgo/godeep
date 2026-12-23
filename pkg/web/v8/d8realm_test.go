@@ -36,4 +36,11 @@ func TestD8RealmPrivateAccess(t *testing.T) {
 	if _, err := iso.Eval(context.Background(), `Realm.detachGlobal(0)`); err == nil || !strings.Contains(err.Error(), "Invalid realm index") {
 		t.Fatalf("detach main: %v", err)
 	}
+	v, err := iso.Eval(context.Background(), `
+		const r = Realm.createAllowCrossRealmAccess();
+		Realm.eval(r, "var n = 2; n + 3")
+	`)
+	if err != nil || v.ToString() != "5" {
+		t.Fatalf("eval: %v %s", err, v.ToString())
+	}
 }

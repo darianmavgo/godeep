@@ -341,7 +341,7 @@ func runWorker(root string, limit time.Duration, heap int) {
 // optimizer and heap.
 var (
 	skipFlags = regexp.MustCompile(`--(js-staging|harmony|js-(?:decorators|sum|upsert|source-phase|immutable|joint|error-is)|experimental|cppgc|fuzzing|trace|print|expose-(?:cputracemark|externalize|trigger|statistics|async-hooks|serialize)|shared|sandbox|wasm|liftoff|validate-asm|stress-wasm|prof|log|omit-quit|correctness)[\w-]*`)
-	skipUses  = regexp.MustCompile(`\b(Realm\.|WebAssembly|quit\(|readline\(|os\.system|testRunner|serializer|%(?:GetOptimizationStatus|HasOwnConstDataProperty|WasmCompile|Is[A-Z]\w*Wasm|SystemBreak))`)
+	skipUses  = regexp.MustCompile(`\b(WebAssembly|quit\(|readline\(|os\.system|testRunner|serializer|%(?:GetOptimizationStatus|HasOwnConstDataProperty|WasmCompile|Is[A-Z]\w*Wasm|SystemBreak))`)
 	marker    = regexp.MustCompile(`(?m)^// JS_BUNDLE_(SCRIPT|MODULE_ENTRYPOINT|MODULE)(?::(\S+))?.*$`)
 	imported  = regexp.MustCompile(`(modules|shadowrealm)-skip`) // by tests
 	native    = regexp.MustCompile(`%([A-Z_]\w*)\(`)

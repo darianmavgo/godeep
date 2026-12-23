@@ -114,12 +114,16 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	for _, line := range strings.Split(src, "\n") {
 		if l, ok := strings.CutPrefix(line, "// Files:"); ok {
 			for _, f := range strings.Fields(l) {
-				h, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
-				if err != nil {
-					r.Msg = err.Error()
-					return r
-				}
-				harness += "\n" + string(h)
+			h, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+			if err != nil {
+				r.Msg = err.Error()
+				return r
+			}
+			text, missing := expand(root, string(h), 0)
+			if missing != "" {
+				return result{Test: name, Status: "skip", Msg: missing}
+			}
+			harness += "\n" + text
 			}
 		}
 		if strings.HasPrefix(line, "// Flags:") && strings.Contains(line, "--throws") {
