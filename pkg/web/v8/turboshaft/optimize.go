@@ -345,7 +345,7 @@ func clobbers(op maglev.Op) bool {
 	case maglev.OpNop, maglev.OpPhi, maglev.OpCheckMaps, maglev.OpCheckFunction,
 		maglev.OpLoadTaggedField, maglev.OpStoreTaggedField, maglev.OpLoadPolymorphicField, maglev.OpStorePolymorphicField,
 		maglev.OpCreateObject, maglev.OpCreateArray, maglev.OpCloneArray, maglev.OpCreateRegExp, maglev.OpCreateClosure,
-		maglev.OpLoadContext, maglev.OpStoreContext, maglev.OpThrowIfHole,
+		maglev.OpLoadContext, maglev.OpStoreContext, maglev.OpThrowIfHole, maglev.OpRequireObject,
 		maglev.OpPushEnv, maglev.OpPopEnv, maglev.OpCopyEnv,
 		maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpJump, maglev.OpJumpLoop,
 		maglev.OpReturn, maglev.OpThrow:

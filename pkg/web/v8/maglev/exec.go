@@ -437,6 +437,24 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					return value.Value{}, err
 				}
 
+			case OpRequireObject:
+				if vals[n.R0].IsNullish() {
+					info.PC = n.PC
+					return value.Value{}, ignition.NotDestructurable(host, info, vals[n.R0])
+				}
+			case OpRuntime:
+				info.PC = n.PC
+				a := host.Regs(len(n.Inputs))
+				for i, id := range n.Inputs {
+					a[i] = vals[g.AllNodes[id].Reg]
+				}
+				v, err := ignition.RuntimeOp(ctx, host, info, env, args, a)
+				host.FreeRegs(a)
+				if err != nil {
+					return v, err
+				}
+				vals[n.Reg] = v
+
 			case OpCall, OpCallMethod, OpConstruct:
 				info.PC = n.PC
 				var this value.Value

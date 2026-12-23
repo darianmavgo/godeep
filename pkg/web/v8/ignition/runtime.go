@@ -1,0 +1,205 @@
+package ignition
+
+import "godeep/pkg/web/v8/value"
+
+// RuntimeUse is what an instruction reads and writes, for the optimizing
+// compilers, which call RuntimeOp for it.
+type RuntimeUse struct {
+	Regs   []int32 // registers read
+	Acc    bool    // reads the accumulator, which comes after the registers
+	SetAcc bool    // the result goes to the accumulator
+	SetReg int32   // the register it goes to, or -1
+}
+
+// Runtime reports whether RuntimeOp knows ins, and what ins uses.
+func Runtime(ins *Instruction) (RuntimeUse, bool) {
+	u := RuntimeUse{SetReg: -1}
+	switch ins.Op {
+	case OpCreateArgs, OpLdaHome, OpLdaSelf, OpLdaNewTarget, OpTemplateObject:
+		u.SetAcc = true
+	case OpGetSuperCtor, OpToKey:
+		u.Acc, u.SetAcc = true, true
+	case OpCopyDataProps, OpSetFuncName, OpSetProtoLit, OpArrayPush, OpArraySpread:
+		u.Regs, u.Acc = []int32{ins.A}, true
+	case OpCopyDataPropsExcept:
+		for i := int32(0); i < ins.B; i++ {
+			u.Regs = append(u.Regs, ins.A+i)
+		}
+		u.Acc, u.SetAcc = true, true
+	case OpDefineMethod, OpDefineKeyed:
+		u.Regs, u.Acc = []int32{ins.A, ins.B}, true
+	case OpDeleteNamedProperty, OpForInNext:
+		u.Regs, u.SetAcc = []int32{ins.A}, true
+	case OpDeleteKeyedProperty, OpDerivedReturn:
+		u.Regs, u.Acc, u.SetAcc = []int32{ins.A}, true, true
+	case OpGetSuper:
+		u.Regs, u.Acc, u.SetAcc = []int32{ins.A, ins.B}, true, true
+	case OpForInPrepare:
+		u.Acc, u.SetReg = true, ins.A
+	case OpCallAnyReceiverSpread, OpConstructSpread:
+		u.Regs, u.SetAcc = []int32{ins.A, ins.B}, true
+	case OpCallPropertySpread:
+		u.Regs, u.SetAcc = []int32{ins.A, ins.B, ins.C}, true
+	case OpSuperCall:
+		for i := int32(0); i < 3+max(ins.B, -ins.B); i++ {
+			u.Regs = append(u.Regs, ins.A+i)
+		}
+		u.SetAcc = true
+	case OpInitFields:
+		if ins.C == 1 {
+			u.Regs, u.Acc = []int32{ins.A}, true
+		} else {
+			u.Regs, u.Acc, u.SetAcc = []int32{ins.B}, true, true
+		}
+	default:
+		return u, false
+	}
+	return u, true
+}
+
+// RuntimeOp executes the instruction at info.PC of a function that runs in
+// optimized code. in holds what Runtime says that it reads. OpForInNext gives
+// undefined at the end.
+func RuntimeOp(ctx Ctx, h Host, info *CallInfo, env *value.Env, args, in []V) (v V, err error) {
+	ba := info.Fn.Bytecode.(*BytecodeArray)
+	ins := &ba.Code[info.PC]
+	var acc V
+	if len(in) > 0 {
+		acc = in[len(in)-1]
+	}
+	// text is for the helpers that tell the source text of an error.
+	text := func() *frame { return &frame{info: *info, ba: ba, env: env, args: args} }
+	switch ins.Op {
+	case OpCreateArgs:
+		return text().arguments(h, ins.A), nil
+	case OpLdaHome:
+		if o := info.Fn.HomeObj; o != nil {
+			v = o.Self()
+		}
+	case OpLdaSelf:
+		v = value.FromFunc(info.Fn)
+	case OpLdaNewTarget:
+		v = info.NewTarget
+	case OpTemplateObject:
+		v = templateObject(h, ba.Templates[ins.A])
+	case OpGetSuperCtor:
+		return GetProto(ctx, h, acc)
+	case OpToKey:
+		switch acc.Kind() {
+		case value.KindString, value.KindSmi:
+		case value.KindSymbol:
+			h.Shapes().Symbols[acc.Sym().Key] = acc.Sym()
+		default:
+			k, err := ToKey(ctx, h, acc)
+			if err != nil {
+				return V{}, err
+			}
+			return KeyValue(h, k), nil
+		}
+		return acc, nil
+	case OpCopyDataProps:
+		err = CopyData(ctx, h, in[0].Obj(), acc, nil)
+	case OpCopyDataPropsExcept:
+		return copyExcept(ctx, h, in[:len(in)-1], acc)
+	case OpSetFuncName:
+		setFuncName(h, acc, in[0], ins.B)
+	case OpSetProtoLit:
+		if acc.IsObject() || acc.Kind() == value.KindNull {
+			in[0].Obj().Proto = acc.Object(h.Shapes())
+		}
+	case OpArrayPush:
+		a := in[0].Arr()
+		a.Elements = append(a.Elements, acc)
+	case OpArraySpread:
+		a := in[0].Arr()
+		if acc.Kind() == value.KindArray && h.PlainArrayIteration(acc.Arr()) && acc.Arr().Dense() {
+			a.Elements = append(a.Elements, acc.Arr().Elements...)
+			break
+		}
+		a.Elements, err = text().spread(ctx, h, a.Elements, acc)
+	case OpDefineMethod:
+		err = defineMethod(ctx, h, in[0], in[1], acc, ins.C)
+	case OpDefineKeyed:
+		var k string
+		if k, err = ToKey(ctx, h, in[1]); err == nil {
+			in[0].Obj().Define(k, acc, value.DefaultFlags)
+		}
+	case OpDeleteNamedProperty:
+		return deleteProp(ctx, h, in[0], ba.Names[ins.B], ins.C == 1)
+	case OpDeleteKeyedProperty:
+		return deleteKeyed(ctx, h, in[0], acc, ins.C == 1)
+	case OpGetSuper:
+		return getSuper(ctx, h, in[0], acc, in[1])
+	case OpForInPrepare:
+		o, err := forInPrepare(ctx, h, acc)
+		if err != nil {
+			return V{}, err
+		}
+		return value.FromObject(o), nil
+	case OpForInNext:
+		k, ok, err := forInNext(ctx, h, in[0].Obj().Data.(*forIn))
+		if !ok {
+			k = V{}
+		}
+		return k, err
+	case OpCallAnyReceiverSpread:
+		if !in[0].IsCallable() {
+			return V{}, text().notCallable(h, in[0])
+		}
+		return h.Call(ctx, in[0], V{}, in[1].Arr().Elements)
+	case OpCallPropertySpread:
+		if !in[1].IsCallable() {
+			return V{}, text().notCallable(h, in[1])
+		}
+		return h.Call(ctx, in[1], in[0], in[2].Arr().Elements)
+	case OpConstructSpread:
+		if !in[0].IsConstructor() {
+			return V{}, text().notConstructor(h, in[0])
+		}
+		return h.Construct(ctx, in[0], in[1].Arr().Elements, in[0])
+	case OpSuperCall:
+		a := in[3:]
+		if ins.B < 0 {
+			a = a[0].Arr().Elements
+		}
+		return superConstruct(ctx, h, in[1], in[0].Fn(), a, in[2])
+	case OpInitFields:
+		if ins.C == 1 {
+			return V{}, InitFields(ctx, h, in[0].Fn(), acc)
+		}
+		if acc.Kind() != value.KindHole {
+			return V{}, Throw(h, "ReferenceError", "Super constructor may only be called once")
+		}
+		return in[0], nil
+	case OpDerivedReturn:
+		switch {
+		case in[0].IsObject():
+			return in[0], nil
+		case in[0].Kind() != value.KindUndefined:
+			return V{}, Throw(h, "TypeError", "Derived constructors may only return object or undefined")
+		case acc.Kind() == value.KindHole:
+			return V{}, throwName(h, ".this")
+		}
+		return acc, nil
+	}
+	return v, err
+}
+
+// NotDestructurable is the error of the OpRequireObject at info.PC.
+func NotDestructurable(h Host, info *CallInfo, v V) error {
+	ba := info.Fn.Bytecode.(*BytecodeArray)
+	f := &frame{info: *info, ba: ba}
+	return f.notDestructurable(h, v, &ba.Code[info.PC])
+}
+
+// copyExcept makes an object of the properties of v but those named by keys.
+func copyExcept(ctx Ctx, h Host, keys []V, v V) (V, error) {
+	except := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		s, _ := ToKey(ctx, h, k)
+		except[s] = true
+	}
+	o := value.NewObject(h.Shapes(), h.ObjectProto())
+	err := CopyData(ctx, h, o, v, except)
+	return value.FromObject(o), err
+}

@@ -57,6 +57,7 @@ func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this V, args
 		if g != nil {
 			info := iso.newInfo()
 			info.Fn, info.This, info.Ctor = fn, this, newTarget.Kind() != value.KindUndefined
+			info.NewTarget = newTarget
 			v, err := maglev.Exec(ctx, iso, info, g, args)
 			iso.freeCallInfo(info)
 			return v, err

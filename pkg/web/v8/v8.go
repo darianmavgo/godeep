@@ -549,7 +549,7 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 		return iso.callNative(ctx, fn, V{}, args, newTarget)
 	}
 	if fn.IsDerived {
-		return ignition.RunWithTarget(ctx, iso, fn, value.Hole(), args, newTarget)
+		return iso.callJS(ctx, fn, value.Hole(), args, newTarget)
 	}
 	proto, err := ignition.ProtoFromCtor(ctx, iso, newTarget, iso.objProto)
 	if err != nil {

@@ -126,6 +126,8 @@ const (
 	OpGenericCompare // Imm is the bytecode
 	OpGenericLoadNamed
 	OpGenericStoreNamed
+	OpRequireObject // TypeError for undefined and null
+	OpRuntime       // whatever ignition.RuntimeOp does for the bytecode at PC
 
 	// Calls & Construction
 	OpCall

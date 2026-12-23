@@ -175,6 +175,8 @@ func (b *builder) build() error {
 			if pc+1 < n {
 				leaders[pc+1] = true
 			}
+		case ignition.OpForInNext:
+			leaders[int(ins.B)], leaders[pc+1] = true, true
 		case ignition.OpJumpLoop:
 			leaders[int(ins.A)] = true
 			loopHeaders[int(ins.A)] = true
@@ -593,8 +595,21 @@ func (b *builder) build() error {
 				b.emit(OpThrow, RepTagged, b.ensureTagged(b.accNode))
 				terminated = true
 
+			case ignition.OpRequireObject:
+				b.emit(OpRequireObject, RepTagged, b.ensureTagged(b.accNode))
+
+			case ignition.OpForInNext:
+				b.runtime(&code[pc])
+				br := b.emit(OpBranchIfUndefined, RepTagged, b.accNode)
+				br.TrueBlock, br.FalseBlock = b.pcToBlk[int(ins.B)], b.pcToBlk[pc+1]
+				addForwardEdge(bi, br.TrueBlock)
+				addForwardEdge(bi, br.FalseBlock)
+				terminated = true
+
 			default:
-				return fmt.Errorf("maglev: unsupported opcode %s", ins.Op)
+				if !b.runtime(&code[pc]) {
+					return fmt.Errorf("maglev: unsupported opcode %s", ins.Op)
+				}
 			}
 		}
 
@@ -628,6 +643,29 @@ func (b *builder) ic(ins ignition.Instruction) *value.PropertyIC {
 		return &value.PropertyIC{}
 	}
 	return &b.fb.PropertyICs[ins.FBSlot]
+}
+
+// runtime emits a call of ignition.RuntimeOp, if that knows ins.
+func (b *builder) runtime(ins *ignition.Instruction) bool {
+	u, ok := ignition.Runtime(ins)
+	if !ok {
+		return false
+	}
+	in := make([]int, 0, len(u.Regs)+1)
+	for _, r := range u.Regs {
+		in = append(in, b.ensureTagged(b.regState[r]))
+	}
+	if u.Acc {
+		in = append(in, b.ensureTagged(b.accNode))
+	}
+	n := b.emit(OpRuntime, RepTagged, in...)
+	if u.SetAcc {
+		b.accNode = n.ID
+	}
+	if u.SetReg >= 0 {
+		b.regState[u.SetReg] = n.ID
+	}
+	return true
 }
 
 func (b *builder) unary(op ignition.Opcode) {

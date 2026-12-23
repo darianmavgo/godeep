@@ -90,6 +90,8 @@ type CallInfo struct {
 	// Promise is what a running async function settles.
 	Promise *value.JSPromise
 	Depth   int
+	// NewTarget is set for optimized code only; a frame has its own.
+	NewTarget V
 }
 
 // FrameState holds an Ignition register frame for deoptimization resumption
@@ -207,7 +209,7 @@ func SetArgs(h Host, ba *BytecodeArray, regs, args []V) {
 
 // RunFromFrame continues a function whose optimized code gave up at st.
 func RunFromFrame(ctx Ctx, h Host, info *CallInfo, st FrameState) (V, error) {
-	f := &frame{info: CallInfo{Fn: info.Fn, This: info.This}, ba: info.Fn.Bytecode.(*BytecodeArray), pc: st.PC, acc: st.Acc, regs: st.Regs, args: st.Args, env: st.Env}
+	f := &frame{info: CallInfo{Fn: info.Fn, This: info.This}, ba: info.Fn.Bytecode.(*BytecodeArray), pc: st.PC, acc: st.Acc, regs: st.Regs, args: st.Args, env: st.Env, newTarget: info.NewTarget}
 	f.info.Up, f.info.Depth = info.Up, info.Depth
 	// The entry of the optimized frame stays on the stack: keep it current.
 	f.live = info
@@ -629,14 +631,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpCopyDataProps:
 			err = CopyData(ctx, h, regs[ins.A].Obj(), acc, nil)
 		case OpCopyDataPropsExcept:
-			except := make(map[string]bool, ins.B)
-			for _, k := range regs[ins.A : ins.A+ins.B] {
-				s, _ := ToKey(ctx, h, k)
-				except[s] = true
-			}
-			o := value.NewObject(h.Shapes(), h.ObjectProto())
-			err = CopyData(ctx, h, o, acc, except)
-			acc = value.FromObject(o)
+			acc, err = copyExcept(ctx, h, regs[ins.A:ins.A+ins.B], acc)
 		case OpRequireObject:
 			if acc.IsNullish() {
 				err = f.notDestructurable(h, acc, ins)
