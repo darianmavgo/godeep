@@ -150,7 +150,12 @@ func (e *Engine) Loop(ctx context.Context, g *maglev.Graph, head *maglev.Block, 
 	return x.blk, x.at, left == 0
 }
 
-func (e *Engine) compile(ctx context.Context, g *maglev.Graph, head *maglev.Block, l *loop) bool {
+func (e *Engine) compile(ctx context.Context, g *maglev.Graph, head *maglev.Block, l *loop) (ok bool) {
+	defer func() {
+		if recover() != nil { // wazero, if there is no room for the code
+			ok = false
+		}
+	}()
 	s := find(g, head)
 	if s == nil {
 		return false
