@@ -66,11 +66,11 @@
     if (!id) return null;
     let w = wrapperOf(id);
     if (w) return w;
-    const [type, tag, ns] = D("info", id);
+    const [type, tag, ns] = rawD("info", id);
     return wrapKnown(id, type, tag, ns);
   }
   const wrapList = (ids) => ids.map(wrap);
-  define(_int, "__rects", (els) => D("rects", els.map(idOf)));
+  define(_int, "__rects", (els) => rawD("rects", els.map(idOf)));
   define(_int, "__wrap", wrap);
   define(_int, "__idOf", idOf);
 
@@ -125,42 +125,58 @@
   }
   define(_int, "__Targets", Targets);
   define(_int, "__Observers", Observers);
-  const observers = new Observers();
   const pending = []; // observers with records
   let mutationQueued = false;
+  // What the observers of a node want is also kept with the node in Go, so
+  // that a change nobody watches costs one look at the nodes above it.
+  const KINDS = { childList: 1, attributes: 2, characterData: 4 };
+  const watched = (n, type) => observing && rawD("watched", n[ID], KINDS[type]);
+  let observing = false; // a script has observed something
+  const setWatch = (n) => {
+    let own = 0, below = 0;
+    for (const o of n[OBS]) {
+      if (!(o instanceof MutationObserver)) continue;
+      const opt = o._targets.get(n);
+      const kinds = (opt.childList ? 1 : 0) | (opt.attributes ? 2 : 0) | (opt.characterData ? 4 : 0);
+      own |= kinds;
+      if (opt.subtree) below |= kinds;
+    }
+    rawD("watch", n[ID], own, below);
+  };
   function record(type, target, extra) {
-    if (!observers.size) return;
     let any = false;
-    for (const o of observers.list()) {
-      for (const node of o._targets.keys()) {
-        const isSelf = node === target, opt = o._targets.get(node);
-        if (!isSelf && !(opt.subtree && node.contains(target))) continue;
-        if (type === "childList" && !opt.childList) continue;
-        if (type === "attributes" && !opt.attributes) continue;
+    const interested = new Map(); // observer to whether it wants the old value
+    for (const id of rawD("watchers", target[ID], KINDS[type])) {
+      const node = wrap(id);
+      for (const o of node[OBS]) {
+        if (!(o instanceof MutationObserver)) continue;
+        const opt = o._targets.get(node);
+        if (node !== target && !opt.subtree || !opt[type]) continue;
         if (type === "attributes" && opt.attributeFilter && !opt.attributeFilter.includes(extra.attributeName)) continue;
-        if (type === "characterData" && !opt.characterData) continue;
-        const rec = Object.assign(new MutationRecord(), {
-          type,
-          target,
-          addedNodes: new NodeList(extra.addedNodes || []),
-          removedNodes: new NodeList(extra.removedNodes || []),
-          previousSibling: extra.previousSibling || null,
-          nextSibling: extra.nextSibling || null,
-          attributeName: extra.attributeName || null,
-          attributeNamespace: extra.attributeNamespace || null,
-          oldValue: extra.oldValue !== undefined ? extra.oldValue : null,
-        });
-        if (!(type === "attributes" && opt.attributeOldValue) && !(type === "characterData" && opt.characterDataOldValue)) rec.oldValue = null;
-        if (o._records.push(rec) === 1) pending.push(o);
-        any = true;
-        break;
+        const old = type === "attributes" && opt.attributeOldValue || type === "characterData" && opt.characterDataOldValue;
+        interested.set(o, !!old || !!interested.get(o));
       }
+    }
+    for (const [o, old] of interested) {
+      const rec = Object.assign(new MutationRecord(), {
+        type,
+        target,
+        addedNodes: new NodeList(extra.addedNodes || []),
+        removedNodes: new NodeList(extra.removedNodes || []),
+        previousSibling: extra.previousSibling || null,
+        nextSibling: extra.nextSibling || null,
+        attributeName: extra.attributeName || null,
+        attributeNamespace: extra.attributeNamespace || null,
+        oldValue: old && extra.oldValue !== undefined ? extra.oldValue : null,
+      });
+      if (o._records.push(rec) === 1) pending.push(o);
+      any = true;
     }
     if (any && !mutationQueued) {
       mutationQueued = true;
       Promise.resolve().then(() => {
         mutationQueued = false;
-        for (const o of pending.splice(0)) {
+        for (const o of pending.splice(0).sort((a, b) => a._targets._no - b._targets._no)) {
           if (!o._records.length) continue;
           const recs = o._records; o._records = [];
           _int.__guard(o._cb, o, [recs, o]);
@@ -175,9 +191,15 @@
       if (opt.attributeOldValue || opt.attributeFilter) opt.attributes = true;
       if (opt.characterDataOldValue) opt.characterData = true;
       this._targets.set(target, opt);
-      observers.add(this);
+      observing = true;
+      setWatch(target);
     }
-    disconnect() { this._targets.clear(); this._records = []; observers.delete(this); }
+    disconnect() {
+      const targets = this._targets.keys();
+      this._targets.clear();
+      this._records = [];
+      targets.forEach(setWatch);
+    }
     takeRecords() { const r = this._records; this._records = []; return r; }
   }
   define(g, "MutationObserver", MutationObserver);
@@ -250,7 +272,7 @@
   const inOrderScript = (e) => explicitSync.has(e) && !e.hasAttribute("async") && e.hasAttribute("src") && String(e.getAttribute("type") || "").trim().toLowerCase() !== "module";
   function connected(node) {
     if (node[NT] !== 1 && node[NT] !== 11) return;
-    const els = D("arrivals", node[ID], !!(g.customElements && _int.__hasCustom()));
+    const els = rawD("arrivals", node[ID], !!(g.customElements && _int.__hasCustom()));
     let moved = false; // a callback may have taken a later element out again
     for (let i = 0; i < els.length; i += 3) {
       const id = els[i], t = els[i + 1];
@@ -271,7 +293,7 @@
   }
   function disconnected(node) {
     if (!node || node[NT] !== 1 || !g.customElements || !_int.__hasCustom()) return;
-    const els = D("customs", node[ID]);
+    const els = rawD("customs", node[ID]);
     for (let i = 0; i < els.length; i += 3) {
       const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]);
       if (typeof e.disconnectedCallback === "function") _int.__guard(e.disconnectedCallback, e, []);
@@ -300,26 +322,26 @@
     }
     get baseURI() { checkNode(this); return document.baseURI; }
     get ownerDocument() { checkNode(this); return this[NT] === 9 ? null : g.document; }
-    get parentNode() { return wrap(D("parent", checkNode(this))); }
+    get parentNode() { return wrap(rawD("parent", checkNode(this))); }
     get parentElement() { const p = this.parentNode; return p && p.nodeType === 1 ? p : null; }
-    get childNodes() { return nodeList(D("children", checkNode(this))); }
-    get firstChild() { return wrap(D("first", checkNode(this))); }
-    get lastChild() { return wrap(D("last", checkNode(this))); }
-    get nextSibling() { return wrap(D("next", checkNode(this))); }
-    get previousSibling() { return wrap(D("prev", checkNode(this))); }
-    hasChildNodes() { return D("count", checkNode(this)) > 0; }
-    get isConnected() { return D("contains", D("doc"), checkNode(this)); }
+    get childNodes() { return nodeList(rawD("children", checkNode(this))); }
+    get firstChild() { return wrap(rawD("first", checkNode(this))); }
+    get lastChild() { return wrap(rawD("last", checkNode(this))); }
+    get nextSibling() { return wrap(rawD("next", checkNode(this))); }
+    get previousSibling() { return wrap(rawD("prev", checkNode(this))); }
+    hasChildNodes() { return rawD("count", checkNode(this)) > 0; }
+    get isConnected() { return rawD("connected", checkNode(this)); }
     getRootNode() { checkNode(this); let n = this; for (let p = n.parentNode; p; p = p.parentNode) n = p; return n; }
-    get nodeValue() { const id = checkNode(this); const t = this[NT]; return t === 3 || t === 8 ? D("data", id) : null; }
+    get nodeValue() { const id = checkNode(this); const t = this[NT]; return t === 3 || t === 8 ? rawD("data", id) : null; }
     set nodeValue(v) { checkNode(this); const t = this[NT]; if (t === 3 || t === 8) this.data = v; }
     get textContent() {
       const id = checkNode(this);
       const t = this[NT];
       if (t === 9 || t === 10) return null;
-      if (t === 3 || t === 8) return D("data", id);
+      if (t === 3 || t === 8) return rawD("data", id);
       syncCache();
       if (textCache.has(id)) return textCache.get(id);
-      const v = D("text", id);
+      const v = rawD("text", id);
       textCache.set(id, v);
       return v;
     }
@@ -327,9 +349,9 @@
       const t = this.nodeType;
       if (t === 3 || t === 8) { this.data = v; return; }
       if (t === 9 || t === 10) return;
-      const removed = observers.size ? Array.from(this.childNodes) : [];
+      const removed = watched(this, "childList") ? Array.from(this.childNodes) : null;
       D("setText", this[ID], v == null ? "" : String(v));
-      if (observers.size) {
+      if (removed) {
         const added = Array.from(this.childNodes);
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
@@ -339,12 +361,13 @@
       need(c, "insertBefore");
       const frag = c.nodeType === 11;
       const fragKids = frag ? Array.from(c.childNodes) : null;
-      const added = observers.size ? (frag ? fragKids : [c]) : null;
+      const added = watched(this, "childList") ? (frag ? fragKids : [c]) : null;
       const wasConnected = !frag && c.nodeType === 1 && c.isConnected;
-      const oldParent = !frag && observers.size ? c.parentNode : null;
+      let oldParent = !frag && observing ? c.parentNode : null;
+      if (oldParent && !watched(oldParent, "childList")) oldParent = null;
       const oldPrev = oldParent ? c.previousSibling : null;
       const oldNext = oldParent ? c.nextSibling : null;
-      const prevSib = observers.size ? (ref ? ref.previousSibling : this.lastChild) : null;
+      const prevSib = added ? (ref ? ref.previousSibling : this.lastChild) : null;
       if (oldParent) record("childList", oldParent, { removedNodes: [c], previousSibling: oldPrev, nextSibling: oldNext });
       call("insert", this[ID], c[ID], idOf(ref));
       if (wasConnected) disconnected(c);
@@ -357,37 +380,37 @@
     }
     removeChild(c) {
       need(c, "removeChild");
-      if (D("parent", c[ID]) !== this[ID]) throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError");
+      if (rawD("parent", c[ID]) !== this[ID]) throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError");
       const wasConnected = c.nodeType === 1 && c.isConnected;
-      const next = observers.size ? c.nextSibling : null, prev = observers.size ? c.previousSibling : null;
+      const seen = watched(this, "childList"), next = seen ? c.nextSibling : null, prev = seen ? c.previousSibling : null;
       D("remove", c[ID]);
       if (wasConnected) disconnected(c);
-      record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
+      if (seen) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
       return c;
     }
     replaceChild(n, old) {
       need(n, "replaceChild"); need(old, "replaceChild");
       const frag = n.nodeType === 11;
       const fragKids = frag ? Array.from(n.childNodes) : null;
-      const added = observers.size ? (frag ? fragKids : [n]) : null;
-      const prevSib = observers.size ? old.previousSibling : null;
-      const nextSib = observers.size ? old.nextSibling : null;
+      const added = watched(this, "childList") ? (frag ? fragKids : [n]) : null;
+      const prevSib = added ? old.previousSibling : null;
+      const nextSib = added ? old.nextSibling : null;
       const oldWasConnected = old.nodeType === 1 && old.isConnected;
       call("replace", this[ID], n[ID], old[ID]);
       if (oldWasConnected) disconnected(old);
-      if (observers.size) record("childList", this, { addedNodes: added, removedNodes: [old], previousSibling: prevSib, nextSibling: nextSib });
+      if (added) record("childList", this, { addedNodes: added, removedNodes: [old], previousSibling: prevSib, nextSibling: nextSib });
       if (this.isConnected) {
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
       return old;
     }
-    cloneNode(deep = false) { return wrap(D("clone", this[ID], !!deep)); }
-    contains(o) { return o != null && D("contains", this[ID], idOf(o)); }
-    compareDocumentPosition(o) { return D("compare", this[ID], need(o, "compareDocumentPosition")); }
+    cloneNode(deep = false) { return wrap(rawD("clone", this[ID], !!deep)); }
+    contains(o) { return o != null && rawD("contains", this[ID], idOf(o)); }
+    compareDocumentPosition(o) { return rawD("compare", this[ID], need(o, "compareDocumentPosition")); }
     isSameNode(o) { return this === o; }
     isEqualNode(o) {
       if (!o || o.nodeType !== this.nodeType) return false;
-      if (this.nodeType === 1 || this.nodeType === 11) return D("outerHTML", this[ID]) === D("outerHTML", o[ID]) && D("innerHTML", this[ID]) === D("innerHTML", o[ID]);
+      if (this.nodeType === 1 || this.nodeType === 11) return rawD("outerHTML", this[ID]) === rawD("outerHTML", o[ID]) && rawD("innerHTML", this[ID]) === rawD("innerHTML", o[ID]);
       return this.nodeName === o.nodeName && this.nodeValue === o.nodeValue;
     }
     normalize() {
@@ -422,10 +445,10 @@
 
   // ParentNode and ChildNode mixins
   const parentNode = {
-    get children() { return collection(D("elements", this[ID])); },
-    get childElementCount() { return D("elements", this[ID]).length; },
-    get firstElementChild() { const e = D("elements", this[ID]); return wrap(e[0] || 0); },
-    get lastElementChild() { const e = D("elements", this[ID]); return wrap(e[e.length - 1] || 0); },
+    get children() { return collection(rawD("elements", this[ID])); },
+    get childElementCount() { return rawD("elements", this[ID]).length; },
+    get firstElementChild() { const e = rawD("elements", this[ID]); return wrap(e[0] || 0); },
+    get lastElementChild() { const e = rawD("elements", this[ID]); return wrap(e[e.length - 1] || 0); },
     append(...a) { this.appendChild(oneNode(a)); },
     prepend(...a) { this.insertBefore(oneNode(a), this.firstChild); },
     replaceChildren(...a) { while (this.firstChild) this.removeChild(this.firstChild); if (a.length) this.append(...a); },
@@ -448,10 +471,10 @@
     },
     getElementsByTagName(t) {
       const s = String(t), low = s === "*" ? "*" : s.toLowerCase();
-      return collectionTag(D("byTag", this[ID], low), low);
+      return collectionTag(rawD("byTag", this[ID], low), low);
     },
-    getElementsByTagNameNS(ns, t) { return collection(D("byTag", this[ID], String(t))); },
-    getElementsByClassName(c) { return collection(D("byClass", this[ID], String(c))); },
+    getElementsByTagNameNS(ns, t) { return collection(rawD("byTag", this[ID], String(t))); },
+    getElementsByClassName(c) { return collection(rawD("byClass", this[ID], String(c))); },
   };
   const childNode = {
     get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; },
@@ -465,11 +488,11 @@
 
   // ---- CharacterData ------------------------------------------------------
   class CharacterData extends Node {
-    get data() { return D("data", this[ID]); }
+    get data() { return rawD("data", this[ID]); }
     set data(v) {
-      const old = observers.size ? this.data : null;
+      const seen = watched(this, "characterData"), old = seen ? this.data : null;
       D("setData", this[ID], v == null ? "" : String(v));
-      record("characterData", this, { oldValue: old });
+      if (seen) record("characterData", this, { oldValue: old });
     }
     get length() { return this.data.length; }
     substringData(o, c) { return this.data.substr(o, c); }
@@ -490,7 +513,7 @@
   }
   class Comment extends CharacterData {}
   class DocumentType extends Node {
-    get name() { return D("info", this[ID])[1]; }
+    get name() { return rawD("info", this[ID])[1]; }
     get publicId() { return ""; }
     get systemId() { return ""; }
   }
@@ -500,7 +523,7 @@
       const sid = String(id), key = this[ID] + "\0" + sid;
       syncCache();
       if (byIdCache.has(key)) return byIdCache.get(key);
-      const res = wrap(D("byId", this[ID], sid));
+      const res = wrap(rawD("byId", this[ID], sid));
       byIdCache.set(key, res);
       return res;
     }
@@ -509,9 +532,9 @@
   class ShadowRoot extends DocumentFragment {
     get host() { return this._host; }
     get mode() { return this._mode; }
-    get innerHTML() { return D("innerHTML", this[ID]); }
+    get innerHTML() { return rawD("innerHTML", this[ID]); }
     set innerHTML(v) {
-      const removed = observers.size ? Array.from(this.childNodes) : null;
+      const removed = watched(this, "childList") ? Array.from(this.childNodes) : null;
       D("setInnerHTML", this[ID], String(v));
       if (removed) {
         const added = Array.from(this.childNodes);
@@ -531,6 +554,7 @@
   class DOMTokenList {
     constructor(el, attr) { this._el = el; this._attr = attr; }
     _get() { const v = this._el.getAttribute(this._attr); return v ? v.split(/[\t\n\f\r ]+/).filter(Boolean) : []; }
+    _plain() { const el = this._el; return this._attr === "class" && !el.attributeChangedCallback && !watched(el, "attributes"); }
     _set(list) { this._el.setAttribute(this._attr, list.join(" ")); }
     get length() { return this._get().length; }
     get value() { return this._el.getAttribute(this._attr) || ""; }
@@ -538,7 +562,7 @@
     item(i) { return this._get()[i] ?? null; }
     contains(t) { return this._get().includes(String(t)); }
     add(...ts) {
-      if (this._attr === "class" && !observers.size && ts.length === 1) {
+      if (this._plain() && ts.length === 1) {
         const t = String(ts[0]);
         if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
         if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
@@ -550,7 +574,7 @@
       this._set(l);
     }
     remove(...ts) {
-      if (this._attr === "class" && !observers.size && ts.length === 1) {
+      if (this._plain() && ts.length === 1) {
         D("classOp", this._el[ID], "remove", String(ts[0]));
         return;
       }
@@ -560,7 +584,7 @@
       t = String(t);
       if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
       if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
-      if (this._attr === "class" && !observers.size && force === undefined) {
+      if (this._plain() && force === undefined) {
         return !!D("classOp", this._el[ID], "toggle", t);
       }
       const has = this.contains(t);
@@ -759,7 +783,7 @@
   class Element extends Node {
     get tagName() { return this.nodeName; }
     get localName() { checkNode(this); return this[LN]; }
-    get namespaceURI() { return nsURI(D("info", checkNode(this))[2]); }
+    get namespaceURI() { return nsURI(rawD("info", checkNode(this))[2]); }
     get prefix() { checkNode(this); return null; }
     get id() { return this.getAttribute("id") || ""; }
     set id(v) { this.setAttribute("id", v); }
@@ -776,25 +800,24 @@
     set elementTiming(v) { this.setAttribute("elementtiming", v); }
     get customElementRegistry() { checkNode(this); return g.customElements || null; }
     get activeViewTransition() { checkNode(this); return null; }
-    getAttribute(n) { return D("getAttr", checkNode(this), String(n)); }
-    getAttributeNS(ns, n) { return D("getAttr", checkNode(this), String(n)); }
-    hasAttribute(n) { return D("hasAttr", checkNode(this), String(n)); }
-    hasAttributeNS(ns, n) { return D("hasAttr", checkNode(this), String(n)); }
-    hasAttributes() { return D("attrs", checkNode(this)).length > 0; }
+    getAttribute(n) { return rawD("getAttr", checkNode(this), String(n)); }
+    getAttributeNS(ns, n) { return rawD("getAttr", checkNode(this), String(n)); }
+    hasAttribute(n) { return rawD("hasAttr", checkNode(this), String(n)); }
+    hasAttributeNS(ns, n) { return rawD("hasAttr", checkNode(this), String(n)); }
+    hasAttributes() { return rawD("attrs", checkNode(this)).length > 0; }
     setAttribute(n, v) {
       n = String(n);
       if (!validAttrNames.has(n)) {
         if (!/^[^\t\n\f\r />=\x00]+$/.test(n)) throw new DOMException("'" + n + "' is not a valid attribute name.", "InvalidCharacterError");
         if (validAttrNames.size < 512) validAttrNames.add(n);
       }
-      const old = observers.size ? this.getAttribute(n) : null;
-      const cb = this.attributeChangedCallback;
-      const prev = cb ? this.getAttribute(n) : null;
+      const seen = watched(this, "attributes"), cb = this.attributeChangedCallback;
+      const old = seen || cb ? this.getAttribute(n) : null;
       const low = n.toLowerCase();
       const relink = this[LN] === "link" && (low === "href" || low === "rel") && this.getAttribute(n) !== String(v);
       D("setAttr", this[ID], n, String(v));
-      if (observers.size) record("attributes", this, { attributeName: n.toLowerCase(), oldValue: old });
-      if (cb) { const obs = this.constructor.observedAttributes; if (obs && obs.includes(n.toLowerCase())) _int.__guard(cb, this, [n.toLowerCase(), prev, String(v)]); }
+      if (seen) record("attributes", this, { attributeName: low, oldValue: old });
+      if (cb) { const obs = this.constructor.observedAttributes; if (obs && obs.includes(low)) _int.__guard(cb, this, [low, old, String(v)]); }
       if (relink || this[LN] === "img" && low === "src" && String(v) !== "") __host("resource", this[ID]);
     }
     setAttributeNS(ns, n, v) { this.setAttribute(String(n).replace(/^.*:/, ""), v); }
@@ -802,11 +825,11 @@
       n = String(n);
       const low = n.toLowerCase();
       const cb = this.attributeChangedCallback;
-      const needOld = observers.size > 0 || !!cb;
+      const seen = watched(this, "attributes"), needOld = seen || !!cb;
       const had = needOld ? this.hasAttribute(n) : false;
       const old = had ? this.getAttribute(n) : null;
       D("removeAttr", this[ID], n);
-      if (had && observers.size) record("attributes", this, { attributeName: low, oldValue: old });
+      if (had && seen) record("attributes", this, { attributeName: low, oldValue: old });
       if (had && cb) {
         const obs = this.constructor && this.constructor.observedAttributes;
         if (obs && obs.includes(low)) _int.__guard(cb, this, [low, old, null, null]);
@@ -825,12 +848,12 @@
       this.setAttribute(n, "");
       return true;
     }
-    getAttributeNames() { const a = D("attrs", this[ID]); const out = []; for (let i = 0; i < a.length; i += 2) out.push(a[i]); return out; }
+    getAttributeNames() { const a = rawD("attrs", this[ID]); const out = []; for (let i = 0; i < a.length; i += 2) out.push(a[i]); return out; }
     get attributes() {
       checkNode(this);
       const el = this;
       const snapshot = () => {
-        const a = D("attrs", el[ID]);
+        const a = rawD("attrs", el[ID]);
         const list = [];
         for (let i = 0; i < a.length; i += 2) list.push(new Attr(el, a[i], a[i + 1]));
         return list;
@@ -844,7 +867,7 @@
       };
       return new Proxy(methods, {
         get(target, prop) {
-          if (prop === "length") return D("attrs", el[ID]).length >> 1;
+          if (prop === "length") return rawD("attrs", el[ID]).length >> 1;
           if (prop in target) return target[prop];
           if (typeof prop === "string") {
             const idx = Number(prop);
@@ -860,7 +883,7 @@
           if (typeof prop === "string") {
             const idx = Number(prop);
             if (Number.isInteger(idx) && idx >= 0 && String(idx) === prop) {
-              return idx < (D("attrs", el[ID]).length >> 1);
+              return idx < (rawD("attrs", el[ID]).length >> 1);
             }
             return el.hasAttribute(prop);
           }
@@ -892,9 +915,9 @@
       if (a && typeof a.name === "string") this.removeAttribute(a.name);
       return a || null;
     }
-    get innerHTML() { return D("innerHTML", checkNode(this)); }
+    get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
-      const removed = observers.size ? Array.from(this.childNodes) : null;
+      const removed = watched(this, "childList") ? Array.from(this.childNodes) : null;
       call("setInnerHTML", checkNode(this), v == null ? "" : String(v));
       if (removed) {
         const added = Array.from(this.childNodes);
@@ -902,7 +925,7 @@
       }
       if (this.isConnected) for (const c of Array.from(this.childNodes)) connected(c);
     }
-    get outerHTML() { return D("outerHTML", checkNode(this)); }
+    get outerHTML() { return rawD("outerHTML", checkNode(this)); }
     set outerHTML(v) {
       const p = this.parentNode;
       if (!p) return;
@@ -929,14 +952,14 @@
     webkitMatchesSelector(s) { return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }
     closest(s) { return wrap(call("closest", this[ID], String(s))); }
-    getBoundingClientRect() { const [x, y, w, h] = D("rect", this[ID]); return new DOMRect(x, y, w, h); }
+    getBoundingClientRect() { const [x, y, w, h] = rawD("rect", this[ID]); return new DOMRect(x, y, w, h); }
     getClientRects() { const r = this.getBoundingClientRect(); return r.width || r.height ? [r] : []; }
-    get clientWidth() { return Math.round(D("client", checkNode(this))[2]); }
-    get clientHeight() { return Math.round(D("client", checkNode(this))[3]); }
-    get clientTop() { return Math.round(D("client", checkNode(this))[1]); }
-    get clientLeft() { return Math.round(D("client", checkNode(this))[0]); }
-    get scrollWidth() { return Math.round(D("scrollSize", checkNode(this))[0]); }
-    get scrollHeight() { return Math.round(D("scrollSize", checkNode(this))[1]); }
+    get clientWidth() { return Math.round(rawD("client", checkNode(this))[2]); }
+    get clientHeight() { return Math.round(rawD("client", checkNode(this))[3]); }
+    get clientTop() { return Math.round(rawD("client", checkNode(this))[1]); }
+    get clientLeft() { return Math.round(rawD("client", checkNode(this))[0]); }
+    get scrollWidth() { return Math.round(rawD("scrollSize", checkNode(this))[0]); }
+    get scrollHeight() { return Math.round(rawD("scrollSize", checkNode(this))[1]); }
     get scrollTop() { return ex(this).scrollTop || 0; }
     set scrollTop(v) { ex(this).scrollTop = Number(v) || 0; }
     get scrollLeft() { return ex(this).scrollLeft || 0; }
@@ -947,7 +970,7 @@
     attachShadow(init = {}) {
       const e = ex(this);
       if (e.shadow) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", this[ID]));
+      const s = wrap(rawD("attachShadow", this[ID]));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode || "open";
       e.shadow = s;
@@ -996,7 +1019,7 @@
     moveBefore(node, child) { return this.insertBefore(node, child || null); }
     requestPointerLock() {}
     setPointerCapture() {} releasePointerCapture() {} hasPointerCapture() { return false; }
-    checkVisibility() { const [, , w, h] = D("rect", checkNode(this)); return w > 0 || h > 0; }
+    checkVisibility() { const [, , w, h] = rawD("rect", checkNode(this)); return w > 0 || h > 0; }
   }
   // W3C ARIA 1.2 ARIAMixin IDL attribute reflection on Element.prototype.
   for (const [prop, attr] of [
@@ -1058,7 +1081,7 @@
       if (up) return up;
       const name = g.customElements && g.customElements.getName(new.target);
       if (!name) throw new TypeError("Illegal constructor");
-      const el = wrap(D("create", name));
+      const el = wrap(rawD("create", name));
       Object.setPrototypeOf(el, new.target.prototype);
       return el;
     }
@@ -1070,11 +1093,11 @@
     get innerText() { return this.textContent; }
     set innerText(v) { this.textContent = v; }
     get outerText() { return this.textContent; }
-    get offsetWidth() { return Math.round(D("rect", checkNode(this))[2]); }
-    get offsetHeight() { return Math.round(D("rect", checkNode(this))[3]); }
-    get offsetTop() { return Math.round(D("offset", checkNode(this))[1]); }
-    get offsetLeft() { return Math.round(D("offset", checkNode(this))[0]); }
-    get offsetParent() { return wrap(D("offset", checkNode(this))[2]); }
+    get offsetWidth() { return Math.round(rawD("rect", checkNode(this))[2]); }
+    get offsetHeight() { return Math.round(rawD("rect", checkNode(this))[3]); }
+    get offsetTop() { return Math.round(rawD("offset", checkNode(this))[1]); }
+    get offsetLeft() { return Math.round(rawD("offset", checkNode(this))[0]); }
+    get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
     get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v; }
     set tabIndex(v) { this.setAttribute("tabindex", v); }
     get isContentEditable() { return this.getAttribute("contenteditable") === "true" || this.getAttribute("contenteditable") === ""; }
@@ -1210,15 +1233,15 @@
   Script.supports = (t) => t === "classic" || t === "module";
   html("HTMLNoScriptElement", ["noscript"]);
   html("HTMLTemplateElement", ["template"]);
-  Object.defineProperty(g.HTMLTemplateElement.prototype, "content", { get() { return wrap(D("content", this[ID])); } });
+  Object.defineProperty(g.HTMLTemplateElement.prototype, "content", { get() { return wrap(rawD("content", this[ID])); } });
   html("HTMLSlotElement", ["slot"], [["name"]]);
   g.HTMLSlotElement.prototype.assignedNodes = () => [];
   g.HTMLSlotElement.prototype.assignedElements = () => [];
 
   const Img = html("HTMLImageElement", ["img"], [["src", "url"], ["alt"], ["srcset"], ["sizes"], ["crossOrigin", "", "crossorigin"], ["useMap", "", "usemap"], ["isMap", "bool", "ismap"], ["referrerPolicy", "", "referrerpolicy"], ["decoding"], ["loading"], ["fetchPriority", "", "fetchpriority"]]);
   Object.defineProperties(Img.prototype, {
-    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) ? Math.round(D("rect", this[ID])[2]) || this.naturalWidth : v; }, set(v) { this.setAttribute("width", v); } },
-    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) ? Math.round(D("rect", this[ID])[3]) || this.naturalHeight : v; }, set(v) { this.setAttribute("height", v); } },
+    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) ? Math.round(rawD("rect", this[ID])[2]) || this.naturalWidth : v; }, set(v) { this.setAttribute("width", v); } },
+    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) ? Math.round(rawD("rect", this[ID])[3]) || this.naturalHeight : v; }, set(v) { this.setAttribute("height", v); } },
     naturalWidth: { get() { return (__host("imageSize", this[ID]) || [0, 0])[0]; } },
     naturalHeight: { get() { return (__host("imageSize", this[ID]) || [0, 0])[1]; } },
     complete: { get() { return !this.getAttribute("src") || __host("imageSize", this[ID]) !== null; } },
@@ -1754,7 +1777,7 @@
     get ownerSVGElement() { return this.closest("svg"); }
     get className() { const v = this.getAttribute("class") || ""; return { baseVal: v, animVal: v }; }
     set className(v) { this.setAttribute("class", v); }
-    getBBox() { const [x, y, w, h] = D("rect", this[ID]); return new DOMRect(x, y, w, h); }
+    getBBox() { const [x, y, w, h] = rawD("rect", this[ID]); return new DOMRect(x, y, w, h); }
     getCTM() { return null; }
     getScreenCTM() { return null; }
     focus() {} blur() {}
@@ -2099,7 +2122,7 @@
       const whole = new Set();
       for (const n of this._nodes()) {
         if (isText(n)) {
-          const r = D("textRects", n[ID], ...this._part(n));
+          const r = rawD("textRects", n[ID], ...this._part(n));
           for (let i = 0; i < r.length; i += 4) out.push(new DOMRect(r[i], r[i + 1], r[i + 2], r[i + 3]));
         } else if (n.nodeType === 1 && this._contains(n)) {
           whole.add(n);
@@ -2193,7 +2216,7 @@
 
   // ---- Document -----------------------------------------------------------
   class Document extends Node {
-    get documentElement() { return wrap(D("elements", this[ID])[0] || 0); }
+    get documentElement() { return wrap(rawD("elements", this[ID])[0] || 0); }
     get head() { const h = this.documentElement; return h ? h.querySelector("head") : null; }
     get body() { const h = this.documentElement; if (!h) return null; for (const c of h.children) if (c.localName === "body" || c.localName === "frameset") return c; return null; }
     set body(b) { const h = this.documentElement; const old = this.body; if (old) h.replaceChild(b, old); else h.appendChild(b); }
@@ -2208,7 +2231,7 @@
         low = tag.toLowerCase();
         if (validTagNames.size < 256) validTagNames.set(tag, low);
       }
-      const el = wrapKnown(D("create", low), 1, low, "");
+      const el = wrapKnown(rawD("create", low), 1, low, "");
       if (low === "script") forceAsync.add(el);
       if (opts) {
         const is = typeof opts === "string" ? opts : opts.is;
@@ -2220,13 +2243,13 @@
     createElementNS(ns, qname, opts) {
       const local = String(qname).replace(/^.*:/, "");
       if (ns === HTML_NS || ns === null || ns === "") return this.createElement(local, opts);
-      return wrap(D("createNS", String(ns), local));
+      return wrap(rawD("createNS", String(ns), local));
     }
-    createTextNode(s) { return wrapKnown(D("createText", String(s)), 3, "", ""); }
-    createComment(s) { return wrapKnown(D("createComment", String(s)), 8, "", ""); }
+    createTextNode(s) { return wrapKnown(rawD("createText", String(s)), 3, "", ""); }
+    createComment(s) { return wrapKnown(rawD("createComment", String(s)), 8, "", ""); }
     createCDATASection(s) { return this.createTextNode(s); }
     createProcessingInstruction(t, s) { return this.createComment("?" + t + " " + s + "?"); }
-    createDocumentFragment() { return wrapKnown(D("createFragment"), 11, "", ""); }
+    createDocumentFragment() { return wrapKnown(rawD("createFragment"), 11, "", ""); }
     createAttribute(n) { return new Attr(null, String(n).toLowerCase(), ""); }
     createEvent(type) {
       const map = { event: Event, events: Event, htmlevents: Event, customevent: CustomEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
@@ -2242,7 +2265,7 @@
       const sid = String(id), key = this[ID] + "\0" + sid;
       syncCache();
       if (byIdCache.has(key)) return byIdCache.get(key);
-      const res = wrap(D("byId", this[ID], sid));
+      const res = wrap(rawD("byId", this[ID], sid));
       byIdCache.set(key, res);
       return res;
     }
@@ -2414,7 +2437,7 @@
     serializeToString(n) { return n.nodeType === 1 ? n.outerHTML : n.nodeType === 9 ? n.documentElement.outerHTML : n.nodeType === 3 ? n.data : ""; }
   });
 
-  define(g, "document", wrap(D("doc")));
+  define(g, "document", wrap(rawD("doc")));
   define(_int, "__connected", connected);
 
   // Event path: node → parent → … → document → window.

@@ -21,6 +21,9 @@ type nodeRef struct {
 	task  uint64 // when the id last went out
 	w     *value.Object
 	other *nodeRef // for another DOM
+	// Kinds of changes that mutation observers of the node want to hear of,
+	// to the node itself and to those in it.
+	own, below uint8
 }
 
 // nodeTable finds nodes by id.

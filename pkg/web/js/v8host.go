@@ -56,6 +56,7 @@ func (r *Runtime) initV8Host() {
 	r.v8iso = v8.NewIsolate(v8.DefaultTierConfig())
 	r.bindV8Console()
 	r.initUncaught()
+	r.initBase64()
 	_ = r.Register("__v8", func(args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil

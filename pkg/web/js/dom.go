@@ -248,6 +248,21 @@ var nodeTypes = map[dom.Type]int{
 	dom.TypeElement: 1, dom.TypeText: 3, dom.TypeComment: 8, dom.TypeDocument: 9, dom.TypeDoctype: 10, dom.TypeFragment: 11,
 }
 
+// watcher is the first node from up on whose observers want to hear of a
+// change of the given kind to n.
+func (d *DOM) watcher(n, up *dom.Node, kind uint8) *dom.Node {
+	for ; up != nil; up = up.Parent {
+		r, _ := up.Script.(*nodeRef)
+		for r != nil && r.d != d {
+			r = r.other
+		}
+		if r != nil && (r.below&kind != 0 || up == n && r.own&kind != 0) {
+			return up
+		}
+	}
+	return nil
+}
+
 func (d *DOM) call(a []any) (res any, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -318,13 +333,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 			n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: s, Owner: n.Document()}, nil)
 		}
 		d.invalidateIdx()
-		d.changed()
+		d.changedIn(n)
 		return nil, nil
 	case "data":
 		return n.Text, nil
 	case "setData":
-		n.Text = toStr(arg(1))
-		d.changed()
+		if s := toStr(arg(1)); s != n.Text {
+			n.Text = s
+			if n.Type != dom.TypeComment {
+				d.changedIn(n)
+			}
+		}
 		return nil, nil
 	case "getAttr":
 		k := attrKey(n, toStr(arg(1)))
@@ -336,20 +355,18 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return n.HasAttr(attrKey(n, toStr(arg(1)))), nil
 	case "setAttr":
 		k := attrKey(n, toStr(arg(1)))
-		n.SetAttr(k, toStr(arg(2)))
+		v := toStr(arg(2))
+		if n.HasAttr(k) && n.Get(k) == v {
+			return nil, nil
+		}
+		n.SetAttr(k, v)
 		if k == "id" || k == "name" {
 			d.names[toStr(arg(2))] = struct{}{}
 		}
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
-		if sc, ok := d.host.(interface{ StyleChangedNode(*dom.Node) }); ok && (k == "class" || k == "id" || k == "style") {
-			sc.StyleChangedNode(n)
-		} else if sc, ok := d.host.(interface{ StyleChanged() }); ok && (k == "class" || k == "id" || k == "style") {
-			sc.StyleChanged()
-		} else {
-			d.changed()
-		}
+		d.attrChanged(n, k)
 		return nil, nil
 	case "removeAttr":
 		k := attrKey(n, toStr(arg(1)))
@@ -357,13 +374,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
-		if sc, ok := d.host.(interface{ StyleChangedNode(*dom.Node) }); ok && (k == "class" || k == "id" || k == "style") {
-			sc.StyleChangedNode(n)
-		} else if sc, ok := d.host.(interface{ StyleChanged() }); ok && (k == "class" || k == "id" || k == "style") {
-			sc.StyleChanged()
-		} else {
-			d.changed()
-		}
+		d.attrChanged(n, k)
 		return nil, nil
 	case "classOp": // id, op("add"|"remove"|"toggle"), token
 		if n == nil || n.Type != dom.TypeElement {
@@ -425,13 +436,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if changed {
 			n.SetAttr("class", next)
 			d.invalidateIdx()
-			if sc, ok := d.host.(interface{ StyleChangedNode(*dom.Node) }); ok {
-				sc.StyleChangedNode(n)
-			} else if sc, ok := d.host.(interface{ StyleChanged() }); ok {
-				sc.StyleChanged()
-			} else {
-				d.changed()
-			}
+			d.attrChanged(n, "class")
 		}
 		return res, nil
 	case "attrs": // [name, value, name, value, ...]
@@ -457,28 +462,30 @@ func (d *DOM) call(a []any) (res any, err error) {
 		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.doc, ShadowHost: n}
 		if n != nil {
 			n.ShadowRoot = frag
-			d.changed()
+			d.changedIn(n)
 		}
 		return d.ID(frag), nil
 	case "insert": // parent, child, ref
+		d.changedIn(node(1)) // it may move from elsewhere
 		if err := n.InsertBefore(node(1), node(2)); err != nil {
 			return nil, asDOMError(err)
 		}
 		d.invalidateIdx()
-		d.changed()
+		d.changedIn(n)
 		return nil, nil
 	case "replace": // parent, new, old
+		d.changedIn(node(1))
 		if err := n.ReplaceChild(node(1), node(2)); err != nil {
 			return nil, asDOMError(err)
 		}
 		d.invalidateIdx()
-		d.changed()
+		d.changedIn(n)
 		return nil, nil
 	case "remove":
 		if n.Parent != nil {
+			d.changedIn(n)
 			n.Remove()
 			d.invalidateIdx()
-			d.changed()
 		}
 		return nil, nil
 	case "clone":
@@ -504,7 +511,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		target.ReplaceChildren(frag)
 		d.invalidateIdx()
-		d.changed()
+		d.changedIn(n)
 		return nil, nil
 	case "parseFragment": // context, html → fragment id
 		frag, err := dom.ParseFragment(n, toStr(arg(1)))
@@ -520,6 +527,21 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.learn(doc)
 		return d.ID(doc), nil
+	case "connected":
+		return n != nil && d.doc.Contains(n), nil
+	case "watch": // id, kinds of changes to n itself and to what is in it
+		r := d.ref(n)
+		r.own, r.below = uint8(toInt(arg(1))), uint8(toInt(arg(2)))
+		return nil, nil
+	case "watched":
+		return d.watcher(n, n, uint8(toInt(arg(1)))) != nil, nil
+	case "watchers": // the nodes whose observers want to hear of it
+		var out []*dom.Node
+		kind := uint8(toInt(arg(1)))
+		for w := d.watcher(n, n, kind); w != nil; w = d.watcher(n, w.Parent, kind) {
+			out = append(out, w)
+		}
+		return d.idList(out), nil
 	case "contains":
 		return n != nil && n.Contains(node(1)), nil
 	case "compare":
@@ -696,7 +718,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		for _, id := range ids {
 			x, y, w, h, ok := 0.0, 0.0, 0.0, 0.0, false
 			if e := d.Node(toInt(id)); e != nil {
-				x, y, w, h, ok = d.host.Rect(e)
+				x, y, w, h, ok = d.rect(e)
 			}
 			if !ok {
 				x, y, w, h = math.NaN(), 0, 0, 0
@@ -705,7 +727,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return out, nil
 	case "rect":
-		x, y, w, h, ok := d.host.Rect(n)
+		x, y, w, h, ok := d.rect(n)
 		if !ok {
 			return []any{0.0, 0.0, 0.0, 0.0}, nil
 		}
@@ -751,7 +773,7 @@ func (d *DOM) px(n *dom.Node, prop string) float64 {
 
 // offset is the offsetParent of n, and where n is in it (CSSOM View 7).
 func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
-	x, y, _, _, ok := d.host.Rect(n)
+	x, y, _, _, ok := d.rect(n)
 	if !ok {
 		return 0, 0, nil
 	}
@@ -781,7 +803,7 @@ func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
 			holds = t != "" && t != "none"
 		}
 		if holds || pos == "static" && (p.Tag == "td" || p.Tag == "th" || p.Tag == "table") {
-			px, py, _, _, _ := d.host.Rect(p)
+			px, py, _, _, _ := d.rect(p)
 			return x - px - d.px(p, "border-left-width"), y - py - d.px(p, "border-top-width"), p
 		}
 	}
@@ -795,7 +817,7 @@ func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 		w, h, _, _ = d.host.Viewport()
 		return 0, 0, w, h
 	}
-	_, _, w, h, ok := d.host.Rect(n)
+	_, _, w, h, ok := d.rect(n)
 	if !ok || d.host.ComputedStyle(n, "display") == "inline" {
 		return 0, 0, 0, 0
 	}
@@ -807,7 +829,7 @@ func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
 	_, _, w, h = d.client(n)
 	if n.Tag == "html" && n.NS == "" {
-		_, _, rw, rh, _ := d.host.Rect(n)
+		_, _, rw, rh, _ := d.rect(n)
 		return max(w, rw), max(h, rh)
 	}
 	if s, ok := d.host.(interface {
@@ -913,6 +935,64 @@ func path(n *dom.Node) []*dom.Node {
 // changed tells the host the document changed. A DOM bound without a host
 // (BindDOM(rt, doc, nil): scripts on a parsed document, no page around it)
 // has nothing to tell.
+// shown reports whether n is part of the page, and not of a tree that a script
+// is still making or has taken out.
+func (d *DOM) shown(n *dom.Node) bool {
+	for n != nil && n != d.doc {
+		if n.Parent != nil {
+			n = n.Parent
+		} else {
+			n = n.ShadowHost
+		}
+	}
+	return n != nil
+}
+
+// rect is the border box of n. Asking the page lays it out, so it is only
+// asked about nodes it can show.
+func (d *DOM) rect(n *dom.Node) (x, y, w, h float64, ok bool) {
+	if !d.shown(n) {
+		return 0, 0, 0, 0, false
+	}
+	return d.host.Rect(n)
+}
+
+// changedIn notes that the page has changed if n is in it.
+func (d *DOM) changedIn(n *dom.Node) {
+	if d.shown(n) {
+		d.changed()
+	}
+}
+
+// attrChanged notes that attribute k of n has changed.
+func (d *DOM) attrChanged(n *dom.Node, k string) {
+	if !d.shown(n) {
+		return
+	}
+	if sc, ok := d.host.(interface{ StyleChanged() }); ok && onlyStyles(n, k) {
+		sc.StyleChanged()
+		return
+	}
+	d.changed()
+}
+
+// onlyStyles reports whether attribute k of n can only matter to layout
+// through the style rules that match it.
+func onlyStyles(n *dom.Node, k string) bool {
+	switch k {
+	case "class", "id", "style":
+		return true
+	}
+	if n.NS != "" {
+		return false
+	}
+	switch k {
+	case "role", "title", "tabindex", "href", "target", "rel", "for", "draggable", "itemprop", "lang", "part":
+		return true
+	}
+	return strings.HasPrefix(k, "aria-") || strings.HasPrefix(k, "data-") || strings.HasPrefix(k, "on")
+}
+
 func (d *DOM) changed() {
 	if d.host != nil {
 		d.host.Changed()
