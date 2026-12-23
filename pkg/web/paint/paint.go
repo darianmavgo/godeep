@@ -45,7 +45,7 @@ func PaintScaled(dst *image.NRGBA, root *layout.Box, scale float64) {
 		viewTop: float64(b.Min.Y) / scale,
 		opacity: 1,
 	}
-	p.box(root, 0, math.Inf(1))
+	p.box(root, skia.Radii{}, math.Inf(1))
 }
 
 type painter struct {
@@ -75,21 +75,21 @@ func (p painter) rect(x, y, w, h float64, c color.NRGBA) {
 	skia.FillRect(p.dst, x0, y0, math.Round((x+w)*p.s)-x0, math.Round((y+h)*p.s)-y0, c)
 }
 
-func (p painter) roundedRect(x, y, w, h, rad float64, c color.NRGBA) {
-	if rad <= 0.5 {
+func (p painter) roundedRect(x, y, w, h float64, rad skia.Radii, c color.NRGBA) {
+	if rad.Max() <= 0.5 {
 		p.rect(x, y, w, h, c)
 		return
 	}
 	y += p.offY
 	x0, y0 := math.Round(x*p.s), math.Round(y*p.s)
-	skia.FillRoundedRect(p.dst, x0, y0, math.Round((x+w)*p.s)-x0, math.Round((y+h)*p.s)-y0, rad*p.s, c)
+	skia.FillRoundedRect(p.dst, x0, y0, math.Round((x+w)*p.s)-x0, math.Round((y+h)*p.s)-y0, rad.Scale(p.s), c)
 }
 
-func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad float64, cover bool) {
+func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad skia.Radii, cover bool) {
 	y0 += p.offY
 	y1 += p.offY
 	r := image.Rect(int(math.Floor(x0*p.s)), int(math.Floor(y0*p.s)), int(math.Ceil(x1*p.s)), int(math.Ceil(y1*p.s)))
-	skia.DrawImageStyled(p.dst, r, img, rad*p.s, cover)
+	skia.DrawImageStyled(p.dst, r, img, rad.Scale(p.s), cover)
 }
 
 func (p painter) maskedColor(x0, y0, x1, y1 float64, mask image.Image, col color.NRGBA) {
@@ -99,28 +99,37 @@ func (p painter) maskedColor(x0, y0, x1, y1 float64, mask image.Image, col color
 	skia.DrawMaskedColor(p.dst, r, mask, col)
 }
 
-func boxRadius(b *layout.Box) float64 {
-	if b == nil || b.Style == nil {
-		return 0
+func boxRadius(b *layout.Box) skia.Radii {
+	if b == nil {
+		return skia.Radii{}
 	}
-	r := b.Style.BorderRadius
-	if r.Unit == css.UnitAuto || r.Value <= 0 {
-		return 0
+	return styleRadii(b.Style, b.W, b.H)
+}
+
+// styleRadii are the corner radii of a w by h box.
+func styleRadii(st *css.Style, w, h float64) (r skia.Radii) {
+	side := math.Min(w, h)
+	if st == nil || side <= 0 {
+		return r
 	}
-	minSide := math.Min(b.W, b.H)
-	if minSide <= 0 {
-		return 0
+	corners := st.CornerRadius
+	if !st.CornersDiffer {
+		if st.BorderRadius.Value <= 0 {
+			return r
+		}
+		corners = [4]css.Length{st.BorderRadius, st.BorderRadius, st.BorderRadius, st.BorderRadius}
 	}
-	var px float64
-	if r.Unit == css.UnitPercent {
-		px = minSide * r.Value / 100.0
-	} else if v, ok := css.Resolve(r, b.Style.FontSize, minSide); ok {
-		px = v
+	for i, l := range corners {
+		if l.Unit == css.UnitAuto || l.Value <= 0 {
+			continue
+		}
+		if l.Unit == css.UnitPercent {
+			r[i] = side * l.Value / 100
+		} else if v, ok := css.Resolve(l, st.FontSize, side); ok {
+			r[i] = v
+		}
 	}
-	if px > minSide*0.5 {
-		px = minSide * 0.5
-	}
-	return px
+	return r.Fit(w, h)
 }
 
 func pageBackground(root *layout.Box) color.NRGBA {
@@ -151,7 +160,7 @@ func pageBackground(root *layout.Box) color.NRGBA {
 	return white
 }
 
-func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
+func (p painter) box(b *layout.Box, clipRad skia.Radii, parentBottom float64) {
 	if b == nil {
 		return
 	}
@@ -215,7 +224,7 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 				if sh.Inset {
 					continue
 				}
-				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad*p.s, sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), false)
+				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), false)
 			}
 		}
 		if b.Style != nil && b.Style.MaskImage != "" {
@@ -237,14 +246,14 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 				cols[i] = p.applyOpacity(st.Color)
 				stops[i] = st.Pos
 			}
-			skia.FillLinearGradient(p.dst, x0, y0, w0, h0, ownRad*p.s, g.AngleDeg, cols, stops)
+			skia.FillLinearGradient(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), g.AngleDeg, cols, stops)
 		}
 		if b.Style != nil && b.Style.RadialGrad != nil {
 			g := b.Style.RadialGrad
 			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
 			w0 := math.Round((b.X+b.W)*p.s) - x0
 			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
-			skia.FillRadialGradientRounded(p.dst, x0, y0, w0, h0, ownRad*p.s, g.CX, g.CY, g.RX, g.RY, p.applyOpacity(g.StartColor), p.applyOpacity(g.EndColor), g.EndStop)
+			skia.FillRadialGradientRounded(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), g.CX, g.CY, g.RX, g.RY, p.applyOpacity(g.StartColor), p.applyOpacity(g.EndColor), g.EndStop)
 		}
 		if b.BGImage != nil && b.W > 0 && b.H > 0 {
 			p.imageStyled(b.X, b.Y, b.X+b.W, b.Y+b.H, b.BGImage, ownRad, false)
@@ -259,10 +268,10 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 				if !sh.Inset {
 					continue
 				}
-				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad*p.s, sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), true)
+				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), true)
 			}
 		}
-		if b.Style != nil && b.Style.Overflow == "hidden" && ownRad > 0.5 && hasBorder(b) {
+		if b.Style != nil && b.Style.Overflow == "hidden" && ownRad.Max() > 0.5 && hasBorder(b) {
 			deferBorder = true
 		} else {
 			p.border(b, ownRad)
@@ -270,19 +279,13 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 		if b.Image != nil && b.ContentW > 0 && b.ContentH > 0 {
 			x0 := math.Floor(b.X + b.BorderW[3] + b.Pad[3])
 			y0 := math.Floor(b.Y + b.BorderW[0] + b.Pad[0])
-			imgRad := math.Max(ownRad-b.BorderW[0], clipRad)
-			if imgRad < 0 {
-				imgRad = 0
-			}
+			imgRad := ownRad.Grow(-b.BorderW[0]).Union(clipRad)
 			cover := b.Style != nil && b.Style.ObjectFit == "cover"
 			p.imageStyled(x0, y0, x0+math.Round(b.ContentW), y0+math.Round(b.ContentH), b.Image, imgRad, cover)
 		} else if b.Node != nil && b.Node.Tag == "video" && b.ContentW > 0 && b.ContentH > 0 {
 			x0 := math.Floor(b.X + b.BorderW[3] + b.Pad[3])
 			y0 := math.Floor(b.Y + b.BorderW[0] + b.Pad[0])
-			imgRad := math.Max(ownRad-b.BorderW[0], clipRad)
-			if imgRad < 0 {
-				imgRad = 0
-			}
+			imgRad := ownRad.Grow(-b.BorderW[0]).Union(clipRad)
 			p.videoPoster(x0, y0, math.Round(b.ContentW), math.Round(b.ContentH), imgRad)
 		}
 	}
@@ -326,28 +329,14 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 					cover := false
 					if r.Style != nil {
 						cover = r.Style.ObjectFit == "cover"
-						if r.Style.BorderRadius.Value > 0 {
-							minSide := math.Min(r.ImgW, r.ImgH)
-							if r.Style.BorderRadius.Unit == css.UnitPercent {
-								imgRad = math.Max(imgRad, minSide*r.Style.BorderRadius.Value/100.0)
-							} else if v, ok := css.Resolve(r.Style.BorderRadius, r.Style.FontSize, minSide); ok {
-								imgRad = math.Max(imgRad, v)
-							}
-						}
+						imgRad = imgRad.Union(styleRadii(r.Style, r.ImgW, r.ImgH))
 					}
 					childPainter.imageStyled(math.Floor(r.X), math.Floor(ln.Y), math.Ceil(r.X+r.ImgW), math.Ceil(ln.Y+r.ImgH), r.Img, imgRad, cover)
 					continue
 				}
 				if r.Img == nil && r.Node != nil && r.Node.Tag == "video" && r.ImgW > 0 && r.ImgH > 0 {
 					imgRad := clipRad
-					if r.Style != nil && r.Style.BorderRadius.Value > 0 {
-						minSide := math.Min(r.ImgW, r.ImgH)
-						if r.Style.BorderRadius.Unit == css.UnitPercent {
-							imgRad = math.Max(imgRad, minSide*r.Style.BorderRadius.Value/100.0)
-						} else if v, ok := css.Resolve(r.Style.BorderRadius, r.Style.FontSize, minSide); ok {
-							imgRad = math.Max(imgRad, v)
-						}
-					}
+					imgRad = imgRad.Union(styleRadii(r.Style, r.ImgW, r.ImgH))
 					childPainter.videoPoster(math.Floor(r.X), math.Floor(ln.Y), math.Ceil(r.ImgW), math.Ceil(r.ImgH), imgRad)
 					continue
 				}
@@ -358,9 +347,9 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 		}
 	}
 
-	childClip := 0.0
-	if b.Style != nil && b.Style.Overflow == "hidden" && ownRad > 0.5 {
-		childClip = math.Max(0, ownRad-b.BorderW[0])
+	childClip := skia.Radii{}
+	if b.Style != nil && b.Style.Overflow == "hidden" && ownRad.Max() > 0.5 {
+		childClip = ownRad.Grow(-b.BorderW[0])
 	}
 	if !clippedOut {
 		nextParentBottom := parentBottom
@@ -369,9 +358,9 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 		}
 		children := orderedChildren(b.Children)
 		for _, c := range children {
-			cClip := 0.0
+			cClip := skia.Radii{}
 			// Only propagate parent rounded clip onto non-positioned children filling the container.
-			if childClip > 0 && (c.Style == nil || (c.Style.Position != "absolute" && c.Style.Position != "fixed")) {
+			if childClip.Max() > 0 && (c.Style == nil || (c.Style.Position != "absolute" && c.Style.Position != "fixed")) {
 				cClip = childClip
 			}
 			childPainter.box(c, cClip, nextParentBottom)
@@ -385,22 +374,22 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 			if b.Node.HasAttr("checked") {
 				rad := ownRad
 				if t == "radio" {
-					rad = math.Min(b.W, b.H) / 2
+					rad = skia.Round(math.Min(b.W, b.H) / 2)
 				}
 				p.roundedRect(b.X+1, b.Y+1, math.Max(0, b.W-2), math.Max(0, b.H-2), rad, color.NRGBA{R: 37, G: 99, B: 235, A: 255})
 				// Crisp white inner indicator.
 				inset := math.Max(3, math.Min(b.W, b.H)*0.28)
-				p.roundedRect(b.X+inset, b.Y+inset, math.Max(2, b.W-2*inset), math.Max(2, b.H-2*inset), rad*0.5, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+				p.roundedRect(b.X+inset, b.Y+inset, math.Max(2, b.W-2*inset), math.Max(2, b.H-2*inset), rad.Scale(0.5), color.NRGBA{R: 255, G: 255, B: 255, A: 255})
 			}
 		}
 	}
 	if inView && b.Focused {
 		ringCol := color.NRGBA{R: 76, G: 139, B: 245, A: 220}
-		if ownRad > 0.5 {
+		if ownRad.Max() > 0.5 {
 			x0, y0 := math.Round(b.X*p.s), math.Round(b.Y*p.s)
 			w0 := math.Round((b.X+b.W)*p.s) - x0
 			h0 := math.Round((b.Y+b.H)*p.s) - y0
-			skia.StrokeRoundedRect(p.dst, x0, y0, w0, h0, ownRad*p.s, 2*p.s, ringCol)
+			skia.StrokeRoundedRect(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), 2*p.s, ringCol)
 		} else {
 			p.rect(b.X, b.Y, b.W, 2, ringCol)
 			p.rect(b.X, b.Y+b.H-2, b.W, 2, ringCol)
@@ -454,7 +443,7 @@ func orderedChildren(children []*layout.Box) []*layout.Box {
 	return ordered
 }
 
-func (p painter) border(b *layout.Box, rad float64) {
+func (p painter) border(b *layout.Box, rad skia.Radii) {
 	if b.Style == nil || !hasBorder(b) {
 		return
 	}
@@ -470,11 +459,11 @@ func (p painter) border(b *layout.Box, rad float64) {
 			cols[i] = p.applyOpacity(cols[i])
 		}
 	}
-	if rad > 0.5 && bt > 0 && br > 0 && bb > 0 && bl > 0 && cols[0].A > 0 {
+	if rad.Max() > 0.5 {
 		x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
 		w0 := math.Round((b.X+b.W)*p.s) - x0
 		h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
-		skia.StrokeRoundedRect(p.dst, x0, y0, w0, h0, rad*p.s, bt*p.s, cols[0])
+		skia.StrokeBorder(p.dst, x0, y0, w0, h0, rad.Scale(p.s), [4]float64{bt * p.s, br * p.s, bb * p.s, bl * p.s}, cols)
 		return
 	}
 	if bt > 0 && cols[0].A > 0 {
@@ -493,16 +482,13 @@ func (p painter) border(b *layout.Box, rad float64) {
 
 // videoPoster paints a crisp dark poster box with a centered circular badge and
 // white play triangle for <video> elements that have no live frame attached yet.
-func (p painter) videoPoster(x, y, w, h, rad float64) {
+func (p painter) videoPoster(x, y, w, h float64, rad skia.Radii) {
 	if w <= 0 || h <= 0 {
 		return
 	}
 	minSide := math.Min(w, h)
-	if rad <= 0 {
-		rad = math.Min(8, minSide*0.12)
-	}
-	if rad > minSide*0.5 {
-		rad = minSide * 0.5
+	if rad.Max() <= 0 {
+		rad = skia.Round(math.Min(8, minSide*0.12))
 	}
 	posterBG := p.applyOpacity(color.NRGBA{R: 18, G: 22, B: 30, A: 255})
 	posterBorder := p.applyOpacity(color.NRGBA{R: 52, G: 60, B: 78, A: 255})
@@ -511,7 +497,7 @@ func (p painter) videoPoster(x, y, w, h, rad float64) {
 		x0, y0 := math.Round(x*p.s), math.Round((y+p.offY)*p.s)
 		w0 := math.Round((x+w)*p.s) - x0
 		h0 := math.Round((y+p.offY+h)*p.s) - y0
-		skia.StrokeRoundedRect(p.dst, x0, y0, w0, h0, rad*p.s, math.Max(1, p.s), posterBorder)
+		skia.StrokeRoundedRect(p.dst, x0, y0, w0, h0, rad.Scale(p.s), math.Max(1, p.s), posterBorder)
 	}
 
 	// Centered play badge circle + crisp white play triangle.
@@ -523,11 +509,11 @@ func (p painter) videoPoster(x, y, w, h, rad float64) {
 	cy := y + h*0.5
 	badgeFill := p.applyOpacity(color.NRGBA{R: 32, G: 38, B: 54, A: 230})
 	badgeRing := p.applyOpacity(color.NRGBA{R: 226, G: 232, B: 245, A: 210})
-	p.roundedRect(cx-badgeR, cy-badgeR, badgeR*2, badgeR*2, badgeR, badgeFill)
+	p.roundedRect(cx-badgeR, cy-badgeR, badgeR*2, badgeR*2, skia.Round(badgeR), badgeFill)
 	bx0, by0 := math.Round((cx-badgeR)*p.s), math.Round((cy-badgeR+p.offY)*p.s)
 	bw0 := math.Round((cx+badgeR)*p.s) - bx0
 	bh0 := math.Round((cy+badgeR+p.offY)*p.s) - by0
-	skia.StrokeRoundedRect(p.dst, bx0, by0, bw0, bh0, badgeR*p.s, math.Max(1.2, 1.5*p.s), badgeRing)
+	skia.StrokeRoundedRect(p.dst, bx0, by0, bw0, bh0, skia.Round(badgeR*p.s), math.Max(1.2, 1.5*p.s), badgeRing)
 
 	// Optical right-pointing play triangle inside the badge.
 	triHalfH := badgeR * 0.44

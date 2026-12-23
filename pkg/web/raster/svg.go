@@ -528,7 +528,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			pw, ph := x1-x0, y1-y0
 			if hasFill {
 				if rad > 0.5 {
-					FillRoundedRect(img, x0, y0, pw, ph, rad, fillCol)
+					FillRoundedRect(img, x0, y0, pw, ph, Round(rad), fillCol)
 				} else {
 					FillRect(img, x0, y0, pw, ph, fillCol)
 				}

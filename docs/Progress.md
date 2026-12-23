@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-384 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
+385 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -963,6 +963,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Corner radius and border of each side | 2026-12-22 21:19 |  |  | Each corner has its own radius, and a rounded border may leave out a side or color each one, so YouTube's search box and like/dislike buttons are round on one side as in Chromium. Checked on Windows with a page made of the same CSS, not on YouTube itself. Elliptical corners are drawn round |
 | dark mode (prefers-color-scheme), z-index, linear-gradient, box-shadow, SVG transforms | 2026-12-20 22:51 |  |  | Added per-Page/RuleSet prefers-color-scheme:dark\|light + live window.matchMedia change events (github.com/golang/go pixdiff vs Chrome dropped 91.58% -> 24.58%, -67pp; youtube.com 6.12%), z-index stacking order, linear-gradient with rounded-corner clipping, outer/inset SDF-Erfc box-shadow, and inline SVG <g transform>/viewBox/preserveAspectRatio/CSS sizing; 3x pkg/web + tools/webref tests, nofakes, go vet, and applem1 build pass |
 
 ## `pkg/web/raster`

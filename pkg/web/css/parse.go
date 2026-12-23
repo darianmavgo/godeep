@@ -595,7 +595,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"box-sizing", "position", "float", "clear", "z-index", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap",
-		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "border-radius", "overflow", "aspect-ratio", "object-fit", "content",
+		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "overflow", "aspect-ratio", "object-fit", "content",
 		"font-size", "font-weight", "font-style", "font-family",
 		"text-align", "text-decoration", "line-height", "white-space", "vertical-align", "color-scheme",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row", "grid-row-start", "grid-row-end",
@@ -769,9 +769,30 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("align-self", parts[0], imp, order, out)
 			emit("justify-self", parts[1], imp, order, out)
 		}
-	case "border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius",
-		"border-start-start-radius", "border-start-end-radius", "border-end-start-radius", "border-end-end-radius":
-		emit("border-radius", val, imp, order, out)
+	case "border-radius":
+		// With a slash the vertical radii follow; corners are drawn round, by
+		// the horizontal ones.
+		across, _, _ := strings.Cut(val, "/")
+		sides := boxSides(across)
+		if strings.Contains(val, "var(") {
+			sides = []string{val, val, val, val} // split once it is known
+		}
+		if sides == nil {
+			return
+		}
+		for i, name := range [4]string{"border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"} {
+			emit(name, sides[i], imp, order, out)
+		}
+	case "border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius":
+		emit(prop, val, imp, order, out)
+	case "border-start-start-radius":
+		emit("border-top-left-radius", val, imp, order, out)
+	case "border-start-end-radius":
+		emit("border-top-right-radius", val, imp, order, out)
+	case "border-end-start-radius":
+		emit("border-bottom-left-radius", val, imp, order, out)
+	case "border-end-end-radius":
+		emit("border-bottom-right-radius", val, imp, order, out)
 	case "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
 		"border-inline-start-style", "border-inline-end-style", "border-block-start-style", "border-block-end-style":
 		low := strings.ToLower(strings.TrimSpace(val))

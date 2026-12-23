@@ -32,7 +32,7 @@ func TestDrawImageStyledAlphaOver(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dst := image.NewNRGBA(tc.dstR)
 			Fill(dst, tc.dstR, bg)
-			DrawImageStyled(dst, tc.dstR, src, tc.radius, false)
+			DrawImageStyled(dst, tc.dstR, src, Round(tc.radius), false)
 
 			// Transparent corner of src must preserve dark background (not overwrite with clear/white).
 			gotBG := dst.NRGBAAt(1, 1)

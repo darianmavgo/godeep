@@ -92,7 +92,9 @@ type Style struct {
 	BorderWidth          [4]float64 // pixels
 	BorderColor          color.NRGBA
 	BorderColors         [4]color.NRGBA // top right bottom left
-	BorderRadius         Length
+	BorderRadius         Length         // of all corners, unless CornersDiffer
+	CornerRadius         [4]Length      // top left, top right, bottom right, bottom left
+	CornersDiffer        bool
 
 	FlexDirection     string // row, column, row-reverse, column-reverse
 	FlexWrap          string // nowrap, wrap, wrap-reverse
@@ -887,17 +889,23 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.GridRowEnd = strings.TrimSpace(strVal(propGridRowEnd))
 		}
 	}
-	if has(propBorderRadius) {
-		w := wins[propBorderRadius]
+	var corners [4]Length
+	for i, id := range [4]propID{propRadiusTL, propRadiusTR, propRadiusBR, propRadiusBL} {
+		if !has(id) {
+			continue
+		}
+		w := wins[id]
 		if !w.parsed.hasVar {
-			if w.parsed.lenOK {
-				st.BorderRadius = w.parsed.lenVal
-			}
-		} else if fields := strings.Fields(strVal(propBorderRadius)); len(fields) > 0 {
-			if l, ok := parseLen(fields[0]); ok {
-				st.BorderRadius = l
+			corners[i] = w.parsed.lenVal
+		} else if across, _, _ := strings.Cut(strVal(id), "/"); across != "" {
+			if sides := boxSides(across); sides != nil {
+				corners[i], _ = parseLen(sides[i])
 			}
 		}
+	}
+	st.BorderRadius = corners[0]
+	if corners[1] != corners[0] || corners[2] != corners[0] || corners[3] != corners[0] {
+		st.CornerRadius, st.CornersDiffer = corners, true
 	}
 	if has(propOverflow) {
 		w := wins[propOverflow]
