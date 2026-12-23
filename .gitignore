@@ -3,6 +3,7 @@
 *.elf
 *.bin
 !pkg/web/v8/cldr/data.bin
+!pkg/web/v8/collate/data.bin
 *.img
 *.iso
 *.efi
