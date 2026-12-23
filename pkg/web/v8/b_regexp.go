@@ -309,7 +309,7 @@ func (iso *Isolate) installRegExp() {
 	tmp := iso.newObj(p)
 	tmp.Define("lastIndex", value.Smi(0), value.Writable)
 	iso.re.shape = tmp.Shape
-	iso.re.in, iso.re.last = regexp.NewInput(""), str("")
+	iso.re.in, iso.re.last = regexp.NewInput(str("")), str("")
 	iso.re.caps = []int32{0, 0}
 
 	var ctor *value.Function
@@ -467,11 +467,11 @@ func (iso *Isolate) installRegExp() {
 		if this.Kind() != value.KindObject || this.Obj().RegExpData() == nil {
 			return V{}, iso.incompatible("RegExp.prototype.exec", this)
 		}
-		s, err := ignition.ToStr(ctx, iso, arg(a, 0))
+		sv, err := ignition.ToStrV(ctx, iso, arg(a, 0))
 		if err != nil {
 			return V{}, err
 		}
-		in, sv := regexp.NewInput(s), str(s)
+		in := regexp.NewInput(sv)
 		c, pr, err := iso.builtinExec(ctx, this, in, sv)
 		if err != nil {
 			return V{}, err
@@ -490,11 +490,11 @@ func (iso *Isolate) installRegExp() {
 				}
 				return V{}, iso.incompatible("RegExp.prototype."+k, this)
 			}
-			s, err := ignition.ToStr(ctx, iso, arg(a, 0))
+			s, err := ignition.ToStrV(ctx, iso, arg(a, 0))
 			if err != nil {
 				return V{}, err
 			}
-			return f(ctx, this, regexp.NewInput(s), str(s), a)
+			return f(ctx, this, regexp.NewInput(s), s, a)
 		}
 		if sym != nil {
 			iso.symMethod(p, sym, "["+sym.Desc+"]", n, g)

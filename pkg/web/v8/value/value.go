@@ -181,6 +181,9 @@ func FromString(s string) Value {
 	return fromStr(s, strWide)
 }
 
+// FromASCII is FromString for a string that is known to be ASCII.
+func FromASCII(s string) Value { return fromStr(s, strASCII) }
+
 // charBoxes has the strings of one ASCII character, which scripts make by the
 // thousand.
 var charBoxes = func() (l [128]strBox) {

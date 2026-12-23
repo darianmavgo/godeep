@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-504 capabilities of 135 drivers and subsystems: 191 confirmed native, 10 seen on Parallels.
+505 capabilities of 135 drivers and subsystems: 191 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1111,6 +1111,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | test262 | 2026-12-23 11:46 |  |  | test262 runs against the engine (tools/v8conf -test262, from a folder or a zip file) and is held against V8's own list of failures: the first run passed 51,761 of 52,850. Since then Temporal's months across years, rounding at the limits and leap months are right, and Iterator.zip and zipKeyed are there. Left: realms, redeclarations in blocks, some Intl. Run on Windows only |
 | test262: Intl | 2026-12-23 12:30 |  |  | Intl passes test262 but for 10 tests that need realms: 3,395 of 3,421 (V8 lists the other 16 as failing in Chrome). Fixed: canonical names in -u- and -t- extensions, Locale options and region rules (rg, sd), legacy constructor symbol, plural rules of languages without other data, symbols of other numbering systems, Azeri and Turkish lower case. Not run on Parallels or the Mac. |
 | test262: language and built-ins | 2026-12-23 12:13 |  |  | About 150 language and built-in bugs that test262 showed are fixed (early errors, private methods as one function, super and finally order, BigInt comparisons, revoked proxies, sparse arrays, Atomics.wait refused in a window). mjsunit 4,469 of 4,555. Left: separate intrinsics per realm (about 230 tests), Intl (about 65). Not seen on Parallels or the Mac |
+| text matching in long strings | 2026-12-23 13:54 |  |  | A regular expression, trim or String() on a long ASCII string no longer reads all of it to see if it is ASCII: matching at 4,000 places of 200 kB takes 2 ms, from 190. The CodeMirror app of Speedometer 3.1 ran over 60 s and now takes 0.6 s; Chrome takes 0.05 s. Not run on Parallels or the Mac |
 | time zone names per language | 2026-12-23 03:14 |  |  | Time zone names (short, long, generic and offset) follow ICU's rules with Chrome's own names in each language; Date's text uses the same names. 255 of V8's 287 Intl tests pass. Host tests only, not run on Parallels or the Mac |
 | try and for-of in optimized code | 2026-12-23 06:47 |  |  | Functions with try, catch, finally, for-of and array patterns are now optimized by Maglev and Turboshaft; an exception goes on in Ignition at its handler with the state at that point. PC microbenchmark: try 2x faster, for-of the same. The saved BBC page loads no faster (best 2.6 s before and after); YouTube not measured. mjsunit also passes with all functions optimized after 3 calls. Left: async functions and generators stay in the lower tiers. |
 | value layout | 2026-12-23 02:50 |  |  | A value takes 16 bytes, from 48, without unsafe code. The saved BBC News page loads in about 2.6 s on the PC, from 3.1 s, and allocates 1.7 GB, from 2.0 GB; many script benchmarks run 1.3 to 2 times as fast. mjsunit 4344 of 4410 and Intl 236 of 287, no regressions. Host only. |
