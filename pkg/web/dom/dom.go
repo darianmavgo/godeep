@@ -76,7 +76,8 @@ const (
 	Focus
 	FocusVisible
 	FocusWithin
-	Mixed // a check box that is neither on nor off
+	Mixed  // a check box that is neither on nor off
+	Broken // an img whose picture could not be had
 )
 
 // StyleMark is a set of changes to a node since its style was last computed.

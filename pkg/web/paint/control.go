@@ -86,6 +86,9 @@ func (p painter) control(b *layout.Box) {
 		return
 	}
 	switch b.Node.Tag {
+	case "img", "::broken":
+		p.broken(b)
+		return
 	case "::marker":
 		p.disclosure(b)
 		return

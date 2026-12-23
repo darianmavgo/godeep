@@ -182,6 +182,7 @@ type engine struct {
 	styles       map[*dom.Node]*css.Style
 	pseudoStyles map[*dom.Node]*css.Style
 	pseudoMarker map[*dom.Node]*dom.Node
+	pseudoAlt    map[*dom.Node]*dom.Node
 	numbers      map[*dom.Node]int // of the items of the lists that have been counted
 	counted      map[*dom.Node]bool
 	contents     map[contentKey]string // of counters and quotes, nil until one is asked for
@@ -1642,7 +1643,7 @@ func replacedTag(tag string) bool {
 }
 
 func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {
-	if !replacedTag(n.Tag) {
+	if !replacedTag(n.Tag) || e.showsAlt(n) {
 		return nil, false
 	}
 	return e.replaced[n], true
@@ -1793,6 +1794,9 @@ func (e *engine) pseudoNode(host *dom.Node, tag string, pst *css.Style, cache *m
 func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	if n == nil {
 		return nil
+	}
+	if e.showsAlt(n) {
+		return e.altText(n)
 	}
 	var kids []*dom.Node
 	if n.ShadowRoot != nil {
@@ -2110,7 +2114,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		return
 	}
 	framedPicture := false // it's laid out as a box
-	if replacedTag(n.Tag) {
+	if replacedTag(n.Tag) && !e.showsAlt(n) {
 		if st.Display == "block" {
 			return
 		}
@@ -2153,7 +2157,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			}
 		}
 		m := resolveSides(st.Margin, st.FontSize, cbW)
-		framedPicture = framed(st) || HasControls(n)
+		framedPicture = framed(st) || HasControls(n) || n.State&dom.Broken != 0
 		if !framedPicture {
 			a := atom{kind: atomImage, st: st, img: img, w: m[3] + w + m[1], h: h, margin: m, node: n, wrap: e.wraps(n)}
 			if !forMeasure {
