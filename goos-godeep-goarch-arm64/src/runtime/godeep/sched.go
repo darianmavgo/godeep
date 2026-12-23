@@ -36,6 +36,7 @@ type SnapP struct {
 	RunQ      uint32 // goroutines in its local run queue (+1 for runnext)
 	M         int64  // the M holding it, -1 if none
 	Preempt   bool
+	SafePoint bool // it still has to run the safe-point function (forEachP)
 }
 
 // SnapM describes an M (one per core on godeep).
@@ -55,6 +56,7 @@ type SchedState struct {
 	Now        int64 // nanotime
 	GCWaiting  bool  // a stop-the-world is in progress
 	StopWait   int32 // Ps it still waits for
+	SafeWait   int32 // Ps a forEachP (GC mark termination) still waits for
 	NPIdle     int32
 	NMSpinning int32
 	NMIdle     int32

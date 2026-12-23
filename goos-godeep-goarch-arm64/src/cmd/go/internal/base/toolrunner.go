@@ -5,6 +5,7 @@
 package base
 
 import (
+	"context"
 	"go/build"
 	"io"
 	"path/filepath"
@@ -47,4 +48,23 @@ func ToolToRun(path string) (string, bool) {
 // RunTool runs a tool with the ToolRunner.
 func RunTool(name, dir string, env, args []string, out io.Writer) error {
 	return toolRunner(name, dir, env, args, out)
+}
+
+// A ProgramRunner runs a program the go command built: a test binary, or
+// go run's. args[0] is its path; it runs in dir with the environment env,
+// writes its output to out, and ends when ctx does. The godeep kernel sets
+// one: it has no processes, and runs WebAssembly.
+type ProgramRunner func(ctx context.Context, dir string, env, args []string, in io.Reader, out io.Writer) error
+
+var programRunner ProgramRunner
+
+// SetProgramRunner makes run the way to run built programs.
+func SetProgramRunner(run ProgramRunner) { programRunner = run }
+
+// RunsPrograms reports whether a ProgramRunner runs built programs.
+func RunsPrograms() bool { return programRunner != nil }
+
+// RunProgram runs a built program with the ProgramRunner.
+func RunProgram(ctx context.Context, dir string, env, args []string, in io.Reader, out io.Writer) error {
+	return programRunner(ctx, dir, env, args, in, out)
 }

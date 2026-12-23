@@ -193,6 +193,13 @@ func goMain(ctx context.Context, p *proc.Proc) (err error) {
 			}
 		}
 	}
+	// Programs the go command runs are WebAssembly here (program_godeep.go).
+	if runsProgram(args) && os.Getenv("GOOS") == "" && os.Getenv("GOARCH") == "" {
+		os.Setenv("GOOS", "wasip1")
+		os.Setenv("GOARCH", "wasm")
+		defer os.Unsetenv("GOOS")
+		defer os.Unsetenv("GOARCH")
+	}
 	diskRoot := os.Getenv("GOROOT") == diskGOROOT
 
 	// The go command stats GOROOT before it will do anything else.
@@ -224,7 +231,7 @@ func goMain(ctx context.Context, p *proc.Proc) (err error) {
 		_ = os.WriteFile("/go.mod", []byte("module example.com/root\n\ngo 1.27\n"), 0o644)
 		_ = os.WriteFile("/hello_test.go", []byte(helloTest), 0o644)
 	}
-	invoke.MainTools(append([]string{"go"}, args...), inproc.Tools, toolRunner(ctx, p))
+	invoke.MainPrograms(append([]string{"go"}, args...), inproc.Tools, toolRunner(ctx, p), programRunner(p))
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

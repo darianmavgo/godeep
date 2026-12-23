@@ -11,6 +11,9 @@ import "unsafe"
 //   - stop-the-world not finished after 2 s: which Ps it still waits
 //     for, which core and goroutine holds each, whether it was asked
 //     to yield;
+//   - a safe-point round (forEachP: the end of a GC's mark phase) not
+//     finished after 2 s: which Ps haven't run it, and what they do. Until
+//     it ends, goroutines that allocate wait;
 //   - a goroutine on one core for 2 s without a scheduling point (the
 //     10 ms timeslice didn't reach it: preemption without interrupts);
 //   - runnable goroutines waiting 1 s while Ps sit idle and no M looks
@@ -95,6 +98,8 @@ type watchP struct {
 	RunQ    uint32
 	M       int64
 	Preempt bool
+
+	SafePoint bool // still has to run the safe-point function
 }
 
 type watchM struct {
@@ -113,6 +118,7 @@ type watchState struct {
 	Now                    int64
 	GCWaiting              bool
 	StopWait, NPIdle       int32
+	SafeWait               int32 // Ps a safe-point round still waits for
 	NMSpinning, GlobalRunQ int32
 	GOMAXPROCS             int32
 	GCCycles               uint32
@@ -175,12 +181,16 @@ func (w *watchBuf) text() string { return unsafe.String(unsafe.SliceData(w.b[:])
 const (
 	watchSTW  = 1 << 0
 	watchLost = 1 << 1
+	watchSafe = 1 << 2
 )
 
 type watcher struct {
 	reported   uint32
 	inSTW      bool
 	stwSince   int64
+	inSafe     bool
+	safeSince  int64
+	safeCycle  uint32
 	waiting    bool
 	wakeSince  int64
 	retakeSeen bool
@@ -238,6 +248,44 @@ func (w *watcher) check(s *watchState) []byte {
 			w.reported &^= watchSTW
 		}
 		w.inSTW = false
+	}
+
+	// a safe-point round that doesn't finish, within one GC cycle
+	if s.SafeWait > 0 && (!w.inSafe || s.GCCycles == w.safeCycle) {
+		if !w.inSafe {
+			w.inSafe, w.safeSince, w.safeCycle = true, now, s.GCCycles
+		}
+		if w.reported&watchSafe == 0 && now-w.safeSince >= watchHang {
+			w.reported |= watchSafe
+			w.out.s("smp: HANG safe-point round (GC mark termination) not done after ")
+			w.out.ms(now - w.safeSince)
+			w.out.s(": still waiting for ")
+			w.out.d(int64(s.SafeWait))
+			w.out.s(" of ")
+			w.out.d(int64(s.GOMAXPROCS))
+			w.out.s(" Ps\n")
+			named := false
+			for i := 0; i < s.NP; i++ {
+				if p := &s.P[i]; p.SafePoint {
+					named = true
+					w.out.s("  ")
+					w.out.s(pStatusName(p.Status))
+					w.out.s(" ")
+					w.describeP(s, p)
+				}
+			}
+			if !named {
+				w.out.s("  every P has run it: the count or the wake-up was lost\n")
+			}
+		}
+	} else {
+		if w.reported&watchSafe != 0 {
+			w.out.s("smp: safe-point round finished after ")
+			w.out.ms(now - w.safeSince)
+			w.out.c('\n')
+			w.reported &^= watchSafe
+		}
+		w.inSafe = false
 	}
 
 	// 2. a goroutine that keeps its core

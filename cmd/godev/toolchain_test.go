@@ -1,10 +1,14 @@
 package godev
 
 import (
+	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"godeep/fs/zipfs"
 )
 
 func TestCheckTree(t *testing.T) {
@@ -62,5 +66,37 @@ func TestSyncTree(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dst, "d/a")); string(b) != "two!" {
 		t.Fatalf("d/a = %q", b)
+	}
+}
+
+func TestZipTree(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]treeFile{"godeep/a": {src: filepath.Join(dir, "a")}, "root/gen": {data: []byte("{}\n")}}
+	var zips [2][]byte
+	for i := range zips {
+		dst := filepath.Join(dir, "src.zip")
+		if _, err := zipTree(dst, files); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zips[i] = b
+	}
+	if !bytes.Equal(zips[0], zips[1]) {
+		t.Error("the same tree gave two archives")
+	}
+	z, err := zipfs.New(bytes.NewReader(zips[0]), int64(len(zips[0])), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"godeep/a": "one", "root/gen": "{}\n"} {
+		if b, err := fs.ReadFile(z, name); err != nil || string(b) != want {
+			t.Errorf("%s = %q, %v", name, b, err)
+		}
 	}
 }

@@ -93,6 +93,49 @@ func TestWatchStopTheWorldStuck(t *testing.T) {
 	}
 }
 
+func TestWatchSafePointStuck(t *testing.T) {
+	stuck := func(i int64) *watchState {
+		s := twoCores(i * 250 * ms)
+		s.P[0].Tick = uint32(i) // only the safe-point rule here
+		s.SafeWait = 1
+		return s
+	}
+	var w watcher
+	var got string
+	for i := int64(0); i <= 12; i++ {
+		s := stuck(i)
+		s.P[1].SafePoint = true
+		got += run(&w, s)
+	}
+	if strings.Count(got, "HANG") != 1 ||
+		!strings.Contains(got, "HANG safe-point round (GC mark termination) not done after 2000ms: still waiting for 1 of 2 Ps") ||
+		!strings.Contains(got, "  idle P1 (no M)") || strings.Contains(got, "P0") {
+		t.Fatalf("report:\n%s", got)
+	}
+	if r := run(&w, twoCores(13*250*ms)); !strings.Contains(r, "safe-point round finished after 3250ms") {
+		t.Fatalf("recovery: %q", r)
+	}
+
+	// every P ran it, yet the round waits
+	w, got = watcher{}, ""
+	for i := int64(0); i <= 8; i++ {
+		got += run(&w, stuck(i))
+	}
+	if !strings.Contains(got, "every P has run it") {
+		t.Fatalf("report:\n%s", got)
+	}
+
+	// a new round in each GC cycle is no hang
+	w = watcher{}
+	for i := int64(0); i <= 40; i++ {
+		s := stuck(i)
+		s.GCCycles = uint32(i)
+		if r := run(&w, s); r != "" {
+			t.Fatalf("busy GC reported: %q", r)
+		}
+	}
+}
+
 func TestWatchLostWakeup(t *testing.T) {
 	var w watcher
 	var got string
@@ -134,6 +177,7 @@ func TestWatchDoesNotAllocate(t *testing.T) {
 	var w watcher
 	s := twoCores(0)
 	s.GCWaiting, s.StopWait, s.GlobalRunQ, s.NPIdle = true, 1, 2, 1
+	s.SafeWait, s.P[1].SafePoint = 1, true
 	i := int64(0)
 	allocs := testing.AllocsPerRun(100, func() {
 		i++

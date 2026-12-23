@@ -78,6 +78,21 @@ type Event struct {
 	Pressed bool // for EventPowerButton (true=pressed) or EventLid (true=closed)
 }
 
+func (e Event) String() string {
+	what := "notification"
+	switch {
+	case e.Kind == EventPowerButton && e.Pressed:
+		what = "power button pressed"
+	case e.Kind == EventPowerButton:
+		what = "power button released"
+	case e.Kind == EventLid && e.Pressed:
+		what = "lid closed"
+	case e.Kind == EventLid:
+		what = "lid opened"
+	}
+	return fmt.Sprintf("%s (event %#08x)", what, e.Raw)
+}
+
 // DecodeEvent interprets an SMC notification payload (high 32 bits of msgNotify).
 //
 // Real M1 Pro (t6000) payloads captured in testdata/linuxref (matching Asahi
@@ -185,7 +200,16 @@ func Driver(regs func(base uint64) mmio.Regs64, ready func(*SMC)) dev.Driver {
 			return fmt.Errorf("%w (CPU control was %#x; %s)", err, was, mb.Diag())
 		}
 		s.now = mb.SendNow
-		s.onEvent = c.OnEvent
+		// A held power button shuts the machine down, so the log keeps the
+		// raw event: a real press can be told from a lost release.
+		s.onEvent = func(ev Event) {
+			if ev.Kind != EventOther {
+				d.Logf("%s", ev)
+			}
+			if c.OnEvent != nil {
+				c.OnEvent(ev)
+			}
+		}
 		s.StartPump(d.Proc.Go)
 		// Ask the SMC firmware to route hardware notifications (power button,
 		// lid, AC changes) to the AP instead of handling them in pre-OS mode
