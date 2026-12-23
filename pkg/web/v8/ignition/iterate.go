@@ -106,6 +106,16 @@ func IterNext(ctx Ctx, h Host, it, next V) (v V, ok bool, err error) {
 	return v, err == nil, err
 }
 
+// IterStep calls next on iterator it without reading the value.
+func IterStep(ctx Ctx, h Host, it, next V) (ok bool, err error) {
+	res, err := h.Call(ctx, next, it, nil)
+	if err != nil {
+		return false, err
+	}
+	done, err := iterDone(ctx, h, res)
+	return !done && err == nil, err
+}
+
 // iterStep advances the iterator record it, which counts as done after a
 // failure too.
 func iterStep(ctx Ctx, h Host, it []V) (v V, ok bool, err error) {

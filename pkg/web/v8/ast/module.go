@@ -239,6 +239,9 @@ func (p *parser) exportDecl() Stmt {
 	local := func(id *Ident) { p.addExport(ExportEntry{Name: id.Name, Local: id.Name, Request: -1, Pos: pos}) }
 	switch t := p.cur; {
 	case t.Kind == TokDefault:
+		if t.Escaped {
+			p.unexpected(t)
+		}
 		p.next()
 		return p.exportDefault(pos)
 	case t.Kind == TokStar:

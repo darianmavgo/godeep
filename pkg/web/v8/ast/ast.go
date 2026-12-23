@@ -130,7 +130,7 @@ type (
 		Key    PropKey
 		KeyRef *Ident // computed key, evaluated with the class definition
 		Init   Expr
-		Method *Func // private method or accessor
+		Method *Ident // private method or accessor, made with the class
 		Kind   string
 	}
 	StaticBlock struct{ Fn *Func }
@@ -209,7 +209,8 @@ type (
 	RegExpLit  struct{ Pattern, Flags string }
 	SpreadExpr struct {
 		Arg      Expr
-		Pos, End int // of Arg
+		Pos, End int  // of Arg
+		comma    bool // a trailing comma follows
 	}
 	RestElement struct{ Arg Expr }
 
@@ -275,6 +276,7 @@ type (
 		Props []ObjectProp
 		Paren bool
 		Pos   int
+		comma bool // trailing comma after the last property
 	}
 	FuncExpr  struct{ Fn *Func }
 	ClassExpr struct {

@@ -58,6 +58,8 @@ type tables struct {
 	primary map[string]string            // the zone a region is named by
 	regions map[string]string            // where a zone is
 	prefer  map[string]string            // the calendars used in a region
+	types   map[string]string            // KEY:TYPE of Unicode extensions: the current name
+	plurals map[string]string            // p/LANG or o/LANG: a set; SET/CATEGORY: a rule, with _ for a space
 	eras    map[string]string            // the first days of the Japanese eras
 	aliases map[string]map[string]string // language, script, territory, variant, subdivision
 }
@@ -103,6 +105,10 @@ var load = sync.OnceValue(func() *tables {
 			t.likely = m
 		case "calendars":
 			t.prefer = m
+		case "types":
+			t.types = m
+		case "plurals":
+			t.plurals = m
 		case "japanese":
 			t.eras = m
 		case "metazones":

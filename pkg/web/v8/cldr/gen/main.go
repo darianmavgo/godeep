@@ -304,6 +304,17 @@ var dropped = regexp.MustCompile(`%variant|/case/|/gender$|/dnam$|/miscPatterns/
 
 func keep(k string) bool { return !dropped.MatchString(k) }
 
+var pluralKinds = map[string]string{"p/": "locales", "o/": "locales_ordinals"}
+
+// pluralRule returns a rule without its samples.
+func pluralRule(r *node) string {
+	if len(r.arr) > 0 {
+		return ""
+	}
+	rule, _, _ := strings.Cut(r.str, "@")
+	return strings.TrimSpace(rule)
+}
+
 // core has numbers, dates, relative times, lists and plurals.
 func core(loc string) map[string]string {
 	m := map[string]string{}
@@ -314,6 +325,19 @@ func core(loc string) map[string]string {
 	for _, nu := range []string{"latn", def, nat} {
 		if x := ne.kids[nu]; x != nil {
 			flat(m, "n/"+nu, x, keep)
+		}
+	}
+	// Of the other numbering systems, what is not as in latn.
+	for nu, x := range ne.kids {
+		if x.kids == nil || slices.Contains([]string{"latn", def, nat}, nu) {
+			continue
+		}
+		o := map[string]string{}
+		flat(o, "n/"+nu, x, keep)
+		for k, v := range o {
+			if l, ok := m["n/latn"+strings.TrimPrefix(k, "n/"+nu)]; !ok || l != v {
+				m[k] = v
+			}
 		}
 	}
 	g := resolve("locales", loc, "calendar/gregorian")
@@ -327,21 +351,13 @@ func core(loc string) map[string]string {
 	flat(m, "f", resolve("locales", loc, "fields"), keep)
 	flat(m, "l", resolve("locales", loc, "listPattern"), keep)
 	pl := file("misc", "plurals")
-	for _, k := range []string{"locales", "locales_ordinals"} {
+	for key, k := range pluralKinds {
 		set := lang(loc, pl.kids[k])
 		if set == nil {
 			continue
 		}
 		for c, r := range pl.at("rules/" + set.str).kids {
-			rule, _, _ := strings.Cut(r.str, "@")
-			key := "p/"
-			if k == "locales_ordinals" {
-				key = "o/"
-			}
-			if len(r.arr) > 0 {
-				rule = ""
-			}
-			m[key+c] = strings.TrimSpace(rule) + " "
+			m[key+c] = pluralRule(r) + " "
 		}
 	}
 	dp := file("misc", "dayPeriods")
@@ -717,6 +733,21 @@ func common(w *bytes.Buffer) {
 		ranges[k] = strings.Join(l, ",")
 	}
 	line("ranges", ranges)
+	// Languages have plural rules without other data: p/gv=set36 and
+	// set36/one=RULE, with _ for a space.
+	plurals := map[string]string{}
+	pl := file("misc", "plurals")
+	for key, k := range pluralKinds {
+		for l, set := range pl.kids[k].kids {
+			plurals[key+l] = set.str
+		}
+	}
+	for set, n := range pl.kids["rules"].kids {
+		for c, r := range n.kids {
+			plurals[set+"/"+c] = strings.ReplaceAll(pluralRule(r), " ", "_")
+		}
+	}
+	line("plurals", plurals)
 	prefer := map[string]string{}
 	for r, n := range sup.kids["calendarPreferenceData"].kids {
 		if n.str != "" {
@@ -907,4 +938,47 @@ func zones(line func(string, map[string]string)) {
 		}
 	}
 	line("zones", m)
+	types(line)
+}
+
+// types writes the canonical names of the types of Unicode extension keywords,
+// by KEY:NAME, where they differ from the name.
+func types(line func(string, map[string]string)) {
+	t, z := file("misc", "keyTypeData"), file("misc", "timezoneTypes")
+	m := map[string]string{}
+	put := func(key, name, to string) {
+		if name = strings.ToLower(name); to != "" && name != to && !strings.ContainsAny(name, ":/+") {
+			m[key+":"+name] = to
+		}
+	}
+	bcp := t.at("keyMap").kids
+	id := func(k string) string {
+		if n := bcp[k]; n != nil && n.str != "" {
+			return n.str
+		}
+		return k
+	}
+	for k, n := range t.at("typeMap").kids {
+		for name, to := range n.kids {
+			put(id(k), name, to.str)
+		}
+	}
+	zone := z.at("typeMap/timezone").kids
+	for name, to := range zone {
+		put("tz", name, to.str)
+	}
+	for name, to := range z.at("typeAlias/timezone").kids {
+		if n := zone[strings.ReplaceAll(to.str, "/", ":")]; n != nil {
+			put("tz", name, n.str)
+		}
+	}
+	for name, to := range z.at("bcpTypeAlias/tz").kids {
+		put("tz", name, to.str)
+	}
+	for k, n := range t.at("bcpTypeAlias").kids {
+		for name, to := range n.kids {
+			put(k, name, to.str)
+		}
+	}
+	line("types", m)
 }

@@ -32,7 +32,7 @@ func (iso *Isolate) ensureRealms() {
 		return
 	}
 	iso.markRealm(iso.global, 0)
-	iso.realms = []jsRealm{{global: iso.global, token: 0}}
+	iso.realms = []jsRealm{{global: iso.global, cells: iso.cells, token: 0}}
 }
 
 // CheckRealmAccess fails when v is a realm global the current realm may not

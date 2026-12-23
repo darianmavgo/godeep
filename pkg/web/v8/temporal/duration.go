@@ -242,12 +242,19 @@ type Rounding struct {
 // exact reports whether nothing needs rounding.
 func (r Rounding) exact(smallest Unit) bool { return r.Smallest == smallest && r.Increment == 1 }
 
+// step is the multiple of nanoseconds to round to; a billion days don't fit an
+// int64.
+func (r Rounding) step() *big.Int {
+	return new(big.Int).Mul(big.NewInt(int64(r.Increment)), big.NewInt(r.Smallest.Nanos()))
+}
+
 // frame is where a difference starts and ends, for rounding it.
 type frame struct {
 	start        DateTime
 	zone         *Zone // nil for plain times
 	cal          *Calendar
 	origin, dest *big.Int
+	dates        bool // the first day a PlainDate can be has no midnight that a PlainDateTime can be
 }
 
 // at is the time a date duration after the start.
@@ -256,8 +263,10 @@ func (f *frame) at(d Date) (*big.Int, error) {
 	if f.zone != nil {
 		return f.zone.Instant(dt, "compatible")
 	}
-	if err := dt.Check(); err != nil {
-		return nil, err
+	if !f.dates {
+		if err := dt.Check(); err != nil {
+			return nil, err
+		}
 	}
 	return dt.UTC(), nil
 }
@@ -311,7 +320,7 @@ func (f *frame) nudgeCalendar(d internal, sign int, inc int, u Unit, m Mode) (r 
 	var start, end *big.Int
 	window := func() error {
 		var err error
-		if start = f.origin; r1 != 0 {
+		if start = f.origin; with(r1) != (DateDuration{}) {
 			if start, err = f.after(with(r1)); err != nil {
 				return err
 			}
@@ -369,7 +378,7 @@ func (f *frame) nudgeZoned(d internal, sign int, inc int, u Unit, m Mode) (r nud
 	if span.Sign() != sign {
 		return r, rangeErr("Cannot round the duration in this time zone")
 	}
-	step := big.NewInt(int64(inc) * u.Nanos())
+	step := Rounding{Smallest: u, Increment: inc}.step()
 	n := Round(d.time, step, m)
 	beyond := new(big.Int).Sub(n, span)
 	r.d = d
@@ -388,7 +397,7 @@ func (f *frame) nudgeZoned(d internal, sign int, inc int, u Unit, m Mode) (r nud
 // nudgeTime rounds days of 24 hours and time.
 func (f *frame) nudgeTime(d internal, o Rounding) (r nudged) {
 	n := new(big.Int).Add(d.time, new(big.Int).Mul(big.NewInt(d.Days), bigDay))
-	to := Round(n, big.NewInt(int64(o.Increment)*o.Smallest.Nanos()), o.Mode)
+	to := Round(n, o.step(), o.Mode)
 	diff := new(big.Int).Sub(to, n)
 	whole, rounded := new(big.Int).Quo(n, bigDay), new(big.Int).Quo(to, bigDay)
 	r.expanded = new(big.Int).Sub(rounded, whole).Sign() == n.Sign()
@@ -437,7 +446,7 @@ func (f *frame) round(d internal, o Rounding) (internal, error) {
 		}
 		ns, err := f.after(end)
 		if err != nil {
-			return r.d, err
+			break // it would end after the last date there is
 		}
 		if r.ns.Cmp(ns) == -sign {
 			break
@@ -494,6 +503,11 @@ func plainFrame(a, b DateTime, c *Calendar) (*frame, error) {
 	return &frame{start: a, cal: c, origin: a.UTC(), dest: b.UTC()}, nil
 }
 
+func dateFrame(a, b Date, c *Calendar) *frame {
+	x, y := DateTime{Date: a}, DateTime{Date: b}
+	return &frame{start: x, cal: c, origin: x.UTC(), dest: y.UTC(), dates: true}
+}
+
 func untilDateTime(a, b DateTime, c *Calendar, o Rounding) (internal, error) {
 	if a == b {
 		return internal{time: new(big.Int)}, nil
@@ -525,11 +539,8 @@ func UntilDate(a, b Date, c *Calendar, o Rounding) (Duration, error) {
 	}
 	d := internal{c.Until(a, b, o.Largest), new(big.Int)}
 	if !o.exact(Day) {
-		f, err := plainFrame(DateTime{Date: a}, DateTime{Date: b}, c)
-		if err != nil {
-			return Duration{}, err
-		}
-		if d, err = f.round(d, o); err != nil {
+		var err error
+		if d, err = dateFrame(a, b, c).round(d, o); err != nil {
 			return Duration{}, err
 		}
 	}
@@ -550,11 +561,8 @@ func UntilMonth(a, b Date, c *Calendar, o Rounding) (Duration, error) {
 	d := internal{c.Until(a, b, o.Largest), new(big.Int)}
 	d.Days = 0
 	if !o.exact(Month) {
-		f, err := plainFrame(DateTime{Date: a}, DateTime{Date: b}, c)
-		if err != nil {
-			return Duration{}, err
-		}
-		if d, err = f.round(d, o); err != nil {
+		var err error
+		if d, err = dateFrame(a, b, c).round(d, o); err != nil {
 			return Duration{}, err
 		}
 	}
@@ -563,13 +571,13 @@ func UntilMonth(a, b Date, c *Calendar, o Rounding) (Duration, error) {
 
 // UntilTime is the time from a to b on one day.
 func UntilTime(a, b Time, o Rounding) (Duration, error) {
-	n := Round(big.NewInt(b.Nanos()-a.Nanos()), big.NewInt(int64(o.Increment)*o.Smallest.Nanos()), o.Mode)
+	n := Round(big.NewInt(b.Nanos()-a.Nanos()), o.step(), o.Mode)
 	return internal{time: n}.duration(o.Largest)
 }
 
 // UntilInstant is the time from a to b in hours or shorter units.
 func UntilInstant(a, b *big.Int, o Rounding) (Duration, error) {
-	n := Round(new(big.Int).Sub(b, a), big.NewInt(int64(o.Increment)*o.Smallest.Nanos()), o.Mode)
+	n := Round(new(big.Int).Sub(b, a), o.step(), o.Mode)
 	return internal{time: n}.duration(o.Largest)
 }
 
@@ -605,7 +613,7 @@ func diffZoned(a, b *big.Int, z *Zone, c *Calendar, largest Unit) (internal, err
 func untilZoned(a, b *big.Int, z *Zone, c *Calendar, o Rounding) (internal, error) {
 	if !o.Largest.Date() {
 		n := new(big.Int).Sub(b, a)
-		return internal{time: Round(n, big.NewInt(int64(o.Increment)*o.Smallest.Nanos()), o.Mode)}, nil
+		return internal{time: Round(n, o.step(), o.Mode)}, nil
 	}
 	d, err := diffZoned(a, b, z, c, o.Largest)
 	if err != nil || o.exact(Nanosecond) {
@@ -658,7 +666,7 @@ func (d Duration) Round(o Rounding, rel *Relative) (Duration, error) {
 	if d.Largest().Calendar() || o.Largest.Calendar() {
 		return d, rangeErr("relativeTo is required to round years, months or weeks")
 	}
-	n := Round(d.timeOf(Day), big.NewInt(int64(o.Increment)*o.Smallest.Nanos()), o.Mode)
+	n := Round(d.timeOf(Day), o.step(), o.Mode)
 	if err := checkTime(n); err != nil {
 		return d, err
 	}
@@ -677,7 +685,7 @@ func (d Duration) Total(u Unit, rel *Relative) (float64, error) {
 			return ratFloat(new(big.Rat).SetFrac(new(big.Int).Sub(end, rel.Ns), big.NewInt(u.Nanos()))), nil
 		}
 		diff, err := diffZoned(rel.Ns, end, rel.Zone, rel.Cal, u)
-		if err != nil || rel.Ns.Cmp(end) == 0 {
+		if err != nil {
 			return 0, err
 		}
 		return (&frame{start: rel.Zone.Local(rel.Ns), zone: rel.Zone, cal: rel.Cal, origin: rel.Ns, dest: end}).total(diff, u)

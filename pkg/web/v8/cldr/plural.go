@@ -6,6 +6,29 @@ import (
 	"strings"
 )
 
+// PluralLocale returns a locale for the plural rules of a language, which there
+// are more of than of languages with other data. It returns nil if there are
+// none.
+func PluralLocale(lang string) *Locale {
+	t := load()
+	m := map[string]string{}
+	for _, kind := range []string{"p/", "o/"} {
+		if set := t.plurals[kind+lang]; set != "" {
+			for _, c := range []string{"zero", "one", "two", "few", "many", "other"} {
+				if r, ok := t.plurals[set+"/"+c]; ok {
+					m[kind+c] = strings.ReplaceAll(r, "_", " ") + " "
+				}
+			}
+		}
+	}
+	if len(m) == 0 {
+		return nil
+	}
+	l := &Locale{Name: lang, up: t.locales["root"]}
+	l.once[Core].Do(func() { l.m[Core] = m })
+	return l
+}
+
 // Categories returns the plural categories of a locale, in the order of
 // CLDR.
 func (l *Locale) Categories(ordinal bool) []string {

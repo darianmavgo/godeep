@@ -312,8 +312,14 @@ func (iso *Isolate) readers() (names []string, m map[string]listFn, length map[s
 			return V{}, err
 		}
 		x := arg(a, 0)
+		l, _ := dense(o)
 		for i := from; i < n; i++ {
-			v, _, err := iso.elem(ctx, o, i)
+			var v V
+			if i < len(l) {
+				v = l[i]
+			} else if v, err = ignition.GetIdx(ctx, iso, o, i); err == nil {
+				err = iso.poll(ctx, i)
+			}
 			if err != nil {
 				return V{}, err
 			}
@@ -1197,12 +1203,11 @@ func (iso *Isolate) installArray() {
 			}
 		}
 		for i := len(l); i < n; i++ {
-			if _, ok, err := iso.elem(ctx, o, i); err != nil {
+			if err := iso.poll(ctx, i); err != nil {
 				return V{}, err
-			} else if ok {
-				if err := iso.deleteElem(ctx, o, i); err != nil {
-					return V{}, err
-				}
+			}
+			if err := iso.deleteElem(ctx, o, i); err != nil {
+				return V{}, err
 			}
 		}
 		return o, nil
@@ -1287,7 +1292,8 @@ func (iso *Isolate) installArray() {
 		}
 		return r, iso.setLength(ctx, o, n-del+len(items))
 	})
-	copyOf := func(ctx Ctx, o V, n int) ([]V, error) {
+	// copyOf reads the n elements of o but for the one at skip.
+	copyOf := func(ctx Ctx, o V, n, skip int) ([]V, error) {
 		if n > maxSort {
 			return nil, iso.throw("RangeError", "Invalid array length")
 		}
@@ -1296,6 +1302,10 @@ func (iso *Isolate) installArray() {
 		}
 		l := make([]V, 0, min(n, 1<<16))
 		for i := 0; i < n; i++ {
+			if i == skip {
+				l = append(l, V{})
+				continue
+			}
 			v, err := ignition.GetIdx(ctx, iso, o, i)
 			if err == nil {
 				err = iso.poll(ctx, i)
@@ -1332,7 +1342,7 @@ func (iso *Isolate) installArray() {
 		if err != nil {
 			return V{}, err
 		}
-		l, err := copyOf(ctx, o, n)
+		l, err := copyOf(ctx, o, n, -1)
 		if err == nil {
 			l, err = iso.sortValues(ctx, l, arg(a, 0))
 		}
@@ -1380,7 +1390,7 @@ func (iso *Isolate) installArray() {
 		if f < 0 || f >= float64(n) {
 			return V{}, iso.throw("RangeError", "Invalid index : %s", value.NumberToString(f))
 		}
-		l, err := copyOf(ctx, o, n)
+		l, err := copyOf(ctx, o, n, int(f))
 		if err != nil {
 			return V{}, err
 		}
@@ -1576,7 +1586,7 @@ func parseIndex(k string) (int, bool) {
 
 // moveElems moves n elements of o, holes included.
 func (iso *Isolate) moveElems(ctx Ctx, o V, from, to, n int) error {
-	if n <= 0 || from == to {
+	if n <= 0 {
 		return nil
 	}
 	if l, ok := dense(o); ok && from+n <= len(l) && to+n <= len(l) {

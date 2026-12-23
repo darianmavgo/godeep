@@ -176,12 +176,12 @@ func (iso *Isolate) installBuffers() {
 					b.Growable = true
 				}
 			}
+			if n > b.MaxByteLength {
+				return V{}, iso.throw("RangeError", "Invalid array buffer max length")
+			}
 			o, err := iso.newFrom(ctx, nt, p)
 			if err != nil {
 				return V{}, err
-			}
-			if n > b.MaxByteLength {
-				return V{}, iso.throw("RangeError", "Invalid array buffer max length")
 			}
 			if b.Data, err = iso.allocBytes(n, b.MaxByteLength); err != nil {
 				return V{}, err
@@ -917,7 +917,17 @@ func (iso *Isolate) installTypedArrays() {
 		if err != nil {
 			return V{}, err
 		}
-		copyTyped(o.TypedArrayData(), 0, ta, 0, min(n, ta.Len()))
+		m := min(n, ta.Len())
+		copyTyped(o.TypedArrayData(), 0, ta, 0, m)
+		if m < n { // the array shrank meanwhile: the rest reads as undefined
+			rest, err := convert(ctx, ta, V{})
+			if err != nil {
+				return V{}, err
+			}
+			for j := m; j < n; j++ {
+				o.TypedArrayData().SetElement(j, rest)
+			}
+		}
 		o.TypedArrayData().SetElement(int(i), v)
 		return value.FromObject(o), nil
 	})
@@ -1109,11 +1119,15 @@ func (iso *Isolate) fromBase64(s, alphabet, last string, limit int) (read int, o
 	}
 	// full is the result when the output buffer has no room for another byte.
 	// Trailing whitespace at the end of the string counts as read. Whitespace
-	// followed by more input stops at the last written chunk. A non-space
-	// character immediately after that chunk is a syntax error.
+	// followed by more input stops at the last written chunk. A character
+	// immediately after that chunk that isn't base64, or that is alone, is a
+	// syntax error.
 	full := func() (int, []byte, error) {
 		if i == len(u) {
 			return len(u), out, nil
+		}
+		if valid(u[i]) && i+1 < len(u) {
+			return read, out, nil
 		}
 		if !spaceByte(u[i]) {
 			return read, out, bad(badChar)
@@ -1715,11 +1729,11 @@ func (iso *Isolate) installAtomics() {
 	})
 	// waitArgs does the steps that wait and waitAsync share.
 	waitArgs := func(ctx Ctx, a []V, name string) (ta *value.JSTypedArray, i int, v V, t float64, err error) {
-		if ta, i, err = check(ctx, a, true, name); err != nil {
+		if x := typedOf(arg(a, 0)); x != nil && !x.Buffer.Shared && (x.Kind == "Int32Array" || x.Kind == "BigInt64Array") {
+			err = iso.typeError("%s is not a shared typed array.", ignition.Describe(a[0]))
 			return
 		}
-		if !ta.Buffer.Shared {
-			err = iso.typeError("%s is not a shared typed array.", ignition.Describe(a[0]))
+		if ta, i, err = check(ctx, a, true, name); err != nil {
 			return
 		}
 		if v, err = conv(ctx, ta, arg(a, 2)); err != nil {
@@ -1769,6 +1783,9 @@ func (iso *Isolate) installAtomics() {
 		ta, i, v, t, err := waitArgs(ctx, a, "Atomics.wait")
 		if err != nil {
 			return V{}, err
+		}
+		if iso.noBlock {
+			return V{}, iso.typeError("Atomics.wait cannot be called in this context")
 		}
 		return waitShared(ctx, iso, ta, i, v, t)
 	})

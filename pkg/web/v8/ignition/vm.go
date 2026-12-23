@@ -1536,11 +1536,11 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 	if ba.IsEval {
 		fl |= value.Configurable
 	}
-	for _, l := range [][]string{ba.Vars, annexB} {
+	for k, l := range [][]string{ba.Vars, annexB} {
 		for _, n := range l {
 			if g.Shape.Lookup(n) < 0 {
 				if g.NoExt {
-					if ba.IsEval {
+					if ba.IsEval || k == 0 {
 						return Throw(h, "TypeError", "Cannot add property %s, object is not extensible", n)
 					}
 					continue
@@ -1980,11 +1980,11 @@ func InitFields(ctx Ctx, h Host, fn *value.Function, this V) error {
 }
 
 func getSuper(ctx Ctx, h Host, home, key, this V) (V, error) {
-	k, err := ToKey(ctx, h, key)
+	p, err := GetProto(ctx, h, home)
 	if err != nil {
 		return V{}, err
 	}
-	p, err := GetProto(ctx, h, home)
+	k, err := ToKey(ctx, h, key)
 	if err != nil {
 		return V{}, err
 	}
@@ -1992,11 +1992,11 @@ func getSuper(ctx Ctx, h Host, home, key, this V) (V, error) {
 }
 
 func setSuper(ctx Ctx, h Host, home, key, v, this V, strict bool) error {
-	k, err := ToKey(ctx, h, key)
+	p, err := GetProto(ctx, h, home)
 	if err != nil {
 		return err
 	}
-	p, err := GetProto(ctx, h, home)
+	k, err := ToKey(ctx, h, key)
 	if err != nil {
 		return err
 	}
@@ -2113,7 +2113,6 @@ func definePrivateMethod(ctx Ctx, h Host, home *value.Object, this V, name *valu
 		return err
 	}
 	o := this.Object(h.Shapes())
-	setFuncName(h, fn, value.FromSymbol(name), kind)
 	fn.Fn().HomeObj = home
 	if err := checkPrivateExtensible(ctx, h, this, name, true); err != nil {
 		return err

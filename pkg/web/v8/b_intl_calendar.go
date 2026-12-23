@@ -38,6 +38,31 @@ func (t localeTag) home() string {
 	return cldr.Home(t.lang)
 }
 
+// usedIn returns the region whose customs a locale follows (UTS 35, region
+// priority): that of the keyword rg, its own, that of sd or the likely one.
+func (t localeTag) usedIn() string {
+	part := func(key string) string {
+		v, _ := t.get(key)
+		switch {
+		case len(v) > 2 && isAlpha(v[:2]):
+			return strings.ToUpper(v[:2])
+		case len(v) > 3 && isDigits(v[:3]):
+			return v[:3]
+		}
+		return ""
+	}
+	if r := part("rg"); r != "" {
+		return r
+	}
+	if t.region != "" {
+		return t.region
+	}
+	if r := part("sd"); r != "" {
+		return r
+	}
+	return t.home()
+}
+
 // calendar picks the calendar from the option and the locale.
 func (t localeTag) calendar(opt string) string {
 	if c := calendarID(opt); c != "" {

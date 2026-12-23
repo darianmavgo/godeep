@@ -71,3 +71,29 @@ func TestIntlTagsAndOptions(t *testing.T) {
 		}
 	}
 }
+
+// Bugs that test262's intl402 tests found.
+func TestIntlSpecFixes(t *testing.T) {
+	for _, c := range [][2]string{
+		{`Intl.getCanonicalLocales("sl-t-sl-rozaj-biske-1994-m0-names")[0]`, "sl-t-sl-1994-biske-rozaj-m0-prprname"},
+		{`["ks-primary", "ms-imperial", "tz-cnckg", "ca-islamicc", "kn-yes"].map(x => Intl.getCanonicalLocales("und-u-" + x)[0].slice(6)).join()`, "ks-level1,ms-uksystem,tz-cnsha,ca-islamic-civil,kn"},
+		{`["en-t", "en-t-root", "en-t-d0", "en-t-en-emodeng-emodeng", "en-u-c0"].filter(x => { try { new Intl.Locale(x); return true } catch (e) { return e.name != "RangeError" } }).length`, "0"},
+		{`["language", "script", "region", "calendar", "collation", "firstDayOfWeek", "numberingSystem"].filter(x => { try { new Intl.Locale("en", {[x]: ""}); return true } catch (e) { return e.name != "RangeError" } }).join()`, ""},
+		{`new Intl.Locale("en-u-b22-a11", {region: "554", calendar: "ethiopic-amete-alem"}).toString()`, "en-NZ-u-a11-b22-ca-ethioaa"},
+		{`["en-US-u-sd-gbeng-rg-gbzzzz", "en-US-u-sd-gbeng", "en-u-sd-gbeng", "en", "eo"].map(x => new Intl.Locale(x).getHourCycles()).join()`, "h23,h12,h23,h12,h23"},
+		{`["fa-AF", "fa", "en-IN", "de"].map(x => JSON.stringify(new Intl.Locale(x).getWeekInfo())).join()`, `{"firstDay":6,"weekend":[4,5]},{"firstDay":6,"weekend":[5]},{"firstDay":7,"weekend":[7]},{"firstDay":1,"weekend":[6,7]}`},
+		{`var d = Intl.DateTimeFormat.call(Object.create(Intl.DateTimeFormat.prototype)); Object.getOwnPropertySymbols(d)[0].description + typeof d.resolvedOptions().locale`, "IntlLegacyConstructedSymbolstring"},
+		{`try { Intl.DisplayNames.prototype.resolvedOptions.call(new Intl.DateTimeFormat()) } catch (e) { e.name }`, "TypeError"},
+		{`try { new Intl.NumberFormat("en", {currency: ""}) } catch (e) { e.name }`, "RangeError"},
+		{`new Intl.NumberFormat("en", {style: "unit", unit: "percent"}).formatToParts(1)[1].type`, "unit"},
+		{`Object.keys(new Intl.PluralRules("gv", {notation: "compact"}).resolvedOptions()).slice(0, 5) + ""`, "locale,type,notation,compactDisplay,minimumIntegerDigits"},
+		{`new Intl.DurationFormat("en-u-nu-arab").resolvedOptions().locale`, "en-u-nu-arab"},
+	} {
+		v, err := NewIsolate(DefaultTierConfig()).Eval(context.Background(), c[0])
+		if err != nil {
+			t.Errorf("%s: %v", c[0], err)
+		} else if v.ToString() != c[1] {
+			t.Errorf("%s: %s, want %s", c[0], v.ToString(), c[1])
+		}
+	}
+}

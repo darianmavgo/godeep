@@ -494,10 +494,16 @@ func (c *compiler) callExpr(e *ast.CallExpr) {
 func (c *compiler) evalOptions(s *ast.Scope) ast.Options {
 	o := c.ba.opts
 	o.Eval, o.Strict = true, c.strict()
+	o.Private = append([]string{}, o.Private...)
 	found := false
 	for ; s != nil; s = s.Parent {
 		if s.Kind == ast.ScopeClass {
 			o.PrivateEnv = true
+			for _, v := range s.Vars {
+				if v.Name[0] == '#' {
+					o.Private = append(o.Private, v.Name)
+				}
+			}
 		}
 		if f := s.Fn; !found && f != nil && !f.Arrow && s.Parent != nil && s.Kind == ast.ScopeFunc && f.BodyScope != s {
 			found = true
@@ -819,6 +825,10 @@ func (c *compiler) assign(e *ast.AssignExpr) {
 			c.storing(e.OpPos, func() { c.put(r) })
 			return
 		}
+		if _, ok := e.Left.(*ast.CallExpr); ok {
+			c.assignTo(e.Left, false) // throws before e.Right runs
+			return
+		}
 		c.expr(e.Right)
 		c.patSrc = spanOf(e.Right, e.Pos, e.End)
 		c.assignTo(e.Left, false)
@@ -995,13 +1005,19 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 			}
 			c.emit(OpAutoAccessor, target, key, s)
 		case "get", "set", "method":
-			if x.Key.Private != nil {
-				break // defined with the fields
-			}
 			if x.Kind == "get" {
 				flags = MethodGet
 			} else if x.Kind == "set" {
 				flags = MethodSet
+			}
+			if x.Key.Private != nil {
+				// One function for all instances, which the fields define.
+				c.load(x.Key.Private)
+				key = c.star()
+				c.closure(x.Fn, "")
+				c.emit(OpSetFuncName, key, flags, 0)
+				c.initVar(x.KeyVar.Var)
+				break
 			}
 			if key < 0 {
 				c.str(x.Key.Name)
@@ -1055,7 +1071,7 @@ func (c *compiler) fieldDef(d *ast.FieldDef) {
 		} else if d.Kind == "set" {
 			flags = MethodSet
 		}
-		c.closure(d.Method, "")
+		c.load(d.Method)
 		c.emit(OpDefinePrivateMethod, key, flags, 0)
 		return
 	}
