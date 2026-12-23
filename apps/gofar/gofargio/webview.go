@@ -177,13 +177,8 @@ func (ws *webState) reset() {
 // HTML/web targets (`http://`, `https://`, `godeep://`, `.html`/`.htm`, or HTML responses)
 // load through pkg/web/content (Blink DOM/CSS + QuickJS).
 // Banquet/SQLite targets and non-HTML files fall back to opt.Open / gofar.DetectAndParse.
-func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, onPreview func(*image.NRGBA, string)) (doc *gofar.Document, page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
-	if vw <= 0 {
-		vw = content.DefaultViewport
-	}
-	if vh <= 0 {
-		vh = 640
-	}
+func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, onPreview func(*image.NRGBA, string)) (doc *gofar.Document, page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
+	vw, vh := view.w, view.h
 	f := w.webFetcher(ctx)
 	st := w.opt.Store
 
@@ -265,6 +260,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 				AsyncImages:    true,
 				OnUpdate:       w.poke,
 				OnPreview:      onPreview,
+				PreviewScale:   view.scale,
 				Spawn:          w.spawnFor(ctx, "gofar-subresource"),
 			})
 			if p != nil {
@@ -392,9 +388,50 @@ func (w *Tab) previewView(gtx layout.Context) {
 	if size.X <= 0 || size.Y <= 0 {
 		return
 	}
-	igtx := gtx
-	igtx.Constraints = layout.Exact(size)
-	widget.Image{Src: ws.previewOp, Fit: widget.Fill}.Layout(igtx)
+	drawAt(gtx, ws.previewOp, ws.previewImg.Rect.Size(), 0)
+
+	// The page can't answer yet. It gets the clicks and keys when it comes.
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &ws.viewTag)
+	for {
+		ev, ok := w.nextWebEvent(gtx)
+		if !ok {
+			return
+		}
+		w.holdEvent(gtx, ev, 0)
+	}
+}
+
+// viewSize is the room the window has for a page, in CSS px, and how many
+// pixels of the screen make one.
+type viewSize struct{ w, h, scale float64 }
+
+// measured notes the room there is for a page.
+func (w *Tab) measured(gtx layout.Context) {
+	scale := float64(gtx.Metric.PxPerDp)
+	if scale <= 0 {
+		scale = 1
+	}
+	scale *= w.Zoom()
+	size := gtx.Constraints.Max
+	if size.X > 0 && size.Y > 0 {
+		w.win.view.Store(&viewSize{float64(size.X) / scale, float64(size.Y) / scale, scale})
+	}
+}
+
+// awaitView is the room for a page. The first page of a window begins to load
+// before the window has a size, so it waits a moment for that.
+func (w *Tab) awaitView(ctx context.Context) viewSize {
+	for wait := time.Millisecond; wait < 100*time.Millisecond; wait *= 2 {
+		if v := w.win.view.Load(); v != nil {
+			return *v
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+	}
+	return viewSize{content.DefaultViewport, 640, 1}
 }
 
 // spawnFor adapts the window's supervised Options.Go to content.Options.Spawn:
@@ -1128,9 +1165,6 @@ func (w *Tab) paintScrollbar(gtx layout.Context, size image.Point, viewCSSH floa
 	st.Pop()
 }
 
-// focusCyan is the focused text field's ring and caret.
-var focusCyan = color.NRGBA{R: 0x22, G: 0xd3, B: 0xee, A: 0xff}
-
 // caretBlink is half the caret's blink period.
 const caretBlink = 530 * time.Millisecond
 
@@ -1155,15 +1189,20 @@ func (w *Tab) paintFocusedInput(gtx layout.Context, size image.Point, scale floa
 		cy = b.Y + down + b.BorderW[0] + b.Pad[0]
 		ch = b.H - b.BorderW[0] - b.BorderW[2] - b.Pad[0] - b.Pad[2]
 	}
-	ws.ring = fieldRing{shown: true, field: [4]float64{b.X, b.Y + down, b.W, b.H}, caret: [4]float64{cx, cy, 1 / scale, math.Max(ch, 10)}}
+	ink := color.NRGBA{R: 0x80, G: 0x80, B: 0x80, A: 0xff}
+	if b.Style != nil && b.Style.Color.A > 0 {
+		ink = b.Style.Color
+	}
+	ws.ring = fieldRing{shown: true, ink: ink, field: [4]float64{b.X, b.Y + down, b.W, b.H}, caret: [4]float64{cx, cy, 1 / scale, math.Max(ch, 10)}}
 	w.paintRing(gtx, size, scale)
 }
 
-// fieldRing is where the ring and the caret of the focused text field are, in
-// CSS px of the document.
+// fieldRing is where the focused text field and its caret are, in CSS px of
+// the document. The page itself draws how a field with the focus looks.
 type fieldRing struct {
 	shown        bool
 	field, caret [4]float64
+	ink          color.NRGBA
 }
 
 func (w *Tab) paintRing(gtx layout.Context, size image.Point, scale float64) {
@@ -1175,21 +1214,15 @@ func (w *Tab) paintRing(gtx layout.Context, size image.Point, scale float64) {
 	if r.Empty() {
 		return
 	}
-	bw := max(2, gtx.Dp(2))
-	rad := gtx.Dp(4)
-	glow := r.Inset(-bw).Intersect(image.Rectangle{Max: size})
-	paint.FillShape(gtx.Ops, withAlpha(focusCyan, 0x55), clip.Stroke{Path: clip.UniformRRect(glow, rad+bw).Path(gtx.Ops), Width: float32(bw)}.Op())
-	paint.FillShape(gtx.Ops, focusCyan, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: float32(bw)}.Op())
-
 	elapsed := gtx.Now.Sub(ws.caretAt)
 	if elapsed < 0 {
 		elapsed = 0
 	}
 	if (elapsed/caretBlink)%2 == 0 {
 		caret := docRectToViewport(ws.ring.caret, ws.scrollY, scale, size)
-		caret.Max.X = caret.Min.X + max(2, gtx.Dp(2))
+		caret.Max.X = caret.Min.X + max(1, int(math.Round(scale)))
 		if caret = caret.Intersect(r); !caret.Empty() {
-			paint.FillShape(gtx.Ops, focusCyan, clip.Rect(caret).Op())
+			paint.FillShape(gtx.Ops, ws.ring.ink, clip.Rect(caret).Op())
 		}
 	}
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(caretBlink - elapsed%caretBlink)})
@@ -1242,7 +1275,8 @@ func (w *Tab) navigateReplace(target string) {
 	w.navigate(target, true)
 }
 
-// syncWebFocus gives the keyboard to the text field a script has focused.
+// syncWebFocus gives the keyboard to what a script has focused, and takes it
+// from a field that a script has blurred or removed.
 func (w *Tab) syncWebFocus() {
 	ws := &w.web
 	n := ws.page.FocusedByScript()
@@ -1250,7 +1284,7 @@ func (w *Tab) syncWebFocus() {
 		return
 	}
 	ws.scriptFocus = n
-	if n == nil || n == ws.focused || !isTextInput(n) {
+	if n == ws.focused {
 		return
 	}
 	ws.focused = n
@@ -2329,21 +2363,15 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
 	w.bar.SetText(sub.URL)
-	vw, vh := w.web.viewW, w.web.viewH
-	if vw <= 0 {
-		vw = content.DefaultViewport
-	}
-	if vh <= 0 {
-		vh = 640
-	}
 	f := w.webFetcher(ctx)
 	st := w.opt.Store
 	onPreview := w.previewCallback(ctx, seq)
 	w.opt.Go("gofar-post", func() {
 		start := time.Now()
+		view := w.awaitView(ctx)
 		page, err := content.LoadFormPost(ctx, sub, content.Options{
-			ViewportWidth:  vw,
-			ViewportHeight: vh,
+			ViewportWidth:  view.w,
+			ViewportHeight: view.h,
 			Fetcher:        f,
 			Store:          st,
 			BindWebRTC:     w.opt.BindWebRTC,
@@ -2355,6 +2383,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 			AsyncImages:    true,
 			OnUpdate:       w.poke,
 			OnPreview:      onPreview,
+			PreviewScale:   view.scale,
 			Spawn:          w.spawnFor(ctx, "gofar-subresource"),
 		})
 		finalURL := sub.URL

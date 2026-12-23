@@ -314,12 +314,11 @@ func (w *Tab) navigate(target string, push bool) {
 	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
 	w.bar.SetText(addressText(target))
-	vw, vh := w.web.viewW, w.web.viewH
 	bms, hist := w.win.snapshotBrowserData()
 	onPreview := w.previewCallback(ctx, seq)
 	w.opt.Go("gofar-load", func() {
 		start := time.Now()
-		doc, page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, target, vw, vh, bms, hist, onPreview)
+		doc, page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, target, w.awaitView(ctx), bms, hist, onPreview)
 		l := loaded{
 			seq:           seq,
 			target:        finalTarget,
@@ -382,6 +381,7 @@ func (w *Tab) receive() {
 		case pv := <-w.previews:
 			if pv.seq == w.seq && w.loading && pv.img != nil {
 				w.web.previewImg = pv.img
+				w.web.held = nil // those were for the page before
 				w.web.previewOp = paint.NewImageOp(pv.img)
 				w.web.previewTitle = pv.title
 			}
@@ -424,7 +424,12 @@ func (w *Tab) showPage(l loaded) {
 		w.showDownloadToast(l.download)
 		return
 	}
+	var held []heldEvent
+	if w.web.previewImg != nil {
+		held = w.web.held
+	}
 	w.web.reset()
+	w.web.held = held
 	w.find.reset()
 	w.web.page = l.webPage
 	w.web.rawBytes = l.rawSize
@@ -439,6 +444,7 @@ func (w *Tab) showPage(l loaded) {
 	w.gridList.Position = layout.Position{}
 	w.hover = ""
 	if l.webPage != nil {
+		w.syncWebFocus()
 		shown := l.target
 		if shown == "" {
 			shown = l.webPage.URL
@@ -987,6 +993,7 @@ func (w *Tab) sideRow(gtx layout.Context, it sideItem) layout.Dimensions {
 func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	w.measured(gtx)
 	switch {
 	case w.err != nil:
 		w.message(gtx, "Could not open it", w.err.Error())

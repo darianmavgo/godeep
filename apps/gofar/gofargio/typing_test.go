@@ -62,6 +62,7 @@ func TestTypedInTheSameFrame(t *testing.T) {
 func TestQuietPageLetsTheWindowRest(t *testing.T) {
 	r := newRig(image.Pt(800, 600))
 	w := openTyping(t, r, false)
+	w.web.caretAt = r.now // its blinks are by the frames' clock too
 	for range 60 { // the margin around the window is painted in pieces
 		r.frame(16*time.Millisecond, w.webView)
 	}

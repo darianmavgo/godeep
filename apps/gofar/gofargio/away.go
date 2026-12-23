@@ -2,6 +2,7 @@ package gofargio
 
 import (
 	"image"
+	"image/color"
 	"math"
 	"sync/atomic"
 	"time"
@@ -165,9 +166,7 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 	switch {
 	case a.then == nil:
 		ws.ticked, ws.tick = true, a.tick
-		if a.tick.dirty {
-			w.syncWebFocus()
-		}
+		w.syncWebFocus() // focus() changes nothing else in the page
 	default:
 		if a.late { // show what came of it before the page's tasks run
 			ws.ticked, ws.tick = true, tickResult{wantsFrame: true}
@@ -373,8 +372,7 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 	if ws.cacheValid {
 		img := ws.cacheImg
 		n := img.PixOffset(img.Rect.Max.X-1, img.Rect.Max.Y-1)
-		back := focusCyan
-		back.R, back.G, back.B, back.A = img.Pix[n], img.Pix[n+1], img.Pix[n+2], 0xff
+		back := color.NRGBA{R: img.Pix[n], G: img.Pix[n+1], B: img.Pix[n+2], A: 0xff}
 		paint.Fill(gtx.Ops, back) // where the picture ends
 		top := int(math.Round(ws.scrollY * scale))
 		if m := &ws.margin; m.hi > m.lo && m.scale == scale {
@@ -397,16 +395,24 @@ func (w *Tab) awayEvent(gtx layout.Context, ev event.Event, size image.Point, sc
 		if w.scrollbarEvent(gtx, e, size, viewCSSH) {
 			return
 		}
-		switch e.Kind {
-		case pointer.Scroll:
+		if e.Kind == pointer.Scroll {
 			w.scrollWheel(float64(e.Scroll.Y) / scale)
 			gtx.Execute(op.InvalidateCmd{})
 			return
-		case pointer.Press:
-			gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})
-		default:
+		}
+	}
+	w.holdEvent(gtx, ev, ws.scrollY)
+}
+
+// holdEvent keeps a click or a key for the page.
+func (w *Tab) holdEvent(gtx layout.Context, ev event.Event, scrollY float64) {
+	ws := &w.web
+	switch e := ev.(type) {
+	case pointer.Event:
+		if e.Kind != pointer.Press {
 			return
 		}
+		gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})
 	case key.Event:
 		if e.State != key.Press {
 			return
@@ -416,6 +422,6 @@ func (w *Tab) awayEvent(gtx layout.Context, ev event.Event, size image.Point, sc
 		return
 	}
 	if len(ws.held) < maxHeld {
-		ws.held = append(ws.held, heldEvent{ev, ws.scrollY})
+		ws.held = append(ws.held, heldEvent{ev, scrollY})
 	}
 }

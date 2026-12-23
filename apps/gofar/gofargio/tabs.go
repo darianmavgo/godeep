@@ -3,6 +3,7 @@ package gofargio
 import (
 	"image"
 	"image/color"
+	"sync/atomic"
 
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -39,6 +40,7 @@ type Window struct {
 	searchBtn widget.Clickable // lists the open tabs
 	menu      menuState
 	started   bool // the first frame is done
+	view      atomic.Pointer[viewSize]
 	plusRect image.Rectangle // the + button in the strip, from the last frame
 	picks    map[*Tab]*widget.Clickable
 	closes   map[*Tab]*widget.Clickable
