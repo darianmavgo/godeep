@@ -71,3 +71,31 @@ func TestWordBreaks(t *testing.T) {
 		}
 	}
 }
+
+func TestZoneNames(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	const pre = `var z=(l,timeZone,timeZoneName,m)=>new Intl.DateTimeFormat(l,{timeZone,timeZoneName}).formatToParts(Date.UTC(2026,m,15,12)).find(p=>p.type=="timeZoneName").value`
+	if _, err := iso.Eval(context.Background(), pre); err != nil {
+		t.Fatal(err)
+	}
+	for src, want := range map[string]string{
+		`z("en","America/New_York","short",0)`:         "EST",
+		`z("en","America/New_York","shortGeneric",6)`:  "ET",
+		`z("en","America/Phoenix","longGeneric",6)`:    "Mountain Standard Time",
+		`z("de","Europe/Berlin","long",6)`:             "Mitteleuropäische Sommerzeit",
+		`z("fr","America/Los_Angeles","longOffset",0)`: "UTC−08:00",
+		`z("en","Europe/Dublin","long",6)`:             "Irish Standard Time",
+		`z("en","Europe/Dublin","shortGeneric",6)`:     "Ireland Time",
+		`z("ar-EG","Africa/Cairo","short",0)`:          "غرينتش+٢",
+		`z("en","+05:30","long",0)`:                    "GMT+05:30",
+		`z("en","UTC","long",0)`:                       "Coordinated Universal Time",
+		`z("en","Canada/Yukon","short",0)`:             "GMT-7",
+	} {
+		v, err := iso.Eval(context.Background(), src)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if v.Str() != want {
+			t.Errorf("%s = %q, want %q", src, v.Str(), want)
+		}
+	}
+}

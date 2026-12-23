@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/pkg/web/v8/cldr"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 )
@@ -143,39 +144,16 @@ func isoYear(y int) string {
 	return fmt.Sprintf("%04d", y)
 }
 
-// zoneNames has the long names of common abbreviations, by offset in hours
-// where one abbreviation is used for several zones.
-var zoneNames = map[string]string{
-	"UTC": "Coordinated Universal Time", "GMT": "Greenwich Mean Time", "BST": "British Summer Time", "WET": "Western European Standard Time",
-	"WEST": "Western European Summer Time", "CET": "Central European Standard Time", "CEST": "Central European Summer Time",
-	"EET": "Eastern European Standard Time", "EEST": "Eastern European Summer Time", "MSK": "Moscow Standard Time",
-	"EST": "Eastern Standard Time", "EDT": "Eastern Daylight Time", "CST": "Central Standard Time", "CDT": "Central Daylight Time",
-	"MST": "Mountain Standard Time", "MDT": "Mountain Daylight Time", "PST": "Pacific Standard Time", "PDT": "Pacific Daylight Time",
-	"AKST": "Alaska Standard Time", "AKDT": "Alaska Daylight Time", "HST": "Hawaii-Aleutian Standard Time", "HDT": "Hawaii-Aleutian Daylight Time",
-	"AST": "Atlantic Standard Time", "ADT": "Atlantic Daylight Time", "NST": "Newfoundland Standard Time", "NDT": "Newfoundland Daylight Time",
-	"JST": "Japan Standard Time", "KST": "Korean Standard Time", "IST": "India Standard Time", "HKT": "Hong Kong Standard Time",
-	"SAST": "South Africa Standard Time", "WAT": "West Africa Standard Time", "EAT": "East Africa Time", "CAT": "Central Africa Time",
-	"AEST": "Australian Eastern Standard Time", "AEDT": "Australian Eastern Daylight Time", "ACST": "Australian Central Standard Time",
-	"ACDT": "Australian Central Daylight Time", "AWST": "Australian Western Standard Time", "NZST": "New Zealand Standard Time", "NZDT": "New Zealand Daylight Time",
-}
-
+// zoneLongName returns the name of the time at utc that a Date has after its
+// offset, which is always in English.
 func zoneLongName(loc *time.Location, utc float64) string {
-	ab, off := time.UnixMilli(int64(utc)).In(loc).Zone()
-	switch {
-	case ab == "CST" && off == 8*3600:
-		return "China Standard Time"
-	case ab == "IST" && off == 3600:
-		return "Irish Standard Time"
-	case ab == "IST" && off == 2*3600:
-		return "Israel Standard Time"
+	name := loc.String()
+	if name == "Local" {
+		name = hostZone()
 	}
-	if n := zoneNames[ab]; n != "" {
-		return n
-	}
-	if strings.ContainsAny(ab, "+-0123456789") || ab == "" {
-		return "GMT" + offsetString(off/60, ":")
-	}
-	return ab
+	_, id := cldr.Zone(name)
+	s, _ := cldr.Find("en-US").ZoneName(id, time.UnixMilli(int64(utc)).In(loc), "long")
+	return s
 }
 
 func offsetString(min int, sep string) string {

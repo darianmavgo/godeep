@@ -1066,44 +1066,12 @@ func b2i(b bool) int {
 }
 
 func (f *dateFormat) zoneText(ms float64, style string) string {
-	ab, off := time.UnixMilli(int64(ms)).In(f.zone).Zone()
-	off /= 60
-	gmt := func(long bool) string {
-		if off == 0 {
-			return "GMT"
-		}
-		if long {
-			return "GMT" + offsetString(off, ":")
-		}
-		s := offsetString(off, ":")
-		s = strings.TrimSuffix(s, ":00")
-		if s[1] == '0' {
-			s = s[:1] + s[2:]
-		}
-		return "GMT" + s
+	_, id := cldr.Zone(f.tz)
+	s, digits := f.loc.data().ZoneName(id, time.UnixMilli(int64(ms)).In(f.zone), style)
+	if digits {
+		s = localDigits(s, f.nu)
 	}
-	us := strings.Contains(" EST EDT CST CDT MST MDT PST PDT HST AKST AKDT UTC ", " "+ab+" ") && off <= 0
-	switch style {
-	case "shortOffset":
-		return gmt(false)
-	case "longOffset":
-		return gmt(true)
-	case "long":
-		if n := zoneLongName(f.zone, ms); !strings.HasPrefix(n, "GMT") {
-			return n
-		}
-		return gmt(true)
-	case "shortGeneric":
-		if us && len(ab) == 3 && ab != "UTC" {
-			return ab[:1] + "T"
-		}
-	case "longGeneric":
-		return strings.NewReplacer(" Standard", "", " Daylight", "").Replace(zoneLongName(f.zone, ms))
-	}
-	if us {
-		return ab
-	}
-	return gmt(false)
+	return s
 }
 
 func (iso *Isolate) formatDate(ctx Ctx, ms float64, locales, opts V, required string) (V, error) {

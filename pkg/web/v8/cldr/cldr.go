@@ -22,10 +22,11 @@ var data []byte
 type Chunk int
 
 const (
-	Core  Chunk = iota // n/ numbers, c/ dates, f/ fields, l/ lists, p/ o/ plurals, d/ day periods
-	Money              // s/ symbol and name, w/ narrow symbol, p/ plural names, u/ patterns
-	Units              // l/ long, s/ short, n/ narrow
-	Names              // l/ ls/ languages, s/ sa/ ss/ scripts, r/ rs/ regions, t/ calendars, p/ patterns
+	Core      Chunk = iota // n/ numbers, c/ dates, f/ fields, l/ lists, p/ o/ plurals, d/ day periods
+	Money                  // s/ symbol and name, w/ narrow symbol, p/ plural names, u/ patterns
+	Units                  // l/ long, s/ short, n/ narrow
+	Names                  // l/ ls/ languages, s/ sa/ ss/ scripts, r/ rs/ regions, t/ calendars, p/ patterns
+	ZoneNames              // ZONE/ and meta:ZONE/ ls ld lg ss sd sg names, ec city; patterns
 	chunks
 )
 
@@ -50,6 +51,10 @@ type tables struct {
 	ranges  map[string]string
 	likely  map[string]string
 	zones   map[string]string            // by name in lower case: the name, or the name and the one it stands for
+	uses    map[string]string            // the metazones of a zone: NAME,FROM,TO;... in minutes
+	golden  map[string]string            // METAZONE/REGION: the zone that shows the time there
+	primary map[string]string            // the zone a region is named by
+	regions map[string]string            // where a zone is
 	aliases map[string]map[string]string // language, script, territory, variant, subdivision
 }
 
@@ -92,6 +97,14 @@ var load = sync.OnceValue(func() *tables {
 			t.ranges = m
 		case "likely":
 			t.likely = m
+		case "metazones":
+			t.uses = m
+		case "golden":
+			t.golden = m
+		case "primary":
+			t.primary = m
+		case "regions":
+			t.regions = m
 		case "zones":
 			t.zones = map[string]string{}
 			for k, v := range m {

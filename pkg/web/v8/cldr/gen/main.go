@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // node is a resource: a string, an array or a table.
@@ -138,7 +139,7 @@ func (p *parser) body(typ string) *node {
 	if typ == "alias" {
 		n.alias = n.arr[0].str
 	}
-	if n.kids == nil && len(n.arr) == 1 && !strings.Contains(typ, "array") {
+	if n.kids == nil && len(n.arr) == 1 && n.arr[0].arr == nil && !strings.Contains(typ, "array") {
 		return &node{str: n.arr[0].str, alias: n.alias}
 	}
 	return n
@@ -412,6 +413,78 @@ func names(loc string) map[string]string {
 	return m
 }
 
+const chunks = 5
+
+// What Chrome leaves out of the names of time zones.
+var (
+	zoneLangs []string
+	noZone    = map[string]bool{}
+)
+
+func zoneData(loc string) map[string]string {
+	if l, _, _ := strings.Cut(loc, "_"); !slices.Contains(zoneLangs, l) {
+		loc = "root"
+	}
+	m := map[string]string{}
+	flat(m, "", resolve("zone", loc, "zoneStrings"), func(k string) bool {
+		zone, _, _ := strings.Cut(k[1:], "/")
+		return !noZone[zone] && !noZone[k[1:]]
+	})
+	return m
+}
+
+// metazones writes the names that zones share, and where zones are.
+func metazones(line func(string, map[string]string)) {
+	t := file("misc", "metaZones")
+	uses := map[string]string{}
+	for zone, n := range t.kids["metazoneInfo"].kids {
+		var l []string
+		if n.str != "" { // always the same
+			l = append(l, n.str)
+		}
+		for _, e := range n.arr {
+			s := e.arr[0].str
+			for _, at := range e.arr[1:] {
+				d, err := time.Parse("2006-01-02 15:04", at.str)
+				if err != nil {
+					log.Fatal(err)
+				}
+				s += "," + strconv.FormatInt(d.Unix()/60, 10)
+			}
+			l = append(l, s)
+		}
+		uses[strings.ReplaceAll(zone, ":", "/")] = strings.Join(l, ";")
+	}
+	line("metazones", uses)
+	golden := map[string]string{}
+	for meta, n := range t.kids["mapTimezones"].kids {
+		for region, z := range n.kids {
+			golden[meta+"/"+region] = z.str
+		}
+	}
+	line("golden", golden)
+	primary := map[string]string{}
+	for region, z := range t.kids["primaryZones"].kids {
+		primary[region] = z.str
+	}
+	info := file("misc", "zoneinfo64")
+	regions, known := map[string]string{}, file("misc", "timezoneTypes").at("typeMap/timezone").kids
+	count, only := map[string]int{}, map[string]string{}
+	for i, z := range info.kids["Names"].arr {
+		if r := info.kids["Regions"].arr[i].str; known[strings.ReplaceAll(z.str, "/", ":")] != nil && len(r) == 2 {
+			regions[z.str], only[r] = r, z.str
+			count[r]++
+		}
+	}
+	for r, n := range count {
+		if n == 1 {
+			primary[r] = only[r]
+		}
+	}
+	line("primary", primary)
+	line("regions", regions)
+}
+
 func write(m, up map[string]string) []byte {
 	var keys []string
 	for k, v := range m {
@@ -453,6 +526,15 @@ func main() {
 		LocaleFilter struct {
 			Includelist []string `json:"includelist"`
 		} `json:"localeFilter"`
+		FeatureFilters struct {
+			ZoneTree struct {
+				Includelist []string `json:"includelist"`
+			} `json:"zone_tree"`
+		} `json:"featureFilters"`
+		ResourceFilters []struct {
+			Categories []string `json:"categories"`
+			Rules      []string `json:"rules"`
+		} `json:"resourceFilters"`
 	}
 	b, err := os.ReadFile(filepath.Join(*icu, "filters/common.json"))
 	if err != nil {
@@ -462,9 +544,22 @@ func main() {
 	if err := json.Unmarshal(b, &filter); err != nil {
 		log.Fatal(err)
 	}
+	zoneLangs = filter.FeatureFilters.ZoneTree.Includelist
+	for _, r := range filter.ResourceFilters {
+		if slices.Contains(r.Categories, "zone_tree") {
+			for _, k := range r.Rules {
+				if k, ok := strings.CutPrefix(k, "-/zoneStrings/"); ok {
+					noZone[k] = true
+				}
+			}
+		}
+	}
+	if len(zoneLangs) < 20 || len(noZone) < 100 {
+		log.Fatal("no filters for time zones in common.json")
+	}
 	list, _ := filepath.Glob(filepath.Join(*icu, "source/data/locales/*.txt"))
 	var index, data bytes.Buffer
-	made := map[string][4]map[string]string{"": {}}
+	made := map[string][chunks]map[string]string{"": {}}
 	var locs []string
 	for _, f := range list {
 		loc := strings.TrimSuffix(filepath.Base(f), ".txt")
@@ -477,7 +572,7 @@ func main() {
 		a, b := chainLen(locs[i]), chainLen(locs[j])
 		return a < b || a == b && locs[i] < locs[j]
 	})
-	var size [4]int
+	var size [chunks]int
 	for _, loc := range locs {
 		if a := file("locales", loc).kids["%%ALIAS"]; a != nil {
 			fmt.Fprintf(&index, "%s\t=%s\n", loc, a.str)
@@ -487,7 +582,7 @@ func main() {
 		if loc != "root" {
 			up = parent(loc)
 		}
-		m := [4]map[string]string{core(loc), money(loc), unitData(loc), names(loc)}
+		m := [chunks]map[string]string{core(loc), money(loc), unitData(loc), names(loc), zoneData(loc)}
 		made[loc] = m
 		fmt.Fprintf(&index, "%s\t%s", loc, up)
 		for i := range m {
@@ -564,6 +659,7 @@ func common(w *bytes.Buffer) {
 	line("ranges", ranges)
 	locales(line)
 	zones(line)
+	metazones(line)
 }
 
 // trie is a BytesTrie of ICU (common/bytestrie.cpp), read only to list what
