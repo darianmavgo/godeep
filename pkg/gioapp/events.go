@@ -1,7 +1,6 @@
 package gioapp
 
 import (
-	"image"
 	"time"
 	"unicode/utf8"
 
@@ -184,17 +183,4 @@ func text(k, mods byte) string {
 		return ""
 	}
 	return string(b)
-}
-
-// toBGRX copies r of src (RGBA) into a window's pixels (B, G, R, X).
-func toBGRX(dst []byte, stride int, src *image.RGBA, r image.Rectangle) {
-	r = r.Intersect(src.Rect)
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		s := src.Pix[src.PixOffset(r.Min.X, y):]
-		d := dst[y*stride+4*r.Min.X:]
-		for x := 0; x < r.Dx(); x++ {
-			i := 4 * x
-			d[i], d[i+1], d[i+2], d[i+3] = s[i+2], s[i+1], s[i], 0xff
-		}
-	}
 }

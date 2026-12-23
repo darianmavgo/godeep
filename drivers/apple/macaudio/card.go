@@ -15,10 +15,13 @@ import (
 	"godeep/drivers/apple/nco"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
+	"godeep/pkg/mixer"
 )
 
-// PlayLimit stops a playback that never finishes. A cancelled context
-// stops it sooner. The amplifiers are shut down either way.
+// PlayLimit is how much silence in a row ends everything that plays, so that a
+// sound that never finishes doesn't keep the amplifiers on. Sound itself has
+// no limit. A cancelled context ends it at any time. The amplifiers are shut
+// down either way.
 const PlayLimit = 20 * time.Minute
 
 const (
@@ -26,6 +29,10 @@ const (
 	drainDelay  = 50 * time.Millisecond
 	pollGap     = 2 * time.Millisecond
 )
+
+// Delay is how long after its samples are taken a sound is heard: the periods
+// of the ring that are queued before.
+const Delay = (RingPeriods - 1) * PeriodFrames * time.Second / SampleRate
 
 // Card is the speakers and the headphone jack. It stays quiet at boot. Play
 // turns the clocks, DMA and amplifiers (or the jack's codec) on for one song
@@ -42,6 +49,7 @@ type Card struct {
 	amps []*audio.TAS2764
 	jack atomic.Pointer[audio.CS42L84] // nil until the codec is ready
 	log  func(string, ...any)
+	mix  mixer.Mixer
 }
 
 type playState struct {
@@ -88,19 +96,20 @@ func (c *Card) activate(ctx context.Context, o output, on bool) error {
 
 // Play streams stereo frames to the headphones if some are plugged in, else
 // to the speakers, and moves over when that changes. next returns ok false
-// at the end. The card adds silence, and for the speakers the volume ceiling
+// at the end. Several can play at once: they are mixed, up to full scale. The
+// card adds silence, and for the speakers the volume ceiling
 // and the crossover.
-func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bool)) (err error) {
-	if next == nil {
-		return errors.New("macaudio: no audio")
-	}
+func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bool)) error {
+	return c.mix.Play(ctx, next)
+}
+
+// play plays one stream, the mixer's.
+func (c *Card) play(ctx context.Context, next mixer.Source) error {
 	release, err := c.take()
 	if err != nil {
 		return err
 	}
 	defer release()
-	ctx, cancel := context.WithTimeout(ctx, PlayLimit)
-	defer cancel()
 	for {
 		if err := c.playTo(ctx, c.output(), next); !errors.Is(err, errMoved) {
 			return err
@@ -401,6 +410,8 @@ func run(ctx context.Context, d *dev.Device) error {
 		amps = append(amps, amp)
 	}
 	card := &Card{run: ctx, cfg: cfg, mca: mc, dma: dm, clk: ck, amps: amps, log: d.Logf}
+	card.mix = mixer.Mixer{Out: card.play, Go: d.Proc.Go, Quiet: int(PlayLimit.Seconds() * SampleRate),
+		Lead: (RingPeriods-1)*PeriodFrames - SilenceFrames} // with the card's own silence, Delay
 	d.Logf("muted until play: %d amps, MCA cluster %d ports %v, DMA ch %d, NCO ch %d",
 		len(amps), cfg.FE, cfg.Ports, cfg.TXChannel, cfg.NCOChannel)
 	if cfg.Jack != nil {

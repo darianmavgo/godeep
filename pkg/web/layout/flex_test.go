@@ -61,3 +61,36 @@ func TestStretchedFlexBox(t *testing.T) {
 		}
 	}
 }
+
+// A reversed row or column begins at its far end. Positions as in Chromium.
+func TestReversedFlex(t *testing.T) {
+	const three = `<i></i><i></i><i></i>`
+	for _, c := range []struct{ name, style, html, want string }{
+		{"row", "flex-direction:row-reverse", three, "340,0 370,0 280,0"},
+		{"row to its end", "flex-direction:row-reverse;justify-content:flex-end", three, "60,0 90,0 0,0"},
+		{"row in the middle", "flex-direction:row-reverse;justify-content:center", three, "200,0 230,0 140,0"},
+		{"lines", "flex-direction:row-reverse;flex-wrap:wrap;width:70px", three, "10,0 40,0 40,20"},
+		{"column", "flex-direction:column-reverse;height:100px", three, "0,60 0,80 0,40"},
+	} {
+		if c.name != "lines" && c.name != "column" { // the first is as wide as two of the others
+			c.html = `<i></i><i></i><i style="width:60px"></i>`
+		}
+		doc, styles := styled(t, `<!doctype html><style>body{margin:0}i{width:30px;height:20px;flex:none}</style><div id=t style="display:flex;width:400px;`+c.style+`">`+c.html+`</div>`)
+		var got []string
+		at := map[string]string{}
+		root := Layout(doc, styles, nil, skia.NewFonts(), 800).ByID("t")
+		for _, b := range root.Children {
+			for i, n := range root.Node.Children {
+				if n == b.Node {
+					at[fmt.Sprint(i)] = fmt.Sprintf("%v,%v", b.X, b.Y)
+				}
+			}
+		}
+		for _, i := range []string{"1", "0", "2"} {
+			got = append(got, at[i])
+		}
+		if g := strings.Join(got, " "); g != c.want {
+			t.Errorf("%s: %s, want %s", c.name, g, c.want)
+		}
+	}
+}

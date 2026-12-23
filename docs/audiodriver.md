@@ -94,9 +94,12 @@ Audio is not in the deferred-driver list (`features.go`).
 and waits. It programs no clocks and no DMA at boot. The amplifiers have
 already run their init and are sitting in shutdown.
 
-`Card.Play(ctx, next)` takes one stereo sample at a time. A second `Play`
-returns `already playing`. The lock is not held across I2C or MCA. Limit
-is 20 minutes, or sooner when `ctx` is cancelled.
+`Card.Play(ctx, next)` takes one stereo sample at a time. Several
+can play at once: `pkg/mixer` adds them up, up to full scale. The lock is not held across I2C or MCA. Sound
+has no time limit; 20 minutes of nothing but silence end what plays, so a
+sound that never finishes does not keep the amplifiers on, and so does
+cancelling `ctx`. `selftest TestPageSound` plays a video in a page next to
+a muted one and listens for sound and picture in step.
 
 Order inside `Play`:
 

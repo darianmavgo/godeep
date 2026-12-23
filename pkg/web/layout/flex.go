@@ -319,6 +319,21 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 	return max(w, chrome)
 }
 
+// mainJustify is justify-content from the left or the top: a reversed row or
+// column begins at its other end.
+func mainJustify(st *css.Style) string {
+	if !strings.HasSuffix(st.FlexDirection, "-reverse") {
+		return st.JustifyContent
+	}
+	switch st.JustifyContent {
+	case "", "normal", "stretch", "flex-start":
+		return "flex-end"
+	case "flex-end":
+		return "flex-start"
+	}
+	return st.JustifyContent
+}
+
 // justify shares free room, which there may be less than none of, among the
 // boxes of one line of a flex box; one of freeX and freeY is 0.
 func justify(boxes []*Box, how string, freeX, freeY float64) {
@@ -397,7 +412,7 @@ func (e *engine) stretch(b *Box, by float64) {
 		}
 		at := 0.0
 		if grow == 0 && autos == 0 {
-			switch st.JustifyContent {
+			switch mainJustify(st) {
 			case "center":
 				at = by / 2
 			case "flex-end":

@@ -1253,7 +1253,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			return oi < oj
 		})
 	}
-	if st.FlexDirection == "row-reverse" || st.FlexDirection == "column-reverse" {
+	if st.FlexDirection == "column-reverse" {
 		for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
 			items[i], items[j] = items[j], items[i]
 		}
@@ -1412,7 +1412,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					}
 					usedH = availH
 				} else {
-					justify(boxes, st.JustifyContent, 0, extra)
+					justify(boxes, mainJustify(st), 0, extra)
 				}
 			}
 		} else if heightSet && availH < usedH {
@@ -1457,6 +1457,13 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
 				lines[i], lines[j] = lines[j], lines[i]
 			}
+		}
+	}
+
+	if st.FlexDirection == "row-reverse" { // each line runs from right to left
+		for _, l := range lines {
+			slices.Reverse(items[l.start:l.end])
+			slices.Reverse(flex[l.start:l.end])
 		}
 	}
 
@@ -1538,10 +1545,10 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					}
 				}
 			} else {
-				justify(boxes, st.JustifyContent, extraW, 0)
+				justify(boxes, mainJustify(st), extraW, 0)
 			}
 		} else {
-			justify(boxes, st.JustifyContent, extraW, 0)
+			justify(boxes, mainJustify(st), extraW, 0)
 		}
 		crossH := maxH
 		if len(lines) == 1 && heightSet && (specH > crossH || st.FlexWrap != "wrap" && st.FlexWrap != "wrap-reverse") {
