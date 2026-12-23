@@ -36,6 +36,8 @@ func TestClickVideoAndYouTubeCardInvokesOnVideo(t *testing.T) {
 			</video>
 			<a id="yt1" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ" style="display:block;width:240px;height:40px">Watch Video</a>
 			<a id="yt2" href="https://youtu.be/jNQXAC9IVRw" style="display:block;width:240px;height:40px">Short Link</a>
+			<a id="yt3" href="/watch?v=446E-r0rXHI" style="display:block;width:240px;height:40px"><span>Canceled by the page</span></a>
+			<script>document.getElementById("yt3").onclick = function(e) { e.preventDefault(); history.pushState({}, "", "/watch?v=446E-r0rXHI") }</script>
 		</body></html>`))
 	}))
 	defer srv.Close()
@@ -73,12 +75,14 @@ func TestClickVideoAndYouTubeCardInvokesOnVideo(t *testing.T) {
 	clickID("v2")
 	clickID("yt1")
 	clickID("yt2")
+	clickID("yt3")
 
 	want := []string{
 		srv.URL + "/clips/intro.mp4",
 		srv.URL + "/clips/alt.mp4",
 		"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
 		"https://youtu.be/jNQXAC9IVRw",
+		srv.URL + "/watch?v=446E-r0rXHI",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("OnVideo calls = %v, want %v", got, want)

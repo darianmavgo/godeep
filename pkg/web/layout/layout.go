@@ -601,6 +601,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 	}
 
+	natural := contentH
 	if st.MinHeight.Unit != css.UnitAuto {
 		if mh, ok := css.Resolve(st.MinHeight, font, cbH); ok {
 			if st.BoxSizing == "border-box" {
@@ -612,13 +613,11 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 	}
 	if heightSet && specH > contentH {
-		if n.Tag == "button" && len(b.Lines) > 0 {
-			dy := (specH - contentH) / 2
-			for i := range b.Lines {
-				b.Lines[i].Y += dy
-			}
-		}
 		contentH = specH
+	}
+	// A button's content is in the middle of it. Flex and grid place their own.
+	if n.Tag == "button" && contentH > natural && !strings.HasSuffix(st.Display, "flex") && !strings.HasSuffix(st.Display, "grid") {
+		shiftBoxContents(b, 0, (contentH-natural)/2)
 	}
 	if st.MaxHeight.Unit != css.UnitAuto {
 		if mh, ok := css.Resolve(st.MaxHeight, font, cbH); ok && mh >= 0 {

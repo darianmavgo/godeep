@@ -1759,8 +1759,30 @@ func (w *Tab) ClickWeb(docX, docY float64, mods key.Modifiers) string {
 	}
 	w.poke()
 	ws.used = true
+	if href, _ := ws.page.HoverInfo(docX, docY); isYouTubeCardURL(href) {
+		// Before the page sees the click: YouTube's own script cancels it
+		// and loads its watch page in place.
+		if u := normalizeWebNav(ws.page, href); w.playYouTube(u) {
+			return u
+		}
+	}
 	res := ws.page.Click(docX, docY, ws.focused)
 	return w.applyWebResult(res, mods)
+}
+
+// playYouTube opens the YouTube video u in the hardware player and reports
+// whether there is one.
+func (w *Tab) playYouTube(u string) bool {
+	play := w.opt.OnVideo
+	if play == nil {
+		play = w.opt.OnYouTube
+	}
+	if play == nil {
+		return false
+	}
+	w.showActionToast("Loading YouTube video in hardware player…", 10*time.Second)
+	play(u)
+	return true
 }
 
 func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string {
@@ -1809,17 +1831,8 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 	}
 	if res.Navigate != "" {
 		resolved := normalizeWebNav(ws.page, res.Navigate)
-		if isYouTubeCardURL(resolved) {
-			if w.opt.OnVideo != nil {
-				w.showActionToast("Loading YouTube video in hardware player…", 10*time.Second)
-				w.opt.OnVideo(resolved)
-				return resolved
-			}
-			if w.opt.OnYouTube != nil {
-				w.showActionToast("Loading YouTube video in hardware player…", 10*time.Second)
-				w.opt.OnYouTube(resolved)
-				return resolved
-			}
+		if isYouTubeCardURL(resolved) && w.playYouTube(resolved) {
+			return resolved
 		}
 		switch {
 		case mods.Contain(key.ModShortcut | key.ModShift):

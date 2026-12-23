@@ -250,8 +250,8 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			SaveDownload: func(dctx context.Context, filename string, data []byte) (string, error) {
 				return saveGoFarDownload(dctx, env, filename, data)
 			},
-			Fetcher: webFetcher,
-			Store:    st,
+			Fetcher:      webFetcher,
+			Store:        st,
 			OnYouTube:    onYouTube,
 			OnVideo:      onVideo,
 			Sound:        pageSound(env),
@@ -382,20 +382,29 @@ func launchVideoFromGoFar(env Env, rawURL string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		hc, cleanup, err := youtubeHTTPClient(ctx, env)
+		fail := func(err error) {
+			_ = notify(ctx, env, "Video", "Can't play this video", err.Error(), "")
+		}
 		if err != nil {
+			fail(err)
 			return
 		}
 		defer cleanup()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
+			fail(err)
 			return
 		}
+		// As GoFar's pages do: some sites refuse a video to Go's default name.
+		req.Header.Set("User-Agent", webfetch.ResolveUserAgent("chrome"))
 		resp, err := hc.Do(req)
 		if err != nil {
+			fail(err)
 			return
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			fail(fmt.Errorf("the site answered %s", resp.Status))
 			return
 		}
 		ext := ".mp4"
@@ -409,16 +418,19 @@ func launchVideoFromGoFar(env Env, rawURL string) {
 		dstPath := fmt.Sprintf("ram:/gofar-video-%08x%s", h.Sum32(), ext)
 		w, rel, err := writable(ctx, env, dstPath)
 		if err != nil {
+			fail(err)
 			return
 		}
 		f, err := w.Create(rel)
 		if err != nil {
+			fail(err)
 			return
 		}
 		const maxVideoBytes = 128 << 20
 		_, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxVideoBytes))
 		closeErr := f.Close()
-		if copyErr != nil || closeErr != nil {
+		if err := errors.Join(copyErr, closeErr); err != nil {
+			fail(err)
 			return
 		}
 		session.load([]string{dstPath})
