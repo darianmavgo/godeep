@@ -286,7 +286,7 @@ func (sw *serviceWorker) run(scriptSrc string, initReply chan<- error) {
 		if base != nil {
 			u = base.ResolveReference(u)
 		}
-		res, err := sw.page.fetcher.Do(sw.ctx, fetch.Request{Method: http.MethodGet, URL: u.String(), Dest: "script"})
+		res, err := sw.page.fetcher.Do(sw.page.withTop(sw.ctx), fetch.Request{Method: http.MethodGet, URL: u.String(), Dest: "script"})
 		if err != nil {
 			return "", err
 		}
@@ -322,7 +322,7 @@ func (sw *serviceWorker) run(scriptSrc string, initReply chan<- error) {
 				}
 			}
 		}
-		res, err := sw.page.fetcher.Do(sw.ctx, fetch.Request{
+		res, err := sw.page.fetcher.Do(sw.page.withTop(sw.ctx), fetch.Request{
 			Method: method,
 			URL:    u.String(),
 			Header: hdr,
@@ -550,7 +550,7 @@ func (p *Page) registerServiceWorker(ctx context.Context, scriptRef, scopeOpt st
 		scopeURL = &cp
 	}
 
-	res, err := p.fetcher.Do(ctx, fetch.Request{Method: http.MethodGet, URL: u.String(), Dest: "serviceworker"})
+	res, err := p.fetcher.Do(p.withTop(ctx), fetch.Request{Method: http.MethodGet, URL: u.String(), Dest: "serviceworker"})
 	if err != nil {
 		return nil, err
 	}

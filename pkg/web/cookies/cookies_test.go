@@ -83,12 +83,12 @@ func TestFetcherDoPOSTHeadersRedirectAndCookies(t *testing.T) {
 
 	// HttpOnly cookie must NOT be visible to JS document.cookie, and JS cannot overwrite it.
 	u, _ := url.Parse(srv.URL + "/home")
-	docCookie := jar.DocumentCookie(u)
+	docCookie := jar.DocumentCookie(u, "")
 	if strings.Contains(docCookie, "SID=") || !strings.Contains(docCookie, "VIS=visible-to-js") {
 		t.Fatalf("DocumentCookie leaked HttpOnly or missed VIS: %q", docCookie)
 	}
-	jar.SetDocumentCookie(u, "SID=hacked; path=/")
-	jar.SetDocumentCookie(u, "JS_COOKIE=ok; path=/; max-age=3600")
+	jar.SetDocumentCookie(u, "", "SID=hacked; path=/")
+	jar.SetDocumentCookie(u, "", "JS_COOKIE=ok; path=/; max-age=3600")
 	_ = db.Close()
 
 	// Reopen SQLite DB and verify persistent cookies survived restart and SID was not overwritten.
