@@ -297,6 +297,15 @@ func (e *engine) stretch(b *Box, by float64) {
 	if by <= 0 || st == nil || b.Anon || !strings.HasSuffix(st.Display, "flex") {
 		if n := b.Node; by > 0 && st != nil && !b.Anon && n != nil && !strings.HasSuffix(st.Display, "grid") && (n.Tag == "button" || n.Tag == "input" || IsMenu(n)) {
 			shiftBoxContents(b, 0, by/2) // it stays in the middle
+		} else if by > 0 && st != nil && !b.Anon && (st.Display == "block" || st.Display == "inline-block") {
+			down := 0.0
+			for _, c := range b.Children {
+				if c.Style != nil && !c.Anon && outOfFlow(c.Style) {
+					continue
+				}
+				shiftBox(c, 0, down)
+				down += e.stretchPart(c, b.ContentH)
+			}
 		}
 		return
 	}
@@ -353,6 +362,7 @@ func (e *engine) stretch(b *Box, by float64) {
 		return
 	}
 	for _, c := range items {
+		by := by - e.stretchPart(c, b.ContentH)
 		align := st.AlignItems
 		if !c.Anon && c.Style != nil && c.Style.AlignSelf != "" && c.Style.AlignSelf != "auto" {
 			align = c.Style.AlignSelf
@@ -372,6 +382,27 @@ func (e *engine) stretch(b *Box, by float64) {
 			e.stretch(c, by)
 		}
 	}
+}
+
+// stretchPart makes a box whose height is a part of h higher, now that h is
+// known, and returns by how much.
+func (e *engine) stretchPart(b *Box, h float64) float64 {
+	if b.Anon || b.Style == nil || b.Style.Height.Unit != css.UnitPercent || b.Image != nil || b.Style.AspectRatio > 0 {
+		return 0
+	}
+	want := h * b.Style.Height.Value / 100
+	if chrome := b.Pad[0] + b.Pad[2] + b.BorderW[0] + b.BorderW[2]; b.Style.BoxSizing != "border-box" {
+		want += chrome
+	}
+	if v, ok := css.Resolve(b.Style.MaxHeight, b.Style.FontSize, h); ok && b.Style.MaxHeight.Unit != css.UnitAuto {
+		want = min(want, v)
+	}
+	by := want - b.H
+	if by <= 0 {
+		return 0
+	}
+	e.stretch(b, by)
+	return by
 }
 
 // stretchItem makes a grid item as high as its area if its height is auto.

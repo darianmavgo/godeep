@@ -1,0 +1,26 @@
+package layout
+
+import (
+	"testing"
+
+	skia "godeep/pkg/web/raster"
+)
+
+// A part of the height of a flex or grid item that is stretched: the numbers
+// are Chrome's.
+func TestPercentOfStretched(t *testing.T) {
+	doc, styles := styled(t, `<!doctype html><style>body{margin:0}.r{display:flex;height:60px}</style>
+<div class=r><div><div id=a style="height:100%;display:flex;border:1px solid;box-sizing:border-box"><div id=b style="display:flex;align-items:center;flex:1">x</div></div></div></div>
+<div class=r><div><div id=c style="height:50%">x</div><div id=d>y</div></div></div>
+<div class=r><div><div id=e style="height:100%;padding:3px"></div></div></div>
+<div style="display:grid;grid-template-columns:1fr 1fr"><div style="height:70px"></div><div><div id=f style="height:100%">k</div></div></div>`)
+	root := Layout(doc, styles, nil, skia.NewFonts(), 500)
+	for id, want := range map[string][2]float64{"a": {0, 60}, "b": {1, 58}, "c": {60, 30}, "e": {120, 66}, "f": {180, 70}} {
+		if b := root.ByID(id); b.Y != want[0] || b.H != want[1] {
+			t.Errorf("%s at %v, %v high, want %v", id, b.Y, b.H, want)
+		}
+	}
+	if y := root.ByID("d").Y; y != 90 {
+		t.Errorf("what is after a part at %v", y)
+	}
+}
