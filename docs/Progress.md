@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-471 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+473 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1022,6 +1022,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | background size, place and repeat | 2026-12-23 02:44 |  |  | background-size, -position and -repeat, for pictures and gradients, also from the background shorthand and with variables, and on inline elements: 27 boxes look as in Chrome. A later background shorthand clears the picture and color of an earlier one. SVG pictures from files are drawn at the size they are shown, so they stay sharp. Only one layer is painted, and background-clip, -origin and -attachment are ignored. Seen on the PC only, not on the Mac |
 | dark mode (prefers-color-scheme), z-index, linear-gradient, box-shadow, SVG transforms | 2026-12-20 22:51 |  |  | Added per-Page/RuleSet prefers-color-scheme:dark\|light + live window.matchMedia change events (github.com/golang/go pixdiff vs Chrome dropped 91.58% -> 24.58%, -67pp; youtube.com 6.12%), z-index stacking order, linear-gradient with rounded-corner clipping, outer/inset SDF-Erfc box-shadow, and inline SVG <g transform>/viewBox/preserveAspectRatio/CSS sizing; 3x pkg/web + tools/webref tests, nofakes, go vet, and applem1 build pass |
 | round corners | 2026-12-23 01:30 |  | 2026-12-23 01:39 | Round corners cut off all of a box's content, not only a picture directly inside it: YouTube's thumbnails have round corners on the M1 Pro with bb67ff82 |
+| scrolling | 2026-12-23 08:30 |  |  | Scrolling moves what is painted and paints only the new strip and the fixed and stuck boxes, letters are kept, rounded sides go row by row, no copy per frame. GoFar window on Windows at scale 2: median frame about 5 ms on BBC, 2 to 5 on Wikipedia and w3schools, from about 22; p95 25 to 61 ms. Same pixels as a full paint (TestScrollIsLikePaintingAll). Not run on Parallels or the Mac yet; z-index still only orders siblings |
 
 ## `pkg/web/raster`
 
