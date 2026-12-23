@@ -161,6 +161,7 @@ func (e *engine) layoutFlexItem(n *dom.Node, x, y, w, cbH float64) *Box {
 	cp.Width = css.Length{Unit: css.UnitPx, Value: max(0, width)}
 	orig, had := e.styles[n]
 	e.styles[n] = &cp
+	e.item = n
 	b := e.layoutBlock(n, x, y, w, cbH)
 	if had {
 		e.styles[n] = orig
@@ -188,7 +189,7 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 }
 
 // minContentWidth is the width of the border box of n when every line that
-// can end does. Of a table or a grid it is a lower bound.
+// can end does. Of a table it is a lower bound.
 func (e *engine) minContentWidth(n *dom.Node, cbW float64) float64 {
 	key := intrKey{node: n, cbW: int64(math.Round(cbW * 4)), min: true}
 	if v, ok := e.intrCache[key]; ok {
@@ -258,6 +259,8 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 		if row {
 			w = max(w, sum+st.ColGap*float64(max(count-1, 0)))
 		}
+	} else if strings.HasSuffix(st.Display, "grid") {
+		w = e.gridContentWidth(n, st, cbW, true)
 	} else {
 		for _, seg := range e.partition(n) {
 			if seg.block != nil {

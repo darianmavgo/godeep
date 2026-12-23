@@ -114,7 +114,7 @@ func TestFlexAutoMarginsAndAlignSelf(t *testing.T) {
 
 func TestGridAreasMultiRowSpanAndIntrinsicColumn(t *testing.T) {
 	root := layoutHTML(t, `<!doctype html><html><body style="margin:0">
-		<div id="page" style="display:grid; width:800px; grid-template-columns: 150px minmax(0, 1fr) min-content; grid-template-areas: 'side head aside' 'side body aside'">
+		<div id="page" style="display:grid; width:800px; grid-template-columns: 150px minmax(0, 1fr) min-content; grid-template-rows: min-content 1fr; grid-template-areas: 'side head aside' 'side body aside'">
 			<div id="side" style="grid-area:side; height:400px">Sidebar</div>
 			<div id="head" style="grid-area:head; height:40px">Title</div>
 			<div id="body" style="grid-area:body; height:100px">Body</div>

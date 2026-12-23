@@ -107,7 +107,7 @@ type Style struct {
 
 	FlexDirection     string // row, column, row-reverse, column-reverse
 	FlexWrap          string // nowrap, wrap, wrap-reverse
-	JustifyContent    string // flex-start, center, flex-end, space-between, space-around
+	JustifyContent    string // normal, flex-start, center, flex-end, space-between, space-around
 	JustifyItems      string // stretch, flex-start, center, flex-end
 	JustifySelf       string // auto, stretch, flex-start, center, flex-end
 	AlignItems        string // stretch, flex-start, center, flex-end
@@ -209,7 +209,7 @@ func Initial() *Style {
 		FlexBasis:      Length{Unit: UnitAuto},
 		Visibility:     "visible",
 		PointerEvents:  "auto",
-		JustifyContent: "flex-start",
+		JustifyContent: "normal",
 		JustifyItems:   "stretch",
 		JustifySelf:    "auto",
 		AlignItems:     "stretch",
@@ -293,7 +293,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		FlexBasis:      Length{Unit: UnitAuto},
 		Visibility:     parent.Visibility,
 		PointerEvents:  parent.PointerEvents,
-		JustifyContent: "flex-start",
+		JustifyContent: "normal",
 		JustifyItems:   "stretch",
 		JustifySelf:    "auto",
 		AlignItems:     "stretch",

@@ -481,11 +481,13 @@ func normalizeVerticalAlign(v string) string {
 
 func normalizeJustify(v string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "flex-start", "start":
+	case "normal", "stretch":
+		return "normal"
+	case "flex-start", "start", "left":
 		return "flex-start"
 	case "center":
 		return "center"
-	case "flex-end", "end":
+	case "flex-end", "end", "right":
 		return "flex-end"
 	case "space-between":
 		return "space-between"

@@ -1,0 +1,817 @@
+package layout
+
+import (
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+)
+
+// trackSize is one end of the range a grid track may have.
+type trackSize int
+
+const (
+	sizeFixed trackSize = iota
+	sizeMinContent
+	sizeMaxContent
+	sizeAuto
+	sizeFlex // only as a largest size
+)
+
+// gridTrack is a column or a row of a grid as its template asks for it.
+type gridTrack struct {
+	minKind, maxKind trackSize
+	min, max         float64 // of sizeFixed
+	fr               float64 // of sizeFlex
+	fit              float64 // of fit-content(), 0 if it isn't one
+	autoFit          bool    // goes away if nothing is in it
+}
+
+var autoTrack = gridTrack{minKind: sizeAuto, maxKind: sizeAuto}
+
+// parseGridTracks reads grid-template-columns or -rows. room is what the
+// tracks are to share, or less than 0 if that isn't known yet.
+func parseGridTracks(tmpl string, room, gap, font float64) []gridTrack {
+	if s := strings.ToLower(strings.TrimSpace(tmpl)); s == "" || s == "none" {
+		return nil
+	}
+	var out []gridTrack
+	var repeated []gridTrack // what auto-fill repeats
+	at, fit := 0, false
+	for _, tok := range splitGridTracks(tmpl) {
+		low := strings.ToLower(strings.TrimSpace(tok))
+		if strings.HasPrefix(low, "repeat(") && strings.HasSuffix(low, ")") {
+			count, list, ok := splitMinMaxArgs(low[len("repeat(") : len(low)-1])
+			if !ok {
+				continue
+			}
+			var tracks []gridTrack
+			for _, t := range splitGridTracks(list) {
+				tracks = append(tracks, parseGridTrack(t, room, font))
+			}
+			if count == "auto-fill" || count == "auto-fit" {
+				repeated, at, fit = tracks, len(out), count == "auto-fit"
+				continue
+			}
+			n, err := strconv.Atoi(count)
+			if v, ok := css.EvalCalcNumber(count); err != nil && ok {
+				n = int(math.Round(v))
+			}
+			for range min(n, 1000) {
+				out = append(out, tracks...)
+			}
+			continue
+		}
+		out = append(out, parseGridTrack(low, room, font))
+	}
+	if len(repeated) == 0 {
+		return out
+	}
+	// As many times as fits, but at least once.
+	size := func(ts []gridTrack) (w float64) {
+		for _, t := range ts {
+			switch {
+			case t.maxKind == sizeFixed:
+				w += max(t.max, t.min)
+			case t.minKind == sizeFixed:
+				w += t.min
+			}
+			w += gap
+		}
+		return w
+	}
+	times := 1
+	if one := size(repeated); room > 0 && one > 0 {
+		times = min(max(1, int((room+gap-size(out)+0.01)/one)), 1000)
+	}
+	for i := range repeated {
+		repeated[i].autoFit = fit
+	}
+	return slices.Insert(out, at, slices.Repeat(repeated, times)...)
+}
+
+func parseGridTrack(s string, room, font float64) gridTrack {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if inner, ok := strings.CutPrefix(s, "minmax("); ok {
+		if lo, hi, ok := splitMinMaxArgs(strings.TrimSuffix(inner, ")")); ok {
+			a, b := parseGridTrack(lo, room, font), parseGridTrack(hi, room, font)
+			t := gridTrack{minKind: a.minKind, min: a.min, maxKind: b.maxKind, max: b.max, fr: b.fr}
+			if t.maxKind == sizeFixed && t.minKind == sizeFixed {
+				t.max = max(t.max, t.min)
+			}
+			return t
+		}
+	}
+	if inner, ok := strings.CutPrefix(s, "fit-content("); ok {
+		t := autoTrack
+		if v, ok := gridLength(strings.TrimSuffix(inner, ")"), room, font); ok {
+			t.fit = max(v, 0.01)
+		}
+		return t
+	}
+	switch s {
+	case "min-content":
+		return gridTrack{minKind: sizeMinContent, maxKind: sizeMinContent}
+	case "max-content":
+		return gridTrack{minKind: sizeMaxContent, maxKind: sizeMaxContent}
+	}
+	if f, ok := strings.CutSuffix(s, "fr"); ok {
+		if v, err := strconv.ParseFloat(f, 64); err == nil && v >= 0 {
+			return gridTrack{minKind: sizeAuto, maxKind: sizeFlex, fr: v}
+		}
+	}
+	if v, ok := gridLength(s, room, font); ok {
+		return gridTrack{min: v, max: v}
+	}
+	return autoTrack
+}
+
+// gridLength is a length in a template. A share of room that isn't known has
+// none.
+func gridLength(s string, room, font float64) (float64, bool) {
+	if strings.Contains(s, "%") && room < 0 {
+		return 0, false
+	}
+	if l, ok := css.ParseLength(s); ok && l.Unit != css.UnitAuto {
+		if v, ok := css.Resolve(l, font, max(room, 0)); ok {
+			return max(v, 0), true
+		}
+	}
+	return 0, false
+}
+
+// gridShare is what one item asks of the tracks it is in, with its margins.
+type gridShare struct {
+	start, span int
+	auto        float64 // the least an auto track gives it
+	min, max    float64 // with every line ended that can be, and with none
+}
+
+// gridRoom says how much there is for the tracks.
+type gridRoom struct {
+	size    float64 // less than 0: as much as they ask for
+	least   bool    // with size < 0, as little as they can do with
+	stretch bool    // auto tracks share what is left
+}
+
+// sizeGridTracks is CSS Grid's track sizing. gaps between the tracks aren't in
+// the sizes. Tracks that collapse come out as -1.
+func sizeGridTracks(tracks []gridTrack, items []gridShare, gap float64, room gridRoom) []float64 {
+	n := len(tracks)
+	base, limit := make([]float64, n), make([]float64, n)
+	gone := make([]bool, n)
+	count := n
+	for i, t := range tracks {
+		if t.minKind == sizeFixed {
+			base[i] = t.min
+		}
+		if t.maxKind == sizeFixed {
+			limit[i] = t.max
+		}
+		if t.autoFit && !slices.ContainsFunc(items, func(s gridShare) bool { return s.start <= i && i < s.start+s.span }) {
+			gone[i], base[i], limit[i] = true, 0, 0
+			count--
+		}
+	}
+	least := func(t gridTrack, s gridShare) float64 {
+		switch {
+		case t.minKind == sizeMinContent:
+			return s.min
+		case t.minKind == sizeMaxContent:
+			return s.max
+		case t.maxKind == sizeFixed:
+			return min(s.auto, t.max)
+		case t.fit > 0:
+			return min(s.auto, max(t.fit, s.min))
+		}
+		return s.auto
+	}
+	most := func(t gridTrack, s gridShare) float64 {
+		switch {
+		case t.maxKind == sizeMinContent:
+			return s.min
+		case t.fit > 0:
+			return min(s.max, max(t.fit, s.min))
+		}
+		return s.max
+	}
+	bySpan := slices.Clone(items)
+	slices.SortStableFunc(bySpan, func(a, b gridShare) int { return a.span - b.span })
+	for _, s := range bySpan {
+		if s.start < 0 || s.start+s.span > n || s.span < 1 {
+			continue
+		}
+		if s.span == 1 {
+			i := s.start
+			if tracks[i].minKind != sizeFixed {
+				base[i] = max(base[i], least(tracks[i], s))
+			}
+			if k := tracks[i].maxKind; k != sizeFixed && k != sizeFlex {
+				limit[i] = max(limit[i], most(tracks[i], s))
+			}
+			continue
+		}
+		// What the tracks lack for it, those that go by content make up.
+		var small, large []int
+		flex := false
+		lackMin, lackMax := -gap*float64(s.span-1), -gap*float64(s.span-1)
+		needMin, needMax := s.auto, s.max
+		for i := s.start; i < s.start+s.span; i++ {
+			flex = flex || tracks[i].maxKind == sizeFlex
+			if k := tracks[i].minKind; k != sizeFixed {
+				small = append(small, i)
+				if k == sizeMinContent {
+					needMin = max(needMin, s.min)
+				}
+			}
+			if k := tracks[i].maxKind; k != sizeFixed && k != sizeFlex {
+				large = append(large, i)
+			}
+			lackMin -= base[i]
+			limit[i] = max(limit[i], base[i])
+			lackMax -= limit[i]
+		}
+		if flex {
+			continue // an fr track gives such an item no least size
+		}
+		for _, i := range small {
+			base[i] += max(0, lackMin+needMin) / float64(len(small))
+		}
+		for _, i := range large {
+			limit[i] += max(0, lackMax+needMax) / float64(len(large))
+		}
+	}
+	gaps := gap * float64(max(count-1, 0))
+	left := room.size - gaps
+	frs := 0.0
+	for i, t := range tracks {
+		limit[i] = max(limit[i], base[i])
+		if !gone[i] && t.maxKind == sizeFlex {
+			frs += t.fr
+		}
+		left -= base[i]
+	}
+	switch {
+	case room.size < 0 && room.least:
+		return collapsed(base, gone)
+	case room.size < 0:
+		one := 0.0 // the size of 1fr that every item in such a track fits in
+		for _, s := range items {
+			if s.start < 0 || s.start+s.span > n {
+				continue
+			}
+			f, need := 0.0, s.max-gap*float64(s.span-1)
+			for i := s.start; i < s.start+s.span; i++ {
+				if tracks[i].maxKind == sizeFlex {
+					f += tracks[i].fr
+				} else {
+					need -= limit[i]
+				}
+			}
+			if f > 0 {
+				one = max(one, need/max(f, 1))
+			}
+		}
+		for i, t := range tracks {
+			if t.maxKind == sizeFlex {
+				limit[i] = max(base[i], one*t.fr)
+			}
+		}
+		return collapsed(limit, gone)
+	}
+	// Tracks grow alike until each is as large as it wants to be.
+	for left > 0.001 {
+		var open []int
+		for i, t := range tracks {
+			if t.maxKind != sizeFlex && limit[i] > base[i]+0.001 {
+				open = append(open, i)
+			}
+		}
+		if len(open) == 0 {
+			break
+		}
+		step := left / float64(len(open))
+		for _, i := range open {
+			step = min(step, limit[i]-base[i])
+		}
+		for _, i := range open {
+			base[i] += step
+			left -= step
+		}
+	}
+	if frs > 0 {
+		for i, t := range tracks { // what the fr tracks share
+			if t.maxKind == sizeFlex {
+				left += base[i]
+			}
+		}
+		held := make([]bool, n) // needs more than its part
+		for again := true; again; {
+			again = false
+			one := max(left, 0) / max(frs, 1)
+			for i, t := range tracks {
+				if t.maxKind == sizeFlex && !gone[i] && !held[i] && base[i] > one*t.fr+0.001 {
+					held[i], again = true, true
+					frs -= t.fr
+					left -= base[i]
+				}
+			}
+			if !again {
+				for i, t := range tracks {
+					if t.maxKind == sizeFlex && !held[i] && !gone[i] {
+						base[i] = one * t.fr
+					}
+				}
+			}
+		}
+		return collapsed(base, gone)
+	}
+	if room.stretch && left > 0 {
+		var autos []int
+		for i, t := range tracks {
+			if t.maxKind == sizeAuto && t.fit == 0 && !gone[i] {
+				autos = append(autos, i)
+			}
+		}
+		for _, i := range autos {
+			base[i] += left / float64(len(autos))
+		}
+	}
+	return collapsed(base, gone)
+}
+
+func collapsed(sizes []float64, gone []bool) []float64 {
+	for i := range sizes {
+		if gone[i] {
+			sizes[i] = -1
+		}
+	}
+	return sizes
+}
+
+// placeGridTracks says where each track begins, and gives those that
+// collapsed no size.
+func placeGridTracks(sizes []float64, at, room, gap float64, how string) []float64 {
+	used, count := 0.0, 0
+	for _, w := range sizes {
+		if w >= 0 {
+			used += w
+			count++
+		}
+	}
+	free := room - used - gap*float64(max(count-1, 0))
+	switch {
+	case how == "center":
+		at += free / 2
+	case how == "flex-end":
+		at += free
+	case free <= 0 || count == 0:
+	case how == "space-between" && count > 1:
+		gap += free / float64(count-1)
+	case how == "space-around":
+		at += free / float64(count) / 2
+		gap += free / float64(count)
+	case how == "space-evenly":
+		at += free / float64(count+1)
+		gap += free / float64(count+1)
+	}
+	out := make([]float64, len(sizes))
+	for i, w := range sizes {
+		out[i] = at
+		if w < 0 {
+			sizes[i] = 0
+			continue
+		}
+		at += w + gap
+	}
+	return out
+}
+
+// spanOf is from the start of the first track an item is in to the end of the
+// last one.
+func spanOf(at, sizes []float64, start, span int) float64 {
+	last := start + span - 1
+	return max(0, at[last]+sizes[last]-at[start])
+}
+
+// gridPlaced is an item of a grid and the cells it is in.
+type gridPlaced struct {
+	node              *dom.Node
+	st                *css.Style
+	rowStart, rowSpan int
+	colStart, colSpan int
+	box               *Box
+}
+
+// gridItems are the children of n that take part in its grid. Those out of the
+// flow are added to abs.
+func (e *engine) gridItems(n *dom.Node, abs *[]*dom.Node) []*dom.Node {
+	var items []*dom.Node
+	ordered := false
+	var collect func(parent *dom.Node)
+	collect = func(parent *dom.Node) {
+		for _, c := range e.composedChildren(parent) {
+			if c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "" {
+				items = append(items, c)
+			}
+			if c.Type != dom.TypeElement {
+				continue
+			}
+			switch cst := e.style(c); {
+			case cst.Display == "none":
+			case cst.Display == "contents":
+				collect(c)
+			case cst.Position == "absolute" || cst.Position == "fixed":
+				if abs != nil {
+					*abs = append(*abs, c)
+				}
+			default:
+				items = append(items, c)
+				ordered = ordered || cst.Order != 0
+			}
+		}
+	}
+	collect(n)
+	if ordered {
+		order := func(n *dom.Node) int {
+			if n.Type != dom.TypeElement {
+				return 0
+			}
+			return e.style(n).Order
+		}
+		slices.SortStableFunc(items, func(a, b *dom.Node) int { return order(a) - order(b) })
+	}
+	return items
+}
+
+// placeGridItems gives every item its cells, in cols columns or more if an
+// item needs them.
+func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols int) (placed []gridPlaced, ncols, rows int) {
+	if areas != nil {
+		cols, rows = max(cols, areas.cols), areas.rows
+	}
+	cols = max(cols, 1)
+	ncols = cols
+	placed = make([]gridPlaced, len(items))
+	hasRow, hasCol := make([]bool, len(items)), make([]bool, len(items))
+	for i, it := range items {
+		p := &placed[i]
+		p.node, p.st = it, css.Initial()
+		if it.Type == dom.TypeElement {
+			p.st = e.style(it)
+		}
+		if a, ok := areas.find(p.st); ok {
+			p.rowStart, p.rowSpan, p.colStart, p.colSpan = a.r0, a.r1-a.r0+1, a.c0, a.c1-a.c0+1
+			hasRow[i], hasCol[i] = true, true
+		} else {
+			p.rowStart, p.rowSpan, hasRow[i], p.colStart, p.colSpan, hasCol[i] = resolveGridItemPlacement(p.st, cols)
+		}
+		p.rowStart, p.colStart = min(max(p.rowStart, 0), 9999), min(max(p.colStart, 0), 999)
+		p.rowSpan, p.colSpan = min(max(p.rowSpan, 1), 9999), min(max(p.colSpan, 1), 1000)
+		ncols = max(ncols, p.colStart+p.colSpan)
+	}
+	taken := map[[2]int]bool{}
+	free := func(row, col int, p *gridPlaced) bool {
+		for r := row; r < row+p.rowSpan; r++ {
+			for c := col; c < col+p.colSpan; c++ {
+				if taken[[2]int{r, c}] {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	put := func(p *gridPlaced, row, col int) {
+		p.rowStart, p.colStart = row, col
+		rows = max(rows, row+p.rowSpan)
+		for r := row; r < row+p.rowSpan; r++ {
+			for c := col; c < col+p.colSpan; c++ {
+				taken[[2]int{r, c}] = true
+			}
+		}
+	}
+	for i := range placed {
+		if p := &placed[i]; hasRow[i] && hasCol[i] {
+			put(p, p.rowStart, p.colStart)
+		}
+	}
+	for i := range placed {
+		if p := &placed[i]; hasRow[i] && !hasCol[i] {
+			col := 0
+			for col+p.colSpan <= ncols && !free(p.rowStart, col, p) {
+				col++
+			}
+			ncols = max(ncols, col+p.colSpan)
+			put(p, p.rowStart, col)
+		}
+	}
+	row, col := 0, 0
+	for i := range placed {
+		p := &placed[i]
+		if hasRow[i] {
+			continue
+		}
+		if hasCol[i] {
+			if p.colStart < col {
+				row++
+			}
+			for col = p.colStart; !free(row, col, p); {
+				row++
+			}
+		} else {
+			for col+p.colSpan > ncols || !free(row, col, p) {
+				if col++; col+p.colSpan > ncols {
+					row, col = row+1, 0
+				}
+			}
+		}
+		put(p, row, col)
+	}
+	return placed, ncols, max(rows, 1)
+}
+
+// gridShareOf is what an item asks of its columns.
+func (e *engine) gridShareOf(n *dom.Node, start, span int, cbW float64) gridShare {
+	s := gridShare{start: start, span: span}
+	if n.Type != dom.TypeElement {
+		s.min = e.minInlineWidth([]*dom.Node{n}, cbW)
+		s.auto, s.max = s.min, e.intrinsicInlineWidth([]*dom.Node{n}, cbW)
+		return s
+	}
+	st := e.style(n)
+	ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
+	mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
+	s.min = e.minContentWidth(n, cbW) + ml + mr
+	s.max = max(s.min, e.intrinsicBorderBoxWidth(n, cbW)+ml+mr)
+	s.auto = s.min
+	if auto := st.Width.Unit == css.UnitAuto || st.Width.Unit == css.UnitPercent; auto && (st.Overflow == "hidden" || st.MinWidth.Unit != css.UnitAuto) {
+		pad := resolveSides(st.Padding, st.FontSize, cbW)
+		inner := pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
+		w := 0.0
+		if st.MinWidth.Unit != css.UnitAuto {
+			w, _ = css.Resolve(st.MinWidth, st.FontSize, cbW)
+		}
+		if st.BoxSizing == "border-box" {
+			w = max(w, inner)
+		} else {
+			w += inner
+		}
+		s.auto = min(s.auto, w+ml+mr)
+	}
+	return s
+}
+
+// gridContentWidth is the width the columns of a grid ask for, or the least
+// they can do with.
+func (e *engine) gridContentWidth(n *dom.Node, st *css.Style, cbW float64, least bool) float64 {
+	items := e.gridItems(n, nil)
+	if len(items) == 0 {
+		return 0
+	}
+	tracks := parseGridTracks(st.GridTemplateCols, -1, st.ColGap, st.FontSize)
+	placed, cols, _ := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(tracks))
+	tracks = padTracks(tracks, cols)
+	shares := make([]gridShare, len(placed))
+	for i, p := range placed {
+		shares[i] = e.gridShareOf(p.node, p.colStart, p.colSpan, cbW)
+	}
+	sum, count := 0.0, 0
+	for _, w := range sizeGridTracks(tracks, shares, st.ColGap, gridRoom{size: -1, least: least}) {
+		if w >= 0 {
+			sum += w
+			count++
+		}
+	}
+	return sum + st.ColGap*float64(max(count-1, 0))
+}
+
+// padTracks adds the tracks the template doesn't name.
+func padTracks(tracks []gridTrack, n int) []gridTrack {
+	for len(tracks) < n {
+		tracks = append(tracks, autoTrack)
+	}
+	return tracks
+}
+
+type areaRect struct{ r0, c0, r1, c1 int }
+
+// gridAreas is what grid-template-areas says.
+type gridAreas struct {
+	rows, cols int
+	at         map[string]areaRect
+}
+
+// parseGridAreas is nil if there are no areas.
+func parseGridAreas(s string) *gridAreas {
+	g := &gridAreas{at: map[string]areaRect{}}
+	for i := 0; i < len(s); i++ {
+		if s[i] != '"' && s[i] != '\'' {
+			continue
+		}
+		end := strings.IndexByte(s[i+1:], s[i])
+		if end < 0 {
+			break
+		}
+		names := strings.Fields(s[i+1 : i+1+end])
+		i += end + 1
+		if len(names) == 0 {
+			continue
+		}
+		r := g.rows
+		g.rows++
+		g.cols = max(g.cols, len(names))
+		for c, name := range names {
+			if strings.Trim(name, ".") == "" {
+				continue
+			}
+			a, ok := g.at[name]
+			if !ok {
+				a = areaRect{r, c, r, c}
+			}
+			g.at[name] = areaRect{min(a.r0, r), min(a.c0, c), max(a.r1, r), max(a.c1, c)}
+		}
+	}
+	if len(g.at) == 0 {
+		return nil
+	}
+	return g
+}
+
+func (g *gridAreas) find(st *css.Style) (areaRect, bool) {
+	if g == nil || st.GridArea == "" {
+		return areaRect{}, false
+	}
+	name, _, _ := strings.Cut(st.GridArea, "/")
+	a, ok := g.at[strings.TrimSpace(name)]
+	return a, ok
+}
+
+func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool, absNodes *[]*dom.Node) float64 {
+	items := e.gridItems(n, absNodes)
+	roomH := -1.0
+	if heightSet {
+		roomH = specH
+	}
+	rows := parseGridTracks(st.GridTemplateRows, roomH, st.RowGap, st.FontSize)
+	if len(items) == 0 && len(rows) == 0 {
+		return 0
+	}
+	cols := parseGridTracks(st.GridTemplateCols, contentW, st.ColGap, st.FontSize)
+	placed, ncols, nrows := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(cols))
+	cols, rows = padTracks(cols, ncols), padTracks(rows, nrows)
+
+	// Columns. What is in them only matters to those that go by it.
+	stretch := st.JustifyContent == "" || st.JustifyContent == "normal"
+	ask := slices.ContainsFunc(cols, func(t gridTrack) bool {
+		return t.minKind != sizeFixed || t.maxKind != sizeFixed && t.maxKind != sizeFlex
+	})
+	shares := make([]gridShare, len(placed))
+	for i, p := range placed {
+		shares[i] = gridShare{start: p.colStart, span: p.colSpan}
+		if ask {
+			shares[i] = e.gridShareOf(p.node, p.colStart, p.colSpan, contentW)
+		}
+	}
+	colW := sizeGridTracks(cols, shares, st.ColGap, gridRoom{size: contentW, stretch: stretch})
+	colX := placeGridTracks(colW, contentX, contentW, st.ColGap, st.JustifyContent)
+
+	// Rows whose height doesn't depend on what is in them are known already.
+	var known []float64
+	knownAt := func(p *gridPlaced) float64 {
+		h := st.RowGap * float64(p.rowSpan-1)
+		for _, t := range rows[p.rowStart : p.rowStart+p.rowSpan] {
+			if !(t.minKind == sizeFixed && t.maxKind == sizeFixed) && !(heightSet && t.maxKind == sizeFlex) {
+				return -1
+			}
+		}
+		if known == nil {
+			known = sizeGridTracks(rows, nil, st.RowGap, gridRoom{size: roomH})
+		}
+		for _, v := range known[p.rowStart : p.rowStart+p.rowSpan] {
+			h += max(v, 0)
+		}
+		return h
+	}
+	heights := make([]gridShare, len(placed))
+	for i := range placed {
+		p := &placed[i]
+		room := spanOf(colX, colW, p.colStart, p.colSpan)
+		p.box = e.layoutGridItem(b, p, st, colX[p.colStart], contentY, room, knownAt(p))
+		h := 0.0
+		if p.box != nil {
+			h = p.box.Margin[0] + p.box.H + p.box.Margin[2]
+		}
+		heights[i] = gridShare{start: p.rowStart, span: p.rowSpan, auto: h, min: h, max: h}
+	}
+	size := func(room float64) (at, tall []float64, sum float64) {
+		tall = sizeGridTracks(rows, heights, st.RowGap, gridRoom{size: room, stretch: true})
+		at = placeGridTracks(tall, contentY, room, st.RowGap, "")
+		return at, tall, spanOf(at, tall, 0, len(rows))
+	}
+	rowY, rowH, total := size(roomH)
+	if l := st.MinHeight; !heightSet && l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
+		least, _ := css.Resolve(l, st.FontSize, 0)
+		if st.BoxSizing == "border-box" {
+			pad := resolveSides(st.Padding, st.FontSize, contentW)
+			least -= pad[0] + pad[2] + st.BorderWidth[0] + st.BorderWidth[2]
+		}
+		if least > total {
+			rowY, rowH, total = size(least)
+		}
+	}
+
+	for i := range placed {
+		p := &placed[i]
+		child := p.box
+		if child == nil {
+			continue
+		}
+		dy := rowY[p.rowStart] - contentY
+		free := spanOf(rowY, rowH, p.rowStart, p.rowSpan) - heights[i].max
+		how := p.st.AlignSelf
+		if how == "" || how == "auto" {
+			how = st.AlignItems
+		}
+		before, after := p.st.Margin[0].Unit == css.UnitAuto, p.st.Margin[2].Unit == css.UnitAuto
+		switch {
+		case free > 0 && before && after:
+			dy += free / 2
+		case free > 0 && before:
+			dy += free
+		case free > 0 && after:
+		case how == "center":
+			dy += free / 2
+		case how == "flex-end":
+			dy += free
+		case free > 0 && how != "flex-start" && !child.Anon:
+			e.stretchItem(child, free)
+		}
+		if dy != 0 {
+			shiftBox(child, 0, dy)
+		}
+		b.Children = append(b.Children, child)
+	}
+	return total
+}
+
+// layoutGridItem lays out an item in columns that are room wide.
+func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room, rowH float64) *Box {
+	if p.node.Type != dom.TypeElement {
+		w := room
+		if st.JustifyItems != "" && st.JustifyItems != "stretch" {
+			w = min(w, e.intrinsicInlineWidth([]*dom.Node{p.node}, room))
+		}
+		switch st.JustifyItems {
+		case "center":
+			x += (room - w) / 2
+		case "flex-end":
+			x += room - w
+		}
+		lines := e.wrapLines(b, []*dom.Node{p.node}, st, x, y, w, -1)
+		if len(lines) == 0 {
+			return nil
+		}
+		h := lines[len(lines)-1].Y + lines[len(lines)-1].H - y
+		return &Box{Anon: true, Style: st, X: x, Y: y, W: w, H: h, ContentW: w, ContentH: h, Lines: lines}
+	}
+	how := p.st.JustifySelf
+	if how == "" || how == "auto" {
+		how = st.JustifyItems
+	}
+	before, after := p.st.Margin[3].Unit == css.UnitAuto, p.st.Margin[1].Unit == css.UnitAuto
+	stretch := !before && !after && (how == "" || how == "stretch")
+	w := room
+	if !stretch && p.st.Width.Unit == css.UnitAuto {
+		ml, _ := marginUsed(p.st.Margin[3], p.st.FontSize, room)
+		mr, _ := marginUsed(p.st.Margin[1], p.st.FontSize, room)
+		w = min(room, e.intrinsicBorderBoxWidth(p.node, room)+ml+mr)
+	}
+	if stretch {
+		e.fill = p.node
+	}
+	e.item = p.node
+	child := e.layoutBlock(p.node, x, y, w, rowH)
+	if child == nil {
+		return nil
+	}
+	free := room - child.Margin[3] - child.W - child.Margin[1]
+	dx := 0.0
+	switch {
+	case free > 0 && before && after:
+		dx = free / 2
+	case free > 0 && before:
+		dx = free
+	case free > 0 && after:
+	case how == "center":
+		dx = free / 2
+	case how == "flex-end":
+		dx = free
+	}
+	if dx != 0 {
+		shiftBox(child, dx, 0)
+	}
+	return child
+}
