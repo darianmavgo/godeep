@@ -255,6 +255,7 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			OnYouTube:    onYouTube,
 			OnVideo:      onVideo,
 			Sound:        pageSound(env),
+			SoundDelay:   macaudio.Delay,
 			VideoDecoder: pageVideoDecoder(env),
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
 				return bindGoFarWebRTC(bctx, env, mgr, pcID)

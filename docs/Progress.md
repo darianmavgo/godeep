@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-521 capabilities of 135 drivers and subsystems: 197 confirmed native, 10 seen on Parallels.
+523 capabilities of 135 drivers and subsystems: 197 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -377,6 +377,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| several sounds at once | 2026-12-23 18:18 | n/a |  | Card.Play mixes what plays (pkg/mixer) in place of refusing a second sound, and no longer ends all sound after 20 minutes; only 20 minutes of silence do. HDMI and USB headsets still take one sound at a time. Not tested against the real speakers; needs selftest TestPageSound on the Mac |
 | speaker playback | 2026-12-14 20:29 | n/a | 2026-12-15 05:29 | Far.mp3 played to the end on the 05:24 boot and was heard. play /Volumes/GODEEPDATA/Far.mp3 ran 4m58s, 6987 DMA submits and 6987 reports, six amps unmuted then shut down (GODEEPDATA:/godeep/console.txt). Far-2.mp3 started and the boot rebooted at about 85 s. |
 
 ## `drivers/apple/mca`
@@ -943,6 +944,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Goroutine-backed Service Workers | 2026-12-22 10:51 |  |  | Mapped W3C Service Workers 1-to-1 to supervised goroutines owning isolated QuickJS runtimes and channel mailboxes (install/activate waitUntil, FetchEvent respondWith interception + network fallback, bidirectional postMessage, unregister, and Page.Close shutdown); verified 20x with TestServiceWorkerGoroutineLifecycleFetchAndMessaging |
 | In-page video and audio (MediaSource) | 2026-12-22 21:06 |  | 2026-12-22 21:10 | On the M1 Pro with dd311d32 a page's play() showed a 320x176 H.264 clip decoded by AVD (251 pictures, 0 resets), with pause and seek; the speaker output ran while it played, but nobody listened to it. Pages are told H.264 yes, AV1 no. Heap about the same before and after |
 | Pictures of removed elements are freed | 2026-12-22 21:28 |  |  | The page's table of decoded images and canvases holds only elements in the document. A removed element's picture lives as long as the element does and comes back when it is put back. Checked on Windows and compiled for bare metal, no native boot; frees memory in real pages only once package js lets go of removed elements, which is in progress |
+| Sound of videos in pages | 2026-12-23 18:18 |  |  | Closed, replaced and muted videos let go of the speakers, which they held with silence so that the next video had none; failures are shown in the page's console; pictures wait for the speakers' 128 ms. Host tests on the PC only; not tested against the real speakers or YouTube; needs selftest TestPageSound and a video played on the Mac |
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
 | WHATWG bare-origin trailing-slash URL normalization | 2026-12-22 07:50 |  |  | Normalized bare http/https origin docURLs to trailing slash in LoadWithOptions; verified via webref diff https://example.com (netdiff 1 -> 0 divergences). |
 | clicks on fixed and sticky bars | 2026-12-23 02:41 |  |  | Boxes that stay in the window (position fixed and sticky) take their clicks, and getBoundingClientRect gives their place, wherever the page is scrolled: once it was scrolled, clicks went to what lay under them. Tested on a local page at several scroll positions, not on YouTube or the Mac yet |
