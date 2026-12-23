@@ -366,6 +366,11 @@ func (files) ResolveModule(referrer, spec string) (string, error) {
 }
 
 func (f files) LoadModule(_ context.Context, url, _ string) (string, error) {
+	// d8 treats a specifier that ends in .wasm as WebAssembly, including a
+	// data URL whose payload is only a comment.
+	if strings.HasSuffix(url, ".wasm") {
+		return "", fmt.Errorf("WebAssembly module '%s' is not supported", url)
+	}
 	if s, ok := strings.CutPrefix(url, "data:text/javascript,"); ok {
 		return s, nil
 	}
