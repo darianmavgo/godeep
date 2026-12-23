@@ -15,6 +15,7 @@ package js
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"image"
@@ -23,7 +24,7 @@ import (
 	"image/png"
 	"math"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,6 +54,12 @@ type canvasState struct {
 }
 
 type canvas2d struct {
+	// Buffers of coverage, kept for the next shape.
+	edges  []edge
+	active []int32
+	starts []int32
+	xs     []xing
+
 	img   *image.RGBA
 	taint bool // it has a picture of another origin: scripts may not read it
 	st    canvasState
@@ -653,11 +660,8 @@ func (c *canvas2d) coverage(polys [][]pt, evenOdd bool) *mask {
 	if W == 0 || H == 0 {
 		return nil
 	}
-	type edge struct {
-		x0, y0, x1, y1 float64
-		dir            int
-	}
-	var edges []edge
+	edges := c.edges[:0]
+	defer func() { c.edges = edges }()
 	minX, maxX := math.Inf(1), math.Inf(-1)
 	minY, maxY := math.Inf(1), math.Inf(-1)
 	for _, p := range polys {
@@ -673,9 +677,9 @@ func (c *canvas2d) coverage(polys [][]pt, evenOdd bool) *mask {
 			if a.y == b.y {
 				continue
 			}
-			e := edge{a.x, a.y, b.x, b.y, 1}
+			e := edge{a.x, a.y, b.x, b.y, 1, 0}
 			if a.y > b.y {
-				e = edge{b.x, b.y, a.x, a.y, -1}
+				e = edge{b.x, b.y, a.x, a.y, -1, 0}
 			}
 			edges = append(edges, e)
 			minY, maxY = min(minY, e.y0), max(maxY, e.y1)
@@ -691,25 +695,43 @@ func (c *canvas2d) coverage(polys [][]pt, evenOdd bool) *mask {
 	}
 	m := &mask{x0: x0, y0: y0, w: x1 - x0, h: y1 - y0}
 	m.cov = make([]float32, m.w*m.h)
-	type xing struct {
-		x   float64
-		dir int
+	// starts has, for each line, the first of the edges that begin there or just
+	// below it, plus 1. The others follow in edge.next.
+	starts := slices.Grow(c.starts[:0], (y1-y0)*subY)[:(y1-y0)*subY]
+	c.starts = starts
+	clear(starts)
+	for i := range edges {
+		if l := max(0, math.Floor((edges[i].y0-float64(y0))*subY-0.5)); l < float64(len(starts)) {
+			edges[i].next, starts[int(l)] = starts[int(l)], int32(i+1)
+		}
 	}
-	var xs []xing
+	active, xs := c.active[:0], c.xs[:0]
+	defer func() { c.active, c.xs = active, xs }()
 	for py := y0; py < y1; py++ {
 		row := m.cov[(py-y0)*m.w : (py-y0+1)*m.w]
 		for sub := 0; sub < subY; sub++ {
 			sy := float64(py) + (float64(sub)+0.5)/subY
-			xs = xs[:0]
-			for _, e := range edges {
-				if sy >= e.y0 && sy < e.y1 {
-					xs = append(xs, xing{e.x0 + (sy-e.y0)*(e.x1-e.x0)/(e.y1-e.y0) - float64(x0), e.dir})
-				}
+			for i := starts[(py-y0)*subY+sub]; i > 0; i = edges[i-1].next {
+				active = append(active, i-1)
 			}
+			xs = xs[:0]
+			live := active[:0]
+			for _, i := range active {
+				e := &edges[i]
+				if sy >= e.y1 {
+					continue
+				}
+				live = append(live, i)
+				if sy < e.y0 {
+					continue
+				}
+				xs = append(xs, xing{e.x0 + (sy-e.y0)*(e.x1-e.x0)/(e.y1-e.y0) - float64(x0), e.dir})
+			}
+			active = live
 			if len(xs) < 2 {
 				continue
 			}
-			sort.Slice(xs, func(i, j int) bool { return xs[i].x < xs[j].x })
+			sortXings(xs)
 			wind := 0
 			for k := 0; k < len(xs)-1; k++ {
 				wind += xs[k].dir
@@ -726,17 +748,49 @@ func (c *canvas2d) coverage(polys [][]pt, evenOdd bool) *mask {
 	return m
 }
 
+// edge is a side of a polygon, from top to bottom. dir is -1 if it was drawn
+// upwards.
+type edge struct {
+	x0, y0, x1, y1 float64
+	dir            int
+	next           int32
+}
+
+// xing is where an edge crosses the line that is being filled.
+type xing struct {
+	x   float64
+	dir int
+}
+
+func sortXings(xs []xing) {
+	if len(xs) > 24 {
+		slices.SortFunc(xs, func(a, b xing) int { return cmp.Compare(a.x, b.x) })
+		return
+	}
+	for i := 1; i < len(xs); i++ {
+		for j := i; j > 0 && xs[j].x < xs[j-1].x; j-- {
+			xs[j], xs[j-1] = xs[j-1], xs[j]
+		}
+	}
+}
+
 // spanCover adds w times the exact horizontal coverage of [x0, x1) to row.
 func spanCover(row []float32, x0, x1, w float64) {
 	x0, x1 = max(x0, 0), min(x1, float64(len(row)))
 	if x0 >= x1 {
 		return
 	}
-	for i := int(x0); i < len(row) && float64(i) < x1; i++ {
-		if a := min(x1, float64(i+1)) - max(x0, float64(i)); a > 0 {
-			row[i] += float32(a * w)
-		}
+	first, last := int(x0), min(int(x1), len(row)-1)
+	if first == last {
+		row[first] += float32((x1 - x0) * w)
+		return
 	}
+	row[first] += float32((float64(first+1) - x0) * w)
+	full := float32(w)
+	for i := first + 1; i < last; i++ {
+		row[i] += full
+	}
+	row[last] += float32((x1 - float64(last)) * w)
 }
 
 // at is the clipped coverage of bitmap pixel (x, y), mask index k.
