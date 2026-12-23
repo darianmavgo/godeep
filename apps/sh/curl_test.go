@@ -86,10 +86,14 @@ func TestCurl(t *testing.T) {
 	if got := s.must("curl -sL -w '%{http_code} %{num_redirects} %{url_effective}\\n' " + u + "/redirect"); got != "hello GET\n200 1 "+u+"/hello\n" {
 		t.Fatalf("-L: %q", got)
 	}
-	// -o writes the body to a file
+	// -w: a step that happened has a time, one that did not has 0
 	if got := s.must("curl -s -w '%{time_connect}' " + u + "/hello"); strings.HasSuffix(got, "0.000000") {
 		t.Fatalf("time_connect not measured: %q", got)
 	}
+	if got := s.must("curl -s -w '%{time_appconnect}' " + u + "/hello"); !strings.HasSuffix(got, "\n0.000000") {
+		t.Fatalf("time_appconnect without TLS: %q", got)
+	}
+	// -o writes the body to a file
 	if got := s.must("curl -s -o ram:/got " + u + "/hello -w '%{size_download}'"); got != "10" {
 		t.Fatalf("-o: %q", got)
 	}

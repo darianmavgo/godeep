@@ -236,6 +236,7 @@ type FeedbackVector struct {
 	LoopTicks       int
 	DeoptCount      int
 	DeoptReason     string // of the last one
+	NoLoopGuards    bool   // a check before a loop failed: do without those
 	BinaryOps       []BinaryOpHint
 	CompareOps      []CompareOpHint
 	PropertyICs     []PropertyIC

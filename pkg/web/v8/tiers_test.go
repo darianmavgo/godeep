@@ -13,6 +13,7 @@ var tierConfigs = map[string]TierConfig{
 	"sparkplug":  {SparkplugThreshold: 1, MaglevThreshold: 1 << 30, TurboshaftThreshold: 1 << 30, OSRLoopThreshold: 1, MaxDeoptsBeforePin: 3},
 	"maglev":     {SparkplugThreshold: 2, MaglevThreshold: 3, TurboshaftThreshold: 1 << 30, OSRLoopThreshold: 8, MaxDeoptsBeforePin: 1000},
 	"turboshaft": {SparkplugThreshold: 2, MaglevThreshold: 3, TurboshaftThreshold: 4, OSRLoopThreshold: 8, MaxDeoptsBeforePin: 1000},
+	"native":     {SparkplugThreshold: 2, MaglevThreshold: 3, TurboshaftThreshold: 4, OSRLoopThreshold: 8, MaxDeoptsBeforePin: 1000, NativeThreshold: 1},
 }
 
 // TestTiersAgree runs functions warm with some arguments and then with others

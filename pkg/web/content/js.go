@@ -22,12 +22,14 @@ import (
 	"unicode/utf8"
 	"weak"
 
+	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/v8"
 	"godeep/pkg/web/webrtc"
 	"godeep/pkg/web/ws"
 )
@@ -404,7 +406,14 @@ func (p *Page) EnsureJS() error {
 	if p.Runtime != nil {
 		return nil
 	}
+	var engine *v8.Settings
+	if p.store != nil {
+		if s, ok, err := settings.ForPackage[v8.Settings](p.store, v8.SettingsPackage).Get(p.ctxOrBG(), v8.SettingsKey); err == nil && ok {
+			engine = &s
+		}
+	}
 	rt, err := js.New(js.Options{
+		Engine:  engine,
 		Virtual: !p.wallClock,
 		Console: func(level, msg string) {
 			p.AddConsole(level, msg)

@@ -91,6 +91,7 @@ type Runtime struct {
 type Options struct {
 	Virtual bool    // virtual time (headless); wall clock otherwise
 	Console Console // nil: discard
+	Engine  *v8.Settings // nil: the engine's defaults
 }
 
 // New starts a runtime backed by a fresh pure-Go V8 Isolate.
@@ -113,7 +114,11 @@ func New(opt Options) (*Runtime, error) {
 	if r.console == nil {
 		r.console = func(string, string) {}
 	}
-	r.initV8Host()
+	cfg := v8.DefaultTierConfig()
+	if opt.Engine != nil {
+		cfg = opt.Engine.Apply(cfg)
+	}
+	r.initV8Host(cfg)
 	r.registerCore()
 	r.initWasmHost()
 	r.initCryptoHost()

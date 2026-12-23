@@ -322,7 +322,7 @@ func run262(own, dir fs.FS, name string, limit time.Duration) (r result) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	iso := v8.NewIsolate(v8.DefaultTierConfig())
+	iso := v8.NewIsolate(tiers())
 	started := time.Now()
 	var printed []string
 	prepare := func(iso *v8.Isolate) {

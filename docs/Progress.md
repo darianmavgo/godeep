@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-498 capabilities of 134 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
+501 capabilities of 135 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -107,6 +107,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | YouTube player controls | 2026-12-17 09:21 |  |  | Fixed fullscreen volume/mute OSD reveal & 3s auto-hide in apps/sh/filmui.go: F10/F11/F12 volume and mute state updates now reveal the player controls bar immediately in fullscreen and auto-hide after controlsStay (3s), with TestFilmControlsVolumeOSDAutoHide 5x passing |
 | audio shots | 2026-12-17 10:28 | n/a | 2026-12-17 10:30 | TestSound on the Mac: left 54 dB and right 56 dB over the room, six tones from 250 Hz to 8 kHz at 26 to 71 dB, a voice and music; 8 shots in audio_shots, their spectrograms looked at. A person hasn't listened to them; audioshot play not tried |
 | camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | TestRecord passes (12-17 10:30): 5 s, 150 pictures, tone 47 dB over the room, played back with none left out, seek. 41.7 Mbit/s at QP 33 (128 at QP 24), mostly the sensor's noise; QP 36 not run on the Mac yet |
+| curl -w times | 2026-12-23 13:14 | n/a |  | A step that happened shows at least 1 µs in curl -w; a local connection took less than one step of Windows' clock and showed as 0, which means the step didn't happen (TestCurl failed 39 of 60 runs that way). 440 runs pass on the PC. Not run natively yet. |
 | desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git merge and pull merge three ways | 2026-12-23 12:24 | n/a |  | Shell git merges diverged branches: text, SQLite databases row by row, conflicts left in the files with --abort and commit to end them. On the PC it remade this repository's merge commits: 47 of 49 like the installed git (databases compared by rows), the other two are renames, which it does not follow. It no longer moves the branch when a pull finds uncommitted changes. Not tested in godeep: needs a native boot |
@@ -1096,6 +1097,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | for-in and frame reuse | 2026-12-23 06:52 |  |  | for-in keeps the enumerable names per hidden class: 6x faster on small objects (PC). Finished calls in Ignition give their frame to the next one, which saves an allocation per call. mjsunit unchanged. |
 | functions with closures reach Maglev and Turboshaft | 2026-12-23 02:23 |  |  | Any function whose variables an inner function uses had stayed in Sparkplug; now it is optimized like others. Methods of strings, numbers and arrays are cached at the call, common built-ins such as charCodeAt skip the stack frame, registers are shared between blocks, and each page script is parsed once, not twice. A saved BBC News load runs about 10% faster on the PC. mjsunit unchanged at 4342 of 4410. Host only. |
 | host calls into a running script | 2026-12-23 08:53 |  |  | A script no longer stops partway with context canceled after Go code calls Runtime.Call, Eval or EvalModule while it runs (drawing a canvas during layout did): the script goes on with its own context. The promise callbacks that wait now stay waiting until no script runs, as HTML says. Not run on Parallels or the Mac |
+| machine code for number loops | 2026-12-23 13:10 |  |  | Shell command jsjit turns it on and off (godeep.db, for pages opened from then on) and jsjit test compares results and speed on the machine itself. Off by default until that passes on the Mac: neither this nor wazero's compiler has run on GoDeep yet. On DarianPC five of six small loops run 8 to 18 times faster than without it, about 2 to 4 times slower than Chrome; Math.imul and other calls in a loop are not compiled yet. Same results as Ignition on 8,000 random scripts. Needs a native boot and jsjit test. |
 | more functions reach the optimizing tiers | 2026-12-23 06:37 |  |  | Functions with destructuring, object and call spread, for-in, arguments, delete, super and derived constructors are now optimized by Maglev and Turboshaft (OpRuntime calls the interpreter's own helpers); they stayed in Ignition and Sparkplug before. PC microbenchmarks: destructuring 2x faster, derived classes and spreads 1.2 to 1.4x. mjsunit and Intl unchanged. Static count in YouTube's saved scripts only; the live page is not measured. Left: try/catch, for-of, async functions. |
 | optimized code layout | 2026-12-23 07:08 |  |  | Optimized code runs from a flat list of instructions with their registers next to each other, instead of following a pointer per operation, and calls reuse their scratch registers instead of clearing 450 bytes. The saved BBC page loads 5 to 10% faster than with the build before it (PC). mjsunit 4,347 of 4,410. |
 | other calendars in dates | 2026-12-23 06:27 |  |  | Intl.DateTimeFormat writes the 16 other calendars of Chrome (Japanese, Buddhist, Chinese, Dangi, Hebrew, Islamic, Persian and more) with each language's names and patterns, and Thai and Persian use their own calendar by default. 268 of V8's 287 Intl tests pass. Host tests only, not run on Parallels or the Mac |
@@ -1133,6 +1135,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | video pictures to the screen | 2026-12-16 16:02 | n/a | 2026-12-16 16:17 | Boot 13: 5.7 ms per 1080p picture inside the player, 9.7 ms on one core. NV12 and P010 to BGRA, scaled and turned, BT.601/709/2020. Only 8-bit BT.709 unscaled was shown natively. |
+
+## `tests/gooutside`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| host tests on Windows | 2026-12-23 13:17 | n/a | n/a | TestTwoKernels, TestHostDir and TestImportRTKitCoverage pass on Windows: the test kernel is built as godeep.exe and killed where there is no SIGTERM, hostdir's test closes its folder, linuxref coverage prints forward slashes. Full go test ./... on the PC then fails only TestAppViewHelpMenu in a clone without GoDeepUI.exe (build windows-app first). |
 
 ## `tests/weboauth`
 

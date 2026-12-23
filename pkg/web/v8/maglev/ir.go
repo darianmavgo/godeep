@@ -7,6 +7,7 @@
 package maglev
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -34,6 +35,7 @@ const (
 	OpConstInt32
 	OpConstFloat64
 	OpConstTagged
+	OpConstBool // Imm is 1 for true
 	OpPhi
 
 	// Speculative guards (deopt to Ignition on failure)
@@ -251,6 +253,7 @@ type Block struct {
 	Phis          []*Node
 	Nodes         []*Node
 	Code          []Ins // of Nodes, made by Finalize
+	Native        any   // for the Native of the graph
 }
 
 // Graph is the SSA CFG built by Maglev.
@@ -263,6 +266,16 @@ type Graph struct {
 	NumValRegs int
 	NumBoolReg int
 	SpecOps    int // count of feedback-specialized ops emitted
+	Native     Native
+}
+
+// Native runs loops of a graph as machine code (package native).
+type Native interface {
+	// Loop goes around the loop that head starts for as long as it can, with
+	// the registers of the graph. It returns where to go on, and whether that
+	// is a stop to look if the script is to end. Without machine code for the
+	// loop that is head itself.
+	Loop(ctx context.Context, g *Graph, head *Block, vals []value.Value, i32 []int32, f64 []float64, bools []bool) (blk *Block, at int, pause bool)
 }
 
 // Code is the compiled Maglev artifact ready for execution or codegen.

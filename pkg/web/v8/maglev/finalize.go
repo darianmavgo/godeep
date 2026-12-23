@@ -1,9 +1,18 @@
 package maglev
 
+import "slices"
+
 // Finalize readies a graph for execution: every input gets the representation
 // its user expects, every node a register, and every jump the moves into the
 // Phis of its target.
 func Finalize(g *Graph) {
+	for _, blk := range g.Blocks {
+		for _, n := range blk.Nodes {
+			if n.Op == OpJump {
+				n.Deopt = nil
+			}
+		}
+	}
 	g.dropPhis()
 	for _, blk := range g.Blocks {
 		tagged := map[int]int{}
@@ -244,7 +253,8 @@ func order(moves []Move, spare [4]int) []Move {
 	return out
 }
 
-// dropPhis removes the Phis that only other Phis use.
+// dropPhis removes the Phis that only other Phis use, and constants that
+// nothing uses but frames that are given up on: state finds those itself.
 func (g *Graph) dropPhis() {
 	used := make([]bool, len(g.AllNodes))
 	var work []int
@@ -273,6 +283,23 @@ func (g *Graph) dropPhis() {
 			}
 		}
 	}
+	input := make([]bool, len(g.AllNodes))
+	for _, blk := range g.Blocks {
+		for _, n := range blk.Nodes {
+			if n.Op != OpNop {
+				for _, id := range n.Inputs {
+					input[id] = true
+				}
+			}
+		}
+		for _, p := range blk.Phis {
+			if used[p.ID] {
+				for _, id := range p.Inputs {
+					input[id] = true
+				}
+			}
+		}
+	}
 	for _, blk := range g.Blocks {
 		var phis []*Node
 		for _, p := range blk.Phis {
@@ -281,6 +308,7 @@ func (g *Graph) dropPhis() {
 			}
 		}
 		blk.Phis = phis
+		blk.Nodes = slices.DeleteFunc(blk.Nodes, func(n *Node) bool { return isConst(n.Op) && !input[n.ID] })
 	}
 }
 
@@ -312,6 +340,10 @@ func (g *Graph) sweep() {
 	for _, blk := range g.Blocks {
 		blk.Nodes = append([]*Node(nil), blk.Nodes...)
 	}
+}
+
+func isConst(op Op) bool {
+	return op == OpConstInt32 || op == OpConstFloat64 || op == OpConstTagged || op == OpConstBool
 }
 
 func predIndex(b *Block, from int) int {
