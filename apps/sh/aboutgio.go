@@ -52,9 +52,10 @@ type aboutApp struct {
 	close func()
 	wake  chan struct{}
 
-	tree atomic.Pointer[hwTree]
-	live atomic.Pointer[hwLive]
-	fail atomic.Pointer[string]
+	tree  atomic.Pointer[hwTree]
+	live  atomic.Pointer[hwLive]
+	saved atomic.Pointer[hwSaved]
+	fail  atomic.Pointer[string]
 
 	group  int
 	chosen string // a node's id
@@ -81,12 +82,18 @@ func newAboutApp(env Env, group string) func(*material.Theme, func()) GioApp {
 func (a *aboutApp) Closed()               {}
 func (a *aboutApp) Wake() <-chan struct{} { return a.wake }
 
-// Window starts the reader.
+// Window starts the readers: the tree and what runs, which is quick, and
+// beside it the saved records, which may take seconds.
 func (a *aboutApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
+	got := make(chan struct{}, 1)
+	p.Go(func(context.Context) {
+		a.readSaved(ctx)
+		got <- struct{}{}
+	})
 	p.Go(func(context.Context) {
 		t := time.NewTicker(aboutEvery)
 		defer t.Stop()
-		for a.read(ctx) {
+		for a.read() {
 			select {
 			case a.wake <- struct{}{}:
 			default:
@@ -94,6 +101,7 @@ func (a *aboutApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-got:
 			case <-t.C:
 			}
 		}
@@ -104,18 +112,27 @@ func (a *aboutApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
 	})
 }
 
+func (a *aboutApp) readSaved(ctx context.Context) {
+	s := savedHW(ctx, a.env)
+	a.saved.Store(&s)
+}
+
 // read reads the tree once and the devices' state each time.
-func (a *aboutApp) read(ctx context.Context) bool {
+func (a *aboutApp) read() bool {
 	t := a.tree.Load()
 	if t == nil {
 		var err error
-		if t, err = readHWTree(ctx, a.env); err != nil {
+		if t, err = readHWTree(a.env); err != nil {
 			s := err.Error()
 			a.fail.Store(&s)
 			return false
 		}
 	}
-	a.live.Store(readHWLive(a.env, t))
+	var saved hwSaved
+	if s := a.saved.Load(); s != nil {
+		saved = *s
+	}
+	a.live.Store(readHWLive(a.env, t, saved))
 	a.tree.Store(t)
 	return true
 }
@@ -145,12 +162,13 @@ func (a *aboutApp) Frame(gtx layout.Context) {
 	paint.Fill(gtx.Ops, a.th.Bg)
 	t, l := a.tree.Load(), a.live.Load()
 	if t == nil {
-		s := "Reading the device tree…"
-		if e := a.fail.Load(); e != nil {
-			s = *e
-		}
 		a.keys(gtx, nil)
-		layout.UniformInset(style.PageInset).Layout(gtx, panel.Note(a.th, s))
+		layout.UniformInset(style.PageInset).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			if e := a.fail.Load(); e != nil {
+				return panel.Note(a.th, *e)(gtx)
+			}
+			return a.overview(gtx, nil, nil)
+		})
 		return
 	}
 	for i := range a.side {
@@ -384,7 +402,7 @@ func (a *aboutApp) details(gtx layout.Context, l *hwLive, n *hwNode) layout.Dime
 
 // overview is the first page: the software and the hardware in sum.
 func (a *aboutApp) overview(gtx layout.Context, t *hwTree, l *hwLive) layout.Dimensions {
-	secs := t.overview(a.env, l)
+	secs := []infoSection{softwareInfo(a.env), t.hardwareInfo(l)}
 	return material.List(a.th, &a.list).Layout(gtx, len(secs), func(gtx layout.Context, i int) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(panel.Head(a.th, secs[i].title)),

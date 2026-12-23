@@ -3,6 +3,7 @@ package machw
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/kernel/dev"
@@ -99,6 +100,15 @@ func Inferred(state string) bool {
 	return false
 }
 
+// handDated holds the LastBootAt of the entries written by hand.
+var handDated = sync.OnceValue(func() map[string]bool {
+	m := map[string]bool{}
+	for _, ev := range KnownNativeEvidence() {
+		m[ev.LastBootAt] = true
+	}
+	return m
+})
+
 // RecordedAt is the moment a row's LastBootAt names. The kernel writes UTC
 // (kernel/logd.go); the entries of KnownNativeEvidence were written by hand
 // from logs and photos in the Mac's own time, New York's in winter. It is
@@ -106,11 +116,8 @@ func Inferred(state string) bool {
 // set.
 func RecordedAt(at string) (time.Time, bool) {
 	loc := time.UTC
-	for _, ev := range KnownNativeEvidence() {
-		if ev.LastBootAt == at {
-			loc = time.FixedZone("EST", -5*60*60)
-			break
-		}
+	if handDated()[at] {
+		loc = time.FixedZone("EST", -5*60*60)
 	}
 	t, err := time.ParseInLocation("2006-01-02 15:04", at, loc)
 	return t, err == nil && t.Year() > 1970

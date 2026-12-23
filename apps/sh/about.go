@@ -191,7 +191,9 @@ type hwTree struct {
 
 const noDriver = "no driver"
 
-func readHWTree(ctx context.Context, env Env) (*hwTree, error) {
+// readHWTree lays out the tree and its drivers. It reads no files, so it
+// takes milliseconds; savedHW is the slow part.
+func readHWTree(env Env) (*hwTree, error) {
 	t := &hwTree{}
 	root := env.DeviceTree
 	if t.live = root != nil && (root.Compatible("apple,j316s") || root.Compatible("apple,t6000")); !t.live {
@@ -205,23 +207,9 @@ func readHWTree(ctx context.Context, env Env) (*hwTree, error) {
 	}
 	rows := machw.BuildFromTree(root)
 	t.match = machw.NewMatcher(rows)
-	was, err := recordedHW(ctx, env)
-	if err != nil {
-		if was, err = machw.LoadRowsFromBytes(ctx, macdocs.HardwareDB); err != nil {
-			return nil, err
-		}
-	}
-	old := make(map[string]*machw.Row, len(was))
-	for i := range was {
-		old[was[i].ID] = &was[i]
-	}
 	byID := make(map[string]*machw.Row, len(rows))
 	for i := range rows {
-		r := &rows[i]
-		if o := old[r.ID]; o != nil {
-			r.BootStatus, r.LastBootAt, r.LastBootState, r.LastBootRev = o.BootStatus, o.LastBootAt, o.LastBootState, o.LastBootRev
-		}
-		byID[r.ID] = r
+		byID[rows[i].ID] = &rows[i]
 	}
 	root.Walk(func(n *fdt.Node) {
 		compats := n.Strings("compatible")
@@ -252,6 +240,28 @@ func readHWTree(ctx context.Context, env Env) (*hwTree, error) {
 		}
 	}
 	return t, nil
+}
+
+// hwSaved is what earlier syncs recorded of each device, by node id.
+type hwSaved map[string]*machw.Row
+
+// savedHW reads the records: this machine's, else the ones built in. On the
+// Mac it can take seconds, because the database is read page by page from
+// the disk, so nothing should wait for it that can be shown without.
+func savedHW(ctx context.Context, env Env) hwSaved {
+	start := time.Now()
+	was, err := recordedHW(ctx, env)
+	if d := time.Since(start); d > time.Second && env.Log != nil {
+		env.Log.Printf("about: reading the saved device records took %v", d.Round(time.Millisecond))
+	}
+	if err != nil {
+		was, _ = machw.LoadRowsFromBytes(ctx, macdocs.HardwareDB)
+	}
+	m := make(hwSaved, len(was))
+	for i := range was {
+		m[was[i].ID] = &was[i]
+	}
+	return m
 }
 
 // recordedHW reads mac_hardware from godeep.db without writing to it.
@@ -286,11 +296,12 @@ type hwLive struct {
 	stat  map[string]ioStatus // by node id
 	extra []*hwNode           // running devices without a node
 	src   map[string]string   // by node id: the driver this build runs
+	saved hwSaved             // nil: still being read
 	boot  time.Time           // when this boot of the Mac began; zero: not known, or not the Mac
 }
 
-func readHWLive(env Env, t *hwTree) *hwLive {
-	l := &hwLive{stat: map[string]ioStatus{}, src: map[string]string{}}
+func readHWLive(env Env, t *hwTree, saved hwSaved) *hwLive {
+	l := &hwLive{saved: saved, stat: map[string]ioStatus{}, src: map[string]string{}}
 	if now := wallNow(env)(); t.live && !env.Boot.IsZero() && now.Year() > 2000 { // else the clock isn't set
 		l.boot = now.Add(-time.Since(env.Boot)).Truncate(time.Minute) // records have minutes
 	}
@@ -382,10 +393,8 @@ func liveStatus(s dev.Status, said machw.Trace, irqs map[int]irq.LineStat) ioSta
 
 // status is the last IO status of n: of this boot, else the recorded one.
 func (l *hwLive) status(n *hwNode) ioStatus {
-	if l != nil {
-		if st, ok := l.stat[n.id]; ok {
-			return st
-		}
+	if st, ok := l.stat[n.id]; ok {
+		return st
 	}
 	if n.off {
 		return ioStatus{text: "off: disabled in the device tree"}
@@ -393,7 +402,10 @@ func (l *hwLive) status(n *hwNode) ioStatus {
 	if n.node != nil && (n.compats == "" || n.node.Parent == nil) {
 		return ioStatus{} // no device, nothing to report
 	}
-	r := n.row
+	r := l.saved[n.id]
+	if n.row != nil && l.saved == nil {
+		return ioStatus{text: "reading the saved records…"}
+	}
 	if r == nil || r.LastBootState == "" || r.LastBootState == noDriver {
 		return ioStatus{text: "none recorded"}
 	}
@@ -402,7 +414,7 @@ func (l *hwLive) status(n *hwNode) ioStatus {
 	if at, ok := machw.RecordedAt(r.LastBootAt); ok {
 		at = at.In(deskZone())
 		when, full = at.Format("2 Jan 2006 15:04"), at.Format("2 Jan 2006 15:04 MST")
-		if l != nil && !l.boot.IsZero() && !at.Before(l.boot) {
+		if !l.boot.IsZero() && !at.Before(l.boot) {
 			when, full = "this boot, "+at.Format("15:04"), full+", in this boot"
 		}
 	}
@@ -531,20 +543,29 @@ func aboutCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if !text && env.OpenGio != nil && env.In == nil && env.Out == nil {
 		return env.OpenGio(ctx, aboutTitle, newAboutApp(env, group))
 	}
-	t, err := readHWTree(ctx, env)
+	tw := tabwriter.NewWriter(env.out(), 0, 4, 2, ' ', 0)
+	section := func(s infoSection) error {
+		fmt.Fprintf(tw, "%s\n", s.title)
+		for _, kv := range s.lines {
+			fmt.Fprintf(tw, "  %-20s\t%s\n", kv[0], kv[1])
+		}
+		return tw.Flush()
+	}
+	if group == groupOverview { // before the wait for the records
+		if err := section(softwareInfo(env)); err != nil {
+			return err
+		}
+	}
+	t, err := readHWTree(env)
 	if err != nil {
 		return err
 	}
-	l := readHWLive(env, t)
-	tw := tabwriter.NewWriter(env.out(), 0, 4, 2, ' ', 0)
+	l := readHWLive(env, t, savedHW(ctx, env))
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if group == groupOverview {
-		for _, s := range t.overview(env, l) {
-			fmt.Fprintf(tw, "%s\n", s.title)
-			for _, kv := range s.lines {
-				fmt.Fprintf(tw, "  %s\t%s\n", kv[0], kv[1])
-			}
-		}
-		return tw.Flush()
+		return section(t.hardwareInfo(l))
 	}
 	fmt.Fprintln(tw, "KIND\tDEVICE\tDRIVER\tLAST IO STATUS")
 	for _, n := range t.inGroup(l, group) {
@@ -563,8 +584,8 @@ type infoSection struct {
 	lines [][2]string
 }
 
-// overview is the software that runs and the hardware in sum.
-func (t *hwTree) overview(env Env, l *hwLive) []infoSection {
+// softwareInfo is the software that runs.
+func softwareInfo(env Env) infoSection {
 	soft := infoSection{title: "Software"}
 	if env.Commit != "" {
 		soft.lines = append(soft.lines, [2]string{"GoDeep", env.Commit})
@@ -575,6 +596,14 @@ func (t *hwTree) overview(env Env, l *hwLive) []infoSection {
 	}
 	if env.BootSlot != "" {
 		soft.lines = append(soft.lines, [2]string{"Boot slot", env.BootSlot})
+	}
+	return soft
+}
+
+// hardwareInfo is the hardware in sum. t is nil while the tree is read.
+func (t *hwTree) hardwareInfo(l *hwLive) infoSection {
+	if t == nil {
+		return infoSection{title: "Hardware", lines: [][2]string{{"Device tree", "reading…"}}}
 	}
 	var devices, driven, off, silent, fast, slow int
 	var failed []string
@@ -607,15 +636,19 @@ func (t *hwTree) overview(env Env, l *hwLive) []infoSection {
 	if !t.live {
 		title, last = "Hardware: the Mac (not this machine)", "Failed when last recorded"
 	}
+	none := fmt.Sprintf("%d devices", silent)
+	if l.saved == nil {
+		none = "reading the saved records…"
+	}
 	hard := infoSection{title: title, lines: [][2]string{
 		{"Model", t.model},
 		{"Processor cores", fmt.Sprintf("%d: %d Firestorm (performance), %d Icestorm (efficiency)", fast+slow, fast, slow)},
 		{"Device tree", fmt.Sprintf("%d nodes, %d of them devices", len(t.nodes), devices)},
 		{"In use on this model", fmt.Sprintf("%d devices, %d with a driver", devices-off, driven)},
-		{"No IO status", fmt.Sprintf("%d devices", silent)},
+		{"No IO status", none},
 	}}
 	if len(failed) > 0 {
 		hard.lines = append(hard.lines, [2]string{last, strings.Join(failed, ", ")})
 	}
-	return []infoSection{soft, hard}
+	return hard
 }

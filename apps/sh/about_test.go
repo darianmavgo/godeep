@@ -23,7 +23,7 @@ import (
 
 func aboutTree(t *testing.T) *hwTree {
 	t.Helper()
-	tr, err := readHWTree(context.Background(), Env{})
+	tr, err := readHWTree(Env{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +149,8 @@ func TestAboutStatus(t *testing.T) {
 		{hwNode{row: &machw.Row{LastBootState: "RTKit active for gpu0 (AGX)", LastBootAt: "2026-12-19 14:27"}}, "19 Dec 2026 09:27: RTKit active for gpu0 (AGX) (inferred)"},
 		{hwNode{row: &machw.Row{LastBootState: "ready", LastBootAt: "1970-01-01 02:23"}}, "date unknown (the clock wasn't set): ready"},
 	} {
+		c.n.id = "/x"
+		l.saved = hwSaved{c.n.id: c.n.row}
 		if got := l.status(&c.n).text; got != c.want {
 			t.Errorf("%q, want %q", got, c.want)
 		}
@@ -184,8 +186,28 @@ func TestAboutWindow(t *testing.T) {
 	a := newAboutApp(Env{}, groupTree)(gioTheme(deskTheme(t), nil, nil), func() { closed = true }).(*aboutApp)
 	d := &appDriver{t: t, app: a, size: image.Pt(1240, 780)}
 	d.frame()
-	if !a.read(context.Background()) {
+	d.shot("about-opening")
+	if !a.read() {
 		t.Fatal(*a.fail.Load())
+	}
+	d.frame() // the devices are there before their records
+	tr := a.tree.Load()
+	pending := func() (n int) {
+		for _, x := range tr.nodes {
+			if strings.Contains(a.live.Load().status(x).text, "reading the saved") {
+				n++
+			}
+		}
+		return n
+	}
+	if n := pending(); n == 0 || len(a.shown(tr, a.live.Load())) != len(tr.nodes) {
+		t.Errorf("%d devices wait for their records", n)
+	}
+	d.shot("about-reading")
+	a.readSaved(context.Background())
+	a.read()
+	if n := pending(); n != 0 {
+		t.Errorf("%d devices still wait for their records", n)
 	}
 	d.frame()
 	d.shot("about-tree")
