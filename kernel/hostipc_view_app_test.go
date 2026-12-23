@@ -75,7 +75,7 @@ func TestAppViewTemplates(t *testing.T) {
 }
 
 func TestAppViewHelpMenu(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	svc := &hostIPCService{tab: proc.NewTable(), hub: hostipc.NewUIHub()}
@@ -128,11 +128,15 @@ func TestAppViewHelpMenu(t *testing.T) {
 	// and leave it open after the test so the user can review the live Help menu.
 	var launchedUI bool
 	if runtime.GOOS == "windows" {
-		uiExe := filepath.Join("..", "bin", "windows-amd64", "GoDeepUI", "GoDeepUI.exe")
-		if _, statErr := os.Stat(uiExe); statErr != nil {
-			uiExe = filepath.Join("..", "windows-app", "src", "GoDeep.UI", "bin", "Debug", "net9.0-windows", "GoDeepUI.exe")
-		}
-		if _, statErr := os.Stat(uiExe); statErr == nil {
+		t.Run("GoDeepUI window", func(t *testing.T) {
+			built := filepath.Join("..", "bin", runtime.GOOS+"-"+runtime.GOARCH, "GoDeepUI.exe") // godev win11
+			uiExe := built
+			if _, err := os.Stat(uiExe); err != nil {
+				uiExe = filepath.Join("..", "windows-app", "src", "GoDeep.UI", "bin", "Debug", "net9.0-windows", "GoDeepUI.exe")
+			}
+			if _, err := os.Stat(uiExe); err != nil {
+				t.Skipf("no GoDeepUI.exe at %s: build the Windows app with \"godev win11\" to test its window", built)
+			}
 			cmd := exec.Command(uiExe)
 			cmd.Env = append(os.Environ(), "GODEEP_CONTROL=tcp://"+ln.Addr().String())
 			if err := cmd.Start(); err != nil {
@@ -143,12 +147,10 @@ func TestAppViewHelpMenu(t *testing.T) {
 			select {
 			case <-viewOpened:
 				t.Log("GoDeepUI.exe opened ui.view(app)")
-			case <-time.After(10 * time.Second):
+			case <-time.After(40 * time.Second): // the first start unpacks the app: 9 s on an idle PC
 				t.Fatalf("timed out waiting for GoDeepUI.exe to open ui.view(app)")
 			}
-		} else {
-			t.Fatalf("GoDeepUI.exe not found at %s (build windows-app first)", uiExe)
-		}
+		})
 	}
 
 	// Click the Help menu button to load godeep's help content into the live UI.

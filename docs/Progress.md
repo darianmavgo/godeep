@@ -1140,7 +1140,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| host tests on Windows | 2026-12-23 13:17 | n/a | n/a | TestTwoKernels, TestHostDir and TestImportRTKitCoverage pass on Windows: the test kernel is built as godeep.exe and killed where there is no SIGTERM, hostdir's test closes its folder, linuxref coverage prints forward slashes. Full go test ./... on the PC then fails only TestAppViewHelpMenu in a clone without GoDeepUI.exe (build windows-app first). |
+| host tests on Windows | 2026-12-23 13:17 | n/a | n/a | Full go test ./... passes on the PC. TestAppViewHelpMenu passes with the real GoDeepUI.exe: it looks where godev win11 builds it, allows a slow first start, and skips only its window part when the app isn't built. TestTwoKernels, TestHostDir and TestImportRTKitCoverage pass on Windows too. |
 
 ## `tests/weboauth`
 
