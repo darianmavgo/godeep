@@ -1617,11 +1617,6 @@
     if (typeof g.onresize === "function") g.onresize(ev);
     g.dispatchEvent(ev);
   });
-  define(g, "getSelection", () => ({
-    anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0, isCollapsed: true, rangeCount: 0,
-    getRangeAt() { throw new DOMException("IndexSizeError", "IndexSizeError"); },
-    addRange() {}, removeAllRanges() {}, collapse() {}, selectAllChildren() {}, toString() { return ""; },
-  }));
   const FontFaceCtor = class FontFace {
     constructor(f, s, d) { this.family = String(f || ""); this.source = s; this.descriptors = d; this.status = "loaded"; this.loaded = Promise.resolve(this); }
     load() { return this.loaded; }

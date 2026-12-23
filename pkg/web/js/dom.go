@@ -18,6 +18,9 @@ type Host interface {
 	// after bringing style and layout up to date. ok is false when n has
 	// no box (display:none, not in the document).
 	Rect(n *dom.Node) (x, y, w, h float64, ok bool)
+	// TextRects is where the UTF-16 units from to to of the text node n are,
+	// as x, y, w and h of each line, relative to the viewport.
+	TextRects(n *dom.Node, from, to int) []float64
 	// ComputedStyle returns a computed property value of n.
 	ComputedStyle(n *dom.Node, prop string) string
 	// Viewport is the layout viewport size in CSS pixels and the scroll offset.
@@ -706,6 +709,12 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return []any{0.0, 0.0, 0.0, 0.0}, nil
 		}
 		return []any{x, y, w, h}, nil
+	case "textRects": // [x, y, w, h, ...] of a part of a text, by line
+		out := []any{}
+		for _, v := range d.host.TextRects(n, toInt(arg(1)), toInt(arg(2))) {
+			out = append(out, v)
+		}
+		return out, nil
 	case "computed":
 		return d.host.ComputedStyle(n, toStr(arg(1))), nil
 	case "viewport":

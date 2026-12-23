@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 	"weak"
 
@@ -1120,6 +1122,48 @@ func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
 	}
 	y += p.boxIndex().ShownAt(n, p.view())
 	return x - p.scrollX, y - p.scrollY, w, h, true
+}
+
+// TextRects returns where the UTF-16 units from to to of the text n are, as
+// x, y, w and h of each line, relative to the viewport.
+func (p *Page) TextRects(n *dom.Node, from, to int) []float64 {
+	if n.Type != dom.TypeText || n.Parent == nil {
+		return nil
+	}
+	// Layout knows the text of an element, not of its nodes, and drops white
+	// space: count the other characters.
+	a, b, all := 0, 0, 0
+	for _, c := range n.Parent.Children {
+		if c.Type != dom.TypeText {
+			continue
+		}
+		if c == n {
+			a, b = all, all
+		}
+		at := 0
+		for _, r := range c.Text {
+			if !unicode.IsSpace(r) {
+				if c == n && at < from {
+					a++
+				}
+				if c == n && at < to {
+					b++
+				}
+				all++
+			}
+			at += max(utf16.RuneLen(r), 1)
+		}
+	}
+	if a == b && from != to {
+		return nil // only white space
+	}
+	ix := p.boxIndex()
+	dx, dy := -p.scrollX, ix.ShownAt(n.Parent, p.view())-p.scrollY
+	var out []float64
+	for _, r := range ix.TextRects(n.Parent, a, b, all) {
+		out = append(out, r.X+dx, r.Y+dy, r.W, r.H)
+	}
+	return out
 }
 
 // view is what is in the window.
