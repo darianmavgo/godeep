@@ -133,6 +133,36 @@ func TestDeferredForIn(t *testing.T) {
 	}
 }
 
+func TestDeferredStackOverflow(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	iso.ModuleHost = sources{"deferred": ""}
+	ctx := context.Background()
+	_, _ = iso.Eval(ctx, "var out = null")
+	p, err := iso.EvalModule(ctx, `
+		import defer * as ns from 'deferred';
+		function recurse() {
+		  try { recurse(); } catch (e) {}
+		  Object.defineProperty(ns, 'x', { value: 1 });
+		}
+		try { recurse(); out = 'no throw'; } catch (e) { out = e.name; }
+	`, "main")
+	if err == nil {
+		err = iso.DrainMicrotasks(ctx)
+	}
+	if err == nil {
+		if s, v := PromiseResult(p); s != value.PromiseFulfilled {
+			err = errors.New("not fulfilled: " + v.ToString())
+		}
+	}
+	v, _ := iso.GetGlobal("out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.ToString(); got != "RangeError" {
+		t.Fatalf("got %s", got)
+	}
+}
+
 func (s sources) CheckAttribute(key, _ string) error {
 	if key != "type" {
 		return errors.New("bad attribute " + key)

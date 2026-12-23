@@ -456,6 +456,11 @@ func (m *module) evaluate(ctx Ctx) V {
 	m.resolve, m.reject = iso.resolvers(m.promise)
 	e := &evaluation{}
 	if err := e.inner(ctx, m); err != nil {
+		// A stack overflow at the entry check happens before the module is
+		// pushed, so the error still has to be recorded on the module.
+		if m.err == nil {
+			m.err, m.status, m.cycleRoot = err, modEvaluated, m
+		}
 		for _, x := range e.stack {
 			x.status, x.err, x.cycleRoot = modEvaluated, err, x
 		}
