@@ -41,6 +41,13 @@ type Renderer struct {
 	states      []f32.Affine2D
 	opac        []float32
 	rgbaScratch *image.RGBA
+
+	// what Damage knows of the last frame (damage.go)
+	items, was []item
+	clips      []itemClip
+	lcs        []uint16
+	bounds     image.Rectangle
+	known      bool
 }
 
 func (r *Renderer) scratchRGBA(area image.Rectangle) *image.RGBA {
@@ -329,8 +336,13 @@ func (r *Renderer) paint(dst *image.RGBA, st *state, opacity float32) {
 		gradient(src, st)
 		draw.DrawMask(dst, area, src, area.Min, mask, area.Min, draw.Over)
 	case matImage:
-		src := r.scratchRGBA(area)
 		a, b, c, d, e, f := st.t.Elems()
+		if a == 1 && b == 0 && d == 0 && e == 1 && c == float32(int(c)) && f == float32(int(f)) && mask == nil {
+			blit(dst, area, st.img, image.Pt(int(c), int(f)))
+			return
+		}
+		src := r.scratchRGBA(area)
+		clear(src.Pix) // Transform leaves what the image does not cover
 		s2d := f64.Aff3{float64(a), float64(b), float64(c), float64(d), float64(e), float64(f)}
 		sr := st.img.Rect
 		s2d[2] -= float64(sr.Min.X)*s2d[0] + float64(sr.Min.Y)*s2d[1]

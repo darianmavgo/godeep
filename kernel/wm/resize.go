@@ -3,6 +3,7 @@ package wm
 import (
 	"image"
 	"image/color"
+	"time"
 
 	"godeep/kernel/style"
 )
@@ -187,4 +188,55 @@ func (m *Manager) rearrange() {
 		w.notifyResize()
 		w.settle()
 	}
+}
+
+// titlePress is a press of the left button on a window's title bar.
+type titlePress struct {
+	win *Window
+	at  image.Point
+	t   time.Time
+}
+
+const doublePress = 400 * time.Millisecond
+
+// again notes a press and reports whether it is the second of a double
+// click: on the same title bar, soon after the first and within slack
+// pixels of it. A third press starts over.
+func (l *titlePress) again(w *Window, p image.Point, t time.Time, slack int) bool {
+	if t.IsZero() {
+		t = time.Now()
+	}
+	d := p.Sub(l.at)
+	if l.win == w && t.Sub(l.t) < doublePress && max(d.X, -d.X, d.Y, -d.Y) <= slack {
+		*l = titlePress{}
+		return true
+	}
+	*l = titlePress{win: w, at: p, t: t}
+	return false
+}
+
+// dragOut takes the window being dragged out of the maximized state once
+// the pointer has moved enough: it gets its old size back, under the
+// pointer. It reports whether the drag may go on.
+func (m *Manager) dragOut(p image.Point) bool {
+	w, from := m.drag, m.press.at
+	d := p.Sub(from)
+	if max(d.X, -d.X, d.Y, -d.Y) <= 4*m.th.Scale {
+		return false
+	}
+	full, r := w.frame(), w.unfull
+	if r.Empty() {
+		r = full
+	}
+	off := from.Sub(full.Min)
+	if full.Dx() > 0 {
+		off.X = off.X * r.Dx() / full.Dx()
+	}
+	m.damage = m.damage.Union(w.outer())
+	w.fullscreen, w.unfull = 0, image.Rectangle{}
+	w.slot = image.Rectangle{Max: r.Size()}.Add(p.Sub(off))
+	w.at = w.content().Min
+	m.dragOff = p.Sub(w.at)
+	w.notifyResize()
+	return true
 }
