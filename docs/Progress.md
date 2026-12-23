@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-521 capabilities of 135 drivers and subsystems: 195 confirmed native, 10 seen on Parallels.
+521 capabilities of 135 drivers and subsystems: 197 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -951,7 +951,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | image load events | 2026-12-23 01:59 |  |  | Pictures in a page's own HTML fire load and error, so pages that wait for them go on (BBC's grey placeholders). Tested on Windows; the window's load event still doesn't wait for pictures. Not seen natively |
 | link events | 2026-12-23 03:11 |  |  | A link whose href or rel changes after it is in the page loads what it names now, so preloads that turn into stylesheets apply; the value it already has loads nothing again. Host tests pass; not seen on the Mac yet |
 | load events of dropped iframes | 2026-12-23 08:42 |  |  | An iframe that a script removes while it loads no longer ends in Uncaught Error: no such node. Discarded elements are freed since d00d7264, and the load event was sent to an iframe by an id that nothing kept. A removed iframe now gets no load event, as in Chrome, and a loading script keeps its element. Ad code on bbc.com/news did this. Not run on Parallels or the Mac |
-| pictures in several sizes (srcset, sizes, picture) | 2026-12-23 15:08 |  |  | An img takes the file that Chrome would for the window's width, and another one when the window changes. Style files and pages that begin with a byte order mark keep their first rule. With both w3schools.com/js differs from Chrome in 20% of pixels (58% before) at 1280x800. Not yet seen on Parallels or the Mac. Left: devicePixelRatio is always 1, so a Retina screen gets the smaller files |
+| pictures in several sizes (srcset, sizes, picture) | 2026-12-23 15:08 |  | 2026-12-23 15:14 | w3schools.com/js on the Mac now differs from Chrome in 23% of pixels (48% before) on 889bb92a at 1728x993: the green panel, menu arrows, right column and header room are there; the rest is mostly ads and the video box. An img takes the file that Chrome would for the window's width, and another one when the window changes; that change was not tried on the Mac. Style files and pages that begin with a byte order mark keep their first rule. Left: devicePixelRatio is always 1, so a Retina screen gets the smaller files |
 | script types | 2026-12-23 02:13 |  |  | Pictures, sound, video and CSV that come through a script element aren't run, nor what a server marks nosniff without a script type, as in Chromium (BBC's tracking pixel). Not yet seen on the Mac |
 | styles from scripts | 2026-12-23 01:43 |  | 2026-12-23 01:48 | Stylesheets that scripts write to work: insertRule and deleteRule, edited rules, adoptedStyleSheets, style elements whose text comes later or that are removed, disabled and media. BBC's menu is no longer drawn open. One added rule restyles only what it matches, 1.1 ms with 5,000 elements and 3,000 rules on Windows. Links with media=print that a script turns on still do nothing. On the M1 Pro with 6227396f BBC shows its front page |
 
@@ -1018,7 +1018,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | iframe.contentWindow, userAgentData, DST timezone, NavigatorPlugins & PushManager | 2026-12-21 21:24 |  |  | Fixed iframe.contentWindow Window globals (bgRequest 2893B->2187B, generate_204 fires), byte-identical userAgentData GREASE/arch, Go-backed DST timezone (OTZ 18B->30B), NavigatorPlugins, PushManager (browserinfo [1,1,null,1]), img load/error events; verified by go test -count=3 and live authcheck google |
 | modern SPA DOM APIs (AbortController, Mutation/Intersection/ResizeObserver, blob fetch, dataset) | 2026-12-21 07:49 |  |  | Wired AbortController/AbortSignal into fetch() & XHR via Go context.WithCancel (fetchAbort), upgraded MutationObserver/MutationRecord, layout-backed IntersectionObserver & ResizeObserver with scroll/resize transitions, structuredClone, URL.createObjectURL + fetch(blob:...), classList.toggle WebIDL coercion, and DOMStringMap dataset; 3x js/content tests, nofakes, go vet, and applem1 build pass |
 | performance.measure | 2026-12-23 01:45 |  | 2026-12-23 01:53 | measure(name, {}, endMark) works as in Chromium: options without any of their members count as not given; this stopped BBC's dotcom-bootstrap.js. On the M1 Pro with 41455116 BBC no longer reports the error; the script now runs, so BBC loads 98 scripts instead of 63 and takes 13 to 19 s there |
-| regular expressions in pages | 2026-12-23 14:43 |  |  | exec and test in a page over long text no longer check the whole text again on every match: 185 KB with 6,000 matches takes 2 ms instead of 200 ms. The old shortcut also matched ^ and word starts in the wrong place |
+| regular expressions in pages | 2026-12-23 14:43 |  | 2026-12-23 15:07 | Text search in pages is over 200 times faster on the Mac: the regular expression job of the speed page takes 2.9 ms on cfc8aa6c and took 642 to 685 ms on 20b7bfad; the whole page takes 0.2 s instead of 0.9 s. exec and test over long text no longer check the whole text again on every match. The old shortcut also matched ^ and word starts in the wrong place |
 | uncaught errors and rejections | 2026-12-23 07:39 |  |  | window.onerror and error listeners now get every uncaught error, also those of scripts themselves, once, with Chrome's message (Uncaught TypeError: ...), file, line and column; scripts of other origins loaded without CORS only give Script error.; unhandledrejection and rejectionhandled are sent; a rethrown value keeps its place; frames of godeep's own prelude are not in stack traces. import defer: then, async cycles; for-in under a proxy or namespace named keys twice. V8's message tests, new in tools/v8conf (-suite message/fail): 143 of 269. A script that is redirected to another origin is not muted yet. Not tested on Parallels or the Mac. |
 
 ## `pkg/web/layout`
@@ -1160,7 +1160,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| host tests on Windows | 2026-12-23 13:17 | n/a | n/a | Full go test ./... passes on the PC. TestAppViewHelpMenu passes with the real GoDeepUI.exe: it looks where godev win11 builds it, allows a slow first start, and skips only its window part when the app isn't built. TestTwoKernels, TestHostDir and TestImportRTKitCoverage pass on Windows too. |
+| host tests on Windows | 2026-12-23 13:17 | n/a | n/a | Two pkg/web/content tests no longer depend on timing: TestParallelScriptsRunInDocumentOrder and TestSPAAbortControllerAndFetchSignal wait on server handshakes, 600 loaded runs each without a failure. The browser's script order was never wrong. Full go test ./... passes on the PC. |
 
 ## `tests/weboauth`
 

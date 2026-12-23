@@ -2,6 +2,8 @@ package content
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -14,24 +16,32 @@ import (
 
 func TestSPAAbortControllerAndFetchSignal(t *testing.T) {
 	var fastHits atomic.Int32
-	var slowCanceled atomic.Int32
+	var slowHits, slowCanceled atomic.Int32
+	slowArrived, testOver := make(chan struct{}), make(chan struct{})
 	var preAbortedHits atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/fast":
 			fastHits.Add(1)
+			select { // the page aborts /slow after this answer: it must be in flight by then
+			case <-slowArrived:
+			case <-r.Context().Done():
+			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		case "/preaborted":
 			preAbortedHits.Add(1)
 			_, _ = w.Write([]byte("should-not-hit"))
-		case "/slow":
+		case "/slow", "/slow-timeout": // answered never, only cancelled
+			slowHits.Add(1)
+			if r.URL.Path == "/slow" {
+				close(slowArrived)
+			}
 			select {
 			case <-r.Context().Done():
 				slowCanceled.Add(1)
-			case <-time.After(5 * time.Second):
-				_, _ = w.Write([]byte("too-late"))
+			case <-testOver:
 			}
 		default:
 			w.Header().Set("Content-Type", "text/html")
@@ -113,10 +123,10 @@ func TestSPAAbortControllerAndFetchSignal(t *testing.T) {
 							}
 							results.fetchInFlightAborted = true;
 						});
-					setTimeout(() => slowCtrl.abort(), 15);
+					pFast.then(() => slowCtrl.abort()); // the server answers /fast once /slow is there
 
 					// 7. AbortSignal.timeout(ms) wired into fetch() rejects with TimeoutError
-					const pTimeout = fetch("/slow", { signal: AbortSignal.timeout(25) })
+					const pTimeout = fetch("/slow-timeout", { signal: AbortSignal.timeout(25) })
 						.then(() => { throw new Error("timeout fetch should have timed out"); })
 						.catch((err) => {
 							if (!(err instanceof DOMException) || err.name !== "TimeoutError") {
@@ -135,12 +145,13 @@ func TestSPAAbortControllerAndFetchSignal(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	defer close(testOver)
 
 	p, err := LoadWithOptions(context.Background(), srv.URL+"/", Options{
 		ViewportWidth: 800,
 		Fetcher:       fetch.New(),
 		WallClock:     true,
-		Settle:        600 * time.Millisecond,
+		Settle:        20 * time.Second, // at most: it ends when the page is idle
 	})
 	if err != nil {
 		t.Fatalf("LoadWithOptions: %v", err)
@@ -150,9 +161,15 @@ func TestSPAAbortControllerAndFetchSignal(t *testing.T) {
 	if len(p.JSErrors) > 0 {
 		t.Fatalf("unexpected JS errors: %v", p.JSErrors)
 	}
-	want := `{"basic":true,"staticAbort":true,"any":true,"fetchPreAborted":true,"fetchFast":true,"fetchInFlightAborted":true,"fetchTimeout":true}`
-	if got := p.Doc.ByID("out").TextContent(); got != want {
-		t.Fatalf("got %q, want %q", got, want)
+	// Compared as a set: the order of the keys is the order the fetches ended in.
+	out := p.Doc.ByID("out").TextContent()
+	var got map[string]bool
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("page result %q: %v", out, err)
+	}
+	want := map[string]bool{"basic": true, "staticAbort": true, "any": true, "fetchPreAborted": true, "fetchFast": true, "fetchInFlightAborted": true, "fetchTimeout": true}
+	if !maps.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 	if preAbortedHits.Load() != 0 {
 		t.Fatalf("expected 0 hits to /preaborted, got %d", preAbortedHits.Load())
@@ -160,13 +177,14 @@ func TestSPAAbortControllerAndFetchSignal(t *testing.T) {
 	if fastHits.Load() != 1 {
 		t.Fatalf("expected 1 hit to /fast, got %d", fastHits.Load())
 	}
-	// Give the server handler a brief moment to observe context cancellation.
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for slowCanceled.Load() < 2 && time.Now().Before(deadline) {
+	// Every /slow request that reached the server must be cancelled there. The
+	// timed-out one may have been given up before it got that far.
+	deadline := time.Now().Add(10 * time.Second)
+	for slowCanceled.Load() < slowHits.Load() && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if slowCanceled.Load() < 2 {
-		t.Fatalf("expected both aborted /slow requests to cancel server context, got %d", slowCanceled.Load())
+	if hits, canceled := slowHits.Load(), slowCanceled.Load(); canceled < hits {
+		t.Fatalf("%d of %d aborted /slow requests were cancelled on the server", canceled, hits)
 	}
 }
 
