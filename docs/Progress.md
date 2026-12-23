@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-484 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+485 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -629,6 +629,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | files found once for ReadAt and WriteAt | 2026-12-17 10:38 | n/a | 2026-12-17 17:54 | TestFiles: a page at the end of the 74 MB godeep.db in 15 us; 1500 random changes all read back right. TestSettings: one choice 1.4 ms, all 2.2 ms (2.97 s that morning). fsck of the partition not run. |
+| free space in df | 2026-12-23 12:03 | n/a |  | df shows SIZE and FREE for FAT volumes, counted from the FAT in 1 MiB reads; the first write uses the same count. The counting has host tests. Not tested against a real disk: needs a native boot and df. Other filesystems show - |
 
 ## `goboot`
 
