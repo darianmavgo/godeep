@@ -230,6 +230,7 @@
   define(g, "EventTarget", EventTarget);
 
   function invoke(target, ev, phase) {
+    if (target.nodeType === 1) attrHandler(target, ev._type);
     const map = target[L];
     const list = map && map.get(ev._type);
     ev._current = target;
@@ -272,6 +273,27 @@
   // on* handler properties: element.onclick = fn adds one listener that
   // calls whatever the property holds.
   const H = Symbol("handlers");
+  // attrHandler makes the text of an event attribute (onclick="...") the
+  // element's handler, as el.onclick = fn would: when it is first needed, and
+  // again when the attribute has changed. It runs before the listeners that
+  // scripts added, since the parser saw it first.
+  const A = Symbol("handler attributes");
+  function attrHandler(el, type) {
+    const src = el.getAttribute("on" + type);
+    const seen = el[A] ? el[A][type] : undefined;
+    if (src === (seen ?? null)) return;
+    if (!el[A]) Object.defineProperty(el, A, { value: {} });
+    el[A][type] = src;
+    if (!(("on" + type) in el)) return;
+    let fn = null;
+    if (src !== null) {
+      try { fn = new Function("event", src); } catch (e) { _int.__reportError(e); }
+    }
+    const first = !(el[H] && type in el[H]);
+    el["on" + type] = fn;
+    const list = first && el[L] && el[L].get(type);
+    if (list) list.unshift(list.pop());
+  }
   define(_int, "__defineHandlers", (proto, names) => {
     const isProto = proto !== g && typeof proto.constructor === "function";
     for (const name of names) {
@@ -280,10 +302,18 @@
         configurable: true, enumerable: true,
         get() {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
+          if (this.nodeType === 1) attrHandler(this, type);
           return (this[H] && this[H][type]) || null;
         },
         set(fn) {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
+          if (this.nodeType === 1) { // the attribute's text no longer counts
+            const src = this.getAttribute(name);
+            if (src !== null) {
+              if (!this[A]) Object.defineProperty(this, A, { value: {} });
+              this[A][type] = src;
+            }
+          }
           if (!this[H]) Object.defineProperty(this, H, { value: {} });
           const had = type in this[H];
           this[H][type] = typeof fn === "function" ? fn : null;

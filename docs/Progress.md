@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-379 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
+380 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -894,6 +894,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Google accounts.google.com JS ordering, KeyboardEvent keyCode, and browser identity fidelity | 2026-12-21 17:40 |  |  | Fixed dynamic async=false script insertion-order execution (ReserveInOrder), KeyboardEvent keyCode/which/code for Enter submit, navigator.userAgentData/vendor, [native code] built-ins, window.chrome, Notification, and Intl timezone; accounts.google.com now loads with 0 jserrors and sends real batchexecute lookup on Next/Enter (server-side /v3/signin/rejected risk check still pending in pkg/web/fetch); verified 3x across pkg/web/js and pkg/web/content |
 | Real Polymer/YouTube hydration (document.all, Custom Elements v1, TrustedTypes, CSS ::before/::after) | 2026-12-22 07:21 |  |  | Implemented HTMLAllCollection/document.all, Custom Elements v1 nested upgrade stack + attributeChangedCallback/importNode/ShadowRoot connectedCallback, W3C TrustedTypes sink introspection, CSS ::before/::after pseudo-element matching & layout boxes, 10s wall-clock settle budget, and removed un-decodable image/avif from Accept; real unmodified www.youtube.com & search hydrate Polymer m=late,app with thumbnails and 0 uncaught JS errors; verified by go test -count=3 and nofakes |
 | default Accept-Language en-US (fix accounts.google.com zh_CN) | 2026-12-21 16:59 |  |  | Overrode imroc/req ImpersonateChrome/Firefox/Safari default Accept-Language: zh-CN to en-US,en;q=0.9 in pkg/web/fetch/fetch.go; verified accounts.google.com renders crisp English Sign-In (zero missing-glyph boxes) and 3x TestDefaultAcceptLanguageEnglish |
+| event attributes (onclick=...) | 2026-12-22 21:04 |  |  | Event attributes such as onclick run, on pages with and without a script tag; before, only body onload did. A page with event attributes and no script now starts a JavaScript engine; a page with neither still has none. Tested on the host (TestEventAttributes, TestEventAttributeAndProperty, TestNoEngineWithoutHandlers); needs a native boot. Cost: a mousemove under 40 nested elements went from 0.21 to 0.51 ms on the PC. Left: skip event types no attribute on the page uses; body handlers other than onload; the element, form and document as scope inside a handler. |
 | remove github.com/imroc/req/v3, switch to stdlib net/http everywhere | 2026-12-21 18:42 |  |  | Deleted github.com/imroc/req/v3 from go.mod, go.sum, pkg/web/fetch, apps/gofar, and apps/sh/browse.go; replaced with stdlib net/http + http.Transport (HTTP/2, 128/16 pool, English Accept-Language, SameSite cookies, LRU cache, and BlockTrackers=true in desktop GoFar); verified 3x across pkg/web/fetch and apps/gofar |
 
 ## `pkg/web/content`

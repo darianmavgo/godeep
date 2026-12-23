@@ -328,6 +328,8 @@ func isExecutableScript(n *dom.Node) bool {
 	return false
 }
 
+// hasExecutableScripts reports whether a page needs a JavaScript engine: it
+// has a script, or an event attribute such as onclick.
 func hasExecutableScripts(doc *dom.Node) bool {
 	found := false
 	doc.Walk(func(n *dom.Node) {
@@ -338,8 +340,12 @@ func hasExecutableScripts(doc *dom.Node) bool {
 			found = true
 			return
 		}
-		if n.Type == dom.TypeElement && n.Tag == "body" && strings.TrimSpace(n.Get("onload")) != "" {
-			found = true
+		if n.Type == dom.TypeElement {
+			for k, v := range n.Attr {
+				if len(k) > 2 && k[:2] == "on" && strings.TrimSpace(v) != "" {
+					found = true
+				}
+			}
 		}
 	})
 	return found
