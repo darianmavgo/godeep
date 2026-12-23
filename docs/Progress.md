@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-383 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
+384 capabilities of 130 drivers and subsystems: 164 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -971,6 +971,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AVIF images (gav1d) | 2026-12-22 20:39 |  | 2026-12-22 20:46 | YouTube results show their thumbnails in the GoFar window on the M1 Pro (2e2fd0ca), about 20 s after opening. YouTube sends AVIF whatever the Accept header says. About 2 ms each on the PC |
 | SVG stroke/currentColor and system font fallback | 2026-12-20 16:08 |  |  | Added SVG stroke/stroke-width/stroke-opacity/currentColor rendering across rect/circle/ellipse/line/polyline/polygon/path and comma-separated font-family fallback resolution; 5x host tests, nofakes, and applem1 build pass; not tested on Parallels or native Mac yet |
+| Web fonts (@font-face, WOFF2) | 2026-12-22 21:15 |  |  | GoFar's pages draw with the fonts they bring: @font-face with unicode-range, weight ranges and variable weights, from WOFF2 (own decoder, fuzzed), WOFF, TrueType and OpenType; each file is fetched once text needs it. Icon codes like \f002 are characters now. Checked on Windows with Google Fonts' Roboto and Lobster and Font Awesome 6. Not checked on the Mac or on ecstuning.com; no ligatures, so icon fonts that use names (Material Icons) still show words; document.fonts doesn't report loads, and canvas text doesn't use web fonts |
 | Windows Verdana and Arial system font loading | 2026-12-22 07:50 |  |  | Loaded native Windows arial.ttf and verdana.ttf families in sysfont_windows.go; verified via pkg/web/raster (50x) and HN/Wikipedia webref diffs. |
 
 ## `pkg/web/v8`

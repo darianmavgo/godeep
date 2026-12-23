@@ -924,8 +924,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		raw := strings.TrimSpace(strVal(propContent))
 		low := strings.ToLower(raw)
 		if low != "" && low != "none" && low != "normal" {
-			if len(raw) >= 2 && ((raw[0] == '"' && raw[len(raw)-1] == '"') || (raw[0] == '\'' && raw[len(raw)-1] == '\'')) {
-				st.Content = raw[1 : len(raw)-1]
+			if text, ok := contentStrings(raw); ok {
+				st.Content = text
 				st.HasContent = true
 			}
 		}

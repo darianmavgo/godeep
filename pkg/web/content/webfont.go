@@ -1,0 +1,131 @@
+package content
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"godeep/pkg/web/css"
+	skia "godeep/pkg/web/raster"
+)
+
+const (
+	fontTimeout = 10 * time.Second
+	// maxWebFonts bounds the @font-face rules of one page.
+	maxWebFonts = 2000
+)
+
+// webFontSrc is where a declared web font can be had.
+type webFontSrc struct {
+	family string
+	urls   []string
+}
+
+// declareWebFonts registers the @font-face rules of a stylesheet.
+func (p *Page) declareWebFonts(sheet string) {
+	w, h := p.viewportW, p.viewportH
+	if w <= 0 {
+		w = DefaultViewport
+	}
+	if h <= 0 {
+		h = 600
+	}
+	faces := css.FontFaces(sheet, func(q string) bool { return css.EvalMediaFor(q, w, h, p.DarkMode()) })
+	if room := maxWebFonts - len(p.webFonts); len(faces) > room {
+		faces = faces[:room]
+	}
+	if len(faces) == 0 || p.fonts == nil {
+		return
+	}
+	fonts := make([]skia.WebFont, len(faces))
+	for i, f := range faces {
+		fonts[i] = skia.WebFont{Family: f.Family, MinWeight: f.MinWeight, MaxWeight: f.MaxWeight, Italic: f.Italic, Ranges: f.Ranges}
+		p.webFonts = append(p.webFonts, webFontSrc{family: f.Family, urls: f.URLs})
+	}
+	p.fonts.AddWeb(fonts...)
+	p.boxDirty = true
+}
+
+// loadWebFonts downloads the web fonts that the last layout needed. The page
+// is laid out again as they come.
+func (p *Page) loadWebFonts() {
+	if p.fonts == nil || len(p.webFonts) == 0 {
+		return
+	}
+	for _, n := range p.fonts.Wanted() {
+		src := p.webFonts[n]
+		if p.fetcher == nil {
+			_ = p.fonts.LoadWeb(n, nil)
+			continue
+		}
+		rt, ctx, fonts := p.Runtime, p.ctxOrBG(), p.fonts
+		if rt != nil {
+			rt.Begin() // a page that settles waits for its fonts
+		}
+		p.spawn(func(context.Context) {
+			var data []byte
+			var err error
+			for _, u := range src.urls {
+				if data, err = p.fetchFont(ctx, u); err == nil && len(data) > 0 {
+					break
+				}
+			}
+			p.fontMu.Lock()
+			p.fontsIn = append(p.fontsIn, func() {
+				if lerr := fonts.LoadWeb(n, data); err == nil {
+					err = lerr
+				}
+				if err != nil {
+					p.Warnings = append(p.Warnings, "font "+src.family+": "+err.Error())
+				}
+			})
+			p.fontMu.Unlock()
+			if rt != nil {
+				rt.Post(func() {
+					p.applyWebFonts()
+					rt.Done()
+				})
+			}
+			if p.onUpdate != nil && ctx.Err() == nil {
+				p.onUpdate()
+			}
+		})
+	}
+}
+
+// applyWebFonts takes the fonts that have come and reports whether there were
+// any.
+func (p *Page) applyWebFonts() bool {
+	p.fontMu.Lock()
+	in := p.fontsIn
+	p.fontsIn = nil
+	p.fontMu.Unlock()
+	for _, f := range in {
+		f()
+	}
+	if len(in) == 0 {
+		return false
+	}
+	p.boxDirty, p.frameDirty = true, true
+	return true
+}
+
+func (p *Page) fetchFont(ctx context.Context, ref string) ([]byte, error) {
+	var sr cssReferrer
+	if r, ok := p.cssReferrers[ref]; ok {
+		sr = r
+	}
+	start := time.Now()
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, ref, "font", nil, "*/*", fontTimeout, sr.url, sr.policy, true)
+	if u, perr := url.Parse(meta.URL); perr == nil && strings.HasPrefix(u.Scheme, "http") {
+		e := NetworkEntry{Kind: "font", Method: http.MethodGet, URL: meta.URL, Status: meta.Status, DurationMS: time.Since(start).Milliseconds(),
+			Bytes: len(b), Referer: meta.Referer, Origin: meta.Origin}
+		if err != nil {
+			e.Error = err.Error()
+		}
+		p.AddNetwork(e)
+	}
+	return b, err
+}

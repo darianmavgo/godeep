@@ -93,6 +93,10 @@ func (f *Face) Scaled(s float64) *Face {
 type Fonts struct {
 	mu    sync.Mutex
 	cache map[fontKey]*Face
+
+	web    []*webFont
+	wanted bool              // one of web is
+	lists  map[string]string // font-family lists that were resolved
 }
 
 type fontKey struct {
@@ -120,7 +124,7 @@ func (fs *Fonts) Face(family string, sizePx float64, weight int, italic bool) *F
 	if weight <= 0 {
 		weight = 400
 	}
-	fam := resolveFontFamily(family)
+	fam := fs.resolve(family)
 	return fs.face(fam, sizePx, weight, italic)
 }
 
@@ -144,12 +148,30 @@ func resolveFontFamily(list string) string {
 }
 
 func (fs *Fonts) face(fam string, sizePx float64, weight int, italic bool) *Face {
-	key := fontKey{fam, sizePx, weight, italic}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
+	return fs.faceLocked(fontKey{fam, sizePx, weight, italic})
+}
+
+func (fs *Fonts) faceLocked(key fontKey) *Face {
 	if f, ok := fs.cache[key]; ok {
 		return f
 	}
+	if strings.HasPrefix(key.family, webPrefix) {
+		wf, ascent, descent, gap := fs.newWebFaceLocked(key)
+		f := &Face{Face: wf, Size: key.size, Ascent: ascent, Descent: descent, LineGap: gap, fonts: fs, key: key, hasASCII: true}
+		for r := range rune(len(f.asciiAdv)) {
+			g, missing := wf.find(r)
+			if missing != nil {
+				f.hasASCII = false // measuring it says that it's wanted
+				break
+			}
+			f.asciiAdv[r] = g.adv
+		}
+		fs.cache[key] = f
+		return f
+	}
+	fam, sizePx, weight, italic := key.family, key.size, key.weight, key.italic
 	ff := pickVariant(builtin[fam], weight, italic)
 	if ff == nil {
 		ff = pickVariant(builtin["go"], weight, italic)

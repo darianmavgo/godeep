@@ -719,8 +719,12 @@ func (p *Page) startAsyncImages(ctx context.Context, jobs []*imageJob, onUpdate 
 // owner; ConsumeDOMChanged, Tick, LayoutBox and Layout call it. It reports
 // whether anything changed.
 func (p *Page) ApplyAsyncImages() bool {
-	if p == nil || p.async == nil {
+	if p == nil {
 		return false
+	}
+	fonts := p.applyWebFonts()
+	if p.async == nil {
+		return fonts
 	}
 	a := p.async
 	a.mu.Lock()
@@ -765,7 +769,7 @@ func (p *Page) ApplyAsyncImages() bool {
 		p.frameDirty = true
 		p.lastBox = nil
 	}
-	return changed
+	return changed || fonts
 }
 
 // stopAsyncImages cancels in-flight background image fetches.

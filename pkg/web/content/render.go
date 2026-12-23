@@ -147,6 +147,10 @@ type Page struct {
 	sound               SoundFunc
 	videoDecoder        VideoDecoderFunc
 	mediaEls            *mediaHost
+	webFonts            []webFontSrc // the @font-face rules, by their number in fonts
+	fontMu              sync.Mutex
+	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
+	onUpdate            func()   // Options.OnUpdate
 	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	media               MediaProvider
 	nextConsoleID       int
@@ -236,7 +240,9 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	if p.svgsDirty {
 		p.syncInlineSVGs()
 	}
-	return layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+	box := layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+	p.loadWebFonts()
+	return box
 }
 
 // Load fetches raw and everything the page needs to be laid out: style
@@ -482,6 +488,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		openerPostMessage:   opt.OpenerPostMessage,
 		onWindowClose:       opt.OnWindowClose,
 		bindWebRTC:          opt.BindWebRTC,
+		onUpdate:            opt.OnUpdate,
 		sound:               opt.Sound,
 		videoDecoder:        opt.VideoDecoder,
 		media:               opt.Media,

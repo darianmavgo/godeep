@@ -597,9 +597,13 @@ func (p *Page) loadSheets() {
 	if p.ruleSet == nil || p.sheetsParsed > len(p.sheets) {
 		p.sheetRules, p.sheetOrder = css.ParseUserAgent()
 		p.sheetsParsed = 0
+		if len(p.webFonts) > 0 {
+			p.webFonts, p.fonts = nil, skia.NewFonts() // declared again below
+		}
 	}
 	for _, sheet := range p.sheets[p.sheetsParsed:] {
 		p.sheetRules = append(p.sheetRules, css.Parse(sheet, css.OriginAuthor, &p.sheetOrder)...)
+		p.declareWebFonts(sheet)
 	}
 	p.sheetsParsed = len(p.sheets)
 	p.ruleSet = css.NewRuleSet(p.sheetRules)
@@ -1047,6 +1051,7 @@ func (p *Page) layoutPage(w float64) {
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	p.lastWidth = w
 	p.boxDirty = false
+	p.loadWebFonts()
 }
 
 func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
