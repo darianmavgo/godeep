@@ -600,7 +600,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
-		"display", "color", "background-color", "background-image", "mask-image", "-webkit-mask-image", "mask", "-webkit-mask", "box-shadow", "opacity", "visibility", "pointer-events", "transform",
+		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "-webkit-mask-image", "mask", "-webkit-mask", "box-shadow", "opacity", "visibility", "pointer-events", "transform",
 		"box-sizing", "position", "float", "clear", "z-index", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap",
@@ -709,24 +709,10 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "font":
 		expandFont(val, imp, order, out)
 	case "background":
-		lowVal := strings.ToLower(strings.TrimSpace(val))
-		if lowVal == "none" || lowVal == "0 0" || lowVal == "0" || lowVal == "transparent" {
-			emit("background-color", "transparent", imp, order, out)
-			return
-		}
-		if strings.Contains(lowVal, "radial-gradient(") || strings.Contains(lowVal, "linear-gradient(") || strings.Contains(lowVal, "url(") {
-			emit("background-image", val, imp, order, out)
-		}
-		for _, tok := range tokenize(val) {
-			if strings.Contains(tok, "var(") {
-				emit("background-color", tok, imp, order, out)
-				return
-			}
-			if _, _, ok := ParseColor(tok); ok {
-				emit("background-color", tok, imp, order, out)
-				return
-			}
-		}
+		expandBackground(val, imp, order, out)
+	case "background-position":
+		emit("background-position-x", val, imp, order, out)
+		emit("background-position-y", val, imp, order, out)
 	case "border":
 		expandBorder(val, imp, order, out)
 	case "border-top", "border-right", "border-bottom", "border-left":

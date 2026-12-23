@@ -960,11 +960,30 @@ func NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (*SVG, error)
 	return &SVG{NRGBA: n, markup: markup, color: currentColor, w: w, h: h}, nil
 }
 
+// Sized reports whether the picture says how big it is; one that doesn't
+// has only a shape.
+func (s *SVG) Sized() bool {
+	low := strings.ToLower(string(s.markup[:min(len(s.markup), 4096)]))
+	i := strings.Index(low, "<svg")
+	if i < 0 {
+		return true
+	}
+	tag, _, _ := strings.Cut(low[i:], ">")
+	for _, name := range []string{"width", "height"} {
+		for _, f := range strings.Fields(strings.ReplaceAll(tag, " =", "=")) {
+			if v, ok := strings.CutPrefix(f, name+"="); ok && !strings.Contains(v, "%") {
+				return true
+			}
+		}
+	}
+	return !strings.Contains(tag, "viewbox")
+}
+
 // at is the picture to draw into size device pixels.
 func (s *SVG) at(size image.Point) image.Image {
 	own := s.Bounds().Size()
 	k := math.Min(float64(size.X)/float64(own.X), float64(size.Y)/float64(own.Y))
-	if k < 1.2 || size.X > 4096 || size.Y > 4096 { // the same size, but for rounding
+	if k > 0.8 && k < 1.2 || size.X > 4096 || size.Y > 4096 { // the same size, but for rounding
 		return s.NRGBA
 	}
 	if d := s.dense.Load(); d != nil && d.zoom == k {

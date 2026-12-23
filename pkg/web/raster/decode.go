@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -32,7 +33,11 @@ func Decode(b []byte) (img image.Image, format string, err error) {
 		}
 	}()
 	if isSVG(b) {
-		return DecodeSVG(b)
+		s, err := NewSVG(b, color.NRGBA{A: 255}, 0, 0)
+		if err != nil {
+			return nil, "", err
+		}
+		return s, "svg", nil
 	}
 	return image.Decode(bytes.NewReader(b))
 }

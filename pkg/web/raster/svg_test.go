@@ -1,7 +1,6 @@
 package skia
 
 import (
-	"image"
 	"testing"
 )
 
@@ -18,7 +17,7 @@ func TestDecodeSVG(t *testing.T) {
 	if format != "svg" {
 		t.Fatalf("format = %q, want svg", format)
 	}
-	nrgba := img.(*image.NRGBA)
+	nrgba := img.(*SVG)
 	if nrgba.Bounds().Dx() != 48 || nrgba.Bounds().Dy() != 48 {
 		t.Fatalf("bounds = %v", nrgba.Bounds())
 	}
@@ -46,7 +45,7 @@ func TestDecodeSVGUseAndSymbol(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Decode SVG use: %v", err)
 	}
-	nrgba := img.(*image.NRGBA)
+	nrgba := img.(*SVG)
 	// First <use> at (7,7) should be red; second at (27,7) should be green; gap at (16,7) should be transparent.
 	if p := nrgba.NRGBAAt(7, 7); p.R != 0xff || p.G != 0 || p.B != 0 || p.A != 0xff {
 		t.Fatalf("first use pixel = %+v, want red", p)

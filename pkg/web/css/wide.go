@@ -53,7 +53,7 @@ var initialDecls = func() map[propID]*declParsed {
 var wideShorthands = func() map[string][]string {
 	m := map[string][]string{
 		"font":       {"font-size", "font-weight", "font-style", "font-family", "line-height"},
-		"background": {"background-color", "background-image"},
+		"background": {"background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y"},
 	}
 	border := []string{}
 	for _, side := range []string{"top", "right", "bottom", "left"} {
@@ -73,6 +73,16 @@ func inheritProp(st, from *Style, id propID) {
 	switch id {
 	case propBackgroundColor:
 		st.Background, st.HasBG = from.Background, from.HasBG
+	case propBackgroundImage:
+		st.BackgroundImage, st.LinearGrad, st.RadialGrad = from.BackgroundImage, from.LinearGrad, from.RadialGrad
+	case propBGSize:
+		st.BG.Fit, st.BG.W, st.BG.H = from.BG.Fit, from.BG.W, from.BG.H
+	case propBGRepeat:
+		st.BG.OnceX, st.BG.Once = from.BG.OnceX, from.BG.Once
+	case propBGX:
+		st.BG.X, st.BG.Right = from.BG.X, from.BG.Right
+	case propBGY:
+		st.BG.Y, st.BG.Bottom = from.BG.Y, from.BG.Bottom
 	case propOpacity:
 		st.Opacity = from.Opacity
 	case propDisplay:

@@ -56,6 +56,7 @@ type Style struct {
 	RadialGrad      *RadialGradient
 	LinearGrad      *LinearGradient
 	BackgroundImage string
+	BG              BGPlace // where it, or the gradient, goes
 	MaskImage       string
 	BGImg           image.Image // decoded CSS background-image (also used for ::before/::after)
 	MaskImg         image.Image // decoded CSS mask-image (alpha mask applied to background)
@@ -478,7 +479,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	strVal := func(id propID) string {
 		w := &wins[id]
 		if w.parsed.hasVar {
-			return expand(w.val)
+			return bgPart(id, expand(w.val))
 		}
 		return w.val
 	}
@@ -510,7 +511,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if !w.parsed.hasVar {
 			return w.parsed.colVal, w.parsed.colCurrent, w.parsed.colOK
 		}
-		return ParseColorForScheme(resolveVars(w.val, st.Vars, 0), st.UsedDarkScheme)
+		return ParseColorForScheme(bgPart(id, resolveVars(w.val, st.Vars, 0)), st.UsedDarkScheme)
 	}
 
 	if has(propFontSize) {
@@ -1043,6 +1044,17 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.RadialGrad = parseRadialGradient(v)
 			st.LinearGrad = parseLinearGradient(v)
 			st.BackgroundImage = parseBackgroundURL(v)
+		}
+	}
+	if has(propBGSize) || has(propBGRepeat) || has(propBGX) || has(propBGY) {
+		at := 0
+		if has(propBackgroundImage) {
+			at = imageLayer(strVal(propBackgroundImage))
+		}
+		for id, set := range map[propID]func(string){propBGSize: st.BG.setSize, propBGRepeat: st.BG.setRepeat, propBGX: st.BG.setX, propBGY: st.BG.setY} {
+			if has(id) {
+				set(layer(strVal(id), at))
+			}
 		}
 	}
 	if has(propMaskImage) {

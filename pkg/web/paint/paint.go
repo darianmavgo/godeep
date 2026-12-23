@@ -215,26 +215,24 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 		}
 		if b.Style != nil && b.Style.LinearGrad != nil && len(b.Style.LinearGrad.Stops) >= 2 && b.W > 0 && b.H > 0 {
 			g := b.Style.LinearGrad
-			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
-			w0 := math.Round((b.X+b.W)*p.s) - x0
-			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
 			cols := make([]color.NRGBA, len(g.Stops))
 			stops := make([]float64, len(g.Stops))
 			for i, st := range g.Stops {
 				cols[i] = p.applyOpacity(st.Color)
 				stops[i] = st.Pos
 			}
-			skia.FillLinearGradient(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), g.AngleDeg, cols, stops)
+			p.gradient(b, ownRad, func(dst *image.NRGBA, x, y, w, h float64, rad skia.Radii) {
+				skia.FillLinearGradient(dst, x, y, w, h, rad, g.AngleDeg, cols, stops)
+			})
 		}
 		if b.Style != nil && b.Style.RadialGrad != nil {
 			g := b.Style.RadialGrad
-			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
-			w0 := math.Round((b.X+b.W)*p.s) - x0
-			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
-			skia.FillRadialGradientRounded(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), g.CX, g.CY, g.RX, g.RY, p.applyOpacity(g.StartColor), p.applyOpacity(g.EndColor), g.EndStop)
+			p.gradient(b, ownRad, func(dst *image.NRGBA, x, y, w, h float64, rad skia.Radii) {
+				skia.FillRadialGradientRounded(dst, x, y, w, h, rad, g.CX, g.CY, g.RX, g.RY, p.applyOpacity(g.StartColor), p.applyOpacity(g.EndColor), g.EndStop)
+			})
 		}
 		if b.BGImage != nil && b.W > 0 && b.H > 0 {
-			p.imageStyled(b.X, b.Y, b.X+b.W, b.Y+b.H, b.BGImage, ownRad, false)
+			p.background(b, ownRad)
 		}
 		// Inset box-shadows paint over background/images and under borders/content.
 		if b.Style != nil && len(b.Style.BoxShadows) > 0 && b.W > 0 && b.H > 0 {

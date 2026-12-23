@@ -103,6 +103,10 @@ const (
 	propOverflowWrap
 	propWordBreak
 	propAppearance
+	propBGSize
+	propBGRepeat
+	propBGX
+	propBGY
 	propCount // must remain <= 128 for [2]uint64 bitmask
 )
 
@@ -116,6 +120,10 @@ var propByName = map[string]propID{
 	"color":                      propColor,
 	"background-color":           propBackgroundColor,
 	"background-image":           propBackgroundImage,
+	"background-size":            propBGSize,
+	"background-repeat":          propBGRepeat,
+	"background-position-x":      propBGX,
+	"background-position-y":      propBGY,
 	"mask-image":                 propMaskImage,
 	"-webkit-mask-image":         propMaskImage,
 	"mask":                       propMaskImage,

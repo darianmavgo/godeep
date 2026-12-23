@@ -22,7 +22,7 @@ type Inline struct {
 // Painted reports whether there is anything to paint for it but its content.
 func (in *Inline) Painted() bool {
 	st := in.Style
-	return st != nil && (st.HasBG && st.Background.A > 0 || st.LinearGrad != nil || st.RadialGrad != nil || len(st.BoxShadows) > 0 ||
+	return st != nil && (st.HasBG && st.Background.A > 0 || st.BGImg != nil || st.LinearGrad != nil || st.RadialGrad != nil || len(st.BoxShadows) > 0 ||
 		in.BorderW != [4]float64{})
 }
 
@@ -30,6 +30,7 @@ func (in *Inline) Painted() bool {
 func (in *Inline) Box() *Box {
 	b := &Box{Node: in.Node, Style: in.Style, X: in.X, Y: in.Y, W: in.W, H: in.H, BorderW: in.BorderW}
 	if st := in.Style; st != nil {
+		b.BGImage = st.BGImg
 		if in.Cut[0] || in.Cut[1] { // where it goes on there are no round corners
 			c := *st
 			if !c.CornersDiffer {
