@@ -327,8 +327,8 @@ func TestSPAIntersectionAndResizeObservers(t *testing.T) {
 						throw new Error("IntersectionObserver lazy scroll transition mismatch: " + JSON.stringify(lazyStates));
 					}
 					document.getElementById("out").textContent = "OK:" + roSizes.join(",") + "|" + lazyStates.join(",");
-				}, 10);
-			}, 10);
+				}, 40); // after a frame
+			}, 40); // after a frame
 		</script>
 	</body></html>`
 
@@ -534,5 +534,40 @@ func TestSPAClosestMatchesClassListToggleDataset(t *testing.T) {
 	}
 	if got := p.Doc.ByID("out").TextContent(); got != "OK" {
 		t.Fatalf("got %q, want %q", got, "OK")
+	}
+}
+
+// Observers are checked once per frame, not after every task that changes
+// the DOM, and overdue timers leave the owner loop time to draw.
+func TestObserversOncePerFrameAndTimerBudget(t *testing.T) {
+	p, err := LoadHTMLWithOptions(context.Background(), "https://spa.test/", `<!doctype html><body>
+		<div id="box" style="width:10px;height:10px"></div>
+		<script>
+			const box = document.getElementById("box");
+			window.sizes = [];
+			new ResizeObserver((es) => sizes.push(es[0].contentRect.width)).observe(box);
+			for (let i = 1; i <= 5; i++) setTimeout(() => { box.style.width = 10 + i + "px"; }, 20);
+		</script>`, Options{ViewportWidth: 800, ViewportHeight: 600, Settle: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	sizes, err := p.EvalV8(context.Background(), "sizes.join()")
+	if err != nil || sizes != "10,15" {
+		t.Fatalf("sizes seen = %v, %v; want 10,15", sizes, err)
+	}
+	if _, err := p.EvalV8(context.Background(), `window.fired = 0;
+		for (let i = 0; i < 40; i++) setTimeout(() => { const t = Date.now(); while (Date.now() - t < 5); fired++; }, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	ticks := 1
+	for ; ticks < 100; ticks++ {
+		if _, _, more := p.Tick(); !more {
+			break
+		}
+	}
+	fired, _ := p.EvalV8(context.Background(), "String(fired)")
+	if fired != "40" || ticks < 10 {
+		t.Fatalf("fired %s timers of 5 ms in %d ticks, want 40 in at least 10", fired, ticks)
 	}
 }

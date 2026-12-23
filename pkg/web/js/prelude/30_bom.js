@@ -5,6 +5,7 @@
 "use strict";
 (function () {
   const g = globalThis;
+  const __raf = g.__raf;
   const _int = g.__internal;
   const __host = g.__host;
   const __webapi = g.__webapi;
@@ -1983,7 +1984,9 @@
       time: g.performance ? g.performance.now() : 0,
     });
   }
+  // Runs at the end of a frame, after the animation-frame callbacks.
   function flushObservers() {
+    if (!observerCheckQueued) return;
     observerCheckQueued = false;
     for (const obs of Array.from(activeResizeObservers)) {
       if (typeof obs._cb !== "function" || obs._targets.size === 0) continue;
@@ -2024,8 +2027,9 @@
     if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0) return;
     if (observerCheckQueued) return;
     observerCheckQueued = true;
-    g.queueMicrotask(flushObservers);
+    __raf(0); // ask for a frame; measuring after every task forces a layout each time
   }
+  define(_int, "__flushObservers", flushObservers);
   define(_int, "__scheduleObserverCheck", scheduleObserverCheck);
 
   class ResizeObserverEntry {}

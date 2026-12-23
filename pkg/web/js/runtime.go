@@ -470,11 +470,17 @@ func (r *Runtime) registerCore() {
 	})
 }
 
-// runDue fires timers due by now. It reports whether any ran.
+// timerBudget is how long runDue fires timers before it lets the owner loop
+// draw and take input. One long callback can still take longer.
+const timerBudget = 12 * time.Millisecond
+
+// runDue fires timers due by now, until timerBudget is spent; the rest stay
+// due (NextTimer is then 0). It reports whether any ran.
 func (r *Runtime) runDue() bool {
 	ran := false
 	now := r.clock.Now()
-	for n := 0; len(r.timers) > 0 && r.timers[0].due <= now && n < 10000; n++ {
+	start := time.Now()
+	for len(r.timers) > 0 && r.timers[0].due <= now && (!ran || time.Since(start) < timerBudget) {
 		t := heap.Pop(&r.timers).(*timer)
 		if t.repeat {
 			r.timerSeq++

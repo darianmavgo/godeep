@@ -534,6 +534,7 @@ drained:
 	dirty = p.ConsumeDOMChanged() || imgs
 	if d, ok := p.Runtime.NextTimer(); ok {
 		nextWait = d
+		more = more || d == 0 // due already: the timers ran out of budget
 	}
 	return dirty, nextWait, more || p.Runtime.WantsFrame()
 }

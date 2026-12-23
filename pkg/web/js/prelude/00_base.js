@@ -110,6 +110,7 @@
     const list = frames;
     frames = new Map();
     for (const fn of list.values()) guard(fn, g, [now]);
+    if (_int.__flushObservers) _int.__flushObservers();
   };
   define(g, "requestIdleCallback", (fn) => setTimer(() => fn({ didTimeout: false, timeRemaining: () => 50 }), 1, [], false));
   define(g, "cancelIdleCallback", clear);
