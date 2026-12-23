@@ -883,11 +883,15 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 		}()
 	}
 	_, _ = p.Runtime.Call("__setReadyState", "loading")
+	links := p.startLinks()
 	for i, s := range scripts {
 		if ctx.Err() != nil {
 			break
 		}
 		p.executeScriptNode(ctx, s, fmt.Sprintf("script#%d", i))
+	}
+	for _, n := range links {
+		p.linkDone(n, p.sheets.of[n] != nil)
 	}
 	_, _ = p.Runtime.Call("__finishLoad")
 
@@ -1554,37 +1558,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "style":
 					p.setSheet(n, styleText(n))
 				case "link":
-					if hasWord(n.Get("rel"), "stylesheet") && n.Get("href") != "" && p.fetcher != nil {
-						start := time.Now()
-						b, meta, err := p.fetchSubresourceWithMeta(p.ctxOrBG(), n.Get("href"), "style", p.from(n), "text/css,*/*;q=0.1", sheetTimeout, "", "", false)
-						dur := time.Since(start)
-						if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
-							entry := NetworkEntry{
-								Kind:       "stylesheet",
-								Method:     http.MethodGet,
-								URL:        meta.URL,
-								Status:     meta.Status,
-								DurationMS: dur.Milliseconds(),
-								Bytes:      len(b),
-								Referer:    meta.Referer,
-								Origin:     meta.Origin,
-							}
-							if err != nil {
-								entry.Error = err.Error()
-							}
-							p.AddNetwork(entry)
-						}
-						if err == nil {
-							txt := string(b)
-							if su, serr := url.Parse(meta.URL); serr == nil && su.Scheme != "" {
-								if p.cssReferrers == nil {
-									p.cssReferrers = map[string]cssReferrer{}
-								}
-								txt = rewriteStylesheetURLs(txt, su, meta.ReferrerPolicy, p.cssReferrers)
-							}
-							p.setSheet(n, txt).opaque = !meta.Readable
-						}
-					}
+					p.loadLink(n)
 				case "img":
 					p.loadScriptImage(n, toIntAny(a[1]))
 				case "iframe":

@@ -822,7 +822,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	for i := range sheetItems {
 		if sheetWarns[i] != "" {
 			out.Warnings = append(out.Warnings, sheetWarns[i])
-		} else if sheetTexts[i] != "" {
+		} else if sheetTexts[i] != "" || sheetItems[i].href != "" {
 			txt := sheetTexts[i]
 			if sheetURLs[i] != nil {
 				txt = rewriteStylesheetURLs(txt, sheetURLs[i], sheetPolicies[i], out.cssReferrers)

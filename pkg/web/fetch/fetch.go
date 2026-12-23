@@ -118,6 +118,7 @@ type Fetcher struct {
 	h3RT        http.RoundTripper
 	hstsOnce    sync.Once
 	hstsStore   *HSTSStore
+	conns       openConns
 }
 
 func (f *Fetcher) hsts() *HSTSStore {
@@ -175,6 +176,7 @@ func (f *Fetcher) buildClient() *http.Client {
 	} else {
 		tr.DialContext = cachedDialContext(f.dns)
 	}
+	tr.DialContext = f.conns.dial(tr.DialContext)
 	if f.Now != nil {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
 	}

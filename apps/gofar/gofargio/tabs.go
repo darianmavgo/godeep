@@ -91,10 +91,13 @@ func (w *Window) Doc() (*gofar.Document, error) { return w.tab().doc, w.tab().er
 // Tabs is how many tabs are open.
 func (w *Window) Tabs() int { return len(w.tabs) }
 
-// Closed stops every tab's loads.
+// Closed stops every tab's loads and closes the window's connections.
 func (w *Window) Closed() {
 	for _, t := range w.tabs {
 		t.close()
+	}
+	if w.opt.Fetcher == nil && w.fetcher != nil {
+		w.opt.Go("gofar-close", w.fetcher.Close)
 	}
 }
 
