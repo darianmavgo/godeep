@@ -132,7 +132,41 @@ type frame struct {
 }
 
 // FramePool keeps the frames of finished calls for the next ones.
-type FramePool struct{ free []*frame }
+type FramePool struct {
+	free    []*frame
+	scratch []*Scratch
+}
+
+// Scratch is what a call in optimized code needs besides its registers for
+// tagged values. The numbers are not cleared between calls.
+type Scratch struct {
+	I32   [32]int32
+	F64   [32]float64
+	Bool  [32]bool
+	Iter  [3]V      // the registers of an iterator, after an operation on it
+	Tries []Handler // the active ones
+}
+
+// Scratch returns an unused Scratch.
+func (p *FramePool) Scratch() *Scratch {
+	n := len(p.scratch)
+	if n == 0 {
+		return &Scratch{}
+	}
+	s := p.scratch[n-1]
+	p.scratch = p.scratch[:n-1]
+	return s
+}
+
+// PutScratch takes s back.
+func (p *FramePool) PutScratch(s *Scratch) {
+	if len(p.scratch) < 256 {
+		s.Iter = [3]V{}
+		clear(s.Tries[:cap(s.Tries)]) // they would keep what they refer to alive
+		s.Tries = s.Tries[:0]
+		p.scratch = append(p.scratch, s)
+	}
+}
 
 func (p *FramePool) get() *frame {
 	n := len(p.free)

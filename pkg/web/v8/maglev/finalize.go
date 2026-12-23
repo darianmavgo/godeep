@@ -72,7 +72,7 @@ func Finalize(g *Graph) {
 
 	edge := func(from, to int) *Edge {
 		b := g.Blocks[to]
-		e := &Edge{To: to}
+		e := &Edge{To: to, Block: b}
 		i := predIndex(b, from)
 
 		for _, phi := range b.Phis {
@@ -88,13 +88,13 @@ func Finalize(g *Graph) {
 		for _, n := range blk.Nodes {
 			if len(n.Inputs) > 0 {
 				in := g.AllNodes[n.Inputs[0]]
-				n.R0, n.InRep = in.Reg, in.Rep
-			}
-			if len(n.Inputs) > 1 {
-				in := g.AllNodes[n.Inputs[1]]
-				n.R1 = in.Reg
+				n.InRep = in.Rep
 				if n.Op == OpGetKeyed || n.Op == OpSetKeyed {
-					n.InRep = in.Rep
+					n.InRep = g.AllNodes[n.Inputs[1]].Rep
+				}
+				n.Args = make([]int32, len(n.Inputs))
+				for i, id := range n.Inputs {
+					n.Args[i] = int32(g.AllNodes[id].Reg)
 				}
 			}
 			switch n.Op {
@@ -104,6 +104,29 @@ func Finalize(g *Graph) {
 				n.T, n.F = edge(blk.ID, n.TrueBlock), edge(blk.ID, n.FalseBlock)
 			}
 		}
+	}
+	g.layOut()
+}
+
+// layOut writes the code that is executed.
+func (g *Graph) layOut() {
+	n := 0
+	for _, blk := range g.Blocks {
+		n += len(blk.Nodes)
+	}
+	code := make([]Ins, 0, n)
+	for _, blk := range g.Blocks {
+		start := len(code)
+		for _, n := range blk.Nodes {
+			in := Ins{Op: n.Op, InRep: n.InRep, Reg: int32(n.Reg), Imm: n.Imm, Slot: int32(n.Slot), ShapeID: n.ShapeID, Node: n}
+			for i, r := range []*int32{&in.R0, &in.R1, &in.R2} {
+				if i < len(n.Args) {
+					*r = n.Args[i]
+				}
+			}
+			code = append(code, in)
+		}
+		blk.Code = code[start:len(code):len(code)]
 	}
 }
 
