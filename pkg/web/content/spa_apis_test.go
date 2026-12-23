@@ -612,3 +612,36 @@ func TestScriptAndTypingShareFieldState(t *testing.T) {
 		t.Fatalf("form sends %s", got)
 	}
 }
+
+// An observer reports a target when it crosses a threshold, and never one
+// without a box. Searches see changes made since the index was built.
+func TestIntersectionThresholdsAndScopedSearch(t *testing.T) {
+	p, err := LoadHTMLWithOptions(context.Background(), "https://spa.test/", `<!doctype html><body style="margin:0">
+		<div id="a" style="height:100px"></div><div id="none" style="display:none"></div>
+		<div id="low" style="position:absolute;top:620px;height:100px;width:10px"></div>
+		<script>
+			window.log = [];
+			const $ = (s) => document.getElementById(s);
+			const see = (es) => { for (const e of es) log.push(e.target.id + e.isIntersecting + e.intersectionRatio); };
+			const io = new IntersectionObserver(see, { threshold: [0, 1] });
+			io.observe($("a")); io.observe($("none"));
+			new IntersectionObserver(see, { rootMargin: "0px 0px 10%" }).observe($("low"));
+			setTimeout(() => { $("a").style.height = "120px"; }, 40);
+			const box = document.createElement("div");
+			document.body.appendChild(box);
+			window.found = [];
+			for (let i = 0; i < 20; i++) {
+				box.innerHTML = "<p class=x><b id=n" + i + "></b></p>";
+				found.push(box.querySelectorAll(".x").length + document.querySelectorAll(".x b").length + (box.querySelector("#n" + i) ? 1 : 0) + box.getElementsByTagName("b").length);
+			}
+		</script>`, Options{ViewportWidth: 800, ViewportHeight: 600, Settle: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for src, want := range map[string]string{`log.join()`: "atrue1,nonefalse0,lowtrue0.4", `String(found.every((n) => n === 4))`: "true"} {
+		if got, err := p.EvalV8(context.Background(), src); err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", src, got, err, want)
+		}
+	}
+}

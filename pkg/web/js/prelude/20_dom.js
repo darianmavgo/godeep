@@ -70,6 +70,7 @@
     return wrapKnown(id, type, tag, ns);
   }
   const wrapList = (ids) => ids.map(wrap);
+  define(_int, "__rects", (els) => D("rects", els.map(idOf)));
   define(_int, "__wrap", wrap);
   define(_int, "__idOf", idOf);
 
@@ -199,28 +200,32 @@
   const forceAsync = new WeakSet(), explicitSync = new WeakSet();
   const inOrderScript = (e) => explicitSync.has(e) && !e.hasAttribute("async") && e.hasAttribute("src") && String(e.getAttribute("type") || "").trim().toLowerCase() !== "module";
   function connected(node) {
-    if (node.nodeType !== 1 && node.nodeType !== 11) return;
-    const els = node.nodeType === 1 ? [node] : [];
-    for (const e of node.querySelectorAll("script,link,img,iframe,style" + (g.customElements && _int.__hasCustom() ? ",*" : ""))) els.push(e);
-    for (const e of els) {
-      if (!e.isConnected) continue;
-      if (e.localName.includes("-")) {
-        const didUpgrade = _int.__upgrade(e);
-        if (!didUpgrade && typeof e.connectedCallback === "function") _int.__guard(e.connectedCallback, e, []);
+    if (node[NT] !== 1 && node[NT] !== 11) return;
+    const els = D("arrivals", node[ID], !!(g.customElements && _int.__hasCustom()));
+    let moved = false; // a callback may have taken a later element out again
+    for (let i = 0; i < els.length; i += 3) {
+      const id = els[i], t = els[i + 1];
+      if (t !== "script" && !t.includes("-")) {
+        if (!moved || wrap(id).isConnected) __host("resource", id);
+        continue;
       }
-      const t = e.localName;
-      if (t === "script" && !started.has(e)) { started.add(e); __host("script", e[ID], inOrderScript(e)); }
-      else if (t === "link" || t === "img" || t === "iframe" || t === "style") __host("resource", e[ID]);
+      const e = wrapKnown(id, 1, t, els[i + 2]);
+      if (moved && !e.isConnected) continue;
+      if (t === "script") {
+        if (!started.has(e)) { started.add(e); __host("script", id, inOrderScript(e)); moved = true; }
+        continue;
+      }
+      moved = true;
+      const didUpgrade = _int.__upgrade(e);
+      if (!didUpgrade && typeof e.connectedCallback === "function") _int.__guard(e.connectedCallback, e, []);
     }
   }
   function disconnected(node) {
-    if (!node || node.nodeType !== 1 || !g.customElements || !_int.__hasCustom()) return;
-    const els = [node];
-    for (const e of node.querySelectorAll("*")) els.push(e);
-    for (const e of els) {
-      if (e.localName.includes("-") && typeof e.disconnectedCallback === "function") {
-        _int.__guard(e.disconnectedCallback, e, []);
-      }
+    if (!node || node[NT] !== 1 || !g.customElements || !_int.__hasCustom()) return;
+    const els = D("customs", node[ID]);
+    for (let i = 0; i < els.length; i += 3) {
+      const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]);
+      if (typeof e.disconnectedCallback === "function") _int.__guard(e.disconnectedCallback, e, []);
     }
   }
   define(_int, "__markStarted", (id) => started.add(wrap(id)));

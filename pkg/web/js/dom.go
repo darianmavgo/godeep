@@ -3,6 +3,7 @@ package js
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -36,6 +37,8 @@ type DOM struct {
 	selCache map[string][]css.Selector
 
 	idxValid bool
+	idxSize  int // elements in the last index
+	walked   int // elements visited without it since the last change
 	byID     map[string][]*dom.Node
 	byClass  map[string][]*dom.Node
 	byTag    map[string][]*dom.Node
@@ -50,12 +53,33 @@ func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 
 func (d *DOM) invalidateIdx() {
 	d.idxValid = false
+	d.walked = 0
+}
+
+// useIdx reports whether a search below n should use the index. A change
+// makes it stale and it covers the whole document, so it is only made again
+// once walks since the change have visited as many elements as it holds.
+func (d *DOM) useIdx(n *dom.Node) bool {
+	if !d.inDoc(n) || !d.idxValid && d.walked < d.idxSize {
+		return false
+	}
+	d.ensureIdx()
+	return true
+}
+
+// walk is walkElements, counted for useIdx.
+func (d *DOM) walk(n *dom.Node, fn func(*dom.Node) bool) {
+	walkElements(n, func(e *dom.Node) bool {
+		d.walked++
+		return fn(e)
+	})
 }
 
 func (d *DOM) ensureIdx() {
 	if d.idxValid {
 		return
 	}
+	d.idxSize = 0
 	if d.byID == nil {
 		d.byID = map[string][]*dom.Node{}
 		d.byClass = map[string][]*dom.Node{}
@@ -66,6 +90,7 @@ func (d *DOM) ensureIdx() {
 		clear(d.byTag)
 	}
 	walkElements(d.doc, func(e *dom.Node) bool {
+		d.idxSize++
 		if e.Tag != "" {
 			d.byTag[e.Tag] = append(d.byTag[e.Tag], e)
 		}
@@ -480,8 +505,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			}
 			return 0, nil
 		case "qs":
-			if len(sels) == 1 && d.inDoc(n) {
-				d.ensureIdx()
+			if len(sels) == 1 && d.useIdx(n) {
 				if cand, ok := d.selectorCandidates(sels[0]); ok {
 					isRootDoc := n == d.doc
 					for _, e := range cand {
@@ -493,7 +517,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 				}
 			}
 			var hit *dom.Node
-			walkElements(n, func(e *dom.Node) bool {
+			d.walk(n, func(e *dom.Node) bool {
 				if css.MatchAnyScope(sels, e, scope) {
 					hit = e
 					return false
@@ -502,8 +526,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			})
 			return d.ID(hit), nil
 		default:
-			if len(sels) == 1 && d.inDoc(n) {
-				d.ensureIdx()
+			if len(sels) == 1 && d.useIdx(n) {
 				if cand, ok := d.selectorCandidates(sels[0]); ok {
 					isRootDoc := n == d.doc
 					out := make([]*dom.Node, 0, len(cand))
@@ -516,7 +539,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 				}
 			}
 			var out []*dom.Node
-			walkElements(n, func(e *dom.Node) bool {
+			d.walk(n, func(e *dom.Node) bool {
 				if css.MatchAnyScope(sels, e, scope) {
 					out = append(out, e)
 				}
@@ -526,8 +549,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 	case "byTag":
 		tag := strings.ToLower(toStr(arg(1)))
-		if tag != "*" && d.inDoc(n) {
-			d.ensureIdx()
+		if tag != "*" && d.useIdx(n) {
 			cand := d.byTag[tag]
 			if n == d.doc {
 				return d.idList(cand), nil
@@ -541,7 +563,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return d.idList(out), nil
 		}
 		var out []*dom.Node
-		walkElements(n, func(e *dom.Node) bool {
+		d.walk(n, func(e *dom.Node) bool {
 			if tag == "*" || e.Tag == tag {
 				out = append(out, e)
 			}
@@ -553,8 +575,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if len(want) == 0 {
 			return []any{}, nil
 		}
-		if d.inDoc(n) {
-			d.ensureIdx()
+		if d.useIdx(n) {
 			best := d.byClass[want[0]]
 			for _, w := range want[1:] {
 				if c := d.byClass[w]; len(c) < len(best) {
@@ -571,7 +592,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return d.idList(out), nil
 		}
 		var out []*dom.Node
-		walkElements(n, func(e *dom.Node) bool {
+		d.walk(n, func(e *dom.Node) bool {
 			if hasClasses(e, want) {
 				out = append(out, e)
 			}
@@ -580,8 +601,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.idList(out), nil
 	case "byId":
 		id := toStr(arg(1))
-		if d.inDoc(n) {
-			d.ensureIdx()
+		if d.useIdx(n) {
 			for _, e := range d.byID[id] {
 				if n == d.doc || isDescendant(e, n) {
 					return d.ID(e), nil
@@ -590,7 +610,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return 0, nil
 		}
 		var hit *dom.Node
-		walkElements(n, func(e *dom.Node) bool {
+		d.walk(n, func(e *dom.Node) bool {
 			if e.Get("id") == id && e.HasAttr("id") {
 				hit = e
 				return false
@@ -598,6 +618,45 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return true
 		})
 		return d.ID(hit), nil
+	case "arrivals", "customs":
+		// [id, tag, ns, ...] of the elements from n down that need work when
+		// they enter the document (scripts, resources and, if arg 1 is set,
+		// custom elements) or leave it (custom elements).
+		custom := op == "customs" || arg(1) == true
+		var out []any
+		visit := func(e *dom.Node) bool {
+			switch e.Tag {
+			case "script", "link", "img", "iframe", "style":
+				if op == "customs" {
+					return true
+				}
+			default:
+				if !custom || !strings.Contains(e.Tag, "-") {
+					return true
+				}
+			}
+			out = append(out, d.ID(e), e.Tag, e.NS)
+			return true
+		}
+		if n.Type == dom.TypeElement {
+			visit(n)
+		}
+		walkElements(n, visit)
+		return out, nil
+	case "rects": // [x, y, w, h, ...] of a list of ids; x is NaN without a box
+		ids, _ := arg(0).([]any)
+		out := make([]any, 0, 4*len(ids))
+		for _, id := range ids {
+			x, y, w, h, ok := 0.0, 0.0, 0.0, 0.0, false
+			if e := d.Node(toInt(id)); e != nil {
+				x, y, w, h, ok = d.host.Rect(e)
+			}
+			if !ok {
+				x, y, w, h = math.NaN(), 0, 0, 0
+			}
+			out = append(out, x, y, w, h)
+		}
+		return out, nil
 	case "rect":
 		x, y, w, h, ok := d.host.Rect(n)
 		if !ok {

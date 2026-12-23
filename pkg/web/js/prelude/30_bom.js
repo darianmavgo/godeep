@@ -1937,52 +1937,66 @@
   const activeIntersectionObservers = new Set();
   let observerCheckQueued = false;
 
-  function rectOf(target) {
-    if (target && typeof target.getBoundingClientRect === "function") {
-      return target.getBoundingClientRect();
-    }
-    return new DOMRectReadOnly(0, 0, 0, 0);
-  }
   function parseRootMargin(marginStr) {
-    const parts = String(marginStr || "0px").trim().split(/\s+/).map((p) => parseFloat(p) || 0);
-    if (parts.length === 1) return [parts[0], parts[0], parts[0], parts[0]];
-    if (parts.length === 2) return [parts[0], parts[1], parts[0], parts[1]];
-    if (parts.length === 3) return [parts[0], parts[1], parts[2], parts[1]];
-    return [parts[0] || 0, parts[1] || 0, parts[2] || 0, parts[3] || 0];
+    const parts = String(marginStr || "0px").trim().split(/\s+/).map((p) => ({ n: parseFloat(p) || 0, pct: p.endsWith("%") }));
+    const [t, r = t, b = t, l = r] = parts;
+    return [t, r, b, l];
   }
-  function computeIntersectionEntry(obs, target) {
-    const r = rectOf(target);
-    let rb;
-    if (obs.root && typeof obs.root.getBoundingClientRect === "function") {
-      rb = obs.root.getBoundingClientRect();
-    } else {
-      const [vw, vh] = vp();
-      rb = new DOMRectReadOnly(0, 0, vw || 1200, vh || 800);
+  // rootBounds measures an observer's root with its margin: [left, top,
+  // right, bottom].
+  function rootBounds(obs, roots) {
+    let b = roots.get(obs.root);
+    if (!b) {
+      if (obs.root && typeof obs.root.getBoundingClientRect === "function") {
+        const r = obs.root.getBoundingClientRect();
+        b = [r.left, r.top, r.right, r.bottom];
+      } else {
+        const [vw, vh] = vp();
+        b = [0, 0, vw || 1200, vh || 800];
+      }
+      roots.set(obs.root, b);
     }
-    const [mt, mr, mb, ml] = parseRootMargin(obs.rootMargin);
-    const eTop = rb.top - mt, eRight = rb.right + mr, eBottom = rb.bottom + mb, eLeft = rb.left - ml;
-    const iLeft = Math.max(r.left, eLeft);
-    const iTop = Math.max(r.top, eTop);
-    const iRight = Math.min(r.right, eRight);
-    const iBottom = Math.min(r.bottom, eBottom);
-    const inView = (target.isConnected !== false) && iRight >= iLeft && iBottom >= iTop && r.right >= eLeft && r.left <= eRight && r.bottom >= eTop && r.top <= eBottom;
-    const iw = inView ? Math.max(0, iRight - iLeft) : 0;
-    const ih = inView ? Math.max(0, iBottom - iTop) : 0;
-    const targetArea = Math.max(0, r.width) * Math.max(0, r.height);
-    let ratio = 0;
-    if (inView) {
-      ratio = targetArea > 0 ? Math.min(1, Math.max(0, (iw * ih) / targetArea)) : 1;
+    const w = b[2] - b[0], h = b[3] - b[1];
+    const px = (m, size) => (m.pct ? m.n * size / 100 : m.n);
+    const [mt, mr, mb, ml] = obs._margin;
+    return [b[0] - px(ml, w), b[1] - px(mt, h), b[2] + px(mr, w), b[3] + px(mb, h)];
+  }
+  // checkIntersections queues an entry for each target of obs that crossed
+  // one of its thresholds. A target's state holds its last position.
+  function checkIntersections(obs, roots) {
+    const targets = Array.from(obs._targets.keys());
+    const rects = _int.__rects(targets);
+    const [rl, rt, rr, rb] = rootBounds(obs, roots);
+    const last = obs._bounds;
+    const same = last && last[0] === rl && last[1] === rt && last[2] === rr && last[3] === rb;
+    obs._bounds = [rl, rt, rr, rb];
+    const steps = obs.thresholds;
+    for (let i = 0, k = 0; i < targets.length; i++, k += 4) {
+      let x = rects[k];
+      const y = rects[k + 1], w = rects[k + 2], h = rects[k + 3], box = x === x;
+      if (!box) x = 0;
+      const prev = obs._targets.get(targets[i]);
+      if (same && prev && prev.box === box && prev.x === x && prev.y === y && prev.w === w && prev.h === h) continue;
+      const l = Math.max(x, rl), t = Math.max(y, rt), r = Math.min(x + w, rr), b = Math.min(y + h, rb);
+      const hit = box && r >= l && b >= t;
+      let ratio = 0, step = 0;
+      if (hit) {
+        ratio = w * h > 0 ? Math.min(1, ((r - l) * (b - t)) / (w * h)) : 1;
+        while (step < steps.length && steps[step] <= ratio) step++;
+      }
+      if (prev) { prev.box = box; prev.x = x; prev.y = y; prev.w = w; prev.h = h; }
+      if (prev && prev.hit === hit && prev.step === step) continue;
+      if (prev) { prev.hit = hit; prev.step = step; } else obs._targets.set(targets[i], { box, x, y, w, h, hit, step });
+      obs._records.push(Object.assign(new IntersectionObserverEntry(), {
+        target: targets[i],
+        isIntersecting: hit,
+        intersectionRatio: ratio,
+        boundingClientRect: new DOMRectReadOnly(x, y, w, h),
+        intersectionRect: hit ? new DOMRectReadOnly(l, t, r - l, b - t) : new DOMRectReadOnly(0, 0, 0, 0),
+        rootBounds: new DOMRectReadOnly(rl, rt, rr - rl, rb - rt),
+        time: g.performance ? g.performance.now() : 0,
+      }));
     }
-    const iRect = inView ? new DOMRectReadOnly(iLeft, iTop, iw, ih) : new DOMRectReadOnly(0, 0, 0, 0);
-    return Object.assign(new IntersectionObserverEntry(), {
-      target,
-      isIntersecting: inView,
-      intersectionRatio: ratio,
-      boundingClientRect: r,
-      intersectionRect: iRect,
-      rootBounds: rb,
-      time: g.performance ? g.performance.now() : 0,
-    });
   }
   // Runs at the end of a frame, after the animation-frame callbacks.
   function flushObservers() {
@@ -1990,32 +2004,26 @@
     observerCheckQueued = false;
     for (const obs of Array.from(activeResizeObservers)) {
       if (typeof obs._cb !== "function" || obs._targets.size === 0) continue;
-      const entries = [];
-      for (const [target, prev] of obs._targets) {
-        const r = rectOf(target);
-        if (!prev || prev.width !== r.width || prev.height !== r.height) {
-          obs._targets.set(target, { width: r.width, height: r.height });
-          const contentRect = new DOMRectReadOnly(0, 0, r.width, r.height);
+      const entries = [], targets = Array.from(obs._targets.keys()), rects = _int.__rects(targets);
+      for (let i = 0; i < targets.length; i++) {
+        const target = targets[i], prev = obs._targets.get(target), width = rects[4 * i + 2], height = rects[4 * i + 3];
+        if (!prev || prev.width !== width || prev.height !== height) {
+          obs._targets.set(target, { width, height });
           entries.push(Object.assign(new ResizeObserverEntry(), {
             target,
-            contentRect,
-            borderBoxSize: [{ inlineSize: r.width, blockSize: r.height }],
-            contentBoxSize: [{ inlineSize: r.width, blockSize: r.height }],
-            devicePixelContentBoxSize: [{ inlineSize: r.width, blockSize: r.height }],
+            contentRect: new DOMRectReadOnly(0, 0, width, height),
+            borderBoxSize: [{ inlineSize: width, blockSize: height }],
+            contentBoxSize: [{ inlineSize: width, blockSize: height }],
+            devicePixelContentBoxSize: [{ inlineSize: width, blockSize: height }],
           }));
         }
       }
       if (entries.length) _int.__guard(obs._cb, obs, [entries, obs]);
     }
+    const roots = new Map();
     for (const obs of Array.from(activeIntersectionObservers)) {
       if (typeof obs._cb !== "function" || obs._targets.size === 0) continue;
-      for (const [target, prev] of obs._targets) {
-        const entry = computeIntersectionEntry(obs, target);
-        if (!prev || prev.isIntersecting !== entry.isIntersecting || Math.abs(prev.ratio - entry.intersectionRatio) > 1e-6) {
-          obs._targets.set(target, { isIntersecting: entry.isIntersecting, ratio: entry.intersectionRatio });
-          obs._records.push(entry);
-        }
-      }
+      checkIntersections(obs, roots);
       if (obs._records.length) {
         const recs = obs._records;
         obs._records = [];
@@ -2059,7 +2067,9 @@
       this._cb = cb;
       this.root = opts.root || null;
       this.rootMargin = opts.rootMargin || "0px";
-      this.thresholds = Array.isArray(opts.threshold) ? opts.threshold.slice() : [opts.threshold || 0];
+      this.thresholds = Array.isArray(opts.threshold) && opts.threshold.length ? opts.threshold.map(Number).sort((a, b) => a - b) : [Number(opts.threshold) || 0];
+      define(this, "_margin", parseRootMargin(this.rootMargin));
+      define(this, "_bounds", null);
       this._targets = new Map();
       this._records = [];
     }
