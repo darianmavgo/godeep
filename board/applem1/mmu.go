@@ -118,7 +118,15 @@ func hwinit0() {
 	// they read and write.
 	check("DMA", pt.Add(DMA_BASE, DMA_BASE+DMA_SIZE, pgtable.NormalNC))
 	check("EXEC", pt.Add(EXEC_BASE, EXEC_BASE+EXEC_SIZE, pgtable.NormalExec))
-	mappedWB := mapAboveExec(DRAM_BASE + DRAM_SIZE)
+	var mappedWB bool
+	if hasEarlyArg(earlyBootargs, bigHeapArg) && !heap2Taken() {
+		mappedWB = mapAbove(EXEC_BASE+EXEC_SIZE, HEAP2_START)
+		check("heap2", pt.Add(HEAP2_START, HEAP2_END, pgtable.Normal))
+		mappedWB = mapAbove(HEAP2_END, DRAM_BASE+DRAM_SIZE) || mappedWB
+		heap2Mapped = true
+	} else {
+		mappedWB = mapAbove(EXEC_BASE+EXEC_SIZE, DRAM_BASE+DRAM_SIZE)
+	}
 	root, err := pt.Build()
 	check("build", err)
 	ptRoot = root
@@ -141,12 +149,11 @@ func mapBelowRAM(ramStart uint64) {
 	addWBWindow(DRAM_BASE, ramStart, holes[:n], "below RAM", "spin table")
 }
 
-// mapAboveExec maps DRAM above the kernel. The framebuffer and the GPU's
+// mapAbove maps [above, dramEnd), DRAM above the kernel. The framebuffer and the GPU's
 // UAT regions, if they sit there, are write-back; everything else stays
 // Normal non-cacheable. mappedWB reports whether the framebuffer pages
 // are write-back (the console then cleans the lines it writes).
-func mapAboveExec(dramEnd uint64) (mappedWB bool) {
-	above := uint64(EXEC_BASE + EXEC_SIZE)
+func mapAbove(above, dramEnd uint64) (mappedWB bool) {
 	holes, n := earlyHoles()
 	if earlyFBSize != 0 && n < len(holes) {
 		holes[n] = wbHole{earlyFBBase, earlyFBSize}
@@ -172,6 +179,23 @@ func mapAboveExec(dramEnd uint64) (mappedWB bool) {
 		check(name, pt.Add(spans[i].start, spans[i].end, a))
 	}
 	return mappedWB
+}
+
+// heap2Taken reports whether the framebuffer or the GPU's memory reaches into
+// the heap's second range. board.go checks the whole tree before the heap may
+// use the range; this only keeps the map of those two as it is.
+func heap2Taken() bool {
+	holes, n := earlyHoles()
+	if earlyFBSize != 0 && n < len(holes) {
+		holes[n] = wbHole{earlyFBBase, earlyFBSize}
+		n++
+	}
+	for _, h := range holes[:n] {
+		if h.base < HEAP2_END && h.base+h.size > HEAP2_START {
+			return true
+		}
+	}
+	return false
 }
 
 // earlyHoles is the GPU reserved memory ScanEarly found, as write-back holes.

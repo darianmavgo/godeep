@@ -33,6 +33,14 @@ var (
 	// Optional explicit sbrk bounds (0 uses end-of-BSS up to g0.stack.lo).
 	Bloc    uintptr
 	BlocMax uintptr
+
+	// HeapMore and HeapMoreEnd bound a second range of RAM, above the first
+	// one and not touching it, that the heap moves on to when the first is
+	// used up. 0: there is none. The board maps it as ordinary cached memory
+	// first, then stores HeapMoreEnd and, last and atomically, HeapMore. It
+	// may do that at any time before the first range runs out.
+	HeapMore    uintptr
+	HeapMoreEnd uintptr
 )
 
 // Runtime hooks installed by the board during Hwinit1 / SMP bring-up.

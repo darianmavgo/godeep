@@ -14,6 +14,16 @@ func MemRegion() (start uint64, end uint64) {
 	return uint64(godeep.RamStart), uint64(godeep.RamStart + godeep.RamSize)
 }
 
+// MemSize returns how much physical RAM the Go runtime may use: MemRegion and
+// the board's second range (godeep.HeapMore), if there is one.
+func MemSize() uint64 {
+	n := uint64(godeep.RamSize)
+	if godeep.HeapMore != 0 && godeep.HeapMoreEnd > godeep.HeapMore {
+		n += uint64(godeep.HeapMoreEnd - godeep.HeapMore)
+	}
+	return n
+}
+
 // TextRegion returns the start and end addresses of the physical RAM
 // containing the Go runtime executable instructions.
 func TextRegion() (start uint64, end uint64) {

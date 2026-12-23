@@ -99,28 +99,8 @@ func framebuffer(root *fdt.Node) (*simplefb.Framebuffer, *xnufb.FB, error) {
 // checkMemory verifies that godeep's fixed region (RAM + DMA) lies inside
 // the usable memory m1n1 reports and avoids every reserved range.
 func checkMemory(root *fdt.Node) string {
-	lo, hi := uint64(RAM_START), uint64(DMA_BASE+DMA_SIZE)
-	inside := false
-	root.Walk(func(n *fdt.Node) {
-		if n.Parent == root && len(n.Name) >= 6 && n.Name[:6] == "memory" {
-			for _, r := range n.Reg() {
-				if lo >= r.Base && hi <= r.Base+r.Size {
-					inside = true
-				}
-			}
-		}
-	})
-	if !inside {
-		return fmt.Sprintf("WARNING: memory %#x-%#x is outside the usable RAM the boot loader reported", lo, hi)
-	}
-	if rm := root.Find("/reserved-memory"); rm != nil {
-		for _, c := range rm.Children {
-			for _, r := range c.Reg() {
-				if r.Base < hi && r.Base+r.Size > lo {
-					return fmt.Sprintf("WARNING: memory overlaps reserved %s", c.Name)
-				}
-			}
-		}
+	if s := memoryProblem(root, RAM_START, DMA_BASE+DMA_SIZE); s != "" {
+		return "WARNING: memory " + s
 	}
 	return "memory layout OK"
 }

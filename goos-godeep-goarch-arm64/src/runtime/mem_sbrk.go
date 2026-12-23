@@ -62,7 +62,11 @@ func memAlloc(n uintptr) unsafe.Pointer {
 	if p := memAllocNoGrow(n); p != nil {
 		return p
 	}
-	return sbrk(n)
+	p := sbrk(n)
+	if p == nil && sbrkMore() {
+		p = sbrk(n)
+	}
+	return p
 }
 
 // memAllocNoGrow attempts to allocate n bytes from the existing brk.
@@ -289,6 +293,10 @@ func sysReserveAlignedSbrk(size, align uintptr) (unsafe.Pointer, uintptr) {
 		// Round up bloc to align, then allocate size.
 		p = alignUp(bloc, align)
 		r := sbrk(p + size - bloc)
+		if r == nil && sbrkMore() {
+			p = alignUp(bloc, align)
+			r = sbrk(p + size - bloc)
+		}
 		if r == nil {
 			p, size = 0, 0
 		} else if l := p - uintptr(r); l > 0 {
