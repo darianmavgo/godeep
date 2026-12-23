@@ -27,6 +27,7 @@ const (
 	Units                  // l/ long, s/ short, n/ narrow
 	Names                  // l/ ls/ languages, s/ sa/ ss/ scripts, r/ rs/ regions, t/ calendars, p/ patterns
 	ZoneNames              // ZONE/ and meta:ZONE/ ls ld lg ss sd sg names, ec city; patterns
+	Dates                  // CALENDAR/ what Core has in c/ (see calendar.go)
 	chunks
 )
 
@@ -39,6 +40,7 @@ type Locale struct {
 	m     [chunks]map[string]string
 	dates sync.Once
 	gen   *generator
+	cals  sync.Map // the views of Calendar
 }
 
 type tables struct {
@@ -55,6 +57,8 @@ type tables struct {
 	golden  map[string]string            // METAZONE/REGION: the zone that shows the time there
 	primary map[string]string            // the zone a region is named by
 	regions map[string]string            // where a zone is
+	prefer  map[string]string            // the calendars used in a region
+	eras    map[string]string            // the first days of the Japanese eras
 	aliases map[string]map[string]string // language, script, territory, variant, subdivision
 }
 
@@ -97,6 +101,10 @@ var load = sync.OnceValue(func() *tables {
 			t.ranges = m
 		case "likely":
 			t.likely = m
+		case "calendars":
+			t.prefer = m
+		case "japanese":
+			t.eras = m
 		case "metazones":
 			t.uses = m
 		case "golden":

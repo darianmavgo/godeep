@@ -83,8 +83,15 @@ func (f *dateFormat) pattern() string {
 	if f.pat != "" {
 		return f.pat
 	}
-	d := f.loc.data()
+	d := f.data()
 	skel := ""
+	defer func() {
+		// Japanese years written with 年 start with 元.
+		if f.digits == nil && f.ca == "japanese" && f.loc.lang == "ja" && strings.Contains(f.pat, "年") {
+			f.digits = map[byte]string{'y': "jpanyear"}
+		}
+	}()
+	f.digits = nil
 	if f.dateStyle+f.timeStyle != "" {
 		p := d.StylePattern(slices.Index(styleNames, f.dateStyle), slices.Index(styleNames, f.timeStyle))
 		hour := byte(0)
@@ -95,6 +102,9 @@ func (f *dateFormat) pattern() string {
 		}
 		if hour == 0 || hour == hourLetters[f.hc] {
 			f.pat = p
+			if l := d.List(cldr.Core, "c/digits"); f.dateStyle != "" && len(l) > 3 {
+				f.digits = overrides(l[slices.Index(styleNames, f.dateStyle)])
+			}
 			return p
 		}
 		skel = strings.Map(func(r rune) rune {
@@ -134,7 +144,7 @@ func (f *dateFormat) setHours(l []cldr.Item) []cldr.Item {
 	return l
 }
 
-var fieldParts = map[byte]string{'E': "weekday", 'c': "weekday", 'e': "weekday", 'G': "era", 'y': "year", 'M': "month", 'L': "month", 'd': "day",
+var fieldParts = map[byte]string{'E': "weekday", 'c': "weekday", 'e': "weekday", 'G': "era", 'y': "year", 'Y': "year", 'r': "relatedYear", 'U': "yearName", 'M': "month", 'L': "month", 'd': "day",
 	'a': "dayPeriod", 'b': "dayPeriod", 'B': "dayPeriod", 'h': "hour", 'H': "hour", 'K': "hour", 'k': "hour", 'm': "minute", 's': "second",
 	'S': "fractionalSecond", 'z': "timeZoneName", 'O': "timeZoneName", 'v': "timeZoneName"}
 
@@ -144,7 +154,8 @@ func (f *dateFormat) parts(ms float64) []part { return f.fill(f.pattern(), ms) }
 func (f *dateFormat) fill(pattern string, ms float64) []part {
 	items := cldr.Split(pattern)
 	d := splitDate(ms + zoneAt(f.zone, ms))
-	loc := f.loc.data()
+	c := f.calDate(d)
+	loc := f.data()
 	has := func(c string) bool {
 		return slices.ContainsFunc(items, func(it cldr.Item) bool { return !it.Text && it.S[:1] == c })
 	}
@@ -181,30 +192,55 @@ func (f *dateFormat) fill(pattern string, ms float64) []part {
 	}
 	field := func(s string) string {
 		n := len(s)
-		num := func(v int) string { return localDigits(fmt.Sprintf("%0*d", n, v), f.nu) }
+		num := func(v int) string {
+			sign := ""
+			if v < 0 {
+				sign, v = (&numFormat{loc: f.loc, nu: f.nu}).symbol("minusSign"), -v
+			}
+			if s := spellNumber(f.digits[s[0]], v); s != "" {
+				return s
+			}
+			return sign + localDigits(fmt.Sprintf("%0*d", n, v), f.nu)
+		}
+		leap := func(s, form, width string) string {
+			if c.leap {
+				if p := loc.Get(cldr.Core, "c/monthPatterns/"+form+"/"+width+"/leap"); p != "" {
+					return strings.Replace(p, "{0}", s, 1)
+				}
+			}
+			return s
+		}
 		switch s[0] {
 		case 'G':
 			w := map[int]string{4: "wide", 5: "narrow"}[n]
 			if w == "" {
 				w = "abbreviated"
 			}
-			return loc.Get(cldr.Core, "c/eras/"+w+"/"+strconv.Itoa(b2i(d.y > 0)))
-		case 'y':
-			y := d.y
-			if y <= 0 {
-				y = 1 - y
+			if f.cyclic() {
+				return localDigits(strconv.Itoa(c.era), f.nu)
 			}
+			return loc.Get(cldr.Core, "c/eras/"+w+"/"+strconv.Itoa(c.era))
+		case 'U':
+			if s := pick("c/years", c.year-1); s != "" && f.cyclic() {
+				return s
+			}
+			return num(c.year)
+		case 'r':
+			return num(c.related)
+		case 'y', 'Y':
+			y := c.year
 			if n == 2 {
 				y %= 100
 			}
 			return num(y)
 		case 'M', 'L':
 			if n < 3 {
-				return num(d.mon + 1)
+				return leap(num(c.month), "numeric", "all")
 			}
-			return text("monthNames", map[byte]string{'M': "format", 'L': "stand-alone"}[s[0]], n, d.mon)
+			form := map[byte]string{'M': "format", 'L': "stand-alone"}[s[0]]
+			return leap(text("monthNames", form, n, c.name), form, map[int]string{3: "abbreviated", 4: "wide", 5: "narrow"}[n])
 		case 'd':
-			return num(d.d)
+			return num(c.day)
 		case 'E':
 			return text("dayNames", "format", n, d.wd)
 		case 'c', 'e':
@@ -293,7 +329,7 @@ func (f *dateFormat) resolvedParts() (kv []any) {
 	}{
 		{"weekday", []string{"EEEEE", "narrow", "EEEE", "long", "EEE", "short", "ccccc", "narrow", "cccc", "long", "ccc", "short"}},
 		{"era", []string{"GGGGG", "narrow", "GGGG", "long", "GGG", "short"}},
-		{"year", []string{"yy", "2-digit", "y", "numeric"}},
+		{"year", []string{"yy", "2-digit", "y", "numeric", "YY", "2-digit", "Y", "numeric"}},
 		{"month", []string{"MMMMM", "narrow", "MMMM", "long", "MMM", "short", "MM", "2-digit", "M", "numeric", "LLLLL", "narrow", "LLLL", "long", "LLL", "short", "LL", "2-digit", "L", "numeric"}},
 		{"day", []string{"dd", "2-digit", "d", "numeric"}},
 		{"dayPeriod", []string{"BBBBB", "narrow", "bbbbb", "narrow", "BBBB", "long", "bbbb", "long", "B", "short", "b", "short"}},
@@ -329,8 +365,9 @@ func (f *dateFormat) formatRange(from, to float64) (l []part, source []string) {
 		return l, slices.Repeat([]string{"shared"}, len(l))
 	}
 	a, b := splitDate(from+zoneAt(f.zone, from)), splitDate(to+zoneAt(f.zone, to))
+	x, y := f.calDate(a), f.calDate(b)
 	diff := -1
-	for i, same := range []bool{a.y > 0 == (b.y > 0), a.y == b.y, a.mon == b.mon, a.d == b.d, a.h/12 == b.h/12, a.h == b.h, a.min == b.min, a.s == b.s, a.ms == b.ms} {
+	for i, same := range []bool{x.era == y.era, x.year == y.year, x.name == y.name, x.day == y.day, a.h/12 == b.h/12, a.h == b.h, a.min == b.min, a.s == b.s, a.ms == b.ms} {
 		if !same {
 			diff = i
 			break
@@ -342,7 +379,7 @@ func (f *dateFormat) formatRange(from, to float64) (l []part, source []string) {
 	whole := f.pattern()
 	if f.ranges == nil {
 		h := hourLetters[f.hc]
-		f.ranges = f.loc.data().Ranges(cldr.Skeleton(whole), h, (&numFormat{loc: f.loc, nu: f.nu}).symbol("decimal"))
+		f.ranges = f.data().Ranges(cldr.Skeleton(whole), h, (&numFormat{loc: f.loc, nu: f.nu}).symbol("decimal"))
 	}
 	hours := func(p string) string { return cldr.Join(f.setHours(cldr.Split(p))) }
 	add := func(p ...part) {

@@ -99,3 +99,34 @@ func TestZoneNames(t *testing.T) {
 		}
 	}
 }
+
+func TestCalendarDates(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	const pre = `var f=(l,calendar,o,y,m,d)=>new Date(Date.UTC(y,m-1,d)).toLocaleDateString(l,{timeZone:"UTC",calendar,...o})`
+	if _, err := iso.Eval(context.Background(), pre); err != nil {
+		t.Fatal(err)
+	}
+	for src, want := range map[string]string{
+		`f("ja","japanese",{dateStyle:"long"},2019,5,23)`:                                                            "令和元年5月23日",
+		`f("ja","japanese",{},2019,4,30)`:                                                                            "H31/4/30",
+		`f("zh","chinese",{dateStyle:"full"},2020,5,23)`:                                                             "2020庚子年闰四月初一星期六",
+		`f("zh","chinese",{},2020,5,23)`:                                                                             "2020年闰四月1",
+		`f("en","hebrew",{dateStyle:"long"},2024,3,11)`:                                                              "1 Adar II 5784",
+		`f("en","hebrew",{dateStyle:"long"},2024,2,10)`:                                                              "1 Adar I 5784",
+		`f("en","hebrew",{dateStyle:"long"},2025,3,1)`:                                                               "1 Adar 5785",
+		`f("en","buddhist",{dateStyle:"full"},2026,12,23)`:                                                           "Wednesday, December 23, 2569 BE",
+		`f("en","ethiopic",{dateStyle:"long"},2026,9,11)`:                                                            "Meskerem 1, 2019 AM",
+		`f("th",undefined,{},2026,2,1)`:                                                                              "1/2/2569",
+		`new Intl.DateTimeFormat("fa").resolvedOptions().calendar`:                                                   "persian",
+		`new Intl.DateTimeFormat("en-u-ca-islamic").resolvedOptions().calendar`:                                      "islamic-tbla",
+		`new Intl.DateTimeFormat("en-u-ca-roc",{calendar:"dangi"}).resolvedOptions().locale`:                         "en",
+		`Temporal.PlainDate.from("2024-05-01[u-ca=japanese]").toLocaleString("en-u-ca-japanese",{dateStyle:"long"})`: "May 1, 6 Reiwa",
+	} {
+		v, err := iso.Eval(context.Background(), src)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if v.Str() != want {
+			t.Errorf("%s = %q, want %q", src, v.Str(), want)
+		}
+	}
+}

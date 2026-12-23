@@ -413,13 +413,73 @@ func names(loc string) map[string]string {
 	return m
 }
 
-const chunks = 5
+const chunks = 6
 
 // What Chrome leaves out of the names of time zones.
 var (
 	zoneLangs []string
 	noZone    = map[string]bool{}
 )
+
+// calendars has the dates of the other calendars, as CALENDAR/PATH. "=" stands
+// for what the Gregorian calendar has there, "~" for what the calendar in
+// alike has.
+func calendars(loc string) map[string]string {
+	greg := calendar(loc, "gregorian")
+	all, m := map[string]map[string]string{}, map[string]string{}
+	get := func(c string) map[string]string {
+		if all[c] == nil {
+			all[c] = calendar(loc, c)
+		}
+		return all[c]
+	}
+	for c := range file("locales", "root").kids["calendar"].kids {
+		if c == "gregorian" || c == "generic" || c == "islamic-rgsa" || c == "default" {
+			continue
+		}
+		like := map[string]string{"islamic-civil": "islamic", "islamic-tbla": "islamic", "islamic-umalqura": "islamic", "dangi": "chinese", "ethiopic-amete-alem": "ethiopic"}[c]
+		if like == "" && c != "buddhist" {
+			like = "buddhist"
+		}
+		for k, v := range get(c) {
+			if w, ok := greg[k]; ok && w == v {
+				v = "="
+			} else if like != "" && get(like)[k] == v {
+				v = "~"
+			}
+			m[c+k] = v
+		}
+	}
+	return m
+}
+
+func calendar(loc, name string) map[string]string {
+	m := map[string]string{}
+	g := resolve("locales", loc, "calendar/"+name)
+	for _, k := range []string{"AmPmMarkers", "AmPmMarkersAbbr", "AmPmMarkersNarrow", "DateTimePatterns", "DateTimePatterns%atTime", "appendItems", "availableFormats", "dayNames", "monthNames", "dayPeriod", "eras", "intervalFormats", "monthPatterns"} {
+		if x := g.kids[k]; x != nil {
+			flat(m, "/"+k, x, func(k string) bool {
+				return keep(k) && !strings.Contains(k, "/other") && !strings.Contains(k, "/one") && (!strings.HasPrefix(k, "/intervalFormats") || !strings.Contains(k, "Q"))
+			})
+		}
+	}
+	if x := g.at("cyclicNameSets/years/format/abbreviated"); x != nil {
+		flat(m, "/years", x, keep)
+	}
+	digits, has := "", false
+	if x := g.kids["DateTimePatterns"]; x != nil {
+		for _, e := range x.arr[4:8] {
+			if len(e.arr) > 1 {
+				digits, has = digits+e.arr[1].str, true
+			}
+			digits += "\x01"
+		}
+	}
+	if has {
+		m["/digits"] = digits
+	}
+	return m
+}
 
 func zoneData(loc string) map[string]string {
 	if l, _, _ := strings.Cut(loc, "_"); !slices.Contains(zoneLangs, l) {
@@ -582,7 +642,7 @@ func main() {
 		if loc != "root" {
 			up = parent(loc)
 		}
-		m := [chunks]map[string]string{core(loc), money(loc), unitData(loc), names(loc), zoneData(loc)}
+		m := [chunks]map[string]string{core(loc), money(loc), unitData(loc), names(loc), zoneData(loc), calendars(loc)}
 		made[loc] = m
 		fmt.Fprintf(&index, "%s\t%s", loc, up)
 		for i := range m {
@@ -657,6 +717,26 @@ func common(w *bytes.Buffer) {
 		ranges[k] = strings.Join(l, ",")
 	}
 	line("ranges", ranges)
+	prefer := map[string]string{}
+	for r, n := range sup.kids["calendarPreferenceData"].kids {
+		if n.str != "" {
+			prefer[r] = n.str
+		}
+		for i, c := range n.arr {
+			if i > 0 {
+				prefer[r] += ","
+			}
+			prefer[r] += c.str
+		}
+	}
+	line("calendars", prefer)
+	eras := map[string]string{}
+	for k, n := range sup.at("calendarData/japanese/eras").kids {
+		if s := n.kids["start"]; s != nil {
+			eras[k] = s.arr[0].str + "," + s.arr[1].str + "," + s.arr[2].str
+		}
+	}
+	line("japanese", eras)
 	locales(line)
 	zones(line)
 	metazones(line)

@@ -892,9 +892,10 @@ type dateFormat struct {
 	h12                                                                     bool
 	hc, ca, nu                                                              string
 	bound                                                                   V
-	plain                                                                   bool         // made without any option that names a part of a date
-	pat                                                                     string       // the date pattern, once it is known
-	ranges                                                                  *cldr.Ranges // the patterns for two dates, once they are known
+	digits                                                                  map[byte]string // fields with numbers of their own, once pat is known
+	plain                                                                   bool            // made without any option that names a part of a date
+	pat                                                                     string          // the date pattern, once it is known
+	ranges                                                                  *cldr.Ranges    // the patterns for two dates, once they are known
 }
 
 func fixedZone(s string) (*time.Location, string, bool) {
@@ -979,9 +980,7 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 	}
 	f := &dateFormat{loc: t, ca: "gregory"}
 	o.str("localeMatcher", "", "lookup", "best fit")
-	if ca := o.typ("calendar"); ca == "iso8601" {
-		f.ca = ca
-	}
+	f.ca = f.loc.calendar(o.typ("calendar"))
 	f.nu = o.typ("numberingSystem")
 	f.nu = f.loc.numbering(f.nu)
 	h12, hasH12 := o.boolean("hour12")
@@ -1262,7 +1261,7 @@ func (iso *Isolate) installIntl() {
 		var l []string
 		switch k {
 		case "calendar":
-			l = strings.Fields("gregory iso8601")
+			l = slices.Clone(calendarIDs)
 		case "collation":
 			l = strings.Fields("emoji eor")
 		case "currency":
@@ -1593,7 +1592,10 @@ func (iso *Isolate) installIntl() {
 			return V{}, err
 		}
 		f := x.(*dateFormat)
-		kv := []any{"locale", f.loc.resolved(slices.DeleteFunc([]string{"nu", "hc"}, func(k string) bool { v, _ := f.loc.get(k); return k == "hc" && v != f.hc })...), "calendar", f.ca, "numberingSystem", f.nu, "timeZone", f.tz}
+		kv := []any{"locale", f.loc.resolved(slices.DeleteFunc([]string{"ca", "nu", "hc"}, func(k string) bool {
+			v, ok := f.loc.get(k)
+			return k == "hc" && v != f.hc || k == "ca" && (!ok || calendarID(v) != f.ca)
+		})...), "calendar", f.ca, "numberingSystem", f.nu, "timeZone", f.tz}
 		if f.hour != "" || f.timeStyle != "" {
 			kv = append(kv, "hourCycle", f.hc, "hour12", f.h12)
 		}
@@ -2398,7 +2400,12 @@ func (iso *Isolate) installLocale(class intlClass, strs func([]string) V, rec fu
 			return strs(def)
 		}
 	}
-	method("getCalendars", first("ca", "gregory"))
+	method("getCalendars", func(t localeTag) V {
+		if v, ok := t.get("ca"); ok && v != "" {
+			return strs([]string{v})
+		}
+		return strs(cldr.Calendars(t.home()))
+	})
 	method("getCollations", first("co", "emoji", "eor"))
 	method("getHourCycles", first("hc", "h12"))
 	method("getNumberingSystems", first("nu", "latn"))
