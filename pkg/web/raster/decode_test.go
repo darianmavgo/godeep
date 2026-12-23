@@ -10,6 +10,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/gen2brain/gav1d/avif"
 	"golang.org/x/image/bmp"
 )
 
@@ -73,5 +74,32 @@ func TestDecodeFormats(t *testing.T) {
 	}
 	if format != "webp" || img.Bounds().Empty() {
 		t.Fatalf("webp format=%s bounds=%v", format, img.Bounds())
+	}
+}
+
+// YouTube sends its thumbnails as AVIF whatever the Accept header says.
+func TestDecodeAVIF(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 64, 48))
+	for i := range src.Pix {
+		src.Pix[i] = 255
+		if i%4 == 0 {
+			src.Pix[i] = 200
+		} else if i%4 != 3 {
+			src.Pix[i] = 40
+		}
+	}
+	var b bytes.Buffer
+	if err := avif.Encode(&b, src, avif.EncodeOptions{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	img, format, err := Decode(b.Bytes())
+	if err != nil || format != "avif" || img.Bounds() != src.Bounds() {
+		t.Fatalf("got %v %q %v", img, format, err)
+	}
+	if r, g, _, _ := img.At(30, 20).RGBA(); r>>8 < 190 || g>>8 > 50 {
+		t.Errorf("color %v", img.At(30, 20))
+	}
+	if _, _, err := Decode(b.Bytes()[:b.Len()/2]); err == nil {
+		t.Error("half a file decoded")
 	}
 }

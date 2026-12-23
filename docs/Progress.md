@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-374 capabilities of 130 drivers and subsystems: 161 confirmed native, 10 seen on Parallels.
+375 capabilities of 130 drivers and subsystems: 161 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -964,6 +964,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| AVIF images (gav1d) | 2026-12-22 20:39 |  |  | GoFar decodes AVIF, so YouTube thumbnails show: YouTube sends AVIF whatever the Accept header says, and they stayed blank. About 2 ms each on this PC. getBoundingClientRect on inline elements no longer searches the whole page. Seen on a live YouTube results page on this PC; not run natively |
 | SVG stroke/currentColor and system font fallback | 2026-12-20 16:08 |  |  | Added SVG stroke/stroke-width/stroke-opacity/currentColor rendering across rect/circle/ellipse/line/polyline/polygon/path and comma-separated font-family fallback resolution; 5x host tests, nofakes, and applem1 build pass; not tested on Parallels or native Mac yet |
 | Windows Verdana and Arial system font loading | 2026-12-22 07:50 |  |  | Loaded native Windows arial.ttf and verdana.ttf families in sysfont_windows.go; verified via pkg/web/raster (50x) and HN/Wikipedia webref diffs. |
 

@@ -4,24 +4,33 @@
 // Image codecs are the set blank-imported by
 // github.com/darianmavgo/godeep apps/gofar/engine/images.go:
 // GIF, JPEG, and PNG from the standard library, plus BMP and WebP from
-// golang.org/x/image. Decoding goes through image.Decode, the same call
+// golang.org/x/image, and AVIF from github.com/gen2brain/gav1d (YouTube sends
+// AVIF thumbnails whatever the Accept header says). Decoding goes through image.Decode, the same call
 // GoFar uses. Drawing uses golang.org/x/image/draw, which gofar/render.go
 // imports as xdraw.
 package skia
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 
+	_ "github.com/gen2brain/gav1d/avif"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
 )
 
-// Decode decodes a GIF, JPEG, PNG, BMP, WebP, or SVG image.
-func Decode(b []byte) (image.Image, string, error) {
+// Decode decodes a GIF, JPEG, PNG, BMP, WebP, AVIF, or SVG image. A file that
+// makes a decoder panic is an error like any other bad file.
+func Decode(b []byte) (img image.Image, format string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			img, err = nil, fmt.Errorf("image: decoder failed: %v", r)
+		}
+	}()
 	if isSVG(b) {
 		return DecodeSVG(b)
 	}

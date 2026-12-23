@@ -12,6 +12,7 @@ require (
 	github.com/darianmavgo/banquet v1.2.1
 	github.com/darianmavgo/mksqlite v1.3.2-0.20261105224221-583c22762a26
 	github.com/deepteams/webp v1.2.9
+	github.com/gen2brain/gav1d v0.4.1
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/godbus/dbus/v5 v5.2.2

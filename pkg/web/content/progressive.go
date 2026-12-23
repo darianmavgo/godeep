@@ -581,14 +581,18 @@ func (p *Page) downloadImage(j *imageJob, done func(image.Image)) {
 	rt.Begin()
 	p.spawn(func(context.Context) {
 		var img image.Image
+		var err error
 		select {
 		case slots <- struct{}{}:
-			img, _ = p.fetchImageJob(ctx, j)
+			img, err = p.fetchImageJob(ctx, j)
 			<-slots
 		case <-ctx.Done():
 		}
 		rt.Post(func() {
 			defer rt.Done()
+			if err != nil {
+				p.Warnings = append(p.Warnings, err.Error())
+			}
 			done(img)
 		})
 	})
