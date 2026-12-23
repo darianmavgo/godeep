@@ -77,7 +77,7 @@ func (w *Window) ensureFetcher() *fetch.Fetcher {
 }
 
 // Page is the shown tab's active Blink/QuickJS page, nil for non-HTML targets.
-func (w *Window) Page() *content.Page { return w.tab().web.page }
+func (w *Window) Page() *content.Page { return w.tab().WebPage() }
 
 // Wake is sent to when a load in any tab finishes: the host redraws then.
 func (w *Window) Wake() <-chan struct{} { return w.wake }

@@ -52,7 +52,7 @@ func (d *devToolsState) init() {
 // console prompt when opened on the Console tab.
 func (w *Tab) ToggleDevTools(gtx layout.Context) {
 	w.devtools.open = !w.devtools.open
-	if w.devtools.open && w.devtools.tab == devTabConsole && w.web.page != nil {
+	if w.devtools.open && w.devtools.tab == devTabConsole && w.web.has() {
 		gtx.Execute(key.FocusCmd{Tag: &w.devtools.input})
 	}
 }
@@ -62,6 +62,7 @@ func (w *Tab) ToggleDevTools(gtx layout.Context) {
 // if the DOM changed.
 func (w *Tab) EvalDevTools(expr string) (string, error) {
 	expr = strings.TrimSpace(expr)
+	w.takeBack(-1)
 	if expr == "" || w.web.page == nil {
 		return "", nil
 	}
@@ -106,11 +107,11 @@ func (w *Tab) handleDevToolsEvents(gtx layout.Context) {
 	if w.devtools.networkBtn.Clicked(gtx) {
 		w.devtools.tab = devTabNetwork
 	}
-	if w.devtools.clearBtn.Clicked(gtx) && w.web.page != nil {
+	if w.devtools.clearBtn.Clicked(gtx) && w.web.has() {
 		if w.devtools.tab == devTabConsole {
-			w.web.page.ClearConsole()
+			w.web.shown().ClearConsole()
 		} else {
-			w.web.page.ClearNetwork()
+			w.web.shown().ClearNetwork()
 		}
 	}
 	if w.devtools.closeBtn.Clicked(gtx) {
@@ -180,9 +181,9 @@ func (w *Tab) devToolsHeader(gtx layout.Context) layout.Dimensions {
 	hline(gtx, w.pal.rule, h-1, width)
 
 	var consoleCount, consoleErrs, netCount int
-	if w.web.page != nil {
-		cs := w.web.page.ConsoleSnapshot()
-		ns := w.web.page.NetworkSnapshot()
+	if p := w.web.shown(); p != nil {
+		cs := p.ConsoleSnapshot()
+		ns := p.NetworkSnapshot()
 		consoleCount = len(cs)
 		netCount = len(ns)
 		for _, c := range cs {
@@ -255,15 +256,15 @@ func (w *Tab) devSmallButton(c *widget.Clickable, label string) layout.Widget {
 }
 
 func (w *Tab) devToolsBody(gtx layout.Context) layout.Dimensions {
-	if w.web.page == nil {
+	if !w.web.has() {
 		return layout.Inset{Left: 12, Top: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return w.text(gtx, "No active web page.", mono, 12, w.pal.dim, font.Normal)
 		})
 	}
 	if w.devtools.tab == devTabNetwork {
-		return w.devNetworkList(gtx, w.web.page.NetworkSnapshot())
+		return w.devNetworkList(gtx, w.web.shown().NetworkSnapshot())
 	}
-	return w.devConsoleList(gtx, w.web.page.ConsoleSnapshot())
+	return w.devConsoleList(gtx, w.web.shown().ConsoleSnapshot())
 }
 
 func (w *Tab) devConsoleList(gtx layout.Context, entries []content.ConsoleEntry) layout.Dimensions {
@@ -330,7 +331,7 @@ func (w *Tab) devNetworkList(gtx layout.Context, entries []content.NetworkEntry)
 }
 
 func (w *Tab) devToolsPrompt(gtx layout.Context) layout.Dimensions {
-	if w.devtools.tab != devTabConsole || w.web.page == nil {
+	if w.devtools.tab != devTabConsole || !w.web.has() {
 		return layout.Dimensions{}
 	}
 	h := gtx.Dp(26)

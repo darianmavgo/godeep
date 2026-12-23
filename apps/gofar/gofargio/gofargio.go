@@ -237,18 +237,22 @@ func (w *Tab) close() {
 	w.find.reset()
 }
 
-// WebPage returns the tab's active Blink/QuickJS page, or nil for non-HTML targets.
-func (w *Tab) WebPage() *content.Page { return w.web.page }
+// WebPage returns the tab's active page, or nil for non-HTML targets. It waits
+// for the page's tasks to end.
+func (w *Tab) WebPage() *content.Page {
+	w.takeBack(-1)
+	return w.web.page
+}
 
 // title is what the tab strip shows.
 func (w *Tab) title() string {
 	switch {
 	case w.loading && strings.TrimSpace(w.web.previewTitle) != "":
 		return strings.TrimSpace(w.web.previewTitle)
-	case w.web.page != nil && strings.TrimSpace(w.web.page.Title) != "":
-		return strings.TrimSpace(w.web.page.Title)
-	case w.web.page != nil && w.web.page.URL != "":
-		return w.web.page.URL
+	case strings.TrimSpace(w.web.title()) != "":
+		return strings.TrimSpace(w.web.title())
+	case w.web.url() != "":
+		return w.web.url()
 	case w.doc != nil && w.doc.Grid != nil:
 		return w.doc.Grid.Banquet.Table + " · " + base(w.doc.Grid.Banquet.Dataset)
 	case w.doc != nil && strings.TrimSpace(w.doc.Title) != "":
@@ -467,6 +471,7 @@ func (w *Tab) showPage(l loaded) {
 
 // frame lays out the tab under the tab strip.
 func (w *Tab) frame(gtx layout.Context) {
+	w.takeBack(0)
 	w.keys(gtx)
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
@@ -522,12 +527,12 @@ func (w *Tab) keys(gtx layout.Context) {
 		key.Filter{Name: "\\", Required: key.ModShortcut},
 	}
 	// Escape in a focused page text field is the field's (it blurs it).
-	if !(gtx.Focused(&w.web.viewTag) && isTextInput(w.web.focused)) {
+	if !(gtx.Focused(&w.web.viewTag) && w.web.typing()) {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
 	// text field is focused.
-	if w.web.page != nil && w.web.focused == nil && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input) {
+	if w.web.has() && !w.web.hasFocus() && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input) {
 		filters = append(filters,
 			key.Filter{Name: key.NamePageUp},
 			key.Filter{Name: key.NamePageDown},
@@ -732,10 +737,10 @@ func (w *Tab) loadProgress(now time.Time) (float64, bool) {
 		t := now.Sub(w.started).Seconds()
 		return 0.15 + 0.35*(1-1/(1+t)), true
 	}
-	if w.web.page == nil {
+	if !w.web.has() {
 		return 0, false
 	}
-	done, total, finished := w.web.page.AsyncImageProgress()
+	done, total, finished := w.web.shown().AsyncImageProgress()
 	if finished || total == 0 {
 		return 0, false
 	}
@@ -777,7 +782,7 @@ func (w *Tab) sideItems() []sideItem {
 	add := func(it sideItem) { items = append(items, it) }
 	d := w.doc
 	switch {
-	case w.web.page != nil:
+	case w.web.has():
 		heads, links := w.webSideItems()
 		for _, part := range []struct {
 			name  string
@@ -985,9 +990,9 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 		w.message(gtx, "Could not open it", w.err.Error())
 	case w.loading && w.web.previewImg != nil:
 		w.previewView(gtx)
-	case w.web.page == nil && w.doc == nil && w.loading:
+	case !w.web.has() && w.doc == nil && w.loading:
 		w.message(gtx, "Loading…", w.bar.Text())
-	case w.web.page != nil:
+	case w.web.has():
 		w.webView(gtx)
 	case w.doc == nil:
 		w.message(gtx, "GoFar", "Type a URL, a path or a Banquet URL in the bar (⌘L).")
