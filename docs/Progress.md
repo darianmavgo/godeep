@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-396 capabilities of 130 drivers and subsystems: 172 confirmed native, 10 seen on Parallels.
+397 capabilities of 130 drivers and subsystems: 172 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -951,6 +951,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | W3C Cache and CacheStorage (window.caches) | 2026-12-22 10:08 |  |  | Implemented spec-compliant Cache (match/matchAll/put/add/addAll/delete/keys) and CacheStorage (open/has/delete/keys/match) wired to window.caches. |
 | WebGL 1.0 full constants/methods and Performance eventCounts/interactionCount | 2026-12-22 07:50 |  |  | Added full Khronos WebGL 1.0 constants/methods on WebGLRenderingContext.prototype and performance.eventCounts/interactionCount/onresourcetimingbufferfull; verified via webref authcheck google (JS API gaps 2609 -> 2392, 388 total closed). |
 | WebIDL Event/Node brand checks, Element HTML methods & OfflineAudioContext DSP | 2026-12-22 07:32 |  |  | Added WebIDL Illegal invocation brand checks on Event.prototype and Node.prototype getters, legacy Node constants, Element.getHTML/setHTMLUnsafe/webkitRequestFullscreen/moveBefore, and BaseAudioContext + OfflineAudioContext pure-JS Web Audio DSP renderer; verified via TestEventNodeBrandChecksAndOfflineAudioDSP and webref authcheck (JS API gaps reduced 2780 -> 2609; GitHub login passes; Google MI613e still rejected by BotGuard despite Go HTTP/2 --via-go acceptance). |
+| canvas pictures | 2026-12-22 21:57 |  |  | drawImage draws images, canvases, bitmaps and video frames (it did nothing), and OffscreenCanvas and createImageBitmap work, so fonts.google.com's page fills in on Windows. Pictures of other origins can't be read back, and a page's canvases hold 512 MB at most. Compiled for bare metal, not run there; video into a canvas has no test. Gradients and patterns are still one colour |
 | iframe.contentWindow, userAgentData, DST timezone, NavigatorPlugins & PushManager | 2026-12-21 21:24 |  |  | Fixed iframe.contentWindow Window globals (bgRequest 2893B->2187B, generate_204 fires), byte-identical userAgentData GREASE/arch, Go-backed DST timezone (OTZ 18B->30B), NavigatorPlugins, PushManager (browserinfo [1,1,null,1]), img load/error events; verified by go test -count=3 and live authcheck google |
 | modern SPA DOM APIs (AbortController, Mutation/Intersection/ResizeObserver, blob fetch, dataset) | 2026-12-21 07:49 |  |  | Wired AbortController/AbortSignal into fetch() & XHR via Go context.WithCancel (fetchAbort), upgraded MutationObserver/MutationRecord, layout-backed IntersectionObserver & ResizeObserver with scroll/resize transitions, structuredClone, URL.createObjectURL + fetch(blob:...), classList.toggle WebIDL coercion, and DOMStringMap dataset; 3x js/content tests, nofakes, go vet, and applem1 build pass |
 
