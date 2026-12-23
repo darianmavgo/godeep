@@ -423,6 +423,13 @@ func exoticOwn(ctx Ctx, h Host, o *value.Object, key string) (d *Desc, handled b
 				return nil, true, throwName(h, key)
 			}
 			return data(v, value.Writable|value.Enumerable), true, nil
+		case *value.Named:
+			if value.IsSymbolKey(key) || o.Shape.Lookup(key) >= 0 {
+				return nil, false, nil
+			}
+			if v, ok, err := m.Get(ctx, key); ok || err != nil {
+				return data(v, value.Writable|value.Configurable), true, err
+			}
 		}
 	}
 	return nil, false, nil

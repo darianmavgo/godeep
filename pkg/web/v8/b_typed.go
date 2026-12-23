@@ -492,18 +492,7 @@ func (iso *Isolate) installTypedArrays() {
 		}
 		var l []V
 		if m.Kind != kindUndef {
-			// The iterator method is not looked up again.
-			var it, next V
-			if it, err = iso.Call(ctx, m, src, nil); err != nil {
-				return V{}, err
-			}
-			if !it.IsObject() {
-				return V{}, iso.typeError("Result of the Symbol.iterator method is not an object")
-			}
-			if next, err = ignition.GetV(ctx, iso, it, "next"); err != nil {
-				return V{}, err
-			}
-			err = ignition.IterateFrom(ctx, iso, it, next, func(x V) error { l = append(l, x); return nil })
+			l, err = iso.listWith(ctx, src, m)
 		}
 		if err != nil {
 			return V{}, err
@@ -1045,7 +1034,7 @@ func (iso *Isolate) constructTyped(ctx Ctx, kind string, size int, def *value.Ob
 	var l []V
 	n := 0
 	if m.Kind != kindUndef {
-		if l, err = ignition.List(ctx, iso, x); err != nil {
+		if l, err = iso.listWith(ctx, x, m); err != nil {
 			return V{}, err
 		}
 		n = len(l)
@@ -1375,6 +1364,27 @@ func (iso *Isolate) installBase64() {
 		b, err := data("toHex", t)
 		return str(hex.EncodeToString(b)), err
 	})
+}
+
+// listWith returns the values of src, whose iterator method m is known.
+func (iso *Isolate) listWith(ctx Ctx, src, m V) ([]V, error) {
+	if src.Kind == value.KindArray && iso.PlainArrayIteration(src.Arr()) {
+		return ignition.List(ctx, iso, src)
+	}
+	it, err := iso.Call(ctx, m, src, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !it.IsObject() {
+		return nil, iso.typeError("Result of the Symbol.iterator method is not an object")
+	}
+	next, err := ignition.GetV(ctx, iso, it, "next")
+	if err != nil {
+		return nil, err
+	}
+	var l []V
+	err = ignition.IterateFrom(ctx, iso, it, next, func(x V) error { l = append(l, x); return nil })
+	return l, err
 }
 
 func (iso *Isolate) installDataView() {

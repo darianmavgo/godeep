@@ -82,9 +82,7 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 			continue
 		}
 		l = append(l, callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1})
-		if c.Fn != nil && !iso.toplevel(&l[len(l)-1]) {
-			iso.inferredMethod(&l[len(l)-1])
-		}
+
 		if c.Up == iso.jobBase && c.Promise != nil {
 			p = c.Promise
 		}
@@ -210,6 +208,31 @@ func (s *callSite) name() string {
 	return s.fn.Name
 }
 
+// inferred names an anonymous function after what it was assigned to, such
+// as Foo.bar for Foo.prototype.bar = function() {}.
+func (s *callSite) inferred() string {
+	b := s.ba()
+	if b == nil || b.Src() == nil || b.IsEval || b.Name == "<script>" || b.Start() > len(b.Src().Text) {
+		return ""
+	}
+	before := b.Src().Text[:b.Start()]
+	before, ok := strings.CutSuffix(strings.TrimRight(before, " \t\r\n("), "=")
+	if !ok {
+		return ""
+	}
+	before = strings.TrimRight(before, " \t\r\n")
+	i := len(before)
+	for i > 0 && (before[i-1] == '.' || before[i-1] == '$' || before[i-1] == '_' || before[i-1] >= 0x80 ||
+		before[i-1]|0x20 >= 'a' && before[i-1]|0x20 <= 'z' || before[i-1] >= '0' && before[i-1] <= '9') {
+		i--
+	}
+	name := strings.ReplaceAll(strings.TrimPrefix(before[i:], "this."), ".prototype.", ".")
+	if strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") {
+		return ""
+	}
+	return name
+}
+
 func (s *callSite) ba() *ignition.BytecodeArray {
 	b, _ := s.fn.Bytecode.(*ignition.BytecodeArray)
 	return b
@@ -314,6 +337,9 @@ func (iso *Isolate) siteString(s *callSite) string {
 		loc = o + ", " + loc
 	}
 	fn := s.name()
+	if fn == "" {
+		fn = s.inferred()
+	}
 	switch {
 	case s.index >= 0:
 		return fmt.Sprintf("async Promise.%s (index %d)", fn, s.index)
@@ -336,7 +362,7 @@ func (iso *Isolate) siteString(s *callSite) string {
 			t = ""
 		} else if fn == "" {
 			fn = m
-		} else if m != "" && m != fn {
+		} else if m != "" && m != fn && !strings.HasSuffix(fn, "."+m) {
 			alias = " [as " + m + "]"
 		}
 		switch {

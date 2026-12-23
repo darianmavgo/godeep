@@ -1,6 +1,7 @@
 package js
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -8,6 +9,7 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/v8/value"
 )
 
 // Host is what the document binding needs from the page around it.
@@ -41,12 +43,58 @@ type DOM struct {
 	byID     map[string][]*dom.Node
 	byClass  map[string][]*dom.Node
 	byTag    map[string][]*dom.Node
+
+	// names has every id and name attribute that was ever in the document or
+	// may get there, so that a look at a window property that does not exist
+	// costs little.
+	names map[string]struct{}
+}
+
+// learn adds the ids and names of the elements below n to d.names.
+func (d *DOM) learn(n *dom.Node) {
+	walkElements(n, func(e *dom.Node) bool {
+		for _, k := range [...]string{"id", "name"} {
+			if s := e.Get(k); s != "" {
+				d.names[s] = struct{}{}
+			}
+		}
+		if e.Content != nil {
+			d.learn(e.Content)
+		}
+		return true
+	})
+}
+
+// registerNamed defines __namedProps(o, find), which gives o the elements of
+// the document as properties. find returns the value for a name in use.
+func (d *DOM) registerNamed() {
+	iso := d.r.v8iso
+	if iso == nil {
+		return
+	}
+	iso.RegisterHostFunc("__namedProps", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) < 2 || a[0].Kind != value.KindObject || !a[1].IsCallable() {
+			return value.Undefined(), nil
+		}
+		o, find := a[0].Obj(), a[1]
+		o.Exotic = true
+		o.Data = &value.Named{Get: func(ctx context.Context, name string) (value.Value, bool, error) {
+			if _, ok := d.names[name]; !ok {
+				return value.Undefined(), false, nil
+			}
+			v, err := iso.Call(ctx, find, value.Undefined(), []value.Value{value.FromString(name)})
+			return v, err == nil && v.Kind != value.KindUndefined, err
+		}}
+		return value.Undefined(), nil
+	})
 }
 
 // BindDOM exposes doc to scripts as the global document.
 func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
-	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}}
+	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}}
+	d.learn(doc)
 	r.Register("__dom", d.call)
+	d.registerNamed()
 	d.registerWrappers()
 	return d
 }
@@ -285,6 +333,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "setAttr":
 		k := attrKey(n, toStr(arg(1)))
 		n.SetAttr(k, toStr(arg(2)))
+		if k == "id" || k == "name" {
+			d.names[toStr(arg(2))] = struct{}{}
+		}
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
@@ -442,6 +493,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if err != nil {
 			return nil, err
 		}
+		d.learn(frag)
 		target := n
 		if n.Content != nil {
 			target = n.Content
@@ -455,12 +507,14 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if err != nil {
 			return nil, err
 		}
+		d.learn(frag)
 		return d.ID(frag), nil
 	case "parseDocument":
 		doc, err := dom.ParseString(toStr(arg(0)))
 		if err != nil {
 			return nil, err
 		}
+		d.learn(doc)
 		return d.ID(doc), nil
 	case "contains":
 		return n != nil && n.Contains(node(1)), nil

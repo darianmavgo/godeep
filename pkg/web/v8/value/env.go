@@ -1,5 +1,7 @@
 package value
 
+import "context"
+
 // ScopeInfo describes the variables of an Env, for the code that has to find
 // them by name: direct eval and with.
 type ScopeInfo struct {
@@ -64,4 +66,11 @@ type Namespace struct {
 	// Ready, if set, runs the module before the first use of a deferred
 	// namespace.
 	Ready func() error
+}
+
+// Named is the Data of an Exotic object some of whose properties are found by
+// name when they are asked for, such as the elements of a page that are
+// properties of its window.
+type Named struct {
+	Get func(ctx context.Context, name string) (v Value, ok bool, err error)
 }

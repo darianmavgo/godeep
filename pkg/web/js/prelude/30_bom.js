@@ -19,7 +19,23 @@
 
   // ---- Window as EventTarget ----------------------------------------------
   function Window() {}
-  Object.setPrototypeOf(Window.prototype, EventTarget.prototype);
+  // The elements with an id, and some of those with a name, are properties of
+  // the window (HTML, "Named access on the Window object").
+  const named = Object.create(EventTarget.prototype);
+  if (typeof __namedProps === "function") {
+    __namedProps(named, (key) => {
+      const doc = g.document;
+      if (!doc || /[\0-\x1f]/.test(key)) return undefined;
+      const q = "=\"" + key.replace(/["\\]/g, "\\$&") + "\"]";
+      const list = doc.querySelectorAll("[id" + q + ",embed[name" + q + ",form[name" + q + ",iframe[name" + q + ",img[name" + q + ",object[name" + q);
+      if (!list.length) return undefined;
+      for (const el of list) {
+        if (el.localName === "iframe" && el.getAttribute("name") === key) return el.contentWindow;
+      }
+      return list.length > 1 ? list : list[0];
+    });
+  }
+  Object.setPrototypeOf(Window.prototype, named);
   try { Object.setPrototypeOf(g, Window.prototype); } catch (_) {}
   for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) {
     define(Window.prototype, m, EventTarget.prototype[m]);
