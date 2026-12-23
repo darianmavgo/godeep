@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gioui.org/io/key"
 	"golang.org/x/image/font/sfnt"
@@ -124,17 +125,28 @@ func TestAboutStatus(t *testing.T) {
 	if st := liveStatus(s, machw.Trace{Line: "nvme0: 4 queues"}, nil); st.level != ioBad || !strings.Contains(st.text, "deadline") {
 		t.Errorf("failed: %+v", st)
 	}
-	var l *hwLive
+	was := deskClock.Load()
+	t.Cleanup(func() { deskClock.Store(was) })
+	_, ny, err := loadZone("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deskClock.Store(&clockPref{loc: ny})
+	l := &hwLive{boot: time.Date(2026, 12, 23, 18, 26, 0, 0, time.UTC)}
 	for _, c := range []struct {
 		n    hwNode
 		want string
 	}{
+		{hwNode{row: &machw.Row{LastBootState: "online (10 cores active)", LastBootAt: "2026-12-23 18:26"}}, "this boot, 13:26: online (10 cores active) (inferred)"},
+		{hwNode{row: &machw.Row{LastBootState: "ready", LastBootAt: "2026-12-23 18:25"}}, "23 Dec 2026 13:25: ready"},
+		{hwNode{row: &machw.Row{LastBootState: "ready", LastBootAt: "2026-12-20 02:10"}}, "19 Dec 2026 21:10: ready"},
+		{hwNode{row: &machw.Row{LastBootState: "ready", LastBootAt: "2026-12-13 21:50"}}, "13 Dec 2026 21:50: ready"}, // written by hand, in New York's time
 		{hwNode{}, "none recorded"},
 		{hwNode{row: &machw.Row{BootStatus: machw.StatusConfirmed}}, "none recorded"},
 		{hwNode{row: &machw.Row{LastBootState: "no driver", LastBootAt: "2026-12-19 14:27"}}, "none recorded"},
 		{hwNode{off: true, row: &machw.Row{}}, "off: disabled in the device tree"},
-		{hwNode{row: &machw.Row{LastBootState: "ready", LastBootAt: "2026-12-19 14:27"}}, "2026-12-19 14:27: ready"},
-		{hwNode{row: &machw.Row{LastBootState: "RTKit active for gpu0 (AGX)", LastBootAt: "2026-12-19 14:27"}}, "2026-12-19 14:27: RTKit active for gpu0 (AGX) (inferred)"},
+		{hwNode{row: &machw.Row{LastBootState: "ready", LastBootAt: "2026-12-19 14:27"}}, "19 Dec 2026 09:27: ready"},
+		{hwNode{row: &machw.Row{LastBootState: "RTKit active for gpu0 (AGX)", LastBootAt: "2026-12-19 14:27"}}, "19 Dec 2026 09:27: RTKit active for gpu0 (AGX) (inferred)"},
 		{hwNode{row: &machw.Row{LastBootState: "ready", LastBootAt: "1970-01-01 02:23"}}, "date unknown (the clock wasn't set): ready"},
 	} {
 		if got := l.status(&c.n).text; got != c.want {

@@ -3,6 +3,7 @@ package machw
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"godeep/kernel/dev"
 )
@@ -96,4 +97,21 @@ func Inferred(state string) bool {
 		}
 	}
 	return false
+}
+
+// RecordedAt is the moment a row's LastBootAt names. The kernel writes UTC
+// (kernel/logd.go); the entries of KnownNativeEvidence were written by hand
+// from logs and photos in the Mac's own time, New York's in winter. It is
+// false for a date that isn't known: none, or one from before the clock was
+// set.
+func RecordedAt(at string) (time.Time, bool) {
+	loc := time.UTC
+	for _, ev := range KnownNativeEvidence() {
+		if ev.LastBootAt == at {
+			loc = time.FixedZone("EST", -5*60*60)
+			break
+		}
+	}
+	t, err := time.ParseInLocation("2006-01-02 15:04", at, loc)
+	return t, err == nil && t.Year() > 1970
 }

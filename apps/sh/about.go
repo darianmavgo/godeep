@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/ncruces/go-sqlite3"
 
@@ -159,7 +160,7 @@ const (
 	ioGood
 	ioWarn
 	ioBad
-	ioOld // of an earlier boot
+	ioOld // recorded, not from a running driver
 )
 
 type ioStatus struct {
@@ -285,10 +286,14 @@ type hwLive struct {
 	stat  map[string]ioStatus // by node id
 	extra []*hwNode           // running devices without a node
 	src   map[string]string   // by node id: the driver this build runs
+	boot  time.Time           // when this boot of the Mac began; zero: not known, or not the Mac
 }
 
 func readHWLive(env Env, t *hwTree) *hwLive {
 	l := &hwLive{stat: map[string]ioStatus{}, src: map[string]string{}}
+	if now := wallNow(env)(); t.live && !env.Boot.IsZero() && now.Year() > 2000 { // else the clock isn't set
+		l.boot = now.Add(-time.Since(env.Boot)).Truncate(time.Minute) // records have minutes
+	}
 	list := env.Dev.List()
 	names := map[string]bool{}
 	for _, s := range list {
@@ -392,12 +397,17 @@ func (l *hwLive) status(n *hwNode) ioStatus {
 	if r == nil || r.LastBootState == "" || r.LastBootState == noDriver {
 		return ioStatus{text: "none recorded"}
 	}
-	when := r.LastBootAt
-	if when == "" || strings.HasPrefix(when, "1970") {
-		when = "date unknown (the clock wasn't set)"
+	when := "date unknown (the clock wasn't set)"
+	full := when
+	if at, ok := machw.RecordedAt(r.LastBootAt); ok {
+		at = at.In(deskZone())
+		when, full = at.Format("2 Jan 2006 15:04"), at.Format("2 Jan 2006 15:04 MST")
+		if l != nil && !l.boot.IsZero() && !at.Before(l.boot) {
+			when, full = "this boot, "+at.Format("15:04"), full+", in this boot"
+		}
 	}
 	st := ioStatus{level: ioOld, text: when + ": " + r.LastBootState,
-		more: [][2]string{{"Recorded", when}, {"Recorded state", r.LastBootState}}}
+		more: [][2]string{{"Recorded", full}, {"Recorded state", r.LastBootState}}}
 	if machw.Inferred(r.LastBootState) {
 		st.text += " (inferred)"
 		st.more = append(st.more, [2]string{"How it is known", "GoDeep's boot, or the device that uses this one, was running; it reported nothing itself"})
@@ -450,7 +460,7 @@ func (t *hwTree) inGroup(l *hwLive, id string) []*hwNode {
 // about says whose tree this is and where the statuses are from.
 func (t *hwTree) about() string {
 	if t.live {
-		return "This Mac's boot device tree. A status with a date is from an earlier boot; the others are live."
+		return "This Mac's boot device tree. A status with a date is from an earlier boot; the others are from this one."
 	}
 	return "This machine isn't the Mac: the tree is the one built into GoDeep, and each status is from the Mac's last recorded boot."
 }
