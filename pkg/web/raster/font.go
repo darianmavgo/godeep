@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
@@ -17,14 +18,17 @@ type Face struct {
 	Ascent  float64
 	Descent float64
 	LineGap float64
-	Size    float64
+	// Widest is the room any letter needs, 0 if that isn't known.
+	Widest float64
+	Size   float64
 
 	fonts    *Fonts
 	key      fontKey
-	asciiAdv [128]fixed.Int26_6
+	asciiAdv [128]float64
 	hasASCII bool
+	advances map[rune]float64 // of other characters
 	kernMu   sync.Mutex
-	kerns    map[[2]rune]fixed.Int26_6
+	kerns    map[[2]rune]float64
 
 	glyphMu    sync.Mutex
 	glyphs     map[glyphKey]glyph
@@ -32,7 +36,7 @@ type Face struct {
 }
 
 // kern is how much closer b stands to a than their widths say.
-func (f *Face) kern(a, b rune) fixed.Int26_6 {
+func (f *Face) kern(a, b rune) float64 {
 	if a == ' ' && b == ' ' {
 		return 0
 	}
@@ -41,9 +45,13 @@ func (f *Face) kern(a, b rune) fixed.Int26_6 {
 	key := [2]rune{a, b}
 	k, ok := f.kerns[key]
 	if !ok {
-		k = f.Face.Kern(a, b)
+		if x, fine := f.Face.(fineFace); fine {
+			k = x.fineKern(a, b)
+		} else {
+			k = float64(f.Face.Kern(a, b)) / 64
+		}
 		if f.kerns == nil || len(f.kerns) > 20000 {
-			f.kerns = map[[2]rune]fixed.Int26_6{}
+			f.kerns = map[[2]rune]float64{}
 		}
 		f.kerns[key] = k
 	}
@@ -134,7 +142,7 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 				f.hasASCII = false // measuring it says that it's wanted
 				break
 			}
-			f.asciiAdv[r] = g.adv + key.gap
+			f.asciiAdv[r] = g.adv + float64(key.gap)/64
 		}
 		fs.cache[key] = f
 		return f
@@ -163,10 +171,8 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 		key:      key,
 		hasASCII: true,
 	}
-	for r := rune(0); r < 128; r++ {
-		if a, ok := xf.GlyphAdvance(r); ok {
-			f.asciiAdv[r] = a + key.gap
-		}
+	for r := range f.asciiAdv {
+		f.asciiAdv[r] = f.Face.(fineFace).fineAdvance(rune(r)) + float64(key.gap)/64
 	}
 	gap := math.Round(float64(m.Height)/64 - float64(m.Ascent+m.Descent)/64)
 	if gap > 0 {
@@ -174,6 +180,7 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 	}
 	if l := ff.lines; l != nil {
 		f.Ascent, f.Descent, f.LineGap = math.Round(l.ascent*sizePx), math.Round(l.descent*sizePx), math.Round(l.gap*sizePx)
+		f.Widest = math.Round(l.widest * sizePx)
 	}
 	fs.cache[key] = f
 	return f
@@ -191,10 +198,12 @@ func pickVariant(vs []*fontFile, weight int, italic bool) *fontFile {
 		if dw < 0 {
 			dw = -dw
 		}
-		if weight > 500 && v.weight < weight || weight <= 500 && v.weight > weight {
-			dw += 500
+		// The nearest one, and the heavier of two that are as near, as in
+		// Chrome with the fonts of Windows.
+		score += 2 * dw
+		if v.weight < weight {
+			score++
 		}
-		score += dw
 		if score < bestScore {
 			best, bestScore = v, score
 		}
@@ -207,19 +216,59 @@ func (f *Face) Measure(s string) float64 {
 	if f == nil || f.Face == nil || s == "" {
 		return 0
 	}
-	var adv fixed.Int26_6
+	adv := 0.0
 	prev := rune(-1)
 	for _, r := range s {
 		if prev >= 0 { // as font.Drawer does
 			adv += f.kern(prev, r)
 		}
 		prev = r
-		if r < 128 && f.hasASCII {
-			adv += f.asciiAdv[r]
-			continue
-		}
-		a, _ := f.Face.GlyphAdvance(r) // the box of a character the font lacks has a width too
-		adv += a + f.key.gap
+		adv += f.advance(r)
 	}
-	return float64(adv) / 64
+	return adv
 }
+
+// advance is the width of r with the letter spacing. The box of a character
+// that the font lacks has a width too.
+func (f *Face) advance(r rune) float64 {
+	if r < 128 && r >= 0 && f.hasASCII {
+		return f.asciiAdv[r]
+	}
+	gap := float64(f.key.gap) / 64
+	switch x := f.Face.(type) {
+	case *webFace: // it keeps them itself, and what they are changes when it loads
+		return x.fineAdvance(r) + gap
+	case fineFace:
+		f.kernMu.Lock()
+		defer f.kernMu.Unlock()
+		a, ok := f.advances[r]
+		if !ok {
+			a = x.fineAdvance(r)
+			if f.advances == nil || len(f.advances) > 20000 {
+				f.advances = map[rune]float64{}
+			}
+			f.advances[r] = a
+		}
+		return a + gap
+	}
+	a, _ := f.Face.GlyphAdvance(r)
+	return float64(a)/64 + gap
+}
+
+// SpaceKern is how much closer or further apart the ends of before and after
+// are with a space between them than the widths of the three say.
+func (f *Face) SpaceKern(before, after string) float64 {
+	a, _ := utf8.DecodeLastRuneInString(before)
+	b, _ := utf8.DecodeRuneInString(after)
+	k := 0.0
+	if a != utf8.RuneError && a > ' ' {
+		k += f.kern(a, ' ')
+	}
+	if b != utf8.RuneError && b > ' ' {
+		k += f.kern(' ', b)
+	}
+	return k
+}
+
+// PairKern is how much closer b stands to a than their widths say.
+func (f *Face) PairKern(a, b rune) float64 { return f.kern(a, b) }

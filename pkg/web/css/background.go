@@ -251,6 +251,9 @@ func splitBackground(val string) bgParts {
 	if len(pos) > 0 {
 		p.x = strings.Join(pos, " ")
 		p.y = p.x
+		if _, ok := parseLen(p.x); ok {
+			p.y = "50%" // one length is for the other axis
+		}
 	}
 	return p
 }

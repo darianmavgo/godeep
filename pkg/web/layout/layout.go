@@ -43,6 +43,7 @@ type Box struct {
 	clamped  float64    // the height of the first line that line-clamp leaves out
 	Merged   bool       // a cell whose borders are among its table's Rules
 	Rules    []Rule
+	least    float64 // the least height of its content
 	base     float64 // the baseline, when no line has it (an empty text field)
 
 	Children  []*Box // in the order of the document
@@ -173,6 +174,10 @@ type floatRect struct {
 type engine struct {
 	styles       map[*dom.Node]*css.Style
 	pseudoStyles map[*dom.Node]*css.Style
+	pseudoMarker map[*dom.Node]*dom.Node
+	numbers      map[*dom.Node]int // of the items of the lists that have been counted
+	counted      map[*dom.Node]bool
+	contents     map[contentKey]string // of counters and quotes, nil until one is asked for
 	pseudoBefore map[*dom.Node]*dom.Node
 	pseudoAfter  map[*dom.Node]*dom.Node
 	replaced     map[*dom.Node]image.Image
@@ -306,7 +311,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		return nil
 	}
 	st := e.style(n)
-	if st.Display == "none" || n.HasAttr("hidden") || n.HasAttr("popover") || (n.Tag == "dialog" && !n.HasAttr("open")) {
+	if st.Display == "none" || n.HasAttr("popover") || (n.Tag == "dialog" && !n.HasAttr("open")) {
 		return nil
 	}
 	if n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden") {
@@ -530,7 +535,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	}
 	defer func() { e.posCB = savedPosCB }()
 
-	establishesBFC := item || st.Overflow == "hidden" ||
+	establishesBFC := item || inColumns(st) || st.Overflow == "hidden" ||
 		st.Float == "left" || st.Float == "right" ||
 		st.Position == "absolute" || st.Position == "fixed" ||
 		st.Display == "inline-block" || st.FlowRoot || st.Display == "table" || st.Display == "inline-table" ||
@@ -554,6 +559,13 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 	}()
 
+	b.least = 0
+	if mh, ok := css.Resolve(st.MinHeight, font, cbH); ok && st.MinHeight.Unit != css.UnitAuto {
+		if st.BoxSizing == "border-box" {
+			mh -= pad[0] + pad[2] + bw[0] + bw[2]
+		}
+		b.least = max(mh, 0)
+	}
 	switch {
 	case IsMenu(n):
 		contentH = e.layoutMenu(b, n, st, contentX, contentY, contentW, specH, heightSet)
@@ -567,12 +579,17 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		contentH = e.layoutFlex(b, n, st, contentX, contentY, contentW, specH, heightSet, &absNodes)
 	default:
 		segs := e.partition(n)
-		if len(segs) == 1 && segs[0].block == nil {
+		if inColumns(st) {
+			contentH = e.columns(b, segs, st, contentX, contentY, contentW, specH, heightSet)
+		} else if len(segs) == 1 && segs[0].block == nil {
 			b.Lines = e.wrapLines(b, segs[0].inlines, st, contentX, contentY, contentW, childCBH)
 			for _, ln := range b.Lines {
 				if bottom := ln.Y + ln.H - contentY; bottom > contentH {
 					contentH = bottom
 				}
+			}
+			if (st.TrimOver != "" || st.TrimUnder != "") && len(b.Lines) > 0 {
+				contentH = e.trimLines(b, st, contentY)
 			}
 		} else {
 			contentH = e.flow(b, segs, st, contentX, contentY, contentW, childCBH, inFlow, heightSet)
@@ -624,6 +641,11 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			if mh > contentH {
 				contentH = mh
 			}
+		}
+	}
+	if st.Display == "list-item" && !st.ListInside {
+		if h := e.marker(b, n, st, contentX, contentY); h > contentH && !heightSet {
+			contentH = h
 		}
 	}
 	// A button's content is in the middle of it. Flex and grid place their own.
@@ -704,6 +726,8 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 			col = color.NRGBA{R: 0x75, G: 0x75, B: 0x75, A: 255} // Chromium's default
 			if st.Placeholder != nil {
 				col = st.Placeholder.Color
+				col.A = uint8(math.Round(float64(col.A) * st.Placeholder.Opacity))
+				face = e.styleFace(st.Placeholder)
 			}
 		}
 	} else if n.Tag == "input" && inType == "password" {
@@ -1129,6 +1153,12 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		line += e.intrinsicInlineWidth(seg.inlines, cbW)
 		maxW = max(maxW, line)
 	}
+	if inColumns(st) {
+		maxW = max(maxW, st.ColumnWidth)
+		if n := float64(st.ColumnCount); n > 0 {
+			maxW = maxW*n + columnGap(st)*(n-1)
+		}
+	}
 	return clamp(maxW + chrome)
 }
 
@@ -1284,16 +1314,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		if heightSet && specH > availH {
 			availH = specH
 		}
-		if st.MinHeight.Unit != css.UnitAuto {
-			if mh, ok := css.Resolve(st.MinHeight, st.FontSize, e.posCB[3]); ok {
-				if st.BoxSizing == "border-box" {
-					mh -= b.Pad[0] + b.Pad[2] + b.BorderW[0] + b.BorderW[2]
-				}
-				if mh > availH {
-					availH = mh
-				}
-			}
-		}
+		availH = max(availH, b.least)
 		if availH > usedH && len(boxes) > 0 {
 			extra := availH - usedH
 			totalGrow := 0.0
@@ -1330,8 +1351,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 								ch.ContentH += add
 							}
 						} else {
-							ch.H = newH
-							ch.ContentH += add
+							e.stretch(ch, add)
 						}
 						dy += add
 					}
@@ -1502,6 +1522,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		if len(lines) == 1 && heightSet && (specH > crossH || st.FlexWrap != "wrap" && st.FlexWrap != "wrap-reverse") {
 			crossH = specH
 		}
+		if len(lines) == 1 {
+			crossH = max(crossH, b.least)
+		}
 		for _, ch := range boxes {
 			mtAuto := ch.Style != nil && ch.Style.Margin[0].Unit == css.UnitAuto
 			mbAuto := ch.Style != nil && ch.Style.Margin[2].Unit == css.UnitAuto
@@ -1648,6 +1671,8 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 		return iw, ih
 	}
 	switch {
+	case n.Tag == "img" && img != nil && iw > 0 && ih > 0:
+		return iw, ih // the attributes are its width and height in CSS
 	case aok && bok:
 		return aw, ah
 	case img != nil && aok && iw > 0:
@@ -1701,8 +1726,8 @@ func (e *engine) pseudoNode(host *dom.Node, tag string, pst *css.Style, cache *m
 		return pn
 	}
 	pn := &dom.Node{Type: dom.TypeElement, Tag: tag, Parent: host}
-	if pst.Content != "" {
-		pn.Children = []*dom.Node{{Type: dom.TypeText, Text: pst.Content, Parent: pn}}
+	if text := e.content(host, tag, pst); text != "" {
+		pn.Children = []*dom.Node{{Type: dom.TypeText, Text: text, Parent: pn}}
 	}
 	(*cache)[host] = pn
 	if e.pseudoStyles == nil {
@@ -1725,8 +1750,11 @@ func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 		kids = n.Children
 	}
 	if n.Type == dom.TypeElement {
-		if st := e.styles[n]; st != nil && (st.Before != nil || st.After != nil) {
-			out := make([]*dom.Node, 0, len(kids)+2)
+		if st := e.styles[n]; st != nil && (st.Before != nil || st.After != nil || st.ListInside && st.Display == "list-item") {
+			out := make([]*dom.Node, 0, len(kids)+3)
+			if m := e.markerInside(n, st); m != nil {
+				out = append(out, m)
+			}
 			if st.Before != nil {
 				out = append(out, e.pseudoNode(n, "::before", st.Before, &e.pseudoBefore))
 			}
@@ -1929,12 +1957,6 @@ func marginUsed(l css.Length, font, cbW float64) (v float64, auto bool) {
 }
 
 func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
-	if st.FontSize <= 0 {
-		if st.LineHeight.Unit == css.UnitPx && st.LineHeight.Value > 0 {
-			return st.LineHeight.Value, st.LineHeight.Value, 0
-		}
-		return 0, 0, 0
-	}
 	face := e.styleFace(st)
 	explicitLH := false
 	switch st.LineHeight.Unit {
@@ -1974,6 +1996,7 @@ func (e *engine) collect(nodes []*dom.Node, cbW, cbH float64, forMeasure bool) [
 	for _, n := range nodes {
 		e.collectOne(n, cbW, cbH, forMeasure, &out)
 	}
+	e.acrossElements(out)
 	return out
 }
 
@@ -1997,7 +2020,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		return
 	}
 	st := e.style(n)
-	if st.Display == "none" || n.HasAttr("hidden") || n.HasAttr("popover") || (n.Tag == "dialog" && !n.HasAttr("open")) {
+	if st.Display == "none" || n.HasAttr("popover") || (n.Tag == "dialog" && !n.HasAttr("open")) {
 		return
 	}
 	if n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden") {
@@ -2145,9 +2168,10 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		e.collectOne(c, cbW, cbH, forMeasure, out)
 	}
 	e.inside = inside
-	if len(*out) > before {
-		gap(padR+st.BorderWidth[1], n)
-		gap(marR, n.Parent)
+	gap(padR+st.BorderWidth[1], n)
+	gap(marR, n.Parent)
+	if len(*out) == before && before == first && !forMeasure && !e.quirks { // it has a place, though there is nothing in it
+		*out = append(*out, atom{kind: atomGap, st: st, face: e.styleFace(st), node: n, upright: e.standing(n)})
 	}
 	if d := relativeOffset(st, cbW, cbH); d != [2]float64{} && !forMeasure {
 		for i := first; i < len(*out); i++ {

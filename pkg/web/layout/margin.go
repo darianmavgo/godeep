@@ -40,7 +40,7 @@ func opens(n *dom.Node, st *css.Style) bool {
 	case "html", "button", "fieldset", "input", "select", "textarea":
 		return false
 	}
-	return st.Overflow != "hidden" && !st.ScrollY && !st.FlowRoot && st.LineClamp == 0 &&
+	return !inColumns(st) && st.Overflow != "hidden" && !st.ScrollY && !st.FlowRoot && st.LineClamp == 0 &&
 		st.Float != "left" && st.Float != "right" && !outOfFlow(st)
 }
 
@@ -133,7 +133,7 @@ func (e *engine) blank(nodes []*dom.Node) bool {
 
 // hidden reports whether n has no box.
 func (e *engine) hidden(n *dom.Node) bool {
-	return e.style(n).Display == "none" || n.HasAttr("hidden") || n.HasAttr("popover") || n.Tag == "dialog" && !n.HasAttr("open") ||
+	return e.style(n).Display == "none" || n.HasAttr("popover") || n.Tag == "dialog" && !n.HasAttr("open") ||
 		n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden")
 }
 
@@ -239,7 +239,7 @@ func (e *engine) flow(b *Box, segs []segment, st *css.Style, x, y, w, cbH float6
 	switch {
 	case top: // there is nothing in it but margins, which are outside
 		return cy - y
-	case open && !heightSet && b.Pad[2]+b.BorderW[2] == 0:
+	case open && !heightSet && b.Pad[2]+b.BorderW[2] == 0 && !closedDetails(b.Node):
 		b.end = last
 		return cy - y
 	}
@@ -276,4 +276,10 @@ func (e *engine) addFloat(b, child *Box, side string, x, y, w float64) {
 	shiftBox(child, fx+child.Margin[3]+child.moved[0]-child.X, fy+child.Margin[0]+child.moved[1]-child.Y)
 	b.Children = append(b.Children, child)
 	e.floats = append(e.floats, floatRect{side: side, x: fx, y: fy, w: fw, h: fh})
+}
+
+// closedDetails reports whether n is a <details> that shows only its summary.
+// What it hides stands below that, so margins end there.
+func closedDetails(n *dom.Node) bool {
+	return n != nil && n.Tag == "details" && !n.HasAttr("open")
 }

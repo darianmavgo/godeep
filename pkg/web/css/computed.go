@@ -38,6 +38,8 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return cssColor(st.Background)
 	case "background-image":
 		return or(st.BackgroundImage, "none")
+	case "text-decoration-line", "text-decoration":
+		return decorationText(st.Decoration.Lines)
 	case "mask-image":
 		return or(st.MaskImage, "none")
 	case "table-layout":
@@ -111,6 +113,38 @@ func (st *Style) Computed(prop string, used *Used) string {
 			return "normal"
 		}
 		return cssPx(st.LetterSpacing)
+	case "column-count":
+		if st.ColumnCount > 0 {
+			return strconv.Itoa(st.ColumnCount)
+		}
+		return "auto"
+	case "column-width":
+		if st.ColumnWidth > 0 {
+			return cssPx(st.ColumnWidth)
+		}
+		return "auto"
+	case "word-spacing":
+		return cssPx(st.WordSpacing)
+	case "font-variant", "font-variant-caps":
+		if st.SmallCaps == "" {
+			return "normal"
+		}
+		return st.SmallCaps
+	case "tab-size":
+		switch st.TabSize.Unit {
+		case UnitNumber:
+			return cssNumber(st.TabSize.Value)
+		case UnitPx:
+			return cssPx(st.TabSize.Value)
+		}
+		return "8"
+	case "list-style-type":
+		return or(st.ListType, "disc")
+	case "list-style-position":
+		if st.ListInside {
+			return "inside"
+		}
+		return "outside"
 	case "text-transform":
 		return or(st.TextTransform, "none")
 	case "text-overflow":
@@ -281,6 +315,9 @@ func (st *Style) Computed(prop string, used *Used) string {
 	case "grid-template-areas":
 		return or(st.GridTemplateAreas, "none")
 	case "content":
+		if st.ContentParts != nil {
+			return contentValue(st.ContentParts)
+		}
 		if st.HasContent {
 			return strconv.Quote(st.Content)
 		}

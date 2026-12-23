@@ -8,7 +8,15 @@ address, blockquote, pre, figure, figcaption, hr, form, aside, dialog,
 details, summary, fieldset, legend, c-wiz { display: block; }
 center { display: block; text-align: center; }
 li { display: list-item; }
-table { display: table; box-sizing: border-box; text-align: left; border-spacing: 2px; border-collapse: separate; }
+q::before { content: open-quote; }
+q::after { content: close-quote; }
+ul, menu, dir { list-style-type: disc; }
+ol { list-style-type: decimal; }
+ul ul, ol ul, menu ul, dir ul { list-style-type: circle; }
+ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square; }
+details > summary:first-of-type { display: list-item; list-style: disclosure-closed inside; }
+details[open] > summary:first-of-type { list-style-type: disclosure-open; }
+table { display: table; box-sizing: border-box; border-spacing: 2px; border-collapse: separate; }
 caption { display: table-caption; text-align: center; }
 col { display: table-column; }
 colgroup { display: table-column-group; }
@@ -25,6 +33,7 @@ span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub,
 img, canvas, button, input, select, textarea { display: inline-block; }
 input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: #000000; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }
 button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px solid #767676; background-color: #efefef; text-align: center; }
+input::placeholder, textarea::placeholder { color: #757575; }
 input { padding: 1px 2px; border: 2px solid #767676; background-color: #ffffff; }
 input[type="checkbox"], input[type="radio"], input[type="range"] { padding: 0; border: 0; background-color: transparent; }
 input[type="checkbox"] { margin: 3px 3px 3px 4px; }
@@ -63,7 +72,7 @@ big { font-size: larger; }
 sub { vertical-align: sub; font-size: smaller; }
 sup { vertical-align: super; font-size: smaller; }
 body { margin: 8px; }
-a[href] { color: #0000ee; }
+a[href] { color: #0000ee; text-decoration: underline; }
 hr { border: 1px solid #808080; margin: 0.5em 0; }
 `
 

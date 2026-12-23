@@ -2,6 +2,7 @@ package layout
 
 import (
 	"image"
+	"math"
 	"slices"
 	"strings"
 	"unicode"
@@ -39,8 +40,10 @@ type atom struct {
 	upright
 	margin [4]float64 // of a picture
 
-	keep bool // a space that white-space keeps
-	brk  bool // a line can break before it, inside a word
+	apart bool    // a line can break before it, between two elements
+	keep  bool    // a space that white-space keeps
+	tab   float64 // of a tab: how far apart the places are that it goes to
+	brk   bool    // a line can break before it, inside a word
 }
 
 func (a *atom) width() float64 {
@@ -71,7 +74,7 @@ func canBreak(atoms []atom, i int) bool {
 	}
 	p := &atoms[i]
 	switch {
-	case p.kind == atomBreak:
+	case p.kind == atomBreak || a.apart:
 		return true
 	case a.kind == atomSpace || a.kind == atomBreak || a.kind == atomChance:
 		return false // spaces stay on the line, and may stick out
@@ -88,6 +91,7 @@ func canBreak(atoms []atom, i int) bool {
 // clusterWidth is the width of atoms[i] and what can't be parted from it.
 func clusterWidth(atoms []atom, i int) float64 {
 	w, spaces := atoms[i].width(), 0.0 // the spaces at the end stick out
+	space := false                     // it ends with one that takes in the next
 	for j := i + 1; j < len(atoms); j++ {
 		if atoms[j].kind == atomFloat {
 			continue
@@ -95,13 +99,17 @@ func clusterWidth(atoms []atom, i int) float64 {
 		if a := &atoms[j]; a.kind == atomBreak || a.kind == atomChance || a.kind == atomSpace && a.wrap || canBreak(atoms, j) {
 			break
 		}
-		w += atoms[j].width()
 		switch a := &atoms[j]; {
 		case a.kind == atomSpace && !a.keep:
+			if space {
+				continue
+			}
 			spaces += a.width()
+			space = true
 		case a.kind != atomGap:
-			spaces = 0
+			spaces, space = 0, false
 		}
+		w += atoms[j].width()
 	}
 	return w - spaces
 }
@@ -125,6 +133,7 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 			if !a.keep && (empty || space) {
 				continue
 			}
+			a.at(cur)
 			cur += a.advance
 			trailing += a.advance
 			empty, space = false, !a.keep
@@ -223,7 +232,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			}
 		}()
 		cur.trimSpace()
-		if len(cur.runs) == 0 {
+		if len(cur.runs) == 0 || !force && cur.blank() {
 			if !force {
 				cur = newLine()
 				empty, space = true, false
@@ -257,6 +266,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if clamp != nil && len(lines) > *clamp {
 			break // there is a line more than are shown
 		}
+		a.at(cur.width)
 		breakAll := a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all"
 		if !empty && !breakAll && canBreak(atoms, i) && cur.width+clusterWidth(atoms, i) > limit+slack {
 			flush(false)
@@ -323,7 +333,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				}
 				flush(false)
 			}
-			if last := len(cur.runs) - 1; a.brk && last >= 0 && cur.runs[last].Node == a.node && cur.runs[last].Text != "" && !space {
+			if last := len(cur.runs) - 1; a.brk && last >= 0 && cur.runs[last].Node == a.node && cur.runs[last].Face == a.face && cur.runs[last].Text != "" && !space {
 				cur.runs[last].Text += run.Text
 				cur.runs[last].W += run.W
 				cur.width += run.W
@@ -432,6 +442,16 @@ func (b *built) add(r Run) {
 	b.descent = max(b.descent, r.down-r.rise)
 }
 
+// blank reports whether there is nothing on the line but empty elements.
+func (b *built) blank() bool {
+	for i := range b.runs {
+		if r := &b.runs[i]; r.W != 0 || r.Text != "" || r.Box != nil || r.ImgW != 0 || r.ImgH != 0 {
+			return false
+		}
+	}
+	return len(b.over) == 0
+}
+
 // settle sets the height of the line.
 func (b *built) settle() {
 	if more := b.edges - b.ascent - b.descent; more > 0 {
@@ -522,7 +542,7 @@ func fitting(face *skia.Face, s string, w float64) int {
 }
 
 func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
-	if text == "" || st.FontSize <= 0 {
+	if text == "" {
 		return
 	}
 	face := e.styleFace(st)
@@ -550,7 +570,19 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 				}
 				if i > start {
 					line := text[start:i]
-					*out = append(*out, atom{kind: atomWord, text: line, st: st, face: face, advance: face.Measure(line)})
+					for {
+						word, rest, tab := strings.Cut(line, "\t")
+						if word != "" {
+							e.capitals(word, st, face, func(word string, face *skia.Face) {
+								*out = append(*out, atom{kind: atomWord, text: word, st: st, face: face, advance: face.Measure(word)})
+							})
+						}
+						if !tab {
+							break
+						}
+						*out = append(*out, tabAtom(st, face))
+						line = rest
+					}
 				}
 				start = i + 1
 			}
@@ -561,7 +593,7 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 	keep := st.WhiteSpace == "pre-wrap"
 	breaks := keep || st.WhiteSpace == "pre-line"
 	sp := -1.0
-	space := func(n int) {
+	space := func(n, i, j int) { // text[i:j]
 		if sp < 0 {
 			sp = face.Measure(" ")
 		}
@@ -569,7 +601,7 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 		if n > 1 {
 			s = strings.Repeat(" ", n)
 		}
-		*out = append(*out, atom{kind: atomSpace, text: s, st: st, face: face, advance: sp * float64(n), wrap: wrap, keep: keep})
+		*out = append(*out, atom{kind: atomSpace, text: s, st: st, face: face, advance: (sp+st.WordSpacing)*float64(n) + face.SpaceKern(text[:i], text[j:]), wrap: wrap, keep: keep})
 	}
 	for i := 0; i < len(text); {
 		j := i
@@ -579,12 +611,18 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 				switch {
 				case breaks && text[j] == '\n':
 					if keep && spaces > 0 {
-						space(spaces)
+						space(spaces, i, j)
 					}
 					spaces = 0
 					*out = append(*out, atom{kind: atomBreak, st: st})
 				case keep && text[j] == '\t':
-					spaces += 8
+					if spaces > 0 {
+						space(spaces, i, j)
+					}
+					spaces = 0
+					t := tabAtom(st, face)
+					t.wrap = true
+					*out = append(*out, t)
 				case keep:
 					spaces++
 				default:
@@ -592,7 +630,7 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 				}
 			}
 			if spaces > 0 {
-				space(spaces)
+				space(spaces, i, j)
 			}
 			i = j
 			continue
@@ -601,9 +639,63 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 			j++
 		}
 		splitWord(text[i:j], st.WordBreak == "keep-all", func(w string, brk bool) {
-			*out = append(*out, atom{kind: atomWord, text: w, st: st, face: face, advance: face.Measure(w), wrap: wrap, brk: brk})
+			e.capitals(w, st, face, func(w string, face *skia.Face) {
+				*out = append(*out, atom{kind: atomWord, text: w, st: st, face: face, advance: face.Measure(w), wrap: wrap, brk: brk})
+				brk = false
+			})
 		})
 		i = j
+	}
+}
+
+// tabAtom is a tab, which goes on to the next of the places it stops at.
+func tabAtom(st *css.Style, face *skia.Face) atom {
+	size := 8 * face.Measure(" ")
+	switch st.TabSize.Unit {
+	case css.UnitNumber:
+		size = st.TabSize.Value * face.Measure(" ")
+	case css.UnitPx:
+		size = st.TabSize.Value
+	}
+	return atom{kind: atomSpace, text: " ", st: st, face: face, advance: size, tab: size, keep: true}
+}
+
+// at gives a tab the width it has when it begins x from the start of a line.
+func (a *atom) at(x float64) {
+	if a.tab > 0 {
+		a.advance = a.tab - math.Mod(x, a.tab)
+		if a.advance < a.face.Measure(" ")/2 {
+			a.advance += a.tab
+		}
+	}
+}
+
+// capitals calls add for each part of a word that is drawn with one font.
+// With small capitals, small letters are capitals of a smaller font.
+func (e *engine) capitals(word string, st *css.Style, face *skia.Face, add func(string, *skia.Face)) {
+	if st.SmallCaps == "" {
+		add(word, face)
+		return
+	}
+	cp := *st
+	cp.FontSize *= 0.7
+	less := e.styleFace(&cp)
+	small := func(r rune) bool {
+		return unicode.IsLower(r) || st.SmallCaps == "all-small-caps" && unicode.IsUpper(r)
+	}
+	for word != "" {
+		first, _ := utf8.DecodeRuneInString(word)
+		is := small(first)
+		end := strings.IndexFunc(word, func(r rune) bool { return small(r) != is })
+		if end < 0 {
+			end = len(word)
+		}
+		if is {
+			add(strings.ToUpper(word[:end]), less)
+		} else {
+			add(word[:end], face)
+		}
+		word = word[end:]
 	}
 }
 
@@ -632,7 +724,7 @@ func isSpace(c byte) bool {
 func splitWord(s string, keepAll bool, add func(part string, brk bool)) {
 	plain := true
 	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 || s[i] == '-' && i > 0 && i < len(s)-1 {
+		if s[i] >= 0x80 || i > 0 && strings.IndexByte("([{<", s[i]) >= 0 || i < len(s)-1 && (s[i] == '?' || s[i] == '-') {
 			plain = false
 			break
 		}
@@ -662,6 +754,10 @@ func splitWord(s string, keepAll bool, add func(part string, brk bool)) {
 		if i > start {
 			ok := false
 			switch {
+			case prev < 0x80 && r < 0x80 && prev != '-':
+				ok = parts(prev, r)
+			case prev == '-' && r < 0x80 && !unicode.IsDigit(r):
+				ok = parts(prev, r)
 			case prev == '-' || prev == '\u2010' || prev == '–' || prev == '—':
 				// Between digits too (330-331), but not after a minus sign.
 				ok = i > 1 && unicode.IsLetter(r) || unicode.IsDigit(r) && (unicode.IsLetter(prev2) || unicode.IsDigit(prev2))
@@ -689,4 +785,50 @@ const (
 func isWide(r rune) bool {
 	return r >= 0x1100 && (r <= 0x115f || r >= 0x2e80 && r <= 0xa4cf || r >= 0xac00 && r <= 0xd7a3 ||
 		r >= 0xf900 && r <= 0xfaff || r >= 0xff00 && r <= 0xff60 || r >= 0x20000 && r <= 0x3fffd)
+}
+
+// parts reports whether a line can end between two characters of ASCII, a
+// after another one, as in Chrome.
+func parts(a, b rune) bool {
+	switch a {
+	case '-':
+		return !strings.ContainsRune("!$),./:;?]}", b)
+	case '?':
+		return !strings.ContainsRune("!\"'),./:;?]}", b)
+	}
+	return strings.ContainsRune("([{<", b) && strings.ContainsRune("!\"#%&)*+,.:;=>\\]|}~", a)
+}
+
+// acrossElements does for the ends of elements what is done for words inside
+// one: text comes closer to what follows it in the same font, and lines can
+// break between some characters.
+func (e *engine) acrossElements(atoms []atom) {
+	for i := 1; i < len(atoms); i++ {
+		a, b := &atoms[i-1], &atoms[i]
+		if a.node == b.node || a.face == nil || a.text == "" || b.text == "" {
+			continue
+		}
+		last, _ := utf8.DecodeLastRuneInString(a.text)
+		first, _ := utf8.DecodeRuneInString(b.text)
+		if a.face == b.face {
+			a.advance += a.face.PairKern(last, first)
+		}
+		if a.kind == atomWord && b.kind == atomWord && last < 0x80 && first < 0x80 && parts(last, first) {
+			b.apart = e.wrapBetween(a.node, b.node)
+		}
+	}
+}
+
+// wrapBetween reports whether lines can break between the elements a and b,
+// as the innermost element around both says.
+func (e *engine) wrapBetween(a, b *dom.Node) bool {
+	for ; b != nil && b.Type == dom.TypeElement; b = b.Parent {
+		for p := a; p != nil; p = p.Parent {
+			if p == b {
+				ws := e.style(b).WhiteSpace
+				return ws != "nowrap" && ws != "pre"
+			}
+		}
+	}
+	return false
 }

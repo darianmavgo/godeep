@@ -31,7 +31,9 @@ type Rule struct {
 	Origin Origin
 	Spec   [3]int
 	Media  string // optional @media query evaluated dynamically against viewport/theme
+	Layer  string // the  it is in, a.b if that is in another one
 	base   int    // added to the Order of its declarations
+	place  uint16 // of its layer, from the weakest on
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -86,10 +88,15 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 	if k >= len(s) {
 		return len(s)
 	}
+	prelude := s[j:k]
 	if s[k] == ';' {
+		if strings.EqualFold(name, "layer") { // only their order
+			for _, l := range layerNames(prelude) {
+				*rules = append(*rules, Rule{Origin: origin, Layer: l})
+			}
+		}
 		return k + 1
 	}
-	prelude := s[j:k]
 	body, after := readBlock(s, k)
 	switch strings.ToLower(name) {
 	case "media":
@@ -105,7 +112,21 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 			}
 		}
 		*rules = append(*rules, inner...)
-	case "layer", "supports":
+	case "layer":
+		in := unnamedLayer()
+		if names := layerNames(prelude); len(names) > 0 {
+			in = names[0]
+		}
+		inner := Parse(body, origin, order)
+		for i := range inner {
+			if inner[i].Layer != "" {
+				inner[i].Layer = in + "." + inner[i].Layer
+			} else {
+				inner[i].Layer = in
+			}
+		}
+		*rules = append(append(*rules, Rule{Origin: origin, Layer: in}), inner...)
+	case "supports":
 		*rules = append(*rules, Parse(body, origin, order)...)
 	}
 	return after
@@ -513,6 +534,10 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		}
 		return
 	}
+	if names := varShorthands[prop]; names != nil && strings.Contains(val, "var(") {
+		emitWhole(prop, names, val, imp, order, out)
+		return
+	}
 	switch prop {
 	case "margin", "padding":
 		sides := varSides(val)
@@ -603,10 +628,10 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "-webkit-mask-image", "mask", "-webkit-mask", "box-shadow", "opacity", "visibility", "pointer-events", "transform", "transform-origin", "translate", "rotate", "scale",
 		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
-		"gap", "column-gap", "row-gap",
+		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "appearance", "-webkit-appearance", "content",
 		"font-size", "font-weight", "font-style", "font-family",
-		"text-align", "text-decoration", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "vertical-align", "color-scheme",
+		"text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
@@ -682,8 +707,35 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "overflow":
 		emit("overflow-x", val, imp, order, out)
 		emit("overflow-y", val, imp, order, out)
+	case "-webkit-column-count", "-webkit-column-width", "-webkit-column-span", "-webkit-column-gap":
+		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
+	case "-moz-tab-size", "-o-tab-size":
+		emit("tab-size", val, imp, order, out)
+	case "font-variant":
+		caps := "normal"
+		for _, f := range strings.Fields(strings.ToLower(val)) {
+			if f == "small-caps" || f == "all-small-caps" {
+				caps = f
+			}
+		}
+		if parseWide(val) != notWide || strings.Contains(val, "var(") {
+			caps = val
+		}
+		emit("font-variant-caps", caps, imp, order, out)
+	case "page-break-inside", "-webkit-column-break-inside":
+		emit("break-inside", val, imp, order, out)
+	case "columns", "-webkit-columns":
+		emit("column-count", val, imp, order, out) // each takes its own from it
+		emit("column-width", val, imp, order, out)
+	case "list-style":
+		emit("list-style-type", val, imp, order, out) // each takes its own from it
+		emit("list-style-position", val, imp, order, out)
 	case "outline":
 		expandOutline(val, imp, order, out)
+	case "text-decoration", "-webkit-text-decoration":
+		expandDecoration(val, imp, order, out)
+	case "-webkit-text-decoration-line", "-webkit-text-decoration-style", "-webkit-text-decoration-color", "-webkit-clip-path":
+		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "-webkit-filter", "-webkit-backdrop-filter":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "flex-flow":
@@ -709,6 +761,9 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		expandBackground(val, imp, order, out)
 	case "background-position":
 		emit("background-position-x", val, imp, order, out)
+		if l, ok := parseLen(val); ok && l.Unit != UnitAuto {
+			val = "50%" // one length is for the other axis
+		}
 		emit("background-position-y", val, imp, order, out)
 	case "border":
 		expandBorder(val, imp, order, out)
@@ -952,7 +1007,7 @@ func isFontSizeToken(tok string) bool {
 	case "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large", "smaller", "larger":
 		return true
 	}
-	if strings.HasPrefix(low, "calc(") || strings.HasPrefix(low, "clamp(") || strings.HasPrefix(low, "min(") || strings.HasPrefix(low, "max(") {
+	if isMathFunc(low) {
 		return true
 	}
 	if l, ok := parseLen(low); ok && l.Unit != UnitAuto && l.Unit != UnitNumber {

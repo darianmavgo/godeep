@@ -693,12 +693,15 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 		ix1, iy1 := ex1+ox-spread, ey1+oy-spread
 		inR := radii.Grow(-spread).Fit(ix1-ix0, iy1-iy0)
 		sigma := blur * 0.5
-		invDenom := 0.0
-		if sigma > 0.25 {
-			invDenom = 1.0 / (sigma * math.Sqrt2)
+		var soft *blurredBox
+		if sigma > 0.25 && ix0 < ix1 && iy0 < iy1 {
+			soft = newBlurredBox(ix0, iy0, ix1, iy1, inR, sigma)
 		}
 		for pyi := y0; pyi < y1; pyi++ {
 			py := float64(pyi) + 0.5
+			if soft != nil {
+				soft.row(py)
+			}
 			row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
 			for pxi := x0; pxi < x1; pxi++ {
 				px := float64(pxi) + 0.5
@@ -709,18 +712,10 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 				var shCov float64
 				if ix0 >= ix1 || iy0 >= iy1 {
 					shCov = 1
+				} else if soft != nil {
+					shCov = 1 - soft.at(px)
 				} else {
-					sd := roundedRectSDF(px, py, ix0, iy0, ix1, iy1, inR)
-					if invDenom == 0 {
-						shCov = 0.5 + sd
-						if shCov < 0 {
-							shCov = 0
-						} else if shCov > 1 {
-							shCov = 1
-						}
-					} else {
-						shCov = 0.5 * math.Erfc(-sd*invDenom)
-					}
+					shCov = min(1, max(0, 0.5+roundedRectSDF(px, py, ix0, iy0, ix1, iy1, inR)))
 				}
 				a := int(math.Round(float64(c.A) * elemCov * shCov))
 				if a <= 0 {
@@ -754,9 +749,9 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 		return
 	}
 	sigma := blur * 0.5
-	invDenom := 0.0
+	var soft *blurredBox
 	if sigma > 0.25 {
-		invDenom = 1.0 / (sigma * math.Sqrt2)
+		soft = newBlurredBox(sx0, sy0, sx1, sy1, shR, sigma)
 	}
 	for pyi := y0; pyi < y1; pyi++ {
 		py := float64(pyi) + 0.5
@@ -769,7 +764,9 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 		if py > ey0+radius+1 && py < ey1-radius-1 {
 			m0, m1 = int(math.Ceil(ex0+1)), int(math.Floor(ex1-1))
 		}
-		lastSD, lastCov := math.NaN(), 0.0
+		if soft != nil {
+			soft.row(py)
+		}
 		for pxi := x0; pxi < x1; pxi++ {
 			if pxi >= m0 && pxi < m1 {
 				pxi = m1 - 1
@@ -783,27 +780,14 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 					continue
 				}
 			}
-			sd := roundedRectSDF(px, py, sx0, sy0, sx1, sy1, shR)
 			var shCov float64
-			if invDenom == 0 {
-				shCov = 0.5 - sd
-				if shCov <= 0 {
-					continue
-				}
-				if shCov > 1 {
-					shCov = 1
-				}
+			if soft != nil {
+				shCov = soft.at(px)
 			} else {
-				if sd > pad {
-					continue
-				}
-				if sd != lastSD { // it's the same along the sides
-					lastSD, lastCov = sd, 0.5*math.Erfc(sd*invDenom)
-				}
-				shCov = lastCov
-				if shCov <= 0.002 {
-					continue
-				}
+				shCov = min(1, 0.5-roundedRectSDF(px, py, sx0, sy0, sx1, sy1, shR))
+			}
+			if shCov <= 0.002 {
+				continue
 			}
 			cov := shCov * (1 - elemCov)
 			a := int(math.Round(float64(c.A) * cov))

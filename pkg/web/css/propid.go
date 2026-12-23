@@ -109,6 +109,27 @@ const (
 	propWordBreak
 	propLetterSpacing
 	propTextTransform
+	propListStyleType
+	propListStylePosition
+	propColumnCount
+	propColumnWidth
+	propColumnSpan
+	propBreakInside
+	propTabSize
+	propDecorationStyle
+	propDecorationColor
+	propDecorationThickness
+	propUnderlineOffset
+	propSkipInk
+	propClip
+	propClipPath
+	propCounterReset
+	propCounterIncrement
+	propCounterSet
+	propQuotes
+	propWordSpacing
+	propFontVariantCaps
+	propTextBox
 	propAppearance
 	propBGSize
 	propBGRepeat
@@ -133,10 +154,10 @@ const (
 	propViewTransition
 	propWillChange
 	propBlendMode
-	propCount // must remain <= 128 for [2]uint64 bitmask
+	propCount // must remain <= 192 for [3]uint64 bitmask
 )
 
-var _ [128 - propCount]struct{}
+var _ [192 - propCount]struct{}
 
 var propByName = map[string]propID{
 	"font-size":                  propFontSize,
@@ -218,7 +239,14 @@ var propByName = map[string]propID{
 	"-moz-appearance":            propAppearance,
 	"content":                    propContent,
 	"text-align":                 propTextAlign,
-	"text-decoration":            propTextDecoration,
+	"text-decoration-line":       propTextDecoration,
+	"text-decoration-style":      propDecorationStyle,
+	"text-decoration-color":      propDecorationColor,
+	"text-decoration-thickness":  propDecorationThickness,
+	"text-underline-offset":      propUnderlineOffset,
+	"text-decoration-skip-ink":   propSkipInk,
+	"clip":                       propClip,
+	"clip-path":                  propClipPath,
 	"white-space":                propWhiteSpace,
 	"text-overflow":              propTextOverflow,
 	"-webkit-line-clamp":         propLineClamp,
@@ -226,6 +254,20 @@ var propByName = map[string]propID{
 	"word-break":                 propWordBreak,
 	"letter-spacing":             propLetterSpacing,
 	"text-transform":             propTextTransform,
+	"list-style-type":            propListStyleType,
+	"list-style-position":        propListStylePosition,
+	"column-count":               propColumnCount,
+	"column-width":               propColumnWidth,
+	"column-span":                propColumnSpan,
+	"break-inside":               propBreakInside,
+	"tab-size":                   propTabSize,
+	"counter-reset":              propCounterReset,
+	"counter-increment":          propCounterIncrement,
+	"counter-set":                propCounterSet,
+	"quotes":                     propQuotes,
+	"word-spacing":               propWordSpacing,
+	"font-variant-caps":          propFontVariantCaps,
+	"text-box":                   propTextBox,
 	"line-height":                propLineHeight,
 	"width":                      propWidth,
 	"height":                     propHeight,
@@ -269,6 +311,7 @@ var propByName = map[string]propID{
 type declParsed struct {
 	id         propID
 	hasVar     bool
+	whole      string      // the shorthand whose whole value it is
 	wide       wideKeyword // the value is inherit, initial, unset or revert
 	hasRem     bool        // rewritten when the root font size is not 16px
 	lenVal     Length

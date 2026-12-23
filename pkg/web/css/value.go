@@ -155,7 +155,7 @@ func parseLen(s string) (Length, bool) {
 	case "stretch", "-webkit-fill-available", "-moz-available":
 		return Length{Unit: UnitStretch}, true
 	}
-	if strings.HasPrefix(s, "calc(") || strings.HasPrefix(s, "clamp(") || strings.HasPrefix(s, "min(") || strings.HasPrefix(s, "max(") {
+	if isMathFunc(s) {
 		if _, ok := evalMathFuncVP(s, RootFontSize, 100, DefaultViewportW, DefaultViewportH); ok {
 			return Length{Unit: UnitCalc, Expr: s}, true
 		}
@@ -281,6 +281,13 @@ func evalMathFuncVP(s string, fontSize, percentBase, vw, vh float64) (float64, b
 		return evalCalcExprVP(body, fontSize, percentBase, vw, vh)
 	}
 	args := splitTopCommas(body)
+	how := ""
+	if fn == "round" && len(args) > 1 {
+		switch args[0] {
+		case "nearest", "up", "down", "to-zero":
+			how, args = args[0], args[1:]
+		}
+	}
 	vals := make([]float64, 0, len(args))
 	for _, a := range args {
 		v, ok := evalCalcExprVP(a, fontSize, percentBase, vw, vh)
@@ -317,8 +324,60 @@ func evalMathFuncVP(s string, fontSize, percentBase, vw, vh float64) (float64, b
 			}
 		}
 		return m, true
+	case "mod", "rem":
+		if len(vals) != 2 || vals[1] == 0 {
+			return 0, false
+		}
+		m := math.Mod(vals[0], vals[1])
+		if fn == "mod" && m != 0 && (m < 0) != (vals[1] < 0) {
+			m += vals[1]
+		}
+		return m, true
+	case "round":
+		if len(vals) == 1 {
+			vals = append(vals, 1)
+		}
+		if len(vals) != 2 || vals[1] == 0 {
+			return 0, false
+		}
+		v := vals[0] / vals[1]
+		switch how {
+		case "up":
+			v = math.Ceil(v)
+		case "down":
+			v = math.Floor(v)
+		case "to-zero":
+			v = math.Trunc(v)
+		default:
+			v = math.Floor(v + 0.5)
+		}
+		return v * vals[1], true
+	case "abs":
+		if len(vals) == 1 {
+			return math.Abs(vals[0]), true
+		}
+	case "hypot":
+		h := 0.0
+		for _, v := range vals {
+			h = math.Hypot(h, v)
+		}
+		return h, len(vals) > 0
 	}
 	return 0, false
+}
+
+// isMathFunc reports whether s begins with a function that makes a number or
+// a length of others.
+func isMathFunc(s string) bool {
+	open := strings.IndexByte(s, '(')
+	if open < 3 || open > 5 {
+		return false
+	}
+	switch s[:open] {
+	case "calc", "clamp", "min", "max", "mod", "rem", "round", "abs", "hypot":
+		return true
+	}
+	return false
 }
 
 func splitTopCommas(s string) []string {

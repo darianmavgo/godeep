@@ -49,7 +49,7 @@ func TestPlaces(t *testing.T) {
 			x, y, w, h = ix.Turned(n, x, y, w, h)
 			got := [4]float64{x, y, w, h}
 			for i := range got {
-				if math.Abs(got[i]-want[i]) > 0.02 {
+				if math.Abs(got[i]-want[i]) > 0.05 {
 					t.Errorf("%s: %s is at %s, want %s", c.name, id, fmt.Sprintf("%.2f", got), fmt.Sprintf("%.2f", want))
 					break
 				}

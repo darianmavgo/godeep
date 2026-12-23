@@ -187,7 +187,7 @@ func (fs *Fonts) newWebFaceLocked(key fontKey) (*webFace, float64, float64, floa
 		}
 	}
 	fall := fs.faceLocked(fontKey{family: resolveFontFamily(strings.Join(before, ",")), size: key.size, weight: key.weight, italic: key.italic})
-	wf.fall = fall.Face
+	wf.fall = fall.Face.(fineFace)
 	ascent, descent, gap := fall.Ascent, fall.Descent, fall.LineGap
 	// The line's height is that of the first font that has a space.
 	for _, p := range wf.parts {
@@ -213,9 +213,9 @@ type webFace struct {
 	fs     *Fonts
 	size   float64
 	parts  []webPart
-	fall   font.Face // when no web font has the character
+	fall   fineFace // when no web font has the character
 	glyphs map[rune]webGlyph
-	kerns  map[[2]gotext.GID]fixed.Int26_6
+	kerns  map[[2]gotext.GID]float64
 	buf    vector.Rasterizer
 }
 
@@ -230,7 +230,7 @@ type webPart struct {
 type webGlyph struct {
 	part  int // -1: fall
 	gid   gotext.GID
-	adv   fixed.Int26_6
+	adv   float64
 	blank bool // nothing yet: the icon font it belongs to is on its way
 }
 
@@ -303,7 +303,7 @@ func (wf *webFace) find(r rune) (g webGlyph, missing *webFont) {
 			for i := range wf.parts {
 				if p := &wf.parts[i]; p.web == l.web && p.face != nil {
 					adv := p.face.HorizontalAdvance(l.gid) * p.scale
-					return webGlyph{part: i, gid: l.gid, adv: fixed.Int26_6(math.Round(float64(adv) * 64))}, nil
+					return webGlyph{part: i, gid: l.gid, adv: float64(adv)}, nil
 				}
 			}
 		}
@@ -321,12 +321,12 @@ func (wf *webFace) find(r rune) (g webGlyph, missing *webFont) {
 		}
 		if gid, ok := p.face.NominalGlyph(r); ok && gid != 0 {
 			adv := p.face.HorizontalAdvance(gid) * p.scale
-			return webGlyph{part: i, gid: gid, adv: fixed.Int26_6(math.Round(float64(adv) * 64))}, missing
+			return webGlyph{part: i, gid: gid, adv: float64(adv)}, missing
 		}
 	}
 	g.part = -1
 	if g.blank = missing != nil && unicode.Is(unicode.Co, r); !g.blank {
-		g.adv, _ = wf.fall.GlyphAdvance(r)
+		g.adv = wf.fall.fineAdvance(r)
 	}
 	return g, missing
 }
@@ -347,15 +347,19 @@ func (wf *webFace) glyph(r rune) webGlyph {
 	return g
 }
 
-func (wf *webFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) { return wf.glyph(r).adv, true }
+func (wf *webFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) { return to26(wf.glyph(r).adv), true }
 
-func (wf *webFace) Kern(a, b rune) fixed.Int26_6 {
+func (wf *webFace) fineAdvance(r rune) float64 { return wf.glyph(r).adv }
+
+func (wf *webFace) Kern(a, b rune) fixed.Int26_6 { return to26(wf.fineKern(a, b)) }
+
+func (wf *webFace) fineKern(a, b rune) float64 {
 	x, y := wf.glyph(a), wf.glyph(b)
 	if x.part != y.part || x.blank || y.blank {
 		return 0
 	}
 	if x.part < 0 {
-		return wf.fall.Kern(a, b)
+		return wf.fall.fineKern(a, b)
 	}
 	if a >= firstLigature || b >= firstLigature {
 		return 0
@@ -364,9 +368,9 @@ func (wf *webFace) Kern(a, b rune) fixed.Int26_6 {
 	k, ok := wf.kerns[key]
 	if !ok {
 		p := &wf.parts[x.part]
-		k = fixed.Int26_6(math.Round(float64(pairKern(p.face, a, b)*p.scale) * 64))
+		k = float64(pairKern(p.face, a, b) * p.scale)
 		if wf.kerns == nil {
-			wf.kerns = map[[2]gotext.GID]fixed.Int26_6{}
+			wf.kerns = map[[2]gotext.GID]float64{}
 		}
 		wf.kerns[key] = k
 	}
@@ -386,7 +390,7 @@ func (wf *webFace) GlyphBounds(r rune) (fixed.Rectangle26_6, fixed.Int26_6, bool
 	}
 	b, _ := wf.outline(g)
 	fix := func(v float32) fixed.Int26_6 { return fixed.Int26_6(math.Round(float64(v) * 64)) }
-	return fixed.Rectangle26_6{Min: fixed.Point26_6{X: fix(b[0]), Y: fix(b[1])}, Max: fixed.Point26_6{X: fix(b[2]), Y: fix(b[3])}}, g.adv, true
+	return fixed.Rectangle26_6{Min: fixed.Point26_6{X: fix(b[0]), Y: fix(b[1])}, Max: fixed.Point26_6{X: fix(b[2]), Y: fix(b[3])}}, to26(g.adv), true
 }
 
 // outline returns a glyph's shape and its bounds, in pixels with y down.
@@ -420,12 +424,12 @@ func (wf *webFace) Glyph(dot fixed.Point26_6, r rune) (dr image.Rectangle, mask 
 	b, segs := wf.outline(g)
 	x, y := float32(dot.X)/64, float32(dot.Y)/64
 	if segs == nil { // a space
-		return image.Rectangle{}, image.Transparent, image.Point{}, g.adv, true
+		return image.Rectangle{}, image.Transparent, image.Point{}, to26(g.adv), true
 	}
 	floor := func(v float32) int { return int(math.Floor(float64(v))) }
 	dr = image.Rect(floor(x+b[0]), floor(y+b[1]), floor(x+b[2])+1, floor(y+b[3])+1)
 	if dr.Dx() > 4096 || dr.Dy() > 4096 {
-		return image.Rectangle{}, image.Transparent, image.Point{}, g.adv, true
+		return image.Rectangle{}, image.Transparent, image.Point{}, to26(g.adv), true
 	}
 	x, y = x-float32(dr.Min.X), y-float32(dr.Min.Y)
 	z := &wf.buf
@@ -459,5 +463,5 @@ func (wf *webFace) Glyph(dot fixed.Point26_6, r rune) (dr image.Rectangle, mask 
 	}
 	m := image.NewAlpha(image.Rect(0, 0, dr.Dx(), dr.Dy()))
 	z.Draw(m, m.Rect, image.Opaque, image.Point{})
-	return dr, m, image.Point{}, g.adv, true
+	return dr, m, image.Point{}, to26(g.adv), true
 }

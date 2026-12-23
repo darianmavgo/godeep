@@ -378,16 +378,14 @@ func (p painter) straight(b *layout.Box) {
 		}
 		p.border(b, ownRad)
 		if b.Image != nil && b.ContentW > 0 && b.ContentH > 0 {
-			x0 := math.Floor(b.X + b.BorderW[3] + b.Pad[3])
-			y0 := math.Floor(b.Y + b.BorderW[0] + b.Pad[0])
+			x0, y0, x1, y1 := p.onPixels(b.X+b.BorderW[3]+b.Pad[3], b.Y+b.BorderW[0]+b.Pad[0], b.ContentW, b.ContentH)
 			imgRad := ownRad.Grow(-b.BorderW[0])
 			cover := b.Style != nil && b.Style.ObjectFit == "cover"
-			p.imageStyled(x0, y0, x0+math.Round(b.ContentW), y0+math.Round(b.ContentH), b.Image, imgRad, cover)
+			p.imageStyled(x0, y0, x1, y1, b.Image, imgRad, cover)
 		} else if b.Node != nil && b.Node.Tag == "video" && b.Node.HasAttr("controls") && b.ContentW > 0 && b.ContentH > 0 {
-			x0 := math.Floor(b.X + b.BorderW[3] + b.Pad[3])
-			y0 := math.Floor(b.Y + b.BorderW[0] + b.Pad[0])
+			x0, y0, x1, y1 := p.onPixels(b.X+b.BorderW[3]+b.Pad[3], b.Y+b.BorderW[0]+b.Pad[0], b.ContentW, b.ContentH)
 			imgRad := ownRad.Grow(-b.BorderW[0])
-			p.videoPoster(x0, y0, math.Round(b.ContentW), math.Round(b.ContentH), imgRad)
+			p.videoPoster(x0, y0, x1-x0, y1-y0, imgRad)
 		}
 	}
 
@@ -411,7 +409,7 @@ func (p painter) straight(b *layout.Box) {
 	}
 	childPainter.layers(b, b.Layers[:over], clippedOut)
 
-	if near && visible && !clippedOut {
+	if near && !clippedOut {
 		for _, ln := range b.Lines {
 			ly := ln.Y + childPainter.offY
 			if ly+ln.H+max(tall, ln.H) < childPainter.minY || ly-max(tall, ln.H) > childPainter.maxY {
@@ -419,41 +417,12 @@ func (p painter) straight(b *layout.Box) {
 			}
 			for i := range ln.Inlines {
 				if in := &ln.Inlines[i]; in.Painted() {
-					childPainter.box(in.Box())
+					q := childPainter
+					q.opacity *= 1 - in.Faint
+					q.box(in.Box())
 				}
 			}
-			for _, r := range ln.Runs {
-				if r.Box != nil {
-					if !r.Box.Layer {
-						childPainter.box(r.Box)
-					}
-					continue
-				}
-				if r.Img != nil {
-					var imgRad skia.Radii
-					cover := false
-					if r.Style != nil {
-						cover = r.Style.ObjectFit == "cover"
-						imgRad = styleRadii(r.Style, r.ImgW, r.ImgH)
-					}
-					childPainter.imageStyled(math.Floor(r.X), math.Floor(r.Y), math.Ceil(r.X+r.ImgW), math.Ceil(r.Y+r.ImgH), r.Img, imgRad, cover)
-					continue
-				}
-				if r.Img == nil && r.Node != nil && r.Node.Tag == "video" && r.Node.HasAttr("controls") && r.ImgW > 0 && r.ImgH > 0 {
-					imgRad := styleRadii(r.Style, r.ImgW, r.ImgH)
-					childPainter.videoPoster(math.Floor(r.X), math.Floor(r.Y), math.Ceil(r.ImgW), math.Ceil(r.ImgH), imgRad)
-					continue
-				}
-				if len(r.Shadows) > 0 && r.Text != "" {
-					for i := len(r.Shadows) - 1; i >= 0; i-- {
-						sh, s := r.Shadows[i], childPainter.s
-						skia.DrawTextShadow(childPainter.dst, r.Face.Scaled(s), r.Text, (r.X+sh.OffsetX)*s, math.Round((ln.Baseline-r.Rise+childPainter.offY+sh.OffsetY)*s), sh.Blur*s/2, childPainter.applyOpacity(sh.Color))
-					}
-				}
-				if r.Text != "" && r.X <= childPainter.maxX+ln.H && r.X+r.W+ln.H >= childPainter.minX {
-					skia.DrawText(childPainter.dst, r.Face.Scaled(childPainter.s), r.Text, r.X*childPainter.s, math.Round((ln.Baseline-r.Rise+childPainter.offY)*childPainter.s), childPainter.applyOpacity(r.Color))
-				}
-			}
+			childPainter.text(&ln)
 		}
 	}
 

@@ -34,7 +34,7 @@ func parseWide(v string) wideKeyword {
 var initials = map[propID]string{
 	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
 	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "left",
-	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propTextShadow: "none",
+	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propFontVariantCaps: "normal",
 	propVisibility: "visible", propPointerEvents: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
@@ -58,7 +58,10 @@ var wideShorthands = func() map[string][]string {
 		"background": {"background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y"},
 	}
 	m["overflow"] = []string{"overflow-x", "overflow-y"}
+	m["columns"] = []string{"column-count", "column-width"}
+	m["list-style"] = []string{"list-style-type", "list-style-position"}
 	m["outline"] = []string{"outline-width", "outline-style", "outline-color"}
+	m["text-decoration"] = decorationProps
 	border := []string{}
 	for _, side := range []string{"top", "right", "bottom", "left"} {
 		both := []string{"border-" + side + "-width", "border-" + side + "-color"}
@@ -136,7 +139,19 @@ func inheritProp(st, from *Style, id propID) {
 	case propRowGap:
 		st.RowGap = from.RowGap
 	case propColumnGap:
-		st.ColGap = from.ColGap
+		st.ColGap, st.HasColGap = from.ColGap, from.HasColGap
+	case propCounterReset, propCounterIncrement, propCounterSet:
+		st.Counters = from.Counters
+	case propTextBox:
+		st.TrimOver, st.TrimUnder = from.TrimOver, from.TrimUnder
+	case propColumnCount:
+		st.ColumnCount = from.ColumnCount
+	case propColumnWidth:
+		st.ColumnWidth = from.ColumnWidth
+	case propColumnSpan:
+		st.ColumnSpan = from.ColumnSpan
+	case propBreakInside:
+		st.Unbroken = from.Unbroken
 	case propOverflowX:
 		st.OverflowX = from.OverflowX
 	case propOverflowY:
@@ -153,6 +168,16 @@ func inheritProp(st, from *Style, id propID) {
 		st.Outline.Color = from.Outline.Color
 	case propOutlineOffset:
 		st.Outline.Offset = from.Outline.Offset
+	case propTextDecoration:
+		st.Decoration.Lines = from.Decoration.Lines
+	case propDecorationStyle:
+		st.Decoration.Style = from.Decoration.Style
+	case propDecorationColor:
+		st.Decoration.Color, st.Decoration.HasColor = from.Decoration.Color, from.Decoration.HasColor
+	case propDecorationThickness:
+		st.Decoration.Thick = from.Decoration.Thick
+	case propClipPath:
+		st.Clip = from.Clip
 	case propAspectRatio:
 		st.AspectRatio = from.AspectRatio
 	case propAppearance:

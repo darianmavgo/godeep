@@ -20,7 +20,6 @@ type glyphKey struct {
 type glyph struct {
 	at   image.Rectangle
 	mask *image.Alpha // nil if there is nothing to see
-	adv  fixed.Int26_6
 }
 
 // maxGlyphBytes limits what a face keeps.
@@ -35,8 +34,8 @@ func (f *Face) glyph(r rune, quarter uint8) (g glyph, other image.Image, from im
 	if g, ok := f.glyphs[key]; ok {
 		return g, nil, image.Point{}
 	}
-	at, mask, mp, adv, _ := f.Face.Glyph(fixed.Point26_6{X: fixed.Int26_6(quarter) * 16}, r)
-	g = glyph{at: at, adv: adv}
+	at, mask, mp, _, _ := f.Face.Glyph(fixed.Point26_6{X: fixed.Int26_6(quarter) * 16}, r)
+	g = glyph{at: at}
 	if !at.Empty() && mask != image.Transparent {
 		a, isAlpha := mask.(*image.Alpha)
 		if !isAlpha {
@@ -64,7 +63,7 @@ func DrawText(dst *image.NRGBA, face *Face, s string, x, baseline float64, col c
 	if dst == nil || face == nil || face.Face == nil || s == "" || col.A == 0 {
 		return
 	}
-	dot := fixed.Int26_6(math.Round(x * 64))
+	dot := x
 	y := int(math.Round(baseline))
 	prev := rune(-1)
 	for _, r := range s {
@@ -72,7 +71,7 @@ func DrawText(dst *image.NRGBA, face *Face, s string, x, baseline float64, col c
 			dot += face.kern(prev, r)
 		}
 		prev = r
-		at := dot + 8
+		at := to26(dot) + 8
 		g, other, from := face.glyph(r, uint8(at&63)>>4)
 		to := g.at.Add(image.Pt(at.Floor(), y))
 		switch {
@@ -81,7 +80,7 @@ func DrawText(dst *image.NRGBA, face *Face, s string, x, baseline float64, col c
 		case g.mask != nil:
 			fillMask(dst, to.Min, g.mask, col)
 		}
-		dot += g.adv + face.key.gap
+		dot += face.advance(r)
 	}
 }
 
