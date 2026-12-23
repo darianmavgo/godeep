@@ -439,6 +439,7 @@ func (iso *Isolate) EvalInternal(ctx context.Context, src, name string) (V, erro
 // EvalNamed is Eval for a script with a name, which stack traces show.
 func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (v V, err error) {
 	defer iso.contain(iso.depth, &err)
+	defer iso.use(ctx)()
 	prog, err := ast.ParseWith(src, iso.parseOptions())
 	if err != nil {
 		if se, ok := err.(*ast.SyntaxError); ok {
@@ -513,11 +514,29 @@ func (iso *Isolate) callOuter(ctx Ctx, callee, this V, args []V) (v V, err error
 	return iso.call(ctx, callee, this, args)
 }
 
+// Running reports whether a script is running: whether the host has been
+// called by one.
+func (iso *Isolate) Running() bool { return iso.depth > 0 }
+
+// use makes ctx the context of what runs from now on. The function it returns
+// ends that. A script that is running, and has called the host, then goes on
+// with its own: ctx may be cancelled by then.
+func (iso *Isolate) use(ctx Ctx) func() {
+	old := iso.ctx
+	iso.ctx = ctx
+	if iso.depth == 0 || old == nil {
+		return func() {}
+	}
+	return func() { iso.ctx = old }
+}
+
 func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 	if err := ctx.Err(); err != nil {
 		return V{}, err
 	}
-	iso.ctx = ctx
+	if iso.ctx != ctx {
+		defer iso.use(ctx)()
+	}
 	if len(args) > maxArgs {
 		return V{}, iso.tooDeep()
 	}

@@ -357,8 +357,10 @@ func (r *Runtime) DrainMicrotasks(ctx context.Context) error {
 	return r.v8iso.DrainMicrotasks(ctx)
 }
 
+// microtasks runs the callbacks that wait, unless a script is running: then
+// they have to wait until it has ended.
 func (r *Runtime) microtasks() {
-	if r.v8iso == nil {
+	if r.v8iso == nil || r.v8iso.Running() {
 		return
 	}
 	ctx, cancel := r.taskCtx()

@@ -61,8 +61,10 @@ func (r *Runtime) evalModule(ctx context.Context, src, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
-		return err
+	if !r.v8iso.Running() {
+		if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
+			return err
+		}
 	}
 	state, v := v8.PromiseResult(p)
 	switch state {

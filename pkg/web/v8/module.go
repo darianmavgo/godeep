@@ -77,7 +77,7 @@ type binding struct {
 // it returns settles when the module, which may await at its top level, is done.
 func (iso *Isolate) EvalModule(ctx Ctx, src, url string) (p V, err error) {
 	defer iso.contain(iso.depth, &err)
-	iso.ctx = ctx
+	defer iso.use(ctx)()
 	m, err := iso.parseModule(src, url)
 	if err != nil {
 		return V{}, err
