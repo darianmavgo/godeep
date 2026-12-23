@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-486 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+487 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -435,6 +435,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| a power-button hold is confirmed before shutting down | 2026-12-23 12:30 |  |  | After 2 s without a release, the driver reads the SMC key bHLD (the button's state now, as in Asahi's macsmc-input) and shuts down only if it says held; either way it logs why. Fixes: at 11:48 on 2026-12-23 a start of 03892f84 shut itself down after 3.7 s, and nobody had pressed the button. Host tests only for the decision; not tested against the real SMC: needs a native boot, a read of bHLD and a real 2 s hold. Why a press was reported is not known. |
 | battery health, time left, charge limit | 2026-12-17 04:59 | n/a | 2026-12-17 05:22 | TestSettings: health 81%, 482 cycles as under Linux; the limit set to 80% and back read back right each time. Not tested: that charging stops at 80%, needs hours on a charger. |
 | battery, charger, lid, temperatures | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 | lsdev: battery 100%, charger connected, lid open. |
 | clean SMC reboot and PMU NVMEM boot-error counter clear | 2026-12-20 20:57 |  | 2026-12-20 21:05 | Confirmed natively on M1 Pro (192.168.4.39, 87e9f7f8): first boot logged 'smc-reboot: PMU logged 1 boot error(s) and 0 panic(s); clearing', then clean 'rebooting via smc' (MBSE rest -> clear PMU -> phra) rebooted back into GoDeep with 0 PMU boot errors and zero iBoot BootRecoveryAssistant screen |
