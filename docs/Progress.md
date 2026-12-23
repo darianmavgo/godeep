@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-494 capabilities of 133 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
+495 capabilities of 134 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -807,6 +807,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | slot logos: lab coat on dev slots | 2026-12-11 19:50 |  |  | Dev slots (latest, slot-a, slot-b) draw the lab-coat gopher (assets/logo/m1n1-dev.logo from assets/labcoat.png, tools/mklogo); stable keeps the plain gopher. Wired into native.sh, godev native self-host and shell slot install; m1n1 and GoBoot both draw the payload. Payload checked by rendering it back on the host. Not seen on a native boot yet; needs the next make native. |
 | slot-a <-> slot-b A/B boot slot ring | 2026-12-09 |  | 2026-12-21 07:54 | Full A/B ring verified natively on M1 Pro (192.168.4.200): booted legacy/latest -> slot install slot-a -> clean SMC reboot into running: a -> slot install slot-b (ca138d2c) -> clean SMC reboot into running: b (target: slot-a, active: slot-b) with 0 PMU boot errors |
+
+## `pkg/cap3d`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| memory read speed measurement | 2026-12-23 13:01 | n/a |  | MeasureByteReadMBps reads for at least 10 ms and divides by that time, so a coarse clock (Windows) no longer gives 0 or a wild figure. The package's tests pass 50 times on the Windows PC and it compiles for godeep/arm64; not run natively yet. Drafted by Qwen (local), reviewed and fixed by Claude. |
 
 ## `pkg/compositor`
 
