@@ -37,3 +37,8 @@ func buildKernel(ctx context.Context, env Env, _ *proc.Proc) (string, error) {
 	}
 	return "host:/bin/godeep-arm64/godeep-applem1.img", nil
 }
+
+// testSource runs go test with the host's go tool.
+func testSource(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+	return runHostGo(ctx, env, append([]string{"test"}, args...)...)
+}

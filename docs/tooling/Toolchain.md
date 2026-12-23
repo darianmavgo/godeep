@@ -47,6 +47,21 @@ archive instead (about 200 MB, 11,800 files). Copied to
 `GODEEPDATA:/go/src.zip`, `build` reads it in place (`fs/zipfs`), so the FAT
 holds one file. The archive wins over the directories when both are there.
 
+The tools run one at a time, whatever `-p` is: their packages hold one run's
+state (`cmd/go/inproc`). While it builds, `build` prints the kernel's memory
+every 30 seconds. The link needs the most, about 1.3 GB: every package is read
+into memory. Packages already compiled are in `GODEEPDATA:/go/cache`, so a
+build that was stopped carries on from them.
+
+In a checkout (`git clone` onto a volume, then `cd` into it), `build` builds
+that checkout, its own Go library included, and takes from the archive only
+what git doesn't have: the modules, and the files listed in its `EXTRAS`
+(keys, firmware, generated sources). A module the checkout needs and the
+archive lacks stops the build: write the archive again. `build test
+./fs/fat ...` runs `go test` on the same source, as WebAssembly. The archive
+always holds the library of the checkout it was written from, never another
+toolchain's.
+
 Status (2026-12-23): compiles into the Mac kernel. Not run on the Mac:
 needs a boot of that kernel and the tree on GODEEPDATA.
 

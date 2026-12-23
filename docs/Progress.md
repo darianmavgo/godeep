@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-486 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
+487 capabilities of 133 drivers and subsystems: 186 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -41,7 +41,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| GoDeep builds its own kernel (build image, build install) | 2026-12-23 11:39 | n/a |  | build reads the source and the Go library from one archive on GODEEPDATA without unpacking it (go/src.zip, fs/zipfs), so the FAT holds one file instead of 11,800; make toolchain-sync TOOLCHAIN_DIR=src.zip writes it. On the PC the same tree builds the Mac kernel offline in 23 s with a warm cache. Not run on the real Mac: needs a boot of this kernel and src.zip on GODEEPDATA. |
+| GoDeep builds its own kernel (build image, build install) | 2026-12-23 11:39 | n/a |  | build image uses about half the memory: finished packages are read from the cache instead of being kept in memory (1.3 GB by the end), each tool's memory is freed when it exits, and packages have no debug information. Measured on the PC, tools in-process: at most 1.3 GB, in the link; the same kernel, byte for byte, as the ordinary go command builds. The first native try (12:28 on 74369b13) stopped answering after 5 minutes, cause not confirmed. Not yet built natively with this |
+| build and test a checkout | 2026-12-23 12:56 | n/a |  | In a git checkout, build image builds it and build test runs go test on it, with modules and untracked files from the archive. Checked on the PC: a clone made with the shell's git library plus the archive has every file the archive has, and tests compile from the archive offline. git status there no longer shows executable files as changed. Not run in godeep: needs a new src.zip and a native boot |
 | go build in the kernel (tools in-process) | 2026-12-10 09:57 |  | 2026-12-16 14:46 | TestGoBuild passes natively: a linux/arm64 program (the same size as the host's build) compiled and linked twice from an empty cache in about 7 s each, byte-identical, and once from and onto ram: in 0.5 s. What broke the link was the in-memory file system (syscall/fs_godeep.go), fixed in the previous cycle. A program for GOOS=godeep still needs a board package to link. Next: output to GODEEPDATA, then build an image and install it in a slot. |
 | go build reads and writes volumes | 2026-12-10 10:05 |  | 2026-12-20 21:00 | Confirmed natively on M1 Pro GODEEPDATA SSD (87e9f7f8): cd /Volumes/GODEEPDATA/hellotest && GOOS=linux GOARCH=arm64 go build -o hello main.go compiled a 2290 KB ELF binary directly onto GODEEPDATA via Proc.Dir/Proc.Env forwarding |
 | go test and go run in the kernel (WebAssembly) | 2026-12-23 11:59 | n/a |  | go test and go run build GOOS=wasip1 and run each program in wazero as a Proc of its own, capped at 1 GiB. The edited go command ran on Windows with its tools in-process and wazero's interpreter: passing, failing and timed-out tests and go run, with the GOROOT the kernel embeds; the Mac image builds. Not tested in godeep: needs a native boot and selftest TestGoTest. Left: GODEEPDATA's source archive has no _test.go files yet, so godeep's own tests need a checkout there; SQLite packages don't compile for wasip1; wazero's compiler (GODEEP_WASM=compiler) is untried on the Mac |

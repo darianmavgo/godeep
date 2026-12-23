@@ -342,3 +342,42 @@ func TestGitMergeOnVolume(t *testing.T) {
 	}
 	hostGit(t, dir, "fsck", "--strict")
 }
+
+// Executable files stay so in commits, and don't show as changed, on a
+// volume that can't record it.
+func TestGitExecutableOnVolume(t *testing.T) {
+	dir := forkedRepo(t, map[string]string{"a": "a\n", "run.sh": "1\n"}, map[string]string{"a": "b\n"}, map[string]string{"new.sh": "2\n"})
+	hostGit(t, dir, "update-index", "--chmod=+x", "run.sh")
+	hostGit(t, dir, "commit", "-qm", "executable")
+	hostGit(t, dir, "checkout", "-q", "side")
+	hostGit(t, dir, "update-index", "--chmod=+x", "new.sh")
+	hostGit(t, dir, "commit", "-qm", "executable")
+	hostGit(t, dir, "checkout", "-q", "main")
+	vol, err := hostdir.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vol.Close()
+	ns := vfs.New(t.Context(), nil)
+	ns.Mount("work", vol)
+	run := func(args ...string) string {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := gitCmd(t.Context(), Env{Out: &buf, FS: ns, Cwd: "/work"}, nil, args); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, buf.String())
+		}
+		return buf.String()
+	}
+	if s := run("status", "-s"); s != "" {
+		t.Errorf("status: %s", s)
+	}
+	run("merge", "side")
+	if s := run("status", "-s"); s != "" {
+		t.Errorf("status after the merge: %s", s)
+	}
+	putFile(t, dir, "run.sh", "edited\n")
+	run("commit", "-a", "-m", "edit")
+	if got := hostGit(t, dir, "ls-tree", "HEAD", "run.sh", "new.sh", "a"); strings.Count(got, "100755") != 2 || strings.Count(got, "100644") != 1 {
+		t.Errorf("modes:\n%s", got)
+	}
+}
