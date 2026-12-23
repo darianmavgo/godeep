@@ -55,6 +55,7 @@ type Isolate struct {
 	microtasks []func(Ctx)
 	kept       map[V]struct{} // what WeakRefs have shown in this job
 	collected  collected
+	tasks      uint64
 	waiters    []waiter
 	re         regExpState
 	draining   bool

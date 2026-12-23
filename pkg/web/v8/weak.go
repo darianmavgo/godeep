@@ -114,3 +114,6 @@ func (iso *Isolate) finalize() {
 		})
 	}
 }
+
+// Tasks counts the times that the host has let the microtasks run out.
+func (iso *Isolate) Tasks() uint64 { return iso.tasks }

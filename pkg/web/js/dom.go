@@ -27,13 +27,12 @@ type Host interface {
 }
 
 // DOM binds a document to a runtime. Nodes cross into JavaScript as integer
-// ids; the prelude keeps one wrapper object per id.
+// ids, and a node has one wrapper object; see nodeTable.
 type DOM struct {
 	r        *Runtime
 	host     Host
 	doc      *dom.Node
-	nodes    []*dom.Node // id → node; id 0 is null
-	ids      map[*dom.Node]int
+	nodes    nodeTable
 	selCache map[string][]css.Selector
 
 	idxValid bool
@@ -46,8 +45,9 @@ type DOM struct {
 
 // BindDOM exposes doc to scripts as the global document.
 func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
-	d := &DOM{r: r, host: host, doc: doc, nodes: []*dom.Node{nil}, ids: map[*dom.Node]int{}, selCache: map[string][]css.Selector{}}
+	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}}
 	r.Register("__dom", d.call)
+	d.registerWrappers()
 	return d
 }
 
@@ -167,22 +167,11 @@ func (d *DOM) ID(n *dom.Node) int {
 	if n == nil {
 		return 0
 	}
-	if id, ok := d.ids[n]; ok {
-		return id
-	}
-	d.nodes = append(d.nodes, n)
-	id := len(d.nodes) - 1
-	d.ids[n] = id
-	return id
+	return d.ref(n).id
 }
 
-// Node returns the node with script id id.
-func (d *DOM) Node(id int) *dom.Node {
-	if id <= 0 || id >= len(d.nodes) {
-		return nil
-	}
-	return d.nodes[id]
-}
+// Node returns the node with script id id, or nil if there is none any more.
+func (d *DOM) Node(id int) *dom.Node { return d.nodes.get(id) }
 
 func (d *DOM) idList(ns []*dom.Node) []any {
 	out := make([]any, len(ns))

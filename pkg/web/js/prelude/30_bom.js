@@ -1933,8 +1933,8 @@
   });
 
   // ---- Observers ----------------------------------------------------------
-  const activeResizeObservers = new Set();
-  const activeIntersectionObservers = new Set();
+  const activeResizeObservers = new _int.__Observers();
+  const activeIntersectionObservers = new _int.__Observers();
   let observerCheckQueued = false;
 
   function parseRootMargin(marginStr) {
@@ -1963,8 +1963,7 @@
   }
   // checkIntersections queues an entry for each target of obs that crossed
   // one of its thresholds. A target's state holds its last position.
-  function checkIntersections(obs, roots) {
-    const targets = Array.from(obs._targets.keys());
+  function checkIntersections(obs, targets, roots) {
     const rects = _int.__rects(targets);
     const [rl, rt, rr, rb] = rootBounds(obs, roots);
     const last = obs._bounds;
@@ -2002,9 +2001,11 @@
   function flushObservers() {
     if (!observerCheckQueued) return;
     observerCheckQueued = false;
-    for (const obs of Array.from(activeResizeObservers)) {
-      if (typeof obs._cb !== "function" || obs._targets.size === 0) continue;
-      const entries = [], targets = Array.from(obs._targets.keys()), rects = _int.__rects(targets);
+    for (const obs of activeResizeObservers.list()) {
+      const targets = obs._targets.keys();
+      if (!targets.length) activeResizeObservers.delete(obs);
+      if (typeof obs._cb !== "function" || !targets.length) continue;
+      const entries = [], rects = _int.__rects(targets);
       for (let i = 0; i < targets.length; i++) {
         const target = targets[i], prev = obs._targets.get(target), width = rects[4 * i + 2], height = rects[4 * i + 3];
         if (!prev || prev.width !== width || prev.height !== height) {
@@ -2021,9 +2022,11 @@
       if (entries.length) _int.__guard(obs._cb, obs, [entries, obs]);
     }
     const roots = new Map();
-    for (const obs of Array.from(activeIntersectionObservers)) {
-      if (typeof obs._cb !== "function" || obs._targets.size === 0) continue;
-      checkIntersections(obs, roots);
+    for (const obs of activeIntersectionObservers.list()) {
+      const targets = obs._targets.keys();
+      if (!targets.length) activeIntersectionObservers.delete(obs);
+      if (typeof obs._cb !== "function" || !targets.length) continue;
+      checkIntersections(obs, targets, roots);
       if (obs._records.length) {
         const recs = obs._records;
         obs._records = [];
@@ -2046,7 +2049,7 @@
   define(g, "IntersectionObserverEntry", IntersectionObserverEntry);
 
   class ResizeObserver {
-    constructor(cb) { this._cb = cb; this._targets = new Map(); }
+    constructor(cb) { this._cb = cb; this._targets = new _int.__Targets(this); }
     observe(target) {
       if (!target || this._targets.has(target)) return;
       this._targets.set(target, null);
@@ -2070,7 +2073,7 @@
       this.thresholds = Array.isArray(opts.threshold) && opts.threshold.length ? opts.threshold.map(Number).sort((a, b) => a - b) : [Number(opts.threshold) || 0];
       define(this, "_margin", parseRootMargin(this.rootMargin));
       define(this, "_bounds", null);
-      this._targets = new Map();
+      this._targets = new _int.__Targets(this);
       this._records = [];
     }
     observe(target) {

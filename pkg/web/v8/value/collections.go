@@ -210,4 +210,3 @@ func SameValue(a, b Value) bool {
 	}
 	return StrictEqual(a, b)
 }
-

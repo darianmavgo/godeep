@@ -25,6 +25,7 @@ func (iso *Isolate) DrainMicrotasks(ctx context.Context) error {
 		iso.draining = false
 		if iso.depth == 0 {
 			iso.kept = nil
+			iso.tasks++
 		}
 	}()
 	iso.ctx = ctx

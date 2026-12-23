@@ -47,6 +47,8 @@ type Node struct {
 	// StyleRec is what it keeps about the node.
 	StyleMarks StyleMark
 	StyleRec   any
+	// Script is what package js keeps about the node.
+	Script any
 
 	attrOrder []string
 }

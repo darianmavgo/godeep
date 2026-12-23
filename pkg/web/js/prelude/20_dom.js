@@ -1,6 +1,6 @@
 // DOM: wrapper objects over the Go document (v8/js/dom.go, host function
-// __dom). One wrapper per node id, made on first sight and kept, so
-// expando properties and listeners survive. Page-level work (loading
+// __dom). One wrapper per node, made on first sight and kept as
+// long as the node, so expando properties and listeners survive (nodes.go). Page-level work (loading
 // scripts, URLs, cookies) goes through __host (content).
 "use strict";
 (function () {
@@ -40,7 +40,7 @@
   define(_int, "__bumpDomGen", () => { domGen++; });
   const call = (...a) => { try { return D(...a); } catch (e) { _int.__rethrow(e); } };
   const ID = Symbol("id");
-  const wrappers = new Map();
+  const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes;
   const idOf = (n) => (n == null ? 0 : n[ID] || 0);
   const need = (n, what) => {
     const id = idOf(n);
@@ -54,17 +54,17 @@
   const NT = Symbol("nt"), LN = Symbol("ln"), NS = Symbol("ns");
   function wrapKnown(id, type, tag, ns) {
     if (!id) return null;
-    let w = wrappers.get(id);
+    let w = wrapperOf(id);
     if (w) return w;
     w = Object.create(protoFor(type, tag, ns));
     Object.defineProperty(w, ID, { value: id });
     w[NT] = type; w[LN] = tag; w[NS] = ns;
-    wrappers.set(id, w);
+    setWrapper(id, w);
     return w;
   }
   function wrap(id) {
     if (!id) return null;
-    let w = wrappers.get(id);
+    let w = wrapperOf(id);
     if (w) return w;
     const [type, tag, ns] = D("info", id);
     return wrapKnown(id, type, tag, ns);
@@ -77,14 +77,63 @@
   // ---- mutation observers ------------------------------------------------
   class MutationRecord {}
   define(g, "MutationRecord", MutationRecord);
-  const observers = [];
+  // The targets of an observer and what it keeps about each. Targets keep
+  // their observers and not the other way around, so both go when a script
+  // can no longer reach the targets.
+  const OBS = Symbol("observers");
+  let observerNo = 0;
+  class Targets {
+    constructor(owner) { this._m = new Map(); this._no = ++observerNo; define(this, "_owner", owner); }
+    keys() {
+      const out = [];
+      for (const [id, t] of this._m) {
+        const n = t.ref.deref();
+        if (n) out.push(n); else this._m.delete(id);
+      }
+      return out;
+    }
+    get size() { return this.keys().length; }
+    has(n) { return this._m.has(idOf(n)); }
+    get(n) { const t = this._m.get(idOf(n)); return t && t.val; }
+    set(n, val) {
+      const id = need(n, "observe"), t = this._m.get(id);
+      if (t) { t.val = val; return; }
+      this._m.set(id, { ref: new WeakRef(n), val });
+      if (!n[OBS]) define(n, OBS, new Set());
+      n[OBS].add(this._owner);
+    }
+    delete(n) {
+      if (!this._m.delete(idOf(n))) return false;
+      return n[OBS].delete(this._owner);
+    }
+    clear() { for (const n of this.keys()) this.delete(n); }
+  }
+  // Observers that have targets.
+  class Observers {
+    constructor() { this._m = new Map(); }
+    add(o) { if (!this._m.has(o._targets._no)) this._m.set(o._targets._no, new WeakRef(o)); }
+    delete(o) { this._m.delete(o._targets._no); }
+    get size() { return this._m.size; }
+    list() {
+      const out = [];
+      for (const [no, ref] of this._m) {
+        const o = ref.deref();
+        if (o) out.push(o); else this._m.delete(no);
+      }
+      return out;
+    }
+  }
+  define(_int, "__Targets", Targets);
+  define(_int, "__Observers", Observers);
+  const observers = new Observers();
+  const pending = []; // observers with records
   let mutationQueued = false;
   function record(type, target, extra) {
-    if (!observers.length) return;
+    if (!observers.size) return;
     let any = false;
-    for (const o of observers) {
-      for (const [node, opt] of o._targets) {
-        const isSelf = node === target;
+    for (const o of observers.list()) {
+      for (const node of o._targets.keys()) {
+        const isSelf = node === target, opt = o._targets.get(node);
         if (!isSelf && !(opt.subtree && node.contains(target))) continue;
         if (type === "childList" && !opt.childList) continue;
         if (type === "attributes" && !opt.attributes) continue;
@@ -102,7 +151,7 @@
           oldValue: extra.oldValue !== undefined ? extra.oldValue : null,
         });
         if (!(type === "attributes" && opt.attributeOldValue) && !(type === "characterData" && opt.characterDataOldValue)) rec.oldValue = null;
-        o._records.push(rec);
+        if (o._records.push(rec) === 1) pending.push(o);
         any = true;
         break;
       }
@@ -111,7 +160,7 @@
       mutationQueued = true;
       Promise.resolve().then(() => {
         mutationQueued = false;
-        for (const o of observers.slice()) {
+        for (const o of pending.splice(0)) {
           if (!o._records.length) continue;
           const recs = o._records; o._records = [];
           _int.__guard(o._cb, o, [recs, o]);
@@ -120,15 +169,15 @@
     }
   }
   class MutationObserver {
-    constructor(cb) { this._cb = cb; this._targets = new Map(); this._records = []; }
+    constructor(cb) { this._cb = cb; this._targets = new Targets(this); this._records = []; }
     observe(target, opt = {}) {
       opt = Object.assign({}, opt);
       if (opt.attributeOldValue || opt.attributeFilter) opt.attributes = true;
       if (opt.characterDataOldValue) opt.characterData = true;
       this._targets.set(target, opt);
-      if (!observers.includes(this)) observers.push(this);
+      observers.add(this);
     }
-    disconnect() { this._targets.clear(); this._records = []; const i = observers.indexOf(this); if (i >= 0) observers.splice(i, 1); }
+    disconnect() { this._targets.clear(); this._records = []; observers.delete(this); }
     takeRecords() { const r = this._records; this._records = []; return r; }
   }
   define(g, "MutationObserver", MutationObserver);
@@ -155,7 +204,7 @@
   const nodeList = (ids) => new NodeList(wrapList(ids));
   const collection = (ids) => new HTMLCollection(wrapList(ids));
   class LazyHTMLCollection {
-    constructor(ids, tag) { this._ids = ids; this._tag = tag; this._cache = null; }
+    constructor(ids, tag) { this._ids = ids; this._keep = holdNodes(ids); this._tag = tag; this._cache = null; }
     get length() { return this._ids.length; }
     item(i) {
       if (i < 0 || i >= this._ids.length) return null;
@@ -278,9 +327,9 @@
       const t = this.nodeType;
       if (t === 3 || t === 8) { this.data = v; return; }
       if (t === 9 || t === 10) return;
-      const removed = observers.length ? Array.from(this.childNodes) : [];
+      const removed = observers.size ? Array.from(this.childNodes) : [];
       D("setText", this[ID], v == null ? "" : String(v));
-      if (observers.length) {
+      if (observers.size) {
         const added = Array.from(this.childNodes);
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
@@ -290,12 +339,12 @@
       need(c, "insertBefore");
       const frag = c.nodeType === 11;
       const fragKids = frag ? Array.from(c.childNodes) : null;
-      const added = observers.length ? (frag ? fragKids : [c]) : null;
+      const added = observers.size ? (frag ? fragKids : [c]) : null;
       const wasConnected = !frag && c.nodeType === 1 && c.isConnected;
-      const oldParent = !frag && observers.length ? c.parentNode : null;
+      const oldParent = !frag && observers.size ? c.parentNode : null;
       const oldPrev = oldParent ? c.previousSibling : null;
       const oldNext = oldParent ? c.nextSibling : null;
-      const prevSib = observers.length ? (ref ? ref.previousSibling : this.lastChild) : null;
+      const prevSib = observers.size ? (ref ? ref.previousSibling : this.lastChild) : null;
       if (oldParent) record("childList", oldParent, { removedNodes: [c], previousSibling: oldPrev, nextSibling: oldNext });
       call("insert", this[ID], c[ID], idOf(ref));
       if (wasConnected) disconnected(c);
@@ -310,7 +359,7 @@
       need(c, "removeChild");
       if (D("parent", c[ID]) !== this[ID]) throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError");
       const wasConnected = c.nodeType === 1 && c.isConnected;
-      const next = observers.length ? c.nextSibling : null, prev = observers.length ? c.previousSibling : null;
+      const next = observers.size ? c.nextSibling : null, prev = observers.size ? c.previousSibling : null;
       D("remove", c[ID]);
       if (wasConnected) disconnected(c);
       record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
@@ -320,13 +369,13 @@
       need(n, "replaceChild"); need(old, "replaceChild");
       const frag = n.nodeType === 11;
       const fragKids = frag ? Array.from(n.childNodes) : null;
-      const added = observers.length ? (frag ? fragKids : [n]) : null;
-      const prevSib = observers.length ? old.previousSibling : null;
-      const nextSib = observers.length ? old.nextSibling : null;
+      const added = observers.size ? (frag ? fragKids : [n]) : null;
+      const prevSib = observers.size ? old.previousSibling : null;
+      const nextSib = observers.size ? old.nextSibling : null;
       const oldWasConnected = old.nodeType === 1 && old.isConnected;
       call("replace", this[ID], n[ID], old[ID]);
       if (oldWasConnected) disconnected(old);
-      if (observers.length) record("childList", this, { addedNodes: added, removedNodes: [old], previousSibling: prevSib, nextSibling: nextSib });
+      if (observers.size) record("childList", this, { addedNodes: added, removedNodes: [old], previousSibling: prevSib, nextSibling: nextSib });
       if (this.isConnected) {
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
@@ -418,7 +467,7 @@
   class CharacterData extends Node {
     get data() { return D("data", this[ID]); }
     set data(v) {
-      const old = observers.length ? this.data : null;
+      const old = observers.size ? this.data : null;
       D("setData", this[ID], v == null ? "" : String(v));
       record("characterData", this, { oldValue: old });
     }
@@ -462,7 +511,7 @@
     get mode() { return this._mode; }
     get innerHTML() { return D("innerHTML", this[ID]); }
     set innerHTML(v) {
-      const removed = observers.length ? Array.from(this.childNodes) : null;
+      const removed = observers.size ? Array.from(this.childNodes) : null;
       D("setInnerHTML", this[ID], String(v));
       if (removed) {
         const added = Array.from(this.childNodes);
@@ -489,7 +538,7 @@
     item(i) { return this._get()[i] ?? null; }
     contains(t) { return this._get().includes(String(t)); }
     add(...ts) {
-      if (this._attr === "class" && !observers.length && ts.length === 1) {
+      if (this._attr === "class" && !observers.size && ts.length === 1) {
         const t = String(ts[0]);
         if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
         if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
@@ -501,7 +550,7 @@
       this._set(l);
     }
     remove(...ts) {
-      if (this._attr === "class" && !observers.length && ts.length === 1) {
+      if (this._attr === "class" && !observers.size && ts.length === 1) {
         D("classOp", this._el[ID], "remove", String(ts[0]));
         return;
       }
@@ -511,7 +560,7 @@
       t = String(t);
       if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
       if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
-      if (this._attr === "class" && !observers.length && force === undefined) {
+      if (this._attr === "class" && !observers.size && force === undefined) {
         return !!D("classOp", this._el[ID], "toggle", t);
       }
       const has = this.contains(t);
@@ -738,11 +787,11 @@
         if (!/^[^\s"'>/=\x00-\x1f\x7f]+$/.test(n)) throw new DOMException("'" + n + "' is not a valid attribute name.", "InvalidCharacterError");
         if (validAttrNames.size < 512) validAttrNames.add(n);
       }
-      const old = observers.length ? this.getAttribute(n) : null;
+      const old = observers.size ? this.getAttribute(n) : null;
       const cb = this.attributeChangedCallback;
       const prev = cb ? this.getAttribute(n) : null;
       D("setAttr", this[ID], n, String(v));
-      if (observers.length) record("attributes", this, { attributeName: n.toLowerCase(), oldValue: old });
+      if (observers.size) record("attributes", this, { attributeName: n.toLowerCase(), oldValue: old });
       if (cb) { const obs = this.constructor.observedAttributes; if (obs && obs.includes(n.toLowerCase())) _int.__guard(cb, this, [n.toLowerCase(), prev, String(v)]); }
       if (this[LN] === "img" && n.toLowerCase() === "src" && String(v) !== "") __host("resource", this[ID]);
     }
@@ -751,11 +800,11 @@
       n = String(n);
       const low = n.toLowerCase();
       const cb = this.attributeChangedCallback;
-      const needOld = observers.length > 0 || !!cb;
+      const needOld = observers.size > 0 || !!cb;
       const had = needOld ? this.hasAttribute(n) : false;
       const old = had ? this.getAttribute(n) : null;
       D("removeAttr", this[ID], n);
-      if (had && observers.length) record("attributes", this, { attributeName: low, oldValue: old });
+      if (had && observers.size) record("attributes", this, { attributeName: low, oldValue: old });
       if (had && cb) {
         const obs = this.constructor && this.constructor.observedAttributes;
         if (obs && obs.includes(low)) _int.__guard(cb, this, [low, old, null, null]);
@@ -843,7 +892,7 @@
     }
     get innerHTML() { return D("innerHTML", checkNode(this)); }
     set innerHTML(v) {
-      const removed = observers.length ? Array.from(this.childNodes) : null;
+      const removed = observers.size ? Array.from(this.childNodes) : null;
       call("setInnerHTML", checkNode(this), v == null ? "" : String(v));
       if (removed) {
         const added = Array.from(this.childNodes);
