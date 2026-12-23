@@ -261,7 +261,7 @@ func df(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
 		return errors.New("no filesystems")
 	}
 	w := table(env.out())
-	fmt.Fprintln(w, "MOUNTED ON\tVOLUME\tTYPE\tLABEL\tMODE")
+	fmt.Fprintln(w, "MOUNTED ON\tVOLUME\tTYPE\tLABEL\tMODE\tSIZE\tFREE")
 	for _, name := range env.FS.Names(ctx) {
 		v, err := env.FS.Open(ctx, name)
 		if err != nil {
@@ -271,7 +271,15 @@ func df(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
 		if vfs.IsWritable(v) {
 			mode = "rw"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", vfs.MountPoint(name), name, v.Type(), dash(v.Label()), mode)
+		total, free := "-", "-"
+		if s, ok := v.(interface {
+			Space() (total, free int64, err error)
+		}); ok {
+			if t, f, err := s.Space(); err == nil {
+				total, free = size(t), size(f)
+			}
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", vfs.MountPoint(name), name, v.Type(), dash(v.Label()), mode, total, free)
 	}
 	return w.Flush()
 }

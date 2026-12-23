@@ -164,15 +164,9 @@ func (f *FS) invalidateFSInfo() error {
 	if f.dirty || f.fsinfoOff == 0 {
 		return nil
 	}
-	free := int64(0)
-	for c := uint32(2); c < f.clusters+2; c++ {
-		v, err := f.raw(c)
-		if err != nil {
-			return err
-		}
-		if v == 0 {
-			free++
-		}
+	free, err := f.countFree()
+	if err != nil {
+		return err
 	}
 	f.free, f.dirty = free, true
 	return nil
