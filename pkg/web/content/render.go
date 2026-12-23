@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"weak"
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
@@ -117,6 +118,7 @@ type Page struct {
 	Base              *url.URL
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
+	parked            map[weak.Pointer[dom.Node]]image.Image // of elements outside the document
 	Title             string
 	Warnings          []string
 	Runtime           *js.Runtime
@@ -240,6 +242,7 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	if p.svgsDirty {
 		p.syncInlineSVGs()
 	}
+	p.sortPictures()
 	box := layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
 	p.loadWebFonts()
 	return box

@@ -560,7 +560,7 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 		event := "error"
 		if img != nil {
 			event = "load"
-			if p.Replaced[n] != img {
+			if p.picture(n) != img {
 				p.Replaced[n] = img
 				if n.Parent != nil {
 					p.boxDirty, p.frameDirty = true, true

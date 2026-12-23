@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-387 capabilities of 130 drivers and subsystems: 166 confirmed native, 10 seen on Parallels.
+388 capabilities of 130 drivers and subsystems: 166 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -907,6 +907,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | ES module importer Referer propagation | 2026-12-22 10:08 |  |  | Tracked importing ES module URLs in esmImporter and passed them through fetchSubresourceWithReferrer using document Referrer-Policy so dynamic/static module imports send importer URL Referer. |
 | Goroutine-backed Service Workers | 2026-12-22 10:51 |  |  | Mapped W3C Service Workers 1-to-1 to supervised goroutines owning isolated QuickJS runtimes and channel mailboxes (install/activate waitUntil, FetchEvent respondWith interception + network fallback, bidirectional postMessage, unregister, and Page.Close shutdown); verified 20x with TestServiceWorkerGoroutineLifecycleFetchAndMessaging |
 | In-page video and audio (MediaSource) | 2026-12-22 21:06 |  | 2026-12-22 21:10 | On the M1 Pro with dd311d32 a page's play() showed a 320x176 H.264 clip decoded by AVD (251 pictures, 0 resets), with pause and seek; the speaker output ran while it played, but nobody listened to it. Pages are told H.264 yes, AV1 no. Heap about the same before and after |
+| Pictures of removed elements are freed | 2026-12-22 21:28 |  |  | The page's table of decoded images and canvases holds only elements in the document. A removed element's picture lives as long as the element does and comes back when it is put back. Checked on Windows and compiled for bare metal, no native boot; frees memory in real pages only once package js lets go of removed elements, which is in progress |
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
 | WHATWG bare-origin trailing-slash URL normalization | 2026-12-22 07:50 |  |  | Normalized bare http/https origin docURLs to trailing slash in LoadWithOptions; verified via webref diff https://example.com (netdiff 1 -> 0 divergences). |
 

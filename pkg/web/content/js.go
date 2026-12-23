@@ -1048,6 +1048,7 @@ func (p *Page) layoutPage(w float64) {
 	if p.svgsDirty {
 		p.syncInlineSVGs()
 	}
+	p.sortPictures()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	p.lastWidth = w
 	p.boxDirty = false
@@ -1444,7 +1445,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "imageSize":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
-			if img, ok := p.Replaced[n]; ok && img != nil {
+			if img := p.picture(n); img != nil {
 				b := img.Bounds()
 				return []any{b.Dx(), b.Dy()}, nil
 			}
@@ -1911,7 +1912,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			trackID := fmt.Sprint(a[2])
 			if n != nil {
 				if trackID == "" {
-					delete(p.Replaced, n)
+					p.dropPicture(n)
 					p.boxDirty = true
 				} else if p.media != nil {
 					if img := p.media.LatestVideo(trackID); img != nil {
@@ -2268,7 +2269,7 @@ func (p *Page) handleCanvasBatch(nodeID int, raw string) {
 	if n == nil {
 		return
 	}
-	img, ok := p.Replaced[n].(*image.NRGBA)
+	img, ok := p.picture(n).(*image.NRGBA)
 	if !ok || img == nil {
 		w, h := canvasPixels(n)
 		img = image.NewNRGBA(image.Rect(0, 0, w, h))
@@ -2370,7 +2371,7 @@ func (p *Page) handleCanvasOp(args []any) any {
 	if n == nil {
 		return nil
 	}
-	img, ok := p.Replaced[n].(*image.NRGBA)
+	img, ok := p.picture(n).(*image.NRGBA)
 	if !ok || img == nil {
 		w, h := canvasPixels(n)
 		img = image.NewNRGBA(image.Rect(0, 0, w, h))

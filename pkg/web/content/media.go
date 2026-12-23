@@ -259,8 +259,8 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 					delete(h.sources, s)
 				}
 			}
-			if pl.pic != nil && p.Replaced[pl.node] == image.Image(pl.pic) {
-				delete(p.Replaced, pl.node)
+			if pl.pic != nil && p.picture(pl.node) == image.Image(pl.pic) {
+				p.dropPicture(pl.node)
 				p.boxDirty, p.frameDirty = true, true
 			}
 		}
@@ -915,7 +915,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	pl.mu.Unlock()
 	if shown {
 		p.frameDirty = true
-		if p.Replaced[pl.node] != image.Image(pl.pic) {
+		if p.picture(pl.node) != image.Image(pl.pic) {
 			p.Replaced[pl.node] = pl.pic
 			p.boxDirty = true
 		}
