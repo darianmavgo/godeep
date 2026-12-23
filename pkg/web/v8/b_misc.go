@@ -23,6 +23,7 @@ func (iso *Isolate) selfHosted(o *value.Object, name string, n int, src string) 
 			panic("v8: " + name + ": " + err.Error())
 		}
 		c := ignition.CompileFunction(prog)
+		iso.adopt(c)
 		c.Name = name
 		f = value.FromFunc(ignition.NewClosure(c, iso.hostedEnv()))
 		return f

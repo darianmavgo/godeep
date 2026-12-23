@@ -1128,7 +1128,8 @@ func (iso *Isolate) installTemporal() {
 	iso.tag(ns, "Temporal")
 	class := func(name string, n int, mk func(ctx Ctx, a []V) (any, error)) *tClass {
 		p := iso.newObj(iso.objProto)
-		f := &value.Function{Name: name, NParams: n, Strict: true}
+		f := &value.Function{Name: name, NParams: n, Strict: true, Realm: iso.realm()}
+		iso.in.SetDefault("Temporal."+name, p)
 		f.Native = func(Ctx, V, []V) (V, error) {
 			return V{}, iso.typeError("Constructor Temporal.%s requires 'new'", name)
 		}

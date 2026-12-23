@@ -723,6 +723,9 @@ func (iso *Isolate) invoke(ctx Ctx, v V, name string, a ...V) (V, error) {
 // createFunction implements the Function, GeneratorFunction, ... constructors.
 func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.NativeNew {
 	return func(ctx Ctx, nt V, a []V) (V, error) {
+		if err := iso.dynamicFunctionAllowed(); err != nil {
+			return V{}, err
+		}
 		var parts []string
 		for _, x := range a {
 			s, err := ignition.ToStr(ctx, iso, x)
@@ -742,8 +745,10 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 		if err != nil {
 			return V{}, iso.syntaxError(err, "")
 		}
-		f := ignition.NewClosure(ignition.CompileFunction(prog), nil)
-		f.Source = dynamicFunctionSource(f.Source)
+		ba := ignition.CompileFunction(prog)
+		iso.adopt(ba)
+		ba.Source = dynamicFunctionSource(ba.Source)
+		f := ignition.NewClosure(ba, nil)
 		p, err := ignition.ProtoFromCtor(ctx, iso, nt, def)
 		if err != nil {
 			return V{}, err
@@ -778,8 +783,8 @@ func longFunctionTokenOffset(src string) bool {
 }
 
 func functionSource(f *value.Function) string {
-	if f.Source != "" && !longFunctionTokenOffset(f.Source) {
-		return f.Source
+	if f.Source() != "" && !longFunctionTokenOffset(f.Source()) {
+		return f.Source()
 	}
 	if f.Bound != nil {
 		return "function () { [native code] }"
@@ -887,7 +892,7 @@ func (iso *Isolate) installFunction() {
 		if err != nil {
 			return V{}, err
 		}
-		f := &value.Function{Bound: b, Strict: true}
+		f := &value.Function{Bound: b, Strict: true, Realm: iso.realm()}
 		length := 0.0
 		if own, err := ignition.HasOwn(ctx, iso, this, "length"); err != nil {
 			return V{}, err

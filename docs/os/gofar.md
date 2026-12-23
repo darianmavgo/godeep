@@ -247,7 +247,7 @@ The table below compares **Shell scripting**, **Python**, **JavaScript (ES 2026)
 
 ## Machine code for scripts (`jsjit`)
 
-`pkg/web/v8/native` compiles hot loops that only work on numbers to machine code, through wazero and the board's executable pool. It is off by default. The switch is in godeep.db (`pkg.godeep/pkg/web/v8`, key `tiers`) and counts for pages opened after a change:
+`pkg/web/v8/native` compiles hot loops that only work on numbers to machine code, through wazero and the board's executable pool. It is on by default since it passed `jsjit test` on the Mac (2026-12-23). The switch is in godeep.db (`pkg.godeep/pkg/web/v8`, key `tiers`) and counts for pages opened after a change:
 
 ```
 jsjit test        # results and speed with and without it, on this machine; ends in PASS or FAIL

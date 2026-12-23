@@ -83,6 +83,8 @@ type Host interface {
 	// CheckRealmAccess fails when v is a d8 Realm global the current realm
 	// may not touch: a different security token, or a detached global.
 	CheckRealmAccess(v V) error
+	// EnterRealm makes r the realm that runs, and returns the one that did.
+	EnterRealm(r *value.Intrinsics) *value.Intrinsics
 }
 
 // CallInfo is one entry of the call stack.
@@ -358,6 +360,19 @@ func ToException(ctx Ctx, h Host, err error) (V, bool) {
 		return V{}, false
 	}
 	return h.MakeError("Error", err.Error()), true
+}
+
+// badDerivedReturn is the error for what a derived constructor returned, or
+// for a this it never set. It is of the caller's realm, as the constructor has
+// returned by then.
+func badDerivedReturn(h Host, info *CallInfo, noThis bool) error {
+	if info.Up != nil && info.Up.Fn != nil && info.Up.Fn.Realm != info.Fn.Realm {
+		defer h.EnterRealm(h.EnterRealm(info.Up.Fn.Realm))
+	}
+	if noThis {
+		return throwName(h, ".this")
+	}
+	return Throw(h, "TypeError", "Derived constructors may only return object or undefined")
 }
 
 func throwName(h Host, name string) error {
@@ -831,9 +846,9 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			case v.IsObject():
 				acc = v
 			case v.Kind() != value.KindUndefined:
-				err = Throw(h, "TypeError", "Derived constructors may only return object or undefined")
+				err = badDerivedReturn(h, &f.info, false)
 			case acc.Kind() == value.KindHole:
-				err = throwName(h, ".this")
+				err = badDerivedReturn(h, &f.info, true)
 			}
 
 		case OpGetIterator:
@@ -1178,8 +1193,13 @@ func testIn(ctx Ctx, h Host, key, o V) (V, error) {
 
 // NewClosure makes a function from its code and the scope it is created in.
 func NewClosure(ba *BytecodeArray, env *value.Env) *value.Function {
+	var realm *value.Intrinsics
+	if ba.src != nil {
+		realm = ba.src.Realm
+	}
 	return &value.Function{
-		Name: ba.Name, NParams: ba.Length, Source: ba.Source, Bytecode: ba, ClosureEnv: env, Feedback: ba.Feedback,
+		Realm: realm,
+		Name:  ba.Name, NParams: ba.Length, Bytecode: ba, ClosureEnv: env, Feedback: ba.Feedback,
 		IsArrow: ba.IsArrow, IsAsync: ba.IsAsync, IsGenerator: ba.IsGenerator, IsMethod: ba.IsMethod,
 		IsClass: ba.IsClass, IsDerived: ba.IsDerived, Strict: ba.Strict,
 	}
@@ -2175,7 +2195,7 @@ func checkPrivateExtensible(ctx Ctx, h Host, this V, name *value.Symbol, method 
 
 func autoAccessor(ctx Ctx, h Host, target, key V, slot *value.Symbol) error {
 	native := func(prefix string, n int, f value.NativeFunc) V {
-		return value.FromFunc(&value.Function{Name: funcKeyName(h, key, prefix), NParams: n, Native: f})
+		return value.FromFunc(&value.Function{Name: funcKeyName(h, key, prefix), NParams: n, Native: f, Realm: h.Shapes().Realm()})
 	}
 	d := Desc{HasGet: true, HasSet: true, HasEnumerable: true, HasConfigurable: true, Configurable: true}
 	d.Get = native("get ", 0, func(ctx Ctx, this V, _ []V) (V, error) { return getPrivate(ctx, h, this, slot) })
