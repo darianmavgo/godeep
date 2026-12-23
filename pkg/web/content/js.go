@@ -242,7 +242,7 @@ func (p *Page) CookiesSnapshot() map[string]string {
 		return out
 	}
 	if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-		raw := p.fetcher.Cookies.DocumentCookie(p.Base)
+		raw := p.fetcher.Cookies.DocumentCookie(p.Base, p.partition(p.Base))
 		for _, part := range strings.Split(raw, ";") {
 			part = strings.TrimSpace(part)
 			if k, v, ok := strings.Cut(part, "="); ok {
@@ -1434,7 +1434,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return "", nil
 	case "cookie":
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-			return p.fetcher.Cookies.DocumentCookie(p.Base), nil
+			return p.fetcher.Cookies.DocumentCookie(p.Base, p.partition(p.Base)), nil
 		}
 		var parts []string
 		for k, v := range p.cookies {
@@ -1445,7 +1445,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			raw := fmt.Sprint(a[1])
 			if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-				p.fetcher.Cookies.SetDocumentCookie(p.Base, raw)
+				p.fetcher.Cookies.SetDocumentCookie(p.Base, p.partition(p.Base), raw)
 				return nil, nil
 			}
 			if semi := strings.IndexByte(raw, ';'); semi >= 0 {
@@ -1968,7 +1968,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 			if res == nil {
-				res, err = p.fetcher.Do(fetchCtx, fetch.Request{
+				res, err = p.fetcher.Do(p.withTop(fetchCtx), fetch.Request{
 					Method:          method,
 					URL:             resolvedURL,
 					Header:          reqHeader,
@@ -2427,7 +2427,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		if ref := referrer; ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
-		res, err := p.fetcher.Do(ctx, fetch.Request{
+		res, err := p.fetcher.Do(p.withTop(ctx), fetch.Request{
 			Method:          http.MethodGet,
 			URL:             targetURL,
 			Header:          reqHeader,
@@ -2472,7 +2472,9 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 			})
 		})
 		if p.iframeDepth < 2 && len(res.Body) > 0 {
-			subCtx, subCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+			final, _ := url.Parse(finalURL)
+			subCtx, subCancel := context.WithTimeout(
+				fetch.WithTopLevel(ctx, p.top, p.crossSiteFrame || !fetch.SameSite(p.top, final)), 2500*time.Millisecond)
 			refPolicy := ""
 			if res.Header != nil {
 				refPolicy = res.Header.Get("Referrer-Policy")
@@ -2840,7 +2842,7 @@ func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
 		} else {
 			httpU.Scheme = "http"
 		}
-		if cookies := p.fetcher.Cookies.Cookies(&httpU); len(cookies) > 0 {
+		if cookies := p.fetcher.Cookies.CookiesInPartition(&httpU, p.partition(&httpU), true, true, http.MethodGet); len(cookies) > 0 {
 			parts := make([]string, 0, len(cookies))
 			for _, c := range cookies {
 				parts = append(parts, c.Name+"="+c.Value)

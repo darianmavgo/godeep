@@ -730,6 +730,8 @@ var migrations = []string{
 	webSchema,
 	// web_history: browser visited URLs and titles (web.go).
 	webHistorySchema,
+	// web_cookies_partitioned: cookies kept per top-level site (web.go).
+	webPartitionedSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

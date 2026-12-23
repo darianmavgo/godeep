@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-535 capabilities of 135 drivers and subsystems: 197 confirmed native, 10 seen on Parallels.
+536 capabilities of 136 drivers and subsystems: 197 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -963,6 +963,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | pictures in several sizes (srcset, sizes, picture) | 2026-12-23 15:08 |  | 2026-12-23 15:14 | w3schools.com/js on the Mac now differs from Chrome in 23% of pixels (48% before) on 889bb92a at 1728x993: the green panel, menu arrows, right column and header room are there; the rest is mostly ads and the video box. An img takes the file that Chrome would for the window's width, and another one when the window changes; that change was not tried on the Mac. Style files and pages that begin with a byte order mark keep their first rule. Left: devicePixelRatio is always 1, so a Retina screen gets the smaller files |
 | script types | 2026-12-23 02:13 |  |  | Pictures, sound, video and CSV that come through a script element aren't run, nor what a server marks nosniff without a script type, as in Chromium (BBC's tracking pixel). Not yet seen on the Mac |
 | styles from scripts | 2026-12-23 01:43 |  | 2026-12-23 01:48 | Stylesheets that scripts write to work: insertRule and deleteRule, edited rules, adoptedStyleSheets, style elements whose text comes later or that are removed, disabled and media. BBC's menu is no longer drawn open. One added rule restyles only what it matches, 1.1 ms with 5,000 elements and 3,000 rules on Windows. Links with media=print that a script turns on still do nothing. On the M1 Pro with 6227396f BBC shows its front page |
+
+## `pkg/web/cookies`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Partitioned cookies (CHIPS) | 2026-12-23 18:40 |  |  | Kept by the top-level site and whether another site's frame is between, as in Chromium: sent back to embedded widgets and in a tab of their own, seen by document.cookie, saved in web_cookies_partitioned, imported by sync-cookies. Before they were stored but never sent, and lost their partition on a restart. Sites now follow the Public Suffix List, also for SameSite. Tests: TestPartitionedCookies (HTTPS server on the host), TestPartitionsAreSaved. Not run on the Mac |
 
 ## `pkg/web/css`
 

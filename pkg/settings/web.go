@@ -115,6 +115,27 @@ CREATE TABLE IF NOT EXISTS web_history (
 CREATE INDEX IF NOT EXISTS idx_web_history_visited ON web_history(visited_at DESC);
 `
 
+// webPartitionedSchema is appended as a migration in settings.go: cookies with
+// the Partitioned attribute, which go back only in the partition they came
+// from (pkg/web/cookies PartitionKey). They have a table of their own because
+// an older godeep would send every cookie of web_cookies to any site's page.
+const webPartitionedSchema = `
+CREATE TABLE IF NOT EXISTS web_cookies_partitioned (
+	partition_key TEXT NOT NULL,
+	domain        TEXT NOT NULL,
+	path          TEXT NOT NULL,
+	name          TEXT NOT NULL,
+	value         TEXT NOT NULL,
+	host_only     INTEGER NOT NULL,
+	secure        INTEGER NOT NULL,
+	http_only     INTEGER NOT NULL,
+	same_site     INTEGER NOT NULL,
+	expires_ms    INTEGER NOT NULL,
+	created_ms    INTEGER NOT NULL,
+	PRIMARY KEY (partition_key, domain, path, name)
+) WITHOUT ROWID;
+`
+
 // WebHistoryEntry is one visited URL recorded in web_history.
 type WebHistoryEntry struct {
 	URL        string
@@ -617,7 +638,8 @@ func (s *Store) WebIDBKeys(ctx context.Context, origin, dbName, storeName string
 	return out, err
 }
 
-// WebCookie is one persisted RFC 6265 cookie row in godeep.db's web_cookies table.
+// WebCookie is one persisted RFC 6265 cookie row in godeep.db's web_cookies
+// table, or in web_cookies_partitioned if it has a PartitionKey.
 type WebCookie struct {
 	Domain    string
 	Path      string
@@ -629,13 +651,18 @@ type WebCookie struct {
 	SameSite  int
 	ExpiresMS int64
 	CreatedMS int64
+
+	PartitionKey string // of a Partitioned cookie: pkg/web/cookies PartitionKey
 }
 
-// WebCookiesLoad returns all non-expired persistent cookies from web_cookies.
+// WebCookiesLoad returns all non-expired persistent cookies, partitioned ones too.
 func (s *Store) WebCookiesLoad(ctx context.Context, nowMS int64) ([]WebCookie, error) {
 	var out []WebCookie
 	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms FROM web_cookies WHERE expires_ms = 0 OR expires_ms > ?`)
+		st, _, err := db.Prepare(`
+			SELECT domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms, '' FROM web_cookies WHERE expires_ms = 0 OR expires_ms > ?1
+			UNION ALL
+			SELECT domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms, partition_key FROM web_cookies_partitioned WHERE expires_ms = 0 OR expires_ms > ?1`)
 		if err != nil {
 			return err
 		}
@@ -653,6 +680,8 @@ func (s *Store) WebCookiesLoad(ctx context.Context, nowMS int64) ([]WebCookie, e
 				SameSite:  st.ColumnInt(7),
 				ExpiresMS: st.ColumnInt64(8),
 				CreatedMS: st.ColumnInt64(9),
+
+				PartitionKey: st.ColumnText(10),
 			})
 		}
 		return st.Err()
@@ -660,13 +689,17 @@ func (s *Store) WebCookiesLoad(ctx context.Context, nowMS int64) ([]WebCookie, e
 	return out, err
 }
 
-// WebCookiePut stores or replaces a cookie in web_cookies.
+// WebCookiePut stores or replaces a cookie.
 func (s *Store) WebCookiePut(ctx context.Context, c WebCookie) error {
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		table, column, value, key := "web_cookies", "", "", ""
+		if c.PartitionKey != "" {
+			table, column, value, key = "web_cookies_partitioned", ", partition_key", ", ?", "partition_key, "
+		}
 		st, _, err := db.Prepare(`
-			INSERT INTO web_cookies(domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms)
-			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(domain, path, name) DO UPDATE SET
+			INSERT INTO ` + table + `(domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms` + column + `)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?` + value + `)
+			ON CONFLICT(` + key + `domain, path, name) DO UPDATE SET
 				value = excluded.value,
 				host_only = excluded.host_only,
 				secure = excluded.secure,
@@ -694,14 +727,21 @@ func (s *Store) WebCookiePut(ctx context.Context, c WebCookie) error {
 		st.BindInt(8, c.SameSite)
 		st.BindInt64(9, c.ExpiresMS)
 		st.BindInt64(10, c.CreatedMS)
+		if c.PartitionKey != "" {
+			st.BindText(11, c.PartitionKey)
+		}
 		return st.Exec()
 	})
 }
 
-// WebCookieDelete removes one cookie from web_cookies.
-func (s *Store) WebCookieDelete(ctx context.Context, domain, path, name string) error {
+// WebCookieDelete removes one cookie, of a partition unless that is "".
+func (s *Store) WebCookieDelete(ctx context.Context, domain, path, name, partition string) error {
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`DELETE FROM web_cookies WHERE domain = ? AND path = ? AND name = ?`)
+		q := `DELETE FROM web_cookies WHERE domain = ? AND path = ? AND name = ?`
+		if partition != "" {
+			q = `DELETE FROM web_cookies_partitioned WHERE domain = ? AND path = ? AND name = ? AND partition_key = ?`
+		}
+		st, _, err := db.Prepare(q)
 		if err != nil {
 			return err
 		}
@@ -709,20 +749,28 @@ func (s *Store) WebCookieDelete(ctx context.Context, domain, path, name string) 
 		st.BindText(1, domain)
 		st.BindText(2, path)
 		st.BindText(3, name)
+		if partition != "" {
+			st.BindText(4, partition)
+		}
 		return st.Exec()
 	})
 }
 
-// WebCookiePrune removes expired cookies from web_cookies.
+// WebCookiePrune removes expired cookies.
 func (s *Store) WebCookiePrune(ctx context.Context, nowMS int64) error {
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`DELETE FROM web_cookies WHERE expires_ms > 0 AND expires_ms <= ?`)
-		if err != nil {
-			return err
+		for _, table := range []string{"web_cookies", "web_cookies_partitioned"} {
+			st, _, err := db.Prepare(`DELETE FROM ` + table + ` WHERE expires_ms > 0 AND expires_ms <= ?`)
+			if err != nil {
+				return err
+			}
+			st.BindInt64(1, nowMS)
+			err = errors.Join(st.Exec(), st.Close())
+			if err != nil {
+				return err
+			}
 		}
-		defer st.Close()
-		st.BindInt64(1, nowMS)
-		return st.Exec()
+		return nil
 	})
 }
 

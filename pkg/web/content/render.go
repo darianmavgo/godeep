@@ -216,6 +216,8 @@ type Page struct {
 	importMap                             map[string]string
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
+	top                                   *url.URL // the page in the address bar
+	crossSiteFrame                        bool     // this page is, or is inside, another site's frame
 	spawn                                 spawnFunc
 	async                                 *asyncImages
 	scriptPrefetch                        map[*dom.Node]*scriptFetch // during runDocumentScripts
@@ -521,6 +523,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
 		spawn:               spawner(opt.Spawn),
+	}
+	if page, cross, ok := fetch.TopLevel(ctx); ok {
+		out.top, out.crossSiteFrame = page, cross
+	} else if origin != "" {
+		out.top = base
 	}
 	head := doc.First("head")
 	out.bodyPolicy = metaPolicy(doc, head)
@@ -1056,7 +1063,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}
-	res, err := p.fetcher.Do(ctx, fetch.Request{
+	res, err := p.fetcher.Do(p.withTop(ctx), fetch.Request{
 		Method:          http.MethodGet,
 		URL:             abs.String(),
 		Header:          hdr,
