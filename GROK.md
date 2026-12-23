@@ -14,6 +14,7 @@ No fake hardware. Never write, keep or use anything that stands in for hardware:
 - **One app, one name, one database.** Every app is a godeep program with the same name on every target; there are no hosted apps. All app logic and state live in godeep and godeep.db; the native UIs (`mac-app`, `windows-app`, `linux-app`, `ios-app`) keep no state and no logic of their own (no SQLite, UserDefaults, QSettings, registry or files) and know only what godeep publishes to their components and what the user sends back. Skill `one-app` (`.claude/skills/one-app`, `.agents/skills/one-app`).
 - Progress goes in the progress table (`docs/progress.db`, below), not the frozen `docs/TargetMyMacProgress.log`.
 - At the end of a dev cycle, commit with `godev progress commit`, push `main`, and deploy the Mac. Skill `ship-main`. Do not ask.
+- When the user is not watching, keep working and arm the wake loop before the turn ends. Skill `keep-working` (`.claude/skills/keep-working`, `.agents/skills/keep-working`, `.cursor/skills/keep-working`).
 - Tests start with `go test`, one directory and build tag per target (`docs/Testing.md`): `make test` (host, pure logic), `make check-parallels` (Parallels, `tests/parallels`), `make check-omarchy` (Omarchy on this Mac), `make check-native` (a native boot's log). `make check` lists those targets.
 - Native Mac status and plan: `docs/mac/NativeMac.md`. Package tour: `docs/os/Layout.md`.
 

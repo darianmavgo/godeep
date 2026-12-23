@@ -4,7 +4,13 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-442 capabilities of 131 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
+443 capabilities of 132 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
+
+## `.claude/skills`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| keep-working | 2026-12-23 06:41 | n/a | n/a | Grok skill arms a 5-minute wake and ships main when the Mac is behind. Host skill; not a Mac boot capability. |
 
 ## `apps/deskmode`
 
