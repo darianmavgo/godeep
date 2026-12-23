@@ -97,6 +97,10 @@ const (
 	propVerticalAlign
 	propContent
 	propColorScheme
+	propTextOverflow
+	propLineClamp
+	propOverflowWrap
+	propWordBreak
 	propCount // must remain <= 128 for [2]uint64 bitmask
 )
 
@@ -161,6 +165,10 @@ var propByName = map[string]propID{
 	"text-align":                 propTextAlign,
 	"text-decoration":            propTextDecoration,
 	"white-space":                propWhiteSpace,
+	"text-overflow":              propTextOverflow,
+	"-webkit-line-clamp":         propLineClamp,
+	"overflow-wrap":              propOverflowWrap,
+	"word-break":                 propWordBreak,
 	"line-height":                propLineHeight,
 	"width":                      propWidth,
 	"height":                     propHeight,
@@ -374,14 +382,7 @@ func preparseDecl(prop, val string) *declParsed {
 	case propVerticalAlign:
 		dp.strVal = normalizeVerticalAlign(val)
 	case propWhiteSpace:
-		switch strings.ToLower(strings.TrimSpace(val)) {
-		case "pre", "pre-wrap":
-			dp.strVal = "pre"
-		case "nowrap":
-			dp.strVal = "nowrap"
-		default:
-			dp.strVal = "normal"
-		}
+		dp.strVal = normalizeWhiteSpace(val)
 	case propFontStyle:
 		switch strings.ToLower(strings.TrimSpace(val)) {
 		case "italic", "oblique":
@@ -423,8 +424,10 @@ func normalizeDisplay(v string) string {
 		"table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group",
 		"list-item", "contents":
 		return d
-	case "flow-root", "-webkit-box":
+	case "flow-root":
 		return "block"
+	case "-webkit-box":
+		return d // see LineClamp
 	case "-webkit-flex":
 		return "flex"
 	case "-webkit-inline-flex":
@@ -432,6 +435,20 @@ func normalizeDisplay(v string) string {
 	default:
 		return "inline"
 	}
+}
+
+func normalizeWhiteSpace(v string) string {
+	switch v = strings.ToLower(strings.TrimSpace(v)); v {
+	case "pre", "nowrap", "pre-wrap", "pre-line":
+		return v
+	case "break-spaces", "preserve":
+		return "pre-wrap"
+	case "preserve nowrap":
+		return "pre"
+	case "preserve-breaks":
+		return "pre-line"
+	}
+	return "normal"
 }
 
 func normalizeVerticalAlign(v string) string {

@@ -20,6 +20,7 @@ script, style, template, title, noscript, c-data, option, optgroup, [hidden] { d
 input[type="hidden"] { display: none !important; }
 span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub, sup, u, ins, s, strike, del, label { display: inline; }
 img, canvas, button, input, select, textarea { display: inline-block; }
+input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: #000000; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }
 button { box-sizing: border-box; padding: 1px 6px; border: 2px solid #767676; background-color: #efefef; text-align: center; }
 input { padding: 1px 2px; border: 2px solid #767676; background-color: #ffffff; }
 input[type="checkbox"], input[type="radio"] { padding: 0; border: 0; background-color: transparent; }

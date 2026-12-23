@@ -1,0 +1,522 @@
+package layout
+
+import (
+	"image"
+	"math"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+	skia "godeep/pkg/web/raster"
+)
+
+const (
+	atomWord   = iota
+	atomSpace  // white space, where a line can break
+	atomBreak  // the line ends here
+	atomChance // the line can end here (<wbr>)
+	atomGap    // the padding and margin of an inline element
+	atomImage
+	atomBox
+)
+
+// atom is a piece of a line that doesn't break inside.
+type atom struct {
+	kind    int
+	text    string
+	st      *css.Style
+	img     image.Image
+	box     *Box
+	w, h    float64
+	face    *skia.Face
+	advance float64
+	node    *dom.Node
+
+	wrap bool // lines may break around it: white-space isn't nowrap or pre
+	keep bool // a space that white-space keeps
+	brk  bool // a line can break before it, inside a word
+}
+
+func (a *atom) width() float64 {
+	if a.kind == atomImage || a.kind == atomBox {
+		return a.w
+	}
+	return a.advance
+}
+
+// wraps reports whether lines may break around n, as its parent says.
+func (e *engine) wraps(n *dom.Node) bool {
+	st := e.style(n.Parent)
+	return st == nil || st.WhiteSpace != "nowrap" && st.WhiteSpace != "pre"
+}
+
+// canBreak reports whether a line can end before atoms[i].
+func canBreak(atoms []atom, i int) bool {
+	if i == 0 {
+		return false
+	}
+	a, p := &atoms[i], &atoms[i-1]
+	switch {
+	case p.kind == atomBreak:
+		return true
+	case a.kind == atomSpace || a.kind == atomBreak || a.kind == atomChance:
+		return false // spaces stay on the line, and may stick out
+	case p.kind == atomSpace || p.kind == atomChance:
+		return p.wrap
+	case a.brk || a.kind == atomImage || a.kind == atomBox:
+		return a.wrap
+	case p.kind == atomImage || p.kind == atomBox:
+		return p.wrap
+	}
+	return false
+}
+
+// clusterWidth is the width of atoms[i] and what can't be parted from it.
+func clusterWidth(atoms []atom, i int) float64 {
+	w := atoms[i].width()
+	for j := i + 1; j < len(atoms); j++ {
+		if a := &atoms[j]; a.kind == atomBreak || a.kind == atomChance || a.kind == atomSpace && a.wrap || canBreak(atoms, j) {
+			break
+		}
+		w += atoms[j].width()
+	}
+	return w
+}
+
+// intrinsicInlineWidth is how wide nodes are if lines only end where they must.
+func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
+	maxLine, cur, trailing := 0.0, 0.0, 0.0
+	empty, space := true, false
+	flush := func() {
+		maxLine = max(maxLine, cur-trailing)
+		cur, trailing, empty, space = 0, 0, true, false
+	}
+	for _, a := range e.collect(nodes, cbW, -1, true) {
+		switch a.kind {
+		case atomBreak:
+			flush()
+		case atomSpace:
+			if !a.keep && (empty || space) {
+				continue
+			}
+			cur += a.advance
+			trailing += a.advance
+			empty, space = false, !a.keep
+		case atomChance:
+		case atomGap:
+			cur += a.advance
+		default:
+			cur += a.width()
+			trailing, empty, space = 0, false, false
+		}
+	}
+	flush()
+	// Add tiny ceil slack so wrapped text never breaks unnecessarily on float rounding.
+	return math.Ceil(maxLine)
+}
+
+func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH float64) []Line {
+	clamp := e.clamp
+	e.clamp = nil // boxes on the lines have lines of their own
+	atoms := e.collect(nodes, maxW, cbH, false)
+	e.clamp = clamp
+	if len(atoms) == 0 || clamp != nil && *clamp <= 0 {
+		return nil
+	}
+	strutH, strutA, strutD := e.strut(block)
+
+	type placedLine struct {
+		built
+		x, y, maxW float64
+	}
+	var lines []placedLine
+	newLine := func() built {
+		if e.quirks {
+			// W3C Quirks Mode §3.4: in quirks mode, the block's strut does not
+			// inflate a line box that contains only replaced or smaller inline elements.
+			return built{}
+		}
+		return built{ascent: strutA, descent: strutD, height: strutH}
+	}
+	cur := newLine()
+	empty := true  // nothing on the line but gaps
+	space := false // it ends with a space that takes in the next
+	penY := y
+
+	lineBoxBounds := func(atY float64) (lx, lw, nextY float64) {
+		if len(e.floats) == 0 {
+			return x, maxW, atY
+		}
+		cy := atY
+		for iter := 0; iter < 32; iter++ {
+			availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
+			if availR-availL >= 24 || (availL == x && availR == x+maxW) {
+				return availL, availR - availL, cy
+			}
+			ny, ok := e.nextFloatStepY(cy, strutH)
+			if !ok || ny <= cy {
+				return availL, availR - availL, cy
+			}
+			cy = ny
+		}
+		availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
+		return availL, availR - availL, cy
+	}
+
+	lineX, limit, ny := lineBoxBounds(penY)
+	penY = ny
+
+	flush := func(force bool) {
+		cur.trimSpace()
+		if len(cur.runs) == 0 {
+			if !force {
+				cur = newLine()
+				empty, space = true, false
+				return
+			}
+			// Explicit <br> on an empty line emits an empty line box of strut height.
+			cur = built{ascent: strutA, descent: strutD, height: strutH}
+		}
+		if cur.height < cur.ascent+cur.descent {
+			cur.height = cur.ascent + cur.descent
+		}
+		if cur.height == 0 {
+			cur.ascent, cur.descent, cur.height = strutA, strutD, strutH
+		}
+		lines = append(lines, placedLine{built: cur, x: lineX, y: penY, maxW: limit})
+		penY += cur.height
+		cur = newLine()
+		empty, space = true, false
+		lineX, limit, penY = lineBoxBounds(penY)
+	}
+	for i := range atoms {
+		a := &atoms[i]
+		if clamp != nil && len(lines) > *clamp {
+			break // there is a line more than are shown
+		}
+		breakAll := a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all"
+		if !empty && !breakAll && canBreak(atoms, i) && cur.width+clusterWidth(atoms, i) > limit {
+			flush(false)
+		}
+		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Node: a.node}
+		switch a.kind {
+		case atomBreak:
+			flush(true)
+		case atomChance:
+		case atomGap:
+			cur.add(run, a.advance, a.face, 0)
+		case atomSpace:
+			if !a.keep && (empty || space) {
+				continue
+			}
+			cur.add(run, a.advance, a.face, 0)
+			empty, space = false, !a.keep
+		case atomWord:
+			for a.wrap && (breakAll || a.st.OverflowWrap == "break-word") && cur.width+run.W > limit {
+				n := fitting(a.face, run.Text, limit-cur.width)
+				if n == 0 && empty {
+					_, n = utf8.DecodeRuneInString(run.Text)
+				}
+				if n == len(run.Text) {
+					break
+				}
+				if n > 0 {
+					part := run
+					part.Text, part.W = run.Text[:n], a.face.Measure(run.Text[:n])
+					cur.add(part, part.W, a.face, 0)
+					run.Text = run.Text[n:]
+					run.W = a.face.Measure(run.Text)
+				}
+				flush(false)
+			}
+			if last := len(cur.runs) - 1; a.brk && last >= 0 && cur.runs[last].Node == a.node && cur.runs[last].Text != "" && !space {
+				cur.runs[last].Text += run.Text
+				cur.runs[last].W += run.W
+				cur.width += run.W
+			} else {
+				cur.add(run, run.W, a.face, 0)
+			}
+			empty, space = false, false
+		case atomImage:
+			cur.add(Run{Img: a.img, W: a.w, ImgW: a.w, ImgH: a.h, Node: a.node, Style: a.st}, a.w, nil, a.h)
+			empty, space = false, false
+		case atomBox:
+			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st}, a.w, nil, a.h)
+			empty, space = false, false
+		}
+	}
+	flush(false)
+
+	if clamp != nil {
+		if len(lines) > *clamp {
+			lines = lines[:*clamp]
+			last := &lines[len(lines)-1]
+			last.ellipsis(e, block, last.maxW)
+		}
+		*clamp -= len(lines)
+	}
+	var out []Line
+	for i := range lines {
+		ln := &lines[i]
+		if block.TextOverflow == "ellipsis" && block.Overflow == "hidden" && ln.width > ln.maxW+0.5 {
+			ln.ellipsis(e, block, ln.maxW)
+		}
+		shift := 0.0
+		switch block.TextAlign {
+		case "center":
+			if ln.maxW > ln.width {
+				shift = (ln.maxW - ln.width) / 2
+			}
+		case "right":
+			if ln.maxW > ln.width {
+				shift = ln.maxW - ln.width
+			}
+		}
+		line := Line{
+			Y:        ln.y,
+			H:        ln.height,
+			Baseline: ln.y + ln.ascent,
+		}
+		px := ln.x + shift
+		for _, r := range ln.runs {
+			r.X = px
+			if r.Box != nil {
+				targetX := px + r.Box.Margin[3]
+				targetY := ln.y + (ln.height-r.Box.H)/2
+				shiftBox(r.Box, targetX-r.Box.X, targetY-r.Box.Y)
+			}
+			px += r.W
+			line.Runs = append(line.Runs, r)
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// built is a line as it is put together.
+type built struct {
+	runs            []Run
+	width           float64
+	ascent, descent float64
+	height          float64
+}
+
+// trimSpace takes the spaces off the end of the line.
+func (b *built) trimSpace() {
+	for len(b.runs) > 0 {
+		last := b.runs[len(b.runs)-1]
+		if last.Text == "" || strings.Trim(last.Text, " ") != "" {
+			return
+		}
+		b.width -= last.W
+		b.runs = b.runs[:len(b.runs)-1]
+	}
+}
+
+// ellipsis ends the line with "…", in place of what doesn't fit before it.
+func (b *built) ellipsis(e *engine, block *css.Style, maxW float64) {
+	const dots = "…"
+	face := e.fonts.Face(block.FontFamily, block.FontSize, block.FontWeight, block.FontStyle == "italic")
+	r := Run{Text: dots, Face: face, Color: block.Color}
+	for i := len(b.runs) - 1; i >= 0; i-- { // in the style of the text it ends
+		if t := &b.runs[i]; t.Face != nil && t.Text != "" {
+			r.Face, r.Color, r.Node = t.Face, t.Color, t.Node
+			break
+		}
+	}
+	r.W = r.Face.Measure(dots)
+	for len(b.runs) > 0 {
+		last := &b.runs[len(b.runs)-1]
+		if b.width+r.W <= maxW {
+			break
+		}
+		start := b.width - last.W
+		if last.Text != "" && last.Face != nil {
+			if n := fitting(last.Face, last.Text, maxW-r.W-start); n > 0 {
+				last.Text = last.Text[:n]
+				last.W = last.Face.Measure(last.Text)
+				b.width = start + last.W
+				break
+			}
+		}
+		if len(b.runs) == 1 && last.Text != "" { // the first character always shows
+			_, n := utf8.DecodeRuneInString(last.Text)
+			last.Text = last.Text[:n]
+			last.W = last.Face.Measure(last.Text)
+			b.width = last.W
+			break
+		}
+		b.width = start
+		b.runs = b.runs[:len(b.runs)-1]
+	}
+	b.trimSpace()
+	b.runs = append(b.runs, r)
+	b.width += r.W
+}
+
+// fitting is how much of s, in bytes, face draws within w.
+func fitting(face *skia.Face, s string, w float64) int {
+	n := 0
+	for i := range s {
+		if i > 0 {
+			if face.Measure(s[:i]) > w {
+				return n
+			}
+			n = i
+		}
+	}
+	if face.Measure(s) <= w {
+		return len(s)
+	}
+	return n
+}
+
+func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
+	if text == "" || st.FontSize <= 0 {
+		return
+	}
+	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+	if icon, ok := face.Ligature(strings.TrimSpace(text)); ok {
+		text = icon
+	} else if lowFam := strings.ToLower(st.FontFamily); strings.Contains(lowFam, "material icon") || strings.Contains(lowFam, "material symbol") {
+		if glyph, ok := materialIconGlyph(strings.TrimSpace(text)); ok {
+			text = glyph
+		}
+	}
+	if st.WhiteSpace == "pre" {
+		start := 0
+		for i := 0; i <= len(text); i++ {
+			if i == len(text) || text[i] == '\n' {
+				if start > 0 {
+					*out = append(*out, atom{kind: atomBreak, st: st})
+				}
+				if i > start {
+					line := text[start:i]
+					*out = append(*out, atom{kind: atomWord, text: line, st: st, face: face, advance: face.Measure(line)})
+				}
+				start = i + 1
+			}
+		}
+		return
+	}
+	wrap := st.WhiteSpace != "nowrap"
+	keep := st.WhiteSpace == "pre-wrap"
+	breaks := keep || st.WhiteSpace == "pre-line"
+	sp := -1.0
+	space := func(n int) {
+		if sp < 0 {
+			sp = face.Measure(" ")
+		}
+		s := " "
+		if n > 1 {
+			s = strings.Repeat(" ", n)
+		}
+		*out = append(*out, atom{kind: atomSpace, text: s, st: st, face: face, advance: sp * float64(n), wrap: wrap, keep: keep})
+	}
+	for i := 0; i < len(text); {
+		j := i
+		if isSpace(text[i]) {
+			spaces := 0
+			for ; j < len(text) && isSpace(text[j]); j++ {
+				switch {
+				case breaks && text[j] == '\n':
+					if keep && spaces > 0 {
+						space(spaces)
+					}
+					spaces = 0
+					*out = append(*out, atom{kind: atomBreak, st: st})
+				case keep && text[j] == '\t':
+					spaces += 8
+				case keep:
+					spaces++
+				default:
+					spaces = 1
+				}
+			}
+			if spaces > 0 {
+				space(spaces)
+			}
+			i = j
+			continue
+		}
+		for j < len(text) && !isSpace(text[j]) {
+			j++
+		}
+		splitWord(text[i:j], st.WordBreak == "keep-all", func(w string, brk bool) {
+			*out = append(*out, atom{kind: atomWord, text: w, st: st, face: face, advance: face.Measure(w), wrap: wrap, brk: brk})
+		})
+		i = j
+	}
+}
+
+// isSpace reports whether c is white space that CSS collapses. A no-break
+// space isn't.
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f'
+}
+
+// splitWord calls add for each part of a word, with whether a line can break
+// before it: after a hyphen, and between Chinese, Japanese and Korean
+// characters (a small part of UAX #14).
+func splitWord(s string, keepAll bool, add func(part string, brk bool)) {
+	plain := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 || s[i] == '-' && i > 0 && i < len(s)-1 {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		add(s, false)
+		return
+	}
+	const zeroWidthSpace, softHyphen = '\u200b', '\u00ad'
+	start, brk := 0, false
+	var prev rune
+	cut := func(at int, next bool) {
+		if at > start {
+			add(s[start:at], brk)
+			brk = next
+		}
+	}
+	for i, r := range s {
+		if r == zeroWidthSpace || r == softHyphen {
+			cut(i, r == zeroWidthSpace)
+			if r == zeroWidthSpace {
+				brk = true
+			}
+			start, prev = i+utf8.RuneLen(r), r
+			continue
+		}
+		if i > start {
+			ok := false
+			switch {
+			case prev == '-' || prev == '\u2010' || prev == '–' || prev == '—':
+				ok = i > 1 && unicode.IsLetter(r)
+			case !keepAll && (isWide(prev) || isWide(r)):
+				ok = !strings.ContainsRune(notAtStart, r) && !strings.ContainsRune(notAtEnd, prev) && !unicode.Is(unicode.M, r)
+			}
+			if ok {
+				cut(i, true)
+				start = i
+			}
+		}
+		prev = r
+	}
+	cut(len(s), false)
+}
+
+// Characters that don't start a line, and that don't end one, between wide ones.
+const (
+	notAtStart = "、。，．！？：；）」』】〕〉》〗〙〛”’…‥ー々ゝゞヽヾ・゛゜ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ)]}!?,.:;%\u00a0\u2060"
+	notAtEnd   = "（「『【〔〈《〖〘〚“‘([{$¥￥\u00a0\u2060"
+)
+
+// isWide reports whether lines can break around r, as in Chinese, Japanese
+// and Korean text.
+func isWide(r rune) bool {
+	return r >= 0x1100 && (r <= 0x115f || r >= 0x2e80 && r <= 0xa4cf || r >= 0xac00 && r <= 0xd7a3 ||
+		r >= 0xf900 && r <= 0xfaff || r >= 0xff00 && r <= 0xff60 || r >= 0x20000 && r <= 0x3fffd)
+}

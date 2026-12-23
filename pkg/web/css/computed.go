@@ -60,6 +60,17 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.VerticalAlign, "baseline")
 	case "white-space":
 		return st.WhiteSpace
+	case "overflow-wrap", "word-wrap":
+		return or(st.OverflowWrap, "normal")
+	case "word-break":
+		return or(st.WordBreak, "normal")
+	case "text-overflow":
+		return or(st.TextOverflow, "clip")
+	case "-webkit-line-clamp":
+		if st.LineClamp > 0 {
+			return strconv.Itoa(st.LineClamp)
+		}
+		return "none"
 	case "line-height":
 		switch st.LineHeight.Unit {
 		case UnitAuto:

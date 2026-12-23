@@ -597,10 +597,14 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"gap", "column-gap", "row-gap",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "overflow", "aspect-ratio", "object-fit", "content",
 		"font-size", "font-weight", "font-style", "font-family",
-		"text-align", "text-decoration", "line-height", "white-space", "vertical-align", "color-scheme",
+		"text-align", "text-decoration", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "vertical-align", "color-scheme",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
 		emit(prop, val, imp, order, out)
+	case "word-wrap":
+		emit("overflow-wrap", val, imp, order, out)
+	case "line-clamp":
+		emit("-webkit-line-clamp", val, imp, order, out)
 	case "border-color":
 		sides := boxSides(val)
 		if sides == nil {

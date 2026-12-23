@@ -78,6 +78,27 @@ type Face struct {
 	key      fontKey
 	asciiAdv [128]fixed.Int26_6
 	hasASCII bool
+	kernMu   sync.Mutex
+	kerns    map[[2]rune]fixed.Int26_6
+}
+
+// kern is how much closer b stands to a than their widths say.
+func (f *Face) kern(a, b rune) fixed.Int26_6 {
+	if a == ' ' && b == ' ' {
+		return 0
+	}
+	f.kernMu.Lock()
+	defer f.kernMu.Unlock()
+	key := [2]rune{a, b}
+	k, ok := f.kerns[key]
+	if !ok {
+		k = f.Face.Kern(a, b)
+		if f.kerns == nil || len(f.kerns) > 20000 {
+			f.kerns = map[[2]rune]fixed.Int26_6{}
+		}
+		f.kerns[key] = k
+	}
+	return k
 }
 
 // Scaled is the same font at s times the size, for drawing on a display
@@ -186,11 +207,12 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 		Hinting: font.HintingNone,
 	})
 	if err != nil {
+		ff = builtin["go"][0]
 		xf, _ = opentype.NewFace(builtin["go"][0].f, &opentype.FaceOptions{Size: sizePx, DPI: 72, Hinting: font.HintingNone})
 	}
 	m := xf.Metrics()
 	f := &Face{
-		Face:     xf,
+		Face:     kernedFace{xf, sizePx * 64 / float64(ff.f.UnitsPerEm())},
 		Size:     sizePx,
 		Ascent:   math.Round(float64(m.Ascent) / 64),
 		Descent:  math.Round(float64(m.Descent) / 64),
@@ -240,30 +262,29 @@ func (f *Face) Measure(s string) float64 {
 		return 0
 	}
 	var adv fixed.Int26_6
-	if f.hasASCII {
-		ascii := true
-		for i := 0; i < len(s); i++ {
-			b := s[i]
-			if b >= 128 {
-				ascii = false
-				break
-			}
-			adv += f.asciiAdv[b]
-		}
-		if ascii {
-			return float64(adv) / 64
-		}
-		adv = 0
-	}
+	prev := rune(-1)
 	for _, r := range s {
+		if prev >= 0 { // as font.Drawer does
+			adv += f.kern(prev, r)
+		}
+		prev = r
 		if r < 128 && f.hasASCII {
 			adv += f.asciiAdv[r]
 			continue
 		}
-		a, ok := f.Face.GlyphAdvance(r)
-		if ok {
-			adv += a
-		}
+		a, _ := f.Face.GlyphAdvance(r) // the box of a character the font lacks has a width too
+		adv += a
 	}
 	return float64(adv) / 64
+}
+
+// kernedFace corrects opentype.Face.Kern, which gives font units, whatever the
+// size of the font.
+type kernedFace struct {
+	font.Face
+	scale float64 // from font units to 1/64 pixels
+}
+
+func (f kernedFace) Kern(a, b rune) fixed.Int26_6 {
+	return fixed.Int26_6(math.Round(float64(f.Face.Kern(a, b)) * f.scale))
 }

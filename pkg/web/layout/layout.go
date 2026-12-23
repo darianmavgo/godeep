@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"godeep/pkg/web/css"
@@ -150,6 +149,7 @@ type engine struct {
 	intrCache    map[intrKey]float64
 	posCB        [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
 	floats       []floatRect
+	clamp        *int // lines left in the nearest box with -webkit-line-clamp
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
 }
 
@@ -471,11 +471,18 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		st.Display == "table-cell" || st.Display == "flex" || st.Display == "inline-flex" ||
 		st.Display == "grid" || st.Display == "inline-grid" ||
 		(n.Tag == "html" || n.Tag == "body")
-	savedFloats := e.floats
+	savedFloats, savedClamp := e.floats, e.clamp
 	if establishesBFC {
 		e.floats = nil
 	}
+	if st.LineClamp > 0 {
+		left := st.LineClamp
+		e.clamp = &left
+	} else if establishesBFC {
+		e.clamp = nil
+	}
 	defer func() {
+		e.clamp = savedClamp
 		if establishesBFC {
 			e.floats = savedFloats
 		}
@@ -945,6 +952,7 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 			vis.WriteRune(r)
 			w += rw
 		}
+		w = face.Measure(vis.String())
 		if vis.Len() > 0 {
 			if (isBtn || st.TextAlign == "center") && contentW > w {
 				lineX = contentX + (contentW-w)*0.5
@@ -2313,43 +2321,6 @@ func (e *engine) intrinsicItemWidth(it *dom.Node, parentSt *css.Style, cbW float
 	return e.intrinsicInlineWidth([]*dom.Node{it}, cbW)
 }
 
-func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
-	atoms := e.collect(nodes, cbW, -1, true)
-	maxLine, cur := 0.0, 0.0
-	hasNonSpace := false
-	trailingSpace := 0.0
-	flush := func() {
-		w := cur - trailingSpace
-		if w > maxLine {
-			maxLine = w
-		}
-		cur, trailingSpace, hasNonSpace = 0, 0, false
-	}
-	for _, a := range atoms {
-		switch a.kind {
-		case atomBreak:
-			flush()
-		case atomSpace:
-			if !hasNonSpace {
-				continue
-			}
-			cur += a.advance
-			trailingSpace += a.advance
-		case atomWord:
-			hasNonSpace = true
-			trailingSpace = 0
-			cur += a.advance
-		case atomImage, atomBox:
-			hasNonSpace = true
-			trailingSpace = 0
-			cur += a.w
-		}
-	}
-	flush()
-	// Add tiny ceil slack so wrapped text never breaks unnecessarily on float rounding.
-	return math.Ceil(maxLine)
-}
-
 func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool, absNodes *[]*dom.Node) float64 {
 	var items []*dom.Node
 	var collectFlexItems func(parent *dom.Node)
@@ -3600,182 +3571,6 @@ func marginUsed(l css.Length, font, cbW float64) (v float64, auto bool) {
 	return v, false
 }
 
-const (
-	atomWord = iota
-	atomSpace
-	atomBreak
-	atomImage
-	atomBox
-)
-
-type atom struct {
-	kind    int
-	text    string
-	st      *css.Style
-	img     image.Image
-	box     *Box
-	w, h    float64
-	face    *skia.Face
-	advance float64
-	node    *dom.Node
-}
-
-func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH float64) []Line {
-	atoms := e.collect(nodes, maxW, cbH, false)
-	if len(atoms) == 0 {
-		return nil
-	}
-	noWrap := block.WhiteSpace == "pre" || block.WhiteSpace == "nowrap"
-	strutH, strutA, strutD := e.strut(block)
-
-	type placedLine struct {
-		built
-		x, y, maxW float64
-	}
-	var lines []placedLine
-	newLine := func() built {
-		if e.quirks {
-			// W3C Quirks Mode §3.4: in quirks mode, the block's strut does not
-			// inflate a line box that contains only replaced or smaller inline elements.
-			return built{}
-		}
-		return built{ascent: strutA, descent: strutD, height: strutH}
-	}
-	cur := newLine()
-	penY := y
-
-	lineBoxBounds := func(atY float64) (lx, lw, nextY float64) {
-		if len(e.floats) == 0 {
-			return x, maxW, atY
-		}
-		cy := atY
-		for iter := 0; iter < 32; iter++ {
-			availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
-			if availR-availL >= 24 || (availL == x && availR == x+maxW) {
-				return availL, availR - availL, cy
-			}
-			ny, ok := e.nextFloatStepY(cy, strutH)
-			if !ok || ny <= cy {
-				return availL, availR - availL, cy
-			}
-			cy = ny
-		}
-		availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
-		return availL, availR - availL, cy
-	}
-
-	lineX, lineMaxW, ny := lineBoxBounds(penY)
-	penY = ny
-	limit := lineMaxW
-	if noWrap {
-		limit = 1e12
-	}
-
-	flush := func(force bool) {
-		cur.trimSpace()
-		if len(cur.runs) == 0 {
-			if !force {
-				cur = newLine()
-				return
-			}
-			// Explicit <br> on an empty line emits an empty line box of strut height.
-			cur = built{ascent: strutA, descent: strutD, height: strutH}
-		}
-		if cur.height < cur.ascent+cur.descent {
-			cur.height = cur.ascent + cur.descent
-		}
-		if cur.height == 0 {
-			cur.ascent, cur.descent, cur.height = strutA, strutD, strutH
-		}
-		lines = append(lines, placedLine{built: cur, x: lineX, y: penY, maxW: lineMaxW})
-		penY += cur.height
-		cur = newLine()
-		lineX, lineMaxW, penY = lineBoxBounds(penY)
-		limit = lineMaxW
-		if noWrap {
-			limit = 1e12
-		}
-	}
-	for i, a := range atoms {
-		switch a.kind {
-		case atomBreak:
-			flush(true)
-		case atomSpace:
-			if len(cur.runs) == 0 {
-				continue
-			}
-			if cur.width+a.advance > limit && cur.width > 0 {
-				flush(false)
-				continue
-			}
-			cur.add(Run{Text: " ", X: 0, W: a.advance, Face: a.face, Color: a.st.Color, Node: a.node}, a.advance, a.face, 0)
-		case atomWord:
-			// Keep consecutive word atoms with no intervening space (e.g. "<a>desktops</a>,") together.
-			if i == 0 || atoms[i-1].kind != atomWord {
-				clusterW := a.advance
-				for j := i + 1; j < len(atoms) && atoms[j].kind == atomWord; j++ {
-					clusterW += atoms[j].advance
-				}
-				if cur.width > 0 && cur.width+clusterW > limit {
-					flush(false)
-				}
-			}
-			cur.add(Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Node: a.node}, a.advance, a.face, 0)
-		case atomImage:
-			if cur.width > 0 && cur.width+a.w > limit {
-				flush(false)
-			}
-			cur.add(Run{Img: a.img, W: a.w, ImgW: a.w, ImgH: a.h, Node: a.node, Style: a.st}, a.w, nil, a.h)
-		case atomBox:
-			if cur.width > 0 && cur.width+a.w > limit {
-				flush(false)
-			}
-			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st}, a.w, nil, a.h)
-		}
-	}
-	flush(false)
-
-	var out []Line
-	for _, ln := range lines {
-		shift := 0.0
-		switch block.TextAlign {
-		case "center":
-			if ln.maxW > ln.width {
-				shift = (ln.maxW - ln.width) / 2
-			}
-		case "right":
-			if ln.maxW > ln.width {
-				shift = ln.maxW - ln.width
-			}
-		}
-		line := Line{
-			Y:        ln.y,
-			H:        ln.height,
-			Baseline: ln.y + ln.ascent,
-		}
-		px := ln.x + shift
-		for _, r := range ln.runs {
-			r.X = px
-			if r.Box != nil {
-				targetX := px + r.Box.Margin[3]
-				targetY := ln.y + (ln.height-r.Box.H)/2
-				shiftBox(r.Box, targetX-r.Box.X, targetY-r.Box.Y)
-			}
-			px += r.W
-			line.Runs = append(line.Runs, r)
-		}
-		out = append(out, line)
-	}
-	return out
-}
-
-type built struct {
-	runs            []Run
-	width           float64
-	ascent, descent float64
-	height          float64
-}
-
 func (b *built) add(r Run, w float64, face *skia.Face, imgH float64) {
 	b.runs = append(b.runs, r)
 	b.width += w
@@ -3793,17 +3588,6 @@ func (b *built) add(r Run, w float64, face *skia.Face, imgH float64) {
 	}
 	if imgH > b.height {
 		b.height = imgH
-	}
-}
-
-func (b *built) trimSpace() {
-	for len(b.runs) > 0 {
-		last := b.runs[len(b.runs)-1]
-		if last.Text != " " || last.Img != nil {
-			return
-		}
-		b.width -= last.W
-		b.runs = b.runs[:len(b.runs)-1]
 	}
 }
 
@@ -3881,6 +3665,10 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		*out = append(*out, atom{kind: atomBreak, st: st})
 		return
 	}
+	if n.Tag == "wbr" {
+		*out = append(*out, atom{kind: atomChance, st: st, wrap: e.wraps(n)})
+		return
+	}
 	if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" || (n.Tag == "svg" && e.replaced[n] != nil) {
 		if st.Display == "block" {
 			return
@@ -3916,7 +3704,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 				w = mw
 			}
 		}
-		*out = append(*out, atom{kind: atomImage, st: st, img: img, w: w, h: h, node: n})
+		*out = append(*out, atom{kind: atomImage, st: st, img: img, w: w, h: h, node: n, wrap: e.wraps(n)})
 		return
 	}
 	if st.Display == "inline-block" || st.Display == "inline-flex" || st.Display == "inline-table" || st.Display == "inline-grid" ||
@@ -3925,7 +3713,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
 		if forMeasure {
 			w := e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
-			*out = append(*out, atom{kind: atomBox, st: st, w: w, node: n})
+			*out = append(*out, atom{kind: atomBox, st: st, w: w, node: n, wrap: e.wraps(n)})
 			return
 		}
 		slotW := cbW
@@ -3939,7 +3727,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		if child != nil {
 			w := child.Margin[3] + child.W + child.Margin[1]
 			h := child.Margin[0] + child.H + child.Margin[2]
-			*out = append(*out, atom{kind: atomBox, box: child, st: st, w: w, h: h, node: n})
+			*out = append(*out, atom{kind: atomBox, box: child, st: st, w: w, h: h, node: n, wrap: e.wraps(n)})
 		}
 		return
 	}
@@ -3949,81 +3737,19 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	marR, _ := css.Resolve(st.Margin[1], st.FontSize, cbW)
 	leadGap := padL + marL
 	trailGap := padR + marR
-	if leadGap > 0 && len(*out) > 0 && (*out)[len(*out)-1].kind != atomSpace {
+	gap := func(w float64) {
 		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
-		*out = append(*out, atom{kind: atomSpace, text: " ", st: st, face: face, advance: leadGap, node: n})
+		*out = append(*out, atom{kind: atomGap, st: st, face: face, advance: w, node: n})
+	}
+	if leadGap > 0 {
+		gap(leadGap)
 	}
 	before := len(*out)
 	for _, c := range e.composedChildren(n) {
 		e.collectOne(c, cbW, cbH, forMeasure, out)
 	}
-	if trailGap > 0 && len(*out) > before && (*out)[len(*out)-1].kind != atomSpace {
-		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
-		*out = append(*out, atom{kind: atomSpace, text: " ", st: st, face: face, advance: trailGap, node: n})
-	}
-}
-
-func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
-	if text == "" || st.FontSize <= 0 {
-		return
-	}
-	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
-	if icon, ok := face.Ligature(strings.TrimSpace(text)); ok {
-		text = icon
-	} else if lowFam := strings.ToLower(st.FontFamily); strings.Contains(lowFam, "material icon") || strings.Contains(lowFam, "material symbol") {
-		if glyph, ok := materialIconGlyph(strings.TrimSpace(text)); ok {
-			text = glyph
-		}
-	}
-	if st.WhiteSpace == "pre" {
-		start := 0
-		for i := 0; i <= len(text); i++ {
-			if i == len(text) || text[i] == '\n' {
-				if start > 0 {
-					*out = append(*out, atom{kind: atomBreak, st: st})
-				}
-				if i > start {
-					line := text[start:i]
-					*out = append(*out, atom{kind: atomWord, text: line, st: st, face: face, advance: face.Measure(line)})
-				}
-				start = i + 1
-			}
-		}
-		return
-	}
-	sp := -1.0
-	emitSpace := func() {
-		if sp < 0 {
-			sp = face.Measure(" ")
-		}
-		*out = append(*out, atom{kind: atomSpace, text: " ", st: st, face: face, advance: sp})
-	}
-	wordStart := -1
-	inSpace := false
-	for i, r := range text {
-		if unicode.IsSpace(r) {
-			if wordStart >= 0 {
-				w := text[wordStart:i]
-				*out = append(*out, atom{kind: atomWord, text: w, st: st, face: face, advance: face.Measure(w)})
-				wordStart = -1
-			}
-			inSpace = true
-			continue
-		}
-		if inSpace {
-			emitSpace()
-			inSpace = false
-		}
-		if wordStart < 0 {
-			wordStart = i
-		}
-	}
-	if wordStart >= 0 {
-		w := text[wordStart:]
-		*out = append(*out, atom{kind: atomWord, text: w, st: st, face: face, advance: face.Measure(w)})
-	}
-	if inSpace {
-		emitSpace()
+	if trailGap > 0 && len(*out) > before {
+		gap(trailGap)
 	}
 }
 

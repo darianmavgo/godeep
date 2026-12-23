@@ -215,6 +215,7 @@ type webFace struct {
 	parts  []webPart
 	fall   font.Face // when no web font has the character
 	glyphs map[rune]webGlyph
+	kerns  map[[2]gotext.GID]fixed.Int26_6
 	buf    vector.Rasterizer
 }
 
@@ -349,10 +350,27 @@ func (wf *webFace) glyph(r rune) webGlyph {
 func (wf *webFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) { return wf.glyph(r).adv, true }
 
 func (wf *webFace) Kern(a, b rune) fixed.Int26_6 {
-	if len(wf.glyphs) > 0 && wf.glyph(a).part < 0 && wf.glyph(b).part < 0 {
+	x, y := wf.glyph(a), wf.glyph(b)
+	if x.part != y.part || x.blank || y.blank {
+		return 0
+	}
+	if x.part < 0 {
 		return wf.fall.Kern(a, b)
 	}
-	return 0
+	if a >= firstLigature || b >= firstLigature {
+		return 0
+	}
+	key := [2]gotext.GID{x.gid, y.gid}
+	k, ok := wf.kerns[key]
+	if !ok {
+		p := &wf.parts[x.part]
+		k = fixed.Int26_6(math.Round(float64(pairKern(p.face, a, b)*p.scale) * 64))
+		if wf.kerns == nil {
+			wf.kerns = map[[2]gotext.GID]fixed.Int26_6{}
+		}
+		wf.kerns[key] = k
+	}
+	return k
 }
 
 func (wf *webFace) Metrics() font.Metrics { return wf.fall.Metrics() }

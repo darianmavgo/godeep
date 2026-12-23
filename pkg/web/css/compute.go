@@ -67,7 +67,9 @@ type Style struct {
 	FontFamily    string
 	TextAlign     string // left, right, center
 	VerticalAlign string // baseline, top, middle, bottom, sub, super, text-top, text-bottom
-	WhiteSpace    string // normal, pre, nowrap
+	WhiteSpace    string // normal, nowrap, pre, pre-wrap, pre-line
+	OverflowWrap  string // normal, break-word
+	WordBreak     string // normal, break-all, keep-all
 	LineHeight    Length
 
 	BoxSizing string // content-box or border-box
@@ -87,6 +89,8 @@ type Style struct {
 	AspectRatio          float64   // width / height when > 0
 	ObjectFit            string    // fill, cover, contain
 	Overflow             string    // visible, hidden
+	TextOverflow         string    // clip, ellipsis
+	LineClamp            int       // the lines to show at most (-webkit-line-clamp), 0: all
 	Margin               [4]Length // top right bottom left
 	Padding              [4]Length
 	BorderWidth          [4]float64 // pixels
@@ -154,6 +158,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight &&
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.TextOverflow == b.TextOverflow && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
@@ -258,6 +263,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		TextAlign:      parent.TextAlign,
 		VerticalAlign:  "baseline",
 		WhiteSpace:     parent.WhiteSpace,
+		OverflowWrap:   parent.OverflowWrap,
+		WordBreak:      parent.WordBreak,
 		LineHeight:     parent.LineHeight,
 		BoxSizing:      "content-box",
 		Position:       "static",
@@ -528,6 +535,35 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.Display = w.parsed.strVal
 		} else {
 			st.Display = normalizeDisplay(strVal(propDisplay))
+		}
+		if st.Display == "-webkit-box" {
+			// Used for nothing but -webkit-line-clamp any more.
+			st.Display = "block"
+			if has(propLineClamp) {
+				st.LineClamp, _ = strconv.Atoi(strings.TrimSpace(strVal(propLineClamp)))
+			}
+		}
+	}
+	if has(propTextOverflow) {
+		st.TextOverflow = "clip"
+		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(strVal(propTextOverflow))), "ellipsis") {
+			st.TextOverflow = "ellipsis"
+		}
+	}
+	if has(propWordBreak) {
+		switch v := strings.ToLower(strings.TrimSpace(strVal(propWordBreak))); v {
+		case "break-all", "keep-all", "normal":
+			st.WordBreak = v
+		case "break-word":
+			st.WordBreak, st.OverflowWrap = "normal", "break-word"
+		}
+	}
+	if has(propOverflowWrap) {
+		switch strings.ToLower(strings.TrimSpace(strVal(propOverflowWrap))) {
+		case "break-word", "anywhere":
+			st.OverflowWrap = "break-word"
+		case "normal":
+			st.OverflowWrap = "normal"
 		}
 	}
 	if has(propBoxSizing) {
@@ -1024,14 +1060,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if !w.parsed.hasVar && w.parsed.strVal != "" {
 			st.WhiteSpace = w.parsed.strVal
 		} else {
-			switch strings.ToLower(strings.TrimSpace(strVal(propWhiteSpace))) {
-			case "pre", "pre-wrap":
-				st.WhiteSpace = "pre"
-			case "nowrap":
-				st.WhiteSpace = "nowrap"
-			default:
-				st.WhiteSpace = "normal"
-			}
+			st.WhiteSpace = normalizeWhiteSpace(strVal(propWhiteSpace))
 		}
 	}
 	if has(propLineHeight) {

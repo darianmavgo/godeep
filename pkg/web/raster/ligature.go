@@ -5,6 +5,7 @@ import (
 	"github.com/go-text/typesetting/language"
 
 	gotext "github.com/go-text/typesetting/font"
+	"github.com/go-text/typesetting/font/opentype"
 )
 
 // An icon font such as Material Symbols draws a whole word, "search", as one
@@ -106,4 +107,27 @@ func shapeWord(face *gotext.Face, text string) (gid gotext.GID) {
 		return buf.Info[0].Glyph
 	}
 	return 0
+}
+
+// pairKern is how much the font changes the distance from a to b, in its units.
+func pairKern(face *gotext.Face, a, b rune) (k float32) {
+	defer func() {
+		if recover() != nil { // the font comes from the network
+			k = 0
+		}
+	}()
+	buf := harfbuzz.NewBuffer()
+	buf.AddRunes([]rune{a, b}, 0, -1)
+	buf.GuessSegmentProperties()
+	if buf.Props.Direction != harfbuzz.LeftToRight {
+		return 0
+	}
+	off := func(tag string) harfbuzz.Feature {
+		return harfbuzz.Feature{Tag: opentype.MustNewTag(tag), End: harfbuzz.FeatureGlobalEnd}
+	}
+	buf.Shape(harfbuzz.NewFont(face), []harfbuzz.Feature{off("liga"), off("clig"), off("calt")})
+	if len(buf.Pos) != 2 {
+		return 0
+	}
+	return float32(buf.Pos[0].XAdvance+buf.Pos[1].XAdvance) - face.HorizontalAdvance(buf.Info[0].Glyph) - face.HorizontalAdvance(buf.Info[1].Glyph)
 }

@@ -476,6 +476,7 @@ func (a *Style) inheritEqual(b *Style) bool {
 	return a == b || a.Color == b.Color && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak &&
 		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents &&
 		a.Vars.equal(b.Vars)
 }
