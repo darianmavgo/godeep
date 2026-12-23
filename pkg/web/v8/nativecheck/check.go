@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"runtime"
 	"strings"
 	"time"
 
@@ -101,8 +102,11 @@ func Run(ctx context.Context, w io.Writer, scripts int) error {
 			bad = append(bad, fmt.Errorf("%s gives %s without machine code and %s with it", s.name, res[0], res[1]))
 		}
 	}
+	if compiled > 0 {
+		fmt.Fprintf(w, "machine code: %s/%s, made by wazero's compiler (its interpreter is never used for this)\n", runtime.GOOS, runtime.GOARCH)
+	}
 	if compiled == 0 {
-		return errors.Join(append(bad, errors.New("no loop got machine code: wazero's compiler does not work on this machine"))...)
+		return errors.Join(append(bad, errors.New("no loop got machine code: wazero's compiler does not work on this machine, and scripts run as they do with this off"))...)
 	}
 
 	start := time.Now()
