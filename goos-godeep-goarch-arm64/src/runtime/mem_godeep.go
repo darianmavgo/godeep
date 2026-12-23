@@ -10,18 +10,27 @@ import (
 	"unsafe"
 )
 
+// heapRange is the range of RAM the break is in: 0 for the first,
+// i for godeep.HeapMore[i-1]. memlock guards it.
+var heapRange uint32
+
+// blocLimit is where that range ends.
+func blocLimit() uintptr {
+	if heapRange > 0 {
+		return godeep.HeapMore[heapRange-1].End
+	}
+	if godeep.BlocMax > 0 {
+		return godeep.BlocMax
+	}
+	return uintptr(g0.stack.lo)
+}
+
 func sbrk(n uintptr) unsafe.Pointer {
 	// Plan 9 sbrk from /sys/src/libc/9sys/sbrk.c
 	bl := bloc
 	n = memRound(n)
 	if bl+n > blocMax {
-		limit := uintptr(g0.stack.lo)
-		if godeep.BlocMax > 0 {
-			limit = godeep.BlocMax
-		}
-		if more := atomic.Loaduintptr(&godeep.HeapMore); more != 0 && bl >= more {
-			limit = godeep.HeapMoreEnd // sbrkMore moved the break there
-		}
+		limit := blocLimit()
 		if bl+n > limit || bl+n < bl {
 			return nil
 		}
@@ -32,26 +41,23 @@ func sbrk(n uintptr) unsafe.Pointer {
 	return unsafe.Pointer(bl)
 }
 
-// sbrkMore moves the break to the board's second range of RAM
-// (godeep.HeapMore) once the first can't hold a request, and reports whether
-// it did. What is left of the first range goes on the free list. The heap
+// sbrkMore moves the break to the board's next range of RAM
+// (godeep.HeapMore) once the one it is in can't hold a request, and reports
+// whether it did. What is left of that one goes on the free list. The heap
 // needs no contiguous addresses: its arenas are found through a map.
 //
 // memlock must be held.
 //
 //go:systemstack
 func sbrkMore() bool {
-	more := memRound(atomic.Loaduintptr(&godeep.HeapMore))
-	if more == 0 || bloc >= more || godeep.HeapMoreEnd <= more {
+	if heapRange >= atomic.Load(&godeep.HeapMoreN) {
 		return false
 	}
-	limit := uintptr(g0.stack.lo)
-	if godeep.BlocMax > 0 {
-		limit = godeep.BlocMax
-	}
-	limit &^= physPageSize - 1
+	limit := blocLimit() &^ (physPageSize - 1)
 	rest := bloc
-	bloc, blocMax = more, more
+	bloc = memRound(godeep.HeapMore[heapRange].Start)
+	blocMax = bloc
+	heapRange++
 	if rest < limit {
 		memFree(unsafe.Pointer(rest), limit-rest) // clears it too
 	}

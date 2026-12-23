@@ -26,7 +26,7 @@ func main() {
 	}
 	b := newBoard()
 	if noGC == "" {
-		// again, with the second range of RAM the board may have added
+		// again, with the further ranges of RAM the board may have added
 		if n := runtime.MemSize(); n > 0 {
 			debug.SetMemoryLimit(int64(n * 85 / 100))
 		}
