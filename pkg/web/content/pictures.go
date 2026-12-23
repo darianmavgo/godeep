@@ -8,6 +8,7 @@ import (
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	skia "godeep/pkg/web/raster"
 )
 
 // Page.Replaced holds the pictures of the elements in the document. An
@@ -146,5 +147,5 @@ func (p *Page) canvasSource(id int) (image.Image, bool) {
 	p.readable.mu.Lock()
 	defer p.readable.mu.Unlock()
 	_, ok := p.readable.m[img]
-	return img, ok
+	return skia.Raw(img), ok
 }

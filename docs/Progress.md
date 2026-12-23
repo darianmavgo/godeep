@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-435 capabilities of 131 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
+436 capabilities of 131 drivers and subsystems: 184 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -1012,6 +1012,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | fallback fonts | 2026-12-23 02:16 |  |  | A character that a page's fonts lack comes from another font: on every godeep the terminals' font (arrows, check marks and other symbols: w3schools' Home and Next buttons), on Windows and macOS also the system's symbol, Japanese, Chinese and Korean fonts. Joiners and variation selectors draw nothing. Same characters as Chrome on Windows; not run on macOS. Bare metal still has no Japanese, Chinese or Korean font: that needs a font file in the image |
 | icon fonts | 2026-12-22 21:48 |  | 2026-12-22 21:53 | Icons that a page writes as a word (Material Symbols: search) are drawn with the font's own picture, and font names written with a backslash (Font Awesome 5) are found: ecstuning.com's phone, chat, search and cart icons show on Windows. On the M1 Pro: with bc09258e ecstuning.com shows its phone, chat, search and cart icons; fonts.google.com not rechecked |
 | kerning | 2026-12-22 22:07 |  |  | Pairs such as To and AV stand as far apart as the font says, also in web fonts, and are measured as they are drawn, so words have no odd gaps. x/image gave the kerning in font units whatever the size. Windows only so far |
+| pictures kept at the shown size | 2026-12-23 06:24 |  |  | A picture shown twice at one size is scaled once: painting YouTube's video page takes 8 ms, from 19 (median, one live load each on the PC). The copies take 64 MB at most, the oldest go first, and they go with their picture. Not seen on the Mac yet |
 
 ## `pkg/web/v8`
 

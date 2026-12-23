@@ -181,7 +181,7 @@ func imagePixelBytes(img image.Image) int64 {
 	if pixels <= 0 {
 		return 0
 	}
-	switch img.(type) {
+	switch skia.Raw(img).(type) {
 	case *image.NRGBA, *image.RGBA:
 		return pixels * 4
 	case *image.NRGBA64, *image.RGBA64:
@@ -235,6 +235,7 @@ func fetchImage(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher
 	if img == nil {
 		return nil, fmt.Errorf("image %s: empty", ref)
 	}
+	img = skia.NewPicture(img)
 	if cacheKey != "" {
 		defaultImageCache.put(cacheKey, img)
 	}
@@ -260,6 +261,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		if img == nil {
 			return nil, fmt.Errorf("image %s: empty", j.ref)
 		}
+		img = skia.NewPicture(img)
 		p.setReadable(img)
 		return img, nil
 	}
@@ -317,6 +319,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 	if img == nil {
 		return nil, fmt.Errorf("image %s: empty", j.ref)
 	}
+	img = skia.NewPicture(img)
 	if meta.Readable {
 		p.setReadable(img)
 	} else if own || cors {

@@ -8,7 +8,6 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
-	"golang.org/x/image/math/f64"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -88,6 +87,7 @@ func DrawImage(dst *image.NRGBA, r image.Rectangle, src image.Image) {
 // DrawMaskedColor paints solid color col into r, modulated by the alpha
 // channel of mask (aspect-preserving contain centered in r).
 func DrawMaskedColor(dst *image.NRGBA, r image.Rectangle, mask image.Image, col color.NRGBA) {
+	mask = Raw(mask)
 	if dst == nil || mask == nil || r.Empty() || col.A == 0 {
 		return
 	}
@@ -148,7 +148,13 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 	if vis.Empty() {
 		return
 	}
-	if s, ok := src.(*SVG); ok {
+	pic, _ := src.(*Picture)
+	if pic != nil {
+		src = pic.Image
+		if c := pic.scaled(r.Size(), cover); c != nil {
+			src, cover = c, false
+		}
+	} else if s, ok := src.(*SVG); ok {
 		src = s.at(r.Size())
 	} else if s, ok := src.(interface{ ForSize(image.Point) image.Image }); ok {
 		src = s.ForSize(r.Size()) // a video frame
@@ -161,28 +167,11 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 		return
 	}
 
-	// Compute source sub-rect (center-cropped when cover is true).
-	sx0, sy0 := float64(sb.Min.X), float64(sb.Min.Y)
-	sw, sh := float64(sb.Dx()), float64(sb.Dy())
-	if cover && r.Dx() > 0 && r.Dy() > 0 && sw > 0 && sh > 0 {
-		dstAspect := float64(r.Dx()) / float64(r.Dy())
-		srcAspect := sw / sh
-		if srcAspect > dstAspect {
-			newW := sh * dstAspect
-			sx0 += (sw - newW) / 2
-			sw = newW
-		} else if srcAspect < dstAspect {
-			newH := sw / dstAspect
-			sy0 += (sh - newH) / 2
-			sh = newH
-		}
-	}
-
 	radii = radii.Fit(float64(r.Dx()), float64(r.Dy()))
 	radius := radii.Max()
 
-	isOpaque := false
-	if op, ok := src.(interface{ Opaque() bool }); ok {
+	isOpaque := pic != nil && pic.opaque
+	if op, ok := src.(interface{ Opaque() bool }); ok && pic == nil {
 		isOpaque = op.Opaque()
 	}
 
@@ -203,34 +192,22 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 			draw.Draw(dst, vis, src, sp, draw.Over)
 			return
 		}
-		scaleX := float64(r.Dx()) / sw
-		scaleY := float64(r.Dy()) / sh
-		s2d := f64.Aff3{
-			scaleX, 0, float64(r.Min.X) - sx0*scaleX,
-			0, scaleY, float64(r.Min.Y) - sy0*scaleY,
-		}
 		op := draw.Over
 		if isOpaque {
 			op = draw.Src
 		}
-		xdraw.BiLinear.Transform(dst.SubImage(vis).(*image.NRGBA), s2d, src, sb, op, nil)
+		xdraw.BiLinear.Transform(dst.SubImage(vis).(*image.NRGBA), scaleTo(r, sb, cover), src, sb, op, nil)
 		return
 	}
 
 	// Render visible portion into a temporary buffer, then composite with rounded-rect mask.
 	var tmp *image.NRGBA
-	scaleX := float64(r.Dx()) / sw
-	scaleY := float64(r.Dy()) / sh
-	s2d := f64.Aff3{
-		scaleX, 0, float64(r.Min.X) - sx0*scaleX,
-		0, scaleY, float64(r.Min.Y) - sy0*scaleY,
-	}
 	if sn, ok := src.(*image.NRGBA); ok && sb.Dx() == r.Dx() && sb.Dy() == r.Dy() {
 		// Already the right size: a video frame.
 		tmp = &image.NRGBA{Pix: sn.Pix, Stride: sn.Stride, Rect: sn.Rect.Add(r.Min.Sub(sb.Min))}
 	} else {
 		tmp = image.NewNRGBA(vis)
-		xdraw.BiLinear.Transform(tmp, s2d, src, sb, draw.Src, nil)
+		xdraw.BiLinear.Transform(tmp, scaleTo(r, sb, cover), src, sb, draw.Src, nil)
 	}
 
 	rx0, ry0 := float64(r.Min.X), float64(r.Min.Y)
