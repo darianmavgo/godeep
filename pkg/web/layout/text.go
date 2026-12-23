@@ -495,7 +495,7 @@ func splitWord(s string, keepAll bool, add func(part string, brk bool)) {
 	}
 	const zeroWidthSpace, softHyphen = '\u200b', '\u00ad'
 	start, brk := 0, false
-	var prev rune
+	var prev, prev2 rune
 	cut := func(at int, next bool) {
 		if at > start {
 			add(s[start:at], brk)
@@ -508,14 +508,15 @@ func splitWord(s string, keepAll bool, add func(part string, brk bool)) {
 			if r == zeroWidthSpace {
 				brk = true
 			}
-			start, prev = i+utf8.RuneLen(r), r
+			start, prev, prev2 = i+utf8.RuneLen(r), r, prev
 			continue
 		}
 		if i > start {
 			ok := false
 			switch {
 			case prev == '-' || prev == '\u2010' || prev == '–' || prev == '—':
-				ok = i > 1 && unicode.IsLetter(r)
+				// Between digits too (330-331), but not after a minus sign.
+				ok = i > 1 && unicode.IsLetter(r) || unicode.IsDigit(r) && (unicode.IsLetter(prev2) || unicode.IsDigit(prev2))
 			case !keepAll && (isWide(prev) || isWide(r)):
 				ok = !strings.ContainsRune(notAtStart, r) && !strings.ContainsRune(notAtEnd, prev) && !unicode.Is(unicode.M, r)
 			}
@@ -524,7 +525,7 @@ func splitWord(s string, keepAll bool, add func(part string, brk bool)) {
 				start = i
 			}
 		}
-		prev = r
+		prev, prev2 = r, prev
 	}
 	cut(len(s), false)
 }

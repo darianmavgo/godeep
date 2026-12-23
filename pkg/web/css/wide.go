@@ -1,0 +1,185 @@
+package css
+
+import "strings"
+
+// The keywords that every property takes (CSS Cascade 5, 7.3).
+type wideKeyword uint8
+
+const (
+	notWide wideKeyword = iota
+	wideInherit
+	wideInitial
+	wideUnset
+	wideRevert
+)
+
+func parseWide(v string) wideKeyword {
+	if len(v) > 16 {
+		return notWide
+	}
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "inherit":
+		return wideInherit
+	case "initial":
+		return wideInitial
+	case "unset":
+		return wideUnset
+	case "revert", "revert-layer":
+		return wideRevert
+	}
+	return notWide
+}
+
+// initials are the initial values of the properties that inherit.
+var initials = map[propID]string{
+	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
+	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "left",
+	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal",
+	propVisibility: "visible", propPointerEvents: "auto",
+}
+
+var initialDecls = func() map[propID]*declParsed {
+	m := map[propID]*declParsed{}
+	for name, id := range propByName {
+		if v, ok := initials[id]; ok {
+			m[id] = preparseDecl(name, v)
+		}
+	}
+	return m
+}()
+
+// wideShorthands are the longhands of the shorthands whose own syntax a
+// keyword doesn't fit.
+var wideShorthands = func() map[string][]string {
+	m := map[string][]string{
+		"font":       {"font-size", "font-weight", "font-style", "font-family", "line-height"},
+		"background": {"background-color", "background-image"},
+	}
+	border := []string{}
+	for _, side := range []string{"top", "right", "bottom", "left"} {
+		both := []string{"border-" + side + "-width", "border-" + side + "-color"}
+		m["border-"+side] = both
+		border = append(border, both...)
+	}
+	m["border"] = border
+	for name := range propByName {
+		m["all"] = append(m["all"], name)
+	}
+	return m
+}()
+
+// inheritProp copies the value of a property that doesn't inherit by itself.
+func inheritProp(st, from *Style, id propID) {
+	switch id {
+	case propBackgroundColor:
+		st.Background, st.HasBG = from.Background, from.HasBG
+	case propOpacity:
+		st.Opacity = from.Opacity
+	case propDisplay:
+		st.Display = from.Display
+	case propBoxSizing:
+		st.BoxSizing = from.BoxSizing
+	case propPosition:
+		st.Position = from.Position
+	case propZIndex:
+		st.ZIndex, st.HasZIndex = from.ZIndex, from.HasZIndex
+	case propTop:
+		st.Top = from.Top
+	case propRight:
+		st.Right = from.Right
+	case propBottom:
+		st.Bottom = from.Bottom
+	case propLeft:
+		st.Left = from.Left
+	case propFlexDirection:
+		st.FlexDirection = from.FlexDirection
+	case propFlexWrap:
+		st.FlexWrap = from.FlexWrap
+	case propJustifyContent:
+		st.JustifyContent = from.JustifyContent
+	case propJustifyItems:
+		st.JustifyItems = from.JustifyItems
+	case propJustifySelf:
+		st.JustifySelf = from.JustifySelf
+	case propAlignItems:
+		st.AlignItems = from.AlignItems
+	case propAlignSelf:
+		st.AlignSelf = from.AlignSelf
+	case propFlexGrow:
+		st.FlexGrow = from.FlexGrow
+	case propFlexShrink:
+		st.FlexShrink = from.FlexShrink
+	case propFlexBasis:
+		st.FlexBasis = from.FlexBasis
+	case propTransform:
+		st.Transform = from.Transform
+	case propGap:
+		st.Gap, st.RowGap, st.ColGap = from.Gap, from.RowGap, from.ColGap
+	case propRowGap:
+		st.RowGap = from.RowGap
+	case propColumnGap:
+		st.ColGap = from.ColGap
+	case propOverflow:
+		st.Overflow = from.Overflow
+	case propScrollY:
+		st.ScrollY = from.ScrollY
+	case propAspectRatio:
+		st.AspectRatio = from.AspectRatio
+	case propObjectFit:
+		st.ObjectFit = from.ObjectFit
+	case propWidth:
+		st.Width = from.Width
+	case propHeight:
+		st.Height = from.Height
+	case propMinWidth:
+		st.MinWidth = from.MinWidth
+	case propMaxWidth:
+		st.MaxWidth = from.MaxWidth
+	case propMinHeight:
+		st.MinHeight = from.MinHeight
+	case propMaxHeight:
+		st.MaxHeight = from.MaxHeight
+	case propMarginTop, propMarginRight, propMarginBottom, propMarginLeft:
+		st.Margin[id-propMarginTop] = from.Margin[id-propMarginTop]
+	case propPaddingTop, propPaddingRight, propPaddingBottom, propPaddingLeft:
+		st.Padding[id-propPaddingTop] = from.Padding[id-propPaddingTop]
+	case propBorderTopWidth, propBorderRightWidth, propBorderBottomWidth, propBorderLeftWidth:
+		st.BorderWidth[id-propBorderTopWidth] = from.BorderWidth[id-propBorderTopWidth]
+	case propBorderColor:
+		st.BorderColor, st.BorderColors = from.BorderColor, from.BorderColors
+	case propBorderTopColor, propBorderRightColor, propBorderBottomColor, propBorderLeftColor:
+		st.BorderColors[id-propBorderTopColor] = from.BorderColors[id-propBorderTopColor]
+		if id == propBorderTopColor {
+			st.BorderColor = from.BorderColors[0]
+		}
+	case propRadiusTL, propRadiusTR, propRadiusBR, propRadiusBL:
+		mine, theirs := st.corners(), from.corners()
+		mine[id-propRadiusTL] = theirs[id-propRadiusTL]
+		st.setCorners(mine)
+	case propFloat:
+		st.Float = from.Float
+	case propClear:
+		st.Clear = from.Clear
+	case propBoxShadow:
+		st.BoxShadows = from.BoxShadows
+	case propVerticalAlign:
+		st.VerticalAlign = from.VerticalAlign
+	case propTextOverflow:
+		st.TextOverflow = from.TextOverflow
+	}
+}
+
+// corners are the radii from the top left on, clockwise.
+func (st *Style) corners() [4]Length {
+	if st.CornersDiffer {
+		return st.CornerRadius
+	}
+	return [4]Length{st.BorderRadius, st.BorderRadius, st.BorderRadius, st.BorderRadius}
+}
+
+func (st *Style) setCorners(c [4]Length) {
+	st.BorderRadius, st.CornerRadius, st.CornersDiffer = c[0], [4]Length{}, false
+	if c[1] != c[0] || c[2] != c[0] || c[3] != c[0] {
+		st.CornerRadius, st.CornersDiffer = c, true
+	}
+}

@@ -3514,15 +3514,16 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	marL, _ := css.Resolve(st.Margin[3], st.FontSize, cbW)
 	padR, _ := css.Resolve(st.Padding[1], st.FontSize, cbW)
 	marR, _ := css.Resolve(st.Margin[1], st.FontSize, cbW)
-	leadGap := padL + marL
-	trailGap := padR + marR
-	gap := func(w float64) {
+	// The margin is around the element, so it belongs to the parent's box.
+	gap := func(w float64, n *dom.Node) {
+		if w == 0 {
+			return
+		}
 		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
 		*out = append(*out, atom{kind: atomGap, st: st, face: face, advance: w, node: n})
 	}
-	if leadGap > 0 {
-		gap(leadGap)
-	}
+	gap(marL, n.Parent)
+	gap(padL, n)
 	before := len(*out)
 	inside := e.inside
 	if holdsAbsolute(st) {
@@ -3532,8 +3533,9 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		e.collectOne(c, cbW, cbH, forMeasure, out)
 	}
 	e.inside = inside
-	if trailGap > 0 && len(*out) > before {
-		gap(trailGap)
+	if len(*out) > before {
+		gap(padR, n)
+		gap(marR, n.Parent)
 	}
 }
 

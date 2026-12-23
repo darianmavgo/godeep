@@ -205,6 +205,7 @@ var propByName = map[string]propID{
 type declParsed struct {
 	id         propID
 	hasVar     bool
+	wide       wideKeyword // the value is inherit, initial, unset or revert
 	hasRem     bool // rewritten when the root font size is not 16px
 	lenVal     Length
 	lenOK      bool
@@ -224,6 +225,7 @@ func preparseDecl(prop, val string) *declParsed {
 	dp := &declParsed{
 		id:     id,
 		hasVar: strings.Contains(val, "var("),
+		wide:   parseWide(val),
 	}
 	dp.hasRem = !dp.hasVar && hasRemUnit(val)
 	if dp.hasVar || id == propCustom {

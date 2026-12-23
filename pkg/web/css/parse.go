@@ -507,6 +507,12 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit(prop, val, imp, order, out)
 		return
 	}
+	if all, ok := wideShorthands[prop]; ok && parseWide(val) != notWide {
+		for _, name := range all {
+			emit(name, val, imp, order, out)
+		}
+		return
+	}
 	switch prop {
 	case "margin", "padding":
 		sides := boxSides(val)

@@ -1071,12 +1071,36 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if meta.Status == 0 {
 		meta.Status = http.StatusOK
 	}
+	if dest == "script" && res.Header != nil && !runnable(res.Header, from.module) {
+		return nil, meta, fmt.Errorf("script %s: refused, its type is %q", abs, res.Header.Get("Content-Type"))
+	}
 	if from.integrity != "" {
 		if sriErr := fetch.VerifySRI(from.integrity, res.Body); sriErr != nil {
 			return nil, meta, sriErr
 		}
 	}
 	return res.Body, meta, nil
+}
+
+// runnable reports whether a browser runs what came with h as a script (Fetch,
+// "should response to request be blocked due to its MIME type" and nosniff).
+func runnable(h http.Header, module bool) bool {
+	kind, _, _ := strings.Cut(h.Get("Content-Type"), ";")
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	switch major, _, _ := strings.Cut(kind, "/"); {
+	case major == "image", major == "audio", major == "video", kind == "text/csv":
+		return false
+	}
+	if module || !strings.EqualFold(strings.TrimSpace(h.Get("X-Content-Type-Options")), "nosniff") {
+		return true
+	}
+	switch kind {
+	case "text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript",
+		"application/x-ecmascript", "text/jscript", "text/livescript", "text/x-ecmascript", "text/x-javascript",
+		"text/javascript1.0", "text/javascript1.1", "text/javascript1.2", "text/javascript1.3", "text/javascript1.4", "text/javascript1.5":
+		return true
+	}
+	return false
 }
 
 func decodeData(s string) ([]byte, error) {

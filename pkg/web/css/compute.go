@@ -3,6 +3,7 @@ package css
 import (
 	"image"
 	"image/color"
+	"math/bits"
 	"strconv"
 	"strings"
 
@@ -418,11 +419,49 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 
+	// inherit, initial, unset and revert.
+	var inherits []propID
+	for word := range mask {
+		for left := mask[word]; left != 0; left &= left - 1 {
+			id := propID(word<<6 + bits.TrailingZeros64(left))
+			if wins[id].parsed.wide == wideRevert { // as if the page had no rules for it
+				wins[id] = winner{}
+				mask[word] &^= uint64(1) << (id & 63)
+				for _, r := range matched {
+					for i := range r.Decls {
+						if d := &r.Decls[i]; r.Origin == OriginUA && propByName[d.Prop] == id {
+							consider(d, r.Origin, r.Spec, r.base+d.Order)
+						}
+					}
+				}
+				if mask[word]&(uint64(1)<<(id&63)) == 0 {
+					continue
+				}
+			}
+			initial, inherited := initialDecls[id]
+			switch wide := wins[id].parsed.wide; {
+			case wide == notWide:
+				continue
+			case wide == wideInitial && inherited:
+				wins[id].val, wins[id].parsed = initials[id], initial
+				continue
+			case wide == wideInherit && !inherited:
+				inherits = append(inherits, id)
+			}
+			mask[word] &^= uint64(1) << (id & 63) // it has that value already
+		}
+	}
+
 	// Inherit and override CSS custom properties (--*).
 	if len(customWins) > 0 {
 		own := make(map[string]string, len(customWins))
 		for prop, w := range customWins {
-			own[prop] = strings.TrimSpace(w.val)
+			switch w.parsed.wide {
+			case notWide:
+				own[prop] = strings.TrimSpace(w.val)
+			case wideInitial:
+				own[prop] = "" // var() takes its fallback
+			}
 		}
 		st.Vars = parent.Vars.With(own)
 	}
@@ -940,10 +979,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		}
 	}
-	st.BorderRadius = corners[0]
-	if corners[1] != corners[0] || corners[2] != corners[0] || corners[3] != corners[0] {
-		st.CornerRadius, st.CornersDiffer = corners, true
-	}
+	st.setCorners(corners)
 	if has(propScrollY) {
 		v := strings.ToLower(strings.TrimSpace(strVal(propScrollY)))
 		st.ScrollY = v == "auto" || v == "scroll"
@@ -1148,6 +1184,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propBorderTopColor) {
 		st.BorderColor = st.BorderColors[0]
+	}
+	for _, id := range inherits {
+		inheritProp(st, parent, id)
 	}
 	return st
 }
