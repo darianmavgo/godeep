@@ -55,6 +55,7 @@ func (in *Inline) Box() *Box {
 type upright struct {
 	up, down, rise float64
 	edge           string
+	moved          [2]float64 // how far position: relative takes it from its place
 }
 
 func (e *engine) styleFace(st *css.Style) *skia.Face {
@@ -228,13 +229,17 @@ func (e *engine) inlines(lines []Line) {
 					}
 					up = append(up, n)
 				}
+				down := 0.0 // how far position: relative takes n
 				for i := len(up) - 1; i >= 0; i-- {
 					n := up[i]
+					if st := e.style(n); st.Position == "relative" {
+						down += relativeOffset(st, 0, 0)[1]
+					}
 					at, ok := seen[n]
 					if !ok || at.line != li {
 						st := e.style(n)
 						u := e.standing(n)
-						rise := u.rise
+						rise := u.rise - down
 						if u.edge != "" {
 							rise = r.Rise
 						}

@@ -1,0 +1,58 @@
+package layout
+
+import "godeep/pkg/web/dom"
+
+// ScrollSize is the size of what is in n, from the inside of its top left
+// border: at least what its borders leave, and as far as anything in it
+// sticks out to the right and below (CSSOM View, scrolling area).
+func (ix *Index) ScrollSize(n *dom.Node) (w, h float64, ok bool) {
+	b := ix.boxes[n]
+	if b == nil {
+		return 0, 0, false
+	}
+	x0, y0 := b.X+b.BorderW[3], b.Y+b.BorderW[0]
+	right, bottom := b.X+b.W-b.BorderW[1], b.Y+b.H-b.BorderW[2]
+	var walk func(p *Box, own bool)
+	walk = func(p *Box, own bool) {
+		padR, padB := 0.0, 0.0
+		if own { // its padding is around what is in its flow
+			padR, padB = b.Pad[1], b.Pad[2]
+		}
+		take := func(c *Box) {
+			if c.Style != nil && !c.Anon && c.Style.Position == "fixed" {
+				return
+			}
+			if own && !c.Anon && c.Style != nil && !outOfFlow(c.Style) {
+				right = max(right, c.X+c.W+max(0, c.Margin[1])+padR)
+				bottom = max(bottom, c.Y+c.H+max(0, c.Margin[2])+padB)
+			} else if !c.Anon {
+				right, bottom = max(right, c.X+c.W), max(bottom, c.Y+c.H)
+			}
+			if c.Anon {
+				walk(c, own)
+			} else if c.Style == nil || c.Style.Overflow == "" || c.Style.Overflow == "visible" {
+				walk(c, false)
+			}
+		}
+		if p.clamped > 0 {
+			bottom = max(bottom, p.Y+p.H+p.clamped)
+		}
+		for _, c := range p.Children {
+			take(c)
+		}
+		for _, ln := range p.Lines {
+			bottom = max(bottom, ln.Y+ln.H+padB)
+			if ln.Full > 0 && len(ln.Runs) > 0 {
+				right = max(right, ln.Runs[0].X+ln.Full+padR)
+			}
+			for _, r := range ln.Runs {
+				right = max(right, r.X+r.W+padR)
+				if r.Box != nil {
+					take(r.Box)
+				}
+			}
+		}
+	}
+	walk(b, true)
+	return right - x0, bottom - y0, true
+}

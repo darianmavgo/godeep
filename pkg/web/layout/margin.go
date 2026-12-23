@@ -273,7 +273,7 @@ func (e *engine) addFloat(b, child *Box, side string, x, y, w float64) {
 	if side == "right" {
 		fx = max(r-fw, l)
 	}
-	shiftBox(child, fx+child.Margin[3]-child.X, fy+child.Margin[0]-child.Y)
+	shiftBox(child, fx+child.Margin[3]+child.moved[0]-child.X, fy+child.Margin[0]+child.moved[1]-child.Y)
 	b.Children = append(b.Children, child)
 	e.floats = append(e.floats, floatRect{side: side, x: fx, y: fy, w: fw, h: fh})
 }
