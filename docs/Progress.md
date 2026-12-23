@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-502 capabilities of 135 drivers and subsystems: 190 confirmed native, 10 seen on Parallels.
+503 capabilities of 135 drivers and subsystems: 191 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -45,7 +45,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | build and test a checkout | 2026-12-23 12:56 | n/a |  | In a git checkout, build image builds it and build test runs go test on it, with modules and untracked files from the archive. Checked on the PC: a clone made with the shell's git library plus the archive has every file the archive has, and tests compile from the archive offline. git status there no longer shows executable files as changed. Not run in godeep: needs a new src.zip and a native boot |
 | go build in the kernel (tools in-process) | 2026-12-10 09:57 |  | 2026-12-16 14:46 | TestGoBuild passes natively: a linux/arm64 program (the same size as the host's build) compiled and linked twice from an empty cache in about 7 s each, byte-identical, and once from and onto ram: in 0.5 s. What broke the link was the in-memory file system (syscall/fs_godeep.go), fixed in the previous cycle. A program for GOOS=godeep still needs a board package to link. Next: output to GODEEPDATA, then build an image and install it in a slot. |
 | go build reads and writes volumes | 2026-12-10 10:05 |  | 2026-12-20 21:00 | Confirmed natively on M1 Pro GODEEPDATA SSD (87e9f7f8): cd /Volumes/GODEEPDATA/hellotest && GOOS=linux GOARCH=arm64 go build -o hello main.go compiled a 2290 KB ELF binary directly onto GODEEPDATA via Proc.Dir/Proc.Env forwarding |
-| go test and go run in the kernel (WebAssembly) | 2026-12-23 11:59 | n/a |  | Unlinking a directory now says EISDIR (tools/godeep-overlay/wazero_unlink_godeep.go), so a WebAssembly program's os.RemoveAll goes into it: by reading the code, why TestFiles' cleanup failed in selftest TestGoTest on da9175f7. Not run on the Mac since |
+| go test and go run in the kernel (WebAssembly) | 2026-12-23 11:59 | n/a | 2026-12-23 | selftest TestGoTest passes on the Mac in 6.1 s (4ea7f036), with the RemoveAll fix (tools/godeep-overlay/wazero_unlink_godeep.go) |
 
 ## `apps/gofar`
 
@@ -238,6 +238,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | SSD (ANS2) RTKit and NVMe queues | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 | APPLE SSD AP0512R, 103 reads, 320 writes, 17 flushes. |
+| faster reads and writes | 2026-12-23 13:40 | n/a |  | On hold until GoFar has Chromium parity: written, not on main, not tested on the real SSD. Baseline on 4ea7f036: 64 MB written at 5 MB/s, read at 95 MB/s. What the trial has to prove: docs/mac/DiskSpeed.md |
 
 ## `drivers/apple/aop`
 
