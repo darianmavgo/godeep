@@ -520,8 +520,8 @@
       if (this.host && this.host.isConnected) for (const c of Array.from(this.childNodes)) connected(c);
     }
     get activeElement() { return null; }
-    get adoptedStyleSheets() { return []; }
-    set adoptedStyleSheets(v) {}
+    get adoptedStyleSheets() { return _int.__adopted(this); }
+    set adoptedStyleSheets(v) { _int.__adopt(this, v); }
   }
   for (const [n, C] of Object.entries({ CharacterData, Text, Comment, DocumentType, DocumentFragment, ShadowRoot })) define(g, n, C);
   define(g, "CDATASection", Text);
@@ -1191,9 +1191,13 @@
   html("HTMLBaseElement", ["base"], [["href", "url"], ["target"]]);
   const Link = html("HTMLLinkElement", ["link"], [["href", "url"], ["rel"], ["media"], ["type"], ["as"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["hreflang"], ["sizes"], ["disabled", "bool"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
   Object.defineProperty(Link.prototype, "relList", { get() { return new DOMTokenList(this, "rel"); } });
-  Object.defineProperty(Link.prototype, "sheet", { get() { return this.rel === "stylesheet" ? { cssRules: [], rules: [], insertRule() { return 0; }, deleteRule() {} } : null; } });
-  const Style = html("HTMLStyleElement", ["style"], [["media"], ["type"], ["disabled", "bool"]]);
-  Object.defineProperty(Style.prototype, "sheet", { get() { return _int.__sheetFor ? _int.__sheetFor(this) : null; } });
+  Object.defineProperty(Link.prototype, "sheet", { get() { return _int.__sheetFor(this); } });
+  const Style = html("HTMLStyleElement", ["style"], [["media"], ["type"]]);
+  Object.defineProperty(Style.prototype, "sheet", { get() { return _int.__sheetFor(this); } });
+  Object.defineProperty(Style.prototype, "disabled", {
+    get() { const s = this.sheet; return !!s && s.disabled; },
+    set(v) { const s = this.sheet; if (s) s.disabled = v; }, enumerable: true, configurable: true,
+  });
   const Script = html("HTMLScriptElement", ["script"], [["src", "url"], ["type"], ["async", "bool"], ["defer", "bool"], ["noModule", "bool", "nomodule"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["charset"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
   Object.defineProperty(Script.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; }, configurable: true });
   Object.defineProperty(Script.prototype, "async", {
@@ -2161,8 +2165,8 @@
     get xmlEncoding() { return null; }
     get xmlStandalone() { return false; }
     get xmlVersion() { return null; }
-    get adoptedStyleSheets() { return []; }
-    set adoptedStyleSheets(v) {}
+    get adoptedStyleSheets() { return _int.__adopted(this); }
+    set adoptedStyleSheets(v) { _int.__adopt(this, v); }
   }
   mix(Document, parentNode);
   _int.__defineHandlers(Document.prototype, _int.__handlerNames.concat(["onreadystatechange", "onvisibilitychange", "onfullscreenchange", "onfullscreenerror", "onpointerlockchange", "onpointerlockerror", "onselectionchange", "onbeforexrselect", "oncommand", "oncontentvisibilityautostatechange", "onfreeze", "onprerenderingchange", "onresume"]));

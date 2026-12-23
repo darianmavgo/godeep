@@ -31,6 +31,7 @@ type Rule struct {
 	Origin Origin
 	Spec   [3]int
 	Media  string // optional @media query evaluated dynamically against viewport/theme
+	base   int    // added to the Order of its declarations
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -442,6 +443,8 @@ func readBlock(s string, open int) (string, int) {
 	depth := 0
 	for i := open; i < len(s); i++ {
 		switch s[i] {
+		case '"', '\'':
+			i = skipString(s, i) - 1
 		case '{':
 			depth++
 		case '}':

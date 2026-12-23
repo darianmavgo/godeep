@@ -1601,8 +1601,39 @@
   });
   define(_int, "__fontFaceSet", fontFaceSet);
   define(g, "FontFace", FontFaceCtor);
+  // Stylesheets. The page (content) keeps the rules of each, by the id of its
+  // element or a negative number for one a script made; these objects show
+  // them and pass changes on.
+  const sheetFail = (name, call, why) => new DOMException("Failed to execute '" + call + "' on 'CSSStyleSheet': " + why, name);
+  class CSSRuleList extends Array {
+    item(i) { return this[i >>> 0] || null; }
+    static get [Symbol.species]() { return Array; }
+  }
+  class MediaList {
+    constructor(text) { this.mediaText = String(text || ""); }
+    get length() { return this.mediaText ? this.mediaText.split(",").length : 0; }
+    item(i) { const m = this.mediaText.split(",")[i]; return m ? m.trim() : null; }
+    toString() { return this.mediaText; }
+  }
+  const ruleBody = (t) => { const a = t.indexOf("{"); return a < 0 ? "" : t.slice(a + 1).replace(/\}\s*$/, "").trim(); };
+  const rulePrelude = (t) => { const a = t.indexOf("{"); return (a < 0 ? t : t.slice(0, a)).trim(); };
   class CSSRule {
-    constructor(cssText = "", type = 0) { this.cssText = String(cssText); this.type = type; this.parentRule = null; this.parentStyleSheet = null; }
+    constructor(text = "", type = 0) {
+      define(this, "_text", String(text));
+      define(this, "_type", type);
+      define(this, "_sheet", null);
+      define(this, "_parent", null);
+    }
+    get type() { return this._type; }
+    get cssText() { return this._text; }
+    set cssText(_) {}
+    get parentRule() { return this._parent; }
+    get parentStyleSheet() { return this._sheet; }
+    _set(text) {
+      this._text = text;
+      if (this._parent) this._parent._rebuild();
+      else if (this._sheet) this._sheet._changed(this);
+    }
   }
   CSSRule.STYLE_RULE = 1;
   CSSRule.IMPORT_RULE = 3;
@@ -1612,56 +1643,212 @@
   CSSRule.KEYFRAMES_RULE = 7;
   CSSRule.KEYFRAME_RULE = 8;
   CSSRule.SUPPORTS_RULE = 12;
+  // The declarations of a rule, read and written like a style attribute.
+  const ruleStyle = (rule) => rule._style || (define(rule, "_style", new g.CSSStyleDeclaration({
+    getAttribute: () => ruleBody(rule._text),
+    setAttribute: (_, v) => rule._set(rulePrelude(rule._text) + " { " + v + " }"),
+  })), rule._style);
   class CSSStyleRule extends CSSRule {
-    constructor(cssText = "") {
-      super(cssText, 1);
-      const brace = this.cssText.indexOf("{");
-      this.selectorText = brace >= 0 ? this.cssText.slice(0, brace).trim() : "";
-      this.style = { cssText: brace >= 0 ? this.cssText.slice(brace + 1).replace(/\}\s*$/, "").trim() : "" };
-    }
+    constructor(text = "") { super(text, 1); }
+    get selectorText() { return rulePrelude(this._text); }
+    set selectorText(v) { this._set(String(v) + " { " + ruleBody(this._text) + " }"); }
+    get style() { return ruleStyle(this); }
+    set style(v) { this.style.cssText = v; }
+    get cssText() { const s = this.style.cssText; return this.selectorText + " { " + (s ? s + " " : "") + "}"; }
+    set cssText(_) {}
   }
   class CSSGroupingRule extends CSSRule {
-    constructor(cssText = "", type = 0) { super(cssText, type); this.cssRules = []; }
-    insertRule(rule, idx = 0) { const r = new CSSStyleRule(rule); this.cssRules.splice(idx, 0, r); return idx; }
-    deleteRule(idx) { this.cssRules.splice(idx, 1); }
+    get cssRules() {
+      if (!this._list) {
+        define(this, "_list", new CSSRuleList());
+        for (const t of host("sheet", "split", 0, ruleBody(this._text)) || []) this._list.push(makeRule(t, this._sheet, this));
+      }
+      return this._list;
+    }
+    insertRule(rule, idx = 0) {
+      const list = this.cssRules, t = host("sheet", "split", 0, String(rule)) || [];
+      idx >>>= 0;
+      if (t.length !== 1) throw sheetFail("SyntaxError", "insertRule", "the rule '" + rule + "' is invalid and cannot be parsed.");
+      if (idx > list.length) throw sheetFail("IndexSizeError", "insertRule", "the index " + idx + " must be less than or equal to the length of the rule list.");
+      list.splice(idx, 0, makeRule(t[0], this._sheet, this));
+      this._rebuild();
+      return idx;
+    }
+    deleteRule(idx) {
+      idx >>>= 0;
+      if (idx >= this.cssRules.length) throw sheetFail("IndexSizeError", "deleteRule", "the index " + idx + " is greater than the length of the rule list.");
+      this._list.splice(idx, 1)[0]._parent = null;
+      this._rebuild();
+    }
+    _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
   }
-  class CSSMediaRule extends CSSGroupingRule { constructor(t = "") { super(t, 4); this.media = { mediaText: "" }; } }
-  class CSSSupportsRule extends CSSGroupingRule { constructor(t = "") { super(t, 12); this.conditionText = ""; } }
-  class CSSImportRule extends CSSRule { constructor(t = "") { super(t, 3); this.href = ""; } }
-  class CSSFontFaceRule extends CSSRule { constructor(t = "") { super(t, 5); this.style = {}; } }
-  class CSSKeyframesRule extends CSSRule { constructor(t = "") { super(t, 7); this.name = ""; this.cssRules = []; } }
-  class CSSKeyframeRule extends CSSRule { constructor(t = "") { super(t, 8); this.keyText = ""; this.style = {}; } }
-  class StyleSheet { constructor() { this.disabled = false; this.href = null; this.title = null; this.type = "text/css"; } }
+  class CSSConditionRule extends CSSGroupingRule {
+    get conditionText() { return rulePrelude(this._text).replace(/^@[\w-]+\s*/, ""); }
+  }
+  class CSSMediaRule extends CSSConditionRule {
+    constructor(t = "") { super(t, 4); }
+    get media() { return new MediaList(this.conditionText); }
+  }
+  class CSSSupportsRule extends CSSConditionRule { constructor(t = "") { super(t, 12); } }
+  class CSSContainerRule extends CSSConditionRule {}
+  class CSSLayerBlockRule extends CSSGroupingRule { get name() { return rulePrelude(this._text).replace(/^@layer\s*/i, ""); } }
+  class CSSImportRule extends CSSRule {
+    constructor(t = "") { super(t, 3); }
+    get href() { const m = /["']([^"']*)["']|url\(\s*([^)\s]*)/i.exec(this._text); return m ? m[1] || m[2] || "" : ""; }
+  }
+  class CSSFontFaceRule extends CSSRule {
+    constructor(t = "") { super(t, 5); }
+    get style() { return ruleStyle(this); }
+  }
+  class CSSKeyframeRule extends CSSRule {
+    constructor(t = "") { super(t, 8); }
+    get keyText() { return rulePrelude(this._text); }
+    get style() { return ruleStyle(this); }
+  }
+  class CSSKeyframesRule extends CSSRule {
+    constructor(t = "") { super(t, 7); }
+    get name() { return rulePrelude(this._text).replace(/^@[\w-]+\s*/, ""); }
+    get cssRules() {
+      const list = new CSSRuleList();
+      for (const t of host("sheet", "split", 0, ruleBody(this._text)) || []) list.push(new CSSKeyframeRule(t));
+      return list;
+    }
+  }
+  const ruleKinds = {
+    media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, import: CSSImportRule,
+    "font-face": CSSFontFaceRule, keyframes: CSSKeyframesRule, "-webkit-keyframes": CSSKeyframesRule,
+  };
+  function makeRule(text, sheet, parent) {
+    const m = /^@([\w-]+)/.exec(text);
+    const r = m ? new (ruleKinds[m[1].toLowerCase()] || CSSRule)(text) : new CSSStyleRule(text);
+    r._sheet = sheet;
+    r._parent = parent || null;
+    return r;
+  }
+  let sheetCount = 0;
+  class StyleSheet {
+    get type() { return "text/css"; }
+    get href() { const el = this.ownerNode; return el && el.localName === "link" ? el.href : null; }
+    get title() { return (this.ownerNode && this.ownerNode.getAttribute("title")) || null; }
+    get ownerNode() { return this._owner || null; }
+    get parentStyleSheet() { return null; }
+  }
   class CSSStyleSheet extends StyleSheet {
-    constructor() { super(); this.cssRules = []; this.rules = this.cssRules; }
-    insertRule(rule, idx = 0) { const r = new CSSStyleRule(rule); r.parentStyleSheet = this; this.cssRules.splice(idx, 0, r); return idx; }
-    deleteRule(idx) { this.cssRules.splice(idx, 1); }
-    replaceSync(text) { this.cssRules = [new CSSStyleRule(text)]; this.rules = this.cssRules; }
-    replace(text) { this.replaceSync(text); return Promise.resolve(this); }
+    constructor(options, owner) {
+      super();
+      define(this, "_owner", owner || null);
+      define(this, "_id", owner ? _int.__idOf(owner) : --sheetCount);
+      define(this, "_gen", -1);
+      define(this, "_list", null);
+      define(this, "_off", false);
+      if (!owner && options && options.disabled) this.disabled = true;
+      if (!owner) define(this, "_media", new MediaList(options && options.media && (options.media.mediaText || options.media)));
+    }
+    get media() { return this._media || new MediaList(this._owner.getAttribute("media")); }
+    get ownerRule() { return null; }
+    get disabled() { return this._off; }
+    set disabled(v) { this._off = !!v; host("sheet", "disable", this._id, this._off); }
+    get cssRules() {
+      const gen = host("sheet", "gen", this._id);
+      if (!this._list || (gen !== this._gen && typeof gen === "number")) {
+        const texts = host("sheet", "rules", this._id);
+        if (texts === "SecurityError") throw new DOMException("Failed to read the 'cssRules' property from 'CSSStyleSheet': Cannot access rules", "SecurityError");
+        const list = this._list || new CSSRuleList();
+        list.length = 0;
+        for (const t of texts || []) list.push(makeRule(t, this));
+        this._list = list;
+        this._gen = gen;
+      }
+      return this._list;
+    }
+    get rules() { return this.cssRules; }
+    insertRule(rule, idx = 0) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'insertRule' on 'CSSStyleSheet': 1 argument required, but only 0 present.");
+      const list = this.cssRules;
+      idx >>>= 0;
+      const err = host("sheet", "insert", this._id, idx, String(rule));
+      if (err === "IndexSizeError") throw sheetFail(err, "insertRule", "The index provided (" + idx + ") is larger than the maximum index (" + list.length + ").");
+      if (err) throw sheetFail(err, "insertRule", "Failed to parse the rule '" + rule + "'.");
+      list.splice(idx, 0, makeRule(String(rule).trim(), this));
+      return idx;
+    }
+    deleteRule(idx) {
+      const list = this.cssRules;
+      idx >>>= 0;
+      const err = host("sheet", "delete", this._id, idx);
+      if (err) throw sheetFail(err, "deleteRule", "The index provided (" + idx + ") is larger than the maximum index (" + (list.length - 1) + ").");
+      const [r] = list.splice(idx, 1);
+      if (r) r._sheet = null;
+    }
+    addRule(sel = "undefined", style = "undefined", idx) {
+      this.insertRule(sel + " { " + style + " }", idx === undefined ? this.cssRules.length : idx);
+      return -1;
+    }
+    removeRule(idx = 0) { this.deleteRule(idx); }
+    replaceSync(text) {
+      if (this._owner) throw sheetFail("NotAllowedError", "replaceSync", "Can't call replaceSync on non-constructed CSSStyleSheets.");
+      host("sheet", "replace", this._id, String(text));
+    }
+    replace(text) {
+      try { this.replaceSync(text); } catch (e) { return Promise.reject(e); }
+      return Promise.resolve(this);
+    }
+    _changed(rule) {
+      const i = this.cssRules.indexOf(rule);
+      if (i >= 0) host("sheet", "set", this._id, i, rule._text);
+    }
   }
-  define(g, "CSSRule", CSSRule);
-  define(g, "CSSStyleRule", CSSStyleRule);
-  define(g, "CSSGroupingRule", CSSGroupingRule);
-  define(g, "CSSMediaRule", CSSMediaRule);
-  define(g, "CSSSupportsRule", CSSSupportsRule);
-  define(g, "CSSImportRule", CSSImportRule);
-  define(g, "CSSFontFaceRule", CSSFontFaceRule);
-  define(g, "CSSKeyframesRule", CSSKeyframesRule);
-  define(g, "CSSKeyframeRule", CSSKeyframeRule);
-  define(g, "StyleSheet", StyleSheet);
-  define(g, "CSSStyleSheet", CSSStyleSheet);
+  for (const [n, C] of Object.entries({
+    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule,
+    CSSImportRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, StyleSheet, CSSStyleSheet,
+  })) define(g, n, C);
   const sheetMap = new WeakMap();
   define(_int, "__sheetFor", (el) => {
+    if (typeof host("sheet", "gen", _int.__idOf(el)) !== "number") return null;
     let s = sheetMap.get(el);
-    if (!s) { s = new CSSStyleSheet(); s.ownerNode = el; sheetMap.set(el, s); }
+    if (!s) { s = new CSSStyleSheet(null, el); sheetMap.set(el, s); }
     return s;
   });
+  class StyleSheetList extends Array {
+    item(i) { return this[i >>> 0] || null; }
+    static get [Symbol.species]() { return Array; }
+  }
+  define(g, "StyleSheetList", StyleSheetList);
   define(_int, "__styleSheets", () => {
-    if (!g.document) return [];
-    const list = [];
-    for (const el of g.document.querySelectorAll("style,link[rel~='stylesheet']")) list.push(_int.__sheetFor(el));
+    const list = new StyleSheetList();
+    if (!g.document) return list;
+    for (const el of g.document.querySelectorAll("style,link[rel~='stylesheet']")) {
+      const s = _int.__sheetFor(el);
+      if (s) list.push(s);
+    }
     return list;
   });
+  // adoptedStyleSheets of a document or shadow root: an array that passes on
+  // every change.
+  const adoptions = new WeakMap();
+  define(_int, "__adopted", (root) => {
+    let a = adoptions.get(root);
+    if (a) return a.proxy;
+    a = { list: [], sent: "" };
+    const sync = () => {
+      const ids = a.list.filter(Boolean).map((s) => s._id);
+      const key = ids.join();
+      if (key !== a.sent) { a.sent = key; host("sheet", "adopt", _int.__idOf(root), ids); }
+    };
+    const check = (s) => {
+      if (!(s instanceof CSSStyleSheet)) throw new TypeError("Failed to convert value to 'CSSStyleSheet'.");
+      if (s._owner) throw new DOMException("Can't adopt non-constructed stylesheets.", "NotAllowedError");
+      return s;
+    };
+    a.proxy = new Proxy(a.list, {
+      set(t, k, v) { t[k] = typeof k === "string" && /^\d+$/.test(k) ? check(v) : v; sync(); return true; },
+      deleteProperty(t, k) { delete t[k]; sync(); return true; },
+    });
+    a.replace = (v) => { const l = Array.from(v, check); a.list.length = 0; a.list.push(...l); sync(); };
+    adoptions.set(root, a);
+    return a.proxy;
+  });
+  define(_int, "__adopt", (root, v) => { _int.__adopted(root); adoptions.get(root).replace(v); });
 
   // ---- Observers ----------------------------------------------------------
   const activeResizeObservers = new _int.__Observers();

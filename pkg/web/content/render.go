@@ -162,9 +162,7 @@ type Page struct {
 	urlImages           map[string]image.Image
 	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
 	attemptedImages     map[string]bool        // image refs already fetched/attempted on this Page
-	sheets              []string
-	ruleSet             *css.RuleSet
-	sheetsDirty         bool
+	sheets              sheets
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
 	origin              string
@@ -179,9 +177,6 @@ type Page struct {
 	onWindowClose       func()
 	stylesDirty         bool
 	styler              *css.Styler
-	sheetRules          []css.Rule // of the user agent and sheets[:sheetsParsed]
-	sheetOrder          int
-	sheetsParsed        int
 	svgsDirty           bool // syncInlineSVGs has work before the next layout
 	boxes               *layout.Index
 	boxesOf             *layout.Box
@@ -615,6 +610,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// Fetch external stylesheets in parallel (bounded pool, sheetTimeout
 	// each); the cascade keeps document order because results land by index.
 	sheetTexts := make([]string, len(sheetItems))
+	sheetReadable := make([]bool, len(sheetItems))
 	sheetURLs := make([]*url.URL, len(sheetItems))
 	sheetPolicies := make([]string, len(sheetItems))
 	sheetWarns := make([]string, len(sheetItems))
@@ -797,7 +793,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			Referer:    meta.Referer,
 			Origin:     meta.Origin,
 		})
-		sheetTexts[i] = string(b)
+		sheetTexts[i], sheetReadable[i] = string(b), meta.Readable
 	})
 	wg.Wait()
 
@@ -805,7 +801,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		return nil, err
 	}
 	out.cssReferrers = map[string]cssReferrer{}
-	var sheets []string
 	for i := range sheetItems {
 		if sheetWarns[i] != "" {
 			out.Warnings = append(out.Warnings, sheetWarns[i])
@@ -816,10 +811,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			} else if out.Base != nil {
 				clearInlineStylesheetReferrers(txt, out.Base, out.cssReferrers)
 			}
-			if mq := sheetItems[i].media; mq != "" && !strings.EqualFold(mq, "all") {
-				txt = "@media " + mq + " { " + txt + " }"
-			}
-			sheets = append(sheets, txt)
+			out.setSheet(sheetItems[i].node, txt).opaque = sheetItems[i].href != "" && !sheetReadable[i]
 		}
 	}
 	if !opt.AsyncImages {
@@ -839,7 +831,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 
-	out.sheets = sheets
 	out.RefreshStyles()
 	if opt.AsyncImages {
 		// Images download while scripts run and after the page is shown.
@@ -865,7 +856,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		// Fetch any CSS background/mask images activated by JS class toggles or
 		// dynamically injected stylesheets.
 		if !opt.AsyncImages && ctx.Err() == nil {
-			if out.stylesDirty || out.sheetsDirty {
+			if out.stylesDirty || out.sheets.dirty {
 				out.RefreshStyles()
 			}
 			if more := out.unfetchedBackgroundImageJobs(); len(more) > 0 {

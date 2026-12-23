@@ -529,8 +529,8 @@ func (p *Page) SetColorScheme(dark bool) {
 	}
 	p.darkMode = dark
 	p.darkModeSet = true
-	if p.ruleSet != nil {
-		p.ruleSet.SetDarkMode(dark)
+	if p.styler != nil {
+		p.styler.SetDarkMode(dark)
 	}
 	p.stylesDirty = true
 	p.boxDirty = true
@@ -559,11 +559,10 @@ func (p *Page) InvalidateSheets() {
 	if p == nil {
 		return
 	}
-	p.sheetsDirty = true
 	p.stylesDirty = true
 	p.boxDirty = true
 	p.frameDirty = true
-	p.ruleSet = nil
+	p.styler = nil
 }
 
 // RefreshStyles recomputes CSS styles from current <style> and <link> elements.
@@ -571,10 +570,11 @@ func (p *Page) RefreshStyles() {
 	if p.viewportW > 0 && p.viewportH > 0 {
 		css.SetViewport(p.viewportW, p.viewportH)
 	}
-	if p.ruleSet == nil || p.sheetsDirty {
+	p.checkSheets()
+	if p.styler == nil || p.sheets.dirty {
 		p.loadSheets()
 	}
-	p.ruleSet.SetDarkMode(p.DarkMode())
+	p.styler.SetDarkMode(p.DarkMode())
 	res := p.styler.Update(p.Doc)
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
@@ -590,26 +590,6 @@ func (p *Page) RefreshStyles() {
 		return
 	}
 	p.boxDirty = true
-}
-
-// loadSheets parses the stylesheets that came since the last call and builds
-// the rule set from all of them.
-func (p *Page) loadSheets() {
-	if p.ruleSet == nil || p.sheetsParsed > len(p.sheets) {
-		p.sheetRules, p.sheetOrder = css.ParseUserAgent()
-		p.sheetsParsed = 0
-		if len(p.webFonts) > 0 {
-			p.webFonts, p.fonts = nil, skia.NewFonts() // declared again below
-		}
-	}
-	for _, sheet := range p.sheets[p.sheetsParsed:] {
-		p.sheetRules = append(p.sheetRules, css.Parse(sheet, css.OriginAuthor, &p.sheetOrder)...)
-		p.declareWebFonts(sheet)
-	}
-	p.sheetsParsed = len(p.sheets)
-	p.ruleSet = css.NewRuleSet(p.sheetRules)
-	p.styler = css.NewStyler(p.ruleSet)
-	p.sheetsDirty = false
 }
 
 func svgHasDrawableShapes(n *dom.Node) bool {
@@ -1541,10 +1521,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if n != nil {
 				switch n.Tag {
 				case "style":
-					p.sheets = append(p.sheets, n.TextContent())
-					p.sheetsDirty = true
-					p.stylesDirty = true
-					p.frameDirty = true
+					p.setSheet(n, styleText(n))
 				case "link":
 					if hasWord(n.Get("rel"), "stylesheet") && n.Get("href") != "" && p.fetcher != nil {
 						start := time.Now()
@@ -1574,10 +1551,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 								}
 								txt = rewriteStylesheetURLs(txt, su, meta.ReferrerPolicy, p.cssReferrers)
 							}
-							p.sheets = append(p.sheets, txt)
-							p.sheetsDirty = true
-							p.stylesDirty = true
-							p.frameDirty = true
+							p.setSheet(n, txt).opaque = !meta.Readable
 						}
 					}
 				case "img":
@@ -1588,6 +1562,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "sheet":
+		return p.handleSheet(a[1:]), nil
 	case "canvas":
 		return p.handleCanvasOp(a[1:]), nil
 	case "canvasBatch":

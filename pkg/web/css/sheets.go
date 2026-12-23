@@ -1,0 +1,232 @@
+package css
+
+import (
+	"strings"
+
+	"godeep/pkg/web/dom"
+)
+
+// Block is a piece of a stylesheet that is added to a page's rules or taken
+// from them as a whole: a sheet, or one rule of a sheet scripts work on.
+type Block struct {
+	Text  string
+	rules []Rule
+	decls int
+}
+
+// NewBlock parses CSS text.
+func NewBlock(text string, origin Origin) *Block {
+	b := &Block{Text: text}
+	b.rules = Parse(text, origin, &b.decls)
+	return b
+}
+
+// SplitRules cuts a sheet into its top-level rules, without the comments.
+func SplitRules(text string) []string {
+	s := stripComments(text)
+	var out []string
+	for i := 0; i < len(s); {
+		if isSpace(s[i]) || s[i] == '}' || s[i] == ';' {
+			i++
+			continue
+		}
+		start, end := i, len(s)
+	scan:
+		for ; i < len(s); i++ {
+			switch s[i] {
+			case '"', '\'':
+				i = skipString(s, i) - 1
+			case ';':
+				if s[start] == '@' { // @import, @charset
+					end = i + 1
+					break scan
+				}
+			case '{':
+				_, end = readBlock(s, i)
+				break scan
+			}
+		}
+		out = append(out, strings.TrimSpace(s[start:end]))
+		i = end
+	}
+	return out
+}
+
+func skipString(s string, i int) int {
+	for q := s[i]; i+1 < len(s); {
+		i++
+		switch s[i] {
+		case '\\':
+			i++
+		case '\n':
+			return i // it was not closed
+		case q:
+			return i + 1
+		}
+	}
+	return len(s)
+}
+
+// ShadowSheets is asked for the CSS of a shadow tree. By default that is the
+// text of its style elements.
+type ShadowSheets func(root *dom.Node) string
+
+// SetSheets makes blocks, in cascade order, the rules of the document. If only
+// a few differ from those the Styler has, the next Update restyles just the
+// elements their rules match.
+func (s *Styler) SetSheets(doc *dom.Node, blocks []*Block) {
+	total := 0
+	for _, b := range blocks {
+		total += len(b.rules)
+	}
+	rules := make([]Rule, 0, total)
+	base := 0
+	for _, b := range blocks {
+		for i := range b.rules {
+			r := b.rules[i]
+			r.base = base
+			rules = append(rules, r)
+		}
+		base += b.decls
+	}
+	was := s.blocks
+	s.blocks = append([]*Block(nil), blocks...)
+	added, removed, ok := diffBlocks(was, blocks)
+	s.stale += len(removed)
+	if ok && s.built && (len(added)+len(removed))*4 < total+100 && s.stale < 4096 {
+		var more features
+		more.collect(added)
+		if len(more.has) == 0 && more.empty.none() && !more.opaque && s.swap(doc, rules, append(added, removed...), &more) {
+			return
+		}
+	}
+	rs := NewRuleSet(rules)
+	if s.rs != nil {
+		rs.darkMode, rs.darkModeSet = s.rs.darkMode, s.rs.darkModeSet
+	}
+	s.rs, s.built, s.stale = rs, false, 0
+}
+
+// swap replaces the rules and marks what the changed ones match. It reports
+// false if everything must be restyled.
+func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool {
+	// Changes to the document since the last Update are traced with what the
+	// old rules look at. Update traces them again, which does no harm.
+	if doc.StyleMarks != 0 {
+		s.trace(doc)
+		mutated := len(s.mutated) > 0
+		s.mutated = s.mutated[:0]
+		if mutated && s.rs.feat.opaque {
+			return false
+		}
+	}
+	rs := indexRules(rules)
+	rs.feat = s.rs.feat
+	rs.darkMode, rs.darkModeSet = s.rs.darkMode, s.rs.darkModeSet
+	fresh := rs.feat.merge(more)
+	s.rs = rs
+	s.shared = map[shareKey]*Style{} // they are found by rule numbers
+	eval := func(media []string) []bool {
+		on := make([]bool, len(media))
+		for i, m := range media {
+			on[i] = EvalMediaFor(m, s.vw, s.vh, s.dark)
+		}
+		return on
+	}
+	idx := indexRules(changed)
+	s.mediaOn = eval(idx.media)
+	defer func() { s.mediaOn = eval(rs.media) }()
+	var walk func(n *dom.Node)
+	walk = func(n *dom.Node) {
+		for _, c := range n.Children {
+			if c.Type != dom.TypeElement {
+				continue
+			}
+			rec := s.rec(c)
+			if rec == nil || c.StyleMarks&dom.StyleNew != 0 {
+				continue // computed from scratch, with all below it
+			}
+			if fresh {
+				rec.self, rec.below, rec.next = s.names(c)
+			}
+			if rec.need != restyleTree {
+				s.hits = s.hits[:0]
+				s.match(&idx.main, c)
+				s.match(&idx.before, c)
+				s.match(&idx.after, c)
+				s.match(&idx.placeholder, c)
+				if len(s.hits) > 0 {
+					rec.need = restyleSelf
+					c.MarkStyle(dom.StyleAttr)
+				}
+			}
+			if len(c.Children) > 0 {
+				s.filter.add(c, 1)
+				walk(c)
+				s.filter.add(c, ^uint16(0))
+			}
+		}
+	}
+	walk(doc)
+	return true
+}
+
+// diffBlocks finds the rules only one of two lists of blocks has. ok is false
+// if the blocks both have are in another order.
+func diffBlocks(old, now []*Block) (added, removed []Rule, ok bool) {
+	for len(old) > 0 && len(now) > 0 && old[0] == now[0] {
+		old, now = old[1:], now[1:]
+	}
+	for len(old) > 0 && len(now) > 0 && old[len(old)-1] == now[len(now)-1] {
+		old, now = old[:len(old)-1], now[:len(now)-1]
+	}
+	in := make(map[*Block]bool, len(now))
+	for _, b := range now {
+		in[b] = true
+	}
+	var kept []*Block
+	for _, b := range old {
+		if in[b] {
+			kept = append(kept, b)
+			delete(in, b)
+		} else {
+			removed = append(removed, b.rules...)
+		}
+	}
+	for _, b := range now {
+		if in[b] {
+			added = append(added, b.rules...)
+			continue
+		}
+		if len(kept) == 0 || kept[0] != b {
+			return nil, nil, false
+		}
+		kept = kept[1:]
+	}
+	return added, removed, len(kept) == 0
+}
+
+// merge adds what o looks at to f, and reports whether that is anything new in
+// names. o has no :has() and no :empty.
+func (f *features) merge(o *features) (fresh bool) {
+	names := func(to, from map[string]featUse) {
+		for k, u := range from {
+			if to[k]&u != u {
+				to[k] |= u
+				fresh = true
+			}
+		}
+	}
+	names(f.class, o.class)
+	names(f.id, o.id)
+	names(f.attr, o.attr)
+	f.moved.any = append(f.moved.any, o.moved.any...)
+	for k, l := range o.moved.byKey {
+		if f.moved.byKey == nil {
+			f.moved.byKey = map[string][]looseCompound{}
+		}
+		f.moved.byKey[k] = append(f.moved.byKey[k], l...)
+	}
+	f.siblings = f.siblings || o.siblings
+	return fresh
+}

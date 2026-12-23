@@ -359,7 +359,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 
 	for _, r := range matched {
 		for i := range r.Decls {
-			consider(&r.Decls[i], r.Origin, r.Spec, r.Decls[i].Order)
+			consider(&r.Decls[i], r.Origin, r.Spec, r.base+r.Decls[i].Order)
 		}
 	}
 	// Blink quirks.css: in quirks mode (document without <!DOCTYPE>),

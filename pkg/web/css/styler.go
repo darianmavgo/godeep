@@ -17,7 +17,11 @@ import (
 type Styler struct {
 	// Styles is the style of every element in the document.
 	Styles map[*dom.Node]*Style
+	// Shadow, if set, gives the CSS of shadow trees.
+	Shadow ShadowSheets
 
+	blocks  []*Block // of the last SetSheets
+	stale   int      // rules taken out since rs.feat was collected
 	rs      *RuleSet
 	mediaOn []bool
 	vw, vh  float64
@@ -413,18 +417,28 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 	}
 }
 
-var uaRules = sync.OnceValues(func() ([]Rule, int) { return ParseUserAgent() })
-
-// shadowTree styles the shadow tree of host n with the rules it holds.
-func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) {
+func (s *Styler) shadowCSS(root *dom.Node) string {
+	if s.Shadow != nil {
+		return s.Shadow(root)
+	}
 	var b strings.Builder
-	n.ShadowRoot.Walk(func(sn *dom.Node) {
+	root.Walk(func(sn *dom.Node) {
 		if sn.Type == dom.TypeElement && sn.Tag == "style" {
 			b.WriteString(sn.TextContent())
 			b.WriteByte('\n')
 		}
 	})
-	if css := b.String(); rec.shadow == nil || rec.shadowCSS != css {
+	return b.String()
+}
+
+// SetDarkMode overrides prefers-color-scheme.
+func (s *Styler) SetDarkMode(dark bool) { s.rs.SetDarkMode(dark) }
+
+var uaRules = sync.OnceValues(func() ([]Rule, int) { return ParseUserAgent() })
+
+// shadowTree styles the shadow tree of host n with the rules it holds.
+func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) {
+	if css := s.shadowCSS(n.ShadowRoot); rec.shadow == nil || rec.shadowCSS != css {
 		ua, order := uaRules()
 		rules := append(ua[:len(ua):len(ua)], Parse(css, OriginAuthor, &order)...)
 		rs := NewRuleSet(rules)
@@ -432,6 +446,7 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) {
 			rs.SetDarkMode(s.dark)
 		}
 		rec.shadow, rec.shadowCSS = NewStyler(rs), css
+		rec.shadow.Shadow = s.Shadow
 		rec.shadow.rootFont = s.rootFont
 		rec.shadow.remCache = map[*declParsed]*remDecl{}
 	}

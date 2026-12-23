@@ -91,6 +91,12 @@ type RuleSet struct {
 
 // NewRuleSet builds an indexed RuleSet from rules.
 func NewRuleSet(rules []Rule) *RuleSet {
+	rs := indexRules(rules)
+	rs.feat.collect(rules)
+	return rs
+}
+
+func indexRules(rules []Rule) *RuleSet {
 	rs := &RuleSet{rules: rules}
 	mediaIdx := map[string]int32{}
 	compiled := make([]crule, len(rules))
@@ -139,7 +145,6 @@ func NewRuleSet(rules []Rule) *RuleSet {
 			rs.placeholder.add(c)
 		}
 	}
-	rs.feat.collect(rules)
 	return rs
 }
 
