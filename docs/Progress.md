@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-495 capabilities of 133 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
+496 capabilities of 134 drivers and subsystems: 188 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -41,11 +41,11 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| GoDeep builds its own kernel (build image, build install) | 2026-12-23 11:39 | n/a | 2026-12-23 12:50 | build image works on the Mac: da9175f7 built the source in go/src.zip in 1m47s, with the cache that an unfinished first run left, and at most 5052 MB from the system in the samples. The first run, on 74369b13 with a 4 GB heap, stopped the whole machine after 5 minutes at 3.8 GB, with no message saved. Needs: a build from an empty cache, a boot of the image it made, build install. |
+| GoDeep builds its own kernel (build image, build install) | 2026-12-23 11:39 | n/a | 2026-12-23 12:50 | build image works on the Mac: da9175f7 built the source in go/src.zip (2f55ce40) in 1m47s, with the cache that an unfinished first run left; about half of it was linking. The kernel it made booted at 13:01 through try_once and passes the engine checks and BBC News. The first run, on 74369b13 with a 4 GB heap, stopped the whole machine after 5 minutes at 3.8 GB. Needs: a build from an empty cache; build install writes to an A/B slot, which this Mac's boot menu does not start. |
 | build and test a checkout | 2026-12-23 12:56 | n/a |  | In a git checkout, build image builds it and build test runs go test on it, with modules and untracked files from the archive. Checked on the PC: a clone made with the shell's git library plus the archive has every file the archive has, and tests compile from the archive offline. git status there no longer shows executable files as changed. Not run in godeep: needs a new src.zip and a native boot |
 | go build in the kernel (tools in-process) | 2026-12-10 09:57 |  | 2026-12-16 14:46 | TestGoBuild passes natively: a linux/arm64 program (the same size as the host's build) compiled and linked twice from an empty cache in about 7 s each, byte-identical, and once from and onto ram: in 0.5 s. What broke the link was the in-memory file system (syscall/fs_godeep.go), fixed in the previous cycle. A program for GOOS=godeep still needs a board package to link. Next: output to GODEEPDATA, then build an image and install it in a slot. |
 | go build reads and writes volumes | 2026-12-10 10:05 |  | 2026-12-20 21:00 | Confirmed natively on M1 Pro GODEEPDATA SSD (87e9f7f8): cd /Volumes/GODEEPDATA/hellotest && GOOS=linux GOARCH=arm64 go build -o hello main.go compiled a 2290 KB ELF binary directly onto GODEEPDATA via Proc.Dir/Proc.Env forwarding |
-| go test and go run in the kernel (WebAssembly) | 2026-12-23 11:59 | n/a |  | go test and go run build GOOS=wasip1 and run each program in wazero as a Proc of its own, capped at 1 GiB. The edited go command ran on Windows with its tools in-process and wazero's interpreter: passing, failing and timed-out tests and go run, with the GOROOT the kernel embeds; the Mac image builds. Not tested in godeep: needs a native boot and selftest TestGoTest. Left: GODEEPDATA's source archive has no _test.go files yet, so godeep's own tests need a checkout there; SQLite packages don't compile for wasip1; wazero's compiler (GODEEP_WASM=compiler) is untried on the Mac |
+| go test and go run in the kernel (WebAssembly) | 2026-12-23 11:59 | n/a |  | On the Mac (da9175f7) go test compiles and runs a package in 5 s: TestTimer and TestFails pass, TestFiles fails when it cleans up: unlinkat of its TempDir says Directory not empty. So selftest TestGoTest fails. Needs: that fixed. |
 
 ## `apps/gofar`
 
@@ -808,6 +808,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | slot logos: lab coat on dev slots | 2026-12-11 19:50 |  |  | Dev slots (latest, slot-a, slot-b) draw the lab-coat gopher (assets/logo/m1n1-dev.logo from assets/labcoat.png, tools/mklogo); stable keeps the plain gopher. Wired into native.sh, godev native self-host and shell slot install; m1n1 and GoBoot both draw the payload. Payload checked by rendering it back on the host. Not seen on a native boot yet; needs the next make native. |
 | slot-a <-> slot-b A/B boot slot ring | 2026-12-09 |  | 2026-12-21 07:54 | Full A/B ring verified natively on M1 Pro (192.168.4.200): booted legacy/latest -> slot install slot-a -> clean SMC reboot into running: a -> slot install slot-b (ca138d2c) -> clean SMC reboot into running: b (target: slot-a, active: slot-b) with 0 PMU boot errors |
+
+## `pkg/cap3d`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| memory read speed measurement | 2026-12-23 13:01 | n/a |  | MeasureByteReadMBps reads for at least 10 ms and divides by that time, so a coarse clock (Windows) no longer gives 0 or a wild figure. The package's tests pass 50 times on the Windows PC and it compiles for godeep/arm64; not run natively yet. Drafted by Qwen (local), reviewed and fixed by Claude. |
 
 ## `pkg/compositor`
 
