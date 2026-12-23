@@ -68,7 +68,11 @@ func (r *Run) godeepEnv() []string {
 
 // gitShortCommit reads the checked-out HEAD short SHA from .git without spawning git.
 func gitShortCommit(root string) string {
-	headBytes, err := os.ReadFile(filepath.Join(root, ".git", "HEAD"))
+	gitDir := gitDirOf(root)
+	if gitDir == "" {
+		return ""
+	}
+	headBytes, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
 	if err != nil {
 		return ""
 	}
@@ -76,9 +80,12 @@ func gitShortCommit(root string) string {
 	sha := head
 	if strings.HasPrefix(head, "ref:") {
 		ref := strings.TrimSpace(strings.TrimPrefix(head, "ref:"))
-		if b, err := os.ReadFile(filepath.Join(root, ".git", filepath.FromSlash(ref))); err == nil {
+		common := gitCommonDir(gitDir)
+		if b, err := os.ReadFile(filepath.Join(gitDir, filepath.FromSlash(ref))); err == nil {
 			sha = strings.TrimSpace(string(b))
-		} else if packed, err := os.ReadFile(filepath.Join(root, ".git", "packed-refs")); err == nil {
+		} else if b, err := os.ReadFile(filepath.Join(common, filepath.FromSlash(ref))); err == nil {
+			sha = strings.TrimSpace(string(b))
+		} else if packed, err := os.ReadFile(filepath.Join(common, "packed-refs")); err == nil {
 			for _, line := range strings.Split(string(packed), "\n") {
 				line = strings.TrimSpace(line)
 				if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "^") {
@@ -96,6 +103,45 @@ func gitShortCommit(root string) string {
 		return sha[:8]
 	}
 	return ""
+}
+
+// gitDirOf returns the git directory of a checkout. A worktree's .git is a
+// file that names that directory; a normal checkout's .git is the directory.
+func gitDirOf(root string) string {
+	p := filepath.Join(root, ".git")
+	st, err := os.Stat(p)
+	if err != nil {
+		return ""
+	}
+	if st.IsDir() {
+		return p
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	dir, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir:")
+	if !ok {
+		return ""
+	}
+	dir = strings.TrimSpace(dir)
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(root, dir)
+	}
+	return dir
+}
+
+// gitCommonDir is where a worktree keeps refs and packed-refs.
+func gitCommonDir(gitDir string) string {
+	b, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
+	if err != nil {
+		return gitDir
+	}
+	dir := strings.TrimSpace(string(b))
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(gitDir, dir)
+	}
+	return dir
 }
 
 // tsnetOverlay generates a Go -overlay JSON mapping tailscale.com/net/tstun's
