@@ -94,6 +94,10 @@ type Isolate struct {
 	maxDepth               int
 	stackSlots             int
 	parseDepth             int
+	realms                 []jsRealm
+	realmOf                map[*value.Object]realmMark
+	curRealm               int
+	nextToken              int
 	internal               bool // the script that is being compiled is the host's
 	regs                   []V
 	regTop                 int
@@ -147,6 +151,7 @@ func NewIsolate(cfg TierConfig) *Isolate {
 		maxDepth: maxDepth, stackSlots: stackLimit, parseDepth: 3000,
 	}
 	iso.installBuiltins()
+	iso.ensureRealms()
 	return iso
 }
 

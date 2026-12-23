@@ -80,6 +80,9 @@ type Host interface {
 	// PrivateOnNonExtensible reports whether adding a private field, method or
 	// accessor to a non-extensible object is a TypeError (V8's shipped default).
 	PrivateOnNonExtensible() bool
+	// CheckRealmAccess fails when v is a d8 Realm global the current realm
+	// may not touch: a different security token, or a detached global.
+	CheckRealmAccess(v V) error
 }
 
 // CallInfo is one entry of the call stack.
@@ -728,6 +731,9 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpHasPrivate:
 			if !acc.IsObject() {
 				err = Throw(h, "TypeError", "Cannot use 'in' operator to search for '%s' in %s", regs[ins.A].Sym().Desc, Describe2(acc))
+				continue
+			}
+			if err = h.CheckRealmAccess(acc); err != nil {
 				continue
 			}
 			acc = value.FromBool(acc.Object(h.Shapes()).HasOwn(regs[ins.A].Sym().Key))
@@ -2019,6 +2025,9 @@ func getPrivate(ctx Ctx, h Host, v V, name *value.Symbol) (V, error) {
 	if v.IsNullish() {
 		return V{}, Throw(h, "TypeError", "Cannot read properties of %s (reading '%s')", v.ToString(), name.Desc)
 	}
+	if err := h.CheckRealmAccess(v); err != nil {
+		return V{}, err
+	}
 	if o := v.Object(h.Shapes()); o != nil {
 		if i := o.Shape.Lookup(name.Key); i >= 0 {
 			x := o.Slots[i]
@@ -2040,6 +2049,9 @@ func getPrivate(ctx Ctx, h Host, v V, name *value.Symbol) (V, error) {
 func setPrivate(ctx Ctx, h Host, v V, name *value.Symbol, x V) error {
 	if v.IsNullish() {
 		return Throw(h, "TypeError", "Cannot set properties of %s (setting '%s')", v.ToString(), name.Desc)
+	}
+	if err := h.CheckRealmAccess(v); err != nil {
+		return err
 	}
 	if o := v.Object(h.Shapes()); o != nil {
 		if i := o.Shape.Lookup(name.Key); i >= 0 {
@@ -2065,6 +2077,9 @@ func setPrivate(ctx Ctx, h Host, v V, name *value.Symbol, x V) error {
 
 func defineField(ctx Ctx, h Host, this, key, v V, private bool) error {
 	if private {
+		if err := h.CheckRealmAccess(this); err != nil {
+			return err
+		}
 		o := this.Object(h.Shapes())
 		if h.PrivateOnNonExtensible() {
 			if ok, err := IsExtensible(ctx, h, this); err != nil {
@@ -2094,6 +2109,9 @@ func defineField(ctx Ctx, h Host, this, key, v V, private bool) error {
 }
 
 func definePrivateMethod(ctx Ctx, h Host, home *value.Object, this V, name *value.Symbol, fn V, kind int32) error {
+	if err := h.CheckRealmAccess(this); err != nil {
+		return err
+	}
 	o := this.Object(h.Shapes())
 	setFuncName(h, fn, value.FromSymbol(name), kind)
 	fn.Fn().HomeObj = home
