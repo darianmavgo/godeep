@@ -148,7 +148,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case OpCheckMaps:
 				v := &vals[n.R0]
 				if v.Kind() != value.KindObject || v.Obj().Shape.ID != n.ShapeID {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
+					return shapeMiss(*v, ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
 				}
 			case OpCheckFunction:
 				v := &vals[n.R0]
@@ -287,7 +287,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					}
 				}
 				if slot < 0 {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
+					return shapeMiss(*v, ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
 				}
 				if n.Op == OpLoadPolymorphicField {
 					vals[n.Reg] = v.Obj().Slots[slot]
@@ -659,6 +659,20 @@ func call(ctx context.Context, host ignition.Host, fn *value.Function, cba *igni
 // state that d describes.
 func deopt(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, d *DeoptInfo, env *value.Env, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value, tries []ignition.Handler) (value.Value, error) {
 	ignition.NoteDeopt(info.Fn, d.Reason)
+	return resume(ctx, host, info, g, d, env, vals, i32, f64, bools, args, tries)
+}
+
+// shapeMiss is deopt for a property access that met v.
+func shapeMiss(v value.Value, ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, d *DeoptInfo, env *value.Env, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value, tries []ignition.Handler) (value.Value, error) {
+	if d.Site == nil {
+		return deopt(ctx, host, info, g, d, env, vals, i32, f64, bools, args, tries)
+	}
+	ignition.NoteShapeMiss(info.Fn, d.Reason, d.Site, v)
+	return resume(ctx, host, info, g, d, env, vals, i32, f64, bools, args, tries)
+}
+
+// resume goes on in Ignition from the state that d describes.
+func resume(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, d *DeoptInfo, env *value.Env, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value, tries []ignition.Handler) (value.Value, error) {
 	acc, regs := state(host, g, d, vals, i32, f64, bools)
 	info.PC = d.BytecodePC
 	return ignition.RunFromFrame(ctx, host, info, ignition.FrameState{PC: d.BytecodePC, Acc: acc, Regs: regs, Args: args, Env: env, Handlers: append([]ignition.Handler(nil), tries...)})

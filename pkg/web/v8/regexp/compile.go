@@ -558,9 +558,10 @@ type Input struct {
 	n int
 }
 
-// NewInput prepares s.
-func NewInput(s string) *Input {
-	if value.IsASCII(s) {
+// NewInput prepares the string v.
+func NewInput(v value.Value) *Input {
+	s := v.Str()
+	if v.StrASCII() {
 		return &Input{s: s, n: len(s)}
 	}
 	u := value.UTF16(s)

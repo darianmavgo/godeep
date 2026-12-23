@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"godeep/pkg/web/v8/value"
 )
 
 func match(t *testing.T, pat, flags, s string) string {
@@ -14,7 +16,7 @@ func match(t *testing.T, pat, flags, s string) string {
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	in := NewInput(s)
+	in := NewInput(value.FromString(s))
 	c, err := p.Exec(context.Background(), in, 0)
 	if err != nil {
 		return "error: " + err.Error()
@@ -133,7 +135,7 @@ func TestCancel(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := p.Exec(ctx, NewInput(strings.Repeat("x", 40)), 0); err != context.Canceled {
+	if _, err := p.Exec(ctx, NewInput(value.FromString(strings.Repeat("x", 40))), 0); err != context.Canceled {
 		t.Fatalf("got %v", err)
 	}
 }

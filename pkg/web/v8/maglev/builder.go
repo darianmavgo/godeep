@@ -1004,6 +1004,7 @@ func (b *builder) lowerGetNamed(pc int, ins ignition.Instruction) {
 			chk := b.emit(OpCheckMaps, RepTagged, objNode)
 			chk.ShapeID = ic.Entries[0].ShapeID
 			chk.Deopt = b.snapshotDeopt(pc, "Map mismatch on GetNamedProperty")
+			chk.Deopt.Site = ic
 			ld := b.emit(OpLoadTaggedField, RepTagged, objNode)
 			ld.Slot = int(ic.Entries[0].Slot)
 			b.accNode = ld.ID
@@ -1014,6 +1015,7 @@ func (b *builder) lowerGetNamed(pc int, ins ignition.Instruction) {
 			ld := b.emit(OpLoadPolymorphicField, RepTagged, objNode)
 			ld.Poly = append([]value.PropertyICEntry(nil), ic.Entries[:ic.Count]...)
 			ld.Deopt = b.snapshotDeopt(pc, "Polymorphic Map miss on GetNamedProperty")
+			ld.Deopt.Site = ic
 			b.accNode = ld.ID
 			b.g.SpecOps++
 			return
@@ -1032,6 +1034,7 @@ func (b *builder) lowerSetNamed(pc int, ins ignition.Instruction) {
 			chk := b.emit(OpCheckMaps, RepTagged, objNode)
 			chk.ShapeID = ic.Entries[0].ShapeID
 			chk.Deopt = b.snapshotDeopt(pc, "Map mismatch on SetNamedProperty")
+			chk.Deopt.Site = ic
 			st := b.emit(OpStoreTaggedField, RepTagged, objNode, valNode)
 			st.Slot = int(ic.Entries[0].Slot)
 			b.g.SpecOps++
@@ -1041,6 +1044,7 @@ func (b *builder) lowerSetNamed(pc int, ins ignition.Instruction) {
 			st := b.emit(OpStorePolymorphicField, RepTagged, objNode, valNode)
 			st.Poly = append([]value.PropertyICEntry(nil), ic.Entries[:ic.Count]...)
 			st.Deopt = b.snapshotDeopt(pc, "Polymorphic Map miss on SetNamedProperty")
+			st.Deopt.Site = ic
 			b.g.SpecOps++
 			return
 		}

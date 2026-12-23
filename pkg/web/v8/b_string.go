@@ -37,6 +37,18 @@ func slice(s V, from, to int) V {
 	return str(value.UTF16Slice(s.Str(), from, to))
 }
 
+// trim returns s without the white space at its start or end.
+func trim(s V, start, end bool) V {
+	t := value.TrimSpace(s.Str(), start, end)
+	switch {
+	case len(t) == len(s.Str()):
+		return s
+	case s.StrASCII():
+		return value.FromASCII(t)
+	}
+	return str(t)
+}
+
 // indexIn finds needle in s at or after code unit from.
 func indexIn(s, needle V, from int) int {
 	n := s.StrLen()
@@ -240,11 +252,11 @@ func (iso *Isolate) installString() {
 			if a[0].Kind() == value.KindSymbol && nt.Kind() == kindUndef {
 				return str(a[0].Sym().String()), nil
 			}
-			x, err := ignition.ToStr(ctx, iso, a[0])
+			x, err := ignition.ToStrV(ctx, iso, a[0])
 			if err != nil {
 				return V{}, err
 			}
-			s = str(x)
+			s = x
 		}
 		if nt.Kind() == kindUndef {
 			return s, nil
@@ -604,7 +616,7 @@ func (iso *Isolate) installString() {
 			if err != nil {
 				return V{}, err
 			}
-			pat, err := ignition.ToStr(ctx, iso, x)
+			pv, err := ignition.ToStrV(ctx, iso, x)
 			if err != nil {
 				return V{}, err
 			}
@@ -615,7 +627,6 @@ func (iso *Isolate) installString() {
 					return V{}, err
 				}
 			}
-			pv := str(pat)
 			l := pv.StrLen()
 			var b strings.Builder
 			last := 0
@@ -789,9 +800,9 @@ func (iso *Isolate) installString() {
 	}
 	def("toUpperCase", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(upper(s.Str())), nil })
 	def("toWellFormed", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(wellFormed(s.Str())), nil })
-	def("trim", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(value.TrimSpace(s.Str(), true, true)), nil })
-	te := def("trimEnd", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(value.TrimSpace(s.Str(), false, true)), nil })
-	ts := def("trimStart", 0, func(_ Ctx, s V, _ []V) (V, error) { return str(value.TrimSpace(s.Str(), true, false)), nil })
+	def("trim", 0, func(_ Ctx, s V, _ []V) (V, error) { return trim(s, true, true), nil })
+	te := def("trimEnd", 0, func(_ Ctx, s V, _ []V) (V, error) { return trim(s, false, true), nil })
+	ts := def("trimStart", 0, func(_ Ctx, s V, _ []V) (V, error) { return trim(s, true, false), nil })
 	p.Define("trimLeft", ts, value.HiddenFlags)
 	p.Define("trimRight", te, value.HiddenFlags)
 	for _, x := range [][3]string{

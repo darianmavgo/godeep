@@ -233,6 +233,19 @@ func ToStr(ctx Ctx, h Host, v V) (string, error) {
 	return v.ToString(), nil
 }
 
+// ToStrV is ToStr for callers that go on with a value. A string stays the value
+// it is, which knows whether it is ASCII: to find out takes a look at all of it.
+func ToStrV(ctx Ctx, h Host, v V) (V, error) {
+	if v.Kind() == value.KindString {
+		return v, nil
+	}
+	s, err := ToStr(ctx, h, v)
+	if err != nil {
+		return V{}, err
+	}
+	return value.FromString(s), nil
+}
+
 // ToKey implements ToPropertyKey.
 func ToKey(ctx Ctx, h Host, v V) (string, error) {
 	switch v.Kind() {

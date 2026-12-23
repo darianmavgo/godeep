@@ -438,7 +438,7 @@ func TestMaglevAndTurboshaftExpandedCoverageAndOptimizations(t *testing.T) {
 		if err != nil || uRes.ToNumber() != 42 {
 			t.Fatalf("unseen shape: got=%v err=%v, want 42", uRes, err)
 		}
-		if readX.Feedback.DeoptCount == 0 {
+		if readX.Feedback.ShapeMisses == 0 {
 			t.Fatalf("expected polymorphic IC miss to deopt on unseen 4th shape")
 		}
 	})

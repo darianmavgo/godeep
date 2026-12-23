@@ -303,6 +303,7 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 	}
 
 	// Walk up to find the nearest interactive element.
+	byLabel := false
 	for cur := target; cur != nil; cur = cur.Parent {
 		if cur.Type != dom.TypeElement {
 			continue
@@ -310,7 +311,7 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 		// <label> forwards activation to its associated input.
 		if cur.Tag == "label" {
 			if ctl := p.labelTarget(cur); ctl != nil {
-				cur = ctl
+				cur, byLabel = ctl, true
 			}
 		}
 		if isEditableNode(cur) {
@@ -348,6 +349,23 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 		}
 		if cur.Tag == "input" {
 			t := inputType(cur)
+			if t == "checkbox" || t == "radio" {
+				if cur.HasAttr("disabled") {
+					return res
+				}
+				if p.Runtime != nil && p.JSDOM != nil {
+					// The click event has changed it already. A label sends
+					// its control a click of its own.
+					if byLabel {
+						_, _ = p.Runtime.Call("__clickByID", p.JSDOM.ID(cur))
+						p.ConsumeDOMChanged()
+					}
+					p.Changed()
+					res.Changed = true
+					p.consumePending(&res)
+					return res
+				}
+			}
 			switch t {
 			case "checkbox":
 				if cur.HasAttr("checked") {
@@ -356,18 +374,12 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 					cur.SetAttr("checked", "")
 				}
 				p.Changed()
-				p.dispatchSimpleEvent(cur, "input", true)
-				p.dispatchSimpleEvent(cur, "change", true)
 				res.Changed = true
-				p.consumePending(&res)
 				return res
 			case "radio":
 				p.selectRadio(cur)
 				p.Changed()
-				p.dispatchSimpleEvent(cur, "input", true)
-				p.dispatchSimpleEvent(cur, "change", true)
 				res.Changed = true
-				p.consumePending(&res)
 				return res
 			case "submit":
 				if form := associatedForm(p.Doc, cur); form != nil {
