@@ -1,19 +1,23 @@
 package godev
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"godeep/internal/kernelbuild"
 )
@@ -47,6 +51,21 @@ func init() {
 		mod, err := r.moduleTree()
 		if err != nil {
 			return err
+		}
+		if strings.HasSuffix(dest, ".zip") {
+			all := map[string]treeFile{}
+			for rel, f := range root {
+				all["root/"+rel] = f
+			}
+			for rel, f := range mod {
+				all["godeep/"+rel] = f
+			}
+			n, err := zipTree(dest, all)
+			if err != nil {
+				return fmt.Errorf("toolchain: %s: %w", dest, err)
+			}
+			fmt.Fprintf(os.Stderr, "toolchain: %s: %d files, %d MB\n", dest, len(all), (n+1<<20-1)>>20)
+			return nil
 		}
 		for _, t := range []struct {
 			name  string
@@ -358,6 +377,45 @@ func checkTree(files map[string]treeFile) error {
 		return errors.New(strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// zipTree writes files as one archive, uncompressed so that godeep reads
+// them in place (fs/zipfs), and returns its size. The same tree gives the
+// same archive.
+func zipTree(dst string, files map[string]treeFile) (int64, error) {
+	out, err := os.Create(dst + ".part")
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(out.Name())
+	defer out.Close()
+	zw := zip.NewWriter(out)
+	for _, rel := range slices.Sorted(maps.Keys(files)) {
+		data := files[rel].data
+		if data == nil {
+			if data, err = os.ReadFile(files[rel].src); err != nil {
+				return 0, err
+			}
+		}
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: rel, Method: zip.Store, Modified: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)})
+		if err != nil {
+			return 0, err
+		}
+		if _, err := w.Write(data); err != nil {
+			return 0, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return 0, err
+	}
+	st, err := out.Stat()
+	if err != nil {
+		return 0, err
+	}
+	if err := out.Close(); err != nil {
+		return 0, err
+	}
+	return st.Size(), os.Rename(out.Name(), dst)
 }
 
 type syncStats struct {

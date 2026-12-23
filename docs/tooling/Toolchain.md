@@ -42,5 +42,10 @@ the other boot slot (`slot install`; no reboot), and `build push` sends it to
 the peer. `make toolchain-sync` writes the commit it copied to
 `go/godeep/COMMIT`, which is the commit such a kernel shows.
 
+With `TOOLCHAIN_DIR=PATH/src.zip` it writes both trees as one uncompressed
+archive instead (about 200 MB, 11,800 files). Copied to
+`GODEEPDATA:/go/src.zip`, `build` reads it in place (`fs/zipfs`), so the FAT
+holds one file. The archive wins over the directories when both are there.
+
 Status (2026-12-23): compiles into the Mac kernel. Not run on the Mac:
 needs a boot of that kernel and the tree on GODEEPDATA.

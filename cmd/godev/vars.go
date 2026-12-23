@@ -65,7 +65,7 @@ var varTable = []Var{
 	{"BOOTGODEEP1_MNT", "deploy local: mount point for BOOTGODEEP1 (default /Volumes/BOOTGODEEP1 on macOS)", nil},
 	{"BOOTGODEEP2_MNT", "deploy local: mount point for BOOTGODEEP2 (default /Volumes/BOOTGODEEP2 on macOS)", nil},
 	{"PRIVATE_DIR", "private credentials directory (secrets.env and ai/ CLI auth files; default: ../godeep-private)", func(r *Run) string { return filepath.Join(filepath.Dir(r.root), "godeep-private") }},
-	{"TOOLCHAIN_DIR", "toolchain: where to write go/root and go/godeep (default: go/ on GODEEPDATA, when mounted here)", toolchainDir},
+	{"TOOLCHAIN_DIR", "toolchain: where to write go/root and go/godeep (default: go/ on GODEEPDATA, when mounted here); a name ending in .zip: one archive of both, for GODEEPDATA:/go/src.zip", toolchainDir},
 	{"LOG", "check-native: a log file instead of GODEEPDATA's", nil},
 	{"ADT_DEPTH", "adt: ioreg depth", nil},
 	{"ADT_NAME", "adt: ioreg node name", nil},
