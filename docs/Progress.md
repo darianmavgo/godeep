@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-411 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
+412 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -911,6 +911,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Pictures of removed elements are freed | 2026-12-22 21:28 |  |  | The page's table of decoded images and canvases holds only elements in the document. A removed element's picture lives as long as the element does and comes back when it is put back. Checked on Windows and compiled for bare metal, no native boot; frees memory in real pages only once package js lets go of removed elements, which is in progress |
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
 | WHATWG bare-origin trailing-slash URL normalization | 2026-12-22 07:50 |  |  | Normalized bare http/https origin docURLs to trailing slash in LoadWithOptions; verified via webref diff https://example.com (netdiff 1 -> 0 divergences). |
+| downloads never read the document | 2026-12-23 02:07 |  |  | A page's downloads read element attributes and the document while scripts changed them: Go's fatal 'concurrent map read and map write', which no recover contains (seen on bbc.com/news). Downloads now get a copy made on the page's goroutine; sessionStorage, shared with frames, has a lock. The new test crashes the old code; not yet run on the Mac |
 | image load events | 2026-12-23 01:59 |  |  | Pictures in a page's own HTML fire load and error, so pages that wait for them go on (BBC's grey placeholders). Tested on Windows; the window's load event still doesn't wait for pictures. Not seen natively |
 | styles from scripts | 2026-12-23 01:43 |  | 2026-12-23 01:48 | Stylesheets that scripts write to work: insertRule and deleteRule, edited rules, adoptedStyleSheets, style elements whose text comes later or that are removed, disabled and media. BBC's menu is no longer drawn open. One added rule restyles only what it matches, 1.1 ms with 5,000 elements and 3,000 rules on Windows. Links with media=print that a script turns on still do nothing. On the M1 Pro with 6227396f BBC shows its front page |
 

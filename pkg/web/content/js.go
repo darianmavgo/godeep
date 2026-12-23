@@ -100,9 +100,11 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
-	if e.Referer == "" && e.Kind != "document" && e.Kind != "websocket" && p.Base != nil {
-		if u, err := url.Parse(e.URL); err == nil {
-			e.Referer = p.referrerFor(p.Base.ResolveReference(u))
+	if e.Referer == "" && e.Kind != "document" && e.Kind != "websocket" {
+		if d := p.docSeen(); d.base != nil {
+			if u, err := url.Parse(e.URL); err == nil {
+				e.Referer = d.referrerFor(d.base.ResolveReference(u))
+			}
 		}
 	}
 	p.nextNetworkID++
@@ -271,6 +273,8 @@ func (p *Page) SessionStorageSnapshot() map[string]string {
 	if p == nil {
 		return out
 	}
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
 	for k, v := range p.sessionBucket() {
 		out[k] = v
 	}
@@ -284,6 +288,7 @@ func (p *Page) sessionOriginKey() string {
 	return "null"
 }
 
+// sessionBucket needs sessionMu.
 func (p *Page) sessionBucket() map[string]string {
 	if p == nil {
 		return map[string]string{}
@@ -927,7 +932,7 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 			b, err, dur = sf.body, sf.err, sf.dur
 		} else {
 			start := time.Now()
-			b, err = p.fetchSubresource(ctx, srcAttr, "script", s, "*/*", scriptTimeout)
+			b, err = p.fetchSubresource(ctx, srcAttr, "script", p.from(s), "*/*", scriptTimeout)
 			dur = time.Since(start)
 		}
 		resolved := srcAttr
@@ -938,7 +943,8 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 				resolved = abs.String()
 				scriptReferer = p.referrerFor(abs)
 				sameOrig := fetch.SameOrigin(p.Base, abs)
-				if mode, _ := subresourceCORS(s, sameOrig); mode == "cors" && !sameOrig && p.origin != "" {
+				from := p.from(s)
+				if mode, _ := from.subresourceCORS(sameOrig); mode == "cors" && !sameOrig && p.origin != "" {
 					scriptOrigin = p.origin
 				}
 			}
@@ -1319,17 +1325,23 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "sessionSet":
 		if len(a) > 2 {
+			sessionMu.Lock()
 			p.sessionBucket()[fmt.Sprint(a[1])] = fmt.Sprint(a[2])
+			sessionMu.Unlock()
 		}
 		return nil, nil
 	case "sessionDel":
 		if len(a) > 1 {
+			sessionMu.Lock()
 			delete(p.sessionBucket(), fmt.Sprint(a[1]))
+			sessionMu.Unlock()
 		}
 		return nil, nil
 	case "sessionClear":
 		if p.sessionStorage != nil {
+			sessionMu.Lock()
 			p.sessionStorage[p.sessionOriginKey()] = map[string]string{}
+			sessionMu.Unlock()
 		}
 		return nil, nil
 	case "bcPost":
@@ -1459,8 +1471,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 					base := p.Base
 					p.Runtime.Begin()
 					start := time.Now()
+					from := p.from(n)
 					p.spawn(func(context.Context) {
-						b, err := p.fetchSubresource(ctx, srcAttr, "script", n, "*/*", scriptTimeout)
+						b, err := p.fetchSubresource(ctx, srcAttr, "script", from, "*/*", scriptTimeout)
 						dur := time.Since(start)
 						resolved := srcAttr
 						if base != nil {
@@ -1530,7 +1543,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "link":
 					if hasWord(n.Get("rel"), "stylesheet") && n.Get("href") != "" && p.fetcher != nil {
 						start := time.Now()
-						b, meta, err := p.fetchSubresourceWithMeta(p.ctxOrBG(), n.Get("href"), "style", n, "text/css,*/*;q=0.1", sheetTimeout, "", "", false)
+						b, meta, err := p.fetchSubresourceWithMeta(p.ctxOrBG(), n.Get("href"), "style", p.from(n), "text/css,*/*;q=0.1", sheetTimeout, "", "", false)
 						dur := time.Since(start)
 						if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
 							entry := NetworkEntry{
@@ -2156,9 +2169,10 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	start := time.Now()
 	rt := p.Runtime
 	rt.Begin()
+	referrer := p.referrerFor(u)
 	p.spawn(func(context.Context) {
 		reqHeader := make(http.Header)
-		if ref := p.referrerFor(u); ref != "" {
+		if ref := referrer; ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
 		res, err := p.fetcher.Do(ctx, fetch.Request{
@@ -2680,22 +2694,40 @@ func (p *Page) documentURL() *url.URL {
 // <meta name="referrer"> in the document (scripts may add one), else the
 // response's Referrer-Policy header, else "" (Chromium's default).
 func (p *Page) referrerPolicy() string {
-	policy := p.respRefPolicy
-	if p.Doc == nil {
-		return policy
+	if p.bodyPolicy != "" {
+		return p.bodyPolicy
 	}
-	p.Doc.Walk(func(n *dom.Node) {
+	if p.Doc != nil {
+		if v := metaPolicy(p.Doc.First("head"), nil); v != "" {
+			return v
+		}
+	}
+	return p.respRefPolicy
+}
+
+// metaPolicy is the last valid <meta name="referrer"> in root, leaving out
+// what is in skip.
+func metaPolicy(root, skip *dom.Node) (policy string) {
+	var walk func(n *dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil || n == skip {
+			return
+		}
 		if n.Type == dom.TypeElement && n.Tag == "meta" && strings.EqualFold(strings.TrimSpace(n.Get("name")), "referrer") {
 			if v := fetch.ParseReferrerPolicy(n.Get("content")); v != "" {
 				policy = v
 			}
 		}
-	})
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(root)
 	return policy
 }
 
 // referrerFor is the Referer header a request from this document to target
 // carries ("" for none).
 func (p *Page) referrerFor(target *url.URL) string {
-	return fetch.ReferrerForPolicy(p.referrerPolicy(), p.documentURL(), target)
+	return p.docNow().referrerFor(target)
 }

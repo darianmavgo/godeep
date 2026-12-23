@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"weak"
 
@@ -121,6 +122,8 @@ type Page struct {
 	parked            map[weak.Pointer[dom.Node]]image.Image // of elements outside the document
 	broken            map[weak.Pointer[dom.Node]]string      // the src of pictures that failed
 	imageEvents       imageEvents
+	docInfo           atomic.Pointer[docInfo] // for docSeen
+	bodyPolicy        string                  // the referrer policy of a <meta> outside the head
 	readable          readableImages
 	Title             string
 	Warnings          []string
@@ -506,6 +509,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		spawn:               spawner(opt.Spawn),
 	}
+	head := doc.First("head")
+	out.bodyPolicy = metaPolicy(doc, head)
+	out.docNow()
 	if t := doc.First("title"); t != nil {
 		out.Title = strings.Join(strings.Fields(t.TextContent()), " ")
 	}
@@ -638,7 +644,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 		j := imgByKey[key]
 		if j == nil {
-			j = &imageJob{ref: it.src, el: it.node}
+			j = &imageJob{ref: it.src, from: out.from(it.node)}
 			imgByKey[key] = j
 			imgJobs = append(imgJobs, j)
 		}
@@ -670,7 +676,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			if imgByKey[resolved] != nil {
 				continue
 			}
-			j := &imageJob{ref: pl.href, el: pl.node, preload: true}
+			j := &imageJob{ref: pl.href, from: out.from(pl.node), preload: true}
 			imgByKey[resolved] = j
 			imgJobs = append(imgJobs, j)
 		case "font":
@@ -712,6 +718,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		})
 	}
 	if len(activePreloads) > 0 {
+		froms := make([]fetchFrom, len(activePreloads))
+		for i := range activePreloads {
+			froms[i] = out.from(activePreloads[i].node)
+		}
 		wg.Add(1)
 		out.spawn(func(context.Context) {
 			defer wg.Done()
@@ -728,7 +738,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 					forceCORS = true
 				}
 				start := time.Now()
-				b, meta, err := out.fetchSubresourceWithMeta(ctx, pl.href, dest, pl.node, accept, timeout, "", "", forceCORS)
+				b, meta, err := out.fetchSubresourceWithMeta(ctx, pl.href, dest, froms[i], accept, timeout, "", "", forceCORS)
 				dur := time.Since(start)
 				if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
 					entry := NetworkEntry{
@@ -753,10 +763,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			})
 		})
 	}
+	sheetFroms := make([]fetchFrom, len(sheetItems))
+	for _, i := range sheetJobs {
+		sheetFroms[i] = out.from(sheetItems[i].node)
+	}
 	runPool(ctx, out.spawn, assetWorkers, len(sheetJobs), func(ctx context.Context, k int) {
 		i := sheetJobs[k]
 		start := time.Now()
-		b, meta, err := out.fetchSubresourceWithMeta(ctx, sheetItems[i].href, "style", sheetItems[i].node, "text/css,*/*;q=0.1", sheetTimeout, "", "", false)
+		b, meta, err := out.fetchSubresourceWithMeta(ctx, sheetItems[i].href, "style", sheetFroms[i], "text/css,*/*;q=0.1", sheetTimeout, "", "", false)
 		dur := time.Since(start)
 		absURL := meta.URL
 		if absURL == "" {
@@ -951,27 +965,11 @@ func readRef(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher) (
 	return res.Body, nil
 }
 
-// subresourceCORS returns the Fetch mode ("cors" or "no-cors") and whether
-// credentials should be omitted for a subresource element el.
-func subresourceCORS(el *dom.Node, sameOrigin bool) (mode string, omitCreds bool) {
-	if el != nil {
-		isModule := el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
-		_, hasCORS := el.Attr["crossorigin"]
-		if isModule || hasCORS {
-			if strings.EqualFold(strings.TrimSpace(el.Get("crossorigin")), "use-credentials") {
-				return "cors", false
-			}
-			return "cors", !sameOrigin
-		}
-	}
-	return "no-cors", false
-}
-
 // fetchSubresource fetches a page subresource (script, stylesheet, image) with
 // Chromium-matching Sec-Fetch-*, Accept, Origin (for CORS), and document
 // Referrer-Policy Referer headers.
-func (p *Page) fetchSubresource(ctx context.Context, ref, dest string, el *dom.Node, accept string, timeout time.Duration) ([]byte, error) {
-	return p.fetchSubresourceWithReferrer(ctx, ref, dest, el, accept, timeout, "")
+func (p *Page) fetchSubresource(ctx context.Context, ref, dest string, from fetchFrom, accept string, timeout time.Duration) ([]byte, error) {
+	return p.fetchSubresourceWithReferrer(ctx, ref, dest, from, accept, timeout, "")
 }
 
 type subresourceMeta struct {
@@ -983,29 +981,31 @@ type subresourceMeta struct {
 	ReferrerPolicy string
 }
 
-func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest string, el *dom.Node, accept string, timeout time.Duration, referrerOverride string) ([]byte, error) {
-	b, _, err := p.fetchSubresourceWithMeta(ctx, ref, dest, el, accept, timeout, referrerOverride, "", false)
+func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest string, from fetchFrom, accept string, timeout time.Duration, referrerOverride string) ([]byte, error) {
+	b, _, err := p.fetchSubresourceWithMeta(ctx, ref, dest, from, accept, timeout, referrerOverride, "", false)
 	return b, err
 }
 
-func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, el *dom.Node, accept string, timeout time.Duration, referrerOverride, referrerPolicyOverride string, forceCORS bool) ([]byte, subresourceMeta, error) {
+// fetchSubresourceWithMeta runs on any goroutine: see fetchFrom.
+func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, from fetchFrom, accept string, timeout time.Duration, referrerOverride, referrerPolicyOverride string, forceCORS bool) ([]byte, subresourceMeta, error) {
 	if strings.HasPrefix(ref, "data:") {
 		b, err := decodeData(ref)
 		return b, subresourceMeta{}, err
 	}
-	if p == nil || p.fetcher == nil || p.Base == nil {
+	base := from.doc.base
+	if p == nil || p.fetcher == nil || base == nil {
 		return nil, subresourceMeta{}, fmt.Errorf("subresource: missing page fetcher or base URL")
 	}
 	u, err := url.Parse(strings.TrimSpace(ref))
 	if err != nil {
 		return nil, subresourceMeta{}, err
 	}
-	abs := p.Base.ResolveReference(u)
+	abs := base.ResolveReference(u)
 	meta := subresourceMeta{URL: abs.String()}
-	if abs.Scheme == "file" && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
-		return nil, meta, fmt.Errorf("blocked file URL from %s", p.Base.Scheme)
+	if abs.Scheme == "file" && (base.Scheme == "http" || base.Scheme == "https") {
+		return nil, meta, fmt.Errorf("blocked file URL from %s", base.Scheme)
 	}
-	if err := fetch.CheckMixedContent(p.Base, abs, dest); err != nil {
+	if err := fetch.CheckMixedContent(base, abs, dest); err != nil {
 		return nil, meta, err
 	}
 	if timeout > 0 {
@@ -1013,8 +1013,8 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, e
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	sameOrigin := fetch.SameOrigin(p.Base, abs)
-	mode, omitCreds := subresourceCORS(el, sameOrigin)
+	sameOrigin := fetch.SameOrigin(base, abs)
+	mode, omitCreds := from.subresourceCORS(sameOrigin)
 	if forceCORS && mode != "cors" {
 		mode = "cors"
 		omitCreds = !sameOrigin
@@ -1023,12 +1023,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, e
 	if accept != "" {
 		hdr.Set("Accept", accept)
 	}
-	policy := p.referrerPolicy()
-	if el != nil {
-		if rp := fetch.ParseReferrerPolicy(el.Get("referrerpolicy")); rp != "" {
-			policy = rp
-		}
-	}
+	policy := from.policy
 	var refHdr string
 	if referrerOverride != "" {
 		// External stylesheet url(...) uses the stylesheet's own Referrer-Policy
@@ -1037,10 +1032,10 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, e
 		if ru, rerr := url.Parse(referrerOverride); rerr == nil && ru.Scheme != "" {
 			refHdr = fetch.ReferrerForPolicy(referrerPolicyOverride, ru, abs)
 		} else {
-			refHdr = fetch.ReferrerForPolicy(policy, p.documentURL(), abs)
+			refHdr = fetch.ReferrerForPolicy(policy, from.doc.url, abs)
 		}
 	} else {
-		refHdr = fetch.ReferrerForPolicy(policy, p.documentURL(), abs)
+		refHdr = fetch.ReferrerForPolicy(policy, from.doc.url, abs)
 	}
 	meta.Referer = refHdr
 	if refHdr != "" {
@@ -1064,7 +1059,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, e
 			meta.Status = res.StatusCode
 		}
 		if final, err := url.Parse(res.URL); err == nil {
-			meta.Readable = mode == "cors" || fetch.SameOrigin(p.Base, final)
+			meta.Readable = mode == "cors" || fetch.SameOrigin(base, final)
 		}
 		if res.Header != nil {
 			meta.ReferrerPolicy = fetch.ParseReferrerPolicy(res.Header.Get("Referrer-Policy"))
@@ -1076,11 +1071,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, e
 	if meta.Status == 0 {
 		meta.Status = http.StatusOK
 	}
-	if el != nil {
-		if integrity := strings.TrimSpace(el.Get("integrity")); integrity != "" {
-			if sriErr := fetch.VerifySRI(integrity, res.Body); sriErr != nil {
-				return nil, meta, sriErr
-			}
+	if from.integrity != "" {
+		if sriErr := fetch.VerifySRI(from.integrity, res.Body); sriErr != nil {
+			return nil, meta, sriErr
 		}
 	}
 	return res.Body, meta, nil

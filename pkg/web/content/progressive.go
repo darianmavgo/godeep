@@ -263,24 +263,18 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		p.setReadable(img)
 		return img, nil
 	}
-	var el *dom.Node
-	if j.el != nil {
-		el = j.el
-	} else if !j.bg && len(j.nodes) > 0 {
-		el = j.nodes[0]
-	}
-	cacheKey := resolveImageCacheKey(p.Base, j.ref)
+	base := j.from.doc.base
+	cacheKey := resolveImageCacheKey(base, j.ref)
 	// Which pictures scripts may read (from a canvas) goes by how each was
 	// loaded, so one loaded with CORS is another picture than one without.
 	own := false
 	if u, err := url.Parse(cacheKey); err == nil && cacheKey != "" {
-		own = fetch.SameOrigin(p.Base, u)
+		own = fetch.SameOrigin(base, u)
 	}
 	cors := false
-	if el != nil && !own && cacheKey != "" {
-		if _, cors = el.Attr["crossorigin"]; cors {
-			cacheKey = "cors " + p.origin + " " + strings.ToLower(el.Get("crossorigin")) + " " + cacheKey
-		}
+	if j.from.cors && !own && cacheKey != "" {
+		cors = true
+		cacheKey = "cors " + p.origin + " " + j.from.crossorigin + " " + cacheKey
 	}
 	if cacheKey != "" {
 		if img, ok := defaultImageCache.get(cacheKey); ok {
@@ -291,7 +285,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		}
 	}
 	start := time.Now()
-	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", el, imageAcceptHeader, imageTimeout, j.referrer, j.referrerPolicy, j.mask)
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, imageAcceptHeader, imageTimeout, j.referrer, j.referrerPolicy, j.mask)
 	dur := time.Since(start)
 	if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
 		entry := NetworkEntry{
@@ -337,8 +331,8 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 // imageJob is one unique image URL and the nodes/styles that show it.
 type imageJob struct {
 	ref            string
-	el             *dom.Node // originating element for crossorigin / referrerpolicy
-	nodes          []*dom.Node
+	from           fetchFrom
+	nodes          []*dom.Node // for the page's goroutine only
 	bgStyles       []*css.Style
 	maskStyles     []*css.Style
 	bg             bool   // CSS background-image or mask-image (else <img src> / preload)
@@ -356,12 +350,13 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 	if p == nil || len(p.Styles) == 0 || p.Doc == nil {
 		return nil
 	}
+	from := p.from(nil)
 	byURL := map[string]*imageJob{}
 	var jobs []*imageJob
 	addJob := func(ref string) *imageJob {
 		j := byURL[ref]
 		if j == nil {
-			j = &imageJob{ref: ref, bg: true}
+			j = &imageJob{ref: ref, bg: true, from: from}
 			if p.cssReferrers != nil {
 				if sr, ok := p.cssReferrers[ref]; ok {
 					j.referrer = sr.url
@@ -532,7 +527,7 @@ func (p *Page) loadStyleImages(changed []*css.Style) {
 			return
 		}
 		p.attemptedImages[ref] = true
-		j := &imageJob{ref: ref, bg: true, mask: mask}
+		j := &imageJob{ref: ref, bg: true, mask: mask, from: p.from(nil)}
 		if sr, ok := p.cssReferrers[ref]; ok {
 			j.referrer, j.referrerPolicy = sr.url, sr.policy
 		}
@@ -574,7 +569,7 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 	if src == "" || p.fetcher == nil || p.Runtime == nil {
 		return
 	}
-	p.downloadImage(&imageJob{ref: src, el: n}, func(img image.Image) {
+	p.downloadImage(&imageJob{ref: src, from: p.from(n)}, func(img image.Image) {
 		if n.Get("src") != src {
 			return // changed again: that download reports
 		}
@@ -837,33 +832,34 @@ func (p *Page) prefetchScripts(ctx context.Context, scripts []*dom.Node) (map[*d
 	if p.skipExternalScripts {
 		return nil, cancel
 	}
-	var nodes []*dom.Node
+	var froms []fetchFrom
 	var refs []string
+	var fetches []*scriptFetch
 	out := map[*dom.Node]*scriptFetch{}
 	for _, s := range scripts {
 		src := strings.TrimSpace(s.Get("src"))
 		if src == "" {
 			continue
 		}
-		nodes = append(nodes, s)
+		froms = append(froms, p.from(s))
 		refs = append(refs, src)
-		out[s] = &scriptFetch{done: make(chan struct{})}
+		sf := &scriptFetch{done: make(chan struct{})}
+		out[s], fetches = sf, append(fetches, sf)
 	}
-	if len(nodes) == 0 {
+	if len(fetches) == 0 {
 		return nil, cancel
 	}
 	spawn := p.spawn
 	spawn(func(context.Context) {
-		runPool(bctx, spawn, assetWorkers, len(nodes), func(ctx context.Context, i int) {
-			sf := out[nodes[i]]
+		runPool(bctx, spawn, assetWorkers, len(fetches), func(ctx context.Context, i int) {
+			sf := fetches[i]
 			start := time.Now()
-			sf.body, sf.err = p.fetchSubresource(ctx, refs[i], "script", nodes[i], "*/*", scriptTimeout)
+			sf.body, sf.err = p.fetchSubresource(ctx, refs[i], "script", froms[i], "*/*", scriptTimeout)
 			sf.dur = time.Since(start)
 			close(sf.done)
 		})
 		// Jobs skipped once the budget ran out still need an answer.
-		for _, n := range nodes {
-			sf := out[n]
+		for _, sf := range fetches {
 			select {
 			case <-sf.done:
 			default:

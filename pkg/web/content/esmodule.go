@@ -33,7 +33,7 @@ func (p *Page) ensureModuleLoader() {
 			}
 			// ES module imports inherit the document's Referer under its Referrer-Policy
 			// (matching Chromium on cross-origin CDN chunk loads).
-			b, err := p.fetchSubresource(ctx, moduleName, "script", modEl, "*/*", scriptTimeout)
+			b, err := p.fetchSubresource(ctx, moduleName, "script", p.from(modEl), "*/*", scriptTimeout)
 			return p.moduleLoaded(moduleName, b, err, time.Since(start))
 		},
 		func(baseName, moduleName string) (string, error) {
@@ -68,11 +68,11 @@ func (p *Page) prefetchModules(urls []string) {
 		return
 	}
 	ctx, spawn := p.ctxOrBG(), p.spawn
+	from := p.from(&dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}})
 	spawn(func(context.Context) {
 		runPool(ctx, spawn, assetWorkers, len(todo), func(ctx context.Context, i int) {
 			start := time.Now()
-			el := &dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}}
-			fetches[i].body, fetches[i].err = p.fetchSubresource(ctx, todo[i], "script", el, "*/*", scriptTimeout)
+			fetches[i].body, fetches[i].err = p.fetchSubresource(ctx, todo[i], "script", from, "*/*", scriptTimeout)
 			fetches[i].dur = time.Since(start)
 			close(fetches[i].done)
 		})

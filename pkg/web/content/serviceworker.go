@@ -259,11 +259,14 @@ func (sw *serviceWorker) run(scriptSrc string, initReply chan<- error) {
 	_ = rt.Eval(fmt.Sprintf(`(() => { const c = %s; globalThis.__swScope = c.scope; globalThis.__swScriptURL = c.scriptURL; globalThis.__swOrigin = c.origin; })();`, string(cfgJSON)), "sw-config.js")
 
 	_ = rt.Register("__swClientPostMessage", func(a []any) (any, error) {
-		if len(a) == 0 || sw.page == nil || sw.page.Runtime == nil {
+		if len(a) == 0 || sw.page == nil {
 			return nil, nil
 		}
 		dataJSON := fmt.Sprint(a[0])
 		pageRT := sw.page.Runtime
+		if pageRT == nil {
+			return nil, nil
+		}
 		pageRT.Post(func() {
 			_, _ = pageRT.Call("__swClientMsg", sw.id, dataJSON)
 		})

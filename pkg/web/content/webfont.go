@@ -64,11 +64,16 @@ func (p *Page) loadWebFonts() {
 		if rt != nil {
 			rt.Begin() // a page that settles waits for its fonts
 		}
+		from := p.from(nil)
+		var sheets []cssReferrer
+		for _, u := range src.urls {
+			sheets = append(sheets, p.cssReferrers[u])
+		}
 		p.spawn(func(context.Context) {
 			var data []byte
 			var err error
-			for _, u := range src.urls {
-				if data, err = p.fetchFont(ctx, u); err == nil && len(data) > 0 {
+			for i, u := range src.urls {
+				if data, err = p.fetchFont(ctx, u, from, sheets[i]); err == nil && len(data) > 0 {
 					break
 				}
 			}
@@ -112,13 +117,9 @@ func (p *Page) applyWebFonts() bool {
 	return true
 }
 
-func (p *Page) fetchFont(ctx context.Context, ref string) ([]byte, error) {
-	var sr cssReferrer
-	if r, ok := p.cssReferrers[ref]; ok {
-		sr = r
-	}
+func (p *Page) fetchFont(ctx context.Context, ref string, from fetchFrom, sr cssReferrer) ([]byte, error) {
 	start := time.Now()
-	b, meta, err := p.fetchSubresourceWithMeta(ctx, ref, "font", nil, "*/*", fontTimeout, sr.url, sr.policy, true)
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, ref, "font", from, "*/*", fontTimeout, sr.url, sr.policy, true)
 	if u, perr := url.Parse(meta.URL); perr == nil && strings.HasPrefix(u.Scheme, "http") {
 		e := NetworkEntry{Kind: "font", Method: http.MethodGet, URL: meta.URL, Status: meta.Status, DurationMS: time.Since(start).Milliseconds(),
 			Bytes: len(b), Referer: meta.Referer, Origin: meta.Origin}
