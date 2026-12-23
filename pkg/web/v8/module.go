@@ -106,7 +106,7 @@ func (iso *Isolate) runModule(ctx Ctx, m *module) (V, error) {
 }
 
 func (iso *Isolate) parseModule(src, url string) (*module, error) {
-	prog, err := ast.ParseModuleWith(src, ast.Options{ExperimentalRegexp: iso.experimentalRegexp})
+	prog, err := ast.ParseModuleWith(src, iso.parseOptions())
 	if err != nil {
 		return nil, iso.syntaxError(err, url)
 	}
@@ -417,7 +417,19 @@ func (m *module) linkInner(ctx Ctx, done *[]*module) error {
 		}
 	}
 	_, err := ignition.Run(ctx, m.iso, ignition.NewClosure(m.code.Init, m.env), V{}, nil)
-	return err
+	if err != nil {
+		return err
+	}
+	// V8 creates the module body's generator while linking. The stack check
+	// at that entry fails when the body's registers do not fit, so a later
+	// importer never sees a half-linked cycle.
+	if m.code != nil && m.code.Body != nil {
+		fn := ignition.NewClosure(m.code.Body, m.env)
+		if err := m.iso.room(m.iso.frameCost(fn, nil)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // namespace returns the module's namespace object; the deferred one runs the

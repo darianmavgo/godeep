@@ -93,6 +93,7 @@ type CallInfo struct {
 	// Promise is what a running async function settles.
 	Promise *value.JSPromise
 	Depth   int
+	Slots   int // stack slots in use before this call
 	// NewTarget is set for optimized code only; a frame has its own.
 	NewTarget V
 }
@@ -318,7 +319,7 @@ func SetArgs(h Host, ba *BytecodeArray, regs, args []V) {
 // RunFromFrame continues a function whose optimized code gave up at st.
 func RunFromFrame(ctx Ctx, h Host, info *CallInfo, st FrameState) (V, error) {
 	f := &frame{info: CallInfo{Fn: info.Fn, This: info.This}, ba: info.Fn.Bytecode.(*BytecodeArray), pc: st.PC, acc: st.Acc, regs: st.Regs, args: st.Args, env: st.Env, handlers: st.Handlers, newTarget: info.NewTarget}
-	f.info.Up, f.info.Depth = info.Up, info.Depth
+	f.info.Up, f.info.Depth, f.info.Slots = info.Up, info.Depth, info.Slots
 	// The entry of the optimized frame stays on the stack: keep it current.
 	f.live = info
 	v, _, err := f.run(ctx, h)

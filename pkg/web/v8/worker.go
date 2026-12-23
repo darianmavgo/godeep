@@ -481,7 +481,7 @@ func (iso *Isolate) workerSource(ctx Ctx, a []V) (string, error) {
 }
 
 func (iso *Isolate) evalWorker(ctx context.Context, src string) error {
-	prog, err := ast.ParseWith(src, ast.Options{ExperimentalRegexp: iso.experimentalRegexp})
+	prog, err := ast.ParseWith(src, iso.parseOptions())
 	if err != nil {
 		return err
 	}

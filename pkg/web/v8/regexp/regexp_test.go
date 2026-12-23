@@ -98,6 +98,34 @@ func TestMatch(t *testing.T) {
 	}
 }
 
+func TestUnicodeIgnoreCase(t *testing.T) {
+	for _, c := range []struct{ pat, flags, in, want string }{
+		{`[\u00e5]`, "i", "\u212b", "null"},
+		{`[\u212b]`, "i", "\u00e5", "null"},
+		{`\u00e5`, "ui", "\u212b", "0:\u212b"},
+		{`\u00e5`, "ui", "\u00c5", "0:\u00c5"},
+		{`\u212b`, "ui", "\u00e5", "0:\u00e5"},
+		{`\u{10400}`, "i", "\U00010428", "null"},
+		{`\u{10400}`, "ui", "\U00010428", "0:\U00010428"},
+		{`[\u{10428}]`, "ui", "\U00010400", "0:\U00010400"},
+		{`[\uff40-\u{10428}]+`, "ui", "\uff21\U00010400abc", "0:\uff21\U00010400"},
+		{`[^\uff40-\u{10428}]+`, "ui", "\uff21\U00010400abc\uff23", "3:abc"},
+		{`[\u24d5-\uff33]+`, "ui", "\uff54\uff53\u24bb\u24ba", "1:\uff53\u24bb"},
+		{`\u00df`, "ui", "SS", "null"},
+		{`\u1f8d`, "ui", "\u1f85", "0:\u1f85"},
+		{`\u1f6b`, "ui", "\u1f63", "0:\u1f63"},
+		{`(.)\1\1`, "ui", "\u00e5\u212b\u00c5", "0:\u00e5\u212b\u00c5,\u00e5"},
+		{`^\u017F`, "ui", "s", "0:s"},
+		{`^a[\u017F]`, "ui", "as", "0:as"},
+		{"\u212a", "iu", "k", "0:k"},
+		{"\u212a", "i", "k", "null"},
+	} {
+		if got := match(t, c.pat, c.flags, c.in); got != c.want {
+			t.Errorf("/%s/%s on %q: got %q, want %q", c.pat, c.flags, c.in, got, c.want)
+		}
+	}
+}
+
 func TestCancel(t *testing.T) {
 	p, err := Compile("(?:(x+)+)+y", Flags{})
 	if err != nil {
