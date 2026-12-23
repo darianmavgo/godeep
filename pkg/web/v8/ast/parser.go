@@ -1834,6 +1834,10 @@ func (p *parser) binary(min int) Expr {
 			}
 			left = &LogicalExpr{Op: op, Left: left, Right: right}
 		} else {
+			// Stack traces for `in` and `instanceof` point at the operator.
+			if op == TokIn || op == TokInstanceof {
+				rpos = opTok.Pos
+			}
 			left = &BinaryExpr{Op: op, Left: left, Right: right, Pos: rpos, End: p.prevEnd}
 		}
 	}
@@ -1881,7 +1885,7 @@ func (p *parser) unary() Expr {
 			p.enter()
 			defer func() { p.depth-- }()
 			p.next()
-			return &AwaitExpr{Arg: p.unary()}
+			return &AwaitExpr{Arg: p.unary(), Pos: t.Pos}
 		}
 	}
 	e := p.leftHandSide()

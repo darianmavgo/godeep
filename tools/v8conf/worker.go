@@ -413,6 +413,10 @@ func bundle(src string) (run []part, modules map[string]string) {
 			end = loc[i+1][0]
 		}
 		kind, name, text := src[l[2]:l[3]], "", src[l[1]:end]
+		// The marker match stops before the newline. That newline is not part
+		// of the module, and leaving it in shifts every source position by one.
+		text = strings.TrimPrefix(text, "\r")
+		text = strings.TrimPrefix(text, "\n")
 		if l[4] >= 0 {
 			name = src[l[4]:l[5]]
 		}

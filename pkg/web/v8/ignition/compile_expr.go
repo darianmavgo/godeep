@@ -237,6 +237,7 @@ func (c *compiler) expr(e ast.Expr) {
 	case *ast.AwaitExpr:
 		c.expr(e.Arg)
 		c.emit(OpAwait, 0, 0, 0)
+		c.at(e.Pos, e.Pos+5)
 	case *ast.UnaryExpr:
 		c.unary(e)
 	case *ast.UpdateExpr:

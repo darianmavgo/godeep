@@ -298,7 +298,10 @@ type (
 		Arg      Expr
 		Pos, End int
 	}
-	AwaitExpr struct{ Arg Expr }
+	AwaitExpr struct {
+		Arg Expr
+		Pos int
+	}
 	UnaryExpr struct {
 		Op  TokenKind
 		Arg Expr
@@ -311,7 +314,7 @@ type (
 	BinaryExpr struct {
 		Op          TokenKind
 		Left, Right Expr
-		Pos, End    int // of Right
+		Pos, End    int // of Right; for in and instanceof, Pos is the operator
 	}
 	LogicalExpr struct {
 		Op          TokenKind // TokAnd, TokOr, TokNullish

@@ -344,6 +344,9 @@ func (iso *Isolate) siteString(s *callSite) string {
 	case s.index >= 0:
 		return fmt.Sprintf("async Promise.%s (index %d)", fn, s.index)
 	case s.async:
+		if fn == "" && iso.toplevel(s) {
+			return "async " + loc
+		}
 		if fn == "" {
 			fn = "<anonymous>"
 		}
