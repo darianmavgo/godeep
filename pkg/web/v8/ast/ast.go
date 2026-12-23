@@ -178,6 +178,12 @@ type Func struct {
 
 	// Implicit bindings, nil when the function does not need them.
 	This, NewTarget, HomeObj, Self, Arguments *Var
+
+	// For Forget and Recall.
+	at    int // 1 + where the parameters start
+	from  origin
+	cold  bool   // Forget has been called
+	outer *Scope // of a function without its tree
 }
 
 type (

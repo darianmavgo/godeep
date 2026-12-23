@@ -35,7 +35,7 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 			prog, err = nil, se
 		}
 	}()
-	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module}
+	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval}
 	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
 	if module != nil {
 		p.lex.html = false
@@ -116,6 +116,7 @@ type parser struct {
 	depth   int
 	noIn    bool
 	module  *Module // nil in a script
+	eval    bool    // eval code
 }
 
 func (p *parser) next() Token {
@@ -1012,7 +1013,7 @@ func (p *parser) checkFuncName(f *Func, pos int) {
 
 // function parses parameters and body.
 func (p *parser) function(kind FuncKind, async, gen bool, pos int) *Func {
-	f := &Func{Kind: kind, Async: async, Generator: gen, Pos: pos}
+	f := &Func{Kind: kind, Async: async, Generator: gen, Pos: pos, at: p.cur.Pos + 1, from: p.origin()}
 	up := p.fn
 	st := &fnState{up: up, strict: up.strict, async: async, generator: gen, isFn: true}
 	if kind != FuncNormal {
@@ -1167,7 +1168,7 @@ func (p *parser) arrow(items []Expr, async bool, pos int) Expr {
 		p.unexpected(p.cur)
 	}
 	p.next()
-	f := &Func{Arrow: true, Async: async, Pos: pos}
+	f := &Func{Arrow: true, Async: async, Pos: pos, at: pos + 1, from: p.origin()}
 	up := p.fn
 	p.fn = &fnState{up: up, strict: up.strict, async: async, isFn: true, arrow: true, superProp: up.superProp, superCall: up.superCall, noArgs: up.noArgs, static: up.static}
 	for i, it := range items {

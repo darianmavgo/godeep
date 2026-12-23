@@ -20,13 +20,12 @@ type Function struct {
 	ClosureEnv *Env
 	// Props holds the function's own properties and prototype. It is created
 	// by Own the first time anyone looks: most closures are only called.
-	Props       *Object
-	Native      NativeFunc // non-nil for built-in functions
-	New         NativeNew  // non-nil for built-in constructors
-	Bound       *Bound     // non-nil for bound functions
-	HomeObj     *Object    // object owning this method (for super.method)
-	Fields      Value      // class constructor: function that defines instance fields, or Undefined
-	LexicalThis Value
+	Props   *Object
+	Native  NativeFunc // non-nil for built-in functions
+	New     NativeNew  // non-nil for built-in constructors
+	Bound   *Bound     // non-nil for bound functions
+	HomeObj *Object    // object owning this method (for super.method)
+	Fields  Value      // class constructor: function that defines instance fields, or Undefined
 
 	IsArrow     bool
 	IsAsync     bool

@@ -28,9 +28,10 @@ type (
 // Isolate is an isolated pure-Go V8 JavaScript execution instance with its own
 // Hidden Class (Shape) tree, global object, prototypes, call stack, and 4-tier pipeline.
 type Isolate struct {
-	shapes *value.ShapeTree
-	global *value.Object
-	cells  map[string]*value.Cell
+	started []started // scripts whose unused syntax trees are still there
+	shapes  *value.ShapeTree
+	global  *value.Object
+	cells   map[string]*value.Cell
 
 	objProto, funcProto, arrProto, strProto, numProto *value.Object
 	boolProto, bigIntProto, symProto                  *value.Object
@@ -58,18 +59,18 @@ type Isolate struct {
 	jobBase    *ignition.CallInfo // top of the stack when the current job began
 	jobPromise *value.JSPromise   // settled by the current job, unless its function has one
 
-	cfg       TierConfig
+	cfg TierConfig
 	// privateOnNonExtensible is V8's --js-nonextensible-applies-to-private,
 	// shipped on: a private member cannot be added to a non-extensible object.
 	privateOnNonExtensible bool
-	top       *ignition.CallInfo
-	freeInfo  *ignition.CallInfo
-	depth     int
-	regs      []V
-	regTop    int
-	joining   []any // arrays being joined, to stop cycles
-	hosted    *value.Env
-	preparing bool // Error.prepareStackTrace is running
+	top                    *ignition.CallInfo
+	freeInfo               *ignition.CallInfo
+	depth                  int
+	regs                   []V
+	regTop                 int
+	joining                []any // arrays being joined, to stop cycles
+	hosted                 *value.Env
+	preparing              bool // Error.prepareStackTrace is running
 
 	// ModuleHost loads modules; without it every import fails.
 	ModuleHost   ModuleHost
@@ -234,7 +235,9 @@ func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (v V, err e
 	if err != nil {
 		return V{}, fmt.Errorf("parse: %w", err)
 	}
-	fn := ignition.NewClosure(ignition.CompileScript(prog, name, ast.Options{}), nil)
+	ba := ignition.CompileScript(prog, name, ast.Options{})
+	iso.remember(len(src), ba)
+	fn := ignition.NewClosure(ba, nil)
 	return ignition.Run(ctx, iso, fn, iso.global.Self(), nil)
 }
 
@@ -281,6 +284,7 @@ func (iso *Isolate) Call(ctx context.Context, callee, this V, args []V) (V, erro
 // callOuter is a call that the host makes.
 func (iso *Isolate) callOuter(ctx Ctx, callee, this V, args []V) (v V, err error) {
 	defer iso.contain(0, &err)
+	iso.forgetUnused()
 	return iso.call(ctx, callee, this, args)
 }
 

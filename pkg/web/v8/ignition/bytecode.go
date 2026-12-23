@@ -388,8 +388,26 @@ func (ba *BytecodeArray) Text(pc int) string {
 
 // Prepare compiles the function if that has not been done.
 func (ba *BytecodeArray) Prepare() {
-	if ba.fn != nil {
+	if f := ba.fn; f != nil {
+		f.Recall(ba.src.Text)
 		compileFunc(ba)
+		f.Release()
+		if f.Cold() {
+			ba.Forget() // the script has started: what is inside may never run
+		}
+	}
+}
+
+// Forget drops the syntax trees of the functions in ba that have not been
+// called, and has functions that run later drop those inside them; see
+// ast.Func.Forget.
+func (ba *BytecodeArray) Forget() {
+	if ba.fn != nil {
+		ba.fn.Forget()
+		return
+	}
+	for _, s := range ba.SubFuncs {
+		s.Forget()
 	}
 }
 

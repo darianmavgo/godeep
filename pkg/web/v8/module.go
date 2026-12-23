@@ -112,6 +112,8 @@ func (iso *Isolate) parseModule(src, url string) (*module, error) {
 		return nil, iso.syntaxError(err)
 	}
 	m := &module{iso: iso, url: url, prog: prog, code: ignition.CompileModule(prog, url), async: prog.Module.Async}
+	prog.Body, prog.Fn.Funcs = nil, nil
+	iso.remember(len(src), m.code.Init, m.code.Body)
 	m.env = value.NewEnv(value.NewEnv(nil, m.code.Vars), m.code.Lex)
 	return m, nil
 }
