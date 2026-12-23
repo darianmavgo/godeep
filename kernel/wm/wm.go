@@ -250,8 +250,9 @@ type Manager struct {
 	hwTried  bool // set up was tried at this scale and screen
 	drag     *Window
 	dragOff  image.Point
-	hover    *Window // its close button is under the pointer
-	next     int     // cascade position for new windows
+	press    titlePress // the last press on a title bar (resize.go)
+	hover    *Window    // its close button is under the pointer
+	next     int        // cascade position for new windows
 	damage   image.Rectangle
 	ctx      context.Context
 
@@ -1246,6 +1247,9 @@ func (m *Manager) movePointer(p image.Point) {
 		return
 	}
 	if m.drag != nil {
+		if m.drag.fullscreen == 1 && !m.dragOut(p) {
+			return
+		}
 		m.damage = m.damage.Union(m.drag.outer())
 		to := p.Sub(m.dragOff)
 		if s := m.drag.slot; !s.Empty() { // its client hasn't taken a new size yet
@@ -1372,7 +1376,17 @@ func (m *Manager) handle(e input.Event) {
 			if m.startSizing(w, m.ptr) {
 				return
 			}
-			if m.ptr.In(w.titleBar()) && w.fullscreen == 0 {
+			if m.ptr.In(w.titleBar()) && w.fullscreen != 2 {
+				if m.press.again(w, m.ptr, e.Time, 4*m.th.Scale) {
+					m.toggleFullscreen(w, 1)
+					return
+				}
+				if w.fullscreen == 1 {
+					if w.floating {
+						m.drag = w
+					}
+					return
+				}
 				if !w.floating && m.th.Tiling {
 					w.at = w.content().Min
 					w.floating = true

@@ -40,6 +40,8 @@ type awayPage struct {
 	tick  tickResult   // set before done is closed
 	then  func()       // what the window does with an event's result
 	late  bool         // a frame has gone by without the page
+	// The window has gone on without the page: it wants to know of the end.
+	missed atomic.Bool
 
 	url, title string
 	focused    *dom.Node
@@ -108,7 +110,9 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 				_ = p.Close()
 			}
 			close(a.done)
-			w.poke()
+			if a.missed.Load() {
+				w.poke()
+			}
 		}()
 		var focused *dom.Node
 		a.tick, focused = run(p, a.focused)
@@ -131,7 +135,10 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 	case <-a.done:
 	default:
 		if wait == 0 {
-			return false
+			if a.miss() {
+				return false
+			}
+			break
 		}
 		var late <-chan time.Time
 		if wait > 0 {
@@ -142,7 +149,9 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 		select {
 		case <-a.done:
 		case <-late:
-			return false
+			if a.miss() {
+				return false
+			}
 		case <-w.ctx.Done():
 			return false
 		}
@@ -166,6 +175,18 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 		a.then()
 	}
 	return true
+}
+
+// miss notes that the window goes on without the page, which then wakes it at
+// the end. It reports false if the page's tasks have just ended.
+func (a *awayPage) miss() bool {
+	a.missed.Store(true)
+	select {
+	case <-a.done:
+		return false
+	default:
+		return true
+	}
 }
 
 // leave gives up a page that is away: it's closed when its tasks end.

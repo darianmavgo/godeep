@@ -416,6 +416,7 @@ func (p *Page) EnsureJS() error {
 	rt, err := js.New(js.Options{
 		Engine:  engine,
 		Virtual: !p.wallClock,
+		OnPost:  p.onUpdate,
 		Console: func(level, msg string) {
 			p.AddConsole(level, msg)
 		},

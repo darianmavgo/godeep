@@ -381,7 +381,7 @@ func (c *movieClock) start() {
 // soundAhead is how much of what the speakers were given is still to be
 // played when they ask for more: all periods of the ring but the one they
 // want.
-const soundAhead = (macaudio.RingPeriods - 1) * macaudio.PeriodFrames * time.Second / macaudio.SampleRate
+const soundAhead = macaudio.Delay
 
 // pulled is called for every sample, with its time in the film. The card
 // asks for a period at once, as soon as one was played.
@@ -459,7 +459,9 @@ func (m *movie) play(ctx context.Context, env Env, speakers func(ctx context.Con
 		err = e
 	}
 	if sounding != nil {
-		m.stats.soundErr = <-sounding
+		if m.stats.soundErr = <-sounding; m.stats.soundErr != nil && ctx.Err() == nil && env.Log != nil {
+			fmt.Fprintf(recorder{env.Log}, "player: %s plays without sound: %v\n", path.Base(m.name), m.stats.soundErr)
+		}
 	}
 	clock.mu.Lock()
 	m.stats.bySound = clock.bySound

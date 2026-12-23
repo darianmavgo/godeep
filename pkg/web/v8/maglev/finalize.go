@@ -13,6 +13,7 @@ func Finalize(g *Graph) {
 			}
 		}
 	}
+	g.simplify()
 	g.dropPhis()
 	for _, blk := range g.Blocks {
 		tagged := map[int]int{}
@@ -86,7 +87,7 @@ func Finalize(g *Graph) {
 
 		for _, phi := range b.Phis {
 			src := g.AllNodes[phi.Inputs[i]]
-			if src != phi {
+			if src.Reg != phi.Reg {
 				e.Moves = append(e.Moves, Move{Rep: phi.Rep, Dst: phi.Reg, Src: src.Reg})
 			}
 		}
@@ -136,6 +137,55 @@ func (g *Graph) layOut() {
 			code = append(code, in)
 		}
 		blk.Code = code[start:len(code):len(code)]
+		blk.Run = blk.Code
+		if n := len(blk.Code) - 1; n >= 0 && blk.Code[n].Op == OpJump {
+			blk.Run, blk.Fall = blk.Code[:n], blk.Code[n].T
+		}
+		for i := 0; i+1 < len(blk.Code); i++ {
+			if op := pair(&blk.Code[i], &blk.Code[i+1]); op != OpNop {
+				blk.Code[i].Op = op
+			}
+		}
+	}
+}
+
+// pair is the operation that does both a and the b after it, or OpNop.
+func pair(a, b *Ins) Op {
+	switch {
+	case a.Op == OpCheckMaps && b.Op == OpLoadTaggedField && a.R0 == b.R0:
+		return OpCheckMapsLoad
+	case a.Op == OpCheckMaps && b.Op == OpStoreTaggedField && a.R0 == b.R0:
+		return OpCheckMapsStore
+	case b.Op == OpBranchIfTrue && b.InRep == RepBool && a.Rep == RepBool && a.Reg == b.R0:
+		switch a.Op {
+		case OpInt32Equal:
+			return OpInt32EqualBranch
+		case OpInt32LessThan:
+			return OpInt32LessThanBranch
+		case OpGenericCompare:
+			return OpGenericCompareBranch
+		}
+	}
+	return OpNop
+}
+
+// simplify makes a branch on the opposite of a condition one on the condition,
+// and puts constants into comparisons.
+func (g *Graph) simplify() {
+	for _, blk := range g.Blocks {
+		for _, n := range blk.Nodes {
+			switch n.Op {
+			case OpBranchIfTrue:
+				for g.AllNodes[n.Inputs[0]].Op == OpLogicalNot {
+					n.Inputs[0] = g.AllNodes[n.Inputs[0]].Inputs[0]
+					n.TrueBlock, n.FalseBlock = n.FalseBlock, n.TrueBlock
+				}
+			case OpGenericCompare:
+				if len(n.Inputs) == 2 && g.AllNodes[n.Inputs[1]].Op == OpConstTagged {
+					n.ConstVal, n.Inputs = g.AllNodes[n.Inputs[1]].ConstVal, n.Inputs[:1:1]
+				}
+			}
+		}
 	}
 }
 
@@ -184,11 +234,22 @@ func (g *Graph) allocate() [4]int {
 			}
 		}
 	}
+	class, list := g.coalesce()
+	for _, l := range list {
+		for _, id := range l {
+			last[id] = -1
+		}
+	}
 	var count [4]int
+	reg := make([]int, len(g.AllNodes)) // of a class, plus 1
 	for _, n := range g.AllNodes {
 		if n != nil && last[n.ID] < 0 {
-			n.Reg = count[n.Rep]
-			count[n.Rep]++
+			r := &reg[class[n.ID]]
+			if *r == 0 {
+				count[n.Rep]++
+				*r = count[n.Rep]
+			}
+			n.Reg = *r - 1
 		}
 	}
 	own := count
@@ -255,6 +316,7 @@ func order(moves []Move, spare [4]int) []Move {
 
 // dropPhis removes the Phis that only other Phis use, and constants that
 // nothing uses but frames that are given up on: state finds those itself.
+// simplify leaves such constants, and unused opposites.
 func (g *Graph) dropPhis() {
 	used := make([]bool, len(g.AllNodes))
 	var work []int
@@ -308,7 +370,9 @@ func (g *Graph) dropPhis() {
 			}
 		}
 		blk.Phis = phis
-		blk.Nodes = slices.DeleteFunc(blk.Nodes, func(n *Node) bool { return isConst(n.Op) && !input[n.ID] })
+		blk.Nodes = slices.DeleteFunc(blk.Nodes, func(n *Node) bool {
+			return isConst(n.Op) && !input[n.ID] || n.Op == OpLogicalNot && !used[n.ID]
+		})
 	}
 }
 

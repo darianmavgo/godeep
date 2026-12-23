@@ -59,6 +59,7 @@ type Runtime struct {
 	timerSeq int
 	rafs     []int
 	posted   chan func()
+	onPost   func()
 	pending  int // goroutine work in flight (fetches)
 
 	// Script run limit per task, to stop runaway loops.
@@ -89,8 +90,11 @@ type Runtime struct {
 
 // Options configure a Runtime.
 type Options struct {
-	Virtual bool    // virtual time (headless); wall clock otherwise
-	Console Console // nil: discard
+	// OnPost, when it is set, is called after each Post, from its goroutine:
+	// the owner has a task to run.
+	OnPost  func()
+	Virtual bool         // virtual time (headless); wall clock otherwise
+	Console Console      // nil: discard
 	Engine  *v8.Settings // nil: the engine's defaults
 }
 
@@ -102,6 +106,7 @@ func New(opt Options) (*Runtime, error) {
 		cancel:      cancel,
 		console:     opt.Console,
 		posted:      make(chan func(), 256),
+		onPost:      opt.OnPost,
 		TaskTimeout: 20 * time.Second,
 		hostFns:     map[string]func([]any) (any, error){},
 	}
@@ -401,6 +406,9 @@ func (r *Runtime) Post(fn func()) {
 		return
 	}
 	r.posted <- fn
+	if r.onPost != nil {
+		r.onPost()
+	}
 }
 
 // Begin marks work in flight on another goroutine that will Post its
