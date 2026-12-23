@@ -49,6 +49,13 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 	}
 
 	env := fn.ClosureEnv
+	var (
+		fail   error // what node at has thrown
+		at     *Node
+		it     [3]value.Value // the registers of an iterator, after an OpRuntime
+		tryBuf [2]ignition.Handler
+	)
+	tries := tryBuf[:0]
 	loops := 0
 	blk := g.Blocks[0]
 	for {
@@ -86,17 +93,17 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					f := f64[n.R0]
 					i := int32(f)
 					if float64(i) != f || i == 0 && math.Signbit(f) {
-						return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+						return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 					}
 					i32[n.Reg] = i
 				case RepTagged:
 					v := &vals[n.R0]
 					if v.Kind() != value.KindSmi {
-						return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+						return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 					}
 					i32[n.Reg] = v.Int()
 				default:
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 
 			case OpCheckedNumberUntag:
@@ -115,7 +122,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 							continue
 						}
 					}
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 
 			case OpTruncateToInt32:
@@ -134,18 +141,18 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 							continue
 						}
 					}
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 
 			case OpCheckMaps:
 				v := &vals[n.R0]
 				if v.Kind() != value.KindObject || v.Obj().Shape.ID != n.ShapeID {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 			case OpCheckFunction:
 				v := &vals[n.R0]
 				if v.Kind() != value.KindFunction || v.Fn() != n.CalleeTarget {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 
 			case OpInt32ToTagged:
@@ -160,55 +167,55 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case OpInt32AddWithOverflow:
 				s := int64(i32[n.R0]) + int64(i32[n.R1])
 				if s != int64(int32(s)) {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 				i32[n.Reg] = int32(s)
 			case OpInt32SubWithOverflow:
 				s := int64(i32[n.R0]) - int64(i32[n.R1])
 				if s != int64(int32(s)) {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 				i32[n.Reg] = int32(s)
 			case OpInt32MulWithOverflow:
 				a, b := i32[n.R0], i32[n.R1]
 				s := int64(a) * int64(b)
 				if s != int64(int32(s)) || s == 0 && a|b < 0 {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 				i32[n.Reg] = int32(s)
 			case OpInt32Mod:
 				a, b := i32[n.R0], i32[n.R1]
 				if b == 0 {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 				r := int32(int64(a) % int64(b))
 				if r == 0 && a < 0 {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 				i32[n.Reg] = r
 			case OpInt32AddImmWithOverflow:
 				s := int64(i32[n.R0]) + int64(n.Imm)
 				if s != int64(int32(s)) {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 				i32[n.Reg] = int32(s)
 			case OpInt32SubImmWithOverflow:
 				s := int64(i32[n.R0]) - int64(n.Imm)
 				if s != int64(int32(s)) {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 				i32[n.Reg] = int32(s)
 			case OpInt32MulImmWithOverflow:
 				a := i32[n.R0]
 				s := int64(a) * int64(n.Imm)
 				if s != int64(int32(s)) || s == 0 && a|n.Imm < 0 {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 				i32[n.Reg] = int32(s)
 			case OpInt32NegateWithOverflow:
 				v := i32[n.R0]
 				if v == 0 || v == math.MinInt32 {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 				i32[n.Reg] = -v
 
@@ -279,7 +286,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					}
 				}
 				if slot < 0 {
-					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args)
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 				}
 				if n.Op == OpLoadPolymorphicField {
 					vals[n.Reg] = v.Obj().Slots[slot]
@@ -296,7 +303,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case OpCreateRegExp:
 				v, err := host.NewRegExp(ba.Names[n.Imm], ba.Names[n.Slot])
 				if err != nil {
-					return v, err
+					fail, at = err, n
+					goto thrown
 				}
 				vals[n.Reg] = v
 			case OpCreateClosure:
@@ -317,7 +325,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				info.PC = n.PC
 				v, err := ignition.GetKeyed(ctx, host, *o, key(n, vals, i32, f64, bools))
 				if err != nil {
-					return v, err
+					fail, at = err, n
+					goto thrown
 				}
 				vals[n.Reg] = v
 			case OpSetKeyed:
@@ -333,20 +342,23 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				}
 				info.PC = n.PC
 				if err := ignition.SetKeyed(ctx, host, *o, key(n, vals, i32, f64, bools), x, n.Strict); err != nil {
-					return value.Value{}, err
+					fail, at = err, n
+					goto thrown
 				}
 
 			case OpLoadGlobal:
 				info.PC = n.PC
 				v, err := ignition.LoadGlobal(ctx, host, n.Name, !n.Strict, n.IC)
 				if err != nil {
-					return v, err
+					fail, at = err, n
+					goto thrown
 				}
 				vals[n.Reg] = v
 			case OpStoreGlobal:
 				info.PC = n.PC
 				if err := ignition.StoreGlobal(ctx, host, n.Name, vals[n.R0], n.Strict, n.IC); err != nil {
-					return value.Value{}, err
+					fail, at = err, n
+					goto thrown
 				}
 			case OpPushEnv:
 				env = value.NewEnv(env, ba.Scopes[n.Imm])
@@ -359,7 +371,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				if v.Kind() >= value.KindHole && n.Name != "" {
 					if v = v.Deref(); v.Kind() == value.KindHole {
 						info.PC = n.PC
-						return value.Value{}, ignition.HoleError(host, n.Name)
+						fail, at = ignition.HoleError(host, n.Name), n
+						goto thrown
 					}
 				}
 				vals[n.Reg] = v
@@ -367,25 +380,29 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				s := &env.At(n.Imm).Slots[n.Slot]
 				if s.Kind() == value.KindHole && n.Name != "" {
 					info.PC = n.PC
-					return value.Value{}, ignition.HoleError(host, n.Name)
+					fail, at = ignition.HoleError(host, n.Name), n
+					goto thrown
 				}
 				*s = vals[n.R0]
 			case OpThrowIfHole:
 				if vals[n.R0].Kind() == value.KindHole {
 					info.PC = n.PC
-					return value.Value{}, ignition.HoleError(host, n.Name)
+					fail, at = ignition.HoleError(host, n.Name), n
+					goto thrown
 				}
 			case OpGetPrivate:
 				info.PC = n.PC
 				v, err := ignition.GetPrivate(ctx, host, vals[n.R0], vals[n.R1])
 				if err != nil {
-					return v, err
+					fail, at = err, n
+					goto thrown
 				}
 				vals[n.Reg] = v
 			case OpSetPrivate:
 				info.PC = n.PC
 				if err := ignition.SetPrivate(ctx, host, vals[n.R0], vals[n.R1], vals[g.AllNodes[n.Inputs[2]].Reg]); err != nil {
-					return value.Value{}, err
+					fail, at = err, n
+					goto thrown
 				}
 
 			case OpLogicalNot:
@@ -400,14 +417,16 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				info.PC = n.PC
 				v, err := ignition.UnaryOp(ctx, host, ignition.Opcode(n.Imm), vals[n.R0])
 				if err != nil {
-					return v, err
+					fail, at = err, n
+					goto thrown
 				}
 				vals[n.Reg] = v
 			case OpGenericBinary:
 				info.PC = n.PC
 				v, err := ignition.BinaryOp(ctx, host, ignition.Opcode(n.Imm), vals[n.R0], vals[n.R1])
 				if err != nil {
-					return v, err
+					fail, at = err, n
+					goto thrown
 				}
 				vals[n.Reg] = v
 			case OpGenericCompare:
@@ -421,37 +440,60 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				info.PC = n.PC
 				b, err := ignition.TestOp(ctx, host, ignition.Opcode(n.Imm), vals[n.R0], vals[n.R1])
 				if err != nil {
-					return value.Value{}, err
+					fail, at = err, n
+					goto thrown
 				}
 				bools[n.Reg] = b
 			case OpGenericLoadNamed:
 				info.PC = n.PC
 				v, err := ignition.LoadNamed(ctx, host, vals[n.R0], n.Name, n.IC)
 				if err != nil {
-					return v, err
+					fail, at = err, n
+					goto thrown
 				}
 				vals[n.Reg] = v
 			case OpGenericStoreNamed:
 				info.PC = n.PC
 				if err := ignition.StoreNamed(ctx, host, vals[n.R0], n.Name, vals[n.R1], n.Strict, n.IC); err != nil {
-					return value.Value{}, err
+					fail, at = err, n
+					goto thrown
 				}
 
 			case OpRequireObject:
 				if vals[n.R0].IsNullish() {
 					info.PC = n.PC
-					return value.Value{}, ignition.NotDestructurable(host, info, vals[n.R0])
+					fail, at = ignition.NotDestructurable(host, info, vals[n.R0]), n
+					goto thrown
 				}
+			case OpEnterTry:
+				tries = append(tries, ignition.Handler{PC: n.Imm, Env: env})
+			case OpLeaveTry:
+				tries = tries[:len(tries)-1]
+			case OpIterReg:
+				vals[n.Reg] = it[n.Imm]
 			case OpRuntime:
+				if n.Slot == IterStep {
+					if a, i := vals[n.R0].Arr(), vals[n.R1]; a != nil && i.Kind() == value.KindSmi {
+						if i := int(i.Int()); i < len(a.Elements) && a.Elements[i].Kind() != value.KindHole && !vals[g.AllNodes[n.Inputs[2]].Reg].Bool() {
+							it[1], it[2] = value.Smi(int32(i)+1), value.FromBool(false)
+							vals[n.Reg] = a.Elements[i]
+							continue
+						}
+					}
+				}
 				info.PC = n.PC
 				a := host.Regs(len(n.Inputs))
 				for i, id := range n.Inputs {
 					a[i] = vals[g.AllNodes[id].Reg]
 				}
 				v, err := ignition.RuntimeOp(ctx, host, info, env, args, a)
+				if n.Slot != 0 {
+					copy(it[:], a)
+				}
 				host.FreeRegs(a)
 				if err != nil {
-					return v, err
+					fail, at = err, n
+					goto thrown
 				}
 				vals[n.Reg] = v
 
@@ -479,7 +521,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 						v, err := call(ctx, host, f, cba, this, a)
 						host.FreeRegs(a)
 						if err != nil {
-							return v, err
+							fail, at = err, n
+							goto thrown
 						}
 						vals[n.Reg] = v
 						continue
@@ -497,7 +540,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				}
 				host.FreeRegs(a)
 				if err != nil {
-					return v, err
+					fail, at = err, n
+					goto thrown
 				}
 				vals[n.Reg] = v
 
@@ -523,7 +567,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case OpJumpLoop:
 				if loops++; loops&0x3ff == 0 {
 					if err := ctx.Err(); err != nil {
-						return value.Value{}, err
+						fail, at = err, n
+						goto thrown
 					}
 				}
 				next = n.T
@@ -531,7 +576,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				return vals[n.R0], nil
 			case OpThrow:
 				info.PC = n.PC
-				return value.Value{}, &ignition.JSException{Val: vals[n.R0]}
+				fail, at = &ignition.JSException{Val: vals[n.R0]}, n
+				goto thrown
 			}
 		}
 		if next == nil {
@@ -550,6 +596,13 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			}
 		}
 		blk = g.Blocks[next.To]
+		continue
+
+	thrown:
+		if len(tries) == 0 || at.Deopt == nil {
+			return value.Value{}, fail
+		}
+		return catch(ctx, host, info, g, at, fail, append([]ignition.Handler(nil), tries...), &it, vals, i32, f64, bools, args)
 	}
 }
 
@@ -574,8 +627,30 @@ func call(ctx context.Context, host ignition.Host, fn *value.Function, cba *igni
 
 // deopt gives up on the optimized code: it continues in Ignition with the
 // state that d describes.
-func deopt(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, d *DeoptInfo, env *value.Env, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value) (value.Value, error) {
+func deopt(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, d *DeoptInfo, env *value.Env, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value, tries []ignition.Handler) (value.Value, error) {
 	ignition.NoteDeopt(info.Fn, d.Reason)
+	acc, regs := state(host, g, d, vals, i32, f64, bools)
+	info.PC = d.BytecodePC
+	return ignition.RunFromFrame(ctx, host, info, ignition.FrameState{PC: d.BytecodePC, Acc: acc, Regs: regs, Args: args, Env: env, Handlers: append([]ignition.Handler(nil), tries...)})
+}
+
+// catch runs the handler of the innermost try, and what follows it, in Ignition:
+// node n has thrown err.
+func catch(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, n *Node, err error, tries []ignition.Handler, it *[3]value.Value, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value) (value.Value, error) {
+	v, ok := ignition.ToException(ctx, host, err)
+	if !ok {
+		return value.Value{}, err
+	}
+	_, regs := state(host, g, n.Deopt, vals, i32, f64, bools)
+	if n.Op == OpRuntime && n.Slot != 0 {
+		copy(regs[g.Bytecode.Code[n.PC].A:], it[:])
+	}
+	h := tries[len(tries)-1]
+	return ignition.RunFromFrame(ctx, host, info, ignition.FrameState{PC: int(h.PC), Acc: v, Regs: regs, Args: args, Env: h.Env, Handlers: tries[:len(tries)-1]})
+}
+
+// state reads the accumulator and the registers that d describes.
+func state(host ignition.Host, g *Graph, d *DeoptInfo, vals []value.Value, i32 []int32, f64 []float64, bools []bool) (value.Value, []value.Value) {
 	made := map[int]value.Value{}
 	var read func(id int) value.Value
 	read = func(id int) value.Value {
@@ -610,8 +685,7 @@ func deopt(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *
 	for i, id := range d.RegNodes {
 		regs[i] = read(id)
 	}
-	info.PC = d.BytecodePC
-	return ignition.RunFromFrame(ctx, host, info, ignition.FrameState{PC: d.BytecodePC, Acc: read(d.AccNode), Regs: regs, Args: args, Env: env})
+	return read(d.AccNode), regs
 }
 
 func gather(g *Graph, vals []value.Value, in []int) []value.Value {

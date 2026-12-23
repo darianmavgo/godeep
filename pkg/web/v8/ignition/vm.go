@@ -102,11 +102,14 @@ type FrameState struct {
 	Regs []V
 	Args []V
 	Env  *value.Env
+
+	Handlers []Handler
 }
 
-type handler struct {
-	pc  int32
-	env *value.Env
+// Handler is an active try: where its handler is and the Env that it runs in.
+type Handler struct {
+	PC  int32
+	Env *value.Env
 }
 
 // frame is a running, or suspended, function.
@@ -119,7 +122,7 @@ type frame struct {
 	env       *value.Env
 	args      []V
 	newTarget V
-	handlers  []handler
+	handlers  []Handler
 	thrown    error // to be thrown when the frame continues
 	gen       *Generator
 	live      *CallInfo  // stack entry to keep current instead of info
@@ -209,7 +212,7 @@ func SetArgs(h Host, ba *BytecodeArray, regs, args []V) {
 
 // RunFromFrame continues a function whose optimized code gave up at st.
 func RunFromFrame(ctx Ctx, h Host, info *CallInfo, st FrameState) (V, error) {
-	f := &frame{info: CallInfo{Fn: info.Fn, This: info.This}, ba: info.Fn.Bytecode.(*BytecodeArray), pc: st.PC, acc: st.Acc, regs: st.Regs, args: st.Args, env: st.Env, newTarget: info.NewTarget}
+	f := &frame{info: CallInfo{Fn: info.Fn, This: info.This}, ba: info.Fn.Bytecode.(*BytecodeArray), pc: st.PC, acc: st.Acc, regs: st.Regs, args: st.Args, env: st.Env, handlers: st.Handlers, newTarget: info.NewTarget}
 	f.info.Up, f.info.Depth = info.Up, info.Depth
 	// The entry of the optimized frame stays on the stack: keep it current.
 	f.live = info
@@ -289,8 +292,8 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 				return V{}, sigReturn, err
 			}
 			acc, err = v, nil
-			pc = int(f.handlers[n-1].pc)
-			f.env = f.handlers[n-1].env
+			pc = int(f.handlers[n-1].PC)
+			f.env = f.handlers[n-1].Env
 			f.handlers = f.handlers[:n-1]
 		}
 		if pc >= len(code) {
@@ -743,25 +746,9 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 				acc, err = GetV(ctx, h, acc, "value")
 			}
 		case OpIterRest:
-			var l []V
-			it := regs[ins.A : ins.A+3]
-			for {
-				v, ok, e := iterStep(ctx, h, it)
-				if err = e; !ok || e != nil {
-					break
-				}
-				l = append(l, v)
-			}
-			acc = value.FromArray(value.NewArray(l, h.ArrayProto()))
+			acc, err = iterRest(ctx, h, regs[ins.A:ins.A+3])
 		case OpIterClose, OpIterCloseQuiet:
-			it := regs[ins.A : ins.A+3]
-			if !it[2].Bool() && it[1].Kind() != value.KindSmi {
-				it[2] = value.FromBool(true)
-				e := IterClose(ctx, h, it[0])
-				if ins.Op == OpIterClose || ctx.Err() != nil {
-					err = e
-				}
-			}
+			err = iterEnd(ctx, h, regs[ins.A:ins.A+3], ins.Op == OpIterCloseQuiet)
 		case OpIterReturn:
 			var m V
 			if m, err = GetMethod(ctx, h, regs[ins.A], "return"); err != nil {
@@ -895,7 +882,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			}
 
 		case OpEnterTry:
-			f.handlers = append(f.handlers, handler{ins.A, f.env})
+			f.handlers = append(f.handlers, Handler{ins.A, f.env})
 		case OpLeaveTry:
 			f.handlers = f.handlers[:len(f.handlers)-1]
 		case OpThrow:

@@ -11,12 +11,10 @@ import (
 const maxCode = 3000
 
 // CanCompile reports whether ba is worth handing to Maglev and Turboshaft:
-// functions with exception handlers, scopes of their own (variables that
-// closures capture), generators and async functions stay in Ignition and
-// Sparkplug. Compile fails for the few others that use an instruction it does
+// generators and async functions stay in Ignition and Sparkplug. Compile fails for the few others that use an instruction it does
 // not know.
 func CanCompile(ba *ignition.BytecodeArray) bool {
-	return ba != nil && len(ba.Code) > 0 && len(ba.Code) <= maxCode && !ba.HasExceptions &&
+	return ba != nil && len(ba.Code) > 0 && len(ba.Code) <= maxCode &&
 		!ba.IgnitionOnly && !ba.IsAsync && !ba.IsGenerator && !ba.NoOpt
 }
 
@@ -50,6 +48,7 @@ type inEdge struct {
 	pred int
 	regs []int
 	acc  int
+	try  int
 }
 
 type builder struct {
@@ -61,6 +60,7 @@ type builder struct {
 	regState []int // Ignition register -> current SSA node ID
 	accNode  int   // Ignition accumulator -> current SSA node ID
 	pc       int   // of the instruction being lowered
+	try      int   // how many handlers are active
 }
 
 // call emits a call, with its target if it has always been the same.
@@ -89,8 +89,22 @@ func (b *builder) newNode(op Op, rep Rep, inputs ...int) *Node {
 
 func (b *builder) emit(op Op, rep Rep, inputs ...int) *Node {
 	n := b.newNode(op, rep, inputs...)
+	if b.try > 0 && throws(op) {
+		n.Deopt = b.snapshotDeopt(b.pc, "exception")
+	}
 	b.curBlk.Nodes = append(b.curBlk.Nodes, n)
 	return n
+}
+
+// throws reports whether op may throw an exception.
+func throws(op Op) bool {
+	switch op {
+	case OpCreateRegExp, OpGetKeyed, OpSetKeyed, OpLoadGlobal, OpStoreGlobal, OpLoadContext, OpStoreContext,
+		OpThrowIfHole, OpGetPrivate, OpSetPrivate, OpGenericUnary, OpGenericBinary, OpGenericCompare,
+		OpGenericLoadNamed, OpGenericStoreNamed, OpRequireObject, OpRuntime, OpCall, OpCallMethod, OpConstruct, OpThrow:
+		return true
+	}
+	return false
 }
 
 func (b *builder) snapshotDeopt(bcPC int, reason string) *DeoptInfo {
@@ -177,6 +191,12 @@ func (b *builder) build() error {
 			}
 		case ignition.OpForInNext:
 			leaders[int(ins.B)], leaders[pc+1] = true, true
+		case ignition.OpForOfStep:
+			leaders[int(ins.B)], leaders[pc+1] = true, true
+		case ignition.OpEnterTry:
+			leaders[int(ins.A)] = true
+		case ignition.OpJumpIfToken:
+			leaders[int(ins.A)], leaders[pc+1] = true, true
 		case ignition.OpJumpLoop:
 			leaders[int(ins.A)] = true
 			loopHeaders[int(ins.A)] = true
@@ -218,6 +238,7 @@ func (b *builder) build() error {
 			pred: fromBlk,
 			regs: append([]int(nil), b.regState...),
 			acc:  b.accNode,
+			try:  b.try,
 		})
 	}
 
@@ -251,6 +272,7 @@ func (b *builder) build() error {
 			endPC = starts[bi+1]
 		}
 		b.curBlk = blk
+		b.try = incoming[bi][0].try
 
 		if blk.IsLoopHeader {
 			edges := incoming[bi]
@@ -606,6 +628,41 @@ func (b *builder) build() error {
 				addForwardEdge(bi, br.FalseBlock)
 				terminated = true
 
+			case ignition.OpForOfStep:
+				b.runtime(&code[pc])
+				br := b.emit(OpBranchIfTrue, RepTagged, b.regState[ins.A+2])
+				br.TrueBlock, br.FalseBlock = b.pcToBlk[int(ins.B)], b.pcToBlk[pc+1]
+				addForwardEdge(bi, br.TrueBlock)
+				addForwardEdge(bi, br.FalseBlock)
+				terminated = true
+
+			case ignition.OpEnterTry:
+				b.emit(OpEnterTry, RepTagged).Imm = ins.A
+				b.try++
+			case ignition.OpLeaveTry:
+				b.emit(OpLeaveTry, RepTagged)
+				b.try--
+
+			case ignition.OpJumpIfToken:
+				to, next := b.pcToBlk[int(ins.A)], b.pcToBlk[pc+1]
+				if t := b.g.AllNodes[b.regState[ins.C]]; t.Op == OpConstInt32 || to == next {
+					if t.Op == OpConstInt32 && t.Imm != ins.B {
+						to = next
+					}
+					b.emit(OpJump, RepTagged).TrueBlock = to
+					addForwardEdge(bi, to)
+				} else {
+					id := b.emit(OpConstInt32, RepInt32)
+					id.Imm = ins.B
+					is := b.emit(OpGenericCompare, RepBool, b.ensureTagged(t.ID), b.ensureTagged(id.ID))
+					is.Imm = int32(ignition.OpTestEqualStrict)
+					br := b.emit(OpBranchIfTrue, RepTagged, is.ID)
+					br.TrueBlock, br.FalseBlock = to, next
+					addForwardEdge(bi, to)
+					addForwardEdge(bi, next)
+				}
+				terminated = true
+
 			default:
 				if !b.runtime(&code[pc]) {
 					return fmt.Errorf("maglev: unsupported opcode %s", ins.Op)
@@ -661,6 +718,21 @@ func (b *builder) runtime(ins *ignition.Instruction) bool {
 	n := b.emit(OpRuntime, RepTagged, in...)
 	if u.SetAcc {
 		b.accNode = n.ID
+	}
+	if u.Iter {
+		n.Slot = IterOther
+		first := int32(1)
+		switch {
+		case ins.Op == ignition.OpGetIterator:
+			first = 0
+		case (ins.Op == ignition.OpForOfStep || ins.Op == ignition.OpIterStep) && ins.C != 1:
+			n.Slot = IterStep
+		}
+		for i := first; i < 3; i++ {
+			r := b.emit(OpIterReg, RepTagged)
+			r.Imm = i
+			b.regState[u.Regs[i]] = r.ID
+		}
 	}
 	if u.SetReg >= 0 {
 		b.regState[u.SetReg] = n.ID

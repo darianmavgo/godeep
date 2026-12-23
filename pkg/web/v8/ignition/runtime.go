@@ -9,6 +9,7 @@ type RuntimeUse struct {
 	Acc    bool    // reads the accumulator, which comes after the registers
 	SetAcc bool    // the result goes to the accumulator
 	SetReg int32   // the register it goes to, or -1
+	Iter   bool    // the first three registers are an iterator, which changes
 }
 
 // Runtime reports whether RuntimeOp knows ins, and what ins uses.
@@ -51,6 +52,12 @@ func Runtime(ins *Instruction) (RuntimeUse, bool) {
 		} else {
 			u.Regs, u.Acc, u.SetAcc = []int32{ins.B}, true, true
 		}
+	case OpGetIterator:
+		u.Regs, u.Acc, u.Iter = []int32{ins.A, ins.A + 1, ins.A + 2}, true, true
+	case OpIterStep, OpForOfStep, OpIterRest:
+		u.Regs, u.SetAcc, u.Iter = []int32{ins.A, ins.A + 1, ins.A + 2}, true, true
+	case OpIterClose, OpIterCloseQuiet:
+		u.Regs, u.Iter = []int32{ins.A, ins.A + 1, ins.A + 2}, true
 	default:
 		return u, false
 	}
@@ -59,7 +66,7 @@ func Runtime(ins *Instruction) (RuntimeUse, bool) {
 
 // RuntimeOp executes the instruction at info.PC of a function that runs in
 // optimized code. in holds what Runtime says that it reads. OpForInNext gives
-// undefined at the end.
+// undefined at the end; OpForOfStep then has set the iterator's third register.
 func RuntimeOp(ctx Ctx, h Host, info *CallInfo, env *value.Env, args, in []V) (v V, err error) {
 	ba := info.Fn.Bytecode.(*BytecodeArray)
 	ins := &ba.Code[info.PC]
@@ -142,6 +149,22 @@ func RuntimeOp(ctx Ctx, h Host, info *CallInfo, env *value.Env, args, in []V) (v
 			k = V{}
 		}
 		return k, err
+	case OpGetIterator:
+		in[2] = value.FromBool(false)
+		if acc.Kind() == value.KindArray && ins.B == 0 && h.PlainArrayIteration(acc.Arr()) {
+			in[0], in[1] = acc, value.Smi(0)
+			break
+		}
+		in[0], in[1], err = text().iterator(ctx, h, acc)
+	case OpIterStep, OpForOfStep:
+		if ins.C == 1 && in[1].Kind() != value.KindSmi {
+			return V{}, iterSkip(ctx, h, in)
+		}
+		v, _, err = iterStep(ctx, h, in)
+	case OpIterRest:
+		return iterRest(ctx, h, in)
+	case OpIterClose, OpIterCloseQuiet:
+		err = iterEnd(ctx, h, in, ins.Op == OpIterCloseQuiet)
 	case OpCallAnyReceiverSpread:
 		if !in[0].IsCallable() {
 			return V{}, text().notCallable(h, in[0])
