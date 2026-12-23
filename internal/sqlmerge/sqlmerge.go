@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -290,6 +291,9 @@ func mergeTable(name string, b, o, t *memDB) (notes []string, err error) {
 	if len(bt.cols) > 0 && !reflect.DeepEqual(bt.cols, tt.cols) || !reflect.DeepEqual(ot.cols, tt.cols) {
 		return nil, errors.New("its columns differ")
 	}
+	if name == "events" && tt.nkey == 1 && tt.cols[0] == "id" {
+		return nil, mergeEvents(bt, ot, tt, o)
+	}
 	at := quote(name)
 	where := " WHERE " + tt.list(tt.cols[:tt.nkey], "%s = ?", " AND ")
 	for _, key := range bt.keys {
@@ -310,13 +314,7 @@ func mergeTable(name string, b, o, t *memDB) (notes []string, err error) {
 	for _, key := range tt.keys {
 		new, was, is := tt.rows[key], bt.rows[key], ot.rows[key]
 		if was == nil {
-			// Two sides number their new events alike: the log takes both.
-			if name == "events" && tt.nkey == 1 && tt.cols[0] == "id" {
-				if reflect.DeepEqual(new, is) {
-					continue
-				}
-				new = append([]any{nil}, new[1:]...)
-			} else if is != nil {
+			if is != nil {
 				if reflect.DeepEqual(new, is) {
 					continue
 				}
@@ -353,6 +351,73 @@ func mergeTable(name string, b, o, t *memDB) (notes []string, err error) {
 		}
 	}
 	return notes, nil
+}
+
+// mergeEvents merges the progress log. An event is told by what it says, not
+// by its id: both sides number their new events alike, and one that came by
+// way of an earlier merge has another id there. So the log takes every event
+// once, duplicates that earlier merges made go, and an event that either side
+// committed is committed.
+func mergeEvents(b, o, t *table, db *memDB) error {
+	committed := slices.Index(t.cols, "committed")
+	says := func(row []any) string {
+		row = slices.Clone(row)
+		row[0] = nil
+		if committed > 0 {
+			row[committed] = nil
+		}
+		return fmt.Sprintf("%#v", row)
+	}
+	in := func(t *table) map[string][]any { // the first of each, committed if any is
+		m := map[string][]any{}
+		for _, key := range t.keys {
+			row := t.rows[key]
+			first, ok := m[says(row)]
+			if !ok {
+				m[says(row)] = slices.Clone(row)
+			} else if committed > 0 && first[committed] == nil {
+				first[committed] = row[committed]
+			}
+		}
+		return m
+	}
+	was, is, new := in(b), in(o), in(t)
+	for _, key := range o.keys {
+		row := o.rows[key]
+		s := says(row)
+		keep := is[s]
+		if was[s] != nil && new[s] == nil || keep[0] != row[0] {
+			if err := db.exec("DELETE FROM events WHERE id = ?", row[0]); err != nil {
+				return err
+			}
+			continue
+		}
+		if committed < 0 {
+			continue
+		}
+		at := keep[committed]
+		if at == nil && new[s] != nil {
+			at = new[s][committed]
+		}
+		if row[committed] == nil && at != nil {
+			if err := db.exec("UPDATE events SET committed = ? WHERE id = ?", at, row[0]); err != nil {
+				return err
+			}
+		}
+	}
+	for _, key := range t.keys {
+		s := says(t.rows[key])
+		if is[s] != nil || was[s] != nil {
+			continue
+		}
+		row := new[s]
+		is[s] = row
+		q := "INSERT INTO events (" + t.list(t.cols[1:], "%s", ", ") + ") VALUES (?" + strings.Repeat(", ?", len(t.cols)-2) + ")"
+		if err := db.exec(q, row[1:]...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func quote(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }

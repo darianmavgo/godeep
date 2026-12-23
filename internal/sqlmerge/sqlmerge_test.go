@@ -110,3 +110,42 @@ func TestMergeRefuses(t *testing.T) {
 		t.Error("merged what is no database")
 	}
 }
+
+// Events are told by what they say: merges both ways, then again, give each
+// one once, whatever its id is where.
+func TestMergeEvents(t *testing.T) {
+	ctx := context.Background()
+	const table = `DROP TABLE events; CREATE TABLE events (id INTEGER PRIMARY KEY, value TEXT, committed TEXT);
+		INSERT INTO events (value, committed) VALUES ('old', 'x'), ('gone', NULL), ('pending', NULL);`
+	const list = `SELECT group_concat(value || ':' || ifnull(committed, '-'), ' ') FROM (SELECT * FROM events ORDER BY id)`
+	merge := func(base, ours, theirs []byte) []byte {
+		t.Helper()
+		m, notes, err := Merge(ctx, base, ours, theirs)
+		if err != nil || len(notes) > 0 {
+			t.Fatal(err, notes)
+		}
+		return m
+	}
+	base := edited(t, table)
+	a := edited(t, table, `INSERT INTO events (value) VALUES ('a')`, `DELETE FROM events WHERE value = 'gone'`)
+	b := edited(t, table, `INSERT INTO events (value) VALUES ('b1'), ('b2')`, `UPDATE events SET committed = 'y' WHERE value = 'pending'`)
+
+	ab, ba := merge(base, a, b), merge(base, b, a)
+	if got := query(t, ab, list); got != "old:x pending:y a:- b1:- b2:-" {
+		t.Errorf("a with b: %s", got)
+	}
+	if got := query(t, ba, list); got != "old:x pending:y b1:- b2:- a:-" {
+		t.Errorf("b with a: %s", got)
+	}
+	// Each side has now merged the other: the ids differ, the events don't.
+	for _, base := range [][]byte{base, a, b} {
+		if got := query(t, merge(base, ab, ba), list); got != "old:x pending:y a:- b1:- b2:-" {
+			t.Errorf("merged again: %s", got)
+		}
+	}
+	// Duplicates from before go.
+	twice := edited(t, table, `INSERT INTO events (value, committed) VALUES ('pending', 'z'), ('old', 'x')`)
+	if got := query(t, merge(base, twice, a), list); got != "old:x pending:z a:-" {
+		t.Errorf("with duplicates: %s", got)
+	}
+}

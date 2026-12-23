@@ -1166,7 +1166,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Windows PC: winget SQLite.SQLite; make hooks wraps drivers with sh (quoted Program Files bash breaks spawn); Cursor agent-hooks coexistence via .git/hooks wrappers; git diff + 3-way merge of progress.db verified; nofakes deploy_slot_test path fixed |
+| sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Events are merged by what they say, not by id: each is kept once, duplicates from earlier merges go, committed on either side stays committed. Same in internal/sqlmerge (the shell's git). Both give the same rows on three real merges of this repository |
 
 ## `tools/v8conf`
 
