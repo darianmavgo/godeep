@@ -841,6 +841,11 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 		}
 	}
 	for i := range b.Lines {
+		for j := range b.Lines[i].Inlines {
+			if in := &b.Lines[i].Inlines[j]; in.Node != nil && styles[in.Node] != nil {
+				in.Style = styles[in.Node]
+			}
+		}
 		for j := range b.Lines[i].Runs {
 			r := &b.Lines[i].Runs[j]
 			if r.Style != nil && r.Node != nil {

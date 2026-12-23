@@ -36,6 +36,7 @@ type Box struct {
 	CaretX   float64
 	CaretY   float64
 	CaretH   float64
+	base     float64 // the baseline, when no line has it (an empty text field)
 
 	Children  []*Box
 	Lines     []Line
@@ -48,6 +49,7 @@ type Box struct {
 type Line struct {
 	Y, H, Baseline float64
 	Runs           []Run
+	Inlines        []Inline // the inline elements on it, outer ones first
 }
 
 // Run is text, an atomic image, or an atomic inline box (inline-block/inline-flex) on a line.
@@ -58,9 +60,14 @@ type Run struct {
 	Color      color.NRGBA
 	Img        image.Image
 	ImgW, ImgH float64
+	Y          float64    // the top of a picture
+	Rise       float64    // how far its baseline is above the line's
 	Box        *Box       // atomic inline box (inline-block, inline-flex, inline-table, inline-grid)
 	Node       *dom.Node  // element the run came from (a text's parent, or the img/canvas)
 	Style      *css.Style // computed style for replaced inline runs
+
+	upright
+	lead, drop float64 // from the start and the top of the run to its picture
 }
 
 // ByID finds a box whose element has id (including inline elements on lines).
@@ -120,6 +127,7 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 		fonts:     fonts,
 		focused:   focused,
 		intrCache: map[intrKey]float64{},
+		stands:    map[*dom.Node]upright{},
 		posCB:     [4]float64{0, 0, viewport, vh},
 		quirks:    isQuirksDoc(doc),
 	}
@@ -162,6 +170,7 @@ type engine struct {
 	held         []*absChild // those met on the line being put together
 	inside       *dom.Node   // the positioned inline element whose content is being collected
 	clamp        *int // lines left in the nearest box with -webkit-line-clamp
+	stands       map[*dom.Node]upright // what standing has worked out
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
 }
 
@@ -935,6 +944,9 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	lineY := contentY
 	if n.Tag == "input" && heightSet && specH > strutH {
 		lineY = contentY + (specH-strutH)*0.5
+	}
+	if n.Tag == "input" {
+		b.base = lineY + strutA
 	}
 	caretOffset := 0.0
 	lineX := contentX
@@ -2688,15 +2700,9 @@ func shiftBoxContents(b *Box, dx, dy float64) {
 		b.CaretX += dx
 		b.CaretY += dy
 	}
-	for i := range b.Lines {
-		b.Lines[i].Y += dy
-		b.Lines[i].Baseline += dy
-		for j := range b.Lines[i].Runs {
-			b.Lines[i].Runs[j].X += dx
-			if b.Lines[i].Runs[j].Box != nil {
-				shiftBox(b.Lines[i].Runs[j].Box, dx, dy)
-			}
-		}
+	shiftLines(b.Lines, dx, dy)
+	if b.base != 0 {
+		b.base += dy
 	}
 	for _, c := range b.Children {
 		shiftBox(c, dx, dy)
@@ -2713,15 +2719,9 @@ func shiftBox(b *Box, dx, dy float64) {
 		b.CaretX += dx
 		b.CaretY += dy
 	}
-	for i := range b.Lines {
-		b.Lines[i].Y += dy
-		b.Lines[i].Baseline += dy
-		for j := range b.Lines[i].Runs {
-			b.Lines[i].Runs[j].X += dx
-			if b.Lines[i].Runs[j].Box != nil {
-				shiftBox(b.Lines[i].Runs[j].Box, dx, dy)
-			}
-		}
+	shiftLines(b.Lines, dx, dy)
+	if b.base != 0 {
+		b.base += dy
 	}
 	for _, c := range b.Children {
 		shiftBox(c, dx, dy)
@@ -3344,26 +3344,6 @@ func marginUsed(l css.Length, font, cbW float64) (v float64, auto bool) {
 	return v, false
 }
 
-func (b *built) add(r Run, w float64, face *skia.Face, imgH float64) {
-	b.runs = append(b.runs, r)
-	b.width += w
-	if face != nil {
-		if face.Ascent > b.ascent {
-			b.ascent = face.Ascent
-		}
-		if face.Descent > b.descent {
-			b.descent = face.Descent
-		}
-		h := face.Ascent + face.Descent + face.LineGap
-		if h > b.height {
-			b.height = h
-		}
-	}
-	if imgH > b.height {
-		b.height = imgH
-	}
-}
-
 func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 	if st.FontSize <= 0 {
 		if st.LineHeight.Unit == css.UnitPx && st.LineHeight.Value > 0 {
@@ -3400,7 +3380,8 @@ func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 		extra = 0
 		h = face.Ascent + face.Descent
 	}
-	return h, face.Ascent + extra/2, face.Descent + extra/2
+	ascent = face.Ascent + halfLeading(extra)
+	return h, ascent, h - ascent
 }
 
 func (e *engine) collect(nodes []*dom.Node, cbW, cbH float64, forMeasure bool) []atom {
@@ -3421,6 +3402,12 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		e.appendText(n.Text, st, out)
 		for i := start; i < len(*out); i++ {
 			(*out)[i].node = n.Parent
+		}
+		if !forMeasure && len(*out) > start {
+			u := e.standing(n.Parent)
+			for i := start; i < len(*out); i++ {
+				(*out)[i].upright = u
+			}
 		}
 		return
 	}
@@ -3448,6 +3435,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		*out = append(*out, atom{kind: atomChance, st: st, wrap: e.wraps(n)})
 		return
 	}
+	framedPicture := false // it's laid out as a box
 	if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" || (n.Tag == "svg" && e.replaced[n] != nil) {
 		if st.Display == "block" {
 			return
@@ -3483,10 +3471,18 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 				w = mw
 			}
 		}
-		*out = append(*out, atom{kind: atomImage, st: st, img: img, w: w, h: h, node: n, wrap: e.wraps(n)})
-		return
+		m := resolveSides(st.Margin, st.FontSize, cbW)
+		framedPicture = framed(st)
+		if !framedPicture {
+			a := atom{kind: atomImage, st: st, img: img, w: m[3] + w + m[1], h: h, margin: m, node: n, wrap: e.wraps(n)}
+			if !forMeasure {
+				a.upright = e.standingBox(n, st, m[0]+h+m[2], 0)
+			}
+			*out = append(*out, a)
+			return
+		}
 	}
-	if st.Display == "inline-block" || st.Display == "inline-flex" || st.Display == "inline-table" || st.Display == "inline-grid" ||
+	if framedPicture || st.Display == "inline-block" || st.Display == "inline-flex" || st.Display == "inline-table" || st.Display == "inline-grid" ||
 		st.Display == "block" || st.Display == "flex" || st.Display == "table" || st.Display == "grid" {
 		ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
 		mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
@@ -3506,7 +3502,12 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		if child != nil {
 			w := child.Margin[3] + child.W + child.Margin[1]
 			h := child.Margin[0] + child.H + child.Margin[2]
-			*out = append(*out, atom{kind: atomBox, box: child, st: st, w: w, h: h, node: n, wrap: e.wraps(n)})
+			up, down := h, 0.0
+			if base, ok := baseline(child, st); ok && !framedPicture {
+				up = child.Margin[0] + base
+				down = h - up
+			}
+			*out = append(*out, atom{kind: atomBox, box: child, st: st, w: w, h: h, node: n, wrap: e.wraps(n), upright: e.standingBox(n, st, up, down)})
 		}
 		return
 	}
@@ -3520,10 +3521,14 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			return
 		}
 		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
-		*out = append(*out, atom{kind: atomGap, st: st, face: face, advance: w, node: n})
+		a := atom{kind: atomGap, st: st, face: face, advance: w, node: n}
+		if !forMeasure && !e.quirks {
+			a.upright = e.standing(n)
+		}
+		*out = append(*out, a)
 	}
 	gap(marL, n.Parent)
-	gap(padL, n)
+	gap(padL+st.BorderWidth[3], n)
 	before := len(*out)
 	inside := e.inside
 	if holdsAbsolute(st) {
@@ -3534,7 +3539,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	}
 	e.inside = inside
 	if len(*out) > before {
-		gap(padR, n)
+		gap(padR+st.BorderWidth[1], n)
 		gap(marR, n.Parent)
 	}
 }

@@ -318,6 +318,11 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 			if ly+ln.H < childPainter.minY || ly > childPainter.maxY {
 				continue
 			}
+			for i := range ln.Inlines {
+				if in := &ln.Inlines[i]; in.Painted() {
+					childPainter.box(in.Box(), parentBottom)
+				}
+			}
 			for _, r := range ln.Runs {
 				if r.Box != nil {
 					childPainter.box(r.Box, parentBottom)
@@ -330,16 +335,16 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 						cover = r.Style.ObjectFit == "cover"
 						imgRad = styleRadii(r.Style, r.ImgW, r.ImgH)
 					}
-					childPainter.imageStyled(math.Floor(r.X), math.Floor(ln.Y), math.Ceil(r.X+r.ImgW), math.Ceil(ln.Y+r.ImgH), r.Img, imgRad, cover)
+					childPainter.imageStyled(math.Floor(r.X), math.Floor(r.Y), math.Ceil(r.X+r.ImgW), math.Ceil(r.Y+r.ImgH), r.Img, imgRad, cover)
 					continue
 				}
 				if r.Img == nil && r.Node != nil && r.Node.Tag == "video" && r.ImgW > 0 && r.ImgH > 0 {
 					imgRad := styleRadii(r.Style, r.ImgW, r.ImgH)
-					childPainter.videoPoster(math.Floor(r.X), math.Floor(ln.Y), math.Ceil(r.ImgW), math.Ceil(r.ImgH), imgRad)
+					childPainter.videoPoster(math.Floor(r.X), math.Floor(r.Y), math.Ceil(r.ImgW), math.Ceil(r.ImgH), imgRad)
 					continue
 				}
 				if r.Text != "" {
-					skia.DrawText(childPainter.dst, r.Face.Scaled(childPainter.s), r.Text, r.X*childPainter.s, math.Round((ln.Baseline+childPainter.offY)*childPainter.s), childPainter.applyOpacity(r.Color))
+					skia.DrawText(childPainter.dst, r.Face.Scaled(childPainter.s), r.Text, r.X*childPainter.s, math.Round((ln.Baseline-r.Rise+childPainter.offY)*childPainter.s), childPainter.applyOpacity(r.Color))
 				}
 			}
 		}

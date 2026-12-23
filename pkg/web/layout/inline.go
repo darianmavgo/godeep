@@ -1,0 +1,321 @@
+package layout
+
+import (
+	"image"
+	"math"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+	skia "godeep/pkg/web/raster"
+)
+
+// Inline is the part of an inline element (a link, code, a badge) that is on
+// one line: its border box.
+type Inline struct {
+	Node       *dom.Node
+	Style      *css.Style
+	X, Y, W, H float64
+	BorderW    [4]float64 // top right bottom left
+	Cut        [2]bool    // it goes on: from the line before, on the line after
+}
+
+// Painted reports whether there is anything to paint for it but its content.
+func (in *Inline) Painted() bool {
+	st := in.Style
+	return st != nil && (st.HasBG && st.Background.A > 0 || st.LinearGrad != nil || st.RadialGrad != nil || len(st.BoxShadows) > 0 ||
+		in.BorderW != [4]float64{})
+}
+
+// Box is the box to paint for it.
+func (in *Inline) Box() *Box {
+	b := &Box{Node: in.Node, Style: in.Style, X: in.X, Y: in.Y, W: in.W, H: in.H, BorderW: in.BorderW}
+	if st := in.Style; st != nil {
+		if in.Cut[0] || in.Cut[1] { // where it goes on there are no round corners
+			c := *st
+			if !c.CornersDiffer {
+				c.CornerRadius, c.CornersDiffer = [4]css.Length{c.BorderRadius, c.BorderRadius, c.BorderRadius, c.BorderRadius}, true
+			}
+			if in.Cut[0] {
+				c.CornerRadius[0], c.CornerRadius[3] = css.Length{Unit: css.UnitPx}, css.Length{Unit: css.UnitPx}
+			}
+			if in.Cut[1] {
+				c.CornerRadius[1], c.CornerRadius[2] = css.Length{Unit: css.UnitPx}, css.Length{Unit: css.UnitPx}
+			}
+			c.BorderRadius = c.CornerRadius[0]
+			b.Style = &c
+		}
+	}
+	return b
+}
+
+// upright is how something stands on a line: how far it goes up and down from
+// its own baseline, and how far that is above the line's. With an edge, "top"
+// or "bottom", it goes to that edge of the line instead.
+type upright struct {
+	up, down, rise float64
+	edge           string
+}
+
+func (e *engine) styleFace(st *css.Style) *skia.Face {
+	return e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+}
+
+// align sets the rise of u, which has style st in an element with style
+// parent, as CSS's vertical-align says.
+func (e *engine) align(u upright, st, parent *css.Style) upright {
+	switch st.VerticalAlign {
+	case "", "baseline", "inherit":
+	case "sub":
+		u.rise = -(parent.FontSize/5 + 1)
+	case "super":
+		u.rise = parent.FontSize/3 + 1
+	case "middle":
+		x := parent.FontSize / 2
+		if m := e.styleFace(parent).Face.Metrics(); m.XHeight > 0 {
+			x = float64(m.XHeight) / 64
+		}
+		u.rise = (x - u.up + u.down) / 2
+	case "text-top":
+		u.rise = e.styleFace(parent).Ascent - u.up
+	case "text-bottom":
+		u.rise = u.down - e.styleFace(parent).Descent
+	case "top", "bottom":
+		u.edge = st.VerticalAlign
+	default:
+		if l, ok := css.ParseLength(st.VerticalAlign); ok {
+			lineH, _, _ := e.strut(st)
+			u.rise, _ = css.Resolve(l, st.FontSize, lineH)
+		}
+	}
+	return u
+}
+
+// isInline reports whether n is on lines with what is around it. Whatever its
+// display says, that isn't so for what floats, is out of the flow, or is in a
+// flex or grid container.
+func (e *engine) isInline(n *dom.Node) bool {
+	st := e.style(n)
+	if st.Display != "inline" || st.Float == "left" || st.Float == "right" || outOfFlow(st) {
+		return false
+	}
+	p := n.Parent
+	for p != nil && p.Type == dom.TypeElement && e.style(p).Display == "contents" {
+		p = p.Parent
+	}
+	if p == nil {
+		return false
+	}
+	switch e.style(p).Display {
+	case "flex", "inline-flex", "grid", "inline-grid":
+		return false
+	}
+	return true
+}
+
+// standing is how the text in n stands on its line.
+func (e *engine) standing(n *dom.Node) upright {
+	if u, ok := e.stands[n]; ok {
+		return u
+	}
+	u := e.findStanding(n)
+	e.stands[n] = u
+	return u
+}
+
+func (e *engine) findStanding(n *dom.Node) upright {
+	st := e.style(n)
+	_, up, down := e.strut(st)
+	u := upright{up: up, down: down}
+	if n == nil || n.Parent == nil || !e.isInline(n) {
+		return u
+	}
+	p := e.standing(n.Parent)
+	u = e.align(u, st, e.style(n.Parent))
+	u.rise += p.rise
+	if u.edge == "" {
+		u.edge = p.edge
+	}
+	return u
+}
+
+// standingBox is how a box or picture of n stands on its line: up and down
+// are from its baseline to the edges of its margin.
+func (e *engine) standingBox(n *dom.Node, st *css.Style, up, down float64) upright {
+	p := e.standing(n.Parent)
+	u := e.align(upright{up: up, down: down}, st, e.style(n.Parent))
+	u.rise += p.rise
+	if u.edge == "" {
+		u.edge = p.edge
+	}
+	return u
+}
+
+// baseline is how far below its top the baseline of an inline box is.
+func baseline(b *Box, st *css.Style) (float64, bool) {
+	if b.base != 0 {
+		return b.base - b.Y, true
+	}
+	if n := b.Node; n != nil {
+		if n.Tag == "input" { // a check box stands on the line
+			return b.H, true
+		}
+		if n.Tag == "textarea" || n.Tag != "button" && st.Display == "inline-block" && st.Overflow == "hidden" {
+			return 0, false
+		}
+	}
+	y, ok := lineBaseline(b, st.Display == "inline-block")
+	return y - b.Y, ok
+}
+
+// lineBaseline is the baseline of the last, or first, line in b.
+func lineBaseline(b *Box, last bool) (float64, bool) {
+	if b.base != 0 {
+		return b.base, true
+	}
+	if n := len(b.Lines); n > 0 {
+		if last {
+			return b.Lines[n-1].Baseline, true
+		}
+		return b.Lines[0].Baseline, true
+	}
+	for i := range b.Children {
+		c := b.Children[i]
+		if last {
+			c = b.Children[len(b.Children)-1-i]
+		}
+		if c == nil || c.Style != nil && !c.Anon && (outOfFlow(c.Style) || c.Style.Float == "left" || c.Style.Float == "right") {
+			continue
+		}
+		if y, ok := lineBaseline(c, last); ok {
+			return y, true
+		}
+	}
+	return 0, false
+}
+
+// inlines finds the parts of inline elements that are on lines, whose runs
+// have their places.
+func (e *engine) inlines(lines []Line) {
+	type place struct{ line, i int }
+	seen := map[*dom.Node]place{}
+	var chain []int
+	var up []*dom.Node
+	for li := range lines {
+		ln := &lines[li]
+		var last *dom.Node
+		for ri := range ln.Runs {
+			r := &ln.Runs[ri]
+			n := r.Node
+			if n != nil && (r.Box != nil || r.ImgW > 0 || r.ImgH > 0) {
+				n = n.Parent
+			}
+			if n == nil {
+				continue
+			}
+			if n != last {
+				last, chain, up = n, chain[:0], up[:0]
+				for ; n != nil && n.Type == dom.TypeElement; n = n.Parent {
+					st := e.style(n)
+					if st.Display == "contents" {
+						continue
+					}
+					if !e.isInline(n) {
+						break
+					}
+					up = append(up, n)
+				}
+				for i := len(up) - 1; i >= 0; i-- {
+					n := up[i]
+					at, ok := seen[n]
+					if !ok || at.line != li {
+						st := e.style(n)
+						u := e.standing(n)
+						rise := u.rise
+						if u.edge != "" {
+							rise = r.Rise
+						}
+						face := e.styleFace(st)
+						pad := resolveSides(st.Padding, st.FontSize, 0)
+						in := Inline{Node: n, Style: st, X: r.X, BorderW: st.BorderWidth}
+						in.Y = ln.Baseline - rise - face.Ascent - pad[0] - in.BorderW[0]
+						in.H = face.Ascent + face.Descent + pad[0] + pad[2] + in.BorderW[0] + in.BorderW[2]
+						if ok {
+							in.Cut[0], in.BorderW[3] = true, 0
+							before := &lines[at.line].Inlines[at.i]
+							before.Cut[1], before.BorderW[1] = true, 0
+						}
+						at = place{li, len(ln.Inlines)}
+						seen[n] = at
+						ln.Inlines = append(ln.Inlines, in)
+					}
+					chain = append(chain, at.i)
+				}
+			}
+			x0, x1 := r.X, r.X+r.W
+			if r.Box != nil {
+				x0, x1 = r.Box.X-r.Box.Margin[3], r.Box.X+r.Box.W+r.Box.Margin[1]
+			}
+			for _, i := range chain {
+				in := &ln.Inlines[i]
+				end := max(in.X+in.W, x1)
+				in.X = min(in.X, x0)
+				in.W = end - in.X
+			}
+		}
+	}
+}
+
+// rect is where r is, on ln.
+func (r *Run) rect(ln *Line) (x0, y0, x1, y1 float64) {
+	switch {
+	case r.Box != nil:
+		return r.Box.X, r.Box.Y, r.Box.X + r.Box.W, r.Box.Y + r.Box.H
+	case r.ImgW > 0 || r.ImgH > 0:
+		return r.X, r.Y, r.X + r.ImgW, r.Y + r.ImgH
+	case r.Face != nil:
+		y := ln.Baseline - r.Rise
+		return r.X, y - r.Face.Ascent, r.X + r.W, y + r.Face.Descent
+	}
+	return r.X, ln.Y, r.X + r.W, ln.Y + ln.H
+}
+
+// shift moves the lines of a box.
+func shiftLines(lines []Line, dx, dy float64) {
+	for i := range lines {
+		ln := &lines[i]
+		ln.Y += dy
+		ln.Baseline += dy
+		for j := range ln.Runs {
+			ln.Runs[j].X += dx
+			ln.Runs[j].Y += dy
+			if ln.Runs[j].Box != nil {
+				shiftBox(ln.Runs[j].Box, dx, dy)
+			}
+		}
+		for j := range ln.Inlines {
+			ln.Inlines[j].X += dx
+			ln.Inlines[j].Y += dy
+		}
+	}
+}
+
+// framed reports whether a picture has more to it than the picture.
+func framed(st *css.Style) bool {
+	if st.HasBG || len(st.BoxShadows) > 0 || st.BorderWidth != [4]float64{} {
+		return true
+	}
+	for _, p := range st.Padding {
+		if p.Value != 0 || p.Unit == css.UnitCalc {
+			return true
+		}
+	}
+	return false
+}
+
+// pictureRun is the run of a picture with margins m.
+func pictureRun(img image.Image, w, h float64, m [4]float64, n *dom.Node, st *css.Style) Run {
+	return Run{Img: img, ImgW: w, ImgH: h, W: m[3] + w + m[1], lead: m[3], drop: m[0], Node: n, Style: st}
+}
+
+// halfLeading is what a line's height puts above its text.
+func halfLeading(extra float64) float64 { return math.Floor(extra / 2) }

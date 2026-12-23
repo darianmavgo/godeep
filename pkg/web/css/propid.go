@@ -459,6 +459,10 @@ func normalizeVerticalAlign(v string) string {
 	switch va := strings.ToLower(strings.TrimSpace(v)); va {
 	case "baseline", "top", "middle", "bottom", "sub", "super", "text-top", "text-bottom", "inherit":
 		return va
+	default:
+		if _, ok := parseLen(va); ok {
+			return va
+		}
 	}
 	return ""
 }

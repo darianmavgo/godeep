@@ -26,7 +26,7 @@ func TestAbsolute(t *testing.T) {
 		{`<div id=t class=a style="top:0;height:50%;aspect-ratio:2"></div>`, 0, 0, 100, 50},
 		// With no offsets it stays where the flow would have put it.
 		{`<div style="height:15px"></div><div id=t class=a>` + kid + `</div>`, 0, 15, 40, 20},
-		{`<b class=k></b><span id=t class=a><b class=k></b></span>`, 40, 0, 40, 20},
+		{`<b class=k></b><span id=t class=a><b class=k></b></span>`, 40, 0, 40, 25},
 		{`<div style="display:flex;height:60px;align-items:center;justify-content:center"><div id=t class=a>` + kid + `</div></div>`, 80, 20, 40, 20},
 		// It takes no room on the line.
 		{`<b class=k></b><span class=a style="top:0">out</span><b id=t class=k></b>`, 40, 0, 40, 20},

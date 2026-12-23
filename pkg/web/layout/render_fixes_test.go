@@ -74,10 +74,10 @@ func TestAtomicInlineBlockAndInlineFlexSideBySide(t *testing.T) {
 	if a == nil || b == nil || c == nil {
 		t.Fatalf("missing inline boxes: a=%v b=%v c=%v", a, b, c)
 	}
-	// All three atomic inline boxes must sit on the same horizontal line (same vertical center, increasing X).
-	ca, cb, cc := a.Y+a.H/2, b.Y+b.H/2, c.Y+c.H/2
-	if math.Abs(ca-cb) > 1 || math.Abs(cb-cc) > 1 {
-		t.Errorf("inline boxes not on same line: centers a=%.1f b=%.1f c=%.1f", ca, cb, cc)
+	// All three stand on one line by their text: the button's is in its middle,
+	// so the others, whose text is at the top, stand lower.
+	if math.Abs(a.Y-b.Y) > 1 || c.Y >= a.Y || c.Y+c.H <= a.Y {
+		t.Errorf("inline boxes not on same line: tops a=%.1f b=%.1f c=%.1f", a.Y, b.Y, c.Y)
 	}
 	if !(a.X < b.X && b.X < c.X) {
 		t.Errorf("inline boxes not ordered left-to-right: a.X=%.1f b.X=%.1f c.X=%.1f", a.X, b.X, c.X)

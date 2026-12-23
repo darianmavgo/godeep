@@ -40,7 +40,7 @@ func NodeRect(root *Box, target *dom.Node) (x, y, w, h float64, ok bool) {
 		return b.X, b.Y, b.W, b.H, true
 	}
 	var minX, minY, maxX, maxY float64
-	found := false
+	found, own := false, false
 	add := func(x0, y0, x1, y1 float64) {
 		if !found {
 			minX, minY, maxX, maxY = x0, y0, x1, y1
@@ -56,6 +56,12 @@ func NodeRect(root *Box, target *dom.Node) (x, y, w, h float64, ok bool) {
 			return
 		}
 		for _, ln := range b.Lines {
+			for i := range ln.Inlines {
+				if in := &ln.Inlines[i]; in.Node == target {
+					found, own = found && own, true // its parts, not what is in them
+					add(in.X, in.Y, in.X+in.W, in.Y+in.H)
+				}
+			}
 			for _, r := range ln.Runs {
 				if !inside(r.Node, target) {
 					if r.Box != nil {
@@ -63,11 +69,9 @@ func NodeRect(root *Box, target *dom.Node) (x, y, w, h float64, ok bool) {
 					}
 					continue
 				}
-				if r.Box != nil {
-					add(r.Box.X, r.Box.Y, r.Box.X+r.Box.W, r.Box.Y+r.Box.H)
-					continue
+				if !own {
+					add(r.rect(&ln))
 				}
-				add(r.X, ln.Y, r.X+r.W, ln.Y+ln.H)
 			}
 		}
 		for _, c := range b.Children {
@@ -96,6 +100,7 @@ func inside(n, target *dom.Node) bool {
 type Index struct {
 	boxes map[*dom.Node]*Box
 	runs  map[*dom.Node]fragment
+	parts map[*dom.Node]fragment // of inline elements
 }
 
 // fragment is the union of the line runs one node made.
@@ -111,7 +116,7 @@ func (f *fragment) add(x0, y0, x1, y1 float64) {
 
 // NewIndex indexes the boxes and line runs below root.
 func NewIndex(root *Box) *Index {
-	ix := &Index{boxes: map[*dom.Node]*Box{}, runs: map[*dom.Node]fragment{}}
+	ix := &Index{boxes: map[*dom.Node]*Box{}, runs: map[*dom.Node]fragment{}, parts: map[*dom.Node]fragment{}}
 	var walk func(*Box)
 	walk = func(b *Box) {
 		if b == nil {
@@ -123,12 +128,18 @@ func NewIndex(root *Box) *Index {
 			}
 		}
 		for _, ln := range b.Lines {
+			for i := range ln.Inlines {
+				in := &ln.Inlines[i]
+				f := fragment{x0: in.X, y0: in.Y, x1: in.X + in.W, y1: in.Y + in.H}
+				if old, ok := ix.parts[in.Node]; ok {
+					f.add(old.x0, old.y0, old.x1, old.y1)
+				}
+				ix.parts[in.Node] = f
+			}
 			for _, r := range ln.Runs {
 				if r.Node != nil {
-					f := fragment{x0: r.X, y0: ln.Y, x1: r.X + r.W, y1: ln.Y + ln.H}
-					if r.Box != nil {
-						f = fragment{r.Box.X, r.Box.Y, r.Box.X + r.Box.W, r.Box.Y + r.Box.H, true}
-					}
+					x0, y0, x1, y1 := r.rect(&ln)
+					f := fragment{x0, y0, x1, y1, r.Box != nil}
 					if old, ok := ix.runs[r.Node]; ok {
 						f.atomic = f.atomic || old.atomic
 						f.add(old.x0, old.y0, old.x1, old.y1)
@@ -157,7 +168,10 @@ func (ix *Index) NodeRect(target *dom.Node) (x, y, w, h float64, ok bool) {
 	if b := ix.boxes[target]; b != nil {
 		return b.X, b.Y, b.W, b.H, true
 	}
-	// An inline element: the fragments of its descendants.
+	if f, ok := ix.parts[target]; ok {
+		return f.x0, f.y0, f.x1 - f.x0, f.y1 - f.y0, true
+	}
+	// Something in a line of its own: the fragments of its descendants.
 	var sum fragment
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {

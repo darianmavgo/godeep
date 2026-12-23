@@ -35,6 +35,9 @@ type atom struct {
 	node    *dom.Node
 
 	wrap bool // lines may break around it: white-space isn't nowrap or pre
+	upright
+	margin [4]float64 // of a picture
+
 	keep bool // a space that white-space keeps
 	brk  bool // a line can break before it, inside a word
 }
@@ -147,7 +150,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			// inflate a line box that contains only replaced or smaller inline elements.
 			return built{}
 		}
-		return built{ascent: strutA, descent: strutD, height: strutH}
+		return built{ascent: strutA, descent: strutD}
 	}
 	cur := newLine()
 	empty := true  // nothing on the line but gaps
@@ -186,11 +189,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				return
 			}
 			// Explicit <br> on an empty line emits an empty line box of strut height.
-			cur = built{ascent: strutA, descent: strutD, height: strutH}
+			cur = built{ascent: strutA, descent: strutD}
 		}
-		if cur.height < cur.ascent+cur.descent {
-			cur.height = cur.ascent + cur.descent
-		}
+		cur.settle()
 		if cur.height == 0 {
 			cur.ascent, cur.descent, cur.height = strutA, strutD, strutH
 		}
@@ -219,18 +220,18 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if !empty && !breakAll && canBreak(atoms, i) && cur.width+clusterWidth(atoms, i) > limit {
 			flush(false)
 		}
-		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Node: a.node}
+		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Node: a.node, upright: a.upright}
 		switch a.kind {
 		case atomBreak:
 			flush(true)
 		case atomChance:
 		case atomGap:
-			cur.add(run, a.advance, a.face, 0)
+			cur.add(run)
 		case atomSpace:
 			if !a.keep && (empty || space) {
 				continue
 			}
-			cur.add(run, a.advance, a.face, 0)
+			cur.add(run)
 			empty, space = false, !a.keep
 		case atomWord:
 			for a.wrap && (breakAll || a.st.OverflowWrap == "break-word") && cur.width+run.W > limit {
@@ -244,7 +245,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				if n > 0 {
 					part := run
 					part.Text, part.W = run.Text[:n], a.face.Measure(run.Text[:n])
-					cur.add(part, part.W, a.face, 0)
+					cur.add(part)
 					run.Text = run.Text[n:]
 					run.W = a.face.Measure(run.Text)
 				}
@@ -255,14 +256,16 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				cur.runs[last].W += run.W
 				cur.width += run.W
 			} else {
-				cur.add(run, run.W, a.face, 0)
+				cur.add(run)
 			}
 			empty, space = false, false
 		case atomImage:
-			cur.add(Run{Img: a.img, W: a.w, ImgW: a.w, ImgH: a.h, Node: a.node, Style: a.st}, a.w, nil, a.h)
+			run = pictureRun(a.img, a.w-a.margin[3]-a.margin[1], a.h, a.margin, a.node, a.st)
+			run.upright = a.upright
+			cur.add(run)
 			empty, space = false, false
 		case atomBox:
-			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st}, a.w, nil, a.h)
+			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st, upright: a.upright})
 			empty, space = false, false
 		}
 	}
@@ -301,17 +304,26 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 		px := ln.x + shift
 		for _, r := range ln.runs {
-			r.X = px
-			if r.Box != nil {
-				targetX := px + r.Box.Margin[3]
-				targetY := ln.y + (ln.height-r.Box.H)/2
-				shiftBox(r.Box, targetX-r.Box.X, targetY-r.Box.Y)
-			}
+			r.X = px + r.lead
 			px += r.W
+			switch r.edge {
+			case "top":
+				r.rise = ln.ascent - r.up
+			case "bottom":
+				r.rise = r.down - ln.descent
+			}
+			r.Rise = r.rise
+			top := line.Baseline - r.rise - r.up // of the margin
+			if r.Box != nil {
+				shiftBox(r.Box, r.X+r.Box.Margin[3]-r.Box.X, top+r.Box.Margin[0]-r.Box.Y)
+			} else if r.ImgW > 0 || r.ImgH > 0 {
+				r.Y, r.W = top+r.drop, r.ImgW
+			}
 			line.Runs = append(line.Runs, r)
 		}
 		out = append(out, line)
 	}
+	e.inlines(out)
 	e.placeHeld(held, out, x, y, maxW, block.TextAlign)
 	return out
 }
@@ -322,6 +334,33 @@ type built struct {
 	width           float64
 	ascent, descent float64
 	height          float64
+	edges           float64 // the highest of what goes to the line's top or bottom
+	bottom          bool    // that goes to the bottom
+}
+
+func (b *built) add(r Run) {
+	b.runs = append(b.runs, r)
+	b.width += r.W
+	if r.edge != "" {
+		if h := r.up + r.down; h > b.edges {
+			b.edges, b.bottom = h, r.edge == "bottom"
+		}
+		return
+	}
+	b.ascent = max(b.ascent, r.rise+r.up)
+	b.descent = max(b.descent, r.down-r.rise)
+}
+
+// settle sets the height of the line.
+func (b *built) settle() {
+	if more := b.edges - b.ascent - b.descent; more > 0 {
+		if b.bottom {
+			b.ascent += more
+		} else {
+			b.descent += more
+		}
+	}
+	b.height = b.ascent + b.descent
 }
 
 // trimSpace takes the spaces off the end of the line.
@@ -343,7 +382,7 @@ func (b *built) ellipsis(e *engine, block *css.Style, maxW float64) {
 	r := Run{Text: dots, Face: face, Color: block.Color}
 	for i := len(b.runs) - 1; i >= 0; i-- { // in the style of the text it ends
 		if t := &b.runs[i]; t.Face != nil && t.Text != "" {
-			r.Face, r.Color, r.Node = t.Face, t.Color, t.Node
+			r.Face, r.Color, r.Node, r.upright = t.Face, t.Color, t.Node, t.upright
 			break
 		}
 	}
