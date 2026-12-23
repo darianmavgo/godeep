@@ -264,9 +264,9 @@ func newStyle(l deskLook, scale, text int) (*deskStyle, error) {
 		pad = v
 	}
 	applyAppearance(&theme, &pad, l.appear, l.wallPic, scale)
-	// One face (JetBrains Mono Nerd Font, or the style's own) and one unified
-	// base size everywhere: bar, menus, window titles, Gio apps, and terminals
-	// all scale together by scale and text%.
+	// One face (JetBrains Mono Nerd Font, or the style's own) everywhere. Gio
+	// apps and terminals share one size (wm.BaseFontSize by scale and text%);
+	// window titles and the bar are smaller and grow less (wm.ChromeFontSize).
 	theme.BarFont, theme.BarFontBold = as.mono, as.bold
 	if len(as.mono) == 0 {
 		theme.BarFont, theme.BarFontBold = font.DefaultTTF()

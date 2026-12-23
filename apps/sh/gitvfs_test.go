@@ -18,6 +18,7 @@ func TestVFSBillyReadWhileWriting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer vol.Close()
 	b := newVFSBilly(vol, ".")
 	w, err := b.TempFile("objects/pack", "tmp_pack_")
 	if err != nil {
