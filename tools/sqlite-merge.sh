@@ -20,6 +20,12 @@ OURS="$2"
 THEIRS="$3"
 DBPATH="${4:-sqlite.db}"
 
+# Git names its files .merge_file_*, which newer sqlite3 programs take for a
+# dot command.
+case "$BASE" in .*) BASE="./$BASE" ;; esac
+case "$OURS" in .*) OURS="./$OURS" ;; esac
+case "$THEIRS" in .*) THEIRS="./$THEIRS" ;; esac
+
 for bin in sqldiff sqlite3; do
 	if ! command -v "$bin" >/dev/null 2>&1; then
 		echo "sqlite-merge ($DBPATH): missing required tool '$bin' in PATH" >&2

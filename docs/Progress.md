@@ -1169,7 +1169,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Events are merged by what they say, not by id: each is kept once, duplicates from earlier merges go, committed on either side stays committed. Same in internal/sqlmerge (the shell's git). Both give the same rows on three real merges of this repository |
+| sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Git's temporary names (.merge_file_*) no longer read as sqlite3 dot commands, which made every merge of progress.db conflict on the Windows PC. Events are merged by what they say, not by id: each is kept once, duplicates from earlier merges go, committed on either side stays committed. Same in internal/sqlmerge (the shell's git). Both give the same rows on three real merges of this repository |
 
 ## `tools/v8conf`
 
