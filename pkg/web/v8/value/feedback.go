@@ -121,6 +121,7 @@ type PropertyICEntry struct {
 type PropertyIC struct {
 	State   ICState
 	Count   uint8
+	Misses  uint8 // how often optimized code met a shape it was not compiled for
 	Entries [4]PropertyICEntry
 
 	// Chain caches a property found on the prototype chain, or, for a store,
@@ -196,6 +197,15 @@ func (ic *PropertyIC) RecordLoad(shapeID uint32, slot int) {
 	ic.State = ICMegamorphic
 }
 
+// Miss notes that code compiled for the shapes in ic was thrown away, as it met
+// v. That happens twice at most: from then on the site is megamorphic, and gets
+// code that can take anything.
+func (ic *PropertyIC) Miss(v Value) {
+	if ic.Misses++; ic.Misses > 1 || ic.Count > 1 || v.Kind() != KindObject {
+		ic.State = ICMegamorphic
+	}
+}
+
 // Lookup returns the cached slot for shapeID, or -1 on IC miss.
 func (ic *PropertyIC) Lookup(shapeID uint32) int {
 	for i := range ic.Entries[:ic.Count] {
@@ -237,6 +247,7 @@ type FeedbackVector struct {
 	DeoptCount      int
 	DeoptReason     string // of the last one
 	NoLoopGuards    bool   // a check before a loop failed: do without those
+	ShapeMisses     int    // deopts because of an object's shape, which are not in DeoptCount
 	BinaryOps       []BinaryOpHint
 	CompareOps      []CompareOpHint
 	PropertyICs     []PropertyIC

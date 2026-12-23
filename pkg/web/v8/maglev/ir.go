@@ -158,6 +158,8 @@ type DeoptInfo struct {
 	AccNode    int       // SSA node ID for accumulator (-1 if undefined)
 	RegNodes   []int     // SSA node ID per Ignition register (-1 if undefined)
 	Virtual    []Virtual // objects that escape analysis removed
+
+	Site *value.PropertyIC // of the property access, if its object's shape is the reason
 }
 
 // Virtual is an object to be made when the code gives up.

@@ -259,6 +259,26 @@ func Prepare(fn *value.Function) *BytecodeArray {
 // not the number it was compiled for.
 const LoopGuard = "not a number before a loop"
 
+// maxShapeMisses is how often a function is optimized anew because of an
+// object's shape before it gets code that takes any shape.
+const maxShapeMisses = 8
+
+// NoteShapeMiss is NoteDeopt for a property access, with feedback ic, that met v.
+// These do not keep the function from being optimized: each site is given up on
+// only a few times.
+func NoteShapeMiss(fn *value.Function, reason string, ic *value.PropertyIC, v V) {
+	ic.Miss(v)
+	NoteDeopt(fn, reason)
+	if fb := fn.Feedback; fb != nil {
+		fb.DeoptCount--
+		if fb.ShapeMisses++; fb.ShapeMisses == maxShapeMisses {
+			for i := range fb.PropertyICs {
+				fb.PropertyICs[i].State = value.ICMegamorphic
+			}
+		}
+	}
+}
+
 // NoteDeopt records that fn's optimized code met something it was not
 // compiled for and is to be thrown away.
 func NoteDeopt(fn *value.Function, reason string) {

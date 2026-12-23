@@ -193,8 +193,8 @@ func TestDeoptimizationOnTypeAndHiddenClassChange(t *testing.T) {
 	if r.ToNumber() != 42 {
 		t.Fatalf("deopt getX(p2) = %v, want 42", r.ToNumber())
 	}
-	if getXFn.Feedback.DeoptCount == 0 || !strings.Contains(getXFn.Feedback.DeoptReason, "Map mismatch") {
-		t.Fatalf("expected Map mismatch deopt, count=%d reason=%q", getXFn.Feedback.DeoptCount, getXFn.Feedback.DeoptReason)
+	if getXFn.Feedback.ShapeMisses == 0 || !strings.Contains(getXFn.Feedback.DeoptReason, "Map mismatch") {
+		t.Fatalf("expected Map mismatch deopt, count=%d reason=%q", getXFn.Feedback.ShapeMisses, getXFn.Feedback.DeoptReason)
 	}
 }
 
