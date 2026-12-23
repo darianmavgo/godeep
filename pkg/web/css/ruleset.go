@@ -313,7 +313,8 @@ func (cs *compoundSet) match(n *dom.Node) restyle {
 // presentational attributes, and the state pseudo-classes read.
 var alwaysAttrs = map[string]featUse{
 	"style": useSelf, "bgcolor": useSelf, "width": useSelf, "height": useSelf,
-	"align": useSelf, "valign": useSelf, "cellpadding": useSelf | useBelow,
+	"fill": useSelf, "stroke": useSelf, "stroke-width": useSelf, "fill-opacity": useSelf, "stroke-opacity": useSelf,
+	"align": useSelf, "valign": useSelf, "cellpadding": useSelf | useBelow, "cellspacing": useSelf, "border": useSelf | useBelow,
 }
 
 var pseudoAttrs = map[string][]string{

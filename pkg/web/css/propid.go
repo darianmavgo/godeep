@@ -107,6 +107,15 @@ const (
 	propBGRepeat
 	propBGX
 	propBGY
+	propTableLayout
+	propBorderCollapse
+	propBorderSpacing
+	propCaptionSide
+	propFill
+	propStroke
+	propStrokeWidth
+	propFillOpacity
+	propStrokeOpacity
 	propCount // must remain <= 128 for [2]uint64 bitmask
 )
 
@@ -211,6 +220,15 @@ var propByName = map[string]propID{
 	"clear":                      propClear,
 	"box-shadow":                 propBoxShadow,
 	"vertical-align":             propVerticalAlign,
+	"table-layout":               propTableLayout,
+	"border-collapse":            propBorderCollapse,
+	"border-spacing":             propBorderSpacing,
+	"caption-side":               propCaptionSide,
+	"fill":                       propFill,
+	"stroke":                     propStroke,
+	"stroke-width":               propStrokeWidth,
+	"fill-opacity":               propFillOpacity,
+	"stroke-opacity":             propStrokeOpacity,
 	"color-scheme":               propColorScheme,
 }
 
@@ -218,7 +236,7 @@ type declParsed struct {
 	id         propID
 	hasVar     bool
 	wide       wideKeyword // the value is inherit, initial, unset or revert
-	hasRem     bool // rewritten when the root font size is not 16px
+	hasRem     bool        // rewritten when the root font size is not 16px
 	lenVal     Length
 	lenOK      bool
 	colVal     color.NRGBA
@@ -439,7 +457,7 @@ func preparseDecl(prop, val string) *declParsed {
 func normalizeDisplay(v string) string {
 	switch d := strings.ToLower(strings.TrimSpace(v)); d {
 	case "block", "inline", "inline-block", "none", "flex", "inline-flex", "grid", "inline-grid",
-		"table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group",
+		"table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group", "table-caption", "table-column", "table-column-group",
 		"list-item", "contents":
 		return d
 	case "flow-root", "-webkit-box":

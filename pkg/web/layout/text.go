@@ -20,6 +20,7 @@ const (
 	atomGap    // the padding and margin of an inline element
 	atomImage
 	atomBox
+	atomFloat // goes to a side of the line it is met on, or of the next
 )
 
 // atom is a piece of a line that doesn't break inside.
@@ -60,7 +61,15 @@ func canBreak(atoms []atom, i int) bool {
 	if i == 0 {
 		return false
 	}
-	a, p := &atoms[i], &atoms[i-1]
+	a := &atoms[i]
+	if a.kind == atomFloat {
+		return false
+	}
+	i--
+	for i > 0 && atoms[i].kind == atomFloat {
+		i--
+	}
+	p := &atoms[i]
 	switch {
 	case p.kind == atomBreak:
 		return true
@@ -80,6 +89,9 @@ func canBreak(atoms []atom, i int) bool {
 func clusterWidth(atoms []atom, i int) float64 {
 	w := atoms[i].width()
 	for j := i + 1; j < len(atoms); j++ {
+		if atoms[j].kind == atomFloat {
+			continue
+		}
 		if a := &atoms[j]; a.kind == atomBreak || a.kind == atomChance || a.kind == atomSpace && a.wrap || canBreak(atoms, j) {
 			break
 		}
@@ -90,7 +102,7 @@ func clusterWidth(atoms []atom, i int) float64 {
 
 // intrinsicInlineWidth is how wide nodes are if lines only end where they must.
 func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
-	maxLine, cur, trailing := 0.0, 0.0, 0.0
+	maxLine, cur, trailing, floats := 0.0, 0.0, 0.0, 0.0
 	empty, space := true, false
 	flush := func() {
 		maxLine = max(maxLine, cur-trailing)
@@ -108,6 +120,8 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 			trailing += a.advance
 			empty, space = false, !a.keep
 		case atomChance:
+		case atomFloat:
+			floats += a.w
 		case atomGap:
 			cur += a.advance
 		default:
@@ -117,7 +131,7 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 	}
 	flush()
 	// Add tiny ceil slack so wrapped text never breaks unnecessarily on float rounding.
-	return math.Ceil(maxLine)
+	return math.Ceil(maxLine + max(floats, 0))
 }
 
 // wrapLines puts nodes on lines. What is out of the flow becomes a child of b.
@@ -180,7 +194,24 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	lineX, limit, ny := lineBoxBounds(penY)
 	penY = ny
 
+	var waiting []*atom // floats that go below the line
+	float := func(a *atom) {
+		fy := penY
+		if a.st.Clear == "left" || a.st.Clear == "right" || a.st.Clear == "both" {
+			fy = e.nextFloatClearY(fy, a.st.Clear)
+		}
+		e.addFloat(b, a.box, a.st.Float, x, fy, maxW)
+	}
 	flush := func(force bool) {
+		defer func() {
+			for _, a := range waiting {
+				float(a)
+			}
+			if len(waiting) > 0 {
+				waiting = nil
+				lineX, limit, penY = lineBoxBounds(penY)
+			}
+		}()
 		cur.trimSpace()
 		if len(cur.runs) == 0 {
 			if !force {
@@ -220,11 +251,39 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if !empty && !breakAll && canBreak(atoms, i) && cur.width+clusterWidth(atoms, i) > limit {
 			flush(false)
 		}
+		if empty && !breakAll && limit < maxW && (a.kind == atomWord || a.kind == atomImage || a.kind == atomBox) {
+			// What doesn't fit beside the floats goes below them.
+			for w := cur.width + clusterWidth(atoms, i); w > limit && limit < maxW; {
+				y, ok := e.nextFloatStepY(penY, strutH)
+				if !ok || y <= penY {
+					break
+				}
+				lineX, limit, penY = lineBoxBounds(y)
+			}
+		}
 		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Node: a.node, upright: a.upright}
 		switch a.kind {
 		case atomBreak:
 			flush(true)
 		case atomChance:
+		case atomFloat:
+			if a.box == nil {
+				continue
+			}
+			used := cur.width
+			if space && len(cur.runs) > 0 {
+				used -= cur.runs[len(cur.runs)-1].W
+			}
+			if !empty && (len(waiting) > 0 || used+a.w > limit) {
+				waiting = append(waiting, a)
+				continue
+			}
+			if float(a); empty {
+				lineX, limit, penY = lineBoxBounds(penY)
+			} else {
+				l, r := e.floatBoundsAt(penY, strutH, x, x+maxW)
+				lineX, limit = l, r-l
+			}
 		case atomGap:
 			cur.add(run)
 		case atomSpace:

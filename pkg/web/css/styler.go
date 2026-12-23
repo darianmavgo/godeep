@@ -496,13 +496,14 @@ func (a *Style) bakedEqual(b *Style) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Color == b.Color && a.BackgroundImage == b.BackgroundImage && a.MaskImage == b.MaskImage &&
+	return a.Color == b.Color && a.SVG.equal(b.SVG) && a.BackgroundImage == b.BackgroundImage && a.MaskImage == b.MaskImage &&
 		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After) && a.Placeholder.bakedEqual(b.Placeholder)
 }
 
 // inheritEqual reports whether children inherit the same from a and b.
 func (a *Style) inheritEqual(b *Style) bool {
-	return a == b || a.Color == b.Color && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
+	return a == b || a.Color == b.Color && a.SVG.equal(b.SVG) &&
+		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
 		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak &&
@@ -582,7 +583,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	}
 
 	// Elements with the same parent style and rules have the same style,
-	// unless their attributes take part.
+	// unless their attributes take part. Those of svg elements do so by value.
 	share := n.Get("style") == "" && n.Get("bgcolor") == ""
 	switch n.Tag {
 	case "table", "td", "th", "tr", "form":
@@ -604,6 +605,13 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			x *= 0x9e3779b97f4a7c15
 			x ^= x >> 29
 			h += x * 0xbf58476d1ce4e5b9
+		}
+		if svgElement(n) {
+			for i, a := range svgAttrs {
+				if v := n.Get(a); v != "" {
+					h = (h ^ maphash.String(nameSeed, v)) * (uint64(2*i) + 0x100000001b3)
+				}
+			}
 		}
 		key = shareKey{parent, h}
 		if st := s.shared[key]; st != nil {

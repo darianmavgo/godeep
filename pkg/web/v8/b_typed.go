@@ -1069,16 +1069,27 @@ const (
 func (iso *Isolate) fromBase64(s, alphabet, last string, limit int) (read int, out []byte, err error) {
 	bad := func(msg string) error { return iso.throw("SyntaxError", "%s", msg) }
 	const badChar = "Found a character that cannot be part of a valid base64 string."
+	u := value.UTF16(s)
 	if limit == 0 {
 		return 0, nil, nil
 	}
 	i := 0
 	var chunk [4]byte
 	k := 0
+	spaceByte := func(c uint16) bool {
+		return c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == ' '
+	}
 	space := func() {
-		for i < len(s) && strings.IndexByte("\t\n\f\r ", s[i]) >= 0 {
+		for i < len(u) && spaceByte(u[i]) {
 			i++
 		}
+	}
+	set := b64Std
+	if alphabet == "base64url" {
+		set = b64URL
+	}
+	valid := func(c uint16) bool {
+		return c < 128 && strings.IndexByte(set, byte(c)) >= 0
 	}
 	finish := func(strict bool) error {
 		n := uint32(chunk[0])<<18 | uint32(chunk[1])<<12
@@ -1096,9 +1107,29 @@ func (iso *Isolate) fromBase64(s, alphabet, last string, limit int) (read int, o
 		out = append(out, byte(n>>16))
 		return nil
 	}
+	// full is the result when the output buffer has no room for another byte.
+	// Trailing whitespace at the end of the string counts as read. Whitespace
+	// followed by more input stops at the last written chunk. A non-space
+	// character immediately after that chunk is a syntax error.
+	full := func() (int, []byte, error) {
+		if i == len(u) {
+			return len(u), out, nil
+		}
+		if !spaceByte(u[i]) {
+			return read, out, bad(badChar)
+		}
+		j := i
+		for j < len(u) && spaceByte(u[j]) {
+			j++
+		}
+		if j == len(u) {
+			return len(u), out, nil
+		}
+		return read, out, nil
+	}
 	for {
 		space()
-		if i >= len(s) {
+		if i >= len(u) {
 			if k > 0 {
 				if last == "stop-before-partial" {
 					return read, out, nil
@@ -1110,9 +1141,9 @@ func (iso *Isolate) fromBase64(s, alphabet, last string, limit int) (read int, o
 					return read, out, err
 				}
 			}
-			return len(s), out, nil
+			return len(u), out, nil
 		}
-		c := s[i]
+		c := u[i]
 		i++
 		if c == '=' {
 			if k < 2 {
@@ -1120,35 +1151,34 @@ func (iso *Isolate) fromBase64(s, alphabet, last string, limit int) (read int, o
 			}
 			space()
 			if k == 2 {
-				if i >= len(s) {
+				if i >= len(u) {
 					if last == "stop-before-partial" {
 						return read, out, nil
 					}
 					return read, out, bad("The base64 input terminates with a single character, excluding padding (=).")
 				}
-				if s[i] == '=' {
+				if u[i] == '=' {
 					i++
 					space()
 				} else {
 					return read, out, bad(badChar)
 				}
 			}
-			if i < len(s) {
+			if i < len(u) {
 				return read, out, bad(badChar)
 			}
 			if err := finish(last == "strict"); err != nil {
 				return read, out, err
 			}
-			return len(s), out, nil
+			if len(out) >= limit {
+				return full()
+			}
+			return len(u), out, nil
 		}
-		set := b64Std
-		if alphabet == "base64url" {
-			set = b64URL
-		}
-		d := strings.IndexByte(set, c)
-		if d < 0 {
+		if !valid(c) {
 			return read, out, bad(badChar)
 		}
+		d := strings.IndexByte(set, byte(c))
 		rem := limit - len(out)
 		if rem == 1 && k == 2 || rem == 2 && k == 3 {
 			return read, out, nil
@@ -1159,7 +1189,7 @@ func (iso *Isolate) fromBase64(s, alphabet, last string, limit int) (read int, o
 			out = append(out, byte(n>>16), byte(n>>8), byte(n))
 			k, read = 0, i
 			if len(out) == limit {
-				return read, out, nil
+				return full()
 			}
 		}
 	}

@@ -35,6 +35,59 @@ func (v *Vars) With(own map[string]string) *Vars {
 	return v
 }
 
+// expand puts values in place of the var() of the properties an element
+// declares over v. Those that need themselves, or something that isn't there,
+// become "", so that var() takes its fallback.
+func (v *Vars) expand(own map[string]string) {
+	const (
+		busy = iota + 1
+		done
+	)
+	var state map[string]int
+	var stack []string
+	var visit func(name string)
+	visit = func(name string) {
+		state[name] = busy
+		stack = append(stack, name)
+		val, ok := substVars(own[name], 0, func(of string, _ int) string {
+			if _, mine := own[of]; !mine {
+				return v.Get(of)
+			}
+			if state[of] == 0 && strings.Contains(own[of], "var(") {
+				visit(of)
+			}
+			if state[of] == busy { // all of the loop is lost
+				for i := len(stack) - 1; i >= 0; i-- {
+					if state[stack[i]] = -busy; stack[i] == of {
+						break
+					}
+				}
+			}
+			if state[of] == -busy {
+				return ""
+			}
+			return own[of]
+		})
+		loops := state[name] == -busy
+		if stack = stack[:len(stack)-1]; loops || !ok {
+			val = ""
+		} else if val == "" {
+			val = " "
+		}
+		own[name], state[name] = val, done
+	}
+	for name, val := range own {
+		if strings.Contains(val, "var(") {
+			if state == nil {
+				state = map[string]int{}
+			}
+			if state[name] == 0 {
+				visit(name)
+			}
+		}
+	}
+}
+
 func (v *Vars) equal(w *Vars) bool {
 	for v != w {
 		if v == nil || w == nil || !maps.Equal(v.own, w.own) {

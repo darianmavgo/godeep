@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,6 +38,9 @@ type Box struct {
 	CaretX   float64
 	CaretY   float64
 	CaretH   float64
+	Caption  [2]float64 // how much of the top and the bottom is a table's captions, which its background and border leave out
+	Merged   bool       // a cell whose borders are among its table's Rules
+	Rules    []Rule
 	base     float64 // the baseline, when no line has it (an empty text field)
 
 	Children  []*Box
@@ -168,13 +172,15 @@ type engine struct {
 	intrCache    map[intrKey]float64
 	posCB        [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
 	floats       []floatRect
-	pending      []*absChild // elements out of the flow that wait for the box they are placed in
-	held         []*absChild // those met on the line being put together
-	inside       *dom.Node   // the positioned inline element whose content is being collected
-	clamp        *int // lines left in the nearest box with -webkit-line-clamp
+	pending      []*absChild           // elements out of the flow that wait for the box they are placed in
+	held         []*absChild           // those met on the line being put together
+	inside       *dom.Node             // the positioned inline element whose content is being collected
+	clamp        *int                  // lines left in the nearest box with -webkit-line-clamp
 	stands       map[*dom.Node]upright // what standing has worked out
-	fill         *dom.Node // the form field that is about to be made as wide as what holds it
-	inFlow       *dom.Node // the block that is about to be laid out between others
+	fill         *dom.Node             // the form field that is about to be made as wide as what holds it
+	inFlow       *dom.Node             // the block that is about to be laid out between others
+	tables       map[intrKey]*table
+	anons        map[anonKey]*dom.Node
 	item         *dom.Node // the item of a flex box or a grid that is about to be laid out
 	tops         map[*dom.Node]knownTop
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
@@ -294,6 +300,12 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	font := st.FontSize
 	pad := resolveSides(st.Padding, font, cbW)
 	bw := st.BorderWidth
+	var tbl *table
+	if isTable(st) {
+		if tbl = e.tableOf(n, cbW); tbl.collapse {
+			bw, pad = tbl.border, [4]float64{}
+		}
+	}
 
 	ml, mlAuto := marginUsed(st.Margin[3], font, cbW)
 	mr, mrAuto := marginUsed(st.Margin[1], font, cbW)
@@ -366,11 +378,15 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			widthSet = true
 		} else if !widthSet && (st.Float == "left" || st.Float == "right") {
 			intr := e.intrinsicBorderBoxWidth(n, cbW) - pad[1] - pad[3] - bw[1] - bw[3]
-			if intr > 0 && intr < contentW {
+			if intr < contentW {
 				contentW = intr
 			}
 			widthSet = true
 		}
+	}
+	if tbl != nil {
+		contentW = tbl.tableWidth(contentW, widthSet || fill)
+		widthSet = true
 	}
 	// Apply min-width / max-width constraints.
 	if st.MaxWidth.Unit != css.UnitAuto {
@@ -386,6 +402,9 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 				widthSet = true
 			}
 		}
+	}
+	if tbl != nil && st.TableLayout != "fixed" {
+		contentW = max(contentW, tbl.least)
 	}
 	if isRepl && st.MaxHeight.Unit != css.UnitAuto {
 		if mh, ok := css.Resolve(st.MaxHeight, font, cbH); ok {
@@ -521,8 +540,8 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		contentH = e.layoutMenu(b, n, st, contentX, contentY, contentW, specH, heightSet)
 	case (n.Tag == "input" || n.Tag == "textarea") && len(n.Children) == 0:
 		contentH = e.layoutInput(b, n, st, contentX, contentY, contentW, specH, heightSet)
-	case st.Display == "table" || st.Display == "inline-table":
-		contentH = e.layoutTable(b, n, st, contentX, contentY, contentW, &absNodes)
+	case tbl != nil:
+		contentH = e.layoutTable(b, tbl, contentX, contentY, contentW, specH, heightSet, &absNodes)
 	case st.Display == "grid" || st.Display == "inline-grid":
 		contentH = e.layoutGrid(b, n, st, contentX, contentY, contentW, specH, heightSet, &absNodes)
 	case st.Display == "flex" || st.Display == "inline-flex":
@@ -1166,6 +1185,21 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		return total
 	}
 
+	if isTable(st) {
+		t := e.tableOf(n, cbW)
+		if t.collapse {
+			chrome = t.border[1] + t.border[3]
+		}
+		if w := st.Width; w.Unit != css.UnitAuto && w.Unit != css.UnitPercent {
+			if v, ok := css.Resolve(w, st.FontSize, cbW); ok {
+				if st.BoxSizing != "border-box" {
+					v += chrome
+				}
+				return max(clamp(v), t.least+chrome)
+			}
+		}
+		return max(clamp(t.most+chrome), t.least+chrome)
+	}
 	// Per CSS Sizing L3, percentage widths behave as auto during intrinsic sizing.
 	if st.Width.Unit != css.UnitAuto && st.Width.Unit != css.UnitPercent {
 		if w, ok := css.Resolve(st.Width, st.FontSize, cbW); ok {
@@ -1716,338 +1750,6 @@ func shiftBox(b *Box, dx, dy float64) {
 	}
 }
 
-// layoutTable implements basic CSS table layout (<thead>, <tbody>, <tfoot>, <tr>, <td>, <th>)
-// with colspan support, explicit cell widths, and equal-height row cells.
-func (e *engine) layoutTable(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW float64, absNodes *[]*dom.Node) float64 {
-	var rows []*dom.Node
-	var collectRows func(parent *dom.Node)
-	collectRows = func(parent *dom.Node) {
-		for _, ch := range parent.Children {
-			if ch.Type != dom.TypeElement {
-				continue
-			}
-			cst := e.style(ch)
-			if cst.Display == "none" {
-				continue
-			}
-			if cst.Position == "absolute" || cst.Position == "fixed" {
-				*absNodes = append(*absNodes, ch)
-				continue
-			}
-			switch ch.Tag {
-			case "tr":
-				rows = append(rows, ch)
-			case "thead", "tbody", "tfoot":
-				collectRows(ch)
-			default:
-				if cst.Display == "table-row" {
-					rows = append(rows, ch)
-				} else if cst.Display == "table-row-group" || cst.Display == "table-header-group" || cst.Display == "table-footer-group" {
-					collectRows(ch)
-				}
-			}
-		}
-	}
-	collectRows(n)
-	if len(rows) == 0 {
-		return 0
-	}
-
-	type cellItem struct {
-		node    *dom.Node
-		colSpan int
-	}
-	grid := make([][]cellItem, len(rows))
-	maxCols := 0
-	for ri, tr := range rows {
-		colCount := 0
-		for _, ch := range tr.Children {
-			if ch.Type != dom.TypeElement {
-				continue
-			}
-			cst := e.style(ch)
-			if cst.Display == "none" {
-				continue
-			}
-			if ch.Tag == "td" || ch.Tag == "th" || cst.Display == "table-cell" {
-				span := 1
-				if cs := strings.TrimSpace(ch.Get("colspan")); cs != "" {
-					if v, err := strconv.Atoi(cs); err == nil && v > 1 && v <= 64 {
-						span = v
-					}
-				}
-				grid[ri] = append(grid[ri], cellItem{node: ch, colSpan: span})
-				colCount += span
-			}
-		}
-		if colCount > maxCols {
-			maxCols = colCount
-		}
-	}
-	if maxCols == 0 {
-		return 0
-	}
-
-	// Determine column widths: respect explicit single-column widths, shrink-wrap
-	// narrow intrinsic columns (e.g. rank numbers or icon cells), and distribute
-	// remaining width proportionally across wider columns.
-	colW := make([]float64, maxCols)
-	fixed := make([]bool, maxCols)
-	pctFixed := make([]bool, maxCols)
-	usedW := 0.0
-	fixedCount := 0
-	for _, row := range grid {
-		col := 0
-		for _, item := range row {
-			if item.colSpan == 1 && col < maxCols && !fixed[col] {
-				cst := e.style(item.node)
-				if cst.Width.Unit != css.UnitAuto {
-					if w, ok := css.Resolve(cst.Width, cst.FontSize, contentW); ok && w > 0 {
-						if cst.BoxSizing != "border-box" {
-							pr, _ := css.Resolve(cst.Padding[1], cst.FontSize, contentW)
-							pl, _ := css.Resolve(cst.Padding[3], cst.FontSize, contentW)
-							w += pr + pl + cst.BorderWidth[1] + cst.BorderWidth[3]
-						}
-						colW[col] = w
-						fixed[col] = true
-						pctFixed[col] = cst.Width.Unit == css.UnitPercent
-						usedW += w
-						fixedCount++
-					}
-				}
-			}
-			col += item.colSpan
-		}
-	}
-	if remCols := maxCols - fixedCount; remCols > 0 {
-		// Measure intrinsic max text/image width for unfixed columns.
-		prefW := make([]float64, maxCols)
-		for _, row := range grid {
-			col := 0
-			for _, item := range row {
-				if item.colSpan == 1 && col < maxCols && !fixed[col] {
-					cst := e.style(item.node)
-					pr, _ := css.Resolve(cst.Padding[1], cst.FontSize, contentW)
-					pl, _ := css.Resolve(cst.Padding[3], cst.FontSize, contentW)
-					pad := pr + pl + cst.BorderWidth[1] + cst.BorderWidth[3] + 2
-					txt := strings.TrimSpace(item.node.TextContent())
-					face := e.fonts.Face(cst.FontFamily, cst.FontSize, cst.FontWeight, cst.FontStyle == "italic")
-					w := pad
-					if txt != "" {
-						w += face.Measure(txt)
-					} else if cw := e.intrinsicCellContentW(item.node, contentW); cw > 0 {
-						w += cw
-					} else {
-						w += 10
-					}
-					if w > prefW[col] {
-						prefW[col] = w
-					}
-				}
-				col += item.colSpan
-			}
-		}
-		// When percentage-width columns (e.g. width:100% on td.mbox-text) already
-		// consume contentW, give unfixed columns their intrinsic width and shrink
-		// the percentage column(s) to absorb the difference instead of splitting 50/50.
-		if usedW >= contentW-1 {
-			pctSum := 0.0
-			for i := 0; i < maxCols; i++ {
-				if pctFixed[i] {
-					pctSum += colW[i]
-				}
-			}
-			if pctSum > 0 {
-				unfixedSum := 0.0
-				for i := 0; i < maxCols; i++ {
-					if !fixed[i] {
-						w := prefW[i]
-						if w < 16 {
-							w = 16
-						}
-						if maxCap := contentW * 0.5; w > maxCap && maxCap > 16 {
-							w = maxCap
-						}
-						colW[i] = w
-						fixed[i] = true
-						usedW += w
-						unfixedSum += w
-						fixedCount++
-					}
-				}
-				excess := usedW - contentW
-				if excess > 0 && pctSum > 0 {
-					for i := 0; i < maxCols; i++ {
-						if pctFixed[i] {
-							cut := excess * (colW[i] / pctSum)
-							if colW[i]-cut < 20 {
-								cut = math.Max(0, colW[i]-20)
-							}
-							colW[i] -= cut
-							usedW -= cut
-						}
-					}
-				}
-				_ = unfixedSum
-			}
-		}
-		if remLeft := maxCols - fixedCount; remLeft > 0 {
-			equalShare := (contentW - usedW) / float64(remLeft)
-			if equalShare < 20 {
-				equalShare = contentW / float64(maxCols)
-			}
-			// Lock any column whose natural content fits comfortably inside an equal share,
-			// as long as at least one flexible column remains to absorb extra width.
-			flexCols := 0
-			for i := 0; i < maxCols; i++ {
-				if !fixed[i] && prefW[i] >= equalShare {
-					flexCols++
-				}
-			}
-			if flexCols > 0 {
-				for i := 0; i < maxCols; i++ {
-					if !fixed[i] && prefW[i] > 0 && prefW[i] < equalShare {
-						w := prefW[i]
-						if w < 16 {
-							w = 16
-						}
-						colW[i] = w
-						fixed[i] = true
-						usedW += w
-						fixedCount++
-					}
-				}
-			}
-			if rem := maxCols - fixedCount; rem > 0 {
-				remW := contentW - usedW
-				if remW < float64(rem)*20 {
-					remW = contentW / float64(maxCols) * float64(rem)
-				}
-				each := remW / float64(rem)
-				for i := 0; i < maxCols; i++ {
-					if !fixed[i] {
-						colW[i] = each
-					}
-				}
-			}
-		}
-	}
-	totalW := 0.0
-	for _, w := range colW {
-		totalW += w
-	}
-	if totalW > contentW && totalW > 0 {
-		scale := contentW / totalW
-		for i := range colW {
-			colW[i] *= scale
-		}
-	}
-
-	cy := contentY
-	for ri, row := range grid {
-		cx := contentX
-		col := 0
-		rowBoxes := make([]*Box, 0, len(row))
-		rowH := 0.0
-		if ri < len(rows) {
-			trSt := e.style(rows[ri])
-			if trSt.Height.Unit != css.UnitAuto {
-				if h, ok := css.Resolve(trSt.Height, trSt.FontSize, -1); ok && h > rowH {
-					rowH = h
-				}
-			}
-			if trSt.MinHeight.Unit != css.UnitAuto {
-				if mh, ok := css.Resolve(trSt.MinHeight, trSt.FontSize, -1); ok && mh > rowH {
-					rowH = mh
-				}
-			}
-		}
-		for _, item := range row {
-			cellW := 0.0
-			for k := 0; k < item.colSpan && col+k < maxCols; k++ {
-				cellW += colW[col+k]
-			}
-			if cellW <= 0 {
-				cellW = contentW / float64(maxCols)
-			}
-			cb := e.layoutBlock(item.node, cx, cy, cellW, -1)
-			if cb != nil {
-				cb.W = cellW
-				if cb.H > rowH {
-					rowH = cb.H
-				}
-				rowBoxes = append(rowBoxes, cb)
-			}
-			cx += cellW
-			col += item.colSpan
-		}
-		for _, cb := range rowBoxes {
-			if cb.H < rowH {
-				extra := rowH - cb.H
-				va := "middle"
-				if cb.Style != nil && cb.Style.VerticalAlign != "" && cb.Style.VerticalAlign != "baseline" {
-					va = cb.Style.VerticalAlign
-				}
-				var dy float64
-				switch va {
-				case "middle":
-					dy = extra / 2
-				case "bottom":
-					dy = extra
-				}
-				if dy != 0 {
-					shiftBoxContents(cb, 0, dy)
-				}
-				cb.ContentH += extra
-				cb.H = rowH
-			}
-			b.Children = append(b.Children, cb)
-		}
-		cy += rowH
-	}
-	return cy - contentY
-}
-
-// intrinsicCellContentW estimates the horizontal width of non-text descendants
-// inside an empty-text table cell (e.g., an icon <img> or fixed-width <div>).
-func (e *engine) intrinsicCellContentW(cell *dom.Node, cbW float64) float64 {
-	best := 0.0
-	var walk func(*dom.Node)
-	walk = func(n *dom.Node) {
-		for _, ch := range n.Children {
-			if ch.Type != dom.TypeElement {
-				continue
-			}
-			cst := e.style(ch)
-			if cst.Display == "none" {
-				continue
-			}
-			ml, _ := css.Resolve(cst.Margin[3], cst.FontSize, cbW)
-			mr, _ := css.Resolve(cst.Margin[1], cst.FontSize, cbW)
-			pl, _ := css.Resolve(cst.Padding[3], cst.FontSize, cbW)
-			pr, _ := css.Resolve(cst.Padding[1], cst.FontSize, cbW)
-			extra := ml + mr + cst.BorderWidth[1] + cst.BorderWidth[3]
-			if cst.BoxSizing != "border-box" {
-				extra += pl + pr
-			}
-			if cst.Width.Unit != css.UnitAuto && cst.Width.Unit != css.UnitPercent {
-				if w, ok := css.Resolve(cst.Width, cst.FontSize, cbW); ok && w+extra > best {
-					best = w + extra
-				}
-			}
-			if img, ok := e.replacedElem(ch); ok {
-				iw, _ := intrinsic(ch, img)
-				if iw+extra > best {
-					best = iw + extra
-				}
-			}
-			walk(ch)
-		}
-	}
-	walk(cell)
-	return best
-}
-
 func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {
 	if n.Tag != "img" && n.Tag != "canvas" && n.Tag != "video" && n.Tag != "svg" {
 		return nil, false
@@ -2249,6 +1951,9 @@ func (e *engine) containsBlock(n *dom.Node) bool {
 		return false
 	}
 	for _, c := range e.composedChildren(n) {
+		if c.Type == dom.TypeElement && floats(e.style(c)) {
+			continue // it goes beside the line it is on
+		}
 		if e.isBlock(c) || e.containsBlock(c) {
 			return true
 		}
@@ -2269,7 +1974,7 @@ func isAtomicInlineDisplay(d string) bool {
 func (e *engine) partition(n *dom.Node) []segment {
 	hasBlock := false
 	for _, c := range e.composedChildren(n) {
-		if e.isBlock(c) || e.containsBlock(c) {
+		if e.isBlock(c) || e.containsBlock(c) || c.Type == dom.TypeElement && tablePart(e.style(c).Display) {
 			hasBlock = true
 			break
 		}
@@ -2290,8 +1995,27 @@ func (e *engine) partition(n *dom.Node) []segment {
 	var addChildren func(parent *dom.Node)
 	addChildren = func(parent *dom.Node) {
 		closedDetails := parent.Type == dom.TypeElement && parent.Tag == "details" && !parent.HasAttr("open")
-		for _, c := range e.composedChildren(parent) {
+		var parts []*dom.Node // of a table that isn't there
+		for _, c := range append(slices.Clip(e.composedChildren(parent)), nil) {
+			if c != nil && c.Type == dom.TypeElement && tablePart(e.style(c).Display) && !outOfFlow(e.style(c)) {
+				if len(parts) == 0 {
+					flush()
+				}
+				parts = append(parts, c)
+				continue
+			}
+			if len(parts) > 0 && (c == nil || !space(c)) {
+				segs = append(segs, segment{block: e.anonymous(parent, parts, "table")})
+				parts = nil
+			}
+			if c == nil || len(parts) > 0 {
+				continue
+			}
 			if closedDetails && (c.Type != dom.TypeElement || c.Tag != "summary") {
+				continue
+			}
+			if len(inl) > 0 && c.Type == dom.TypeElement && floats(e.style(c)) {
+				inl = append(inl, c) // it goes beside the line it is on
 				continue
 			}
 			if e.isBlock(c) {
@@ -2317,6 +2041,11 @@ func (e *engine) partition(n *dom.Node) []segment {
 	return segs
 }
 
+// floats reports whether something with this style goes to a side.
+func floats(st *css.Style) bool {
+	return st.Display != "none" && !outOfFlow(st) && (st.Float == "left" || st.Float == "right")
+}
+
 func (e *engine) isBlock(n *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement {
 		return false
@@ -2332,7 +2061,7 @@ func (e *engine) isBlock(n *dom.Node) bool {
 		return true
 	}
 	switch st.Display {
-	case "block", "flex", "grid", "table", "table-row", "list-item":
+	case "block", "flex", "grid", "table", "list-item", "table-caption":
 		return true
 	}
 	return false
@@ -2450,6 +2179,18 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		*out = append(*out, atom{kind: atomChance, st: st, wrap: e.wraps(n)})
 		return
 	}
+	if floats(st) {
+		a := atom{kind: atomFloat, st: st, node: n}
+		if forMeasure {
+			ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
+			mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
+			a.w = e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
+		} else if a.box = e.layoutBlock(n, 0, 0, cbW, cbH); a.box != nil {
+			a.w = a.box.Margin[3] + a.box.W + a.box.Margin[1]
+		}
+		*out = append(*out, a)
+		return
+	}
 	framedPicture := false // it's laid out as a box
 	if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" || n.Tag == "svg" {
 		if st.Display == "block" {
@@ -2509,7 +2250,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		slotW := cbW
 		if st.Width.Unit == css.UnitAuto {
 			iw := e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
-			if iw > 0 && iw < slotW {
+			if iw < slotW {
 				slotW = iw
 			}
 		}

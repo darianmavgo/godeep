@@ -100,7 +100,7 @@ func TestTableZeroHeightZeroFontHeaderRow(t *testing.T) {
 		thead tr { height: 0 !important; font-size: 0 !important; }
 		th { padding: 0; }
 	</style></head><body style="margin:0">
-		<table style="width:400px">
+		<table style="width:400px;border-spacing:0">
 			<thead><tr><th id="h1">Name</th><th id="h2">Date</th></tr></thead>
 			<tbody><tr><td id="d1">.github</td><td id="d2">2 weeks ago</td></tr></tbody>
 		</table>
@@ -117,7 +117,7 @@ func TestTableZeroHeightZeroFontHeaderRow(t *testing.T) {
 
 func TestTableCellVerticalAlign(t *testing.T) {
 	doc, styles := styled(t, `<body style="margin:0">
-		<table cellpadding="0" style="width:300px"><tbody>
+		<table cellpadding="0" cellspacing="0" style="width:300px"><tbody>
 			<tr style="height:60px">
 				<td id="mid"><div id="midc" style="height:30px"></div></td>
 				<td id="top" valign="top"><div id="topc" style="height:30px"></div></td>

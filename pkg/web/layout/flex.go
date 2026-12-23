@@ -179,6 +179,12 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 	atoms := e.collect(nodes, cbW, -1, true)
 	w := 0.0
 	for i := range atoms {
+		if a := &atoms[i]; a.kind == atomFloat {
+			ml, _ := marginUsed(a.st.Margin[3], a.st.FontSize, cbW)
+			mr, _ := marginUsed(a.st.Margin[1], a.st.FontSize, cbW)
+			w = max(w, e.minContentWidth(a.node, cbW)+ml+mr)
+			continue
+		}
 		if i == 0 || canBreak(atoms, i) || atoms[i-1].kind == atomSpace || atoms[i-1].kind == atomChance {
 			if k := atoms[i].kind; k != atomSpace && k != atomBreak && k != atomChance {
 				w = max(w, clusterWidth(atoms, i))
@@ -189,7 +195,7 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 }
 
 // minContentWidth is the width of the border box of n when every line that
-// can end does. Of a table it is a lower bound.
+// can end does.
 func (e *engine) minContentWidth(n *dom.Node, cbW float64) float64 {
 	key := intrKey{node: n, cbW: int64(math.Round(cbW * 4)), min: true}
 	if v, ok := e.intrCache[key]; ok {
@@ -211,6 +217,14 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 			return 0 // it gives way
 		}
 		return e.intrinsicBorderBoxWidth(n, cbW)
+	}
+	if isTable(st) {
+		t := e.tableOf(n, cbW)
+		if t.collapse {
+			return t.least + t.border[1] + t.border[3]
+		}
+		pad := resolveSides(st.Padding, st.FontSize, cbW)
+		return t.least + pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
 	}
 	if ownWidth && st.Width.Unit != css.UnitAuto && st.Width.Unit != css.UnitPercent {
 		return e.intrinsicBorderBoxWidth(n, cbW)
@@ -351,7 +365,9 @@ func (e *engine) stretch(b *Box, by float64) {
 		}
 		items = append(items, c)
 	}
-	autoMargin := func(c *Box, side int) bool { return !c.Anon && c.Style != nil && c.Style.Margin[side].Unit == css.UnitAuto }
+	autoMargin := func(c *Box, side int) bool {
+		return !c.Anon && c.Style != nil && c.Style.Margin[side].Unit == css.UnitAuto
+	}
 	if st.FlexDirection == "column" || st.FlexDirection == "column-reverse" {
 		grow, autos := 0.0, 0.0
 		for _, c := range items {
