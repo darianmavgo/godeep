@@ -212,7 +212,7 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 	}
 	m := xf.Metrics()
 	f := &Face{
-		Face:     kernedFace{xf, sizePx * 64 / float64(ff.f.UnitsPerEm())},
+		Face:     &fallbackFace{Face: xf, own: ff.f, size: sizePx, bold: weight >= 600},
 		Size:     sizePx,
 		Ascent:   math.Round(float64(m.Ascent) / 64),
 		Descent:  math.Round(float64(m.Descent) / 64),
@@ -276,15 +276,4 @@ func (f *Face) Measure(s string) float64 {
 		adv += a
 	}
 	return float64(adv) / 64
-}
-
-// kernedFace corrects opentype.Face.Kern, which gives font units, whatever the
-// size of the font.
-type kernedFace struct {
-	font.Face
-	scale float64 // from font units to 1/64 pixels
-}
-
-func (f kernedFace) Kern(a, b rune) fixed.Int26_6 {
-	return fixed.Int26_6(math.Round(float64(f.Face.Kern(a, b)) * f.scale))
 }

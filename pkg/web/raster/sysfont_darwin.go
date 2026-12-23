@@ -23,6 +23,12 @@ func init() {
 		}
 		builtin[fam] = append(builtin[fam], &fontFile{f: f, weight: weight, italic: italic})
 	}
+	addFallbacks(
+		[2]string{"/System/Library/Fonts/Apple Symbols.ttf", ""},
+		[2]string{"/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc"},
+		[2]string{"/System/Library/Fonts/Hiragino Sans GB.ttc", ""},
+		[2]string{"/System/Library/Fonts/AppleSDGothicNeo.ttc", ""},
+	)
 	// Sans-serif (Arial / Helvetica)
 	loadFile("sys-sans", "/System/Library/Fonts/Supplemental/Arial.ttf", 400, false)
 	loadFile("sys-sans", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 700, false)

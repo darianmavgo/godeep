@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-417 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
+418 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -999,6 +999,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | SVG stroke/currentColor and system font fallback | 2026-12-20 16:08 |  |  | Added SVG stroke/stroke-width/stroke-opacity/currentColor rendering across rect/circle/ellipse/line/polyline/polygon/path and comma-separated font-family fallback resolution; 5x host tests, nofakes, and applem1 build pass; not tested on Parallels or native Mac yet |
 | Web fonts (@font-face, WOFF2) | 2026-12-22 21:15 |  | 2026-12-22 21:30 | On the M1 Pro with 93dbe1f4 YouTube draws in Roboto, and w3schools in its own font with its icons. Still wrong there: ecstuning.com's phone, chat, search and cart icons are empty boxes |
 | Windows Verdana and Arial system font loading | 2026-12-22 07:50 |  |  | Loaded native Windows arial.ttf and verdana.ttf families in sysfont_windows.go; verified via pkg/web/raster (50x) and HN/Wikipedia webref diffs. |
+| fallback fonts | 2026-12-23 02:16 |  |  | A character that a page's fonts lack comes from another font: on every godeep the terminals' font (arrows, check marks and other symbols: w3schools' Home and Next buttons), on Windows and macOS also the system's symbol, Japanese, Chinese and Korean fonts. Joiners and variation selectors draw nothing. Same characters as Chrome on Windows; not run on macOS. Bare metal still has no Japanese, Chinese or Korean font: that needs a font file in the image |
 | icon fonts | 2026-12-22 21:48 |  | 2026-12-22 21:53 | Icons that a page writes as a word (Material Symbols: search) are drawn with the font's own picture, and font names written with a backslash (Font Awesome 5) are found: ecstuning.com's phone, chat, search and cart icons show on Windows. On the M1 Pro: with bc09258e ecstuning.com shows its phone, chat, search and cart icons; fonts.google.com not rechecked |
 | kerning | 2026-12-22 22:07 |  |  | Pairs such as To and AV stand as far apart as the font says, also in web fonts, and are measured as they are drawn, so words have no odd gaps. x/image gave the kerning in font units whatever the size. Windows only so far |
 

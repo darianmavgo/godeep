@@ -29,6 +29,14 @@ func init() {
 		}
 		builtin[fam] = append(builtin[fam], &fontFile{f: f, weight: weight, italic: italic})
 	}
+	at := func(name string) string { return filepath.Join(fontsDir, name) }
+	addFallbacks(
+		[2]string{at("seguisym.ttf"), ""},
+		[2]string{at("YuGothR.ttc"), at("YuGothB.ttc")},
+		[2]string{at("msgothic.ttc"), ""},
+		[2]string{at("msyh.ttc"), at("msyhbd.ttc")},
+		[2]string{at("malgun.ttf"), at("malgunbd.ttf")},
+	)
 	// Sans-serif (Segoe UI — Windows 11 native system font with broad Latin/Cyrillic/Greek/Arabic coverage)
 	loadFile("sys-sans", "segoeui.ttf", 400, false)
 	loadFile("sys-sans", "segoeuib.ttf", 700, false)

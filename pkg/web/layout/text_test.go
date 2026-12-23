@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -25,6 +26,8 @@ func lineTexts(b *Box) []string {
 func TestWrapText(t *testing.T) {
 	// In Go Mono at 10 px every character is 6 px wide: 10 fit in 61.
 	const mono = "font:10px Go Mono;width:61px;"
+	// Chinese characters have the width of whichever font has them.
+	wide := fmt.Sprintf("width:%.1fpx", 10.1*skia.NewFonts().Face("Go Mono", 10, 400, false).Measure("一"))
 	const clamp = "display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2;"
 	for _, c := range []struct{ name, style, html, want string }{
 		{"normal", "", "one  two\nthree four", "one two|three four"},
@@ -44,9 +47,9 @@ func TestWrapText(t *testing.T) {
 		{"hyphen breaks", "", "abcd well-known", "abcd well-|known"},
 		{"minus", "", "abcdefgh -10", "abcdefgh|-10"},
 		{"wbr", "", "abcdef<wbr>ghijkl", "abcdef|ghijkl"},
-		{"chinese", "", "一二三四五六七八九十甲乙。丙", "一二三四五六七八九十|甲乙。丙"},
-		{"chinese full stop", "", "一二三四五六七八九十。丙", "一二三四五六七八九|十。丙"},
-		{"chinese keep-all", "word-break:keep-all", "一二三四五六七八九十甲", "一二三四五六七八九十甲"},
+		{"chinese", wide, "一二三四五六七八九十甲乙。丙", "一二三四五六七八九十|甲乙。丙"},
+		{"chinese full stop", wide, "一二三四五六七八九十。丙", "一二三四五六七八九|十。丙"},
+		{"chinese keep-all", "word-break:keep-all;" + wide, "一二三四五六七八九十甲", "一二三四五六七八九十甲"},
 		{"ellipsis", "white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "one two three", "one two t…"},
 		{"ellipsis not needed", "white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "one two", "one two"},
 		{"ellipsis without overflow", "white-space:nowrap;text-overflow:ellipsis", "one two three", "one two three"},
