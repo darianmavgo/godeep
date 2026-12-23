@@ -2,6 +2,7 @@ package ast
 
 import (
 	"math/big"
+	"slices"
 	"strconv"
 
 	"godeep/pkg/web/v8/value"
@@ -48,6 +49,7 @@ type Var struct {
 	Import   bool // stands for a variable of another module
 	Exported bool // by a module; V8 lets writing such a const fail before it checks for initialization
 	initSeq  int
+	twice    bool // a plain function in a block, which sloppy code may declare again
 	exprs    bool // parameter with an initializer or computed key near it, so it can be used too early
 }
 
@@ -272,7 +274,7 @@ func (r *resolver) varIn(s *Scope, id *Ident, kind VarKind) {
 func (r *resolver) declLex(id *Ident, kind VarKind) *Var {
 	s := r.s
 	if v := s.Lookup(id.Name); v != nil {
-		if !(kind == VarFunc && v.Kind == VarFunc && !r.fn.Strict) && v.Kind != VarImplicit {
+		if !(kind == VarFunc && v.twice) && v.Kind != VarImplicit {
 			r.dup(id)
 		}
 		if v.Kind != VarImplicit {
@@ -345,7 +347,12 @@ func (r *resolver) declareAll(body []Stmt, fnTop bool) {
 
 func (r *resolver) declFunc(f *FuncDecl, fnTop bool) {
 	if !fnTop {
-		r.declLex(&Ident{Name: f.Name, Pos: f.Fn.Pos}, VarFunc)
+		id := &Ident{Name: f.Name, Pos: f.Fn.Pos}
+		plain := !f.Fn.Async && !f.Fn.Generator && !r.fn.Strict
+		if v := r.s.Lookup(f.Name); v != nil && !plain && v.Kind != VarImplicit {
+			r.dup(id)
+		}
+		r.declLex(id, VarFunc).twice = plain
 		return
 	}
 	if r.fn == r.prog.Fn {
@@ -543,7 +550,7 @@ func (r *resolver) stmt(s Stmt) {
 		}
 		r.expr(s.Init)
 		if s.Method != nil {
-			r.function(s.Method)
+			r.ident(s.Method)
 		}
 	case *StaticBlock:
 		r.function(s.Fn)
@@ -971,8 +978,12 @@ func (r *resolver) class(c *ClassExpr) {
 					v.Method = true
 				}
 				field(m.Static)
-				priv[si] = append(priv[si], &FieldDef{Key: m.Key, Method: m.Fn, Kind: m.Kind})
-				continue
+				r.keys++
+				name := ".method" + strconv.Itoa(r.keys)
+				private.add(&Var{Name: name, Kind: VarImplicit})
+				m.KeyVar = &Ident{Name: name}
+				r.ident(m.KeyVar)
+				priv[si] = append(priv[si], &FieldDef{Key: m.Key, Method: &Ident{Name: name}, Kind: m.Kind})
 			}
 			r.function(m.Fn)
 		}
@@ -1057,7 +1068,7 @@ func (r *resolver) resolveRef(f *ref) {
 			dyn = true
 		}
 	}
-	if id.Name[0] == '#' && !r.opt.PrivateEnv {
+	if id.Name[0] == '#' && (!r.opt.PrivateEnv || r.opt.Private != nil && !slices.Contains(r.opt.Private, id.Name)) {
 		r.p.fail(id.Pos, "Private field '%s' must be declared in an enclosing class", id.Name)
 	}
 	id.Dynamic = dyn || r.opt.Eval

@@ -472,7 +472,9 @@ func (iso *Isolate) installPromise() {
 				if v, bad := finish(cp, vals); bad {
 					return cp.promise, cp.reject(ctx, v)
 				} else if name != "race" {
-					return cp.promise, cp.resolve(ctx, v)
+					if err := cp.resolve(ctx, v); err != nil {
+						return fail(err)
+					}
 				}
 			}
 			return cp.promise, nil

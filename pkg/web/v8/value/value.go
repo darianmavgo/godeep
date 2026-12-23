@@ -464,7 +464,10 @@ func (v Value) Typeof() string {
 		return "bigint"
 	case KindObject:
 		if v.Obj() != nil && v.Obj().ProxyData() != nil {
-			return v.Obj().ProxyData().Target.Typeof()
+			if v.Obj().ProxyData().Callable {
+				return "function"
+			}
+			return "object"
 		}
 		return "object"
 	default:
@@ -561,9 +564,7 @@ func compareBigIntNumber(b *big.Int, f float64) (int, bool) {
 	if math.IsInf(f, -1) {
 		return 1, true
 	}
-	bf := new(big.Float).SetPrec(256).SetInt(b)
-	ff := new(big.Float).SetPrec(256).SetFloat64(f)
-	return bf.Cmp(ff), true
+	return new(big.Float).SetInt(b).Cmp(new(big.Float).SetFloat64(f)), true
 }
 
 // Add implements JavaScript + (numeric addition or string concatenation).

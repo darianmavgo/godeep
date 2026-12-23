@@ -575,6 +575,11 @@ func (c *compiler) enter(s *ast.Scope, body []ast.Stmt) {
 	if s.NeedsEnv() {
 		c.push(&ctl{kind: ctlEnv})
 	}
+	c.hoistBlock(body)
+}
+
+// hoistBlock makes the functions declared in body.
+func (c *compiler) hoistBlock(body []ast.Stmt) {
 	for _, st := range body {
 		for {
 			l, ok := st.(*ast.LabeledStmt)
@@ -1169,12 +1174,7 @@ func (c *compiler) switchStmt(s *ast.SwitchStmt, labels []string) {
 	d := c.star()
 	c.enter(s.Scope, nil)
 	for _, k := range s.Cases {
-		for _, st := range k.Body {
-			if f, ok := st.(*ast.FuncDecl); ok {
-				c.closure(f.Fn, "")
-				c.initVar(f.Id.Var)
-			}
-		}
+		c.hoistBlock(k.Body)
 	}
 	l := c.push(&ctl{plain: true, labels: labels})
 	jumps := make([]int, len(s.Cases))
@@ -1260,6 +1260,7 @@ func (c *compiler) tryStmt(s *ast.TryStmt) {
 		if c.completion >= 0 {
 			saved = c.tmp()
 			c.emit(OpMov, c.completion, saved, 0)
+			c.empty() // for a break or continue out of the finally block
 		}
 		c.block(s.Finally)
 		if saved >= 0 {

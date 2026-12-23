@@ -54,6 +54,7 @@ func (s V8Summary) Format() string {
 
 func (r *Runtime) initV8Host() {
 	r.v8iso = v8.NewIsolate(v8.DefaultTierConfig())
+	r.v8iso.SetCanBlock(false)
 	r.bindV8Console()
 	r.initUncaught()
 	r.initBase64()

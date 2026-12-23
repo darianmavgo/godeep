@@ -161,7 +161,7 @@ func (iso *Isolate) installCollections() {
 		m.Set(arg(a, 0), V{})
 		return this, nil
 	})
-	upsert := func(p *value.Object, name string, get func(this V) (has func(V) (V, bool), set func(k, v V) error, err error)) {
+	upsert := func(p *value.Object, name string, check func(k V) error, get func(this V) (has func(V) (V, bool), set func(k, v V) error, err error)) {
 		iso.method(p, "getOrInsert", 2, func(_ Ctx, this V, a []V) (V, error) {
 			has, set, err := get(this)
 			if err != nil {
@@ -181,6 +181,9 @@ func (iso *Isolate) installCollections() {
 				return V{}, err
 			}
 			k := a[0]
+			if err := check(k); err != nil {
+				return V{}, err
+			}
 			if k.Kind() == value.KindNumber && k.Num() == 0 {
 				k = value.Smi(0)
 			}
@@ -194,7 +197,7 @@ func (iso *Isolate) installCollections() {
 			return v, set(k, v)
 		})
 	}
-	upsert(mp, "Map", func(this V) (func(V) (V, bool), func(k, v V) error, error) {
+	upsert(mp, "Map", func(V) error { return nil }, func(this V) (func(V) (V, bool), func(k, v V) error, error) {
 		m, err := thisMap("getOrInsert", this)
 		if err != nil {
 			return nil, nil, err
@@ -337,12 +340,8 @@ func (iso *Isolate) installCollections() {
 		}
 	}
 	setOp("union", func(ctx Ctx, m *value.JSMap, r setRecord) (V, error) {
-		out := clone(m)
-		first := true
-		err := keys(ctx, r, func(v V) bool {
-			if first {
-				out, first = clone(m), false
-			}
+		var out *value.JSMap
+		err := keysFrom(ctx, r, func() { out = clone(m) }, func(v V) bool {
 			out.Set(v, V{})
 			return true
 		})
@@ -465,7 +464,12 @@ func (iso *Isolate) installCollections() {
 		}
 		return this, err
 	})
-	upsert(wmp, "WeakMap", func(this V) (func(V) (V, bool), func(k, v V) error, error) {
+	upsert(wmp, "WeakMap", func(k V) error {
+		if !value.CanBeWeak(k) {
+			return iso.typeError("Invalid value used as weak map key")
+		}
+		return nil
+	}, func(this V) (func(V) (V, bool), func(k, v V) error, error) {
 		m, err := thisWM("getOrInsert", this)
 		if err != nil {
 			return nil, nil, err

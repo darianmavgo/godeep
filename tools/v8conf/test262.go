@@ -373,6 +373,9 @@ func run262(own, dir fs.FS, name string, limit time.Duration) (r result) {
 		name string
 	}
 	var pre []script
+	if rec.flags["CanBlockIsFalse"] {
+		iso.SetCanBlock(false)
+	}
 	if !rec.flags["raw"] {
 		pre = append(pre, script{dir, "harness/sta.js"}, script{dir, "harness/assert.js"}, script{own, "harness-adapt.js"})
 		if strings.HasPrefix(rel, "built-ins/Atomics/") {
@@ -423,11 +426,14 @@ func run262(own, dir fs.FS, name string, limit time.Duration) (r result) {
 	finished := func() bool {
 		return !rec.flags["async"] || len(printed) > 0 && strings.HasPrefix(printed[len(printed)-1], "Test262:Async")
 	}
-	for n := 0; err == nil && n < 100000 && !finished(); n++ {
+	for n := 0; err == nil && (n < 100000 || len(timers) > 0) && !finished(); n++ {
 		switch {
 		case n%2 == 0 && iso.DeliverWorkerMessages(ctx) > 0:
 			err = iso.DrainMicrotasks(ctx) // some may only be read by getMessage
 		case len(timers) > 0:
+			if n > 1000 {
+				time.Sleep(100 * time.Microsecond) // it polls; let the agents run
+			}
 			t := timers[0]
 			timers = timers[1:]
 			if _, err = iso.Call(ctx, t.fn, value.Undefined(), nil); err == nil {
