@@ -741,7 +741,11 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		ws.cacheImg = image.NewNRGBA(image.Rect(0, 0, viewPx.X, viewPx.Y))
 	}
 	ws.cacheImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
-	ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
+	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
+		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, scale, ws.focused, ws.cacheScrollY)
+	} else {
+		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
+	}
 	ws.cacheImg.Rect = image.Rect(0, 0, viewPx.X, viewPx.Y)
 
 	ws.box = ws.page.LayoutBox(viewCSSW, ws.focused)
@@ -755,7 +759,9 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		ws.scrollY = ws.scrollMx
 	}
 
-	ws.cacheOp = paint.NewImageOp(ws.cacheImg)
+	// A page is opaque, so its pixels are the same in both formats, and Gio
+	// makes no copy of an RGBA. It has drawn it before the next frame.
+	ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
 	ws.cacheValid = true
 	ws.dirtyLayout = false
 	ws.dirtyPaint = false
@@ -1307,7 +1313,6 @@ func (w *Tab) scrollWebBy(deltaCSS float64) {
 	if math.Abs(next-ws.scrollY) > 0.01 {
 		ws.scrollY = next
 		ws.page.ScrollTo(0, ws.scrollY)
-		ws.dirtyPaint = true
 	}
 }
 
@@ -1330,7 +1335,6 @@ func (w *Tab) smoothScrollWebTo(targetCSS float64) {
 		if math.Abs(diff) > 0.01 {
 			ws.scrollY = ws.scrollTarget
 			ws.page.ScrollTo(0, ws.scrollY)
-			ws.dirtyPaint = true
 		}
 		return
 	}
@@ -1338,7 +1342,6 @@ func (w *Tab) smoothScrollWebTo(targetCSS float64) {
 	ws.scrollY += diff * 0.35
 	ws.page.ScrollTo(0, ws.scrollY)
 	ws.scrollAnimating = true
-	ws.dirtyPaint = true
 }
 
 func (w *Tab) smoothScrollWebBy(deltaCSS float64) {
@@ -1377,13 +1380,11 @@ func (w *Tab) advanceSmoothScroll(now time.Time) bool {
 		ws.scrollAnimating = false
 		ws.scrollLastFrame = time.Time{}
 		ws.page.ScrollTo(0, ws.scrollY)
-		ws.dirtyPaint = true
 		return false
 	}
 	alpha := 1.0 - math.Exp(-dt.Seconds()*18.0)
 	ws.scrollY += diff * alpha
 	ws.page.ScrollTo(0, ws.scrollY)
-	ws.dirtyPaint = true
 	return true
 }
 

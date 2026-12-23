@@ -7,8 +7,6 @@ import (
 	"math"
 
 	xdraw "golang.org/x/image/draw"
-	"golang.org/x/image/font"
-	"golang.org/x/image/math/fixed"
 )
 
 // Fill paints r with c. Opaque colors replace pixels; others are blended.
@@ -192,11 +190,11 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 			draw.Draw(dst, vis, src, sp, draw.Over)
 			return
 		}
-		op := draw.Over
 		if isOpaque {
-			op = draw.Src
+			scale(dst.SubImage(vis).(*image.NRGBA), scaleTo(r, sb, cover), src, sb, true)
+		} else {
+			xdraw.BiLinear.Transform(dst.SubImage(vis).(*image.NRGBA), scaleTo(r, sb, cover), src, sb, draw.Over, nil)
 		}
-		xdraw.BiLinear.Transform(dst.SubImage(vis).(*image.NRGBA), scaleTo(r, sb, cover), src, sb, op, nil)
 		return
 	}
 
@@ -273,9 +271,9 @@ func roundedRectCoverage(px, py, x0, y0, x1, y1 float64, radii Radii) float64 {
 	}
 	qx := math.Abs(px-cx) - hx
 	qy := math.Abs(py-cy) - hy
-	outX := math.Max(qx, 0)
-	outY := math.Max(qy, 0)
-	sd := math.Hypot(outX, outY) + math.Min(math.Max(qx, qy), 0) - r
+	outX := max(qx, 0)
+	outY := max(qy, 0)
+	sd := hypot(outX, outY) + min(max(qx, qy), 0) - r
 	cov := 0.5 - sd
 	if cov <= 0 {
 		return 0
@@ -284,6 +282,23 @@ func roundedRectCoverage(px, py, x0, y0, x1, y1 float64, radii Radii) float64 {
 		return 1
 	}
 	return cov
+}
+
+// hypot is math.Hypot, and quick along the sides of a box.
+func hypot(x, y float64) float64 {
+	if x == 0 || y == 0 {
+		return x + y
+	}
+	return math.Hypot(x, y)
+}
+
+// rowMiddle is the pixels from m0 to m1 of the row with centre py that are
+// between the corners of a rounded rectangle, where roundedRectCoverage is
+// cov for all.
+func rowMiddle(py, x0, y0, x1, y1 float64, radii Radii) (m0, m1 int, cov float64) {
+	in := radii.Max() + 1
+	m0, m1 = int(math.Ceil(x0+in)), int(math.Floor(x1-in))
+	return m0, max(m0, m1), min(max(0.5+min(py-y0, y1-py), 0), 1)
 }
 
 // FillRoundedRect fills a rounded rectangle with anti-aliased corners.
@@ -321,7 +336,16 @@ func FillRoundedRect(dst *image.NRGBA, x, y, w, h float64, radii Radii, c color.
 		for pyi := by0; pyi < by1; pyi++ {
 			py := float64(pyi) + 0.5
 			row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+			m0, m1, mid := rowMiddle(py, rx0, ry0, rx1, ry1, radii)
+			m0, m1 = max(m0, x0), min(m1, x1)
 			for pxi := x0; pxi < x1; pxi++ {
+				if pxi == m0 && m0 < m1 {
+					c := c
+					c.A = uint8(math.Round(float64(c.A) * mid))
+					fillPixels(dst, m0, pyi, m1, pyi+1, c)
+					pxi = m1 - 1
+					continue
+				}
 				px := float64(pxi) + 0.5
 				cov := roundedRectCoverage(px, py, rx0, ry0, rx1, ry1, radii)
 				if cov <= 0 {
@@ -374,7 +398,7 @@ func StrokeBorder(dst *image.NRGBA, x, y, w, h float64, radii Radii, bw [4]float
 	}
 	rx0, ry0, rx1, ry1 := x, y, x+w, y+h
 	ix0, iy0, ix1, iy1 := x+bw[3], y+bw[0], x+w-bw[1], y+h-bw[2]
-	inR := radii.inner(bw)
+	inR := radii.inner(bw).Fit(ix1-ix0, iy1-iy0)
 	hollow := ix0 < ix1 && iy0 < iy1
 
 	// Rows between the corners have only the left and right sides.
@@ -414,7 +438,22 @@ func StrokeBorder(dst *image.NRGBA, x, y, w, h float64, radii Radii, bw [4]float
 		}
 		py := float64(pyi) + 0.5
 		row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+		m0, m1, mid := rowMiddle(py, rx0, ry0, rx1, ry1, radii)
+		if hollow {
+			i0, i1, in := rowMiddle(py, ix0, iy0, ix1, iy1, inR)
+			m0, m1, mid = max(m0, i0), min(m1, i1), mid-in
+		}
+		m0, m1 = max(m0, x0), min(m1, x1)
 		for pxi := x0; pxi < x1; pxi++ {
+			if pxi == m0 && m0 < m1 && (oneColor || mid <= 0) {
+				if mid > 0 {
+					c := cols[0]
+					c.A = uint8(math.Round(float64(c.A) * mid))
+					fillPixels(dst, m0, pyi, m1, pyi+1, c)
+				}
+				pxi = m1 - 1
+				continue
+			}
 			px := float64(pxi) + 0.5
 			cov := roundedRectCoverage(px, py, rx0, ry0, rx1, ry1, radii)
 			if cov > 0 && hollow {
@@ -589,14 +628,26 @@ func FillLinearGradient(dst *image.NRGBA, x, y, w, h float64, radii Radii, angle
 		return float64(c.R), float64(c.G), float64(c.B), float64(c.A)
 	}
 
+	flat := math.Abs(w*vx) <= 1e-9*gradLen // each row has one colour
 	for pyi := y0; pyi < y1; pyi++ {
 		py := float64(pyi) + 0.5
 		dyProj := (py - cy) * vy
 		row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+		m0, m1, mid := x0, x1, 1.0
+		if rad > 0.5 {
+			m0, m1, mid = rowMiddle(py, rx0, ry0, rx1, ry1, radii)
+			m0, m1 = max(m0, x0), min(m1, x1)
+		}
 		for pxi := x0; pxi < x1; pxi++ {
+			if flat && pxi == m0 && m0 < m1 {
+				r, g, bl, af := sample(0.5 + dyProj*invLen)
+				fillPixels(dst, m0, pyi, m1, pyi+1, color.NRGBA{uint8(math.Round(r)), uint8(math.Round(g)), uint8(math.Round(bl)), uint8(math.Round(af * mid))})
+				pxi = m1 - 1
+				continue
+			}
 			px := float64(pxi) + 0.5
-			cov := 1.0
-			if rad > 0.5 {
+			cov := mid
+			if pxi < m0 || pxi >= m1 {
 				cov = roundedRectCoverage(px, py, rx0, ry0, rx1, ry1, radii)
 				if cov <= 0 {
 					continue
@@ -641,7 +692,7 @@ func roundedRectSDF(px, py, x0, y0, x1, y1 float64, radii Radii) float64 {
 	}
 	qx := math.Abs(px-cx) - hx
 	qy := math.Abs(py-cy) - hy
-	return math.Hypot(math.Max(qx, 0), math.Max(qy, 0)) + math.Min(math.Max(qx, qy), 0) - r
+	return hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - r
 }
 
 // FillBoxShadow renders one CSS box-shadow layer (outer or inset) with
@@ -736,21 +787,24 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 	if sigma > 0.25 {
 		invDenom = 1.0 / (sigma * math.Sqrt2)
 	}
-	// Fast skip bounds strictly inside the element's opaque interior.
-	skipX0 := ex0 + radius + 1
-	skipX1 := ex1 - radius - 1
-	skipY0 := ey0 + radius + 1
-	skipY1 := ey1 - radius - 1
-
 	for pyi := y0; pyi < y1; pyi++ {
 		py := float64(pyi) + 0.5
-		inSkipY := py > skipY0 && py < skipY1
 		row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+		// Nothing is painted where the element itself is.
+		m0, m1, mid := rowMiddle(py, ex0, ey0, ex1, ey1, radii)
+		if mid < 1 {
+			m1 = m0
+		}
+		if py > ey0+radius+1 && py < ey1-radius-1 {
+			m0, m1 = int(math.Ceil(ex0+1)), int(math.Floor(ex1-1))
+		}
+		lastSD, lastCov := math.NaN(), 0.0
 		for pxi := x0; pxi < x1; pxi++ {
-			px := float64(pxi) + 0.5
-			if inSkipY && px > skipX0 && px < skipX1 {
+			if pxi >= m0 && pxi < m1 {
+				pxi = m1 - 1
 				continue
 			}
+			px := float64(pxi) + 0.5
 			elemCov := 0.0
 			if px >= ex0-1 && px <= ex1+1 && py >= ey0-1 && py <= ey1+1 {
 				elemCov = roundedRectCoverage(px, py, ex0, ey0, ex1, ey1, radii)
@@ -772,7 +826,10 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 				if sd > pad {
 					continue
 				}
-				shCov = 0.5 * math.Erfc(sd*invDenom)
+				if sd != lastSD { // it's the same along the sides
+					lastSD, lastCov = sd, 0.5*math.Erfc(sd*invDenom)
+				}
+				shCov = lastCov
 				if shCov <= 0.002 {
 					continue
 				}
@@ -790,22 +847,4 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 			row[off+3] = 255
 		}
 	}
-}
-
-// DrawText draws s with its baseline at (x, baseline), matching GoFar's
-// glyph loop in engine/fonts.go (x/image/font masks, no hinting).
-func DrawText(dst *image.NRGBA, face *Face, s string, x, baseline float64, col color.NRGBA) {
-	if dst == nil || face == nil || face.Face == nil || s == "" || col.A == 0 {
-		return
-	}
-	d := &font.Drawer{
-		Dst:  dst,
-		Src:  image.NewUniform(col),
-		Face: face.Face,
-		Dot: fixed.Point26_6{
-			X: fixed.Int26_6(math.Round(x * 64)),
-			Y: fixed.Int26_6(math.Round(baseline * 64)),
-		},
-	}
-	d.DrawString(s)
 }

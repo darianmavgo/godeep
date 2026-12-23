@@ -186,6 +186,21 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 	return box.Extent()
 }
 
+// ScrollViewport is RenderViewport for a dst that holds what RenderViewport
+// painted when its top was at from, if only the scroll position has changed
+// since.
+func (p *Page) ScrollViewport(dst *image.NRGBA, scale float64, focused *dom.Node, from int) (extentW, extentH float64) {
+	was := p.lastBox
+	vw := float64(dst.Bounds().Dx()) / scale
+	p.SetViewport(vw, float64(dst.Bounds().Dy())/scale)
+	box := p.LayoutBox(vw, focused)
+	if box == nil || box != was {
+		return p.RenderViewport(dst, scale, focused)
+	}
+	paint.Scroll(dst, box, scale, from)
+	return box.Extent()
+}
+
 // HitTest returns the deepest DOM node at CSS document coordinates (docX, docY).
 func (p *Page) HitTest(docX, docY float64) *dom.Node {
 	if p == nil || p.Doc == nil {

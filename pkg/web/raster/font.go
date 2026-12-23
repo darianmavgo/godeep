@@ -80,6 +80,10 @@ type Face struct {
 	hasASCII bool
 	kernMu   sync.Mutex
 	kerns    map[[2]rune]fixed.Int26_6
+
+	glyphMu    sync.Mutex
+	glyphs     map[glyphKey]glyph
+	glyphBytes int
 }
 
 // kern is how much closer b stands to a than their widths say.

@@ -1,0 +1,186 @@
+package paint
+
+import (
+	"image"
+	"math"
+	"slices"
+
+	"godeep/pkg/web/layout"
+)
+
+// Scroll paints root into dst like PaintScaled. dst holds what was painted
+// when its top was at from and nothing but the scroll position has changed
+// since, so what is still in view is moved, and only the rest is painted: the
+// strip that came into view, and the boxes that move over the page (fixed and
+// stuck ones).
+func Scroll(dst *image.NRGBA, root *layout.Box, scale float64, from int) {
+	r := dst.Rect
+	by := r.Min.Y - from
+	if by == 0 {
+		return
+	}
+	if by >= r.Dy() || -by >= r.Dy() || root == nil || scale <= 0 {
+		PaintScaled(dst, root, scale)
+		return
+	}
+	strip := r
+	if by > 0 {
+		strip.Min.Y = r.Max.Y - by
+	} else {
+		strip.Max.Y = r.Min.Y - by
+	}
+	todo := []image.Rectangle{strip}
+	area := strip.Dx() * strip.Dy()
+	h := float64(r.Dy()) / scale
+	m := movers{s: scale, old: layout.View{Top: float64(from) / scale, H: h}, now: layout.View{Top: float64(r.Min.Y) / scale, H: h}}
+	m.find(root, 0, 0, math.Inf(1), math.Inf(1))
+	for _, b := range m.found {
+		if b = b.Intersect(r); b.Empty() || slices.ContainsFunc(todo, b.In) {
+			continue
+		}
+		todo = slices.DeleteFunc(todo, func(t image.Rectangle) bool {
+			if t.In(b) {
+				area -= t.Dx() * t.Dy()
+				return true
+			}
+			return false
+		})
+		todo = append(todo, b)
+		area += b.Dx() * b.Dy()
+	}
+	if area > r.Dx()*r.Dy()*3/4 {
+		PaintScaled(dst, root, scale)
+		return
+	}
+	if n := by * dst.Stride; n > 0 {
+		copy(dst.Pix, dst.Pix[n:])
+	} else {
+		copy(dst.Pix[-n:], dst.Pix)
+	}
+	for _, t := range todo {
+		paintIn(dst.SubImage(t).(*image.NRGBA), root, scale, r)
+	}
+}
+
+// movers finds the boxes that are not where they were on the page.
+type movers struct {
+	s        float64
+	old, now layout.View
+	found    []image.Rectangle
+}
+
+// find looks in b. What holds it is off by was before and by is now, and ends
+// at the bottoms wasEnd and isEnd.
+func (m *movers) find(b *layout.Box, was, is, wasEnd, isEnd float64) {
+	if b == nil || unseen(b) {
+		return
+	}
+	was0, is0 := was, is
+	was, is = b.Shift(was, wasEnd, m.old), b.Shift(is, isEnd, m.now)
+	if is-was != is0-was0 {
+		e := reach{x0: math.Inf(1), y0: math.Inf(1), x1: math.Inf(-1), y1: math.Inf(-1)}
+		e.add(b)
+		if e.x0 < e.x1 && e.y0 < e.y1 {
+			for _, off := range [2]float64{was, is} {
+				m.found = append(m.found, image.Rect(int(math.Floor(e.x0*m.s))-2, int(math.Floor((e.y0+off)*m.s))-2,
+					int(math.Ceil(e.x1*m.s))+2, int(math.Ceil((e.y1+off)*m.s))+2))
+			}
+		}
+	}
+	if b.H > 0 && !(b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body")) {
+		wasEnd, isEnd = b.Y+was+b.H, b.Y+is+b.H
+	}
+	for _, c := range b.Children {
+		m.find(c, was, is, wasEnd, isEnd)
+	}
+	for _, l := range b.Lines {
+		for i := range l.Runs {
+			if in := l.Runs[i].Box; in != nil {
+				m.find(in, was, is, wasEnd, isEnd)
+			}
+		}
+	}
+}
+
+// reach is how far the paint of boxes goes.
+type reach struct{ x0, y0, x1, y1 float64 }
+
+func (e *reach) rect(x, y, w, h float64) {
+	e.x0, e.y0 = min(e.x0, x), min(e.y0, y)
+	e.x1, e.y1 = max(e.x1, x+w), max(e.y1, y+h)
+}
+
+func (e *reach) add(b *layout.Box) {
+	if b == nil || unseen(b) {
+		return
+	}
+	if shows(b) {
+		o := outside(b)
+		e.rect(b.X-o, b.Y-o, b.W+2*o, b.H+2*o)
+	}
+	if b.Style != nil && b.Style.Overflow == "hidden" {
+		return
+	}
+	for _, l := range b.Lines {
+		for i := range l.Runs {
+			r := &l.Runs[i]
+			if r.Box != nil {
+				e.add(r.Box)
+			} else {
+				tall := l.H
+				if r.Style != nil {
+					tall = max(tall, r.Style.FontSize)
+				}
+				if b.Style != nil {
+					tall = max(tall, b.Style.FontSize)
+				}
+				e.rect(r.X-tall, l.Y-tall, max(r.W, r.ImgW)+2*tall, l.H+2*tall)
+				if r.Img != nil {
+					e.rect(r.X, r.Y, r.ImgW, r.ImgH)
+				}
+			}
+		}
+		for i := range l.Inlines {
+			if in := &l.Inlines[i]; in.Painted() {
+				e.add(in.Box())
+			}
+		}
+	}
+	for _, c := range b.Children {
+		e.add(c)
+	}
+}
+
+// unseen reports whether nothing in b is painted.
+func unseen(b *layout.Box) bool {
+	return b.Style != nil && !b.Anon && (b.Style.Opacity <= 0 || hiddenBy(b.Style.Transform))
+}
+
+// shows reports whether b itself may be painted, apart from what is in it.
+func shows(b *layout.Box) bool {
+	st := b.Style
+	if b.Focused || b.Image != nil || b.BGImage != nil || b.MaskImage != nil || len(b.Rules) > 0 || st == nil {
+		return true
+	}
+	if b.Node != nil {
+		switch b.Node.Tag {
+		case "input", "select", "video":
+			return true
+		}
+	}
+	return !b.Anon && st.Visibility != "hidden" && st.Visibility != "collapse" &&
+		(st.HasBG && st.Background.A > 0 || st.LinearGrad != nil || st.RadialGrad != nil || len(st.BoxShadows) > 0 || hasBorder(b))
+}
+
+// outside is how far b's shadows reach out of it.
+func outside(b *layout.Box) (d float64) {
+	if b.Style == nil || b.Anon {
+		return 0
+	}
+	for _, s := range b.Style.BoxShadows {
+		if !s.Inset {
+			d = max(d, max(math.Abs(s.OffsetX), math.Abs(s.OffsetY))+2*s.Blur+max(0, s.Spread)+1)
+		}
+	}
+	return d
+}

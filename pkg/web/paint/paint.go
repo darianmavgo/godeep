@@ -35,14 +35,24 @@ func PaintScaled(dst *image.NRGBA, root *layout.Box, scale float64) {
 	if scale <= 0 {
 		scale = 1
 	}
-	skia.Fill(dst, dst.Bounds(), pageBackground(root))
+	paintIn(dst, root, scale, dst.Bounds())
+}
+
+// paintIn paints the part of the window that dst is. The window shows view.
+func paintIn(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rectangle) {
 	b := dst.Bounds()
+	if b.Empty() {
+		return
+	}
+	skia.Fill(dst, b, pageBackground(root))
 	p := painter{
 		dst:     dst,
 		s:       scale,
 		minY:    float64(b.Min.Y) / scale,
 		maxY:    float64(b.Max.Y) / scale,
-		viewTop: float64(b.Min.Y) / scale,
+		minX:    float64(b.Min.X) / scale,
+		maxX:    float64(b.Max.X) / scale,
+		view:    layout.View{Top: float64(view.Min.Y) / scale, H: float64(view.Dy()) / scale},
 		opacity: 1,
 	}
 	p.box(root, math.Inf(1))
@@ -52,7 +62,8 @@ type painter struct {
 	dst        *image.NRGBA
 	s          float64
 	minY, maxY float64
-	viewTop    float64
+	minX, maxX float64
+	view       layout.View
 	offY       float64
 	opacity    float64
 }
@@ -135,7 +146,7 @@ func styleRadii(st *css.Style, w, h float64) (r skia.Radii) {
 func pageBackground(root *layout.Box) color.NRGBA {
 	white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 	if root != nil && root.Style != nil && root.Style.HasBG {
-		return root.Style.Background
+		return overWhite(root.Style.Background)
 	}
 	var body *layout.Box
 	var walk func(*layout.Box)
@@ -152,12 +163,27 @@ func pageBackground(root *layout.Box) color.NRGBA {
 	}
 	walk(root)
 	if body != nil && body.Style != nil && body.Style.HasBG {
-		return body.Style.Background
+		return overWhite(body.Style.Background)
 	}
 	if root != nil && root.Style != nil && root.Style.UsedDarkScheme {
 		return color.NRGBA{R: 18, G: 18, B: 18, A: 255}
 	}
 	return white
+}
+
+// overWhite makes c opaque, as nothing but white is behind a page.
+func overWhite(c color.NRGBA) color.NRGBA {
+	mix := func(v uint8) uint8 { return uint8((int(v)*int(c.A) + 255*(255-int(c.A)) + 127) / 255) }
+	return color.NRGBA{R: mix(c.R), G: mix(c.G), B: mix(c.B), A: 255}
+}
+
+// hiddenBy reports whether a transform moves a box out of sight.
+func hiddenBy(transform string) bool {
+	if transform == "" {
+		return false
+	}
+	tr := strings.ToLower(transform)
+	return strings.Contains(tr, "scale(0)") || strings.Contains(tr, "translatey(-100%") || strings.Contains(tr, "translatey(-200%") || strings.Contains(tr, "translatex(-100%")
 }
 
 func (p painter) box(b *layout.Box, parentBottom float64) {
@@ -170,14 +196,11 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 	if p.opacity <= 0 {
 		return
 	}
-	if b.Style != nil && b.Style.Transform != "" {
-		tr := strings.ToLower(b.Style.Transform)
-		if strings.Contains(tr, "scale(0)") || strings.Contains(tr, "translatey(-100%") || strings.Contains(tr, "translatey(-200%") || strings.Contains(tr, "translatex(-100%") {
-			return
-		}
+	if b.Style != nil && hiddenBy(b.Style.Transform) {
+		return
 	}
 	// Fixed and sticky boxes move with the window.
-	p.offY = b.Shift(p.offY, parentBottom, layout.View{Top: p.viewTop, H: p.maxY - p.minY})
+	p.offY = b.Shift(p.offY, parentBottom, p.view)
 	if b.Caption != [2]float64{} { // the background and the border are those of the table without its captions
 		grid := *b
 		grid.Y += b.Caption[0]
@@ -192,7 +215,14 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 	ownRad := boxRadius(b)
 	isRoot := b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body")
 	by := b.Y + p.offY
-	inView := b.H <= 0 || (by+b.H >= p.minY && by <= p.maxY)
+	out := outside(b)
+	inView := (b.H <= 0 || by+b.H+out >= p.minY && by-out <= p.maxY) && (b.W <= 0 || b.X+b.W+out >= p.minX && b.X-out <= p.maxX)
+	// Its lines may be wider, and letters taller than their line.
+	tall := 0.0
+	if b.Style != nil {
+		tall = b.Style.FontSize
+	}
+	near := b.H <= 0 || by+b.H+tall >= p.minY && by-tall <= p.maxY
 
 	// If overflow is hidden and the box is completely outside the viewport, skip subtree.
 	if !inView && b.Style != nil && b.Style.Overflow == "hidden" && !isRoot {
@@ -292,6 +322,8 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 				childPainter.dst = p.dst.SubImage(clip).(*image.NRGBA)
 				childPainter.minY = float64(clip.Min.Y) / p.s
 				childPainter.maxY = float64(clip.Max.Y) / p.s
+				childPainter.minX = float64(clip.Min.X) / p.s
+				childPainter.maxX = float64(clip.Max.X) / p.s
 				if ownRad.Max() > 0.5 {
 					unclip = skia.ClipCorners(childPainter.dst, image.Rect(cx0, cy0, cx1, cy1), ownRad.Grow(-b.BorderW[0]).Scale(p.s))
 				}
@@ -299,10 +331,10 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 		}
 	}
 
-	if inView && visible && !clippedOut {
+	if near && visible && !clippedOut {
 		for _, ln := range b.Lines {
 			ly := ln.Y + childPainter.offY
-			if ly+ln.H < childPainter.minY || ly > childPainter.maxY {
+			if ly+ln.H+max(tall, ln.H) < childPainter.minY || ly-max(tall, ln.H) > childPainter.maxY {
 				continue
 			}
 			for i := range ln.Inlines {
@@ -330,7 +362,7 @@ func (p painter) box(b *layout.Box, parentBottom float64) {
 					childPainter.videoPoster(math.Floor(r.X), math.Floor(r.Y), math.Ceil(r.ImgW), math.Ceil(r.ImgH), imgRad)
 					continue
 				}
-				if r.Text != "" {
+				if r.Text != "" && r.X <= childPainter.maxX+ln.H && r.X+r.W+ln.H >= childPainter.minX {
 					skia.DrawText(childPainter.dst, r.Face.Scaled(childPainter.s), r.Text, r.X*childPainter.s, math.Round((ln.Baseline-r.Rise+childPainter.offY)*childPainter.s), childPainter.applyOpacity(r.Color))
 				}
 			}

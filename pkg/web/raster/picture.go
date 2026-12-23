@@ -81,11 +81,24 @@ func (p *Picture) scaled(size image.Point, cover bool) *image.NRGBA {
 	if b.Size() == size {
 		draw.Draw(c, c.Rect, p.Image, b.Min, draw.Src)
 	} else {
-		xdraw.BiLinear.Transform(c, scaleTo(c.Rect, b, cover), p.Image, b, draw.Src, nil)
+		scale(c, scaleTo(c.Rect, b, cover), p.Image, b, p.opaque)
 	}
 	p.copy, p.copyOf = c, want
 	copies.add(p, len(c.Pix))
 	return c
+}
+
+// scale draws src into dst, whatever was there. For opaque pixels RGBA and
+// NRGBA are the same, and x/image is several times as fast with RGBA.
+func scale(dst *image.NRGBA, m f64.Aff3, src image.Image, sr image.Rectangle, opaque bool) {
+	if !opaque {
+		xdraw.BiLinear.Transform(dst, m, src, sr, draw.Src, nil)
+		return
+	}
+	if n, ok := src.(*image.NRGBA); ok {
+		src = &image.RGBA{Pix: n.Pix, Stride: n.Stride, Rect: n.Rect}
+	}
+	xdraw.BiLinear.Transform(&image.RGBA{Pix: dst.Pix, Stride: dst.Stride, Rect: dst.Rect}, m, src, sr, draw.Src, nil)
 }
 
 // scaleTo is the transform that shows a picture with bounds sb in r. cover
