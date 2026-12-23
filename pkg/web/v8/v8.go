@@ -18,6 +18,7 @@ import (
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/collate"
 	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/native"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -31,34 +32,17 @@ type (
 // Isolate is an isolated pure-Go V8 JavaScript execution instance with its own
 // Hidden Class (Shape) tree, global object, prototypes, call stack, and 4-tier pipeline.
 type Isolate struct {
-	temporal *temporalClasses
-	frames   ignition.FramePool
-	started  []started // scripts whose unused syntax trees are still there
-	shapes   *value.ShapeTree
-	global   *value.Object
-	cells    map[string]*value.Cell
+	*realmState // of the realm that runs
+
+	frames  ignition.FramePool
+	started []started // scripts whose unused syntax trees are still there
+	shapes  *value.ShapeTree
 
 	collation *collate.Order // of localeCompare without a language
-
-	objProto, funcProto, arrProto, strProto, numProto *value.Object
-	boolProto, bigIntProto, symProto                  *value.Object
-	errProto, mapProto, setProto                      *value.Object
-	weakMapProto, weakSetProto                        *value.Object
-	regExpProto, promiseProto, dateProto              *value.Object
-	abProto, sabProto, dvProto, taProto               *value.Object
-	errProtos                                         map[string]*value.Object
-	taProtos                                          map[string]*value.Object
-	protos                                            map[string]*value.Object // of other built-ins
-	intr                                              map[string]V             // intrinsic functions used by other built-ins
-
-	evalFn, hasInstance, promiseCtor *value.Function
-	arrayValues, arrayIterNext       *value.Function
-	guards                           guards
 
 	symFor       map[string]*value.Symbol
 	symbolID     uint64
 	intlWho      string // the function that makes an Intl object, for messages
-	intlLegacy   *value.Symbol
 	templates    map[string]V
 	ctx          Ctx // of the latest call, for promises settled by the host
 	microtasks   []func(Ctx)
@@ -81,7 +65,6 @@ type Isolate struct {
 	privateOnNonExtensible bool
 	disallowCodegen        bool
 	experimentalRegexp     bool
-	installChunking        func()
 	hiddenFns              map[*value.Function]bool
 	randSeed               uint64
 	randS0, randS1         uint64
@@ -97,15 +80,13 @@ type Isolate struct {
 	noBlock                bool // Atomics.wait throws
 	realms                 []jsRealm
 	realmOf                map[*value.Object]realmMark
-	curRealm               int
 	nextToken              int
 	internal               bool // the script that is being compiled is the host's
 	regs                   []V
 	regTop                 int
 	joining                []any // arrays being joined, to stop cycles
 	typedReaders           bool  // a %TypedArray%.prototype reader is running
-	hosted                 *value.Env
-	preparing              bool // Error.prepareStackTrace is running
+	preparing              bool  // Error.prepareStackTrace is running
 
 	// Start runs fn on a new goroutine. Worker uses it. The host may replace
 	// it so the goroutine is accounted to a Proc.
@@ -127,6 +108,7 @@ type Isolate struct {
 	metas        map[*ignition.Source]*value.Object
 	Console      []string
 	OSRCount     int
+	native       *native.Engine
 }
 
 const (
@@ -143,14 +125,14 @@ func NewIsolate(cfg TierConfig) *Isolate {
 		cfg = DefaultTierConfig()
 	}
 	iso := &Isolate{collected: &collected{},
-		shapes: value.NewShapeTree(), cells: map[string]*value.Cell{}, cfg: cfg,
-		wake:      make(chan struct{}, 1),
-		Start:     func(fn func()) { go fn() },
-		errProtos: map[string]*value.Object{}, taProtos: map[string]*value.Object{},
-		protos: map[string]*value.Object{}, intr: map[string]V{}, symFor: map[string]*value.Symbol{},
-		regs: make([]V, regBlock), privateOnNonExtensible: true,
+		shapes: value.NewShapeTree(), cfg: cfg,
+		wake:   make(chan struct{}, 1),
+		Start:  func(fn func()) { go fn() },
+		symFor: map[string]*value.Symbol{},
+		regs:   make([]V, regBlock), privateOnNonExtensible: true,
 		maxDepth: maxDepth, stackSlots: stackLimit, parseDepth: 3000,
 	}
+	iso.useState(newRealmState(iso.shapes.Main))
 	iso.installBuiltins()
 	iso.ensureRealms()
 	return iso
@@ -257,7 +239,7 @@ func (iso *Isolate) MakeHostConstructor(name string) {
 }
 
 func (iso *Isolate) RegisterHostFunc(name string, fn value.NativeFunc) {
-	iso.global.Set(name, value.FromFunc(&value.Function{Name: name, Native: fn}))
+	iso.global.Set(name, value.FromFunc(&value.Function{Name: name, Native: fn, Realm: iso.realm()}))
 }
 
 // SetGlobal sets a property on the Isolate's global object.
@@ -452,6 +434,7 @@ func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (v V, err e
 		return V{}, fmt.Errorf("parse: %w", err)
 	}
 	ba := ignition.CompileScript(prog, name, ast.Options{})
+	iso.adopt(ba)
 	ba.Src().Internal = iso.internal
 	iso.remember(len(src), ba)
 	fn := ignition.NewClosure(ba, nil)
@@ -482,6 +465,7 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 		env.Slots[0] = iso.global.Self()
 	}
 	ba := ignition.CompileScript(prog, "", opts)
+	iso.adopt(ba)
 	ba.Name = "eval"
 	if src := ba.Src(); src != nil {
 		src.FromEval = true
@@ -547,6 +531,10 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 	switch callee.Kind() {
 	case value.KindFunction:
 		fn := callee.Fn()
+		if r := iso.realm(); r != fn.Realm {
+			defer iso.EnterRealm(r)
+			iso.EnterRealm(fn.Realm)
+		}
 		if fn.Bytecode != nil {
 			if fn.IsClass {
 				return V{}, ignition.Throw(iso, "TypeError", "Class constructor %s cannot be invoked without 'new'", fn.Name)
@@ -689,6 +677,10 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 		return v, err
 	}
 	fn := callee.Fn()
+	if r := iso.realm(); r != fn.Realm {
+		defer iso.EnterRealm(r)
+		iso.EnterRealm(fn.Realm)
+	}
 	if fn.Bytecode == nil {
 		return iso.callNative(ctx, fn, V{}, args, newTarget)
 	}

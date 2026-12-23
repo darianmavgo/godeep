@@ -195,6 +195,7 @@ func (r *Run) tsnetOverlay() (path string, cleanup func(), err error) {
 			filepath.Join(osfsDir, "os_posix.go"):                                   r.Path("tools/godeep-overlay/osfs_godeep.go"),
 			filepath.Join(gitDir, "worktree_godeep.go"):                             r.Path("tools/godeep-overlay/worktree_godeep.go"),
 			filepath.Join(wazeroDir, "internal", "platform", "mmap_unsupported.go"): r.Path("tools/godeep-overlay/wazero_mmap_godeep.go"),
+			filepath.Join(wazeroDir, "internal", "sysfs", "unlink_unsupported.go"):  r.Path("tools/godeep-overlay/wazero_unlink_godeep.go"),
 		},
 	}
 	if err := r.addModerncOverlay(modPkgDir, overlay.Replace); err != nil {

@@ -448,7 +448,7 @@ func categorizeCommand(name string) string {
 		return "Files & SQLite"
 	case "ifconfig", "ping", "curl", "get", "host", "nc", "ssh", "tailscale", "wifi", "bt", "bluetooth", "target", "focus", "browse", "view", "httpd":
 		return "Network, Web & Peers"
-	case "lsdev", "dmesg", "irqstat", "irqlat", "dmastat", "adt", "devtree", "rtkit", "enable", "probe", "kbd", "kbdlight", "evtest", "gpu":
+	case "lsdev", "dmesg", "irqstat", "irqlat", "dmastat", "adt", "devtree", "about", "rtkit", "enable", "probe", "kbd", "kbdlight", "evtest", "gpu":
 		return "Devices & Kernel"
 	case "go", "build", "git", "claude", "settings", "keybind", "secrets", "startup", "setenv", "ports", "kvd", "kv", "source", "scripts":
 		return "Toolchain & Config"

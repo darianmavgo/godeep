@@ -9,6 +9,6 @@
 #
 #   tools/progress-log.sh --check [REV] [--staged]
 #
-# The work is done in Go: cmd/godev progress.go and progressdb.go.
+# The work is done in Go: cmd/godev progress.go and internal/progress.
 cd "$(dirname "$0")/.." || exit 1
 exec go run ./cmd/godeep godev progress "$@"

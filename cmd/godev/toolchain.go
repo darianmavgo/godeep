@@ -37,53 +37,40 @@ import (
 
 func init() {
 	add("toolchain-sync", "the Go source tree and godeep's own source, with its modules, onto GODEEPDATA (go/root, go/godeep; TOOLCHAIN_DIR): what the go command in the kernel builds godeep from", func(r *Run, _ []string) error {
-		if err := r.Need("keys", "goroot.zip"); err != nil {
-			return err
+		return r.writeToolchain(r.V("TOOLCHAIN_DIR"))
+	})
+	add("toolchain-push", "write the source archive (toolchain-sync) and send it to GODEEPDATA:/go/src.zip on the godeep at ADDR (host:5640), for its build command", func(r *Run, _ []string) error {
+		addr := r.V("ADDR")
+		if addr == "" {
+			return errors.New("toolchain-push: ADDR=host:5640 says where to")
 		}
-		dest := r.V("TOOLCHAIN_DIR")
-		if dest == "" {
-			return errors.New("toolchain: GODEEPDATA is not mounted here; set TOOLCHAIN_DIR (or GODEEPDATA_MNT)")
-		}
-		root, err := r.gorootTree()
+		dir, err := os.MkdirTemp("", "godeep-src-*")
 		if err != nil {
 			return err
 		}
-		mod, err := r.moduleTree()
+		defer os.RemoveAll(dir)
+		src := filepath.Join(dir, "src.zip")
+		if err := r.writeToolchain(src); err != nil {
+			return err
+		}
+		f, err := os.Open(src)
 		if err != nil {
 			return err
 		}
-		if strings.HasSuffix(dest, ".zip") {
-			all := map[string]treeFile{}
-			for rel, f := range root {
-				all["root/"+rel] = f
-			}
-			for rel, f := range mod {
-				all["godeep/"+rel] = f
-			}
-			extras, err := r.extras(all)
-			if err != nil {
-				return err
-			}
-			all[kernelbuild.ExtrasFile] = treeFile{data: extras}
-			n, err := zipTree(dest, all)
-			if err != nil {
-				return fmt.Errorf("toolchain: %s: %w", dest, err)
-			}
-			fmt.Fprintf(os.Stderr, "toolchain: %s: %d files, %d MB\n", dest, len(all), (n+1<<20-1)>>20)
-			return nil
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil {
+			return err
 		}
-		for _, t := range []struct {
-			name  string
-			files map[string]treeFile
-		}{{"root", root}, {"godeep", mod}} {
-			dir := filepath.Join(dest, t.name)
-			st, err := syncTree(dir, t.files)
-			if err != nil {
-				return fmt.Errorf("toolchain: %s: %w", dir, err)
-			}
-			fmt.Fprintf(os.Stderr, "toolchain: %s: %d files, %d MB; %d written, %d removed\n",
-				dir, len(t.files), (st.bytes+1<<20-1)>>20, st.written, st.removed)
+		cl, cleanup, err := dialRemoteGoOutside(r.ctx, addr)
+		if err != nil {
+			return fmt.Errorf("toolchain-push: %s: %w", addr, err)
 		}
+		defer cleanup()
+		if err := cl.Put(r.ctx, "GODEEPDATA:/go/src.zip", f, st.Size()); err != nil {
+			return fmt.Errorf("toolchain-push: %s: %w", addr, err)
+		}
+		fmt.Fprintf(os.Stderr, "toolchain: %s has it as GODEEPDATA:/go/src.zip\n", addr)
 		return nil
 	})
 	alias("toolchain", "toolchain-sync")
@@ -108,6 +95,57 @@ func buildGodeepToolchain(r *Run, _ []string) error {
 		return err
 	}
 	fmt.Println(filepath.Join(r.V("GODEEP_GO_SRC"), "bin/go"+exe(runtime.GOOS)) + ": GOOS=godeep GOARCH=arm64 toolchain ready")
+	return nil
+}
+
+// writeToolchain writes the source to dest, a directory or a .zip.
+func (r *Run) writeToolchain(dest string) error {
+	if err := r.Need("keys", "goroot.zip"); err != nil {
+		return err
+	}
+	if dest == "" {
+		return errors.New("toolchain: GODEEPDATA is not mounted here; set TOOLCHAIN_DIR (or GODEEPDATA_MNT)")
+	}
+	root, err := r.gorootTree()
+	if err != nil {
+		return err
+	}
+	mod, err := r.moduleTree()
+	if err != nil {
+		return err
+	}
+	if strings.HasSuffix(dest, ".zip") {
+		all := map[string]treeFile{}
+		for rel, f := range root {
+			all["root/"+rel] = f
+		}
+		for rel, f := range mod {
+			all["godeep/"+rel] = f
+		}
+		extras, err := r.extras(all)
+		if err != nil {
+			return err
+		}
+		all[kernelbuild.ExtrasFile] = treeFile{data: extras}
+		n, err := zipTree(dest, all)
+		if err != nil {
+			return fmt.Errorf("toolchain: %s: %w", dest, err)
+		}
+		fmt.Fprintf(os.Stderr, "toolchain: %s: %d files, %d MB\n", dest, len(all), (n+1<<20-1)>>20)
+		return nil
+	}
+	for _, t := range []struct {
+		name  string
+		files map[string]treeFile
+	}{{"root", root}, {"godeep", mod}} {
+		dir := filepath.Join(dest, t.name)
+		st, err := syncTree(dir, t.files)
+		if err != nil {
+			return fmt.Errorf("toolchain: %s: %w", dir, err)
+		}
+		fmt.Fprintf(os.Stderr, "toolchain: %s: %d files, %d MB; %d written, %d removed\n",
+			dir, len(t.files), (st.bytes+1<<20-1)>>20, st.written, st.removed)
+	}
 	return nil
 }
 

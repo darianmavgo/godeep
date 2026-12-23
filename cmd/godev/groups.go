@@ -47,7 +47,7 @@ var targetGroup = map[string]string{
 	"livenet": "check",
 
 	"firmware": "data", "firmware-wifi": "data", "firmware-bt": "data",
-	"toolchain-sync": "data", "vars": "data", "config": "data", "progress": "data",
+	"toolchain-sync": "data", "toolchain-push": "data", "vars": "data", "config": "data", "progress": "data",
 	"hardware": "data", "secrets": "data", "agy-setup": "data", "sync-cookies": "data", "keys": "data", "hooks": "data",
 	"omarchy-ref": "data", "omarchy-kit": "data", "devicetree": "data", "lease": "data",
 }

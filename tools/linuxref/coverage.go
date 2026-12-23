@@ -29,6 +29,7 @@ func godeepCompatibles(repo string) (map[string]string, error) {
 			for _, m := range re.FindAllStringSubmatch(string(b), -1) {
 				if _, ok := out[m[1]]; !ok {
 					rel, _ := filepath.Rel(repo, filepath.Dir(p))
+					rel = filepath.ToSlash(rel)
 					out[m[1]] = rel
 				}
 			}

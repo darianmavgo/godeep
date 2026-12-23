@@ -31,6 +31,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"godeep/pkg/web/v8"
+	jit "godeep/pkg/web/v8/native"
 )
 
 const defaultSuites = "mjsunit,mjsunit/es6,mjsunit/es7,mjsunit/es8,mjsunit/es9,mjsunit/harmony,mjsunit/regexp,mjsunit/iterator-helpers,mjsunit/regress"
@@ -55,6 +58,7 @@ func main() {
 	big := flag.Bool("big", false, "run tests that need more memory or time again, with V8's own limits")
 	heap := flag.Int("heap", 900, "internal: MB of heap a worker may use")
 	dir262 := flag.String("test262", "", "run test262 from this checkout instead; -suite then names directories under its test/")
+	flag.IntVar(&nativeAfter, "native", jit.Hot, "times around a loop on numbers before it gets machine code; 0: never")
 	depth := flag.Int("depth", 2, "with -test262: how many directories make an area")
 	flag.Parse()
 
@@ -148,6 +152,14 @@ func main262(root, dir, suites, run string, workers int, limit time.Duration, he
 }
 
 var test262 string // the checkout that workers are told of
+
+var nativeAfter int // -native, which workers are told too
+
+func tiers() v8.TierConfig {
+	c := v8.DefaultTierConfig()
+	c.NativeThreshold = nativeAfter
+	return c
+}
 
 func findV8(arg string) (string, error) {
 	var tries []string
@@ -319,7 +331,7 @@ func (t *tail) Write(p []byte) (int, error) {
 }
 
 func startWorker(exe, root string, limit time.Duration, heap int) (*proc, error) {
-	cmd := exec.Command(exe, "-worker", "-v8", root, "-test262", test262, "-timeout", limit.String(), "-heap", strconv.Itoa(heap))
+	cmd := exec.Command(exe, "-worker", "-v8", root, "-test262", test262, "-timeout", limit.String(), "-heap", strconv.Itoa(heap), "-native", strconv.Itoa(nativeAfter))
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

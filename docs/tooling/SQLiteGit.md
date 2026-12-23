@@ -42,7 +42,7 @@ When both sides change a `.db`, git runs `tools/sqlite-merge.sh`:
 
 1. Fast-path if one side matches the ancestor.
 2. Otherwise apply `sqldiff --primarykey --transaction BASE THEIRS` onto a copy of OURS.
-3. For append-only `events` rows (progress.db), rewrite colliding integer `id` values to `NULL` so SQLite allocates fresh ids.
+3. The progress log (`events` in progress.db) is merged by what an event says, not by its `id`, which can differ between the two sides: every event is kept once, duplicates from earlier merges go, and one that either side committed is committed.
 4. `PRAGMA integrity_check` must return `ok`.
 
 True conflicts (same primary key, incompatible column values that SQLite rejects) still fail the merge with the SQL error; resolve those by hand or with `godev progress set`.

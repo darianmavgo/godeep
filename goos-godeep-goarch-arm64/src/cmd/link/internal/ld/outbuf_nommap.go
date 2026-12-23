@@ -6,17 +6,29 @@
 
 package ld
 
-// Mmap allocates an in-heap output buffer with the given size. It copies
-// any old data (if any) to the new buffer.
+// Mmap makes the output buffer filesize bytes, in memory: munmap writes it
+// to the file. As with a mapping, what is written so far is kept, and the
+// linker writes its parts in parallel.
 func (out *OutBuf) Mmap(filesize uint64) error {
-	// We need space to put all the symbols before we apply relocations.
-	oldheap := out.heap
-	if filesize < uint64(len(oldheap)) {
+	oldlen := len(out.buf)
+	if uint64(oldlen+len(out.heap)) > filesize {
 		panic("mmap size too small")
 	}
-	out.heap = make([]byte, filesize)
-	copy(out.heap, oldheap)
+	buf := make([]byte, filesize)
+	copy(buf, out.buf)
+	copy(buf[oldlen:], out.heap)
+	out.buf, out.heap = buf, out.heap[:0]
 	return nil
 }
 
-func (out *OutBuf) munmap() { panic("unreachable") }
+func (out *OutBuf) munmap() {
+	if out.buf == nil {
+		return
+	}
+	if out.f != nil {
+		if _, err := out.f.Write(out.buf); err != nil {
+			Exitf("writing output file failed: %v", err)
+		}
+	}
+	out.buf = nil
+}

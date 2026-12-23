@@ -199,9 +199,9 @@ func RuntimeOp(ctx Ctx, h Host, info *CallInfo, env *value.Env, args, in []V) (v
 		case in[0].IsObject():
 			return in[0], nil
 		case in[0].Kind() != value.KindUndefined:
-			return V{}, Throw(h, "TypeError", "Derived constructors may only return object or undefined")
+			return V{}, badDerivedReturn(h, info, false)
 		case acc.Kind() == value.KindHole:
-			return V{}, throwName(h, ".this")
+			return V{}, badDerivedReturn(h, info, true)
 		}
 		return acc, nil
 	}

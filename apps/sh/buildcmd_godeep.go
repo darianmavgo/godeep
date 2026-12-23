@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"runtime"
 	"runtime/debug"
 	"time"
@@ -30,7 +31,7 @@ const (
 	selfVolume  = "GODEEPDATA"
 	selfSource  = "go/godeep"
 	selfOut     = "go/out"
-	selfELF     = selfOut + "/godeep-applem1.elf"
+	selfELF     = "/tmp/godeep-applem1.elf" // in memory: only the image is kept
 	selfImage   = selfOut + "/godeep-applem1.img"
 )
 
@@ -206,14 +207,15 @@ func buildKernel(ctx context.Context, env Env, p *proc.Proc) (string, error) {
 		"-tags", kernelbuild.BuildTags(board.Tags), "-trimpath",
 		"-gcflags", kernelbuild.CompileFlags,
 		"-ldflags", board.LinkFlags("", src.commit),
-		"-o", selfVolume+":/"+selfELF, "./cmd/godeep")
+		"-o", selfELF, "./cmd/godeep")
 	if err != nil {
 		return "", fmt.Errorf("build: %w", err)
 	}
 	stop()
-	built := time.Since(start)
+	linked := time.Since(start)
 
-	elf, err := readVFSFile(ctx, vol, selfELF)
+	defer os.Remove(selfELF)
+	elf, err := os.ReadFile(selfELF)
 	if err != nil {
 		return "", fmt.Errorf("build: %w", err)
 	}
@@ -225,6 +227,6 @@ func buildKernel(ctx context.Context, env Env, p *proc.Proc) (string, error) {
 		return "", fmt.Errorf("build: %w", err)
 	}
 	out := selfVolume + ":/" + selfImage
-	fmt.Fprintf(env.out(), "%s\n%s: built in %v\n", info, out, built.Round(time.Second))
+	fmt.Fprintf(env.out(), "%s\n%s: built in %v (compiled and linked in %v)\n", info, out, time.Since(start).Round(time.Second), linked.Round(time.Second))
 	return out, nil
 }

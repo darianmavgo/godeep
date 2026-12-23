@@ -18,6 +18,9 @@ import (
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
+
+	"godeep/fs/hostdir"
+	"godeep/internal/progress"
 )
 
 func init() {
@@ -322,7 +325,7 @@ func collectNodeSnapshot(ctx context.Context, repoRoot string) FleetNodeSnapshot
 		snap.Leases = leases
 	}
 	snap.Commits = collectRecentCommits(ctx, repoRoot, 25)
-	if prog, err := collectFleetProgress(filepath.Join(repoRoot, progressDB)); err == nil {
+	if prog, err := collectFleetProgress(repoRoot); err == nil {
 		snap.Progress = prog
 	}
 	return snap
@@ -705,9 +708,14 @@ func inferProcAgent(name, cmd string) string {
 	}
 }
 
-func collectFleetProgress(dbPath string) (*FleetProgress, error) {
+func collectFleetProgress(repoRoot string) (*FleetProgress, error) {
 	prog := &FleetProgress{}
-	err := progressTx(dbPath, false, func(db *sqlite3.Conn) error {
+	vol, err := hostdir.Open(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer vol.Close()
+	err = progress.Tx(vol, progress.DB, false, func(db *sqlite3.Conn) error {
 		st, _, err := db.Prepare(`SELECT
 			COUNT(*),
 			SUM(CASE WHEN native != '' AND native != 'n/a' THEN 1 ELSE 0 END),

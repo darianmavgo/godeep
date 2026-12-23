@@ -104,6 +104,15 @@ func (iso *Isolate) speciesArray(ctx Ctx, o V, n int) (r V, plain bool, err erro
 		if c, err = ignition.GetV(ctx, iso, o, "constructor"); err != nil {
 			return V{}, false, err
 		}
+		if c.Kind() == value.KindFunction && c.Fn().Realm != iso.realm() {
+			in := c.Fn().Realm
+			if in == nil {
+				in = iso.shapes.Main
+			}
+			if c.Fn() == in.State.(*realmState).intr["Array"].Fn() {
+				c = V{} // the Array of another realm
+			}
+		}
 		if c.IsObject() {
 			if c, err = ignition.GetV(ctx, iso, c, value.SymSpecies.Key); err != nil {
 				return V{}, false, err

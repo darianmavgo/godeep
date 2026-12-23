@@ -1,23 +1,4 @@
-package godev
-
-import (
-	"context"
-	"errors"
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"sort"
-	"strings"
-	"time"
-
-	"github.com/ncruces/go-sqlite3"
-
-	"godeep/fs/hostdir"
-	"godeep/pkg/sqlvfs"
-)
-
-// The progress table: docs/progress.db, one row per driver (or subsystem)
+// Package progress is the progress table: docs/progress.db, one row per driver (or subsystem)
 // and capability, with three milestones each: when work on it started,
 // when it first ran on Parallels, when a native boot of the Mac confirmed
 // it. Every change is also an event; `godev progress commit` makes the
@@ -36,13 +17,31 @@ import (
 //
 // T is now, YYYY-MM-DD, "YYYY-MM-DD HH:MM" (local time), n/a (doesn't
 // apply: a Mac-only driver on Parallels), or - (clear it).
+package progress
 
-const (
-	progressDB = "docs/progress.db"
-	progressMD = "docs/Progress.md"
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/ncruces/go-sqlite3"
+
+	"godeep/fs/memfs"
+	"godeep/kernel/vfs"
+	"godeep/pkg/sqlvfs"
 )
 
-const progressSchema = `
+const (
+	DB = "docs/progress.db"
+	MD = "docs/Progress.md"
+)
+
+const schema = `
 CREATE TABLE IF NOT EXISTS capabilities (
 	driver     TEXT NOT NULL,              -- drivers/apple/dcp, or a subsystem: kernel/wm, board/applem1/smp
 	capability TEXT NOT NULL,              -- what it does: "IOMFB swaps", "brightness"
@@ -81,29 +80,32 @@ CREATE VIEW platform_gaps AS
 	WHERE macos = 'yes' AND linux = 'yes' AND win11 = 'yes' AND godeep != 'yes'
 	ORDER BY area, capability;`
 
-var progressFields = []string{"started", "parallels", "native"}
+var milestones = []string{"started", "parallels", "native"}
 
-// progressDBAt opens the progress database at path (made if missing) and
-// runs fn in one transaction.
-func progressTx(path string, write bool, fn func(*sqlite3.Conn) error) error {
+// Tx opens the progress database at path in vol (made if missing, for
+// writing) and runs fn in one transaction.
+func Tx(vol vfs.Volume, name string, write bool, fn func(*sqlite3.Conn) error) error {
 	if write {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
+		w, ok := vol.(vfs.Writable)
+		if !ok || !vfs.IsWritable(vol) {
+			return fmt.Errorf("%s: %w", name, vfs.ErrReadOnly)
 		}
-	} else if _, err := os.Stat(path); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		if dir := path.Dir(name); dir != "." {
+			if _, err := fs.Stat(vol, dir); errors.Is(err, fs.ErrNotExist) {
+				if err := w.Mkdir(dir); err != nil {
+					return err
+				}
+			}
+		}
+	} else if _, err := fs.Stat(vol, name); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
 	}
-	vol, err := hostdir.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer vol.Close()
 	v, err := sqlvfs.Register(vol)
 	if err != nil {
 		return err
 	}
 	defer v.Close()
-	uri := v.URI(filepath.Base(path))
+	uri := v.URI(name)
 	if !write {
 		uri += "&mode=ro"
 	}
@@ -123,7 +125,7 @@ func progressTx(path string, write bool, fn func(*sqlite3.Conn) error) error {
 		return err
 	}
 	if write {
-		err = db.Exec(progressSchema)
+		err = db.Exec(schema)
 		if err == nil {
 			err = seedPlatforms(db)
 		}
@@ -138,8 +140,8 @@ func progressTx(path string, write bool, fn func(*sqlite3.Conn) error) error {
 	return db.Exec("COMMIT")
 }
 
-// progressTime turns a milestone argument into what's stored.
-func progressTime(s string, now time.Time) (string, error) {
+// milestone turns a milestone argument into what's stored.
+func milestone(s string, now time.Time) (string, error) {
 	s = strings.TrimSpace(s)
 	switch strings.ToLower(s) {
 	case "now":
@@ -181,33 +183,33 @@ func (c Capability) field(name string) string {
 	return c.Notes
 }
 
-// progressChange is one `progress set`: the fields given (nil: leave it).
-type progressChange struct {
+// change is one `progress set`: the fields given (nil: leave it).
+type change struct {
 	driver, capability, agent string
 	fields                    map[string]string // started, parallels, native, notes
 }
 
-// progressSet applies ch and records an event per field that changed. It
+// set applies ch and records an event per field that changed. It
 // reports whether anything did.
-func progressSet(db *sqlite3.Conn, ch progressChange, now time.Time) (bool, error) {
+func set(db *sqlite3.Conn, ch change, now time.Time) (bool, error) {
 	if ch.driver == "" || ch.capability == "" {
 		return false, errors.New("driver and capability are required")
 	}
 	if ch.agent == "" {
 		ch.agent = "unknown"
 	}
-	cur, found, err := progressGet(db, ch.driver, ch.capability)
+	cur, found, err := get(db, ch.driver, ch.capability)
 	if err != nil {
 		return false, err
 	}
 	stamp := now.UTC().Format(time.RFC3339)
 	event := func(field, value string) error {
-		return progressExec(db, `INSERT INTO events (at, agent, driver, capability, field, value) VALUES (?, ?, ?, ?, ?, ?)`,
+		return execSQL(db, `INSERT INTO events (at, agent, driver, capability, field, value) VALUES (?, ?, ?, ?, ?, ?)`,
 			stamp, ch.agent, ch.driver, ch.capability, field, value)
 	}
 	changed := false
 	if !found {
-		if err := progressExec(db, `INSERT INTO capabilities (driver, capability, updated) VALUES (?, ?, ?)`, ch.driver, ch.capability, stamp); err != nil {
+		if err := execSQL(db, `INSERT INTO capabilities (driver, capability, updated) VALUES (?, ?, ?)`, ch.driver, ch.capability, stamp); err != nil {
 			return false, err
 		}
 		if err := event("added", ""); err != nil {
@@ -215,12 +217,12 @@ func progressSet(db *sqlite3.Conn, ch progressChange, now time.Time) (bool, erro
 		}
 		changed = true
 	}
-	for _, f := range append(append([]string{}, progressFields...), "notes") {
+	for _, f := range append(append([]string{}, milestones...), "notes") {
 		v, ok := ch.fields[f]
 		if !ok || v == cur.field(f) {
 			continue
 		}
-		if err := progressExec(db, `UPDATE capabilities SET `+f+` = ?, updated = ? WHERE driver = ? AND capability = ?`, v, stamp, ch.driver, ch.capability); err != nil {
+		if err := execSQL(db, `UPDATE capabilities SET `+f+` = ?, updated = ? WHERE driver = ? AND capability = ?`, v, stamp, ch.driver, ch.capability); err != nil {
 			return false, err
 		}
 		if err := event(f, v); err != nil {
@@ -231,7 +233,7 @@ func progressSet(db *sqlite3.Conn, ch progressChange, now time.Time) (bool, erro
 	return changed, nil
 }
 
-func progressExec(db *sqlite3.Conn, sql string, args ...string) error {
+func execSQL(db *sqlite3.Conn, sql string, args ...string) error {
 	st, _, err := db.Prepare(sql)
 	if err != nil {
 		return err
@@ -249,7 +251,7 @@ func scanCap(st *sqlite3.Stmt) Capability {
 	return Capability{st.ColumnText(0), st.ColumnText(1), st.ColumnText(2), st.ColumnText(3), st.ColumnText(4), st.ColumnText(5), st.ColumnText(6)}
 }
 
-func progressGet(db *sqlite3.Conn, driver, capability string) (Capability, bool, error) {
+func get(db *sqlite3.Conn, driver, capability string) (Capability, bool, error) {
 	st, _, err := db.Prepare(`SELECT ` + capCols + ` FROM capabilities WHERE driver = ? AND capability = ?`)
 	if err != nil {
 		return Capability{}, false, err
@@ -263,7 +265,7 @@ func progressGet(db *sqlite3.Conn, driver, capability string) (Capability, bool,
 	return Capability{}, false, st.Err()
 }
 
-func progressList(db *sqlite3.Conn, driver string) ([]Capability, error) {
+func list(db *sqlite3.Conn, driver string) ([]Capability, error) {
 	q := `SELECT ` + capCols + ` FROM capabilities`
 	if driver != "" {
 		q += ` WHERE driver = ?`
@@ -291,8 +293,12 @@ type Event struct {
 	Value                     string
 }
 
-func progressPending(db *sqlite3.Conn) ([]Event, error) {
-	st, _, err := db.Prepare(`SELECT id, at, agent, driver, capability, field, value FROM events WHERE committed IS NULL ORDER BY id`)
+func pending(db *sqlite3.Conn) ([]Event, error) {
+	return events(db, "WHERE committed IS NULL")
+}
+
+func events(db *sqlite3.Conn, where string) ([]Event, error) {
+	st, _, err := db.Prepare("SELECT id, at, agent, driver, capability, field, value FROM events " + where + " ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -304,13 +310,46 @@ func progressPending(db *sqlite3.Conn) ([]Event, error) {
 	return out, st.Err()
 }
 
+// key is what an event says, without its id: a merge numbers the other
+// side's events anew.
+func (e Event) key() Event { e.ID = 0; return e }
+
+// eventsInGit are the events in the progress database of the last commit,
+// and of the commit being merged if a merge is under way.
+func eventsInGit(git Git) (map[Event]bool, error) {
+	in := map[Event]bool{}
+	for _, rev := range []string{"HEAD", "MERGE_HEAD"} {
+		b, err := git.File(rev, DB)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // no such commit, or no database in it
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s in %s: %w", DB, rev, err)
+		}
+		vol := memfs.New("git")
+		if err := vol.WriteFile("progress.db", b); err != nil {
+			return nil, err
+		}
+		if err := Tx(vol, "progress.db", false, func(db *sqlite3.Conn) error {
+			events, err := events(db, "")
+			for _, e := range events {
+				in[e.key()] = true
+			}
+			return err
+		}); err != nil {
+			return nil, fmt.Errorf("%s in %s: %w", DB, rev, err)
+		}
+	}
+	return in, nil
+}
+
 // shortDriver is a driver's last path element: drivers/apple/dcp → dcp.
 func shortDriver(d string) string { return d[strings.LastIndex(d, "/")+1:] }
 
-// progressMessage is the commit message for pending events: a subject
+// message is the commit message for pending events: a subject
 // that strings the changed capabilities together, then one paragraph per
 // capability with its milestones and notes as they now are.
-func progressMessage(events []Event, rows map[[2]string]Capability, trailers []string) string {
+func message(events []Event, rows map[[2]string]Capability, trailers []string) string {
 	type item struct {
 		key    [2]string
 		fields []string
@@ -387,7 +426,7 @@ func progressMessage(events []Event, rows map[[2]string]Capability, trailers []s
 	for _, it := range items {
 		r := rows[it.key]
 		fmt.Fprintf(&b, "\n%s / %s (%s)\n", it.key[0], it.key[1], strings.Join(it.agents, ", "))
-		for _, f := range progressFields {
+		for _, f := range milestones {
 			if v := r.field(f); v != "" {
 				mark := ""
 				if contains(it.fields, f) {
@@ -451,8 +490,8 @@ func wrap(text, prefix string, width int) string {
 	return b.String()
 }
 
-// progressMarkdown renders the table as docs/Progress.md.
-func progressMarkdown(rows []Capability) string {
+// markdown renders the table as docs/Progress.md.
+func markdown(rows []Capability) string {
 	var b strings.Builder
 	b.WriteString("# godeep progress, by driver and capability\n\n")
 	b.WriteString("Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file**: change a row with `godev progress set` (`docs/Progress.md` is rewritten each time) and commit with `godev progress commit`. The append-only log before 2026-12-09 is `docs/TargetMyMacProgress.log`. The Platforms section compares macOS, Linux and Windows 11 with godeep (`godev progress platforms`).\n\n")
@@ -491,21 +530,21 @@ func progressMarkdown(rows []Capability) string {
 	return b.String()
 }
 
-// progressDocument is docs/Progress.md: the capability tables, then the
+// document is docs/Progress.md: the capability tables, then the
 // platform comparison when that table exists.
-func progressDocument(rows []Capability, plats []PlatformCap) string {
-	s := progressMarkdown(rows)
+func document(rows []Capability, plats []PlatformCap) string {
+	s := markdown(rows)
 	if len(plats) > 0 {
 		s += platformMarkdown(plats)
 	}
 	return s
 }
 
-func loadProgressDoc(dbPath string, write bool) (string, error) {
+func loadDocument(vol vfs.Volume, dbPath string, write bool) (string, error) {
 	var rows []Capability
 	var plats []PlatformCap
-	err := progressTx(dbPath, write, func(db *sqlite3.Conn) (err error) {
-		rows, err = progressList(db, "")
+	err := Tx(vol, dbPath, write, func(db *sqlite3.Conn) (err error) {
+		rows, err = list(db, "")
 		if err != nil {
 			return err
 		}
@@ -515,25 +554,55 @@ func loadProgressDoc(dbPath string, write bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return progressDocument(rows, plats), nil
+	return document(rows, plats), nil
 }
 
 // ---- the command ----
 
-func progressDBCmd(r *Run, args []string) error {
-	dbPath, mdPath := r.Path(progressDB), r.Path(progressMD)
-	writeMD := func() error {
-		doc, err := loadProgressDoc(dbPath, true)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(mdPath, []byte(doc), 0o644)
+// A Repo is the repository whose progress table a command works on.
+type Repo struct {
+	Vol   vfs.Volume
+	Dir   string // its top in Vol
+	Git   Git    // for message and commit
+	Out   io.Writer
+	Agent string // who `set` is for when it doesn't say
+	Now   func() time.Time
+}
+
+// Git is what the commands need of git.
+type Git interface {
+	// File is a file as committed in rev; fs.ErrNotExist if there is no
+	// such revision, or no such file in it.
+	File(rev, name string) ([]byte, error)
+	Add(names ...string) error
+	Commit(message string) error
+}
+
+func (r *Repo) writeMD() error {
+	doc, err := loadDocument(r.Vol, path.Join(r.Dir, DB), true)
+	if err != nil {
+		return err
 	}
+	w, ok := r.Vol.(vfs.Writable)
+	if !ok {
+		return vfs.ErrReadOnly
+	}
+	return w.WriteFile(path.Join(r.Dir, MD), []byte(doc))
+}
+
+const usage = "usage: godev progress set|ls|platforms|platform|md|message|commit"
+
+// Run runs `godev progress ARGS`.
+func (r *Repo) Run(args []string) error {
+	if len(args) == 0 {
+		return errors.New(usage)
+	}
+	dbPath, mdPath := path.Join(r.Dir, DB), path.Join(r.Dir, MD)
 	switch args[0] {
 	case "set":
-		ch := progressChange{fields: map[string]string{}, agent: os.Getenv("GODEV_AGENT")}
+		ch := change{fields: map[string]string{}, agent: r.Agent}
 		var pos []string
-		now := time.Now()
+		now := r.Now()
 		for i := 1; i < len(args); i++ {
 			a := args[i]
 			if !strings.HasPrefix(a, "--") {
@@ -550,7 +619,7 @@ func progressDBCmd(r *Run, args []string) error {
 			}
 			switch name {
 			case "started", "parallels", "native":
-				t, err := progressTime(val, now)
+				t, err := milestone(val, now)
 				if err != nil {
 					return fmt.Errorf("--%s: %w", name, err)
 				}
@@ -568,37 +637,37 @@ func progressDBCmd(r *Run, args []string) error {
 		}
 		ch.driver, ch.capability = strings.TrimSuffix(pos[0], "/"), pos[1]
 		var changed bool
-		err := progressTx(dbPath, true, func(db *sqlite3.Conn) (err error) {
-			changed, err = progressSet(db, ch, now)
+		err := Tx(r.Vol, dbPath, true, func(db *sqlite3.Conn) (err error) {
+			changed, err = set(db, ch, now)
 			return err
 		})
 		if err != nil {
 			return err
 		}
 		if !changed {
-			fmt.Println("progress: no change")
+			fmt.Fprintln(r.Out, "progress: no change")
 			return nil
 		}
-		fmt.Printf("progress: %s / %s updated\n", ch.driver, ch.capability)
-		return writeMD()
+		fmt.Fprintf(r.Out, "progress: %s / %s updated\n", ch.driver, ch.capability)
+		return r.writeMD()
 	case "ls":
 		driver := ""
 		if len(args) > 1 {
 			driver = strings.TrimSuffix(args[1], "/")
 		}
-		return progressTx(dbPath, false, func(db *sqlite3.Conn) error {
-			rows, err := progressList(db, driver)
+		return Tx(r.Vol, dbPath, false, func(db *sqlite3.Conn) error {
+			rows, err := list(db, driver)
 			if err != nil {
 				return err
 			}
 			for _, c := range rows {
-				fmt.Printf("%-26s %-34s started %-16s parallels %-16s native %-16s %s\n", c.Driver, c.Capability, dash(c.Started), dash(c.Parallels), dash(c.Native), firstSentence(c.Notes))
+				fmt.Fprintf(r.Out, "%-26s %-34s started %-16s parallels %-16s native %-16s %s\n", c.Driver, c.Capability, dash(c.Started), dash(c.Parallels), dash(c.Native), firstSentence(c.Notes))
 			}
 			return nil
 		})
 	case "platforms":
 		var rows []PlatformCap
-		err := progressTx(dbPath, true, func(db *sqlite3.Conn) (err error) {
+		err := Tx(r.Vol, dbPath, true, func(db *sqlite3.Conn) (err error) {
 			rows, err = platformList(db)
 			return err
 		})
@@ -606,10 +675,10 @@ func progressDBCmd(r *Run, args []string) error {
 			return err
 		}
 		for _, c := range rows {
-			fmt.Printf("%-8s %-22s mac %-8s linux %-8s win %-8s godeep %-8s %s\n",
+			fmt.Fprintf(r.Out, "%-8s %-22s mac %-8s linux %-8s win %-8s godeep %-8s %s\n",
 				c.Area, c.Capability, c.MacOS, c.Linux, c.Win11, c.GoDeep, firstSentence(c.Notes))
 		}
-		return writeMD()
+		return r.writeMD()
 	case "platform":
 		if len(args) < 3 || args[1] != "set" {
 			return errors.New("usage: godev progress platform set CAPABILITY [--godeep yes|partial|no] [--notes TEXT]")
@@ -638,26 +707,26 @@ func progressDBCmd(r *Run, args []string) error {
 				return fmt.Errorf("unknown flag --%s", name)
 			}
 		}
-		if err := progressTx(dbPath, true, func(db *sqlite3.Conn) error {
+		if err := Tx(r.Vol, dbPath, true, func(db *sqlite3.Conn) error {
 			return platformSet(db, capability, godeep, notes)
 		}); err != nil {
 			return err
 		}
-		fmt.Printf("progress: platform %s updated\n", capability)
-		return writeMD()
+		fmt.Fprintf(r.Out, "progress: platform %s updated\n", capability)
+		return r.writeMD()
 	case "md":
 		if len(args) > 1 && args[1] == "--check" {
-			doc, err := loadProgressDoc(dbPath, false)
+			doc, err := loadDocument(r.Vol, dbPath, false)
 			if err != nil {
 				return err
 			}
-			cur, _ := os.ReadFile(mdPath)
+			cur, _ := fs.ReadFile(r.Vol, mdPath)
 			if string(cur) != doc {
-				return fmt.Errorf("%s doesn't match %s: run `godev progress md` (never edit it by hand)", progressMD, progressDB)
+				return fmt.Errorf("%s doesn't match %s: run `godev progress md` (never edit it by hand)", MD, DB)
 			}
 			return nil
 		}
-		return writeMD()
+		return r.writeMD()
 	case "message", "commit":
 		var trailers []string
 		dry := args[0] == "message"
@@ -675,9 +744,9 @@ func progressDBCmd(r *Run, args []string) error {
 				return fmt.Errorf("unknown argument %s", args[i])
 			}
 		}
-		return progressCommit(r, dbPath, trailers, dry, writeMD)
+		return r.commit(trailers, dry)
 	}
-	return fmt.Errorf("unknown progress command %q", args[0])
+	return fmt.Errorf("unknown progress command %q (%s)", args[0], usage)
 }
 
 func dash(s string) string {
@@ -687,45 +756,60 @@ func dash(s string) string {
 	return s
 }
 
-// progressCommit makes the commit message from the pending events, marks
+// commit makes the commit message from the pending events, marks
 // them committed, regenerates docs/Progress.md, stages both progress files
 // and commits whatever is staged. A failed commit puts the events back.
-func progressCommit(r *Run, dbPath string, trailers []string, dry bool, writeMD func() error) error {
+//
+// Events that a plain git commit took are still marked pending in the
+// database it committed, and merges carry them to everyone. They are marked
+// here too, but the message is only about events that aren't in git yet.
+func (r *Repo) commit(trailers []string, dry bool) error {
+	dbPath := path.Join(r.Dir, DB)
+	inGit, err := eventsInGit(r.Git)
+	if err != nil {
+		return err
+	}
 	var msg string
 	var ids []int64
 	read := func(db *sqlite3.Conn) error {
-		events, err := progressPending(db)
+		waiting, err := pending(db)
 		if err != nil {
 			return err
+		}
+		var events []Event
+		for _, e := range waiting {
+			ids = append(ids, e.ID)
+			if !inGit[e.key()] {
+				events = append(events, e)
+			}
 		}
 		if len(events) == 0 {
 			return errors.New("nothing pending: update the table first (godev progress set DRIVER CAPABILITY ...)")
 		}
 		rows := map[[2]string]Capability{}
 		for _, e := range events {
-			ids = append(ids, e.ID)
 			k := [2]string{e.Driver, e.Capability}
 			if _, ok := rows[k]; !ok {
-				c, _, err := progressGet(db, e.Driver, e.Capability)
+				c, _, err := get(db, e.Driver, e.Capability)
 				if err != nil {
 					return err
 				}
 				rows[k] = c
 			}
 		}
-		msg = progressMessage(events, rows, trailers)
+		msg = message(events, rows, trailers)
 		return nil
 	}
-	if err := progressTx(dbPath, false, read); err != nil {
+	if err := Tx(r.Vol, dbPath, false, read); err != nil {
 		return err
 	}
 	if dry {
-		fmt.Print(msg)
+		fmt.Fprint(r.Out, msg)
 		return nil
 	}
-	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	stamp := r.Now().UTC().Format(time.RFC3339Nano)
 	mark := func(value any) error {
-		return progressTx(dbPath, true, func(db *sqlite3.Conn) error {
+		return Tx(r.Vol, dbPath, true, func(db *sqlite3.Conn) error {
 			st, _, err := db.Prepare(`UPDATE events SET committed = ? WHERE id = ?`)
 			if err != nil {
 				return err
@@ -753,30 +837,18 @@ func progressCommit(r *Run, dbPath string, trailers []string, dry bool, writeMD 
 		if e := mark(nil); e != nil {
 			return fmt.Errorf("%w (and putting the events back: %v)", err, e)
 		}
-		writeMD()
+		r.writeMD()
 		return err
 	}
-	if err := writeMD(); err != nil {
+	if err := r.writeMD(); err != nil {
 		return undo(err)
 	}
-	git := func(args ...string) error {
-		c := exec.CommandContext(context.Background(), "git", append([]string{"-C", r.root}, args...)...)
-		c.Stdout, c.Stderr = os.Stdout, os.Stderr
-		return c.Run()
-	}
-	if err := git("add", "--", progressDB, progressMD); err != nil {
+	if err := r.Git.Add(DB, MD); err != nil {
 		return undo(err)
 	}
-	f, err := os.CreateTemp("", "godev-progress-msg-*")
-	if err != nil {
-		return undo(err)
-	}
-	defer os.Remove(f.Name())
-	f.WriteString(msg)
-	f.Close()
-	if err := git("commit", "-F", f.Name()); err != nil {
+	if err := r.Git.Commit(msg); err != nil {
 		undo(err)
-		git("add", "--", progressDB, progressMD) // stage the put-back state
+		r.Git.Add(DB, MD) // stage the put-back state
 		return fmt.Errorf("progress: git commit failed; the changes are pending again: %w", err)
 	}
 	return nil

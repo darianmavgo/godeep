@@ -57,6 +57,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 	for {
 		var next *Edge
 		code := blk.Code
+	run:
 		for pc := range code {
 			n := &code[pc]
 			switch n.Op {
@@ -82,6 +83,8 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				f64[n.Reg] = n.F64
 			case OpConstTagged:
 				vals[n.Reg] = *n.ConstVal
+			case OpConstBool:
+				bools[n.Reg] = n.Imm != 0
 
 			case OpCheckedSmiUntag:
 				switch n.InRep {
@@ -515,7 +518,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 							vals[n.Reg] = v
 							continue
 						}
-					} else if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && !f.IsClass {
+					} else if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && !f.IsClass && f.Realm == info.Fn.Realm {
 						v, err := call(ctx, host, f, cba, this, a)
 						host.FreeRegs(a)
 						if err != nil {
@@ -568,6 +571,29 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 						fail, at = err, n.Node
 						goto thrown
 					}
+				}
+				if g.Native != nil {
+					for _, m := range n.T.Moves {
+						switch m.Rep {
+						case RepInt32:
+							i32[m.Dst] = i32[m.Src]
+						case RepFloat64:
+							f64[m.Dst] = f64[m.Src]
+						case RepBool:
+							bools[m.Dst] = bools[m.Src]
+						default:
+							vals[m.Dst] = vals[m.Src]
+						}
+					}
+					b, i, pause := g.Native.Loop(ctx, g, n.T.Block, vals, i32, f64, bools)
+					blk, code = b, b.Code[i:]
+					if pause {
+						if err := ctx.Err(); err != nil {
+							fail, at = err, code[0].Node
+							goto thrown
+						}
+					}
+					goto run
 				}
 				next = n.T
 			case OpReturn:
@@ -677,7 +703,18 @@ func state(host ignition.Host, g *Graph, d *DeoptInfo, vals []value.Value, i32 [
 				return o
 			}
 		}
-		switch n := g.AllNodes[id]; n.Rep {
+		n := g.AllNodes[id]
+		switch n.Op {
+		case OpConstInt32:
+			return value.Smi(n.Imm)
+		case OpConstFloat64:
+			return value.NumberValue(n.F64)
+		case OpConstBool:
+			return value.FromBool(n.Imm != 0)
+		case OpConstTagged:
+			return *n.ConstVal
+		}
+		switch n.Rep {
 		case RepInt32:
 			return value.Smi(i32[n.Reg])
 		case RepFloat64:

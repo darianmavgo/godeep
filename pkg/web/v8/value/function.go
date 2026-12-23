@@ -12,19 +12,19 @@ type Function struct {
 	head       head
 	Name       string
 	NParams    int // the length property
-	Source     string
 	Bytecode   any // *ignition.BytecodeArray
 	Feedback   *FeedbackVector
 	ClosureEnv *Env
 	// Props holds the function's own properties and prototype. It is created
 	// by Own the first time anyone looks: most closures are only called.
 	Props   *Object
-	Native  NativeFunc // non-nil for built-in functions
-	New     NativeNew  // non-nil for built-in constructors
-	Quick   QuickFunc  // for some built-ins: the common cases, without a stack frame
-	Bound   *Bound     // non-nil for bound functions
-	HomeObj *Object    // object owning this method (for super.method)
-	Fields  *Function  // class constructor: function that defines instance fields, or nil
+	Native  NativeFunc  // non-nil for built-in functions
+	New     NativeNew   // non-nil for built-in constructors
+	Quick   QuickFunc   // for some built-ins: the common cases, without a stack frame
+	Bound   *Bound      // non-nil for bound functions
+	HomeObj *Object     // object owning this method (for super.method)
+	Fields  *Function   // class constructor: function that defines instance fields, or nil
+	Realm   *Intrinsics // nil for the first realm
 
 	IsArrow     bool
 	IsAsync     bool
@@ -64,28 +64,32 @@ func (f *Function) Own(tree *ShapeTree) *Object {
 	if f.Props != nil {
 		return f.Props
 	}
-	p := &Object{Tree: tree, Shape: tree.Root, Proto: tree.FuncProto, FnOwner: f}
+	in := f.Realm
+	if in == nil {
+		in = tree.Main
+	}
+	p := &Object{Tree: tree, Shape: tree.Root, Proto: in.FuncProto, FnOwner: f}
 	f.Props = p
 	switch {
 	case f.IsAsync && f.IsGenerator:
-		p.Proto = tree.AsyncGenFuncProto
+		p.Proto = in.AsyncGenFuncProto
 	case f.IsAsync:
-		p.Proto = tree.AsyncFuncProto
+		p.Proto = in.AsyncFuncProto
 	case f.IsGenerator:
-		p.Proto = tree.GenFuncProto
+		p.Proto = in.GenFuncProto
 	}
 	p.Define("length", Smi(int32(f.NParams)), Configurable)
 	p.Define("name", FromString(f.Name), Configurable)
 	switch {
 	case f.Native != nil || f.New != nil || f.Bound != nil:
 	case f.IsGenerator:
-		proto := tree.GenProto
+		proto := in.GenProto
 		if f.IsAsync {
-			proto = tree.AsyncGenProto
+			proto = in.AsyncGenProto
 		}
 		p.Define("prototype", FromObject(NewObject(tree, proto)), Writable)
 	case f.IsCtor():
-		proto := NewObject(tree, tree.ObjProto)
+		proto := NewObject(tree, in.ObjProto)
 		proto.Define("constructor", FromFunc(f), HiddenFlags)
 		fl := Writable
 		if f.IsClass {
@@ -108,4 +112,12 @@ func (v Value) Object(tree *ShapeTree) *Object {
 		return v.Fn().Own(tree)
 	}
 	return nil
+}
+
+// Source returns the function's source text, or "" for a built-in.
+func (f *Function) Source() string {
+	if c, ok := f.Bytecode.(interface{ SourceText() string }); ok {
+		return c.SourceText()
+	}
+	return ""
 }

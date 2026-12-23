@@ -403,11 +403,14 @@ func curl(ctx context.Context, env Env, o *curlOpts) error {
 	}
 	end := time.Now()
 	if o.write != "" {
+		// 0 is for a step that did not happen (no TLS). One that did shows at
+		// least 1 µs, also when it took less than a step of the clock, which
+		// is 0.5 ms or more on Windows.
 		since := func(t time.Time) string {
 			if t.IsZero() {
 				return "0.000000"
 			}
-			return fmt.Sprintf("%.6f", t.Sub(start).Seconds())
+			return fmt.Sprintf("%.6f", max(t.Sub(start), time.Microsecond).Seconds())
 		}
 		host, port, _ := net.SplitHostPort(remote)
 		vars := map[string]string{
