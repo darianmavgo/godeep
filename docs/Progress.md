@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-430 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
+431 capabilities of 130 drivers and subsystems: 183 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -1020,6 +1020,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Functions that never run and optimized code take less memory | 2026-12-22 21:47 |  |  | A function that has not run no longer holds an empty bytecode record, Maglev nodes that optimizing left unused are dropped, and Maglev code goes when Turboshaft replaces it. Live memory is 0 to 11% lower on five saved web apps at the same speed on a PC. Not run on Parallels or the Mac |
 | Handle empty statements (nil AST Stmt) in Ignition compiler | 2026-12-22 12:37 |  |  | Fixed compileStmt(nil) returning unsupported statement <nil> on minified JS empty statements (;); verified by go test -count=3 ./pkg/web/v8/... and authcheck all |
 | Intl in every language | 2026-12-23 01:59 |  | 2026-12-23 01:53 | Language, region and time zone aliases and likely subtags from ICU's own tables, option checks, Turkish case mapping; V8's intl suite 236 of 287 on the PC. The language formats of 41455116 were seen right on the Mac; this change was not run there. Left: short date ranges, zone names, other calendars, collation, DurationFormat. |
+| Intl.DurationFormat | 2026-12-23 03:06 |  |  | Intl.DurationFormat with format, formatToParts and resolvedOptions, following V8's own code and each language's data; Temporal.Duration's toLocaleString uses it. V8's Intl suite 242 of 287. Host only. |
 | Memory: unused functions keep only their source | 2026-12-22 21:06 |  |  | Functions a script has not called two seconds after it starts lose their syntax tree and are parsed again if called, as V8 does. In heap profiles of a YouTube results page the trees went from about 190 MB to 15 MB; parsing again cost about 0.1 s. The live heap went from 868 MB to 776 and 681 MB, but that page varies between loads. Left: objects, closures and environments, and whether the heap grows on an open page. Not run on Parallels or the Mac |
 | Milestone 1: Go host-func bridge, try/catch/finally, class/extends, descriptors, closures & builtins | 2026-12-22 11:28 |  |  | Implemented RegisterHostFunc/SetGlobal/GetGlobal + syncV8HostFuncs binding __dom/__host/__console/__now/__timer/__webapi, try/catch/finally + V8 Error.stack, class/extends/super, Object.defineProperty getters/setters, lexical closures, Array/String/Function/JSON/Math/Map/Set; verified 3x against real dom.Node mutation + Turboshaft tier-up and nofakes |
 | Milestone 2: All 5 GoFar DOM/BOM prelude files boot natively on Pure-Go V8 | 2026-12-22 11:49 |  | 2026-12-22 15:08 | Confirmed natively on M1 Pro (192.168.4.200, b:b39133b8) through webterm: example.com, Wikipedia and Hacker News load with 0 console errors, DOM queries answer. GitHub (5 console errors) and YouTube (2) still hit parser and builtin gaps. |

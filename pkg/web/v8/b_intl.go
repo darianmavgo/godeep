@@ -2007,6 +2007,7 @@ func (iso *Isolate) installIntl() {
 	})
 
 	iso.installSegmenter(class, rec)
+	iso.installDurationFormat(class, rec)
 	iso.installLocale(class, strs, rec)
 }
 

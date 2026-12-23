@@ -34,3 +34,23 @@ var m={year:"numeric",month:"short",day:"numeric"}, hm={hour:"numeric",minute:"n
 		}
 	}
 }
+
+func TestDurationFormat(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	for src, want := range map[string]string{
+		`new Intl.DurationFormat("en",{style:"long"}).format({hours:1,minutes:2})`:                                     "1 hour, 2 minutes",
+		`new Intl.DurationFormat("en").format({days:-1,hours:-2})`:                                                     "-1 day, 2 hr",
+		`new Intl.DurationFormat("de",{style:"digital"}).format({days:4,hours:5,minutes:6,seconds:7,milliseconds:80})`: "4 Tg., 5:06:07,08",
+		`new Intl.DurationFormat("en",{style:"digital",fractionalDigits:2}).format({seconds:-2,milliseconds:-999})`:    "-0:00:02.99",
+		`new Intl.DurationFormat("en",{style:"narrow"}).formatToParts({hours:1}).map(p=>p.type+p.value+p.unit).join()`: "integer1hour,unithhour",
+		`Temporal.Duration.from("PT1H2M").toLocaleString("de",{style:"long"})`:                                         "1 Stunde, 2 Minuten",
+		`try{new Intl.DurationFormat("en",{hours:"numeric",minutes:"long"})}catch(e){e.name}`:                          "RangeError",
+	} {
+		v, err := iso.Eval(context.Background(), src)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if v.Str() != want {
+			t.Errorf("%s = %q, want %q", src, v.Str(), want)
+		}
+	}
+}

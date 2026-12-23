@@ -2391,7 +2391,15 @@ func (iso *Isolate) installDuration(t *temporalClasses, class tClassMaker) {
 		s, err := x.d.FormatRounded(precision(n, u), m)
 		return str(s), err
 	})
-	tMethod(c, "toLocaleString", 0, func(_ Ctx, x *tDuration, _ []V) (V, error) { return str(tText(x)), nil })
+	tMethod(c, "toLocaleString", 0, func(ctx Ctx, x *tDuration, a []V) (V, error) {
+		iso.intlWho = "Temporal.Duration.prototype.toLocaleString"
+		f, err := iso.newDurationFormat(ctx, arg(a, 0), arg(a, 1))
+		if err != nil {
+			return V{}, err
+		}
+		l, _ := f.parts(x.d)
+		return str(joinPartList(l)), nil
+	})
 	tJSON[tDuration](c)
 }
 
