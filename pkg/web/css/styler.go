@@ -505,17 +505,20 @@ func (a *Style) bakedEqual(b *Style) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Color == b.Color && slices.Equal(a.TextShadows, b.TextShadows) && a.SVG.equal(b.SVG) && a.BackgroundImage == b.BackgroundImage && a.MaskImage == b.MaskImage &&
-		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After) && a.Placeholder.bakedEqual(b.Placeholder)
+	if a.Display == "inline" && a.Opacity != b.Opacity {
+		return false // the text on the lines has it
+	}
+	return a.Color == b.Color && slices.Equal(a.TextShadows, b.TextShadows) && a.Decoration == b.Decoration && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough && a.SVG.equal(b.SVG) && a.BackgroundImage == b.BackgroundImage && a.MaskImage == b.MaskImage &&
+		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After) && a.Marker.bakedEqual(b.Marker) && a.Placeholder.bakedEqual(b.Placeholder)
 }
 
 // inheritEqual reports whether children inherit the same from a and b.
 func (a *Style) inheritEqual(b *Style) bool {
 	return a == b || a.Color == b.Color && a.SVG.equal(b.SVG) &&
 		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
-		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
+		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.TextTransform == b.TextTransform && slices.Equal(a.TextShadows, b.TextShadows) &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
 		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents &&
 		a.Vars.equal(b.Vars)
 }
@@ -597,6 +600,10 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if s.rs.placeholder.count > 0 && (n.Tag == "input" || n.Tag == "textarea") {
 		s.match(&s.rs.placeholder, n)
 	}
+	placeholder := len(s.hits)
+	if s.rs.marker.count > 0 {
+		s.match(&s.rs.marker, n)
+	}
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
@@ -611,7 +618,9 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		var h uint64
 		for i, c := range s.hits {
 			x := uint64(c.seq) + 1
-			if i >= after {
+			if i >= placeholder {
+				x |= 5 << 32
+			} else if i >= after {
 				x |= 3 << 32
 			} else if i >= before {
 				x |= 2 << 32
@@ -663,8 +672,11 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			st.After = p
 		}
 	}
-	if len(s.hits) > after {
-		st.Placeholder = computeStyle(n, st, take(after, len(s.hits)), "placeholder", s.dark, root, s.remCache)
+	if len(s.hits) > placeholder && st.Display == "list-item" {
+		st.Marker = computeStyle(n, st, take(placeholder, len(s.hits)), "marker", s.dark, root, s.remCache)
+	}
+	if placeholder > after {
+		st.Placeholder = computeStyle(n, st, take(after, placeholder), "placeholder", s.dark, root, s.remCache)
 	}
 	if share {
 		if len(s.shared) > 1<<14 {

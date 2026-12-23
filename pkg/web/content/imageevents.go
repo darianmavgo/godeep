@@ -56,7 +56,7 @@ func (p *Page) fireImageEvents() {
 	}
 	for _, j := range done {
 		for _, n := range j.nodes {
-			if n.Tag == "img" && n.Get("src") == j.ref { // else that download reports
+			if n.Tag == "img" && p.imageSrc(n) == j.ref { // else that download reports
 				p.fireImageEvent(n, j.img != nil)
 			}
 		}
@@ -73,7 +73,7 @@ func (p *Page) fireImageEvent(n *dom.Node, ok bool) {
 		if p.broken == nil {
 			p.broken = map[weak.Pointer[dom.Node]]string{}
 		}
-		p.broken[weak.Make(n)] = n.Get("src")
+		p.broken[weak.Make(n)] = p.imageSrc(n)
 	}
 	_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), event, false)
 }

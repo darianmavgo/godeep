@@ -13,7 +13,13 @@ func TestHyphenBreaks(t *testing.T) {
 		"ABCD-1234":    "ABCD-|1234",
 		"-5":           "-5",
 		"(-5)":         "(-5)",
-		"a--5":         "a--5",
+		"a--5":         "a-|-5",
+		"-a":           "-|a",
+		"$-5":          "$-5",
+		"a?b":          "a?|b",
+		"a?!":          "a?!",
+		"f(x)(y)":      "f(x)|(y)",
+		"a]-[b":        "a]-|[b",
 	} {
 		var parts []string
 		splitWord(in, false, func(p string, _ bool) { parts = append(parts, p) })

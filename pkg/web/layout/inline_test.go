@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"math"
 	"testing"
 
 	skia "godeep/pkg/web/raster"
@@ -39,7 +40,7 @@ func TestInlineBoxes(t *testing.T) {
 	for _, l := range root.ByID("d").Lines {
 		got = append(got, l.Inlines...)
 	}
-	if len(got) != 2 || got[0].X != 15 || got[0].BorderW != [4]float64{1, 0, 1, 1} || got[1].X != 0 || got[1].BorderW != [4]float64{1, 1, 1, 0} ||
+	if len(got) != 2 || math.Round(got[0].X*10) != 150 || got[0].BorderW != [4]float64{1, 0, 1, 1} || got[1].X != 0 || got[1].BorderW != [4]float64{1, 1, 1, 0} ||
 		got[0].Cut != [2]bool{false, true} || got[1].Cut != [2]bool{true, false} {
 		t.Errorf("%+v", got)
 	}

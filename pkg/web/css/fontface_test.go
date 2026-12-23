@@ -42,12 +42,17 @@ func TestContentStrings(t *testing.T) {
 		{`"\"" 'b'`, `"b`, true},
 		{`"\f0e0" / "Mail"`, "\uf0e0", true},
 		{`""`, "", true},
-		{`attr(x)`, "", false},
+		{`"a" url(x)`, "", false},
 		{`"open`, "", false},
 		{`"a\`, "", false},
 	} {
-		if got, ok := contentStrings(c.in); got != c.want || ok != c.ok {
-			t.Errorf("%s: %q, %v", c.in, got, ok)
+		parts, ok := contentParts(c.in)
+		var got string
+		if ok {
+			got = parts[0].Text
+		}
+		if got != c.want || ok != c.ok || len(parts) > 1 {
+			t.Errorf("%s: %q, %v", c.in, parts, ok)
 		}
 	}
 }

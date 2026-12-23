@@ -1,6 +1,7 @@
 package css
 
 import (
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -121,6 +122,9 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 		}
 	}
 	rs := indexRules(rules)
+	if !slices.Equal(rs.layers, s.rs.layers) {
+		return false
+	}
 	rs.feat = s.rs.feat
 	rs.darkMode, rs.darkModeSet = s.rs.darkMode, s.rs.darkModeSet
 	fresh := rs.feat.merge(more)
@@ -155,6 +159,7 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 				s.match(&idx.before, c)
 				s.match(&idx.after, c)
 				s.match(&idx.placeholder, c)
+				s.match(&idx.marker, c)
 				if len(s.hits) > 0 {
 					rec.need = restyleSelf
 					c.MarkStyle(dom.StyleAttr)

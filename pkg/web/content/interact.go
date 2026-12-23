@@ -137,6 +137,7 @@ func (p *Page) SetViewport(w, h float64) {
 		css.SetViewport(w, h)
 		p.stylesDirty = true
 		p.boxDirty = true
+		p.chooseAgain()
 		if p.Runtime != nil {
 			_, _ = p.Runtime.Call("__notifyResize")
 			p.FlushCanvases()

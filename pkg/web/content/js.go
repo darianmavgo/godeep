@@ -1682,14 +1682,24 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.onWindowClose()
 		}
 		return nil, nil
+	case "imageSrc":
+		if len(a) > 1 {
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				return p.imageSrc(n), nil
+			}
+		}
+		return "", nil
 	case "imageSize":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
 			if img := p.picture(n); img != nil {
 				b := img.Bounds()
+				if d := float64(n.Density); d > 0 && n.Tag == "img" {
+					return []any{int(math.Round(float64(b.Dx()) / d)), int(math.Round(float64(b.Dy()) / d))}, nil
+				}
 				return []any{b.Dx(), b.Dy()}, nil
 			}
-			if src, ok := p.broken[weak.Make(n)]; ok && src == n.Get("src") {
+			if src, ok := p.broken[weak.Make(n)]; ok && src == p.imageSrc(n) {
 				return []any{0, 0}, nil
 			}
 		}

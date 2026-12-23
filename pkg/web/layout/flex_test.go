@@ -2,6 +2,7 @@ package layout
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestFlexRowWidths(t *testing.T) {
 		doc, styles := styled(t, `<!doctype html><style>body{margin:0;font:10px Go Mono}i,b{font-style:normal;font-weight:400}</style><div id=t style="display:flex;width:400px;`+c.row+`">`+c.html+`</div>`)
 		var got []string
 		for _, b := range Layout(doc, styles, nil, skia.NewFonts(), 800).ByID("t").Children {
-			got = append(got, fmt.Sprint(b.W))
+			got = append(got, fmt.Sprint(math.Round(b.W*10)/10)) // a letter is 6.001 wide
 		}
 		if g := strings.Join(got, " "); g != c.want {
 			t.Errorf("%s: %s, want %s", c.name, g, c.want)

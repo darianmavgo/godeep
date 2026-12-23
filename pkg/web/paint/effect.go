@@ -17,6 +17,16 @@ func (p painter) plain(b *layout.Box) {
 		p.straight(b)
 		return
 	}
+	if st.Clip != nil {
+		in, undo, ok := p.within(b)
+		if !ok {
+			return
+		}
+		if undo != nil {
+			defer undo()
+		}
+		p = in
+	}
 	if p.opacity >= 1 && st.Filters == nil {
 		p.straight(b)
 		return

@@ -222,3 +222,44 @@ func shadowText(shs []BoxShadow) string {
 	}
 	return or(strings.Join(out, ", "), "none")
 }
+
+// listType is the kind of marker that a list-style-type, or a list-style,
+// asks for. A picture isn't shown, and what is given with it stands for it.
+func listType(val string) string {
+	kind, none := "", false
+	for val = strings.TrimSpace(val); val != ""; val = strings.TrimSpace(val) {
+		if q := val[0]; q == '"' || q == '\'' {
+			end := strings.IndexByte(val[1:], q)
+			if end < 0 {
+				break
+			}
+			kind, val = val[:end+2], val[end+2:]
+			continue
+		}
+		end, depth := 0, 0
+		for ; end < len(val) && (depth > 0 || !isSpace(val[end])); end++ {
+			switch val[end] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+		}
+		word := strings.ToLower(val[:end])
+		val = val[end:]
+		switch {
+		case word == "none":
+			none = true
+		case word == "inside" || word == "outside" || strings.Contains(word, "("):
+		default:
+			kind = word
+		}
+	}
+	if kind == "" && none {
+		return "none"
+	}
+	if kind == "disc" {
+		return ""
+	}
+	return kind
+}
