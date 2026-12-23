@@ -316,6 +316,31 @@ func iterSkip(ctx Ctx, h Host, it []V) error {
 	return err
 }
 
+// iterRest returns an array of the values that iterator it still has.
+func iterRest(ctx Ctx, h Host, it []V) (V, error) {
+	var l []V
+	for {
+		v, ok, err := iterStep(ctx, h, it)
+		if !ok || err != nil {
+			return value.FromArray(value.NewArray(l, h.ArrayProto())), err
+		}
+		l = append(l, v)
+	}
+}
+
+// iterEnd gives up iterator it, unless it is done. With quiet, what goes wrong
+// does not matter.
+func iterEnd(ctx Ctx, h Host, it []V, quiet bool) error {
+	if it[2].Bool() || it[1].Kind() == value.KindSmi {
+		return nil
+	}
+	it[2] = value.FromBool(true)
+	if err := IterClose(ctx, h, it[0]); !quiet || ctx.Err() != nil {
+		return err
+	}
+	return nil
+}
+
 // IterClose calls the return method of an iterator that is given up.
 func IterClose(ctx Ctx, h Host, it V) error {
 	m, err := GetMethod(ctx, h, it, "return")

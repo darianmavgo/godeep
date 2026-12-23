@@ -127,7 +127,10 @@ const (
 	OpGenericLoadNamed
 	OpGenericStoreNamed
 	OpRequireObject // TypeError for undefined and null
-	OpRuntime       // whatever ignition.RuntimeOp does for the bytecode at PC
+	OpRuntime       // whatever ignition.RuntimeOp does for the bytecode at PC; Slot: iterator operation (Iter)
+	OpIterReg       // register Imm of the iterator that the OpRuntime before it used
+	OpEnterTry      // a handler at bytecode Imm catches what follows
+	OpLeaveTry
 
 	// Calls & Construction
 	OpCall
@@ -146,6 +149,7 @@ const (
 
 // DeoptInfo records the exact Ignition frame state needed to bail out from
 // a speculative Maglev guard back into Ignition without losing any live state.
+// What may throw inside a try has one too: the handler runs in Ignition.
 type DeoptInfo struct {
 	BytecodePC int
 	Reason     string
@@ -176,6 +180,12 @@ func (d *DeoptInfo) Refs(f func(*int)) {
 		}
 	}
 }
+
+// Slot of an OpRuntime that works on an iterator.
+const (
+	IterOther = 1 + iota
+	IterStep // the next element, which OpGetIterator made easy for arrays
+)
 
 // Node is a single SSA value or side-effecting instruction in a Maglev Block.
 type Node struct {

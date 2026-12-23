@@ -346,6 +346,7 @@ func clobbers(op maglev.Op) bool {
 		maglev.OpLoadTaggedField, maglev.OpStoreTaggedField, maglev.OpLoadPolymorphicField, maglev.OpStorePolymorphicField,
 		maglev.OpCreateObject, maglev.OpCreateArray, maglev.OpCloneArray, maglev.OpCreateRegExp, maglev.OpCreateClosure,
 		maglev.OpLoadContext, maglev.OpStoreContext, maglev.OpThrowIfHole, maglev.OpRequireObject,
+		maglev.OpEnterTry, maglev.OpLeaveTry,
 		maglev.OpPushEnv, maglev.OpPopEnv, maglev.OpCopyEnv,
 		maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpJump, maglev.OpJumpLoop,
 		maglev.OpReturn, maglev.OpThrow:
@@ -1063,7 +1064,7 @@ func isPureOp(op maglev.Op) bool {
 		maglev.OpInt32GreaterThan, maglev.OpInt32GreaterEqual, maglev.OpInt32Equal,
 		maglev.OpFloat64LessThan, maglev.OpFloat64LessEqual,
 		maglev.OpFloat64GreaterThan, maglev.OpFloat64GreaterEqual, maglev.OpFloat64Equal,
-		maglev.OpLogicalNot, maglev.OpTypeOf, maglev.OpTypeOfIs:
+		maglev.OpLogicalNot, maglev.OpTypeOf, maglev.OpTypeOfIs, maglev.OpIterReg:
 		return true
 	default:
 		return false
