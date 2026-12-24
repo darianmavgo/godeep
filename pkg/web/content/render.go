@@ -96,13 +96,14 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
-	leaveHeard          *atomic.Bool  // see Page.leaveHeard
-	Opaque              bool          // a sandbox whose origin is no other's
-	IframeDepth         int           // how many pages it is in
-	around              []string      // their addresses
-	ancestors           []string      // their origins, the nearest first
-	outsides            []outside     // the pages themselves, likewise
-	frameCount          *atomic.Int32 // frames in the tab; nil for its page
+	leaveHeard          *atomic.Bool             // see Page.leaveHeard
+	Opaque              bool                     // a sandbox whose origin is no other's
+	IframeDepth         int                      // how many pages it is in
+	around              []string                 // their addresses
+	ancestors           []string                 // their origins, the nearest first
+	place               *tabWindow               // that the page is in, nil for one of its own
+	onConsole           func(level, text string) // is told of each line of the console
+	frameCount          *atomic.Int32            // frames in the tab; nil for its page
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -398,9 +399,9 @@ type Page struct {
 	iframeDepth                           int
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
-	outsides                              []outside
-	manifest                              string               // the web app manifest that was asked for, as its link has it
-	inner                                 []weak.Pointer[Page] // those that sent messages from frames in its frames
+	place                                 *tabWindow
+	onConsole                             func(level, text string) // is told of each line of the console
+	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
@@ -451,10 +452,8 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	p.showFrames()
 	var box *layout.Box
 	for range roomTries {
-		styling.Lock()
-		p.useViewport()
+		p.useScreen()
 		box = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
-		styling.Unlock()
 		if !p.fitContainers(box) {
 			break
 		}
@@ -797,7 +796,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		around:              opt.around,
 		ancestors:           opt.ancestors,
-		outsides:            opt.outsides,
+		place:               opt.place,
+		onConsole:           opt.onConsole,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,
@@ -819,6 +819,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		load, stop := context.WithCancel(ctx)
 		out.load = load
 		context.AfterFunc(opt.Load, stop)
+	}
+	if out.place == nil {
+		out.place = newWindowTree()
 	}
 	if opt.turn != nil {
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
@@ -913,7 +916,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), vw, out.screen().Matches), out.PixelRatio()).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio()).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})

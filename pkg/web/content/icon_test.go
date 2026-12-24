@@ -202,7 +202,7 @@ func TestSiteIconRules(t *testing.T) {
 		mu.Unlock()
 		told := 0
 		for _, l := range p.ConsoleSnapshot() {
-			if strings.Contains(l.Text, "Content-Security-Policy") {
+			if strings.Contains(l.Text, "Content Security Policy") {
 				told++
 			}
 		}

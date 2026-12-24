@@ -46,10 +46,8 @@ func TestImageSet(t *testing.T) {
 }
 
 func TestWholeWidth(t *testing.T) {
-	defer SetPixelRatio(1)
 	for _, c := range [][3]float64{{1, .3, 1}, {1, 1.75, 1}, {1, 2.6, 2}, {1, 0, 0}, {2, .3, .5}, {2, 1.75, 1.5}, {2, 2.6, 2.5}} {
-		SetPixelRatio(c[0])
-		if got := wholeWidth(c[1]); got != c[2] {
+		if got := (&Screen{Ratio: c[0]}).wholeWidth(c[1]); got != c[2] {
 			t.Errorf("%v at %v: %v, want %v", c[1], c[0], got, c[2])
 		}
 	}
@@ -57,7 +55,7 @@ func TestWholeWidth(t *testing.T) {
 
 // What a query asks for that this browser doesn't know is not so, as in Chrome.
 func TestMediaFeaturesOfTheScreen(t *testing.T) {
-	on := Screen{1000, 700, 1, false}
+	on := Screen{W: 1000, H: 700, Ratio: 1}
 	for q, want := range map[string]bool{
 		"(inverted-colors)": false, "(inverted-colors: inverted)": false, "(inverted-colors: none)": true,
 		"(-ms-high-contrast: none), (-ms-high-contrast: active)": false, "(-moz-touch-enabled: 0)": false, "(foo)": false, "(foo: bar)": false,

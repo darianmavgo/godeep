@@ -296,11 +296,10 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 		best, from, found = winner{key: key, near: near, order: order, val: d.Value}, origin, true
 	}
 	if of := s.of(n); of != nil {
-		vw, vh := Viewport()
 		index := of.rs.declIndex()
 		for _, at := range slices.Concat(index[prop], index["all"]) {
 			r := at.r
-			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !EvalMediaFor(r.Media, vw, vh, s.dark) || len(r.In) > 0 && !contained(r.In, n.Up()) {
+			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !contained(r.In, n.Up()) {
 				continue
 			}
 			near, ok := r.matches(n, nil)

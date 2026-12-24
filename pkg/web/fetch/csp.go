@@ -77,6 +77,9 @@ type Violation struct {
 	Blocked    string // an address, "inline" or "eval"
 	Policy     string
 	ReportOnly bool
+
+	sources       []string // of the directive Effective
+	address, hash string   // what was blocked: where it is, or what the text has for a hash
 }
 
 // Error implements error.
@@ -126,7 +129,15 @@ type CSPUse struct {
 // Allow asks the policies for the use of an address. blocked is nil if it may
 // be used; seen is what the policies that only report have against it.
 func (cs CSPs) Allow(u CSPUse) (blocked *Violation, seen []*Violation) {
-	return cs.ask(u.Directive, violationAddress(u), func(c *CSP, list []string) bool { return c.allows(u, list) })
+	blocked, seen = cs.ask(u.Directive, violationAddress(u), func(c *CSP, list []string) bool { return c.allows(u, list) })
+	if blocked != nil || seen != nil {
+		for _, v := range append(seen[:len(seen):len(seen)], blocked) {
+			if v != nil && u.URL != nil {
+				v.address = u.URL.String()
+			}
+		}
+	}
+	return blocked, seen
 }
 
 func (cs CSPs) ask(directive, what string, ok func(*CSP, []string) bool) (blocked *Violation, seen []*Violation) {
@@ -135,7 +146,7 @@ func (cs CSPs) ask(directive, what string, ok func(*CSP, []string) bool) (blocke
 		if !has || ok(c, list) {
 			continue
 		}
-		v := &Violation{Directive: directive, Effective: name, Blocked: what, Policy: c.text, ReportOnly: c.ReportOnly}
+		v := &Violation{Directive: directive, Effective: name, Blocked: what, Policy: c.text, ReportOnly: c.ReportOnly, sources: list}
 		if c.ReportOnly {
 			seen = append(seen, v)
 		} else if blocked == nil {
@@ -320,6 +331,17 @@ func portOf(u *url.URL) string {
 // (script-src-elem, style-src-elem), or of an event attribute or a javascript:
 // address (script-src-attr). dynamic: a script made the element, not the parser.
 func (cs CSPs) AllowInline(directive, nonce, text string, dynamic bool) (blocked *Violation, seen []*Violation) {
+	defer func() {
+		if blocked == nil && seen == nil {
+			return
+		}
+		sum := sha256.Sum256([]byte(text))
+		for _, v := range append(seen[:len(seen):len(seen)], blocked) {
+			if v != nil {
+				v.hash = "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+			}
+		}
+	}()
 	return cs.ask(directive, "inline", func(_ *CSP, list []string) bool {
 		attr := directive == "script-src-attr"
 		if !attr && hasNonce(list, nonce) || dynamic && directive == "script-src-elem" && hasSource(list, "'strict-dynamic'") {

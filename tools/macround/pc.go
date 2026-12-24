@@ -205,7 +205,7 @@ func test(ctx context.Context, commit, base string, pkgs []string) error {
 		}
 	}
 	bad := false
-	for _, args := range [][]string{{"run", "./cmd/godeep", "nofakes"}, {"vet", "./..."}, append([]string{"test", "-p", "2", "-count=1"}, pkgs...)} {
+	for _, args := range [][]string{{"run", "./cmd/godeep", "nofakes"}, {"vet", "./..."}, append([]string{"test", "-p", "2", "-count=1", "-timeout", "40m"}, pkgs...)} {
 		say("go %s", strings.Join(args, " "))
 		out, err := goIn(ctx, args...)
 		file := filepath.Join("bin", "deploy", "test-"+full[:8]+"-"+args[0]+".txt")

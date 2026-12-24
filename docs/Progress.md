@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-982 capabilities of 160 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+992 capabilities of 163 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -199,6 +199,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | autofocus and focus() take the keyboard | 2026-12-23 21:27 | n/a |  | A page that opens gets the window's keyboard, and so does a field that a script focuses: letters reach Google's email field without a click. Before, only the ring and caret showed (seen on the Mac at 8a9dcf01). Someone who types in the address, find or DevTools keeps it. The window test starts without focus on the page now. Not tried on the Mac yet. |
 | click highlight ends on time | 2026-12-23 20:18 |  |  | The highlight of a click runs by the frames' clock from the first frame that shows it. It mixed that with the wall clock, so TestQuietPageLetsTheWindowRest failed on a busy PC (26 of 96 runs; now 0 of 480). Not seen on the Mac. |
 | shortcuts of the new tab page | 2026-12-24 10:33 |  | 2026-12-24 13:33 | Shortcuts are never replaced by the default ones when the list can't be read in time, as on a busy computer; the page says that the new one wasn't saved. Tests pass on the PC. Not run on Parallels or the Mac. Mac, b64bc650, 12-24 13:37: added, renamed, kept after closing and opening Gomium, removed. |
+| tabs apart as Chromium's processes | 2026-12-24 16:59 | n/a |  | Each tab, or the tabs whose scripts know each other, has a renderer: its context, counted goroutines, and what a panic ends (docs/gomium/TabSeparation.md). A crash shows Aw, Snap! only there, a closed tab leaves no goroutine, and shared and service workers belong to no tab. Tested on Windows. Go can't contain fatal errors of its runtime or the end of all memory. Not tried natively or with the race detector. |
 | typing in the address while a page loads | 2026-12-23 22:11 | n/a |  | What is typed in the address stays, with its caret, until Enter or Escape: a page that finished loading, moved on by itself or changed its address had replaced it (seen on the Mac at b291cc43). Escape brings the page's address back. A page that opens leaves the keyboard with whoever is in the address. Window test with a slow local server. Not tried on the Mac yet. |
 
 ## `apps/initd`
@@ -1094,6 +1095,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | config documents | 2026-12-10 08:46 | n/a | n/a | csv and txt are projected by doctree too (same shapes as mksqlite's: csv header row names the columns, txt one content row per line; all TEXT). mksqlite's converters package is no longer imported: it blank-imports modernc.org/sqlite, which has no GOOS=godeep port, and broke the bare-metal kernel build since 9b348ca1. doctree tests -race -count=50 pass; applem1 kernel builds again. Not run on Parallels or a native boot. |
 | names of the browser's areas of settings | 2026-12-24 13:04 |  |  | The areas of browser_settings have names that say what they are: gomium_identity (Gomium's own name, before: own), browser_identity, client_hints, preference, site_permission, permission_answer, network_quality, compared_with. The table browser_areas and a column of the view chromium162_vs_gomium162 say what each is about. Changed values keep under the new names. Host tests only. |
+| passwords of web sites | 2026-12-24 16:52 |  |  | web_secrets encrypted with a key that Windows protects (DPAPI) and that no longer goes into images or to other machines; form address, field names, last use and never-for-this-site beside it. A password kept with the old key is encrypted again on first use. On GoDeep nothing protects the key yet (no driver for the Secure Enclave). Host tests on Windows; not run on the Mac. |
 | pictures in godeep.db are WebP | 2026-12-09 06:10 | n/a | n/a | Rule: convert only when no worse and smaller. WebP kept as is; PNG to lossless WebP when smaller (all 3 here); JPEG kept (lossless WebP 4.6x bigger). Encoder github.com/deepteams/webp, chosen by benchmark (docs/os/StyleSheets.md). Screen copies lossy WebP q90. |
 
 ## `pkg/speech`
@@ -1195,6 +1197,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | closing a page while its scripts load | 2026-12-24 05:28 | n/a |  | loadScript and loadInlineModule keep the engine they began with, and Page.Waits asks under a lock: Close took the engine from the page while they read it. Found by the race detector; every other goroutine of the package was read for the same. No race run since the fix |
 | compression streams | 2026-12-24 10:59 |  |  | CompressionStream and DecompressionStream give their data chunk by chunk instead of all at the end, and tell data that is cut short from junk after its end, as Chromium 162 does. Tests pass on the PC. Not run on Parallels or the Mac. |
 | computed style without a layout | 2026-12-24 01:58 | n/a |  | On a page with container queries, a script that asks for a style gets a layout only if the element is in a container. Style questions on AP's saved copy take 1.2 s instead of 4.0 s of CPU on the PC. Not measured on the Mac yet. |
+| console texts of security policies | 2026-12-24 16:38 | n/a |  | What a Content Security Policy blocks is told in the console in Chromium 162's words (addresses, inline scripts, styles and event attributes, frames, report-only policies, fetch). Left: the line and column, the text for blocked WebAssembly. |
 | cookieStore | 2026-12-24 06:18 |  |  | Pages and service workers read, set and delete cookies with cookieStore, and are told of changes, also those by document.cookie and answers. Host test and the shared web tests' sample; not run on Parallels or the Mac. |
 | cursor and resize | 2026-12-24 04:30 |  |  | The mouse cursor that a page asks for, resizing a box by its corner, wrong CSS keywords dropped as Chromium 149 does; seen in tests on a PC. GoDeep's own desktop still draws only an arrow |
 | deferred scripts | 2026-12-23 21:27 | n/a |  | Scripts with defer and modules run after the whole document, in its order, with document.readyState interactive; they had run in their place. GitLab's module reads what an inline script below it sets. Left: async scripts still run in their place. |
@@ -1296,6 +1299,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | counter styles | 2026-12-24 03:52 |  |  | All 62 counter styles of Chromium and @counter-style: Hebrew, Georgian, Chinese and so on; 27 styles with 21 numbers each confirmed against Chromium 149 on a PC. CSSCounterStyleRule for scripts is left |
 | cssRules leaves out unknown selectors | 2026-12-24 12:31 |  |  | rules whose pseudo-classes or pseudo-elements Chromium 162 doesn't know aren't in cssRules and can't be inserted, and :before is listed as ::before (KnownRule). The names come from Chromium's css_selector.cc; they weren't compared with a running Chromium 162 yet, which gave no answer while the PC was busy |
 | custom properties that need others | 2026-12-23 07:09 |  |  | var() in a custom property is resolved where it is declared, and one that needs itself is dropped so the fallback applies: Wikipedia's icons have their full size. Compared with Chrome on Windows; not seen on the Mac yet |
+| each page has a styling state of its own | 2026-12-24 16:52 | n/a |  | Styling no longer has one viewport and one lock for all pages (css.Screen is the page's). Beside a tab whose layout never rests, the shown tab's counter goes on 52 times a second as alone, before 4 to 5 (TestLayoutBesideAnotherTab, Windows). Not tried natively or with the race detector. |
 | fill and stroke of svg shapes | 2026-12-23 07:09 |  |  | Rules, attributes and inheritance decide the paint of svg shapes, so YouTube's verified badge is grey and its heart red. Compared with Chrome on Windows; not seen on the Mac yet |
 | font units | 2026-12-24 03:25 | n/a |  | ch, ex, cap, ic, lh and rlh are measured from the page's font, and styles follow when a web font arrives. Same widths as Chrome to half a pixel in a test. Not tested on Parallels or the Mac. |
 | form field text | 2026-12-22 22:07 |  | 2026-12-23 01:31 | Fields and buttons no longer take the alignment, size and colour of the text around them: what is typed in GitHub's sign-in field starts at the left, on Windows and on the M1 Pro with 940487b0 |
@@ -1328,6 +1332,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | debug log of the browser | 2026-12-24 10:40 |  |  | gomium --debug-log=FILE logs requests, cookies, caching, storage, scripts, loading and the console; off by default and without private values unless --debug-log-secrets. Seen working on Windows 11, not run in godeep on Parallels or the Mac yet. |
+| uncaught errors, messages and workers | 2026-12-24 16:11 |  |  | The log has each uncaught error with place, type, name, message, stack and keys, each message between windows with its fate, and the start of workers; the console shows errors of frames. Members that a page asks for and Gomium lacks aren't logged. Host tests only. |
 
 ## `pkg/web/fetch`
 
@@ -1446,6 +1451,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | walk of changing URLSearchParams and FormData | 2026-12-23 22:24 |  |  | A walk (forEach, for of) follows the list as scripts change it, as Chromium: core-js tests that and put its own slow URL in place of ours, Target loads in 9.9 s instead of 13.1 s (saved copy, this PC); FormData.forEach; the graph's code is one flat list. Tests on the host; not seen on Parallels or the Mac |
 | web storage | 2026-12-24 08:23 | n/a |  | localStorage and sessionStorage hold as much as Chrome's, 5 million characters each, and refuse more with QuotaExceededError; calls without their arguments are errors, a cookie without a name can't have an = in it, document.lastModified has the standard's form. cookieStore still gives only a cookie's name and value, where Chrome gives its path, expiry and so on too. Compared with Chrome on 82 local cases. Not tested on Parallels or the Mac. |
 | whole sizes | 2026-12-23 23:35 |  |  | innerWidth/Height, outerWidth/Height, screen sizes and mouse positions are whole numbers as in Chrome (compared at scales 1.1, 1.25, 1.5 and 2); fractions there most likely made YouTube answer 400 and show its offline page; not tested on the Mac or live YouTube |
+| windows of other pages | 2026-12-24 16:11 |  |  | Windows of other sites answer as in Chromium 162: frames by number and name, SecurityErrors, own keys (291 of 307 answers, 115 before). Frames of one site send each other messages with ports and buffers through the page around them (36 of 41, 12 before); that threw a DataCloneError. Host tests only; whether it was what stopped Google's human check isn't proven, needs a try by hand on the Mac. |
 | windows of removed frames | 2026-12-24 12:17 | n/a |  | a frame that a script takes out is gone at once, as in Chromium 162: its window says closed, its timers never fire, fetch is refused, and what scripts took from it goes on working; put back, it gets another window. TestTakenFromARemovedFrame |
 
 ## `pkg/web/layout`
@@ -1582,6 +1588,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | text widths and line heights as in Chromium | 2026-12-23 19:51 |  |  | 336 of 355 text samples are as wide as in Chromium (291 before) and 350 as high: the font library's glyph filter dropped kerning for small letters, also in web fonts; fonts join fi and ti; small capitals of the font itself; lines grow with the other fonts on them; font: menu; more Windows fonts. Left: font-stretch, font-size-adjust, font-kerning, Sitka, Symbol. Not seen on Parallels or the Mac |
 | webp colors | 2026-12-24 03:25 | n/a |  | Lossy WebP pictures have their full colors: white was shown as 235 and black as 16. Same colors as Chrome in a test. Not tested on Parallels or the Mac. |
 
+## `pkg/web/share`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| fair shares and a memory limit for each tab | 2026-12-24 16:59 | n/a |  | Scripts of tabs behind rest when they would fill more than three quarters of the processors: beside 64 endless workers the shown tab counts about 50 times a second, before about 10. Scripts may hold half of the memory, at most 4 GB, as in Chromium (limits.script_memory_megabytes); then their tab shows Out of Memory. Decoded pictures and layout are not in that count. Not tried natively. |
+
 ## `pkg/web/v8`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1612,6 +1624,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | deferred evaluation stack overflow | 2026-12-23 07:50 |  |  | A stack overflow at the start of deferred module evaluation is recorded as the module error, so defineProperty throws RangeError. modules-import-defer-stack-overflow-on-sync-eval passes. Host tests 50x. regress-559893859 still fails. Not confirmed on a native boot script. |
 | deferred module namespaces | 2026-12-23 07:43 |  |  | Deferred namespace then is absent and does not run the module. A deferred import waits for an async cycle whose member has finished while the root is still awaiting. for-in does not repeat a key that an empty prototype hid. modules-import-defer-sync-eval-async-cycle, regress-564879562, regress-577601306 and regress-import-defer-for-in-prototype-cache pass. Host tests 50x. Stack overflow on sync eval still fails. Not confirmed on a native boot script. |
 | deferred module stack traces | 2026-12-23 07:36 |  |  | modules-import-defer-stack-trace passes. in and instanceof point at the operator, await has a source position, a top-level async frame prints async plus the location, and v8conf no longer prefixes bundled modules with a newline. Host tests 50x. Other deferred-module failures remain. Not confirmed on a native boot script. |
+| endless WebAssembly can be ended | 2026-12-24 16:59 | n/a |  | An endless WebAssembly loop stopped all of the program at the next garbage collection. wazero is a patched copy now (third_party/wazero) in which loops and calls look at their context every 16384 turns. Eight JetStream programs take between 4% less and 6% more time on amd64. Shell: wasmstop off turns only this off, wasmstop test tries it. On arm64 it only compiles: never run, needs wasmstop test on the Mac. |
 | error messages and places | 2026-12-23 07:55 |  |  | Errors are worded and placed (line and column) as in Chrome: 254 of V8's 269 message tests, was 119. The names of things in messages (x.y is not a function, f is not a function or its return value is not iterable) come from parsing the expression again as V8's CallPrinter does; syntax, import and export errors point where Chrome points; stores, operators, await and yield have their own places. Module link errors name the place in the importing module. Left: 5 JSON.stringify places, two module tests that d8 reports itself, single cases. Page load and memory on a saved BBC page unchanged within noise. Not tested on Parallels or the Mac. |
 | errors as in Chromium 162 | 2026-12-24 10:49 |  |  | text, line and column of uncaught errors compared with Chromium 162 on 1,488 small scripts: 37 still differ, mostly DOM messages without 'Failed to execute', JSON.parse places and accessor fields; lines count from the start of the document; strict code can't set an undeclared name in a page; unhandledrejection comes after waiting timers and messages; test262 not yet run with this; not yet run on GoDeep |
 | for-in and frame reuse | 2026-12-23 06:52 |  |  | for-in keeps the enumerable names per hidden class: 6x faster on small objects (PC). Finished calls in Ignition give their frame to the next one, which saves an allocation per call. mjsunit unchanged. |
@@ -1708,11 +1721,23 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | pure-Go anylinuxfs CLI + macOS NFSv3 mounter | 2026-12-20 11:14 |  |  | Removed generated FAT32/GPT disk image tests (makeTestFAT32, block.MakeGPT, TestCLIBrowseAndCopyRealFAT32AndGPT); pure-logic plist/probe/alignment/socket tests pass -count=50. Not tested against a real FAT32/GPT/Linux partition; needs real macOS diskutil/device run |
 
+## `tools/gapcheck`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| differences from Chromium found by machine | 2026-12-24 16:57 | n/a | n/a | CSS declarations, members of interfaces and boxes of random pages asked in Chromium 162 and Gomium. 2026-12-24: css 19292 of 34223, members 25676 of 39528, boxes 910 of 1500 small pages the same. Left: Chromium's own web_tests, counts by day. |
+
 ## `tools/macround`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | Input waits for 15 unused minutes when somebody used the Mac since the program's own last input; before, 10 s were enough, and a window in use was closed. Commands: status, idle, build, test, check, backup, install, gomium, do, exec, shot, watch, save; at low priority while a game runs on the PC. Run against the Mac on 15f365ae: status, exec, shot, gomium, do, save; on Windows: build, test, check. backup, install, restart and watch not run yet. |
+| a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | idle counts on where the last look stopped, so a watcher next to the tests saves the install its wait; build and test take one of the PC's places for heavy jobs; wasmstop tries the end of endless WebAssembly on the Mac and turns it off if it fails. Input waits for 15 unused minutes when somebody used the Mac since the program's own last input. Run against the Mac on 15f365ae: status, exec, shot, gomium, do, save, idle; on Windows: build, test, check. backup, install, restart, watch and wasmstop not run yet. |
+
+## `tools/mainguard`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| tests of each push to main on GitHub | 2026-12-24 17:03 | n/a | n/a | Tests of touched packages and their importers on Windows; names the push that broke one. First run on GitHub not seen yet. |
 
 ## `tools/modecheck`
 

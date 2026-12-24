@@ -21,6 +21,7 @@ import (
 	"godeep/pkg/web/engagement"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/mode"
+	"godeep/pkg/web/share"
 )
 
 // maxTabs is how many tabs a window opens.
@@ -73,6 +74,10 @@ type Window struct {
 	historyEntries []settings.WebHistoryEntry
 	historyKept    atomic.Pointer[chan struct{}] // closed once the last visit is in the store
 	answers        siteAnswers
+
+	memory  *share.Memory
+	rounds  uint32 // of memory, when kept pages were last closed for it
+	unwatch context.CancelFunc
 }
 
 // New makes the window with one tab and starts loading target in it.
@@ -101,6 +106,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	w.icons = content.NewIcons(w.opt.Store)
 	w.scores = engagement.New(opt.Store)
 	w.loadBrowserData()
+	w.watchMemory()
 	w.tabs = []*Tab{newTab(w, nil)}
 	if first, cur := w.firstTabs(); len(first) > 0 && prof.users <= 1 && (target == "" || isHomeURL(target)) {
 		w.tab().navigate(first[0], true)
@@ -149,7 +155,10 @@ func (w *Window) Closed() {
 	w.closeTabs(ctx)
 	w.closingAll()
 	for _, t := range w.tabs {
-		t.close()
+		t.do(t.close)
+	}
+	if w.unwatch != nil {
+		w.unwatch()
 	}
 	w.awaitHistory(ctx)
 	w.profile.leave(ctx)
@@ -216,9 +225,9 @@ func (w *Window) closeTab(i int) {
 	if len(w.tabs) > 1 { // else the window closes, with its last tab
 		w.closing(t)
 	} else {
-		t.keepPlace()
+		t.do(t.keepPlace)
 	}
-	t.close()
+	t.do(t.close)
 	delete(w.picks, t)
 	delete(w.closes, t)
 	if len(w.tabs) == 1 {
@@ -275,14 +284,15 @@ func (w *Window) Frame(gtx layout.Context) {
 	gtx.Metric.PxPerSp = gtx.Metric.PxPerDp
 	for i, t := range w.tabs {
 		t.behind.Store(i != w.cur)
-		t.receive() // tabs in the back load too
+		t.do(t.receive) // tabs in the back load too
 	}
+	w.renderers()
 	w.sweep(gtx.Now)
 	w.serveScripts()
 	w.tidyKept()
 	for i, t := range w.tabs {
 		if i != w.cur {
-			t.runUnseen(gtx)
+			t.do(func() { t.runUnseen(gtx) })
 		}
 	}
 	if at := w.keepTabs(gtx.Now); !at.IsZero() {
@@ -302,7 +312,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	}
 	paint.Fill(gtx.Ops, w.pal.page)
 	if w.fullscreen(gtx) {
-		w.tab().frame(gtx)
+		w.tabFrame(gtx)
 		w.fullHint(gtx)
 		w.layoutMenu(gtx)
 		return
@@ -311,7 +321,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		layout.Rigid(w.strip),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop() // the tab paints only its rectangle
-			w.tab().frame(gtx)
+			w.tabFrame(gtx)
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}),
 	)

@@ -2,6 +2,7 @@ package v8
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"weak"
 
@@ -27,6 +28,10 @@ type Bridge struct {
 	// Lend, if set, may give a function of the other Isolate to call in the
 	// place of f of home, which a script calls on this, an object of its own.
 	Lend func(home int, f, this V) (V, bool)
+
+	// Window, if set, gives what the scripts of the Isolate to have for the
+	// window number tag of the tab, which v stands for; see Front.Tag.
+	Window func(to, tag int, v V) V
 
 	ids   [2]map[uint64]V // the objects that something stands for
 	count uint64
@@ -95,7 +100,7 @@ func (b *Bridge) Into(to int, v V) V {
 			return s.fixed
 		}
 		if o := s.made.Value(); o != nil {
-			return value.FromObject(o)
+			return b.window(to, v, value.FromObject(o))
 		}
 	}
 	made := b.StandIn(to, v)
@@ -106,7 +111,51 @@ func (b *Bridge) Into(to int, v V) V {
 		b.ids[to][id] = v
 		value.OnCollect(made, func() { dead.add(to, id) })
 	}
+	return b.window(to, v, made)
+}
+
+func (b *Bridge) window(to int, v, made V) V {
+	if b.Window != nil && !b.gone {
+		if f := FrontOf(v); f != nil && f.Tag != 0 {
+			return b.Window(to, f.Tag, made)
+		}
+	}
 	return made
+}
+
+// realOf is the object that v stands for, and the Isolate that has it.
+func (iso *Isolate) realOf(v V) (V, *Isolate) {
+	for range 8 {
+		if v.Kind() != value.KindObject {
+			break
+		}
+		p := v.Obj().ProxyData()
+		if p == nil {
+			break
+		}
+		switch f := p.Far.(type) {
+		case *far:
+			v, iso = f.real, f.b.iso[f.home]
+			continue
+		case *Front:
+			v = f.at
+			continue
+		}
+		break
+	}
+	return v, iso
+}
+
+// Thrown is err for the one who reports it: an error of another page's is
+// that, and not the object that stands for it here.
+func (iso *Isolate) Thrown(err error) (error, *Isolate) {
+	var je *ignition.JSException
+	if errors.As(err, &je) {
+		if v, home := iso.realOf(je.Val); v != je.Val {
+			return &ignition.JSException{Val: v}, home
+		}
+	}
+	return err, iso
 }
 
 // StandIn makes another object that stands in the Isolate to for v of the other
@@ -374,6 +423,7 @@ type Front struct {
 	self V
 	at   V
 	over *value.Object // its properties come before those of what it stands for
+	Tag  int           // the number of the window in its tab, or 0
 }
 
 // NewFront makes an object that stands for at.
