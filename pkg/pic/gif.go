@@ -22,12 +22,15 @@ type gifPart struct {
 	ends   bool // its data does, and not the file in the middle of it
 }
 
+const once = -2
+
 // readGIF takes a GIF file apart, up to where it is damaged or cut off. The
 // size is that of the screen, or of the first picture if that is larger, as in
-// Chromium.
+// Chromium. repeat is once if the file doesn't say anything about that.
 func readGIF(b []byte) (size image.Point, repeat int, parts []gifPart) {
+	repeat = once
 	if len(b) < 13 {
-		return size, 0, nil
+		return size, repeat, nil
 	}
 	word := func(b []byte) int { return int(b[0]) | int(b[1])<<8 }
 	size = image.Pt(word(b[6:]), word(b[8:]))
@@ -156,12 +159,39 @@ func (p *gifPart) picture() (image.Image, error) {
 // movingGIF finds the pictures of a GIF.
 func movingGIF(b []byte) *Moving {
 	size, repeat, parts := readGIF(b)
+	if repeat == once {
+		repeat = 0
+	}
+	return gifOf(size, repeat, parts)
+}
+
+func gifOf(size image.Point, repeat int, parts []gifPart) *Moving {
 	m := &Moving{Size: size, Repeat: repeat}
 	for i := range parts {
 		p := &parts[i]
 		m.add(part{at: p.at, over: p.clear >= 0 || p.at.Dx()*p.at.Dy() > 0 && !p.ends, drop: p.drop, decode: p.picture}, p.delay)
 	}
 	return m
+}
+
+// PartOfGIF finds the pictures of a GIF of which only the beginning is there:
+// those that are complete. loops is whether the file says how often it plays.
+// It is nil as long as there is no picture.
+func PartOfGIF(b []byte, all bool) (m *Moving, loops bool) {
+	if !bytes.HasPrefix(b, []byte("GIF8")) {
+		return nil, false
+	}
+	size, repeat, parts := readGIF(b)
+	if n := len(parts); n > 0 && !all && !parts[n-1].ends {
+		parts = parts[:n-1]
+	}
+	if len(parts) == 0 || !fits(size) {
+		return nil, false
+	}
+	if loops = repeat != once; !loops {
+		repeat = 0
+	}
+	return gifOf(size, repeat, parts), loops
 }
 
 // firstOfGIF is the first picture of a GIF in the place where it belongs, as

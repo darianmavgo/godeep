@@ -51,3 +51,13 @@ func (m *Moving) Frame(p *pic.Player, i int, into *image.NRGBA) *image.NRGBA {
 	copy(into.Pix, n.Pix)
 	return into
 }
+
+// InSRGB is img in sRGB, if file, which it is from, says that it isn't. other is
+// whether it does.
+func InSRGB(img image.Image, file []byte) (out image.Image, other bool) {
+	if icc := iccOf(file); icc != nil {
+		t := parseICC(icc)
+		other = t != nil && !t.plain()
+	}
+	return inSRGB(img, file), other
+}
