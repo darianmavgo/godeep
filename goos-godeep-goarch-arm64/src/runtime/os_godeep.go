@@ -92,6 +92,7 @@ func osinit() {
 	physPageSize = 4096
 	numCPUStartup = 1
 	godeep.Retake = godeepRetake
+	godeep.LeaveP = godeepLeaveP
 	godeep.SchedSnapshot = godeepSchedSnapshot
 	godeep.FuncName = godeepFuncName
 	godeep.WaitReason = godeepWaitReason
