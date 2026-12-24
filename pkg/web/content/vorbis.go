@@ -18,6 +18,7 @@ type vorbisSetup struct {
 	rate, channels int
 	blocks         [2]int
 	long           []bool // whether a packet of each mode is a long one
+	setup          []byte // the third header, as the decoder reads it right
 }
 
 // readVorbisSetup reads the first and the third header. The decoder trusts
@@ -68,7 +69,8 @@ func readVorbisSetup(ident, setup []byte) (v vorbisSetup, err error) {
 			submaps = r.read(4) + 1
 		}
 		if r.read(1) == 1 {
-			r.at += (r.read(8) + 1) * 2 * bits.Len(uint(v.channels-1))
+			steps := r.read(8) + 1
+			r.at += steps * 2 * bits.Len(uint(v.channels-1))
 		}
 		if r.read(2) != 0 {
 			return v, errVorbis
@@ -88,6 +90,7 @@ func readVorbisSetup(ident, setup []byte) (v vorbisSetup, err error) {
 	if r.read(1) != 1 { // also when it is cut short
 		return v, errVorbis
 	}
+	v.setup = r.mended(setup)
 	return v, nil
 }
 
@@ -110,6 +113,9 @@ func (v *vorbisSetup) block(packet []byte) int {
 type vorbisBits struct {
 	b  []byte
 	at int
+	// empty are where the floors without partitions, which 5.1 has for the
+	// subwoofer, have none of the classes that the decoder reads there.
+	empty []int
 }
 
 func (r *vorbisBits) bit(at int) int {
@@ -185,13 +191,17 @@ func (r *vorbisBits) floor() error {
 	switch r.read(16) {
 	case 0:
 		r.at += 8 + 16 + 16 + 6 + 8
-		r.at += 8 * (r.read(4) + 1)
+		books := r.read(4) + 1
+		r.at += 8 * books
 	case 1:
 		classes := make([]int, r.read(5))
-		most := 0
+		most := -1
 		for i := range classes {
 			classes[i] = r.read(4)
 			most = max(most, classes[i])
+		}
+		if most < 0 {
+			r.empty = append(r.empty, r.at)
 		}
 		var dims [16]int
 		for i := range most + 1 {
@@ -211,6 +221,25 @@ func (r *vorbisBits) floor() error {
 		return errVorbis
 	}
 	return nil
+}
+
+// mended is the header with a class of 13 zeros in each empty place.
+func (r *vorbisBits) mended(setup []byte) []byte {
+	if len(r.empty) == 0 {
+		return setup
+	}
+	out := make([]byte, 7+(r.at+13*len(r.empty)+7)/8)
+	copy(out, setup[:7])
+	to := 7 * 8
+	for from, empty := 0, r.empty; from < r.at; from++ {
+		if len(empty) > 0 && empty[0] == from {
+			empty = empty[1:]
+			to += 13
+		}
+		out[to/8] |= byte(r.bit(from) << (to % 8))
+		to++
+	}
+	return out
 }
 
 func (r *vorbisBits) residue() error {
@@ -300,7 +329,7 @@ func newVorbis(t *mp4.Track) (d *vorbisDecoder, rate int, err error) {
 		return nil, 0, err
 	}
 	d = &vorbisDecoder{}
-	for _, b := range [][]byte{h[0], h[2]} { // not the comments, whose sizes it trusts too
+	for _, b := range [][]byte{h[0], v.setup} { // not the comments, whose sizes it trusts too
 		if err := d.d.ReadHeader(b); err != nil {
 			return nil, 0, err
 		}
