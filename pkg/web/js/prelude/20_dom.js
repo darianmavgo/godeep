@@ -2859,7 +2859,7 @@
   Object.assign(Media.prototype, {
     play() { return Promise.reject(new DOMException("media playback is not supported yet", "NotSupportedError")); },
     pause() {}, load() {}, canPlayType() { return ""; }, fastSeek() {}, setSinkId() { return Promise.resolve(); },
-    captureStream() { return null; }, addTextTrack() { return {}; },
+    addTextTrack() { return {}; },
   });
   const accessors = (proto, o) => {
     for (const k in o) o[k].configurable = o[k].enumerable = true;
@@ -2928,7 +2928,6 @@
       }
       setTimeout(() => cb(blob), 0);
     },
-    captureStream() { return null; },
     transferControlToOffscreen() { throw new DOMException("not supported", "NotSupportedError"); },
   });
 

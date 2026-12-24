@@ -204,6 +204,7 @@ type mediaPlayer struct {
 	page  *Page  // which has the element
 	leave func() // tells the worker that it no longer plays
 
+	taps  []mediaTap // guarded by mu too (webrecord.go)
 	notes mediaNotes
 }
 
@@ -1495,6 +1496,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		if p.boxDirty || !p.redrawn(pl.node) {
 			p.frameDirty = true
 		}
+		p.showTaps(pl)
 	}
 
 	known := was < 1 && ready >= 1
@@ -1680,7 +1682,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 			size = image.Pt(track.Width, track.Height)
 		}
 		var dst *image.NRGBA
-		if want.X <= 0 || want.Y <= 0 || want.X > 4096 || want.Y > 4096 {
+		if pl.captured() || want.X <= 0 || want.Y <= 0 || want.X > 4096 || want.Y > 4096 {
 			want = image.Pt(im.Width, im.Height)
 		}
 		for i, s := range pl.spare {
@@ -1920,6 +1922,7 @@ type soundStream struct {
 	last        time.Duration // the one decoded last
 	rate        float64
 	stretch     *stretch // unless it plays as fast as usual
+	apart       bool     // it is recorded: no device delays it, and the volume doesn't count
 }
 
 func (s *soundStream) next() (l, r float64, ok bool) {
@@ -1954,8 +1957,12 @@ func (s *soundStream) fillSome() bool {
 	pl := s.pl
 	pl.mu.Lock()
 	b, rate, bends := pl.stream(true), pl.rate, pl.bends
-	now := pl.at(time.Now().Add(pl.heardIn())) // when this is heard
-	s.volume = pl.volume
+	var delay time.Duration
+	s.volume = 1
+	if !s.apart {
+		delay, s.volume = pl.heardIn(), pl.volume
+	}
+	now := pl.at(time.Now().Add(delay)) // when this is heard
 	if pl.closed || !pl.running || b == nil || rate <= 0 {
 		pl.mu.Unlock()
 		return s.quiet()

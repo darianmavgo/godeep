@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/webrtc"
@@ -55,6 +56,7 @@ type capture struct {
 	mu   sync.Mutex
 	last image.Image
 	in   []*dom.Node // the elements that show it
+	taps []*tap      // the recorders (webrecord.go)
 }
 
 type captures struct {
@@ -182,6 +184,9 @@ func (p *Page) openDevice(ctx context.Context, d MediaTrackDesc, kind string) (M
 				if c.off.Load() {
 					samples = make([]float32, len(samples))
 				}
+				if c.tapped() {
+					c.giveSound(slices.Clone(samples), channels, rate)
+				}
 				if rtc := p.rtcSend.Load(); rtc != nil {
 					rtc.SendAudio(id, webrtc.MixToMono(samples, channels), rate)
 				}
@@ -210,27 +215,34 @@ func (p *Page) openDevice(ctx context.Context, d MediaTrackDesc, kind string) (M
 
 // show has the elements of the track show im.
 func (c *capture) show(p *Page, im *yuv.Image) {
-	c.frames.Add(1)
-	if c.posting.Load() {
+	c.mu.Lock()
+	recorded := len(c.taps) > 0
+	c.mu.Unlock()
+	if c.posting.Load() && !recorded {
+		c.frames.Add(1)
 		return // the page is behind
 	}
-	var pic *image.NRGBA
+	if pic, err := webrtc.YUVToNRGBA(im); err == nil {
+		c.showPicture(p, pic)
+	}
+}
+
+// showPicture has the elements and the recorders of the track get pic, which
+// isn't changed any more, or black if the track is off.
+func (c *capture) showPicture(p *Page, pic *image.NRGBA) {
+	c.frames.Add(1)
 	if c.off.Load() {
-		pic = image.NewNRGBA(image.Rect(0, 0, im.Width, im.Height))
+		pic = image.NewNRGBA(image.Rect(0, 0, pic.Rect.Dx(), pic.Rect.Dy()))
 		for i := 3; i < len(pic.Pix); i += 4 {
 			pic.Pix[i] = 0xff
-		}
-	} else {
-		var err error
-		if pic, err = webrtc.YUVToNRGBA(im); err != nil {
-			return
 		}
 	}
 	c.mu.Lock()
 	c.last = pic
 	in := slices.Clone(c.in)
 	c.mu.Unlock()
-	if len(in) == 0 {
+	c.give(piece{pic: pic, at: time.Now()})
+	if len(in) == 0 || c.posting.Load() {
 		return
 	}
 	c.posting.Store(true)

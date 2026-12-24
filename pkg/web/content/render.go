@@ -256,7 +256,8 @@ type Page struct {
 	update              func()   // Options.OnUpdate
 	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	media               MediaProvider
-	captures            captures                       // of media
+	captures            captures // of media
+	canvasCaptures      []*canvasCapture
 	rtcSend             atomic.Pointer[webrtc.Manager] // rtc, for what is captured
 	nextConsoleID       int
 	nextNetworkID       int

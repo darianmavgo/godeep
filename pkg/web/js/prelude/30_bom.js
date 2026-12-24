@@ -1105,6 +1105,7 @@
       this.readyState = "ended";
       const all = captured.get(this._source);
       if (all && all.delete(this) && !all.size) { captured.delete(this._source); host("mediaTrackStop", this._source); }
+      changed(this, "ended");
     }
     clone() {
       const t = new MediaStreamTrack(this.kind, this.label, { settings: { ...this._settings }, source: this.readyState === "live" ? this._source : "" });
@@ -1127,12 +1128,19 @@
     getTracks() { return this._tracks.slice(); }
     getAudioTracks() { return this._tracks.filter((t) => t.kind === "audio"); }
     getVideoTracks() { return this._tracks.filter((t) => t.kind === "video"); }
-    addTrack(t) { if (!this._tracks.includes(t)) this._tracks.push(t); }
-    removeTrack(t) { const i = this._tracks.indexOf(t); if (i >= 0) this._tracks.splice(i, 1); }
+    addTrack(t) { if (!this._tracks.includes(t)) { this._tracks.push(t); changed(this, "added"); } }
+    removeTrack(t) { const i = this._tracks.indexOf(t); if (i >= 0) { this._tracks.splice(i, 1); changed(this, "removed"); } }
     clone() { return new MediaStream(this._tracks.map((t) => t.clone())); }
   }
+  _int.__defineHandlers(MediaStreamTrack.prototype, ["onmute", "onunmute", "onended"]);
+  _int.__defineHandlers(MediaStream.prototype, ["onaddtrack", "onremovetrack", "onactive", "oninactive"]);
   define(g, "MediaStreamTrack", MediaStreamTrack);
   define(g, "MediaStream", MediaStream);
+  // Who records is told of tracks that ended, came and went (webrecord.js).
+  const watchers = new Set();
+  const changed = (what, how) => { for (const f of [...watchers]) f(what, how); };
+  const defineHandlers = _int.__defineHandlers;
+  define(_int, "__recording", (page) => { Object.assign(page, { watchers, defineHandlers }); });
 
   // Captured tracks (content/capture.go), by the id of the device's stream.
   const captured = new Map(), asking = new Map();
@@ -1147,7 +1155,7 @@
   define(_int, "__trackEnded", (id) => {
     const all = captured.get(id);
     captured.delete(id);
-    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; t.dispatchEvent(new Event("ended")); }
+    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; changed(t, "ended"); t.dispatchEvent(new Event("ended")); }
   });
 
   const mediaDevices = Object.assign(new EventTarget(), {
@@ -5407,7 +5415,7 @@
   }
 
   // Left out are those a page looks for before it constructs one and Gomium can't
-  // make (URLPattern, SharedWorker, MediaRecorder, ScrollTimeline, ...): the page
+  // make (URLPattern, SharedWorker, ScrollTimeline, ...): the page
   // then takes its other way.
   // Standard WebIDL non-constructible interface objects (WebIDL §3.7.2:
   // typeof C === "function", C.prototype[Symbol.toStringTag] === name, new C() throws TypeError).
@@ -5415,7 +5423,7 @@
     "AbsoluteOrientationSensor AbstractRange Accelerometer Animation AnimationEffect AnimationPlaybackEvent AnimationTimeline AnimationTrigger AsyncDisposableStack " +
     "AudioListener AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AudioWorklet " +
     "AuthenticatorAssertionResponse AuthenticatorAttestationResponse AuthenticatorResponse BackgroundFetchManager BackgroundFetchRecord BackgroundFetchRegistration " +
-    "BatteryManager BeforeInstallPromptEvent BlobEvent Bluetooth BluetoothCharacteristicProperties BluetoothDevice " +
+    "BatteryManager BeforeInstallPromptEvent Bluetooth BluetoothCharacteristicProperties BluetoothDevice " +
     "BluetoothRemoteGATTCharacteristic BluetoothRemoteGATTDescriptor BluetoothRemoteGATTServer BluetoothRemoteGATTService BluetoothUUID " +
     "BrowserCaptureMediaStreamTrack CSPViolationReportBody CSSAnimation CSSConditionRule CSSContainerRule CSSCounterStyleRule CSSFontFeatureValuesRule " +
     "CSSFontPaletteValuesRule CSSFunctionDeclarations CSSFunctionDescriptors CSSFunctionRule CSSImageValue CSSKeywordValue CSSLayerBlockRule " +
@@ -5423,7 +5431,7 @@
     "CSSMatrixComponent CSSNamespaceRule CSSNestedDeclarations CSSNumericArray CSSNumericValue CSSPageRule CSSPerspective CSSPositionTryDescriptors " +
     "CSSPositionTryRule CSSPositionValue CSSPropertyRule CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
     "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
-    "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasCaptureMediaStreamTrack CanvasPaintEvent CaptureController CaretPosition " +
+    "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasPaintEvent CaptureController CaretPosition " +
     "ChannelMergerNode ChannelSplitterNode ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +
     "ContentVisibilityAutoStateChangeEvent ConvolverNode CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +
     "CustomElementRegistry CustomStateSet DOMError DOMImplementation DOMRectList DOMStringList DataTransferItem DataTransferItemList DelayNode " +
