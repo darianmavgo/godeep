@@ -29,6 +29,9 @@ func (b *Box) hit(x, pageY, off float64, v View) *dom.Node {
 		return nil
 	}
 	if b.Turn != nil {
+		if b.Turn.Away {
+			return nil
+		}
 		y, ok := 0.0, false
 		if x, y, ok = b.Turn.back(b, x, pageY-off); !ok {
 			return nil

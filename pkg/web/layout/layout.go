@@ -49,12 +49,16 @@ type Box struct {
 	stuck       [2]float64 // how far it is from its place then
 	Merged      bool       // a cell whose borders are among its table's Rules
 	Rules       []Rule
-	GridCols    []float64  // how wide the columns of a grid are
-	gridRows    []float64  // see GridRows
-	least, most float64 // the least and the greatest height of its content
-	tracks      *tracks // the rows of a grid, or the lines of a flex box that wraps
-	base        float64 // the baseline, when no line has it (an empty text field)
-	strut       float64 // how high a line of a field is
+	Bare        bool      // it is seen from the side, so only what is in it is painted
+	spaced      bool      // its Turn is that of the space it is in
+	depth       float64   // how near it is to the eye there
+	Between     []Rule    // the lines between columns of text. Those to the bottom of the content have no height
+	GridCols    []float64 // how wide the columns of a grid are
+	gridRows    []float64 // see GridRows
+	least, most float64   // the least and the greatest height of its content
+	tracks      *tracks   // the rows of a grid, or the lines of a flex box that wraps
+	base        float64   // the baseline, when no line has it (an empty text field)
+	strut       float64   // how high a line of a field is
 
 	Children []*Box // in the order of the document
 	Lines    []Line
@@ -213,7 +217,7 @@ type engine struct {
 	pseudoAlt    map[*dom.Node]*dom.Node
 	pseudoRuby   map[*dom.Node][]*dom.Node
 	runs         map[*dom.Node][]*dom.Node // the texts of an item of a flex box or a grid, by the first
-	numbers      map[*dom.Node]int // of the items of the lists that have been counted
+	numbers      map[*dom.Node]int         // of the items of the lists that have been counted
 	counted      map[*dom.Node]bool
 	contents     map[contentKey]string // of counters and quotes, nil until one is asked for
 	pseudoBefore map[*dom.Node]*dom.Node

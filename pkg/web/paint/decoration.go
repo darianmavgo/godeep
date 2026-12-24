@@ -36,40 +36,61 @@ func (p painter) decorate(ln *layout.Line, runs []layout.Run, over bool) {
 			thick = max(1, d.Thick*p.s)
 		}
 		col := p.ink(d.Color)
+		far := 0.0 // how far on the second of two lines is, where a wave is too
+		if d.Style == "wavy" || d.Style == "double" {
+			far = thick + 1
+		}
+		line := func(dst *image.NRGBA, x0, x1, y, far float64) {
+			if d.Style != "wavy" {
+				skia.DrawLine(dst, x0, x1, y, thick, d.Style, col)
+			}
+			if far != 0 {
+				skia.DrawLine(dst, x0, x1, math.Round(y+far), thick, d.Style, col)
+			}
+		}
 		if over {
 			if d.Lines&css.LineThrough != 0 {
-				y := math.Round(base - d.Ascent*p.s + 2*d.Ascent*p.s/3 - thick/2)
-				skia.DrawLine(p.dst, x0, x1, y, thick, d.Style, col)
+				y := base - d.Ascent*p.s + 2*d.Ascent*p.s/3 - thick/2
+				if d.Style == "wavy" {
+					skia.DrawLine(p.dst, x0, x1, math.Floor(y), thick, d.Style, col)
+					continue
+				}
+				line(p.dst, x0, x1, math.Round(y), math.Floor(far))
 			}
 			continue
 		}
 		if d.Lines&css.Overline != 0 {
-			skia.DrawLine(p.dst, x0, x1, math.Round(base-d.Ascent*p.s), thick, d.Style, col)
+			line(p.dst, x0, x1, math.Round(base-d.Ascent*p.s)-math.Floor(thick), -far)
 		}
 		if d.Lines&css.Underline == 0 {
 			continue
 		}
 		y := math.Round(base) + math.Round(d.Under*p.s)
+		y0, y1 := y, y+far+thick
+		if d.Style == "wavy" {
+			y0, y1 = skia.WaveReach(thick)
+			y0, y1 = y0+y+far, y1+y+far
+		}
 		from := x0
 		piece := func(to float64) {
-			if !dashes {
-				skia.DrawLine(p.dst, from, to, y, thick, d.Style, col)
+			if !dashes && d.Style != "wavy" {
+				line(p.dst, from, to, y, far)
 				return
 			}
 			// What makes room for a letter hides a part of the dashes.
 			r := p.dst.Rect
 			r.Min.X, r.Max.X = max(r.Min.X, int(math.Floor(from))), min(r.Max.X, int(math.Ceil(to)))
 			if !r.Empty() {
-				skia.DrawLine(p.dst.SubImage(r).(*image.NRGBA), x0, x1, y, thick, d.Style, col)
+				line(p.dst.SubImage(r).(*image.NRGBA), x0, x1, y, far)
 			}
 		}
-		if d.Skip && d.Style != "wavy" {
+		if d.Skip {
 			for j := range runs {
 				r := &runs[j]
 				if r.Text == "" || r.Text == " " {
 					continue
 				}
-				for _, in := range r.Face.Scaled(p.s).Inked(r.Text, r.X*p.s, (ln.Baseline-r.Rise+p.offY)*p.s, y, y+thick) {
+				for _, in := range r.Face.Scaled(p.s).Inked(r.Text, r.X*p.s, (ln.Baseline-r.Rise+p.offY)*p.s, y0, y1) {
 					if to := in[0] - thick; to > from {
 						piece(to)
 					}

@@ -110,7 +110,7 @@ func (p painter) into(b *layout.Box) (in painter, undo func(), ok bool) {
 	p.minY, p.maxY = float64(clip.Min.Y)/p.s, float64(clip.Max.Y)/p.s
 	p.minX, p.maxX = float64(clip.Min.X)/p.s, float64(clip.Max.X)/p.s
 	if rad := boxRadius(b); rad.Max() > 0.5 {
-		undo = skia.ClipCorners(p.dst, box, rad.Grow(-b.BorderW[0]).Scale(p.s))
+		undo = skia.ClipCorners(p.dst, box, rad.Inner(b.BorderW).Scale(p.s))
 	}
 	return p, undo, true
 }
@@ -262,22 +262,25 @@ func styleRadii(st *css.Style, w, h float64) (r skia.Radii) {
 	if st == nil || side <= 0 {
 		return r
 	}
-	corners := st.CornerRadius
+	corners, tall := st.CornerRadius, st.CornerTall
 	if !st.CornersDiffer {
 		if st.BorderRadius.Unit != css.UnitCalc && st.BorderRadius.Value <= 0 {
 			return r
 		}
 		corners = [4]css.Length{st.BorderRadius, st.BorderRadius, st.BorderRadius, st.BorderRadius}
 	}
-	for i, l := range corners {
+	if !st.HasCornerTall {
+		tall = corners
+	}
+	size := func(l css.Length, side float64) float64 {
 		if l.Unit == css.UnitAuto || l.Unit != css.UnitCalc && l.Value <= 0 {
-			continue
+			return 0
 		}
-		if l.Unit == css.UnitPercent {
-			r[i] = side * l.Value / 100
-		} else if v, ok := css.Resolve(l, st.FontSize, side); ok {
-			r[i] = v
-		}
+		v, _ := css.Resolve(l, st.FontSize, side)
+		return v
+	}
+	for i := range corners {
+		r[i], r[i+4] = size(corners[i], w), size(tall[i], h)
 	}
 	return r.Fit(w, h)
 }
@@ -345,7 +348,9 @@ func (p painter) box(b *layout.Box) {
 		return
 	}
 	if b.Turn != nil {
-		p.turned(b)
+		if !b.Turn.Away {
+			p.turned(b)
+		}
 		return
 	}
 	p.plain(b)
@@ -379,7 +384,7 @@ func (p painter) straight(b *layout.Box) {
 		return
 	}
 
-	visible := b.Style == nil || (b.Style.Visibility != "hidden" && b.Style.Visibility != "collapse")
+	visible := !b.Bare && (b.Style == nil || b.Style.Visibility != "hidden" && b.Style.Visibility != "collapse")
 	// An anonymous box has its parent's style for its text,
 	// and the parent has already painted the background, border and shadows.
 	if inView && visible && !b.Anon {
@@ -422,10 +427,11 @@ func (p painter) straight(b *layout.Box) {
 			}
 		}
 		p.withLegend(b, func(b *layout.Box) { p.border(b, ownRad) })
+		p.between(b)
 		p.fileButton(b)
 		if b.Image != nil && b.ContentW > 0 && b.ContentH > 0 {
 			x0, y0, x1, y1 := p.onPixels(b.X+b.BorderW[3]+b.Pad[3], b.Y+b.BorderW[0]+b.Pad[0], b.ContentW, b.ContentH)
-			imgRad := ownRad.Grow(-b.BorderW[0])
+			imgRad := ownRad.Inner(b.BorderW)
 			p.object(b.Style, b.Node, x0, y0, x1, y1, b.Image, imgRad)
 		}
 		p.media(b)
@@ -524,12 +530,29 @@ func (p painter) rule(b *layout.Box, r layout.Rule) {
 	skia.FillRect(p.dst, x0, y0, w, h, p.applyOpacity(r.Color))
 }
 
+// between paints the lines between columns of text.
+func (p painter) between(b *layout.Box) {
+	for _, r := range b.Between {
+		h := r.H
+		if h == 0 {
+			h = b.H - b.BorderW[2] - b.Pad[2] - r.Y
+		}
+		x0, y0 := math.Round((b.X+r.X)*p.s), math.Round((b.Y+p.offY+r.Y)*p.s)
+		line := skia.Border{Width: [4]float64{3: max(1, math.Floor(r.W*p.s+0.01))}, Style: [4]string{3: b.Style.ColumnRule.Style}, Color: [4]color.NRGBA{3: p.applyOpacity(r.Color)}}
+		line.Draw(p.dst, x0, y0, line.Width[3], math.Round((b.Y+p.offY+r.Y+h)*p.s)-y0, skia.Radii{})
+	}
+}
+
 func hasBorder(b *layout.Box) bool {
 	return b.BorderW[0] > 0 || b.BorderW[1] > 0 || b.BorderW[2] > 0 || b.BorderW[3] > 0
 }
 
 func (p painter) border(b *layout.Box, rad skia.Radii) {
 	if b.Style == nil || b.Merged || len(b.Rules) > 0 || !hasBorder(b) {
+		return
+	}
+	if f := b.Style.Frame; f != nil && f.Of[0].Shows() {
+		p.borderImage(b, f)
 		return
 	}
 	bt, br, bb, bl := b.BorderW[0], b.BorderW[1], b.BorderW[2], b.BorderW[3]

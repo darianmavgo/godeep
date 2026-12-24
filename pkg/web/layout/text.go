@@ -386,6 +386,10 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				lineX, limit, penY = lineBoxBounds(y)
 			}
 		}
+		if cur.runs == nil {
+			// About as many words and spaces as the line has room for.
+			cur.runs = make([]Run, 0, int(min(float64(len(atoms)-i), 4+max(limit, 0)/(1.4*max(block.FontSize, 1)))))
+		}
 		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level}
 		if a.kind == atomWord && normalLine(a.st) {
 			run.grow()
@@ -473,7 +477,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 		*clamp -= len(lines)
 	}
-	var out []Line
+	out := make([]Line, 0, len(lines))
 	for i := range lines {
 		ln := &lines[i]
 		full := 0.0
@@ -482,10 +486,16 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			ln.ellipsis(e, block, ln.maxW)
 		}
 		shift := 0.0
-		if block.TextAlign == "justify" && !ln.ends && i < len(lines)-1 {
+		at, wide := block.LineAlign(), block.TextAlign == "justify"
+		if block.AlignLast != "" && (ln.ends || i == len(lines)-1) {
+			at, wide = block.LastAlign()
+		} else if ln.ends || i == len(lines)-1 {
+			wide = false
+		}
+		if wide {
 			ln.justify(block, ln.maxW)
 		}
-		switch block.LineAlign() {
+		switch at {
 		case "center":
 			if ln.maxW > ln.width {
 				shift = (ln.maxW - ln.width) / 2
@@ -508,7 +518,8 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if turned {
 			turnLine(ln.runs, block.RTL)
 		}
-		for _, r := range ln.runs {
+		for i := range ln.runs {
+			r := &ln.runs[i]
 			r.X = px + r.lead
 			px += r.W
 			switch r.edge {
@@ -525,8 +536,8 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			} else if r.picture() {
 				r.Y, r.W = top+r.drop, r.ImgW
 			}
-			line.Runs = append(line.Runs, r)
 		}
+		line.Runs = ln.runs
 		out = append(out, line)
 	}
 	e.inlines(out)
@@ -740,6 +751,15 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 			s = strings.Repeat(" ", n)
 		}
 		*out = append(*out, atom{kind: atomSpace, text: s, st: st, face: face, advance: (sp+st.WordSpacing)*float64(n) + face.SpaceKern(text[:i], text[j:]), wrap: wrap, keep: keep})
+	}
+	if cap(*out) == 0 {
+		n := 1
+		for i := 1; i < len(text); i++ {
+			if isSpace(text[i]) != isSpace(text[i-1]) {
+				n++
+			}
+		}
+		*out = make([]atom, 0, n)
 	}
 	for i := 0; i < len(text); {
 		j := i

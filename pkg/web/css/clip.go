@@ -147,7 +147,7 @@ func positionLength(s string) (Length, bool) {
 
 // Within is the shape in a w by h box: a rectangle with round corners, or,
 // for a polygon, the rectangle around the points.
-func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [4]float64, points [][2]float64) {
+func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [8]float64, points [][2]float64) {
 	size := func(l Length, base float64) float64 {
 		v, _ := Resolve(l, font, base)
 		return v
@@ -163,7 +163,7 @@ func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [4
 	case "inset":
 		x0, y0, x1, y1 = size(c.at[3], w), size(c.at[0], h), w-size(c.at[1], w), h-size(c.at[2], h)
 		for i, l := range c.round {
-			radii[i] = size(l, min(w, h))
+			radii[i], radii[i+4] = size(l, w), size(l, h)
 		}
 	case "circle", "ellipse":
 		cx, cy := size(c.at[2], w), size(c.at[3], h)
@@ -191,7 +191,7 @@ func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [4
 			}
 			return
 		}
-		radii = [4]float64{rx, rx, rx, rx}
+		radii = [8]float64{rx, rx, rx, rx, rx, rx, rx, rx}
 	case "polygon":
 		x0, y0, x1, y1 = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 		for _, p := range c.points {

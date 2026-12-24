@@ -385,6 +385,9 @@ func (st *Style) Computed(prop string, used *Used) string {
 		if st.moves <= len(st.Transform) {
 			only.Transform = st.Transform[st.moves:]
 		}
+		if m, ok := only.Transform4(w, h); ok && !m.Flat() {
+			return m.String()
+		}
 		if m, ok := only.TransformMatrix(w, h); ok {
 			return m.String()
 		}
@@ -557,10 +560,13 @@ func (st *Style) contentSize(size, edges float64) float64 {
 
 // corner is the radius of corner i.
 func (st *Style) corner(i int) string {
-	if st.CornersDiffer {
-		return st.length(st.CornerRadius[i], -1, "0px")
+	across := st.length(st.corners()[i], -1, "0px")
+	if st.HasCornerTall {
+		if down := st.length(st.CornerTall[i], -1, "0px"); down != across {
+			return across + " " + down
+		}
 	}
-	return st.length(st.BorderRadius, -1, "0px")
+	return across
 }
 
 // length gives l in pixels, or as it is written if it is a percentage and

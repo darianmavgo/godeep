@@ -47,31 +47,54 @@ func (f *Face) Inked(s string, x, baseline, y0, y1 float64) (parts [][2]float64)
 }
 
 // DrawLine draws a line along text from x0 to x1, thick pixels high from y
-// down, in one of the styles of text-decoration. Dots and dashes are around
+// down, in one of the styles of text-decoration: of a double one, one line. Dots and dashes are around
 // the same middle as in Chromium, and may be less than whole pixels.
 func DrawLine(dst *image.NRGBA, x0, x1, y, thick float64, style string, c color.NRGBA) {
 	switch style {
-	case "double":
-		FillRect(dst, x0, y, x1-x0, thick, c)
-		FillRect(dst, x0, y+2*thick, x1-x0, thick, c)
+
 	case "dotted", "dashed":
 		drawDashes(dst, math.Floor(x0), math.Floor(x1), y, thick, style, c)
 	case "wavy":
-		high, long := 1.6*thick, 8.5*thick
-		for x := max(int(math.Round(x0)), dst.Rect.Min.X); x < min(int(math.Round(x1)), dst.Rect.Max.X); x++ {
-			mid := y + thick/2 + high*math.Sin(2*math.Pi*(float64(x)+0.5-x0)/long)
-			from, to := mid-0.6*thick, mid+0.6*thick
-			for py := int(math.Floor(from)); float64(py) < to; py++ {
-				if !(image.Point{X: x, Y: py}).In(dst.Rect) {
-					continue
-				}
-				px := c
-				px.A = uint8(float64(c.A) * (min(to, float64(py+1)) - max(from, float64(py))))
+		drawWave(dst, x0, x1, y, thick, c)
+	default:
+		FillRect(dst, x0, y, x1-x0, thick, c)
+	}
+}
+
+// drawWave draws the wave of Chromium: a curve for each wavelength, whose two
+// control points are over and under its middle.
+func drawWave(dst *image.NRGBA, x0, x1, y, thick float64, c color.NRGBA) {
+	long, high := 1+2*math.Round(2*thick+0.5), 0.5+math.Round(3*thick+0.5)
+	const parts = 32
+	var points [3*parts + 1][2]float64 // a wave, and the ones beside it
+	for i := range points {
+		n, t := i/parts, float64(i%parts)/parts
+		a, b := 3*(1-t)*(1-t)*t, 3*(1-t)*t*t
+		points[i] = [2]float64{(float64(n-1) + (a+b)/2 + t*t*t) * long, 0.5 + (a-b)*high}
+	}
+	reach := int(math.Ceil(0.3*high + thick/2 + 1))
+	wide, top := int(long), int(math.Floor(y))-reach
+	cover := make([]float64, wide*(2*reach+2))
+	lead := x0 - math.Floor(x0)
+	for i := range cover {
+		px, py := float64(i%wide)+0.5-lead, float64(top+i/wide)+0.5-y
+		near := math.Inf(1)
+		for k := 1; k < len(points); k++ {
+			p, q := points[k-1], points[k]
+			dx, dy := q[0]-p[0], q[1]-p[1]
+			t := min(1, max(0, ((px-p[0])*dx+(py-p[1])*dy)/(dx*dx+dy*dy)))
+			near = min(near, math.Hypot(p[0]+t*dx-px, p[1]+t*dy-py))
+		}
+		cover[i] = min(1, max(0, thick/2-near+0.5))
+	}
+	left := int(math.Floor(x0))
+	for py := max(top, dst.Rect.Min.Y); py < min(top+2*reach+2, dst.Rect.Max.Y); py++ {
+		for x := max(left, dst.Rect.Min.X); x < min(int(math.Round(x1)), dst.Rect.Max.X); x++ {
+			px := c
+			if px.A = uint8(float64(c.A)*cover[(py-top)*wide+(x-left)%wide] + 0.5); px.A > 0 {
 				blendPixel(dst, x, py, px)
 			}
 		}
-	default:
-		FillRect(dst, x0, y, x1-x0, thick, c)
 	}
 }
 
@@ -142,4 +165,11 @@ func ClipPolygon(dst *image.NRGBA, points [][2]float64) (restore func()) {
 			}
 		}
 	}
+}
+
+// WaveReach is how far the wave of a line of text goes, from where it is.
+func WaveReach(thick float64) (top, bottom float64) {
+	high := 0.5 + math.Round(3*thick+0.5)
+	crest := high * math.Sqrt(3) / 6 // of 3t(1-t)(1-2t)
+	return math.Floor(0.5 - crest - thick/2), math.Ceil(0.5 + crest + thick/2)
 }

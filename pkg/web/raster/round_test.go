@@ -12,11 +12,11 @@ func TestRadiiFit(t *testing.T) {
 		w, h float64
 		want Radii
 	}{
-		{Radii{40, 0, 0, 40}, 500, 40, Radii{20, 0, 0, 20}},
-		{Radii{0, 40, 40, 0}, 64, 40, Radii{0, 20, 20, 0}},
+		{Corners(40, 0, 0, 40), 500, 40, Corners(20, 0, 0, 20)},
+		{Corners(0, 40, 40, 0), 64, 40, Corners(0, 20, 20, 0)},
 		{Round(5), 100, 40, Round(5)},
 		{Round(999), 100, 40, Round(20)},
-		{Radii{10, 30, 10, 30}, 20, 200, Radii{5, 15, 5, 15}},
+		{Corners(10, 30, 10, 30), 20, 200, Corners(5, 15, 5, 15)},
 		{Round(5), 0, 40, Radii{}},
 	} {
 		if got := c.in.Fit(c.w, c.h); got != c.want {
@@ -29,7 +29,7 @@ func TestRadiiFit(t *testing.T) {
 func TestStrokeBorderOpenSide(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 100, 40))
 	ink := color.NRGBA{A: 255}
-	StrokeBorder(img, 0, 0, 100, 40, Radii{40, 0, 0, 40}, [4]float64{1, 0, 1, 1}, [4]color.NRGBA{ink, {}, ink, ink})
+	StrokeBorder(img, 0, 0, 100, 40, Corners(40, 0, 0, 40), [4]float64{1, 0, 1, 1}, [4]color.NRGBA{ink, {}, ink, ink})
 	for _, p := range []struct {
 		x, y int
 		want bool
@@ -46,7 +46,7 @@ func TestStrokeBorderOpenSide(t *testing.T) {
 
 func TestFillRoundedRectCorners(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 60, 40))
-	FillRoundedRect(img, 0, 0, 60, 40, Radii{0, 20, 0, 0}, color.NRGBA{R: 255, A: 255})
+	FillRoundedRect(img, 0, 0, 60, 40, Corners(0, 20, 0, 0), color.NRGBA{R: 255, A: 255})
 	for _, p := range []struct {
 		x, y int
 		want bool

@@ -351,13 +351,17 @@ func steps(s string) []step {
 		}
 		switch f.name {
 		case "translate", "translate3d":
-			f = step{"translate", []string{arg(0, "0"), arg(1, "0")}}
+			move := []string{arg(0, "0"), arg(1, "0")}
+			if z := arg(2, "0"); z != "0" && z != "0px" {
+				move = append(move, z)
+			}
+			f = step{"translate", move}
 		case "translatex":
 			f = step{"translate", []string{arg(0, "0"), "0"}}
 		case "translatey":
 			f = step{"translate", []string{"0", arg(0, "0")}}
 		case "translatez":
-			f = step{"translate", []string{"0", "0"}}
+			f = step{"translate", []string{"0", "0", arg(0, "0")}}
 		case "scale", "scale3d":
 			f = step{"scale", []string{arg(0, "1"), arg(1, arg(0, "1"))}}
 		case "scalex":
@@ -383,7 +387,7 @@ func steps(s string) []step {
 func (f step) idle() (step, bool) {
 	switch f.name {
 	case "translate", "skew":
-		return step{f.name, []string{"0", "0"}}, true
+		return step{f.name, []string{"0", "0", "0"}[:len(f.args)]}, true
 	case "scale":
 		return step{f.name, []string{"1", "1"}}, true
 	case "rotate", "rotatex", "rotatey":
@@ -429,7 +433,23 @@ func (f step) mix(to step, k float64) (string, bool) {
 			return "", false
 		}
 	}
+	if len(args) == 3 {
+		return f.name + "3d(" + strings.Join(args, ", ") + ")", true
+	}
 	return f.name + "(" + strings.Join(args, ", ") + ")", true
+}
+
+// inDepth makes the moves of two lists of functions alike where one of them
+// goes in depth.
+func inDepth(a, b []step) {
+	for i := range max(len(a), len(b)) {
+		deep := func(l []step) bool { return i < len(l) && l[i].name == "translate" && len(l[i].args) == 3 }
+		for _, l := range [2][]step{a, b} {
+			if (deep(a) || deep(b)) && i < len(l) && l[i].name == "translate" && len(l[i].args) == 2 {
+				l[i].args = append(l[i].args, "0")
+			}
+		}
+	}
 }
 
 // mixTransform is the transform between those of a and b. It never is none,
@@ -437,6 +457,7 @@ func (f step) mix(to step, k float64) (string, bool) {
 func mixTransform(a, b *Style, k float64) string {
 	const still = "translate(0px, 0px)"
 	from, to := steps(a.Transform), steps(b.Transform)
+	inDepth(from, to)
 	var out []string
 	for i := range max(len(from), len(to)) {
 		var x, y step

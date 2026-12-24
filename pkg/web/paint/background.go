@@ -55,10 +55,7 @@ func edges(b *layout.Box, name string) (e [4]float64) {
 }
 
 func inset(rad skia.Radii, edge [4]float64) skia.Radii {
-	for i := range rad { // the smaller of the sides that meet
-		rad[i] = max(0, rad[i]-min(edge[[4]int{0, 0, 2, 2}[i]], edge[[4]int{3, 1, 1, 3}[i]]))
-	}
-	return rad
+	return rad.Inner(edge)
 }
 
 // throughText paints what draw does only where the letters of b are.

@@ -866,7 +866,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				if k == "opacity" && st != nil && st.Opacity != 1 && cur != n {
 					continue // a rule or an animation says otherwise
 				}
-				if k == "style" && st != nil && cur != n {
+				if k == "style" && st != nil {
 					attr(k, svgOwnStyle(cur.Attr[k], st))
 					continue
 				}
