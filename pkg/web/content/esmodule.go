@@ -48,17 +48,17 @@ type moduleWalk struct {
 }
 
 // walkModules starts a walk; finished must be called once its roots are named.
-func (p *Page) walkModules() *moduleWalk {
+func (p *Page) walkModules(nonce string) *moduleWalk {
 	p.ensureModuleLoader()
 	return &moduleWalk{p: p, ctx: p.loading(), names: p.moduleNames(), seen: map[string]bool{}, left: 1, done: make(chan struct{}),
-		from: p.from(&dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}})}
+		from: p.fromModule(nonce)}
 }
 
 // fetchImports downloads what the module src at modURL needs. The channel is
 // closed when it can run, or when it can't. Only the page's goroutine may call
 // it.
-func (p *Page) fetchImports(src, modURL string) <-chan struct{} {
-	w := p.walkModules()
+func (p *Page) fetchImports(src, modURL, nonce string) <-chan struct{} {
+	w := p.walkModules(nonce)
 	p.spawn(func(context.Context) { w.root(src, modURL) })
 	return w.done
 }
@@ -82,7 +82,7 @@ func (w *moduleWalk) root(src, modURL string) {
 
 // fetchModule downloads the module at address, for import().
 func (p *Page) fetchModule(address, kind string) <-chan struct{} {
-	w := p.walkModules()
+	w := p.walkModules(p.scriptNonce)
 	w.want(address, kind)
 	w.finished(nil)
 	return w.done

@@ -107,7 +107,9 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 		finalURL = res.URL
 	}
 	opt.Fetcher = f
-	opt.Header = res.Header
+	if _, own := Markup(res.Header.Get("Content-Type"), finalURL, res.Body); !own {
+		opt.Header = res.Header // its rules aren't for Gomium's own way to show a file
+	}
 	if opt.ReferrerPolicy == "" && res.Header != nil {
 		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 	}
@@ -428,7 +430,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			}
 			if strings.HasPrefix(strings.ToLower(rawHref), "javascript:") {
 				code := strings.TrimSpace(rawHref[len("javascript:"):])
-				if code != "" && !p.noJS && p.EnsureJS() == nil {
+				if code != "" && !p.noJS && p.inlineAllowed(nil, "script-src-elem", code) && p.EnsureJS() == nil {
 					_ = p.Eval(code, "javascript:")
 					if p.ConsumeDOMChanged() {
 						res.Changed = true
@@ -602,6 +604,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	p.tellScrolled()
 	p.follow()
 	p.readMail()
+	p.tellViolations()
 	// Run what has arrived, but give the window its frame after tickBudget:
 	// a page that loads can have seconds of tasks waiting.
 	more := false

@@ -770,7 +770,13 @@
     replaceData(o, c, s) { const d = this.data; this.data = d.slice(0, o) + s + d.slice(o + c); }
   }
   mix(CharacterData, childNode);
+  // made gives a new node the class that new was asked for.
+  const made = (n, target) => {
+    if (Object.getPrototypeOf(n) !== target.prototype) Object.setPrototypeOf(n, target.prototype);
+    return n;
+  };
   class Text extends CharacterData {
+    constructor(data = "") { return made(g.document.createTextNode(String(data)), new.target); }
     get wholeText() { return this.data; }
     splitText(o) {
       const d = this.data, t = g.document.createTextNode(d.slice(o));
@@ -779,7 +785,9 @@
       return t;
     }
   }
-  class Comment extends CharacterData {}
+  class Comment extends CharacterData {
+    constructor(data = "") { return made(g.document.createComment(String(data)), new.target); }
+  }
   class DocumentType extends Node {
     get name() { return rawD("info", this[ID])[1]; }
     get publicId() { return ""; }
@@ -787,6 +795,7 @@
   }
   mix(DocumentType, childNode);
   class DocumentFragment extends Node {
+    constructor() { return made(g.document.createDocumentFragment(), new.target); }
     getElementById(id) {
       const sid = String(id), key = this[ID] + "\0" + sid;
       syncCache();
@@ -1315,12 +1324,12 @@
     set outerHTML(v) {
       const p = this.parentNode;
       if (!p) return;
-      const f = wrap(call("parseFragment", p.nodeType === 1 ? p[ID] : this[ID], String(v)));
+      const f = wrap(call("parseFragment", p.nodeType === 1 ? p[ID] : this[ID], String(v), true));
       p.replaceChild(f, this);
     }
     insertAdjacentHTML(pos, html) {
       const ctx = /^(beforebegin|afterend)$/i.test(pos) ? this.parentNode : this;
-      const f = wrap(call("parseFragment", (ctx && ctx.nodeType === 1 ? ctx : this)[ID], String(html)));
+      const f = wrap(call("parseFragment", (ctx && ctx.nodeType === 1 ? ctx : this)[ID], String(html), true));
       this.insertAdjacentElement(pos, f);
     }
     insertAdjacentElement(pos, el) {
@@ -2363,8 +2372,8 @@
       if (/^javascript:/i.test(rawHref)) {
         if (_int.__noScripts) return;
         const code = rawHref.slice("javascript:".length).trim();
-        if (code) {
-          try { (0, eval)(code); } catch (e) { _int.__reportError && _int.__reportError(e); }
+        if (code && (typeof __host !== "function" || __host("inlineAllowed", "script-src-elem", code) !== false)) {
+          try { runAddress(code); } catch (e) { _int.__reportError && _int.__reportError(e); }
         }
         return;
       }
@@ -3019,7 +3028,10 @@
       let at = g.location.href;
       if (at.startsWith("about:")) try { at = __host("baseURL") || at; } catch {} // that of the page that made this one
       const b = this.querySelector("base[href]");
-      if (b) try { return new URL(b.getAttribute("href"), at).href; } catch (e) {}
+      if (b) try {
+        const to = new URL(b.getAttribute("href"), at).href;
+        if (__host("baseAllowed", to) !== false) return to;
+      } catch (e) {}
       return at;
     }
     get domain() { return g.location.hostname; }
@@ -3140,7 +3152,7 @@
   define(g, "DOMParser", class DOMParser {
     parseFromString(s, type) {
       s = String(s); type = String(type);
-      if (type === "text/html") return otherDocument(call("parseDocument", s));
+      if (type === "text/html") return otherDocument(call("parseDocument", s, true));
       if (!/^(text\/xml|application\/xml|application\/xhtml\+xml|image\/svg\+xml)$/.test(type)) throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': The provided value '" + type + "' is not a valid enum value of type SupportedType.");
       anyXML = true;
       return otherDocument(rawD("parseXML", s, type));
@@ -3190,6 +3202,25 @@
   };
 
   // Go -> JS internal helpers (invoked via Runtime.Call on _int, never exposed on window).
+  // __handlerOf makes a function of the text of an event attribute, or nothing
+  // if the page's Content-Security-Policy is against that. The policy may allow
+  // it and forbid eval.
+  const Fn = Function; // a page can put another in its place
+  const compile = (...a) => {
+    if (typeof __host !== "function") return new Fn(...a);
+    __host("codegen", true);
+    try { return new Fn(...a); } finally { __host("codegen", false); }
+  };
+  _int.__handlerOf = (src) => typeof __host === "function" && __host("inlineAllowed", "script-src-attr", src) === false ? null : compile("event", src);
+  function runAddress(code) {
+    if (typeof __host !== "function" || __host("codegen", false) !== false) (0, eval)(code);
+    else compile(code).call(g);
+  }
+  _int.__violation = (directive, blocked, text, only) => {
+    const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
+      violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200 });
+    g.document.dispatchEvent(e);
+  };
   // __setHidden: the tab is behind another, or is shown again.
   _int.__setHidden = (v, tell) => {
     unseen = !!v;
@@ -3215,7 +3246,7 @@
     if (b) {
       const ol = b.getAttribute("onload");
       if (ol && !g.onload) {
-        try { g.addEventListener("load", new Function("event", ol)); }
+        try { const f = _int.__handlerOf(ol); if (f) g.addEventListener("load", f); }
         catch (e) { _int.__reportError && _int.__reportError(e); }
       }
     }
