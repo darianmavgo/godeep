@@ -2,6 +2,7 @@ package content
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,10 +18,12 @@ const (
 	maxWebFonts = 2000
 )
 
+var errNoFont = errors.New("there is no file for it")
+
 // webFontSrc is where a declared web font can be had.
 type webFontSrc struct {
-	family string
-	urls   []string
+	css.FontFace
+	script int // the key of a FontFace that a script made, else 0
 }
 
 // declareWebFonts registers the @font-face rules of a stylesheet.
@@ -41,8 +44,8 @@ func (p *Page) declareWebFonts(sheet string) {
 	}
 	fonts := make([]skia.WebFont, len(faces))
 	for i, f := range faces {
-		fonts[i] = skia.WebFont{Family: f.Family, MinWeight: f.MinWeight, MaxWeight: f.MaxWeight, Italic: f.Italic, Ranges: f.Ranges}
-		p.webFonts = append(p.webFonts, webFontSrc{family: f.Family, urls: f.URLs})
+		fonts[i] = webFont(f)
+		p.webFonts = append(p.webFonts, webFontSrc{FontFace: f})
 	}
 	p.fonts.AddWeb(fonts...)
 	p.boxDirty = true
@@ -56,51 +59,70 @@ func (p *Page) loadWebFonts() {
 	}
 	for _, n := range p.fonts.Wanted() {
 		src := p.webFonts[n]
-		if p.fetcher == nil {
-			_ = p.fonts.LoadWeb(n, nil)
-			continue
+		if f := p.scriptFonts[src.script]; f != nil && f.asked {
+			continue // on its way
 		}
-		rt, ctx, fonts := p.Runtime, p.ctxOrBG(), p.fonts
-		if rt != nil {
-			rt.Begin() // a page that settles waits for its fonts
+		p.getFont(src, n)
+	}
+}
+
+// getFont downloads the font src, number n of webFonts unless it is a script's.
+func (p *Page) getFont(src webFontSrc, n int) {
+	rt, ctx, fonts := p.Runtime, p.ctxOrBG(), p.fonts
+	if rt != nil {
+		rt.Begin() // a page that settles waits for its fonts
+	}
+	p.fontsComing++
+	from := p.from(nil)
+	var sheets []cssReferrer
+	for _, u := range src.URLs {
+		sheets = append(sheets, p.cssReferrers[u])
+	}
+	p.spawn(func(context.Context) {
+		var data []byte
+		err := errNoFont
+		for i, u := range src.URLs {
+			if p.fetcher == nil {
+				break
+			}
+			if data, err = p.fetchFont(ctx, u, from, sheets[i]); err == nil && len(data) > 0 {
+				break
+			}
 		}
-		p.fontsComing++
-		from := p.from(nil)
-		var sheets []cssReferrer
-		for _, u := range src.urls {
-			sheets = append(sheets, p.cssReferrers[u])
-		}
-		p.spawn(func(context.Context) {
-			var data []byte
-			var err error
-			for i, u := range src.urls {
-				if data, err = p.fetchFont(ctx, u, from, sheets[i]); err == nil && len(data) > 0 {
-					break
+		p.fontMu.Lock()
+		p.fontsIn = append(p.fontsIn, func() {
+			p.fontsComing--
+			lerr := error(nil)
+			if f := p.scriptFonts[src.script]; f == nil {
+				lerr = fonts.LoadWeb(n, data)
+			} else {
+				if lerr = skia.CheckFont(data); lerr == nil {
+					f.data = data
+				}
+				if f.n >= 0 {
+					_ = p.fonts.LoadWeb(f.n, data)
 				}
 			}
-			p.fontMu.Lock()
-			p.fontsIn = append(p.fontsIn, func() {
-				p.fontsComing--
-				if lerr := fonts.LoadWeb(n, data); err == nil {
-					err = lerr
-				}
-				if err != nil {
-					p.Warnings = append(p.Warnings, "font "+src.family+": "+err.Error())
-				}
-			})
-			p.fontMu.Unlock()
-			if rt != nil {
-				rt.Post(func() {
-					p.applyWebFonts()
-					p.tellFonts()
-					rt.Done()
-				})
+			if err == nil {
+				err = lerr
 			}
-			if p.onUpdate != nil && ctx.Err() == nil {
-				p.onUpdate()
+			p.fontsTold = append(p.fontsTold, fontNews{src.key(n), err == nil})
+			if err != nil {
+				p.Warnings = append(p.Warnings, "font "+src.Name+": "+err.Error())
 			}
 		})
-	}
+		p.fontMu.Unlock()
+		if rt != nil {
+			rt.Post(func() {
+				p.applyWebFonts()
+				p.tellFonts()
+				rt.Done()
+			})
+		}
+		if p.onUpdate != nil && ctx.Err() == nil {
+			p.onUpdate()
+		}
+	})
 }
 
 // fontsPending reports whether what the page shows waits for a font.
@@ -112,8 +134,14 @@ func (p *Page) fontsPending() bool {
 	return p.fontsComing > 0
 }
 
-// tellFonts settles document.fonts.ready once every font has come.
+// tellFonts tells scripts of the fonts that have come or can't be had, and
+// settles document.fonts.ready once every font has.
 func (p *Page) tellFonts() {
+	news := p.fontsTold
+	p.fontsTold = nil
+	for _, f := range news {
+		_, _ = p.Runtime.Call("__fontDone", f.key, f.ok)
+	}
 	if p.fontsAsked && !p.fontsPending() {
 		p.fontsAsked = false
 		_, _ = p.Runtime.Call("__fontsReady")
@@ -133,6 +161,12 @@ func (p *Page) applyWebFonts() bool {
 	if len(in) == 0 {
 		return false
 	}
+	p.fontsChanged()
+	return true
+}
+
+// fontsChanged has the page laid out again, for its fonts are others now.
+func (p *Page) fontsChanged() {
 	p.boxDirty, p.frameDirty = true, true
 	for n := range p.svgCache { // drawn again if it has text
 		written := false
@@ -145,7 +179,6 @@ func (p *Page) applyWebFonts() bool {
 	if p.styler != nil && p.styler.FontsChanged() {
 		p.stylesDirty = true
 	}
-	return true
 }
 
 // fontMetrics tells styles about a font, for lengths such as 2ch.

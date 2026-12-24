@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/draw"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -99,6 +100,69 @@ func (fs *Fonts) LoadWeb(n int, data []byte) error {
 	fs.resetLocked()
 	return err
 }
+
+// Want asks for font n, whether or not text needs it.
+func (fs *Fonts) Want(n int) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if n >= 0 && n < len(fs.web) && fs.web[n].state == webIdle {
+		fs.web[n].state, fs.wanted = webWanted, true
+	}
+}
+
+// DropWeb takes font n away. The others keep their numbers.
+func (fs *Fonts) DropWeb(n int) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if n >= 0 && n < len(fs.web) {
+		fs.web[n] = &webFont{state: webFailed}
+		fs.resetLocked()
+	}
+}
+
+// WebState is how far font n is: "unloaded", "loading", "loaded" or "error".
+func (fs *Fonts) WebState(n int) string {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if n < 0 || n >= len(fs.web) {
+		return "error"
+	}
+	switch fs.web[n].state {
+	case webIdle:
+		return "unloaded"
+	case webReady:
+		return "loaded"
+	case webFailed:
+		return "error"
+	}
+	return "loading"
+}
+
+// WebFor returns the numbers of the web fonts of a font-family list that have
+// characters of text to draw.
+func (fs *Fonts) WebFor(list string, weight int, italic bool, text string) (out []int) {
+	wf, ok := fs.Face(list, 16, weight, italic).Face.(*webFace)
+	if !ok {
+		return nil
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	for i := range wf.parts {
+		if n := slices.Index(fs.web, wf.parts[i].web); n >= 0 && strings.ContainsFunc(text, wf.parts[i].covers) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// CheckFont reports why data isn't a font that LoadWeb takes.
+func CheckFont(data []byte) error {
+	_, _, err := parseWebFont(data)
+	return err
+}
+
+// HasWeb reports whether a font-family list names a web font.
+func (fs *Fonts) HasWeb(list string) bool { return strings.HasPrefix(fs.resolve(list), webPrefix) }
 
 func parseWebFont(b []byte) (f *gotext.Font, sh *shaper, err error) {
 	defer func() {
