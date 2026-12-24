@@ -24,13 +24,10 @@ func (p *Page) hearWheel(id, how int) {
 		}
 	}
 	if how == 0 {
-		delete(p.wheelHeard, n)
+		p.wheelHeard.drop(n)
 		return
 	}
-	if p.wheelHeard == nil {
-		p.wheelHeard = map[*dom.Node]WheelHeard{}
-	}
-	p.wheelHeard[n] = WheelHeard(how)
+	p.wheelHeard.put(n, WheelHeard(how))
 }
 
 // HearsWheel is who hears of the wheel at a point of the document.
@@ -41,16 +38,16 @@ func (p *Page) HearsWheel(docX, docY float64) WheelHeard {
 	if _, f, x, y := p.frameAt(docX, docY); f != nil {
 		return f.page.HearsWheel(x, y)
 	}
-	if len(p.wheelHeard) == 0 {
+	if len(p.wheelHeard.m) == 0 {
 		return WheelUnheard
 	}
 	return p.wheelHeardFrom(p.under(docX, docY))
 }
 
 func (p *Page) wheelHeardFrom(n *dom.Node) WheelHeard {
-	how := p.wheelHeard[nil]
+	how := p.wheelHeard.get(nil)
 	for ; n != nil; n = n.Up() {
-		how = max(how, p.wheelHeard[n])
+		how = max(how, p.wheelHeard.get(n))
 	}
 	return how
 }
@@ -63,7 +60,7 @@ func (p *Page) HearsWheelHere() WheelHeard {
 	if f := p.frames[p.pointer.hover]; f != nil && f.page != nil {
 		return f.page.HearsWheelHere()
 	}
-	if len(p.wheelHeard) == 0 {
+	if len(p.wheelHeard.m) == 0 {
 		return WheelUnheard
 	}
 	return p.wheelHeardFrom(p.pointer.hover)
