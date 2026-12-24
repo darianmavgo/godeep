@@ -71,51 +71,53 @@ func stretch(dst *image.NRGBA, m f64.Aff3, src image.Image, opaque, over bool) {
 			f: uint32((x - fl) * 65536),
 		}
 	}
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		v := at(y, m[5], ky, sy, b.Min.Y)
-		fl := math.Floor(v)
-		top := pic.Pix[(min(max(int(fl), ys.lo), ys.hi-1)-ys.lo)*pic.Stride:]
-		bot := pic.Pix[(min(max(int(fl)+1, ys.lo), ys.hi-1)-ys.lo)*pic.Stride:]
-		f := uint32((v - fl) * 4096)
-		row := dst.Pix[dst.PixOffset(r.Min.X, y):]
-		for i := range cols {
-			c := &cols[i]
-			tl, tr, bl, br := top[c.l:][:4:4], top[c.r:][:4:4], bot[c.l:][:4:4], bot[c.r:][:4:4]
-			mix := func(k int) uint32 {
-				a := (uint32(tl[k])<<16 + c.f*uint32(tr[k]) - c.f*uint32(tl[k])) >> 4
-				b := (uint32(bl[k])<<16 + c.f*uint32(br[k]) - c.f*uint32(bl[k])) >> 4
-				return (a*(4096-f) + b*f + 1<<23) >> 24
-			}
-			to := row[4*i:][:4:4]
-			if opaque {
-				to[0], to[1], to[2], to[3] = uint8(mix(0)), uint8(mix(1)), uint8(mix(2)), 255
-				continue
-			}
-			a := mix(3)
-			switch {
-			case a == 0:
-				if !over {
-					to[0], to[1], to[2], to[3] = 0, 0, 0, 0
+	inStrips(r.Min.Y, r.Max.Y, 4*r.Dx(), func(from, to int) {
+		for y := from; y < to; y++ {
+			v := at(y, m[5], ky, sy, b.Min.Y)
+			fl := math.Floor(v)
+			top := pic.Pix[(min(max(int(fl), ys.lo), ys.hi-1)-ys.lo)*pic.Stride:]
+			bot := pic.Pix[(min(max(int(fl)+1, ys.lo), ys.hi-1)-ys.lo)*pic.Stride:]
+			f := uint32((v - fl) * 4096)
+			row := dst.Pix[dst.PixOffset(r.Min.X, y):]
+			for i := range cols {
+				c := &cols[i]
+				tl, tr, bl, br := top[c.l:][:4:4], top[c.r:][:4:4], bot[c.l:][:4:4], bot[c.r:][:4:4]
+				mix := func(k int) uint32 {
+					a := (uint32(tl[k])<<16 + c.f*uint32(tr[k]) - c.f*uint32(tl[k])) >> 4
+					b := (uint32(bl[k])<<16 + c.f*uint32(br[k]) - c.f*uint32(bl[k])) >> 4
+					return (a*(4096-f) + b*f + 1<<23) >> 24
 				}
-			case !over || to[3] == 0:
-				for k := range 3 {
-					to[k] = uint8(min((mix(k)*255+a/2)/a, 255))
+				to := row[4*i:][:4:4]
+				if opaque {
+					to[0], to[1], to[2], to[3] = uint8(mix(0)), uint8(mix(1)), uint8(mix(2)), 255
+					continue
 				}
-				to[3] = uint8(a)
-			case to[3] == 255:
-				for k := range 3 {
-					to[k] = uint8(min(mix(k)+uint32(to[k])*(256-a)>>8, 255))
+				a := mix(3)
+				switch {
+				case a == 0:
+					if !over {
+						to[0], to[1], to[2], to[3] = 0, 0, 0, 0
+					}
+				case !over || to[3] == 0:
+					for k := range 3 {
+						to[k] = uint8(min((mix(k)*255+a/2)/a, 255))
+					}
+					to[3] = uint8(a)
+				case to[3] == 255:
+					for k := range 3 {
+						to[k] = uint8(min(mix(k)+uint32(to[k])*(256-a)>>8, 255))
+					}
+				default:
+					under := uint32(to[3])
+					all := a + (under*(255-a)+127)/255
+					for k := range 3 {
+						to[k] = uint8(min((mix(k)*255+uint32(to[k])*under*(255-a)/255+all/2)/all, 255))
+					}
+					to[3] = uint8(all)
 				}
-			default:
-				under := uint32(to[3])
-				all := a + (under*(255-a)+127)/255
-				for k := range 3 {
-					to[k] = uint8(min((mix(k)*255+uint32(to[k])*under*(255-a)/255+all/2)/all, 255))
-				}
-				to[3] = uint8(all)
 			}
 		}
-	}
+	})
 }
 
 // shrunk is the part xs, ys of src halved n times, multiplied by its alpha.

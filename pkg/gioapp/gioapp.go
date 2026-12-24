@@ -51,6 +51,17 @@ type Options struct {
 	// goroutine; the app sees neither the press nor its release. Without
 	// it the app gets them as Gio's secondary button.
 	RightClick func(at image.Point)
+	// Drawn, when it is set, is told of every frame what took how long, on
+	// Run's goroutine.
+	Drawn func(Times)
+}
+
+// Times is what a frame took.
+type Times struct {
+	Begun time.Time
+	Frame time.Duration // the app's own work
+	Draw  time.Duration // drawing what that made
+	Give  time.Duration // giving it to the window manager, which may have to finish the last one first
 }
 
 // Run shows frame in w until ctx ends (it returns ctx's error) or the
@@ -73,6 +84,7 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 	)
 	defer timer.Stop()
 	draw := func() error {
+		t := Times{Begun: time.Now()}
 		b := w.Bounds()
 		ops.Reset()
 		text := scale
@@ -88,14 +100,21 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		router.Frame(&ops)
 		tr.imeSel = router.EditorState().Selection.Range
 		pasted := handleClipboard(&router, opt)
+		t.Frame = time.Since(t.Begun)
 		damage := pt.draw(w.Pix(), w.Stride(), b, &ops)
+		t.Draw = time.Since(t.Begun) - t.Frame
 		// Gio asks for the next frame (an animation, a blinking caret).
 		if pasted {
 			timer.Reset(0)
 		} else if at, ok := router.WakeupTime(); ok {
 			timer.Reset(max(0, time.Until(at)))
 		}
-		return w.PresentAreas(ctx, damage.All()) // nothing, if it is empty
+		err := w.PresentAreas(ctx, damage.All()) // nothing, if it is empty
+		if opt.Drawn != nil {
+			t.Give = time.Since(t.Begun) - t.Frame - t.Draw
+			opt.Drawn(t)
+		}
+		return err
 	}
 	take := func(e kinput.Event) {
 		if opt.RightClick != nil && e.Kind == kinput.Button && e.Code == 1 {
