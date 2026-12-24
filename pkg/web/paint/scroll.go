@@ -12,8 +12,8 @@ import (
 // when its top was at from and nothing but the scroll position has changed
 // since, so what is still in view is moved, and only the rest is painted: the
 // strip that came into view, and the boxes that move over the page (fixed and
-// stuck ones).
-func Scroll(dst *image.NRGBA, root *layout.Box, scale float64, from int) {
+// stuck ones). The pixels of dst are in in.
+func Scroll(dst *image.NRGBA, in *Sliding, root *layout.Box, scale float64, from int) {
 	r := dst.Rect
 	by := r.Min.Y - from
 	if by == 0 {
@@ -52,11 +52,7 @@ func Scroll(dst *image.NRGBA, root *layout.Box, scale float64, from int) {
 		PaintScaled(dst, root, scale)
 		return
 	}
-	if n := by * dst.Stride; n > 0 {
-		copy(dst.Pix, dst.Pix[n:])
-	} else {
-		copy(dst.Pix[-n:], dst.Pix)
-	}
+	in.move(dst, by)
 	for _, t := range todo {
 		paintIn(dst.SubImage(t).(*image.NRGBA), root, scale, r)
 	}

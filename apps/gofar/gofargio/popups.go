@@ -34,7 +34,7 @@ func (w *Window) serveScripts() {
 				a.Window.Closed()
 				continue
 			}
-			t := newTab(w, "", a.Window)
+			t := newTab(w, a.Window)
 			w.place(t, true)
 			t.follow(a)
 			continue
@@ -116,13 +116,14 @@ func (w *Tab) runUnseen(gtx layout.Context) {
 	if !linked && gtx.Now.Sub(w.shownAt) > unseenLong && !ws.page.HasMedia() {
 		every = unseenTick2
 	}
-	if due := w.unseenAt.Add(every); gtx.Now.Before(due) && !(linked && (ws.page.Waits() || w.seat.Mail())) {
+	if due := w.unseenAt.Add(every); gtx.Now.Before(due) && ws.page.Hidden() && !(linked && (ws.page.Waits() || w.seat.Mail())) {
 		gtx.Execute(op.InvalidateCmd{At: due})
 		return
 	}
 	w.unseenAt = gtx.Now
 	w.runAway(0, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
-		p.TickUnseen()
+		p.SetHidden(true)
+		p.Tick()
 		return tickResult{dirty: p.ConsumeDOMChanged()}, focused
 	}, nil)
 	if linked { // what came of it can't wait for the next time
@@ -162,7 +163,7 @@ func (w *Tab) popupsBar(gtx layout.Context) layout.Dimensions {
 		b.asks = nil
 		for _, a := range asks {
 			if len(w.win.tabs) < maxTabs {
-				t := newTab(w.win, "", nil)
+				t := newTab(w.win, nil)
 				w.win.place(t, true)
 				if a.URL == "" {
 					a.URL = "about:blank"

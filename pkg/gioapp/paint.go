@@ -3,7 +3,6 @@ package gioapp
 import (
 	"encoding/binary"
 	"image"
-	"runtime"
 	"sync/atomic"
 
 	"gioui.org/cpurender"
@@ -12,14 +11,20 @@ import (
 	"godeep/kernel/gpu"
 )
 
-// painter draws a window's frames. It keeps the last one, and draws only
-// what the next one changes.
+// painter draws a window's frames, of each only what it changes.
 type painter struct {
 	diff  cpurender.Renderer
-	draw1 [gpu.MaxPoolWorkers]cpurender.Renderer // one for each core
-	buf   *image.RGBA
-	pix   *byte // the window's pixels, which a resize replaces
+	cores [gpu.MaxPoolWorkers]struct {
+		cpurender.Renderer
+		buf []uint8 // the strip it draws
+	}
+	size image.Rectangle
+	pix  *byte // the window's pixels, which a resize replaces
 }
+
+// stripPixels is how much is drawn at a time: what stays in a core's cache
+// until it is copied into the window.
+const stripPixels = 1 << 16
 
 // severalCores is how many pixels are worth waking other cores for.
 const severalCores = 1 << 17
@@ -30,9 +35,9 @@ func (p *painter) draw(pix []byte, stride int, b image.Rectangle, o *op.Ops) (ch
 	if b.Empty() {
 		return changed
 	}
-	fresh := p.buf == nil || p.buf.Rect != b || p.pix != &pix[0]
+	fresh := p.size != b || p.pix != &pix[0]
 	if fresh {
-		p.buf, p.pix = image.NewRGBA(b), &pix[0]
+		p.size, p.pix = b, &pix[0]
 		p.diff.Forget()
 	}
 	var todo gpu.Areas
@@ -48,10 +53,10 @@ func (p *painter) draw(pix []byte, stride int, b image.Rectangle, o *op.Ops) (ch
 
 // drawIn draws r of o, and returns the box around the pixels that differ now.
 func (p *painter) drawIn(r image.Rectangle, pix []byte, stride int, o *op.Ops) (changed image.Rectangle) {
-	n := 1
-	if r.Dx()*r.Dy() >= severalCores {
-		n = min(2*runtime.GOMAXPROCS(0), max(1, r.Dy()/16))
+	if r.Empty() {
+		return changed
 	}
+	n := min((r.Dx()*r.Dy()+stripPixels-1)/stripPixels, r.Dy())
 	parts := make([]image.Rectangle, n)
 	var failed atomic.Pointer[any]
 	strip := func(wid, i int) {
@@ -64,18 +69,23 @@ func (p *painter) drawIn(r image.Rectangle, pix []byte, stride int, o *op.Ops) (
 		}()
 		s := r
 		s.Min.Y, s.Max.Y = r.Min.Y+r.Dy()*i/n, r.Min.Y+r.Dy()*(i+1)/n
-		part := p.buf.SubImage(s).(*image.RGBA)
-		for y := range s.Dy() {
-			row := part.Pix[y*part.Stride:][:4*s.Dx()]
-			for x := range row {
-				row[x] = 0xff
-			}
+		c := &p.cores[wid]
+		size := 4 * s.Dx() * s.Dy()
+		if cap(c.buf) < size {
+			c.buf = make([]uint8, size)
 		}
-		p.draw1[wid].Render(part, o)
-		parts[i] = toBGRX(pix, stride, p.buf, s)
+		part := &image.RGBA{Pix: c.buf[:size], Stride: 4 * s.Dx(), Rect: s}
+		part.Pix[0] = 0xff
+		for done := 1; done < size; done *= 2 { // as fast as copy, which bytes one by one are not
+			copy(part.Pix[done:], part.Pix[:done])
+		}
+		c.Render(part, o)
+		parts[i] = toBGRX(pix, stride, part, s)
 	}
-	if n == 1 {
-		strip(0, 0)
+	if r.Dx()*r.Dy() < severalCores {
+		for i := range n {
+			strip(0, i)
+		}
 	} else {
 		gpu.ParallelStrips(n, strip)
 	}
@@ -95,41 +105,57 @@ func toBGRX(dst []byte, stride int, src *image.RGBA, r image.Rectangle) (changed
 	if r.Empty() {
 		return changed
 	}
-	const (
-		green = 0x0000ff000000ff00
-		blue  = 0x000000ff000000ff
-		x     = 0xff000000ff000000
-	)
 	n := 4 * r.Dx()
 	lo, hi := n, 0 // bytes from r.Min.X
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		s := src.Pix[src.PixOffset(r.Min.X, y):][:n]
 		d := dst[y*stride+4*r.Min.X:][:n]
-		first, last := n, 0
-		i := 0
-		for ; i+8 <= len(s) && i+8 <= len(d); i += 8 {
-			v := binary.LittleEndian.Uint64(s[i:])
-			v = v&green | v>>16&blue | v&blue<<16 | x
-			if v != binary.LittleEndian.Uint64(d[i:]) {
-				binary.LittleEndian.PutUint64(d[i:], v)
-				first, last = min(first, i), i+8
+		first, last := 0, n
+		for ; first < n; first += 4 {
+			if binary.LittleEndian.Uint32(d[first:]) != bgrx(binary.LittleEndian.Uint32(s[first:])) {
+				break
 			}
 		}
-		for ; i < n; i += 4 {
-			c := [4]byte{s[i+2], s[i+1], s[i], 0xff}
-			if c != [4]byte(d[i:i+4]) {
-				copy(d[i:], c[:])
-				first, last = min(first, i), i+4
+		if first == n {
+			continue
+		}
+		for ; ; last -= 4 {
+			if binary.LittleEndian.Uint32(d[last-4:]) != bgrx(binary.LittleEndian.Uint32(s[last-4:])) {
+				break
 			}
 		}
-		if last > 0 {
-			if changed.Empty() {
-				changed.Min.Y = y
-			}
-			changed.Max.Y = y + 1
-			lo, hi = min(lo, first), max(hi, last)
-			changed.Min.X, changed.Max.X = r.Min.X+lo/4, r.Min.X+hi/4
+		convert(d[first:last], s[first:last])
+		if changed.Empty() {
+			changed.Min.Y = y
 		}
+		changed.Max.Y = y + 1
+		lo, hi = min(lo, first), max(hi, last)
+		changed.Min.X, changed.Max.X = r.Min.X+lo/4, r.Min.X+hi/4
 	}
 	return changed
+}
+
+// bgrx is a pixel of an image.RGBA as a window has it.
+func bgrx(v uint32) uint32 { return v&0xff00 | v>>16&0xff | v&0xff<<16 | 0xff000000 }
+
+// convert is bgrx for the pixels of s, into the same of d.
+func convert(d, s []byte) {
+	const (
+		green = 0x0000ff000000ff00
+		blue  = 0x000000ff000000ff
+		x     = 0xff000000ff000000
+	)
+	for len(s) >= 32 && len(d) >= 32 {
+		a, b := binary.LittleEndian.Uint64(s), binary.LittleEndian.Uint64(s[8:])
+		e, f := binary.LittleEndian.Uint64(s[16:]), binary.LittleEndian.Uint64(s[24:])
+		binary.LittleEndian.PutUint64(d, a&green|a>>16&blue|a&blue<<16|x)
+		binary.LittleEndian.PutUint64(d[8:], b&green|b>>16&blue|b&blue<<16|x)
+		binary.LittleEndian.PutUint64(d[16:], e&green|e>>16&blue|e&blue<<16|x)
+		binary.LittleEndian.PutUint64(d[24:], f&green|f>>16&blue|f&blue<<16|x)
+		s, d = s[32:], d[32:]
+	}
+	for len(s) >= 4 && len(d) >= 4 {
+		binary.LittleEndian.PutUint32(d, bgrx(binary.LittleEndian.Uint32(s)))
+		s, d = s[4:], d[4:]
+	}
 }

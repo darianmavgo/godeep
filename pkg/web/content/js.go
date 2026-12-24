@@ -473,6 +473,9 @@ func (p *Page) EnsureJS() error {
 		p.Runtime = nil
 		return err
 	}
+	if p.hidden {
+		_, _ = rt.Call("__setHidden", true, false)
+	}
 	if err := p.startMedia(); err != nil {
 		rt.Close()
 		p.Runtime = nil

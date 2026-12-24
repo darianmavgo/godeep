@@ -19,6 +19,7 @@ import (
 	"image/color"
 	"math"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/image/draw"
@@ -157,8 +158,9 @@ type Tab struct {
 	ac            autocompleteState
 	downloadToast downloadToastState
 	popups        popupBar
-	shownAt       time.Time // when it was last the one shown
-	unseenAt      time.Time // when its scripts last ran behind another tab
+	behind        atomic.Bool // another tab is shown
+	shownAt       time.Time   // when it was last the one shown
+	unseenAt      time.Time   // when its scripts last ran behind another tab
 
 	doc    *gofar.Document
 	err    error
@@ -210,8 +212,8 @@ type linkKey struct {
 }
 
 // newTab makes a tab of win and starts loading target.
-// newTab makes a tab of the window seat, or of a new one, and loads target.
-func newTab(win *Window, target string, seat *content.Window) *Tab {
+// newTab makes a tab of the window seat, or of a new one.
+func newTab(win *Window, seat *content.Window) *Tab {
 	if seat == nil {
 		seat = win.windows.New()
 	}
@@ -235,9 +237,6 @@ func newTab(win *Window, target string, seat *content.Window) *Tab {
 	w.devtools.init()
 	w.ac.init()
 	w.web.zoom = 1.0
-	if target != "" {
-		w.navigate(target, true)
-	}
 	return w
 }
 
