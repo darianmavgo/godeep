@@ -205,6 +205,7 @@ func (p *Page) frameOptions(n *dom.Node, src frameSource, w, h float64) Options 
 		DarkMode:       dark && p.darkModeSet,
 		Settle:         150 * time.Millisecond,
 		IframeDepth:    p.iframeDepth + 1,
+		Opaque:         p.opaque || sandboxed(n),
 		AsyncImages:    p.onUpdate != nil,
 		OnUpdate:       p.onUpdate,
 		Spawn:          p.spawn,
@@ -267,7 +268,7 @@ func (p *Page) fitFrames() {
 		w, h := p.frameSize(n)
 		switch {
 		case w <= 2 || h <= 2: // it has done its work, or waits to be shown
-			if f.page != nil && !f.used {
+			if f.page != nil && !f.used && !p.ownFrame(n, f.src.origin) {
 				f.unbridge()
 				_ = f.page.Close()
 				f.page = nil

@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"strings"
+
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 )
@@ -40,10 +42,28 @@ func (e *engine) altText(n *dom.Node) []*dom.Node {
 		in.Children = append(in.Children, &dom.Node{Type: dom.TypeText, Text: alt, Parent: in})
 	}
 	st := css.Anonymous(e.style(n), "inline-block")
+	if of := e.style(n); e.standsAlone(n, of) && of.Height.Unit != css.UnitAuto { // it cuts off what doesn't fit
+		st.Overflow, st.Height = "hidden", css.Length{Unit: css.UnitPercent, Value: 100}
+		if of.Width.Unit != css.UnitAuto {
+			st.Width = st.Height
+		}
+	}
 	ist := css.Anonymous(st, "block")
 	ist.Float = "left"
 	ist.Width = css.Length{Unit: css.UnitPx, Value: BrokenIcon}
 	ist.Height = ist.Width
 	e.pseudoAlt[n], e.pseudoStyles[in], e.pseudoStyles[icon] = in, st, ist
 	return []*dom.Node{in}
+}
+
+// standsAlone reports whether n is no part of a line.
+func (e *engine) standsAlone(n *dom.Node, st *css.Style) bool {
+	if !strings.HasPrefix(st.Display, "inline") || floats(st) || outOfFlow(st) {
+		return true
+	}
+	if n.Parent == nil {
+		return false
+	}
+	up := e.style(n.Parent).Display
+	return strings.HasSuffix(up, "flex") || strings.HasSuffix(up, "grid")
 }

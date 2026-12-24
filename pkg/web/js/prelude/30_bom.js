@@ -2500,10 +2500,12 @@
         host("parentPostMessage", serialized, String(targetOrigin || "*"));
       },
     };
-    const front = _int.__front(parentWin, { __proto__: null, postMessage: parentWin.postMessage });
-    define(g, "parent", front);
-    define(g, "top", front);
-    _int.__parentWindow = () => front;
+    const front = () => _int.__front(parentWin, { __proto__: null, postMessage: parentWin.postMessage });
+    const parent = front(), top = front();
+    define(g, "parent", parent);
+    define(g, "top", host("nested") ? top : parent);
+    _int.__parentWindow = () => parent;
+    _int.__topWindow = () => g.top;
   }
 
   // ---- Trusted Types (used heavily by Google Meet / Closure) --------------

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-579 capabilities of 137 drivers and subsystems: 216 confirmed native, 10 seen on Parallels.
+580 capabilities of 137 drivers and subsystems: 216 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -975,6 +975,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | ES module CORS Origin & network trace parity | 2026-12-22 07:32 |  |  | Routed ES module imports through fetchSubresource with CORS mode/Origin/Referer headers, recorded Origin on NetworkEntry, and wired Origin into tools/webref NetHop; verified via pkg/web/content and tools/webref tests. |
 | ES module importer Referer propagation | 2026-12-22 10:08 |  |  | Tracked importing ES module URLs in esmImporter and passed them through fetchSubresourceWithReferrer using document Referrer-Policy so dynamic/static module imports send importer URL Referer. |
 | First picture and length before playing | 2026-12-23 19:21 |  |  | Video and audio elements load their length and first picture when they appear (preload metadata, 4 MB at most), then rest without a decoder; preload=none waits, a poster stays until play, and the next <source> is tried when one fails. Host tests on the PC only; not tested against the Mac's decoder; needs a page with a video there |
+| Frames in frames, and frames closed to scripts | 2026-12-23 20:58 |  |  | top is the outermost window in nested frames. Pages of another origin, after redirects too, and sandboxes are closed to scripts both ways (tests with two real origins). Hidden same-origin frames keep running, as in Chromium. A failed picture with a set size cuts off its text. Not seen on the Mac yet |
 | Goroutine-backed Service Workers | 2026-12-22 10:51 |  |  | Mapped W3C Service Workers 1-to-1 to supervised goroutines owning isolated QuickJS runtimes and channel mailboxes (install/activate waitUntil, FetchEvent respondWith interception + network fallback, bidirectional postMessage, unregister, and Page.Close shutdown); verified 20x with TestServiceWorkerGoroutineLifecycleFetchAndMessaging |
 | In-page video and audio (MediaSource) | 2026-12-22 21:06 |  | 2026-12-22 21:10 | On the M1 Pro with dd311d32 a page's play() showed a 320x176 H.264 clip decoded by AVD (251 pictures, 0 resets), with pause and seek; the speaker output ran while it played, but nobody listened to it. Pages are told H.264 yes, AV1 no. Heap about the same before and after |
 | Long WebM, Ogg and MP3 files | 2026-12-23 20:26 |  |  | WebM, Ogg and MP3 of any length play and seek while they load, a part at a time, and show length and first picture before play; WebM without an index (recorded live) is searched. 30 to 65 MB files on the PC: shown in 44 to 126 ms, a seek in about 0.25 s. An MP3 whose bit rate changes seeks to about the right place. Not tested on the Mac; needs TestPageFiles there. From a server without Range the limit is still 32 MB |

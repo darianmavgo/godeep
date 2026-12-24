@@ -99,6 +99,16 @@ func Connect(outer, inner *DOM, el *dom.Node) (*Bridge, error) {
 		f.Aim(ours)
 		br.Pair(1, top, out)
 	}
+	last, err := b.internal(ctx, "__topWindow")
+	if err != nil {
+		return nil, err
+	}
+	if f := v8.FrontOf(last); f != nil && last != top { // outer is in a frame too
+		if at, _ := a.v8iso.GetGlobal("top"); at.IsObject() {
+			f.Aim(br.Into(1, at))
+			br.Pair(1, last, at)
+		}
+	}
 	if _, err := b.internal(ctx, "__setFrameElement", br.Into(1, self)); err != nil {
 		return nil, err
 	}

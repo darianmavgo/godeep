@@ -11,10 +11,12 @@ import (
 // ownFrame reports whether the scripts of p may use what is in the iframe n if
 // that is from origin.
 func (p *Page) ownFrame(n *dom.Node, origin string) bool {
-	if n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-same-origin") {
-		return false
-	}
-	return origin != "" && origin != "null" && strings.EqualFold(origin, p.origin)
+	return !p.opaque && !sandboxed(n) && origin != "" && origin != "null" && strings.EqualFold(origin, p.origin)
+}
+
+// sandboxed reports whether what is in n is of no origin.
+func sandboxed(n *dom.Node) bool {
+	return n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-same-origin")
 }
 
 // connectFrame lets the scripts of p and those of the frame in n use each
@@ -55,7 +57,11 @@ func (p *Page) frameState(n *dom.Node) string {
 		p.connectFrame(n, f)
 	}
 	switch {
-	case f == nil || f.page == nil:
+	case f == nil && (p.opaque || sandboxed(n)):
+		return "other"
+	case f == nil || f.asked:
+		return "" // what it shows until its page is here
+	case f.page == nil && p.ownFrame(n, f.src.origin):
 		return ""
 	case f.bridge != nil:
 		f.used = true

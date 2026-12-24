@@ -1,7 +1,12 @@
 package content
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+
+	"godeep/pkg/web/fetch"
 )
 
 // Scripts use the document in an iframe of their own origin, and it theirs.
@@ -69,4 +74,66 @@ func TestFrameBridgeSandbox(t *testing.T) {
 	if err != nil || got != "nullSecurityError" {
 		t.Errorf("%s, %v", got, err)
 	}
+}
+
+// A page of another origin and what is in it are closed to scripts, both
+// ways, and so is one that a frame has been sent on to.
+func TestFrameBridgeOrigins(t *testing.T) {
+	inner := `<!doctype html><p id=secret>x</p><script>
+let r = []; for (const f of [() => parent.document.title, () => top.document.title, () => frameElement.id]) { try { r.push(String(f())) } catch (e) { r.push("no") } }
+parent.postMessage(r.join(), "*")</script>`
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/holds" { // a frame of its own in it
+			io.WriteString(w, `<!doctype html><iframe srcdoc="<script>let s; try { s = parent.name + '/' + (top === parent) + '/' + top.document.title } catch (e) { s = parent.name + '/false/no' } parent.parent.postMessage(s, '*')</script>"></iframe><script>name = "middle"</script>`)
+			return
+		}
+		io.WriteString(w, inner)
+	}))
+	defer other.Close()
+	own := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/away" {
+			http.Redirect(w, r, other.URL+"/", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, `<!doctype html><title>own</title><script>window.got = []; onmessage = (e) => got.push(e.data)</script>
+<iframe id=a src="`+other.URL+`/"></iframe><iframe id=b src="/away"></iframe>`)
+	}))
+	defer own.Close()
+	p, err := LoadHTMLWithOptions(t.Context(), own.URL+"/", mustGet(t, own.URL+"/"), Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: fetch.New()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	evals(t, p, [][2]string{
+		{`["a", "b"].map((id) => { const f = document.getElementById(id); let r = String(f.contentDocument); try { r += f.contentWindow.document } catch (e) { r += e.name } return r }).join()`, "nullSecurityError,nullSecurityError"},
+		{`got.length + got.join("|").replace(/undefined|null|no/g, "-")`, "2-,-,-|-,-,-"},
+		{`Object.keys(p = frames[0]).includes("secret") + typeof frames[0].secret`, "falseundefined"},
+	})
+}
+
+func mustGet(t *testing.T, address string) string {
+	t.Helper()
+	res, err := http.Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// In frames in frames of one origin, top is the page around all of them.
+func TestFrameBridgeNested(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><title>outer</title><iframe id=f srcdoc="<title>middle</title><iframe id=g srcdoc='<title>inner</title><script></script>'></iframe><script></script>"></iframe>`)
+	evals(t, p, [][2]string{
+		{`globalThis.w = f.contentWindow; globalThis.v = w.frames[0]; v.document.title + v.parent.document.title + v.top.document.title`, "innermiddleouter"},
+		{`"" + (v.top === window) + (v.parent === w) + (v.parent.parent === window) + (w.top === w.parent)`, "truetruetruetrue"},
+	})
+	sealed := loadHTML(t, `<!doctype html><iframe sandbox="allow-scripts" srcdoc="<iframe id=g srcdoc='<title>inner</title><script></script>'></iframe><script>onload = () => parent.postMessage(String(g.contentDocument), '*')</script>"></iframe><script>onmessage = (e) => { globalThis.got = e.data }</script>`)
+	evals(t, sealed, [][2]string{{`got`, "null"}})
 }
