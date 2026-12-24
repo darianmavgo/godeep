@@ -29,7 +29,7 @@ func transformed(st *css.Style) bool { return st.Transform != "" && st.Transform
 
 // holdsFixed reports whether fixed descendants are placed in the box too.
 func holdsFixed(st *css.Style) bool {
-	return transformed(st) || st.Filters != nil || st.Backdrop != nil
+	return transformed(st) || st.Filters != nil || st.Masked() || st.Backdrop != nil
 }
 
 // holdsAbsolute reports whether absolute descendants are placed in the box.

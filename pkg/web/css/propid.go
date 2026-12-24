@@ -150,6 +150,16 @@ const (
 	propStrokeWidth
 	propFillOpacity
 	propStrokeOpacity
+	propLineCap
+	propLineJoin
+	propMiterLimit
+	propDashArray
+	propDashOffset
+	propFillRule
+	propMaskSize
+	propMaskRepeat
+	propMaskX
+	propMaskY
 	propTextShadow
 	propFilter
 	propBackdropFilter
@@ -179,8 +189,10 @@ var propByName = map[string]propID{
 	"background-position-y":      propBGY,
 	"mask-image":                 propMaskImage,
 	"-webkit-mask-image":         propMaskImage,
-	"mask":                       propMaskImage,
-	"-webkit-mask":               propMaskImage,
+	"mask-size":                  propMaskSize,
+	"mask-repeat":                propMaskRepeat,
+	"mask-position-x":            propMaskX,
+	"mask-position-y":            propMaskY,
 	"opacity":                    propOpacity,
 	"display":                    propDisplay,
 	"box-sizing":                 propBoxSizing,
@@ -317,6 +329,12 @@ var propByName = map[string]propID{
 	"stroke-width":               propStrokeWidth,
 	"fill-opacity":               propFillOpacity,
 	"stroke-opacity":             propStrokeOpacity,
+	"stroke-linecap":             propLineCap,
+	"stroke-linejoin":            propLineJoin,
+	"stroke-miterlimit":          propMiterLimit,
+	"stroke-dasharray":           propDashArray,
+	"stroke-dashoffset":          propDashOffset,
+	"fill-rule":                  propFillRule,
 	"color-scheme":               propColorScheme,
 }
 
@@ -367,11 +385,9 @@ func preparseDecl(prop, val string) *declParsed {
 		} else {
 			dp.colVal, dp.colCurrent, dp.colOK = ParseColor(val)
 		}
-	case propBackgroundImage:
+	case propBackgroundImage, propMaskImage:
 		dp.grad = parseRadialGradient(val)
 		dp.linGrad = parseLinearGradient(val)
-		dp.strVal = parseBackgroundURL(val)
-	case propMaskImage:
 		dp.strVal = parseBackgroundURL(val)
 	case propBoxShadow:
 		dp.shadows = parseBoxShadows(val, RootFontSize)

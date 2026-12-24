@@ -334,6 +334,7 @@ var alwaysAttrs = map[string]featUse{
 	"slot": useSelf, "part": useSelf,
 	"style": useSelf, "bgcolor": useSelf, "width": useSelf, "height": useSelf, "frameborder": useSelf,
 	"fill": useSelf, "stroke": useSelf, "stroke-width": useSelf, "fill-opacity": useSelf, "stroke-opacity": useSelf,
+	"stroke-linecap": useSelf, "stroke-linejoin": useSelf, "stroke-miterlimit": useSelf, "stroke-dasharray": useSelf, "stroke-dashoffset": useSelf, "fill-rule": useSelf,
 	"color": useSelf, "noshade": useSelf, "size": useSelf,
 	"align": useSelf, "valign": useSelf, "cellpadding": useSelf | useBelow, "cellspacing": useSelf, "border": useSelf | useBelow, "bordercolor": useSelf | useBelow,
 }

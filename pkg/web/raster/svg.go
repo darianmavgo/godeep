@@ -8,9 +8,10 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"maps"
 	"math"
 	"net/url"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -19,6 +20,7 @@ import (
 	"golang.org/x/image/math/f64"
 
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
 )
 
 func isSVG(b []byte) bool {
@@ -76,6 +78,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		stroke      string
 		strokeWidth float64
 		strokeOp    float64
+		look        svgLook
 		op          float64
 		text        string
 		m           svgMatrix
@@ -103,8 +106,11 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	defs := map[string]*svgDef{}
 	var defFrames []defFrame
 	defsDepth := 0
-	gradColors := map[string]color.NRGBA{}
-	var curGradID string
+	grads := map[string]*svgGradient{}
+	var curGrad *svgGradient
+	var sheet svgSheet
+	inStyle := false
+	var path []*dom.Node // the elements around, for the rules of a <style>
 	skipDepth := 0
 	clips := map[string][]svgShape{}
 	curClip := "" // the clipPath whose shapes are being read
@@ -117,6 +123,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		stroke      string
 		strokeWidth float64
 		strokeOp    float64
+		look        svgLook
 		op          float64
 		m           svgMatrix
 		fontSize    float64
@@ -131,6 +138,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		stroke:      "none",
 		strokeWidth: 1.0,
 		strokeOp:    1.0,
+		look:        svgLook{miter: 4},
 		op:          1.0,
 		m:           svgMatrix{1, 0, 0, 1, 0, 0},
 		fontSize:    12.0,
@@ -159,6 +167,13 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			for _, a := range t.Attr {
 				attrs[strings.ToLower(a.Name.Local)] = strings.TrimSpace(a.Value)
 			}
+			el := &dom.Node{Type: dom.TypeElement, Tag: tag, Attr: maps.Clone(attrs)}
+			if len(path) > 0 {
+				el.Parent = path[len(path)-1]
+				el.Parent.Children = append(el.Parent.Children, el)
+			}
+			path = append(path, el)
+			sheet.apply(el, attrs)
 			// Also extract inline style fill/stop-color/opacity.
 			if st := attrs["style"]; st != "" {
 				for _, decl := range strings.Split(st, ";") {
@@ -166,9 +181,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 					if ok {
 						k = strings.ToLower(strings.TrimSpace(k))
 						v = strings.TrimSpace(v)
-						if _, exists := attrs[k]; !exists {
-							attrs[k] = v
-						}
+						attrs[k] = strings.TrimSpace(strings.TrimSuffix(v, "!important"))
 					}
 				}
 			}
@@ -185,6 +198,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 					next.strokeWidth = v
 				}
 			}
+			next.look = next.look.with(attrs)
 			if opStr := attrs["opacity"]; opStr != "" {
 				if v, err := strconv.ParseFloat(opStr, 64); err == nil {
 					next.op *= clamp01(v)
@@ -283,24 +297,25 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				defsDepth++
 			case "clippath", "mask", "title", "desc", "metadata", "style":
 				skipDepth++
+				inStyle = tag == "style"
 				if tag == "clippath" && !strings.EqualFold(attrs["clippathunits"], "objectBoundingBox") {
 					curClip = attrs["id"]
 				}
 			case "lineargradient", "radialgradient":
-				curGradID = attrs["id"]
+				curGrad = &svgGradient{attrs: attrs, href: attrs["href"], radial: tag == "radialgradient"}
+				if id := attrs["id"]; id != "" && grads[id] == nil {
+					grads[id] = curGrad
+				}
 			case "stop":
-				if curGradID != "" {
-					if _, exists := gradColors[curGradID]; !exists {
-						if c, ok := parseSVGColor(attrs["stop-color"]); ok {
-							gradColors[curGradID] = c
-						}
-					}
+				if curGrad != nil {
+					curGrad.stop(attrs, currentColor)
 				}
 			case "rect", "circle", "ellipse", "polygon", "polyline", "line", "path", "image":
 				recordShape(svgShape{
 					tag: tag, attrs: attrs,
 					fill: next.fill, fillOp: next.fillOp,
 					stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
+					look:        next.look,
 					op:          next.op,
 					m:           next.m,
 					hasFillAttr: attrs["fill"] != "",
@@ -313,6 +328,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 						tag: "__use__", attrs: attrs,
 						fill: next.fill, fillOp: next.fillOp,
 						stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
+						look:        next.look,
 						op:          next.op,
 						m:           next.m.mul(svgMatrix{1, 0, 0, 1, ux, uy}),
 						hasFillAttr: attrs["fill"] != "",
@@ -324,6 +340,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 						tag: tag, attrs: attrs,
 						fill: next.fill, fillOp: next.fillOp,
 						stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
+						look:     next.look,
 						op:       next.op,
 						m:        next.m,
 						fontSize: next.fontSize, textAnchor: next.textAnchor,
@@ -334,10 +351,17 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				}
 			}
 		case xml.CharData:
+			if inStyle {
+				sheet.add(string(t))
+			}
 			if textIdx >= 0 && skipDepth == 0 && defsDepth == 0 {
 				shapes[textIdx].text += string(t)
 			}
 		case xml.EndElement:
+			if len(path) > 0 {
+				path = path[:len(path)-1]
+			}
+			inStyle = false
 			tag := strings.ToLower(t.Name.Local)
 			if tag == "defs" || tag == "symbol" {
 				if defsDepth > 0 {
@@ -362,7 +386,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				textIdx = -1
 			}
 			if tag == "lineargradient" || tag == "radialgradient" {
-				curGradID = ""
+				curGrad = nil
 			}
 			if len(stack) > 1 {
 				stack = stack[:len(stack)-1]
@@ -498,12 +522,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		if strings.EqualFold(raw, "currentcolor") {
 			col = currentColor
 		} else if strings.HasPrefix(strings.ToLower(raw), "url(#") {
-			id := strings.TrimSuffix(raw[5:], ")")
-			if gc, ok := gradColors[id]; ok {
-				col = gc
-			} else {
-				col = color.NRGBA{R: 66, G: 133, B: 244, A: 255}
-			}
+			return color.NRGBA{}, false // see shadeOf
 		} else if c, ok := parseSVGColor(raw); ok {
 			col = c
 		} else {
@@ -513,129 +532,65 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		return col, col.A > 0
 	}
 
-	draw := func(img *image.NRGBA, sh svgShape) {
-		fillCol, hasFill := resolvePaint(sh.fill, sh.op*sh.fillOp)
-		strokeCol, hasStroke := resolvePaint(sh.stroke, sh.op*sh.strokeOp)
-		if sh.strokeWidth <= 0 {
-			hasStroke = false
+	// shadeOf gives the color of each pixel of a shape with these bounds, or
+	// nil if it isn't painted.
+	shadeOf := func(raw string, op float64, m svgMatrix, box [4]float64) func(x, y int) color.NRGBA {
+		if strings.HasPrefix(strings.ToLower(raw), "url(") {
+			ref, otherwise, _ := strings.Cut(raw[4:], ")")
+			if g := grads[strings.TrimPrefix(strings.Trim(ref, `"' `), "#")]; g != nil {
+				return g.resolve(grads).shade(m, box, clamp01(op))
+			}
+			raw = strings.TrimSpace(otherwise)
 		}
+		c, ok := resolvePaint(raw, op)
+		if !ok {
+			return nil
+		}
+		return func(_, _ int) color.NRGBA { return c }
+	}
+
+	draw := func(img *image.NRGBA, sh svgShape) {
 		m := page.mul(sh.m)
 		if sh.tag == "image" {
 			drawSVGImage(img, sh.attrs, m, clamp01(sh.op))
 			return
 		}
-		if !hasFill && !hasStroke {
-			return
-		}
-		effSX, effSY := math.Hypot(m[0], m[1]), math.Hypot(m[2], m[3])
-		effAvg := math.Min(effSX, effSY)
-		upright := math.Abs(m[1]) < 1e-9 && math.Abs(m[2]) < 1e-9
-		// Curves are made in units of a pixel, and then put in their place.
-		place := func(pts [][2]float64) [][2]float64 {
-			for i, p := range pts {
-				pts[i][0], pts[i][1] = m.at(p[0]/max(effSX, 1e-9), p[1]/max(effSY, 1e-9))
-			}
-			return pts
-		}
-		sw := sh.strokeWidth * effAvg
-		if sw < 0.75 {
-			sw = 0.75
-		}
+		effSY := math.Hypot(m[2], m[3])
+		k := max(math.Hypot(m[0], m[1]), effSY)
 		switch sh.tag {
-		case "rect":
-			rx := parseSVGLen(sh.attrs["x"])
-			ry := parseSVGLen(sh.attrs["y"])
-			rw := parseSVGLen(sh.attrs["width"])
-			rh := parseSVGLen(sh.attrs["height"])
-			radX, radY := parseSVGLen(sh.attrs["rx"]), parseSVGLen(sh.attrs["ry"])
-			if sh.attrs["rx"] == "" {
-				radX = radY
-			} else if sh.attrs["ry"] == "" {
-				radY = radX
-			}
-			radX, radY = radX*effSX, radY*effSY
-			pw, ph := rw*effSX, rh*effSY
-			outline := func() [][2]float64 { return place(roundedRect(rx*effSX, ry*effSY, pw, ph, radX, radY)) }
-			if hasFill {
-				fillPolygons(img, [][][2]float64{outline()}, fillCol)
-			}
-			if hasStroke && pw > 0 && ph > 0 {
-				strokePolyline(img, outline(), true, sw, strokeCol)
-			}
-		case "circle", "ellipse":
-			ux, uy := parseSVGLen(sh.attrs["cx"]), parseSVGLen(sh.attrs["cy"])
-			rx, ry := parseSVGLen(sh.attrs["r"]), 0.0
-			if ry = rx; sh.tag == "ellipse" {
-				rx, ry = parseSVGLen(sh.attrs["rx"]), parseSVGLen(sh.attrs["ry"])
-			}
-			cx, cy := m.at(ux, uy)
-			rx, ry = rx*effSX, ry*effSY
-			if !upright && rx != ry {
-				outline := func() [][2]float64 { return place(roundedRect(ux*effSX-rx, uy*effSY-ry, 2*rx, 2*ry, rx, ry)) }
-				if hasFill {
-					fillPolygons(img, [][][2]float64{outline()}, fillCol)
-				}
-				if hasStroke && rx > 0 && ry > 0 {
-					strokePolyline(img, outline(), true, sw, strokeCol)
-				}
+		case "rect", "circle", "ellipse", "line", "polyline", "polygon", "path":
+			subs := svgOutline(sh.tag, sh.attrs, k)
+			if len(subs) == 0 {
 				return
 			}
-			if hasFill {
-				fillEllipse(img, cx, cy, rx, ry, fillCol)
-			}
-			if hasStroke && rx > 0 && ry > 0 {
-				strokeEllipse(img, cx, cy, rx, ry, sw, strokeCol)
-			}
-		case "line":
-			if hasStroke {
-				x1, y1 := m.at(parseSVGLen(sh.attrs["x1"]), parseSVGLen(sh.attrs["y1"]))
-				x2, y2 := m.at(parseSVGLen(sh.attrs["x2"]), parseSVGLen(sh.attrs["y2"]))
-				strokeSegment(img, x1, y1, x2, y2, sw, strokeCol)
-			}
-		case "polyline":
-			nums := parseSVGNums(sh.attrs["points"])
-			var pts [][2]float64
-			for i := 0; i+1 < len(nums); i += 2 {
-				x, y := m.at(nums[i], nums[i+1])
-				pts = append(pts, [2]float64{x, y})
-			}
-			if hasFill && len(pts) >= 3 {
-				fillPolygons(img, [][][2]float64{pts}, fillCol)
-			}
-			if hasStroke && len(pts) >= 2 {
-				strokePolyline(img, pts, false, sw, strokeCol)
-			}
-		case "polygon":
-			nums := parseSVGNums(sh.attrs["points"])
-			var pts [][2]float64
-			for i := 0; i+1 < len(nums); i += 2 {
-				x, y := m.at(nums[i], nums[i+1])
-				pts = append(pts, [2]float64{x, y})
-			}
-			if hasFill && len(pts) >= 3 {
-				fillPolygons(img, [][][2]float64{pts}, fillCol)
-			}
-			if hasStroke && len(pts) >= 2 {
-				strokePolyline(img, pts, true, sw, strokeCol)
-			}
-		case "path":
-			polys := flattenSVGPath(sh.attrs["d"], func(x float64) float64 { return x * effSX }, func(y float64) float64 { return y * effSY })
-			for i := range polys {
-				place(polys[i])
-			}
-			if len(polys) > 0 {
-				if hasFill {
-					fillPolygons(img, polys, fillCol)
-				}
-				if hasStroke {
-					for _, poly := range polys {
-						if len(poly) >= 2 {
-							strokePolyline(img, poly, false, sw, strokeCol)
-						}
+			box := bounds(subs)
+			place := func(polys [][][2]float64) [][][2]float64 {
+				out := make([][][2]float64, len(polys))
+				for i, p := range polys {
+					out[i] = make([][2]float64, len(p))
+					for j, pt := range p {
+						out[i][j][0], out[i][j][1] = m.at(pt[0], pt[1])
 					}
 				}
+				return out
+			}
+			if shade := shadeOf(sh.fill, sh.op*sh.fillOp, m, box); shade != nil && sh.tag != "line" {
+				fillShape(img, place(polygons(subs)), sh.look.evenOdd, shade)
+			}
+			if sh.strokeWidth <= 0 {
+				return
+			}
+			if shade := shadeOf(sh.stroke, sh.op*sh.strokeOp, m, box); shade != nil {
+				polys := place(sh.look.pen(sh.strokeWidth).outline(subs, k))
+				if m[0]*m[3]-m[1]*m[2] < 0 { // mirrored, but all the same way
+					for _, p := range polys {
+						slices.Reverse(p)
+					}
+				}
+				fillShape(img, polys, false, shade)
 			}
 		case "text":
+			fillCol, hasFill := resolvePaint(sh.fill, sh.op*sh.fillOp)
 			if !hasFill {
 				return
 			}
@@ -734,73 +689,6 @@ func drawSVGImage(dst *image.NRGBA, attrs map[string]string, m svgMatrix, op flo
 		opt = &xdraw.Options{SrcMask: image.NewUniform(color.Alpha{A: uint8(math.Round(op * 255))})}
 	}
 	xdraw.CatmullRom.Transform(dst, f64.Aff3{t[0], t[2], t[4], t[1], t[3], t[5]}, src, sb, xdraw.Over, opt)
-}
-
-func strokePolyline(img *image.NRGBA, pts [][2]float64, closed bool, width float64, col color.NRGBA) {
-	if len(pts) < 2 {
-		return
-	}
-	for i := 0; i+1 < len(pts); i++ {
-		strokeSegment(img, pts[i][0], pts[i][1], pts[i+1][0], pts[i+1][1], width, col)
-	}
-	if closed && len(pts) >= 3 {
-		last := pts[len(pts)-1]
-		strokeSegment(img, last[0], last[1], pts[0][0], pts[0][1], width, col)
-	}
-}
-
-func strokeEllipse(img *image.NRGBA, cx, cy, rx, ry, width float64, col color.NRGBA) {
-	steps := max(int(math.Ceil(2*math.Pi*math.Max(rx, ry)/2.5)), 24)
-	if steps > 128 {
-		steps = 128
-	}
-	pts := make([][2]float64, steps)
-	for i := range steps {
-		ang := 2 * math.Pi * float64(i) / float64(steps)
-		pts[i] = [2]float64{cx + rx*math.Cos(ang), cy + ry*math.Sin(ang)}
-	}
-	strokePolyline(img, pts, true, width, col)
-}
-
-func strokeSegment(img *image.NRGBA, x0, y0, x1, y1, width float64, col color.NRGBA) {
-	r := width * 0.5
-	b := img.Bounds()
-	minX := max(int(math.Floor(math.Min(x0, x1)-r-1)), b.Min.X)
-	maxX := min(int(math.Ceil(math.Max(x0, x1)+r+1)), b.Max.X-1)
-	minY := max(int(math.Floor(math.Min(y0, y1)-r-1)), b.Min.Y)
-	maxY := min(int(math.Ceil(math.Max(y0, y1)+r+1)), b.Max.Y-1)
-	dx, dy := x1-x0, y1-y0
-	lenSq := dx*dx + dy*dy
-	for py := minY; py <= maxY; py++ {
-		cy := float64(py) + 0.5
-		for px := minX; px <= maxX; px++ {
-			cx := float64(px) + 0.5
-			var dist float64
-			if lenSq == 0 {
-				dist = math.Hypot(cx-x0, cy-y0)
-			} else {
-				t := ((cx-x0)*dx + (cy-y0)*dy) / lenSq
-				if t < 0 {
-					t = 0
-				} else if t > 1 {
-					t = 1
-				}
-				dist = math.Hypot(cx-(x0+t*dx), cy-(y0+t*dy))
-			}
-			cov := r + 0.5 - dist
-			if cov <= 0 {
-				continue
-			}
-			if cov > 1 {
-				cov = 1
-			}
-			c := col
-			c.A = uint8(math.Round(float64(col.A) * cov))
-			if c.A > 0 {
-				blendPixel(img, px, py, c)
-			}
-		}
-	}
 }
 
 // svgMatrix takes x, y to m[0]*x+m[2]*y+m[4], m[1]*x+m[3]*y+m[5].
@@ -964,19 +852,6 @@ func parseSVGColor(s string) (color.NRGBA, bool) {
 	return c, ok && c.A > 0
 }
 
-func fillEllipse(dst *image.NRGBA, cx, cy, rx, ry float64, c color.NRGBA) {
-	if rx <= 0 || ry <= 0 {
-		return
-	}
-	n := min(max(int(math.Ceil(4*math.Sqrt(math.Max(rx, ry))))*4, 24), 512)
-	pts := make([][2]float64, n)
-	for i := range pts {
-		sin, cos := math.Sincos(2 * math.Pi * float64(i) / float64(n))
-		pts[i] = [2]float64{cx + rx*cos, cy + ry*sin}
-	}
-	fillPolygons(dst, [][][2]float64{pts}, c)
-}
-
 func blendPixel(dst *image.NRGBA, x, y int, c color.NRGBA) {
 	off := dst.PixOffset(x, y)
 	if c.A == 255 {
@@ -998,12 +873,12 @@ func blendPixel(dst *image.NRGBA, x, y int, c color.NRGBA) {
 
 // roundedRect is the outline of a rectangle whose corners are quarters of an
 // ellipse.
-func roundedRect(x, y, w, h, rx, ry float64) [][2]float64 {
+func roundedRect(x, y, w, h, rx, ry, k float64) [][2]float64 {
 	rx, ry = min(rx, w/2), min(ry, h/2)
 	if rx <= 0 || ry <= 0 {
 		return [][2]float64{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}
 	}
-	steps := min(max(int(math.Ceil(2*math.Sqrt(max(rx, ry)))), 4), 64)
+	steps := min(max(int(math.Ceil(2.2*math.Sqrt(max(rx, ry)*k))), 4), 64)
 	var out [][2]float64
 	for corner, c := range [4][2]float64{{x + w - rx, y + h - ry}, {x + rx, y + h - ry}, {x + rx, y + ry}, {x + w - rx, y + ry}} {
 		for i := range steps + 1 {
@@ -1012,77 +887,6 @@ func roundedRect(x, y, w, h, rx, ry float64) [][2]float64 {
 		}
 	}
 	return out
-}
-
-// svgSubRows is how many lines across a pixel row fillPolygons samples; along
-// each it takes the exact part of a pixel that is covered.
-const svgSubRows = 5
-
-// fillPolygons fills polys (even-odd) with smooth edges.
-func fillPolygons(dst *image.NRGBA, polys [][][2]float64, c color.NRGBA) {
-	b := dst.Bounds()
-	minX, maxX := float64(b.Max.X), float64(b.Min.X)
-	minY, maxY := float64(b.Max.Y), float64(b.Min.Y)
-	for _, p := range polys {
-		for _, pt := range p {
-			minX, maxX = math.Min(minX, pt[0]), math.Max(maxX, pt[0])
-			minY, maxY = math.Min(minY, pt[1]), math.Max(maxY, pt[1])
-		}
-	}
-	left := max(int(math.Floor(minX)), b.Min.X)
-	right := min(int(math.Ceil(maxX)), b.Max.X)
-	y0 := max(int(math.Floor(minY)), b.Min.Y)
-	y1 := min(int(math.Ceil(maxY)), b.Max.Y)
-	if left >= right || y0 >= y1 {
-		return
-	}
-	cover := make([]float64, right-left)
-	var xs []float64
-	for y := y0; y < y1; y++ {
-		clear(cover)
-		for sub := range svgSubRows {
-			sy := float64(y) + (float64(sub)+0.5)/svgSubRows
-			xs = xs[:0]
-			for _, poly := range polys {
-				n := len(poly)
-				for i := 0; i < n; i++ {
-					p1 := poly[i]
-					p2 := poly[(i+1)%n]
-					if (p1[1] <= sy && p2[1] > sy) || (p2[1] <= sy && p1[1] > sy) {
-						t := (sy - p1[1]) / (p2[1] - p1[1])
-						xs = append(xs, p1[0]+t*(p2[0]-p1[0]))
-					}
-				}
-			}
-			sort.Float64s(xs)
-			for i := 0; i+1 < len(xs); i += 2 {
-				a := math.Max(xs[i], float64(left)) - float64(left)
-				z := math.Min(xs[i+1], float64(right)) - float64(left)
-				if z <= a {
-					continue
-				}
-				first, last := int(a), min(int(z), len(cover)-1)
-				if first == last {
-					cover[first] += z - a
-					continue
-				}
-				cover[first] += float64(first+1) - a
-				for x := first + 1; x < last; x++ {
-					cover[x]++
-				}
-				cover[last] += z - float64(last)
-			}
-		}
-		for i, v := range cover {
-			if v <= 0 {
-				continue
-			}
-			px := c
-			if px.A = uint8(math.Round(float64(c.A) * math.Min(1, v/svgSubRows))); px.A > 0 {
-				blendPixel(dst, left+i, y, px)
-			}
-		}
-	}
 }
 
 // SVG is an inline svg drawn at its CSS size, which can be drawn again for a
@@ -1174,17 +978,33 @@ func (s *SVG) at(size image.Point) image.Image {
 	return s.NRGBA
 }
 
-func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
-	var polys [][][2]float64
+// flattenSVGPath reads path data. k is how many pixels a unit is, which says
+// into how many pieces a curve goes.
+func flattenSVGPath(d string, k float64) []subpath {
+	var subs []subpath
 	var cur [][2]float64
 	var cx, cy, sx, sy float64
 	var lastCPX, lastCPY float64
 	var prevCmd byte
-	flush := func() {
-		if len(cur) >= 3 {
-			polys = append(polys, cur)
+	flush := func(closed bool) {
+		if len(cur) > 1 || closed && len(cur) == 1 {
+			subs = append(subs, subpath{cur, closed})
 		}
 		cur = nil
+	}
+	to := func(x, y float64) {
+		if len(cur) == 0 { // after a z the next line starts where the last did
+			cur = append(cur, [2]float64{cx, cy})
+		}
+		cur = append(cur, [2]float64{x, y})
+	}
+	// pieces is for a curve whose control points span this far.
+	pieces := func(pts ...float64) int {
+		var far float64
+		for i := 2; i < len(pts); i += 2 {
+			far += math.Hypot(pts[i]-pts[i-2], pts[i+1]-pts[i-1])
+		}
+		return min(max(int(math.Ceil(1.5*math.Sqrt(far*k))), 4), 200)
 	}
 	i, n := 0, len(d)
 	var cmd byte
@@ -1241,7 +1061,7 @@ func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
 				i++
 				continue
 			}
-			flush()
+			flush(false)
 			if cmd == 'm' {
 				cx += x
 				cy += y
@@ -1251,7 +1071,7 @@ func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
 				cmd = 'L'
 			}
 			sx, sy = cx, cy
-			cur = append(cur, [2]float64{tx(cx), ty(cy)})
+			cur = append(cur, [2]float64{cx, cy})
 		case 'L', 'l':
 			x, ok1 := readNum()
 			y, ok2 := readNum()
@@ -1260,12 +1080,11 @@ func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
 				continue
 			}
 			if cmd == 'l' {
-				cx += x
-				cy += y
-			} else {
-				cx, cy = x, y
+				x += cx
+				y += cy
 			}
-			cur = append(cur, [2]float64{tx(cx), ty(cy)})
+			to(x, y)
+			cx, cy = x, y
 		case 'H', 'h':
 			x, ok := readNum()
 			if !ok {
@@ -1273,11 +1092,10 @@ func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
 				continue
 			}
 			if cmd == 'h' {
-				cx += x
-			} else {
-				cx = x
+				x += cx
 			}
-			cur = append(cur, [2]float64{tx(cx), ty(cy)})
+			to(x, cy)
+			cx = x
 		case 'V', 'v':
 			y, ok := readNum()
 			if !ok {
@@ -1285,11 +1103,10 @@ func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
 				continue
 			}
 			if cmd == 'v' {
-				cy += y
-			} else {
-				cy = y
+				y += cy
 			}
-			cur = append(cur, [2]float64{tx(cx), ty(cy)})
+			to(cx, y)
+			cy = y
 		case 'C', 'c':
 			x1, ok1 := readNum()
 			y1, ok2 := readNum()
@@ -1310,12 +1127,13 @@ func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
 				y3 += cy
 			}
 			x0, y0 := cx, cy
-			for step := 1; step <= 8; step++ {
-				t := float64(step) / 8.0
+			steps := pieces(x0, y0, x1, y1, x2, y2, x3, y3)
+			for step := 1; step <= steps; step++ {
+				t := float64(step) / float64(steps)
 				u := 1 - t
 				px := u*u*u*x0 + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*x3
 				py := u*u*u*y0 + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*y3
-				cur = append(cur, [2]float64{tx(px), ty(py)})
+				to(px, py)
 			}
 			cx, cy = x3, y3
 			lastCPX, lastCPY = x2, y2
@@ -1340,12 +1158,13 @@ func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
 				y1 = 2*cy - lastCPY
 			}
 			x0, y0 := cx, cy
-			for step := 1; step <= 8; step++ {
-				t := float64(step) / 8.0
+			steps := pieces(x0, y0, x1, y1, x2, y2, x3, y3)
+			for step := 1; step <= steps; step++ {
+				t := float64(step) / float64(steps)
 				u := 1 - t
 				px := u*u*u*x0 + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*x3
 				py := u*u*u*y0 + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*y3
-				cur = append(cur, [2]float64{tx(px), ty(py)})
+				to(px, py)
 			}
 			cx, cy = x3, y3
 			lastCPX, lastCPY = x2, y2
@@ -1365,12 +1184,13 @@ func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
 				y2 += cy
 			}
 			x0, y0 := cx, cy
-			for step := 1; step <= 6; step++ {
-				t := float64(step) / 6.0
+			steps := pieces(x0, y0, x1, y1, x2, y2)
+			for step := 1; step <= steps; step++ {
+				t := float64(step) / float64(steps)
 				u := 1 - t
 				px := u*u*x0 + 2*u*t*x1 + t*t*x2
 				py := u*u*y0 + 2*u*t*y1 + t*t*y2
-				cur = append(cur, [2]float64{tx(px), ty(py)})
+				to(px, py)
 			}
 			cx, cy = x2, y2
 			lastCPX, lastCPY = x1, y1
@@ -1391,12 +1211,13 @@ func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
 				y1 = 2*cy - lastCPY
 			}
 			x0, y0 := cx, cy
-			for step := 1; step <= 6; step++ {
-				t := float64(step) / 6.0
+			steps := pieces(x0, y0, x1, y1, x2, y2)
+			for step := 1; step <= steps; step++ {
+				t := float64(step) / float64(steps)
 				u := 1 - t
 				px := u*u*x0 + 2*u*t*x1 + t*t*x2
 				py := u*u*y0 + 2*u*t*y1 + t*t*y2
-				cur = append(cur, [2]float64{tx(px), ty(py)})
+				to(px, py)
 			}
 			cx, cy = x2, y2
 			lastCPX, lastCPY = x1, y1
@@ -1427,24 +1248,24 @@ func flattenSVGPath(d string, tx, ty func(float64) float64) [][][2]float64 {
 				x2 += cx
 				y2 += cy
 			}
-			pts := flattenSVGArc(cx, cy, rx, ry, xRot, largeArc != 0, sweep != 0, x2, y2)
+			pts := flattenSVGArc(cx, cy, rx, ry, xRot, largeArc != 0, sweep != 0, x2, y2, k)
 			for _, pt := range pts {
-				cur = append(cur, [2]float64{tx(pt[0]), ty(pt[1])})
+				to(pt[0], pt[1])
 			}
 			cx, cy = x2, y2
 		case 'Z', 'z':
+			flush(true)
 			cx, cy = sx, sy
-			flush()
 		default:
 			i++
 		}
 		prevCmd = cmd
 	}
-	flush()
-	return polys
+	flush(false)
+	return subs
 }
 
-func flattenSVGArc(x1, y1, rx, ry, phiDeg float64, largeArc, sweep bool, x2, y2 float64) [][2]float64 {
+func flattenSVGArc(x1, y1, rx, ry, phiDeg float64, largeArc, sweep bool, x2, y2, k float64) [][2]float64 {
 	if (x1 == x2 && y1 == y2) || rx == 0 || ry == 0 {
 		return [][2]float64{{x2, y2}}
 	}
@@ -1499,7 +1320,7 @@ func flattenSVGArc(x1, y1, rx, ry, phiDeg float64, largeArc, sweep bool, x2, y2 
 	} else if sweep && dtheta < 0 {
 		dtheta += 2 * math.Pi
 	}
-	const steps = 12
+	steps := min(max(int(math.Ceil(math.Abs(dtheta)*1.6*math.Sqrt(max(rx, ry)*k))), 4), 256)
 	out := make([][2]float64, 0, steps)
 	for s := 1; s <= steps; s++ {
 		t := theta1 + dtheta*float64(s)/float64(steps)

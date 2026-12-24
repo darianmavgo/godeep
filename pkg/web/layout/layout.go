@@ -503,7 +503,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			b.BGImage = st.BGImg
 		}
 	}
-	if !isRepl && st.MaskImage != "" && st.MaskImg != nil {
+	if st.MaskImage != "" && st.MaskImg != nil {
 		b.MaskImage = st.MaskImg
 	}
 	if isRepl {

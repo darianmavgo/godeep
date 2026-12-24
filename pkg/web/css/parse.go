@@ -627,14 +627,14 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
-		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "-webkit-mask-image", "mask", "-webkit-mask", "box-shadow", "opacity", "visibility", "pointer-events", "transform", "transform-origin", "translate", "rotate", "scale",
+		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y", "box-shadow", "opacity", "visibility", "pointer-events", "transform", "transform-origin", "translate", "rotate", "scale",
 		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
 		"font-size", "font-weight", "font-style", "font-family",
 		"text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
-		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity",
+		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
 		emit(prop, val, imp, order, out)
@@ -761,12 +761,17 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		expandFont(val, imp, order, out)
 	case "background":
 		expandBackground(val, imp, order, out)
-	case "background-position":
-		emit("background-position-x", val, imp, order, out)
+	case "mask", "-webkit-mask":
+		expandMask(val, imp, order, out)
+	case "-webkit-mask-image", "-webkit-mask-size", "-webkit-mask-repeat", "-webkit-mask-position-x", "-webkit-mask-position-y":
+		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
+	case "background-position", "mask-position", "-webkit-mask-position":
+		of := strings.TrimPrefix(prop, "-webkit-")
+		emit(of+"-x", val, imp, order, out)
 		if l, ok := parseLen(val); ok && l.Unit != UnitAuto {
 			val = "50%" // one length is for the other axis
 		}
-		emit("background-position-y", val, imp, order, out)
+		emit(of+"-y", val, imp, order, out)
 	case "border":
 		expandBorder(val, imp, order, out)
 	case "border-top", "border-right", "border-bottom", "border-left":

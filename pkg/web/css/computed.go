@@ -76,6 +76,18 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return w
 	case "fill-opacity", "stroke-opacity":
 		return or(st.SVG.Get(prop), "1")
+	case "stroke-linecap":
+		return or(st.SVG.Get(prop), "butt")
+	case "stroke-linejoin":
+		return or(st.SVG.Get(prop), "miter")
+	case "stroke-miterlimit":
+		return or(st.SVG.Get(prop), "4")
+	case "stroke-dasharray":
+		return or(st.SVG.Get(prop), "none")
+	case "stroke-dashoffset":
+		return or(st.SVG.Get(prop), "0px")
+	case "fill-rule":
+		return or(st.SVG.Get(prop), "nonzero")
 	case "color-scheme":
 		return or(st.ColorScheme, "normal")
 	case "opacity":
