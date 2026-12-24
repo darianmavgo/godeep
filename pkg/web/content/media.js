@@ -296,6 +296,7 @@
       want(arguments, 1, "isTypeSupported' on 'MediaSource");
       type = String(type);
       if (isRaw(type)) return !/;\s*codecs\s*=\s*"?\s*[^\s"]/i.test(type) && media("type", type) === "probably";
+      if (/^\s*audio\/x-m4a.*mp4a\.40\.(0?5|29)/i.test(type)) return false;
       return /^\s*(video|audio)\/(mp4|x-m4a|webm)/i.test(type) && !/codecs=[^;]*(mp3|mp4a\.6[9b])/i.test(type) && media("type", type) === "probably";
     }
     static get canConstructInDedicatedWorker() { return true; }
