@@ -2104,7 +2104,7 @@
   const reportForm = (form) => {
     const [ok, left] = checkForm(form);
     if (!ok) report(left);
-    return stopped;
+    return ok;
   };
   _int.__validate = (id) => reportForm(wrap(id));
   const numberOr = (s, or) => { const v = s === null || s.trim() === "" ? NaN : Number(s); return isFinite(v) ? v : or; };
