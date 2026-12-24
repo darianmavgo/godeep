@@ -124,3 +124,26 @@ func BenchmarkInsertRule(b *testing.B) {
 		s.Update(doc)
 	}
 }
+
+func TestInsertedRuleFollowsState(t *testing.T) {
+	doc, _ := dom.ParseString("<!DOCTYPE html><body><p class=one><b>x</b></p>")
+	blocks := []*Block{NewBlock(UserAgent, OriginUA)}
+	for i := range 100 {
+		blocks = append(blocks, NewBlock(fmt.Sprintf(".r%d { width: 5px }", i), OriginAuthor))
+	}
+	s := NewStyler(NewRuleSet(nil))
+	s.SetSheets(doc, blocks)
+	s.Update(doc)
+	s.SetSheets(doc, append(blocks, NewBlock(".one:hover b { height: 7px }", OriginAuthor)))
+	s.Update(doc)
+	if !s.Uses(dom.Hover) {
+		t.Error("the new rule's :hover is not known")
+	}
+	p := doc.First("p")
+	p.State |= dom.Hover
+	p.MarkStyle(dom.StyleAttr)
+	s.Update(doc)
+	if h := s.Styles[doc.First("b")].Height; h.Value != 7 {
+		t.Errorf("height under the pointer: %v", h)
+	}
+}

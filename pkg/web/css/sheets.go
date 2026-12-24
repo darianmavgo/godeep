@@ -157,6 +157,11 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 			if fresh {
 				rec.self, rec.below, rec.next = s.names(c)
 			}
+			if !more.moved.none() {
+				at := more.moved.place(c)
+				rec.at.self += at.self
+				rec.at.below += at.below
+			}
 			if rec.need != restyleTree {
 				s.hits = s.hits[:0]
 				s.match(&idx.main, c, nil)
@@ -229,12 +234,13 @@ func (f *features) merge(o *features) (fresh bool) {
 	names(f.class, o.class)
 	names(f.id, o.id)
 	names(f.attr, o.attr)
-	f.moved.any = append(f.moved.any, o.moved.any...)
-	for k, l := range o.moved.byKey {
-		if f.moved.byKey == nil {
-			f.moved.byKey = map[string][]looseCompound{}
+	f.moved.merge(&o.moved)
+	f.stateUsed |= o.stateUsed
+	for _, l := range o.state {
+		for _, sc := range l {
+			f.addState(sc)
+			fresh = true
 		}
-		f.moved.byKey[k] = append(f.moved.byKey[k], l...)
 	}
 	f.siblings = f.siblings || o.siblings
 	return fresh

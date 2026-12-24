@@ -254,8 +254,8 @@ type features struct {
 	// attribute styles nothing.
 	class, id, attr map[string]featUse
 	// moved are compounds whose match depends on an element's siblings
-	// (:first-child, or right of + and ~), without that condition.
-	moved compoundSet
+	// (:first-child, or right of + and ~).
+	moved placedSet
 	// empty are compounds with :empty, without it.
 	empty compoundSet
 	// has are compounds with :has(), with it (full) and without.
@@ -304,17 +304,23 @@ type looseCompound struct {
 	below bool // it styles descendants of what it matches
 }
 
-func (cs *compoundSet) add(c Compound, below bool) {
-	lc := looseCompound{c, below}
-	key := ""
+// bucket is a name that whatever matches c has, or "".
+func (c *Compound) bucket() string {
 	switch {
 	case c.ID != "":
-		key = "#" + c.ID
+		return "#" + c.ID
 	case len(c.Classes) > 0:
-		key = "." + c.Classes[0]
+		return "." + c.Classes[0]
 	case c.Tag != "" && c.Tag != "*":
-		key = c.Tag
-	default:
+		return c.Tag
+	}
+	return ""
+}
+
+func (cs *compoundSet) add(c Compound, below bool) {
+	lc := looseCompound{c, below}
+	key := c.bucket()
+	if key == "" {
 		cs.any = append(cs.any, lc)
 		return
 	}
@@ -355,6 +361,98 @@ func (cs *compoundSet) match(n *dom.Node) restyle {
 	}
 	return need
 }
+
+// placedSet finds the compounds that match an element where it is among its
+// siblings.
+type placedSet struct {
+	byKey map[string][]placed
+	any   []placed
+	n     uint64
+}
+
+type placed struct {
+	sel   Selector // the compound, after those about earlier siblings
+	below bool     // it styles descendants of what it matches
+	hash  uint64
+}
+
+// spread makes a hash of a small number (splitmix64), such that no sum of a few
+// is another one.
+func spread(n uint64) uint64 {
+	n *= 0x9E3779B97F4A7C15
+	n = (n ^ n>>30) * 0xBF58476D1CE4E5B9
+	n = (n ^ n>>27) * 0x94D049BB133111EB
+	return n ^ n>>31
+}
+
+func (ps *placedSet) add(sel Selector, below bool) {
+	ps.n++
+	p := placed{sel, below, spread(ps.n)}
+	key := subject(&sel).bucket()
+	if key == "" {
+		ps.any = append(ps.any, p)
+		return
+	}
+	if ps.byKey == nil {
+		ps.byKey = map[string][]placed{}
+	}
+	ps.byKey[key] = append(ps.byKey[key], p)
+}
+
+// merge adds the compounds of o to ps, and leaves in o what they are there.
+func (ps *placedSet) merge(o *placedSet) {
+	all := o.any
+	for _, l := range o.byKey {
+		all = append(all, l...)
+	}
+	from := ps.n
+	for _, p := range all {
+		ps.add(p.sel, p.below)
+	}
+	*o = placedSet{n: from}
+	for _, p := range all {
+		o.add(p.sel, p.below)
+	}
+}
+
+func (ps *placedSet) none() bool { return len(ps.byKey) == 0 && len(ps.any) == 0 }
+
+// place says which of the compounds match n: those that style n, and those
+// that style what is below it.
+func (ps *placedSet) place(n *dom.Node) (at place) {
+	try := func(list []placed) {
+		for i := range list {
+			p := &list[i]
+			if !matchFrom(&p.sel, len(p.sel.Parts)-1, n, nil) {
+				continue
+			}
+			if p.below {
+				at.below += p.hash
+			} else {
+				at.self += p.hash
+			}
+		}
+	}
+	try(ps.any)
+	if len(ps.byKey) > 0 {
+		try(ps.byKey[n.Tag])
+		if n.NS != "" {
+			if low := strings.ToLower(dom.Local(n.Tag)); low != n.Tag {
+				try(ps.byKey[low])
+			}
+		}
+		if id := n.Get("id"); id != "" {
+			try(ps.byKey["#"+id])
+		}
+		if cl := n.Get("class"); cl != "" {
+			eachClass(cl, func(c string) { try(ps.byKey["."+c]) })
+		}
+	}
+	return at
+}
+
+// place sums up the compounds of a placedSet that match an element.
+type place struct{ self, below uint64 }
 
 // alwaysAttrs style an element without a selector naming them: inline style,
 // presentational attributes, and the state pseudo-classes read.
@@ -412,7 +510,11 @@ func (f *features) selector(sel *Selector, outer featUse, alone bool) {
 		c := &sel.Parts[i]
 		if i > 0 && (sel.Combs[i-1] == '+' || sel.Combs[i-1] == '~') {
 			f.siblings = true
-			f.moved.add(strip(*c, isMoving), u&useBelow != 0)
+			j := i - 1
+			for j > 0 && (sel.Combs[j-1] == '+' || sel.Combs[j-1] == '~') {
+				j--
+			}
+			f.moved.add(Selector{Parts: sel.Parts[j : i+1], Combs: sel.Combs[j:i]}, u&useBelow != 0)
 		}
 		f.compound(c, u, alone)
 	}
@@ -446,7 +548,7 @@ func (f *features) compound(c *Compound, u featUse, alone bool) {
 	f.stateful(*c, u)
 	below := u&useBelow != 0
 	if anyPseudo(*c, isMoving) {
-		f.moved.add(strip(*c, isMoving), below)
+		f.moved.add(Selector{Parts: []Compound{*c}}, below)
 	}
 	if anyPseudo(*c, isEmpty) {
 		f.empty.add(strip(*c, isEmpty), below)
@@ -537,20 +639,17 @@ func (f *features) stateful(c Compound, u featUse) {
 	}
 	f.stateUsed |= bits
 	c = strip(c, func(p *Pseudo) bool { return isState(p) || isMoving(p) || isEmpty(p) || isHas(p) })
-	key := ""
-	switch {
-	case c.ID != "":
-		key = "#" + c.ID
-	case len(c.Classes) > 0:
-		key = "." + c.Classes[0]
-	case c.Tag != "" && c.Tag != "*":
-		key = c.Tag
-	}
+	f.addState(stateCompound{c: c, bits: bits, u: u})
+}
+
+func (f *features) addState(sc stateCompound) {
 	if f.state == nil {
 		f.state = map[string][]stateCompound{}
 	}
 	f.count++
-	f.state[key] = append(f.state[key], stateCompound{c, bits, u, f.count * 0x9E3779B97F4A7C15})
+	sc.hash = spread(f.count)
+	key := sc.c.bucket()
+	f.state[key] = append(f.state[key], sc)
 }
 
 // eachState calls fn for the compounds that a change of n's state is about.

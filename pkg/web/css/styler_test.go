@@ -320,3 +320,34 @@ func TestRemToPx(t *testing.T) {
 		}
 	}
 }
+
+// Only the siblings whose place matters to a rule, and differs, are styled
+// again when a child comes or goes.
+func TestSiblingsRestyleWhenTheirPlaceChanges(t *testing.T) {
+	order := 0
+	rules := append(Parse(UserAgent, OriginUA, &order), Parse(`li:first-child b { width: 1px } li:last-child { width: 2px }
+.lead + li b { height: 3px } li:not(:first-child) { margin-top: 4px } * + li { margin-left: 1px }`, OriginAuthor, &order)...)
+	doc, _ := dom.ParseString("<!DOCTYPE html><body><ul>" + strings.Repeat("<li class=item><b>x</b></li>", 500) + "</ul>")
+	s := NewStyler(NewRuleSet(rules))
+	s.Update(doc)
+	ul := doc.First("ul")
+	kid := func() *dom.Node { return dom.NewElement(doc, "li") }
+	_ = ul.InsertBefore(kid(), nil)
+	if n := s.Update(doc).Elements; n != 2 { // the new one, and the last until now
+		t.Errorf("one more at the end: %d restyled", n)
+	}
+	_ = ul.InsertBefore(kid(), ul.Children[250])
+	if n := s.Update(doc).Elements; n != 1 {
+		t.Errorf("one more in the middle: %d restyled", n)
+	}
+	lead := kid()
+	lead.SetAttr("class", "lead")
+	_ = ul.InsertBefore(lead, ul.Children[100])
+	if n := s.Update(doc).Elements; n != 3 {
+		t.Errorf("one that a rule looks for on the sibling before: %d restyled", n)
+	}
+	_ = ul.InsertBefore(kid(), ul.Children[0])
+	if n := s.Update(doc).Elements; n != 3 {
+		t.Errorf("one more in front: %d restyled", n)
+	}
+}

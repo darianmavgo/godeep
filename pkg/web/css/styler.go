@@ -131,6 +131,7 @@ type record struct {
 	self, below, next uint64 // hashes of the names selectors test, by use
 	kids              []*dom.Node
 	has               uint64 // which RuleSet.feat.has compounds match
+	at                place  // which RuleSet.feat.moved compounds match
 	need              restyle
 	empty, watched    bool
 	room              *room
@@ -380,9 +381,18 @@ func (s *Styler) traceSiblings(parent *dom.Node) {
 		if c.Type != dom.TypeElement {
 			continue
 		}
-		if rec := s.rec(c); rec != nil && rec.need != restyleTree {
-			rec.need = max(rec.need, f.moved.match(c))
+		rec := s.rec(c)
+		if rec == nil || rec.need == restyleTree {
+			continue
 		}
+		at := f.moved.place(c)
+		if at.self != rec.at.self {
+			rec.need = max(rec.need, restyleSelf)
+		}
+		if at.below != rec.at.below {
+			rec.need = restyleTree
+		}
+		rec.at = at
 	}
 }
 
@@ -703,6 +713,9 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	}
 	if len(f.has) > 0 {
 		rec.has, _ = s.matchHasRules(n, rec.has)
+	}
+	if !f.moved.none() {
+		rec.at = f.moved.place(n)
 	}
 	if !f.empty.none() && f.empty.match(n) != restyleNone {
 		rec.empty = isEmptyElement(n)
