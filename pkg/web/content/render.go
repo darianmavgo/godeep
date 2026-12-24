@@ -314,6 +314,7 @@ type Page struct {
 	menu                *openMenu   // the drop-down that is open
 	player              *playerMenu // the menu of a video or sound that is open
 	playerShut          *dom.Node   // whose menu the last press closed
+	playerFocus         playerPart  // of the controls of the element that has the focus
 	playerHot           *dom.Node   // whose controls the mouse is over
 	playerPanel         bool        // it is at the height of the buttons
 	typed               typeahead
@@ -347,6 +348,7 @@ type Page struct {
 	opensBody           func() // openBody, once scripts run
 
 	shut    map[*dom.Node]bool // the iframes whose document can't be shown
+	leaving []*frame           // of iframes that a script has taken out, until it is safe to close them
 	area    area               // the caret in what is edited of the page
 	bubble  *bubble            // what is wrong with a field
 	entered struct {           // a field that the person writes in, with its text before
@@ -364,6 +366,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
+	shifts                                shifts
 	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
 	fontsComing                           int
 	fontsAsked                            bool        // document.fonts.ready waits
@@ -705,7 +708,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	ctx = f.WithDocument(ctx, u)
 	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
 		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
 	if opt.Broadcast == nil {

@@ -59,7 +59,7 @@ func (o *Options) FetchPage(in *Incoming) func(context.Context, fetch.Request) {
 				q := &Page{
 					opened: time.Now(), URL: u.String(), fetcher: f, store: by.Store, broadcast: by.Broadcast, origin: fetch.Origin(u),
 					viewportW: by.ViewportWidth, viewportH: by.ViewportHeight, ratio: by.PixelRatio, wallClock: true, darkMode: by.DarkMode, darkModeSet: by.DarkMode,
-					spawn: spawner(by.Spawn), ctx: f.WithDocument(ctx, u), top: u, ports: ports, videoDecoder: by.VideoDecoder, noVP9: by.NoVP9, mediaLog: by.MediaLog,
+					spawn: spawner(by.Spawn), ctx: ctx, top: u, ports: ports, videoDecoder: by.VideoDecoder, noVP9: by.NoVP9, mediaLog: by.MediaLog,
 				}
 				q.docInfo.Store(&docInfo{url: u, base: u})
 				return q

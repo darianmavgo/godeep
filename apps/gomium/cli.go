@@ -23,11 +23,11 @@ const CLIUsage = `usage: gomium [SWITCHES] [URL|PATH]
   --window-size=W,H       the page's size (default 800,600)
   --force-device-scale-factor=N
   --timeout=MS            how long scripts may go on after loading (default 1000)
-  --mode=NAME             this time in another mode than the one chosen
-  --modes                 the modes there are, and which one is chosen
-  --choose-mode=NAME      start in that mode from now on
-  --compare-modes[=A,B]   what two modes have otherwise (default: chromium and
-                          the one chosen, or native)
+  --mode=NAME             this launch in another mode than gomium162
+  --modes                 the modes there are, and the one that Gomium starts in
+  --choose-mode=NAME      keep that mode as the choice; Gomium starts in gomium162 for now all the same
+  --compare-modes[=A,B]   what two modes have otherwise (default: chromium162
+                          and gomium162)
   --mode-gaps             where the browser isn't as Chromium yet
   --debug-log=PATH        write what the browser does, and why, to PATH: requests,
                           cookies, cache, scripts, loading, layout; no values of

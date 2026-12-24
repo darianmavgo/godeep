@@ -76,6 +76,7 @@ type Node struct {
 type Media struct {
 	Playing, Muted bool
 	At, Length     float64 // seconds; Length is 0 if it isn't known
+	Loaded         float64 // until when it is there, from At on; 0 if it isn't there
 	Cues           []Cue   // the subtitles that show now
 	Sound          bool    // there is sound in it
 	Volume         float64 // from 0 to 1; 0 if muted

@@ -775,7 +775,10 @@
     doFetch(url.href, { method: "POST", body: data === null ? undefined : data, credentials: "include", mode: simple ? "no-cors" : "cors", keepalive: true }, "beacon").catch(() => {});
     return true;
   };
-  define(g, "fetch", function fetch(input, init) { return doFetch(input, init); });
+  define(g, "fetch", function fetch(input, init) {
+    if (_int.__gone) return Promise.reject(new TypeError("Failed to execute 'fetch' on 'Window': The global scope is shutting down."));
+    return doFetch(input, init);
+  });
 
   // ---- XMLHttpRequest -----------------------------------------------------
   class XMLHttpRequestEventTarget extends EventTarget {}

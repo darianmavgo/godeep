@@ -179,6 +179,7 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 	if math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 {
 		p.viewportW, p.viewportH = w, h
+		p.excused()
 		p.tellScreen()
 		css.SetViewport(w, h)
 		p.stylesDirty = true
@@ -744,6 +745,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	p.tellDownloads()
 	p.tellFonts()
 	p.tellPainted()
+	p.tellShifts()
 	// Run what has arrived, but give the window its frame after tickBudget:
 	// a page that loads can have seconds of tasks waiting.
 	more := false
@@ -967,7 +969,9 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 	}
 	if p.press.player != nil {
 		p.dragPlayer(docX)
-		changed = true
+		p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
+		p.ConsumeDOMChanged()
+		return true // the page hears nothing of it
 	} else if p.hoverPlayer(target, docX, docY) {
 		changed = true
 	}
@@ -1008,6 +1012,7 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 
 func (p *Page) dispatchFocus(old, next *dom.Node) {
 	if old != next {
+		p.focusPlayer(playerPart{})
 		p.commitField(old)
 		if f := p.frames[old]; f != nil {
 			f.windowFocus(false)
