@@ -164,7 +164,7 @@ func TestStartPageShortcuts(t *testing.T) {
 	st := settings.Open(memfs.New("GODEEPDATA"))
 	tab := openWithStore(t, st, HomeURL)
 	names := func() (out []string) {
-		tiles, err := startTiles(t.Context(), st, nil)
+		tiles, err := startTiles(t.Context(), st, nil, 8)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +198,7 @@ func TestStartPageShortcuts(t *testing.T) {
 func TestMostVisited(t *testing.T) {
 	got := mostVisited([]settings.WebHistoryEntry{
 		{URL: "https://www.a.com/x", Title: "Ax", VisitCount: 1}, {URL: "https://a.com/", Title: "A", VisitCount: 3}, {URL: "https://b.com/", VisitCount: 5},
-		{URL: searchURL("q"), VisitCount: 9}, {URL: "godeep.db", VisitCount: 9}, {URL: "https://c.com/", Title: "C", VisitCount: 1},
+		{URL: "https://www.google.com/search?q=a&oq=a", VisitCount: 9}, {URL: "https://other.example/?q=a", VisitCount: 9}, {URL: "godeep.db", VisitCount: 9}, {URL: "https://c.com/", Title: "C", VisitCount: 1},
 	}, 2)
 	if len(got) != 2 || got[0] != (shortcut{"https://b.com/", "https://b.com/"}) || got[1] != (shortcut{"A", "https://a.com/"}) {
 		t.Errorf("%+v", got)
@@ -222,7 +222,7 @@ func TestShortcutsThatCannotBeRead(t *testing.T) {
 		t.Error("nothing is said of the shortcut that wasn't saved")
 	}
 	w.ctx = live
-	if tiles, err := startTiles(t.Context(), st, nil); err != nil || len(tiles) != 1 || tiles[0] != mine.Shortcuts[0] {
+	if tiles, err := startTiles(t.Context(), st, nil, 8); err != nil || len(tiles) != 1 || tiles[0] != mine.Shortcuts[0] {
 		t.Errorf("the list is now %v, %v", tiles, err)
 	}
 }

@@ -52,6 +52,8 @@ func (w *Window) serveScripts() {
 		switch a.Do {
 		case content.WindowGo:
 			t.follow(a)
+		case content.WindowDownload:
+			t.save(a)
 		case content.WindowShow:
 			w.setCur(i)
 		case content.WindowClose:

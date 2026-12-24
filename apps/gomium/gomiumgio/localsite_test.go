@@ -138,8 +138,13 @@ func (s *webSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		scheme = "https"
 	}
 	s.mu.Lock()
-	s.seen = append(s.seen, fmt.Sprintf("%s %s://%s%s [%s]", r.Method, scheme, r.Host, r.URL.RequestURI(), r.Header.Get("Cookie")))
 	h := s.handlers[r.Host+r.URL.Path]
+	if h == nil && r.URL.Path == "/favicon.ico" { // the browser's own request: TestSiteIcon has those
+		s.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	s.seen = append(s.seen, fmt.Sprintf("%s %s://%s%s [%s]", r.Method, scheme, r.Host, r.URL.RequestURI(), r.Header.Get("Cookie")))
 	if h == nil {
 		h = s.handlers[r.Host]
 	}

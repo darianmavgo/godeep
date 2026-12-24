@@ -12,18 +12,18 @@ import (
 func TestScanCatchesFakes(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string]string{
-		"regs_test.go":       "package x\ntype regs struct{}\nfunc (regs) Read32(off uint64) uint32 { return 0 }\nfunc (regs) Write32(off uint64, v uint32) {}\n",
-		"disk_test.go":       "package x\ntype d struct{}\nfunc (d) BlockSize() int { return 512 }\nfunc (d) Blocks() uint64 { return 1 }\nfunc (d) ReadBlocks() error { return nil }\n",
-		"named.go":           "package x\ntype FakeSSD struct{}\nfunc mockFirmware() {}\nvar dummyPHY int\n",
-		"image_test.go":      "package x\nvar img = \"testdata/fat32.img.gz\"\n",
-		"genimg_test.go":     "package x\nfunc TestGen() { _ = fat.Format(nil, 0, \"\"); _, _ = block.MakeGPT(0, 512, nil) }\n",
-		"memdisk_test.go":    "package x\ntype memDisk []byte\nfunc (memDisk) ReadAt(p []byte, off int64) (int, error) { return 0, nil }\nfunc (memDisk) WriteAt(p []byte, off int64) (int, error) { return 0, nil }\n",
-		"dart_test.go":       "package x\nfunc TestHandoff() { var f struct{ DARTLookup func() }; f.DARTLookup = func() {} }\n",
-		"fs/btrfs_test.go":   "package btrfs\ntype sparseBuf struct{}\nfunc (*sparseBuf) ReadAt(p []byte, off int64) (int, error) { return 0, nil }\n",
+		"regs_test.go":            "package x\ntype regs struct{}\nfunc (regs) Read32(off uint64) uint32 { return 0 }\nfunc (regs) Write32(off uint64, v uint32) {}\n",
+		"disk_test.go":            "package x\ntype d struct{}\nfunc (d) BlockSize() int { return 512 }\nfunc (d) Blocks() uint64 { return 1 }\nfunc (d) ReadBlocks() error { return nil }\n",
+		"named.go":                "package x\ntype FakeSSD struct{}\nfunc mockFirmware() {}\nvar dummyPHY int\n",
+		"image_test.go":           "package x\nvar img = \"testdata/fat32.img.gz\"\n",
+		"genimg_test.go":          "package x\nfunc TestGen() { _ = fat.Format(nil, 0, \"\"); _, _ = block.MakeGPT(0, 512, nil) }\n",
+		"memdisk_test.go":         "package x\ntype memDisk []byte\nfunc (memDisk) ReadAt(p []byte, off int64) (int, error) { return 0, nil }\nfunc (memDisk) WriteAt(p []byte, off int64) (int, error) { return 0, nil }\n",
+		"dart_test.go":            "package x\nfunc TestHandoff() { var f struct{ DARTLookup func() }; f.DARTLookup = func() {} }\n",
+		"fs/btrfs_test.go":        "package btrfs\ntype sparseBuf struct{}\nfunc (*sparseBuf) ReadAt(p []byte, off int64) (int, error) { return 0, nil }\n",
 		"tests/native/hw_test.go": "package native\nimport _ \"godeep/pkg/machw\"\nfunc TestHW() { _ = machw.StatusConfirmed; _ = \"docs/mac/hardware.db\" }\n",
-		"lib_test.go":        "package x\nimport _ \"go.uber.org/mock/gomock\"\n",
-		"realcode.go":        "package x\ntype Window struct{}\nfunc (Window) Read32(off uint64) uint32 { return 0 }\nfunc (Window) Write32(off uint64, v uint32) {}\n",
-		"plainlogic_test.go": "package x\nfunc TestAdd() {}\nfunc simple() {}\n",
+		"lib_test.go":             "package x\nimport _ \"go.uber.org/mock/gomock\"\n",
+		"realcode.go":             "package x\ntype Window struct{}\nfunc (Window) Read32(off uint64) uint32 { return 0 }\nfunc (Window) Write32(off uint64, v uint32) {}\n",
+		"plainlogic_test.go":      "package x\nfunc TestAdd() {}\nfunc simple() {}\n",
 	}
 	var got []string
 	for name, src := range cases {
@@ -71,14 +71,14 @@ func TestScanCatchesFakes(t *testing.T) {
 func TestScanCatchesWebFakes(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string]string{
-		"oauth_test.go":    "package x\ntype fakeOAuth struct{}\nfunc mockFetch() {}\nvar stubMediaStream int\nvar fakeMediaCapture, dummyCookieJar int\ntype OIDCMock struct{}\n",
-		"httpmock_test.go": "package x\nimport _ \"github.com/jarcoal/httpmock\"\n",
-		"gock_test.go":     "package x\nimport _ \"github.com/h2non/gock\"\n",
-		"vcr_test.go":      "package x\nimport _ \"gopkg.in/dnaeon/go-vcr.v4/pkg/recorder\"\nimport _ \"github.com/dnaeon/go-vcr/recorder\"\n",
-		"canned_test.go":   "package x\nimport \"net/http\"\ntype rt struct{}\nfunc (rt) RoundTrip(r *http.Request) (*http.Response, error) { return &http.Response{StatusCode: 200}, nil }\n",
-		"jar_test.go":      "package x\ntype jar struct{}\nfunc (jar) SetCookies() {}\nfunc (jar) Cookies() {}\n",
-		"camera_test.go":   "package x\ntype cam struct{}\nfunc (cam) EnumerateDevices() {}\nfunc (cam) GetUserMedia() {}\n",
-		"fakeidp_test.go":  "package x\nimport \"net/http/httptest\"\nfunc TestFakeIDP() { _ = httptest.NewServer; _ = \"/.well-known/openid-configuration\"; _ = \"/v1/messages\"; _ = \"_gh_sess\" }\n",
+		"oauth_test.go":     "package x\ntype fakeOAuth struct{}\nfunc mockFetch() {}\nvar stubMediaStream int\nvar fakeMediaCapture, dummyCookieJar int\ntype OIDCMock struct{}\n",
+		"httpmock_test.go":  "package x\nimport _ \"github.com/jarcoal/httpmock\"\n",
+		"gock_test.go":      "package x\nimport _ \"github.com/h2non/gock\"\n",
+		"vcr_test.go":       "package x\nimport _ \"gopkg.in/dnaeon/go-vcr.v4/pkg/recorder\"\nimport _ \"github.com/dnaeon/go-vcr/recorder\"\n",
+		"canned_test.go":    "package x\nimport \"net/http\"\ntype rt struct{}\nfunc (rt) RoundTrip(r *http.Request) (*http.Response, error) { return &http.Response{StatusCode: 200}, nil }\n",
+		"jar_test.go":       "package x\ntype jar struct{}\nfunc (jar) SetCookies() {}\nfunc (jar) Cookies() {}\n",
+		"camera_test.go":    "package x\ntype cam struct{}\nfunc (cam) EnumerateDevices() {}\nfunc (cam) StreamCamera() {}\nfunc (cam) StreamMicrophone() {}\n",
+		"fakeidp_test.go":   "package x\nimport \"net/http/httptest\"\nfunc TestFakeIDP() { _ = httptest.NewServer; _ = \"/.well-known/openid-configuration\"; _ = \"/v1/messages\"; _ = \"_gh_sess\" }\n",
 		"youtube_browse.go": "package x\nfunc renderYouTubeBrowsePage() string { return \"\" }\nfunc RenderBrowseHTML() string { return \"\" }\n",
 		// A RoundTripper that wraps the real transport (tests/web's meter)
 		// talks to the real server: not a fake.

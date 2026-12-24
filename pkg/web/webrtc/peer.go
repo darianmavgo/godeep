@@ -24,6 +24,7 @@ type Callbacks struct {
 }
 
 type peerEntry struct {
+	api         *pion.API
 	said, meant string // the last description made, as the page has it and as it is
 	id          int
 	pc          *pion.PeerConnection
@@ -38,6 +39,7 @@ type Manager struct {
 	nextDC int
 	peers  map[int]*peerEntry
 	dcs    map[int]*pion.DataChannel
+	sounds map[string]*sentSound // by track
 }
 
 // NewManager creates an initialized WebRTC manager.
@@ -100,14 +102,15 @@ func parseConfig(cfgJSON string) pion.Configuration {
 func (m *Manager) NewPeer(cfgJSON string) (int, error) {
 	var set pion.SettingEngine
 	set.SetICEMulticastDNSMode(ice.MulticastDNSModeQueryAndGather)
-	pc, err := pion.NewAPI(pion.WithSettingEngine(set)).NewPeerConnection(parseConfig(cfgJSON))
+	api := pion.NewAPI(pion.WithSettingEngine(set))
+	pc, err := api.NewPeerConnection(parseConfig(cfgJSON))
 	if err != nil {
 		return 0, fmt.Errorf("webrtc: new peer: %w", err)
 	}
 	m.mu.Lock()
 	m.nextPC++
 	id := m.nextPC
-	m.peers[id] = &peerEntry{id: id, pc: pc}
+	m.peers[id] = &peerEntry{id: id, pc: pc, api: api}
 	m.mu.Unlock()
 
 	emitState := func() {
@@ -272,10 +275,29 @@ func (m *Manager) SetRemoteDescription(pcID int, sdpType, sdp string) error {
 	if err != nil {
 		return err
 	}
-	return pc.SetRemoteDescription(pion.SessionDescription{
+	before := len(pc.GetTransceivers())
+	if err := pc.SetRemoteDescription(pion.SessionDescription{
 		Type: parseSDPType(sdpType),
 		SDP:  sdp,
-	})
+	}); err != nil {
+		return err
+	}
+	// What the other side only receives sends nothing here until the page adds
+	// a track to it; Pion would say that it does.
+	for at, t := range pc.GetTransceivers() {
+		if at < before || t.Direction() != pion.RTPTransceiverDirectionSendonly {
+			continue
+		}
+		if t.Sender() == nil {
+			if err := m.SetSending(pcID, at, true); err != nil {
+				return err
+			}
+		}
+		if err := m.SetSending(pcID, at, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // AddICECandidate adds a remote ICE candidate from JSON.
@@ -292,34 +314,6 @@ func (m *Manager) AddICECandidate(pcID int, candJSON string) error {
 		return err
 	}
 	return pc.AddICECandidate(init)
-}
-
-// AddLocalTrack adds a VP8 video or Opus audio static sample track to the peer.
-func (m *Manager) AddLocalTrack(pcID int, kind, trackID, streamID string) error {
-	pc, err := m.getPeer(pcID)
-	if err != nil {
-		return err
-	}
-	mime := pion.MimeTypeOpus
-	if strings.EqualFold(kind, "video") {
-		mime = pion.MimeTypeVP8
-	}
-	if trackID == "" {
-		trackID = "track-" + strings.ToLower(kind)
-	}
-	if streamID == "" {
-		streamID = "chromiumgo-stream"
-	}
-	tr, err := pion.NewTrackLocalStaticSample(
-		pion.RTPCodecCapability{MimeType: mime},
-		trackID,
-		streamID,
-	)
-	if err != nil {
-		return err
-	}
-	_, err = pc.AddTrack(tr)
-	return err
 }
 
 // CreateDataChannel opens an SCTP data channel on pcID and returns its handle ID.

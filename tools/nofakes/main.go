@@ -82,7 +82,7 @@ var hwInterfaces = map[string][]string{
 // in for the browser's store or the capture hardware.
 var webInterfaces = map[string][]string{
 	"http.CookieJar":        {"SetCookies", "Cookies"},
-	"content.MediaProvider": {"EnumerateDevices", "GetUserMedia"},
+	"content.MediaProvider": {"EnumerateDevices", "StreamCamera", "StreamMicrophone"},
 }
 
 var reImage = regexp.MustCompile(`"[^"]*\.img(\.gz)?"`)

@@ -15,11 +15,12 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/search"
 )
 
 // loadTarget loads target for a tab: a built-in page, or an answer of the web
 // or a file, which is shown (HTML, text, pictures) or else saved.
-func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.Referral, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
+func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.Referral, by search.By, engine search.Engine, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	f := w.webFetcher(ctx)
 	trimmed := strings.TrimSpace(target)
 	if trimmed == "" {
@@ -50,16 +51,20 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 	if source {
 		of = trimmed[len("view-source:"):]
 	}
-	norm := normalizeAddressBarTarget(of, existsLocal)
+	searched := false
+	norm := normalizeAddressBarTarget(of, existsLocal, func(q string) string {
+		searched = true
+		return engine.URL(q, by)
+	})
 
-	if source && (isBuiltInURL(norm) || strings.HasPrefix(norm, searchQuery) && !strings.HasPrefix(of, searchQuery)) {
+	if source && (isBuiltInURL(norm) || searched) {
 		return nil, nil, 0, trimmed, fmt.Errorf("there is no source to show of %s", of)
 	}
 	switch s := fetch.SchemeOf(norm); s {
 	case "about", "view-source", "javascript", "mailto", "tel":
 		return nil, nil, 0, norm, fmt.Errorf("Gomium doesn't open %s: addresses", s)
 	case "http", "https", "data", "blob":
-		ask := fetch.Request{Method: http.MethodGet, URL: norm}
+		ask := fetch.Request{Method: http.MethodGet, URL: norm, Cache: view.cache}
 		if from.Origin != "" {
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
 			ask.Unasked = from.Alone
@@ -72,7 +77,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 			}
 			return w.loadSource(ctx, load, norm, res, view, seq, push)
 		}
-		return w.loadWeb(ctx, load, ask, view, seq, push)
+		return w.loadWeb(ctx, load, ask, from, view, seq, push)
 	}
 
 	localPath := strings.TrimPrefix(norm, "file://")
@@ -115,8 +120,8 @@ func (w *Tab) loadSource(ctx, load context.Context, address string, res *fetch.R
 	return p, nil, len(res.Body), at, err
 }
 
-// loadWeb loads the answer to req.
-func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, view viewSize, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
+// loadWeb loads the answer to req, which from led to.
+func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content.Referral, view viewSize, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	f := w.webFetcher(ctx)
 	start := time.Now()
 	in := content.NewIncoming()
@@ -142,13 +147,7 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, view viewSiz
 	}
 	ct, cd := fetch.ContentType(res.Header), res.Header.Get("Content-Disposition")
 	if whole && isDownloadResponse(ct, cd, res.Body) {
-		dl := &downloadResult{filename: downloadFilename(cd, finalURL, ct), size: len(res.Body)}
-		if w.opt.SaveDownload != nil {
-			dl.path, dl.err = w.opt.SaveDownload(ctx, dl.filename, res.Body)
-		} else {
-			dl.err = errors.New("there is no place to save it")
-		}
-		return nil, dl, len(res.Body), finalURL, nil
+		return nil, w.saved(ctx, from, "", finalURL, res), len(res.Body), finalURL, nil
 	}
 	opt.Referrer = req.Referrer
 	markup, size := "", len(res.Body)

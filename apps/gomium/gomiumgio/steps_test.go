@@ -3,6 +3,7 @@ package gomiumgio
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -18,6 +19,17 @@ const stepper = wide + `<title>one</title><button id=push>push</button><button i
 	say("load");
 </script>`
 
+// pages is how often the site was asked for what begins with prefix, but for its
+// icon, which a tab loads by itself.
+func (s *webSite) pages(prefix string) (n int) {
+	for _, r := range s.asked("GET " + prefix) {
+		if !strings.Contains(r, "/favicon.ico ") {
+			n++
+		}
+	}
+	return n
+}
+
 func TestStepsInAPage(t *testing.T) {
 	s := newWebSite(t)
 	for _, at := range []string{"", "p1", "p2", "two"} {
@@ -29,11 +41,11 @@ func TestStepsInAPage(t *testing.T) {
 	b.title("load / null 1")
 	asked := func(want int) {
 		t.Helper()
-		if got := len(s.asked("GET https://app.test/")); got != want {
+		if got := s.pages("https://app.test/"); got != want {
 			t.Errorf("the site was asked %d times, not %d", got, want)
 		}
 	}
-	first := len(s.asked("GET https://app.test/"))
+	first := s.pages("https://app.test/")
 	const p1, p2 = `/p1 {"n":1,"at":"1970-01-01T00:00:00.000Z"}`, `/p2 {"n":2,"at":"1970-01-01T00:00:00.000Z"}`
 	b.click("push")
 	b.title("pushed " + p1 + " 2")
@@ -95,7 +107,7 @@ func TestStepsScroll(t *testing.T) {
 	at("forward", func(y float64) bool { return y > 2900 })
 	w.navigate("https://app.test/#x", true) // typed: the same page
 	b.title("pop false /#x null 3")         // as Chromium tells of every step to a part
-	if n := len(s.asked("GET https://app.test/")); n != 1 {
+	if n := s.pages("https://app.test/"); n != 1 {
 		t.Errorf("the site was asked %d times", n)
 	}
 	if w.at != 2 || len(w.history) != 3 {

@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"godeep/apps/gomium"
+	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )
@@ -23,8 +24,11 @@ type Profile struct {
 	once      sync.Once
 	fetcher   *fetch.Fetcher
 	shared    *content.BroadcastBus
+	store     *settings.Store // nil: nothing is kept
+	sites     toldSites
 	stopCache func() <-chan struct{} // nil: nothing is kept on disk
 	signIns   *gomium.SignInLog      // nil: none is kept
+	forgets   forgetting
 	run       func(name string, fn func())
 	own       bool // the fetcher was made here
 }
@@ -63,11 +67,16 @@ func (ps *Profiles) Use(name string, first func() *fetch.Fetcher) *Profile {
 // start begins what runs beside the windows.
 func (p *Profile) start(opt Options) {
 	p.once.Do(func() {
-		p.run = opt.Go
+		p.run, p.store = opt.Go, opt.Store
+		p.shared.Allowed = func(ctx context.Context, site, kind string) bool {
+			_, ok := permissionKinds[kind]
+			return ok && p.state(ctx, site, kind) == "granted"
+		}
 		start := func(name string, fn func(context.Context)) {
 			opt.Go(name, func() { fn(context.Background()) })
 		}
 		if f := p.fetcher; opt.Store != nil {
+			p.forgets.start(f, opt.Store, start)
 			if f.Keeper == nil {
 				p.stopCache = gomium.KeepOnDisk(f, opt.Store, start)
 			}
@@ -99,6 +108,7 @@ func (p *Profile) leave(ctx context.Context) {
 			return
 		}
 	}
+	p.forgets.end()
 	p.shared.Close()
 	if p.stopCache != nil {
 		select {

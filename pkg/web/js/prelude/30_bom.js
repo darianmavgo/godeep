@@ -61,67 +61,140 @@
   define(g, "crossOriginIsolated", false);
 
   // ---- URLSearchParams & URL ----------------------------------------------
+  // As Chromium's core/url/url_search_params.cc has them.
+  const forParams = (m) => "Failed to execute '" + m + "' on 'URLSearchParams': ";
+  const wanted = (n, args, what) => { if (args.length < n) throw new TypeError(what + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + args.length + " present."); };
+  const usv = (v, what) => {
+    if (typeof v === "symbol") throw new TypeError(what + "Cannot convert a Symbol value to a string");
+    return String(v).toWellFormed();
+  };
+  const readParams = (s) => {
+    const list = [];
+    for (const part of s.split("&")) {
+      if (!part) continue;
+      const eq = part.indexOf("=");
+      list.push([dec(eq < 0 ? part : part.slice(0, eq)), eq < 0 ? "" : dec(part.slice(eq + 1))]);
+    }
+    return list;
+  };
+  let paramsOfURL, setParams;
   class URLSearchParams {
+    #list = [];
+    #changed = null;
+    static {
+      // The params of a URL call changed when a script has changed them.
+      paramsOfURL = (query, changed) => { const p = new URLSearchParams(query); p.#changed = changed; return p; };
+      setParams = (p, query) => { p.#list = readParams(query); };
+    }
     constructor(init = "") {
-      this._list = [];
-      if (init instanceof URLSearchParams) {
-        for (const [k, v] of init._list) this._list.push([k, v]);
-      } else if (init && typeof init === "object" && typeof init[Symbol.iterator] === "function") {
-        for (const pair of init) {
-          if (pair === null || typeof pair !== "object" && typeof pair !== "string") throw new TypeError("Failed to construct 'URLSearchParams': The provided value cannot be converted to a sequence.");
-          const two = Array.from(pair);
-          if (two.length !== 2) throw new TypeError("Failed to construct 'URLSearchParams': Failed to construct 'URLSearchParams': Sequence initializer must only contain pair elements");
-          this._list.push([String(two[0]), String(two[1])]);
-        }
-      } else if (init && typeof init === "object") {
-        for (const [k, v] of Object.entries(init)) this._list.push([String(k), String(v)]);
-      } else if (init !== "") {
-        init = String(init);
-        const s = init[0] === "?" ? init.slice(1) : init;
-        for (const part of s.split("&")) {
-          if (!part) continue;
-          const eq = part.indexOf("=");
-          const k = eq < 0 ? part : part.slice(0, eq);
-          const v = eq < 0 ? "" : part.slice(eq + 1);
-          this._list.push([dec(k), dec(v)]);
-        }
+      const what = "Failed to construct 'URLSearchParams': ";
+      if (init === null || typeof init !== "object" && typeof init !== "function") {
+        init = usv(init, what);
+        this.#list = readParams(init[0] === "?" ? init.slice(1) : init);
+        return;
       }
-      this._onChange = null;
-    }
-    _notify() { if (this._onChange) this._onChange(); }
-    append(k, v) { this._list.push([String(k), String(v)]); this._notify(); }
-    delete(k, v) {
-      k = String(k);
-      this._list = this._list.filter(([ek, ev]) => ek !== k || (v !== undefined && ev !== String(v)));
-      this._notify();
-    }
-    get(k) { k = String(k); const f = this._list.find(([ek]) => ek === k); return f ? f[1] : null; }
-    getAll(k) { k = String(k); return this._list.filter(([ek]) => ek === k).map(([, ev]) => ev); }
-    has(k, v) { k = String(k); return this._list.some(([ek, ev]) => ek === k && (v === undefined || ev === String(v))); }
-    set(k, v) {
-      k = String(k); v = String(v);
-      let set = false;
-      const out = [];
-      for (const pair of this._list) {
-        if (pair[0] === k) {
-          if (!set) { out.push([k, v]); set = true; }
-        } else out.push(pair);
+      const walk = init[Symbol.iterator];
+      if (walk !== undefined && walk !== null) {
+        if (typeof walk !== "function") throw new TypeError(what + "The object must have a callable @@iterator property.");
+        for (const pair of { [Symbol.iterator]: () => Reflect.apply(walk, init, []) }) {
+          if (pair === null || typeof pair !== "object" && typeof pair !== "function" || typeof pair[Symbol.iterator] !== "function") throw new TypeError(what + "The provided value cannot be converted to a sequence.");
+          const two = Array.from(pair, (v) => usv(v, what));
+          if (two.length !== 2) throw new TypeError(what + what + "Sequence initializer must only contain pair elements");
+          this.#list.push(two);
+        }
+        return;
       }
-      if (!set) out.push([k, v]);
-      this._list = out;
-      this._notify();
+      const all = new Map(); // two names may be one once they are well-formed
+      for (const k of Reflect.ownKeys(init)) {
+        const d = Reflect.getOwnPropertyDescriptor(init, k);
+        if (d && d.enumerable) all.set(usv(k, what), usv(init[k], what));
+      }
+      this.#list = [...all];
     }
-    sort() { this._list.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)); this._notify(); }
-    get size() { return this._list.length; }
-    toString() { return this._list.map(([k, v]) => enc(k) + "=" + enc(v)).join("&"); }
+    get size() { return this.#list.length; }
+    append(name, value) {
+      const list = this.#list, what = forParams("append");
+      wanted(2, arguments, what);
+      list.push([usv(name, what), usv(value, what)]);
+      if (this.#changed) this.#changed();
+    }
+    delete(name, value = undefined) {
+      const list = this.#list, what = forParams("delete");
+      wanted(1, arguments, what);
+      name = usv(name, what);
+      if (value !== undefined) value = usv(value, what);
+      this.#list = list.filter(([k, v]) => k !== name || value !== undefined && v !== value);
+      if (this.#changed) this.#changed();
+    }
+    get(name) {
+      const list = this.#list, what = forParams("get");
+      wanted(1, arguments, what);
+      name = usv(name, what);
+      const e = list.find(([k]) => k === name);
+      return e ? e[1] : null;
+    }
+    getAll(name) {
+      const list = this.#list, what = forParams("getAll");
+      wanted(1, arguments, what);
+      name = usv(name, what);
+      return list.filter(([k]) => k === name).map(([, v]) => v);
+    }
+    has(name, value = undefined) {
+      const list = this.#list, what = forParams("has");
+      wanted(1, arguments, what);
+      name = usv(name, what);
+      if (value !== undefined) value = usv(value, what);
+      return list.some(([k, v]) => k === name && (value === undefined || v === value));
+    }
+    set(name, value) {
+      const list = this.#list, what = forParams("set");
+      wanted(2, arguments, what);
+      name = usv(name, what);
+      value = usv(value, what);
+      const first = list.find(([k]) => k === name);
+      if (first) {
+        first[1] = value;
+        this.#list = list.filter((e) => e === first || e[0] !== name);
+      } else list.push([name, value]);
+      if (this.#changed) this.#changed();
+    }
+    sort() {
+      this.#list.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      if (this.#changed) this.#changed();
+    }
+    toString() { return this.#list.map(([k, v]) => enc(k) + "=" + enc(v)).join("&"); }
+    entries() { return this.#walker((e) => [e[0], e[1]]); }
+    forEach(callback, thisArg = undefined) {
+      const what = forParams("forEach");
+      this.#list;
+      wanted(1, arguments, what);
+      if (typeof callback !== "function") throw new TypeError(what + "parameter 1 is not of type 'Function'.");
+      for (let i = 0; i < this.#list.length; i++) Reflect.apply(callback, thisArg, [this.#list[i][1], this.#list[i][0], this]);
+    }
+    keys() { return this.#walker((e) => e[0]); }
+    values() { return this.#walker((e) => e[1]); }
     // A walk goes by the place in the list as it is at each step, so it sees what
     // changes on the way. core-js tests that, and replaces URL if it does not.
-    forEach(fn, thisArg) { for (let i = 0; i < this._list.length; i++) fn.call(thisArg, this._list[i][1], this._list[i][0], this); }
-    *entries() { for (let i = 0; i < this._list.length; i++) yield [this._list[i][0], this._list[i][1]]; }
-    *keys() { for (let i = 0; i < this._list.length; i++) yield this._list[i][0]; }
-    *values() { for (let i = 0; i < this._list.length; i++) yield this._list[i][1]; }
-    [Symbol.iterator]() { return this.entries(); }
+    #walker(of) {
+      this.#list;
+      let at = 0;
+      const o = Object.create(walkerProto);
+      walkers.set(o, () => (at < this.#list.length ? { value: of(this.#list[at++]), done: false } : { value: undefined, done: true }));
+      return o;
+    }
   }
+  const walkers = new WeakMap();
+  const walkerProto = Object.create(Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())), {
+    next: {
+      value: { next() { const step = walkers.get(this); if (!step) throw new TypeError("Illegal invocation"); return step(); } }.next,
+      writable: true, enumerable: true, configurable: true,
+    },
+    [Symbol.toStringTag]: { value: "URLSearchParams Iterator", configurable: true },
+  });
+  for (const k of ["size", "append", "delete", "get", "getAll", "has", "set", "sort", "toString", "entries", "forEach", "keys", "values"]) {
+    Object.defineProperty(URLSearchParams.prototype, k, { enumerable: true });
+  }
+  Object.defineProperty(URLSearchParams.prototype, Symbol.iterator, { value: URLSearchParams.prototype.entries, writable: true, configurable: true });
   const dec = (s) => {
     s = s.replace(/\+/g, " ");
     if (s.indexOf("%") < 0) return s;
@@ -135,7 +208,7 @@
     try { return decodeURIComponent(run); } catch (_) {}
     const bytes = [];
     for (let i = 1; i < run.length; i += 3) bytes.push(parseInt(run.substr(i, 2), 16));
-    return new TextDecoder().decode(new Uint8Array(bytes));
+    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(new Uint8Array(bytes));
   });
 
   // URLs, by the WHATWG URL Standard, and as Chromium has them where
@@ -143,6 +216,10 @@
   // written: path is a list, or a string if the URL is opaque (mailto:), and
   // host and query are null if there is none.
   const specialPorts = { "http:": "80", "https:": "443", "ws:": "80", "wss:": "443", "ftp:": "21", "file:": "" };
+  // Chromium's own have a host and no port, and a few others are left as they are.
+  const ownSchemes = ["chrome:", "chrome-extension:", "chrome-untrusted:", "chrome-error:", "devtools:", "chrome-native:", "chrome-search:", "chrome-distiller:", "isolated-app:"];
+  for (const s of ownSchemes) specialPorts[s] = "";
+  const opaqueSchemes = ["android:", "drivefs:", "chromeos-steam:", "steam:", "materialized-view:"];
   const isSpecial = (scheme) => Object.prototype.hasOwnProperty.call(specialPorts, scheme);
   const pctEncode = (s, set) => {
     set.lastIndex = 0;
@@ -150,46 +227,13 @@
     set.lastIndex = 0;
     return wellFormed(s).replace(set, (c) => (c.length === 1 && c < "\x80" ? pctByte(c.charCodeAt(0)) : encodeURIComponent(c)));
   };
-  const inOpaque = /[^\x20-\x7e]/gu, inHash = /[^\x21-\x7e]|["<>`]/gu, inQuery = /[^\x21-\x7e]|["#<>]/gu, inSpecialQuery = /[^\x21-\x7e]|["#<>']/gu;
-  const inPath = /[^\x21-\x7e]|["#<>?^`{|}]/gu, inUser = /[^\x21-\x7e]|["#<>?^`{}/:;=@[\\\]|]/gu;
+  const inOpaque = /[^\x20-\x7e]/gu, inHash = /[^\x21-\x7e]|["<>`]/gu, inQuery = /[^\x21-\x7e]|["#<>']/gu;
+  const inPath = /[^\x21-\x7e]|["#<>?^`{|}]/gu, inUser = /[^\x21-\x7e]|["#'<>?^`{}/:;=@[\\\]|]/gu;
   const isDrive = (s) => /^[a-zA-Z][:|]$/.test(s);
   const startsWithDrive = (s) => /^[a-zA-Z][:|](?:[/\\]|$)/.test(s);
 
-  function punycode(label) {
-    const cps = Array.from(label, (c) => c.codePointAt(0));
-    let out = cps.filter((c) => c < 128).map((c) => String.fromCharCode(c)).join("");
-    let n = 128, delta = 0, bias = 72, done = out.length;
-    const basic = done;
-    if (basic) out += "-";
-    while (done < cps.length) {
-      const m = Math.min(...cps.filter((c) => c >= n));
-      delta += (m - n) * (done + 1);
-      n = m;
-      for (const c of cps) {
-        if (c < n) delta++;
-        if (c !== n) continue;
-        let q = delta;
-        for (let k = 36; ; k += 36) {
-          const t = k <= bias ? 1 : k >= bias + 26 ? 26 : k - bias;
-          if (q < t) break;
-          const d = t + (q - t) % (36 - t);
-          out += String.fromCharCode(d + (d < 26 ? 97 : 22));
-          q = Math.floor((q - t) / (36 - t));
-        }
-        out += String.fromCharCode(q + (q < 26 ? 97 : 22));
-        delta = done === basic ? Math.floor(delta / 700) : delta >> 1;
-        delta += Math.floor(delta / (done + 1));
-        let k = 0;
-        for (; delta > 455; k += 36) delta = Math.floor(delta / 35);
-        bias = k + Math.floor(36 * delta / (delta + 38));
-        delta = 0;
-        done++;
-      }
-      delta++;
-      n++;
-    }
-    return "xn--" + out;
-  }
+  // unescaped is "%" for what isn't escaped UTF-8, which is in no host.
+  const unescaped = (h) => { try { return decodeURIComponent(h); } catch (_) { return "%"; } };
   // null is no host at all.
   function parseIPv4(host) {
     const parts = host.split(".");
@@ -213,11 +257,12 @@
     return [24, 16, 8, 0].map((b) => Math.floor(ip / 2 ** b) % 256).join(".");
   }
   function parseIPv6(s) {
-    const v4 = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+    const v4 = /^(.*:)([^:.]+(?:\.[^:.]+){3})$/.exec(s);
     if (v4) {
-      const b = v4.slice(2).map(Number);
-      if (b.some((v, i) => v > 255 || String(v) !== v4[i + 2])) return null;
-      s = v4[1] + (b[0] * 256 + b[1]).toString(16) + ":" + (b[2] * 256 + b[3]).toString(16);
+      const ip = parseIPv4(v4[2]);
+      if (!ip) return null;
+      const b = ip.split(".");
+      s = v4[1] + (b[0] * 256 + +b[1]).toString(16) + ":" + (b[2] * 256 + +b[3]).toString(16);
     }
     const halves = s.split("::");
     if (halves.length > 2) return null;
@@ -237,14 +282,23 @@
     const hex = (l) => l.map((v) => v.toString(16)).join(":");
     return "[" + (at < 0 ? hex(all) : hex(all.slice(0, at)) + "::" + hex(all.slice(at + len))) + "]";
   }
-  // parseHost returns null for one that can't be.
+  const notInHost = /[\0-\x1f#%/<>?@[\\\]^|\x7f]/;
+  // parseHost returns null for one that can't be. As in url_canon_host.cc, which
+  // keeps a space and an asterisk, but escaped.
   function parseHost(h, special) {
-    if (h[0] === "[") return h[h.length - 1] === "]" ? parseIPv6(h.slice(1, -1)) : null;
-    if (!special) return /[\0\t\n\r #/:<>?@[\\\]^|]/.test(h) ? null : pctEncode(h, inOpaque);
+    if (!special && h[0] !== "[") return /[\0\t\n\r #/:<>?@[\\\]^|]/.test(h) ? null : pctEncode(h, inOpaque);
     if (!/^[a-z0-9.-]*$/.test(h)) {
-      h = pctDecode(h).normalize("NFKC").toLowerCase().replace(/[\u3002\uff0e\uff61]/g, ".").replace(/\u00ad|\u200b|\u2060|\ufeff/g, "");
-      if (/[^\0-\x7f]/.test(h)) h = h.split(".").map((l) => (/[^\0-\x7f]/.test(l) ? punycode(l) : l)).join(".");
-      if (/[\0-\x20#%/:<>?@[\\\]^|\x7f]/.test(h)) return null;
+      const escaped = () => h.replace(/[ *]/g, (c) => pctByte(c.charCodeAt(0)));
+      if (special) h = unescaped(h);
+      if (/[^\0-\x7f]/.test(h)) {
+        if (h.length > 1265 || notInHost.test(h)) return null;
+        h = unescaped(host("idna", escaped().toWellFormed()) || "%");
+        if (/[^\0-\x7f]/.test(h)) return null;
+      }
+      if (h[0] === "[") return h[h.length - 1] === "]" ? parseIPv6(h.slice(1, -1)) : null;
+      h = h.toLowerCase();
+      if (notInHost.test(h) || h.includes(":")) return null;
+      h = escaped();
     }
     if (h === "") return null;
     const c = h[h.length - 1] === "." ? h.charCodeAt(h.length - 2) : 0;
@@ -284,8 +338,8 @@
       u.password = colon < 0 ? "" : pctEncode(who.slice(colon + 1), inUser);
       auth = auth.slice(at + 1);
     }
-    const colon = auth.indexOf(":", auth[0] === "[" ? auth.indexOf("]") + 1 : 0);
-    if (colon >= 0) {
+    const colon = auth.lastIndexOf(":");
+    if (colon >= 0 && colon > auth.lastIndexOf("]")) {
       if (!setPort(u, auth.slice(colon + 1))) return false;
       auth = auth.slice(0, colon);
     }
@@ -298,7 +352,7 @@
   }
   function setPort(u, p) {
     if (!/^\d*$/.test(p) || p !== "" && Number(p) > 65535) return false;
-    u.port = p === "" || String(Number(p)) === specialPorts[u.protocol] ? "" : String(Number(p));
+    u.port = p === "" || ownSchemes.includes(u.protocol) || String(Number(p)) === specialPorts[u.protocol] ? "" : String(Number(p));
     return true;
   }
 
@@ -324,7 +378,10 @@
   // parseRecord returns null for what is no URL.
   function parseRecord(raw, base) {
     let s = raw;
-    if (/[\0-\x20]/.test(s)) s = s.replace(/^[\0-\x20]+|[\0-\x20]+$/g, "").replace(/[\t\n\r]/g, "");
+    if (/[\0-\x20]/.test(s)) {
+      s = s.replace(/^[\0-\x20]+|[\0-\x20]+$/g, "");
+      if (!/^data:/i.test(raw)) s = s.replace(/[\t\n\r]/g, "");
+    }
     const u = { protocol: "", username: "", password: "", host: null, port: "", path: [], query: null, hash: null };
     let i = s.indexOf("#");
     if (i >= 0) {
@@ -344,7 +401,7 @@
     const special = isSpecial(u.protocol), file = u.protocol === "file:";
     i = rest.indexOf("?");
     if (i >= 0) {
-      query = pctEncode(rest.slice(i + 1), special ? inSpecialQuery : inQuery);
+      query = pctEncode(rest.slice(i + 1), inQuery);
       rest = rest.slice(0, i);
     }
     u.query = query;
@@ -360,6 +417,15 @@
     };
     const like = () => { u.username = base.username; u.password = base.password; u.host = base.host; u.port = base.port; };
     const relative = () => {
+      if (!special && rest.includes("\\")) {
+        // As Chromium has it: a backslash is a slash here, but two of them, or
+        // one of each, lose the host.
+        if (/^(?:\\[\\/]|\/\\)/.test(rest)) {
+          u.host = null;
+          u.username = u.password = u.port = "";
+          if (rest[0] !== "/") rest = "/" + rest;
+        } else rest = rest.replace(/\\/g, "/");
+      }
       if (slash(0)) {
         setPath(u, [], rest);
         return u;
@@ -389,7 +455,6 @@
           if (h !== "") {
             u.host = parseHost(h, true);
             if (u.host === null) return null;
-            if (u.host === "localhost") u.host = "";
           }
           rest = end < 0 ? "" : rest.slice(end);
         }
@@ -415,6 +480,9 @@
     if (m) {
       if (special) {
         if (!base || base.protocol !== u.protocol || slash(0) && slash(1)) return authority();
+      } else if (opaqueSchemes.includes(u.protocol)) {
+        u.path = pctEncode(rest, inOpaque);
+        return u;
       } else if (rest.startsWith("//")) {
         return authority();
       } else if (rest[0] === "/") {
@@ -447,11 +515,12 @@
     return s;
   };
   const originOf = (u) => {
-    if (u.protocol === "blob:") {
+    if (u.protocol === "blob:" || u.protocol === "filesystem:") {
       const in_ = parseRecord(pathOf(u));
-      return in_ && (in_.protocol === "http:" || in_.protocol === "https:") ? originOf(in_) : "null";
+      return in_ && isSpecial(in_.protocol) ? originOf(in_) : "null";
     }
     if (u.protocol === "file:") return "file://"; // as Chromium has it
+    if (u.protocol === "chrome-native:" || u.protocol === "chrome-error:") return "null";
     return isSpecial(u.protocol) ? u.protocol + "//" + hostOf(u) : "null";
   };
   const recordFor = (what, raw, base) => {
@@ -462,24 +531,26 @@
     if (!u) throw new TypeError("Failed to " + what + ": Invalid URL");
     return u;
   };
-  // parseURL is the parts of a URL under the names that URL has for them.
+  // parseURL is the parts of a URL under the names that URL has for them, and
+  // all of it but the name and password.
   function parseURL(raw, base) {
     const u = recordFor("construct 'URL'", raw, base);
     return {
       protocol: u.protocol, username: u.username, password: u.password, hostname: u.host || "", port: u.port, host: hostOf(u),
       pathname: pathOf(u), search: u.query ? "?" + u.query : "", hash: u.hash ? "#" + u.hash : "", origin: originOf(u),
+      href: hrefOf(Object.assign({}, u, { username: "", password: "" })),
     };
   }
 
   class URL {
     #u;
     #params = null;
-    constructor(url, base) {
+    constructor(url, base = undefined) {
       if (!arguments.length) throw new TypeError("Failed to construct 'URL': 1 argument required, but only 0 present.");
       this.#u = recordFor("construct 'URL'", url, base);
     }
     #read() {
-      if (this.#params) this.#params._list = new URLSearchParams(this.#u.query || "")._list;
+      if (this.#params) setParams(this.#params, this.#u.query || "");
     }
     get origin() { return originOf(this.#u); }
     get protocol() { return this.#u.protocol; }
@@ -503,51 +574,52 @@
       const u = this.#u, special = isSpecial(u.protocol);
       if (typeof u.path === "string") return;
       v = v.replace(/[\t\n\r]/g, "").replace(special ? /[/\\?#].*$/s : /[/?#].*$/s, "");
-      const colon = v.indexOf(":", v[0] === "[" ? v.indexOf("]") + 1 : 0);
+      const end = v.lastIndexOf("]"), colon = withPort ? v.indexOf(":", end >= 0 ? end : v[0] === "[" ? v.length : 0) : -1;
       let port = null;
       if (colon >= 0) {
-        if (!withPort || colon === 0) return;
+        if (colon === 0) return;
         port = v.slice(colon + 1);
         v = v.slice(0, colon);
       }
       if (v === "" && (special && u.protocol !== "file:" || u.username || u.password || u.port)) return;
       const h = v === "" ? "" : parseHost(v, special);
       if (h === null) return;
-      u.host = u.protocol === "file:" && h === "localhost" ? "" : h;
-      if (port) setPort(u, /^\d*/.exec(port)[0] || u.port);
+      u.host = h;
+      if (port && u.protocol !== "file:") setPort(u, /^\d*/.exec(port)[0] || u.port);
     }
     get port() { return this.#u.port; }
     set port(v) {
       const u = this.#u;
       if (!u.host || u.protocol === "file:") return;
-      v = String(v).replace(/[\t\n\r]/g, "");
+      v = String(v);
       if (v === "") { u.port = ""; return; }
-      const digits = /^\d+/.exec(v);
+      const digits = /^\d+/.exec(v.replace(/[\t\n\r]/g, ""));
       if (digits) setPort(u, digits[0]);
     }
     get pathname() { return pathOf(this.#u); }
     set pathname(v) {
       const u = this.#u;
-      if (typeof u.path !== "string") setPath(u, [], String(v).replace(/[\t\n\r]/g, ""));
+      if (typeof u.path === "string") return;
+      v = String(v).replace(/[\t\n\r]/g, "");
+      if (v === "" && u.host !== null && !isSpecial(u.protocol)) u.path = []; else setPath(u, [], v);
     }
     get search() { return this.#u.query ? "?" + this.#u.query : ""; }
     set search(v) {
-      v = String(v).replace(/[\t\n\r]/g, "");
-      const u = this.#u;
-      u.query = v === "" ? null : pctEncode(v[0] === "?" ? v.slice(1) : v, isSpecial(u.protocol) ? inSpecialQuery : inQuery);
-      this.#read();
+      v = String(v).toWellFormed();
+      const u = this.#u, s = v.replace(/[\t\n\r]/g, "");
+      u.query = v === "" || v === "?" ? null : pctEncode(s[0] === "?" ? s.slice(1) : s, inQuery);
+      if (this.#params) setParams(this.#params, v[0] === "?" ? v.slice(1) : v); // with its tabs, as in Chromium
     }
     get searchParams() {
       if (!this.#params) {
-        this.#params = new URLSearchParams(this.#u.query || "");
-        this.#params._onChange = () => { this.#u.query = this.#params.toString() || null; };
+        this.#params = paramsOfURL("?" + (this.#u.query || ""), () => { this.#u.query = this.#params.toString() || null; });
       }
       return this.#params;
     }
     get hash() { return this.#u.hash ? "#" + this.#u.hash : ""; }
     set hash(v) {
-      v = String(v).replace(/[\t\n\r]/g, "");
-      this.#u.hash = v === "" ? null : pctEncode(v[0] === "#" ? v.slice(1) : v, inHash);
+      v = String(v);
+      this.#u.hash = v === "" ? null : pctEncode((v[0] === "#" ? v.slice(1) : v).replace(/[\t\n\r]/g, ""), inHash);
     }
     get href() { return hrefOf(this.#u); }
     set href(v) {
@@ -556,11 +628,12 @@
     }
     toJSON() { return hrefOf(this.#u); }
     toString() { return hrefOf(this.#u); }
-    static canParse(u, b) {
+    static canParse(u, b = undefined) {
+      wanted(1, arguments, "Failed to execute 'canParse' on 'URL': ");
       const base = b === undefined ? undefined : String(b);
       return readRecord(String(u), base) !== null;
     }
-    static parse(u, b) { return URL.canParse(u, b) ? new URL(u, b) : null; }
+    static parse(u, b = undefined) { wanted(1, arguments, "Failed to execute 'parse' on 'URL': "); return URL.canParse(u, b) ? new URL(u, b) : null; }
     static createObjectURL(obj) {
       if (!(obj instanceof Blob) && !(obj instanceof MediaStream)) {
         throw new TypeError("Failed to execute 'createObjectURL' on 'URL': " + (arguments.length ? "Overload resolution failed." : "1 argument required, but only 0 present."));
@@ -574,6 +647,7 @@
   const objectURLs = new Map();
   define(g, "URLSearchParams", URLSearchParams);
   define(g, "URL", URL);
+  for (const k of ["canParse", "parse", "createObjectURL", "revokeObjectURL"]) Object.defineProperty(URL, k, { enumerable: true });
   for (const k of ["origin", "protocol", "username", "password", "host", "hostname", "port", "pathname", "search", "searchParams", "hash", "href", "toJSON", "toString"]) {
     const d = Object.getOwnPropertyDescriptor(URL.prototype, k);
     delete URL.prototype[k]; // for the order, which a for loop shows
@@ -605,7 +679,6 @@
 
   class Location {
     constructor() { throw new TypeError("Illegal constructor"); }
-    valueOf() { return this; }
   }
   define(g, "Location", Location);
   const locationSetFromHistory = new WeakMap();
@@ -621,12 +694,50 @@
   function makeLocation(initial) {
     let cur = parseURL(initial || "about:blank");
     cur._raw = initial || "about:blank";
-    const curHref = () => new URL(cur.protocol + (cur.host ? "//" + cur.host : "") + cur.pathname + cur.search + cur.hash).href;
+    const curHref = () => cur.href;
     const sync = () => {
       const u = host("url");
       if (u && u !== cur._raw) { try { cur = parseURL(u); cur._raw = u; } catch (_) {} }
     };
     const sameDoc = (a, b) => a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
+    // As in location.cc: an address is read from the document's base, and one
+    // that can't be is a SyntaxError.
+    const complete = (v, what) => {
+      v = String(v);
+      const u = URL.parse(v, g.document ? g.document.baseURI : curHref());
+      if (!u) throw new DOMException("Failed to " + what + " on 'Location': '" + v + "' is not a valid URL.", "SyntaxError");
+      return u;
+    };
+    const go = (v, what) => {
+      const next = complete(v, what);
+      sync();
+      if (sameDoc(cur, next) && next.hash !== cur.hash) {
+        loc.hash = next.hash;
+        return;
+      }
+      cur = parseURL(next.href);
+      cur._raw = next.href;
+      if (!tabHistory) {
+        histStack.splice(histIdx + 1);
+        histStack.push({ state: null, url: next.href });
+        histIdx = histStack.length - 1;
+      }
+      host("navigate", next.href);
+    };
+    // part is a component of the address, and goes to the one it makes.
+    const part = (k) => ({
+      get() { sync(); return cur[k]; },
+      set(v) {
+        v = String(v);
+        const u = new URL(curHref());
+        if (k === "protocol" && !/^[a-z][a-z0-9+.-]*(?::|$)/i.test(v)) throw new DOMException("Failed to set the 'protocol' property on 'Location': '" + v + "' is an invalid protocol.", "SyntaxError");
+        u[k] = v;
+        if (k === "protocol" && !/^https?:$/.test(u.protocol)) return;
+        go(u.href, "set the '" + k + "' property");
+      },
+      enumerable: true,
+      configurable: false,
+    });
     const loc = Object.create(Location.prototype);
     locationSetFromHistory.set(loc, (u) => {
       try { cur = parseURL(u); cur._raw = u; } catch (_) {}
@@ -634,27 +745,28 @@
     Object.defineProperties(loc, {
       href: {
         get() { sync(); return curHref(); },
-        set(v) { this.assign(v); },
+        set(v) { go(v, "set the 'href' property"); },
         enumerable: true,
         configurable: false,
       },
       origin: { get() { sync(); return cur.origin; }, enumerable: true, configurable: false },
-      protocol: { get() { sync(); return cur.protocol; }, enumerable: true, configurable: false },
-      host: { get() { sync(); return cur.host; }, enumerable: true, configurable: false },
-      hostname: { get() { sync(); return cur.hostname; }, enumerable: true, configurable: false },
-      port: { get() { sync(); return cur.port; }, enumerable: true, configurable: false },
-      pathname: { get() { sync(); return cur.pathname; }, enumerable: true, configurable: false },
-      search: { get() { sync(); return cur.search; }, enumerable: true, configurable: false },
+      protocol: part("protocol"),
+      host: part("host"),
+      hostname: part("hostname"),
+      port: part("port"),
+      pathname: part("pathname"),
+      search: part("search"),
       hash: {
         get() { sync(); return cur.hash; },
         set(v) {
           sync();
           const oldURL = curHref();
-          const s = String(v == null ? "" : v);
-          const nextHash = s === "" || s === "#" ? "" : (s[0] === "#" ? s : "#" + s);
+          const s = String(v), next = new URL(oldURL);
+          next.hash = s;
+          const nextHash = next.hash;
           if (cur.hash === nextHash) { host("hash", nextHash); return; }
-          cur.hash = nextHash;
-          const newURL = curHref();
+          const newURL = next.href + (nextHash ? "" : "#"); // emptied, it stays
+          cur = parseURL(newURL);
           cur._raw = newURL;
           if (_int.__readyState !== "complete" && !byPerson) { // a page that is loading gets no entry more
             histStack[histIdx] = { state: null, url: newURL };
@@ -669,31 +781,15 @@
         configurable: false,
       },
       assign: {
-        value: function assign(v) {
-          sync();
-          const oldURL = curHref();
-          const next = new URL(String(v), oldURL);
-          if (sameDoc(cur, next) && next.hash !== cur.hash) {
-            this.hash = next.hash;
-            return;
-          }
-          cur = parseURL(next.href);
-          cur._raw = next.href;
-          if (!tabHistory) {
-            histStack.splice(histIdx + 1);
-            histStack.push({ state: null, url: next.href });
-            histIdx = histStack.length - 1;
-          }
-          host("navigate", next.href);
-        },
+        value: function assign(v) { go(v, "execute 'assign'"); },
         enumerable: true,
         configurable: false,
       },
       replace: {
         value: function replace(v) {
+          const next = complete(v, "execute 'replace'");
           sync();
           const oldURL = curHref();
-          const next = new URL(String(v), oldURL);
           const isHashOnly = sameDoc(cur, next) && next.hash !== cur.hash;
           cur = parseURL(next.href);
           cur._raw = next.href;
@@ -710,7 +806,12 @@
         configurable: false,
       },
       reload: { value: function reload() { host("reload"); }, enumerable: true, configurable: false },
-      toString: { value: function toString() { return this.href; }, enumerable: true, configurable: false },
+      toString: { value: function toString() {
+        if (!(this instanceof Location)) throw new TypeError("Illegal invocation");
+        return this.href;
+      }, enumerable: true, configurable: false },
+      valueOf: { value: Object.prototype.valueOf, enumerable: false, configurable: false },
+      [Symbol.toPrimitive]: { value: undefined, enumerable: false, configurable: false },
       ancestorOrigins: { get() { return []; }, enumerable: true, configurable: false },
     });
     return loc;
@@ -972,19 +1073,27 @@
       this.muted = false;
       this.readyState = "live";
       this._settings = opts.settings || (kind === "video" ? { width: 640, height: 360, frameRate: 30 } : { sampleRate: 48000, channelCount: 1 });
-      this._hostBacked = !!opts.hostBacked;
+      Object.defineProperty(this, "_source", { value: opts.source || "" }); // clones have the same
+      if (this._source) { if (!captured.has(this._source)) captured.set(this._source, new Set()); captured.get(this._source).add(this); }
     }
     get enabled() { return this._enabled; }
     set enabled(v) {
       this._enabled = !!v;
-      if (this._hostBacked) host("mediaTrackEnabled", this.id, this._enabled);
+      const all = captured.get(this._source);
+      if (all) host("mediaTrackEnabled", this._source, [...all].some((t) => t._enabled));
     }
     stop() {
       if (this.readyState === "ended") return;
       this.readyState = "ended";
-      if (this._hostBacked) host("mediaTrackStop", this.id);
+      const all = captured.get(this._source);
+      if (all && all.delete(this) && !all.size) { captured.delete(this._source); host("mediaTrackStop", this._source); }
     }
-    clone() { return new MediaStreamTrack(this.kind, this.label, { settings: { ...this._settings } }); }
+    clone() {
+      const t = new MediaStreamTrack(this.kind, this.label, { settings: { ...this._settings }, source: this.readyState === "live" ? this._source : "" });
+      t._enabled = this._enabled;
+      if (this.readyState !== "live") t.readyState = "ended";
+      return t;
+    }
     getSettings() { return { ...this._settings }; }
     getCapabilities() { return {}; }
     getConstraints() { return {}; }
@@ -1007,6 +1116,22 @@
   define(g, "MediaStreamTrack", MediaStreamTrack);
   define(g, "MediaStream", MediaStream);
 
+  // Captured tracks (content/capture.go), by the id of the device's stream.
+  const captured = new Map(), asking = new Map();
+  let askings = 0;
+  define(_int, "__gumDone", (id, tracks, name, message) => {
+    const [ok, no] = asking.get(id);
+    asking.delete(id);
+    if (name) { no(new DOMException(message, name)); return; }
+    ok(new MediaStream(JSON.parse(tracks).map((d) => new MediaStreamTrack(d.kind, d.label, { id: d.id, source: d.id,
+      settings: d.kind === "video" ? { width: d.width, height: d.height, frameRate: d.frameRate } : { sampleRate: d.sampleRate, channelCount: 1 } }))));
+  });
+  define(_int, "__trackEnded", (id) => {
+    const all = captured.get(id);
+    captured.delete(id);
+    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; t.dispatchEvent(new Event("ended")); }
+  });
+
   const mediaDevices = Object.assign(new EventTarget(), {
     enumerateDevices() {
       const raw = host("mediaEnumerate");
@@ -1022,8 +1147,10 @@
       const wantVideo = !!constraints.video;
       const wantAudio = !!constraints.audio;
       if (!wantVideo && !wantAudio) return Promise.reject(new TypeError("Failed to execute 'getUserMedia' on 'MediaDevices': At least one of audio and video must be requested"));
-      // Nobody can be asked yet, so the answer is no.
-      return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
+      return new Promise((ok, no) => {
+        asking.set(++askings, [ok, no]);
+        host("mediaGetUserMedia", askings, wantVideo, wantAudio);
+      });
     },
     getDisplayMedia() { return Promise.reject(new DOMException("NotAllowedError", "NotAllowedError")); },
     getSupportedConstraints() { return { width: true, height: true, frameRate: true, facingMode: true, deviceId: true, echoCancellation: true, noiseSuppression: true }; },
@@ -1174,7 +1301,7 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$/.test(String(desc.name)) ? "denied" : "prompt") },
+        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
       });
       return Promise.resolve(st);
     }
@@ -4158,6 +4285,88 @@
     }
   }
   _int.__defineHandlers(RTCDataChannel.prototype, ["onopen", "onmessage", "onerror", "onclose"]);
+  // What pc's description of a kind says of each m= section: by its mid,
+  // which way it goes and the streams of its track.
+  function __rtcSections(sdp) {
+    const out = new Map();
+    let whole = "sendrecv", cur = null;
+    for (const line of String(sdp || "").split(/\r?\n/)) {
+      const way = /^a=(sendrecv|sendonly|recvonly|inactive)$/.exec(line);
+      if (line.startsWith("m=")) cur = { way: whole, streams: [], track: "", mid: null };
+      else if (way && cur) cur.way = way[1];
+      else if (way) whole = way[1];
+      else if (cur && line.startsWith("a=mid:")) { cur.mid = line.slice(6); out.set(cur.mid, cur); }
+      else if (cur && line.startsWith("a=msid:")) {
+        const [stream, track] = line.slice(7).split(" ");
+        if (stream && stream !== "-" && !cur.streams.includes(stream)) cur.streams.push(stream);
+        if (track) cur.track = track;
+      }
+    }
+    return out;
+  }
+  const __rtcSends = (way) => way === "sendrecv" || way === "sendonly";
+  const __rtcTakes = (way) => way === "sendrecv" || way === "recvonly";
+  const __rtcWay = (send, take) => send ? (take ? "sendrecv" : "sendonly") : (take ? "recvonly" : "inactive");
+  const __rtcMake = {}; // only the page's connection makes the three below
+  class RTCRtpSender {
+    constructor(key, t) {
+      if (key !== __rtcMake) throw new TypeError("Illegal constructor");
+      this._t = t; this.track = null; this.transport = null; this.dtmf = null; this._streams = [];
+    }
+    static getCapabilities(kind) { return __rtcCodecs(kind); }
+    replaceTrack(track) {
+      if (track && track.kind !== this._t._kind) return Promise.reject(new TypeError("Failed to execute 'replaceTrack' on 'RTCRtpSender': The track's kind is not that of the sender."));
+      this.track = track || null;
+      return Promise.resolve();
+    }
+    setStreams(...streams) { this._streams = streams; }
+    getParameters() { return { encodings: [{ active: true }], transactionId: "", codecs: [], headerExtensions: [], rtcp: {} }; }
+    setParameters() { return Promise.resolve(); }
+    getStats() { return this._t._pc.getStats(); }
+  }
+  class RTCRtpReceiver {
+    constructor(key, t, id) {
+      if (key !== __rtcMake) throw new TypeError("Illegal constructor");
+      this._t = t; this.transport = null;
+      this.track = new MediaStreamTrack(t._kind, "remote " + t._kind, id ? { id } : {});
+    }
+    static getCapabilities(kind) { return __rtcCodecs(kind); }
+    getParameters() { return { codecs: [], headerExtensions: [], rtcp: {} }; }
+    getContributingSources() { return []; }
+    getSynchronizationSources() { return []; }
+    getStats() { return this._t._pc.getStats(); }
+  }
+  function __rtcCodecs(kind) {
+    if (kind === "audio") return { codecs: [{ channels: 2, clockRate: 48000, mimeType: "audio/opus" }], headerExtensions: [] };
+    if (kind === "video") return { codecs: [{ clockRate: 90000, mimeType: "video/VP8" }], headerExtensions: [] };
+    return null;
+  }
+  class RTCRtpTransceiver {
+    constructor(key, pc, kind, trackId) {
+      if (key !== __rtcMake) throw new TypeError("Illegal constructor");
+      this._pc = pc; this._kind = kind; this._way = "inactive"; this._heard = false;
+      this.mid = null; this.currentDirection = null; this.stopped = false;
+      this.sender = new RTCRtpSender(__rtcMake, this);
+      this.receiver = new RTCRtpReceiver(__rtcMake, this, trackId);
+    }
+    get direction() { return this.stopped ? "stopped" : this._way; }
+    set direction(way) {
+      if (!["sendrecv", "sendonly", "recvonly", "inactive"].includes(way)) return;
+      if (this.stopped) throw new DOMException("Failed to set the 'direction' property on 'RTCRtpTransceiver': The transceiver is stopped.", "InvalidStateError");
+      if (way === this._way) return;
+      this._way = way;
+      if (this._pc._id) host("rtcTransceiverWay", this._pc._id, this._pc._transceivers.indexOf(this), way);
+      this._pc._negotiate();
+    }
+    setCodecPreferences() {}
+    stop() {
+      if (this.stopped) return;
+      this.direction = "inactive";
+      this.stopped = true;
+      this.currentDirection = "stopped";
+      this.receiver.track.readyState = "ended";
+    }
+  }
   class RTCPeerConnection extends EventTarget {
     constructor(cfg = {}) {
       super();
@@ -4168,14 +4377,18 @@
       this.connectionState = "new";
       this.localDescription = null;
       this.remoteDescription = null;
-      this._senders = [];
-      this._receivers = [];
       this._transceivers = [];
+      this._streams = new Map(); // of the other side, by id
+      this._due = false;
       const id = host("rtcNew", JSON.stringify(cfg || {}));
       this._id = typeof id === "number" ? id : 0;
       if (this._id) __rtcPeers.set(this._id, this);
     }
-    createOffer() {
+    createOffer(opt) {
+      if (this.signalingState === "closed") return Promise.reject(new DOMException("Failed to execute 'createOffer' on 'RTCPeerConnection': The RTCPeerConnection's signalingState is 'closed'.", "InvalidStateError"));
+      for (const [name, kind] of [["offerToReceiveAudio", "audio"], ["offerToReceiveVideo", "video"]]) {
+        if (opt && typeof opt === "object" && opt[name] && !this._transceivers.some((t) => t._kind === kind && !t.stopped && __rtcTakes(t._way))) this.addTransceiver(kind, { direction: "recvonly" });
+      }
       if (this._id) {
         const raw = host("rtcCreateOffer", this._id);
         if (typeof raw === "string" && raw) {
@@ -4197,22 +4410,82 @@
       }
       return Promise.resolve(new RTCSessionDescription({ type: "answer", sdp: "v=0\r\no=- 0 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n" }));
     }
-    setLocalDescription(d) {
-      this.localDescription = d ? new RTCSessionDescription(d) : null;
-      if (this._id && d) {
-        const err = host("rtcSetLocal", this._id, d.type || "", d.sdp || "");
-        if (typeof err === "string" && err) return Promise.reject(new Error(err));
-      }
-      return Promise.resolve();
+    // The host's list of transceivers is the one that counts; it only grows.
+    _sync() {
+      const list = this._id ? JSON.parse(host("rtcTransceivers", this._id) || "[]") : [];
+      const remote = __rtcSections(this.remoteDescription && this.remoteDescription.sdp);
+      list.forEach((h, i) => {
+        let t = this._transceivers[i];
+        if (!t) {
+          const there = remote.get(h.mid);
+          t = this._transceivers[i] = new RTCRtpTransceiver(__rtcMake, this, h.kind, there && there.track);
+          t._way = h.direction;
+        }
+        if (h.mid) t.mid = h.mid;
+      });
+      return list;
     }
-    setRemoteDescription(d) {
-      this.remoteDescription = d ? new RTCSessionDescription(d) : null;
-      if (this._id && d) {
-        const err = host("rtcSetRemote", this._id, d.type || "", d.sdp || "");
-        if (typeof err === "string" && err) return Promise.reject(new Error(err));
+    // _described follows a description that was taken: the state it leads to,
+    // which way each track goes and what the other side begins to send.
+    _described(d, own) {
+      const was = this.signalingState;
+      if (d.type === "rollback") this.signalingState = "stable";
+      else if (d.type === "answer") this.signalingState = "stable";
+      else this.signalingState = (own ? "have-local-" : "have-remote-") + d.type;
+      if (own) this.localDescription = new RTCSessionDescription(d); else this.remoteDescription = new RTCSessionDescription(d);
+      this._sync();
+      const mine = __rtcSections(this.localDescription && this.localDescription.sdp);
+      const theirs = __rtcSections(this.remoteDescription && this.remoteDescription.sdp);
+      const events = [];
+      for (const t of this._transceivers) {
+        if (t.mid === null || t.stopped) continue;
+        const a = mine.get(t.mid), b = theirs.get(t.mid);
+        if (d.type === "answer" && a && b) t.currentDirection = __rtcWay(__rtcSends(a.way) && __rtcTakes(b.way), __rtcTakes(a.way) && __rtcSends(b.way));
+        if (own || !b) continue;
+        const heard = __rtcSends(b.way) && __rtcTakes(t._way);
+        if (heard && !t._heard) {
+          const streams = b.streams.map((id) => {
+            let s = this._streams.get(id);
+            if (!s) { s = new MediaStream(); s.id = id; this._streams.set(id, s); }
+            s.addTrack(t.receiver.track);
+            return s;
+          });
+          events.push({ t, streams });
+        }
+        t._heard = heard;
       }
-      return Promise.resolve();
+      if (was !== this.signalingState) _int.__dispatchTo(this, new Event("signalingstatechange"));
+      for (const { t, streams } of events) {
+        _int.__dispatchTo(this, new RTCTrackEvent("track", { receiver: t.receiver, track: t.receiver.track, streams, transceiver: t }));
+      }
+      if (this.signalingState === "stable" && this._transceivers.some((t) => t.mid === null && !t.stopped)) this._negotiate();
     }
+    // _negotiate tells the page once that a new offer is due.
+    _negotiate() {
+      if (this._due) return;
+      this._due = true;
+      setTimeout(() => {
+        this._due = false;
+        if (this.signalingState === "stable") _int.__dispatchTo(this, new Event("negotiationneeded"));
+      }, 0);
+    }
+    _describe(own, d) {
+      const what = own ? "setLocalDescription" : "setRemoteDescription";
+      if (this.signalingState === "closed") return Promise.reject(new DOMException("Failed to execute '" + what + "' on 'RTCPeerConnection': The RTCPeerConnection's signalingState is 'closed'.", "InvalidStateError"));
+      if (own && !(d && d.sdp)) {
+        const type = d && d.type || (this.signalingState === "have-remote-offer" ? "answer" : "offer");
+        return (type === "offer" ? this.createOffer() : this.createAnswer()).then((made) => this._describe(true, made));
+      }
+      if (!d) return Promise.reject(new TypeError("Failed to execute '" + what + "' on 'RTCPeerConnection': 1 argument required, but only 0 present."));
+      const said = { type: String(d.type || ""), sdp: String(d.sdp || "") };
+      if (this._id) {
+        const err = host(own ? "rtcSetLocal" : "rtcSetRemote", this._id, said.type, said.sdp);
+        if (typeof err === "string" && err) return Promise.reject(new DOMException("Failed to execute '" + what + "' on 'RTCPeerConnection': " + err, "OperationError"));
+      }
+      return Promise.resolve().then(() => { if (this.signalingState !== "closed") this._described(said, own); });
+    }
+    setLocalDescription(d) { return this._describe(true, d); }
+    setRemoteDescription(d) { return this._describe(false, d); }
     addIceCandidate(c) {
       if (this._id && c) {
         const err = host("rtcAddIce", this._id, JSON.stringify(typeof c.toJSON === "function" ? c.toJSON() : c));
@@ -4220,16 +4493,52 @@
       }
       return Promise.resolve();
     }
-    addTrack(track, ...streams) {
-      const s = { track, streams, replaceTrack: () => Promise.resolve(), getParameters: () => ({ encodings: [] }), setParameters: () => Promise.resolve() };
-      this._senders.push(s);
-      if (this._id && track) {
-        host("rtcAddTrack", this._id, track.kind || "video", track.id || "", (streams[0] && streams[0].id) || "");
-      }
-      return s;
+    _open(what) {
+      if (this.signalingState === "closed") throw new DOMException("Failed to execute '" + what + "' on 'RTCPeerConnection': The RTCPeerConnection's signalingState is 'closed'.", "InvalidStateError");
     }
-    removeTrack() {}
-    addTransceiver(kind) { const t = { mid: null, sender: { track: null }, receiver: { track: new MediaStreamTrack(typeof kind === "string" ? kind : "video") }, direction: "sendrecv", stop() {} }; this._transceivers.push(t); return t; }
+    addTrack(track, ...streams) {
+      if (!(track instanceof MediaStreamTrack)) throw new TypeError("Failed to execute 'addTrack' on 'RTCPeerConnection': parameter 1 is not of type 'MediaStreamTrack'.");
+      this._open("addTrack");
+      if (this._transceivers.some((t) => t.sender.track === track)) throw new DOMException("Failed to execute 'addTrack' on 'RTCPeerConnection': A sender already exists for the track.", "InvalidAccessError");
+      const err = this._id && host("rtcAddTrack", this._id, track.kind, track.id, streams[0] ? streams[0].id : "");
+      if (err) throw new DOMException("Failed to execute 'addTrack' on 'RTCPeerConnection': " + err, "OperationError");
+      const at = this._sync().findIndex((h) => h.track === track.id);
+      const t = this._transceivers[at];
+      if (!t) throw new DOMException("Failed to execute 'addTrack' on 'RTCPeerConnection'", "OperationError");
+      t.sender.track = track;
+      t.sender._streams = streams;
+      t._way = __rtcWay(true, __rtcTakes(t._way));
+      this._negotiate();
+      return t.sender;
+    }
+    removeTrack(sender) {
+      if (!(sender instanceof RTCRtpSender)) throw new TypeError("Failed to execute 'removeTrack' on 'RTCPeerConnection': parameter 1 is not of type 'RTCRtpSender'.");
+      this._open("removeTrack");
+      const t = sender._t;
+      if (t._pc !== this) throw new DOMException("Failed to execute 'removeTrack' on 'RTCPeerConnection': The sender was not created by this peer connection.", "InvalidAccessError");
+      if (!sender.track) return;
+      sender.track = null;
+      t.direction = __rtcWay(false, __rtcTakes(t._way));
+    }
+    addTransceiver(what, init = {}) {
+      this._open("addTransceiver");
+      const track = what instanceof MediaStreamTrack ? what : null;
+      const kind = track ? track.kind : String(what);
+      if (kind !== "audio" && kind !== "video") throw new TypeError("Failed to execute 'addTransceiver' on 'RTCPeerConnection': The argument provided as parameter 1 is not a valid MediaStreamTrack kind ('audio' or 'video').");
+      const way = init && init.direction !== undefined ? String(init.direction) : "sendrecv";
+      if (!["sendrecv", "sendonly", "recvonly", "inactive"].includes(way)) throw new TypeError("Failed to execute 'addTransceiver' on 'RTCPeerConnection': Failed to read the 'direction' property from 'RTCRtpTransceiverInit': The provided value '" + way + "' is not a valid enum value of type RTCRtpTransceiverDirection.");
+      const streams = init && init.streams ? Array.from(init.streams) : [];
+      const err = this._id && host("rtcAddTransceiver", this._id, kind, way, track ? track.id : "", streams[0] ? streams[0].id : "");
+      if (err) throw new DOMException("Failed to execute 'addTransceiver' on 'RTCPeerConnection': " + err, "OperationError");
+      this._sync();
+      const t = this._transceivers[this._transceivers.length - 1];
+      if (!t) throw new DOMException("Failed to execute 'addTransceiver' on 'RTCPeerConnection'", "OperationError");
+      t._way = way;
+      t.sender.track = track;
+      t.sender._streams = streams;
+      this._negotiate();
+      return t;
+    }
     createDataChannel(label) {
       let dcId = 0;
       if (this._id) {
@@ -4238,10 +4547,11 @@
       }
       const dc = new RTCDataChannel(label, dcId);
       if (dcId) __rtcDCs.set(dcId, dc);
+      if (!this._data) { this._data = true; this._negotiate(); }
       return dc;
     }
-    getSenders() { return this._senders.slice(); }
-    getReceivers() { return this._receivers.slice(); }
+    getSenders() { return this._transceivers.filter((t) => !t.stopped).map((t) => t.sender); }
+    getReceivers() { return this._transceivers.filter((t) => !t.stopped).map((t) => t.receiver); }
     getTransceivers() { return this._transceivers.slice(); }
     getStats() {
       const m = new Map();
@@ -4283,14 +4593,12 @@
     if (!pc) return;
     const prevConn = pc.connectionState;
     const prevIce = pc.iceConnectionState;
-    const prevSig = pc.signalingState;
     if (conn) pc.connectionState = conn;
     if (ice) pc.iceConnectionState = ice;
     if (gather) pc.iceGatheringState = gather;
-    if (sig) pc.signalingState = sig;
+    // sig comes late: _described has it already.
     if (conn && conn !== prevConn) _int.__dispatchTo(pc, new Event("connectionstatechange"));
     if (ice && ice !== prevIce) _int.__dispatchTo(pc, new Event("iceconnectionstatechange"));
-    if (sig && sig !== prevSig) _int.__dispatchTo(pc, new Event("signalingstatechange"));
   };
   _int.__rtcDC = (pcId, dcId, label) => {
     const pc = __rtcPeers.get(pcId);
@@ -4320,29 +4628,16 @@
     dc.readyState = "closed";
     _int.__dispatchTo(dc, new Event("close"));
   };
-  _int.__rtcTrack = (pcId, trackId, kind, streamId) => {
-    const pc = __rtcPeers.get(pcId);
-    if (!pc) return;
-    const track = new MediaStreamTrack(kind || "video", "Remote " + (kind || "video"), { id: trackId });
-    const stream = new MediaStream([track]);
-    if (streamId) stream.id = streamId;
-    const ev = new Event("track");
-    ev.track = track;
-    ev.streams = [stream];
-    _int.__dispatchTo(pc, ev);
-  };
+  _int.__rtcTrack = () => {}; // told of when the description came, see _described
   _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
   define(g, "RTCSessionDescription", RTCSessionDescription);
   define(g, "RTCIceCandidate", RTCIceCandidate);
   define(g, "RTCDataChannel", RTCDataChannel);
   define(g, "RTCPeerConnection", RTCPeerConnection);
   define(g, "webkitRTCPeerConnection", RTCPeerConnection);
-  function RTCRtpSender() { throw new TypeError("Illegal constructor"); }
-  RTCRtpSender.getCapabilities = () => ({ codecs: [{ mimeType: "video/VP8" }, { mimeType: "audio/opus" }], headerExtensions: [] });
-  function RTCRtpReceiver() { throw new TypeError("Illegal constructor"); }
-  RTCRtpReceiver.getCapabilities = () => ({ codecs: [{ mimeType: "video/VP8" }, { mimeType: "audio/opus" }], headerExtensions: [] });
   define(g, "RTCRtpSender", RTCRtpSender);
   define(g, "RTCRtpReceiver", RTCRtpReceiver);
+  define(g, "RTCRtpTransceiver", RTCRtpTransceiver);
 
   class AudioBuffer {
     constructor(opts = {}) {

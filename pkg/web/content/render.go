@@ -36,32 +36,13 @@ import (
 // DefaultViewport is the layout width when none is configured.
 const DefaultViewport = 800
 
-// MediaTrackDesc describes a real hardware or host-provided media track.
-type MediaTrackDesc struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	Label      string `json:"label"`
-	Width      int    `json:"width,omitempty"`
-	Height     int    `json:"height,omitempty"`
-	FrameRate  int    `json:"frameRate,omitempty"`
-	SampleRate int    `json:"sampleRate,omitempty"`
-}
-
-// MediaProvider supplies real camera/microphone capture (e.g. Apple ISP/AOP on
-// bare metal or host OS capture over hostipc). Nil means no capture hardware.
-type MediaProvider interface {
-	EnumerateDevices() []MediaTrackDesc
-	StopTrack(id string)
-	SetTrackEnabled(id string, enabled bool)
-	LatestVideo(id string) image.Image
-	SetOnVideo(id string, cb func(image.Image))
-}
-
 // Options controls one render or page load.
 type Options struct {
 	ViewportWidth  float64
 	ViewportHeight float64
 	Fetcher        *fetch.Fetcher
+	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
+	asks           *asks                                                             // for a frame
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	srcdoc         bool                                                              // it is the markup of an iframe
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
@@ -85,6 +66,7 @@ type Options struct {
 	MediaLog            func(string)                        // told the steps of playback, without names or addresses
 	NoJS                bool                                // disable JavaScript execution
 	ReferrerPolicy      string                              // the document response's Referrer-Policy header
+	Cache               string                              // how the document is asked for, as fetch.Request.Cache: "no-cache" to load it again, "force-cache" to go back to it
 	Referrer            string                              // the Referer that the document was asked for with, for document.referrer
 	Settle              time.Duration                       // virtual clock settle duration after load
 	SkipExternalScripts bool                                // run inline scripts without fetching external src
@@ -97,6 +79,7 @@ type Options struct {
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
+	noDownloads         bool
 	frameAllow          string // the allow attribute of the frame that it is in
 	lead                leading
 	policies            fetch.CSPs  // of the document that this one is a part of
@@ -110,8 +93,10 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
-	Opaque              bool // a sandbox whose origin is no other's
-	IframeDepth         int  // nesting guard for sub-frame loading
+	Opaque              bool          // a sandbox whose origin is no other's
+	IframeDepth         int           // how many pages it is in
+	around              []string      // their addresses
+	frameCount          *atomic.Int32 // frames in the tab; nil for its page
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -254,6 +239,8 @@ type Page struct {
 	onUpdate            func()   // Options.OnUpdate
 	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	media               MediaProvider
+	captures            captures                       // of media
+	rtcSend             atomic.Pointer[webrtc.Manager] // rtc, for what is captured
 	nextConsoleID       int
 	nextNetworkID       int
 	fonts               *skia.Fonts
@@ -275,6 +262,7 @@ type Page struct {
 	broadcast           *BroadcastBus
 	win                 *Window
 	usedAt              atomic.Int64 // the last click or key that no window was opened with; 0: none
+	lastUsed            atomic.Int64 // the last click or key
 	everUsed            atomic.Bool
 	usedBefore          bool        // see use
 	ruled, engaged      bool        // there is a rule for sound; Options.Engaged of the page
@@ -284,7 +272,9 @@ type Page struct {
 	onHeard             func()
 	onSpend             func()  // tells the page around it that a click is spent
 	noPopups            bool    // its sandbox forbids them
+	noDownloads         bool    // as well
 	frameAllow          string  // the allow attribute of the frame that it is in
+	asks                *asks   // see Permissions
 	lead                leading // whether it may send the whole tab elsewhere
 	hidden              bool    // see SetHidden
 	quiet, away         bool    // see quietAway and frameAway
@@ -382,6 +372,8 @@ type Page struct {
 	boss                                  *Page   // that hears of what happens in it, for a worker
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
+	around                                []string
+	frameCount                            *atomic.Int32
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
 	upgrades                              atomic.Bool // csp.Upgrades, for any goroutine
@@ -484,7 +476,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 	}
 	ask := fetch.WithScreen(ctx, opt.screen())
 	var priorNet []NetworkEntry
-	var navReferrer, navOrigin string
+	var navReferrer, navOrigin, again string
 	alone := false
 	for hop := 0; ; hop++ {
 		hopOpt := opt
@@ -503,9 +495,10 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 				Referrer:        navReferrer,
 				InitiatorOrigin: navOrigin,
 				Unasked:         alone,
+				Cache:           again,
 			})
 		} else {
-			res, err = f.Get(ask, abs)
+			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache})
 		}
 		dur := time.Since(start)
 		var se *fetch.StatusError
@@ -560,6 +553,9 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		priorNet = append(priorNet, page.NetworkSnapshot()...)
 		from := page.Referral(nextURL, nil)
 		navReferrer, navOrigin, alone = from.Referrer, from.Origin, from.Alone
+		if again = ""; page.PendingNav == "" && page.PendingReload {
+			again = "no-cache"
+		}
 		page.Close()
 		abs = nextURL
 	}
@@ -706,6 +702,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
+	ask := opt.asks
+	if opt.IframeDepth == 0 {
+		ask = &asks{Permissions: opt.Permissions, safe: fetch.Trustworthy(u)}
+		if (u.Scheme == "https" || u.Scheme == "http") && !opt.Opaque {
+			ask.site = fetch.Origin(u)
+		}
+	}
+	ctx = ask.withAsk(ctx)
 	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
 		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
 	if opt.Broadcast == nil {
@@ -730,6 +734,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
+		noDownloads:         opt.noDownloads,
 		lead:                opt.lead,
 		hidden:              opt.Hidden,
 		quiet:               opt.quiet,
@@ -760,6 +765,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		darkModeSet:         opt.DarkMode,
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
+		around:              opt.around,
+		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		charset:             opt.Charset,
 		came:                opt.came,
@@ -767,6 +774,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		spawn:               spawner(opt.Spawn),
 	}
 	out.srcdoc = opt.srcdoc
+	out.asks = ask
 	out.logLoad("document")
 	out.given = opt.given
 	out.begins(&opt, u)
@@ -907,7 +915,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		return nil, err
 	}
 	if len(preconnectHrefs) > 0 {
-		f.Preconnect(out.withClient(ctx), preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
+		f.Preconnect(fetch.WithAsk(out.withClient(ctx), nil), preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
 	}
 
 	sheetHrefSet := map[string]bool{}
@@ -1137,7 +1145,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.logLoad("parsed")
 		out.logLoad("DOMContentLoaded")
 		out.logLoad("load")
-		out.take(out.lookForIcon)
+		out.take(func() {
+			out.loaded = true // a runtime may come yet: from the console
+			out.lookForIcon()
+		})
 	}
 	out.take(func() {
 		if out.svgsDirty {
