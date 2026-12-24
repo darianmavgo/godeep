@@ -1521,7 +1521,9 @@
       const mine = def !== undefined && def.observed.has(low);
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
+      const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       D("setAttr", checkNode(this), n, v);
+      if (opens) _int.__opened(this, true);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
       if (mine) react(this, def.attribute, [low, old, v, null]);
@@ -1538,6 +1540,7 @@
       if (old === null) return;
       const who = watched(this, "attributes");
       D("removeAttr", checkNode(this), n);
+      if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
@@ -2653,6 +2656,8 @@
       return;
     }
     const a = tag === "a" ? el : (el.closest ? el.closest("a[href]") : null);
+    const s = tag === "a" ? null : el.closest("summary");
+    if (s && !(a && s.contains(a)) && _int.__fold(s)) return;
     if (a && a.hasAttribute("href")) {
       const rawHref = (a.getAttribute("href") || "").trim();
       if (!rawHref) return;

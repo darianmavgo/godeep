@@ -428,6 +428,11 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			}
 			return res
 		}
+		if cur.Tag == "summary" && p.fold(cur) {
+			res.Changed = true
+			p.consumePending(&res)
+			return res
+		}
 		if cur.Tag == "a" {
 			rawHref := strings.TrimSpace(cur.Get("href"))
 			if rawHref == "" || EditHost(cur) != nil {
@@ -464,6 +469,39 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		}
 	}
 	return res
+}
+
+// fold opens or closes the details that n is the heading of.
+func (p *Page) fold(n *dom.Node) bool {
+	d := n.Parent
+	if d == nil || d.Tag != "details" {
+		return false
+	}
+	for _, c := range d.Children {
+		if c == n {
+			break
+		}
+		if c.Tag == "summary" {
+			return false // that one is the heading
+		}
+	}
+	if p.Runtime != nil && p.JSDOM != nil {
+		_, _ = p.Runtime.Call("__foldByID", p.JSDOM.ID(n))
+		p.ConsumeDOMChanged()
+	} else if d.HasAttr("open") {
+		d.RemoveAttr("open")
+	} else {
+		d.SetAttr("open", "")
+		if name := d.Get("name"); name != "" {
+			p.Doc.Walk(func(o *dom.Node) {
+				if o != d && o.Tag == "details" && o.HasAttr("open") && o.Get("name") == name {
+					o.RemoveAttr("open")
+				}
+			})
+		}
+	}
+	p.Changed()
+	return true
 }
 
 // tabOn moves the focus as Tab does, into frames and out of them.
