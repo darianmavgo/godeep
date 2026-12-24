@@ -241,12 +241,16 @@ func keepHostKey(ctx context.Context, tab *proc.Table, env sh.Env, dataLabel str
 	return host
 }
 
-// storeOf opens godeep.db on the volume.
+// storeOf opens godeep.db on the volume, once that is the real one: what is
+// written to the one in memory is gone when the disk comes up.
 func storeOf(env sh.Env, dataLabel string) func(context.Context) (*settings.Store, error) {
 	return func(ctx context.Context) (*settings.Store, error) {
 		vol, err := env.FS.Open(ctx, dataLabel)
 		if err != nil {
 			return nil, err
+		}
+		if isStandIn(vol) {
+			return nil, errNoDisk
 		}
 		return settings.Open(vol), nil
 	}
