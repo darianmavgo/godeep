@@ -61,13 +61,8 @@ type OutlineItem struct {
 	Node  *dom.Node
 }
 
-// LoadFormPost submits sub through opt.Fetcher and loads the response HTML as
-// a live Page.
-func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, error) {
-	f := opt.Fetcher
-	if f == nil {
-		f = fetch.New()
-	}
+// Request is the request that sends the form.
+func (sub FormSubmission) Request() fetch.Request {
 	method := strings.ToUpper(strings.TrimSpace(sub.Method))
 	if method == "" {
 		method = http.MethodPost
@@ -83,12 +78,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	if origin != "" && method != http.MethodGet && method != http.MethodHead {
 		hdr.Set("Origin", origin)
 	}
-	start := time.Now()
-	load := ctx
-	if opt.Load != nil {
-		load = opt.Load
-	}
-	res, err := f.Do(load, fetch.Request{
+	return fetch.Request{
 		Method:          method,
 		URL:             sub.URL,
 		Header:          hdr,
@@ -97,7 +87,23 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 		InitiatorOrigin: origin,
 		Mode:            "navigate",
 		Dest:            "document",
-	})
+	}
+}
+
+// LoadFormPost submits sub through opt.Fetcher and loads the response HTML as
+// a live Page.
+func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, error) {
+	f := opt.Fetcher
+	if f == nil {
+		f = fetch.New()
+	}
+	req := sub.Request()
+	start := time.Now()
+	load := ctx
+	if opt.Load != nil {
+		load = opt.Load
+	}
+	res, err := f.Do(load, req)
 	dur := time.Since(start)
 	var se *fetch.StatusError
 	if err != nil && !(errors.As(err, &se) && res != nil && len(res.Body) > 0) {
@@ -124,7 +130,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 		}
 		page.PrependNetwork(NetworkEntry{
 			Kind:       "document",
-			Method:     method,
+			Method:     req.Method,
 			URL:        finalURL,
 			Status:     status,
 			DurationMS: dur.Milliseconds(),

@@ -1311,6 +1311,9 @@ func (p *Page) goLive() {
 	if p.onLive == nil {
 		return
 	}
+	if p.Runtime != nil && autofocuses(p.Doc) { // as the first picture is made, and not only at the end
+		_, _ = p.Runtime.Call("__autofocus")
+	}
 	p.liveTo.Store(true) // the owner may ask as soon as it has the page
 	if turn := p.onLive(p); turn != nil {
 		p.turn = turn
@@ -2676,6 +2679,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 9 && a[9] != nil {
 			redirect = fmt.Sprint(a[9])
 		}
+		cache := ""
+		if len(a) > 10 && a[10] != nil {
+			cache = fmt.Sprint(a[10])
+		}
 		if fetchMode == "no-cors" {
 			for k, vs := range reqHeader {
 				if k != "Referer" && !fetch.SafeHeader(k, strings.Join(vs, ", ")) {
@@ -2745,6 +2752,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Body:            bodyBytes,
 				Credentials:     creds,
 				Redirect:        redirect,
+				Cache:           cache,
 				InitiatorOrigin: initiatorOrigin,
 				Mode:            fetchMode,
 				Dest:            "empty",

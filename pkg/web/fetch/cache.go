@@ -87,22 +87,23 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 	if strings.EqualFold(strings.TrimSpace(r.Mode), "cors") && Origin(u) != r.InitiatorOrigin {
 		key = "cors " + r.InitiatorOrigin + " " + r.credentials() + " " + key // the answer can be for this origin only
 	}
-	if res, ok := c.get(key, f.now()); ok {
-		return res, nil
+	key = partitionOf(ctx) + key
+	mode := strings.ToLower(r.Cache)
+	old := c.find(key)
+	if old != nil && mode != "reload" && (mode == "force-cache" || mode == "only-if-cached" || mode != "no-cache" && old.usable(f.now(), pageOf(ctx), r.Dest)) {
+		c.hits.Add(1)
+		return cloneResponse(old.res, true), nil
 	}
-	c.misses.Add(1)
 
 	r.keep = c.maxEntry
 	fk, share := flightKey(r, u)
 	if !share || r.OnHead != nil {
-		res, err := f.doHTTP(ctx, r, method, u)
-		f.store(c, key, res, err)
-		return res, err
+		return f.ask(ctx, c, key, old, r, method, u)
 	}
 	for {
 		call, leader := f.flight.join(fk)
 		if leader {
-			return f.lead(ctx, c, key, fk, call, r, method, u)
+			return f.lead(ctx, c, key, fk, call, old, r, method, u)
 		}
 		select {
 		case <-call.done:
@@ -114,34 +115,24 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 			continue
 		}
 		c.shared.Add(1)
-		return cloneResponse(call.res, false), call.err
+		return cloneResponse(call.res, call.res != nil && call.res.FromCache), call.err
 	}
 }
 
 // lead performs the network request for a flight and hands its result to
 // every caller that joined it.
-func (f *Fetcher) lead(ctx context.Context, c *lruCache, key, fk string, call *flightCall, r Request, method string, u *url.URL) (res *Response, err error) {
+func (f *Fetcher) lead(ctx context.Context, c *lruCache, key, fk string, call *flightCall, old *cacheEntry, r Request, method string, u *url.URL) (res *Response, err error) {
 	err = errors.New("fetch: shared request aborted")
 	shared := false
 	func() {
 		defer func() { shared = f.flight.finish(fk, call, res, err) }()
-		res, err = f.doHTTP(ctx, r, method, u)
-		f.store(c, key, res, err)
+		res, err = f.ask(ctx, c, key, old, r, method, u)
 	}()
 	if shared {
 		// call.res is read by the waiters: give this caller its own copy.
-		return cloneResponse(res, false), err
+		return cloneResponse(res, res != nil && res.FromCache), err
 	}
 	return res, err
-}
-
-func (f *Fetcher) store(c *lruCache, key string, res *Response, err error) {
-	if err != nil || res == nil || res.partial {
-		return
-	}
-	if ttl, ok := cacheTTL(key[strings.LastIndexByte(key, ' ')+1:], res); ok {
-		c.put(key, res, f.now().Add(ttl))
-	}
 }
 
 func isContextErr(err error) bool {
@@ -152,7 +143,7 @@ func isContextErr(err error) bool {
 // stored in, the cache: a plain GET without a body, range, credentials
 // header, conditional or request-side cache bypass.
 func cacheableRequest(method string, r Request) bool {
-	if method != http.MethodGet || len(r.Body) > 0 {
+	if method != http.MethodGet || len(r.Body) > 0 || strings.EqualFold(r.Cache, "no-store") {
 		return false
 	}
 	for k := range r.Header {
@@ -365,7 +356,31 @@ type cacheEntry struct {
 	key     string
 	res     *Response // owned by the cache, never handed out
 	size    int64
-	expires time.Time
+	fresh   time.Time // used without asking until then
+	expires time.Time // and until then by the page that got it, and by what is of no page
+	page    *url.URL  // of the page that got it: one of its own for each load
+}
+
+// newEntry is res, which the cache has from now on, received at now for page.
+func newEntry(key string, res *Response, now time.Time, page *url.URL) *cacheEntry {
+	e := &cacheEntry{key: key, res: res, size: entrySize(key, res), fresh: freshUntil(res.Header, now), page: page}
+	if ttl, ok := cacheTTL(addressIn(key), res); ok {
+		e.expires = now.Add(ttl)
+	}
+	return e
+}
+
+// usable reports whether e answers a request of page for dest without asking.
+func (e *cacheEntry) usable(now time.Time, page *url.URL, dest string) bool {
+	switch {
+	case page == nil && e.page == nil:
+		return now.Before(e.expires)
+	case now.Before(e.fresh):
+		return true
+	case page != nil && page == e.page && dest != "" && !strings.EqualFold(dest, "empty"):
+		return now.Before(e.expires)
+	}
+	return false
 }
 
 // lruCache is a bounded, thread-safe LRU of responses.
@@ -403,43 +418,30 @@ func entrySize(key string, res *Response) int64 {
 	return n
 }
 
-// get returns a copy of the live entry for key.
-func (c *lruCache) get(key string, now time.Time) (*Response, bool) {
-	c.mu.Lock()
-	el, ok := c.items[key]
-	if !ok {
-		c.mu.Unlock()
-		return nil, false
-	}
-	e := el.Value.(*cacheEntry)
-	if !now.Before(e.expires) {
-		c.removeLocked(el)
-		c.mu.Unlock()
-		return nil, false
-	}
-	c.ll.MoveToFront(el)
-	res := e.res
-	c.mu.Unlock()
-	c.hits.Add(1)
-	// e.res is never modified after put, so copying outside the lock is safe.
-	return cloneResponse(res, true), true
-}
-
-// put stores a private copy of res under key until expires.
-func (c *lruCache) put(key string, res *Response, expires time.Time) {
-	own := cloneResponse(res, false)
-	size := entrySize(key, own)
-	if size > c.maxEntry || size > c.maxBytes {
-		return
-	}
-	e := &cacheEntry{key: key, res: own, size: size, expires: expires}
+// find returns the entry for key, fresh or not, or nil. It is never modified.
+func (c *lruCache) find(key string) *cacheEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if old, ok := c.items[key]; ok {
+	el, ok := c.items[key]
+	if !ok {
+		return nil
+	}
+	c.ll.MoveToFront(el)
+	return el.Value.(*cacheEntry)
+}
+
+// put keeps e, which is the cache's own from now on.
+func (c *lruCache) put(e *cacheEntry) {
+	if e.size > c.maxEntry || e.size > c.maxBytes {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if old, ok := c.items[e.key]; ok {
 		c.removeLocked(old)
 	}
-	c.items[key] = c.ll.PushFront(e)
-	c.bytes += size
+	c.items[e.key] = c.ll.PushFront(e)
+	c.bytes += e.size
 	for c.bytes > c.maxBytes || c.ll.Len() > c.maxEntries {
 		c.removeLocked(c.ll.Back())
 	}

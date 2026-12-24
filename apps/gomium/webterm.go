@@ -226,10 +226,11 @@ type WebTermEval struct {
 
 // WebSession holds an active interactive pure-Go browser session for webterm.
 type WebSession struct {
-	opt     *WebTermOptions
-	env     WebTermEnv
-	fetcher *fetch.Fetcher
-	store   *settings.Store
+	opt       *WebTermOptions
+	env       WebTermEnv
+	fetcher   *fetch.Fetcher
+	store     *settings.Store
+	stopCache func() <-chan struct{} // nil: nothing is kept on disk
 
 	page     *content.Page
 	focused  *webdom.Node
@@ -268,13 +269,23 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 		Dial:      env.Dial,
 		ReadLocal: env.ReadFile,
 	}
-	return &WebSession{
+	s := &WebSession{
 		opt:     opt,
 		env:     env,
 		fetcher: f,
 		store:   st,
 		histAt:  -1,
-	}, nil
+	}
+	if st != nil {
+		s.stopCache = KeepOnDisk(f, st, func(_ string, fn func(context.Context)) {
+			if env.Spawn != nil {
+				env.Spawn(fn)
+			} else {
+				go fn(ctx)
+			}
+		})
+	}
+	return s, nil
 }
 
 // Close releases the current page's JS runtime and sockets.
@@ -284,6 +295,12 @@ func (s *WebSession) Close() {
 		s.page = nil
 	}
 	s.focused = nil
+	if s.stopCache != nil {
+		select {
+		case <-s.stopCache():
+		case <-time.After(3 * time.Second): // the files are fetched again
+		}
+	}
 }
 
 // Open loads target into the session, settling timers and async fetches.
