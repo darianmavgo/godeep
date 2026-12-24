@@ -245,13 +245,12 @@ func (s *Styler) retryHas(n *dom.Node, rec *record) {
 // matchHasRules tries the compounds with :has() on n. need is how much to
 // restyle given the bits that differ from old.
 func (s *Styler) matchHasRules(n *dom.Node, old uint64) (bits uint64, need restyle) {
-	for i := range s.rs.feat.has {
-		h := &s.rs.feat.has[i]
-		if !s.matchHasCompound(h, n) {
-			continue
+	f := &s.rs.feat
+	f.anchors.each(n, func(i int) {
+		if s.matchHasCompound(&f.has[i], n) {
+			bits ^= 1 << (i & 63)
 		}
-		bits ^= 1 << (i & 63)
-	}
+	})
 	if diff := bits ^ old; diff != 0 {
 		need = restyleSelf
 		for i := range s.rs.feat.has {
@@ -696,7 +695,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
-	share := !foreign && n.Top == 0 && n.Get("style") == "" && n.Get("bgcolor") == "" && n.Get("dir") == ""
+	share := !foreign && n.Top == 0 && n.Get("style") == "" && !n.HasAttr("bgcolor") && n.Get("dir") == "" && !hinted(n)
 	switch n.Tag {
 	case "table", "td", "th", "tr", "form", "bdi":
 		share = false
