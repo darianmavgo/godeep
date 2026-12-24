@@ -151,7 +151,7 @@
   }
   put("Highlight", Highlight);
 
-  // Captions: the lists and cues that players fill; GoFar doesn't draw them.
+  // Captions: the lists and cues that players fill; Gomium doesn't draw them.
   class TextTrackCue extends EventTarget {
     id = ""; startTime = 0; endTime = 0; pauseOnExit = false; track = null; onenter = null; onexit = null;
     constructor(key) { super(); if (key !== make) throw new TypeError("Illegal constructor"); }

@@ -20,7 +20,7 @@
 //	                         focus.session       focus_session     key current: start and end
 //	                         focus.config        focus_config      per-target enforcement (hosts_file, firewall, ...)
 //	cached files (blobs)     cache table         cache_usage       s.Cache(ns).Get/Put/Prune
-//	gofar's HTTP cache       hash table          hash_usage        s.Hash().Get/Put/Evict (hash.go)
+//	gomium's HTTP cache       hash table          hash_usage        s.Hash().Get/Put/Evict (hash.go)
 //	desktop style sheets     desktop.styles      desktop_styles    key: style name; value: StyleSheet (.gss text)
 //	the desktop's style      desktop.style       desktop_styles    key current: the style name `desktop` uses
 //	keybinding profiles      keybind.profiles    keybind_profiles  key: profile name (macos, omarchy, …); apps/keybind
@@ -169,7 +169,7 @@ var migrations = []string{
 		SELECT substr(ns, 5) AS package, key, value, updated
 		FROM settings WHERE ns GLOB 'pkg.*';`,
 	// 3: the dev tool's variables and keys (cmd/godev), and a cache of blobs:
-	// files an app fetched or made and can make again (gofar's HTTP
+	// files an app fetched or made and can make again (gomium's HTTP
 	// cache), by namespace and key, evicted least recently used first.
 	`DROP VIEW IF EXISTS dev_build;
 	CREATE VIEW dev_build AS
@@ -654,7 +654,7 @@ var migrations = []string{
 		table_name TEXT NOT NULL,
 		PRIMARY KEY (path, table_name)
 	) WITHOUT ROWID`,
-	// hash (hash.go): a blob cache after Chromium's disk cache, gofar's
+	// hash (hash.go): a blob cache after Chromium's disk cache, gomium's
 	// HTTP cache: rows by a 64-bit hash of the key, the value last so the
 	// LRU never reads it. hash_lru makes finding the least recently used
 	// entries an index walk (0.17 ms for 256 of 50k entries, 39 ms
@@ -734,6 +734,9 @@ var migrations = []string{
 	webPartitionedSchema,
 	// web_indexeddb, web_indexeddb_records: what pages keep with indexedDB (idb.go).
 	webIDBSchema,
+	// The browser was GoFar until 2026-12-24: its choices, under its new name
+	// too. The old rows stay for the builds before that.
+	gomiumSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

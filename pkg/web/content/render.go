@@ -1269,7 +1269,7 @@ func hasWord(s, word string) bool {
 }
 
 // isNonScreenMedia reports whether a stylesheet's media attribute exclusively
-// targets non-screen media (e.g. "print", "speech", "aural") so GoFar can skip
+// targets non-screen media (e.g. "print", "speech", "aural") so Gomium can skip
 // downloading and parsing it.
 func isNonScreenMedia(media string) bool {
 	media = strings.TrimSpace(media)

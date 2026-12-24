@@ -9,7 +9,7 @@ import (
 // and then has its old frame again.
 func TestSetFullscreen(t *testing.T) {
 	m := macScene(t, 2)
-	w := put(m, "GoFar", image.Rect(400, 400, 1400, 1100), true)
+	w := put(m, "Gomium", image.Rect(400, 400, 1400, 1100), true)
 	was := w.frame()
 	m.setFullscreen(w, false)
 	if w.fullscreen != 0 || w.frame() != was {

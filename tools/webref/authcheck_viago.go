@@ -14,10 +14,10 @@ import (
 
 // Via-Go crosscheck: Chromium runs the page, but its MI613e batchexecute is
 // paused (CDP Fetch domain), re-sent byte for byte with Chromium's headers
-// and cookies through Go's standard net/http (the TLS and HTTP/2 stack GoFar
+// and cookies through Go's standard net/http (the TLS and HTTP/2 stack Gomium
 // uses), and Google's answer is handed back to the page. If Chromium still
 // gets an accepted lookup, Go's network fingerprint is not what Google
-// rejects; the difference is in what GoFar's JS sends.
+// rejects; the difference is in what Gomium's JS sends.
 
 // ViaGoResult records the relayed request.
 type ViaGoResult struct {

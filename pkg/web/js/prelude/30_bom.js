@@ -5001,7 +5001,7 @@
     if (!(k in g)) define(g, k, C);
   }
 
-  // Left out are those a page looks for before it constructs one and GoFar can't
+  // Left out are those a page looks for before it constructs one and Gomium can't
   // make (URLPattern, SharedWorker, MediaRecorder, ScrollTimeline, ...): the page
   // then takes its other way.
   // Standard WebIDL non-constructible interface objects (WebIDL §3.7.2:

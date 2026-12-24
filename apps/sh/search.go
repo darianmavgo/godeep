@@ -492,8 +492,8 @@ func sqlEscapeLike(s string) string {
 	return r.Replace(strings.ToLower(s))
 }
 
-// searchWebHits queries GoFar bookmarks and history in godeep.db (tables
-// web_bookmarks and optional web_history, plus browser/gofar settings entries).
+// searchWebHits queries Gomium bookmarks and history in godeep.db (tables
+// web_bookmarks and optional web_history, plus browser/gomium settings entries).
 func searchWebHits(ctx context.Context, st *settings.Store, q string, limit int) []webSearchHit {
 	if st == nil || limit <= 0 {
 		return nil
@@ -549,9 +549,9 @@ func searchWebHits(ctx context.Context, st *settings.Store, q string, limit int)
 		}
 	}
 
-	// 3. Fallback: check settings namespaces ("gofar", "browser") for stored bookmark/history entries.
+	// 3. Fallback: check settings namespaces ("gomium", "browser") for stored bookmark/history entries.
 	if len(out) < limit {
-		for _, ns := range []string{"gofar", "browser"} {
+		for _, ns := range []string{"gomium", "gofar", "browser"} {
 			items, err := st.List(ctx, ns)
 			if err != nil {
 				continue
@@ -711,7 +711,7 @@ func (a *searchApp) find(q string) {
 	}
 	for _, wh := range searchWebHits(a.ctx, st, q, 12) {
 		wh := wh
-		a.hits = append(a.hits, searchHit{wh.Kind, wh.Title, wh.URL, func() { a.dk.openGoFar(a.ctx, wh.URL) }})
+		a.hits = append(a.hits, searchHit{wh.Kind, wh.Title, wh.URL, func() { a.dk.openGomium(a.ctx, wh.URL) }})
 	}
 	found, err := findFiles(a.ctx, a.dk.env, st, q, 40)
 	if err != nil {

@@ -202,7 +202,7 @@ func (p *selParser) list(nested bool) ([]Selector, error) {
 }
 
 // forgivingList is the argument of :is() and :where(). A selector in it that
-// GoFar doesn't know matches nothing, and the others still count.
+// Gomium doesn't know matches nothing, and the others still count.
 func (p *selParser) forgivingList() []Selector {
 	var out []Selector
 	for {

@@ -132,9 +132,9 @@ const settingsUsage = `usage: settings                           what godeep.db 
        settings cat NAME                 a config file (godeep.conf, rc)
        settings put NAME VOLUME:PATH     store a file as config file NAME (yaml, toml, json, xml, ini, csv, txt are projected into tables)
        settings import VOLUME:PATH       read that file once and store it the same way, under its path
-       settings cache                    the cache table's namespaces and sizes, and the hash table (gofar's HTTP cache)
+       settings cache                    the cache table's namespaces and sizes, and the hash table (gomium's HTTP cache)
        settings cache prune NS BYTES     evict NS's least recently used entries down to BYTES (e.g. 50M)
-       settings cache clear NS           empty cache namespace NS (hash: gofar's HTTP cache)
+       settings cache clear NS           empty cache namespace NS (hash: gomium's HTTP cache)
        settings targets NS               every target's value of NS's keys ("" is every platform)
        settings -for TARGET ls|get|set|rm …   as target TARGET (darwin, darwin/arm64, godeep/arm64):
                                          ls and get show what it reads; set and rm change its own value`
@@ -282,7 +282,7 @@ func settingsCache(ctx context.Context, out io.Writer, st *settings.Store, args 
 			fmt.Fprintf(tw, "%s\t%d\t%s\n", c.NS, c.Entries, humanBytes(c.Bytes))
 		}
 		if h.Entries > 0 {
-			fmt.Fprintf(tw, "hash (gofar http)\t%d\t%s\n", h.Entries, humanBytes(h.Bytes))
+			fmt.Fprintf(tw, "hash (gomium http)\t%d\t%s\n", h.Entries, humanBytes(h.Bytes))
 		}
 		return tw.Flush()
 	case args[0] == "prune" && len(args) == 3:

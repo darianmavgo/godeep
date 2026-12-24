@@ -1,7 +1,7 @@
 // Command nofakes fails when the repository contains fake hardware: a
 // stand-in for a device, its registers, its firmware, a disk or a display,
 // in tests or anywhere else (CLAUDE.md, "No fake hardware"). Web-technology
-// drivers (pkg/web, apps/gofar: OAuth/OIDC, fetch, cookies, media capture)
+// drivers (pkg/web, apps/gomium: OAuth/OIDC, fetch, cookies, media capture)
 // follow the same rule: no stand-in for the server, the network or the
 // camera/microphone on the other side (docs/04-multi-agent-testing-workflow.md
 // §1). make test runs it first.
@@ -62,13 +62,13 @@ var reFakeName = regexp.MustCompile(`^(?i:fake|mock|stub|dummy|sim(ulat)?)[A-Z_]
 // godeep's hardware interfaces: a test type with all of one's methods is
 // a stand-in for that hardware.
 var hwInterfaces = map[string][]string{
-	"mmio.Regs":       {"Read32", "Write32"},
-	"rtkit.Mailbox":   {"Send", "Recv"},
-	"block.Device":    {"BlockSize", "Blocks", "ReadBlocks"},
-	"gpu.Display":     {"Size", "NewSurface", "Show"},
-	"gpu.Surface":     {"Bounds", "Pix", "Stride", "Present"},
-	"netdev.NIC":      {"MAC", "MTU", "Send", "Recv"},
-	"irq.Controller":  {"Enable", "Disable"},
+	"mmio.Regs":                   {"Read32", "Write32"},
+	"rtkit.Mailbox":               {"Send", "Recv"},
+	"block.Device":                {"BlockSize", "Blocks", "ReadBlocks"},
+	"gpu.Display":                 {"Size", "NewSurface", "Show"},
+	"gpu.Surface":                 {"Bounds", "Pix", "Stride", "Present"},
+	"netdev.NIC":                  {"MAC", "MTU", "Send", "Recv"},
+	"irq.Controller":              {"Enable", "Disable"},
 	"dma.IOMMU":                   {"Map", "Unmap"},
 	"input.Source":                {"Subscribe", "InputKind"},
 	"disk (io.ReaderAt+WriterAt)": {"ReadAt", "WriteAt"},

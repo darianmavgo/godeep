@@ -78,9 +78,9 @@ OAuth 2.0 (RFC 6749, 2012), OpenID Connect (2014), and PKCE (RFC 7636, 2015) loo
 - **What happens:** Assigning `u.search = "?..."` on `new URL(...)` fails to re-sync `u.searchParams`; assigning `location.hash` fails to fire `hashchange` or update Go (breaking OAuth Implicit `#access_token=...` callbacks); `location.replace()` pushes duplicate history entries (breaking Back button loops on OAuth redirects); and `history.back()` triggers a full network reload instead of `PopStateEvent`.
 
 ### 11. Impossible TLS + User-Agent + Client-Hints Fingerprint *(Already Solved in `godeep`!)*
-- **Where:** `chromiumgo/net/fetch/fetch.go:71-86`, `chromiumgo/cmd/chromiumgo-engine/main.go:73`, `chromiumgo/v8/js/prelude/30_bom.js:505-527` vs **`godeep/apps/gofar/req.go:65-103`**
+- **Where:** `chromiumgo/net/fetch/fetch.go:71-86`, `chromiumgo/cmd/chromiumgo-engine/main.go:73`, `chromiumgo/v8/js/prelude/30_bom.js:505-527` vs **`godeep/apps/gomium/req.go:65-103`**
 - **What happens:** `chromiumgo-engine` sends a **macOS Safari 18** HTTP `User-Agent` over Go stdlib `crypto/tls` (Go JA3/JA4 TLS & Go HTTP/2 SETTINGS fingerprint, no Brotli `br`), while JS `navigator` claims `vendor: "Google Inc."`, `brands: ["Chromium 131", "Google Chrome 131"]`, `architecture: "x86"` on an ARM64 M1 Mac, and sends zero `Sec-CH-UA` HTTP headers! Auth providers' risk engines (Google BotGuard, Okta ThreatInsight, Auth0 Attack Protection, Cloudflare) immediately flag this contradictory fingerprint.
-- **How merging fixes it immediately:** `godeep/apps/gofar/req.go` **already wraps `github.com/imroc/req/v3` + `refraction-networking/utls` + `andybalholm/brotli` + `quic-go`** with `c.ImpersonateChrome()` / `ImpersonateSafari()` matching TLS cipher suites, ALPN, HTTP/2 frame settings, Brotli compression, and `Sec-CH-UA` headers—while dialing over `godeep`'s `cap.Net`!
+- **How merging fixes it immediately:** `godeep/apps/gomium/req.go` **already wraps `github.com/imroc/req/v3` + `refraction-networking/utls` + `andybalholm/brotli` + `quic-go`** with `c.ImpersonateChrome()` / `ImpersonateSafari()` matching TLS cipher suites, ALPN, HTTP/2 frame settings, Brotli compression, and `Sec-CH-UA` headers—while dialing over `godeep`'s `cap.Net`!
 
 ---
 

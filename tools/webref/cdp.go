@@ -265,7 +265,7 @@ func CaptureChrome(ctx context.Context, chromePath, targetURL string, width, hei
 	}
 
 	sess, err := startChrome(ctx, chromePath, width, height, false,
-		"--disable-lcd-text", "--font-render-hinting=none") // GoFar smooths letters in gray and keeps their shapes
+		"--disable-lcd-text", "--font-render-hinting=none") // Gomium smooths letters in gray and keeps their shapes
 	if err != nil {
 		return nil, err
 	}
