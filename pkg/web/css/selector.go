@@ -287,7 +287,7 @@ func (p *selParser) compound() (Compound, string, error) {
 				if name == "-webkit-input-placeholder" {
 					name = "placeholder"
 				}
-				if (name == "before" || name == "after" || name == "placeholder" || name == "marker") && pseudoElem == "" && p.peek() != '(' {
+				if (name == "before" || name == "after" || name == "placeholder" || name == "marker" || name == "backdrop") && pseudoElem == "" && p.peek() != '(' {
 					pseudoElem = name
 					continue
 				}
