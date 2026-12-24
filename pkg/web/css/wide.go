@@ -107,6 +107,8 @@ func inheritProp(st, from *Style, id propID) {
 		st.BoxSizing = from.BoxSizing
 	case propPosition:
 		st.Position = from.Position
+	case propBlendMode:
+		st.Blend, st.Isolated = from.Blend, st.Isolated || from.Blend != ""
 	case propIsolation:
 		st.Isolated = from.Isolated
 	case propZIndex:
