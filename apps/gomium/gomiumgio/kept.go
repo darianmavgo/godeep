@@ -118,6 +118,7 @@ func (w *Tab) dropKept(i int) {
 
 // showKept shows k, the page of the i-th entry, as it was.
 func (w *Tab) showKept(k *keptPage, i int) {
+	w.sentOn()
 	w.mark()
 	w.at = i
 	w.referral(false)
