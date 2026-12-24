@@ -42,7 +42,7 @@ span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub,
 button, input, select, textarea { display: inline-block; }
 slot { display: contents; }
 iframe { border: 2px inset #eeeeee; }
-input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: fieldtext; text-align: start; white-space: normal; word-break: normal; overflow-wrap: normal; }
+input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: fieldtext; text-align: start; white-space: normal; word-break: normal; overflow-wrap: normal; text-indent: 0; }
 button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset light-dark(#767676, #858585); background-color: light-dark(#efefef, #6b6b6b); color: buttontext; text-align: center; }
 input::placeholder, textarea::placeholder { color: #757575; }
 input { padding: 1px 2px; border: 2px inset light-dark(#767676, #858585); background-color: field; }

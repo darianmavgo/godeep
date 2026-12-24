@@ -984,7 +984,7 @@
       const p = styleProp(n);
       if (!p) return;
       v = v === null || v === undefined ? "" : String(v);
-      if (v === "" && !p.startsWith("--")) { this.removeProperty(p); return; }
+      if (v === "") { this.removeProperty(p); return; } // also --x, which " " leaves empty
       prio = String(prio === undefined || prio === null ? "" : prio).toLowerCase();
       if (prio !== "" && prio !== "important") return;
       const val = __cssom("value", p, v);

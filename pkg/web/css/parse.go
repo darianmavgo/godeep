@@ -703,7 +703,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "scroll-margin", "scroll-margin-top", "scroll-padding", "scroll-padding-top", "overflow-anchor", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
-		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
+		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "object-position", "text-indent", "text-wrap-style", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
 		"font-size", "font-weight", "font-style", "font-family",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
@@ -713,6 +713,22 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit(prop, val, imp, order, out)
 	case "-webkit-transform", "-webkit-transform-origin":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
+	case "text-wrap", "text-wrap-mode":
+		style := "auto"
+		for _, w := range strings.Fields(strings.ToLower(val)) {
+			switch w {
+			case "nowrap":
+				emit("white-space", "nowrap", imp, order, out)
+			case "balance", "pretty", "stable":
+				style = w
+			}
+		}
+		if parseWide(val) != notWide || strings.Contains(val, "var(") {
+			style = val
+		}
+		if prop == "text-wrap" {
+			emit("text-wrap-style", style, imp, order, out)
+		}
 	case "word-wrap":
 		emit("overflow-wrap", val, imp, order, out)
 	case "line-clamp":

@@ -132,6 +132,7 @@ var animatables = func() []animatable {
 		out.FontWeight = int(math.Round(mixed(float64(a.FontWeight), float64(b.FontWeight), k)))
 	})
 	number("letter-spacing", none, func(s *Style) *float64 { return &s.LetterSpacing })
+	length("text-indent", func(s *Style) *Length { return &s.TextIndent })
 	number("word-spacing", none, func(s *Style) *float64 { return &s.WordSpacing })
 	number("flex-grow", 0, func(s *Style) *float64 { return &s.FlexGrow })
 	number("flex-shrink", 0, func(s *Style) *float64 { return &s.FlexShrink })
