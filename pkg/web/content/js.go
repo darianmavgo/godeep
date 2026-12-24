@@ -481,6 +481,9 @@ func (p *Page) EnsureJS() error {
 		p.Runtime = nil
 		return err
 	}
+	if p.motions.missed {
+		p.stylesDirty = true // to begin them, after the scripts that listen for it
+	}
 	return nil
 }
 
@@ -1412,10 +1415,20 @@ func (p *Page) boxIndex() *layout.Index {
 	return p.boxes
 }
 
+// boxless reports whether n has no box though what is in it is shown.
+func (p *Page) boxless(n *dom.Node) bool {
+	p.ensureBox()
+	st := p.Styles[n]
+	return st != nil && st.Display == "contents"
+}
+
 // Rect returns the border box of n relative to the viewport: its own box,
 // including atomic inline boxes on line runs (buttons, inputs), or for an
 // inline element the union of its line fragments.
 func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
+	if p.boxless(n) {
+		return 0, 0, 0, 0, false
+	}
 	x, y, w, h, ok = p.boxIndex().NodeRect(n)
 	if !ok {
 		return 0, 0, 0, 0, false
@@ -1428,6 +1441,9 @@ func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
 // Rects returns the boxes n is in, as x, y, w and h of each, relative to the
 // viewport: an inline element has one on each line.
 func (p *Page) Rects(n *dom.Node) []float64 {
+	if p.boxless(n) {
+		return nil
+	}
 	ix := p.boxIndex()
 	dx, dy := -p.scrollX, ix.ShownAt(n, p.view())-p.scrollY
 	var out []float64
@@ -1440,6 +1456,9 @@ func (p *Page) Rects(n *dom.Node) []float64 {
 
 // FlatRect is Rect without what transforms do to the size of n.
 func (p *Page) FlatRect(n *dom.Node) (x, y, w, h float64, ok bool) {
+	if p.boxless(n) {
+		return 0, 0, 0, 0, false
+	}
 	x, y, w, h, ok = p.boxIndex().NodeRect(n)
 	if ok {
 		x, y = x-p.scrollX, y+p.boxIndex().ShownAt(n, p.view())-p.scrollY

@@ -333,13 +333,7 @@ func mainJustify(st *css.Style) string {
 	if !strings.HasSuffix(st.FlexDirection, "-reverse") {
 		return st.JustifyContent
 	}
-	switch st.JustifyContent {
-	case "", "normal", "stretch", "flex-start":
-		return "flex-end"
-	case "flex-end":
-		return "flex-start"
-	}
-	return st.JustifyContent
+	return opposite(st.JustifyContent)
 }
 
 // justify shares free room, which there may be less than none of, among the
@@ -349,7 +343,7 @@ func justify(boxes []*Box, how string, freeX, freeY float64) {
 		return
 	}
 	at, step := 0.0, 0.0
-	switch how {
+	switch aligned(how, freeX+freeY) {
 	case "center":
 		at = 0.5
 	case "flex-end":
@@ -381,6 +375,10 @@ func (e *engine) stretch(b *Box, by float64) {
 	b.ContentH += by
 	defer e.placeAgain(b)
 	st := b.Style
+	if b.tracks != nil && by > 0 {
+		e.stretchTracks(b, by)
+		return
+	}
 	if by <= 0 || st == nil || b.Anon || !strings.HasSuffix(st.Display, "flex") {
 		if n := b.Node; by > 0 && st != nil && !b.Anon && n != nil && !strings.HasSuffix(st.Display, "grid") && (n.Tag == "button" || n.Tag == "input" || IsMenu(n)) {
 			shiftBoxContents(b, 0, by/2) // it stays in the middle
@@ -420,7 +418,7 @@ func (e *engine) stretch(b *Box, by float64) {
 		}
 		at := 0.0
 		if grow == 0 && autos == 0 {
-			switch mainJustify(st) {
+			switch strings.TrimPrefix(mainJustify(st), "safe ") {
 			case "center":
 				at = by / 2
 			case "flex-end":
@@ -447,29 +445,37 @@ func (e *engine) stretch(b *Box, by float64) {
 		}
 		return
 	}
-	if st.FlexWrap == "wrap" || st.FlexWrap == "wrap-reverse" {
-		return
-	}
 	for _, c := range items {
 		by := by - e.stretchPart(c, b.ContentH)
-		align := st.AlignItems
-		if !c.Anon && c.Style != nil && c.Style.AlignSelf != "" && c.Style.AlignSelf != "auto" {
-			align = c.Style.AlignSelf
+		e.moreRoom(c, st, by, b.ContentH)
+	}
+}
+
+// moreRoom aligns c, which is in its place in a row of a flex box or a grid
+// with the style st, again when the row gets higher by by and is room high.
+func (e *engine) moreRoom(c *Box, st *css.Style, by, room float64) {
+	align := st.AlignItems
+	auto := [2]bool{}
+	if !c.Anon && c.Style != nil {
+		if s := c.Style.AlignSelf; s != "" && s != "auto" {
+			align = s
 		}
-		top, bottom := autoMargin(c, 0), autoMargin(c, 2)
-		switch {
-		case top && bottom:
-			shiftBox(c, 0, by/2)
-		case top:
-			shiftBox(c, 0, by)
-		case bottom:
-		case align == "center":
-			shiftBox(c, 0, by/2)
-		case align == "flex-end":
-			shiftBox(c, 0, by)
-		case (align == "stretch" || align == "") && (c.Anon || c.Style == nil || c.Style.Height.Unit == css.UnitAuto):
-			e.stretch(c, upTo(c, by, b.ContentH))
-		}
+		auto = [2]bool{c.Style.Margin[0].Unit == css.UnitAuto, c.Style.Margin[2].Unit == css.UnitAuto}
+	}
+	align = strings.TrimPrefix(align, "safe ")
+	switch {
+	case auto[0] && auto[1]:
+		shiftBox(c, 0, by/2)
+	case auto[0]:
+		shiftBox(c, 0, by)
+	case auto[1]:
+	case align == "center":
+		shiftBox(c, 0, by/2)
+	case align == "flex-end":
+		shiftBox(c, 0, by)
+	case strings.HasSuffix(st.Display, "grid") && !c.Anon && (c.Image != nil || c.Style != nil && c.Style.AspectRatio > 0): // it keeps its shape
+	case (align == "stretch" || align == "") && (c.Anon || c.Style == nil || c.Style.Height.Unit == css.UnitAuto):
+		e.stretch(c, upTo(c, by, room))
 	}
 }
 

@@ -321,6 +321,14 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return strconv.Itoa(st.Order)
 	case "justify-content":
 		return st.JustifyContent
+	case "align-content":
+		return or(st.AlignContent, "normal")
+	case "grid-auto-flow":
+		return or(st.GridAutoFlow, "row")
+	case "grid-auto-columns":
+		return or(st.GridAutoCols, "auto")
+	case "grid-auto-rows":
+		return or(st.GridAutoRows, "auto")
 	case "justify-items":
 		return st.JustifyItems
 	case "justify-self":

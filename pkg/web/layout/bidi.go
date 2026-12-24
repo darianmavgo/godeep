@@ -190,7 +190,7 @@ func turnLine(runs []Run, left bool) {
 	end := true // the spaces at the end go with the block
 	for i := len(runs) - 1; i >= 0; i-- {
 		r := &runs[i]
-		if end = end && r.Box == nil && r.ImgW == 0 && strings.TrimSpace(r.Text) == ""; end {
+		if end = end && r.Box == nil && !r.picture() && strings.TrimSpace(r.Text) == ""; end {
 			r.level = 0
 			if left {
 				r.level = 1

@@ -363,6 +363,7 @@ func placeGridTracks(sizes []float64, at, room, gap float64, how string) []float
 		}
 	}
 	free := room - used - gap*float64(max(count-1, 0))
+	how = aligned(how, free)
 	switch {
 	case how == "center":
 		at += free / 2
@@ -447,16 +448,29 @@ func (e *engine) gridItems(n *dom.Node, abs *[]*dom.Node) []*dom.Node {
 	return items
 }
 
-// placeGridItems gives every item its cells, in cols columns or more if an
-// item needs them.
-func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols int) (placed []gridPlaced, ncols, rows int) {
+// placeGridItems gives every item its cells, in a template of cols columns and
+// high rows or more if an item needs them. flow is grid-auto-flow.
+func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols, high int, flow string) (placed []gridPlaced, ncols, rows int) {
 	if areas != nil {
 		cols, rows = max(cols, areas.cols), areas.rows
+	}
+	given := rows // by the areas
+	down, dense := strings.HasPrefix(flow, "column"), strings.HasSuffix(flow, "dense")
+	if down {
+		rows = max(rows, high, 1)
 	}
 	cols = max(cols, 1)
 	ncols = cols
 	placed = make([]gridPlaced, len(items))
 	hasRow, hasCol := make([]bool, len(items)), make([]bool, len(items))
+	if down { // it is a grid whose rows and columns change places
+		defer func() {
+			for i := range placed {
+				placed[i].turn()
+			}
+			ncols, rows = rows, ncols
+		}()
+	}
 	for i, it := range items {
 		p := &placed[i]
 		p.node, p.st = it, e.style(it)
@@ -464,11 +478,18 @@ func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols int) (
 			p.rowStart, p.rowSpan, p.colStart, p.colSpan = a.r0, a.r1-a.r0+1, a.c0, a.c1-a.c0+1
 			hasRow[i], hasCol[i] = true, true
 		} else {
-			p.rowStart, p.rowSpan, hasRow[i], p.colStart, p.colSpan, hasCol[i] = resolveGridItemPlacement(p.st, cols)
+			p.rowStart, p.rowSpan, hasRow[i], p.colStart, p.colSpan, hasCol[i] = resolveGridItemPlacement(p.st, cols, max(high, given))
 		}
 		p.rowStart, p.colStart = min(max(p.rowStart, 0), 9999), min(max(p.colStart, 0), 999)
 		p.rowSpan, p.colSpan = min(max(p.rowSpan, 1), 9999), min(max(p.colSpan, 1), 1000)
-		ncols = max(ncols, p.colStart+p.colSpan)
+		if ncols = max(ncols, p.colStart+p.colSpan); down {
+			p.turn()
+			rows = max(rows, p.colStart+p.colSpan)
+			hasRow[i], hasCol[i] = hasCol[i], hasRow[i]
+		}
+	}
+	if down {
+		ncols, rows = rows, ncols
 	}
 	taken := map[[2]int]bool{}
 	free := func(row, col int, p *gridPlaced) bool {
@@ -510,6 +531,9 @@ func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols int) (
 		p := &placed[i]
 		if hasRow[i] {
 			continue
+		}
+		if dense {
+			row, col = 0, 0
 		}
 		if hasCol[i] {
 			if p.colStart < col {
@@ -593,8 +617,9 @@ func (e *engine) gridContentWidth(n *dom.Node, st *css.Style, cbW float64, least
 		return 0
 	}
 	tracks := parseGridTracks(st.GridTemplateCols, -1, st.ColGap, st.FontSize)
-	placed, cols, _ := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(tracks))
-	tracks = padTracks(tracks, cols)
+	rows := parseGridTracks(st.GridTemplateRows, -1, st.RowGap, st.FontSize)
+	placed, cols, _ := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(tracks), len(rows), st.GridAutoFlow)
+	tracks = padTracks(tracks, cols, parseGridTracks(st.GridAutoCols, -1, 0, st.FontSize))
 	room := gridRoom{size: -1, least: least}
 	needMost, needLeast := sharesNeeded(tracks, room)
 	shares := make([]gridShare, len(placed))
@@ -611,10 +636,14 @@ func (e *engine) gridContentWidth(n *dom.Node, st *css.Style, cbW float64, least
 	return sum + st.ColGap*float64(max(count-1, 0))
 }
 
-// padTracks adds the tracks the template doesn't name.
-func padTracks(tracks []gridTrack, n int) []gridTrack {
-	for len(tracks) < n {
-		tracks = append(tracks, autoTrack)
+// padTracks adds the tracks the template doesn't name, which have the sizes
+// in auto, over and over.
+func padTracks(tracks []gridTrack, n int, auto []gridTrack) []gridTrack {
+	if len(auto) == 0 {
+		auto = []gridTrack{autoTrack}
+	}
+	for i := 0; len(tracks) < n; i++ {
+		tracks = append(tracks, auto[i%len(auto)])
 	}
 	return tracks
 }
@@ -683,8 +712,9 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		return 0
 	}
 	cols := parseGridTracks(st.GridTemplateCols, contentW, st.ColGap, st.FontSize)
-	placed, ncols, nrows := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(cols))
-	cols, rows = padTracks(cols, ncols), padTracks(rows, nrows)
+	placed, ncols, nrows := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(cols), len(rows), st.GridAutoFlow)
+	cols = padTracks(cols, ncols, parseGridTracks(st.GridAutoCols, contentW, 0, st.FontSize))
+	rows = padTracks(rows, nrows, parseGridTracks(st.GridAutoRows, roomH, 0, st.FontSize))
 
 	// Columns. What is in them only matters to those that go by it.
 	stretch := st.JustifyContent == "" || st.JustifyContent == "normal"
@@ -743,8 +773,13 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		}
 	}
 	size := func(room float64) (at, tall []float64, sum float64) {
-		tall = sizeGridTracks(rows, heights, st.RowGap, gridRoom{size: room, stretch: true})
-		at = placeGridTracks(tall, contentY, room, st.RowGap, "")
+		how := st.AlignContent
+		normal := how == "" || how == "normal"
+		tall = sizeGridTracks(rows, heights, st.RowGap, gridRoom{size: room, stretch: normal})
+		if room < 0 {
+			how = ""
+		}
+		at = placeGridTracks(tall, contentY, room, st.RowGap, how)
 		return at, tall, spanOf(at, tall, 0, len(rows))
 	}
 	rowY, rowH, total := size(roomH)
@@ -759,17 +794,26 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		}
 	}
 
+	if !heightSet { // it may be stretched
+		b.tracks = &tracks{size: rowH, gap: st.RowGap, how: st.AlignContent, share: rowShares(rows)}
+	}
 	for i := range placed {
 		p := &placed[i]
 		child := p.box
 		if child == nil {
 			continue
 		}
+		if b.tracks != nil {
+			b.tracks.items = append(b.tracks.items, trackItem{child, p.rowStart, p.rowSpan})
+		}
 		if l := p.st.Height; p.node.Type == dom.TypeElement && !child.Anon && (l.Unit == css.UnitPercent || l.OfRoom()) {
 			if area := spanOf(rowY, rowH, p.rowStart, p.rowSpan); area != knownAt(p) {
 				room := spanOf(colX, colW, p.colStart, p.colSpan)
 				if again := e.layoutGridItem(b, p, st, left(p), contentY, room, area); again != nil {
 					child, p.box = again, again
+					if b.tracks != nil {
+						b.tracks.items[len(b.tracks.items)-1].box = again
+					}
 					heights[i].max = again.Margin[0] + again.H + again.Margin[2]
 				}
 			}
@@ -780,6 +824,7 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		if how == "" || how == "auto" {
 			how = st.AlignItems
 		}
+		how = aligned(how, free)
 		before, after := p.st.Margin[0].Unit == css.UnitAuto, p.st.Margin[2].Unit == css.UnitAuto
 		switch {
 		case free > 0 && before && after:
@@ -809,7 +854,7 @@ func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room
 		if st.JustifyItems != "" && st.JustifyItems != "stretch" {
 			w = min(w, e.intrinsicInlineWidth([]*dom.Node{p.node}, room))
 		}
-		switch st.JustifyItems {
+		switch strings.TrimPrefix(st.JustifyItems, "safe ") {
 		case "center":
 			x += (room - w) / 2
 		case "flex-end":
@@ -843,6 +888,7 @@ func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room
 		return nil
 	}
 	free := room - child.Margin[3] - child.W - child.Margin[1]
+	how = aligned(how, free)
 	dx := 0.0
 	switch {
 	case free > 0 && before && after:

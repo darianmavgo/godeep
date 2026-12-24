@@ -140,6 +140,9 @@ type Tab struct {
 	took     time.Duration
 
 	bar                         widget.Editor
+	address                     string // what the bar shows, unless something is typed in it
+	typed                       bool   // the person has changed the bar and pressed neither Enter nor Escape
+	byPage                      bool   // the page sends the tab on, and not the person
 	omni                        omniboxPointer
 	backBtn, fwdBtn             widget.Clickable
 	accountBtn, menuBtn         widget.Clickable
@@ -267,8 +270,8 @@ func (w *Tab) title() string {
 		return strings.TrimSpace(w.doc.Title)
 	case w.err != nil:
 		return "Could not open it"
-	case w.loading && w.bar.Len() > 0:
-		return w.bar.Text()
+	case w.loading && w.addressNow() != "":
+		return w.addressNow()
 	}
 	return "New Tab"
 }
@@ -286,6 +289,7 @@ func (w *Tab) navigate(target string, push bool) {
 	if target == "" {
 		return
 	}
+	w.sentOn()
 	if to, done := w.startPageAction(target); done {
 		return
 	} else if to != target {
@@ -293,12 +297,12 @@ func (w *Tab) navigate(target string, push bool) {
 	}
 	if isYouTubeCardURL(target) {
 		if w.opt.OnYouTube != nil {
-			w.bar.SetText(target)
+			w.setAddress(target)
 			w.opt.OnYouTube(target)
 			return
 		}
 	}
-	prevBar := w.bar.Text()
+	prevBar := w.addressNow()
 	if push {
 		w.history = append(w.history[:min(w.at+1, len(w.history))], target)
 		w.at = len(w.history) - 1
@@ -316,7 +320,7 @@ func (w *Tab) navigate(target string, push bool) {
 	w.web.previewImg = nil
 	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
-	w.bar.SetText(addressText(target))
+	w.setAddress(addressText(target))
 	bms, hist := w.win.snapshotBrowserData()
 	onPreview := w.previewCallback(ctx, seq)
 	if !push && w.placeOf(w.at) > 0 { // it shows the top
@@ -423,9 +427,9 @@ func (w *Tab) showPage(l loaded) {
 			}
 		}
 		if w.at >= 0 && w.at < len(w.history) {
-			w.bar.SetText(addressText(w.history[w.at]))
+			w.setAddress(addressText(w.history[w.at]))
 		} else {
-			w.bar.SetText(l.prevBar)
+			w.setAddress(l.prevBar)
 		}
 		w.showDownloadToast(l.download)
 		w.onlyDownloaded()
@@ -467,7 +471,7 @@ func (w *Tab) showPage(l loaded) {
 		if w.at >= 0 && w.at < len(w.history) {
 			w.history[w.at] = shown
 		}
-		w.bar.SetText(addressText(shown))
+		w.setAddress(addressText(shown))
 		if l.err == nil {
 			w.win.recordHistory(shown, w.title())
 		}
@@ -483,7 +487,7 @@ func (w *Tab) showPage(l loaded) {
 	if w.at < len(w.history) {
 		w.history[w.at] = shown
 	}
-	w.bar.SetText(shown)
+	w.setAddress(shown)
 	if l.err == nil {
 		w.win.recordHistory(shown, w.title())
 	}
@@ -644,6 +648,10 @@ func (w *Tab) keys(gtx layout.Context) {
 			w.ac.dismiss()
 			if suggesting {
 				// That was all.
+			} else if w.typed && gtx.Focused(&w.bar) {
+				w.typed = false
+				w.setAddress(w.address)
+				w.bar.SetCaret(w.bar.Len(), 0)
 			} else if w.web.page.TakesEscape() {
 				w.webKeyInput(content.KeyInputEvent{Key: "Escape"})
 			} else if w.find.open {
@@ -670,6 +678,7 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		switch s := ev.(type) {
 		case widget.ChangeEvent:
+			w.typed = true
 			w.updateAutocomplete()
 		case widget.SubmitEvent:
 			dest := s.Text
@@ -1031,7 +1040,7 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	case w.loading && w.web.previewImg != nil:
 		w.previewView(gtx)
 	case !w.web.has() && w.doc == nil && w.loading:
-		w.message(gtx, "Loading…", w.bar.Text())
+		w.message(gtx, "Loading…", w.addressNow())
 	case w.web.has():
 		w.webView(gtx)
 	case w.doc == nil:
