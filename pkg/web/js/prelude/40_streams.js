@@ -902,9 +902,10 @@
     const sig = req._r.signal;
     if (sig && sig.aborted) throw abortReasonOf(sig);
     const url = req.url;
-    if (url.startsWith("blob:") || url.startsWith("data:")) {
+    // A blob of another realm, a page's in its worker, is known to the host.
+    if (url.startsWith("blob:") && req._r.blob || url.startsWith("data:")) {
       let b;
-      if (url.startsWith("blob:")) return blobAnswer(req, by);
+      if (req._r.blob) return blobAnswer(req, by);
       b = dataURL(url);
       if (!b) throw new TypeError("Failed to fetch");
       return received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });

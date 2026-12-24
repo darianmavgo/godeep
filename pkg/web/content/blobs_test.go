@@ -36,6 +36,12 @@ const show = async (r) => [r.status, r.statusText, r.type, JSON.stringify([...r.
 		{"import()", `async () => (await import(U("export default 3", "text/javascript"))).default`, "3"},
 		{"style sheet", `() => add("link", { rel: "stylesheet", href: U("#q { width: 33px }", "text/css") }, () => getComputedStyle(document.getElementById("q")).width)`, "load 33px"},
 		{"picture", `() => add("img", { src: U('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="9"/>', "image/svg+xml") }, (e) => e.naturalWidth)`, "load 12"},
+		{"in a worker", `() => new Promise((r) => {
+	const w = new Worker(U("onmessage = (e) => { importScripts(e.data[0]); fetch(e.data[1]).then((a) => a.text()).then((t) => postMessage([z, t, URL.createObjectURL(new Blob(['back']))])); }", ""));
+	w.onmessage = async (e) => r(e.data[0] + e.data[1] + await (await fetch(e.data[2])).text());
+	w.onerror = (e) => r(e.message);
+	w.postMessage([U("self.z = 5", ""), U("hello", "")]);
+})`, "5helloback"},
 		{"revoked picture", `() => { const u = U("<svg/>", "image/svg+xml"); URL.revokeObjectURL(u); return add("img", { src: u }, () => ""); }`, "error"},
 		{"frame", `() => add("iframe", { src: U("<p>in</p><script>parent.z = location.protocol + (origin === parent.origin)<\/script>", "text/html") }, (e) => e.contentDocument.body.firstChild.textContent + window.z)`, "load inblob:true"},
 	})
