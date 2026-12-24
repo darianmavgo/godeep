@@ -280,15 +280,14 @@ func (p *Page) HitTest(docX, docY float64) *dom.Node {
 }
 
 // HoverInfo returns the resolved link URL (if hovering an <a>) and the pointer
-// cursor kind ("default", "pointer", or "text") at CSS document coordinates.
+// cursor, a keyword of CSS other than auto, at CSS document coordinates.
 func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 	if _, f, x, y := p.frameAt(docX, docY); f != nil {
 		return f.page.HoverInfo(x, y)
 	}
 	n := p.HitTest(docX, docY)
-	cursor = "default"
 	if _, in := p.menuAt(docX, docY); in {
-		return "", cursor
+		return "", "default"
 	}
 	for cur := n; cur != nil; cur = cur.Up() {
 		if cur.Type != dom.TypeElement {
@@ -300,19 +299,10 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 			} else {
 				href = cur.Get("href")
 			}
-			return href, "pointer"
-		}
-		if isEditableNode(cur) || cursor == "default" && cur.Type == dom.TypeElement && EditHost(cur) == cur {
-			return "", "text"
-		}
-		if isClickableControl(cur) {
-			cursor = "pointer"
+			break
 		}
 	}
-	if cursor == "default" && (p.Selecting() || p.overText(n, docX, docY)) {
-		cursor = "text"
-	}
-	return href, cursor
+	return href, p.cursorOf(n, docX, docY)
 }
 
 // activate does what a click on target at (docX, docY) does by itself.
@@ -813,7 +803,7 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 	if p != nil && p.press.held && p.press.frame == nil {
 		if p.press.field != nil {
 			changed = p.dragField(docX, docY) || changed
-		} else {
+		} else if p.press.sized == nil {
 			changed = p.growSelect(docX, docY) || changed
 		}
 	}
@@ -839,6 +829,7 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 	}
 	target := p.under(docX, docY)
 	defer p.slide(docX)
+	p.dragCorner(docX, docY)
 	if target != p.pointer.hover {
 		p.setHover(target)
 	}
@@ -1197,20 +1188,6 @@ func isEditableNode(n *dom.Node) bool {
 		return false
 	}
 	return true
-}
-
-func isClickableControl(n *dom.Node) bool {
-	if n == nil || n.Type != dom.TypeElement {
-		return false
-	}
-	switch n.Tag {
-	case "button", "label", "select":
-		return true
-	case "input":
-		t := inputType(n)
-		return t == "checkbox" || t == "radio" || t == "submit" || t == "button" || t == "reset"
-	}
-	return false
 }
 
 func nodeValue(n *dom.Node) string {

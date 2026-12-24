@@ -220,6 +220,7 @@ const (
 	propViewLineInset
 	propTimelineScope
 	propTextAlignLast
+	propCursor
 	propShapeOutside
 	propShapeMargin
 	propTextEmphasisStyle
@@ -379,6 +380,7 @@ var propByName = map[string]propID{
 	"content":                    propContent,
 	"text-align":                 propTextAlign,
 	"text-align-last":            propTextAlignLast,
+	"cursor":                     propCursor,
 	"shape-outside":              propShapeOutside,
 	"shape-margin":               propShapeMargin,
 	"text-emphasis-style":        propTextEmphasisStyle,

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-728 capabilities of 146 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+729 capabilities of 146 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1056,6 +1056,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | autofocus | 2026-12-23 20:27 | n/a | 2026-12-23 21:49 | Mac, b291cc43: Google's email field takes a letter typed without a click. Left: text typed in the address bar while a page loads is replaced by the page's address, and the caret goes to its start. |
 | clicks on fixed and sticky bars | 2026-12-23 02:41 |  |  | Boxes that stay in the window (position fixed and sticky) take their clicks, and getBoundingClientRect gives their place, wherever the page is scrolled: once it was scrolled, clicks went to what lay under them. Tested on a local page at several scroll positions, not on YouTube or the Mac yet |
 | computed style without a layout | 2026-12-24 01:58 | n/a |  | On a page with container queries, a script that asks for a style gets a layout only if the element is in a container. Style questions on AP's saved copy take 1.2 s instead of 4.0 s of CPU on the PC. Not measured on the Mac yet. |
+| cursor and resize | 2026-12-24 04:30 |  |  | The mouse cursor that a page asks for, resizing a box by its corner, wrong CSS keywords dropped as Chromium 149 does; seen in tests on a PC. GoDeep's own desktop still draws only an arrow |
 | deferred scripts | 2026-12-23 21:27 | n/a |  | Scripts with defer and modules run after the whole document, in its order, with document.readyState interactive; they had run in their place. GitLab's module reads what an inline script below it sets. Left: async scripts still run in their place. |
 | dialogs and popovers | 2026-12-23 19:15 |  | 2026-12-23 20:15 | On the Mac both open, Escape closes both, and a popover closes on a click outside. Modal dialogs and popovers are over the page in a top layer with a backdrop, and also close by their buttons (popovertarget, commandfor) or a form of method dialog |
 | downloads never read the document | 2026-12-23 02:08 |  |  | The test now reproduces the crash: 'concurrent map read and map write' on the old code in 3 runs of 3, none in 20 passes with the fix (the first version of the test, in 3ba4b0e4, passed on the old code too). Downloads get a copy made on the page's goroutine and no node; sessionStorage, shared with frames, has a lock. Not yet run on the Mac |
