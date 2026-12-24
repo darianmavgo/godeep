@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"context"
 	"crypto/tls"
 	"net"
 	"net/http"
@@ -247,6 +248,21 @@ func (f *Fetcher) http3Transport() http.RoundTripper {
 				MaxIdleTimeout:       30 * time.Second,
 			},
 			DisableCompression: true,
+			// Only to public addresses: over TCP it is known who may go to others.
+			Dial: func(ctx context.Context, addr string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error) {
+				host, port, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, err
+				}
+				ips, err := net.DefaultResolver.LookupHost(ctx, host)
+				if err != nil {
+					return nil, err
+				}
+				if space := hostSpace(ips[0]); space != "" {
+					return nil, &errLocalAddress{space}
+				}
+				return quic.DialAddrEarly(ctx, net.JoinHostPort(ips[0], port), tc, qc)
+			},
 		}
 	})
 	return f.h3RT

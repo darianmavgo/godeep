@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"godeep/pkg/web/fetch"
 )
 
 // When custom elements are made, and what they hear of. The results are the
@@ -91,7 +93,11 @@ func TestDroppedElementsHearOfLoad(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	p := scripted(t, `<!doctype html><body><script>1</script>`)
+	p, err := LoadHTMLWithOptions(context.Background(), srv.URL, `<!doctype html><body><script>1</script>`, Options{Fetcher: fetch.New(), ViewportWidth: 1280, ViewportHeight: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
 	eval := func(src string) string {
 		t.Helper()
 		got, err := p.EvalConsole(src)

@@ -23,6 +23,7 @@ func (f *Fetcher) head(meta reqMeta, resp *http.Response) *Response {
 		Header:     resp.Header.Clone(),
 		Protocol:   normalizeHTTPProto(resp.Proto),
 		WireBytes:  int(max(resp.ContentLength, 0)),
+		local:      f.hosts.spaceOf(u.Hostname()),
 	}
 	if resp.ProtoMajor == 1 {
 		_, res.StatusText, _ = strings.Cut(resp.Status, " ")

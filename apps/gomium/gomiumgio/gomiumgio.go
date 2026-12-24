@@ -630,10 +630,10 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		switch s := ev.(type) {
 		case widget.ChangeEvent:
+			if w.bar.Text() == w.barWas {
+				break // setAddress, which the editor tells of as well
+			}
 			if !w.typed {
-				if w.bar.Text() == w.address { // setAddress did it
-					break
-				}
 				w.typedAt = time.Now()
 			}
 			w.typed = true

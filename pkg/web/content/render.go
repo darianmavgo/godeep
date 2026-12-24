@@ -881,7 +881,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		return nil, err
 	}
 	if len(preconnectHrefs) > 0 {
-		f.Preconnect(ctx, preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
+		f.Preconnect(out.withClient(ctx), preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
 	}
 
 	sheetHrefSet := map[string]bool{}
