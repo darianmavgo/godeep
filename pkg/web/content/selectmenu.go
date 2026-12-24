@@ -29,6 +29,9 @@ func (p *Page) MenuOpen() bool { return p != nil && p.menu != nil }
 
 // TakesArrows reports whether the arrow keys are for n and not for the page.
 func (p *Page) TakesArrows(n *dom.Node) bool {
+	if f := p.frames[n]; f != nil && f.page != nil {
+		return f.page.TakesArrows(f.focus)
+	}
 	return p.MenuOpen() || n != nil && (n.Tag == "select" || isRange(n))
 }
 

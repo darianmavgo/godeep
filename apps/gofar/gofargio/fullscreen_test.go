@@ -119,3 +119,55 @@ func TestFullscreenSteps(t *testing.T) {
 		t.Errorf("sizes in fullscreenchange: %q, want %q", got, want)
 	}
 }
+
+// A player in a frame gets the full screen, which its element has in the page
+// around it, and keys reach it there.
+func TestFullscreenInFrame(t *testing.T) {
+	waitLikeTheWindow(t)
+	inner := `<!doctype html><style>body{margin:0}#v{width:200px;height:90px;background:red}</style><div id=v></div><script>
+const tell = (s) => parent.postMessage(s, "*"), say = (e) => tell(e.type + (e.key ? " " + e.key : "") + ":" + (document.fullscreenElement ? document.fullscreenElement.id : "-") + ":" + innerWidth);
+document.addEventListener("fullscreenchange", say); document.addEventListener("keydown", say);
+v.onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else v.requestFullscreen().catch((e) => tell(e.message)); };
+</script>`
+	outer := `<!doctype html><style>body{margin:0}iframe{display:block;margin:10px;border:5px solid;width:300px;height:150px}</style><iframe id=f ATTR srcdoc='` + strings.ReplaceAll(inner, "'", "&#39;") + `'></iframe><div style="height:3000px"></div><script>
+log = []; onmessage = (e) => log.push(e.data); document.addEventListener("fullscreenchange", (e) => log.push("outer " + e.target.id + ":" + (document.fullscreenElement ? document.fullscreenElement.id : "-") + ":" + innerWidth));
+</script>`
+	for _, c := range []struct{ attr, want string }{
+		{"", "full"}, {`sandbox="allow-scripts"`, "no"}, {`sandbox="allow-scripts" allowfullscreen`, "full"},
+	} {
+		w := open(t, writeHTML(t, "a.html", strings.Replace(outer, "ATTR", c.attr, 1)))
+		r := newRig(image.Pt(800, 600))
+		run := func() {
+			for range 60 {
+				time.Sleep(2 * time.Millisecond)
+				r.frame(16*time.Millisecond, w.win.Frame)
+				w.takeBack(-1)
+			}
+		}
+		page := w.WebPage()
+		check := func(what, want string, full bool) {
+			t.Helper()
+			run()
+			got, err := page.EvalV8(t.Context(), `log.splice(0).sort().join()`)
+			if err != nil || got != want || page.Fullscreen() != full {
+				t.Errorf("%s, %s: %q, %v, full %v, want %q", c.attr, what, got, err, page.Fullscreen(), want)
+			}
+		}
+		check("before", "", false)
+		r.click(60, 150)
+		if c.want == "no" {
+			check("asked", "Disallowed by permissions policy", false)
+			continue
+		}
+		const in, out = "fullscreenchange:v:800,outer f:f:800", "fullscreenchange:-:300,outer f:-:800"
+		check("asked", in, true)
+		r.router.Queue(key.Event{Name: "K", State: key.Press}, key.Event{Name: "K", State: key.Release})
+		check("a key", "keydown k:v:800", true)
+		r.click(60, 150)
+		check("a script ends it", out, false)
+		r.click(60, 150)
+		check("again", in, true)
+		r.router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+		check("Escape", out, false)
+	}
+}

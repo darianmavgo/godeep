@@ -269,6 +269,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 				p.onSpend()
 			}
 		},
+		Fullscreen: p.canFull && p.mayFull(n, f),
+		onFull: func(on bool) {
+			rt.Post(func() { _, _ = rt.Call("__frameFull", id, on) })
+		},
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
 		base:        f.src.base,
 		origin:      f.src.origin,
@@ -285,6 +289,13 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			})
 		},
 	}
+}
+
+// mayFull reports whether the document of f in n may have the full screen: one
+// of the page's own origin, or one that n allows it.
+func (p *Page) mayFull(n *dom.Node, f *frame) bool {
+	return n.HasAttr("allowfullscreen") || strings.Contains(strings.ToLower(n.Get("allow")), "fullscreen") ||
+		!sandboxed(n) && !p.opaque && f.src.origin == p.origin
 }
 
 // told is the origin of the document in n as messages say it.
@@ -485,7 +496,7 @@ func (p *Page) keyFrame(n *dom.Node, ev KeyInputEvent) (res ClickResult, took bo
 	}
 	p.frameResult(n, f, f.page.KeyInput(f.focus, ev), &res)
 	res.Handled = true
-	if f.focus == nil {
+	if f.focus == nil && ev.Key == "Tab" { // it went on past the end
 		res.Blur = true
 	}
 	return res, true
@@ -501,7 +512,7 @@ func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResu
 	if in.ScrollTo != nil && f.page != nil {
 		f.page.scrollY = *in.ScrollTo
 	}
-	res.Changed = true
+	res.Changed, res.Default = true, in.Default
 	p.frameDirty = true
 	if in.Post != nil {
 		res.Post = in.Post

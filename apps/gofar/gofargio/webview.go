@@ -1236,14 +1236,14 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		// The platform types: its key.Events' text is never typed again.
 		ws.editSeen = true
 		ws.pendingKey = ""
-		if ws.focused != nil && takesText(ws.focused) && e.Text != "" {
+		if ws.takesText(ws.focused) && e.Text != "" {
 			w.typeText(e.Text)
 		}
 	case transfer.DataEvent:
 		if r := e.Open(); r != nil {
 			b, _ := io.ReadAll(io.LimitReader(r, 4<<20))
 			r.Close()
-			if len(b) > 0 && ws.focused != nil && takesText(ws.focused) {
+			if len(b) > 0 && ws.takesText(ws.focused) {
 				w.webKeyInput(content.KeyInputEvent{Text: string(b), Paste: true})
 			}
 		}
@@ -1256,7 +1256,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 			w.webKeyUp(e)
 			return
 		}
-		if txt := printableKeyText(e); txt != "" && !ws.editSeen && ws.focused != nil && takesText(ws.focused) {
+		if txt := printableKeyText(e); txt != "" && !ws.editSeen && ws.takesText(ws.focused) {
 			// Wait a frame for this key's EditEvent before typing it.
 			if ws.pendingKey != "" {
 				w.typeText(ws.pendingKey)
@@ -1339,7 +1339,7 @@ func (w *Tab) flushPendingKey() {
 	}
 	txt := ws.pendingKey
 	ws.pendingKey = ""
-	if ws.focused != nil && takesText(ws.focused) {
+	if ws.takesText(ws.focused) {
 		w.typeText(txt)
 	}
 }
@@ -1566,7 +1566,7 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	if ws.page == nil {
 		return
 	}
-	inText := ws.focused != nil && takesText(ws.focused)
+	inText := ws.takesText(ws.focused)
 	if e.Modifiers.Contain(key.ModShortcut) {
 		switch e.Name {
 		case "C", "X":
@@ -2483,6 +2483,6 @@ func collectFormValsForDoc(doc, form, submitter *dom.Node) url.Values {
 
 // takesText reports whether what is typed goes to n: a text field, or the one
 // that has the focus in a frame.
-func takesText(n *dom.Node) bool {
-	return isTextInput(n) || n != nil && n.Tag == "iframe" || content.TakesText(n)
+func (ws *webState) takesText(n *dom.Node) bool {
+	return isTextInput(n) || ws.page.Typing(n)
 }

@@ -2164,10 +2164,21 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 && a[1] == "size" {
 			return int(p.fullSize), nil
 		}
+		if len(a) > 2 && a[1] == "leave" {
+			if f := p.frames[p.JSDOM.Node(toIntAny(a[2]))]; f != nil && f.page != nil {
+				sub := f.page
+				p.Runtime.Post(sub.ExitFullscreen)
+			}
+			return nil, nil
+		}
 		if len(a) > 1 && a[1] != "can" {
 			p.fullSize = min(p.fullSize, sizeMoving)
 			p.full = p.canFull && a[1] == "on"
-			p.onFull()
+			if p.fullUp != nil {
+				p.fullUp(p.full)
+			} else {
+				p.onFull()
+			}
 		}
 		return p.canFull, nil
 	case "windowClose":
