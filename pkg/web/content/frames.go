@@ -93,19 +93,26 @@ func refusesFrame(h http.Header, u, parent string, above ...string) bool {
 	if v, err := url.Parse(u); err == nil {
 		own = v.Scheme + "://" + v.Host
 	}
-	for _, policy := range h.Values("Content-Security-Policy") {
-		for _, d := range strings.FieldsFunc(policy, func(r rune) bool { return r == ';' || r == ',' }) {
+	ruled := false
+	for _, policy := range strings.Split(strings.Join(h.Values("Content-Security-Policy"), ","), ",") {
+		for d := range strings.SplitSeq(policy, ";") {
 			w := strings.Fields(strings.ToLower(d))
 			if len(w) == 0 || w[0] != "frame-ancestors" {
 				continue
 			}
-			// It takes the place of the older header.
-			return slices.ContainsFunc(above, func(page string) bool {
+			if slices.ContainsFunc(above, func(page string) bool {
 				return !slices.ContainsFunc(w[1:], func(s string) bool {
 					return s == "*" || s == "'self'" && strings.EqualFold(own, page) || sourceAllows(s, page)
 				})
-			})
+			}) {
+				return true
+			}
+			ruled = true
+			break // the first of a policy counts
 		}
+	}
+	if ruled { // they take the place of the older header
+		return false
 	}
 	asked := map[string]bool{}
 	quoted, value := false, strings.Join(h.Values("X-Frame-Options"), ",")
