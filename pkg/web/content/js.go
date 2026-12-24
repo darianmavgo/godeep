@@ -1331,7 +1331,6 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.linkDone(n, p.sheets.of[n] != nil)
 		}
 		_, _ = p.Runtime.Call("__domReady")
-		p.holdLoad(-1)
 
 		if len(staticIframes) > 0 {
 			for _, ifr := range staticIframes[0] {
@@ -1342,6 +1341,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 		}
 
+		p.holdLoad(-1)
 		p.startImageEvents()
 	})
 }
@@ -1425,7 +1425,7 @@ func afterParsing(s *dom.Node) bool {
 }
 
 // holdLoad counts what the load event of the window waits for: the page itself,
-// and the scripts and stylesheets that scripts have added to it meanwhile. The
+// and the scripts, stylesheets and frames that scripts have added to it meanwhile. The
 // event fires when nothing is left, once.
 func (p *Page) holdLoad(n int) {
 	if p.loaded {
@@ -2049,6 +2049,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return blocked == nil, nil
 		}
 		return true, nil
+	case "charset":
+		return cmp.Or(p.charset, "UTF-8"), nil
+	case "encodeQuery":
+		return encodeQuery(p.charset, fmt.Sprint(a[1])), nil
 	case "baseURL":
 		if p.Base != nil {
 			return p.Base.String(), nil
@@ -2305,6 +2309,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "img":
 					p.loadScriptImage(n, toIntAny(a[1]))
 				case "iframe":
+					if src := strings.TrimSpace(n.Get("src")); n.Get("srcdoc") == "" && (src == "" || strings.EqualFold(src, "about:blank")) {
+						p.closeFrame(n)
+						return true, nil // the empty page is there at once
+					}
 					p.handleIframeResource(n)
 				}
 			}
@@ -2930,6 +2938,15 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
 		}
 	}
+	// The window's load comes after those of its frames.
+	if !p.loaded && !strings.EqualFold(strings.TrimSpace(n.Get("loading")), "lazy") {
+		fire := fireLoad
+		p.holdLoad(1)
+		fireLoad = func() {
+			fire()
+			p.holdLoad(-1)
+		}
+	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
 		p.Runtime.Begin()
 		rt := p.Runtime
@@ -2978,7 +2995,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 	}
 	targetURL := u.String()
 	iframeOrigin := fetch.Origin(u)
-	parentOrigin := p.initiator()
+	parentOrigin, charset := p.initiator(), p.charset
 	ctx := p.loading()
 	start := time.Now()
 	rt := p.Runtime
@@ -3038,8 +3055,15 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		source := frameSource{url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(res.Header.Get("Content-Type")); ct == "" || xml || strings.Contains(ct, "html") {
-			source.markup = string(res.Body)
 			source.header = res.Header
+			own := ""
+			if iframeOrigin == parentOrigin {
+				own = cmp.Or(charset, "UTF-8")
+			}
+			source.charset = documentCharset(res.Header.Get("Content-Type"), finalURL, res.Body, own)
+			if source.markup = decodeAs(source.charset, res.Body); strings.TrimSpace(source.markup) == "" && !xml {
+				source.markup = "<html></html>" // an empty page is one too
+			}
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
 		}
 		refused := refusesFrame(res.Header, finalURL, parentOrigin)

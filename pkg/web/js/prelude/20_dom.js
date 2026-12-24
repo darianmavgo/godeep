@@ -12,6 +12,10 @@
   const __now = g.__now;
   const define = _int.__define;
   const rawD = __dom;
+  // The document's encoding, in which it writes the queries of its addresses.
+  let encoded = null;
+  const charset = () => (encoded ??= typeof __host === "function" && __host("charset") || "UTF-8");
+  const inQuery = (url) => (charset() === "UTF-8" || !/\?[^#]*[^\0-\x7f]/.test(url) ? url : __host("encodeQuery", url));
   let unseen = false;
   let domGen = 1;
   let cacheGen = 0;
@@ -45,14 +49,30 @@
   // The mouse button is down; its pointerdown was canceled, which leaves out
   // the mouse events; the element that has captured the pointer.
   let down = false, quiet = false, catcher = null;
+  // What is to capture it from the next event on, and where the pointer is as
+  // the page was told: over the catcher, as long as there is one.
+  let asked = null, told = null, diverted = false;
   const caught = (el) => (catcher && catcher.isConnected ? catcher : el);
-  const capture = (el) => {
+  const capture = (init) => {
     const was = catcher;
-    if (was === el) return;
-    catcher = el;
-    const init = { pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true, composed: true };
-    if (was) _int.__userInput(was.isConnected ? was : g.document, "pointer", "lostpointercapture", init);
-    if (el) _int.__userInput(el, "pointer", "gotpointercapture", init);
+    if (asked && !asked.isConnected) asked = null;
+    if (was === asked) return;
+    catcher = asked;
+    if (was) _int.__userInput(was.isConnected ? was : g.document, "pointer", "lostpointercapture", was.isConnected ? from(was, init) : init);
+    if (catcher) _int.__userInput(catcher, "pointer", "gotpointercapture", place(init));
+  };
+  // from is init for an event at el, whose offset counts from there.
+  const from = (el, init) => {
+    const r = el.getBoundingClientRect();
+    return Object.assign({}, init, { offsetX: init.clientX - r.left - el.clientLeft, offsetY: init.clientY - r.top - el.clientTop });
+  };
+  const place = (init) => (catcher && catcher.isConnected ? from(catcher, init) : init);
+  const hoverTo = (el, init, button) => {
+    diverted = !!catcher;
+    if (told === el) return;
+    const was = told;
+    told = el;
+    _int.__userHover(was, el, init, button, was && was.isConnected ? from(was, init) : init);
   };
   const idOf = (n) => (n == null ? 0 : n[ID] || 0);
   const need = (n, what) => {
@@ -448,7 +468,10 @@
     for (; i < els.length; i += 3) {
       const id = els[i], t = els[i + 1];
       if (t !== "script" && !t.includes("-")) {
-        if (!moved || wrap(id).isConnected) __host("resource", id);
+        if ((!moved || wrap(id).isConnected) && __host("resource", id) === true) {
+          wrap(id).dispatchEvent(new Event("load"));
+          moved = true;
+        }
         continue;
       }
       const e = wrapKnown(id, 1, t, els[i + 2]);
@@ -1407,14 +1430,14 @@
     setPointerCapture(id) {
       checkNode(this);
       if (id !== 1) throw new DOMException("Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
-      if (down && this.isConnected) capture(this);
+      if (down && this.isConnected) asked = this;
     }
     releasePointerCapture(id) {
       checkNode(this);
       if (id !== 1) throw new DOMException("Failed to execute 'releasePointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
-      if (catcher === this) capture(null);
+      if (asked === this) asked = null;
     }
-    hasPointerCapture(id) { checkNode(this); return id === 1 && catcher === this; }
+    hasPointerCapture(id) { checkNode(this); return id === 1 && asked === this; }
     checkVisibility() { const [, , w, h] = rawD("rect", checkNode(this)); return w > 0 || h > 0; }
   }
   // W3C ARIA 1.2 ARIAMixin IDL attribute reflection on Element.prototype.
@@ -1547,7 +1570,7 @@
       let d;
       if (kind === "bool") d = { get() { return this.hasAttribute(attr); }, set(v) { this.toggleAttribute(attr, !!v); } };
       else if (kind === "int") d = { get() { const v = parseInt(this.getAttribute(attr), 10); return isNaN(v) ? 0 : v; }, set(v) { setAttr(this, attr, String(Math.trunc(Number(v)) || 0)); } };
-      else if (kind === "url") d = { get() { const v = this.getAttribute(attr); if (v === null) return ""; try { return new URL(v, g.document.baseURI).href; } catch (e) { return v; } }, set(v) { setAttr(this, attr, v); } };
+      else if (kind === "url") d = { get() { const v = this.getAttribute(attr); if (v === null) return ""; try { return new URL(inQuery(v), g.document.baseURI).href; } catch (e) { return v; } }, set(v) { setAttr(this, attr, v); } };
       else d = { get() { return this.getAttribute(attr) ?? ""; }, set(v) { setAttr(this, attr, v); } };
       Object.defineProperty(C.prototype, prop, Object.assign(d, { configurable: true, enumerable: true }));
     }
@@ -2969,8 +2992,9 @@
     get hidden() { return unseen; }
     get webkitHidden() { return unseen; }
     get compatMode() { return this.doctype ? "CSS1Compat" : "BackCompat"; }
-    get characterSet() { return "UTF-8"; }
-    get charset() { return "UTF-8"; }
+    get characterSet() { return charset(); }
+    get charset() { return charset(); }
+    get inputEncoding() { return charset(); }
     get inputEncoding() { return "UTF-8"; }
     get contentType() { return this[NS] === "xml" ? this[LN] : "text/html"; }
     get dir() { return this.documentElement ? this.documentElement.dir : ""; }
@@ -3218,40 +3242,59 @@
   };
   _int.__interactHover = (oldId, newId, initJSON) => {
     const init = JSON.parse(initJSON);
-    _int.__userHover(oldId ? wrap(oldId) : null, newId ? wrap(newId) : null, init);
+    if (!diverted) told = oldId ? wrap(oldId) : null;
+    capture({ ...init, button: -1, which: 0 });
+    hoverTo(caught(newId ? wrap(newId) : null), place(init));
   };
   _int.__interactMove = (id, initJSON) => {
     const el = id ? wrap(id) : null;
-    const init = JSON.parse(initJSON);
-    _int.__userInput(caught(el), "pointer", "pointermove", init);
-    if (!quiet) _int.__userInput(caught(el), "mouse", "mousemove", init);
+    let init = JSON.parse(initJSON);
+    capture({ ...init, button: -1, which: 0 });
+    init = place(init);
+    if (catcher || diverted) hoverTo(caught(el), init);
+    _int.__userInput(caught(el), "pointer", "pointermove", { ...init, button: -1, which: 0 });
+    if (!quiet) _int.__userInput(caught(el), "mouse", "mousemove", { ...init, which: init.buttons ? 1 : 0 });
   };
   // The press, and the release and the click after it.
   _int.__interactDown = (id, downJSON, downMJSON) => {
     const el = wrap(id);
     if (!el) return false;
     down = true;
+    asked = null;
     _int.__pressed(el, JSON.parse(downJSON));
     quiet = !_int.__userInput(el, "pointer", "pointerdown", JSON.parse(downJSON));
     return !quiet && !_int.__userInput(el, "mouse", "mousedown", JSON.parse(downMJSON));
   };
   _int.__interactUp = (id, upJSON, upMJSON) => {
-    const was = catcher, el = caught(id ? wrap(id) : null);
-    _int.__userInput(el, "pointer", "pointerup", JSON.parse(upJSON));
-    _int.__released(el, JSON.parse(upJSON));
-    if (!quiet) _int.__userInput(el, "mouse", "mouseup", JSON.parse(upMJSON));
+    const under = id ? wrap(id) : null, up = JSON.parse(upJSON);
+    capture(up);
+    const was = catcher, el = caught(under), init = place(up);
+    if (was || diverted) hoverTo(el, init, 0);
+    _int.__userInput(el, "pointer", "pointerup", init);
+    _int.__released(el, init);
+    if (!quiet) _int.__userInput(el, "mouse", "mouseup", place(JSON.parse(upMJSON)));
     down = quiet = false;
-    capture(null);
-    return was && was.isConnected ? idOf(was) : 0;
+    asked = null;
+    capture(init);
+    if (!diverted) return 0;
+    // It goes back to where the pointer is, after the click if there is one.
+    const back = () => { goBack = null; hoverTo(under, up, 0); };
+    if (!was || !was.isConnected) { back(); return 0; }
+    goBack = back;
+    return idOf(was);
   };
+  let goBack = null;
   _int.__interactCancel = (id) => {
     _int.__userInput(caught(id ? wrap(id) : null), "pointer", "pointercancel", { pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true, composed: true });
     down = quiet = false;
-    capture(null);
+    asked = null;
+    capture({ pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true, composed: true });
   };
   _int.__interactClick = (id, initJSON) => {
     const el = wrap(id);
-    return !!el && !_int.__userInput(el, "pointer", "click", JSON.parse(initJSON));
+    const stopped = !!el && !_int.__userInput(el, "pointer", "click", JSON.parse(initJSON));
+    if (goBack) goBack();
+    return stopped;
   };
   _int.__clickByKey = (id) => {
     const el = wrap(id);

@@ -334,7 +334,9 @@ func TestAddingRestylesOnlyAffectedSiblings(t *testing.T) {
 		_ = body.InsertBefore(dom.NewElement(doc, tag), before)
 		return s.Update(doc).Elements
 	}
-	add("script", nil) // finds out what holds
+	if n := add("script", nil); n != 1+101 { // it, and the div that was last
+		t.Errorf("a script at the end: %d restyled, want 102", n)
+	}
 	if n := add("script", nil); n != 1 {
 		t.Errorf("another script at the end: %d restyled, want 1", n)
 	}
@@ -344,5 +346,9 @@ func TestAddingRestylesOnlyAffectedSiblings(t *testing.T) {
 	}
 	if n := add("p", body.Children[0]); n < 5000 {
 		t.Errorf("a p before them all: %d restyled, want all", n)
+	}
+	// That everything was styled again is no reason to do it once more.
+	if n := add("script", nil); n != 1 {
+		t.Errorf("a script after that: %d restyled, want 1", n)
 	}
 }

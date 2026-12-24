@@ -3,7 +3,7 @@ package dom
 import (
 	"strings"
 
-	"golang.org/x/net/html"
+	"godeep/pkg/web/html"
 )
 
 type nodeArena struct {

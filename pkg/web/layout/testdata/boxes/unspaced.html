@@ -1,0 +1,18 @@
+<!DOCTYPE html><style>
+body{margin:0} div{--a:10px;--b:20px}
+.g{display:grid;width:900px;grid-template-columns:minmax(0,1fr)max(340px,calc(33% - 5px))}
+.g2{display:grid;width:900px;grid-template-columns:var(--a)var(--b)1fr}
+.g3{display:grid;width:900px;grid-template:"a b"calc(30px)"c d"40px/calc(100px)1fr}
+.m{margin:calc(5px)var(--b)calc(7px)var(--a);width:100px;height:10px}
+.p{padding:var(--a)var(--b);width:100px}
+.p2{padding:max(1px,3px)4px min(5px,6px)calc(8px);width:50px;height:5px}
+.f{display:flex;width:500px}.f>*{flex:1 0 calc(20px)}.f>i{flex:calc(2)1 var(--a)}
+.gap{display:grid;grid-template-columns:50px 50px;gap:calc(4px)calc(9px);width:300px}
+.b{border:calc(3px)solid red;width:40px;height:10px}
+.in{position:relative;height:50px}.in>*{position:absolute;inset:var(--a)auto auto var(--b);width:10px;height:10px}
+.bs{background-size:calc(5px)auto;font:italic calc(20px)/calc(30px)serif}
+.r{display:grid;width:600px;grid-template-columns:repeat(2,minmax(0,1fr))50px[end]}
+</style>
+<div class=g><p>one</p><p>two</p></div><div class=g2><p>1</p><p>2</p><p>3</p></div>
+<div class=g3><p>1</p><p>2</p><p>3</p><p>4</p></div><div class=m></div><div class=p>x</div><div class=p2></div>
+<div class=f><b>a</b><i>b</i></div><div class=gap><b>1</b><b>2</b><b>3</b></div><div class=b></div><div class=in><u></u></div><div class=bs>text</div><div class=r><b>1</b><b>2</b><b>3</b></div>

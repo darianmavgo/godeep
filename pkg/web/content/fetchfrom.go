@@ -26,14 +26,16 @@ type fetchFrom struct {
 	policy      string // the referrer policy
 	csp         fetch.CSPs
 	nonce       string
-	dynamic     bool // a script made it, not the parser
+	dynamic     bool   // a script made it, not the parser
+	charset     string // the attribute of that name
 }
 
 // docInfo is what a request says of the document it comes from.
 type docInfo struct {
-	policy string   // the referrer policy
-	url    *url.URL // not changed once it's here
-	base   *url.URL // likewise
+	policy  string   // the referrer policy
+	url     *url.URL // not changed once it's here
+	base    *url.URL // likewise
+	charset string
 }
 
 // from describes el (nil for none) and the page as they are now. Only the
@@ -50,6 +52,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	f.module = el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
 	_, f.cors = el.Attr["crossorigin"]
 	f.crossorigin = strings.ToLower(strings.TrimSpace(el.Get("crossorigin")))
+	f.charset = el.Get("charset")
 	f.integrity = strings.TrimSpace(el.Get("integrity"))
 	if rp := fetch.ParseReferrerPolicy(el.Get("referrerpolicy")); rp != "" {
 		f.policy = rp
@@ -60,7 +63,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 // docNow describes the document as it is now, also for docSeen. Only the
 // page's goroutine may call it.
 func (p *Page) docNow() docInfo {
-	d := docInfo{policy: p.referrerPolicy(), url: p.documentURL(), base: p.Base}
+	d := docInfo{policy: p.referrerPolicy(), url: p.documentURL(), base: p.Base, charset: p.charset}
 	p.docInfo.Store(&d)
 	return d
 }

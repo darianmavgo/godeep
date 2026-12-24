@@ -157,18 +157,19 @@ func expandMask(val string, imp bool, order *int, out *[]Decl) {
 		return
 	}
 	p := splitBackground(val)
-	for i, v := range p.all() {
-		emit(maskProps[i], v, imp, order, out)
+	all := p.all()
+	for i, name := range maskProps {
+		emit(name, all[i], imp, order, out)
 	}
 }
 
 // bgWhole marks the value of a longhand that is all of a background shorthand.
 const bgWhole = "\x00"
 
-type bgParts struct{ color, image, size, repeat, x, y, origin, clip string }
+type bgParts struct{ color, image, size, repeat, x, y, origin, clip, attached string }
 
-func (p *bgParts) all() [7]string {
-	return [7]string{p.image, p.size, p.repeat, p.x, p.y, p.origin, p.clip}
+func (p *bgParts) all() [8]string {
+	return [8]string{p.image, p.size, p.repeat, p.x, p.y, p.origin, p.clip, p.attached}
 }
 
 // bgPart is the part of a shorthand with its variables filled in that prop has.
@@ -182,7 +183,7 @@ func bgPart(id propID, val string) string {
 		return p.color
 	}
 	for i, v := range p.all() {
-		if id == bgIDs[i] || id == maskIDs[i] {
+		if id == bgIDs[i] || i < len(maskIDs) && id == maskIDs[i] {
 			return v
 		}
 	}
@@ -202,21 +203,21 @@ func splitBackground(val string) bgParts {
 			p.color = tok
 		}
 	}
-	var all [7][]string
+	var all [8][]string
 	for _, l := range layers {
 		one := splitLayer(l)
 		for i, v := range one.all() {
 			all[i] = append(all[i], v)
 		}
 	}
-	for i, to := range [7]*string{&p.image, &p.size, &p.repeat, &p.x, &p.y, &p.origin, &p.clip} {
+	for i, to := range [8]*string{&p.image, &p.size, &p.repeat, &p.x, &p.y, &p.origin, &p.clip, &p.attached} {
 		*to = strings.Join(all[i], ", ")
 	}
 	return p
 }
 
 func splitLayer(val string) bgParts {
-	p := bgParts{image: "none", size: "auto", repeat: "repeat", x: "0", y: "0", origin: "auto", clip: "border-box"}
+	p := bgParts{image: "none", size: "auto", repeat: "repeat", x: "0", y: "0", origin: "auto", clip: "border-box", attached: "scroll"}
 	var pos, size, repeat, box []string
 	sizing := false
 	for _, tok := range bgTokens(val) {
@@ -233,11 +234,13 @@ func splitLayer(val string) bgParts {
 			size = append(size, low)
 		case low == "left" || low == "right" || low == "top" || low == "bottom" || low == "center":
 			pos = append(pos, low)
+		case low == "fixed" || low == "local" || low == "scroll":
+			p.attached = low
 		case bgBox(low) != "":
 			box = append(box, low)
 		default:
 			if _, ok := parseLen(low); !ok {
-				break // a color or attachment
+				break // a color
 			}
 			if sizing && len(size) < 2 {
 				size = append(size, low)
