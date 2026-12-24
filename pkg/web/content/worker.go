@@ -51,6 +51,7 @@ type worker struct {
 	lastEvent int
 	events    map[int]func(swAnswer) // that it has not answered
 	busy      map[int]time.Time      // the events that go on, and since when
+	pre       map[int]*preload       // what they have been given with them
 	rested    time.Time              // when the last one was over
 	resting   bool                   // it is about to end, for want of any
 }
@@ -339,6 +340,10 @@ func (w *worker) end() {
 	w.ended, w.early = true, nil
 	rt, events := w.rt, w.events
 	w.events = nil
+	for _, pre := range w.pre {
+		pre.cancel()
+	}
+	w.pre = nil
 	w.mu.Unlock()
 	if was {
 		return

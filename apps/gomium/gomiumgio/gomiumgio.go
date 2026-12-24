@@ -128,6 +128,7 @@ type Tab struct {
 	stopLoad context.CancelFunc // the stop button's: ends the load, not the page
 	seq      int
 	pages    chan loaded
+	comes    string // what navigate is for: Options.Visit
 	turns    chan *turn
 	loading  bool
 	live     bool // what is loading is shown already
@@ -314,7 +315,7 @@ func (w *Tab) navigate(target string, push bool) {
 	if push {
 		w.push(target, w.newDoc())
 	}
-	past := w.past()
+	past, visit := w.past(), w.comes
 	sentBy := w.referral(push)
 	ctx, load := w.begin()
 	w.seq++
@@ -327,7 +328,7 @@ func (w *Tab) navigate(target string, push bool) {
 	bms, hist := w.win.snapshotBrowserData()
 	w.opt.Go("gomium-load", func() {
 		view := w.awaitView(ctx)
-		view.past = past
+		view.past, view.visit = past, visit
 		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, view, bms, hist, seq, push)
 		l := loaded{
 			seq:           seq,
@@ -675,7 +676,9 @@ func (w *Tab) buttons(gtx layout.Context) {
 
 func (w *Tab) reload() {
 	if w.at < len(w.history) {
+		w.comes = "reload"
 		w.navigate(w.history[w.at], false)
+		w.comes = ""
 	}
 }
 

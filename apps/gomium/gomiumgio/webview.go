@@ -187,6 +187,8 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Store:          w.opt.Store,
 		Window:         w.seat,
 		History:        view.past,
+		Visit:          view.visit,
+		NoWorkerPages:  w.noWorkerPages(ctx),
 		Broadcast:      w.win.shared,
 		Hidden:         w.behind.Load(),
 		BindWebRTC:     w.opt.BindWebRTC,
@@ -217,6 +219,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 type viewSize struct {
 	w, h, scale float64
 	past        *content.History // of the tab, for the page
+	visit       string           // Options.Visit
 }
 
 // measured notes the room there is for a page.
@@ -1102,7 +1105,6 @@ func (w *Tab) drainPageSignals() {
 	if ws.page.PendingReload {
 		ws.page.PendingReload = false
 		from := ws.page.Referral(ws.page.URL, nil)
-		from.Referrer = w.froms[w.at].Referrer
 		w.from = &from
 		w.reload()
 		w.from = nil

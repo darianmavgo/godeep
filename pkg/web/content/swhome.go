@@ -101,6 +101,8 @@ func (w *worker) rest(id int) {
 		delete(w.busy, id)
 		w.rested = time.Now()
 	}
+	w.pre[id].cancel()
+	delete(w.pre, id)
 }
 
 // goesOn is how long w runs without anything new; not at all, if ok is false.

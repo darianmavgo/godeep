@@ -29,7 +29,7 @@ func (f *Fetcher) head(meta reqMeta, resp *http.Response) *Response {
 		_, res.StatusText, _ = strings.Cut(resp.Status, " ")
 	}
 	if meta.crossing != nil {
-		res.Type = meta.crossing.kind()
+		res.Type, res.Leads = meta.crossing.kind(), meta.crossing.leads
 	}
 	return res
 }

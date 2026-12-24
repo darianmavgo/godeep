@@ -99,7 +99,9 @@ type Options struct {
 	frameAllow          string // the allow attribute of the frame that it is in
 	lead                leading
 	policies            fetch.CSPs  // of the document that this one is a part of
-	clientID            string      // see Page.clientID
+	came                *arrived    // see Page.came
+	Visit               string      // "reload", or "back_forward" for a page of the tab's history
+	NoWorkerPages       bool        // FetchPage doesn't ask service workers
 	control             *swVersion  // the service worker of the page it inherits from
 	Hidden              bool        // the page opens in a tab behind another
 	quiet, away         bool        // see quietAway and frameAway
@@ -220,7 +222,8 @@ type Page struct {
 	eventStops          map[int]context.CancelFunc // of each EventSource
 	hosts               *swHub                     // p is never shown, and only there for service workers of this hub
 	sw                  atomic.Pointer[swHub]      // set once p is one of its clients
-	clientID            string                     // what service workers call p
+	came                *arrived                   // how its document did; nil if there is nothing to tell
+	visit               string                     // Options.Visit
 	unseen              atomic.Bool                // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
@@ -742,7 +745,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		opaque:              opt.Opaque,
 		charset:             opt.Charset,
-		clientID:            opt.clientID,
+		came:                opt.came,
+		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
 	out.srcdoc = opt.srcdoc

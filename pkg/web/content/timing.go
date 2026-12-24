@@ -147,6 +147,18 @@ func (p *Page) tellArrival(h http.Header) {
 			v["serverTiming"] = strings.Join(s, ",")
 		}
 	}
+	if p.visit != "" {
+		v["type"] = p.visit
+	}
+	if a := p.came; a != nil {
+		v["asked"] = a.worker
+		if !a.crossed {
+			v["redirectCount"] = a.redirects
+		}
+		if a.status != 0 {
+			v["responseStatus"] = a.status
+		}
+	}
 	b, _ := json.Marshal(v)
 	_, _ = p.Runtime.Call("__navTiming", string(b))
 }

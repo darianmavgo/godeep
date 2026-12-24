@@ -220,6 +220,8 @@
   _int.__navTiming = (v) => {
     v = typeof v === "string" ? JSON.parse(v) : v;
     if (v.serverTiming) v.serverTiming = servers(v.serverTiming);
+    if (v.asked) nav.workerStart = Math.max(nav.fetchStart, 0.1);
+    delete v.asked;
     Object.assign(nav, v);
   };
   _int.__navNow = (...names) => {
