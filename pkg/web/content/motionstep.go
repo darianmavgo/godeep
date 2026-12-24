@@ -17,8 +17,12 @@ import (
 // the rest, and what moves out of sight is only looked at now and then.
 const (
 	motionFrame  = 16 * time.Millisecond
-	slowestFrame = 100 * time.Millisecond
+	slowestFrame = 250 * time.Millisecond
 	motionAside  = 200 * time.Millisecond
+
+	// A picture that takes longer to draw than this isn't drawn while what is
+	// in it moves, only at the end: that would hold up all else.
+	slowPicture = 25 * time.Millisecond
 )
 
 // TakeMoved returns the parts of the document, in CSS pixels, in which
@@ -36,7 +40,7 @@ func (p *Page) TakeMoved() []image.Rectangle {
 // MovedIn tells the page how long it took to draw what TakeMoved returned.
 func (p *Page) MovedIn(d time.Duration) {
 	m := &p.motions
-	m.cost = (m.cost + d) / 2
+	m.cost = (m.cost + m.step + d) / 2
 }
 
 func (m *motions) gap() time.Duration { return min(slowestFrame, max(motionFrame, 2*m.cost)) }
@@ -58,7 +62,7 @@ func (p *Page) inMotion() (movers []mover, wait time.Duration) {
 				rate = run.script.rate
 			}
 			switch {
-			case run.paused || at >= run.takes || svgPart(who.n):
+			case run.paused || at >= run.takes:
 			case at < 0:
 				if rate > 0 {
 					wait = minWait(wait, max(time.Millisecond, time.Duration(float64(-at)/rate)))
@@ -67,6 +71,9 @@ func (p *Page) inMotion() (movers []mover, wait time.Duration) {
 				moves = true
 				ends = ends || run.takes != math.MaxInt64
 			}
+		}
+		if svgPart(who.n) && p.svgCache[pictureOf(who.n)].slow {
+			continue
 		}
 		if !p.rendered(who) {
 			p.forget(who, now)
@@ -146,6 +153,9 @@ func (p *Page) stepMotions() {
 		return
 	}
 	for _, who := range movers {
+		if svgPart(who.n) {
+			continue
+		}
 		if b := p.oldIndex().Box(who.n); b != nil {
 			rebindBoxStyles(b, p.Styles)
 		} else {
@@ -154,6 +164,14 @@ func (p *Page) stepMotions() {
 	}
 	p.retransform(res.Turned)
 	p.recolor(res.Recolored)
+	dirty := p.frameDirty
+	if p.redraw(res.Drawn); !p.boxDirty {
+		p.frameDirty = dirty // the parts are enough
+	}
+	if m.step = time.Since(begun); p.boxDirty {
+		m.cost = (m.cost + m.step) / 2
+		return
+	}
 	if whole {
 		p.frameDirty = true
 		return
@@ -241,22 +259,41 @@ func (p *Page) reach(who mover) (r image.Rectangle, ok bool) {
 		return r, false
 	}
 	ix, n := p.oldIndex(), who.n
+	if svgPart(n) {
+		n = pictureOf(n)
+	}
 	if who.pseudo != "" {
 		n = ix.Pseudo(n, who.pseudo)
 	}
 	b := ix.Box(n)
-	if b == nil {
+	var x0, y0, x1, y1 float64
+	if b != nil {
+		var seen bool
+		if x0, y0, x1, y1, seen = paint.Reach(b); !seen {
+			x0, y0, x1, y1 = b.X, b.Y, b.X+b.W, b.Y+b.H
+		}
+	} else if p.Replaced[n] != nil && who.n != n { // a picture in a line
+		var w, h float64
+		if x0, y0, w, h, ok = ix.NodeRect(n); !ok {
+			return r, false
+		}
+		x1, y1 = x0+w, y0+h
+	} else {
 		return r, false
-	}
-	x0, y0, x1, y1, seen := paint.Reach(b)
-	if !seen {
-		x0, y0, x1, y1 = b.X, b.Y, b.X+b.W, b.Y+b.H
 	}
 	x, y, w, h := ix.Turned(n.Up(), x0, y0, x1-x0, y1-y0)
 	y += ix.ShownAt(n, p.view())
 	const far = 1 << 24
 	lim := func(v float64) int { return int(min(far, max(-far, v))) }
 	return image.Rect(lim(math.Floor(x))-1, lim(math.Floor(y))-1, lim(math.Ceil(x+w))+1, lim(math.Ceil(y+h))+1), true
+}
+
+// pictureOf is the svg element that is the picture n is in.
+func pictureOf(n *dom.Node) *dom.Node {
+	for n.Parent != nil && (n.Tag != "svg" || n.Parent.NS == "svg") {
+		n = n.Parent
+	}
+	return n
 }
 
 // inSight reports whether who, which is rendered, can be seen in the window.

@@ -25,6 +25,7 @@ type motions struct {
 	parts []image.Rectangle // what has moved since TakeMoved
 	last  time.Duration     // when they were moved on
 	cost  time.Duration     // how long it takes to move and draw them
+	step  time.Duration     // how long it took to move them last
 }
 
 // mover is an element, or its pseudo-element ::before or ::after.
@@ -146,9 +147,6 @@ func (p *Page) animated(st css.Step) *css.Style {
 			}
 			p.startMotion(&motion{key: k, delay: t.Delay, takes: t.Duration, from: from, to: st.New, ease: t.Ease, part: part})
 		}
-	}
-	if svgPart(st.Node) {
-		return st.New
 	}
 	var out *css.Style
 	own := func() *css.Style {
@@ -594,8 +592,8 @@ func (p *Page) rendered(who mover) bool {
 	}
 }
 
-// svgPart reports whether n is a shape in a picture, which is drawn as a whole
-// and doesn't move.
+// svgPart reports whether n is a shape in a picture, which is drawn as a
+// whole.
 func svgPart(n *dom.Node) bool {
 	return n.NS != "" && !strings.EqualFold(n.Tag, "svg")
 }

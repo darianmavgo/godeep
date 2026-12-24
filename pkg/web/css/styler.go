@@ -68,6 +68,9 @@ type Result struct {
 	// Recolored are the elements whose text only has another color. A layout
 	// is needed for them too, or layout.Recolor.
 	Recolored []Move
+	// Drawn are the elements of svg pictures that look different. The picture
+	// must be drawn again.
+	Drawn []*dom.Node
 	// Layout is set when a new style needs another layout: it lays out
 	// differently from the old one, or a layout holds copies of what changed.
 	Layout bool
@@ -561,6 +564,7 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) bool 
 	s.res.Moves = append(s.res.Moves, res.Moves...)
 	s.res.Turned = append(s.res.Turned, res.Turned...)
 	s.res.Recolored = append(s.res.Recolored, res.Recolored...)
+	s.res.Drawn = append(s.res.Drawn, res.Drawn...)
 	s.res.Layout = s.res.Layout || res.Layout
 	s.res.Elements += res.Elements
 	s.inShadow |= sub.inShadow

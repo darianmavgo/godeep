@@ -311,8 +311,22 @@ func (s *Styler) turned(n *dom.Node, old, st *Style) bool {
 	if old == nil || (old.Before == nil) != (st.Before == nil) || (old.After == nil) != (st.After == nil) {
 		return false
 	}
+	inPicture := n.NS == "svg" && !strings.EqualFold(n.Tag, "svg") // which has no boxes
+	if inPicture {
+		s.res.Drawn = append(s.res.Drawn, n)
+		return true
+	}
 	var moves, colors []Move
+	drawn := false
 	fits := func(pseudo string, old, st, a, b *Style) bool {
+		if !a.SVG.equal(b.SVG) || n.NS == "svg" && a.Color != b.Color { // only pictures have these
+			drawn = n.NS == "svg"
+			c := *a
+			if c.SVG = b.SVG; drawn {
+				c.Color = b.Color
+			}
+			a = &c
+		}
 		if a.Color != b.Color {
 			if !recolors(n, b) {
 				return false
@@ -347,6 +361,9 @@ func (s *Styler) turned(n *dom.Node, old, st *Style) bool {
 		if a, b := old.Part(pseudo), st.Part(pseudo); a != b && !fits(pseudo, a, b, a, b) {
 			return false
 		}
+	}
+	if drawn {
+		s.res.Drawn = append(s.res.Drawn, n)
 	}
 	s.res.Turned, s.res.Recolored = append(s.res.Turned, moves...), append(s.res.Recolored, colors...)
 	return true

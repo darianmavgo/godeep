@@ -25,9 +25,12 @@ const motionPage = `<!doctype html><title>x</title><style>
 	#stuck { position: sticky; top: 5px } #stuck i { display: inline-block; animation: spin .7s linear infinite }
 	#slide::after { content: ''; position: absolute; width: 20px; height: 20px; background: #000; animation: spin .6s linear infinite }
 	#turn::before { content: 'before'; display: block; transition: transform .5s, opacity .4s; transform: scale(1) } .on #turn::before { transform: scale(2) translateX(10px); opacity: .5 }
+	circle { transform-origin: center; animation: spin .7s linear infinite } path { transition: fill .4s, transform .4s } .on path { fill: #c00; transform: translate(5px, 3px) }
 	#pulse::before { content: 'in a line '; animation: pulse .1s 2 }
 	</style><body><div id=under>what is under the others</div><div class=b id=slide>slides <b>along</b> <input value=field></div>
 	<div class=b id=turn>turns</div><div class=b id=fade>fades <img alt=x></div><div class=b id=spin>spins</div>
+	<svg width=40 height=40 viewBox="0 0 40 40"><circle cx=20 cy=20 r=15 fill=none stroke=#808 stroke-width=4 stroke-dasharray="20 10"/></svg>
+	<svg style="display: block" width=30 height=30><g><path d="M2 2h20v20z"/></g></svg>
 	<div class=b id=stuck>sticks <i>round</i></div><div class=b id=pulse>pulses</div><div class=b id=in>comes in</div>GROW`
 
 // Only what moves is painted again, and the picture is the same as if all of
@@ -97,13 +100,14 @@ func TestMotionAsksForItsFrames(t *testing.T) {
 		"spins":          {"animation: spin 1s linear infinite", 15, 40},
 		"::after spins":  {"} #a::after { content: ''; display: block; width: 9px; height: 9px; animation: spin 1s linear infinite", 15, 40},
 		"hidden ::after": {"} #a::after { content: ''; display: block; width: 9px; height: 9px; visibility: hidden; animation: spin 1s linear infinite", 0, 8},
+		"a shape spins":  {"} @keyframes dash { to { stroke-dashoffset: 40; stroke: red } } circle { animation: spin 1s linear infinite, dash 1s infinite; transform-origin: center", 15, 40},
 		"out of view":    {"animation: spin 1s linear infinite; margin-top: 3000px", 0, 8},
 		"hidden":         {"animation: spin 1s linear infinite; visibility: hidden", 0, 8},
 		"paused":         {"animation: spin 1s linear infinite paused", 0, 6},
 		"has ended":      {"animation: spin .1s forwards", 0, 6},
 	} {
 		w := open(t, writeHTML(t, "x.html", `<!doctype html><title>x</title><style>@keyframes spin { to { transform: rotate(360deg) } }
-			#a { width: 50px; height: 50px; background: red; `+c.style+` }</style><div id=a></div>`))
+			#a { width: 50px; height: 50px; background: red; `+c.style+` }</style><div id=a></div>`+map[bool]string{true: "<svg width=40 height=40 viewBox='0 0 40 40'><circle cx=20 cy=20 r=15 fill=none stroke=blue stroke-width=4 stroke-dasharray='20 10'/></svg>"}[name == "a shape spins"]+``))
 		r := newRig(image.Pt(400, 300))
 		frames := 0
 		run := func(d time.Duration) {
