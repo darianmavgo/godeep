@@ -29,6 +29,7 @@ type FormSubmission struct {
 	Body        []byte
 	Referrer    string
 	Origin      string
+	From        Referral
 }
 
 // ClickResult describes the outcome of a user click or key action on a Page.

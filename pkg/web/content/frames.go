@@ -34,6 +34,7 @@ type frame struct {
 	used   bool       // those have asked for it
 	spoke  bool       // it has sent a message
 	early  []string   // the messages for it from then until it has a page
+	before use        // of the page that was there before
 }
 
 // frameSource is what a frame shows.
@@ -165,6 +166,13 @@ func sourceAllows(s, origin string) bool {
 // openFrame shows src in the iframe n, in place of what it showed. done is
 // called when that has loaded.
 func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
+	var before use
+	if f := p.frames[n]; f != nil {
+		before = f.before
+		if f.page != nil {
+			before = f.page.use()
+		}
+	}
 	p.closeFrame(n)
 	if p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || strings.TrimSpace(src.markup) == "" && src.incoming == nil {
 		if src.incoming != nil {
@@ -178,7 +186,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	}
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
-	f := &frame{src: src, cancel: cancel, asked: true}
+	f := &frame{src: src, cancel: cancel, asked: true, before: before}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}
@@ -290,7 +298,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	if h := p.sw.Load(); h != nil && src.inherits && p.ownFrame(n, src) {
 		control = h.controlOf(p)
 	}
-	return Options{
+	opt := Options{
 		clientID:       src.client,
 		control:        control,
 		Load:           p.loading(),
@@ -324,7 +332,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		away:           p.frameAway(n),
 		ports:          p.hub(),
 		onSpend: func() {
-			p.usedAt = time.Time{}
+			p.usedAt.Store(0)
 			if p.onSpend != nil {
 				p.onSpend()
 			}
@@ -352,6 +360,8 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			})
 		},
 	}
+	p.frameSounds(&opt, n, f)
+	return opt
 }
 
 // mayFull reports whether the document of f in n may have the full screen: one

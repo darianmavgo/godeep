@@ -44,12 +44,14 @@ type WindowAsk struct {
 type Referral struct {
 	Referrer string // the header Referer
 	Origin   string // "" for the user, and for the browser's own pages
+	by       *use   // what the user has done in the page
 }
 
 // Referral is what the page says of itself when it leads to the address to: by
 // the link, form or iframe that does, if that is not nil.
 func (p *Page) Referral(to string, by *dom.Node) Referral {
-	from := Referral{Origin: p.initiator()}
+	did := p.use()
+	from := Referral{Origin: p.initiator(), by: &did}
 	base := p.Base
 	if base == nil {
 		base = &url.URL{}
@@ -113,6 +115,8 @@ type Window struct {
 	base              *url.URL
 	loaded            bool
 	written           string // by the opener, into a window without a page
+
+	from, by use // see LedBy
 }
 
 type windowMail struct {
@@ -357,17 +361,12 @@ func sandboxLead(n *dom.Node) leading {
 // mayLead reports whether the page, in a frame, may send the whole tab to the
 // address to. As in Chromium, another site's has to have been used first.
 func (p *Page) mayLead(to string) bool {
-	ok := p.lead == leadFree && (p.everUsed || !p.crossSiteFrame && !p.opaque) || p.lead == leadClick && p.active()
+	ok := p.lead == leadFree && (p.everUsed.Load() || !p.crossSiteFrame && !p.opaque) || p.lead == leadClick && p.active()
 	if !ok {
 		p.AddConsole("error", "A frame may not send the tab elsewhere, to "+to)
 	}
 	return ok
 }
-
-// touched notes that the user has clicked or pressed a key in the page.
-func (p *Page) touched() { p.usedAt, p.everUsed = time.Now(), true }
-
-func (p *Page) active() bool { return !p.usedAt.IsZero() && time.Since(p.usedAt) < activeFor }
 
 // spend reports whether the user has just done something in the page, which
 // allows one window.
@@ -383,7 +382,7 @@ func (p *Page) spend() bool {
 }
 
 func (p *Page) spent() {
-	p.usedAt = time.Time{}
+	p.usedAt.Store(0)
 	for _, f := range p.frames {
 		if f.page != nil {
 			f.page.spent()
@@ -539,7 +538,7 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 func (p *Page) windowHost(op string, a []any) any {
 	w := p.win
 	if op == "windowActive" {
-		return map[string]any{"ever": p.everUsed, "now": p.active()}
+		return map[string]any{"ever": p.everUsed.Load(), "now": p.active(), "sound": p.maySound()}
 	}
 	if w == nil {
 		if op == "windowClosed" {

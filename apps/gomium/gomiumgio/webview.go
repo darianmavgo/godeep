@@ -179,7 +179,7 @@ func (ws *webState) reset() {
 
 // pageOptions are those of a page in this tab.
 func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fetcher, onLive func(*content.Page) func(func()) bool) content.Options {
-	return content.Options{
+	o := content.Options{
 		ViewportWidth:  view.w,
 		ViewportHeight: view.h,
 		Fetcher:        f,
@@ -201,7 +201,12 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Load:           load,
 		PixelRatio:     view.scale,
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
+		OnHeard:        w.heard,
 	}
+	if !w.opt.FreeSound {
+		o.Engaged = func(u *url.URL) bool { return w.engaged(ctx, u) }
+	}
+	return o
 }
 
 // viewSize is the room the window has for a page, in CSS px, and how many
@@ -2233,6 +2238,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	seq := w.seq
 	w.popups.asks = nil
 	delete(w.froms, w.at) // sub says what led here
+	w.ledBy(&sub.From)
 	w.loading, w.started = true, time.Now()
 	w.answered.Store(false)
 	w.sentOn()

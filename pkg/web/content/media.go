@@ -400,6 +400,21 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		return value.FromBool(p.self != nil && !p.self.shared && p.self.sw == nil), nil
 	case "quiet": // nothing may play now
 		return value.FromBool(p.quiet && p.away), nil
+	case "may": // it play sound by itself
+		return value.FromNumber(float64(p.maySound())), nil
+	case "loud": // there is sound to hear, and no small picture with it
+		pl := h.players[id]
+		if pl == nil {
+			return value.FromBool(false), nil
+		}
+		pl.mu.Lock()
+		defer pl.mu.Unlock()
+		return value.FromBool(pl.audible() && (pl.stream(false) == nil || pl.size.X >= 200 && pl.size.Y >= 140)), nil
+	case "heard":
+		if p.onHeard != nil {
+			p.onHeard()
+		}
+		return none, nil
 	case "handle":
 		return value.FromNumber(float64(p.giveMedia())), nil
 	case "add", "file", "load", "duration", "eos", "latest", "live", "broken", "far", "attach":
