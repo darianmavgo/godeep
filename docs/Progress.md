@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-599 capabilities of 138 drivers and subsystems: 229 confirmed native, 10 seen on Parallels.
+603 capabilities of 140 drivers and subsystems: 229 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1171,6 +1171,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | kerning | 2026-12-22 22:07 |  |  | Pairs such as To and AV stand as far apart as the font says, also in web fonts, and are measured as they are drawn, so words have no odd gaps. x/image gave the kerning in font units whatever the size. Windows only so far |
 | pictures and clip paths in svg | 2026-12-23 18:29 | n/a |  | <image> with a data: URL and clip-path are drawn: Google's logo was missing. A clipPath in objectBoundingBox units doesn't cut yet. |
 | pictures kept at the shown size | 2026-12-23 06:24 |  |  | A picture shown twice at one size is scaled once: painting YouTube's video page takes 8 ms, from 19 (median, one live load each on the PC). The copies take 64 MB at most, the oldest go first, and they go with their picture. Not seen on the Mac yet |
+| symbol and maths fonts | 2026-12-23 21:22 |  |  | GoDeep's pages have DejaVu Sans, Noto Sans Symbols 2, Roboto and STIX Two Math behind their own fonts (3.3 MB, free licences): U+A792 and nearly all arrows, maths and signs. Built, not seen on the Mac yet |
 | text direction, shaping and emoji | 2026-12-23 19:36 |  | 2026-12-23 20:15 | Seen on the Mac: Arabic letters join, and emoji are in colour. Hebrew and Arabic pages run from the right (direction, dir, bdo, bdi, unicode-bidi; all 91,707 cases of Unicode's BidiCharacterTest pass), marks sit on their letters, and emoji sequences work where the system has a font for them |
 | text widths and line heights as in Chromium | 2026-12-23 19:51 |  |  | 336 of 355 text samples are as wide as in Chromium (291 before) and 350 as high: the font library's glyph filter dropped kerning for small letters, also in web fonts; fonts join fi and ti; small capitals of the font itself; lines grow with the other fonts on them; font: menu; more Windows fonts. Left: font-stretch, font-size-adjust, font-kerning, Sitka, Symbol. Not seen on Parallels or the Mac |
 
@@ -1294,6 +1295,19 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | authcheck Google/GitHub login-to-password automation + WebCrypto/Canvas/ClientHints/ReferrerPolicy parity | 2026-12-21 20:06 |  |  | Built godev webref authcheck (GoFar vs local Chromium + --via-go proving Go stdlib net/http is accepted by Google); added WebCrypto ECDH/HKDF/PBKDF2, Canvas 2D gradients/patterns/TextMetrics/DOMMatrix (BotGuard now produces real 2896-byte token), byte-identical Sec-Ch-Ua client hints, Referrer-Policy + <base href> fix, deflate decoding, inline-block button layout boxes, trusted click/input events, and GoFar preventDefault fix; GitHub reaches password prompt cleanly, verified 3x across all 5 packages |
 | differential oracle (netdiff/boxdiff/pixdiff) | 2026-12-20 09:46 |  |  | Added live Chrome CDP capture (cdp.go), PureGo pkg/web capture (purego.go), and godev webref diff\|boxdiff\|pixdiff\|netdiff CLI; live webref diff against real Chrome on Win11 verified on example.com and local 127.0.0.1:0 test server |
 | local Chromium build auto-detection | 2026-12-21 15:52 |  |  | FindChrome now checks GODEEP_CHROME/CHROME_BIN and local ~/Documents/chromium_project/chromium/src/out/{Default,Release}/chrome.exe; verified live webref diffs against local Chromium (HN 9.92%, Wiki 21.01%, GitHub 24.63%, ECSTuning Modernizr audit) |
+
+## `web/content`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| contenteditable | 2026-12-23 21:36 |  |  | Editable parts of the page: caret, keys, clicks, undo and paste, beforeinput and input events, and document.execCommand; 117 of 121 commands give what Chromium gives. Not seen on the Mac yet |
+| frames and scripts | 2026-12-23 21:47 |  |  | A frame that failed, refuses or is too deep gives scripts null and no address; what a page writes into a frame is its own on file pages too; functions taken from a frame work on the page's own objects. Left: inline scripts of a frame can't reach parent while it loads |
+
+## `web/css`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| presentational attributes | 2026-12-23 21:42 |  |  | font, body, align, bgcolor by HTML's color rules, list types, table rules and frames, nowrap, br clear, blocks in <center> and div align, and text-align justify (Chinese too) as in Chromium. Not seen on the Mac yet |
 
 ## Platforms
 

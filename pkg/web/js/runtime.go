@@ -74,6 +74,7 @@ type Runtime struct {
 	wasm     *wasmState
 	canvases *canvasHost
 	v8iso    *v8.Isolate
+	first    firstFunctions
 	builtins int // properties of the global object that are not the page's
 
 	internalVal value.Value

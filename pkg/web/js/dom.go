@@ -384,6 +384,34 @@ func (d *DOM) call(a []any) (res any, err error) {
 		n.MarkStyle(dom.StyleAttr)
 		d.attrChanged(n, "open")
 		return nil, nil
+	case "editMove": // from the place arg(2) in the node arg(1), which is edited in n
+		if host, ok := d.host.(interface {
+			EditMove(root, n *dom.Node, off int, how string) (*dom.Node, int)
+		}); ok {
+			to, off := host.EditMove(n, d.Node(toInt(arg(1))), toInt(arg(2)), toStr(arg(3)))
+			return []any{d.ID(to), off}, nil
+		}
+		return []any{toInt(arg(1)), toInt(arg(2))}, nil
+	case "textPoint": // the place in the text at a point of the window
+		if host, ok := d.host.(interface {
+			TextPoint(x, y float64) (*dom.Node, int)
+		}); ok {
+			at, off := host.TextPoint(toFloat(arg(1)), toFloat(arg(2)))
+			return []any{d.ID(at), off}, nil
+		}
+		return []any{0, 0}, nil
+	case "fieldCommand":
+		host, ok := d.host.(interface {
+			FieldCommand(n *dom.Node, kind, text string) bool
+		})
+		return ok && host.FieldCommand(n, toStr(arg(1)), toStr(arg(2))), nil
+	case "designMode":
+		if arg(1) == true {
+			n.SetAttr("designmode", "on")
+		} else {
+			n.RemoveAttr("designmode")
+		}
+		return nil, nil
 	case "select": // from the place arg(1) in n to arg(3) in the node arg(2), or nothing
 		if host, ok := d.host.(interface {
 			SetSelected(*dom.Node, int, *dom.Node, int) bool
