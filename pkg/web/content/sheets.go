@@ -168,6 +168,7 @@ func (p *Page) loadSheets() {
 		p.styler = css.NewStyler(css.NewRuleSet(nil))
 		p.styler.Shadow = p.shadowCSS
 		p.styler.Animate = p.animated
+		p.styler.Measure(p.fontMetrics)
 	}
 	blocks := []*css.Block{s.ua}
 	add := func(sh *sheet) {

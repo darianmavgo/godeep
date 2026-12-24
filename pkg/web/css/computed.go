@@ -164,6 +164,8 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return cssNumber(st.Opacity)
 	case "visibility":
 		return or(st.Visibility, "visible")
+	case "mix-blend-mode":
+		return or(st.Blend, "normal")
 	case "isolation":
 		if st.Isolated {
 			return "isolate"
