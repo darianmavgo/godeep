@@ -638,6 +638,12 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	}
 	colX[nc] = x
 
+	// Where the direction is to the left, the first column is on the right.
+	left := func(from, to int) float64 { return colX[from] }
+	if b.Style.RTL {
+		left = func(from, to int) float64 { return colX[0] + colX[nc] - colX[to] }
+	}
+
 	// Cells one row high make the rows, then those that take in several.
 	rowH := make([]float64, nr)
 	for r, row := range t.rows {
@@ -657,7 +663,7 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 		for ; next < len(t.cells) && t.cells[next].row == r; next++ {
 			c := t.cells[next]
 			w := colX[c.col+c.colSpan] - t.gapX - colX[c.col]
-			if c.box = e.layoutCell(c, t.collapse, colX[c.col], contentY, max(0, w)); c.box == nil {
+			if c.box = e.layoutCell(c, t.collapse, left(c.col, c.col+c.colSpan), contentY, max(0, w)); c.box == nil {
 				continue
 			}
 			c.needs = c.box.H
@@ -830,6 +836,9 @@ func (t *table) rules(b *Box, colX, rowY []float64) {
 	rows, cols := len(t.rows), len(t.cols)
 	add := func(e tableEdge, x0, y0, x1, y1 float64) {
 		if e.w > 0 && e.color.A > 0 {
+			if b.Style.RTL {
+				x0, x1 = colX[0]+colX[cols]-x1, colX[0]+colX[cols]-x0
+			}
 			b.Rules = append(b.Rules, Rule{X: x0 - e.w/2 - b.X, Y: y0 - e.w/2 - b.Y, W: x1 - x0 + e.w, H: y1 - y0 + e.w, Thick: e.w, Color: e.color})
 		}
 	}

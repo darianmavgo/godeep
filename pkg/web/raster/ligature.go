@@ -110,7 +110,7 @@ func shapeWord(face *gotext.Face, text string) (gid gotext.GID) {
 }
 
 // pairKern is how much the font changes the distance from a to b, in its units.
-func pairKern(face *gotext.Face, a, b rune) (k float32) {
+func pairKern(font *harfbuzz.Font, a, b rune) (k float32) {
 	defer func() {
 		if recover() != nil { // the font comes from the network
 			k = 0
@@ -125,7 +125,8 @@ func pairKern(face *gotext.Face, a, b rune) (k float32) {
 	off := func(tag string) harfbuzz.Feature {
 		return harfbuzz.Feature{Tag: opentype.MustNewTag(tag), End: harfbuzz.FeatureGlobalEnd}
 	}
-	buf.Shape(harfbuzz.NewFont(face), []harfbuzz.Feature{off("liga"), off("clig"), off("calt")})
+	face := font.Face()
+	buf.Shape(font, []harfbuzz.Feature{off("liga"), off("clig"), off("calt")})
 	if len(buf.Pos) != 2 {
 		return 0
 	}

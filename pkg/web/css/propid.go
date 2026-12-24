@@ -133,6 +133,8 @@ const (
 	propQuotes
 	propWordSpacing
 	propFontVariantCaps
+	propDirection
+	propUnicodeBidi
 	propTextBox
 	propAppearance
 	propAccentColor
@@ -311,6 +313,8 @@ var propByName = map[string]propID{
 	"quotes":                     propQuotes,
 	"word-spacing":               propWordSpacing,
 	"font-variant-caps":          propFontVariantCaps,
+	"direction":                  propDirection,
+	"unicode-bidi":               propUnicodeBidi,
 	"text-box":                   propTextBox,
 	"line-height":                propLineHeight,
 	"width":                      propWidth,
@@ -367,6 +371,7 @@ type declParsed struct {
 	hasVar     bool
 	whole      string      // the shorthand whose whole value it is
 	wide       wideKeyword // the value is inherit, initial, unset or revert
+	inline     bool        // it was said of the start or the end of a line, not of a side
 	hasRem     bool        // rewritten when the root font size is not 16px
 	lenVal     Length
 	lenOK      bool
@@ -529,12 +534,12 @@ func preparseDecl(prop, val string) *declParsed {
 		}
 	case propTextAlign:
 		switch strings.ToLower(strings.TrimSpace(val)) {
-		case "right", "end":
-			dp.strVal = "right"
-		case "center":
+		case "right", "left", "end":
+			dp.strVal = strings.ToLower(strings.TrimSpace(val))
+		case "center", "-webkit-center":
 			dp.strVal = "center"
 		default:
-			dp.strVal = "left"
+			dp.strVal = "start"
 		}
 	case propVerticalAlign:
 		dp.strVal = normalizeVerticalAlign(val)

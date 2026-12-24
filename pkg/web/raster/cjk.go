@@ -2,11 +2,7 @@
 
 package skia
 
-import (
-	_ "embed"
-
-	"golang.org/x/image/font/opentype"
-)
+import _ "embed"
 
 // notoCJK has the Japanese, Chinese and Korean characters, where no system
 // brings a font for them. It stays in the image, and is parsed when the first
@@ -16,5 +12,5 @@ import (
 var notoCJK []byte
 
 func init() {
-	fallbacks = append(fallbacks, &fallback{load: func(bool) (*opentype.Font, error) { return opentype.Parse(notoCJK) }})
+	fallbacks = append(fallbacks, &fallback{load: func(bool) ([]byte, error) { return notoCJK, nil }})
 }
