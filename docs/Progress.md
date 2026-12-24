@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-711 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+712 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -836,6 +836,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | tap-to-click, right-click context menus, and tray.icon IPC | 2026-12-21 07:40 |  | 2026-12-21 07:54 | Confirmed natively on M1 Pro (192.168.4.200, slot-b, ca138d2c): tray set status 'GoDeep Ready' published live pill to desktop top bar via tray.icon IPC and tray list verified it; tap-to-click and expanded right-click context menus running natively |
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
 | tray menus | 2026-12-15 05:48 |  |  | Volume, now playing, quiet and the clock open from the bar; the Wi-Fi and Bluetooth menus have their own row. The pills are in the 2026-12-17 09:31 boot's pictures; no picture of an open tray menu from the Mac yet. Other programs can't add a tray icon. |
+| wallpaper colors | 2026-12-24 03:33 | n/a |  | Lossy WebP wallpapers have their full colors: white was shown as 235 and black as 16. The Files preview and view use the same decoder now, pkg/pic, and so does the browser. Not tested on Parallels or the Mac. |
 | wallpaper screen copy (fast decode) | 2026-12-09 05:30 |  |  | omarchystyle stores NAME.screen.webp (lossy q90) covering 3456x2234; desktop decodes it first: 115 ms vs 691 ms on Omarchy for 0-liftoff.webp. Not timed on the Mac yet. |
 | window contents drawn without what they cover | 2026-12-16 16:09 |  | 2026-12-16 16:09 | Boot 12: 1.4 ms to draw a 1080p window's frame on the Mac. It used to paint the desktop and the frame's gradient under every window's contents first; big copies use all cores now. Same pixels as before (host test). |
 | window overview (Mission Control) | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Live windows and workspaces, picture looked at; the names under the last row, cut off on boot 30, are whole on the 2026-12-17 09:31 boot. |

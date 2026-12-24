@@ -1,4 +1,4 @@
-package skia
+package pic
 
 import (
 	"encoding/base64"
