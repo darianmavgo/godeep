@@ -149,6 +149,12 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	if doc != nil && doc.Type == dom.TypeDocument {
 		if h := doc.First("html"); h != nil {
 			el = h
+		} else {
+			for _, c := range doc.Children {
+				if c.Type == dom.TypeElement { // of an SVG document
+					el = c
+				}
+			}
 		}
 	}
 	_, vh := css.Viewport()
@@ -238,7 +244,7 @@ type engine struct {
 }
 
 func isQuirksDoc(doc *dom.Node) bool {
-	if doc == nil || doc.Type != dom.TypeDocument {
+	if doc == nil || doc.Type != dom.TypeDocument || doc.IsXML() {
 		return false
 	}
 	for _, c := range doc.Children {
@@ -844,142 +850,6 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	return ownH
 }
 
-// resolveGridItemPlacement parses explicit row/column placement from grid-area
-// (numeric row/col syntax such as "1/1" or "1 / 1 / 2 / 3"), grid-row*, and grid-column*.
-func resolveGridItemPlacement(st *css.Style, ncols, nrows int) (rowStart, rowSpan int, hasExpRow bool, colStart, colSpan int, hasExpCol bool) {
-	colStart, colSpan, hasExpCol = resolveGridColPlacement(st, ncols)
-	rowSpan = 1
-	if st == nil {
-		return 0, 1, false, colStart, colSpan, hasExpCol
-	}
-	rStartStr, rEndStr := st.GridRowStart, st.GridRowEnd
-	if st.GridRow != "" {
-		if a, b, ok := strings.Cut(st.GridRow, "/"); ok {
-			if rStartStr == "" {
-				rStartStr = strings.TrimSpace(a)
-			}
-			if rEndStr == "" {
-				rEndStr = strings.TrimSpace(b)
-			}
-		} else if rStartStr == "" {
-			rStartStr = strings.TrimSpace(st.GridRow)
-		}
-	}
-	// Parse numeric grid-area shorthand: row-start / col-start [/ row-end [/ col-end]]
-	if st.GridArea != "" && strings.Contains(st.GridArea, "/") {
-		parts := strings.Split(st.GridArea, "/")
-		for i := range parts {
-			parts[i] = strings.TrimSpace(parts[i])
-		}
-		if rStartStr == "" && len(parts) >= 1 {
-			rStartStr = parts[0]
-		}
-		if !hasExpCol && len(parts) >= 2 {
-			tmp := *st
-			tmp.GridColumnStart = parts[1]
-			if len(parts) >= 4 {
-				tmp.GridColumnEnd = parts[3]
-			}
-			colStart, colSpan, hasExpCol = resolveGridColPlacement(&tmp, ncols)
-		}
-		if rEndStr == "" && len(parts) >= 3 {
-			rEndStr = parts[2]
-		}
-	}
-	if rStartStr != "" || rEndStr != "" {
-		rs, sp, exp := resolveGridColPlacement(&css.Style{GridColumnStart: rStartStr, GridColumnEnd: rEndStr}, max(nrows, 1))
-		if exp {
-			return rs, sp, true, colStart, colSpan, hasExpCol
-		}
-		rowSpan = max(sp, 1) // grid-row: span 2
-	}
-	return 0, rowSpan, false, colStart, colSpan, hasExpCol
-}
-
-// resolveGridColPlacement parses grid-column / grid-column-start / grid-column-end
-// into a 0-based start column, column span (>=1), and whether start was explicit.
-func resolveGridColPlacement(st *css.Style, ncols int) (startCol int, span int, explicitStart bool) {
-	if st == nil || ncols <= 0 {
-		return 0, 1, false
-	}
-	startStr, endStr := st.GridColumnStart, st.GridColumnEnd
-	if st.GridColumn != "" {
-		if a, b, ok := strings.Cut(st.GridColumn, "/"); ok {
-			if startStr == "" {
-				startStr = strings.TrimSpace(a)
-			}
-			if endStr == "" {
-				endStr = strings.TrimSpace(b)
-			}
-		} else if startStr == "" {
-			startStr = strings.TrimSpace(st.GridColumn)
-		}
-	}
-	parseLine := func(s string) (line int, isSpan bool, ok bool) {
-		s = strings.ToLower(strings.TrimSpace(s))
-		if s == "" || s == "auto" {
-			return 0, false, false
-		}
-		if strings.HasPrefix(s, "span") {
-			rest := strings.TrimSpace(strings.TrimPrefix(s, "span"))
-			if rest == "" {
-				return 1, true, true
-			}
-			if v, vok := css.EvalCalcNumber(rest); vok && v >= 1 {
-				return int(math.Round(v)), true, true
-			}
-			for _, f := range strings.Fields(rest) {
-				if v, err := strconv.Atoi(f); err == nil && v > 0 {
-					return v, true, true
-				}
-			}
-			return 1, true, true
-		}
-		if v, vok := css.EvalCalcNumber(s); vok && int(math.Round(v)) != 0 {
-			iv := int(math.Round(v))
-			if iv < 0 {
-				iv = ncols + 1 + iv + 1
-			}
-			return iv, false, true
-		}
-		// Numeric line (1-based positive or negative from end).
-		for _, f := range strings.Fields(s) {
-			if v, err := strconv.Atoi(f); err == nil && v != 0 {
-				if v < 0 {
-					v = ncols + 1 + v + 1
-				}
-				return v, false, true
-			}
-		}
-		return 0, false, false
-	}
-	sLine, sSpan, sOK := parseLine(startStr)
-	eLine, eSpan, eOK := parseLine(endStr)
-	switch {
-	case sOK && !sSpan && eOK && !eSpan:
-		sc := max(sLine-1, 0)
-		ec := eLine - 1
-		if ec <= sc {
-			return sc, 1, true
-		}
-		return sc, ec - sc, true
-	case sOK && !sSpan && eOK && eSpan:
-		return max(sLine-1, 0), max(eLine, 1), true
-	case sOK && sSpan && eOK && !eSpan:
-		ec := eLine - 1
-		sp := max(sLine, 1)
-		return max(ec-sp, 0), sp, true
-	case sOK && sSpan:
-		return 0, max(sLine, 1), false
-	case sOK && !sSpan:
-		return max(sLine-1, 0), 1, true
-	case eOK && eSpan:
-		return 0, max(eLine, 1), false
-	default:
-		return 0, 1, false
-	}
-}
-
 func splitMinMaxArgs(s string) (string, string, bool) {
 	depth := 0
 	for i := 0; i < len(s); i++ {
@@ -997,49 +867,6 @@ func splitMinMaxArgs(s string) (string, string, bool) {
 		}
 	}
 	return "", "", false
-}
-
-func splitGridTracks(s string) []string {
-	var out []string
-	depth := 0
-	inBracket := false
-	start := -1
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == '[' {
-			if start >= 0 && depth == 0 {
-				out = append(out, s[start:i])
-				start = -1
-			}
-			inBracket = true
-			continue
-		}
-		if inBracket {
-			if c == ']' {
-				inBracket = false
-			}
-			continue
-		}
-		if c == '(' {
-			depth++
-		} else if c == ')' && depth > 0 {
-			depth--
-		}
-		if depth == 0 && (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-			if start >= 0 {
-				out = append(out, s[start:i])
-				start = -1
-			}
-			continue
-		}
-		if start < 0 {
-			start = i
-		}
-	}
-	if start >= 0 && !inBracket {
-		out = append(out, s[start:])
-	}
-	return out
 }
 
 // intrinsicBorderBoxWidth returns the preferred (max-content) border-box width

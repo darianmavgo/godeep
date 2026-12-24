@@ -13,12 +13,12 @@ import (
 
 // Markup is what an answer that isn't HTML looks like as a document, with
 // Chromium's own markup for text and pictures: a text is one <pre>, a picture
-// an <img> on a dark page. ok is false for HTML and for what Chromium doesn't
+// an <img> on a dark page. ok is false for a page (HTML, XHTML, SVG) and for what Chromium doesn't
 // show but saves (Shown tells those apart).
 func Markup(contentType, docURL string, body []byte) (markup string, ok bool) {
 	switch mt := documentType(contentType, body); {
-	case mt == "image/svg+xml":
-		return `<!DOCTYPE html><body style="margin:0">` + string(body), true
+	case IsPage(mt, string(body)):
+		return "", false // XHTML, SVG
 	case strings.HasPrefix(mt, "image/"):
 		return imageMarkup(docURL, body), true
 	case isTextDocument(mt):

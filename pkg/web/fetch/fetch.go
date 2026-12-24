@@ -47,6 +47,14 @@ type Request struct {
 	// MaxLength, if not 0, refuses a whole body that is longer, with
 	// ErrTooLong, before it is read. It needs a request that isn't cached.
 	MaxLength int64
+	// OnHead and OnBody, if set, get the answer as it comes in: its head, once
+	// the page may have it, and then the parts of its body, which are valid
+	// during the call. An error of OnBody ends the request. Do's result is as
+	// without them but for a Body over keep bytes, which is missing. For an
+	// answer that is kept already, or a failure before it, they are not called.
+	OnHead func(*Response)
+	OnBody func([]byte) error
+	keep   int64 // for the cache
 }
 
 // ErrTooLong is that a body is longer than Request.MaxLength.
@@ -94,8 +102,10 @@ type Response struct {
 	URL        string
 	StatusCode int
 	Header     http.Header
+	StatusText string // over HTTP/1; later versions have none
 	Body       []byte
 	FromCache  bool
+	partial    bool // Body isn't all
 	Protocol   string // "h3", "h2", "http/1.1"
 	WireBytes  int    // compressed wire size when known, else len(Body)
 	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
@@ -623,6 +633,10 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		defer resp.Body.Close()
 	}
 
+	if r.OnHead != nil && r.OnBody != nil {
+		return f.stream(r, meta, resp)
+	}
+
 	var body []byte
 	limit := int64(MaxBody)
 	if r.MaxLength > 0 && resp.StatusCode == http.StatusOK {
@@ -643,35 +657,12 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 			body = body[:MaxBody]
 		}
 	}
-	finalURL := u.String()
-	finalU := u
-	if resp.Request != nil && resp.Request.URL != nil {
-		finalU = resp.Request.URL
-		finalURL = finalU.String()
+	res := f.head(meta, resp)
+	res.Body = body
+	if resp.ContentLength <= 0 {
+		res.WireBytes = len(body)
 	}
-	if hstsHdr := resp.Header.Get("Strict-Transport-Security"); hstsHdr != "" {
-		now := time.Now()
-		if f.Now != nil {
-			now = f.Now()
-		}
-		f.hsts().Observe(finalU, hstsHdr, now)
-	}
-	proto := normalizeHTTPProto(resp.Proto)
-	wireBytes := len(body)
-	if resp.ContentLength > 0 {
-		wireBytes = int(resp.ContentLength)
-	}
-	res := &Response{
-		URL:        finalURL,
-		StatusCode: resp.StatusCode,
-		Header:     resp.Header.Clone(),
-		Body:       body,
-		Protocol:   proto,
-		WireBytes:  wireBytes,
-	}
-	if meta.crossing != nil {
-		res.Type = meta.crossing.kind()
-	}
+	finalURL := res.URL
 	if resp.StatusCode >= 400 {
 		return res, &StatusError{URL: finalURL, Status: resp.StatusCode}
 	}

@@ -31,7 +31,6 @@ Not Chromium's way yet, found while deleting:
   It stays, with its tests, to be given to `pkg/web/fetch`.
 - A picture shown alone doesn't zoom at a click, JSON has no "Pretty-print"
   box, and video and PDF files are saved instead of shown.
-- SVG files are drawn as part of an HTML page.
 
 ## Moved out
 
