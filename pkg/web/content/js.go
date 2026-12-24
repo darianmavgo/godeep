@@ -382,6 +382,7 @@ func (p *Page) Close() error {
 	p.endPictureWait()
 	p.closeFrames()
 	p.closeWorkers()
+	p.closeSqueezers()
 	if p.ports != nil {
 		p.ports.leave(p)
 	}
@@ -593,6 +594,7 @@ func (p *Page) SetColorScheme(dark bool) {
 	}
 	p.darkMode = dark
 	p.darkModeSet = true
+	p.tellScreen()
 	if p.styler != nil {
 		p.styler.SetDarkMode(dark)
 	}
@@ -2867,19 +2869,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "compress", "decompress":
-		if len(a) < 3 {
-			return nil, nil
-		}
-		in, err := base64.StdEncoding.DecodeString(fmt.Sprint(a[2]))
-		if err != nil {
-			return nil, nil
-		}
-		out, err := squeeze(op == "compress", fmt.Sprint(a[1]), in)
-		if err != nil {
-			return nil, nil // the page gets a TypeError
-		}
-		return base64.StdEncoding.EncodeToString(out), nil
+	case "squeeze":
+		return p.squeezeHost(a[1:]), nil
 	case "fetchAbort":
 		if len(a) > 1 {
 			id := toIntAny(a[1])
@@ -3275,6 +3266,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	rt := p.Runtime
 	rt.Begin()
 	referrer, asks := from.Referrer, cmp.Or(from.Origin, parentOrigin)
+	allow := n.Get("allow")
 	p.spawn(func(context.Context) {
 		reqHeader := make(http.Header)
 		if ref := referrer; ref != "" {
@@ -3288,6 +3280,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			InitiatorOrigin: asks,
 			Mode:            "navigate",
 			Dest:            "iframe",
+			FrameAllow:      allow,
 		}
 		if post != nil {
 			sent := post.Request()

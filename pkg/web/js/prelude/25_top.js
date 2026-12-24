@@ -140,6 +140,23 @@
     },
   });
 
+  // <details>: it tells of every change of its attribute open, and those with
+  // the same name in a tree are open one at a time.
+  _int.__opened = (d, open) => {
+    after(d, open ? "open" : "closed", null);
+    const name = open && d.getAttribute("name");
+    if (name) for (const o of d.getRootNode().querySelectorAll("details[open]")) if (o !== d && o.getAttribute("name") === name) removeAttr(o, "open");
+  };
+  // __fold opens or closes the details that s is the heading of.
+  _int.__fold = (s) => {
+    const d = s.parentNode;
+    if (!d || d.localName !== "details") return false;
+    for (let e = d.firstElementChild; e !== s; e = e.nextElementSibling) if (e.localName === "summary") return false;
+    if (d.hasAttribute("open")) removeAttr(d, "open"); else setAttr(d, "open", "");
+    return true;
+  };
+  _int.__foldByID = (id) => { const s = wrap(id); return !!s && _int.__fold(s); };
+
   const returned = new WeakMap(), backs = new WeakMap();
   const close = (d, v) => {
     if (!d.hasAttribute("open")) return;

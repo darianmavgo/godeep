@@ -62,16 +62,16 @@ func TestApplyClientHintsSyncsWithUA(t *testing.T) {
 	h.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15")
 	h.Set("Sec-Ch-Ua", `"stale"`)
 	h.Set("Sec-Ch-Ua-Platform", `"Windows"`)
-	applyClientHints(h, true, nil)
+	applyClientHints(h, true, nil, func(token, _ string) bool { return lowEntropy(token) }, nil)
 	if h.Get("Sec-Ch-Ua") != "" || h.Get("Sec-Ch-Ua-Platform") != "" || h.Get("Sec-Ch-Ua-Mobile") != "" {
 		t.Errorf("safari kept hints: %v", h)
 	}
 	h.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-	applyClientHints(h, false, nil)
+	applyClientHints(h, false, nil, func(token, _ string) bool { return lowEntropy(token) }, nil)
 	if h.Get("Sec-Ch-Ua") != "" {
 		t.Errorf("hints on http: %v", h)
 	}
-	applyClientHints(h, true, nil)
+	applyClientHints(h, true, nil, func(token, _ string) bool { return lowEntropy(token) }, nil)
 	if h.Get("Sec-Ch-Ua-Platform") != `"Windows"` || h.Get("Sec-Ch-Ua-Mobile") != "?0" || h.Get("Sec-Ch-Ua") == "" {
 		t.Errorf("chrome hints: %v", h)
 	}
@@ -278,9 +278,9 @@ func TestAcceptCHAndCriticalCHPerOrigin(t *testing.T) {
 	if _, err := f.Get(ctx, srvA.URL+"/step3"); err != nil {
 		t.Fatalf("A step3 Gomium: %v", err)
 	}
-	for _, name := range allClientHintHeaders {
-		if v := gotAGomium.Get(name); v != "" {
-			t.Errorf("Gomium leaked %s = %q", name, v)
+	for _, one := range allHints {
+		if v := gotAGomium.Get(one.name); v != "" {
+			t.Errorf("Gomium leaked %s = %q", one.name, v)
 		}
 	}
 }
