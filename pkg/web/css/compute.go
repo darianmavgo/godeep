@@ -550,9 +550,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				}
 			}
 		}
-		if n.Tag == "svg" { // a number is the size it is drawn at, which layout asks for
+		if n.Tag == "svg" { // a number or px is the size it is drawn at, which layout asks for
 			for _, a := range [2]string{"width", "height"} {
-				if v := strings.TrimSpace(n.Get(a)); strings.HasSuffix(v, "%") {
+				if v := strings.TrimSpace(n.Get(a)); v != "" && !strings.HasSuffix(strings.ToLower(v), "px") && !(v[len(v)-1] >= '0' && v[len(v)-1] <= '9') && v[len(v)-1] != '.' {
 					consider(&Decl{Prop: a, Value: v}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 			}
@@ -708,7 +708,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if !w.parsed.hasVar {
 			return w.parsed.colVal, w.parsed.colCurrent, w.parsed.colOK
 		}
-		return ParseColorForScheme(bgPart(id, resolveVars(w.val, st.Vars, 0)), st.UsedDarkScheme)
+		return parsePlainColor(bgPart(id, resolveVars(w.val, st.Vars, 0)), st.UsedDarkScheme, st.Color)
 	}
 
 	if has(propDirection) {
@@ -1431,7 +1431,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propAccentColor) {
 		st.Accent = color.NRGBA{}
-		if c, current, ok := ParseColor(strVal(propAccentColor)); current {
+		if c, current, ok := parsePlainColor(strVal(propAccentColor), st.UsedDarkScheme, st.Color); current {
 			st.Accent = st.Color
 		} else if ok {
 			st.Accent = c
@@ -1492,7 +1492,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if has(propTextFill) {
-		if c, current, ok := ParseColorForScheme(strVal(propTextFill), st.UsedDarkScheme); ok {
+		if c, current, ok := parsePlainColor(strVal(propTextFill), st.UsedDarkScheme, st.Color); ok {
 			st.TextFill, st.HasFill = c, !current
 		}
 	}
@@ -1546,7 +1546,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		}
 		if has(propDecorationColor) {
-			if c, current, ok := ParseColor(strVal(propDecorationColor)); ok && !current {
+			if c, current, ok := parsePlainColor(strVal(propDecorationColor), st.UsedDarkScheme, st.Color); ok && !current {
 				st.Decoration.Color, st.Decoration.HasColor = c, true
 			}
 		}
