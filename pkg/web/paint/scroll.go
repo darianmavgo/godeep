@@ -87,7 +87,7 @@ func (m *movers) find(b *layout.Box, was, is float64, wasIn, isIn layout.Span) {
 	}
 	was0, is0 := was, is
 	was, is = b.Shift(was, wasIn, m.old), b.Shift(is, isIn, m.now)
-	if is-was != is0-was0 || b.Style != nil && (b.Style.Backdrop != nil || slices.ContainsFunc(b.Style.BG, func(l css.BGLayer) bool { return l.Fixed && l.Shows() })) {
+	if is-was != is0-was0 || b.Style != nil && (b.Style.Backdrop != nil || b.Style.Blend != "" || slices.ContainsFunc(b.Style.BG, func(l css.BGLayer) bool { return l.Fixed && l.Shows() })) {
 		e := reach{x0: math.Inf(1), y0: math.Inf(1), x1: math.Inf(-1), y1: math.Inf(-1)}
 		e.add(b)
 		if e.x0 < e.x1 && e.y0 < e.y1 {

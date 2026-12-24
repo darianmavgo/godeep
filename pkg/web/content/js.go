@@ -734,6 +734,14 @@ func svgHasDrawableShapes(n *dom.Node) bool {
 	return false
 }
 
+// svgTag is "text" for the elements whose letters are drawn.
+func svgTag(tag string) string {
+	if tag == "tspan" || tag == "textPath" {
+		return "text"
+	}
+	return tag
+}
+
 // viewBoxSize is the size of the drawing in n in its own units.
 func viewBoxSize(n *dom.Node) (w, h float64) {
 	if f := strings.Fields(strings.ReplaceAll(n.Get("viewBox"), ",", " ")); len(f) == 4 {
@@ -861,6 +869,9 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				if k == "opacity" && st != nil && st.Opacity != 1 && cur != n {
 					continue // a rule or an animation says otherwise
 				}
+				if st != nil && svgTag(cur.Tag) == "text" && strings.HasPrefix(k, "font-") {
+					continue // written below
+				}
 				if k == "style" && st != nil && cur != n {
 					attr(k, svgOwnStyle(cur.Attr[k], st))
 					continue
@@ -892,6 +903,12 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 						}
 						attr("transform", css.Matrix{A: 1, D: 1, E: x, F: y}.Mul(m).Mul(css.Matrix{A: 1, D: 1, E: -x, F: -y}).String())
 					}
+				}
+				if svgTag(cur.Tag) == "text" {
+					attr("font-size", strconv.FormatFloat(st.FontSize, 'g', -1, 64))
+					attr("font-family", st.FontFamily)
+					attr("font-weight", strconv.Itoa(st.FontWeight))
+					attr("font-style", st.FontStyle)
 				}
 				if cur != n && st.Opacity != 1 {
 					attr("opacity", strconv.FormatFloat(st.Opacity, 'g', -1, 64))
@@ -937,6 +954,10 @@ func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style) (hash uint64, uses bo
 		c := st.Color
 		hash = hash*31 + uint64(c.R)<<24 + uint64(c.G)<<16 + uint64(c.B)<<8 + uint64(c.A)
 		hash = hash*31 + math.Float64bits(st.Opacity)
+		if svgTag(n.Tag) == "text" {
+			hash = hash*31 + math.Float64bits(st.FontSize) + uint64(st.FontWeight)
+			hash = hash*31 + maphash.String(svgSeed, st.FontFamily)*3 + maphash.String(svgSeed, st.FontStyle)
+		}
 		if st.Display == "none" {
 			hash++
 		}
@@ -1081,7 +1102,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	if old != nil {
 		img, err = old.Redrawn([]byte(markup), curColor)
 	} else {
-		img, err = skia.NewSVG([]byte(markup), curColor, targetW, targetH)
+		img, err = p.fonts.NewSVG([]byte(markup), curColor, targetW, targetH)
 	}
 	if err != nil {
 		return false, uses

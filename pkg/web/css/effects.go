@@ -21,6 +21,13 @@ type Outline struct {
 	Style         string // none if there is no line, empty if nothing was said about it
 }
 
+// blendModes are the values of mix-blend-mode that change something.
+var blendModes = map[string]bool{
+	"multiply": true, "screen": true, "overlay": true, "darken": true, "lighten": true, "color-dodge": true, "color-burn": true,
+	"hard-light": true, "soft-light": true, "difference": true, "exclusion": true, "hue": true, "saturation": true, "color": true,
+	"luminosity": true, "plus-lighter": true,
+}
+
 // parseFilters reads filter functions. With one that isn't known there are none.
 func parseFilters(s string, st *Style) []Filter {
 	var out []Filter

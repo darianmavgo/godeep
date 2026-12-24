@@ -216,7 +216,7 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 	if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
 		root = RootFontSize
 	}
-	return computeStyle(n, parent, rules, strings.TrimPrefix(st.Pseudo, "::"), s.dark, root, s.remCache)
+	return computeStyle(n, parent, rules, strings.TrimPrefix(st.Pseudo, "::"), s.dark, root, s.remCache, s.units)
 }
 
 // Tick makes the next Update ask Animate again for the style of n.
