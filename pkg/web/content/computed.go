@@ -33,6 +33,9 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 		return strings.Join(st.Vars.Names(), " ")
 	}
 	name := strings.ToLower(prop)
+	if v, ok := css.ComputedShorthand(name, func(one string) string { return p.ComputedStyle(n, one) }); ok {
+		return v
+	}
 	// Only these depend on layout, which is not worth doing for the others.
 	var used *css.Used
 	if strings.HasSuffix(name, "width") && !strings.HasPrefix(name, "m") || strings.HasSuffix(name, "height") && !strings.HasPrefix(name, "m") ||

@@ -34,6 +34,7 @@ type memory struct {
 	widths   map[*dom.Node][]intrKey // the keys of asked, by node
 	tops     map[*dom.Node]knownTop
 	counts   bool // it has counters or quotes
+	tied     bool // something goes by the place of an anchor
 	times    int
 }
 
@@ -123,7 +124,7 @@ func (b *Box) settled() {
 }
 
 func (e *engine) remember(doc *dom.Node, viewport float64) *memory {
-	return &memory{doc: doc, viewport: viewport, asked: e.intrCache, tops: e.tops, counts: e.contents != nil}
+	return &memory{doc: doc, viewport: viewport, asked: e.intrCache, tops: e.tops, counts: e.contents != nil, tied: e.tied}
 }
 
 // found is a box that could be laid out again.
@@ -140,7 +141,7 @@ type found struct {
 // again; before is told of each while it is as it was. If ok is false the page
 // needs another layout, and root is of no use.
 func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, focused *dom.Node, changed []css.Move, before func(*Box)) (parts []*Box, ok bool) {
-	if root == nil || root.known == nil || len(changed) > 256 {
+	if root == nil || root.known == nil || root.known.tied || len(changed) > 256 {
 		return nil, false
 	}
 	m := root.known

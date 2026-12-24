@@ -137,7 +137,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		return "separate"
 	case "border-spacing":
-		return cssNumber(st.BorderSpacing[0]) + "px " + cssNumber(st.BorderSpacing[1]) + "px"
+		return onceEqual(cssNumber(st.BorderSpacing[0])+"px", cssNumber(st.BorderSpacing[1])+"px")
 	case "caption-side":
 		if st.CaptionBottom {
 			return "bottom"

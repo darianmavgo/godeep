@@ -18,7 +18,7 @@
     leave(el);
     order += 2;
     top.push({ el, kind, invoker, back: g.document.activeElement });
-    setTop(el, order, kind === "dialog" ? 1 : kind === "full" ? 3 : 2);
+    setTop(el, order, kind === "dialog" ? 1 : kind === "full" ? 3 : 2, invoker || null);
   };
   // What left the document, or was closed by its attribute, is out of it.
   const tidy = () => { for (const t of top.slice()) if (t.kind === "full" && !t.el.isConnected) { leave(t.el); later(() => tellFull(t.el, t.how, "change")); } else if (!t.el.isConnected || (t.kind === "dialog" && !t.el.hasAttribute("open")) || (t.kind !== "dialog" && t.kind !== "full" && kindOf(t.el) !== t.kind)) leave(t.el); };
