@@ -15,43 +15,11 @@ type TextRect struct{ X, Y, W, H float64 }
 // as many in the lines (an icon font, for instance), the rectangles are those
 // of the whole text.
 func (ix *Index) TextRects(target *dom.Node, from, to, all int) []TextRect {
-	var root *Box
-	for n := target; n != nil && root == nil; n = n.Parent {
-		root = ix.boxes[n]
-	}
-	type part struct {
-		r    *Run
-		ln   *Line
-		at   int // of its first character
-		n    int
-		join bool // it follows the part before on the same line
-	}
-	var parts []part
+	parts := ix.textParts(target)
 	at := 0
-	var walk func(*Box)
-	walk = func(b *Box) {
-		if b == nil {
-			return
-		}
-		for i := range b.Lines {
-			ln, join := &b.Lines[i], false
-			for _, r := range inOrder(ln) {
-				if r.Node != target || r.Face == nil || r.Box != nil {
-					walk(r.Box)
-					join = false
-					continue
-				}
-				n := solid(r.Text)
-				parts = append(parts, part{r, ln, at, n, join})
-				at += n
-				join = true
-			}
-		}
-		for _, c := range b.Children {
-			walk(c)
-		}
+	if n := len(parts); n > 0 {
+		at = parts[n-1].at + parts[n-1].n
 	}
-	walk(root)
 	if at != all {
 		from, to = 0, at
 	}
@@ -133,4 +101,48 @@ func before(s string, n int, space bool) string {
 		}
 	}
 	return s
+}
+
+// textPart is a run with text directly in an element.
+type textPart struct {
+	r    *Run
+	ln   *Line
+	at   int // of its first character
+	n    int
+	join bool // it follows the part before on the same line
+}
+
+// textParts are the runs of the text directly in target, as they follow each
+// other.
+func (ix *Index) textParts(target *dom.Node) (parts []textPart) {
+	var root *Box
+	for n := target; n != nil && root == nil; n = n.Parent {
+		root = ix.boxes[n]
+	}
+	at := 0
+	var walk func(*Box)
+	walk = func(b *Box) {
+		if b == nil {
+			return
+		}
+		for i := range b.Lines {
+			ln, join := &b.Lines[i], false
+			for _, r := range inOrder(ln) {
+				if r.Node != target || r.Face == nil || r.Box != nil {
+					walk(r.Box)
+					join = false
+					continue
+				}
+				n := solid(r.Text)
+				parts = append(parts, textPart{r, ln, at, n, join})
+				at += n
+				join = true
+			}
+		}
+		for _, c := range b.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+	return parts
 }

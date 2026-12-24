@@ -42,6 +42,7 @@ const (
 	propOrder
 	propVisibility
 	propPointerEvents
+	propUserSelect
 	propTransform
 	propTransformOrigin
 	propTranslate
@@ -267,6 +268,7 @@ var propByName = map[string]propID{
 	"order":                      propOrder,
 	"visibility":                 propVisibility,
 	"pointer-events":             propPointerEvents,
+	"user-select":                propUserSelect,
 	"transform":                  propTransform,
 	"transform-origin":           propTransformOrigin,
 	"translate":                  propTranslate,
@@ -526,6 +528,11 @@ func preparseDecl(prop, val string) *declParsed {
 	case propVisibility:
 		switch v := strings.ToLower(strings.TrimSpace(val)); v {
 		case "visible", "hidden", "collapse":
+			dp.strVal = v
+		}
+	case propUserSelect:
+		switch v := strings.ToLower(strings.TrimSpace(val)); v {
+		case "auto", "text", "none", "contain", "all":
 			dp.strVal = v
 		}
 	case propPointerEvents:

@@ -1318,6 +1318,7 @@ func (p *Page) layoutPage(w float64) {
 	p.placeMenu()
 	p.lastWidth = w
 	p.boxDirty = false
+	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus
 	p.loadWebFonts()
 }
 
