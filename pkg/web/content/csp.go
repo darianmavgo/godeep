@@ -69,7 +69,7 @@ func (p *Page) readPolicies(policies fetch.CSPs, u *url.URL) {
 // readBase sets the base address: that of the document's element base, or else
 // from.
 func (p *Page) readBase(from *url.URL) {
-	p.Base = from
+	p.Base, p.baseFrom = from, from
 	b := p.Doc.First("base")
 	if b == nil {
 		return
@@ -168,9 +168,13 @@ func (p *Page) connectAllowed(policies fetch.CSPs, u *url.URL, redirected bool) 
 	return p.allowed(policies, fetch.CSPUse{Directive: "connect-src", URL: u, Redirected: redirected})
 }
 
+// madeByScript is the name of the scripts in elements that a script made.
+const madeByScript = "dynamic-script"
+
 // inlineAllowed reports whether text in the document may be used: that of the
 // element el, or if it is nil an event attribute or a javascript: address.
-func (p *Page) inlineAllowed(el *dom.Node, directive, text string) bool {
+// dynamic: a script made el, not the parser.
+func (p *Page) inlineAllowed(el *dom.Node, directive, text string, dynamic bool) bool {
 	policies := p.policiesFor(el)
 	if len(policies) == 0 || strings.TrimSpace(text) == "" {
 		return true
@@ -179,12 +183,12 @@ func (p *Page) inlineAllowed(el *dom.Node, directive, text string) bool {
 	if el != nil {
 		nonce = strings.TrimSpace(el.Get("nonce"))
 	}
-	return p.violated(policies.AllowInline(directive, nonce, text)) == nil
+	return p.violated(policies.AllowInline(directive, nonce, text, dynamic)) == nil
 }
 
 // mayRun is inlineAllowed for the text of a script, without noting a violation.
 func (p *Page) mayRun(n *dom.Node, code string) bool {
-	blocked, _ := p.policiesFor(n).AllowInline("script-src-elem", nonceOf(n), code)
+	blocked, _ := p.policiesFor(n).AllowInline("script-src-elem", nonceOf(n), code, false)
 	return blocked == nil
 }
 
@@ -199,7 +203,7 @@ func (p *Page) styleText(n *dom.Node) string {
 	}
 	c, seen := p.styleSeen[n]
 	if !seen || c.text != text {
-		c = styleCheck{text: text, ok: p.inlineAllowed(n, "style-src-elem", text)}
+		c = styleCheck{text: text, ok: p.inlineAllowed(n, "style-src-elem", text, false)}
 		if p.styleSeen == nil {
 			p.styleSeen = map[*dom.Node]styleCheck{}
 		}

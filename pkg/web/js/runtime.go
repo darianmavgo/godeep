@@ -82,8 +82,10 @@ type Runtime struct {
 
 	modLoader    func(url, kind string) (string, error)
 	modNormalize func(baseName, moduleName string) (string, error)
-	// DocumentURL is import.meta.url of inline modules.
+	// DocumentURL is the address of the page or worker.
 	DocumentURL string
+	// InlineBase gives import.meta.url of inline modules; DocumentURL if nil.
+	InlineBase func() string
 	// Muted has the names of scripts from other origins that did not allow
 	// this page to read them: errors in them are only "Script error.".
 	Muted map[string]bool
