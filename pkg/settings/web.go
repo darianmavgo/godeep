@@ -688,6 +688,20 @@ func (s *Store) WebBookmarkHas(ctx context.Context, rawURL string) (bool, error)
 	return found, err
 }
 
+// WebHistoryTitle changes the title of a page in web_history.
+func (s *Store) WebHistoryTitle(ctx context.Context, rawURL, title string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`UPDATE web_history SET title = ? WHERE url = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, title)
+		st.BindText(2, rawURL)
+		return st.Exec()
+	})
+}
+
 // WebHistoryPut records a visit to rawURL in web_history, incrementing
 // visit_count and refreshing title and visited_at on repeat visits.
 func (s *Store) WebHistoryPut(ctx context.Context, rawURL, title string) error {

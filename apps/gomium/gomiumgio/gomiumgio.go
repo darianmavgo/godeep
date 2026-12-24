@@ -148,6 +148,11 @@ type Tab struct {
 	history             []string
 	at                  int // history[at] is shown
 	places              places
+	steps               map[int]step                // by index in history
+	docs                int                         // the last document's number
+	barWas              string                      // the text of the bar before it changed
+	before              *trail                      // the history as it was before the load that goes on
+	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
 
 	web           webState
@@ -288,18 +293,24 @@ func (w *Tab) navigate(target string, push bool) {
 		w.setAddress(w.address)
 		return
 	}
+	if w.noPage(target) || push && w.toFragment(target) {
+		return
+	}
+	w.mark()
 	w.sentOn()
 	if to, done := w.startPageAction(target); done {
 		return
 	} else if to != target {
 		target, push = to, push && to != HomeURL
 	}
+	if push && w.showsAt() && w.err == nil && w.web.url() == target {
+		push = false // the same page again takes its own place
+	}
 	prevBar := w.addressNow()
 	if push {
-		w.history = append(w.history[:min(w.at+1, len(w.history))], target)
-		w.at = len(w.history) - 1
-		w.places.drop(w.at)
+		w.push(target, w.newDoc())
 	}
+	past := w.past()
 	sentBy := w.referral(push)
 	ctx, load := w.begin()
 	w.seq++
@@ -311,7 +322,9 @@ func (w *Tab) navigate(target string, push bool) {
 	w.setAddress(addressText(target))
 	bms, hist := w.win.snapshotBrowserData()
 	w.opt.Go("gomium-load", func() {
-		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, w.awaitView(ctx), bms, hist, seq, push)
+		view := w.awaitView(ctx)
+		view.past = past
+		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, view, bms, hist, seq, push)
 		l := loaded{
 			seq:           seq,
 			target:        finalTarget,
@@ -383,14 +396,7 @@ func (w *Tab) stay(l loaded) {
 	w.web.held, w.next = append(w.web.held, w.next...), nil
 	w.cancel()
 	w.cancel, w.leave = w.leave, nil
-	if l.pushedHistory && len(w.history) > 0 && w.at == len(w.history)-1 {
-		w.history = w.history[:len(w.history)-1]
-		if w.at > 0 {
-			w.at--
-		}
-	} else if at := w.places.shown - 1; at >= 0 && at < len(w.history) {
-		w.at = at
-	}
+	w.restore()
 	if w.at >= 0 && w.at < len(w.history) {
 		w.setAddress(addressText(w.history[w.at]))
 	} else {
@@ -414,7 +420,7 @@ func (w *Tab) showPage(l loaded) {
 		w.live = false
 		w.web.rawBytes = l.rawSize
 		if l.err == nil {
-			w.win.recordHistory(w.history[w.at], w.title())
+			w.noteTitle()
 		}
 		return
 	}
@@ -429,7 +435,9 @@ func (w *Tab) showPage(l loaded) {
 		w.onlyDownloaded()
 		return
 	}
+	w.before = nil
 	w.leavePage()
+	w.usedPage()
 	w.keepPlace()
 	w.web.reset()
 	w.find.reset()
@@ -457,8 +465,8 @@ func (w *Tab) showPage(l loaded) {
 			w.history[w.at] = shown
 		}
 		w.setAddress(addressText(shown))
-		if l.err == nil && !l.live {
-			w.win.recordHistory(shown, w.title())
+		if l.err == nil {
+			w.visited(shown)
 		}
 	}
 }
@@ -618,6 +626,7 @@ func (w *Tab) keys(gtx layout.Context) {
 		switch s := ev.(type) {
 		case widget.ChangeEvent:
 			w.typed = true
+			w.pasted()
 			w.updateAutocomplete()
 		case widget.SubmitEvent:
 			dest := s.Text
@@ -654,13 +663,6 @@ func (w *Tab) buttons(gtx layout.Context) {
 	}
 	if w.downloadToast.visible && w.downloadToast.closeBtn.Clicked(gtx) {
 		w.DismissDownloadToast()
-	}
-}
-
-func (w *Tab) goBack(d int) {
-	if i := w.at + d; i >= 0 && i < len(w.history) {
-		w.at = i
-		w.navigate(w.history[i], false)
 	}
 }
 
