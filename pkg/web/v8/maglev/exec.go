@@ -81,6 +81,10 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				vals[n.Reg] = value.Value{}
 			}
 		case OpLoadThis:
+			if info.This.Kind() == value.KindObject {
+				vals[n.Reg] = info.This
+				continue
+			}
 			vals[n.Reg] = ignition.This(host, info)
 		case OpEntryReg:
 			vals[n.Reg] = info.Entry.Regs[n.Imm]

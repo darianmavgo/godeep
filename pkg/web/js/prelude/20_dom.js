@@ -274,17 +274,26 @@
     constructor(items) { items.forEach((n, i) => { this[i] = n; }); define(this, "_n", items.length); }
     get length() { return this._n; }
     item(i) { i >>>= 0; return i < this._n ? this[i] : null; }
-    namedItem(name) {
-      name = String(name);
-      if (name === "") return null;
-      for (let i = 0; i < this._n; i++) { const e = this[i]; if (e.id === name || e[NS] === "" && e.getAttribute("name") === name) return e; }
-      return null;
-    }
+    namedItem(name) { return namedIn(this, String(name)); }
   }
+  // What the lists do for scripts by themselves goes past the public methods: a
+  // page can put its own in their place, which ask the list again.
+  const attrOf = (e, name) => rawD("getAttr", e[ID], name);
+  const called = (e, name) => attrOf(e, "id") === name || e[NS] === "" && attrOf(e, "name") === name;
+  const namedIn = (list, name) => {
+    if (name === "") return null;
+    if (list instanceof HTMLFormControlsCollection) {
+      const all = Array.from(list).filter((e) => called(e, name));
+      return all.length > 1 ? new RadioNodeList(all) : all[0] || null;
+    }
+    for (let i = 0; i < list._n; i++) if (called(list[i], name)) return list[i];
+    return null;
+  };
   // list.name is the element with that id or name, if the list has nothing of
-  // its own by that name. Numbers up to 2^32 - 2 are places in it.
+  // its own by that name. Numbers up to 2^32 - 2 are places in it. The
+  // prototypes have no _n, and to ask them for it comes here again.
   const isPlace = (k) => /^(?:0|[1-9]\d{0,9})$/.test(k) && Number(k) < 4294967295;
-  const byName = (list, k) => (typeof k === "string" && typeof list._n === "number" && !(k in Object.prototype) && !isPlace(k) ? list.namedItem(k) : null);
+  const byName = (list, k) => (typeof k === "string" && k !== "_n" && typeof list._n === "number" && !(k in Object.prototype) && !isPlace(k) ? namedIn(list, k) : null);
   Object.setPrototypeOf(HTMLCollection.prototype, new Proxy(Object.create(Object.prototype), {
     get(t, k, list) { return byName(list, k) ?? Reflect.get(t, k, list); },
   }));
@@ -296,11 +305,7 @@
   }
   // What form.elements is: its fields by number, and by id or name.
   class HTMLFormControlsCollection extends HTMLCollection {
-    namedItem(name) {
-      name = String(name);
-      const all = name === "" ? [] : Array.from(this).filter((e) => e.id === name || e.getAttribute("name") === name);
-      return all.length > 1 ? new RadioNodeList(all) : all[0] || null;
-    }
+    namedItem(name) { return namedIn(this, String(name)); }
   }
   define(g, "RadioNodeList", RadioNodeList);
   define(g, "HTMLFormControlsCollection", HTMLFormControlsCollection);
@@ -308,7 +313,7 @@
     const c = new HTMLFormControlsCollection(items);
     for (const e of items) {
       for (const name of [e.id, e.getAttribute("name")]) {
-        if (name && !(name in c)) Object.defineProperty(c, name, { value: c.namedItem(name), configurable: true });
+        if (name && !(name in c)) Object.defineProperty(c, name, { value: namedIn(c, name), configurable: true });
       }
     }
     return c;
@@ -946,9 +951,9 @@
     set innerHTML(v) {
       setHTML(this, v == null ? "" : String(v));
     }
-    setHTML(html) { this.innerHTML = String(html); }
+    setHTML(html) { checkNode(this); setHTML(this, String(html)); }
     setHTMLUnsafe(html) { unsafeHTML(this, html); }
-    getHTML() { return this.innerHTML; }
+    getHTML() { return rawD("innerHTML", checkNode(this)); }
     get activeElement() { return null; }
     get fullscreenElement() { return _int.__fullElement(this); }
     get adoptedStyleSheets() { return _int.__adopted(this); }
@@ -1308,7 +1313,7 @@
     get prefix() { const i = this.#name.indexOf(":"); return i > 0 ? this.#name.slice(0, i) : null; }
     get namespaceURI() { return this.#ns; }
     get specified() { return true; }
-    get value() { return this.#on ? this.#on.getAttribute(this.#name) ?? "" : this.#value; }
+    get value() { return this.#on ? attrOf(this.#on, this.#name) ?? "" : this.#value; }
     set value(v) { if (this.#on) setAttr(this.#on, this.#name, String(v)); else this.#value = String(v); }
     get nodeName() { return this.#name; }
     get nodeType() { return 2; }
@@ -1355,6 +1360,7 @@
     return rawD("hasAttr", el[ID], n) ? n : null;
   };
   const attrNamed = (el, n) => { checkNode(el); n = attrName(el, n); return n === null ? null : attrNode(el, n); };
+  const attrNamedNS = (el, ns, n) => attrNamed(el, rawD("attrNS", checkNode(el), ns === null ? "" : String(ns), String(n)));
   const attrGone = (el, name, old) => {
     const e = extra.get(el), a = e && e.attrs && e.attrs.get(name);
     if (a) { e.attrs.delete(name); a._on(null, old); }
@@ -1382,7 +1388,7 @@
     get length() { return rawD("attrs", this._el[ID]).length >> 1; }
     item(i) { const n = rawD("attrs", this._el[ID])[2 * (i >>> 0)]; return n === undefined ? null : attrNode(this._el, n); }
     getNamedItem(n) { return attrNamed(this._el, n); }
-    getNamedItemNS(ns, n) { return this._el.getAttributeNodeNS(ns, n); }
+    getNamedItemNS(ns, n) { return attrNamedNS(this._el, ns, n); }
     setNamedItem(a) { return attrPut(this._el, a, "setNamedItem"); }
     setNamedItemNS(a) { return attrPut(this._el, a, "setNamedItemNS"); }
     removeNamedItem(n) {
@@ -1392,7 +1398,7 @@
       return a;
     }
     removeNamedItemNS(ns, n) {
-      const a = this.getNamedItemNS(ns, n);
+      const a = attrNamedNS(this._el, ns, n);
       if (!a) throw new DOMException("Failed to execute 'removeNamedItemNS' on 'NamedNodeMap': No item with name '" + ns + "::" + n + "' was found.", "NotFoundError");
       removeAttr(this._el, a.name);
       return a;
@@ -1553,7 +1559,7 @@
     getAttributeNames() { const a = rawD("attrs", checkNode(this)); const out = []; for (let i = 0; i < a.length; i += 2) out.push(a[i]); return out; }
     get attributes() { const e = ex(this); return e.attributes || (e.attributes = attrMap(this)); }
     getAttributeNode(n) { return attrNamed(this, n); }
-    getAttributeNodeNS(ns, n) { return attrNamed(this, rawD("attrNS", checkNode(this), ns === null ? "" : String(ns), String(n))); }
+    getAttributeNodeNS(ns, n) { return attrNamedNS(this, ns, n); }
     setAttributeNode(a) { return attrPut(this, a, "setAttributeNode"); }
     setAttributeNodeNS(a) { return attrPut(this, a, "setAttributeNodeNS"); }
     removeAttributeNode(a) {
@@ -1648,8 +1654,8 @@
     requestFullscreen() { return _int.__fullscreen(this, ""); }
     webkitRequestFullscreen() { _int.__fullscreen(this, "webkit").catch(() => {}); }
     webkitRequestFullScreen() { this.webkitRequestFullscreen(); }
-    getHTML() { return this.innerHTML; }
-    setHTML(html) { this.innerHTML = String(html); }
+    getHTML() { return rawD("innerHTML", checkNode(this)); }
+    setHTML(html) { checkNode(this); setHTML(this, String(html)); }
     setHTMLUnsafe(html) { unsafeHTML(this, html); }
     appendHTML(html) { this.insertAdjacentHTML("beforeend", String(html)); }
     appendHTMLUnsafe(html) { this.insertAdjacentHTML("beforeend", String(html)); }
