@@ -78,7 +78,8 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled, input[type="range
 select:disabled { opacity: 0.7; color: graytext; }
 option:disabled { color: graytext; }
 button:disabled, input:disabled, textarea:disabled, select:disabled { border-color: rgba(118, 118, 118, 0.3); }
-textarea { overflow-x: hidden; overflow-y: auto; padding: 2px; border: 1px solid light-dark(#767676, #858585); background-color: field; font-family: monospace; white-space: pre-wrap; }
+textarea { overflow-x: hidden; overflow-y: auto; padding: 2px; border: 1px solid light-dark(#767676, #858585); background-color: field; font-family: monospace; white-space: pre-wrap; overflow-wrap: break-word; }
+textarea[wrap=off i] { white-space: pre; }
 h1 { font-size: 2em; font-weight: 700; margin: 0.67em 0; }
 h2 { font-size: 1.5em; font-weight: 700; margin: 0.83em 0; }
 h3 { font-size: 1.17em; font-weight: 700; margin: 1em 0; }

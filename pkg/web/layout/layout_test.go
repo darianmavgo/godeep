@@ -162,8 +162,8 @@ func TestGridFlexShrinkAspectRatioAbsoluteAndInput(t *testing.T) {
 	// 3. Toolbar #search should clamp to max-width 360px and render placeholder text; #count hugs right edge.
 	search := root.ByID("search")
 	count := root.ByID("count")
-	if search == nil || search.W != 360 || len(search.Lines) != 1 || search.Lines[0].Runs[0].Text != "Search videos..." {
-		t.Fatalf("search input: W=%v lines=%+v", search.W, search.Lines)
+	if search == nil || search.W != 360 || len(search.TextLines()) != 1 || search.TextLines()[0].Runs[0].Text != "Search videos..." {
+		t.Fatalf("search input: W=%v lines=%+v", search.W, search.TextLines())
 	}
 	if count == nil || count.X+count.W < 790 {
 		t.Fatalf("count should sit at right edge: X=%v W=%v", count.X, count.W)
