@@ -51,7 +51,6 @@ type MediaTrackDesc struct {
 // bare metal or host OS capture over hostipc). Nil means no capture hardware.
 type MediaProvider interface {
 	EnumerateDevices() []MediaTrackDesc
-	GetUserMedia(video, audio bool, width, height, fps int) ([]MediaTrackDesc, error)
 	StopTrack(id string)
 	SetTrackEnabled(id string, enabled bool)
 	LatestVideo(id string) image.Image
