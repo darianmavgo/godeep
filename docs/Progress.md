@@ -1704,7 +1704,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | One Go program instead of shell commands: status, idle, build, test, check, backup, install, gomium, do, exec, shot, watch, save; at low priority while a game runs on the PC. Run against the Mac on 15f365ae: status, exec, shot, gomium, do; on Windows: build, test, check. backup, install, restart, watch and save not run yet. |
+| a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | Input waits for 15 unused minutes when somebody used the Mac since the program's own last input; before, 10 s were enough, and a window in use was closed. Commands: status, idle, build, test, check, backup, install, gomium, do, exec, shot, watch, save; at low priority while a game runs on the PC. Run against the Mac on 15f365ae: status, exec, shot, gomium, do, save; on Windows: build, test, check. backup, install, restart and watch not run yet. |
 
 ## `tools/modecheck`
 
@@ -1715,7 +1715,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | a test for every used setting | 2026-12-24 13:54 |  |  | Every row marked used names a test of its effect again: 15 new ones had none named, and three of their effects (search engine, new tab, length of WebSocket messages) had no test. |
 | compare the logs of Chromium and Gomium | 2026-12-24 10:40 | n/a | n/a | modecheck -logs opens a page in Chromium 162.0.8227.0 and in Gomium and lists where their logs part; -session records a person's session in Chromium, with local storage read from its profile (session storage only if Chromium left it there); -compare takes two logs. Used on Windows 11 with five made-up pages; the storage part came after the first real session and has been seen with a local page only. |
 | compare the logs on whole saved sites | 2026-12-24 12:09 | n/a |  | -logs serves saved sites under their own addresses from this computer to Chromium 162 and Gomium, and lists the differences by how many sites have them. Run on 47 saved sites. |
-| sign-in on practice sites | 2026-12-24 16:29 | n/a | n/a | go test -tags signin ./tools/modecheck (make check-login): Chromium 162 and Gomium as chromium162 sign in, every byte of both recorded by tools/wiretap and compared. Both signed in on a site of this computer; the pages of three practice sites were opened in both, with no sign-in there yet. |
+| sign-in on practice sites | 2026-12-24 16:41 | n/a | n/a | go test -tags signin ./tools/modecheck (make check-login): Chromium 162 and Gomium as chromium162 sign in, every byte of both is recorded by tools/wiretap and compared. Both signed in on a site of this computer; at three practice sites only the sign-in pages were opened. A part for GitHub takes its account from web_secrets; it has not been run. Found: Gomium doesn't load @import of style sheets; its TLS hello is Go's. |
 
 ## `tools/nofakes`
 
