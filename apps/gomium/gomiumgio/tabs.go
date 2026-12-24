@@ -260,16 +260,6 @@ func (w *Window) lastTab() int {
 	return last
 }
 
-// homeKey with homeMods leads to the home page.
-var homeKey, homeMods = homeShortcut()
-
-func homeShortcut() (key.Name, key.Modifiers) {
-	if onMac {
-		return "H", key.ModShortcut | key.ModShift
-	}
-	return key.NameHome, key.ModAlt
-}
-
 // Frame lays out one frame.
 func (w *Window) Frame(gtx layout.Context) {
 	// The desktop's text size is not for this window: its bars have fixed
@@ -323,12 +313,7 @@ func (w *Window) Frame(gtx layout.Context) {
 
 func (w *Window) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
-	filters := []event.Filter{
-		key.Filter{Name: "T", Required: key.ModShortcut},
-		key.Filter{Name: homeKey, Required: homeMods},
-		key.Filter{Name: "W", Required: key.ModShortcut},
-		key.Filter{Name: key.NameTab, Required: key.ModCtrl, Optional: key.ModShift},
-	}
+	filters := commandKeys(cmdNewTab, cmdPreviousTab)
 	for _, d := range "123456789" {
 		filters = append(filters, key.Filter{Name: key.Name(string(d)), Required: key.ModShortcut})
 	}
@@ -341,24 +326,21 @@ func (w *Window) keys(gtx layout.Context) {
 		if !ok || e.State != key.Press {
 			continue
 		}
-		switch e.Name {
-		case homeKey:
-			w.tab().navigate(w.home(), true)
-		case "T":
+		n := len(w.tabs)
+		do := commandIn(shortcuts(), e)
+		switch {
+		case do == cmdNewTab:
 			w.newTab(gtx)
-		case "W":
+		case do == cmdCloseTab:
 			w.closeTab(w.cur)
-		case key.NameTab:
-			n := len(w.tabs)
-			if w.ensureFetcher().Mode().Bool(ctrlTabMRU) { // with Shift too, as Chromium
-				w.setCur(w.lastTab())
-			} else if e.Modifiers.Contain(key.ModShift) {
-				w.setCur((w.cur + n - 1) % n)
-			} else {
-				w.setCur((w.cur + 1) % n)
-			}
-		case "9":
-			w.setCur(len(w.tabs) - 1) // ⌘9: the last tab, as Chromium
+		case e.Name == key.NameTab && w.ensureFetcher().Mode().Bool(ctrlTabMRU): // with Shift too, as Chromium
+			w.setCur(w.lastTab())
+		case do == cmdNextTab:
+			w.setCur((w.cur + 1) % n)
+		case do == cmdPreviousTab:
+			w.setCur((w.cur + n - 1) % n)
+		case e.Name == "9": // the last tab, as Chromium
+			w.setCur(n - 1)
 		default:
 			w.selectTab(int(e.Name[0] - '1'))
 		}

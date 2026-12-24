@@ -64,5 +64,36 @@ func cacheBytes(ctx context.Context, f *fetch.Fetcher, st *settings.Store) int64
 	if cfg, ok, err := settings.ForPackage[CacheConfig](st, ConfigPackage).Get(ctx, "cache"); err == nil && ok && cfg.MaxBytes > 0 {
 		want = cfg.MaxBytes
 	}
-	return st.MaxCacheFile(want)
+	want = st.MaxCacheFile(want)
+	if _, left, err := st.Room(ctx); err == nil {
+		if has, err := st.Hash().Total(ctx); err == nil {
+			want = min(want, preferredCache(left+has.Bytes, want))
+		}
+	}
+	return want
+}
+
+// preferredCache is how much of the bytes available the cache takes, if it
+// would take want of plenty: PreferredCacheSize in Chromium's
+// net/disk_cache/cache_util.cc.
+func preferredCache(available, want int64) int64 {
+	const (
+		small  = 80 << 20 // kDefaultCacheSize
+		plenty = small * 5 / 2
+	)
+	var size int64
+	switch {
+	case available < small*10/8:
+		size = available * 8 / 10
+	case available < small*10:
+		size = small
+	case available < small*25:
+		size = available / 10
+	default:
+		size = plenty
+	}
+	if size < available/5 {
+		size = min(size*max(want, plenty)/plenty, available/5)
+	}
+	return size
 }

@@ -240,7 +240,7 @@ func bookmarksPageHTML(items []settings.WebBookmark) string {
       <div>
         <h1 class="title">★ Bookmarks</h1>
         <p class="sub">`)
-	fmt.Fprintf(&b, "%d saved in godeep.db · Press Cmd+D to toggle bookmark", len(items))
+	fmt.Fprintf(&b, "%d saved in godeep.db · Press %s to toggle bookmark", len(items), keysFor(cmdBookmark))
 	b.WriteString(`</p>
       </div>
       <div class="nav">
@@ -249,7 +249,7 @@ func bookmarksPageHTML(items []settings.WebBookmark) string {
       </div>
     </div>`)
 	if len(items) == 0 {
-		b.WriteString(`<div class="empty" id="empty-bookmarks">No bookmarks yet. Press Cmd+D or click ☆ in the toolbar to bookmark any page.</div>`)
+		b.WriteString(`<div class="empty" id="empty-bookmarks">No bookmarks yet. Press ` + keysFor(cmdBookmark) + ` or click ☆ in the toolbar to bookmark any page.</div>`)
 	} else {
 		b.WriteString(`<div class="list" id="bookmarks-list">`)
 		for i, item := range items {
@@ -306,7 +306,7 @@ func historyPageHTML(items []settings.WebHistoryEntry) string {
       <div>
         <h1 class="title">History</h1>
         <p class="sub">`)
-	fmt.Fprintf(&b, "%d visited pages in godeep.db · Press Cmd+Y to open History", len(items))
+	fmt.Fprintf(&b, "%d visited pages in godeep.db · Press %s to open History", len(items), keysFor(cmdHistory))
 	b.WriteString(`</p>
       </div>
       <div class="nav">

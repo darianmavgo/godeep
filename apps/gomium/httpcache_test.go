@@ -165,3 +165,16 @@ func TestMovesAndForgettingOnDisk(t *testing.T) {
 		t.Errorf("a kept redirect asked %d times", old)
 	}
 }
+
+// By the arithmetic of Chromium's PreferredCacheSize, for what Windows (200 MB)
+// and a Mac (800 MB) want.
+func TestPreferredCache(t *testing.T) {
+	for _, c := range []struct{ available, want, size int64 }{
+		{50, 200, 40}, {300, 200, 80}, {1000, 200, 100}, {5000, 200, 200},
+		{50, 800, 40}, {300, 800, 80}, {1000, 800, 200}, {3000, 800, 600}, {5000, 800, 800},
+	} {
+		if got := preferredCache(c.available<<20, c.want<<20) >> 20; got != c.size {
+			t.Errorf("%d MB of %d: %d, want %d", c.want, c.available, got, c.size)
+		}
+	}
+}

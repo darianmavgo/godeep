@@ -1,0 +1,265 @@
+package gomiumgio
+
+import (
+	"slices"
+	"strings"
+
+	"gioui.org/io/event"
+	"gioui.org/io/key"
+	"gioui.org/layout"
+)
+
+// The keys that do something in the window, as in Chromium: on a Mac those of
+// chrome/browser/ui/cocoa/accelerators_cocoa.mm and
+// chrome/browser/global_keyboard_shortcuts_mac.mm, else those of
+// chrome/browser/ui/accelerator_table.cc. Left out is what Gomium has not:
+// other windows, closed tabs opened again, downloads, printing, groups of tabs.
+
+type command int
+
+const (
+	cmdNone command = iota
+	cmdAddress
+	cmdBookmark
+	cmdBookmarks
+	cmdBookmarkBar
+	cmdHistory
+	cmdFind
+	cmdFindNext
+	cmdFindPrevious
+	cmdReload
+	cmdReloadAnew
+	cmdStop
+	cmdSave
+	cmdSource
+	cmdDevTools
+	cmdInspect
+	cmdBack
+	cmdForward
+	cmdZoomIn
+	cmdZoomOut
+	cmdZoomReset
+	cmdHome
+	cmdSettings
+	// Those of the window, of which no page hears (IsReservedCommandOrKey).
+	cmdNewTab
+	cmdCloseTab
+	cmdNextTab
+	cmdPreviousTab
+)
+
+type chord struct {
+	mods key.Modifiers
+	name key.Name
+}
+
+type keyCommand struct {
+	do   command
+	keys []chord // menus show the first
+}
+
+const (
+	ctrl  = key.ModCtrl
+	shift = key.ModShift
+	alt   = key.ModAlt
+	cmd   = key.ModCommand
+)
+
+var macShortcuts = []keyCommand{
+	{cmdAddress, []chord{{cmd, "L"}}},
+	{cmdBookmark, []chord{{cmd, "D"}}},
+	{cmdBookmarks, []chord{{cmd | alt, "B"}}},
+	{cmdBookmarkBar, []chord{{cmd | shift, "B"}}},
+	{cmdHistory, []chord{{cmd, "Y"}}},
+	{cmdFind, []chord{{cmd, "F"}}},
+	{cmdFindNext, []chord{{cmd, "G"}}},
+	{cmdFindPrevious, []chord{{cmd | shift, "G"}}},
+	{cmdReload, []chord{{cmd, "R"}}},
+	{cmdReloadAnew, []chord{{cmd | shift, "R"}}},
+	{cmdStop, []chord{{cmd, "."}}},
+	{cmdSave, []chord{{cmd, "S"}}},
+	{cmdSource, []chord{{cmd | alt, "U"}}},
+	{cmdDevTools, []chord{{cmd | alt, "I"}, {0, key.NameF12}}},
+	{cmdInspect, []chord{{cmd | alt, "J"}, {cmd | alt, "C"}, {cmd | shift, "C"}}},
+	{cmdBack, []chord{{cmd, "["}, {cmd, key.NameLeftArrow}}},
+	{cmdForward, []chord{{cmd, "]"}, {cmd, key.NameRightArrow}}},
+	{cmdZoomIn, []chord{{cmd, "+"}, {cmd | shift, "+"}, {cmd, "="}, {cmd | shift, "="}}},
+	{cmdZoomOut, []chord{{cmd, "-"}}},
+	{cmdZoomReset, []chord{{cmd, "0"}}},
+	{cmdHome, []chord{{cmd | shift, "H"}}},
+	{cmdSettings, []chord{{cmd, ","}}},
+	{cmdNewTab, []chord{{cmd, "T"}}},
+	{cmdCloseTab, []chord{{cmd, "W"}}},
+	{cmdNextTab, []chord{{ctrl, key.NameTab}, {cmd | shift, "]"}, {cmd | shift, "}"}, {cmd | alt, key.NameRightArrow}, {ctrl, key.NamePageDown}}},
+	{cmdPreviousTab, []chord{{ctrl | shift, key.NameTab}, {cmd | shift, "["}, {cmd | shift, "{"}, {cmd | alt, key.NameLeftArrow}, {ctrl, key.NamePageUp}}},
+}
+
+var otherShortcuts = []keyCommand{
+	{cmdAddress, []chord{{ctrl, "L"}, {alt, "D"}}},
+	{cmdBookmark, []chord{{ctrl, "D"}}},
+	{cmdBookmarks, []chord{{ctrl | shift, "O"}}},
+	{cmdBookmarkBar, []chord{{ctrl | shift, "B"}}},
+	{cmdHistory, []chord{{ctrl, "H"}}},
+	{cmdFind, []chord{{ctrl, "F"}}},
+	{cmdFindNext, []chord{{ctrl, "G"}, {0, key.NameF3}}},
+	{cmdFindPrevious, []chord{{ctrl | shift, "G"}, {shift, key.NameF3}}},
+	{cmdReload, []chord{{ctrl, "R"}, {0, key.NameF5}}},
+	{cmdReloadAnew, []chord{{ctrl | shift, "R"}, {ctrl, key.NameF5}, {shift, key.NameF5}}},
+	{cmdSave, []chord{{ctrl, "S"}}},
+	{cmdSource, []chord{{ctrl, "U"}}},
+	{cmdDevTools, []chord{{ctrl | shift, "I"}, {0, key.NameF12}}},
+	{cmdInspect, []chord{{ctrl | shift, "J"}, {ctrl | shift, "C"}}},
+	{cmdBack, []chord{{alt, key.NameLeftArrow}}},
+	{cmdForward, []chord{{alt, key.NameRightArrow}}},
+	{cmdZoomIn, []chord{{ctrl, "+"}, {ctrl | shift, "+"}, {ctrl, "="}, {ctrl | shift, "="}}},
+	{cmdZoomOut, []chord{{ctrl, "-"}, {ctrl | shift, "-"}}},
+	{cmdZoomReset, []chord{{ctrl, "0"}}},
+	{cmdHome, []chord{{alt, key.NameHome}}},
+	{cmdNewTab, []chord{{ctrl, "T"}}},
+	{cmdCloseTab, []chord{{ctrl, "W"}, {ctrl, key.NameF4}}},
+	{cmdNextTab, []chord{{ctrl, key.NameTab}, {ctrl, key.NamePageDown}}},
+	{cmdPreviousTab, []chord{{ctrl | shift, key.NameTab}, {ctrl, key.NamePageUp}}},
+}
+
+// shortcuts are those of the system.
+func shortcuts() []keyCommand {
+	if onMac {
+		return macShortcuts
+	}
+	return otherShortcuts
+}
+
+// commandIn is what e does by a table.
+func commandIn(table []keyCommand, e key.Event) command {
+	for _, s := range table {
+		if slices.Contains(s.keys, chord{e.Modifiers, e.Name}) {
+			return s.do
+		}
+	}
+	return cmdNone
+}
+
+// commandKeys are the filters for the commands from first to last.
+func commandKeys(first, last command) (fs []event.Filter) {
+	for _, s := range shortcuts() {
+		if s.do >= first && s.do <= last {
+			for _, c := range s.keys {
+				fs = append(fs, key.Filter{Name: c.name, Required: c.mods})
+			}
+		}
+	}
+	return fs
+}
+
+// keysFor is how menus write the keys for do.
+func keysFor(do command) string { return keysIn(shortcuts(), do) }
+
+func keysIn(table []keyCommand, do command) string {
+	i := slices.IndexFunc(table, func(s keyCommand) bool { return s.do == do })
+	if i < 0 {
+		return ""
+	}
+	c := table[i].keys[0]
+	var b strings.Builder
+	for _, m := range []struct {
+		mod  key.Modifiers
+		name string
+	}{{ctrl, "Ctrl+"}, {cmd, "Cmd+"}, {alt, altName}, {shift, "Shift+"}} {
+		if c.mods.Contain(m.mod) {
+			b.WriteString(m.name)
+		}
+	}
+	switch c.name {
+	case key.NameLeftArrow:
+		b.WriteString("Left Arrow")
+	case key.NameRightArrow:
+		b.WriteString("Right Arrow")
+	default:
+		b.WriteString(string(c.name))
+	}
+	return b.String()
+}
+
+// editing reports whether one of the window's own text fields has the focus,
+// where some keys move the caret.
+func (w *Tab) editing(gtx layout.Context) bool {
+	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input)
+}
+
+// commandFilters are the keys that do something in the tab.
+func (w *Tab) commandFilters(gtx layout.Context) []event.Filter {
+	fs := commandKeys(cmdAddress, cmdSettings)
+	if onMac && w.editing(gtx) {
+		fs = slices.DeleteFunc(fs, func(f event.Filter) bool {
+			n := f.(key.Filter).Name
+			return n == key.NameLeftArrow || n == key.NameRightArrow
+		})
+	}
+	return fs
+}
+
+// commandOf does what e says in the window, if anything.
+func (w *Tab) commandOf(gtx layout.Context, e key.Event) {
+	w.command(gtx, commandIn(shortcuts(), e))
+}
+
+func (w *Tab) command(gtx layout.Context, do command) {
+	switch do {
+	case cmdAddress:
+		gtx.Execute(key.FocusCmd{Tag: &w.bar})
+		w.bar.SetCaret(w.bar.Len(), 0)
+	case cmdBookmark:
+		w.ToggleBookmark()
+	case cmdBookmarks:
+		w.navigate(BookmarksURL, true)
+	case cmdBookmarkBar:
+		w.toggleBookmarkBar()
+	case cmdHistory:
+		w.navigate(HistoryURL, true)
+	case cmdFind:
+		w.OpenFind(gtx)
+	case cmdFindNext, cmdFindPrevious:
+		switch {
+		case !w.find.open:
+			w.OpenFind(gtx)
+		case do == cmdFindNext:
+			w.FindStep(1)
+		default:
+			w.FindStep(-1)
+		}
+	case cmdReload:
+		w.reload()
+	case cmdReloadAnew:
+		w.anew = true
+		w.reload()
+		w.anew = false
+	case cmdStop:
+		if w.loading {
+			w.stopLoad()
+		}
+	case cmdSave:
+		w.savePage()
+	case cmdSource:
+		w.viewSource()
+	case cmdDevTools:
+		w.ToggleDevTools(gtx)
+	case cmdInspect:
+		if !w.devtools.open {
+			w.ToggleDevTools(gtx)
+		}
+	case cmdBack:
+		w.goBack(-1)
+	case cmdForward:
+		w.goBack(1)
+	case cmdZoomIn:
+		w.ZoomIn()
+	case cmdZoomOut:
+		w.ZoomOut()
+	case cmdZoomReset:
+		w.ResetZoom()
+	case cmdHome:
+		w.navigate(w.win.home(), true)
+	case cmdSettings:
+		w.win.openTab(SettingsURL, true)
+	}
+}
