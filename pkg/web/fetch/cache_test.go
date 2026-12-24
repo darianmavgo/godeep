@@ -291,36 +291,35 @@ func TestCacheTTLRules(t *testing.T) {
 }
 
 func TestLRUEviction(t *testing.T) {
-	now := time.Now()
-	exp := now.Add(time.Hour)
+	put := func(c *lruCache, key string, r *Response) { c.put(newEntry(key, r, time.Now(), nil)) }
 	res := func(n int) *Response {
 		return &Response{URL: "u", StatusCode: 200, Body: make([]byte, n)}
 	}
 
 	// Entry-count bound: the least recently used entry goes first.
 	c := newLRUCache(1<<20, 3, 1<<20)
-	c.put("a", res(10), exp)
-	c.put("b", res(10), exp)
-	c.put("c", res(10), exp)
-	if _, ok := c.get("a", now); !ok { // a is now most recent
+	put(c, "a", res(10))
+	put(c, "b", res(10))
+	put(c, "c", res(10))
+	if c.find("a") == nil { // a is now most recent
 		t.Fatal("a missing")
 	}
-	c.put("d", res(10), exp)
-	if _, ok := c.get("b", now); ok {
+	put(c, "d", res(10))
+	if c.find("b") != nil {
 		t.Error("b (LRU) not evicted")
 	}
 	for _, k := range []string{"a", "c", "d"} {
-		if _, ok := c.get(k, now); !ok {
+		if c.find(k) == nil {
 			t.Errorf("%s evicted", k)
 		}
 	}
 
 	// Byte bound.
 	c = newLRUCache(300, 100, 200)
-	c.put("a", res(100), exp)
-	c.put("b", res(100), exp)
-	c.put("c", res(100), exp) // ~306 bytes with keys and URLs: a goes
-	if _, ok := c.get("a", now); ok {
+	put(c, "a", res(100))
+	put(c, "b", res(100))
+	put(c, "c", res(100)) // ~306 bytes with keys and URLs: a goes
+	if c.find("a") != nil {
 		t.Error("a not evicted by byte bound")
 	}
 	if s := c.stats(); s.Bytes > 300 || s.Entries != 2 {
@@ -328,8 +327,8 @@ func TestLRUEviction(t *testing.T) {
 	}
 
 	// Oversized single entry is refused and evicts nothing.
-	c.put("big", res(250), exp)
-	if _, ok := c.get("big", now); ok {
+	put(c, "big", res(250))
+	if c.find("big") != nil {
 		t.Error("oversized entry stored")
 	}
 	if s := c.stats(); s.Entries != 2 {
@@ -338,8 +337,8 @@ func TestLRUEviction(t *testing.T) {
 
 	// Replacing a key keeps byte accounting exact.
 	c = newLRUCache(1<<20, 10, 1<<20)
-	c.put("a", res(100), exp)
-	c.put("a", res(50), exp)
+	put(c, "a", res(100))
+	put(c, "a", res(50))
 	if s := c.stats(); s.Entries != 1 || s.Bytes != entrySize("a", res(50)) {
 		t.Errorf("replace accounting = %+v", s)
 	}

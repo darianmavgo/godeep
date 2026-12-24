@@ -329,3 +329,29 @@ func sha256Of(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return base64.StdEncoding.EncodeToString(sum[:])
 }
+
+// A program may end once its window has closed: the last visit and its files are
+// stored then.
+func TestClosingStoresTheVisit(t *testing.T) {
+	s := newWebSite(t)
+	pr := s.profile()
+	s.page("app.test/", `<!doctype html><title>Last</title><script src="/kept.js"></script>`)
+	s.at("app.test/kept.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		w.Header().Set("Cache-Control", "max-age=600")
+		_, _ = w.Write([]byte("window.kept = 1"))
+	})
+	b := s.open(t, pr, "https://app.test/")
+	b.title("Last")
+	if !b.wait(10*time.Second, func() bool { return !b.win.Loading() }) { // a visit counts from then
+		t.Fatal("the page goes on loading")
+	}
+	st := b.win.opt.Store
+	b.quit()
+	if h, err := st.WebHistoryList(t.Context(), 5); err != nil || len(h) != 1 || h[0].URL != "https://app.test/" {
+		t.Errorf("the history has %+v, %v", h, err)
+	}
+	if n, err := st.Hash().Total(t.Context()); err != nil || n.Entries != 1 {
+		t.Errorf("stored: %+v, %v", n, err)
+	}
+}

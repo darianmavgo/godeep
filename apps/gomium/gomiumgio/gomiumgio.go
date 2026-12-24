@@ -128,6 +128,8 @@ type Tab struct {
 	live     bool // what is loading is shown already
 	started  time.Time
 	answered atomic.Bool // the site has answered the load
+	next     []heldEvent // typed since then, for its page
+	nextBy   time.Time   // when that is given to it at the latest; zero: it hasn't come
 
 	bar                 widget.Editor
 	address             string // what the bar shows, unless something is typed in it
@@ -321,7 +323,7 @@ func (w *Tab) begin() (ctx, load context.Context) {
 	} else {
 		w.leave = w.cancel
 	}
-	w.live = false
+	w.live, w.next, w.nextBy = false, nil, time.Time{}
 	ctx, w.cancel = context.WithCancel(w.ctx)
 	load, w.stopLoad = context.WithCancel(ctx)
 	return ctx, load
@@ -338,6 +340,7 @@ func (w *Tab) leavePage() {
 // stay keeps the page shown after a load that has brought none: the answer
 // was a download, or the load was stopped before one came.
 func (w *Tab) stay(l loaded) {
+	w.web.held, w.next = append(w.web.held, w.next...), nil
 	w.cancel()
 	w.cancel, w.leave = w.leave, nil
 	if l.pushedHistory && len(w.history) > 0 && w.at == len(w.history)-1 {
@@ -354,6 +357,9 @@ func (w *Tab) stay(l loaded) {
 		w.setAddress(l.prevBar)
 	}
 }
+
+// focusWait is how long what is typed waits for a new page to focus a field.
+const focusWait = 250 * time.Millisecond
 
 // showPage shows a loaded page.
 func (w *Tab) showPage(l loaded) {
@@ -387,6 +393,7 @@ func (w *Tab) showPage(l loaded) {
 	w.keepPlace()
 	w.web.reset()
 	w.find.reset()
+	w.nextBy = time.Now().Add(focusWait)
 	w.web.page = l.webPage
 	w.web.rawBytes = l.rawSize
 	w.web.dirtyLayout = l.webPage != nil

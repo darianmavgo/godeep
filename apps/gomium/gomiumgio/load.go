@@ -29,6 +29,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 		return p, nil, 0, trimmed, err
 	}
 	if isBuiltInURL(trimmed) {
+		w.win.awaitHistory(ctx)
 		p, n, err := loadBuiltInPage(ctx, trimmed, view.w, view.h, f, w.opt.Store, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gomium-subresource"), w.seat)
 		return p, nil, n, trimmed, err
 	}
@@ -47,58 +48,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 	norm := normalizeAddressBarTarget(trimmed, existsLocal)
 
 	if strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
-		start := time.Now()
-		in := content.NewIncoming()
-		w.spawnFor(ctx, "gomium-document")(func(context.Context) {
-			in.Fetch(load, f, fetch.Request{Method: http.MethodGet, URL: norm})
-		})
-		res, whole, ferr := in.Begin(load, func(head *fetch.Response, start []byte) bool {
-			return !isDownloadResponse(head.Header.Get("Content-Type"), head.Header.Get("Content-Disposition"), start)
-		})
-		dur := time.Since(start)
-		if ctx.Err() == nil {
-			w.answered.Store(true)
-		}
-		var se *fetch.StatusError
-		if ferr != nil && !(errors.As(ferr, &se) && res != nil && len(res.Body) > 0) {
-			return nil, nil, 0, norm, ferr
-		}
-		finalURL := norm
-		if res.URL != "" {
-			finalURL = withFragment(res.URL, norm)
-		}
-		ct, cd := res.Header.Get("Content-Type"), res.Header.Get("Content-Disposition")
-		if whole && isDownloadResponse(ct, cd, res.Body) {
-			dl := &downloadResult{filename: downloadFilename(cd, finalURL, ct), size: len(res.Body)}
-			if w.opt.SaveDownload != nil {
-				dl.path, dl.err = w.opt.SaveDownload(ctx, dl.filename, res.Body)
-			} else {
-				dl.err = errors.New("there is no place to save it")
-			}
-			return nil, dl, len(res.Body), finalURL, nil
-		}
-		opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
-		markup, size := "", len(res.Body)
-		if whole {
-			markup = opt.ShowAnswer(res.Header, finalURL, res.Body)
-		} else { // the rest of it comes while the page is shown
-			opt.Header, opt.Incoming = res.Header, in
-		}
-		p, err := content.LoadHTMLWithOptions(ctx, finalURL, markup, opt)
-		if !whole {
-			dur, size, ferr = in.Ended()
-		}
-		if p != nil {
-			e := content.NetworkEntry{Kind: "document", Method: http.MethodGet, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: size}
-			if e.Status == 0 {
-				e.Status = http.StatusOK
-			}
-			if ferr != nil {
-				e.Error = ferr.Error()
-			}
-			p.PrependNetwork(e)
-		}
-		return p, nil, size, finalURL, err
+		return w.loadWeb(ctx, load, fetch.Request{Method: http.MethodGet, URL: norm}, view, seq, push)
 	}
 
 	localPath := strings.TrimPrefix(norm, "file://")
@@ -129,6 +79,63 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 		p.PrependNetwork(content.NetworkEntry{Kind: "document", Method: http.MethodGet, URL: pageURL, Status: http.StatusOK, Bytes: len(raw)})
 	}
 	return p, nil, len(raw), norm, err
+}
+
+// loadWeb loads the answer to req.
+func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, view viewSize, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
+	f := w.webFetcher(ctx)
+	start := time.Now()
+	in := content.NewIncoming()
+	in.OnHead = func() {
+		if ctx.Err() == nil {
+			w.answered.Store(true)
+		}
+	}
+	w.spawnFor(ctx, "gomium-document")(func(context.Context) { in.Fetch(load, f, req) })
+	res, whole, ferr := in.Begin(load, func(head *fetch.Response, start []byte) bool {
+		return !isDownloadResponse(head.Header.Get("Content-Type"), head.Header.Get("Content-Disposition"), start)
+	})
+	dur := time.Since(start)
+	var se *fetch.StatusError
+	if ferr != nil && !(errors.As(ferr, &se) && res != nil && len(res.Body) > 0) {
+		return nil, nil, 0, req.URL, ferr
+	}
+	finalURL := req.URL
+	if res.URL != "" {
+		finalURL = withFragment(res.URL, req.URL)
+	}
+	ct, cd := res.Header.Get("Content-Type"), res.Header.Get("Content-Disposition")
+	if whole && isDownloadResponse(ct, cd, res.Body) {
+		dl := &downloadResult{filename: downloadFilename(cd, finalURL, ct), size: len(res.Body)}
+		if w.opt.SaveDownload != nil {
+			dl.path, dl.err = w.opt.SaveDownload(ctx, dl.filename, res.Body)
+		} else {
+			dl.err = errors.New("there is no place to save it")
+		}
+		return nil, dl, len(res.Body), finalURL, nil
+	}
+	opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
+	markup, size := "", len(res.Body)
+	if whole {
+		markup = opt.ShowAnswer(res.Header, finalURL, res.Body)
+	} else { // the rest of it comes while the page is shown
+		opt.Header, opt.Incoming = res.Header, in
+	}
+	p, err := content.LoadHTMLWithOptions(ctx, finalURL, markup, opt)
+	if !whole {
+		dur, size, ferr = in.Ended()
+	}
+	if p != nil {
+		e := content.NetworkEntry{Kind: "document", Method: req.Method, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: size, Referer: req.Referrer}
+		if e.Status == 0 {
+			e.Status = http.StatusOK
+		}
+		if ferr != nil {
+			e.Error = ferr.Error()
+		}
+		p.PrependNetwork(e)
+	}
+	return p, nil, size, finalURL, err
 }
 
 // fileType is a file's media type by its name; "" is for its bytes to tell.

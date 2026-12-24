@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"godeep/pkg/sqlvfs"
 )
 
 // Dir is a directory of the host computer as a writable godeep volume
@@ -62,6 +64,19 @@ func (h *Dir) ReadAt(name string, p []byte, off int64) (int, error) {
 	}
 	defer f.Close()
 	return f.ReadAt(p, off)
+}
+
+// OpenFile holds name open, for pkg/sqlvfs.
+func (h *Dir) OpenFile(name string, readOnly bool) (sqlvfs.OpenFile, error) {
+	flag := os.O_RDWR
+	if readOnly {
+		flag = os.O_RDONLY
+	}
+	f, err := h.root.OpenFile(name, flag, 0)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 func (h *Dir) Truncate(name string, size int64) error {

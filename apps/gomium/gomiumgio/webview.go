@@ -1121,8 +1121,49 @@ func (w *Tab) takeKeys(gtx layout.Context) {
 	}
 }
 
-// nextWebEvent is the next event for the page.
+// nextWebEvent is the next event for the page shown. What is typed once the site
+// has answered a load is for the page that comes, as in Chromium, which has it
+// already then.
 func (w *Tab) nextWebEvent(gtx layout.Context) (event.Event, bool) {
+	for {
+		ev, ok := w.anyWebEvent(gtx)
+		if !ok || !w.forNext(ev) {
+			return ev, ok
+		}
+		if len(w.next) < maxHeld {
+			w.next = append(w.next, heldEvent{ev: ev})
+		}
+	}
+}
+
+// giveNext gives the page that has come what was typed for it, once it has said
+// where the keys go: a field with autofocus gets them from its script.
+func (w *Tab) giveNext(gtx layout.Context) {
+	if len(w.next) == 0 || w.nextBy.IsZero() {
+		return
+	}
+	if !w.web.typing() && time.Now().Before(w.nextBy) {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
+		return
+	}
+	w.web.held, w.next = append(w.web.held, w.next...), nil
+}
+
+func (w *Tab) forNext(ev event.Event) bool {
+	if len(w.next) == 0 && (!w.loading || w.live || !w.answered.Load()) {
+		return false
+	}
+	switch e := ev.(type) {
+	case key.EditEvent:
+		return true
+	case key.Event:
+		_, down := w.web.down[e.Name]
+		return e.Modifiers&^key.ModShift == 0 && !(down && e.State == key.Release)
+	}
+	return false
+}
+
+func (w *Tab) anyWebEvent(gtx layout.Context) (event.Event, bool) {
 	tag := &w.web.viewTag
 	return gtx.Event(
 		key.FocusFilter{Target: tag},
@@ -1166,6 +1207,7 @@ func (w *Tab) nextWebEvent(gtx layout.Context) (event.Event, bool) {
 func (w *Tab) handleWebEvents(gtx layout.Context, size image.Point, scale, viewCSSH float64) {
 	ws := &w.web
 	w.runScrollKeys(gtx, viewCSSH)
+	w.giveNext(gtx)
 	held := ws.held
 	ws.held = nil
 	for i, h := range held {
@@ -2150,6 +2192,7 @@ func (w *Tab) webFetcher(ctx context.Context) *fetch.Fetcher {
 }
 
 func (w *Tab) navigateFormPost(sub content.FormSubmission) {
+	prevBar := w.addressNow()
 	w.history = append(w.history[:min(w.at+1, len(w.history))], sub.URL)
 	w.at = len(w.history) - 1
 	w.places.drop(w.at)
@@ -2161,21 +2204,10 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	w.answered.Store(false)
 	w.sentOn()
 	w.setAddress(sub.URL)
-	f := w.webFetcher(ctx)
 	w.opt.Go("gomium-post", func() {
-		view := w.awaitView(ctx)
-		page, err := content.LoadFormPost(ctx, sub, w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", true)))
-		finalURL := sub.URL
-		rawSize := 0
-		if page != nil {
-			if page.URL != "" {
-				finalURL = page.URL
-			}
-			if ns := page.NetworkSnapshot(); len(ns) > 0 {
-				rawSize = ns[0].Bytes
-			}
-		}
-		l := loaded{seq: seq, target: finalURL, webPage: page, rawSize: rawSize, pushedHistory: true, stopped: page == nil && load.Err() != nil, err: err}
+		page, dl, rawSize, finalURL, err := w.loadWeb(ctx, load, sub.Request(), w.awaitView(ctx), seq, true)
+		l := loaded{seq: seq, target: finalURL, webPage: page, download: dl, rawSize: rawSize, pushedHistory: true, prevBar: prevBar,
+			stopped: page == nil && dl == nil && load.Err() != nil, err: err}
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
