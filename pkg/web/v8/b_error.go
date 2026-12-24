@@ -655,6 +655,7 @@ func (iso *Isolate) installErrors() {
 			self.Own(iso.shapes).Proto = base.Own(iso.shapes)
 		}
 	}
+	iso.defineError = define
 	define("Error", 1, iso.errProto, nil)
 	for _, n := range []string{"EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError"} {
 		define(n, 1, iso.newObj(iso.errProto), nil)

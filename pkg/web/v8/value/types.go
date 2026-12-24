@@ -93,7 +93,8 @@ type JSArrayBuffer struct {
 	Shared        bool
 	Growable      bool
 	MaxByteLength int
-	mu            sync.Mutex // held while a shared buffer's bytes are read or written
+	Resize        func(n int) error // of one that a WebAssembly memory has, which can't be detached
+	mu            sync.Mutex        // held while a shared buffer's bytes are read or written
 }
 
 // Lock holds a shared buffer still for one access. Other buffers need no lock.

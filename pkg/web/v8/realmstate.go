@@ -31,6 +31,10 @@ type realmState struct {
 	arrayValues, arrayIterNext       *value.Function
 	guards                           guards
 
+	// defineError makes a global class of errors.
+	defineError func(name string, n int, proto *value.Object, init func(ctx Ctx, o *value.Object, a []V) error)
+	wasmProtos  map[string]*value.Object
+
 	temporal        *temporalClasses
 	intlLegacy      *value.Symbol
 	installChunking func()
@@ -41,7 +45,7 @@ func newRealmState(in *value.Intrinsics) *realmState {
 	r := &realmState{
 		in: in, cells: map[string]*value.Cell{},
 		errProtos: map[string]*value.Object{}, taProtos: map[string]*value.Object{},
-		protos: map[string]*value.Object{}, intr: map[string]V{},
+		protos: map[string]*value.Object{}, intr: map[string]V{}, wasmProtos: map[string]*value.Object{},
 	}
 	in.State = r
 	return r

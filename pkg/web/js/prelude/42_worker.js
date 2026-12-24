@@ -10,6 +10,7 @@
   const handlers = _int.__defineHandlers;
   const engineGlobals = _int.__engineGlobals;
   const evalScript = g.__evalScript;
+  const wasmModule = g.__wasmModule;
   const __host = g.__host;
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
   const { bytesToB64, b64ToBytes, objectURLs } = _int.__bytes;
@@ -57,6 +58,7 @@
       }
       if (x === null) return null;
       if (seen.has(x)) return ["r", seen.get(x)];
+      if (_int.__isShared(x) || x instanceof WebAssembly.Memory && _int.__isShared(x.buffer)) throw new DOMException(what + "SharedArrayBuffer transfer requires self.crossOriginIsolated.", "DataCloneError");
       if (isBuffer(x)) {
         seen.set(x, seen.size);
         if (x.detached) throw new DOMException(what + "An ArrayBuffer is detached and could not be cloned.", "DataCloneError");
@@ -99,6 +101,12 @@
         const m = Object.getOwnPropertyDescriptor(x, "message"), name = String(x.name);
         return ["E", name in errorKinds ? name : "Error", m && "value" in m ? String(m.value) : null, typeof x.stack === "string" ? x.stack : "", "cause" in x ? [walk(x.cause)] : []];
       }
+      if (x instanceof WebAssembly.Module) {
+        if (!side) return ["W", bytesToB64(new Uint8Array(wasmModule("bytes", x)))];
+        side.push(wasmModule("copy", x));
+        return ["W", side.length - 1];
+      }
+      if (/^WebAssembly\./.test(tagOf(x))) throw new DOMException(what + "#<" + tagOf(x).slice(12) + "> could not be cloned.", "DataCloneError");
       if (x instanceof ImageData) return ["I", bytes(new Uint8Array(x.data.buffer, x.data.byteOffset, x.data.byteLength)), x.width, x.height];
       const tag = x[Symbol.toStringTag];
       if (typeof tag === "string" && typeof g[tag] === "function" && x instanceof g[tag]) {
@@ -172,6 +180,7 @@
           return out;
         }
         case "H": out = _int.__fileHandle(t[1], t[2], t[3]); break;
+        case "W": out = side ? side[t[1]] : new WebAssembly.Module(b64ToBytes(t[1])); break;
         case "I": out = new ImageData(new Uint8ClampedArray(bytes(t[1])), t[2], t[3]); break;
         case "Q": out = new g[t[1]](...t[2].map(walk)); break;
       }
@@ -286,6 +295,7 @@
         moved.set(x, n++);
       } else if (isBuffer(x)) {
         if (x.detached) throw new DOMException(what + "ArrayBuffer at index " + i + " is already detached.", "DataCloneError");
+        if (wasmModule("fixed", x)) throw new TypeError(what + "ArrayBuffer at index " + i + " is not detachable and could not be transferred.");
         moved.set(x, -1);
       } else if (streamKind(x)) {
         if (locked(x, streamKind(x))) throw new DOMException(what + "Cannot transfer a locked stream", "DataCloneError");

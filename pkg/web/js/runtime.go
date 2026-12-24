@@ -74,7 +74,6 @@ type Runtime struct {
 
 	hostFns  map[string]func(args []any) (any, error)
 	errs     []error
-	wasm     *wasmState
 	canvases *canvasHost
 	v8iso    *v8.Isolate
 	first    firstFunctions
@@ -144,7 +143,6 @@ func New(opt Options) (*Runtime, error) {
 	}
 	r.initV8Host(cfg)
 	r.registerCore()
-	r.initWasmHost()
 	r.initCryptoHost()
 	r.initCSSOMHost()
 	r.initCanvasHost()
@@ -156,7 +154,7 @@ func New(opt Options) (*Runtime, error) {
 
 // Close cancels the runtime context, clears timers, and frees any WebAssembly runtime.
 func (r *Runtime) Close() error {
-	r.closeWasm()
+	r.v8iso.CloseWasm(context.Background())
 	if r.cancel != nil {
 		r.cancel()
 	}
