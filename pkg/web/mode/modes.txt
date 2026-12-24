@@ -246,6 +246,14 @@ key	http3.allowed	used	chrome/common/pref_names.h	kQuicAllowed	whether servers t
 http3.allowed	true
 key	http3.broken_seconds	used	net/http/broken_alternative_services.cc	kDefaultBrokenAlternativeProtocolDelay	kDefaultBrokenAlternativeProtocolDelay: how long HTTP/3 is left after it failed, twice as long each time until it works, at most 2 days
 http3.broken_seconds	300
+key	http3.stream_window	used	net/quic/quic_context.cc	kQuicStreamMaxRecvWindowSize	bytes that a server may send of one answer before it hears again, at first
+http3.stream_window	6291456
+key	http3.connection_window	used	net/quic/quic_context.cc	kQuicSessionMaxRecvWindowSize	the same for all answers together
+http3.connection_window	15728640
+key	http3.server_streams	used	net/third_party/quiche/src/quiche/quic/core/quic_constants.h	kDefaultMaxStreamsPerConnection	how many streams of one direction a server may open: 100 and HTTP/3's own three
+http3.server_streams	103
+key	http3.idle_seconds	used	net/quic/quic_context.h	kIdleConnectionTimeout	a connection on which nothing has come for so long ends
+http3.idle_seconds	30
 key	network_quality.effective_type	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	EffectiveConnectionType	navigator.connection; Chromium measures these three, Gomium doesn't
 network_quality.effective_type	4g
 key	network_quality.downlink	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	-	10 is the most that Chromium says

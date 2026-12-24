@@ -262,10 +262,7 @@ func (f *Fetcher) http3Transport() http.RoundTripper {
 				MinVersion: tls.VersionTLS13,
 				Time:       f.Now,
 			},
-			QUICConfig: &quic.Config{
-				HandshakeIdleTimeout: 3 * time.Second,
-				MaxIdleTimeout:       30 * time.Second,
-			},
+			QUICConfig:         quicConfig(f.Mode()),
 			DisableCompression: true,
 			Dial: func(ctx context.Context, addr string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error) {
 				return f.openQUIC(ctx, addr, tc, qc, false)

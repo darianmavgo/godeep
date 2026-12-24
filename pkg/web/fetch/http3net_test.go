@@ -146,3 +146,18 @@ func TestMostAlternatives(t *testing.T) {
 		t.Errorf("%d are kept", n)
 	}
 }
+
+func TestQUICConfig(t *testing.T) {
+	m, err := mode.Builtin().Mode(mode.Default, "any")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := quicConfig(m)
+	if c.InitialStreamReceiveWindow != 6<<20 || c.InitialConnectionReceiveWindow != 15<<20 || c.MaxIncomingUniStreams != 103 || c.MaxIdleTimeout != 30*time.Second {
+		t.Errorf("not Chromium's: %+v", c)
+	}
+	c = quicConfig(m.With("http3.stream_window", "1000000").With("http3.connection_window", "99000000").With("http3.server_streams", "7").With("http3.idle_seconds", "9"))
+	if c.InitialStreamReceiveWindow != 1000000 || c.InitialConnectionReceiveWindow != 99000000 || c.MaxConnectionReceiveWindow != 99000000 || c.MaxIncomingUniStreams != 7 || c.MaxIdleTimeout != 9*time.Second {
+		t.Errorf("not the table's: %+v", c)
+	}
+}

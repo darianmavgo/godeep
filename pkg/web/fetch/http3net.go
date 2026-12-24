@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/quic-go/quic-go"
+
+	"godeep/pkg/web/mode"
 )
 
 // QUIC goes the way of other connections: over Dial, which is the network that
@@ -62,17 +64,14 @@ func (f *Fetcher) openQUIC(ctx context.Context, addr string, tc *tls.Config, qc 
 		_ = c.Close()
 		return nil, &errLocalAddress{space}
 	}
-	t := &quic.Transport{Conn: peerSocket{c}}
-	conn, err := t.DialEarly(ctx, peer, tc, qc)
+	// Not over a quic.Transport: with a socket of its own the connection has no
+	// name for itself in packets, as in Chromium.
+	conn, err := quic.DialEarly(ctx, peerSocket{c}, peer, tc, qc)
 	if err != nil {
 		_ = c.Close()
-		_ = t.Close()
 		return nil, err
 	}
-	context.AfterFunc(conn.Context(), func() {
-		_ = c.Close()
-		_ = t.Close()
-	})
+	context.AfterFunc(conn.Context(), func() { _ = c.Close() })
 	return conn, nil
 }
 
@@ -147,4 +146,20 @@ func (f *Fetcher) forgetAlternatives() {
 	clear(c.records)
 	c.mu.Unlock()
 	c.changed()
+}
+
+// quicConfig is what a connection tells the server of itself, from the mode.
+// The windows are Chromium's from the start; it lets them grow, too.
+func quicConfig(m *mode.Mode) *quic.Config {
+	stream, all := uint64(m.Int("http3.stream_window")), uint64(m.Int("http3.connection_window"))
+	return &quic.Config{
+		HandshakeIdleTimeout:           quicHandshake,
+		MaxIdleTimeout:                 time.Duration(m.Int("http3.idle_seconds")) * time.Second,
+		InitialStreamReceiveWindow:     stream,
+		MaxStreamReceiveWindow:         max(stream, 16<<20), // kStreamReceiveWindowLimit
+		InitialConnectionReceiveWindow: all,
+		MaxConnectionReceiveWindow:     max(all, 24<<20), // kSessionReceiveWindowLimit
+		MaxIncomingUniStreams:          int64(m.Int("http3.server_streams")),
+		InitialPacketSize:              1250, // kDefaultMaxPacketSize
+	}
 }
