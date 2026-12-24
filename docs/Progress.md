@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-634 capabilities of 141 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
+636 capabilities of 142 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1019,6 +1019,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
 | WAV and Vorbis sound | 2026-12-23 19:53 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles plays beep.wav and beep.ogg for 4 s each. |
 | WHATWG bare-origin trailing-slash URL normalization | 2026-12-22 07:50 |  |  | Normalized bare http/https origin docURLs to trailing slash in LoadWithOptions; verified via webref diff https://example.com (netdiff 1 -> 0 divergences). |
+| XHTML and SVG documents | 2026-12-23 23:49 |  |  | A document sent as XHTML is read as XML, not as HTML, so styles and scripts in CDATA work; an SVG file opened by its address, or in a frame, is a page with a picture and scripts, not its source. In the shared web tests many style tests compare with an XHTML page. Not done: text in SVG on several lines, percentages of an SVG page. Seen in GoFar's window code on the PC, not on Parallels or the Mac. |
 | a small change repaints only what is around it | 2026-12-24 04:30 |  |  | A page whose scripts change classes or styles has only the parts around those elements painted again, before and after. The same pictures as whole repaints on 3,500 random pages. Whole still: more than 100 elements, html or body, backdrop filters, columns, another page height, hover and clicks. Also: lines that hang out of a box with a set height are no longer lost when the box itself is out of the window, and the reader's place is kept when only a part is laid out again. Scrolling Wikipedia on the PC: no gain that stands out from the noise. Not run on the Mac yet. |
 | autofocus | 2026-12-23 20:27 | n/a | 2026-12-23 21:49 | Mac, b291cc43: Google's email field takes a letter typed without a click. Left: text typed in the address bar while a page loads is replaced by the page's address, and the caret goes to its start. |
 | clicks on fixed and sticky bars | 2026-12-23 02:41 |  |  | Boxes that stay in the window (position fixed and sticky) take their clicks, and getBoundingClientRect gives their place, wherever the page is scrolled: once it was scrolled, clicks went to what lay under them. Tested on a local page at several scroll positions, not on YouTube or the Mac yet |
@@ -1331,6 +1332,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | authcheck Google/GitHub login-to-password automation + WebCrypto/Canvas/ClientHints/ReferrerPolicy parity | 2026-12-21 20:06 |  |  | Built godev webref authcheck (GoFar vs local Chromium + --via-go proving Go stdlib net/http is accepted by Google); added WebCrypto ECDH/HKDF/PBKDF2, Canvas 2D gradients/patterns/TextMetrics/DOMMatrix (BotGuard now produces real 2896-byte token), byte-identical Sec-Ch-Ua client hints, Referrer-Policy + <base href> fix, deflate decoding, inline-block button layout boxes, trusted click/input events, and GoFar preventDefault fix; GitHub reaches password prompt cleanly, verified 3x across all 5 packages |
 | differential oracle (netdiff/boxdiff/pixdiff) | 2026-12-20 09:46 |  |  | Added live Chrome CDP capture (cdp.go), PureGo pkg/web capture (purego.go), and godev webref diff\|boxdiff\|pixdiff\|netdiff CLI; live webref diff against real Chrome on Win11 verified on example.com and local 127.0.0.1:0 test server |
 | local Chromium build auto-detection | 2026-12-21 15:52 |  |  | FindChrome now checks GODEEP_CHROME/CHROME_BIN and local ~/Documents/chromium_project/chromium/src/out/{Default,Release}/chrome.exe; verified live webref diffs against local Chromium (HN 9.92%, Wiki 21.01%, GitHub 24.63%, ECSTuning Modernizr audit) |
+
+## `tools/wptrun`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| GoFar against Chrome on the shared web tests | 2026-12-23 23:50 | n/a | n/a | Opens a fixed sample of the web-platform-tests (from a Chromium checkout, not in this repository) in GoFar's real window code and in headless Chrome, and reports by area what GoFar passes of what Chrome passes. go run ./tools/wptrun -list MANIFEST -out DIR -in chrome, then gofar, then report. Runs on the PC. |
 
 ## `web/content`
 

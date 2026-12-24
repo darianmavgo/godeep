@@ -307,7 +307,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 				err:      serr,
 			}, len(res.Body), finalURL, nil
 		}
-		if isHTMLContent(ct, finalURL, res.Body) {
+		if isHTMLContent(ct, finalURL, res.Body) || content.IsPage(content.XMLType(res.Header, nil), string(res.Body)) {
 			p, lerr := loadRenderedHTML(string(res.Body))
 			return nil, p, nil, len(res.Body), finalURL, lerr
 		}
@@ -335,7 +335,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 	}
 	ext := strings.ToLower(filepath.Ext(localPath))
 	raw, rerr := readLocal(localPath)
-	if rerr == nil && (ext == ".html" || ext == ".htm" || looksLikeHTMLBytes(raw)) {
+	if rerr == nil && (ext == ".html" || ext == ".htm" || ext == ".xhtml" || ext == ".xht" || ext == ".svg" || looksLikeHTMLBytes(raw)) {
 		pageURL := localFileURL(localPath)
 		if strings.HasPrefix(norm, "file:") {
 			pageURL = withFragment(pageURL, norm)

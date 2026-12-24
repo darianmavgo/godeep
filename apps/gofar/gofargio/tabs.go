@@ -71,6 +71,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		default:
 		}
 	})
+	w.windows.AllowPopups = opt.AllowPopups
 	w.loadBrowserData()
 	w.tabs = []*Tab{newTab(w, nil)}
 	if target != "" {
@@ -88,6 +89,9 @@ func (w *Window) ensureFetcher() *fetch.Fetcher {
 
 // Page is the shown tab's active Blink/QuickJS page, nil for non-HTML targets.
 func (w *Window) Page() *content.Page { return w.tab().WebPage() }
+
+// Tab is one of the tabs, from the left.
+func (w *Window) Tab(i int) *Tab { return w.tabs[i] }
 
 // Wake is sent to when a load in any tab finishes: the host redraws then.
 func (w *Window) Wake() <-chan struct{} { return w.wake }
