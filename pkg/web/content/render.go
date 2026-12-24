@@ -125,6 +125,7 @@ type Page struct {
 	parked            map[weak.Pointer[dom.Node]]image.Image // of elements outside the document
 	loadHolds         int                                    // see holdLoad
 	loaded            bool
+	press             press
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
 	chosen            map[weak.Pointer[dom.Node]]string // the file of each picture that has several
 	imageEvents       imageEvents

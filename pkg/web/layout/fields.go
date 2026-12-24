@@ -178,17 +178,37 @@ func number(n *dom.Node, name string, or float64) float64 {
 
 // RangeValue is the value of a slider and the part of its way that it is at.
 func RangeValue(n *dom.Node) (v, part float64) {
-	lo, hi := number(n, "min", 0), number(n, "max", 100)
+	lo, hi, _ := RangeLimits(n)
 	if hi <= lo {
 		return lo, 0
 	}
-	v = max(lo, min(hi, number(n, "value", lo+(hi-lo)/2)))
-	if step := number(n, "step", 1); step > 0 && !strings.EqualFold(strings.TrimSpace(n.Get("step")), "any") {
-		if v = lo + math.Floor((v-lo)/step+0.5)*step; v > hi {
-			v -= step
-		}
-	}
+	v = RangeNear(n, number(n, "value", lo+(hi-lo)/2))
 	return v, (v - lo) / (hi - lo)
+}
+
+// RangeLimits are the least and the greatest value of a slider, and how far
+// apart those between them are: 0 for any.
+func RangeLimits(n *dom.Node) (lo, hi, step float64) {
+	lo, hi = number(n, "min", 0), number(n, "max", 100)
+	if step = number(n, "step", 1); strings.EqualFold(strings.TrimSpace(n.Get("step")), "any") {
+		step = 0
+	} else if step <= 0 {
+		step = 1
+	}
+	return lo, max(lo, hi), step
+}
+
+// RangeNear is the value nearest to v that a slider can have.
+func RangeNear(n *dom.Node, v float64) float64 {
+	lo, hi, step := RangeLimits(n)
+	v = max(lo, min(hi, v))
+	if step == 0 {
+		return v
+	}
+	if v = lo + math.Floor((v-lo)/step+0.5)*step; v > hi {
+		v -= step
+	}
+	return math.Round(v*1e9) / 1e9
 }
 
 // ProgressPart is how much of a <progress> is done, or false if that isn't known.
@@ -304,3 +324,6 @@ func boxOf(b *Box, n *dom.Node) *Box {
 	}
 	return nil
 }
+
+// SliderThumb is how wide the thumb of a slider is.
+const SliderThumb = 16.0
