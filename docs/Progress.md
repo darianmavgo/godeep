@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-902 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+903 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1189,13 +1189,14 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | pure Go and Chromium only | 2026-12-24 00:12 |  |  | Deleted script type application/wasm with data-canvas, a way to draw that only this browser had; WebAssembly in scripts stays. Checked that nothing the browser runs is cgo or another language's library (docs/os/NotChromium.md) |
 | script types | 2026-12-23 02:13 |  |  | Pictures, sound, video and CSV that come through a script element aren't run, nor what a server marks nosniff without a script type, as in Chromium (BBC's tracking pixel). Not yet seen on the Mac |
 | scripts written with defer | 2026-12-24 04:15 | n/a | 2026-12-24 04:19 | A script that document.write adds with defer waits for the end of the document and keeps its place among the deferred ones, as in Chrome. Tumblr's saved copy fills in again. Tested on the PC only. Mac, bbfc9390 (e1f5200a with this and 6b445ecb): a script written with defer runs once the page is there, before the page's own deferred one. |
-| site icons | 2026-12-24 12:06 |  |  | The site's icon is asked for after the load as Chromium 162 does, kept a week and shown in the tab. Tested on the PC against Chromium's order of requests |
+| site icons | 2026-12-24 12:06 |  |  | A page's policy keeps favicon.ico from being asked for without a message, several icons are tried from the last to the first, and other sites' icons pass the page's service worker by, as Document::IconURLs and MultiResolutionImageResourceFetcher of Chromium 162. HSTS and secure connections as for pictures. Host tests only. |
 | streams sent between windows and workers | 2026-12-24 04:46 |  |  | postMessage and structuredClone transfer readable, writable and transform streams, which a port then joins to the ones left behind, as the Streams standard says. Upload events of XMLHttpRequest go only to who listened before send. Host tests, and the shared web tests' sample (reason, worker, late-upload-events); not run on Parallels or the Mac. |
 | styles from scripts | 2026-12-23 01:43 |  | 2026-12-23 01:48 | Stylesheets that scripts write to work: insertRule and deleteRule, edited rules, adoptedStyleSheets, style elements whose text comes later or that are removed, disabled and media. BBC's menu is no longer drawn open. One added rule restyles only what it matches, 1.1 ms with 5,000 elements and 3,000 rules on Windows. Links with media=print that a script turns on still do nothing. On the M1 Pro with 6227396f BBC shows its front page |
 | video of other proportions than its element | 2026-12-24 00:36 |  |  | Only the bars beside the video are painted black, by the goroutines that draw it, not first the whole picture by the one that decodes; 1080p in 3456x1986 takes 9.8 ms instead of 13.2 on the PC; not measured on the Mac |
 | video while scripts run | 2026-12-24 00:17 |  |  | The window goes on with a page's videos while its scripts run, below the controls over them; on the PC with 720p60 AV1 and a script busy 150 ms twice a second, 36 of 480 pictures left out instead of 150 (Chrome almost none); not for videos in frames; not tested on the Mac |
 | video: data race at the start | 2026-12-24 03:47 |  |  | The script's goroutine told a player to rest without its lock, when the decoder had begun already. Found by the race detector on Linux. Also: gomium --gui from a terminal reads the VP9 setting before its command ends, and opens database files after that. Tests pass on the PC; the race detector hasn't run on the fix yet. |
 | volume slider of the player's own controls | 2026-12-24 12:48 |  |  | opens beside the mute button while the mouse is there and the media has sound; click, drag and wheel set the volume and unmute; the time line can be dragged too, paused meanwhile; buttons and sliders show the mouse, with sizes and colours from Chromium's source. TestAudioControls has it, picture looked at. It opens at once, without Chromium's 0.2 s wait and slide. Not compared with a running Chromium 162 yet, not tried in the window or on the Mac |
+| workers and closed windows | 2026-12-24 13:38 | n/a |  | What a page may ask the person ends with the page, so a worker or a database that stays doesn't keep its window in memory. A worker without a page can't ask: it has what the site was allowed before. Answers count at once in all windows of a profile. Host tests only. |
 
 ## `pkg/web/cookies`
 

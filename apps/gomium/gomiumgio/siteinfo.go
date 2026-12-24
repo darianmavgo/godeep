@@ -160,17 +160,7 @@ func (w *Window) state(ctx context.Context, site, kind string) string {
 	if once {
 		return "granted"
 	}
-	s := stateOf(w.told(ctx, site, kind), now)
-	if s != "prompt" {
-		return s
-	}
-	switch w.opt.Fetcher.Mode().Get(permissionKinds[kind].setting) {
-	case "allow":
-		return "granted"
-	case "block":
-		return "denied"
-	}
-	return s
+	return w.profile.state(ctx, site, kind)
 }
 
 // showInfo opens the list for the page that is shown.
@@ -188,7 +178,7 @@ func (w *Tab) readInfo() {
 	for _, kind := range []string{content.Camera, content.Microphone, content.LocalNetwork, content.LoopbackNetwork, automaticDownloads} {
 		k := siteKind{i.site, kind}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		s := w.win.told(ctx, i.site, kind)
+		s := w.win.profile.told(ctx, i.site, kind)
 		cancel()
 		a.mu.Lock()
 		once := a.once[k] != nil

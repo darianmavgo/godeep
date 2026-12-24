@@ -16,13 +16,13 @@ func TestAsksForDevices(t *testing.T) {
 		kind string
 		want bool
 	}{
-		{&asks{person, "https://plant.test", nil, true}, Camera, true},
-		{&asks{person, "http://plant.test", nil, false}, Camera, false},
-		{&asks{person, "http://plant.test", nil, false}, Microphone, false},
-		{&asks{person, "http://plant.test", nil, false}, LocalNetwork, true},
-		{&asks{person, "https://plant.test", not(Camera), true}, Camera, false},
-		{&asks{person, "https://plant.test", not(Camera), true}, Microphone, true},
-		{&asks{person, "", nil, true}, Camera, false},
+		{&asks{Permissions: person, site: "https://plant.test", may: nil, safe: true}, Camera, true},
+		{&asks{Permissions: person, site: "http://plant.test", may: nil, safe: false}, Camera, false},
+		{&asks{Permissions: person, site: "http://plant.test", may: nil, safe: false}, Microphone, false},
+		{&asks{Permissions: person, site: "http://plant.test", may: nil, safe: false}, LocalNetwork, true},
+		{&asks{Permissions: person, site: "https://plant.test", may: not(Camera), safe: true}, Camera, false},
+		{&asks{Permissions: person, site: "https://plant.test", may: not(Camera), safe: true}, Microphone, true},
+		{&asks{Permissions: person, site: "", may: nil, safe: true}, Camera, false},
 		{nil, Camera, false},
 	} {
 		asked = 0

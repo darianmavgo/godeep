@@ -380,6 +380,7 @@ func (p *Page) Close() error {
 	if p == nil {
 		return nil
 	}
+	p.asks.end()
 	p.stopAsyncImages()
 	p.endPictureWait()
 	p.closeFrames()

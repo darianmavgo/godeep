@@ -62,11 +62,16 @@ type question struct {
 	allowed bool
 }
 
-// siteAnswers are the window's: what sites were told since it opened, before
-// what godeep.db has.
-type siteAnswers struct {
+// toldSites is what sites were told since the first window of a profile opened,
+// before what godeep.db has.
+type toldSites struct {
 	mu  sync.Mutex
 	own map[siteKind]settings.WebSiteSetting
+}
+
+// siteAnswers are the window's.
+type siteAnswers struct {
+	mu sync.Mutex
 
 	once  map[siteKind]*onceGrant // allowed for this time
 	front string                  // the site of the tab in front, while there is one of those
@@ -85,15 +90,15 @@ type questions struct {
 }
 
 // told is what a site was told, or an empty answer.
-func (w *Window) told(ctx context.Context, site, kind string) settings.WebSiteSetting {
+func (p *Profile) told(ctx context.Context, site, kind string) settings.WebSiteSetting {
 	k := siteKind{site, kind}
-	w.answers.mu.Lock()
-	s, ok := w.answers.own[k]
-	w.answers.mu.Unlock()
-	if ok || w.opt.Store == nil {
+	p.sites.mu.Lock()
+	s, ok := p.sites.own[k]
+	p.sites.mu.Unlock()
+	if ok || p.store == nil {
 		return s
 	}
-	all, err := w.opt.Store.WebSiteSettings(ctx)
+	all, err := p.store.WebSiteSettings(ctx)
 	if err != nil {
 		return settings.WebSiteSetting{}
 	}
@@ -101,6 +106,22 @@ func (w *Window) told(ctx context.Context, site, kind string) settings.WebSiteSe
 		return all[i]
 	}
 	return settings.WebSiteSetting{}
+}
+
+// state is what a site may, as navigator.permissions says it, but for what a
+// window allows for this time.
+func (p *Profile) state(ctx context.Context, site, kind string) string {
+	s := stateOf(p.told(ctx, site, kind), time.Now())
+	if s != "prompt" {
+		return s
+	}
+	switch p.fetcher.Mode().Get(permissionKinds[kind].setting) {
+	case "allow":
+		return "granted"
+	case "block":
+		return "denied"
+	}
+	return s
 }
 
 // stateOf is what an answer means now, as navigator.permissions says it.
@@ -134,7 +155,7 @@ func (w *Window) tell(site string, kinds []string, answer string) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		s := w.told(ctx, site, kind)
+		s := w.profile.told(ctx, site, kind)
 		cancel()
 		closed := 0
 		if answer == "" {
@@ -144,12 +165,13 @@ func (w *Window) tell(site string, kinds []string, answer string) {
 		if answer == "reset" {
 			s = noAnswer(site, kind)
 		}
-		w.answers.mu.Lock()
-		if w.answers.own == nil {
-			w.answers.own = map[siteKind]settings.WebSiteSetting{}
+		told := &w.profile.sites
+		told.mu.Lock()
+		if told.own == nil {
+			told.own = map[siteKind]settings.WebSiteSetting{}
 		}
-		w.answers.own[siteKind{site, kind}] = s
-		w.answers.mu.Unlock()
+		told.own[k] = s
+		told.mu.Unlock()
 		if st := w.opt.Store; st != nil {
 			w.keep("gomium-permission", func(ctx context.Context) { _ = st.WebSiteSettingPut(ctx, s) })
 		}

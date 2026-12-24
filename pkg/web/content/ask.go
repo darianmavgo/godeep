@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"net/url"
+	"sync/atomic"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -34,6 +35,10 @@ type asks struct {
 	site string
 	may  func(kind string) bool // nil: everything
 	safe bool                   // the page came over https, or from this machine: only such a one gets a device
+
+	// asking is what the contexts of the document have of it, until end: some of
+	// what is made with them stays longer than the document and its window.
+	asking *atomic.Pointer[asks]
 }
 
 // of is the part of a that the document of f in n has.
@@ -43,7 +48,7 @@ func (a *asks) of(p *Page, n *dom.Node, f *frame) *asks {
 	}
 	own, attr, page, at := !sandboxed(n) && !p.opaque && f.src.origin == p.origin, n.Get("allow"), p.origin, f.src.origin
 	from, _ := url.Parse(f.src.url)
-	return &asks{a.Permissions, a.site, func(kind string) bool {
+	return &asks{Permissions: a.Permissions, site: a.site, may: func(kind string) bool {
 		if a.may != nil && !a.may(kind) {
 			return false
 		}
@@ -51,7 +56,7 @@ func (a *asks) of(p *Page, n *dom.Node, f *frame) *asks {
 			return true
 		}
 		return (kind == LocalNetwork || kind == LoopbackNetwork) && allows(attr, "local-network-access", page, at, false)
-	}, a.safe && (f.src.inherits || from != nil && fetch.Trustworthy(from))}
+	}, safe: a.safe && (f.src.inherits || from != nil && fetch.Trustworthy(from))}
 }
 
 // denies reports whether the document can't have kind, whoever is asked.
@@ -86,5 +91,15 @@ func (a *asks) withAsk(ctx context.Context) context.Context {
 	if a == nil || a.Ask == nil {
 		return fetch.WithAsk(ctx, nil)
 	}
-	return fetch.WithAsk(ctx, func(ctx context.Context, space string) bool { return a.ask(ctx, space+"-network") })
+	asking := new(atomic.Pointer[asks])
+	asking.Store(a)
+	a.asking = asking
+	return fetch.WithAsk(ctx, func(ctx context.Context, space string) bool { return asking.Load().ask(ctx, space+"-network") })
+}
+
+// end is for a document that is closed: nobody asks for it any more.
+func (a *asks) end() {
+	if a != nil && a.asking != nil {
+		a.asking.Store(nil)
+	}
 }
