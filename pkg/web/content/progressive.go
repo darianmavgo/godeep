@@ -270,6 +270,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 	if cacheKey != "" {
 		if img, ok := defaultImageCache.get(cacheKey); ok {
 			if u, err := url.Parse(resolveImageCacheKey(base, j.ref)); err == nil {
+				u, _ = p.secured(u, "image")
 				if err := p.subresourceAllowed(j.from, "image", u, false); err != nil {
 					return nil, err
 				}

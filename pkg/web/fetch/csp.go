@@ -318,11 +318,11 @@ func portOf(u *url.URL) string {
 
 // AllowInline asks for text in the document itself: of a script or style element
 // (script-src-elem, style-src-elem), or of an event attribute or a javascript:
-// address (script-src-attr).
-func (cs CSPs) AllowInline(directive, nonce, text string) (blocked *Violation, seen []*Violation) {
+// address (script-src-attr). dynamic: a script made the element, not the parser.
+func (cs CSPs) AllowInline(directive, nonce, text string, dynamic bool) (blocked *Violation, seen []*Violation) {
 	return cs.ask(directive, "inline", func(_ *CSP, list []string) bool {
 		attr := directive == "script-src-attr"
-		if !attr && hasNonce(list, nonce) {
+		if !attr && hasNonce(list, nonce) || dynamic && directive == "script-src-elem" && hasSource(list, "'strict-dynamic'") {
 			return true
 		}
 		strict := false

@@ -79,6 +79,8 @@ func TestSecurityPolicy(t *testing.T) {
 		{"another site", "script-src 'self'", `<script src=https://cdn.test/lib.js></script><script src=/ok.js></script>`, "no script-src-elem cdn.test/lib.js; own file"},
 		{"redirect", "script-src 'self'", `<script src=/away.js></script>`, "no script-src-elem other.test"},
 		{"trust passed on", "script-src 'nonce-n1' 'strict-dynamic'", `<script nonce=n1 src=https://cdn.test/loader.js></script><script src=/ok.js></script>`, "no script-src-elem app.test/ok.js; other file"},
+		{"trust passed on to text", "script-src 'nonce-n1' 'strict-dynamic'", `<script nonce=n1>const e = document.createElement("script"); e.textContent = "say('made')"; document.head.append(e)</script><script>say("not trusted")</script>`, "made; no script-src-elem inline"},
+		{"old address of a picture", "img-src https://cdn.test", `<img src=http://cdn.test/dot.png><img src=http://other.test/dot.png>`, "no img-src other.test/dot.png"},
 		{"trust not passed on", "script-src 'nonce-n1'", `<script nonce=n1 src=https://cdn.test/loader.js></script>`, "no script-src-elem other.test/more.js"},
 		{"module", "script-src 'self'", `<script type=module src=/m.mjs></script>`, "no script-src-elem cdn.test/dep.mjs"},
 		{"module allowed", "script-src 'self' cdn.test", `<script type=module src=/m.mjs></script>`, "dep; module"},

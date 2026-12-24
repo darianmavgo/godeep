@@ -1145,6 +1145,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if abs.Scheme == "file" && p.origin != "" {
 		return nil, meta, fmt.Errorf("blocked file URL from %s", p.origin)
 	}
+	if dest == "image" { // as in Chromium, before its policy has its say
+		abs, _ = p.secured(abs, dest)
+	}
 	if err := p.subresourceAllowed(from, dest, abs, false); err != nil {
 		return nil, meta, err
 	}
