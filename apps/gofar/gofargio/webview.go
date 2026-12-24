@@ -772,7 +772,7 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 		if ws.box != nil {
 			ws.docW, ws.docH = scrollExtent(ws.box)
 		}
-		if by := at.Moved(ws.box); by != 0 { // what is in the window stays there
+		if by := at.Moved(ws.box) + ws.page.TakeShift(); by != 0 { // what is in the window stays there
 			ws.scrollY = max(0, min(ws.scrollY+by, ws.docH-viewCSSH))
 			ws.scrollTarget += by
 			ws.page.ScrollTo(0, ws.scrollY)

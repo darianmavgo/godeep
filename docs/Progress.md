@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-613 capabilities of 140 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
+614 capabilities of 140 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1005,6 +1005,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
 | WAV and Vorbis sound | 2026-12-23 19:53 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles plays beep.wav and beep.ogg for 4 s each. |
 | WHATWG bare-origin trailing-slash URL normalization | 2026-12-22 07:50 |  |  | Normalized bare http/https origin docURLs to trailing slash in LoadWithOptions; verified via webref diff https://example.com (netdiff 1 -> 0 divergences). |
+| a small change repaints only what is around it | 2026-12-24 04:30 |  |  | A page whose scripts change classes or styles has only the parts around those elements painted again, before and after. The same pictures as whole repaints on 3,500 random pages. Whole still: more than 100 elements, html or body, backdrop filters, columns, another page height, hover and clicks. Also: lines that hang out of a box with a set height are no longer lost when the box itself is out of the window, and the reader's place is kept when only a part is laid out again. Scrolling Wikipedia on the PC: no gain that stands out from the noise. Not run on the Mac yet. |
 | autofocus | 2026-12-23 20:27 | n/a | 2026-12-23 21:49 | Mac, b291cc43: Google's email field takes a letter typed without a click. Left: text typed in the address bar while a page loads is replaced by the page's address, and the caret goes to its start. |
 | clicks on fixed and sticky bars | 2026-12-23 02:41 |  |  | Boxes that stay in the window (position fixed and sticky) take their clicks, and getBoundingClientRect gives their place, wherever the page is scrolled: once it was scrolled, clicks went to what lay under them. Tested on a local page at several scroll positions, not on YouTube or the Mac yet |
 | deferred scripts | 2026-12-23 21:27 | n/a |  | Scripts with defer and modules run after the whole document, in its order, with document.readyState interactive; they had run in their place. GitLab's module reads what an inline script below it sets. Left: async scripts still run in their place. |
