@@ -16,11 +16,28 @@ import (
 // item is one paint of a frame: where it can touch pixels, and a hash of all
 // that decides what it does to them. An image is known by its ImageOp, as in
 // the GPU renderer: a program that changes an image's pixels makes a new
-// paint.ImageOp of it. The item keeps the handle, so its address isn't reused.
+// paint.ImageOp of it, or calls Changed. The item keeps the handle, so its
+// address isn't reused.
 type item struct {
 	hash   uint64
 	area   image.Rectangle
 	handle any
+	n      uint64          // the image's version
+	part   image.Rectangle // of area, where that differs from the version before
+}
+
+// same reports whether b, of the frame after a's, paints what a did but for
+// b.part, if the image is another version.
+func (a *item) same(b *item) bool {
+	return a.hash == b.hash && a.area == b.area && a.handle == b.handle && (a.n == b.n || a.n+1 == b.n)
+}
+
+// news is where b, which is the same as a, paints something else.
+func (a *item) news(b *item) image.Rectangle {
+	if a.n == b.n {
+		return image.Rectangle{}
+	}
+	return b.part
 }
 
 type itemClip struct {
@@ -64,6 +81,7 @@ func (r *Renderer) collect(bounds image.Rectangle, frame *op.Ops) {
 	black := mix(1, 0xff000000)
 	t, at, mat, handle := f32.AffineId(), 0, black, any(nil)
 	var img *image.RGBA
+	var version ops.ImageVersion
 	kind := matColor
 	var path uint64
 	var width float32
@@ -131,6 +149,8 @@ func (r *Renderer) collect(bounds image.Rectangle, frame *op.Ops) {
 			kind, handle, img, mat = matImage, enc.Refs[1], nil, mix(3, uint64(d[1]))
 			if handle != nil {
 				img = enc.Refs[0].(*image.RGBA)
+				version = ops.VersionOf(handle)
+				handle = version.Of
 			}
 		case ops.TypePaint:
 			if kind == matImage && img == nil {
@@ -145,6 +165,10 @@ func (r *Renderer) collect(bounds image.Rectangle, frame *op.Ops) {
 			}
 			if kind == matImage {
 				it.area = it.area.Intersect(cover(corners(t, f32.FRect(img.Rect.Sub(img.Rect.Min)))))
+				if it.n = version.N; !version.Part.Empty() {
+					// Where it is stretched, a pixel shows in those next to it.
+					it.part = it.area.Intersect(cover(corners(t, f32.FRect(version.Part.Inset(-1)))))
+				}
 			}
 			if !it.area.Empty() {
 				r.items = append(r.items, it)
@@ -181,10 +205,12 @@ func cover(lo, hi f32.Point) image.Rectangle {
 // changed is the box around the items of a and b that aren't in both, in the
 // same order. What the others paint outside it is as it was.
 func (r *Renderer) changed(a, b []item) (d image.Rectangle) {
-	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
+	for len(a) > 0 && len(b) > 0 && a[0].same(&b[0]) {
+		d = d.Union(a[0].news(&b[0]))
 		a, b = a[1:], b[1:]
 	}
-	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+	for len(a) > 0 && len(b) > 0 && a[len(a)-1].same(&b[len(b)-1]) {
+		d = d.Union(a[len(a)-1].news(&b[len(b)-1]))
 		a, b = a[:len(a)-1], b[:len(b)-1]
 	}
 	const most = 1 << 18
@@ -199,7 +225,9 @@ func (r *Renderer) changed(a, b []item) (d image.Rectangle) {
 			return d
 		}
 		for i := range a {
-			if a[i] != b[i] {
+			if a[i].same(&b[i]) {
+				d = d.Union(a[i].news(&b[i]))
+			} else {
 				d = d.Union(a[i].area).Union(b[i].area)
 			}
 		}
@@ -215,7 +243,7 @@ func (r *Renderer) changed(a, b []item) (d image.Rectangle) {
 	for i := len(a) - 1; i >= 0; i-- {
 		l[i*w+len(b)] = 0
 		for j := len(b) - 1; j >= 0; j-- {
-			if a[i] == b[j] {
+			if a[i].same(&b[j]) {
 				l[i*w+j] = l[(i+1)*w+j+1] + 1
 			} else {
 				l[i*w+j] = max(l[(i+1)*w+j], l[i*w+j+1])
@@ -225,7 +253,8 @@ func (r *Renderer) changed(a, b []item) (d image.Rectangle) {
 	i, j := 0, 0
 	for i < len(a) || j < len(b) {
 		switch {
-		case i < len(a) && j < len(b) && a[i] == b[j]:
+		case i < len(a) && j < len(b) && a[i].same(&b[j]):
+			d = d.Union(a[i].news(&b[j]))
 			i, j = i+1, j+1
 		case j == len(b) || i < len(a) && l[(i+1)*w+j] >= l[i*w+j+1]:
 			d = d.Union(a[i].area)

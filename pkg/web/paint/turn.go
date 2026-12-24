@@ -1,6 +1,7 @@
 package paint
 
 import (
+	"encoding/binary"
 	"image"
 	"math"
 
@@ -79,9 +80,15 @@ func (p painter) turned(b *layout.Box) {
 						}
 						continue
 					}
+					at := iy*stride + ix*4
+					if seenThrough(black, white, at) && seenThrough(black, white, at+stride) {
+						for n := range through {
+							through[n] += 255
+						}
+						continue
+					}
 					hit = true
 					fx, fy = sx-fx, sy-fy
-					at := iy*stride + ix*4
 					w00, w10, w01, w11 := (1-fx)*(1-fy), fx*(1-fy), (1-fx)*fy, fx*fy
 					for n := range c {
 						lo := float64(black[at+n])*w00 + float64(black[at+4+n])*w10 + float64(black[at+stride+n])*w01 + float64(black[at+stride+4+n])*w11
@@ -101,4 +108,10 @@ func (p painter) turned(b *layout.Box) {
 			d += 4
 		}
 	}
+}
+
+// seenThrough reports whether nothing was painted on the two pixels at i, of
+// the one picture that was black and the other that was white.
+func seenThrough(black, white []uint8, i int) bool {
+	return binary.LittleEndian.Uint64(black[i:]) == 0xff000000ff000000 && binary.LittleEndian.Uint64(white[i:]) == math.MaxUint64
 }

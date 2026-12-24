@@ -25,6 +25,19 @@ type shape struct {
 	c    color.NRGBA
 	text string
 	img  paint.ImageOp
+	pix  *image.RGBA // of img
+}
+
+// repaint changes some of the picture's pixels, and says which.
+func (s *shape) repaint(r *rand.Rand) {
+	a, b := image.Pt(r.IntN(s.size.X), r.IntN(s.size.Y)), image.Pt(r.IntN(s.size.X), r.IntN(s.size.Y))
+	part := image.Rectangle{Min: a, Max: b}.Canon()
+	for y := part.Min.Y; y < part.Max.Y; y++ {
+		for x := part.Min.X; x < part.Max.X; x++ {
+			s.pix.SetRGBA(x, y, color.RGBA{uint8(r.IntN(256)), uint8(r.IntN(256)), 9, 0xff})
+		}
+	}
+	s.img = s.img.Changed(part)
 }
 
 func randomShape(r *rand.Rand, b image.Point) shape {
@@ -45,7 +58,7 @@ func randomShape(r *rand.Rand, b image.Point) shape {
 			img.Pix[i+j] = min(img.Pix[i+j], img.Pix[i+3])
 		}
 	}
-	s.img = paint.NewImageOp(img)
+	s.img, s.pix = paint.NewImageOp(img), img
 	return s
 }
 
@@ -102,7 +115,7 @@ func TestPainterLikeAFullDraw(t *testing.T) {
 	for frame := range 40 {
 		for range r.IntN(3) {
 			i := r.IntN(len(shapes))
-			switch r.IntN(4) {
+			switch r.IntN(6) {
 			case 0:
 				shapes[i] = randomShape(r, b.Max)
 			case 1:
@@ -113,6 +126,13 @@ func TestPainterLikeAFullDraw(t *testing.T) {
 				shapes = append(shapes[:i], append([]shape{randomShape(r, b.Max)}, shapes[i:]...)...)
 			case 3:
 				shapes[i].at.X += 3
+			default:
+				for i := range shapes {
+					if shapes[i].kind == 3 || shapes[i].kind == 4 {
+						shapes[i].repaint(r)
+						break
+					}
+				}
 			}
 		}
 		ops.Reset()

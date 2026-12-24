@@ -819,23 +819,30 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		ws.cacheImg = image.NewNRGBA(image.Rect(0, 0, viewPx.X, viewPx.Y))
 	}
 	ws.cacheImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
+	var part image.Rectangle // of cacheImg, if no more than that is painted
 	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
 		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, scale, ws.focused, ws.cacheScrollY)
 		if !ws.inner.part.Empty() {
-			ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
+			part = ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
 			ws.paints++
 		}
 		if len(ws.moved) > 0 { // the margin can wait for the end of it
 			begun := time.Now()
 			for _, r := range ws.moved {
-				ws.page.PaintPart(ws.cacheImg, scale, r)
+				part = part.Union(ws.page.PaintPart(ws.cacheImg, scale, r))
 			}
 			ws.page.MovedIn(time.Since(begun))
+		}
+		if ws.cacheScrollY != scrollPx || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused) {
+			part = ws.cacheImg.Rect
 		}
 	} else {
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
 		ws.paints++
+		part = ws.cacheImg.Rect
 	}
+	whole := part == ws.cacheImg.Rect
+	part = part.Sub(ws.cacheImg.Rect.Min)
 	ws.cacheImg.Rect = image.Rect(0, 0, viewPx.X, viewPx.Y)
 
 	ws.box = ws.page.LayoutBox(viewCSSW, ws.focused)
@@ -851,7 +858,11 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 
 	// A page is opaque, so its pixels are the same in both formats, and Gio
 	// makes no copy of an RGBA. It has drawn it before the next frame.
-	ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
+	if whole {
+		ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
+	} else {
+		ws.cacheOp = ws.cacheOp.Changed(part)
+	}
 	ws.cacheValid = true
 	ws.dirtyLayout = false
 	ws.inner.part = image.Rectangle{}
