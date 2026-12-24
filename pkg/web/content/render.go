@@ -84,6 +84,7 @@ type Options struct {
 	base                *url.URL                                                          // for a document without an address of its own
 	origin              string                                                            // likewise; "" for that of the address
 	onSpend             func()
+	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
 	Hidden              bool // the page opens in a tab behind another
 	Opaque              bool // a sandbox whose origin is no other's
@@ -162,49 +163,55 @@ type Page struct {
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
 
-	devtoolsMu          sync.Mutex
-	fetchMu             sync.Mutex
-	fetchCancels        map[int]context.CancelFunc
-	wsMu                sync.Mutex
-	wsConns             map[int]*ws.Conn
-	swMu                sync.Mutex
-	nextSWID            int
-	sws                 map[int]*serviceWorker
-	rtc                 *webrtc.Manager
-	sound               SoundFunc
-	soundDelay          time.Duration
-	videoDecoder        VideoDecoderFunc
-	mediaEls            *mediaHost
-	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
-	newMedia            bool               // some were not told yet
-	webFonts            []webFontSrc       // the @font-face rules, by their number in fonts
-	fontMu              sync.Mutex
-	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
-	onUpdate            func()   // Options.OnUpdate
-	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
-	media               MediaProvider
-	nextConsoleID       int
-	nextNetworkID       int
-	fonts               *skia.Fonts
-	urlImages           map[string]image.Image
-	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
-	attemptedImages     map[string]bool        // image refs already fetched/attempted on this Page
-	sheets              sheets
-	fetcher             *fetch.Fetcher
-	store               *settings.Store
-	origin              string
-	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
-	ctx                 context.Context
-	cookies             map[string]string
-	localStorage        map[string]string
-	sessionStorage      map[string]map[string]string
-	broadcast           *BroadcastBus
-	win                 *Window
-	usedAt              time.Time // the last click or key that no window was opened with
-	everUsed            bool
-	onSpend             func() // tells the page around it that a click is spent
-	noPopups            bool   // its sandbox forbids them
-	hidden              bool   // see SetHidden
+	devtoolsMu      sync.Mutex
+	fetchMu         sync.Mutex
+	fetchCancels    map[int]context.CancelFunc
+	wsMu            sync.Mutex
+	wsConns         map[int]*ws.Conn
+	swMu            sync.Mutex
+	nextSWID        int
+	sws             map[int]*serviceWorker
+	rtc             *webrtc.Manager
+	sound           SoundFunc
+	soundDelay      time.Duration
+	videoDecoder    VideoDecoderFunc
+	mediaEls        *mediaHost
+	metMedia        map[*dom.Node]bool // video and audio elements told to media.js
+	newMedia        bool               // some were not told yet
+	webFonts        []webFontSrc       // the @font-face rules, by their number in fonts
+	fontMu          sync.Mutex
+	fontsIn         []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
+	onUpdate        func()   // Options.OnUpdate
+	bindWebRTC      func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	media           MediaProvider
+	nextConsoleID   int
+	nextNetworkID   int
+	fonts           *skia.Fonts
+	urlImages       map[string]image.Image
+	cssReferrers    map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
+	attemptedImages map[string]bool        // image refs already fetched/attempted on this Page
+	sheets          sheets
+	fetcher         *fetch.Fetcher
+	store           *settings.Store
+	origin          string
+	respRefPolicy   string // from the document response; <meta name=referrer> overrides it
+	ctx             context.Context
+	cookies         map[string]string
+	localStorage    map[string]string
+	sessionStorage  map[string]map[string]string
+	broadcast       *BroadcastBus
+	win             *Window
+	usedAt          time.Time // the last click or key that no window was opened with
+	everUsed        bool
+	onSpend         func() // tells the page around it that a click is spent
+
+	// turn, in a frame whose scripts and those of the page around it may use
+	// each other, runs something on the goroutine of that page and waits for it.
+	// From its first script on, nothing else may touch the frame. It reports
+	// false if the frame has been taken away before.
+	turn                func(func()) bool
+	noPopups            bool // its sandbox forbids them
+	hidden              bool // see SetHidden
 	scroll              scrolling
 	frames              map[*dom.Node]*frame // what the iframes show
 	fitting             bool                 // fitFrames runs
@@ -585,6 +592,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		opaque:              opt.Opaque,
 		spawn:               spawner(opt.Spawn),
 	}
+	if opt.turn != nil {
+		out.turn = func(do func()) bool { return opt.turn(out, do) }
+	}
 	if opt.Window != nil {
 		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
 			out.sessionStorage = opt.Window.session
@@ -780,7 +790,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if hasJS && !opt.SkipExternalScripts {
 		if endScriptPrefetch := out.prefetchExternalScripts(ctx); endScriptPrefetch != nil {
 			defer func() {
-				out.scriptPrefetch = nil
+				if hasJS {
+					out.take(func() { out.scriptPrefetch = nil })
+				}
 				endScriptPrefetch()
 			}()
 		}
@@ -959,26 +971,33 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			opt.OnPreview(preview, out.Title)
 		}
 		if err := out.runDocumentScripts(ctx, opt.Settle, staticIframes); err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err))
+			out.take(func() { out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err)) })
 		}
-		if title, ok := doc.Title(); ok {
-			out.Title = title
-		}
-		// Fetch any CSS background/mask images activated by JS class toggles or
-		// dynamically injected stylesheets.
-		if !opt.AsyncImages && ctx.Err() == nil {
-			if out.stylesDirty || out.sheets.dirty {
-				out.RefreshStyles()
-			}
-			if more := out.unfetchedBackgroundImageJobs(); len(more) > 0 {
-				out.fetchImagesSync(ctx, more)
-			}
-		}
+		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })
 	}
-	if out.svgsDirty {
-		out.syncInlineSVGs()
-	}
+	out.take(func() {
+		if out.svgsDirty {
+			out.syncInlineSVGs()
+		}
+	})
 	return out, nil
+}
+
+// afterScripts sees to what the scripts of the document have made of it.
+func (out *Page) afterScripts(ctx context.Context, asyncImages bool) {
+	if title, ok := out.Doc.Title(); ok {
+		out.Title = title
+	}
+	// Fetch any CSS background/mask images activated by JS class toggles or
+	// dynamically injected stylesheets.
+	if !asyncImages && ctx.Err() == nil {
+		if out.stylesDirty || out.sheets.dirty {
+			out.RefreshStyles()
+		}
+		if more := out.unfetchedBackgroundImageJobs(); len(more) > 0 {
+			out.fetchImagesSync(ctx, more)
+		}
+	}
 }
 
 // Resolve makes ref absolute against the page's base URL. An http(s) page

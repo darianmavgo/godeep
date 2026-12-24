@@ -195,7 +195,7 @@ func (p *Page) startMedia() error {
 	iso := p.Runtime.V8()
 	h := &mediaHost{els: map[int]value.Value{}, players: map[int]*mediaPlayer{}, sources: map[int]*mediaPlayer{}, bufs: map[int]*mediaBuffer{}}
 	ctx := p.ctxOrBG()
-	setup, err := iso.EvalNamed(ctx, mediaJS, "media.js")
+	setup, err := iso.EvalInternal(ctx, mediaJS, "media.js")
 	if err != nil {
 		return err
 	}

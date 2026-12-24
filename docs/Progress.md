@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-609 capabilities of 141 drivers and subsystems: 231 confirmed native, 10 seen on Parallels.
+610 capabilities of 141 drivers and subsystems: 231 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1007,6 +1007,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | downloads never read the document | 2026-12-23 02:08 |  |  | The test now reproduces the crash: 'concurrent map read and map write' on the old code in 3 runs of 3, none in 20 passes with the fix (the first version of the test, in 3ba4b0e4, passed on the old code too). Downloads get a copy made on the page's goroutine and no node; sessionStorage, shared with frames, has a lock. Not yet run on the Mac |
 | drop-down lists | 2026-12-23 02:36 |  |  | A <select> shows its option and opens a list: mouse, wheel, arrow keys, typing, Enter and Escape, groups and disabled options, with input and change events. Lists with size or multiple show their options (a click chooses one; no Ctrl-click yet). Text boxes, text areas, check boxes and radio buttons have Chrome's sizes and look, within 1 px in 30 cases but for list boxes' scroll bars. selectedIndex is -1 until an option is chosen (js prelude). Seen on the PC only, not on the Mac |
 | frames that go away while they run | 2026-12-23 19:57 | n/a |  | A page that hid a running frame crashed GoFar at the next step of its scripts (seen on Google's sign-in page); the frame now just ends. Not run on the Mac yet. |
+| frames use their parent while loading; caret before a placeholder | 2026-12-23 22:35 |  |  | Scripts of a frame of the same origin can call the page around it from their first line on, as in Chromium: they run in turns on that page's goroutine, piece by piece; the caret of an empty field is where text would begin, not after the placeholder. Tests on the host; not seen on Parallels or the Mac yet. A frame's module scripts still hold the page up while they load |
 | image load events | 2026-12-23 01:59 |  |  | Pictures in a page's own HTML fire load and error, so pages that wait for them go on (BBC's grey placeholders). Tested on Windows; the window's load event still doesn't wait for pictures. Not seen natively |
 | link events | 2026-12-23 03:11 |  |  | A link whose href or rel changes after it is in the page loads what it names now, so preloads that turn into stylesheets apply; the value it already has loads nothing again. Host tests pass; not seen on the Mac yet |
 | load event waits for added scripts | 2026-12-23 18:15 |  |  | The window's load event waits for scripts and stylesheets that scripts add, and events show scripts only isTrusted; pkg.go.dev's cookie bar shows on Windows and it differs from Chrome in 4.3% of pixels (was 8.0%). Not run on Parallels or the Mac. |
