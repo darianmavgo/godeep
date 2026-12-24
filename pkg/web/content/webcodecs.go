@@ -31,6 +31,7 @@ type codecHost struct {
 // codecJob is a piece of work for a decoder.
 type codecJob struct {
 	what  string  // configure, decode or flush
+	at    int     // the picture of a file, or whether that is complete
 	n     float64 // a flush's number, or when the data is for, in microseconds
 	codec codecConfig
 	data  []byte
@@ -111,11 +112,17 @@ func (p *Page) startCodecs() error {
 	if err != nil {
 		return err
 	}
+	if setup, err = iso.EvalInternal(ctx, webimageJS, "webimage.js"); err != nil {
+		return err
+	}
+	if _, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, h.handler, page}); err != nil {
+		return err
+	}
 	if _, err = p.Runtime.Call("__codecClones", h.handler); err != nil {
 		return err
 	}
 	_, err = p.Runtime.Call("__videoFrames", page)
-	p.Runtime.Added("AudioData", "AudioDecoder", "EncodedAudioChunk", "EncodedVideoChunk", "VideoColorSpace", "VideoDecoder", "VideoFrame")
+	p.Runtime.Added("AudioData", "AudioDecoder", "EncodedAudioChunk", "EncodedVideoChunk", "ImageDecoder", "ImageTrack", "ImageTrackList", "VideoColorSpace", "VideoDecoder", "VideoFrame")
 	return err
 }
 
@@ -150,6 +157,8 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 	id := int(num(1))
 	q := h.open[id]
 	switch what := args[0].Str(); what {
+	case "file type": // [type] -> whether pictures of it can be read
+		return value.FromBool(len(args) > 2 && pictureKind(args[2].Str()) != "")
 	case "sound": // [codec] -> whether there is a decoder for it
 		return value.FromBool(len(args) > 2 && p.soundCodec(args[2].Str()) != "")
 	case "configure": // [sound or video, codec, description, rate, channels]
@@ -171,6 +180,23 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 		if q != nil {
 			q.add(codecJob{what: what, n: num(2)})
 		}
+	case "file": // [type, how: -1, 0 still, 1 moving; whether colors stay]: opens one
+		if len(args) < 5 || q != nil {
+			return none
+		}
+		ctx, cancel := context.WithCancel(p.ctxOrBG())
+		q = &codecQueue{wake: make(chan struct{}, 1), cancel: cancel}
+		h.open[id] = q
+		f := &pictureFile{kind: pictureKind(args[2].Str()), how: int(num(3)), plain: num(4) != 0}
+		p.spawn(func(context.Context) { p.workPictures(ctx, h, id, q, f) })
+	case "more", "look", "show", "again": // [number, number, bytes]
+		if q != nil && len(args) > 3 {
+			j := codecJob{what: what, n: num(2), at: int(num(3))}
+			if len(args) > 4 {
+				j.data = slices.Clone(bufferBytes(args[4]))
+			}
+			q.add(j)
+		}
 	case "stop":
 		if q != nil {
 			q.cancel()
@@ -184,11 +210,11 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 	return none
 }
 
-// workCodec does the jobs of q until ctx ends.
-func (p *Page) workCodec(ctx context.Context, h *codecHost, id int, q *codecQueue) {
+// codecSay returns what sends messages to webcodecs.js for q: words, numbers, and
+// bytes, which it keeps.
+func (p *Page) codecSay(ctx context.Context, h *codecHost, id int, q *codecQueue) func(...any) {
 	rt := p.Runtime
-	// say sends a message to webcodecs.js: words, numbers, and bytes, which it keeps.
-	say := func(what ...any) {
+	return func(what ...any) {
 		if ctx.Err() != nil {
 			return
 		}
@@ -216,6 +242,11 @@ func (p *Page) workCodec(ctx context.Context, h *codecHost, id int, q *codecQueu
 			}
 		})
 	}
+}
+
+// workCodec does the jobs of q until ctx ends.
+func (p *Page) workCodec(ctx context.Context, h *codecHost, id int, q *codecQueue) {
+	say := p.codecSay(ctx, h, id, q)
 	var d codecWork
 	defer func() {
 		if d != nil {
