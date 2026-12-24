@@ -77,7 +77,11 @@ func (sub FormSubmission) Request() fetch.Request {
 		origin = originOfURL(sub.Referrer)
 	}
 	if origin != "" && method != http.MethodGet && method != http.MethodHead {
-		hdr.Set("Origin", origin)
+		said := origin
+		if sub.Referrer == "" { // the page doesn't say where it is
+			said = "null"
+		}
+		hdr.Set("Origin", said)
 	}
 	return fetch.Request{
 		Method:          method,
@@ -660,6 +664,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 drained:
 	wf := !p.hidden && p.Runtime.WantsFrame()
 	p.Runtime.Tick(wf)
+	p.loadWebFonts() // what scripts drew on canvases may need some
 	if title, _ := p.Doc.Title(); title != "" {
 		p.Title = title
 	}

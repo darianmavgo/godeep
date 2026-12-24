@@ -128,7 +128,7 @@ func inheritProp(st, from *Style, id propID) {
 	case propJustifyContent:
 		st.JustifyContent = from.JustifyContent
 	case propAlignContent:
-		st.AlignContent = from.AlignContent
+		st.AlignContent, st.AlignUnsafe = from.AlignContent, from.AlignUnsafe
 	case propGridAutoFlow:
 		st.GridAutoFlow = from.GridAutoFlow
 	case propGridAutoCols:

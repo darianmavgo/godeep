@@ -371,11 +371,10 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		partition := ""
 		if jar != nil && !meta.omitCredentials {
 			partition = meta.partition(r2.Context(), r2.URL, initU)
-			sameSite := true
-			if initU != nil {
-				sameSite = SameSite(initU, r2.URL)
+			isTopNav, sameSite := (meta.isTopLevelNav || mode == "" || mode == "navigate") && meta.dest != "iframe", initU == nil || SameSite(initU, r2.URL)
+			if _, cross, ok := TopLevel(r2.Context()); ok && cross {
+				sameSite = false // another site is around the frame
 			}
-			isTopNav := (meta.isTopLevelNav || mode == "" || mode == "navigate") && meta.dest != "iframe"
 			if cs := jar.CookiesInPartition(r2.URL, partition, sameSite, isTopNav, r2.Method); len(cs) > 0 {
 				parts := make([]string, len(cs))
 				for i, c := range cs {

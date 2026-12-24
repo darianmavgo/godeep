@@ -142,6 +142,7 @@ type Style struct {
 	FlexWrap          string // nowrap, wrap, wrap-reverse
 	JustifyContent    string // normal, flex-start, center, flex-end, space-between, space-around
 	AlignContent      string // as JustifyContent, or "" for normal
+	AlignUnsafe       bool   // AlignContent was said to be unsafe, which tells only in blocks
 	GridAutoFlow      string // row, column, row dense, column dense, or "" for row
 	GridAutoCols      string // the sizes of the columns the template doesn't name
 	GridAutoRows      string
@@ -232,7 +233,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
-		a.AlignContent == b.AlignContent && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
+		a.AlignContent == b.AlignContent && a.AlignUnsafe == b.AlignUnsafe && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
@@ -1148,6 +1149,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propAlignContent) {
 		if a := normalizeJustify(strVal(propAlignContent)); a != "" {
 			st.AlignContent = a
+			st.AlignUnsafe = strings.HasPrefix(strings.ToLower(strings.TrimSpace(strVal(propAlignContent))), "unsafe")
 		}
 	}
 	if has(propGridAutoFlow) {

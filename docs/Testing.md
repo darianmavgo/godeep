@@ -13,9 +13,26 @@ Every test starts with `go test`. Which machine it needs is in the path and the 
 | **focus (this computer)** | macOS, Linux or Windows, live | `go test -tags focus -v -count=1 ./tests/focus/` | `make check-focus` | is the site block in force now: real godeep.db policy, the real hosts file, names resolved by the system resolver (`netdns=cgo`), port 443 refused, allow-list exceptions still resolve |
 | **web (this computer, live internet)** | macOS, Linux or Windows, online | `go test -tags web -v -count=1 ./tests/web/` (`GOMIUM_SHOTS=DIR` keeps the PNGs) | `make check-web` | Gomium against mavgo.com, darianhickman.com and google.com/gmail on a temporary godeep.db: page, goja, images, ≤ 4 layers, a second visit cheaper through the hash cache, each window and a 3-tab window drawn by cpurender. Page requests to localhost are refused and flagged. `TestWebLocalhostListeners` fails with a `REVIEW:` line for every service listening on localhost (Linux: /proc/net; macOS lsof and Windows netstat written but not yet run) |
 | **video session (this computer)** | Windows (any host Gomium runs on), with a Chromium checkout | `go run ./tools/videosession -chromium DIR -in gomium`, then `-in chrome`, and compare | — | a page with a small player of its own treats `<video>` as a long YouTube session does: quality changes, jumps, speeds, 30 minutes with old parts removed, a full buffer, slow and broken connections. For H.264 and AAC on the Mac: serve with `-addr IP:PORT` and open `http://IP:PORT/?kind=mp4&agent=mac` in Gomium there |
+| **signing in and security** | this computer (Windows, macOS, Linux), before an install | `go test -run 'TestSignIn\|TestSecurity\|TestPageBehind' ./apps/gomium/gomiumgio` | `make check-signin` | Gomium's window against sites served on this computer: passwords, approval on a phone, "Sign in with…" by pop-up and redirect, sliding forms, cookies, CORS, frames, sandboxes, CSP, certificates. No real site or account. About 40 s, in five parts side by side. What it leaves out: "Signing in and security" below |
 | **remote UI (ssh forward)** | Parallels now; native from the Windows dev station (not yet run) | `go test -run 'IPC|Forward' ./apps/sshd`, `go test -run HostIPC ./kernel` (host); then `make parallels PD_VIEW=headless LOOK=0`, `ssh -N -L /tmp/gd-remote.sock:localhost:5643 root@VM`, `GODEEP_CONTROL_SOCKET=/tmp/gd-remote.sock GoDeep --shots DIR` | — | the native UI apps driving a bare-metal godeep through sshd's forward to its IPC service |
 
 Test names say the target too (`TestParallels…`, `TestOmarchy…`, `TestNative…`), so a `-v` log reads on its own. Each target's `TestMain` refuses to run on the wrong machine and says why. The shared pieces (the serial console, ssh with a time limit, Parallels, reading a `selftest` report) are in `tests/target`. `make check` prints this list and does not boot anything.
+
+## Signing in and security
+
+`make check-signin` runs these against web sites that the test serves on this computer, with made-up accounts. They run on the PC's own network stack and graphics, so they say nothing of the Mac's drivers.
+
+Covered: password forms, approval on another device, "Sign in with…" through a pop-up and through redirects, forms that slide in; which cookies are kept and sent where; the referrer; forms, storage and leading the tab away in frames and sandboxes; X-Frame-Options and `frame-ancestors`; CORS; Content-Security-Policy; http inside https; wrong certificates; HSTS; canvases with other sites' pictures.
+
+Not covered, for they need a real site or account: whether Google, Facebook, YouTube or a bank lets Gomium in, bot checks, passkeys and security keys.
+
+Known differences from Chrome, not fixed yet:
+
+- Storage in a frame of another site isn't kept apart by the page around it (Partitioned cookies are).
+- `top.postMessage` from a frame in a frame reaches its parent, not the top, and such a frame can't see `parent.location`.
+- A page can't reach into the document of a pop-up of its own site; frames don't have `opener.location`.
+- A host's own cookie and one for its whole domain, with the same name and path, replace each other.
+- Content-Security-Policy: style attributes aren't checked, nothing is reported to the site, no Trusted Types, scripts may fetch `data:` and `blob:` addresses, a policy in a meta element that a script adds doesn't count, blank pop-ups don't take over their opener's, and a refused `eval` fires no event.
 
 ## No fake hardware
 

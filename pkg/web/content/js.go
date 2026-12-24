@@ -445,6 +445,7 @@ func (p *Page) EnsureJS() error {
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.SetPictures(p.canvasSource)
+	rt.SetFonts(func() *skia.Fonts { return p.fonts })
 	if p.cookies == nil {
 		p.cookies = map[string]string{}
 	}
@@ -3127,6 +3128,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "fontFace":
+		if len(a) < 2 {
+			return nil, nil
+		}
+		return p.fontHost(fmt.Sprint(a[1]), a[2:]), nil
 	case "fontsPending":
 		p.fontsAsked = p.fontsPending()
 		return p.fontsAsked, nil
@@ -3218,7 +3224,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		return
 	}
 	src := strings.TrimSpace(n.Get("src"))
-	p.fetchFrame(n, src, p.Referral(src, n), fireLoad)
+	p.fetchFrame(n, src, p.Referral(src, n), nil, fireLoad)
 }
 
 // noFrameScripts reports whether the sandbox of n forbids scripts.
@@ -3226,9 +3232,9 @@ func noFrameScripts(n *dom.Node) bool {
 	return n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-scripts")
 }
 
-// fetchFrame loads the document at src into the iframe n, and calls fireLoad
-// then.
-func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func()) {
+// fetchFrame loads the document at src into the iframe n, or the answer to
+// post, and calls fireLoad then.
+func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubmission, fireLoad func()) {
 	low := strings.ToLower(src)
 	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
 		p.closeFrame(n)
@@ -3288,6 +3294,13 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func(
 			Mode:            "navigate",
 			Dest:            "iframe",
 		}
+		if post != nil {
+			sent := post.Request()
+			req.Method, req.Body = sent.Method, sent.Body
+			for k, v := range sent.Header {
+				req.Header[k] = v
+			}
+		}
 		p.spawn(func(context.Context) {
 			in.fetch(ctx, req, func(ctx context.Context, r fetch.Request) (*fetch.Response, error) { return p.open(ctx, r, client) })
 		})
@@ -3314,7 +3327,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func(
 				defer rt.Done()
 				p.AddNetwork(NetworkEntry{
 					Kind:       "iframe",
-					Method:     http.MethodGet,
+					Method:     req.Method,
 					URL:        targetURL,
 					DurationMS: dur.Milliseconds(),
 					Error:      errMsg,
@@ -3333,7 +3346,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func(
 			}
 		}
 		tell := func(dur time.Duration, size int, err error) {
-			e := NetworkEntry{Kind: "iframe", Method: http.MethodGet, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: size}
+			e := NetworkEntry{Kind: "iframe", Method: req.Method, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: size}
 			if err != nil {
 				e.Error = err.Error()
 			}

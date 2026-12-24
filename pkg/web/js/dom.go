@@ -607,11 +607,12 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.ID(&dom.Node{Type: dom.TypeComment, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createFragment":
 		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.owner(node(0))}), nil
-	case "shadow": // [id, mode] of a shadow root from the page's markup
+	case "shadow": // [id, mode, whether it is the page's own markup, clonable] of a shadow root that no script made
 		if n == nil || n.ShadowRoot == nil || n.ShadowRoot.Attr["mode"] == "" {
 			return nil, nil
 		}
-		return []any{d.ID(n.ShadowRoot), n.ShadowRoot.Attr["mode"]}, nil
+		_, clonable := n.ShadowRoot.Attr["clonable"]
+		return []any{d.ID(n.ShadowRoot), n.ShadowRoot.Attr["mode"], n.ShadowRoot.Attr["made"] == "", clonable}, nil
 	case "slotOf":
 		if s := n.AssignedSlot(); s != nil {
 			return d.ID(s), nil
@@ -624,8 +625,22 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.changed()
 		}
 		return nil, nil
-	case "attachShadow":
+	case "attachRoots": // the shadow roots that the markup in n asks for
+		any := false
+		for _, c := range n.Children {
+			any = c.AttachShadowRoots() || any
+		}
+		if any {
+			d.shadows = true
+			d.invalidateIdx()
+			d.changedIn(n)
+		}
+		return nil, nil
+	case "attachShadow": // mode, clonable
 		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.owner(n.Document()), ShadowHost: n}
+		if arg(2) == true {
+			frag.Attr = map[string]string{"made": toStr(arg(1)), "clonable": ""}
+		}
 		if n != nil {
 			n.ShadowRoot = frag
 			d.shadows = true
@@ -700,7 +715,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return nil, nil
 	case "clone":
-		return d.ID(n.Clone(arg(1) == true)), nil
+		c := n.Clone(arg(1) == true)
+		if !d.shadows {
+			c.Walk(func(e *dom.Node) { d.shadows = d.shadows || e.ShadowRoot != nil })
+		}
+		return d.ID(c), nil
 	case "owner":
 		return d.ID(d.owner(n.Document())), nil
 	case "connected": // to the page
@@ -886,6 +905,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 			})
 			return d.idList(out), nil
 		}
+	case "rows", "tBodies", "sectionRows", "cells": // of a table, a part of it or a row
+		return d.idList(tableParts(op, n)), nil
 	case "byTag": // a list, in another list if not all are HTML elements
 		name := toStr(arg(1))
 		tag := strings.ToLower(name)

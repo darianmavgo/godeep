@@ -25,7 +25,7 @@
   const textCache = new Map();
   const validAttrNames = new Set();
   const validTagNames = new Map();
-  const MUT_OPS = new Set(["setText", "setData", "setAttr", "removeAttr", "classOp", "insert", "replace", "remove", "setInnerHTML", "adopt"]);
+  const MUT_OPS = new Set(["setText", "setData", "setAttr", "removeAttr", "classOp", "insert", "replace", "remove", "setInnerHTML", "adopt", "attachRoots"]);
   function syncCache() {
     if (cacheGen !== domGen) {
       qsaCache.clear();
@@ -35,11 +35,16 @@
       cacheGen = domGen;
     }
   }
+  // The ranges that scripts and the selection have, as WeakRefs. follow moves
+  // their ends before op changes the tree; the selection is shown after that.
+  let ranges = [], repick = false;
   // change is D for one of MUT_OPS.
   const change = (op, id, a, b, c) => {
     domGen++;
+    if (ranges.length) follow(op, id, a, b);
     if (listed) moved(op, id, a, b);
     const res = rawD(op, id, a, b, c);
+    if (repick) { repick = false; showPicked(); }
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
   };
@@ -258,7 +263,7 @@
   class NodeList {
     constructor(items) { items.forEach((n, i) => { this[i] = n; }); define(this, "_n", items.length); }
     get length() { return this._n; }
-    item(i) { return this[i] || null; }
+    item(i) { i >>>= 0; return i < this._n ? this[i] : null; }
     forEach(fn, t) { for (let i = 0; i < this._n; i++) fn.call(t, this[i], i, this); }
     *[Symbol.iterator]() { for (let i = 0; i < this._n; i++) yield this[i]; }
     *entries() { for (let i = 0; i < this._n; i++) yield [i, this[i]]; }
@@ -268,9 +273,21 @@
   class HTMLCollection {
     constructor(items) { items.forEach((n, i) => { this[i] = n; }); define(this, "_n", items.length); }
     get length() { return this._n; }
-    item(i) { return this[i] || null; }
-    namedItem(name) { for (let i = 0; i < this._n; i++) { const e = this[i]; if (e.id === name || e.getAttribute("name") === name) return e; } return null; }
+    item(i) { i >>>= 0; return i < this._n ? this[i] : null; }
+    namedItem(name) {
+      name = String(name);
+      if (name === "") return null;
+      for (let i = 0; i < this._n; i++) { const e = this[i]; if (e.id === name || e[NS] === "" && e.getAttribute("name") === name) return e; }
+      return null;
+    }
   }
+  // list.name is the element with that id or name, if the list has nothing of
+  // its own by that name. Numbers up to 2^32 - 2 are places in it.
+  const isPlace = (k) => /^(?:0|[1-9]\d{0,9})$/.test(k) && Number(k) < 4294967295;
+  const byName = (list, k) => (typeof k === "string" && typeof list._n === "number" && !(k in Object.prototype) && !isPlace(k) ? list.namedItem(k) : null);
+  Object.setPrototypeOf(HTMLCollection.prototype, new Proxy(Object.create(Object.prototype), {
+    get(t, k, list) { return byName(list, k) ?? Reflect.get(t, k, list); },
+  }));
   define(HTMLCollection.prototype, Symbol.iterator, NodeList.prototype[Symbol.iterator]);
   // The fields of a form with one name, such as its radio buttons.
   class RadioNodeList extends NodeList {
@@ -319,7 +336,7 @@
     stale() {
       if (this.old) return;
       this.old = true; this.first = "";
-      this.get = trapGet; this.has = trapHas; this.ownKeys = trapKeys; this.getOwnPropertyDescriptor = trapDescriptor;
+      this.get = trapGet; this.has = trapHas; this.ownKeys = trapKeys;
     }
     // look asks for the nodes that are in the list now. It gets the wrappers
     // of a long list one by one, until a script reads a second one.
@@ -345,8 +362,16 @@
       for (let i = n; i < this.has_; i++) delete t[i];
       this.has_ = n;
       this.ids = this.hold = null;
-      this.get = this.has = this.ownKeys = this.getOwnPropertyDescriptor = undefined;
+      this.get = this.has = this.ownKeys = undefined;
     }
+    getOwnPropertyDescriptor(t, p) {
+      this.settle();
+      const d = Reflect.getOwnPropertyDescriptor(t, p);
+      if (d && typeof p === "string" && isPlace(p)) d.writable = false;
+      return d;
+    }
+    defineProperty(t, p, d) { return typeof p === "string" && isPlace(p) ? false : Reflect.defineProperty(t, p, d); }
+    deleteProperty(t, p) { this.settle(); return typeof p === "string" && isPlace(p) ? !(p in t) : Reflect.deleteProperty(t, p); }
     settle() { if (this.old) this.look(); if (this.ids) this.fill(); }
   }
   const trapGet = function (t, p, r) {
@@ -364,7 +389,6 @@
   };
   const trapHas = function (t, p) { this.settle(); return Reflect.has(t, p); };
   const trapKeys = function (t) { this.settle(); return Reflect.ownKeys(t); };
-  const trapDescriptor = function (t, p) { this.settle(); return Reflect.getOwnPropertyDescriptor(t, p); };
   // liveList is the list of n that op gives with a and b, always the same one.
   function liveList(n, proto, op, a, b) {
     let all = n[LISTS];
@@ -385,6 +409,7 @@
     if (own) all[op] = l; else all.deep.set(key, l);
     return l.proxy;
   }
+  define(_int, "__liveList", (n, op) => liveList(n, HTMLCollection.prototype, op));
   // moved is called before op changes the tree or a class.
   const ownStale = (n) => {
     if (typeof n === "number") n = n ? wrapperOf(n) : null;
@@ -570,6 +595,9 @@
   let onMedia = null;
   _int.__onMedia = (fn) => { onMedia = fn; _int.__mediaHandles(fn.handles); };
   const plays = (e) => e[LN] === "video" || e[LN] === "audio";
+  const noChild = (op) => new DOMException("Failed to execute '" + op + "' on 'Node': Nodes of type '#attribute' may not be inserted inside nodes of this type.", "HierarchyRequestError");
+  // nearElement is where the search for the namespaces of n begins.
+  const nearElement = (n) => (n[NT] === 1 ? n : n[NT] === 9 ? n.documentElement : n[NT] === 10 || n[NT] === 11 ? null : n.parentElement);
   let anyXML = false; // whether a document was made from XML
   class Node extends EventTarget {
     get nodeType() { checkNode(this); return this[NT]; }
@@ -629,6 +657,7 @@
     insertBefore(c, ref) {
       if (farThis(this)) return this.insertBefore(c, ref);
       checkNode(this);
+      if (c instanceof Attr) throw noChild("insertBefore");
       need(take(c), "insertBefore");
       let who = null, added, prevSib, oldWho = null, oldParent, oldPrev, oldNext;
       if (observing) {
@@ -676,6 +705,7 @@
     replaceChild(n, old) {
       if (farThis(this)) return this.replaceChild(n, old);
       checkNode(this);
+      if (n instanceof Attr) throw noChild("replaceChild");
       need(take(n), "replaceChild"); need(old, "replaceChild");
       const frag = n.nodeType === 11;
       const fragKids = frag ? kidsOf(n) : null;
@@ -715,13 +745,40 @@
         else if (c.nodeType === 3) {
           if (c.data === "") { this.removeChild(c); continue; }
           let n = c.nextSibling;
-          while (n && n.nodeType === 3) { c.data += n.data; const x = n.nextSibling; this.removeChild(n); n = x; }
+          while (n && n.nodeType === 3) {
+            const at = c.length, x = n.nextSibling;
+            c.appendData(n.data);
+            if (ranges.length) joined(n, c, at);
+            this.removeChild(n);
+            n = x;
+          }
         }
       }
     }
-    lookupNamespaceURI() { return null; }
-    lookupPrefix() { return null; }
-    isDefaultNamespace(ns) { return ns === HTML_NS; }
+    lookupNamespaceURI(prefix) {
+      checkNode(this);
+      prefix = prefix == null || prefix === "" ? null : String(prefix);
+      let e = nearElement(this);
+      if (e && prefix === "xml") return "http://www.w3.org/XML/1998/namespace";
+      if (e && prefix === "xmlns") return "http://www.w3.org/2000/xmlns/";
+      for (; e; e = e.parentElement) {
+        if (e.namespaceURI !== null && e.prefix === prefix) return e.namespaceURI;
+        const v = e.getAttribute(prefix === null ? "xmlns" : "xmlns:" + prefix);
+        if (v !== null && e.ownerDocument[NS] === "xml") return v || null;
+      }
+      return null;
+    }
+    lookupPrefix(ns) {
+      checkNode(this);
+      if (ns == null || ns === "") return null;
+      ns = String(ns);
+      for (let e = nearElement(this); e; e = e.parentElement) {
+        if (e.namespaceURI === ns && e.prefix !== null) return e.prefix;
+        for (const n of e.getAttributeNames()) if (n.startsWith("xmlns:") && e.getAttribute(n) === ns) return n.slice(6);
+      }
+      return null;
+    }
+    isDefaultNamespace(ns) { return this.lookupNamespaceURI(null) === (ns == null || ns === "" ? null : String(ns)); }
   }
   const consts = { ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, ENTITY_REFERENCE_NODE: 5, ENTITY_NODE: 6, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8,
     DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, NOTATION_NODE: 12, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2,
@@ -753,6 +810,7 @@
     prepend: together({ prepend(...a) { this.insertBefore(oneNode(a), this.firstChild); } }.prepend),
     replaceChildren: together({ replaceChildren(...a) { while (this.firstChild) this.removeChild(this.firstChild); if (a.length) this.append(...a); } }.replaceChildren),
     querySelector(s) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'querySelector': 1 argument required, but only 0 present.");
       const sel = String(s), key = this[ID] + "\0" + sel;
       syncCache();
       if (qsCache.has(key)) return qsCache.get(key);
@@ -761,6 +819,7 @@
       return res;
     },
     querySelectorAll(s) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'querySelectorAll': 1 argument required, but only 0 present.");
       const sel = String(s), key = this[ID] + "\0" + sel;
       syncCache();
       let res = qsaCache.get(key);
@@ -787,20 +846,33 @@
   const mix = (C, m) => Object.defineProperties(C.prototype, Object.getOwnPropertyDescriptors(m));
 
   // ---- CharacterData ------------------------------------------------------
+  // setData gives n the text v, in which put letters at from are in place of cut.
+  function setData(n, v, from, cut, put) {
+    const who = watched(n, "characterData"), old = who && n.data;
+    if (ranges.length) cutData(n, from, cut, put);
+    D("setData", checkNode(n), v);
+    if (who) record("characterData", n, { oldValue: old });
+  }
+  const dataArgs = (op, a, n) => { if (a.length < n) throw new TypeError("Failed to execute '" + op + "' on 'CharacterData': " + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + a.length + " present."); };
+  const dataPlace = (op, d, o) => {
+    o >>>= 0;
+    if (o > d.length) throw new DOMException("Failed to execute '" + op + "' on 'CharacterData': The offset " + o + " is greater than the node's length (" + d.length + ").", "IndexSizeError");
+    return o;
+  };
+  const replaced = (n, op, o, c, s) => {
+    const d = n.data;
+    o = dataPlace(op, d, o); c = Math.min(c >>> 0, d.length - o); s = String(s);
+    setData(n, d.slice(0, o) + s + d.slice(o + c), o, c, s.length);
+  };
   class CharacterData extends Node {
     get data() { return rawD("data", checkNode(this)); }
-    set data(v) {
-      const who = watched(this, "characterData");
-      const old = who && this.data;
-      D("setData", checkNode(this), v == null ? "" : String(v));
-      if (who) record("characterData", this, { oldValue: old });
-    }
+    set data(v) { checkNode(this); setData(this, v === null ? "" : String(v), 0, Infinity, 0); }
     get length() { return this.data.length; }
-    substringData(o, c) { return this.data.substr(o, c); }
-    appendData(s) { this.data += s; }
-    insertData(o, s) { const d = this.data; this.data = d.slice(0, o) + s + d.slice(o); }
-    deleteData(o, c) { const d = this.data; this.data = d.slice(0, o) + d.slice(o + c); }
-    replaceData(o, c, s) { const d = this.data; this.data = d.slice(0, o) + s + d.slice(o + c); }
+    substringData(o, c) { dataArgs("substringData", arguments, 2); const d = this.data; o = dataPlace("substringData", d, o); return d.slice(o, o + (c >>> 0)); }
+    appendData(s) { dataArgs("appendData", arguments, 1); const d = this.data; s = String(s); setData(this, d + s, d.length, 0, s.length); }
+    insertData(o, s) { dataArgs("insertData", arguments, 2); replaced(this, "insertData", o, 0, s); }
+    deleteData(o, c) { dataArgs("deleteData", arguments, 2); replaced(this, "deleteData", o, c, ""); }
+    replaceData(o, c, s) { dataArgs("replaceData", arguments, 3); replaced(this, "replaceData", o, c, s); }
   }
   mix(CharacterData, childNode);
   // made gives a new node the class that new was asked for.
@@ -810,11 +882,21 @@
   };
   class Text extends CharacterData {
     constructor(data = "") { return made(g.document.createTextNode(String(data)), new.target); }
-    get wholeText() { return this.data; }
+    get wholeText() {
+      let s = this.data;
+      for (let n = this.previousSibling; n && n[NT] === 3; n = n.previousSibling) s = n.data + s;
+      for (let n = this.nextSibling; n && n[NT] === 3; n = n.nextSibling) s += n.data;
+      return s;
+    }
     splitText(o) {
-      const d = this.data, t = g.document.createTextNode(d.slice(o));
-      this.data = d.slice(0, o);
-      if (this.parentNode) this.parentNode.insertBefore(t, this.nextSibling);
+      const d = this.data;
+      o = dataPlace("splitText", d, o);
+      const t = this.ownerDocument.createTextNode(d.slice(o)), p = this.parentNode;
+      if (p) {
+        p.insertBefore(t, this.nextSibling);
+        if (ranges.length) splitAt(this, t, o, p);
+      }
+      setData(this, d.slice(0, o), o, d.length - o, 0);
       return t;
     }
   }
@@ -839,13 +921,34 @@
     }
   }
   mix(DocumentFragment, parentNode);
+  // pointed is the element at a place as root sees it: for what is in a shadow
+  // tree in it, the host of that.
+  function pointed(root, x, y) {
+    const at = wrap(rawD("elementAt", 0, +x, +y));
+    for (let n = at; n;) {
+      const r = n.getRootNode();
+      if (r === root) return n;
+      n = r instanceof ShadowRoot ? r._host : null;
+    }
+    return at;
+  }
   class ShadowRoot extends DocumentFragment {
     get host() { return this._host; }
+    get clonable() { return !!this._clonable; }
+    get serializable() { return !!this._serializable; }
+    get delegatesFocus() { return !!this._delegates; }
+    get slotAssignment() { return this._slots || "named"; }
+    cloneNode() { throw new DOMException("Failed to execute 'cloneNode' on 'Node': ShadowRoot nodes are not clonable.", "NotSupportedError"); }
+    elementFromPoint(x, y) { return pointed(this, x, y); }
+    elementsFromPoint(x, y) { const out = []; for (let n = pointed(this, x, y); n; n = n.parentElement) out.push(n); return out; }
     get mode() { return this._mode; }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
       setHTML(this, v == null ? "" : String(v));
     }
+    setHTML(html) { this.innerHTML = String(html); }
+    setHTMLUnsafe(html) { unsafeHTML(this, html); }
+    getHTML() { return this.innerHTML; }
     get activeElement() { return null; }
     get fullscreenElement() { return _int.__fullElement(this); }
     get adoptedStyleSheets() { return _int.__adopted(this); }
@@ -864,7 +967,7 @@
     const s = wrap(r[0]);
     if (!s._host) {
       Object.setPrototypeOf(s, ShadowRoot.prototype);
-      s._host = el; s._mode = r[1]; s._declared = true;
+      s._host = el; s._mode = r[1]; s._declared = r[2]; s._clonable = r[3];
       ex(el).shadow = s;
       slotRoot(s);
     }
@@ -916,6 +1019,11 @@
   });
 
   // setHTML is the innerHTML setter of elements and shadow roots.
+  // unsafeHTML is setHTML with the shadow roots that the markup asks for.
+  function unsafeHTML(n, html) {
+    setHTML(n, String(html));
+    D("attachRoots", checkNode(n));
+  }
   function setHTML(n, html) {
     const who = watched(n, "childList");
     const removed = who && kidsOf(n);
@@ -1180,15 +1288,150 @@
     },
   });
 
-  class Attr {
-    constructor(el, name, value) { this.ownerElement = el; this.name = name; const i = name.indexOf(":"); this.localName = i > 0 ? name.slice(i + 1) : name; this._value = value; this.prefix = i > 0 ? name.slice(0, i) : null; this.namespaceURI = el && (i > 0 || name === "xmlns") ? rawD("namespace", el[ID], i > 0 ? this.prefix : name) : null; this.specified = true; }
-    get value() { return this.ownerElement ? this.ownerElement.getAttribute(this.name) : this._value; }
-    set value(v) { if (this.ownerElement) setAttr(this.ownerElement, this.name, v); else this._value = String(v); }
-    get nodeName() { return this.name; }
-    get nodeValue() { return this.value; }
+  // An attribute as a node, which has no place in the tree. Its value is that of
+  // the element that it is on.
+  let attrKey = false;
+  class Attr extends Node {
+    #on; #name; #value; #ns;
+    constructor(key, el, name, value, ns) {
+      if (key !== attrKey || !key) throw new TypeError("Illegal constructor");
+      super();
+      const i = name.indexOf(":");
+      this.#on = el; this.#name = name; this.#value = value;
+      this.#ns = ns !== undefined ? ns : el && (i > 0 || name === "xmlns") ? rawD("namespace", el[ID], i > 0 ? name.slice(0, i) : name) : null;
+    }
+    // _on puts it on an element, or takes it off that with the value it had.
+    _on(el, value) { this.#on = el; if (!el) this.#value = value; }
+    get ownerElement() { return this.#on; }
+    get name() { return this.#name; }
+    get localName() { return this.#name.slice(this.#name.indexOf(":") + 1); }
+    get prefix() { const i = this.#name.indexOf(":"); return i > 0 ? this.#name.slice(0, i) : null; }
+    get namespaceURI() { return this.#ns; }
+    get specified() { return true; }
+    get value() { return this.#on ? this.#on.getAttribute(this.#name) ?? "" : this.#value; }
+    set value(v) { if (this.#on) setAttr(this.#on, this.#name, String(v)); else this.#value = String(v); }
+    get nodeName() { return this.#name; }
     get nodeType() { return 2; }
+    get nodeValue() { return this.value; }
+    set nodeValue(v) { this.value = v === null ? "" : v; }
+    get textContent() { return this.value; }
+    set textContent(v) { this.value = v === null ? "" : v; }
+    get ownerDocument() { return this.#on ? this.#on.ownerDocument : g.document; }
+    get baseURI() { return g.document.baseURI; }
+    get parentNode() { return null; }
+    get parentElement() { return null; }
+    get childNodes() { return new NodeList([]); }
+    get firstChild() { return null; }
+    get lastChild() { return null; }
+    get nextSibling() { return null; }
+    get previousSibling() { return null; }
+    get isConnected() { return false; }
+    hasChildNodes() { return false; }
+    getRootNode() { return this; }
+    contains(o) { return o === this; }
+    compareDocumentPosition(o) { return o === this ? 0 : 37; }
+    isEqualNode(o) { return o instanceof Attr && o.name === this.name && o.namespaceURI === this.namespaceURI && o.value === this.value; }
+    cloneNode() { return newAttr(null, this.#name, this.value, this.#ns); }
+    normalize() {}
+    insertBefore() { throw noChild("insertBefore"); }
+    replaceChild() { throw noChild("replaceChild"); }
+    removeChild() { throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError"); }
   }
+  Object.defineProperty(Attr.prototype, "_on", { enumerable: false });
   define(g, "Attr", Attr);
+  const newAttr = (el, name, value, ns) => { attrKey = true; try { return new Attr(true, el, name, value, ns); } finally { attrKey = false; } };
+  // attrNode is the node for an attribute of el, the same one each time.
+  let attrNodes = false;
+  function attrNode(el, name) {
+    const e = ex(el), all = e.attrs || (e.attrs = new Map());
+    let a = all.get(name);
+    if (!a) { attrNodes = true; all.set(name, a = newAttr(el, name, "")); }
+    return a;
+  }
+  // attrName is the name under which el has what a script calls n, or null.
+  const attrName = (el, n) => {
+    n = String(n);
+    if (el[NS] === "") n = n.toLowerCase();
+    return rawD("hasAttr", el[ID], n) ? n : null;
+  };
+  const attrNamed = (el, n) => { checkNode(el); n = attrName(el, n); return n === null ? null : attrNode(el, n); };
+  const attrGone = (el, name, old) => {
+    const e = extra.get(el), a = e && e.attrs && e.attrs.get(name);
+    if (a) { e.attrs.delete(name); a._on(null, old); }
+  };
+  // attrPut puts the attribute node a on el and gives back the one it replaces.
+  function attrPut(el, a, op) {
+    checkNode(el);
+    if (!(a instanceof Attr)) throw new TypeError("Failed to execute '" + op + "': parameter 1 is not of type 'Attr'.");
+    if (a.ownerElement === el) return a;
+    if (a.ownerElement) throw new DOMException("Failed to execute '" + op + "': The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.", "InUseAttributeError");
+    const old = attrNamed(el, a.name), v = a.value;
+    if (old) attrGone(el, old.name, old.value);
+    setAttr(el, a.name, v);
+    const name = attrName(el, a.name);
+    if (name !== null) {
+      const e = ex(el);
+      attrNodes = true;
+      (e.attrs || (e.attrs = new Map())).set(name, a);
+      a._on(el);
+    }
+    return old;
+  }
+  class NamedNodeMap {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get length() { return rawD("attrs", this._el[ID]).length >> 1; }
+    item(i) { const n = rawD("attrs", this._el[ID])[2 * (i >>> 0)]; return n === undefined ? null : attrNode(this._el, n); }
+    getNamedItem(n) { return attrNamed(this._el, n); }
+    getNamedItemNS(ns, n) { return this._el.getAttributeNodeNS(ns, n); }
+    setNamedItem(a) { return attrPut(this._el, a, "setNamedItem"); }
+    setNamedItemNS(a) { return attrPut(this._el, a, "setNamedItemNS"); }
+    removeNamedItem(n) {
+      const a = attrNamed(this._el, n);
+      if (!a) throw new DOMException("Failed to execute 'removeNamedItem' on 'NamedNodeMap': No item with name '" + n + "' was found.", "NotFoundError");
+      removeAttr(this._el, a.name);
+      return a;
+    }
+    removeNamedItemNS(ns, n) {
+      const a = this.getNamedItemNS(ns, n);
+      if (!a) throw new DOMException("Failed to execute 'removeNamedItemNS' on 'NamedNodeMap': No item with name '" + ns + "::" + n + "' was found.", "NotFoundError");
+      removeAttr(this._el, a.name);
+      return a;
+    }
+    *[Symbol.iterator]() { for (let i = 0; i < this.length; i++) yield this.item(i); }
+  }
+  Object.defineProperty(NamedNodeMap.prototype, Symbol.toStringTag, { value: "NamedNodeMap", configurable: true });
+  define(g, "NamedNodeMap", NamedNodeMap);
+  const attrNamesOf = (el) => { const all = rawD("attrs", el[ID]), out = []; for (let i = 0; i < all.length; i += 2) out.push(all[i]); return out; };
+  const attrSeen = (t, k) => { // what the map has under k: [the node, whether k is a place], or null
+    if (typeof k !== "string" || k === "_el") return null;
+    if (isPlace(k)) { const a = t.item(+k); return a && [a, true]; }
+    if (k in t || t._el[NS] === "" && /[A-Z]/.test(k)) return null;
+    const a = attrNamed(t._el, k);
+    return a && [a, false];
+  };
+  const attrTraps = {
+    get(t, k) { const a = attrSeen(t, k); return a ? a[0] : Reflect.get(t, k, t); },
+    has(t, k) { return attrSeen(t, k) !== null || Reflect.has(t, k); },
+    ownKeys(t) {
+      const names = attrNamesOf(t._el), low = t._el[NS] === "";
+      const keys = names.map((_, i) => String(i));
+      for (const n of names) if (!(n in t) && !isPlace(n) && !(low && /[A-Z]/.test(n))) keys.push(n);
+      for (const k of Reflect.ownKeys(t)) if (k !== "_el" && !keys.includes(k)) keys.push(k);
+      return keys;
+    },
+    getOwnPropertyDescriptor(t, k) {
+      if (k === "_el") return undefined;
+      const a = attrSeen(t, k);
+      return a ? { value: a[0], writable: false, enumerable: a[1], configurable: true } : Reflect.getOwnPropertyDescriptor(t, k);
+    },
+    defineProperty(t, k, d) { return attrSeen(t, k) || typeof k === "string" && isPlace(k) ? false : Reflect.defineProperty(t, k, d); },
+    deleteProperty(t, k) { return attrSeen(t, k) ? false : Reflect.deleteProperty(t, k); },
+  };
+  const attrMap = (el) => {
+    const t = Object.create(NamedNodeMap.prototype);
+    Object.defineProperty(t, "_el", { value: el, configurable: true });
+    return new Proxy(t, attrTraps);
+  };
 
   const extra = new WeakMap(); // per-element JS state: classList, style, dataset, shadow, values
   const ex = (el) => { checkNode(el); let e = extra.get(el); if (!e) extra.set(el, (e = {})); return e; };
@@ -1289,6 +1532,7 @@
       if (old === null) return;
       const who = watched(this, "attributes");
       D("removeAttr", checkNode(this), n);
+      if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (def !== undefined && def.observed.has(low)) react(this, def.attribute, [low, old, null, null]);
@@ -1307,71 +1551,16 @@
       return true;
     }
     getAttributeNames() { const a = rawD("attrs", checkNode(this)); const out = []; for (let i = 0; i < a.length; i += 2) out.push(a[i]); return out; }
-    get attributes() {
-      checkNode(this);
-      const el = this;
-      const snapshot = () => {
-        const a = rawD("attrs", el[ID]);
-        const list = [];
-        for (let i = 0; i < a.length; i += 2) list.push(new Attr(el, a[i], a[i + 1]));
-        return list;
-      };
-      const methods = {
-        getNamedItem(n) { const k = String(n).toLowerCase(); return snapshot().find((x) => x.name === k) || null; },
-        item(i) { return snapshot()[i] || null; },
-        removeNamedItem(n) { const old = el.getAttributeNode(n); removeAttr(el, n); return old; },
-        setNamedItem(at) { setAttr(el, at.name, at.value); return null; },
-        [Symbol.iterator]() { return snapshot()[Symbol.iterator](); },
-      };
-      return new Proxy(methods, {
-        get(target, prop) {
-          if (prop === "length") return rawD("attrs", el[ID]).length >> 1;
-          if (prop in target) return target[prop];
-          if (typeof prop === "string") {
-            const idx = Number(prop);
-            if (Number.isInteger(idx) && idx >= 0 && String(idx) === prop) {
-              return snapshot()[idx];
-            }
-            return target.getNamedItem(prop) || undefined;
-          }
-          return undefined;
-        },
-        has(target, prop) {
-          if (prop === "length" || prop in target) return true;
-          if (typeof prop === "string") {
-            const idx = Number(prop);
-            if (Number.isInteger(idx) && idx >= 0 && String(idx) === prop) {
-              return idx < (rawD("attrs", el[ID]).length >> 1);
-            }
-            return el.hasAttribute(prop);
-          }
-          return false;
-        },
-        ownKeys() {
-          const list = snapshot();
-          const keys = [];
-          for (let i = 0; i < list.length; i++) keys.push(String(i));
-          return keys;
-        },
-        getOwnPropertyDescriptor(target, prop) {
-          const idx = Number(prop);
-          if (typeof prop === "string" && Number.isInteger(idx) && idx >= 0 && String(idx) === prop) {
-            const list = snapshot();
-            if (idx < list.length) {
-              return { value: list[idx], writable: false, enumerable: true, configurable: true };
-            }
-          }
-          return undefined;
-        },
-      });
-    }
-    getAttributeNode(n) { return this.hasAttribute(n) ? new Attr(this, String(n).toLowerCase(), this.getAttribute(n)) : null; }
-    getAttributeNodeNS(_ns, n) { return this.getAttributeNode(n); }
-    setAttributeNode(a) { setAttr(this, a.name, a.value); return null; }
-    setAttributeNodeNS(a) { return this.setAttributeNode(a); }
+    get attributes() { const e = ex(this); return e.attributes || (e.attributes = attrMap(this)); }
+    getAttributeNode(n) { return attrNamed(this, n); }
+    getAttributeNodeNS(ns, n) { return attrNamed(this, rawD("attrNS", checkNode(this), ns === null ? "" : String(ns), String(n))); }
+    setAttributeNode(a) { return attrPut(this, a, "setAttributeNode"); }
+    setAttributeNodeNS(a) { return attrPut(this, a, "setAttributeNodeNS"); }
     removeAttributeNode(a) {
-      if (a && typeof a.name === "string") removeAttr(this, a.name);
-      return a || null;
+      if (!(a instanceof Attr)) throw new TypeError("Failed to execute 'removeAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.");
+      if (a.ownerElement !== this) throw new DOMException("Failed to execute 'removeAttributeNode' on 'Element': The node provided is owned by another element.", "NotFoundError");
+      removeAttr(this, a.name);
+      return a;
     }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
@@ -1386,8 +1575,12 @@
       p.replaceChild(f, this);
     }
     insertAdjacentHTML(pos, html) {
-      const ctx = /^(beforebegin|afterend)$/i.test(pos) ? this.parentNode : this;
-      const f = wrap(call("parseFragment", (ctx && ctx.nodeType === 1 ? ctx : this)[ID], String(html), true));
+      const out = /^(beforebegin|afterend)$/i.test(pos);
+      if (!out && !/^(afterbegin|beforeend)$/i.test(pos)) throw new DOMException("Failed to execute 'insertAdjacentHTML' on 'Element': The value provided ('" + pos + "') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.", "SyntaxError");
+      let ctx = out ? this.parentNode : this;
+      if (!ctx || ctx.nodeType === 9) throw new DOMException("Failed to execute 'insertAdjacentHTML' on 'Element': The element has no parent.", "NoModificationAllowedError");
+      if (ctx.nodeType !== 1 || ctx[LN] === "html" && ctx[NS] === "" && this.ownerDocument[NS] !== "xml") ctx = this.ownerDocument.createElement("body");
+      const f = wrap(call("parseFragment", ctx[ID], String(html), true));
       this.insertAdjacentElement(pos, f);
     }
     insertAdjacentElement(pos, el) {
@@ -1433,18 +1626,19 @@
       intoView(this, o.block || "start", o.inline || "nearest");
     }
     scrollIntoViewIfNeeded(center) { intoView(this, center === false ? "nearest" : "center", "nearest", true); }
-    attachShadow(init = {}) {
+    attachShadow(init) {
+      if (init === null || typeof init !== "object" || init.mode !== "open" && init.mode !== "closed") throw new TypeError("Failed to execute 'attachShadow' on 'Element': " + (init && init.mode !== undefined ? "The provided value '" + init.mode + "' is not a valid enum value of type ShadowRootMode." : "Required member mode is undefined."));
       const e = ex(this);
       const own = e.shadow || declared(this);
-      if (own && own._declared && own._mode === (init.mode || "open")) { // from the page's markup: a script takes it over once
+      if (own && own._declared && own._mode === init.mode) { // from the page's markup: a script takes it over once
         own._declared = false;
         own.replaceChildren();
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", checkNode(this)));
+      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
-      s._host = this; s._mode = init.mode || "open";
+      s._host = this; s._mode = init.mode; s._clonable = !!init.clonable; s._serializable = !!init.serializable; s._delegates = !!init.delegatesFocus; s._slots = init.slotAssignment === "manual" ? "manual" : "named";
       e.shadow = s;
       slotRoot(s);
       return s;
@@ -1456,7 +1650,7 @@
     webkitRequestFullScreen() { this.webkitRequestFullscreen(); }
     getHTML() { return this.innerHTML; }
     setHTML(html) { this.innerHTML = String(html); }
-    setHTMLUnsafe(html) { this.innerHTML = String(html); }
+    setHTMLUnsafe(html) { unsafeHTML(this, html); }
     appendHTML(html) { this.insertAdjacentHTML("beforeend", String(html)); }
     appendHTMLUnsafe(html) { this.insertAdjacentHTML("beforeend", String(html)); }
     prependHTML(html) { this.insertAdjacentHTML("afterbegin", String(html)); }
@@ -2301,7 +2495,7 @@
     });
   };
   const inputTypes = new Set(["text", "search", "url", "tel", "password", "email", "number", "date", "time", "month", "week", "datetime-local", "checkbox", "radio", "range", "color", "file", "hidden", "submit", "reset", "button", "image"]);
-  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["minLength", "int", "minlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["list"], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["width", "int"], ["height", "int"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
+  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["minLength", "int", "minlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["width", "int"], ["height", "int"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
   valueProp(Input);
   mix(Input, control);
   defProps(Input.prototype, {
@@ -2682,8 +2876,7 @@
     for (let i = 0; i < kids.length; i++) if (kids[i] === n) return i;
     return -1;
   }
-  // Ranges, as in DOM §5. They don't follow changes that others make to the
-  // tree; only their own operations update them.
+  // Ranges, as in DOM §5.
   const nodeLength = (n) => (n.nodeType === 10 ? 0 : typeof n.data === "string" ? n.data.length : n.childNodes.length);
   const isText = (n) => n.nodeType === 3 || n.nodeType === 4;
   function comparePoints(a, ao, b, bo) {
@@ -2712,13 +2905,15 @@
       this._put(sc, so, ec, eo);
     }
     _put(sc, so, ec, eo) { this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo; if (this === selected) pick(this, backward); }
+    // _move is _put for a tree that is about to change.
+    _move(sc, so, ec, eo) { this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo; if (this === selected) repick = true; }
     get startContainer() { return this.#sc; }
     get startOffset() { return this.#so; }
     get endContainer() { return this.#ec; }
     get endOffset() { return this.#eo; }
     get collapsed() { return this.#sc === this.#ec && this.#so === this.#eo; }
   }
-  Object.defineProperty(AbstractRange.prototype, "_put", { enumerable: false });
+  for (const k of ["_put", "_move"]) Object.defineProperty(AbstractRange.prototype, k, { enumerable: false });
   class StaticRange extends AbstractRange {
     constructor(init) {
       for (const k of ["endContainer", "endOffset", "startContainer", "startOffset"]) {
@@ -2730,8 +2925,82 @@
       super(init.startContainer, init.startOffset >>> 0, init.endContainer, init.endOffset >>> 0);
     }
   }
+  // eachRange calls fn with the ranges that a script can still reach.
+  let keptRanges = 64;
+  const eachRange = (fn) => {
+    let gone = false;
+    for (const ref of ranges) { const r = ref.deref(); if (r) fn(r); else gone = true; }
+    if (gone) ranges = ranges.filter((ref) => ref.deref());
+  };
+  // shift gives each range the ends that to makes of them. It leaves out those
+  // to which it returns undefined.
+  const shift = (to) => eachRange((r) => {
+    const s = to(r.startContainer, r.startOffset), e = to(r.endContainer, r.endOffset);
+    if (s || e) r._move(...(s || [r.startContainer, r.startOffset]), ...(e || [r.endContainer, r.endOffset]));
+  });
+  function cutData(n, from, cut, put) {
+    shift((c, o) => (c !== n || o <= from ? undefined : [n, o <= from + cut ? from : o + put - cut]));
+  }
+  // splitAt is for n, whose text from o on is now in t, the node after it in p.
+  function splitAt(n, t, o, p) {
+    const at = nodeIndexInParent(n);
+    shift((c, k) => (c === n && k > o ? [t, k - o] : c === p && k === at + 1 ? [p, k + 1] : undefined));
+  }
+  // joined is for n, whose text is now also in the text into, from at on.
+  function joined(n, into, at) {
+    const p = n.parentNode, i = nodeIndexInParent(n);
+    shift((c, k) => (c === n ? [into, at + k] : c === p && k === i ? [into, at] : undefined));
+  }
+  const leaves = (n, p) => {
+    if (!p) return;
+    const i = nodeIndexInParent(n);
+    shift((c, k) => (c === p ? (k > i ? [p, k - 1] : undefined) : c === n || rawD("contains", n[ID], idOf(c)) ? [p, i] : undefined));
+  };
+  const comes = (n, p, before) => {
+    const count = n[NT] === 11 ? rawD("count", n[ID]) : 1;
+    if (!before || !count) return;
+    const i = nodeIndexInParent(before);
+    shift((c, k) => (c === p && k > i ? [p, k + count] : undefined));
+  };
+  // follow is called before op changes the tree.
+  function follow(op, id, a, b) {
+    if (op !== "insert" && op !== "replace" && op !== "remove" && op !== "adopt" && op !== "setText" && op !== "setInnerHTML") return;
+    let some = false; // most ranges are new, or gone
+    eachRange((r) => { some ||= r.startContainer !== g.document || r.endContainer !== g.document; });
+    if (!some) return;
+    const n = wrap(id);
+    if (!n) return;
+    if (op === "remove" || op === "adopt") { leaves(n, n.parentNode); return; }
+    if (op === "setText" || op === "setInnerHTML") {
+      if (n[NT] !== 3 && n[NT] !== 8) shift((c, k) => (c === n ? (k ? [n, 0] : undefined) : rawD("contains", id, idOf(c)) ? [n, 0] : undefined));
+      return;
+    }
+    const kid = wrap(a);
+    let ref = wrap(b || 0);
+    if (!kid || kid === n || ref && ref.parentNode !== n || rawD("contains", a, id)) return; // it will be refused
+    if (kid === ref && op === "replace") return;
+    if (ref === kid) ref = kid.nextSibling;
+    // The places are counted as if kid had left already.
+    const from = kid[NT] === 11 ? null : kid.parentNode;
+    leaves(kid, from);
+    const early = ref && from === n && nodeIndexInParent(kid) < nodeIndexInParent(ref) ? 1 : 0;
+    if (op === "replace") {
+      const i = nodeIndexInParent(ref) - early;
+      shift((c, k) => (c === n ? (k > i ? [n, k - 1] : undefined) : rawD("contains", b, idOf(c)) ? [n, i] : undefined));
+      const count = kid[NT] === 11 ? rawD("count", a) : 1;
+      if (count) shift((c, k) => (c === n && k > i ? [n, k + count] : undefined));
+    } else if (early) {
+      const i = nodeIndexInParent(ref) - 1;
+      shift((c, k) => (c === n && k > i ? [n, k + 1] : undefined));
+    } else comes(kid, n, ref);
+  }
+  const showPicked = () => { if (selected) pick(selected, backward); };
   class Range extends AbstractRange {
-    constructor() { super(g.document, 0, g.document, 0); }
+    constructor() {
+      super(g.document, 0, g.document, 0);
+      if (ranges.length > keptRanges) { eachRange(() => {}); keptRanges = Math.max(64, 2 * ranges.length); }
+      ranges.push(new WeakRef(this));
+    }
     get commonAncestorContainer() {
       let n = this.startContainer;
       while (!n.contains(this.endContainer)) n = n.parentNode;
@@ -2863,10 +3132,9 @@
       const was = this.collapsed;
       let ref = isText(sc) ? sc : sc.childNodes[this.startOffset] || null;
       const parent = ref ? ref.parentNode : sc;
-      const ec = this.endContainer, eo = this.endOffset, so = this.startOffset;
+      const so = this.startOffset;
       if (isText(sc)) {
         ref = sc.splitText(so);
-        if (ec === sc && !was) this._put(sc, so, ref, eo - so);
       }
       if (n === ref) ref = ref.nextSibling;
       if (n.parentNode) n.parentNode.removeChild(n);
@@ -2874,7 +3142,6 @@
       const count = n.nodeType === 11 ? nodeLength(n) : 1;
       parent.insertBefore(n, ref);
       if (was) this._put(this.startContainer, this.startOffset, parent, at + count);
-      else if (ec === parent && eo >= at) this._put(this.startContainer, this.startOffset, parent, eo + count + (isText(sc) ? 1 : 0));
     }
     surroundContents(parent) {
       const part = (n) => { while (n && isText(n)) n = n.parentNode; return n; };
@@ -3052,7 +3319,11 @@
     createCDATASection(s) { return this.createTextNode(s); }
     createProcessingInstruction(t, s) { return this.createComment("?" + t + " " + s + "?"); }
     createDocumentFragment() { return wrapKnown(rawD("createFragment", checkNode(this)), 11, "", ""); }
-    createAttribute(n) { return new Attr(null, String(n).toLowerCase(), ""); }
+    createAttribute(n) {
+      n = String(n);
+      if (!/^[^\t\n\f\r \/>=\x00]+$/.test(n)) throw new DOMException("Failed to execute 'createAttribute' on 'Document': The localName provided ('" + n + "') contains an invalid character.", "InvalidCharacterError");
+      return newAttr(null, this[NS] === "xml" ? n : n.toLowerCase(), "", null);
+    }
     createEvent(type) {
       const map = { event: Event, events: Event, htmlevents: Event, customevent: CustomEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
       const C = map[String(type).toLowerCase()];
@@ -3164,7 +3435,7 @@
         hasFeature: () => true,
       };
     }
-    elementFromPoint(x, y) { return wrap(rawD("elementAt", 0, +x, +y)); }
+    elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { const e = this.elementFromPoint(x, y); const out = []; for (let n = e; n; n = n.parentElement) out.push(n); return out; }
     getSelection() { return g.getSelection(); }
     exitFullscreen() { return _int.__exitFullscreen(); }
@@ -3190,7 +3461,7 @@
     captureEvents() {}
     releaseEvents() {}
     clear() {}
-    createAttributeNS(_ns, name) { return new Attr(null, String(name), ""); }
+    createAttributeNS(ns, name) { return newAttr(null, String(name), "", ns == null || ns === "" ? null : String(ns)); }
     createExpression(expr) { return { evaluate() { return { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }; } }; }
     createNSResolver(n) { return n; }
     evaluate() { return { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }; }

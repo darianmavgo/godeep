@@ -76,6 +76,7 @@ type canvasHost struct {
 	next  int
 	m     map[int]*canvas2d
 	fonts *skia.Fonts
+	page  func() *skia.Fonts // those of the page, nil: none
 
 	// picture is what an element shows, and whether scripts may read it.
 	picture func(node int) (img image.Image, readable bool)
@@ -86,6 +87,9 @@ func (r *Runtime) initCanvasHost() {
 	r.canvases = h
 	_ = r.Register("__canvas2d", h.call)
 }
+
+// SetFonts sets where canvases get the web fonts of the page from.
+func (r *Runtime) SetFonts(f func() *skia.Fonts) { r.canvases.page = f }
 
 // SetPictures sets where canvases get the pictures of elements from, by id:
 // what the element shows (nil: nothing), and whether scripts may read it.
@@ -1191,6 +1195,11 @@ func (h *canvasHost) face(fnt string, scale float64) *skia.Face {
 		h.fonts = skia.NewFonts()
 	}
 	f := parseCanvasFont(fnt)
+	if h.page != nil {
+		if fs := h.page(); fs != nil && fs.HasWeb(f.family) {
+			return fs.Face(f.family, f.size*scale, f.weight, f.italic)
+		}
+	}
 	return h.fonts.Face(f.family, f.size*scale, f.weight, f.italic)
 }
 
