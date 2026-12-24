@@ -263,11 +263,11 @@ func Boot(ctx context.Context, b Board) error {
 	if dataLabel == "" {
 		dataLabel = "GODEEPDATA"
 	}
-	if _, already := b.Volumes[dataLabel]; !already && !mountLabeled(ctx, mgr, env.FS, dataLabel, nil) {
+	if _, already := b.Volumes[dataLabel]; !already && !waitLabeled(ctx, mgr, env.FS, dataLabel, dataWait) {
 		// Virtual fallback drive so /Volumes/GODEEPDATA is always mounted by
 		// default (e.g. Parallels without an NVMe disk); replaced automatically
 		// by mountLabeled if a real GODEEPDATA partition appears later.
-		env.FS.Mount(dataLabel, memfs.New(dataLabel))
+		env.FS.Mount(dataLabel, standIn{memfs.New(dataLabel)})
 	}
 	mountDocumentsAndSeed(ctx, env.FS, dataLabel, nil)
 	if b.Splash != nil {
@@ -402,7 +402,7 @@ func Boot(ctx context.Context, b Board) error {
 	}
 	if env.Net != nil && env.FS != nil {
 		label := dataLabel
-		open := func(ctx context.Context) (*settings.Store, error) {
+		open := func(ctx context.Context) (*settings.Store, error) { // also from memory where there is no disk
 			vol, err := env.FS.Open(ctx, label)
 			if err != nil {
 				return nil, err

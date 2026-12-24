@@ -534,6 +534,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.viewY = gtx.Dp(stripH)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		above(w.topBar),
+		above(w.bookmarkBar),
 		above(w.findBar),
 		layout.Flexed(1, w.content),
 		layout.Rigid(w.devToolsDrawer),
@@ -553,10 +554,12 @@ func (w *Tab) command(gtx layout.Context, name key.Name) {
 		w.bar.SetCaret(w.bar.Len(), 0)
 	case "D":
 		w.ToggleBookmark()
-	case "Y":
+	case historyKey.Name:
 		w.navigate(HistoryURL, true)
-	case "B":
+	case "O":
 		w.navigate(BookmarksURL, true)
+	case "B":
+		w.toggleBookmarkBar()
 	case "F":
 		w.OpenFind(gtx)
 	case "R":
@@ -580,12 +583,22 @@ func (w *Tab) command(gtx layout.Context, name key.Name) {
 	}
 }
 
+// historyKey opens the history: Chromium's Ctrl+H, or Cmd+Y on a Mac.
+var historyKey = func() key.Filter {
+	if onMac {
+		return key.Filter{Name: "Y", Required: key.ModShortcut}
+	}
+	return key.Filter{Name: "H", Required: key.ModShortcut}
+}()
+
 // commandFilters are the keys that do something in the window.
 func (w *Tab) commandFilters(inField bool) []event.Filter {
 	filters := []event.Filter{
 		key.Filter{Name: "L", Required: key.ModShortcut},
 		key.Filter{Name: "D", Required: key.ModShortcut},
 		key.Filter{Name: "B", Required: key.ModShortcut | key.ModShift},
+		key.Filter{Name: "O", Required: key.ModShortcut | key.ModShift},
+		historyKey,
 		key.Filter{Name: "F", Required: key.ModShortcut},
 		key.Filter{Name: "R", Required: key.ModShortcut},
 		key.Filter{Name: "U", Required: key.ModShortcut},
@@ -600,10 +613,7 @@ func (w *Tab) commandFilters(inField bool) []event.Filter {
 		key.Filter{Name: key.NameF12},
 		key.Filter{Name: "\\", Required: key.ModShortcut},
 	}
-	// These are a field's own where they redo and go by words.
-	if !inField || key.ModShortcut != key.ModCtrl {
-		filters = append(filters, key.Filter{Name: "Y", Required: key.ModShortcut})
-	}
+	// These are a field's own where they go by words.
 	if !inField || key.ModShortcutAlt != key.ModAlt {
 		filters = append(filters, key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt}, key.Filter{Name: key.NameRightArrow, Required: key.ModAlt})
 	}

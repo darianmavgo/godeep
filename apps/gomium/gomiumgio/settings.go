@@ -135,18 +135,19 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool) string
 				add(settingsRow{Kind: "text", ID: "home-address", Name: "Enter custom web address", To: setURL, Key: homePage, Value: home, Do: "Change"})
 			}
 		}
+		choice := func(key, id, name string, all ...[2]string) {
+			r := settingsRow{Kind: "select", ID: id, Name: name}
+			for _, s := range all {
+				r.Options = append(r.Options, settingsRow{Name: s[0], To: setTo(key, s[1]), On: m.Get(key) == s[1]})
+			}
+			if !slices.ContainsFunc(r.Options, func(o settingsRow) bool { return o.On }) {
+				r.Options = append(r.Options, settingsRow{Name: "Custom", To: setTo(key, m.Get(key)), On: true})
+			}
+			add(r)
+		}
+		choice(barShown, "bar", "Bookmarks bar", [2]string{"Always show", barAlways}, [2]string{"Only show on New Tab page", barNewTab}, [2]string{"Always hide", barNever})
 		toggle(ctrlTabMRU, "mru", "Switch between two most recently used tabs with Ctrl+Tab", "")
-		size := settingsRow{Kind: "select", ID: "size", Name: "Font size"}
-		found := false
-		for _, s := range [][2]string{{"Very small", "9"}, {"Small", "12"}, {"Medium (Recommended)", "16"}, {"Large", "20"}, {"Very large", "24"}} {
-			on := m.Get(textSize) == s[1]
-			found = found || on
-			size.Options = append(size.Options, settingsRow{Name: s[0], To: setTo(textSize, s[1]), On: on})
-		}
-		if !found {
-			size.Options = append(size.Options, settingsRow{Name: "Custom", To: setTo(textSize, m.Get(textSize)), On: true})
-		}
-		add(size)
+		choice(textSize, "size", "Font size", [2]string{"Very small", "9"}, [2]string{"Small", "12"}, [2]string{"Medium (Recommended)", "16"}, [2]string{"Large", "20"}, [2]string{"Very large", "24"})
 	case SearchEnginesURL:
 		now, list := engineOf(m, p), append(search.For(p.Country), p.Own...)
 		for _, key := range []string{now.Key, "duckduckgo"} {

@@ -4607,12 +4607,32 @@
       }
     }
   }
+  // __rtcWith is the description sdp with cand, where Chromium writes it: after
+  // the a=rtcp line of its section, or the c= line if there is none.
+  function __rtcWith(sdp, cand) {
+    const lines = sdp.split("\r\n"), said = "a=" + cand.candidate;
+    let n = -1, at = -1, right = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith("m=")) {
+        if (at >= 0) break;
+        right = ++n === (cand.sdpMLineIndex ?? 0);
+      }
+      if (!right) continue;
+      if (lines[i] === said) return sdp;
+      if (/^(c=|a=rtcp:|a=candidate:)/.test(lines[i])) at = i;
+    }
+    if (at < 0) return sdp;
+    lines.splice(at + 1, 0, said);
+    return lines.join("\r\n");
+  }
   _int.__rtcIce = (pcId, candJSON) => {
     const pc = __rtcPeers.get(pcId);
     if (!pc) return;
     let cand = null;
     if (candJSON) {
       try { cand = new RTCIceCandidate(JSON.parse(candJSON)); } catch (_) {}
+      const d = pc.localDescription;
+      if (cand && cand.candidate && d) pc.localDescription = new RTCSessionDescription({ type: d.type, sdp: __rtcWith(d.sdp, cand) });
     }
     const ev = new Event("icecandidate");
     ev.candidate = cand;
@@ -4623,10 +4643,12 @@
     if (!pc) return;
     const prevConn = pc.connectionState;
     const prevIce = pc.iceConnectionState;
+    const prevGather = pc.iceGatheringState;
     if (conn) pc.connectionState = conn;
     if (ice) pc.iceConnectionState = ice;
     if (gather) pc.iceGatheringState = gather;
     // sig comes late: _described has it already.
+    if (gather && gather !== prevGather) _int.__dispatchTo(pc, new Event("icegatheringstatechange"));
     if (conn && conn !== prevConn) _int.__dispatchTo(pc, new Event("connectionstatechange"));
     if (ice && ice !== prevIce) _int.__dispatchTo(pc, new Event("iceconnectionstatechange"));
   };
@@ -4659,7 +4681,7 @@
     _int.__dispatchTo(dc, new Event("close"));
   };
   _int.__rtcTrack = () => {}; // told of when the description came, see _described
-  _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
+  _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "onicecandidateerror", "onicegatheringstatechange", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
   define(g, "RTCSessionDescription", RTCSessionDescription);
   define(g, "RTCIceCandidate", RTCIceCandidate);
   define(g, "RTCDataChannel", RTCDataChannel);
@@ -4971,7 +4993,7 @@
     get playbackStats() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._playbackStats; }
     createMediaElementSource(el) { const n = new AudioNode(this, "mediaElement", 0, 1); n.mediaElement = el; return n; }
     createMediaStreamSource(stream) { const n = new AudioNode(this, "mediaStream", 0, 1); n.mediaStream = stream; return n; }
-    createMediaStreamDestination() { const n = new AudioNode(this, "mediaStreamDest", 1, 0); n.stream = new MediaStream(); return n; }
+    createMediaStreamDestination() { const n = new AudioNode(this, "mediaStreamDest", 1, 0); n.stream = new MediaStream([new MediaStreamTrack("audio", "MediaStreamAudioDestinationNode", { settings: { sampleRate: this.sampleRate, channelCount: 2 } })]); return n; } // its track is silent: the graph has no live output
     getOutputTimestamp() { return { contextTime: this.currentTime, performanceTime: performance.now() }; }
     setSinkId(id) { this._sinkId = String(id || ""); return Promise.resolve(); }
     resume() {

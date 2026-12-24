@@ -14,12 +14,20 @@ import (
 func Decode(b []byte) (image.Image, string, error) {
 	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WEBP" {
 		img, format, err := image.Decode(bytes.NewReader(b))
-		if err != nil && bytes.HasPrefix(b, []byte("GIF8")) {
-			if part := partOfGIF(b); part != nil {
+		if bytes.HasPrefix(b, []byte("GIF8")) && (err != nil || !fillsGIF(img, b)) {
+			if part := firstOfGIF(b); part != nil {
 				return part, "gif", nil
 			}
 		}
+		if format == "png" { // one that moves can have another picture for those that show only one
+			if m := DecodeMoving(b); m != nil {
+				return m.Player().Show(0), format, nil
+			}
+		}
 		return img, format, err
+	}
+	if m := DecodeMoving(b); m != nil {
+		return m.Player().Show(0), "webp", nil
 	}
 	img, err := webp.Decode(bytes.NewReader(b))
 	if err != nil {
@@ -27,6 +35,13 @@ func Decode(b []byte) (image.Image, string, error) {
 	}
 	widen(img)
 	return img, "webp", nil
+}
+
+// fillsGIF reports whether img, which image/gif has decoded, is as large as the
+// file says and not only a part of that.
+func fillsGIF(img image.Image, b []byte) bool {
+	w, h := int(b[6])|int(b[7])<<8, int(b[8])|int(b[9])<<8
+	return img.Bounds() == image.Rect(0, 0, w, h)
 }
 
 // fullLuma and fullChroma take the colors of video, which end at 16 and 235 or

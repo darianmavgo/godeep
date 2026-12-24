@@ -179,6 +179,7 @@ type Page struct {
 	docInfo           atomic.Pointer[docInfo] // for docSeen
 	bodyPolicy        string                  // the referrer policy of a <meta> outside the head
 	readable          readableImages
+	moving            movingPictures
 	Title             string
 	Warnings          []string
 	Runtime           *js.Runtime
@@ -254,7 +255,7 @@ type Page struct {
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image
 	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
-	attemptedImages     map[string]bool        // image refs already fetched/attempted on this Page
+	attemptedImages     map[string]bool        // the pictures of backgrounds and masks that have been asked for
 	sheets              sheets
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
@@ -822,6 +823,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.docNow()
 	out.unseen.Store(opt.Hidden)
 	// Scripts see the values on their way from the start in a page that will show them.
+	out.moving.live, out.moving.stale = opt.OnLive != nil, true
 	out.motions.shown = opt.OnLive != nil && !opt.Hidden && !css.ReducedMotion()
 	out.enterSW("window", opt.control)
 	out.Title, _ = doc.Title()
@@ -1009,10 +1011,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// async images start once the styles are known, together with background images.
 	var wg sync.WaitGroup
 	if !opt.AsyncImages && len(imgJobs) > 0 {
-		out.attemptedImages = map[string]bool{}
-		for _, j := range imgJobs {
-			out.attemptedImages[j.ref] = true
-		}
 		wg.Add(1)
 		out.spawn(func(context.Context) {
 			defer wg.Done()
