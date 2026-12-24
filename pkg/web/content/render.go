@@ -324,7 +324,8 @@ type Page struct {
 	held                []heldPart           // what follows the script that the parser waits for
 	heldSheets          map[*dom.Node]*sheet // in there
 	arriving            *arriving            // the parser, until all of the document has come
-	opensBody           func()               // openBody, once scripts run
+	scanned             scanned
+	opensBody           func() // openBody, once scripts run
 
 	shut    map[*dom.Node]bool // the iframes whose document can't be shown
 	area    area               // the caret in what is edited of the page
@@ -825,6 +826,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			}
 			sheetItems = append(sheetItems, sheetItem{node: n, inline: out.styleText(n)})
 		case "link":
+			out.scanned.scan(n, false)
 			rel := n.Get("rel")
 			href := strings.TrimSpace(n.Get("href"))
 			if href != "" && hasWord(rel, "stylesheet") {
@@ -855,10 +857,12 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			}
 		case "img":
 			if src := out.choosePicture(n); src != "" {
+				out.scanned.scan(n, true)
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 			}
 		case "video":
 			if poster := strings.TrimSpace(n.Get("poster")); poster != "" {
+				out.scanned.scan(n, true)
 				imgItems = append(imgItems, imgItem{node: n, src: poster})
 			}
 		case "iframe":
@@ -866,6 +870,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				staticIframes = append(staticIframes, n)
 			}
 		case "script":
+			out.scanned.scan(n, false)
 			if src := strings.TrimSpace(n.Get("src")); src != "" {
 				if resolved, err := out.Resolve(src); err == nil {
 					scriptSrcSet[resolved] = true
@@ -1282,6 +1287,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		InitiatorOrigin: p.initiator(),
 		Mode:            mode,
 		Dest:            dest,
+		Priority:        from.priority,
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) },
 	})
 	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res)

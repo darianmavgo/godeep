@@ -5,6 +5,7 @@ package fetch
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -44,7 +45,10 @@ type Request struct {
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
 	Unasked         bool   // a navigation that a page began without a click or key of the user
-	FrameAllow      string // the allow attribute of the frame that this loads
+	// Priority is which of the mode's values request.priority.* goes, where Dest
+	// doesn't tell: "script_late", say.
+	Priority   string
+	FrameAllow string // the allow attribute of the frame that this loads
 	// Allow, if set, is asked before a redirect of a page's request is followed.
 	Allow func(to *url.URL) error
 	// Referrer is the URL of the document (or style sheet) that asked for
@@ -107,6 +111,7 @@ type reqMeta struct {
 	navigation bool
 	unasked    bool
 	frameAllow string
+	priority   string
 	referrer   string
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
@@ -295,6 +300,9 @@ func (f *Fetcher) buildClient() *http.Client {
 
 func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 	return func(r *http.Request) (*http.Response, error) {
+		if err := SafePort(r.URL); err != nil {
+			return nil, err
+		}
 		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
 		r2 := r.Clone(r.Context())
 		m := f.Mode()
@@ -306,9 +314,9 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			r2.Header.Set("Accept-Language", m.Get("request.accept_language"))
 		}
 		autoDecompress := false
-		if r2.Header.Get("Accept-Encoding") == "" && r2.Header.Get("Range") == "" && r2.Method != http.MethodHead {
+		if r2.Header.Get("Accept-Encoding") == "" && r2.Header.Get("Range") == "" {
 			r2.Header.Set("Accept-Encoding", m.Get("request.accept_encoding"))
-			autoDecompress = true
+			autoDecompress = r2.Method != http.MethodHead // whose answer has no body
 		}
 
 		var initU *url.URL
@@ -360,7 +368,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if !meta.hasExplicitAccept {
 				r2.Header.Set("Accept", "*/*")
 			}
-			applyPriority(r2.Header, dest, r2.URL, m)
+			applyPriority(r2.Header, cmp.Or(meta.priority, dest), r2.URL, m)
 		} else {
 			if mode == "navigate" {
 				site := ""
@@ -394,6 +402,8 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				}
 			}
 		}
+
+		f.tellSearchVersion(r2.Context(), r2.Header, r2.URL, mode == "" || mode == "navigate")
 
 		if meta.crossing != nil {
 			if err := meta.crossing.asks(r2); err != nil {
@@ -734,6 +744,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		navigation:        isUserNavigation(r, mode),
 		unasked:           r.Unasked,
 		frameAllow:        r.FrameAllow,
+		priority:          r.Priority,
 		referrer:          r.Referrer,
 		crossing:          newCrossing(r, mode),
 		asks:              r.asks != nil,

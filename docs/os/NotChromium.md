@@ -55,6 +55,12 @@ Not Chromium's way yet, found while deleting:
 - Videos of more than 1920x1080 are refused by type (`canPlayType`, `isTypeSupported`), where
   Chromium says yes: software isn't known to be fast enough for them.
 
+- Google's sites get `Chrome-Search-Capabilities-Version: 1.6` in `chromium162` (`request.search_capabilities`), as from
+  Chromium: the version of its side panel for searching with AI (tab picker, "add context" from open tabs, titles of
+  threads). Gomium has no such panel. Without the header Search takes a browser for an older one and hides its search box
+  there; with it, a control on google.com may ask for the panel and then do nothing. Look here first if one does. Not
+  seen at google.com yet, only read in Chromium's source.
+
 ## Pure Go
 
 Everything the browser runs is Go or Go assembly: no cgo, no `os/exec`, no

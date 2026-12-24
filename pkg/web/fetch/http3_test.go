@@ -43,7 +43,7 @@ func TestSubresourcePriorityHeader(t *testing.T) {
 		{"image", "i"},
 		{"iframe", "u=0, i"},
 		{"worker", "u=4, i"},
-		{"video", "u=3, i"},
+		{"video", "i"}, // 3 goes without saying (quiche, SerializePriorityFieldValue)
 	}
 	at := &url.URL{Scheme: "https", Host: "site.test"}
 	for _, tc := range cases {
