@@ -2,7 +2,6 @@ package skia
 
 import (
 	"bytes"
-	"cmp"
 	"image"
 	"image/draw"
 	"math"
@@ -29,6 +28,11 @@ type WebFont struct {
 	MinWeight, MaxWeight int
 	Italic               bool
 	Ranges               [][2]rune // none: every character
+	AnyWeight            bool      // the rule doesn't say the weight, nor
+	AnyStyle             bool      // the style: a variable font has those of its axes
+	MinSlope, MaxSlope   float64   // in degrees, unless AnyStyle
+	MinWide, MaxWide     float64   // in percent, 0: the rule doesn't say it
+	Axes                 string    // font-variation-settings
 }
 
 type webFont struct {
@@ -36,6 +40,7 @@ type webFont struct {
 	state  int
 	font   *gotext.Font
 	shaper *shaper
+	axes   map[string]axisRange
 }
 
 const (
@@ -88,13 +93,13 @@ func (fs *Fonts) Wanted() []int {
 // must be laid out again after it. A nil data says that the font can't be
 // had.
 func (fs *Fonts) LoadWeb(n int, data []byte) error {
-	f, sh, err := parseWebFont(data)
+	f, sh, axes, err := parseWebFont(data)
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	if n < 0 || n >= len(fs.web) {
 		return err
 	}
-	fs.web[n].font, fs.web[n].shaper, fs.web[n].state = f, sh, webReady
+	fs.web[n].font, fs.web[n].shaper, fs.web[n].axes, fs.web[n].state = f, sh, axes, webReady
 	if err != nil {
 		fs.web[n].state = webFailed
 	}
@@ -158,32 +163,32 @@ func (fs *Fonts) WebFor(list string, weight int, italic bool, text string) (out 
 
 // CheckFont reports why data isn't a font that LoadWeb takes.
 func CheckFont(data []byte) error {
-	_, _, err := parseWebFont(data)
+	_, _, _, err := parseWebFont(data)
 	return err
 }
 
 // HasWeb reports whether a font-family list names a web font.
 func (fs *Fonts) HasWeb(list string) bool { return strings.HasPrefix(fs.resolve(list), webPrefix) }
 
-func parseWebFont(b []byte) (f *gotext.Font, sh *shaper, err error) {
+func parseWebFont(b []byte) (f *gotext.Font, sh *shaper, axes map[string]axisRange, err error) {
 	defer func() {
 		if r := recover(); r != nil { // a damaged font must not end the page
-			f, sh, err = nil, nil, errBadFont
+			f, sh, axes, err = nil, nil, nil, errBadFont
 		}
 	}()
 	if woff2.Is(b) {
 		if b, err = woff2.Decode(b); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	if len(b) == 0 {
-		return nil, nil, errBadFont
+		return nil, nil, nil, errBadFont
 	}
 	face, err := gotext.ParseTTF(bytes.NewReader(b))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return face.Font, newShaper(face.Font), nil
+	return face.Font, newShaper(face.Font), axesIn(b), nil
 }
 
 type fontError string
@@ -331,6 +336,24 @@ func (wf *webFace) add(name string, key fontKey) {
 				s += 1000
 			}
 		}
+		// The width counts for more than all else: of normal and narrow ones
+		// the narrower first, else the wider.
+		low, high, want := w.MinWide, w.MaxWide, key.wide+100
+		if high == 0 {
+			low, high = 100, 100
+		}
+		switch {
+		case want < low:
+			s += int((low - want) * 1e5)
+			if want <= 100 {
+				s += 1e9
+			}
+		case want > high:
+			s += int((want - high) * 1e5)
+			if want > 100 {
+				s += 1e9
+			}
+		}
 		return s
 	}
 	for _, w := range wf.fs.web {
@@ -349,15 +372,11 @@ func (wf *webFace) add(name string, key fontKey) {
 		}
 		if w.font != nil {
 			p.face = gotext.NewFace(w.font)
-			weight := min(max(key.weight, w.MinWeight), w.MaxWeight)
-			p.face.SetVariations([]gotext.Variation{
-				{Tag: opentype.MustNewTag("wght"), Value: float32(weight)},
-				{Tag: opentype.MustNewTag("opsz"), Value: float32(cmp.Or(key.optical, key.size))},
-			})
 			p.scale = float32(key.size) / float32(max(w.font.Upem(), 1))
 			if key.weight >= 600 && w.MaxWeight < 600 {
 				p.bold = float32(key.size) / 24
 			}
+			p.vary(key)
 		}
 		wf.parts = append(wf.parts, p)
 	}

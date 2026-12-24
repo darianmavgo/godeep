@@ -41,6 +41,7 @@ type Window struct {
 	cur        int
 	opened     int // tabs opened from the shown one since it was shown
 	pace       pace
+	leaves     bool // nothing is against it any more
 	icons      *content.Icons
 	searching  *searchPrefs // see engine; nil until something is searched for
 	token      string       // see suggestToken
@@ -221,7 +222,7 @@ func (w *Window) closeTab(i int) {
 	delete(w.picks, t)
 	delete(w.closes, t)
 	if len(w.tabs) == 1 {
-		if w.opt.Close != nil {
+		if w.leaves = true; w.opt.Close != nil {
 			w.opt.Close()
 		}
 		return
@@ -265,16 +266,6 @@ func (w *Window) lastTab() int {
 		}
 	}
 	return last
-}
-
-// homeKey with homeMods leads to the home page.
-var homeKey, homeMods = homeShortcut()
-
-func homeShortcut() (key.Name, key.Modifiers) {
-	if onMac {
-		return "H", key.ModShortcut | key.ModShift
-	}
-	return key.NameHome, key.ModAlt
 }
 
 // Frame lays out one frame.
@@ -330,17 +321,7 @@ func (w *Window) Frame(gtx layout.Context) {
 
 func (w *Window) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
-	filters := []event.Filter{
-		key.Filter{Name: "T", Required: key.ModShortcut},
-		key.Filter{Name: homeKey, Required: homeMods},
-		key.Filter{Name: "W", Required: key.ModShortcut},
-		key.Filter{Name: key.NameTab, Required: key.ModCtrl, Optional: key.ModShift},
-		key.Filter{Name: "N", Required: key.ModShortcut},
-		key.Filter{Name: "T", Required: key.ModShortcut | key.ModShift},
-		key.Filter{Name: "W", Required: key.ModShortcut | key.ModShift},
-		downloadsKey,
-		clearKey,
-	}
+	filters := commandKeys(cmdNewTab, cmdCloseWindow)
 	for _, d := range "123456789" {
 		filters = append(filters, key.Filter{Name: key.Name(string(d)), Required: key.ModShortcut})
 	}
@@ -353,39 +334,29 @@ func (w *Window) keys(gtx layout.Context) {
 		if !ok || e.State != key.Press {
 			continue
 		}
-		shift := e.Modifiers.Contain(key.ModShift)
-		switch e.Name {
-		case homeKey:
-			w.tab().navigate(w.home(), true)
-		case "T":
-			if shift {
-				w.reopen()
-			} else {
-				w.newTab(gtx)
-			}
-		case "W":
-			if !shift {
-				w.closeTab(w.cur)
-			} else if w.opt.Close != nil {
+		n := len(w.tabs)
+		do := commandIn(shortcuts(), e)
+		switch {
+		case do == cmdNewTab:
+			w.newTab(gtx)
+		case do == cmdNewWindow:
+			w.newWindow()
+		case do == cmdReopen:
+			w.reopen()
+		case do == cmdCloseTab:
+			w.closeTab(w.cur)
+		case do == cmdCloseWindow:
+			if w.opt.Close != nil {
 				w.opt.Close()
 			}
-		case "N":
-			w.newWindow()
-		case clearKey.Name:
-			w.showOwn(clearDataURL)
-		case downloadsKey.Name:
-			w.showOwn(DownloadsURL)
-		case key.NameTab:
-			n := len(w.tabs)
-			if w.ensureFetcher().Mode().Bool(ctrlTabMRU) { // with Shift too, as Chromium
-				w.setCur(w.lastTab())
-			} else if shift {
-				w.setCur((w.cur + n - 1) % n)
-			} else {
-				w.setCur((w.cur + 1) % n)
-			}
-		case "9":
-			w.setCur(len(w.tabs) - 1) // ⌘9: the last tab, as Chromium
+		case e.Name == key.NameTab && w.ensureFetcher().Mode().Bool(ctrlTabMRU): // with Shift too, as Chromium
+			w.setCur(w.lastTab())
+		case do == cmdNextTab:
+			w.setCur((w.cur + 1) % n)
+		case do == cmdPreviousTab:
+			w.setCur((w.cur + n - 1) % n)
+		case e.Name == "9": // the last tab, as Chromium
+			w.setCur(n - 1)
 		default:
 			w.selectTab(int(e.Name[0] - '1'))
 		}

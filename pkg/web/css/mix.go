@@ -166,6 +166,10 @@ var animatables = func() []animatable {
 	add("font-weight", func(a, b *Style) bool { return a.FontWeight != b.FontWeight }, func(out, a, b *Style, k float64) {
 		out.FontWeight = int(math.Round(mixed(float64(a.FontWeight), float64(b.FontWeight), k)))
 	})
+	add("font-variation-settings", func(a, b *Style) bool { return a.FontAxes.Settings != b.FontAxes.Settings }, func(out, a, b *Style, k float64) {
+		out.FontAxes.Settings = mixAxes(a.FontAxes.Settings, b.FontAxes.Settings, k)
+	})
+	number("font-stretch", -100, func(s *Style) *float64 { return &s.FontAxes.Wide })
 	number("letter-spacing", none, func(s *Style) *float64 { return &s.LetterSpacing })
 	length("text-indent", func(s *Style) *Length { return &s.TextIndent })
 	number("word-spacing", none, func(s *Style) *float64 { return &s.WordSpacing })

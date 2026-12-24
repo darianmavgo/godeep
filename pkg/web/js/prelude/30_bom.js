@@ -1343,11 +1343,21 @@
     readText() { return Promise.resolve(""); }
     writeText() { return Promise.resolve(); }
   }
+  const usage = (name) => {
+    const d = host("storageUsage");
+    if (d === "") throw new TypeError("Failed to execute '" + name + "' on 'StorageManager': The operation is not supported in this context.");
+    return JSON.parse(d || "{}");
+  };
   class StorageManager {
     constructor() { throw new TypeError("Illegal constructor"); }
-    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0, usageDetails: {} }); }
-    persisted() { return Promise.resolve(false); }
-    persist() { return Promise.resolve(false); }
+    async estimate() {
+      const d = usage("estimate");
+      let n = 0;
+      for (const k in d) n += d[k];
+      return { quota: (mode.quota || 0) + n, usage: n, usageDetails: d };
+    }
+    async persisted() { usage("persisted"); return false; }
+    async persist() { usage("persist"); return false; }
   }
   // Presentation API: there are no displays to present on, and the API says so.
   class PresentationAvailability extends EventTarget {
@@ -1991,7 +2001,7 @@
       s.loaded.catch(() => {});
       faceParts.set(this, s);
       if (family === ofSheet) {
-        [s.key, s.family, s.weight, s.style] = source;
+        [s.key, s.family, s.weight, s.style, , s.stretch, s.variationSettings] = source;
         s.sheet = true;
         settleFace(this, source[4]);
         facesByKey.set(s.key, this);
@@ -2002,8 +2012,8 @@
       for (const k in faceProps) {
         if (descriptors == null || descriptors[k] === undefined) continue;
         s[k] = String(descriptors[k]);
-        const name = k === "unicodeRange" ? "unicode-range" : "font-" + k;
-        if (k === "style" || k === "weight" || k === "unicodeRange") body += name + ":" + s[k] + ";";
+        const name = k === "unicodeRange" ? "unicode-range" : k === "variationSettings" ? "font-variation-settings" : "font-" + k;
+        if (k === "style" || k === "weight" || k === "stretch" || k === "variationSettings" || k === "unicodeRange") body += name + ":" + s[k] + ";";
       }
       s.key = ++lastFace;
       facesByKey.set(s.key, this);
@@ -3089,7 +3099,20 @@
     get lineWidth() { return this._s.lineWidth; }
     set lineWidth(v) { v = num(v); if (Number.isFinite(v) && v > 0) this._s.lineWidth = v; }
     get font() { return this._s.font; }
-    set font(v) { v = String(v); if (/(^|\s)[0-9]*\.?[0-9]+(px|pt|pc|rem|em|in|cm|mm|%)(\s*\/\s*\S+)?\s+\S/.test(v)) this._s.font = v; }
+    set font(v) { v = String(v); if (/(^|\s)[0-9]*\.?[0-9]+(px|pt|pc|rem|em|in|cm|mm|%)(\s*\/\s*\S+)?\s+\S/.test(v)) this._s.font = this._cut(v); }
+    // _cut is the font v without its width, which fontStretch has, and takes the
+    // axes of variable fonts from the canvas's style, as Chromium does.
+    _cut(v) {
+      const at = this._canvas;
+      this._s.axes = at && at.isConnected && _int.__idOf ? String(host("fontAxes", _int.__idOf(at)) || "") : "";
+      this._s.fontStretch = "normal";
+      return v.replace(/^(\s*(?:[\w-]+\s+)*?)((?:ultra|extra|semi)-(?:condensed|expanded)|condensed|expanded)\s+/i, (_, before, wide) => { this._s.fontStretch = wide.toLowerCase(); return before; });
+    }
+    // _face is the font for the host.
+    _face() {
+      const { font, axes, fontStretch } = this._s;
+      return axes || fontStretch !== "normal" ? font + "\x1e" + fontStretch + "\x1e" + (axes || "") : font;
+    }
     get textAlign() { return this._s.textAlign; }
     set textAlign(v) { if (["start", "end", "left", "right", "center"].includes(v)) this._s.textAlign = v; }
     get textBaseline() { return this._s.textBaseline; }
@@ -3209,12 +3232,12 @@
       if (maxWidth !== undefined) { mw = num(maxWidth); if (!(mw > 0) || !Number.isFinite(mw)) return; }
       this._gsync();
       this._gpush(op, String(text).split(C2D_SEP).join(" "), x, y, color, this._s.globalAlpha,
-        this._s.font, this._align(), this._s.textBaseline, mw, this._s.lineWidth);
+        this._face(), this._align(), this._s.textBaseline, mw, this._s.lineWidth);
     }
     fillText(text, x, y, maxWidth) { this._text("ft", this._fill, text, x, y, maxWidth); }
     strokeText(text, x, y, maxWidth) { this._text("st", this._stroke, text, x, y, maxWidth); }
     measureText(s) {
-      const v = c2d("measure", this._s.font, String(s), this._align(), this._s.textBaseline);
+      const v = c2d("measure", this._face(), String(s), this._align(), this._s.textBaseline);
       if (Array.isArray(v)) return new TextMetrics(v);
       const px = parseFloat((/(\d+(?:\.\d+)?)px/.exec(String(this._s.font)) || [0, 10])[1]) || 10;
       return new TextMetrics(String(s).length * px * 0.55, px);
