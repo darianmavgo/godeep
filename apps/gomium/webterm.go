@@ -3,6 +3,7 @@ package gomium
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,6 +73,7 @@ type WebTermEnv struct {
 	ReadFile  func(ctx context.Context, path string) ([]byte, error)
 	WriteFile func(path string, data []byte) error
 	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	TLS       *tls.Config // see fetch.Fetcher
 	Now       func() time.Time
 	Store     *settings.Store
 	TTY       bool // true when stdin is an interactive terminal
@@ -279,6 +281,7 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 		Automated: func(time.Time) bool { return true }, // commands click and type here, not a person
 		Now:       env.Now,
 		Dial:      env.Dial,
+		TLS:       env.TLS,
 		ReadLocal: env.ReadFile,
 	}
 	m, err := ModeHere(ctx, st, opt.Mode)
@@ -323,6 +326,14 @@ func (s *WebSession) writeFile(path string, data []byte) error {
 // Debug has the session log to l what it does (pkg/web/debuglog). Call it
 // before the first page.
 func (s *WebSession) Debug(l *debuglog.Log) { s.fetcher.SetDebug(l) }
+
+// Eval is the value of a script in the page, as text.
+func (s *WebSession) Eval(script string) (string, error) {
+	if s.page == nil {
+		return "", errors.New("no page loaded")
+	}
+	return s.page.EvalConsole(script)
+}
 
 // Close releases the current page's JS runtime and sockets.
 func (s *WebSession) Close() {
