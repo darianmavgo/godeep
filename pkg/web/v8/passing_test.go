@@ -46,3 +46,15 @@ func TestPassing(t *testing.T) {
 		})
 	}
 }
+
+// Numbers as keys of plain objects, with more of them than are kept as strings
+// and with some that share a place.
+func TestIndexKeys(t *testing.T) {
+	v, err := NewIsolate(DefaultTierConfig()).Eval(context.Background(), `(() => { const o = {}, f = (o, k) => o[k]; let bad = 0;
+		for (let i = -600; i < 600; i++) o[i * 128] = i;
+		for (let r = 0; r < 3; r++) for (let i = -600; i < 600; i++) if (f(o, i * 128) !== i || f(o, i * 128 + 1) !== undefined || f(o, String(i * 128)) !== i) bad++;
+		delete o[0]; o[-128] = 'x'; return [bad, f(o, 0), f(o, -0), f(o, -128), f(o, 128), 256 in o, 1 in o, Object.keys(o).length].join() })()`)
+	if want := "0,,,x,1,true,false,1199"; err != nil || v.ToString() != want {
+		t.Errorf("%v %s, want %s", err, v.ToString(), want)
+	}
+}

@@ -252,7 +252,7 @@ func ToKey(ctx Ctx, h Host, v V) (string, error) {
 	case value.KindString:
 		return v.Str(), nil
 	case value.KindSmi:
-		return strconv.Itoa(int(v.Int())), nil
+		return h.Shapes().IndexKey(int(v.Int())), nil
 	case value.KindSymbol:
 		s := v.Sym()
 		if m := h.Shapes().Symbols; m[s.Key] != s {
