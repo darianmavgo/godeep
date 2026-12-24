@@ -434,6 +434,7 @@
       s.on = false;
       finish(s);
     };
+
     class ExtendableEvent extends Event {
       constructor(type, init) {
         if (!arguments.length) throw new TypeError("Failed to construct 'ExtendableEvent': 1 argument required, but only 0 present.");
@@ -567,18 +568,18 @@
       return { json: JSON.stringify({ status: s.status, statusText: s.statusText, headers: Array.from(s.headers), type: s.type, url: s.url }), body: bytes ? bytesToB64(bytes) : "" };
     };
     define(_int, "__swEvent", (id, kind, json) => {
-      const data = JSON.parse(json), done = (ok, out, body) => host("done", id, ok, out || "", body || "");
+      const data = JSON.parse(json), rest = () => host("rest", id), done = (ok, out, body) => host("done", id, ok, out || "", body || ""), over = (ok) => { done(ok); rest(); };
       if (kind === "install" || kind === "activate") {
-        run(new (kind === "install" ? InstallEvent : ExtendableEvent)(kind), (ok) => done(ok));
+        run(new (kind === "install" ? InstallEvent : ExtendableEvent)(kind), over);
         return;
       }
       if (kind === "cookiechange") {
-        run(new ExtendableCookieChangeEvent(kind, data.Deleted ? { deleted: [{ name: data.Name }] } : { changed: [{ name: data.Name, value: data.Value }] }), (ok) => done(ok));
+        run(new ExtendableCookieChangeEvent(kind, data.Deleted ? { deleted: [{ name: data.Name }] } : { changed: [{ name: data.Name, value: data.Value }] }), over);
         return;
       }
       if (kind === "message") {
         const m = _int.__unpack(data.message, {});
-        run(new ExtendableMessageEvent(m.type, { data: m.data, ports: m.ports, origin: data.origin, source: data.worker ? workerOf(data.worker) : data.client ? clientOf(data.client) : null }), (ok) => done(ok));
+        run(new ExtendableMessageEvent(m.type, { data: m.data, ports: m.ports, origin: data.origin, source: data.worker ? workerOf(data.worker) : data.client ? clientOf(data.client) : null }), over);
         return;
       }
       const init = { method: data.method, headers: data.headers || [] };
@@ -587,7 +588,7 @@
       Object.assign(req._r, { mode: data.mode || "navigate", credentials: data.credentials, redirect: data.redirect || "follow", destination: data.destination });
       const ev = new FetchEvent("fetch", { request: req, clientId: data.clientId, resultingClientId: data.resultingClientId, cancelable: true });
       const m = more(ev);
-      run(ev, () => {});
+      run(ev, rest);
       if (!answers.has(ev)) {
         if (ev.defaultPrevented) { m.no(new TypeError("Failed to fetch")); done(false, "{}"); } else { m.yes(); done(true); }
         return;
