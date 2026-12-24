@@ -9,8 +9,8 @@
 //
 // What it refuses: a restart while someone uses the Mac (-now needs the
 // owner's own words), an install without a backup that reads well, commands
-// on the Mac that change something (exec), and typing anywhere but in a
-// terminal. It deletes nothing on the Mac and overwrites nothing in
+// on the Mac that change something (exec), typing anywhere but in a terminal,
+// and input within 15 minutes after somebody else used the Mac. It deletes nothing on the Mac and overwrites nothing in
 // godeep-private.
 package main
 

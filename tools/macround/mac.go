@@ -366,7 +366,7 @@ func (m *mac) gomium(ctx context.Context, mode, url string, quiet time.Duration)
 	if strings.ContainsAny(url, " \"'`$;|&<>\\") {
 		return fmt.Errorf("address %q has characters that a shell reads", url)
 	}
-	if err := m.idle(ctx, quiet); err != nil {
+	if err := m.turn(ctx, quiet); err != nil {
 		return err
 	}
 	state, err := m.exec(ctx, "look state")
@@ -389,12 +389,15 @@ func (m *mac) gomium(ctx context.Context, mode, url string, quiet time.Duration)
 	}
 	say("%.120s", strings.SplitN(string(out), "\n", 2)[0])
 	say("pages are told until %s that a program drives Gomium", time.Now().Add(time.Minute).Format("15:04:05"))
+	if err := m.mine(ctx); err != nil {
+		return err
+	}
 	return m.shot(ctx, filepath.Join("bin", "deploy", "look", "gomium.jpg"))
 }
 
 // do gives the desktop input, if nobody uses the Mac.
 func (m *mac) do(ctx context.Context, steps []string, quiet time.Duration) error {
-	if err := m.idle(ctx, quiet); err != nil {
+	if err := m.turn(ctx, quiet); err != nil {
 		return err
 	}
 	for _, s := range steps {
@@ -402,7 +405,7 @@ func (m *mac) do(ctx context.Context, steps []string, quiet time.Duration) error
 			return fmt.Errorf("%s: %w", s, err)
 		}
 	}
-	return nil
+	return m.mine(ctx)
 }
 
 func (m *mac) step(ctx context.Context, s string) error {
