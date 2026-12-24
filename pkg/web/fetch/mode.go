@@ -119,7 +119,7 @@ func applyPriority(h http.Header, dest string, u *url.URL, m *mode.Mode) {
 
 // isWorker: a worker's own script is asked for without hints.
 func isWorker(dest string) bool {
-	return strings.EqualFold(dest, "worker") || strings.EqualFold(dest, "sharedworker")
+	return strings.HasSuffix(strings.ToLower(dest), "worker")
 }
 
 // OwnHints are the client hints of a mode whose name isn't of a Chromium, for

@@ -425,7 +425,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		}
 
-		if meta.thirdParty(r2.Context(), r2.URL, initU) {
+		if !isWorker(meta.dest) && meta.thirdParty(r2.Context(), r2.URL, initU) { // a worker's script is asked for with credentials: same-origin
 			r2.Header.Set("Sec-Fetch-Storage-Access", "active") // cookies of other sites aren't blocked
 		} else {
 			r2.Header.Del("Sec-Fetch-Storage-Access")
