@@ -607,7 +607,29 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				a[i] = vals[r]
 			}
 			if f := callee.Fn(); f != nil && n.Op != OpConstruct {
-				if f.Quick != nil {
+				if f.Native != nil && f.Quick == nil {
+					if g, to, list, ok := ignition.Passed(host, f, this, a); ok {
+						if len(a) == 0 || len(list) != len(a)-1 || len(list) > 0 && &list[0] != &a[1] { // not in a
+							host.FreeRegs(a)
+							a = host.Regs(len(list))
+							copy(a, list)
+							list = a
+						}
+						f, callee, this = g, this, to
+						if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && !f.IsClass && f.Realm == info.Fn.Realm {
+							v, err = call(ctx, host, f, cba, this, list, false)
+						} else {
+							v, err = host.Call(ctx, callee, this, list)
+						}
+						host.FreeRegs(a)
+						if err != nil {
+							fail, at = err, n.Node
+							goto thrown
+						}
+						vals[n.Reg] = v
+						continue
+					}
+				} else if f.Quick != nil {
 					if v, ok := f.Quick(this, a); ok {
 						host.FreeRegs(a)
 						vals[n.Reg] = v

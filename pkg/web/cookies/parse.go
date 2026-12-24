@@ -99,8 +99,8 @@ func storable(name, value string) bool {
 			}
 		}
 	}
-	// One without a name must not look like it had one with a prefix.
-	return name != "" || prefixOf(value) == ""
+	// One without a name must not look like it had one.
+	return name != "" || !strings.Contains(value, "=") && prefixOf(value) == ""
 }
 
 // prefixes are those of names that promise something, the longer first.

@@ -117,6 +117,11 @@ const (
 	Typed   // a field whose text the person has changed last
 	Touched // a field that the person has been done with once
 	Full    // what a page shows on the full screen
+	Plays   // a video or sound that isn't paused
+	Seeks   // one that goes to another place
+	Buffers // one that waits for more of its file
+	Mutes   // one that a script muted, whatever its muted attribute says
+	Loud    // one that a script made heard, in the same way
 )
 
 // StyleMark is a set of changes to a node since its style was last computed.

@@ -328,6 +328,11 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			p.frameDirty = true
 		}
 		return none, nil
+	case "looks": // what :playing and the like ask about
+		if n := p.JSDOM.Node(id); n != nil {
+			p.mediaLooks(n, dom.State(num(2))*dom.Plays)
+		}
+		return none, nil
 	case "hold": // the page's load event waits for a video to begin
 		p.holdLoad(id)
 		return none, nil
@@ -1932,4 +1937,15 @@ func (p *Page) closeMedia() {
 		pl.end()
 	}
 	p.mediaEls = nil
+}
+
+// mediaLooks tells the styles that n is now to, of the states of a media element.
+func (p *Page) mediaLooks(n *dom.Node, to dom.State) {
+	const all = dom.Plays | dom.Seeks | dom.Buffers | dom.Mutes | dom.Loud
+	was := n.State & all
+	n.State = n.State&^all | to&all
+	if p.styler != nil && p.styler.Uses(was^to&all) {
+		n.MarkStyle(dom.StyleAttr)
+		p.stylesDirty = true
+	}
 }

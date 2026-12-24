@@ -3410,7 +3410,10 @@
     get referrer() { return __host("referrer") || ""; }
     get cookie() { boxed("read", "cookie", "Document"); return __host("cookie") || ""; }
     set cookie(v) { boxed("set", "cookie", "Document"); __host("setCookie", String(v)); }
-    get lastModified() { return new Date().toLocaleString(); }
+    get lastModified() {
+      const d = new Date(), two = (n) => String(n).padStart(2, "0");
+      return two(d.getMonth() + 1) + "/" + two(d.getDate()) + "/" + d.getFullYear() + " " + [d.getHours(), d.getMinutes(), d.getSeconds()].map(two).join(":");
+    }
     get currentScript() { return _int.__currentScript || null; }
     get scripts() { return this.getElementsByTagName("script"); }
     get images() { return this.getElementsByTagName("img"); }
@@ -3493,7 +3496,6 @@
     get vlinkColor() { return ""; } set vlinkColor(_) {}
     get applets() { return this.getElementsByTagName("applet"); }
     get customElementRegistry() { return g.customElements || null; }
-    get featurePolicy() { return { allowedFeatures() { return []; }, features() { return []; }, allowsFeature() { return false; }, getAllowlistForFeature() { return []; } }; }
     get fragmentDirective() { return {}; }
     get fullscreen() { return !!this.fullscreenElement; }
     get webkitCurrentFullScreenElement() { return this.fullscreenElement; }

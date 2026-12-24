@@ -51,6 +51,12 @@ type Shape struct {
 	indexKeys bool     // some key is an array index, so key order needs sorting
 	dead      int      // tombstones, dictionary only
 	enum      []string // what EnumKeys returned, not for dictionaries
+	args      int      // for that of arguments objects: their number and 1
+
+	// What PlainKeys returned, and whether one of these has a getter or setter.
+	names   []Value
+	slots   []int32
+	getters bool
 }
 
 const (
@@ -73,6 +79,7 @@ type ShapeTree struct {
 	epoch uint32 // goes up when an object that the lookup cache depends on changes
 
 	bySymbol [256]symbolSlot
+	args     [maxArgsShape + 1][2]*Shape
 }
 
 // symbolSlot says in which slot objects of a shape have the property of a symbol.
@@ -111,6 +118,7 @@ type Intrinsics struct {
 	AsyncGenFuncProto, AsyncGenProto          *Object
 	IterProto, AsyncIterProto, ArrayIterProto *Object
 	ThrowTypeError                            Value
+	CallFn, ApplyFn                           *Function // of Function.prototype
 
 	State any // the rest of the realm, which is the host's
 
@@ -386,6 +394,7 @@ func (o *Object) add(key string, v Value, flags PropFlags) int {
 	if !s.dict {
 		if len(s.entries) < dictLimit {
 			o.Shape = o.Tree.transition(s, key, flags)
+
 			o.Slots = append(o.Slots, v)
 			return len(o.Slots) - 1
 		}
