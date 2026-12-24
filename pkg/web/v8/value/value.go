@@ -321,6 +321,8 @@ func (v Value) Truthy() bool {
 		return len(v.Str()) != 0
 	case KindBigInt:
 		return v.Big() != nil && v.Big().Sign() != 0
+	case KindObject:
+		return !v.Obj().masked()
 	default:
 		return true
 	}
@@ -467,6 +469,9 @@ func (v Value) Typeof() string {
 		return "bigint"
 	case KindObject:
 		if v.Obj() != nil && v.Obj().ProxyData() != nil {
+			if v.Obj().ProxyData().Masked {
+				return "undefined"
+			}
 			if v.Obj().ProxyData().Callable {
 				return "function"
 			}
@@ -518,6 +523,12 @@ func AbstractEqual(a, b Value) bool {
 	}
 	if (a.Kind() == KindNull && b.Kind() == KindUndefined) || (a.Kind() == KindUndefined && b.Kind() == KindNull) {
 		return true
+	}
+	if a.IsNullish() && b.Kind() == KindObject {
+		return b.Obj().masked()
+	}
+	if b.IsNullish() && a.Kind() == KindObject {
+		return a.Obj().masked()
 	}
 	if a.IsNumeric() && b.Kind() == KindString {
 		return a.ToNumber() == b.ToNumber()
@@ -749,4 +760,11 @@ func (v Value) IsConstructor() bool {
 		return v.Obj().ProxyData() != nil && v.Obj().ProxyData().Ctor
 	}
 	return false
+}
+
+// masked reports whether o is document.all, which passes for undefined: the
+// standard's [[IsHTMLDDA]].
+func (o *Object) masked() bool {
+	p, _ := o.Data.(*JSProxy)
+	return p != nil && p.Masked
 }

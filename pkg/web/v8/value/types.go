@@ -48,6 +48,7 @@ type JSProxy struct {
 	Handler        Value
 	Revoked        bool
 	Callable, Ctor bool
+	Masked         bool // passes for undefined in typeof, == and conditions: document.all
 	// Far, if set, does what is done to the object instead: it stands for one
 	// of another Isolate (ignition.Far).
 	Far any

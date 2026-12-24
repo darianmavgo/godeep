@@ -62,6 +62,7 @@ func (r *Runtime) initV8Host(cfg v8.TierConfig) {
 	r.bindV8Console()
 	r.initBridge()
 	r.initBuiltins()
+	r.initFields()
 	r.initUncaught()
 	r.initBase64()
 	_ = r.Register("__v8", func(args []any) (any, error) {

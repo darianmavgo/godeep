@@ -153,8 +153,7 @@
 
   // Highlights are kept, not drawn.
   class Highlight extends Set {
-    priority = 0; type = "highlight";
-    constructor(...ranges) { super(ranges); }
+    constructor(...ranges) { super(ranges); this.priority = 0; this.type = "highlight"; }
   }
   put("Highlight", Highlight);
 })();
