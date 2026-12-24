@@ -449,12 +449,15 @@ func (e *engine) gridItems(n *dom.Node, abs *[]*dom.Node) []*dom.Node {
 }
 
 // placeGridItems gives every item its cells, in a template of cols columns and
-// high rows or more if an item needs them. flow is grid-auto-flow.
-func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols, high int, flow string) (placed []gridPlaced, ncols, rows int) {
+// high rows or more if an item needs them. st is the style of the grid.
+func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols, high int, st *css.Style) (placed []gridPlaced, ncols, rows int) {
+	rowNames, colNames := gridNamesOf(st.GridTemplateRows, high), gridNamesOf(st.GridTemplateCols, cols)
+	areas.name(rowNames, colNames)
 	if areas != nil {
 		cols, rows = max(cols, areas.cols), areas.rows
 	}
-	given := rows // by the areas
+	rowsGiven, colsGiven := max(high, rows), cols // by the template and the areas
+	flow := st.GridAutoFlow
 	down, dense := strings.HasPrefix(flow, "column"), strings.HasSuffix(flow, "dense")
 	if down {
 		rows = max(rows, high, 1)
@@ -474,12 +477,9 @@ func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols, high 
 	for i, it := range items {
 		p := &placed[i]
 		p.node, p.st = it, e.style(it)
-		if a, ok := areas.find(p.st); ok {
-			p.rowStart, p.rowSpan, p.colStart, p.colSpan = a.r0, a.r1-a.r0+1, a.c0, a.c1-a.c0+1
-			hasRow[i], hasCol[i] = true, true
-		} else {
-			p.rowStart, p.rowSpan, hasRow[i], p.colStart, p.colSpan, hasCol[i] = resolveGridItemPlacement(p.st, cols, max(high, given))
-		}
+		inRows, inCols := gridEdges(p.st)
+		p.rowStart, p.rowSpan, hasRow[i] = rowNames.place(inRows, rowsGiven)
+		p.colStart, p.colSpan, hasCol[i] = colNames.place(inCols, colsGiven)
 		p.rowStart, p.colStart = min(max(p.rowStart, 0), 9999), min(max(p.colStart, 0), 999)
 		p.rowSpan, p.colSpan = min(max(p.rowSpan, 1), 9999), min(max(p.colSpan, 1), 1000)
 		if ncols = max(ncols, p.colStart+p.colSpan); down {
@@ -618,7 +618,7 @@ func (e *engine) gridContentWidth(n *dom.Node, st *css.Style, cbW float64, least
 	}
 	tracks := parseGridTracks(st.GridTemplateCols, -1, st.ColGap, st.FontSize)
 	rows := parseGridTracks(st.GridTemplateRows, -1, st.RowGap, st.FontSize)
-	placed, cols, _ := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(tracks), len(rows), st.GridAutoFlow)
+	placed, cols, _ := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(tracks), len(rows), st)
 	tracks = padTracks(tracks, cols, parseGridTracks(st.GridAutoCols, -1, 0, st.FontSize))
 	room := gridRoom{size: -1, least: least}
 	needMost, needLeast := sharesNeeded(tracks, room)
@@ -692,13 +692,17 @@ func parseGridAreas(s string) *gridAreas {
 	return g
 }
 
-func (g *gridAreas) find(st *css.Style) (areaRect, bool) {
-	if g == nil || st.GridArea == "" {
-		return areaRect{}, false
+// name gives the lines around the areas their names.
+func (g *gridAreas) name(rows, cols gridNames) {
+	if g == nil {
+		return
 	}
-	name, _, _ := strings.Cut(st.GridArea, "/")
-	a, ok := g.at[strings.TrimSpace(name)]
-	return a, ok
+	for name, a := range g.at {
+		rows.add(name+"-start", a.r0+1)
+		rows.add(name+"-end", a.r1+2)
+		cols.add(name+"-start", a.c0+1)
+		cols.add(name+"-end", a.c1+2)
+	}
 }
 
 func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool, absNodes *[]*dom.Node) float64 {
@@ -712,7 +716,7 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		return 0
 	}
 	cols := parseGridTracks(st.GridTemplateCols, contentW, st.ColGap, st.FontSize)
-	placed, ncols, nrows := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(cols), len(rows), st.GridAutoFlow)
+	placed, ncols, nrows := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(cols), len(rows), st)
 	cols = padTracks(cols, ncols, parseGridTracks(st.GridAutoCols, contentW, 0, st.FontSize))
 	rows = padTracks(rows, nrows, parseGridTracks(st.GridAutoRows, roomH, 0, st.FontSize))
 

@@ -20,7 +20,7 @@ var varShorthands = func() map[string][]string {
 		"flex":           {"flex-grow", "flex-shrink", "flex-basis"},
 		"flex-flow":      {"flex-direction", "flex-wrap"},
 		"font":           wideShorthands["font"],
-		"grid-template":  {"grid-template-columns", "grid-template-areas"},
+		"grid-template":  {"grid-template-rows", "grid-template-columns", "grid-template-areas"},
 		"grid": {"grid-template-columns", "grid-template-rows", "grid-template-areas",
 			"grid-auto-flow", "grid-auto-columns", "grid-auto-rows"},
 		"place-content": {"align-content", "justify-content"},
