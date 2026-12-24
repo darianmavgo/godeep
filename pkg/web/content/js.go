@@ -2497,6 +2497,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "reload":
 		p.PendingReload = true
 		return nil, nil
+	case "resetForm":
+		if len(a) > 1 && p.JSDOM != nil {
+			if form := p.JSDOM.Node(toIntAny(a[1])); form != nil {
+				p.resetForm(form)
+			}
+		}
+		return nil, nil
 	case "submitForm":
 		if len(a) > 1 && p.JSDOM != nil {
 			if form := p.JSDOM.Node(toIntAny(a[1])); form != nil {

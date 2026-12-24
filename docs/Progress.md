@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-602 capabilities of 140 drivers and subsystems: 229 confirmed native, 10 seen on Parallels.
+603 capabilities of 140 drivers and subsystems: 229 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1300,6 +1300,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | contenteditable | 2026-12-23 21:36 |  |  | Editable parts of the page: caret, keys, clicks, undo and paste, beforeinput and input events, and document.execCommand; 117 of 121 commands give what Chromium gives. Not seen on the Mac yet |
+| form reset | 2026-12-23 21:54 |  |  | Reset (button or form.reset()) brings back what the page first had; getAttribute, defaultValue, defaultChecked, cloneNode and outerHTML tell the page's value from the typed one, checked against Chromium; a label's click gives a check box the focus. Left: CSS attribute selectors on value and checked still see the live value |
 | frames and scripts | 2026-12-23 21:47 |  |  | A frame that failed, refuses or is too deep gives scripts null and no address; what a page writes into a frame is its own on file pages too; functions taken from a frame work on the page's own objects. Left: inline scripts of a frame can't reach parent while it loads |
 
 ## `web/css`

@@ -14,6 +14,7 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/forms"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 )
@@ -337,8 +338,12 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		if cur.Tag == "input" {
 			t := inputType(cur)
 			if t == "checkbox" || t == "radio" {
-				if cur.HasAttr("disabled") {
+				if disabledField(cur) {
 					return res
+				}
+				if byLabel && cur != currentFocus {
+					p.dispatchFocus(currentFocus, cur)
+					res.Focus = cur
 				}
 				if p.Runtime != nil && p.JSDOM != nil {
 					// The click event has changed it already. A label sends
@@ -356,9 +361,9 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			switch t {
 			case "checkbox":
 				if cur.HasAttr("checked") {
-					cur.RemoveAttr("checked")
+					cur.SetLive("checked", "", false)
 				} else {
-					cur.SetAttr("checked", "")
+					cur.SetLive("checked", "", true)
 				}
 				p.Changed()
 				res.Changed = true
@@ -375,8 +380,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				return res
 			case "reset":
 				if form := associatedForm(p.Doc, cur); form != nil {
-					resetForm(p.Doc, form)
-					p.Changed()
+					p.askReset(form)
 					res.Changed = true
 				}
 				return res
@@ -392,8 +396,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				}
 			} else if bt == "reset" {
 				if form := associatedForm(p.Doc, cur); form != nil {
-					resetForm(p.Doc, form)
-					p.Changed()
+					p.askReset(form)
 					res.Changed = true
 				}
 			}
@@ -1118,34 +1121,34 @@ func selectValue(sel *dom.Node) string {
 	return first
 }
 
-func resetForm(doc, form *dom.Node) {
-	root := form
-	if doc != nil {
-		root = doc
+// askReset resets form unless a script of the page prevents it.
+func (p *Page) askReset(form *dom.Node) {
+	if p.Runtime == nil || p.JSDOM == nil {
+		p.resetForm(form)
+		return
 	}
-	var walk func(*dom.Node)
-	walk = func(n *dom.Node) {
-		if n == nil {
-			return
-		}
-		if n.Type == dom.TypeElement && (n.Tag == "input" || n.Tag == "textarea") && associatedForm(doc, n) == form {
-			switch n.Tag {
-			case "input":
-				t := inputType(n)
-				if t == "checkbox" || t == "radio" {
-					n.RemoveAttr("checked")
-				} else if t != "submit" && t != "button" && t != "reset" && t != "hidden" {
-					n.SetAttr("value", "")
-				}
-			case "textarea":
-				setNodeValue(n, "")
+	_, _ = p.Runtime.Call("__resetForm", p.JSDOM.ID(form))
+}
+
+// resetForm gives the controls of form what the markup says.
+func (p *Page) resetForm(form *dom.Node) {
+	top := form
+	for top.Parent != nil {
+		top = top.Parent
+	}
+	top.Walk(func(n *dom.Node) {
+		switch {
+		case n.Type != dom.TypeElement || forms.Form(n) != form:
+		case n.Tag == "select":
+			for _, o := range layout.Options(n) {
+				o.ResetLive()
 			}
+		case n.Tag == "input" || n.Tag == "textarea":
+			n.ResetLive()
 		}
-		for _, c := range n.Children {
-			walk(c)
-		}
-	}
-	walk(root)
+	})
+	p.closeBubble()
+	p.Changed()
 }
 
 func (p *Page) selectRadio(radio *dom.Node) {
@@ -1162,7 +1165,7 @@ func (p *Page) selectRadio(radio *dom.Node) {
 				return
 			}
 			if n.Type == dom.TypeElement && n.Tag == "input" && inputType(n) == "radio" && n.Get("name") == name && associatedForm(p.Doc, n) == form {
-				n.RemoveAttr("checked")
+				n.SetLive("checked", "", false)
 			}
 			for _, c := range n.Children {
 				walk(c)
@@ -1170,7 +1173,7 @@ func (p *Page) selectRadio(radio *dom.Node) {
 		}
 		walk(root)
 	}
-	radio.SetAttr("checked", "")
+	radio.SetLive("checked", "", true)
 }
 
 func (p *Page) labelTarget(label *dom.Node) *dom.Node {
@@ -1335,7 +1338,7 @@ func setNodeValue(n *dom.Node, v string) {
 	if n == nil {
 		return
 	}
-	n.SetAttr("value", v)
+	n.SetLive("value", v, true)
 	if n.Tag == "textarea" {
 		n.ReplaceChildren(nil)
 		if v != "" {

@@ -61,6 +61,7 @@ type Node struct {
 	Script any
 
 	attrOrder []string
+	marked    map[string]*string // what SetLive has replaced; nil for no attribute
 }
 
 // Media is what the controls of a video or sound show. A new one is made for
