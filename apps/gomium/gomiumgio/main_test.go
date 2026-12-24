@@ -10,6 +10,7 @@ import (
 // waits. Tests that aren't about that wait for it.
 func TestMain(m *testing.M) {
 	tickWait = 20 * time.Second
+	warmsUp = false
 	os.Exit(m.Run())
 }
 

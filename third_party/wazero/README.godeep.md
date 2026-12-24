@@ -1,0 +1,27 @@
+# wazero, as godeep uses it
+
+[wazero](https://github.com/tetratelabs/wazero) v1.12.0 (Apache 2.0, see LICENSE),
+copied in 2026-12-24 and used through a `replace` in godeep's go.mod. Only the
+packages that godeep builds with are here, without their tests.
+
+Compiled WebAssembly can't be preempted by Go. An endless loop would hold its
+processor for good, and stop the whole program at the next garbage collection,
+which waits for every goroutine. Upstream's `WithCloseOnContextDone` has each turn
+of a loop go through Go, and starts a goroutine for each call. godeep's way:
+
+| Change | Why |
+|---|---|
+| `frontend/lower.go` `burnFuel` | Each turn of a loop, and each call of a function that calls others, takes one from a number in the execution context. Go is asked only when it is used up: every 16384 (`wazevoapi.Fuel`) |
+| `ssa` `OpcodeBurnFuel`, `backend/isa/amd64` `burnFuel`, `CompileBurntSequence` | On amd64 that is one instruction, a jump and a call that is rarely made and saves all registers, so the code around it stays as good as without. On arm64 it is made of ordinary instructions, which cost more; its speed is not measured |
+| `internal/wasm` `Code.Calls` | Which functions call others |
+| `call_engine.go` | Go then asks the context itself (`ctx.Err()`), on the goroutine of the call. A module that was stopped stays open, as in V8 |
+| `wazevoapi/offsetdata.go`, `module_engine.go` | The place of that number and its first value |
+| `internal/platform/time.go`, `crypto.go`, `internal/sys/sys.go` | Programs that are given no clock or source of random numbers have the real ones, not made-up values |
+
+Cost in eight WebAssembly programs of JetStream 3: between 4% less and 6% more time on an Intel or AMD
+processor, and a loop of two instructions takes twice as long. The machine code of
+scripts (`pkg/web/v8/native`) is compiled without it, as it has a count of its own.
+
+Tests: `pkg/web/v8` `TestEndlessWasm`, and `wasmstop test` in godeep's shell on the machine
+itself. `wasmstop off` runs the WebAssembly of pages without the check. Upgrading: copy the new version over this
+one, then put back the rows above.

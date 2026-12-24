@@ -63,10 +63,10 @@ type fileHub struct {
 func (h *fileHub) site(p *Page) (*siteFiles, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if s := h.sites[p.origin]; s != nil {
+	if s := h.sites[p.storageKey()]; s != nil {
 		return s, nil
 	}
-	s := &siteFiles{store: p.store, ctx: context.WithoutCancel(p.ctxOrBG()), name: p.origin, disk: &h.disk, most: p.fetcher.Mode().Get("limits.site_files_megabytes"), files: map[string]*siteFile{}}
+	s := &siteFiles{store: p.store, ctx: context.WithoutCancel(p.ctxOrBG()), name: p.storageKey(), disk: &h.disk, most: p.fetcher.Mode().Get("limits.site_files_megabytes"), files: map[string]*siteFile{}}
 	if s.store != nil {
 		list, err := s.store.WebFiles(s.ctx, s.name)
 		if err != nil {
@@ -79,14 +79,14 @@ func (h *fileHub) site(p *Page) (*siteFiles, error) {
 	if h.sites == nil {
 		h.sites = map[string]*siteFiles{}
 	}
-	h.sites[p.origin] = s
+	h.sites[p.storageKey()] = s
 	return s, nil
 }
 
 // leave gives up what p has open.
 func (h *fileHub) leave(p *Page) {
 	h.mu.Lock()
-	s := h.sites[p.origin]
+	s := h.sites[p.storageKey()]
 	h.mu.Unlock()
 	if s == nil {
 		return

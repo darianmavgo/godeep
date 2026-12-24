@@ -44,6 +44,7 @@ type Request struct {
 	URL             string
 	Header          http.Header
 	Body            []byte
+	Begun           time.Time // when the page asked for it: a blob: address may have been revoked since
 	OmitCredentials bool
 	Credentials     string // "omit", "same-origin" (cookies only until another origin comes in) or "include", which "" is
 	Redirect        string // "follow", which "" is, "error" or "manual"
@@ -51,6 +52,9 @@ type Request struct {
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
 	Unasked         bool   // a navigation that a page began without a click or key of the user
+	// Own is a question of the browser itself, such as for suggestions. It says
+	// nothing of what it accepts, has no hints, and its cookies aren't kept.
+	Own bool
 	// Priority is which of the mode's values request.priority.* goes, where Dest
 	// doesn't tell: "script_late", say.
 	Priority   string
@@ -79,6 +83,7 @@ type Request struct {
 	OnHead func(*Response)
 	OnBody func([]byte) error
 	keep   int64       // for the cache
+	hops   *hops       // for the cache too
 	asks   http.Header // whether what is kept is still the newest
 	// Cache is a script's choice, as in fetch(): "no-store", "reload", "no-cache",
 	// "force-cache" or "only-if-cached"; "" or "default" for others.
@@ -122,6 +127,7 @@ type reqMeta struct {
 	// (Get with no referrer) or a form submission (Mode "navigate").
 	navigation bool
 	unasked    bool
+	own        bool
 	frameAllow string
 	priority   string
 	referrer   string
@@ -129,6 +135,7 @@ type reqMeta struct {
 	crossing   *crossing // nil for navigations and what no page asked for
 	turn       func(*url.URL, string) bool
 	passed     bool
+	hops       *hops
 }
 
 // Response is a fetched resource.
@@ -161,7 +168,7 @@ func (e *StatusError) Error() string {
 // optional cap.Net dialing, a subresource cache (kept.go), and a persistent
 // RFC 6265 cookie jar.
 type Fetcher struct {
-	forgets       atomic.Pointer[func(ctx context.Context, origin string)] // see OnClearStorage
+	forgets       atomic.Pointer[func(ctx context.Context, origin, partition string)] // see OnClearStorage
 	Client        *http.Client
 	wrappedClient *http.Client
 	built         *http.Client // the one of buildClient
@@ -175,11 +182,17 @@ type Fetcher struct {
 	uaMu      sync.RWMutex
 	Now       func() time.Time
 	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	// TLS, if set, is what secure connections start from: tests give it a key
+	// log and other roots.
+	TLS       *tls.Config
 	ReadLocal func(ctx context.Context, path string) ([]byte, error)
 	// OpenLocal opens a file: URL's file; nil: the host's os.Open.
 	OpenLocal func(ctx context.Context, path string) (fs.File, error)
 	// Keeper, if set, keeps what the cache in memory does for the next run.
 	Keeper Keeper
+	// Start runs fn on a goroutine of the process, with its context; nil: a plain one.
+	Start     func(name string, fn func(context.Context))
+	refreshes refreshes
 	// DisableCache turns off the in-memory subresource cache and the
 	// de-duplication of concurrent identical subresource GETs.
 	DisableCache bool
@@ -266,8 +279,13 @@ func (f *Fetcher) buildClient() *http.Client {
 		ForceAttemptHTTP2:     true,
 		DisableCompression:    true, // we handle gzip + br + zstd in wrapRoundTrip
 	}
-	if f.Now != nil { // before Clone, which has tr set up HTTP/2 in it
-		tr.TLSClientConfig = &tls.Config{Time: f.Now}
+	if f.TLS != nil { // before Clone, which has tr set up HTTP/2 in it
+		tr.TLSClientConfig = f.TLS.Clone()
+	} else if f.Now != nil {
+		tr.TLSClientConfig = &tls.Config{}
+	}
+	if f.Now != nil {
+		tr.TLSClientConfig.Time = f.Now
 	}
 	if f.Dial != nil {
 		tr.DialContext = f.Dial
@@ -394,7 +412,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			} else {
 				r2.Header.Set("Sec-Fetch-Site", "none")
 			}
-			if !meta.hasExplicitAccept {
+			if !meta.hasExplicitAccept && !meta.own {
 				r2.Header.Set("Accept", "*/*")
 			}
 			applyPriority(r2.Header, cmp.Or(meta.priority, dest), r2.URL, m)
@@ -473,7 +491,20 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
 		toldHow := Trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
-		applyClientHints(r2.Header, toldHow, m, wants, screen)
+		applyClientHints(r2.Header, toldHow && !meta.own, m, wants, screen)
+
+		if resp := f.keptMove(meta.hops, r2); resp != nil {
+			if meta.crossing != nil {
+				if err := meta.crossing.answered(resp); err != nil {
+					return nil, err
+				}
+			}
+			return resp, nil
+		}
+		cookie := ""
+		if meta.hops != nil {
+			cookie = f.cookieFor(r2.URL)
+		}
 		f.logRequest(r2)
 
 		var resp *http.Response
@@ -523,13 +554,14 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			f.Observe(r2, resp, err)
 		}
 		if err == nil && resp != nil {
+			f.keepMove(meta.hops, r2, resp, cookie)
 			if autoDecompress {
 				if derr := decompressResponse(resp); derr != nil {
 					_ = resp.Body.Close()
 					return nil, derr
 				}
 			}
-			if jar != nil && !meta.omitCredentials {
+			if jar != nil && !meta.omitCredentials && !meta.own {
 				if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
 					jar.SetCookiesInPartition(r2.URL, partition, cs)
 				}
@@ -764,6 +796,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
 		navigation:        isUserNavigation(r, mode),
 		unasked:           r.Unasked,
+		own:               r.Own,
 		frameAllow:        r.FrameAllow,
 		priority:          r.Priority,
 		referrer:          r.Referrer,
@@ -771,6 +804,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		asks:              r.asks != nil,
 		turn:              r.Turn,
 		passed:            r.Passed,
+		hops:              r.hops,
 	}
 	if meta.crossing != nil {
 		meta.omitCredentials = false // it says so for each hop

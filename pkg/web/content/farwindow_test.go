@@ -74,7 +74,7 @@ SecurityError: Failed to read a named property 'href' from 'Location': BLOCKED 1
 0,window,self,location,closed,frames,length,top,opener,parent,blur,close,focus,postMessage,then,Symbol(Symbol.toStringTag),Symbol(Symbol.hasInstance),Symbol(Symbol.isConcatSpreadable)
 null
 SecurityError: BLOCKED 127.0.0.1
-SecurityError: Failed to read a named property 'zork' from 'Window': BLOCKED 127.0.0.1
+SecurityError: BLOCKED 127.0.0.1
 true
 false
 one 2|true|SecurityError: Failed to read a named property 'document' from 'Window': BLOCKED localhost|SecurityError: Failed to read an indexed property [7] from 'Window': BLOCKED localhost|SecurityError: Failed to set a named property 'x' on 'Window': BLOCKED localhost||true

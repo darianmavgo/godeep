@@ -258,7 +258,8 @@ type Page struct {
 	update              func()   // Options.OnUpdate
 	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	media               MediaProvider
-	captures            captures                       // of media
+	captures            captures // of media
+	canvasCaptures      []*canvasCapture
 	rtcSend             atomic.Pointer[webrtc.Manager] // rtc, for what is captured
 	nextConsoleID       int
 	nextNetworkID       int
@@ -400,6 +401,7 @@ type Page struct {
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	place                                 *tabWindow
 	onConsole                             func(level, text string) // is told of each line of the console
+	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
@@ -450,10 +452,8 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	p.showFrames()
 	var box *layout.Box
 	for range roomTries {
-		styling.Lock()
-		p.useViewport()
+		p.useScreen()
 		box = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
-		styling.Unlock()
 		if !p.fitContainers(box) {
 			break
 		}
@@ -897,6 +897,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			sheetItems = append(sheetItems, sheetItem{node: n, inline: out.styleText(n)})
 		case "link":
 			out.scanned.scan(n, false)
+			out.loadManifest(n)
 			rel := n.Get("rel")
 			href := strings.TrimSpace(n.Get("href"))
 			if href != "" && hasWord(rel, "stylesheet") {
@@ -915,7 +916,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), vw, out.screen().Matches), out.PixelRatio()).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio()).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})
@@ -1361,6 +1362,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Mode:            mode,
 		Dest:            dest,
 		Priority:        from.priority,
+		Begun:           from.begun,
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) },
 	})
 	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res)
@@ -1376,6 +1378,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 	}
 	if err != nil {
+		if errors.Is(err, fetch.ErrCORS) {
+			p.refused(err, dest, meta.URL)
+		}
 		return nil, meta, err
 	}
 	if meta.Status == 0 {

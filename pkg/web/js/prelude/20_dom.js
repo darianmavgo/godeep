@@ -1240,6 +1240,18 @@
   // Chromium's serialization live in Go (__cssom, pkg/web/js/cssom.go); the
   // declarations live in the style attribute, so layout sees every change.
   const styleCamel = __cssom("props");
+  // The longhands, and the shorthands between, that a shorthand sets.
+  const shorthands = {
+    __proto__: null, margin: /^margin-(top|right|bottom|left)$/, padding: /^padding-(top|right|bottom|left)$/, inset: /^(top|right|bottom|left)$/,
+    font: /^(font-(style|variant.*|weight|stretch|size|size-adjust|family|kerning|feature-settings|variation-settings|optical-sizing)|line-height)$/,
+    border: /^border-((top|right|bottom|left)(-(width|style|color))?|width|style|color|image.*)$/, "border-width": /^border-\w+-width$/, "border-style": /^border-\w+-style$/, "border-color": /^border-\w+-color$/,
+    "border-top": /^border-top-(width|style|color)$/, "border-right": /^border-right-(width|style|color)$/, "border-bottom": /^border-bottom-(width|style|color)$/, "border-left": /^border-left-(width|style|color)$/,
+    "border-radius": /^border-\w+-\w+-radius$/, "border-image": /^border-image-/, background: /^background-(color|image|repeat|attachment|position.*|size|origin|clip)$/,
+    flex: /^flex-(grow|shrink|basis)$/, "flex-flow": /^flex-(direction|wrap)$/, overflow: /^overflow-[xy]$/, gap: /^(row|column)-gap$/, columns: /^column-(count|width)$/,
+    "list-style": /^list-style-/, animation: /^animation-/, transition: /^transition-/, outline: /^outline-(width|style|color)$/, "text-decoration": /^text-decoration-(line|style|color|thickness)$/,
+    "grid-area": /^grid-(row|column)(-start|-end)?$/, "grid-row": /^grid-row-(start|end)$/, "grid-column": /^grid-column-(start|end)$/, "grid-template": /^grid-template-/,
+  };
+  const covers = (short, name) => !!shorthands[short] && shorthands[short].test(name);
   const styleNames = new Map(); // IDL attribute name -> dashed property
   for (const c of styleCamel) {
     const d = c.replace(/[A-Z]/g, (x) => "-" + x.toLowerCase()).replace(/^webkit-/, "-webkit-");
@@ -1308,21 +1320,24 @@
       if (prio !== "" && prio !== "important") return;
       const val = __cssom("value", p, v);
       if (val === null || val === undefined) return; // invalid: ignored, as in browsers
-      const i = this._at(p), d = this._decls().slice();
-      const e = [p, val, prio];
-      if (i >= 0) d[i] = e; else d.push(e);
+      const i = this._at(p), e = [p, val, prio];
+      let d = this._decls().slice();
+      if (i >= 0 && !d.some((x, k) => k > i && covers(x[0], p))) d[i] = e;
+      else { // the last one wins
+        if (i >= 0) d.splice(i, 1);
+        d.push(e);
+      }
+      if (shorthands[p]) d = d.filter((x) => !covers(p, x[0]));
       this._write(d);
     }
     removeProperty(n) {
       const p = styleProp(n);
       if (!p) return "";
-      const i = this._at(p);
-      if (i < 0) return "";
-      const d = this._decls().slice();
-      const old = d[i][1];
-      d.splice(i, 1);
+      const i = this._at(p), all = this._decls();
+      const d = all.filter((x, k) => k !== i && !covers(p, x[0]));
+      if (d.length === all.length) return "";
       this._write(d);
-      return old;
+      return i < 0 ? "" : all[i][1];
     }
     get cssFloat() { return this.getPropertyValue("float"); }
     set cssFloat(v) { this.setProperty("float", v); }
@@ -2429,7 +2444,7 @@
       iframeETs.set(w, et);
       w.parent = g;
       define(w, "top", g);
-      w.frameElement = el;
+      define(w, "frameElement", el);
       w.length = 0;
       for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
       w.addEventListener = iframeAddEventListener;
@@ -2807,6 +2822,7 @@
   const fieldTags = "input,select,textarea,button,fieldset,output,object";
   const formOnly = (f) => { checkNode(f); if (f[LN] !== "form") throw new TypeError("Illegal invocation"); return f; };
   const controlsOf = (form) => {
+    if (!form || !form[ID]) throw new TypeError("Illegal invocation");
     const id = attrOf(form, "id"), root = form.isConnected ? form.getRootNode() : form;
     const far = id && root !== form && root.querySelector("[form]");
     return Array.from((far ? root : form).querySelectorAll(fieldTags)).filter((e) => (e[LN] !== "input" || e.type !== "image") && (!far || e.form === form));
@@ -2924,7 +2940,7 @@
   Object.assign(Media.prototype, {
     play() { return Promise.reject(new DOMException("media playback is not supported yet", "NotSupportedError")); },
     pause() {}, load() {}, canPlayType() { return ""; }, fastSeek() {}, setSinkId() { return Promise.resolve(); },
-    captureStream() { return null; }, addTextTrack() { return {}; },
+    addTextTrack() { return {}; },
   });
   const accessors = (proto, o) => {
     for (const k in o) o[k].configurable = o[k].enumerable = true;
@@ -2993,7 +3009,6 @@
       }
       setTimeout(() => cb(blob), 0);
     },
-    captureStream() { return null; },
     transferControlToOffscreen() { throw new DOMException("not supported", "NotSupportedError"); },
   });
 

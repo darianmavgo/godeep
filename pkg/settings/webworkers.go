@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"strings"
 
 	"github.com/ncruces/go-sqlite3"
 )
@@ -49,6 +50,21 @@ CREATE VIEW web_caches_list AS
 
 // WebWorkerSite is whose service workers and caches they are.
 type WebWorkerSite struct{ Top, Origin string }
+
+// Key is how the other tables name it: the origin, with the site around it
+// after a "^", which neither can have.
+func (s WebWorkerSite) Key() string {
+	if s.Top == "" {
+		return s.Origin
+	}
+	return s.Origin + "^" + s.Top
+}
+
+// WebWorkerSiteOf is the site with that key.
+func WebWorkerSiteOf(key string) WebWorkerSite {
+	origin, top, _ := strings.Cut(key, "^")
+	return WebWorkerSite{Origin: origin, Top: top}
+}
 
 // WebWorkerUse is how much a site has in its caches, and when it was last used.
 type WebWorkerUse struct {
@@ -173,11 +189,19 @@ func (t *WebWorkerTx) PutWorker(of WebWorkerSite, scope, data string) {
 		return
 	}
 	t.do(`INSERT INTO web_service_workers(top, origin, scope, data) VALUES(?, ?, ?, ?) ON CONFLICT(top, origin, scope) DO UPDATE SET data = excluded.data`, of.Top, of.Origin, scope, data)
+	t.changed(of.Key())
+}
+
+func (t *WebWorkerTx) changed(key string) {
+	if t.err == nil {
+		t.err = siteChanged(t.db, key)
+	}
 }
 
 // PutCache makes a cache.
 func (t *WebWorkerTx) PutCache(of WebWorkerSite, id int64, name string) {
 	t.do(`INSERT INTO web_caches(id, top, origin, name) VALUES(?, ?, ?, ?)`, id, of.Top, of.Origin, name)
+	t.changed(of.Key())
 }
 
 // HideCache takes the name of a cache that a page still has open.
@@ -197,6 +221,13 @@ func (t *WebWorkerTx) PutEntry(cache int64, e WebCacheEntry, body []byte) {
 		body = []byte{}
 	}
 	t.do(`INSERT INTO web_cache_entries(id, cache, url, meta, size, body) VALUES(?, ?, ?, ?, ?, ?)`, e.ID, cache, e.URL, e.Meta, e.Size, body)
+	if t.err == nil {
+		var of string
+		t.err = eachRow(t.db, `SELECT iif(top = '', origin, origin || '^' || top) FROM web_caches WHERE id = ?`, func(st *sqlite3.Stmt) { of = st.ColumnText(0) }, cache)
+		if of != "" {
+			t.changed(of)
+		}
+	}
 }
 
 // DeleteEntry deletes an entry.

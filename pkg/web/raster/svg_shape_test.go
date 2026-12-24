@@ -41,3 +41,23 @@ func TestSVGInABoxOfAnotherShape(t *testing.T) {
 		}
 	}
 }
+
+// A picture without a viewBox is scaled as a whole when it is an image.
+func TestSVGImageWithoutViewBox(t *testing.T) {
+	img, _, err := Decode([]byte(`<svg width="200" height="100" xmlns="http://www.w3.org/2000/svg"><rect x="100" width="100" height="100" fill="#f00"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	half := img.(*SVG).Unboxed(image.Pt(100, 50), 1)
+	if s, ok := half.(*SVG); ok {
+		half = s.at(image.Pt(100, 50))
+	}
+	if got := half.Bounds().Size(); got != image.Pt(100, 50) {
+		t.Fatalf("it is %v", got)
+	}
+	_, _, _, left := half.At(25, 25).RGBA()
+	_, _, _, right := half.At(75, 25).RGBA()
+	if left != 0 || right != 0xffff {
+		t.Errorf("left %x, right %x", left, right)
+	}
+}

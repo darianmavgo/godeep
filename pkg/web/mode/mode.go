@@ -112,11 +112,13 @@ func Parse(text string) (*Table, error) {
 		case (len(f) == 2 || len(f) == 3) && at != "":
 			if _, ok := t.Values[at][f[0]]; ok {
 				err = errors.New("the value is there already")
+			} else if f[1] == "=" && len(f) == 2 {
+				err = errors.New("= needs a note: without one the line says nothing")
 			} else if len(f) == 3 {
 				if t.Notes[at] == nil {
 					t.Notes[at] = map[string]string{}
 				}
-				name, _, _ := strings.Cut(f[0], "@") // one note for all platforms
+				name, _, _ := strings.Cut(f[0], "@")       // one note for all platforms
 				if t.Notes[at][name] = f[2]; f[1] == "=" { // its parent's
 					continue
 				}
@@ -418,6 +420,18 @@ func (m *Mode) Most(key string, each, share uint64, least int) int {
 		room = int(m.memory / share / each)
 	}
 	return min(n, max(room, least))
+}
+
+// ScriptMemory is how much the scripts of one page or worker may hold, in bytes,
+// as V8 has it (Heap::OldGenerationSizeFromPhysicalMemory): half of the memory,
+// from 256 MB to the value of limits.script_memory_megabytes. all is what the
+// program may have before each gets less: here all pages are in one. Both are 0
+// where the memory isn't known.
+func (m *Mode) ScriptMemory() (limit, all uint64) {
+	if m == nil || m.memory == 0 {
+		return 0, 0
+	}
+	return uint64(m.Most("limits.script_memory_megabytes", 1<<20, 2, 256)) << 20, m.memory / 4 * 3
 }
 
 // deviceMemory is Chromium's ApproximatedDeviceMemory: the closest power of

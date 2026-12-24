@@ -2,6 +2,8 @@ package gomium
 
 import (
 	"context"
+	"strings"
+	"time"
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
@@ -22,19 +24,31 @@ type CacheConfig struct {
 // ConfigPackage is the import path gomium's settings are kept under.
 const ConfigPackage = "godeep/apps/gomium"
 
-// keyPrefix keeps the answers apart from what else is in the hash table.
-const keyPrefix = "http "
+// KeyPrefix keeps the answers apart from what else is in the hash table.
+const KeyPrefix = "http "
 
 type diskCache struct{ f *settings.HashFile }
 
 func (d diskCache) Get(ctx context.Context, key string) (meta, body []byte, ok bool) {
-	e, ok := d.f.Get(ctx, keyPrefix+key)
+	e, ok := d.f.Get(ctx, KeyPrefix+key)
 	return e.Meta, e.Value, ok
 }
 
-func (d diskCache) Put(key string, meta, body []byte) { d.f.Put(keyPrefix+key, body, meta) }
+func (d diskCache) Put(key string, meta, body []byte) { d.f.Put(KeyPrefix+key, body, meta) }
 
-func (d diskCache) SetMeta(key string, meta []byte) { d.f.SetMeta(keyPrefix+key, meta) }
+// Forget deletes the answers used since t.
+func (d diskCache) Forget(ctx context.Context, t time.Time) error {
+	return d.f.Forget(ctx, KeyPrefix, t)
+}
+
+func (d diskCache) SetMeta(key string, meta []byte) { d.f.SetMeta(KeyPrefix+key, meta) }
+
+func (d diskCache) Drop(which func(key string) bool) {
+	d.f.Drop(func(key string) bool {
+		key, ours := strings.CutPrefix(key, KeyPrefix)
+		return ours && which(key)
+	})
+}
 
 // KeepOnDisk has f keep what it fetches in st. start runs a function on a
 // goroutine of the process. stop, once f makes no more requests, has the rest
@@ -43,7 +57,7 @@ func KeepOnDisk(f *fetch.Fetcher, st *settings.Store, start func(name string, fn
 	file := st.Hash().File(func(ctx context.Context) int64 { return cacheBytes(ctx, f, st) })
 	start("gomium-cache-read", file.Read)
 	start("gomium-cache-write", file.Write)
-	f.Keeper = diskCache{file}
+	f.Keeper, f.Start = diskCache{file}, start
 	return func() <-chan struct{} {
 		file.Close()
 		return file.Done()
@@ -56,5 +70,36 @@ func cacheBytes(ctx context.Context, f *fetch.Fetcher, st *settings.Store) int64
 	if cfg, ok, err := settings.ForPackage[CacheConfig](st, ConfigPackage).Get(ctx, "cache"); err == nil && ok && cfg.MaxBytes > 0 {
 		want = cfg.MaxBytes
 	}
-	return st.MaxCacheFile(want)
+	want = st.MaxCacheFile(want)
+	if _, left, err := st.Room(ctx); err == nil {
+		if has, err := st.Hash().Total(ctx); err == nil {
+			want = min(want, preferredCache(left+has.Bytes, want))
+		}
+	}
+	return want
+}
+
+// preferredCache is how much of the bytes available the cache takes, if it
+// would take want of plenty: PreferredCacheSize in Chromium's
+// net/disk_cache/cache_util.cc.
+func preferredCache(available, want int64) int64 {
+	const (
+		small  = 80 << 20 // kDefaultCacheSize
+		plenty = small * 5 / 2
+	)
+	var size int64
+	switch {
+	case available < small*10/8:
+		size = available * 8 / 10
+	case available < small*10:
+		size = small
+	case available < small*25:
+		size = available / 10
+	default:
+		size = plenty
+	}
+	if size < available/5 {
+		size = min(size*max(want, plenty)/plenty, available/5)
+	}
+	return size
 }

@@ -1,0 +1,135 @@
+plain |  | 111.9 196.4
+plain | font-weight:700 | 138.3 241.4
+plain | font-weight:1000 | 156.0 271.6
+plain | font-weight:1 | 105.5 185.3
+plain | font-stretch:75% | 67.7 118.7
+plain | font-stretch:condensed | 67.7 118.7
+plain | font-stretch:60% | 67.7 118.7
+plain | font-stretch:ultra-expanded | 150.3 262.7
+plain | font-stretch:110%;font-weight:300 | 125.1 219.2
+plain | font-variation-settings:'wght' 900 | 156.0 271.6
+plain | font-variation-settings:'wght' 900;font-weight:100 | 156.0 271.6
+plain | font-variation-settings:'wdth' 75;font-stretch:125% | 67.7 118.7
+plain | font-variation-settings:'opsz' 144 | 102.3 179.2
+plain | font-variation-settings:'opsz' 8;font-optical-sizing:none | 140.7 247.3
+plain | font-optical-sizing:none | 131.3 230.8
+plain | font-optical-sizing:auto | 111.9 196.4
+plain | font-variation-settings:'zzzz' 5 | 111.9 196.4
+plain | font-variation-settings:'wght' 5000 | 156.0 271.6
+plain | font-variation-settings:'WGHT' 900 | 111.9 196.4
+plain | font-size:20px | 25.9 45.5
+plain | font-size:20px;font-optical-sizing:none | 26.3 46.2
+plain | font-size:200px | 204.5 358.4
+plain | font:italic 700 condensed 100px X | 103.2 182.4
+plain | font-variation-settings:'wght' 250.5,'wdth' 90.25 | 88.9 156.0
+range |  | 111.9 196.4
+range | font-weight:700 | 138.3 241.4
+range | font-weight:1000 | 147.2 256.6
+range | font-weight:1 | 107.6 189.0
+range | font-stretch:75% | 76.6 134.2
+range | font-stretch:condensed | 76.6 134.2
+range | font-stretch:60% | 76.6 134.2
+range | font-stretch:ultra-expanded | 142.5 249.3
+range | font-stretch:110%;font-weight:300 | 125.1 219.2
+range | font-variation-settings:'wght' 900 | 156.0 271.6
+range | font-variation-settings:'wght' 900;font-weight:100 | 156.0 271.6
+range | font-variation-settings:'wdth' 75;font-stretch:125% | 67.7 118.7
+range | font-variation-settings:'opsz' 144 | 102.3 179.2
+range | font-variation-settings:'opsz' 8;font-optical-sizing:none | 140.7 247.3
+range | font-optical-sizing:none | 131.3 230.8
+range | font-optical-sizing:auto | 111.9 196.4
+range | font-variation-settings:'zzzz' 5 | 111.9 196.4
+range | font-variation-settings:'wght' 5000 | 156.0 271.6
+range | font-variation-settings:'WGHT' 900 | 111.9 196.4
+range | font-size:20px | 25.9 45.5
+range | font-size:20px;font-optical-sizing:none | 26.3 46.2
+range | font-size:200px | 204.5 358.4
+range | font:italic 700 condensed 100px X | 110.3 194.2
+range | font-variation-settings:'wght' 250.5,'wdth' 90.25 | 88.9 156.0
+set |  | 76.6 134.2
+set | font-weight:700 | 110.3 194.2
+set | font-weight:1000 | 132.7 234.2
+set | font-weight:1 | 59.6 104.3
+set | font-stretch:75% | 76.6 134.2
+set | font-stretch:condensed | 76.6 134.2
+set | font-stretch:60% | 76.6 134.2
+set | font-stretch:ultra-expanded | 76.6 134.2
+set | font-stretch:110%;font-weight:300 | 71.0 124.3
+set | font-variation-settings:'wght' 900 | 132.7 234.2
+set | font-variation-settings:'wght' 900;font-weight:100 | 132.7 234.2
+set | font-variation-settings:'wdth' 75;font-stretch:125% | 67.7 118.7
+set | font-variation-settings:'opsz' 144 | 56.0 97.9
+set | font-variation-settings:'opsz' 8;font-optical-sizing:none | 127.2 223.4
+set | font-optical-sizing:none | 76.6 134.2
+set | font-optical-sizing:auto | 76.6 134.2
+set | font-variation-settings:'zzzz' 5 | 76.6 134.2
+set | font-variation-settings:'wght' 5000 | 132.7 234.2
+set | font-variation-settings:'WGHT' 900 | 76.6 134.2
+set | font-size:20px | 15.3 26.9
+set | font-size:20px;font-optical-sizing:none | 15.3 26.9
+set | font-size:200px | 153.1 268.5
+set | font:italic 700 condensed 100px X | 110.3 194.2
+set | font-variation-settings:'wght' 250.5,'wdth' 90.25 | 88.9 156.0
+two |  | 126.9 224.8
+two | font-weight:700 | 126.9 224.8
+two | font-weight:1000 | 126.9 224.8
+two | font-weight:1 | 126.9 224.8
+two | font-stretch:75% | 126.9 224.8
+two | font-stretch:condensed | 126.9 224.8
+two | font-stretch:60% | 126.9 224.8
+two | font-stretch:ultra-expanded | 150.3 262.7
+two | font-stretch:110%;font-weight:300 | 148.1 258.9
+two | font-variation-settings:'wght' 900 | 126.9 224.8
+two | font-variation-settings:'wght' 900;font-weight:100 | 126.9 224.8
+two | font-variation-settings:'wdth' 75;font-stretch:125% | 67.7 118.7
+two | font-variation-settings:'opsz' 144 | 128.8 229.0
+two | font-variation-settings:'opsz' 8;font-optical-sizing:none | 132.6 233.1
+two | font-optical-sizing:none | 123.2 216.5
+two | font-optical-sizing:auto | 126.9 224.8
+two | font-variation-settings:'zzzz' 5 | 126.9 224.8
+two | font-variation-settings:'wght' 5000 | 126.9 224.8
+two | font-variation-settings:'WGHT' 900 | 126.9 224.8
+two | font-size:20px | 24.7 43.4
+two | font-size:20px;font-optical-sizing:none | 24.6 43.3
+two | font-size:200px | 257.5 457.9
+two | font:italic 700 condensed 100px X | 126.9 224.8
+two | font-variation-settings:'wght' 250.5,'wdth' 90.25 | 88.9 156.0
+font-variation-settings: 'wght' 400 => "wght" 400 ; "wght" 400 ; true
+font-variation-settings: "wght" 400, 'aaaa' -1.5 => "wght" 400, "aaaa" -1.5 ; "aaaa" -1.5, "wght" 400 ; true
+font-variation-settings: 'wght' 1,'wght' 2 => "wght" 1, "wght" 2 ; "wght" 2 ; true
+font-variation-settings: normal => normal ; normal ; true
+font-variation-settings: 'abc' 1 =>  ; normal ; false
+font-variation-settings: 'wght' =>  ; normal ; false
+font-variation-settings: 'wght' on =>  ; normal ; false
+font-variation-settings: 'wght' 1e2 => "wght" 100 ; "wght" 100 ; true
+font-variation-settings: 'FILL' calc(1 + 1) => "FILL" calc(2) ; "FILL" 2 ; true
+font-variation-settings: wght 400 =>  ; normal ; false
+font-variation-settings: inherit => inherit ; normal ; true
+font-optical-sizing: none => none ; none ; true
+font-optical-sizing: NONE => none ; none ; true
+font-optical-sizing: auto => auto ; auto ; true
+font-optical-sizing: 1 =>  ; auto ; false
+font-stretch: condensed => condensed ; 75% ; true
+font-stretch: 75% => 75% ; 75% ; true
+font-stretch: 0% => 0% ; 0% ; true
+font-stretch: -5% =>  ; 100% ; false
+font-stretch: 1000% => 1000% ; 1000% ; true
+font-stretch: normal => normal ; 100% ; true
+font-stretch: 50 =>  ; 100% ; false
+font-stretch: calc(10% + 5%) => calc(15%) ; 15% ; true
+font-stretch: semi-expanded => semi-expanded ; 112.5% ; true
+normal auto 100% 12px serif 12px serif
+"wght" 9 none 75%
+'wght' 100 to 'wght' 300: "wght" 150
+'wght' 100,'wdth' 80 to 'wght' 300: "wdth" 80, "wght" 100
+'wdth' 80,'wght' 100 to 'wght' 300,'wdth' 100: "wdth" 85, "wght" 150
+normal to 'wght' 300: normal
+87.5%
+plain normal normal normal normal
+range 200 800 80% 120% normal normal
+set 100 900 normal "wdth" 80, "opsz" 100 normal
+two normal 75% "wght" 900 normal
+two normal 125% normal normal
+canvas 156.0
+canvas 126.9 100px plain condensed
+canvas 28.3

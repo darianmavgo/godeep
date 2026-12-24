@@ -296,3 +296,11 @@ func (p *Page) near(id int) *js.Runtime {
 	}
 	return w.page.Runtime
 }
+
+// toldOrigin is p's origin as other pages get to see it.
+func (p *Page) toldOrigin() string {
+	if p.opaque || p.origin == "" {
+		return "null"
+	}
+	return p.origin
+}

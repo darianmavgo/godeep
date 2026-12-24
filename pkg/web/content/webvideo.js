@@ -389,6 +389,10 @@
     },
   });
 
+  // frame makes one of a picture that came from the host (webimage.js).
+  page.frame = (format, w, h, bytes, colors, turn, flip, at, duration) => new VideoFrame(secret, {
+    format, w, h, seen: [0, 0, w, h], size: [w, h], turn, flip, colors, bytes: new Uint8Array(bytes), planes: layoutOf(TypeError, format, w, h).planes, duration, picture: null,
+  }, at);
   // How frames are drawn (30_bom.js) and go into messages (42_worker.js).
   page.frames = {
     is: pictures.is,

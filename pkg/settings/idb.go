@@ -125,6 +125,9 @@ func (b idbSaver) SaveIDB(origin, name string, c idb.Change) error {
 		err := eachRow(db, `INSERT INTO web_indexeddb(origin, name, version, meta) VALUES(?, ?, ?, ?) ON CONFLICT(origin, name) DO UPDATE SET version = excluded.version, meta = excluded.meta`,
 			nil, origin, n, int64(c.Version), c.Meta)
 		if err == nil {
+			err = siteChanged(db, origin)
+		}
+		if err == nil {
 			err = carried(db, origin, name)
 		}
 		for _, s := range c.Dropped {
@@ -207,6 +210,13 @@ func (b idbSaver) DeleteIDB(origin, name string) error {
 		}
 		return eachRow(db, `DELETE FROM web_indexeddb WHERE origin = ? AND name = ?`, nil, origin, []byte(name))
 	})
+}
+
+func (b idbSaver) SizeIDB(origin string) (n int64, err error) {
+	err = b.read(func(db *sqlite3.Conn) error {
+		return eachRow(db, `SELECT total(length(key) + length(value)) FROM web_indexeddb_records WHERE origin = ?`, func(st *sqlite3.Stmt) { n = st.ColumnInt64(0) }, origin)
+	})
+	return n, err
 }
 
 func (b idbSaver) ListIDB(origin string) (map[string]uint64, error) {

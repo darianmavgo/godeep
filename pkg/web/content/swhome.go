@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/share"
 )
 
 // A service worker lives longer than the page that has registered it: it is
@@ -69,6 +70,9 @@ func (h *swHub) host(p *Page) *Page {
 	// What p's page may ask the person is that page's: with its window it would
 	// stay in memory as long as the worker.
 	ctx := fetch.WithAsk(valuesOf{h.home.ctx, context.WithoutCancel(p.ctxOrBG())}, p.broadcast.allows(p.origin, p.top))
+	if g := share.From(ctx); g != nil { // nor does it end with p's tab, or the tab with it
+		ctx = share.With(ctx, g.Apart())
+	}
 	q := &Page{
 		opened: time.Now(), URL: p.URL, fetcher: p.fetcher, store: p.store, broadcast: p.broadcast, origin: p.origin, opaque: p.opaque, secure: p.secure,
 		viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio, wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet,
@@ -103,7 +107,7 @@ func (p *Page) tells() *Page {
 	h := p.hosts
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, q := range h.audience(p.origin) {
+	for _, q := range h.audience(p.storageKey()) {
 		if q.boss == nil && !q.inbox.closed() {
 			return q
 		}

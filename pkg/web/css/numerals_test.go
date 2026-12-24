@@ -14,7 +14,7 @@ func TestNumerals(t *testing.T) {
 @counter-style far{system:fixed 3;symbols:a b;fallback:far}
 @counter-style decimal{system:cyclic;symbols:z}
 @counter-style bad{system:numeric;symbols:"0"}`, OriginAuthor, &order)
-	all := NewRuleSet(rules).initial().Numerals
+	all := NewRuleSet(rules).initial(nil).Numerals
 	for kind, want := range map[string]map[int]string{
 		"HEBREW":                {15: "טו", 1015: "א׳טו", 0: "אפס", -12: "-12"},
 		"georgian":              {11: "ია", 10005: "ჵე", 99999: "99999"},

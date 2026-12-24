@@ -152,19 +152,6 @@ type WebBookmark struct {
 	Created int64
 }
 
-// WebDownload records a downloaded file.
-type WebDownload struct {
-	ID          int64
-	URL         string
-	Filename    string
-	SavePath    string
-	Bytes       int64
-	Mime        string
-	Status      string
-	StartedAt   int64
-	CompletedAt int64
-}
-
 // WebSecretMeta is non-sensitive credential metadata.
 type WebSecretMeta struct {
 	ID        int64  `json:"id"`
@@ -306,6 +293,27 @@ func (s *Store) WebSecretSet(ctx context.Context, rawOrigin, username, password 
 	})
 }
 
+// WebSecretList says which accounts rawOrigin has a password for, the last changed first.
+func (s *Store) WebSecretList(ctx context.Context, rawOrigin string) (out []WebSecretMeta, err error) {
+	origin, err := NormalizeWebOrigin(rawOrigin)
+	if err != nil {
+		return nil, err
+	}
+	err = s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT id, origin, username, created_at, updated_at FROM web_secrets WHERE origin = ? ORDER BY updated_at DESC, id DESC`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		for st.Step() {
+			out = append(out, WebSecretMeta{ID: st.ColumnInt64(0), Origin: st.ColumnText(1), Username: st.ColumnText(2), CreatedAt: st.ColumnInt64(3), UpdatedAt: st.ColumnInt64(4)})
+		}
+		return st.Err()
+	})
+	return out, err
+}
+
 // WebSecretGet decrypts the credential for (origin, username).
 func (s *Store) WebSecretGet(ctx context.Context, rawOrigin, username string) (*WebSecretCredential, bool, error) {
 	origin, err := NormalizeWebOrigin(rawOrigin)
@@ -398,7 +406,10 @@ func (s *Store) WebStorageSet(ctx context.Context, origin, key, value string) er
 		st.BindText(1, origin)
 		st.BindText(2, key)
 		st.BindText(3, value)
-		return st.Exec()
+		if err := st.Exec(); err != nil {
+			return err
+		}
+		return siteChanged(db, origin)
 	})
 }
 

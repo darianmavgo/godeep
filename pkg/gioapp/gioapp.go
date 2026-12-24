@@ -52,6 +52,10 @@ type Options struct {
 	// goroutine; the app sees neither the press nor its release. Without
 	// it the app gets them as Gio's secondary button.
 	RightClick func(at image.Point)
+	// MayClose, when it is set, is asked when the window's close button is
+	// clicked, on Run's goroutine: false keeps the window open, and the app
+	// closes it later if it wants to.
+	MayClose func() bool
 	// Drawn, when it is set, is told of every frame what took how long, on
 	// Run's goroutine.
 	Drawn func(Times)
@@ -147,7 +151,9 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-w.CloseRequests():
-			return nil
+			if opt.MayClose == nil || opt.MayClose() {
+				return nil
+			}
 		case sz := <-w.Resizes():
 			if err := w.Resize(ctx, sz.X, sz.Y); err != nil {
 				return err

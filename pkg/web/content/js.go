@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf16"
@@ -290,7 +289,7 @@ func (p *Page) LocalStorageSnapshot() map[string]string {
 		return out
 	}
 	if p.store != nil && p.origin != "" {
-		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.origin); err == nil {
+		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			return m
 		}
 	}
@@ -316,7 +315,7 @@ func (p *Page) SessionStorageSnapshot() map[string]string {
 
 func (p *Page) sessionOriginKey() string {
 	if p != nil && p.origin != "" {
-		return p.origin
+		return p.storageKey()
 	}
 	return "null"
 }
@@ -512,7 +511,7 @@ func (p *Page) EnsureJS() error {
 		p.localStorage = map[string]string{}
 	}
 	if p.store != nil && p.origin != "" {
-		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.origin); err == nil {
+		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			p.localStorage = m
 		}
 	}
@@ -693,18 +692,12 @@ func (p *Page) InvalidateSheets() {
 	p.styler = nil
 }
 
-// styling is held while a page is styled or laid out: what vw and vh are is the
-// same for all of them, and pages load beside each other.
-var styling sync.Mutex
-
-func (p *Page) useViewport() {
-	m := p.fetcher.Mode()
-	css.SetFontSizes(m.Int("preference.webkit.webprefs.default_font_size"), m.Int("preference.webkit.webprefs.default_fixed_font_size"))
-	css.SetPixelRatio(p.PixelRatio())
+// useScreen readies the page to be styled or laid out for what it is shown on.
+func (p *Page) useScreen() {
 	p.fonts.SetPixelRatio(p.PixelRatio())
 	p.Doc.Scrolled = p.scrollY
-	if p.viewportW > 0 && p.viewportH > 0 {
-		css.SetViewport(p.viewportW, p.viewportH)
+	if p.styler != nil {
+		p.styler.SetScreen(p.screen())
 	}
 }
 
@@ -740,18 +733,16 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 }
 
 func (p *Page) refreshStyles() {
-	styling.Lock()
-	p.useViewport()
 	p.checkSheets()
 	if p.styler == nil || p.sheets.dirty {
 		p.loadSheets()
 	}
+	p.useScreen()
 	p.styler.SetDarkMode(p.DarkMode())
 	if p.styler.Uses(dom.Valid | dom.Invalid) {
 		forms.Mark(p.Doc)
 	}
 	res := p.styler.Update(p.Doc)
-	styling.Unlock()
 	p.logWork(debuglog.Style, res.Elements)
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
@@ -2015,10 +2006,8 @@ func (p *Page) layoutPage(w float64) {
 	}
 	p.sortPictures()
 	p.showFrames()
-	styling.Lock()
-	p.useViewport()
+	p.useScreen()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
-	styling.Unlock()
 	p.logWork(debuglog.Layout, 1)
 	p.laidOut()
 	p.lastWidth = w
@@ -2054,11 +2043,9 @@ func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	if p.svgsDirty {
 		p.syncInlineSVGs()
 	}
-	styling.Lock()
-	p.useViewport()
+	p.useScreen()
 	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
 	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
-	styling.Unlock()
 	p.boxes = nil
 	if !ok || p.boxDirty {
 		return false
@@ -2416,6 +2403,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			parts = append(parts, k+"="+v)
 		}
 		return strings.Join(parts, "; "), nil
+	case "storageUsage":
+		return p.storageUsage(), nil
 	case "cookies":
 		at := ""
 		if len(a) > 1 {
@@ -2488,7 +2477,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
 			if p.store != nil && p.origin != "" {
-				if v, ok, err := p.store.WebStorageGet(p.ctxOrBG(), p.origin, k); err == nil && ok {
+				if v, ok, err := p.store.WebStorageGet(p.ctxOrBG(), p.storageKey(), k); err == nil && ok {
 					return v, nil
 				}
 				return nil, nil
@@ -2504,7 +2493,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.localStorage[k] = v
 			p.logStorage("local", "set", k, v)
 			if p.store != nil && p.origin != "" {
-				_ = p.store.WebStorageSet(p.ctxOrBG(), p.origin, k, v)
+				_ = p.store.WebStorageSet(p.ctxOrBG(), p.storageKey(), k, v)
 				return nil, nil
 			}
 		}
@@ -2515,7 +2504,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			delete(p.localStorage, k)
 			p.logStorage("local", "remove", k, "")
 			if p.store != nil && p.origin != "" {
-				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.origin, k)
+				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.storageKey(), k)
 				return nil, nil
 			}
 		}
@@ -2524,7 +2513,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		p.logStorage("local", "clear", "", "")
 		p.localStorage = map[string]string{}
 		if p.store != nil && p.origin != "" {
-			_ = p.store.WebStorageClear(p.ctxOrBG(), p.origin)
+			_ = p.store.WebStorageClear(p.ctxOrBG(), p.storageKey())
 			return nil, nil
 		}
 		return nil, nil
@@ -2630,6 +2619,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return false, nil
+	case "fontAxes": // of the text on a canvas
+		if len(a) < 2 || p.fonts == nil || len(p.webFonts) == 0 {
+			return "", nil
+		}
+		p.settleStyles(nil)
+		st := p.Styles[p.JSDOM.Node(toIntAny(a[1]))]
+		if st == nil {
+			return "", nil
+		}
+		if st.FontAxes.Plain {
+			return st.FontAxes.Settings + "\x1eplain", nil
+		}
+		return st.FontAxes.Settings, nil
 	case "loading":
 		if len(a) > 1 {
 			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
@@ -2734,6 +2736,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					p.setSheet(n, p.styleText(n))
 				case "link":
 					if isConnected(n) {
+						p.loadManifest(n)
 						p.loadLink(n)
 					}
 				case "img":
@@ -2790,6 +2793,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					maps.DeleteFunc(p.canvasIDs, func(at weak.Pointer[dom.Node], _ int) bool { return at.Value() == nil })
 				}
 				p.canvasIDs[weak.Make(n)] = toIntAny(a[2])
+				p.drewCanvas(n, img)
 			}
 		}
 		return nil, nil
@@ -2840,6 +2844,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		if err := p.connectAllowed(csp, u, false); err != nil {
 			p.Runtime.Post(func() {
+				if len(a) < 15 || a[14] != "xmlhttprequest" {
+					p.tellViolations()
+					p.AddConsole("error", "Fetch API cannot load "+u.String()+". Refused to connect because it violates the document's Content Security Policy.")
+				}
 				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
 			})
 			return true, nil
@@ -3445,6 +3453,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			Mode:            "navigate",
 			Dest:            "iframe",
 			FrameAllow:      allow,
+			Begun:           start,
 		}
 		if post != nil {
 			sent := post.Request()

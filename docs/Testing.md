@@ -15,6 +15,7 @@ Every test starts with `go test`. Which machine it needs is in the path and the 
 | **video session (this computer)** | Windows (any host Gomium runs on), with a Chromium checkout | `go run ./tools/videosession -chromium DIR -in gomium`, then `-in chrome`, and compare | — | a page with a small player of its own treats `<video>` as a long YouTube session does: quality changes, jumps, speeds, 30 minutes with old parts removed, a full buffer, slow and broken connections. For H.264 and AAC on the Mac: serve with `-addr IP:PORT` and open `http://IP:PORT/?kind=mp4&agent=mac` in Gomium there |
 | **signing in and security** | this computer (Windows, macOS, Linux), before an install | `go test -run 'TestSignIn\|TestSecurity\|TestPageBehind' ./apps/gomium/gomiumgio` | `make check-signin` | Gomium's window against sites served on this computer: passwords, approval on a phone, "Sign in with…" by pop-up and redirect, sliding forms, cookies, CORS, frames, sandboxes, CSP, certificates. No real site or account. About 40 s, in five parts side by side. What it leaves out: "Signing in and security" below |
 | **remote UI (ssh forward)** | Parallels now; native from the Windows dev station (not yet run) | `go test -run 'IPC|Forward' ./apps/sshd`, `go test -run HostIPC ./kernel` (host); then `make parallels PD_VIEW=headless LOOK=0`, `ssh -N -L /tmp/gd-remote.sock:localhost:5643 root@VM`, `GODEEP_CONTROL_SOCKET=/tmp/gd-remote.sock GoDeep --shots DIR` | — | the native UI apps driving a bare-metal godeep through sshd's forward to its IPC service |
+| **signing in on real sites** | this computer, live internet, with the Chromium 162 build | `go test -tags signin -v -count=1 -run TestSignInLive ./tools/modecheck` | `make check-login` | Chromium 162 and Gomium as chromium162 sign in on three practice sites with a form. All traffic is recorded and compared: "Signing in on real sites" below |
 
 Test names say the target too (`TestParallels…`, `TestOmarchy…`, `TestNative…`), so a `-v` log reads on its own. Each target's `TestMain` refuses to run on the wrong machine and says why. The shared pieces (the serial console, ssh with a time limit, Parallels, reading a `selftest` report) are in `tests/target`. `make check` prints this list and does not boot anything.
 
@@ -28,11 +29,20 @@ Not covered, for they need a real site or account: whether Google, Facebook, You
 
 Known differences from Chrome, not fixed yet:
 
-- Storage in a frame of another site isn't kept apart by the page around it (Partitioned cookies are).
 - `top.postMessage` from a frame in a frame reaches its parent, not the top, and such a frame can't see `parent.location`.
 - A page can't reach into the document of a pop-up of its own site; frames don't have `opener.location`.
 - A host's own cookie and one for its whole domain, with the same name and path, replace each other.
 - Content-Security-Policy: style attributes aren't checked, nothing is reported to the site, no Trusted Types, scripts may fetch `data:` and `blob:` addresses, a policy in a meta element that a script adds doesn't count, blank pop-ups don't take over their opener's, and a refused `eval` fires no event.
+
+## Signing in on real sites
+
+`make check-login` has the plain Chromium 162.0.8227.0 and then Gomium in mode `chromium162` open the same sign-in page, type a name and a password, click the button and, where the site has one, open a second page. It passes if both are signed in on each. The sites are made for this and take a name and password that anyone may use (the-internet.herokuapp.com, quotes.toscrape.com, practicetestautomation.com). Never put an account of a person there. `LOOK=only` opens the pages and types nothing. `go test -tags signin -run TestSignInHere ./tools/modecheck` does the same with a site that the test serves on this computer.
+
+A site where an account is needed is a second part, that a person starts: `go run ./tools/modecheck -account https://github.com` asks for the name and the password at the terminal and keeps them in godeep.db (`web_secrets`, the password encrypted), and `go test -tags signin -v -count=1 -timeout 20m -run TestSignInGitHub ./tools/modecheck -args -github` signs in with them, once with each browser. If the site wants a code or anything else, the test leaves that to the person, in the window that is open for it. Its captures hold the password; what it prints has neither that nor the name. Use an account made for it.
+
+The captures go to a new folder in `../godeep-private/captures` (`-args -save DIR` for another): for each site `differences.txt`, and for each browser the pictures, `traffic.json` (connections, requests and answers in order, with headers as sent), `bodies/`, `raw/` (each connection's bytes as they went), `keys.log` (what they were encrypted with) and the browser's own log. `tools/wiretap` records and reads them. It passes the bytes on as they are, so a site sees each browser's own TLS and HTTP/2.
+
+To know when reading the differences: Chromium runs without a window and says so (`HeadlessChrome` in its name, which the comparison leaves out), and some sites answer that with 403. HTTP/3 is off in both. Gomium runs as `webterm` does: the window's engine and network code, without the window.
 
 ## No fake hardware
 
@@ -153,3 +163,10 @@ Still host-tested (run `go test ./...`): the shell language and builtins that ne
 3. **Mac hardware?** A guest test with `where: "mac"`. The Mac's autorun runs it; `tests/native` reads the result. Record it in `docs/mac/NativeMac.md` and the progress table (`godev progress set ... --native`).
 4. **Linux's behaviour on this Mac** (the reference)? A `TestOmarchy…` in `tests/omarchy`.
 5. **None of these yet?** No test. Write it down in the tables above and in the status doc: **not tested against real X; needs Y**. Never fake it.
+
+## The guard of main
+
+GitHub tests every push to main (`.github/workflows/main-guard.yml`, `tools/mainguard`): the packages with changed files and
+those that import them, on Windows in four parts. What fails twice is run on the commit before the push too, so that the
+summary of a red run names the tests that this push broke and its commits. `go run ./tools/mainguard -before origin/main`
+does the same here.

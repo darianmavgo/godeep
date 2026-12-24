@@ -2,30 +2,32 @@ package content
 
 import (
 	"context"
+	"time"
 
 	"godeep/pkg/settings"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
 )
 
 // ClearsFor has the answers that f gets delete what their site keeps in b and
 // st, if they ask for it with Clear-Site-Data: "storage".
 func (b *BroadcastBus) ClearsFor(f *fetch.Fetcher, st *settings.Store) {
-	f.OnClearStorage(func(ctx context.Context, origin string) {
-		b.forget(context.WithoutCancel(ctx), st, origin) // all of it, whoever asked
+	f.OnClearStorage(func(ctx context.Context, origin, partition string) {
+		b.forget(context.WithoutCancel(ctx), st, cookies.StorageKey(origin, partition)) // all of it, whoever asked
 	})
 }
 
-// forget deletes all that an origin keeps in the profile: localStorage,
+// forget deletes all that is kept by a storage key in the profile: localStorage,
 // sessionStorage in every tab, indexedDB, caches, private files and service
 // workers. It returns when no page can read any of it. A service worker that
 // controls a page stays until that page is gone, as after unregister().
-func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, origin string) {
-	if origin == "" || origin == "null" {
+func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, key string) {
+	if key == "" || key == "null" {
 		return
 	}
-	b.endKept(origin)
+	b.endKept(key)
 	if st != nil {
-		_ = st.WebStorageClear(ctx, origin)
+		_ = st.WebStorageClear(ctx, key)
 	}
 	b.mu.RLock()
 	all := make([]*Page, 0, len(b.pages))
@@ -38,11 +40,11 @@ func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, origin st
 	var its *Page
 	sessionMu.Lock()
 	for _, p := range all {
-		delete(p.sessionStorage, origin) // the tab's, whatever it shows now
+		delete(p.sessionStorage, key) // the tab's, whatever it shows now
 	}
 	sessionMu.Unlock()
 	for _, p := range all {
-		if p.origin != origin {
+		if p.storageKey() != key {
 			continue
 		}
 		its = p
@@ -55,22 +57,22 @@ func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, origin st
 	}
 
 	if databases != nil {
-		_ = databases.Forget(origin)
+		_ = databases.Forget(key)
 	} else if st != nil {
 		saved := st.IDB(ctx)
-		if list, err := saved.ListIDB(origin); err == nil {
+		if list, err := saved.ListIDB(key); err == nil {
 			for name := range list {
-				_ = saved.DeleteIDB(origin, name)
+				_ = saved.DeleteIDB(key, name)
 			}
 		}
 	}
 
 	h := b.serviceWorkers()
-	h.files.forgetSite(ctx, st, origin)
+	h.files.forgetSite(ctx, st, key)
 	h.mu.Lock()
-	h.open(ctx, st, origin)
+	h.open(ctx, st, key)
 	for id, c := range h.caches {
-		if c.origin == origin && !c.gone {
+		if c.origin == key && !c.gone {
 			c.gone = true
 			c.remove(h, c.ids()) // also for those who have it open
 			if len(c.users) == 0 {
@@ -80,7 +82,7 @@ func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, origin st
 	}
 	var ended, idle []*swReg
 	for _, r := range h.regs {
-		if r.origin == origin && !r.gone {
+		if r.origin == key && !r.gone {
 			r.gone, r.saved = true, ""
 			ended = append(ended, r)
 			if !h.used(r.active) {
@@ -88,7 +90,7 @@ func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, origin st
 			}
 		}
 	}
-	h.later(func(t *settings.WebWorkerTx) { t.Forget(siteOf(origin)) })
+	h.later(func(t *settings.WebWorkerTx) { t.Forget(siteOf(key)) })
 	h.mu.Unlock()
 	h.save()
 	for _, r := range ended {
@@ -118,9 +120,9 @@ func (h *fileHub) forgetSite(ctx context.Context, st *settings.Store, origin str
 	h.mu.Unlock()
 	if s != nil {
 		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.locks = nil
 		_ = s.remove("", true)
-		s.mu.Unlock()
 		return
 	}
 	if st == nil {
@@ -135,4 +137,47 @@ func (h *fileHub) forgetSite(ctx context.Context, st *settings.Store, origin str
 		gone[i] = f.Path
 	}
 	_ = st.SaveWebFiles(ctx, origin, gone, nil)
+}
+
+// Forget deletes what sites keep in the profile, for those that changed it since
+// t, or with the zero time for all; and sessionStorage in every tab, whenever it
+// was written, as Chromium does.
+func (b *BroadcastBus) Forget(ctx context.Context, st *settings.Store, t time.Time) error {
+	sites := map[string]bool{}
+	var err error
+	if st != nil {
+		var list []string
+		list, err = st.WebOrigins(ctx, t)
+		for _, o := range list {
+			sites[o] = true
+		}
+	}
+	b.mu.RLock()
+	all := make([]*Page, 0, len(b.pages))
+	for p := range b.pages {
+		all = append(all, p)
+		if t.IsZero() || st == nil {
+			sites[p.storageKey()] = true
+		}
+	}
+	b.mu.RUnlock()
+	for o := range sites {
+		b.forget(ctx, st, o)
+	}
+	sessionMu.Lock()
+	for _, p := range all {
+		clear(p.sessionStorage)
+	}
+	sessionMu.Unlock()
+	for _, p := range all {
+		p.post(func() {
+			if p.Runtime != nil {
+				_, _ = p.Runtime.Call("__sessionGone")
+			}
+		})
+	}
+	if st == nil || err != nil {
+		return err
+	}
+	return st.WebOriginsForget(ctx, t)
 }

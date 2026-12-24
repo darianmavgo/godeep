@@ -26,21 +26,16 @@ navigator.webdriver	=	true when a program drives it, as in Chromium
 request.accept.document	text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7	it can't show JPEG XL
 request.accept.image	image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8	it can't show JPEG XL
 request.priority.image	=	Chromium says u=1, i if the picture comes into view while the request waits; Gomium doesn't
-request.header_order.page	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
-request.header_order.in_page	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
-request.header_order.in_page_hints	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
-request.header_order.events_hints	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
-request.header_order.cors	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
-request.header_order.cors_hints	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
-request.header_order.worker	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
-request.header_order.preflight	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
+request.header_order.page	=	after a redirect Chromium sends the hints last; Gomium keeps this order
+request.header_order.in_page	=	after a redirect Chromium sends the hints last; Gomium keeps this order
+request.header_order.in_page_hints	=	after a redirect Chromium sends the hints last; Gomium keeps this order
+request.header_order.events_hints	=	after a redirect Chromium sends the hints last; Gomium keeps this order
+request.header_order.cors	=	after a redirect Chromium sends the hints last; Gomium keeps this order
+request.header_order.cors_hints	=	after a redirect Chromium sends the hints last; Gomium keeps this order
+request.header_order.worker	=	after a redirect Chromium sends the hints last; Gomium keeps this order
+request.header_order.preflight	=	after a redirect Chromium sends the hints last; Gomium keeps this order
 
-connection.sender	go	Go's network code. The sending as Chromium does it is ready, but not tried enough
 connection.total	none	no limit
-
-http2.settings	ENABLE_PUSH=0 INITIAL_WINDOW_SIZE=4194304 MAX_FRAME_SIZE=1048576 MAX_HEADER_LIST_SIZE=10485760	as measured: those of Go's network code
-http2.connection_window	1073741824	as measured: that of Go's network code
-http2.pseudo_headers	:authority :method :path :scheme	that of Go's network code
 
 tls.hello	Go	always in the same order
 
@@ -154,7 +149,8 @@ preference.generated.cookie_default_content_setting	none	made from other setting
 preference.generated.third_party_cookie_blocking_setting	none	made from other settings, not kept itself
 preference.enable_do_not_track	=	never sent, which is the default; there is no switch
 preference.universal_optout.enabled	=	never sent, which is the default; there is no switch
-preference.search.suggest_enabled	none	nothing typed is sent before Enter; suggestions come from history and bookmarks
+preference.search.suggest_enabled	false	nothing typed is sent before Enter; suggestions come from history and bookmarks
+search.warmup	-	nothing is asked of the search engine before Enter
 preference.url_keyed_anonymized_data_collection.enabled	=	needs Google's servers or an account, which comes to the same
 preference.price_tracking.email_notifications_enabled	=	needs Google's servers or an account, which comes to the same
 preference.browser.enable_spellchecking	none	Gomium checks no spelling
@@ -187,16 +183,10 @@ preference.profile.content_settings.enable_quiet_permission_ui.notifications	=	G
 preference.safety_hub.unused_site_permissions_revocation.enabled	none	needs Google's lists and a key; a plain Chromium has none
 preference.compose.proactive_nudge_enabled	none	needs Google's servers and an account; a plain Chromium shows nothing of it
 preference.compose.proactive_nudge_disabled_sites_with_time	none	needs Google's servers and an account; a plain Chromium shows nothing of it
-preference.browser.clear_data.browsing_history	none	there is no page to clear data with
-preference.browser.clear_data.download_history	none	there is no page to clear data with
-preference.browser.clear_data.cache	none	there is no page to clear data with
-preference.browser.clear_data.cookies	none	every cookie is taken; there is no incognito
 preference.browser.clear_data.passwords	none	Gomium has no password manager
 preference.browser.clear_data.form_data	none	there is no page to clear data with
-preference.browser.clear_data.site_settings	none	there is no page to clear data with
 preference.browser.clear_data.hosted_apps_data	none	there is no page to clear data with
 preference.browser.clear_data.skills	none	there is no page to clear data with
-preference.browser.clear_data.time_period	none	there is no page to clear data with
 preference.settings.a11y.enable_accessibility_image_labels	=	no such help yet, which comes to the same
 preference.accessibility.captions.text_size	none	Gomium draws no captions of its own
 preference.accessibility.captions.text_font	none	Gomium draws no captions of its own

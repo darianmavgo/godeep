@@ -52,6 +52,9 @@ type hashWrite struct {
 	key   string
 	value []byte // nil: only the meta, and without that only the use time
 	meta  json.RawMessage
+	drop  func(key string) bool // not nil: the entries that go
+
+	forget *hashForget // nil: none; the others are empty then
 }
 
 const (
@@ -208,7 +211,11 @@ func (f *HashFile) unwritten(key string) (e HashEntry, missing bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e.Key = key
+	gone := false // from the database too
 	for _, w := range f.pending {
+		if w.drop != nil && w.drop(key) {
+			e, gone = HashEntry{Key: key}, true
+		}
 		if w.key == key && w.value != nil {
 			e.Value = w.value
 		}
@@ -217,7 +224,7 @@ func (f *HashFile) unwritten(key string) (e HashEntry, missing bool) {
 		}
 	}
 	e.Value = slices.Clone(e.Value)
-	return e, e.Value == nil && f.loaded && !f.known[KeyHash(key)]
+	return e, e.Value == nil && (gone || f.loaded && !f.known[KeyHash(key)])
 }
 
 func (f *HashFile) get(st *sqlite3.Stmt, key string) (HashEntry, bool, error) {
@@ -247,13 +254,17 @@ func (f *HashFile) Put(key string, value []byte, meta json.RawMessage) {
 	if value == nil {
 		value = []byte{}
 	}
-	f.write(hashWrite{key, value, meta})
+	f.write(hashWrite{key: key, value: value, meta: meta})
 }
 
 // SetMeta replaces key's meta a moment later, if key is there then.
 func (f *HashFile) SetMeta(key string, meta json.RawMessage) {
 	f.write(hashWrite{key: key, meta: meta})
 }
+
+// Drop removes the entries whose key which picks, a moment later; Get doesn't
+// find them from now on. which may be called on any goroutine.
+func (f *HashFile) Drop(which func(key string) bool) { f.write(hashWrite{drop: which}) }
 
 func (f *HashFile) write(w hashWrite) {
 	f.mu.Lock()
@@ -317,9 +328,21 @@ func (f *HashFile) flush(ctx context.Context, high int64) bool {
 	put := map[int64]bool{}
 	err := f.c.s.tx(ctx, true, func(db *sqlite3.Conn) error {
 		for _, w := range batch {
+			if g := w.forget; g != nil {
+				if err := hashForgetIn(db, g.prefix, g.since); err != nil {
+					return err
+				}
+				continue
+			}
 			h := KeyHash(w.key)
 			var err error
 			switch {
+			case w.drop != nil:
+				var went []int64
+				went, err = hashDropIn(db, w.drop)
+				for _, h := range went {
+					put[h] = false
+				}
 			case int64(len(w.value)+len(w.key)+len(w.meta)) > high/8:
 			case w.value != nil:
 				put[h] = true
@@ -336,6 +359,11 @@ func (f *HashFile) flush(ctx context.Context, high int64) bool {
 		return nil
 	})
 	f.failed(ctx, err)
+	for _, w := range batch {
+		if w.forget != nil {
+			w.forget.done <- err
+		}
+	}
 	f.mu.Lock()
 	f.pending = slices.Delete(f.pending, 0, n) // also what can't be written
 	f.bytes -= size

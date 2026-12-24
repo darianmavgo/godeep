@@ -24,3 +24,16 @@ func TestNoStore(t *testing.T) {
 		}
 	}
 }
+
+// TestRowsOfKeeping: the back_forward rows of browser_settings say how pages are
+// kept.
+func TestRowsOfKeeping(t *testing.T) {
+	m := mode.Chromium()
+	if got, want := KeepingOf(m), (Keeping{Pages: 6, For: 10 * time.Minute, NoStoreFor: 3 * time.Minute}); got != want {
+		t.Errorf("Chromium: %+v, want %+v", got, want)
+	}
+	m = m.With("back_forward.pages", "2").With("back_forward.seconds", "30").With("back_forward.no_store_seconds", "7")
+	if got, want := KeepingOf(m), (Keeping{Pages: 2, For: 30 * time.Second, NoStoreFor: 7 * time.Second}); got != want {
+		t.Errorf("changed rows: %+v, want %+v", got, want)
+	}
+}

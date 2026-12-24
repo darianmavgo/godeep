@@ -4,7 +4,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"sync/atomic"
 )
 
 // Unit is how a length is stored before layout resolves it.
@@ -48,52 +47,19 @@ type Length struct {
 }
 
 // DefaultViewportW and DefaultViewportH are fallback viewport dimensions used
-// when SetViewport has not been called.
+// of a page whose window is not known.
 const (
 	DefaultViewportW = 1280.0
 	DefaultViewportH = 800.0
 	RootFontSize     = 16.0
 )
 
-var (
-	activeViewportW atomic.Uint64
-	activeViewportH atomic.Uint64
-)
-
-// SetViewport updates the active CSS viewport dimensions used by viewport units
-// (vw, vh, dvh, vmin, vmax) and dynamic @media evaluation.
-func SetViewport(w, h float64) {
-	if w > 0 {
-		activeViewportW.Store(math.Float64bits(w))
-	}
-	if h > 0 {
-		activeViewportH.Store(math.Float64bits(h))
-	}
-}
-
-// Viewport returns the active CSS viewport dimensions (or DefaultViewportW/H).
-func Viewport() (w, h float64) {
-	w = DefaultViewportW
-	h = DefaultViewportH
-	if bits := activeViewportW.Load(); bits != 0 {
-		if v := math.Float64frombits(bits); v > 0 {
-			w = v
-		}
-	}
-	if bits := activeViewportH.Load(); bits != 0 {
-		if v := math.Float64frombits(bits); v > 0 {
-			h = v
-		}
-	}
-	return w, h
-}
-
-// Resolve converts l to pixels using the active viewport. percentBase is the
+// Resolve converts l to pixels. A computed style has pixels already where a sheet
+// says vw and the like (Screen.toPx), so it needs no window. percentBase is the
 // containing-block size; pass a negative percentBase when a percentage cannot
 // be resolved. UnitNumber resolves to Value itself (not pixels).
 func Resolve(l Length, fontSize, percentBase float64) (float64, bool) {
-	vw, vh := Viewport()
-	return ResolveViewport(l, fontSize, percentBase, vw, vh)
+	return ResolveViewport(l, fontSize, percentBase, DefaultViewportW, DefaultViewportH)
 }
 
 // ResolveViewport converts l to pixels against explicit viewport dimensions.
@@ -523,8 +489,7 @@ func evalCalcExprVP(expr string, fontSize, percentBase, vw, vh float64) (float64
 }
 
 func evalCalcExpr(expr string, fontSize, percentBase float64) (float64, bool) {
-	vw, vh := Viewport()
-	return evalCalcExprVP(expr, fontSize, percentBase, vw, vh)
+	return evalCalcExprVP(expr, fontSize, percentBase, DefaultViewportW, DefaultViewportH)
 }
 
 type calcParser struct {

@@ -195,7 +195,7 @@ func TestStartPageClicks(t *testing.T) {
 		t.Error("a click outside left the menu open")
 	}
 	menu("more", 1241, 63)
-	item("New tab")
+	item("New &tab")
 	if win.Tabs() != 2 {
 		t.Fatalf("New tab made %d tabs", win.Tabs())
 	}

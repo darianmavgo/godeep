@@ -66,7 +66,9 @@ func TestSearchFrom(t *testing.T) {
 	w.ac.query = "cat"
 	w.ac.items = []urlSuggestion{{Kind: suggestBookmark}, {Kind: suggestHistory, URL: "https://cat.test/"}, {Kind: suggestHistory, Title: "Cats"}}
 	by := w.searchFrom("x")
-	if want := []search.Subtype{search.BookmarkTitle, search.HistoryURL, search.HistoryTitle}; by.Took < time.Second || !slices.Equal(by.Shown, want) {
+	if want := []search.Subtype{search.BookmarkTitle, search.HistoryURL, search.HistoryTitle}; by.Took < time.Second || !slices.EqualFunc(by.Shown, want, func(r search.Row, s search.Subtype) bool {
+		return r.Type == search.TypeNative && slices.Equal(r.Subtypes, []search.Subtype{s})
+	}) {
 		t.Errorf("%+v", by)
 	}
 	for at, page := range map[string]int{

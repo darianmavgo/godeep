@@ -256,6 +256,7 @@
 
   const open = new Map(); // id -> what the host tells it
   let last = 0;
+  const newID = () => ++last;
   // decoderClass makes a decoder of what kind says of it:
   //   chunks             what decode takes, by chunkClass
   //   configOf           (where, config) the configuration, checked
@@ -431,6 +432,6 @@
 
   return Object.assign((id, ...m) => open.get(id)?.(...m), {
     clones: all,
-    tools: { err, idl, reader, u32, i64, u64, text, oneOf, source, buffers, gone, bytesOf, checkMoves, want, chunkClass, decoderClass },
+    open, tools: { err, idl, reader, u32, i64, u64, text, oneOf, source, buffers, gone, bytesOf, checkMoves, want, chunkClass, decoderClass, newID },
   });
 })

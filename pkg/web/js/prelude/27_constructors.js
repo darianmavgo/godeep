@@ -16,7 +16,7 @@
     InstallResultEvent: { result: "aborted" }, InterestEvent: { source: null }, MIDIConnectionEvent: { port: null }, MIDIMessageEvent: { data: null },
     PaymentRequestUpdateEvent: {}, SpeechRecognitionErrorEvent: { error: "", message: "" }, SpeechRecognitionEvent: { resultIndex: 0, results: null },
     VirtualKeyboardGeometryChangeEvent: {},
-    BeforeInstallPromptEvent: {}, BlobEvent: { data: null, timecode: 0 }, ContentVisibilityAutoStateChangeEvent: { skipped: false },
+    BeforeInstallPromptEvent: {}, ContentVisibilityAutoStateChangeEvent: { skipped: false },
     FontFaceSetLoadEvent: { fontfaces: [] }, FormDataEvent: { formData: null }, GamepadEvent: { gamepad: null },
     IDBVersionChangeEvent: { oldVersion: 0, newVersion: null }, MediaEncryptedEvent: { initDataType: "", initData: null },
     MediaStreamEvent: { stream: null }, MediaStreamTrackEvent: { track: null }, NavigationCurrentEntryChangeEvent: { navigationType: null, from: null },

@@ -25,6 +25,7 @@ type omniboxPointer struct {
 	hovered    bool
 	focused    bool // the field had focus before this frame's pointer events
 	focusAsked bool
+	told       bool // focusedBar has heard of the focus
 
 	pressing        bool
 	selectOnRelease bool
@@ -68,6 +69,10 @@ func (w *Tab) omniboxEvents(gtx layout.Context) {
 			o.hovered = false
 		case pointer.Press:
 			o.hovered = true
+			if e.Buttons == pointer.ButtonSecondary {
+				w.addressMenu(gtx, e.Position.Round())
+				continue
+			}
 			if e.Buttons != pointer.ButtonPrimary {
 				continue
 			}

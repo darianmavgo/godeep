@@ -86,6 +86,48 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 	if target == "" {
 		target = gomiumgio.HomeURL
 	}
+	var all gomiumgio.Profiles
+	b := &browser{ctx: ctx, opts: opts, st: st, profile: func() *gomiumgio.Profile {
+		return all.Use(m.WithoutPreferences(), func() *fetch.Fetcher { return f })
+	}}
+	b.open(target, nil)
+	return b.wait()
+}
+
+// browser is the windows of this program. They share one profile, and the
+// program ends with the last of them.
+type browser struct {
+	ctx     context.Context
+	opts    *gomium.CLIOptions
+	st      *settings.Store
+	profile func() *gomiumgio.Profile
+
+	wg  sync.WaitGroup
+	mu  sync.Mutex
+	err error
+}
+
+// open opens one more window. The one that asks for it is still open.
+func (b *browser) open(target string, made func(*gomiumgio.Window)) {
+	b.wg.Add(1)
+	profile := b.profile() // before the window that asks can close
+	go func() {
+		defer b.wg.Done()
+		if err := b.window(profile, target, made); err != nil {
+			b.mu.Lock()
+			b.err = errors.Join(b.err, err)
+			b.mu.Unlock()
+		}
+	}()
+}
+
+func (b *browser) wait() error {
+	b.wg.Wait()
+	return b.err
+}
+
+// window runs a window until it is closed.
+func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*gomiumgio.Window)) error {
 	win := new(app.Window)
 	win.Option(app.Title("Gomium"), app.Size(1400, 900))
 	frame := ownFrame(win)
@@ -99,29 +141,28 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 			if err != nil {
 				return "", err
 			}
-			to := filepath.Join(home, "Downloads", filepath.Base(name))
-			out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644) // never over another file
-			if err != nil {
-				return "", err
-			}
-			_, err = out.Write(data)
-			return to, errors.Join(err, out.Close())
+			return saveIn(filepath.Join(home, "Downloads"), name, data)
 		},
-		Fetcher:  f,
-		Store:    st,
-		NoVP9:    !gomium.VP9(ctx, st, false),
-		MediaLog: func(s string) { fmt.Fprintln(os.Stderr, "gomium:", s) },
-		Go:       func(_ string, fn func()) { go fn() },
-		Close:    func() { win.Perform(system.ActionClose) },
+		Files:     &gomiumgio.FileManager{Exists: isFile, Show: showFile},
+		NewWindow: b.open,
+		Profile:   profile,
+		Store:     b.st,
+		NoVP9:     !gomium.VP9(b.ctx, b.st, false),
+		MediaLog:  func(s string) { fmt.Fprintln(os.Stderr, "gomium:", s) },
+		Go:        func(_ string, fn func()) { go fn() },
+		Close:     func() { win.Perform(system.ActionClose) },
 
 		Frame:      frame.strip,
 		Fullscreen: &gomiumgio.Fullscreen{Set: frame.setFull, On: frame.isFull},
 	}
-	if out := speakers.New(); out != nil && !opts.MuteAudio {
+	if out := speakers.New(); out != nil && !b.opts.MuteAudio {
 		out.Log = gopt.MediaLog
 		gopt.Sound, gopt.SoundDelay, gopt.SoundClock = out.Play, out.Delay(), out.Delay
 	}
 	w := gomiumgio.New(th, gopt, target)
+	if made != nil {
+		made(w)
+	}
 	defer w.Closed()
 	go func() {
 		for range w.Wake() {
@@ -133,6 +174,10 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		switch e := win.Event().(type) {
 		case app.DestroyEvent:
 			return e.Err
+		case *app.ClosingEvent:
+			if !w.MayClose() {
+				e.Abort()
+			}
 		case app.ConfigEvent:
 			frame.configured(e.Config)
 		case app.FrameEvent:
