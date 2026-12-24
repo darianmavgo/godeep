@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-932 capabilities of 158 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+933 capabilities of 158 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1622,7 +1622,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Requests as Chromium sends them | 2026-12-24 08:58 |  |  | In the image, but switched off (connection.sender go) until it has run on the saved sites. The test that once ended early did so because it gave a second connection the same pipe; it waits for the requests now, and passes 40 times. |
+| Requests as Chromium sends them | 2026-12-24 08:58 |  |  | On by default in chromium162 and gomium162; connection.sender go is the way back. Tried on this PC with the saved files of 3 sites over HTTP/1 and HTTP/2: 35172 answers each way, none wrong, as fast as Go's own, the 3 pages the same; 100 MB both ways. Not run on the Mac. Left: after a redirect Chromium sends the hints last; TLS is still Go's. |
 
 ## `pkg/webm`
 

@@ -67,7 +67,7 @@ var effects = map[string]effect{
 	"request.search_capabilities":      {"", "", "pkg/web/fetch: TestRowsOfTheNetwork"},
 	"request.max_redirects":            {"2", inJS + "more.hops", "throws"},
 
-	"connection.sender":       {"chromium", inReq + "/index.html (order)", "sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest"},
+	"connection.sender":       {"go", inReq + "/index.html (order)", ":authority :method :path :scheme"},
 	"connection.per_host":     {"", "", "pkg/web/fetch: TestRowsOfTheNetwork"},
 	"connection.idle_seconds": {"", "", "pkg/web/fetch: TestRowsOfTheNetwork"},
 	"dns.cache_seconds":       {"", "", "pkg/web/fetch: TestRowsOfTheNetwork"},
@@ -237,7 +237,7 @@ func TestEveryRow(t *testing.T) {
 		}
 	}
 	// Those that hide what others do go in a round of their own.
-	rounds := []map[string]string{{}, {"cookies.per_domain": "60"}, {"cookies.purged_per_domain": "25"}}
+	rounds := []map[string]string{{}, {"connection.sender": "go"}, {"cookies.per_domain": "60"}, {"cookies.purged_per_domain": "25"}}
 	for k, e := range effects {
 		if e.in != "" && !slices.ContainsFunc(rounds[1:], func(r map[string]string) bool { _, ok := r[k]; return ok }) {
 			rounds[0][k] = e.value

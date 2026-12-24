@@ -112,11 +112,13 @@ func Parse(text string) (*Table, error) {
 		case (len(f) == 2 || len(f) == 3) && at != "":
 			if _, ok := t.Values[at][f[0]]; ok {
 				err = errors.New("the value is there already")
+			} else if f[1] == "=" && len(f) == 2 {
+				err = errors.New("= needs a note: without one the line says nothing")
 			} else if len(f) == 3 {
 				if t.Notes[at] == nil {
 					t.Notes[at] = map[string]string{}
 				}
-				name, _, _ := strings.Cut(f[0], "@") // one note for all platforms
+				name, _, _ := strings.Cut(f[0], "@")       // one note for all platforms
 				if t.Notes[at][name] = f[2]; f[1] == "=" { // its parent's
 					continue
 				}

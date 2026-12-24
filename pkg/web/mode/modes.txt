@@ -146,19 +146,19 @@ request.header_order.worker	host connection proxy-connection content-length prag
 key	request.header_order.preflight	partly	net/http/http_request_headers.cc	-	the question before a request to another site, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
 request.header_order.preflight	host connection proxy-connection content-length pragma cache-control accept access-control-request-method access-control-request-headers access-control-request-private-network origin user-agent sec-fetch-mode sec-fetch-site sec-fetch-dest * referer accept-encoding accept-language priority
 
-key	connection.sender	partly	net/spdy/spdy_session.cc	-	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it; go until it has been tried on saved sites
-connection.sender	not yet: chromium
+key	connection.sender	used	net/spdy/spdy_session.cc	-	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it
+connection.sender	chromium
 key	connection.per_host	used	net/socket/client_socket_pool_manager.cc	g_max_sockets_per_group	HTTP/1 connections to one host
 connection.per_host	6
 key	connection.total	not used yet	net/socket/client_socket_pool_manager.cc	-	Go's transport has no limit for all servers together
 connection.total	256
 key	connection.idle_seconds	used	net/socket/client_socket_pool.cc	-	how long a used one is kept
 connection.idle_seconds	300
-key	http2.settings	partly	net/http/http_network_session.cc	-	with connection.sender go: those of Go
+key	http2.settings	used	net/http/http_network_session.cc	-	with connection.sender go: those of Go
 http2.settings	HEADER_TABLE_SIZE=65536 ENABLE_PUSH=0 INITIAL_WINDOW_SIZE=6291456 MAX_HEADER_LIST_SIZE=262144
-key	http2.connection_window	partly	net/spdy/spdy_session.h	kSpdySessionMaxRecvWindowSize	the first WINDOW_UPDATE
+key	http2.connection_window	used	net/spdy/spdy_session.h	kSpdySessionMaxRecvWindowSize	the first WINDOW_UPDATE, with connection.sender chromium
 http2.connection_window	15663105
-key	http2.pseudo_headers	partly	net/spdy/spdy_http_utils.cc	-	with connection.sender go: :authority :method :path :scheme
+key	http2.pseudo_headers	used	net/spdy/spdy_http_utils.cc	-	with connection.sender go: :authority :method :path :scheme
 http2.pseudo_headers	:method :authority :scheme :path
 key	tls.hello	not used yet	net/socket/ssl_client_socket_impl.cc	permute_extensions	BoringSSL's, with GREASE and shuffled extensions; Gomium has that of Go
 tls.hello	BoringSSL

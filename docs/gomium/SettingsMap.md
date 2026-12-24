@@ -84,7 +84,7 @@ a choice.
 | 41 | Priorities of requests | from page state (`net/spdy/spdy_http_utils.cc`) | rows `request.priority.*` | not a value but a rule | the rule in code, the rows only for modes |
 | 42 | Kept about servers | files of the profile: Alt-Svc, HSTS, Accept-CH | in memory only | they are state, not settings | keep them in godeep.db |
 | 43 | Limits only Gomium has | none | `limits.*` (frames, answers and socket messages: a part of the memory), `maxWorkers` 64, `maxTabs` 64, `maxWebFonts`, `maxInflated` | one address space: a page could take all of the memory | raise them step by step with a budget for a whole tab; frames, answers and buffers are done |
-| 44 | Who sends requests | Chromium's own network code | `connection.sender`, `tls.hello` | exists only while there are two ways | the row goes with the old way |
+| 44 | Who sends requests | Chromium's own network code | `connection.sender`, `tls.hello` | chromium since 2026-12-24; go is the way back | the row goes with the old way |
 | 45 | JIT | `JAVASCRIPT_JIT`, `JAVASCRIPT_OPTIMIZER`, by site | `native_loops` in godeep.db, for all | another meaning | map to the optimizer setting once the engine has more than loops |
 | 46 | On purpose | | `navigator.webdriver` | says truly when a program drives it | stays |
 
