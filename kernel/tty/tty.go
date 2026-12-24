@@ -152,7 +152,7 @@ func (t *TTY) ReadLine(ctx context.Context) (string, error) {
 }
 
 func (t *TTY) echoStr(s string) {
-	if t.echo {
+	if t.echo && s != "" {
 		io.WriteString(t, s)
 	}
 }
@@ -185,8 +185,13 @@ func cols(b []byte) int { return utf8.RuneCount(b) }
 // redrawTail prints the line from the cursor on, plus extra blanks to cover
 // what was there, and moves the cursor back.
 func (e *editor) redrawTail(extra int) {
-	e.out(string(e.line[e.pos:]) + strings.Repeat(" ", extra))
-	e.back(cols(e.line[e.pos:]) + extra)
+	e.out(e.tail(extra))
+}
+
+// tail is what redrawTail prints. An edit prints it together with what comes
+// before, so that no frame shows half of it.
+func (e *editor) tail(extra int) string {
+	return string(e.line[e.pos:]) + strings.Repeat(" ", extra) + strings.Repeat("\b", cols(e.line[e.pos:])+extra)
 }
 
 // typed takes a byte of typed text: ASCII at once, UTF-8 once its
@@ -217,9 +222,8 @@ func (e *editor) insert(b byte) { e.typed(b) }
 
 func (e *editor) insertBytes(c []byte) {
 	e.line = append(e.line[:e.pos], append(append([]byte(nil), c...), e.line[e.pos:]...)...)
-	e.out(string(c))
 	e.pos += len(c)
-	e.redrawTail(0)
+	e.out(string(c) + e.tail(0))
 }
 
 func (e *editor) backspace() {
@@ -229,8 +233,7 @@ func (e *editor) backspace() {
 	_, n := utf8.DecodeLastRune(e.line[:e.pos])
 	e.line = append(e.line[:e.pos-n], e.line[e.pos:]...)
 	e.pos -= n
-	e.back(1)
-	e.redrawTail(1)
+	e.out("\b" + e.tail(1))
 }
 
 func (e *editor) del() {

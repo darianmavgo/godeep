@@ -491,7 +491,8 @@ func (p *Page) mediaType(t string) string {
 		}
 		return ""
 	}
-	if mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" {
+	webm := mime == "video/webm" || mime == "audio/webm"
+	if !webm && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" {
 		return ""
 	}
 	codecs := ""
@@ -526,6 +527,13 @@ func (p *Page) mediaType(t string) string {
 	for _, c := range strings.Split(codecs, ",") {
 		c = strings.TrimSpace(c)
 		switch {
+		case webm && (strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "mp4a")):
+			return ""
+		case c == "opus":
+		case webm && (c == "vp9" || strings.HasPrefix(c, "vp09.00.")):
+			if p.videoDecoder == nil {
+				return ""
+			}
 		case p.mediaCodec(c):
 		case c == "avc1.42001e" || c == "avc1.42e01e":
 			// Without a decoder for it, "maybe" and not "": players (YouTube's)
@@ -1309,16 +1317,12 @@ func (p *Page) stepSound(pl *mediaPlayer) {
 	})
 }
 
-// soundDecoder decodes one sample of a track after the other.
-type soundDecoder interface {
-	Decode(sample []byte) ([][]float32, error)
-}
-
 // soundStream turns a player's sound into samples for the speakers.
 type soundStream struct {
 	pl          *mediaPlayer
 	d           soundDecoder
 	frameRate   float64
+	warm        int // of openSound
 	track       *mp4.Track
 	left, right []float32
 	place, step float64 // in left
@@ -1370,29 +1374,28 @@ func (s *soundStream) fill() {
 		return
 	}
 	f := b.samples[i]
-	var warm []mediaSample // to decode first
-	if f.track.Codec == "mp3" && (jumped || f.track != s.track || s.d == nil) {
-		warm = append(warm, b.samples[max(0, i-mp3Warm):i]...)
+	var before []mediaSample // to decode first
+	if jumped && s.warm > 0 {
 		s.d = nil
+	}
+	if s.d == nil || f.track != s.track {
+		var err error
+		s.track = f.track
+		if s.d, s.frameRate, s.warm, err = openSound(f.track); err != nil {
+			s.d = nil
+		}
+		before = append(before, b.samples[max(0, i-s.warm):i]...)
 	}
 	pl.mu.Unlock()
 	s.at = f.end
-	if s.d == nil || f.track != s.track {
-		s.track, s.d = f.track, nil
-		if f.track.Codec == "mp3" {
-			s.d, s.frameRate = &mp3Decoder{}, float64(f.track.Rate)
-			for _, w := range warm {
-				_, _ = s.d.Decode(w.data)
-			}
-		} else if d, err := aac.NewDecoder(f.track.Config); err == nil {
-			s.d, s.frameRate = d, float64(d.Rate)
-		}
-	}
 	s.left, s.right, s.step = silence, silence, 1
 	if s.d == nil {
 		return
 	}
-	if out, err := s.d.Decode(f.data); err == nil && len(out) > 0 {
+	for _, b := range before {
+		_, _ = s.d.Decode(b.data)
+	}
+	if out, err := s.d.Decode(f.data); err == nil && len(out) > 0 && len(out[0]) > 0 {
 		s.left, s.right = aac.Stereo(out)
 		s.step = s.frameRate / soundRate * rate
 	}

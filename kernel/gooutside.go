@@ -125,6 +125,7 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 				Key: func(code uint16, mods byte) {
 					now := time.Now()
 					keys.Send(input.Event{Kind: input.KeyDown, Code: code, Mods: mods, Time: now})
+					typeKey(typer, code, mods)
 					keys.Send(input.Event{Kind: input.KeyUp, Code: code, Mods: mods, Time: now})
 				},
 				Hello: func(_ context.Context, peer gooutside.PeerInfo) gooutside.HelloInfo {
@@ -148,7 +149,7 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 						b, _ := dbg.captureFrame()
 						return b
 					}, func(inp gooutside.DesktopInput) {
-						deliverDesktopInput(keys, inp)
+						deliverDesktopInput(keys, typer, inp)
 					})
 				},
 			}
@@ -216,7 +217,24 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 	})
 }
 
-func deliverDesktopInput(keys *input.Broadcaster, inp gooutside.DesktopInput) {
+// typeKey types what a key sends a terminal. A keyboard's driver does the same:
+// windows get its events, terminals its bytes.
+func typeKey(typer byteTyper, code uint16, mods byte) {
+	if b := keyBytes(code, mods); typer != nil && len(b) > 0 {
+		typer.TypeBytes(b)
+	}
+}
+
+// keyBytes is what a terminal gets for a key: nothing for one with Command,
+// which is the desktop's.
+func keyBytes(code uint16, mods byte) []byte {
+	if code > 0xff || mods&(input.ModLGUI|input.ModRGUI) != 0 {
+		return nil
+	}
+	return input.Translate(byte(code), mods, false)
+}
+
+func deliverDesktopInput(keys *input.Broadcaster, typer byteTyper, inp gooutside.DesktopInput) {
 	if keys == nil {
 		return
 	}
@@ -238,6 +256,9 @@ func deliverDesktopInput(keys *input.Broadcaster, inp gooutside.DesktopInput) {
 			kind = input.KeyDown
 		}
 		keys.Send(input.Event{Kind: kind, Code: inp.KeyCode, Down: inp.Down, Mods: inp.Mods, Time: now})
+		if inp.Down {
+			typeKey(typer, inp.KeyCode, inp.Mods)
+		}
 	}
 }
 

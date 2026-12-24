@@ -162,6 +162,8 @@ func TestMediaFilesPlay(t *testing.T) {
 			http.ServeContent(w, r, "a.mp3", time.Time{}, bytes.NewReader(beepMP3))
 		case "/whole.mp4": // a server without Range
 			w.Write(beepAudio)
+		case "/a.webm":
+			http.ServeContent(w, r, "a.webm", time.Time{}, bytes.NewReader(beepWebM))
 		case "/bad.mp3":
 			fmt.Fprint(w, "<html>not here</html>")
 		default:
@@ -185,6 +187,7 @@ func TestMediaFilesPlay(t *testing.T) {
 		{srv.URL, "/away.mp3", true},
 		{srv.URL, other.URL + "/x.mp3", true},
 		{srv.URL, "/whole.mp4", true},
+		{srv.URL, "/a.webm", true},
 		{srv.URL, "/bad.mp3", false},
 		{srv.URL, "/gone.mp4", false},
 		{srv.URL, "file:///etc/passwd", false},

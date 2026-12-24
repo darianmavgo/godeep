@@ -292,18 +292,32 @@ func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh
 	if interactive {
 		eof = stdinEOF // an interactive session ends with its input
 	}
+	ended := false // by its client
 	select {
 	case <-child.Done():
 	case <-gone:
+		ended = true
 		child.Kill()
 	case <-eof:
+		ended = true
 		child.Kill()
 	case <-ctx.Done():
 		child.Kill()
 	}
 	<-child.Done()
 	status := uint32(0)
-	if err := child.Err(); err != nil && !errors.Is(err, proc.ErrKilled) {
+	switch err := child.Err(); {
+	case !ended && (errors.Is(err, proc.ErrKilled) || ctx.Err() != nil):
+		// Killed, or sshd was (the shell may then return without an error):
+		// not the success that status 0 says. RFC 4254, 6.10.
+		ch.SendRequest("exit-signal", false, ssh.Marshal(struct {
+			Signal     string
+			CoreDumped bool
+			Msg, Lang  string
+		}{Signal: "KILL", Msg: proc.ErrKilled.Error()}))
+		ch.CloseWrite()
+		return
+	case err != nil && !errors.Is(err, proc.ErrKilled):
 		status = 1
 	}
 	ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))

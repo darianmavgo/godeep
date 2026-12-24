@@ -148,7 +148,7 @@
     }
     setLiveSeekableRange() {}
     clearLiveSeekableRange() {}
-    static isTypeSupported(t) { return !!t && !/^\s*audio\/(mpeg|mp3)/i.test(t) && media("type", String(t)) === "probably"; }
+    static isTypeSupported(t) { return !!t && /^\s*(video|audio)\/(mp4|x-m4a)/i.test(t) && media("type", String(t)) === "probably"; }
     static get canConstructInDedicatedWorker() { return false; }
   }
   def("MediaSource", MediaSource);
@@ -342,7 +342,7 @@
   V.cancelVideoFrameCallback = function (id) { cancelAnimationFrame(frames.get(id)); frames.delete(id); };
 
   if (navigator.mediaCapabilities) navigator.mediaCapabilities.decodingInfo = (c) => {
-    const ok = ["video", "audio"].every((k) => !c[k] || media("type", String(c[k].contentType)) === "probably");
+    const ok = ["video", "audio"].every((k) => !c[k] || (c.type === "file" ? media("type", String(c[k].contentType)) === "probably" : MediaSource.isTypeSupported(String(c[k].contentType))));
     return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok, configuration: c });
   };
 
