@@ -1763,9 +1763,7 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	case key.NameTab:
 		w.webKeyInput(content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)})
 	case key.NameEscape:
-		if ws.focused != nil {
-			w.webKeyInput(content.KeyInputEvent{Key: "Escape"})
-		}
+		w.webKeyInput(content.KeyInputEvent{Key: "Escape"})
 	case key.NameReturn, key.NameEnter:
 		if ws.focused != nil {
 			w.activateFocusedElement()
