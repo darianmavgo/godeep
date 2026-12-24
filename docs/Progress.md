@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-801 capabilities of 148 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+802 capabilities of 149 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1442,6 +1442,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | time zone names per language | 2026-12-23 03:14 |  |  | Time zone names (short, long, generic and offset) follow ICU's rules with Chrome's own names in each language; Date's text uses the same names. 255 of V8's 287 Intl tests pass. Host tests only, not run on Parallels or the Mac |
 | try and for-of in optimized code | 2026-12-23 06:47 |  |  | Functions with try, catch, finally, for-of and array patterns are now optimized by Maglev and Turboshaft; an exception goes on in Ignition at its handler with the state at that point. PC microbenchmark: try 2x faster, for-of the same. The saved BBC page loads no faster (best 2.6 s before and after); YouTube not measured. mjsunit also passes with all functions optimized after 3 calls. Left: async functions and generators stay in the lower tiers. |
 | value layout | 2026-12-23 02:50 |  |  | A value takes 16 bytes, from 48, without unsafe code. The saved BBC News page loads in about 2.6 s on the PC, from 3.1 s, and allocates 1.7 GB, from 2.0 GB; many script benchmarks run 1.3 to 2 times as fast. mjsunit 4344 of 4410 and Intl 236 of 287, no regressions. Host only. |
+
+## `pkg/web/v8/maglev`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| classes in optimized code | 2026-12-24 08:10 |  |  | functions that create classes, and define fields and private methods, are optimized; before, they stayed in Sparkplug; test262 without new failures; no measurable gain on Best Buy; not yet run on GoDeep |
 
 ## `pkg/web/v8/turboshaft`
 
