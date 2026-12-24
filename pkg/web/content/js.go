@@ -1595,6 +1595,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return fetch.SafariUserAgent, nil
 	case "webdriver":
 		return p.fetcher != nil && p.fetcher.Automated != nil && p.fetcher.Automated(p.opened), nil
+	case "baseURL":
+		if p.Base != nil {
+			return p.Base.String(), nil
+		}
+		return "", nil
 	case "referrer":
 		return "", nil
 	case "cookie":
