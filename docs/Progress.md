@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-599 capabilities of 138 drivers and subsystems: 229 confirmed native, 10 seen on Parallels.
+600 capabilities of 138 drivers and subsystems: 229 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -53,6 +53,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | @supports, :dir() and :lang() | 2026-12-23 20:14 |  |  | Conditions are evaluated: Chrome's answer for 150 of 162 tried. Wikipedia's search icon and radio buttons now as in Chrome. CSS nesting is still missing. |
 | BBC load | 2026-12-23 20:52 |  |  | The load event of a picture no longer reaches the window, which made BBC hang in 1 of 7 loads; 12 of 12 finished after it. Its ad frame stays blank and there is a gap above the first stories |
+| Background tabs | 2026-12-23 21:51 |  |  | document.hidden, visibilityState, hasFocus and visibilitychange tell a page and its frames when their tab is behind another; it has no animation frames there and runs its scripts once a second, or once a minute after 5 minutes without media or a pop-up. Not run on the Mac yet |
 | CSS gradients and layered backgrounds | 2026-12-23 20:14 |  |  | Linear, radial, conic and repeating gradients, several layers, background-clip:text and masks look as in Chrome on 26 examples. Not yet seen on Parallels or the Mac. |
 | GitHub sign-in, Origin/Referer form POSTs, Tab cycling, and godeep.db cookie persistence | 2026-12-21 17:19 |  |  | Added Origin, Referer, InitiatorOrigin, Sec-Fetch-Mode/Dest/Site to FormSubmission & LoadFormPost/SubmitWebForm, wrapped external req.Client with wrapRoundTrip, stripped POST-only Origin/Content-Type on 302/303 redirects while preserving Set-Cookie, skipped hidden/display:none subtrees in Tab focus cycling, and wired CookieJar.AttachStore to godeep.db; verified live against https://github.com/login (200 OK, no 422 CSRF) and 3x across all 5 packages |
 | GoFar tells sites what it is | 2026-12-23 19:57 | n/a | 2026-12-23 20:15 | Also on nytimes.com, which refuses GoFar as Chrome (403) and serves it under its own name. On accounts.google.com GoFar gives its own name (GoFar/0.2), as Google's rules for sign-in ask: in requests, in those its pages and frames make, and in what their scripts read, with no client hints and no window.chrome. navigator.webdriver is true in webterm, in webref's checks and in a window that the look command has driven. Left: whether Google lets GoFar sign in (needs a person with an account); every other site still hears Chrome 136 on a Mac, and Facebook and Instagram look worse under GoFar's name. |

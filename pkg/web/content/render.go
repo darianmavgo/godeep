@@ -85,6 +85,7 @@ type Options struct {
 	origin              string                                                            // likewise; "" for that of the address
 	onSpend             func()
 	noPopups            bool
+	Hidden              bool // the page opens in a tab behind another
 	Opaque              bool // a sandbox whose origin is no other's
 	IframeDepth         int  // nesting guard for sub-frame loading
 
@@ -203,7 +204,7 @@ type Page struct {
 	everUsed            bool
 	onSpend             func() // tells the page around it that a click is spent
 	noPopups            bool   // its sandbox forbids them
-	unseen              bool   // TickUnseen runs
+	hidden              bool   // see SetHidden
 	scroll              scrolling
 	frames              map[*dom.Node]*frame // what the iframes show
 	fitting             bool                 // fitFrames runs
@@ -560,6 +561,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		win:                 opt.Window,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
+		hidden:              opt.Hidden,
 		bindWebRTC:          opt.BindWebRTC,
 		onUpdate:            opt.OnUpdate,
 		sound:               opt.Sound,

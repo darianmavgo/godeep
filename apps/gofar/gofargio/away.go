@@ -74,6 +74,7 @@ type heldEvent struct {
 func (w *Tab) sendAway(viewCSSW float64) {
 	w.runAway(viewCSSW, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
 		var t tickResult
+		p.SetHidden(false)
 		p.ShowMotion()
 		t.dirty, t.wait, t.wantsFrame = p.Tick()
 		return t, focused

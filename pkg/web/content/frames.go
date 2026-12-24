@@ -223,6 +223,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		IframeDepth:    p.iframeDepth + 1,
 		Opaque:         p.opaque || sandboxed(n),
 		Window:         win,
+		Hidden:         p.hidden,
 		onSpend: func() {
 			p.usedAt = time.Time{}
 			if p.onSpend != nil {
