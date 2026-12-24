@@ -106,6 +106,7 @@ type Options struct {
 	control             *swVersion  // the service worker of the page it inherits from
 	Hidden              bool        // the page opens in a tab behind another
 	quiet, away         bool        // see quietAway and frameAway
+	name                *frameName  // nil: not in a frame
 	from                use         // see carry
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
@@ -282,12 +283,13 @@ type Page struct {
 	above               func() bool // whether that page may play sound
 	onUsed              func(origin string)
 	onHeard             func()
-	onSpend             func()  // tells the page around it that a click is spent
-	noPopups            bool    // its sandbox forbids them
-	frameAllow          string  // the allow attribute of the frame that it is in
-	lead                leading // whether it may send the whole tab elsewhere
-	hidden              bool    // see SetHidden
-	quiet, away         bool    // see quietAway and frameAway
+	onSpend             func()     // tells the page around it that a click is spent
+	noPopups            bool       // its sandbox forbids them
+	frameAllow          string     // the allow attribute of the frame that it is in
+	lead                leading    // whether it may send the whole tab elsewhere
+	hidden              bool       // see SetHidden
+	quiet, away         bool       // see quietAway and frameAway
+	frameName           *frameName // nil: not in a frame
 	own                 *ownView
 	csp                 fetch.CSPs
 	cspAt               map[*dom.Node]int // how many of csp there were when the parser came to it, if not all
@@ -733,6 +735,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		hidden:              opt.Hidden,
 		quiet:               opt.quiet,
 		away:                opt.away,
+		frameName:           opt.name,
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
 		onUpdate:            opt.OnUpdate,

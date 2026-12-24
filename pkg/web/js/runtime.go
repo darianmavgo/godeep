@@ -63,6 +63,7 @@ type Runtime struct {
 	timerSeq int
 	rafs     []int
 	posted   chan func()
+	over     overflow // of PostAll
 	onPost   func()
 	pending  int // goroutine work in flight (fetches)
 
@@ -451,7 +452,7 @@ func (r *Runtime) Post(fn func()) {
 	if r == nil || fn == nil {
 		return
 	}
-	r.posted <- fn
+	r.posted <- r.withOver(fn)
 	if r.onPost != nil {
 		r.onPost()
 	}

@@ -16,7 +16,8 @@ import (
 
 // WebCodecs (w3.org/TR/webcodecs): pages that decode by themselves, with the
 // decoders of the player. webcodecs.js is what scripts see. Here is a queue
-// for each decoder, and a goroutine that works it.
+// for each decoder, and a goroutine that works it, and the sound. The pictures
+// are in webvideo.go.
 
 //go:embed webcodecs.js
 var webcodecsJS string
@@ -29,9 +30,9 @@ type codecHost struct {
 
 // codecJob is a piece of work for a decoder.
 type codecJob struct {
-	what  string // configure, decode or flush
-	n     float64
-	codec soundConfig
+	what  string  // configure, decode or flush
+	n     float64 // a flush's number, or when the data is for, in microseconds
+	codec codecConfig
 	data  []byte
 }
 
@@ -72,11 +73,20 @@ func (q *codecQueue) next(ctx context.Context) (codecJob, bool) {
 	}
 }
 
-// soundConfig is an AudioDecoderConfig.
-type soundConfig struct {
+// codecConfig is an AudioDecoderConfig or a VideoDecoderConfig.
+type codecConfig struct {
+	kind           string // sound or video
 	codec          string
 	rate, channels int
 	description    []byte
+}
+
+// codecWork is a decoder that is open. What it decodes it gives to the say
+// that it was opened with.
+type codecWork interface {
+	decode(ctx context.Context, j codecJob) error
+	flush(ctx context.Context) error // gives what it still has
+	close()
 }
 
 // startCodecs adds WebCodecs to the page's scripts.
@@ -94,7 +104,17 @@ func (p *Page) startCodecs() error {
 	if err != nil {
 		return err
 	}
-	_, err = p.Runtime.Call("__codecClones", h.handler)
+	if setup, err = iso.EvalInternal(ctx, webvideoJS, "webvideo.js"); err != nil {
+		return err
+	}
+	page, err := iso.Call(ctx, setup, value.Undefined(), []value.Value{host, h.handler})
+	if err != nil {
+		return err
+	}
+	if _, err = p.Runtime.Call("__codecClones", h.handler); err != nil {
+		return err
+	}
+	_, err = p.Runtime.Call("__videoFrames", page)
 	return err
 }
 
@@ -126,14 +146,13 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 		}
 		return 0
 	}
-	if args[0].Str() == "sound" { // whether there is a decoder for it
-		return value.FromBool(p.soundCodec(args[1].Str()) != "")
-	}
 	id := int(num(1))
 	q := h.open[id]
 	switch what := args[0].Str(); what {
-	case "configure": // [codec, rate, channels, description]
-		if len(args) < 6 {
+	case "sound": // [codec] -> whether there is a decoder for it
+		return value.FromBool(len(args) > 2 && p.soundCodec(args[2].Str()) != "")
+	case "configure": // [sound or video, codec, description, rate, channels]
+		if len(args) < 5 {
 			return none
 		}
 		if q == nil {
@@ -142,10 +161,10 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 			h.open[id] = q
 			p.spawn(func(context.Context) { p.workCodec(ctx, h, id, q) })
 		}
-		q.add(codecJob{what: what, codec: soundConfig{p.soundCodec(args[2].Str()), int(num(3)), int(num(4)), slices.Clone(bufferBytes(args[5]))}})
-	case "decode": // [bytes]
+		q.add(codecJob{what: what, codec: codecConfig{args[2].Str(), args[3].Str(), int(num(5)), int(num(6)), slices.Clone(bufferBytes(args[4]))}})
+	case "decode": // [bytes, microseconds]
 		if q != nil && len(args) > 2 {
-			q.add(codecJob{what: what, data: slices.Clone(bufferBytes(args[2]))})
+			q.add(codecJob{what: what, n: num(3), data: slices.Clone(bufferBytes(args[2]))})
 		}
 	case "flush": // [number]
 		if q != nil {
@@ -156,6 +175,10 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 			q.cancel()
 			delete(h.open, id)
 		}
+	default:
+		if len(args) > 2 {
+			return p.videoCall(what, args[2:])
+		}
 	}
 	return none
 }
@@ -163,7 +186,8 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 // workCodec does the jobs of q until ctx ends.
 func (p *Page) workCodec(ctx context.Context, h *codecHost, id int, q *codecQueue) {
 	rt := p.Runtime
-	tell := func(do func(say func(args ...value.Value))) {
+	// say sends a message to webcodecs.js: words, numbers, and bytes, which it keeps.
+	say := func(what ...any) {
 		if ctx.Err() != nil {
 			return
 		}
@@ -171,19 +195,32 @@ func (p *Page) workCodec(ctx context.Context, h *codecHost, id int, q *codecQueu
 			if h.open[id] != q { // it was stopped
 				return
 			}
-			do(func(args ...value.Value) {
-				if _, err := rt.V8().Call(p.ctxOrBG(), h.handler, value.Undefined(), append([]value.Value{value.FromNumber(float64(id))}, args...)); err != nil {
-					p.AddConsole("error", err.Error())
+			args := []value.Value{value.FromNumber(float64(id))}
+			for _, v := range what {
+				switch v := v.(type) {
+				case string:
+					args = append(args, value.FromString(v))
+				case []byte:
+					args = append(args, rt.V8().NewArrayBuffer(v))
+				case int:
+					args = append(args, value.FromNumber(float64(v)))
+				case int64:
+					args = append(args, value.FromNumber(float64(v)))
+				case float64:
+					args = append(args, value.FromNumber(v))
 				}
-			})
+			}
+			if _, err := rt.V8().Call(p.ctxOrBG(), h.handler, value.Undefined(), args); err != nil {
+				p.AddConsole("error", err.Error())
+			}
 		})
 	}
-	fail := func(what string, err error) {
-		tell(func(say func(...value.Value)) {
-			say(value.FromString(what), value.FromString(err.Error()))
-		})
-	}
-	var d *rawSound
+	var d codecWork
+	defer func() {
+		if d != nil {
+			d.close()
+		}
+	}()
 	for {
 		j, ok := q.next(ctx)
 		if !ok {
@@ -191,26 +228,49 @@ func (p *Page) workCodec(ctx context.Context, h *codecHost, id int, q *codecQueu
 		}
 		switch j.what {
 		case "configure":
+			if d != nil {
+				if err := d.flush(ctx); err != nil {
+					say("failed", err.Error())
+					return
+				}
+				d.close()
+				d = nil
+			}
 			var err error
-			if d, err = openRawSound(j.codec); err != nil {
-				fail("unsupported", err)
+			if j.codec.kind == "video" {
+				var v *rawVideo
+				if v, err = p.openRawVideo(j.codec, say); err == nil {
+					d = v
+				}
+			} else {
+				j.codec.codec = p.soundCodec(j.codec.codec)
+				var s *rawSound
+				if s, err = openRawSound(j.codec, say); err == nil {
+					d = s
+				}
+			}
+			if err != nil {
+				say("unsupported", err.Error())
 				return
 			}
 		case "decode":
 			if d == nil {
 				return
 			}
-			out, err := d.decode(j.data)
-			if err != nil {
-				fail("failed", err)
+			say("decoding")
+			if err := d.decode(ctx, j); err != nil {
+				say("failed", err.Error())
 				return
 			}
-			tell(func(say func(...value.Value)) {
-				say(value.FromString("decoded"), rt.V8().NewArrayBuffer(out.data), value.FromString(out.format),
-					value.FromNumber(float64(out.rate)), value.FromNumber(float64(out.channels)), value.FromNumber(float64(out.frames)))
-			})
+			say("decoded")
 		case "flush":
-			tell(func(say func(...value.Value)) { say(value.FromString("flushed"), value.FromNumber(j.n)) })
+			if d != nil {
+				if err := d.flush(ctx); err != nil {
+					say("failed", err.Error())
+					return
+				}
+			}
+			say("flushed", j.n)
 		}
 	}
 }
@@ -235,7 +295,8 @@ func (p *Page) soundCodec(c string) string {
 
 // rawSound decodes sound for WebCodecs.
 type rawSound struct {
-	c     soundConfig
+	say   func(...any)
+	c     codecConfig
 	d     soundDecoder // nil: of plain numbers, or AAC whose first frame hasn't come
 	rate  float64
 	order []int // where the decoder has the channels, in the order of AudioData
@@ -249,8 +310,8 @@ type rawOut struct {
 	rate, channels, frames int
 }
 
-func openRawSound(c soundConfig) (*rawSound, error) {
-	r := &rawSound{c: c, rate: float64(c.rate)}
+func openRawSound(c codecConfig, say func(...any)) (*rawSound, error) {
+	r := &rawSound{c: c, say: say, rate: float64(c.rate)}
 	t := &mp4.Track{Kind: "soun", Rate: c.rate, Channels: c.channels, Config: c.description}
 	switch c.codec {
 	case "opus":
@@ -295,7 +356,18 @@ func openRawSound(c soundConfig) (*rawSound, error) {
 // there is no subwoofer.
 var fromCentre = []int{1, 2, 0, 5, 3, 4}
 
-func (r *rawSound) decode(b []byte) (rawOut, error) {
+func (r *rawSound) flush(context.Context) error { return nil }
+func (r *rawSound) close()                      {}
+
+func (r *rawSound) decode(_ context.Context, j codecJob) error {
+	out, err := r.sound(j.data)
+	if err == nil && out.frames > 0 {
+		r.say("output", out.data, out.format, out.rate, out.channels, out.frames)
+	}
+	return err
+}
+
+func (r *rawSound) sound(b []byte) (rawOut, error) {
 	if r.adts {
 		h, ok := readADTSHeader(b)
 		if !ok || h.head > len(b) {

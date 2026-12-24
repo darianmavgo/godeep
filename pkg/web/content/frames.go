@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -35,6 +36,33 @@ type frame struct {
 	spoke  bool       // it has sent a message
 	early  []string   // the messages for it from then until it has a page
 	before use        // of the page that was there before
+	name   *frameName
+}
+
+// frameName is a frame's window.name. It outlives the pages in the frame.
+type frameName struct {
+	mu   sync.Mutex
+	name string
+}
+
+func (n *frameName) get() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.name
+}
+
+func (n *frameName) set(s string) {
+	n.mu.Lock()
+	n.name = s
+	n.mu.Unlock()
+}
+
+// nameOf is the name of the frame in n, which begins as the element's.
+func (p *Page) nameOf(n *dom.Node) *frameName {
+	if f := p.frames[n]; f != nil && f.name != nil {
+		return f.name
+	}
+	return &frameName{name: n.Get("name")}
 }
 
 // frameSource is what a frame shows.
@@ -173,6 +201,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 			before = f.page.use()
 		}
 	}
+	name := p.nameOf(n)
 	p.closeFrame(n)
 	if p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || strings.TrimSpace(src.markup) == "" && src.incoming == nil {
 		if src.incoming != nil {
@@ -186,7 +215,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	}
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
-	f := &frame{src: src, cancel: cancel, asked: true, before: before}
+	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}
@@ -332,6 +361,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Hidden:         p.hidden,
 		quiet:          p.quietAway(n, f),
 		away:           p.frameAway(n),
+		name:           f.name,
 		ports:          p.hub(),
 		onSpend: func() {
 			p.usedAt.Store(0)
@@ -357,7 +387,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			if targetOrigin != "*" && targetOrigin != "" && (sealed || parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin)) {
 				return
 			}
-			rt.Post(func() {
+			rt.PostAll(func() {
 				f.spoke = true
 				_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, f.told(p, n))
 			})

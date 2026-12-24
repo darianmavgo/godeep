@@ -19,9 +19,20 @@
 
   // What pkg/web/content/media.js has for MediaSourceHandles: is, why one can't
   // be sent, send, which gives a text for it, and make.
-  let handles, codecs;
-  define(_int, "__codecClones", (c) => { codecs = c.clones; });
+  let handles;
   define(_int, "__mediaHandles", (h) => { handles = h; });
+  // cloners are the kinds of objects with bytes of their own:
+  //   name      the interface
+  //   is        (x) whether x is one
+  //   parts     (x) its bytes and what else there is of it, for JSON; null if it is closed
+  //   make      (bytes, ...others) one like it
+  //   closed    what is said of a closed one
+  //   stored    why it can't go into a database or the history, "" if it can
+  //   shut      (x) closes it after a transfer; without one it can't be transferred
+  const cloners = _int.__cloners;
+  delete _int.__cloners;
+  define(_int, "__codecClones", (c) => { cloners.push(...c.clones); });
+  const clonerOf = (x) => cloners.find((c) => c.is(x));
 
   // ---- Structured cloning ---------------------------------------------------
   // take turns a value into a tree of arrays, strings, numbers and booleans that
@@ -40,7 +51,7 @@
     else name = "#<" + ((x.constructor && x.constructor.name) || "Object") + ">";
     return new DOMException(what + name + " could not be cloned.", "DataCloneError");
   };
-  const take = (value, moved, side, what) => {
+  const take = (value, moved, side, what, stored) => {
     const seen = new Map();
     const names = (x, keys) => {
       const out = [];
@@ -68,16 +79,18 @@
         seen.set(x, seen.size);
         return ["V", kind, b, x.byteOffset, kind === "DataView" ? x.byteLength : x.length];
       }
-      if (moved.has(x) && !codecs?.is(x)) {
+      const cloner = clonerOf(x);
+      if (moved.has(x) && !cloner) {
         seen.set(x, seen.size);
         return [typeof moved.get(x) === "string" ? "K" : "P", moved.get(x)];
       }
       if (handles?.is(x)) throw new DOMException(what + "A MediaSourceHandle could not be cloned because it was not transferred.", "DataCloneError");
-      if (codecs?.is(x)) { // which plays on elsewhere, also after a transfer
-        const p = codecs.parts(x);
-        if (!p) throw new DOMException(what + "Cannot serialize closed AudioData.", "DataCloneError");
+      if (cloner) {
+        if (stored && cloner.stored) throw new DOMException(what + cloner.stored, "DataCloneError");
+        const p = cloner.parts(x);
+        if (!p) throw new DOMException(what + cloner.closed, "DataCloneError");
         seen.set(x, seen.size);
-        return ["W", bytes(p[0]), ...p.slice(1)];
+        return ["W", cloner.name, bytes(p[0]), ...p.slice(1)];
       }
       if (streamKind(x)) throw new DOMException(what + "A " + streamKind(x) + " could not be cloned because it was not transferred.", "DataCloneError");
       if (x instanceof MessagePort) throw new DOMException(what + "A MessagePort could not be cloned because it was not transferred.", "DataCloneError");
@@ -143,7 +156,12 @@
         case "P": out = Array.isArray(t[1]) ? streamOf(t[1][0], t[1].slice(1).map((i) => ports[i])) : ports[t[1]]; if (Array.isArray(t[1])) streams.push(out); break;
         case "C": out = _int.__cryptoKeys.make(t[1]); break;
         case "K": if (!g.MediaSourceHandle) throw new Error("not here"); out = handles.make(t[1]); streams.push(out); break;
-        case "W": if (!codecs) throw new Error("not here"); out = codecs.make(bytes(t[1]), ...t.slice(2)); break;
+        case "W": {
+          const c = cloners.find((c) => c.name === t[1]);
+          if (!c) throw new Error("not here");
+          out = c.make(bytes(t[2]), ...t.slice(3));
+          break;
+        }
         case "A": {
           out = new Array(t[1].length); seen.push(out);
           for (let i = 0; i < out.length; i++) out[i] = walk(t[1][i]);
@@ -275,7 +293,7 @@
     }
     return Array.from(list);
   };
-  const sent = (what, value, transfer, text, source) => {
+  const sent = (what, value, transfer, text, source, stored) => {
     const list = listOf(what, transfer), moved = new Map();
     let n = 0;
     const streams = [];
@@ -286,9 +304,8 @@
         moved.set(x, handles.key(x));
         return;
       }
-      if (moved.has(x)) throw new DOMException(what + (isBuffer(x) ? "ArrayBuffer" : streamKind(x) || "Message port") + " at index " + i + " is a duplicate of an earlier " + (isBuffer(x) ? "ArrayBuffer." : streamKind(x) ? "stream." : "port."), "DataCloneError");
-      if (codecs?.is(x)) {
-        if (!codecs.parts(x)) throw new DOMException(what + "Cannot transfer closed AudioData.", "DataCloneError");
+      if (moved.has(x)) throw new DOMException(what + (isBuffer(x) ? "ArrayBuffer" : clonerOf(x)?.name || streamKind(x) || "Message port") + " at index " + i + " is a duplicate of an earlier " + (isBuffer(x) ? "ArrayBuffer." : clonerOf(x) ? clonerOf(x).name + "." : streamKind(x) ? "stream." : "port."), "DataCloneError");
+      if (clonerOf(x)?.shut) {
         moved.set(x, -1);
       } else if (x instanceof MessagePort) {
         if (x === source) throw new DOMException(what + "Port at index " + i + " contains the source port.", "DataCloneError");
@@ -307,12 +324,12 @@
     const own = n;
     for (const [x, at] of streams) for (let i = at[0] === "TransformStream" ? 2 : 1; i > 0; i--) at.push(n++);
     const side = text ? null : [];
-    const tree = take(value, moved, side, what);
+    const tree = take(value, moved, side, what, stored);
     const ports = [];
     for (const x of list) {
       if (streamKind(x)) continue;
       if (handles?.is(x)) handles.send(x);
-      else if (codecs?.is(x)) x.close();
+      else if (clonerOf(x)) clonerOf(x).shut(x);
       else if (x instanceof MessagePort) ports.push(text ? leave(x) : pass(x));
       else if (typeof x.transfer === "function") {
         const to = x.transfer();
@@ -341,7 +358,7 @@
       return new MessageEvent("messageerror", { ...more });
     }
   };
-  define(_int, "__pack", (what, value, transfer) => sent(what, value, transfer, true));
+  define(_int, "__pack", (what, value, transfer, stored) => sent(what, value, transfer, true, undefined, stored));
   define(_int, "__unpack", (m, more) => eventOf(m, more));
   define(_int, "__unpackValue", (m) => got(m)[0]);
 

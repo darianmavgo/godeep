@@ -70,13 +70,18 @@ func (h *canvasHost) source(kind string, id int) (img image.Image, size image.Po
 	return img, size, readable
 }
 
-func (h *canvasHost) grab(img image.Image, size image.Point, readable bool) any {
+// wide is whether the colors of that picture are Display P3.
+func (h *canvasHost) wide(kind string, id int) bool {
+	return kind == "bitmap" && h.m[id] != nil && h.m[id].wide
+}
+
+func (h *canvasHost) grab(img image.Image, size image.Point, readable, wide bool) any {
 	w, hh := h.fit(size.X, size.Y)
 	if w == 0 {
 		return nil
 	}
 	c := newCanvas2d(w, hh)
-	c.taint = !readable
+	c.taint, c.wide = !readable, wide
 	full := [4]float64{0, 0, float64(w), float64(hh)}
 	c.drawImage(img, size, full, full, 1, true)
 	return []any{h.add(c), w, hh}
@@ -91,7 +96,7 @@ func (h *canvasHost) decode(b64 string) any {
 	if err != nil || img == nil {
 		return nil
 	}
-	return h.grab(img, img.Bounds().Size(), true)
+	return h.grab(img, img.Bounds().Size(), true, false)
 }
 
 func (h *canvasHost) draw(c *canvas2d, kind string, id int, alpha float64, smooth bool, r []float64) {
@@ -112,6 +117,9 @@ func (h *canvasHost) draw(c *canvas2d, kind string, id int, alpha float64, smoot
 		return
 	}
 	c.taint = c.taint || !readable
+	if wide := h.wide(kind, id); wide != c.wide {
+		img = inSpace(copyRGBA(img, img.Bounds()), wide, c.wide)
+	}
 	c.drawImage(img, size, src, dst, alpha, smooth)
 }
 
