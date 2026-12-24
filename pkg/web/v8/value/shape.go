@@ -295,6 +295,14 @@ func NewObjectFor(n int32, tree *ShapeTree, proto *Object) *Object {
 	return o
 }
 
+// Become makes o, which scripts may hold, what w is, which none does.
+func (o *Object) Become(w *Object) {
+	o.Moved()
+	head, weak := o.head, o.weak // what collections know it by
+	*o = *w
+	o.head, o.weak = head, weak
+}
+
 // Self returns the JavaScript value o stands for: the function or array that
 // owns it, or the object itself.
 func (o *Object) Self() Value {
@@ -417,6 +425,20 @@ func (o *Object) Define(key string, v Value, flags PropFlags) {
 		return
 	}
 	o.add(key, v, flags)
+}
+
+// List makes the own configurable properties of o enumerable, other than
+// symbols and those that skip reports.
+func (o *Object) List(skip func(key string) bool) {
+	if o == nil {
+		return
+	}
+	for i := 0; i < len(o.Shape.entries); i++ {
+		e := o.Shape.entries[i]
+		if e.flags&(deletedProp|Enumerable|Configurable) == Configurable && !IsSymbolKey(e.key) && !skip(e.key) {
+			o.setFlags(i, e.flags|Enumerable)
+		}
+	}
 }
 
 // DefineProperty is Define taking a descriptor. An accessor keeps the half of

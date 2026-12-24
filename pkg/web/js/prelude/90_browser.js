@@ -168,6 +168,7 @@
   if (g.document && typeof g.HTMLDocument === "function" && Object.getPrototypeOf(g.document) !== g.HTMLDocument.prototype) {
     Object.setPrototypeOf(g.document, g.HTMLDocument.prototype);
   }
+  const interfaces = [];
   // Every global interface the prelude wrote in JS (the engine's own already
   // have theirs) gets its name as Symbol.toStringTag.
   for (const name of Object.getOwnPropertyNames(g)) {
@@ -176,7 +177,10 @@
     const C = d && d.value;
     if (typeof C !== "function" || engineGlobals.has(name) || !C.prototype || typeof C.prototype !== "object") continue;
     brand(C.prototype, name);
+    interfaces.push(C, C.prototype);
   }
+  // Web IDL: the members of an interface are enumerable, and so are its static ones.
+  g.__listMembers(...interfaces);
   if (g.HTMLDocument && g.HTMLDocument.prototype) brand(g.HTMLDocument.prototype, "HTMLDocument");
   if (g.console && typeof g.console === "object") brand(g.console, "console");
   if (g.Intl && typeof g.Intl === "object") brand(g.Intl, "Intl");

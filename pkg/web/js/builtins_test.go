@@ -20,7 +20,7 @@ func TestBuiltinsLookNative(t *testing.T) {
 		{`String(function own() { return 1 })`, "function own() { return 1 }"},
 		{`(() => { try { Function.prototype.toString.call({}) } catch (e) { return e.name } })()`, "TypeError"},
 		{`(() => { function f() {} EventTarget.prototype.mine = f; return String(EventTarget.prototype.mine) })()`, "function f() {}"},
-		{`typeof __markBuiltin + typeof __markBuiltins`, "undefinedundefined"},
+		{`typeof __markBuiltin + typeof __markBuiltins + typeof __listMembers`, "undefinedundefinedundefined"},
 	} {
 		v, err := r.EvalV8(ctx, c[0])
 		if err != nil {
