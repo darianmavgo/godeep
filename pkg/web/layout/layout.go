@@ -411,6 +411,11 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if cp := e.sized(n, st, cbW, cbW); cp != st {
 		return e.layoutAs(n, cp, x, y, cbW, cbH)
 	}
+	if e.fill != n {
+		if cp := e.shaped(n, st, cbW, cbH); cp != st {
+			return e.layoutAs(n, cp, x, y, cbW, cbH)
+		}
+	}
 	fill, inFlow, item := e.fill == n, e.inFlow == n, e.item == n
 	e.fill, e.inFlow, e.item = nil, nil, nil
 	font := st.FontSize
@@ -960,7 +965,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	if st.Display == "none" {
 		return 0
 	}
-	st = e.sized(n, st, cbW, math.Inf(1))
+	st = e.shaped(n, e.sized(n, st, cbW, math.Inf(1)), cbW, -1)
 	pad := resolveSides(st.Padding, st.FontSize, e.part(cbW))
 	nested := e.inner
 	defer e.asksIn()()
@@ -1219,6 +1224,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					iw := e.intrinsicBorderBoxWidth(it, contentW) + ml + mr
 					if iw > 0 && iw < itemCBW {
 						itemCBW = iw
+					} else if iw > itemCBW {
+						itemCBW = max(itemCBW, e.minContentWidth(it, contentW)+ml+mr) // it sticks out
 					}
 				}
 				itemCBH := -1.0
@@ -1253,18 +1260,20 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				case mlAuto && mrAuto:
 					shiftBox(child, (contentW-child.W)/2-(child.X-child.moved[0]-contentX), 0)
 				case mlAuto:
-					shiftBox(child, contentW-child.W-(child.X-child.moved[0]-contentX), 0)
+					shiftBox(child, contentW-child.W-child.Margin[1]-(child.X-child.moved[0]-contentX), 0)
 				}
 			} else {
 				align := st.AlignItems
 				if own(child) != nil && own(child).AlignSelf != "" && own(child).AlignSelf != "auto" {
 					align = own(child).AlignSelf
 				}
-				switch aligned(align, contentW-child.W) {
+				free := contentW - child.Margin[3] - child.W - child.Margin[1]
+				at := child.Margin[3] - (child.X - child.moved[0] - contentX)
+				switch aligned(align, free) {
 				case "center":
-					shiftBox(child, (contentW-child.W)/2-(child.X-child.moved[0]-contentX), 0)
+					shiftBox(child, at+free/2, 0)
 				case "flex-end":
-					shiftBox(child, contentW-child.W-(child.X-child.moved[0]-contentX), 0)
+					shiftBox(child, at+free, 0)
 				}
 			}
 			boxes = append(boxes, child)
@@ -1332,7 +1341,12 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 	// sizes, then resolve the lengths of each line (CSS Flexbox 9.7).
 	flex := make([]flexItem, len(items))
 	for i, it := range items {
-		flex[i] = e.flexItem(it, contentW)
+		cp := e.shapedByRow(it, st, contentW, specH, heightSet)
+		if cp == nil {
+			flex[i] = e.flexItem(it, contentW)
+			continue
+		}
+		e.with(it, cp, func() { flex[i] = e.flexItem(it, contentW) })
 	}
 
 	type flexLine struct {

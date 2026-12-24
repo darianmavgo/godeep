@@ -250,6 +250,9 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 		return 0
 	}
 	st = e.sized(n, st, cbW, 0)
+	if ownWidth {
+		st = e.shaped(n, st, cbW, -1)
+	}
 	if _, ok := e.replacedElem(n); ok || n.Tag == "input" || n.Tag == "textarea" || n.Tag == "select" {
 		if st.Width.Unit == css.UnitPercent || st.MaxWidth.Unit == css.UnitPercent {
 			return 0 // it gives way
