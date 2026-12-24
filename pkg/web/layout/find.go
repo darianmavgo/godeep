@@ -294,3 +294,32 @@ func (ix *Index) Pieces(n *dom.Node) [][4]float64 {
 	}
 	return nil
 }
+
+// BoxesOf finds the boxes of these elements below root.
+func BoxesOf(root *Box, of []*dom.Node) map[*dom.Node]*Box {
+	at := make(map[*dom.Node]*Box, len(of))
+	for _, n := range of {
+		at[n] = nil
+	}
+	left := len(at)
+	var walk func(b *Box)
+	walk = func(b *Box) {
+		if b == nil || left == 0 {
+			return
+		}
+		if got, wanted := at[b.Node]; wanted && got == nil && !b.Anon {
+			at[b.Node] = b
+			left--
+		}
+		for _, c := range b.Children {
+			walk(c)
+		}
+		for i := range b.Lines {
+			for j := range b.Lines[i].Runs {
+				walk(b.Lines[i].Runs[j].Box)
+			}
+		}
+	}
+	walk(root)
+	return at
+}

@@ -2,6 +2,7 @@ package css
 
 import (
 	"hash/maphash"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -37,14 +38,16 @@ type Styler struct {
 	remCache map[*declParsed]*remDecl
 	shared   map[shareKey]*Style // styles by the rules that made them
 
-	filter   ancestorFilter
-	inShadow dom.State // that rules in shadow trees ask for
-	context  bool      // a rule in a shadow tree asks what is around its host
-	outer    *Styler   // of the tree around, if this is for a shadow tree
-	host     *dom.Node
-	ruleSets map[string]*RuleSet // of shadow trees, by their CSS
-	hits     []*crule
-	rules    []*Rule
+	filter     ancestorFilter
+	inShadow   dom.State   // that rules in shadow trees ask for
+	context    bool        // a rule in a shadow tree asks what is around its host
+	containers []*dom.Node // also of shadow trees
+	settling   int         // how many of the elements around got their room only now
+	outer      *Styler     // of the tree around, if this is for a shadow tree
+	host       *dom.Node
+	ruleSets   map[string]*RuleSet // of shadow trees, by their CSS
+	hits       []*crule
+	rules      []*Rule
 
 	gen     uint32
 	mutated []*dom.Node // changed since the last Update, for :has()
@@ -130,6 +133,8 @@ type record struct {
 	has               uint64 // which RuleSet.feat.has compounds match
 	need              restyle
 	empty, watched    bool
+	room              *room
+	contains, settle  bool // it is among the containers; it got its room only now
 	gen               uint32
 	shadow            *Styler
 	shadowCSS         string
@@ -478,6 +483,11 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		inherited = true
 	}
 	rec.need = restyleNone
+	if rec.settle {
+		rec.settle = false
+		s.settling++
+		defer func() { s.settling-- }()
+	}
 	marks := n.StyleMarks
 	n.StyleMarks = 0
 	if n.ShadowRoot != nil && (all || inherited || marks != 0 || rec.shadowRoot != n.ShadowRoot) {
@@ -499,12 +509,16 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		}
 		old, base, wasBase := rec.style, st, rec.base
 		rec.base = base
+		if s.settling > 0 {
+			wasBase = nil // the style without the room was never shown: nothing moves from it
+		}
 		if s.Animate != nil && (rec.animated || tick || base.Moves()) {
 			st = s.Animate(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0, s: s, rec: rec, parent: parent})
 			st = s.animateParts(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0 || base.Display == "none", s: s, rec: rec}, st)
 			rec.animated = st != base
 		}
 		rec.style = st
+		all = s.contain(n, rec, old) || all
 		s.Styles[n] = st
 		s.res.Elements++
 		if st != old {
@@ -640,6 +654,9 @@ func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 			if c.media >= 0 && !s.mediaOn[c.media] {
 				continue
 			}
+			if c.in != nil && !matchContained(c, n) {
+				continue
+			}
 			if !c.simple {
 				if c.nanc > 0 && !s.filter.mayMatch(c) {
 					continue
@@ -756,6 +773,14 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			x *= 0x9e3779b97f4a7c15
 			x ^= x >> 29
 			h += x * 0xbf58476d1ce4e5b9
+		}
+		if s.rs.room {
+			for _, tall := range [2]bool{false, true} {
+				if r := container(n.Up(), "", tall); r != nil {
+					h = (h^math.Float64bits(r.w))*0x100000001b3 ^ math.Float64bits(r.h)
+					r.units = true
+				}
+			}
 		}
 		if n.Tag == "svg" {
 			for _, a := range [2]string{"width", "height"} {
