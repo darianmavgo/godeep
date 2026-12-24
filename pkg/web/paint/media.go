@@ -52,14 +52,15 @@ func (p painter) media(b *layout.Box) {
 			p.rect(x, y, w, h, gray(0x33, 255))
 		}
 		x0, y0, x1, y1 := p.onPixels(x, y, w, h)
-		cols, stops := make([]color.NRGBA, len(scrim)), make([]float64, len(scrim))
+		stops := make([]skia.Stop, len(scrim))
 		for i, s := range scrim {
-			cols[i], stops[i] = p.applyOpacity(gray(0, uint8(math.Round(s[1]*255)))), s[0]
+			stops[i] = skia.Stop{At: s[0], Color: gray(0, uint8(math.Round(s[1]*255)))}
 		}
 		// A short video shows the lower part of it.
 		full := math.Round(scrimH*p.s) / p.s
 		if clip := snapped(x0*p.s, (y0+p.offY)*p.s, x1*p.s, (y1+p.offY)*p.s).Intersect(p.dst.Bounds()); !clip.Empty() {
-			skia.FillLinearGradient(p.dst.SubImage(clip).(*image.NRGBA), x0*p.s, (y1-full+p.offY)*p.s, (x1-x0)*p.s, full*p.s, skia.Radii{}, 180, cols, stops)
+			x, y, w, h := x0*p.s, (y1-full+p.offY)*p.s, (x1-x0)*p.s, full*p.s
+			skia.FillGradient(p.dst.SubImage(clip).(*image.NRGBA), x, y, w, h, skia.Radii{}, skia.LinearGradient(x, y, w, h, 180, stops), p.opacity)
 		}
 	case b.Style.UsedDarkScheme:
 		ink, bar = gray(255, 255), gray(59, 230)

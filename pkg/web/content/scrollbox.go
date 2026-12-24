@@ -116,7 +116,7 @@ func (p *Page) tellScrolled() {
 }
 
 // ScrollerAt is the element that a wheel over a point of the document scrolls
-// by dx, dy: the innermost that isn't at its end. It is nil for the window.
+// by dx, dy: the innermost that isn't at its end, or that keeps scrolling to itself. It is nil for the window.
 func (p *Page) ScrollerAt(docX, docY, dx, dy float64) *dom.Node {
 	return p.scrollerFrom(p.HitTest(docX, docY), dx, dy)
 }
@@ -132,6 +132,9 @@ func (p *Page) scrollerFrom(n *dom.Node, dx, dy float64) *dom.Node {
 		at := b.Scrolled
 		if byY && (dy > 0 && at[1] < my-0.5 || dy < 0 && at[1] > 0.5) ||
 			byX && (dx > 0 && at[0] < mx-0.5 || dx < 0 && at[0] > 0.5) {
+			return n
+		}
+		if b.Style.KeepScroll && (mx > 0.5 || my > 0.5) {
 			return n
 		}
 	}

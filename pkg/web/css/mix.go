@@ -83,8 +83,31 @@ var animatables = func() []animatable {
 	length("max-height", func(s *Style) *Length { return &s.MaxHeight })
 	length("flex-basis", func(s *Style) *Length { return &s.FlexBasis })
 	length("line-height", func(s *Style) *Length { return &s.LineHeight })
-	length("background-position-x", func(s *Style) *Length { return &s.BG.X })
-	length("background-position-y", func(s *Style) *Length { return &s.BG.Y })
+	for i, name := range [2]string{"background-position-x", "background-position-y"} {
+		of := func(s *Style, k int) *Length {
+			if len(s.BG) == 0 {
+				return &Length{}
+			}
+			if l := &s.BG[k%len(s.BG)]; i == 0 {
+				return &l.X
+			} else {
+				return &l.Y
+			}
+		}
+		add(name, func(a, b *Style) bool {
+			for k := range max(len(a.BG), len(b.BG)) {
+				if *of(a, k) != *of(b, k) {
+					return true
+				}
+			}
+			return false
+		}, func(out, a, b *Style, k float64) {
+			out.BG = slices.Clone(out.BG)
+			for l := range out.BG {
+				*of(out, l) = mixLength(*of(a, l), *of(b, l), k)
+			}
+		})
+	}
 	for i, side := range sideNames {
 		length("margin-"+side, func(s *Style) *Length { return &s.Margin[i] })
 		length("padding-"+side, func(s *Style) *Length { return &s.Padding[i] })

@@ -336,8 +336,7 @@ type imageJob struct {
 	ref            string
 	from           fetchFrom
 	nodes          []*dom.Node // for the page's goroutine only
-	bgStyles       []*css.Style
-	maskStyles     []*css.Style
+	layers         []*css.BGLayer
 	bg             bool   // CSS background-image or mask-image (else <img src> / preload)
 	mask           bool   // CSS mask-image (fetches in CORS mode with Origin)
 	preload        bool   // <link rel="preload" as="image">
@@ -378,25 +377,22 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 		}
 		return j
 	}
-	addStyle := func(n *dom.Node, st *css.Style, isElem bool) {
+	addStyle := func(st *css.Style) {
 		if st == nil {
 			return
 		}
-		if st.BackgroundImage != "" {
-			if !isElem || (n.Tag != "img" && n.Tag != "canvas" && n.Tag != "video") {
-				j := addJob(st.BackgroundImage)
-				j.bgStyles = append(j.bgStyles, st)
-				if isElem {
-					if _, exists := p.Replaced[n]; !exists {
-						j.nodes = append(j.nodes, n)
-					}
-				}
+		for i := range st.BG {
+			if l := &st.BG[i]; l.URL != "" {
+				j := addJob(l.URL)
+				j.layers = append(j.layers, l)
 			}
 		}
-		if st.MaskImage != "" {
-			j := addJob(st.MaskImage)
-			j.mask = true
-			j.maskStyles = append(j.maskStyles, st)
+		for i := range st.Masks {
+			if l := &st.Masks[i]; l.URL != "" {
+				j := addJob(l.URL)
+				j.mask = true
+				j.layers = append(j.layers, l)
+			}
 		}
 	}
 	var visit func(n *dom.Node)
@@ -408,9 +404,9 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 		if st == nil {
 			return
 		}
-		addStyle(n, st, true)
-		addStyle(n, st.Before, false)
-		addStyle(n, st.After, false)
+		addStyle(st)
+		addStyle(st.Before)
+		addStyle(st.After)
 	}
 	p.Doc.Walk(visit)
 	return jobs
@@ -465,11 +461,8 @@ func (p *Page) fetchImagesSync(ctx context.Context, jobs []*imageJob) {
 			for _, n := range j.nodes {
 				p.Replaced[n] = j.img
 			}
-			for _, st := range j.bgStyles {
-				st.BGImg = j.img
-			}
-			for _, st := range j.maskStyles {
-				st.MaskImg = j.img
+			for _, l := range j.layers {
+				l.Img = j.img
 			}
 		case j.warn != "" && !j.bg && !j.preload:
 			p.Warnings = append(p.Warnings, j.warn)
@@ -477,7 +470,7 @@ func (p *Page) fetchImagesSync(ctx context.Context, jobs []*imageJob) {
 	}
 }
 
-// attachStyleImages populates st.BGImg and st.MaskImg on computed styles from
+// attachStyleImages populates the layers of backgrounds and masks on computed styles from
 // p.urlImages (and decodes inline data: URIs synchronously if not yet cached)
 // so CSS background-image and mask-image survive JS-triggered restyles.
 func (p *Page) attachStyleImages(changed []*css.Style) {
@@ -507,11 +500,12 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 		if st == nil {
 			return
 		}
-		if st.BackgroundImage != "" && st.BGImg == nil {
-			st.BGImg = resolve(st.BackgroundImage)
-		}
-		if st.MaskImage != "" && st.MaskImg == nil {
-			st.MaskImg = resolve(st.MaskImage)
+		for _, layers := range [2][]css.BGLayer{st.BG, st.Masks} {
+			for i := range layers {
+				if l := &layers[i]; l.URL != "" && l.Img == nil {
+					l.Img = resolve(l.URL)
+				}
+			}
 		}
 	}
 	for _, st := range changed {
@@ -562,8 +556,12 @@ func (p *Page) loadStyleImages(changed []*css.Style) {
 	for _, st := range changed {
 		for _, s := range []*css.Style{st, st.Before, st.After} {
 			if s != nil {
-				add(s.BackgroundImage, false)
-				add(s.MaskImage, true)
+				for i := range s.BG {
+					add(s.BG[i].URL, false)
+				}
+				for i := range s.Masks {
+					add(s.Masks[i].URL, true)
+				}
 			}
 		}
 	}
@@ -783,12 +781,8 @@ func (p *Page) ApplyAsyncImages() bool {
 			p.Replaced[n] = j.img
 			changed = true
 		}
-		for _, st := range j.bgStyles {
-			st.BGImg = j.img
-			changed = true
-		}
-		for _, st := range j.maskStyles {
-			st.MaskImg = j.img
+		for _, l := range j.layers {
+			l.Img = j.img
 			changed = true
 		}
 	}

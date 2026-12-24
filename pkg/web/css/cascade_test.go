@@ -124,9 +124,9 @@ func TestClipShapes(t *testing.T) {
 }
 
 func TestOnePositionIsForTheOtherAxisToo(t *testing.T) {
-	for _, decl := range []string{"background-position:0", "background:url(a.png) no-repeat 0"} {
+	for _, decl := range []string{"background-image:url(a.png);background-position:0", "background:url(a.png) no-repeat 0"} {
 		st := sheetStyle(t, `#x{`+decl+`}`, `<p id=x>`)
-		if st.BG.X.Value != 0 || st.BG.Y != (Length{Unit: UnitPercent, Value: 50}) {
+		if st.BG[0].X.Value != 0 || st.BG[0].Y != (Length{Unit: UnitPercent, Value: 50}) {
 			t.Errorf("%s: %+v", decl, st.BG)
 		}
 	}

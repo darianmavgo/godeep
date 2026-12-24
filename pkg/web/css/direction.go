@@ -35,6 +35,37 @@ func dirOf(n *dom.Node) string {
 	return "ltr"
 }
 
+// directionOf is the direction of n by the dir attribute of it or of what it is
+// in, which is what :dir() asks about.
+func directionOf(n *dom.Node) string {
+	for ; n != nil; n = n.Up() {
+		if n.Type == dom.TypeElement {
+			if dir := dirOf(n); dir != "" {
+				return dir
+			}
+		}
+	}
+	return "ltr"
+}
+
+// inLanguage reports whether what is written in n is in one of langs: en is
+// also en-GB.
+func inLanguage(n *dom.Node, langs []string) bool {
+	for ; n != nil; n = n.Up() {
+		if n.Type != dom.TypeElement || !n.HasAttr("lang") {
+			continue
+		}
+		have := strings.ToLower(n.Get("lang"))
+		for _, l := range langs {
+			if l = strings.TrimPrefix(l, "*-"); have != "" && (l == "*" || have == l || strings.HasPrefix(have, l+"-")) {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
 // turnSides gives what was declared for the start and the end of a line the
 // sides that these are where text runs to the left. They were parsed as if it
 // ran to the right.

@@ -107,8 +107,8 @@ func TestPaintBackgroundImage(t *testing.T) {
 			bg.SetNRGBA(x, y, color.NRGBA{R: 0x22, G: 0xaa, B: 0x44, A: 0xff})
 		}
 	}
-	replaced := map[*dom.Node]image.Image{doc.ByID("arrow"): bg}
-	root := layout.Layout(doc, styles, replaced, skia.NewFonts(), 100)
+	styles[doc.ByID("arrow")].BG[0].Img = bg
+	root := layout.Layout(doc, styles, nil, skia.NewFonts(), 100)
 	img := Paint(root, 100)
 	c := img.NRGBAAt(8, 8)
 	if c.R != 0x22 || c.G != 0xaa || c.B != 0x44 {
@@ -128,8 +128,8 @@ func TestPaintMaskImage(t *testing.T) {
 	styles := css.Apply(doc, rules)
 	node := doc.ByID("ico")
 	st := styles[node]
-	if st.MaskImage != "icon.svg" {
-		t.Fatalf("MaskImage = %q, want icon.svg", st.MaskImage)
+	if len(st.Masks) != 1 || st.Masks[0].URL != "icon.svg" {
+		t.Fatalf("masks = %+v, want icon.svg", st.Masks)
 	}
 	// Create a mask that is opaque only in the center 8x8 square.
 	mask := image.NewNRGBA(image.Rect(0, 0, 16, 16))
@@ -138,7 +138,7 @@ func TestPaintMaskImage(t *testing.T) {
 			mask.SetNRGBA(x, y, color.NRGBA{R: 0, G: 0, B: 0, A: 0xff})
 		}
 	}
-	st.MaskImg = mask
+	st.Masks[0].Img = mask
 	root := layout.Layout(doc, styles, nil, skia.NewFonts(), 100)
 	img := Paint(root, 100)
 	// Center pixel (8,8) should be tinted with background-color #202122.

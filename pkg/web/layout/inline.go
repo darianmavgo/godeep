@@ -24,7 +24,7 @@ type Inline struct {
 // Painted reports whether there is anything to paint for it but its content.
 func (in *Inline) Painted() bool {
 	st := in.Style
-	return st != nil && (st.HasBG && st.Background.A > 0 || st.BGImg != nil || st.LinearGrad != nil || st.RadialGrad != nil || len(st.BoxShadows) > 0 ||
+	return st != nil && (st.HasBG && st.Background.A > 0 || st.Pictured() || len(st.BoxShadows) > 0 ||
 		in.BorderW != [4]float64{} || st.Outline.Width > 0 && st.Outline.Style != "" && st.Outline.Style != "none")
 }
 
@@ -32,8 +32,6 @@ func (in *Inline) Painted() bool {
 func (in *Inline) Box() *Box {
 	b := &Box{Node: in.Node, Style: in.Style, X: in.X, Y: in.Y, W: in.W, H: in.H, BorderW: in.BorderW}
 	if st := in.Style; st != nil {
-		b.BGImage = st.BGImg
-		b.MaskImage = st.MaskImg
 		if in.Cut[0] || in.Cut[1] { // where it goes on there are no round corners
 			c := *st
 			if !c.CornersDiffer {
@@ -133,6 +131,16 @@ func (e *engine) findStanding(n *dom.Node) upright {
 	_, up, down := e.strut(st)
 	u := upright{up: up, down: down, look: looks(nil, 0, unseen(st))}
 	if n == nil {
+		return u
+	}
+	if up := parent(n); up != nil && st.Display == "contents" { // there is no box of its own
+		p := e.standing(up)
+		u.rise, u.edge = p.rise, p.edge
+		var lines []Decor
+		if p.look != nil {
+			lines = p.look.decor
+		}
+		u.look = looks(lines, p.look.gone(), unseen(st))
 		return u
 	}
 	if parent(n) == nil || !e.isInline(n) {
@@ -377,9 +385,15 @@ func (e *engine) trimLines(b *Box, st *css.Style, y float64) float64 {
 	return max(0, end-top)
 }
 
-// parent is what n is in: for what is at the top of a shadow tree, the host.
+// parent is what n is in: its slot if it is in one, and for what is at the top
+// of a shadow tree the host.
 func parent(n *dom.Node) *dom.Node {
 	p := n.Parent
+	if p != nil && p.ShadowRoot != nil {
+		if slot := n.AssignedSlot(); slot != nil {
+			return slot
+		}
+	}
 	if p != nil && p.ShadowHost != nil {
 		return p.ShadowHost
 	}

@@ -25,8 +25,8 @@ type Decor struct {
 // above that of the line it is on, given those of its parent.
 func (e *engine) decorated(n *dom.Node, st *css.Style, inline bool, rise float64) []Decor {
 	var lines []Decor
-	if n.Parent != nil && n.Parent.Type == dom.TypeElement && !floats(st) && !outOfFlow(st) && (inline || n.Tag == "::alt" || !strings.HasPrefix(st.Display, "inline")) {
-		if l := e.standing(n.Parent).look; l != nil {
+	if up := parent(n); up != nil && up.Type == dom.TypeElement && !floats(st) && !outOfFlow(st) && (inline || n.Tag == "::alt" || !strings.HasPrefix(st.Display, "inline")) {
+		if l := e.standing(up).look; l != nil {
 			lines = l.decor
 		}
 	}

@@ -718,3 +718,16 @@ func TestPresentation(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// Pages take a browser that has ontouchstart for a telephone.
+func TestNoTouchHandlers(t *testing.T) {
+	p := loadPage(t, 1024, 768)
+	var got map[string]any
+	evalTo(t, p, `return {
+		window: "ontouchstart" in window, document: "ontouchend" in document,
+		element: "ontouchstart" in document.documentElement, click: "onclick" in window,
+	};`, &got)
+	if got["window"] != false || got["document"] != false || got["element"] != false || got["click"] != true {
+		t.Errorf("handlers %v", got)
+	}
+}
