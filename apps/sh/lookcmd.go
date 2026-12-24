@@ -252,6 +252,14 @@ func (dk *desktop) serveLook(ctx context.Context) {
 	})
 }
 
+// did is called for every event of the input devices and of other computers.
+func (dk *desktop) did(program bool) {
+	dk.touched()
+	if program {
+		dk.env.Driven.now()
+	}
+}
+
 // driven is when a program last gave the desktop input.
 type driven struct{ at atomic.Int64 }
 

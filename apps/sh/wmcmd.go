@@ -126,8 +126,9 @@ func wmCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 // its queue drops events once it is full, and a dropped F3 looks the same
 // as a dead key. Brightness already had to work this way.
 //
-// touched, when set, is called for everything the person does.
-func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc, touched func(), onFn func(action string)) {
+// touched, when set, is called for everything the person does, or a program
+// at another computer.
+func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc, touched func(program bool), onFn func(action string)) {
 	steps := make(chan int, 8)
 	p.Go(func(context.Context) { brightnessKeys(ctx, mgr, steps) })
 	subs := map[input.Source]bool{}
@@ -147,7 +148,7 @@ func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc,
 				p.Go(func(context.Context) {
 					for e := range c {
 						if touched != nil {
-							touched()
+							touched(e.Program)
 						}
 						if step, action, ok := macKey(e); ok {
 							if step != 0 {

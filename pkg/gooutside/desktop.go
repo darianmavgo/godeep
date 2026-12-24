@@ -32,6 +32,8 @@ type DesktopConfig struct {
 	MaxFPS    int      `json:"max_fps,omitempty"`
 	Codecs    []string `json:"codecs,omitempty"` // e.g. ["h264", "hevc", "tiles", "jpeg"]
 	Clipboard bool     `json:"clipboard,omitempty"`
+	// Program says that a program gives this stream's input, not a person.
+	Program bool `json:"program,omitempty"`
 }
 
 // DesktopFrameHeader describes one pushed frame (or dirty rect) on StreamDesktop.
@@ -78,6 +80,7 @@ type DesktopInput struct {
 	Width   int     `json:"width,omitempty"`
 	Height  int     `json:"height,omitempty"`
 	Scale   float32 `json:"scale,omitempty"`
+	Program bool    `json:"program,omitempty"` // a program's; the server sets it for all of a stream whose config says so
 }
 
 // WriteDesktopJSON writes a DesktopMsgConfig, DesktopMsgAck, or DesktopMsgInput message.
@@ -235,6 +238,7 @@ func ServeDesktopFrames(ctx context.Context, st Stream, spawn SpawnFunc, capture
 				}
 			case DesktopMsgInput:
 				if inp != nil && onInput != nil {
+					inp.Program = inp.Program || cfg.Program
 					onInput(*inp)
 				}
 			}

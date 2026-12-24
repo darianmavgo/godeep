@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-948 capabilities of 159 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+949 capabilities of 159 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1022,6 +1022,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | discovery: two peers on one Mac |  |  |  | macOS needs SO_REUSEPORT for a second bind of DiscoveryPort (Linux keeps it off); with it both sockets get every multicast and broadcast (checked with a probe on this Mac). TestGoShareLoopbackDiscovery passes 20x under -race on macOS. Linux behaviour unchanged, not rerun on Linux. |
 | host agent bridge and live secrets fetch | 2026-12-19 08:54 |  |  | StreamAgent (11) runs allowlisted host CLI (agy/claude/grok -p) and streams NDJSON text back to native godeep; StreamSecrets (12) syncs newer secrets/OAuth/config gated by mTLS Ed25519 key, same-user Tailscale, or loopback; TestAgentStream and TestSecretsStream pass 50x -race over real QUIC loopback; not tested from native Mac boot yet |
 | injected keys reach terminals | 2026-12-23 19:32 |  | 2026-12-23 19:47 | On the Mac all 30 sent keys appeared in a terminal. Keys sent over GoOutside (Key, and the remote desktop's) also type their bytes, as a keyboard's do. Which bytes is host-tested; |
+| input marked as a program's | 2026-12-24 15:19 |  |  | a desktop stream whose config says program (or a click in the viewer with program: true) counts for navigator.webdriver like look, and a person's remote input doesn't. Host tests on the stream and on what the desktop is given; not run on the Mac. Left: our test tools must set it. |
 | native link | 2026-12-15 11:59 | n/a |  | TestNativeConnectivity dialed 192.168.1.61:5640 from this Windows dev station and read proc:/version: godeep 0.1.0 godeep/arm64 go1.27.4 GOMAXPROCS=10. go test -tags gooutside -run TestNativeConnectivity ./tests/gooutside/. A hosted peer is rejected. |
 | remote desktop | 2026-12-09 19:25 |  |  | The GoOutside viewer (127.0.0.1:5645) shows StreamDesktop frames and sends a click back, scaled to the screen. Windows GoDeep Screen page connects and displays the frame. Host tests: a click is delivered over QUIC and the viewer scales it. Not shown against the Mac from this PC. Not run on Parallels or a native boot. |
 | server keeps its key | 2026-12-24 12:58 |  |  | The key, file sharing's identity and its trusted devices are read once the real GODEEPDATA is mounted, never from the volume in memory that has its name before; the boot waits up to 0.5 s for a disk that is starting. Not run on the Mac since. Left: clients that remember the key. |
