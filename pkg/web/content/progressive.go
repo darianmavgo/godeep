@@ -743,6 +743,9 @@ func (p *Page) ApplyAsyncImages() bool {
 		return false
 	}
 	fonts := p.applyWebFonts()
+	if p.showBroken() {
+		fonts = true
+	}
 	if p.async == nil {
 		return fonts
 	}

@@ -399,6 +399,7 @@ func (w *Tab) awayEvent(gtx layout.Context, ev event.Event, size image.Point, sc
 			return
 		}
 		if e.Kind == pointer.Drag && ws.inner.drag == nil {
+			ws.mouse.at, ws.mouse.in, ws.mouse.moved = e.Position, true, true // for when it is back
 			return
 		}
 		// The page knows what is to scroll in a box of its own.
