@@ -81,7 +81,6 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		}
 		f.SetDebug(l)
 	}
-	vp9, _, _ := settings.ForPackage[bool](st, gomium.ConfigPackage).Get(ctx, "vp9")
 	target := opts.Target
 	if target == "" {
 		target = gomiumgio.HomeURL
@@ -108,7 +107,7 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		},
 		Fetcher:  f,
 		Store:    st,
-		NoVP9:    !vp9,
+		NoVP9:    !gomium.VP9(ctx, st, false),
 		MediaLog: func(s string) { fmt.Fprintln(os.Stderr, "gomium:", s) },
 		Go:       func(_ string, fn func()) { go fn() },
 		Close:    func() { win.Perform(system.ActionClose) },
