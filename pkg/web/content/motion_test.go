@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"godeep/pkg/web/css"
 )
 
 // motionLog loads body and returns what its scripts have put in log once
@@ -83,5 +85,79 @@ func TestSlideBetweenViews(t *testing.T) {
 		})</script>`)
 	if got != "form" {
 		t.Errorf("the page shows %q, want the form", got)
+	}
+}
+
+// What an element shows while it moves, at some times after its start.
+func TestMotionShows(t *testing.T) {
+	const ms = time.Millisecond
+	for _, c := range []struct {
+		name, css, then, prop string
+		at                    []time.Duration
+		want                  []string
+	}{
+		{"fade", "transition: opacity .1s linear", "opacity: 0", "opacity", []time.Duration{0, 25 * ms, 75 * ms, 100 * ms}, []string{"1", "0.75", "0.25", "0"}},
+		{"after a delay", "transition: opacity .1s linear .1s", "opacity: 0", "opacity", []time.Duration{50 * ms, 150 * ms, 250 * ms}, []string{"1", "0.5", "0"}},
+		{"slide", "transition: transform .1s linear", "transform: translateX(-100%)", "transform", []time.Duration{25 * ms, 100 * ms}, []string{"matrix(1, 0, 0, 1, -50, 0)", "matrix(1, 0, 0, 1, -200, 0)"}},
+		{"color", "transition: color .1s linear", "color: rgb(100, 200, 0)", "color", []time.Duration{50 * ms, 100 * ms}, []string{"rgb(50, 100, 0)", "rgb(100, 200, 0)"}},
+		{"width", "transition: width .1s linear", "width: 400px", "width", []time.Duration{50 * ms, 100 * ms}, []string{"300px", "400px"}},
+		{"another property", "transition: opacity .1s", "width: 400px", "width", []time.Duration{0}, []string{"400px"}},
+		{"keyframes", "", "animation: k .1s linear", "opacity", []time.Duration{0, 25 * ms, 50 * ms, 75 * ms, 100 * ms}, []string{"0", "0.25", "0.5", "0.75", "1"}},
+		{"there and back", "", "animation: k .1s linear 2 alternate forwards", "opacity", []time.Duration{75 * ms, 125 * ms, 250 * ms}, []string{"0.75", "0.75", "0"}},
+		{"backwards", "", "animation: k .1s linear reverse", "opacity", []time.Duration{25 * ms}, []string{"0.75"}},
+		{"three frames", "", "animation: three .1s linear", "margin-left", []time.Duration{25 * ms, 50 * ms, 75 * ms}, []string{"10px", "20px", "10px"}},
+		{"stays", "", "animation: gone .1s linear forwards", "opacity", []time.Duration{50 * ms, 300 * ms}, []string{"0.5", "0"}},
+		{"doesn't stay", "", "animation: gone .1s linear", "opacity", []time.Duration{50 * ms, 300 * ms}, []string{"0.5", "1"}},
+		{"before it", "", "animation: k .1s linear .1s both", "opacity", []time.Duration{50 * ms, 150 * ms}, []string{"0", "0.5"}},
+		{"not before it", "", "animation: k .1s linear .1s", "opacity", []time.Duration{50 * ms, 150 * ms}, []string{"1", "0.5"}},
+		{"paused", "", "animation: k .1s linear -25ms paused", "opacity", []time.Duration{50 * ms}, []string{"0.25"}},
+		{"important wins", "", "animation: k .1s linear; opacity: .9 !important", "opacity", []time.Duration{50 * ms}, []string{"0.9"}},
+	} {
+		p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", `<!doctype html><style>
+			#a { width: 200px; height: 20px; color: #000; `+c.css+` }
+			@keyframes k { from { opacity: 0 } } @keyframes gone { to { opacity: 0 } } @keyframes three { 50% { margin-left: 20px } }
+			</style><div id=a>x</div><script>setTimeout(() => 0, 9999)</script>`, Options{Settle: ms})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.ShowMotion()
+		p.LayoutBox(800, nil)
+		if err := p.Eval(`a.style.cssText = "`+c.then+`"; a.offsetWidth`, "then"); err != nil {
+			t.Fatal(err)
+		}
+		n, begun := p.Doc.ByID("a"), p.Runtime.Now()
+		for i, at := range c.at {
+			if d := at - (p.Runtime.Now() - begun); d > 0 {
+				if err := p.Runtime.Settle(t.Context(), d, time.Second); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.Tick()
+			p.LayoutBox(800, nil)
+			if got := p.ComputedStyle(n, c.prop); got != c.want[i] {
+				t.Errorf("%s: %s is %s after %v, want %s", c.name, c.prop, got, at, c.want[i])
+			}
+		}
+		p.Close()
+	}
+}
+
+// Turned back half way, a transition takes the same half back.
+func TestTransitionTurnsBack(t *testing.T) {
+	got := motionLog(t, `<style>#a { transition: opacity .1s linear }</style><script>a.offsetWidth; hear(a, "transitionend"); a.className = "on"; a.offsetWidth;
+		setTimeout(() => { a.className = ""; a.offsetWidth }, 40)</script>`)
+	if got != "transitionend:opacity@80/0.04" {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestReducedMotion(t *testing.T) {
+	defer css.SetReducedMotion(false)
+	for _, on := range []bool{false, true} {
+		css.SetReducedMotion(on)
+		got := motionLog(t, `<script>log.push(matchMedia("(prefers-reduced-motion: reduce)").matches, matchMedia("(prefers-reduced-motion: no-preference)").matches, matchMedia("(prefers-reduced-motion)").matches)</script>`)
+		if want := map[bool]string{false: "false true false", true: "true false true"}[on]; got != want {
+			t.Errorf("reduced motion %v: %s, want %s", on, got, want)
+		}
 	}
 }

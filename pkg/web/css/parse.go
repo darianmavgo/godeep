@@ -30,10 +30,11 @@ type Rule struct {
 	Decls  []Decl
 	Origin Origin
 	Spec   [3]int
-	Media  string // optional @media query evaluated dynamically against viewport/theme
-	Layer  string // the  it is in, a.b if that is in another one
-	base   int    // added to the Order of its declarations
-	place  uint16 // of its layer, from the weakest on
+	Media  string     // optional @media query evaluated dynamically against viewport/theme
+	Layer  string     // the  it is in, a.b if that is in another one
+	base   int        // added to the Order of its declarations
+	place  uint16     // of its layer, from the weakest on
+	frames *keyframes // of a @keyframes rule, which has no selector
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -99,6 +100,8 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 	}
 	body, after := readBlock(s, k)
 	switch strings.ToLower(name) {
+	case "keyframes", "-webkit-keyframes":
+		*rules = append(*rules, Rule{Origin: origin, frames: parseKeyframes(prelude, body, order)})
 	case "media":
 		mq := strings.TrimSpace(prelude)
 		inner := Parse(body, origin, order)
@@ -137,7 +140,13 @@ const (
 	defaultMediaHeight = 800.0
 )
 
-var darkModeEnabled atomic.Bool
+var darkModeEnabled, reducedMotion atomic.Bool
+
+// SetReducedMotion switches prefers-reduced-motion for the pages opened after.
+func SetReducedMotion(on bool) { reducedMotion.Store(on) }
+
+// ReducedMotion reports whether the user wants things not to move.
+func ReducedMotion() bool { return reducedMotion.Load() }
 
 // SetDarkMode switches @media (prefers-color-scheme: dark|light) evaluation.
 func SetDarkMode(on bool) { darkModeEnabled.Store(on) }
@@ -303,6 +312,8 @@ func evalMediaFeatureFor(expr string, vw, vh float64, dark bool) bool {
 		name = strings.TrimSpace(name)
 		val = strings.TrimSpace(val)
 		switch name {
+		case "prefers-reduced-motion":
+			return val == "reduce" == ReducedMotion()
 		case "prefers-color-scheme":
 			if dark {
 				return val == "dark"
@@ -345,6 +356,9 @@ func evalMediaFeatureFor(expr string, vw, vh float64, dark bool) bool {
 			return false
 		}
 		return true
+	}
+	if strings.TrimSpace(expr) == "prefers-reduced-motion" {
+		return ReducedMotion()
 	}
 	// Media Queries Level 4 range syntax, e.g. (width >= 1012px), (width < 48rem),
 	// (48rem <= width < 64rem), (height <= 600px).
@@ -708,6 +722,8 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		expandMotion(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "transition-property", "transition-duration", "transition-delay", "-webkit-transition-property", "-webkit-transition-duration", "-webkit-transition-delay",
 		"animation-name", "animation-duration", "animation-delay", "animation-iteration-count", "animation-play-state",
+		"transition-timing-function", "animation-timing-function", "animation-direction", "animation-fill-mode",
+		"-webkit-transition-timing-function", "-webkit-animation-timing-function", "-webkit-animation-direction", "-webkit-animation-fill-mode",
 		"-webkit-animation-name", "-webkit-animation-duration", "-webkit-animation-delay", "-webkit-animation-iteration-count", "-webkit-animation-play-state":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "overflow":

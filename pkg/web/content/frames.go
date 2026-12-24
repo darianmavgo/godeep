@@ -304,7 +304,13 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 			continue
 		}
 		f.ticked = now
+		if p.motions.shown {
+			f.page.ShowMotion()
+		}
 		changed, next, wants := f.page.Tick()
+		if len(f.page.TakeMoved()) > 0 {
+			dirty = dirty || seen
+		}
 		if changed {
 			f.layout()
 			dirty = dirty || seen

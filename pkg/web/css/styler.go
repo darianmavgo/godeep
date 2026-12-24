@@ -18,6 +18,9 @@ import (
 type Styler struct {
 	// Styles is the style of every element in the document.
 	Styles map[*dom.Node]*Style
+	// Animate, if set, gives the style that an element shows while it has
+	// transitions or animations.
+	Animate func(Step) *Style
 	// Shadow, if set, gives the CSS of shadow trees.
 	Shadow ShadowSheets
 
@@ -44,6 +47,8 @@ type Styler struct {
 	has     *hasIndex   // nil until a :has() needs it
 	root    *dom.Node
 	res     Result
+	gone    int    // how many of the elements around have display: none
+	sheets  uint32 // counts the calls of SetSheets
 }
 
 // Result says what an Update did.
@@ -53,6 +58,9 @@ type Result struct {
 	// Moves are the elements whose style changed, if what they are now has
 	// transitions or animations.
 	Moves []Move
+	// Turned are the elements that only have another transform. A layout is
+	// needed for them too, or layout.Box.Retransform.
+	Turned []Move
 	// Layout is set when a new style needs another layout: it lays out
 	// differently from the old one, or a layout holds copies of what changed.
 	Layout bool
@@ -69,7 +77,10 @@ type Move struct {
 // record is what a Styler remembers about one element (dom.Node.StyleRec).
 type record struct {
 	s                 *Styler
-	style             *Style
+	style             *Style // what it shows
+	base              *Style // what the rules give it
+	animated, tick    bool   // Animate changed it; it must do so again
+	frames            []stepFrames
 	self, below, next uint64 // hashes of the names selectors test, by use
 	kids              []*dom.Node
 	has               uint64 // which RuleSet.feat.has compounds match
@@ -413,21 +424,42 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 	n.StyleMarks = 0
 	st := rec.style
 	below := false // whether what children inherit changed
-	if all || inherited {
-		st = s.compute(n, rec, parent, all)
-		old := rec.style
+	tick := rec.tick
+	rec.tick = false
+	if all || inherited || tick {
+		if all || inherited {
+			st = s.compute(n, rec, parent, all)
+		} else {
+			st = rec.base
+		}
+		old, base, wasBase := rec.style, st, rec.base
+		rec.base = base
+		if s.Animate != nil && (rec.animated || base.Motion != nil) {
+			st = s.Animate(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0, s: s, rec: rec, parent: parent})
+			rec.animated = st != base
+		}
 		rec.style = st
 		s.Styles[n] = st
 		s.res.Elements++
 		if st != old {
 			s.res.Changed = append(s.res.Changed, st)
-			if st.Motion != nil {
-				s.res.Moves = append(s.res.Moves, Move{n, old, st})
+			if base != wasBase && base != st {
+				s.res.Changed = append(s.res.Changed, base) // for the pictures it has
 			}
-			if !st.LayoutEqual(old) || !st.bakedEqual(old) {
+			switch {
+			case st.LayoutEqual(old) && st.bakedEqual(old):
+				if (st.Opacity < 1) != (old.Opacity < 1) {
+					s.res.Turned = append(s.res.Turned, Move{n, old, st})
+				}
+			case st.turnedFrom(old):
+				s.res.Turned = append(s.res.Turned, Move{n, old, st})
+			default:
 				s.res.Layout = true
 			}
 			below = !all && (old == nil || !st.inheritEqual(old))
+		}
+		if base != wasBase && base.Motion != nil {
+			s.res.Moves = append(s.res.Moves, Move{n, wasBase, base})
 		}
 		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && st.FontSize != s.rootFont {
 			s.rootFont = st.FontSize
@@ -440,6 +472,10 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		rec.kids = n.Children
 	}
 	if all || below || marks != 0 {
+		if st.Display == "none" {
+			s.gone++
+			defer func() { s.gone-- }()
+		}
 		if len(n.Children) > 0 {
 			s.filter.add(n, 1)
 			s.children(n, st, all, below)
@@ -486,6 +522,7 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) {
 		rec.shadow.remCache = map[*declParsed]*remDecl{}
 	}
 	sub := rec.shadow
+	sub.Animate, sub.gone = s.Animate, s.gone
 	if sub.rs.darkModeSet && s.dark != sub.rs.darkMode {
 		sub.rs.SetDarkMode(s.dark)
 	}
@@ -508,6 +545,7 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) {
 	}
 	s.res.Changed = append(s.res.Changed, res.Changed...)
 	s.res.Moves = append(s.res.Moves, res.Moves...)
+	s.res.Turned = append(s.res.Turned, res.Turned...)
 	s.res.Layout = s.res.Layout || res.Layout
 	s.res.Elements += res.Elements
 }

@@ -8,12 +8,12 @@ import (
 	"time"
 )
 
-// Motion is when an element's transitions and animations begin and end. GoFar
-// shows how they end at once, but tells the page's scripts when they would
-// have (content's motions): many go on only then.
+// Motion is what an element says of its transitions and animations. Package
+// content runs them.
 type Motion struct {
 	props             []string // transition-property, nil for all
 	durations, delays []time.Duration
+	eases             []Ease
 	Animations        []Animation
 }
 
@@ -21,18 +21,24 @@ type Motion struct {
 type Animation struct {
 	Name            string
 	Duration, Delay time.Duration
-	Count           float64 // +Inf if it goes on for ever, or stands still
+	Count           float64 // +Inf if it goes on for ever
+	Ease            Ease    // between two keyframes
+	Reverse         bool    // the first time goes backwards
+	Alternate       bool    // every other time goes the other way
+	Before, After   bool    // it shows before it begins, and after its end
+	Paused          bool
 }
 
 // Transition is a property that goes from one value to another over time.
 type Transition struct {
 	Prop            string
 	Duration, Delay time.Duration
+	Ease            Ease
 }
 
 var motionLonghands = map[string][]string{
-	"transition": {"transition-property", "transition-duration", "transition-delay"},
-	"animation":  {"animation-name", "animation-duration", "animation-delay", "animation-iteration-count", "animation-play-state"},
+	"transition": {"transition-property", "transition-duration", "transition-delay", "transition-timing-function"},
+	"animation":  {"animation-name", "animation-duration", "animation-delay", "animation-iteration-count", "animation-play-state", "animation-timing-function", "animation-direction", "animation-fill-mode"},
 }
 
 // expandMotion takes the shorthands transition and animation apart.
@@ -40,9 +46,9 @@ func expandMotion(prop, val string, imp bool, order *int, out *[]Decl) {
 	names := motionLonghands[prop]
 	lists := make([][]string, len(names))
 	for _, part := range splitTopCommas(val) {
-		one := []string{"all", "0s", "0s"}
+		one := []string{"all", "0s", "0s", "ease"}
 		if prop == "animation" {
-			one = []string{"none", "0s", "0s", "1", "running"}
+			one = []string{"none", "0s", "0s", "1", "running", "ease", "normal", "none"}
 		}
 		times := 0
 		for _, tok := range tokenize(part) {
@@ -54,14 +60,19 @@ func expandMotion(prop, val string, imp bool, order *int, out *[]Decl) {
 				times++
 				continue
 			}
-			fn, _, call := strings.Cut(low, "(")
+			_, eases := parseEase(low)
 			switch {
-			case call && (fn == "cubic-bezier" || fn == "steps" || fn == "linear"):
-			case slices.Contains([]string{"ease", "ease-in", "ease-out", "ease-in-out", "linear", "step-start", "step-end"}, low):
+			case eases && prop == "transition":
+				one[3] = low
+			case eases:
+				one[5] = low
 			case prop == "transition" && (low == "normal" || low == "allow-discrete"):
 			case prop == "transition":
 				one[0] = tok
-			case slices.Contains([]string{"normal", "reverse", "alternate", "alternate-reverse", "forwards", "backwards", "both"}, low):
+			case slices.Contains([]string{"normal", "reverse", "alternate", "alternate-reverse"}, low):
+				one[6] = low
+			case slices.Contains([]string{"forwards", "backwards", "both"}, low):
+				one[7] = low
 			case low == "infinite":
 				one[3] = low
 			case low == "running" || low == "paused":
@@ -108,6 +119,15 @@ func parseTimes(s string) []time.Duration {
 	return out
 }
 
+func parseEases(s string) []Ease {
+	var out []Ease
+	for _, part := range splitTopCommas(s) {
+		e, _ := parseEase(part)
+		out = append(out, e)
+	}
+	return out
+}
+
 func longest(list []time.Duration) time.Duration {
 	if len(list) == 0 {
 		return 0
@@ -129,11 +149,16 @@ func computeMotion(has func(propID) bool, strVal func(propID) string) *Motion {
 	}
 	if longest(m.durations) <= 0 && longest(m.delays) <= 0 {
 		m.durations, m.delays = nil, nil
-	} else if has(propTransitionProperty) {
-		m.props = []string{}
-		for _, name := range strings.Split(strVal(propTransitionProperty), ",") {
-			name = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(name)), "-webkit-")
-			m.props = append(m.props, name)
+	} else {
+		if has(propTransitionEase) {
+			m.eases = parseEases(strVal(propTransitionEase))
+		}
+		if has(propTransitionProperty) {
+			m.props = []string{}
+			for _, name := range strings.Split(strVal(propTransitionProperty), ",") {
+				name = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(name)), "-webkit-")
+				m.props = append(m.props, name)
+			}
 		}
 	}
 	if has(propAnimationName) {
@@ -142,6 +167,13 @@ func computeMotion(has func(propID) bool, strVal func(propID) string) *Motion {
 				return nil
 			}
 			return strings.Split(strVal(id), ",")
+		}
+		eases, ways, fills := parseEases(strings.Join(list(propAnimationEase), ",")), list(propAnimationDirection), list(propAnimationFill)
+		word := func(l []string, i int) string {
+			if len(l) == 0 {
+				return ""
+			}
+			return strings.ToLower(strings.TrimSpace(l[i%len(l)]))
 		}
 		durations, delays := parseTimes(strings.Join(list(propAnimationDuration), ",")), parseTimes(strings.Join(list(propAnimationDelay), ","))
 		counts, states := list(propAnimationCount), list(propAnimationState)
@@ -158,8 +190,12 @@ func computeMotion(has func(propID) bool, strVal func(propID) string) *Motion {
 					a.Count = math.Inf(1)
 				}
 			}
-			if len(states) > 0 && strings.EqualFold(strings.TrimSpace(states[i%len(states)]), "paused") {
-				a.Count = math.Inf(1)
+			a.Paused = word(states, i) == "paused"
+			a.Reverse, a.Alternate = strings.HasSuffix(word(ways, i), "reverse"), strings.HasPrefix(word(ways, i), "alternate")
+			fill := word(fills, i)
+			a.Before, a.After = fill == "backwards" || fill == "both", fill == "forwards" || fill == "both"
+			if len(eases) > 0 {
+				a.Ease = eases[i%len(eases)]
 			}
 			m.Animations = append(m.Animations, a)
 		}
@@ -191,6 +227,9 @@ func (m *Motion) Transition(prop string) (Transition, bool) {
 	if len(m.delays) > 0 {
 		t.Delay = m.delays[at%len(m.delays)]
 	}
+	if len(m.eases) > 0 {
+		t.Ease = m.eases[at%len(m.eases)]
+	}
 	return t, t.Duration+t.Delay > 0
 }
 
@@ -214,79 +253,6 @@ func covers(name, prop string) bool {
 	return len(prop) > len(name) && prop[len(name)] == '-' && strings.HasPrefix(prop, name) && name != "transform"
 }
 
-// animatable are the properties that can take time to change. moved reports
-// whether one does from a to b: a length does not from or to auto.
-var animatable = func() []struct {
-	name  string
-	moved func(a, b *Style) bool
-} {
-	type entry = struct {
-		name  string
-		moved func(a, b *Style) bool
-	}
-	var out []entry
-	add := func(name string, moved func(a, b *Style) bool) { out = append(out, entry{name, moved}) }
-	length := func(name string, get func(*Style) Length) {
-		add(name, func(a, b *Style) bool {
-			x, y := get(a), get(b)
-			return x != y && x.Unit != UnitAuto && y.Unit != UnitAuto
-		})
-	}
-	number := func(name string, get func(*Style) float64) {
-		add(name, func(a, b *Style) bool { return get(a) != get(b) })
-	}
-	number("opacity", func(s *Style) float64 { return s.Opacity })
-	add("transform", func(a, b *Style) bool { return a.Transform != b.Transform })
-	add("transform-origin", func(a, b *Style) bool { return a.TransformOrigin != b.TransformOrigin })
-	add("visibility", func(a, b *Style) bool { return a.Visibility != b.Visibility })
-	add("color", func(a, b *Style) bool { return a.Color != b.Color })
-	add("background-color", func(a, b *Style) bool { return a.Background != b.Background })
-	add("box-shadow", func(a, b *Style) bool { return !slices.Equal(a.BoxShadows, b.BoxShadows) })
-	add("text-shadow", func(a, b *Style) bool { return !slices.Equal(a.TextShadows, b.TextShadows) })
-	add("filter", func(a, b *Style) bool { return !slices.Equal(a.Filters, b.Filters) })
-	add("backdrop-filter", func(a, b *Style) bool { return !slices.Equal(a.Backdrop, b.Backdrop) })
-	length("top", func(s *Style) Length { return s.Top })
-	length("right", func(s *Style) Length { return s.Right })
-	length("bottom", func(s *Style) Length { return s.Bottom })
-	length("left", func(s *Style) Length { return s.Left })
-	length("width", func(s *Style) Length { return s.Width })
-	length("height", func(s *Style) Length { return s.Height })
-	length("min-width", func(s *Style) Length { return s.MinWidth })
-	length("min-height", func(s *Style) Length { return s.MinHeight })
-	length("max-width", func(s *Style) Length { return s.MaxWidth })
-	length("max-height", func(s *Style) Length { return s.MaxHeight })
-	length("flex-basis", func(s *Style) Length { return s.FlexBasis })
-	length("line-height", func(s *Style) Length { return s.LineHeight })
-	length("background-position-x", func(s *Style) Length { return s.BG.X })
-	length("background-position-y", func(s *Style) Length { return s.BG.Y })
-	for i, side := range sideNames {
-		length("margin-"+side, func(s *Style) Length { return s.Margin[i] })
-		length("padding-"+side, func(s *Style) Length { return s.Padding[i] })
-		number("border-"+side+"-width", func(s *Style) float64 { return s.BorderWidth[i] })
-		add("border-"+side+"-color", func(a, b *Style) bool { return a.BorderColors[i] != b.BorderColors[i] })
-	}
-	for i, corner := range []string{"top-left", "top-right", "bottom-right", "bottom-left"} {
-		length("border-"+corner+"-radius", func(s *Style) Length { return s.corners()[i] })
-	}
-	number("font-size", func(s *Style) float64 { return s.FontSize })
-	number("font-weight", func(s *Style) float64 { return float64(s.FontWeight) })
-	number("letter-spacing", func(s *Style) float64 { return s.LetterSpacing })
-	number("word-spacing", func(s *Style) float64 { return s.WordSpacing })
-	number("flex-grow", func(s *Style) float64 { return s.FlexGrow })
-	number("flex-shrink", func(s *Style) float64 { return s.FlexShrink })
-	number("row-gap", func(s *Style) float64 { return max(s.RowGap, s.Gap) })
-	number("column-gap", func(s *Style) float64 { return max(s.ColGap, s.Gap) })
-	number("outline-width", func(s *Style) float64 { return s.Outline.Width })
-	number("outline-offset", func(s *Style) float64 { return s.Outline.Offset })
-	add("outline-color", func(a, b *Style) bool { return a.Outline.Color != b.Outline.Color })
-	add("grid-template-columns", func(a, b *Style) bool { return a.GridTemplateCols != b.GridTemplateCols })
-	add("grid-template-rows", func(a, b *Style) bool { return a.GridTemplateRows != b.GridTemplateRows })
-	for _, name := range svgAttrs {
-		add(name, func(a, b *Style) bool { return a.SVG.Get(name) != b.SVG.Get(name) })
-	}
-	return out
-}()
-
 // Transitions are the properties of an element that take time to go from what
 // they are in old to what they are in st.
 func (st *Style) Transitions(old *Style) []Transition {
@@ -294,8 +260,8 @@ func (st *Style) Transitions(old *Style) []Transition {
 		return nil
 	}
 	var out []Transition
-	for i := range animatable {
-		if p := &animatable[i]; p.moved(old, st) {
+	for i := range animatables {
+		if p := &animatables[i]; p.moved(old, st) {
 			if t, ok := st.Motion.Transition(p.name); ok {
 				out = append(out, t)
 			}
@@ -310,4 +276,46 @@ func (m *Motion) Covers(prop string) bool {
 		return false
 	}
 	return m.props == nil || slices.ContainsFunc(m.props, func(name string) bool { return covers(name, prop) })
+}
+
+// computed is the value of a property of transitions or animations as
+// getComputedStyle has it. Without a time to take, it is the initial one.
+func (m *Motion) computed(prop string) string {
+	var out []string
+	times := func(list []time.Duration) {
+		for _, d := range list {
+			out = append(out, cssNumber(d.Seconds())+"s")
+		}
+	}
+	if m != nil {
+		switch prop {
+		case "transition-property":
+			if out = m.props; m.props != nil && len(out) == 0 {
+				return "none"
+			}
+		case "transition-duration":
+			times(m.durations)
+		case "transition-delay":
+			times(m.delays)
+		}
+		for _, a := range m.Animations {
+			switch prop {
+			case "animation-name":
+				out = append(out, a.Name)
+			case "animation-duration":
+				times([]time.Duration{a.Duration})
+			case "animation-delay":
+				times([]time.Duration{a.Delay})
+			}
+		}
+	}
+	switch {
+	case len(out) > 0:
+		return strings.Join(out, ", ")
+	case prop == "transition-property":
+		return "all"
+	case prop == "animation-name":
+		return "none"
+	}
+	return "0s"
 }

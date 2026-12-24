@@ -195,6 +195,7 @@ type Page struct {
 	svgsDirty                             bool // syncInlineSVGs has work before the next layout
 	boxes                                 *layout.Index
 	boxesOf                               *layout.Box
+	boxesMoved                            bool          // since boxes was made, by a transform
 	imageSlots                            chan struct{} // bounds the downloads loadScriptImage starts
 	tickScrollY                           float64
 	menu                                  *openMenu // the drop-down that is open

@@ -61,7 +61,8 @@ type webState struct {
 	// Until when this frame waits for scripts that events start.
 	waitUntil time.Time
 	margin    margin
-	paints    uint64 // how often the page has been painted anew
+	paints    uint64            // how often the page has been painted anew
+	moved     []image.Rectangle // what a motion of the page's changed, in CSS px of it
 
 	rawBytes int
 
@@ -795,7 +796,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		w.EnsureWebLayout(viewCSSW, viewCSSH)
 	}
 	scrollPx := int(math.Round(ws.scrollY * scale))
-	if ws.cacheValid && ws.inner.part.Empty() && !ws.dirtyPaint &&
+	if ws.cacheValid && ws.inner.part.Empty() && len(ws.moved) == 0 && !ws.dirtyPaint &&
 		ws.cacheSize == viewPx &&
 		ws.cacheScrollY == scrollPx &&
 		math.Abs(ws.cacheScale-scale) < 0.001 &&
@@ -811,6 +812,13 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		if !ws.inner.part.Empty() {
 			ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
 			ws.paints++
+		}
+		if len(ws.moved) > 0 { // the margin can wait for the end of it
+			begun := time.Now()
+			for _, r := range ws.moved {
+				ws.page.PaintPart(ws.cacheImg, scale, r)
+			}
+			ws.page.MovedIn(time.Since(begun))
 		}
 	} else {
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
@@ -835,6 +843,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	ws.cacheValid = true
 	ws.dirtyLayout = false
 	ws.inner.part = image.Rectangle{}
+	ws.moved = nil
 	ws.dirtyPaint = false
 	ws.cacheSize = viewPx
 	ws.cacheScrollY = scrollPx

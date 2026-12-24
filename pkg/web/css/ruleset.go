@@ -85,6 +85,7 @@ type RuleSet struct {
 	main, before, after, placeholder, marker ruleIndex
 	layers                                   []string // from the weakest on
 	media                                    []string // distinct @media queries
+	frames                                   []*crule // the @keyframes rules
 	feat                                     features
 	darkMode                                 bool
 	darkModeSet                              bool
@@ -113,6 +114,10 @@ func indexRules(rules []Rule) *RuleSet {
 				rs.media = append(rs.media, r.Media)
 			}
 			c.media = m
+		}
+		if r.frames != nil {
+			rs.frames = append(rs.frames, c)
+			continue
 		}
 		for j := len(r.Sel.Combs) - 1; j >= 0 && int(c.nanc) < len(c.anc); j-- {
 			if r.Sel.Combs[j] != ' ' && r.Sel.Combs[j] != '>' {

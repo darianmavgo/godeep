@@ -619,6 +619,7 @@ drained:
 	if title, _ := p.Doc.Title(); title != "" {
 		p.Title = title
 	}
+	p.stepMotions()
 	framesDirty, framesWait, framesWant := p.tickFrames()
 	playing := p.tickMedia()
 	dirty = p.ConsumeDOMChanged() || imgs || framesDirty
@@ -628,6 +629,9 @@ drained:
 	}
 	if framesWait > 0 && !more {
 		nextWait = minWait(nextWait, framesWait)
+	}
+	if _, d := p.inMotion(); d > 0 && !more {
+		nextWait = minWait(nextWait, d)
 	}
 	return dirty, nextWait, more || playing || framesWant || p.Runtime.WantsFrame()
 }

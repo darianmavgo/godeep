@@ -232,3 +232,10 @@ func outside(b *layout.Box) (d float64) {
 	}
 	return d
 }
+
+// Reach is the part of the layout that b and what is in it are painted in.
+func Reach(b *layout.Box) (x0, y0, x1, y1 float64, ok bool) {
+	e := reach{x0: math.Inf(1), y0: math.Inf(1), x1: math.Inf(-1), y1: math.Inf(-1)}
+	e.add(b)
+	return e.x0, e.y0, e.x1, e.y1, e.x0 < e.x1 && e.y0 < e.y1
+}
