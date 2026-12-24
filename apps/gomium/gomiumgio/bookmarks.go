@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"time"
 
@@ -162,6 +163,20 @@ func (w *Window) recordHistory(rawURL, title string) {
 	w.historyEntries = append([]settings.WebHistoryEntry{entry}, w.historyEntries...)
 	if len(w.historyEntries) > 500 {
 		w.historyEntries = w.historyEntries[:500]
+	}
+}
+
+// titleHistory gives the latest visit to rawURL its title, which a page may have
+// late or change.
+func (w *Window) titleHistory(rawURL, title string) {
+	u := strings.TrimSpace(rawURL)
+	i := slices.IndexFunc(w.historyEntries, func(h settings.WebHistoryEntry) bool { return h.URL == u })
+	if i < 0 || w.historyEntries[i].Title == title {
+		return
+	}
+	w.historyEntries[i].Title = title
+	if w.opt.Store != nil {
+		w.keep("gomium-history", func(ctx context.Context) { _ = w.opt.Store.WebHistoryTitle(ctx, u, title) })
 	}
 }
 

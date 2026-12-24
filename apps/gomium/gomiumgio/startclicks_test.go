@@ -85,7 +85,11 @@ func TestStartPageClicks(t *testing.T) {
 	}
 	names := func() string {
 		var out []string
-		for _, s := range startTiles(t.Context(), st, nil) {
+		tiles, err := startTiles(t.Context(), st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range tiles {
 			out = append(out, s.Name+" "+s.URL)
 		}
 		return strings.Join(out, ", ")

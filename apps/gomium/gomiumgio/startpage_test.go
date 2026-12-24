@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"context"
 	"image"
 	"image/color"
 	"math"
@@ -163,7 +164,11 @@ func TestStartPageShortcuts(t *testing.T) {
 	st := settings.Open(memfs.New("GODEEPDATA"))
 	tab := openWithStore(t, st, HomeURL)
 	names := func() (out []string) {
-		for _, s := range startTiles(t.Context(), st, nil) {
+		tiles, err := startTiles(t.Context(), st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range tiles {
 			out = append(out, s.Name+" "+s.URL)
 		}
 		return out
@@ -197,5 +202,27 @@ func TestMostVisited(t *testing.T) {
 	}, 2)
 	if len(got) != 2 || got[0] != (shortcut{"https://b.com/", "https://b.com/"}) || got[1] != (shortcut{"A", "https://a.com/"}) {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A list that can't be read once was taken for none, and the next save put
+// Chromium's first tile in its place.
+func TestShortcutsThatCannotBeRead(t *testing.T) {
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	mine := startPrefs{Custom: true, Shortcuts: []shortcut{{"Go", "https://go.dev"}}}
+	if err := startTable(st).Put(t.Context(), "start", mine); err != nil {
+		t.Fatal(err)
+	}
+	w := openWithStore(t, st, HomeURL)
+	live := w.ctx
+	late, cancel := context.WithCancel(live)
+	cancel()
+	w.ctx = late // reading takes too long
+	if _, done := w.startPageAction(shortcutURL + "?op=save&old=&name=x&url=x.example"); !done {
+		t.Error("nothing is said of the shortcut that wasn't saved")
+	}
+	w.ctx = live
+	if tiles, err := startTiles(t.Context(), st, nil); err != nil || len(tiles) != 1 || tiles[0] != mine.Shortcuts[0] {
+		t.Errorf("the list is now %v, %v", tiles, err)
 	}
 }

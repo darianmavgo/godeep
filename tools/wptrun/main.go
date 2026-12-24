@@ -46,11 +46,18 @@ func main() {
 	all, left, err := readManifest(*list)
 	check(err)
 	tests, sizes := pick(all, *size, *least)
+	suite := filepath.Dir(*list)
+	if in, err := os.Stat(filepath.Join(suite, "wpt")); err == nil && in.IsDir() {
+		suite = filepath.Join(suite, "wpt") // Chromium keeps the manifest next to it
+	}
+	tests, devices, err := withoutDevices(tests, suite)
+	check(err)
 	if *only != "" {
 		re := regexp.MustCompile(*only)
 		tests = slices.DeleteFunc(tests, func(t test) bool { return !re.MatchString(t.URL) })
 	}
 	fmt.Printf("%d of %d tests in %d areas; not among them: %v\n", len(tests), len(all), len(sizes), left)
+	reportDevices(os.Stdout, devices)
 	if *in == "report" {
 		report(os.Stdout, *out, tests, sizes)
 		return

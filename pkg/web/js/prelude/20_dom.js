@@ -2657,11 +2657,7 @@
       const rawHref = (a.getAttribute("href") || "").trim();
       if (!rawHref) return;
       if (/^javascript:/i.test(rawHref)) {
-        if (_int.__noScripts) return;
-        const code = rawHref.slice("javascript:".length).trim();
-        if (code && (typeof __host !== "function" || __host("inlineAllowed", "script-src-elem", code) !== false)) {
-          try { runAddress(code); } catch (e) { _int.__reportError && _int.__reportError(e); }
-        }
+        if (!_int.__noScripts) __host("navigate", rawHref);
         return;
       }
       if (rawHref.startsWith("#")) {
@@ -3604,10 +3600,6 @@
     try { return new Fn(...a); } finally { __host("codegen", false); }
   };
   _int.__handlerOf = (src, error) => typeof __host === "function" && __host("inlineAllowed", "script-src-attr", src) === false ? null : error ? compile("event", "source", "lineno", "colno", "error", src) : compile("event", src);
-  function runAddress(code) {
-    if (typeof __host !== "function" || __host("codegen", false) !== false) (0, eval)(code);
-    else compile(code).call(g);
-  }
   _int.__violation = (directive, blocked, text, only) => {
     const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
       violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200 });

@@ -3086,7 +3086,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "navigate":
 		if len(a) > 1 {
-			if target := strings.TrimSpace(fmt.Sprint(a[1])); target != "" {
+			if target := strings.TrimSpace(fmt.Sprint(a[1])); isJavaScript(target) {
+				p.Runtime.Post(func() { p.RunAddress(target, false) })
+			} else if target != "" {
 				p.PendingNav = target
 				p.PendingNavReplace = false
 			}
@@ -3099,7 +3101,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "navigateReplace":
 		if len(a) > 1 {
-			if target := strings.TrimSpace(fmt.Sprint(a[1])); target != "" {
+			if target := strings.TrimSpace(fmt.Sprint(a[1])); isJavaScript(target) {
+				p.Runtime.Post(func() { p.RunAddress(target, false) })
+			} else if target != "" {
 				p.PendingNav = target
 				p.PendingNavReplace = true
 			}
@@ -3149,24 +3153,27 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "scrollRestoration":
 		p.ScrollFree = len(a) > 1 && fmt.Sprint(a[1]) == "manual"
 		return nil, nil
+	case "historyNow":
+		return p.historyNow(), nil
+	case "historyGo":
+		if p.history == nil || len(a) < 2 {
+			return false, nil
+		}
+		p.steps = append(p.steps, HistoryStep{Go: toIntAny(a[1])})
+		return true, nil
 	case "pushState", "replaceState":
 		if len(a) > 1 {
 			next := strings.TrimSpace(fmt.Sprint(a[1]))
 			if u, err := url.Parse(next); err != nil || p.origin != "" && !p.sameOrigin(u) {
 				return nil, nil // the script was told
 			}
-			if next != "" && next != p.URL {
-				if p.cameFrom == nil {
-					p.cameFrom = p.documentURL()
+			p.moveTo(next)
+			if p.history != nil && next != "" {
+				state := ""
+				if len(a) > 2 {
+					state = fmt.Sprint(a[2])
 				}
-				p.URL = next
-				if p.win != nil {
-					p.win.moved(p)
-				}
-				if u, err := url.Parse(next); err == nil {
-					p.readBase(u)
-				}
-				p.URLDirty = true
+				p.steps = append(p.steps, HistoryStep{HistoryEntry: HistoryEntry{URL: next, State: state}, Push: op == "pushState", Y: p.scrollY})
 			}
 		}
 		return nil, nil
