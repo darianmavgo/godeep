@@ -78,6 +78,7 @@ type Isolate struct {
 	slots                  int // registers and arguments of the frames now running
 	maxDepth               int
 	stackSlots             int
+	smallFrame             int // minFrame, once known
 	parseDepth             int
 	noBlock                bool // Atomics.wait throws
 	realms                 []jsRealm
@@ -179,6 +180,7 @@ func (iso *Isolate) SetStackKB(kb int) {
 	const def = 984
 	iso.maxDepth = max(64, maxDepth*kb/def)
 	iso.stackSlots = max(2048, stackLimit*kb/def)
+	iso.smallFrame = 0
 	iso.parseDepth = max(64, 3000*kb/def)
 }
 
@@ -187,6 +189,13 @@ func (iso *Isolate) parseOptions() ast.Options {
 }
 
 func (iso *Isolate) minFrame() int {
+	if iso.smallFrame == 0 {
+		iso.smallFrame = iso.countFrame()
+	}
+	return iso.smallFrame
+}
+
+func (iso *Isolate) countFrame() int {
 	d, lim := iso.maxDepth, iso.stackSlots
 	if d < 1 {
 		d = maxDepth

@@ -234,9 +234,13 @@ func (p *FramePool) Scratch() *Scratch {
 // PutScratch takes s back.
 func (p *FramePool) PutScratch(s *Scratch) {
 	if len(p.scratch) < 256 {
-		s.Iter = [3]V{}
-		clear(s.Tries[:cap(s.Tries)]) // they would keep what they refer to alive
-		s.Tries = s.Tries[:0]
+		if s.Iter[0] != (V{}) || s.Iter[1] != (V{}) {
+			s.Iter = [3]V{}
+		}
+		if cap(s.Tries) > 0 {
+			clear(s.Tries[:cap(s.Tries)]) // they would keep what they refer to alive
+			s.Tries = s.Tries[:0]
+		}
 		p.scratch = append(p.scratch, s)
 	}
 }
@@ -850,14 +854,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			}
 			acc = value.FromBool(acc.Object(h.Shapes()).HasOwn(regs[ins.A].Sym().Key))
 		case OpNewPrivateName:
-			s := h.Shapes().NewPrivateKey(ba.Names[ins.A])
-			switch ins.B {
-			case 1:
-				s.Brand = "an instance of class " + ba.Names[ins.C]
-			case 2:
-				s.Brand = "class " + ba.Names[ins.C]
-			}
-			acc = value.FromSymbol(s)
+			acc = newPrivateName(h, ba, ins)
 		case OpDefineField:
 			err = defineField(ctx, h, f.info.This, regs[ins.A], acc, ins.B == 1)
 		case OpDefinePrivateMethod:

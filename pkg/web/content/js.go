@@ -3241,6 +3241,9 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		p.Runtime.Post(fireLoad)
 		return
 	}
+	if fetch.SchemeOf(src) == "data" {
+		src = fetch.DataAddress(src)
+	}
 	u, err := url.Parse(src)
 	if err != nil {
 		p.Runtime.Post(fireLoad)
@@ -3249,7 +3252,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	if p.Base != nil {
 		u = p.Base.ResolveReference(u)
 	}
-	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "blob" {
+	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "blob" && u.Scheme != "data" {
 		p.Runtime.Post(fireLoad)
 		return
 	}

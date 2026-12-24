@@ -318,7 +318,7 @@ func (s *WebSession) Open(ctx context.Context, target string, push bool) error {
 		return err == nil
 	}
 	target = NormalizeTarget(target, exists)
-	if !strings.Contains(target, "://") {
+	if fetch.SchemeOf(target) == "" && !strings.Contains(target, "://") {
 		if strings.HasPrefix(target, "/") {
 			target = "file://" + target // of a shell's volume, or absolute on this host
 		} else if abs, err := filepath.Abs(target); err == nil {

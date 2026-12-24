@@ -658,14 +658,29 @@ func openerPolicy(opt Options, u *url.URL) string {
 }
 
 // MayGo reports whether the page at from may take the user to the address to.
-// A site may not reach the browser's own pages and the user's files.
+// A site may not reach the browser's own pages and the user's files, nor show a
+// data: address in the whole tab, and of blob: addresses only its own.
 func MayGo(from, to string) bool {
-	u, err := url.Parse(from)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "about" || to == "" {
+	switch fetch.SchemeOf(from) {
+	case "http", "https", "about", "data", "blob", "view-source":
+	default:
 		return true
 	}
-	u, err = url.Parse(strings.TrimSpace(to))
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https" || strings.EqualFold(to, "about:blank"))
+	if to = strings.TrimSpace(to); to == "" {
+		return true
+	}
+	u, err := url.Parse(to)
+	if err != nil {
+		return false
+	}
+	switch u.Scheme {
+	case "http", "https":
+		return true
+	case "blob":
+		v, err := url.Parse(from)
+		return err == nil && fetch.Origin(v) != "null" && fetch.Origin(v) == fetch.Origin(u)
+	}
+	return strings.EqualFold(to, "about:blank")
 }
 
 // Mail reports whether the page in the window has messages to read.

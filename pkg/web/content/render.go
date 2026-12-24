@@ -416,11 +416,24 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 	if err != nil {
 		return nil, err
 	}
+	if abs == "about:blank" {
+		return LoadHTMLWithOptions(ctx, abs, "<!doctype html>", opt)
+	}
 	f := opt.Fetcher
 	if f == nil {
 		f = fetch.New()
 	}
 	opt.Fetcher = f
+	if at, source := strings.CutPrefix(abs, "view-source:"); source {
+		if at, err = NormalizeURL(at); err != nil {
+			return nil, err
+		}
+		res, err := f.Get(ctx, at)
+		if res == nil || err != nil && len(res.Body) == 0 {
+			return nil, err
+		}
+		return LoadSource(ctx, at, res, opt)
+	}
 	var priorNet []NetworkEntry
 	var navReferrer, navOrigin string
 	for hop := 0; ; hop++ {
@@ -1359,6 +1372,13 @@ func NormalizeURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", fmt.Errorf("empty url")
+	}
+	switch fetch.SchemeOf(raw) {
+	case "":
+	case "data":
+		return fetch.DataAddress(raw), nil
+	default:
+		return raw, nil
 	}
 	if strings.Contains(raw, "://") {
 		return raw, nil
