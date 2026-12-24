@@ -161,7 +161,7 @@ func (e *StatusError) Error() string {
 // optional cap.Net dialing, a subresource cache (kept.go), and a persistent
 // RFC 6265 cookie jar.
 type Fetcher struct {
-	forgets       atomic.Pointer[func(ctx context.Context, origin string)] // see OnClearStorage
+	forgets       atomic.Pointer[func(ctx context.Context, origin, partition string)] // see OnClearStorage
 	Client        *http.Client
 	wrappedClient *http.Client
 	built         *http.Client // the one of buildClient

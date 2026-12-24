@@ -85,7 +85,7 @@ func (p *Page) startWorker(s workerSource) int {
 	}
 	w := &worker{shared: s.kind == "shared", name: s.name, module: s.module, url: s.url, hub: hub, users: map[*Page]int{p: id}}
 	if w.shared {
-		w.key = p.origin + "\n" + s.url + "\n" + s.name
+		w.key = p.storageKey() + "\n" + s.url + "\n" + s.name
 		hub.mu.Lock()
 		if old := hub.shared[w.key]; old != nil {
 			old.mu.Lock()

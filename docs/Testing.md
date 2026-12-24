@@ -28,7 +28,6 @@ Not covered, for they need a real site or account: whether Google, Facebook, You
 
 Known differences from Chrome, not fixed yet:
 
-- Storage in a frame of another site isn't kept apart by the page around it (Partitioned cookies are).
 - `top.postMessage` from a frame in a frame reaches its parent, not the top, and such a frame can't see `parent.location`.
 - A page can't reach into the document of a pop-up of its own site; frames don't have `opener.location`.
 - A host's own cookie and one for its whole domain, with the same name and path, replace each other.
