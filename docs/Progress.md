@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-963 capabilities of 159 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+964 capabilities of 160 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1690,6 +1690,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | pure-Go anylinuxfs CLI + macOS NFSv3 mounter | 2026-12-20 11:14 |  |  | Removed generated FAT32/GPT disk image tests (makeTestFAT32, block.MakeGPT, TestCLIBrowseAndCopyRealFAT32AndGPT); pure-logic plist/probe/alignment/socket tests pass -count=50. Not tested against a real FAT32/GPT/Linux partition; needs real macOS diskutil/device run |
+
+## `tools/macround`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | One Go program instead of shell commands: status, idle, build, test, backup, install, gomium, do, exec, shot, watch, save. Against the Mac on 15f365ae: status, exec, shot and the refusals; on Windows: build and test. backup, install, restart, gomium, do, watch and save not run yet. |
 
 ## `tools/modecheck`
 
