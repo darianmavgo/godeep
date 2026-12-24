@@ -761,7 +761,7 @@
   let nextFetch = 1;
   const fetches = new Map();
   const abortReasonOf = (sig) => (sig.reason !== undefined ? sig.reason : new DOMException("The operation was aborted.", "AbortError"));
-  define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64) => {
+  define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64, type) => {
     const p = fetches.get(id);
     if (!p) return;
     fetches.delete(id);
@@ -770,8 +770,12 @@
     let headers = {};
     try { headers = headersJSON ? JSON.parse(headersJSON) : {}; } catch (_) {}
     const body = typeof bodyB64 === "string" && bodyB64.length > 0 ? { bytes: b64ToBytes(bodyB64), type: "" } : { text: bodyOrErr || "", type: "" };
+    if (type === "opaque" || type === "opaqueredirect") {
+      p.resolve(received(null, { status: 0, headers: {}, url: type === "opaque" ? "" : p.url, type }));
+      return;
+    }
     const url = finalURL || p.url;
-    p.resolve(received(body, { status: Number(status) || 200, headers, url, redirected: url.split("#")[0] !== p.url.split("#")[0] }));
+    p.resolve(received(body, { status: Number(status) || 200, headers, url, type: type || "basic", redirected: url.split("#")[0] !== p.url.split("#")[0] }));
   });
   const dataURL = (url) => {
     const m = /^data:([^,]*?)(;\s*base64)?,([^#]*)/i.exec(url);
@@ -804,6 +808,8 @@
       if (!b) throw new TypeError("Failed to fetch");
       return received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });
     }
+    if (/^(connect|trace|track)$/i.test(req.method)) throw new TypeError("'" + req.method + "' HTTP method is unsupported.");
+    if (req.mode === "no-cors" && !/^(GET|HEAD|POST)$/.test(req.method)) throw new TypeError("'" + req.method + "' is unsupported in no-cors mode.");
     const body = req._body ? await take(req) : null;
     if (sig && sig.aborted) throw abortReasonOf(sig);
     return new Promise((resolve, reject) => {
@@ -821,7 +827,7 @@
       fetches.set(id, { resolve, reject, cleanup, url });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, JSON.stringify(Object.fromEntries(req.headers)),
-        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode);
+        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect);
       if (res === false || res === null) {
         fetches.delete(id);
         if (cleanup) cleanup();

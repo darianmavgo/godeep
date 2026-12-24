@@ -336,25 +336,7 @@ func (s *HSTSStore) Upgrade(u *url.URL, now time.Time) (*url.URL, bool) {
 // NeedsCORSPreflight reports whether a cross-origin CORS request requires an
 // OPTIONS preflight per WHATWG Fetch §4.5.
 func NeedsCORSPreflight(method string, hdr http.Header) bool {
-	m := strings.ToUpper(strings.TrimSpace(method))
-	if m != http.MethodGet && m != http.MethodHead && m != http.MethodPost {
-		return true
-	}
-	for k, vals := range hdr {
-		low := strings.ToLower(k)
-		switch low {
-		case "accept", "accept-language", "content-language", "range", "referer", "origin", "user-agent":
-			continue
-		case "content-type":
-			ct := strings.ToLower(strings.TrimSpace(strings.Split(strings.Join(vals, ","), ";")[0]))
-			if ct != "application/x-www-form-urlencoded" && ct != "multipart/form-data" && ct != "text/plain" {
-				return true
-			}
-		default:
-			return true
-		}
-	}
-	return false
+	return !simpleMethod(strings.ToUpper(strings.TrimSpace(method))) || len(unsafeHeaders(hdr)) > 0
 }
 
 // CheckCORSResponse validates a cross-origin response's Access-Control-Allow-*
@@ -363,24 +345,24 @@ func CheckCORSResponse(initiatorOrigin string, withCredentials bool, respHeader 
 	if initiatorOrigin == "" {
 		return nil
 	}
-	acao := strings.TrimSpace(respHeader.Get("Access-Control-Allow-Origin"))
+	acao := strings.Join(respHeader.Values("Access-Control-Allow-Origin"), ", ")
 	if acao == "" {
-		return fmt.Errorf("CORS blocked: missing Access-Control-Allow-Origin for %s", initiatorOrigin)
+		return fmt.Errorf("%w: no Access-Control-Allow-Origin for %s", ErrCORS, initiatorOrigin)
 	}
 	if withCredentials {
 		if acao == "*" {
-			return fmt.Errorf("CORS blocked: wildcard Access-Control-Allow-Origin not allowed with credentials")
+			return fmt.Errorf("%w: Access-Control-Allow-Origin is *, which does not cover a request with credentials", ErrCORS)
 		}
-		if !strings.EqualFold(acao, initiatorOrigin) {
-			return fmt.Errorf("CORS blocked: Access-Control-Allow-Origin %q does not match %q", acao, initiatorOrigin)
+		if acao != initiatorOrigin {
+			return fmt.Errorf("%w: Access-Control-Allow-Origin is %q, not %s", ErrCORS, acao, initiatorOrigin)
 		}
-		if !strings.EqualFold(strings.TrimSpace(respHeader.Get("Access-Control-Allow-Credentials")), "true") {
-			return fmt.Errorf("CORS blocked: missing Access-Control-Allow-Credentials: true")
+		if respHeader.Get("Access-Control-Allow-Credentials") != "true" {
+			return fmt.Errorf("%w: Access-Control-Allow-Credentials is not true", ErrCORS)
 		}
 		return nil
 	}
-	if acao != "*" && !strings.EqualFold(acao, initiatorOrigin) {
-		return fmt.Errorf("CORS blocked: Access-Control-Allow-Origin %q does not match %q", acao, initiatorOrigin)
+	if acao != "*" && acao != initiatorOrigin {
+		return fmt.Errorf("%w: Access-Control-Allow-Origin is %q, not %s", ErrCORS, acao, initiatorOrigin)
 	}
 	return nil
 }
