@@ -1552,9 +1552,10 @@
     },
     escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
   });
-  define(g, "getComputedStyle", (el) => {
+  define(g, "getComputedStyle", (el, pseudo) => {
     const id = _int.__idOf ? _int.__idOf(el) : 0;
-    const get = (prop) => (id && typeof __dom === "function" ? __dom("computed", id, prop) || "" : "");
+    const part = /^::?(before|after)$/i.exec(pseudo || ""), of = part ? "::" + part[1].toLowerCase() : "";
+    const get = (prop) => (id && typeof __dom === "function" ? __dom("computed", id, prop, of) || "" : "");
     const obj = {
       getPropertyValue: (p) => get(String(p)),
       setProperty() {}, removeProperty() { return ""; },

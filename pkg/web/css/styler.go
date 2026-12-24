@@ -61,6 +61,9 @@ type Result struct {
 	// Turned are the elements that only have another transform. A layout is
 	// needed for them too, or layout.Box.Retransform.
 	Turned []Move
+	// Recolored are the elements whose text only has another color. A layout
+	// is needed for them too, or layout.Recolor.
+	Recolored []Move
 	// Layout is set when a new style needs another layout: it lays out
 	// differently from the old one, or a layout holds copies of what changed.
 	Layout bool
@@ -71,6 +74,7 @@ type Result struct {
 // Move is an element whose style changed. Old is nil if it had none.
 type Move struct {
 	Node     *dom.Node
+	Pseudo   string // ::before or ::after, if it is that of Node
 	Old, New *Style
 }
 
@@ -434,8 +438,9 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		}
 		old, base, wasBase := rec.style, st, rec.base
 		rec.base = base
-		if s.Animate != nil && (rec.animated || base.Motion != nil) {
+		if s.Animate != nil && (rec.animated || tick || base.Moves()) {
 			st = s.Animate(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0, s: s, rec: rec, parent: parent})
+			st = s.animateParts(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0 || base.Display == "none", s: s, rec: rec}, st)
 			rec.animated = st != base
 		}
 		rec.style = st
@@ -446,20 +451,13 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 			if base != wasBase && base != st {
 				s.res.Changed = append(s.res.Changed, base) // for the pictures it has
 			}
-			switch {
-			case st.LayoutEqual(old) && st.bakedEqual(old):
-				if (st.Opacity < 1) != (old.Opacity < 1) {
-					s.res.Turned = append(s.res.Turned, Move{n, old, st})
-				}
-			case st.turnedFrom(old):
-				s.res.Turned = append(s.res.Turned, Move{n, old, st})
-			default:
+			if !s.turned(n, old, st) {
 				s.res.Layout = true
 			}
 			below = !all && (old == nil || !st.inheritEqual(old))
 		}
-		if base != wasBase && base.Motion != nil {
-			s.res.Moves = append(s.res.Moves, Move{n, wasBase, base})
+		if base != wasBase && base.Moves() {
+			s.res.Moves = append(s.res.Moves, Move{Node: n, Old: wasBase, New: base})
 		}
 		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && st.FontSize != s.rootFont {
 			s.rootFont = st.FontSize

@@ -13,21 +13,28 @@ import (
 
 // motions are the page's transitions and animations. Their events come when
 // they would in Chrome, also in a page that doesn't show them move: that shows
-// how one ends at once. Those of ::before and ::after are left out.
+// how one ends at once.
 type motions struct {
 	heard  bool // a script has listened for such events
 	shown  bool // they are seen to move
 	run    map[motionKey]*motion
-	of     map[*dom.Node][]*motion // those in run, by element
-	moving map[*dom.Node][]string  // the animations of each element that has some
+	of     map[mover][]*motion // those in run, by element
+	moving map[mover][]string  // the animations of each element that has some
 
+	seq   int               // the last number that a motion got
 	parts []image.Rectangle // what has moved since TakeMoved
 	last  time.Duration     // when they were moved on
 	cost  time.Duration     // how long it takes to move and draw them
 }
 
+// mover is an element, or its pseudo-element ::before or ::after.
+type mover struct {
+	n      *dom.Node
+	pseudo string
+}
+
 type motionKey struct {
-	n         *dom.Node
+	mover
 	animation bool
 	name      string // of the property or the animation
 }
@@ -37,8 +44,13 @@ type motion struct {
 	key          motionKey
 	start        time.Duration // of its delay, on the page's clock
 	delay, takes time.Duration // takes is math.MaxInt64 if it has no end
+	each         time.Duration // of an animation, how long it takes once
 	paused       bool          // since held
 	held         time.Duration
+	byHand       bool // a script has paused what CSS lets run
+	ended        bool
+	id           int        // by which scripts know it, 0 if they don't, less than 0 if it is of CSS
+	script       *scriptRun // if a script started it
 
 	// Of a transition:
 	from, to *css.Style
@@ -53,8 +65,8 @@ func (p *Page) ShowMotion() {
 		return
 	}
 	p.motions.shown = true
-	for n := range p.motions.of {
-		p.styler.Tick(n)
+	for mv := range p.motions.of {
+		p.styler.Tick(mv.n)
 		p.stylesDirty = true
 	}
 	p.beginMotions()
@@ -69,7 +81,7 @@ func (p *Page) beginMotions() {
 	var moves []css.Move
 	found := false
 	for n, st := range p.Styles {
-		if st.Motion != nil {
+		if st.Moves() {
 			found = true
 			moves = append(moves, css.Move{Node: n, New: st})
 		}
@@ -86,6 +98,12 @@ func (p *Page) beginMotions() {
 func (m *motion) at(now time.Duration) time.Duration {
 	if m.paused {
 		now = m.held
+	}
+	if m.script != nil {
+		if m.paused {
+			return m.held - m.delay
+		}
+		return time.Duration(float64(now-m.start)*m.script.rate) - m.delay
 	}
 	return now - m.start - m.delay
 }
@@ -109,10 +127,10 @@ func (p *Page) animated(st css.Step) *css.Style {
 	if p.Runtime == nil || p.JSDOM == nil {
 		return st.New
 	}
-	now := p.Runtime.Now()
+	now, who := p.Runtime.Now(), mover{st.Node, st.Pseudo}
 	if st.Old != nil && st.Old != st.New && !st.Hidden {
 		for _, t := range st.New.Transitions(st.Old) {
-			k := motionKey{n: st.Node, name: t.Prop}
+			k := motionKey{mover: who, name: t.Prop}
 			was := m.run[k]
 			p.stopMotion(k)
 			from, part := st.Shown, 1.0
@@ -140,7 +158,7 @@ func (p *Page) animated(st css.Step) *css.Style {
 		}
 		return out
 	}
-	for _, a := range m.of[st.Node] {
+	for _, a := range m.of[who] {
 		if !a.key.animation && m.shown && a.at(now) < a.takes {
 			own().Mix(a.key.name, a.from, st.New, a.far(now))
 		}
@@ -148,7 +166,7 @@ func (p *Page) animated(st css.Step) *css.Style {
 	if st.New.Motion != nil {
 		for i := range st.New.Motion.Animations {
 			a := &st.New.Motion.Animations[i]
-			run := m.run[motionKey{st.Node, true, a.Name}]
+			run := m.run[motionKey{who, true, a.Name}]
 			if run == nil && m.shown && !a.Before { // startMotions begins it
 				continue
 			}
@@ -165,6 +183,11 @@ func (p *Page) animated(st css.Step) *css.Style {
 			if ok {
 				mixFrames(own(), st.New, st.Frames(a.Name), far, a.Ease)
 			}
+		}
+	}
+	for _, a := range m.of[who] {
+		if a.script != nil {
+			p.scriptShows(a, st, own())
 		}
 	}
 	if out == nil {
@@ -211,27 +234,37 @@ func mixFrames(out, base *css.Style, frames []css.Frame, far float64, ease css.E
 				continue
 			}
 			done = append(done, prop)
-			from, to := css.Frame{Style: base}, css.Frame{At: 1, Style: base}
+			var of []css.Frame // those that set it, and the ends
 			for _, f := range frames {
-				if !slices.Contains(f.Props, prop) {
-					continue
-				}
-				if f.At <= far {
-					from = f
-				} else {
-					to = f
-					break
+				if slices.Contains(f.Props, prop) {
+					of = append(of, f)
 				}
 			}
-			if from.At >= 1 {
-				out.Mix(prop, from.Style, from.Style, 1)
-				continue
+			if of[0].At > 0 {
+				of = append([]css.Frame{{Style: base}}, of...)
+			}
+			if of[len(of)-1].At < 1 {
+				of = append(of, css.Frame{At: 1, Style: base})
+			}
+			i := 0
+			for i < len(of)-2 && of[i+1].At <= far {
+				i++
+			}
+			from, to := of[i], of[min(i+1, len(of)-1)]
+			part := 1.0
+			if to.At > from.At {
+				part = (far - from.At) / (to.At - from.At)
+			} else if far < to.At {
+				part = 0
 			}
 			e := ease
 			if from.Eased {
 				e = from.Ease
 			}
-			out.Mix(prop, from.Style, to.Style, e.At((far-from.At)/(to.At-from.At)))
+			if part >= 0 && part <= 1 { // else the timing function of the whole goes too far
+				part = e.At(part)
+			}
+			out.Mix(prop, from.Style, to.Style, part)
 		}
 	}
 }
@@ -244,40 +277,44 @@ func (p *Page) startMotions(moves []css.Move) (again bool) {
 		return false
 	}
 	for _, mv := range moves {
-		if len(mv.New.Motion.Animations) > 0 {
-			if m.moving == nil {
-				m.moving = map[*dom.Node][]string{}
+		for _, pseudo := range [...]string{"", "::before", "::after"} {
+			st := mv.New.Part(pseudo)
+			if st == nil || st.Motion == nil || len(st.Motion.Animations) == 0 {
+				continue
 			}
-			if _, ok := m.moving[mv.Node]; !ok {
-				m.moving[mv.Node] = nil
+			if m.moving == nil {
+				m.moving = map[mover][]string{}
+			}
+			if who := (mover{mv.Node, pseudo}); m.moving[who] == nil {
+				m.moving[who] = nil
 			}
 		}
 	}
-	for n, was := range m.moving {
-		if p.animate(n, was) && m.shown {
-			p.styler.Tick(n)
+	for who, was := range m.moving {
+		if p.animate(who, was) && m.shown {
+			p.styler.Tick(who.n)
 			again = true
 		}
 	}
 	return again
 }
 
-// animate begins and stops the animations of n, which had those in was. It
+// animate begins and stops the animations of who, which had those in was. It
 // reports whether it did.
-func (p *Page) animate(n *dom.Node, was []string) (changed bool) {
+func (p *Page) animate(who mover, was []string) (changed bool) {
 	m := &p.motions
 	var all, now []css.Animation
-	if st := p.styler.Base(n); st != nil && st.Motion != nil && p.Styles[n] != nil {
+	if st := p.styler.Base(who.n).Part(who.pseudo); st != nil && st.Motion != nil && p.Styles[who.n] != nil {
 		all = st.Motion.Animations
 	}
 	if len(all) == 0 {
-		delete(m.moving, n)
-	} else if p.rendered(n) {
+		delete(m.moving, who)
+	} else if p.rendered(who) {
 		now = all
 	}
 	for _, name := range was {
 		if !slices.ContainsFunc(now, func(a css.Animation) bool { return a.Name == name }) {
-			p.stopMotion(motionKey{n, true, name})
+			p.stopMotion(motionKey{who, true, name})
 			changed = true
 		}
 	}
@@ -288,23 +325,22 @@ func (p *Page) animate(n *dom.Node, was []string) (changed bool) {
 	for i := range now {
 		a := &now[i]
 		names = append(names, a.Name)
-		k := motionKey{n, true, a.Name}
-		if run := m.run[k]; run != nil && slices.Contains(was, a.Name) {
-			p.pause(run, a.Paused)
+		k := motionKey{who, true, a.Name}
+		if run := m.run[k]; slices.Contains(was, a.Name) {
+			if run == nil { // a script has cancelled it
+				continue
+			}
+			if run.byHand = run.byHand && !a.Paused; !run.byHand {
+				p.pause(run, a.Paused)
+			}
 			continue
 		}
-		takes := time.Duration(math.MaxInt64)
-		if d := float64(a.Duration) * a.Count; d < float64(24*time.Hour) {
-			takes = time.Duration(d)
-		} else if a.Duration == 0 && !math.IsInf(a.Count, 1) {
-			takes = 0
-		}
-		run := &motion{key: k, delay: a.Delay, takes: takes}
+		run := &motion{key: k, delay: a.Delay, takes: a.Whole(), each: a.Duration}
 		p.startMotion(run)
 		p.pause(run, a.Paused)
 		changed = true
 	}
-	m.moving[n] = names
+	m.moving[who] = names
 	return changed
 }
 
@@ -320,18 +356,15 @@ func (p *Page) pause(m *motion, on bool) {
 	}
 	m.start += now - m.held
 	p.endMotion(m)
+	p.iterate(m)
 }
 
 // startMotion sends the events of m at the times they are due.
 func (p *Page) startMotion(run *motion) {
 	m := &p.motions
 	k := run.key
-	if m.run == nil {
-		m.run, m.of = map[motionKey]*motion{}, map[*dom.Node][]*motion{}
-	}
 	run.start = p.Runtime.Now()
-	m.run[k] = run
-	m.of[k.n] = append(m.of[k.n], run)
+	p.putMotion(run)
 	if m.heard {
 		at := func(d time.Duration, typ string) {
 			begun := max(0, min(-run.delay, run.takes)).Seconds()
@@ -349,17 +382,81 @@ func (p *Page) startMotion(run *motion) {
 		}
 	}
 	p.endMotion(run)
+	p.iterate(run)
+}
+
+// putMotion adds run to those under way, in place of the one with its key.
+func (p *Page) putMotion(run *motion) {
+	m, k := &p.motions, run.key
+	if m.run == nil {
+		m.run, m.of = map[motionKey]*motion{}, map[mover][]*motion{}
+	}
+	was := m.run[k]
+	m.run[k] = run
+	if i := slices.Index(m.of[k.mover], was); was != nil && i >= 0 {
+		m.of[k.mover][i] = run
+		return
+	}
+	m.of[k.mover] = append(m.of[k.mover], run)
+}
+
+// hearMotions is called when a script listens for the events of motions.
+func (p *Page) hearMotions() {
+	m := &p.motions
+	if m.heard {
+		return
+	}
+	m.heard = true
+	for k, run := range m.run {
+		if !handles(k.n, "onanimationiteration") { // else it is told already
+			p.iterate(run)
+		}
+	}
+}
+
+// iterate tells the page each time that the animation run begins anew.
+func (p *Page) iterate(run *motion) {
+	m := &p.motions
+	if run.each <= 0 || run.takes <= run.each || run.paused || !m.heard && !handles(run.key.n, "onanimationiteration") {
+		return
+	}
+	at := run.at(p.Runtime.Now())
+	next := (max(0, at)/run.each + 1) * run.each
+	if at < 0 {
+		next = run.each
+	}
+	if next >= run.takes {
+		return
+	}
+	wait := next - at
+	if run.each < motionFrame { // once in a frame is enough
+		wait = max(wait, motionFrame)
+	}
+	p.Runtime.After(wait, func() {
+		at := run.at(p.Runtime.Now())
+		if m.run[run.key] != run || run.paused || at < next || at >= run.takes {
+			return // if it was held for a while, that has asked again
+		}
+		p.iterate(run)
+		if p.rendered(run.key.mover) {
+			p.motionEvent(run.key, "animationiteration", (at / run.each * run.each).Seconds())
+		}
+	})
 }
 
 // endMotion ends run when it is due.
 func (p *Page) endMotion(run *motion) {
 	m := &p.motions
 	k := run.key
+	if run.script != nil {
+		p.endScripted(run)
+		return
+	}
 	if run.takes == math.MaxInt64 {
 		return
 	}
 	p.Runtime.After(max(0, run.takes-run.at(p.Runtime.Now())), func() {
-		if m.run[k] != run || run.paused {
+		if m.run[k] != run || run.paused || run.ended {
 			return
 		}
 		if run.at(p.Runtime.Now()) < run.takes {
@@ -371,6 +468,10 @@ func (p *Page) endMotion(run *motion) {
 		}
 		if m.run[k] != run {
 			return
+		}
+		run.ended = true
+		if run.id != 0 {
+			_, _ = p.Runtime.Call("__animated", run.id, "end")
 		}
 		typ := "animationend"
 		if !k.animation { // an animation stays, for what it shows after its end
@@ -385,14 +486,33 @@ func (p *Page) endMotion(run *motion) {
 	})
 }
 
+// endScripted ends run, which a script started, when it is due.
+func (p *Page) endScripted(run *motion) {
+	m, s := &p.motions, run.script
+	if run.paused || s.rate > 0 && run.takes == math.MaxInt64 {
+		return
+	}
+	left := func() time.Duration { // of real time
+		if s.rate < 0 {
+			return time.Duration(float64(run.at(p.Runtime.Now())+run.delay) / -s.rate)
+		}
+		return time.Duration(float64(run.takes+s.after-run.at(p.Runtime.Now())) / s.rate)
+	}
+	p.Runtime.After(max(0, left()), func() {
+		if m.run[run.key] == run {
+			_, _ = p.Runtime.Call("__animated", run.id, "end")
+		}
+	})
+}
+
 func (p *Page) dropMotion(k motionKey) {
 	m := &p.motions
 	run := m.run[k]
 	delete(m.run, k)
-	if left := slices.DeleteFunc(m.of[k.n], func(o *motion) bool { return o == run }); len(left) > 0 {
-		m.of[k.n] = left
+	if left := slices.DeleteFunc(m.of[k.mover], func(o *motion) bool { return o == run }); len(left) > 0 {
+		m.of[k.mover] = left
 	} else {
-		delete(m.of, k.n)
+		delete(m.of, k.mover)
 	}
 }
 
@@ -404,6 +524,9 @@ func (p *Page) stopMotion(k motionKey) {
 		return
 	}
 	p.dropMotion(k)
+	if run.id < 0 && !run.ended {
+		p.Runtime.After(0, func() { _, _ = p.Runtime.Call("__animated", run.id, "cancel") })
+	}
 	if !m.heard || !isConnected(k.n) || k.animation && run.at(p.Runtime.Now()) >= run.takes {
 		return
 	}
@@ -419,13 +542,13 @@ func (p *Page) stillMoves(k motionKey) bool {
 	if p.stylesDirty {
 		p.RefreshStyles()
 	}
-	if !p.rendered(k.n) {
+	if !p.rendered(k.mover) {
 		return false
 	}
 	if k.animation {
 		return true // animate stops one whose name is gone
 	}
-	st := p.styler.Base(k.n)
+	st := p.styler.Base(k.n).Part(k.pseudo)
 	return st != nil && st.Motion.Covers(k.name)
 }
 
@@ -434,7 +557,7 @@ func (p *Page) motionEvent(k motionKey, typ string, elapsed float64) {
 	if !p.motions.heard && !handles(k.n, "on"+typ) {
 		return
 	}
-	_, _ = p.Runtime.Call("__motion", p.JSDOM.ID(k.n), typ, k.name, elapsed)
+	_, _ = p.Runtime.Call("__motion", p.JSDOM.ID(k.n), typ, k.name, elapsed, k.pseudo)
 }
 
 // handles reports whether n, or what it is in, has the event attribute.
@@ -447,9 +570,13 @@ func handles(n *dom.Node, attr string) bool {
 	return false
 }
 
-// rendered reports whether n is in the page and nothing it is in is hidden by
-// display: none.
-func (p *Page) rendered(n *dom.Node) bool {
+// rendered reports whether who is in the page and nothing it is in is hidden
+// by display: none.
+func (p *Page) rendered(who mover) bool {
+	n := who.n
+	if p.Styles[n].Part(who.pseudo) == nil {
+		return false
+	}
 	for {
 		if n.Type == dom.TypeElement {
 			if st := p.Styles[n]; st == nil || st.Display == "none" {
