@@ -544,7 +544,11 @@ func (b *builder) build() error {
 				// Preserve unboxed Int32 index when available so array loops avoid Smi boxing!
 				objN := b.ensureTagged(b.regState[ins.A])
 				keyN := b.accNode
-				b.accNode = b.emit(OpGetKeyed, RepTagged, objN, keyN).ID
+				ld := b.emit(OpGetKeyed, RepTagged, objN, keyN)
+				if k := b.g.AllNodes[keyN]; b.try == 0 && !b.ba.NoElements && (k.Rep == RepInt32 || k.Op == OpPhi) {
+					ld.Deopt = b.snapshotDeopt(pc, ignition.ElementGuess) // for Turboshaft
+				}
+				b.accNode = ld.ID
 			case ignition.OpSetKeyedProperty:
 				objN := b.ensureTagged(b.regState[ins.A])
 				keyN := b.regState[ins.B]
@@ -1068,8 +1072,15 @@ func (b *builder) lowerGetNamed(pc int, ins ignition.Instruction) {
 			return
 		}
 	}
-	ld := b.emit(OpGenericLoadNamed, RepTagged, objNode)
 	ic := b.ic(ins)
+	if b.ba.Names[ins.B] == "length" && ic.State == value.ICUninitialized && ic.Chain == nil && !b.ba.NoLength && b.try == 0 {
+		// The caches are not for arrays and strings.
+		ld := b.emit(OpLoadLength, RepTagged, objNode)
+		ld.Deopt = b.snapshotDeopt(pc, ignition.LengthGuess)
+		b.accNode = ld.ID
+		return
+	}
+	ld := b.emit(OpGenericLoadNamed, RepTagged, objNode)
 	ld.Cold = b.ran() && ic.State == value.ICUninitialized && ic.Chain == nil
 	ld.Name, ld.IC = b.ba.Names[ins.B], ic
 	b.accNode = ld.ID
