@@ -581,6 +581,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		}
 		whole = ws.cacheScrollY != scrollPx || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused)
 	} else {
+		w.win.pace.whole++
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
 		ws.paints++
 		whole = true
@@ -648,6 +649,8 @@ func (w *Tab) webView(gtx layout.Context) {
 
 	// Run the page's timers, tasks and animation frames. Before its first
 	// picture there is nothing to show meanwhile, so that comes first.
+	pace := &w.win.pace
+	begun := time.Now()
 	w.takeBack(0)
 	var early []event.Event
 	switch {
@@ -666,6 +669,8 @@ func (w *Tab) webView(gtx layout.Context) {
 		w.takeBack(tickWait)
 	}
 	if ws.away != nil {
+		pace.now[stageTasks] += time.Since(begun)
+		pace.alone++
 		for _, ev := range early {
 			w.awayEvent(gtx, ev, size, scale, viewCSSH)
 		}
@@ -689,13 +694,16 @@ func (w *Tab) webView(gtx layout.Context) {
 		ws.held = append(ws.held, heldEvent{ev, ws.scrollY})
 	}
 
+	pace.now[stageTasks] += time.Since(begun)
 	ws.frameN++
+	begun = time.Now()
 	// While the window is being resized, blit the cached slice scaled to the
 	// new size instead of a full Blink layout + raster on every pixel.
 	fast := w.resizeBlit(gtx.Now, size, scale)
 	if !fast {
 		w.EnsureWebLayout(viewCSSW, viewCSSH)
 	}
+	pace.now[stageLayout] += time.Since(begun)
 	w.drainPageSignals()
 	if ws.page == nil {
 		return
@@ -734,6 +742,8 @@ func (w *Tab) webView(gtx layout.Context) {
 	}
 
 	paints := ws.paints
+	begun = time.Now()
+	defer func() { pace.now[stagePaint] += time.Since(begun) }()
 	igtx := gtx
 	igtx.Constraints = layout.Exact(size)
 	switch {

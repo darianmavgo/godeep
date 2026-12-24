@@ -11,6 +11,9 @@ import (
 // withTop is ctx for a request made by p: with the page in the address bar,
 // by which Partitioned cookies are kept.
 func (p *Page) withTop(ctx context.Context) context.Context {
+	if p.upgrades.Load() {
+		ctx = fetch.WithUpgrades(ctx)
+	}
 	return fetch.WithTopLevel(ctx, p.top, p.crossSiteFrame)
 }
 

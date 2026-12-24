@@ -46,16 +46,14 @@ func fillPixels(dst *image.NRGBA, x0, y0, x1, y1 int, c color.NRGBA) {
 		firstOff := dst.PixOffset(x0, y0)
 		rowLen := (x1 - x0) * 4
 		first := dst.Pix[firstOff : firstOff+rowLen]
-		for i := 0; i < len(first); i += 4 {
-			first[i] = c.R
-			first[i+1] = c.G
-			first[i+2] = c.B
-			first[i+3] = 255
-		}
-		for y := y0 + 1; y < y1; y++ {
-			off := dst.PixOffset(x0, y)
-			copy(dst.Pix[off:off+rowLen], first)
-		}
+		first[0], first[1], first[2], first[3] = c.R, c.G, c.B, 255
+		repeat(first)
+		inStrips(y0+1, y1, rowLen, func(y0, y1 int) {
+			for y := y0; y < y1; y++ {
+				off := dst.PixOffset(x0, y)
+				copy(dst.Pix[off:off+rowLen], first)
+			}
+		})
 		return
 	}
 	a := int(c.A)
@@ -133,10 +131,12 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 			sp := sb.Min.Add(vis.Min.Sub(r.Min))
 			if isOpaque {
 				if sn, ok := src.(*image.NRGBA); ok {
-					for y := 0; y < vis.Dy(); y++ {
-						copy(dst.Pix[dst.PixOffset(vis.Min.X, vis.Min.Y+y):dst.PixOffset(vis.Max.X, vis.Min.Y+y)],
-							sn.Pix[sn.PixOffset(sp.X, sp.Y+y):sn.PixOffset(sp.X+vis.Dx(), sp.Y+y)])
-					}
+					inStrips(0, vis.Dy(), 4*vis.Dx(), func(y0, y1 int) {
+						for y := y0; y < y1; y++ {
+							copy(dst.Pix[dst.PixOffset(vis.Min.X, vis.Min.Y+y):dst.PixOffset(vis.Max.X, vis.Min.Y+y)],
+								sn.Pix[sn.PixOffset(sp.X, sp.Y+y):sn.PixOffset(sp.X+vis.Dx(), sp.Y+y)])
+						}
+					})
 					return
 				}
 				draw.Draw(dst, vis, src, sp, draw.Src)

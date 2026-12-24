@@ -163,10 +163,14 @@ type gomiumApp struct {
 type screenWindow interface {
 	SetFullscreen(ctx context.Context, on bool) error
 	Fullscreen(ctx context.Context) (bool, error)
+	FrameTimes() (frames int, drawing, presenting time.Duration)
 }
 
 // OnScreen gives it the window, before the first frame.
-func (a *gomiumApp) OnScreen(ctx context.Context, win screenWindow) { a.ctx, a.win = ctx, win }
+func (a *gomiumApp) OnScreen(ctx context.Context, win screenWindow) {
+	a.ctx, a.win = ctx, win
+	a.Window.ScreenTimes = win.FrameTimes
+}
 
 func (a *gomiumApp) setFull(on bool) {
 	if a.win != nil {

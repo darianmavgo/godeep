@@ -137,6 +137,12 @@ func (p *Page) eventsHost(a []any) any {
 	if a[3] == true {
 		req.Credentials = "include"
 	}
+	if u, err = p.secured(u, req.Dest); err != nil {
+		p.AddConsole("error", err.Error())
+		p.post(func() { _, _ = p.Runtime.Call("__esError", id, true) })
+		return nil
+	}
+	req.URL = u.String()
 	referrer := p.referrerFor(u)
 	ctx, cancel := context.WithCancel(p.ctxOrBG())
 	if p.eventStops == nil {

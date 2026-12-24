@@ -313,7 +313,8 @@ type Page struct {
 	iframeDepth                           int
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
-	crossSiteFrame                        bool // this page is, or is inside, another site's frame
+	upgrades                              atomic.Bool // csp.Upgrades, for any goroutine
+	crossSiteFrame                        bool        // this page is, or is inside, another site's frame
 	spawn                                 spawnFunc
 	async                                 *asyncImages
 	load                                  context.Context               // see loading
@@ -1142,9 +1143,10 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if err := p.subresourceAllowed(from, dest, abs, false); err != nil {
 		return nil, meta, err
 	}
-	if err := fetch.CheckMixedContent(p.siteURL(from.doc.url), abs, dest); err != nil {
+	if abs, err = p.secured(abs, dest); err != nil {
 		return nil, meta, err
 	}
+	meta.URL = abs.String()
 	sameOrigin := p.sameOrigin(abs)
 	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {

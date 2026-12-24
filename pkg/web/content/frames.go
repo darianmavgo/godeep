@@ -153,7 +153,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		return
 	}
 	at, _ := url.Parse(src.url)
-	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.ctxOrBG(), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
+	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
 	f := &frame{src: src, cancel: cancel, asked: true}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}

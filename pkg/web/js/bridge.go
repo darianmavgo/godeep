@@ -40,6 +40,23 @@ func (r *Runtime) initBridge() {
 	})
 }
 
+// initBuiltins gives the prelude __markBuiltin(f, key) and
+// __markBuiltins(depth, ...roots), for "[native code]".
+func (r *Runtime) initBuiltins() {
+	r.v8iso.RegisterHostFunc("__markBuiltin", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) == 2 && a[0].Kind() == value.KindFunction && a[1].Kind() == value.KindString {
+			r.v8iso.MarkBuiltin(a[0].Fn(), a[1].Str())
+		}
+		return value.Undefined(), nil
+	})
+	r.v8iso.RegisterHostFunc("__markBuiltins", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) > 0 && a[0].Kind() == value.KindSmi {
+			r.v8iso.MarkBuiltins(ctx, int(a[0].Int()), a[1:]...)
+		}
+		return value.Undefined(), nil
+	})
+}
+
 // internal calls a function of the prelude.
 func (r *Runtime) internal(ctx context.Context, name string, args ...value.Value) (value.Value, error) {
 	if !r.hasInternal {

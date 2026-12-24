@@ -92,6 +92,7 @@ func TestStopALoadThatNeverEnds(t *testing.T) {
 			if c.path == "/never" { // nothing came: the page before stays
 				shown, text = url+"/", "start"
 			}
+			w.takeBack(-1) // from its own tasks
 			if w.err != nil || w.web.page == nil {
 				t.Fatalf("page %v, error %v", w.web.page, w.err)
 			}
@@ -173,7 +174,7 @@ setTimeout(() => {
 		r.frame(16*time.Millisecond, func(gtx layout.Context) { w.win.Frame(gtx) })
 		slowest = max(slowest, time.Since(at))
 		var err error
-		if got, err = w.web.page.EvalV8(t.Context(), `a.textContent + b.textContent`); err != nil {
+		if got, err = w.WebPage().EvalV8(t.Context(), `a.textContent + b.textContent`); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Count(got, ";") == 4 {

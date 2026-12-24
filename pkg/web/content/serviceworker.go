@@ -829,6 +829,22 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 // do makes a request of p, by way of the service worker that controls p. It may be
 // called on any goroutine.
 func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, error) {
+	if strings.HasPrefix(req.URL, "http:") {
+		if u, err := url.Parse(req.URL); err == nil {
+			if u, err = p.secured(u, req.Dest); err != nil {
+				return nil, err
+			}
+			req.URL = u.String()
+		}
+	}
+	if strings.HasPrefix(req.URL, "https:") && p.securePage() != nil { // where it leads is held to the same
+		switch req.Dest {
+		case "image", "audio", "video":
+			ctx = fetch.WithUpgrades(ctx)
+		case "", "empty", "script", "style", "font", "track", "worker":
+			ctx = fetch.WithoutMixed(ctx)
+		}
+	}
 	if h := p.sw.Load(); h != nil && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
 		h.mu.Lock()
 		var v *swVersion
