@@ -216,12 +216,12 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			}
 			if opStr := attrs["fill-opacity"]; opStr != "" {
 				if v, err := strconv.ParseFloat(opStr, 64); err == nil {
-					next.fillOp *= clamp01(v)
+					next.fillOp = clamp01(v)
 				}
 			}
 			if opStr := attrs["stroke-opacity"]; opStr != "" {
 				if v, err := strconv.ParseFloat(opStr, 64); err == nil {
-					next.strokeOp *= clamp01(v)
+					next.strokeOp = clamp01(v)
 				}
 			}
 			if fs := attrs["font-size"]; fs != "" {
@@ -256,6 +256,11 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 					ref, _, _ := strings.Cut(c[4:], ")")
 					next.cuts = append(slices.Clip(next.cuts), svgCut{strings.TrimPrefix(strings.Trim(ref, `"' `), "#"), i == 1, next.m})
 				}
+			}
+			outW, outH := cmp.Or(vbW, max(targetW, 0), w), cmp.Or(vbH, max(targetH, 0), h)
+			inner := tag == "svg" && sawSVG && outW > 0 && outH > 0
+			if inner {
+				next.m = next.m.mul(innerView(attrs, outW, outH))
 			}
 			stack = append(stack, next)
 
@@ -311,6 +316,9 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 
 			switch tag {
 			case "svg":
+				if inner {
+					break
+				}
 				sawSVG = true
 				w = parseSVGLen(attrs["width"])
 				h = parseSVGLen(attrs["height"])
@@ -525,27 +533,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	sx, sy := float64(iw)*zoom/w, float64(ih)*zoom/h // up to the edge of the last pixels
 	offX, offY := 0.0, 0.0
 	if hasVB && vbW > 0 && vbH > 0 {
-		if strings.HasPrefix(preserveAR, "none") {
-			sx = float64(iw) / vbW
-			sy = float64(ih) / vbH
-		} else {
-			scale := math.Min(float64(iw)/vbW, float64(ih)/vbH)
-			if strings.Contains(preserveAR, "slice") {
-				scale = math.Max(float64(iw)/vbW, float64(ih)/vbH)
-			}
-			sx, sy = scale, scale
-			part := func(low, high string) float64 {
-				switch {
-				case strings.Contains(preserveAR, low):
-					return 0
-				case strings.Contains(preserveAR, high):
-					return 1
-				}
-				return 0.5
-			}
-			offX = (float64(iw) - vbW*scale) * part("xmin", "xmax")
-			offY = (float64(ih) - vbH*scale) * part("ymin", "ymax")
-		}
+		sx, sy, offX, offY = fitView(preserveAR, float64(iw), float64(ih), vbW, vbH)
 	}
 	page := svgMatrix{sx, 0, 0, sy, offX - vbX*sx, offY - vbY*sy}
 	unitsW, unitsH := w/zoom, h/zoom // that percentages are of
@@ -717,6 +705,48 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	}
 	paint(img, shapes, 0, 0)
 	return img, "svg", nil
+}
+
+// fitView is how a drawing of vbW by vbH units fits into w by h, as
+// preserveAspectRatio says in small letters: its scale, and where it begins.
+func fitView(how string, w, h, vbW, vbH float64) (sx, sy, x, y float64) {
+	sx, sy = w/vbW, h/vbH
+	if strings.HasPrefix(how, "none") {
+		return sx, sy, 0, 0
+	}
+	scale := min(sx, sy)
+	if strings.Contains(how, "slice") {
+		scale = max(sx, sy)
+	}
+	part := func(low, high string) float64 {
+		switch {
+		case strings.Contains(how, low):
+			return 0
+		case strings.Contains(how, high):
+			return 1
+		}
+		return 0.5
+	}
+	return scale, scale, (w - vbW*scale) * part("xmin", "xmax"), (h - vbH*scale) * part("ymin", "ymax")
+}
+
+// innerView is where the content of an <svg> in another one goes. The outer
+// one is w by h in its own units.
+func innerView(attrs map[string]string, w, h float64) svgMatrix {
+	attrs = svgPercent(attrs, w, h)
+	m := svgMatrix{1, 0, 0, 1, parseSVGLen(attrs["x"]), parseSVGLen(attrs["y"])}
+	if v := attrs["width"]; v != "" && v != "auto" {
+		w = parseSVGLen(v)
+	}
+	if v := attrs["height"]; v != "" && v != "auto" {
+		h = parseSVGLen(v)
+	}
+	vb := parseSVGNums(attrs["viewbox"])
+	if len(vb) != 4 || vb[2] <= 0 || vb[3] <= 0 {
+		return m
+	}
+	sx, sy, x, y := fitView(cmp.Or(strings.ToLower(strings.TrimSpace(attrs["preserveaspectratio"])), "xmidymid meet"), w, h, vb[2], vb[3])
+	return m.mul(svgMatrix{sx, 0, 0, sy, x - vb[0]*sx, y - vb[1]*sy})
 }
 
 // svgPercent is attrs with units in place of percentages of a w by h drawing.
