@@ -321,10 +321,16 @@
       return ev;
     } finally { own = was; }
   };
+  // sendTimed has Event Timing measure it (12_performance.js).
+  // passedOn: it is the click from on its label.
+  const sendTimed = _int.__sendTimed = (el, ev, passedOn = false) => {
+    const done = _int.__timeEvent?.(el, ev, passedOn);
+    try { return _int.__dispatchTo(el, ev); } finally { done?.(ev[X].target); }
+  };
   define(_int, "__userEvent", userEvent);
   // __userInput dispatches one trusted event and reports whether it was
   // not canceled (like dispatchEvent).
-  define(_int, "__userInput", (el, kind, type, init) => (el ? _int.__dispatchTo(el, userEvent(kind, type, init)) : true));
+  define(_int, "__userInput", (el, kind, type, init) => (el ? sendTimed(el, userEvent(kind, type, init)) : true));
   // __userHover moves the pointer from oldEl to newEl the way Chrome does:
   // pointerout/mouseout on the old target, pointerleave/mouseleave on each
   // old ancestor the pointer left, pointerover/mouseover on the new target
@@ -338,7 +344,7 @@
     for (const kind of ["pointer", "mouse"]) {
       const which = { which: init.buttons || button === 0 ? 1 : 0 };
       if (kind === "pointer") { which.button = button; which.which = button + 1; }
-      const send = (el, what, other, bubbles, at = init) => _int.__dispatchTo(el, userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));
+      const send = (el, what, other, bubbles, at = init) => sendTimed(el, userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));
       if (oldEl) {
         send(oldEl, "out", newEl, true, was);
         for (const n of left) send(n, "leave", newEl, false);

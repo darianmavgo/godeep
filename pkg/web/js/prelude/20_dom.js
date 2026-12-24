@@ -1811,7 +1811,7 @@
     } else { init.offsetX = init.offsetY = init.pageX = init.pageY = 0; Object.assign(init, keys); }
     const ev = _int.__userEvent("pointer", "click", init);
     clicking.add(el);
-    try { return trusted ? _int.__dispatchTo(el, ev) : _int.__scripted(el, ev); } finally { clicking.delete(el); }
+    try { return trusted ? _int.__sendTimed(el, ev, !!from) : _int.__scripted(el, ev); } finally { clicking.delete(el); }
   };
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
@@ -2252,6 +2252,9 @@
   _int.__loseWindow = (id) => {
     const el = wrap(id);
     iframeDocs.delete(el);
+    // Scripts may have kept the window of a frame that was taken away. If it is
+    // put back it gets another.
+    if (!el.isConnected) { iframeWins.delete(el); return; }
     _int.__aim(iframeWins.get(el), lostWin(el));
   };
   // What puts a node somewhere, and the node that goes to a frame.
@@ -3424,7 +3427,7 @@
       return e.all;
     }
     adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
-    get defaultView() { return this === g.document ? g : null; }
+    get defaultView() { return this === g.document && !_int.__gone ? g : null; }
     get activeElement() { return focused && focused.isConnected ? focused : this.body; }
     hasFocus() { return !unseen && !(outside ?? g.parent !== g); }
     get readyState() { return _int.__readyState || "complete"; }
@@ -3583,6 +3586,35 @@
   });
 
   define(g, "document", wrap(rawD("doc")));
+  // Forms, pictures, frames and embedded things with a name are properties of the
+  // document (HTML, "Named properties of the Document object"). They are
+  // made as the names come: properties of its own cost the others nothing. What a
+  // document has anyway stays, though in Chromium the element goes first.
+  const page = g.document, allNamed = parentNode.querySelectorAll;
+  const docNamed = (key) => {
+    const q = "=\"" + key.replace(/["\\]/g, "\\$&") + "\"]";
+    const l = [...allNamed.call(page, ["form", "img", "iframe", "embed", "object"].map((t) => t + "[name" + q).join() + ",object[id" + q + ",img[name][id" + q)]
+      .filter((e) => e.localName !== "img" || attrOf(e, "name"));
+    if (l.length > 1) return new HTMLCollection(l);
+    return l.length && l[0].localName === "iframe" ? l[0].contentWindow : l[0];
+  };
+  _int.__detached = () => {
+    _int.__gone = true;
+    for (const [k, v] of [["closed", true], ["parent", null], ["top", null], ["opener", null], ["frameElement", null]]) {
+      try { Object.defineProperty(g, k, { get: () => v, configurable: true }); } catch { /* a script has made it its own */ }
+    }
+  };
+  _int.__docNames = (names) => {
+    for (const key of names) {
+      if (key in page || /[\0-\x1f]/.test(key)) continue;
+      Object.defineProperty(page, key, {
+        enumerable: true, configurable: true,
+        get() { return docNamed(key); },
+        set(value) { if (docNamed(key) === undefined) Object.defineProperty(page, key, { value, writable: true, enumerable: true, configurable: true }); },
+      });
+    }
+  };
+  _int.__docNames(rawD("docNames"));
   define(_int, "__connected", connected);
   // __came: the parser has added n nodes in the one with this id, the last of them
   // before the one at end.
@@ -3781,7 +3813,7 @@
   _int.__interactClick = (id, initJSON) => {
     const el = wrap(id);
     lastClick = el ? _int.__userEvent("pointer", "click", { ...JSON.parse(initJSON), isPrimary: false }) : null;
-    const stopped = !!el && !_int.__dispatchTo(el, lastClick);
+    const stopped = !!el && !_int.__sendTimed(el, lastClick);
     if (goBack) goBack();
     return stopped;
   };

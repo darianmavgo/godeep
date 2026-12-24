@@ -6,7 +6,7 @@
   const g = globalThis;
   const _int = g.__internal;
   const define = _int.__define;
-  const { __now, __host, setTimeout, EventTarget, Event, DOMException } = g;
+  const { __now, __host, setTimeout, requestAnimationFrame, EventTarget, Event, DOMException } = g;
   const origin = Date.now() - __now(), originMS = Math.round(origin); // PerformanceTiming has whole milliseconds
   const inWindow = () => "document" in g;
   const define_ = Object.defineProperty;
@@ -83,6 +83,9 @@
   const PerformanceElementTiming = iface("PerformanceElementTiming", PerformanceEntry, ["renderTime", "loadTime", "intersectionRect", "identifier", "naturalWidth", "naturalHeight", "id", "element", "url", "paintTime", "presentationTime"]);
   const PerformanceLongTaskTiming = iface("PerformanceLongTaskTiming", PerformanceEntry, ["attribution"]);
   const TaskAttributionTiming = iface("TaskAttributionTiming", PerformanceEntry, ["containerType", "containerSrc", "containerId", "containerName"]);
+  const PerformanceEventTiming = iface("PerformanceEventTiming", PerformanceEntry, ["processingStart", "processingEnd", "cancelable", "target", "interactionId"]);
+  const LayoutShift = iface("LayoutShift", PerformanceEntry, ["value", "hadRecentInput", "lastInputTime", "sources"]);
+  const LayoutShiftAttribution = iface("LayoutShiftAttribution", null, ["node", "previousRect", "currentRect"]);
   const VisibilityStateEntry = iface("VisibilityStateEntry", PerformanceEntry, []);
 
   // ---- The timeline ---------------------------------------------------------
@@ -92,6 +95,7 @@
     mark: { max: Infinity, listed: true }, measure: { max: Infinity, listed: true }, resource: { max: 250, listed: true },
     navigation: { max: Infinity, listed: true, window: true }, paint: { max: Infinity, listed: true, window: true }, "visibility-state": { max: 50, listed: true, window: true },
     element: { max: 150, window: true }, "largest-contentful-paint": { max: 150, window: true }, longtask: { max: 200, window: true },
+    event: { max: 150, window: true }, "layout-shift": { max: 150, window: true }, "first-input": { max: 1, listed: true, window: true },
   };
   for (const k in kinds) { kinds[k].list = []; kinds[k].dropped = 0; }
   const byStart = (list) => list.slice().sort((a, b) => facts.get(a).startTime - facts.get(b).startTime);
@@ -127,7 +131,7 @@
     const type = facts.get(e).entryType;
     for (const o of observers) {
       const s = facts.get(o);
-      if (s.types.has(type)) { s.queue.push(e); tellSoon(); }
+      if (s.types.has(type) && (type !== "event" || facts.get(e).duration >= s.least)) { s.queue.push(e); tellSoon(); }
     }
   };
   const add = (C, values) => {
@@ -154,13 +158,13 @@
   class PerformanceObserver {
     constructor(callback) {
       if (typeof callback !== "function") throw new TypeError("Failed to construct 'PerformanceObserver': " + (arguments.length ? "parameter 1 is not of type 'Function'." : "1 argument required, but only 0 present."));
-      facts.set(this, { callback, mode: "", types: new Set(), queue: [], first: true });
+      facts.set(this, { callback, mode: "", types: new Set(), queue: [], first: true, least: 104 });
     }
     observe(options = {}) {
       const s = of(this), what = "Failed to execute 'observe' on 'PerformanceObserver': ";
       if (options === null) options = {};
       if (typeof options !== "object" && typeof options !== "function") throw new TypeError(what + "The provided value is not of type 'PerformanceObserverInit'.");
-      const { buffered, entryTypes, type } = options, can = PerformanceObserver.supportedEntryTypes;
+      const { buffered, durationThreshold, entryTypes, type } = options, can = PerformanceObserver.supportedEntryTypes;
       if (entryTypes === undefined && type === undefined) throw new TypeError(what + "An observe() call must include either entryTypes or type arguments.");
       if (entryTypes !== undefined && (type !== undefined || buffered !== undefined)) throw new TypeError(what + "An observe() call must not include both entryTypes and " + (type !== undefined ? "type" : "buffered") + " arguments.");
       const mode = type === undefined ? "many" : "one";
@@ -183,6 +187,7 @@
       if (!can.includes(t)) { console.warn("The entry type '" + t + "' does not exist or isn't supported."); return; }
       if (t === "resource") pull();
       s.types.add(t);
+      if (t === "event" && durationThreshold !== undefined) s.least = Math.max(16, Number(durationThreshold));
       observers.add(this);
       // The page's own entry comes once it has loaded.
       if (buffered && kinds[t].list.length && (t !== "navigation" || nav.loadEventEnd)) { s.queue.push(...kinds[t].list); tellSoon(); }
@@ -247,7 +252,21 @@
     get jsHeapSizeLimit() { return 2172649472; }
   }
   const memory = Object.create(MemoryInfo.prototype);
-  const eventCounts = new Map();
+  class EventCounts {
+    constructor() { throw illegal(); }
+    get size() { return of(this).size; }
+    get(type) { return of(this).get(String(type)); }
+    has(type) { return of(this).has(String(type)); }
+    forEach(fn, self = undefined) { for (const [k, v] of of(this)) fn.call(self, v, k, this); }
+    entries() { return of(this).entries(); }
+    keys() { return of(this).keys(); }
+    values() { return of(this).values(); }
+  }
+  define_(EventCounts.prototype, Symbol.iterator, { value: EventCounts.prototype.entries, writable: true, configurable: true });
+  define(g, "EventCounts", EventCounts);
+  const counts = new Map(("auxclick click contextmenu dblclick mousedown mouseenter mouseleave mouseout mouseover mouseup pointerover pointerenter pointerdown pointerup pointercancel pointerout pointerleave " +
+    "gotpointercapture lostpointercapture touchstart touchend touchcancel keydown keypress keyup beforeinput input compositionstart compositionupdate compositionend dragstart dragend dragenter dragleave dragover drop").split(" ").map((t) => [t, 0]));
+  const eventCounts = make(EventCounts, counts);
 
   // markTime is "convert a mark to a timestamp".
   const what = "Failed to execute 'measure' on 'Performance': ";
@@ -319,7 +338,7 @@
     get navigation() { of(this); return navigation; }
     get memory() { of(this); return memory; }
     get eventCounts() { of(this); return eventCounts; }
-    get interactionCount() { of(this); return 0; }
+    get interactionCount() { of(this); return interactions; }
     toJSON() {
       of(this);
       return inWindow() ? { timeOrigin: origin, timing: timing.toJSON(), navigation: navigation.toJSON() } : { timeOrigin: origin };
@@ -407,6 +426,78 @@
     if (!inWindow()) return;
     const attribution = Object.freeze([make(TaskAttributionTiming, { name: "unknown", entryType: "taskattribution", startTime: 0, duration: 0, containerType: "window", containerSrc: "", containerId: "", containerName: "" })]);
     add(PerformanceLongTaskTiming, { name: "self", entryType: "longtask", startTime, duration: Math.round(duration), attribution });
+  };
+  // Event Timing: how long what the person does takes until it shows. An event
+  // of a press has the interaction that the press begins, which is only known
+  // when it ends.
+  let interactions = 0, interactionId = 0, waiting = [], active = [];
+  let down = null, lastKey = 0; // the pointerdown that waits, and the id of the last keydown
+  const pressed = new Map(), keys = new Map(); // ids by pointerId and keyCode
+  const next = () => { interactions++; return (interactionId = (interactionId || 100 + Math.floor(Math.random() * 9900)) + 7); };
+  const settleDown = (id) => { if (down) { down.interactionId = id; down = null; } };
+  const interactionOf = (f, ev) => {
+    const p = ev.pointerId;
+    switch (f.name) {
+    case "keydown": { const id = next(); keys.set(ev.keyCode, id); return (lastKey = id); }
+    case "keypress": return lastKey || keys.get(ev.keyCode) || 0;
+    case "keyup": { const id = keys.get(ev.keyCode) || 0; keys.delete(ev.keyCode); return id; }
+    case "pointerdown": settleDown(0); pressed.delete(p); down = f; return null;
+    case "pointerup": if (down) { pressed.set(p, next()); settleDown(pressed.get(p)); } return pressed.get(p) || 0;
+    case "contextmenu": if (down) { pressed.set(p, next()); settleDown(pressed.get(p)); } return 0;
+    case "pointercancel": settleDown(0); pressed.delete(p); return 0;
+    case "click": {
+      if (p === -1 && lastKey) { const id = lastKey; lastKey = 0; return id; }
+      if (pressed.has(p)) { const id = pressed.get(p); pressed.delete(p); return id; }
+      if (down) { const id = next(); settleDown(id); return id; }
+      return active.length && active[0].name === "click" && active[0].interactionId ? 0 : next();
+    }
+    }
+    return 0;
+  };
+  const shownNow = () => {
+    const at = __now();
+    for (const f of waiting) if (f.end === 0) f.end = at;
+    flushEvents();
+  };
+  const flushEvents = () => {
+    while (waiting.length && waiting[0].end && waiting[0].interactionId !== null) {
+      const f = waiting.shift(), end = f.end;
+      const v = { name: f.name, entryType: "event", startTime: f.startTime, duration: Math.round(Math.max(0, end - f.startTime) / 8) * 8, processingStart: f.processingStart, processingEnd: f.processingEnd,
+        cancelable: f.cancelable, interactionId: f.interactionId, get target() { const n = f.target; return n && n.isConnected && n.ownerDocument === g.document ? n : null; } };
+      if (f.interactionId && !kinds["first-input"].list.length) add(PerformanceEventTiming, Object.defineProperty(facts_({}, v), "entryType", { value: "first-input" }));
+      const e = make(PerformanceEventTiming, v), k = kinds.event;
+      tell(e);
+      if (v.duration >= 104) { if (k.list.length < k.max) k.list.push(e); else k.dropped++; }
+    }
+  };
+  let frameAsked = false;
+  _int.__timeEvent = (target, ev, passedOn) => {
+    if (!inWindow() || !counts.has(ev.type)) return null;
+    counts.set(ev.type, counts.get(ev.type) + 1);
+    const f = { name: ev.type, startTime: ev.timeStamp, processingStart: __now(), processingEnd: 0, cancelable: ev.cancelable, target, interactionId: 0, end: 0 };
+    if (!passedOn) f.interactionId = interactionOf(f, ev);
+    waiting.push(f);
+    active.push(f);
+    return (to) => {
+      active.pop();
+      f.processingEnd = __now();
+      if (to && to.nodeType) f.target = to;
+      if (f.name === "contextmenu" || g.document.hidden) { for (const w of waiting) if (!w.end) w.end = f.processingEnd; }
+      if (frameAsked) return;
+      frameAsked = true;
+      const then = () => { frameAsked = false; shownNow(); };
+      if (g.document.hidden) setTimeout(then, 0); else requestAnimationFrame(() => setTimeout(then, 0));
+    };
+  };
+  // Each source has the id of its node and eight numbers.
+  _int.__timeShift = (at, value, hadRecentInput, lastInputTime, ...from) => {
+    const sources = [];
+    for (let i = 0; i + 8 < from.length; i += 9) {
+      const n = _int.__wrap(from[i]);
+      sources.push(make(LayoutShiftAttribution, { get node() { return n && n.isConnected && n.ownerDocument === g.document ? n : null; },
+        previousRect: new g.DOMRectReadOnly(...from.slice(i + 1, i + 5)), currentRect: new g.DOMRectReadOnly(...from.slice(i + 5, i + 9)) }));
+    }
+    add(LayoutShift, { name: "", entryType: "layout-shift", startTime: at, duration: 0, value, hadRecentInput, lastInputTime, sources: Object.freeze(sources) });
   };
   _int.__timeVisible = (state, startTime) => add(VisibilityStateEntry, { name: state, entryType: "visibility-state", startTime, duration: 0 });
   _int.__timePaint = (name, at) => add(PerformancePaintTiming, { name, entryType: "paint", startTime: at, duration: 0, paintTime: at, presentationTime: null });
