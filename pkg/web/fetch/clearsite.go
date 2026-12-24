@@ -41,17 +41,17 @@ func (f *Fetcher) clearSite(ctx context.Context, jar *cookies.CookieJar, u *url.
 	if fn := f.forgets.Load(); storage && fn != nil {
 		(*fn)(ctx, Origin(u))
 	}
-	if c := f.cache(); cache && c != nil {
-		c.forget(Origin(u))
+	if cache {
+		f.ForgetKept(Origin(u))
 	}
 }
 
-// forget drops the answers that came from origin.
-func (c *lruCache) forget(origin string) {
+// forget drops the answers whose key which picks.
+func (c *lruCache) forget(which func(key string) bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for key, el := range c.items {
-		if u, err := url.Parse(addressIn(key)); err == nil && Origin(u) == origin {
+		if which(key) {
 			c.removeLocked(el)
 		}
 	}

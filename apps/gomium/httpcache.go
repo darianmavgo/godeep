@@ -2,6 +2,7 @@ package gomium
 
 import (
 	"context"
+	"strings"
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
@@ -36,6 +37,13 @@ func (d diskCache) Put(key string, meta, body []byte) { d.f.Put(keyPrefix+key, b
 
 func (d diskCache) SetMeta(key string, meta []byte) { d.f.SetMeta(keyPrefix+key, meta) }
 
+func (d diskCache) Drop(which func(key string) bool) {
+	d.f.Drop(func(key string) bool {
+		key, ours := strings.CutPrefix(key, keyPrefix)
+		return ours && which(key)
+	})
+}
+
 // KeepOnDisk has f keep what it fetches in st. start runs a function on a
 // goroutine of the process. stop, once f makes no more requests, has the rest
 // written; the channel it returns is closed after that.
@@ -43,7 +51,7 @@ func KeepOnDisk(f *fetch.Fetcher, st *settings.Store, start func(name string, fn
 	file := st.Hash().File(func(ctx context.Context) int64 { return cacheBytes(ctx, f, st) })
 	start("gomium-cache-read", file.Read)
 	start("gomium-cache-write", file.Write)
-	f.Keeper = diskCache{file}
+	f.Keeper, f.Start = diskCache{file}, start
 	return func() <-chan struct{} {
 		file.Close()
 		return file.Done()

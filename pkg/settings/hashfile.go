@@ -52,6 +52,7 @@ type hashWrite struct {
 	key   string
 	value []byte // nil: only the meta, and without that only the use time
 	meta  json.RawMessage
+	drop  func(key string) bool // not nil: the entries that go
 }
 
 const (
@@ -208,7 +209,11 @@ func (f *HashFile) unwritten(key string) (e HashEntry, missing bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e.Key = key
+	gone := false // from the database too
 	for _, w := range f.pending {
+		if w.drop != nil && w.drop(key) {
+			e, gone = HashEntry{Key: key}, true
+		}
 		if w.key == key && w.value != nil {
 			e.Value = w.value
 		}
@@ -217,7 +222,7 @@ func (f *HashFile) unwritten(key string) (e HashEntry, missing bool) {
 		}
 	}
 	e.Value = slices.Clone(e.Value)
-	return e, e.Value == nil && f.loaded && !f.known[KeyHash(key)]
+	return e, e.Value == nil && (gone || f.loaded && !f.known[KeyHash(key)])
 }
 
 func (f *HashFile) get(st *sqlite3.Stmt, key string) (HashEntry, bool, error) {
@@ -247,13 +252,17 @@ func (f *HashFile) Put(key string, value []byte, meta json.RawMessage) {
 	if value == nil {
 		value = []byte{}
 	}
-	f.write(hashWrite{key, value, meta})
+	f.write(hashWrite{key: key, value: value, meta: meta})
 }
 
 // SetMeta replaces key's meta a moment later, if key is there then.
 func (f *HashFile) SetMeta(key string, meta json.RawMessage) {
 	f.write(hashWrite{key: key, meta: meta})
 }
+
+// Drop removes the entries whose key which picks, a moment later; Get doesn't
+// find them from now on. which may be called on any goroutine.
+func (f *HashFile) Drop(which func(key string) bool) { f.write(hashWrite{drop: which}) }
 
 func (f *HashFile) write(w hashWrite) {
 	f.mu.Lock()
@@ -320,6 +329,12 @@ func (f *HashFile) flush(ctx context.Context, high int64) bool {
 			h := KeyHash(w.key)
 			var err error
 			switch {
+			case w.drop != nil:
+				var went []int64
+				went, err = hashDropIn(db, w.drop)
+				for _, h := range went {
+					put[h] = false
+				}
 			case int64(len(w.value)+len(w.key)+len(w.meta)) > high/8:
 			case w.value != nil:
 				put[h] = true
