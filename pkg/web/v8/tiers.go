@@ -127,14 +127,40 @@ func (iso *Isolate) SetNativeLoops(on bool) {
 }
 
 // OnLoopBackEdge implements OSR (On-Stack Replacement): a loop that becomes
-// hot without returning from its function goes on in Sparkplug code.
-func (iso *Isolate) OnLoopBackEdge(ctx context.Context, fn *value.Function, this V, pc int, regs []V, acc V) (V, bool, error) {
-	if fn.CurrentTier == value.TierIgnition && fn.Feedback.LoopTicks >= iso.cfg.OSRLoopThreshold {
+// hot without returning from its function goes on in Sparkplug code, and then,
+// if this returns true, in Turboshaft code (RunLoop).
+func (iso *Isolate) OnLoopBackEdge(fn *value.Function) bool {
+	fb := fn.Feedback
+	if fn.CurrentTier == value.TierIgnition && fb.LoopTicks >= iso.cfg.OSRLoopThreshold {
 		iso.baseline(fn.Bytecode.(*ignition.BytecodeArray))
 		fn.CurrentTier = value.TierSparkplug
 		iso.OSRCount++
 	}
-	return V{}, false, nil
+	return fb.LoopTicks/16 >= iso.cfg.TurboshaftThreshold && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin &&
+		maglev.CanCompileLoops(fn.Bytecode.(*ignition.BytecodeArray))
+}
+
+// RunLoop goes on in Turboshaft code that starts at the loop that st is at.
+func (iso *Isolate) RunLoop(ctx context.Context, info *ignition.CallInfo, st *ignition.FrameState) (V, bool, error) {
+	ba := info.Fn.Bytecode.(*ignition.BytecodeArray)
+	code, ok := ba.Loops[st.PC]
+	if !ok {
+		if ba.Loops == nil {
+			ba.Loops = map[int]any{}
+		}
+		c, err := turboshaft.CompileAt(ba, info.Fn.Feedback, &maglev.Entry{PC: st.PC, Tries: len(st.Handlers)})
+		if err == nil {
+			c.Graph.Native = iso.nativeLoops()
+			code = &c.Graph.Graph
+		}
+		ba.Loops[st.PC] = code
+	}
+	if code == nil {
+		return V{}, false, nil
+	}
+	iso.LoopEntries++
+	v, err := maglev.ExecAt(ctx, iso, info, code.(*maglev.Graph))
+	return v, err != ignition.Moved, err
 }
 
 // EmitMachineCode lowers a function to native ARM64 or AMD64 machine code

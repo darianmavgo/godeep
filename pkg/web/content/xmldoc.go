@@ -1,6 +1,7 @@
 package content
 
 import (
+	"godeep/pkg/web/fetch"
 	"mime"
 	"net/http"
 	"net/url"
@@ -11,7 +12,7 @@ import (
 // XMLType is the media type of a document that is to be read as XML, "" for
 // one that is HTML. It goes by the Content-Type, or by the name of a file.
 func XMLType(h http.Header, u *url.URL) string {
-	if t, _, err := mime.ParseMediaType(h.Get("Content-Type")); err == nil {
+	if t, _, err := mime.ParseMediaType(fetch.ContentType(h)); err == nil {
 		if t == "application/xml" || t == "text/xml" || strings.HasSuffix(t, "+xml") {
 			return t
 		}

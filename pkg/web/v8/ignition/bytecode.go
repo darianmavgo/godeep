@@ -333,6 +333,8 @@ type Compiled struct {
 	RestParam     bool
 	IgnitionOnly  bool
 	NoOpt         bool // an optimizing compiler has refused it
+	NoInline      bool // it often does what it can't as a part of its callers
+	Bails         int  // how often it did
 
 	// Declarations of a script or eval.
 	Vars   []string
@@ -342,6 +344,7 @@ type Compiled struct {
 
 	// Optimized code is shared by all closures of the function.
 	Sparkplug, Maglev, Turboshaft any
+	Loops                         map[int]any   // Turboshaft's code from the loop at a bytecode on; nil: none
 	Fast                          []Instruction // Code with common sequences fused, once Sparkplug has run
 
 	MappedSlots []int // Env slot of each parameter, for a mapped arguments object

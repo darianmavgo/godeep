@@ -110,6 +110,22 @@ func (iso *Isolate) installCollections() {
 		return nil, iso.incompatible("Set.prototype."+name, v)
 	}
 	type getColl = func(name string, v V) (*value.JSMap, error)
+	// quick is for what neither fails nor calls a script on a collection.
+	quick := func(fn V, sets bool, f func(m *value.JSMap, this V, a []V) V) {
+		fn.Fn().Quick = func(this V, a []V) (V, bool) {
+			if this.Kind() != value.KindObject {
+				return V{}, false
+			}
+			m := this.Obj().MapData()
+			if sets {
+				m = this.Obj().SetData()
+			}
+			if m == nil {
+				return V{}, false
+			}
+			return f(m, this, a), true
+		}
+	}
 	def := func(p *value.Object, get getColl, name string, n int, f func(ctx Ctx, m *value.JSMap, this V, a []V) (V, error)) V {
 		return iso.method(p, name, n, func(ctx Ctx, this V, a []V) (V, error) {
 			m, err := get(name, this)
@@ -119,7 +135,8 @@ func (iso *Isolate) installCollections() {
 			return f(ctx, m, this, a)
 		})
 	}
-	def(mp, thisMap, "get", 1, func(_ Ctx, m *value.JSMap, _ V, a []V) (V, error) { v, _ := m.Get(arg(a, 0)); return v, nil })
+	quick(def(mp, thisMap, "get", 1, func(_ Ctx, m *value.JSMap, _ V, a []V) (V, error) { v, _ := m.Get(arg(a, 0)); return v, nil }),
+		false, func(m *value.JSMap, _ V, a []V) V { v, _ := m.Get(arg(a, 0)); return v })
 	def(mp, thisMap, "set", 2, func(_ Ctx, m *value.JSMap, this V, a []V) (V, error) {
 		m.Set(arg(a, 0), arg(a, 1))
 		return this, nil
@@ -128,7 +145,8 @@ func (iso *Isolate) installCollections() {
 		p   *value.Object
 		get getColl
 	}{{mp, thisMap}, {sp, thisSet}} {
-		def(x.p, x.get, "has", 1, func(_ Ctx, m *value.JSMap, _ V, a []V) (V, error) { return boolv(m.Has(arg(a, 0))), nil })
+		quick(def(x.p, x.get, "has", 1, func(_ Ctx, m *value.JSMap, _ V, a []V) (V, error) { return boolv(m.Has(arg(a, 0))), nil }),
+			x.p == sp, func(m *value.JSMap, _ V, a []V) V { return boolv(m.Has(arg(a, 0))) })
 		def(x.p, x.get, "delete", 1, func(_ Ctx, m *value.JSMap, _ V, a []V) (V, error) { return boolv(m.Delete(arg(a, 0))), nil })
 		def(x.p, x.get, "clear", 0, func(_ Ctx, m *value.JSMap, _ V, _ []V) (V, error) { m.Clear(); return V{}, nil })
 		def(x.p, x.get, "forEach", 1, func(ctx Ctx, m *value.JSMap, this V, a []V) (V, error) {
@@ -156,6 +174,7 @@ func (iso *Isolate) installCollections() {
 			}
 			return intv(m.Len()), nil
 		})
+		quick(x.p.Slots[x.p.Shape.Lookup("size")].Acc().Get, x.p == sp, func(m *value.JSMap, _ V, _ []V) V { return intv(m.Len()) })
 	}
 	def(sp, thisSet, "add", 1, func(_ Ctx, m *value.JSMap, this V, a []V) (V, error) {
 		m.Set(arg(a, 0), V{})

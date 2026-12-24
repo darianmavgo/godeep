@@ -104,6 +104,24 @@
     }
     async getState() { return ask("preload", of(this).id, "get"); }
   }
+  class CookieStoreManager {
+    constructor() { guard(); }
+    async subscribe(subscriptions) { return change(this, "add", subscriptions, arguments.length); }
+    async unsubscribe(subscriptions) { return change(this, "drop", subscriptions, arguments.length); }
+    async getSubscriptions() { return ask("cookies", of(this).id, "get"); }
+  }
+  const change = (m, how, subscriptions, n) => {
+    const s = of(m), what = "Failed to execute '" + (how === "add" ? "subscribe" : "unsubscribe") + "' on 'CookieStoreManager': ";
+    if (!n) throw new TypeError(what + "1 argument required, but only 0 present.");
+    if (subscriptions === null || typeof subscriptions !== "object" || typeof subscriptions[Symbol.iterator] !== "function") throw new TypeError(what + "The provided value cannot be converted to a sequence.");
+    const all = Array.from(subscriptions, (o) => {
+      if (o !== undefined && o !== null && typeof o !== "object") throw new TypeError(what + "The provided value is not of type 'CookieStoreGetOptions'.");
+      const url = o?.url === undefined ? s.scope : new URL(String(o.url), s.scope).href;
+      if (!url.startsWith(s.scope)) throw new TypeError("URL must be within ServiceWorker scope");
+      return { name: o?.name === undefined ? undefined : String(o.name).toWellFormed(), url };
+    });
+    return ask("cookies", s.id, how, JSON.stringify(all));
+  };
   class ServiceWorkerRegistration extends EventTarget {
     constructor() { guard(); super(); }
     get installing() { return of(this).installing; }
@@ -113,6 +131,11 @@
       const s = of(this);
       if (!s.preload) { s.preload = build(NavigationPreloadManager); facts.set(s.preload, { id: s.id }); }
       return s.preload;
+    }
+    get cookies() {
+      const s = of(this);
+      if (!s.cookies) { s.cookies = build(CookieStoreManager); facts.set(s.cookies, { id: s.id, scope: s.scope }); }
+      return s.cookies;
     }
     get scope() { return of(this).scope; }
     get updateViaCache() { return of(this).cache; }
@@ -128,6 +151,7 @@
   handlers(ServiceWorkerRegistration.prototype, ["onupdatefound"]);
   idl(ServiceWorker, "ServiceWorker");
   idl(NavigationPreloadManager, "NavigationPreloadManager");
+  idl(CookieStoreManager, "CookieStoreManager");
   idl(ServiceWorkerRegistration, "ServiceWorkerRegistration");
 
   let container = null, readyDone = null, ready = null;
@@ -434,6 +458,14 @@
         extra.set(this, { data: o.data === undefined ? null : o.data, origin: String(o.origin ?? ""), lastEventId: String(o.lastEventId ?? ""), source, ports: Object.freeze(Array.from(o.ports ?? [])) });
       }
     }
+    class ExtendableCookieChangeEvent extends ExtendableEvent {
+      constructor(type, init) {
+        if (!arguments.length) throw new TypeError("Failed to construct 'ExtendableCookieChangeEvent': 1 argument required, but only 0 present.");
+        super(type, init);
+        extra.set(this, _int.__cookieLists(init ?? {}));
+      }
+    }
+    own(ExtendableCookieChangeEvent, "ExtendableCookieChangeEvent", ["changed", "deleted"]);
     own(ExtendableMessageEvent, "ExtendableMessageEvent", ["data", "origin", "lastEventId", "source", "ports"]);
     const answers = new WeakMap(); // FetchEvent → the promise given to respondWith
     class FetchEvent extends ExtendableEvent {
@@ -519,7 +551,7 @@
     const skipWaiting = function skipWaiting() { return ask("skip"); };
     if (_int.__markNative) _int.__markNative(skipWaiting, "skipWaiting");
     Object.defineProperty(g, "skipWaiting", { value: skipWaiting, writable: true, enumerable: true, configurable: true });
-    handlers(g, ["oninstall", "onactivate", "onfetch", "onmessage", "onmessageerror"]);
+    handlers(g, ["oninstall", "onactivate", "onfetch", "oncookiechange", "onmessage", "onmessageerror"]);
 
     // ended is what the page gets of ev: {json, body}, or nothing for the network.
     const answer = async (ev, req) => {
@@ -538,6 +570,10 @@
       const data = JSON.parse(json), done = (ok, out, body) => host("done", id, ok, out || "", body || "");
       if (kind === "install" || kind === "activate") {
         run(new (kind === "install" ? InstallEvent : ExtendableEvent)(kind), (ok) => done(ok));
+        return;
+      }
+      if (kind === "cookiechange") {
+        run(new ExtendableCookieChangeEvent(kind, data.Deleted ? { deleted: [{ name: data.Name }] } : { changed: [{ name: data.Name, value: data.Value }] }), (ok) => done(ok));
         return;
       }
       if (kind === "message") {

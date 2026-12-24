@@ -603,6 +603,7 @@
       return C;
     };
     const raf = !shared;
+    if (service) for (const k of ["cookieStore", "CookieStore", "CookieStoreManager"]) inWorkers.add(k);
     for (const k of Object.getOwnPropertyNames(g)) {
       if (engineGlobals.has(k) || inWorkers.has(k) && !(service && notInService.has(k)) && !(shared && onlyDedicated.has(k)) && (raf || !k.endsWith("AnimationFrame"))) continue;
       if (k === "onmessage" || k === "onmessageerror") { if (!shared) continue; }

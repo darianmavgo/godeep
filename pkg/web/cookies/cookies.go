@@ -1,6 +1,7 @@
 package cookies
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -8,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +25,9 @@ type CookieJar struct {
 	store   *settings.Store
 	now     func() time.Time
 	cookies map[cookieKey]*storedCookie
+	made    uint64 // cookies so far, for their order
+
+	watchers map[*watcher]bool
 }
 
 type cookieKey struct {
@@ -47,6 +50,7 @@ type storedCookie struct {
 	Expires      time.Time // zero means session cookie
 	Persistent   bool
 	Created      time.Time
+	made         uint64
 }
 
 // NewCookieJar returns an in-memory RFC 6265 cookie jar.
@@ -247,7 +251,7 @@ func (j *CookieJar) CookiesInPartition(u *url.URL, partition string, sameSite bo
 			switch c.SameSite {
 			case http.SameSiteStrictMode:
 				continue
-			case http.SameSiteLaxMode, http.SameSiteDefaultMode:
+			case http.SameSiteLaxMode, http.SameSiteDefaultMode, 0:
 				if !safeNav {
 					continue
 				}
@@ -298,7 +302,7 @@ func (j *CookieJar) DocumentCookie(u *url.URL, partition string) string {
 	}
 	parts := make([]string, len(matched))
 	for i, c := range matched {
-		parts[i] = c.Name + "=" + c.Value
+		parts[i] = pair(c.Name, c.Value)
 	}
 	return strings.Join(parts, "; ")
 }
@@ -309,11 +313,10 @@ func (j *CookieJar) SetDocumentCookie(u *url.URL, partition, raw string) {
 	if j == nil || u == nil {
 		return
 	}
-	c := parseSetCookieString(raw)
-	if c == nil || c.Name == "" {
+	c := Parse(raw)
+	if c == nil || c.HttpOnly {
 		return
 	}
-	c.HttpOnly = false
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.storeOneLocked(u, c, true, partition)
@@ -330,18 +333,18 @@ func parseExpires(s string) time.Time {
 	return time.Time{}
 }
 
-func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, partition string) {
+func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, partition string) bool {
 	if c != nil && c.Expires.IsZero() && c.RawExpires != "" {
 		known := *c
 		known.Expires = parseExpires(c.RawExpires)
 		c = &known
 	}
-	if c == nil || c.Name == "" {
-		return
+	if c == nil {
+		return false
 	}
 	host := canonicalHost(u.Hostname())
 	if host == "" {
-		return
+		return false
 	}
 	now := j.now()
 
@@ -350,11 +353,11 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 	hostOnly := true
 	if rawDom := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(c.Domain)), "."); rawDom != "" {
 		if !domainMatches(host, rawDom) {
-			return
+			return false
 		}
 		// Reject setting cookies on bare TLDs (no dot) unless matching host exactly (e.g. localhost).
 		if !strings.Contains(rawDom, ".") && rawDom != host {
-			return
+			return false
 		}
 		domain = rawDom
 		hostOnly = false
@@ -368,31 +371,37 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 
 	// Prefix rules (__Secure- and __Host-), SameSite=None; Secure (RFC 6265bis §5.3.7),
 	// and CHIPS Partitioned; Secure.
-	isSecureScheme := strings.EqualFold(u.Scheme, "https")
-	if c.SameSite == http.SameSiteNoneMode && !c.Secure {
-		return
+	isSecureScheme := Trusted(u)
+	if fromOtherSite(partition) && c.SameSite != http.SameSiteNoneMode {
+		return false
 	}
-	if c.Partitioned && (!c.Secure || !isSecureScheme) {
-		return
+	if c.Secure && !isSecureScheme || !c.Secure && (c.SameSite == http.SameSiteNoneMode || c.Partitioned) {
+		return false
 	}
-	if strings.HasPrefix(c.Name, "__Secure-") && (!c.Secure || !isSecureScheme) {
-		return
-	}
-	if strings.HasPrefix(c.Name, "__Host-") && (!c.Secure || !isSecureScheme || !hostOnly || path != "/") {
-		return
+	switch prefix := prefixOf(c.Name); {
+	case prefix != "" && !c.Secure,
+		strings.HasPrefix(prefix, "__host-") && (!hostOnly || path != "/"),
+		strings.HasSuffix(prefix, "http-") && (fromJS || !c.HttpOnly):
+		return false
 	}
 
 	partKey := ""
 	if c.Partitioned {
 		if partition == "" {
-			return // no partition to keep it in
+			return false // no partition to keep it in
 		}
 		partKey = partition
 	}
 	key := cookieKey{domain: domain, path: path, name: c.Name, partitionKey: partKey}
-	if fromJS {
-		if existing, ok := j.cookies[key]; ok && existing.HttpOnly {
-			return // JS cannot overwrite HttpOnly cookies
+	prev := j.cookies[key]
+	if fromJS && prev != nil && prev.HttpOnly {
+		return false // JS cannot overwrite HttpOnly cookies
+	}
+	if !isSecureScheme { // nor may a page that others can change hide a secure one
+		for _, o := range j.cookies {
+			if o.Secure && o.Name == c.Name && (domainMatches(domain, o.Domain) || domainMatches(o.Domain, domain)) && pathMatches(path, o.Path) {
+				return false
+			}
 		}
 	}
 
@@ -414,15 +423,25 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		}
 	}
 
+	if prev != nil && prev.Persistent && !prev.Expires.After(now) {
+		prev = nil
+	}
 	if expired {
 		delete(j.cookies, key)
 		j.deleteDBLocked(key)
-		return
+		if prev != nil {
+			j.changedLocked(prev, true)
+		}
+		return true
+	}
+	if last := now.Add(longest); expires.After(last) {
+		expires = last
 	}
 
-	created := now
-	if prev, ok := j.cookies[key]; ok {
-		created = prev.Created
+	j.made++
+	created, made := now, j.made
+	if prev != nil {
+		created, made = prev.Created, prev.made
 	}
 	sc := &storedCookie{
 		Name:         c.Name,
@@ -437,26 +456,22 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		Expires:      expires,
 		Persistent:   persistent,
 		Created:      created,
+		made:         made,
 	}
 	j.cookies[key] = sc
+	if prev == nil || *prev != *sc {
+		defer j.changedLocked(sc, false)
+	}
 	if sc.Persistent {
 		j.upsertDBLocked(sc)
 	} else {
 		// Session cookie replaces any previous persistent cookie on disk.
 		j.deleteDBLocked(key)
 	}
+	return true
 }
 
 func (j *CookieJar) matchingLocked(u *url.URL, partition string, includeHTTPOnly bool) []*storedCookie {
-	host := canonicalHost(u.Hostname())
-	if host == "" {
-		return nil
-	}
-	path := u.Path
-	if path == "" {
-		path = "/"
-	}
-	isHTTPS := strings.EqualFold(u.Scheme, "https")
 	now := j.now()
 
 	var matched []*storedCookie
@@ -464,23 +479,7 @@ func (j *CookieJar) matchingLocked(u *url.URL, partition string, includeHTTPOnly
 		if c.Persistent && !c.Expires.After(now) {
 			continue
 		}
-		if c.HttpOnly && !includeHTTPOnly {
-			continue
-		}
-		if c.PartitionKey != "" && c.PartitionKey != partition {
-			continue
-		}
-		if c.Secure && !isHTTPS {
-			continue
-		}
-		if c.HostOnly {
-			if host != c.Domain {
-				continue
-			}
-		} else if !domainMatches(host, c.Domain) {
-			continue
-		}
-		if !pathMatches(path, c.Path) {
+		if c.HttpOnly && !includeHTTPOnly || !c.goesTo(u, partition) {
 			continue
 		}
 		matched = append(matched, c)
@@ -493,9 +492,24 @@ func (j *CookieJar) matchingLocked(u *url.URL, partition string, includeHTTPOnly
 		if !matched[i].Created.Equal(matched[k].Created) {
 			return matched[i].Created.Before(matched[k].Created)
 		}
+		if matched[i].made != matched[k].made {
+			return matched[i].made < matched[k].made
+		}
 		return matched[i].Name < matched[k].Name
 	})
 	return matched
+}
+
+// goesTo reports whether c is one of those of u, in a page of partition.
+func (c *storedCookie) goesTo(u *url.URL, partition string) bool {
+	if fromOtherSite(partition) && c.SameSite != http.SameSiteNoneMode {
+		return false
+	}
+	host := canonicalHost(u.Hostname())
+	if host == "" || c.PartitionKey != "" && c.PartitionKey != partition || c.Secure && !Trusted(u) || c.HostOnly && host != c.Domain || !domainMatches(host, c.Domain) {
+		return false
+	}
+	return pathMatches(cmp.Or(u.Path, "/"), c.Path)
 }
 
 func (j *CookieJar) upsertDBLocked(c *storedCookie) {
@@ -589,69 +603,4 @@ func defaultCookiePath(reqPath string) string {
 		return "/"
 	}
 	return reqPath[:i]
-}
-
-func parseSetCookieString(raw string) *http.Cookie {
-	parts := strings.Split(raw, ";")
-	if len(parts) == 0 {
-		return nil
-	}
-	name, val, ok := strings.Cut(strings.TrimSpace(parts[0]), "=")
-	if !ok {
-		return nil
-	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil
-	}
-	c := &http.Cookie{Name: name, Value: strings.TrimSpace(val)}
-	for _, attr := range parts[1:] {
-		attr = strings.TrimSpace(attr)
-		if attr == "" {
-			continue
-		}
-		ak, av, hasVal := strings.Cut(attr, "=")
-		ak = strings.ToLower(strings.TrimSpace(ak))
-		av = strings.TrimSpace(av)
-		switch ak {
-		case "domain":
-			if hasVal {
-				c.Domain = av
-			}
-		case "path":
-			if hasVal {
-				c.Path = av
-			}
-		case "max-age":
-			if hasVal {
-				if sec, err := strconv.Atoi(av); err == nil {
-					if sec <= 0 {
-						c.MaxAge = -1
-					} else {
-						c.MaxAge = sec
-					}
-				}
-			}
-		case "expires":
-			if hasVal {
-				c.Expires = parseExpires(av)
-			}
-		case "secure":
-			c.Secure = true
-		case "httponly":
-			c.HttpOnly = true
-		case "partitioned":
-			c.Partitioned = true
-		case "samesite":
-			switch strings.ToLower(av) {
-			case "lax":
-				c.SameSite = http.SameSiteLaxMode
-			case "strict":
-				c.SameSite = http.SameSiteStrictMode
-			case "none":
-				c.SameSite = http.SameSiteNoneMode
-			}
-		}
-	}
-	return c
 }

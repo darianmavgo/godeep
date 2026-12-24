@@ -146,7 +146,7 @@ func (in *Incoming) Begin(ctx context.Context, shown func(head *fetch.Response, 
 				wait = time.After(left)
 				break
 			}
-			ct := in.head.Header.Get("Content-Type")
+			ct := fetch.ContentType(in.head.Header)
 			if documentType(ct, in.body) != "text/html" || !shown(in.head, in.body) || !in.knowCharset(ct) {
 				break // it takes all of it
 			}
@@ -166,7 +166,7 @@ func (in *Incoming) Begin(ctx context.Context, shown func(head *fetch.Response, 
 
 // playable reports whether the answer is a film or a sound.
 func (in *Incoming) playable() bool {
-	return isMediaDocument(documentType(in.head.Header.Get("Content-Type"), in.body))
+	return isMediaDocument(documentType(fetch.ContentType(in.head.Header), in.body))
 }
 
 // knowCharset finds the encoding of the document, if there is enough of it to

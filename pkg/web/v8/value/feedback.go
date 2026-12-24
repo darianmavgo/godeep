@@ -216,7 +216,13 @@ func (ic *PropertyIC) Lookup(shapeID uint32) int {
 	return -1
 }
 
+// SameCode reports whether f and g are closures of one function.
+func (f *Function) SameCode(g *Function) bool {
+	return f == g || f != nil && g != nil && f.Bytecode != nil && f.Bytecode == g.Bytecode && f.Realm == g.Realm
+}
+
 // CallIC records call-site feedback for monomorphic inlining in Maglev/Turboshaft.
+// The Target of one that is monomorphic is any closure of the function.
 type CallIC struct {
 	State  ICState
 	Target *Function
@@ -234,7 +240,7 @@ func (ic *CallIC) Record(fn *Function) {
 		ic.Target = fn
 		return
 	}
-	if ic.Target != fn {
+	if !fn.SameCode(ic.Target) {
 		ic.State = ICMegamorphic
 		ic.Target = nil
 	}
@@ -244,14 +250,19 @@ func (ic *CallIC) Record(fn *Function) {
 type FeedbackVector struct {
 	InvocationCount int
 	LoopTicks       int
-	DeoptCount      int
-	DeoptReason     string // of the last one
-	NoLoopGuards    bool   // a check before a loop failed: do without those
-	ShapeMisses     int    // deopts because of an object's shape, which are not in DeoptCount
-	BinaryOps       []BinaryOpHint
-	CompareOps      []CompareOpHint
-	PropertyICs     []PropertyIC
-	CallICs         []CallIC
+	// Of a constructor: how many properties its objects had when it returned,
+	// at most 8, and where functions of the shape ProtoShape have their prototype.
+	Properties   int32
+	ProtoShape   uint32
+	ProtoSlot    int
+	DeoptCount   int
+	DeoptReason  string // of the last one
+	NoLoopGuards bool   // a check before a loop failed: do without those
+	ShapeMisses  int    // deopts because of an object's shape, which are not in DeoptCount
+	BinaryOps    []BinaryOpHint
+	CompareOps   []CompareOpHint
+	PropertyICs  []PropertyIC
+	CallICs      []CallIC
 }
 
 // NewFeedbackVector allocates a FeedbackVector with the requested slot counts.

@@ -47,6 +47,10 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 	}
 
 	env := fn.ClosureEnv
+	if e := info.Entry; e != nil {
+		env = e.Env
+		scr.Tries = append(scr.Tries[:0], e.Handlers...)
+	}
 	var (
 		fail error // what node at has thrown
 		at   *Node
@@ -78,6 +82,41 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			}
 		case OpLoadThis:
 			vals[n.Reg] = ignition.This(host, info)
+		case OpEntryReg:
+			vals[n.Reg] = info.Entry.Regs[n.Imm]
+		case OpLoadSlot:
+			v := vals[n.R0].Fn().ClosureEnv.At(n.Imm).Slots[n.Slot]
+			if v.Kind() >= value.KindHole && n.Name != "" {
+				if v = v.Deref(); v.Kind() == value.KindHole {
+					return bail(ctx, host, info, g, n.Node, env, vals, i32, f64, bools, args, scr.Tries)
+				}
+			}
+			vals[n.Reg] = v
+		case OpStoreSlot:
+			s := &vals[n.R1].Fn().ClosureEnv.At(n.Imm).Slots[n.Slot]
+			if s.Kind() == value.KindHole && n.Name != "" {
+				return bail(ctx, host, info, g, n.Node, env, vals, i32, f64, bools, args, scr.Tries)
+			}
+			*s = vals[n.R0]
+		case OpLoadBySymbol:
+			v, ok := ignition.BySymbol(host, &vals[n.R0], &vals[n.R1])
+			if !ok {
+				return bail(ctx, host, info, g, n.Node, env, vals, i32, f64, bools, args, scr.Tries)
+			}
+			vals[n.Reg] = v
+		case OpLoadLength:
+			switch o := &vals[n.R0]; o.Kind() {
+			case value.KindArray:
+				vals[n.Reg] = value.NumberValue(float64(o.Arr().Len()))
+			case value.KindString:
+				vals[n.Reg] = value.Smi(int32(o.StrLen()))
+			default:
+				return bail(ctx, host, info, g, n.Node, env, vals, i32, f64, bools, args, scr.Tries)
+			}
+		case OpBail:
+			return bail(ctx, host, info, g, n.Node, env, vals, i32, f64, bools, args, scr.Tries)
+		case OpExit:
+			return resume(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
 		case OpConstInt32:
 			i32[n.Reg] = n.Imm
 		case OpConstFloat64:
@@ -169,7 +208,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			v.Obj().Slots[n.Slot] = vals[n.R1]
 		case OpCheckFunction:
 			v := &vals[n.R0]
-			if v.Kind() != value.KindFunction || v.Fn() != n.CalleeTarget {
+			if f := v.Fn(); f == nil || f != n.CalleeTarget && !f.SameCode(n.CalleeTarget) {
 				return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
 			}
 
@@ -555,7 +594,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 						continue
 					}
 				} else if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && !f.IsClass && f.Realm == info.Fn.Realm {
-					v, err := call(ctx, host, f, cba, this, a)
+					v, err := call(ctx, host, f, cba, this, a, false)
 					host.FreeRegs(a)
 					if err != nil {
 						fail, at = err, n.Node
@@ -563,6 +602,25 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 					}
 					vals[n.Reg] = v
 					continue
+				}
+			}
+			if f := callee.Fn(); f != nil && n.Op == OpConstruct && f.Fields == nil && !f.IsDerived && f.Realm == info.Fn.Realm {
+				if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && f.IsCtor() {
+					if o := ignition.NewThis(host, f); o != nil {
+						this = value.FromObject(o)
+						v, err = call(ctx, host, f, cba, this, a, true)
+						host.FreeRegs(a)
+						if err != nil {
+							fail, at = err, n.Node
+							goto thrown
+						}
+						if !v.IsObject() {
+							v = this
+							ignition.Constructed(f, v)
+						}
+						vals[n.Reg] = v
+						continue
+					}
 				}
 			}
 			switch {
@@ -675,8 +733,21 @@ func (e *Edge) move(vals []value.Value, i32 []int32, f64 []float64, bools []bool
 	}
 }
 
-// call calls fn, whose code is cba, in its Turboshaft code.
-func call(ctx context.Context, host ignition.Host, fn *value.Function, cba *ignition.BytecodeArray, this value.Value, args []value.Value) (value.Value, error) {
+// ExecAt runs g, which starts at a loop, for the frame that info.Entry
+// describes. The error is ignition.Moved if the frame is to go on, with the state
+// that is then in there.
+func ExecAt(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph) (value.Value, error) {
+	vals := host.Regs(g.NumValRegs)
+	pool := host.Frames()
+	scr := pool.Scratch()
+	v, err := exec(ctx, host, info, g, scr, vals, info.Entry.Args)
+	pool.PutScratch(scr)
+	host.FreeRegs(vals)
+	return v, err
+}
+
+// call calls fn, whose code is cba, in its Turboshaft code. With ctor, it is for new.
+func call(ctx context.Context, host ignition.Host, fn *value.Function, cba *ignition.BytecodeArray, this value.Value, args []value.Value, ctor bool) (value.Value, error) {
 	if fn.Feedback == nil {
 		fn.Feedback = cba.Feedback
 	}
@@ -685,6 +756,9 @@ func call(ctx context.Context, host ignition.Host, fn *value.Function, cba *igni
 	info, err := host.EnterCall(fn, this, args)
 	if err != nil {
 		return value.Value{}, err
+	}
+	if info.Ctor = ctor; ctor {
+		info.NewTarget = value.FromFunc(fn)
 	}
 	g := cba.Top.(*Graph)
 	vals := host.Regs(g.NumValRegs)
@@ -704,6 +778,12 @@ func deopt(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *
 	return resume(ctx, host, info, g, d, env, vals, i32, f64, bools, args, tries)
 }
 
+// bail makes a call in Ignition that the inlined body with n can't finish.
+func bail(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, n *Node, env *value.Env, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value, tries []ignition.Handler) (value.Value, error) {
+	ignition.NoteBail(info.Fn, n.CalleeTarget)
+	return resume(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
+}
+
 // shapeMiss is deopt for a property access that met v.
 func shapeMiss(v value.Value, ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, d *DeoptInfo, env *value.Env, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value, tries []ignition.Handler) (value.Value, error) {
 	if d.Site == nil {
@@ -717,7 +797,17 @@ func shapeMiss(v value.Value, ctx context.Context, host ignition.Host, info *ign
 func resume(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, d *DeoptInfo, env *value.Env, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value, tries []ignition.Handler) (value.Value, error) {
 	acc, regs := state(host, g, d, vals, i32, f64, bools)
 	info.PC = d.BytecodePC
-	return ignition.RunFromFrame(ctx, host, info, ignition.FrameState{PC: d.BytecodePC, Acc: acc, Regs: regs, Args: args, Env: env, Handlers: append([]ignition.Handler(nil), tries...)})
+	return goOn(ctx, host, info, ignition.FrameState{PC: d.BytecodePC, Acc: acc, Regs: regs, Args: args, Env: env, Handlers: append([]ignition.Handler(nil), tries...)})
+}
+
+// goOn is ignition.RunFromFrame, or leaves that to the frame that the code was
+// entered from.
+func goOn(ctx context.Context, host ignition.Host, info *ignition.CallInfo, st ignition.FrameState) (value.Value, error) {
+	if info.Entry != nil {
+		*info.Entry = st
+		return value.Value{}, ignition.Moved
+	}
+	return ignition.RunFromFrame(ctx, host, info, st)
 }
 
 // catch runs the handler of the innermost try, and what follows it, in Ignition:
@@ -735,7 +825,7 @@ func catch(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *
 		copy(regs[g.Bytecode.Code[n.PC].A:], it[:])
 	}
 	h := tries[len(tries)-1]
-	return ignition.RunFromFrame(ctx, host, info, ignition.FrameState{PC: int(h.PC), Acc: v, Regs: regs, Args: args, Env: h.Env, Handlers: tries[:len(tries)-1]})
+	return goOn(ctx, host, info, ignition.FrameState{PC: int(h.PC), Acc: v, Regs: regs, Args: args, Env: h.Env, Handlers: tries[:len(tries)-1]})
 }
 
 // state reads the accumulator and the registers that d describes.

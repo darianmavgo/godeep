@@ -2,6 +2,7 @@ package ignition
 
 import (
 	"context"
+	"errors"
 	"math"
 	"math/big"
 	"strconv"
@@ -75,8 +76,13 @@ type Host interface {
 	Regs(n int) []V
 	FreeRegs([]V)
 	// OnLoopBackEdge is called on JumpLoop back-edges so the Isolate can trigger
-	// OSR (On-Stack Replacement) into Sparkplug/Maglev/Turboshaft.
-	OnLoopBackEdge(ctx context.Context, fn *value.Function, this V, pc int, regs []V, acc V) (res V, replaced bool, err error)
+	// OSR (On-Stack Replacement) into Sparkplug. It reports whether the loop
+	// has earned Turboshaft too.
+	OnLoopBackEdge(fn *value.Function) bool
+	// RunLoop goes on from st, at the head of a loop, in Turboshaft code. If that
+	// can't finish the function, the error is Moved, and the frame goes on with
+	// what is in st then. It reports whether it is done.
+	RunLoop(ctx context.Context, info *CallInfo, st *FrameState) (res V, done bool, err error)
 	// PrivateOnNonExtensible reports whether adding a private field, method or
 	// accessor to a non-extensible object is a TypeError (V8's shipped default).
 	PrivateOnNonExtensible() bool
@@ -101,7 +107,13 @@ type CallInfo struct {
 	Slots   int // stack slots in use before this call
 	// NewTarget is set for optimized code only; a frame has its own.
 	NewTarget V
+	// Entry is the state of the frame whose loop runs in optimized code.
+	Entry *FrameState
 }
+
+// Moved is the error of code that was entered at a loop, and has put the state
+// that the frame is to go on with in the Entry.
+var Moved = errors.New("back to the frame")
 
 // FrameState holds an Ignition register frame for deoptimization resumption
 // from Maglev or Turboshaft back into Ignition at an exact bytecode PC.
@@ -292,6 +304,23 @@ func NoteShapeMiss(fn *value.Function, reason string, ic *value.PropertyIC, v V)
 	}
 }
 
+// maxBails is how often a function may do what it can't as a part of its callers.
+const maxBails = 20
+
+// NoteBail records that callee did what it can't as a part of fn.
+func NoteBail(fn, callee *value.Function) {
+	c, ok := callee.Bytecode.(*BytecodeArray)
+	if !ok {
+		return
+	}
+	if c.Bails++; c.Bails >= maxBails {
+		c.NoInline = true
+		if ba, ok := fn.Bytecode.(*BytecodeArray); ok {
+			ba.Maglev, ba.Turboshaft, ba.Top, ba.Loops = nil, nil, nil, nil
+		}
+	}
+}
+
 // NoteDeopt records that fn's optimized code met something it was not
 // compiled for and is to be thrown away.
 func NoteDeopt(fn *value.Function, reason string) {
@@ -305,7 +334,7 @@ func NoteDeopt(fn *value.Function, reason string) {
 	}
 	fn.CurrentTier = value.TierIgnition
 	if ba, ok := fn.Bytecode.(*BytecodeArray); ok {
-		ba.Maglev, ba.Turboshaft, ba.Top = nil, nil, nil
+		ba.Maglev, ba.Turboshaft, ba.Top, ba.Loops = nil, nil, nil, nil
 	}
 }
 
@@ -728,8 +757,20 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 				if e := ctx.Err(); e != nil {
 					return V{}, sigReturn, e
 				}
-				if res, done, e := h.OnLoopBackEdge(ctx, f.info.Fn, f.info.This, pc, regs, acc); done || e != nil {
-					return res, sigReturn, e
+				if h.OnLoopBackEdge(f.info.Fn) {
+					st := &FrameState{PC: pc, Acc: acc, Regs: regs, Args: f.args, Env: f.env, Handlers: f.handlers}
+					info.NewTarget, info.Entry = f.newTarget, st
+					v, done, e := h.RunLoop(ctx, info, st)
+					info.Entry = nil
+					if done {
+						return v, sigReturn, e
+					}
+					if e == Moved {
+						copy(regs, st.Regs)
+						pc, acc, f.env = st.PC, st.Acc, st.Env
+						f.handlers = append(f.handlers[:0], st.Handlers...)
+						loops = 0x7f // a loop around it is next
+					}
 				}
 				if ba.Fast != nil {
 					code = ba.Fast

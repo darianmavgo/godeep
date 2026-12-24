@@ -110,7 +110,7 @@ func keepable(key string, res *Response) bool {
 	if _, ok := cc["no-store"]; ok {
 		return false
 	}
-	ct := mediaType(h.Get("Content-Type"))
+	ct := mediaType(ContentType(h))
 	if ct == "text/html" || ct == "application/xhtml+xml" {
 		_, ok := cc["immutable"]
 		return ok
