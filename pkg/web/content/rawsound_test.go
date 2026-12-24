@@ -165,7 +165,7 @@ func TestHEAAC(t *testing.T) {
 	if same {
 		t.Error("both channels are the same")
 	}
-	var p Page
+	p := Page{fetcher: withAAC()}
 	for _, c := range []string{"mp4a.40.5", "mp4a.40.05", "mp4a.40.29"} {
 		if a := p.mediaType(`audio/mp4; codecs="` + c + `"`); a != "probably" {
 			t.Errorf("%s: %q", c, a)
