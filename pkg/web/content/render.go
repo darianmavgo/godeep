@@ -179,6 +179,7 @@ type Page struct {
 	videoDecoder        VideoDecoderFunc
 	canFull, full       bool // whether the page can have the full screen, and asks for it
 	mediaLog            func(string)
+	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost
 	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
 	newMedia            bool               // some were not told yet
