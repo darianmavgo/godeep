@@ -73,7 +73,10 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		}
 	})
 	w.loadBrowserData()
-	w.tabs = []*Tab{newTab(w, target, nil)}
+	w.tabs = []*Tab{newTab(w, nil)}
+	if target != "" {
+		w.tab().navigate(target, true)
+	}
 	return w
 }
 
@@ -123,7 +126,11 @@ func (w *Window) openTab(target string, show bool) {
 		w.tab().navigate(target, true)
 		return
 	}
-	w.place(newTab(w, target, nil), show)
+	t := newTab(w, nil)
+	w.place(t, show)
+	if target != "" {
+		t.navigate(target, true)
+	}
 }
 
 // place puts the new tab t right of the shown one.
@@ -131,6 +138,7 @@ func (w *Window) place(t *Tab, show bool) {
 	// Chromium's order: tabs opened from a page go after it in the order
 	// they were opened, until another tab is shown.
 	at := min(w.cur+1+w.opened, len(w.tabs))
+	t.behind.Store(!show)
 	w.tabs = append(w.tabs[:at], append([]*Tab{t}, w.tabs[at:]...)...)
 	if show {
 		w.setCur(at)
@@ -185,7 +193,8 @@ func (w *Window) setCur(i int) {
 
 // Frame lays out one frame.
 func (w *Window) Frame(gtx layout.Context) {
-	for _, t := range w.tabs {
+	for i, t := range w.tabs {
+		t.behind.Store(i != w.cur)
 		t.receive() // tabs in the back load too
 	}
 	w.serveScripts()
