@@ -235,6 +235,7 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 		Now:           wallNow(env),
 		OpenLocal:     openLocal(env),
 		BlockTrackers: true,
+		Automated:     env.Driven.since,
 	}
 	// With a hardware decoder YouTube videos open in the video player.
 	// Without one they play in the page, as AV1 decoded in Go.

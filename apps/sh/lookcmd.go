@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"godeep/kernel/input"
@@ -215,9 +216,31 @@ func (dk *desktop) serveLook(ctx context.Context) {
 	port.Serve(ctx, func(cctx context.Context, r LookReq) ([]byte, error) {
 		if r.Op != "state" && r.Op != "png" && r.Op != "nv12" {
 			dk.touched() // someone at another computer
+			if r.Op != "shot" {
+				dk.env.Driven.now()
+			}
 		}
 		return dk.look(ctx, cctx, r)
 	})
+}
+
+// driven is when a program last gave the desktop input.
+type driven struct{ at atomic.Int64 }
+
+func (d *driven) now() {
+	if d != nil {
+		d.at.Store(time.Now().UnixNano())
+	}
+}
+
+// since reports whether that was after a page was opened at t, or in the
+// minute before: it can have opened the page.
+func (d *driven) since(t time.Time) bool {
+	at := int64(0)
+	if d != nil {
+		at = d.at.Load()
+	}
+	return at != 0 && at > t.Add(-time.Minute).UnixNano()
 }
 
 func (dk *desktop) look(ctx, cctx context.Context, r LookReq) ([]byte, error) {

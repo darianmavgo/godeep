@@ -117,12 +117,14 @@ type Fetcher struct {
 	clientMu      sync.Mutex
 	Cookies       *cookies.CookieJar
 	UserAgent     string
-	Automated     bool   // a program drives the browser: navigator.webdriver says so
-	Impersonate   string // "", "chrome", "firefox", "safari", "none"
-	uaMu          sync.RWMutex
-	Now           func() time.Time
-	Dial          func(ctx context.Context, network, addr string) (net.Conn, error)
-	ReadLocal     func(ctx context.Context, path string) ([]byte, error)
+	// Automated reports whether a program has driven the browser since a page
+	// was opened at that time, which navigator.webdriver tells. Nil: never.
+	Automated   func(since time.Time) bool
+	Impersonate string // "", "chrome", "firefox", "safari", "none"
+	uaMu        sync.RWMutex
+	Now         func() time.Time
+	Dial        func(ctx context.Context, network, addr string) (net.Conn, error)
+	ReadLocal   func(ctx context.Context, path string) ([]byte, error)
 	// OpenLocal opens a file: URL's file; nil: the host's os.Open.
 	OpenLocal     func(ctx context.Context, path string) (fs.File, error)
 	BlockTrackers bool
@@ -236,8 +238,8 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
 		r2 := r.Clone(r.Context())
 
-		if r2.Header.Get("User-Agent") == "" {
-			r2.Header.Set("User-Agent", f.GetUserAgent())
+		if ua := f.UserAgentFor(r2.Context(), r2.URL); r2.Header.Get("User-Agent") == "" || ua == GoFarUserAgent {
+			r2.Header.Set("User-Agent", ua)
 		}
 		if r2.Header.Get("Accept-Language") == "" {
 			r2.Header.Set("Accept-Language", "en-US,en;q=0.9")
