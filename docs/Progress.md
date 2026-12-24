@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-905 capabilities of 158 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+906 capabilities of 158 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -289,7 +289,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| sound on Windows | 2026-12-24 13:35 | n/a | n/a | Gomium's window on Windows gets sound: WASAPI in shared mode on the default device, in pure Go, moving on when the default changes. The conversion of samples and the clock's arithmetic have host tests; the calls to Windows have not run yet, not tested against a real sound device; needs a window that Darian opens. gomium --mute-audio keeps a window silent |
+| sound on Windows | 2026-12-24 13:38 | n/a | n/a | A Windows call that fails leaves the page playing without sound, and the log says which call and its code. The calls to Windows have not run yet, not tested against a real sound device; needs a window that Darian opens. Host tests of converting samples and of the clock's arithmetic |
 
 ## `cmd/goboot`
 
@@ -1134,6 +1134,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Streamed WebM (MediaSource) | 2026-12-23 20:42 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles streams a VP9 and Opus WebM, plays it and seeks. Not tried on YouTube. |
 | Styles by how a video plays | 2026-12-24 08:43 | n/a |  | The selectors :playing, :paused, :seeking, :buffering and :muted ask what a video or sound does, at once for a script and in the styles; :stalled and :volume-locked are known and never match. Also: load() takes back the error of a source without an address, a MediaStream in srcObject empties currentSrc, and played covers the whole of a video that loops. web-platform-tests media-elements: 760 of 786, 753 before. Not on the Mac yet |
 | Tab through frames | 2026-12-24 03:30 | n/a |  | Tab goes into a frame, through it and out again in both directions, as in Chrome on a test page; it never came out before. Not tried on the Mac. Left: focus() called inside a frame that hasn't the focus |
+| VP9 in software in modes without H.264 | 2026-12-24 13:38 |  |  | Also beside a hardware decoder, which isn't given VP9 (the Mac): chromium162 offers VP9 there and software decodes it, a host test says so; TestVP9 passed natively (b64bc650), a page not seen on the Mac yet. The log says which decoder each video got |
 | Video and audio files in the page | 2026-12-23 19:13 |  | 2026-12-23 19:28 | On the Mac selftest TestPageFiles passes (1080p60 film: 80 to 86 pictures, 7 left out), and a web MP4 and MP3 play, pause and seek in the page. <video src> and <audio src> play in the page from web and local pages in place of the separate player: MP4, MP3 and WebM (VP9 or AV1), read in 1 MB parts so films of any length start and seek at once; a failed file goes back to the play button and says why in the console; scripts can't fetch file URLs, as in Chromium. WAV and Vorbis have their own row |
 | Video at other speeds | 2026-12-24 07:29 | n/a |  | The sound of a video keeps its pitch at speeds other than 1 (WSOLA, as Chromium does it: stretch.go; preservesPitch turns it off), and is in step within 30 ms after a change of speed. Before, it was resampled and got higher or lower. A playbackRate outside 0.0625 to 16 is refused as in Chrome. Not heard on real speakers or on the Mac |
 | Video drawn on several cores | 2026-12-23 23:08 |  |  | Each picture is drawn in strips on up to 6 cores, straight to the page's pixel order; a new one has only the video painted again, also one in a line of text; no pictures left out at the start; 1080p to 2560x1440 took 28 ms on the PC and now takes 5; not measured on the Mac |

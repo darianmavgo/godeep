@@ -114,6 +114,7 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		Close:    func() { win.Perform(system.ActionClose) },
 	}
 	if out := speakers.New(); out != nil && !opts.MuteAudio {
+		out.Log = gopt.MediaLog
 		gopt.Sound, gopt.SoundDelay, gopt.SoundClock = out.Play, out.Delay(), out.Delay
 	}
 	w := gomiumgio.New(th, gopt, target)

@@ -110,9 +110,10 @@ func (o *object) release() {
 
 // Speakers is the computer's default output device.
 type Speakers struct {
-	delay  atomic.Int64
-	silent bool         // everything is marked as silence for Windows
-	note   func(string) // what was opened; can be nil
+	Log func(string) // hears which device was opened, and what failed; can be nil
+
+	delay atomic.Int64
+	last  atomic.Pointer[string] // what Log heard last
 }
 
 // New is the default device. It isn't opened before Play. In a test it is nil:
@@ -121,10 +122,6 @@ func New() *Speakers {
 	if flag.Lookup("test.v") != nil {
 		return nil
 	}
-	return newSpeakers()
-}
-
-func newSpeakers() *Speakers {
 	s := &Speakers{}
 	s.delay.Store(int64(firstDelay))
 	return s
@@ -134,9 +131,22 @@ func newSpeakers() *Speakers {
 // clock. While Play calls next it is right for that sample.
 func (s *Speakers) Delay() time.Duration { return time.Duration(s.delay.Load()) }
 
+func (s *Speakers) log(what string) {
+	// The same failure comes again with every try.
+	if old := s.last.Swap(&what); s.Log != nil && (old == nil || *old != what) {
+		s.Log(what)
+	}
+}
+
 // Play plays what next returns, Rate samples a second, until it reports false
 // or ctx ends. It moves on to another device when that becomes the default.
-func (s *Speakers) Play(ctx context.Context, next func() (l, r float64, ok bool)) error {
+func (s *Speakers) Play(ctx context.Context, next func() (l, r float64, ok bool)) (err error) {
+	// The page goes on without sound, whatever goes wrong here.
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("sound: %v", r)
+		}
+	}()
 	// COM and the priority belong to the thread.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -161,6 +171,7 @@ func (s *Speakers) Play(ctx context.Context, next func() (l, r float64, ok bool)
 		if err == nil {
 			continue // on another device
 		}
+		s.log(err.Error())
 		if failed++; failed >= reopens {
 			return err
 		}
@@ -263,9 +274,9 @@ func (t *stream) open() error {
 	return nil
 }
 
-// give has fill write n samples to the device. If it is nil, or silent, they
-// are silence.
-func (t *stream) give(n uint32, silent bool, fill func(b []byte)) error {
+// give has fill write n samples to the device. If it is nil, they are
+// silence.
+func (t *stream) give(n uint32, fill func(b []byte)) error {
 	var to *byte
 	if err := t.render.call("the buffer", renderGetBuffer, uintptr(n), uintptr(unsafe.Pointer(&to))); err != nil {
 		return err
@@ -276,9 +287,7 @@ func (t *stream) give(n uint32, silent bool, fill func(b []byte)) error {
 	b, flags := unsafe.Slice(to, int(n)*t.format.frame()), uintptr(0)
 	if fill != nil {
 		fill(b)
-	}
-	if fill == nil || silent {
-		clear(b)
+	} else {
 		flags = bufferSilent
 	}
 	if err := t.render.call("giving sound", renderReleaseBuffer, uintptr(n), flags); err != nil {
@@ -316,10 +325,8 @@ func (s *Speakers) playOn(ctx context.Context, next func() (l, r float64, ok boo
 	if err := t.open(); err != nil {
 		return false, true, err
 	}
-	if s.note != nil {
-		s.note(fmt.Sprintf("%v, a buffer of %d samples", t.format, t.size))
-	}
-	if err := t.give(min(t.size, uint32(t.format.Rate)*uint32(leadIn/time.Millisecond)/1000), true, nil); err != nil {
+	s.log(fmt.Sprintf("sound: playing, %v, a buffer of %d samples", t.format, t.size))
+	if err := t.give(min(t.size, uint32(t.format.Rate)*uint32(leadIn/time.Millisecond)/1000), nil); err != nil {
 		return false, true, err
 	}
 	if err := t.client.call("start", clientStart); err != nil {
@@ -361,7 +368,7 @@ func (s *Speakers) playOn(ctx context.Context, next func() (l, r float64, ok boo
 			return played, true, err
 		}
 		ended := false
-		err = t.give(t.size-queued, s.silent, func(b []byte) {
+		err = t.give(t.size-queued, func(b []byte) {
 			for i := 0; i*frame < len(b); i++ {
 				if i%64 == 0 {
 					s.delay.Store(int64(delay + time.Duration(i)*time.Second/time.Duration(t.format.Rate)))
