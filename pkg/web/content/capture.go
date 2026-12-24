@@ -299,7 +299,7 @@ func (p *Page) devices() []MediaTrackDesc {
 			kind = Microphone
 		}
 		if p.asks.answer(kind) == "granted" {
-			h := sha256.Sum256([]byte(p.origin + "\x00" + d.ID))
+			h := sha256.Sum256([]byte(p.storageKey() + "\x00" + d.ID))
 			out = append(out, MediaTrackDesc{ID: hex.EncodeToString(h[:]), Kind: d.Kind, Label: d.Label})
 		} else if !slices.ContainsFunc(out, func(o MediaTrackDesc) bool { return o.Kind == d.Kind }) {
 			out = append(out, MediaTrackDesc{Kind: d.Kind})

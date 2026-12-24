@@ -105,11 +105,11 @@ func (p *Page) idbCall(a []any) (any, error) {
 	case "open":
 		waits = true
 		rt.Begin()
-		return h.Open(p.origin, str(1), uint64(max(0, toFloatAny(a[2]))), p, tell), nil
+		return h.Open(p.storageKey(), str(1), uint64(max(0, toFloatAny(a[2]))), p, tell), nil
 	case "delete":
 		waits = true
 		rt.Begin()
-		return h.Delete(p.origin, str(1), p, tell), nil
+		return h.Delete(p.storageKey(), str(1), p, tell), nil
 	case "opened":
 		h.Opened(num(1))
 	case "heard":
@@ -117,7 +117,7 @@ func (p *Page) idbCall(a []any) (any, error) {
 	case "close":
 		h.Close(num(1))
 	case "list":
-		m, err := h.List(p.origin)
+		m, err := h.List(p.storageKey())
 		if err != nil {
 			return nil, fmt.Errorf("UnknownError:%w", err)
 		}
