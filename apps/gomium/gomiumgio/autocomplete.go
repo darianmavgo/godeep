@@ -16,7 +16,7 @@ import (
 	"godeep/pkg/settings"
 )
 
-const maxAutocompleteItems = 6
+const maxAutocompleteItems = 8 // kDefaultMaxAutocompleteMatches
 
 // suggestionH is the height of a suggestion: one line, as in Chrome.
 const suggestionH = unit.Dp(40)

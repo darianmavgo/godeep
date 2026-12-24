@@ -734,18 +734,18 @@ func TestWebViewPageZoom(t *testing.T) {
 		t.Fatalf("after Cmd+0, ZoomPercent = %d, want 100", w.ZoomPercent())
 	}
 
-	// Verify clamping at 50% and 200%.
+	// Verify the limits, 25% and 500%.
 	for range 20 {
 		w.ZoomIn()
 	}
-	if w.ZoomPercent() != 200 {
-		t.Fatalf("max ZoomPercent = %d, want 200", w.ZoomPercent())
+	if w.ZoomPercent() != 500 {
+		t.Fatalf("max ZoomPercent = %d, want 500", w.ZoomPercent())
 	}
 	for range 20 {
 		w.ZoomOut()
 	}
-	if w.ZoomPercent() != 50 {
-		t.Fatalf("min ZoomPercent = %d, want 50", w.ZoomPercent())
+	if w.ZoomPercent() != 25 {
+		t.Fatalf("min ZoomPercent = %d, want 25", w.ZoomPercent())
 	}
 	w.ResetZoom()
 	if w.ZoomPercent() != 100 {

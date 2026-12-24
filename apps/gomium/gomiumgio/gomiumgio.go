@@ -203,7 +203,6 @@ func newTab(win *Window, seat *content.Window) *Tab {
 	w.find.init()
 	w.devtools.init()
 	w.ac.init()
-	w.web.zoom = 1.0
 	return w
 }
 

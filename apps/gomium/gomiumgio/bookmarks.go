@@ -35,6 +35,9 @@ func (w *Window) loadBrowserData() {
 	if p, ok, err := pageTable(w.opt.Store).Get(ctx, "pages"); err == nil {
 		css.SetReducedMotion(ok && p.ReduceMotion)
 	}
+	if p, _, err := zoomTable(w.opt.Store).Get(ctx, "zoom"); err == nil {
+		w.zooms = p.PerHost
+	}
 	if bms, err := w.opt.Store.WebBookmarks(ctx); err == nil {
 		w.bookmarks = bms
 		clear(w.bookmarkSet)

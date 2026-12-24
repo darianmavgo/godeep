@@ -35,7 +35,7 @@ a choice.
 | 7 | Passwords | `Login Data`, encrypted with a key that the system guards (OSCrypt) | `web_secrets`, AES-GCM; its key is in godeep.db too (`webMasterKey`, `pkg/settings/web.go`), and no page uses the table yet | GoDeep has no system key store; on Windows and macOS the hosts have one | a key kept by the host where there is one; on bare metal a decision by Darian |
 | 8 | Addresses, cards, form entries | `Web Data`, `components/autofill` | `web_autofill` (name, value, count) exists, no page uses it | Chromium has profiles, cards, types recognised by a server | form entries first (`autofill.profile_enabled` and the rest need a design of their own) |
 | 9 | Downloads | tables `downloads`, `downloads_url_chains`, `downloads_slices` in `History` | `web_downloads` | no chain of addresses, no parts to resume, no danger or interrupt reason | add the columns when resuming is built |
-| 10 | Zoom of each site | `partition.per_host_zoom_levels` as levels (powers of 1.2) | of a tab only, a factor, not kept | another unit, and it follows the site in Chromium | keep the level by host |
+| 10 | Zoom of each site | `partition.per_host_zoom_levels` as levels (powers of 1.2) | the levels by host, in godeep.db (`godeep/apps/gomium/gomiumgio`, key `zoom`) | another unit, and it follows the site in Chromium | done |
 | 11 | Top sites and shortcuts | `Top Sites`, and the person's own links in the preferences | `startPrefs` (JSON) and `web_history` | Chromium ranks by its own segments; ours counts visits by site | after row 4 |
 
 ### Decided by country, field trial, server or sign-in
@@ -96,11 +96,11 @@ that differ are to be set to Chromium's.
 
 | Value | Chromium 162 | Gomium | |
 |---|---|---|---|
-| Steps of zoom | 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 % (`third_party/blink/common/page/page_zoom.cc:13`) | 50 to 200 % (`webview.go:40`) | differs |
-| Suggestions under the address | 8 (`components/omnibox/browser/autocomplete_result.cc:227`) | 6 (`autocomplete.go:19`) | differs |
+| Steps of zoom | 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 % (`third_party/blink/common/page/page_zoom.cc:13`) | the same (`zoom.go`) | same |
+| Suggestions under the address | 8 (`components/omnibox/browser/autocomplete_result.cc:227`) | 8 (`autocomplete.go:19`) | same |
 | Frames of a page | 1000 (`third_party/blink/renderer/core/page/page.cc:132`) | 24 (`frames.go:55`) | differs, row 43 |
-| Coded video kept for a player | 150 MB (`media/base/demuxer_memory_limit.h:48`) | 32 MB (`media.go:69`) | differs |
-| Coded sound kept for a player | 12 MB (`media/base/demuxer_memory_limit.h:38`) | 8 MB (`media.go:70`) | differs |
+| Coded video kept for a player | 150 MB (`media/base/demuxer_memory_limit.h:48`) | the same (`media.go:69`) | same |
+| Coded sound kept for a player | 12 MB (`media/base/demuxer_memory_limit.h:38`) | the same (`media.go:70`) | same |
 | Shortcuts on the new tab page | 10 (`components/ntp_tiles/constants.cc:14`) | 10 | same |
 | Most visited pages there | 8 (`components/ntp_tiles/constants.cc:19`) | 8 | same |
 | Media engagement | 20 visits, 0.2 and 0.3, 90 days (`chrome/browser/media/media_engagement_score.cc:31`) | the same | same |

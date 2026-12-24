@@ -35,6 +35,7 @@ type Window struct {
 	wake      chan struct{}
 	fetcher   *fetch.Fetcher
 	searching *searchPrefs           // see engine; nil until something is searched for
+	zooms     map[string]float64     // by host, see Zoom
 	stopCache func() <-chan struct{} // nil: nothing is kept on disk
 	signIns   *gomium.SignInLog      // nil: none is kept
 	windows   *content.Windows       // the tabs as scripts know them

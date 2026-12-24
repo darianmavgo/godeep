@@ -36,13 +36,6 @@ import (
 	webpaint "godeep/pkg/web/paint"
 )
 
-const (
-	minZoom = 0.50
-	maxZoom = 2.00
-)
-
-var zoomLevels = []float64{0.50, 0.67, 0.75, 0.80, 0.90, 1.00, 1.10, 1.25, 1.50, 1.75, 2.00}
-
 // webState holds the live Blink DOM/CSS/layout/paint + QuickJS viewport state
 // for an HTML/web tab.
 type webState struct {
@@ -62,17 +55,17 @@ type webState struct {
 
 	rawBytes int
 
-	box      *weblayout.Box
-	docW     float64
-	docH     float64
-	layoutW  float64
-	viewW    float64
-	viewH    float64
-	zoom     float64
-	scrollY  float64
-	scrollMx float64
-	goal     scrollGoal
-	focused  *dom.Node
+	box               *weblayout.Box
+	docW              float64
+	docH              float64
+	layoutW           float64
+	viewW             float64
+	viewH             float64
+	zoomURL, zoomHost string // see Zoom
+	scrollY           float64
+	scrollMx          float64
+	goal              scrollGoal
+	focused           *dom.Node
 
 	// Smooth scroll animation state.
 	scrollTarget    float64
@@ -271,73 +264,6 @@ func localFileURL(p string) string {
 	}
 	u := url.URL{Scheme: "file", Path: "/" + strings.TrimLeft(filepath.ToSlash(p), "/")}
 	return u.String()
-}
-
-// Zoom returns the tab's current page zoom factor (between 0.50 and 2.00).
-func (w *Tab) Zoom() float64 {
-	z := w.web.zoom
-	if z <= 0 {
-		return 1.0
-	}
-	if z < minZoom {
-		return minZoom
-	}
-	if z > maxZoom {
-		return maxZoom
-	}
-	return z
-}
-
-// ZoomPercent returns the tab's current page zoom as a rounded percentage (e.g. 100, 125).
-func (w *Tab) ZoomPercent() int {
-	return int(math.Round(w.Zoom() * 100))
-}
-
-// SetZoom sets the tab's page zoom factor, clamped to [0.50, 2.00], and marks
-// the web viewport dirty so the next frame re-layouts and re-rasterizes cleanly.
-func (w *Tab) SetZoom(z float64) {
-	if z < minZoom {
-		z = minZoom
-	}
-	if z > maxZoom {
-		z = maxZoom
-	}
-	if math.Abs(w.Zoom()-z) < 0.001 && w.web.zoom > 0 {
-		return
-	}
-	w.web.zoom = z
-	w.web.dirtyLayout = true
-	w.web.dirtyPaint = true
-	w.web.cacheValid = false
-}
-
-// ZoomIn steps the page zoom up to the next discrete zoom level (up to 200%).
-func (w *Tab) ZoomIn() {
-	cur := w.Zoom()
-	for _, lvl := range zoomLevels {
-		if lvl > cur+0.005 {
-			w.SetZoom(lvl)
-			return
-		}
-	}
-	w.SetZoom(maxZoom)
-}
-
-// ZoomOut steps the page zoom down to the next discrete zoom level (down to 50%).
-func (w *Tab) ZoomOut() {
-	cur := w.Zoom()
-	for i := len(zoomLevels) - 1; i >= 0; i-- {
-		if zoomLevels[i] < cur-0.005 {
-			w.SetZoom(zoomLevels[i])
-			return
-		}
-	}
-	w.SetZoom(minZoom)
-}
-
-// ResetZoom resets the page zoom to 100%.
-func (w *Tab) ResetZoom() {
-	w.SetZoom(1.0)
 }
 
 // notCode is what begins as a javascript: address but is hardly a script

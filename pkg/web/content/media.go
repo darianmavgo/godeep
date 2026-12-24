@@ -63,11 +63,11 @@ const (
 	pictureLate = 5 * time.Millisecond
 	// framesAhead is how many pictures wait to be shown.
 	framesAhead = 4
-	// The most coded data one SourceBuffer keeps: over a minute of 1080p.
+	// The most coded data one SourceBuffer keeps (media/base/demuxer_memory_limit.h).
 	// Past it, what was shown over keepBehind ago goes; if that isn't enough
 	// an append fails with QuotaExceededError and the page tries again later.
-	maxVideoBuffer = 32 << 20
-	maxAudioBuffer = 8 << 20
+	maxVideoBuffer = 150 << 20
+	maxAudioBuffer = 12 << 20
 	keepBehind     = 10 * time.Second
 )
 

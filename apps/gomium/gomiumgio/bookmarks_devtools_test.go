@@ -178,6 +178,8 @@ func TestAutocompleteFilteringAndOverlay(t *testing.T) {
 		{URL: "https://pkg.go.dev/net/http", Title: "net/http package", VisitCount: 1},
 		{URL: "https://go.dev/blog", Title: "The Go Blog", VisitCount: 1},
 		{URL: "https://go.dev/play", Title: "Go Playground", VisitCount: 1},
+		{URL: "https://go.dev/tour", Title: "A Tour of Go", VisitCount: 1},
+		{URL: "https://go.dev/ref/spec", Title: "The Go Specification", VisitCount: 1},
 	}
 
 	// Empty query returns nil.
@@ -185,7 +187,7 @@ func TestAutocompleteFilteringAndOverlay(t *testing.T) {
 		t.Fatalf("empty query returned %+v", got)
 	}
 
-	// Query "go" deduplicates https://go.dev/doc (as bookmark), ranks bookmarks first, caps at 6.
+	// Query "go" deduplicates https://go.dev/doc (as bookmark), ranks bookmarks first, caps at 8.
 	got := filterSuggestions("go", bms, hist, maxAutocompleteItems)
 	if len(got) != maxAutocompleteItems {
 		t.Fatalf("len(filterSuggestions(\"go\")) = %d, want %d", len(got), maxAutocompleteItems)
