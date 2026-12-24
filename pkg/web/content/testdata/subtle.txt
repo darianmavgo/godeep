@@ -1,0 +1,133 @@
+gen AES-CBC: secret true {"name":"AES-CBC","length":128} encrypt+decrypt
+gen aes-ctr: secret true {"name":"AES-CTR","length":256} encrypt+decrypt
+gen AES-GCM: secret true {"name":"AES-GCM","length":256} encrypt+decrypt
+gen kw: secret false {"name":"AES-KW","length":256} wrapKey+unwrapKey
+gen aes 100: ! OperationError: AES key length must be 128 or 256 bits
+gen aes no length: ! TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': AesKeyGenParams: length: Missing required property
+gen aes sign: ! SyntaxError: Cannot create a key using the specified key usages.
+gen aes none: ! SyntaxError: Usages cannot be empty when creating a key.
+gen usage: ! TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': Invalid keyUsages argument
+gen hmac: secret true {"name":"HMAC","hash":{"name":"SHA-256"},"length":512} sign+verify
+gen hmac 512: secret true {"name":"HMAC","hash":{"name":"SHA-512"},"length":1024} sign+verify
+gen hmac len: secret true {"name":"HMAC","hash":{"name":"SHA-1"},"length":160} sign
+gen hmac no hash: ! TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': HmacKeyGenParams: hash: Missing or not an AlgorithmIdentifier
+gen RSASSA-PKCS1-v1_5: public true {"name":"RSASSA-PKCS1-v1_5","hash":{"name":"SHA-256"},"modulusLength":1024,"publicExponent":"u8:1,0,1"} verify / private false {"name":"RSASSA-PKCS1-v1_5","hash":{"name":"SHA-256"},"modulusLength":1024,"publicExponent":"u8:1,0,1"} sign
+gen RSA-PSS: public true {"name":"RSA-PSS","hash":{"name":"SHA-256"},"modulusLength":1024,"publicExponent":"u8:1,0,1"} verify / private false {"name":"RSA-PSS","hash":{"name":"SHA-256"},"modulusLength":1024,"publicExponent":"u8:1,0,1"} sign
+gen oaep: public true {"name":"RSA-OAEP","hash":{"name":"SHA-1"},"modulusLength":1024,"publicExponent":"u8:1,0,1"} encrypt+wrapKey / private true {"name":"RSA-OAEP","hash":{"name":"SHA-1"},"modulusLength":1024,"publicExponent":"u8:1,0,1"} decrypt+unwrapKey
+gen rsa verify only: ! SyntaxError: Usages cannot be empty when creating a key.
+gen rsa encrypt: ! SyntaxError: Cannot create a key using the specified key usages.
+gen ec P-256: public true {"name":"ECDSA","namedCurve":"P-256"} verify / private false {"name":"ECDSA","namedCurve":"P-256"} sign
+gen ec P-384: public true {"name":"ECDSA","namedCurve":"P-384"} verify / private false {"name":"ECDSA","namedCurve":"P-384"} sign
+gen ec P-521: public true {"name":"ECDSA","namedCurve":"P-521"} verify / private false {"name":"ECDSA","namedCurve":"P-521"} sign
+gen ec P-1: ! NotSupportedError: Failed to execute 'generateKey' on 'SubtleCrypto': EcKeyGenParams: Unrecognized namedCurve
+gen ecdh: public true {"name":"ECDH","namedCurve":"P-256"}  / private false {"name":"ECDH","namedCurve":"P-256"} deriveKey+deriveBits
+gen ecdh sign: ! SyntaxError: Cannot create a key using the specified key usages.
+gen ed: public true {"name":"Ed25519"} verify / private false {"name":"Ed25519"} sign
+gen x: public true {"name":"X25519"}  / private false {"name":"X25519"} deriveBits
+gen nothing: ! NotSupportedError: Failed to execute 'generateKey' on 'SubtleCrypto': Algorithm: Unrecognized name
+gen pbkdf2: ! NotSupportedError: Failed to execute 'generateKey' on 'SubtleCrypto': PBKDF2: Unsupported operation: generateKey
+gen no args: ! TypeError: Failed to execute 'generateKey' on 'SubtleCrypto': 3 arguments required, but only 0 present.
+cbc: 7f5f5725a02fd09200d8cb182b9e2ee3a42829ef13346fdcb10df6bbd58208daadabd68e1a35609c3f95e8838193ee12
+cbc back: The quick brown fox jumps over the lazy dog
+cbc empty: 9f32d4376437ba86e0bc148a27cdedb4
+cbc block: b03b616ad0af18810ba6d6748a5cc5182290d8bf4d004ff229b2bec37e053f63
+cbc bad: ! OperationError: 
+cbc short: ! OperationError: 
+cbc iv: ! OperationError: The "iv" has an unexpected length -- must be 16 bytes
+cbc no iv: ! TypeError: Failed to execute 'encrypt' on 'SubtleCrypto': AesCbcParams: iv: Missing required property
+cbc other key: ! InvalidAccessError: key.algorithm does not match that of operation
+ctr 128: 0b548a620e5280c04ed16cb517493de4759fcda2620419aac1c924d539a1647fa9afa98e43b13eca
+ctr 64: 0b548a620e5280c04ed16cb517493de435000ca5ed272bd7c1b0e1ddf9d161d5a1f6aa6d6b02e129
+ctr 8: 0b548a620e5280c04ed16cb517493de4a11a52c955d9edeceeb46c20290a5f02560503b91e4dd6c8
+ctr 1: 0b548a620e5280c04ed16cb517493de4c16c326c0ce904f1305c2fe13986db90
+ctr 3: 0b548a620e5280c04ed16cb517493de40bbba6d67f8e607de78a74511c2c97e16799e112ce637832
+ctr wraps: ! DataError: The input is too large for the counter length.
+ctr 0: ! OperationError: The "length" member must be >= 1 and <= 128
+ctr counter: ! OperationError: The "counter" has an unexpected length -- must be 16 bytes
+gcm: 1b8e6d91ee8f624d55238ba9f5ce00adea8c0077a16e8c9f9fd92ef2cdf2c0355c3cb17910b4561cbfe47b2a3dbafcf220bdb708dede72a9c1abb5
+gcm aad: 1b8e6d91ee8f624d55238ba9f5ce00adea8c0077a16e8c9f9fd92ef2cdf2c0355c3cb17910b4561cbfe47bd4fb59496cc1d61f25caa159493cf267
+gcm iv 16: bdc87e579740149ae256fc29794262d941e53713365867cf6d8ca45456d80b79f16a44ccad01868a95d41aac4d9d40828ddd15a315d678df254d64
+gcm tag 96: 1b8e6d91ee8f624d55238ba9f5ce00adea8c0077a16e8c9f9fd92ef2cdf2c0355c3cb17910b4561cbfe47b2a3dbafcf220bdb708dede72 The quick brown fox jumps over the lazy dog
+gcm tag 120: 1b8e6d91ee8f624d55238ba9f5ce00adea8c0077a16e8c9f9fd92ef2cdf2c0355c3cb17910b4561cbfe47b2a3dbafcf220bdb708dede72a9c1ab The quick brown fox jumps over the lazy dog
+gcm tag 64: 1b8e6d91ee8f624d55238ba9f5ce00adea8c0077a16e8c9f9fd92ef2cdf2c0355c3cb17910b4561cbfe47b2a3dbafcf220bdb7 The quick brown fox jumps over the lazy dog
+gcm tag 32: 1b8e6d91ee8f624d55238ba9f5ce00adea8c0077a16e8c9f9fd92ef2cdf2c0355c3cb17910b4561cbfe47b2a3dbafc The quick brown fox jumps over the lazy dog
+gcm tag 100: ! OperationError: The tag length is invalid: Must be 32, 64, 96, 104, 112, 120, or 128 bits
+gcm bad: ! OperationError: 
+gcm short: ! OperationError: The provided data is too small
+hmac key: secret true {"name":"HMAC","hash":{"name":"SHA-256"},"length":40} sign+verify
+hmac: a7950af2cd5f329583989f353dd2c8d0c509cffb1736e3e017fbdb3892841394
+hmac verify: true,false,false
+sha1: 2fd4e1c67a2d28fced849ee1bb76e7391b93eb12
+sha 3: ! NotSupportedError: Failed to execute 'digest' on 'SubtleCrypto': Algorithm: Unrecognized name
+sha text: ! TypeError: Failed to execute 'digest' on 'SubtleCrypto': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.
+raw 5: ! DataError: AES key data must be 128 or 256 bits
+raw none: ! SyntaxError: Usages cannot be empty when creating a key.
+jwk aes: {"alg":"A128CBC","ext":true,"k":"AQEBAQEBAQEBAQEBAQEBAQ","key_ops":["encrypt","decrypt"],"kty":"oct"}
+jwk hmac: {"alg":"HS256","ext":true,"k":"AwMDAwM","key_ops":["sign","verify"],"kty":"oct"}
+raw aes: 01010101010101010101010101010101
+spki aes: ! NotSupportedError: Unsupported export key format for algorithm
+import jwk aes: secret true {"name":"AES-CBC","length":128} encrypt
+import jwk wrong alg: ! DataError: The JWK "k" member did not include the right length of key data for the given algorithm.
+import jwk not ext: ! DataError: The "ext" member of the JWK dictionary is inconsistent what that specified by the Web Crypto call
+import jwk ops: ! DataError: The JWK "key_ops" member was inconsistent with that specified by the Web Crypto call. The JWK usage must be a superset of those requested
+import jwk bytes: ! TypeError: Failed to execute 'importKey' on 'SubtleCrypto': Key data must be an object for JWK import
+import raw object: ! TypeError: Failed to execute 'importKey' on 'SubtleCrypto': Key data must be a BufferSource for non-JWK formats
+import format: ! TypeError: Failed to execute 'importKey' on 'SubtleCrypto': Invalid keyFormat argument: pem
+export locked: ! InvalidAccessError: Failed to execute 'exportKey' on 'SubtleCrypto': key is not extractable
+pbkdf2 key: secret false {"name":"PBKDF2"} deriveKey+deriveBits
+pbkdf2 open: ! SyntaxError: KDF keys must set extractable=false
+hkdf key: secret false {"name":"HKDF"} deriveKey
+ec private: private true {"name":"ECDSA","namedCurve":"P-256"} sign
+ec public: public true {"name":"ECDSA","namedCurve":"P-256"} verify
+ec public raw: 047fcdce2770f6c45d4183cbee6fdb4b7b580733357be9ef13bacf6e3c7bd15445c7f144cd1bbd9b7e872cdfedb9eeb9f4b3695d6ea90b24ad8a4623288588e5ad
+ec public spki: 3059301306072a8648ce3d020106082a8648ce3d030107034200047fcdce2770f6c45d4183cbee6fdb4b7b580733357be9ef13bacf6e3c7bd15445c7f144cd1bbd9b7e872cdfedb9eeb9f4b3695d6ea90b24ad8a4623288588e5ad
+ec public jwk: {"crv":"P-256","ext":true,"key_ops":["verify"],"kty":"EC","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}
+ec private raw: ! InvalidAccessError: The key is not of the expected type
+ec private pkcs8: 308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b02010104208e9b109e719098bf980487df1f5d77e9cb29606ebed2263b5f57c213df84f4b2a144034200047fcdce2770f6c45d4183cbee6fdb4b7b580733357be9ef13bacf6e3c7bd15445c7f144cd1bbd9b7e872cdfedb9eeb9f4b3695d6ea90b24ad8a4623288588e5ad
+ec private jwk: {"crv":"P-256","d":"jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI","ext":true,"key_ops":["sign"],"kty":"EC","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}
+ec private no use: ! SyntaxError: Usages cannot be empty when creating a key.
+ec public sign: ! SyntaxError: Cannot create a key using the specified key usages.
+ec other curve: ! DataError: The JWK's "crv" member specifies a different curve than requested
+ec bad point: ! DataError: 
+ec sign: 64 true false
+ec sign no hash: ! TypeError: Failed to execute 'sign' on 'SubtleCrypto': EcdsaParams: hash: Missing or not an AlgorithmIdentifier
+ec sign public: ! InvalidAccessError: key.usages does not permit this operation
+sign pair: ! TypeError: Failed to execute 'sign' on 'SubtleCrypto': parameter 2 is not of type 'CryptoKey'.
+x private: private true {"name":"X25519"} deriveBits
+x public: public true {"name":"X25519"} 
+x secret: ec555394277877e3ef665c2af39d396d8572f112cc8ce2af0972cb6a3989406d
+x short: ec555394277877e3ef665c2af39d396d
+x null: ec555394277877e3ef665c2af39d396d8572f112cc8ce2af0972cb6a3989406d
+x long: ! OperationError: The length provided for X25519 is too large.
+x jwk: {"crv":"X25519","d":"dwdtCnMYpX08FsFyUbJmRd9ML5LrwJkqwXf7pR25LCo","ext":true,"key_ops":["deriveBits"],"kty":"OKP","x":"-KlTWi0v9gXo4UTVT071xiMTogVduyH93T_ZwpnrAV0"}
+x spki: 302a300506032b656e032100de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f
+x key: ec555394277877e3ef665c2af39d396d8572f112cc8ce2af0972cb6a3989406d
+x key not allowed: ! InvalidAccessError: key.usages does not permit this operation
+dh other: ! InvalidAccessError: key.algorithm does not match that of operation
+pbkdf2: 6ccc1c0bcf2fb2d3d0ef367ac86628ad225ba26507b177d29bda00d0bdf28d19
+pbkdf2 0: ! OperationError: PBKDF2 requires iterations > 0
+pbkdf2 null: ! OperationError: No length was specified for the PBKDF2 Derive Bits operation.
+pbkdf2 hmac: secret true {"name":"HMAC","hash":{"name":"SHA-256"},"length":512} sign 6ccc1c0bcf2fb2d3d0ef367ac86628ad225ba26507b177d29bda00d0bdf28d1934871fb0f17a06e537db14532f9c59447a5425bdfd073f4d3920564c1815cc99
+hkdf: 580d0a5f40e8406cceda4b085efdf4b3
+hkdf no info: ! TypeError: Failed to execute 'deriveBits' on 'SubtleCrypto': HkdfParams: info: Missing required property
+hkdf aes: 720e3ca2a9a10d3278ac6b23236d4bd8
+oaep: 128The quick brown fox jumps over the lazy dog
+oaep label: The quick brown fox jumps over the lazy dog
+oaep other label: ! OperationError: 
+oaep long: ! OperationError: 
+oaep private: ! InvalidAccessError: key.usages does not permit this operation
+oaep jwk: alg,e,ext,key_ops,kty,n RSA-OAEP-256 encrypt,wrapKey AQAB true
+oaep wrap: 01010101010101010101010101010101
+kw: 2823e1ac89ecbdd881d8de4f56146f278f91c5fc0acf7c45
+kw back: 01010101010101010101010101010101
+kw bad: ! OperationError: 
+wrap not allowed: ! InvalidAccessError: key.usages does not permit this operation
+encrypt not allowed: ! InvalidAccessError: key.usages does not permit this operation
+own names:  privateKey,publicKey [object CryptoKey] true true
+getter: ! TypeError: Illegal invocation
+new: ! TypeError: Failed to construct 'CryptoKey': Illegal constructor
+clone: private false {"name":"ECDSA","namedCurve":"P-256"} sign false 64
+kept: public true {"name":"ECDSA","namedCurve":"P-256"} verify / private false {"name":"ECDSA","namedCurve":"P-256"} sign | secret true {"name":"AES-CBC","length":128} encrypt+decrypt | secret true {"name":"HMAC","hash":{"name":"SHA-256"},"length":40} sign+verify | private false {"name":"X25519"} deriveBits | true | true
+kept locked: ! InvalidAccessError: Failed to execute 'exportKey' on 'SubtleCrypto': key is not extractable
+to json: {}
+this: ! TypeError: Failed to execute 'digest' on 'SubtleCrypto': Illegal invocation

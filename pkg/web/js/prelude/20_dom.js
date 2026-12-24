@@ -3487,7 +3487,6 @@
     get vlinkColor() { return ""; } set vlinkColor(_) {}
     get applets() { return this.getElementsByTagName("applet"); }
     get customElementRegistry() { return g.customElements || null; }
-    get featurePolicy() { return { allowedFeatures() { return []; }, features() { return []; }, allowsFeature() { return false; }, getAllowlistForFeature() { return []; } }; }
     get fragmentDirective() { return {}; }
     get fullscreen() { return !!this.fullscreenElement; }
     get webkitCurrentFullScreenElement() { return this.fullscreenElement; }
