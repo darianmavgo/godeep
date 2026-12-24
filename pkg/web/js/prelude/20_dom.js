@@ -3167,6 +3167,12 @@
   _int.__motionHeard = () => __host("motionHeard");
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
   _int.__clickByID = (id) => { const el = wrap(id); if (el && el.click) el.click(); };
+  // The events of both name the other one, so the focus goes over in one step.
+  _int.__moveFocus = (from, to) => {
+    const old = from && wrap(from), next = to && wrap(to);
+    if (next && next.focus) next.focus();
+    if (old && old.blur) old.blur(); // if it is still there
+  };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };
   _int.__submitForm = (fid, sid) => {
     const f = wrap(fid);
@@ -3216,10 +3222,14 @@
     const el = wrap(id);
     return !!el && !_int.__userInput(el, "pointer", "click", JSON.parse(initJSON));
   };
+  _int.__clickByKey = (id) => {
+    const el = wrap(id);
+    return !!el && !_int.__userInput(el, "pointer", "click", { bubbles: true, cancelable: true, composed: true, detail: 0, pointerId: -1, pointerType: "", view: g });
+  };
   _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
-  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey) => {
+  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
-    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, bubbles: true, cancelable: true, composed: true });
+    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, repeat: !!repeat, bubbles: true, cancelable: true, composed: true });
   };
   _int.__interactInput = (id, typ, inputType, hasData, data, cancelable) => {
     const el = wrap(id);
