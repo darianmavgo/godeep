@@ -259,7 +259,7 @@ func (f *features) merge(o *features) (fresh bool) {
 		for k, l := range o.state {
 			for _, sc := range l {
 				f.count++
-				sc.hash = f.count * stateHash
+				sc.hash = stateHash(f.count)
 				f.state[k] = append(f.state[k], sc)
 			}
 		}

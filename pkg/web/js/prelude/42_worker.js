@@ -1,0 +1,573 @@
+// What crosses from one place to another, and those places: structured cloning,
+// message ports, broadcast channels, workers, and what a worker's own global
+// object is. A worker is a runtime of its own on a goroutine of its own
+// (pkg/web/content/worker.go).
+"use strict";
+(function () {
+  const g = globalThis;
+  const _int = g.__internal;
+  const define = _int.__define;
+  const handlers = _int.__defineHandlers;
+  const engineGlobals = _int.__engineGlobals;
+  const evalScript = g.__evalScript;
+  const __host = g.__host;
+  const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
+  const { bytesToB64, b64ToBytes, objectURLs } = _int.__bytes;
+  delete _int.__bytes;
+  const { setTimeout, URL, Blob, File, MessageEvent, Event, EventTarget, DOMException, ImageData, ArrayBuffer, TextDecoder } = g;
+  const tagOf = (x) => Object.prototype.toString.call(x).slice(8, -1);
+  const task = (fn) => setTimeout(fn, 0);
+
+  // ---- Structured cloning ---------------------------------------------------
+  // take turns a value into a tree of arrays, strings, numbers and booleans that
+  // can be written as JSON, and make turns it back. What stays in this runtime
+  // goes by reference where it cannot change (side), and so do buffers.
+  const errorKinds = { Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
+  const views = {};
+  for (const k of ["DataView", "Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float16Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array"]) {
+    if (typeof g[k] === "function") views[k] = g[k];
+  }
+  const isBuffer = (x) => x instanceof ArrayBuffer;
+  const quads = { DOMRect: ["x", "y", "width", "height"], DOMRectReadOnly: ["x", "y", "width", "height"], DOMPoint: ["x", "y", "z", "w"], DOMPointReadOnly: ["x", "y", "z", "w"] };
+  const cannot = (what, x) => {
+    let name;
+    if (typeof x === "function" || typeof x === "symbol") name = String(x);
+    else name = "#<" + ((x.constructor && x.constructor.name) || "Object") + ">";
+    return new DOMException(what + name + " could not be cloned.", "DataCloneError");
+  };
+  const take = (value, moved, side, what) => {
+    const seen = new Map();
+    const names = (x, keys) => {
+      const out = [];
+      for (const k of keys) if (Object.prototype.hasOwnProperty.call(x, k)) out.push(k, walk(x[k]));
+      return out;
+    };
+    const walk = (x) => {
+      switch (typeof x) {
+        case "string": case "boolean": return x;
+        case "number": return Number.isFinite(x) && !Object.is(x, -0) ? x : ["n", Object.is(x, -0) ? "-0" : String(x)];
+        case "undefined": return ["u"];
+        case "bigint": return ["b", String(x)];
+        case "symbol": case "function": throw cannot(what, x);
+      }
+      if (x === null) return null;
+      if (seen.has(x)) return ["r", seen.get(x)];
+      if (isBuffer(x)) {
+        seen.set(x, seen.size);
+        if (x.detached) throw new DOMException(what + "An ArrayBuffer is detached and could not be cloned.", "DataCloneError");
+        if (side) { side.push(moved.has(x) || typeof x.slice !== "function" ? x : x.slice(0)); return ["B", side.length - 1]; }
+        return ["B", bytesToB64(new Uint8Array(x))];
+      }
+      if (ArrayBuffer.isView(x)) {
+        const kind = tagOf(x), b = walk(x.buffer);
+        seen.set(x, seen.size);
+        return ["V", kind, b, x.byteOffset, kind === "DataView" ? x.byteLength : x.length];
+      }
+      if (moved.has(x)) {
+        seen.set(x, seen.size);
+        return ["P", moved.get(x)];
+      }
+      if (x instanceof MessagePort) throw new DOMException(what + "A MessagePort could not be cloned because it was not transferred.", "DataCloneError");
+      seen.set(x, seen.size);
+      if (Array.isArray(x)) {
+        const keys = Object.keys(x);
+        if (keys.length !== x.length) return ["a", x.length, names(x, keys)];
+        const out = new Array(x.length);
+        for (let i = 0; i < out.length; i++) out[i] = walk(x[i]);
+        return ["A", out];
+      }
+      if (x instanceof Map) {
+        const out = [];
+        for (const [k, v] of Array.from(x)) out.push(walk(k), walk(v));
+        return ["M", out];
+      }
+      if (x instanceof Set) return ["S", Array.from(x).map(walk)];
+      if (x instanceof Date) return ["D", walk(x.getTime())];
+      if (x instanceof RegExp) return ["R", x.source, x.flags];
+      if (x instanceof String || x instanceof Number || x instanceof Boolean || tagOf(x) === "BigInt") return ["w", walk(x.valueOf())];
+      if (x instanceof File) return ["F", bytes(x._bytes), x.type, x.name, x.lastModified];
+      if (x instanceof Blob) return ["L", bytes(x._bytes), x.type];
+      if (x instanceof DOMException) return ["X", x.message, x.name, String(x.stack || "")];
+      if (x instanceof Error) {
+        const m = Object.getOwnPropertyDescriptor(x, "message"), name = String(x.name);
+        return ["E", name in errorKinds ? name : "Error", m && "value" in m ? String(m.value) : null, typeof x.stack === "string" ? x.stack : "", "cause" in x ? [walk(x.cause)] : []];
+      }
+      if (x instanceof ImageData) return ["I", bytes(new Uint8Array(x.data.buffer, x.data.byteOffset, x.data.byteLength)), x.width, x.height];
+      const tag = x[Symbol.toStringTag];
+      if (typeof tag === "string" && typeof g[tag] === "function" && x instanceof g[tag]) {
+        if (quads[tag]) return ["Q", tag, quads[tag].map((k) => walk(x[k]))];
+        if (tag === "FileList") return ["A", Array.from(x).map(walk)];
+        if (side && (tag === "CryptoKey" || tag === "FileSystemFileHandle" || tag === "FileSystemDirectoryHandle")) { side.push(x); return ["=", side.length - 1]; }
+        throw cannot(what, x);
+      }
+      if (x instanceof WeakMap || x instanceof WeakSet || x instanceof Promise || x.nodeType && x instanceof EventTarget) throw cannot(what, x);
+      return ["O", names(x, Object.keys(x))];
+    };
+    const bytes = (b) => {
+      if (!side) return bytesToB64(b);
+      side.push(b.slice());
+      return side.length - 1;
+    };
+    return walk(value);
+  };
+  const make = (tree, ports, side) => {
+    const seen = [];
+    const bytes = (b) => (side ? side[b] : b64ToBytes(b));
+    const put = (o, k, value) => Object.defineProperty(o, k, { value, writable: true, enumerable: true, configurable: true });
+    const walk = (t) => {
+      if (t === null || typeof t !== "object") return t;
+      let out;
+      const at = seen.length;
+      switch (t[0]) {
+        case "u": return undefined;
+        case "n": return Number(t[1]);
+        case "b": return BigInt(t[1]);
+        case "r": return seen[t[1]];
+        case "B": seen.push(null); return seen[at] = side ? side[t[1]] : b64ToBytes(t[1]).slice().buffer;
+        case "V": { const b = walk(t[2]); out = new views[t[1]](b, t[3], t[4]); break; }
+        case "P": out = ports[t[1]]; break;
+        case "=": out = side[t[1]]; break;
+        case "A": {
+          out = new Array(t[1].length); seen.push(out);
+          for (let i = 0; i < out.length; i++) out[i] = walk(t[1][i]);
+          return out;
+        }
+        case "a": {
+          out = new Array(t[1]); seen.push(out);
+          for (let i = 0; i < t[2].length; i += 2) put(out, t[2][i], walk(t[2][i + 1]));
+          return out;
+        }
+        case "O": {
+          out = {}; seen.push(out);
+          for (let i = 0; i < t[1].length; i += 2) put(out, t[1][i], walk(t[1][i + 1]));
+          return out;
+        }
+        case "M": {
+          out = new Map(); seen.push(out);
+          for (let i = 0; i < t[1].length; i += 2) { const k = walk(t[1][i]); out.set(k, walk(t[1][i + 1])); }
+          return out;
+        }
+        case "S": out = new Set(); seen.push(out); for (const v of t[1]) out.add(walk(v)); return out;
+        case "D": out = new Date(walk(t[1])); break;
+        case "R": out = new RegExp(t[1], t[2]); break;
+        case "w": out = Object(walk(t[1])); break;
+        case "L": out = new Blob([bytes(t[1])], { type: t[2] }); break;
+        case "F": out = new File([bytes(t[1])], t[3], { type: t[2], lastModified: t[4] }); break;
+        case "X": out = new DOMException(t[1], t[2]); if (t[3]) define(out, "stack", t[3]); break;
+        case "E": {
+          out = t[2] === null ? new errorKinds[t[1]]() : new errorKinds[t[1]](t[2]);
+          seen.push(out);
+          if (t[3]) define(out, "stack", t[3]);
+          if (t[4].length) define(out, "cause", walk(t[4][0]));
+          return out;
+        }
+        case "I": out = new ImageData(new Uint8ClampedArray(bytes(t[1])), t[2], t[3]); break;
+        case "Q": out = new g[t[1]](...t[2].map(walk)); break;
+      }
+      seen.push(out);
+      return out;
+    };
+    return walk(tree);
+  };
+
+  // sent is what goes over of value: {tree, ports, side}. With text it is a
+  // string that another runtime can read.
+  const listOf = (what, o) => {
+    if (o === undefined || o === null) return [];
+    if (typeof o !== "object" && typeof o !== "function") throw new TypeError(what + "The provided value cannot be converted to a sequence.");
+    let list = o;
+    if (typeof o[Symbol.iterator] !== "function") {
+      list = o.transfer;
+      if (list === undefined) return [];
+      if (list === null || typeof list[Symbol.iterator] !== "function") throw new TypeError(what + "Failed to read the 'transfer' property from 'StructuredSerializeOptions': The provided value cannot be converted to a sequence.");
+    }
+    return Array.from(list);
+  };
+  const sent = (what, value, transfer, text, source) => {
+    const list = listOf(what, transfer), moved = new Map();
+    let n = 0;
+    list.forEach((x, i) => {
+      if (moved.has(x)) throw new DOMException(what + (isBuffer(x) ? "ArrayBuffer" : "Message port") + " at index " + i + " is a duplicate of an earlier " + (isBuffer(x) ? "ArrayBuffer." : "port."), "DataCloneError");
+      if (x instanceof MessagePort) {
+        if (x === source) throw new DOMException(what + "Port at index " + i + " contains the source port.", "DataCloneError");
+        if (state(x).gone) throw new DOMException(what + "Port at index " + i + " is already neutered.", "DataCloneError");
+        moved.set(x, n++);
+      } else if (isBuffer(x)) {
+        if (x.detached) throw new DOMException(what + "ArrayBuffer at index " + i + " is already detached.", "DataCloneError");
+        moved.set(x, -1);
+      } else throw new (x !== null && typeof x === "object" ? DOMException : TypeError)(what + "Value at index " + i + " does not have a transferable type.", "DataCloneError");
+    });
+    const side = text ? null : [], away = new Map();
+    const tree = take(value, moved, side, what);
+    const ports = [];
+    for (const x of list) {
+      if (x instanceof MessagePort) ports.push(text ? leave(x) : pass(x));
+      else if (typeof x.transfer === "function") {
+        const to = x.transfer();
+        if (side) for (let i = 0; i < side.length; i++) if (side[i] === x) side[i] = to;
+      }
+    }
+    return text ? "\u0001" + JSON.stringify([tree, ports]) : { tree, ports, side };
+  };
+  // got is [value, ports] of what was sent.
+  const got = (m) => {
+    if (typeof m !== "string") return [make(m.tree, m.ports, m.side), m.ports];
+    if (m[0] !== "\u0001") {
+      try { return [JSON.parse(m), []]; } catch (_) { return [m, []]; }
+    }
+    const [tree, ids] = JSON.parse(m.slice(1));
+    const ports = ids.map(arrive);
+    return [make(tree, ports, null), ports];
+  };
+  const eventOf = (m, more) => {
+    try {
+      const [data, ports] = got(m);
+      return new MessageEvent("message", { data, ports: Object.freeze(ports), ...more });
+    } catch (_) {
+      return new MessageEvent("messageerror", { ...more });
+    }
+  };
+  define(_int, "__pack", (what, value, transfer) => sent(what, value, transfer, true));
+  define(_int, "__unpack", (m, more) => eventOf(m, more));
+
+  define(g, "structuredClone", function structuredClone(value, options) {
+    if (!arguments.length) throw new TypeError("Failed to execute 'structuredClone' on 'Window': 1 argument required, but only 0 present.");
+    if (options !== undefined && options !== null && typeof options !== "object") throw new TypeError("Failed to execute 'structuredClone' on 'Window': The provided value is not of type 'StructuredSerializeOptions'.");
+    return got(sent("Failed to execute 'structuredClone' on 'Window': ", value, options && { transfer: options.transfer }, false))[0];
+  });
+
+  // ---- Message ports --------------------------------------------------------
+  // A port's state is {port, peer, id, q, open, gone}. Two ports of one runtime
+  // know each other (peer); one whose other end may be elsewhere has the id that
+  // the ports of the tab have in Go.
+  const states = new WeakMap();
+  const byID = new Map();
+  let building = false;
+  class MessagePort extends EventTarget {
+    constructor() {
+      if (!building) throw new TypeError("Illegal constructor");
+      super();
+      states.set(this, { port: this, peer: null, id: 0, q: [], open: false, gone: false });
+    }
+    postMessage(message, transfer) {
+      const s = state(this), what = "Failed to execute 'postMessage' on 'MessagePort': ";
+      if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
+      const m = sent(what, message, transfer, s.id > 0, this);
+      if (s.gone) return;
+      if (s.id) host("port", "post", s.id, m);
+      else if (s.peer) enqueue(s.peer, m);
+    }
+    start() {
+      const s = state(this);
+      if (s.open || s.gone) return;
+      s.open = true;
+      for (let i = s.q.length; i > 0; i--) task(() => flush(s));
+      if (s.id) host("port", "start", s.id);
+    }
+    close() {
+      const s = state(this);
+      if (s.gone) return;
+      s.gone = true;
+      s.q = [];
+      if (s.id) { byID.delete(s.id); host("port", "close", s.id); }
+      const other = s.peer;
+      if (other) { s.peer = other.peer = null; task(() => { if (!other.gone) other.port.dispatchEvent(new Event("close")); }); }
+    }
+  }
+  const state = (p) => {
+    const s = states.get(p);
+    if (!s) throw new TypeError("Illegal invocation");
+    return s;
+  };
+  const newPort = () => { building = true; try { return new MessagePort(); } finally { building = false; } };
+  const enqueue = (s, m) => { s.q.push(m); if (s.open) task(() => flush(s)); };
+  const flush = (s) => {
+    if (s.gone || !s.open || !s.q.length) return;
+    s.port.dispatchEvent(eventOf(s.q.shift(), { origin: "" }));
+  };
+  // leave sends a port away from this runtime and gives its id.
+  const leave = (p) => {
+    const s = state(p);
+    if (!s.id) {
+      const [here, away] = JSON.parse(host("port", "pair"));
+      const other = s.peer;
+      if (other) {
+        other.id = here; other.peer = null;
+        byID.set(here, other);
+        if (other.open) host("port", "start", here);
+      } else host("port", "close", here);
+      s.id = away;
+    } else host("port", "leave", s.id);
+    byID.delete(s.id);
+    for (const m of s.q) {
+      if (typeof m === "string") host("port", "feed", s.id, m);
+      else { const [data, ports] = got(m); host("port", "feed", s.id, sent("", data, ports, true)); }
+    }
+    s.gone = true; s.q = [];
+    return s.id;
+  };
+  const arrive = (id) => {
+    const p = newPort(), s = state(p);
+    s.id = id;
+    byID.set(id, s);
+    host("port", "arrive", id);
+    return p;
+  };
+  // pass gives a port to another place in this runtime: the old one is no more.
+  const pass = (p) => {
+    const s = state(p), to = newPort();
+    const n = { port: to, peer: s.peer, id: s.id, q: s.q, open: false, gone: false };
+    states.set(to, n);
+    if (n.peer) n.peer.peer = n;
+    if (n.id) { byID.set(n.id, n); host("port", "arrive", n.id); }
+    s.gone = true; s.q = []; s.peer = null; s.id = 0;
+    return to;
+  };
+  handlers(MessagePort.prototype, ["onmessage", "onmessageerror", "onclose"]);
+  const onmessage = Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage");
+  Object.defineProperty(MessagePort.prototype, "onmessage", {
+    get: onmessage.get,
+    set(fn) { onmessage.set.call(this, fn); this.start(); },
+    enumerable: true, configurable: true,
+  });
+  define(_int, "__portMsg", (id, m) => {
+    const s = byID.get(id);
+    if (s && !s.gone) s.port.dispatchEvent(eventOf(m, { origin: "" }));
+  });
+  define(_int, "__portClosed", (id) => {
+    const s = byID.get(id);
+    byID.delete(id);
+    if (s && !s.gone) { s.gone = true; s.port.dispatchEvent(new Event("close")); }
+  });
+  class MessageChannel {
+    #a = newPort();
+    #b = newPort();
+    constructor() { const a = state(this.#a), b = state(this.#b); a.peer = b; b.peer = a; }
+    get port1() { return this.#a; }
+    get port2() { return this.#b; }
+  }
+
+  // ---- Broadcast channels ---------------------------------------------------
+  const channels = new Set();
+  class BroadcastChannel extends EventTarget {
+    #name; #closed = false;
+    constructor(name) {
+      if (!arguments.length) throw new TypeError("Failed to construct 'BroadcastChannel': 1 argument required, but only 0 present.");
+      super();
+      this.#name = String(name);
+      channels.add(this);
+    }
+    get name() { return this.#name; }
+    postMessage(message) {
+      const what = "Failed to execute 'postMessage' on 'BroadcastChannel': ";
+      if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
+      if (this.#closed) throw new DOMException(what + "Channel is closed", "InvalidStateError");
+      const m = sent(what, message, undefined, true);
+      for (const c of Array.from(channels)) if (c !== this) c._hear(this.#name, m, g.location.origin);
+      host("bcPost", this.#name, m);
+    }
+    _hear(name, m, origin) {
+      if (name === this.#name) task(() => { if (!this.#closed) this.dispatchEvent(eventOf(m, { origin })); });
+    }
+    close() { this.#closed = true; channels.delete(this); }
+  }
+  define(BroadcastChannel.prototype, "_hear", BroadcastChannel.prototype._hear);
+  handlers(BroadcastChannel.prototype, ["onmessage", "onmessageerror"]);
+  define(_int, "__bcDeliver", (name, m, origin) => {
+    for (const c of Array.from(channels)) c._hear(String(name), m, String(origin || ""));
+  });
+
+  // ---- Workers, from outside --------------------------------------------------
+  const workers = new Map();
+  const start = (kind, me, url, type, name, credentials) => {
+    const what = "Failed to construct '" + (kind === "shared" ? "SharedWorker" : "Worker") + "': ";
+    if (type !== "classic" && type !== "module") throw new TypeError(what + "Failed to read the 'type' property from 'WorkerOptions': The provided value '" + type + "' is not a valid enum value of type WorkerType.");
+    if (!["omit", "same-origin", "include"].includes(credentials)) throw new TypeError(what + "Failed to read the 'credentials' property from 'WorkerOptions': The provided value '" + credentials + "' is not a valid enum value of type RequestCredentials.");
+    let u;
+    try { u = new URL(url, g.document ? g.document.baseURI : g.location.href); } catch (_) { throw new DOMException(what + "'" + url + "' is not a valid URL.", "SyntaxError"); }
+    if (u.protocol !== "data:" && u.protocol !== "blob:" && u.origin !== g.location.origin || u.protocol === "blob:" && u.origin !== g.location.origin && u.origin !== "null") {
+      throw new DOMException(what + "Script at '" + u.href + "' cannot be accessed from origin '" + g.location.origin + "'.", "SecurityError");
+    }
+    let source = "", have = false;
+    if (u.protocol === "blob:") {
+      const b = objectURLs.get(u.href.split("#")[0]);
+      if (b instanceof Blob) { source = new TextDecoder().decode(b._bytes); have = true; }
+    }
+    return host("worker", "start", kind, u.href, source, have, type, name, credentials);
+  };
+  class Worker extends EventTarget {
+    #id;
+    constructor(url, options) {
+      if (!arguments.length) throw new TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
+      super();
+      const o = options ?? {};
+      this.#id = start("dedicated", this, String(url), String(o.type ?? "classic"), String(o.name ?? ""), String(o.credentials ?? "same-origin"));
+      workers.set(this.#id, this);
+    }
+    postMessage(message, transfer) {
+      const what = "Failed to execute 'postMessage' on 'Worker': ";
+      if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
+      host("worker", "post", this.#id, sent(what, message, transfer, true));
+    }
+    terminate() { workers.delete(this.#id); host("worker", "end", this.#id); }
+  }
+  handlers(Worker.prototype, ["onmessage", "onmessageerror", "onerror"]);
+  class SharedWorker extends EventTarget {
+    #port;
+    constructor(url, options) {
+      if (!arguments.length) throw new TypeError("Failed to construct 'SharedWorker': 1 argument required, but only 0 present.");
+      super();
+      const o = options === null || options === undefined ? {} : typeof options === "object" ? options : { name: String(options) };
+      const id = start("shared", this, String(url), String(o.type ?? "classic"), String(o.name ?? ""), String(o.credentials ?? "same-origin"));
+      const { port1, port2 } = new MessageChannel();
+      this.#port = port1;
+      workers.set(id, this);
+      host("worker", "connect", id, leave(port2));
+    }
+    get port() { return this.#port; }
+  }
+  handlers(SharedWorker.prototype, ["onerror"]);
+  define(_int, "__workerMsg", (id, m) => {
+    const w = workers.get(id);
+    if (w) w.dispatchEvent(eventOf(m, { origin: "" }));
+  });
+  // __workerErr says that a worker did not load (no message) or has an error
+  // that it did not handle.
+  define(_int, "__workerErr", (id, message, filename, lineno, colno) => {
+    const w = workers.get(id);
+    if (!w) return;
+    if (message === null) { w.dispatchEvent(new Event("error")); return; }
+    const e = new g.ErrorEvent("error", { message, filename, lineno, colno, error: null, cancelable: true });
+    if (w.dispatchEvent(e) && !_int.__dispatchError([message, filename, lineno, colno], null)) host("worker", "complain", message, filename, lineno, colno);
+  });
+  define(_int, "__workerGone", (id) => { workers.delete(id); });
+
+  define(g, "MessagePort", MessagePort);
+  define(g, "MessageChannel", MessageChannel);
+  define(g, "BroadcastChannel", BroadcastChannel);
+  define(g, "Worker", Worker);
+  define(g, "SharedWorker", SharedWorker);
+
+  // ---- Messages to the window itself ------------------------------------------
+  const aim = (what, to) => {
+    if (to && typeof to === "object" && !Array.isArray(to)) to = to.targetOrigin;
+    to = to === undefined ? "/" : String(to);
+    if (to === "*" || to === "/") return to;
+    try { return new URL(to).origin; } catch (_) { throw new DOMException(what + "Invalid target origin '" + to + "' in a call to 'postMessage'.", "SyntaxError"); }
+  };
+  define(g, "postMessage", function postMessage(message, targetOrigin, transfer) {
+    const what = "Failed to execute 'postMessage' on 'Window': ";
+    if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
+    const to = aim(what, targetOrigin);
+    if (targetOrigin && typeof targetOrigin === "object") transfer = targetOrigin.transfer;
+    const m = sent(what, message, transfer, false);
+    if (to !== "*" && to !== "/" && to !== g.location.origin) return;
+    const origin = g.location.origin;
+    task(() => g.dispatchEvent(eventOf(m, { origin, source: g })));
+  });
+
+  // ---- Workers, from inside ---------------------------------------------------
+  // What a worker has of all that this prelude makes, beside the language itself.
+  const inWorkers = new Set(("self globalThis console performance crypto caches indexedDB isSecureContext crossOriginIsolated origin scheduler trustedTypes fonts " +
+    "atob btoa fetch structuredClone queueMicrotask reportError setTimeout setInterval clearTimeout clearInterval createImageBitmap requestAnimationFrame cancelAnimationFrame " +
+    "onerror onlanguagechange onoffline ononline onrejectionhandled onunhandledrejection " +
+    "AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy Cache CacheStorage CanvasGradient CanvasPattern CloseEvent CompressionStream CountQueuingStrategy Crypto CryptoKey CustomEvent " +
+    "DecompressionStream DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad DOMRect DOMRectReadOnly DOMStringList ErrorEvent Event EventSource EventTarget " +
+    "File FileList FileReader FileReaderSync FileSystemDirectoryHandle FileSystemFileHandle FileSystemHandle FileSystemSyncAccessHandle FileSystemWritableFileStream FontFace FormData GPU Headers " +
+    "IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRequest IDBTransaction IDBVersionChangeEvent ImageBitmap ImageBitmapRenderingContext ImageData ImageDecoder ImageTrack ImageTrackList " +
+    "Lock LockManager MediaCapabilities MediaSource MediaSourceHandle MessageChannel MessageEvent MessagePort NetworkInformation Notification OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D " +
+    "Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent " +
+    "ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader ReportBody ReportingObserver Request Response " +
+    "Scheduler SecurityPolicyViolationEvent ServiceWorkerRegistration SourceBuffer SourceBufferList StorageManager SubtleCrypto TaskController TaskPriorityChangeEvent TaskSignal TextDecoder TextDecoderStream TextEncoder TextEncoderStream TextMetrics " +
+    "TransformStream TransformStreamDefaultController TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory URL URLPattern URLSearchParams UserActivation VideoColorSpace VideoDecoder VideoEncoder VideoFrame EncodedVideoChunk EncodedAudioChunk AudioData AudioDecoder AudioEncoder " +
+    "WebAssembly WebGL2RenderingContext WebGLRenderingContext WebSocket WebTransport Worker WritableStream WritableStreamDefaultController WritableStreamDefaultWriter " +
+    "XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Intl").split(" "));
+  const inNavigator = ["appCodeName", "appName", "appVersion", "platform", "product", "userAgent", "userAgentData", "language", "languages", "onLine", "hardwareConcurrency", "deviceMemory", "locks", "storage", "mediaCapabilities", "permissions", "connection", "gpu"];
+  _int.__becomeWorker = (kind, name, href, type) => {
+    delete _int.__becomeWorker;
+    const shared = kind === "shared", Kind = shared ? "SharedWorkerGlobalScope" : "DedicatedWorkerGlobalScope";
+    const { setTimeout, clearTimeout } = g;
+    const nav = g.navigator, navProto = g.Navigator && g.Navigator.prototype;
+    const illegal = (n, parent) => {
+      const C = { [n]: function () { throw new TypeError("Illegal constructor"); } }[n];
+      if (parent) { Object.setPrototypeOf(C, parent); Object.setPrototypeOf(C.prototype, parent.prototype); }
+      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: n, configurable: true });
+      if (_int.__markNative) _int.__markNative(C, n);
+      return C;
+    };
+    const raf = !shared;
+    for (const k of Object.getOwnPropertyNames(g)) {
+      if (engineGlobals.has(k) || inWorkers.has(k) && (raf || !k.endsWith("AnimationFrame"))) continue;
+      if (k === "onmessage" || k === "onmessageerror") { if (!shared) continue; }
+      if (!Reflect.deleteProperty(g, k)) console.warn("left in a worker: " + k);
+    }
+    Reflect.deleteProperty(g, Symbol.toStringTag);
+    const WorkerGlobalScope = illegal("WorkerGlobalScope", EventTarget), Scope = illegal(Kind, WorkerGlobalScope);
+    const WorkerLocation = illegal("WorkerLocation"), WorkerNavigator = illegal("WorkerNavigator");
+    for (const [n, C] of Object.entries({ WorkerGlobalScope, [Kind]: Scope, WorkerLocation, WorkerNavigator })) define(g, n, C);
+    Object.setPrototypeOf(g, Scope.prototype);
+    const native = (f, n) => { if (_int.__markNative) _int.__markNative(f, n); return f; };
+    const reader = (o, k, get) => {
+      Object.defineProperty(get, "name", { value: "get " + k, configurable: true });
+      Object.defineProperty(o, k, { get: native(get, "get " + k), enumerable: true, configurable: true });
+    };
+    const at = new URL(href), location = Object.create(WorkerLocation.prototype);
+    for (const k of ["href", "origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash"]) {
+      reader(WorkerLocation.prototype, k, function () { if (this !== location) throw new TypeError("Illegal invocation"); return at[k]; });
+    }
+    define(WorkerLocation.prototype, "toString", native(function toString() { return at.href; }, "toString"));
+    const navigator = Object.create(WorkerNavigator.prototype);
+    for (const k of inNavigator) {
+      if (navProto && k in navProto) reader(WorkerNavigator.prototype, k, function () { if (this !== navigator) throw new TypeError("Illegal invocation"); return nav[k]; });
+    }
+    reader(g, "location", () => location);
+    reader(g, "navigator", () => navigator);
+    Object.defineProperty(g, "self", { get: () => g, set(value) { Object.defineProperty(g, "self", { value, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
+    Object.defineProperty(g, "name", { get: () => name, set(value) { Object.defineProperty(g, "name", { value, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
+    const wasError = _int.__dispatchError;
+    _int.__dispatchError = (info, e) => {
+      if (wasError(info, e)) return true;
+      const [message, filename, line, col] = info || ["Script error.", "", 0, 0];
+      return host("worker", "error", message, filename, line, col) === true;
+    };
+    const methods = {
+      close() { host("worker", "close"); },
+      importScripts(...urls) {
+        const what = "Failed to execute 'importScripts' on 'WorkerGlobalScope': ";
+        if (type === "module") throw new TypeError(what + "Module scripts don't support importScripts().");
+        const list = urls.map((u) => { try { return new URL(String(u), at.href); } catch (_) { throw new DOMException(what + "The URL '" + u + "' is invalid.", "SyntaxError"); } });
+        for (const u of list) {
+          let src = null;
+          if (u.protocol === "blob:") {
+            const b = objectURLs.get(u.href.split("#")[0]);
+            if (b instanceof Blob) src = new TextDecoder().decode(b._bytes);
+          } else src = host("worker", "import", u.href);
+          if (typeof src !== "string") throw new DOMException(what + "The script at '" + u.href + "' failed to load.", "NetworkError");
+          evalScript(src, u.href);
+        }
+      },
+    };
+    if (!shared) methods.postMessage = function postMessage(message, transfer) {
+      const what = "Failed to execute 'postMessage' on 'DedicatedWorkerGlobalScope': ";
+      if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
+      host("worker", "tell", sent(what, message, transfer, true));
+    };
+    for (const [k, f] of Object.entries(methods)) Object.defineProperty(g, k, { value: native(f, k), writable: true, enumerable: true, configurable: true });
+    if (shared) handlers(g, ["onconnect"]);
+    // FileReaderSync is only here.
+    class FileReaderSync {
+      #of(b) { if (!(b instanceof Blob)) throw new TypeError("parameter 1 is not of type 'Blob'."); return b._bytes; }
+      readAsArrayBuffer(b) { return this.#of(b).slice().buffer; }
+      readAsText(b, enc) { return new TextDecoder(enc === undefined ? "utf-8" : String(enc)).decode(this.#of(b)); }
+      readAsBinaryString(b) { let s = ""; for (const c of this.#of(b)) s += String.fromCharCode(c); return s; }
+      readAsDataURL(b) { return "data:" + (b.type || "application/octet-stream") + ";base64," + bytesToB64(this.#of(b)); }
+    }
+    Object.defineProperty(FileReaderSync.prototype, Symbol.toStringTag, { value: "FileReaderSync", configurable: true });
+    define(g, "FileReaderSync", FileReaderSync);
+    define(_int, "__toWorker", (m) => { g.dispatchEvent(eventOf(m, { origin: "" })); });
+    define(_int, "__connect", (id) => {
+      const port = arrive(id);
+      g.dispatchEvent(new MessageEvent("connect", { data: "", ports: Object.freeze([port]), source: port }));
+    });
+  };
+})();

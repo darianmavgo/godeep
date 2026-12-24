@@ -84,6 +84,7 @@ type Options struct {
 	ParentPostMessage   func(dataJSON, targetOrigin string)                               // optional cross-frame postMessage callback for iframe sub-realms
 	base                *url.URL                                                          // for a document without an address of its own
 	origin              string                                                            // likewise; "" for that of the address
+	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
@@ -275,6 +276,12 @@ type Page struct {
 	esmImporter                           map[string]string
 	esmPrefetch                           map[string]*scriptFetch // by URL
 	importMap                             map[string]string
+	ports                                 *portHub // see hub
+	inbox                                 inbox
+	workers                               map[int]*worker
+	lastWorker                            int
+	self                                  *worker // that this page is the inside of
+	boss                                  *Page   // that hears of what happens in it, for a worker
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	top                                   *url.URL // the page in the address bar
@@ -596,6 +603,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
+		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
 		hidden:              opt.Hidden,
