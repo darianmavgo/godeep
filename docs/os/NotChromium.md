@@ -35,8 +35,6 @@ Not Chromium's way yet, found while deleting:
   It stays, with its tests, to be given to `pkg/web/fetch`.
 - A page is shown when its document has come whole, not as it comes, so one
   stopped before that leaves the page before it.
-- A module that a page shown asks for is waited for 4 s at most: V8 asks for
-  modules on the goroutine that draws the window (`moduleWait`).
 - A picture shown alone doesn't zoom at a click, JSON has no "Pretty-print"
   box, and video and PDF files are saved instead of shown.
 
