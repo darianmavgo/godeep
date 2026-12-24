@@ -26,6 +26,7 @@ type Windows struct {
 	all   map[int]*Window
 	asks  []WindowAsk
 	wake  func()
+	ports *portHub
 }
 
 // WindowAsk is something a script wants of the browser.
