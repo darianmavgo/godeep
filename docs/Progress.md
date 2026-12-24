@@ -4,11 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-<<<<<<< HEAD
-609 capabilities of 140 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
-=======
-610 capabilities of 140 drivers and subsystems: 231 confirmed native, 10 seen on Parallels.
->>>>>>> origin/main
+610 capabilities of 140 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1311,7 +1307,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| contenteditable | 2026-12-23 21:36 |  | 2026-12-23 22:06 | Editable parts of the page: caret, keys, clicks, undo and execCommand. Mac, d6480f70: typing, Cmd+A, Cmd+B, copy and paste, undo, Cmd+Up/Down in a text area (also with Shift), the bubble on an empty required field. Left: pasting text copied from a page |
+| contenteditable | 2026-12-23 21:36 |  | 2026-12-23 22:06 | Editable parts of the page: caret, keys, clicks, undo and execCommand. Mac, d6480f70: typing, Cmd+A, Cmd+B, copy and paste, undo, Cmd+Up/Down in a text area (also with Shift), the bubble on an empty required field. Left: pasting text copied from a page, which Darian or a later check should try |
 | frames and scripts | 2026-12-23 21:47 |  |  | A frame that failed, refuses or is too deep gives scripts null and no address; what a page writes into a frame is its own on file pages too; functions taken from a frame work on the page's own objects. Left: inline scripts of a frame can't reach parent while it loads |
 
 ## `web/css`
