@@ -37,11 +37,12 @@
   }
   // The ranges that scripts and the selection have, as WeakRefs. follow moves
   // their ends before op changes the tree; the selection is shown after that.
-  let ranges = [], repick = false;
+  const rangeEnds = new Map(); // by the id of the node that an end is in
+  let repick = false;
   // change is D for one of MUT_OPS.
   const change = (op, id, a, b, c) => {
     domGen++;
-    if (ranges.length) follow(op, id, a, b);
+    if (rangeEnds.size) follow(op, id, a, b);
     if (listed) moved(op, id, a, b);
     const res = rawD(op, id, a, b, c);
     if (repick) { repick = false; showPicked(); }
@@ -768,6 +769,7 @@
     }
     normalize() {
       for (const c of kidsOf(this)) {
+        if (c.parentNode !== this) continue; // it is in the text before it now
         if (c.nodeType === 1) c.normalize();
         else if (c.nodeType === 3) {
           if (c.data === "") { this.removeChild(c); continue; }
@@ -775,7 +777,7 @@
           while (n && n.nodeType === 3) {
             const at = c.length, x = n.nextSibling;
             c.appendData(n.data);
-            if (ranges.length) joined(n, c, at);
+            if (rangeEnds.size) joined(n, c, at);
             this.removeChild(n);
             n = x;
           }
@@ -876,7 +878,7 @@
   // setData gives n the text v, in which put letters at from are in place of cut.
   function setData(n, v, from, cut, put) {
     const who = watched(n, "characterData"), old = who && n.data;
-    if (ranges.length) cutData(n, from, cut, put);
+    if (rangeEnds.size) cutData(n, from, cut, put);
     D("setData", checkNode(n), v);
     if (who) record("characterData", n, { oldValue: old });
   }
@@ -921,7 +923,7 @@
       const t = this.ownerDocument.createTextNode(d.slice(o)), p = this.parentNode;
       if (p) {
         p.insertBefore(t, this.nextSibling);
-        if (ranges.length) splitAt(this, t, o, p);
+        if (rangeEnds.size) splitAt(this, t, o, p);
       }
       setData(this, d.slice(0, o), o, d.length - o, 0);
       return t;
@@ -2959,21 +2961,35 @@
   const rangeError = (name, msg) => new DOMException(msg, name);
   let selected = null, backward = false; // see Selection
   class AbstractRange {
-    #sc; #so; #ec; #eo;
+    #sc; #so; #ec; #eo; #ref = null; #kept = false;
     constructor(sc, so, ec, eo) {
       if (new.target === AbstractRange) throw new TypeError("Illegal constructor");
       this._put(sc, so, ec, eo);
     }
-    _put(sc, so, ec, eo) { this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo; if (this === selected) pick(this, backward); }
+    #set(sc, so, ec, eo) {
+      const ref = this.#ref;
+      if (ref && (!this.#kept || sc !== this.#sc || ec !== this.#ec)) {
+        if (this.#kept) { endGone(this.#sc, ref); endGone(this.#ec, ref); }
+        else if (++ends > keptEnds) sweepEnds();
+        endAt(sc, ref);
+        endAt(ec, ref);
+        this.#kept = true;
+      }
+      this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo;
+    }
+    _put(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) pick(this, backward); }
     // _move is _put for a tree that is about to change.
-    _move(sc, so, ec, eo) { this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo; if (this === selected) repick = true; }
+    _move(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) repick = true; }
+    // _live makes it one that follows changes. Until it is put somewhere it is at
+    // the start of the document, which nothing moves.
+    _live() { this.#ref = new WeakRef(this); }
     get startContainer() { return this.#sc; }
     get startOffset() { return this.#so; }
     get endContainer() { return this.#ec; }
     get endOffset() { return this.#eo; }
     get collapsed() { return this.#sc === this.#ec && this.#so === this.#eo; }
   }
-  for (const k of ["_put", "_move"]) Object.defineProperty(AbstractRange.prototype, k, { enumerable: false });
+  for (const k of ["_put", "_move", "_live"]) Object.defineProperty(AbstractRange.prototype, k, { enumerable: false });
   class StaticRange extends AbstractRange {
     constructor(init) {
       for (const k of ["endContainer", "endOffset", "startContainer", "startOffset"]) {
@@ -2985,60 +3001,97 @@
       super(init.startContainer, init.startOffset >>> 0, init.endContainer, init.endOffset >>> 0);
     }
   }
-  // eachRange calls fn with the ranges that a script can still reach.
-  let keptRanges = 64;
-  const eachRange = (fn) => {
-    let gone = false;
-    for (const ref of ranges) { const r = ref.deref(); if (r) fn(r); else gone = true; }
-    if (gone) ranges = ranges.filter((ref) => ref.deref());
+  const endAt = (n, ref) => {
+    const id = idOf(n), at = rangeEnds.get(id);
+    if (at) at.add(ref); else rangeEnds.set(id, new Set([ref]));
   };
-  // shift gives each range the ends that to makes of them. It leaves out those
-  // to which it returns undefined.
-  const shift = (to) => eachRange((r) => {
-    const s = to(r.startContainer, r.startOffset), e = to(r.endContainer, r.endOffset);
-    if (s || e) r._move(...(s || [r.startContainer, r.startOffset]), ...(e || [r.endContainer, r.endOffset]));
-  });
+  const endGone = (n, ref) => {
+    const id = idOf(n), at = rangeEnds.get(id);
+    if (at && at.delete(ref) && !at.size) rangeEnds.delete(id);
+  };
+  // sweepEnds forgets the ranges that no script can reach any more.
+  let ends = 0, keptEnds = 64;
+  const sweepEnds = () => {
+    const live = new Set();
+    for (const [id, at] of rangeEnds) {
+      for (const ref of at) if (ref.deref()) live.add(ref); else at.delete(ref);
+      if (!at.size) rangeEnds.delete(id);
+    }
+    ends = live.size;
+    keptEnds = Math.max(64, 2 * ends);
+  };
+  // shift gives the ranges with an end in one of the nodes ids the ends that to
+  // makes of them. It leaves out those to which it returns undefined.
+  const shift = (ids, to) => {
+    const some = new Set();
+    for (const id of ids) for (const ref of rangeEnds.get(id) || []) { const r = ref.deref(); if (r) some.add(r); }
+    for (const r of some) {
+      const s = to(r.startContainer, r.startOffset), e = to(r.endContainer, r.endOffset);
+      if (s || e) r._move(...(s || [r.startContainer, r.startOffset]), ...(e || [r.endContainer, r.endOffset]));
+    }
+  };
+  // endsIn are the nodes in n, and n, that ranges have an end in.
+  const endsIn = (n) => {
+    const out = new Set(), stop = n.firstChild && nextNode(n, true);
+    if (rangeEnds.has(n[ID])) out.add(n[ID]);
+    if (!n.firstChild) return out;
+    let left = rangeEnds.size; // whichever is less: what n has, or the ends
+    for (let c = nextNode(n); c && c !== stop; c = nextNode(c)) {
+      if (rangeEnds.has(idOf(c))) out.add(idOf(c));
+      if (--left < 0) {
+        for (const id of rangeEnds.keys()) if (rawD("contains", n[ID], id)) out.add(id);
+        break;
+      }
+    }
+    return out;
+  };
   function cutData(n, from, cut, put) {
-    shift((c, o) => (c !== n || o <= from ? undefined : [n, o <= from + cut ? from : o + put - cut]));
+    shift([n[ID]], (c, o) => (c !== n || o <= from ? undefined : [n, o <= from + cut ? from : o + put - cut]));
   }
   // splitAt is for n, whose text from o on is now in t, the node after it in p.
   function splitAt(n, t, o, p) {
     const at = nodeIndexInParent(n);
-    shift((c, k) => (c === n && k > o ? [t, k - o] : c === p && k === at + 1 ? [p, k + 1] : undefined));
+    shift([n[ID], idOf(p)], (c, k) => (c === n && k > o ? [t, k - o] : c === p && k === at + 1 ? [p, k + 1] : undefined));
   }
   // joined is for n, whose text is now also in the text into, from at on.
   function joined(n, into, at) {
     const p = n.parentNode, i = nodeIndexInParent(n);
-    shift((c, k) => (c === n ? [into, at + k] : c === p && k === i ? [into, at] : undefined));
+    shift([n[ID], idOf(p)], (c, k) => (c === n ? [into, at + k] : c === p && k === i ? [into, at] : undefined));
   }
   const leaves = (n, p) => {
     if (!p) return;
     const i = nodeIndexInParent(n);
-    shift((c, k) => (c === p ? (k > i ? [p, k - 1] : undefined) : c === n || rawD("contains", n[ID], idOf(c)) ? [p, i] : undefined));
+    const inside = endsIn(n);
+    shift([idOf(p), ...inside], (c, k) => (c === p ? (k > i ? [p, k - 1] : undefined) : inside.has(idOf(c)) ? [p, i] : undefined));
   };
   const comes = (n, p, before) => {
     const count = n[NT] === 11 ? rawD("count", n[ID]) : 1;
     if (!before || !count) return;
     const i = nodeIndexInParent(before);
-    shift((c, k) => (c === p && k > i ? [p, k + count] : undefined));
+    shift([idOf(p)], (c, k) => (c === p && k > i ? [p, k + count] : undefined));
   };
   // follow is called before op changes the tree.
   function follow(op, id, a, b) {
     if (op !== "insert" && op !== "replace" && op !== "remove" && op !== "adopt" && op !== "setText" && op !== "setInnerHTML") return;
-    let some = false; // most ranges are new, or gone
-    eachRange((r) => { some ||= r.startContainer !== g.document || r.endContainer !== g.document; });
-    if (!some) return;
     const n = wrap(id);
     if (!n) return;
     if (op === "remove" || op === "adopt") { leaves(n, n.parentNode); return; }
     if (op === "setText" || op === "setInnerHTML") {
-      if (n[NT] !== 3 && n[NT] !== 8) shift((c, k) => (c === n ? (k ? [n, 0] : undefined) : rawD("contains", id, idOf(c)) ? [n, 0] : undefined));
+      if (n[NT] !== 3 && n[NT] !== 8) {
+        const inside = endsIn(n);
+        shift(inside, (c, k) => (inside.has(idOf(c)) && (k || c !== n) ? [n, 0] : undefined));
+      }
       return;
     }
     const kid = wrap(a);
     let ref = wrap(b || 0);
-    if (!kid || kid === n || ref && ref.parentNode !== n || rawD("contains", a, id)) return; // it will be refused
-    if (kid === ref && op === "replace") return;
+    if (!kid || kid === n || ref && ref.parentNode !== n || rawD("contains", a, id) || kid[NT] === 9 || kid[NT] === 10 && n[NT] !== 9) return; // it will be refused
+    if (kid === ref && op === "replace") { // it leaves, and comes back to its place
+      const i = nodeIndexInParent(kid);
+      leaves(kid, n);
+      shift([id], (c, k) => (c === n && k > i ? [n, k + 1] : undefined));
+      return;
+    }
     if (ref === kid) ref = kid.nextSibling;
     // The places are counted as if kid had left already.
     const from = kid[NT] === 11 ? null : kid.parentNode;
@@ -3046,20 +3099,20 @@
     const early = ref && from === n && nodeIndexInParent(kid) < nodeIndexInParent(ref) ? 1 : 0;
     if (op === "replace") {
       const i = nodeIndexInParent(ref) - early;
-      shift((c, k) => (c === n ? (k > i ? [n, k - 1] : undefined) : rawD("contains", b, idOf(c)) ? [n, i] : undefined));
+      const inside = endsIn(ref);
+      shift([id, ...inside], (c, k) => (c === n ? (k > i ? [n, k - 1] : undefined) : inside.has(idOf(c)) ? [n, i] : undefined));
       const count = kid[NT] === 11 ? rawD("count", a) : 1;
-      if (count) shift((c, k) => (c === n && k > i ? [n, k + count] : undefined));
+      if (count) shift([id], (c, k) => (c === n && k > i ? [n, k + count] : undefined));
     } else if (early) {
       const i = nodeIndexInParent(ref) - 1;
-      shift((c, k) => (c === n && k > i ? [n, k + 1] : undefined));
+      shift([id], (c, k) => (c === n && k > i ? [n, k + 1] : undefined));
     } else comes(kid, n, ref);
   }
   const showPicked = () => { if (selected) pick(selected, backward); };
   class Range extends AbstractRange {
     constructor() {
       super(g.document, 0, g.document, 0);
-      if (ranges.length > keptRanges) { eachRange(() => {}); keptRanges = Math.max(64, 2 * ranges.length); }
-      ranges.push(new WeakRef(this));
+      this._live();
     }
     get commonAncestorContainer() {
       let n = this.startContainer;

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-908 capabilities of 158 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+909 capabilities of 158 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1366,6 +1366,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | pages that wrap the DOM | 2026-12-23 21:27 | n/a |  | Gomium's own attribute writes don't go through a page's Element.prototype.setAttribute: OneTrust's cookie script looped without end. XMLHttpRequest's fields and HTMLCollection's length are on their prototypes, setImmediate is gone, HTMLCollection is no NodeList. Left: getAttribute inside Gomium's getters. |
 | performance.measure | 2026-12-23 01:45 |  | 2026-12-23 01:53 | measure(name, {}, endMark) works as in Chromium: options without any of their members count as not given; this stopped BBC's dotcom-bootstrap.js. On the M1 Pro with 41455116 BBC no longer reports the error; the script now runs, so BBC loads 98 scripts instead of 63 and takes 13 to 19 s there |
 | properties of elements | 2026-12-23 18:09 |  |  | Pages can redefine checked, type, value, files, sheet, width and all other properties of element interfaces, and those show up in for-in, as in Chrome. YouTube got 'Cannot redefine property: checked'; not yet seen gone on YouTube itself |
+| ranges that follow changes | 2026-12-24 13:42 |  |  | A change of the page visits only the ranges with an end in what it changes. dom/ranges/Range-mutations-dataChange.html of the web platform tests ran out of time with 1,877 of its 2,808 checks not reached; now all are reached and pass. A refused insertion moves no range, a node replaced by itself does as in Chromium, and normalize() no longer fails on an empty text after another. Not run on Parallels or the Mac. |
 | regular expressions in pages | 2026-12-23 14:43 |  | 2026-12-23 15:07 | Text search in pages is over 200 times faster on the Mac: the regular expression job of the speed page takes 2.9 ms on cfc8aa6c and took 642 to 685 ms on 20b7bfad; the whole page takes 0.2 s instead of 0.9 s. exec and test over long text no longer check the whole text again on every match. The old shortcut also matched ^ and word starts in the wrong place |
 | speed of adding and removing elements | 2026-12-24 06:31 |  |  | Fewer steps per change: the live lists of a node's own children are only looked after once a script has read one, and document.body no longer makes one. On a PC, microseconds before and after: append and remove 5.5 to 3.5, document.body 3.3 to 2.1, setAttribute 1.9 to 1.5, className 2.6 to 2.0 (Chromium: append and remove 0.4). Not run on Parallels or the Mac |
 | speed of element.style | 2026-12-24 06:33 |  |  | Setting a style property copies the declarations once instead of three times, and remembers what a property is called. On a PC 6.2 microseconds, from about 8. Not run on Parallels or the Mac |
