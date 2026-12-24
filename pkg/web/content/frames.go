@@ -30,6 +30,8 @@ type frame struct {
 	focus  *dom.Node
 	bridge *js.Bridge // to the scripts of the page around it, if they may
 	used   bool       // those have asked for it
+	spoke  bool       // it has sent a message
+	early  []string   // the messages for it from then until it has loaded
 }
 
 // frameSource is what a frame shows.
@@ -152,11 +154,11 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	if !p.fitting {
 		p.ensureBox()
 	}
-	if fw, fh := p.frameSize(n); fw > 0 && fh > 0 {
+	if fw, fh := p.frameSize(n); fw > 2 || fh > 2 {
 		w, h = fw, fh
 	}
 	rt := p.Runtime
-	opt := p.frameOptions(n, src, w, h)
+	opt := p.frameOptions(n, f, w, h)
 	p.spawn(func(context.Context) {
 		sub, err := LoadHTMLWithOptions(ctx, src.url, src.markup, opt)
 		if err != nil && sub != nil {
@@ -178,14 +180,19 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 					p.connectFrame(n, f)
 				}
 				p.boxDirty, p.frameDirty = true, true
+				for _, m := range f.early {
+					sub.DeliverMessage(m, p.origin)
+				}
 			}
+			f.early = nil
 			done()
 		})
 	})
 }
 
-// frameOptions are those of the page that shows src in the iframe n.
-func (p *Page) frameOptions(n *dom.Node, src frameSource, w, h float64) Options {
+// frameOptions are those of the page of f in the iframe n.
+func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
+	src := f.src
 	rt, parentOrigin, dark := p.Runtime, p.origin, p.DarkMode()
 	id := p.JSDOM.ID(n)
 	return Options{
@@ -214,6 +221,7 @@ func (p *Page) frameOptions(n *dom.Node, src frameSource, w, h float64) Options 
 				return
 			}
 			rt.Post(func() {
+				f.spoke = true
 				_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, src.origin)
 			})
 		},
@@ -267,7 +275,7 @@ func (p *Page) fitFrames() {
 		}
 		w, h := p.frameSize(n)
 		switch {
-		case w <= 2 || h <= 2: // it has done its work, or waits to be shown
+		case w <= 2 && h <= 2: // it has done its work. One that has a width yet asks for its height
 			if f.page != nil && !f.used && !p.ownFrame(n, f.src.origin) {
 				f.unbridge()
 				_ = f.page.Close()
@@ -475,13 +483,19 @@ func (p *Page) scrollFrame(docX, docY, dx, dy float64) (n *dom.Node, took bool) 
 // postToFrame gives a message from a script to the document in n.
 func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	f := p.frames[n]
-	if f == nil || f.page == nil {
-		return f != nil && f.asked
+	if f == nil || f.page == nil && !f.asked {
+		return false
 	}
 	if target == "/" {
 		target = p.origin
 	}
 	if target != "*" && target != "" && !strings.EqualFold(strings.TrimSuffix(target, "/"), f.src.origin) {
+		return true
+	}
+	if f.page == nil {
+		if f.spoke && len(f.early) < 256 {
+			f.early = append(f.early, dataJSON)
+		}
 		return true
 	}
 	f.page.DeliverMessage(dataJSON, p.origin)

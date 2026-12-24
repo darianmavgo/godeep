@@ -112,6 +112,10 @@ func TestPageInteractClickFormAndJS(t *testing.T) {
 	if res.ScrollTo == nil || *res.ScrollTo < 400 {
 		t.Errorf("click jump: %+v", res)
 	}
+	if p.Fragment() != "footer" {
+		t.Errorf("click jump: the address is %s", p.URL)
+	}
+	p.ScrollTo(0, 0)
 
 	// Click JS button -> mutates DOM.
 	bx, by := center("btn")

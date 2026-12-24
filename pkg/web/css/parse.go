@@ -37,6 +37,8 @@ type Rule struct {
 	base   int        // added to the Order of its declarations
 	place  uint16     // of its layer, from the weakest on
 	frames *keyframes // of a @keyframes rule, which has no selector
+	prop   string     // that a @property rule is about
+	reg    Property   // what it says
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -61,11 +63,16 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 			i = consumeAt(s, i, origin, order, &rules)
 			continue
 		}
-		j := strings.IndexByte(s[i:], '{')
-		if j < 0 {
+		j := i
+		for j < len(s) && s[j] != '{' {
+			if s[j] == '\\' {
+				j++
+			}
+			j++
+		}
+		if j >= len(s) {
 			break
 		}
-		j += i
 		prelude := s[i:j]
 		body, after := readBlock(s, j)
 		sels := parseSelectorList(prelude)
@@ -136,6 +143,10 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 			}
 		}
 		*rules = append(append(*rules, Rule{Origin: origin, Layer: in}), inner...)
+	case "property":
+		if name, p, ok := parseProperty(prelude, body); ok {
+			*rules = append(*rules, Rule{Origin: origin, prop: name, reg: p})
+		}
 	case "supports":
 		if Supports == nil || Supports(prelude) {
 			*rules = append(*rules, Parse(body, origin, order)...)
@@ -487,6 +498,8 @@ func readBlock(s string, open int) (string, int) {
 	depth := 0
 	for i := open; i < len(s); i++ {
 		switch s[i] {
+		case '\\': // as in the selector .a\'b
+			i++
 		case '"', '\'':
 			i = skipString(s, i) - 1
 		case '{':
@@ -535,7 +548,7 @@ func parseDecls(s string, order *int) []Decl {
 		if !strings.HasPrefix(prop, "--") {
 			prop = strings.ToLower(prop)
 		}
-		val = strings.TrimSpace(val)
+		val = withEnv(strings.TrimSpace(val))
 		imp := false
 		if i := strings.LastIndex(strings.ToLower(val), "!important"); i >= 0 {
 			imp = true
@@ -655,7 +668,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
 		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y", "mask-origin", "mask-clip", "mask-composite", "background-origin", "background-clip", "-webkit-text-fill-color", "box-shadow", "opacity", "visibility", "pointer-events", "user-select", "transform", "transform-origin", "translate", "rotate", "scale",
-		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
+		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "scroll-margin", "scroll-margin-top", "scroll-padding", "scroll-padding-top", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
@@ -1176,6 +1189,10 @@ func splitSemi(s string) []string {
 	inStr := byte(0)
 	for i := 0; i < len(s); i++ {
 		c := s[i]
+		if c == '\\' {
+			i++
+			continue
+		}
 		if inStr != 0 {
 			if c == inStr {
 				inStr = 0

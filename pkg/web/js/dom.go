@@ -572,6 +572,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if d.shown(c) {
 			d.changed()
 			res |= insertedFrom
+		} else {
+			d.elsewhere(c)
 		}
 		var added []*dom.Node
 		if c != nil {
@@ -585,6 +587,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if d.shown(n) {
 			res |= insertedInto
 			d.changed()
+		} else {
+			d.elsewhere(n)
 		}
 		if res != 0 {
 			d.invalidateIdx()

@@ -658,7 +658,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		}
 	}
 	if parent == nil {
-		parent = Initial()
+		parent = s.rs.initial()
 	}
 	s.hits = s.hits[:0]
 	foreign := false

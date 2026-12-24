@@ -170,6 +170,8 @@ const (
 	propBGClip
 	propTextFill
 	propOverscroll
+	propScrollMargin
+	propScrollPad
 	propTextShadow
 	propFilter
 	propBackdropFilter
@@ -223,6 +225,10 @@ var propByName = map[string]propID{
 	"-webkit-text-fill-color":    propTextFill,
 	"overscroll-behavior":        propOverscroll,
 	"overscroll-behavior-y":      propOverscroll,
+	"scroll-margin":              propScrollMargin,
+	"scroll-margin-top":          propScrollMargin,
+	"scroll-padding":             propScrollPad,
+	"scroll-padding-top":         propScrollPad,
 	"opacity":                    propOpacity,
 	"display":                    propDisplay,
 	"box-sizing":                 propBoxSizing,

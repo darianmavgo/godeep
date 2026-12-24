@@ -195,7 +195,7 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 	n := st.Node
 	parent := st.parent
 	if parent == nil {
-		parent = Initial()
+		parent = s.rs.initial()
 	}
 	s.hits = s.hits[:0]
 	idx, part := &s.rs.main, 0

@@ -28,7 +28,9 @@ func fontFaces(s string, media func(string) bool) []FontFace {
 	for i := 0; i < len(s); {
 		k := i
 		for k < len(s) && s[k] != '{' && s[k] != ';' {
-			if s[k] == '"' || s[k] == '\'' { // a string, as in @import "a;b"
+			if s[k] == '\\' {
+				k++
+			} else if s[k] == '"' || s[k] == '\'' { // a string, as in @import "a;b"
 				if end := strings.IndexByte(s[k+1:], s[k]); end >= 0 {
 					k += end + 1
 				}

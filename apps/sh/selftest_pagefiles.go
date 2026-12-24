@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -30,7 +31,8 @@ var (
 // testPageFiles plays a film, a WebM, and an MP3, an MP4, an Ogg and a WAV
 // with sound only that lie beside a web page, in the page: each shows its
 // length and first picture, then plays from its beginning, then from the
-// middle. A file that isn't there has to end in an error.
+// middle. The WebM is
+// streamed too. A file that isn't there has to end in an error.
 func testPageFiles(ctx context.Context, env Env) error {
 	if env.Table == nil || env.Dev == nil {
 		return skipf("no process table or devices")
@@ -124,6 +126,33 @@ func testPageFiles(ctx context.Context, env Env) error {
 				}
 			}
 		}
+		// The WebM again, as a site streams it.
+		if _, err := run(`(() => {
+			const file = Uint8Array.from(atob("` + base64.StdEncoding.EncodeToString(beepWebM) + `"), (c) => c.charCodeAt(0)), ms = new MediaSource();
+			ms.addEventListener("sourceopen", () => {
+				const b = ms.addSourceBuffer('video/webm; codecs="vp9, opus"');
+				let at = 0;
+				b.addEventListener("updateend", () => {
+					if (at < file.length) b.appendBuffer(file.subarray(at, at += 50000));
+					else if (ms.readyState === "open") ms.endOfStream();
+				});
+				b.appendBuffer(file.subarray(0, at = 50000));
+			});
+			v.src = URL.createObjectURL(ms);
+			v.play().catch(() => {});
+		})(); ""`); err != nil {
+			return err
+		}
+		if err := until("streamed WebM plays", `String(v.currentTime > 1 && v.videoWidth === 1280 && v.getVideoPlaybackQuality().totalVideoFrames > 15)`); err != nil {
+			return err
+		}
+		if _, err := run(`v.currentTime = 2.5; ""`); err != nil {
+			return err
+		}
+		if err := until("streamed WebM goes on from 2.5 s", `String(v.currentTime > 3 && !v.seeking)`); err != nil {
+			return err
+		}
+		notes = append(notes, "streamed WebM plays and seeks")
 		if _, err := run(`v.src = "pagefiles-gone.mp4"; v.play().catch(() => {}); ""`); err != nil {
 			return err
 		}

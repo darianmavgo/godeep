@@ -2538,6 +2538,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "hash": // a script has gone to a fragment
+		if len(a) > 1 {
+			if y, ok := p.ScrollForFragment(strings.TrimPrefix(fmt.Sprint(a[1]), "#")); ok {
+				p.ScrollWindow(p.scrollX, y)
+			}
+		}
+		return nil, nil
+	case "scrollRestoration":
+		p.ScrollFree = len(a) > 1 && fmt.Sprint(a[1]) == "manual"
+		return nil, nil
 	case "pushState", "replaceState":
 		if len(a) > 1 {
 			next := strings.TrimSpace(fmt.Sprint(a[1]))

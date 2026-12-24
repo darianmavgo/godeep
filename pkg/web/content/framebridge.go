@@ -86,7 +86,7 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 	if p.Base != nil {
 		f.src.url = p.Base.String()
 	}
-	opt := p.frameOptions(n, f.src, 300, 150)
+	opt := p.frameOptions(n, f, 300, 150)
 	opt.Settle = 0
 	sub, err := LoadHTMLWithOptions(fetch.WithTopLevel(p.ctxOrBG(), p.top, p.crossSiteFrame), f.src.url, f.src.markup, opt)
 	if err != nil || sub == nil {

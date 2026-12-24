@@ -32,7 +32,7 @@
   }
   const D = (op, id, a, b, c) => {
     const isMut = MUT_OPS.has(op);
-    if (isMut) domGen++;
+    if (isMut) { domGen++; if (listed) moved(op, id, a, b); }
     const res = rawD(op, id, a, b, c);
     if (isMut && _int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
@@ -236,56 +236,143 @@
   class HTMLCollection extends NodeList {
     namedItem(name) { for (let i = 0; i < this._n; i++) { const e = this[i]; if (e.id === name || e.getAttribute("name") === name) return e; } return null; }
   }
+  // The fields of a form with one name, such as its radio buttons.
+  class RadioNodeList extends NodeList {
+    get value() { for (const e of this) if (e.type === "radio" && e.checked) return e.hasAttribute("value") ? e.value : "on"; return ""; }
+    set value(v) { v = String(v); for (const e of this) if (e.type === "radio" && (e.hasAttribute("value") ? e.value : "on") === v) { e.checked = true; return; } }
+  }
+  // What form.elements is: its fields by number, and by id or name.
+  class HTMLFormControlsCollection extends HTMLCollection {
+    namedItem(name) {
+      name = String(name);
+      const all = name === "" ? [] : Array.from(this).filter((e) => e.id === name || e.getAttribute("name") === name);
+      return all.length > 1 ? new RadioNodeList(all) : all[0] || null;
+    }
+  }
+  define(g, "RadioNodeList", RadioNodeList);
+  define(g, "HTMLFormControlsCollection", HTMLFormControlsCollection);
+  const formControls = (items) => {
+    const c = new HTMLFormControlsCollection(items);
+    for (const e of items) {
+      for (const name of [e.id, e.getAttribute("name")]) {
+        if (name && !(name in c)) Object.defineProperty(c, name, { value: c.namedItem(name), configurable: true });
+      }
+    }
+    return c;
+  };
   define(g, "NodeList", NodeList);
   define(g, "HTMLCollection", HTMLCollection);
   class HTMLAllCollection extends HTMLCollection {}
   define(g, "HTMLAllCollection", HTMLAllCollection);
   const nodeList = (ids) => new NodeList(wrapList(ids));
-  const collection = (ids) => new HTMLCollection(wrapList(ids));
-  class LazyHTMLCollection {
-    constructor(ids, tag) { this._ids = ids; this._keep = holdNodes(ids); this._tag = tag; this._cache = null; }
-    get length() { return this._ids.length; }
-    item(i) {
-      if (i < 0 || i >= this._ids.length) return null;
-      if (!this._cache) this._cache = new Array(this._ids.length);
-      let el = this._cache[i];
-      if (!el) {
-        el = this._tag === "*" ? wrap(this._ids[i]) : wrapKnown(this._ids[i], 1, this._tag, "");
-        this._cache[i] = el;
-      }
-      return el;
+
+  // ---- live lists ---------------------------------------------------------
+  // childNodes, children and the getElementsBy lists follow the tree: a script
+  // that keeps one sees what was changed since. Each is a proxy that has traps
+  // only from a change until the list is read again. Then its elements are its
+  // properties, and a loop over it runs no script here.
+  const LISTS = Symbol("lists");
+  let listed = false; // there is a live list
+  const deepLists = [], classLists = []; // that have been read since the last change
+  class LiveList {
+    constructor(target, id, op, a, b) {
+      this.target = target; this.id = id; this.op = op; this.a = a; this.b = b;
+      this.old = false; this.ids = this.hold = null; this.first = ""; this.has_ = 0;
+      this.stale();
     }
-    namedItem(name) { for (let i = 0; i < this._ids.length; i++) { const e = this.item(i); if (e.id === name || e.getAttribute("name") === name) return e; } return null; }
-    forEach(fn, t) { for (let i = 0; i < this._ids.length; i++) fn.call(t, this.item(i), i, this); }
-    *[Symbol.iterator]() { for (let i = 0; i < this._ids.length; i++) yield this.item(i); }
+    stale() {
+      if (this.old) return;
+      this.old = true; this.first = "";
+      this.get = trapGet; this.has = trapHas; this.ownKeys = trapKeys; this.getOwnPropertyDescriptor = trapDescriptor;
+    }
+    // look asks for the nodes that are in the list now. It gets the wrappers
+    // of a long list one by one, until a script reads a second one.
+    look() {
+      this.old = false;
+      const t = this.target;
+      let ids = rawD(this.op, this.id, this.a, this.b);
+      this.tag = this.op === "byTag" && this.a !== "*" ? this.a.toLowerCase() : "";
+      if (ids.length && Array.isArray(ids[0])) { ids = ids[0]; this.tag = ""; }
+      t._n = ids.length;
+      this.ids = ids;
+      if (this.op === "byClass") classLists.push(this);
+      else if (this.op !== "children" && this.op !== "elements") deepLists.push(this);
+      if (ids.length <= 16) this.fill(); else this.hold = holdNodes(ids);
+    }
+    one(i) {
+      const id = this.ids[i];
+      return typeof id === "object" ? id : this.tag ? wrapKnown(id, 1, this.tag, "") : wrap(id);
+    }
+    fill() {
+      const t = this.target, n = this.ids.length;
+      for (let i = 0; i < n; i++) { const v = this.one(i); if (i >= this.has_ || t[i] !== v) t[i] = v; }
+      for (let i = n; i < this.has_; i++) delete t[i];
+      this.has_ = n;
+      this.ids = this.hold = null;
+      this.get = this.has = this.ownKeys = this.getOwnPropertyDescriptor = undefined;
+    }
+    settle() { if (this.old) this.look(); if (this.ids) this.fill(); }
   }
-  // lazyColHandler makes the first element that a script asks for alone. When
-  // it goes on to another one, the list gets them all as properties and the
-  // proxy no longer has a trap, so a loop over the list runs no script here.
-  const lazyColHandler = () => ({
-    first: "",
-    get(target, prop, receiver) {
-      if (typeof prop === "string") {
-        const idx = Number(prop);
-        if (idx >= 0 && idx < target._ids.length && String(idx) === prop) {
-          if (this.first === "") this.first = prop;
-          else if (this.first !== prop) {
-            this.get = undefined;
-            for (let i = 0; i < target._ids.length; i++) Object.defineProperty(target, i, { value: target.item(i), enumerable: true, configurable: true });
-          }
-          return target.item(idx);
-        }
+  const trapGet = function (t, p, r) {
+    if (this.old) this.look();
+    if (this.ids && typeof p === "string") {
+      const i = Number(p);
+      if (i >= 0 && i < this.ids.length && String(i) === p) {
+        if (this.first === "") this.first = p;
+        else if (this.first !== p) { this.fill(); return t[p]; }
+        return this.one(i);
       }
-      return Reflect.get(target, prop, receiver);
-    },
-  });
-  const collectionTag = (ids, tag) => {
-    if (ids.length > 16) return new Proxy(new LazyHTMLCollection(ids, tag), lazyColHandler());
-    if (tag === "*") return collection(ids);
-    const out = new Array(ids.length);
-    for (let i = 0; i < ids.length; i++) out[i] = wrapKnown(ids[i], 1, tag, "");
-    return new HTMLCollection(out);
+      if (i >= 0) return undefined; // what was there before the change
+    }
+    return Reflect.get(t, p, r);
   };
+  const trapHas = function (t, p) { this.settle(); return Reflect.has(t, p); };
+  const trapKeys = function (t) { this.settle(); return Reflect.ownKeys(t); };
+  const trapDescriptor = function (t, p) { this.settle(); return Reflect.getOwnPropertyDescriptor(t, p); };
+  // liveList is the list of n that op gives with a and b, always the same one.
+  function liveList(n, proto, op, a, b) {
+    let all = n[LISTS];
+    if (!all) { define(n, LISTS, all = { children: null, elements: null, deep: null }); listed = true; }
+    const own = op === "children" || op === "elements";
+    let key = op;
+    if (!own) {
+      key = op + "\0" + a + "\0" + b;
+      if (!all.deep || all.deep.size > 200) all.deep = new Map();
+    }
+    let l = own ? all[op] : all.deep.get(key);
+    if (l) return l.proxy;
+    const target = Object.create(proto);
+    define(target, "_n", 0);
+    l = new LiveList(target, n[ID], op, a, b);
+    l.proxy = new Proxy(target, l);
+    if (own) all[op] = l; else all.deep.set(key, l);
+    return l.proxy;
+  }
+  // moved is called before op changes the tree or a class.
+  const ownStale = (n) => {
+    if (typeof n === "number") n = n ? wrapperOf(n) : null;
+    const l = n && n[LISTS];
+    if (!l) return;
+    if (l.children) l.children.stale();
+    if (l.elements) l.elements.stale();
+  };
+  const allStale = (ls) => { if (ls.length) for (const l of ls.splice(0)) l.stale(); };
+  function moved(op, id, a, b) {
+    switch (op) {
+      case "setData": return;
+      case "setAttr": case "removeAttr": if (String(a).toLowerCase() === "class") allStale(classLists); return;
+      case "classOp": allStale(classLists); return;
+      case "insert": case "replace": ownStale(a); ownStale(rawD("parentNode", a)); ownStale(id); break;
+      case "remove": case "adopt": ownStale(rawD("parentNode", id)); break;
+      default: { // setInnerHTML, setText
+        ownStale(id);
+        const w = wrapperOf(id);
+        if (w && w[LN] === "template") ownStale(rawD("content", id));
+      }
+    }
+    allStale(deepLists); allStale(classLists);
+  }
+  const kidsOf = (n) => wrapList(rawD("children", checkNode(n)));
 
   // ---- script, style and image loading ------------------------------------
   // Elements that load something when connected. The page (content) does
@@ -395,7 +482,7 @@
     }
     get parentNode() { return wrap(rawD("parentNode", checkNode(this))); }
     get parentElement() { const p = this.parentNode; return p && p.nodeType === 1 ? p : null; }
-    get childNodes() { return nodeList(rawD("children", checkNode(this))); }
+    get childNodes() { checkNode(this); return liveList(this, NodeList.prototype, "children"); }
     get firstChild() { return wrap(rawD("firstChild", checkNode(this))); }
     get lastChild() { return wrap(rawD("lastChild", checkNode(this))); }
     get nextSibling() { return wrap(rawD("nextSibling", checkNode(this))); }
@@ -421,12 +508,12 @@
       if (t === 3 || t === 8) { this.data = v; return; }
       if (t === 9 || t === 10) return;
       const who = watched(this, "childList");
-      const removed = who && Array.from(this.childNodes);
+      const removed = who && kidsOf(this);
       const gone = registry.size && rawD("connected", this[ID]) ? rawD("customs", this[ID]) : null;
       D("setText", this[ID], v == null ? "" : String(v));
       if (gone) left(this, gone);
       if (who) {
-        const added = Array.from(this.childNodes);
+        const added = kidsOf(this);
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
     }
@@ -438,7 +525,7 @@
         const frag = c[NT] === 11;
         who = watched(this, "childList");
         if (who) {
-          added = frag ? Array.from(c.childNodes) : [c];
+          added = frag ? kidsOf(c) : [c];
           prevSib = ref ? ref.previousSibling : this.lastChild;
           if (prevSib === c) prevSib = c.previousSibling;
         }
@@ -471,7 +558,7 @@
     replaceChild(n, old) {
       need(n, "replaceChild"); need(old, "replaceChild");
       const frag = n.nodeType === 11;
-      const fragKids = frag ? Array.from(n.childNodes) : null;
+      const fragKids = frag ? kidsOf(n) : null;
       const who = watched(this, "childList");
       const oldParent = !frag && observing && n !== old ? n.parentNode : null;
       const oldWho = oldParent && watched(oldParent, "childList");
@@ -500,7 +587,7 @@
       return this.nodeName === o.nodeName && this.nodeValue === o.nodeValue;
     }
     normalize() {
-      for (const c of Array.from(this.childNodes)) {
+      for (const c of kidsOf(this)) {
         if (c.nodeType === 1) c.normalize();
         else if (c.nodeType === 3) {
           if (c.data === "") { this.removeChild(c); continue; }
@@ -531,7 +618,7 @@
 
   // ParentNode and ChildNode mixins
   const parentNode = {
-    get children() { return collection(rawD("elements", this[ID])); },
+    get children() { return liveList(this, HTMLCollection.prototype, "elements"); },
     get childElementCount() { return rawD("elements", this[ID]).length; },
     get firstElementChild() { const e = rawD("elements", this[ID]); return wrap(e[0] || 0); },
     get lastElementChild() { const e = rawD("elements", this[ID]); return wrap(e[e.length - 1] || 0); },
@@ -555,12 +642,9 @@
       qsaCache.set(key, res);
       return res;
     },
-    getElementsByTagName(t) {
-      const s = String(t), ids = rawD("byTag", this[ID], s);
-      return typeof ids[0] === "object" ? collection(ids[0]) : collectionTag(ids, s.toLowerCase());
-    },
-    getElementsByTagNameNS(ns, t) { return collection(rawD("byTagNS", this[ID], ns === null ? "" : String(ns), String(t))); },
-    getElementsByClassName(c) { return collection(rawD("byClass", this[ID], String(c))); },
+    getElementsByTagName(t) { return liveList(this, HTMLCollection.prototype, "byTag", String(t)); },
+    getElementsByTagNameNS(ns, t) { return liveList(this, HTMLCollection.prototype, "byTagNS", ns === null ? "" : String(ns), String(t)); },
+    getElementsByClassName(c) { return liveList(this, HTMLCollection.prototype, "byClass", String(c)); },
   };
   const childNode = {
     get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; },
@@ -660,9 +744,9 @@
   function assigned(slot, flatten) {
     const root = slot.getRootNode(), host = root instanceof ShadowRoot && root._host;
     if (!host) return [];
-    let l = Array.from(host.childNodes).filter((c) => (c[NT] === 1 || c[NT] === 3) && slotOf(c) === slot);
+    let l = kidsOf(host).filter((c) => (c[NT] === 1 || c[NT] === 3) && slotOf(c) === slot);
     if (!flatten) return l;
-    if (!l.length) l = Array.from(slot.childNodes).filter((c) => c[NT] === 1 || c[NT] === 3);
+    if (!l.length) l = kidsOf(slot).filter((c) => c[NT] === 1 || c[NT] === 3);
     return l.flatMap((c) => (c[NT] === 1 && c[LN] === "slot" && c.getRootNode() instanceof ShadowRoot ? assigned(c, true) : [c]));
   }
   // slotchange: once a script listens for it, every shadow root and its host
@@ -696,16 +780,16 @@
   // setHTML is the innerHTML setter of elements and shadow roots.
   function setHTML(n, html) {
     const who = watched(n, "childList");
-    const removed = who && Array.from(n.childNodes);
+    const removed = who && kidsOf(n);
     const inPage = rawD("connected", n[ID]);
     const gone = inPage && registry.size ? rawD("customs", n[ID]) : null;
     call("setInnerHTML", n[ID], html);
     if (gone) left(n, gone);
     if (who) {
-      const added = Array.from(n.childNodes);
+      const added = kidsOf(n);
       if (removed.length || added.length) record("childList", n, { removedNodes: removed, addedNodes: added });
     }
-    if (inPage) for (const c of Array.from(n.childNodes)) connected(c);
+    if (inPage) for (const c of kidsOf(n)) connected(c);
   }
   // left calls disconnectedCallback for the custom elements in els, which
   // were below n, that are not in the page any more.
@@ -1715,7 +1799,8 @@
     if (n.parentNode) n.remove();
     return n[ID];
   };
-  _int.__stale = () => { domGen++; };
+  // __stale: a script of the page around this one has changed the node id.
+  _int.__stale = (id) => { domGen++; ownStale(id); ownStale(rawD("parentNode", id)); allStale(deepLists); allStale(classLists); };
   // lostWin is the window of a frame whose page is gone: a blank one once it
   // is asked for again.
   function lostWin(el) {
@@ -2011,7 +2096,7 @@
   html("HTMLOptGroupElement", ["optgroup"], [["disabled", "bool"], ["label"]]);
   html("HTMLDataListElement", ["datalist"]);
   const Form = html("HTMLFormElement", ["form"], [["action", "url"], ["method"], ["name"], ["target"], ["enctype"], ["noValidate", "bool", "novalidate"], ["autocomplete"], ["acceptCharset", "", "accept-charset"]]);
-  defProp(Form.prototype, "elements", { get() { return this.querySelectorAll("input,select,textarea,button,fieldset,output,object"); } });
+  defProp(Form.prototype, "elements", { get() { return formControls(Array.from(this.querySelectorAll("input,select,textarea,button,fieldset,output,object")).filter((e) => e.localName !== "input" || e.type !== "image")); } });
   defProp(Form.prototype, "length", { get() { return this.elements.length; } });
   Object.assign(Form.prototype, {
     submit() { if (typeof __host === "function") __host("submitForm", this[ID], 0); },
@@ -2449,7 +2534,7 @@
         return frag;
       }
       const common = this.commonAncestorContainer;
-      const kids = Array.from(common.childNodes);
+      const kids = kidsOf(common);
       const under = (n) => { if (n === common) return null; while (n.parentNode !== common) n = n.parentNode; return n; };
       const first = under(sc), last = under(ec);
       const inner = kids.slice(first ? kids.indexOf(first) + 1 : so, last ? kids.indexOf(last) : eo);
@@ -2688,7 +2773,7 @@
       need(n, "importNode");
       if (n[NT] === 9) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.", "NotSupportedError");
       const clone = wrap(rawD("clone", n[ID], !!deep));
-      if (otherDocuments) rawD("adopt", clone[ID], this[ID]);
+      if (otherDocuments) D("adopt", clone[ID], this[ID]);
       upgradeCopy(clone);
       return clone;
     }
@@ -2870,9 +2955,11 @@
   define(_int, "__connected", connected);
 
   // Event path: node → parent → … → document → window.
-  _int.__eventParent = (t) => {
+  _int.__eventParent = (t, ev) => {
     if (t === g) return null;
-    if (t === g.document) return g;
+    // The load of a picture or script doesn't reach the window. Pages wait there
+    // for their own, and BBC's page adds one more listener each time it comes.
+    if (t === g.document) return ev && ev.type === "load" ? null : g;
     if (t instanceof ShadowRoot) return t._host;
     if (t instanceof Node) return t.parentNode;
     return null;

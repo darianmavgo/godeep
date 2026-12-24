@@ -1,0 +1,94 @@
+package content
+
+import (
+	"math"
+	"net/url"
+	"strings"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+)
+
+// target is the element that the fragment frag of an address means, nil if
+// there is none. top is set for the start of the page.
+func (p *Page) target(frag string) (n *dom.Node, top bool) {
+	if p.Doc == nil {
+		return nil, false
+	}
+	named := func(name string) *dom.Node {
+		if n := p.Doc.ByID(name); n != nil {
+			return n
+		}
+		var walk func(*dom.Node) *dom.Node
+		walk = func(n *dom.Node) *dom.Node {
+			if n.Type == dom.TypeElement && n.Tag == "a" && n.Get("name") == name {
+				return n
+			}
+			for _, c := range n.Children {
+				if f := walk(c); f != nil {
+					return f
+				}
+			}
+			return nil
+		}
+		return walk(p.Doc)
+	}
+	if frag == "" {
+		return nil, true
+	}
+	if n = named(frag); n == nil {
+		if s, err := url.PathUnescape(frag); err == nil && s != frag {
+			n, frag = named(s), s
+		}
+	}
+	return n, n == nil && strings.EqualFold(frag, "top")
+}
+
+// ScrollForFragment is how far down the window shows what frag means at its
+// top, and makes that match :target.
+func (p *Page) ScrollForFragment(frag string) (y float64, ok bool) {
+	n, top := p.target(frag)
+	var is []*dom.Node
+	if n != nil {
+		is = []*dom.Node{n}
+	}
+	p.targeted = p.setState(dom.Target, p.targeted, is)
+	if n == nil {
+		return 0, top
+	}
+	_, y, _, _, ok = p.Rect(n)
+	if !ok {
+		return 0, false
+	}
+	y += p.scrollY
+	space := func(n *dom.Node, of func(*css.Style) css.Length) {
+		if st := p.Styles[n]; st != nil {
+			if d, ok := css.Resolve(of(st), st.FontSize, p.view().H); ok {
+				y -= d
+			}
+		}
+	}
+	space(n, func(st *css.Style) css.Length { return st.ScrollMargin })
+	if root := p.Doc.First("html"); root != nil {
+		space(root, func(st *css.Style) css.Length { return st.ScrollPad })
+	}
+	return math.Max(0, y), true
+}
+
+// goToFragment makes frag the end of the page's address, as a link to it does.
+func (p *Page) goToFragment(frag string) (y float64, ok bool) {
+	if p.Runtime != nil {
+		_, _ = p.Runtime.Call("__goToHash", "#"+frag)
+	} else if base, _, _ := strings.Cut(p.URL, "#"); base != "" {
+		if u, err := url.Parse(base + "#" + frag); err == nil {
+			p.URL, p.Base, p.URLDirty = u.String(), u, true
+		}
+	}
+	return p.ScrollForFragment(frag)
+}
+
+// Fragment is the fragment in the page's address, as it is written there.
+func (p *Page) Fragment() string {
+	_, frag, _ := strings.Cut(p.URL, "#")
+	return frag
+}

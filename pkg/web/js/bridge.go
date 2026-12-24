@@ -179,6 +179,6 @@ func (d *DOM) elsewhere(n *dom.Node) {
 	b.inner.invalidateIdx()
 	ctx, cancel := b.inner.r.taskCtx()
 	defer cancel()
-	_, _ = b.inner.r.internal(ctx, "__stale")
+	_, _ = b.inner.r.internal(ctx, "__stale", value.FromInt64(int64(b.inner.ID(n))))
 	b.inner.changed()
 }

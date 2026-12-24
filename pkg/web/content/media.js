@@ -148,7 +148,7 @@
     }
     setLiveSeekableRange() {}
     clearLiveSeekableRange() {}
-    static isTypeSupported(t) { return !!t && /^\s*(video|audio)\/(mp4|x-m4a)/i.test(t) && media("type", String(t)) === "probably"; }
+    static isTypeSupported(t) { return !!t && /^\s*(video|audio)\/(mp4|x-m4a|webm)/i.test(t) && media("type", String(t)) === "probably"; }
     static get canConstructInDedicatedWorker() { return false; }
   }
   def("MediaSource", MediaSource);

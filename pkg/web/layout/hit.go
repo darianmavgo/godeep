@@ -1,7 +1,6 @@
 package layout
 
 import (
-	"math"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -15,7 +14,7 @@ func (b *Box) HitTest(x, y float64, v View) *dom.Node {
 	if b == nil {
 		return nil
 	}
-	n := b.hit(x, y, b.Shift(0, math.Inf(1), v), v)
+	n := b.hit(x, y, b.Shift(0, Endless, v), v)
 	for n != nil && n.Parent != nil && (n.Type == dom.TypeElement && (n.Tag == "" || strings.HasPrefix(n.Tag, "::"))) {
 		n = n.Parent // what CSS makes isn't an element
 	}

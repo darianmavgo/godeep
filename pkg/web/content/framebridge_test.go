@@ -33,6 +33,8 @@ window.up = () => parent.document.title + parent.document.getElementById('o').te
 		{`(e.parentNode === d.body) + "" + (e.ownerDocument === d) + (d.getElementById("n") === e) + (document.getElementById("n") === null)`, "truetruetruetrue"},
 		{`d.getElementById("n").click(); seen.at(-1)`, "ntrue"},
 		{`seen.includes("n")`, "true"},
+		{`w.eval("kids = document.getElementById(\"n\").childNodes; all = document.getElementsByTagName(\"u\")"); w.kids.length + "" + w.all.length`, "10"},
+		{`e.append(document.createElement("u"), "x"); w.kids.length + "" + w.all.length`, "31"},
 		{`e.textContent = "later"; d.body.textContent.includes("later")`, "true"},
 		{`d.body.innerHTML = "<i>all</i>"; d.body.firstChild.tagName + d.body.childNodes.length`, "I1"},
 	} {

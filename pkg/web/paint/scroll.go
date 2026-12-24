@@ -33,7 +33,7 @@ func Scroll(dst *image.NRGBA, root *layout.Box, scale float64, from int) {
 	area := strip.Dx() * strip.Dy()
 	h := float64(r.Dy()) / scale
 	m := movers{s: scale, old: layout.View{Top: float64(from) / scale, H: h}, now: layout.View{Top: float64(r.Min.Y) / scale, H: h}}
-	m.find(root, 0, 0, math.Inf(1), math.Inf(1))
+	m.find(root, 0, 0, layout.Endless, layout.Endless)
 	for _, b := range m.found {
 		if b = b.Intersect(r); b.Empty() || slices.ContainsFunc(todo, b.In) {
 			continue
@@ -82,14 +82,14 @@ type movers struct {
 	found    []image.Rectangle
 }
 
-// find looks in b. What holds it is off by was before and by is now, and ends
-// at the bottoms wasEnd and isEnd.
-func (m *movers) find(b *layout.Box, was, is, wasEnd, isEnd float64) {
+// find looks in b. What holds it is off by was before and by is now, and goes
+// as far as wasIn and isIn.
+func (m *movers) find(b *layout.Box, was, is float64, wasIn, isIn layout.Span) {
 	if b == nil || unseen(b) {
 		return
 	}
 	was0, is0 := was, is
-	was, is = b.Shift(was, wasEnd, m.old), b.Shift(is, isEnd, m.now)
+	was, is = b.Shift(was, wasIn, m.old), b.Shift(is, isIn, m.now)
 	if is-was != is0-was0 || b.Style != nil && b.Style.Backdrop != nil {
 		e := reach{x0: math.Inf(1), y0: math.Inf(1), x1: math.Inf(-1), y1: math.Inf(-1)}
 		e.add(b)
@@ -100,16 +100,14 @@ func (m *movers) find(b *layout.Box, was, is, wasEnd, isEnd float64) {
 			}
 		}
 	}
-	if b.H > 0 && !(b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body")) {
-		wasEnd, isEnd = b.Y+was+b.H, b.Y+is+b.H
-	}
+	wasIn, isIn = b.Holds(was, wasIn), b.Holds(is, isIn)
 	for _, c := range b.Children {
-		m.find(c, was, is, wasEnd, isEnd)
+		m.find(c, was, is, wasIn, isIn)
 	}
 	for _, l := range b.Lines {
 		for i := range l.Runs {
 			if in := l.Runs[i].Box; in != nil {
-				m.find(in, was, is, wasEnd, isEnd)
+				m.find(in, was, is, wasIn, isIn)
 			}
 		}
 	}
