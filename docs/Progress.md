@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-989 capabilities of 161 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+991 capabilities of 163 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1720,11 +1720,23 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | pure-Go anylinuxfs CLI + macOS NFSv3 mounter | 2026-12-20 11:14 |  |  | Removed generated FAT32/GPT disk image tests (makeTestFAT32, block.MakeGPT, TestCLIBrowseAndCopyRealFAT32AndGPT); pure-logic plist/probe/alignment/socket tests pass -count=50. Not tested against a real FAT32/GPT/Linux partition; needs real macOS diskutil/device run |
 
+## `tools/gapcheck`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| differences from Chromium found by machine | 2026-12-24 16:57 | n/a | n/a | CSS declarations, members of interfaces and boxes of random pages asked in Chromium 162 and Gomium. 2026-12-24: css 19292 of 34223, members 25676 of 39528, boxes 910 of 1500 small pages the same. Left: Chromium's own web_tests, counts by day. |
+
 ## `tools/macround`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | Input waits for 15 unused minutes when somebody used the Mac since the program's own last input; before, 10 s were enough, and a window in use was closed. Commands: status, idle, build, test, check, backup, install, gomium, do, exec, shot, watch, save; at low priority while a game runs on the PC. Run against the Mac on 15f365ae: status, exec, shot, gomium, do, save; on Windows: build, test, check. backup, install, restart and watch not run yet. |
+
+## `tools/mainguard`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| tests of each push to main on GitHub | 2026-12-24 17:03 | n/a | n/a | Tests of touched packages and their importers on Windows; names the push that broke one. First run on GitHub not seen yet. |
 
 ## `tools/modecheck`
 
