@@ -1304,7 +1304,7 @@ func findApp(name string) *deskApp {
 func (dk *desktop) openGomium(ctx context.Context, target string) {
 	err := openGomiumWindow(ctx, dk.env, target, &gomium.CLIOptions{}, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
 		return dk.openGioApp(name, mk)
-	})
+	}, nil)
 	if err != nil {
 		_ = dk.m.SetOverlay(ctx, "Gomium", []string{"", "  " + err.Error()})
 	}

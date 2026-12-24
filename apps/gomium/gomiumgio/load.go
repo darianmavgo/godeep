@@ -32,7 +32,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 	}
 	if isBuiltInURL(trimmed) {
 		w.win.awaitHistory(ctx)
-		p, n, err := loadBuiltInPage(ctx, trimmed, view.w, view.h, f, w.opt.Store, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gomium-subresource"), w.seat)
+		p, n, err := loadBuiltInPage(ctx, trimmed, view.w, view.h, f, w.opt.Store, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gomium-subresource"), w.seat, w.opt.Files)
 		return p, nil, n, trimmed, err
 	}
 	readLocal := os.ReadFile
