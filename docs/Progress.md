@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-823 capabilities of 150 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+824 capabilities of 150 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1526,6 +1526,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Ban site-specific fake HTML replacements | 2026-12-21 23:19 |  |  | Deleted apps/gomium/gomiumgio/youtube_browse.go, youtube_browse_test.go, pkg/youtube/account.go, and RenderBrowseHTML*; removed renderYouTubeBrowsePage interception in webview.go; added reSiteHTMLOverride ban and unit tests in tools/nofakes; verified by go test -count=3 and nofakes |
 | ban external-service httptest stand-ins and purge fake OAuth/GitHub/AI/Git server tests | 2026-12-21 19:21 |  |  | Deleted tests/weboauth/ (3 files), apps/sh/ai_agent_test.go, apps/sh/git_https_test.go, and fake GitHub/AI httptest tests in webview_test.go, interact_test.go, fetch_test.go, and ai_test.go; tightened tools/nofakes to reject httptest servers standing in for OAuth/OIDC, GitHub, AI APIs, or Git remotes; OAuth/Google/GitHub login is now explicitly marked untested against real services |
 | ban saved-status native replay, in-memory/generated disk images, and fake DARTLookup | 2026-12-21 23:23 |  |  | Deleted tests/native/hardware_test.go, in-memory Btrfs disk builder tests in fs/btrfs/btrfs_test.go, generated FAT32/GPT disk image tests in tools/anylinuxfs/anylinuxfs_test.go, and synthetic DARTLookup handoff test in pkg/goboot/kboot/handoff_test.go; updated tools/nofakes scanner and no-fakes rules in CLAUDE.md, GEMINI.md, GROK.md, SKILL.md, and docs/Testing.md |
+| security audit log | 2026-12-24 09:25 | n/a | n/a | docs/SecurityAuditLog.md lists what an audit has to look at (unsafe, old packages and ciphers, weaknesses copied from Chromium); nofakes warns of a file that imports unsafe without an entry. Left: the audit itself, after parity. |
 
 ## `tools/sqlite-merge`
 
