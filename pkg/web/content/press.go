@@ -67,7 +67,12 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		return res
 	}
 	clicks := p.sel.countClick(docX, docY)
-	if p.MenuOpen() {
+	p.playerShut = nil
+	if p.player != nil {
+		if res, took := p.pressPlayerMenu(docX, docY); took {
+			return res
+		}
+	} else if p.menu != nil {
 		return p.clickMenu(docX, docY)
 	}
 	if n, f, x, y := p.frameAt(docX, docY); f != nil {
