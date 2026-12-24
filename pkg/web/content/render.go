@@ -303,7 +303,8 @@ type Page struct {
 	darkMode                              bool
 	darkModeSet                           bool
 	modules                               moduleFiles
-	importMap                             map[string]string
+	names                                 moduleNames
+	baseFrom                              *url.URL // the base address without an element base
 	ports                                 *portHub // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
@@ -321,13 +322,13 @@ type Page struct {
 	crossSiteFrame                        bool        // this page is, or is inside, another site's frame
 	spawn                                 spawnFunc
 	async                                 *asyncImages
-	load                                  context.Context               // see loading
-	shown                                 bool                          // the load has returned
-	scriptPrefetch                        map[*dom.Node]*scriptFetch    // during runDocumentScripts
-	scriptImports                         map[*dom.Node]<-chan struct{} // of modules, as above
-	hovered, focusOn, focusShown, focusIn []*dom.Node                   // what has these states
-	keyFocus                              bool                          // the keyboard moved the focus last
-	pointer                               pointerState                  // native mouse position and hover target
+	load                                  context.Context            // see loading
+	shown                                 bool                       // the load has returned
+	scriptPrefetch                        map[*dom.Node]*scriptFetch // during runDocumentScripts
+	scriptImports                         map[*dom.Node]*moduleWalk  // of modules, as above
+	hovered, focusOn, focusShown, focusIn []*dom.Node                // what has these states
+	keyFocus                              bool                       // the keyboard moved the focus last
+	pointer                               pointerState               // native mouse position and hover target
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
