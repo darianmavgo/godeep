@@ -401,7 +401,7 @@ func (j *CookieJar) tryLocked(u *url.URL, c *http.Cookie, fromJS bool, partition
 		// A host that is one keeps the cookie to itself.
 		switch {
 		case !publicSuffix(rawDom):
-			domain, hostOnly = rawDom, false
+			domain, hostOnly = rawDom, net.ParseIP(rawDom) != nil // nothing is below an address
 		case rawDom != host:
 			return "INVALID_DOMAIN"
 		}

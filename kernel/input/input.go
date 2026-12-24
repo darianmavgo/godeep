@@ -68,6 +68,10 @@ type Event struct {
 	X, Y   int32
 	Time   time.Time
 
+	// Program says that a program at another computer made the event, not a
+	// person (GoOutside's desktop stream).
+	Program bool
+
 	// Text is what a KeyDown or KeyRepeat types in the keyboard's layout ("":
 	// nothing). Typed says whoever made the event knew the layout; without
 	// it the reader goes by Code.

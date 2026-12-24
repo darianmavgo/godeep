@@ -525,7 +525,7 @@
     for (; i < els.length; i += 3) {
       const id = els[i], extended = els[i + 1][0] === "=", t = tagOf(els[i + 1]);
       if (!extended && t !== "script" && !t.includes("-")) {
-        if ((!moved || wrap(id).isConnected) && __host("resource", id) === true) {
+        if ((!moved || wrap(id).isConnected) && __host("resource", id, true) === true) {
           _int.__dispatchTo(wrap(id), new Event("load"));
           moved = true;
         }
@@ -1596,6 +1596,7 @@
       if (mine) react(this, def.attribute, [low, old, v, null]);
       if (relink || tag === "img" && (low === "src" && v !== "" || low === "srcset" || low === "sizes" && this.hasAttribute("srcset"))) __host("resource", this[ID]);
       if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
+      if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
@@ -1612,6 +1613,7 @@
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
       if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
+      if (low === "loading" && (this[LN] === "img" || this[LN] === "iframe")) __host("loading", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (def !== undefined && def.observed.has(low)) react(this, def.attribute, [low, old, null, null]);
     }

@@ -12,23 +12,23 @@ import (
 )
 
 // readableCookies are those that the page's scripts can read, or that a
-// service worker can at the address at, as names and values.
-func (p *Page) readableCookies(at string) []any {
+// service worker can at the address at, as JSON.
+func (p *Page) readableCookies(at string) string {
 	u := p.cookieURL()
 	if at != "" {
 		var err error
 		if u, err = url.Parse(at); err != nil {
-			return nil
+			return "[]"
 		}
 	}
 	if p.opaque || p.fetcher == nil || p.fetcher.Cookies == nil {
-		return nil
+		return "[]"
 	}
-	var out []any
-	for _, c := range p.fetcher.Cookies.Readable(u, p.partition(u)) {
-		out = append(out, []any{c.Name, c.Value})
+	all := p.fetcher.Cookies.Readable(u, p.partition(u))
+	if len(all) == 0 {
+		return "[]"
 	}
-	return out
+	return jsonOf(all)
 }
 
 // storeCookie keeps the cookie that a script describes (prelude/28_cookiestore.js).
@@ -67,7 +67,7 @@ func (p *Page) watchCookies() {
 		return
 	}
 	p.unwatchCookies = p.fetcher.Cookies.Watch(p.partition(u), func(_ string, readable func(*url.URL) bool) bool { return readable(u) }, func(c cookies.Change) {
-		p.post(func() { _, _ = p.Runtime.Call("__cookieChanged", c.Name, c.Value, c.Deleted) })
+		p.post(func() { _, _ = p.Runtime.Call("__cookieChanged", jsonOf(c.Item), c.Deleted) })
 	})
 }
 

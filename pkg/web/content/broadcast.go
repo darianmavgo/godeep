@@ -13,10 +13,11 @@ import (
 type BroadcastBus struct {
 	mu    sync.RWMutex
 	pages map[*Page]struct{}
-	idb   *idb.Hub // what indexedDB has for all these pages
-	sw    *swHub   // their service workers
-	home  *swHome  // where those run
-	ports *portHub // message ports and shared workers
+	kept  map[*Page]struct{} // see Page.Keep
+	idb   *idb.Hub           // what indexedDB has for all these pages
+	sw    *swHub             // their service workers
+	home  *swHome            // where those run
+	ports *portHub           // message ports and shared workers
 
 	// Allowed says whether the person has allowed a site one of Permissions'
 	// kinds. It is for workers that no page has, which can't ask; nil allows
@@ -39,6 +40,7 @@ func (b *BroadcastBus) Register(p *Page) {
 		b.pages = map[*Page]struct{}{}
 	}
 	b.pages[p] = struct{}{}
+	delete(b.kept, p)
 	b.mu.Unlock()
 }
 
@@ -49,6 +51,7 @@ func (b *BroadcastBus) Unregister(p *Page) {
 	}
 	b.mu.Lock()
 	delete(b.pages, p)
+	delete(b.kept, p)
 	b.mu.Unlock()
 }
 

@@ -282,6 +282,7 @@ func (w *Window) enter(p *Page, coop string) {
 		}
 		w.coop, w.loaded = coop, true
 	}
+	p.coop = coop
 	w.page, w.mail = p, nil
 	if p.URL != "about:blank" {
 		w.written = ""
@@ -300,6 +301,14 @@ func (w *Window) leave(p *Page) {
 	if w.tab != nil {
 		w.gone()
 	}
+}
+
+// back puts p, which was kept, in the window again.
+func (w *Window) back(p *Page) {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	w.page, w.mail, w.written = p, nil, ""
+	w.url, w.origin, w.base, w.coop, w.loaded = p.URL, p.origin, p.Base, p.coop, true
 }
 
 // moved notes the address of the page p, which history.pushState changes.
@@ -582,7 +591,7 @@ func (p *Page) saves(n *dom.Node, to string) bool {
 func (p *Page) windowHost(op string, a []any) any {
 	w := p.win
 	if op == "windowActive" {
-		return map[string]any{"ever": p.everUsed.Load(), "now": p.active(), "sound": p.maySound()}
+		return map[string]any{"ever": p.everUsed.Load(), "now": p.active(), "sound": p.maySound(), "uses": p.uses.Load()}
 	}
 	if op == "windowName" && p.frameName != nil {
 		if len(a) > 0 {

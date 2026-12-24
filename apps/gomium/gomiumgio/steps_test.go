@@ -37,6 +37,7 @@ func TestStepsInAPage(t *testing.T) {
 	}
 	s.page("app.test/other", wide+`<title>other</title><button id=back onclick="history.go(-2)">back</button><script>document.title = "other " + history.length</script>`)
 	b := s.open(t, s.profile(), "https://app.test/")
+	b.loadsAgain()
 	w := b.win.tab()
 	b.title("load / null 1")
 	asked := func(want int) {

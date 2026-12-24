@@ -342,7 +342,9 @@ func (p *Page) DeliverMessage(dataJSON, origin string) {
 }
 
 // isExecutableScript reports whether a <script> element holds JavaScript, or an
-// import map, which counts from where it is among the scripts.
+// import map, which counts from where it is among the scripts. Those meant for
+// old browsers only don't count: nomodule, and for with an event other than the
+// load of the window.
 func isExecutableScript(n *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement || n.Tag != "script" {
 		return false
@@ -353,7 +355,16 @@ func isExecutableScript(n *dom.Node) bool {
 	}
 	switch t {
 	case "", "text/javascript", "application/javascript", "application/x-javascript",
-		"text/ecmascript", "application/ecmascript", "module", "importmap":
+		"text/ecmascript", "application/ecmascript":
+		if n.HasAttr("nomodule") {
+			return false
+		}
+		if n.HasAttr("for") && n.HasAttr("event") {
+			event := strings.ToLower(strings.TrimSpace(n.Get("event")))
+			return strings.EqualFold(strings.TrimSpace(n.Get("for")), "window") && (event == "onload" || event == "onload()")
+		}
+		return true
+	case "module", "importmap":
 		return true
 	}
 	return false
@@ -388,6 +399,10 @@ func (p *Page) Close() error {
 		return nil
 	}
 	p.asks.end()
+	if p.unwatchKept != nil {
+		p.unwatchKept()
+		p.unwatchKept = nil
+	}
 	p.stopAsyncImages()
 	p.endPictureWait()
 	p.closeFrames()
@@ -2586,9 +2601,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return false, nil
+	case "loading":
+		if len(a) > 1 {
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				p.lazyChanged(n)
+			}
+		}
+		return nil, nil
 	case "imageSrc":
 		if len(a) > 1 {
 			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				if l, ok := p.lazy.of.find(n); ok && !l.started {
+					return "", nil
+				}
 				return p.imageSrc(n), nil
 			}
 		}
@@ -2683,7 +2708,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 						p.loadLink(n)
 					}
 				case "img":
-					p.loadScriptImage(n, toIntAny(a[1]))
+					p.loadScriptImage(n, len(a) > 2)
 				case "base":
 					if p.baseFrom != nil {
 						p.readBase(p.baseFrom)
@@ -2869,7 +2894,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
-		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
+		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, page: p, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
 		if p.answers == nil {
 			p.answers = map[int]*answer{}
 		}
@@ -3159,7 +3184,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "animate", "animateDrop", "animateCSS", "animations":
+	case "animate", "timelineAt", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
 	case "leaveHeard":
 		if p.leaveHeard != nil {
@@ -3285,6 +3310,9 @@ func (p *Page) takeDirty() bool {
 
 func (p *Page) handleIframeResource(n *dom.Node) {
 	if p == nil || n == nil || p.Runtime == nil || p.JSDOM == nil {
+		return
+	}
+	if n.Get("srcdoc") == "" && p.loadsLater(n, strings.TrimSpace(n.Get("src"))) {
 		return
 	}
 	// Nothing else may keep n until it has loaded: its id alone would not. One

@@ -1,0 +1,240 @@
+package content
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/mode"
+)
+
+// A page that the tab has left can be kept for Back and Forward, which then show
+// it at once and as it was. Meanwhile it stands still: nobody calls Tick, so that
+// it has no timers, frames or requests, and what would have it run again ends it
+// instead. The rules are those of Chromium 162's BackForwardCacheImpl. Where it
+// stops something for as long (video and sound, workers), Gomium doesn't keep the
+// page.
+
+// Keeping is how the pages of a tab are kept, from the settings of the browser.
+type Keeping struct {
+	Pages           int           // at most, the newest
+	For, NoStoreFor time.Duration // NoStoreFor is for those with Cache-Control: no-store
+}
+
+// KeepingOf is what m says of it. A nil m is Chromium.
+func KeepingOf(m *mode.Mode) Keeping {
+	return Keeping{
+		Pages:      m.Int("back_forward.pages"),
+		For:        time.Duration(m.Int("back_forward.seconds")) * time.Second,
+		NoStoreFor: time.Duration(m.Int("back_forward.no_store_seconds")) * time.Second,
+	}
+}
+
+// kept is of a page that is kept, and of the frames in it.
+type kept struct {
+	hush  atomic.Int32 // what is posted now can wait until the page is back
+	once  sync.Once
+	ended func()
+}
+
+// end has the owner close the page.
+func (k *kept) end() { k.once.Do(k.ended) }
+
+// updated is what comes for the page when it isn't its owner that has it run.
+func (p *Page) updated() {
+	if k := p.kept.Load(); k != nil {
+		if k.hush.Load() == 0 {
+			k.end()
+		}
+		return
+	}
+	if p.update != nil {
+		p.update()
+	}
+}
+
+// NoStore reports whether the document came with Cache-Control: no-store.
+func (p *Page) NoStore() bool { return noStore(p.arrival) }
+
+func noStore(h http.Header) bool {
+	for _, v := range h.Values("Cache-Control") {
+		for d := range strings.SplitSeq(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(d), "no-store") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// WhyNotKept is why the page can't be kept when the tab leaves it, or "".
+func (p *Page) WhyNotKept() string {
+	u, err := url.Parse(p.URL)
+	switch {
+	case err != nil || !isWeb(u):
+		return "its address isn't of http or https"
+	case !p.cameWell:
+		return "it isn't the answer 200 to a GET"
+	case p.win != nil && p.win.Linked():
+		return "scripts of another window know of it"
+	case p.NoStore() && p.live.Load():
+		return "it has no-store, and had a WebSocket or WebRTC, or fetched something with no-store"
+	}
+	return p.whyNotStill()
+}
+
+// whyNotStill is why the page, or a frame in it, can't stand still.
+func (p *Page) whyNotStill() (why string) {
+	switch {
+	case p.Runtime != nil && !p.loadEnded:
+		return "it still loads"
+	case p.picturesCome():
+		return "pictures are still coming"
+	case len(p.sockets) > 0:
+		return "a WebSocket is open"
+	case len(p.eventStops) > 0:
+		return "an EventSource is open"
+	case p.rtc != nil:
+		return "it uses WebRTC"
+	case len(p.workers) > 0:
+		return "it has a worker"
+	case p.mediaEls != nil && len(p.mediaEls.players) > 0:
+		return "it has video or sound"
+	case p.idb != nil && p.idb.Busy(p):
+		return "a transaction of indexedDB goes on"
+	case p.asks != nil && p.asks.open.Load() > 0:
+		return "it asks for something"
+	case p.captures.any():
+		return "it has a camera, a microphone or the screen"
+	case p.full:
+		return "it has the full screen"
+	}
+	for _, a := range p.answers {
+		if !a.keep {
+			return "a request goes on"
+		}
+	}
+	if h := p.sw.Load(); h != nil && h.locks.has(p) {
+		return "it has a lock"
+	}
+	if p.Runtime != nil {
+		if v, err := p.Runtime.Call("__hasChannels"); err != nil || v == true {
+			return "a BroadcastChannel is open"
+		}
+	}
+	for _, f := range p.frames {
+		if f.page == nil && f.asked {
+			return "a frame still loads"
+		}
+	}
+	p.eachFrame(func(_ *dom.Node, f *Page) {
+		if why == "" {
+			why = f.whyNotStill()
+		}
+	})
+	return why
+}
+
+func (p *Page) picturesCome() bool {
+	_, _, over := p.AsyncImageProgress()
+	return !over
+}
+
+// Keep has the page stand still. Its owner has told it before (Leave) and runs
+// nothing of it until Return. ended is called, once and on any goroutine, when
+// the page can't be shown again: then it is to be closed soon, for others may
+// wait for it.
+func (p *Page) Keep(ended func()) {
+	k := &kept{ended: ended}
+	p.keepIn(k)
+	if p.win != nil {
+		p.win.leave(p)
+	}
+	if p.NoStore() && p.fetcher != nil && p.fetcher.Cookies != nil {
+		if u := p.cookieURL(); u != nil {
+			// Who has signed out must not find the page again.
+			p.unwatchKept = p.fetcher.Cookies.WatchAll(p.partition(u), u, k.end)
+		}
+	}
+}
+
+func (p *Page) keepIn(k *kept) {
+	p.kept.Store(k)
+	p.broadcast.keep(p)
+	if p.Waits() && len(p.answers) == 0 { // it has something to do already, not only the answer to what it sent as it was left
+		k.end()
+	}
+	p.eachFrame(func(_ *dom.Node, f *Page) { f.keepIn(k) })
+}
+
+// Return shows a kept page again, for which the history has become h.
+func (p *Page) Return(h *History) {
+	if p.unwatchKept != nil {
+		p.unwatchKept()
+		p.unwatchKept = nil
+	}
+	if p.win != nil {
+		p.win.back(p)
+	}
+	p.returnIn()
+	if h != nil && p.history != nil {
+		p.history.Before, p.history.After = h.Before, h.After
+		if p.Runtime != nil {
+			_, _ = p.Runtime.Call("__historyAround", h.Before, h.After)
+		}
+	}
+	p.SetHidden(false)
+	p.turnUp()
+}
+
+func (p *Page) returnIn() {
+	p.kept.Store(nil)
+	p.left = false
+	p.broadcast.Register(p)
+	if p.store != nil && p.origin != "" { // others have written meanwhile
+		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.origin); err == nil {
+			p.localStorage = m
+		}
+	}
+	p.eachFrame(func(_ *dom.Node, f *Page) { f.returnIn() })
+}
+
+func (p *Page) turnUp() {
+	if p.Runtime != nil {
+		_, _ = p.Runtime.Call("__pageTurns", "pageshow", true)
+	}
+	p.eachFrame(func(_ *dom.Node, f *Page) { f.turnUp() })
+}
+
+// keep takes p from the pages that hear of what others of its site do.
+func (b *BroadcastBus) keep(p *Page) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.pages, p)
+	if b.kept == nil {
+		b.kept = map[*Page]struct{}{}
+	}
+	b.kept[p] = struct{}{}
+}
+
+// endKept ends the kept pages that are, or have a frame, of an origin.
+func (b *BroadcastBus) endKept(origin string) {
+	b.mu.Lock()
+	var all []*kept
+	for p := range b.kept {
+		if k := p.kept.Load(); k != nil && strings.EqualFold(p.origin, origin) {
+			all = append(all, k)
+		}
+	}
+	b.mu.Unlock()
+	for _, k := range all {
+		k.end()
+	}
+}

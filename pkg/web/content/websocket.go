@@ -144,6 +144,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		p.sockets = map[int]*socket{}
 	}
 	p.sockets[id] = s
+	p.live.Store(true)
 	// tell calls fn of the script side; last is for the call that ends the socket.
 	tell := func(last bool, fn string, args ...any) {
 		p.post(func() {
