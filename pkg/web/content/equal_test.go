@@ -22,3 +22,25 @@ func TestEqualNodesAndEmptyTracks(t *testing.T) {
 		t.Errorf("%s, %v", got, err)
 	}
 }
+
+// Rules whose selectors Chromium 162 doesn't know aren't in a sheet's list.
+func TestUnknownRulesDrop(t *testing.T) {
+	p, err := LoadHTMLWithOptions(t.Context(), "https://example.com/", `<style>
+		:cue{color:red} ::cue{color:red} a:before, b[x=":before"]{color:red} :selection{} ::selection{} b:nope{} b{color:green}
+		@media all { :cue{} i:after{} }
+	</style><b>x</b><script>
+		const s = document.styleSheets[0];
+		const list = (r) => [...r].map((x) => x.cssRules ? "{" + list(x.cssRules) + "}" : x.selectorText).join("|");
+		globalThis.out = [list(s.cssRules)];
+		try { s.insertRule(":cue{}", 0); out.push("in"); } catch (e) { out.push(e.name); }
+		s.deleteRule(3); out.push(getComputedStyle(document.querySelector("b")).color);
+	</script>`, Options{Fetcher: withAAC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	want := `::cue|a::before, b[x=":before"]|::selection|b|{i::after} SyntaxError rgb(0, 0, 0)`
+	if got, err := p.EvalV8(t.Context(), `out.join(" ")`); err != nil || got != want {
+		t.Errorf("%s, %v", got, err)
+	}
+}

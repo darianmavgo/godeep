@@ -125,7 +125,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 		OpenLocal: openLocal(env),
 		Automated: env.Driven.since,
 	}
-	m, err := st.BrowserMode(ctx, opts.Mode)
+	m, err := gomium.ModeHere(ctx, st, opts.Mode)
 	if err != nil {
 		if opts.Mode != "" {
 			return err

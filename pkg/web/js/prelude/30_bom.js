@@ -2017,7 +2017,8 @@
   })), rule._style);
   class CSSStyleRule extends CSSRule {
     constructor(text = "") { super(text, 1); }
-    get selectorText() { return rulePrelude(this._text); }
+    // With one colon these are pseudo-elements all the same, and written as such.
+    get selectorText() { return rulePrelude(this._text).replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(^|[^:\\]):(before|after|first-line|first-letter)(?![-\w(])/gi, (all, was, name) => name ? was + "::" + name.toLowerCase() : all); }
     set selectorText(v) { this._set(String(v) + " { " + ruleBody(this._text) + " }"); }
     get style() { return ruleStyle(this); }
     set style(v) { this.style.cssText = v; }

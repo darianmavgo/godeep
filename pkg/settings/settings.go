@@ -747,6 +747,8 @@ var migrations = []string{
 	webJarSchema,
 	// browser_settings: the browser's settings in each of its modes (modes.go).
 	browserSettingsSchema,
+	// chromium162_vs_gomium162: Chromium 162 beside what Gomium does (modes.go).
+	compareSchema,
 	// web_site_settings: what sites were allowed and refused (websites.go).
 	webSitesSchema,
 }
@@ -905,14 +907,16 @@ func migrate(db *sqlite3.Conn, known int) error {
 	if v >= known {
 		return nil
 	}
+	fill := false
 	for ; v < known; v++ {
 		if err := db.Exec(migrations[v]); err != nil {
 			return fmt.Errorf("settings: schema %d: %w", v+1, err)
 		}
-		if migrations[v] == browserSettingsSchema { // the settings are there to read before the browser has run
-			if err := writeBrowserSettings(db); err != nil {
-				return fmt.Errorf("settings: schema %d: %w", v+1, err)
-			}
+		fill = fill || migrations[v] == compareSchema
+	}
+	if fill { // the settings are there to read before the browser has run
+		if err := writeBrowserSettings(db); err != nil {
+			return fmt.Errorf("settings: schema %d: %w", v, err)
 		}
 	}
 	return db.Exec(fmt.Sprintf("PRAGMA user_version = %d", known))
@@ -1539,4 +1543,17 @@ func (s *Store) ImportFile(ctx context.Context, file, ns string, overwrite bool,
 	}
 	w.Remove(file + ".imported") // an older import: the new file wins
 	return true, w.Rename(file, file+".imported")
+}
+
+// Space is the bytes of the volume that godeep.db is on, and how many of them
+// are free.
+func (s *Store) Space() (total, free int64, err error) {
+	if s != nil {
+		if v, ok := s.vol.(interface {
+			Space() (total, free int64, err error)
+		}); ok {
+			return v.Space()
+		}
+	}
+	return 0, 0, errors.ErrUnsupported
 }

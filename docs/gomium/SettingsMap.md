@@ -70,10 +70,10 @@ a choice.
 | 32 | Start with the computer, run in the background | `launch_on_login.*`, `background_mode.enabled` | none | the desktop starts programs, not the browser | leave to the desktop |
 | 33 | Default browser | asked of the system | the desktop always opens Gomium | nothing to choose from | leave out |
 | 34 | Graphics | the real driver's names and limits, `hardware_acceleration_mode.enabled` | rows `graphics.*`, fixed | asked of the machine in Chromium; Gomium draws by CPU | the machine's where they are true for Gomium |
-| 35 | Memory, system version | `navigator.device_memory`, `hints.platform_version`: asked | fixed | needs the host or the board | ask it |
+| 35 | Memory, system version | `navigator.device_memory`, `hints.platform_version`: asked | asked on Windows, macOS and Linux (`board/computer`); on bare metal the memory, and the version is fixed | Gomium says macOS there, and there is none to ask | done |
 | 36 | Network quality | measured | `network.effective_type`, `.downlink`, `.rtt`, fixed | needs the estimator (`net/nqe`) | port the simple part |
 | 37 | Size of the cache | by free disk, `net/disk_cache/cache_util.cc` | `cache.megabytes`, 1024 in godeep.db | it is in the same file as everything else, and FAT limits a file to 4 GiB | stays as decided: 1 GiB in godeep.db |
-| 38 | Storage of a site | a share of the disk, `storage/browser/quota/quota_settings.cc` | `storage.quota_bytes`, fixed | as row 37 | a share of what is free on the volume |
+| 38 | Storage of a site | a share of the disk, `storage/browser/quota/quota_settings.cc` | `storage.quota_bytes`, from the size of the disk; what a site uses is not counted yet | as row 37 | a share of what is free on the volume |
 
 ### One setting there, several here, or none there
 

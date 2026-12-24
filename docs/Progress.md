@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-881 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+884 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1216,6 +1216,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | column-rule and text-align-last | 2026-12-24 03:24 |  |  | Lines between columns and the last line's own alignment. A box taller than its column doesn't go on in the next one, so no line is drawn then |
 | container queries | 2026-12-23 23:20 | n/a |  | @container with names, sizes, not/and/or and one in another, container-type and container-name, and lengths in cqw, cqh, cqi, cqb, cqmin and cqmax; 63 boxes are where Chrome has them. The page is laid out again when a container's room changes an answer. Left: style() queries, em in a query is always 16 px. |
 | counter styles | 2026-12-24 03:52 |  |  | All 62 counter styles of Chromium and @counter-style: Hebrew, Georgian, Chinese and so on; 27 styles with 21 numbers each confirmed against Chromium 149 on a PC. CSSCounterStyleRule for scripts is left |
+| cssRules leaves out unknown selectors | 2026-12-24 12:31 |  |  | rules whose pseudo-classes or pseudo-elements Chromium 162 doesn't know aren't in cssRules and can't be inserted, and :before is listed as ::before (KnownRule). The names come from Chromium's css_selector.cc; they weren't compared with a running Chromium 162 yet, which gave no answer while the PC was busy |
 | custom properties that need others | 2026-12-23 07:09 |  |  | var() in a custom property is resolved where it is declared, and one that needs itself is dropped so the fallback applies: Wikipedia's icons have their full size. Compared with Chrome on Windows; not seen on the Mac yet |
 | fill and stroke of svg shapes | 2026-12-23 07:09 |  |  | Rules, attributes and inheritance decide the paint of svg shapes, so YouTube's verified badge is grey and its heart red. Compared with Chrome on Windows; not seen on the Mac yet |
 | font units | 2026-12-24 03:25 | n/a |  | ch, ex, cap, ic, lh and rlh are measured from the page's font, and styles follow when a web font arrives. Same widths as Chrome to half a pixel in a test. Not tested on Parallels or the Mac. |
@@ -1422,10 +1423,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | A script's referrer and referrerPolicy | 2026-12-24 10:28 |  |  | fetch and Request obey them, and refuse what Chromium refuses; before, the page's address went out even with no-referrer. |
+| Chromium 162 beside Gomium | 2026-12-24 12:29 |  |  | The view chromium162_vs_gomium162 in godeep.db shows what Chromium 162 does beside what Gomium does today, differences first, with the measured ones. Host tests only |
 | Chromium's own settings (pref.*) in the table | 2026-12-24 12:14 | n/a |  | the 206 settings of chrome://settings that Gomium lacks are rows of browser_settings with Chromium 162's defaults, the file that registers each and why it isn't used yet; tests of the table pass. Three defaults that the list had wrong are corrected. None is read by Gomium yet. |
 | Modes chromium162 and googlechrome159 | 2026-12-24 10:37 |  |  | chromium162 is the default: Chromium 162.0.8227.0 built from source, so no H.264, HEVC or AAC anywhere (rows media.h264, media.aac). googlechrome159 is Google Chrome 159.0.8154.113 with them. Each has its own measurement from its own browser (pkg/web/mode/measured), and a saved choice of chromium carries over. A file opened by its address with type audio/aac is still shown, not saved. Not yet run on the Mac. |
 | Old fixed values from the table | 2026-12-24 10:27 |  |  | DNS, HTTP/3 and cache times, WebGL and network values, YouTube's browser name and nytimes.com's own-name rule come from the mode or are gone. Rows search.* are written down only: the window still asks DuckDuckGo. |
 | one table of settings | 2026-12-24 12:06 |  |  | 379 settings in each mode: 55 used, 30 partly, 286 not used yet, 8 fixed. Every one marked used or partly has a test that changes its row and sees the effect. Chromium's 206 preferences, 69 site settings and its limits are in with its defaults. Tested on the PC, not on the Mac |
+| values of the computer | 2026-12-24 12:29 |  |  | Memory, system version and size of the disk are asked on Windows, macOS and Linux (board/computer), and the memory on bare metal. Seen on Windows 11 only; not tested on a Mac. Network quality is still fixed |
 
 ## `pkg/web/paint`
 
