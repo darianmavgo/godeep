@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-829 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+831 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -906,6 +906,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AAC-LC decode | 2026-12-16 15:55 | n/a | n/a | Pure Go, every target. Equal to ffmpeg's decoder within 2e-6 on 13 streams (8 to 96 kHz, mono to 5.1) and the sound of phone and screen recordings; noise-coded bands are random by design and equally loud. HE-AAC plays its lower half only; no coupling channels. |
 | AAC-LC encoder | 2026-12-17 09:21 |  | 2026-12-17 09:31 | The sound of a film recorded on the Mac at 09:34 decodes in ffmpeg without an error, 236 frames; it was nearly silent because of the microphones' level. On the host ffmpeg decodes a test signal at 34.9 dB, 1.5 ms a frame. Left: short blocks, stereo. |
+| HE-AAC, versions 1 and 2 | 2026-12-24 09:52 | n/a |  | The high half of the spectrum (SBR) and stereo made of one channel (parametric stereo), told by the configuration or found in the frames. Checked sample by sample against Google Chrome's decodeAudioData: 135 dB on Chromium's two test files, and about as near on streams made at random for the rarer options, except the phases in the lowest bands, where Chrome departs from the standard, and the first frame's fade-in. The player in Gomium and the shell's video command use it, and canPlayType and isTypeSupported say so. Not on the Mac yet |
 
 ## `pkg/banquetframe`
 
@@ -1450,7 +1451,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | optimized code layout | 2026-12-23 07:08 |  |  | Optimized code runs from a flat list of instructions with their registers next to each other, instead of following a pointer per operation, and calls reuse their scratch registers instead of clearing 450 bytes. The saved BBC page loads 5 to 10% faster than with the build before it (PC). mjsunit 4,347 of 4,410. |
 | other calendars in dates | 2026-12-23 06:27 |  |  | Intl.DateTimeFormat writes the 16 other calendars of Chrome (Japanese, Buddhist, Chinese, Dangi, Hebrew, Islamic, Persian and more) with each language's names and patterns, and Thai and Persian use their own calendar by default. 268 of V8's 287 Intl tests pass. Host tests only, not run on Parallels or the Mac |
 | page load speed on the Mac | 2026-12-23 07:35 |  | 2026-12-23 07:33 | At 74369b13, webterm loads live bbc.com/news 6 times out of 6 in 5.0 to 5.8 s, with no script errors and at 1280 px wide; at b9758fe4 it took 17.5, 17.1 and 12.3 s. github.com/golang/go loads in 4.4 s. The engine checks pass. The 'no such node' error and the 3792 px width seen at 00d58c1c have not come back since a4c81d69. Pages in a Gomium window are not checked yet. |
-| passing on arguments, and optimizing once | 2026-12-24 08:34 |  |  | functions go to Turboshaft at 128 calls without Maglev before that: scripts of a saved Best Buy take 5.7 s of processor time, from 7.0 (median of 7 runs; Chrome 1.4 s of script time); 200,000 calls of f.apply(this, arguments) take 50 ms, from 115, Object.keys 30, from 75 (Chromium 3 and 1); not yet run on GoDeep |
+| passing on arguments, and optimizing once | 2026-12-24 08:34 |  |  | optimizing once is out again: a saved Yahoo page failed with React error 462 in all 15 loads and stayed blank in some; a fault in Turboshaft that Maglev at 32 calls hides, being looked for; passing on arguments stays: 200,000 calls of f.apply(this, arguments) take 50 ms, from 115; not yet run on GoDeep |
 | script memory | 2026-12-23 07:11 |  |  | Regular expressions are compiled when they are first run, property caches are 56 instead of 184 bytes, and bytecode keeps no spare room: the saved BBC page has 258 MB in use instead of 318, of which 60 MB are the saved files (PC). mjsunit 4,348 of 4,410, language tests unchanged. |
 | script speed: fewer steps | 2026-12-23 15:24 |  |  | The optimizer does common pairs of steps as one, branches without computing the opposite first, and lets values that are not needed at the same time share a register: React's to-do app 330 to 296 ms on the PC, Angular 290 to 271. V8's own tests pass as before; test262 not rerun with this yet |
 | script speed: loops and small functions | 2026-12-24 06:25 |  |  | A long loop moves to Turboshaft code while it runs, and small functions with branches or stores become part of their callers, also other closures of the same function. On a PC, 2 million calls: empty 120 to 28 ms, two numbers 190 to 47, methods 170 to 55, closures 117 to 53 (Chromium 12, 2, 2, 6). Adding and removing page elements is only slightly faster. Tests in osr_test.go and inline_branch_test.go; not run on Parallels or the Mac |
@@ -1532,7 +1533,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Only Chrome 159.0.8154.113 | 2026-12-24 09:12 |  |  | FindChrome takes that version and no other, first a copy kept for tests; the table isn't written from another version. |
+| Only Chrome 159.0.8154.113 | 2026-12-24 09:12 |  |  | No longer the target: see Only Chromium 162.0.8227.0. |
+| Only Chromium 162.0.8227.0 | 2026-12-24 09:50 |  |  | FindChrome, webref and modecheck take only the local build of Chromium's own source, 162.0.8227.0, and never Google Chrome. The table is still 159's; its values come from 162 next. |
 
 ## `tools/nofakes`
 

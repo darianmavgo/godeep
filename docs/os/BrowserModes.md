@@ -57,10 +57,11 @@ see. Chrome runs without a window or sound, in a profile of its own. With
 `-write` the differences go to `pkg/web/mode/measured.txt`, whose first lines
 name the browser they were measured against.
 
-The tools take only Chrome 159.0.8154.113 (`webref.CheckChrome`), first from
-`Documents/chrome-for-tests/159.0.8154.113`, a copy of the installed one that
-Chrome's own updates don't touch. `-write` refuses any other version. To make
-the copy: `chrome.exe` and the folder of that version, side by side.
+The tools take only a build of the Chromium project's own source, 162.0.8227.0
+(`webref.ChromiumVersion`), and not Google Chrome: on Windows that of
+`Documents/chromium_project/chromium/src/out/Default`, beside the source it was
+made from. `-write` refuses any other version. The version is the target until
+somebody decides on another; a newer Chromium doesn't change it.
 
 Where Chromium and Google Chrome differ, Chromium's source decides: the brand
 "Google Chrome" is the one such row so far, so it always shows as a difference

@@ -20,9 +20,9 @@ const (
 // executable is installed on the host.
 var ErrChromeNotFound = errors.New("webref: chrome or chromium binary not found")
 
-// FindChrome locates the Chrome or Chromium that comparisons are made with, of
-// ChromeVersion and no other: the copy kept for tests, else an installed one.
-// GODEEP_CHROME or CHROME_BIN name another program, whatever its version is.
+// FindChrome locates the Chromium that comparisons are made with, of
+// ChromiumVersion and no other; Google Chrome isn't looked for. GODEEP_CHROME or
+// CHROME_BIN name another program, whatever its version is.
 func FindChrome() (string, error) {
 	for _, env := range []string{"GODEEP_CHROME", "CHROME_BIN"} {
 		if p := strings.TrimSpace(os.Getenv(env)); p != "" && isExecutableFile(p) {
@@ -30,7 +30,7 @@ func FindChrome() (string, error) {
 		}
 	}
 	var other error
-	for _, bin := range append([]string{keptChrome()}, chromeCandidates(runtime.GOOS)...) {
+	for _, bin := range chromeCandidates(runtime.GOOS) {
 		p := bin
 		if !filepath.IsAbs(bin) {
 			var err error
@@ -48,7 +48,7 @@ func FindChrome() (string, error) {
 		return p, nil
 	}
 	if other != nil {
-		return "", fmt.Errorf("%w of version %s (GODEEP_CHROME names another): %v", ErrChromeNotFound, ChromeVersion(), other)
+		return "", fmt.Errorf("%w of version %s (GODEEP_CHROME names another): %v", ErrChromeNotFound, ChromiumVersion, other)
 	}
 	return "", ErrChromeNotFound
 }
@@ -64,30 +64,22 @@ func chromeCandidates(goos string) []string {
 		}
 	}
 	candidates = append(candidates,
-		"google-chrome",
-		"google-chrome-stable",
 		"chromium",
 		"chromium-browser",
-		"chrome",
 	)
 
 	switch goos {
 	case "darwin":
 		candidates = append(candidates,
-			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 			"/Applications/Chromium.app/Contents/MacOS/Chromium",
-			"/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
 		)
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			candidates = append(candidates,
-				filepath.Join(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
 				filepath.Join(home, "Applications/Chromium.app/Contents/MacOS/Chromium"),
 			)
 		}
 	case "linux":
 		candidates = append(candidates,
-			"/usr/bin/google-chrome",
-			"/usr/bin/google-chrome-stable",
 			"/usr/bin/chromium",
 			"/usr/bin/chromium-browser",
 			"/snap/bin/chromium",
@@ -96,15 +88,10 @@ func chromeCandidates(goos string) []string {
 		for _, env := range []string{"PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"} {
 			if root := os.Getenv(env); root != "" {
 				candidates = append(candidates,
-					filepath.Join(root, `Google\Chrome\Application\chrome.exe`),
 					filepath.Join(root, `Chromium\Application\chrome.exe`),
 				)
 			}
 		}
-		candidates = append(candidates,
-			`C:\Program Files\Google\Chrome\Application\chrome.exe`,
-			`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
-		)
 	}
 	return candidates
 }

@@ -783,7 +783,8 @@ func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4
 
 func (p *Page) mediaCodec(c string) bool {
 	switch {
-	case c == "mp4a.40.2" || c == "mp4a.40.02" || c == "mp4a.67":
+	case c == "mp4a.40.2" || c == "mp4a.40.02" || c == "mp4a.67" ||
+		c == "mp4a.40.5" || c == "mp4a.40.05" || c == "mp4a.40.29": // HE-AAC of versions 1 and 2
 		return true
 	case strings.HasPrefix(c, "avc1.") || strings.HasPrefix(c, "avc3."):
 		return p.videoDecoder != nil
@@ -1894,6 +1895,9 @@ func (s *soundStream) fillSome() bool {
 		return s.quiet()
 	}
 	s.left, s.right = aac.Stereo(out)
+	if rate := decodedRate(s.d, s.frameRate); rate != s.frameRate {
+		s.frameRate, s.stretch = rate, nil
+	}
 	s.step = s.frameRate / soundRate * rate
 	if bends || math.Abs(rate-1) < 0.001 {
 		return true
