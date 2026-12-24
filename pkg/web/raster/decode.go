@@ -48,5 +48,8 @@ func Decode(b []byte) (img image.Image, format string, err error) {
 	if img, format, err = image.Decode(bytes.NewReader(b)); err != nil {
 		return img, format, err
 	}
+	if format == "webp" {
+		widenWebP(img)
+	}
 	return inSRGB(img, b), format, nil
 }

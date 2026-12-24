@@ -124,6 +124,7 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	sub = NewStyler(rs)
 	sub.ruleSets, sub.Shadow, sub.outer, sub.host = s.ruleSets, s.Shadow, s, n
 	sub.rootFont, sub.remCache = s.rootFont, map[*declParsed]*remDecl{}
+	sub.units = s.units
 	sub.evalMedia()
 	s.inShadow |= rs.feat.stateUsed
 	s.context = s.context || rs.foreign.context
