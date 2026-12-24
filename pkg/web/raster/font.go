@@ -33,11 +33,13 @@ type Face struct {
 	glyphMu    sync.Mutex
 	glyphs     map[glyphKey]glyph
 	glyphBytes int
+
+	shapes shapes
 }
 
 // kern is how much closer b stands to a than their widths say.
 func (f *Face) kern(a, b rune) float64 {
-	if a == ' ' && b == ' ' {
+	if a == ' ' && b == ' ' || ignorable(a) || ignorable(b) {
 		return 0
 	}
 	f.kernMu.Lock()
@@ -64,7 +66,7 @@ func (f *Face) Scaled(s float64) *Face {
 	if f == nil || s == 1 || f.fonts == nil {
 		return f
 	}
-	return f.fonts.face(f.key.family, f.Size*s, f.key.weight, f.key.italic).Spaced(float64(f.key.gap) / 64 * s)
+	return f.fonts.face(f.key.family, f.Size*s, f.key.weight, f.key.italic).Spaced(float64(f.key.gap) / 64 * s).Running(f.key.way)
 }
 
 // Fonts caches faces for a document.
@@ -87,6 +89,7 @@ type fontKey struct {
 	weight int
 	italic bool
 	gap    fixed.Int26_6 // what letter-spacing adds after each character
+	way    int8          // of the text: -1 all to the left, 1 all to the right, 0 as it says itself
 }
 
 // Spaced is the same font with px more after each character.
@@ -97,6 +100,19 @@ func (f *Face) Spaced(px float64) *Face {
 	}
 	key := f.key
 	key.gap = gap
+	f.fonts.mu.Lock()
+	defer f.fonts.mu.Unlock()
+	return f.fonts.faceLocked(key)
+}
+
+// Running is the same font for text that runs from right to left, all of it
+// (-1), or from left to right (1). With 0 the text says it.
+func (f *Face) Running(way int8) *Face {
+	if f == nil || f.key.way == way || f.fonts == nil {
+		return f
+	}
+	key := f.key
+	key.way = way
 	f.fonts.mu.Lock()
 	defer f.fonts.mu.Unlock()
 	return f.fonts.faceLocked(key)
@@ -163,7 +179,7 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 	}
 	m := xf.Metrics()
 	f := &Face{
-		Face:     &fallbackFace{Face: xf, own: ff.open(), size: sizePx, bold: weight >= 600},
+		Face:     &fallbackFace{Face: xf, own: ff.open(), data: ff.file, size: sizePx, bold: weight >= 600},
 		Size:     sizePx,
 		Ascent:   math.Round(float64(m.Ascent) / 64),
 		Descent:  math.Round(float64(m.Descent) / 64),
@@ -215,6 +231,9 @@ func pickVariant(vs []*fontFile, weight int, italic bool) *fontFile {
 func (f *Face) Measure(s string) float64 {
 	if f == nil || f.Face == nil || s == "" {
 		return 0
+	}
+	if f.key.way != 0 || needsShaping(s) {
+		return f.shape(s).width
 	}
 	adv := 0.0
 	prev := rune(-1)

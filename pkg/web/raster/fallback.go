@@ -16,32 +16,39 @@ import (
 
 // fallback is a font for the characters that a page's own fonts lack.
 type fallback struct {
-	load func(bold bool) (*opentype.Font, error)
+	load func(bold bool) ([]byte, error)
 	once [2]sync.Once
 	font [2]*opentype.Font // regular and bold, nil if there is none
+	file [2]*fontData
 }
 
-func (fb *fallback) get(bold bool) *opentype.Font {
+func (fb *fallback) get(bold bool) (*opentype.Font, *fontData) {
 	i := 0
 	if bold {
 		i = 1
 	}
 	fb.once[i].Do(func() {
-		if f, err := fb.load(bold); err == nil {
-			fb.font[i] = f
+		b, err := fb.load(bold)
+		if err != nil {
+			return
+		}
+		if c, err := opentype.ParseCollection(b); err == nil { // also takes a single font
+			if f, err := c.Font(0); err == nil {
+				fb.font[i], fb.file[i] = f, &fontData{raw: b}
+			}
 		}
 	})
-	return fb.font[i]
+	return fb.font[i], fb.file[i]
 }
 
 // fallbacks are tried in order: the system's (added by sysfont_*.go), then
 // the terminals' font, which every godeep has and which knows many symbols.
-var fallbacks = []*fallback{{load: func(bold bool) (*opentype.Font, error) {
+var fallbacks = []*fallback{{load: func(bold bool) ([]byte, error) {
 	r, b := jet.DefaultTTF()
 	if bold {
 		r = b
 	}
-	return opentype.Parse(r)
+	return r, nil
 }}}
 
 // fallbackFace is a font at one size that gets the characters it lacks from
@@ -49,6 +56,7 @@ var fallbacks = []*fallback{{load: func(bold bool) (*opentype.Font, error) {
 type fallbackFace struct {
 	font.Face // the font itself
 	own       *opentype.Font
+	data      *fontData
 	size      float64
 	bold      bool
 
@@ -69,6 +77,7 @@ func ignorable(r rune) bool {
 type ownFace struct {
 	font.Face
 	file *opentype.Font
+	data *fontData
 }
 
 func (f *fallbackFace) face(r rune) font.Face { return f.find(r).Face }
@@ -76,14 +85,14 @@ func (f *fallbackFace) face(r rune) font.Face { return f.find(r).Face }
 // find is the font that has r, or the font itself if none has.
 func (f *fallbackFace) find(r rune) ownFace {
 	if r < 0x80 {
-		return ownFace{f.Face, f.own}
+		return ownFace{f.Face, f.own, f.data}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if got, ok := f.from[r]; ok {
 		return got
 	}
-	got := ownFace{f.Face, f.own}
+	got := ownFace{f.Face, f.own, f.data}
 	has := func(x *opentype.Font) bool {
 		i, err := x.GlyphIndex(&f.buf, r)
 		return err == nil && i != 0
@@ -91,7 +100,7 @@ func (f *fallbackFace) find(r rune) ownFace {
 	// An icon of a font that didn't come isn't another font's icon.
 	if !has(f.own) && !unicode.Is(unicode.Co, r) {
 		for _, fb := range fallbacks {
-			x := fb.get(f.bold)
+			x, data := fb.get(f.bold)
 			if x == nil || !has(x) {
 				continue
 			}
@@ -105,7 +114,7 @@ func (f *fallbackFace) find(r rune) ownFace {
 				}
 				f.faces[fb] = nf
 			}
-			got = ownFace{f.faces[fb], x}
+			got = ownFace{f.faces[fb], x, data}
 			break
 		}
 	}
@@ -142,6 +151,9 @@ func (f *fallbackFace) Kern(a, b rune) fixed.Int26_6 { return to26(f.fineKern(a,
 func (f *fallbackFace) fineKern(a, b rune) float64 {
 	if f.face(a) != f.Face || f.face(b) != f.Face {
 		return 0
+	}
+	if k, ok := f.data.kern(a, b); ok {
+		return k * f.size
 	}
 	// opentype.Face.Kern gives font units, whatever the size of the font.
 	return float64(f.Face.Kern(a, b)) * f.size / float64(f.own.UnitsPerEm())

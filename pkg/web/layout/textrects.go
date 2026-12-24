@@ -35,8 +35,7 @@ func (ix *Index) TextRects(target *dom.Node, from, to, all int) []TextRect {
 		}
 		for i := range b.Lines {
 			ln, join := &b.Lines[i], false
-			for j := range ln.Runs {
-				r := &ln.Runs[j]
+			for _, r := range inOrder(ln) {
 				if r.Node != target || r.Face == nil || r.Box != nil {
 					walk(r.Box)
 					join = false
@@ -70,21 +69,40 @@ func (ix *Index) TextRects(target *dom.Node, from, to, all int) []TextRect {
 		if w := p.r.Face.Measure(p.r.Text); w > 0 && p.n > 0 {
 			scale := (x1 - x0) / w
 			end := x1
+			start := x0
 			if to < p.at+p.n {
 				end = x0 + scale*p.r.Face.Measure(before(p.r.Text, to-p.at, false))
 			}
 			if from > p.at {
 				x0 += scale * p.r.Face.Measure(before(p.r.Text, from-p.at, true))
 			}
+			if p.r.level%2 == 1 { // it begins at the right
+				x0, end = start+x1-end, start+x1-x0
+			}
 			x1 = end
 		}
 		if open && p.join {
 			l := &out[len(out)-1]
-			l.W = max(l.X+l.W, x1) - l.X
+			end := max(l.X+l.W, x1)
+			l.X = min(l.X, x0)
+			l.W = end - l.X
 			continue
 		}
 		out = append(out, TextRect{x0, y0, x1 - x0, y1 - y0})
 		open = true
+	}
+	return out
+}
+
+// inOrder are the runs of a line as they follow each other in the text.
+func inOrder(ln *Line) []*Run {
+	out := make([]*Run, len(ln.Runs))
+	for i := range ln.Runs {
+		at := i
+		if o := ln.Runs[i].order; o > 0 && o <= len(out) {
+			at = o - 1
+		}
+		out[at] = &ln.Runs[i]
 	}
 	return out
 }

@@ -10,6 +10,7 @@ import (
 
 	gotext "github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/font/opentype"
+	"github.com/go-text/typesetting/harfbuzz"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
@@ -223,7 +224,8 @@ type webPart struct {
 	web   *webFont
 	face  *gotext.Face // nil: not loaded
 	scale float32      // pixels a font unit
-	bold  float32      // how much wider to draw a font without a bold, in pixels
+	hb    *harfbuzz.Font
+	bold  float32 // how much wider to draw a font without a bold, in pixels
 }
 
 // webGlyph is what a character is drawn with.
@@ -368,7 +370,10 @@ func (wf *webFace) fineKern(a, b rune) float64 {
 	k, ok := wf.kerns[key]
 	if !ok {
 		p := &wf.parts[x.part]
-		k = float64(pairKern(p.face, a, b) * p.scale)
+		if p.hb == nil {
+			p.hb = harfbuzz.NewFont(p.face)
+		}
+		k = float64(pairKern(p.hb, a, b) * p.scale)
 		if wf.kerns == nil {
 			wf.kerns = map[[2]gotext.GID]float64{}
 		}
