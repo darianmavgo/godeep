@@ -13,7 +13,7 @@ import (
 )
 
 // Open reads the file that target is in, and runs its query.
-func Open(ctx context.Context, target string, read func(ctx context.Context, path string) ([]byte, error)) (*Grid, error) {
+func Open(ctx context.Context, target string, src Source) (*Grid, error) {
 	b, ok := ParseBanquet(target)
 	if !ok {
 		b = Banquet{Dataset: strings.TrimPrefix(strings.TrimSpace(target), "file://")} // any other name
@@ -21,12 +21,14 @@ func Open(ctx context.Context, target string, read func(ctx context.Context, pat
 	if b.Dataset == "" {
 		return nil, fmt.Errorf("sqliter: no file named")
 	}
-	data, err := read(ctx, b.Dataset)
+	db, err := src(ctx, b.Dataset, false)
 	if err != nil {
 		return nil, err
 	}
+	defer db.Close()
+	db.SetInterrupt(ctx)
 	start := time.Now()
-	g, err := Query(data, b)
+	g, err := Query(db, b)
 	if err != nil {
 		return nil, fmt.Errorf("sqliter: %s: %w", b.Dataset, err)
 	}

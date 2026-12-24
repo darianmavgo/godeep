@@ -1,13 +1,10 @@
 package sqliter
 
 import (
-	"fmt"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
-	"github.com/ncruces/go-sqlite3/vfs/memdb"
 )
 
 // Grid is one Banquet query's result on a SQLite file: what sqlswift's
@@ -20,6 +17,7 @@ type Grid struct {
 	Total   int64         // rows matching the conditions
 	SQL     string        // the query that read Rows
 	Took    time.Duration // reading Rows and Total
+	Changed int64         // rows that Run changed
 }
 
 // TableInfo is a table or view of the dataset.
@@ -40,21 +38,8 @@ type Cell struct {
 // maxCellText is how much of a TEXT value a cell keeps.
 const maxCellText = 240
 
-var memdbSeq atomic.Int64
-
-// Query runs b on the SQLite file data, read-only, in memory
-// (ncruces' memdb VFS, which runs on godeep too). It takes data over:
-// don't use it afterwards. An empty b.Table means the first table.
-func Query(data []byte, b Banquet) (*Grid, error) {
-	name := fmt.Sprintf("sqliter-%d.db", memdbSeq.Add(1))
-	memdb.Create(name, data)
-	defer memdb.Delete(name)
-	conn, err := sqlite3.OpenFlags("file:/"+name+"?vfs=memdb", sqlite3.OPEN_READONLY|sqlite3.OPEN_URI)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-
+// Query runs b on conn. An empty b.Table means the first table.
+func Query(conn *DB, b Banquet) (*Grid, error) {
 	g := &Grid{Banquet: b}
 	if err := each(conn, `SELECT name, type FROM sqlite_schema WHERE type IN ('table','view') AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY type = 'view', name`, nil, func(s *sqlite3.Stmt) {
 		g.Tables = append(g.Tables, TableInfo{Name: s.ColumnText(0), View: s.ColumnText(1) == "view", Rows: -1})
@@ -88,31 +73,11 @@ func Query(data []byte, b Banquet) (*Grid, error) {
 	q, args := g.Banquet.SQL()
 	g.SQL = q
 	first := true
-	err = each(conn, q, args, func(s *sqlite3.Stmt) {
-		n := s.ColumnCount()
+	err := each(conn, q, args, func(s *sqlite3.Stmt) {
 		if first {
-			for i := range n {
-				g.Columns = append(g.Columns, s.ColumnName(i))
-			}
-			first = false
+			g.Columns, first = columns(s), false
 		}
-		row := make([]Cell, n)
-		for i := range n {
-			switch s.ColumnType(i) {
-			case sqlite3.NULL:
-				row[i] = Cell{Text: "NULL", Null: true}
-			case sqlite3.BLOB:
-				row[i] = Cell{Text: fmt.Sprintf("BLOB %d bytes", len(s.ColumnRawBlob(i))), Blob: true}
-			default:
-				t := s.ColumnText(i)
-				if len(t) > maxCellText {
-					t = t[:maxCellText] + "…"
-				}
-				ty := s.ColumnType(i)
-				row[i] = Cell{Text: strings.Join(strings.Fields(t), " "), Number: ty == sqlite3.INTEGER || ty == sqlite3.FLOAT}
-			}
-		}
-		g.Rows = append(g.Rows, row)
+		g.Rows = append(g.Rows, row(s))
 	})
 	if err != nil {
 		return nil, err
@@ -126,7 +91,7 @@ func Query(data []byte, b Banquet) (*Grid, error) {
 }
 
 // each runs q with args bound and calls row for every row.
-func each(conn *sqlite3.Conn, q string, args []string, row func(*sqlite3.Stmt)) error {
+func each(conn *DB, q string, args []string, row func(*sqlite3.Stmt)) error {
 	s, _, err := conn.Prepare(q)
 	if err != nil {
 		return err
