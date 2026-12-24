@@ -123,6 +123,7 @@ func TestCancelAndSlow(t *testing.T) {
 			case "/never":
 				w.(http.Flusher).Flush()
 				<-r.Context().Done()
+				panic(http.ErrAbortHandler) // with a proper end the client can still see that one
 			}
 		})
 		var all sync.WaitGroup
