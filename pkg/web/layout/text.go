@@ -190,6 +190,17 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	space := false // it ends with a space that takes in the next
 	penY := y
 
+	// Beside floats a line needs some room. The first one is known to need no
+	// more than its first word.
+	least := 24.0
+	for i := range atoms {
+		if k := atoms[i].kind; k != atomSpace && k != atomFloat && k != atomGap {
+			if k != atomBreak && k != atomChance {
+				least = min(least, clusterWidth(atoms, i)-0.5)
+			}
+			break
+		}
+	}
 	lineBoxBounds := func(atY float64) (lx, lw, nextY float64) {
 		if len(e.floats) == 0 {
 			return x, maxW, atY
@@ -197,7 +208,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		cy := atY
 		for iter := 0; iter < 32; iter++ {
 			availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
-			if availR-availL >= 24 || (availL == x && availR == x+maxW) {
+			if availR-availL >= least || (availL == x && availR == x+maxW) {
 				return availL, availR - availL, cy
 			}
 			ny, ok := e.nextFloatStepY(cy, strutH)
@@ -211,6 +222,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	}
 
 	lineX, limit, ny := lineBoxBounds(penY)
+	least = 24
 	penY = ny
 
 	var waiting []*atom // floats that go below the line

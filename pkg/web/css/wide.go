@@ -233,7 +233,8 @@ func inheritProp(st, from *Style, id propID) {
 	case propTextOverflow:
 		st.TextOverflow = from.TextOverflow
 	case propTransitionProperty, propTransitionDuration, propTransitionDelay,
-		propAnimationName, propAnimationDuration, propAnimationDelay, propAnimationCount, propAnimationState:
+		propAnimationName, propAnimationDuration, propAnimationDelay, propAnimationCount, propAnimationState,
+		propTransitionEase, propAnimationEase, propAnimationDirection, propAnimationFill:
 		st.Motion = from.Motion
 	}
 }

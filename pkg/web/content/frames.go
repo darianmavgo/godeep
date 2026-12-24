@@ -304,7 +304,13 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 			continue
 		}
 		f.ticked = now
+		if p.motions.shown {
+			f.page.ShowMotion()
+		}
 		changed, next, wants := f.page.Tick()
+		if len(f.page.TakeMoved()) > 0 {
+			dirty = dirty || seen
+		}
 		if changed {
 			f.layout()
 			dirty = dirty || seen
@@ -358,25 +364,6 @@ func (p *Page) frameAt(docX, docY float64) (n *dom.Node, f *frame, x, y float64)
 		return nil, nil, 0, 0
 	}
 	return n, f, x, y + f.page.scrollY
-}
-
-// clickFrame gives a click to the frame under it.
-func (p *Page) clickFrame(docX, docY float64, focus *dom.Node) (res ClickResult, took bool) {
-	n, f, x, y := p.frameAt(docX, docY)
-	if f == nil {
-		return res, false
-	}
-	if focus != nil && focus != n {
-		p.dispatchFocus(focus, nil)
-	}
-	p.frameResult(n, f, f.page.Click(x, y, f.focus), &res)
-	if f.focus != nil {
-		res.Focus = n
-	} else {
-		res.Blur = true
-	}
-	res.Handled = true
-	return res, true
 }
 
 // keyFrame gives a key to the frame in n.

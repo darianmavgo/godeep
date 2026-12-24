@@ -61,7 +61,8 @@ type webState struct {
 	// Until when this frame waits for scripts that events start.
 	waitUntil time.Time
 	margin    margin
-	paints    uint64 // how often the page has been painted anew
+	paints    uint64            // how often the page has been painted anew
+	moved     []image.Rectangle // what a motion of the page's changed, in CSS px of it
 
 	rawBytes int
 
@@ -105,6 +106,7 @@ type webState struct {
 	hoverRect    [4]float64 // CSS doc coords: x, y, w, h
 	moveAt       time.Time  // last native mousemove sent to the page (~60 Hz)
 	mouse        mouseAt
+	pressed      bool // the page was told that the button is down
 	clickAt      time.Time
 	clickPos     [2]float64 // CSS doc coords: x, y
 	hasClickRect bool
@@ -795,7 +797,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		w.EnsureWebLayout(viewCSSW, viewCSSH)
 	}
 	scrollPx := int(math.Round(ws.scrollY * scale))
-	if ws.cacheValid && ws.inner.part.Empty() && !ws.dirtyPaint &&
+	if ws.cacheValid && ws.inner.part.Empty() && len(ws.moved) == 0 && !ws.dirtyPaint &&
 		ws.cacheSize == viewPx &&
 		ws.cacheScrollY == scrollPx &&
 		math.Abs(ws.cacheScale-scale) < 0.001 &&
@@ -811,6 +813,13 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		if !ws.inner.part.Empty() {
 			ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
 			ws.paints++
+		}
+		if len(ws.moved) > 0 { // the margin can wait for the end of it
+			begun := time.Now()
+			for _, r := range ws.moved {
+				ws.page.PaintPart(ws.cacheImg, scale, r)
+			}
+			ws.page.MovedIn(time.Since(begun))
 		}
 	} else {
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
@@ -835,6 +844,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	ws.cacheValid = true
 	ws.dirtyLayout = false
 	ws.inner.part = image.Rectangle{}
+	ws.moved = nil
 	ws.dirtyPaint = false
 	ws.cacheSize = viewPx
 	ws.cacheScrollY = scrollPx
@@ -1414,8 +1424,23 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				gtx.Execute(key.FocusCmd{Tag: tag})
 				docX := float64(e.Position.X) / scale
 				docY := float64(e.Position.Y)/scale + scrollY
-				w.click(docX, docY, e.Modifiers, nil)
+				w.click(docX, docY, e.Modifiers, nil, (*content.Page).Press)
 			}
+		case pointer.Drag: // the way of the mouse while its button is down
+			ws.mouse.at, ws.mouse.in, ws.mouse.moved = e.Position, true, true
+		case pointer.Release, pointer.Cancel:
+			if !ws.pressed {
+				return
+			}
+			ws.pressed, ws.mouse.moved = false, false
+			docX, docY := float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY
+			w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
+				if e.Kind == pointer.Cancel {
+					p.CancelPress()
+					return content.ClickResult{}
+				}
+				return p.Release(docX, docY, focused)
+			}, func(res content.ClickResult) { w.applyWebResult(res, e.Modifiers) })
 		}
 	}
 }
@@ -1724,7 +1749,9 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	case key.NamePageUp:
 		w.keyScroll(gtx, -math.Max(120, viewCSSH*0.85))
 	case key.NameSpace:
-		if e.Modifiers.Contain(key.ModShift) {
+		if n := ws.focused; n != nil && (n.Tag == "button" || n.Tag == "input") {
+			w.activateFocusedElement()
+		} else if e.Modifiers.Contain(key.ModShift) {
 			w.keyScroll(gtx, -math.Max(120, viewCSSH*0.85))
 		} else {
 			w.keyScroll(gtx, math.Max(120, viewCSSH*0.85))
@@ -1994,13 +2021,14 @@ func docRectToViewport(box [4]float64, scrollY, scale float64, size image.Point)
 func (w *Tab) ClickWeb(docX, docY float64, mods key.Modifiers) string {
 	to := ""
 	w.takeBack(-1)
-	w.click(docX, docY, mods, func(url string) { to = url })
+	w.click(docX, docY, mods, func(url string) { to = url }, (*content.Page).Click)
 	w.takeBack(-1)
 	return to
 }
 
-// click clicks the page and tells went, if there is one, where that led.
-func (w *Tab) click(docX, docY float64, mods key.Modifiers, went func(url string)) {
+// click gives the page a click, or only the press that begins one, by do, and
+// tells went, if there is one, where that led.
+func (w *Tab) click(docX, docY float64, mods key.Modifiers, went func(url string), do func(p *content.Page, docX, docY float64, focused *dom.Node) content.ClickResult) {
 	ws := &w.web
 	if went == nil {
 		went = func(string) {}
@@ -2034,8 +2062,9 @@ func (w *Tab) click(docX, docY float64, mods key.Modifiers, went func(url string
 			return
 		}
 	}
+	ws.pressed = true
 	w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
-		return p.Click(docX, docY, focused)
+		return do(p, docX, docY, focused)
 	}, func(res content.ClickResult) { went(w.applyWebResult(res, mods)) })
 }
 
@@ -2162,7 +2191,7 @@ func (w *Tab) activateFocusedElement() {
 		return
 	}
 	if x, y, bw, bh, ok := ws.page.Rect(el); ok && bw > 0 && bh > 0 {
-		w.click(x+bw/2, y+ws.scrollY+bh/2, 0, nil)
+		w.click(x+bw/2, y+ws.scrollY+bh/2, 0, nil, (*content.Page).Click)
 		return
 	}
 	if el.Tag == "a" {

@@ -1,0 +1,397 @@
+package content
+
+import (
+	"math"
+	"strconv"
+	"strings"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/layout"
+)
+
+// press is what the button of the mouse went down on, while it is down.
+type press struct {
+	held          bool
+	took          bool      // the press has done all that a click does
+	target        *dom.Node // nil over nothing
+	downPrevented bool
+	slider        *dom.Node // which follows the mouse
+	grab          float64   // from the middle of its thumb to the mouse
+	before        string    // its value
+	frame         *frame    // the one it is in
+	in            *dom.Node // and its element
+	dx, dy        float64   // and from a point in that to one in the document
+}
+
+// Click is a press and a release of the primary button at one place, in CSS
+// px of the document.
+func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
+	res := p.Press(docX, docY, currentFocus)
+	if p == nil || !p.press.held {
+		return res
+	}
+	if res.Blur {
+		currentFocus = nil
+	} else if res.Focus != nil {
+		currentFocus = res.Focus
+	}
+	up := p.Release(docX, docY, currentFocus)
+	up.Handled = up.Handled || res.Handled
+	up.Changed = up.Changed || res.Changed
+	if up.Focus == nil && !up.Blur {
+		up.Focus, up.Blur = res.Focus, res.Blur
+	}
+	if up.ScrollTo == nil {
+		up.ScrollTo = res.ScrollTo
+	}
+	return up
+}
+
+// Press handles the primary button going down. That moves the focus, takes hold
+// of a slider and opens a list; the rest is up to Release. MouseMove is told
+// of the way in between.
+func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResult) {
+	if p == nil || p.Doc == nil {
+		return res
+	}
+	p.press = press{}
+	if p.LayoutBox(p.viewportW, currentFocus) == nil {
+		return res
+	}
+	if p.MenuOpen() {
+		return p.clickMenu(docX, docY)
+	}
+	if n, f, x, y := p.frameAt(docX, docY); f != nil {
+		p.press = press{held: true, frame: f, in: n, dx: docX - x, dy: docY - y}
+		if currentFocus != nil && currentFocus != n {
+			p.dispatchFocus(currentFocus, nil)
+		}
+		return p.inFrame(p.press, f.page.Press(x, y, f.focus))
+	}
+	target := p.under(docX, docY)
+	p.press = press{held: target == nil}
+	if target == nil {
+		if currentFocus != nil {
+			p.dispatchFocus(currentFocus, nil)
+			res.Blur, res.Changed = true, true
+		}
+		return res
+	}
+	res.Handled = true
+	if layout.HasControls(target) {
+		_ = p.EnsureJS() // which works them, on a page without scripts too
+	}
+	p.keyFocus = false
+	if p.Runtime != nil && p.JSDOM != nil {
+		p.MouseMove(docX, docY)
+	}
+	p.press = press{held: true, target: target}
+	if p.Runtime != nil && p.JSDOM != nil {
+		v, _ := p.Runtime.Call("__interactDown", p.JSDOM.ID(target), p.mouseInitJSON(target, docX, docY, 1, 0, 0.5), p.mouseInitJSON(target, docX, docY, 1, 1, 0.5))
+		p.press.downPrevented = v == true
+	}
+	if p.ConsumeDOMChanged() {
+		res.Changed = true
+	}
+	if p.consumePending(&res) {
+		p.press = press{}
+		return res
+	}
+	if p.press.downPrevented {
+		return res
+	}
+	focus := func(n *dom.Node) {
+		if n != currentFocus {
+			p.dispatchFocus(currentFocus, n)
+			res.Changed = true
+		}
+		res.Focus = n
+	}
+	for cur := target; cur != nil; cur = cur.Up() {
+		switch {
+		case cur.Type != dom.TypeElement:
+		case isEditableNode(cur):
+			focus(cur)
+			return res
+		case isRange(cur):
+			if !disabledField(cur) {
+				focus(cur)
+				p.grabSlider(cur, docX)
+				res.Changed = true
+			}
+			return res
+		case cur.Tag == "select" || cur.Tag == "option":
+			sel := cur
+			for sel != nil && sel.Tag != "select" {
+				sel = sel.Parent
+			}
+			p.press.took = true
+			if sel == nil || disabledField(sel) {
+				return res
+			}
+			focus(sel)
+			res.Changed = true
+			if layout.IsMenu(sel) {
+				p.openMenu(sel)
+			} else if cur.Tag == "option" && !layout.Disabled(cur) {
+				p.choose(sel, cur, &res)
+			}
+			return res
+		case cur.Tag == "label" && p.labelTarget(cur) != nil: // the click gives it to that
+			return res
+		case takesFocus(cur):
+			focus(cur)
+			return res
+		}
+	}
+	if currentFocus != nil {
+		p.dispatchFocus(currentFocus, nil)
+		res.Blur, res.Changed = true, true
+	}
+	return res
+}
+
+// takesFocus reports whether n can have the focus.
+func takesFocus(n *dom.Node) bool {
+	if n.Type != dom.TypeElement {
+		return false
+	}
+	switch n.Tag {
+	case "input", "select", "textarea", "button":
+		return !disabledField(n) && (n.Tag != "input" || inputType(n) != "hidden")
+	case "a", "area":
+		if n.Get("href") != "" {
+			return true
+		}
+	case "iframe":
+		return true
+	case "audio", "video":
+		if layout.HasControls(n) {
+			return true
+		}
+	case "summary":
+		if n.Parent != nil && n.Parent.Tag == "details" {
+			return true
+		}
+	}
+	if isEditableNode(n) {
+		return true
+	}
+	_, err := strconv.Atoi(strings.TrimSpace(n.Get("tabindex")))
+	return err == nil
+}
+
+// Release handles the primary button coming up: a click, if that is over
+// what it went down on.
+func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickResult) {
+	if p == nil || p.Doc == nil || !p.press.held {
+		return res
+	}
+	was := p.press
+	if was.frame != nil {
+		p.press = press{}
+		return p.releaseFrame(was, docX, docY)
+	}
+	p.MouseMove(docX, docY)
+	p.press = press{}
+	target := p.under(docX, docY)
+	clicked := commonAncestor(was.target, target)
+	scripts := p.Runtime != nil && p.JSDOM != nil
+	if scripts && (target != nil || was.target != nil) {
+		id := 0
+		if target != nil {
+			id = p.JSDOM.ID(target)
+		}
+		v, _ := p.Runtime.Call("__interactUp", id, p.mouseInitJSON(target, docX, docY, 0, 0, 0), p.mouseInitJSON(target, docX, docY, 0, 1, 0))
+		if n := toIntAny(v); n != 0 { // it had captured the mouse
+			clicked = p.JSDOM.Node(n)
+		}
+	}
+	if s := was.slider; s != nil && nodeValue(s) != was.before {
+		p.dispatchSimpleEvent(s, "change", true)
+	}
+	prevented := false
+	if scripts && clicked != nil {
+		v, _ := p.Runtime.Call("__interactClick", p.JSDOM.ID(clicked), p.mouseInitJSON(clicked, docX, docY, 0, 1, 0))
+		prevented = v == true
+	}
+	res.Handled = was.target != nil
+	if p.ConsumeDOMChanged() {
+		res.Changed = true
+	}
+	if p.consumePending(&res) || prevented || was.took || was.slider != nil || clicked == nil {
+		return res
+	}
+	done := p.activate(clicked, docX, docY, currentFocus, was.downPrevented)
+	done.Changed = done.Changed || res.Changed
+	return done
+}
+
+// CancelPress forgets that the button is down.
+func (p *Page) CancelPress() {
+	if p == nil || !p.press.held {
+		return
+	}
+	was := p.press
+	p.press = press{}
+	if was.frame != nil {
+		was.frame.page.CancelPress()
+	} else if p.Runtime != nil && p.JSDOM != nil {
+		_, _ = p.Runtime.Call("__interactCancel", p.JSDOM.ID(was.target))
+	}
+}
+
+// releaseFrame lets go of the button in the frame that was pressed.
+func (p *Page) releaseFrame(was press, docX, docY float64) (res ClickResult) {
+	if was.frame.page == nil {
+		return res
+	}
+	return p.inFrame(was, was.frame.page.Release(docX-was.dx, docY-was.dy, was.frame.focus))
+}
+
+func (p *Page) inFrame(at press, in ClickResult) (res ClickResult) {
+	p.frameResult(at.in, at.frame, in, &res)
+	if at.frame.focus != nil {
+		res.Focus = at.in
+	} else {
+		res.Blur = true
+	}
+	res.Handled = true
+	return res
+}
+
+// under is the element that the mouse is over at a point of the document: the
+// root where there is nothing else.
+func (p *Page) under(docX, docY float64) *dom.Node {
+	n := p.HitTest(docX, docY)
+	if n != nil && n.Type == dom.TypeText {
+		n = n.Parent
+	}
+	if n == nil {
+		n = p.Doc.First("html")
+	}
+	return n
+}
+
+// commonAncestor is the innermost element that both a and b are in.
+func commonAncestor(a, b *dom.Node) *dom.Node {
+	for ; a != nil; a = a.Up() {
+		if a.Type != dom.TypeElement {
+			continue
+		}
+		for c := b; c != nil; c = c.Up() {
+			if c == a {
+				return a
+			}
+		}
+	}
+	return nil
+}
+
+// disabledField reports whether the control n, or the fieldset around it, is off.
+func disabledField(n *dom.Node) bool {
+	if n.HasAttr("disabled") {
+		return true
+	}
+	for in, f := n, n.Parent; f != nil; in, f = f, f.Parent {
+		if f.Tag == "fieldset" && f.HasAttr("disabled") && in != firstLegend(f) {
+			return true
+		}
+	}
+	return false
+}
+
+// firstLegend is the one whose controls stay on in a fieldset that is off.
+func firstLegend(f *dom.Node) *dom.Node {
+	for _, c := range f.Children {
+		if c.Tag == "legend" {
+			return c
+		}
+	}
+	return nil
+}
+
+func isRange(n *dom.Node) bool { return n != nil && n.Tag == "input" && inputType(n) == "range" }
+
+// sliderWay is where the middle of the thumb of a slider is at its least
+// value, in the document, and how far it can go.
+func (p *Page) sliderWay(n *dom.Node) (from, way float64, ok bool) {
+	x, _, w, _, ok := p.Rect(n)
+	b := p.boxIndex().Box(n)
+	if !ok || b == nil {
+		return 0, 0, false
+	}
+	way = b.ContentW - layout.SliderThumb
+	return x + p.scrollX + (w-b.W)/2 + b.BorderW[3] + b.Pad[3] + layout.SliderThumb/2, way, way > 0
+}
+
+// grabSlider has the slider n follow the mouse from docX on. Away from its
+// thumb, that comes there first.
+func (p *Page) grabSlider(n *dom.Node, docX float64) {
+	p.press.slider, p.press.before = n, nodeValue(n)
+	if from, way, ok := p.sliderWay(n); ok {
+		_, part := layout.RangeValue(n)
+		if off := docX - (from + part*way); math.Abs(off) <= layout.SliderThumb/2 {
+			p.press.grab = off
+		}
+	}
+	p.slide(docX)
+}
+
+// slide moves the slider that is held, if there is one.
+func (p *Page) slide(docX float64) {
+	n := p.press.slider
+	if n == nil {
+		return
+	}
+	if from, way, ok := p.sliderWay(n); ok {
+		lo, hi, _ := layout.RangeLimits(n)
+		p.setRange(n, lo+(docX-p.press.grab-from)/way*(hi-lo))
+	}
+}
+
+// setRange gives the slider n the value nearest to v that it can have, and
+// reports whether that is another one.
+func (p *Page) setRange(n *dom.Node, v float64) bool {
+	was, _ := layout.RangeValue(n)
+	v = layout.RangeNear(n, v)
+	if v == was {
+		return false
+	}
+	n.SetAttr("value", strconv.FormatFloat(v, 'f', -1, 64))
+	p.Changed()
+	p.dispatchSimpleEvent(n, "input", true)
+	return true
+}
+
+// keyRange moves the slider n by a key.
+func (p *Page) keyRange(n *dom.Node, ev KeyInputEvent, res *ClickResult) {
+	if disabledField(n) {
+		return
+	}
+	lo, hi, step := layout.RangeLimits(n)
+	if step == 0 {
+		step = (hi - lo) / 100
+	}
+	v, _ := layout.RangeValue(n)
+	switch page := max(step, (hi-lo)/10); ev.Key {
+	case "ArrowRight", "ArrowUp":
+		v += step
+	case "ArrowLeft", "ArrowDown":
+		v -= step
+	case "PageUp":
+		v += page
+	case "PageDown":
+		v -= page
+	case "Home":
+		v = lo
+	case "End":
+		v = hi
+	default:
+		return
+	}
+	if p.setRange(n, v) {
+		p.dispatchSimpleEvent(n, "change", true)
+		res.Changed = true
+	}
+}

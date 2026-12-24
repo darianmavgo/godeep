@@ -618,7 +618,17 @@ func (p *Page) RefreshStyles() {
 	styling.Unlock()
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
-	p.startMotions(res.Moves)
+	if p.startMotions(res.Moves) {
+		more := p.styler.Update(p.Doc)
+		p.Styles = p.styler.Styles
+		res.Changed = append(res.Changed, more.Changed...)
+		res.Turned = append(res.Turned, more.Turned...)
+		res.Layout = res.Layout || more.Layout
+		res.Elements += more.Elements
+	}
+	if len(res.Moves) > 0 {
+		p.beginMotions()
+	}
 	if res.Elements == 0 {
 		return
 	}
@@ -629,6 +639,7 @@ func (p *Page) RefreshStyles() {
 	if !p.boxDirty && !res.Layout && p.lastBox != nil {
 		// Only paint changed (a background, an opacity): keep the layout.
 		rebindBoxStyles(p.lastBox, p.Styles)
+		p.retransform(res.Turned)
 		return
 	}
 	p.boxDirty = true
@@ -1212,8 +1223,8 @@ func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
 // boxIndex is the index of the page's boxes as they are now.
 func (p *Page) boxIndex() *layout.Index {
 	root := p.ensureBox()
-	if p.boxes == nil || p.boxesOf != root {
-		p.boxes, p.boxesOf = layout.NewIndex(root), root
+	if p.boxes == nil || p.boxesOf != root || p.boxesMoved {
+		p.boxes, p.boxesOf, p.boxesMoved = layout.NewIndex(root), root, false
 	}
 	return p.boxes
 }

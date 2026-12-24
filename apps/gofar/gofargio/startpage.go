@@ -82,6 +82,17 @@ func startTable(st *settings.Store) settings.Table[startPrefs] {
 	return settings.ForPackage[startPrefs](st, "godeep/apps/gofar/gofargio")
 }
 
+// pagePrefs is how pages are shown, kept in godeep.db under the key pages.
+type pagePrefs struct {
+	// ReduceMotion shows the end of transitions and animations at once, and
+	// tells pages so (prefers-reduced-motion). New windows go by it.
+	ReduceMotion bool `json:"reduceMotion"`
+}
+
+func pageTable(st *settings.Store) settings.Table[pagePrefs] {
+	return settings.ForPackage[pagePrefs](st, "godeep/apps/gofar/gofargio")
+}
+
 // startTiles is what the start page shows.
 func startTiles(ctx context.Context, st *settings.Store, hist []settings.WebHistoryEntry) []shortcut {
 	if st != nil {

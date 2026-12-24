@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
+	"godeep/pkg/web/css"
 )
 
 const (
@@ -28,6 +29,9 @@ func (w *Window) loadBrowserData() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
+	if p, ok, err := pageTable(w.opt.Store).Get(ctx, "pages"); err == nil {
+		css.SetReducedMotion(ok && p.ReduceMotion)
+	}
 	if bms, err := w.opt.Store.WebBookmarks(ctx); err == nil {
 		w.bookmarks = bms
 		clear(w.bookmarkSet)

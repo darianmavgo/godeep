@@ -464,7 +464,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 			col := strings.TrimSpace(n.Get("color"))
 			if col == "" && n.HasAttr("noshade") {
-				col = "darkgray"
+				col = "#808080"
 			}
 			if col != "" {
 				hint("background-color", col)
@@ -540,6 +540,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 					consider(&Decl{Prop: a, Value: v}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 			}
+		}
+		if n.Tag == "img" {
+			imgHints(n, func(prop, val string) { consider(&Decl{Prop: prop, Value: val}, OriginAuthor, [3]int{0, 0, 0}, -2) })
 		}
 		if n.Tag == "iframe" {
 			if b := strings.ToLower(strings.TrimSpace(n.Get("frameborder"))); b == "0" || b == "no" {

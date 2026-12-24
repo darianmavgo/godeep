@@ -1,0 +1,491 @@
+package css
+
+import (
+	"image/color"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// animatable is a property that can take time to change.
+type animatable struct {
+	name string
+	// moved reports whether it goes through values between those of a and b:
+	// a length does not from or to auto.
+	moved func(a, b *Style) bool
+	// mix gives out what is between a and b, k of the way.
+	mix func(out, a, b *Style, k float64)
+}
+
+var animatables = func() []animatable {
+	var out []animatable
+	add := func(name string, moved func(a, b *Style) bool, mix func(out, a, b *Style, k float64)) {
+		out = append(out, animatable{name, moved, mix})
+	}
+	length := func(name string, of func(*Style) *Length) {
+		add(name, func(a, b *Style) bool {
+			x, y := *of(a), *of(b)
+			return x != y && x.sized() && y.sized()
+		}, func(out, a, b *Style, k float64) { *of(out) = mixLength(*of(a), *of(b), k) })
+	}
+	number := func(name string, least float64, of func(*Style) *float64) {
+		add(name, func(a, b *Style) bool { return *of(a) != *of(b) },
+			func(out, a, b *Style, k float64) { *of(out) = max(least, mixed(*of(a), *of(b), k)) })
+	}
+	hue := func(name string, of func(*Style) *color.NRGBA) {
+		add(name, func(a, b *Style) bool { return *of(a) != *of(b) },
+			func(out, a, b *Style, k float64) { *of(out) = mixColor(*of(a), *of(b), k) })
+	}
+	none := math.Inf(-1)
+	add("opacity", func(a, b *Style) bool { return a.Opacity != b.Opacity },
+		func(out, a, b *Style, k float64) { out.Opacity = min(1, max(0, mixed(a.Opacity, b.Opacity, k))) })
+	add("transform", func(a, b *Style) bool { return a.Transform != b.Transform },
+		func(out, a, b *Style, k float64) { out.Transform = mixTransform(a, b, k) })
+	add("transform-origin", func(a, b *Style) bool { return a.TransformOrigin != b.TransformOrigin }, func(out, a, b *Style, k float64) {
+		out.TransformOrigin = a.TransformOrigin
+		if k >= 0.5 {
+			out.TransformOrigin = b.TransformOrigin
+		}
+	})
+	add("visibility", func(a, b *Style) bool { return a.Visibility != b.Visibility }, func(out, a, b *Style, k float64) {
+		switch { // seen all the way, if it is at one end
+		case k <= 0:
+			out.Visibility = a.Visibility
+		case k >= 1:
+			out.Visibility = b.Visibility
+		case a.Visibility == "visible" || b.Visibility == "visible":
+			out.Visibility = "visible"
+		}
+	})
+	hue("color", func(s *Style) *color.NRGBA { return &s.Color })
+	add("background-color", func(a, b *Style) bool { return a.Background != b.Background }, func(out, a, b *Style, k float64) {
+		out.Background = mixColor(a.Background, b.Background, k)
+		out.HasBG = a.HasBG || b.HasBG
+	})
+	add("box-shadow", func(a, b *Style) bool { return !slices.Equal(a.BoxShadows, b.BoxShadows) },
+		func(out, a, b *Style, k float64) { out.BoxShadows = mixShadows(a.BoxShadows, b.BoxShadows, k) })
+	add("text-shadow", func(a, b *Style) bool { return !slices.Equal(a.TextShadows, b.TextShadows) },
+		func(out, a, b *Style, k float64) { out.TextShadows = mixShadows(a.TextShadows, b.TextShadows, k) })
+	add("filter", func(a, b *Style) bool { return !slices.Equal(a.Filters, b.Filters) },
+		func(out, a, b *Style, k float64) { out.Filters = mixFilters(a.Filters, b.Filters, k) })
+	add("backdrop-filter", func(a, b *Style) bool { return !slices.Equal(a.Backdrop, b.Backdrop) },
+		func(out, a, b *Style, k float64) { out.Backdrop = mixFilters(a.Backdrop, b.Backdrop, k) })
+	length("top", func(s *Style) *Length { return &s.Top })
+	length("right", func(s *Style) *Length { return &s.Right })
+	length("bottom", func(s *Style) *Length { return &s.Bottom })
+	length("left", func(s *Style) *Length { return &s.Left })
+	length("width", func(s *Style) *Length { return &s.Width })
+	length("height", func(s *Style) *Length { return &s.Height })
+	length("min-width", func(s *Style) *Length { return &s.MinWidth })
+	length("min-height", func(s *Style) *Length { return &s.MinHeight })
+	length("max-width", func(s *Style) *Length { return &s.MaxWidth })
+	length("max-height", func(s *Style) *Length { return &s.MaxHeight })
+	length("flex-basis", func(s *Style) *Length { return &s.FlexBasis })
+	length("line-height", func(s *Style) *Length { return &s.LineHeight })
+	length("background-position-x", func(s *Style) *Length { return &s.BG.X })
+	length("background-position-y", func(s *Style) *Length { return &s.BG.Y })
+	for i, side := range sideNames {
+		length("margin-"+side, func(s *Style) *Length { return &s.Margin[i] })
+		length("padding-"+side, func(s *Style) *Length { return &s.Padding[i] })
+		number("border-"+side+"-width", 0, func(s *Style) *float64 { return &s.BorderWidth[i] })
+		add("border-"+side+"-color", func(a, b *Style) bool { return a.BorderColors[i] != b.BorderColors[i] }, func(out, a, b *Style, k float64) {
+			out.BorderColors[i] = mixColor(a.BorderColors[i], b.BorderColors[i], k)
+			if i == 0 {
+				out.BorderColor = out.BorderColors[0]
+			}
+		})
+	}
+	for i, corner := range []string{"top-left", "top-right", "bottom-right", "bottom-left"} {
+		add("border-"+corner+"-radius", func(a, b *Style) bool { return a.corners()[i] != b.corners()[i] }, func(out, a, b *Style, k float64) {
+			c := out.corners()
+			c[i] = mixLength(a.corners()[i], b.corners()[i], k)
+			out.setCorners(c)
+		})
+	}
+	number("font-size", 0, func(s *Style) *float64 { return &s.FontSize })
+	add("font-weight", func(a, b *Style) bool { return a.FontWeight != b.FontWeight }, func(out, a, b *Style, k float64) {
+		out.FontWeight = int(math.Round(mixed(float64(a.FontWeight), float64(b.FontWeight), k)))
+	})
+	number("letter-spacing", none, func(s *Style) *float64 { return &s.LetterSpacing })
+	number("word-spacing", none, func(s *Style) *float64 { return &s.WordSpacing })
+	number("flex-grow", 0, func(s *Style) *float64 { return &s.FlexGrow })
+	number("flex-shrink", 0, func(s *Style) *float64 { return &s.FlexShrink })
+	gap := func(name string, of func(*Style) *float64) {
+		add(name, func(a, b *Style) bool { return max(*of(a), a.Gap) != max(*of(b), b.Gap) }, func(out, a, b *Style, k float64) {
+			v := max(0, mixed(max(*of(a), a.Gap), max(*of(b), b.Gap), k))
+			if out.Gap > 0 { // it stands for both
+				out.RowGap, out.ColGap, out.Gap = max(out.RowGap, out.Gap), max(out.ColGap, out.Gap), 0
+			}
+			*of(out) = v
+		})
+	}
+	gap("row-gap", func(s *Style) *float64 { return &s.RowGap })
+	gap("column-gap", func(s *Style) *float64 { return &s.ColGap })
+	number("outline-width", 0, func(s *Style) *float64 { return &s.Outline.Width })
+	number("outline-offset", none, func(s *Style) *float64 { return &s.Outline.Offset })
+	hue("outline-color", func(s *Style) *color.NRGBA { return &s.Outline.Color })
+	late := func(name string, of func(*Style) *string) { // changes half way
+		add(name, func(a, b *Style) bool { return *of(a) != *of(b) }, func(out, a, b *Style, k float64) {
+			if *of(out) = *of(a); k >= 0.5 {
+				*of(out) = *of(b)
+			}
+		})
+	}
+	late("grid-template-columns", func(s *Style) *string { return &s.GridTemplateCols })
+	late("grid-template-rows", func(s *Style) *string { return &s.GridTemplateRows })
+	for _, name := range svgAttrs {
+		add(name, func(a, b *Style) bool { return a.SVG.Get(name) != b.SVG.Get(name) }, func(out, a, b *Style, k float64) {
+			from := a
+			if k >= 0.5 {
+				from = b
+			}
+			out.setSVG(propByName[name], from.SVG.Get(name))
+		})
+	}
+	return out
+}()
+
+// Mix gives st what the property prop is between from and to, k of the way.
+// k can be less than 0 or more than 1.
+func (st *Style) Mix(prop string, from, to *Style, k float64) {
+	for i := range animatables {
+		if p := &animatables[i]; p.name == prop {
+			if p.moved(from, to) {
+				p.mix(st, from, to, k)
+			} else {
+				p.mix(st, to, to, 1)
+			}
+			return
+		}
+	}
+}
+
+// Same reports whether the property prop doesn't change from a to b, or does
+// so at once.
+func Same(prop string, a, b *Style) bool {
+	for i := range animatables {
+		if p := &animatables[i]; p.name == prop {
+			return !p.moved(a, b)
+		}
+	}
+	return true
+}
+
+func mixed(a, b, k float64) float64 { return a + (b-a)*k }
+
+// sized reports whether l is more than a word that layout gives a meaning.
+func (l Length) sized() bool { return l.Unit != UnitAuto && !l.ByContent() }
+
+var unitNames = map[Unit]string{UnitPx: "px", UnitPercent: "%", UnitEm: "em", UnitRem: "rem", UnitVw: "vw", UnitVh: "vh", UnitVmin: "vmin", UnitVmax: "vmax", UnitCh: "ch"}
+
+// expr is l as a part of calc().
+func (l Length) expr() string {
+	if l.Unit == UnitCalc {
+		return l.Expr
+	}
+	return strconv.FormatFloat(l.Value, 'f', -1, 64) + unitNames[l.Unit]
+}
+
+func mixLength(a, b Length, k float64) Length {
+	switch {
+	case k == 1 || a == b:
+		return b
+	case k == 0:
+		return a
+	case !a.sized() || !b.sized() || (a.Unit == UnitNumber) != (b.Unit == UnitNumber):
+		if k < 0.5 {
+			return a
+		}
+		return b
+	case a.Unit != UnitCalc && a.Unit == b.Unit:
+		return Length{Unit: a.Unit, Value: mixed(a.Value, b.Value, k)}
+	case a.Unit != UnitCalc && a.Value == 0:
+		if b.Unit != UnitCalc {
+			return Length{Unit: b.Unit, Value: b.Value * k}
+		}
+	case b.Unit != UnitCalc && b.Value == 0:
+		if a.Unit != UnitCalc {
+			return Length{Unit: a.Unit, Value: a.Value * (1 - k)}
+		}
+	}
+	part := func(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+	return Length{Unit: UnitCalc, Expr: "calc(" + a.expr() + " * " + part(1-k) + " + " + b.expr() + " * " + part(k) + ")"}
+}
+
+func mixColor(a, b color.NRGBA, k float64) color.NRGBA {
+	alpha := min(255, max(0, mixed(float64(a.A), float64(b.A), k)))
+	if alpha < 0.5 {
+		return color.NRGBA{}
+	}
+	one := func(x, y uint8) uint8 {
+		v := mixed(float64(x)*float64(a.A), float64(y)*float64(b.A), k) / alpha
+		return uint8(min(255, max(0, v)) + 0.5)
+	}
+	return color.NRGBA{one(a.R, b.R), one(a.G, b.G), one(a.B, b.B), uint8(alpha + 0.5)}
+}
+
+func mixShadow(a, b BoxShadow, k float64) BoxShadow {
+	out := BoxShadow{OffsetX: mixed(a.OffsetX, b.OffsetX, k), OffsetY: mixed(a.OffsetY, b.OffsetY, k), Blur: max(0, mixed(a.Blur, b.Blur, k)),
+		Spread: mixed(a.Spread, b.Spread, k), Inset: b.Inset, HasCol: b.HasCol, Color: b.Color}
+	if a.HasCol == b.HasCol {
+		out.Color = mixColor(a.Color, b.Color, k)
+	}
+	return out
+}
+
+// mixShadows goes from one list to another. What only one has comes from
+// nothing, or goes there.
+func mixShadows(a, b []BoxShadow, k float64) []BoxShadow {
+	var out []BoxShadow
+	for i := range max(len(a), len(b)) {
+		var x, y BoxShadow
+		switch {
+		case i >= len(a):
+			y = b[i]
+			x = BoxShadow{Inset: y.Inset, HasCol: true}
+			y.HasCol = true
+		case i >= len(b):
+			x = a[i]
+			y = BoxShadow{Inset: x.Inset, HasCol: true}
+			x.HasCol = true
+		case a[i].Inset != b[i].Inset:
+			if k < 0.5 {
+				return a
+			}
+			return b
+		default:
+			x, y = a[i], b[i]
+		}
+		out = append(out, mixShadow(x, y, k))
+	}
+	return out
+}
+
+func mixFilters(a, b []Filter, k float64) []Filter {
+	var out []Filter
+	for i := range max(len(a), len(b)) {
+		nothing := func(f Filter) Filter {
+			n := Filter{Op: f.Op}
+			switch f.Op {
+			case "brightness", "contrast", "opacity", "saturate":
+				n.V = 1
+			case "drop-shadow":
+				n.Shadow.HasCol = f.Shadow.HasCol
+			}
+			return n
+		}
+		var x, y Filter
+		switch {
+		case i >= len(a):
+			x, y = nothing(b[i]), b[i]
+		case i >= len(b):
+			x, y = a[i], nothing(a[i])
+		case a[i].Op != b[i].Op:
+			if k < 0.5 {
+				return a
+			}
+			return b
+		default:
+			x, y = a[i], b[i]
+		}
+		f := Filter{Op: y.Op, V: mixed(x.V, y.V, k), Shadow: mixShadow(x.Shadow, y.Shadow, k)}
+		if f.Op != "hue-rotate" {
+			f.V = max(0, f.V)
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// step is one function of a transform, with those that do the same in other
+// words written in one way.
+type step struct {
+	name string
+	args []string
+}
+
+func steps(s string) []step {
+	var out []step
+	for {
+		var f step
+		if f.name, f.args, s = nextFunc(s); f.name == "" {
+			return out
+		}
+		arg := func(i int, otherwise string) string {
+			if i < len(f.args) {
+				return f.args[i]
+			}
+			return otherwise
+		}
+		switch f.name {
+		case "translate", "translate3d":
+			f = step{"translate", []string{arg(0, "0"), arg(1, "0")}}
+		case "translatex":
+			f = step{"translate", []string{arg(0, "0"), "0"}}
+		case "translatey":
+			f = step{"translate", []string{"0", arg(0, "0")}}
+		case "translatez":
+			f = step{"translate", []string{"0", "0"}}
+		case "scale", "scale3d":
+			f = step{"scale", []string{arg(0, "1"), arg(1, arg(0, "1"))}}
+		case "scalex":
+			f = step{"scale", []string{arg(0, "1"), "1"}}
+		case "scaley":
+			f = step{"scale", []string{"1", arg(0, "1")}}
+		case "scalez":
+			f = step{"scale", []string{"1", "1"}}
+		case "rotatez":
+			f.name = "rotate"
+		case "skew":
+			f.args = []string{arg(0, "0"), arg(1, "0")}
+		case "skewx":
+			f = step{"skew", []string{arg(0, "0"), "0"}}
+		case "skewy":
+			f = step{"skew", []string{"0", arg(0, "0")}}
+		}
+		out = append(out, f)
+	}
+}
+
+// idle is the function that does nothing, for what f goes from or to.
+func (f step) idle() (step, bool) {
+	switch f.name {
+	case "translate", "skew":
+		return step{f.name, []string{"0", "0"}}, true
+	case "scale":
+		return step{f.name, []string{"1", "1"}}, true
+	case "rotate", "rotatex", "rotatey":
+		return step{f.name, []string{"0deg"}}, true
+	}
+	return step{}, false
+}
+
+func (f step) mix(to step, k float64) (string, bool) {
+	if f.name != to.name || len(f.args) != len(to.args) {
+		return "", false
+	}
+	num := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+	var args []string
+	for i := range f.args {
+		switch f.name {
+		case "translate":
+			a, ok := parseLen(f.args[i])
+			b, fine := parseLen(to.args[i])
+			if !ok || !fine {
+				return "", false
+			}
+			if l := mixLength(a, b, k); l.Unit == UnitCalc {
+				args = append(args, l.Expr)
+			} else {
+				args = append(args, l.expr())
+			}
+		case "scale":
+			a, err := strconv.ParseFloat(strings.TrimSpace(f.args[i]), 64)
+			b, wrong := strconv.ParseFloat(strings.TrimSpace(to.args[i]), 64)
+			if err != nil || wrong != nil {
+				return "", false
+			}
+			args = append(args, num(mixed(a, b, k)))
+		case "rotate", "rotatex", "rotatey", "skew":
+			a, ok := parseAngle(f.args[i])
+			b, fine := parseAngle(to.args[i])
+			if !ok || !fine {
+				return "", false
+			}
+			args = append(args, num(mixed(a, b, k))+"rad")
+		default:
+			return "", false
+		}
+	}
+	return f.name + "(" + strings.Join(args, ", ") + ")", true
+}
+
+// mixTransform is the transform between those of a and b. It never is none,
+// so that the box stays a layer all the way.
+func mixTransform(a, b *Style, k float64) string {
+	const still = "translate(0px, 0px)"
+	from, to := steps(a.Transform), steps(b.Transform)
+	var out []string
+	for i := range max(len(from), len(to)) {
+		var x, y step
+		ok := true
+		switch {
+		case i >= len(from):
+			y = to[i]
+			x, ok = y.idle()
+		case i >= len(to):
+			x = from[i]
+			y, ok = x.idle()
+		default:
+			x, y = from[i], to[i]
+		}
+		s := ""
+		if ok {
+			s, ok = x.mix(y, k)
+		}
+		if !ok {
+			return mixMatrix(a, b, k)
+		}
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return still
+	}
+	return strings.Join(out, " ")
+}
+
+// mixMatrix is for transforms that have nothing in common (CSS Transforms 1,
+// 13). What goes by the size of the box is taken to be 0, as it isn't known.
+func mixMatrix(a, b *Style, k float64) string {
+	take := func(st *Style) (move, scale [2]float64, angle float64, m [4]float64, ok bool) {
+		t, _ := st.TransformMatrix(0, 0)
+		x := [2]float64{t.A, t.B}
+		y := [2]float64{t.C, t.D}
+		if t.A*t.D-t.B*t.C == 0 {
+			return
+		}
+		scale = [2]float64{math.Hypot(x[0], x[1]), math.Hypot(y[0], y[1])}
+		if t.A*t.D-t.B*t.C < 0 { // mirrored, along the axis that says so
+			if t.A < t.D {
+				scale[0] = -scale[0]
+			} else {
+				scale[1] = -scale[1]
+			}
+		}
+		x, y = [2]float64{x[0] / scale[0], x[1] / scale[0]}, [2]float64{y[0] / scale[1], y[1] / scale[1]}
+		angle = math.Atan2(x[1], x[0])
+		sin, cos := math.Sincos(-angle)
+		m = [4]float64{x[0]*cos - x[1]*sin, x[0]*sin + x[1]*cos, y[0]*cos - y[1]*sin, y[0]*sin + y[1]*cos}
+		return [2]float64{t.E, t.F}, scale, angle, m, true
+	}
+	m0, s0, r0, t0, ok := take(a)
+	m1, s1, r1, t1, fine := take(b)
+	if !ok || !fine {
+		if k < 0.5 && a.Transform != "" {
+			return a.Transform
+		}
+		return b.Transform
+	}
+	if s0[0] < 0 && s1[1] < 0 || s0[1] < 0 && s1[0] < 0 {
+		s0[0], s0[1] = -s0[0], -s0[1]
+		if r0 += math.Pi; r0 > math.Pi {
+			r0 -= 2 * math.Pi
+		}
+	}
+	if r1-r0 > math.Pi {
+		r1 -= 2 * math.Pi
+	} else if r0-r1 > math.Pi {
+		r0 -= 2 * math.Pi
+	}
+	var t [4]float64
+	for i := range t {
+		t[i] = mixed(t0[i], t1[i], k)
+	}
+	sin, cos := math.Sincos(mixed(r0, r1, k))
+	sx, sy := mixed(s0[0], s1[0], k), mixed(s0[1], s1[1], k)
+	out := Matrix{E: mixed(m0[0], m1[0], k), F: mixed(m0[1], m1[1], k)}
+	out.A, out.B = (cos*t[0]-sin*t[1])*sx, (sin*t[0]+cos*t[1])*sx
+	out.C, out.D = (cos*t[2]-sin*t[3])*sy, (sin*t[2]+cos*t[3])*sy
+	return out.String()
+}
