@@ -131,6 +131,9 @@ func (s *Stream) frame(b []byte) error {
 		prev = &Header{Depth: 8}
 	}
 	h, existing, err := parseHeader(b, prev, &s.slots)
+	if s.last == nil && (err == errMissing || existing >= 0) {
+		return nil // nothing to begin with
+	}
 	if err != nil {
 		return err
 	}

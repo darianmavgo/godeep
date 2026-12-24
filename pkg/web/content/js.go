@@ -385,6 +385,9 @@ func (p *Page) Close() error {
 		p.ports.leave(p)
 	}
 	p.inbox.close()
+	if p.idb != nil {
+		p.idb.Leave(p)
+	}
 	if p.win != nil {
 		p.win.leave(p)
 	}
@@ -2072,67 +2075,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.parentPostMessage(fmt.Sprint(a[1]), targetOrigin)
 		}
 		return nil, nil
-	case "idbStores":
-		if p.store != nil && p.origin != "" && len(a) > 1 {
-			if list, err := p.store.WebIDBStores(p.ctxOrBG(), p.origin, fmt.Sprint(a[1])); err == nil {
-				b, _ := json.Marshal(list)
-				return string(b), nil
-			}
-		}
-		return "[]", nil
-	case "idbCreateStore":
-		if p.store != nil && p.origin != "" && len(a) > 4 {
-			_ = p.store.WebIDBCreateStore(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), toIntAny(a[4]))
-		}
-		return true, nil
-	case "idbDeleteStore":
-		if p.store != nil && p.origin != "" && len(a) > 2 {
-			_ = p.store.WebIDBDeleteStore(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
-		}
-		return true, nil
-	case "idbDeleteDB":
-		if p.store != nil && p.origin != "" && len(a) > 1 {
-			_ = p.store.WebIDBDeleteDB(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]))
-		}
-		return true, nil
-	case "idbGet":
-		if p.store != nil && p.origin != "" && len(a) > 3 {
-			if v, ok, err := p.store.WebIDBGet(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3])); err == nil && ok {
-				return v, nil
-			}
-		}
-		return nil, nil
-	case "idbPut":
-		if p.store != nil && p.origin != "" && len(a) > 4 {
-			_ = p.store.WebIDBPut(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4]))
-		}
-		return true, nil
-	case "idbDelete":
-		if p.store != nil && p.origin != "" && len(a) > 3 {
-			_ = p.store.WebIDBDelete(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
-		}
-		return true, nil
-	case "idbClear":
-		if p.store != nil && p.origin != "" && len(a) > 2 {
-			_ = p.store.WebIDBClear(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
-		}
-		return true, nil
-	case "idbGetAll":
-		if p.store != nil && p.origin != "" && len(a) > 2 {
-			if vals, err := p.store.WebIDBGetAll(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2])); err == nil {
-				b, _ := json.Marshal(vals)
-				return string(b), nil
-			}
-		}
-		return "[]", nil
-	case "idbKeys":
-		if p.store != nil && p.origin != "" && len(a) > 2 {
-			if keys, err := p.store.WebIDBKeys(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2])); err == nil {
-				b, _ := json.Marshal(keys)
-				return string(b), nil
-			}
-		}
-		return "[]", nil
+	case "idb":
+		return p.idbHost(a[1:]), nil
 	case "storageList":
 		b, _ := json.Marshal(p.LocalStorageSnapshot())
 		return string(b), nil
@@ -2483,9 +2427,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		ans.done = func() {
 			p.AddNetwork(entry)
 			if entry.Status >= 400 {
-				p.noteFailed(method, entry.Status, []byte(entry.ResBody), nil)
+				p.noteFailed(entry, start, nil)
 			} else if failure != nil {
-				p.noteFailed(method, 0, nil, failure)
+				p.noteFailed(entry, start, failure)
 			}
 			if blocked != "" {
 				p.AddConsole("error", blocked)

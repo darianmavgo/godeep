@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +47,7 @@ func TestFailedRequestIsNoted(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = io.WriteString(w, `<body>-<script>fetch("/api?who=me", { method: "POST", body: "{}" }).then((r) => r.text()).then((t) => { document.body.textContent = t; });</script>`)
+		_, _ = io.WriteString(w, `<body>-<script>fetch("/api?who=me&ctier=L&n1=5", { method: "POST", body: "{}" }).then((r) => r.text()).then((t) => { document.body.textContent = t; });</script>`)
 	}))
 	defer srv.Close()
 	var log []string
@@ -58,8 +59,9 @@ func TestFailedRequestIsNoted(t *testing.T) {
 	for end := time.Now().Add(10 * time.Second); p.Doc.First("body").TextContent() != said && time.Now().Before(end); time.Sleep(15 * time.Millisecond) {
 		p.Tick()
 	}
-	if want := "request POST answered with status 400: FAILED_PRECONDITION Precondition check failed."; len(log) != 1 || log[0] != want {
-		t.Errorf("log %q, want %q", log, want)
+	want := regexp.MustCompile(`^request POST answered with status 400: FAILED_PRECONDITION Precondition check failed\.; sent \d\d:\d\d:\d\d\.\d{3}, took \d+ ms, \d+ bytes; parameters ctier,who$`)
+	if len(log) != 1 || !want.MatchString(log[0]) {
+		t.Errorf("log %q, want %s", log, want)
 	}
 	all := p.NetworkSnapshot()
 	if last := all[len(all)-1]; last.Status != 400 || last.ResBody != said {
