@@ -784,7 +784,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		w := wins[propOpacity]
 		if !w.parsed.hasVar && w.parsed.numOK {
 			st.Opacity = w.parsed.numVal
-		} else if f, err := strconv.ParseFloat(strings.TrimSpace(strVal(propOpacity)), 64); err == nil {
+		} else if f, ok := plainNumber(strVal(propOpacity)); ok {
 			if f < 0 {
 				f = 0
 			} else if f > 1 {
@@ -916,8 +916,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if !w.parsed.hasVar && w.parsed.numOK {
 			st.ZIndex = int(w.parsed.numVal)
 			st.HasZIndex = true
-		} else if zi, err := strconv.Atoi(strings.TrimSpace(strVal(propZIndex))); err == nil {
-			st.ZIndex = zi
+		} else if zi, ok := plainNumber(strVal(propZIndex)); ok {
+			st.ZIndex = int(math.Round(zi))
 			st.HasZIndex = true
 		}
 	}
@@ -1094,7 +1094,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			low := strings.ToLower(strings.TrimSpace(strVal(propFlexGrow)))
 			if low == "unset" || low == "initial" {
 				st.FlexGrow = 0
-			} else if f, err := strconv.ParseFloat(low, 64); err == nil && f >= 0 {
+			} else if f, ok := plainNumber(low); ok && f >= 0 {
 				st.FlexGrow = f
 			}
 		}
@@ -1107,7 +1107,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			low := strings.ToLower(strings.TrimSpace(strVal(propFlexShrink)))
 			if low == "unset" || low == "initial" {
 				st.FlexShrink = 1
-			} else if f, err := strconv.ParseFloat(low, 64); err == nil && f >= 0 {
+			} else if f, ok := plainNumber(low); ok && f >= 0 {
 				st.FlexShrink = f
 			}
 		}
@@ -1121,8 +1121,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		w := wins[propOrder]
 		if !w.parsed.hasVar && w.parsed.numOK {
 			st.Order = int(w.parsed.numVal)
-		} else if ord, err := strconv.Atoi(strings.TrimSpace(strVal(propOrder))); err == nil {
-			st.Order = ord
+		} else if ord, ok := plainNumber(strVal(propOrder)); ok {
+			st.Order = int(math.Round(ord))
 		}
 	}
 	if has(propVisibility) {
@@ -2042,8 +2042,16 @@ func parseLineHeight(s string, font float64) Length {
 		}
 		return Length{Unit: UnitPx, Value: font * v / 100}
 	}
+	if v, ok := plainNumber(s); ok && v >= 0 {
+		return Length{Unit: UnitNumber, Value: v}
+	}
 	if l, ok := parseLen(s); ok {
 		switch l.Unit {
+		case UnitCalc:
+			if px, ok := Resolve(l, font, font); ok {
+				return Length{Unit: UnitPx, Value: max(px, 0)}
+			}
+			return Length{Unit: UnitAuto}
 		case UnitEm:
 			return Length{Unit: UnitPx, Value: l.Value * font}
 		case UnitRem:
@@ -2051,10 +2059,33 @@ func parseLineHeight(s string, font float64) Length {
 		}
 		return l
 	}
-	if v, err := strconv.ParseFloat(s, 64); err == nil {
-		return Length{Unit: UnitNumber, Value: v}
-	}
 	return Length{Unit: UnitAuto}
+}
+
+// plainNumber is a number without a unit, which may be a percentage (opacity)
+// or come from calc() and its like.
+func plainNumber(s string) (float64, bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if p, ok := strings.CutSuffix(s, "%"); ok && !strings.HasSuffix(p, "%") {
+		v, err := strconv.ParseFloat(p, 64)
+		return v / 100, err == nil
+	}
+	if v, err := strconv.ParseFloat(s, 64); err == nil {
+		return v, true
+	}
+	if !strings.HasSuffix(s, ")") || strings.Contains(s, "%") {
+		return 0, false
+	}
+	for i := 1; i < len(s); i++ { // 2em is no number
+		if digit := s[i-1] >= '0' && s[i-1] <= '9' || s[i-1] == '.'; digit && s[i] >= 'a' && s[i] <= 'z' {
+			return 0, false
+		}
+	}
+	l, ok := parseLen(s)
+	if !ok || l.Unit != UnitCalc {
+		return 0, false
+	}
+	return Resolve(l, 0, 0)
 }
 
 // wholeWidth is a border's width in whole pixels of the screen, at least one.

@@ -58,7 +58,7 @@ func FuzzParseColor(f *testing.F) {
 
 // The size of a drawing in its attributes can have a unit.
 func TestSVGSizeInUnits(t *testing.T) {
-	st := sheetStyle(t, "#a { font-size: 20px }", `<svg id=a width="1em" height="50%"></svg>`)
+	st := sheetStyle(t, "#x { font-size: 20px }", `<svg id=x width="1em" height="50%"></svg>`)
 	if st.Width.Unit == UnitAuto || st.Height.Unit != UnitPercent {
 		t.Errorf("width %+v and height %+v", st.Width, st.Height)
 	}
