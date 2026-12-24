@@ -219,7 +219,7 @@ func (t *tile[T]) block(row, col, w, h int) {
 				tx, mode = uvTX, uv
 			}
 			n4w, n4h := bw*2>>sub, bh*2>>sub // in 4x4 blocks
-			maxW, maxH := min(n4w, (e.miCols-col)*2+sub>>sub), min(n4h, (e.miRows-row)*2+sub>>sub)
+			maxW, maxH := min(n4w, (e.miCols-col)*2>>sub), min(n4h, (e.miRows-row)*2>>sub)
 			x0, y0 := col*8>>sub, row*8>>sub
 			stride := e.pic.stride[plane]
 			p := e.pic.p[plane]
