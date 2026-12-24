@@ -9,6 +9,7 @@ import (
 	"internal/bytealg"
 	"io/fs"
 	"net/netip"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -127,6 +128,9 @@ func readHosts() {
 
 // lookupStaticHost looks up the addresses and the canonical name for the given host from /etc/hosts.
 func lookupStaticHost(host string) ([]string, string) {
+	if localHost(host) {
+		return []string{"127.0.0.1", "::1"}, absDomainName(host)
+	}
 	hosts.Lock()
 	defer hosts.Unlock()
 	readHosts()
@@ -143,6 +147,20 @@ func lookupStaticHost(host string) ([]string, string) {
 		}
 	}
 	return nil, ""
+}
+
+// localHost reports whether host is this machine whatever name servers say
+// (RFC 6761), on GOOS=godeep, which has no hosts file for it.
+func localHost(host string) bool {
+	if runtime.GOOS != "godeep" {
+		return false
+	}
+	if len(host) > 0 && host[len(host)-1] == '.' {
+		host = host[:len(host)-1]
+	}
+	const name = "localhost"
+	n := len(host) - len(name)
+	return n >= 0 && stringsEqualFold(host[n:], name) && (n == 0 || host[n-1] == '.')
 }
 
 // lookupStaticAddr looks up the hosts for the given address from /etc/hosts.

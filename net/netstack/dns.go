@@ -20,6 +20,9 @@ func (st *Stack) LookupHost(ctx context.Context, name string) ([]netip.Addr, err
 	if ip, err := netip.ParseAddr(name); err == nil {
 		return []netip.Addr{ip}, nil
 	}
+	if isLocalhost(name) {
+		return localhost, nil
+	}
 	servers := st.Config().DNS
 	if len(servers) == 0 {
 		return nil, fmt.Errorf("lookup %s: no name servers", name)
