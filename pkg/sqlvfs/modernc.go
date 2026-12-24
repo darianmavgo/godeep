@@ -13,6 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 	mvfs "modernc.org/sqlite/vfs"
 
+	"godeep/kernel/lastwords"
 	gvfs "godeep/kernel/vfs"
 )
 
@@ -91,6 +92,9 @@ func (a *moderncAdapter) Open(name string, flags mvfs.OpenFlag) (mvfs.File, mvfs
 }
 
 func (a *moderncAdapter) Delete(name string, _ bool) error {
+	if lastwords.Dying() {
+		return errDying
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.vol.Remove(clean(name))
@@ -129,6 +133,9 @@ func (f *moderncFile) ReadAt(p []byte, off int64) (int, error) {
 }
 
 func (f *moderncFile) WriteAt(p []byte, off int64) (int, error) {
+	if lastwords.Dying() {
+		return 0, errDying
+	}
 	if f.readOnly {
 		return 0, fs.ErrPermission
 	}
@@ -138,6 +145,9 @@ func (f *moderncFile) WriteAt(p []byte, off int64) (int, error) {
 }
 
 func (f *moderncFile) Truncate(size int64) error {
+	if lastwords.Dying() {
+		return errDying
+	}
 	if f.readOnly {
 		return fs.ErrPermission
 	}
@@ -165,7 +175,7 @@ func (f *moderncFile) Close() error {
 		return nil
 	}
 	f.closed = true
-	if f.deleteOnClose {
+	if f.deleteOnClose && !lastwords.Dying() {
 		_ = f.a.vol.Remove(f.name)
 	}
 	return nil

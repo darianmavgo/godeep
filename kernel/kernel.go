@@ -114,6 +114,10 @@ type Board struct {
 	// LogLabel: save the kernel log to the writable FAT32 partition with
 	// this label (godeep/log.txt; "": don't).
 	LogLabel string
+	// ResetNow resets the machine without stopping anything. If it is set, a
+	// fatal runtime error is written to godeep/crash.txt there first
+	// (kernel/lastwords; the board calls it). nil: that isn't supported.
+	ResetNow func()
 	// Autorun is run by init alongside the desktop and the console shell:
 	// chains of shell commands, each chain in order, the chains at the same
 	// time (NativeAutorun on the Mac and under godeep.native). Run by init
@@ -338,6 +342,9 @@ func Boot(ctx context.Context, b Board) error {
 			clock:      logClock,
 		}
 		startLogd(ctx, tab, saver)
+		if b.ResetNow != nil {
+			startLastWords(ctx, tab, saver, b.ResetNow)
+		}
 		env.SaveLog = saver.save
 		cd := &confd{label: b.LogLabel, mgr: mgr, fs: env.FS, log: env.Log, clock: clockOf(env)}
 		if pn, ok := env.Net.(*cap.PendingNet); ok {

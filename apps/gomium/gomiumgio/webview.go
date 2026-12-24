@@ -79,9 +79,6 @@ type webState struct {
 	inner           innerScroll
 
 	// Instant first-paint preview shown while JS is still executing.
-	previewImg   *image.NRGBA
-	previewOp    paint.ImageOp
-	previewTitle string
 
 	// Cached painted viewport slice (paint.ImageOp).
 	cacheImg     *image.NRGBA
@@ -160,9 +157,6 @@ func (ws *webState) reset() {
 	ws.inner = innerScroll{}
 	ws.scriptFocus, ws.used = nil, false
 	ws.focused = nil
-	ws.previewImg = nil
-	ws.previewOp = paint.ImageOp{}
-	ws.previewTitle = ""
 	ws.cacheValid = false
 	ws.cacheFocused = nil
 	ws.dirtyLayout = false
@@ -181,7 +175,7 @@ func (ws *webState) reset() {
 }
 
 // pageOptions are those of a page in this tab.
-func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fetcher, onPreview func(*image.NRGBA, string)) content.Options {
+func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fetcher, onLive func(*content.Page) func(func()) bool) content.Options {
 	return content.Options{
 		ViewportWidth:  view.w,
 		ViewportHeight: view.h,
@@ -199,50 +193,10 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		DarkMode:       true,
 		AsyncImages:    true,
 		OnUpdate:       w.poke,
-		OnPreview:      onPreview,
+		OnLive:         onLive,
 		Load:           load,
-		PreviewScale:   view.scale,
 		PixelRatio:     view.scale,
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
-	}
-}
-
-// previewCallback returns a content.Options.OnPreview handler that sends the
-// styled HTML+CSS first-paint frame back to the UI goroutine and wakes it.
-func (w *Tab) previewCallback(ctx context.Context, seq int) func(*image.NRGBA, string) {
-	return func(img *image.NRGBA, title string) {
-		if img == nil {
-			return
-		}
-		select {
-		case w.previews <- loadedPreview{seq: seq, img: img, title: title}:
-			w.poke()
-		case <-ctx.Done():
-		}
-	}
-}
-
-// previewView paints the instant HTML+CSS preview image while JS finishes.
-func (w *Tab) previewView(gtx layout.Context) {
-	ws := &w.web
-	if ws.previewImg == nil {
-		return
-	}
-	size := gtx.Constraints.Max
-	if size.X <= 0 || size.Y <= 0 {
-		return
-	}
-	drawAt(gtx, ws.previewOp, ws.previewImg.Rect.Size(), 0)
-
-	// The page can't answer yet. It gets the clicks and keys when it comes.
-	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-	event.Op(gtx.Ops, &ws.viewTag)
-	for {
-		ev, ok := w.nextWebEvent(gtx)
-		if !ok {
-			return
-		}
-		w.holdEvent(gtx, ev, 0)
 	}
 }
 
@@ -1235,14 +1189,14 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		// The platform types: its key.Events' text is never typed again.
 		ws.editSeen = true
 		ws.pendingKey = ""
-		if ws.focused != nil && takesText(ws.focused) && e.Text != "" {
+		if ws.takesText(ws.focused) && e.Text != "" {
 			w.typeText(e.Text)
 		}
 	case transfer.DataEvent:
 		if r := e.Open(); r != nil {
 			b, _ := io.ReadAll(io.LimitReader(r, 4<<20))
 			r.Close()
-			if len(b) > 0 && ws.focused != nil && takesText(ws.focused) {
+			if len(b) > 0 && ws.takesText(ws.focused) {
 				w.webKeyInput(content.KeyInputEvent{Text: string(b), Paste: true})
 			}
 		}
@@ -1255,7 +1209,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 			w.webKeyUp(e)
 			return
 		}
-		if txt := printableKeyText(e); txt != "" && !ws.editSeen && ws.focused != nil && takesText(ws.focused) {
+		if txt := printableKeyText(e); txt != "" && !ws.editSeen && ws.takesText(ws.focused) {
 			// Wait a frame for this key's EditEvent before typing it.
 			if ws.pendingKey != "" {
 				w.typeText(ws.pendingKey)
@@ -1338,7 +1292,7 @@ func (w *Tab) flushPendingKey() {
 	}
 	txt := ws.pendingKey
 	ws.pendingKey = ""
-	if ws.focused != nil && takesText(ws.focused) {
+	if ws.takesText(ws.focused) {
 		w.typeText(txt)
 	}
 }
@@ -1565,7 +1519,7 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	if ws.page == nil {
 		return
 	}
-	inText := ws.focused != nil && takesText(ws.focused)
+	inText := ws.takesText(ws.focused)
 	if e.Modifiers.Contain(key.ModShortcut) {
 		switch e.Name {
 		case "C", "X":
@@ -2192,17 +2146,14 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	w.seq++
 	seq := w.seq
 	w.popups.asks = nil
-	w.web.previewImg = nil
-	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
 	w.answered.Store(false)
 	w.sentOn()
 	w.setAddress(sub.URL)
 	f := w.webFetcher(ctx)
-	onPreview := w.previewCallback(ctx, seq)
 	w.opt.Go("gomium-post", func() {
 		view := w.awaitView(ctx)
-		page, err := content.LoadFormPost(ctx, sub, w.pageOptions(ctx, load, view, f, onPreview))
+		page, err := content.LoadFormPost(ctx, sub, w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", true)))
 		finalURL := sub.URL
 		rawSize := 0
 		if page != nil {
@@ -2217,7 +2168,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
-			if page != nil {
+			if page != nil && !page.Live() { // or the window has it
 				_ = page.Close()
 			}
 			return
@@ -2277,6 +2228,6 @@ func isTextInput(n *dom.Node) bool {
 
 // takesText reports whether what is typed goes to n: a text field, or the one
 // that has the focus in a frame.
-func takesText(n *dom.Node) bool {
-	return isTextInput(n) || n != nil && n.Tag == "iframe" || content.TakesText(n)
+func (ws *webState) takesText(n *dom.Node) bool {
+	return isTextInput(n) || ws.page.Typing(n)
 }

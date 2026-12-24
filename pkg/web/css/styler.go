@@ -39,7 +39,8 @@ type Styler struct {
 	shared   map[shareKey]*Style // styles by the rules that made them
 
 	filter     ancestorFilter
-	inShadow   dom.State   // that rules in shadow trees ask for
+	inShadow   dom.State // that rules in shadow trees ask for
+	restyling  bool
 	context    bool        // a rule in a shadow tree asks what is around its host
 	containers []*dom.Node // also of shadow trees
 	settling   int         // how many of the elements around got their room only now
@@ -129,6 +130,7 @@ type record struct {
 	animated, tick    bool   // Animate changed it; it must do so again
 	frames            []stepFrames
 	self, below, next uint64 // hashes of the names selectors test, by use
+	was               was    // what they were made of
 	kids              []*dom.Node
 	has               uint64 // which RuleSet.feat.has compounds match
 	need              restyle
@@ -186,6 +188,8 @@ func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 			all = true
 		}
 	}
+	s.restyling = true // the document stays as s.has knows it
+	defer func() { s.restyling = false }()
 	if all {
 		s.rebuild(root, inherit)
 	} else if root.StyleMarks != 0 {
@@ -276,6 +280,17 @@ func (s *Styler) retryHas(n *dom.Node, rec *record) {
 	if bits == rec.has {
 		return
 	}
+	if need == restyleTree && rec.need != restyleTree {
+		var of []*about
+		for i := range s.rs.feat.has {
+			if h := &s.rs.feat.has[i]; h.below && (bits^rec.has)&(1<<(i&63)) != 0 {
+				of = append(of, &h.subject)
+			}
+		}
+		if s.restyleSubjects(n, of) {
+			need = restyleSelf
+		}
+	}
 	rec.has = bits
 	rec.need = max(rec.need, need)
 	if s.rs.feat.siblings && n.Parent != nil {
@@ -358,11 +373,12 @@ func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
 					s.has.add(c)
 				}
 				rec.need = max(rec.need, restyleSelf)
-				if below != rec.below {
+				if below != rec.below && (rec.need == restyleTree || !s.renamed(c, &rec.was)) {
 					rec.need = restyleTree
 				}
 				siblings = siblings || next != rec.next
 				rec.self, rec.below, rec.next = self, below, next
+				s.remember(c, &rec.was)
 				if rec.placedAt != 0 {
 					s.place(c, rec)
 				}
@@ -406,6 +422,9 @@ func (s *Styler) place(n *dom.Node, rec *record) {
 		default:
 			need = restyleNone
 		}
+	}
+	if need == restyleTree && rec.need != restyleTree && s.moved(n) {
+		need = restyleSelf
 	}
 	rec.need = max(rec.need, need)
 	rec.placed, rec.placedBelow, rec.placedAt = self, below, s.gen
@@ -483,7 +502,7 @@ func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
 		}
 	}
 	if n.State&f.stateUsed != 0 {
-		f.eachState(n, func(sc *stateCompound) { put(sc.u, sc.hash*uint64(sc.bits&n.State)) })
+		f.eachState(n, n.State, func(sc *stateCompound) { put(sc.u, sc.hash*uint64(sc.bits&n.State)) })
 	}
 	return self, below, next
 }
@@ -746,7 +765,7 @@ func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *Style {
 	f := &s.rs.feat
 	if fresh {
-		rec.self, rec.below, rec.next = s.names(n)
+		s.note(n, rec)
 		rec.foreign = s.foreignNames(n, rec)
 	}
 	if len(f.has) > 0 {

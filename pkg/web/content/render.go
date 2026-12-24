@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -76,6 +75,7 @@ type Options struct {
 	SoundDelay          time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
 	VideoDecoder        VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	Fullscreen          bool                                                              // the window can show an element on the full screen
+	onFull              func(on bool)                                                     // for a frame: its document asks for the full screen, or gives it back
 	MediaLog            func(string)                                                      // told the steps of playback, without names or addresses
 	NoJS                bool                                                              // disable JavaScript execution
 	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
@@ -90,8 +90,10 @@ type Options struct {
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
-	Hidden              bool       // the page opens in a tab behind another
 	policies            fetch.CSPs // of the document that this one is a part of
+	clientID            string     // see Page.clientID
+	control             *swVersion // the service worker of the page it inherits from
+	Hidden              bool       // the page opens in a tab behind another
 	Opaque              bool       // a sandbox whose origin is no other's
 	IframeDepth         int        // nesting guard for sub-frame loading
 
@@ -105,13 +107,13 @@ type Options struct {
 	// images are ready to attach, and once when the stream ends. It should
 	// only wake the owner's frame loop.
 	OnUpdate func()
-	// OnPreview is called once after HTML and CSS are ready (and async images
-	// have started) but before JavaScript executes, when the document has
-	// executable scripts. It delivers a viewport-sized rasterized preview so
-	// the UI can paint the styled page immediately while JS runs.
-	OnPreview func(img *image.NRGBA, title string)
-	// PreviewScale is how many pixels of the preview make a CSS px; 0 is 1.
-	PreviewScale float64
+	// OnLive is called when the page can be shown but its load goes on: a script
+	// has to come first, or the page has yet to settle. The page is its owner's
+	// from then on, although the load goes on. What that does to the page it hands
+	// to the function OnLive returns, which runs it where the owner uses the page,
+	// waits for its end, and reports false if the page is gone. Nil: the owner
+	// doesn't want it any more, and it is the loader's to close.
+	OnLive func(*Page) func(do func()) bool
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
@@ -179,7 +181,9 @@ type Page struct {
 	// each other, runs something on the goroutine of that page and waits for it.
 	// From its first script on, nothing else may touch the frame. It reports
 	// false if the frame has been taken away before.
-	turn func(func()) bool
+	turn   func(func()) bool
+	onLive func(*Page) func(func()) bool // Options.OnLive, until it is called
+	liveTo bool                          // it was
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -187,15 +191,16 @@ type Page struct {
 	answers             map[int]*answer // to scripts' requests under way; the page's goroutine only
 	wsMu                sync.Mutex
 	wsConns             map[int]*ws.Conn
-	swMu                sync.Mutex
-	nextSWID            int
-	sws                 map[int]*serviceWorker
+	sw                  atomic.Pointer[swHub] // set once p is one of its clients
+	clientID            string                // what service workers call p
+	unseen              atomic.Bool           // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
 	soundDelay          time.Duration
 	videoDecoder        VideoDecoderFunc
-	canFull, full       bool      // whether the page can have the full screen, and asks for it
-	fullSize            sizeState // of the window, for the full screen
+	canFull, full       bool          // whether the page can have the full screen, and asks for it
+	fullSize            sizeState     // of the window, for the full screen
+	fullUp              func(on bool) // tells the page around it
 	mediaLog            func(string)
 	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost
@@ -622,6 +627,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		soundDelay:          opt.SoundDelay,
 		videoDecoder:        opt.VideoDecoder,
 		canFull:             opt.Fullscreen,
+		fullUp:              opt.onFull,
 		mediaLog:            opt.MediaLog,
 		media:               opt.Media,
 		origin:              origin,
@@ -638,6 +644,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		opaque:              opt.Opaque,
 		charset:             opt.Charset,
+		clientID:            opt.clientID,
 		spawn:               spawner(opt.Spawn),
 	}
 	out.load = ctx
@@ -665,6 +672,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	head := doc.First("head")
 	out.bodyPolicy = metaPolicy(doc, head)
 	out.docNow()
+	out.unseen.Store(opt.Hidden)
+	out.enterSW("window", opt.control)
 	out.Title, _ = doc.Title()
 	type sheetItem struct {
 		node   *dom.Node
@@ -916,6 +925,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	for _, i := range sheetJobs {
 		sheetFroms[i] = out.from(sheetItems[i].node)
 	}
+	var engine chan struct{} // the scripts' engine starts while the sheets come
+	if hasJS && opt.OnLive != nil && opt.AsyncImages && len(sheetJobs) > 0 {
+		engine = make(chan struct{})
+		out.spawn(func(context.Context) {
+			defer close(engine)
+			_ = out.EnsureJS() // runDocumentScripts tries again, and tells
+		})
+	}
 	runPool(out.load, out.spawn, len(sheetJobs), len(sheetJobs), func(ctx context.Context, k int) {
 		i := sheetJobs[k]
 		start := time.Now()
@@ -961,8 +978,12 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sheetTexts[i], sheetReadable[i] = sheetText(b), meta.Readable
 	})
 	wg.Wait()
+	if engine != nil {
+		<-engine
+	}
 
 	if err := ctx.Err(); err != nil {
+		_ = out.Close()
 		return nil, err
 	}
 	out.cssReferrers = map[string]cssReferrer{}
@@ -1001,18 +1022,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 
 	if hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc))) {
-		if opt.OnPreview != nil && ctx.Err() == nil {
-			scale := opt.PreviewScale
-			if scale <= 0 {
-				scale = 1
-			}
-			pw := max(1, int(math.Round(vw*scale)))
-			ph := max(1, int(math.Round(vh*scale)))
-			preview := image.NewNRGBA(image.Rect(0, 0, pw, ph))
-			paint.PaintScaled(preview, out.Layout(vw), scale)
-			opt.OnPreview(preview, out.Title)
-		}
-		if err := out.runDocumentScripts(ctx, opt.Settle, staticIframes); err != nil {
+		if err := out.runDocumentScripts(ctx, opt.OnLive, opt.Settle, staticIframes); err != nil {
 			out.take(func() { out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err)) })
 		}
 		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })
@@ -1175,7 +1185,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}
-	res, err := p.fetcher.Do(p.withTop(ctx), fetch.Request{
+	res, err := p.do(ctx, fetch.Request{
 		Method:          http.MethodGet,
 		URL:             abs.String(),
 		Header:          hdr,

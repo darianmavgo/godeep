@@ -273,12 +273,7 @@ func (p *Page) releaseFrame(was press, docX, docY float64) (res ClickResult) {
 
 func (p *Page) inFrame(at press, in ClickResult) (res ClickResult) {
 	p.frameResult(at.in, at.frame, in, &res)
-	if at.frame.focus != nil {
-		res.Focus = at.in
-	} else {
-		res.Blur = true
-	}
-	res.Handled = true
+	res.Handled, res.Focus = true, at.in // keys go to its document from now on
 	return res
 }
 

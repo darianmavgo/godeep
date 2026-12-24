@@ -82,7 +82,7 @@ const (
 	fifoSlotMask = 15
 
 	iovaBase   = 0x1000_0000
-	cachedBase = 0x1_0000_0000 // + the low half of the physical address: RAM is 4 GB
+	cachedBase = 0x1_0000_0000 // picture buffers: this and the 4 GB after it
 	fifoBytes  = 12 << 20
 	bootWait   = 50 * time.Millisecond
 	jobTimeout = 500 * time.Millisecond
@@ -120,6 +120,7 @@ type Codec struct {
 	mapMu  sync.Mutex // the DART and its tables
 	dart   *dart.T8110
 	tables *dart.Tables
+	places space // where the picture buffers are, for the decoder
 	kept   []*dma.Buffer // mapped when the decoder got stuck
 	alloc  *dma.Allocator
 	line   *irq.Line
@@ -167,7 +168,7 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 		if err != nil {
 			return err
 		}
-		c := &Codec{mbox: regs(d.Reg[winMbox].Base), ctrl: regs(d.Reg[winCtrl].Base), code: regs(d.Reg[winCode].Base),
+		c := &Codec{places: space{from: cachedBase, to: cachedBase + 4<<30}, mbox: regs(d.Reg[winMbox].Base), ctrl: regs(d.Reg[winCtrl].Base), code: regs(d.Reg[winCode].Base),
 			power: regs(cfg.Power[len(cfg.Power)-1].Addr), stream: cfg.Stream, tables: tables, logf: d.Logf,
 			alloc: d.DMA.Translated(iovaBase), jobs: make(chan *job),
 			dart: &dart.T8110{Regs: regs(cfg.DART), Tunables: cfg.Tunables}}
@@ -375,13 +376,23 @@ func (c *Codec) submit(ctx context.Context, j *job) error {
 // cached allocates a picture buffer.
 func (c *Codec) cached(size int) (*dma.Buffer, error) {
 	b := dma.Cached(size, dart.PageSize)
-	b.Bus = cachedBase + b.Phys&0xffff_ffff
 	c.mapMu.Lock()
 	defer c.mapMu.Unlock()
-	if err := c.tables.Map(b.Phys, b.Size(), b.Bus); err != nil {
+	at, ok := c.places.take(uint64(b.Size()))
+	if !ok {
+		return nil, errors.New("avd: no addresses left for a picture")
+	}
+	b.Bus = at
+	err := c.tables.Map(b.Phys, b.Size(), at)
+	if err == nil {
+		err = c.dart.Invalidate(c.stream)
+	}
+	if err != nil {
+		// The address stays taken: what is mapped there isn't known.
+		c.kept = append(c.kept, b)
 		return nil, err
 	}
-	return b, c.dart.Invalidate(c.stream)
+	return b, nil
 }
 
 // release unmaps picture buffers; the garbage collector frees them.
@@ -400,6 +411,10 @@ func (c *Codec) release(bufs []*dma.Buffer) {
 	}
 	if err := c.dart.Invalidate(c.stream); err != nil {
 		c.kept = append(c.kept, bufs...)
+		return
+	}
+	for _, b := range bufs {
+		c.places.give(b.Bus)
 	}
 }
 

@@ -96,6 +96,9 @@ func settle(t *testing.T, win *Window) {
 		}
 		break
 	}
+	for _, tb := range win.tabs {
+		tb.takeBack(-1)
+	}
 }
 
 // open makes a window on target and waits for its page and images; it

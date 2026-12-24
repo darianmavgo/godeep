@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,14 +18,14 @@ import (
 
 // loadTarget loads target for a tab: a built-in page, or an answer of the web
 // or a file, which is shown (HTML, text, pictures) or else saved.
-func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, onPreview func(*image.NRGBA, string)) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
+func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	f := w.webFetcher(ctx)
 	trimmed := strings.TrimSpace(target)
 	if trimmed == "" {
 		trimmed = HomeURL
 	}
 	if trimmed == "about:blank" {
-		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, load, view, f, onPreview))
+		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push)))
 		return p, nil, 0, trimmed, err
 	}
 	if isBuiltInURL(trimmed) {
@@ -72,7 +71,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 			}
 			return nil, dl, len(res.Body), finalURL, nil
 		}
-		opt := w.pageOptions(ctx, load, view, f, onPreview)
+		opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
 		if _, own := content.Markup(ct, finalURL, res.Body); !own {
 			opt.Header = res.Header // else the page is Gomium's own, which shows the file
 		}
@@ -112,7 +111,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 	if !content.Shown(ct, raw) {
 		return nil, nil, 0, norm, fmt.Errorf("%s isn't a page, a picture or text", localPath)
 	}
-	opt := w.pageOptions(ctx, load, view, f, nil)
+	opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, norm, push))
 	var markup string
 	markup, opt.Charset = content.DocumentMarkup(ct, pageURL, raw)
 	p, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, opt)

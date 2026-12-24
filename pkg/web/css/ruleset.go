@@ -253,6 +253,10 @@ type features struct {
 	// Names some selector tests. A change to any other class, id or
 	// attribute styles nothing.
 	class, id, attr map[string]featUse
+	// under are what the rules style that test a name on an ancestor, by that
+	// name: .class, #id or [attribute.
+	under map[string]*subjects
+	rule  subjectRule // being collected
 	// moved are compounds whose match depends on an element's siblings
 	// (:first-child, or right of + and ~), without that condition; full has it.
 	moved compoundSet
@@ -284,6 +288,7 @@ const (
 type hasCompound struct {
 	full, stripped Compound
 	below          bool
+	subject        about
 }
 
 type stateCompound struct {
@@ -291,6 +296,7 @@ type stateCompound struct {
 	bits dom.State
 	u    featUse
 	hash uint64
+	of   about
 }
 
 // compoundSet finds the compounds that match an element.
@@ -305,11 +311,12 @@ type looseCompound struct {
 	below bool // it styles descendants of what it matches
 	full  Selector
 	id    uint64 // in its set
+	of    about
 }
 
-func (cs *compoundSet) add(c Compound, below bool, full Selector) {
+func (cs *compoundSet) add(c Compound, below bool, full Selector, of about) {
 	cs.count++
-	lc := looseCompound{c, below, full, cs.count}
+	lc := looseCompound{c, below, full, cs.count, of}
 	key := ""
 	switch {
 	case c.ID != "":
@@ -437,6 +444,7 @@ func (f *features) collect(rules []Rule) {
 		f.attr[k] = u
 	}
 	for i := range rules {
+		f.rule = newSubjectRule(&rules[i].Sel)
 		f.selector(&rules[i].Sel, 0, false)
 	}
 }
@@ -470,7 +478,7 @@ func (f *features) selector(sel *Selector, outer featUse, alone bool) {
 			for from > 0 && (sel.Combs[from-1] == '+' || sel.Combs[from-1] == '~') {
 				from--
 			}
-			f.moved.add(strip(*c, isMoving), u&useBelow != 0, Selector{Parts: sel.Parts[from : i+1], Combs: sel.Combs[from:i]})
+			f.moved.add(strip(*c, isMoving), u&useBelow != 0, Selector{Parts: sel.Parts[from : i+1], Combs: sel.Combs[from:i]}, f.rule.of())
 		}
 		f.compound(c, u, alone)
 	}
@@ -479,23 +487,30 @@ func (f *features) selector(sel *Selector, outer featUse, alone bool) {
 func (f *features) compound(c *Compound, u featUse, alone bool) {
 	if c.ID != "" {
 		f.id[c.ID] |= u
+		f.addUnder("#"+c.ID, u)
 	}
 	for _, cl := range c.Classes {
 		f.class[cl] |= u
+		f.addUnder("."+cl, u)
 	}
 	for _, a := range c.Attrs {
 		f.attr[strings.ToLower(a.Name)] |= u
+		f.addUnder("["+strings.ToLower(a.Name), u)
 	}
 	for i := range c.Pseudos {
 		p := &c.Pseudos[i]
 		for _, a := range pseudoAttrs[p.Name] {
 			f.attr[a] |= u
+			f.addUnder("["+a, u)
 		}
 		if p.Name == "has" {
 			continue
 		}
 		for j := range p.Args {
+			around := f.rule.around
+			f.rule.around = around || len(p.Args[j].Parts) > 1
 			f.selector(&p.Args[j], u, len(p.Args[j].Parts) == 1)
+			f.rule.around = around
 		}
 	}
 	if alone {
@@ -504,13 +519,13 @@ func (f *features) compound(c *Compound, u featUse, alone bool) {
 	f.stateful(*c, u)
 	below := u&useBelow != 0
 	if anyPseudo(*c, isMoving) {
-		f.moved.add(strip(*c, isMoving), below, Selector{Parts: []Compound{*c}})
+		f.moved.add(strip(*c, isMoving), below, Selector{Parts: []Compound{*c}}, f.rule.of())
 	}
 	if anyPseudo(*c, isEmpty) {
-		f.empty.add(strip(*c, isEmpty), below, Selector{})
+		f.empty.add(strip(*c, isEmpty), below, Selector{}, f.rule.of())
 	}
 	if anyPseudo(*c, isHas) {
-		f.has = append(f.has, hasCompound{full: *c, stripped: strip(*c, isHas), below: below})
+		f.has = append(f.has, hasCompound{full: *c, stripped: strip(*c, isHas), below: below, subject: f.rule.of()})
 		eachHas(*c, func(p *Pseudo) {
 			for j := range p.Args {
 				arg := &p.Args[j]
@@ -608,7 +623,7 @@ func (f *features) stateful(c Compound, u featUse) {
 		f.state = map[string][]stateCompound{}
 	}
 	f.count++
-	f.state[key] = append(f.state[key], stateCompound{c, bits, u, stateHash(f.count)})
+	f.state[key] = append(f.state[key], stateCompound{c, bits, u, stateHash(f.count), f.rule.of()})
 }
 
 // stateHash makes a hash of a small number, such that sums of them differ.
@@ -619,11 +634,11 @@ func stateHash(n uint64) uint64 {
 	return n ^ n>>31
 }
 
-// eachState calls fn for the compounds that a change of n's state is about.
-func (f *features) eachState(n *dom.Node, fn func(*stateCompound)) {
+// eachState calls fn for the compounds that a change of these states of n is about.
+func (f *features) eachState(n *dom.Node, of dom.State, fn func(*stateCompound)) {
 	try := func(list []stateCompound) {
 		for i := range list {
-			if sc := &list[i]; sc.bits&n.State != 0 && matchCompound(&sc.c, n, nil) {
+			if sc := &list[i]; sc.bits&of != 0 && matchCompound(&sc.c, n, nil) {
 				fn(sc)
 			}
 		}

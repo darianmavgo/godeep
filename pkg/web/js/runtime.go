@@ -574,6 +574,7 @@ type Settling struct {
 	r                       *Runtime
 	limit, start, nextFrame time.Duration
 	deadline                time.Time
+	Hidden                  bool // nobody sees the page: no animation frames
 }
 
 // Settling starts one.
@@ -609,7 +610,7 @@ func (s *Settling) Step(ctx context.Context, budget time.Duration) (done bool, s
 		if r.runDue() {
 			continue
 		}
-		if len(r.rafs) > 0 && r.clock.Now() >= s.nextFrame {
+		if len(r.rafs) > 0 && !s.Hidden && r.clock.Now() >= s.nextFrame {
 			r.Frame()
 			s.nextFrame = r.clock.Now() + frameTime
 			continue
@@ -631,7 +632,7 @@ func (s *Settling) Step(ctx context.Context, budget time.Duration) (done bool, s
 				}
 			}
 		}
-		if len(r.rafs) > 0 && (next < 0 || s.nextFrame < next) {
+		if len(r.rafs) > 0 && !s.Hidden && (next < 0 || s.nextFrame < next) {
 			next = s.nextFrame
 		}
 		if r.virtual != nil && next >= 0 && r.pending == 0 {

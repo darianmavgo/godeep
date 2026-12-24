@@ -16,7 +16,10 @@ func randomSelector(r *rand.Rand) string {
 		if r.IntN(2) == 0 || s == "" {
 			s += fmt.Sprintf(".c%d", r.IntN(6))
 		}
-		switch r.IntN(42) {
+		switch r.IntN(43) {
+		case 42:
+			c := r.IntN(6)
+			s += fmt.Sprintf(":where(.c%d, .c%d *)", c, c)
 		case 34:
 			s += fmt.Sprintf(":is(.c%d:has(.c%d) .c%d)", r.IntN(6), r.IntN(6), r.IntN(6))
 		case 35:
@@ -282,8 +285,8 @@ func TestStylerRestylesOnlyWhatChanged(t *testing.T) {
 		t.Errorf("names no rule tests: %d restyled", n)
 	}
 	doc.First("ul").SetAttr("class", "open")
-	if res := s.Update(doc); res.Elements != 1001 || !res.Layout {
-		t.Errorf("a class rules look for on an ancestor: %d restyled, layout %v", res.Elements, res.Layout)
+	if res := s.Update(doc); res.Elements != 501 || !res.Layout {
+		t.Errorf("a class rules look for on an ancestor: %d restyled, layout %v, want it and the items", res.Elements, res.Layout)
 	}
 }
 

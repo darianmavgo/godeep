@@ -2,776 +2,1201 @@ package content
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
+	"slices"
 	"strings"
-	"time"
-	"unicode/utf8"
+	"sync"
 
-	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
 )
 
-// serviceWorker is a single registered W3C Service Worker mapped 1-to-1 to a
-// supervised goroutine owning its own QuickJS runtime and channel mailbox.
-type serviceWorker struct {
-	id        int
-	scriptURL string
-	scope     string
-	state     string
-	page      *Page
-	ctx       context.Context
-	cancel    context.CancelFunc
-	ch        chan swCmd
-	done      chan struct{}
+// Service workers (W3C Service Workers). A registration belongs to an origin and
+// is shared by all pages of the profile. Its workers are workers like others
+// (worker.go) which nobody owns: one runs with the page that first needs it, ends
+// with that page, and is started again when it has something to do. The script
+// side is prelude/44_serviceworker.js.
+
+// swHub has the registrations of a profile and the pages they are for.
+type swHub struct {
+	// telling is held while pages are told of a change, so that they hear of
+	// all in one order. No page's goroutine takes it.
+	telling sync.Mutex
+
+	mu      sync.Mutex // for all below, and in swReg and swVersion
+	last    int
+	regs    []*swReg
+	jobs    map[string]*sync.Mutex // by origin and scope: one at a time
+	clients map[*Page]*swClient
+	caches  map[int]*swCache
+	cached  int // bytes in all of them
 }
 
-type swCmd struct {
-	kind       string // "fetch", "message", "unregister"
-	method     string
-	url        string
-	mode       string // of the page's request, as are the credentials
-	creds      string
-	headers    map[string]string
-	body       []byte
-	dataJSON   string
-	fetchReply chan swFetchReply
-	errReply   chan error
+type swReg struct {
+	id                          int
+	origin, scope, cache        string
+	installing, waiting, active *swVersion
+	gone                        bool // unregistered, but pages may still have its worker
+	preload                     bool
+	preloadHeader               string
 }
 
-type swFetchReply struct {
-	handled bool
-	res     *fetch.Response
-	err     error
+// swVersion is one script of a registration: a ServiceWorker.
+type swVersion struct {
+	id      int
+	reg     *swReg
+	url     string
+	module  bool
+	source  string
+	header  http.Header       // it came with
+	imports map[string]string // what importScripts got
+	state   string
+	skip    bool // skipWaiting
+	fetches bool // it listens for fetches
+	w       *worker
 }
 
-const swGlobalPrelude = `
-(() => {
-  const g = globalThis;
-  g.self = g;
+type swClient struct {
+	id, url, kind, frame string
+	seq                  int
+	origin               string
+	control              *swVersion
+}
 
-  // Bodies cross to Go and back as base64, for they may be any bytes.
-  const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 4096) s += String.fromCharCode(...u8.subarray(i, i + 4096)); return btoa(s); };
-  const fromB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+// swError is an error that scripts get.
+type swError struct{ kind, msg string }
 
-  class ExtendableEvent extends Event {
-    constructor(type, init) {
-      super(type, init);
-      this._promises = [];
-    }
-    waitUntil(p) {
-      if (p && typeof p.then === "function") this._promises.push(p);
-    }
-  }
-  class FetchEvent extends ExtendableEvent {
-    constructor(type, init) {
-      super(type, init);
-      init = init || {};
-      this.request = init.request || new Request("");
-      this.clientId = init.clientId || "client-1";
-      this.resultingClientId = "";
-      this._respondPromise = null;
-      this._responded = false;
-    }
-    respondWith(r) {
-      if (this._responded) throw new DOMException("Already responded", "InvalidStateError");
-      this._responded = true;
-      this._respondPromise = Promise.resolve(r);
-    }
-  }
-  g.ExtendableEvent = ExtendableEvent;
-  g.FetchEvent = FetchEvent;
+func (e *swError) Error() string { return e.kind + ": " + e.msg }
 
-  const clientObj = {
-    id: "client-1",
-    type: "window",
-    url: g.__swScope || "",
-    frameType: "top-level",
-    postMessage(data) {
-      if (typeof g.__swClientPostMessage === "function") {
-        g.__swClientPostMessage(JSON.stringify(data === undefined ? null : data));
-      }
-    },
-  };
-  g.clients = {
-    claim() { return Promise.resolve(); },
-    matchAll() { return Promise.resolve([clientObj]); },
-    get(id) { return Promise.resolve(id === clientObj.id ? clientObj : undefined); },
-    openWindow() { return Promise.resolve(null); },
-  };
-  g.skipWaiting = () => Promise.resolve();
-  g.registration = {
-    scope: g.__swScope || "",
-    active: { scriptURL: g.__swScriptURL || "", state: "activated" },
-    installing: null,
-    waiting: null,
-    update() { return Promise.resolve(g.registration); },
-    unregister() { return Promise.resolve(true); },
-  };
+func (b *BroadcastBus) serviceWorkers() *swHub {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.sw == nil {
+		b.sw = &swHub{jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
+	}
+	return b.sw
+}
 
-  g.importScripts = (...urls) => {
-    for (const u of urls) {
-      if (typeof g.__swImportScript === "function") {
-        const src = g.__swImportScript(String(u));
-        if (typeof src === "string" && src) (0, eval)(src);
-      }
-    }
-  };
+// swHub is the hub of p's profile. Only p's goroutine may call it.
+func (p *Page) swHub() *swHub {
+	if h := p.sw.Load(); h != nil {
+		return h
+	}
+	if p.broadcast == nil {
+		p.broadcast = NewBroadcastBus()
+		p.broadcast.Register(p)
+	}
+	kind := "window"
+	if p.self != nil {
+		kind = p.self.kind()
+	}
+	p.enterSW(kind, nil)
+	return p.sw.Load()
+}
 
-  // Override fetch inside the Service Worker so it calls Go's fetcher directly
-  // without re-entering Service Worker interception.
-  g.fetch = (input, init) => {
-    try {
-      const req = input instanceof Request ? input : new Request(input, init);
-      const hdrs = {};
-      if (req.headers && typeof req.headers.forEach === "function") {
-        req.headers.forEach((v, k) => { hdrs[k] = v; });
-      }
-      const sent = req._body;
-      const body64 = !sent ? "" : toB64(sent.bytes ? sent.bytes : new TextEncoder().encode(sent.text || ""));
-      const raw = g.__swFetchSync(req.method || "GET", req.url || "", JSON.stringify(hdrs), body64, req.mode, req.credentials);
-      const parsed = JSON.parse(raw);
-      if (!parsed.ok) return Promise.reject(new TypeError(parsed.err || "Failed to fetch"));
-      const body = parsed.bodyB64 ? fromB64(parsed.bodyB64) : (parsed.body || "");
-      const opaque = parsed.type === "opaque", status = opaque ? 200 : parsed.status || 200;
-      const resp = new Response(opaque || [204, 205, 304].includes(status) ? null : body, { status, headers: parsed.headers || {} });
-      if (parsed.type) resp._r.type = parsed.type;
-      if (opaque) resp._r.status = 0;
-      Object.defineProperty(resp, "url", { value: parsed.url || req.url || "", configurable: true });
-      return Promise.resolve(resp);
-    } catch (e) {
-      return Promise.reject(e);
-    }
-  };
-
-  g.__swLifecycleDone = false;
-  g.__swLifecycleErr = "";
-  g.__swRunLifecycle = (type) => {
-    g.__swLifecycleDone = false;
-    g.__swLifecycleErr = "";
-    const ev = new ExtendableEvent(type);
-    const handler = g["on" + type];
-    try {
-      if (typeof handler === "function") handler.call(g, ev);
-      g.dispatchEvent(ev);
-    } catch (e) {
-      g.__swLifecycleErr = String(e && e.message ? e.message : e);
-      g.__swLifecycleDone = true;
-      return;
-    }
-    Promise.all(ev._promises).then(
-      () => { g.__swLifecycleDone = true; },
-      (e) => { g.__swLifecycleErr = String(e && e.message ? e.message : e); g.__swLifecycleDone = true; }
-    );
-  };
-
-  g.__swFetchDone = false;
-  g.__swFetchResult = "";
-  g.__swRunFetch = (method, url, hdrJSON, body64, mode, credentials) => {
-    g.__swFetchDone = false;
-    g.__swFetchResult = "";
-    let hdrs = {};
-    try { hdrs = JSON.parse(hdrJSON || "{}"); } catch (_) {}
-    const init = { method: method || "GET", headers: hdrs, mode, credentials };
-    if (body64 && init.method !== "GET" && init.method !== "HEAD") init.body = fromB64(body64);
-    const req = new Request(url, init);
-    const ev = new FetchEvent("fetch", { request: req, clientId: "client-1" });
-    try {
-      if (typeof g.onfetch === "function") g.onfetch.call(g, ev);
-      g.dispatchEvent(ev);
-    } catch (e) {
-      g.__swFetchResult = JSON.stringify({ handled: false, err: String(e) });
-      g.__swFetchDone = true;
-      return;
-    }
-    if (!ev._responded || !ev._respondPromise) {
-      g.__swFetchResult = JSON.stringify({ handled: false });
-      g.__swFetchDone = true;
-      return;
-    }
-    ev._respondPromise.then((resp) => {
-      if (!resp || resp.type === "error") {
-        g.__swFetchResult = JSON.stringify({ handled: false });
-        g.__swFetchDone = true;
-        return;
-      }
-      const outHdrs = {};
-      if (resp.headers && typeof resp.headers.forEach === "function") {
-        resp.headers.forEach((v, k) => { outHdrs[k] = v; });
-      }
-      const finish = (bytes) => {
-        g.__swFetchResult = JSON.stringify({
-          handled: true,
-          status: resp.status || 200,
-          url: resp.url || url,
-          headers: outHdrs,
-          bodyB64: bytes ? toB64(new Uint8Array(bytes)) : "",
-          type: resp.type === "default" ? "" : resp.type,
-        });
-        g.__swFetchDone = true;
-      };
-      if (typeof resp.arrayBuffer === "function") {
-        resp.arrayBuffer().then(finish, (e) => {
-          g.__swFetchResult = JSON.stringify({ handled: true, status: 500, url, headers: {}, body: "", err: String(e) });
-          g.__swFetchDone = true;
-        });
-      } else {
-        finish("");
-      }
-    }, (e) => {
-      g.__swFetchResult = JSON.stringify({ handled: false, err: String(e) });
-      g.__swFetchDone = true;
-    });
-  };
-
-  g.__swRunMessage = (dataJSON) => {
-    let data = null;
-    try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
-    const ev = new MessageEvent("message", { data, origin: g.__swOrigin || "", source: clientObj });
-    if (typeof g.onmessage === "function") g.onmessage.call(g, ev);
-    g.dispatchEvent(ev);
-  };
-})();
-`
-
-func (sw *serviceWorker) run(scriptSrc string, initReply chan<- error) {
-	defer close(sw.done)
-	rt, err := js.New(js.Options{})
-	if err != nil {
-		initReply <- err
+// enterSW makes p a client, which the service worker for its address controls, or
+// that of the page it inherits from.
+func (p *Page) enterSW(kind string, from *swVersion) {
+	if p.broadcast == nil || p.sw.Load() != nil {
 		return
 	}
-	defer rt.Close()
-	rt.TaskTimeout = 5 * time.Second
-	swDoc, _ := dom.ParseString("")
-	js.BindDOM(rt, swDoc, nil)
-	if err := rt.RunPrelude(); err != nil {
-		initReply <- fmt.Errorf("service worker runtime prelude: %w", err)
+	p.hub() // which others may want
+	h := p.broadcast.serviceWorkers()
+	c := &swClient{id: p.clientID, url: p.URL, kind: kind, frame: "top-level", origin: p.origin, control: from}
+	if c.id == "" {
+		c.id = newClientID()
+	}
+	switch {
+	case kind != "window":
+		c.frame = "none"
+	case p.iframeDepth > 0:
+		c.frame = "nested"
+	}
+	h.mu.Lock()
+	var due *swReg
+	if from == nil && kind != "service" && p.origin != "" && !p.opaque {
+		if reg := h.match(p.origin, p.URL); reg != nil {
+			c.control = reg.active
+			if reg.waiting != nil && !h.used(reg.active) {
+				due = reg
+			}
+		}
+	}
+	h.last++
+	c.seq = h.last
+	h.clients[p] = c
+	h.mu.Unlock()
+	p.sw.Store(h)
+	if due != nil {
+		p.spawn(func(context.Context) { h.activate(p, due) })
+	}
+}
+
+func newClientID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// leaveSW ends the workers that run with p, and what waits for p to be gone.
+func (p *Page) leaveSW() {
+	h := p.sw.Load()
+	if h == nil {
 		return
 	}
-
-	origin := ""
-	if u, err := url.Parse(sw.scriptURL); err == nil && u.Scheme != "" && u.Host != "" {
-		origin = u.Scheme + "://" + u.Host
+	h.mu.Lock()
+	c := h.clients[p]
+	delete(h.clients, p)
+	h.closeCaches(p)
+	var end []*worker
+	var due []*swReg
+	for _, reg := range h.regs {
+		for _, v := range []*swVersion{reg.installing, reg.waiting, reg.active} {
+			if v != nil && v.w != nil && v.w.boss == p {
+				end = append(end, v.w)
+			}
+		}
+		if c != nil && c.control != nil && c.control == reg.active && !h.used(reg.active) && (reg.gone || reg.waiting != nil) {
+			due = append(due, reg)
+		}
 	}
-	cfgJSON, _ := json.Marshal(map[string]string{
-		"scope":     sw.scope,
-		"scriptURL": sw.scriptURL,
-		"origin":    origin,
-	})
-	_ = rt.Eval(fmt.Sprintf(`(() => { const c = %s; globalThis.__swScope = c.scope; globalThis.__swScriptURL = c.scriptURL; globalThis.__swOrigin = c.origin; })();`, string(cfgJSON)), "sw-config.js")
-
-	_ = rt.Register("__swClientPostMessage", func(a []any) (any, error) {
-		if len(a) == 0 || sw.page == nil {
-			return nil, nil
+	var other *Page
+	for q, c := range h.clients {
+		if c.kind == "window" && len(due) > 0 && c.origin == due[0].origin && !q.inbox.closed() {
+			other = q
 		}
-		dataJSON := fmt.Sprint(a[0])
-		pageRT := sw.page.Runtime
-		if pageRT == nil {
-			return nil, nil
-		}
-		pageRT.Post(func() {
-			_, _ = pageRT.Call("__swClientMsg", sw.id, dataJSON)
-		})
-		return nil, nil
-	})
-
-	_ = rt.Register("__swImportScript", func(a []any) (any, error) {
-		if len(a) == 0 || sw.page == nil || sw.page.fetcher == nil {
-			return "", nil
-		}
-		ref := fmt.Sprint(a[0])
-		base, _ := url.Parse(sw.scriptURL)
-		u, err := url.Parse(ref)
-		if err != nil {
-			return "", err
-		}
-		if base != nil {
-			u = base.ResolveReference(u)
-		}
-		res, err := sw.page.fetcher.Do(sw.page.withTop(sw.ctx), fetch.Request{Method: http.MethodGet, URL: u.String(), Dest: "script", Mode: "no-cors", InitiatorOrigin: sw.page.initiator()})
-		if err != nil {
-			return "", err
-		}
-		return string(res.Body), nil
-	})
-
-	_ = rt.Register("__swFetchSync", func(a []any) (any, error) {
-		if len(a) < 4 || sw.page == nil || sw.page.fetcher == nil {
-			return `{"ok":false,"err":"no fetcher"}`, nil
-		}
-		method := strings.ToUpper(strings.TrimSpace(fmt.Sprint(a[0])))
-		if method == "" {
-			method = http.MethodGet
-		}
-		rawURL := fmt.Sprint(a[1])
-		hdrJSON := fmt.Sprint(a[2])
-		body, err := base64.StdEncoding.DecodeString(fmt.Sprint(a[3]))
-		if err != nil {
-			return `{"ok":false,"err":"Failed to fetch"}`, nil
-		}
-		base, _ := url.Parse(sw.scriptURL)
-		u, err := url.Parse(rawURL)
-		if err != nil {
-			b, _ := json.Marshal(map[string]any{"ok": false, "err": err.Error()})
-			return string(b), nil
-		}
-		if base != nil {
-			u = base.ResolveReference(u)
-		}
-		hdr := make(http.Header)
-		if hdrJSON != "" && hdrJSON != "{}" {
-			var m map[string]string
-			if json.Unmarshal([]byte(hdrJSON), &m) == nil {
-				for k, v := range m {
-					if !fetch.ForbiddenHeader(k, v) {
-						hdr.Set(k, v)
-					}
+	}
+	h.mu.Unlock()
+	for _, w := range end {
+		w.end()
+	}
+	for _, reg := range due {
+		if other != nil {
+			other.spawn(func(context.Context) {
+				if h.isGone(reg) {
+					h.clear(reg)
+				} else {
+					h.activate(other, reg)
 				}
-			}
-		}
-		mode, creds := "cors", "same-origin"
-		if len(a) > 5 {
-			if m := fmt.Sprint(a[4]); m == "no-cors" || m == "same-origin" {
-				mode = m
-			}
-			if c := fmt.Sprint(a[5]); c == "omit" || c == "include" {
-				creds = c
-			}
-		}
-		res, err := sw.page.fetcher.Do(sw.page.withTop(sw.ctx), fetch.Request{
-			Method:          method,
-			URL:             u.String(),
-			Header:          hdr,
-			Body:            body,
-			Credentials:     creds,
-			InitiatorOrigin: sw.page.initiator(),
-			Mode:            mode,
-			Dest:            "empty",
-		})
-		var bad *fetch.StatusError // an answer all the same
-		if err != nil && !(errors.As(err, &bad) && res != nil) {
-			b, _ := json.Marshal(map[string]any{"ok": false, "err": "Failed to fetch"})
-			return string(b), nil
-		}
-		outHdr := map[string]string{}
-		if res.Type == "opaque" {
-			return `{"ok":true,"type":"opaque"}`, nil
-		}
-		for k, vs := range fetch.Readable(res.Type, res.Header, creds == "include") {
-			if len(vs) > 0 {
-				outHdr[strings.ToLower(k)] = strings.Join(vs, ", ")
-			}
-		}
-		out := map[string]any{
-			"ok":      true,
-			"status":  res.StatusCode,
-			"type":    res.Type,
-			"url":     res.URL,
-			"headers": outHdr,
-		}
-		if utf8.Valid(res.Body) {
-			out["body"] = string(res.Body)
-		} else {
-			out["bodyB64"] = base64.StdEncoding.EncodeToString(res.Body)
-		}
-		b, _ := json.Marshal(out)
-		return string(b), nil
-	})
-
-	if err := rt.Eval(swGlobalPrelude, "sw-prelude.js"); err != nil {
-		initReply <- fmt.Errorf("service worker prelude: %w", err)
-		return
-	}
-	if err := rt.Eval(scriptSrc, sw.scriptURL); err != nil {
-		initReply <- fmt.Errorf("service worker eval: %w", err)
-		return
-	}
-	rt.Tick(false)
-
-	runLifecycle := func(name string) error {
-		if _, err := rt.Call("__swRunLifecycle", name); err != nil {
-			return err
-		}
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
-			rt.Tick(false)
-			if v, _ := rt.EvalAny(`!!globalThis.__swLifecycleDone`); v == true {
-				if errV, _ := rt.EvalAny(`globalThis.__swLifecycleErr || ""`); errV != nil {
-					if errStr, ok := errV.(string); ok && errStr != "" {
-						return errors.New(errStr)
-					}
-				}
-				return nil
-			}
-			select {
-			case <-sw.ctx.Done():
-				return sw.ctx.Err()
-			case <-time.After(5 * time.Millisecond):
-			}
-		}
-		return nil
-	}
-
-	if err := runLifecycle("install"); err != nil {
-		initReply <- fmt.Errorf("service worker install: %w", err)
-		return
-	}
-	if err := runLifecycle("activate"); err != nil {
-		initReply <- fmt.Errorf("service worker activate: %w", err)
-		return
-	}
-	sw.state = "activated"
-	initReply <- nil
-
-	// Main 1-to-1 goroutine event loop for this Service Worker.
-	for {
-		select {
-		case <-sw.ctx.Done():
-			return
-		case cmd := <-sw.ch:
-			switch cmd.kind {
-			case "fetch":
-				cmd.fetchReply <- sw.execFetch(rt, cmd)
-			case "message":
-				_, err := rt.Call("__swRunMessage", cmd.dataJSON)
-				rt.Tick(false)
-				if cmd.errReply != nil {
-					cmd.errReply <- err
-				}
-			case "unregister":
-				sw.state = "redundant"
-				if cmd.errReply != nil {
-					cmd.errReply <- nil
-				}
-				return
-			}
+			})
+		} else if h.isGone(reg) {
+			h.mu.Lock()
+			h.drop(reg)
+			h.mu.Unlock()
 		}
 	}
 }
 
-func (sw *serviceWorker) execFetch(rt *js.Runtime, cmd swCmd) swFetchReply {
-	hb, _ := json.Marshal(cmd.headers)
-	if _, err := rt.Call("__swRunFetch", cmd.method, cmd.url, string(hb), base64.StdEncoding.EncodeToString(cmd.body), cmd.mode, cmd.creds); err != nil {
-		return swFetchReply{handled: false, err: err}
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		rt.Tick(false)
-		if v, _ := rt.EvalAny(`!!globalThis.__swFetchDone`); v == true {
-			raw, _ := rt.EvalAny(`globalThis.__swFetchResult || ""`)
-			s, _ := raw.(string)
-			var parsed struct {
-				Handled bool              `json:"handled"`
-				Status  int               `json:"status"`
-				URL     string            `json:"url"`
-				Headers map[string]string `json:"headers"`
-				Body    []byte            `json:"bodyB64"`
-				Type    string            `json:"type"`
-				Err     string            `json:"err"`
-			}
-			if json.Unmarshal([]byte(s), &parsed) != nil || !parsed.Handled {
-				return swFetchReply{handled: false}
-			}
-			hdr := make(http.Header)
-			for k, v := range parsed.Headers {
-				hdr.Set(k, v)
-			}
-			status := parsed.Status
-			if status == 0 {
-				status = http.StatusOK
-			}
-			finalURL := parsed.URL
-			if finalURL == "" {
-				finalURL = cmd.url
-			}
-			return swFetchReply{
-				handled: true,
-				res: &fetch.Response{
-					StatusCode: status,
-					URL:        finalURL,
-					Header:     hdr,
-					Body:       parsed.Body,
-					Type:       parsed.Type,
-				},
-			}
-		}
-		select {
-		case <-sw.ctx.Done():
-			return swFetchReply{handled: false, err: sw.ctx.Err()}
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
-	return swFetchReply{handled: false}
+func (h *swHub) isGone(reg *swReg) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return reg.gone
 }
 
-func (sw *serviceWorker) handleFetch(ctx context.Context, method, rawURL, mode, creds string, reqHeader http.Header, body []byte) (*fetch.Response, bool) {
-	hdrs := make(map[string]string, len(reqHeader))
-	for k, vs := range reqHeader {
-		if len(vs) > 0 {
-			hdrs[strings.ToLower(k)] = strings.Join(vs, ", ")
-		}
-	}
-	reply := make(chan swFetchReply, 1)
-	cmd := swCmd{
-		kind:       "fetch",
-		method:     method,
-		url:        rawURL,
-		mode:       mode,
-		creds:      creds,
-		headers:    hdrs,
-		body:       body,
-		fetchReply: reply,
-	}
-	select {
-	case sw.ch <- cmd:
-	case <-ctx.Done():
-		return nil, false
-	case <-sw.done:
-		return nil, false
-	}
-	select {
-	case r := <-reply:
-		return r.res, r.handled
-	case <-ctx.Done():
-		return nil, false
-	case <-sw.done:
-		return nil, false
-	}
+func (h *swHub) drop(reg *swReg) {
+	h.regs = slices.DeleteFunc(h.regs, func(r *swReg) bool { return r == reg })
 }
 
-func (p *Page) registerServiceWorker(ctx context.Context, scriptRef, scopeOpt string) (*serviceWorker, error) {
-	if p == nil || p.fetcher == nil {
-		return nil, errors.New("serviceWorker: no fetcher")
+// controlOf is the service worker that controls p.
+func (h *swHub) controlOf(p *Page) *swVersion {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c := h.clients[p]; c != nil {
+		return c.control
 	}
-	u, err := url.Parse(strings.TrimSpace(scriptRef))
-	if err != nil {
-		return nil, err
-	}
-	if p.Base != nil {
-		u = p.Base.ResolveReference(u)
-	}
-	if !p.sameOrigin(u) {
-		return nil, errors.New("SecurityError: Service Worker script must be same-origin")
-	}
-	if err := p.allowed(p.csp, fetch.CSPUse{Directive: "worker-src", URL: u, Dynamic: true}); err != nil {
-		return nil, errors.New("SecurityError: " + err.Error())
-	}
-	var scopeURL *url.URL
-	if strings.TrimSpace(scopeOpt) != "" {
-		su, err := url.Parse(strings.TrimSpace(scopeOpt))
-		if err != nil {
-			return nil, err
-		}
-		if p.Base != nil {
-			su = p.Base.ResolveReference(su)
-		}
-		if !p.sameOrigin(su) {
-			return nil, errors.New("SecurityError: Service Worker scope must be same-origin")
-		}
-		scopeURL = su
-	} else {
-		dir := path.Dir(u.Path)
-		if !strings.HasSuffix(dir, "/") {
-			dir += "/"
-		}
-		cp := *u
-		cp.Path = dir
-		cp.RawQuery = ""
-		cp.Fragment = ""
-		scopeURL = &cp
-	}
-
-	res, err := p.fetcher.Do(p.withTop(ctx), fetch.Request{Method: http.MethodGet, URL: u.String(), Dest: "serviceworker"})
-	if err != nil {
-		return nil, err
-	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, fmt.Errorf("TypeError: Service Worker script returned HTTP %d", res.StatusCode)
-	}
-
-	swCtx, swCancel := context.WithCancel(p.ctxOrBG())
-	p.swMu.Lock()
-	p.nextSWID++
-	id := p.nextSWID
-	p.swMu.Unlock()
-
-	sw := &serviceWorker{
-		id:        id,
-		scriptURL: u.String(),
-		scope:     scopeURL.String(),
-		state:     "installing",
-		page:      p,
-		ctx:       swCtx,
-		cancel:    swCancel,
-		ch:        make(chan swCmd, 32),
-		done:      make(chan struct{}),
-	}
-
-	initReply := make(chan error, 1)
-	if p.spawn != nil {
-		p.spawn(func(context.Context) { sw.run(string(res.Body), initReply) })
-	} else {
-		go sw.run(string(res.Body), initReply)
-	}
-
-	select {
-	case err := <-initReply:
-		if err != nil {
-			swCancel()
-			return nil, err
-		}
-	case <-ctx.Done():
-		swCancel()
-		return nil, ctx.Err()
-	}
-
-	// Replace any existing worker for the same scope.
-	p.swMu.Lock()
-	if p.sws == nil {
-		p.sws = map[int]*serviceWorker{}
-	}
-	for oldID, old := range p.sws {
-		if old.scope == sw.scope {
-			delete(p.sws, oldID)
-			old.cancel()
-		}
-	}
-	p.sws[sw.id] = sw
-	p.swMu.Unlock()
-	return sw, nil
+	return nil
 }
 
-func (p *Page) matchServiceWorker(rawURL string) *serviceWorker {
-	if p == nil {
-		return nil
-	}
-	p.swMu.Lock()
-	defer p.swMu.Unlock()
-	var best *serviceWorker
-	for _, sw := range p.sws {
-		if sw.state != "activated" {
-			continue
-		}
-		if strings.HasPrefix(rawURL, sw.scope) {
-			if best == nil || len(sw.scope) > len(best.scope) {
-				best = sw
-			}
+// match finds the registration for an address, find that of a scope. Both are
+// called with mu held.
+func (h *swHub) match(origin, address string) (best *swReg) {
+	address, _, _ = strings.Cut(address, "#")
+	for _, r := range h.regs {
+		if !r.gone && r.origin == origin && strings.HasPrefix(address, r.scope) && (best == nil || len(r.scope) > len(best.scope)) {
+			best = r
 		}
 	}
 	return best
 }
 
-func (p *Page) unregisterServiceWorker(id int) bool {
-	if p == nil {
-		return false
+func (h *swHub) find(origin, scope string) *swReg {
+	for _, r := range h.regs {
+		if !r.gone && r.origin == origin && r.scope == scope {
+			return r
+		}
 	}
-	p.swMu.Lock()
-	sw, ok := p.sws[id]
-	if ok {
-		delete(p.sws, id)
-	}
-	p.swMu.Unlock()
-	if !ok {
-		return false
-	}
-	errReply := make(chan error, 1)
-	select {
-	case sw.ch <- swCmd{kind: "unregister", errReply: errReply}:
-		<-errReply
-	case <-sw.done:
-	}
-	sw.cancel()
-	<-sw.done
-	return true
+	return nil
 }
 
-func (p *Page) closeServiceWorkers() {
-	if p == nil {
+func (h *swHub) byID(id int) *swReg {
+	for _, r := range h.regs {
+		if r.id == id {
+			return r
+		}
+	}
+	return nil
+}
+
+func (h *swHub) version(id int) *swVersion {
+	for _, r := range h.regs {
+		for _, v := range []*swVersion{r.installing, r.waiting, r.active} {
+			if v != nil && v.id == id {
+				return v
+			}
+		}
+	}
+	return nil
+}
+
+// used reports whether v controls a page.
+func (h *swHub) used(v *swVersion) bool {
+	for _, c := range h.clients {
+		if v != nil && c.control == v {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *swReg) newest() *swVersion {
+	for _, v := range []*swVersion{r.installing, r.waiting, r.active} {
+		if v != nil {
+			return v
+		}
+	}
+	return nil
+}
+
+type swView struct {
+	ID    int    `json:"id"`
+	URL   string `json:"url"`
+	State string `json:"state"`
+}
+
+type swRegView struct {
+	ID         int     `json:"id"`
+	Scope      string  `json:"scope"`
+	Cache      string  `json:"cache"`
+	Installing *swView `json:"installing"`
+	Waiting    *swView `json:"waiting"`
+	Active     *swView `json:"active"`
+}
+
+func (v *swVersion) view() *swView {
+	if v == nil {
+		return nil
+	}
+	return &swView{v.id, v.url, v.state}
+}
+
+func (r *swReg) view() *swRegView {
+	return &swRegView{r.id, r.scope, r.cache, r.installing.view(), r.waiting.view(), r.active.view()}
+}
+
+func (h *swHub) viewOf(reg *swReg) *swRegView {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return reg.view()
+}
+
+func jsonOf(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// change does something to reg and tells the pages of its origin: how it is now,
+// and which of its workers have another state. fn is called with mu held.
+func (h *swHub) change(reg *swReg, found bool, fn func() []*swVersion) {
+	h.telling.Lock()
+	defer h.telling.Unlock()
+	h.mu.Lock()
+	var moved []*swView
+	for _, v := range fn() {
+		moved = append(moved, v.view())
+	}
+	view, states := jsonOf(reg.view()), jsonOf(moved)
+	to := h.audience(reg.origin)
+	h.mu.Unlock()
+	for _, p := range to {
+		p.post(func() { _, _ = p.Runtime.Call("__swSet", view, states, found) })
+	}
+}
+
+// audience is the pages and workers of an origin. It is called with mu held.
+func (h *swHub) audience(origin string) (to []*Page) {
+	for p, c := range h.clients {
+		if c.origin == origin {
+			to = append(to, p)
+		}
+	}
+	return to
+}
+
+// control gives the pages that fit a new service worker.
+func (h *swHub) control(v *swVersion, fits func(*swClient) bool) {
+	h.telling.Lock()
+	defer h.telling.Unlock()
+	h.mu.Lock()
+	var to []*Page
+	for p, c := range h.clients {
+		if c.kind != "service" && c.control != v && fits(c) {
+			c.control = v
+			to = append(to, p)
+		}
+	}
+	view := jsonOf(v.view())
+	h.mu.Unlock()
+	for _, p := range to {
+		p.post(func() { _, _ = p.Runtime.Call("__swControl", view) })
+	}
+}
+
+// swAnswer is what came of an event in a service worker.
+type swAnswer struct {
+	ok, gone   bool // gone: the worker ended before
+	json, body string
+}
+
+// running gives the worker of v, which it starts with p if need be.
+func (h *swHub) running(p *Page, v *swVersion) *worker {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if v.w != nil && !v.w.isEnded() {
+		return v.w
+	}
+	if v.state == "redundant" || p.inbox.closed() {
+		return nil
+	}
+	for p.self != nil && p.boss != nil { // a page has it for longer
+		p = p.boss
+	}
+	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{})}
+	w.ctx, w.cancel = context.WithCancel(p.ctxOrBG())
+	v.w = w
+	sub := p.workerPage(w)
+	p.spawn(func(context.Context) {
+		defer w.end()
+		if err := w.run(sub, v.source, func() { close(w.ran) }); err != nil && w.ctx.Err() == nil {
+			p.AddConsole("error", "service worker: "+err.Error())
+		}
+	})
+	return w
+}
+
+// event sends an event to v and waits for what comes of it.
+func (h *swHub) event(ctx context.Context, p *Page, v *swVersion, kind string, data any) swAnswer {
+	text := jsonOf(data)
+	for range 2 {
+		w := h.running(p, v)
+		if w == nil {
+			break
+		}
+		ch := make(chan swAnswer, 1)
+		id := w.expect(func(a swAnswer) { ch <- a })
+		w.tell(func(sub *Page) {
+			if _, err := sub.Runtime.Call("__swEvent", id, kind, text); err != nil {
+				w.answer(id, swAnswer{})
+			}
+		})
+		select {
+		case a := <-ch:
+			if a.gone && p != w.boss {
+				continue // it ended with another page
+			}
+			return a
+		case <-ctx.Done():
+			return swAnswer{gone: true}
+		}
+	}
+	return swAnswer{gone: true}
+}
+
+func (w *worker) isEnded() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.ended
+}
+
+func (w *worker) kind() string {
+	switch {
+	case w.sw != nil:
+		return "service"
+	case w.shared:
+		return "sharedworker"
+	}
+	return "worker"
+}
+
+// expect keeps fn for the answer to an event, and gives the event's number.
+func (w *worker) expect(fn func(swAnswer)) int {
+	w.mu.Lock()
+	if w.ended {
+		w.mu.Unlock()
+		fn(swAnswer{gone: true})
+		return 0
+	}
+	defer w.mu.Unlock()
+	w.lastEvent++
+	if w.events == nil {
+		w.events = map[int]func(swAnswer){}
+	}
+	w.events[w.lastEvent] = fn
+	return w.lastEvent
+}
+
+func (w *worker) answer(id int, a swAnswer) {
+	w.mu.Lock()
+	fn := w.events[id]
+	delete(w.events, id)
+	last := w.retired && len(w.events) == 0
+	w.mu.Unlock()
+	if fn != nil {
+		fn(a)
+	}
+	if last {
+		w.end()
+	}
+}
+
+// retire ends w once it has answered all it has been told.
+func (w *worker) retire() {
+	w.mu.Lock()
+	w.retired = true
+	last := len(w.events) == 0
+	w.mu.Unlock()
+	if last {
+		w.end()
+	}
+}
+
+// job begins a job for a scope and returns what ends it.
+func (h *swHub) job(origin, scope string) func() {
+	h.mu.Lock()
+	j := h.jobs[origin+"\n"+scope]
+	if j == nil {
+		j = &sync.Mutex{}
+		h.jobs[origin+"\n"+scope] = j
+	}
+	h.mu.Unlock()
+	j.Lock()
+	return sync.OnceFunc(j.Unlock)
+}
+
+// script gets the script of a service worker.
+func (h *swHub) script(p *Page, address, scope string) (*swVersion, error) {
+	if p.fetcher == nil {
+		return nil, &swError{"TypeError", "there is nothing at this address"}
+	}
+	fail := func(kind, why string) (*swVersion, error) {
+		return nil, &swError{kind, fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): %s", scope, address, why)}
+	}
+	res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
+		Header: http.Header{"Service-Worker": {"script"}, "Cache-Control": {"max-age=0"}, "Referer": {p.docSeen().referrerTo(address)}}})
+	var bad *fetch.StatusError
+	switch {
+	case errors.As(err, &bad):
+		return fail("TypeError", fmt.Sprintf("A bad HTTP response code (%d) was received when fetching the script.", bad.Status))
+	case err != nil:
+		return fail("TypeError", "An unknown error occurred when fetching the script.")
+	case !isScriptType(res.Header):
+		return fail("SecurityError", fmt.Sprintf("The script has an unsupported MIME type ('%s').", res.Header.Get("Content-Type")))
+	}
+	u, _ := url.Parse(address)
+	s, _ := url.Parse(scope)
+	if u == nil || s == nil {
+		return fail("TypeError", "The URL is invalid.")
+	}
+	most := u.ResolveReference(&url.URL{Path: "./"}).EscapedPath()
+	if allowed := res.Header.Get("Service-Worker-Allowed"); allowed != "" {
+		if a, err := u.Parse(allowed); err == nil && a.Host == u.Host && a.Scheme == u.Scheme {
+			most = a.EscapedPath()
+		}
+	}
+	if !strings.HasPrefix(s.EscapedPath(), most) {
+		return nil, &swError{"SecurityError", fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): The path of the provided scope ('%s') is not under the max scope allowed ('%s'). Adjust the scope, move the Service Worker script, or use the Service-Worker-Allowed HTTP header to allow the scope.", scope, address, s.EscapedPath(), most)}
+	}
+	return &swVersion{url: address, header: res.Header, source: strings.TrimPrefix(string(res.Body), "\uFEFF")}, nil
+}
+
+func (d docInfo) referrerTo(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return d.referrerFor(u)
+}
+
+// register registers a script. reply is called as soon as the page can know.
+func (h *swHub) register(p *Page, address, scope, cache string, module bool, reply func(any, error)) {
+	done := h.job(p.origin, scope)
+	defer done()
+	h.mu.Lock()
+	reg := h.find(p.origin, scope)
+	same := false
+	if reg != nil {
+		v := reg.newest()
+		same = v != nil && v.url == address && v.module == module && reg.cache == cache
+	}
+	h.mu.Unlock()
+	if same {
+		reply(h.viewOf(reg), nil)
 		return
 	}
-	p.swMu.Lock()
-	all := p.sws
-	p.sws = nil
-	p.swMu.Unlock()
-	for _, sw := range all {
-		sw.cancel()
+	next, err := h.script(p, address, scope)
+	if err != nil {
+		reply(nil, err)
+		return
 	}
-	for _, sw := range all {
-		<-sw.done
+	h.mu.Lock()
+	if reg == nil {
+		h.last++
+		reg = &swReg{id: h.last, origin: p.origin, scope: scope, cache: cache}
+		h.regs = append(h.regs, reg)
+	} else {
+		reg.cache = cache
+		v := reg.newest()
+		same = v != nil && v.url == address && v.module == module && v.source == next.source
+	}
+	h.mu.Unlock()
+	if same {
+		reply(h.viewOf(reg), nil)
+		return
+	}
+	next.module = module
+	h.install(p, reg, next, reply, done)
+}
+
+// update looks for a new version of the script of a registration.
+func (h *swHub) update(p *Page, reg *swReg, reply func(any, error)) {
+	done := h.job(reg.origin, reg.scope)
+	defer done()
+	h.mu.Lock()
+	v, gone := reg.newest(), reg.gone
+	h.mu.Unlock()
+	if v == nil || gone {
+		reply(nil, &swError{"TypeError", fmt.Sprintf("Failed to update a ServiceWorker for scope ('%s') with script ('Unknown'): No installed service worker", reg.scope)})
+		return
+	}
+	next, err := h.script(p, v.url, reg.scope)
+	if err != nil {
+		reply(nil, err)
+		return
+	}
+	h.mu.Lock()
+	was := make(map[string]string, len(v.imports))
+	for k, s := range v.imports {
+		was[k] = s
+	}
+	h.mu.Unlock()
+	same := next.source == v.source
+	for at, s := range was {
+		if !same {
+			break
+		}
+		if u, err := url.Parse(at); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: at, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: http.Header{"Cache-Control": {"max-age=0"}}})
+			same = err == nil && strings.TrimPrefix(string(res.Body), "\uFEFF") == s
+		}
+	}
+	if same {
+		reply(h.viewOf(reg), nil)
+		return
+	}
+	next.module = v.module
+	h.install(p, reg, next, reply, done)
+}
+
+// install runs a new version and installs it. done ends the job.
+func (h *swHub) install(p *Page, reg *swReg, v *swVersion, reply func(any, error), done func()) {
+	h.mu.Lock()
+	h.last++
+	v.id, v.reg, v.state, v.imports = h.last, reg, "parsed", map[string]string{}
+	h.mu.Unlock()
+	fail := func(why string) {
+		h.change(reg, false, func() []*swVersion {
+			v.state = "redundant"
+			if reg.installing == v {
+				reg.installing = nil
+			}
+			if reg.newest() == nil {
+				reg.gone = true
+				h.drop(reg)
+			}
+			return []*swVersion{v}
+		})
+		if v.w != nil {
+			v.w.end()
+		}
+		if why != "" {
+			reply(nil, &swError{"TypeError", fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): %s", reg.scope, v.url, why)})
+		}
+	}
+	w := h.running(p, v)
+	if w == nil {
+		fail("The page is gone.")
+		return
+	}
+	select {
+	case <-w.ran:
+	case <-w.ctx.Done():
+		fail("ServiceWorker script evaluation failed")
+		return
+	}
+	if w.evalErr != nil {
+		fail("ServiceWorker script evaluation failed")
+		return
+	}
+	h.change(reg, false, func() []*swVersion {
+		reg.installing, v.state = v, "installing"
+		return []*swVersion{v}
+	})
+	reply(h.viewOf(reg), nil)
+	h.change(reg, true, func() []*swVersion { return nil })
+	if !h.event(p.ctxOrBG(), p, v, "install", nil).ok {
+		fail("")
+		return
+	}
+	var end []*worker
+	h.change(reg, false, func() (moved []*swVersion) {
+		if old := reg.waiting; old != nil {
+			old.state = "redundant"
+			moved = append(moved, old)
+			if old.w != nil {
+				end = append(end, old.w)
+			}
+		}
+		reg.waiting, reg.installing, v.state = v, nil, "installed"
+		return append(moved, v)
+	})
+	for _, w := range end {
+		w.end()
+	}
+	done()
+	h.activate(p, reg)
+}
+
+// activate makes the waiting worker of reg the active one, if it may be.
+func (h *swHub) activate(p *Page, reg *swReg) {
+	h.mu.Lock()
+	v, old := reg.waiting, reg.active
+	may := v != nil && (old == nil || v.skip || !h.used(old)) && !reg.gone
+	h.mu.Unlock()
+	if !may {
+		return
+	}
+	first := false
+	h.change(reg, false, func() (moved []*swVersion) {
+		if reg.waiting != v {
+			return nil
+		}
+		first = true
+		if old != nil {
+			old.state = "redundant"
+			moved = append(moved, old)
+		}
+		reg.active, reg.waiting, v.state = v, nil, "activating"
+		return append(moved, v)
+	})
+	if !first {
+		return
+	}
+	if old != nil {
+		h.control(v, func(c *swClient) bool { return c.control == old })
+	}
+	h.event(p.ctxOrBG(), p, v, "activate", nil)
+	h.change(reg, false, func() []*swVersion {
+		if v.state != "activating" {
+			return nil
+		}
+		v.state = "activated"
+		return []*swVersion{v}
+	})
+	if old != nil && old.w != nil {
+		old.w.retire()
 	}
 }
 
-func (p *Page) handleSWOp(a []any) (any, error) {
-	if len(a) == 0 {
+// unregister takes a registration away. Pages keep the worker they have.
+func (h *swHub) unregister(reg *swReg) bool {
+	defer h.job(reg.origin, reg.scope)()
+	h.mu.Lock()
+	was := reg.gone
+	reg.gone = true
+	used := h.used(reg.active)
+	h.mu.Unlock()
+	if !was && !used {
+		h.clear(reg)
+	}
+	return !was
+}
+
+// clear ends the workers of a registration that is gone.
+func (h *swHub) clear(reg *swReg) {
+	var all []*swVersion
+	h.change(reg, false, func() []*swVersion {
+		for _, v := range []*swVersion{reg.installing, reg.waiting, reg.active} {
+			if v != nil {
+				v.state = "redundant"
+				all = append(all, v)
+			}
+		}
+		reg.installing, reg.waiting, reg.active = nil, nil, nil
+		h.drop(reg)
+		return all
+	})
+	for _, v := range all {
+		if v.w != nil {
+			v.w.retire()
+		}
+	}
+}
+
+// swRequest is a request as a FetchEvent gets it.
+type swRequest struct {
+	Method    string      `json:"method"`
+	URL       string      `json:"url"`
+	Headers   [][2]string `json:"headers"`
+	Body      string      `json:"body"`
+	Mode      string      `json:"mode"`
+	Creds     string      `json:"credentials"`
+	Redirect  string      `json:"redirect"`
+	Dest      string      `json:"destination"`
+	Client    string      `json:"clientId"`
+	Resulting string      `json:"resultingClientId"`
+}
+
+var errWorkerSaid = errors.New("the service worker answered with an error")
+
+// intercept asks v for the answer to a request. ok is false if it is to go to the
+// network.
+func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.Request, client, resulting string) (res *fetch.Response, ok bool, err error) {
+	q := swRequest{Method: req.Method, URL: req.URL, Body: base64.StdEncoding.EncodeToString(req.Body), Mode: req.Mode, Creds: req.Credentials, Redirect: req.Redirect, Dest: req.Dest, Client: client, Resulting: resulting}
+	if q.Creds == "" {
+		q.Creds = "include"
+	}
+	if q.Dest == "empty" {
+		q.Dest = ""
+	}
+	for k, vs := range req.Header {
+		if k != "Referer" && k != "Cookie" {
+			q.Headers = append(q.Headers, [2]string{strings.ToLower(k), strings.Join(vs, ", ")})
+		}
+	}
+	a := h.event(ctx, p, v, "fetch", q)
+	if ctx.Err() != nil {
+		return nil, true, ctx.Err()
+	}
+	if a.gone || a.json == "" {
+		return nil, false, nil
+	}
+	if !a.ok {
+		return nil, true, errWorkerSaid
+	}
+	var r struct {
+		Status     int         `json:"status"`
+		StatusText string      `json:"statusText"`
+		Headers    [][2]string `json:"headers"`
+		Type       string      `json:"type"`
+		URL        string      `json:"url"`
+	}
+	if err := json.Unmarshal([]byte(a.json), &r); err != nil {
+		return nil, true, err
+	}
+	body, err := base64.StdEncoding.DecodeString(a.body)
+	if err != nil {
+		return nil, true, err
+	}
+	res = &fetch.Response{URL: r.URL, StatusCode: r.Status, StatusText: r.StatusText, Type: r.Type, Header: http.Header{}, Body: body, WireBytes: len(body)}
+	if res.URL == "" {
+		res.URL = req.URL
+	}
+	for _, kv := range r.Headers {
+		res.Header.Add(kv[0], kv[1])
+	}
+	if r.Status >= 400 {
+		err = &fetch.StatusError{URL: res.URL, Status: r.Status}
+	}
+	return res, true, err
+}
+
+// do makes a request of p, by way of the service worker that controls p. It may be
+// called on any goroutine.
+func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, error) {
+	if h := p.sw.Load(); h != nil && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
+		h.mu.Lock()
+		var v *swVersion
+		id := ""
+		if c := h.clients[p]; c != nil && c.kind != "service" && c.control != nil && c.control.fetches {
+			v, id = c.control, c.id
+		}
+		h.mu.Unlock()
+		if v != nil {
+			if res, ok, err := h.intercept(ctx, p, v, req, id, ""); ok {
+				return res, err
+			}
+		}
+	}
+	return p.fetcher.Do(p.withTop(ctx), req)
+}
+
+// open makes the request for the document of a frame of p, by way of the service
+// worker for its address. client is what the document is to be called.
+func (p *Page) open(ctx context.Context, req fetch.Request, client string) (*fetch.Response, error) {
+	h := p.sw.Load()
+	for range 10 {
+		u, err := url.Parse(req.URL)
+		if h == nil || err != nil || u.Scheme != "http" && u.Scheme != "https" {
+			break
+		}
+		h.mu.Lock()
+		var v *swVersion
+		if reg := h.match(fetch.Origin(u), req.URL); reg != nil && reg.active != nil && reg.active.fetches {
+			v = reg.active
+		}
+		h.mu.Unlock()
+		if v == nil {
+			break
+		}
+		frag := u.Fragment
+		req.Redirect = "manual"
+		res, ok, err := h.intercept(ctx, p, v, req, "", client)
+		req.Redirect = ""
+		if !ok {
+			break
+		}
+		if res == nil || res.StatusCode < 300 || res.StatusCode >= 400 || res.Header.Get("Location") == "" {
+			return res, err
+		}
+		to, err := u.Parse(res.Header.Get("Location"))
+		if err != nil {
+			return nil, err
+		}
+		if to.Fragment == "" {
+			to.Fragment = frag
+		}
+		req.URL = to.String()
+	}
+	return p.fetcher.Do(p.withTop(ctx), req)
+}
+
+// swImport is importScripts in a service worker: a script that it has got before,
+// or a new one while it is being installed.
+func (p *Page) swImport(ref string) (any, error) {
+	v, h := p.self.sw, p.self.swHub
+	h.mu.Lock()
+	src, ok := v.imports[ref]
+	early := v.state == "parsed" || v.state == "installing"
+	h.mu.Unlock()
+	if ok {
+		return src, nil
+	}
+	if !early {
 		return nil, nil
 	}
-	op := fmt.Sprint(a[0])
-	switch op {
-	case "register":
-		if len(a) < 4 {
-			return false, nil
-		}
-		reqID := toIntAny(a[1])
-		scriptURL := fmt.Sprint(a[2])
-		scopeOpt := ""
-		if a[3] != nil {
-			scopeOpt = fmt.Sprint(a[3])
-		}
-		rt := p.Runtime
-		if rt == nil {
-			return false, nil
-		}
-		rt.Begin()
-		ctx := p.ctxOrBG()
-		run := func(c context.Context) {
-			sw, err := p.registerServiceWorker(c, scriptURL, scopeOpt)
-			rt.Post(func() {
-				defer rt.Done()
-				if err != nil {
-					_, _ = rt.Call("__swRegDone", reqID, false, 0, "", "", err.Error())
-					return
-				}
-				_, _ = rt.Call("__swRegDone", reqID, true, sw.id, sw.scriptURL, sw.scope, "")
-			})
-		}
-		if p.spawn != nil {
-			p.spawn(run)
-		} else {
-			go run(ctx)
-		}
-		return true, nil
+	got, err := p.importScript(ref)
+	if s, ok := got.(string); ok {
+		h.mu.Lock()
+		v.imports[ref] = s
+		h.mu.Unlock()
+	}
+	return got, err
+}
 
-	case "postMessage":
-		if len(a) < 3 {
-			return false, nil
+// clientView is a client as scripts see it.
+func (h *swHub) clientView(p *Page, c *swClient) map[string]any {
+	m := map[string]any{"id": c.id, "url": c.url, "type": c.kind, "frameType": c.frame}
+	if u := p.docSeen().url; u != nil && c.kind == "window" {
+		m["url"] = u.String()
+	}
+	if c.kind == "window" {
+		m["visibilityState"], m["focused"] = "visible", c.frame == "top-level"
+		if p.unseen.Load() {
+			m["visibilityState"], m["focused"] = "hidden", false
 		}
-		id := toIntAny(a[1])
-		dataJSON := fmt.Sprint(a[2])
-		p.swMu.Lock()
-		sw := p.sws[id]
-		p.swMu.Unlock()
-		if sw == nil {
-			return false, nil
-		}
-		select {
-		case sw.ch <- swCmd{kind: "message", dataJSON: dataJSON}:
-			return true, nil
-		case <-sw.done:
-			return false, nil
-		}
+	}
+	return m
+}
 
-	case "unregister":
-		if len(a) < 2 {
-			return false, nil
+func (h *swHub) clientByID(id string) (*Page, *swClient) {
+	for p, c := range h.clients {
+		if c.id == id {
+			return p, c
 		}
-		return p.unregisterServiceWorker(toIntAny(a[1])), nil
 	}
 	return nil, nil
+}
+
+// swHost is what scripts ask about service workers.
+func (p *Page) swHost(a []any) (any, error) {
+	str := func(i int) string {
+		if i < len(a) && a[i] != nil {
+			return fmt.Sprint(a[i])
+		}
+		return ""
+	}
+	num := func(i int) int {
+		if i < len(a) {
+			return toIntAny(a[i])
+		}
+		return 0
+	}
+	on := func(i int) bool { return i < len(a) && a[i] == true }
+	h := p.swHub()
+	switch str(0) {
+	case "controller":
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if c := h.clients[p]; c != nil && c.control != nil {
+			return jsonOf(c.control.view()), nil
+		}
+	case "self": // in a service worker
+		if p.self == nil || p.self.sw == nil {
+			return nil, nil
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return jsonOf(map[string]any{"worker": p.self.sw.view(), "registration": p.self.sw.reg.view()}), nil
+	case "done":
+		if p.self != nil {
+			p.self.answer(num(1), swAnswer{ok: on(2), json: str(3), body: str(4)})
+		}
+	case "post":
+		id, m := num(1), str(2)
+		h.mu.Lock()
+		v := h.version(id)
+		if p.self != nil && p.self.sw != nil && p.self.sw.id == id {
+			v = p.self.sw
+		}
+		data := map[string]any{"message": m, "origin": p.origin}
+		if p.self != nil && p.self.sw != nil {
+			data["worker"] = p.self.sw.view()
+		} else if c := h.clients[p]; c != nil {
+			data["client"] = h.clientView(p, c)
+		}
+		h.mu.Unlock()
+		if v != nil {
+			// The worker is asked here, so that messages keep their order.
+			w := h.running(p, v)
+			if w == nil {
+				return nil, nil
+			}
+			ev := w.expect(func(swAnswer) {})
+			text := jsonOf(data)
+			w.tell(func(sub *Page) { _, _ = sub.Runtime.Call("__swEvent", ev, "message", text) })
+		}
+	case "toClient":
+		h.mu.Lock()
+		to, c := h.clientByID(str(1))
+		h.mu.Unlock()
+		if c != nil && p.self != nil && p.self.sw != nil && c.origin == p.origin {
+			m, view := str(2), ""
+			h.mu.Lock()
+			view = jsonOf(p.self.sw.view())
+			h.mu.Unlock()
+			to.post(func() { _, _ = to.Runtime.Call("__swMsg", view, m) })
+		}
+	case "cache":
+		return p.cacheHost(h, str(1), str, num, on), nil
+	case "ask":
+		return nil, p.swAsk(h, num(1), a[2:])
+	}
+	return nil, nil
+}
+
+// swAsk answers a question that takes time.
+func (p *Page) swAsk(h *swHub, id int, a []any) error {
+	str := func(i int) string {
+		if i < len(a) && a[i] != nil {
+			return fmt.Sprint(a[i])
+		}
+		return ""
+	}
+	on := func(i int) bool { return i < len(a) && a[i] == true }
+	reply := func(v any, err error) {
+		out, kind, msg := "", "", ""
+		var e *swError
+		switch {
+		case errors.As(err, &e):
+			kind, msg = e.kind, e.msg
+		case err != nil:
+			kind, msg = "TypeError", err.Error()
+		case v != nil:
+			out = jsonOf(v)
+		}
+		p.post(func() { _, _ = p.Runtime.Call("__swReply", id, out, kind, msg) })
+	}
+	if p.origin == "" || p.opaque {
+		reply(nil, &swError{"SecurityError", "The document is sandboxed or has no origin, and can't use service workers."})
+		return nil
+	}
+	reg := func(i int) *swReg {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if r := h.byID(toIntAny(a[i])); r != nil && r.origin == p.origin {
+			return r
+		}
+		return nil
+	}
+	mine := func() *swVersion {
+		if p.self == nil {
+			return nil
+		}
+		return p.self.sw
+	}
+	switch str(0) {
+	case "register":
+		rt := p.Runtime
+		rt.Begin()
+		once := sync.OnceFunc(func() { p.post(rt.Done) })
+		address, scope, module, cache := str(1), str(2), str(3) == "module", str(4)
+		if u, err := url.Parse(address); err == nil && p.allowed(p.csp, fetch.CSPUse{Directive: "worker-src", URL: u, Dynamic: true}) != nil {
+			reply(nil, &swError{"SecurityError", "Failed to register a ServiceWorker: the script ('" + address + "') violates the page's Content-Security-Policy."})
+			once()
+			return nil
+		}
+		p.spawn(func(context.Context) {
+			defer once()
+			h.register(p, address, scope, cache, module, func(v any, err error) { reply(v, err); once() })
+		})
+	case "update":
+		host := p
+		if p.self != nil { // which may end before
+			host = p.boss
+		}
+		r, v := reg(1), mine()
+		h.mu.Lock()
+		early := v != nil && (v.state == "parsed" || v.state == "installing")
+		h.mu.Unlock()
+		if early {
+			reply(nil, &swError{"InvalidStateError", "Failed to update a ServiceWorker: the installing worker can't."})
+			return nil
+		}
+		if r == nil {
+			reply(nil, &swError{"TypeError", "Failed to update a ServiceWorker: No installed service worker"})
+			return nil
+		}
+		p.spawn(func(context.Context) { h.update(host, r, reply) })
+	case "unregister":
+		r := reg(1)
+		if r == nil {
+			reply(false, nil)
+			return nil
+		}
+		p.spawn(func(context.Context) { reply(h.unregister(r), nil) })
+	case "get":
+		h.mu.Lock()
+		var view any
+		if r := h.match(p.origin, str(1)); r != nil && r.newest() != nil {
+			view = r.view()
+		}
+		h.mu.Unlock()
+		reply(view, nil)
+	case "all":
+		out := []*swRegView{}
+		h.mu.Lock()
+		for _, r := range h.regs {
+			if r.origin == p.origin && !r.gone && r.newest() != nil {
+				out = append(out, r.view())
+			}
+		}
+		h.mu.Unlock()
+		reply(out, nil)
+	case "preload":
+		r := reg(1)
+		if r == nil {
+			reply(nil, &swError{"InvalidStateError", "The registration is gone."})
+			return nil
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if str(2) != "get" && r.active == nil {
+			reply(nil, &swError{"InvalidStateError", "The registration does not have an active worker."})
+			return nil
+		}
+		switch str(2) {
+		case "on":
+			r.preload = on(3)
+		case "header":
+			r.preloadHeader = str(3)
+		case "get":
+			value := r.preloadHeader
+			if value == "" {
+				value = "true"
+			}
+			reply(map[string]any{"enabled": r.preload, "headerValue": value}, nil)
+			return nil
+		}
+		reply(nil, nil)
+	case "skip":
+		v := mine()
+		if v == nil {
+			return nil
+		}
+		h.mu.Lock()
+		v.skip = true
+		h.mu.Unlock()
+		boss := p.boss
+		p.spawn(func(context.Context) {
+			h.activate(boss, v.reg)
+			reply(nil, nil)
+		})
+	case "claim":
+		v := mine()
+		if v == nil {
+			return nil
+		}
+		h.mu.Lock()
+		active := v.reg.active == v
+		h.mu.Unlock()
+		if !active {
+			reply(nil, &swError{"InvalidStateError", "Only the active worker can claim clients."})
+			return nil
+		}
+		p.spawn(func(context.Context) {
+			h.control(v, func(c *swClient) bool {
+				at, _, _ := strings.Cut(c.url, "#")
+				r := h.match(v.reg.origin, at)
+				return c.origin == v.reg.origin && r == v.reg
+			})
+			reply(nil, nil)
+		})
+	case "clients":
+		v := mine()
+		kind, all, only := str(1), on(2), str(3)
+		type one struct {
+			seq  int
+			view map[string]any
+		}
+		var found []one
+		h.mu.Lock()
+		for q, c := range h.clients {
+			switch {
+			case v == nil, c.origin != p.origin, c.kind == "service":
+			case only != "" && c.id != only, only == "" && kind != "all" && kind != c.kind, only == "" && !all && c.control != v:
+			default:
+				found = append(found, one{c.seq, h.clientView(q, c)})
+			}
+		}
+		h.mu.Unlock()
+		slices.SortFunc(found, func(a, b one) int {
+			if af, bf := a.view["focused"] == true, b.view["focused"] == true; af != bf {
+				if af {
+					return -1
+				}
+				return 1
+			}
+			return a.seq - b.seq
+		})
+		views := []map[string]any{}
+		for _, o := range found {
+			views = append(views, o.view)
+		}
+		reply(views, nil)
+	}
+	return nil
 }

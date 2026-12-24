@@ -408,7 +408,7 @@ func (p *Page) Close() error {
 	for _, c := range conns {
 		_ = c.Close(1001, "page closed")
 	}
-	p.closeServiceWorkers()
+	p.leaveSW()
 	p.closeMedia()
 	if p.rtc != nil {
 		p.rtc.Close()
@@ -480,7 +480,7 @@ func (p *Page) EnsureJS() error {
 		if !p.motions.heard || !p.stylesDirty || p.Styles == nil {
 			return false
 		}
-		p.settleStyles()
+		p.settleStyles(nil)
 		return true
 	}
 	if err := rt.RunPrelude(); err != nil {
@@ -1170,7 +1170,7 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 	}
 }
 
-func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, staticIframes ...[]*dom.Node) error {
+func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) error {
 	if err := p.EnsureJS(); err != nil {
 		return err
 	}
@@ -1189,9 +1189,11 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 			p.take(func() { p.scriptPrefetch = nil })
 		}()
 	}
+	p.onLive = live
 	if !p.runScripts(ctx, scripts, staticIframes...) {
 		return ctx.Err()
 	}
+	p.goLive()
 	if p.turn != nil {
 		return p.settleInTurn(ctx, settle)
 	}
@@ -1221,7 +1223,10 @@ func (p *Page) settleInTurn(ctx context.Context, settle time.Duration) error {
 	for done := false; !done; {
 		var sleep time.Duration
 		var err error
-		if !p.turn(func() { done, sleep, err = s.Step(ctx, tickBudget) }) || err != nil {
+		if !p.turn(func() {
+			s.Hidden = p.hidden
+			done, sleep, err = s.Step(ctx, tickBudget)
+		}) || err != nil {
 			return ctx.Err()
 		}
 		if !done && sleep > 0 {
@@ -1254,6 +1259,24 @@ func (p *Page) scriptsSettled() {
 	}
 }
 
+// beforeLive is how long scripts that are there may run before the page is shown.
+// Those are often what makes it.
+const beforeLive = 50 * time.Millisecond
+
+// goLive gives the page to its owner while it loads, if that wants it.
+func (p *Page) goLive() {
+	if p.onLive == nil {
+		return
+	}
+	if turn := p.onLive(p); turn != nil {
+		p.turn, p.liveTo = turn, true
+	}
+	p.onLive = nil
+}
+
+// Live reports whether Options.OnLive has had the page.
+func (p *Page) Live() bool { return p.liveTo }
+
 // runScripts runs the scripts of the document in their order, up to its load.
 // It waits for them on this goroutine, and runs them on the one that has the
 // page (take). It reports false if the page is to go before the end.
@@ -1281,8 +1304,14 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	}) {
 		return false
 	}
-	// run goes on until a script is still to come, which it returns.
+	// run goes on until a script is still to come, and returns what tells of it.
+	now := make(chan struct{})
+	close(now)
 	run := func(list *[]item) <-chan struct{} {
+		begun, budget := time.Now(), tickBudget
+		if p.onLive != nil {
+			budget = beforeLive
+		}
 		for len(*list) > 0 && load.Err() == nil {
 			it := (*list)[0]
 			if it.n.HasAttr("async") && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
@@ -1303,6 +1332,9 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 			p.written = nil
 			*list = append(written, *list...)
+			if (p.turn != nil || p.onLive != nil) && time.Since(begun) > budget {
+				return now // the page may have more to do than its scripts
+			}
 		}
 		return nil
 	}
@@ -1319,6 +1351,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			if wait == nil {
 				return true
 			}
+			p.goLive()
 			select {
 			case <-wait:
 			case <-load.Done():
@@ -1903,20 +1936,24 @@ func (p *Page) view() layout.View {
 	return layout.View{Top: p.scrollY, H: h}
 }
 
-// settleStyles brings the styles up to date for a script that asks for one,
-// which takes a layout if they depend on it.
-func (p *Page) settleStyles() {
+// settleStyles brings the styles up to date for a script that asks for one of
+// what is in n, or any if n is nil, which takes a layout if they depend on it.
+func (p *Page) settleStyles(n *dom.Node) {
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
-	if p.styler != nil && len(p.styler.Containers()) > 0 && (p.boxDirty || p.lastBox == nil) {
+	if p.styler != nil && (p.boxDirty || p.lastBox == nil) && (n == nil && len(p.styler.Containers()) > 0 || p.styler.InContainer(n)) {
 		p.ensureBox()
 	}
 }
 
 // ComputedStyle returns a computed CSS property string for n.
 func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
-	p.settleStyles()
+	in := n.Parent
+	if in == nil {
+		in = n
+	}
+	p.settleStyles(in)
 	st := p.Styles[n]
 	if st == nil {
 		st = css.Initial()
@@ -1940,7 +1977,7 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 // ComputedPart is ComputedStyle for the pseudo-element ::before or ::after of
 // n.
 func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
-	p.settleStyles()
+	p.settleStyles(n)
 	st := p.Styles[n].Part(pseudo)
 	if st == nil {
 		if prop == "content" {
@@ -2192,10 +2229,21 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 && a[1] == "size" {
 			return int(p.fullSize), nil
 		}
+		if len(a) > 2 && a[1] == "leave" {
+			if f := p.frames[p.JSDOM.Node(toIntAny(a[2]))]; f != nil && f.page != nil {
+				sub := f.page
+				p.Runtime.Post(sub.ExitFullscreen)
+			}
+			return nil, nil
+		}
 		if len(a) > 1 && a[1] != "can" {
 			p.fullSize = min(p.fullSize, sizeMoving)
 			p.full = p.canFull && a[1] == "on"
-			p.onFull()
+			if p.fullUp != nil {
+				p.fullUp(p.full)
+			} else {
+				p.onFull()
+			}
 		}
 		return p.canFull, nil
 	case "windowClose":
@@ -2493,30 +2541,21 @@ func (p *Page) hostCall(a []any) (any, error) {
 				delete(p.fetchCancels, id)
 				p.fetchMu.Unlock()
 			}()
-			var res *fetch.Response
-			var err error
-			if sw := p.matchServiceWorker(resolvedURL); sw != nil {
-				if swRes, handled := sw.handleFetch(fetchCtx, method, resolvedURL, fetchMode, creds, reqHeader, bodyBytes); handled {
-					res, err = swRes, nil
-				}
-			}
 			streamed := false
-			if res == nil {
-				res, err = p.fetcher.Do(p.withTop(fetchCtx), fetch.Request{
-					Method:          method,
-					URL:             resolvedURL,
-					Header:          reqHeader,
-					Body:            bodyBytes,
-					Credentials:     creds,
-					Redirect:        redirect,
-					InitiatorOrigin: initiatorOrigin,
-					Mode:            fetchMode,
-					Dest:            "empty",
-					OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
-					OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
-					Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, true) },
-				})
-			}
+			res, err := p.do(fetchCtx, fetch.Request{
+				Method:          method,
+				URL:             resolvedURL,
+				Header:          reqHeader,
+				Body:            bodyBytes,
+				Credentials:     creds,
+				Redirect:        redirect,
+				InitiatorOrigin: initiatorOrigin,
+				Mode:            fetchMode,
+				Dest:            "empty",
+				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
+				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
+				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, true) },
+			})
 			var bad *fetch.StatusError // an answer, whatever its status, is not a failure
 			failed := err != nil && (res == nil || !errors.As(err, &bad))
 			if !streamed && !failed {
@@ -2576,7 +2615,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "sw":
-		return p.handleSWOp(a[1:])
+		return p.swHost(a[1:])
 	case "worker":
 		return p.workerHost(a[1:])
 	case "port":
@@ -3006,14 +3045,15 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		if ref := referrer; ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
-		res, err := p.fetcher.Do(p.withTop(ctx), fetch.Request{
+		client := newClientID()
+		res, err := p.open(ctx, fetch.Request{
 			Method:          http.MethodGet,
 			URL:             targetURL,
 			Header:          reqHeader,
 			InitiatorOrigin: parentOrigin,
 			Mode:            "navigate",
 			Dest:            "iframe",
-		})
+		}, client)
 		dur := time.Since(start)
 		if err != nil || res == nil {
 			errMsg := ""
@@ -3052,7 +3092,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 				Bytes:      len(res.Body),
 			})
 		})
-		source := frameSource{url: finalURL, origin: iframeOrigin}
+		source := frameSource{client: client, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(res.Header.Get("Content-Type")); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
