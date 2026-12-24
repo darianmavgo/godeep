@@ -641,6 +641,7 @@ func (p *Page) RefreshStyles() {
 		res.Recolored = append(res.Recolored, more.Recolored...)
 		res.Drawn = append(res.Drawn, more.Drawn...)
 		res.Layout = res.Layout || more.Layout
+		res.Resized = append(res.Resized, more.Resized...)
 		res.Elements += more.Elements
 	}
 	if len(res.Moves) > 0 {
@@ -653,8 +654,9 @@ func (p *Page) RefreshStyles() {
 	p.svgsDirty = true
 	p.attachStyleImages(res.Changed)
 	p.loadStyleImages(res.Changed)
-	if !p.boxDirty && !res.Layout && p.lastBox != nil {
-		// Only paint changed (a background, an opacity): keep the layout.
+	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res)) {
+		// Only paint changed (a background, an opacity), or what is around it
+		// is laid out: keep the layout.
 		rebindBoxStyles(p.lastBox, p.Styles)
 		p.retransform(res.Turned)
 		p.recolor(res.Recolored)
@@ -1353,14 +1355,51 @@ func (p *Page) layoutPage(w float64) {
 	p.useViewport()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	styling.Unlock()
+	p.laidOut()
+	p.lastWidth = w
+}
+
+// laidOut does what the page needs after a layout.
+func (p *Page) laidOut() {
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
 	p.placeMenu()
 	p.placeBubble()
-	p.lastWidth = w
 	p.boxDirty = false
 	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus || p.lastFocused != nil
 	p.loadWebFonts()
+}
+
+// layoutAround brings the layout up to date after the elements in res.Resized
+// got other styles, by laying out only what is around them. It reports false
+// if that isn't enough. In res.Turned it leaves those that are still to do.
+func (p *Page) layoutAround(res *css.Result) bool {
+	if p.boxDirty || p.lastBox == nil || p.menu != nil || p.bubble != nil {
+		return false
+	}
+	if p.svgsDirty {
+		p.syncInlineSVGs()
+	}
+	styling.Lock()
+	p.useViewport()
+	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized)
+	styling.Unlock()
+	p.boxes = nil
+	if !ok || p.boxDirty {
+		return false
+	}
+	res.Turned = slices.DeleteFunc(res.Turned, func(mv css.Move) bool {
+		return slices.ContainsFunc(parts, func(b *layout.Box) bool {
+			for n := mv.Node; n != nil; n = n.Up() {
+				if n == b.Node {
+					return true
+				}
+			}
+			return false
+		})
+	})
+	p.laidOut()
+	return true
 }
 
 func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
