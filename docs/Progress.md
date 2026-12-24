@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-861 capabilities of 156 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+863 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -956,6 +956,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | film noise filter | 2026-12-17 16:07 |  | 2026-12-17 16:55 | Runs in the recorder on the Mac: 2.92 ms a 1080p picture on all cores, film 31.1 Mbit/s (34.7 to 41.7 before at a worse QP). On a saved film x264 at QP 24 goes from 96 to 4.6 Mbit/s. Nobody has looked for ghosts behind movement yet. |
 
+## `pkg/flac`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| FLAC sound | 2026-12-24 11:09 |  |  | own decoder of all of RFC 9639's frames up to 32 bits, right by the MD5 that .flac, Ogg and MP4 files carry; plays from .flac (long ones in pieces, jumps by halves), Ogg, MP4, Matroska and MediaSource in MP4. On the PC 11 files and streams play, jump and end as in Chromium 162; damaged files give errors at most. FLAC of unknown rate changes isn't followed; not heard on the Mac yet |
+
 ## `pkg/gdl`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1150,6 +1156,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | load event waits for pictures | 2026-12-24 09:55 |  |  | A page's load event comes after its pictures, as in Chrome; lazy and failed ones don't hold it, nor does one that never answers for more than a minute, and the page shows meanwhile. img.decode() waits for the picture. Not run on Parallels or the Mac. |
 | load events of dropped iframes | 2026-12-23 08:42 |  |  | An iframe that a script removes while it loads no longer ends in Uncaught Error: no such node. Discarded elements are freed since d00d7264, and the load event was sent to an iframe by an id that nothing kept. A removed iframe now gets no load event, as in Chrome, and a loading script keeps its element. Ad code on bbc.com/news did this. Not run on Parallels or the Mac |
 | loads without cut-offs | 2026-12-24 00:10 |  |  | Sheets, scripts, pictures and fonts are no longer cut off after 4 to 10 s: a load ends when the server or the user ends it, async scripts and preloads hold nothing up, and Escape or the stop button keeps what has come and leaves the page alive. Tested against local servers that never answer; not tested on the Mac |
+| media type answers | 2026-12-24 11:09 |  |  | canPlayType and isTypeSupported answer as Chromium 162 for all of testdata/mediatypes.txt, Matroska and Ogg video types included; Matroska files with VP8, Vorbis, FLAC or MP3 play as there. Left: a .mka file whose packet has no end is refused, in googlechrome159 HLS playlists and H.265 get no where Chrome says yes, and types above 1920x1080 |
 | mixed content | 2026-12-24 03:06 |  |  | A page over https has its pictures, sound and videos fetched over https, and no script request, web socket or redirect of it goes over http, as in Chrome. Host tests and the shared web tests (67 of 109 checked are as in Chrome with fetch and EventSource), run on Windows; not run on Parallels or the Mac. A redirect to http is upgraded where the site asks for that (the rest of upgrade-insecure-requests came with Content-Security-Policy). Left: worklets. |
 | pages that refuse to be framed | 2026-12-24 04:46 |  |  | X-Frame-Options is read after the HTML standard (several values, quotes, empty ones), and like frame-ancestors counts for every page around the frame, not only the nearest. Host tests, and the shared web tests' sample; not run on Parallels or the Mac. |
 | performance entries | 2026-12-24 05:40 |  |  | PerformanceObserver tells pages of their downloads, load steps, first and largest paint, element timing, long tasks and visibility. Host tests, and the shared web tests' sample. Left: layout shifts, event timing, redirects of the navigation, media files, long tasks of frames; not run on Parallels or the Mac. |
