@@ -98,3 +98,37 @@ func TestScrollAnchor(t *testing.T) {
 		}
 	}
 }
+
+// The text at the top of the window stays there when the window changes width.
+func TestAnchorKeepsPlaceOnResize(t *testing.T) {
+	waitLikeTheWindow(t)
+	var rows strings.Builder
+	for i := 1; i <= 60; i++ {
+		id := ""
+		if i == 30 {
+			id = ` id="mid"`
+		}
+		rows.WriteString("<p" + id + ">" + strings.Repeat("word and more words here ", 40) + "</p>")
+	}
+	page := writeHTML(t, "a.html", `<!doctype html><body style="font:16px Arial">`+rows.String())
+	w := open(t, "file:///"+strings.TrimPrefix(strings.ReplaceAll(page, `\`, "/"), "/")+"#mid")
+	r := newRig(image.Pt(1100, 750))
+	last := 0.0
+	for i, size := range []image.Point{{1100, 750}, {800, 750}, {1728, 1000}, {1100, 750}} {
+		r.size = size
+		settle(t, w.win)
+		for range 12 { // longer than resizeSettle
+			r.frame(16*time.Millisecond, w.webView)
+			w.takeBack(-1)
+		}
+		p := w.WebPage()
+		_, y, _, _, ok := p.Rect(p.Doc.ByID("mid"))
+		if !ok || math.Abs(y) > 1 {
+			t.Errorf("%v: the paragraph is at %v (%v), want 0", size, y, ok)
+		}
+		if i > 0 && w.web.scrollY == last {
+			t.Errorf("%v: still scrolled to %v, so nothing moved above it", size, last)
+		}
+		last = w.web.scrollY
+	}
+}
