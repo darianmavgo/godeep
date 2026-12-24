@@ -341,6 +341,9 @@ func (w *Tab) navigate(target string, push bool) {
 	cache := map[string]string{"reload": "no-cache", "back_forward": "force-cache"}[w.comes] // content.Options.Cache
 	if push && w.showsAt() && w.err == nil && w.web.url() == target {
 		push = false // the same page again takes its own place
+		again := w.steps[w.at]
+		again.nav = w.newDocHere(target, target).nav
+		w.setStep(w.at, again)
 		if w.from == nil {
 			cache = "no-cache" // the user wants it again
 		}

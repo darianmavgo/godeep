@@ -102,6 +102,8 @@ type Options struct {
 	around              []string      // their addresses
 	ancestors           []string      // their origins, the nearest first
 	frameCount          *atomic.Int32 // frames in the tab; nil for its page
+	joint               *joint        // as frameCount
+	onStep              func(*Page)   // see Page.step
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -194,6 +196,8 @@ type Page struct {
 	PendingNavReplace bool
 	PendingPost       *FormSubmission
 	PendingReload     bool
+	holdScroll        bool // see HoldsScroll
+	pendingNavPush    bool // PendingNav makes a new entry in any case
 	refresh           refresh
 	loadEnded         bool                 // the load event is over
 	leaveHeard        *atomic.Bool         // a script hears of beforeunload; shared with the frames
@@ -395,6 +399,8 @@ type Page struct {
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	frameCount                            *atomic.Int32
+	joint                                 *joint
+	onStep                                func(*Page)
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
 	upgrades                              atomic.Bool // csp.Upgrades, for any goroutine
@@ -753,6 +759,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
 		history:             opt.History,
+		joint:               cmp.Or(opt.joint, new(joint)),
+		onStep:              opt.onStep,
 		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
@@ -797,6 +805,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		came:                opt.came,
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
+	}
+	if out.joint.page == nil {
+		out.joint.page = out
 	}
 	out.srcdoc = opt.srcdoc
 	out.asks = ask

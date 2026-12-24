@@ -151,6 +151,7 @@
   };
 
   const canFocus = "button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),a[href],iframe,summary,[tabindex],[contenteditable]";
+  _int.__canFocus = canFocus;
   const focusIn = (el, any) => {
     const to = el.hasAttribute("autofocus") ? el : el.querySelector("[autofocus]") || (any ? el.querySelector(canFocus) || el : null);
     if (to) to.focus();

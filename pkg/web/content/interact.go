@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -474,7 +475,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				continue
 			}
 			if strings.HasPrefix(rawHref, "#") {
-				if y, ok := p.goToFragment(rawHref[1:]); ok {
+				if y, ok := p.goToFragment(rawHref[1:], cur); ok {
 					res.ScrollTo = &y
 					p.focusFragment(rawHref[1:], currentFocus, &res)
 				}
@@ -491,13 +492,18 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			if abs, err := p.Resolve(rawHref); err == nil {
 				// Check same-document hash jump.
 				if frag, same := sameDocFragment(p.URL, abs); same {
-					if y, ok := p.goToFragment(frag); ok {
+					if y, ok := p.goToFragment(frag, cur); ok {
 						res.ScrollTo = &y
 						p.focusFragment(frag, currentFocus, &res)
-						return res
 					}
+					return res
 				}
 				if p.NewTab && p.saves(cur, abs) || !p.NewTab && p.elsewhere(cur, "", abs, nil) {
+					return res
+				}
+				if !p.NewTab && p.leads(abs, cur, nil, nil, nil) {
+					res.Changed = p.ConsumeDOMChanged() || res.Changed
+					p.consumePending(&res)
 					return res
 				}
 				res.Navigate, res.From = abs, p.Referral(abs, cur)
@@ -1148,15 +1154,28 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 		target = submitter.Get("formtarget")
 	}
 	to, post := p.FormRequest(form, submitter)
+	at := to
+	if post != nil {
+		at = post.URL
+	}
 	switch {
 	case to == "" && post == nil:
 	case p.elsewhere(form, target, to, post):
+	case p.leads(at, cmp.Or(submitter, form), postForm(form, post), submitter, nil):
 	case post != nil:
 		post.InPlace = p.inPlace()
 		p.PendingPost = post
 	default:
 		p.PendingNav, p.PendingNavReplace = to, p.inPlace()
 	}
+}
+
+// postForm is form if it is sent with post, which a navigate event shows.
+func postForm(form *dom.Node, post *FormSubmission) *dom.Node {
+	if post == nil {
+		return nil
+	}
+	return form
 }
 
 // askReset resets form unless a script of the page prevents it.

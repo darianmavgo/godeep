@@ -2832,8 +2832,11 @@
     if (!rawHref) return true;
     if (/^javascript:/i.test(rawHref)) {
       if (!_int.__noScripts) __host("navigate", rawHref);
-    } else if (rawHref.startsWith("#")) g.location.hash = rawHref;
-    else if (typeof __host === "function" && __host("follow", idOf(el), el.href) !== true) __host("navigate", el.href, true);
+      return true;
+    }
+    const to = typeof el.href === "string" ? el.href : new g.URL(rawHref, el.baseURI).href, user = !!ev && ev.isTrusted;
+    if (to.includes("#") && to.split("#")[0] === g.location.href.split("#")[0] && (!el.target || el.target === "_self") && !el.hasAttribute("download")) _int.__goToHash(to.slice(to.indexOf("#")), idOf(el), user);
+    else if (typeof __host === "function" && __host("follow", idOf(el), to) !== true && !_int.__leads(to, idOf(el), user)) __host("navigate", to, true);
     return true;
   };
 
@@ -3908,13 +3911,15 @@
   _int.__askLeave = () => {
     if (!g.document.body) return false;
     const ev = _int.__beforeUnload("beforeunload");
-    _int.__dispatchTo(g, ev);
+    _int.__leaving = true;
+    try { _int.__dispatchTo(g, ev); } finally { _int.__leaving = false; }
     return ev.defaultPrevented || ev.returnValue !== "";
   };
   // __pageTurns tells the page that it is shown (pageshow) or left (pagehide).
   _int.__pageTurns = (type, persisted) => {
     const ev = new PageTransitionEvent(type, { bubbles: true, cancelable: true, persisted });
-    _int.__dispatchTo(g, ev);
+    _int.__leaving = type === "pagehide";
+    try { _int.__dispatchTo(g, ev); } finally { _int.__leaving = false; }
   };
   _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {
@@ -3936,6 +3941,7 @@
     else if (o.nodeType) __host("wheelHeard", idOf(o), _int.__hearing(o));
   };
   _int.__wheel = (id, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "wheel", "wheel", JSON.parse(initJSON)); };
+  _int.__wrap = wrap;
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
   // __clickLabelled passes the last click, on a label, on to its control. It
   // reports whether a script has cancelled that.

@@ -19,7 +19,7 @@
     BeforeInstallPromptEvent: {}, BlobEvent: { data: null, timecode: 0 }, ContentVisibilityAutoStateChangeEvent: { skipped: false },
     FontFaceSetLoadEvent: { fontfaces: [] }, FormDataEvent: { formData: null }, GamepadEvent: { gamepad: null },
     IDBVersionChangeEvent: { oldVersion: 0, newVersion: null }, MediaEncryptedEvent: { initDataType: "", initData: null },
-    MediaStreamEvent: { stream: null }, MediaStreamTrackEvent: { track: null }, NavigationCurrentEntryChangeEvent: { navigationType: null, from: null },
+    MediaStreamEvent: { stream: null }, MediaStreamTrackEvent: { track: null },
     PageRevealEvent: { viewTransition: null }, PageSwapEvent: { activation: null, viewTransition: null },
     PictureInPictureEvent: { pictureInPictureWindow: null }, RTCDataChannelEvent: { channel: null }, RTCDTMFToneChangeEvent: { tone: "" },
     RTCErrorEvent: { error: null }, RTCPeerConnectionIceEvent: { candidate: null },

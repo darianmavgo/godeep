@@ -182,9 +182,9 @@ func (p *Page) Return(h *History) {
 	}
 	p.returnIn()
 	if h != nil && p.history != nil {
-		p.history.Before, p.history.After = h.Before, h.After
+		p.history = h
 		if p.Runtime != nil {
-			_, _ = p.Runtime.Call("__historyAround", h.Before, h.After)
+			_, _ = p.Runtime.Call("__historyAround", p.historyNow())
 		}
 	}
 	p.SetHidden(false)

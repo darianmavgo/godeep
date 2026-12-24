@@ -15,6 +15,7 @@ import (
 type step struct {
 	doc   int    // its document: a step to another entry of that loads nothing
 	state string // history.state
+	nav   content.NavEntry
 	// skip is for an entry that the page left by itself, before the user had
 	// done anything in it. As in Chromium, Back passes it by: else a page could
 	// keep the user.
@@ -66,7 +67,27 @@ func (w *Tab) restore() {
 // newDoc is the step to a document that is yet to be loaded.
 func (w *Tab) newDoc() step {
 	w.docs++
-	return step{doc: w.docs}
+	return step{doc: w.docs, nav: content.NavEntry{Key: content.NewID(), ID: content.NewID()}}
+}
+
+// newDocHere is newDoc for one that takes the place of the entry w.at with the
+// address to.
+func (w *Tab) newDocHere(was, to string) step {
+	s := w.newDoc()
+	if old := w.steps[w.at].nav.Key; old != "" && content.SameSite(was, to) {
+		s.nav.Key = old
+	}
+	return s
+}
+
+// entry is what a page may know of the i-th entry.
+func (w *Tab) entry(i int) content.HistoryEntry {
+	s := w.steps[i]
+	if s.nav.Key == "" {
+		s.nav.Key, s.nav.ID = content.NewID(), content.NewID()
+		w.setStep(i, s)
+	}
+	return content.HistoryEntry{URL: w.history[i], State: s.state, NavEntry: s.nav}
 }
 
 // showsAt reports whether the page in the window is the one of the entry w.at,
@@ -93,7 +114,30 @@ func (w *Tab) past() *content.History {
 	first, end := w.span(w.at)
 	h := &content.History{Before: first, After: len(w.history) - end, At: w.at - first}
 	for i := first; i < end; i++ {
-		h.Entries = append(h.Entries, content.HistoryEntry{URL: w.history[i], State: w.steps[i].state})
+		h.Entries = append(h.Entries, w.entry(i))
+	}
+	here := w.history[w.at]
+	for i := first - 1; i >= 0 && content.SameSite(w.history[i], here); i-- {
+		h.Back = append(h.Back, w.entry(i))
+	}
+	slices.Reverse(h.Back)
+	for i := end; i < len(w.history) && content.SameSite(w.history[i], here); i++ {
+		h.Forward = append(h.Forward, w.entry(i))
+	}
+	b := w.before
+	switch {
+	case w.comes == "reload":
+		h.Type = "reload"
+	case w.comes == "back_forward":
+		h.Type = "traverse"
+	case b == nil || len(b.history) == 0 || b.at == w.at: // a tab begins with an empty page, whose place the first takes
+		h.Type = "replace"
+	default:
+		h.Type = "push"
+	}
+	if b != nil && b.at >= 0 && b.at < len(b.history) && content.SameSite(b.history[b.at], here) {
+		s := b.steps[b.at]
+		h.From = &content.HistoryEntry{URL: b.history[b.at], State: s.state, NavEntry: s.nav}
 	}
 	return h
 }
@@ -161,6 +205,13 @@ func (w *Tab) traverse(i int) {
 		if !w.mayGo(false, func() { w.traverse(i) }) {
 			return
 		}
+		if w.showsAt() && content.SameSite(w.history[w.at], w.history[i]) && w.takeBack(awayWait) && w.web.page != nil {
+			to, user := w.entry(i), !w.byPage
+			w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
+				p.TraverseAway(to, user)
+				return content.ClickResult{}
+			}, func(content.ClickResult) {})
+		}
 		if k := w.takeKept(i); k != nil {
 			w.showKept(k, i)
 			return
@@ -174,20 +225,37 @@ func (w *Tab) traverse(i int) {
 	}
 	w.keepPlace()
 	w.at, w.places.shown = i, i+1
-	to := w.history[i]
+	to, user := w.history[i], !w.byPage
 	w.setAddress(addressText(to))
-	y, been := w.places.y[i]
 	w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
-		p.Traverse(i-first, to)
+		p.Traverse(i-first, to, user)
 		return content.ClickResult{}
 	}, func(res content.ClickResult) {
 		w.applyWebResult(res, 0)
-		if ws := &w.web; ws.page != nil && !ws.page.ScrollFree && been {
-			w.scrollWebBy(min(y, ws.scrollMx) - ws.scrollY)
-			ws.goal = scrollGoal{y: y}
+		if ws := &w.web; w.at == i && ws.page != nil && !ws.page.ScrollFree && !ws.page.HoldsScroll() {
+			w.scrollToPlace()
 		}
 		w.poke()
 	})
+}
+
+// scrollToPlace shows the part of the page that was shown at the entry w.at.
+func (w *Tab) scrollToPlace() {
+	if y, been := w.places.y[w.at]; been {
+		ws := &w.web
+		w.scrollWebBy(min(y, ws.scrollMx) - ws.scrollY)
+		ws.goal = scrollGoal{y: y}
+	}
+}
+
+// keyed is the entry with the key, -1 if there is none.
+func (w *Tab) keyed(key string) int {
+	for i, s := range w.steps {
+		if s.nav.Key == key && i < len(w.history) {
+			return i
+		}
+	}
+	return -1
 }
 
 // noPage does what an address that is typed asks for if it stands for no page:
@@ -268,9 +336,24 @@ func (w *Tab) takeSteps() {
 			return // the page is being left
 		}
 		switch {
-		case s.Go != 0:
-			w.traverse(w.at + s.Go)
+		case s.Do == content.HistoryGo:
+			i := w.at + s.Go
+			if s.Key != "" {
+				i = w.keyed(s.Key)
+			}
+			w.traverse(i)
 			return
+		case s.Do == content.HistoryAt:
+			if i := w.keyed(s.Key); i >= 0 && w.steps[i].doc == w.steps[w.at].doc {
+				w.at, w.places.shown = i, i+1
+				w.setAddress(addressText(w.history[i]))
+			}
+		case s.Do == content.HistoryNav:
+			now := w.steps[w.at]
+			now.nav.Nav = s.Nav
+			w.setStep(w.at, now)
+		case s.Do == content.HistoryRestore:
+			w.scrollToPlace()
 		case s.Push:
 			w.usedPage()
 			from := w.steps[w.at]
@@ -282,13 +365,16 @@ func (w *Tab) takeSteps() {
 			}
 			w.passBy()
 			led := w.froms[w.at]
-			w.push(s.URL, step{doc: from.doc, state: s.State})
+			w.push(s.URL, step{doc: from.doc, state: s.State, nav: s.NavEntry})
 			w.places.shown = w.at + 1
 			w.froms[w.at] = led
 			w.visited(s.URL)
 		default:
 			now := w.steps[w.at]
 			now.state = s.State
+			if s.Key != "" {
+				now.nav = s.NavEntry
+			}
 			w.setStep(w.at, now)
 			if s.URL != w.history[w.at] {
 				w.history[w.at] = s.URL
