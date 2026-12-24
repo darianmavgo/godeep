@@ -201,6 +201,7 @@ type Page struct {
 	soundDelay          time.Duration
 	videoDecoder        VideoDecoderFunc
 	noVP9               bool
+	tabbedOut           bool               // Tab went past the end of this page, which is in a frame
 	canFull, full       bool               // whether the page can have the full screen, and asks for it
 	fullSize            sizeState          // of the window, for the full screen
 	fullUp              func(on bool) bool // Options.onFull

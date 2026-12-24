@@ -529,9 +529,6 @@ func (p *Page) keyFrame(n *dom.Node, ev KeyInputEvent) (res ClickResult, took bo
 	}
 	p.frameResult(n, f, f.page.KeyInput(f.focus, ev), &res)
 	res.Handled = true
-	if f.focus == nil && ev.Key == "Tab" { // it went on past the end
-		res.Blur = true
-	}
 	return res, true
 }
 
