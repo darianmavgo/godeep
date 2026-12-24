@@ -676,6 +676,14 @@
   define(g, "origin", g.location.origin);
 
   let scrollRestorationMode = "auto";
+  // historyURL is where a script may say that the page is: at its own site.
+  const historyURL = (url, name) => {
+    const at = g.location;
+    if (url == null) return at.href;
+    const u = new URL(String(url), at.href);
+    if (u.protocol !== at.protocol || u.host !== at.host || u.username || u.password) throw new DOMException("Failed to execute '" + name + "' on 'History': A history state object with URL '" + u.href + "' cannot be created in a document with origin '" + at.origin + "' and URL '" + at.href + "'.", "SecurityError");
+    return u.href;
+  };
   class History {
     constructor() { throw new TypeError("Illegal constructor"); }
     get length() { return histStack.length; }
@@ -683,7 +691,7 @@
     get scrollRestoration() { return scrollRestorationMode; }
     set scrollRestoration(v) { if (v === "auto" || v === "manual") scrollRestorationMode = v; }
     pushState(state, _title, url) {
-      const next = url != null ? new URL(String(url), g.location.href).href : g.location.href;
+      const next = historyURL(url, "pushState");
       histStack.splice(histIdx + 1);
       histStack.push({ state, url: next });
       histIdx = histStack.length - 1;
@@ -692,7 +700,7 @@
       host("pushState", next);
     }
     replaceState(state, _title, url) {
-      const next = url != null ? new URL(String(url), g.location.href).href : g.location.href;
+      const next = historyURL(url, "replaceState");
       histStack[histIdx] = { state, url: next };
       const setH = locationSetFromHistory.get(g.location);
       if (setH) setH(next);
@@ -1589,7 +1597,7 @@
             body = String(data);
             headers["Content-Type"] = "text/plain;charset=UTF-8";
           }
-          g.fetch(String(url), { method: "POST", headers, body, credentials: "include", mode: "cors", keepalive: true }).catch(() => {});
+          g.fetch(String(url), { method: "POST", headers, body, credentials: "include", mode: /^(text\/plain|multipart\/form-data|application\/x-www-form-urlencoded)/i.test(headers["Content-Type"] || "text/plain") ? "no-cors" : "cors", keepalive: true }).catch(() => {});
         }
         return true;
       } catch (_) {

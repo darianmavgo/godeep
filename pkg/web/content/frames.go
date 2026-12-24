@@ -32,6 +32,7 @@ type frame struct {
 // frameSource is what a frame shows.
 type frameSource struct {
 	url, markup, referrerPolicy string
+	base                        *url.URL // nil: url
 	origin                      string
 	noScripts                   bool
 }
@@ -165,6 +166,8 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		SoundDelay:     p.soundDelay,
 		VideoDecoder:   p.videoDecoder,
 		ReferrerPolicy: src.referrerPolicy,
+		base:           src.base,
+		origin:         src.origin,
 		NoJS:           src.noScripts,
 		WallClock:      p.wallClock,
 		DarkMode:       dark && p.darkModeSet,

@@ -176,23 +176,19 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 	if p.fetcher == nil {
 		return nil, errors.New("this page loads nothing")
 	}
-	if err := fetch.CheckMixedContent(p.Base, u, dest); err != nil {
+	if err := fetch.CheckMixedContent(from.doc.url, u, dest); err != nil {
 		return nil, err
 	}
-	same := fetch.SameOrigin(p.Base, u)
-	mode, omit := from.subresourceCORS(same)
+	mode, credentials := from.subresourceCORS()
 	referer := fetch.ReferrerForPolicy(from.policy, from.doc.url, u)
-	origin := p.origin
+	origin := p.initiator()
 	return func(ctx context.Context, h http.Header, most int64) (*fetch.Response, error) {
 		h.Set("Accept", "*/*")
 		if referer != "" {
 			h.Set("Referer", referer)
 		}
-		if mode == "cors" && !same && origin != "" {
-			h.Set("Origin", origin)
-		}
 		return p.fetcher.Do(p.withTop(ctx), fetch.Request{Method: http.MethodGet, URL: abs, Header: h,
-			OmitCredentials: omit, InitiatorOrigin: origin, Mode: mode, Dest: dest, MaxLength: most})
+			Credentials: credentials, InitiatorOrigin: origin, Mode: mode, Dest: dest, MaxLength: most})
 	}, nil
 }
 

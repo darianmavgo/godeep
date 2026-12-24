@@ -129,12 +129,14 @@ const swGlobalPrelude = `
       }
       const sent = req._body;
       const bodyStr = !sent ? "" : sent.bytes ? new TextDecoder().decode(sent.bytes) : sent.text || "";
-      const raw = g.__swFetchSync(req.method || "GET", req.url || "", JSON.stringify(hdrs), bodyStr);
+      const raw = g.__swFetchSync(req.method || "GET", req.url || "", JSON.stringify(hdrs), bodyStr, req.mode, req.credentials);
       const parsed = JSON.parse(raw);
       if (!parsed.ok) return Promise.reject(new TypeError(parsed.err || "Failed to fetch"));
       const body = parsed.bodyB64 ? Uint8Array.from(atob(parsed.bodyB64), (c) => c.charCodeAt(0)) : (parsed.body || "");
-      const status = parsed.status || 200;
-      const resp = new Response([204, 205, 304].includes(status) ? null : body, { status, headers: parsed.headers || {} });
+      const opaque = parsed.type === "opaque", status = opaque ? 200 : parsed.status || 200;
+      const resp = new Response(opaque || [204, 205, 304].includes(status) ? null : body, { status, headers: parsed.headers || {} });
+      if (parsed.type) resp._r.type = parsed.type;
+      if (opaque) resp._r.status = 0;
       Object.defineProperty(resp, "url", { value: parsed.url || req.url || "", configurable: true });
       return Promise.resolve(resp);
     } catch (e) {
@@ -286,7 +288,7 @@ func (sw *serviceWorker) run(scriptSrc string, initReply chan<- error) {
 		if base != nil {
 			u = base.ResolveReference(u)
 		}
-		res, err := sw.page.fetcher.Do(sw.page.withTop(sw.ctx), fetch.Request{Method: http.MethodGet, URL: u.String(), Dest: "script"})
+		res, err := sw.page.fetcher.Do(sw.page.withTop(sw.ctx), fetch.Request{Method: http.MethodGet, URL: u.String(), Dest: "script", Mode: "no-cors", InitiatorOrigin: sw.page.initiator()})
 		if err != nil {
 			return "", err
 		}
@@ -318,23 +320,41 @@ func (sw *serviceWorker) run(scriptSrc string, initReply chan<- error) {
 			var m map[string]string
 			if json.Unmarshal([]byte(hdrJSON), &m) == nil {
 				for k, v := range m {
-					hdr.Set(k, v)
+					if !fetch.ForbiddenHeader(k, v) {
+						hdr.Set(k, v)
+					}
 				}
 			}
 		}
+		mode, creds := "cors", "same-origin"
+		if len(a) > 5 {
+			if m := fmt.Sprint(a[4]); m == "no-cors" || m == "same-origin" {
+				mode = m
+			}
+			if c := fmt.Sprint(a[5]); c == "omit" || c == "include" {
+				creds = c
+			}
+		}
 		res, err := sw.page.fetcher.Do(sw.page.withTop(sw.ctx), fetch.Request{
-			Method: method,
-			URL:    u.String(),
-			Header: hdr,
-			Body:   []byte(bodyStr),
-			Dest:   "empty",
+			Method:          method,
+			URL:             u.String(),
+			Header:          hdr,
+			Body:            []byte(bodyStr),
+			Credentials:     creds,
+			InitiatorOrigin: sw.page.initiator(),
+			Mode:            mode,
+			Dest:            "empty",
 		})
-		if err != nil {
-			b, _ := json.Marshal(map[string]any{"ok": false, "err": err.Error()})
+		var bad *fetch.StatusError // an answer all the same
+		if err != nil && !(errors.As(err, &bad) && res != nil) {
+			b, _ := json.Marshal(map[string]any{"ok": false, "err": "Failed to fetch"})
 			return string(b), nil
 		}
 		outHdr := map[string]string{}
-		for k, vs := range res.Header {
+		if res.Type == "opaque" {
+			return `{"ok":true,"type":"opaque"}`, nil
+		}
+		for k, vs := range fetch.Readable(res.Type, res.Header, creds == "include") {
 			if len(vs) > 0 {
 				outHdr[strings.ToLower(k)] = strings.Join(vs, ", ")
 			}
@@ -342,6 +362,7 @@ func (sw *serviceWorker) run(scriptSrc string, initReply chan<- error) {
 		out := map[string]any{
 			"ok":      true,
 			"status":  res.StatusCode,
+			"type":    res.Type,
 			"url":     res.URL,
 			"headers": outHdr,
 		}
@@ -522,7 +543,7 @@ func (p *Page) registerServiceWorker(ctx context.Context, scriptRef, scopeOpt st
 	if p.Base != nil {
 		u = p.Base.ResolveReference(u)
 	}
-	if p.Base != nil && !fetch.SameOrigin(p.Base, u) {
+	if !p.sameOrigin(u) {
 		return nil, errors.New("SecurityError: Service Worker script must be same-origin")
 	}
 	var scopeURL *url.URL
@@ -534,7 +555,7 @@ func (p *Page) registerServiceWorker(ctx context.Context, scriptRef, scopeOpt st
 		if p.Base != nil {
 			su = p.Base.ResolveReference(su)
 		}
-		if p.Base != nil && !fetch.SameOrigin(p.Base, su) {
+		if !p.sameOrigin(su) {
 			return nil, errors.New("SecurityError: Service Worker scope must be same-origin")
 		}
 		scopeURL = su
