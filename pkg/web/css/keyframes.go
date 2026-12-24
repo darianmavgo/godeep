@@ -269,6 +269,8 @@ func (st *Style) Part(pseudo string) *Style {
 		return st.Before
 	case pseudo == "::after":
 		return st.After
+	case pseudo == "::backdrop":
+		return st.Behind
 	}
 	return st
 }
