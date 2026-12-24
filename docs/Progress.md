@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-945 capabilities of 158 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+948 capabilities of 159 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1059,6 +1059,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | house look for every Gio app | 2026-12-17 06:13 |  | 2026-12-17 06:30 | Settings' Wi-Fi pane and windows looked at in pictures from the 06:30 boot, and the user said it looks good |
 
+## `pkg/pic`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| pictures of moving files | 2026-12-24 15:06 | n/a |  | Decodes the pictures of GIF, animated WebP, PNG and AVIF one at a time from the file. Compared with Chromium 162's ImageDecoder on 61 of its test files: pictures, times and loop counts agree except one PNG with a damaged color table. GIFs whose first picture is smaller than the screen have the right size; animated WebP showed nothing before |
+
 ## `pkg/prores`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1163,6 +1169,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | XHTML and SVG documents | 2026-12-23 23:49 |  |  | A document sent as XHTML is read as XML, not as HTML, so styles and scripts in CDATA work; an SVG file opened by its address, or in a frame, is a page with a picture and scripts, not its source. In the shared web tests many style tests compare with an XHTML page. Not done: text in SVG on several lines, percentages of an SVG page. Seen in Gomium's window code on the PC, not on Parallels or the Mac. |
 | a small change repaints only what is around it | 2026-12-24 04:30 |  |  | A page whose scripts change classes or styles has only the parts around those elements painted again, before and after. The same pictures as whole repaints on 3,500 random pages. Whole still: more than 100 elements, html or body, backdrop filters, columns, another page height, hover and clicks. Also: lines that hang out of a box with a set height are no longer lost when the box itself is out of the window, and the reader's place is kept when only a part is laid out again. Scrolling Wikipedia on the PC: no gain that stands out from the noise. Not run on the Mac yet. |
 | autofocus | 2026-12-23 20:27 | n/a | 2026-12-23 21:49 | Mac, b291cc43: Google's email field takes a letter typed without a click. Left: text typed in the address bar while a page loads is replaced by the page's address, and the caret goes to its start. |
+| backgrounds with the file of an img | 2026-12-24 15:07 | n/a |  | A CSS background with the address of an img of the page never loaded if the page had scripts |
 | clicks on fixed and sticky bars | 2026-12-23 02:41 |  |  | Boxes that stay in the window (position fixed and sticky) take their clicks, and getBoundingClientRect gives their place, wherever the page is scrolled: once it was scrolled, clicks went to what lay under them. Tested on a local page at several scroll positions, not on YouTube or the Mac yet |
 | closing a page while its scripts load | 2026-12-24 05:28 | n/a |  | loadScript and loadInlineModule keep the engine they began with, and Page.Waits asks under a lock: Close took the engine from the page while they read it. Found by the race detector; every other goroutine of the package was read for the same. No race run since the fix |
 | compression streams | 2026-12-24 10:59 |  |  | CompressionStream and DecompressionStream give their data chunk by chunk instead of all at the end, and tell data that is cut short from junk after its end, as Chromium 162 does. Tests pass on the PC. Not run on Parallels or the Mac. |
@@ -1205,6 +1212,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | menu of the player's own controls | 2026-12-24 12:38 |  |  | the three-dot button of a video or sound with controls opens Chromium's menu: playback speed and captions, with the mouse, the wheel and keys (TestPlayerMenu). Sizes, icons and texts are from Chromium's sources; not compared with a running Chromium 162 yet, not tried in the window or on the Mac. Left: Download, picture-in-picture, the scroll bar of the list, how it fades in |
 | messages between windows | 2026-12-24 15:00 |  |  | The target of postMessage is compared as an origin in all four ways to send: an address with a slash, a path, the port :443 or / was compared as text, and the message got lost without a word. A bad target throws. Of 91 answers on our own test page 85 are Chromium 162's, 47 before. Not confirmed natively. Left: names and number of the windows of a parent of another site. |
 | mixed content | 2026-12-24 03:06 |  |  | A page over https has its pictures, sound and videos fetched over https, and no script request, web socket or redirect of it goes over http, as in Chrome. Host tests and the shared web tests (67 of 109 checked are as in Chrome with fetch and EventSource), run on Windows; not run on Parallels or the Mac. A redirect to http is upgraded where the site asks for that (the rest of upgrade-insecure-requests came with Content-Security-Policy). Left: worklets. |
+| moving pictures | 2026-12-24 15:06 | n/a |  | GIF, WebP, PNG and AVIF pictures move in <img> and CSS backgrounds and masks. Timing, loop counts, one clock per picture and page, and a new start with a new src as in Chromium 162; still when out of sight, in a hidden tab and in canvas. Only their place is painted again. Seen in the window's code on Windows; not seen on the Mac yet. AVIF sequences over 48 MB stand still; files that are still loading show nothing yet |
 | pages that refuse to be framed | 2026-12-24 04:46 |  |  | X-Frame-Options is read after the HTML standard (several values, quotes, empty ones), and like frame-ancestors counts for every page around the frame, not only the nearest. Host tests, and the shared web tests' sample; not run on Parallels or the Mac. |
 | performance entries | 2026-12-24 05:40 |  |  | PerformanceObserver tells pages of their downloads, load steps, first and largest paint, element timing, long tasks and visibility. Host tests, and the shared web tests' sample. Left: layout shifts, event timing, redirects of the navigation, media files, long tasks of frames; not run on Parallels or the Mac. |
 | pictures follow the speakers' clock | 2026-12-24 13:35 |  |  | where the speakers have a clock (Windows) a film's clock goes up to 20% faster or slower until it is with the sound, and never jumps for it. Host test of the arithmetic; not seen with real speakers |
