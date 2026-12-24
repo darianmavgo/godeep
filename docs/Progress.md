@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-564 capabilities of 137 drivers and subsystems: 211 confirmed native, 10 seen on Parallels.
+565 capabilities of 137 drivers and subsystems: 211 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -197,6 +197,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | boot: ADT mapping check | 2026-12-11 22:49 | n/a | 2026-12-11 22:58 | Boot of d299b55 on 2026-12-11 22:58 (photo IMG_2464): the MMU refuses the ADT at 0x10005078000 with PAR 0x903 (address size fault, level 1); fix 1 (clean tables, TLBI ALLE2) still faults, fix 2 (no 1 GB blocks, pgtable SplitMemoryGB) works (PAR 0x4400010005078b00), and boot then reads boot_args and the ADT. Left: make fix 2 the default and drop the probe. |
+| embedded kernel over 64 MB | 2026-12-23 19:58 | n/a |  | GoBoot read only 64 MB of the payloads in boot.bin, and godeep's Image is 76.8 MB packed: now up to 256 MB. Builds; not booted. |
 
 ## `cmd/godev`
 
@@ -342,7 +343,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | desktop swaps through dcp0 | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | 43 swaps all complete, 12 ms each. 12-08 22:14: 392 frames. |
 | hardware cursor plane | 2026-12-16 14:53 | n/a | 2026-12-16 14:55 | TestDCP: 240 pointer moves in 2 s through all four corners, one swap each, no pixels copied, no firmware complaint; then frames and pointer together. Also shown on the HDMI monitor. Nobody has looked at the arrow yet, and the desktop's own pointer on it needs the trackpad. |
 | monitor says what it shows | 2026-12-17 20:30 |  |  | Settings and displays now report what the HDMI monitor really shows (extended or same picture), and say when that differs from the choice; the user saw 'extended' while it mirrored. Not tested against the real Mac yet; needs a native boot with a monitor, switching both ways. |
-| panel firmware comes back after a crash | 2026-12-16 14:09 | n/a |  | Still happens: 9 of 161 starts between 2026-12-21 and 2026-12-23 19:47 got no HELLO, although dcp0 waited for the PMP, twice in a row at 19:37 and 19:45; the next restart was good. The screen then stays on the boot loader's 3456x2160 framebuffer. Not working: after a crash all 3 restarts get no HELLO. The crash itself: 4 of the boots of 2026-12-16 in hw_trace, 137-150 ms after the firmware's start, when the PMP takes over the memory's speed. Since the 2026-12-16 14:31 boot the displays wait for the PMP (about 140 ms), as under Linux: 1 clean boot so far; about 20 are needed to believe it, the crash came in some 15%. |
+| panel firmware comes back after a crash | 2026-12-16 14:09 | n/a |  | Cause not proven. 8 of the 155 starts recorded from 2026-12-21 to 2026-12-23 18:46 got no HELLO, then two more on the evening of 12-23. The firmware's processor never reads the message, as after the crashes of 2026-12-16; hdmi0, which has no panel, never failed. Suspect: it crashes when the PMP takes the memory's speed over, before godeep wakes it. dcp0 now logs the firmware's state and any crash report before the PMP, before the wake-up and when it stays silent. enable dcp-restart then restarts its processor by hand; not tried on the Mac, and the picture may go dark. |
 | vsync-paced presents (no tearing) | 2026-12-16 14:53 | n/a | 2026-12-16 14:55 | TestDCP: 120 frames, 8.33 ms apart at 120 Hz (shortest 8.24, longest 20.85 ms, so at least one came late), each waited for swap_complete, and the buffer on the panel is never drawn in. Nobody has looked at the glass for tearing. The HDMI monitor reads the panel's buffers, so fast motion can still tear there; a third buffer would fix it. |
 
 ## `drivers/apple/dp855`

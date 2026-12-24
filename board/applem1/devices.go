@@ -436,6 +436,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				c.After = "pmp"
 				n.Config = c
 			}
+			panelNode = *n
 			dcpDev.hold(root, n) // off until enable dcp / godeep.dcp
 		case dcp.CompatibleExt:
 			// Two external display coprocessors: one for the HDMI port, one
