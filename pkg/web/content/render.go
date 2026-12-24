@@ -85,6 +85,7 @@ type Options struct {
 	base                *url.URL                                                          // for a document without an address of its own
 	origin              string                                                            // likewise; "" for that of the address
 	onSpend             func()
+	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
 	Hidden              bool // the page opens in a tab behind another
 	Opaque              bool // a sandbox whose origin is no other's
@@ -166,6 +167,12 @@ type Page struct {
 	ScrollFree        bool        // a script restores the scroll position itself
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
+
+	// turn, in a frame whose scripts and those of the page around it may use
+	// each other, runs something on the goroutine of that page and waits for it.
+	// From its first script on, nothing else may touch the frame. It reports
+	// false if the frame has been taken away before.
+	turn func(func()) bool
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -618,6 +625,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.load = load
 		context.AfterFunc(opt.Load, stop)
 	}
+	if opt.turn != nil {
+		out.turn = func(do func()) bool { return opt.turn(out, do) }
+	}
 	if opt.Window != nil {
 		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
 			out.sessionStorage = opt.Window.session
@@ -808,7 +818,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	hasJS := !opt.NoJS && hasExecutableScripts(doc)
 	if hasJS && !opt.SkipExternalScripts {
 		out.prefetchExternalScripts()
-		defer func() { out.scriptPrefetch = nil }()
+		defer func() {
+			if hasJS {
+				out.take(func() { out.scriptPrefetch = nil })
+			}
+		}()
 	}
 
 	// Synchronous images download alongside stylesheets, and so do preloads,
@@ -976,27 +990,34 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			opt.OnPreview(preview, out.Title)
 		}
 		if err := out.runDocumentScripts(ctx, opt.Settle, staticIframes); err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err))
+			out.take(func() { out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err)) })
 		}
-		if title, ok := doc.Title(); ok {
-			out.Title = title
-		}
-		// Fetch any CSS background/mask images activated by JS class toggles or
-		// dynamically injected stylesheets.
-		if !opt.AsyncImages && ctx.Err() == nil {
-			if out.stylesDirty || out.sheets.dirty {
-				out.RefreshStyles()
-			}
-			if more := out.unfetchedBackgroundImageJobs(); len(more) > 0 {
-				out.fetchImagesSync(ctx, more)
-			}
-		}
+		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })
 	}
-	if out.svgsDirty {
-		out.syncInlineSVGs()
-	}
-	out.shown = true
+	out.take(func() {
+		if out.svgsDirty {
+			out.syncInlineSVGs()
+		}
+		out.shown = true
+	})
 	return out, nil
+}
+
+// afterScripts sees to what the scripts of the document have made of it.
+func (out *Page) afterScripts(ctx context.Context, asyncImages bool) {
+	if title, ok := out.Doc.Title(); ok {
+		out.Title = title
+	}
+	// Fetch any CSS background/mask images activated by JS class toggles or
+	// dynamically injected stylesheets.
+	if !asyncImages && ctx.Err() == nil {
+		if out.stylesDirty || out.sheets.dirty {
+			out.RefreshStyles()
+		}
+		if more := out.unfetchedBackgroundImageJobs(); len(more) > 0 {
+			out.fetchImagesSync(ctx, more)
+		}
+	}
 }
 
 // Resolve makes ref absolute against the page's base URL. An http(s) page

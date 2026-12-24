@@ -94,6 +94,10 @@ func (b *Box) EditText(text string) *EditText {
 	at, h := 0, 0.0
 	for i := range in.Lines {
 		ln := &in.Lines[i]
+		if len(chars) == 0 { // the lines are those of the placeholder
+			t.lines = append(t.lines, editLine{y: ln.Y, h: ln.H, x: left})
+			break
+		}
 		from := at
 		for _, r := range inOrder(ln) {
 			if r.Text == "" || r.Box != nil {

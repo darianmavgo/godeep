@@ -1,6 +1,8 @@
 package css
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"godeep/pkg/web/dom"
@@ -38,5 +40,29 @@ func TestVarsOfVars(t *testing.T) {
 	}
 	if i != len(want) {
 		t.Errorf("%d elements, want %d", i, len(want))
+	}
+}
+
+// Elements that all declare the same many properties share one set of them.
+func TestSameVarsAreShared(t *testing.T) {
+	var many strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&many, "--a%d: var(--b%d, %dpx); --e%d: initial;", i, i, i, i)
+	}
+	order := 0
+	rules := Parse("html { --b3: 7px } * {"+many.String()+"} .own { --b3: 9px } i { width: var(--a3); height: var(--e1, 4px) }", OriginAuthor, &order)
+	doc, _ := dom.ParseString("<!DOCTYPE html><body><p><b><i></i></b></p><p class=own><b><i></i></b></p>")
+	styles := NewRuleSet(rules).Apply(doc)
+	var is []*Style
+	doc.Walk(func(n *dom.Node) {
+		if n.Tag == "i" {
+			is = append(is, styles[n])
+		}
+	})
+	if is[0].Width.Value != 7 || is[1].Width.Value != 9 || is[0].Height.Value != 4 {
+		t.Errorf("widths %v and %v, height %v; want 7, 9 and 4", is[0].Width, is[1].Width, is[0].Height)
+	}
+	if is[0].Vars != styles[doc.First("p")].Vars {
+		t.Error("an element with the same properties as its parent has a set of its own")
 	}
 }

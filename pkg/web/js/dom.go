@@ -365,11 +365,31 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return nil, nil
 	case "getAttr":
-		k := attrKey(n, toStr(arg(1)))
-		if v, ok := n.Attr[k]; ok {
+		if v, ok := n.Marked(attrKey(n, toStr(arg(1)))); ok {
 			return v, nil
 		}
 		return nil, nil
+	case "live": // what a form control holds
+		if k := toStr(arg(1)); n.HasAttr(k) {
+			return n.Get(k), nil
+		}
+		return nil, nil
+	case "setLive": // name, value or null
+		k, on := toStr(arg(1)), arg(2) != nil
+		v := ""
+		if on {
+			v = toStr(arg(2))
+		}
+		n.SetLive(k, v, on)
+		if k == "value" {
+			n.State &^= dom.Typed
+		}
+		d.attrChanged(n, k)
+		return nil, nil
+	case "markedText":
+		return n.MarkedText(), nil
+	case "setMarkedText":
+		return n.SetMarkedText(toStr(arg(1))), nil
 	case "setTop":
 		order := toInt(arg(1))
 		kind := toInt(arg(2))
@@ -463,11 +483,14 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return nil, nil
 	case "hasAttr":
-		_, ok := n.Attr[attrKey(n, toStr(arg(1)))]
+		_, ok := n.Marked(attrKey(n, toStr(arg(1))))
 		return ok, nil
 	case "setAttr":
 		k := attrKey(n, toStr(arg(1)))
 		v := toStr(arg(2))
+		if n.SetMarked(k, v, true) {
+			return nil, nil
+		}
 		if old, ok := n.Attr[k]; ok && old == v {
 			return nil, nil
 		}
@@ -485,6 +508,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	case "removeAttr":
 		k := attrKey(n, toStr(arg(1)))
+		if n.SetMarked(k, "", false) {
+			return nil, nil
+		}
 		n.RemoveAttr(k)
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
@@ -556,8 +582,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return res, nil
 	case "attrs": // [name, value, name, value, ...]
 		var out []any
-		for _, k := range n.AttrNames() {
-			out = append(out, k, n.Get(k))
+		for _, k := range n.MarkedNames() {
+			v, _ := n.Marked(k)
+			out = append(out, k, v)
 		}
 		return out, nil
 	case "create":

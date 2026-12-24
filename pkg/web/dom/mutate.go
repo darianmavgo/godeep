@@ -1,6 +1,7 @@
 package dom
 
 import (
+	"maps"
 	"sort"
 	"strings"
 )
@@ -361,6 +362,7 @@ func (n *Node) Clone(deep bool) *Node {
 			c.SetAttr(k, n.Attr[k])
 		}
 	}
+	c.marked = maps.Clone(n.marked)
 	if n.Type == TypeElement && n.Content != nil {
 		c.Content = &Node{Type: TypeFragment, Owner: n.Owner.inert()}
 		if deep {

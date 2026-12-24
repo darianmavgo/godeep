@@ -1165,8 +1165,81 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 	// already kicked off script prefetching alongside stylesheets.
 	if p.scriptPrefetch == nil {
 		p.scriptPrefetch = p.prefetchScripts(scripts)
-		defer func() { p.scriptPrefetch = nil }()
+		defer func() {
+			p.take(func() { p.scriptPrefetch = nil })
+		}()
 	}
+	if p.turn != nil {
+		return p.runScriptsInTurn(ctx, scripts, settle, staticIframes...)
+	}
+	p.runScripts(ctx, scripts, staticIframes...)
+	settle, wait := settleTimes(settle)
+	_ = p.Runtime.Settle(ctx, settle, wait)
+	p.scriptsSettled()
+	return nil
+}
+
+func settleTimes(settle time.Duration) (limit, wait time.Duration) {
+	if settle <= 0 {
+		settle = 150 * time.Millisecond
+	}
+	return settle, max(10*time.Second, settle*2)
+}
+
+// runScriptsInTurn runs them on the goroutine of the page around this one,
+// whose scripts they can use, piece by piece so as not to hold that up. This
+// goroutine does the waiting.
+func (p *Page) runScriptsInTurn(ctx context.Context, scripts []*dom.Node, settle time.Duration, staticIframes ...[]*dom.Node) error {
+	for _, n := range scripts {
+		if sf := p.scriptPrefetch[n]; sf != nil && !n.HasAttr("async") {
+			<-sf.done
+		}
+	}
+	var s *js.Settling
+	if !p.turn(func() {
+		p.runScripts(ctx, scripts, staticIframes...)
+		s = p.Runtime.Settling(settleTimes(settle))
+	}) {
+		return ctx.Err()
+	}
+	for done := false; !done; {
+		var sleep time.Duration
+		var err error
+		if !p.turn(func() { done, sleep, err = s.Step(ctx, tickBudget) }) || err != nil {
+			return ctx.Err()
+		}
+		if !done && sleep > 0 {
+			select {
+			case <-time.After(min(sleep, 10*time.Millisecond)):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	}
+	p.turn(p.scriptsSettled)
+	return nil
+}
+
+// take does something to the page while it is loading, on the goroutine that has
+// it. It reports false if the page is to go before that.
+func (p *Page) take(do func()) bool {
+	if p.turn != nil {
+		return p.turn(do)
+	}
+	do()
+	return true
+}
+
+func (p *Page) scriptsSettled() {
+	p.FlushCanvases()
+	p.JSErrors = append(p.JSErrors[:0], p.Runtime.Errors()...)
+	if p.stylesDirty {
+		p.RefreshStyles()
+	}
+}
+
+// runScripts runs the scripts of the document in their order, up to its load.
+func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframes ...[]*dom.Node) {
 	load := p.loading() // stopping the load is the end of the document too
 	_, _ = p.Runtime.Call("__setReadyState", "loading")
 	links := p.startLinks()
@@ -1212,18 +1285,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 		}
 	}
 
-	if settle <= 0 {
-		settle = 150 * time.Millisecond
-	}
-	wait := max(10*time.Second, settle*2)
 	p.startImageEvents()
-	_ = p.Runtime.Settle(ctx, settle, wait)
-	p.FlushCanvases()
-	p.JSErrors = append(p.JSErrors[:0], p.Runtime.Errors()...)
-	if p.stylesDirty {
-		p.RefreshStyles()
-	}
-	return nil
 }
 
 // afterParsing reports whether a script of the document runs only once all of
@@ -1349,6 +1411,8 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 			b, err, dur = sf.body, sf.err, sf.dur
 		} else {
 			start := time.Now()
+			ctx, cancel := p.brief(ctx)
+			defer cancel()
 			b, err = p.fetchSubresource(ctx, srcAttr, "script", p.from(s), "*/*")
 			dur = time.Since(start)
 		}
@@ -2634,6 +2698,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "reload":
 		p.PendingReload = true
+		return nil, nil
+	case "resetForm":
+		if len(a) > 1 && p.JSDOM != nil {
+			if form := p.JSDOM.Node(toIntAny(a[1])); form != nil {
+				p.resetForm(form)
+			}
+		}
 		return nil, nil
 	case "submitForm":
 		if len(a) > 1 && p.JSDOM != nil {

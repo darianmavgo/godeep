@@ -320,3 +320,29 @@ func TestRemToPx(t *testing.T) {
 		}
 	}
 }
+
+// Adding an element restyles those of its siblings for which a condition about
+// siblings changes, and not all that such a condition could be about.
+func TestAddingRestylesOnlyAffectedSiblings(t *testing.T) {
+	order := 0
+	rules := append(Parse(UserAgent, OriginUA, &order), Parse(`div:last-child b { width: 5px } div + div { height: 6px } div:nth-child(2) i { top: 1px } p ~ div b { left: 2px }`, OriginAuthor, &order)...)
+	doc, _ := dom.ParseString("<!DOCTYPE html><body>" + strings.Repeat("<div>"+strings.Repeat("<b>x</b>", 100)+"</div>", 50))
+	s := NewStyler(NewRuleSet(rules))
+	s.Update(doc)
+	body := doc.First("body")
+	add := func(tag string, before *dom.Node) int {
+		_ = body.InsertBefore(dom.NewElement(doc, tag), before)
+		return s.Update(doc).Elements
+	}
+	add("script", nil) // finds out what holds
+	if n := add("script", nil); n != 1 {
+		t.Errorf("another script at the end: %d restyled, want 1", n)
+	}
+	// The new one, and with all in it those that aren't second any more or are now.
+	if n := add("div", body.Children[0]); n > 1+3*101 {
+		t.Errorf("a div at the start: %d restyled", n)
+	}
+	if n := add("p", body.Children[0]); n < 5000 {
+		t.Errorf("a p before them all: %d restyled, want all", n)
+	}
+}

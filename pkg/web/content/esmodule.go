@@ -10,9 +10,18 @@ import (
 	"godeep/pkg/web/dom"
 )
 
-// moduleWait is how long a page that is shown waits for a module: V8 asks for
-// modules one after the other, on the goroutine that draws the window.
+// moduleWait is how long the goroutine that draws the window waits for a
+// script: V8 asks for modules one after the other, and waits for each.
 const moduleWait = 4 * time.Second
+
+// brief bounds ctx by moduleWait if this goroutine draws the window: the page
+// is shown, or it is a frame that loads in the turns of the page around it.
+func (p *Page) brief(ctx context.Context) (context.Context, context.CancelFunc) {
+	if p.shown || p.turn != nil {
+		return context.WithTimeout(ctx, moduleWait)
+	}
+	return ctx, func() {}
+}
 
 func (p *Page) ensureModuleLoader() {
 	if p.esmLoaded != nil {
@@ -27,12 +36,8 @@ func (p *Page) ensureModuleLoader() {
 			if p.skipExternalScripts {
 				return "", nil
 			}
-			ctx := p.loading()
-			if p.shown { // the loader holds up the window
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, moduleWait)
-				defer cancel()
-			}
+			ctx, cancel := p.brief(p.loading())
+			defer cancel()
 			start := time.Now()
 			modEl := &dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}}
 			if sf := p.esmPrefetch[moduleName]; sf != nil {

@@ -33,6 +33,10 @@ func hanging(t *testing.T) string {
 			page(`<p id=a>text</p>` + strings.Repeat(`<script src=/never.js></script>`, 40))
 		case "/others":
 			page(`<link rel=preload as=script href=/never.js><p id=a>text</p><script async src=/never.js></script><img src=/never.png><iframe src=/never></iframe>`)
+		case "/frames":
+			page(`<p id=a>text</p><iframe src=/script></iframe><iframe src=/import></iframe><iframe src=/pictures></iframe>`)
+		case "/pictures":
+			page(`<img src=/never.png><script>document.body.style.backgroundImage = "url(/never2.png)"</script>`)
 		default:
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
@@ -104,12 +108,23 @@ func TestStopALoadThatNeverEnds(t *testing.T) {
 
 // Files that nothing waits for don't hold up the page.
 func TestPageDoesNotWaitForAsyncFiles(t *testing.T) {
-	at := time.Now()
-	w := open(t, hanging(t)+"/others")
-	if d := time.Since(at); d > 4*time.Second {
-		t.Errorf("the page came after %v", d)
-	}
-	if w.web.page == nil || w.web.page.Title != "T" {
-		t.Error("no page")
+	url := hanging(t)
+	for _, path := range []string{"/others", "/frames", "/pictures"} {
+		at := time.Now()
+		w := open(t, url+path)
+		if d := time.Since(at); d > 6*time.Second {
+			t.Errorf("%s came after %v", path, d)
+		}
+		if w.web.page == nil || w.web.page.Title != "T" {
+			t.Errorf("%s: no page", path)
+		}
+		r := newRig(image.Pt(800, 600))
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			at := time.Now()
+			r.frame(16*time.Millisecond, func(gtx layout.Context) { w.win.Frame(gtx) })
+			if d := time.Since(at); d > 2*time.Second {
+				t.Errorf("%s: a frame took %v", path, d)
+			}
+		}
 	}
 }
