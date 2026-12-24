@@ -32,7 +32,10 @@ type (
 		Body  []Stmt
 		Scope *Scope
 	}
-	ExprStmt struct{ Expr Expr }
+	ExprStmt struct {
+		Expr Expr
+		Pos  int
+	}
 
 	VarDecl struct {
 		Target Expr // *Ident, *ArrayPattern or *ObjectPattern
@@ -56,18 +59,23 @@ type (
 	ReturnStmt struct {
 		Arg Expr
 		Pos int
+		// The statement is an arrow function's expression, which begins at Pos.
+		Implied bool
 	}
 	IfStmt struct {
 		Cond       Expr
 		Then, Else Stmt
+		Pos        int
 	}
 	WhileStmt struct {
 		Cond Expr
 		Body Stmt
+		Pos  int // of Cond
 	}
 	DoWhileStmt struct {
 		Body Stmt
 		Cond Expr
+		Pos  int // of Cond
 	}
 	ForStmt struct {
 		Init  Stmt // *VarDeclList, *ExprStmt or nil
@@ -75,6 +83,8 @@ type (
 		Post  Expr
 		Body  Stmt
 		Scope *Scope // non-nil for let/const loops
+
+		CondPos, PostPos int
 	}
 	ForInOfStmt struct {
 		IsOf, IsAwait bool
@@ -87,6 +97,7 @@ type (
 		Scope         *Scope // let/const bindings, one per iteration
 		HeadScope     *Scope // the same names in TDZ while Iter is evaluated
 		Pos, End      int    // of Iter
+		Last          int    // the last token of a declared Target
 	}
 	LabeledStmt struct {
 		Label string
@@ -102,6 +113,7 @@ type (
 		Discriminant Expr
 		Cases        []SwitchCase
 		Scope        *Scope
+		Pos          int
 	}
 	TryStmt struct {
 		Try        *BlockStmt
@@ -119,6 +131,7 @@ type (
 		Object Expr
 		Body   Stmt
 		Scope  *Scope
+		Pos    int
 	}
 	ClassDecl struct {
 		Id    *Ident
@@ -228,7 +241,10 @@ type (
 		Rest  Expr
 		Pos   int
 	}
-	AssignPattern struct{ Left, Right Expr }
+	AssignPattern struct {
+		Left, Right Expr
+		Pos, End    int // of Right
+	}
 
 	BoolLit struct{ Value bool }
 	NullLit struct{}
@@ -316,6 +332,7 @@ type (
 	UnaryExpr struct {
 		Op  TokenKind
 		Arg Expr
+		Pos int
 	}
 	UpdateExpr struct {
 		Op     TokenKind // TokInc or TokDec
@@ -332,6 +349,7 @@ type (
 		Op          TokenKind // TokAnd, TokOr, TokNullish
 		Left, Right Expr
 		paren       bool
+		Pos         int // of the operator; for ??, of Right
 	}
 	CondExpr   struct{ Cond, Then, Else Expr }
 	AssignExpr struct {

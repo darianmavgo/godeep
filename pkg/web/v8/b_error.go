@@ -3,7 +3,6 @@ package v8
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"godeep/pkg/web/v8/ast"
@@ -256,38 +255,9 @@ func (s *callSite) position() (file string, offset, line, col int) {
 
 func position(b *ignition.BytecodeArray, pc int) (file string, offset, line, col int) {
 	src := b.Src()
-	start, end, _ := b.Pos(pc)
-	if at, ok := b.Place(pc); ok {
-		start = at
-	} else if pc < len(b.Code) && end <= len(src.Text) {
-		switch b.Code[pc].Op {
-		case ignition.OpCallProperty, ignition.OpCallPropertySpread, ignition.OpCallAnyReceiver, ignition.OpCallAnyReceiverSpread:
-			start = callPlace(src.Text, start, end)
-		case ignition.OpConstruct, ignition.OpConstructSpread:
-			if i := strings.LastIndex(src.Text[:start], "new"); i >= 0 && strings.TrimSpace(src.Text[i+3:start]) == "" {
-				start = i
-			}
-		}
-	}
+	start := b.Where(pc)
 	line, col = src.Line(min(start, len(src.Text)))
 	return src.Name, start, line, col
-}
-
-// callPlace is the place of a call whose callee is text[start:end]: the last
-// name in that, or else the parenthesis after it.
-func callPlace(text string, start, end int) int {
-	i := end
-	for i > start && identByte(text[i-1]) {
-		i--
-	}
-	literal := i < end && (text[i] >= '0' && text[i] <= '9' || i == start && slices.Contains([]string{"null", "true", "false"}, text[i:end]))
-	if i < end && !literal {
-		return i
-	}
-	if n := strings.IndexByte(text[end:], '('); n >= 0 && end > start && strings.Trim(text[end:end+n], " \t\r\n?.") == "" {
-		return end + n
-	}
-	return start
 }
 
 // Where says where err was thrown: the script, and the line and column in it.

@@ -471,7 +471,7 @@ func (p *parser) stmt(decl bool) Stmt {
 	case TokIf:
 		p.next()
 		cond := p.paren()
-		s := &IfStmt{Cond: cond, Then: p.ifBody()}
+		s := &IfStmt{Cond: cond, Then: p.ifBody(), Pos: t.Pos}
 		if p.eat(TokElse) {
 			s.Else = p.ifBody()
 		}
@@ -489,15 +489,17 @@ func (p *parser) stmt(decl bool) Stmt {
 		return s
 	case TokWhile:
 		p.next()
+		at := p.peek().Pos
 		cond := p.paren()
-		return &WhileStmt{Cond: cond, Body: p.loopBody()}
+		return &WhileStmt{Cond: cond, Body: p.loopBody(), Pos: at}
 	case TokDo:
 		p.next()
 		b := p.loopBody()
 		p.expect(TokWhile)
+		at := p.peek().Pos
 		cond := p.paren()
 		p.eat(TokSemicolon)
-		return &DoWhileStmt{Body: b, Cond: cond}
+		return &DoWhileStmt{Body: b, Cond: cond, Pos: at}
 	case TokFor:
 		return p.forStmt()
 	case TokBreak, TokContinue:
@@ -537,7 +539,7 @@ func (p *parser) stmt(decl bool) Stmt {
 		}
 		p.next()
 		obj := p.paren()
-		return &WithStmt{Object: obj, Body: p.stmt(false)}
+		return &WithStmt{Object: obj, Body: p.stmt(false), Pos: t.Pos}
 	case TokTry:
 		return p.tryStmt()
 	case TokThrow:
@@ -591,7 +593,7 @@ func (p *parser) stmt(decl bool) Stmt {
 	}
 	e := p.expr()
 	p.semi()
-	return &ExprStmt{Expr: e}
+	return &ExprStmt{Expr: e, Pos: t.Pos}
 }
 
 func (p *parser) labeled(decl bool) Stmt {
@@ -777,7 +779,9 @@ func (p *parser) bindingTarget(inner bool) Expr {
 				}
 				v = &Ident{Name: n, Pos: t.Pos}
 				if p.eat(TokAssign) {
-					v = &AssignPattern{Left: v, Right: p.assignIn()}
+					at := p.cur.Pos
+					v = &AssignPattern{Left: v, Right: p.assignIn(), Pos: at}
+					v.(*AssignPattern).End = p.prevEnd
 				}
 			}
 			op.Props = append(op.Props, ObjectPatternProp{Key: key, Value: v})
@@ -825,7 +829,9 @@ func (p *parser) bindingElement(inner bool) Expr {
 	}
 	t := p.bindingTarget(inner)
 	if p.eat(TokAssign) {
-		return &AssignPattern{Left: t, Right: p.assignIn()}
+		a := &AssignPattern{Left: t, Pos: p.cur.Pos}
+		a.Right, a.End = p.assignIn(), p.prevEnd
+		return a
 	}
 	return t
 }
@@ -912,7 +918,7 @@ func (p *parser) forStmt() Stmt {
 					p.fail(d.last, "%s loop variable declaration may not have an initializer.", map[bool]string{true: "for-of", false: "for-in"}[isOf])
 				}
 			}
-			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Kind: kind, Target: d.Target, VarInit: d.Init}
+			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Kind: kind, Target: d.Target, VarInit: d.Init, Last: d.last}
 			return p.forInOf(f)
 		}
 		p.needInit(d, kind, pos)
@@ -963,7 +969,7 @@ func (p *parser) forStmt() Stmt {
 		p.noIn = false
 		p.checkCover()
 		p.cover = cover
-		init = &ExprStmt{Expr: e}
+		init = &ExprStmt{Expr: e, Pos: start.Pos}
 	}
 	if await {
 		p.unexpected(p.cur)
@@ -971,10 +977,12 @@ func (p *parser) forStmt() Stmt {
 	p.expect(TokSemicolon)
 	f := &ForStmt{Init: init}
 	if !p.is(TokSemicolon) {
+		f.CondPos = p.cur.Pos
 		f.Cond = p.expr()
 	}
 	p.expect(TokSemicolon)
 	if !p.is(TokRParen) {
+		f.PostPos = p.cur.Pos
 		f.Post = p.expr()
 	}
 	p.expect(TokRParen)
@@ -998,8 +1006,9 @@ func (p *parser) forInOf(f *ForInOfStmt) Stmt {
 }
 
 func (p *parser) switchStmt() Stmt {
+	at := p.cur.Pos
 	p.next()
-	s := &SwitchStmt{Discriminant: p.paren()}
+	s := &SwitchStmt{Discriminant: p.paren(), Pos: at}
 	p.expect(TokLBrace)
 	p.fn.switches++
 	def := false
@@ -1320,9 +1329,10 @@ func (p *parser) arrow(items []Expr, at []int, async bool, pos int) Expr {
 		p.noIn = false
 		p.funcBody(f)
 	} else {
+		at := p.cur.Pos
 		e := p.assign()
 		p.checkCover()
-		f.Body = []Stmt{&ReturnStmt{Arg: e, Pos: f.Pos}}
+		f.Body = []Stmt{&ReturnStmt{Arg: e, Pos: at, Implied: true}}
 		f.End = p.prevEnd
 		f.Strict = p.fn.strict
 		p.finishFunc(f, false, pos)
@@ -1499,7 +1509,7 @@ func (p *parser) convert(e Expr, pos int, msg string, bind bool) Expr {
 		return e
 	case *AssignExpr:
 		if e.Op == TokAssign && !e.paren {
-			return &AssignPattern{Left: elem(e.Left, pos), Right: e.Right}
+			return &AssignPattern{Left: elem(e.Left, pos), Right: e.Right, Pos: e.Pos, End: e.End}
 		}
 	case *ArrayLit:
 		if e.Paren {
@@ -1769,6 +1779,7 @@ func (p *parser) exprFrom(e Expr) Expr {
 	}
 	s := &SeqExpr{Exprs: []Expr{e}}
 	for p.eat(TokComma) {
+
 		s.Exprs = append(s.Exprs, p.assign())
 	}
 	return s
@@ -1972,6 +1983,10 @@ func (p *parser) binary(min int) Expr {
 		if op == TokNullish {
 			next = binaryPrec(TokBitOr)
 		}
+		at := opTok.Pos
+		if op == TokNullish {
+			at = p.cur.Pos
+		}
 		right := p.binary(next)
 		if op == TokNullish && (p.is(TokAnd) || p.is(TokOr)) {
 			p.unexpected(p.cur)
@@ -1980,7 +1995,7 @@ func (p *parser) binary(min int) Expr {
 			if l, ok := left.(*LogicalExpr); ok && !l.paren && (l.Op == TokNullish) != (op == TokNullish) {
 				p.unexpected(opTok)
 			}
-			left = &LogicalExpr{Op: op, Left: left, Right: right}
+			left = &LogicalExpr{Op: op, Left: left, Right: right, Pos: at}
 		} else {
 			left = &BinaryExpr{Op: op, Left: left, Right: right, Pos: opTok.Pos, End: p.prevEnd}
 		}
@@ -2014,7 +2029,7 @@ func (p *parser) unary() Expr {
 		if n, ok := arg.(*NumberLit); ok && t.Kind == TokMinus {
 			return &NumberLit{Value: -n.Value}
 		}
-		return &UnaryExpr{Op: t.Kind, Arg: arg}
+		return &UnaryExpr{Op: t.Kind, Arg: arg, Pos: t.Pos}
 	case TokInc, TokDec:
 		p.next()
 		pos := p.cur.Pos

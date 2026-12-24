@@ -57,6 +57,7 @@ func anyAssigns(l []ast.Expr) bool {
 // is a local variable that evaluating later cannot change.
 func (c *compiler) operand(e ast.Expr, later ...ast.Expr) int32 {
 	if id, ok := e.(*ast.Ident); ok && id.Var != nil && !id.Var.Captured && !id.Dynamic && !id.Check && !anyAssigns(later) {
+		c.consume()
 		return int32(id.Var.Index)
 	}
 	c.expr(e)
@@ -145,13 +146,20 @@ func (c *compiler) binary(op ast.TokenKind, left func() int32, loadLeft func(), 
 		}
 		if o != OpNop {
 			loadLeft()
+			last := c.lastPlace()
 			c.emitFB(o, imm, 0, 0, &c.ba.NumBinaryFB)
-			c.point(pos)
+			if pos < 0 {
+				pos = last
+			}
+			c.placeless(pos)
 			return
 		}
 	}
 	l := left()
 	c.expr(right)
+	if pos < 0 {
+		pos = c.lastPlace()
+	}
 	o := binaryOps[op]
 	if o >= OpTestEqual && o <= OpTestGreaterThanOrEqual {
 		c.emitFB(o, l, 0, 0, &c.ba.NumCompareFB)
@@ -161,7 +169,7 @@ func (c *compiler) binary(op ast.TokenKind, left func() int32, loadLeft func(), 
 		c.at(pos, end)
 	} else {
 		c.emitFB(o, l, 0, 0, &c.ba.NumBinaryFB)
-		c.point(pos)
+		c.placeless(pos)
 	}
 	if op == ast.TokNeq || op == ast.TokStrictNeq {
 		c.emit(OpLogicalNot, 0, 0, 0)
@@ -204,6 +212,7 @@ func (c *compiler) expr(e ast.Expr) {
 		}
 		c.call(recv, fn, int32(len(e.Exprs)+1))
 		c.at(e.Pos, e.End)
+		c.point(e.End)
 	case *ast.Ident:
 		c.load(e)
 	case *ast.ThisExpr:
@@ -216,6 +225,7 @@ func (c *compiler) expr(e ast.Expr) {
 		c.load(e.Ref)
 	case *ast.ImportCall:
 		n := c.nreg
+		c.consume()
 		c.expr(e.Arg)
 		spec := c.star()
 		if e.Options != nil {
@@ -273,16 +283,22 @@ func (c *compiler) expr(e ast.Expr) {
 			c.nreg = n
 		}
 	case *ast.LogicalExpr:
-		c.expr(e.Left)
+		c.test(e.Left)
+		p := c.pend
 		j := c.jump(logicalJump(e.Op))
+		c.pend = p
 		c.expr(e.Right)
 		c.patch(j)
 	case *ast.CondExpr:
-		c.expr(e.Cond)
+		p := c.pend
+		c.test(e.Cond)
+		p = min(p, c.pend)
 		j := c.jump(OpJumpIfFalse)
+		c.pend = p
 		c.expr(e.Then)
 		k := c.jump(OpJump)
 		c.patch(j)
+		c.pend = p
 		c.expr(e.Else)
 		c.patch(k)
 	case *ast.AssignExpr:
@@ -303,7 +319,10 @@ func (c *compiler) expr(e ast.Expr) {
 		}
 		c.at(e.Pos, e.End)
 	case *ast.SeqExpr:
-		for _, x := range e.Exprs {
+		for i, x := range e.Exprs {
+			if i > 0 {
+				c.beginExpr(x, -1)
+			}
 			c.expr(x)
 			c.nreg = n
 		}
@@ -418,7 +437,7 @@ func (c *compiler) callee(e ast.Expr, args []ast.Expr) int32 {
 			c.at(x.Pos, x.Pos+len(x.Name))
 			return recv
 		}
-		c.load(x)
+		c.loadHere(x)
 	default:
 		c.expr(e)
 	}
@@ -562,8 +581,12 @@ func (c *compiler) template(e *ast.TemplateLit) {
 	}
 	for i, q := range e.Quasis {
 		if q != "" || i == 0 {
+			p := c.pend
 			c.str(q)
 			add()
+			if q == "" { // V8 has no instruction for it
+				c.pend = p
+			}
 		}
 		if i < len(e.Exprs) {
 			c.expr(e.Exprs[i])
@@ -608,6 +631,9 @@ func (c *compiler) array(l []ast.Expr, args bool) {
 	}
 	if len(l) <= 16 && !hasSpread(l) {
 		plain := true
+		if !args {
+			c.consume()
+		}
 		for _, e := range l {
 			plain = plain && e != nil
 		}
@@ -618,7 +644,14 @@ func (c *compiler) array(l []ast.Expr, args bool) {
 		}
 	}
 	a := c.tmp()
-	c.emit(OpCreateArray, a, 0, 0)
+	if _, ok := l[0].(*ast.SpreadExpr); ok { // V8 evaluates that first
+		p := c.pend
+		c.pend = 0
+		c.emit(OpCreateArray, a, 0, 0)
+		c.pend = p
+	} else {
+		c.emit(OpCreateArray, a, 0, 0)
+	}
 	c.emit(OpStar, a, 0, 0)
 	m := c.nreg
 	for i, e := range l {
@@ -648,9 +681,13 @@ func (c *compiler) array(l []ast.Expr, args bool) {
 }
 
 func (c *compiler) object(e *ast.ObjectLit) {
+	p := c.pend
 	c.emit(OpCreateObject, int32(min(len(e.Props), 32)), 0, 0)
 	if len(e.Props) == 0 {
 		return
+	}
+	if e.Props[0].Kind == "spread" { // V8 evaluates that first
+		c.pend = p
 	}
 	o := c.star()
 	n := c.nreg
@@ -725,15 +762,18 @@ func (c *compiler) unary(e *ast.UnaryExpr) {
 		}
 		c.expr(e.Arg)
 		c.emitFB(OpNegate, 0, 0, 0, &c.ba.NumBinaryFB)
+		c.point(e.Pos)
 	default:
 		c.expr(e.Arg)
 		switch e.Op {
 		case ast.TokPlus:
 			c.emit(OpToNumber, 0, 0, 0)
+			c.point(e.Pos)
 		case ast.TokNot:
 			c.emit(OpLogicalNot, 0, 0, 0)
 		case ast.TokBitNot:
 			c.emitFB(OpBitwiseNot, 0, 0, 0, &c.ba.NumBinaryFB)
+			c.point(e.Pos)
 		case ast.TokVoid:
 			c.emit(OpLdaUndefined, 0, 0, 0)
 		}
@@ -774,11 +814,15 @@ func (c *compiler) delete(e ast.Expr) {
 		}
 		if x.Index != nil {
 			c.expr(x.Index)
+		}
+		last := c.lastPlace()
+		if x.Index != nil {
 			c.emit(OpDeleteKeyedProperty, o, 0, b32(c.strict()))
 		} else {
 			c.emit(OpDeleteNamedProperty, o, c.name(x.Property), b32(c.strict()))
 		}
 		c.at(x.NamePos, x.End)
+		c.placeless(last)
 	default:
 		c.expr(e)
 		c.emit(OpLdaTrue, 0, 0, 0)
@@ -795,9 +839,11 @@ func (c *compiler) update(e *ast.UpdateExpr, used bool) {
 	}
 	r := c.ref(e.Arg)
 	c.get(r)
+	last := c.lastPlace()
 	old := int32(-1)
 	if used && !e.Prefix {
 		c.emit(OpToNumeric, 0, 0, 0)
+		c.placeless(last)
 		old = c.star()
 	}
 	op := OpInc
@@ -805,7 +851,7 @@ func (c *compiler) update(e *ast.UpdateExpr, used bool) {
 		op = OpDec
 	}
 	c.emitFB(op, 0, 0, 0, &c.ba.NumBinaryFB)
-	c.point(e.OpPos)
+	c.placeless(last)
 	c.storing(e.OpPos, func() { c.put(r) })
 	if old >= 0 {
 		c.ldar(old)
@@ -837,18 +883,24 @@ func (c *compiler) assign(e *ast.AssignExpr) {
 		}
 		c.expr(e.Right)
 		c.patSrc = spanOf(e.Right, e.Pos, e.End)
+		if _, ok := e.Left.(*ast.ArrayPattern); ok {
+			c.patSrc = span{e.Pos, e.End, e.OpPos, iterUnnamed}
+			if _, ok := e.Right.(*ast.CallExpr); ok {
+				c.patSrc.kind = iterCalled
+			}
+		}
 		c.assignTo(e.Left, false)
 		return
 	}
 	r := c.ref(e.Left, e.Right)
 	if op, ok := assignOps[e.Op]; ok {
 		c.binary(op, func() int32 {
-			if id != nil {
+			if id != nil && id.Var != nil && !id.Check {
 				return c.operand(id, e.Right)
 			}
 			c.get(r)
 			return c.star()
-		}, func() { c.get(r) }, e.Right, e.OpPos, e.OpPos)
+		}, func() { c.get(r) }, e.Right, -1, 0)
 		c.storing(e.OpPos, func() { c.put(r) })
 		return
 	}
@@ -978,6 +1030,7 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		c.at(s.Pos, s.Pos+len(s.Name))
 	case *ast.MemberExpr:
 		c.at(s.Pos, s.End)
+		c.point(s.NamePos)
 	}
 	m := c.nreg
 	for _, x := range e.Members {
@@ -1088,6 +1141,7 @@ func (c *compiler) fieldDef(d *ast.FieldDef) {
 		if d.Key.Private != nil {
 			name = d.Key.Private.Name
 		}
+		c.beginExpr(d.Init, -1)
 		if ce, ok := d.Init.(*ast.ClassExpr); ok && ce.Name == "" && d.KeyRef != nil {
 			c.nameKey = key + 1
 			c.expr(d.Init)
