@@ -383,6 +383,7 @@ func (p *Page) await(stopped, wait <-chan struct{}, blank time.Time) {
 	if p.arriving != nil {
 		if more = p.arriving.in.more; more == wait {
 			more = nil
+			p.arriving.in.rest()
 		}
 	}
 	for {
