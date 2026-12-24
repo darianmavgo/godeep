@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-809 capabilities of 149 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+810 capabilities of 149 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1263,6 +1263,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | frames of a page by number | 2026-12-23 20:33 | n/a |  | window[0], window.frames[0] and window.length: the same windows as iframe.contentWindow, and as in Chrome a script may put something else there. Left: a frame's own frames, seen from the page around it, count as none; what an iframe's document holds. Not tried on the Mac yet. |
 | handlers of the body | 2026-12-24 06:18 |  |  | document.body.onload and the other window handlers of a body or frameset are the window's, as properties and as attributes. Host test; not run on Parallels or the Mac. |
 | iframe.contentWindow, userAgentData, DST timezone, NavigatorPlugins & PushManager | 2026-12-21 21:24 |  |  | Fixed iframe.contentWindow Window globals (bgRequest 2893B->2187B, generate_204 fires), byte-identical userAgentData GREASE/arch, Go-backed DST timezone (OTZ 18B->30B), NavigatorPlugins, PushManager (browserinfo [1,1,null,1]), img load/error events; verified by go test -count=3 and live authcheck google |
+| lists of elements with wrapped members | 2026-12-24 08:10 |  |  | Asking a list's prototype for a name it doesn't have (HTMLCollection.prototype.forEach, as core-js does) no longer goes round until the stack is full. That stopped Stripe's scripts since 1813a736. Lists, attributes, getHTML and setHTML also no longer go through public members, which a page may wrap. Seen on the saved copy of Stripe on the PC: no errors, its fonts and lines as in Chrome. Not run on Parallels or the Mac. |
 | messages to the window itself | 2026-12-24 01:39 |  |  | window.postMessage(message, [port]) no longer throws Invalid target origin, which stopped scripts on Pinterest and Spotify: an object there is the options, as in Chrome. Not seen on the Mac yet. |
 | modern SPA DOM APIs (AbortController, Mutation/Intersection/ResizeObserver, blob fetch, dataset) | 2026-12-21 07:49 |  |  | Wired AbortController/AbortSignal into fetch() & XHR via Go context.WithCancel (fetchAbort), upgraded MutationObserver/MutationRecord, layout-backed IntersectionObserver & ResizeObserver with scroll/resize transitions, structuredClone, URL.createObjectURL + fetch(blob:...), classList.toggle WebIDL coercion, and DOMStringMap dataset; 3x js/content tests, nofakes, go vet, and applem1 build pass |
 | pages that wrap the DOM | 2026-12-23 21:27 | n/a |  | Gomium's own attribute writes don't go through a page's Element.prototype.setAttribute: OneTrust's cookie script looped without end. XMLHttpRequest's fields and HTMLCollection's length are on their prototypes, setImmediate is gone, HTMLCollection is no NodeList. Left: getAttribute inside Gomium's getters. |
