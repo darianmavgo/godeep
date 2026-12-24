@@ -27,6 +27,10 @@
   _int.__own = g.__own;
   _int.__copyHidden = g.__copyHidden;
   _int.__secret = g.__secret;
+  _int.__fields = g.__fields;
+  _int.__only = g.__only;
+  _int.__mask = g.__mask;
+  const as = _int.__as = g.__as;
   _int.__engineGlobals = engineGlobals;
   define(g, "window", g);
   define(g, "self", g);
@@ -178,7 +182,7 @@
     for (const fn of list.values()) guard(fn, g, [now]);
     if (_int.__flushObservers) _int.__flushObservers();
   };
-  define(g, "requestIdleCallback", (fn) => setTimer(() => fn({ didTimeout: false, timeRemaining: () => 50 }), 1, [], false));
+  define(g, "requestIdleCallback", (fn) => setTimer(() => fn(as("IdleDeadline", { didTimeout: false, timeRemaining: () => 50 })), 1, [], false));
   define(g, "cancelIdleCallback", function cancelIdleCallback(id) { clear(id); });
 
   define(g, "queueMicrotask", (fn) => {
@@ -193,9 +197,9 @@
       define(this, "name", name);
       Error.captureStackTrace(this, DOMException);
     }
-    get code() { return DOMException.codes[this.name] || 0; }
+    get code() { return DOMException._codes[this.name] || 0; }
   }
-  DOMException.codes = { IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5,
+  DOMException._codes = { IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5,
     NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11, SyntaxError: 12,
     InvalidModificationError: 13, NamespaceError: 14, InvalidAccessError: 15, SecurityError: 18, NetworkError: 19,
     AbortError: 20, QuotaExceededError: 22, TimeoutError: 23, DataCloneError: 25 };

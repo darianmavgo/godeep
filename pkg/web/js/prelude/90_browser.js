@@ -157,6 +157,7 @@
       }
     }
     define(g, "Notification", Notification);
+    _int.__fields();
   }
 
   // ---- interface brands & inheritance ---------------------------------------
