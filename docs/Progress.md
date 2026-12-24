@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-556 capabilities of 136 drivers and subsystems: 204 confirmed native, 10 seen on Parallels.
+557 capabilities of 136 drivers and subsystems: 204 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1120,6 +1120,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | kerning | 2026-12-22 22:07 |  |  | Pairs such as To and AV stand as far apart as the font says, also in web fonts, and are measured as they are drawn, so words have no odd gaps. x/image gave the kerning in font units whatever the size. Windows only so far |
 | pictures and clip paths in svg | 2026-12-23 18:29 | n/a |  | <image> with a data: URL and clip-path are drawn: Google's logo was missing. A clipPath in objectBoundingBox units doesn't cut yet. |
 | pictures kept at the shown size | 2026-12-23 06:24 |  |  | A picture shown twice at one size is scaled once: painting YouTube's video page takes 8 ms, from 19 (median, one live load each on the PC). The copies take 64 MB at most, the oldest go first, and they go with their picture. Not seen on the Mac yet |
+| text direction, shaping and emoji | 2026-12-23 19:36 |  |  | Hebrew and Arabic pages run from the right (direction, dir, bdo, bdi, unicode-bidi; all 91,707 cases of Unicode's BidiCharacterTest pass), letters join and marks sit on their letters, and emoji come in colour and in sequences where the system has a font for them. GoDeep itself has no Arabic or emoji font yet. Not seen on Parallels or the Mac |
 
 ## `pkg/web/v8`
 
