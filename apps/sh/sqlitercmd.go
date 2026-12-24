@@ -42,7 +42,7 @@ func sqliterCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 
 // sqliterSource opens the files that the shell can name.
 func sqliterSource(env Env) sqliter.Source {
-	return func(ctx context.Context, path string, write bool) (*sqliter.DB, error) {
+	return func(ctx context.Context, path string, mode sqliter.Mode) (*sqliter.DB, error) {
 		f, rel, err := openPath(ctx, env, path)
 		if err != nil {
 			return nil, err
@@ -51,7 +51,7 @@ func sqliterSource(env Env) sqliter.Source {
 		if !ok {
 			return nil, fmt.Errorf("%s: not on a volume", path)
 		}
-		return sqliter.OnVolume(vol, rel, write)
+		return sqliter.OnVolume(vol, rel, mode)
 	}
 }
 
@@ -64,9 +64,10 @@ func openSqliterWindow(ctx context.Context, env Env, target string, open func(co
 			Open: func(ctx context.Context, target string) (*sqliter.Grid, error) {
 				return sqliter.Open(ctx, target, src)
 			},
-			Run: func(ctx context.Context, file, sql string, write bool) (*sqliter.Grid, error) {
-				return sqliter.Run(ctx, file, sql, write, src)
+			Run: func(ctx context.Context, file, sql string, mode sqliter.Mode) (*sqliter.Grid, error) {
+				return sqliter.Run(ctx, file, sql, mode, src)
 			},
+			New:   func(ctx context.Context, file string) error { return sqliter.New(ctx, file, src) },
 			Go:    proc.Kthread,
 			Close: close,
 		}, target)

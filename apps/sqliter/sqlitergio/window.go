@@ -5,15 +5,19 @@ package sqlitergio
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"io"
+	"io/fs"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"gioui.org/font"
 	"gioui.org/gesture"
+	"gioui.org/io/clipboard"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -42,8 +46,9 @@ const (
 // Options are what the window needs from its host.
 type Options struct {
 	Open  func(ctx context.Context, target string) (*sqliter.Grid, error)
-	Run   func(ctx context.Context, file, sql string, write bool) (*sqliter.Grid, error)
-	Go    func(name string, fn func()) // starts fn on a goroutine accounted to the app
+	Run   func(ctx context.Context, file, sql string, mode sqliter.Mode) (*sqliter.Grid, error)
+	New   func(ctx context.Context, file string) error // makes an empty database
+	Go    func(name string, fn func())                 // starts fn on a goroutine accounted to the app
 	Close func()
 }
 
@@ -63,6 +68,10 @@ type pane struct {
 	colW   []int
 	picks  []widget.Clickable // the rows
 	picked int                // -1: none
+	cell   int                // the column picked
+	whole  widget.Editor      // the text of the cell picked
+	copy   widget.Clickable
+	shut   widget.Clickable
 	rows   widget.List
 	x      int // how far it is scrolled to the right
 	pan    gesture.Scroll
@@ -72,9 +81,23 @@ type pane struct {
 func (p *pane) set(g *sqliter.Grid, err error) {
 	*p = pane{grid: g, err: err, picked: -1}
 	p.rows.Axis = layout.Vertical
+	p.whole.ReadOnly = true
 	if g != nil {
 		p.cols, p.colW, p.picks = make([]widget.Clickable, len(g.Columns)), measure(g), make([]widget.Clickable, len(g.Rows))
 	}
+}
+
+// maxShown is how much of a cell's text is laid out. Copy takes all of it.
+const maxShown = 100_000
+
+// pick shows the whole text of a cell.
+func (p *pane) pick(row, col int) {
+	p.picked, p.cell = row, col
+	s := p.grid.Rows[row][col].Whole()
+	if len(s) > maxShown {
+		s = strings.ToValidUTF8(s[:maxShown], "")
+	}
+	p.whole.SetText(s)
 }
 
 // Window is the window's state.
@@ -108,6 +131,7 @@ type Window struct {
 	filter, code                  widget.Editor
 	apply, clear, run, showSQL    widget.Clickable
 	readOnly                      widget.Bool
+	make                          widget.Clickable
 }
 
 // New makes the window's state and starts reading target.
@@ -161,6 +185,28 @@ func (w *Window) show(at int) {
 	})
 }
 
+// canMake reports whether the file asked for isn't there and could be made.
+func (w *Window) canMake() bool {
+	b, ok := sqliter.ParseBanquet(w.history[w.at])
+	return ok && errors.Is(w.err, fs.ErrNotExist) && sqliter.IsFile(b.Dataset)
+}
+
+// makeNew makes the file asked for and opens it.
+func (w *Window) makeNew() {
+	b, _ := sqliter.ParseBanquet(w.history[w.at])
+	w.seq++
+	ctx, seq, at := w.ctx, w.seq, w.at
+	w.load(ctx, func() loaded {
+		err := w.opt.New(ctx, b.Dataset)
+		var g *sqliter.Grid
+		if err == nil {
+			g, err = w.opt.Open(ctx, b.Dataset)
+		}
+		return loaded{false, seq, at, g, err}
+	})
+	w.loading = true
+}
+
 // runSQL runs the statements on the file shown.
 func (w *Window) runSQL() {
 	if w.running {
@@ -173,10 +219,13 @@ func (w *Window) runSQL() {
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.stop, w.running = cancel, true
 	w.runSeq++
-	seq, file, sql, write := w.runSeq, w.grid.Banquet.Dataset, w.code.Text(), !w.readOnly.Value
+	seq, file, sql, mode := w.runSeq, w.grid.Banquet.Dataset, w.code.Text(), sqliter.Write
+	if w.readOnly.Value {
+		mode = sqliter.Read
+	}
 	w.load(w.ctx, func() loaded {
 		defer cancel()
-		g, err := w.opt.Run(ctx, file, sql, write)
+		g, err := w.opt.Run(ctx, file, sql, mode)
 		return loaded{true, seq, 0, g, err}
 	})
 }
@@ -292,6 +341,9 @@ func (w *Window) events(gtx layout.Context) {
 	}
 	if w.reload.Clicked(gtx) {
 		w.show(w.at)
+	}
+	if w.make.Clicked(gtx) && w.at >= 0 && !w.loading && w.canMake() {
+		w.makeNew()
 	}
 	if w.showSQL.Clicked(gtx) {
 		w.sql = !w.sql
@@ -433,7 +485,44 @@ func (w *Window) content(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(top),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return w.shown(gtx, p) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return w.wholeCell(gtx, p) }),
 	)
+}
+
+// wholeCell shows the text of the cell picked, to read, select and copy.
+func (w *Window) wholeCell(gtx layout.Context, p *pane) layout.Dimensions {
+	if p.shut.Clicked(gtx) {
+		p.picked = -1
+	}
+	if p.grid == nil || p.picked < 0 {
+		return layout.Dimensions{}
+	}
+	c := p.grid.Rows[p.picked][p.cell]
+	if p.copy.Clicked(gtx) {
+		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(c.Whole()))})
+	}
+	title := p.grid.Columns[p.cell]
+	if c.Cut {
+		title += "   (only its start: the rows here have too much text)"
+	} else if len(c.Whole()) > maxShown {
+		title += "   (its start; Copy takes all of it)"
+	}
+	return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, panel.Line(w.th, 13, title, w.c.Text)),
+					layout.Rigid(panel.Button(w.th, &p.copy, "Copy")),
+					layout.Rigid(layout.Spacer{Width: 6}.Layout), layout.Rigid(panel.Button(w.th, &p.shut, "Close")),
+				)
+			}),
+			layout.Rigid(layout.Spacer{Height: 6}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, min(gtx.Dp(110), gtx.Constraints.Max.Y)))
+				return panel.Field(gtx, w.th, &p.whole, "")
+			}),
+		)
+	})
 }
 
 func (w *Window) filterRow(gtx layout.Context) layout.Dimensions {
@@ -490,6 +579,14 @@ func (w *Window) shown(gtx layout.Context, p *pane) layout.Dimensions {
 	switch g := p.grid; {
 	case p.err != nil && w.sql:
 		say("It didn't run", p.err.Error())
+	case p.err != nil && w.canMake():
+		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min = image.Point{}
+			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(panel.Title(w.th, "There is no such file")), layout.Rigid(panel.Note(w.th, w.bar.Text())),
+				layout.Rigid(layout.Spacer{Height: 10}.Layout),
+				layout.Rigid(panel.Primary(w.th, &w.make, "Make a new database")))
+		})
 	case p.err != nil:
 		say("Could not open it", p.err.Error())
 	case g == nil && w.sql && w.grid != nil:
@@ -559,7 +656,16 @@ func (w *Window) table(gtx layout.Context, p *pane) {
 	material.List(w.th, &p.rows).Layout(gtx, len(g.Rows), func(gtx layout.Context, i int) layout.Dimensions {
 		defer op.Offset(image.Pt(-p.x, 0)).Push(gtx.Ops).Pop()
 		if p.picks[i].Clicked(gtx) {
-			p.picked = i
+			at, col := gw, 0
+			if h := p.picks[i].History(); len(h) > 0 {
+				for ; col < len(p.colW)-1; col++ {
+					if at += gtx.Dp(unit.Dp(p.colW[col])); h[len(h)-1].Position.X < at {
+						break
+					}
+				}
+			}
+			p.pick(i, col)
+			gtx.Execute(op.InvalidateCmd{})
 		}
 		if i == p.picked {
 			fill(gtx, w.c.Tint, image.Rect(0, 0, wide, rh))

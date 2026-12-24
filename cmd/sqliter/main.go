@@ -37,8 +37,8 @@ func Main() {
 	app.Main()
 }
 
-func source(_ context.Context, path string, write bool) (*sqliter.DB, error) {
-	return sqliter.OnHost(path, write)
+func source(_ context.Context, path string, mode sqliter.Mode) (*sqliter.DB, error) {
+	return sqliter.OnHost(path, mode)
 }
 
 func run(target string) error {
@@ -51,9 +51,10 @@ func run(target string) error {
 		Open: func(ctx context.Context, target string) (*sqliter.Grid, error) {
 			return sqliter.Open(ctx, target, source)
 		},
-		Run: func(ctx context.Context, file, sql string, write bool) (*sqliter.Grid, error) {
-			return sqliter.Run(ctx, file, sql, write, source)
+		Run: func(ctx context.Context, file, sql string, mode sqliter.Mode) (*sqliter.Grid, error) {
+			return sqliter.Run(ctx, file, sql, mode, source)
 		},
+		New:   func(ctx context.Context, file string) error { return sqliter.New(ctx, file, source) },
 		Go:    func(_ string, fn func()) { go fn() },
 		Close: func() { win.Perform(system.ActionClose) },
 	}, target)
