@@ -84,7 +84,7 @@ var restNames = map[string]string{
 
 // keepRest puts a declaration that no Style has a place for into out.
 func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
-	if _, ok := propByName[prop]; ok {
+	if _, ok := propByName[prop]; ok && restSides[prop] == nil {
 		return // it is among the others, as most are
 	}
 	add := func(name, v string) {
