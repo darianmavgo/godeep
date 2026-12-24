@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
+	"runtime/trace"
 	"strconv"
 	"strings"
 	"time"
@@ -362,7 +363,10 @@ func mem(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	fmt.Fprintf(w, "heap in use\t%s\n", fmtBytes(m.HeapInuse))
 	fmt.Fprintf(w, "heap objects\t%d\n", m.HeapObjects)
 	fmt.Fprintf(w, "total from system\t%s\n", fmtBytes(m.Sys))
+	fmt.Fprintf(w, "next GC at\t%s\n", fmtBytes(m.NextGC))
+	fmt.Fprintf(w, "free, kept for the heap\t%s\n", fmtBytes(m.HeapIdle))
 	fmt.Fprintf(w, "GC cycles\t%d\n", m.NumGC)
+	fmt.Fprintf(w, "stopped for GC, in all\t%v\n", time.Duration(m.PauseTotalNs))
 	fmt.Fprintf(w, "goroutines\t%d\n", runtime.NumGoroutine())
 	fmt.Fprintf(w, "GOMAXPROCS\t%d\n", runtime.GOMAXPROCS(0))
 	return w.Flush()
@@ -505,13 +509,13 @@ func dmesgFilter(b []byte, word string, limit int) []byte {
 // heap, goroutine, etc.), then go tool pprof cpu.pb.gz on the host.
 func pprofCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) == 0 || len(args) > 2 {
-		names := []string{"profile"}
+		names := []string{"profile", "trace"}
 		for _, p := range pprof.Profiles() {
 			names = append(names, p.Name())
 		}
 		return fmt.Errorf("usage: pprof NAME [1|2|SECONDS] (NAME: %s)", strings.Join(names, ", "))
 	}
-	if args[0] == "profile" {
+	if args[0] == "profile" || args[0] == "trace" {
 		secs := 5.0
 		if len(args) == 2 {
 			v, err := strconv.ParseFloat(args[1], 64)
@@ -520,7 +524,11 @@ func pprofCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			}
 			secs = v
 		}
-		if err := pprof.StartCPUProfile(env.out()); err != nil {
+		start, stop := pprof.StartCPUProfile, pprof.StopCPUProfile
+		if args[0] == "trace" { // for go tool trace: what every goroutine waited for
+			start, stop = trace.Start, trace.Stop
+		}
+		if err := start(env.out()); err != nil {
 			return err
 		}
 		timer := time.NewTimer(time.Duration(secs * float64(time.Second)))
@@ -529,7 +537,7 @@ func pprofCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		case <-timer.C:
 		case <-ctx.Done():
 		}
-		pprof.StopCPUProfile()
+		stop()
 		return nil
 	}
 	p := pprof.Lookup(args[0])
