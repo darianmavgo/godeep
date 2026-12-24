@@ -20,9 +20,8 @@ import (
 	"github.com/quic-go/quic-go/http3"
 )
 
-// What a page sends arrives whole over HTTP/2 if the HTTP/3 connection breaks
-// after it has taken it.
-func TestBodyAfterHTTP3Fails(t *testing.T) {
+// siteTest is a certificate of site.test, and who trusts it.
+func siteTest(t *testing.T) ([]tls.Certificate, *x509.CertPool) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +34,13 @@ func TestBodyAfterHTTP3Fails(t *testing.T) {
 	cert, _ := x509.ParseCertificate(der)
 	roots := x509.NewCertPool()
 	roots.AddCert(cert)
-	own := []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}
+	return []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, roots
+}
+
+// What a page sends arrives whole over HTTP/2 if the HTTP/3 connection breaks
+// after it has taken it.
+func TestBodyAfterHTTP3Fails(t *testing.T) {
+	own, roots := siteTest(t)
 
 	got := make(chan string, 4) // the protocol and the body of each request
 	var conn *quic.Conn
@@ -74,6 +79,7 @@ func TestBodyAfterHTTP3Fails(t *testing.T) {
 	defer rt.Close()
 	u, _ := url.Parse("https://site.test/api")
 	f.recordAltSvc(u, http.Header{"Alt-Svc": {`h3=":443"; ma=3600`}})
+	<-f.quicTo(u).ready.Done()
 
 	res, err := f.Do(t.Context(), Request{Method: http.MethodPost, URL: u.String(), Header: http.Header{"Content-Type": {"application/json"}},
 		Body: []byte(`{"id":1}`), Mode: "same-origin", Credentials: "same-origin", InitiatorOrigin: "https://site.test"})

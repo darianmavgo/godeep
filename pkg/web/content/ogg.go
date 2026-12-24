@@ -7,11 +7,12 @@ import (
 	"io"
 	"time"
 
+	"godeep/pkg/flac"
 	"godeep/pkg/mp4"
 )
 
-// openOgg lists the packets of the first Vorbis or Opus stream of an Ogg
-// file.
+// openOgg lists the packets of the first Vorbis, Opus or FLAC stream of
+// an Ogg file.
 func openOgg(b []byte) (*mp4.Track, []mediaSample, error) {
 	o, err := newOgg(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
@@ -24,7 +25,7 @@ func openOgg(b []byte) (*mp4.Track, []mediaSample, error) {
 	return o.track, out, err
 }
 
-var errNoOgg = errors.New("this Ogg file has no Vorbis or Opus sound")
+var errNoOgg = errors.New("this Ogg file has no Vorbis, Opus or FLAC sound")
 
 // oggStream reads the sound of an Ogg file a page at a time.
 type oggStream struct {
@@ -33,6 +34,7 @@ type oggStream struct {
 	track     *mp4.Track
 	serial    uint32
 	setup     vorbisSetup
+	flac      flac.Info
 	begin     int64 // the first page with sound
 	skip      int64 // samples before the beginning
 	end       int64 // samples
@@ -163,6 +165,13 @@ func newOgg(r io.ReaderAt, size int64) (*oggStream, error) {
 			case bytes.HasPrefix(b, []byte("\x01vorbis")):
 				o.track = &mp4.Track{Kind: "soun", Codec: "vorb"}
 				need = 3
+			case bytes.HasPrefix(b, []byte("\x7fFLAC")) && len(b) >= 13+38: // then its version, and how many headers follow
+				var err error
+				if o.flac, err = flac.ParseInfo(b[9:]); err != nil {
+					return nil, err
+				}
+				o.track = &mp4.Track{Kind: "soun", Codec: "fLaC", Rate: o.flac.Rate, Channels: o.flac.Channels, Config: b[9:]}
+				need = 1 // the others are left out later
 			default:
 				continue // another kind of stream
 			}
@@ -262,6 +271,12 @@ func (o *oggStream) next() ([]mediaSample, error) {
 			var n int64
 			if o.track.Codec == "Opus" {
 				n = opusLength(b)
+			} else if o.track.Codec == "fLaC" {
+				h, ok := flac.ParseHeader(b, &o.flac)
+				if !ok {
+					continue // more about the stream
+				}
+				n = int64(h.Block)
 			} else if size := o.setup.block(b); size > 0 {
 				if o.last > 0 {
 					n = int64(o.last+size) / 4

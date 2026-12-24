@@ -103,21 +103,28 @@ func newPCM(b []byte) (*pcmDecoder, error) {
 	default:
 		return nil, fmt.Errorf("a WAV file of format %d with %d bits isn't supported", kind, bits)
 	}
-	switch d.channels { // to centre, left, right, the others, subwoofer
-	case 3:
-		d.order = []int{2, 0, 1}
-	case 4:
-		d.order = []int{-1, 0, 1, 2, 3}
-	case 5:
-		d.order = []int{2, 0, 1, 3, 4}
-	case 6:
-		d.order = []int{2, 0, 1, 4, 5, 3}
-	case 7:
-		d.order = []int{2, 0, 1, 4, 5, 6, 3}
-	case 8:
-		d.order = []int{2, 0, 1, 4, 5, 6, 7, 3}
-	}
+	d.order = waveOrder(d.channels)
 	return d, nil
+}
+
+// waveOrder is where the channels of a WAV or FLAC file are, in the order
+// centre, left, right, the others, subwoofer. One or two stay as they are.
+func waveOrder(channels int) []int {
+	switch channels {
+	case 3:
+		return []int{2, 0, 1}
+	case 4:
+		return []int{-1, 0, 1, 2, 3}
+	case 5:
+		return []int{2, 0, 1, 3, 4}
+	case 6:
+		return []int{2, 0, 1, 4, 5, 3}
+	case 7:
+		return []int{2, 0, 1, 4, 5, 6, 3}
+	case 8:
+		return []int{2, 0, 1, 4, 5, 6, 7, 3}
+	}
+	return nil
 }
 
 // sane keeps what isn't a number, or is far too loud, from the speakers.

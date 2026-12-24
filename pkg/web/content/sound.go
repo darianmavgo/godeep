@@ -9,6 +9,7 @@ import (
 	"github.com/pion/opus"
 
 	"godeep/pkg/aac"
+	"godeep/pkg/flac"
 	"godeep/pkg/mp4"
 )
 
@@ -45,6 +46,9 @@ func openSound(t *mp4.Track) (d soundDecoder, rate float64, warm int, err error)
 			return nil, 0, 0, err
 		}
 		return d, float64(d.rate), 0, nil
+	case "fLaC":
+		info, err := flac.ParseInfo(t.Config)
+		return &flacDecoder{flac.Decoder{Info: info}}, float64(info.Rate), 0, err
 	case "mp4a":
 		d, err := aac.NewDecoder(t.Config)
 		if err != nil {

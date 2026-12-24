@@ -97,6 +97,6 @@ func TestSecurityCookies(t *testing.T) {
 	s.at("app.test/tls", set("tls=1; Secure; Path=/"))
 	go1("https://app.test/tls", "set")
 	go1("http://app.test/plain", "set")
-	go1("https://app.test/mine", "mine __Host-ok=1; good=2; tls=1")
+	go1("https://app.test/mine", "mine __Host-ok=1; tls=1; good=2") // with its new value good is the newest
 	go1("http://app.test/mine", "mine good=2")
 }

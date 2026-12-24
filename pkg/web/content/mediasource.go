@@ -206,6 +206,8 @@ func codecName(c string) string {
 		return "vp09"
 	case "vorbis":
 		return "vorb"
+	case "flac":
+		return "fLaC"
 	}
 	return c
 }
