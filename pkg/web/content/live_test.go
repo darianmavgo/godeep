@@ -126,3 +126,52 @@ func TestSynchronousXHR(t *testing.T) {
 		t.Errorf("the page got %q, want %q", got, want)
 	}
 }
+
+// Elements can extend the built-in ones: <button is=...>.
+func TestExtendedBuiltins(t *testing.T) {
+	got := outOf(t, `
+		const log = [], box = document.createElement("div");
+		document.body.append(box);
+		box.innerHTML = "<a is=my-link title=t></a>";
+		class Link extends HTMLAnchorElement {
+			static observedAttributes = ["title"];
+			constructor() { super(); log.push("new"); }
+			connectedCallback() { log.push("in"); }
+			disconnectedCallback() { log.push("out"); }
+			attributeChangedCallback(name, old, now) { log.push(name + "=" + now); }
+		}
+		customElements.define("my-link", Link, { extends: "a" });
+		log.push(box.firstChild instanceof Link);
+		box.innerHTML = "<p><a is=my-link></a><b is=my-link></b></p>";
+		log.push(box.querySelector("b") instanceof Link);
+		const made = document.createElement("a", { is: "my-link" });
+		made.title = "x";
+		log.push(new Link().localName, document.createElement("a") instanceof Link);
+		try { customElements.define("my-other", class extends HTMLElement {}, { extends: "nope" }); } catch (e) { log.push(e.name); }
+		return log.join(" ");`, http.NotFound)
+	if want := "new title=t in true out new in false new title=x new a false NotSupportedError"; got != want {
+		t.Errorf("the page got %q, want %q", got, want)
+	}
+}
+
+// Scripts read and set the attributes of elements as properties.
+func TestReflectedAttributes(t *testing.T) {
+	got := outOf(t, `
+		const out = [], box = document.createElement("div");
+		document.body.append(box);
+		box.innerHTML = "<table><colgroup><col span=0><tr><td colspan=5000 bgcolor=red></table><ol start=x></ol><img loading=LAZY><p id=a></p><p id=b></p><i aria-labelledby='b none a'></i>";
+		const q = (s) => box.querySelector(s), i = q("i");
+		out.push(q("col").span, q("td").colSpan, q("td").bgColor, q("ol").start, q("img").loading, q("img").decoding);
+		out.push(i.ariaLabelledByElements.map((e) => e.id).join(), i.ariaLabelledByElements === i.ariaLabelledByElements);
+		i.ariaLabelledByElements = [q("ol")];
+		out.push(i.getAttribute("aria-labelledby") === "", i.ariaLabelledByElements[0].localName, i.ariaOwnsElements);
+		i.ariaLabelledByElements = null;
+		out.push(i.hasAttribute("aria-labelledby"));
+		q("td").colSpan = 3; q("td").noWrap = true;
+		out.push(q("td").getAttribute("colspan"), q("td").outerHTML.includes("nowrap"));
+		out.push(Object.keys(HTMLOListElement.prototype).includes("start"), Object.keys(Element.prototype).includes("getAttribute"));
+		return out.join(" ");`, http.NotFound)
+	if want := "1 1000 red 1 lazy auto b,a true true ol  false 3 true true true"; got != want {
+		t.Errorf("the page got %q, want %q", got, want)
+	}
+}

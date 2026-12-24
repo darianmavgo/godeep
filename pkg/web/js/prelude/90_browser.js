@@ -206,22 +206,26 @@
       }
     }
   };
-  const mark = (o, depth) => {
+  // Web IDL: the members of an interface are enumerable, and so are its static ones.
+  // Those of the language itself are not: idl says which o is.
+  const listed = { enumerable: true }, hidden = new Set(["constructor", "prototype", "name", "length", "arguments", "caller"]);
+  const mark = (o, depth, idl) => {
     if (o === null || (typeof o !== "object" && typeof o !== "function") || seen.has(o)) return;
     seen.add(o);
     let ds;
     try { ds = Object.getOwnPropertyDescriptors(o); } catch (_) { return; }
     for (const k of Reflect.ownKeys(ds)) {
       const d = ds[k];
+      if (idl && !d.enumerable && d.configurable && typeof k === "string" && !hidden.has(k) && k[0] !== "_") Object.defineProperty(o, k, listed);
       if (d.get !== undefined) note(d.get, "get " + keyName(k));
       if (d.set !== undefined) note(d.set, "set " + keyName(k));
       const v = d.value;
       if (typeof v === "function") {
         note(v, keyName(k));
         if (depth > 0) {
-          mark(v, depth - 1);
-          const p = v.prototype;
-          if (p && typeof p === "object") mark(p, depth - 1);
+          const of = o === g && /^[A-Z]/.test(k) && !engineGlobals.has(k), p = v.prototype;
+          mark(v, depth - 1, of);
+          if (p && typeof p === "object") mark(p, depth - 1, of);
         }
       } else if (depth > 0 && v && typeof v === "object") {
         mark(v, depth - 1);
