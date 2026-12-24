@@ -148,7 +148,8 @@ func TestFrameHistory(t *testing.T) {
 		{`globalThis.w = document.getElementById("f").contentWindow; history.pushState = History.prototype.pushState = () => { throw Error("replaced") };
 		  w.history.pushState.bind(window.history)({ a: 1 }, "", "/x?y=2"); location.href + JSON.stringify(history.state) + history.length + w.location.href`, `https://fields.test/x?y=2{"a":1}2about:blank`},
 		{`w.History.prototype.replaceState.call(history, { a: 2 }, "", "z"); location.href + JSON.stringify(history.state) + history.length`, `https://fields.test/z{"a":2}2`},
-		{`globalThis.at = []; addEventListener("popstate", (e) => at.push(location.pathname)); w.history.back.call(history); at.join()`, "/"},
+		{`globalThis.at = []; addEventListener("popstate", (e) => at.push(location.pathname)); w.history.back.call(history); at.join()`, ""}, // it is there in a task of its own, as in Chromium
+		{`location.pathname + at.join()`, "//"},
 		{`globalThis.o = { a: 1 }; history.replaceState(o, ""); o.a = 2; history.state.a`, "1"},
 		{`w.document.baseURI + new w.Request("/r").url`, "https://fields.test/https://fields.test/r"},
 		{`try { w.history.pushState(1, "", "/q") } catch (e) { e.name + w.location.href }`, "SecurityErrorabout:blank"},
@@ -159,5 +160,6 @@ func TestFrameHistory(t *testing.T) {
 		} else if got != c[1] {
 			t.Errorf("%s: %s, want %s", c[0], got, c[1])
 		}
+		p.Tick()
 	}
 }

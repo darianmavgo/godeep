@@ -144,7 +144,7 @@
   sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [] });
   sub("ProgressEvent", Event, { lengthComputable: false, loaded: 0, total: 0 });
   sub("HashChangeEvent", Event, { oldURL: "", newURL: "" });
-  sub("PopStateEvent", Event, { state: null });
+  sub("PopStateEvent", Event, { state: null, hasUAVisualTransition: false });
   sub("PageTransitionEvent", Event, { persisted: false });
   sub("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null });
   sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "" });

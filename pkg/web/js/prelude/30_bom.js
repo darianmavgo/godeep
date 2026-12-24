@@ -610,6 +610,14 @@
   define(g, "Location", Location);
   const locationSetFromHistory = new WeakMap();
 
+  // moved tells the page that it is at another fragment: popstate now, with
+  // what the entry of the history has, hashchange in a task of its own.
+  const moved = (oldURL, newURL, state) => {
+    _int.__dispatchTo(g, new PopStateEvent("popstate", { state }));
+    if (oldURL !== newURL) g.setTimeout(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL })), 0);
+  };
+  let byPerson = false; // the change of the fragment
+
   function makeLocation(initial) {
     let cur = parseURL(initial || "about:blank");
     cur._raw = initial || "about:blank";
@@ -648,9 +656,14 @@
           cur.hash = nextHash;
           const newURL = curHref();
           cur._raw = newURL;
-          historyPush(null, newURL);
+          if (_int.__readyState !== "complete" && !byPerson) { // a page that is loading gets no entry more
+            histStack[histIdx] = { state: null, url: newURL };
+            host("replaceState", newURL);
+          } else {
+            historyPush(null, newURL);
+          }
           host("hash", nextHash);
-          _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL }));
+          moved(oldURL, newURL, null);
         },
         enumerable: true,
         configurable: false,
@@ -688,7 +701,7 @@
           if (isHashOnly) {
             host("replaceState", next.href);
             host("hash", next.hash);
-            _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: next.href }));
+            moved(oldURL, next.href, null);
             return;
           }
           host("navigateReplace", next.href);
@@ -704,7 +717,7 @@
   }
   // Assigning to window.location goes to that address ([PutForwards=href]).
   const pageLocation = makeLocation(initialURL);
-  _int.__goToHash = (h) => { pageLocation.hash = h; };
+  _int.__goToHash = (h) => { byPerson = true; try { pageLocation.hash = h; } finally { byPerson = false; } };
   Object.defineProperty(g, "location", {
     get: function location() { return pageLocation; },
     set: function location(v) { pageLocation.href = v; },
@@ -743,15 +756,17 @@
       delta = Math.trunc(delta) || 0;
       if (delta === 0) { host("reload"); return; }
       if (host("historyGo", delta) === true) return;
-      const ni = histIdx + delta;
-      if (ni < 0 || ni >= histStack.length) return;
-      histIdx = ni;
-      const entry = histStack[histIdx];
-      if (entry && entry.url) {
+      // The page is there in a task of its own, not when go returns.
+      g.setTimeout(() => {
+        const ni = histIdx + delta;
+        if (ni < 0 || ni >= histStack.length) return;
+        histIdx = ni;
+        const entry = histStack[histIdx], oldURL = g.location.href;
         goTo(entry.url);
         host("replaceState", entry.url);
-      }
-      _int.__dispatchTo(g, new PopStateEvent("popstate", { state: entry ? entry.state : null }));
+        const newURL = g.location.href;
+        moved(oldURL.split("#")[0] === newURL.split("#")[0] ? oldURL : newURL, newURL, entry.state);
+      }, 0);
     },
   };
   // The tab has gone to the i-th entry of this document.
@@ -762,8 +777,7 @@
     goTo(entry.url);
     const [a, b] = [new URL(old.url), new URL(entry.url)];
     if (a.hash !== b.hash) host("hash", b.hash);
-    g.dispatchEvent(new PopStateEvent("popstate", { state: historyState() }));
-    if (a.hash !== b.hash) g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: old.url, newURL: entry.url }));
+    moved(a.hash !== b.hash ? old.url : entry.url, entry.url, historyState());
   };
   // historyOf is what the methods of h work on. A page may use the methods of
   // a frame's History for its own, which it or another script has replaced: h
