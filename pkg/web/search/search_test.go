@@ -61,6 +61,9 @@ func TestURL(t *testing.T) {
 	if google.Words(u) != "a b&c (d)" {
 		t.Error(google.Words(u))
 	}
+	if u, _ := url.Parse("https://www.google.com/search?q=cats&oq=ca"); google.Words(u) != "cats" {
+		t.Error(google.Words(u))
+	}
 	for key, want := range map[string]string{
 		"duckduckgo": "https://duckduckgo.com/?q=a+b",
 		"bing":       "https://www.bing.com/search?q=a+b",
