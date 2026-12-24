@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-699 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+701 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1081,6 +1081,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | ::slotted() through nested slots | 2026-12-24 02:36 | n/a |  | A component's rules for what is in its slot now also reach elements that come through the slot of a component around it. Same answers as Chrome in a test; Microsoft's saved copy has its heading centered and its cards staggered. |
+| :host::part() | 2026-12-24 02:59 | n/a |  | A component's rules for its own named parts (:host::part(x)) apply, and what is in a component is restyled when only rules like :host([open]) p ask for its attributes. Same answers as Chrome in a test; the gap below the tabs is right on Microsoft's saved copy. |
 | :is() and :where() pass over unknown selectors | 2026-12-23 21:53 | n/a |  | One selector Gomium doesn't know in :is() or :where() no longer drops the whole rule, and a :has() inside another is refused, as in Chrome. Left: :nth-child(n of sel), ::first-letter. |
 | CSS Color 5 light-dark() and color-scheme parity | 2026-12-22 07:32 |  |  | Implemented color-scheme (normal/light/dark/light dark), dark Canvas/CanvasText system colors, and light-dark() in pkg/web/css + pkg/web/paint; verified via TestColorSchemeAndLightDark (50x) and webref diff https://example.com (pixdiff dropped 99.95% -> 6.15%). Not yet tested on Parallels or native Mac. |
 | CSS Fonts 4 font shorthand expansion | 2026-12-22 07:50 |  |  | Implemented CSS font shorthand (style/weight/size/line-height/family) in pkg/web/css/parse.go; verified via TestFontShorthand (50x) and webref diff https://example.com (pixdiff 6.15% -> 4.47%, html/body exact match). |
@@ -1215,6 +1216,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | inlines next to a block | 2026-12-23 06:35 |  |  | Spaces between words, links and icons stay when a block is beside them, and an svg that draws nothing keeps its room, as in Chrome. An svg in a box of another shape follows preserveAspectRatio instead of being stretched (YouTube's verified badge). Compared with Chrome on test pages on the PC; not seen on the Mac yet |
 | layout speed | 2026-12-23 07:23 |  |  | Text is split and measured once per layout, and widths are worked out again only when they go by the box around them: the saved BBC page is laid out in 4.2 ms, from 9 since the new grids (under 3 before them), with every box in the same place on seven saved pages. Measured on Windows; not run on the Mac yet |
 | line breaks at hyphens | 2026-12-23 02:13 |  |  | Lines break after a hyphen between digits too (phone numbers), and an inline element's margin is no longer part of its box. ecstuning.com's phone number stays beside its icon; 'Sign In' wraps at 1280 px in Chrome too, on a page with the same styles. Not yet seen on the Mac |
+| lists shared between layouts | 2026-12-24 02:59 | n/a |  | Lines and words are put together in lists that layouts hand on to each other. AP's saved copy allocates about 620 instead of 1250 MB in layout on the PC. Not measured on the Mac. |
 | lists, columns, tabs, counters and quotes | 2026-12-23 14:54 |  |  | Text is as wide as in Chrome to a fraction of a pixel, with its line breaks. In saved copies Wikipedia's Go article has 114 of 5,956 elements in another place than Chrome (5,582 before), GitHub 8 of 1,045, pkg.go.dev 193 of 5,177. Not yet seen on Parallels or the Mac |
 | margins that touch | 2026-12-23 02:54 |  |  | The margins of a box and of its first and last blocks become one, as in Chrome, and so do those of empty boxes: 24 boxes of a test page are where Chrome has them. What is bigger than the flex box it is centered in sticks out on both sides, as YouTube's clear-search button does. display: flow-root and space-evenly work. Tables have no spacing between cells and no rowspan yet. Seen on the PC only, not on the Mac |
 | named grid lines | 2026-12-23 23:43 | n/a |  | Lines with names in a grid's template, also in repeat(), and of its areas; items go by names, counts, spans and ends in any order as Chrome puts them (57 boxes). grid-row, grid-column and grid-area set the lines, so the last one said counts. Left: lines before the grid, subgrid. |

@@ -64,7 +64,13 @@ func matchFrom(sel *Selector, i int, n, scope *dom.Node) bool {
 		return false
 	case combPart:
 		root := n.Root()
-		return root.ShadowHost != nil && matchFrom(sel, i-1, root.ShadowHost, nil)
+		if root.ShadowHost == nil {
+			return false
+		}
+		if root == scope { // the tree's own rules: ":host::part(x)"
+			return asksHost(&sel.Parts[i-1]) && matchFrom(sel, i-1, root.ShadowHost, scope)
+		}
+		return matchFrom(sel, i-1, root.ShadowHost, nil)
 	case '>':
 		if up := n.Parent; up != nil && up.ShadowHost != nil {
 			return asksHost(&sel.Parts[i-1]) && matchFrom(sel, i-1, up.ShadowHost, up)
