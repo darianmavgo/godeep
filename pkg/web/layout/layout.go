@@ -208,10 +208,11 @@ func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom
 }
 
 type intrKey struct {
-	min  bool // min-content
-	free bool // without the width that node is given
-	node *dom.Node
-	cbW  int64 // rounded to 0.25px to avoid float noise
+	inner bool // see part
+	min   bool // min-content
+	free  bool // without the width that node is given
+	node  *dom.Node
+	cbW   int64 // rounded to 0.25px to avoid float noise
 }
 
 type floatRect struct {
@@ -244,6 +245,7 @@ type engine struct {
 	intrCache    map[intrKey]asked
 	calls        []call // room for more of them
 	laid         map[*dom.Node]*call
+	inner        bool       // see part
 	posCB        [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
 	floats       []floatRect
 	pending      []*absChild           // elements out of the flow that wait for the box they are placed in
@@ -959,12 +961,14 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		return 0
 	}
 	st = e.sized(n, st, cbW, math.Inf(1))
-	pad := resolveSides(st.Padding, st.FontSize, cbW)
+	pad := resolveSides(st.Padding, st.FontSize, e.part(cbW))
+	nested := e.inner
+	defer e.asksIn()()
 	bw := st.BorderWidth
 	chrome := pad[1] + pad[3] + bw[1] + bw[3]
 
 	clamp := func(total float64) float64 {
-		if st.MaxWidth.Unit != css.UnitAuto {
+		if st.MaxWidth.Unit != css.UnitAuto && !(nested && st.MaxWidth.OfRoom()) {
 			if mw, ok := css.Resolve(st.MaxWidth, st.FontSize, cbW); ok {
 				if st.BoxSizing != "border-box" {
 					mw += chrome
@@ -974,7 +978,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 				}
 			}
 		}
-		if st.MinWidth.Unit != css.UnitAuto {
+		if st.MinWidth.Unit != css.UnitAuto && !(nested && st.MinWidth.OfRoom()) {
 			if mw, ok := css.Resolve(st.MinWidth, st.FontSize, cbW); ok {
 				if st.BoxSizing != "border-box" {
 					mw += chrome
@@ -1096,8 +1100,8 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	for _, seg := range segs {
 		if seg.block != nil {
 			cst := e.style(seg.block)
-			ml, _ := marginUsed(cst.Margin[3], cst.FontSize, cbW)
-			mr, _ := marginUsed(cst.Margin[1], cst.FontSize, cbW)
+			ml, _ := marginUsed(cst.Margin[3], cst.FontSize, 0)
+			mr, _ := marginUsed(cst.Margin[1], cst.FontSize, 0)
 			w := e.intrinsicBorderBoxWidth(seg.block, cbW) + ml + mr
 			if cst.Clear == "left" || cst.Clear == "right" || cst.Clear == "both" {
 				line = 0
@@ -1126,8 +1130,8 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 func (e *engine) intrinsicItemWidth(it *dom.Node, parentSt *css.Style, cbW float64) float64 {
 	if it.Type == dom.TypeElement {
 		cst := e.style(it)
-		ml, _ := marginUsed(cst.Margin[3], cst.FontSize, cbW)
-		mr, _ := marginUsed(cst.Margin[1], cst.FontSize, cbW)
+		ml, _ := marginUsed(cst.Margin[3], cst.FontSize, e.part(cbW))
+		mr, _ := marginUsed(cst.Margin[1], cst.FontSize, e.part(cbW))
 		return e.intrinsicBorderBoxWidth(it, cbW) + ml + mr
 	}
 	return e.intrinsicInlineWidth(e.texts(it), cbW)
@@ -1396,7 +1400,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		for i, it := range lineItems {
 			var child *Box
 			if it.Type == dom.TypeElement {
-				child = e.layoutFlexItem(it, cx, cy, baseW[i], flexCBH)
+				child = e.layoutFlexItem(it, cx, cy, baseW[i], contentW, flexCBH)
 			} else {
 				wrapped := e.wrapLines(b, e.texts(it), st, cx, cy, baseW[i], -1)
 				if len(wrapped) > 0 {
@@ -2069,14 +2073,19 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	if floats(st) {
 		a := atom{kind: atomFloat, st: st, node: n}
 		if forMeasure {
-			ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
-			mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
+			defer e.asksIn()()
+			ml, _ := marginUsed(st.Margin[3], st.FontSize, 0)
+			mr, _ := marginUsed(st.Margin[1], st.FontSize, 0)
 			a.w = e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
 		} else if a.box = e.layoutBlock(n, 0, 0, cbW, cbH); a.box != nil {
 			a.w = a.box.Margin[3] + a.box.W + a.box.Margin[1]
 		}
 		*out = append(*out, a)
 		return
+	}
+	side := cbW // what margins and padding are parts of
+	if forMeasure {
+		side = 0
 	}
 	framedPicture := false // it's laid out as a box
 	if replacedTag(n.Tag) && !e.showsAlt(n) {
@@ -2109,7 +2118,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		if fluid && forMeasure {
 			w = 0
 		} else if fluid {
-			m := resolveSides(st.Margin, st.FontSize, cbW)
+			m := resolveSides(st.Margin, st.FontSize, side)
 			room := max(0, cbW-m[1]-m[3])
 			w, h = room, h*room/w
 		}
@@ -2121,7 +2130,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 				w = mw
 			}
 		}
-		m := resolveSides(st.Margin, st.FontSize, cbW)
+		m := resolveSides(st.Margin, st.FontSize, side)
 		framedPicture = framed(st) || HasControls(n) || n.Tag == "video" || n.State&dom.Broken != 0
 		if !framedPicture {
 			a := atom{kind: atomImage, st: st, img: img, w: m[3] + w + m[1], h: h, margin: m, node: n, wrap: e.wraps(n)}
@@ -2135,9 +2144,10 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	}
 	if framedPicture || st.Display == "inline-block" || st.Display == "inline-flex" || st.Display == "inline-table" || st.Display == "inline-grid" ||
 		st.Display == "block" || st.Display == "flex" || st.Display == "table" || st.Display == "grid" {
-		ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
-		mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
+		ml, _ := marginUsed(st.Margin[3], st.FontSize, side)
+		mr, _ := marginUsed(st.Margin[1], st.FontSize, side)
 		if forMeasure {
+			defer e.asksIn()()
 			w := e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
 			*out = append(*out, atom{kind: atomBox, st: st, w: w, node: n, wrap: e.wraps(n)})
 			return
@@ -2162,10 +2172,10 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		}
 		return
 	}
-	padL, _ := css.Resolve(st.Padding[3], st.FontSize, cbW)
-	marL, _ := css.Resolve(st.Margin[3], st.FontSize, cbW)
-	padR, _ := css.Resolve(st.Padding[1], st.FontSize, cbW)
-	marR, _ := css.Resolve(st.Margin[1], st.FontSize, cbW)
+	padL, _ := css.Resolve(st.Padding[3], st.FontSize, side)
+	marL, _ := css.Resolve(st.Margin[3], st.FontSize, side)
+	padR, _ := css.Resolve(st.Padding[1], st.FontSize, side)
+	marR, _ := css.Resolve(st.Margin[1], st.FontSize, side)
 	// The margin is around the element, so it belongs to the parent's box.
 	gap := func(w float64, n *dom.Node, clone int8) {
 		if w == 0 && clone == 0 {

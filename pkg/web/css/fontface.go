@@ -8,6 +8,7 @@ import (
 // FontFace is an @font-face rule: a font a page brings along.
 type FontFace struct {
 	Family               string // in lower case
+	Name                 string // as it is written
 	MinWeight, MaxWeight int    // the same unless the font is variable
 	Italic               bool
 	URLs                 []string  // of the formats we read, in order of preference
@@ -74,7 +75,8 @@ func parseFontFace(body string) (FontFace, bool) {
 		v = strings.TrimSpace(v)
 		switch strings.ToLower(strings.TrimSpace(k)) {
 		case "font-family":
-			f.Family = strings.ToLower(unescape(strings.Trim(v, `"'`)))
+			f.Name = unescape(strings.Trim(v, `"'`))
+			f.Family = strings.ToLower(f.Name)
 		case "font-style":
 			v = strings.ToLower(v)
 			f.Italic = strings.HasPrefix(v, "italic") || strings.HasPrefix(v, "oblique")
@@ -90,6 +92,33 @@ func parseFontFace(body string) (FontFace, bool) {
 		}
 	}
 	return f, f.Family != "" && len(f.URLs) > 0
+}
+
+// ParseFontFace reads the descriptors of the FontFace family that a script
+// makes, and reports whether its src can be read.
+func ParseFontFace(family, descriptors string) (FontFace, bool) {
+	f, _ := parseFontFace(descriptors)
+	f.Name = strings.Trim(strings.TrimSpace(family), `"'`)
+	f.Family = strings.ToLower(f.Name)
+	return f, len(f.URLs) > 0 || strings.Contains(strings.ToLower(descriptors), "local(")
+}
+
+// ParseFont reads what a font shorthand says of the font to take.
+func ParseFont(font string) (family string, weight int, italic, ok bool) {
+	var order int
+	var decls []Decl
+	expandFont(font, false, &order, &decls)
+	for _, d := range decls {
+		switch d.Prop {
+		case "font-family":
+			family = d.Value
+		case "font-weight":
+			weight = faceWeight(d.Value)
+		case "font-style":
+			italic = d.Value != "normal"
+		}
+	}
+	return family, weight, italic, family != ""
 }
 
 func faceWeight(s string) int {

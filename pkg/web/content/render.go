@@ -216,9 +216,10 @@ type Page struct {
 	mediaLog            func(string)
 	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost
-	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
-	newMedia            bool               // some were not told yet
-	webFonts            []webFontSrc       // the @font-face rules, by their number in fonts
+	metMedia            map[*dom.Node]bool  // video and audio elements told to media.js
+	newMedia            bool                // some were not told yet
+	webFonts            []webFontSrc        // the @font-face rules, by their number in fonts
+	scriptFonts         map[int]*scriptFont // FontFace objects, by their key
 	fontMu              sync.Mutex
 	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
 	onUpdate            func()   // Options.OnUpdate
@@ -317,6 +318,7 @@ type Page struct {
 	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
 	fontsComing                           int
 	fontsAsked                            bool        // document.fonts.ready waits
+	fontsTold                             []fontNews  // what scripts have yet to be told
 	arrival                               http.Header // of the answer that brought the document
 	baseFrom                              *url.URL    // the base address without an element base
 	ports                                 *portHub    // see hub

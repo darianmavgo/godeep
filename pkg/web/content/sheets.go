@@ -163,6 +163,7 @@ func (p *Page) loadSheets() {
 		}
 		if len(p.webFonts) > 0 {
 			p.webFonts, p.fonts = nil, skia.NewFonts() // declared again below
+			p.addScriptFonts()
 		}
 		s.fonts = map[*css.Block]bool{}
 		p.styler = css.NewStyler(css.NewRuleSet(nil))
