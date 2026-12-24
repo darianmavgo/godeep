@@ -6,7 +6,7 @@ html, body, div, p, h1, h2, h3, h4, h5, h6,
 ul, ol, dl, dt, dd, menu, dir, section, article, header, footer, nav, main, search, hgroup,
 address, blockquote, pre, figure, figcaption, hr, form, aside, dialog,
 details, summary, fieldset, legend, c-wiz { display: block; }
-center { display: block; text-align: center; }
+center { display: block; text-align: -webkit-center; }
 li { display: list-item; }
 :focus-visible { outline: auto 1px -webkit-focus-ring-color; }
 html:focus-visible, body:focus-visible, iframe:focus-visible { outline: none; }

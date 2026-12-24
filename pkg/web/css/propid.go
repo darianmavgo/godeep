@@ -563,10 +563,8 @@ func preparseDecl(prop, val string) *declParsed {
 		}
 	case propTextAlign:
 		switch strings.ToLower(strings.TrimSpace(val)) {
-		case "right", "left", "end":
+		case "right", "left", "end", "center", "justify", "-webkit-center", "-webkit-left", "-webkit-right":
 			dp.strVal = strings.ToLower(strings.TrimSpace(val))
-		case "center", "-webkit-center":
-			dp.strVal = "center"
 		default:
 			dp.strVal = "start"
 		}

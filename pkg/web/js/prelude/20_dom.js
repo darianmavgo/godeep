@@ -1514,15 +1514,15 @@
   html("HTMLPreElement", ["pre", "listing", "xmp"]);
   html("HTMLQuoteElement", ["blockquote", "q"], [["cite", "url"]]);
   html("HTMLOListElement", ["ol"], [["reversed", "bool"], ["start", "int"], ["type"]]);
-  html("HTMLUListElement", ["ul"]);
-  html("HTMLLIElement", ["li"], [["value", "int"]]);
+  html("HTMLUListElement", ["ul"], [["compact", "bool"], ["type"]]);
+  html("HTMLLIElement", ["li"], [["value", "int"], ["type"]]);
   html("HTMLDListElement", ["dl"]);
-  html("HTMLTableElement", ["table"]);
-  html("HTMLTableSectionElement", ["thead", "tbody", "tfoot"]);
-  html("HTMLTableRowElement", ["tr"]);
-  html("HTMLTableCellElement", ["td", "th"], [["colSpan", "int", "colspan"], ["rowSpan", "int", "rowspan"]]);
-  html("HTMLTableCaptionElement", ["caption"]);
-  html("HTMLTableColElement", ["col", "colgroup"]);
+  html("HTMLTableElement", ["table"], [["align"], ["bgColor", "", "bgcolor"], ["border"], ["cellPadding", "", "cellpadding"], ["cellSpacing", "", "cellspacing"], ["frame"], ["rules"], ["summary"], ["width"]]);
+  html("HTMLTableSectionElement", ["thead", "tbody", "tfoot"], [["align"], ["vAlign", "", "valign"]]);
+  html("HTMLTableRowElement", ["tr"], [["align"], ["bgColor", "", "bgcolor"], ["vAlign", "", "valign"]]);
+  html("HTMLTableCellElement", ["td", "th"], [["colSpan", "int", "colspan"], ["rowSpan", "int", "rowspan"], ["align"], ["bgColor", "", "bgcolor"], ["height"], ["noWrap", "bool", "nowrap"], ["vAlign", "", "valign"], ["width"]]);
+  html("HTMLTableCaptionElement", ["caption"], [["align"]]);
+  html("HTMLTableColElement", ["col", "colgroup"], [["align"], ["vAlign", "", "valign"], ["width"]]);
   html("HTMLHtmlElement", ["html"], [["version"]]);
   html("HTMLHeadElement", ["head"]);
   html("HTMLBodyElement", ["body"], [["aLink", "", "alink"], ["background"], ["bgColor", "", "bgcolor"], ["link"], ["text"], ["vLink", "", "vlink"]]);
@@ -1870,7 +1870,7 @@
   html("HTMLProgressElement", ["progress"]);
   html("HTMLOutputElement", ["output"]);
   html("HTMLModElement", ["ins", "del"], [["cite", "url"], ["dateTime", "", "datetime"]]);
-  html("HTMLFontElement", ["font"]);
+  html("HTMLFontElement", ["font"], [["color"], ["face"], ["size"]]);
   html("HTMLUnknownElement", []);
 
 

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-591 capabilities of 139 drivers and subsystems: 216 confirmed native, 10 seen on Parallels.
+592 capabilities of 140 drivers and subsystems: 216 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1291,6 +1291,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | contenteditable | 2026-12-23 21:36 |  |  | Editable parts of the page: caret, keys, clicks, undo and paste, beforeinput and input events, and document.execCommand; 117 of 121 commands give what Chromium gives. Not seen on the Mac yet |
+
+## `web/css`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| presentational attributes | 2026-12-23 21:42 |  |  | font, body, align, bgcolor by HTML's color rules, list types, table rules and frames, nowrap, br clear, blocks in <center> and div align, and text-align justify (Chinese too) as in Chromium. Not seen on the Mac yet |
 
 ## Platforms
 

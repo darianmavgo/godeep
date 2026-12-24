@@ -53,8 +53,8 @@ type Style struct {
 	FontFamily    string
 	mono          bool   // the family is monospace and nothing else
 	fixedSize     bool   // the font size doesn't go by the browser's own
-	TextAlign     string // left, right, center
-	AlignWord     string // start or end, if that is what TextAlign comes from
+	TextAlign     string // left, right, center, justify
+	AlignWord     string // start or end, if that is what TextAlign comes from, or -webkit-left, -right or -center, which align blocks too
 	RTL           bool   // direction: text and boxes go from right to left
 	Bidi          string // unicode-bidi, "" for normal
 	rowTurned     bool   // FlexDirection is turned round, as the direction asks
@@ -429,7 +429,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if pseudoElem == "" && n.Tag == "form" && isQuirksMode(n) {
 		consider(&Decl{Prop: "margin-bottom", Value: "1em"}, OriginUA, [3]int{0, 0, 1}, -3)
 	}
-	if pseudoElem == "" && n.Tag == "table" && parent.TextAlign != "left" && (isQuirksMode(n) || inCenter(n)) {
+	if pseudoElem == "" && n.Tag == "table" && parent.TextAlign != "left" && isQuirksMode(n) {
 		consider(&Decl{Prop: "text-align", Value: "start"}, OriginUA, [3]int{0, 0, 0}, -3)
 	}
 	// Legacy HTML presentational attributes (specificity 0,0,0, Author origin).
@@ -438,9 +438,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			consider(&Decl{Prop: "direction", Value: dir}, OriginAuthor, [3]int{0, 0, 0}, -2)
 			consider(&Decl{Prop: "unicode-bidi", Value: "isolate"}, OriginUA, [3]int{0, 0, 0}, -2)
 		}
-		if bg := strings.TrimSpace(n.Get("bgcolor")); bg != "" {
-			consider(&Decl{Prop: "background-color", Value: bg}, OriginAuthor, [3]int{0, 0, 0}, -2)
+		if n.HasAttr("bgcolor") {
+			switch n.Tag {
+			case "body", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "col", "colgroup", "marquee":
+				if bg, ok := legacyColor(n.Get("bgcolor")); ok {
+					consider(&Decl{Prop: "background-color", Value: bg}, OriginAuthor, [3]int{0, 0, 0}, -2)
+				}
+			}
 		}
+		hints(n, func(prop, val string) { consider(&Decl{Prop: prop, Value: val}, OriginAuthor, [3]int{0, 0, 0}, -1) })
 		if n.Tag == "hr" {
 			hint := func(prop, val string) { consider(&Decl{Prop: prop, Value: val}, OriginAuthor, [3]int{0, 0, 0}, -2) }
 			px := func(name string) string {
@@ -499,15 +505,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 					consider(&Decl{Prop: "border-" + side + "-color", Value: col}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 			}
-			if n.Tag == "table" && (strings.EqualFold(strings.TrimSpace(n.Get("align")), "center") || (n.Parent != nil && n.Parent.Tag == "center")) {
+			if n.Tag == "table" && strings.EqualFold(strings.TrimSpace(n.Get("align")), "center") {
 				consider(&Decl{Prop: "margin-left", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
 				consider(&Decl{Prop: "margin-right", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
 			}
 			if n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
-				switch strings.ToLower(strings.TrimSpace(n.Get("align"))) {
-				case "left", "right", "center", "justify":
-					consider(&Decl{Prop: "text-align", Value: strings.ToLower(strings.TrimSpace(n.Get("align")))}, OriginAuthor, [3]int{0, 0, 0}, -2)
-				}
 				switch va := strings.ToLower(strings.TrimSpace(n.Get("valign"))); va {
 				case "top", "middle", "bottom", "baseline":
 					consider(&Decl{Prop: "vertical-align", Value: va}, OriginAuthor, [3]int{0, 0, 0}, -2)
@@ -1560,11 +1562,16 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		} else {
 			st.TextAlign = preparseDecl("text-align", strVal(propTextAlign)).strVal
 		}
-		if st.AlignWord = ""; st.TextAlign == "start" || st.TextAlign == "end" {
+		if st.AlignWord = ""; st.TextAlign == "start" || st.TextAlign == "end" || st.TextAlign[0] == '-' {
 			st.AlignWord = st.TextAlign
 		}
 	}
-	if st.AlignWord != "" {
+	if n.Tag == "table" && strings.HasPrefix(st.AlignWord, "-") {
+		st.AlignWord = "start"
+	}
+	if to, ok := strings.CutPrefix(st.AlignWord, "-webkit-"); ok {
+		st.TextAlign = to
+	} else if st.AlignWord != "" {
 		if st.TextAlign = "left"; (st.AlignWord == "end") != st.RTL {
 			st.TextAlign = "right"
 		}
@@ -1725,6 +1732,17 @@ func tableBorder(n *dom.Node) (width, style, col string) {
 		return strconv.Itoa(w) + "px", style, col
 	}
 	return
+}
+
+// LineAlign is where a line that isn't full stands: left, right or center.
+func (st *Style) LineAlign() string {
+	if st.TextAlign != "justify" {
+		return st.TextAlign
+	}
+	if st.RTL {
+		return "right"
+	}
+	return "left"
 }
 
 // Anonymous is the style of a box that no element has, in one styled parent.
@@ -2110,17 +2128,6 @@ func isQuirksMode(n *dom.Node) bool {
 		}
 	}
 	return true
-}
-
-// inCenter reports whether n is in a <center>, which doesn't centre what is
-// in tables, only the tables.
-func inCenter(n *dom.Node) bool {
-	for p := n.Parent; p != nil && p.Tag != "table"; p = p.Parent {
-		if p.Tag == "center" {
-			return true
-		}
-	}
-	return false
 }
 
 // textBox reads the text-box property: "normal", or which sides are trimmed
