@@ -57,6 +57,9 @@ type Node struct {
 	Top int32
 	// Density is how many pixels of an img's file make a CSS pixel; 0 is one.
 	Density float32
+	// Spent is that a script won't run any more: it came by innerHTML or the
+	// like, or is a copy of one that did.
+	Spent bool
 	// Script is what package js keeps about the node.
 	Script any
 

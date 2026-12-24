@@ -47,6 +47,7 @@ type crossing struct {
 	mode        string
 	credentials string
 	redirect    string
+	allow       func(*url.URL) error
 	unsafe      []string // the page's headers that need permission
 	last        *url.URL // of the hop before
 	crossed     bool     // it is or was at another origin
@@ -59,7 +60,7 @@ func newCrossing(r Request, mode string) *crossing {
 		return nil
 	}
 	return &crossing{origin: strings.TrimSpace(r.InitiatorOrigin), mode: mode, credentials: r.credentials(),
-		redirect: r.Redirect, unsafe: unsafeHeaders(r.Header)}
+		redirect: r.Redirect, allow: r.Allow, unsafe: unsafeHeaders(r.Header)}
 }
 
 // credentials is the request's credentials mode.
@@ -88,6 +89,11 @@ func (c *crossing) asks(r *http.Request) error {
 		c.crossed = true
 	}
 	if c.last != nil {
+		if c.allow != nil {
+			if err := c.allow(r.URL); err != nil {
+				return err
+			}
+		}
 		was := Origin(c.last)
 		if was != Origin(r.URL) && was != c.origin {
 			c.tainted = true

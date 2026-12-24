@@ -32,7 +32,7 @@ func (p *Page) connectFrame(n *dom.Node, f *frame) {
 			p.Warnings = append(p.Warnings, "iframe: "+err.Error())
 			return
 		}
-		sub.noJS = f.src.noScripts
+		sub.noJS = sub.noJS || f.src.noScripts
 		_, _ = sub.Runtime.Call("__setReadyState", "complete", sub.noJS)
 	}
 	p.bridgeTo(n, f, f.page)

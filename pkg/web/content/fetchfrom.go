@@ -24,6 +24,9 @@ type fetchFrom struct {
 	crossorigin string // with this value
 	integrity   string
 	policy      string // the referrer policy
+	csp         fetch.CSPs
+	nonce       string
+	dynamic     bool // a script made it, not the parser
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -38,9 +41,12 @@ type docInfo struct {
 func (p *Page) from(el *dom.Node) fetchFrom {
 	f := fetchFrom{doc: p.docNow()}
 	f.policy = f.doc.policy
+	f.csp = p.policiesFor(el)
 	if el == nil {
 		return f
 	}
+	f.dynamic = el.Tag == "link" // as a preload counts, whoever put it there
+	f.nonce = strings.TrimSpace(el.Get("nonce"))
 	f.module = el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
 	_, f.cors = el.Attr["crossorigin"]
 	f.crossorigin = strings.ToLower(strings.TrimSpace(el.Get("crossorigin")))

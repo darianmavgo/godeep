@@ -73,9 +73,9 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 			return nil, dl, len(res.Body), finalURL, nil
 		}
 		opt := w.pageOptions(ctx, load, view, f, onPreview)
-		opt.Header = res.Header
 		markup, ok := content.Markup(ct, finalURL, res.Body)
-		if !ok {
+		if !ok { // else the page is GoFar's own, which shows the file
+			opt.Header = res.Header
 			markup = string(res.Body)
 		}
 		p, err := content.LoadHTMLWithOptions(ctx, finalURL, markup, opt)

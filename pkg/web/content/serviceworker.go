@@ -560,6 +560,9 @@ func (p *Page) registerServiceWorker(ctx context.Context, scriptRef, scopeOpt st
 	if !p.sameOrigin(u) {
 		return nil, errors.New("SecurityError: Service Worker script must be same-origin")
 	}
+	if err := p.allowed(p.csp, fetch.CSPUse{Directive: "worker-src", URL: u, Dynamic: true}); err != nil {
+		return nil, errors.New("SecurityError: " + err.Error())
+	}
 	var scopeURL *url.URL
 	if strings.TrimSpace(scopeOpt) != "" {
 		su, err := url.Parse(strings.TrimSpace(scopeOpt))

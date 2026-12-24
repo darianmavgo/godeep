@@ -38,9 +38,9 @@ type frame struct {
 type frameSource struct {
 	url, markup, referrerPolicy string
 	base                        *url.URL // nil: url
+	header                      http.Header
 	origin                      string
 	noScripts                   bool
-	header                      http.Header
 	inherits                    bool // it is markup of the page around it, and so of its origin
 }
 
@@ -184,7 +184,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 			f.asked = false
 			if sub := f.loaded.Swap(nil); sub != nil {
 				f.page = sub
-				sub.noJS = src.noScripts
+				sub.noJS = sub.noJS || src.noScripts
 				if sub.Runtime != nil {
 					p.connectFrame(n, f)
 				}
@@ -238,6 +238,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	if p.win != nil {
 		win = p.win.frame()
 	}
+	var inherited fetch.CSPs
+	if f.src.inherits {
+		inherited = p.csp
+	}
 	return Options{
 		Load:           p.loading(),
 		ViewportWidth:  w,
@@ -271,6 +275,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		},
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
 		base:        f.src.base,
+		policies:    inherited,
 		origin:      f.src.origin,
 		AsyncImages: p.onUpdate != nil,
 		OnUpdate:    p.onUpdate,

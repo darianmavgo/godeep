@@ -489,6 +489,7 @@ func (p *Page) EnsureJS() error {
 		return err
 	}
 	p.inbox.start(p, rt)
+	p.restrictEval()
 	if p.hidden {
 		_, _ = rt.Call("__setHidden", true, false)
 	}
@@ -565,7 +566,9 @@ func (p *Page) EvalConsole(expr string) (string, error) {
 		p.AddConsole("result", out)
 		return out, nil
 	}
+	p.Runtime.AllowEval(true) // the page's policy is not for the person at the console
 	val, err := p.Runtime.EvalValue(expr, "devtools-console")
+	p.restrictEval()
 	if err != nil {
 		p.JSErrors = append(p.JSErrors, err)
 		return "", err
@@ -1285,7 +1288,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			if it.n.HasAttr("async") && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
 				*list = (*list)[1:]
 				_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(it.n))
-				p.loadScript(it.n, p.scriptPrefetch[it.n], nil)
+				p.loadScript(it.n, p.scriptPrefetch[it.n], false, nil)
 				continue
 			}
 			if wait := p.scriptToCome(load, it.n, it.name); wait != nil {
@@ -1379,7 +1382,7 @@ func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-cha
 	} else {
 		code = n.TextContent()
 	}
-	if !isModule(n) {
+	if !isModule(n) || src == "" && !p.mayRun(n, code) {
 		return nil
 	}
 	c := p.scriptImports[n]
@@ -1387,7 +1390,7 @@ func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-cha
 		if p.scriptImports == nil {
 			p.scriptImports = map[*dom.Node]<-chan struct{}{}
 		}
-		c = p.fetchImports(code, name)
+		c = p.fetchImports(code, name, nonceOf(n))
 		p.scriptImports[n] = c
 	}
 	if !come(c) {
@@ -1437,15 +1440,16 @@ func (p *Page) holdLoad(n int) {
 // loadScript runs the external script n when it has come, without holding up
 // anything but the load event. sf is its download, if that has begun; complete
 // runs it in its turn (nil: at once).
-func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, complete func(func())) {
+func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete func(func())) {
 	ctx, base, srcAttr := p.loading(), p.Base, strings.TrimSpace(n.Get("src"))
 	p.Runtime.Begin()
 	p.holdLoad(1)
 	start := time.Now()
 	from := p.from(n)
+	from.dynamic = dynamic
 	var module *moduleWalk
 	if isModule(n) {
-		module = p.walkModules()
+		module = p.walkModules(nonceOf(n))
 	}
 	p.spawn(func(context.Context) {
 		if sf == nil {
@@ -1523,7 +1527,11 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, complete func(func())) {
 func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func())) {
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
 	code := n.TextContent()
-	come := p.fetchImports(code, name)
+	if !p.inlineAllowed(n, "script-src-elem", code) {
+		complete(func() {})
+		return
+	}
+	come := p.fetchImports(code, name, nonceOf(n))
 	p.Runtime.Begin()
 	p.holdLoad(1)
 	p.spawn(func(context.Context) {
@@ -1548,6 +1556,9 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	p.ensureModuleLoader() // for import() in classic scripts
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
 
+	if n := strings.TrimSpace(s.Get("nonce")); n != "" {
+		p.scriptNonce = n
+	}
 	srcAttr := strings.TrimSpace(s.Get("src"))
 	var code string
 	name := fallbackName
@@ -1604,6 +1615,9 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		p.muteErrors(resolved, p.from(s))
 	} else {
 		code = s.TextContent()
+		if !p.inlineAllowed(s, "script-src-elem", code) {
+			return
+		}
 	}
 	if strings.TrimSpace(code) == "" {
 		if srcAttr != "" {
@@ -2025,6 +2039,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return fetch.ResolveUserAgent("chrome"), nil
 	case "webdriver":
 		return p.fetcher != nil && p.fetcher.Automated != nil && p.fetcher.Automated(p.opened), nil
+	case "baseAllowed":
+		if len(a) > 1 {
+			u, err := url.Parse(fmt.Sprint(a[1]))
+			if err != nil {
+				return false, nil
+			}
+			blocked, _ := p.csp.Allow(fetch.CSPUse{Directive: "base-uri", URL: u}) // readBase has told of it
+			return blocked == nil, nil
+		}
+		return true, nil
 	case "baseURL":
 		if p.Base != nil {
 			return p.Base.String(), nil
@@ -2178,6 +2202,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.windowHost(op, a[1:]), nil
 	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowShow", "windowWrite", "windowActive":
 		return p.windowHost(op, a[1:]), nil
+	case "inlineAllowed": // an event attribute, or a javascript: address
+		return len(a) > 2 && p.inlineAllowed(nil, fmt.Sprint(a[1]), fmt.Sprint(a[2])), nil
+	case "codegen": // the browser's own scripts make a function of a string
+		if len(a) > 1 {
+			p.Runtime.AllowEval(toBoolAny(a[1]) || p.evalAllowed)
+		}
+		return p.evalAllowed, nil
 	case "follow":
 		if len(a) > 2 && p.JSDOM != nil {
 			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
@@ -2210,7 +2241,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "script":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
-			if isExecutableScript(n) && !p.noJS {
+			if isExecutableScript(n) && !n.Spent && !p.noJS {
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
 				if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
@@ -2235,7 +2266,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					if written || len(a) > 2 && toBoolAny(a[2]) {
 						complete = p.Runtime.ReserveInOrder()
 					}
-					p.loadScript(n, nil, complete)
+					p.loadScript(n, nil, !written, complete)
 				}
 			}
 		}
@@ -2266,7 +2297,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if n != nil {
 				switch n.Tag {
 				case "style":
-					p.setSheet(n, styleText(n))
+					p.setSheet(n, p.styleText(n))
 				case "link":
 					if isConnected(n) {
 						p.loadLink(n)
@@ -2354,6 +2385,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if u.Scheme == "file" { // as in Chromium, not even from a file
 			p.Runtime.Post(func() {
 				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "scripts can't fetch file URLs")
+			})
+			return true, nil
+		}
+		csp := p.csp
+		if csp.Upgrades() {
+			u = fetch.Upgraded(u)
+		}
+		if err := p.connectAllowed(csp, u, false); err != nil {
+			p.Runtime.Post(func() {
+				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
 			})
 			return true, nil
 		}
@@ -2465,6 +2506,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					Dest:            "empty",
 					OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 					OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
+					Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, true) },
 				})
 			}
 			var bad *fetch.StatusError // an answer, whatever its status, is not a failure
@@ -2840,12 +2882,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					p.win.moved(p)
 				}
 				if u, err := url.Parse(next); err == nil {
-					p.Base = u
-					if b := p.Doc.First("base"); b != nil {
-						if to, err := url.Parse(strings.TrimSpace(b.Get("href"))); err == nil {
-							p.Base = u.ResolveReference(to)
-						}
-					}
+					p.readBase(u)
 				}
 				p.URLDirty = true
 			}
@@ -2931,6 +2968,14 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		p.Runtime.Post(fireLoad)
 		return
 	}
+	csp := p.policiesFor(n)
+	if csp.Upgrades() {
+		u = fetch.Upgraded(u)
+	}
+	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}) != nil {
+		p.Runtime.Post(func() { p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad) })
+		return
+	}
 	targetURL := u.String()
 	iframeOrigin := fetch.Origin(u)
 	parentOrigin := p.initiator()
@@ -2992,14 +3037,15 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		})
 		source := frameSource{url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
-		if xml {
-			source.header = http.Header{"Content-Type": res.Header["Content-Type"]}
-		}
 		if ct := strings.ToLower(res.Header.Get("Content-Type")); ct == "" || xml || strings.Contains(ct, "html") {
 			source.markup = string(res.Body)
+			source.header = res.Header
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
 		}
 		refused := refusesFrame(res.Header, finalURL, parentOrigin)
+		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}) != nil {
+			refused = true
+		}
 		if refused {
 			source.markup = ""
 		}
@@ -3332,6 +3378,16 @@ func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
 	}
 	if p.Base != nil {
 		u = p.Base.ResolveReference(u)
+	}
+	if p.csp.Upgrades() {
+		u = fetch.Upgraded(u)
+	}
+	if err := p.connectAllowed(p.csp, u, false); err != nil {
+		rt.Post(func() {
+			_, _ = rt.Call("__wsError", id)
+			_, _ = rt.Call("__wsClose", id, 1006, "", false)
+		})
+		return
 	}
 	if u.Scheme != "ws" && u.Scheme != "wss" {
 		rt.Post(func() {
