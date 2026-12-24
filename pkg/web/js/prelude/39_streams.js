@@ -565,7 +565,7 @@
 
   // ReadableStreamTee.
   const branch = (s) => { const o = Object.create(ReadableStream.prototype); define(o, "_s", s); return o; };
-  const tee = (s) => {
+  const tee = (s, clone) => { // clone: the second branch gets copies of the chunks
     const bytes = s.c.bytes, cancelled = [false, false], reasons = [undefined, undefined], over = deferred();
     let r = newReader(s, false), reading = false;
     const again = [false, false], out = [newReadable(), newReadable()];
@@ -591,9 +591,10 @@
         chunk: (chunk) => queueMicrotask(() => {
           again[0] = again[1] = false;
           let second = chunk;
+          if (clone && !bytes && !cancelled[1]) try { second = g.structuredClone(chunk); } catch (e) { failed(e); return; }
           if (bytes && !cancelled[0] && !cancelled[1]) try { second = copyOf(chunk); } catch (e) { failed(e); return; }
           if (!cancelled[0]) if (bytes) bcEnqueue(out[0].c, partsOf(chunk)); else dcEnqueue(out[0].c, chunk);
-          if (!cancelled[1]) if (bytes) bcEnqueue(out[1].c, partsOf(second)); else dcEnqueue(out[1].c, chunk);
+          if (!cancelled[1]) if (bytes) bcEnqueue(out[1].c, partsOf(second)); else dcEnqueue(out[1].c, second);
           next();
         }),
         close: closed,
@@ -643,6 +644,24 @@
     watch(r);
     return out.map(branch);
   };
+
+  // For the bodies of requests and responses. readAll gives all of a stream's
+  // chunks as {parts}, which must be bytes; no script of the page sees it read.
+  const readAll = (stream) => {
+    const r = newReader(stream._s, false), d = deferred(), parts = [];
+    const next = () => read(r, {
+      chunk: (v) => {
+        if (!(v instanceof Uint8Array)) { d.reject(new TypeError("Received a chunk that is not a Uint8Array")); return; }
+        parts.push(v);
+        queueMicrotask(next);
+      },
+      close: () => d.resolve({ __proto__: null, parts }),
+      error: d.reject,
+    });
+    next();
+    return d.promise;
+  };
+  define(_int, "__streams", { readAll, copies: (stream) => tee(stream._s, true), lock: (stream) => { newReader(stream._s, false); } });
 
   // ReadableStreamPipeTo, as Chromium's pipe_to_engine.cc does it.
   const pipe = (s, w, { preventClose, preventAbort, preventCancel, signal }) => {

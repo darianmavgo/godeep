@@ -11,7 +11,7 @@
   const host = (...a) => (typeof __host === "function" ? __host("sw", ...a) : null);
   const { bytesToB64, b64ToBytes } = _int.__bytes;
   delete _int.__bytes;
-  const { take, bodyUsed } = _int.__bodies;
+  const { take, bodyUsed, headersFrom } = _int.__bodies;
   delete _int.__bodies;
   const { EventTarget, Event, MessageEvent, DOMException, URL, Headers, Request, Response } = g;
   const X = _int.__event;
@@ -275,7 +275,7 @@
   };
   const stored = (id, e) => {
     const { headers, body, ...r } = e.of.r, resp = new Response();
-    Object.assign(resp._r, r, { headers: new Headers(headers) });
+    Object.assign(resp._r, r, { headers: headersFrom(headers, "response") });
     if (body) resp._body = { bytes: b64ToBytes(cacheOp("body", id, e.id) || ""), type: "" };
     return resp;
   };
@@ -341,8 +341,9 @@
     async keys(request = undefined, options = {}) {
       const { id } = of(this);
       return Object.freeze(find(id, request === undefined ? null : requestOf(request), options ?? {}).map((e) => {
-        const { url, headers, mode, credentials, redirect } = e.of.q, r = new Request(url, { headers, credentials, redirect });
+        const { url, headers, mode, credentials, redirect } = e.of.q, r = new Request(url, { credentials, redirect });
         r._r.mode = mode;
+        r._r.headers = headersFrom(headers, "request");
         return r;
       }));
     }
@@ -582,10 +583,10 @@
         run(new ExtendableMessageEvent(m.type, { data: m.data, ports: m.ports, origin: data.origin, source: data.worker ? workerOf(data.worker) : data.client ? clientOf(data.client) : null }), over);
         return;
       }
-      const init = { method: data.method, headers: data.headers || [] };
+      const init = { method: data.method };
       if (data.body && !/^(GET|HEAD)$/i.test(data.method)) init.body = b64ToBytes(data.body).slice();
       const req = new Request(data.url, init);
-      Object.assign(req._r, { mode: data.mode || "navigate", credentials: data.credentials, redirect: data.redirect || "follow", destination: data.destination });
+      Object.assign(req._r, { headers: headersFrom(data.headers || [], "immutable"), mode: data.mode || "navigate", credentials: data.credentials, redirect: data.redirect || "follow", destination: data.destination });
       const ev = new FetchEvent("fetch", { request: req, clientId: data.clientId, resultingClientId: data.resultingClientId, cancelable: true });
       const m = more(ev);
       run(ev, rest);
