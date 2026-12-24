@@ -222,6 +222,7 @@ type shapes struct {
 type shapeFont struct {
 	face        *gotext.Face
 	scale, bold float32
+	slant       float32
 	shaper      *shaper
 }
 
@@ -415,7 +416,7 @@ func (f *Face) shapeFont(text []rune) *shapeFont {
 			p := &wf.parts[g.part]
 			s := f.shapes.fonts[p]
 			if s == nil {
-				s = &shapeFont{face: p.face, scale: p.scale, bold: p.bold, shaper: p.web.shaper}
+				s = &shapeFont{face: p.face, scale: p.scale, bold: p.bold, slant: p.slant, shaper: p.web.shaper}
 				f.shapes.keep(p, s)
 			}
 			return s
@@ -425,8 +426,12 @@ func (f *Face) shapeFont(text []rune) *shapeFont {
 	if !ok {
 		return nil
 	}
-	d := fall.find(r).data
-	return f.shapeFontOf(d, d)
+	own := fall.find(r)
+	s := f.shapeFontOf(own.data, own.data)
+	if s != nil && fall.leans(own) {
+		s.slant = slant
+	}
+	return s
 }
 
 func (s *shapes) keep(key any, font *shapeFont) {
@@ -493,5 +498,5 @@ func (f *Face) shapeGlyph(key shapeKey, ink color.NRGBA) shapeGlyph {
 }
 
 func (s *shapeFont) mask(z *vector.Rasterizer, gid gotext.GID, x float32) (image.Rectangle, *image.Alpha) {
-	return fillGlyph(z, s.face, gid, affine{s.scale, 0, 0, -s.scale, x, 0}, s.bold, image.Rectangle{})
+	return fillGlyph(z, s.face, gid, affine{s.scale, 0, s.scale * s.slant, -s.scale, x, 0}, s.bold, image.Rectangle{})
 }
