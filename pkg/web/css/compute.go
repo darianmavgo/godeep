@@ -182,6 +182,8 @@ type Style struct {
 	CaptionBottom  bool
 	SVG            *SVGStyle // nil when nothing is set
 	Before         *Style
+	HeightFits     bool   // the height is auto, but goes by the content also between two edges
+	Behind         *Style // of the ::backdrop of an element in the top layer
 	After          *Style
 	Marker         *Style // ::marker, when a rule sets it
 	Placeholder    *Style // ::placeholder, when a rule sets it: only its color is used
@@ -209,7 +211,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
@@ -1585,6 +1587,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propHeight) {
 		if l, ok := lenVal(propHeight); ok && !l.ByContent() {
 			st.Height = l
+		} else if ok {
+			st.HeightFits = true
 		}
 	}
 	if has(propMinWidth) {

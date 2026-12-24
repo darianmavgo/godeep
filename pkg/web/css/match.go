@@ -202,7 +202,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return MatchAnyScope(p.Args, n, scope)
 	case "has":
 		return matchHas(p.Args, n)
-	case "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate":
+	case "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open":
 		return n.State&stateOf[p.Name] != 0
 	case "root":
 		return n.Parent != nil && n.Parent.Type == dom.TypeDocument
@@ -234,8 +234,6 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return n.State&dom.Defined != 0 || !strings.Contains(n.Tag, "-") || n.NS != ""
 	case "open":
 		return (n.Tag == "details" || n.Tag == "dialog") && n.HasAttr("open")
-	case "popover-open", "modal":
-		return false
 	case "disabled":
 		return isControl(n.Tag) && n.HasAttr("disabled")
 	case "enabled":
@@ -257,7 +255,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	return false
 }
 
-var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "defined": dom.Defined}
+var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal, "popover-open": dom.Popped, "defined": dom.Defined}
 
 func isControl(tag string) bool {
 	switch tag {

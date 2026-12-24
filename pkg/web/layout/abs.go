@@ -91,7 +91,7 @@ func (e *engine) placeAll(b *Box, mark int) {
 	wait := append([]*absChild(nil), e.pending[mark:]...)
 	e.pending = e.pending[:mark]
 	for _, c := range wait {
-		if !holdsAbsolute(st) || c.box.Style.Position == "fixed" && !holdsFixed(st) {
+		if c.node.Top != 0 || !holdsAbsolute(st) || c.box.Style.Position == "fixed" && !holdsFixed(st) {
 			e.pending = append(e.pending, c)
 			continue
 		}
@@ -204,7 +204,7 @@ func (e *engine) place(c *absChild, x, y, w, h float64) {
 			cp.Width = px(fit, chrome)
 		}
 	}
-	if st.Height.Unit == css.UnitAuto && !repl && hasT && hasB && (st.AspectRatio <= 0 || st.Width.Unit == css.UnitAuto) {
+	if st.Height.Unit == css.UnitAuto && !st.HeightFits && !repl && hasT && hasB && (st.AspectRatio <= 0 || st.Width.Unit == css.UnitAuto) {
 		cp.Height = px(h-top-bottom-m[0]-m[2], pad[0]+pad[2]+bw[0]+bw[2])
 	}
 	orig, had := e.styles[n]

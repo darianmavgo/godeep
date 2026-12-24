@@ -55,6 +55,7 @@ type Box struct {
 	Children  []*Box // in the order of the document
 	Lines     []Line
 	Layer     bool    // it's among the Layers of a box further out, and not painted with what holds it
+	over      int32   // the place in the top layer of what has no element: a menu
 	Layers    []Layer // if it's a stacking context
 	Inside    *Place  // where what is in it goes
 	Turn      *Turn   // what a transform does to it, besides moving it
@@ -182,6 +183,7 @@ type engine struct {
 	styles       map[*dom.Node]*css.Style
 	pseudoStyles map[*dom.Node]*css.Style
 	pseudoMarker map[*dom.Node]*dom.Node
+	pseudoBehind map[*dom.Node]*dom.Node
 	pseudoAlt    map[*dom.Node]*dom.Node
 	pseudoRuby   map[*dom.Node][]*dom.Node
 	numbers      map[*dom.Node]int // of the items of the lists that have been counted
@@ -321,7 +323,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		return nil
 	}
 	st := e.style(n)
-	if st.Display == "none" || n.HasAttr("popover") || (n.Tag == "dialog" && !n.HasAttr("open")) {
+	if st.Display == "none" {
 		return nil
 	}
 	if n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden") {
@@ -1796,6 +1798,7 @@ func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	if n.Tag == "ruby" {
 		kids = e.ruby(n, kids)
 	}
+	kids = e.withBackdrops(kids)
 	if n.Type == dom.TypeElement {
 		if st := e.styles[n]; st != nil && (st.Before != nil || st.After != nil || st.ListInside && st.Display == "list-item") {
 			out := make([]*dom.Node, 0, len(kids)+3)
@@ -2101,7 +2104,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		return
 	}
 	st := e.style(n)
-	if st.Display == "none" || n.HasAttr("popover") || (n.Tag == "dialog" && !n.HasAttr("open")) {
+	if st.Display == "none" {
 		return
 	}
 	if n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden") {

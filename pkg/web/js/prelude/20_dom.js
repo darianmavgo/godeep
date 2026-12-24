@@ -1358,7 +1358,6 @@
     set spellcheck(v) { this.setAttribute("spellcheck", String(!!v)); }
     get inert() { return this.hasAttribute("inert"); }
     set inert(v) { this.toggleAttribute("inert", !!v); }
-    showPopover() {} hidePopover() {} togglePopover() {}
     attachInternals() { return { shadowRoot: ex(this).shadow || declared(this), setFormValue() {}, setValidity() {}, states: new Set(), form: null }; }
   }
   _int.__defineHandlers(HTMLElement.prototype, _int.__handlerNames);
@@ -1718,10 +1717,8 @@
   html("HTMLLegendElement", ["legend"]);
   html("HTMLDetailsElement", ["details"], [["open", "bool"]]);
   html("HTMLDialogElement", ["dialog"], [["open", "bool"]]);
-  Object.assign(g.HTMLDialogElement.prototype, {
-    show() { this.open = true; }, showModal() { this.open = true; },
-    close(v) { this.open = false; if (v !== undefined) this.returnValue = v; this.dispatchEvent(new Event("close")); },
-  });
+  define(_int, "__wrapID", (id) => wrap(id));
+  define(_int, "__setTop", (el, order, kind) => D("setTop", el[ID], order, kind));
   html("HTMLMenuElement", ["menu"]);
   html("HTMLDataElement", ["data"], [["value"]]);
   html("HTMLTimeElement", ["time"], [["dateTime", "", "datetime"]]);
@@ -1786,6 +1783,7 @@
         continue;
       }
       const t = el.localName === "input" ? (el.getAttribute("type") || "").toLowerCase() : "", box = t === "checkbox";
+      if (_int.__invokes && _int.__invokes(el)) return (canceled) => { if (!canceled) _int.__invoke(el); };
       if (!box && t !== "radio" || el.hasAttribute("disabled")) return null;
       const was = el.hasAttribute("checked"), mixed = ex(el).indeterminate;
       const other = box ? null : uncheckGroup(el);
@@ -1838,7 +1836,6 @@
     selectionDirection: { get() { checkNode(this); return "none"; }, set() {} },
     files: { get() { checkNode(this); return []; } },
     webkitEntries: { get() { checkNode(this); return []; } },
-    popoverTargetElement: { get() { checkNode(this); return null; }, set() { checkNode(this); } },
     valueAsDate: { get() { checkNode(this); return null; }, set() { checkNode(this); } },
     valueAsNumber: { get() { return parseFloat(this.value); }, set(v) { this.value = String(v); } },
   });
@@ -2818,12 +2815,14 @@
     const el = wrap(id);
     if (!el) return false;
     down = true;
+    _int.__pressed(el, JSON.parse(downJSON));
     quiet = !_int.__userInput(el, "pointer", "pointerdown", JSON.parse(downJSON));
     return !quiet && !_int.__userInput(el, "mouse", "mousedown", JSON.parse(downMJSON));
   };
   _int.__interactUp = (id, upJSON, upMJSON) => {
     const was = catcher, el = caught(id ? wrap(id) : null);
     _int.__userInput(el, "pointer", "pointerup", JSON.parse(upJSON));
+    _int.__released(el, JSON.parse(upJSON));
     if (!quiet) _int.__userInput(el, "mouse", "mouseup", JSON.parse(upMJSON));
     down = quiet = false;
     capture(null);
