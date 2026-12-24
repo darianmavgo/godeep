@@ -96,7 +96,9 @@
       if (typeof tag === "string" && typeof g[tag] === "function" && x instanceof g[tag]) {
         if (quads[tag]) return ["Q", tag, quads[tag].map((k) => walk(x[k]))];
         if (tag === "FileList") return ["A", Array.from(x).map(walk)];
-        if (side && (tag === "CryptoKey" || tag === "FileSystemFileHandle" || tag === "FileSystemDirectoryHandle")) { side.push(x); return ["=", side.length - 1]; }
+        const file = _int.__fileFacts && _int.__fileFacts(x);
+        if (file) return ["H", ...file];
+        if (side && tag === "CryptoKey") { side.push(x); return ["=", side.length - 1]; }
         throw cannot(what, x);
       }
       if (x instanceof WeakMap || x instanceof WeakSet || x instanceof Promise || x.nodeType && x instanceof EventTarget) throw cannot(what, x);
@@ -160,6 +162,7 @@
           if (t[4].length) define(out, "cause", walk(t[4][0]));
           return out;
         }
+        case "H": out = _int.__fileHandle(t[1], t[2], t[3]); break;
         case "I": out = new ImageData(new Uint8ClampedArray(bytes(t[1])), t[2], t[3]); break;
         case "Q": out = new g[t[1]](...t[2].map(walk)); break;
       }
@@ -558,6 +561,7 @@
       _int.__serviceScope();
       return;
     }
+    if (!shared && _int.__syncFiles) _int.__syncFiles();
     // FileReaderSync is only here.
     class FileReaderSync {
       #of(b) { if (!(b instanceof Blob)) throw new TypeError("parameter 1 is not of type 'Blob'."); return b._bytes; }
