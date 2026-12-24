@@ -227,15 +227,14 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 		Now:         wallNow(env),
 	})
 	webFetcher := &webfetch.Fetcher{
-		Client:        reqClient,
-		Cookies:       jar,
-		Impersonate:   "chrome",
-		UserAgent:     webfetch.ResolveUserAgent("chrome"),
-		Dial:          gofarDial(env),
-		Now:           wallNow(env),
-		OpenLocal:     openLocal(env),
-		BlockTrackers: true,
-		Automated:     env.Driven.since,
+		Client:      reqClient,
+		Cookies:     jar,
+		Impersonate: "chrome",
+		UserAgent:   webfetch.ResolveUserAgent("chrome"),
+		Dial:        gofarDial(env),
+		Now:         wallNow(env),
+		OpenLocal:   openLocal(env),
+		Automated:   env.Driven.since,
 	}
 	return open(context.Background(), "GoFar", func(th *material.Theme, close func()) GioApp {
 		app := &gofarApp{}

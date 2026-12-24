@@ -202,9 +202,6 @@ func (f *Fetcher) Preconnect(ctx context.Context, rawURLs []string, spawn func(f
 			continue
 		}
 		origin := u.Scheme + "://" + u.Host
-		if f.BlockTrackers && IsTrackerURL(origin+"/") {
-			continue
-		}
 		if exp, ok := f.preconnSeen[origin]; ok && now.Before(exp) {
 			continue
 		}
