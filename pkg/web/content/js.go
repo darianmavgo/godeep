@@ -3033,7 +3033,27 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return "", nil
 	case "rtcAddTrack":
 		if len(a) >= 5 {
-			_ = p.ensureRTC().AddLocalTrack(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4]))
+			if err := p.ensureRTC().AddLocalTrack(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4])); err != nil {
+				return err.Error(), nil
+			}
+		}
+		return nil, nil
+	case "rtcAddTransceiver":
+		if len(a) >= 6 {
+			if err := p.ensureRTC().AddTransceiver(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4]), fmt.Sprint(a[5])); err != nil {
+				return err.Error(), nil
+			}
+		}
+		return nil, nil
+	case "rtcTransceivers":
+		if len(a) < 2 {
+			return "[]", nil
+		}
+		b, _ := json.Marshal(p.ensureRTC().Transceivers(toIntAny(a[1])))
+		return string(b), nil
+	case "rtcTransceiverWay":
+		if len(a) >= 4 {
+			_ = p.ensureRTC().SetSending(toIntAny(a[1]), toIntAny(a[2]), strings.HasPrefix(fmt.Sprint(a[3]), "send"))
 		}
 		return nil, nil
 	case "rtcCreateDC":

@@ -4152,6 +4152,88 @@
     }
   }
   _int.__defineHandlers(RTCDataChannel.prototype, ["onopen", "onmessage", "onerror", "onclose"]);
+  // What pc's description of a kind says of each m= section: by its mid,
+  // which way it goes and the streams of its track.
+  function __rtcSections(sdp) {
+    const out = new Map();
+    let whole = "sendrecv", cur = null;
+    for (const line of String(sdp || "").split(/\r?\n/)) {
+      const way = /^a=(sendrecv|sendonly|recvonly|inactive)$/.exec(line);
+      if (line.startsWith("m=")) cur = { way: whole, streams: [], track: "", mid: null };
+      else if (way && cur) cur.way = way[1];
+      else if (way) whole = way[1];
+      else if (cur && line.startsWith("a=mid:")) { cur.mid = line.slice(6); out.set(cur.mid, cur); }
+      else if (cur && line.startsWith("a=msid:")) {
+        const [stream, track] = line.slice(7).split(" ");
+        if (stream && stream !== "-" && !cur.streams.includes(stream)) cur.streams.push(stream);
+        if (track) cur.track = track;
+      }
+    }
+    return out;
+  }
+  const __rtcSends = (way) => way === "sendrecv" || way === "sendonly";
+  const __rtcTakes = (way) => way === "sendrecv" || way === "recvonly";
+  const __rtcWay = (send, take) => send ? (take ? "sendrecv" : "sendonly") : (take ? "recvonly" : "inactive");
+  const __rtcMake = {}; // only the page's connection makes the three below
+  class RTCRtpSender {
+    constructor(key, t) {
+      if (key !== __rtcMake) throw new TypeError("Illegal constructor");
+      this._t = t; this.track = null; this.transport = null; this.dtmf = null; this._streams = [];
+    }
+    static getCapabilities(kind) { return __rtcCodecs(kind); }
+    replaceTrack(track) {
+      if (track && track.kind !== this._t._kind) return Promise.reject(new TypeError("Failed to execute 'replaceTrack' on 'RTCRtpSender': The track's kind is not that of the sender."));
+      this.track = track || null;
+      return Promise.resolve();
+    }
+    setStreams(...streams) { this._streams = streams; }
+    getParameters() { return { encodings: [{ active: true }], transactionId: "", codecs: [], headerExtensions: [], rtcp: {} }; }
+    setParameters() { return Promise.resolve(); }
+    getStats() { return this._t._pc.getStats(); }
+  }
+  class RTCRtpReceiver {
+    constructor(key, t, id) {
+      if (key !== __rtcMake) throw new TypeError("Illegal constructor");
+      this._t = t; this.transport = null;
+      this.track = new MediaStreamTrack(t._kind, "remote " + t._kind, id ? { id } : {});
+    }
+    static getCapabilities(kind) { return __rtcCodecs(kind); }
+    getParameters() { return { codecs: [], headerExtensions: [], rtcp: {} }; }
+    getContributingSources() { return []; }
+    getSynchronizationSources() { return []; }
+    getStats() { return this._t._pc.getStats(); }
+  }
+  function __rtcCodecs(kind) {
+    if (kind === "audio") return { codecs: [{ channels: 2, clockRate: 48000, mimeType: "audio/opus" }], headerExtensions: [] };
+    if (kind === "video") return { codecs: [{ clockRate: 90000, mimeType: "video/VP8" }], headerExtensions: [] };
+    return null;
+  }
+  class RTCRtpTransceiver {
+    constructor(key, pc, kind, trackId) {
+      if (key !== __rtcMake) throw new TypeError("Illegal constructor");
+      this._pc = pc; this._kind = kind; this._way = "inactive"; this._heard = false;
+      this.mid = null; this.currentDirection = null; this.stopped = false;
+      this.sender = new RTCRtpSender(__rtcMake, this);
+      this.receiver = new RTCRtpReceiver(__rtcMake, this, trackId);
+    }
+    get direction() { return this.stopped ? "stopped" : this._way; }
+    set direction(way) {
+      if (!["sendrecv", "sendonly", "recvonly", "inactive"].includes(way)) return;
+      if (this.stopped) throw new DOMException("Failed to set the 'direction' property on 'RTCRtpTransceiver': The transceiver is stopped.", "InvalidStateError");
+      if (way === this._way) return;
+      this._way = way;
+      if (this._pc._id) host("rtcTransceiverWay", this._pc._id, this._pc._transceivers.indexOf(this), way);
+      this._pc._negotiate();
+    }
+    setCodecPreferences() {}
+    stop() {
+      if (this.stopped) return;
+      this.direction = "inactive";
+      this.stopped = true;
+      this.currentDirection = "stopped";
+      this.receiver.track.readyState = "ended";
+    }
+  }
   class RTCPeerConnection extends EventTarget {
     constructor(cfg = {}) {
       super();
@@ -4162,14 +4244,18 @@
       this.connectionState = "new";
       this.localDescription = null;
       this.remoteDescription = null;
-      this._senders = [];
-      this._receivers = [];
       this._transceivers = [];
+      this._streams = new Map(); // of the other side, by id
+      this._due = false;
       const id = host("rtcNew", JSON.stringify(cfg || {}));
       this._id = typeof id === "number" ? id : 0;
       if (this._id) __rtcPeers.set(this._id, this);
     }
-    createOffer() {
+    createOffer(opt) {
+      if (this.signalingState === "closed") return Promise.reject(new DOMException("Failed to execute 'createOffer' on 'RTCPeerConnection': The RTCPeerConnection's signalingState is 'closed'.", "InvalidStateError"));
+      for (const [name, kind] of [["offerToReceiveAudio", "audio"], ["offerToReceiveVideo", "video"]]) {
+        if (opt && typeof opt === "object" && opt[name] && !this._transceivers.some((t) => t._kind === kind && !t.stopped && __rtcTakes(t._way))) this.addTransceiver(kind, { direction: "recvonly" });
+      }
       if (this._id) {
         const raw = host("rtcCreateOffer", this._id);
         if (typeof raw === "string" && raw) {
@@ -4191,22 +4277,82 @@
       }
       return Promise.resolve(new RTCSessionDescription({ type: "answer", sdp: "v=0\r\no=- 0 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n" }));
     }
-    setLocalDescription(d) {
-      this.localDescription = d ? new RTCSessionDescription(d) : null;
-      if (this._id && d) {
-        const err = host("rtcSetLocal", this._id, d.type || "", d.sdp || "");
-        if (typeof err === "string" && err) return Promise.reject(new Error(err));
-      }
-      return Promise.resolve();
+    // The host's list of transceivers is the one that counts; it only grows.
+    _sync() {
+      const list = this._id ? JSON.parse(host("rtcTransceivers", this._id) || "[]") : [];
+      const remote = __rtcSections(this.remoteDescription && this.remoteDescription.sdp);
+      list.forEach((h, i) => {
+        let t = this._transceivers[i];
+        if (!t) {
+          const there = remote.get(h.mid);
+          t = this._transceivers[i] = new RTCRtpTransceiver(__rtcMake, this, h.kind, there && there.track);
+          t._way = h.direction;
+        }
+        if (h.mid) t.mid = h.mid;
+      });
+      return list;
     }
-    setRemoteDescription(d) {
-      this.remoteDescription = d ? new RTCSessionDescription(d) : null;
-      if (this._id && d) {
-        const err = host("rtcSetRemote", this._id, d.type || "", d.sdp || "");
-        if (typeof err === "string" && err) return Promise.reject(new Error(err));
+    // _described follows a description that was taken: the state it leads to,
+    // which way each track goes and what the other side begins to send.
+    _described(d, own) {
+      const was = this.signalingState;
+      if (d.type === "rollback") this.signalingState = "stable";
+      else if (d.type === "answer") this.signalingState = "stable";
+      else this.signalingState = (own ? "have-local-" : "have-remote-") + d.type;
+      if (own) this.localDescription = new RTCSessionDescription(d); else this.remoteDescription = new RTCSessionDescription(d);
+      this._sync();
+      const mine = __rtcSections(this.localDescription && this.localDescription.sdp);
+      const theirs = __rtcSections(this.remoteDescription && this.remoteDescription.sdp);
+      const events = [];
+      for (const t of this._transceivers) {
+        if (t.mid === null || t.stopped) continue;
+        const a = mine.get(t.mid), b = theirs.get(t.mid);
+        if (d.type === "answer" && a && b) t.currentDirection = __rtcWay(__rtcSends(a.way) && __rtcTakes(b.way), __rtcTakes(a.way) && __rtcSends(b.way));
+        if (own || !b) continue;
+        const heard = __rtcSends(b.way) && __rtcTakes(t._way);
+        if (heard && !t._heard) {
+          const streams = b.streams.map((id) => {
+            let s = this._streams.get(id);
+            if (!s) { s = new MediaStream(); s.id = id; this._streams.set(id, s); }
+            s.addTrack(t.receiver.track);
+            return s;
+          });
+          events.push({ t, streams });
+        }
+        t._heard = heard;
       }
-      return Promise.resolve();
+      if (was !== this.signalingState) _int.__dispatchTo(this, new Event("signalingstatechange"));
+      for (const { t, streams } of events) {
+        _int.__dispatchTo(this, new RTCTrackEvent("track", { receiver: t.receiver, track: t.receiver.track, streams, transceiver: t }));
+      }
+      if (this.signalingState === "stable" && this._transceivers.some((t) => t.mid === null && !t.stopped)) this._negotiate();
     }
+    // _negotiate tells the page once that a new offer is due.
+    _negotiate() {
+      if (this._due) return;
+      this._due = true;
+      setTimeout(() => {
+        this._due = false;
+        if (this.signalingState === "stable") _int.__dispatchTo(this, new Event("negotiationneeded"));
+      }, 0);
+    }
+    _describe(own, d) {
+      const what = own ? "setLocalDescription" : "setRemoteDescription";
+      if (this.signalingState === "closed") return Promise.reject(new DOMException("Failed to execute '" + what + "' on 'RTCPeerConnection': The RTCPeerConnection's signalingState is 'closed'.", "InvalidStateError"));
+      if (own && !(d && d.sdp)) {
+        const type = d && d.type || (this.signalingState === "have-remote-offer" ? "answer" : "offer");
+        return (type === "offer" ? this.createOffer() : this.createAnswer()).then((made) => this._describe(true, made));
+      }
+      if (!d) return Promise.reject(new TypeError("Failed to execute '" + what + "' on 'RTCPeerConnection': 1 argument required, but only 0 present."));
+      const said = { type: String(d.type || ""), sdp: String(d.sdp || "") };
+      if (this._id) {
+        const err = host(own ? "rtcSetLocal" : "rtcSetRemote", this._id, said.type, said.sdp);
+        if (typeof err === "string" && err) return Promise.reject(new DOMException("Failed to execute '" + what + "' on 'RTCPeerConnection': " + err, "OperationError"));
+      }
+      return Promise.resolve().then(() => { if (this.signalingState !== "closed") this._described(said, own); });
+    }
+    setLocalDescription(d) { return this._describe(true, d); }
+    setRemoteDescription(d) { return this._describe(false, d); }
     addIceCandidate(c) {
       if (this._id && c) {
         const err = host("rtcAddIce", this._id, JSON.stringify(typeof c.toJSON === "function" ? c.toJSON() : c));
@@ -4214,16 +4360,52 @@
       }
       return Promise.resolve();
     }
-    addTrack(track, ...streams) {
-      const s = { track, streams, replaceTrack: () => Promise.resolve(), getParameters: () => ({ encodings: [] }), setParameters: () => Promise.resolve() };
-      this._senders.push(s);
-      if (this._id && track) {
-        host("rtcAddTrack", this._id, track.kind || "video", track.id || "", (streams[0] && streams[0].id) || "");
-      }
-      return s;
+    _open(what) {
+      if (this.signalingState === "closed") throw new DOMException("Failed to execute '" + what + "' on 'RTCPeerConnection': The RTCPeerConnection's signalingState is 'closed'.", "InvalidStateError");
     }
-    removeTrack() {}
-    addTransceiver(kind) { const t = { mid: null, sender: { track: null }, receiver: { track: new MediaStreamTrack(typeof kind === "string" ? kind : "video") }, direction: "sendrecv", stop() {} }; this._transceivers.push(t); return t; }
+    addTrack(track, ...streams) {
+      if (!(track instanceof MediaStreamTrack)) throw new TypeError("Failed to execute 'addTrack' on 'RTCPeerConnection': parameter 1 is not of type 'MediaStreamTrack'.");
+      this._open("addTrack");
+      if (this._transceivers.some((t) => t.sender.track === track)) throw new DOMException("Failed to execute 'addTrack' on 'RTCPeerConnection': A sender already exists for the track.", "InvalidAccessError");
+      const err = this._id && host("rtcAddTrack", this._id, track.kind, track.id, streams[0] ? streams[0].id : "");
+      if (err) throw new DOMException("Failed to execute 'addTrack' on 'RTCPeerConnection': " + err, "OperationError");
+      const at = this._sync().findIndex((h) => h.track === track.id);
+      const t = this._transceivers[at];
+      if (!t) throw new DOMException("Failed to execute 'addTrack' on 'RTCPeerConnection'", "OperationError");
+      t.sender.track = track;
+      t.sender._streams = streams;
+      t._way = __rtcWay(true, __rtcTakes(t._way));
+      this._negotiate();
+      return t.sender;
+    }
+    removeTrack(sender) {
+      if (!(sender instanceof RTCRtpSender)) throw new TypeError("Failed to execute 'removeTrack' on 'RTCPeerConnection': parameter 1 is not of type 'RTCRtpSender'.");
+      this._open("removeTrack");
+      const t = sender._t;
+      if (t._pc !== this) throw new DOMException("Failed to execute 'removeTrack' on 'RTCPeerConnection': The sender was not created by this peer connection.", "InvalidAccessError");
+      if (!sender.track) return;
+      sender.track = null;
+      t.direction = __rtcWay(false, __rtcTakes(t._way));
+    }
+    addTransceiver(what, init = {}) {
+      this._open("addTransceiver");
+      const track = what instanceof MediaStreamTrack ? what : null;
+      const kind = track ? track.kind : String(what);
+      if (kind !== "audio" && kind !== "video") throw new TypeError("Failed to execute 'addTransceiver' on 'RTCPeerConnection': The argument provided as parameter 1 is not a valid MediaStreamTrack kind ('audio' or 'video').");
+      const way = init && init.direction !== undefined ? String(init.direction) : "sendrecv";
+      if (!["sendrecv", "sendonly", "recvonly", "inactive"].includes(way)) throw new TypeError("Failed to execute 'addTransceiver' on 'RTCPeerConnection': Failed to read the 'direction' property from 'RTCRtpTransceiverInit': The provided value '" + way + "' is not a valid enum value of type RTCRtpTransceiverDirection.");
+      const streams = init && init.streams ? Array.from(init.streams) : [];
+      const err = this._id && host("rtcAddTransceiver", this._id, kind, way, track ? track.id : "", streams[0] ? streams[0].id : "");
+      if (err) throw new DOMException("Failed to execute 'addTransceiver' on 'RTCPeerConnection': " + err, "OperationError");
+      this._sync();
+      const t = this._transceivers[this._transceivers.length - 1];
+      if (!t) throw new DOMException("Failed to execute 'addTransceiver' on 'RTCPeerConnection'", "OperationError");
+      t._way = way;
+      t.sender.track = track;
+      t.sender._streams = streams;
+      this._negotiate();
+      return t;
+    }
     createDataChannel(label) {
       let dcId = 0;
       if (this._id) {
@@ -4232,10 +4414,11 @@
       }
       const dc = new RTCDataChannel(label, dcId);
       if (dcId) __rtcDCs.set(dcId, dc);
+      if (!this._data) { this._data = true; this._negotiate(); }
       return dc;
     }
-    getSenders() { return this._senders.slice(); }
-    getReceivers() { return this._receivers.slice(); }
+    getSenders() { return this._transceivers.filter((t) => !t.stopped).map((t) => t.sender); }
+    getReceivers() { return this._transceivers.filter((t) => !t.stopped).map((t) => t.receiver); }
     getTransceivers() { return this._transceivers.slice(); }
     getStats() {
       const m = new Map();
@@ -4277,14 +4460,12 @@
     if (!pc) return;
     const prevConn = pc.connectionState;
     const prevIce = pc.iceConnectionState;
-    const prevSig = pc.signalingState;
     if (conn) pc.connectionState = conn;
     if (ice) pc.iceConnectionState = ice;
     if (gather) pc.iceGatheringState = gather;
-    if (sig) pc.signalingState = sig;
+    // sig comes late: _described has it already.
     if (conn && conn !== prevConn) _int.__dispatchTo(pc, new Event("connectionstatechange"));
     if (ice && ice !== prevIce) _int.__dispatchTo(pc, new Event("iceconnectionstatechange"));
-    if (sig && sig !== prevSig) _int.__dispatchTo(pc, new Event("signalingstatechange"));
   };
   _int.__rtcDC = (pcId, dcId, label) => {
     const pc = __rtcPeers.get(pcId);
@@ -4314,29 +4495,16 @@
     dc.readyState = "closed";
     _int.__dispatchTo(dc, new Event("close"));
   };
-  _int.__rtcTrack = (pcId, trackId, kind, streamId) => {
-    const pc = __rtcPeers.get(pcId);
-    if (!pc) return;
-    const track = new MediaStreamTrack(kind || "video", "Remote " + (kind || "video"), { id: trackId });
-    const stream = new MediaStream([track]);
-    if (streamId) stream.id = streamId;
-    const ev = new Event("track");
-    ev.track = track;
-    ev.streams = [stream];
-    _int.__dispatchTo(pc, ev);
-  };
+  _int.__rtcTrack = () => {}; // told of when the description came, see _described
   _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
   define(g, "RTCSessionDescription", RTCSessionDescription);
   define(g, "RTCIceCandidate", RTCIceCandidate);
   define(g, "RTCDataChannel", RTCDataChannel);
   define(g, "RTCPeerConnection", RTCPeerConnection);
   define(g, "webkitRTCPeerConnection", RTCPeerConnection);
-  function RTCRtpSender() { throw new TypeError("Illegal constructor"); }
-  RTCRtpSender.getCapabilities = () => ({ codecs: [{ mimeType: "video/VP8" }, { mimeType: "audio/opus" }], headerExtensions: [] });
-  function RTCRtpReceiver() { throw new TypeError("Illegal constructor"); }
-  RTCRtpReceiver.getCapabilities = () => ({ codecs: [{ mimeType: "video/VP8" }, { mimeType: "audio/opus" }], headerExtensions: [] });
   define(g, "RTCRtpSender", RTCRtpSender);
   define(g, "RTCRtpReceiver", RTCRtpReceiver);
+  define(g, "RTCRtpTransceiver", RTCRtpTransceiver);
 
   class AudioBuffer {
     constructor(opts = {}) {
