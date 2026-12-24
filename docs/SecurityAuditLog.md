@@ -1,6 +1,6 @@
 # Security audit log
 
-What a security audit has to look at. Work on Gomium's parity with Chromium 159
+What a security audit has to look at. Work on Gomium's parity with Chromium 162
 doesn't stop for it: whoever does one of these things adds a row, and the audit
 comes after perfect parity.
 
@@ -9,7 +9,7 @@ A row is due for
 - **unsafe**: a file that imports Go's `unsafe` package
 - **old package**: a security package that is outdated, unmaintained or has a known vulnerability
 - **old cipher**: an old protocol, cipher or hash
-- **copied weakness**: something that is weak because Chromium 159 does it that way
+- **copied weakness**: something that is weak because Chromium 162 does it that way
 
 State is **open**, **checked** (looked at, and fine as it is) or **fixed**; say
 the date and the commit with the last two. Rows aren't deleted. The commit is
@@ -53,6 +53,7 @@ Only so that the check knows these; the audit of the browser doesn't need them.
 
 | Date | Where | Commit | Kind | Why it's needed | What could go wrong | State |
 |---|---|---|---|---|---|---|
+| 2026-12-24 | `apps/sh/hostkeys.go` (`matchHost`) | with this row | old cipher | OpenSSH writes host names in known_hosts as HMAC-SHA1 | nothing: it only hides names | open |
 | 2026-12-24 | `arch/arm64/...`, `board/applem1/`, `board/goboot/`, `board/virt/` | dd2ff543 | unsafe | the kernel's own: page tables, device registers, starting cores | anything; it is the lowest layer | open |
 | 2026-12-24 | `board/hosted/`, `cmd/godeep-ios/`, `kernel/mmio/devmem_linux.go`, `kernel/mmio/window_godeep.go` | dd2ff543 | unsafe | calls to the host's OS, and device registers | wrong sizes or addresses | open |
 | 2026-12-24 | `tools/godeep-overlay/` | 7c6c1001 | unsafe | godeep's part of modernc's libc and memory, under SQLite | as for modernc above | open |
@@ -60,3 +61,12 @@ Only so that the check knows these; the audit of the browser doesn't need them.
 | 2026-12-24 | `tools/capability3d/`, `tools/v8conf/` | b2fd5e65 | unsafe | tools for development, not in the browser | wrong sizes in calls to Windows | open |
 | 2026-12-24 | `tools/webref/version_windows.go` | 4bde08d3 | unsafe | asks Windows for the version of chrome.exe, for tools that compare with it; not in the browser | a wrong size in a call to Windows | open |
 | 2026-12-24 | `goos-godeep-goarch-arm64/...` | dd2ff543 | unsafe | the fork of Go: its runtime and standard library use it throughout, godeep's own files are `src/runtime/*_godeep*` | as for the kernel | open |
+
+## Planned, for Darian to decide
+
+**GoOutside's clients check the server.** The server will have the same key at
+every start (from godeep.db). When every machine runs a build that does, clients
+can remember a server's key on first use, in godeep.db, and refuse another one,
+with a command to forget it, as the shell's `ssh` does. A machine that starts an
+older build shows a new key each time, so over USB-C the client would go on with a
+warning; over Wi-Fi and Tailscale it would refuse.
