@@ -128,3 +128,64 @@ func TestPageDoesNotWaitForAsyncFiles(t *testing.T) {
 		}
 	}
 }
+
+// Scripts that a page shown asks for later, and those of its frames, take as
+// long as they need, and the window draws all the while.
+func TestSlowModulesDoNotHoldTheWindow(t *testing.T) {
+	const wait = 5 * time.Second // each of two, one after the other
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slow := func(js string) {
+			time.Sleep(wait)
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write([]byte(js))
+		}
+		switch r.URL.Path {
+		case "/a.js":
+			slow(`import {b} from "/b.js"; export const a = "a" + b`)
+		case "/b.js":
+			slow(`export const b = "b"`)
+		case "/classic.js":
+			slow(`document.title = "written"`)
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(map[string]string{
+				"/": `<!doctype html><title>T</title><p id=a></p><p id=b></p><iframe src=/frame></iframe><iframe src=/writes></iframe><script>
+onmessage = e => b.textContent += e.data
+setTimeout(() => {
+	import("/a.js").then(m => a.textContent += "import " + m.a + ";", e => a.textContent += e)
+	const s = document.createElement("script")
+	s.type = "module"
+	s.textContent = 'import {a as x} from "/a.js"; a.textContent += "inline " + x + ";"'
+	document.body.append(s)
+}, 500)</script>`,
+				"/frame":  `<!doctype html><script type=module>import {a} from "/a.js"; parent.postMessage("frame " + a + ";", "*")</script>`,
+				"/writes": `<!doctype html><script>document.write('<script src=/classic.js><\/script><script>parent.postMessage(document.title + ";", "*")<\/script>')</script>`,
+			}[r.URL.Path]))
+		}
+	}))
+	defer srv.Close()
+	w := open(t, srv.URL+"/")
+	r := newRig(image.Pt(800, 600))
+	var slowest time.Duration
+	var got string
+	for end := time.Now().Add(6 * wait); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		at := time.Now()
+		r.frame(16*time.Millisecond, func(gtx layout.Context) { w.win.Frame(gtx) })
+		slowest = max(slowest, time.Since(at))
+		var err error
+		if got, err = w.web.page.EvalV8(t.Context(), `a.textContent + b.textContent`); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(got, ";") == 4 {
+			break
+		}
+	}
+	for _, want := range []string{"import ab;", "inline ab;", "frame ab;", "written;"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the page has %q, without %q", got, want)
+		}
+	}
+	if slowest > 2*time.Second {
+		t.Errorf("a frame took %v", slowest)
+	}
+}

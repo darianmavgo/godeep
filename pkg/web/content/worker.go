@@ -220,6 +220,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	sub.ensureModuleLoader()
 	src = strings.TrimPrefix(src, "\uFEFF")
 	if w.module {
+		<-sub.fetchImports(src, w.url)
 		_ = rt.EvalModule(src, w.url) // the runtime reports what goes wrong
 	} else {
 		_ = rt.Eval(src, w.url)
