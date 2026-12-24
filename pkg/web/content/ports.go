@@ -197,6 +197,12 @@ func (b *inbox) close() {
 	b.rt, b.queue, b.asked, b.shut = nil, nil, false, true
 }
 
+func (b *inbox) closed() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.shut
+}
+
 func (p *Page) takePosts() {
 	b := &p.inbox
 	b.mu.Lock()
