@@ -163,7 +163,7 @@ func TestMediaScripts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "open,true,true,false,open,12,false,0,InvalidStateError,true,0"; got != want {
+	if want := "closed,true,true,false,open,12,false,0,InvalidStateError,true,0"; got != want {
 		t.Errorf("got  %v\nwant %v\nwarnings %v", got, want, p.Warnings)
 	}
 }

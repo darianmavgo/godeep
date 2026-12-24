@@ -38,10 +38,15 @@ type Demuxer struct {
 	r         *bufReader
 	p         parser
 	clusterTS uint64
+	clusterTo int64 // where the cluster ends, 0 if it doesn't say
 	segment   int64 // where the segment's content begins
 	cuesAt    int64 // 0: not said
 	tracks    []*mp4.Track
 	begun     bool // a header was there
+
+	// Strict is that bytes that can't be of a WebM file are an error, and
+	// aren't passed over.
+	Strict bool
 }
 
 // NewDemuxer reads from r, which has size bytes.
@@ -60,6 +65,13 @@ func (d *Demuxer) reset() {
 func (d *Demuxer) Feed(b []byte) {
 	d.r.r, d.r.size = bytes.NewReader(b), int64(len(b))
 	d.r.bufStart, d.r.bufEnd = 0, 0
+}
+
+// Rebase has the bytes that are fed next begin at at of the last ones. It
+// reports whether that is in the middle of a cluster.
+func (d *Demuxer) Rebase(at int64) bool {
+	d.clusterTo = max(d.clusterTo-at, 0)
+	return d.clusterTo > 0
 }
 
 // Tracks are the streams, nil before they were read.
@@ -107,7 +119,10 @@ func (d *Demuxer) Step(at int64) (next int64, blocks []Block, err error) {
 		d.segment = from
 		return from, nil, nil
 	case idCluster:
-		d.clusterTS = 0
+		d.clusterTS, d.clusterTo = 0, to
+		if unknown {
+			d.clusterTo = 0
+		}
 		return from, nil, nil
 	}
 	if unknown {
@@ -166,6 +181,9 @@ func (d *Demuxer) Step(at int64) (next int64, blocks []Block, err error) {
 			}
 			tb.samples = tb.samples[:0]
 		}
+		if d.Strict && err == nil && len(d.p.tracks) > known {
+			err = errors.New("webm: a block of a track that there isn't")
+		}
 		// A block of a track that wasn't announced made one.
 		for _, tb := range d.p.tracks[known:] {
 			delete(d.p.byNum, tb.num)
@@ -173,7 +191,16 @@ func (d *Demuxer) Step(at int64) (next int64, blocks []Block, err error) {
 		d.p.tracks, d.p.totalSamples = d.p.tracks[:known], 0
 		return to, blocks, err
 	}
+	if d.Strict && !passedOver[id] {
+		return at, nil, errors.New("webm: not an element of a WebM file")
+	}
 	return to, nil, nil // which may be past the end
+}
+
+// passedOver are the elements that a file may have and nobody here needs.
+var passedOver = map[uint32]bool{
+	idCues: true, idAttachments: true, idChapters: true, idTags: true, idVoid: true, idCRC32: true,
+	0xA7: true, 0xAB: true, 0x5854: true, 0xAF: true, // of a cluster: position, the last one's size, silent tracks, an encrypted block
 }
 
 func (d *Demuxer) seekHead(b []byte) error {
