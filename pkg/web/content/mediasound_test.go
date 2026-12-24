@@ -27,13 +27,18 @@ func TestSoundStreamTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	track := f.Tracks[0]
+	checkBeeps(t, f.Tracks[0], beepAudio, f.Duration, 1024*time.Second/44100)
+}
+
+// checkBeeps listens to a track with the tone of beepAudio, whose frames are
+// at most that long.
+func checkBeeps(t *testing.T, track *mp4.Track, file []byte, length, frame time.Duration) {
+	t.Helper()
 	const delay = 128 * time.Millisecond
-	pl := testPlayer(nil, samplesOf(track, beepAudio, f.Duration, 0))
+	pl := testPlayer(nil, samplesOf(track, file, length, 0))
 	pl.volume, pl.running, pl.delay = 1, true, delay
-	const frame = 1024 * time.Second / 44100
 	for heard := 400 * time.Millisecond; heard < 1700*time.Millisecond; heard += 7 * time.Millisecond {
-		// The frame before warms the decoder up.
+		// The frames before warm the decoder up.
 		s := &soundStream{pl: pl}
 		for _, at := range []time.Duration{heard - frame, heard} {
 			pl.base, pl.since = at-delay, time.Now()

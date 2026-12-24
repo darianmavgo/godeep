@@ -16,9 +16,14 @@ import (
 //go:embed testdata/beep.mp3
 var beepMP3 []byte
 
-// testPageFiles plays a film, an MP3 and an MP4 with sound only that lie
-// beside a web page, in the page: each from its beginning, then from the
-// middle. A file that isn't there has to end in an error.
+// beepWebM is VP9 with Opus sound.
+//
+//go:embed testdata/beep.webm
+var beepWebM []byte
+
+// testPageFiles plays a film, a WebM, an MP3 and an MP4 with sound only that
+// lie beside a web page, in the page: each shows its length and first picture,
+// then plays from its beginning, then from the middle. A file that isn't there has to end in an error.
 func testPageFiles(ctx context.Context, env Env) error {
 	if env.Table == nil || env.Dev == nil {
 		return skipf("no process table or devices")
@@ -29,7 +34,7 @@ func testPageFiles(ctx context.Context, env Env) error {
 		return errors.New("no speakers or video decoder came up")
 	}
 	const dir = "ram:/pagefiles-"
-	for name, b := range map[string][]byte{"film.mp4": film, "beep.mp3": beepMP3, "beep.mp4": beepAudio} {
+	for name, b := range map[string][]byte{"film.mp4": film, "beep.mp3": beepMP3, "beep.mp4": beepAudio, "beep.webm": beepWebM} {
 		if err := writeShellFile(ctx, env, dir+name, b); err != nil {
 			return err
 		}
@@ -73,9 +78,17 @@ func testPageFiles(ctx context.Context, env Env) error {
 				}
 			}
 		}
-		for _, name := range []string{"film.mp4", "beep.mp3", "beep.mp4"} {
+		for _, name := range []string{"film.mp4", "beep.webm", "beep.mp3", "beep.mp4"} {
 			start := time.Now()
-			if _, err := run(`v.src = "pagefiles-` + name + `"; v.play().catch(() => {}); ""`); err != nil {
+			if _, err := run(`v.src = "pagefiles-` + name + `"; ""`); err != nil {
+				return err
+			}
+			if err := until(name+" shows its length and first picture", `String(v.paused && v.duration > 3 && v.readyState > 1 && (v.videoWidth === 0 || v.getVideoPlaybackQuality().totalVideoFrames === 1))`); err != nil {
+				return err
+			}
+			shown := time.Since(start)
+			start = time.Now()
+			if _, err := run(`v.play().catch(() => {}); ""`); err != nil {
 				return err
 			}
 			if err := until(name+" plays", `String(v.currentTime > 1)`); err != nil {
@@ -92,7 +105,7 @@ func testPageFiles(ctx context.Context, env Env) error {
 			if err != nil {
 				return err
 			}
-			notes = append(notes, fmt.Sprintf("%s: began after %v, %s", name, began.Round(time.Millisecond), said))
+			notes = append(notes, fmt.Sprintf("%s: shown after %v, began after %v, %s", name, shown.Round(time.Millisecond), began.Round(time.Millisecond), said))
 			if name == "film.mp4" {
 				if err := until("the film has pictures", `String(v.videoWidth === 1920 && v.getVideoPlaybackQuality().totalVideoFrames > 30)`); err != nil {
 					return err
