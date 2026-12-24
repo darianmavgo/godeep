@@ -296,6 +296,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 
 	lineX, limit, ny := lineBoxBounds(penY)
 	_, beside := e.nextFloatStepY(ny, strutH)
+	room := limit
 	if in := e.indent(nodes, block, maxW); in != 0 {
 		if limit -= in; !block.RTL {
 			lineX += in
@@ -304,6 +305,14 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	wrapAt := math.Inf(1)
 	if block.TextWrap == "balance" && clamp == nil && !beside {
 		wrapAt = balanced(atoms, limit)
+	}
+	var starts []int // atoms that begin a line although there is room before it
+	if block.TextWrap == "pretty" && !beside {
+		most := 0
+		if clamp != nil {
+			most = *clamp
+		}
+		starts = prettyStarts(atoms, limit, room, block.FontSize, most)
 	}
 	least = 24
 	penY = ny
@@ -364,7 +373,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 		a.at(cur.width)
 		breakAll := a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all"
-		if !empty && !breakAll && canBreak(atoms, i) && cur.width+clusterWidth(atoms, i) > min(limit, wrapAt)+slack {
+		if !empty && !breakAll && canBreak(atoms, i) && (cur.width+clusterWidth(atoms, i) > min(limit, wrapAt)+slack || slices.Contains(starts, i)) {
 			flush(false)
 		}
 		if empty && !breakAll && limit < maxW && (a.kind == atomWord || a.kind == atomImage || a.kind == atomBox) {

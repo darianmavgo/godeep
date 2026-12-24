@@ -25,8 +25,8 @@ func (f *flexItem) hypothetical() float64 { return f.clamp(f.base) }
 func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 	if n.Type != dom.TypeElement {
 		return flexItem{
-			base: e.intrinsicInlineWidth([]*dom.Node{n}, contentW),
-			min:  e.minInlineWidth([]*dom.Node{n}, contentW), max: math.Inf(1), shrink: 1,
+			base: e.intrinsicInlineWidth(e.texts(n), contentW),
+			min:  e.minInlineWidth(e.texts(n), contentW), max: math.Inf(1), shrink: 1,
 		}
 	}
 	st := e.sized(n, e.style(n), contentW, contentW)
@@ -272,13 +272,11 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 		sum, count := 0.0, 0
 		var walk func(parent *dom.Node)
 		walk = func(parent *dom.Node) {
-			for _, c := range e.composedChildren(parent) {
+			for _, c := range e.flexKids(parent) {
 				cw := 0.0
 				switch {
-				case c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "":
-					cw = e.minInlineWidth([]*dom.Node{c}, cbW)
-				case c.Type != dom.TypeElement:
-					continue
+				case c.Type == dom.TypeText:
+					cw = e.minInlineWidth(e.texts(c), cbW)
 				default:
 					cst := e.style(c)
 					if cst.Display == "none" || cst.Position == "absolute" || cst.Position == "fixed" {

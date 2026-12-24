@@ -136,14 +136,15 @@ func (k fontKey) round(v float64) float64 {
 }
 
 type fontKey struct {
-	family string
-	size   float64
-	weight int
-	italic bool
-	gap    fixed.Int26_6 // what letter-spacing adds after each character
-	caps   uint8         // 1: small letters are small capitals of the font, 2: all letters are
-	way    int8          // of the text: -1 all to the left, 1 all to the right, 0 as it says itself
-	grid   float64       // pixels of the screen for one of the font's, 0 is 1
+	family   string
+	size     float64
+	weight   int
+	italic   bool
+	gap      fixed.Int26_6 // what letter-spacing adds after each character
+	caps     uint8         // 1: small letters are small capitals of the font, 2: all letters are
+	way      int8          // of the text: -1 all to the left, 1 all to the right, 0 as it says itself
+	features string        // that are on or off, as in CSS
+	grid     float64       // pixels of the screen for one of the font's, 0 is 1
 }
 
 // Spaced is the same font with px more after each character.

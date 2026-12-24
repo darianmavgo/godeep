@@ -25,9 +25,9 @@ func Tile(dst *image.NRGBA, r image.Rectangle, tile *image.NRGBA, at image.Point
 				copy(d, s)
 			default:
 				n := 255 - a
-				d[0] = uint8((uint32(s[0])*a + uint32(d[0])*n) / 255)
-				d[1] = uint8((uint32(s[1])*a + uint32(d[1])*n) / 255)
-				d[2] = uint8((uint32(s[2])*a + uint32(d[2])*n) / 255)
+				d[0] = over(s[0], int(a), d[0])
+				d[1] = over(s[1], int(a), d[1])
+				d[2] = over(s[2], int(a), d[2])
 				d[3] = uint8(a + uint32(d[3])*n/255)
 			}
 		}

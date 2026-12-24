@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -30,19 +31,45 @@ func (d *DB) Close() error {
 	return err
 }
 
-// Source opens the database file at path, to change it too if write is set.
-type Source func(ctx context.Context, path string, write bool) (*DB, error)
+// Mode is what a file is opened for.
+type Mode int
+
+const (
+	Read Mode = iota
+	Write
+	Make // and it is made if it isn't there
+)
+
+// Source opens the database file at path.
+type Source func(ctx context.Context, path string, mode Mode) (*DB, error)
+
+// New makes an empty database at path.
+func New(ctx context.Context, path string, src Source) error {
+	if !IsFile(path) {
+		return errors.New("the name of a new database ends in .db, .sqlite or .sqlite3")
+	}
+	if db, err := src(ctx, path, Read); err == nil {
+		db.Close()
+		return fs.ErrExist
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	db, err := src(ctx, path, Make)
+	if err != nil {
+		return err
+	}
+	err = db.Exec("PRAGMA user_version = 0") // writes the first page
+	if cerr := db.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
 
 // ErrReadOnly is what a Source says when a file can't be changed where it is.
 var ErrReadOnly = errors.New("the file is on a disk that can't be written")
 
-// open opens uri. A file that is not there is not made.
-func open(uri string, write bool, after func()) (*DB, error) {
-	mode := "&mode=ro"
-	if write {
-		mode = "&mode=rw"
-	}
-	c, err := sqlite3.Open(uri + mode)
+func open(uri string, mode Mode, after func()) (*DB, error) {
+	c, err := sqlite3.Open(uri + "&mode=" + []string{"ro", "rw", "rwc"}[mode])
 	if err != nil {
 		if after != nil {
 			after()
@@ -55,7 +82,7 @@ func open(uri string, write bool, after func()) (*DB, error) {
 		return nil, err
 	}
 	first := "PRAGMA schema_version" // reads the file: is it a database?
-	if write {
+	if mode != Read {
 		first += "; PRAGMA foreign_keys = ON"
 	}
 	if err := c.Exec(first); err != nil {
@@ -68,23 +95,23 @@ func open(uri string, write bool, after func()) (*DB, error) {
 // OnVolume opens a file of one of godeep's volumes where it is, so that what others
 // change in it is there. It reads a copy if the volume can't be written, or the
 // file is in WAL mode, for which a volume has no shared memory.
-func OnVolume(vol vfs.Volume, rel string, write bool) (*DB, error) {
+func OnVolume(vol vfs.Volume, rel string, mode Mode) (*DB, error) {
 	if vfs.IsWritable(vol) {
 		v, err := sqlvfs.Register(vol)
 		if err != nil {
 			return nil, err
 		}
-		db, err := open(v.URI(rel), write, func() { v.Close() })
+		db, err := open(v.URI(rel), mode, func() { v.Close() })
 		if !errors.Is(err, sqlite3.CANTOPEN) {
 			return db, err
 		}
 		if _, serr := fs.Stat(vol, rel); serr != nil {
 			return nil, serr
 		}
-		if write {
+		if mode != Read {
 			return nil, fmt.Errorf("the file can only be read here, as it is in WAL mode: %w", err)
 		}
-	} else if write {
+	} else if mode != Read {
 		return nil, ErrReadOnly
 	}
 	data, err := fs.ReadFile(vol, rel)
@@ -96,8 +123,11 @@ func OnVolume(vol vfs.Volume, rel string, write bool) (*DB, error) {
 
 // OnHost opens a file of the host's own file system, which other programs may
 // have open too.
-func OnHost(path string, write bool) (*DB, error) {
-	return open("file:"+strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23", `\`, "/").Replace(path)+"?", write, nil)
+func OnHost(path string, mode Mode) (*DB, error) {
+	if _, err := os.Stat(path); err != nil && mode != Make {
+		return nil, err
+	}
+	return open("file:"+strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23", `\`, "/").Replace(path)+"?", mode, nil)
 }
 
 var memdbSeq atomic.Int64
@@ -107,22 +137,23 @@ var memdbSeq atomic.Int64
 func InMemory(data []byte) (*DB, error) {
 	name := fmt.Sprintf("sqliter-%d.db", memdbSeq.Add(1))
 	memdb.Create(name, data)
-	return open("file:/"+name+"?vfs=memdb", false, func() { memdb.Delete(name) })
+	return open("file:/"+name+"?vfs=memdb", Read, func() { memdb.Delete(name) })
 }
 
 // maxResult is how many rows of a statement's result are kept.
 const maxResult = 10000
 
 // Run runs the statements of sql on the file at path. The grid has the rows of
-// the last one that gives any. write lets them change the file.
-func Run(ctx context.Context, path, sql string, write bool, src Source) (*Grid, error) {
-	db, err := src(ctx, path, write)
+// the last one that gives any. Read keeps them from changing the file.
+func Run(ctx context.Context, path, sql string, mode Mode, src Source) (*Grid, error) {
+	db, err := src(ctx, path, mode)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 	db.SetInterrupt(ctx)
 	g := &Grid{Banquet: Banquet{Dataset: path}, SQL: sql}
+	room := maxWhole
 	start, before, ran := time.Now(), db.TotalChanges(), 0
 	for rest := sql; strings.TrimSpace(rest) != ""; {
 		st, tail, err := db.Prepare(rest)
@@ -134,11 +165,11 @@ func Run(ctx context.Context, path, sql string, write bool, src Source) (*Grid, 
 			continue
 		}
 		if st.ColumnCount() > 0 {
-			g.Columns, g.Rows, g.Total = columns(st), nil, 0
+			g.Columns, g.Rows, g.Total, room = columns(st), nil, 0, maxWhole
 		}
 		for st.Step() {
 			if g.Total++; g.Total <= maxResult {
-				g.Rows = append(g.Rows, row(st))
+				g.Rows = append(g.Rows, row(st, &room))
 			}
 		}
 		err = st.Err()
@@ -175,7 +206,12 @@ func columns(s *sqlite3.Stmt) []string {
 	return l
 }
 
-func row(s *sqlite3.Stmt) []Cell {
+// maxWhole is how many bytes of long texts a grid keeps besides what its cells
+// show.
+const maxWhole = 64 << 20
+
+// row reads a row. room is what is left of maxWhole.
+func row(s *sqlite3.Stmt, room *int) []Cell {
 	r := make([]Cell, s.ColumnCount())
 	for i := range r {
 		switch ty := s.ColumnType(i); ty {
@@ -185,10 +221,19 @@ func row(s *sqlite3.Stmt) []Cell {
 			r[i] = Cell{Text: fmt.Sprintf("BLOB %d bytes", len(s.ColumnRawBlob(i))), Blob: true}
 		default:
 			t := s.ColumnText(i)
+			whole := t
 			if len(t) > maxCellText {
 				t = strings.ToValidUTF8(t[:maxCellText], "") + "…"
 			}
 			r[i] = Cell{Text: strings.Join(strings.Fields(t), " "), Number: ty == sqlite3.INTEGER || ty == sqlite3.FLOAT}
+			if whole != r[i].Text {
+				if len(whole) > *room {
+					r[i].Cut = true
+					whole = strings.ToValidUTF8(whole[:*room], "")
+				}
+				*room -= len(whole)
+				r[i].Long = whole
+			}
 		}
 	}
 	return r

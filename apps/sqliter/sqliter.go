@@ -21,7 +21,7 @@ func Open(ctx context.Context, target string, src Source) (*Grid, error) {
 	if b.Dataset == "" {
 		return nil, fmt.Errorf("sqliter: no file named")
 	}
-	db, err := src(ctx, b.Dataset, false)
+	db, err := src(ctx, b.Dataset, Read)
 	if err != nil {
 		return nil, err
 	}

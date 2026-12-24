@@ -1,6 +1,7 @@
 package css
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"strconv"
@@ -44,6 +45,17 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return picturesText(st.Masks, st)
 	case "background-clip", "-webkit-background-clip":
 		return or(st.ColorClip(), "border-box")
+	case "background-attachment":
+		if len(st.BG) == 0 {
+			return "scroll"
+		}
+		out := make([]string, len(st.BG))
+		for i := range st.BG {
+			if out[i] = "scroll"; st.BG[i].Fixed {
+				out[i] = "fixed"
+			}
+		}
+		return strings.Join(out, ", ")
 	case "-webkit-text-fill-color":
 		return cssColor(st.Ink())
 	case "table-layout":
@@ -150,11 +162,16 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return "auto"
 	case "word-spacing":
 		return cssPx(st.WordSpacing)
-	case "font-variant", "font-variant-caps":
-		if st.SmallCaps == "" {
-			return "normal"
-		}
-		return st.SmallCaps
+	case "font-variant":
+		return cmp.Or(strings.Join(strings.Fields(st.FontLigatures+" "+st.SmallCaps+" "+st.FontNumeric), " "), "normal")
+	case "font-variant-caps":
+		return cmp.Or(st.SmallCaps, "normal")
+	case "font-variant-numeric":
+		return cmp.Or(st.FontNumeric, "normal")
+	case "font-variant-ligatures":
+		return cmp.Or(st.FontLigatures, "normal")
+	case "font-feature-settings":
+		return cmp.Or(st.FontFeatures, "normal")
 	case "tab-size":
 		switch st.TabSize.Unit {
 		case UnitNumber:
