@@ -8,6 +8,7 @@ import (
 	"math"
 
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/raster"
 )
@@ -197,6 +198,30 @@ func snapped(x0, y0, x1, y1 float64) image.Rectangle {
 // framed is a picture that paints itself: the page in an iframe.
 type framed interface {
 	PaintFrame(dst *image.NRGBA, r image.Rectangle, scale float64)
+}
+
+// object paints a picture in its box as object-fit and object-position say.
+func (p painter) object(st *css.Style, n *dom.Node, x0, y0, x1, y1 float64, img image.Image, rad skia.Radii) {
+	if st == nil || st.ObjectFit == "" || st.ObjectFit == "fill" || st.ObjectFit == "cover" && st.ObjectPosition == "" {
+		p.imageStyled(x0, y0, x1, y1, img, rad, st != nil && st.ObjectFit == "cover")
+		return
+	}
+	size := img.Bounds().Size()
+	iw, ih := float64(size.X), float64(size.Y)
+	if n != nil && n.Tag == "img" && n.Density > 0 {
+		iw, ih = iw/float64(n.Density), ih/float64(n.Density)
+	}
+	x, y, w, h := st.FitObject(x1-x0, y1-y0, iw, ih)
+	r := snapped(x0*p.s, (y0+p.offY)*p.s, x1*p.s, (y1+p.offY)*p.s)
+	part := r.Intersect(p.dst.Bounds())
+	if part.Empty() {
+		return
+	}
+	p.dst = p.dst.SubImage(part).(*image.NRGBA)
+	if rad.Max() > 0.5 {
+		defer skia.ClipCorners(p.dst, r, rad.Scale(p.s))()
+	}
+	p.imageStyled(x0+x, y0+y, x0+x+w, y0+y+h, img, skia.Radii{}, false)
 }
 
 func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad skia.Radii, cover bool) {
@@ -400,8 +425,7 @@ func (p painter) straight(b *layout.Box) {
 		if b.Image != nil && b.ContentW > 0 && b.ContentH > 0 {
 			x0, y0, x1, y1 := p.onPixels(b.X+b.BorderW[3]+b.Pad[3], b.Y+b.BorderW[0]+b.Pad[0], b.ContentW, b.ContentH)
 			imgRad := ownRad.Grow(-b.BorderW[0])
-			cover := b.Style != nil && b.Style.ObjectFit == "cover"
-			p.imageStyled(x0, y0, x1, y1, b.Image, imgRad, cover)
+			p.object(b.Style, b.Node, x0, y0, x1, y1, b.Image, imgRad)
 		}
 		p.media(b)
 	}

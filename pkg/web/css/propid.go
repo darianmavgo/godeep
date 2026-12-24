@@ -199,10 +199,13 @@ const (
 	propAnimationEase
 	propAnimationDirection
 	propAnimationFill
-	propCount // must remain <= 192 for [3]uint64 bitmask
+	propObjectPosition
+	propTextIndent
+	propTextWrapStyle
+	propCount // must remain <= 256 for [4]uint64 bitmask
 )
 
-var _ [192 - propCount]struct{}
+var _ [256 - int(propCount)]struct{}
 
 var propByName = map[string]propID{
 	"font-size":                  propFontSize,
@@ -311,6 +314,9 @@ var propByName = map[string]propID{
 	"overflow-y":                 propOverflowY,
 	"aspect-ratio":               propAspectRatio,
 	"object-fit":                 propObjectFit,
+	"object-position":            propObjectPosition,
+	"text-indent":                propTextIndent,
+	"text-wrap-style":            propTextWrapStyle,
 	"appearance":                 propAppearance,
 	"accent-color":               propAccentColor,
 	"resize":                     propResize,
@@ -572,9 +578,16 @@ func preparseDecl(prop, val string) *declParsed {
 		dp.strVal = strings.ToLower(strings.TrimSpace(val))
 	case propObjectFit:
 		switch f := strings.ToLower(strings.TrimSpace(val)); f {
-		case "cover", "contain", "fill":
+		case "cover", "contain", "fill", "none", "scale-down":
 			dp.strVal = f
 		}
+	case propTextWrapStyle:
+		switch f := strings.ToLower(strings.TrimSpace(val)); f {
+		case "auto", "balance", "pretty", "stable":
+			dp.strVal = f
+		}
+	case propTextIndent:
+		dp.lenVal, dp.lenOK = parseLen(val)
 	case propTextAlign:
 		switch strings.ToLower(strings.TrimSpace(val)) {
 		case "right", "left", "end", "center", "justify", "-webkit-center", "-webkit-left", "-webkit-right":
