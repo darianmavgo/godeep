@@ -144,6 +144,9 @@ func (b *Bridge) adopt(ctx context.Context, to int, f, v value.Value) (value.Val
 	if to != 1 || !b.puts[f] {
 		return v, false
 	}
+	if w, ok := b.moved(ctx, v); ok {
+		return w, true
+	}
 	idv, err := b.outer.r.internal(ctx, "__leave", v)
 	if err != nil || !idv.IsNumeric() {
 		return v, false
@@ -160,6 +163,26 @@ func (b *Bridge) adopt(ctx context.Context, to int, f, v value.Value) (value.Val
 	b.Pair(1, w, v)
 	_, _ = b.outer.r.internal(ctx, "__moved", v, far)
 	return w, true
+}
+
+// moved returns what a node that adopt has given to the frame is there, if the
+// outer page hasn't taken it back. It keeps its place, as it may be the one
+// that another is put before.
+func (b *Bridge) moved(ctx context.Context, v value.Value) (value.Value, bool) {
+	there, err := b.outer.r.internal(ctx, "__movedTo", v)
+	if err != nil || !there.IsObject() {
+		return v, false
+	}
+	idv, err := b.outer.r.internal(ctx, "__idOf", v)
+	if err != nil || !idv.IsNumeric() {
+		return v, false
+	}
+	n := b.outer.Node(int(idv.ToInt32()))
+	if n == nil || !b.inner.shown(n) {
+		return v, false
+	}
+	w, err := b.inner.r.internal(ctx, "__wrap", value.FromInt64(int64(b.inner.ID(n))))
+	return w, err == nil && w.IsObject()
 }
 
 // frameWith is the bridge to the frame that n is in, or nil.
