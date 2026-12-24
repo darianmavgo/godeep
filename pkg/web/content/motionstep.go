@@ -148,9 +148,13 @@ func (p *Page) stepMotions() {
 	}
 	p.attachStyleImages(res.Changed)
 	if res.Layout {
-		p.frameDirty, p.boxDirty = true, true
-		m.cost = (m.cost + time.Since(begun)) / 2
-		return
+		if !p.layoutAround(&res) {
+			p.frameDirty, p.boxDirty = true, true
+			m.cost = (m.cost + time.Since(begun)) / 2
+			return
+		}
+		rebindBoxStyles(p.lastBox, p.Styles)
+		whole = true
 	}
 	for _, who := range movers {
 		if svgPart(who.n) {
@@ -242,7 +246,7 @@ func (p *Page) retransform(moves []css.Move) {
 	ix := p.oldIndex()
 	restack := false
 	for _, mv := range moves {
-		restack = restack || (mv.Old.Opacity < 1) != (mv.New.Opacity < 1)
+		restack = restack || !mv.Old.SameLayer(mv.New)
 		if mv.Old.Transform == mv.New.Transform && mv.Old.TransformOrigin == mv.New.TransformOrigin {
 			continue
 		}
