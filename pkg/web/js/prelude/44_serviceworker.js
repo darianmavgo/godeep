@@ -591,7 +591,8 @@
         return;
       }
       if (kind === "cookiechange") {
-        run(new ExtendableCookieChangeEvent(kind, data.Deleted ? { deleted: [{ name: data.Name }] } : { changed: [{ name: data.Name, value: data.Value }] }), over);
+        const { Deleted, ...item } = data;
+        run(new ExtendableCookieChangeEvent(kind, _int.__cookieChange(item, Deleted)), over);
         return;
       }
       if (kind === "message") {

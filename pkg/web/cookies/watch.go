@@ -5,10 +5,39 @@ import (
 	"net/url"
 )
 
+// Item is what scripts read of a cookie from cookieStore. The JSON is the
+// dictionary CookieListItem, with its members in Chromium's order.
+type Item struct {
+	Domain      *string  `json:"domain"`            // nil: only for the host
+	Expires     *float64 `json:"expires"`           // in ms; nil: with the session
+	Name        string   `json:"name"`
+	Partitioned bool     `json:"partitioned"`
+	Path        string   `json:"path"`
+	SameSite    string   `json:"sameSite,omitempty"` // of one that was taken away without SameSite: nothing
+	Secure      bool     `json:"secure"`
+	Value       string   `json:"value"`
+}
+
 // Change is a cookie that a page can read and that was set or taken away.
 type Change struct {
-	Name, Value string
-	Deleted     bool
+	Item
+	Deleted bool
+}
+
+func (c *storedCookie) item(deleted bool) Item {
+	it := Item{Name: c.Name, Value: c.Value, Path: c.Path, Secure: c.Secure, Partitioned: c.PartitionKey != "",
+		SameSite: map[http.SameSite]string{http.SameSiteStrictMode: "strict", http.SameSiteNoneMode: "none", http.SameSiteLaxMode: "lax"}[c.SameSite]}
+	if it.SameSite == "" && !deleted {
+		it.SameSite = "lax"
+	}
+	if !c.HostOnly {
+		it.Domain = &c.Domain
+	}
+	if !c.Expires.IsZero() {
+		at := float64(c.Expires.UnixMicro()) / 1000
+		it.Expires = &at
+	}
+	return it
 }
 
 type watcher struct {
@@ -66,21 +95,21 @@ func (j *CookieJar) changedLocked(c *storedCookie, deleted bool) {
 			continue
 		}
 		if !c.HttpOnly && w.wants(c.Name, func(u *url.URL) bool { return c.goesTo(u, w.partition) }) {
-			w.tell(Change{Name: c.Name, Value: c.Value, Deleted: deleted})
+			w.tell(Change{Item: c.item(deleted), Deleted: deleted})
 		}
 	}
 }
 
 // Readable returns the cookies that scripts of a page at u can read, in the
 // order of document.cookie.
-func (j *CookieJar) Readable(u *url.URL, partition string) (out []*http.Cookie) {
+func (j *CookieJar) Readable(u *url.URL, partition string) (out []Item) {
 	if j == nil || u == nil {
 		return nil
 	}
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 	for _, c := range j.matchingLocked(u, partition, false) {
-		out = append(out, &http.Cookie{Name: c.Name, Value: c.Value})
+		out = append(out, c.item(false))
 	}
 	return out
 }
