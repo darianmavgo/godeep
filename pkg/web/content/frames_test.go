@@ -169,3 +169,28 @@ func TestFrameHiddenWhileItRuns(t *testing.T) {
 		t.Error("it still runs")
 	}
 }
+
+// A frame without a size that has sent a message goes on, for the page around it
+// may answer and give it one: Google's sign-in button starts like that.
+func TestFrameWithoutSizeGetsItsAnswer(t *testing.T) {
+	p := framed(t, map[string]string{
+		"/": `<iframe id=f sandbox="allow-scripts" src="/in" style="display:block;border:0;width:0;height:0"></iframe><script>
+			const f = document.getElementById("f");
+			addEventListener("message", (e) => {
+				if (e.data !== "ready") return;
+				const c = new MessageChannel();
+				c.port1.onmessage = (m) => { f.style.height = m.data + "px"; f.style.width = "200px"; };
+				f.contentWindow.postMessage("connect", "*", [c.port2]);
+			});
+		</script>`,
+		"/in": `<script>
+			addEventListener("message", (e) => e.ports[0].postMessage(44));
+			parent.postMessage("ready", "*");
+		</script>`,
+	}, nil)
+	until(t, p, "the frame has the size it asked for", func() bool {
+		p.LayoutBox(400, nil)
+		_, _, w, h, ok := p.Rect(p.Doc.ByID("f"))
+		return ok && w == 200 && h == 44
+	})
+}
