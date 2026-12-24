@@ -172,25 +172,24 @@
   // pointerout/mouseout on the old target, pointerleave/mouseleave on each
   // old ancestor the pointer left, pointerover/mouseover on the new target
   // and pointerenter/mouseenter on each new ancestor, outermost first.
-  define(_int, "__userHover", (oldEl, newEl, init) => {
+  // All pointer events come before the mouse events, and say that no button
+  // changed.
+  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init) => {
     const chain = (n) => { const a = []; for (let c = n; c && c.nodeType === 1; c = c.parentNode) a.push(c); return a; };
     const oldC = chain(oldEl), newC = chain(newEl);
-    const bub = Object.assign({}, init, { bubbles: true, cancelable: true, composed: true });
-    const flat = Object.assign({}, init, { bubbles: false, cancelable: false, composed: false });
-    if (oldEl) {
-      const o = Object.assign({}, bub, { relatedTarget: newEl || null });
-      oldEl.dispatchEvent(userEvent("pointer", "pointerout", o));
-      for (const n of oldC) if (!newC.includes(n)) n.dispatchEvent(userEvent("pointer", "pointerleave", Object.assign({}, flat, { relatedTarget: newEl || null })));
-      oldEl.dispatchEvent(userEvent("mouse", "mouseout", o));
-      for (const n of oldC) if (!newC.includes(n)) n.dispatchEvent(userEvent("mouse", "mouseleave", Object.assign({}, flat, { relatedTarget: newEl || null })));
-    }
-    if (newEl) {
-      const o = Object.assign({}, bub, { relatedTarget: oldEl || null });
-      const entered = newC.filter((n) => !oldC.includes(n)).reverse();
-      newEl.dispatchEvent(userEvent("pointer", "pointerover", o));
-      for (const n of entered) n.dispatchEvent(userEvent("pointer", "pointerenter", Object.assign({}, flat, { relatedTarget: oldEl || null })));
-      newEl.dispatchEvent(userEvent("mouse", "mouseover", o));
-      for (const n of entered) n.dispatchEvent(userEvent("mouse", "mouseenter", Object.assign({}, flat, { relatedTarget: oldEl || null })));
+    const left = oldC.filter((n) => !newC.includes(n)), entered = newC.filter((n) => !oldC.includes(n)).reverse();
+    for (const kind of ["pointer", "mouse"]) {
+      const which = { which: init.buttons || button === 0 ? 1 : 0 };
+      if (kind === "pointer") { which.button = button; which.which = button + 1; }
+      const send = (el, what, other, bubbles, at = init) => el.dispatchEvent(userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));
+      if (oldEl) {
+        send(oldEl, "out", newEl, true, was);
+        for (const n of left) send(n, "leave", newEl, false);
+      }
+      if (newEl) {
+        send(newEl, "over", oldEl, true);
+        for (const n of entered) send(n, "enter", oldEl, false);
+      }
     }
   });
 

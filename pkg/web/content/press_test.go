@@ -105,7 +105,7 @@ func TestPressMoveRelease(t *testing.T) {
 	p.Release(10, 70, nil)
 	p.MouseMove(10, 80)
 	got := eval(t, p, `take()`)
-	if want := "pointermove a 0,mousemove a 0,pointerdown a 1,gotpointercapture a 0,pointermove a 1,pointerup a 0,lostpointercapture a 0,click a 0,pointermove b 0,mousemove b 0"; got != want {
+	if want := "pointermove a 0,mousemove a 0,pointerdown a 1,gotpointercapture a 1,pointermove a 1,pointerup a 0,lostpointercapture a 0,click a 0,pointermove b 0,mousemove b 0"; got != want {
 		t.Errorf("captured:\n%s, want\n%s", got, want)
 	}
 }
