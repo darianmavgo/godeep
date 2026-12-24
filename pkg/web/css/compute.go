@@ -22,28 +22,29 @@ type BoxShadow struct {
 }
 
 type Style struct {
-	Display         string
-	Color           color.NRGBA
-	ColorScheme     string // CSS color-scheme (e.g. "normal", "light", "dark", "light dark")
-	UsedDarkScheme  bool   // resolved used color-scheme: true when dark
-	Background      color.NRGBA
-	HasBG           bool
-	BG              []BGLayer // the pictures over the color
-	Masks           []BGLayer
-	MaskOp          string      // how masks are put together: add, subtract, intersect or exclude
-	TextFill        color.NRGBA // what text is painted with, if HasFill
-	HasFill         bool
-	KeepScroll      bool // overscroll-behavior: the page doesn't scroll on when it is at its end
-	BoxShadows      []BoxShadow
-	TextShadows     []BoxShadow
-	Decoration      Decoration
-	UnderlineOffset Length     // auto if it goes by the font
-	InkThrough      bool       // a line below the text goes through its letters
-	Clip            *ClipShape // what can be seen of it, nil for all
-	Filters         []Filter
-	Backdrop        []Filter // backdrop-filter
-	Outline         Outline
-	Opacity         float64
+	Display                 string
+	Color                   color.NRGBA
+	ColorScheme             string // CSS color-scheme (e.g. "normal", "light", "dark", "light dark")
+	UsedDarkScheme          bool   // resolved used color-scheme: true when dark
+	Background              color.NRGBA
+	HasBG                   bool
+	BG                      []BGLayer // the pictures over the color
+	Masks                   []BGLayer
+	MaskOp                  string      // how masks are put together: add, subtract, intersect or exclude
+	TextFill                color.NRGBA // what text is painted with, if HasFill
+	HasFill                 bool
+	KeepScroll              bool   // overscroll-behavior: the page doesn't scroll on when it is at its end
+	ScrollMargin, ScrollPad Length // the space above the element, and in it, when it is scrolled to
+	BoxShadows              []BoxShadow
+	TextShadows             []BoxShadow
+	Decoration              Decoration
+	UnderlineOffset         Length     // auto if it goes by the font
+	InkThrough              bool       // a line below the text goes through its letters
+	Clip                    *ClipShape // what can be seen of it, nil for all
+	Filters                 []Filter
+	Backdrop                []Filter // backdrop-filter
+	Outline                 Outline
+	Opacity                 float64
 
 	FontSize      float64
 	FontWeight    int
@@ -1437,6 +1438,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propOverscroll) {
 		f := strings.Fields(strings.ToLower(strVal(propOverscroll)))
 		st.KeepScroll = len(f) > 0 && (f[len(f)-1] == "contain" || f[len(f)-1] == "none")
+	}
+	for id, to := range map[propID]*Length{propScrollMargin: &st.ScrollMargin, propScrollPad: &st.ScrollPad} {
+		if has(id) {
+			if f := strings.Fields(strVal(id)); len(f) > 0 { // the first is the top
+				if l, ok := parseLen(f[0]); ok {
+					*to = l
+				}
+			}
+		}
 	}
 	if has(propTextFill) {
 		if c, current, ok := ParseColorForScheme(strVal(propTextFill), st.UsedDarkScheme); ok {

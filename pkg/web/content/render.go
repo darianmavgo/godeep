@@ -145,6 +145,8 @@ type Page struct {
 	PendingPost       *FormSubmission
 	PendingReload     bool
 	URLDirty          bool
+	ScrollFree        bool        // a script restores the scroll position itself
+	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
 
 	devtoolsMu                            sync.Mutex

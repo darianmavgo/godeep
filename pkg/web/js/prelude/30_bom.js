@@ -596,7 +596,7 @@
           const oldURL = curHref();
           const s = String(v == null ? "" : v);
           const nextHash = s === "" || s === "#" ? "" : (s[0] === "#" ? s : "#" + s);
-          if (cur.hash === nextHash) return;
+          if (cur.hash === nextHash) { host("hash", nextHash); return; }
           cur.hash = nextHash;
           const newURL = curHref();
           cur._raw = newURL;
@@ -604,6 +604,7 @@
           histStack.push({ state: null, url: newURL });
           histIdx = histStack.length - 1;
           host("pushState", newURL);
+          host("hash", nextHash);
           g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL }));
         },
         enumerable: true,
@@ -639,6 +640,7 @@
           histStack[histIdx] = { state: histStack[histIdx] ? histStack[histIdx].state : null, url: next.href };
           if (isHashOnly) {
             host("replaceState", next.href);
+            host("hash", next.hash);
             g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: next.href }));
             return;
           }
@@ -655,6 +657,7 @@
   }
   // Assigning to window.location goes to that address ([PutForwards=href]).
   const pageLocation = makeLocation(initialURL);
+  _int.__goToHash = (h) => { pageLocation.hash = h; };
   Object.defineProperty(g, "location", {
     get: function location() { return pageLocation; },
     set: function location(v) { pageLocation.href = v; },
@@ -669,7 +672,7 @@
     get length() { return histStack.length; }
     get state() { return histStack[histIdx].state; }
     get scrollRestoration() { return scrollRestorationMode; }
-    set scrollRestoration(v) { if (v === "auto" || v === "manual") scrollRestorationMode = v; }
+    set scrollRestoration(v) { if (v === "auto" || v === "manual") { scrollRestorationMode = v; host("scrollRestoration", v); } }
     pushState(state, _title, url) {
       const next = url != null ? new URL(String(url), g.location.href).href : g.location.href;
       histStack.splice(histIdx + 1);

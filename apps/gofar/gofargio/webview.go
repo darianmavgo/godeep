@@ -75,6 +75,7 @@ type webState struct {
 	zoom     float64
 	scrollY  float64
 	scrollMx float64
+	goal     scrollGoal
 	focused  *dom.Node
 
 	// Smooth scroll animation state.
@@ -152,6 +153,7 @@ func (ws *webState) reset() {
 	ws.docW, ws.docH = 0, 0
 	ws.layoutW = 0
 	ws.scrollY, ws.scrollMx = 0, 0
+	ws.goal = scrollGoal{}
 	ws.scrollTarget = 0
 	ws.scrollAnimating = false
 	ws.scrollLastFrame = time.Time{}
@@ -241,7 +243,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 		}
 		finalURL := norm
 		if res.URL != "" {
-			finalURL = res.URL
+			finalURL = withFragment(res.URL, norm)
 		}
 		ct := ""
 		cd := ""
@@ -328,6 +330,9 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 	raw, rerr := readLocal(localPath)
 	if rerr == nil && (ext == ".html" || ext == ".htm" || looksLikeHTMLBytes(raw)) {
 		pageURL := localFileURL(localPath)
+		if strings.HasPrefix(norm, "file:") {
+			pageURL = withFragment(pageURL, norm)
+		}
 		p, lerr := content.LoadHTMLWithOptions(ctx, pageURL, string(raw), content.Options{
 			ViewportWidth:  vw,
 			ViewportHeight: vh,
@@ -765,9 +770,11 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 	}
 	ws.scrollMx = math.Max(0, ws.docH-viewCSSH)
 	if y, ok := ws.page.ScrollAsked(); ok {
+		ws.goal = scrollGoal{}
 		ws.scrollY, ws.scrollAnimating = min(y, ws.scrollMx), false
 		ws.page.ScrollTo(0, ws.scrollY)
 	}
+	ws.followGoal()
 	if ws.scrollY < 0 {
 		ws.scrollY = 0
 	}
@@ -1292,6 +1299,7 @@ func (w *Tab) drainPageSignals() {
 func (w *Tab) navigateReplace(target string) {
 	if w.at >= 0 && w.at < len(w.history) {
 		w.history[w.at] = target
+		w.places.drop(w.at)
 		w.navigate(target, false)
 		return
 	}
@@ -2386,6 +2394,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	}
 	w.history = append(w.history[:min(w.at+1, len(w.history))], sub.URL)
 	w.at = len(w.history) - 1
+	w.places.drop(w.at)
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.cancel = cancel
 	w.seq++

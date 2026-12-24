@@ -145,6 +145,7 @@ type Tab struct {
 	starBtn, zoomBtn            widget.Clickable
 	history                     []string
 	at                          int // history[at] is shown
+	places                      places
 
 	web           webState
 	find          findState
@@ -293,6 +294,7 @@ func (w *Tab) navigate(target string, push bool) {
 	if push {
 		w.history = append(w.history[:min(w.at+1, len(w.history))], target)
 		w.at = len(w.history) - 1
+		w.places.drop(w.at)
 	}
 	if w.cancel != nil {
 		w.cancel()
@@ -308,6 +310,9 @@ func (w *Tab) navigate(target string, push bool) {
 	w.bar.SetText(addressText(target))
 	bms, hist := w.win.snapshotBrowserData()
 	onPreview := w.previewCallback(ctx, seq)
+	if !push && w.placeOf(w.at) > 0 { // it shows the top
+		onPreview = nil
+	}
 	w.opt.Go("gofar-load", func() {
 		start := time.Now()
 		doc, page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, target, w.awaitView(ctx), bms, hist, onPreview)
@@ -420,6 +425,7 @@ func (w *Tab) showPage(l loaded) {
 	if w.web.previewImg != nil {
 		held = w.web.held
 	}
+	w.keepPlace()
 	w.web.reset()
 	w.web.held = held
 	w.find.reset()
@@ -436,6 +442,12 @@ func (w *Tab) showPage(l loaded) {
 	w.gridList.Position = layout.Position{}
 	w.hover = ""
 	if l.webPage != nil {
+		if y, been := w.places.y[w.at]; been {
+			w.web.goal.y = y
+		} else {
+			w.web.goal.frag = l.webPage.Fragment()
+		}
+		w.places.shown = w.at + 1
 		w.syncWebFocus()
 		shown := l.target
 		if shown == "" {

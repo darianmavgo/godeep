@@ -84,6 +84,7 @@ const (
 	Modal   // a dialog over the page, the rest of which it blocks
 	Popped  // a popover that shows
 	Defined // a custom element that has its class
+	Target  // what the fragment of the page's address means
 )
 
 // StyleMark is a set of changes to a node since its style was last computed.

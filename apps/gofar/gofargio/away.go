@@ -35,12 +35,13 @@ const maxHeld = 256
 
 // awayPage is a page whose tasks are running.
 type awayPage struct {
-	page  *content.Page // only for what is safe to call from any goroutine
-	done  chan struct{}
-	state atomic.Int32 // awayRunning, then one of the others
-	tick  tickResult   // set before done is closed
-	then  func()       // what the window does with an event's result
-	late  bool         // a frame has gone by without the page
+	scrollFree bool          // content.Page.ScrollFree
+	page       *content.Page // only for what is safe to call from any goroutine
+	done       chan struct{}
+	state      atomic.Int32 // awayRunning, then one of the others
+	tick       tickResult   // set before done is closed
+	then       func()       // what the window does with an event's result
+	late       bool         // a frame has gone by without the page
 	// The window has gone on without the page: it wants to know of the end.
 	missed atomic.Bool
 
@@ -101,7 +102,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 	ws := &w.web
 	p := ws.page
 	a := &awayPage{
-		page: p, done: make(chan struct{}), then: then, url: p.URL, title: p.Title,
+		page: p, done: make(chan struct{}), then: then, url: p.URL, title: p.Title, scrollFree: p.ScrollFree,
 		focused: ws.focused, typing: takesText(ws.focused), scripted: ws.scriptFocus, box: ws.box,
 	}
 	scrollY := ws.scrollY
@@ -242,6 +243,7 @@ func (ws *webState) hasFocus() bool {
 
 // pageScrolled tells the page where it is scrolled to, if it's here.
 func (ws *webState) pageScrolled() {
+	ws.goal = scrollGoal{}
 	if ws.page != nil {
 		ws.page.ScrollTo(0, ws.scrollY)
 	}

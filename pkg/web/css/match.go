@@ -206,7 +206,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return directionOf(n) == p.Words[0]
 	case "lang":
 		return inLanguage(n, p.Words)
-	case "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open":
+	case "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open", "target":
 		return n.State&stateOf[p.Name] != 0
 	case "root":
 		return n.Parent != nil && n.Parent.Type == dom.TypeDocument
@@ -255,11 +255,11 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	case "optional":
 		return (n.Tag == "input" || n.Tag == "select" || n.Tag == "textarea") && !n.HasAttr("required")
 	}
-	// :visited, :target and others parse but never match.
+	// :visited and others parse but never match.
 	return false
 }
 
-var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal, "popover-open": dom.Popped, "defined": dom.Defined}
+var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal, "popover-open": dom.Popped, "defined": dom.Defined, "target": dom.Target}
 
 func isControl(tag string) bool {
 	switch tag {
