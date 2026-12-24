@@ -254,8 +254,11 @@ func ToKey(ctx Ctx, h Host, v V) (string, error) {
 	case value.KindSmi:
 		return strconv.Itoa(int(v.Int())), nil
 	case value.KindSymbol:
-		h.Shapes().Symbols[v.Sym().Key] = v.Sym()
-		return v.Sym().Key, nil
+		s := v.Sym()
+		if m := h.Shapes().Symbols; m[s.Key] != s {
+			m[s.Key] = s
+		}
+		return s.Key, nil
 	case value.KindObject, value.KindArray, value.KindFunction:
 		p, err := ToPrimitive(ctx, h, v, "string")
 		if err != nil {
@@ -546,6 +549,11 @@ func HasOwn(ctx Ctx, h Host, v V, key string) (bool, error) {
 func callGetter(ctx Ctx, h Host, a *value.Accessor, recv V) (V, error) {
 	if a.Get.Kind() == value.KindUndefined {
 		return V{}, nil
+	}
+	if f := a.Get.Fn(); f != nil && f.Quick != nil {
+		if v, ok := f.Quick(recv, nil); ok {
+			return v, nil
+		}
 	}
 	return h.Call(ctx, a.Get, recv, nil)
 }
@@ -1895,6 +1903,11 @@ func ListFromArrayLike(ctx Ctx, h Host, v V) ([]V, error) {
 
 // GetKeyed reads obj[key].
 func GetKeyed(ctx Ctx, h Host, obj, key V) (V, error) {
+	if key.Kind() == value.KindSymbol && obj.Kind() == value.KindObject {
+		if v, ok := h.Shapes().BySymbol(obj.Obj(), key.Sym()); ok {
+			return v, nil
+		}
+	}
 	if i, ok := indexOf(key); ok {
 		switch obj.Kind() {
 		case value.KindArray:
@@ -1930,6 +1943,29 @@ func GetKeyed(ctx Ctx, h Host, obj, key V) (V, error) {
 		return V{}, err
 	}
 	return Get(ctx, h, obj, k, obj)
+}
+
+// BySymbol is GetKeyed for a symbol, if that runs no script and doesn't fail.
+func BySymbol(h Host, obj, key *V) (V, bool) {
+	if key.Kind() != value.KindSymbol || obj.Kind() != value.KindObject {
+		return V{}, false
+	}
+	o := obj.Obj()
+	if v, ok := h.Shapes().BySymbol(o, key.Sym()); ok {
+		return v, true
+	}
+	if o.Exotic {
+		return V{}, false
+	}
+	p, i, ok := o.Find(key.Sym().Key)
+	if !ok {
+		return V{}, false
+	}
+	if p == nil {
+		return V{}, true
+	}
+	v := p.Slots[i]
+	return v, v.Kind() != value.KindAccessor
 }
 
 func indexOf(key V) (int, bool) {
@@ -2308,6 +2344,37 @@ func ProtoFromCtor(ctx Ctx, h Host, newTarget V, def *value.Object) (*value.Obje
 		return r.Counterpart(now, def), nil
 	}
 	return def, err
+}
+
+// NewThis returns the object that a constructor which isn't derived starts with, for
+// new.target f, if that takes no script. There is room in it for as many
+// properties as the ones before it had.
+func NewThis(h Host, f *value.Function) *value.Object {
+	fb, own := f.Feedback, f.Props
+	if fb == nil || own == nil {
+		return nil
+	}
+	if fb.ProtoShape != own.Shape.ID {
+		i := own.Shape.Lookup("prototype")
+		if i < 0 {
+			return nil
+		}
+		fb.ProtoShape, fb.ProtoSlot = own.Shape.ID, i
+	}
+	p := &own.Slots[fb.ProtoSlot]
+	if !p.IsObject() {
+		return nil
+	}
+	return value.NewObjectFor(fb.Properties, h.Shapes(), p.Object(h.Shapes()))
+}
+
+// Constructed notes how many properties v has, which new.target f made.
+func Constructed(f *value.Function, v V) {
+	if v.Kind() == value.KindObject && f.Feedback != nil {
+		if n := int32(len(v.Obj().Slots)); n > f.Feedback.Properties {
+			f.Feedback.Properties = min(n, 8)
+		}
+	}
 }
 
 // FunctionRealm implements GetFunctionRealm.
