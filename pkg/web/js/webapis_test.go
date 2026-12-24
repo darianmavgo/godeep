@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -749,5 +750,38 @@ func TestLoadStopsAtDocument(t *testing.T) {
 		return { own, window: seen };`, &got)
 	if got["own"] != "document load,window error,document error," || got["window"] != "window load," {
 		t.Errorf("%v", got)
+	}
+}
+
+// Lists of nodes that a script keeps follow the tree, with Chrome's answers.
+func TestLiveLists(t *testing.T) {
+	p := loadPage(t, 1024, 768)
+	var got []any
+	evalTo(t, p, `
+		const o = [], p = document.createElement("div"), el = (t) => document.createElement(t);
+		p.innerHTML = " <i id=a>1</i> <i id=b>2</i> ";
+		const nodes = p.childNodes, kids = p.children, is = p.getElementsByTagName("I"), cs = p.getElementsByClassName("on");
+		const names = (l) => Array.from(l, (n) => n.nodeName).join();
+		o.push(nodes === p.childNodes, is === p.getElementsByTagName("I"), kids instanceof HTMLCollection, nodes instanceof NodeList);
+		o.push(nodes.length, kids.length, is.length, cs.length, cs[0] === undefined);
+		p.replaceChild(el("u"), nodes[1]);
+		o.push(names(nodes), names(kids), is.length);
+		is[0].className = "on"; o.push(cs.length, cs[0] === is[0]);
+		is[0].classList.remove("on"); o.push(cs.length, 0 in cs, Object.keys(kids).join());
+		const f = document.createDocumentFragment(), fk = f.childNodes;
+		f.append(kids[0], kids[0]); o.push(kids.length, names(fk));
+		p.append(f); o.push(fk.length, names(kids));
+		for (let i = 0; i < 40; i++) p.append(el("i"));
+		o.push(is.length, is[40].nodeName, is[41] === undefined, is.item(41), [].slice.call(is, 39).length);
+		while (nodes.length) nodes[0].remove();
+		o.push(kids.length, is.length, is[3] === undefined, 3 in nodes);
+		p.textContent = "x"; o.push(names(nodes));
+		const tp = el("template"), tk = tp.content.childNodes; tk.length;
+		tp.innerHTML = "<b></b>"; o.push(names(tk));
+		const q = p.querySelectorAll("b"); p.innerHTML = "<b></b>"; o.push(q.length, names(kids));
+		return o;`, &got)
+	want := `[true true true true 5 2 2 0 true #text,U,#text,I,#text U,I 1 1 true 0 false 0,1 1 U 0 I,U 41 I true <nil> 2 0 0 true false #text B 0 B]`
+	if s := fmt.Sprint(got); s != want {
+		t.Errorf("got  %s\nwant %s", s, want)
 	}
 }

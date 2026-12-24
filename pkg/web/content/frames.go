@@ -27,6 +27,8 @@ type frame struct {
 	gone   atomic.Bool
 	ticked time.Time
 	focus  *dom.Node
+	spoke  bool     // it has sent a message
+	early  []string // the messages for it from then until it has loaded
 }
 
 // frameSource is what a frame shows.
@@ -148,7 +150,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	if !p.fitting {
 		p.ensureBox()
 	}
-	if fw, fh := p.frameSize(n); fw > 0 && fh > 0 {
+	if fw, fh := p.frameSize(n); fw > 2 || fh > 2 {
 		w, h = fw, fh
 	}
 	rt, parentOrigin, dark := p.Runtime, p.origin, p.DarkMode()
@@ -178,6 +180,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 				return
 			}
 			rt.Post(func() {
+				f.spoke = true
 				_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, src.origin)
 			})
 		},
@@ -199,7 +202,11 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 			if sub := f.loaded.Swap(nil); sub != nil {
 				f.page = sub
 				p.boxDirty, p.frameDirty = true, true
+				for _, m := range f.early {
+					sub.DeliverMessage(m, p.origin)
+				}
 			}
+			f.early = nil
 			done()
 		})
 	})
@@ -252,7 +259,7 @@ func (p *Page) fitFrames() {
 		}
 		w, h := p.frameSize(n)
 		switch {
-		case w <= 2 || h <= 2: // it has done its work, or waits to be shown
+		case w <= 2 && h <= 2: // it has done its work. One that has a width yet asks for its height
 			if f.page != nil {
 				_ = f.page.Close()
 				f.page = nil
@@ -459,13 +466,19 @@ func (p *Page) scrollFrame(docX, docY, dx, dy float64) (n *dom.Node, took bool) 
 // postToFrame gives a message from a script to the document in n.
 func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	f := p.frames[n]
-	if f == nil || f.page == nil {
-		return f != nil && f.asked
+	if f == nil || f.page == nil && !f.asked {
+		return false
 	}
 	if target == "/" {
 		target = p.origin
 	}
 	if target != "*" && target != "" && !strings.EqualFold(strings.TrimSuffix(target, "/"), f.src.origin) {
+		return true
+	}
+	if f.page == nil {
+		if f.spoke && len(f.early) < 256 {
+			f.early = append(f.early, dataJSON)
+		}
 		return true
 	}
 	f.page.DeliverMessage(dataJSON, p.origin)
