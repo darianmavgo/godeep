@@ -114,7 +114,11 @@ func (w *Tab) tellGone(mayKeep bool) {
 	if ws.away != nil {
 		ws.away.then = func() {} // too late for that
 	}
-	if !ws.has() || !w.takeBack(goneWait) || ws.page == nil || ws.page.Runtime == nil {
+	if !ws.has() || !w.takeBack(goneWait) || ws.page == nil {
+		return
+	}
+	if ws.page.Runtime == nil { // no script to tell
+		w.keeps = mayKeep && ws.page.WhyNotKept() == ""
 		return
 	}
 	var keeps bool

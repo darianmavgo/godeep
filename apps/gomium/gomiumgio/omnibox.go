@@ -69,6 +69,10 @@ func (w *Tab) omniboxEvents(gtx layout.Context) {
 			o.hovered = false
 		case pointer.Press:
 			o.hovered = true
+			if e.Buttons == pointer.ButtonSecondary {
+				w.addressMenu(gtx, e.Position.Round())
+				continue
+			}
 			if e.Buttons != pointer.ButtonPrimary {
 				continue
 			}
