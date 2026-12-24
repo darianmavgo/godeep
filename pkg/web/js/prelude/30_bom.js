@@ -2574,14 +2574,7 @@
   // MessagePort, MessageChannel, BroadcastChannel, workers and postMessage are in
   // 42_worker.js.
   define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : from < -1 ? levelsUp(-from) : host("hasParent") ? g.parent : null }));
-  });
-  // A message from a frame in a frame.
-  const below = new Map();
-  define(_int, "__deliverFarMessage", (dataJSON, origin, id) => {
-    let source = below.get(id);
-    if (!source) below.set(id, source = farWindow((m) => host("windowBelow", id, m.data, m.to), {}));
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source }));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
   });
   // ---- Other windows: what window.open, opener and MessageEvent.source give.
   // Their pages run elsewhere, so what is on the page's own site there can be
@@ -2647,9 +2640,13 @@
       focus() { host("windowShow", id); },
       blur() {},
     };
+    // While it shows another site it is as any window of one.
+    const away = () => host("windowAt", id) === false;
+    const far = _int.__farWindow({ self: () => w, closed: () => host("windowClosed", id) === true, close: can.close, focus: can.focus, go: (url, over) => host("windowGo", id, url, over), post() {} });
     w = new Proxy({ __proto__: null }, {
       get(_, k) {
         if (k in can) return can[k];
+        if (away()) return far[k];
         switch (k) {
           case "closed": return host("windowClosed", id) === true;
           case "location": return location;
@@ -2668,11 +2665,15 @@
       },
       set(_, k, v) {
         if (k === "location") { go(v); return true; }
-        at();
+        if (away()) return Reflect.set(far, k, v);
         own[k] = v;
         return true;
       },
-      has(_, k) { return k in can || k === "closed" || k === "location"; },
+      has(_, k) { return away() ? k in far : k in can || k === "closed" || k === "location"; },
+      ownKeys: () => (away() ? Reflect.ownKeys(far) : Reflect.ownKeys(own)),
+      getOwnPropertyDescriptor(_, k) { const d = Reflect.getOwnPropertyDescriptor(away() ? far : own, k); return d && { ...d, configurable: true }; },
+      defineProperty: (_, k, d) => Reflect.defineProperty(away() ? far : own, k, { ...d, configurable: true }),
+      deleteProperty: (_, k) => Reflect.deleteProperty(away() ? far : own, k),
       getPrototypeOf() { return null; },
     });
     windows.set(id, w);
@@ -2696,57 +2697,10 @@
     }
     return { what, to, transfer };
   };
-  // farWindow is what scripts see of the window of a page of another site: post
-  // sends it a message, more has what else there is (HTML, "CrossOriginProperties").
-  const offLimits = (what) => new DOMException(what + "Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
-  const farPlace = (lead) => {
-    const replace = (v) => lead(v, true);
-    return new Proxy({ __proto__: null }, {
-      get(_, k) {
-        if (k === "replace") return replace;
-        if (typeof k === "symbol" || k === "then") return undefined;
-        throw offLimits("Failed to read a named property '" + k + "' from 'Location': ");
-      },
-      set(_, k, v) {
-        if (k !== "href") throw offLimits("Failed to set a named property '" + k + "' on 'Location': ");
-        try { lead(v); } catch (e) { throw e.name === "SecurityError" ? new DOMException("Failed to set a named property 'href' on 'Location': " + e.message, e.name) : e; }
-        return true;
-      },
-    });
-  };
   const addressOf = (v) => {
     try { return new URL(String(v), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to navigate: '" + v + "' is not a valid URL.", "SyntaxError"); }
   };
   const mayNot = (to) => new DOMException("The current window does not have permission to navigate the target frame to '" + to + "'.", "SecurityError");
-  const farWindow = (post, more, { lead = (v) => { throw mayNot(addressOf(v)); }, named = () => false } = {}) => {
-    const own = {
-      __proto__: null, closed: false, length: 0, opener: null,
-      get window() { return own.self; }, get frames() { return own.self; }, get parent() { return own.self; }, get top() { return g.top; },
-      postMessage(message, targetOrigin, transfer) {
-        const m = _int.__toWindow(arguments);
-        post({ data: _int.__pack(m.what, message, m.transfer), to: m.to });
-      },
-      close() {}, focus() {}, blur() {}, location: farPlace(lead),
-    };
-    Object.defineProperties(own, Object.getOwnPropertyDescriptors(more));
-    const plain = (k) => k === "then" || k === Symbol.toStringTag || k === Symbol.hasInstance || k === Symbol.isConcatSpreadable;
-    const find = (k) => (k in own ? { value: own[k], writable: false, enumerable: false, configurable: true }
-      : plain(k) ? { value: undefined, writable: false, enumerable: false, configurable: true }
-      : typeof k === "string" && (/^\d+$/.test(k) ? +k < own.length : named(k)) ? { value: farWindow(() => {}, { parent: own.self }), writable: false, enumerable: false, configurable: true } : null);
-    const said = (how, k) => offLimits("Failed to " + how + (typeof k === "symbol" ? " a named property " : /^\d+$/.test(k) ? " an indexed property [" + k + "] " : " a named property '" + k + "' ") + (how === "set" ? "on" : "from") + " 'Window': ");
-    const proxy = new Proxy({ __proto__: null }, {
-      get(_, k) { const d = find(k); if (!d) throw said("read", k); return d.value; },
-      set(_, k, v) { if (k !== "location") throw said("set", k); lead(v); return true; },
-      has(_, k) { if (!(k in own) && !plain(k) && !(/^\d+$/.test(String(k)) && find(k))) throw offLimits(""); return true; },
-      getOwnPropertyDescriptor(_, k) { const d = find(k); if (!d) throw offLimits(""); d.enumerable = typeof k === "string" && /^\d+$/.test(k); return d; },
-      defineProperty() { throw offLimits(""); },
-      deleteProperty() { throw offLimits(""); },
-      ownKeys: () => [...Array.from({ length: own.length }, (_, i) => String(i)), "window", "self", "location", "close", "closed", "focus", "blur", "frames", "length", "top", "opener", "parent", "postMessage", "then", Symbol.toStringTag, Symbol.hasInstance, Symbol.isConcatSpreadable],
-      getPrototypeOf: () => null, setPrototypeOf: (_, v) => v === null, preventExtensions: () => false,
-    });
-    return own.self = _int.__front(proxy, { __proto__: null, postMessage: own.postMessage });
-  };
-  let levelsUp = () => null; // the window so many levels around this one
   if (host("hasParent")) {
     // The tab's own location, for a document of another site: it can be sent
     // elsewhere, not read.
@@ -2754,18 +2708,15 @@
       const to = addressOf(v);
       if (!host("windowLead", to, !!over)) throw mayNot(to);
     };
-    const levels = Math.max(1, host("ancestors").length), wins = [];
-    levelsUp = (n) => wins[Math.min(n, levels) - 1];
-    for (let n = 1; n <= levels; n++) {
-      wins.push(farWindow((m) => (n === 1 ? host("parentPostMessage", m.data, m.to) : host("windowAbove", n, m.data, m.to)), {
-        get parent() { return levelsUp(n + 1); },
-        get top() { return levelsUp(levels); },
-        get length() { return host("framesAbove", n); },
-      }, { named: (k) => host("frameAbove", n, k), ...(n === levels ? { lead } : {}) }));
-    }
-    const parent = wins[0];
+    const [, upId, topId] = host("farMe") || [];
+    const barred = (url) => { throw mayNot(url); };
+    const toParent = (m, message) => host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
+    const toTop = (m, message) => host("farPost", topId, _int.__pack(m.what, message, m.transfer), m.to);
+    const front = (o) => _int.__front(_int.__farWindow(o), { __proto__: null, postMessage: _int.__nativeAs({ postMessage(message) { o.post(_int.__toWindow(arguments), message); } }.postMessage, "postMessage") }, o.id);
+    const parent = front({ id: upId, post: toParent, go: host("nested") ? barred : lead, self: () => parent, parent: () => _int.__windowNo(host("farParent", upId)), top: () => g.top });
+    const top = host("nested") ? front({ id: topId, post: toTop, go: lead, self: () => top }) : parent;
     define(g, "parent", parent);
-    define(g, "top", levelsUp(levels));
+    define(g, "top", host("nested") ? top : parent);
     _int.__parentWindow = () => parent;
     _int.__topWindow = () => g.top;
   }

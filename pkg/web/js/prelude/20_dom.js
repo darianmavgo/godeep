@@ -2130,10 +2130,11 @@
   function iframeAddEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.addEventListener(type, fn, opts); }
   function iframeRemoveEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.removeEventListener(type, fn, opts); }
   function iframeDispatchEvent(ev) { const et = iframeETs.get(this); return et ? et.dispatchEvent(ev) : false; }
-  function iframePostMessage(message, targetOrigin, transfer) {
-    const targetWin = this, m = _int.__toWindow(arguments);
-    if (typeof __host === "function" && targetWin.frameElement) {
-      if (__host("framePost", idOf(targetWin.frameElement), _int.__pack(m.what, message, m.transfer), m.to) === true) return;
+  function iframePostMessage(message, targetOrigin, transfer) { postTo(this, this.frameElement, arguments); }
+  function postTo(targetWin, el, args) {
+    const [message] = args, m = _int.__toWindow(args);
+    if (typeof __host === "function" && el) {
+      if (__host("framePost", idOf(el), _int.__pack(m.what, message, m.transfer), m.to) === true) return;
     }
     const ev = new MessageEvent("message", { data: message, origin: g.location ? g.location.origin : "", source: g });
     g.queueMicrotask(() => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev));
@@ -2306,15 +2307,30 @@
       Object.defineProperty(w, ns, { value: o, writable: true, enumerable: false, configurable: true });
     }
   }
-  function ensureIframeWin(el) {
+  function ensureIframeWin(el, ours) {
     let w = iframeWins.get(el);
     if (!w) {
-      w = _int.__front(blankWin(el), { __proto__: null, postMessage: iframePostMessage });
+      const away = !ours && __host("frameState", idOf(el)) === "other";
+      const blank = away ? null : blankWin(el);
+      const post = _int.__nativeAs({ postMessage(message) { postTo(blank, el, arguments); } }.postMessage, "postMessage");
+      w = _int.__front(blank || farFrameWin(el), { __proto__: null, postMessage: post }, __host("farChild", idOf(el)));
       iframeWins.set(el, w);
     }
     return w;
   }
-  _int.__windowOf = (id) => ensureIframeWin(wrap(id));
+  // farFrameWin is the window of a frame that shows another site.
+  function farFrameWin(el) {
+    return _int.__farWindow({
+      id: __host("farChild", idOf(el)), self: () => ensureIframeWin(el), parent: () => g, top: () => g.top,
+      go: (url) => setAttr(el, "src", url), focus: () => el.focus(),
+      post: (m, message) => { __host("framePost", idOf(el), _int.__pack(m.what, message, m.transfer), m.to); },
+    });
+  }
+  _int.__farFrame = (id) => {
+    const el = wrap(id), w = iframeWins.get(el);
+    if (w && __host("frameState", id) === "other") _int.__aim(w, farFrameWin(el));
+  };
+  _int.__windowOf = (id) => ensureIframeWin(wrap(id), true); // connects it, so its state is no question
   _int.__loseWindow = (id) => {
     const el = wrap(id);
     iframeDocs.delete(el);
