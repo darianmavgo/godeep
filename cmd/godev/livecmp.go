@@ -22,7 +22,7 @@ import (
 )
 
 func init() {
-	addArgs("livecmp", "compare Win11 Chromium vs live GoDeep GoFar with synced cookies, localStorage, IndexedDB, and HTTP cache: livecmp URL [--target HOST:PORT] [--profile DIR] [--width 1280] [--height 800] [--settle 3s] [--wait 10s] [--out bin/livecmp/latest] [--no-cache] [--no-sync] [--json]", livecmpCmd)
+	addArgs("livecmp", "compare Win11 Chromium vs live GoDeep Gomium with synced cookies, localStorage, IndexedDB, and HTTP cache: livecmp URL [--target HOST:PORT] [--profile DIR] [--width 1280] [--height 800] [--settle 3s] [--wait 10s] [--out bin/livecmp/latest] [--no-cache] [--no-sync] [--json]", livecmpCmd)
 }
 
 type livecmpFlags struct {
@@ -204,14 +204,14 @@ func livecmpCmd(r *Run, args []string) error {
 		fmt.Fprintf(os.Stderr, "livecmp: [2/4] skipping state sync (--no-sync)\n")
 	}
 
-	fmt.Fprintf(os.Stderr, "livecmp: [3/4] launching GoFar on godeep (%s) and waiting %s...\n", addr, f.wait)
+	fmt.Fprintf(os.Stderr, "livecmp: [3/4] launching Gomium on godeep (%s) and waiting %s...\n", addr, f.wait)
 	stateOut, err := cl.Exec(r.ctx, "look state")
 	if err != nil {
 		return fmt.Errorf("livecmp: look state: %w", err)
 	}
-	// If GoFar is already open, close it cleanly so the terminal regains focus
-	// and the new GoFar instance loads the freshly synced godeep.db state.
-	for tries := 0; tries < 3 && strings.Contains(strings.ToLower(string(stateOut)), "gofar"); tries++ {
+	// If Gomium is already open, close it cleanly so the terminal regains focus
+	// and the new Gomium instance loads the freshly synced godeep.db state.
+	for tries := 0; tries < 3 && strings.Contains(strings.ToLower(string(stateOut)), "gomium"); tries++ {
 		_, _ = cl.Exec(r.ctx, "look key super+q")
 		_, _ = cl.Exec(r.ctx, "look key super+w")
 		time.Sleep(500 * time.Millisecond)
@@ -226,14 +226,14 @@ func livecmpCmd(r *Run, args []string) error {
 		time.Sleep(1 * time.Second)
 	}
 	safeURL := strings.ReplaceAll(f.url, "'", "'\\''")
-	launchCmd := fmt.Sprintf(`look type "gofar '%s'\n"`, safeURL)
+	launchCmd := fmt.Sprintf(`look type "gomium '%s'\n"`, safeURL)
 	if _, err := cl.Exec(r.ctx, launchCmd); err != nil {
-		return fmt.Errorf("livecmp: launch gofar: %w", err)
+		return fmt.Errorf("livecmp: launch gomium: %w", err)
 	}
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		out, err := cl.Exec(r.ctx, "look state")
-		if err == nil && strings.Contains(strings.ToLower(string(out)), "gofar") {
+		if err == nil && strings.Contains(strings.ToLower(string(out)), "gomium") {
 			_, _ = cl.Exec(r.ctx, "look key super+ctrl+f")
 			break
 		}

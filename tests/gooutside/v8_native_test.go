@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// TestLiveV8 runs JavaScript in GoFar's engine (pkg/web/v8) on the godeep at
+// TestLiveV8 runs JavaScript in Gomium's engine (pkg/web/v8) on the godeep at
 // GOOUTSIDE_TARGET, through the webterm builtin, and compares each answer with
 // what Chromium gives. It opens no window and leaves the desktop alone; the
 // target needs internet access for the page the scripts run in.

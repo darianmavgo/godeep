@@ -14,8 +14,8 @@ import (
 
 	"gioui.org/widget/material"
 
-	"godeep/apps/gofar"
-	"godeep/apps/gofar/gofargio"
+	"godeep/apps/gomium"
+	"godeep/apps/gomium/gomiumgio"
 	"godeep/apps/sqliter"
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/isp"
@@ -28,16 +28,17 @@ import (
 )
 
 func init() {
-	builtins["gofar"] = builtin{
-		"gofar [SWITCHES] [URL|PATH]: the browser, in a window of the desktop (--headless with --dump-dom or --screenshot=PATH needs none)",
+	builtins["gomium"] = builtin{
+		"gomium [SWITCHES] [URL|PATH]: the browser, in a window of the desktop (--headless with --dump-dom or --screenshot=PATH needs none)",
 		browseCmd,
 	}
+	builtins["gofar"] = builtin{"gofar: Gomium, by the name it had until 2026-12-24", browseCmd}
 	builtins["browse"] = builtin{
-		"browse URL|PATH: open with GoFar (a window in the desktop)",
+		"browse URL|PATH: open with Gomium (a window in the desktop)",
 		browseCmd,
 	}
 	builtins["open"] = builtin{
-		"open PATH|URL: open a local file or URL with GoFar (a window in the desktop)",
+		"open PATH|URL: open a local file or URL with Gomium (a window in the desktop)",
 		browseCmd,
 	}
 }
@@ -53,7 +54,7 @@ func openLocal(env Env) func(context.Context, string) (fs.File, error) {
 	}
 }
 
-func gofarDial(env Env) func(ctx context.Context, networkName, addr string) (net.Conn, error) {
+func gomiumDial(env Env) func(ctx context.Context, networkName, addr string) (net.Conn, error) {
 	return func(dctx context.Context, networkName, addr string) (net.Conn, error) {
 		n, err := network(dctx, env)
 		if err != nil {
@@ -66,8 +67,8 @@ func gofarDial(env Env) func(ctx context.Context, networkName, addr string) (net
 	}
 }
 
-// gofarRead reads files of the shell's volumes.
-func gofarRead(env Env) func(ctx context.Context, path string) ([]byte, error) {
+// gomiumRead reads files of the shell's volumes.
+func gomiumRead(env Env) func(ctx context.Context, path string) ([]byte, error) {
 	return func(ctx context.Context, path string) ([]byte, error) {
 		f, rel, err := openPath(ctx, env, path)
 		if err != nil {
@@ -78,16 +79,16 @@ func gofarRead(env Env) func(ctx context.Context, path string) ([]byte, error) {
 }
 
 func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
-	opts, err := gofar.ParseCLIArgs(args)
+	opts, err := gomium.ParseCLIArgs(args)
 	if err != nil {
 		return err
 	}
 	if opts.Help {
-		_, err := fmt.Fprintln(env.out(), gofar.CLIUsage)
+		_, err := fmt.Fprintln(env.out(), gomium.CLIUsage)
 		return err
 	}
 	if opts.Headless {
-		return gofar.RunHeadless(ctx, opts, webTermEnv(ctx, env, p, false))
+		return gomium.RunHeadless(ctx, opts, webTermEnv(ctx, env, p, false))
 	}
 	// SQLite files are Sqliter's.
 	if opts.Target != "" && !strings.Contains(opts.Target, "://") {
@@ -96,40 +97,40 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 		}
 	}
 	if env.OpenGio == nil {
-		return errors.New("gofar: the window needs the desktop; here use --headless with --dump-dom or --screenshot, or webterm")
+		return errors.New("gomium: the window needs the desktop; here use --headless with --dump-dom or --screenshot, or webterm")
 	}
-	return openGoFarWindow(ctx, env, cmp.Or(opts.Target, gofargio.HomeURL), env.OpenGio)
+	return openGomiumWindow(ctx, env, cmp.Or(opts.Target, gomiumgio.HomeURL), env.OpenGio)
 }
 
-// openGoFarWindow opens GoFar on target in a Gio window of the desktop
+// openGomiumWindow opens Gomium on target in a Gio window of the desktop
 // (open is Env.OpenGio). The window's loads run on kernel threads; each
 // reads through the window's own context, so closing it stops them.
-func openGoFarWindow(ctx context.Context, env Env, target string, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
-	read := gofarRead(env)
+func openGomiumWindow(ctx context.Context, env Env, target string, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
+	read := gomiumRead(env)
 	st, _ := godeepDB(ctx, env)
 	jar := webcookies.NewCookieJar()
 	webFetcher := &webfetch.Fetcher{
 		Cookies:   jar,
 		UserAgent: webfetch.ResolveUserAgent("chrome"),
-		Dial:      gofarDial(env),
+		Dial:      gomiumDial(env),
 		Now:       wallNow(env),
 		OpenLocal: openLocal(env),
 		Automated: env.Driven.since,
 	}
-	return open(context.Background(), "GoFar", func(th *material.Theme, close func()) GioApp {
-		app := &gofarApp{}
-		app.Window = gofargio.New(th, gofargio.Options{
-			Fullscreen: &gofargio.Fullscreen{Set: app.setFull, On: app.isFull},
+	return open(context.Background(), "Gomium", func(th *material.Theme, close func()) GioApp {
+		app := &gomiumApp{}
+		app.Window = gomiumgio.New(th, gomiumgio.Options{
+			Fullscreen: &gomiumgio.Fullscreen{Set: app.setFull, On: app.isFull},
 			OpenFile: func(target string) bool {
 				db, ok := sqliterTarget(ctx, env, target)
 				if ok {
-					proc.Kthread("gofar-openfile", func() { _ = openSqliterWindow(context.Background(), env, db, open) })
+					proc.Kthread("gomium-openfile", func() { _ = openSqliterWindow(context.Background(), env, db, open) })
 				}
 				return ok
 			},
 			ReadFile: read,
 			SaveDownload: func(dctx context.Context, filename string, data []byte) (string, error) {
-				return saveGoFarDownload(dctx, env, filename, data)
+				return saveGomiumDownload(dctx, env, filename, data)
 			},
 			Fetcher:      webFetcher,
 			Store:        st,
@@ -138,10 +139,10 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			VideoDecoder: pageVideoDecoder(env),
 			MediaLog:     mediaLog(env),
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
-				return bindGoFarWebRTC(bctx, env, mgr, pcID)
+				return bindGomiumWebRTC(bctx, env, mgr, pcID)
 			},
 			OnCustomize: func() {
-				proc.Kthread("gofar-settings", func() { _ = open(context.Background(), settingsTitle, newSettingsApp(env, "appearance", "")) })
+				proc.Kthread("gomium-settings", func() { _ = open(context.Background(), settingsTitle, newSettingsApp(env, "appearance", "")) })
 			},
 			Go:    proc.Kthread,
 			Close: close,
@@ -150,9 +151,9 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 	})
 }
 
-// gofarApp is GoFar with what it asks of its window on the desktop.
-type gofarApp struct {
-	*gofargio.Window
+// gomiumApp is Gomium with what it asks of its window on the desktop.
+type gomiumApp struct {
+	*gomiumgio.Window
 	ctx context.Context
 	win screenWindow
 }
@@ -164,15 +165,15 @@ type screenWindow interface {
 }
 
 // OnScreen gives it the window, before the first frame.
-func (a *gofarApp) OnScreen(ctx context.Context, win screenWindow) { a.ctx, a.win = ctx, win }
+func (a *gomiumApp) OnScreen(ctx context.Context, win screenWindow) { a.ctx, a.win = ctx, win }
 
-func (a *gofarApp) setFull(on bool) {
+func (a *gomiumApp) setFull(on bool) {
 	if a.win != nil {
 		_ = a.win.SetFullscreen(a.ctx, on)
 	}
 }
 
-func (a *gofarApp) isFull() bool {
+func (a *gomiumApp) isFull() bool {
 	if a.win == nil {
 		return false
 	}
@@ -232,10 +233,10 @@ func (a ispCameraAdapter) Stream(ctx context.Context, f func(*yuv.Image) bool) e
 	})
 }
 
-// bindGoFarWebRTC attaches real M1 Pro hardware media capabilities
+// bindGomiumWebRTC attaches real M1 Pro hardware media capabilities
 // (drivers/apple/isp.Camera, drivers/apple/aop.Mic, drivers/apple/macaudio.Card)
-// to a live WebRTC PeerConnection created by JavaScript in GoFar.
-func bindGoFarWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID string) error {
+// to a live WebRTC PeerConnection created by JavaScript in Gomium.
+func bindGomiumWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID string) error {
 	if mgr == nil || env.Dev == nil {
 		return nil
 	}
@@ -257,7 +258,7 @@ func bindGoFarWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID str
 		return nil
 	}
 	cfg.Spawn = func(fn func(context.Context)) {
-		proc.Kthread("gofar-webrtc-media", func() {
+		proc.Kthread("gomium-webrtc-media", func() {
 			fn(ctx)
 		})
 	}
@@ -268,8 +269,8 @@ func bindGoFarWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID str
 	return br.Start(ctx)
 }
 
-func saveGoFarDownload(ctx context.Context, env Env, filename string, data []byte) (string, error) {
-	clean := gofargio.SanitizeDownloadFilename(filename)
+func saveGomiumDownload(ctx context.Context, env Env, filename string, data []byte) (string, error) {
+	clean := gomiumgio.SanitizeDownloadFilename(filename)
 	w, relDir, err := writable(ctx, env, "/Volumes/GODEEPDATA/Downloads")
 	basePrefix := "/Volumes/GODEEPDATA/Downloads"
 	if err != nil {

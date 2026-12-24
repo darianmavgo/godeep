@@ -1,9 +1,9 @@
-// Command wptrun runs a sample of the shared web-platform-tests in GoFar and
-// in a headless Chrome, and reports how much of what Chrome passes GoFar
+// Command wptrun runs a sample of the shared web-platform-tests in Gomium and
+// in a headless Chrome, and reports how much of what Chrome passes Gomium
 // passes too.
 //
 //	go run ./tools/wptrun -list MANIFEST.json -out DIR -in chrome
-//	go run ./tools/wptrun -list MANIFEST.json -out DIR -in gofar
+//	go run ./tools/wptrun -list MANIFEST.json -out DIR -in gomium
 //	go run ./tools/wptrun -list MANIFEST.json -out DIR -in report
 //
 // The suite and its server (wpt serve, on its usual ports) are not part of
@@ -30,7 +30,7 @@ import (
 func main() {
 	list := flag.String("list", "", "the suite's MANIFEST.json")
 	out := flag.String("out", "", "directory for the results")
-	in := flag.String("in", "gofar", "chrome, gofar or report")
+	in := flag.String("in", "gomium", "chrome, gomium or report")
 	size := flag.Int("n", 2400, "about how many tests to take")
 	least := flag.Int("least", 8, "of each area at least")
 	jobs := flag.Int("j", 3, "how many tests run at once")
@@ -75,8 +75,8 @@ func main() {
 			fmt.Printf("%d of %d in %v\n", n, len(todo), time.Since(begun).Round(time.Second))
 		}
 	}
-	if *in == "gofar" {
-		gofarAll(todo, *jobs, done)
+	if *in == "gomium" {
+		gomiumAll(todo, *jobs, done)
 		return
 	}
 	profile, err := os.MkdirTemp(*out, "profile")

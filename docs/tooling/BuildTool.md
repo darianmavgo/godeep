@@ -35,7 +35,7 @@ Why: godeep now has to build and run on every major OS and architecture (`make e
 3. the host's godeep.db, namespace `dev.build` (`godev config set PD_CPUS 4`, `godev config unset PD_CPUS`, `godev config list`; SQL view `dev_build`)
 4. the default in `cmd/godev/vars.go`. Host-dependent defaults are computed in Go: `PD_CPUS` is the host's cores minus 2, `PD_MEM` is 62% of its RAM.
 
-`godev config set` refuses names that aren't in the table, so a typo doesn't become a setting that nothing reads. On a host, godeep.db is in `fs/hostdir.UserData()` (`~/.config/GoDeep/User Data/godeep/godeep.db` on Linux). godeep-hosted, gofar and `godev` share it.
+`godev config set` refuses names that aren't in the table, so a typo doesn't become a setting that nothing reads. On a host, godeep.db is in `fs/hostdir.UserData()` (`~/.config/GoDeep/User Data/godeep/godeep.db` on Linux). godeep-hosted, gomium and `godev` share it.
 
 ## Keys
 
@@ -56,7 +56,7 @@ The dev SSH keys live in godeep.db, namespace `dev.ssh`: `host_ed25519` and `id_
 | `mformat`, `mmd`, `mcopy`, `mdel` (mtools) on the boot disk | `fs/fat.Format` and `fs/fat` writes (parallels.go) |
 | `dd conv=notrunc` | `io.Copy` into the disk image |
 | `sysctl`/`awk` for PD_CPUS/PD_MEM | `runtime.NumCPU`, `/proc/meminfo` or `sysctl hw.memsize` |
-| shell loops and `shasum -a 256` for `gooutside-dist`/`debug-dist`/`gofar-all` | `crossBuild` and `crypto/sha256` |
+| shell loops and `shasum -a 256` for `gooutside-dist`/`debug-dist`/`gomium-all` | `crossBuild` and `crypto/sha256` |
 | recursive `make -j` for `everywhere64` | a goroutine per build, bounded by the core count, with an ok/skip/FAIL table |
 | `air` with `.air*.toml`, `tools/air-parallels.sh` | air itself, a tool in go.mod (`go tool air`): `godev parallels-hot`, `hosted-hot`, `gooutside-hot`, `logrecv-hot`, `linux-hot`, `macos-hot`, `win11-hot`, `launch OS` start it with their `.air*.toml` (docs/MigratingAir.md). `hot` and `hot-hosted` are aliases |
 | `tools/progress-log.sh` (sh, head, cmp) | `godev progress` (progress.go: the frozen log's `--check`; internal/progress: the progress table `set`, `ls`, `md`, `message`, `commit`). The script and `tools/hot-windows.ps1` are one-line wrappers. |

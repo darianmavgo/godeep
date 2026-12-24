@@ -171,7 +171,7 @@ func TestSummarizeCookiesRedactsValues(t *testing.T) {
 	}
 }
 
-func TestCDPCookiesRoundTripWithGoFarCookieJar(t *testing.T) {
+func TestCDPCookiesRoundTripWithGomiumCookieJar(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	futureSec := float64(now.Add(48 * time.Hour).Unix())

@@ -12,7 +12,7 @@ import (
 )
 
 // The hash table is a blob cache shaped after Chromium's disk cache (its
-// "simple" backend), kept in godeep.db instead of in files: gofar's HTTP
+// "simple" backend), kept in godeep.db instead of in files: gomium's HTTP
 // cache. The logic, not the code, is Chromium's:
 //
 //   - An entry is found by a 64-bit hash of its key (Chromium names each

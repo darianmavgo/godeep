@@ -18,7 +18,7 @@ import (
 )
 
 func init() {
-	addArgs("sync-cookies", "sync Chrome cookies via CDP into GoFar's godeep.db (local and/or live Mac via gooutside): sync-cookies [--url URL] [--domains LIST] [--cdp-port 9222] [--profile DIR] [--db PATH] [--target HOST:PORT] [--wait=true|false] [--auto-wait]", syncCookiesCmd)
+	addArgs("sync-cookies", "sync Chrome cookies via CDP into Gomium's godeep.db (local and/or live Mac via gooutside): sync-cookies [--url URL] [--domains LIST] [--cdp-port 9222] [--profile DIR] [--db PATH] [--target HOST:PORT] [--wait=true|false] [--auto-wait]", syncCookiesCmd)
 }
 
 type syncCookiesFlags struct {

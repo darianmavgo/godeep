@@ -11,7 +11,7 @@ import (
 )
 
 // Cache is one namespace of the cache table: blobs an app fetched or made
-// and can make again (gofar's HTTP responses), with JSON metadata of its
+// and can make again (gomium's HTTP responses), with JSON metadata of its
 // own (headers, validators). Unlike settings, a cache may be emptied at
 // any time: Prune evicts the least recently used entries.
 //

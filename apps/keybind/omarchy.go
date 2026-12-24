@@ -44,7 +44,7 @@ local browser_classes = {
   "zen",
   "opera",
   "microsoft%-edge",
-  "gofar",
+  "gomium",
 }
 
 local terminal_classes = {
