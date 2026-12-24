@@ -36,10 +36,12 @@ func PaintScaled(dst *image.NRGBA, root *layout.Box, scale float64) {
 	paintIn(dst, root, scale, dst.Bounds())
 }
 
+// away is the top of a window that shows nothing of the page.
+const away = -1 << 28
+
 // PaintStill is PaintScaled without what stays in place when the window
 // scrolls: the boxes fixed to it, and the shift of the sticky ones.
 func PaintStill(dst *image.NRGBA, root *layout.Box, scale float64) {
-	const away = -1 << 28
 	r := dst.Bounds()
 	paintIn(dst, root, scale, image.Rect(r.Min.X, away, r.Max.X, away+r.Dy()))
 }
@@ -65,14 +67,14 @@ func paintOver(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rec
 		maxY:    float64(b.Max.Y) / scale,
 		minX:    float64(b.Min.X) / scale,
 		maxX:    float64(b.Max.X) / scale,
-		view:    layout.View{Top: float64(view.Min.Y) / scale, H: float64(view.Dy()) / scale},
+		view:    layout.View{Top: float64(view.Min.Y) / scale, H: float64(view.Dy()) / scale, Still: view.Min.Y == away},
 		opacity: 1,
 	}
 	if root == nil {
 		return
 	}
 	p.page = &p
-	p.offY = root.Shift(0, math.Inf(1), p.view)
+	p.offY = root.Shift(0, layout.Endless, p.view)
 	p.box(root)
 }
 
@@ -123,7 +125,7 @@ func (p painter) place(to, here *layout.Place) (in painter, undo []func(), ok bo
 	if !ok {
 		return in, undo, false
 	}
-	in.offY = to.Box.Shift(in.offY, to.Bottom+in.offY, p.view)
+	in.offY = to.Box.Shift(in.offY, to.Span.Off(in.offY), p.view)
 	if to.Box.Clips() {
 		var u func()
 		if in, u, ok = in.into(to.Box); u != nil {
@@ -142,7 +144,7 @@ func (p painter) layers(b *layout.Box, ls []layout.Layer, hidden bool) {
 		}
 		in, undo, ok := p.place(l.In, b.Inside)
 		if ok {
-			in.offY = l.Box.Shift(in.offY, l.Bottom+in.offY, p.view)
+			in.offY = l.Box.Shift(in.offY, l.Span.Off(in.offY), p.view)
 			in.box(l.Box)
 		}
 		for i := len(undo) - 1; i >= 0; i-- {
