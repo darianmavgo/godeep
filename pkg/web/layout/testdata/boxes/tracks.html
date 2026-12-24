@@ -1,0 +1,11 @@
+<!doctype html><style>
+body{margin:0;width:1000px;font:16px/20px Arial} section{margin:0 0 4px;display:grid;width:300px;grid-template-columns:1fr 1fr 1fr} i{display:block;min-height:10px}
+</style>
+<section id=a><i style="grid-row:span 2"></i><i></i><i></i><i></i></section>
+<section id=b style="grid-auto-rows:20px"><i style="grid-row:span 3;grid-column:2"></i><i></i><i></i><i></i></section>
+<section id=c style="grid-auto-rows:minmax(30px,auto)"><i style="height:50px"></i><i></i><i></i><i></i></section>
+<section id=d style="row-gap:7px;grid-template-rows:10px 20px;"><i style="grid-row:1/-1"></i><i></i><i></i><i></i></section>
+<section id=e style="grid-auto-flow:column dense;grid-template:repeat(2,20px)/none;grid-auto-columns:40px 60px"><i style="grid-column:span 2"></i><i></i><i></i><i></i><i></i></section>
+<section id=g style="grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:max-content;overflow:auto"><i style="width:130px"></i><i style="width:150px"></i><i style="width:150px"></i></section>
+<section id=h style="grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:calc(50% - 4px);gap:8px"><i></i><i></i><i></i></section>
+<section id=k style="grid-auto-rows:1fr"><i style="height:50px"></i><i></i><i></i><i></i></section>

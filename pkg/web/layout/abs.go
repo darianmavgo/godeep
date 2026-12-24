@@ -55,7 +55,7 @@ func (e *engine) holdItem(n *dom.Node, b *Box, x, y float64) {
 	c.of = b
 	c.box.W, c.box.H = b.ContentW, b.ContentH
 	main := 0.0
-	switch st.JustifyContent {
+	switch strings.TrimPrefix(st.JustifyContent, "safe ") {
 	case "center", "space-around", "space-evenly":
 		main = 0.5
 	case "flex-end":
@@ -69,7 +69,7 @@ func (e *engine) holdItem(n *dom.Node, b *Box, x, y float64) {
 		align = self
 	}
 	cross := 0.0
-	switch align {
+	switch strings.TrimPrefix(align, "safe ") {
 	case "center":
 		cross = 0.5
 	case "flex-end":

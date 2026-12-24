@@ -61,6 +61,10 @@ const (
 	propGridRow
 	propGridRowStart
 	propGridRowEnd
+	propGridAutoFlow
+	propGridAutoCols
+	propGridAutoRows
+	propAlignContent
 	propJustifyItems
 	propJustifySelf
 	propRadiusTL
@@ -267,6 +271,10 @@ var propByName = map[string]propID{
 	"flex-wrap":                  propFlexWrap,
 	"justify-content":            propJustifyContent,
 	"justify-items":              propJustifyItems,
+	"align-content":              propAlignContent,
+	"grid-auto-flow":             propGridAutoFlow,
+	"grid-auto-columns":          propGridAutoCols,
+	"grid-auto-rows":             propGridAutoRows,
 	"justify-self":               propJustifySelf,
 	"align-items":                propAlignItems,
 	"align-self":                 propAlignSelf,
@@ -480,8 +488,12 @@ func preparseDecl(prop, val string) *declParsed {
 		case "nowrap", "wrap", "wrap-reverse":
 			dp.strVal = w
 		}
-	case propJustifyContent:
+	case propJustifyContent, propAlignContent:
 		dp.strVal = normalizeJustify(val)
+	case propGridAutoFlow:
+		dp.strVal = normalizeAutoFlow(val)
+	case propGridAutoCols, propGridAutoRows:
+		dp.strVal = strings.TrimSpace(val)
 	case propJustifyItems:
 		dp.strVal = normalizeAlign(val)
 	case propJustifySelf:
@@ -652,33 +664,81 @@ func normalizeVerticalAlign(v string) string {
 	return ""
 }
 
+// overflowSafe takes the safe or unsafe in front of an alignment away. Only
+// what it returns as safe stays with the value: the layout then doesn't move
+// anything out at the start (layout.aligned).
+func overflowSafe(v string) (rest, safe string) {
+	v = strings.Join(strings.Fields(strings.ToLower(v)), " ")
+	if rest, ok := strings.CutPrefix(v, "safe "); ok {
+		return rest, "safe "
+	}
+	return strings.TrimPrefix(v, "unsafe "), ""
+}
+
+// normalizeAutoFlow is grid-auto-flow as "row", "column", "row dense" or
+// "column dense".
+func normalizeAutoFlow(v string) string {
+	flow, dense := "", ""
+	for _, w := range strings.Fields(strings.ToLower(v)) {
+		switch {
+		case (w == "row" || w == "column") && flow == "":
+			flow = w
+		case w == "dense" && dense == "":
+			dense = " dense"
+		default:
+			return ""
+		}
+	}
+	if flow == "" && dense == "" {
+		return ""
+	}
+	return or(flow, "row") + dense
+}
+
 func normalizeJustify(v string) string {
-	switch strings.ToLower(strings.TrimSpace(v)) {
+	d, safe := overflowSafe(v)
+	switch how := positionOf(d); how {
+	case "flex-start", "center", "flex-end":
+		return safe + how
+	}
+	switch d {
+	case "baseline", "first baseline":
+		return "flex-start"
+	case "last baseline":
+		return "flex-end"
 	case "normal", "stretch":
 		return "normal"
-	case "flex-start", "start", "left":
+	case "space-between", "space-around", "space-evenly":
+		return d
+	}
+	return ""
+}
+
+// positionOf is where a word puts something: flex-start, center, flex-end, or
+// "" if it says something else.
+func positionOf(d string) string {
+	switch d {
+	case "flex-start", "start", "self-start", "left":
 		return "flex-start"
-	case "center":
+	case "center", "anchor-center":
 		return "center"
-	case "flex-end", "end", "right":
+	case "flex-end", "end", "self-end", "right":
 		return "flex-end"
-	case "space-between":
-		return "space-between"
-	case "space-around", "space-evenly":
-		return strings.ToLower(strings.TrimSpace(v))
 	}
 	return ""
 }
 
 func normalizeAlign(v string) string {
-	switch d := strings.ToLower(strings.TrimSpace(v)); d {
-	case "stretch", "flex-start", "center", "flex-end":
-		return d
-	case "start", "self-start", "left":
-		return "flex-start"
+	d, safe := overflowSafe(v)
+	if how := positionOf(d); how != "" {
+		return safe + how
+	}
+	switch d {
+	case "stretch", "normal":
+		return "stretch"
 	case "baseline", "first baseline":
 		return "baseline"
-	case "end", "self-end", "right", "last baseline":
+	case "last baseline":
 		return "flex-end"
 	}
 	return ""

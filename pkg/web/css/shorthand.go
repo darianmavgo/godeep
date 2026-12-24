@@ -21,8 +21,11 @@ var varShorthands = func() map[string][]string {
 		"flex-flow":      {"flex-direction", "flex-wrap"},
 		"font":           wideShorthands["font"],
 		"grid-template":  {"grid-template-columns", "grid-template-areas"},
-		"place-items":    {"align-items", "justify-items"},
-		"place-self":     {"align-self", "justify-self"},
+		"grid": {"grid-template-columns", "grid-template-rows", "grid-template-areas",
+			"grid-auto-flow", "grid-auto-columns", "grid-auto-rows"},
+		"place-content": {"align-content", "justify-content"},
+		"place-items":   {"align-items", "justify-items"},
+		"place-self":    {"align-self", "justify-self"},
 	}
 	for _, s := range []string{"border", "border-top", "border-right", "border-bottom", "border-left"} {
 		m[s] = wideShorthands[s]
