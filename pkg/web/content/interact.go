@@ -37,7 +37,6 @@ type ClickResult struct {
 	Focus    *dom.Node
 	Blur     bool
 	Navigate string
-	VideoURL string
 	ScrollTo *float64
 	Post     *FormSubmission
 }
@@ -243,11 +242,6 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
-		if cur.Tag == "video" && !p.playsMedia(cur) {
-			if src := p.videoSourceURL(cur); src != "" {
-				return src, "pointer"
-			}
-		}
 		if cur.Tag == "a" && strings.TrimSpace(cur.Get("href")) != "" {
 			if abs, err := p.Resolve(cur.Get("href")); err == nil {
 				href = abs
@@ -421,12 +415,6 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 				}
 			}
 			return res
-		}
-		if cur.Tag == "video" {
-			if src := p.videoSourceURL(cur); src != "" && !p.onVideoControl(cur, docX, docY) {
-				res.VideoURL = src
-				return res
-			}
 		}
 		if cur.Tag == "a" {
 			rawHref := strings.TrimSpace(cur.Get("href"))
@@ -1362,41 +1350,4 @@ func setNodeValue(n *dom.Node, v string) {
 			_ = n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: v, Owner: n.Document()}, nil)
 		}
 	}
-}
-
-// onVideoControl reports whether what is at a point of the video n works on
-// its own, and doesn't play it.
-func (p *Page) onVideoControl(n *dom.Node, x, y float64) bool {
-	b := layout.FindBox(p.lastBox, n)
-	if b == nil || b.MediaFace == nil {
-		return false
-	}
-	kind, _ := b.MediaPartAt(x-b.X, y-b.Y)
-	return kind == "mute" || kind == "timeline" || kind == "menu"
-}
-
-// videoSourceURL extracts and resolves the media URL from a <video src="...">
-// element or its first child <source src="..."> element.
-func (p *Page) videoSourceURL(n *dom.Node) string {
-	if n == nil || n.Type != dom.TypeElement || n.Tag != "video" {
-		return ""
-	}
-	raw := strings.TrimSpace(n.Get("src"))
-	if raw == "" {
-		for _, c := range n.Children {
-			if c != nil && c.Type == dom.TypeElement && c.Tag == "source" {
-				if s := strings.TrimSpace(c.Get("src")); s != "" {
-					raw = s
-					break
-				}
-			}
-		}
-	}
-	if raw == "" {
-		return ""
-	}
-	if abs, err := p.Resolve(raw); err == nil && abs != "" {
-		return abs
-	}
-	return raw
 }

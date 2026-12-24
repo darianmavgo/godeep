@@ -403,7 +403,6 @@ func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResu
 	if in.ScrollTo != nil {
 		f.page.scrollY = *in.ScrollTo
 	}
-	res.VideoURL = in.VideoURL
 	res.Changed = true
 	p.frameDirty = true
 	if in.Post != nil {

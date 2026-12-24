@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"godeep/pkg/aac"
 	"godeep/pkg/mp4"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/yuv"
@@ -140,6 +142,7 @@ type mediaPlayer struct {
 	spare  []*image.NRGBA
 	want   image.Point // the pixels the page draws the video with
 	err    error
+	noFile bool // err is from before anything could play
 
 	shown, dropped int
 
@@ -153,6 +156,7 @@ type mediaPlayer struct {
 	playing                *playedSound // nil: no sound is on
 	soundAt                time.Time    // when to try again after the sound failed
 	soundErr               string       // the failure last told
+	foreign                func() bool  // whether a loaded file is another site's; nil: it isn't
 }
 
 // ForSize returns the frame for drawing it at size pixels, and has the next
@@ -297,7 +301,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			}
 		}
 		return none, nil
-	case "add", "file", "duration", "eos":
+	case "add", "file", "load", "duration", "eos":
 		pl := h.sources[id]
 		if pl == nil {
 			return none, errors.New("the MediaSource is closed")
@@ -312,7 +316,32 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			pl.mu.Unlock()
 			return value.FromNumber(float64(h.last)), nil
 		case "file":
-			return none, pl.file(append([]byte(nil), bytes(2)...), p)
+			return none, pl.file(append([]byte(nil), bytes(2)...))
+		case "load":
+			dest := "video"
+			from := p.from(pl.node)
+			if pl.node != nil {
+				dest = pl.node.Tag
+			}
+			get, err := p.mediaGetter(args[2].Str(), from, dest)
+			if err != nil {
+				return none, err
+			}
+			base, f := p.Base, &mediaFile{get: get, ctx: pl.ctx}
+			pl.foreign = func() bool {
+				u, err := url.Parse(f.url)
+				return err != nil || !fetch.SameOrigin(base, u)
+			}
+			if from.cors {
+				pl.foreign = nil // or it would not have come
+			}
+			p.spawn(func(context.Context) {
+				if err := pl.load(pl.ctx, f); err != nil && pl.ctx.Err() == nil {
+					pl.mu.Lock()
+					pl.err, pl.noFile = err, len(pl.bufs) == 0
+					pl.mu.Unlock()
+				}
+			})
 		case "duration":
 			pl.mu.Lock()
 			defer pl.mu.Unlock()
@@ -446,6 +475,12 @@ func length(d time.Duration) float64 {
 func (p *Page) mediaType(t string) string {
 	mime, rest, _ := strings.Cut(strings.ToLower(t), ";")
 	mime = strings.TrimSpace(mime)
+	if mime == "audio/mpeg" || mime == "audio/mp3" {
+		if c := strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), "codecs=")), `"`); c == "" || c == "mp3" {
+			return "probably"
+		}
+		return ""
+	}
 	if mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" {
 		return ""
 	}
@@ -507,32 +542,6 @@ func (p *Page) mediaCodec(c string) bool {
 		return p.videoDecoder == nil && err == nil && level <= 13 && (len(f) < 4 || f[3] == "08" || f[3] == "10")
 	}
 	return false
-}
-
-// file takes a whole MP4 as what to play.
-func (pl *mediaPlayer) file(b []byte, p *Page) error {
-	f, err := mp4.Open(readerOf(b), int64(len(b)))
-	if err != nil {
-		return err
-	}
-	pl.mu.Lock()
-	defer pl.mu.Unlock()
-	for _, t := range f.Tracks {
-		audio := t.Kind == "soun"
-		if pl.stream(audio) != nil || !audio && t.Kind != "vide" {
-			continue
-		}
-		if t.Codec == "mp4a" || t.Codec == "av01" || strings.HasPrefix(t.Codec, "avc") && pl.open != nil {
-			m := &mediaBuffer{pl: pl, audio: audio, track: t, samples: samplesOf(t, b, f.Duration, 0)}
-			pl.bufs = append(pl.bufs, m)
-		}
-	}
-	if len(pl.bufs) == 0 {
-		return errors.New("no stream in this file can be decoded")
-	}
-	pl.duration, pl.eos = f.Duration, true
-	pl.wake.Broadcast()
-	return nil
 }
 
 type readerOf []byte
@@ -911,12 +920,16 @@ func (p *Page) tickMedia() (active bool) {
 			active = true
 		}
 		pl.mu.Lock()
-		err := pl.err
+		err, noFile := pl.err, pl.noFile
 		pl.err = nil
 		pl.mu.Unlock()
 		if err != nil {
 			pl.run(false)
-			p.fireMedia(h, id, "error", err.Error())
+			kind := "error"
+			if noFile {
+				kind = "nofile"
+			}
+			p.fireMedia(h, id, kind, err.Error())
 		}
 	}
 	return active
@@ -1125,6 +1138,9 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 				i := b.after(t)
 				if seek {
 					i = b.keyBefore(t)
+					if i >= 0 && !b.has(t) {
+						i = -1 // what is there is of another time
+					}
 				}
 				if (seek || len(pl.frames) < framesAhead) && i >= 0 && i < len(b.samples) && (seek || b.samples[i].decode <= next+gapAllowed) {
 					if seek {
@@ -1171,6 +1187,17 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// has reports whether the sample for t is there.
+func (b *mediaBuffer) has(t time.Duration) bool {
+	r := b.buffered()
+	for i := 0; i < len(r); i += 2 {
+		if t >= r[i]-gapAllowed && t < r[i+1]+gapAllowed {
+			return true
+		}
+	}
+	return b.pl.eos && len(r) > 0 && t >= r[len(r)-1]
 }
 
 // keyBefore is the index of the last key sample shown at or before t, or of
@@ -1233,10 +1260,16 @@ func (p *Page) stepSound(pl *mediaPlayer) {
 	})
 }
 
+// soundDecoder decodes one sample of a track after the other.
+type soundDecoder interface {
+	Decode(sample []byte) ([][]float32, error)
+}
+
 // soundStream turns a player's sound into samples for the speakers.
 type soundStream struct {
 	pl          *mediaPlayer
-	d           *aac.Decoder
+	d           soundDecoder
+	frameRate   float64
 	track       *mp4.Track
 	left, right []float32
 	place, step float64 // in left
@@ -1276,8 +1309,10 @@ func (s *soundStream) fill() {
 		s.left, s.right, s.step = silence, silence, 1
 		return
 	}
+	jumped := false
 	if d := s.at - now; d < -gapAllowed || d > gapAllowed {
 		s.at = now
+		jumped = true
 	}
 	i := b.after(s.at - 5*time.Millisecond)
 	if i >= len(b.samples) || b.samples[i].decode > s.at+gapAllowed {
@@ -1286,13 +1321,22 @@ func (s *soundStream) fill() {
 		return
 	}
 	f := b.samples[i]
+	var warm []mediaSample // to decode first
+	if f.track.Codec == "mp3" && (jumped || f.track != s.track || s.d == nil) {
+		warm = append(warm, b.samples[max(0, i-mp3Warm):i]...)
+		s.d = nil
+	}
 	pl.mu.Unlock()
 	s.at = f.end
 	if s.d == nil || f.track != s.track {
-		s.track = f.track
-		var err error
-		if s.d, err = aac.NewDecoder(f.track.Config); err != nil {
-			s.d = nil
+		s.track, s.d = f.track, nil
+		if f.track.Codec == "mp3" {
+			s.d, s.frameRate = &mp3Decoder{}, float64(f.track.Rate)
+			for _, w := range warm {
+				_, _ = s.d.Decode(w.data)
+			}
+		} else if d, err := aac.NewDecoder(f.track.Config); err == nil {
+			s.d, s.frameRate = d, float64(d.Rate)
 		}
 	}
 	s.left, s.right, s.step = silence, silence, 1
@@ -1301,7 +1345,7 @@ func (s *soundStream) fill() {
 	}
 	if out, err := s.d.Decode(f.data); err == nil && len(out) > 0 {
 		s.left, s.right = aac.Stereo(out)
-		s.step = float64(s.d.Rate) / soundRate * rate
+		s.step = s.frameRate / soundRate * rate
 	}
 }
 
@@ -1314,16 +1358,4 @@ func (p *Page) closeMedia() {
 		pl.cancel()
 	}
 	p.mediaEls = nil
-}
-
-// playsMedia reports whether n was given something to play in the page.
-func (p *Page) playsMedia(n *dom.Node) bool {
-	if p.mediaEls != nil {
-		for _, pl := range p.mediaEls.players {
-			if pl.node == n {
-				return true
-			}
-		}
-	}
-	return false
 }

@@ -1,0 +1,405 @@
+package content
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"godeep/pkg/mp4"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/webm"
+)
+
+// A file that a media element's src names. It is read a block at a time, so
+// it can be of any length and plays from anywhere before it all came, if
+// its server takes Range requests (most do); if not it is read whole.
+
+const (
+	fileBlock  = 1 << 20 // the usual mediaFile.step
+	fileBlocks = 12      // kept, the newest
+	fileAhead  = 30 * time.Second
+)
+
+// mediaFile reads a file at a URL. One goroutine uses it.
+type mediaFile struct {
+	get    func(ctx context.Context, header http.Header) (*fetch.Response, error)
+	ctx    context.Context
+	step   int64 // the length of a block
+	size   int64
+	whole  []byte // all of it, if the server gave that
+	blocks map[int64][]byte
+	order  []int64
+	url    string // where it came from, after redirects
+	tag    string // the first answer's ETag: another one is another file
+}
+
+// open asks for the file's first block.
+func (f *mediaFile) open() error {
+	f.blocks = map[int64][]byte{}
+	if f.step == 0 {
+		f.step = fileBlock
+	}
+	_, err := f.block(0)
+	return err
+}
+
+func (f *mediaFile) block(n int64) ([]byte, error) {
+	if b, ok := f.blocks[n]; ok {
+		return b, nil
+	}
+	from := n * f.step
+	var res *fetch.Response
+	var err error
+	for try := range 3 { // a connection may break in a long film
+		if try > 0 {
+			select {
+			case <-time.After(time.Duration(try) * 300 * time.Millisecond):
+			case <-f.ctx.Done():
+				return nil, f.ctx.Err()
+			}
+		}
+		res, err = f.get(f.ctx, http.Header{"Range": {fmt.Sprintf("bytes=%d-%d", from, from+f.step-1)}})
+		var status *fetch.StatusError
+		if err == nil || errors.As(err, &status) {
+			break
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusPartialContent {
+		if n != 0 {
+			return nil, errors.New("the server stopped sending parts of the file")
+		}
+		if len(res.Body) == 0 {
+			return nil, errors.New("the file is empty")
+		}
+		f.whole, f.size, f.url = res.Body, int64(len(res.Body)), res.URL
+		return f.whole, nil
+	}
+	at, size, err := contentRange(res.Header.Get("Content-Range"))
+	if err != nil {
+		return nil, err
+	}
+	tag := res.Header.Get("ETag")
+	if n == 0 {
+		f.size, f.url, f.tag = size, res.URL, tag
+	}
+	if at != from || size != f.size || tag != f.tag || int64(len(res.Body)) != min(f.step, size-from) {
+		return nil, errors.New("the server sent another part of the file than was asked for")
+	}
+	if len(f.order) == fileBlocks {
+		delete(f.blocks, f.order[0])
+		f.order = append(f.order[:0], f.order[1:]...)
+	}
+	f.blocks[n] = res.Body
+	f.order = append(f.order, n)
+	return res.Body, nil
+}
+
+// contentRange reads "bytes 0-99/1234".
+func contentRange(s string) (from, size int64, err error) {
+	span, total, _ := strings.Cut(strings.TrimPrefix(s, "bytes "), "/")
+	first, _, _ := strings.Cut(span, "-")
+	from, err = strconv.ParseInt(first, 10, 64)
+	if err == nil {
+		size, err = strconv.ParseInt(total, 10, 64)
+	}
+	if err != nil || from < 0 || size <= from {
+		return 0, 0, fmt.Errorf("bad Content-Range %q", s)
+	}
+	return from, size, nil
+}
+
+func (f *mediaFile) ReadAt(p []byte, at int64) (int, error) {
+	if at < 0 {
+		return 0, errors.New("media: read before the file")
+	}
+	n := 0
+	for n < len(p) {
+		if at >= f.size {
+			return n, io.EOF
+		}
+		var b []byte
+		if f.whole != nil {
+			b = f.whole[at:]
+		} else {
+			block, err := f.block(at / f.step)
+			if err != nil {
+				return n, err
+			}
+			b = block[at%f.step:]
+		}
+		m := copy(p[n:], b)
+		n, at = n+m, at+int64(m)
+	}
+	return n, nil
+}
+
+// all is the whole file.
+func (f *mediaFile) all() ([]byte, error) {
+	if f.whole != nil {
+		return f.whole, nil
+	}
+	if f.size > fetch.MaxBody {
+		return nil, fmt.Errorf("a file of this kind can have %d MB, this one has %d", fetch.MaxBody>>20, f.size>>20)
+	}
+	b := make([]byte, f.size)
+	_, err := f.ReadAt(b, 0)
+	return b, err
+}
+
+// mediaGetter returns what requests the media at ref for an element: like a
+// picture, a file of another site plays but scripts can't read it.
+func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(context.Context, http.Header) (*fetch.Response, error), error) {
+	abs, err := p.Resolve(ref)
+	if err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(abs)
+	if err != nil {
+		return nil, err
+	}
+	if p.fetcher == nil {
+		return nil, errors.New("this page loads nothing")
+	}
+	if err := fetch.CheckMixedContent(p.Base, u, dest); err != nil {
+		return nil, err
+	}
+	same := fetch.SameOrigin(p.Base, u)
+	mode, omit := from.subresourceCORS(same)
+	referer := fetch.ReferrerForPolicy(from.policy, from.doc.url, u)
+	origin := p.origin
+	return func(ctx context.Context, h http.Header) (*fetch.Response, error) {
+		h.Set("Accept", "*/*")
+		if referer != "" {
+			h.Set("Referer", referer)
+		}
+		if mode == "cors" && !same && origin != "" {
+			h.Set("Origin", origin)
+		}
+		return p.fetcher.Do(p.withTop(ctx), fetch.Request{Method: http.MethodGet, URL: abs, Header: h,
+			OmitCredentials: omit, InitiatorOrigin: origin, Mode: mode, Dest: dest})
+	}, nil
+}
+
+// load plays the file f: it finds the streams and then keeps what is around
+// the clock in the buffers, until ctx ends.
+func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
+	if err := f.open(); err != nil {
+		return err
+	}
+	head := make([]byte, min(f.size, 4096))
+	if _, err := f.ReadAt(head, 0); err != nil {
+		return err
+	}
+	if f.whole != nil || isMP3(head) || webm.IsEBML(head) {
+		b, err := f.all()
+		if err != nil {
+			return err
+		}
+		return pl.file(b)
+	}
+	index, err := mp4.Open(f, f.size)
+	if err != nil {
+		return err
+	}
+	tracks, err := pl.playable(index)
+	if err != nil {
+		return err
+	}
+	var parts []*filePart
+	pl.mu.Lock()
+	for _, t := range tracks {
+		b := &mediaBuffer{pl: pl, audio: t.Kind == "soun", track: t}
+		pl.bufs = append(pl.bufs, b)
+		parts = append(parts, &filePart{b: b, t: t})
+	}
+	pl.duration = index.Duration
+	pl.mu.Unlock()
+	for ctx.Err() == nil {
+		more := false
+		for _, part := range parts {
+			got, err := part.fill(f, pl, index.Duration)
+			if err != nil {
+				return err
+			}
+			more = more || got
+		}
+		pl.mu.Lock()
+		eos := true
+		for _, part := range parts {
+			eos = eos && part.to == len(part.t.Samples)
+		}
+		if pl.eos != eos {
+			pl.eos = eos
+			pl.wake.Broadcast()
+		}
+		if more {
+			pl.mu.Unlock()
+			continue
+		}
+		if !pl.running && !pl.closed {
+			gen := pl.gen
+			for !pl.running && !pl.closed && pl.gen == gen {
+				pl.wake.Wait()
+			}
+			pl.mu.Unlock()
+			continue
+		}
+		pl.mu.Unlock()
+		select {
+		case <-time.After(250 * time.Millisecond):
+		case <-ctx.Done():
+		}
+	}
+	return ctx.Err()
+}
+
+// playable picks the first stream of each kind that can be decoded.
+func (pl *mediaPlayer) playable(f *mp4.File) ([]*mp4.Track, error) {
+	var out []*mp4.Track
+	var kinds [2]bool
+	var not []string
+	for _, t := range f.Tracks {
+		k := 0
+		if t.Kind == "soun" {
+			k = 1
+		} else if t.Kind != "vide" {
+			continue
+		}
+		if kinds[k] || len(t.Samples) == 0 {
+			continue
+		}
+		switch t.Codec {
+		case "mp4a", "av01":
+		case "avc1", "avc3", "hvc1", "hev1", "vp09":
+			if pl.open == nil {
+				not = append(not, t.Codec)
+				continue
+			}
+		default:
+			not = append(not, t.Codec)
+			continue
+		}
+		kinds[k] = true
+		out = append(out, t)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no stream in this file can be decoded (%s)", strings.Join(not, ", "))
+	}
+	return out, nil
+}
+
+// filePart is one stream of a file: its samples [from, to) are in b.
+type filePart struct {
+	b        *mediaBuffer
+	t        *mp4.Track
+	from, to int
+}
+
+// fill reads the next samples if there are too few ahead of the clock. It
+// reports whether it did.
+func (part *filePart) fill(f io.ReaderAt, pl *mediaPlayer, end time.Duration) (bool, error) {
+	b, all := part.b, part.t.Samples
+	most := maxVideoBuffer
+	if b.audio {
+		most = maxAudioBuffer
+	}
+	pl.mu.Lock()
+	now := pl.now()
+	start := part.t.Seek(now)
+	if start < part.from || start > part.to { // a seek
+		b.samples, b.size, b.ranges = nil, 0, nil
+		part.from, part.to = start, start
+	}
+	if back := part.t.Seek(max(0, now-keepBehind)); back > part.from && b.size > most/2 {
+		for _, s := range b.samples[:back-part.from] {
+			b.size -= len(s.data)
+		}
+		b.samples = append([]mediaSample(nil), b.samples[back-part.from:]...)
+		b.ranges = nil
+		part.from = back
+	}
+	size, gen := b.size, pl.gen
+	pl.mu.Unlock()
+	if part.to >= len(all) || all[part.to].Decode > now+fileAhead || size >= most {
+		return false, nil
+	}
+	// About a second at a time, so that the other stream gets its turn.
+	var got []mediaSample
+	n := 0
+	for i := part.to; i < len(all) && n < fileBlock && all[i].Decode <= all[part.to].Decode+time.Second; i++ {
+		s := all[i]
+		if s.Size < 0 || s.Size > maxVideoBuffer {
+			return false, errors.New("the file is damaged")
+		}
+		data := make([]byte, s.Size)
+		if _, err := f.ReadAt(data, s.Offset); errors.Is(err, io.EOF) {
+			return false, errors.New("the file is cut short")
+		} else if err != nil {
+			return false, err
+		}
+		next := end
+		if i+1 < len(all) {
+			next = all[i+1].Decode
+		}
+		got = append(got, mediaSample{track: part.t, decode: s.Decode, end: max(next, s.Decode), show: s.Show, key: s.Key, data: data})
+		n += len(data)
+	}
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	if pl.gen != gen {
+		return true, nil // the user is elsewhere now
+	}
+	b.samples = append(b.samples, got...)
+	b.size += n
+	b.ranges = nil
+	part.to += len(got)
+	pl.wake.Broadcast()
+	return true, nil
+}
+
+// file takes a whole file as what to play.
+func (pl *mediaPlayer) file(b []byte) error {
+	var bufs []*mediaBuffer
+	var length time.Duration
+	if isMP3(b) {
+		t, samples, err := openMP3(b)
+		if err != nil {
+			return err
+		}
+		length = samples[len(samples)-1].end
+		bufs = []*mediaBuffer{{pl: pl, audio: true, track: t, samples: samples}}
+	} else {
+		open := mp4.Open
+		if webm.IsEBML(b) {
+			open = webm.Open
+		}
+		f, err := open(bytes.NewReader(b), int64(len(b)))
+		if err != nil {
+			return err
+		}
+		tracks, err := pl.playable(f)
+		if err != nil {
+			return err
+		}
+		length = f.Duration
+		for _, t := range tracks {
+			bufs = append(bufs, &mediaBuffer{pl: pl, audio: t.Kind == "soun", track: t, samples: samplesOf(t, b, f.Duration, 0)})
+		}
+	}
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	pl.bufs = bufs
+	pl.duration, pl.eos = length, true
+	pl.wake.Broadcast()
+	return nil
+}

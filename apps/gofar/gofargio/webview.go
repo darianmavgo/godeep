@@ -2042,10 +2042,7 @@ func (w *Tab) click(docX, docY float64, mods key.Modifiers, went func(url string
 // playYouTube opens the YouTube video u in the hardware player and reports
 // whether there is one.
 func (w *Tab) playYouTube(u string) bool {
-	play := w.opt.OnVideo
-	if play == nil {
-		play = w.opt.OnYouTube
-	}
+	play := w.opt.OnYouTube
 	if play == nil {
 		return false
 	}
@@ -2083,20 +2080,6 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 	if res.Post != nil {
 		w.navigateFormPost(*res.Post)
 		return res.Post.URL
-	}
-	if res.VideoURL != "" {
-		resolved := normalizeWebNav(ws.page, res.VideoURL)
-		if w.opt.OnVideo != nil {
-			w.showActionToast("Loading hardware video player…", 10*time.Second)
-			w.opt.OnVideo(resolved)
-			return resolved
-		}
-		if w.opt.OnYouTube != nil && isYouTubeCardURL(resolved) {
-			w.showActionToast("Loading YouTube video in hardware player…", 10*time.Second)
-			w.opt.OnYouTube(resolved)
-			return resolved
-		}
-		return resolved
 	}
 	if res.Navigate != "" {
 		resolved := normalizeWebNav(ws.page, res.Navigate)

@@ -4,15 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"html"
 	"image"
 	"image/color"
-	"io"
 	"io/fs"
 	"net"
-	"net/http"
-	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -34,7 +30,6 @@ import (
 	webcookies "godeep/pkg/web/cookies"
 	webfetch "godeep/pkg/web/fetch"
 	"godeep/pkg/web/webrtc"
-	"godeep/pkg/youtube"
 	"godeep/pkg/yuv"
 )
 
@@ -81,6 +76,17 @@ func gofarIO(env Env) (readLocal func(ctx context.Context, path string) ([]byte,
 // URL, unless it is a local file or a Banquet URL into one.
 func gofarTarget(target string, exists func(string) bool) string {
 	return gofar.NormalizeTarget(target, exists)
+}
+
+// openLocal opens the files that file: URLs in pages name.
+func openLocal(env Env) func(context.Context, string) (fs.File, error) {
+	return func(ctx context.Context, path string) (fs.File, error) {
+		f, rel, err := openPath(ctx, env, path)
+		if err != nil {
+			return nil, err
+		}
+		return f.Open(rel)
+	}
 }
 
 func gofarDial(env Env) func(ctx context.Context, networkName, addr string) (net.Conn, error) {
@@ -227,14 +233,14 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 		UserAgent:     webfetch.ResolveUserAgent("chrome"),
 		Dial:          gofarDial(env),
 		Now:           wallNow(env),
+		OpenLocal:     openLocal(env),
 		BlockTrackers: true,
 	}
 	// With a hardware decoder YouTube videos open in the video player.
 	// Without one they play in the page, as AV1 decoded in Go.
-	var onYouTube, onVideo func(string)
+	var onYouTube func(string)
 	if findVideoEngine(env) != nil {
 		onYouTube = func(u string) { launchYouTubeFromGoFar(env, u) }
-		onVideo = func(u string) { launchVideoFromGoFar(env, u) }
 	}
 	return open(context.Background(), "GoFar", func(th *material.Theme, close func()) GioApp {
 		return gofargio.New(th, gofargio.Options{
@@ -253,7 +259,6 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			Fetcher:      webFetcher,
 			Store:        st,
 			OnYouTube:    onYouTube,
-			OnVideo:      onVideo,
 			Sound:        pageSound(env),
 			SoundDelay:   macaudio.Delay,
 			VideoDecoder: pageVideoDecoder(env),
@@ -355,87 +360,6 @@ func bindGoFarWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID str
 		return err
 	}
 	return br.Start(ctx)
-}
-
-// launchVideoFromGoFar plays a YouTube card link or inline <video> source URL
-// clicked in GoFar on GoDeep's hardware AVD video player.
-func launchVideoFromGoFar(env Env, rawURL string) {
-	u := strings.TrimSpace(rawURL)
-	if u == "" {
-		return
-	}
-	lower := strings.ToLower(u)
-	if youtube.IsYouTubeVideoURL(u) || strings.Contains(lower, "/watch?v=") || strings.Contains(lower, "youtu.be/") {
-		launchYouTubeFromGoFar(env, u)
-		return
-	}
-	if strings.HasPrefix(lower, "file://") {
-		if pu, err := url.Parse(u); err == nil && pu.Path != "" {
-			session.load([]string{pu.Path})
-			return
-		}
-	}
-	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
-		session.load([]string{u})
-		return
-	}
-	proc.Kthread("video-gofar", func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		hc, cleanup, err := youtubeHTTPClient(ctx, env)
-		fail := func(err error) {
-			_ = notify(ctx, env, "Video", "Can't play this video", err.Error(), "")
-		}
-		if err != nil {
-			fail(err)
-			return
-		}
-		defer cleanup()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			fail(err)
-			return
-		}
-		// As GoFar's pages do: some sites refuse a video to Go's default name.
-		req.Header.Set("User-Agent", webfetch.ResolveUserAgent("chrome"))
-		resp, err := hc.Do(req)
-		if err != nil {
-			fail(err)
-			return
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			fail(fmt.Errorf("the site answered %s", resp.Status))
-			return
-		}
-		ext := ".mp4"
-		if pu, err := url.Parse(u); err == nil {
-			if e := strings.ToLower(path.Ext(pu.Path)); e == ".mp4" || e == ".m4v" || e == ".mov" || e == ".webm" || e == ".mkv" {
-				ext = e
-			}
-		}
-		h := fnv.New32a()
-		_, _ = h.Write([]byte(u))
-		dstPath := fmt.Sprintf("ram:/gofar-video-%08x%s", h.Sum32(), ext)
-		w, rel, err := writable(ctx, env, dstPath)
-		if err != nil {
-			fail(err)
-			return
-		}
-		f, err := w.Create(rel)
-		if err != nil {
-			fail(err)
-			return
-		}
-		const maxVideoBytes = 128 << 20
-		_, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxVideoBytes))
-		closeErr := f.Close()
-		if err := errors.Join(copyErr, closeErr); err != nil {
-			fail(err)
-			return
-		}
-		session.load([]string{dstPath})
-	})
 }
 
 func saveGoFarDownload(ctx context.Context, env Env, filename string, data []byte) (string, error) {
