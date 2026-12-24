@@ -1,0 +1,69 @@
+# The screens around the page: Gomium next to Chromium 162
+
+Compared on 2026-12-24 on Windows, dark, 1280 by 900. "Seen" compares pictures: Chromium
+162.0.8227.0 with an empty profile and no window, and Gomium drawn off screen. "Source" compares
+Chromium's source with Gomium's code, for what shows only in a window. No real window of Gomium
+was looked at. A row that is done says so. What the right-click menus and the settings pages lack
+in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for each screen.
+
+| # | Screen | Chromium 162 | Gomium | How |
+|---|---|---|---|---|
+| 1 | Error page | "This site can't be reached", the reason, advice, ERR_ code, Reload and Details, in the page's font | "Could not open it" and an internal error text in a typewriter font | seen |
+| 2 | Error page | the title of the tab is the site's name | "Could not open it" | seen |
+| 3 | Find | a small bubble at the top right over the page | a grey bar over the whole width, which moves the page down, in a typewriter font | seen |
+| 4 | Find | number of hits, line, arrows and cross in Chromium's look and icons | "Find", "0 / 0" | seen |
+| 5 | History | side menu, search field, days as headings, one card for each day | a list of cards with the text "in godeep.db" | seen |
+| 6 | History | site icons, a box to tick and a menu for each row, delete the ticked | none | seen |
+| 7 | History | title "History" | "Gomium — History" | seen |
+| 8 | Bookmarks | folders at the left, search field, list, menu | a list of cards | seen |
+| 9 | Bookmarks | folders, order by hand, edit, import and export | none | source |
+| 10 | Dialogs | `alert` shows a dialog and waits | the same | done |
+| 11 | Dialogs | `confirm` asks | the same; OK is refused while a program uses the mouse or the keyboard | done |
+| 12 | Dialogs | `prompt` asks | the same | done |
+| 13 | App menu | an icon before each entry | none | seen |
+| 14 | App menu | New Incognito window | none | source |
+| 15 | App menu | the profile and passwords and autofill | none | source |
+| 16 | App menu | History, Bookmarks and lists open submenus | plain entries; Reopen closed tab stands beside them | seen |
+| 17 | App menu | tab groups | none | source |
+| 18 | App menu | Extensions | none | source |
+| 19 | App menu | Zoom in one row: minus, percent, plus, full screen | two entries | seen |
+| 20 | App menu | Print | none | source |
+| 21 | App menu | Search with Google Lens, Translate | none | source |
+| 22 | App menu | Find and edit with cut, copy, paste | Find alone | seen |
+| 23 | App menu | Cast, save and share | none | source |
+| 24 | App menu | More tools | Developer tools alone | seen |
+| 25 | App menu | Help, About | none | source |
+| 26 | App menu | Exit | none | source |
+| 27 | Profile button | a card with the picture, the account and the profiles | a menu with sign-in, bookmarks and history | seen |
+| 28 | Developer tools | elements, sources, network, performance, storage and more, docked at the right | console and a list of requests, below | seen |
+| 29 | Tabs | a card with title, site and picture when the mouse rests on a tab | none | source |
+| 30 | Tabs | a loudspeaker on a tab that plays, and mute | none | source |
+| 31 | Tabs | pinned tabs | none | source |
+| 32 | Tabs | groups with names and colours | none | source |
+| 33 | Tabs | dragging a tab out into a window of its own | none | source |
+| 34 | Tab search | a panel with a search field, icons and recently closed tabs | a menu with titles | source |
+| 35 | Address bar | an icon for the site's settings on pages of the web | a magnifying glass on an error page too | seen |
+| 36 | Address bar | "Chromium" and its icon before chrome:// pages | a magnifying glass | source |
+| 37 | Address bar | the address completes itself while typing | only rows below | source |
+| 38 | Address bar | suggestions from the search engine | built, off | source |
+| 39 | Address bar | hints on buttons when the mouse rests on them | none | source |
+| 40 | Star | a bubble with name and folder after a click | a short message | source |
+| 41 | Downloads | a button in the toolbar with progress and a bubble | a short message at the edge | source |
+| 42 | Downloads page | pause, resume, cancel, retry | none | source |
+| 43 | Toolbar | side panel, extensions, pinned buttons | none | source |
+| 44 | Back and Forward | a list of pages when the button is held | none | source |
+| 45 | New tab page | "Customize Chromium" with colours and pictures in a side panel | "Customize Gomium" | seen |
+| 46 | New tab page | the shortcuts can be dragged into another order | none | source |
+| 47 | Bookmarks bar | folders, dragging, "All Bookmarks", a menu of its own | none | source |
+| 48 | Settings | a search field, and 13 more pages | none; four pages | seen |
+| 49 | Settings, privacy | Privacy Guide, Safety Check, cookies, security | none | seen |
+| 50 | Site settings | a page for each permission and each site | none | seen |
+| 51 | Right-click menu of a page | entries for windows, printing, casting, reading mode, translating, spelling and more | missing, listed in SettingsMap.md | source |
+| 52 | Address of a page on the way | a line with the address of a link at the bottom left | the same | done |
+| 53 | Printing | print preview | none | source |
+| 54 | Zoom | a bubble with percent and Reset | a button in the address bar | source |
+| 55 | Shortcuts | 80 rows in `accelerator_table.cc`, some for the same thing | a part of them; the sign-in thread keeps the tables | source |
+| 56 | Leaving a page | "Leave site?" | another thread's work | source |
+| 57 | HTTP passwords | a dialog for name and password | none | source |
+| 58 | Certificates | a warning page with "Advanced" | the error text of row 1 | source |
+| 59 | A page that crashed | the sad tab, "Aw, Snap!" | none; a page that hangs has Chromium's "Page Unresponsive" | source |

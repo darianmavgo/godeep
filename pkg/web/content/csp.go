@@ -27,6 +27,7 @@ func (opt *Options) documentPolicies(u *url.URL) fetch.CSPs {
 		opt.Opaque = opt.Opaque || !hasWord(flags, "allow-same-origin")
 		opt.NoJS = opt.NoJS || !hasWord(flags, "allow-scripts")
 		opt.noPopups = opt.noPopups || !hasWord(flags, "allow-popups")
+		opt.dialogs.forbidden = opt.dialogs.forbidden || !hasWord(flags, "allow-modals")
 		opt.noDownloads = opt.noDownloads || !hasWord(flags, "allow-downloads")
 		opt.lead = max(opt.lead, leadOf(flags))
 	}

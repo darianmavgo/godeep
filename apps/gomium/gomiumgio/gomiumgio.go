@@ -198,6 +198,7 @@ type Tab struct {
 	ac            autocompleteState
 	sug           suggesting
 	asked         questions
+	dialogs       pageDialogs
 	info          siteInfo // what its site may use
 	downloadToast downloadToastState
 	downloads     downloadLimits
@@ -248,6 +249,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
+	w.closeDialog(false, "")
 	w.tellGone(false)
 	w.seat.Closed()
 	w.arrives(nil)
@@ -547,6 +549,9 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
 	w.viewY = 0
+	if w.dialog() != nil {
+		w.web.full = false // the page has left it already
+	}
 	if w.web.full {
 		w.questionShown(gtx) // which ends the full screen
 		w.content(gtx)
@@ -571,6 +576,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	)
 	w.questionOverlay(gtx)
 	w.infoOverlay(gtx)
+	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
 
@@ -653,19 +659,21 @@ func (w *Tab) keys(gtx layout.Context) {
 	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
 	filters := w.commandFilters(inField)
 	// Escape in a focused page text field is the field's (it blurs it).
-	if !inField || w.asked.shown != nil || w.info.open {
+	// That of a dialog is the dialog's, like every key but those of the window.
+	dialog := w.dialog() != nil
+	if (!inField || w.asked.shown != nil || w.info.open) && (!dialog || gtx.Focused(&w.bar)) {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
 	// text field is focused.
-	free := w.web.has() && !w.web.hasFocus() && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input)
+	free := !dialog && w.web.has() && !w.web.hasFocus() && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input)
 	if free {
 		if w.web.freeKeys == nil {
 			w.web.freeKeys = append(chordFilters(nil), key.Filter{Optional: key.ModShift})
 		}
 		filters = append(filters, w.web.freeKeys...)
 	}
-	pageFirst := w.web.has() && (free || gtx.Focused(&w.web.viewTag))
+	pageFirst := !dialog && w.web.has() && (free || gtx.Focused(&w.web.viewTag))
 	for {
 		ev, ok := gtx.Event(filters...)
 		if !ok {
@@ -731,6 +739,8 @@ func (w *Tab) keys(gtx layout.Context) {
 				w.stopLoad()
 			} else if w.downloadToast.visible {
 				w.DismissDownloadToast()
+			} else if w.web.away != nil && !gtx.Focused(&w.bar) {
+				w.holdEvent(gtx, e, w.web.scrollY)
 			} else if w.web.has() && !gtx.Focused(&w.bar) {
 				w.pageEscape()
 			}
