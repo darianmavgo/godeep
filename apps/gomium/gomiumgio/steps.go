@@ -113,6 +113,21 @@ func (w *Tab) usedPage() {
 	}
 }
 
+// passBy is for a page that goes on by itself: if the user has done nothing in
+// it, Back and Forward pass by its entries. Back would only be sent on again.
+func (w *Tab) passBy() {
+	if w.web.used || !w.showsAt() {
+		return
+	}
+	w.mark()
+	first, end := w.span(w.at)
+	for i := first; i < end; i++ {
+		s := w.steps[i]
+		s.skip = true
+		w.setStep(i, s)
+	}
+}
+
 // stepTo is the entry that Back (d is -1) or Forward (1) goes to.
 func (w *Tab) stepTo(d int) (i int, ok bool) {
 	w.usedPage()
@@ -258,11 +273,7 @@ func (w *Tab) takeSteps() {
 				}
 				w.places.y[w.at] = s.Y
 			}
-			if !w.web.used {
-				old := from
-				old.skip = true
-				w.setStep(w.at, old)
-			}
+			w.passBy()
 			led := w.froms[w.at]
 			w.push(s.URL, step{doc: from.doc, state: s.State})
 			w.places.shown = w.at + 1

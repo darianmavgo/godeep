@@ -30,6 +30,7 @@ type FormSubmission struct {
 	Referrer    string
 	Origin      string
 	From        Referral
+	InPlace     bool // the answer takes the place of the page in the history
 }
 
 // ClickResult describes the outcome of a user click or key action on a Page.
@@ -724,7 +725,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	}
 	imgs := p.ApplyAsyncImages()
 	had := p.bubble != nil
-	left := p.bubbleTime()
+	left := minWait(p.bubbleTime(), p.goOnByItself())
 	imgs = imgs || had && p.bubble == nil
 	p.lookForIcon()
 	if p.Runtime == nil {
@@ -1135,9 +1136,10 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	case to == "" && post == nil:
 	case p.elsewhere(form, target, to, post):
 	case post != nil:
+		post.InPlace = p.inPlace()
 		p.PendingPost = post
 	default:
-		p.PendingNav = to
+		p.PendingNav, p.PendingNavReplace = to, p.inPlace()
 	}
 }
 

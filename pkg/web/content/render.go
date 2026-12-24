@@ -202,6 +202,8 @@ type Page struct {
 	PendingNavReplace bool
 	PendingPost       *FormSubmission
 	PendingReload     bool
+	refresh           refresh
+	loadEnded         bool // the load event is over
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep

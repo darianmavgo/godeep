@@ -1135,11 +1135,12 @@ func (w *Tab) drainPageSignals() {
 		from := ws.page.Referral(strings.TrimSpace(next), nil)
 		w.from = &from
 		defer func() { w.from = nil }()
-		// A page that goes on by itself, before the user has done anything in
-		// it, takes its place in the history: Back would only be sent on again.
-		if ws.page.PendingNavReplace || !ws.used {
-			w.navigateReplace(strings.TrimSpace(next))
+		if ws.page.PendingNavReplace {
+			w.navigateReplace(next)
 			return
+		}
+		if next != ws.url() {
+			w.passBy()
 		}
 		w.navigate(strings.TrimSpace(next), true)
 	}
@@ -2256,8 +2257,16 @@ func (w *Tab) webFetcher(ctx context.Context) *fetch.Fetcher {
 
 func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	prevBar := w.addressNow()
-	w.mark()
-	w.push(sub.URL, w.newDoc())
+	if sub.InPlace && w.at < len(w.history) {
+		w.mark()
+		w.history[w.at] = sub.URL
+		w.places.forget(w.at)
+		w.setStep(w.at, w.newDoc())
+	} else {
+		w.passBy()
+		w.mark()
+		w.push(sub.URL, w.newDoc())
+	}
 	past := w.past()
 	ctx, load := w.begin()
 	w.seq++

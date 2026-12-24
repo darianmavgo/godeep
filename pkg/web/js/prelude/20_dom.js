@@ -2708,7 +2708,7 @@
     if (/^javascript:/i.test(rawHref)) {
       if (!_int.__noScripts) __host("navigate", rawHref);
     } else if (rawHref.startsWith("#")) g.location.hash = rawHref;
-    else if (typeof __host === "function" && __host("follow", idOf(el), el.href) !== true) __host("navigate", el.href);
+    else if (typeof __host === "function" && __host("follow", idOf(el), el.href) !== true) __host("navigate", el.href, true);
     return true;
   };
 

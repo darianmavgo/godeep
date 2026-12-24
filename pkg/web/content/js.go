@@ -1660,6 +1660,7 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		p.loadEnded = true
 		p.lookForIcon()
 	}
 }
@@ -3087,7 +3088,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Runtime.Post(func() { p.RunAddress(target, false) })
 			} else if target != "" {
 				p.PendingNav = target
-				p.PendingNavReplace = false
+				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 			}
 		}
 		return nil, nil
