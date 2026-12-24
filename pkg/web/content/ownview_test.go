@@ -19,7 +19,7 @@ func serveFiles(t *testing.T, files map[string]string) (*httptest.Server, *fetch
 		http.ServeContent(w, r, r.URL.Path, time.Time{}, strings.NewReader(files[r.URL.Path]))
 	}))
 	t.Cleanup(srv.Close)
-	return srv, fetch.New()
+	return srv, withAAC()
 }
 
 func pngOf(t *testing.T, w, h int) string {

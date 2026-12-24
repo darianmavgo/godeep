@@ -294,6 +294,14 @@
     mode: "cors", credentials: "same-origin", cache: "default", redirect: "follow", referrer: "about:client",
     referrerPolicy: "", integrity: "", keepalive: false,
   };
+  const policies = ["", "no-referrer", "no-referrer-when-downgrade", "same-origin", "origin", "strict-origin", "origin-when-cross-origin", "strict-origin-when-cross-origin", "unsafe-url"];
+  // referrerOf is "" for none, a URL of this origin, or "about:client" for the page itself.
+  const referrerOf = (s) => {
+    if ((s = String(s)) === "" || s === "about:client") return s;
+    let u;
+    try { u = new URL(s, g.document && g.document.baseURI || g.location.href); } catch (_) { throw new TypeError("Failed to construct 'Request': Referrer '" + s + "' is not a valid URL."); }
+    return u.href === "about:client" || u.origin !== g.location.origin ? "about:client" : u.href;
+  };
   class Request extends Body {
     constructor(input, init) {
       super();
@@ -306,6 +314,10 @@
       r.method = m;
       for (const k in requestDefaults) r[k] = init[k] !== undefined ? init[k] : from ? from[k] : requestDefaults[k];
       if (r.mode === "navigate" && from && arguments[1]) r.mode = "same-origin";
+      if (from && Object.keys(init).length) for (const k of ["referrer", "referrerPolicy"]) if (init[k] === undefined) r[k] = requestDefaults[k];
+      r.referrer = referrerOf(r.referrer);
+      r.referrerPolicy = String(r.referrerPolicy);
+      if (!policies.includes(r.referrerPolicy)) throw new TypeError("Failed to construct 'Request': Failed to read the 'referrerPolicy' property from 'RequestInit': The provided value '" + r.referrerPolicy + "' is not a valid enum value of type ReferrerPolicy.");
       r.signal = init.signal !== undefined ? init.signal : from ? from._r.signal : null;
       r.headers = new Headers(init.headers !== undefined ? init.headers : from ? from.headers : undefined);
       define(this, "_r", r);
@@ -514,7 +526,7 @@
       fetches.set(id, { resolve, reject, cleanup, url, net: null, timing: { by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, JSON.stringify(Object.fromEntries(req.headers)),
-        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache);
+        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy);
       if (res === false || res === null) {
         fetches.delete(id);
         if (cleanup) cleanup();

@@ -28,7 +28,7 @@ func TestOwnNameInEveryMode(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen[r.Host] = r.Header.Clone() }))
 	defer srv.Close()
 	tab := mode.Builtin().Clone()
-	if err := tab.AddMode(mode.Info{Name: "pretender", Parent: "chromium"}); err != nil {
+	if err := tab.AddMode(mode.Info{Name: "pretender", Parent: mode.Default}); err != nil {
 		t.Fatal(err)
 	}
 	if err := tab.Set("pretender", "identity.user_agent", "Mozilla/5.0 Chrome/{major}.0.0.0 Pretender"); err != nil {
@@ -44,7 +44,7 @@ func TestOwnNameInEveryMode(t *testing.T) {
 		}}
 		f.SetMode(m)
 		for _, host := range strings.Fields(m.Get("identity.own_name_hosts")) {
-			if !wantsOwnName(&url.URL{Host: host}) {
+			if !f.wantsOwnName(&url.URL{Host: host}) {
 				t.Errorf("the table names %s, the code doesn't", host)
 			}
 		}
@@ -63,8 +63,11 @@ func TestOwnNameInEveryMode(t *testing.T) {
 				t.Errorf("%s, %s: hints beside its own name", info.Name, host)
 			}
 		}
+		if f.wantsOwnName(&url.URL{Host: "www.nytimes.com"}) != (info.Name == "native") {
+			t.Errorf("%s: whose name does www.nytimes.com get?", info.Name)
+		}
 		// The scripts of that page, and what the page asks other servers for.
-		ctx := WithDocument(t.Context(), &url.URL{Scheme: "https", Host: "accounts.google.com"})
+		ctx := f.WithDocument(t.Context(), &url.URL{Scheme: "https", Host: "accounts.google.com"})
 		if got := f.UserAgentFor(ctx, nil); got != GomiumUserAgent {
 			t.Errorf("%s: scripts read %s", info.Name, got)
 		}
@@ -72,13 +75,13 @@ func TestOwnNameInEveryMode(t *testing.T) {
 }
 
 func TestHintsOfModes(t *testing.T) {
-	m, err := mode.Builtin().Mode("chromium", "windows")
+	m, err := mode.Builtin().Mode("googlechrome159", "windows")
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, ok := hints(m.UserAgent(), m)
-	// As Chrome 159 sends them, without its own brand (tools/modecheck).
-	if !ok || got.UA != `"Chromium";v="159", "Not/A)Brand";v="8"` || got.FullVersion != `"159.0.8154.113"` || got.Platform != `"Windows"` || got.PlatformVersion != `"19.0.0"` || got.Arch != `"x86"` {
+	// As Google Chrome 159 sends them (tools/modecheck).
+	if !ok || got.UA != `"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"` || got.FullVersion != `"159.0.8154.113"` || got.Platform != `"Windows"` || got.PlatformVersion != `"19.0.0"` || got.Arch != `"x86"` {
 		t.Errorf("%+v", got)
 	}
 	if chromiumBrandList(159, "Google Chrome", "159", "159", false) != `"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"` {
@@ -98,7 +101,7 @@ func TestModeInRequests(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := New()
-	for _, name := range []string{"chromium", "native", "dev"} {
+	for _, name := range []string{mode.Default, "googlechrome159", "native", "dev"} {
 		m, err := mode.Builtin().Mode(name, "linux")
 		if err != nil {
 			t.Fatal(err)

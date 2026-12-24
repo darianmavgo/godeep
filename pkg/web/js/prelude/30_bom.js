@@ -610,6 +610,14 @@
   define(g, "Location", Location);
   const locationSetFromHistory = new WeakMap();
 
+  // moved tells the page that it is at another fragment: popstate now, with
+  // what the entry of the history has, hashchange in a task of its own.
+  const moved = (oldURL, newURL, state) => {
+    _int.__dispatchTo(g, new PopStateEvent("popstate", { state }));
+    if (oldURL !== newURL) g.setTimeout(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL })), 0);
+  };
+  let byPerson = false; // the change of the fragment
+
   function makeLocation(initial) {
     let cur = parseURL(initial || "about:blank");
     cur._raw = initial || "about:blank";
@@ -648,9 +656,14 @@
           cur.hash = nextHash;
           const newURL = curHref();
           cur._raw = newURL;
-          historyPush(null, newURL);
+          if (_int.__readyState !== "complete" && !byPerson) { // a page that is loading gets no entry more
+            histStack[histIdx] = { state: null, url: newURL };
+            host("replaceState", newURL);
+          } else {
+            historyPush(null, newURL);
+          }
           host("hash", nextHash);
-          _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL }));
+          moved(oldURL, newURL, null);
         },
         enumerable: true,
         configurable: false,
@@ -688,7 +701,7 @@
           if (isHashOnly) {
             host("replaceState", next.href);
             host("hash", next.hash);
-            _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: next.href }));
+            moved(oldURL, next.href, null);
             return;
           }
           host("navigateReplace", next.href);
@@ -704,7 +717,7 @@
   }
   // Assigning to window.location goes to that address ([PutForwards=href]).
   const pageLocation = makeLocation(initialURL);
-  _int.__goToHash = (h) => { pageLocation.hash = h; };
+  _int.__goToHash = (h) => { byPerson = true; try { pageLocation.hash = h; } finally { byPerson = false; } };
   Object.defineProperty(g, "location", {
     get: function location() { return pageLocation; },
     set: function location(v) { pageLocation.href = v; },
@@ -743,15 +756,17 @@
       delta = Math.trunc(delta) || 0;
       if (delta === 0) { host("reload"); return; }
       if (host("historyGo", delta) === true) return;
-      const ni = histIdx + delta;
-      if (ni < 0 || ni >= histStack.length) return;
-      histIdx = ni;
-      const entry = histStack[histIdx];
-      if (entry && entry.url) {
+      // The page is there in a task of its own, not when go returns.
+      g.setTimeout(() => {
+        const ni = histIdx + delta;
+        if (ni < 0 || ni >= histStack.length) return;
+        histIdx = ni;
+        const entry = histStack[histIdx], oldURL = g.location.href;
         goTo(entry.url);
         host("replaceState", entry.url);
-      }
-      _int.__dispatchTo(g, new PopStateEvent("popstate", { state: entry ? entry.state : null }));
+        const newURL = g.location.href;
+        moved(oldURL.split("#")[0] === newURL.split("#")[0] ? oldURL : newURL, newURL, entry.state);
+      }, 0);
     },
   };
   // The tab has gone to the i-th entry of this document.
@@ -762,8 +777,7 @@
     goTo(entry.url);
     const [a, b] = [new URL(old.url), new URL(entry.url)];
     if (a.hash !== b.hash) host("hash", b.hash);
-    g.dispatchEvent(new PopStateEvent("popstate", { state: historyState() }));
-    if (a.hash !== b.hash) g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: old.url, newURL: entry.url }));
+    moved(a.hash !== b.hash ? old.url : entry.url, entry.url, historyState());
   };
   // historyOf is what the methods of h work on. A page may use the methods of
   // a frame's History for its own, which it or another script has replaced: h
@@ -944,7 +958,7 @@
 
   // ---- navigator ----------------------------------------------------------
   // What the browser's mode says (pkg/web/mode).
-  const mode = JSON.parse(host("mode") || "{}");
+  const mode = { graphics: {}, network: {}, ...JSON.parse(host("mode") || "{}") };
   _int.__mode = mode;
   const ua = host("userAgent") || "";
   class MediaStreamTrack extends EventTarget {
@@ -992,13 +1006,6 @@
   define(g, "MediaStreamTrack", MediaStreamTrack);
   define(g, "MediaStream", MediaStream);
 
-  function __extractConstraintNum(c, key, def) {
-    if (!c || typeof c !== "object") return def;
-    const v = c[key];
-    if (typeof v === "number") return v;
-    if (v && typeof v === "object") return Number(v.exact ?? v.ideal ?? def) || def;
-    return def;
-  }
   const mediaDevices = Object.assign(new EventTarget(), {
     enumerateDevices() {
       const raw = host("mediaEnumerate");
@@ -1014,24 +1021,8 @@
       const wantVideo = !!constraints.video;
       const wantAudio = !!constraints.audio;
       if (!wantVideo && !wantAudio) return Promise.reject(new TypeError("Failed to execute 'getUserMedia' on 'MediaDevices': At least one of audio and video must be requested"));
-      const w = __extractConstraintNum(constraints.video, "width", 640);
-      const h = __extractConstraintNum(constraints.video, "height", 360);
-      const fps = __extractConstraintNum(constraints.video, "frameRate", 30);
-      const raw = host("mediaGetUserMedia", wantVideo, wantAudio, w, h, fps);
-      if (typeof raw === "string" && raw) {
-        try {
-          const descs = JSON.parse(raw);
-          const tracks = descs.map((d) => new MediaStreamTrack(d.kind, d.label, {
-            id: d.id,
-            hostBacked: true,
-            settings: d.kind === "video"
-              ? { width: d.width, height: d.height, frameRate: d.frameRate }
-              : { sampleRate: d.sampleRate, channelCount: 1 },
-          }));
-          return Promise.resolve(new MediaStream(tracks));
-        } catch (_) {}
-      }
-      return Promise.reject(new DOMException("Requested device not found", "NotFoundError"));
+      // Nobody can be asked yet, so the answer is no.
+      return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
     },
     getDisplayMedia() { return Promise.reject(new DOMException("NotAllowedError", "NotAllowedError")); },
     getSupportedConstraints() { return { width: true, height: true, frameRate: true, facingMode: true, deviceId: true, echoCancellation: true, noiseSuppression: true }; },
@@ -1176,16 +1167,16 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || "prompt" },
+        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$/.test(String(desc.name)) ? "denied" : "prompt") },
       });
       return Promise.resolve(st);
     }
   }
   class NetworkInformation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get effectiveType() { return "4g"; }
-    get downlink() { return 10; }
-    get rtt() { return 50; }
+    get effectiveType() { return mode.network.effective_type; }
+    get downlink() { return +mode.network.downlink; }
+    get rtt() { return +mode.network.rtt; }
     get saveData() { return false; }
   }
   _int.__defineHandlers(NetworkInformation.prototype, ["onchange"]);
@@ -1196,7 +1187,7 @@
   }
   class StorageManager {
     constructor() { throw new TypeError("Illegal constructor"); }
-    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0 }); }
+    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0, usageDetails: {} }); }
     persisted() { return Promise.resolve(false); }
     persist() { return Promise.resolve(false); }
   }
@@ -1279,7 +1270,7 @@
     cookieEnabled: true,
     // HTML Â§8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
     get hardwareConcurrency() { return navCPUs; },
-    deviceMemory: mode.memory || 8,
+    deviceMemory: mode.memory,
     // Pointer Events Â§11: no touch screen on the desktop targets.
     get maxTouchPoints() { return 0; },
     doNotTrack: null,
@@ -3607,16 +3598,18 @@
         case 0x1F01: return "WebKit WebGL";
         case 0x1F02: return this._version === 2 ? "WebGL 2.0 (OpenGL ES 3.0 Chromium)" : "WebGL 1.0 (OpenGL ES 2.0 Chromium)";
         case 0x8B8C: return this._version === 2 ? "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)" : "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)";
-        case 0x9245: return "Google Inc. (Apple)";
-        case 0x9246: return "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)";
-        case 0x0D33: case 0x851C: case 0x84E8: return 16384;
-        case 0x0D3A: return new Int32Array([16384, 16384]);
+        case 0x9245: return mode.graphics.vendor;
+        case 0x9246: return mode.graphics.renderer;
+        case 0x0D33: case 0x84E8: return +mode.graphics.max_texture;
+        case 0x851C: return 16384;
+        case 0x0D3A: return new Int32Array([+mode.graphics.max_viewport, +mode.graphics.max_viewport]);
         case 0x846E: return new Float32Array([1, 1]);
-        case 0x846D: return new Float32Array([1, 511]);
+        case 0x846D: return new Float32Array([1, +mode.graphics.max_point]);
         case 0x8869: case 0x8872: case 0x8B4C: return 16;
         case 0x8B4D: return 32;
-        case 0x8DFB: case 0x8DFD: return 1024;
-        case 0x8DFC: return 31;
+        case 0x8DFB: return +mode.graphics.max_vertex_uniforms;
+        case 0x8DFD: return +mode.graphics.max_fragment_uniforms;
+        case 0x8DFC: return +mode.graphics.max_varyings;
         case 0x0D52: case 0x0D53: case 0x0D54: case 0x0D50: return 8;
         case 0x0D55: return this._attrs.alpha ? 8 : 0;
         case 0x0D56: return this._attrs.depth ? 24 : 0;

@@ -61,6 +61,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		ask := fetch.Request{Method: http.MethodGet, URL: norm}
 		if from.Origin != "" {
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
+			ask.Unasked = from.Alone
 		}
 		if source {
 			res, err := f.Do(load, ask)

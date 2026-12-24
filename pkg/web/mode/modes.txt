@@ -6,12 +6,17 @@
 #					yes, partly, no (it is only written down), fixed (no mode can change it)
 #	KEY[@PLATFORM] VALUE		of the mode above it; PLATFORM: windows, macos or linux
 #
-# Fields are separated by tabs. Sources are files of Chromium 159.0.8154.113.
-mode	chromium	-	As Chromium 159: its own default values
+# Fields are separated by tabs. Sources are files of Chromium 162.0.8227.0.
+mode	chromium162	-	Chromium 162.0.8227.0: its own default values
+
+key	pinned.source	yes	chrome/VERSION	the version of chromium/src that every value below was read in; another version is another mode
+pinned.source	162.0.8227.0
+key	pinned.binary	yes	chrome/VERSION	the program that tools/modecheck and tools/webref compare with; they refuse others
+pinned.binary	Chromium 162.0.8227.0, 64 bit, for Windows, built from that source (no Google branding)
 
 key	identity.version	yes	chrome/VERSION	the full version; the User-Agent has only its first part
-identity.version	159.0.8154.113
-key	identity.brand	yes	components/embedder_support/user_agent_utils.cc	the product beside "Chromium" in Sec-CH-UA; a Chromium build has none, Google's has "Google Chrome"
+identity.version	162.0.8227.0
+key	identity.brand	yes	components/embedder_support/user_agent_utils.cc	the product beside "Chromium" in Sec-CH-UA; a Chromium build has none, Google's has "Google Chrome"; Google Chrome differs from Chromium here
 identity.brand	
 key	identity.user_agent	yes	components/embedder_support/user_agent_utils.cc	{os} is identity.os, {major} the first part of identity.version
 identity.user_agent	Mozilla/5.0 ({os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36
@@ -20,7 +25,9 @@ identity.os@windows	Windows NT 10.0; Win64; x64
 identity.os@macos	Macintosh; Intel Mac OS X 10_15_7
 identity.os@linux	X11; Linux x86_64
 key	identity.own_name_hosts	fixed	pkg/web/fetch/ownname.go	Gomium says its own name there, on purpose: Google asks browsers to be truthful where people sign in
-identity.own_name_hosts	accounts.google.com nytimes.com www.nytimes.com
+identity.own_name_hosts	accounts.google.com
+key	identity.more_own_name_hosts	yes	pkg/web/fetch/ownname.go	other hosts where Gomium says its own name; Chromium has no such thing
+identity.more_own_name_hosts	
 key	navigator.webdriver	fixed	third_party/blink/renderer/core/frame/navigator.cc	true whenever a program drives the browser
 navigator.webdriver	the truth
 key	navigator.platform	yes	third_party/blink/renderer/core/frame/navigator_id.cc	
@@ -30,7 +37,7 @@ navigator.platform@linux	Linux x86_64
 key	navigator.device_memory	partly	third_party/blink/common/device_memory/approximated_device_memory.cc	Chromium: this computer's memory in GB, a power of 2 from 2 to 32; Gomium doesn't ask the computer
 navigator.device_memory	8
 key	navigator.global_privacy_control	yes	third_party/blink/renderer/core/frame/navigator.idl	whether scripts see it at all
-navigator.global_privacy_control	false
+navigator.global_privacy_control	true
 key	hints.platform	yes	components/embedder_support/user_agent_utils.cc	
 hints.platform@windows	Windows
 hints.platform@macos	macOS
@@ -107,27 +114,94 @@ key	cookies.lax_post_seconds	yes	net/cookies/cookie_constants.cc	kLaxAllowUnsafe
 cookies.lax_post_seconds	120
 key	cache.kept	yes	net/http/http_cache.cc	whether answers are used again
 cache.kept	true
-key	cache.megabytes	no	net/disk_cache/cache_util.cc	kDefaultCacheSize; up to 2.5 times that on a large disk
-cache.megabytes	80
+key	cache.megabytes	partly	net/disk_cache/cache_util.cc	PreferredCacheSize with 2 to 20 GB free; Chromium goes by the free space, up to 320 on Windows and 1280 elsewhere
+cache.megabytes@windows	200
+cache.megabytes@macos	800
+cache.megabytes@linux	800
 key	storage.local_megabytes	partly	components/services/storage/dom_storage/dom_storage_constants.h	kPerStorageAreaQuota; the same in Gomium, but not read from here
 storage.local_megabytes	10
-key	storage.quota_bytes	partly	storage/browser/quota/quota_settings.cc	Chromium: 60% of the disk; Gomium tells this fixed number
+key	storage.quota_bytes	partly	storage/browser/quota/quota_manager_impl.cc	CalculateReportedQuota: 10 GiB and what the site uses, less on a small disk; Gomium says 10 GiB, and always 0 as what is used
 storage.quota_bytes	10737418240
 
-key	permission.accelerometer	yes	components/content_settings/core/browser/content_settings_registry.cc	what navigator.permissions says before anyone was asked
-permission.accelerometer	granted
+key	permission.accelerometer	yes	components/content_settings/core/browser/content_settings_registry.cc	what navigator.permissions says before anyone was asked. The source says granted; a build without Google's branding also runs the experiments of testing/variations/fieldtrial_testing_config.json, SensorsAskByDefault among them
+permission.accelerometer	prompt
 key	permission.gyroscope	yes	components/content_settings/core/browser/content_settings_registry.cc	
-permission.gyroscope	granted
+permission.gyroscope	prompt
 key	permission.magnetometer	yes	components/content_settings/core/browser/content_settings_registry.cc	
-permission.magnetometer	granted
+permission.magnetometer	prompt
 key	permission.background-sync	yes	components/content_settings/core/browser/content_settings_registry.cc	
 permission.background-sync	granted
 key	permission.clipboard-write	yes	components/content_settings/core/browser/content_settings_registry.cc	
 permission.clipboard-write	granted
-key	window.chrome.runtime	yes	extensions/renderer/native_extension_bindings_system.cc	there only if an extension can be reached from the page
-window.chrome.runtime	false
+key	window.chrome.runtime	yes	extensions/renderer/native_extension_bindings_system.cc	there if an extension can be reached from the page; in the plain build of 162 it is, with those experiments
+window.chrome.runtime	true
 
-mode	native	chromium	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own
+key	dns.cache_seconds	yes	net/dns/host_resolver_manager_job.cc	kCacheEntryTTLSeconds, for names that the system looked up
+dns.cache_seconds	60
+key	http3.broken_seconds	yes	net/http/broken_alternative_services.cc	kDefaultBrokenAlternativeProtocolDelay: how long HTTP/3 is left after it failed, twice as long each time until it works, at most 2 days
+http3.broken_seconds	300
+key	network.effective_type	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	navigator.connection; Chromium measures these three, Gomium doesn't
+network.effective_type	4g
+key	network.downlink	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	10 is the most that Chromium says
+network.downlink	10
+key	network.rtt	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	milliseconds; as network.effective_type
+network.rtt	50
+key	graphics.vendor	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	WebGL's UNMASKED_VENDOR; Chromium asks the graphics card. Here: an M1 Pro on macOS, elsewhere SwiftShader, which draws without a card
+graphics.vendor@windows	Google Inc. (Google)
+graphics.vendor@macos	Google Inc. (Apple)
+graphics.vendor@linux	Google Inc. (Google)
+key	graphics.renderer	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	UNMASKED_RENDERER, as graphics.vendor
+graphics.renderer@windows	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+graphics.renderer@macos	ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)
+graphics.renderer@linux	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+key	graphics.max_texture	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	this and the rest of graphics: the limits of the same graphics card
+graphics.max_texture	8192
+graphics.max_texture@macos	16384
+key	graphics.max_viewport	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
+graphics.max_viewport@windows	8192
+graphics.max_viewport@macos	16384
+graphics.max_viewport@linux	8192
+key	graphics.max_point	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
+graphics.max_point@windows	1023
+graphics.max_point@macos	511
+graphics.max_point@linux	1023
+key	graphics.max_vertex_uniforms	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
+graphics.max_vertex_uniforms	4096
+graphics.max_vertex_uniforms@macos	1024
+key	graphics.max_fragment_uniforms	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
+graphics.max_fragment_uniforms	4096
+graphics.max_fragment_uniforms@macos	1024
+key	graphics.max_varyings	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
+graphics.max_varyings	31
+key	search.name	no	third_party/search_engines_data/resources/definitions/prepopulated_engines.json	the default search engine, as the address bar and the new tab page name it
+search.name	Google
+key	search.url	no	components/search_engines/template_url.cc	what the address bar opens. {q} is the text, {typed} what was typed before a suggestion was taken. Chromium also adds gs_lcrp, its statistics of the suggestions, after oq, and source=chrome.ob only from a new tab or a page of results
+search.url	https://www.google.com/search?q={q}&oq={typed}&sourceid=chrome&ie=UTF-8
+key	search.suggest_url	no	components/search_engines/template_url.cc	what is asked while one types: {cursor} is where the cursor is in the text. Chromium adds the kind of input, of page, a session and the key of its build, if it has one
+search.suggest_url	https://www.google.com/complete/search?client=chrome-omni&gs_ri=chrome-ext-ansg&xssi=t&q={q}&cp={cursor}&gs_rn=42
+key	search.new_tab	no	chrome/common/webui_url_constants.h	the page of a new tab; its address isn't shown
+search.new_tab	chrome://new-tab-page/
+
+key	media.h264	yes	build/config/features.gni	H.264 and HEVC, if there is a decoder for them. proprietary_codecs, a build option: a plain Chromium has none of them, Google Chrome all
+media.h264	false
+key	media.aac	yes	build/config/features.gni	AAC and HE-AAC: proprietary_codecs too
+media.aac	false
+key	limits.answer_megabytes	no	pkg/web/fetch/fetch.go	the longest answer that is kept whole; Chromium has no limit, Gomium 32 (MaxBody): everything runs in one address space
+limits.answer_megabytes	none
+key	limits.socket_message_megabytes	no	pkg/web/content/websocket.go	the longest WebSocket message; Gomium 64
+limits.socket_message_megabytes	none
+key	limits.site_files_megabytes	no	pkg/web/content/filesystem.go	a site's files; Chromium: the quota, Gomium 1024
+limits.site_files_megabytes	the quota
+key	limits.cache_storage_megabytes	no	pkg/web/content/cachestorage.go	the Cache interface; Gomium 256 for all sites together
+limits.cache_storage_megabytes	the quota
+
+mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own
+search.name	DuckDuckGo
+search.url	https://duckduckgo.com/?q={q}
+search.suggest_url	
+search.new_tab	chrome://newtab/
+media.h264	true
+media.aac	true
 identity.version	136.0.0.0
 identity.brand	Google Chrome
 identity.os@windows	Macintosh; Intel Mac OS X 10_15_7
@@ -158,7 +232,32 @@ permission.magnetometer	prompt
 permission.background-sync	prompt
 permission.clipboard-write	prompt
 window.chrome.runtime	true
+identity.more_own_name_hosts	nytimes.com www.nytimes.com
+cache.megabytes	1024
+dns.cache_seconds	300
+http3.broken_seconds	600
+graphics.vendor	Google Inc. (Apple)
+graphics.renderer	ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)
+graphics.max_texture	16384
+graphics.max_viewport	16384
+graphics.max_point	511
+graphics.max_vertex_uniforms	1024
+graphics.max_fragment_uniforms	1024
+graphics.max_varyings	31
 
-mode	dev	chromium	For work on Gomium and on sites: its own name, and nothing kept in the cache
+mode	googlechrome159	chromium162	Google Chrome 159.0.8154.113: with H.264 and AAC, its own name, and what 162 changed as it was
+pinned.source	159.0.8154.113
+pinned.binary	Google Chrome 159.0.8154.113, 64 bit, for Windows, as Google ships it
+identity.version	159.0.8154.113
+identity.brand	Google Chrome
+media.h264	true
+media.aac	true
+navigator.global_privacy_control	false
+permission.accelerometer	granted
+permission.gyroscope	granted
+permission.magnetometer	granted
+window.chrome.runtime	false
+
+mode	dev	chromium162	For work on Gomium and on sites: its own name, and nothing kept in the cache
 identity.user_agent	gomium
 cache.kept	false

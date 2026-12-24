@@ -30,8 +30,8 @@ func TestBuiltin(t *testing.T) {
 			}
 		}
 	}
-	m, _ := b.Mode("chromium", "windows")
-	if got := m.UserAgent(); got != "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36" {
+	m, _ := b.Mode(Default, "windows")
+	if got := m.UserAgent(); got != "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36" {
 		t.Error(got)
 	}
 	m, _ = b.Mode("native", "windows")
@@ -82,5 +82,27 @@ func TestOwnModeAndCompare(t *testing.T) {
 	b.Modes[0].Parent = "mine"
 	if _, err := b.Mode("mine", "linux"); err == nil {
 		t.Error("a mode that is its own parent")
+	}
+}
+
+// What a mode is made from is of one version, and so is its name.
+func TestPinned(t *testing.T) {
+	for name, version := range map[string]string{"chromium162": "162.0.8227.0", "googlechrome159": "159.0.8154.113"} {
+		m, err := Builtin().Mode(name, "windows")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Get("pinned.source") != version || m.Get("identity.version") != version || !strings.Contains(m.Get("pinned.binary"), version) {
+			t.Errorf("%s: %q, %q, %q", name, m.Get("pinned.source"), m.Get("identity.version"), m.Get("pinned.binary"))
+		}
+		if google := name == "googlechrome159"; google != m.Bool("media.h264") || google != m.Bool("media.aac") || google != (m.Get("identity.brand") == "Google Chrome") {
+			t.Errorf("%s has the other's formats or name", name)
+		}
+	}
+	if Renamed("chromium") != "chromium162" || Renamed("native") != "native" {
+		t.Error("the first name isn't carried over")
+	}
+	if d := Differences(); len(d) == 0 || d[0].Reference == "" {
+		t.Error("nothing measured")
 	}
 }

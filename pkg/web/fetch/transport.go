@@ -23,7 +23,6 @@ import (
 
 const (
 	transportBufSize   = 64 << 10 // 64 KiB read/write buffers (vs Go's 4 KiB default)
-	dnsCacheTTL        = 5 * time.Minute
 	preconnectCooldown = 60 * time.Second
 )
 
@@ -33,12 +32,13 @@ type dnsEntry struct {
 }
 
 type dnsCache struct {
+	keep    time.Duration // how long an answer is used
 	mu      sync.RWMutex
 	entries map[string]dnsEntry
 }
 
-func newDNSCache() *dnsCache {
-	return &dnsCache{entries: make(map[string]dnsEntry, 64)}
+func newDNSCache(keep time.Duration) *dnsCache {
+	return &dnsCache{keep: keep, entries: make(map[string]dnsEntry, 64)}
 }
 
 func (c *dnsCache) lookup(ctx context.Context, host string) ([]string, error) {
@@ -62,7 +62,7 @@ func (c *dnsCache) lookup(ctx context.Context, host string) ([]string, error) {
 				}
 			}
 		}
-		c.entries[host] = dnsEntry{addrs: addrs, expires: now.Add(dnsCacheTTL)}
+		c.entries[host] = dnsEntry{addrs: addrs, expires: now.Add(c.keep)}
 		c.mu.Unlock()
 	}
 	return addrs, nil

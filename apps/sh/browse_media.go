@@ -59,9 +59,10 @@ func (d *pageDecoder) DecodeAt(ctx context.Context, b []byte, at time.Duration) 
 
 // pageVP9 reports whether pages may play VP9 on the hardware decoder. They may
 // not since 2026-12-24: the M1 Pro reset itself twice that night while Gomium
-// played VP9 on it (drivers/apple/avd), which H.264 has never done. Pages are
-// told that VP9 isn't supported, so that YouTube sends H.264. Until the cause
-// is found this turns it on, for windows opened afterwards:
+// played VP9 on it (drivers/apple/avd), which H.264 has never done. Software
+// decodes it instead, and pages are told not to stream it, so that YouTube
+// sends H.264. Until the cause is found this turns it on, for windows opened
+// afterwards:
 //
 //	settings set pkg.godeep/apps/gomium vp9 true
 func pageVP9(ctx context.Context, env Env) bool {

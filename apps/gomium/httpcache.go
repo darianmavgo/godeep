@@ -16,15 +16,11 @@ import (
 // CacheConfig is gomium's cache setting, kept in godeep.db as
 // settings.ForPackage[CacheConfig](st, ConfigPackage), key "cache".
 type CacheConfig struct {
-	MaxBytes int64 `json:"max_bytes"` // evict least recently used past this; 0: DefaultCacheBytes
+	MaxBytes int64 `json:"max_bytes"` // evict least recently used past this; 0: the mode's cache.megabytes (less on a FAT volume: settings.Store.MaxCacheFile)
 }
 
 // ConfigPackage is the import path gomium's settings are kept under.
 const ConfigPackage = "godeep/apps/gomium"
-
-// DefaultCacheBytes is the cache's size without a CacheConfig (less on a
-// FAT volume: settings.Store.MaxCacheFile).
-const DefaultCacheBytes = 1 << 30
 
 // keyPrefix keeps the answers apart from what else is in the hash table.
 const keyPrefix = "http "
@@ -44,7 +40,7 @@ func (d diskCache) SetMeta(key string, meta []byte) { d.f.SetMeta(keyPrefix+key,
 // goroutine of the process. stop, once f makes no more requests, has the rest
 // written; the channel it returns is closed after that.
 func KeepOnDisk(f *fetch.Fetcher, st *settings.Store, start func(name string, fn func(context.Context))) (stop func() <-chan struct{}) {
-	file := st.Hash().File(func(ctx context.Context) int64 { return cacheBytes(ctx, st) })
+	file := st.Hash().File(func(ctx context.Context) int64 { return cacheBytes(ctx, f, st) })
 	start("gomium-cache-read", file.Read)
 	start("gomium-cache-write", file.Write)
 	f.Keeper = diskCache{file}
@@ -55,8 +51,8 @@ func KeepOnDisk(f *fetch.Fetcher, st *settings.Store, start func(name string, fn
 }
 
 // cacheBytes is the configured cache size, within what the volume allows.
-func cacheBytes(ctx context.Context, st *settings.Store) int64 {
-	want := int64(DefaultCacheBytes)
+func cacheBytes(ctx context.Context, f *fetch.Fetcher, st *settings.Store) int64 {
+	want := int64(f.Mode().Int("cache.megabytes")) << 20
 	if cfg, ok, err := settings.ForPackage[CacheConfig](st, ConfigPackage).Get(ctx, "cache"); err == nil && ok && cfg.MaxBytes > 0 {
 		want = cfg.MaxBytes
 	}

@@ -278,7 +278,9 @@ func (w *Tab) referral(push bool) (from content.Referral) {
 	if w.froms == nil {
 		w.froms = map[int]content.Referral{}
 	}
-	w.froms[w.at] = from
+	again := from
+	again.Alone = false // reload and Back are the user's
+	w.froms[w.at] = again
 	return from
 }
 

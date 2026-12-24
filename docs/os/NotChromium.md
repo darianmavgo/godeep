@@ -47,6 +47,13 @@ Not Chromium's way yet, found while deleting:
 - The source of a page (`view-source:`, Ctrl+U) doesn't remember "Line wrap".
 - A film whose coding only a hardware decoder has (H.264, on a machine without
   one) plays its sound alone.
+- In the mode `googlechrome159` on a Mac whose hardware decodes H.264, `MediaSource.isTypeSupported`,
+  `addSourceBuffer` and `decodingInfo` say no to VP9 and AV1, where Chrome says yes. YouTube
+  prefers them to H.264, and software decodes them: the hardware's VP9 is off (`pageVP9`) since
+  the Mac reset itself twice while it ran, and it has no AV1. `canPlayType` says yes, and files
+  play. In `chromium162`, which has no H.264, all of them say yes.
+- Videos of more than 1920x1080 are refused by type (`canPlayType`, `isTypeSupported`), where
+  Chromium says yes: software isn't known to be fast enough for them.
 
 ## Pure Go
 
@@ -68,7 +75,7 @@ it; the SQLite files that bookmarks, history and links name open in Sqliter.
 - What a browser needs from its system: Gio's window, the network, storage in
   godeep.db, sound with its speaker protection, the hardware video decoder.
 - `webterm`, `tools/webref`, `livecmp`, `look` and the selftests: they test it.
-- Its own honest name, in every mode ([BrowserModes.md](BrowserModes.md)), at `accounts.google.com` and `nytimes.com`
+- Its own honest name, in every mode ([BrowserModes.md](BrowserModes.md)), at `accounts.google.com`
   (`pkg/web/fetch/ownname.go`).
 - DuckDuckGo for searches: it is on Chromium's own list of engines, and Google
   answers the browser's searches with a CAPTCHA (`gomiumgio/startpage.go:30-36`).

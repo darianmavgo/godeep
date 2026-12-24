@@ -27,6 +27,8 @@ func (p *Page) modeForScripts() string {
 		"quota":    m.Int("storage.quota_bytes"),
 		"allowed":  m.Under("permission."),
 		"runtime":  m.Bool("window.chrome.runtime"),
+		"graphics": m.Under("graphics."),
+		"network":  m.Under("network."),
 	})
 	return string(b)
 }
