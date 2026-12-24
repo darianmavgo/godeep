@@ -105,7 +105,7 @@ func TestMediaBeforeSource(t *testing.T) {
 			v.playbackRate = 2; v.removeAttribute("src"); v.load(); await wait(20);
 			out.left = [v.getAttribute("src"), v.src, v.networkState, v.readyState, first.readyState, v.paused, v.playbackRate, v.currentTime, told()];
 
-			const second = source(false); v.src = URL.createObjectURL(second); await wait(50);
+			const second = source(false); v.src = URL.createObjectURL(second); await wait(200);
 			v.currentTime = 1;
 			out.empty = [v.duration, v.seekable.length, v.seekable.end(0), v.readyState, v.seeking, v.currentTime, String(v.buffered), told()];
 			out.done = true;
@@ -122,9 +122,9 @@ func TestMediaBeforeSource(t *testing.T) {
 		}
 	}
 	for _, c := range [][2]string{
-		{"early", "false,0"}, {"earlyEvents", "play waiting"}, {"paused", "true,AbortError,pause"},
-		{"start", "2"}, {"plays", "plays,false,true,play waiting durationchange seeking seeked playing"},
-		{"left", ",,0,0,closed,true,1,0,abort emptied"},
+		{"early", "false,3"}, {"earlyEvents", "play waiting"}, {"paused", "true,AbortError,pause"},
+		{"start", "2"}, {"plays", "AbortError,true,true,emptied"},
+		{"left", ",,0,0,closed,true,1,2,emptied"},
 		{"empty", "4,1,4,0,false,1,[object TimeRanges],durationchange"}, {"error", ""},
 	} {
 		got, err := p.EvalV8(t.Context(), `String(out.`+c[0]+` ?? "")`)

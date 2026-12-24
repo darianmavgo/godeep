@@ -202,7 +202,11 @@ func TestMediaFilesPlay(t *testing.T) {
 		{local, "beep.mp3", true},
 		{local, "gone.mp3", false},
 	} {
-		p, err := LoadHTMLWithOptions(t.Context(), c.page, `<!doctype html><video id=v controls width=400 height=200><source src="`+c.src+`"></video>
+		video := `<video id=v controls width=400 height=200><source src="` + c.src + `"></video>`
+		if !c.plays { // a source that fails would leave the video without an error
+			video = `<video id=v controls width=400 height=200 src="` + c.src + `"></video>`
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), c.page, `<!doctype html>`+video+`
 			<script>const v = document.getElementById("v"); globalThis.log = []; for (const e of ["play", "playing", "seeked", "error"]) v.addEventListener(e, () => log.push(e))</script>`,
 			Options{ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
 		if err != nil {

@@ -1,0 +1,40 @@
+addtrack captions true
+addtrack metadata true
+change
+load 2 showing captions en English 4
+["first",0,0.3,"Bear is <b>coming</b> &amp; <i.a.b>soon</i>","","auto",true,null,"auto",null,100,"center"]
+["second",0.2,1,"<v.loud Mary Ann>Hi</v> <c>there\ntwo &lt;lines&gt;","",-2,true,null,20,null,50,"start"]
+["third",2,5,"<ruby>base<rt>top</rt></ruby> <lang en-GB>colour</lang> <x>none</x>","rl",10,false,null,"auto",null,100,"center"]
+["",9,10,"no empty line before","","auto",true,null,"auto",null,100,"center"]
+Bear is <b>coming</b> &amp; <i class="a b">soon</i>
+<span title="Mary Ann" class="loud">Hi</span> <span>there
+two &lt;lines&gt;</span>
+<ruby>base<rt>top</rt></ruby> <span lang="en-GB">colour</span> none
+no empty line before
+change
+error 3 0
+enter first 1
+cuechange first
+enter second 2
+cuechange first,second
+exit first
+cuechange second
+paused true
+exit second
+cuechange 
+enter third 1
+cuechange third
+seeked 1
+ 
+change
+removetrack metadata 1
+hidden y,x
+x,y
+NotFoundError
+TypeError
+IndexSizeError
+TypeError
+TypeError
+addtrack subtitles true
+change
+done

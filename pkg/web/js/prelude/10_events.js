@@ -284,6 +284,13 @@
     ev[X].type = type;
   }
 
+  // window.event is what a listener is hearing now. An event in a shadow tree
+  // isn't told of. A page may have an event of its own.
+  let now = null;
+  Object.defineProperty(g, "event", { configurable: true, enumerable: true,
+    get() { return now === null || now[X].current?.nodeType === 1 && _int.__inShadow?.(now[X].current) ? undefined : now; },
+    set(v) { Object.defineProperty(g, "event", { value: v, writable: true, configurable: true, enumerable: true }); } });
+
   // invokeType reports whether target has a listener for the event.
   function invokeType(target, ev, phase) {
     let found = false;
@@ -294,6 +301,8 @@
     ev[X].current = target;
     ev[X].phase = phase;
     if (list && list.length) {
+      const was = now;
+      now = ev;
       for (const l of list.slice()) {
         if (l.removed) continue;
         if (phase === 1 && !l.capture) continue;
@@ -312,6 +321,7 @@
         ev[X].passive = false;
         if (ev[X].stopNow) break;
       }
+      now = was;
     }
     return found;
   }

@@ -562,6 +562,10 @@
   // A node of a frame has what a script calls of this page's Node.prototype on
   // it done by its own.
   const farThis = (o) => o && !o[ID] && _int.__isFar(o);
+  // What media.js wants to know of: (element, what, more).
+  let onMedia = null;
+  _int.__onMedia = (fn) => { onMedia = fn; };
+  const plays = (e) => e[LN] === "video" || e[LN] === "audio";
   let anyXML = false; // whether a document was made from XML
   class Node extends EventTarget {
     get nodeType() { checkNode(this); return this[NT]; }
@@ -635,9 +639,12 @@
         oldWho = oldParent && watched(oldParent, "childList");
         if (oldWho) { oldPrev = c.previousSibling; oldNext = c.nextSibling; }
       }
+      const media = onMedia !== null && (c[LN] === "source" || c[LN] === "track") && c[NS] === "", from = media ? c.parentNode : null;
+      if (from && plays(from)) onMedia(from, "-child", c);
       const res = call("insert", checkNode(this), c[ID], idOf(ref), registry.size > 0);
       const flags = typeof res === "number" ? res : res[0];
       const begun = flags === 3 && begin();
+      if (media && plays(this)) onMedia(this, "+child", c);
       if (flags & 1) disconnected(c);
       if (oldWho) record("childList", oldParent, { removedNodes: [c], previousSibling: oldPrev, nextSibling: oldNext });
       if (who && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
@@ -656,6 +663,7 @@
       const wasConnected = c[NT] === 1 && registry.size > 0 && rawD("connected", c[ID]);
       const who = watched(this, "childList");
       const next = who && c.nextSibling, prev = who && c.previousSibling;
+      if (onMedia !== null) onMedia(this, "-child", c);
       D("remove", c[ID]);
       if (wasConnected) disconnected(c);
       if (who) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
@@ -839,6 +847,7 @@
     get adoptedStyleSheets() { return _int.__adopted(this); }
     set adoptedStyleSheets(v) { _int.__adopt(this, v); }
   }
+  _int.__inShadow = (n) => n.getRootNode() instanceof ShadowRoot;
   for (const [n, C] of Object.entries({ CharacterData, Text, Comment, DocumentType, DocumentFragment, ShadowRoot })) define(g, n, C);
   Object.defineProperty(Text.prototype, "assignedSlot", { get() { return slotOf(this, true); }, enumerable: true, configurable: true });
   define(g, "CDATASection", Text);
@@ -911,6 +920,7 @@
     call("setInnerHTML", n[ID], html);
     const begun = begin();
     if (gone) left(n, gone);
+    if (onMedia !== null && plays(n)) onMedia(n, "~child");
     if (who) {
       const added = kidsOf(n);
       if (removed.length || added.length) record("childList", n, { removedNodes: removed, addedNodes: added });
@@ -1242,10 +1252,14 @@
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
       D("setAttr", checkNode(this), n, v);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
+      if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
       if (mine) react(this, def.attribute, [low, old, v, null]);
       if (relink || tag === "img" && (low === "src" && v !== "" || low === "srcset" || low === "sizes" && this.hasAttribute("srcset"))) __host("resource", this[ID]);
     }
-    setAttributeNS(ns, n, v) { if (this.ownerDocument[NS] === "xml") return setAttr(this, n, v); setAttr(this, String(n).replace(/^.*:/, ""), v); }
+    setAttributeNS(ns, n, v) {
+      if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
+      if (this.ownerDocument[NS] === "xml") return setAttr(this, n, v); setAttr(this, String(n).replace(/^.*:/, ""), v);
+    }
     removeAttribute(n) {
       n = String(n);
       const low = this[NS] === "" ? n.toLowerCase() : n, def = this[DEF];
@@ -2402,7 +2416,7 @@
   });
 
   // media: what elements answer until pkg/web/content/media.js adds playback.
-  const Media = html("HTMLMediaElement", [], [["src", "url"], ["autoplay", "bool"], ["controls", "bool"], ["loop", "bool"], ["muted", "bool"], ["preload"], ["crossOrigin", "", "crossorigin"]]);
+  const Media = html("HTMLMediaElement", [], [["src", "url"], ["autoplay", "bool"], ["controls", "bool"], ["loop", "bool"], ["muted", "bool"], ["preload"]]);
   Object.assign(Media.prototype, {
     play() { return Promise.reject(new DOMException("media playback is not supported yet", "NotSupportedError")); },
     pause() {}, load() {}, canPlayType() { return ""; }, fastSeek() {}, setSinkId() { return Promise.resolve(); },
@@ -2440,7 +2454,7 @@
   Video.prototype.requestVideoFrameCallback = function () { return 0; };
   Video.prototype.getVideoPlaybackQuality = function () { return { droppedVideoFrames: 0, totalVideoFrames: 0 }; };
   html("HTMLAudioElement", ["audio"], null, class HTMLAudioElement extends Media {});
-  define(g, "Audio", function Audio(src) { const a = g.document.createElement("audio"); if (src) a.src = src; return a; });
+  define(g, "Audio", function Audio(src) { const a = g.document.createElement("audio"); a.preload = "auto"; if (src !== undefined) a.src = src; return a; });
   html("HTMLTrackElement", ["track"], [["src", "url"], ["kind"], ["label"], ["srclang"], ["default", "bool"]]);
 
   const Canvas = html("HTMLCanvasElement", ["canvas"], [["width", "int"], ["height", "int"]]);

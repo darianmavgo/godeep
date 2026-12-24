@@ -34,6 +34,9 @@ import (
 //go:embed media.js
 var mediaJS string
 
+//go:embed tracks.js
+var tracksJS string
+
 // SoundFunc plays the stereo sound that next returns, at soundRate samples a
 // second, until next reports false or ctx ends.
 type SoundFunc func(ctx context.Context, next func() (left, right float64, ok bool)) error
@@ -144,6 +147,7 @@ type mediaPlayer struct {
 	eos       bool          // endOfStream, or a whole file
 	lengthSet bool          // the page said how long it is
 	fed       bool          // something was appended since the last progress event
+	waits     bool          // for text tracks
 
 	// The clock: base at since, moving while running.
 	base    time.Duration
@@ -215,11 +219,18 @@ func (p *Page) startMedia() error {
 	if err != nil {
 		return err
 	}
+	tracks, err := iso.EvalInternal(ctx, tracksJS, "tracks.js")
+	if err != nil {
+		return err
+	}
 	host := value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		return p.mediaCall(h, args)
 	})
-	h.handler, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host})
+	h.handler, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, tracks})
 	if err != nil {
+		return err
+	}
+	if _, err := p.Runtime.Call("__onMedia", h.handler); err != nil {
 		return err
 	}
 	p.mediaEls = h
@@ -302,6 +313,16 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		if n := p.JSDOM.Node(id); n != nil && h.players[id] == nil {
 			n.Media = &dom.Media{Muted: on(2)}
 			p.frameDirty = true
+		}
+		return none, nil
+	case "hold": // the page's load event waits for a video to begin
+		p.holdLoad(id)
+		return none, nil
+	case "wait": // it doesn't play before its text tracks are there
+		if pl := h.players[id]; pl != nil {
+			pl.mu.Lock()
+			pl.waits = on(2)
+			pl.mu.Unlock()
 		}
 		return none, nil
 	case "type":
@@ -593,7 +614,9 @@ func (p *Page) mediaType(t string) string {
 			return "maybe"
 		}
 		for _, c := range strings.Split(strings.Trim(strings.TrimSpace(c), `"`), ",") {
-			c = strings.TrimSpace(c)
+			if c = strings.TrimSpace(c); c == "" {
+				return "maybe"
+			}
 			if ogg := strings.HasSuffix(mime, "ogg"); ogg && c != "vorbis" && c != "opus" || !ogg && c != "1" {
 				return ""
 			}
@@ -601,7 +624,7 @@ func (p *Page) mediaType(t string) string {
 		return "probably"
 	}
 	webm := mime == "video/webm" || mime == "audio/webm"
-	if !webm && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" {
+	if !webm && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" && mime != "video/3gpp" {
 		return ""
 	}
 	codecs, area := "", 1.0
@@ -1122,6 +1145,14 @@ func (pl *mediaPlayer) close() {
 
 // readyAt is readyState for the time t.
 func (pl *mediaPlayer) readyAt(t time.Duration) int {
+	if r := pl.stockAt(t); !pl.waits {
+		return r
+	} else {
+		return min(r, 2)
+	}
+}
+
+func (pl *mediaPlayer) stockAt(t time.Duration) int {
 	if len(pl.bufs) == 0 || pl.duration < 0 {
 		return 0
 	}
