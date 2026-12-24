@@ -457,3 +457,11 @@ func RenamedSetting(name string) string {
 	}
 	return name
 }
+
+// WithoutPreferences is all values as one text, but for those that a person
+// changes in the settings: two modes with the same text are one browser.
+func (m *Mode) WithoutPreferences() string {
+	all := m.Under("")
+	maps.DeleteFunc(all, func(k, _ string) bool { return strings.HasPrefix(k, "preference.") })
+	return fmt.Sprint(all)
+}

@@ -1,0 +1,57 @@
+package gomium
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"godeep/pkg/settings"
+)
+
+// What a person chooses at chrome://settings becomes the value in browser_settings,
+// in the row of the mode that runs. The row's default_value stays Chromium's.
+
+// choices are the settings a person can change, with what each may be.
+var choices = map[string]func(string) bool{
+	"preference.browser.show_home_button":                onOff,
+	"preference.browser.show_forward_button":             onOff,
+	"preference.browser.ctrl_tab_mru":                    onOff,
+	"preference.homepage_is_newtabpage":                  onOff,
+	"preference.homepage":                                func(s string) bool { return s == "" || isPage(s) },
+	"preference.session.restore_on_startup":              oneOf("1", "4", "5"),
+	"preference.session.startup_urls":                    func(s string) bool { return !slices.ContainsFunc(strings.Fields(s), notPage) },
+	"preference.webkit.webprefs.default_font_size":       fontSize,
+	"preference.webkit.webprefs.default_fixed_font_size": fontSize,
+}
+
+func onOff(s string) bool { return s == "true" || s == "false" }
+
+func oneOf(all ...string) func(string) bool {
+	return func(s string) bool { return slices.Contains(all, s) }
+}
+
+func fontSize(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 6 && n <= 72 // WebKitPrefs' own bounds of the slider and more
+}
+
+func isPage(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "chrome") && u.Host != "" && !strings.ContainsAny(s, " \t\n")
+}
+
+func notPage(s string) bool { return !isPage(s) }
+
+// Choose keeps the person's value of a setting in the mode called name.
+func Choose(ctx context.Context, st *settings.Store, name, key, value string) error {
+	if ok := choices[key]; ok == nil || !ok(value) {
+		return fmt.Errorf("%s can't be %q", key, value)
+	}
+	if st == nil {
+		return nil
+	}
+	return st.SetBrowserSetting(ctx, name, key, value)
+}

@@ -909,7 +909,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	}
 	root := s.rootFont
 	if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
-		root = RootFontSize // rem on the root element itself is the initial size
+		root = InitialFontSize() // rem on the root element itself is the initial size
 	}
 	take := func(from, to int) []*Rule {
 		s.rules = s.rules[:0]
