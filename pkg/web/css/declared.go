@@ -280,7 +280,7 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 	var best winner
 	var from Origin
 	found := false
-	try := func(d *Decl, origin Origin, spec [3]int, order int, place uint16) {
+	try := func(d *Decl, origin Origin, spec [3]int, order int, place, near uint16) {
 		rank := [...]int{OriginUA: 1, OriginInner: 2, OriginAuthor: 3, OriginOuter: 4}[origin]
 		if d.Important {
 			rank = [...]int{OriginUA: 5, OriginOuter: 6, OriginAuthor: 7, OriginInner: 8}[origin]
@@ -289,7 +289,7 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 			}
 		}
 		key := cascadeKey(rank<<12|int(place), spec)
-		if found && !best.beatenBy(key, order) {
+		if found && !best.beatenBy(key, near, order) {
 			return
 		}
 		if !strings.Contains(d.Value, "var(") {
@@ -300,32 +300,35 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 				return
 			}
 		}
-		best, from, found = winner{key: key, order: order, val: d.Value}, origin, true
+		best, from, found = winner{key: key, near: near, order: order, val: d.Value}, origin, true
 	}
 	if of := s.of(n); of != nil {
 		vw, vh := Viewport()
 		index := of.rs.declIndex()
 		for _, at := range slices.Concat(index[prop], index["all"]) {
 			r := at.r
-			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || !matchFrom(&r.Sel, len(r.Sel.Parts)-1, n, nil) ||
-				r.Media != "" && !EvalMediaFor(r.Media, vw, vh, s.dark) || len(r.In) > 0 && !contained(r.In, n.Up()) {
+			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !EvalMediaFor(r.Media, vw, vh, s.dark) || len(r.In) > 0 && !contained(r.In, n.Up()) {
+				continue
+			}
+			near, ok := r.matches(n, nil)
+			if !ok {
 				continue
 			}
 			place := r.place
 			if r.Layer == "" {
 				place = unlayered
 			}
-			try(at.d, r.Origin, r.Spec, r.base+at.d.Order, place)
+			try(at.d, r.Origin, r.Spec, r.base+at.d.Order, place, near)
 		}
 	}
 	if part == "" {
 		hints(n, func(name, val string) {
 			if name == prop {
-				try(&Decl{Value: val}, OriginAuthor, [3]int{}, -1, 0)
+				try(&Decl{Value: val}, OriginAuthor, [3]int{}, -1, 0, 0)
 			}
 		})
 		if v := svgLength(n, prop); v != "" {
-			try(&Decl{Value: v}, OriginAuthor, [3]int{}, -1, 0)
+			try(&Decl{Value: v}, OriginAuthor, [3]int{}, -1, 0, 0)
 		}
 		if inline := n.Get("style"); inline != "" {
 			order := 0
@@ -333,7 +336,7 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 			for _, list := range [2][]Decl{decls, rest} {
 				for i := range list {
 					if list[i].Prop == prop || list[i].Prop == "all" && prop != "direction" && prop != "unicode-bidi" {
-						try(&list[i], OriginAuthor, [3]int{0xffff, 0, 0}, list[i].Order, unlayered)
+						try(&list[i], OriginAuthor, [3]int{0xffff, 0, 0}, list[i].Order, unlayered, 0)
 					}
 				}
 			}

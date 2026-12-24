@@ -45,6 +45,9 @@ type Rule struct {
 	reg    Property         // what it says
 	count  *numeral         // of a @counter-style rule
 	try    string           // that a @position-try rule is about, with its Decls
+	scopes []*scoping       // the @scope rules around it, outermost first
+	traced Selector         // stands for Sel in features then
+	near   uint16           // how close the root of the scope is, of a rule that matched
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -66,7 +69,7 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 			break
 		}
 		if s[i] == '@' {
-			i = consumeAt(s, i, origin, order, &rules, func(body string) []Rule { return Parse(body, origin, order) })
+			i = consumeAt(s, i, nil, origin, order, &rules, func(body string) []Rule { return Parse(body, origin, order) })
 			continue
 		}
 		j := i
@@ -103,7 +106,8 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 // it the rules in every @supports apply.
 var Supports func(condition string) bool
 
-func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule, parse func(body string) []Rule) int {
+// consumeAt reads the at-rule at i, which may be in the rule p.
+func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]Rule, parse func(body string) []Rule) int {
 	j := i + 1
 	name, n := ident(s[j:])
 	j += n
@@ -176,6 +180,8 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule, parse 
 				*rules = append(*rules, Rule{Origin: origin, count: n})
 			}
 		}
+	case "scope":
+		*rules = append(*rules, parseScope(prelude, body, p, origin, order)...)
 	case "supports":
 		if Supports == nil || Supports(prelude) {
 			*rules = append(*rules, parse(body)...)

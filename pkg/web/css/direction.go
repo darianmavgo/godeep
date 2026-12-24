@@ -84,11 +84,11 @@ func turnSides(wins *[propCount]winner, mask *[4]uint64, l, r propID) {
 		set(l, b, true)
 		set(r, a, true)
 	case inA:
-		if set(l, winner{}, false); !hasB || b.beatenBy(a.key, a.order) {
+		if set(l, winner{}, false); !hasB || b.beatenBy(a.key, a.near, a.order) {
 			set(r, a, true)
 		}
 	case inB:
-		if set(r, winner{}, false); !hasA || a.beatenBy(b.key, b.order) {
+		if set(r, winner{}, false); !hasA || a.beatenBy(b.key, b.near, b.order) {
 			set(l, b, true)
 		}
 	}
