@@ -3292,6 +3292,7 @@
   const boxed = _int.__boxed = (how, what, on) => {
     if (__host("opaque")) throw new DOMException("Failed to " + how + " the '" + what + "' property from '" + on + "': The document is sandboxed and lacks the 'allow-same-origin' flag.", "SecurityError");
   };
+  let detached = false; // the frame with this page is gone
   class Document extends Node {
     constructor() {
       anyXML = true;
@@ -3385,7 +3386,7 @@
       return e.all;
     }
     adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
-    get defaultView() { return this === g.document ? g : null; }
+    get defaultView() { return this === g.document && !detached ? g : null; }
     get activeElement() { return focused && focused.isConnected ? focused : this.body; }
     hasFocus() { return !unseen && !(outside ?? g.parent !== g); }
     get readyState() { return _int.__readyState || "complete"; }
@@ -3556,6 +3557,7 @@
     if (l.length > 1) return new HTMLCollection(l);
     return l.length && l[0].localName === "iframe" ? l[0].contentWindow : l[0];
   };
+  _int.__detached = () => { detached = true; };
   _int.__docNames = (names) => {
     for (const key of names) {
       if (key in page || /[\0-\x1f]/.test(key)) continue;

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-873 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+874 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1344,6 +1344,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | walk of changing URLSearchParams and FormData | 2026-12-23 22:24 |  |  | A walk (forEach, for of) follows the list as scripts change it, as Chromium: core-js tests that and put its own slow URL in place of ours, Target loads in 9.9 s instead of 13.1 s (saved copy, this PC); FormData.forEach; the graph's code is one flat list. Tests on the host; not seen on Parallels or the Mac |
 | web storage | 2026-12-24 08:23 | n/a |  | localStorage and sessionStorage hold as much as Chrome's, 5 million characters each, and refuse more with QuotaExceededError; calls without their arguments are errors, a cookie without a name can't have an = in it, document.lastModified has the standard's form. cookieStore still gives only a cookie's name and value, where Chrome gives its path, expiry and so on too. Compared with Chrome on 82 local cases. Not tested on Parallels or the Mac. |
 | whole sizes | 2026-12-23 23:35 |  |  | innerWidth/Height, outerWidth/Height, screen sizes and mouse positions are whole numbers as in Chrome (compared at scales 1.1, 1.25, 1.5 and 2); fractions there most likely made YouTube answer 400 and show its offline page; not tested on the Mac or live YouTube |
+| windows of removed frames | 2026-12-24 12:17 | n/a |  | what a script took from a frame goes on working after the frame is removed, as in Chromium: functions, objects and a document that is shown nowhere; TestTakenFromARemovedFrame. Left: a fetch of such a window isn't rejected with Chromium's text |
 
 ## `pkg/web/layout`
 
