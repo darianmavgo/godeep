@@ -21,3 +21,5 @@ func systemVersion() string {
 	}
 	return v
 }
+
+func systemColor(string) (uint32, bool) { return 0, false }

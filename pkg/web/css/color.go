@@ -5,11 +5,13 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"godeep/board/computer"
 )
 
 // Named colors are the CSS Color 4 names copied from
 // github.com/darianmavgo/godeep apps/gomium/engine/colors.go so computed
-// colors match Gomium. System colors use that file's fixed light-theme values.
+// colors match Gomium.
 
 // namedColors are the CSS Color 4 named colors (0xRRGGBB).
 var namedColors = map[string]uint32{
@@ -47,11 +49,12 @@ var namedColors = map[string]uint32{
 	"yellow": 0xffff00, "yellowgreen": 0x9acd32,
 }
 
-// systemColors are CSS2 system colors with Gomium's fixed light-theme values.
+// systemColors are CSS2 system colors as Chromium has them where the system has none of its own
+// (computer.Color).
 var systemColors = map[string]uint32{
 	"activeborder": 0x000000, "activecaption": 0xffffff, "appworkspace": 0xffffff, "background": 0xffffff,
 	"buttonface": 0xf0f0f0, "buttonhighlight": 0xf0f0f0, "buttonshadow": 0xf0f0f0, "buttontext": 0x000000,
-	"captiontext": 0x000000, "graytext": 0x6d6d6d, "highlight": 0x0078d4, "highlighttext": 0xffffff,
+	"captiontext": 0x000000, "graytext": 0x6d6d6d, "highlighttext": 0xffffff,
 	"inactiveborder": 0x000000, "inactivecaption": 0xffffff, "inactivecaptiontext": 0x808080,
 	"infobackground": 0xffffff, "infotext": 0x000000, "menu": 0xffffff, "menutext": 0x000000,
 	"scrollbar": 0xffffff, "threeddarkshadow": 0x000000, "threedface": 0xf0f0f0, "threedhighlight": 0x000000,
@@ -136,7 +139,13 @@ func parsePlainColor(s string, dark bool, on color.NRGBA) (c color.NRGBA, curren
 			return fromRGB(rgb), false, true
 		}
 	}
+	if low == "highlight" {
+		return color.NRGBA{0, 65, 198, 204}, false, true // also in Windows: its own only with forced colours
+	}
 	if rgb, found := systemColors[low]; found {
+		if own, ok := computer.Color(low); ok && !dark {
+			rgb = own
+		}
 		return fromRGB(rgb), false, true
 	}
 	return color.NRGBA{}, false, false

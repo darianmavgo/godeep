@@ -10,3 +10,8 @@ func Memory() uint64 { return memory() }
 // (components/embedder_support/user_agent_utils.cc, GetPlatformVersion): on
 // Windows that of the UniversalApiContract, on macOS its own.
 func SystemVersion() string { return systemVersion() }
+
+// Color is a colour of the system's own look by its CSS name in small letters
+// (linktext), as Chromium takes it from Windows for light pages
+// (ui/color/win/css_system_color_mixer_win.cc). Other systems have none.
+func Color(name string) (rgb uint32, ok bool) { return systemColor(name) }

@@ -994,3 +994,15 @@ func effectivePort(u *url.URL) string {
 	}
 	return ""
 }
+
+// Secure makes a TLS connection for a WebSocket, with the mode's hello.
+func (f *Fetcher) Secure(ctx context.Context, c net.Conn, conf *tls.Config) (net.Conn, error) {
+	var s wire.Settings
+	if m := f.Mode(); m.Get("connection.sender") == "chromium" {
+		s, _ = wire.Of(m) // a table that was changed to nonsense leaves Go's own way
+	}
+	conf = conf.Clone()
+	conf.NextProtos = []string{"http/1.1"}
+	t, _, _, err := s.Secure(ctx, c, conf)
+	return t, err
+}

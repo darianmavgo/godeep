@@ -38,8 +38,6 @@ request.header_order.preflight	=	after a redirect Chromium sends the hints last;
 
 connection.total	none	no limit
 
-tls.hello	Go	always in the same order
-
 cache.megabytes	=	whatever is free; Chromium's goes by the free space, up to 320 on Windows and 1280 elsewhere
 
 storage.quota_bytes	=	Chromium adds what the site uses; Gomium doesn't count it, and always says 0
