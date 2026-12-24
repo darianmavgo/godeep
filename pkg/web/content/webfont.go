@@ -64,6 +64,7 @@ func (p *Page) loadWebFonts() {
 		if rt != nil {
 			rt.Begin() // a page that settles waits for its fonts
 		}
+		p.fontsComing++
 		from := p.from(nil)
 		var sheets []cssReferrer
 		for _, u := range src.urls {
@@ -79,6 +80,7 @@ func (p *Page) loadWebFonts() {
 			}
 			p.fontMu.Lock()
 			p.fontsIn = append(p.fontsIn, func() {
+				p.fontsComing--
 				if lerr := fonts.LoadWeb(n, data); err == nil {
 					err = lerr
 				}
@@ -90,6 +92,7 @@ func (p *Page) loadWebFonts() {
 			if rt != nil {
 				rt.Post(func() {
 					p.applyWebFonts()
+					p.tellFonts()
 					rt.Done()
 				})
 			}
@@ -97,6 +100,23 @@ func (p *Page) loadWebFonts() {
 				p.onUpdate()
 			}
 		})
+	}
+}
+
+// fontsPending reports whether what the page shows waits for a font.
+func (p *Page) fontsPending() bool {
+	p.settleStyles(nil)
+	if len(p.webFonts) > 0 {
+		p.ensureBox()
+	}
+	return p.fontsComing > 0
+}
+
+// tellFonts settles document.fonts.ready once every font has come.
+func (p *Page) tellFonts() {
+	if p.fontsAsked && !p.fontsPending() {
+		p.fontsAsked = false
+		_, _ = p.Runtime.Call("__fontsReady")
 	}
 }
 

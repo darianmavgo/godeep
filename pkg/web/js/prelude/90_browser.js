@@ -205,7 +205,6 @@
     delete _int.__iframeFns;
   }
   _int.__markNative = note;
-  delete _int.__navTimingEntry;
   delete _int.__define;
   delete _int.__defineHandlers;
   delete _int.__handlerNames;

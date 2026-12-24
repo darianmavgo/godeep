@@ -485,6 +485,12 @@ func (p *Page) EnsureJS() error {
 	p.restrictEval()
 	if p.hidden {
 		_, _ = rt.Call("__setHidden", true, false)
+	} else {
+		_, _ = rt.Call("__timeVisible", "visible", 0)
+	}
+	p.tellArrival(p.arrival)
+	rt.OnLong = func(begun, took time.Duration) {
+		_, _ = rt.Call("__longTask", float64(begun)/float64(time.Millisecond), float64(took)/float64(time.Millisecond))
 	}
 	if err := p.startMedia(); err != nil {
 		rt.Close()
@@ -1636,6 +1642,7 @@ func (p *Page) holdLoad(n int) {
 	}
 	if p.loadHolds += n; p.loadHolds < 0 {
 		p.loaded = true
+		p.tellDownloads()
 		_, _ = p.Runtime.Call("__loadDone")
 	}
 }
@@ -2752,7 +2759,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
-		ans := &answer{rt: rt, id: id, creds: creds == "include", room: make(chan struct{}, 1)}
+		ans := &answer{rt: rt, id: id, creds: creds == "include", room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
 		if p.answers == nil {
 			p.answers = map[int]*answer{}
 		}
@@ -3097,6 +3104,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "fontsPending":
+		p.fontsAsked = p.fontsPending()
+		return p.fontsAsked, nil
+	case "downloads":
+		p.tellDownloads()
+		return nil, nil
 	case "scrollRestoration":
 		p.ScrollFree = len(a) > 1 && fmt.Sprint(a[1]) == "manual"
 		return nil, nil
@@ -3266,6 +3279,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func(
 			err = nil // the site's own page about it
 		}
 		if err != nil || res == nil {
+			p.timed(targetURL, n.Tag, start, res)
 			errMsg := ""
 			if err != nil {
 				errMsg = err.Error()
@@ -3297,6 +3311,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func(
 			if err != nil {
 				e.Error = err.Error()
 			}
+			p.timed(targetURL, n.Tag, start, res)
 			p.AddNetwork(e)
 		}
 		if whole {

@@ -593,6 +593,7 @@
       if (!Reflect.deleteProperty(g, k)) console.warn("left in a worker: " + k);
     }
     Reflect.deleteProperty(g, Symbol.toStringTag);
+    for (const k of ["timing", "navigation", "memory", "eventCounts", "interactionCount"]) delete g.Performance.prototype[k];
     const WorkerGlobalScope = illegal("WorkerGlobalScope", EventTarget), Scope = illegal(Kind, WorkerGlobalScope);
     const WorkerLocation = illegal("WorkerLocation"), WorkerNavigator = illegal("WorkerNavigator");
     for (const [n, C] of Object.entries({ WorkerGlobalScope, [Kind]: Scope, WorkerLocation, WorkerNavigator })) define(g, n, C);

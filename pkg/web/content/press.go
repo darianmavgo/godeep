@@ -58,6 +58,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	if p == nil || p.Doc == nil {
 		return res
 	}
+	p.seen.closed = true
 	p.press, p.sel.by, p.sel.put = press{}, 0, false
 	p.touched()
 	extend := p.Extend

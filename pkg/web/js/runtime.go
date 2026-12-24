@@ -82,6 +82,9 @@ type Runtime struct {
 
 	modLoader    func(url, kind string) (string, error)
 	modNormalize func(baseName, moduleName string) (string, error)
+	// OnLong is told of the tasks that take 50 ms or more, by the page's clock.
+	OnLong func(begun, took time.Duration)
+	tasks  int // that task is in
 	// DocumentURL is the address of the page or worker.
 	DocumentURL string
 	// InlineBase gives import.meta.url of inline modules; DocumentURL if nil.
@@ -207,11 +210,13 @@ func (r *Runtime) RunPrelude() error {
 func (r *Runtime) Eval(src, name string) error {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
-	_, err := r.v8iso.EvalNamed(ctx, src, name)
-	if err != nil {
-		r.report(err)
-	}
-	r.microtasks()
+	var err error
+	r.task(func() {
+		if _, err = r.v8iso.EvalNamed(ctx, src, name); err != nil {
+			r.report(err)
+		}
+		r.microtasks()
+	})
 	return err
 }
 
@@ -226,11 +231,13 @@ func (r *Runtime) SetModuleLoader(loader func(url, kind string) (string, error),
 func (r *Runtime) EvalModule(src, name string) error {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
-	err := r.evalModule(ctx, src, name)
-	if err != nil {
-		r.report(err)
-	}
-	r.microtasks()
+	var err error
+	r.task(func() {
+		if err = r.evalModule(ctx, src, name); err != nil {
+			r.report(err)
+		}
+		r.microtasks()
+	})
 	return err
 }
 
@@ -321,7 +328,12 @@ func (r *Runtime) EvalValue(src, name string) (string, error) {
 }
 
 // Call calls a prelude-internal callback or global function as one task, then runs microtasks.
-func (r *Runtime) Call(fn string, args ...any) (any, error) {
+func (r *Runtime) Call(fn string, args ...any) (v any, err error) {
+	r.task(func() { v, err = r.call(fn, args...) })
+	return v, err
+}
+
+func (r *Runtime) call(fn string, args ...any) (any, error) {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 
@@ -525,7 +537,7 @@ func (r *Runtime) runDue() bool {
 		if t.fn != nil {
 			t.fn()
 		} else {
-			r.Call("__fireTimer", t.id)
+			r.task(func() { r.Call("__fireTimer", t.id) })
 		}
 		ran = true
 	}
@@ -545,7 +557,7 @@ func (r *Runtime) Frame() bool {
 		return false
 	}
 	r.rafs = nil
-	r.Call("__fireFrames", float64(r.clock.Now())/float64(time.Millisecond))
+	r.task(func() { r.Call("__fireFrames", float64(r.clock.Now())/float64(time.Millisecond)) })
 	return true
 }
 
@@ -665,7 +677,23 @@ func (s *Settling) Step(ctx context.Context, budget time.Duration) (done bool, s
 func (r *Runtime) Posted() <-chan func() { return r.posted }
 
 // RunPosted runs one posted task and its microtasks.
-func (r *Runtime) RunPosted(fn func()) { fn(); r.microtasks() }
+func (r *Runtime) RunPosted(fn func()) { r.task(func() { fn(); r.microtasks() }) }
+
+// longTask is how long a task takes that others are kept waiting by.
+const longTask = 50 * time.Millisecond
+
+// task runs fn, which may be a part of another task.
+func (r *Runtime) task(fn func()) {
+	begun := r.clock.Now()
+	r.tasks++
+	func() {
+		defer func() { r.tasks-- }()
+		fn()
+	}()
+	if d := r.clock.Now() - begun; r.tasks == 0 && d >= longTask && r.OnLong != nil {
+		r.OnLong(begun, d)
+	}
+}
 
 // Tick fires due timers and, if frame is true, animation frames. For an
 // interactive owner loop; NextTimer says when to call it again.
