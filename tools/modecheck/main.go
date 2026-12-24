@@ -45,7 +45,12 @@ func main() {
 	inWindow := flag.String("session", "", "open Chromium in a window for a person to use, and log into this folder, cookies and all, until it is closed")
 	behind := flag.Bool("minimized", false, "with -session, on Windows: don't take the focus")
 	asFile := flag.String("compare", "", "with -logs: compare two logs that are there: CHROMIUM.jsonl,GOMIUM.jsonl")
+	account := flag.String("account", "", "ask for the user name and password of this site (https://HOST) and keep them in godeep.db, for go test -tags signin")
 	flag.Parse()
+	if *account != "" {
+		check(keepAccount(*account))
+		return
+	}
 	as, err := mode.Builtin().Mode(*inMode, mode.Platform())
 	check(err)
 	if *logs || *inWindow != "" || *asFile != "" {

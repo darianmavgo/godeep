@@ -196,7 +196,7 @@ func (p *Page) returnIn() {
 	p.left = false
 	p.broadcast.Register(p)
 	if p.store != nil && p.origin != "" { // others have written meanwhile
-		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.origin); err == nil {
+		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			p.localStorage = m
 		}
 	}
@@ -224,12 +224,12 @@ func (b *BroadcastBus) keep(p *Page) {
 	b.kept[p] = struct{}{}
 }
 
-// endKept ends the kept pages that are, or have a frame, of an origin.
-func (b *BroadcastBus) endKept(origin string) {
+// endKept ends the kept pages that are, or have a frame, of a storage key.
+func (b *BroadcastBus) endKept(key string) {
 	b.mu.Lock()
 	var all []*kept
 	for p := range b.kept {
-		if k := p.kept.Load(); k != nil && strings.EqualFold(p.origin, origin) {
+		if k := p.kept.Load(); k != nil && p.storageKey() == key {
 			all = append(all, k)
 		}
 	}
