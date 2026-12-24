@@ -235,6 +235,10 @@ func (j *CookieJar) CookiesForRequestMethod(u *url.URL, sameSite bool, isTopLeve
 	return j.CookiesInPartition(u, PartitionKey(u, u, false), sameSite, isTopLevelNav, method)
 }
 
+// laxPost is how long a cookie that doesn't say its SameSite goes with a POST
+// from another site too, as in Chromium.
+const laxPost = 2 * time.Minute
+
 // CookiesInPartition returns cookies to send for u: under the SameSite rules,
 // and of the Partitioned ones those of partition (a PartitionKey).
 func (j *CookieJar) CookiesInPartition(u *url.URL, partition string, sameSite bool, isTopLevelNav bool, method string) []*http.Cookie {
@@ -251,12 +255,16 @@ func (j *CookieJar) CookiesInPartition(u *url.URL, partition string, sameSite bo
 			switch c.SameSite {
 			case http.SameSiteStrictMode:
 				continue
-			case http.SameSiteLaxMode, http.SameSiteDefaultMode, 0:
+			case http.SameSiteLaxMode:
 				if !safeNav {
 					continue
 				}
+			case http.SameSiteDefaultMode, 0: // Lax, but a sign-in may come back to a new one by POST
+				if !safeNav && !(isTopLevelNav && j.now().Sub(c.Created) < laxPost) {
+					continue
+				}
 			case http.SameSiteNoneMode:
-				if !c.Secure || !strings.EqualFold(u.Scheme, "https") {
+				if !c.Secure || !Trusted(u) {
 					continue
 				}
 			}
@@ -355,12 +363,14 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		if !domainMatches(host, rawDom) {
 			return false
 		}
-		// Reject setting cookies on bare TLDs (no dot) unless matching host exactly (e.g. localhost).
-		if !strings.Contains(rawDom, ".") && rawDom != host {
+		// Not for all sites under a public suffix, such as co.uk or github.io.
+		// A host that is one keeps the cookie to itself.
+		switch {
+		case !publicSuffix(rawDom):
+			domain, hostOnly = rawDom, false
+		case rawDom != host:
 			return false
 		}
-		domain = rawDom
-		hostOnly = false
 	}
 
 	// Path defaulting.
@@ -380,7 +390,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 	}
 	switch prefix := prefixOf(c.Name); {
 	case prefix != "" && !c.Secure,
-		strings.HasPrefix(prefix, "__host-") && (!hostOnly || path != "/"),
+		strings.HasPrefix(prefix, "__host-") && (!hostOnly || strings.TrimSpace(c.Path) != "/"), // which it has to say
 		strings.HasSuffix(prefix, "http-") && (fromJS || !c.HttpOnly):
 		return false
 	}
