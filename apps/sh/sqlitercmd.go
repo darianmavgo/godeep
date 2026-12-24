@@ -2,6 +2,7 @@ package sh
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"net/url"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"godeep/apps/sqliter"
 	"godeep/apps/sqliter/sqlitergio"
 	"godeep/kernel/proc"
+	"godeep/kernel/vfs"
 )
 
 func init() {
@@ -31,31 +33,39 @@ func sqliterCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 	if env.inWindow() {
 		return openSqliterWindow(ctx, env, target, env.OpenGio)
 	}
-	g, err := sqliter.Open(ctx, target, sqliterRead(env))
+	g, err := sqliter.Open(ctx, target, sqliterSource(env))
 	if err != nil {
 		return err
 	}
 	return g.WriteText(env.out())
 }
 
-func sqliterRead(env Env) func(context.Context, string) ([]byte, error) {
-	return func(ctx context.Context, path string) ([]byte, error) {
+// sqliterSource opens the files that the shell can name.
+func sqliterSource(env Env) sqliter.Source {
+	return func(ctx context.Context, path string, write bool) (*sqliter.DB, error) {
 		f, rel, err := openPath(ctx, env, path)
 		if err != nil {
 			return nil, err
 		}
-		return fs.ReadFile(f, rel)
+		vol, ok := f.(vfs.Volume)
+		if !ok {
+			return nil, fmt.Errorf("%s: not on a volume", path)
+		}
+		return sqliter.OnVolume(vol, rel, write)
 	}
 }
 
 // openSqliterWindow opens Sqliter on target in a window of the desktop (open
 // is Env.OpenGio).
 func openSqliterWindow(ctx context.Context, env Env, target string, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
-	read := sqliterRead(env)
+	src := sqliterSource(env)
 	return open(ctx, "Sqliter", func(th *material.Theme, close func()) GioApp {
 		return sqlitergio.New(th, sqlitergio.Options{
 			Open: func(ctx context.Context, target string) (*sqliter.Grid, error) {
-				return sqliter.Open(ctx, target, read)
+				return sqliter.Open(ctx, target, src)
+			},
+			Run: func(ctx context.Context, file, sql string, write bool) (*sqliter.Grid, error) {
+				return sqliter.Run(ctx, file, sql, write, src)
 			},
 			Go:    proc.Kthread,
 			Close: close,

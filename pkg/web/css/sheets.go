@@ -162,7 +162,7 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 				rec.self, rec.below, rec.next = s.names(c)
 			}
 			if !more.moved.none() {
-				rec.placedAt = 0 // the new conditions aren't part of it
+				s.settled(c, rec) // the new conditions aren't part of it
 			}
 			// What the new rules match is found below.
 			if len(more.has) > 0 {

@@ -740,6 +740,9 @@ func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, deta
 	if target != nil {
 		if x, y, _, _, ok := p.Rect(target); ok {
 			ox, oy = cx-x, cy-y
+			if st := p.Styles[target]; st != nil && st.Display != "inline" { // it counts from inside the border
+				ox, oy = ox-st.BorderWidth[3], oy-st.BorderWidth[0]
+			}
 		}
 	}
 	mx, my := 0.0, 0.0

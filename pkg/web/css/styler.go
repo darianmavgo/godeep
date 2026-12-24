@@ -411,6 +411,17 @@ func (s *Styler) place(n *dom.Node, rec *record) {
 	rec.placed, rec.placedBelow, rec.placedAt = self, below, s.gen
 }
 
+// settled notes which conditions about siblings hold for n, whose styles are
+// worked out now, so that a sibling that comes or goes later doesn't have them
+// done again for nothing.
+func (s *Styler) settled(n *dom.Node, rec *record) {
+	rec.placedAt = 0
+	if f := &s.rs.feat; !f.moved.none() {
+		rec.placed, rec.placedBelow, _ = f.moved.holding(n)
+		rec.placedAt = s.gen
+	}
+}
+
 // forget drops the styles of n, which left its place in the document, and of
 // what is or was below it.
 func (s *Styler) forget(n *dom.Node) {
@@ -532,7 +543,7 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		}
 	}
 	if all && rec.placedAt != s.gen {
-		rec.placedAt = 0 // something above has changed, which may be part of them
+		s.settled(n, rec) // something above has changed, which may be part of them
 	}
 	st := rec.style
 	below := false // whether what children inherit changed

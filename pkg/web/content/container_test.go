@@ -12,12 +12,17 @@ import (
 )
 
 // The boxes of testdata/containers.html are where Chrome has them.
-func TestContainersAsInChrome(t *testing.T) {
-	src, err := os.ReadFile("testdata/containers.html")
+func TestContainersAsInChrome(t *testing.T) { boxesAsInChrome(t, "containers") }
+
+// So are pictures that say what shape they have, but not how big they are.
+func TestShapedPicturesAsInChrome(t *testing.T) { boxesAsInChrome(t, "shapes") }
+
+func boxesAsInChrome(t *testing.T, page string) {
+	src, err := os.ReadFile("testdata/" + page + ".html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := os.ReadFile("testdata/containers.txt")
+	want, err := os.ReadFile("testdata/" + page + ".txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,5 +121,16 @@ func TestContainerMotion(t *testing.T) {
 		setTimeout(() => { log.push(a.offsetWidth); p.style.width = "300px" }, 200)</script>`)
 	if want := "200 200 transitionend:width@300/0.1"; got != want {
 		t.Errorf("%s, want %s", got, want)
+	}
+}
+
+func TestDecodeData(t *testing.T) {
+	for in, want := range map[string]string{
+		"data:,a%20b": "a b", "data:image/svg+xml,<svg width='100%' height='5%'/>": "<svg width='100%' height='5%'/>",
+		"data:;base64,YWI=": "ab", "data:;base64,YWI": "ab", "data:;base64,YW%49%3D": "ab", "data:;base64,Y W\nI=": "ab", "data:,%": "%",
+	} {
+		if got, err := decodeData(in); string(got) != want || err != nil {
+			t.Errorf("%s: %q, %v; want %q", in, got, err, want)
+		}
 	}
 }

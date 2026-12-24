@@ -611,11 +611,57 @@ func parseDecls(s string, order *int) []Decl {
 	return out
 }
 
+// spaced puts a space where one part of a value ends and the next begins
+// without one, as minifiers write it: "max(1px, 2px)auto", "\"a b\"1fr".
+func spaced(s string) string {
+	if !strings.ContainsAny(s, ")\"'") {
+		return s
+	}
+	var out strings.Builder
+	from := 0
+	split := func(i int) {
+		out.WriteString(s[from:i])
+		out.WriteByte(' ')
+		from = i
+	}
+	starts := func(c byte) bool {
+		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= 0x80 || strings.IndexByte("-+.#_\\\"'[", c) >= 0
+	}
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; c {
+		case '\\':
+			i++
+			continue
+		case '"', '\'':
+			if i > 0 && (s[i-1] == '%' || s[i-1] == ']' || s[i-1] != '"' && s[i-1] != '\'' && s[i-1] != '+' && starts(s[i-1])) {
+				split(i)
+			}
+			for i++; i < len(s) && s[i] != c; i++ {
+				if s[i] == '\\' {
+					i++
+				}
+			}
+		case ')':
+		default:
+			continue
+		}
+		if i+1 < len(s) && starts(s[i+1]) {
+			split(i + 1)
+		}
+	}
+	if from == 0 {
+		return s
+	}
+	out.WriteString(s[from:])
+	return out.String()
+}
+
 func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	if strings.HasPrefix(prop, "--") {
 		emit(prop, val, imp, order, out)
 		return
 	}
+	val = spaced(val)
 	if all, ok := wideShorthands[prop]; ok && parseWide(val) != notWide {
 		for _, name := range all {
 			emit(name, val, imp, order, out)
