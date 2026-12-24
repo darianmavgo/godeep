@@ -1023,7 +1023,16 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit("column-width", val, imp, order, out)
 	case "list-style":
 		emit("list-style-type", val, imp, order, out) // each takes its own from it
-		emit("list-style-position", val, imp, order, out)
+		where := "outside"
+		for _, w := range tokenize(val) {
+			if isKeyword(propListStylePosition, w) {
+				where = strings.ToLower(w)
+			}
+		}
+		if strings.Contains(val, "var(") || parseWide(val) != notWide {
+			where = val
+		}
+		emit("list-style-position", where, imp, order, out)
 	case "outline":
 		expandOutline(val, imp, order, out)
 	case "text-decoration", "-webkit-text-decoration":

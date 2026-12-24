@@ -226,7 +226,8 @@ type Manager struct {
 	focusAtomic atomic.Pointer[Window]
 	ptr         image.Point
 	ptrOn       bool
-	ptrDirty    bool // the software cursor moved or has not been stamped yet
+	shape       Pointer // the one the pointer has now
+	ptrDirty    bool    // the software cursor moved or has not been stamped yet
 	// Software cursor: the scene pixels under the arrow, so a move puts
 	// them back and draws the arrow again instead of repainting every
 	// window the arrow crossed. ptrBox is the rectangle ptrUnder covers.
@@ -900,6 +901,7 @@ type Window struct {
 	savedAt     image.Point
 	hasSaved    bool
 	hidden      bool
+	pointer     Pointer         // over its content
 	ws          int             // workspace 1..10
 	floating    bool            // true = floating; false = tiled (when Theme.Tiling)
 	panel       bool            // opened floating: it floats in a tiling layout too
@@ -1221,11 +1223,6 @@ func send(w *Window, e input.Event) {
 	}
 }
 
-func (m *Manager) pointerRect(p image.Point) image.Rectangle {
-	s := m.th.Scale
-	return image.Rect(p.X, p.Y, p.X+11*s, p.Y+len(arrow)*s)
-}
-
 func (m *Manager) movePointer(p image.Point) {
 	p = m.onScreen(p)
 	if m.hwPointer(p) {
@@ -1480,6 +1477,7 @@ func (m *Manager) flush() {
 	if dx, dy := m.takeMotion(0, 0); dx != 0 || dy != 0 {
 		m.movePointer(m.ptr.Add(image.Pt(int(dx), int(dy))))
 	}
+	m.shapePointer()
 	t0 := time.Now()
 	areas := gpu.AreasOf(m.damage.Intersect(m.screen.Bounds()))
 	for _, r := range m.drawn.All() {
@@ -1951,26 +1949,6 @@ func drawText(s gpu.Surface, x, y int, str string, c color.RGBA, clip image.Rect
 	}
 }
 
-// The pointer: an arrow, '#' black outline, '.' white fill.
-var arrow = []string{
-	"#",
-	"##",
-	"#.#",
-	"#..#",
-	"#...#",
-	"#....#",
-	"#.....#",
-	"#......#",
-	"#.......#",
-	"#........#",
-	"#.....#####",
-	"#..#..#",
-	"#.# #..#",
-	"##  #..#",
-	"#    #..#",
-	"     ####",
-}
-
 // hwPointer moves the hardware pointer to p, setting it up first if the
 // display has one (or the scale changed); false: draw it in software.
 // Moving a hardware pointer is one small device command, where a drawn one
@@ -1989,14 +1967,16 @@ func (m *Manager) hwPointer(p image.Point) bool {
 		return false
 	}
 	if m.hwCursor != nil && !m.hwShown {
-		m.hwShown = m.hwCursor.SetCursor(m.ctx, arrowImage(m.th.Scale), image.Point{}, p) == nil
+		m.hwShown = m.setHardware(m.shape, p)
 		return m.hwShown
 	}
 	if m.hwCursor == nil && !m.hwTried {
 		m.hwTried = true
 		if c, ok := m.d.(gpu.Cursor); ok && m.ctx != nil {
-			if c.SetCursor(m.ctx, arrowImage(m.th.Scale), image.Point{}, p) == nil {
-				m.hwCursor, m.hwScale, m.hwShown = c, m.th.Scale, true
+			if m.hwCursor = c; !m.setHardware(m.shape, p) {
+				m.hwCursor = nil
+			} else {
+				m.hwScale, m.hwShown = m.th.Scale, true
 				m.damage = m.damage.Union(m.pointerRect(m.ptr)) // the drawn one goes
 				return true
 			}
@@ -2010,49 +1990,6 @@ func (m *Manager) hwPointer(p image.Point) bool {
 		return false
 	}
 	return true
-}
-
-// arrowImage is the pointer as an image for a hardware cursor.
-func arrowImage(scale int) *image.NRGBA {
-	img := image.NewNRGBA(image.Rect(0, 0, 11*scale, len(arrow)*scale))
-	for dy, row := range arrow {
-		for dx, ch := range row {
-			var c color.NRGBA
-			switch ch {
-			case '#':
-				c = color.NRGBA{0, 0, 0, 0xff}
-			case '.':
-				c = color.NRGBA{0xff, 0xff, 0xff, 0xff}
-			default:
-				continue
-			}
-			for y := range scale {
-				for x := range scale {
-					img.SetNRGBA(dx*scale+x, dy*scale+y, c)
-				}
-			}
-		}
-	}
-	return img
-}
-
-func (m *Manager) drawPointer(clip image.Rectangle) {
-	s := m.th.Scale
-	for dy, row := range arrow {
-		for dx, ch := range row {
-			var c color.RGBA
-			switch ch {
-			case '#':
-				c = color.RGBA{0, 0, 0, 0xff}
-			case '.':
-				c = color.RGBA{0xff, 0xff, 0xff, 0xff}
-			default:
-				continue
-			}
-			q := m.ptr.Add(image.Pt(dx*s, dy*s))
-			gpu.Fill(m.screen, image.Rect(q.X, q.Y, q.X+s, q.Y+s).Intersect(clip), c)
-		}
-	}
 }
 
 // rightClick takes the right button going down over w (nil: the desktop):
