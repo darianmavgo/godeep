@@ -29,6 +29,9 @@ var canvasCases = []scriptCase{
 	{"clip", `async () => { const c = C(4, 4); c.rect(0, 0, 1, 4); c.clip(); c.drawImage(await I("/quad.png"), 0, 0); return at(c, 0, 0, 1, 0) }`, `255,0,0,255 0,0,0,0`},
 	{"canvas", `async () => { const a = C(4, 4), b = C(4, 4); a.fillStyle = "#123456"; a.fillRect(0, 0, 2, 4); b.drawImage(a.canvas, 1, 0); return at(b, 0, 0, 1, 0, 3, 0) }`, `0,0,0,0 18,52,86,255 0,0,0,0`},
 	{"itself", `async () => { const a = C(4, 1); a.fillStyle = "#f00"; a.fillRect(0, 0, 1, 1); a.drawImage(a.canvas, 1, 0); a.drawImage(a.canvas, 2, 0); return at(a, 0, 0, 1, 0, 2, 0, 3, 0) }`, `255,0,0,255 255,0,0,255 255,0,0,255 255,0,0,255`},
+	{"src changed", `async () => { const c = C(4, 4), i = await I("/quad.png"); i.src = "/quad.png?2"; c.drawImage(i, 0, 0); const now = at(c, 0, 0); await i.decode(); c.drawImage(i, 0, 0); return [now, at(c, 0, 0)].join(" ") }`, `0,0,0,0 255,0,0,255`},
+	{"decode of nothing", `async () => { try { await new Image().decode() } catch (e) { return e.name } }`, `EncodingError`},
+	{"decode of what is not there", `async () => { const i = await I("/quad.png"); i.src = "/none.png"; try { await i.decode() } catch (e) { return [e.name, i.naturalWidth, i.complete] } }`, `EncodingError,0,true`},
 	{"not loaded", `async () => { const c = C(4, 4); c.drawImage(new Image, 0, 0); return at(c, 0, 0) }`, `0,0,0,0`},
 	{"empty canvas", `async () => { try { C(4, 4).drawImage(C(0, 4).canvas, 0, 0) } catch (e) { return e.name } }`, `InvalidStateError`},
 	{"not a picture", `async () => { try { C(4, 4).drawImage({}, 0, 0) } catch (e) { return e.name } }`, `TypeError`},
@@ -89,6 +92,7 @@ func TestCanvasImages(t *testing.T) {
 		</script>`)
 	})
 	mux.HandleFunc("/quad.png", serve)
+	mux.HandleFunc("/none.png", http.NotFound)
 	mux.HandleFunc("/away", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, other.URL+"/quad.png", http.StatusFound)
 	})

@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"weak"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -335,6 +336,7 @@ type imageJob struct {
 	bg             bool   // CSS background-image or mask-image (else <img src> / preload)
 	mask           bool   // CSS mask-image (fetches in CORS mode with Origin)
 	preload        bool   // <link rel="preload" as="image">
+	holds          bool   // the load event of the window waits for it
 	referrer       string // originating stylesheet URL for CSS url(...)
 	referrerPolicy string // originating stylesheet's Referrer-Policy header
 	img            image.Image
@@ -584,7 +586,21 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 	if src == "" || p.fetcher == nil || p.Runtime == nil {
 		return
 	}
+	hold := !p.loaded && !isLazy(n)
+	if hold {
+		p.holdPicture(1)
+	}
+	if p.imageEvents.changing == nil {
+		p.imageEvents.changing = map[weak.Pointer[dom.Node]]string{}
+	}
+	p.imageEvents.changing[weak.Make(n)] = src
 	p.downloadImage(&imageJob{ref: src, from: p.from(n)}, func(img image.Image) {
+		if p.imageEvents.changing[weak.Make(n)] == src {
+			delete(p.imageEvents.changing, weak.Make(n))
+		}
+		if hold {
+			defer p.holdPicture(-1)
+		}
 		if p.imageSrc(n) != src {
 			return // changed again: that download reports
 		}
@@ -595,6 +611,9 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 					p.boxDirty, p.frameDirty = true, true
 				}
 			}
+		} else if p.picture(n) != nil {
+			p.dropPicture(n) // the one before
+			p.boxDirty, p.frameDirty = true, true
 		}
 		p.fireImageEvent(n, img != nil)
 	})
@@ -689,6 +708,7 @@ func (p *Page) startAsyncImages(ctx context.Context, jobs []*imageJob, onUpdate 
 	for _, j := range jobs {
 		p.attemptedImages[j.ref] = true
 	}
+	p.holdLoadFor(jobs)
 
 	// The notifier calls onUpdate at most once per updateDebounce: the first
 	// image shows at once, later ones are coalesced.

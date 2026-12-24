@@ -1,7 +1,11 @@
 package content
 
 import (
+	"context"
+	"slices"
+	"strings"
 	"sync"
+	"time"
 	"weak"
 
 	"godeep/pkg/web/dom"
@@ -16,6 +20,11 @@ type imageEvents struct {
 	failed []*imageJob // to be shown as broken; the page's goroutine does that
 	rt     *js.Runtime // nil until the page's scripts have run
 	posted bool        // fireImageEvents is on its way
+	open   int         // pictures whose events the load event of the window waits for
+	giveUp bool        // it has waited long enough
+	end    func()      // ends the wait without a word, nil if there is none
+
+	changing map[weak.Pointer[dom.Node]]string // the src that scripts gave, while it loads; for the page's goroutine only
 }
 
 // imageDone notes that j has loaded or failed. Any goroutine may call it.
@@ -38,6 +47,90 @@ func (p *Page) imageDone(j *imageJob) {
 	if rt != nil {
 		rt.Post(p.fireImageEvents)
 	}
+}
+
+// holdLoadFor has the load event of the window wait for the pictures of jobs,
+// which are about to load. It does not wait for those with loading=lazy.
+func (p *Page) holdLoadFor(jobs []*imageJob) {
+	p.imageEvents.mu.Lock()
+	defer p.imageEvents.mu.Unlock()
+	for _, j := range jobs {
+		j.holds = !j.bg && !j.preload && slices.ContainsFunc(j.nodes, func(n *dom.Node) bool { return !isLazy(n) })
+		if j.holds {
+			p.imageEvents.open++
+		}
+	}
+}
+
+// pictureWait is how long the load event of the window waits for pictures when
+// it waits for nothing else: a server may never answer. Chromium has no limit.
+var pictureWait = time.Minute
+
+// picturesCame reports whether the load event has no picture to wait for. It
+// is asked when everything else is there.
+func (p *Page) picturesCame() bool {
+	e := &p.imageEvents
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.open == 0 || e.giveUp {
+		return true
+	}
+	if e.end == nil {
+		rt, stopped := p.Runtime, p.loading().Done()
+		waits, end := context.WithCancel(p.ctxOrBG())
+		e.end = end
+		p.spawn(func(ctx context.Context) {
+			t := time.NewTimer(pictureWait)
+			defer t.Stop()
+			defer end()
+			select {
+			case <-waits.Done():
+				return
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			case <-stopped: // those still on their way have no events then
+			}
+			if waits.Err() != nil {
+				return
+			}
+			rt.Post(func() {
+				e.mu.Lock()
+				e.giveUp = true
+				e.mu.Unlock()
+				p.holdLoad(0)
+			})
+		})
+	}
+	return false
+}
+
+// endPictureWait lets go of the page.
+func (p *Page) endPictureWait() {
+	p.imageEvents.mu.Lock()
+	defer p.imageEvents.mu.Unlock()
+	if p.imageEvents.end != nil {
+		p.imageEvents.end()
+	}
+}
+
+// isChanging reports whether the picture that n shows is not the one of its
+// src, which is on its way.
+func (p *Page) isChanging(n *dom.Node) bool {
+	_, yes := p.imageEvents.changing[weak.Make(n)]
+	return yes
+}
+
+// holdPicture is holdLoadFor for a picture that a script loads.
+func (p *Page) holdPicture(n int) {
+	p.imageEvents.mu.Lock()
+	p.imageEvents.open += n
+	p.imageEvents.mu.Unlock()
+	p.holdLoad(0)
+}
+
+func isLazy(n *dom.Node) bool {
+	return strings.EqualFold(strings.TrimSpace(n.Get("loading")), "lazy")
 }
 
 // showBroken has the pictures that failed since the last call shown so.
@@ -96,11 +189,20 @@ func (p *Page) fireImageEvents() {
 			}
 		}
 	}
-	if len(later) > 0 {
-		e.mu.Lock()
-		e.done = append(later, e.done...)
-		e.mu.Unlock()
+	e.mu.Lock()
+	e.done = append(later, e.done...)
+	for _, j := range done {
+		if j.holds {
+			e.open--
+		}
 	}
+	for _, j := range later {
+		if j.holds {
+			e.open++
+		}
+	}
+	e.mu.Unlock()
+	p.holdLoad(0)
 }
 
 // fireImageEvent tells scripts that the picture of n has loaded or failed.
