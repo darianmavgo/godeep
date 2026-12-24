@@ -264,7 +264,7 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 		Cookies:     jar,
 		Impersonate: "chrome",
 		UserAgent:   fetch.ResolveUserAgent("chrome"),
-		Automated:   true, // commands click and type here, not a person
+		Automated:   func(time.Time) bool { return true }, // commands click and type here, not a person
 		Now:         env.Now,
 		Dial:        env.Dial,
 		ReadLocal:   env.ReadFile,
