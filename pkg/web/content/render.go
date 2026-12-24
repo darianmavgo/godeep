@@ -277,6 +277,7 @@ type Page struct {
 	usedAt              atomic.Int64 // the last click or key that no window was opened with; 0: none
 	lastUsed            atomic.Int64 // the last click or key
 	everUsed            atomic.Bool
+	uses                atomic.Int64 // how often, for close watchers
 	usedBefore          bool        // see use
 	ruled, engaged      bool        // there is a rule for sound; Options.Engaged of the page
 	given               bool        // a frame, which may do what the page around it may

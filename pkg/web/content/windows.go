@@ -582,7 +582,7 @@ func (p *Page) saves(n *dom.Node, to string) bool {
 func (p *Page) windowHost(op string, a []any) any {
 	w := p.win
 	if op == "windowActive" {
-		return map[string]any{"ever": p.everUsed.Load(), "now": p.active(), "sound": p.maySound()}
+		return map[string]any{"ever": p.everUsed.Load(), "now": p.active(), "sound": p.maySound(), "uses": p.uses.Load()}
 	}
 	if w == nil {
 		if op == "windowClosed" {
