@@ -62,10 +62,6 @@ type Options struct {
 	Fetcher *fetch.Fetcher
 	// Store is the optional persistent godeep.db store for origin storage.
 	Store *settings.Store
-	// OnYouTube, when set, is invoked when navigating to a YouTube video URL
-	// (youtube.com/watch?v=..., youtu.be/..., youtube.com/shorts/...) so the
-	// host can open it directly in godeep's hardware AVD video player.
-	OnYouTube func(url string)
 	// BindWebRTC, when set, is invoked whenever JS creates an RTCPeerConnection
 	// so the host can attach a live hardware MediaBridge to it.
 	BindWebRTC func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
@@ -78,6 +74,8 @@ type Options struct {
 	// Fullscreen gives the window the whole screen for a page that asks; nil
 	// leaves such a page with the whole window.
 	Fullscreen *Fullscreen
+	// MediaLog is told the steps of the pages' playback: no names or addresses.
+	MediaLog func(string)
 	// OnCustomize, when set, opens godeep's appearance settings.
 	OnCustomize func()
 	// Go starts fn on a goroutine accounted to the window's process.
@@ -304,13 +302,6 @@ func (w *Tab) navigate(target string, push bool) {
 		return
 	} else if to != target {
 		target, push = to, push && to != HomeURL
-	}
-	if isYouTubeCardURL(target) {
-		if w.opt.OnYouTube != nil {
-			w.setAddress(target)
-			w.opt.OnYouTube(target)
-			return
-		}
 	}
 	prevBar := w.addressNow()
 	if push {

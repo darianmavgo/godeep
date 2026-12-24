@@ -323,40 +323,6 @@ func downloadYouTubeToVFS(ctx context.Context, env Env, yt *youtube.Client, v *y
 	return closeErr
 }
 
-// launchYouTubeFromGoFar resolves and downloads a YouTube video clicked in
-// GoFar on a background kernel thread, then opens it straight in the desktop's
-// hardware AVD video player.
-func launchYouTubeFromGoFar(env Env, rawURL string) {
-	videoID, ok := youtube.ParseVideoID(rawURL)
-	if !ok {
-		return
-	}
-	proc.Kthread("youtube-gofar", func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		hc, cleanup, err := youtubeHTTPClient(ctx, env)
-		if err != nil {
-			return
-		}
-		defer cleanup()
-		yt := youtube.NewClient(hc)
-		fail := func(err error) {
-			_ = notify(ctx, env, "YouTube", "Can't play this video", err.Error(), "")
-		}
-		v, err := resolveYouTubeToFit(1080, youtubeMaxBytes, func(h int) (*youtube.Video, error) { return yt.Resolve(ctx, videoID, h) })
-		if err != nil {
-			fail(err)
-			return
-		}
-		dstPath := "ram:/youtube-" + v.ID + ".mp4"
-		if err := downloadYouTubeToVFS(ctx, env, yt, v, dstPath, nil); err != nil {
-			fail(err)
-			return
-		}
-		session.load([]string{dstPath})
-	})
-}
-
 func formatBytes(n int64) string {
 	switch {
 	case n >= 1<<20:

@@ -75,6 +75,7 @@ type Options struct {
 	SoundDelay          time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
 	VideoDecoder        VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	Fullscreen          bool                                                              // the window can show an element on the full screen
+	MediaLog            func(string)                                                      // told the steps of playback, without names or addresses
 	NoJS                bool                                                              // disable JavaScript execution
 	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
 	Settle              time.Duration                                                     // virtual clock settle duration after load
@@ -176,6 +177,7 @@ type Page struct {
 	soundDelay          time.Duration
 	videoDecoder        VideoDecoderFunc
 	canFull, full       bool // whether the page can have the full screen, and asks for it
+	mediaLog            func(string)
 	mediaEls            *mediaHost
 	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
 	newMedia            bool               // some were not told yet
@@ -572,6 +574,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		soundDelay:          opt.SoundDelay,
 		videoDecoder:        opt.VideoDecoder,
 		canFull:             opt.Fullscreen,
+		mediaLog:            opt.MediaLog,
 		media:               opt.Media,
 		origin:              origin,
 		respRefPolicy:       fetch.ParseReferrerPolicy(opt.ReferrerPolicy),

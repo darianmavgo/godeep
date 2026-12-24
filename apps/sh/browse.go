@@ -237,12 +237,6 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 		BlockTrackers: true,
 		Automated:     env.Driven.since,
 	}
-	// With a hardware decoder YouTube videos open in the video player.
-	// Without one they play in the page, as AV1 decoded in Go.
-	var onYouTube func(string)
-	if findVideoEngine(env) != nil {
-		onYouTube = func(u string) { launchYouTubeFromGoFar(env, u) }
-	}
 	return open(context.Background(), "GoFar", func(th *material.Theme, close func()) GioApp {
 		app := &gofarApp{}
 		app.Window = gofargio.New(th, gofargio.Options{
@@ -261,10 +255,10 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			},
 			Fetcher:      webFetcher,
 			Store:        st,
-			OnYouTube:    onYouTube,
 			Sound:        pageSound(env),
 			SoundDelay:   macaudio.Delay,
 			VideoDecoder: pageVideoDecoder(env),
+			MediaLog:     mediaLog(env),
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
 				return bindGoFarWebRTC(bctx, env, mgr, pcID)
 			},
