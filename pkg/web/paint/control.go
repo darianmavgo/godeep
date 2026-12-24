@@ -177,7 +177,6 @@ func (p painter) radio(b *layout.Box) {
 
 const (
 	sliderTrack = 8.0
-	sliderThumb = 16.0
 )
 
 func (p painter) slider(b *layout.Box, x, y float64) {
@@ -186,7 +185,7 @@ func (p painter) slider(b *layout.Box, x, y float64) {
 	at, mid := p.thumbAt(b, x, y)
 	top := mid - sliderTrack/2
 	p.fill(x+1, top, w-2, sliderTrack, sliderTrack/2, t.track)
-	p.part(x, at+sliderThumb/2+sliderTrack/2, func(in painter) {
+	p.part(x, at+layout.SliderThumb/2+sliderTrack/2, func(in painter) {
 		in.fill(x+1, top, w-2, sliderTrack, sliderTrack/2, t.accent)
 	})
 	p.ring(x+1, top, w-2, sliderTrack, sliderTrack/2, t.rim)
@@ -196,13 +195,13 @@ func (p painter) slider(b *layout.Box, x, y float64) {
 // thumbAt is the left edge and the middle of the thumb of the slider b.
 func (p painter) thumbAt(b *layout.Box, x, y float64) (left, mid float64) {
 	_, part := layout.RangeValue(b.Node)
-	left = math.Round((x+part*max(0, b.ContentW-sliderThumb))*p.s) / p.s
+	left = math.Round((x+part*max(0, b.ContentW-layout.SliderThumb))*p.s) / p.s
 	return left, math.Round((y+b.ContentH/2+p.offY)*p.s)/p.s - p.offY
 }
 
 func (p painter) thumb(b *layout.Box, x, y float64, t theme) {
 	at, mid := p.thumbAt(b, x, y)
-	p.fill(at+0.5, mid-sliderThumb/2+0.5, sliderThumb-1, sliderThumb-1, sliderThumb/2, t.accent)
+	p.fill(at+0.5, mid-layout.SliderThumb/2+0.5, layout.SliderThumb-1, layout.SliderThumb-1, layout.SliderThumb/2, t.accent)
 }
 
 func (p painter) progress(b *layout.Box, x, y float64) {

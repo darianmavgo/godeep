@@ -28,7 +28,7 @@ type typeahead struct {
 func (p *Page) MenuOpen() bool { return p != nil && p.menu != nil }
 
 // TakesArrows reports whether the arrow keys are for n and not for the page.
-func (p *Page) TakesArrows(n *dom.Node) bool { return p.MenuOpen() || n != nil && n.Tag == "select" }
+func (p *Page) TakesArrows(n *dom.Node) bool { return p.MenuOpen() || n != nil && (n.Tag == "select" || isRange(n)) }
 
 // CloseMenu closes the list that is open and reports whether there was one.
 func (p *Page) CloseMenu() bool {

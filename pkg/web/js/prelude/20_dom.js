@@ -41,6 +41,18 @@
   const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
   const ID = Symbol("id");
   const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes;
+  // The mouse button is down; its pointerdown was canceled, which leaves out
+  // the mouse events; the element that has captured the pointer.
+  let down = false, quiet = false, catcher = null;
+  const caught = (el) => (catcher && catcher.isConnected ? catcher : el);
+  const capture = (el) => {
+    const was = catcher;
+    if (was === el) return;
+    catcher = el;
+    const init = { pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true, composed: true };
+    if (was) _int.__userInput(was.isConnected ? was : g.document, "pointer", "lostpointercapture", init);
+    if (el) _int.__userInput(el, "pointer", "gotpointercapture", init);
+  };
   const idOf = (n) => (n == null ? 0 : n[ID] || 0);
   const need = (n, what) => {
     const id = idOf(n);
@@ -1159,7 +1171,17 @@
     ariaNotify() {}
     moveBefore(node, child) { return this.insertBefore(node, child || null); }
     requestPointerLock() {}
-    setPointerCapture() {} releasePointerCapture() {} hasPointerCapture() { return false; }
+    setPointerCapture(id) {
+      checkNode(this);
+      if (id !== 1) throw new DOMException("Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
+      if (down && this.isConnected) capture(this);
+    }
+    releasePointerCapture(id) {
+      checkNode(this);
+      if (id !== 1) throw new DOMException("Failed to execute 'releasePointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
+      if (catcher === this) capture(null);
+    }
+    hasPointerCapture(id) { checkNode(this); return id === 1 && catcher === this; }
     checkVisibility() { const [, , w, h] = rawD("rect", checkNode(this)); return w > 0 || h > 0; }
   }
   // W3C ARIA 1.2 ARIAMixin IDL attribute reflection on Element.prototype.
@@ -1720,6 +1742,23 @@
     checkValidity() { return true; }, reportValidity() { return true; }, setCustomValidity() {},
     get validity() { checkNode(this); return { valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
     get validationMessage() { checkNode(this); return ""; }, get willValidate() { checkNode(this); return true; } };
+  const numberOr = (s, or) => { const v = s === null || s.trim() === "" ? NaN : Number(s); return isFinite(v) ? v : or; };
+  const step = (el, name, by) => {
+    checkNode(el);
+    const range = el.type === "range";
+    const fail = (why) => { throw new DOMException("Failed to execute '" + name + "' on 'HTMLInputElement': " + why, "InvalidStateError"); };
+    if (!range && el.type !== "number") { if (/^(date|time|month|week|datetime-local)$/.test(el.type)) return; fail("This form element is not steppable."); }
+    if ((el.getAttribute("step") || "").trim().toLowerCase() === "any") fail("This form element does not have an allowed value step.");
+    let by1 = numberOr(el.getAttribute("step"), 1); if (by1 <= 0) by1 = 1;
+    const lo = numberOr(el.getAttribute("min"), range ? 0 : -Infinity), hi = numberOr(el.getAttribute("max"), range ? 100 : Infinity);
+    if (hi < lo) return;
+    const base = lo > -Infinity ? lo : 0, v = numberOr(el.value, 0), at = (v - base) / by1, near = Math.round(at);
+    let to = Math.abs(at - near) > 1e-9 ? (by > 0 ? Math.floor(at) : Math.ceil(at)) + by : near + by;
+    if (hi < Infinity) to = Math.min(to, Math.floor((hi - base) / by1 + 1e-9));
+    if (base + to * by1 < lo) to = 0;
+    if (by > 0 ? base + to * by1 < v : base + to * by1 > v) return;
+    el.value = String(+(base + to * by1).toFixed(10));
+  };
   const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["minLength", "int", "minlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["list"], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["width", "int"], ["height", "int"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
   valueProp(Input);
   mix(Input, control);
@@ -1737,7 +1776,7 @@
     valueAsDate: { get() { checkNode(this); return null; }, set() { checkNode(this); } },
     valueAsNumber: { get() { return parseFloat(this.value); }, set(v) { this.value = String(v); } },
   });
-  Object.assign(Input.prototype, { select() {}, setSelectionRange() {}, setRangeText() {}, showPicker() {}, stepUp() {}, stepDown() {}, createValueRange() { return g.document.createRange(); } });
+  Object.assign(Input.prototype, { select() {}, setSelectionRange() {}, setRangeText() {}, showPicker() {}, stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
   const TextArea = html("HTMLTextAreaElement", ["textarea"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["rows", "int"], ["cols", "int"], ["wrap"], ["maxLength", "int", "maxlength"], ["autocomplete"]]);
   valueProp(TextArea);
   mix(TextArea, control);
@@ -2695,24 +2734,33 @@
   _int.__interactMove = (id, initJSON) => {
     const el = id ? wrap(id) : null;
     const init = JSON.parse(initJSON);
-    _int.__userInput(el, "pointer", "pointermove", init);
-    _int.__userInput(el, "mouse", "mousemove", init);
+    _int.__userInput(caught(el), "pointer", "pointermove", init);
+    if (!quiet) _int.__userInput(caught(el), "mouse", "mousemove", init);
   };
-  _int.__interactClick = (id, downJSON, downMJSON, upJSON, upMJSON) => {
+  // The press, and the release and the click after it.
+  _int.__interactDown = (id, downJSON, downMJSON) => {
     const el = wrap(id);
-    if (!el) return 0;
-    const down = JSON.parse(downJSON);
-    const downM = JSON.parse(downMJSON);
-    const up = JSON.parse(upJSON);
-    const upM = JSON.parse(upMJSON);
-    let r = 0;
-    if (_int.__userInput(el, "pointer", "pointerdown", down)) {
-      if (!_int.__userInput(el, "mouse", "mousedown", downM)) r |= 2;
-    }
-    _int.__userInput(el, "pointer", "pointerup", up);
-    _int.__userInput(el, "mouse", "mouseup", upM);
-    if (!_int.__userInput(el, "pointer", "click", upM)) r |= 1;
-    return r;
+    if (!el) return false;
+    down = true;
+    quiet = !_int.__userInput(el, "pointer", "pointerdown", JSON.parse(downJSON));
+    return !quiet && !_int.__userInput(el, "mouse", "mousedown", JSON.parse(downMJSON));
+  };
+  _int.__interactUp = (id, upJSON, upMJSON) => {
+    const was = catcher, el = caught(id ? wrap(id) : null);
+    _int.__userInput(el, "pointer", "pointerup", JSON.parse(upJSON));
+    if (!quiet) _int.__userInput(el, "mouse", "mouseup", JSON.parse(upMJSON));
+    down = quiet = false;
+    capture(null);
+    return was && was.isConnected ? idOf(was) : 0;
+  };
+  _int.__interactCancel = (id) => {
+    _int.__userInput(caught(id ? wrap(id) : null), "pointer", "pointercancel", { pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true, composed: true });
+    down = quiet = false;
+    capture(null);
+  };
+  _int.__interactClick = (id, initJSON) => {
+    const el = wrap(id);
+    return !!el && !_int.__userInput(el, "pointer", "click", JSON.parse(initJSON));
   };
   _int.__interactKey = (id, typ, key) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
