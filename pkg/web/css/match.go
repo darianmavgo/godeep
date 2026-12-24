@@ -55,7 +55,13 @@ func matchFrom(sel *Selector, i int, n, scope *dom.Node) bool {
 	}
 	switch sel.Combs[i-1] {
 	case combSlotted:
-		return matchFrom(sel, i-1, n.AssignedSlot(), scope)
+		// A slot may itself be in a slot. That of the rule's tree counts.
+		for slot := n.AssignedSlot(); slot != nil; slot = slot.AssignedSlot() {
+			if scope == nil || slot.Root() == scope {
+				return matchFrom(sel, i-1, slot, scope)
+			}
+		}
+		return false
 	case combPart:
 		root := n.Root()
 		return root.ShadowHost != nil && matchFrom(sel, i-1, root.ShadowHost, nil)
