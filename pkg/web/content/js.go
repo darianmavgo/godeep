@@ -3150,7 +3150,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "animate", "animateDrop", "animateCSS", "animations":
+	case "animate", "timelineAt", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
 	case "leaveHeard":
 		if p.leaveHeard != nil {

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-933 capabilities of 158 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+934 capabilities of 158 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -75,6 +75,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Only Chromium's window | 2026-12-23 23:24 |  |  | The SQLite tables and the side panel (outline, links, images, history; Cmd+\) are out of the browser. A SQLite file named by a bookmark, history, a link or the address field opens in Sqliter. Host tests pass (gomiumgio, gomium, sqliter, sh); not run on Parallels or the Mac. |
 | Pop-ups and sign-in | 2026-12-23 21:37 |  | 2026-12-23 22:06 | Mac, d6480f70, local pages: a click opens a pop-up, its message reaches the opener, sessionStorage is copied, it closes itself; one without a click is blocked and the bar's Open button opens it; godeep:// and file:// are refused from a web page. Ten tabs: typing 58 ms (55 with one), 0.2 cores (0.1). Left: real sign-in pages with a pop-up |
 | QR code sign-in (Facebook) | 2026-12-23 18:34 |  |  | Assigning an address to window.location (also location, self.location, top.location) goes there: it replaced the location object with a string and went nowhere, so Facebook's QR login stopped without an error after the code was approved. On the Mac (c10a0f20) a page that assigns window.location goes to the new address. Tests: TestAssignToLocation, TestSignInApprovedOnAnotherDevice. Not tested with a real Facebook sign-in; needs Darian's account and phone |
+| ScrollTimeline and ViewTimeline | 2026-12-24 14:18 | n/a |  | Scripts tie animations to scrolling, with ranges, percent times and CSSUnitValue. 31 lines of values compared with a running Chromium 162; the first time is known at once here and a frame later there. Host tests; not run on the Mac. Left: getAnimations() leaves out CSS animations that follow scrolling, and the other classes of Typed OM and CSS.px() are missing. |
 | Streaming answers | 2026-12-23 23:56 |  |  | fetch and XMLHttpRequest get the head and each part of an answer as they arrive, compared with Chrome on a local server; statusText, AbortError, resource timing entries. Not seen on Parallels or the Mac; PerformanceObserver and other resources have no entries yet |
 | URL parsing | 2026-12-23 19:24 |  |  | URL and URLSearchParams follow the WHATWG rules, checked against Chrome. Left: Windows drive letters and backslashes in other schemes |
 | Upright videos | 2026-12-24 02:47 | n/a |  | Pages may play videos up to 1080x1920 at 60 pictures a second; the limit was a height of 1088, which left Shorts at 480 across. By its code the Mac's decoder takes that size. Not tested on the Mac; needs TestAVD, which has two upright H.264 clips now, and a Short |
