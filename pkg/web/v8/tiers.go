@@ -42,6 +42,15 @@ func DefaultTierConfig() TierConfig {
 // callJS runs a function in the tier it has earned: Ignition -> Sparkplug ->
 // Maglev -> Turboshaft, by the number of calls and loop iterations.
 func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this V, args []V, newTarget V) (V, error) {
+	if ba := fn.Bytecode.(*ignition.BytecodeArray); ba.Guarded {
+		if s := iso.signature(fn, this); s != nil {
+			return iso.callGuarded(ctx, s, fn, this, args, newTarget)
+		}
+	}
+	return iso.runJS(ctx, fn, this, args, newTarget)
+}
+
+func (iso *Isolate) runJS(ctx context.Context, fn *value.Function, this V, args []V, newTarget V) (V, error) {
 	ba := ignition.Prepare(fn)
 	fb := fn.Feedback
 	fb.InvocationCount++

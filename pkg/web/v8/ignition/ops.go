@@ -860,9 +860,13 @@ func setError(ctx Ctx, h Host, v V, key string) error {
 		}
 		if d != nil {
 			if d.IsAccessor() {
-				return Throw(h, "TypeError", "Cannot set property %s of %s which has only a getter", KeyName(h, key), Describe(v))
+				return Throw(h, "TypeError", "Cannot set property %s of %s which has only a getter", KeyName(h, key), Describe(p))
 			}
 			if !d.Writable {
+				if p.Kind() == value.KindObject && p.Obj() == h.Global() {
+					// In Chromium window, document and top have getters.
+					return Throw(h, "TypeError", "Cannot set property %s of #<Window> which has only a getter", KeyName(h, key))
+				}
 				kind := "object"
 				if v.Kind() == value.KindArray {
 					kind = "object"

@@ -616,7 +616,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 							list = a
 						}
 						f, callee, this = g, this, to
-						if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && !f.IsClass && f.Realm == info.Fn.Realm {
+						if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && (!cba.Guarded || ignition.InternalFn(info.Fn)) && !f.IsClass && f.Realm == info.Fn.Realm {
 							v, err = call(ctx, host, f, cba, this, list, false)
 						} else {
 							v, err = host.Call(ctx, callee, this, list)
@@ -635,7 +635,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 						vals[n.Reg] = v
 						continue
 					}
-				} else if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && !f.IsClass && f.Realm == info.Fn.Realm {
+				} else if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && (!cba.Guarded || ignition.InternalFn(info.Fn)) && !f.IsClass && f.Realm == info.Fn.Realm {
 					v, err := call(ctx, host, f, cba, this, a, false)
 					host.FreeRegs(a)
 					if err != nil {
@@ -647,7 +647,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				}
 			}
 			if f := callee.Fn(); f != nil && n.Op == OpConstruct && f.Fields == nil && !f.IsDerived && f.Realm == info.Fn.Realm {
-				if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && f.IsCtor() {
+				if cba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && cba.Top != nil && (!cba.Guarded || ignition.InternalFn(info.Fn)) && f.IsCtor() {
 					if o := ignition.NewThis(host, f); o != nil {
 						this = value.FromObject(o)
 						v, err = call(ctx, host, f, cba, this, a, true)

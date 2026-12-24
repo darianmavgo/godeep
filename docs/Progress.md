@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-870 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+871 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1307,6 +1307,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | XML and SVG documents | 2026-12-23 14:56 |  |  | DOMParser, XMLHttpRequest and createDocument make real XML documents (namespaces, capitals, parsererror, XML output) where they used to parse everything as HTML. SVG names keep their capitals (linearGradient, viewBox), every SVG element has its own class, and getElementsByTagNameNS follows the namespace. Checked against Chrome |
 | a style property set to nothing is removed | 2026-12-23 23:08 | n/a |  | setProperty('--x', '') removes a custom property, as React does for one without a value; it had stayed empty and turned Spotify's icons black. |
 | atob and btoa | 2026-12-23 08:08 |  |  | Done in Go instead of a script loop; 32 cases give Chrome's answers. Not run on the Mac yet |
+| calls of page functions checked as in Chromium 162 | 2026-12-24 12:33 |  |  | over 2,000 functions, setters and constructors checked at their entry against a table that tools/idlgen makes from Chromium 162's interface files (missing arguments, types, Illegal invocation, name in front of errors); 385 wrong calls compared: 423 of 770 texts and places differed, now 14; TestCallsAsChromium; host tests of js, dom and part of content; left: functions written in Go (video), dictionary members, getters |
 | canvas paint: gradients, patterns, shadows, dashes and blending | 2026-12-24 09:55 |  |  | Canvas 2D paints gradients, patterns, shadows, dashes and all blend modes, and answers isPointInPath: 2,854 of the 3,471 canvas web tests pass, 2,094 before. Left: ctx.filter, very wide arcs, color spaces, transferred OffscreenCanvas. Not run on Parallels or the Mac. |
 | canvas pictures | 2026-12-22 21:57 |  | 2026-12-22 22:02 | drawImage draws images, canvases, bitmaps and video frames (it did nothing), and OffscreenCanvas and createImageBitmap work, so fonts.google.com's page fills in, on Windows and on the M1 Pro with c9bc82c5. Pictures of other origins can't be read back, and a page's canvases hold 512 MB at most. Video into a canvas has no test. Gradients and patterns are still one colour |
 | canvas shapes and long element lists | 2026-12-23 14:14 |  |  | Filling a canvas shape looks only at the sides that cross each line, and gives the same pixels as the plain method on 3,000 random shapes: the Chart.js app of Speedometer 3.1 takes 20% less time on the PC. A list from getElementsByTagName with more than 16 elements is read without running script for each element. Not run on Parallels or the Mac |

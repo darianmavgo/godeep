@@ -97,24 +97,24 @@
   // ---- Headers ------------------------------------------------------------
   const headerName = (k) => {
     k = String(k);
-    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(k)) throw new TypeError("Invalid header name: '" + k + "'");
+    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(k)) throw new TypeError("Invalid name");
     return k.toLowerCase();
   };
   const headerValue = (v) => {
     v = String(v).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
-    if (/[\0\r\n]/.test(v)) throw new TypeError("Invalid header value");
+    if (/[\0\r\n]/.test(v)) throw new TypeError("Invalid value");
     return v;
   };
   class Headers {
     constructor(init) {
       define(this, "_map", new Map());
       if (init === undefined) return;
-      if (init === null || (typeof init !== "object" && typeof init !== "function")) throw new TypeError("The provided value is not of type '(record<ByteString, ByteString> or sequence<sequence<ByteString>>)'");
+      if (init === null || (typeof init !== "object" && typeof init !== "function")) throw new TypeError("The provided value is not of type '(record<ByteString, ByteString> or sequence<sequence<ByteString>>)'.");
       if (init instanceof Headers) { for (const [k, v] of init._map) this._map.set(k, v); return; }
       const pairs = typeof init[Symbol.iterator] === "function" ? init : Object.entries(init);
       for (const pair of pairs) {
         const [k, v, ...more] = pair;
-        if (more.length || v === undefined && pair.length < 2) throw new TypeError("Invalid header pair");
+        if (more.length || v === undefined && pair.length < 2) throw new TypeError("Invalid value");
         this.append(k, v);
       }
     }

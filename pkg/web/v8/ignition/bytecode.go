@@ -301,6 +301,7 @@ type BytecodeArray struct {
 	IsDerived   bool
 	Strict      bool
 	IsEval      bool
+	Guarded     bool  // calls from a page are checked: see Isolate.Guard
 	Top         any   // graph of Turboshaft's code, which optimized code calls directly
 	start       int32 // source offset of the function
 	self        bool

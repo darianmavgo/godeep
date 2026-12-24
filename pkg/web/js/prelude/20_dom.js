@@ -1073,15 +1073,16 @@
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
         const t = String(ts[0]);
         if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
-        if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
+        if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
         D("classOp", this._el[ID], "add", t);
         return;
       }
       const l = this._get();
-      for (let t of ts) { t = String(t); if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError"); if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError"); if (!l.includes(t)) l.push(t); }
+      for (let t of ts) { t = String(t); if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError"); if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError"); if (!l.includes(t)) l.push(t); }
       this._set(l);
     }
     remove(...ts) {
+      for (const t of ts) if (String(t) === "") throw new DOMException("The token provided must not be empty.", "SyntaxError"); else if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
         D("classOp", this._el[ID], "remove", String(ts[0]));
         return;
@@ -1091,7 +1092,7 @@
     toggle(t, force) {
       t = String(t);
       if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
-      if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
+      if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
       if (force === undefined && this._attr === "class" && !classWatched(this._el)) {
         return !!D("classOp", this._el[ID], "toggle", t);
       }
@@ -1279,7 +1280,7 @@
     },
     set(t, k, v) {
       const ks = String(k);
-      if (/-[a-z]/.test(ks)) throw new DOMException("Failed to set a named property on 'DOMStringMap': '" + ks + "' is not a valid property name.", "SyntaxError");
+      if (/-[a-z]/.test(ks)) throw new DOMException("Failed to set a named property '" + ks + "' on 'DOMStringMap': '" + ks + "' is not a valid property name.", "SyntaxError");
       setAttr(el, "data-" + camelToDash(ks), String(v));
       return true;
     },
@@ -2266,7 +2267,7 @@
       w = Object.create(g);
       iframeETs.set(w, et);
       w.parent = g;
-      w.top = g;
+      define(w, "top", g);
       w.frameElement = el;
       w.length = 0;
       for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
@@ -3239,7 +3240,7 @@
     setPosition(n, o) { this.collapse(n, o); }
     collapseToStart() { this._must("collapseToStart"); this.collapse(selected.startContainer, selected.startOffset); }
     collapseToEnd() { this._must("collapseToEnd"); this.collapse(selected.endContainer, selected.endOffset); }
-    _must(op) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': there is no selection."); }
+    _must(op) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': This Selection object doesn't have any Ranges."); }
     extend(n, o = 0) { this._must("extend"); this.setBaseAndExtent(this.anchorNode, this.anchorOffset, n, o); }
     setBaseAndExtent(a, ao, f, fo) {
       if (!a || !f) { this.removeAllRanges(); return; }
@@ -3343,6 +3344,7 @@
       const C = map[String(type).toLowerCase()];
       if (!C) throw new DOMException("The provided event type ('" + type + "') is invalid.", "NotSupportedError");
       const e = new C("");
+      (_int.__uninitialized ??= new WeakSet()).add(e);
       return e;
     }
     createRange() { return new Range(); }

@@ -37,6 +37,7 @@ type Isolate struct {
 	frames  ignition.FramePool
 	started []started // scripts whose unused syntax trees are still there
 	shapes  *value.ShapeTree
+	guarded guarded
 	shown   map[*value.Function]string // names that MarkBuiltin gave to functions without one
 
 	collation *collate.Order // of localeCompare without a language
@@ -615,6 +616,9 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 		}
 		if fn.Bytecode != nil {
 			if fn.IsClass {
+				if s := iso.signature(fn, this); s != nil {
+					return V{}, ignition.Throw(iso, "TypeError", "%s", s.prefix()+"Please use the 'new' operator, this DOM object constructor cannot be called as a function.")
+				}
 				return V{}, ignition.Throw(iso, "TypeError", "Class constructor %s cannot be invoked without 'new'", fn.Name)
 			}
 			return iso.callJS(ctx, fn, this, args, V{})
