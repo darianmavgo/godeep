@@ -2,6 +2,7 @@ package content
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -140,7 +141,7 @@ func (s *sheet) block(text string) *css.Block {
 // list splits the sheet into rules.
 func (s *sheet) list() []string {
 	if !s.split {
-		s.rules = css.SplitRules(s.text)
+		s.rules = knownRules(s.text)
 		if s.owner == nil {
 			s.text = ""
 		}
@@ -249,7 +250,7 @@ func (p *Page) handleSheet(a []any) any {
 	op, id := fmt.Sprint(a[0]), toIntAny(a[1])
 	s := &p.sheets
 	if op == "split" { // [split, 0, text]: the rules in the text of a group
-		return ruleList(css.SplitRules(fmt.Sprint(a[2])))
+		return ruleList(knownRules(fmt.Sprint(a[2])))
 	}
 	if op == "adopt" { // [adopt, document or shadow root, sheets]
 		root := p.JSDOM.Node(id)
@@ -334,7 +335,7 @@ func (p *Page) handleSheet(a []any) any {
 		if at < 0 || at > n || op == "set" && at == n {
 			return "IndexSizeError"
 		}
-		text := css.SplitRules(fmt.Sprint(a[3]))
+		text := knownRules(fmt.Sprint(a[3]))
 		if len(text) != 1 || text[0][0] != '@' && !strings.Contains(text[0], "{") {
 			return "SyntaxError"
 		}
@@ -362,6 +363,12 @@ func (p *Page) handleSheet(a []any) any {
 		}
 	}
 	return nil
+}
+
+// knownRules cuts CSS into its rules, without those whose selectors Chromium
+// doesn't know: they aren't in a sheet's list, and can't be inserted.
+func knownRules(text string) []string {
+	return slices.DeleteFunc(css.SplitRules(text), func(r string) bool { return !css.KnownRule(r) })
 }
 
 func ruleList(rules []string) []any {
