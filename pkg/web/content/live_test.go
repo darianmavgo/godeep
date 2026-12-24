@@ -185,7 +185,7 @@ func TestURLPattern(t *testing.T) {
 		out.push(m.groups.id, m.groups.page, p.pathname, p.hostname, p.search, p.hasRegExpGroups);
 		try { new URLPattern("/no-base"); } catch (e) { out.push(e.name); }
 		return out.join(" ");`, http.NotFound)
-	if want := `true false false 12 3 /books/:id(\d+){/:page}? a.test * true TypeError`; got != want {
+	if want := `true false false 12 3 /books/:id(\d+)/:page? a.test * true TypeError`; got != want {
 		t.Errorf("the page got %q, want %q", got, want)
 	}
 }
