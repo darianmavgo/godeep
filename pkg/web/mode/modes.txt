@@ -104,9 +104,9 @@ key	cookies.per_domain	yes	net/cookies/cookie_monster.cc	kDomainMaxCookies
 cookies.per_domain	180
 key	cookies.purged_per_domain	yes	net/cookies/cookie_monster.cc	kDomainPurgeCookies: how many go when there are too many
 cookies.purged_per_domain	30
-key	cookies.total	partly	net/cookies/cookie_monster.cc	kMaxCookies; Gomium knows when a cookie was last used only since it was started
+key	cookies.total	yes	net/cookies/cookie_monster.cc	kMaxCookies
 cookies.total	3300
-key	cookies.purged_total	partly	net/cookies/cookie_monster.cc	kPurgeCookies; those of the last 30 days stay; Gomium goes by when they were made
+key	cookies.purged_total	yes	net/cookies/cookie_monster.cc	kPurgeCookies; those of the last 30 days stay
 cookies.purged_total	300
 key	cookies.longest_days	yes	net/cookies/canonical_cookie.cc	
 cookies.longest_days	400

@@ -56,6 +56,8 @@ func TestMediaType(t *testing.T) {
 		{`audio/mp4; codecs="fLaC"`, "probably", "probably"},
 		{`audio/mp4; codecs="FLAC"`, "", ""},
 		{`audio/webm; codecs="flac"`, "", ""},
+		{`audio/x-matroska; codecs="1"`, "probably", "probably"},
+		{`audio/webm; codecs="1"`, "", ""},
 		{`video/x-matroska; codecs="vp9, flac"`, "probably", "probably"},
 		{`audio/wav`, "maybe", "maybe"},
 		{`audio/wav; codecs="1"`, "probably", "probably"},
