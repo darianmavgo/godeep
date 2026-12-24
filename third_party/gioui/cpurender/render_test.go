@@ -5,6 +5,7 @@ package cpurender
 import (
 	"image"
 	"image/color"
+	"math/rand/v2"
 	"sync"
 	"testing"
 
@@ -207,4 +208,52 @@ func TestConcurrent(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// Strips of a picture drawn one by one, each without the paths that are
+// outside it, come to the same as the picture drawn at once.
+func TestStrips(t *testing.T) {
+	const w, h = 300, 240
+	r := rand.New(rand.NewPCG(5, 6))
+	th := material.NewTheme()
+	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	for round := range 30 {
+		var o op.Ops
+		for range 12 {
+			turn := f32.AffineId().Rotate(f32.Point{}, r.Float32()*6).Offset(f32.Pt(r.Float32()*w, r.Float32()*h))
+			st := op.Affine(turn).Push(&o)
+			box := image.Rect(r.IntN(40)-20, r.IntN(40)-20, 30+r.IntN(90), 30+r.IntN(50))
+			c := color.NRGBA{R: uint8(r.IntN(256)), G: uint8(r.IntN(256)), A: 0xff}
+			switch r.IntN(4) {
+			case 0:
+				paint.FillShape(&o, c, clip.Ellipse(box).Op(&o))
+			case 1:
+				paint.FillShape(&o, c, clip.Stroke{Path: clip.UniformRRect(box, 9).Path(&o), Width: 1 + 12*r.Float32()}.Op())
+			case 2:
+				var p clip.Path
+				p.Begin(&o)
+				p.MoveTo(f32.Pt(0, 0))
+				p.LineTo(f32.Pt(r.Float32()*80, r.Float32()*80)) // a sharp corner, which a stroke makes longer
+				p.LineTo(f32.Pt(r.Float32()*9, r.Float32()*9))
+				paint.FillShape(&o, c, clip.Stroke{Path: p.End(), Width: 8}.Op())
+			default:
+				material.Body1(th, "Some text gy").Layout(layout.Context{Ops: &o, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Constraints{Max: image.Pt(200, 100)}})
+			}
+			st.Pop()
+		}
+		whole := canvas(w, h)
+		var re Renderer
+		re.Render(whole, &o)
+		parts := canvas(w, h)
+		for y := 0; y < h; {
+			n := min(h-y, 1+r.IntN(30))
+			re.Render(parts.SubImage(image.Rect(0, y, w, y+n)).(*image.RGBA), &o)
+			y += n
+		}
+		for i := range whole.Pix {
+			if d := int(whole.Pix[i]) - int(parts.Pix[i]); d > 2 || d < -2 {
+				t.Fatalf("round %d: at %d, %d there is %d in strips, %d at once", round, i/4%w, i/4/w, parts.Pix[i], whole.Pix[i])
+			}
+		}
+	}
 }

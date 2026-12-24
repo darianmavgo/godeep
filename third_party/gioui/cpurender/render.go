@@ -194,6 +194,9 @@ func (r *Renderer) pushClip(parent *clipState, t f32.Affine2D, c ops.ClipOp, pat
 		}
 		return r.fillClip(parent, [][]stroke.QuadSegment{qs})
 	}
+	if apart(t, c.Bounds, width, parent.rect) {
+		return &clipState{parent: parent}
+	}
 	var contours [][]stroke.QuadSegment
 	add := func(id uint32, q stroke.QuadSegment, last *uint32) {
 		if len(contours) == 0 || id != *last {
@@ -237,6 +240,35 @@ func (r *Renderer) pushClip(parent *clipState, t f32.Affine2D, c ops.ClipOp, pat
 		}
 	}
 	return r.fillClip(parent, contours)
+}
+
+// apart reports whether a path with these bounds, under t, is surely outside
+// area. Windows are drawn in strips by several cores, each of which gets every
+// path: most are of other strips, and need not be read then.
+func apart(t f32.Affine2D, bounds image.Rectangle, width float32, area image.Rectangle) bool {
+	if area.Empty() {
+		return true
+	}
+	b := f32.FRect(bounds)
+	b.Min, b.Max = b.Min.Sub(f32.Pt(1+width, 1+width)), b.Max.Add(f32.Pt(1+width, 1+width)) // they are rounded
+	a := f32.FRect(area)
+	var left, right, above, below int
+	for _, p := range [4]f32.Point{b.Min, f32.Pt(b.Max.X, b.Min.Y), b.Max, f32.Pt(b.Min.X, b.Max.Y)} {
+		p = t.Transform(p)
+		if p.X < a.Min.X-1 {
+			left++
+		}
+		if p.X > a.Max.X+1 {
+			right++
+		}
+		if p.Y < a.Min.Y-1 {
+			above++
+		}
+		if p.Y > a.Max.Y+1 {
+			below++
+		}
+	}
+	return left == 4 || right == 4 || above == 4 || below == 4
 }
 
 // fillClip rasterizes contours (each closed) and intersects parent with them.
