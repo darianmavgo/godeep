@@ -269,9 +269,6 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	if pct := w.ZoomPercent(); pct != 100 {
 		pill(fmt.Sprintf("%d%%", pct), w.pal.accent, &w.zoomBtn)
 	}
-	if g := w.grid(); g != nil {
-		pill(fmt.Sprintf("%s rows  %s", thousands(g.Total), ms(w.took)), w.pal.dim, nil)
-	}
 
 	left := gtx.Dp(37)
 	w.omni.right = right
@@ -346,11 +343,9 @@ func (w *Window) menuEvents(gtx layout.Context) {
 			{label: "New tab", keys: "Cmd+T", act: w.newTab},
 			{label: "History", keys: "Cmd+Y", line: true, act: func(layout.Context) { t.navigate(HistoryURL, true) }},
 			{label: "Bookmarks", keys: "Cmd+Shift+B", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
-			{label: "godeep.db", act: func(layout.Context) { t.navigate("godeep.db", true) }},
 			{label: "Zoom in", keys: "Cmd++", line: true, act: func(layout.Context) { t.ZoomIn() }},
 			{label: "Zoom out", keys: "Cmd+-", act: func(layout.Context) { t.ZoomOut() }},
 			{label: "Find…", keys: "Cmd+F", line: true, act: t.OpenFind},
-			{label: "Page outline", keys: "Cmd+\\", act: func(layout.Context) { t.toggleSide() }},
 			{label: "Developer tools", keys: "F12", act: t.ToggleDevTools},
 		}
 		if w.opt.OnCustomize != nil {
@@ -446,9 +441,4 @@ func (w *Window) newTab(gtx layout.Context) {
 	w.openTab(HomeURL, true)
 	gtx.Execute(key.FocusCmd{Tag: &w.tab().bar})
 	w.tab().bar.SetCaret(w.tab().bar.Len(), 0)
-}
-
-func (w *Tab) toggleSide() {
-	w.showSide = !w.showSide
-	w.win.showSide = w.showSide
 }
