@@ -114,10 +114,12 @@
     sort() { this._list.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)); this._notify(); }
     get size() { return this._list.length; }
     toString() { return this._list.map(([k, v]) => enc(k) + "=" + enc(v)).join("&"); }
-    forEach(fn, thisArg) { for (const [k, v] of this._list) fn.call(thisArg, v, k, this); }
-    *entries() { for (const pair of this._list) yield [pair[0], pair[1]]; }
-    *keys() { for (const [k] of this._list) yield k; }
-    *values() { for (const [, v] of this._list) yield v; }
+    // A walk goes by the place in the list as it is at each step, so it sees what
+    // changes on the way. core-js tests that, and replaces URL if it does not.
+    forEach(fn, thisArg) { for (let i = 0; i < this._list.length; i++) fn.call(thisArg, this._list[i][1], this._list[i][0], this); }
+    *entries() { for (let i = 0; i < this._list.length; i++) yield [this._list[i][0], this._list[i][1]]; }
+    *keys() { for (let i = 0; i < this._list.length; i++) yield this._list[i][0]; }
+    *values() { for (let i = 0; i < this._list.length; i++) yield this._list[i][1]; }
     [Symbol.iterator]() { return this.entries(); }
   }
   const dec = (s) => {
@@ -300,6 +302,25 @@
     return true;
   }
 
+  // readRecord returns a new record, or null for what is no URL. Pages ask for
+  // the same few again and again, so it keeps the last ones.
+  let known = new Map(), before = new Map();
+  function readRecord(raw, base) {
+    const k = base === undefined ? raw : raw.length + "," + raw + base; // no URL begins with a digit
+    let u = known.get(k);
+    if (u === undefined) {
+      u = before.get(k);
+      if (u === undefined) {
+        const b = base === undefined ? null : readRecord(base);
+        u = base !== undefined && b === null ? null : parseRecord(raw, b);
+      }
+      if (k.length > 2000) return u;
+      if (known.size >= 256) { before = known; known = new Map(); }
+      known.set(k, u);
+    }
+    if (u === null) return null;
+    return { protocol: u.protocol, username: u.username, password: u.password, host: u.host, port: u.port, path: typeof u.path === "string" ? u.path : u.path.slice(), query: u.query, hash: u.hash };
+  }
   // parseRecord returns null for what is no URL.
   function parseRecord(raw, base) {
     let s = raw;
@@ -434,12 +455,10 @@
     return isSpecial(u.protocol) ? u.protocol + "//" + hostOf(u) : "null";
   };
   const recordFor = (what, raw, base) => {
-    let b = null;
-    if (base !== undefined) {
-      b = parseRecord(String(base));
-      if (!b) throw new TypeError("Failed to " + what + ": Invalid base URL");
-    }
-    const u = parseRecord(String(raw), b);
+    raw = String(raw);
+    if (base !== undefined) base = String(base);
+    const u = readRecord(raw, base);
+    if (!u && base !== undefined && !readRecord(base)) throw new TypeError("Failed to " + what + ": Invalid base URL");
     if (!u) throw new TypeError("Failed to " + what + ": Invalid URL");
     return u;
   };
@@ -538,8 +557,8 @@
     toJSON() { return hrefOf(this.#u); }
     toString() { return hrefOf(this.#u); }
     static canParse(u, b) {
-      const base = b === undefined ? null : parseRecord(String(b));
-      return (b === undefined || base !== null) && parseRecord(String(u), base) !== null;
+      const base = b === undefined ? undefined : String(b);
+      return readRecord(String(u), base) !== null;
     }
     static parse(u, b) { return URL.canParse(u, b) ? new URL(u, b) : null; }
     static createObjectURL(obj) {
@@ -1887,9 +1906,10 @@
     getAll(k) { return this._entries.filter(([ek]) => ek === String(k)).map(([, v]) => v); }
     has(k) { return this._entries.some(([ek]) => ek === String(k)); }
     set(k, v, filename) { this.delete(k); this.append(k, v, filename); }
-    *entries() { for (const e of this._entries) yield e; }
-    *keys() { for (const [k] of this._entries) yield k; }
-    *values() { for (const [, v] of this._entries) yield v; }
+    forEach(fn, thisArg) { for (let i = 0; i < this._entries.length; i++) fn.call(thisArg, this._entries[i][1], this._entries[i][0], this); }
+    *entries() { for (let i = 0; i < this._entries.length; i++) yield [this._entries[i][0], this._entries[i][1]]; }
+    *keys() { for (let i = 0; i < this._entries.length; i++) yield this._entries[i][0]; }
+    *values() { for (let i = 0; i < this._entries.length; i++) yield this._entries[i][1]; }
     [Symbol.iterator]() { return this.entries(); }
   }
   define(g, "Blob", Blob);

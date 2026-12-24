@@ -1969,23 +1969,24 @@
 
 
   // Form controls: the page's view (layout, typing, form data) reads and
-  // writes the live value, checked and selected in the element's attributes,
-  // so scripts use the same place. Setting them this way is not an attribute
-  // change scripts can observe. A value set by a script keeps the default it
-  // replaced in ex(el).def.
-  const setLive = (el, name, v) => { if (rawD("getAttr", el[ID], name) !== v) D("setAttr", el[ID], name, v); };
+  // writes the live value, checked and selected in dom.Node's attributes, so
+  // scripts use the same place. It keeps what the markup says beside them, which
+  // is what getAttribute reads.
+  const live = (el, name) => rawD("live", el[ID], name);
+  const isLive = (el, name) => live(el, name) !== null;
+  const setLive = (el, name, v) => { D("setLive", el[ID], name, v); };
   const setFlag = (el, name, on) => {
-    if (el.hasAttribute(name) === on) return;
-    if (on) D("setAttr", el[ID], name, ""); else D("removeAttr", el[ID], name);
+    if (isLive(el, name) !== on) setLive(el, name, on ? "" : null);
   };
   const setMixed = (el, on) => { if (!!ex(el).indeterminate !== on) { ex(el).indeterminate = on; D("setMixed", el[ID], on); } };
+  const plainValue = new Set(["hidden", "submit", "reset", "button", "image", "checkbox", "radio"]); // whose value is the attribute
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
   const valueProp = (C) => defProps(C.prototype, {
-    value: { get() { checkNode(this); return this.getAttribute("value") ?? (this.localName === "textarea" ? this.textContent : ""); },
+    value: { get() { checkNode(this); return live(this, "value") ?? (this.localName === "textarea" ? this.textContent : ""); },
       set(v) {
-        const e = ex(this), area = this.localName === "textarea";
-        if (!("def" in e)) e.def = this.defaultValue;
+        const area = this.localName === "textarea";
         v = v === null ? "" : String(v);
+        if (!area && plainValue.has(this.type)) return setAttr(this, "value", v);
         if (area) v = v.replace(/\r\n?/g, "\n");
         else if (oneLine.has(this.type)) v = v.replace(/[\r\n]/g, "");
         const moves = this.value !== v;
@@ -1994,8 +1995,8 @@
         if (moves) rawD("setFieldSelection", this[ID], v.length, v.length, false); // the caret goes to the end
         _int.__changed && _int.__changed();
       }, configurable: true },
-    defaultValue: { get() { const e = ex(this); return "def" in e ? e.def : this.localName === "textarea" ? this.textContent : this.getAttribute("value") ?? ""; },
-      set(v) { const e = ex(this); if ("def" in e) e.def = String(v); else if (this.localName === "textarea") this.textContent = v; else setAttr(this, "value", v); }, configurable: true },
+    defaultValue: { get() { return this.localName === "textarea" ? rawD("markedText", checkNode(this)) : this.getAttribute("value") ?? ""; },
+      set(v) { if (this.localName !== "textarea") setAttr(this, "value", v); else if (!rawD("setMarkedText", checkNode(this), String(v))) this.textContent = v; }, configurable: true },
   });
   // uncheckGroup returns the radio button that was checked instead of el.
   const uncheckGroup = (el) => {
@@ -2004,7 +2005,7 @@
     if (!name) return was;
     for (const r of (el.form || el.getRootNode()).querySelectorAll("input")) {
       if (r !== el && r.type === "radio" && r.getAttribute("name") === name && r.form === el.form) {
-        if (r.hasAttribute("checked")) was = r;
+        if (isLive(r, "checked")) was = r;
         setFlag(r, "checked", false);
       }
     }
@@ -2025,7 +2026,7 @@
       const t = el.localName === "input" ? (el.getAttribute("type") || "").toLowerCase() : "", box = t === "checkbox";
       if (_int.__invokes && _int.__invokes(el)) return (canceled) => { if (!canceled) _int.__invoke(el); };
       if (!box && t !== "radio" || el.hasAttribute("disabled")) return null;
-      const was = el.hasAttribute("checked"), mixed = ex(el).indeterminate;
+      const was = isLive(el, "checked"), mixed = ex(el).indeterminate;
       const other = box ? null : uncheckGroup(el);
       setFlag(el, "checked", !box || !was);
       if (box) setMixed(el, false);
@@ -2166,7 +2167,7 @@
   mix(Input, control);
   defProps(Input.prototype, {
     type: { get() { const t = (this.getAttribute("type") || "text").toLowerCase(); return t; }, set(v) { setAttr(this, "type", v); } },
-    checked: { get() { checkNode(this); return this.hasAttribute("checked"); }, set(v) { checkNode(this); if (v && this.type === "radio") uncheckGroup(this); setFlag(this, "checked", !!v); } },
+    checked: { get() { checkNode(this); return isLive(this, "checked"); }, set(v) { checkNode(this); if (v && this.type === "radio") uncheckGroup(this); setFlag(this, "checked", !!v); } },
     defaultChecked: { get() { return this.hasAttribute("checked"); }, set(v) { this.toggleAttribute("checked", !!v); } },
     indeterminate: { get() { return !!ex(this).indeterminate; }, set(v) { setMixed(this, !!v); } },
     files: { get() { checkNode(this); return []; } },
@@ -2189,7 +2190,7 @@
   // A drop-down always shows an option: the last one marked as selected, or else
   // the first that is not disabled, unless a script chose one that is not there.
   const chosen = (s) => {
-    const all = Array.from(s.options), l = all.filter((o) => o.hasAttribute("selected"));
+    const all = Array.from(s.options), l = all.filter((o) => isLive(o, "selected"));
     if (s.multiple) return l;
     if (l.length) return l.slice(-1);
     if (parseInt(s.getAttribute("size"), 10) > 1 || ex(s).none) return l;
@@ -2215,7 +2216,7 @@
   defProps(Option.prototype, {
     value: { get() { return this.getAttribute("value") ?? this.textContent.trim(); }, set(v) { setAttr(this, "value", v); } },
     text: { get() { return this.textContent; }, set(v) { this.textContent = v; } },
-    selected: { get() { checkNode(this); const s = this.closest("select"); return s && !s.multiple ? chosen(s)[0] === this : this.hasAttribute("selected"); },
+    selected: { get() { checkNode(this); const s = this.closest("select"); return s && !s.multiple ? chosen(s)[0] === this : isLive(this, "selected"); },
       set(v) {
         const s = this.closest("select");
         if (s) ex(s).none = false;
@@ -2236,6 +2237,17 @@
   const Form = html("HTMLFormElement", ["form"], [["action", "url"], ["method"], ["name"], ["target"], ["enctype"], ["noValidate", "bool", "novalidate"], ["autocomplete"], ["acceptCharset", "", "accept-charset"]]);
   defProp(Form.prototype, "elements", { get() { return formControls(Array.from(this.querySelectorAll("input,select,textarea,button,fieldset,output,object")).filter((e) => e.localName !== "input" || e.type !== "image")); } });
   defProp(Form.prototype, "length", { get() { return this.elements.length; } });
+  const resetForm = (form) => {
+    checkNode(form);
+    if (ex(form).resets) return;
+    ex(form).resets = true;
+    try {
+      if (!form.dispatchEvent(new Event("reset", { bubbles: true, cancelable: true }))) return;
+    } finally { ex(form).resets = false; }
+    for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName === "select") ex(e).none = false; else ex(e).indeterminate = false; }
+    __host("resetForm", form[ID]);
+  };
+  define(_int, "__resetForm", (id) => resetForm(wrap(id)));
   Object.assign(Form.prototype, {
     submit() { if (typeof __host === "function") __host("submitForm", this[ID], 0); },
     requestSubmit(submitter) {
@@ -2251,7 +2263,7 @@
       const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter || null });
       if (this.dispatchEvent(ev) && typeof __host === "function") __host("submitForm", this[ID], idOf(submitter));
     },
-    reset() { this.dispatchEvent(new Event("reset", { bubbles: true, cancelable: true })); },
+    reset() { resetForm(this); },
     checkValidity() { checkNode(this); return checkForm(this)[0]; }, reportValidity() { checkNode(this); return reportForm(this); },
   });
 
@@ -3155,6 +3167,12 @@
   _int.__motionHeard = () => __host("motionHeard");
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
   _int.__clickByID = (id) => { const el = wrap(id); if (el && el.click) el.click(); };
+  // The events of both name the other one, so the focus goes over in one step.
+  _int.__moveFocus = (from, to) => {
+    const old = from && wrap(from), next = to && wrap(to);
+    if (next && next.focus) next.focus();
+    if (old && old.blur) old.blur(); // if it is still there
+  };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };
   _int.__submitForm = (fid, sid) => {
     const f = wrap(fid);
@@ -3207,10 +3225,14 @@
     const el = wrap(id);
     return !!el && !_int.__userInput(el, "pointer", "click", JSON.parse(initJSON));
   };
+  _int.__clickByKey = (id) => {
+    const el = wrap(id);
+    return !!el && !_int.__userInput(el, "pointer", "click", { bubbles: true, cancelable: true, composed: true, detail: 0, pointerId: -1, pointerType: "", view: g });
+  };
   _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
-  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey) => {
+  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
-    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, bubbles: true, cancelable: true, composed: true });
+    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, repeat: !!repeat, bubbles: true, cancelable: true, composed: true });
   };
   _int.__interactInput = (id, typ, inputType, hasData, data, cancelable) => {
     const el = wrap(id);

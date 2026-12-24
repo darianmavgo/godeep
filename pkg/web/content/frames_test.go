@@ -87,7 +87,7 @@ func TestFrameShowsAndTakesInput(t *testing.T) {
 
 func TestFrameWithItsOwnMarkup(t *testing.T) {
 	p := framed(t, map[string]string{
-		"/": `<body style="margin:0"><iframe id=a style="border:0;float:left" width=100 height=100 srcdoc="<body style='background:#f00'><script>if (innerWidth == 100 && !parent.document) document.body.style.background = '#0f0'</script>"></iframe>` +
+		"/": `<body style="margin:0"><iframe id=a style="border:0;float:left" width=100 height=100 srcdoc="<body style='background:#f00'><script>if (innerWidth == 100 && parent.document !== document) document.body.style.background = '#0f0'</script>"></iframe>` +
 			`<iframe sandbox style="border:0;float:left" width=100 height=100 srcdoc="<body style='background:#0f0'><script>document.body.style.background = '#f00'</script>"></iframe>`,
 	}, nil)
 	green := color.NRGBA{0, 255, 0, 255}

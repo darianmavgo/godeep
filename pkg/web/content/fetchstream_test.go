@@ -24,7 +24,9 @@ func TestFetchStreams(t *testing.T) {
 	}
 	var sent atomic.Int64
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `<!doctype html><script>var x</script>`) })
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `<!doctype html><script>var x</script>`)
+	})
 	mux.HandleFunc("/go", func(w http.ResponseWriter, r *http.Request) {
 		var n int
 		fmt.Sscan(r.URL.Query().Get("n"), &n)

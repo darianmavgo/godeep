@@ -69,8 +69,8 @@ func TestEscapeClosesWhatThePageOpened(t *testing.T) {
 	if escape(); shown("p") || w.web.focused != f {
 		t.Errorf("popover %v, focus on %v", shown("p"), w.web.focused)
 	}
-	if escape(); w.web.focused != nil {
-		t.Error("Escape left the focus in the field")
+	if escape(); w.web.focused != f {
+		t.Error("Escape took the focus from the field")
 	}
 
 	r.click(20, 270)

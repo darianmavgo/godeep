@@ -625,7 +625,7 @@ func TestScriptAndTypingShareFieldState(t *testing.T) {
 	eval(`(ta.value = "a\r\nb", ta.value + "|" + ta.defaultValue)`, "a\nb|old")
 	typed(p.Doc.ByID("ta"), "c")
 	eval("ta.value", "a\nbc")
-	eval(`(c.checked = true, r2.checked = true, s.value = "b", [r1.checked, r1.defaultChecked, s.selectedIndex].join())`, "false,false,1")
+	eval(`(c.checked = true, r2.checked = true, s.value = "b", [r1.checked, r1.defaultChecked, s.selectedIndex].join())`, "false,true,1")
 	if got := p.collectFormValues(p.Doc.ByID("f"), nil).Encode(); got != "c=on&q=Go&r=2&s=b&ta=a%0Abc" {
 		t.Fatalf("form sends %s", got)
 	}

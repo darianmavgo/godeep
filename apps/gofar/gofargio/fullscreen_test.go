@@ -1,13 +1,14 @@
 package gofargio
 
 import (
+	"fmt"
 	"image"
+	"math"
 	"strings"
 	"testing"
 	"time"
 
 	"gioui.org/io/key"
-
 )
 
 const fullHTML = `<!doctype html><style>body{margin:0} #b{display:block;width:300px;height:100px} #box{width:300px;height:150px;transform:scale(.5);margin:7px} #box:fullscreen{color:rgb(1, 2, 3)}</style>
@@ -79,4 +80,42 @@ func TestFullscreen(t *testing.T) {
 	w.win.selectTab(0)
 	run()
 	want("another tab ends it", `return state()`, before)
+}
+
+// The page hears that it has the full screen when the window has stopped
+// growing, however many steps that takes, and the same on the way back.
+func TestFullscreenSteps(t *testing.T) {
+	waitLikeTheWindow(t)
+	on := false
+	w := open(t, writeHTML(t, "a.html", fullHTML))
+	w.opt.Fullscreen = &Fullscreen{Set: func(v bool) { on = v }, On: func() bool { return on }}
+	w.win.opt.Fullscreen = w.opt.Fullscreen
+	r := newRig(image.Pt(800, 600))
+	run := func(n int) {
+		for range n {
+			time.Sleep(time.Millisecond)
+			r.frame(16*time.Millisecond, w.win.Frame)
+			w.takeBack(-1)
+		}
+	}
+	run(40)
+	if err := w.WebPage().Eval(`document.addEventListener("fullscreenchange", () => { document.title += innerWidth + "x" + innerHeight + ";" })`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	step := func(sizes ...image.Point) {
+		for _, s := range sizes {
+			r.size = s
+			run(5)
+		}
+		run(60)
+	}
+	r.click(50, 150)
+	step(image.Pt(900, 700), image.Pt(1100, 800), image.Pt(1200, 900))
+	r.router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+	step(image.Pt(1000, 800), image.Pt(800, 600))
+	h := w.web.viewH
+	got := w.WebPage().Doc.First("title").TextContent()
+	if want := fmt.Sprintf("1200x900;800x%v;", math.Round(h)); got != want {
+		t.Errorf("sizes in fullscreenchange: %q, want %q", got, want)
+	}
 }

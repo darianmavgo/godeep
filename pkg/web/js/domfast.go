@@ -138,14 +138,14 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 			return value.Value{}, false
 		}
 		k := attrKey(n, a[0].Str())
-		has := n.HasAttr(k)
+		v, has := n.Marked(k)
 		if op == "hasAttr" {
 			return value.FromBool(has), true
 		}
 		if !has {
 			return value.Null(), true
 		}
-		return value.FromString(n.Get(k)), true
+		return value.FromString(v), true
 	case "watched":
 		if len(a) == 1 && a[0].Kind() == value.KindSmi {
 			return value.FromBool(d.watcher(n, n, uint8(a[0].Int())) != nil), true
