@@ -213,5 +213,11 @@ func (p painter) outline(b *layout.Box, rad skia.Radii) {
 	d := o.Offset + o.Width
 	x0, y0 := math.Round((b.X-d)*p.s), math.Round((b.Y+p.offY-d)*p.s)
 	w, h := math.Round((b.X+b.W+d)*p.s)-x0, math.Round((b.Y+p.offY+b.H+d)*p.s)-y0
+	if o.Style != "solid" { // dashed, double and so on
+		c, t := p.applyOpacity(o.Color), max(1, math.Floor(o.Width*p.s+0.01))
+		line := skia.Border{Color: [4]color.NRGBA{c, c, c, c}, Width: [4]float64{t, t, t, t}, Style: [4]string{o.Style, o.Style, o.Style, o.Style}}
+		line.Draw(p.dst, x0, y0, w, h, rad.Grow(d).Scale(p.s))
+		return
+	}
 	skia.StrokeRoundedRect(p.dst, x0, y0, w, h, rad.Grow(d).Scale(p.s), max(1, math.Round(o.Width*p.s)), p.applyOpacity(o.Color))
 }

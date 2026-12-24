@@ -546,8 +546,11 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		return false, 0, false
 	}
 	imgs := p.ApplyAsyncImages()
+	had := p.bubble != nil
+	left := p.bubbleTime()
+	imgs = imgs || had && p.bubble == nil
 	if p.Runtime == nil {
-		return imgs, 0, false
+		return imgs, left, false
 	}
 	if p.scrollY != p.tickScrollY {
 		p.tickScrollY = p.scrollY
@@ -580,6 +583,9 @@ drained:
 	if d, ok := p.Runtime.NextTimer(); ok {
 		nextWait = d
 		more = more || d == 0 // due already: the timers ran out of budget
+	}
+	if left > 0 && !more {
+		nextWait = minWait(nextWait, left)
 	}
 	if framesWait > 0 && !more {
 		nextWait = minWait(nextWait, framesWait)
@@ -784,6 +790,9 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 }
 
 func (p *Page) dispatchFocus(old, next *dom.Node) {
+	if old != next {
+		p.commitField(old)
+	}
 	if p.Runtime == nil || p.JSDOM == nil {
 		p.setFocusState(next)
 		return
@@ -855,6 +864,11 @@ func keyMakesPress(ev KeyInputEvent) bool {
 }
 
 func (p *Page) activateFormSubmit(form, submitter *dom.Node, res *ClickResult) {
+	p.commitField(p.entered.n)
+	if p.refuse(form, submitter, res) {
+		res.Changed = true
+		return
+	}
 	if p.Runtime != nil && p.JSDOM != nil {
 		fid := p.JSDOM.ID(form)
 		sid := 0

@@ -453,7 +453,12 @@ func (p *Page) apply(n *dom.Node, c change) {
 
 func (p *Page) setField(n *dom.Node, text string) {
 	e := p.editing(n)
+	if p.entered.n != n {
+		p.entered.n, p.entered.text = n, nodeValue(n)
+	}
 	setNodeValue(n, text)
+	n.State |= dom.Typed
+	p.closeBubble()
 	e.text, e.along = nodeValue(n), false
 	p.Changed()
 	p.changedField()

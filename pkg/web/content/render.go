@@ -159,80 +159,87 @@ type Page struct {
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
 
-	devtoolsMu                            sync.Mutex
-	fetchMu                               sync.Mutex
-	fetchCancels                          map[int]context.CancelFunc
-	wsMu                                  sync.Mutex
-	wsConns                               map[int]*ws.Conn
-	swMu                                  sync.Mutex
-	nextSWID                              int
-	sws                                   map[int]*serviceWorker
-	popupsMu                              sync.Mutex
-	nextPopupID                           int
-	popups                                map[int]*PopupHandle
-	rtc                                   *webrtc.Manager
-	sound                                 SoundFunc
-	soundDelay                            time.Duration
-	videoDecoder                          VideoDecoderFunc
-	mediaEls                              *mediaHost
-	metMedia                              map[*dom.Node]bool // video and audio elements told to media.js
-	newMedia                              bool               // some were not told yet
-	webFonts                              []webFontSrc       // the @font-face rules, by their number in fonts
-	fontMu                                sync.Mutex
-	fontsIn                               []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
-	onUpdate                              func()   // Options.OnUpdate
-	bindWebRTC                            func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
-	media                                 MediaProvider
-	nextConsoleID                         int
-	nextNetworkID                         int
-	fonts                                 *skia.Fonts
-	urlImages                             map[string]image.Image
-	cssReferrers                          map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
-	attemptedImages                       map[string]bool        // image refs already fetched/attempted on this Page
-	sheets                                sheets
-	fetcher                               *fetch.Fetcher
-	store                                 *settings.Store
-	origin                                string
-	respRefPolicy                         string // from the document response; <meta name=referrer> overrides it
-	ctx                                   context.Context
-	cookies                               map[string]string
-	localStorage                          map[string]string
-	sessionStorage                        map[string]map[string]string
-	broadcast                             *BroadcastBus
-	onWindowOpen                          func(url, target, features string) *PopupHandle
-	openerPostMessage                     func(dataJSON, targetOrigin string)
-	onWindowClose                         func()
-	scroll                                scrolling
-	frames                                map[*dom.Node]*frame // what the iframes show
-	fitting                               bool                 // fitFrames runs
-	stylesDirty                           bool
-	styler                                *css.Styler
-	opened                                time.Time
-	svgUses                               bool // an svg shows parts of others
-	svgsDirty                             bool // syncInlineSVGs has work before the next layout
-	boxes                                 *layout.Index
-	boxesOf                               *layout.Box
-	boxesMoved                            bool          // since boxes was made, by a transform
-	imageSlots                            chan struct{} // bounds the downloads loadScriptImage starts
-	tickScrollY                           float64
-	menu                                  *openMenu // the drop-down that is open
-	typed                                 typeahead
-	boxDirty                              bool
-	frameDirty                            bool
-	svgCache                              map[*dom.Node]svgState
-	lastBox                               *layout.Box
-	lastWidth                             float64
-	lastFocused                           *dom.Node
-	viewportW                             float64
-	ratio                                 float64 // see SetPixelRatio
-	viewportH                             float64
-	scrollX                               float64
-	scrollY                               float64
-	skipExternalScripts                   bool
-	wallClock                             bool
-	opaque                                bool        // a sandbox whose origin is no other's
-	noJS                                  bool        // a sandbox without scripts
-	parsing                               bool        // the scripts of the document run
+	devtoolsMu          sync.Mutex
+	fetchMu             sync.Mutex
+	fetchCancels        map[int]context.CancelFunc
+	wsMu                sync.Mutex
+	wsConns             map[int]*ws.Conn
+	swMu                sync.Mutex
+	nextSWID            int
+	sws                 map[int]*serviceWorker
+	popupsMu            sync.Mutex
+	nextPopupID         int
+	popups              map[int]*PopupHandle
+	rtc                 *webrtc.Manager
+	sound               SoundFunc
+	soundDelay          time.Duration
+	videoDecoder        VideoDecoderFunc
+	mediaEls            *mediaHost
+	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
+	newMedia            bool               // some were not told yet
+	webFonts            []webFontSrc       // the @font-face rules, by their number in fonts
+	fontMu              sync.Mutex
+	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
+	onUpdate            func()   // Options.OnUpdate
+	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	media               MediaProvider
+	nextConsoleID       int
+	nextNetworkID       int
+	fonts               *skia.Fonts
+	urlImages           map[string]image.Image
+	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
+	attemptedImages     map[string]bool        // image refs already fetched/attempted on this Page
+	sheets              sheets
+	fetcher             *fetch.Fetcher
+	store               *settings.Store
+	origin              string
+	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
+	ctx                 context.Context
+	cookies             map[string]string
+	localStorage        map[string]string
+	sessionStorage      map[string]map[string]string
+	broadcast           *BroadcastBus
+	onWindowOpen        func(url, target, features string) *PopupHandle
+	openerPostMessage   func(dataJSON, targetOrigin string)
+	onWindowClose       func()
+	scroll              scrolling
+	frames              map[*dom.Node]*frame // what the iframes show
+	fitting             bool                 // fitFrames runs
+	stylesDirty         bool
+	styler              *css.Styler
+	opened              time.Time
+	svgUses             bool // an svg shows parts of others
+	svgsDirty           bool // syncInlineSVGs has work before the next layout
+	boxes               *layout.Index
+	boxesOf             *layout.Box
+	boxesMoved          bool          // since boxes was made, by a transform
+	imageSlots          chan struct{} // bounds the downloads loadScriptImage starts
+	tickScrollY         float64
+	menu                *openMenu // the drop-down that is open
+	typed               typeahead
+	boxDirty            bool
+	frameDirty          bool
+	svgCache            map[*dom.Node]svgState
+	lastBox             *layout.Box
+	lastWidth           float64
+	lastFocused         *dom.Node
+	viewportW           float64
+	ratio               float64 // see SetPixelRatio
+	viewportH           float64
+	scrollX             float64
+	scrollY             float64
+	skipExternalScripts bool
+	wallClock           bool
+	opaque              bool // a sandbox whose origin is no other's
+	noJS                bool // a sandbox without scripts
+	parsing             bool // the scripts of the document run
+
+	bubble  *bubble  // what is wrong with a field
+	entered struct { // a field that the person writes in, with its text before
+		n    *dom.Node
+		text string
+	}
+
 	written                               []*dom.Node // scripts that document.write has made meanwhile
 	darkMode                              bool
 	darkModeSet                           bool
