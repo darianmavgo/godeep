@@ -179,7 +179,7 @@
       this.#list;
       let at = 0;
       const o = Object.create(walkerProto);
-      walkers.set(o, () => (at < this.#list.length ? { value: of(this.#list[at++]), done: false } : { value: undefined, done: true }));
+      walkers.set(o, () => (at < this.#list.length ? { done: false, value: of(this.#list[at++]) } : { done: true, value: undefined }));
       return o;
     }
   }
@@ -1834,8 +1834,11 @@
               this._entries.push([name, el.hasAttribute("value") ? el.value : "on"]);
             } else if (t === "submit" || t === "image") {
               if (el === submitter) this._entries.push([name, el.value]);
-            } else if (t === "button" || t === "reset" || t === "file") {
+            } else if (t === "button" || t === "reset") {
               continue;
+            } else if (t === "file") {
+              const l = Array.from(el.files);
+              for (const f of l.length ? l : [new File([], "", { type: "application/octet-stream" })]) this._entries.push([name, f]);
             } else {
               this._entries.push([name, el.value]);
             }
@@ -1863,14 +1866,15 @@
     has(k) { return this._entries.some(([ek]) => ek === String(k)); }
     set(k, v, filename) { this.delete(k); this.append(k, v, filename); }
     forEach(fn, thisArg) { for (let i = 0; i < this._entries.length; i++) fn.call(thisArg, this._entries[i][1], this._entries[i][0], this); }
-    *entries() { for (let i = 0; i < this._entries.length; i++) yield [this._entries[i][0], this._entries[i][1]]; }
-    *keys() { for (let i = 0; i < this._entries.length; i++) yield this._entries[i][0]; }
-    *values() { for (let i = 0; i < this._entries.length; i++) yield this._entries[i][1]; }
-    [Symbol.iterator]() { return this.entries(); }
+    entries() { return formWalk(this, (e) => [e[0], e[1]]); }
+    keys() { return formWalk(this, (e) => e[0]); }
+    values() { return formWalk(this, (e) => e[1]); }
   }
+  Object.defineProperty(FormData.prototype, Symbol.iterator, { value: FormData.prototype.entries, writable: true, configurable: true });
   define(g, "Blob", Blob);
   define(g, "File", File);
   define(g, "FileReader", FileReader);
+  const formWalk = _int.__walks("FormData Iterator", (f) => f._entries);
   define(g, "FormData", FormData);
 
   // Streams, Headers, Request, Response, fetch and XMLHttpRequest are in
@@ -2213,7 +2217,7 @@
   }
   class CSSKeyframeRule extends CSSRule {
     constructor(t = "") { super(t, 8); }
-    get keyText() { return rulePrelude(this._text); }
+    get keyText() { return rulePrelude(this._text).split(",").map((k) => { k = k.trim().toLowerCase(); return k === "from" ? "0%" : k === "to" ? "100%" : k; }).join(", "); }
     get style() { return ruleStyle(this); }
   }
   class CSSKeyframesRule extends CSSRule {
@@ -5261,7 +5265,7 @@
     // own navigator properties onto Navigator.prototype.
     const navProto = g.navigator;
     const navMethods = {
-      canShare() { return false; },
+      canShare(data) { return data !== null && data !== undefined && (typeof data === "object" || typeof data === "function") && ["title", "text", "url", "files"].some((k) => data[k] !== undefined); },
       clearAppBadge() { return Promise.resolve(); },
       setAppBadge() { return Promise.resolve(); },
       share() { return Promise.reject(new DOMException("Web Share not supported", "NotAllowedError")); },
@@ -5289,7 +5293,7 @@
       if (!(k in navProto)) Object.defineProperty(navProto, k, { value: fn, writable: true, enumerable: true, configurable: true });
     }
     const navObjs = {
-      cpuPerformance: 0,
+      cpuPerformance: 4,
       ...(mode.gpc ? { globalPrivacyControl: false } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
@@ -5380,21 +5384,29 @@
   }
 
   // Standard constructible Web API classes
-  class DataTransfer {
-    constructor() { this.dropEffect = "none"; this.effectAllowed = "all"; this.items = []; this.files = []; this.types = []; this._data = new Map(); }
-    getData(t) { return this._data.get(String(t)) || ""; }
-    setData(t, v) { this._data.set(String(t), String(v)); this.types = Array.from(this._data.keys()); }
-    clearData(t) { if (t === undefined) this._data.clear(); else this._data.delete(String(t)); this.types = Array.from(this._data.keys()); }
-    setDragImage() {}
-  }
   class SpeechSynthesisUtterance extends EventTarget {
-    constructor(text = "") { super(); this.text = String(text); this.lang = ""; this.voice = null; this.volume = 1; this.rate = 1; this.pitch = 1; }
+    #o = { lang: "", voice: null, volume: 1, rate: 1, pitch: 1 };
+    constructor(text = "") { super(); this.#o.text = String(text); }
+    static #number(v, k, lo, hi) {
+      v = +v;
+      if (!Number.isFinite(v)) throw new TypeError(`Failed to set the '${k}' property on 'SpeechSynthesisUtterance': The provided float value is non-finite.`);
+      return Math.min(hi, Math.max(lo, Math.fround(v)));
+    }
+    get text() { return this.#o.text; } set text(v) { this.#o.text = `${v}`; }
+    get lang() { return this.#o.lang; } set lang(v) { this.#o.lang = `${v}`; }
+    get voice() { return this.#o.voice; } set voice(v) {
+      if (v === undefined) v = null;
+      if (v !== null && !(g.SpeechSynthesisVoice && v instanceof g.SpeechSynthesisVoice)) throw new TypeError("Failed to set the 'voice' property on 'SpeechSynthesisUtterance': Failed to convert value to 'SpeechSynthesisVoice'.");
+      this.#o.voice = v;
+    }
+    get volume() { return this.#o.volume; } set volume(v) { this.#o.volume = SpeechSynthesisUtterance.#number(v, "volume", 0, 1); }
+    get rate() { return this.#o.rate; } set rate(v) { this.#o.rate = SpeechSynthesisUtterance.#number(v, "rate", Math.fround(0.1), 10); }
+    get pitch() { return this.#o.pitch; } set pitch(v) { this.#o.pitch = SpeechSynthesisUtterance.#number(v, "pitch", 0, 2); }
   }
   class XPathResult {}
   Object.assign(XPathResult, { ANY_TYPE: 0, NUMBER_TYPE: 1, STRING_TYPE: 2, BOOLEAN_TYPE: 3, UNORDERED_NODE_ITERATOR_TYPE: 4, ORDERED_NODE_ITERATOR_TYPE: 5, UNORDERED_NODE_SNAPSHOT_TYPE: 6, ORDERED_NODE_SNAPSHOT_TYPE: 7, ANY_UNORDERED_NODE_TYPE: 8, FIRST_ORDERED_NODE_TYPE: 9 });
   class XPathEvaluator { createExpression(e) { return g.document.createExpression(e); } createNSResolver(n) { return n; } evaluate() { return g.document.evaluate(); } }
   for (const [k, C] of Object.entries({
-    DataTransfer,
     SpeechSynthesisUtterance,
     XPathResult, XPathEvaluator,
   })) {
