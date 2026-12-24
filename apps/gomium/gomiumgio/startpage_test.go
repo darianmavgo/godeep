@@ -138,9 +138,9 @@ func TestWindowLikeChromium(t *testing.T) {
 		light bool
 		flat  map[image.Point]uint32
 	}{
-		{"window-dark", false, map[image.Point]uint32{{2, 20}: 0x26282e, {10, 20}: 0x363840, {60, 9}: 0x363840, {260, 30}: 0x363840, {280, 9}: 0x26282e,
-			{600, 38}: 0x26282e, {600, 41}: 0x363840, {600, 47}: 0x22242a, {600, 78}: 0x22242a, {600, 82}: 0x363840, {600, 86}: 0x44474e, {600, 88}: 0x363840, {130, 63}: 0x363840, {1175, 63}: 0x22242a}},
-		{"window-light", true, map[image.Point]uint32{{2, 20}: 0xdde3e9, {10, 20}: 0xffffff, {60, 9}: 0xffffff, {280, 9}: 0xdde3e9,
+		{"window-dark", false, map[image.Point]uint32{{2, 20}: 0x1c1e22, {10, 20}: 0x363840, {60, 9}: 0x363840, {260, 30}: 0x363840, {280, 9}: 0x1c1e22,
+			{600, 38}: 0x1c1e22, {600, 41}: 0x363840, {600, 47}: 0x22242a, {600, 78}: 0x22242a, {600, 82}: 0x363840, {600, 86}: 0x44474e, {600, 88}: 0x363840, {130, 63}: 0x363840, {1175, 63}: 0x22242a}},
+		{"window-light", true, map[image.Point]uint32{{2, 20}: 0xd3e3fd, {10, 20}: 0xffffff, {60, 9}: 0xffffff, {280, 9}: 0xd3e3fd,
 			{600, 41}: 0xffffff, {600, 47}: 0xedf2fa, {600, 78}: 0xedf2fa, {600, 86}: 0xe1e3e1, {130, 63}: 0xffffff}},
 	} {
 		th := theme()

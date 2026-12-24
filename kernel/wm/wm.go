@@ -915,6 +915,7 @@ type Window struct {
 	resizeCh    chan image.Point
 	drops       chan Drop // dnd.go
 	closed      bool
+	own         ownBar // ownbar.go
 }
 
 // NewWindow opens a w x h window on the current workspace and focuses it;
@@ -1102,7 +1103,7 @@ func (w *Window) content() image.Rectangle {
 			return w.slot
 		}
 		th := w.m.th
-		return image.Rect(w.slot.Min.X+th.BorderW, w.slot.Min.Y+th.BorderW+th.TitleH,
+		return image.Rect(w.slot.Min.X+th.BorderW, w.slot.Min.Y+th.BorderW+w.titleH(),
 			w.slot.Max.X-th.BorderW, w.slot.Max.Y-th.BorderW)
 	}
 	return image.Rect(0, 0, w.w, w.h).Add(w.at)
@@ -1113,6 +1114,9 @@ func (w *Window) titleBar() image.Rectangle {
 		return image.Rectangle{}
 	}
 	c, th := w.content(), w.m.th
+	if w.own.on {
+		return image.Rect(c.Min.X-th.BorderW, c.Min.Y, c.Max.X+th.BorderW, c.Min.Y+w.own.free.Max.Y)
+	}
 	return image.Rect(c.Min.X-th.BorderW, c.Min.Y-th.TitleH, c.Max.X+th.BorderW, c.Min.Y)
 }
 
@@ -1122,7 +1126,7 @@ func (w *Window) frame() image.Rectangle {
 		return w.slot
 	}
 	c, th := w.content(), w.m.th
-	return image.Rect(c.Min.X-th.BorderW, c.Min.Y-th.TitleH-th.BorderW, c.Max.X+th.BorderW, c.Max.Y+th.BorderW)
+	return image.Rect(c.Min.X-th.BorderW, c.Min.Y-w.titleH()-th.BorderW, c.Max.X+th.BorderW, c.Max.Y+th.BorderW)
 }
 
 // outer is the frame plus its shadow: what to redraw when the window changes.
@@ -1145,6 +1149,9 @@ func (w *Window) closeBox() image.Rectangle {
 	}
 	t := w.titleBar()
 	d := t.Dy() * 5 / 9
+	if w.own.on { // no larger than in the desktop's own
+		d = min(d, w.m.th.TitleH*5/9)
+	}
 	x1 := t.Max.X - (t.Dy()-d)/2 - w.m.th.BorderW
 	y0 := t.Min.Y + (t.Dy()-d)/2 + w.m.th.BorderW/2
 	return image.Rect(x1-d, y0, x1, y0+d)
@@ -1387,7 +1394,7 @@ func (m *Manager) handle(e input.Event) {
 			if m.startSizing(w, m.ptr) {
 				return
 			}
-			if m.ptr.In(w.titleBar()) && w.fullscreen != 2 {
+			if w.moves(m.ptr) {
 				if m.press.again(w, m.ptr, e.Time, 4*m.th.Scale) {
 					m.toggleFullscreen(w, 1)
 					return
@@ -1751,6 +1758,7 @@ func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
 		m.drawFrame(w, r)
 	}
 	m.drawContent(w, clip)
+	m.drawOwnButtons(w, clip)
 }
 
 func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
@@ -1786,7 +1794,7 @@ func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
 			gpu.Fill(m.screen, f.Intersect(clip), border)
 		}
 	}
-	if th.TitleH > 0 && w.fullscreen != 2 {
+	if w.titleH() > 0 && w.fullscreen != 2 {
 		bar := w.titleBar()
 		bar.Min.X += th.BorderW
 		bar.Max.X -= th.BorderW
@@ -1814,18 +1822,7 @@ func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
 		} else {
 			drawText(m.screen, bar.Min.X+6, bar.Min.Y+(bar.Dy()-basicfont.Face7x13.Height)/2, w.title, text, tclip)
 		}
-		if th.ButtonsLeft && th.CloseButton {
-			m.drawLeftButtons(w, focused, clip)
-		} else if cb := w.closeBox(); !cb.Empty() && cb.Overlaps(clip) {
-			c := th.Close
-			if w == m.hover {
-				c = th.CloseHover
-			}
-			if !focused && w != m.hover {
-				c = th.TextIdle
-			}
-			drawCloseButton(m.screen, cb, c, th.CloseX, clip)
-		}
+		m.drawButtons(w, focused, clip)
 	}
 	contentRect := w.content()
 	c := contentRect.Intersect(clip)
@@ -2004,7 +2001,7 @@ func (m *Manager) rightClick(w *Window) bool {
 	}
 	m.raise(w)
 	m.setFocus(w)
-	if !m.ptr.In(w.content()) {
+	if !m.ptr.In(w.content()) || w.own.on && w.moves(m.ptr) {
 		return m.opt.RightClick != nil && m.opt.RightClick(w, m.ptr)
 	}
 	return false

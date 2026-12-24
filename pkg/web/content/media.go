@@ -1637,6 +1637,7 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 
 // decode decodes pictures a little ahead of the clock until ctx ends.
 func (pl *mediaPlayer) decode(ctx context.Context) {
+	decoder := "" // as the log was told
 	var d VideoDecoder
 	var track *mp4.Track // that d was opened for
 	defer func() {
@@ -1765,6 +1766,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		track = s.track
 		var err error
 		if d == nil {
+			by := "in software"
 			if track.Codec == "av01" {
 				d = newAV1Decoder(show)
 			} else if track.Codec == "vp08" {
@@ -1775,9 +1777,14 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 				}
 				d = newVP9Decoder(helpers.strips, show)
 			} else if pl.open != nil {
+				by = "by the computer's decoder"
 				d, err = pl.open(track, show)
 			} else {
 				err = errors.New(track.Codec + " video isn't supported")
+			}
+			if by = track.Codec + " " + by; by != decoder && err == nil {
+				decoder = by
+				pl.notes.add("decodes %s", by)
 			}
 		}
 		if err == nil {
@@ -1862,7 +1869,9 @@ func (p *Page) stepSound(pl *mediaPlayer) {
 			pl.playing, pl.soundAt = nil, time.Now().Add(time.Second)
 			if err != nil && err.Error() != pl.soundErr {
 				pl.soundErr = err.Error()
-				p.AddConsole("error", "sound: "+pl.soundErr)
+				said := "sound: " + strings.TrimPrefix(pl.soundErr, "sound: ")
+				p.AddConsole("error", said)
+				pl.notes.add("it plays on without sound: %s", said)
 			}
 		default:
 			if !on {
