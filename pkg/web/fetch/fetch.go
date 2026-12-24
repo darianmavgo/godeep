@@ -105,7 +105,7 @@ type Response struct {
 	StatusText string // over HTTP/1; later versions have none
 	Body       []byte
 	FromCache  bool
-	partial    bool // Body isn't all
+	partial    bool   // Body isn't all
 	Protocol   string // "h3", "h2", "http/1.1"
 	WireBytes  int    // compressed wire size when known, else len(Body)
 	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
@@ -132,11 +132,11 @@ type Fetcher struct {
 	UserAgent     string
 	// Automated reports whether a program has driven the browser since a page
 	// was opened at that time, which navigator.webdriver tells. Nil: never.
-	Automated   func(since time.Time) bool
-	uaMu        sync.RWMutex
-	Now         func() time.Time
-	Dial        func(ctx context.Context, network, addr string) (net.Conn, error)
-	ReadLocal   func(ctx context.Context, path string) ([]byte, error)
+	Automated func(since time.Time) bool
+	uaMu      sync.RWMutex
+	Now       func() time.Time
+	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	ReadLocal func(ctx context.Context, path string) ([]byte, error)
 	// OpenLocal opens a file: URL's file; nil: the host's os.Open.
 	OpenLocal func(ctx context.Context, path string) (fs.File, error)
 	// DisableCache turns off the in-memory subresource cache and the
@@ -182,13 +182,13 @@ type wrappedTransport struct {
 func (w *wrappedTransport) RoundTrip(r *http.Request) (*http.Response, error) { return w.fn(r) }
 
 // New returns a Fetcher configured with Go's standard library net/http,
-// a 30s timeout, high-concurrency connection pooling, and an in-memory
+// high-concurrency connection pooling, and an in-memory
 // RFC 6265 cookie jar.
 func New() *Fetcher {
 	jar := cookies.NewCookieJar()
 	f := &Fetcher{
-		Cookies:     jar,
-		UserAgent:   ResolveUserAgent("chrome"),
+		Cookies:   jar,
+		UserAgent: ResolveUserAgent("chrome"),
 	}
 	f.Client = f.buildClient()
 	f.wrappedClient = f.Client
@@ -206,8 +206,7 @@ func (f *Fetcher) buildClient() *http.Client {
 		MaxIdleConnsPerHost:   16,
 		MaxConnsPerHost:       16,
 		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: 15 * time.Second,
+		TLSHandshakeTimeout:   30 * time.Second, // as Chromium
 		ExpectContinueTimeout: 1 * time.Second,
 		ReadBufferSize:        transportBufSize,
 		WriteBufferSize:       transportBufSize,
@@ -224,7 +223,6 @@ func (f *Fetcher) buildClient() *http.Client {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
 	}
 	return &http.Client{
-		Timeout:   30 * time.Second,
 		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(tr)},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {

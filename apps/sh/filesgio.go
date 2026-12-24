@@ -65,7 +65,7 @@ func filesCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if !root {
 		at = vfs.FormatPath(vol, rel)
 	}
-	return env.OpenGio(ctx, filesTitle, newFilesApp(env, at, nil))
+	return env.OpenGio(ctx, filesTitle, newFilesApp(env, at, env.desk))
 }
 
 // openFiles opens a Files window on p: a directory, or a file to show.
@@ -104,7 +104,7 @@ type fileRow struct {
 
 type filesApp struct {
 	env   Env
-	dk    *desktop // nil: opened from a shell; opening files then goes through run
+	dk    *desktop // nil: none (tests)
 	th    *material.Theme
 	close func()
 	ctx   context.Context

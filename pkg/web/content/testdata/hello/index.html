@@ -6,19 +6,26 @@
 <link rel="stylesheet" href="page.css">
 </head>
 <body>
-  <header class="top">chromiumgo <span class="muted">pure Go · wazero · sqlite</span></header>
+  <header class="top">chromiumgo <span class="muted">pure Go</span></header>
   <h1>A browser engine in Go</h1>
-  <p class="lead">Block layout, inline text, a decoded image, and a canvas painted by WebAssembly.</p>
+  <p class="lead">Block layout, inline text, a decoded image, and a canvas painted by a script.</p>
   <div class="card">
     <h2>Styled boxes</h2>
     <p>This card is a block with padding, a border, and an inline image.</p>
     <img src="mark.png" alt="mark" width="64" height="64">
   </div>
   <div class="card accent">
-    <h2>WASM canvas</h2>
-    <p>The rectangles below are drawn by <code>draw.wasm</code>, not by the paint loop.</p>
+    <h2>Canvas</h2>
+    <p>The rectangles below are drawn by a script.</p>
     <canvas id="stage" width="280" height="120"></canvas>
   </div>
-  <script type="application/wasm" src="draw.wasm" data-canvas="stage"></script>
+  <script>
+    const c = document.getElementById("stage").getContext("2d");
+    for (const [fill, x, y, w, h] of [["#0b1220", 0, 0, 280, 120], ["#7dd3fc", 8, 8, 264, 20],
+      ["#e53935", 16, 44, 36, 36], ["#43a047", 64, 44, 36, 36], ["#1e88e5", 112, 44, 36, 36], ["#ffc400", 228, 44, 36, 36]]) {
+      c.fillStyle = fill;
+      c.fillRect(x, y, w, h);
+    }
+  </script>
 </body>
 </html>

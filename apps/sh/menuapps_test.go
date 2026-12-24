@@ -7,7 +7,6 @@ import (
 	"godeep/kernel/prog"
 
 	_ "godeep/apps/coreutils"
-	_ "godeep/apps/gofar"
 	_ "godeep/apps/hello"
 )
 

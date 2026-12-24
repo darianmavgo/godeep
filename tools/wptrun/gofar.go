@@ -19,7 +19,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
-	"godeep/apps/gofar"
 	"godeep/apps/gofar/gofargio"
 	"godeep/pkg/panel"
 	"godeep/pkg/web/content"
@@ -96,10 +95,6 @@ func openGofar(target string) *browser {
 	th := panel.Theme(color.NRGBA{R: 0x2b, G: 0x2d, B: 0x31, A: 255}, color.NRGBA{G: 0xbc, B: 0xd7, A: 255}, color.NRGBA{G: 0xbc, B: 0xd7, A: 255}, nil, nil)
 	b := &browser{size: image.Pt(viewW, viewH+80)}
 	b.win = gofargio.New(th, gofargio.Options{
-		Open: func(ctx context.Context, target string) (*gofar.Document, error) {
-			return gofar.OpenPage(ctx, target, os.ReadFile, nil)
-		},
-		Images:      func(context.Context, *gofar.Document, func(string, image.Image)) {},
 		Fetcher:     f,
 		AllowPopups: true,
 		Close:       func() {},
@@ -191,7 +186,7 @@ func runGofar(t test) (r result) {
 					break
 				}
 			}
-		} else if _, err := b.win.Doc(); err != nil {
+		} else if err := b.win.Err(); err != nil {
 			r.Message = err.Error()
 		}
 	}

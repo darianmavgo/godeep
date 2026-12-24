@@ -6,6 +6,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
+	"fmt"
 	"html/template"
 	"net/url"
 	"slices"
@@ -18,13 +19,13 @@ import (
 )
 
 // HomeURL is GoFar's built-in start page: Chromium's new tab page.
-const HomeURL = "godeep://home"
+const HomeURL = "chrome://newtab"
 
 // What the start page's forms and buttons go to: startPageAction does them.
 const (
-	goURL        = "godeep://go"        // q: what was typed in the search box
-	shortcutURL  = "godeep://shortcut"  // op: save or remove; old, name, url
-	customizeURL = "godeep://customize" // the desktop's appearance settings
+	goURL        = "chrome://newtab/go"        // q: what was typed in the search box
+	shortcutURL  = "chrome://newtab/shortcut"  // op: save or remove; old, name, url
+	customizeURL = "chrome://newtab/customize" // the desktop's appearance settings
 )
 
 // The search engine. Not Google, as Chromium's: Google answers GoFar's
@@ -39,14 +40,44 @@ func searchURL(q string) string { return searchQuery + url.QueryEscape(q) }
 
 func searchHint() string { return "Search " + searchName + " or type a URL" }
 
-// isBuiltInURL reports whether target is a built-in godeep:// page.
+// isBuiltInURL reports whether target is one of the browser's own pages.
 func isBuiltInURL(target string) bool {
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(target)), "godeep://")
+	return strings.HasPrefix(builtInURL(target), "chrome://")
 }
 
-func isHomeURL(target string) bool {
-	return strings.ToLower(strings.TrimRight(strings.TrimSpace(target), "/")) == HomeURL
+// builtInURL is target with a built-in page's address as chrome://PAGE.
+// Bookmarks, shortcuts and history may still hold the godeep:// addresses the
+// pages had until December 2026, and about:PAGE is chrome://PAGE in Chromium.
+func builtInURL(target string) string {
+	s := strings.TrimSpace(target)
+	scheme, rest, ok := strings.Cut(s, ":")
+	switch scheme = strings.ToLower(scheme); {
+	case !ok || scheme != "chrome" && scheme != "godeep" && scheme != "about":
+		return target
+	case scheme == "about" && (strings.HasPrefix(strings.ToLower(rest), "blank") || strings.EqualFold(rest, "srcdoc")):
+		return target
+	}
+	rest = strings.TrimLeft(rest, "/")
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	host, tail := strings.ToLower(rest[:end]), rest[end:]
+	switch {
+	case scheme == "godeep" && host == "banquet":
+		return target // a table: Sqliter's
+	case host == "" || host == "home" || host == "new-tab-page":
+		host = "newtab"
+	case scheme == "godeep" && (host == "go" || host == "shortcut" || host == "customize"):
+		host = "newtab/" + host
+	}
+	if tail == "/" {
+		tail = ""
+	}
+	return "chrome://" + host + tail
 }
+
+func isHomeURL(target string) bool { return builtInURL(target) == HomeURL }
 
 // addressText is what the address field shows for a page: nothing on the
 // start page, as Chromium, so its hint shows.
@@ -182,6 +213,7 @@ func editShortcuts(tiles []shortcut, op, old, name, target string) []shortcut {
 // Only a built-in page can ask: a web page's link here goes to the start
 // page and changes nothing.
 func (w *Tab) startPageAction(target string) (string, bool) {
+	target = builtInURL(target)
 	if !isBuiltInURL(target) {
 		return target, false
 	}
@@ -189,7 +221,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 	if err != nil {
 		return target, false
 	}
-	where := "godeep://" + strings.ToLower(u.Host)
+	where := "chrome://" + u.Host + u.Path
 	if where != goURL && where != shortcutURL && where != customizeURL {
 		return target, false
 	}
@@ -219,16 +251,12 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 	return HomeURL, false
 }
 
-// loadBuiltInPage builds a content.Page for built-in godeep:// URLs. The
+// loadBuiltInPage builds a content.Page for the browser's own pages. The
 // page itself needs no network; its tiles' icons come after it is shown.
 func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window) (*content.Page, int, error) {
-	pageURL := strings.TrimSpace(target)
-	if pageURL == "" {
-		pageURL = HomeURL
-	}
-	norm := strings.ToLower(strings.TrimRight(pageURL, "/"))
+	pageURL := cmp.Or(builtInURL(target), HomeURL)
 	var markup string
-	switch norm {
+	switch pageURL {
 	case BookmarksURL:
 		items := fallbackBM
 		if st != nil {
@@ -245,8 +273,10 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 			}
 		}
 		markup = historyPageHTML(items)
-	default:
+	case HomeURL:
 		markup = startPageHTML(startTiles(ctx, st, fallbackHist), light)
+	default:
+		return nil, 0, fmt.Errorf("%s: there is no such page", pageURL)
 	}
 	page, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, content.Options{
 		ViewportWidth:  vw,
@@ -305,7 +335,7 @@ func startPageHTML(tiles []shortcut, light bool) string {
 		Hint    string
 		Tiles   []startTile
 		CanAdd  bool
-		Actions map[string]template.URL // typed, or the template blanks godeep: links
+		Actions map[string]template.URL // typed, or the template blanks chrome: links
 	}{
 		C:    startColors{"#363840", "#e8eaed", "#22242a", "#ffffff", "#004a77", "#c2e7ff", "#ffffff", "#26282e", "#5d5f68"},
 		Logo: template.HTML(logoSVG), Hint: searchHint(), CanAdd: len(tiles) < maxShortcuts,

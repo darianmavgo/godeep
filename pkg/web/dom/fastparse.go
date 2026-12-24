@@ -52,6 +52,9 @@ func lowerASCII(s string) string {
 // On any HTML5 adoption-agency, foreign-content, rawtext, or mismatched-tag
 // construct it returns (nil, false) so the caller falls back to html.Parse.
 func fastParseHTML(s string) (*Node, bool) {
+	if strings.IndexByte(s, '\r') >= 0 {
+		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	}
 	var arena nodeArena
 	doc := arena.alloc()
 	doc.Type = TypeDocument
@@ -96,15 +99,20 @@ func fastParseHTML(s string) (*Node, bool) {
 					return nil, false
 				}
 			} else {
+				if (cur.Tag == "pre" || cur.Tag == "listing") && len(cur.Children) == 0 {
+					text = strings.TrimPrefix(text, "\n") // the first newline isn't part of it
+				}
 				if strings.IndexByte(text, '&') >= 0 {
 					text = html.UnescapeString(text)
 				}
-				t := arena.alloc()
-				t.Type = TypeText
-				t.Text = text
-				t.Parent = cur
-				t.Owner = doc
-				cur.Children = append(cur.Children, t)
+				if text != "" {
+					t := arena.alloc()
+					t.Type = TypeText
+					t.Text = text
+					t.Parent = cur
+					t.Owner = doc
+					cur.Children = append(cur.Children, t)
+				}
 			}
 			i += lt
 		}

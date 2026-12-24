@@ -115,4 +115,4 @@ go run ./cmd/godeep godev win11-hot
 
 Closing `GoDeepUI.exe` leaves `godeep.exe` running in the System Tray; left-clicking the tray icon (or launching **GoDeep** again from Windows Search) reopens or focuses the native UI, and right-clicking the tray icon → **Quit GoDeep** performs a clean kernel shutdown.
 
-GoFar's host launcher (`cmd/gofar`) also builds for `windows/amd64` and `windows/arm64` with `CGO_ENABLED=0`.
+GoFar's host command (`cmd/gofar`) also builds for `windows/amd64` and `windows/arm64` with `CGO_ENABLED=0`.

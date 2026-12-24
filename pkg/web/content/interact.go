@@ -83,7 +83,11 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 		hdr.Set("Origin", origin)
 	}
 	start := time.Now()
-	res, err := f.Do(ctx, fetch.Request{
+	load := ctx
+	if opt.Load != nil {
+		load = opt.Load
+	}
+	res, err := f.Do(load, fetch.Request{
 		Method:          method,
 		URL:             sub.URL,
 		Header:          hdr,
@@ -107,7 +111,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	if opt.ReferrerPolicy == "" && res.Header != nil {
 		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 	}
-	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, string(res.Body), opt)
+	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, documentMarkup(res.Header, finalURL, res.Body), opt)
 	if page != nil {
 		status := res.StatusCode
 		if status == 0 {
