@@ -342,6 +342,9 @@
       case "@close": { const ms = away.get(+a); away.delete(+a); if (ms) detach(ms); return; }
       case "@cut": el.currentTime = +a; return;
       case "@fail": broke(el, +a, b); return;
+      case "@away":
+        for (const el of playing) pause(el, " because the media playback is not allowed by the media-playback-while-not-visible permission policy. https://goo.gl/LdLk22");
+        return;
     }
   };
   // detach takes ms from its element.
@@ -446,7 +449,7 @@
       tell(el, "emptied");
       if (s[TIME] > 0) tell(el, "timeupdate");
       e.wants = false;
-      settle(e, err("AbortError", "The play() request was interrupted by a new load request."));
+      settle(e, err("AbortError", "The play() request was interrupted by a new load request. https://goo.gl/LdLk22"));
     }
     close(el, e);
     e.error = null; e.played = []; e.from = NaN;
@@ -610,6 +613,16 @@
   };
   const stopped = (el, e, at = el.currentTime) => { e.played = heard(e, at); e.from = NaN; };
 
+  const pause = (el, why) => {
+    const e = ready(el);
+    e.auto = true;
+    if (el.paused) return;
+    stopped(el, e);
+    if (e.live) media("pause", idOf(el)); else e.wants = false;
+    tell(el, "timeupdate"); tell(el, "pause");
+    settle(e, err("AbortError", "The play() request was interrupted" + why));
+  };
+
   Object.assign(M, {
     canPlayType(t) { return media("type", String(t)); },
     load() { load(this, true); },
@@ -617,6 +630,7 @@
       const e = ready(this);
       if (e.error && e.error.code === 4) return Promise.reject(err("NotSupportedError", e.error.message));
       const was = state(this), paused = this.paused;
+      if (paused && media("quiet", 0)) return Promise.reject(err("NotAllowedError", "play() failed because the user didn't interact with the document first. https://goo.gl/xX8pDD"));
       if (e.live) media("play", idOf(this)); else e.wants = true;
       if (e.later) { e.net = 2; e.later(); }
       if (paused) {
@@ -627,15 +641,7 @@
       if (!paused && was[READY] > 2 && !e.plays.length && !e.due) return Promise.resolve();
       return new Promise((ok, no) => { e.plays.push([ok, no]); });
     },
-    pause() {
-      const e = ready(this);
-      e.auto = true;
-      if (this.paused) return;
-      stopped(this, e);
-      if (e.live) media("pause", idOf(this)); else e.wants = false;
-      tell(this, "timeupdate"); tell(this, "pause");
-      settle(e, err("AbortError", "The play() request was interrupted by a call to pause()."));
-    },
+    pause() { pause(this, " by a call to pause(). https://goo.gl/LdLk22"); },
     fastSeek(t) { this.currentTime = t; },
   });
   // Those that may play: one that is taken out of the page stops.

@@ -234,6 +234,7 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		p.connectFrame(n, f)
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
+	sub.setAway(p.frameAway(n))
 	p.boxDirty, p.frameDirty = true, true
 	for _, m := range f.early {
 		sub.DeliverMessage(m, p.origin)
@@ -319,6 +320,8 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Opaque:         p.opaque || sandboxed(n),
 		Window:         win,
 		Hidden:         p.hidden,
+		quiet:          p.quietAway(n, f),
+		away:           p.frameAway(n),
 		ports:          p.hub(),
 		onSpend: func() {
 			p.usedAt = time.Time{}
@@ -422,6 +425,9 @@ func (p *Page) fitFrames() {
 			continue
 		}
 		w, h := p.frameSize(n)
+		if f.page != nil {
+			f.page.setAway(p.frameAway(n))
+		}
 		switch {
 		case w <= 2 && h <= 2: // it has done its work. One that has a width yet asks for its height
 			if f.page != nil && !f.asked && !f.used && !f.spoke && !p.ownFrame(n, f.src) { // one that has sent a message may get an answer
@@ -646,8 +652,15 @@ func (p *Page) scrollFrame(docX, docY, dx, dy float64) (n *dom.Node, took bool) 
 // postToFrame gives a message from a script to the document in n.
 func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	f := p.frames[n]
-	if f == nil || f.page == nil && !f.asked {
+	if f == nil {
 		return false
+	}
+	if f.page == nil && !f.asked { // it was closed, having no size. It is wanted after all
+		p.openFrame(n, f.src, func() {})
+		if f = p.frames[n]; f == nil {
+			return false
+		}
+		f.spoke = true
 	}
 	if target == "/" {
 		target = p.origin
