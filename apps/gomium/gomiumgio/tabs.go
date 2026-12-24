@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"context"
 	"image"
 	"image/color"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"godeep/apps/gomium"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -26,16 +28,17 @@ const maxTabs = 64
 // keeps its own page, history and loads; one in the back goes on loading.
 // One goroutine, the window's, owns them all.
 type Window struct {
-	th      *material.Theme
-	opt     Options
-	pal     palette
-	wake    chan struct{}
-	fetcher *fetch.Fetcher
-	windows *content.Windows // the tabs as scripts know them
-	tabs    []*Tab
-	cur     int
-	opened  int // tabs opened from the shown one since it was shown
-	pace    pace
+	th        *material.Theme
+	opt       Options
+	pal       palette
+	wake      chan struct{}
+	fetcher   *fetch.Fetcher
+	stopCache func() <-chan struct{} // nil: nothing is kept on disk
+	windows   *content.Windows       // the tabs as scripts know them
+	tabs      []*Tab
+	cur       int
+	opened    int // tabs opened from the shown one since it was shown
+	pace      pace
 	// ScreenTimes, if it is set, is how often the screen was drawn, and how long
 	// drawing and showing that took, all together: for Options.MediaLog.
 	ScreenTimes func() (frames int, drawing, showing time.Duration)
@@ -53,6 +56,7 @@ type Window struct {
 	bookmarks      []settings.WebBookmark
 	bookmarkSet    map[string]bool
 	historyEntries []settings.WebHistoryEntry
+	historyKept    atomic.Pointer[chan struct{}] // closed once the last visit is in the store
 }
 
 // New makes the window with one tab and starts loading target in it.
@@ -68,6 +72,11 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), fetcher: f,
 		picks: map[*Tab]*widget.Clickable{}, closes: map[*Tab]*widget.Clickable{},
 		bookmarkSet: map[string]bool{},
+	}
+	if opt.Store != nil && f.Keeper == nil {
+		w.stopCache = gomium.KeepOnDisk(f, opt.Store, func(name string, fn func(context.Context)) {
+			opt.Go(name, func() { fn(context.Background()) })
+		})
 	}
 	w.windows = content.NewWindows(func() {
 		select {
@@ -112,10 +121,24 @@ func (w *Window) Err() error { return w.tab().err }
 // Tabs is how many tabs are open.
 func (w *Window) Tabs() int { return len(w.tabs) }
 
-// Closed stops every tab's loads and closes the window's connections.
+// closeWait is the longest that closing a window waits for its last visits and
+// files to be stored.
+const closeWait = 3 * time.Second
+
+// Closed stops every tab's loads and closes the window's connections. The program
+// may end after it, so what the window stores is stored then.
 func (w *Window) Closed() {
 	for _, t := range w.tabs {
 		t.close()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
+	defer cancel()
+	w.awaitHistory(ctx)
+	if w.stopCache != nil {
+		select {
+		case <-w.stopCache():
+		case <-ctx.Done(): // the files are fetched again
+		}
 	}
 	if w.opt.Fetcher == nil && w.fetcher != nil {
 		w.opt.Go("gomium-close", w.fetcher.Close)

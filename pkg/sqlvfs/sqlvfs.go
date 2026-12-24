@@ -138,7 +138,13 @@ func (v *VFS) Open(name string, flags vfs.OpenFlag) (vfs.File, vfs.OpenFlag, err
 	case err != nil:
 		return nil, flags, sqlite3.CANTOPEN
 	}
-	f := &file{v: v, name: name, readOnly: flags&vfs.OPEN_READONLY != 0,
+	var open OpenFile
+	if o, ok := v.vol.(Opener); ok {
+		if open, err = o.OpenFile(name, flags&vfs.OPEN_READONLY != 0); err != nil {
+			return nil, flags, sqlite3.CANTOPEN
+		}
+	}
+	f := &file{v: v, open: open, name: name, readOnly: flags&vfs.OPEN_READONLY != 0,
 		deleteOnClose: flags&vfs.OPEN_DELETEONCLOSE != 0, ls: v.lockFor(name)}
 	return f, flags, nil
 }
@@ -198,9 +204,24 @@ func (v *VFS) dropLock(name string) {
 	}
 }
 
+// Opener is a volume whose files can be held open, where to find one by its name
+// for each page of a database takes longer than to read the page.
+type Opener interface {
+	OpenFile(name string, readOnly bool) (OpenFile, error)
+}
+
+// OpenFile is a file that is held open.
+type OpenFile interface {
+	io.ReaderAt
+	io.WriterAt
+	io.Closer
+	Truncate(size int64) error
+}
+
 // file is an open database or journal on the volume.
 type file struct {
 	v             *VFS
+	open          OpenFile // nil: the volume finds it by its name
 	name          string
 	readOnly      bool
 	deleteOnClose bool
@@ -216,6 +237,9 @@ func (f *file) Close() error {
 	f.closed = true
 	f.Unlock(vfs.LOCK_NONE)
 	f.v.dropLock(f.name)
+	if f.open != nil {
+		_ = f.open.Close()
+	}
 	if f.deleteOnClose && !lastwords.Dying() {
 		f.v.vol.Remove(f.name)
 	}
@@ -223,6 +247,9 @@ func (f *file) Close() error {
 }
 
 func (f *file) ReadAt(p []byte, off int64) (int, error) {
+	if f.open != nil {
+		return f.open.ReadAt(p, off)
+	}
 	n, err := f.v.vol.ReadAt(f.name, p, off)
 	if err == nil && n < len(p) {
 		err = io.EOF
@@ -237,6 +264,9 @@ func (f *file) WriteAt(p []byte, off int64) (int, error) {
 	if f.readOnly {
 		return 0, sqlite3.READONLY
 	}
+	if f.open != nil {
+		return f.open.WriteAt(p, off)
+	}
 	return f.v.vol.WriteAt(f.name, p, off)
 }
 
@@ -246,6 +276,9 @@ func (f *file) Truncate(size int64) error {
 	}
 	if f.readOnly {
 		return sqlite3.READONLY
+	}
+	if f.open != nil {
+		return f.open.Truncate(size)
 	}
 	return f.v.vol.Truncate(f.name, size)
 }

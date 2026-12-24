@@ -116,6 +116,16 @@ func (w *Window) toggleBookmark(rawURL, title string) bool {
 	return true
 }
 
+// awaitHistory waits until the visits so far are in the store.
+func (w *Window) awaitHistory(ctx context.Context) {
+	if done := w.historyKept.Load(); done != nil {
+		select {
+		case <-*done:
+		case <-ctx.Done():
+		}
+	}
+}
+
 func (w *Window) recordHistory(rawURL, title string) {
 	u := strings.TrimSpace(rawURL)
 	if u == "" || isBuiltInURL(u) {
@@ -127,9 +137,18 @@ func (w *Window) recordHistory(rawURL, title string) {
 	}
 	now := time.Now().Unix()
 	if w.opt.Store != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = w.opt.Store.WebHistoryPut(ctx, u, title)
-		cancel()
+		// Not on the window's goroutine: it takes longer than a picture may.
+		before, done := w.historyKept.Load(), make(chan struct{})
+		w.historyKept.Store(&done)
+		w.opt.Go("gomium-history", func() {
+			defer close(done)
+			if before != nil {
+				<-*before
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = w.opt.Store.WebHistoryPut(ctx, u, title)
+		})
 	}
 	// Move to front (or insert at front) in the in-memory cache.
 	visits := 1

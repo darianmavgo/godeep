@@ -34,6 +34,9 @@ type Incoming struct {
 
 	more chan struct{} // something is new
 
+	// OnHead, if set, is called on Fetch's goroutine when the answer begins.
+	OnHead func()
+
 	// The page has these from Begin on.
 	charset string
 	decode  transform.Transformer // nil: it is UTF-8
@@ -69,6 +72,9 @@ func (in *Incoming) onHead(r *fetch.Response) {
 	in.mu.Lock()
 	in.head = r
 	in.mu.Unlock()
+	if in.OnHead != nil {
+		in.OnHead()
+	}
 	in.tell()
 }
 

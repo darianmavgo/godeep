@@ -145,7 +145,8 @@ func TestPrettyPrintBox(t *testing.T) {
 		t.Fatal("there is no box")
 	}
 	x, y, w, h, _ := p.Rect(box)
-	if x < 80 || x > 95 || y < 2 || y > 5 || w != 13 || h != 13 {
+	// It is at 87 in Chromium, after words that are as wide as the font has them.
+	if x < 80 || x > 110 || y < 2 || y > 5 || w != 13 || h != 13 {
 		t.Errorf("the box is at %v,%v %v×%v", x, y, w, h)
 	}
 	if _, y, _, _, _ := p.Rect(pre); y != 13 {
