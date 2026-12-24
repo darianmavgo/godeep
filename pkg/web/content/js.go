@@ -411,6 +411,10 @@ func (p *Page) Close() error {
 		p.rtc.Close()
 		p.rtc = nil
 	}
+	if p.unwatchLoad != nil {
+		p.unwatchLoad()
+		p.unwatchLoad = nil
+	}
 	if p.Runtime != nil {
 		err := p.Runtime.Close()
 		p.Runtime = nil
@@ -432,6 +436,7 @@ func (p *Page) EnsureJS() error {
 		}
 	}
 	rt, err := js.New(js.Options{
+		Context: p.ctxOrBG(),
 		Engine:  engine,
 		Virtual: !p.wallClock,
 		OnPost:  p.onUpdate,
@@ -442,6 +447,10 @@ func (p *Page) EnsureJS() error {
 	if err != nil {
 		return err
 	}
+	if p.wallClock {
+		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
+	}
+	p.unwatchLoad = context.AfterFunc(p.loading(), rt.StopScript)
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.SetPictures(p.canvasSource)

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/pkg/web/v8"
@@ -51,6 +52,7 @@ type Console func(level, msg string)
 type Runtime struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
+	scripts scripts
 	clock   Clock
 	virtual *VirtualClock
 	console Console
@@ -66,7 +68,8 @@ type Runtime struct {
 	onPost   func()
 	pending  int // goroutine work in flight (fetches)
 
-	// Script run limit per task, to stop runaway loops.
+	// Script run limit per task, to stop runaway loops where nobody can; 0:
+	// none. The page is not told of it.
 	TaskTimeout time.Duration
 
 	hostFns  map[string]func(args []any) (any, error)
@@ -101,6 +104,7 @@ type Runtime struct {
 
 // Options configure a Runtime.
 type Options struct {
+	Context context.Context // ends the scripts for good; nil: Close alone does
 	// OnPost, when it is set, is called after each Post, from its goroutine:
 	// the owner has a task to run.
 	OnPost  func()
@@ -111,7 +115,11 @@ type Options struct {
 
 // New starts a runtime backed by a fresh pure-Go V8 Isolate.
 func New(opt Options) (*Runtime, error) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx := opt.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(ctx)
 	r := &Runtime{
 		ctx:         ctx,
 		cancel:      cancel,
@@ -159,11 +167,42 @@ func (r *Runtime) Close() error {
 	return nil
 }
 
-func (r *Runtime) taskCtx() (context.Context, context.CancelFunc) {
-	base := r.ctx
-	if base == nil {
-		base = context.Background()
+// scripts is the context of the scripts that run, which StopScript ends.
+type scripts struct {
+	mu   sync.Mutex
+	ctx  context.Context
+	stop context.CancelFunc
+}
+
+// context is called by the owner goroutine only.
+func (s *scripts) context(r *Runtime) context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx == nil || s.ctx.Err() != nil && (r.v8iso == nil || !r.v8iso.Running()) {
+		if s.stop != nil {
+			s.stop()
+		}
+		base := r.ctx
+		if base == nil {
+			base = context.Background()
+		}
+		s.ctx, s.stop = context.WithCancel(base)
 	}
+	return s.ctx
+}
+
+// StopScript ends the script that is running, if one is, and all that called
+// it. The page lives on, and its next task runs. It is safe from any goroutine.
+func (r *Runtime) StopScript() {
+	r.scripts.mu.Lock()
+	defer r.scripts.mu.Unlock()
+	if r.scripts.stop != nil {
+		r.scripts.stop()
+	}
+}
+
+func (r *Runtime) taskCtx() (context.Context, context.CancelFunc) {
+	base := r.scripts.context(r)
 	if r.TaskTimeout > 0 {
 		return context.WithTimeout(base, r.TaskTimeout)
 	}
@@ -406,7 +445,18 @@ func (r *Runtime) microtasks() {
 }
 
 func (r *Runtime) report(err error) {
+	if r.ctx != nil && r.ctx.Err() != nil {
+		return // the page has been left
+	}
 	r.errs = append(r.errs, err)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		r.console("warning", "A script ran for longer than "+r.TaskTimeout.String()+" and was stopped.")
+		return
+	case errors.Is(err, context.Canceled):
+		r.console("warning", "A script was stopped.")
+		return
+	}
 	if r.dispatchUncaught(err) {
 		return
 	}

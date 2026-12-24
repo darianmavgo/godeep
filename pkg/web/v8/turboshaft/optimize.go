@@ -897,8 +897,9 @@ func runLICM(g *Graph) {
 		if !blk.IsLoopHeader || len(blk.Preds) < 2 {
 			continue
 		}
-		// There has to be one way in. A loop that goes round through a catch
-		// block, which is not in the graph, may have more and no way back.
+		// There has to be one way in: what the first holds, the others have not
+		// computed. A loop that goes round through a catch block, which is not in
+		// the graph, may have several and no way back.
 		if blk.Preds[0] < 0 || blk.Preds[0] >= bi || slices.ContainsFunc(blk.Preds[1:], func(p int) bool { return p < bi }) {
 			continue
 		}

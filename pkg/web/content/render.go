@@ -330,7 +330,8 @@ type Page struct {
 	modules                               moduleFiles
 	names                                 moduleNames
 	unwatchCookies                        func()
-	cameFrom                              *url.URL // before pushState; nil: p.URL
+	unwatchLoad                           func() bool // no longer ends scripts when the load is stopped
+	cameFrom                              *url.URL    // before pushState; nil: p.URL
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
