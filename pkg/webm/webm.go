@@ -50,6 +50,7 @@ const (
 	idAudio             uint32 = 0xE1
 	idSamplingFrequency uint32 = 0xB5
 	idChannels          uint32 = 0x9F
+	idBitDepth          uint32 = 0x6264
 
 	// Cluster children.
 	idTimestamp      uint32 = 0xE7
@@ -383,6 +384,7 @@ type trackBuilder struct {
 	num             uint64
 	track           mp4.Track
 	defaultDuration uint64 // nanoseconds
+	byteRate        int    // of sound as numbers, whose size says how long it is
 	samples         []rawSample
 }
 
@@ -503,6 +505,7 @@ func (p *parser) parseTrackEntry(b []byte) error {
 		height     int
 		rate       int
 		channels   int
+		depth      int
 	)
 	err := eachChild(b, func(id uint32, body []byte) error {
 		switch id {
@@ -561,6 +564,12 @@ func (p *parser) parseTrackEntry(b []byte) error {
 						return err
 					}
 					channels = int(v)
+				case idBitDepth:
+					v, err := readUint(abody)
+					if err != nil {
+						return err
+					}
+					depth = int(min(v, 1<<10))
 				}
 				return nil
 			})
@@ -574,6 +583,9 @@ func (p *parser) parseTrackEntry(b []byte) error {
 		return nil
 	}
 
+	if trackType == trackTypeAudio && defaultDur > uint64(time.Minute) {
+		defaultDur = 0 // not of a frame of sound
+	}
 	tb := p.ensureTrack(num)
 	// In whole units of the timestamps, which say when the next one begins.
 	if tb.defaultDuration = defaultDur; p.timestampScale > 0 && defaultDur > p.timestampScale {
@@ -597,6 +609,10 @@ func (p *parser) parseTrackEntry(b []byte) error {
 	}
 	tb.track.Codec = mapCodecID(codecID)
 	tb.track.Config = codecPriv
+	if tb.track.Codec == "pcm" {
+		tb.track.Config = waveFormat(codecID, rate, channels, depth)
+		tb.byteRate = int(binary.LittleEndian.Uint32(tb.track.Config[8:]))
+	}
 	return nil
 }
 
@@ -608,6 +624,21 @@ func (p *parser) ensureTrack(num uint64) *trackBuilder {
 	p.byNum[num] = tb
 	p.tracks = append(p.tracks, tb)
 	return tb
+}
+
+// waveFormat describes numbers as a WAV file's "fmt " chunk does.
+func waveFormat(codecID string, rate, channels, depth int) []byte {
+	kind := uint16(1)
+	if codecID == "A_PCM/FLOAT/IEEE" {
+		kind = 3
+	}
+	le := binary.LittleEndian
+	b := le.AppendUint16(nil, kind)
+	b = le.AppendUint16(b, uint16(min(channels, 1<<16-1)))
+	b = le.AppendUint32(b, uint32(rate))
+	b = le.AppendUint32(b, uint32(rate*channels*depth/8))
+	b = le.AppendUint16(b, uint16(channels*depth/8))
+	return le.AppendUint16(b, uint16(depth))
 }
 
 func mapCodecID(codecID string) string {
@@ -628,6 +659,8 @@ func mapCodecID(codecID string) string {
 		return "Opus"
 	case "A_VORBIS":
 		return "vorb"
+	case "A_PCM/INT/LIT", "A_PCM/FLOAT/IEEE":
+		return "pcm"
 	case "A_FLAC":
 		return "fLaC"
 	case "A_MPEG/L3":
@@ -954,6 +987,11 @@ func (p *parser) finish() *mp4.File {
 // the file doesn't say how long it is.
 func (tb *trackBuilder) sample(rs rawSample, scale uint64) (mp4.Sample, time.Duration) {
 	pts := ticksToDuration(rs.ticks, scale)
+	if tb.byteRate > 0 {
+		length := time.Duration(float64(rs.size) / float64(tb.byteRate) * 1e9)
+		pts += length * time.Duration(rs.laceIndex)
+		return mp4.Sample{Offset: rs.offset, Size: rs.size, Decode: pts, Show: pts, Key: true}, pts + length
+	}
 	if rs.laceCount > 1 && rs.laceIndex > 0 {
 		var step time.Duration
 		if rs.blockDurTicks > 0 {
