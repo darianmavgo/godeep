@@ -58,8 +58,12 @@ func newCrossing(r Request, mode string) *crossing {
 	if r.InitiatorOrigin == "" || mode != "cors" && mode != "no-cors" && mode != "same-origin" {
 		return nil
 	}
-	return &crossing{origin: strings.TrimSpace(r.InitiatorOrigin), mode: mode, credentials: r.credentials(),
+	c := &crossing{origin: strings.TrimSpace(r.InitiatorOrigin), mode: mode, credentials: r.credentials(),
 		redirect: r.Redirect, unsafe: unsafeHeaders(r.Header)}
+	if r.Dest == "eventsource" {
+		c.unsafe = nil // all of them are the browser's own
+	}
+	return c
 }
 
 // credentials is the request's credentials mode.

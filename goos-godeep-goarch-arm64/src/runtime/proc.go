@@ -2875,6 +2875,38 @@ var newmHandoff struct {
 	haveTemplateThread uint32
 }
 
+// pidlereturn puts pp back on the idle list, from where the caller took it for
+// an M that it then couldn't have. While pp was off the list, a stop of the
+// world or a safe-point round (forEachP) may have begun: both see to the Ps on
+// the list as they begin, and count on the owner of any other. So this does the
+// owner's part first, as handoffp does. Put back without it, pp would hold up
+// the round until some M happened to take it: at the end of a GC's mark phase
+// nothing that allocates goes on until then.
+//
+// sched.lock must be held.
+//
+//go:nowritebarrierrec
+func pidlereturn(pp *p) {
+	assertLockHeld(&sched.lock)
+	if sched.gcwaiting.Load() {
+		pp.status = _Pgcstop
+		pp.gcStopTime = nanotime()
+		sched.stopwait--
+		if sched.stopwait == 0 {
+			notewakeup(&sched.stopnote)
+		}
+		return
+	}
+	if pp.runSafePointFn != 0 && atomic.Cas(&pp.runSafePointFn, 1, 0) {
+		sched.safePointFn(pp)
+		sched.safePointWait--
+		if sched.safePointWait == 0 {
+			notewakeup(&sched.safePointNote)
+		}
+	}
+	pidleput(pp, 0)
+}
+
 // Create a new m. It will start off with a call to fn, or else the scheduler.
 // fn needs to be static and not a heap allocated closure.
 // May run with m.p==nil, so write barriers are not allowed.
@@ -2921,7 +2953,7 @@ func newm(fn func(), pp *p, id int64) {
 			sched.mnext--
 		}
 		if pp != nil {
-			pidleput(pp, 0)
+			pidlereturn(pp)
 		}
 		unlock(&sched.lock)
 		releasem(getg().m)
