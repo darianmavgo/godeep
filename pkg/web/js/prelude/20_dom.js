@@ -948,6 +948,19 @@
     }
   }
   mix(DocumentFragment, parentNode);
+  // jQuery asks whether a node has these.
+  for (const k of ["getElementsByTagName", "getElementsByTagNameNS", "getElementsByClassName"]) delete DocumentFragment.prototype[k];
+  // beside puts el at a place around or in at.
+  const beside = (at, pos, el) => {
+    switch (String(pos).toLowerCase()) {
+      case "beforebegin": if (!at.parentNode) return null; at.parentNode.insertBefore(el, at); break;
+      case "afterbegin": at.insertBefore(el, at.firstChild); break;
+      case "beforeend": at.appendChild(el); break;
+      case "afterend": if (!at.parentNode) return null; at.parentNode.insertBefore(el, at.nextSibling); break;
+      default: throw new DOMException("The value provided ('" + pos + "') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.", "SyntaxError");
+    }
+    return el;
+  };
   // pointed is the element at a place as root sees it: for what is in a shadow
   // tree in it, the host of that.
   function pointed(root, x, y) {
@@ -1623,19 +1636,10 @@
       if (ctx.nodeType !== 1 || ctx[LN] === "html" && ctx[NS] === "" && this.ownerDocument[NS] !== "xml") ctx = this.ownerDocument.createElement("body");
       const f = wrap(call("parseFragment", ctx[ID], String(html), true));
       if (hasDetails.test(html)) _int.__openedByMarkup(f);
-      this.insertAdjacentElement(pos, f);
+      beside(this, pos, f);
     }
-    insertAdjacentElement(pos, el) {
-      switch (String(pos).toLowerCase()) {
-        case "beforebegin": if (this.parentNode) this.parentNode.insertBefore(el, this); break;
-        case "afterbegin": this.insertBefore(el, this.firstChild); break;
-        case "beforeend": this.appendChild(el); break;
-        case "afterend": if (this.parentNode) this.parentNode.insertBefore(el, this.nextSibling); break;
-        default: throw new DOMException("The value provided ('" + pos + "') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.", "SyntaxError");
-      }
-      return el;
-    }
-    insertAdjacentText(pos, t) { this.insertAdjacentElement(pos, g.document.createTextNode(t)); }
+    insertAdjacentElement(pos, el) { return beside(this, pos, el); }
+    insertAdjacentText(pos, t) { beside(this, pos, g.document.createTextNode(t)); }
     matches(s) { return call("matches", checkNode(this), String(s)); }
     webkitMatchesSelector(s) { return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }

@@ -83,3 +83,25 @@ func TestEventsAsChromium(t *testing.T) {
 		}
 	}
 }
+
+// Only documents and elements have getElementsByTagName and its like: jQuery
+// asks a node for it before it calls it. What puts HTML next to an element
+// goes past what a page has put in place of insertAdjacentElement.
+func TestNodesForLibraries(t *testing.T) {
+	p, err := LoadHTML(t.Context(), "https://example.test/", "<!doctype html><body><p id=p>", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	got, err := p.EvalV8(t.Context(), `(() => {
+		const has = [document, document.body, document.createDocumentFragment(), document.createTextNode("")].map((n) => typeof n.getElementsByTagName + typeof n.getElementsByClassName);
+		let asked = 0;
+		Element.prototype.insertAdjacentElement = () => { asked++; };
+		const p = document.getElementById("p");
+		p.insertAdjacentHTML("beforeend", "<b>1</b>"); p.insertAdjacentText("afterbegin", "0"); p.insertAdjacentHTML("afterend", "<i>2</i>");
+		return has.join() + " " + asked + " " + document.body.innerHTML;
+	})()`)
+	if want := "functionfunction,functionfunction,undefinedundefined,undefinedundefined 0 <p id=\"p\">0<b>1</b></p><i>2</i>"; err != nil || strings.TrimSpace(got) != want {
+		t.Errorf("got %s (%v)\nwant %s", got, err, want)
+	}
+}
