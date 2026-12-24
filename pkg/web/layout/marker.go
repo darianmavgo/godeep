@@ -61,7 +61,7 @@ func (e *engine) markerText(n *dom.Node, st, mst *css.Style) string {
 			}
 		}
 	}
-	return numeral(e.number(n), kind) + ". "
+	return st.Numerals.Marker(e.number(n), kind)
 }
 
 // listOf is the list that n is an item of.
@@ -125,50 +125,6 @@ func (e *engine) number(n *dom.Node) int {
 		}
 	}
 	return e.numbers[n]
-}
-
-// numeral is v as a counter style writes it, in digits if that can't.
-func numeral(v int, kind string) string {
-	switch kind {
-	case "decimal-leading-zero":
-		if v >= 0 && v < 10 {
-			return "0" + strconv.Itoa(v)
-		}
-	case "lower-alpha", "lower-latin", "upper-alpha", "upper-latin", "lower-greek":
-		if v < 1 {
-			break
-		}
-		letters := []rune("abcdefghijklmnopqrstuvwxyz")
-		if kind == "lower-greek" {
-			letters = []rune("αβγδεζηθικλμνξοπρστυφχψω")
-		}
-		s := ""
-		for ; v > 0; v = (v - 1) / len(letters) {
-			s = string(letters[(v-1)%len(letters)]) + s
-		}
-		if strings.HasPrefix(kind, "upper") {
-			s = strings.ToUpper(s)
-		}
-		return s
-	case "lower-roman", "upper-roman":
-		if v < 1 || v > 3999 {
-			break
-		}
-		var s strings.Builder
-		for _, d := range []struct {
-			v int
-			s string
-		}{{1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"}, {100, "c"}, {90, "xc"}, {50, "l"}, {40, "xl"}, {10, "x"}, {9, "ix"}, {5, "v"}, {4, "iv"}, {1, "i"}} {
-			for ; v >= d.v; v -= d.v {
-				s.WriteString(d.s)
-			}
-		}
-		if kind == "upper-roman" {
-			return strings.ToUpper(s.String())
-		}
-		return s.String()
-	}
-	return strconv.Itoa(v)
 }
 
 // markerInside is the marker of n as the first thing in it, if it goes there.
