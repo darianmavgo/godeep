@@ -7,6 +7,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 
 	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/ignition"
@@ -57,6 +58,7 @@ func (r *Runtime) initV8Host(cfg v8.TierConfig) {
 	r.v8iso.SetCanBlock(false)
 	r.bindV8Console()
 	r.initBridge()
+	r.initBuiltins()
 	r.initUncaught()
 	r.initBase64()
 	_ = r.Register("__v8", func(args []any) (any, error) {
@@ -143,6 +145,33 @@ func (r *Runtime) EvalV8(ctx context.Context, src string) (value.Value, error) {
 	return r.v8iso.Eval(ctx, src)
 }
 
+type preludeFile struct {
+	name string
+	code *ignition.Shared
+}
+
+// preludeCode is the prelude for every runtime: each page, frame and worker
+// has one of its own, and only the code is shared.
+var preludeCode = sync.OnceValues(func() (files []preludeFile, err error) {
+	names, err := fs.Glob(prelude, "prelude/*.js")
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		b, err := prelude.ReadFile(n)
+		if err != nil {
+			return nil, fmt.Errorf("js: %s: %w", n, err)
+		}
+		code, err := v8.CompileInternal(string(b), n)
+		if err != nil {
+			return nil, fmt.Errorf("js: %s: %w", n, err)
+		}
+		files = append(files, preludeFile{n, code})
+	}
+	return files, nil
+})
+
 // RunPreludeV8 executes every embedded prelude script (00_base, 10_events,
 // 20_dom, 30_bom, 90_browser) in order directly on r.v8iso, captures
 // globalThis.__internal, and strips all internal __* globals from globalThis.
@@ -155,18 +184,13 @@ func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 		ctx, cancel = r.taskCtx()
 		defer cancel()
 	}
-	names, err := fs.Glob(prelude, "prelude/*.js")
+	files, err := preludeCode()
 	if err != nil {
 		return err
 	}
-	sort.Strings(names)
-	for _, n := range names {
-		b, err := prelude.ReadFile(n)
-		if err != nil {
-			return fmt.Errorf("js: %s: %w", n, err)
-		}
-		if _, err := r.v8iso.EvalInternal(ctx, string(b), n); err != nil {
-			return fmt.Errorf("js: %s: %w", n, err)
+	for _, f := range files {
+		if _, err := r.v8iso.RunInternal(ctx, f.code); err != nil {
+			return fmt.Errorf("js: %s: %w", f.name, err)
 		}
 	}
 	r.internalVal = value.Undefined()

@@ -933,6 +933,9 @@ func (iso *Isolate) installFunction() {
 	})
 	iso.method(p, "toString", 0, func(_ Ctx, this V, _ []V) (V, error) {
 		if this.Kind() == value.KindFunction {
+			if this.Fn().Builtin {
+				return str(iso.builtinSource(this.Fn())), nil
+			}
 			return str(functionSource(this.Fn())), nil
 		}
 		if this.IsCallable() {
