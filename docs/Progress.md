@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-832 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+834 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -150,6 +150,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | address bar text as in Chrome | 2026-12-24 09:55 |  |  | The address no longer grows with the desktop's text size (150% on the Mac made it 21 points in a 34 point field); it is 14 points as in Chromium, in Roboto, with its baseline on the same pixel as Chromium's at scale 2. At rest it leaves out https:// and www. and dims what follows the site; http:// stays. Selected text is dark on the accent, suggestions are one line of title and address. Compared with pictures of Chromium 162 on the PC. Not run on Parallels or the Mac. |
 | autofocus and focus() take the keyboard | 2026-12-23 21:27 | n/a |  | A page that opens gets the window's keyboard, and so does a field that a script focuses: letters reach Google's email field without a click. Before, only the ring and caret showed (seen on the Mac at 8a9dcf01). Someone who types in the address, find or DevTools keeps it. The window test starts without focus on the page now. Not tried on the Mac yet. |
 | click highlight ends on time | 2026-12-23 20:18 |  |  | The highlight of a click runs by the frames' clock from the first frame that shows it. It mixed that with the wall clock, so TestQuietPageLetsTheWindowRest failed on a busy PC (26 of 96 runs; now 0 of 480). Not seen on the Mac. |
+| shortcuts of the new tab page | 2026-12-24 10:05 |  |  | Shortcuts are never replaced by the default ones when the list can't be read in time, as on a busy computer; the page says that the new one wasn't saved. Tests pass on the PC. Not run on Parallels or the Mac. |
 | typing in the address while a page loads | 2026-12-23 22:11 | n/a |  | What is typed in the address stays, with its caret, until Enter or Escape: a page that finished loading, moved on by itself or changed its address had replaced it (seen on the Mac at b291cc43). Escape brings the page's address back. A page that opens leaves the keyboard with whoever is in the address. Window test with a slow local server. Not tried on the Mac yet. |
 
 ## `apps/initd`
@@ -1577,6 +1578,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Gomium against Chrome on the shared web tests | 2026-12-23 23:50 | n/a | n/a | Opens a fixed sample of the web-platform-tests (from a Chromium checkout, not in this repository) in Gomium's real window code and in headless Chrome, and reports by area what Gomium passes of what Chrome passes. go run ./tools/wptrun -list MANIFEST -out DIR -in chrome, then gomium, then report. Runs on the PC. |
+| same result as Chromium | 2026-12-24 10:07 | n/a | n/a | The report also counts what Chromium fails: one number for the same result, passes and failures together, and by area which failures Gomium shares, with the same message or another, and which checks it passes. A tool of the PC. |
 
 ## `web/content`
 
