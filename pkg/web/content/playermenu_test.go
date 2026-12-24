@@ -100,7 +100,7 @@ func TestPlayerMenu(t *testing.T) {
 		t.Error("scrolling the page leaves the menu open")
 	}
 	open()
-	key := func(k string) { p.KeyInput(n, KeyInputEvent{Key: k}) }
+	key := func(k string) { p.KeyDown(n, KeyInputEvent{Key: k}) }
 	key("Enter")
 	expect("captions", "Options", "Off", "English", "Track 2")
 	key("ArrowDown")

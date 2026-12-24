@@ -894,6 +894,19 @@
     if (all[n]) all[n].mode = "showing";
   };
 
+  // pressed does what a key does: a hundredth of the time to the side, five of
+  // the loudness up and down, as with sliders.
+  const pressed = (el, key) => {
+    const d = el.duration, way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[key];
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      el.volume = Math.min(1, Math.max(0, Math.round((el.volume + way * 0.05) * 100) / 100));
+      el.muted = false;
+    } else if (d > 0 && d < Infinity) {
+      const to = key === "Home" ? 0 : key === "End" ? d : Math.min(d, Math.max(0, el.currentTime + way * d / 100));
+      if (to !== el.currentTime) el.currentTime = to;
+    }
+  };
+
   // begin1 plays an element that is to begin by itself.
   const begin1 = (el, e) => {
     if (!el.hasAttribute("autoplay") || !el.paused || e.auto || barred(el)) return;
@@ -907,6 +920,7 @@
     if (type[0] === "@") { far(el, type, msg); return; }
     if (type === "found") { find(); return; }
     if (type === "menu") { took(el, msg); return; }
+    if (type === "key") { pressed(el, msg); return; }
     if (type === "~child" || msg && msg.localName === "track") {
       if (el instanceof HTMLMediaElement) if (type === "-child") queueMicrotask(() => texts.sync(el)); else texts.sync(el);
       gone();

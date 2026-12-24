@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-880 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+881 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1152,6 +1152,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | icons from a shared sheet | 2026-12-24 05:36 | n/a |  | What an svg <use> shows takes its colors, variables and size from where it is shown, not from the sheet: Tumblr's logo and icons were black. An svg in an svg is placed by its own size and viewBox. Same colors as Chrome at 64 places in a test. Not tested on Parallels or the Mac. |
 | image load events | 2026-12-23 01:59 |  |  | Pictures in a page's own HTML fire load and error, so pages that wait for them go on (BBC's grey placeholders). Tested on Windows; the window's load event still doesn't wait for pictures. Not seen natively |
 | import maps | 2026-12-24 04:31 |  |  | Import maps follow the HTML standard: they count from where they are among the scripts (a script before one made it ignored), with scopes, addresses as names, integrity, several maps in a page and Chromium's errors. A module whose download fails tells its script element. A base element that a script adds or changes counts at once. Host tests, and all import map tests of the shared web tests' sample; not run on Parallels or the Mac. |
+| keys of the player's own controls | 2026-12-24 12:41 |  |  | with the focus on a video or sound with controls, left and right jump by a hundredth, Home and End to the ends, up and down change the volume by 5, as in Chromium's source; space and Enter played and paused already. TestAudioControls has them. Not compared with a running Chromium 162 yet, not tried in the window or on the Mac |
 | late background pictures | 2026-12-24 05:40 |  |  | A page that comes without pictures now loads the background that a script sets later; it never did. Host test, and the shared web tests' sample; not run on Parallels or the Mac. |
 | link events | 2026-12-23 03:11 |  |  | A link whose href or rel changes after it is in the page loads what it names now, so preloads that turn into stylesheets apply; the value it already has loads nothing again. Host tests pass; not seen on the Mac yet |
 | live connections | 2026-12-24 02:26 |  |  | EventSource connects, reads events as they come and connects again with the last one's id. Web sockets send in the order of the script, close as both sides agree, check what the server sends, keep its cookies and use the browser's own dialer. Web Locks are shared by the pages and workers of a site. A synchronous XMLHttpRequest has its answer when send returns, and XMLHttpRequest checks its arguments and tells of uploads as Chrome does. Host tests and the shared web tests, run on Windows; not run on Parallels or the Mac. Left: web sockets over HTTP/2 and 3, WebSocketStream, an event source doesn't go through a service worker. |
