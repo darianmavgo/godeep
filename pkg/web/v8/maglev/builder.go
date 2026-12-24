@@ -806,6 +806,9 @@ func (b *builder) runtime(ins *ignition.Instruction) bool {
 	if u.SetReg >= 0 {
 		b.regState[u.SetReg] = n.ID
 	}
+	if ins.Op == ignition.OpCreateClass {
+		b.regState[ins.C] = in[len(in)-1]
+	}
 	return true
 }
 

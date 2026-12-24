@@ -59,6 +59,24 @@ func TestRuntimeOps(t *testing.T) {
 	if (!same) fails.push("template object changed");
 	function lit(k) { return { [k]: 1, get g() { return 2; }, m() { return 3; }, __proto__: null }; }
 	check("literal", () => { const o = lit("w"); return [o, o.g, o.m(), Object.getPrototypeOf(o), o.m.name]; });
+	function cls(k, x) {
+		const K = class { static n = k; #p = x; [k] = 5; get p() { return this.#p; } m() { return this.p + 1; } static s() { return this.n; } };
+		const o = new K; return [K.name, K.n, K.s(), o, o.p, o.m(), Object.getOwnPropertyNames(K.prototype)];
+	}
+	check("class", () => cls("w", 4));
+	function sub(P) {
+		let log = [];
+		class S extends P { static #c = 1; static { log.push(this === S, S.#c, super.name); } #q() { return 7; } get #r() { return 8; } accessor z = 3; v() { return [this.#q(), this.#r, super.toString === P.prototype?.toString, this.z]; } }
+		const s = new S; s.z++; return [log, s.v(), s instanceof P, Object.getPrototypeOf(S) === P, S.name, String(S).length];
+	}
+	check("derived class", () => sub(A));
+	check("extends no constructor", () => sub(5));
+	for (let i = 0; i < 3000; i++) sub(B);
+	check("extends undefined", () => sub(undefined));
+	function early() { try { return class Q { static a = Q.b.c; }; } catch (e) { return e.name + e.message; } }
+	check("a static that throws", early);
+	function keys(l) { return l.map(k => { const C = class { static [k]() { return k; } }; return C[k]() + C[k].name; }); }
+	check("names of methods", () => keys(["a", "b", 3]));
 	fails.join("\n")`)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +84,7 @@ func TestRuntimeOps(t *testing.T) {
 	if s := v.ToString(); s != "" {
 		t.Error(s)
 	}
-	for _, n := range []string{"des", "rest", "args", "forIn", "del", "spread", "lit", "tmpl"} {
+	for _, n := range []string{"des", "rest", "args", "forIn", "del", "spread", "lit", "tmpl", "cls", "sub", "early"} {
 		if f, ok := iso.LookupFunction(n); !ok || f.CurrentTier != value.TierTurboshaft {
 			t.Errorf("%s is not optimized", n)
 		}
