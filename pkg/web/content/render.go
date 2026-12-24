@@ -167,6 +167,7 @@ type Page struct {
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
+	answers             map[int]*answer // to scripts' requests under way; the page's goroutine only
 	wsMu                sync.Mutex
 	wsConns             map[int]*ws.Conn
 	swMu                sync.Mutex

@@ -564,8 +564,53 @@
   }
 
   // ---- Bodies -------------------------------------------------------------
-  // A body is {text}, {bytes} or {stream}, and type, its content type. A
-  // stream is made from text or bytes when the page asks for one.
+  // A body is {text}, {bytes}, {net} or {stream}, and type, its content type.
+  // A stream is made from the others when the page asks for one.
+
+  const broken = new TypeError("network error"); // stands for a new one
+  // Incoming is a body that is still coming in.
+  class Incoming {
+    constructor(id) { this.id = id; this.parts = []; this.done = false; this.error = null; this.wait = null; }
+    _wake() { const w = this.wait; if (w) { this.wait = null; w.resolve(); } }
+    push(part) { this.parts.push(part); this._wake(); }
+    end(error) { if (this.done || this.error) return; if (error) this.error = error; else this.done = true; this._wake(); }
+    // next is the next part, {text, size} or {bytes, size}, or null at the end.
+    async next() {
+      while (!this.parts.length && !this.done && !this.error) await (this.wait = deferred()).promise;
+      if (this.error) throw this.error;
+      const p = this.parts.shift();
+      if (!p) return null;
+      if (!this.done) host("fetchTook", this.id, p.size);
+      return p;
+    }
+    // rest is all of it, as {text} or {bytes}. each is called for each part.
+    async rest(each) {
+      const got = [];
+      try {
+        for (let p; (p = await this.next());) { got.push(p); if (each) each(p); }
+      } catch (e) { throw e === broken ? new TypeError("Failed to fetch") : e; }
+      if (got.every((p) => !p.bytes)) return { text: got.map((p) => p.text).join("") };
+      return { bytes: join(got.map(bodyBytes)) };
+    }
+    stream() {
+      return new ReadableStream({
+        type: "bytes",
+        pull: async (c) => {
+          const p = await this.next().catch((e) => { throw e === broken ? new TypeError("network error") : e; });
+          if (p) c.enqueue(bodyBytes(p)); else c.close();
+        },
+        cancel: () => this.drop(),
+      });
+    }
+    drop() {
+      this.parts = [];
+      if (this.done || this.error) return;
+      const f = fetches.get(this.id);
+      fetches.delete(this.id);
+      if (f && f.cleanup) f.cleanup();
+      host("fetchAbort", this.id);
+    }
+  }
   const formBytes = (form) => {
     const boundary = "----GoDeepFormBoundary" + crypto.randomUUID().replace(/-/g, "");
     const enc = new TextEncoder(), parts = [];
@@ -597,10 +642,12 @@
   const bodyUsed = (o) => o._used || !!(o._body && o._body.stream && o._body.stream._s.disturbed);
   const bodyBytes = (b) => b.bytes || new TextEncoder().encode(b.text);
   // take reads all of o's body, as {text} or {bytes}.
-  const take = async (o) => {
+  const take = async (o, each) => {
     const b = o._body;
-    if (bodyUsed(o) || (b && b.stream && b.stream.locked)) throw new TypeError("body stream already read");
+    if (bodyUsed(o)) throw new TypeError("body stream already read");
+    if (b && b.stream && b.stream.locked) throw new TypeError("body stream is locked");
     if (!b) return { text: "" };
+    if (b.net) { o._used = true; return b.net.rest(each); }
     if (!b.stream) { o._used = true; return b; }
     const reader = b.stream.getReader(), parts = [];
     for (;;) {
@@ -613,6 +660,7 @@
   };
   const copyBody = (o) => {
     if (bodyUsed(o) || (o._body && o._body.stream && o._body.stream.locked)) throw new TypeError("body is already used");
+    if (o._body && o._body.net) o.body; // makes the stream
     if (!o._body || !o._body.stream) return o._body;
     const [a, b] = o._body.stream.tee();
     o._body = { stream: a, type: o._body.type };
@@ -623,14 +671,14 @@
       const b = this._body;
       if (!b) return null;
       if (!b.stream) {
-        const s = streamOf(this._used ? new Uint8Array(0) : bodyBytes(b).slice());
+        const s = b.net && !this._used ? b.net.stream() : streamOf(this._used ? new Uint8Array(0) : bodyBytes(b).slice());
         s._s.disturbed = this._used;
         this._body = { stream: s, type: b.type };
       }
       return this._body.stream;
     }
     get bodyUsed() { return bodyUsed(this); }
-    async text() { const b = await take(this); return b.bytes ? new TextDecoder().decode(b.bytes) : b.text; }
+    async text() { const b = await take(this); return b.bytes ? new TextDecoder().decode(b.bytes) : b.text.charCodeAt(0) === 0xFEFF ? b.text.slice(1) : b.text; }
     async json() { return JSON.parse(await this.text()); }
     async bytes() { return bodyBytes(await take(this)).slice(); }
     async arrayBuffer() { return bodyBytes(await take(this)).slice().buffer; }
@@ -753,29 +801,63 @@
     const headers = new Headers();
     for (const k in r.headers) { if (k !== "set-cookie" && k !== "set-cookie2") headers._map.set(k, r.headers[k]); }
     Object.assign(resp._r, { type: "basic" }, r, { headers });
-    if (!emptyStatus(r.status)) resp._body = body;
+    resp._body = body;
     return resp;
   };
 
   // ---- fetch --------------------------------------------------------------
   let nextFetch = 1;
   const fetches = new Map();
+  const { addResourceTiming } = _int;
+  const performance = g.performance;
   const abortReasonOf = (sig) => (sig.reason !== undefined ? sig.reason : new DOMException("The operation was aborted.", "AbortError"));
-  define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64, type) => {
-    const p = fetches.get(id);
-    if (!p) return;
-    fetches.delete(id);
-    if (p.cleanup) p.cleanup();
-    if (!ok) { p.reject(new TypeError(String(bodyOrErr || "Failed to fetch"))); return; }
+  const partOf = (text, b64, size) => (b64 ? { bytes: b64ToBytes(b64), size } : { text, size });
+  // answered gives the page the response to request id, whose body is body.
+  const answered = (p, body, status, finalURL, headersJSON, type, statusText, protocol) => {
+    p.timing.protocol = protocol || "";
+    p.timing.responseStart = performance.now();
+    p.timing.type = type;
     let headers = {};
     try { headers = headersJSON ? JSON.parse(headersJSON) : {}; } catch (_) {}
-    const body = typeof bodyB64 === "string" && bodyB64.length > 0 ? { bytes: b64ToBytes(bodyB64), type: "" } : { text: bodyOrErr || "", type: "" };
     if (type === "opaque" || type === "opaqueredirect") {
       p.resolve(received(null, { status: 0, headers: {}, url: type === "opaque" ? "" : p.url, type }));
       return;
     }
+    p.timing.status = status;
     const url = finalURL || p.url;
-    p.resolve(received(body, { status: Number(status) || 200, headers, url, type: type || "basic", redirected: url.split("#")[0] !== p.url.split("#")[0] }));
+    p.resolve(received(body, { status: Number(status) || 200, statusText: statusText || "", headers, url, type: type || "basic", redirected: url.split("#")[0] !== p.url.split("#")[0] }));
+  };
+  const finished = (id, p) => {
+    fetches.delete(id);
+    if (p.cleanup) p.cleanup();
+    addResourceTiming(p.url, p.timing);
+  };
+  define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64, type, statusText, protocol) => {
+    const p = fetches.get(id);
+    if (!p) return;
+    if (!ok) { finished(id, p); p.reject(new TypeError(String(bodyOrErr || "Failed to fetch"))); return; }
+    const body = partOf(bodyOrErr || "", bodyB64, 0);
+    p.timing.size = body.bytes ? body.bytes.length : body.text.length;
+    answered(p, { ...body, type: "" }, status, finalURL, headersJSON, type, statusText, protocol);
+    finished(id, p);
+  });
+  define(_int, "__fetchHead", (id, status, finalURL, headersJSON, type, statusText, protocol) => {
+    const p = fetches.get(id);
+    if (!p) return;
+    p.net = new Incoming(id);
+    answered(p, { net: p.net, type: "" }, status, finalURL, headersJSON, type, statusText, protocol);
+  });
+  define(_int, "__fetchChunk", (id, text, b64, size) => {
+    const p = fetches.get(id);
+    if (!p) return;
+    p.timing.size += size;
+    p.net.push(partOf(text, b64, size));
+  });
+  define(_int, "__fetchEnd", (id, failed) => {
+    const p = fetches.get(id);
+    if (!p) return;
+    finished(id, p);
+    p.net.end(failed ? broken : null);
   });
   const dataURL = (url) => {
     const m = /^data:([^,]*?)(;\s*base64)?,([^#]*)/i.exec(url);
@@ -794,7 +876,7 @@
     }
     return { bytes, type: m[1] || "text/plain;charset=US-ASCII" };
   };
-  const doFetch = async (input, init) => {
+  const doFetch = async (input, init, by = "fetch") => {
     const req = new Request(input, init);
     const sig = req._r.signal;
     if (sig && sig.aborted) throw abortReasonOf(sig);
@@ -817,14 +899,16 @@
       let cleanup = null;
       if (sig) {
         const onAbort = () => {
+          const p = fetches.get(id);
           if (!fetches.delete(id)) return;
           host("fetchAbort", id);
           reject(abortReasonOf(sig));
+          if (p.net) p.net.end(abortReasonOf(sig));
         };
         sig.addEventListener("abort", onAbort, { once: true });
         cleanup = () => sig.removeEventListener("abort", onAbort);
       }
-      fetches.set(id, { resolve, reject, cleanup, url });
+      fetches.set(id, { resolve, reject, cleanup, url, net: null, timing: { by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, JSON.stringify(Object.fromEntries(req.headers)),
         binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect);
@@ -840,6 +924,7 @@
   // ---- XMLHttpRequest -----------------------------------------------------
   class XMLHttpRequestEventTarget extends EventTarget {}
   class XMLHttpRequestUpload extends XMLHttpRequestEventTarget {}
+  const none = { lengthComputable: false, loaded: 0, total: 0 };
   // xmlOf is the document in a response, or null if it has an error.
   const xmlOf = (r) => { const d = new DOMParser().parseFromString(r.text, r.xml); return d.querySelector("parsererror") ? null : d; };
   class XMLHttpRequest extends XMLHttpRequestEventTarget {
@@ -854,11 +939,14 @@
     }
     _state(n) { this._v.readyState = n; this.dispatchEvent(new Event("readystatechange")); }
     _reset() { this._v.status = 0; this._v.statusText = ""; this._v.responseURL = ""; this._res = null; this._respHeaders = new Headers(); }
-    _end(type, loaded = 0) {
+    _end(type, p) {
+      const run = this._run;
+      if (type === "load" && p.loaded) {
+        this.dispatchEvent(new ProgressEvent("progress", p));
+        if (this._run !== run) return;
+      }
       this._run = null;
-      const p = { lengthComputable: loaded > 0, loaded, total: loaded };
       this._state(4);
-      if (type === "load") this.dispatchEvent(new ProgressEvent("progress", p));
       this.dispatchEvent(new ProgressEvent(type, p));
       this.dispatchEvent(new ProgressEvent("loadend", p));
     }
@@ -895,7 +983,7 @@
     }
     abort() {
       const run = this._run;
-      if (run) { this._run = null; run.abort(); this._reset(); this._end("abort"); }
+      if (run) { this._run = null; run.abort(); this._reset(); this._end("abort", none); }
       this._reset();
       this._v.readyState = 0;
     }
@@ -906,27 +994,42 @@
       let timer = 0;
       const mine = () => this._run === run;
       if (this._v.timeout > 0) {
-        timer = setTimeout(() => { if (mine()) { this._run = null; run.abort(); this._reset(); this._end("timeout"); } }, this._v.timeout);
+        timer = setTimeout(() => { if (mine()) { this._run = null; run.abort(); this._reset(); this._end("timeout", none); } }, this._v.timeout);
       }
       this.dispatchEvent(new ProgressEvent("loadstart"));
       if (m === "GET" || m === "HEAD") body = null;
       (async () => {
         try {
-          const resp = await doFetch(url, { method: m, headers, body, credentials: this._v.withCredentials ? "include" : "same-origin", signal: run.signal });
+          const resp = await doFetch(url, { method: m, headers, body, credentials: this._v.withCredentials ? "include" : "same-origin", signal: run.signal }, "xmlhttprequest");
           if (!mine()) return;
           this._v.status = resp.status; this._v.statusText = resp.statusText;
           this._v.responseURL = resp.url; this._respHeaders = resp.headers;
           this._state(2);
           if (!mine()) return;
-          const got = await take(resp);
+          const charset = /charset=["']?([^"';\s]+)/i.exec(this._mime);
+          const length = resp.headers.has("content-encoding") ? 0 : Number(resp.headers.get("content-length")) || 0;
+          const progress = () => ({ lengthComputable: length > 0 && loaded <= length, loaded, total: loaded <= length ? length : 0 });
+          let loaded = 0, dec = null, told = 0;
+          const each = (part) => {
+            if (!mine()) return;
+            loaded += part.size;
+            if (kind === "" || kind === "text") {
+              // As strings for as long as they are; a decoder keeps the start of a split character.
+              if (!dec && (charset || part.bytes)) dec = new TextDecoder(charset ? charset[1] : "utf-8", { ignoreBOM: loaded > part.size });
+              const text = dec ? dec.decode(bodyBytes(part), { stream: true }) : part.text;
+              this._res = { text: this._res ? this._res.text + text : text.replace(/^\uFEFF/, "") };
+            }
+            this._state(3);
+            if (mine() && performance.now() - told >= 50) { told = performance.now(); this.dispatchEvent(new ProgressEvent("progress", progress())); }
+          };
+          const got = await take(resp, each);
           let res, size;
           if (kind === "arraybuffer" || kind === "blob") {
             const bytes = bodyBytes(got);
             size = bytes.length;
             res = { value: kind === "blob" ? new Blob([bytes], { type: this._mime || resp.headers.get("content-type") || "" }) : bytes.slice().buffer };
           } else {
-            const charset = /charset=["']?([^"';\s]+)/i.exec(this._mime);
-            const text = charset ? new TextDecoder(charset[1]).decode(bodyBytes(got)) : got.bytes ? new TextDecoder().decode(got.bytes) : got.text;
+            const text = charset ? new TextDecoder(charset[1]).decode(bodyBytes(got)) : got.bytes ? new TextDecoder().decode(got.bytes) : got.text.replace(/^\uFEFF/, "");
             size = got.bytes ? got.bytes.length : text.length;
             res = { text };
             if (kind === "json") { try { res = { value: JSON.parse(text) }; } catch (_) { res = { value: null }; } }
@@ -939,10 +1042,10 @@
           }
           if (!mine()) return;
           this._res = res;
-          this._state(3);
-          if (mine()) this._end("load", size);
+          if (!loaded && size) { loaded = size; this._state(3); }
+          if (mine()) this._end("load", progress());
         } catch (_) {
-          if (mine()) { this._reset(); this._end("error"); }
+          if (mine()) { this._reset(); this._end("error", none); }
         } finally {
           if (timer) clearTimeout(timer);
         }
