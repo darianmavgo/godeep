@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-728 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+730 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -347,6 +347,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | H.264 decode | 2026-12-16 15:08 | n/a | 2026-12-16 15:08 | Boot 7: 78 pictures of 5 clips (baseline, main, high, high 10-bit, 1080p) are exactly ffmpeg's, 1.72 ms per 1080p picture in the decoder. Explicit weights are right in 10 bits, where Linux's driver is wrong (it doesn't scale the offsets). Left: copying pictures out of uncached memory is slow (37 a second at 1080p), no program plays video yet, interlaced and 4:2:2 unsupported, recovery from a damaged stream not tried. |
 | H.265 decode | 2026-12-16 15:19 | n/a | 2026-12-16 15:33 | All 90 pictures of 7 clips exactly software's; 1.21 ms per 1080p picture. Deblocking in streams without its parameters is right here and wrong in Linux's driver. 10 bits and tiles are written but untested: no encoder here makes them. |
+| Reset of the decoder | 2026-12-24 04:04 |  |  | While the decoder is reset after a failed picture, nobody else may map or unmap its memory: the address unit in front of it is reset too, and freeing a video's pictures just then used it. Found by reading the code; the reset hasn't been run on the Mac with this change. |
 | VP9 decode | 2026-12-16 15:44 | n/a | 2026-12-16 15:44 | All 242 pictures of 10 clips exactly software's, with 10 bits, tiles, segments, lossless and references of another size; 3.26 ms per 1080p picture. A damaged stream resets the decoder and the next one is right. Temporal segment prediction without new segment data has no clip. |
 | pictures in cached memory | 2026-12-16 15:19 | n/a | 2026-12-16 15:33 | Picture buffers get their device addresses from a list of free ranges. They were made from the low 32 bits of the physical address, which two buffers can share now that the heap may use more than 4 GB: the second one was refused, so its picture wasn't decoded. All three codecs use this. The list has host tests; the driver builds, not yet run on the Mac with it. |
 | recovery from damaged streams | 2026-12-16 15:35 | n/a | 2026-12-16 15:33 | A damaged H.264 and a damaged H.265 stream each stopped the decoder; it was reset after 500 ms and decoded every later clip exactly. The rest of the damaged stream is given up, not resumed at the next key picture. |
