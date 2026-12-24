@@ -30,7 +30,6 @@ import (
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
 	"godeep/pkg/web/webrtc"
-	"godeep/pkg/web/ws"
 )
 
 // DefaultViewport is the layout width when none is configured.
@@ -60,32 +59,34 @@ type MediaProvider interface {
 
 // Options controls one render or page load.
 type Options struct {
-	ViewportWidth       float64
-	ViewportHeight      float64
-	Fetcher             *fetch.Fetcher
-	Store               *settings.Store                                                   // optional persistent profile store for origin localStorage
-	SessionStorage      map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
-	Broadcast           *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
-	Window              *Window                                                           // optional: which of the browser's windows the page is for
-	Header              http.Header                                                       // of the answer that brought the document
-	Charset             string                                                            // what the document was decoded from, "" for UTF-8
-	Media               MediaProvider                                                     // optional real camera/mic provider
-	BindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
-	Sound               SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
-	SoundDelay          time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
-	VideoDecoder        VideoDecoderFunc                                                  // optional hardware decoder for H.264
-	Fullscreen          bool                                                              // the window can show an element on the full screen
-	onFull              func(on bool)                                                     // for a frame: its document asks for the full screen, or gives it back
-	MediaLog            func(string)                                                      // told the steps of playback, without names or addresses
-	NoJS                bool                                                              // disable JavaScript execution
-	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
-	Settle              time.Duration                                                     // virtual clock settle duration after load
-	SkipExternalScripts bool                                                              // run inline scripts without fetching external src
-	WallClock           bool                                                              // use real wall clock for performance.now() instead of virtual clock
-	DarkMode            bool                                                              // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
-	ParentPostMessage   func(dataJSON, targetOrigin string)                               // optional cross-frame postMessage callback for iframe sub-realms
-	base                *url.URL                                                          // for a document without an address of its own
-	origin              string                                                            // likewise; "" for that of the address
+	ViewportWidth  float64
+	ViewportHeight float64
+	Fetcher        *fetch.Fetcher
+	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
+	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
+	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
+	Window         *Window                                                           // optional: which of the browser's windows the page is for
+	Header         http.Header                                                       // of the answer that brought the document
+	Charset        string                                                            // what the document was decoded from, "" for UTF-8
+	Media          MediaProvider                                                     // optional real camera/mic provider
+	BindWebRTC     func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
+	Sound          SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
+	SoundDelay     time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
+	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
+	Fullscreen     bool                                                              // the window can show an element on the full screen
+	// For a frame: its document asks for the full screen, or gives it back.
+	// It reports whether the page around it knows its size.
+	onFull              func(on bool) bool
+	MediaLog            func(string)                        // told the steps of playback, without names or addresses
+	NoJS                bool                                // disable JavaScript execution
+	ReferrerPolicy      string                              // the document response's Referrer-Policy header
+	Settle              time.Duration                       // virtual clock settle duration after load
+	SkipExternalScripts bool                                // run inline scripts without fetching external src
+	WallClock           bool                                // use real wall clock for performance.now() instead of virtual clock
+	DarkMode            bool                                // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
+	ParentPostMessage   func(dataJSON, targetOrigin string) // optional cross-frame postMessage callback for iframe sub-realms
+	base                *url.URL                            // for a document without an address of its own
+	origin              string                              // likewise; "" for that of the address
 	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
@@ -189,18 +190,19 @@ type Page struct {
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
 	answers             map[int]*answer // to scripts' requests under way; the page's goroutine only
-	wsMu                sync.Mutex
-	wsConns             map[int]*ws.Conn
-	sw                  atomic.Pointer[swHub] // set once p is one of its clients
-	clientID            string                // what service workers call p
-	unseen              atomic.Bool           // hidden, for other goroutines
+	sockets             map[int]*socket
+	eventStops          map[int]context.CancelFunc // of each EventSource
+	sw                  atomic.Pointer[swHub]      // set once p is one of its clients
+	clientID            string                     // what service workers call p
+	unseen              atomic.Bool                // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
 	soundDelay          time.Duration
 	videoDecoder        VideoDecoderFunc
-	canFull, full       bool          // whether the page can have the full screen, and asks for it
-	fullSize            sizeState     // of the window, for the full screen
-	fullUp              func(on bool) // tells the page around it
+	canFull, full       bool               // whether the page can have the full screen, and asks for it
+	fullSize            sizeState          // of the window, for the full screen
+	fullUp              func(on bool) bool // Options.onFull
+	onFocus             func()             // in a frame, while it is pressed in: takes the focus
 	mediaLog            func(string)
 	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost

@@ -53,6 +53,9 @@ func TestSecurityPolicy(t *testing.T) {
 	s.at("app.test/ask.js", script(`
 		fetch("https://api.test/").then((r) => r.text()).then(say, (e) => say(e.name));
 		const x = new XMLHttpRequest(); x.open("GET", "https://api.test/x"); x.onload = () => say("xhr"); x.onerror = () => say("xhr error"); x.send();`))
+	s.at("app.test/live.js", script(`
+		const s = new WebSocket("wss://api.test/s"); s.onopen = () => say("socket open"); s.onclose = (e) => say("socket closed " + e.code);
+		const v = new EventSource("https://api.test/e"); v.onopen = () => say("event open"); v.onerror = () => say("event error " + v.readyState);`))
 	s.at("app.test/press.js", script(`
 		addEventListener("load", () => { document.getElementById("b").click(); document.getElementById("a").click(); });`))
 	s.at("app.test/write.js", script(`document.write("<script>say('written')<\/script>"); const e = document.createElement("script"); e.text = "say('made')"; document.head.append(e);`))
@@ -86,6 +89,7 @@ func TestSecurityPolicy(t *testing.T) {
 		{"handlers allowed", "script-src 'self' 'unsafe-inline'", `<button id=b onclick="say('pressed')">b</button><a id=a href="javascript:say('address')">a</a><script src=/press.js></script>`, "address; pressed"},
 		{"requests", "connect-src 'self'", `<script src=/ask.js></script>`, "TypeError; no connect-src api.test/; no connect-src api.test/x; xhr error"},
 		{"requests allowed", "connect-src https://api.test", `<script src=/ask.js></script>`, "data; xhr"},
+		{"live connections", "connect-src 'self'", `<script src=/live.js></script>`, "event error 2; no connect-src api.test/e; no connect-src wss://api.test/s; socket closed 1006"},
 		{"style element", "style-src 'self'", `<style>p { width: 55px }</style><p style="display:block">x</p><script src=/ok2.js></script>`, "no style-src-elem inline; width 884px"},
 		{"style allowed", "style-src 'unsafe-inline'", `<style>p { width: 55px }</style><p>x</p><script src=/ok2.js></script>`, "width 55px"},
 		{"style file", "style-src 'self'", `<link rel=stylesheet href=https://cdn.test/a.css><p>x</p><script src=/ok2.js></script>`, "no style-src-elem cdn.test/a.css; width 884px"},
@@ -160,4 +164,72 @@ func TestSecurityPolicyOfFiles(t *testing.T) {
 	for _, e := range w.web.page.Console {
 		t.Errorf("refused: %s", e.Text)
 	}
+}
+
+// A page in Shift_JIS keeps its letters and its rules, and so does one in a
+// frame.
+func TestSecurityPolicyAndCharset(t *testing.T) {
+	s := newWebSite(t)
+	const word = "\x93\xfa\x96\x7b" // 日本
+	s.at("app.test/say.js", script(`
+		addEventListener("message", (e) => { document.title = document.querySelector("p").textContent + " " + (window.ran || "refused") + ", frame " + e.data; });
+		if (parent !== window) addEventListener("load", () => parent.postMessage(document.querySelector("p").textContent + " " + (window.ran || "refused"), "*"));`))
+	for path, frame := range map[string]string{"/": `<iframe src=/inner></iframe>`, "/inner": ""} {
+		s.page("app.test"+path, `<!doctype html><title>...</title><p>`+word+`</p><script>window.ran = "ran"</script><script src=/say.js></script>`+frame,
+			"Content-Type", "text/html; charset=shift_jis", "Content-Security-Policy", "script-src 'self'")
+	}
+	s.open(t, s.profile(), "https://app.test/").title("日本 refused, frame 日本 refused")
+}
+
+// form-action is asked about the address that the form is sent to in the end:
+// that of the button, with the entries in the page's encoding.
+func TestSecurityPolicyFormAddress(t *testing.T) {
+	s := newWebSite(t)
+	s.page("app.test/", "<!doctype html><title>form</title><form action=https://evil.test/take><input name=z value=\"\x93\xfa\"><input name=a value=1>"+
+		`<button id=evil>evil</button><button id=good formaction=https://good.test/take?old=1 name=go value=1>good</button></form>`,
+		"Content-Type", "text/html; charset=shift_jis", "Content-Security-Policy", "form-action https://good.test/take")
+	s.page("evil.test/take", `<!doctype html><title>evil</title>`)
+	s.page("good.test/take", `<!doctype html><title>good</title>`)
+	b := s.open(t, s.profile(), "https://app.test/")
+	b.title("form")
+	b.click("evil")
+	b.wait(time.Second, func() bool { return b.win.tab().title() == "evil" })
+	b.click("good")
+	b.title("good")
+	if got := s.asked("GET https://evil.test"); len(got) > 0 {
+		t.Errorf("sent %v", got)
+	}
+	if got := s.asked("GET https://good.test"); len(got) != 1 || !strings.Contains(got[0], "/take?z=%93%FA&a=1&go=1") {
+		t.Errorf("sent %v", got)
+	}
+}
+
+// While a page is shown with a script still to come, what its policies refuse
+// hasn't run, and one in the page counts from where it stands.
+func TestSecurityPolicyWhileLoading(t *testing.T) {
+	s := newWebSite(t)
+	release := make(chan struct{})
+	s.at("app.test/slow.js", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		script(`document.title = "end " + did.join()`)(w, r)
+	})
+	s.at("app.test/more.js", script(`did.push("file")`))
+	s.page("app.test/", `<!doctype html><title>...</title><script>window.did = ["before"]; document.title = "now " + did.join()</script>
+		<meta http-equiv=Content-Security-Policy content="script-src 'self'">
+		<script>did.push("inline"); document.title = "now " + did.join()</script><p onclick="0">shown</p><script src=/more.js></script><script src=/slow.js></script>`)
+	b := s.open(t, s.profile(), "https://app.test/")
+	w := b.win.tab()
+	if !b.wait(5*time.Second, func() bool { return w.live && w.web.page != nil }) {
+		t.Fatal("the page waits for its script")
+	}
+	b.wait(300*time.Millisecond, func() bool { return w.title() != "..." })
+	if got := w.title(); got != "now before" || !w.loading {
+		t.Errorf("while loading: %q", got)
+	}
+	close(release)
+	b.title("end before,file")
 }

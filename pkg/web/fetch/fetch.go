@@ -298,7 +298,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			r2.Header.Del("Upgrade-Insecure-Requests")
 			r2.Header.Set("Sec-Fetch-Mode", mode)
 			dest := strings.TrimSpace(meta.dest)
-			if dest == "" {
+			if dest == "" || dest == "eventsource" {
 				dest = "empty"
 			}
 			r2.Header.Set("Sec-Fetch-Dest", dest)
@@ -534,6 +534,27 @@ func (f *Fetcher) GetFrom(ctx context.Context, rawURL, referrer string) (*Respon
 	return f.Do(ctx, Request{Method: http.MethodGet, URL: rawURL, Referrer: referrer})
 }
 
+// escapeQuery escapes what a query may not have in a request, as browsers do.
+func escapeQuery(q string) string {
+	bad := func(c byte) bool { return c <= ' ' || c >= 0x7f || c == '"' || c == '<' || c == '>' }
+	i := 0
+	for i < len(q) && !bad(q[i]) {
+		i++
+	}
+	if i == len(q) {
+		return q
+	}
+	var b strings.Builder
+	for i := range len(q) {
+		if bad(q[i]) {
+			fmt.Fprintf(&b, "%%%02X", q[i])
+		} else {
+			b.WriteByte(q[i])
+		}
+	}
+	return b.String()
+}
+
 // Do executes an HTTP(S) request with custom headers and body.
 func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	method := strings.ToUpper(strings.TrimSpace(r.Method))
@@ -544,6 +565,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetch: %w", err)
 	}
+	u.RawQuery = escapeQuery(u.RawQuery)
 	now := time.Now()
 	if f.Now != nil {
 		now = f.Now()

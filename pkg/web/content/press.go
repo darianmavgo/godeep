@@ -69,14 +69,12 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	}
 	if n, f, x, y := p.frameAt(docX, docY); f != nil {
 		p.press = press{held: true, frame: f, in: n, dx: docX - x, dy: docY - y}
-		if currentFocus != nil && currentFocus != n {
-			p.dispatchFocus(currentFocus, nil)
-		}
-		return p.inFrame(p.press, f.page.Press(x, y, f.focus))
+		return p.inFrame(p.press, currentFocus, func() ClickResult { return f.page.Press(x, y, f.focus) })
 	}
 	target := p.under(docX, docY)
 	p.press = press{held: target == nil}
 	if target == nil {
+		p.taken()
 		if currentFocus != nil {
 			p.dispatchFocus(currentFocus, nil)
 			res.Blur, res.Changed = true, true
@@ -106,6 +104,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	if p.press.downPrevented {
 		return res
 	}
+	p.taken()
 	if p.startSelect(target, docX, docY, extend) {
 		res.Changed = true
 	}
@@ -207,7 +206,7 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 	was := p.press
 	if was.frame != nil {
 		p.press = press{}
-		return p.releaseFrame(was, docX, docY)
+		return p.releaseFrame(was, docX, docY, currentFocus)
 	}
 	p.MouseMove(docX, docY)
 	p.press = press{}
@@ -264,16 +263,37 @@ func (p *Page) CancelPress() {
 }
 
 // releaseFrame lets go of the button in the frame that was pressed.
-func (p *Page) releaseFrame(was press, docX, docY float64) (res ClickResult) {
+func (p *Page) releaseFrame(was press, docX, docY float64, currentFocus *dom.Node) (res ClickResult) {
 	if was.frame.page == nil {
 		return res
 	}
-	return p.inFrame(was, was.frame.page.Release(docX-was.dx, docY-was.dy, was.frame.focus))
+	return p.inFrame(was, currentFocus, func() ClickResult {
+		return was.frame.page.Release(docX-was.dx, docY-was.dy, was.frame.focus)
+	})
 }
 
-func (p *Page) inFrame(at press, in ClickResult) (res ClickResult) {
+// inFrame has a frame take a press or a release with do. Its document gets the
+// focus if that is what comes of it, and keys go there from then on.
+func (p *Page) inFrame(at press, currentFocus *dom.Node, do func() ClickResult) (res ClickResult) {
+	taken, page := currentFocus == at.in, at.frame.page
+	take := func() {
+		if !taken {
+			taken = true
+			p.taken()
+			p.dispatchFocus(currentFocus, at.in)
+		}
+	}
+	page.onFocus = take
+	in := do()
+	page.onFocus = nil
+	if in.Focus != nil {
+		take()
+	}
 	p.frameResult(at.in, at.frame, in, &res)
-	res.Handled, res.Focus = true, at.in // keys go to its document from now on
+	if taken {
+		res.Focus = at.in
+	}
+	res.Handled = true
 	return res
 }
 

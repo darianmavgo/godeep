@@ -25,7 +25,7 @@ func (b *Box) Scrollable() (byScript, x, y bool) {
 }
 
 func (b *Box) scrollport() bool {
-	return b.Clips() && b.Style.OverflowX != "clip" && b.Style.OverflowY != "clip"
+	return b.Clips() && b.Style.Overflow == "hidden" && b.Style.OverflowX != "clip" && b.Style.OverflowY != "clip"
 }
 
 // ScrollRange is how far what is in b can be moved.

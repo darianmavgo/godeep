@@ -151,7 +151,7 @@ func violationAddress(u CSPUse) string {
 	if u.URL == nil {
 		return ""
 	}
-	if u.URL.Scheme != "http" && u.URL.Scheme != "https" {
+	if s := u.URL.Scheme; s != "http" && s != "https" && s != "ws" && s != "wss" {
 		return u.URL.Scheme
 	}
 	if u.Redirected {

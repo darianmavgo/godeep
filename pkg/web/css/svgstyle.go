@@ -18,6 +18,10 @@ type SVGStyle struct {
 var svgAttrs = [...]string{"fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity",
 	"stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule"}
 
+// svgText are more attributes of svg elements that are properties, of any
+// element.
+var svgText = [...]string{"color", "font-size", "font-family", "font-weight", "font-style", "letter-spacing", "visibility", "display", "opacity"}
+
 // SVGAttr reports whether SVGStyle has the property an attribute sets.
 func SVGAttr(name string) bool {
 	for _, a := range svgAttrs {
