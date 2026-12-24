@@ -10,6 +10,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/transfer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -428,7 +429,7 @@ func (w *Tab) holdEvent(gtx layout.Context, ev event.Event, scrollY float64) {
 		if e.State != key.Press {
 			return
 		}
-	case key.EditEvent:
+	case key.EditEvent, transfer.DataEvent:
 	default:
 		return
 	}

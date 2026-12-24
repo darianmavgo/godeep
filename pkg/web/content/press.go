@@ -17,6 +17,8 @@ type press struct {
 	downPrevented bool
 	slider        *dom.Node // which follows the mouse
 	grab          float64   // from the middle of its thumb to the mouse
+	field         *dom.Node // whose text is being selected
+	from, to      int       // what of it is selected in any case
 	before        string    // its value
 	frame         *frame    // the one it is in
 	in            *dom.Node // and its element
@@ -118,6 +120,8 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		case cur.Type != dom.TypeElement:
 		case isEditableNode(cur):
 			focus(cur)
+			p.pressField(cur, docX, docY, extend)
+			res.Changed = true
 			return res
 		case isRange(cur):
 			if !disabledField(cur) {
