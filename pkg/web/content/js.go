@@ -342,7 +342,9 @@ func (p *Page) DeliverMessage(dataJSON, origin string) {
 }
 
 // isExecutableScript reports whether a <script> element holds JavaScript, or an
-// import map, which counts from where it is among the scripts.
+// import map, which counts from where it is among the scripts. Those meant for
+// old browsers only don't count: nomodule, and for with an event other than the
+// load of the window.
 func isExecutableScript(n *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement || n.Tag != "script" {
 		return false
@@ -353,7 +355,16 @@ func isExecutableScript(n *dom.Node) bool {
 	}
 	switch t {
 	case "", "text/javascript", "application/javascript", "application/x-javascript",
-		"text/ecmascript", "application/ecmascript", "module", "importmap":
+		"text/ecmascript", "application/ecmascript":
+		if n.HasAttr("nomodule") {
+			return false
+		}
+		if n.HasAttr("for") && n.HasAttr("event") {
+			event := strings.ToLower(strings.TrimSpace(n.Get("event")))
+			return strings.EqualFold(strings.TrimSpace(n.Get("for")), "window") && (event == "onload" || event == "onload()")
+		}
+		return true
+	case "module", "importmap":
 		return true
 	}
 	return false

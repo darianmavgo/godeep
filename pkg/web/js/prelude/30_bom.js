@@ -2377,9 +2377,10 @@
       if (prev) { prev.box = box; prev.x = x; prev.y = y; prev.w = w; prev.h = h; }
       if (prev && prev.hit === hit && prev.step === step) continue;
       if (prev) { prev.hit = hit; prev.step = step; } else obs._targets.set(targets[i], { box, x, y, w, h, hit, step });
-      obs._records.push(Object.assign(new IntersectionObserverEntry(), {
+      obs._records.push(newIntersection({
         target: targets[i],
         isIntersecting: hit,
+        isVisible: false,
         intersectionRatio: ratio,
         boundingClientRect: new DOMRectReadOnly(x, y, w, h),
         intersectionRect: hit ? new DOMRectReadOnly(l, t, r - l, b - t) : new DOMRectReadOnly(0, 0, 0, 0),
@@ -2401,12 +2402,12 @@
         const target = targets[i], prev = obs._targets.get(target), width = rects[4 * i + 2], height = rects[4 * i + 3];
         if (!prev || prev.width !== width || prev.height !== height) {
           obs._targets.set(target, { width, height });
-          entries.push(Object.assign(new ResizeObserverEntry(), {
+          entries.push(newResize({
             target,
             contentRect: new DOMRectReadOnly(0, 0, width, height),
-            borderBoxSize: [{ inlineSize: width, blockSize: height }],
-            contentBoxSize: [{ inlineSize: width, blockSize: height }],
-            devicePixelContentBoxSize: [{ inlineSize: width, blockSize: height }],
+            borderBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
+            contentBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
+            devicePixelContentBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
           }));
         }
       }
@@ -2434,10 +2435,22 @@
   define(_int, "__flushObservers", flushObservers);
   define(_int, "__scheduleObserverCheck", scheduleObserverCheck);
 
-  class ResizeObserverEntry {}
-  class IntersectionObserverEntry {}
-  define(g, "ResizeObserverEntry", ResizeObserverEntry);
-  define(g, "IntersectionObserverEntry", IntersectionObserverEntry);
+  // An interface that only holds values. Its attributes are on the prototype,
+  // where scripts look to see what a browser can do. Returns what makes one.
+  const record = (name, keys) => {
+    let own = null, read;
+    const made = { [name]: class {
+      #v;
+      constructor() { if (!own) throw new TypeError("Illegal constructor"); this.#v = own; }
+      static { read = (o, k) => { if (!(#v in o)) throw new TypeError("Illegal invocation"); return o.#v[k]; }; }
+    } }[name];
+    for (const k of keys) Object.defineProperty(made.prototype, k, { ...Object.getOwnPropertyDescriptor({ get [k]() { return read(this, k); } }, k), enumerable: true });
+    define(g, name, made);
+    return (v) => { own = v; try { return new made(); } finally { own = null; } };
+  };
+  const newSize = record("ResizeObserverSize", ["inlineSize", "blockSize"]);
+  const newResize = record("ResizeObserverEntry", ["target", "contentRect", "contentBoxSize", "borderBoxSize", "devicePixelContentBoxSize"]);
+  const newIntersection = record("IntersectionObserverEntry", ["time", "rootBounds", "boundingClientRect", "intersectionRect", "isIntersecting", "isVisible", "intersectionRatio", "target"]);
 
   class ResizeObserver {
     constructor(cb) { this._cb = cb; this._targets = new _int.__Targets(this); }
@@ -5409,7 +5422,7 @@
     "RTCEncodedAudioFrame RTCEncodedVideoFrame RTCError RTCErrorEvent RTCIceTransport RTCPeerConnectionIceErrorEvent RTCPeerConnectionIceEvent " +
     "RTCRtpReceiver RTCRtpScriptTransform RTCRtpSender RTCRtpTransceiver RTCSctpTransport RTCStatsReport RTCTrackEvent RadioNodeList " +
     "ReadableByteStreamController ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader " +
-    "RelativeOrientationSensor RemotePlayback ReportBody ResizeObserverSize RestrictionTarget SVGAElement SVGAngle SVGAnimateElement SVGAnimateMotionElement " +
+    "RelativeOrientationSensor RemotePlayback ReportBody RestrictionTarget SVGAElement SVGAngle SVGAnimateElement SVGAnimateMotionElement " +
     "SVGAnimateTransformElement SVGAnimatedAngle SVGAnimatedBoolean SVGAnimatedEnumeration SVGAnimatedInteger SVGAnimatedLength SVGAnimatedLengthList " +
     "SVGAnimatedNumber SVGAnimatedNumberList SVGAnimatedPreserveAspectRatio SVGAnimatedRect SVGAnimatedString SVGAnimatedTransformList SVGAnimationElement " +
     "SVGClipPathElement SVGComponentTransferFunctionElement SVGDescElement SVGFEBlendElement SVGFEColorMatrixElement SVGFEComponentTransferElement " +
