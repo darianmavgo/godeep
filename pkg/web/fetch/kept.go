@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -33,8 +34,12 @@ import (
 //     Request.Cache "no-cache") it is always asked for, and Back takes what is
 //     kept, however old ("force-cache").
 //
-// Not as in Chromium: redirects aren't kept, stale-while-revalidate asks before
-// it uses the answer, and what a script asks for with an Authorization isn't kept.
+//   - Within its stale-while-revalidate an old one is used, and a newer one
+//     asked for meanwhile (refresh.go).
+//   - Redirects are kept hop by hop (keptmove.go), and errors if they say for
+//     how long.
+//
+// Not as in Chromium: what comes after a redirect isn't kept.
 
 // Keeper keeps answers from one run to the next. Its methods may be called on
 // any goroutine; those that write return at once.
@@ -42,19 +47,40 @@ type Keeper interface {
 	Get(ctx context.Context, key string) (meta, body []byte, ok bool)
 	Put(key string, meta, body []byte)
 	SetMeta(key string, meta []byte)
+	// Drop forgets the entries whose key which picks. It may be called later.
+	Drop(which func(key string) bool)
 }
 
 // keptMeta is what a Keeper has with a body.
 type keptMeta struct {
+	Status     int         `json:"status,omitempty"` // 0: 200
 	Header     http.Header `json:"header"`
 	FreshUntil time.Time   `json:"fresh_until"`
+	StaleUntil time.Time   `json:"stale_until,omitzero"`
 	Shape      string      `json:"shape,omitempty"` // of the request, if the answer varies by it (varies)
 	Local      string      `json:"local,omitempty"` // the address space it came from, if not the public one
 }
 
-// freshUntil is until when an answer with these headers, received at now, is
-// used without asking. The zero time: never.
-func freshUntil(h http.Header, now time.Time) time.Time {
+// seconds reads a number of seconds in Cache-Control.
+func seconds(v string) (time.Duration, bool) {
+	n, err := strconv.ParseInt(strings.Trim(v, "\""), 10, 64)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return time.Duration(min(n, 1<<31)) * time.Second, true
+}
+
+// freshUntil is until when an answer with this status and these headers,
+// received at now, is used without asking. The zero time: never.
+func freshUntil(status int, h http.Header, now time.Time) time.Time {
+	t := freshBy(status, h, now)
+	if t.IsZero() && staleTime(status, h) > 0 {
+		return now // it is old at once, and stale from now on
+	}
+	return t
+}
+
+func freshBy(status int, h http.Header, now time.Time) time.Time {
 	cc := parseCacheControl(h.Values("Cache-Control"))
 	if v, ok := cc["no-cache"]; ok && v == "" {
 		return time.Time{}
@@ -74,11 +100,11 @@ func freshUntil(h http.Header, now time.Time) time.Time {
 		age = max(age, time.Duration(min(a, 1<<31))*time.Second)
 	}
 	if v, ok := cc["max-age"]; ok {
-		if n, err := strconv.ParseInt(strings.Trim(v, `"`), 10, 64); err == nil && n >= 0 {
+		if n, ok := seconds(v); ok {
 			if n == 0 {
 				return time.Time{}
 			}
-			return now.Add(time.Duration(min(n, 1<<31))*time.Second - age)
+			return now.Add(n - age)
 		}
 	}
 	if e := h.Get("Expires"); e != "" {
@@ -87,7 +113,10 @@ func freshUntil(h http.Header, now time.Time) time.Time {
 		}
 		return time.Time{} // it has expired already
 	}
-	if _, ok := cc["must-revalidate"]; ok {
+	if lasting(status) {
+		return now.Add(forever)
+	}
+	if _, ok := cc["must-revalidate"]; ok || status != http.StatusOK && status != http.StatusNonAuthoritativeInfo {
 		return time.Time{}
 	}
 	if lm, err := http.ParseTime(h.Get("Last-Modified")); err == nil && lm.Before(date) {
@@ -114,7 +143,7 @@ func validators(h http.Header) http.Header {
 
 // keepable reports whether res, fetched for the address key, is kept at all.
 func keepable(key string, res *Response) bool {
-	if res.StatusCode != http.StatusOK || res.URL != key || len(res.Body) > CacheMaxEntry {
+	if res.StatusCode == http.StatusPartialContent || res.StatusCode == http.StatusNotModified || redirects(res.StatusCode) || res.URL != key || len(res.Body) > CacheMaxEntry {
 		return false
 	}
 	_, no := parseCacheControl(res.Header.Values("Cache-Control"))["no-store"]
@@ -227,7 +256,13 @@ func (f *Fetcher) ask(ctx context.Context, c *lruCache, key string, old *cacheEn
 			if (mode != "no-cache" && f.now().Before(old.fresh) || mode == "force-cache" || mode == "only-if-cached") && f.fits(ctx, old, r, u) {
 				c.hits.Add(1)
 				f.logKept(u, "on disk")
-				return cloneResponse(old.res, true), nil
+				return old.answer()
+			}
+			if mode != "no-cache" && old.staleFor(f.now(), r.Dest) && f.fits(ctx, old, r, u) {
+				c.hits.Add(1)
+				f.logKept(u, "on disk, old")
+				f.refresh(ctx, c, old, r, method, u)
+				return old.answer()
 			}
 		}
 	}
@@ -235,7 +270,12 @@ func (f *Fetcher) ask(ctx context.Context, c *lruCache, key string, old *cacheEn
 		return nil, errNotKept
 	}
 	c.misses.Add(1)
-	if old != nil && mode != "reload" {
+	return f.network(ctx, c, key, old, r, method, u)
+}
+
+// network asks the server, with what old says of its version if it can.
+func (f *Fetcher) network(ctx context.Context, c *lruCache, key string, old *cacheEntry, r Request, method string, u *url.URL) (*Response, error) {
+	if old != nil && old.res.StatusCode == http.StatusOK && !strings.EqualFold(r.Cache, "reload") {
 		r.asks = validators(old.res.Header)
 		if r.asks != nil && !f.fits(ctx, old, r, u) { // its date says nothing of the one for these headers
 			if r.asks.Del("If-Modified-Since"); len(r.asks) == 0 {
@@ -272,11 +312,7 @@ func (f *Fetcher) stillNewest(ctx context.Context, c *lruCache, old *cacheEntry,
 	e := newEntry(old.key, &res, now, pageOf(ctx))
 	e.varies = f.varies(ctx, r, u, res.Header, cookie)
 	c.put(e)
-	if f.Keeper != nil && u.User == nil {
-		if b, err := json.Marshal(keptMeta{Header: res.Header, FreshUntil: e.fresh, Shape: e.varies, Local: res.local}); err == nil {
-			f.Keeper.SetMeta(old.key, b)
-		}
-	}
+	f.write(e, u, false)
 	return cloneResponse(&res, true)
 }
 
@@ -286,12 +322,13 @@ func (f *Fetcher) fromKeeper(ctx context.Context, key string) *cacheEntry {
 	if !ok || json.Unmarshal(b, &m) != nil || m.Header == nil {
 		return nil
 	}
-	res := &Response{URL: addressIn(key), StatusCode: http.StatusOK, Header: m.Header, Body: body, local: m.Local}
-	return &cacheEntry{key: key, res: res, size: entrySize(key, res), fresh: m.FreshUntil, varies: m.Shape}
+	res := &Response{URL: addressIn(key), StatusCode: cmp.Or(m.Status, http.StatusOK), Header: m.Header, Body: body, local: m.Local}
+	return &cacheEntry{key: key, res: res, size: entrySize(key, res), fresh: m.FreshUntil, stale: m.StaleUntil, varies: m.Shape}
 }
 
 func (f *Fetcher) store(ctx context.Context, c *lruCache, key string, res *Response, err error, r Request, u *url.URL, cookie string) {
-	if err != nil || res == nil || res.partial || !keepable(addressIn(key), res) {
+	var status *StatusError
+	if err != nil && !errors.As(err, &status) || res == nil || res.partial || !keepable(addressIn(key), res) {
 		return
 	}
 	now := f.now()
@@ -300,12 +337,13 @@ func (f *Fetcher) store(ctx context.Context, c *lruCache, key string, res *Respo
 	own.Header.Del("Set-Cookie") // the jar has them
 	e := newEntry(key, &own, now, pageOf(ctx))
 	e.varies = f.varies(ctx, r, u, own.Header, cookie)
-	c.put(e)
-	if f.Keeper == nil || u.User != nil || !e.fresh.After(now) && validators(res.Header) == nil {
-		return
+	lasts := e.fresh.After(now) || e.stale.After(now)
+	if own.StatusCode != http.StatusOK && !lasts {
+		return // it can't be asked whether it is still the newest
 	}
-	if b, err := json.Marshal(keptMeta{Header: own.Header, FreshUntil: e.fresh, Shape: e.varies, Local: own.local}); err == nil {
-		f.Keeper.Put(key, b, own.Body)
+	c.put(e)
+	if lasts || validators(res.Header) != nil {
+		f.write(e, u, true)
 	}
 }
 

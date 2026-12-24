@@ -37,6 +37,7 @@ type departure struct {
 	told   bool      // the page has been asked
 	asks   bool      // the page wants the user asked
 	reload bool
+	closes bool // the window
 
 	// what the step goes by
 	byPage bool
@@ -60,6 +61,39 @@ func (w *Tab) mayGo(reload bool, step func()) bool {
 	w.departs = &departure{step: step, by: time.Now().Add(askWait), reload: reload, byPage: w.byPage, from: w.from, comes: w.comes}
 	w.depart()
 	return false
+}
+
+// MayClose reports whether the window can close now. If pages have a say in it,
+// they are asked one after another, and the window closes by itself when all have
+// let it go; if the user stays with one, it doesn't.
+func (w *Window) MayClose() bool {
+	if w.leaves {
+		return true
+	}
+	for _, t := range append([]*Tab(nil), w.tabs...) {
+		if t.parted {
+			continue
+		}
+		if t.departs != nil && !t.departs.asks && t.departs.closes {
+			return false // it is being asked
+		}
+		if !t.mayGo(false, func() {
+			if t.parted = true; w.MayClose() && w.opt.Close != nil {
+				w.opt.Close()
+			}
+		}) {
+			if t.departs != nil {
+				t.departs.closes = true
+			}
+			if i := w.tabOf(t.seat); i >= 0 && t.departs != nil && t.departs.asks {
+				w.setCur(i)
+			}
+			return false
+		}
+		t.parted = true
+	}
+	w.leaves = true
+	return true
 }
 
 // depart asks the page as soon as its scripts have time, and takes the step when
@@ -114,7 +148,11 @@ func (w *Tab) tellGone(mayKeep bool) {
 	if ws.away != nil {
 		ws.away.then = func() {} // too late for that
 	}
-	if !ws.has() || !w.takeBack(goneWait) || ws.page == nil || ws.page.Runtime == nil {
+	if !ws.has() || !w.takeBack(goneWait) || ws.page == nil {
+		return
+	}
+	if ws.page.Runtime == nil { // no script to tell
+		w.keeps = mayKeep && ws.page.WhyNotKept() == ""
 		return
 	}
 	var keeps bool
@@ -156,6 +194,9 @@ func (w *Window) departures(gtx layout.Context) {
 		switch {
 		case stay:
 			t.departs = nil
+			for _, o := range w.tabs {
+				o.parted = false
+			}
 			t.typed = false
 			t.setAddress(t.address)
 			t.poke()

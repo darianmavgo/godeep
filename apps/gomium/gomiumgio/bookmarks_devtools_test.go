@@ -109,12 +109,13 @@ func TestBookmarksHistoryAndBuiltInPages(t *testing.T) {
 		t.Fatalf("persisted history = %+v, err=%v", hist, err)
 	}
 
-	// 3. Cmd+Y navigates to chrome://history and renders clickable entries.
-	router.Queue(key.Event{Name: historyKey.Name, Modifiers: key.ModShortcut, State: key.Press})
+	// 3. The key for the history navigates to chrome://history and renders clickable entries.
+	history := chordOf(cmdHistory)
+	router.Queue(key.Event{Name: history.name, Modifiers: history.mods, State: key.Press})
 	runFrame()
 	settle(t, tab.win)
 	if tab.currentURL() != HistoryURL {
-		t.Fatalf("after Cmd+Y, currentURL = %q, want %q", tab.currentURL(), HistoryURL)
+		t.Fatalf("after its key, currentURL = %q, want %q", tab.currentURL(), HistoryURL)
 	}
 	if tab.web.page == nil || tab.title() != "Gomium — History" {
 		t.Fatalf("history page title = %q, page = %v", tab.title(), tab.web.page)
@@ -130,12 +131,12 @@ func TestBookmarksHistoryAndBuiltInPages(t *testing.T) {
 		t.Fatalf("unexpected #hist-0 href = %q", href)
 	}
 
-	// 4. Cmd+Shift+O navigates to chrome://bookmarks and renders clickable bookmark links.
-	router.Queue(key.Event{Name: "O", Modifiers: key.ModShortcut | key.ModShift, State: key.Press})
+	// 4. The key for the bookmarks navigates to chrome://bookmarks and renders clickable bookmark links.
+	router.Queue(press(chordOf(cmdBookmarks)))
 	runFrame()
 	settle(t, tab.win)
 	if tab.currentURL() != BookmarksURL {
-		t.Fatalf("after Cmd+Shift+O, currentURL = %q, want %q", tab.currentURL(), BookmarksURL)
+		t.Fatalf("after its key, currentURL = %q, want %q", tab.currentURL(), BookmarksURL)
 	}
 	if tab.web.page == nil || tab.title() != "Gomium — Bookmarks" {
 		t.Fatalf("bookmarks page title = %q, page = %v", tab.title(), tab.web.page)

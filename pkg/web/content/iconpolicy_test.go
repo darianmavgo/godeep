@@ -55,7 +55,7 @@ func TestIconPolicy(t *testing.T) {
 		}
 		refused := 0
 		for _, e := range p.Console {
-			if strings.Contains(e.Text, "Refused to use") {
+			if strings.Contains(e.Text, "violates the following Content Security Policy") {
 				refused++
 			}
 		}

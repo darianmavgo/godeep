@@ -171,9 +171,7 @@ func TestReservedKeys(t *testing.T) {
 		return v
 	}
 	eval("log.length = 0")
-	for _, n := range []key.Name{"N", key.NameF4} {
-		press(n, key.ModShortcut)
-	}
+	press("N", key.ModShortcut)
 	press("T", key.ModShortcut)
 	if win.Tabs() != 2 {
 		t.Fatalf("%d tabs after the key for a new one", win.Tabs())

@@ -25,8 +25,8 @@ func (st *Style) genericSize(hasFamily, hasSize bool, values func() (family, siz
 	switch {
 	case st.fixedSize || st.mono == was:
 	case st.mono:
-		st.FontSize *= monoSize()
+		st.FontSize *= st.on.monoSize()
 	default:
-		st.FontSize /= monoSize()
+		st.FontSize /= st.on.monoSize()
 	}
 }

@@ -148,7 +148,7 @@ var errWasmThrow = errors.New("thrown by a script")
 func (iso *Isolate) wasmStore() *wasmStore {
 	if iso.wasm == nil {
 		iso.wasm = &wasmStore{
-			rt:     wazero.NewRuntimeWithConfig(context.Background(), wazero.NewRuntimeConfig().WithCoreFeatures(wasmFeatures)),
+			rt:     wazero.NewRuntimeWithConfig(context.Background(), wazero.NewRuntimeConfig().WithCoreFeatures(wasmFeatures).WithCloseOnContextDone(!iso.cfg.WasmUnchecked)),
 			byRef:  map[uint64]*wasmFunc{},
 			byName: map[wasmFuncID]*wasmFunc{},
 			byFn:   map[*value.Function]*wasmFunc{},

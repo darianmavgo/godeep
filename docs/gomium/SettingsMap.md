@@ -99,6 +99,7 @@ that differ are to be set to Chromium's.
 | Steps of zoom | 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 % (`third_party/blink/common/page/page_zoom.cc:13`) | the same (row `zoom.steps`) | same |
 | Suggestions under the address | 8 (`components/omnibox/browser/autocomplete_result.cc:227`) | 8 (row `suggestions.most`) | same |
 | Frames of a page | 1000 (`third_party/blink/renderer/core/page/page.cc:132`) | 1000 (row `limits.frames`), but no more than fit in a quarter of the memory | same where the memory allows |
+| What the scripts of a page hold | half of the memory, at most 4 GB (`v8/src/heap/heap.h:324`) | the same (row `limits.script_memory_megabytes`), and less when all pages together have three quarters of the memory | same |
 | Coded video kept for a player | 150 MB (`media/base/demuxer_memory_limit.h:48`) | the same (row `limits.video_buffer_megabytes`) | same |
 | Coded sound kept for a player | 12 MB (`media/base/demuxer_memory_limit.h:38`) | the same (row `limits.audio_buffer_megabytes`) | same |
 | Shortcuts on the new tab page | 10 (`components/ntp_tiles/constants.cc:14`) | 10 (row `newtab.shortcuts`) | same |

@@ -34,8 +34,8 @@ func parseProperty(prelude, body string) (name string, p Property, ok bool) {
 }
 
 // initial is what the root element inherits.
-func (rs *RuleSet) initial() *Style {
-	st := Initial()
+func (rs *RuleSet) initial(on *Screen) *Style {
+	st := on.initial()
 	if len(rs.props) > 0 {
 		own := make(map[string]string, len(rs.props))
 		for name, p := range rs.props {

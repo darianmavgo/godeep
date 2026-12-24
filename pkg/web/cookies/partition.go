@@ -33,6 +33,18 @@ func PartitionKey(top, u *url.URL, crossSiteFrame bool) string {
 // another site. Only cookies with SameSite=None are there, and can be set.
 func fromOtherSite(partition string) bool { return strings.HasSuffix(partition, crossSite) }
 
+// StorageKey is by what scripts of origin keep things in a partition: by origin
+// alone, unless another site comes between.
+func StorageKey(origin, partition string) string {
+	if origin == "" || partition != "" && !fromOtherSite(partition) {
+		return origin
+	}
+	if partition == "" { // below what is no web page, such as a file
+		return origin + "^null"
+	}
+	return origin + "^" + strings.TrimSuffix(partition, crossSite)
+}
+
 func site(u *url.URL) string {
 	if u == nil {
 		return ""

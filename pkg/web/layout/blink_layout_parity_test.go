@@ -144,8 +144,7 @@ func TestTableCellVerticalAlign(t *testing.T) {
 }
 
 func TestRootInitialContainingBlockHeight(t *testing.T) {
-	css.SetViewport(1280, 720)
-	doc, styles := styled(t, `<html style="height:100%"><body style="margin:0;height:100%"><div id="inner" style="height:50%"></div></body></html>`)
+	doc, styles := styledOn(t, css.Screen{W: 1280, H: 720}, `<html style="height:100%"><body style="margin:0;height:100%"><div id="inner" style="height:50%"></div></body></html>`)
 	root := Layout(doc, styles, nil, skia.NewFonts(), 1280)
 	if root.H != 720 {
 		t.Errorf("html root.H = %v, want 720 (ICB viewport height)", root.H)
@@ -160,8 +159,7 @@ func TestRootInitialContainingBlockHeight(t *testing.T) {
 }
 
 func TestNestedColumnFlexGrowAndHeightPercent(t *testing.T) {
-	css.SetViewport(1280, 720)
-	doc, styles := styled(t, `<html style="height:100%"><body style="margin:0;height:100%;display:flex;flex-direction:column">
+	doc, styles := styledOn(t, css.Screen{W: 1280, H: 720}, `<html style="height:100%"><body style="margin:0;height:100%;display:flex;flex-direction:column">
 		<div id="wrap" style="display:flex;flex-direction:column;min-height:100%">
 			<main id="main" style="flex:1 1 auto;height:100px"></main>
 			<footer id="foot" style="height:60px"></footer>

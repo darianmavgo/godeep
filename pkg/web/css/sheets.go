@@ -141,7 +141,7 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 	eval := func(media []string) []bool {
 		on := make([]bool, len(media))
 		for i, m := range media {
-			on[i] = Screen{s.vw, s.vh, s.ratio, s.dark}.Matches(m)
+			on[i] = s.on.Matches(m)
 		}
 		return on
 	}

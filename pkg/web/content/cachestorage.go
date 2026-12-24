@@ -100,7 +100,7 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 	if op == "names" {
 		ids := []int{}
 		for id, c := range h.caches {
-			if !c.gone && c.origin == p.origin {
+			if !c.gone && c.origin == p.storageKey() {
 				ids = append(ids, id)
 			}
 		}
@@ -112,12 +112,12 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 		return jsonOf(names)
 	}
 	if op == "open" || op == "find" || op == "drop" {
-		id, c := h.cacheNamed(p.origin, str(2))
+		id, c := h.cacheNamed(p.storageKey(), str(2))
 		switch {
 		case op == "open":
 			if c == nil {
 				h.last++
-				id, c = h.last, &swCache{origin: p.origin, name: str(2), users: map[*Page]bool{}}
+				id, c = h.last, &swCache{origin: p.storageKey(), name: str(2), users: map[*Page]bool{}}
 				if h.caches == nil {
 					h.caches = map[int]*swCache{}
 				}
@@ -140,7 +140,7 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 		return id
 	}
 	c := h.caches[num(2)]
-	if c == nil || c.origin != p.origin {
+	if c == nil || c.origin != p.storageKey() {
 		return nil
 	}
 	switch op {

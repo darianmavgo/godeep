@@ -93,7 +93,15 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 	if old != nil && mode != "reload" && (mode == "force-cache" || mode == "only-if-cached" || mode != "no-cache" && old.usable(f.now(), pageOf(ctx), r.Dest)) && f.fits(ctx, old, r, u) {
 		c.hits.Add(1)
 		f.logKept(u, "in memory")
-		return cloneResponse(old.res, true), nil
+		return old.answer()
+	}
+	r.hops = &hops{c, strings.TrimSuffix(key, u.String()), r}
+	if old != nil && (mode == "" || mode == "default") && old.staleFor(f.now(), r.Dest) && f.fits(ctx, old, r, u) {
+		c.hits.Add(1)
+		f.logKept(u, "in memory, old")
+		r.keep = c.maxEntry
+		f.refresh(ctx, c, old, r, method, u)
+		return old.answer()
 	}
 
 	r.keep = c.maxEntry
@@ -142,15 +150,14 @@ func isContextErr(err error) bool {
 }
 
 // cacheableRequest reports whether a request may be answered from, or
-// stored in, the cache: a plain GET without a body, range, credentials
-// header, conditional or request-side cache bypass.
+// stored in, the cache: a plain GET without a body, range, conditional or request-side cache bypass.
 func cacheableRequest(method string, r Request) bool {
 	if method != http.MethodGet || len(r.Body) > 0 || strings.EqualFold(r.Cache, "no-store") {
 		return false
 	}
 	for k := range r.Header {
 		switch http.CanonicalHeaderKey(k) {
-		case "Range", "Authorization", "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since", "If-Range":
+		case "Range", "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since", "If-Range":
 			return false
 		}
 	}
@@ -360,18 +367,32 @@ type cacheEntry struct {
 	res     *Response // owned by the cache, never handed out
 	size    int64
 	fresh   time.Time // used without asking until then
-	expires time.Time // and until then by the page that got it
+	stale   time.Time // and until then while a newer one is asked for,
+	waits   time.Time // but once that has begun only until then
+	expires time.Time // used until then by the page that got it
 	varies  string    // what the request had of the headers that the answer varies by (Fetcher.varies)
 	page    *url.URL  // of the page that got it: one of its own for each load
 }
 
 // newEntry is res, which the cache has from now on, received at now for page.
 func newEntry(key string, res *Response, now time.Time, page *url.URL) *cacheEntry {
-	e := &cacheEntry{key: key, res: res, size: entrySize(key, res), fresh: freshUntil(res.Header, now), page: page}
+	e := &cacheEntry{key: key, res: res, size: entrySize(key, res), fresh: freshUntil(res.StatusCode, res.Header, now), page: page}
+	if more := staleTime(res.StatusCode, res.Header); more > 0 {
+		e.stale = e.fresh.Add(more)
+	}
 	if ttl, ok := cacheTTL(addressIn(key), res); ok {
 		e.expires = now.Add(ttl)
 	}
 	return e
+}
+
+// answer is e's answer for one more request.
+func (e *cacheEntry) answer() (*Response, error) {
+	res := cloneResponse(e.res, true)
+	if res.StatusCode >= 400 {
+		return res, &StatusError{URL: res.URL, Status: res.StatusCode}
+	}
+	return res, nil
 }
 
 // usable reports whether e answers a request of page for dest without asking.
@@ -454,6 +475,17 @@ func (c *lruCache) removeLocked(el *list.Element) {
 	c.ll.Remove(el)
 	delete(c.items, e.key)
 	c.bytes -= e.size
+}
+
+// drop removes key's entry and reports whether there was one.
+func (c *lruCache) drop(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.items[key]
+	if ok {
+		c.removeLocked(el)
+	}
+	return ok
 }
 
 func (c *lruCache) purge() {

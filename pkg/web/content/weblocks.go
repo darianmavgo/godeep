@@ -96,7 +96,7 @@ func (p *Page) lockHost(a []any) any {
 		if len(a) < 5 {
 			return nil
 		}
-		l := &webLock{page: p, id: toIntAny(a[1]), origin: p.origin, name: fmt.Sprint(a[2]), mode: fmt.Sprint(a[3]), client: client}
+		l := &webLock{page: p, id: toIntAny(a[1]), origin: p.storageKey(), name: fmt.Sprint(a[2]), mode: fmt.Sprint(a[3]), client: client}
 		same := func(o *webLock) bool { return o.origin == l.origin && o.name == l.name }
 		switch a[4] {
 		case "steal":
@@ -138,7 +138,7 @@ func (p *Page) lockHost(a []any) any {
 		view := func(list []*webLock) []map[string]string {
 			out := []map[string]string{}
 			for _, l := range list {
-				if l.origin == p.origin {
+				if l.origin == p.storageKey() {
 					out = append(out, map[string]string{"name": l.name, "mode": l.mode, "clientId": l.client})
 				}
 			}

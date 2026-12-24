@@ -108,11 +108,8 @@ func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
 		}
 		return
 	}
-	if prop == "font" || prop == "offset" {
-		part := map[string]string{"font-stretch": "normal"}
-		if prop == "offset" {
-			part = map[string]string{"offset-path": "none", "offset-distance": "0px", "offset-rotate": "auto", "offset-position": "normal", "offset-anchor": "auto"}
-		}
+	if prop == "offset" {
+		part := map[string]string{"offset-path": "none", "offset-distance": "0px", "offset-rotate": "auto", "offset-position": "normal", "offset-anchor": "auto"}
 		if parseWide(val) != notWide || strings.Contains(val, "var(") {
 			for name := range part {
 				part[name] = val
@@ -123,10 +120,6 @@ func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
 				_, turn := parseAngle(low)
 				_, long := parseLen(low)
 				switch {
-				case prop == "font":
-					if _, ok := stretches[low]; ok && low != "normal" {
-						part["font-stretch"] = low
-					}
 				case low == "auto" || low == "reverse" || turn && low != "0":
 					part["offset-rotate"] = low
 				case long:
@@ -303,11 +296,10 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 		best, from, found = winner{key: key, near: near, order: order, val: d.Value}, origin, true
 	}
 	if of := s.of(n); of != nil {
-		vw, vh := Viewport()
 		index := of.rs.declIndex()
 		for _, at := range slices.Concat(index[prop], index["all"]) {
 			r := at.r
-			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !EvalMediaFor(r.Media, vw, vh, s.dark) || len(r.In) > 0 && !contained(r.In, n.Up()) {
+			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !contained(r.In, n.Up()) {
 				continue
 			}
 			near, ok := r.matches(n, nil)
@@ -560,11 +552,6 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 	}
 	if prop == "counter-reset" || prop == "counter-increment" || prop == "counter-set" {
 		return counterText(val, prop == "counter-increment"), true
-	}
-	if prop == "font-stretch" {
-		if p, ok := stretches[strings.ToLower(val)]; ok {
-			return p, true
-		}
 	}
 	if prop == "text-emphasis-style" {
 		val = strings.TrimSpace(strings.Replace(strings.ToLower(val), "filled", "", 1))

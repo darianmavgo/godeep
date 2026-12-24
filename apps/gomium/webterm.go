@@ -3,6 +3,7 @@ package gomium
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,6 +73,7 @@ type WebTermEnv struct {
 	ReadFile  func(ctx context.Context, path string) ([]byte, error)
 	WriteFile func(path string, data []byte) error
 	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	TLS       *tls.Config // see fetch.Fetcher
 	Now       func() time.Time
 	Store     *settings.Store
 	TTY       bool // true when stdin is an interactive terminal
@@ -279,6 +281,7 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 		Automated: func(time.Time) bool { return true }, // commands click and type here, not a person
 		Now:       env.Now,
 		Dial:      env.Dial,
+		TLS:       env.TLS,
 		ReadLocal: env.ReadFile,
 	}
 	m, err := ModeHere(ctx, st, opt.Mode)
@@ -323,6 +326,14 @@ func (s *WebSession) writeFile(path string, data []byte) error {
 // Debug has the session log to l what it does (pkg/web/debuglog). Call it
 // before the first page.
 func (s *WebSession) Debug(l *debuglog.Log) { s.fetcher.SetDebug(l) }
+
+// Eval is the value of a script in the page, as text.
+func (s *WebSession) Eval(script string) (string, error) {
+	if s.page == nil {
+		return "", errors.New("no page loaded")
+	}
+	return s.page.EvalConsole(script)
+}
 
 // Close releases the current page's JS runtime and sockets.
 func (s *WebSession) Close() {
@@ -502,10 +513,10 @@ func (s *WebSession) Tick(ctx context.Context, dur time.Duration) (changes int) 
 	}
 }
 
-// Screenshot renders the current scrolled viewport at Scale to a PNG file.
-func (s *WebSession) Screenshot(path string) (int, error) {
+// Picture is the current scrolled viewport at Scale.
+func (s *WebSession) Picture() (*image.NRGBA, error) {
 	if s.page == nil {
-		return 0, errors.New("no page loaded")
+		return nil, errors.New("no page loaded")
 	}
 	scale := s.opt.Scale
 	if scale <= 0 {
@@ -516,8 +527,15 @@ func (s *WebSession) Screenshot(path string) (int, error) {
 	sy := int(s.scrollY * scale)
 	buf := image.NewNRGBA(image.Rect(0, sy, w, sy+h))
 	s.page.RenderViewport(buf, scale, s.focused)
-	// Encode with zero-origin bounds.
-	outImg := &image.NRGBA{Pix: buf.Pix, Stride: buf.Stride, Rect: image.Rect(0, 0, w, h)}
+	return &image.NRGBA{Pix: buf.Pix, Stride: buf.Stride, Rect: image.Rect(0, 0, w, h)}, nil
+}
+
+// Screenshot is Picture as a PNG file.
+func (s *WebSession) Screenshot(path string) (int, error) {
+	outImg, err := s.Picture()
+	if err != nil {
+		return 0, err
+	}
 	var enc bytesBuf
 	if err := png.Encode(&enc, outImg); err != nil {
 		return 0, err

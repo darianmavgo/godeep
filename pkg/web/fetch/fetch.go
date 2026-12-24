@@ -83,6 +83,7 @@ type Request struct {
 	OnHead func(*Response)
 	OnBody func([]byte) error
 	keep   int64       // for the cache
+	hops   *hops       // for the cache too
 	asks   http.Header // whether what is kept is still the newest
 	// Cache is a script's choice, as in fetch(): "no-store", "reload", "no-cache",
 	// "force-cache" or "only-if-cached"; "" or "default" for others.
@@ -134,6 +135,7 @@ type reqMeta struct {
 	crossing   *crossing // nil for navigations and what no page asked for
 	turn       func(*url.URL, string) bool
 	passed     bool
+	hops       *hops
 }
 
 // Response is a fetched resource.
@@ -166,7 +168,7 @@ func (e *StatusError) Error() string {
 // optional cap.Net dialing, a subresource cache (kept.go), and a persistent
 // RFC 6265 cookie jar.
 type Fetcher struct {
-	forgets       atomic.Pointer[func(ctx context.Context, origin string)] // see OnClearStorage
+	forgets       atomic.Pointer[func(ctx context.Context, origin, partition string)] // see OnClearStorage
 	Client        *http.Client
 	wrappedClient *http.Client
 	built         *http.Client // the one of buildClient
@@ -180,11 +182,17 @@ type Fetcher struct {
 	uaMu      sync.RWMutex
 	Now       func() time.Time
 	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	// TLS, if set, is what secure connections start from: tests give it a key
+	// log and other roots.
+	TLS       *tls.Config
 	ReadLocal func(ctx context.Context, path string) ([]byte, error)
 	// OpenLocal opens a file: URL's file; nil: the host's os.Open.
 	OpenLocal func(ctx context.Context, path string) (fs.File, error)
 	// Keeper, if set, keeps what the cache in memory does for the next run.
 	Keeper Keeper
+	// Start runs fn on a goroutine of the process, with its context; nil: a plain one.
+	Start     func(name string, fn func(context.Context))
+	refreshes refreshes
 	// DisableCache turns off the in-memory subresource cache and the
 	// de-duplication of concurrent identical subresource GETs.
 	DisableCache bool
@@ -271,8 +279,13 @@ func (f *Fetcher) buildClient() *http.Client {
 		ForceAttemptHTTP2:     true,
 		DisableCompression:    true, // we handle gzip + br + zstd in wrapRoundTrip
 	}
-	if f.Now != nil { // before Clone, which has tr set up HTTP/2 in it
-		tr.TLSClientConfig = &tls.Config{Time: f.Now}
+	if f.TLS != nil { // before Clone, which has tr set up HTTP/2 in it
+		tr.TLSClientConfig = f.TLS.Clone()
+	} else if f.Now != nil {
+		tr.TLSClientConfig = &tls.Config{}
+	}
+	if f.Now != nil {
+		tr.TLSClientConfig.Time = f.Now
 	}
 	if f.Dial != nil {
 		tr.DialContext = f.Dial
@@ -479,6 +492,19 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		toldHow := Trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
 		applyClientHints(r2.Header, toldHow && !meta.own, m, wants, screen)
+
+		if resp := f.keptMove(meta.hops, r2); resp != nil {
+			if meta.crossing != nil {
+				if err := meta.crossing.answered(resp); err != nil {
+					return nil, err
+				}
+			}
+			return resp, nil
+		}
+		cookie := ""
+		if meta.hops != nil {
+			cookie = f.cookieFor(r2.URL)
+		}
 		f.logRequest(r2)
 
 		var resp *http.Response
@@ -528,6 +554,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			f.Observe(r2, resp, err)
 		}
 		if err == nil && resp != nil {
+			f.keepMove(meta.hops, r2, resp, cookie)
 			if autoDecompress {
 				if derr := decompressResponse(resp); derr != nil {
 					_ = resp.Body.Close()
@@ -777,6 +804,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		asks:              r.asks != nil,
 		turn:              r.Turn,
 		passed:            r.Passed,
+		hops:              r.hops,
 	}
 	if meta.crossing != nil {
 		meta.omitCredentials = false // it says so for each hop
