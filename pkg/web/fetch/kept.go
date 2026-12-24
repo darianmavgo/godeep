@@ -194,6 +194,7 @@ func (f *Fetcher) ask(ctx context.Context, c *lruCache, key string, old *cacheEn
 			c.put(old)
 			if mode != "no-cache" && f.now().Before(old.fresh) || mode == "force-cache" || mode == "only-if-cached" {
 				c.hits.Add(1)
+				f.logKept(u, "on disk")
 				return cloneResponse(old.res, true), nil
 			}
 		}

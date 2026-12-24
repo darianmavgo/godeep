@@ -300,6 +300,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	}
 	opt := Options{
 		clientID:       src.client,
+		srcdoc:         n.Get("srcdoc") != "",
 		control:        control,
 		Load:           p.loading(),
 		Charset:        src.charset,
@@ -342,6 +343,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			rt.Post(func() { _, _ = rt.Call("__frameFull", id, on) })
 			return p.fullSize != sizeUnknown
 		},
+		frameAllow:  n.Get("allow"),
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
 		lead:        max(p.lead, sandboxLead(n)),
 		base:        f.src.base,

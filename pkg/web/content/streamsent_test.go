@@ -2,7 +2,9 @@ package content
 
 import "testing"
 
-// Streams go to a worker and come back, with their chunks, end and errors.
+// Streams go to a worker and come back, with their chunks, end and errors. The
+// second chunk of down is read as its source fails, and pipeTo, which carries
+// it over, then leaves it out, as Chromium's pipe_to_engine.cc does.
 func TestStreamsSent(t *testing.T) {
 	p := framed(t, map[string]string{
 		"/": `<p id=out></p><script id=work type="text/plain">
@@ -25,7 +27,7 @@ w.onmessage = async (e) => {
 };
 </script>`,
 	}, nil)
-	const want = `[0,[{"n":1}],["two"],1,2,"RangeError","no more","Failed to execute 'structuredClone' on 'Window': A ReadableStream could not be cloned because it was not transferred.","Failed to execute 'structuredClone' on 'Window': Cannot transfer a locked stream"]`
+	const want = `[0,[{"n":1}],["two"],1,"RangeError","no more","Failed to execute 'structuredClone' on 'Window': A ReadableStream could not be cloned because it was not transferred.","Failed to execute 'structuredClone' on 'Window': Cannot transfer a locked stream"]`
 	until(t, p, "the streams have said it all", func() bool { return p.Doc.ByID("out").TextContent() != "" })
 	if got := p.Doc.ByID("out").TextContent(); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)

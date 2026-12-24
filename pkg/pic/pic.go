@@ -13,7 +13,13 @@ import (
 // for those files itself, because others may be registered for them too.
 func Decode(b []byte) (image.Image, string, error) {
 	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WEBP" {
-		return image.Decode(bytes.NewReader(b))
+		img, format, err := image.Decode(bytes.NewReader(b))
+		if err != nil && bytes.HasPrefix(b, []byte("GIF8")) {
+			if part := partOfGIF(b); part != nil {
+				return part, "gif", nil
+			}
+		}
+		return img, format, err
 	}
 	img, err := webp.Decode(bytes.NewReader(b))
 	if err != nil {

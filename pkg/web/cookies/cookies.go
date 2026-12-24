@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
+	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
 )
 
@@ -32,6 +33,7 @@ type CookieJar struct {
 	uses    atomic.Uint64
 
 	watchers map[*watcher]bool
+	debug    atomic.Pointer[debuglog.Log] // SetDebug
 }
 
 type cookieKey struct {
@@ -242,16 +244,16 @@ func (j *CookieJar) CookiesForRequestMethod(u *url.URL, sameSite bool, isTopLeve
 
 // CookiesInPartition returns cookies to send for u: under the SameSite rules,
 // and of the Partitioned ones those of partition (a PartitionKey).
-func (j *CookieJar) CookiesInPartition(u *url.URL, partition string, sameSite bool, isTopLevelNav bool, method string) []*http.Cookie {
+func (j *CookieJar) CookiesInPartition(u *url.URL, partition string, sameSite bool, isTopLevelNav bool, method string) (out []*http.Cookie) {
 	if j == nil || u == nil {
 		return nil
 	}
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 	matched := j.matchingLocked(u, partition, true)
+	defer func() { j.logSent(u, partition, method, out) }()
 	laxPost := time.Duration(j.mode.Int("cookies.lax_post_seconds")) * time.Second
 	safeNav := isTopLevelNav && isSafeMethod(method)
-	var out []*http.Cookie
 	for _, c := range matched {
 		if !sameSite {
 			switch c.SameSite {
@@ -343,18 +345,27 @@ func parseExpires(s string) time.Time {
 	return time.Time{}
 }
 
+// storeOneLocked stores c, which a server or a script (fromJS) at u gave, and
+// reports whether it did.
 func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, partition string) bool {
+	why := j.tryLocked(u, c, fromJS, partition)
+	j.logStored(u, c, fromJS, why)
+	return why == ""
+}
+
+// tryLocked is storeOneLocked; it returns why c was refused, in Chromium's words.
+func (j *CookieJar) tryLocked(u *url.URL, c *http.Cookie, fromJS bool, partition string) (why string) {
 	if c != nil && c.Expires.IsZero() && c.RawExpires != "" {
 		known := *c
 		known.Expires = parseExpires(c.RawExpires)
 		c = &known
 	}
 	if c == nil {
-		return false
+		return "NO_COOKIE_CONTENT"
 	}
 	host := canonicalHost(u.Hostname())
 	if host == "" {
-		return false
+		return "INVALID_HOST"
 	}
 	now := j.now()
 
@@ -363,7 +374,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 	hostOnly := true
 	if rawDom := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(c.Domain)), "."); rawDom != "" {
 		if !domainMatches(host, rawDom) {
-			return false
+			return "INVALID_DOMAIN"
 		}
 		// Not for all sites under a public suffix, such as co.uk or github.io.
 		// A host that is one keeps the cookie to itself.
@@ -371,7 +382,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		case !publicSuffix(rawDom):
 			domain, hostOnly = rawDom, false
 		case rawDom != host:
-			return false
+			return "INVALID_DOMAIN"
 		}
 	}
 
@@ -385,34 +396,39 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 	// and CHIPS Partitioned; Secure.
 	isSecureScheme := Trusted(u)
 	if fromOtherSite(partition) && c.SameSite != http.SameSiteNoneMode {
-		return false
+		return sameSiteWhy(c.SameSite)
 	}
-	if c.Secure && !isSecureScheme || !c.Secure && (c.SameSite == http.SameSiteNoneMode || c.Partitioned) {
-		return false
+	switch {
+	case c.Secure && !isSecureScheme:
+		return "SECURE_ONLY"
+	case !c.Secure && c.SameSite == http.SameSiteNoneMode:
+		return "SAMESITE_NONE_INSECURE"
+	case !c.Secure && c.Partitioned:
+		return "INVALID_PARTITIONED"
 	}
 	switch prefix := prefixOf(c.Name); {
 	case prefix != "" && !c.Secure,
 		strings.HasPrefix(prefix, "__host-") && (!hostOnly || trim(c.Path) != "/"), // which it has to say
 		strings.HasSuffix(prefix, "http-") && (fromJS || !c.HttpOnly):
-		return false
+		return "INVALID_PREFIX"
 	}
 
 	partKey := ""
 	if c.Partitioned {
 		if partition == "" {
-			return false // no partition to keep it in
+			return "INVALID_PARTITIONED" // no partition to keep it in
 		}
 		partKey = partition
 	}
 	key := cookieKey{domain: domain, path: path, name: c.Name, partitionKey: partKey}
 	prev := j.cookies[key]
 	if fromJS && prev != nil && prev.HttpOnly {
-		return false // JS cannot overwrite HttpOnly cookies
+		return "OVERWRITE_HTTP_ONLY" // JS cannot overwrite HttpOnly cookies
 	}
 	if !isSecureScheme { // nor may a page that others can change hide a secure one
 		for _, o := range j.cookies {
 			if o.Secure && o.Name == c.Name && (domainMatches(domain, o.Domain) || domainMatches(o.Domain, domain)) && pathMatches(path, o.Path) {
-				return false
+				return "OVERWRITE_SECURE"
 			}
 		}
 	}
@@ -444,7 +460,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		if prev != nil {
 			j.changedLocked(prev, true)
 		}
-		return true
+		return ""
 	}
 	if last := now.AddDate(0, 0, j.mode.Int("cookies.longest_days")); expires.After(last) {
 		expires = last
@@ -487,7 +503,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 	if prev == nil {
 		j.limitLocked(sc)
 	}
-	return true
+	return ""
 }
 
 func (j *CookieJar) matchingLocked(u *url.URL, partition string, includeHTTPOnly bool) []*storedCookie {

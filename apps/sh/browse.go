@@ -107,14 +107,14 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 	if env.OpenGio == nil {
 		return errors.New("gomium: the window needs the desktop; here use --headless with --dump-dom or --screenshot, or webterm")
 	}
-	return openGomiumWindow(ctx, env, cmp.Or(opts.Target, gomiumgio.HomeURL), opts.Mode, env.OpenGio)
+	return openGomiumWindow(ctx, env, cmp.Or(opts.Target, gomiumgio.HomeURL), opts, env.OpenGio)
 }
 
 // openGomiumWindow opens Gomium on target in a Gio window of the desktop, in
-// the mode inMode ("": the one that was chosen)
+// the mode of opts and with its debug log
 // (open is Env.OpenGio). The window's loads run on kernel threads; each
 // reads through the window's own context, so closing it stops them.
-func openGomiumWindow(ctx context.Context, env Env, target, inMode string, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
+func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.CLIOptions, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
 	read := gomiumRead(env)
 	st, _ := godeepDB(ctx, env)
 	jar := webcookies.NewCookieJar()
@@ -125,14 +125,24 @@ func openGomiumWindow(ctx context.Context, env Env, target, inMode string, open 
 		OpenLocal: openLocal(env),
 		Automated: env.Driven.since,
 	}
-	m, err := st.BrowserMode(ctx, inMode)
+	m, err := st.BrowserMode(ctx, opts.Mode)
 	if err != nil {
-		if inMode != "" {
+		if opts.Mode != "" {
 			return err
 		}
 		fmt.Fprintln(env.errOut(), "gomium:", err)
 	}
 	webFetcher.SetMode(m)
+	var debug *gomium.DebugFile
+	if opts.DebugLog != "" {
+		debug = gomium.DebugTo(webFetcher, opts.DebugLog, opts.DebugSecrets, func(path string, data []byte) error {
+			return writeShellFile(context.Background(), env, path, data)
+		})
+		if err := debug.Save(); err != nil { // better now than when the window closes
+			return err
+		}
+		debug.Keep(proc.Kthread)
+	}
 	// The window is built later, when ctx may have ended with the command.
 	vp9 := pageVP9(ctx, env)
 	return open(context.Background(), "Gomium", func(th *material.Theme, close func()) GioApp {
@@ -162,6 +172,11 @@ func openGomiumWindow(ctx context.Context, env Env, target, inMode string, open 
 			},
 			OnCustomize: func() {
 				proc.Kthread("gomium-settings", func() { _ = open(context.Background(), settingsTitle, newSettingsApp(env, "appearance", "")) })
+			},
+			OnClosed: func(ctx context.Context) {
+				if debug != nil {
+					_ = debug.Close(ctx)
+				}
 			},
 			Go:    proc.Kthread,
 			Close: close,

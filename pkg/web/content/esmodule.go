@@ -276,6 +276,7 @@ func (p *Page) ensureModuleLoader() {
 		done := p.fetchModule(by, address, kind)
 		p.spawn(func(context.Context) {
 			<-done
+			p.logScript(address)
 			ready()
 		})
 	}
@@ -317,6 +318,7 @@ func (p *Page) executeESModule(code, modURL string) error {
 		return nil
 	}
 	p.ScriptsRun++
+	p.logScript(modURL)
 	return p.Runtime.EvalModule(code, modURL)
 }
 

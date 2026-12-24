@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,22 +36,6 @@ var (
 	chromeFullRe = regexp.MustCompile(`(?:Chrome|CriOS)/(\d+(?:\.\d+)*)`)
 	edgeFullRe   = regexp.MustCompile(`Edg(?:A|iOS)?/(\d+(?:\.\d+)*)`)
 )
-
-// allClientHintHeaders lists every Sec-Ch-Ua* header managed by applyClientHints
-// so non-Chromium UAs or plain HTTP never leak stale values.
-var allClientHintHeaders = []string{
-	"Sec-Ch-Ua",
-	"Sec-Ch-Ua-Mobile",
-	"Sec-Ch-Ua-Platform",
-	"Sec-Ch-Ua-Arch",
-	"Sec-Ch-Ua-Bitness",
-	"Sec-Ch-Ua-Form-Factors",
-	"Sec-Ch-Ua-Full-Version",
-	"Sec-Ch-Ua-Full-Version-List",
-	"Sec-Ch-Ua-Model",
-	"Sec-Ch-Ua-Platform-Version",
-	"Sec-Ch-Ua-WoW64",
-}
 
 // ClientHintsFor returns the Sec-Ch-Ua* headers that match ua, with ok false
 // for browsers that do not send client hints (Safari, Firefox, iOS browsers,
@@ -211,68 +196,41 @@ func platformHint(ua string) string {
 	return "Unknown"
 }
 
-// applyClientHints sets or removes the Sec-Ch-Ua* headers on h so they agree
-// with the User-Agent in h: a Chromium UA gets its own low-entropy brand list
-// plus any origin-accepted high-entropy hints on secure origins; any other UA
-// (or plain http) gets none, even if a caller set them.
-func applyClientHints(h http.Header, secure bool, m *mode.Mode, accepted ...map[string]struct{}) {
+// applyClientHints sets or removes the client hints of h, so that they agree with
+// the User-Agent in it: a Chromium one has those that wants names, to a server that
+// is told how it is asked. Any other has none, even if a caller set them.
+func applyClientHints(h http.Header, told bool, m *mode.Mode, wants func(token, feature string) bool, s *Screen) {
 	ch, ok := hints(h.Get("User-Agent"), m)
-	if !ok || !secure {
-		for _, name := range allClientHintHeaders {
-			h.Del(name)
+	for _, one := range allHints {
+		if !ok || !told || !wants(strings.ToLower(one.name), one.feature) {
+			h.Del(one.name)
+		} else if v := one.value(ch, s, m); v != "" {
+			h.Set(one.name, v)
+		} else {
+			h.Del(one.name)
 		}
-		return
 	}
-	h.Set("Sec-Ch-Ua", ch.UA)
-	h.Set("Sec-Ch-Ua-Mobile", ch.Mobile)
-	h.Set("Sec-Ch-Ua-Platform", ch.Platform)
-	var optIn map[string]struct{}
-	if len(accepted) > 0 {
-		optIn = accepted[0]
-	}
-	applyHighEntropyHint := func(token, headerName, val string) {
-		if optIn != nil {
-			if _, want := optIn[token]; want {
-				h.Set(headerName, val)
-				return
-			}
-		}
-		h.Del(headerName)
-	}
-	applyHighEntropyHint("sec-ch-ua-arch", "Sec-Ch-Ua-Arch", ch.Arch)
-	applyHighEntropyHint("sec-ch-ua-bitness", "Sec-Ch-Ua-Bitness", ch.Bitness)
-	applyHighEntropyHint("sec-ch-ua-form-factors", "Sec-Ch-Ua-Form-Factors", ch.FormFactors)
-	applyHighEntropyHint("sec-ch-ua-full-version", "Sec-Ch-Ua-Full-Version", ch.FullVersion)
-	applyHighEntropyHint("sec-ch-ua-full-version-list", "Sec-Ch-Ua-Full-Version-List", ch.FullVersionList)
-	applyHighEntropyHint("sec-ch-ua-model", "Sec-Ch-Ua-Model", ch.Model)
-	applyHighEntropyHint("sec-ch-ua-platform-version", "Sec-Ch-Ua-Platform-Version", ch.PlatformVersion)
-	applyHighEntropyHint("sec-ch-ua-wow64", "Sec-Ch-Ua-WoW64", ch.WoW64)
 }
 
-// parseClientHintTokens parses comma-separated Accept-CH / Critical-CH header
-// values into a set of lowercased, recognized Sec-CH-UA* hint names.
-func parseClientHintTokens(vals []string) map[string]struct{} {
-	out := make(map[string]struct{})
-	for _, raw := range vals {
-		for _, tok := range strings.Split(raw, ",") {
-			name := strings.ToLower(strings.TrimSpace(tok))
-			switch name {
-			case "sec-ch-ua",
-				"sec-ch-ua-mobile",
-				"sec-ch-ua-platform",
-				"sec-ch-ua-arch",
-				"sec-ch-ua-bitness",
-				"sec-ch-ua-form-factors",
-				"sec-ch-ua-full-version",
-				"sec-ch-ua-full-version-list",
-				"sec-ch-ua-model",
-				"sec-ch-ua-platform-version",
-				"sec-ch-ua-wow64":
-				out[name] = struct{}{}
-			}
+// parseClientHintTokens reads Accept-CH or Critical-CH: the hints in it that
+// there are, in small letters. ok is false for what isn't a list of tokens.
+func parseClientHintTokens(vals []string) (out map[string]struct{}, ok bool) {
+	out = map[string]struct{}{}
+	all := strings.Join(vals, ",")
+	if strings.TrimSpace(all) == "" {
+		return out, true
+	}
+	for _, raw := range splitOutside(all, ',') {
+		tok, _, _ := strings.Cut(raw, ";")
+		tok = strings.ToLower(strings.TrimSpace(tok))
+		if tok == "" || strings.ContainsAny(tok, "\"() \t") || tok[0] != '*' && (tok[0] < 'a' || tok[0] > 'z') {
+			return nil, false
+		}
+		if slices.ContainsFunc(allHints, func(h hint) bool { return strings.EqualFold(h.name, tok) }) {
+			out[tok] = struct{}{}
 		}
 	}
-	return out
+	return out, true
 }
 
 // originKey returns the normalized scheme://host[:port] key for u, or "" if
@@ -289,31 +247,6 @@ func originKey(u *url.URL) string {
 		return "https://" + host + ":" + port
 	}
 	return "https://" + host
-}
-
-// highEntropyHeaderFor maps a lowercased hint token to its canonical HTTP
-// header name, returning "" for low-entropy or unrecognized tokens.
-func highEntropyHeaderFor(token string) string {
-	switch token {
-	case "sec-ch-ua-arch":
-		return "Sec-Ch-Ua-Arch"
-	case "sec-ch-ua-bitness":
-		return "Sec-Ch-Ua-Bitness"
-	case "sec-ch-ua-form-factors":
-		return "Sec-Ch-Ua-Form-Factors"
-	case "sec-ch-ua-full-version":
-		return "Sec-Ch-Ua-Full-Version"
-	case "sec-ch-ua-full-version-list":
-		return "Sec-Ch-Ua-Full-Version-List"
-	case "sec-ch-ua-model":
-		return "Sec-Ch-Ua-Model"
-	case "sec-ch-ua-platform-version":
-		return "Sec-Ch-Ua-Platform-Version"
-	case "sec-ch-ua-wow64":
-		return "Sec-Ch-Ua-WoW64"
-	default:
-		return ""
-	}
 }
 
 // acceptedHintsFor returns a snapshot of the Accept-CH hint tokens recorded
@@ -337,52 +270,35 @@ func (f *Fetcher) acceptedHintsFor(u *url.URL) map[string]struct{} {
 	return cp
 }
 
-// recordAcceptCH updates f's per-origin Client Hints store from respHdr's
-// Accept-CH and Critical-CH headers. It returns true when Critical-CH asked
-// for a high-entropy hint that was absent on reqHdr.
-func (f *Fetcher) recordAcceptCH(u *url.URL, respHdr, reqHdr http.Header) bool {
+// recordAcceptCH keeps which hints the server at u asks for with a page. It
+// reports whether one of them, new to us, is one that Critical-CH says it
+// can't do without.
+func (f *Fetcher) recordAcceptCH(u *url.URL, respHdr http.Header) bool {
 	key := originKey(u)
-	if f == nil || key == "" || respHdr == nil {
+	asked, has := respHdr["Accept-Ch"]
+	if f == nil || key == "" || !has {
 		return false
 	}
-	acceptVals, hasAccept := respHdr[http.CanonicalHeaderKey("Accept-CH")]
-	critVals, hasCrit := respHdr[http.CanonicalHeaderKey("Critical-CH")]
-	if !hasAccept && !hasCrit {
+	next, ok := parseClientHintTokens(asked)
+	if !ok {
 		return false
 	}
-	var crit map[string]struct{}
-	if hasCrit {
-		crit = parseClientHintTokens(critVals)
-	}
-
 	f.chMu.Lock()
-	var next map[string]struct{}
-	if hasAccept {
-		next = parseClientHintTokens(acceptVals)
-	} else {
-		next = make(map[string]struct{}, len(f.acceptCH[key])+len(crit))
-		for k := range f.acceptCH[key] {
-			next[k] = struct{}{}
-		}
-	}
-	for k := range crit {
-		next[k] = struct{}{}
-	}
+	before := f.acceptCH[key]
 	if len(next) == 0 {
 		delete(f.acceptCH, key)
 	} else {
 		if f.acceptCH == nil {
-			f.acceptCH = make(map[string]map[string]struct{})
+			f.acceptCH = map[string]map[string]struct{}{}
 		}
 		f.acceptCH[key] = next
 	}
 	f.chMu.Unlock()
-
-	if !hasCrit || reqHdr == nil {
-		return false
-	}
-	for tok := range crit {
-		if hdrName := highEntropyHeaderFor(tok); hdrName != "" && reqHdr.Get(hdrName) == "" {
+	critical, _ := parseClientHintTokens(respHdr["Critical-Ch"])
+	for token := range critical {
+		_, wanted := next[token]
+		_, had := before[token]
+		if wanted && !had && !lowEntropy(token) {
 			return true
 		}
 	}

@@ -91,6 +91,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestMemBW", "any", testMemBW},
 		{"TestPMP", "mac", deviceTest("apple,t6000-pmp-v2")},
 		{"TestProRes", "mac", deviceTest("apple,t6000-prores")},
+		{"TestVP9", "any", testVP9},
 		{"TestAVD", "mac", deviceTest("apple,t6000-avd")},
 		{"TestAVE", "mac", deviceTest("apple,t6000-ave")},
 		{"TestJPEG", "mac", deviceTests("apple,t6000-jpeg", 2)},

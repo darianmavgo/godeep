@@ -13,6 +13,7 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/fetch"
 )
 
@@ -63,6 +64,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
 			ask.Unasked = from.Alone
 		}
+		load = fetch.WithScreen(load, fetch.Screen{Width: view.w, Height: view.h, Ratio: view.scale, Dark: true, Calm: css.ReducedMotion()}) // as pageOptions
 		if source {
 			res, err := f.Do(load, ask)
 			if res == nil || err != nil && len(res.Body) == 0 {

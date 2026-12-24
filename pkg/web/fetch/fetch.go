@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/cookies"
+	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
 	"godeep/pkg/web/wire"
 )
@@ -43,6 +44,7 @@ type Request struct {
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
 	Unasked         bool   // a navigation that a page began without a click or key of the user
+	FrameAllow      string // the allow attribute of the frame that this loads
 	// Allow, if set, is asked before a redirect of a page's request is followed.
 	Allow func(to *url.URL) error
 	// Referrer is the URL of the document (or style sheet) that asked for
@@ -104,6 +106,7 @@ type reqMeta struct {
 	// (Get with no referrer) or a form submission (Mode "navigate").
 	navigation bool
 	unasked    bool
+	frameAllow string
 	referrer   string
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
@@ -165,6 +168,7 @@ type Fetcher struct {
 	// included) and its response or error. It must not modify req or resp or
 	// read resp.Body; req.GetBody returns a fresh copy of the request body.
 	Observe func(req *http.Request, resp *http.Response, err error)
+	debug   *debuglog.Log // SetDebug
 
 	cacheOnce   sync.Once
 	respCache   *lruCache
@@ -245,7 +249,7 @@ func (f *Fetcher) buildClient() *http.Client {
 	} else {
 		tr.DialContext = cachedDialContext(f.dns)
 	}
-	dial := f.conns.dial(tr.DialContext)
+	dial := f.logDials(f.conns.dial(tr.DialContext))
 	tr.DialContext = f.publicOnly(dial)
 	// Local addresses have connections of their own, so that no request of a
 	// public page gets one that was opened for another.
@@ -428,7 +432,9 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		// high-entropy hints previously requested by this origin via Accept-CH.
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
 		toldHow := trustworthy(r2.URL) && !isWorker(meta.dest)
-		applyClientHints(r2.Header, toldHow, m, f.acceptedHintsFor(r2.URL))
+		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
+		applyClientHints(r2.Header, toldHow, m, wants, screen)
+		f.logRequest(r2)
 
 		var resp *http.Response
 		var err error
@@ -462,7 +468,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if secure {
 				f.recordAltSvc(r2.URL, resp.Header)
 			}
-			if f.recordAcceptCH(r2.URL, resp.Header, r2.Header) &&
+			if meta.isTopLevelNav && f.recordAcceptCH(r2.URL, resp.Header) &&
 				(r2.Method == http.MethodGet || r2.Method == http.MethodHead) &&
 				r2.Context().Err() == nil {
 				// Critical-CH requested a high-entropy hint that was absent on
@@ -478,15 +484,18 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 						}
 					}
 					r3 := r2.Clone(r2.Context())
-					applyClientHints(r3.Header, true, m, f.acceptedHintsFor(r3.URL))
+					wants, screen = f.hintsWith(r3.Context(), r3.URL, meta)
+					applyClientHints(r3.Header, true, m, wants, screen)
 					r2 = r3
+					f.logRequest(r2)
 					resp, err = rt.RoundTrip(r2)
 					if err == nil && resp != nil {
-						f.recordAcceptCH(r2.URL, resp.Header, r2.Header)
+						f.recordAcceptCH(r2.URL, resp.Header)
 					}
 				}
 			}
 		}
+		f.logResponse(r2, resp, err)
 		if f.Observe != nil {
 			f.Observe(r2, resp, err)
 		}
@@ -570,6 +579,7 @@ func (f *Fetcher) SetCookieJar(jar *cookies.CookieJar) {
 	f.clientMu.Unlock()
 	if jar != nil {
 		jar.SetMode(f.Mode())
+		jar.SetDebug(f.debug)
 	}
 	// A new jar may be a different user: start the cache over.
 	f.PurgeCache()
@@ -731,6 +741,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
 		navigation:        isUserNavigation(r, mode),
 		unasked:           r.Unasked,
+		frameAllow:        r.FrameAllow,
 		referrer:          r.Referrer,
 		crossing:          newCrossing(r, mode),
 		asks:              r.asks != nil,
