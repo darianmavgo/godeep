@@ -381,7 +381,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			}
 			if strings.HasPrefix(strings.ToLower(rawHref), "javascript:") {
 				code := strings.TrimSpace(rawHref[len("javascript:"):])
-				if code != "" && p.EnsureJS() == nil {
+				if code != "" && !p.noJS && p.EnsureJS() == nil {
 					_ = p.Eval(code, "javascript:")
 					if p.ConsumeDOMChanged() {
 						res.Changed = true

@@ -221,6 +221,9 @@ type Page struct {
 	scrollY                               float64
 	skipExternalScripts                   bool
 	wallClock                             bool
+	noJS                                  bool        // a sandbox without scripts
+	parsing                               bool        // the scripts of the document run
+	written                               []*dom.Node // scripts that document.write has made meanwhile
 	darkMode                              bool
 	darkModeSet                           bool
 	esmLoaded                             map[string]bool

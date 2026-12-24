@@ -190,10 +190,23 @@
 
   const flags = (opts) => (typeof opts === "boolean" ? { capture: opts } : opts || {});
 
+  // Nodes that are in a frame now, where their listeners are too, as its
+  // scripts see them.
+  let moved = null;
+  define(_int, "__movedTo", (el) => moved && moved.get(el));
+  define(_int, "__moved", (el, there) => {
+    (moved ||= new WeakMap()).set(el, there);
+    for (const [type, list] of el[L] || []) {
+      for (const l of list) there.addEventListener(type, l.cb, { capture: l.capture, once: l.once, passive: l.passive });
+    }
+  });
+  define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   class EventTarget {
     addEventListener(type, cb, opts) {
       if (cb == null) return;
       const self = this ?? g;
+      const there = moved && moved.get(self);
+      if (there) return there.addEventListener(type, cb, opts);
       const o = flags(opts);
       if (o.signal && o.signal.aborted) return;
       const map = self[L] || (Object.defineProperty(self, L, { value: new Map() }), self[L]);
@@ -212,6 +225,8 @@
     }
     removeEventListener(type, cb, opts) {
       const self = this ?? g;
+      const there = moved && moved.get(self);
+      if (there) return there.removeEventListener(type, cb, opts);
       const map = self[L];
       if (!map) return;
       const list = map.get(String(type));
@@ -222,6 +237,14 @@
     }
     dispatchEvent(ev) {
       const self = this ?? g;
+      const there = moved && moved.get(self);
+      if (there) return there.dispatchEvent(ev);
+      if (!(ev instanceof Event) && _int.__isFar(ev) && ev[Symbol.toStringTag]) { // made by the scripts of another page
+        const C = g[ev[Symbol.toStringTag]], copy = new (typeof C === "function" && C.prototype instanceof Event ? C : Event)(ev.type, ev);
+        const ok = dispatch(self, copy);
+        if (!ok) ev.preventDefault();
+        return ok;
+      }
       if (!(ev instanceof Event)) throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
       if (ev[X].dispatching) throw new DOMException("The event is already being dispatched.", "InvalidStateError");
       return dispatch(self, ev);
@@ -309,6 +332,7 @@
   // scripts added, since the parser saw it first.
   const A = Symbol("handler attributes");
   function attrHandler(el, type) {
+    if (_int.__noScripts) return;
     const src = el.getAttribute("on" + type);
     const seen = el[A] ? el[A][type] : undefined;
     if (src === (seen ?? null)) return;
@@ -348,8 +372,9 @@
           const had = type in this[H];
           this[H][type] = typeof fn === "function" ? fn : null;
           if (!had) {
+            const el = this;
             this.addEventListener(type, function (ev) {
-              const f = this[H][type];
+              const f = el[H][type];
               if (!f) return;
               const r = type === "error" && ev instanceof g.ErrorEvent
                 ? f.call(this, ev.message, ev.filename, ev.lineno, ev.colno, ev.error)

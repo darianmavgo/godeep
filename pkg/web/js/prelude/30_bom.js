@@ -1885,7 +1885,9 @@
     },
     escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
   });
+  _int.__setFrameElement = (el) => define(g, "frameElement", el);
   define(g, "getComputedStyle", (el, pseudo) => {
+    if (_int.__isFar(el)) return el.ownerDocument.defaultView.getComputedStyle(el, pseudo);
     const id = _int.__idOf ? _int.__idOf(el) : 0;
     const part = /^::?(before|after)$/i.exec(pseudo || ""), of = part ? "::" + part[1].toLowerCase() : "";
     const get = (prop) => (id && typeof __dom === "function" ? __dom("computed", id, prop, of) || "" : "");
@@ -2498,8 +2500,10 @@
         host("parentPostMessage", serialized, String(targetOrigin || "*"));
       },
     };
-    define(g, "parent", parentWin);
-    define(g, "top", parentWin);
+    const front = _int.__front(parentWin, { __proto__: null, postMessage: parentWin.postMessage });
+    define(g, "parent", front);
+    define(g, "top", front);
+    _int.__parentWindow = () => front;
   }
 
   // ---- Trusted Types (used heavily by Google Meet / Closure) --------------

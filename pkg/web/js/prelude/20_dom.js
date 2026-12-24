@@ -81,6 +81,8 @@
     if (typeof id === "object") return id;
     let w = wrapperOf(id);
     if (w) return w;
+    w = _int.__farNode(id);
+    if (w) return w;
     const [type, tag, ns] = rawD("info", id);
     return wrapKnown(id, type, tag, ns);
   }
@@ -312,7 +314,7 @@
       const e = wrapKnown(id, 1, t, els[i + 2]);
       if (moved && !e.isConnected) continue;
       if (t === "script") {
-        if (!started.has(e)) { started.add(e); __host("script", id, inOrderScript(e)); moved = true; }
+        if (!started.has(e)) { started.add(e); __host("script", id, inOrderScript(e), _int.__isWritten(e)); moved = true; }
         continue;
       }
       moved = true;
@@ -387,6 +389,8 @@
     get ownerDocument() {
       const id = checkNode(this);
       if (this[NT] === 9) return null;
+      const there = _int.__movedTo(this);
+      if (there && _int.__farNode(id)) return there.ownerDocument;
       return otherDocuments ? wrap(rawD("owner", id)) : g.document;
     }
     get parentNode() { return wrap(rawD("parentNode", checkNode(this))); }
@@ -1540,6 +1544,10 @@
     [iframePostMessage, "postMessage"],
   ];
   function ensureIframeDoc(el) {
+    const state = __host("frameState", idOf(el));
+    if (state === "own") return ensureIframeWin(el).document;
+    if (state === "other") throw new g.DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
+    if (__host("frameBlank", idOf(el)) === true) return ensureIframeWin(el).document;
     let d = iframeDocs.get(el);
     if (!d) {
       const markup = el.getAttribute("srcdoc") || "<!doctype html><html><head></head><body></body></html>";
@@ -1597,7 +1605,7 @@
       const body = n > 0 ? String(arguments[n - 1]) : "";
       const params = [];
       for (let i = 0; i < n - 1; i++) params.push(String(arguments[i]));
-      const fn = realmEvalRunner.call(w, realmScope, "(function anonymous(" + params.join(",") + ") {\n" + body + "\n})");
+      const fn = realmEvalRunner.call(w.window, realmScope, "(function anonymous(" + params.join(",") + ") {\n" + body + "\n})");
       try { Object.setPrototypeOf(fn, RealmFunctionProto); } catch (_) {}
       return fn;
     }
@@ -1633,7 +1641,7 @@
     });
     const RealmEval = function (code) {
       if (typeof code !== "string") return code;
-      return realmEvalRunner.call(w, realmScope, code);
+      return realmEvalRunner.call(w.window, realmScope, code);
     };
     markN(RealmEval, "eval");
 
@@ -1687,16 +1695,54 @@
   function ensureIframeWin(el) {
     let w = iframeWins.get(el);
     if (!w) {
+      w = _int.__front(blankWin(el), { __proto__: null, postMessage: iframePostMessage });
+      iframeWins.set(el, w);
+    }
+    return w;
+  }
+  _int.__windowOf = (id) => ensureIframeWin(wrap(id));
+  _int.__loseWindow = (id) => {
+    const el = wrap(id);
+    iframeDocs.delete(el);
+    _int.__aim(iframeWins.get(el), lostWin(el));
+  };
+  // What puts a node somewhere, and the node that goes to a frame.
+  _int.__puts = () => ["appendChild", "insertBefore", "replaceChild"].map((k) => Node.prototype[k])
+    .concat(["append", "prepend", "before", "after", "replaceWith", "replaceChildren", "insertAdjacentElement"].map((k) => Element.prototype[k]),
+      ["append", "prepend", "replaceChildren", "adoptNode"].map((k) => Document.prototype[k])).filter((f) => f);
+  _int.__leave = (n) => {
+    if (!n || !n[ID] || n[NT] === 9) return null;
+    if (n.parentNode) n.remove();
+    return n[ID];
+  };
+  _int.__stale = () => { domGen++; };
+  // lostWin is the window of a frame whose page is gone: a blank one once it
+  // is asked for again.
+  function lostWin(el) {
+    const blank = () => {
+      const w = blankWin(el);
+      _int.__aim(iframeWins.get(el), w);
+      return w;
+    };
+    const w = { closed: true, parent: null, top: null, opener: null, frameElement: el, length: 0 };
+    for (const k of ["document", "location", "addEventListener", "removeEventListener", "dispatchEvent"]) {
+      Object.defineProperty(w, k, { get: () => blank()[k], configurable: true });
+    }
+    for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
+    return w;
+  }
+  // blankWin is the window of the empty page that is in an iframe at first.
+  function blankWin(el) {
+    let w;
+    {
       const et = new EventTarget();
       w = Object.create(g);
       iframeETs.set(w, et);
-      w.window = w;
-      w.self = w;
-      w.frames = w;
       w.parent = g;
       w.top = g;
       w.frameElement = el;
-      w.length = 0; // what is in it isn't known here
+      w.length = 0;
+      for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
       w.addEventListener = iframeAddEventListener;
       w.removeEventListener = iframeRemoveEventListener;
       w.dispatchEvent = iframeDispatchEvent;
@@ -1707,12 +1753,21 @@
       Object.defineProperty(w, "performance", { get: () => g.performance, configurable: true });
       w.postMessage = iframePostMessage;
       installIframeRealm(w);
-      iframeWins.set(el, w);
     }
     return w;
   }
-  defProp(Iframe.prototype, "contentDocument", { get() { checkNode(this); return ensureIframeDoc(this); }, configurable: true });
-  defProp(Iframe.prototype, "contentWindow", { get() { checkNode(this); return ensureIframeWin(this); }, configurable: true });
+  defProp(Iframe.prototype, "contentDocument", {
+    get() {
+      const id = checkNode(this);
+      return !this.isConnected || __host("frameState", id) === "other" ? null : ensureIframeDoc(this);
+    }, configurable: true });
+  defProp(Iframe.prototype, "contentWindow", {
+    get() {
+      const id = checkNode(this);
+      if (!this.isConnected) return null;
+      if (!__host("frameState", id)) __host("frameBlank", id);
+      return ensureIframeWin(this);
+    }, configurable: true });
   html("HTMLEmbedElement", ["embed"], [["src", "url"], ["type"], ["width"], ["height"]]);
   html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
@@ -2017,6 +2072,7 @@
       const rawHref = (a.getAttribute("href") || "").trim();
       if (!rawHref) return;
       if (/^javascript:/i.test(rawHref)) {
+        if (_int.__noScripts) return;
         const code = rawHref.slice("javascript:".length).trim();
         if (code) {
           try { (0, eval)(code); } catch (e) { _int.__reportError && _int.__reportError(e); }
@@ -2723,9 +2779,17 @@
     queryCommandValue() { return ""; }
     exitFullscreen() { return Promise.resolve(); }
     exitPointerLock() {}
-    open() { return this; }
-    close() {}
-    write(...s) { _int.__documentWrite ? _int.__documentWrite(s.join("")) : null; }
+    open(...a) {
+      if (a.length > 2) return g.open(...a);
+      if (this === g.document) _int.__documentOpen();
+      return this;
+    }
+    close() { if (this === g.document) _int.__documentClose(); }
+    write(...s) {
+      const text = s.join("");
+      if (this === g.document) _int.__documentWrite(text);
+      else if (this.body) this.body.insertAdjacentHTML("beforeend", text);
+    }
     writeln(...s) { this.write(s.join("") + "\n"); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }; }
     hasStorageAccess() { return Promise.resolve(true); }
@@ -2815,7 +2879,7 @@
   };
 
   // Go -> JS internal helpers (invoked via Runtime.Call on _int, never exposed on window).
-  _int.__setReadyState = (s) => { _int.__readyState = s; };
+  _int.__setReadyState = (s, noScripts) => { _int.__readyState = s; _int.__noScripts = !!noScripts; };
   _int.__domReady = () => {
     _int.__readyState = "interactive";
     g.document.dispatchEvent(new Event("readystatechange"));

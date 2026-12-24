@@ -1,0 +1,433 @@
+package v8
+
+import (
+	"context"
+	"sync"
+	"weak"
+
+	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/value"
+)
+
+// Bridge lets the scripts of two Isolates use each other's objects, as those
+// of pages of one origin in each other's frames do. An object that goes over
+// it is stood for by one that does everything to the original, in the Isolate
+// of that. The two have to run on one goroutine.
+type Bridge struct {
+	iso  [2]*Isolate
+	have [2]map[V]standIn // what stands in one of them for objects of the other
+	syms [2]map[*value.Symbol]*value.Symbol
+	due  [2]bool // its microtasks are to run after the other's
+	gone bool
+
+	// Arg, if set, may put another object of the Isolate to in the place of v,
+	// an argument that a script of the other one calls f of to with.
+	Arg func(ctx context.Context, to int, f, v V) (V, bool)
+
+	mu   sync.Mutex
+	dead [2][]V // the objects whose stand-ins have been collected
+}
+
+// standIn is one that Pair has made, or a weak pointer to one.
+type standIn struct {
+	fixed V
+	made  weak.Pointer[value.Object]
+}
+
+// NewBridge connects two Isolates, which are called 0 and 1.
+func NewBridge(a, b *Isolate) *Bridge {
+	br := &Bridge{iso: [2]*Isolate{a, b}}
+	for i := range br.have {
+		br.have[i], br.syms[i] = map[V]standIn{}, map[*value.Symbol]*value.Symbol{}
+	}
+	return br
+}
+
+// Close cuts the two off from each other.
+func (b *Bridge) Close() { b.gone, b.have = true, [2]map[V]standIn{{}, {}} }
+
+// Pair makes x of the Isolate to what stands there for v of the other one.
+func (b *Bridge) Pair(to int, x, v V) {
+	b.have[to][v] = standIn{fixed: x}
+	b.have[1-to][x] = standIn{fixed: v}
+}
+
+// Into is v, which belongs to the other Isolate, as the Isolate to sees it.
+func (b *Bridge) Into(to int, v V) V {
+	if v.Kind() == value.KindSymbol {
+		return value.FromSymbol(b.symbol(to, v.Sym()))
+	}
+	if !v.IsObject() {
+		return v
+	}
+	if v.Kind() == value.KindObject {
+		if p := v.Obj().ProxyData(); p != nil {
+			if f, _ := p.Far.(*far); f != nil && f.b == b && f.home == to {
+				return f.real
+			}
+		}
+	}
+	b.forget(to)
+	if s, ok := b.have[to][v]; ok {
+		if s.fixed.IsObject() {
+			return s.fixed
+		}
+		if o := s.made.Value(); o != nil {
+			return value.FromObject(o)
+		}
+	}
+	iso := b.iso[to]
+	o := iso.newObj(nil)
+	o.Exotic = true
+	target := value.FromObject(iso.newObj(iso.objProto))
+	if v.Kind() == value.KindArray { // for Array.isArray
+		target = iso.array(nil)
+	}
+	o.Data = &value.JSProxy{Target: target, Handler: target, Callable: v.IsCallable(), Ctor: v.IsConstructor(), Far: &far{b, 1 - to, v}}
+	made := value.FromObject(o)
+	if !b.gone {
+		b.have[to][v] = standIn{made: weak.Make(o)}
+		value.OnCollect(made, func() {
+			b.mu.Lock()
+			b.dead[to] = append(b.dead[to], v)
+			b.mu.Unlock()
+		})
+	}
+	return made
+}
+
+// forget lets go of what nothing stands for any more.
+func (b *Bridge) forget(to int) {
+	b.mu.Lock()
+	dead := b.dead[to]
+	b.dead[to] = nil
+	b.mu.Unlock()
+	for _, v := range dead {
+		if s, ok := b.have[to][v]; ok && !s.fixed.IsObject() && s.made.Value() == nil {
+			delete(b.have[to], v)
+		}
+	}
+}
+
+func (b *Bridge) symbol(to int, s *value.Symbol) *value.Symbol {
+	for _, k := range value.WellKnownSymbols {
+		if k == s {
+			return s
+		}
+	}
+	if t := b.syms[to][s]; t != nil {
+		return t
+	}
+	iso := b.iso[to]
+	var t *value.Symbol
+	if s.Registered {
+		t = iso.symFor[s.Desc]
+	}
+	if t == nil {
+		iso.symbolID++
+		t = &value.Symbol{ID: iso.symbolID, NoDesc: s.NoDesc, Desc: s.Desc, Registered: s.Registered, Key: value.SymbolKeyPrefix + indexKey(int(iso.symbolID))}
+		if s.Registered {
+			iso.symFor[s.Desc] = t
+		}
+	}
+	b.syms[to][s], b.syms[1-to][t] = t, s
+	return t
+}
+
+func (b *Bridge) key(to int, k string) string {
+	if !value.IsSymbolKey(k) {
+		return k
+	}
+	s := b.iso[1-to].shapes.Symbols[k]
+	if s == nil { // a well-known one
+		return k
+	}
+	t := b.symbol(to, s)
+	b.iso[to].shapes.Symbols[t.Key] = t
+	return t.Key
+}
+
+func (b *Bridge) desc(to int, d Desc) Desc {
+	d.Value, d.Get, d.Set = b.Into(to, d.Value), b.Into(to, d.Get), b.Into(to, d.Set)
+	return d
+}
+
+// Desc describes a property.
+type Desc = ignition.Desc
+
+// far is an object of the Isolate home, as the other one sees it.
+type far struct {
+	b    *Bridge
+	home int
+	real V
+}
+
+// over does something in the Isolate that the object is of. What a script
+// throws there is thrown here.
+func (f *far) over(ctx Ctx, do func(home *Isolate) error) error {
+	b := f.b
+	here, home := b.iso[1-f.home], b.iso[f.home]
+	if b.gone {
+		return here.typeError("The object belongs to a frame that is gone")
+	}
+	if err := here.Descend(); err != nil {
+		return err
+	}
+	defer here.Ascend()
+	first := home.depth == 0
+	err := func() (err error) {
+		if first {
+			defer home.contain(0, &err)
+		}
+		return do(home)
+	}()
+	if first && len(home.microtasks) > 0 && !b.due[f.home] {
+		b.due[f.home] = true
+		here.EnqueueMicrotask(func(ctx Ctx) {
+			if b.due[f.home] = false; !b.gone {
+				_ = home.DrainMicrotasks(ctx)
+			}
+		})
+	}
+	if e, ok := err.(*ignition.JSException); ok {
+		return &ignition.JSException{Val: b.Into(1-f.home, e.Val)}
+	}
+	return err
+}
+
+func (f *far) Get(ctx Ctx, key string, recv V) (v V, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		v, err = ignition.Get(ctx, h, f.real, f.b.key(f.home, key), f.b.Into(f.home, recv))
+		return
+	})
+	return f.b.Into(1-f.home, v), err
+}
+
+func (f *far) Set(ctx Ctx, key string, val, recv V) (ok bool, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		ok, err = ignition.Set(ctx, h, f.real, f.b.key(f.home, key), f.b.Into(f.home, val), f.b.Into(f.home, recv))
+		return
+	})
+	return
+}
+
+func (f *far) Has(ctx Ctx, key string) (ok bool, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		ok, err = ignition.Has(ctx, h, f.real, f.b.key(f.home, key))
+		return
+	})
+	return
+}
+
+func (f *far) Delete(ctx Ctx, key string) (ok bool, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		ok, err = ignition.Delete(ctx, h, f.real, f.b.key(f.home, key))
+		return
+	})
+	return
+}
+
+func (f *far) GetOwn(ctx Ctx, key string) (d *Desc, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		d, err = ignition.GetOwn(ctx, h, f.real, f.b.key(f.home, key))
+		return
+	})
+	if d != nil {
+		c := f.b.desc(1-f.home, *d)
+		d = &c
+	}
+	return
+}
+
+func (f *far) Define(ctx Ctx, key string, d Desc) (ok bool, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		ok, err = ignition.DefineOwn(ctx, h, f.real, f.b.key(f.home, key), f.b.desc(f.home, d))
+		return
+	})
+	return
+}
+
+func (f *far) OwnKeys(ctx Ctx) (keys []string, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		keys, err = ignition.OwnKeys(ctx, h, f.real)
+		return
+	})
+	out := make([]string, len(keys))
+	for i, k := range keys {
+		out[i] = f.b.key(1-f.home, k)
+	}
+	return out, err
+}
+
+func (f *far) Proto(ctx Ctx) (v V, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		v, err = ignition.GetProto(ctx, h, f.real)
+		return
+	})
+	return f.b.Into(1-f.home, v), err
+}
+
+func (f *far) SetProto(ctx Ctx, p V) (ok bool, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		ok, err = ignition.SetProto(ctx, h, f.real, f.b.Into(f.home, p))
+		return
+	})
+	return
+}
+
+func (f *far) IsExtensible(ctx Ctx) (ok bool, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		ok, err = ignition.IsExtensible(ctx, h, f.real)
+		return
+	})
+	return
+}
+
+func (f *far) PreventExtensions(ctx Ctx) (ok bool, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		ok, err = ignition.PreventExtensions(ctx, h, f.real)
+		return
+	})
+	return
+}
+
+func (f *far) args(ctx Ctx, l []V) []V {
+	out := make([]V, len(l))
+	for i, v := range l {
+		if f.b.Arg != nil && v.Kind() == value.KindObject {
+			if x, ok := f.b.Arg(ctx, f.home, f.real, v); ok {
+				out[i] = x
+				continue
+			}
+		}
+		out[i] = f.b.Into(f.home, v)
+	}
+	return out
+}
+
+func (f *far) Call(ctx Ctx, this V, args []V) (v V, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		v, err = h.Call(ctx, f.real, f.b.Into(f.home, this), f.args(ctx, args))
+		return
+	})
+	return f.b.Into(1-f.home, v), err
+}
+
+func (f *far) Construct(ctx Ctx, args []V, newTarget V) (v V, err error) {
+	err = f.over(ctx, func(h *Isolate) (err error) {
+		v, err = h.Construct(ctx, f.real, f.args(ctx, args), f.b.Into(f.home, newTarget))
+		return
+	})
+	return f.b.Into(1-f.home, v), err
+}
+
+// Front stands for one object after another: the window of a frame, which a
+// script may keep while the frame goes from page to page.
+type Front struct {
+	iso  *Isolate
+	self V
+	at   V
+	over *value.Object // its properties come before those of what it stands for
+}
+
+// NewFront makes an object that stands for at.
+func (iso *Isolate) NewFront(at V, over *value.Object) (V, *Front) {
+	o := iso.newObj(nil)
+	o.Exotic = true
+	target := value.FromObject(iso.newObj(iso.objProto))
+	f := &Front{iso: iso, at: at, over: over}
+	o.Data = &value.JSProxy{Target: target, Handler: target, Far: f}
+	f.self = value.FromObject(o)
+	return f.self, f
+}
+
+// FrontOf is the Front that v is, or nil.
+func FrontOf(v V) *Front {
+	if v.Kind() != value.KindObject {
+		return nil
+	}
+	p := v.Obj().ProxyData()
+	if p == nil {
+		return nil
+	}
+	f, _ := p.Far.(*Front)
+	return f
+}
+
+// Aim makes it stand for at.
+func (f *Front) Aim(at V) { f.at = at }
+
+func (f *Front) recv(v V) V {
+	if v == f.self {
+		return f.at
+	}
+	return v
+}
+
+func (f *Front) Get(ctx Ctx, key string, recv V) (V, error) {
+	if f.over != nil {
+		if v, ok := f.over.Get(key); ok {
+			return v, nil
+		}
+	}
+	return ignition.Get(ctx, f.iso, f.at, key, f.recv(recv))
+}
+
+func (f *Front) Set(ctx Ctx, key string, val, recv V) (bool, error) {
+	return ignition.Set(ctx, f.iso, f.at, key, val, f.recv(recv))
+}
+
+func (f *Front) Has(ctx Ctx, key string) (bool, error) { return ignition.Has(ctx, f.iso, f.at, key) }
+
+func (f *Front) Delete(ctx Ctx, key string) (bool, error) {
+	return ignition.Delete(ctx, f.iso, f.at, key)
+}
+
+func (f *Front) GetOwn(ctx Ctx, key string) (*Desc, error) {
+	return ignition.GetOwn(ctx, f.iso, f.at, key)
+}
+
+func (f *Front) Define(ctx Ctx, key string, d Desc) (bool, error) {
+	return ignition.DefineOwn(ctx, f.iso, f.at, key, d)
+}
+
+func (f *Front) OwnKeys(ctx Ctx) ([]string, error) { return ignition.OwnKeys(ctx, f.iso, f.at) }
+func (f *Front) Proto(ctx Ctx) (V, error)          { return ignition.GetProto(ctx, f.iso, f.at) }
+
+func (f *Front) SetProto(ctx Ctx, p V) (bool, error) {
+	return ignition.SetProto(ctx, f.iso, f.at, p)
+}
+
+func (f *Front) IsExtensible(ctx Ctx) (bool, error) {
+	return ignition.IsExtensible(ctx, f.iso, f.at)
+}
+
+func (f *Front) PreventExtensions(ctx Ctx) (bool, error) {
+	return ignition.PreventExtensions(ctx, f.iso, f.at)
+}
+
+func (f *Front) Call(ctx Ctx, this V, args []V) (V, error) {
+	return f.iso.Call(ctx, f.at, this, args)
+}
+
+func (f *Front) Construct(ctx Ctx, args []V, newTarget V) (V, error) {
+	return f.iso.Construct(ctx, f.at, args, newTarget)
+}
+
+// IsFar reports whether v stands for an object of another Isolate.
+func IsFar(v V) bool {
+	if v.Kind() != value.KindObject {
+		return false
+	}
+	p := v.Obj().ProxyData()
+	if p == nil {
+		return false
+	}
+	switch f := p.Far.(type) {
+	case *far:
+		return true
+	case *Front:
+		return IsFar(f.at)
+	}
+	return false
+}

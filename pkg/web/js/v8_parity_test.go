@@ -15,7 +15,7 @@ func TestV8ParityErrorStack(t *testing.T) {
 		const eDom = new DOMException("nope", "SyntaxError");
 		class CustomSub extends Error { constructor(m) { super(m); this.name = "CustomSub"; } }
 		const eSub = new CustomSub("submsg");
-		const ifr = document.createElement("iframe");
+		const ifr = document.createElement("iframe"); document.documentElement.append(ifr);
 		const eIfr = new ifr.contentWindow.Error("ifr");
 		function inner() { const o = { name: "CustomErr", message: "boom" }; Error.captureStackTrace(o, inner); return o.stack; }
 		function outer() { return inner(); }
