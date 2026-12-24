@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-590 capabilities of 138 drivers and subsystems: 226 confirmed native, 10 seen on Parallels.
+591 capabilities of 138 drivers and subsystems: 226 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -87,6 +87,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | place in a page | 2026-12-23 20:52 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: a reload keeps the scroll position. Fault: Wikipedia's Go article opened at #Concurrency stops about one screen above that heading. |
 | progressive page loads, streaming images and load progress bar | 2026-12-21 13:57 |  |  | Implemented parallel stylesheets (6 workers, 4s timeout, cascade order), parallel script prefetch (6 workers, 5s doc budget, doc execution order), race-free AsyncImages/OnUpdate/Spawn streaming (pkg/web/content/progressive.go: first paint <300ms while <img> and CSS background-image stream in live, 60ms debounced wake, clean Close cancel), and 3dp cyan overlay progress bar + 'images n/m' pill in apps/gofar/gofargio; 3x content/gofar tests, nofakes, go vet, and applem1 image build pass |
 | real screen scale for pages (Retina) | 2026-12-23 21:11 |  |  | devicePixelRatio, resolution media queries, srcset and image-set() use the scale GoFar draws at; line heights, borders and field sizes round to pixels of the screen like Chrome's (229 cases at 1x and 2x, 4 left); 11-22 MB more on 3 sites at 2x; hosted only, not seen on Parallels or the Mac yet |
+| scroll anchoring | 2026-12-23 21:24 |  |  | late banners and pictures above the window no longer push what is in it, same offsets as Chrome in 7 steps; meant for Wikipedia #Concurrency on the Mac, which I could not reproduce on Windows; hosted only so far |
 | selecting text on a page | 2026-12-23 20:13 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: drag, double-click a word, triple-click a paragraph and Cmd+A select the right text, and getSelection agrees. Not tried there: Shift+click, and pasting copied page text. |
 | shadow DOM styles and slots | 2026-12-23 19:24 |  |  | Shadow trees style their host, slots and parts, templates with shadowrootmode become shadow trees, and their pictures load with the page. MDN pages show their article and closed menus. Compared with Chrome on Windows; not run on the Mac. Left: exportparts, event retargeting |
 | sign-in forms that swap in place | 2026-12-23 18:29 | n/a |  | On the Mac (c10a0f20) Google's page takes letters typed while it loads, and its logo, field and Next look right after a reload. Still broken there: after 'Use another account' the page stays dimmed halfway through its change and takes no letters, three times of three, with no console errors. The keyboard follows a field that a page's script focuses later, and leaves one it blurs or removes. Clicks and keys on a page still loading are kept for it. Needs that fix and a real sign-in |
