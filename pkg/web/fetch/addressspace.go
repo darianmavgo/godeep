@@ -110,7 +110,7 @@ func WithAsk(ctx context.Context, ask func(ctx context.Context, space string) bo
 func allowed(ctx context.Context, space string) bool {
 	client, _ := clientOf(ctx)
 	ask, _ := ctx.Value(askKey{}).(func(context.Context, string) bool)
-	return ask != nil && client != nil && trustworthy(client) && ask(ctx, space)
+	return ask != nil && client != nil && Trustworthy(client) && ask(ctx, space)
 }
 
 // hosts is what is known of the hosts that answered in this run.
@@ -222,7 +222,7 @@ func (f *Fetcher) heldBack(ctx context.Context, u *url.URL) bool {
 	case "file", "godeep", "chrome": // a file of the person's, or a page of the browser's own
 		return false
 	case "http", "https":
-		return !f.hosts.isLocal(client.Hostname()) && !(SameOrigin(client, u) && trustworthy(u))
+		return !f.hosts.isLocal(client.Hostname()) && !(SameOrigin(client, u) && Trustworthy(u))
 	}
 	return true
 }

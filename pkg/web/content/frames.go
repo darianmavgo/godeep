@@ -314,6 +314,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		SessionStorage: storage,
 		Broadcast:      p.broadcast,
 		BindWebRTC:     p.bindWebRTC,
+		Media:          p.media,
 		Sound:          p.sound,
 		SoundDelay:     p.soundDelay,
 		VideoDecoder:   p.videoDecoder,

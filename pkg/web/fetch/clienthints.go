@@ -236,7 +236,7 @@ func parseClientHintTokens(vals []string) (out map[string]struct{}, ok bool) {
 // originKey returns the normalized scheme://host[:port] key for u, or "" if
 // u isn't of a server that hints go to.
 func originKey(u *url.URL) string {
-	if u == nil || !trustworthy(u) || u.Hostname() == "" {
+	if u == nil || !Trustworthy(u) || u.Hostname() == "" {
 		return ""
 	}
 	host := strings.ToLower(u.Hostname())

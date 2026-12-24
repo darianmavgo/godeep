@@ -2,6 +2,7 @@ package content
 
 import (
 	"context"
+	"net/url"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -21,6 +22,9 @@ type Permissions struct {
 	Ask func(ctx context.Context, site string, kinds ...string) bool
 	// Answer is "granted", "denied" or "prompt", at once.
 	Answer func(site, kind string) string
+	// Using notes that a page of the site uses the camera or the microphone. stop
+	// ends that, and what is returned is called when it has ended.
+	Using func(site, kind string, stop func()) (ended func())
 }
 
 // asks is what a document may ask for: under the name of the page in the
@@ -29,6 +33,7 @@ type asks struct {
 	Permissions
 	site string
 	may  func(kind string) bool // nil: everything
+	safe bool                   // the page came over https, or from this machine: only such a one gets a device
 }
 
 // of is the part of a that the document of f in n has.
@@ -37,6 +42,7 @@ func (a *asks) of(p *Page, n *dom.Node, f *frame) *asks {
 		return nil
 	}
 	own, attr, page, at := !sandboxed(n) && !p.opaque && f.src.origin == p.origin, n.Get("allow"), p.origin, f.src.origin
+	from, _ := url.Parse(f.src.url)
 	return &asks{a.Permissions, a.site, func(kind string) bool {
 		if a.may != nil && !a.may(kind) {
 			return false
@@ -45,7 +51,12 @@ func (a *asks) of(p *Page, n *dom.Node, f *frame) *asks {
 			return true
 		}
 		return (kind == LocalNetwork || kind == LoopbackNetwork) && allows(attr, "local-network-access", page, at, false)
-	}}
+	}, a.safe && (f.src.inherits || from != nil && fetch.Trustworthy(from))}
+}
+
+// denies reports whether the document can't have kind, whoever is asked.
+func (a *asks) denies(kind string) bool {
+	return a.may != nil && !a.may(kind) || (kind == Camera || kind == Microphone) && !a.safe
 }
 
 func (a *asks) ask(ctx context.Context, kinds ...string) bool {
@@ -53,7 +64,7 @@ func (a *asks) ask(ctx context.Context, kinds ...string) bool {
 		return false
 	}
 	for _, k := range kinds {
-		if a.may != nil && !a.may(k) {
+		if a.denies(k) {
 			return false
 		}
 	}
@@ -64,7 +75,7 @@ func (a *asks) answer(kind string) string {
 	switch {
 	case a == nil || a.Answer == nil || a.site == "":
 		return "prompt"
-	case a.may != nil && !a.may(kind):
+	case a.denies(kind):
 		return "denied"
 	}
 	return a.Answer(a.site, kind)

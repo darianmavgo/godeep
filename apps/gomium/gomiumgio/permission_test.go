@@ -3,6 +3,8 @@ package gomiumgio
 import (
 	"context"
 	"image"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -17,6 +19,8 @@ import (
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/mode"
 )
 
 func TestPermissionQuestion(t *testing.T) {
@@ -160,4 +164,157 @@ func TestPermissionQuestion(t *testing.T) {
 	go tab.ask(t.Context(), "https://a-very-long-name.of-a-site.with-many-parts.and-more-of-them.example.plant.test", content.LocalNetwork, content.LoopbackNetwork)
 	up(true)
 	shot(t, win, "permission", image.Pt(900, 600))
+}
+
+// The camera's question has three answers; the one for this time isn't kept, and
+// every answer can be taken back under the icon before the address.
+func TestPermissionOfDevices(t *testing.T) {
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	var closed bool
+	opt := localOptions(&closed)
+	opt.Store = st
+	win := New(theme(), opt, HomeURL)
+	t.Cleanup(win.Closed)
+	settle(t, win)
+	tab := win.tabs[0]
+	var (
+		router input.Router
+		ops    op.Ops
+		now    = time.Now()
+	)
+	frame := func() {
+		ops.Reset()
+		win.Frame(layout.Context{Ops: &ops, Now: now, Source: router.Source(),
+			Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(900, 600))})
+		router.Frame(&ops)
+	}
+	click := func(at map[string]image.Rectangle, name string) {
+		t.Helper()
+		r, ok := at[name]
+		if !ok {
+			t.Fatalf("no button %q in %v", name, at)
+		}
+		c := r.Min.Add(r.Size().Div(2)).Add(image.Pt(0, int(stripH)))
+		p := f32.Pt(float32(c.X), float32(c.Y))
+		router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: p},
+			pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: p})
+		frame()
+		frame()
+	}
+	may := tab.permissions()
+	// asks has the site ask, and answers.
+	asks := func(site, button string, want bool, kinds ...string) {
+		t.Helper()
+		got := make(chan bool, 1)
+		go func() { got <- tab.ask(t.Context(), site, kinds...) }()
+		for end := time.Now().Add(5 * time.Second); tab.asked.shown == nil; time.Sleep(5 * time.Millisecond) {
+			if frame(); time.Now().After(end) {
+				t.Fatal("no question")
+			}
+		}
+		frame()
+		now = now.Add(time.Second)
+		frame()
+		if button == "Allow this time" {
+			shot(t, win, "permission-devices", image.Pt(900, 600))
+			frame()
+		}
+		click(tab.asked.at, button)
+		select {
+		case ok := <-got:
+			if ok != want {
+				t.Errorf("%s: allowed %v", button, ok)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no answer")
+		}
+	}
+	const a, b, c = "https://a.test", "https://b.test", "https://c.test"
+	asks(a, "Allow this time", true, content.Microphone, content.Camera)
+	asks(b, "Never allow", false, content.Camera)
+	asks(c, "Allow while visiting the site", true, content.Camera)
+	for _, x := range []struct{ site, kind, want string }{{a, content.Camera, "granted"}, {a, content.Microphone, "granted"},
+		{b, content.Camera, "denied"}, {b, content.Microphone, "prompt"}, {c, content.Camera, "granted"}} {
+		if got := may.Answer(x.site, x.kind); got != x.want {
+			t.Errorf("%s %s: %s, want %s", x.site, x.kind, got, x.want)
+		}
+	}
+	win.awaitHistory(t.Context())
+	if kept, err := st.WebSiteSettings(t.Context()); err != nil || len(kept) != 2 {
+		t.Errorf("kept: %+v %v", kept, err)
+	}
+
+	// For this time: until nobody has used it for 5 minutes, and 16 hours at most.
+	k := siteKind{a, content.Camera}
+	g := win.answers.once[k]
+	win.sweep(g.seen.Add(4 * time.Minute))
+	if win.answers.once[k] == nil {
+		t.Error("over after 4 minutes")
+	}
+	stopped := 0
+	ended := may.Using(a, content.Camera, func() { stopped++ })
+	win.sweep(g.seen.Add(time.Hour))
+	if win.answers.once[k] == nil || win.answers.once[siteKind{a, content.Microphone}] != nil || stopped != 0 {
+		t.Errorf("after an hour in use: %v, %d stopped", win.answers.once, stopped)
+	}
+	win.sweep(g.at.Add(onceMost))
+	if win.answers.once[k] != nil || stopped != 1 {
+		t.Errorf("after 16 hours: %v, %d stopped", win.answers.once, stopped)
+	}
+	ended()
+
+	// Taking an answer back ends the use.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<title>Plant</title><p>Plant"))
+	}))
+	defer srv.Close()
+	tab.navigate(srv.URL, true)
+	settle(t, win)
+	frame()
+	site := siteOf(tab.currentURL())
+	if site == "" {
+		t.Fatalf("no site for %q", tab.currentURL())
+	}
+	win.tell(site, []string{content.Camera}, "allow")
+	ended = may.Using(site, content.Camera, func() { stopped++ })
+	frame()
+	if tab.info.inUse != "Camera in use" {
+		t.Errorf("the sign says %q", tab.info.inUse)
+	}
+	tab.showInfo()
+	frame()
+	shot(t, win, "permission-in-use", image.Pt(900, 600))
+	frame()
+	click(tab.info.at, content.Camera)
+	if got := may.Answer(site, content.Camera); got != "denied" || stopped != 2 {
+		t.Errorf("switched off: %s, %d stopped", got, stopped)
+	}
+	ended()
+	frame()
+	if tab.info.inUse != "" {
+		t.Errorf("the sign still says %q", tab.info.inUse)
+	}
+	click(tab.info.at, "Reset")
+	if got := may.Answer(site, content.Camera); got != "prompt" {
+		t.Errorf("reset: %s", got)
+	}
+}
+
+// The rows of browser_settings say what counts before anybody answers.
+func TestRowsOfPermissions(t *testing.T) {
+	for kind, k := range permissionKinds {
+		for value, want := range map[string]string{"ask": "prompt", "allow": "granted", "block": "denied"} {
+			f := fetch.New()
+			f.SetMode(mode.Chromium().With(k.setting, value))
+			var closed bool
+			opt := localOptions(&closed)
+			opt.Fetcher = f
+			win := New(theme(), opt, HomeURL)
+			if got := win.tabs[0].permissions().Answer("https://plant.test", kind); got != want {
+				t.Errorf("%s=%s: %s, want %s", k.setting, value, got, want)
+			}
+			win.Closed()
+		}
+	}
 }

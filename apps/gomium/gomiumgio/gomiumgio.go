@@ -56,6 +56,9 @@ type Options struct {
 	// BindWebRTC, when set, is invoked whenever JS creates an RTCPeerConnection
 	// so the host can attach a live hardware MediaBridge to it.
 	BindWebRTC func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	// Media is the machine's cameras and microphones, which pages may use once the
+	// person allows it; nil: there are none.
+	Media content.MediaProvider
 	// Sound plays the sound of <video> and <audio>; nil leaves them silent.
 	Sound content.SoundFunc
 	// SoundDelay is how long after Sound takes a sample it is heard.
@@ -165,6 +168,7 @@ type Tab struct {
 	devtools      devToolsState
 	ac            autocompleteState
 	asked         questions
+	info          siteInfo // what its site may use
 	downloadToast downloadToastState
 	popups        popupBar
 	behind        atomic.Bool // another tab is shown
@@ -499,6 +503,7 @@ func (w *Tab) frame(gtx layout.Context) {
 		layout.Rigid(w.popupsBar),
 	)
 	w.questionOverlay(gtx)
+	w.infoOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
 
@@ -530,7 +535,7 @@ func (w *Tab) keys(gtx layout.Context) {
 		filters = append(filters, key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt}, key.Filter{Name: key.NameRightArrow, Required: key.ModAlt})
 	}
 	// Escape in a focused page text field is the field's (it blurs it).
-	if !inField || w.asked.shown != nil {
+	if !inField || w.asked.shown != nil || w.info.open {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
@@ -600,6 +605,10 @@ func (w *Tab) keys(gtx layout.Context) {
 		case key.NameEscape:
 			if w.asked.shown != nil {
 				w.answer("")
+				continue
+			}
+			if w.info.open {
+				w.info.open = false
 				continue
 			}
 			if w.web.away != nil { // only the page knows if it takes the key

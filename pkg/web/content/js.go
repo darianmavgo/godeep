@@ -411,9 +411,11 @@ func (p *Page) Close() error {
 	}
 	p.leaveSW()
 	p.closeMedia()
+	p.captures.stop()
 	if p.rtc != nil {
 		p.rtc.Close()
 		p.rtc = nil
+		p.rtcSend.Store(nil)
 	}
 	if p.Runtime != nil {
 		err := p.Runtime.Close()
@@ -2922,51 +2924,29 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "files":
 		return p.filesHost(a[1:]), nil
 	case "mediaEnumerate":
-		if p.media == nil {
-			return "[]", nil
-		}
-		b, _ := json.Marshal(p.media.EnumerateDevices())
+		b, _ := json.Marshal(p.devices())
 		return string(b), nil
+	case "mediaGetUserMedia":
+		if len(a) > 3 {
+			p.getUserMedia(toIntAny(a[1]), toBoolAny(a[2]), toBoolAny(a[3]))
+		}
+		return nil, nil
 	case "mediaTrackStop":
-		if len(a) > 1 && p.media != nil {
-			p.media.StopTrack(fmt.Sprint(a[1]))
+		if len(a) > 1 {
+			p.stopTrack(fmt.Sprint(a[1]))
 		}
 		return nil, nil
 	case "mediaTrackEnabled":
-		if len(a) > 2 && p.media != nil {
-			p.media.SetTrackEnabled(fmt.Sprint(a[1]), toBoolAny(a[2]))
+		if len(a) > 2 {
+			if c := p.captures.get(fmt.Sprint(a[1])); c != nil {
+				c.off.Store(!toBoolAny(a[2]))
+			}
 		}
 		return nil, nil
 	case "mediaAttach":
 		if len(a) > 2 && p.JSDOM != nil {
-			n := p.JSDOM.Node(toIntAny(a[1]))
-			trackID := fmt.Sprint(a[2])
-			if n != nil {
-				if trackID == "" {
-					p.dropPicture(n)
-					p.boxDirty = true
-				} else if p.media != nil {
-					if img := p.media.LatestVideo(trackID); img != nil {
-						if p.Replaced == nil {
-							p.Replaced = map[*dom.Node]image.Image{}
-						}
-						p.Replaced[n] = img
-						p.boxDirty = true
-					}
-					rt := p.Runtime
-					p.media.SetOnVideo(trackID, func(img image.Image) {
-						if img == nil || rt == nil {
-							return
-						}
-						rt.Post(func() {
-							if p.Replaced == nil {
-								p.Replaced = map[*dom.Node]image.Image{}
-							}
-							p.Replaced[n] = img
-							p.boxDirty = true
-						})
-					})
-				}
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				p.attachTrack(n, fmt.Sprint(a[2]))
 			}
 		}
 		return nil, nil
@@ -3042,14 +3022,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return "", nil
 	case "rtcAddTrack":
 		if len(a) >= 5 {
-			if err := p.ensureRTC().AddLocalTrack(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4])); err != nil {
+			if err := p.ensureRTC().AddLocalTrack(toIntAny(a[1]), p.trackKind(a[2], a[3]), fmt.Sprint(a[3]), fmt.Sprint(a[4])); err != nil {
 				return err.Error(), nil
 			}
 		}
 		return nil, nil
 	case "rtcAddTransceiver":
 		if len(a) >= 6 {
-			if err := p.ensureRTC().AddTransceiver(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4]), fmt.Sprint(a[5])); err != nil {
+			if err := p.ensureRTC().AddTransceiver(toIntAny(a[1]), p.trackKind(a[2], a[4]), fmt.Sprint(a[3]), fmt.Sprint(a[4]), fmt.Sprint(a[5])); err != nil {
 				return err.Error(), nil
 			}
 		}
@@ -3698,6 +3678,7 @@ func (p *Page) ensureRTC() *webrtc.Manager {
 				}
 			},
 		})
+		p.rtcSend.Store(p.rtc)
 	}
 	return p.rtc
 }

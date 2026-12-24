@@ -36,27 +36,6 @@ import (
 // DefaultViewport is the layout width when none is configured.
 const DefaultViewport = 800
 
-// MediaTrackDesc describes a real hardware or host-provided media track.
-type MediaTrackDesc struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	Label      string `json:"label"`
-	Width      int    `json:"width,omitempty"`
-	Height     int    `json:"height,omitempty"`
-	FrameRate  int    `json:"frameRate,omitempty"`
-	SampleRate int    `json:"sampleRate,omitempty"`
-}
-
-// MediaProvider supplies real camera/microphone capture (e.g. Apple ISP/AOP on
-// bare metal or host OS capture over hostipc). Nil means no capture hardware.
-type MediaProvider interface {
-	EnumerateDevices() []MediaTrackDesc
-	StopTrack(id string)
-	SetTrackEnabled(id string, enabled bool)
-	LatestVideo(id string) image.Image
-	SetOnVideo(id string, cb func(image.Image))
-}
-
 // Options controls one render or page load.
 type Options struct {
 	ViewportWidth  float64
@@ -249,6 +228,8 @@ type Page struct {
 	onUpdate            func()   // Options.OnUpdate
 	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	media               MediaProvider
+	captures            captures                       // of media
+	rtcSend             atomic.Pointer[webrtc.Manager] // rtc, for what is captured
 	nextConsoleID       int
 	nextNetworkID       int
 	fonts               *skia.Fonts
@@ -697,7 +678,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	ctx = f.WithDocument(ctx, u)
 	ask := opt.asks
 	if opt.IframeDepth == 0 {
-		ask = &asks{Permissions: opt.Permissions}
+		ask = &asks{Permissions: opt.Permissions, safe: fetch.Trustworthy(u)}
 		if (u.Scheme == "https" || u.Scheme == "http") && !opt.Opaque {
 			ask.site = fetch.Origin(u)
 		}

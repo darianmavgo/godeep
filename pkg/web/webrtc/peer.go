@@ -39,6 +39,7 @@ type Manager struct {
 	nextDC int
 	peers  map[int]*peerEntry
 	dcs    map[int]*pion.DataChannel
+	sounds map[string]*sentSound // by track
 }
 
 // NewManager creates an initialized WebRTC manager.

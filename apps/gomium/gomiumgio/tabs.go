@@ -277,6 +277,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		t.behind.Store(i != w.cur)
 		t.receive() // tabs in the back load too
 	}
+	w.sweep(gtx.Now)
 	w.serveScripts()
 	for i, t := range w.tabs {
 		if i != w.cur {

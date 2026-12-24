@@ -289,6 +289,11 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			p.fetcher.PutBlob(args[2].Str(), args[3].Str(), bytes(4))
 		}
 		return value.Undefined(), nil
+	case "captured":
+		if c := p.captures.get(args[1].Str()); c != nil {
+			return value.FromNumber(float64(c.frames.Load())), nil
+		}
+		return value.FromNumber(0), nil
 	case "unblob":
 		if u := args[2].Str(); p.blobs[u] {
 			delete(p.blobs, u)

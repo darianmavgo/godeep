@@ -167,6 +167,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			VideoDecoder: pageVideoDecoder(env),
 			NoVP9:        !vp9,
 			MediaLog:     mediaLog(env),
+			Media:        pageDevices{env},
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
 				return bindGomiumWebRTC(bctx, env, mgr, pcID)
 			},
@@ -219,8 +220,8 @@ func (a *gomiumApp) isFull() bool {
 	return on
 }
 
-// bindGomiumWebRTC plays the sound of a page's WebRTC connection pcID. The camera
-// and the microphone aren't there for pages: Gomium can't ask the user yet.
+// bindGomiumWebRTC plays the sound of a page's WebRTC connection pcID. What is
+// captured goes out by the page (pageDevices), once the person allows it.
 func bindGomiumWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID string) error {
 	if mgr == nil || env.Dev == nil {
 		return nil

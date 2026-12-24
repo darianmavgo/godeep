@@ -4,9 +4,12 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	pion "github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
 )
 
 // Transceiver is what a page may know of one transceiver of its connection.
@@ -23,6 +26,8 @@ func localTrack(kind, trackID, streamID string) (*pion.TrackLocalStaticSample, e
 	mime := pion.MimeTypeOpus
 	switch strings.ToLower(kind) {
 	case "audio":
+	case "audio/pcmu": // what SendAudio can encode
+		mime = pion.MimeTypePCMU
 	case "video":
 		mime = pion.MimeTypeVP8
 	default:
@@ -48,7 +53,9 @@ func (m *Manager) AddLocalTrack(pcID int, kind, trackID, streamID string) error 
 	if err != nil {
 		return err
 	}
-	_, err = pc.AddTrack(tr)
+	if _, err = pc.AddTrack(tr); err == nil {
+		m.sends(tr)
+	}
 	return err
 }
 
@@ -68,6 +75,7 @@ func (m *Manager) AddTransceiver(pcID int, kind, way, trackID, streamID string) 
 		return err
 	}
 	dir := pion.RTPTransceiverDirectionSendrecv
+	m.sends(tr)
 	if way == "sendonly" || way == "inactive" {
 		dir = pion.RTPTransceiverDirectionSendonly
 	}
@@ -123,4 +131,54 @@ func (m *Manager) SetSending(pcID, at int, on bool) error {
 		return t.SetSender(s, tr)
 	}
 	return nil
+}
+
+// sentSound is a captured sound on its way to the peers it was added to.
+type sentSound struct {
+	tracks []*pion.TrackLocalStaticSample
+	chunk  *PCMChunker
+}
+
+const (
+	sentRate  = 8000 // of PCMU
+	sentFrame = 20 * time.Millisecond
+)
+
+func (m *Manager) sends(tr *pion.TrackLocalStaticSample) {
+	if tr.Codec().MimeType != pion.MimeTypePCMU {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sounds[tr.ID()]
+	if s == nil {
+		if m.sounds == nil {
+			m.sounds = map[string]*sentSound{}
+		}
+		s = &sentSound{chunk: NewPCMChunker(int(sentRate * sentFrame / time.Second))}
+		m.sounds[tr.ID()] = s
+	}
+	s.tracks = append(s.tracks, tr)
+}
+
+// SendAudio sends samples of the track to every peer that it was added to. Calls
+// for one track come one after the other.
+func (m *Manager) SendAudio(trackID string, mono []float32, rate int) {
+	m.mu.Lock()
+	s := m.sounds[trackID]
+	var to []*pion.TrackLocalStaticSample
+	if s != nil {
+		to = slices.Clone(s.tracks)
+	}
+	m.mu.Unlock()
+	if len(to) == 0 {
+		return
+	}
+	s.chunk.Push(ResamplePCM(mono, rate, sentRate), func(frame []float32) bool {
+		b := EncodePCMU(Float32ToInt16(frame))
+		for _, tr := range to {
+			_ = tr.WriteSample(media.Sample{Data: b, Duration: sentFrame}) // a peer that is gone takes nothing
+		}
+		return true
+	})
 }

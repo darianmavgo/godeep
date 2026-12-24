@@ -971,19 +971,27 @@
       this.muted = false;
       this.readyState = "live";
       this._settings = opts.settings || (kind === "video" ? { width: 640, height: 360, frameRate: 30 } : { sampleRate: 48000, channelCount: 1 });
-      this._hostBacked = !!opts.hostBacked;
+      Object.defineProperty(this, "_source", { value: opts.source || "" }); // clones have the same
+      if (this._source) { if (!captured.has(this._source)) captured.set(this._source, new Set()); captured.get(this._source).add(this); }
     }
     get enabled() { return this._enabled; }
     set enabled(v) {
       this._enabled = !!v;
-      if (this._hostBacked) host("mediaTrackEnabled", this.id, this._enabled);
+      const all = captured.get(this._source);
+      if (all) host("mediaTrackEnabled", this._source, [...all].some((t) => t._enabled));
     }
     stop() {
       if (this.readyState === "ended") return;
       this.readyState = "ended";
-      if (this._hostBacked) host("mediaTrackStop", this.id);
+      const all = captured.get(this._source);
+      if (all && all.delete(this) && !all.size) { captured.delete(this._source); host("mediaTrackStop", this._source); }
     }
-    clone() { return new MediaStreamTrack(this.kind, this.label, { settings: { ...this._settings } }); }
+    clone() {
+      const t = new MediaStreamTrack(this.kind, this.label, { settings: { ...this._settings }, source: this.readyState === "live" ? this._source : "" });
+      t._enabled = this._enabled;
+      if (this.readyState !== "live") t.readyState = "ended";
+      return t;
+    }
     getSettings() { return { ...this._settings }; }
     getCapabilities() { return {}; }
     getConstraints() { return {}; }
@@ -1006,6 +1014,22 @@
   define(g, "MediaStreamTrack", MediaStreamTrack);
   define(g, "MediaStream", MediaStream);
 
+  // Captured tracks (content/capture.go), by the id of the device's stream.
+  const captured = new Map(), asking = new Map();
+  let askings = 0;
+  define(_int, "__gumDone", (id, tracks, name, message) => {
+    const [ok, no] = asking.get(id);
+    asking.delete(id);
+    if (name) { no(new DOMException(message, name)); return; }
+    ok(new MediaStream(JSON.parse(tracks).map((d) => new MediaStreamTrack(d.kind, d.label, { id: d.id, source: d.id,
+      settings: d.kind === "video" ? { width: d.width, height: d.height, frameRate: d.frameRate } : { sampleRate: d.sampleRate, channelCount: 1 } }))));
+  });
+  define(_int, "__trackEnded", (id) => {
+    const all = captured.get(id);
+    captured.delete(id);
+    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; t.dispatchEvent(new Event("ended")); }
+  });
+
   const mediaDevices = Object.assign(new EventTarget(), {
     enumerateDevices() {
       const raw = host("mediaEnumerate");
@@ -1021,8 +1045,10 @@
       const wantVideo = !!constraints.video;
       const wantAudio = !!constraints.audio;
       if (!wantVideo && !wantAudio) return Promise.reject(new TypeError("Failed to execute 'getUserMedia' on 'MediaDevices': At least one of audio and video must be requested"));
-      // Nobody can be asked yet, so the answer is no.
-      return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
+      return new Promise((ok, no) => {
+        asking.set(++askings, [ok, no]);
+        host("mediaGetUserMedia", askings, wantVideo, wantAudio);
+      });
     },
     getDisplayMedia() { return Promise.reject(new DOMException("NotAllowedError", "NotAllowedError")); },
     getSupportedConstraints() { return { width: true, height: true, frameRate: true, facingMode: true, deviceId: true, echoCancellation: true, noiseSuppression: true }; },
@@ -1173,7 +1199,7 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$/.test(String(desc.name)) ? "denied" : /network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
+        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
       });
       return Promise.resolve(st);
     }

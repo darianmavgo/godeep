@@ -68,9 +68,9 @@ func hints(ua string, m *mode.Mode) (ClientHints, bool) {
 	return ch, true
 }
 
-// trustworthy reports whether u is one that hints go to: https, or this
-// computer.
-func trustworthy(u *url.URL) bool {
+// Trustworthy reports whether what comes from u is what was sent: it is https, or
+// this computer. Only there do hints go, and may pages ask for devices.
+func Trustworthy(u *url.URL) bool {
 	return strings.EqualFold(u.Scheme, "https") || strings.EqualFold(u.Scheme, "http") && isLoopbackHost(u.Hostname())
 }
 

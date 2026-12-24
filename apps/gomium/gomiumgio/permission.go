@@ -38,9 +38,16 @@ const (
 )
 
 // permissionKinds are what can be asked for: the line and the icon that say so.
-var permissionKinds = map[string]struct{ line, icon string }{
-	content.LocalNetwork:    {"Access other devices on your local network", "router"},
-	content.LoopbackNetwork: {"Access other apps and services on this device", "desktop"},
+var permissionKinds = map[string]struct {
+	line, icon string
+	name       string // in the list of what a site may use
+	setting    string // the row of browser_settings with what counts before anybody answers
+	once       bool   // can be allowed for this time only
+}{
+	content.LocalNetwork:    {"Access other devices on your local network", "router", "Local network", "site.local-network", false},
+	content.LoopbackNetwork: {"Access other apps and services on this device", "desktop", "Apps on device", "site.loopback-network", false},
+	content.Microphone:      {"Use your microphones", "mic", "Microphone", "site.media-stream-mic", true},
+	content.Camera:          {"Use your cameras", "videocam", "Camera", "site.media-stream-camera", true},
 }
 
 type siteKind struct{ site, kind string }
@@ -59,6 +66,10 @@ type question struct {
 type siteAnswers struct {
 	mu  sync.Mutex
 	own map[siteKind]settings.WebSiteSetting
+
+	once  map[siteKind]*onceGrant // allowed for this time
+	front string                  // the site of the tab in front, while there is one of those
+	uses  []*deviceUse
 }
 
 // questions are a tab's. Only the first is shown.
@@ -66,10 +77,10 @@ type questions struct {
 	list []*question // guarded by siteAnswers.mu
 
 	// Of the window's goroutine:
-	shown             *question
-	since             time.Time
-	yes, no, closeBtn widget.Clickable
-	at                map[string]image.Rectangle // the buttons, by name, in the tab
+	shown                   *question
+	since                   time.Time
+	yes, once, no, closeBtn widget.Clickable
+	at                      map[string]image.Rectangle // the buttons, by name, in the tab
 }
 
 // told is what a site was told, or an empty answer.
@@ -102,9 +113,25 @@ func stateOf(s settings.WebSiteSetting, now time.Time) string {
 	return "prompt"
 }
 
-// tell keeps an answer: allow, block, or "" for a question that was closed.
+// tell keeps an answer: allow, block, once, which is only for this window and
+// time, reset, or "" for a question that was closed.
 func (w *Window) tell(site string, kinds []string, answer string) {
 	for _, kind := range kinds {
+		k, now := siteKind{site, kind}, time.Now()
+		w.answers.mu.Lock()
+		delete(w.answers.once, k)
+		if answer == "once" {
+			if w.answers.once == nil {
+				w.answers.once = map[siteKind]*onceGrant{}
+			}
+			w.answers.once[k] = &onceGrant{at: now, seen: now}
+		} else if answer != "allow" {
+			w.answers.stop(k)
+		}
+		w.answers.mu.Unlock()
+		if answer == "once" {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		s := w.told(ctx, site, kind)
 		cancel()
@@ -112,7 +139,10 @@ func (w *Window) tell(site string, kinds []string, answer string) {
 		if answer == "" {
 			closed = s.Closed + 1
 		}
-		s = settings.WebSiteSetting{Site: site, Kind: kind, Answer: answer, Closed: closed, Changed: time.Now()}
+		s = settings.WebSiteSetting{Site: site, Kind: kind, Answer: answer, Closed: closed, Changed: now}
+		if answer == "reset" {
+			s = noAnswer(site, kind)
+		}
 		w.answers.mu.Lock()
 		if w.answers.own == nil {
 			w.answers.own = map[siteKind]settings.WebSiteSetting{}
@@ -135,8 +165,9 @@ func (w *Tab) permissions() content.Permissions {
 			}
 			ctx, cancel := context.WithTimeout(w.ctx, 2*time.Second)
 			defer cancel()
-			return stateOf(w.win.told(ctx, site, kind), time.Now())
+			return w.win.state(ctx, site, kind)
 		},
+		Using: w.using,
 	}
 }
 
@@ -148,7 +179,7 @@ func (w *Tab) ask(ctx context.Context, site string, kinds ...string) bool {
 		if _, ok := permissionKinds[kind]; !ok {
 			return false
 		}
-		switch stateOf(w.win.told(ctx, site, kind), time.Now()) {
+		switch w.win.state(ctx, site, kind) {
 		case "denied":
 			return false
 		case "prompt":
@@ -204,7 +235,7 @@ func (w *Tab) answer(answer string) {
 		return // everybody who asked is gone
 	}
 	w.asked.list = slices.Delete(w.asked.list, at, at+1)
-	q.allowed = answer == "allow"
+	q.allowed = answer == "allow" || answer == "once"
 	close(q.done)
 }
 
@@ -224,7 +255,7 @@ func (w *Tab) questionShown(gtx layout.Context) bool {
 		if first != nil && w.web.full {
 			w.leaveFull() // whose question it is has to be seen
 		}
-		a.yes, a.no, a.closeBtn = widget.Clickable{}, widget.Clickable{}, widget.Clickable{}
+		a.yes, a.once, a.no, a.closeBtn = widget.Clickable{}, widget.Clickable{}, widget.Clickable{}, widget.Clickable{}
 	}
 	if first == nil {
 		return false
@@ -233,7 +264,7 @@ func (w *Tab) questionShown(gtx layout.Context) bool {
 	for _, b := range []struct {
 		c      *widget.Clickable
 		answer string
-	}{{&a.yes, "allow"}, {&a.no, "block"}, {&a.closeBtn, ""}} {
+	}{{&a.yes, "allow"}, {&a.once, "once"}, {&a.no, "block"}, {&a.closeBtn, ""}} {
 		if b.c.Clicked(gtx) && !early {
 			w.answer(b.answer)
 			return false
@@ -258,44 +289,72 @@ func (w *Tab) questionOverlay(gtx layout.Context) {
 		return
 	}
 	q, a := w.asked.shown, &w.asked
-	dark := !w.pal.light
-	bg, tonal, onTonal := w.pal.page, rgb(0xd3e3fd), rgb(0x041e49)
-	if dark {
-		bg, tonal, onTonal = w.pal.strip, rgb(0x004a77), rgb(0xc2e7ff)
-	}
-	pad, width := gtx.Dp(16), min(gtx.Dp(320), gtx.Constraints.Max.X-gtx.Dp(8))
-	x := min(max(gtx.Dp(4), w.ac.anchorX), gtx.Constraints.Max.X-width-gtx.Dp(4))
+	w.bubble(gtx, &a.at, 320, func(gtx layout.Context, width int, at map[string]image.Rectangle) int {
+		// From the top: the title beside the X, a line for each thing asked for,
+		// and the buttons.
+		pad, x0, btn := gtx.Dp(16), gtx.Dp(28), gtx.Dp(36)
+		bg, ink := w.tonal()
+		y := pad + w.wrapped(gtx, siteShown(q.site)+" wants to", 16, image.Pt(pad, pad), width-2*pad-x0) + gtx.Dp(12)
+		w.win.iconButton(gtx, &a.closeBtn, image.Rect(width-gtx.Dp(12)-x0, gtx.Dp(12), width-gtx.Dp(12), gtx.Dp(12)+x0), "close", 16, x0/2, color.NRGBA{}, w.pal.icon, true)
+		once := false
+		for _, kind := range q.kinds {
+			k := permissionKinds[kind]
+			once = once || k.once
+			h := w.wrapped(gtx, k.line, 13, image.Pt(pad+gtx.Dp(28), y), width-2*pad-gtx.Dp(28))
+			drawIcon(gtx, k.icon, image.Pt(pad+gtx.Dp(10), y+h/2), gtx.Dp(20), w.pal.icon)
+			y += h + gtx.Dp(8)
+		}
+		y += gtx.Dp(8)
+		if once { // three, one above the other
+			for i, c := range []*widget.Clickable{&a.yes, &a.once, &a.no} {
+				name := [...]string{"Allow while visiting the site", "Allow this time", "Never allow"}[i]
+				at[name] = image.Rect(pad, y, width-pad, y+btn)
+				w.textButton(gtx, c, at[name], name, bg, ink)
+				y += btn + gtx.Dp(8)
+			}
+			return y - gtx.Dp(8) + pad
+		}
+		left, right := &a.no, &a.yes // Allow is where the system has its OK
+		names := [2]string{"Block", "Allow"}
+		if runtime.GOOS == "windows" {
+			left, right, names = right, left, [2]string{"Allow", "Block"}
+		}
+		bx := width - pad
+		for i, c := range []*widget.Clickable{right, left} {
+			name := names[1-i]
+			bw := w.win.labelWidth(gtx, name, 13) + 2*gtx.Dp(16)
+			at[name] = image.Rect(bx-bw, y, bx, y+btn)
+			w.textButton(gtx, c, at[name], name, bg, ink)
+			bx -= bw + gtx.Dp(8)
+		}
+		return y + btn + pad
+	})
+}
 
-	// What is in it, from the top: the title beside the X, a line for each
-	// thing asked for, and the buttons.
+// tonal are the colors of a button there: its own and its text's.
+func (w *Tab) tonal() (bg, ink color.NRGBA) {
+	if w.pal.light {
+		return rgb(0xd3e3fd), rgb(0x041e49)
+	}
+	return rgb(0x004a77), rgb(0xc2e7ff)
+}
+
+// bubble draws a box under the address with what draw puts in it, which returns
+// its height and notes its buttons in at. Clicks in it aren't the page's.
+func (w *Tab) bubble(gtx layout.Context, at *map[string]image.Rectangle, wide unit.Dp, draw func(gtx layout.Context, width int, at map[string]image.Rectangle) int) image.Rectangle {
+	width := min(gtx.Dp(wide), gtx.Constraints.Max.X-gtx.Dp(8))
+	x, top := min(max(gtx.Dp(4), w.ac.anchorX), gtx.Constraints.Max.X-width-gtx.Dp(4)), gtx.Dp(barH)+gtx.Dp(2)
+	bg := w.pal.page
+	if !w.pal.light {
+		bg = w.pal.strip
+	}
+	*at = map[string]image.Rectangle{}
 	inside := op.Record(gtx.Ops)
-	x0, btn := gtx.Dp(28), gtx.Dp(36)
-	y := pad + w.wrapped(gtx, siteShown(q.site)+" wants to", 16, image.Pt(pad, pad), width-2*pad-x0) + gtx.Dp(12)
-	w.win.iconButton(gtx, &a.closeBtn, image.Rect(width-gtx.Dp(12)-x0, gtx.Dp(12), width-gtx.Dp(12), gtx.Dp(12)+x0), "close", 16, x0/2, color.NRGBA{}, w.pal.icon, true)
-	for _, kind := range q.kinds {
-		k := permissionKinds[kind]
-		h := w.wrapped(gtx, k.line, 13, image.Pt(pad+gtx.Dp(28), y), width-2*pad-gtx.Dp(28))
-		drawIcon(gtx, k.icon, image.Pt(pad+gtx.Dp(10), y+h/2), gtx.Dp(20), w.pal.icon)
-		y += h + gtx.Dp(8)
-	}
-	y += gtx.Dp(8)
-	left, right := &a.no, &a.yes // Allow is where the system has its OK
-	names := [2]string{"Block", "Allow"}
-	if runtime.GOOS == "windows" {
-		left, right, names = right, left, [2]string{"Allow", "Block"}
-	}
-	bx, top := width-pad, gtx.Dp(barH)+gtx.Dp(2)
-	a.at = map[string]image.Rectangle{}
-	for i, c := range []*widget.Clickable{right, left} {
-		name := names[1-i]
-		bw := w.win.labelWidth(gtx, name, 13) + 2*gtx.Dp(16)
-		at := image.Rect(bx-bw, y, bx, y+btn)
-		w.textButton(gtx, c, at, name, tonal, onTonal)
-		a.at[name] = at.Add(image.Pt(x, top))
-		bx -= bw + gtx.Dp(8)
-	}
-	size := image.Pt(width, y+btn+pad)
+	size := image.Pt(width, draw(gtx, width, *at))
 	drawn := inside.Stop()
+	for name, r := range *at {
+		(*at)[name] = r.Add(image.Pt(x, top))
+	}
 
 	defer op.Offset(image.Pt(x, top)).Push(gtx.Ops).Pop()
 	rrect(gtx, size, gtx.Dp(12), w.pal.ruleStrong)
@@ -303,15 +362,16 @@ func (w *Tab) questionOverlay(gtx layout.Context) {
 	rrect(gtx, size.Sub(image.Pt(2, 2)), gtx.Dp(11), bg)
 	in.Pop()
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-	event.Op(gtx.Ops, a) // clicks beside the buttons aren't the page's
+	event.Op(gtx.Ops, at)
 	for {
-		if _, ok := gtx.Event(pointer.Filter{Target: a, Kinds: pointer.Press | pointer.Release | pointer.Move | pointer.Scroll,
+		if _, ok := gtx.Event(pointer.Filter{Target: at, Kinds: pointer.Press | pointer.Release | pointer.Move | pointer.Scroll,
 			ScrollX: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}, ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}}); !ok {
 			break
 		}
 	}
 	pointer.CursorDefault.Add(gtx.Ops)
 	drawn.Add(gtx.Ops)
+	return image.Rectangle{Max: size}.Add(image.Pt(x, top))
 }
 
 // wrapped draws s at at in lines as wide as room, and returns their height.

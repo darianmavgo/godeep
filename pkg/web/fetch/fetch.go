@@ -453,7 +453,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		// Client hints follow the User-Agent actually sent on this hop, plus any
 		// high-entropy hints previously requested by this origin via Accept-CH.
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
-		toldHow := trustworthy(r2.URL) && !isWorker(meta.dest)
+		toldHow := Trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
 		hinted, itself := toldHow, r2.Header.Get("User-Agent") == GomiumUserAgent
 		if itself {
