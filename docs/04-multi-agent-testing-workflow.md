@@ -13,7 +13,7 @@ Both fail for the exact same reason when tested against mocks or hand-written as
 1. **Strict `no-fakes` Enforcement Everywhere (`go run ./tools/nofakes`):**
    - **Hardware drivers:** Zero fake MMIO registers, fake RTKit mailboxes, RAM-disk stand-ins, or fake framebuffers. Tested on **Parallels (`board/virt`)**, **Omarchy Linux (`tests/omarchy`)**, and **native bare-metal M1 Pro (`board/applem1` / `godev hwloop`)**.
    - **Web-technology drivers:** Zero synthetic camera/mic generators (`media/capture` color bars deleted), zero mock OAuth endpoints encoding an agent's flawed assumptions, and zero silent BOM no-ops pretending a feature works. Tested against **pure-logic WPT specs**, **real local reference servers (real OIDC/OAuth2 provider process, real `pion/webrtc` peer, real Headless Chrome oracle)**, and **live internet targets (`make check-web`, `authprobe`, `meetprobe`)**.
-   - Extend `tools/nofakes` to scan `pkg/web/*` and `apps/gofar/*` so no agent can introduce `fakeOAuth`, `mockFetch`, `stubMediaStream`, or `httpmock`.
+   - Extend `tools/nofakes` to scan `pkg/web/*` and `apps/gomium/*` so no agent can introduce `fakeOAuth`, `mockFetch`, `stubMediaStream`, or `httpmock`.
 
 2. **Differential Reference Oracles Instead of Eyeball Debugging (`linuxref` ↔ `webref`):**
    - Hardware agents don't guess why Apple SMC or DCP firmware stalled—they run **`tools/linuxref rtkitdiff`**, comparing `godeep`'s trace against real Asahi Linux on the same M1 Pro.
@@ -52,7 +52,7 @@ Per `no-fakes`, *"a real database or service process (local, container or stagin
 Unify `chromiumgo/blink/wpt` (`testharness.js`) and `godeep`'s `bin/wpt` checkout (`css/CSS2`, `css/css-flexbox`, `css/css-grid`, `dom/`, `fetch/`, `WebCryptoAPI/`, `acid/acid2`) under a single `godev wpt` runner with `expectations.json` so **both regressions and unexpected new passes** are surfaced immediately.
 
 ### C. Cross-Stack "Hardware × Web" Guest `selftest` Suites
-Because `apps/gofar` and `pkg/web` compile directly into the bare-metal kernel (`GOOS=godeep`), hardware drivers and web drivers test **each other** inside Parallels (`make check-parallels`) and on the physical M1 Pro (`godev hwloop`):
+Because `apps/gomium` and `pkg/web` compile directly into the bare-metal kernel (`GOOS=godeep`), hardware drivers and web drivers test **each other** inside Parallels (`make check-parallels`) and on the physical M1 Pro (`godev hwloop`):
 - **`TestWebStackParallels`** (`where: "any"`): Boots bare-metal `godeep`, brings up `virtio-net` + gVisor `netstack` + `virtio-gpu`, renders WPT Flex/Grid + local WebSocket/WebRTC loopback pages onto the real desktop compositor (`pkg/ca` → `gpu.Display`), and verifies pixels via `pdlook`.
 - **`TestWebCameraISP`** (`where: "mac"`): Calls JS `navigator.mediaDevices.getUserMedia({video: true})` inside a web page on bare-metal M1 Pro, routing real `drivers/apple/isp` 1080p frames into `<video>` and checking non-zero luma/variance on the painted `<video>` box.
 - **`TestWebAudioLoopback`** (`where: "mac"`): Plays a 48 kHz WebAudio / `<audio>` tone through `drivers/apple/macaudio` (6× TAS2764 speakers) and detects the FFT peak via `getUserMedia({audio: true})` backed by `drivers/apple/aop` (3-mic array).
@@ -134,4 +134,4 @@ flowchart TD
 
 4. **Strict Staging & Pre-Commit Gate:**
    - **Ban `git add -A` / `git add .`** (delete `chromiumgo/tools/devloop ship`). Agents stage only the exact files they modified (`git add pkg/web/js/...`) and commit via `godev progress commit`.
-   - `tools/githooks/pre-commit` automatically runs `tools/nofakes`, verifies `docs/Progress.md` matches `docs/progress.db`, and ensures `GOOS=godeep GOARCH=arm64` cross-compilation (`make kernel`) still builds cleanly whenever `pkg/web/*` or `apps/gofar/*` changes.
+   - `tools/githooks/pre-commit` automatically runs `tools/nofakes`, verifies `docs/Progress.md` matches `docs/progress.db`, and ensures `GOOS=godeep GOARCH=arm64` cross-compilation (`make kernel`) still builds cleanly whenever `pkg/web/*` or `apps/gomium/*` changes.

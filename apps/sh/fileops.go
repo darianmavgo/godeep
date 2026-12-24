@@ -37,7 +37,7 @@ func (dk *desktop) openPath(ctx context.Context, p string, dir bool) {
 	}
 	switch ext := strings.ToLower(path.Ext(p)); {
 	case ext == ".html" || ext == ".htm":
-		dk.openGoFar(ctx, p)
+		dk.openGomium(ctx, p)
 	case sqliter.IsFile(p):
 		dk.openSqliter(ctx, p)
 	case mediaKind(p) == "audio" || mediaKind(p) == "video":

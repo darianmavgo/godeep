@@ -189,7 +189,7 @@ This is standing permission to commit and deploy at the end of each dev cycle, a
 - `docs/os/ProcessesvsGoRoutines.md`: Processes and threads in Linux/macOS vs. goroutines.
 - `docs/os/GUI.md`, `docs/os/GUIProgress.md`, `docs/os/StyleSheets.md`: Core Animation (`pkg/ca`), `pkg/compositor`, `.gss` style sheets, and Omarchy desktop design.
 - `docs/os/SSHServer.md`: `sshd`, networking, SFTP, and SSH client.
-- `docs/os/ShellUpgrades.md` & `docs/os/gofar.md`: Shell (`mvdan.cc/sh/v3`, POSIX paths) and GoFar pure-Go browser (`apps/gofar/README.md`).
+- `docs/os/ShellUpgrades.md` & `docs/os/gomium.md`: Shell (`mvdan.cc/sh/v3`, POSIX paths) and Gomium pure-Go browser (`apps/gomium/README.md`).
 - `docs/parallels/TargetParallels.md` & `docs/parallels/Parallels.md`: Parallels Desktop ARM64 VM hardware inventory, workflow, and native parity (`godeep.native`).
 - `docs/mac/NativeMac.md`: Native Mac status and the plan to finish it.
 - `docs/mac/DevStation.md` & `docs/mac/DriverDevLoop.md`: Dev station (USB-C CDC-NCM GoOutside), `stable`/`latest` boot slots, and the driver dev loop.

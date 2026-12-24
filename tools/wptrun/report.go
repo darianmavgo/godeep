@@ -10,19 +10,19 @@ import (
 
 // score is what came of the tests of an area, or of all.
 type score struct {
-	name                                string
-	size                                int     // in the suite
-	run, usable                         int     // tests of the sample, and those of them of which Chrome passes something
-	chrome, gofar, failed, late, broken int     // tests: passed by Chrome, passed as Chrome does, not, of these those that timed out, that crashed or hung
-	parts                               int     // that Chrome passes, in all the tests
-	had                                 int     // of these passed by GoFar
-	share                               float64 // the sum over the tests of had/parts
+	name                                 string
+	size                                 int     // in the suite
+	run, usable                          int     // tests of the sample, and those of them of which Chrome passes something
+	chrome, gomium, failed, late, broken int     // tests: passed by Chrome, passed as Chrome does, not, of these those that timed out, that crashed or hung
+	parts                                int     // that Chrome passes, in all the tests
+	had                                  int     // of these passed by Gomium
+	share                                float64 // the sum over the tests of had/parts
 }
 
-// compare is what GoFar passes of what Chrome does in a test.
-func compare(t test, chrome, gofar result) (parts, had int) {
+// compare is what Gomium passes of what Chrome does in a test.
+func compare(t test, chrome, gomium result) (parts, had int) {
 	passes := map[string]int{}
-	for _, s := range gofar.Tests {
+	for _, s := range gomium.Tests {
 		if s.Status == 0 {
 			passes[s.Name]++
 		}
@@ -32,8 +32,8 @@ func compare(t test, chrome, gofar result) (parts, had int) {
 			continue
 		}
 		parts++
-		if t.Ref != "" && t.Same && len(gofar.Tests) > 0 && strings.HasSuffix(gofar.Tests[0].Message, "(one color)") && !strings.HasSuffix(s.Message, "(one color)") {
-			continue // GoFar shows nothing on both pages
+		if t.Ref != "" && t.Same && len(gomium.Tests) > 0 && strings.HasSuffix(gomium.Tests[0].Message, "(one color)") && !strings.HasSuffix(s.Message, "(one color)") {
+			continue // Gomium shows nothing on both pages
 		}
 		if passes[s.Name] > 0 {
 			passes[s.Name]--
@@ -64,12 +64,12 @@ func steady(a, b result) result {
 
 func report(w io.Writer, dir string, tests []test, sizes map[string]int) {
 	first, second := readResults(filepath.Join(dir, "chrome-a.jsonl")), readResults(filepath.Join(dir, "chrome.jsonl"))
-	gofar := readResults(filepath.Join(dir, "gofar.jsonl"))
+	gomium := readResults(filepath.Join(dir, "gomium.jsonl"))
 	areas := map[string]*score{}
 	total := &score{name: "all"}
 	causes := map[string]map[string]bool{}
 	for _, t := range tests {
-		g, ok := gofar[t.URL]
+		g, ok := gomium[t.URL]
 		if !ok {
 			continue
 		}
@@ -89,7 +89,7 @@ func report(w io.Writer, dir string, tests []test, sizes map[string]int) {
 			s.parts, s.had = s.parts+parts, s.had+had
 			s.share += float64(had) / float64(parts)
 			if had == parts {
-				s.gofar++
+				s.gomium++
 				continue
 			}
 			s.failed++
@@ -121,15 +121,15 @@ func report(w io.Writer, dir string, tests []test, sizes map[string]int) {
 		return list[i].size > list[j].size || list[i].size == list[j].size && list[i].name < list[j].name
 	})
 	fmt.Fprintf(w, "of the whole suite, by the size of its areas: %.1f%%\n\n", 100*whole/float64(max(1, sized)))
-	fmt.Fprintln(w, "| Area | In suite | Run | Chrome passes some | GoFar passes the same | Fewer | of these timed out | crashed or hung | Share |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+	fmt.Fprintln(w, "| Area | In suite | Run | Chrome passes some | Gomium passes the same | Fewer | of these timed out | crashed or hung | Share |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|")
 	for _, a := range append([]*score{total}, list...) {
 		share := "-"
 		if a.usable > 0 {
 			share = fmt.Sprintf("%.0f%%", 100*a.share/float64(a.usable))
 		}
-		fmt.Fprintf(w, "| %s | %d | %d | %d | %d | %d | %d | %d | %s |\n", a.name, a.size, a.run, a.usable, a.gofar, a.failed, a.late, a.broken, share)
+		fmt.Fprintf(w, "| %s | %d | %d | %d | %d | %d | %d | %d | %s |\n", a.name, a.size, a.run, a.usable, a.gomium, a.failed, a.late, a.broken, share)
 	}
-	fmt.Fprintf(w, "\nparts of tests: Chrome passes %d, GoFar %d of these (%.1f%%)\n\n", total.parts, total.had, 100*float64(total.had)/float64(max(1, total.parts)))
+	fmt.Fprintf(w, "\nparts of tests: Chrome passes %d, Gomium %d of these (%.1f%%)\n\n", total.parts, total.had, 100*float64(total.had)/float64(max(1, total.parts)))
 	names := make([]string, 0, len(causes))
 	for c := range causes {
 		names = append(names, c)
@@ -148,21 +148,21 @@ func report(w io.Writer, dir string, tests []test, sizes map[string]int) {
 	}
 }
 
-// cause is a first word on why GoFar fails a test: what its first failure says,
+// cause is a first word on why Gomium fails a test: what its first failure says,
 // without what differs from test to test.
-func cause(t test, chrome, gofar result) string {
-	if gofar.Crash != "" {
-		return "crash or hang: " + short(gofar.Crash)
+func cause(t test, chrome, gomium result) string {
+	if gomium.Crash != "" {
+		return "crash or hang: " + short(gomium.Crash)
 	}
 	if t.Ref != "" {
 		area := strings.Split(strings.Trim(t.URL, "/"), "/")
 		return "picture: " + strings.Join(area[:min(2, len(area)-1)], "/")
 	}
-	if gofar.Message != "" {
-		return short(gofar.Message)
+	if gomium.Message != "" {
+		return short(gomium.Message)
 	}
 	status := map[string]subtest{}
-	for _, s := range gofar.Tests {
+	for _, s := range gomium.Tests {
 		status[s.Name] = s
 	}
 	for _, s := range chrome.Tests {

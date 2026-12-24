@@ -321,7 +321,7 @@ func webrefAuthCheckCmd(r *Run, args []string) error {
 		NoChrome: f.noChrome,
 		Headful:  f.headful,
 		ViaGo:    f.viaGo,
-		GoFarUA:  f.ua,
+		GomiumUA: f.ua,
 		Wait:     f.wait,
 		Log:      os.Stderr,
 	})

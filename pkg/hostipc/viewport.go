@@ -43,21 +43,21 @@ func DecodeFrameNotice(data []byte) (FrameNotice, error) {
 // ViewportSurface manages a double-buffered raw RGBA8 shared-file surface
 // for zero-PNG-overhead blitting to macOS, Windows, Linux, and iOS shells.
 type ViewportSurface struct {
-	mu        sync.Mutex
-	id        string
-	dir       string
-	bufIndex  int
-	seq       uint64
-	width     int
-	height    int
-	scale     float64
+	mu       sync.Mutex
+	id       string
+	dir      string
+	bufIndex int
+	seq      uint64
+	width    int
+	height   int
+	scale    float64
 }
 
 // NewViewportSurface creates a double-buffered ViewportSurface backed by
 // files in dir (or os.TempDir() if dir is empty).
 func NewViewportSurface(id, dir string) (*ViewportSurface, error) {
 	if id == "" {
-		id = "gofar"
+		id = "gomium"
 	}
 	if dir == "" {
 		dir = filepath.Join(os.TempDir(), "godeep-surfaces")

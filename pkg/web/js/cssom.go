@@ -7,7 +7,7 @@ package js
 // cssText = 'opacity:.55', CSS.supports('display', 'grid').
 //
 // The property list is Chromium's own (cssom_props.txt). Values are checked
-// strictly for the properties sites probe and that GoFar renders (display,
+// strictly for the properties sites probe and that Gomium renders (display,
 // position, colors, lengths, transforms, ...); any other known property takes
 // any well-formed value, so a page's inline styles are never dropped because
 // this file doesn't know a property's grammar.
@@ -576,7 +576,7 @@ func cssomNonNegNumber(v string) (string, bool) {
 	return "", false
 }
 
-// Color functions Chromium parses that GoFar keeps as written.
+// Color functions Chromium parses that Gomium keeps as written.
 var cssomColorFuncs = []string{"oklch(", "oklab(", "lab(", "lch(", "hwb(", "color(", "color-mix(", "light-dark(", "contrast-color("}
 
 func cssomColor(v string) (string, bool) {
@@ -1104,7 +1104,7 @@ var cssomPseudoElements = map[string]bool{
 }
 
 // cssomSupportsSelector is @supports selector(): the selector must be one
-// GoFar's selector engine (or the pseudo-element list) understands.
+// Gomium's selector engine (or the pseudo-element list) understands.
 func cssomSupportsSelector(sel string) bool {
 	sel = strings.TrimSpace(sel)
 	if sel == "" {

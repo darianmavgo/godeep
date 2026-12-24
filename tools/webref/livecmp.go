@@ -39,7 +39,7 @@ type IDBRecordDump struct {
 }
 
 // HTTPCacheDump is one cacheable HTTP 200 response captured from Chromium
-// to seed GoFar's godeep.db hash cache table.
+// to seed Gomium's godeep.db hash cache table.
 type HTTPCacheDump struct {
 	URL          string `json:"url"`
 	ContentType  string `json:"content_type,omitempty"`
@@ -588,7 +588,7 @@ func FormatBrowserStateSQL(state BrowserState) string {
 		)
 	}
 
-	// 4. HTTP Cache (godeep.db hash table used by GoFar's httpcache.go)
+	// 4. HTTP Cache (godeep.db hash table used by Gomium's httpcache.go)
 	now := time.Now().UTC()
 	freshUntil := now.Add(15 * time.Minute)
 	updatedStr := now.Format(time.RFC3339Nano)

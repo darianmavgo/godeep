@@ -21,7 +21,7 @@ type Used struct {
 var sideNames = [4]string{"top", "right", "bottom", "left"}
 
 // Computed is the value getComputedStyle gives for a property (CSSOM 9), with
-// used the element's box, nil if it has none. It is "" for a property GoFar
+// used the element's box, nil if it has none. It is "" for a property Gomium
 // doesn't know.
 func (st *Style) Computed(prop string, used *Used) string {
 	if strings.HasPrefix(prop, "--") {

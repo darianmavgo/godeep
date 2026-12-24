@@ -106,7 +106,7 @@ Apps rarely set individual pixels. They describe shapes, curves, text and transf
 | Vector toolkit: paths with curves, anti-aliased lines, circles, rings, rounded rectangles, gradients, alpha masks (`golang.org/x/image/vector`) | ✅ 2026-12-01 16:14 | ◐ not run natively | `kernel/gpu/draw.go`; `gpu demo` screenshot |
 | `gpu demo`: every primitive animated full screen | ✅ 2026-12-01 16:14: 129 fps at 1024x768 on 8 cores (5.8 ms draw, 1.8 ms present per frame) | ◐ not run natively | `gpu demo 3` output |
 | Tear-free animation | ⬜ (no vsync; captures can show tearing) | ✅ 2026-12-16 14:55, through DCP (layer 2) | |
-| HTML/CSS rendering (GoFar engine on `tdewolff/canvas`) | ◐ 2026-11-30 20:18, full screen | ⬜ | `apps/gofar`, `browse` |
+| HTML/CSS rendering (Gomium engine on `tdewolff/canvas`) | ◐ 2026-11-30 20:18, full screen | ⬜ | `apps/gomium`, `browse` |
 | Immediate-mode widgets (Gio: buttons, lists, text, Material), drawn on the CPU | ◐ 2026-12-09: `third_party/gioui` `cpurender` and `pkg/gioapp` host-tested; Cmd+D opens a demo. Not seen in the Parallels window | ◐ a native boot is built to open the demo (`desktop -g 1`); not run on the Mac | [`GUI.md`](GUI.md) §9 |
 | Declarative UI from godeep.db (GDL): the top bar drawn from `bar.gdl` in the style's font, with Nerd Font icons when the font has them | ◐ 2026-12-09: host-tested through the real layout/paint/raster on the db style. Not seen in the VM window | ◐ not run natively | [`GDL.md`](GDL.md) |
 | Text shaping for proportional and complex scripts | ⬜ | ⬜ | |

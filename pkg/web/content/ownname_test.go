@@ -14,7 +14,7 @@ import (
 )
 
 // Requests to the host where people sign in to Google, those that its pages
-// make to others, and the scripts there have GoFar's own name. Elsewhere it
+// make to others, and the scripts there have Gomium's own name. Elsewhere it
 // is the one that was chosen.
 func TestOwnNameWhereItIsWanted(t *testing.T) {
 	var mu sync.Mutex
@@ -26,7 +26,7 @@ func TestOwnNameWhereItIsWanted(t *testing.T) {
 			seen[r.Host+r.URL.Path] += " +hints"
 		}
 		mu.Unlock()
-		tell := `<script>fetch("/said?" + [navigator.userAgent.includes("GoFar"), typeof chrome, navigator.userAgentData === undefined, navigator.vendor])</script>`
+		tell := `<script>fetch("/said?" + [navigator.userAgent.includes("Gomium"), typeof chrome, navigator.userAgentData === undefined, navigator.vendor])</script>`
 		switch r.Host + r.URL.Path {
 		case "accounts.google.com/":
 			_, _ = w.Write([]byte(`<!doctype html><script src="http://static.test/own.js"></script><img src="http://static.test/own.png"><iframe src="http://frame.test/own"></iframe><iframe srcdoc="<p>x"></iframe>` + tell))
@@ -66,11 +66,11 @@ func TestOwnNameWhereItIsWanted(t *testing.T) {
 		"site.test/sent":           chosen,
 		"static.test/in.js":        chosen,
 		"site.test said":           "false,object,false,Google%20Inc.",
-		"accounts.google.com/":     fetch.GoFarUserAgent,
+		"accounts.google.com/":     fetch.GomiumUserAgent,
 		"accounts.google.com said": "true,undefined,true,",
-		"static.test/own.js":       fetch.GoFarUserAgent,
-		"static.test/own.png":      fetch.GoFarUserAgent,
-		"frame.test/own":           fetch.GoFarUserAgent,
+		"static.test/own.js":       fetch.GomiumUserAgent,
+		"static.test/own.png":      fetch.GomiumUserAgent,
+		"frame.test/own":           fetch.GomiumUserAgent,
 		"frame.test said":          "true,undefined,true,",
 	} {
 		got, ok := seen[at]

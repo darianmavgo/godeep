@@ -16,7 +16,7 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/apps/deskmode"
-	"godeep/apps/gofar/gofargio"
+	"godeep/apps/gomium/gomiumgio"
 	"godeep/apps/keybind"
 	"godeep/kernel/dev"
 	"godeep/kernel/font"
@@ -656,7 +656,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				wctx := dk.windowContext(dk.m.FocusedNow())
 				if m, ok := prof.Lookup(e, wctx); ok {
 					if m.HasSend {
-						// Let non-terminal GUI apps (GoFar, Doc, etc.) receive the shortcut directly.
+						// Let non-terminal GUI apps (Gomium, Doc, etc.) receive the shortcut directly.
 						return wctx.IsTerminal
 					}
 					if elsewhere := m.Action == "none" && m.Rule.Action != "none" && m.Rule.FallbackAction != "none"; !elsewhere {
@@ -1261,7 +1261,7 @@ var menuApps = []deskApp{
 	{"Screenshots", "The pictures taken (screenshot)", func(ctx context.Context, dk *desktop) { dk.openShots(ctx, "") }},
 	{"Doc", "The latest document, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
 	{"Edit", "Code and notes editor (edit)", func(ctx context.Context, dk *desktop) { dk.openEdit(ctx, "/ram/scratch.txt") }},
-	{"GoFar", "Web browser (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofargio.HomeURL) }},
+	{"Gomium", "Web browser (gomium)", func(ctx context.Context, dk *desktop) { dk.openGomium(ctx, gomiumgio.HomeURL) }},
 	{"Sqliter", "Tables of SQLite files (sqliter)", func(ctx context.Context, dk *desktop) { dk.openSqliter(ctx, sqliterHome) }},
 	{"Agy", "OS-native AI sidecar (agy-ui)", func(ctx context.Context, dk *desktop) { dk.openAgy(ctx) }},
 	{"Bluetooth", "Devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
@@ -1288,6 +1288,9 @@ var menuApps = []deskApp{
 
 // findApp is the app called name, or nil.
 func findApp(name string) *deskApp {
+	if strings.EqualFold(name, "GoFar") {
+		name = "Gomium" // in modes and keys that people made before 2026-12-24
+	}
 	for i := range menuApps {
 		if strings.EqualFold(menuApps[i].name, name) {
 			return &menuApps[i]
@@ -1296,13 +1299,13 @@ func findApp(name string) *deskApp {
 	return nil
 }
 
-// openGoFar opens a GoFar window on target.
-func (dk *desktop) openGoFar(ctx context.Context, target string) {
-	err := openGoFarWindow(ctx, dk.env, target, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
+// openGomium opens a Gomium window on target.
+func (dk *desktop) openGomium(ctx context.Context, target string) {
+	err := openGomiumWindow(ctx, dk.env, target, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
 		return dk.openGioApp(name, mk)
 	})
 	if err != nil {
-		_ = dk.m.SetOverlay(ctx, "GoFar", []string{"", "  " + err.Error()})
+		_ = dk.m.SetOverlay(ctx, "Gomium", []string{"", "  " + err.Error()})
 	}
 }
 

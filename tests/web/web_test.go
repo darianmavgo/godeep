@@ -1,10 +1,10 @@
 //go:build web
 
-// Package web runs GoFar's window against real websites over this computer's
+// Package web runs Gomium's window against real websites over this computer's
 // real network (docs/Testing.md), each drawn to a PNG.
 //
 //	go test -tags web -v -count=1 ./tests/web/        (make check-web)
-//	GOFAR_SHOTS=DIR keeps the screenshots in DIR
+//	GOMIUM_SHOTS=DIR keeps the screenshots in DIR
 //
 // Each test uses a godeep.db of its own in a temporary directory: the
 // user's is never touched. Sites change, so the checks are what any page
@@ -35,7 +35,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
-	"godeep/apps/gofar/gofargio"
+	"godeep/apps/gomium/gomiumgio"
 	"godeep/fs/hostdir"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
@@ -149,8 +149,8 @@ func (m *meter) take() (full, not int, read int64) {
 	return
 }
 
-// newWindow is GoFar's window on u, with a fresh godeep.db and a counted network.
-func newWindow(t *testing.T, u string) (*gofargio.Window, *meter) {
+// newWindow is Gomium's window on u, with a fresh godeep.db and a counted network.
+func newWindow(t *testing.T, u string) (*gomiumgio.Window, *meter) {
 	t.Helper()
 	vol, err := hostdir.Open(t.TempDir())
 	if err != nil {
@@ -161,7 +161,7 @@ func newWindow(t *testing.T, u string) (*gofargio.Window, *meter) {
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
 	th.Palette.Bg = th.Palette.Fg // dark: the desktop's default
-	w := gofargio.New(th, gofargio.Options{
+	w := gomiumgio.New(th, gomiumgio.Options{
 		Fetcher: &fetch.Fetcher{Client: &http.Client{Timeout: 30 * time.Second, Transport: m}, UserAgent: fetch.ResolveUserAgent("chrome")},
 		Store:   settings.Open(vol),
 		Go:      func(_ string, fn func()) { go fn() },
@@ -170,7 +170,7 @@ func newWindow(t *testing.T, u string) (*gofargio.Window, *meter) {
 	return w, m
 }
 
-// TestWebWindow draws each site in GoFar's window, as the desktop shows
+// TestWebWindow draws each site in Gomium's window, as the desktop shows
 // it, and checks the page has a title and the picture isn't empty.
 func TestWebWindow(t *testing.T) {
 	for _, s := range sites {
@@ -198,7 +198,7 @@ func TestWebWindow(t *testing.T) {
 // save keeps a picture of the window.
 func save(t *testing.T, img image.Image, name string) {
 	t.Helper()
-	dir := os.Getenv("GOFAR_SHOTS")
+	dir := os.Getenv("GOMIUM_SHOTS")
 	if dir == "" {
 		dir = t.TempDir()
 	}
@@ -247,7 +247,7 @@ func TestWebTabs(t *testing.T) {
 
 // draw lays the window out until its loads settle (2 s without news)
 // and returns the last frame.
-func draw(t *testing.T, w *gofargio.Window, size image.Point, limit time.Duration) *image.RGBA {
+func draw(t *testing.T, w *gomiumgio.Window, size image.Point, limit time.Duration) *image.RGBA {
 	t.Helper()
 	var (
 		router input.Router
