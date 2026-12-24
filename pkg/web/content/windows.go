@@ -16,6 +16,10 @@ import (
 // their own, so all they share is here, and what the browser is to do for them
 // waits in Take.
 type Windows struct {
+	// AllowPopups lets scripts open windows without a click, for tests. It is
+	// set before the first page is loaded.
+	AllowPopups bool
+
 	mu    sync.Mutex
 	last  int
 	group int
@@ -350,7 +354,7 @@ func (p *Page) openWindow(to, name string, apart bool, post *FormSubmission) int
 		}
 	}
 	w.ws.mu.Unlock()
-	if p.noPopups || !p.spend() {
+	if p.noPopups || !p.spend() && !w.ws.AllowPopups {
 		w.ws.ask(WindowAsk{Do: WindowBlocked, Window: w.top(), URL: to, Post: post})
 		p.Console = append(p.Console, ConsoleEntry{Level: "warn", Text: "Blocked a pop-up: " + to})
 		return noWindow

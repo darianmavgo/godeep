@@ -40,6 +40,7 @@ type frameSource struct {
 	base                        *url.URL // nil: url
 	origin                      string
 	noScripts                   bool
+	header                      http.Header
 	inherits                    bool // it is markup of the page around it, and so of its origin
 }
 
@@ -221,6 +222,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		VideoDecoder:   p.videoDecoder,
 		MediaLog:       p.mediaLog,
 		ReferrerPolicy: src.referrerPolicy,
+		Header:         src.header,
 		NoJS:           src.noScripts,
 		WallClock:      p.wallClock,
 		DarkMode:       dark && p.darkModeSet,

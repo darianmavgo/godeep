@@ -1033,6 +1033,14 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 			}
 		}
 	}
+	if n.Parent != nil && n.Parent.Type == dom.TypeDocument { // it fills the window
+		if targetW == 0 && !n.HasAttr("width") {
+			targetW = p.viewportW
+		}
+		if targetH == 0 && !n.HasAttr("height") {
+			targetH = p.viewportH
+		}
+	}
 	hash, uses := hashSVG(n, p.Styles)
 	seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH}
 	if seen.slow = p.svgCache[n].slow; p.svgCache[n] == seen && !uses {
@@ -2792,7 +2800,11 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 			})
 		})
 		source := frameSource{url: finalURL, origin: iframeOrigin}
-		if ct := strings.ToLower(res.Header.Get("Content-Type")); ct == "" || strings.Contains(ct, "html") {
+		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
+		if xml {
+			source.header = http.Header{"Content-Type": res.Header["Content-Type"]}
+		}
+		if ct := strings.ToLower(res.Header.Get("Content-Type")); ct == "" || xml || strings.Contains(ct, "html") {
 			source.markup = string(res.Body)
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
 		}
