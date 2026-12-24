@@ -101,7 +101,7 @@ func TestEditEmpty(t *testing.T) {
 func TestEditByScript(t *testing.T) {
 	p := loadHTML(t, editPage+`<input id=i value=abc><div id=n contenteditable>a<span contenteditable=false>no</span>b</div>`)
 	evals(t, p, [][2]string{
-		{`h.focus(); getSelection().anchorNode.id + getSelection().anchorOffset`, "h0"},
+		{`h.focus(); getSelection().anchorNode === h.firstChild && getSelection().anchorOffset`, "0"},
 		{`document.execCommand("insertText", false, "x"); h.innerHTML`, "xone two"},
 		{`i.focus(); i.select(); document.execCommand("insertText", false, "new") + i.value`, "truenew"},
 		{`i.setSelectionRange(1, 2); document.execCommand("delete"); i.value`, "nw"},

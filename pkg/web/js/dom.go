@@ -491,6 +491,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 			FieldCommand(n *dom.Node, kind, text string) bool
 		})
 		return ok && host.FieldCommand(n, toStr(arg(1)), toStr(arg(2))), nil
+	case "editContext": // the element has one, or not
+		if n != nil {
+			n.EditContext = arg(1) == true
+		}
+		return nil, nil
 	case "designMode":
 		if arg(1) == true {
 			n.SetAttr("designmode", "on")

@@ -20,6 +20,8 @@ import (
 func EditHost(n *dom.Node) (host *dom.Node) {
 	for ; n != nil; n = n.Parent {
 		switch {
+		case n.EditContext:
+			host = n
 		case n.Type == dom.TypeElement && n.HasAttr("contenteditable"):
 			switch strings.ToLower(n.Get("contenteditable")) {
 			case "", "true", "plaintext-only":
@@ -35,7 +37,9 @@ func EditHost(n *dom.Node) (host *dom.Node) {
 }
 
 // TakesText reports whether n is written in: a field, or a part of the page.
-func TakesText(n *dom.Node) bool { return isEditableNode(n) || n != nil && EditHost(n) == n }
+func TakesText(n *dom.Node) bool {
+	return isEditableNode(n) || n != nil && (n.EditContext || EditHost(n) == n)
+}
 
 // area is what is known of the caret in the part of the page that is edited.
 type area struct {
@@ -413,7 +417,7 @@ func (p *Page) areaCaret() {
 		host = p.FocusedByScript()
 	}
 	at := p.sel.focus
-	if host == nil || at.n == nil || EditHost(host) != host {
+	if host == nil || host.Tag == "canvas" || at.n == nil || EditHost(host) != host {
 		return
 	}
 	if !contains(p.Doc, at.n) { // a script has replaced what it was in
@@ -603,7 +607,7 @@ func (p *Page) CaretIn(n *dom.Node) (c Caret, ok bool) {
 		c.Room = [4]float64{x, y, w, h}
 		return c, true
 	}
-	if EditHost(n) != n {
+	if EditHost(n) != n || n.Tag == "canvas" {
 		return c, false
 	}
 	if c.X, c.Y, c.H, ok = p.AreaCaret(); !ok {
