@@ -75,6 +75,8 @@
     _int.__userHover(was, el, init, button, was && was.isConnected ? from(was, init) : init);
   };
   const idOf = (n) => (n == null ? 0 : n[ID] || 0);
+  // take makes a node of a frame, which is to be put somewhere here, this page's.
+  const take = (n) => { if (n && (n[ID] ? _int.__movedTo(n) : _int.__isFar(n))) _int.__take(n); return n; };
   const need = (n, what) => {
     const id = idOf(n);
     if (!id) throw new TypeError("Failed to execute '" + what + "': parameter is not of type 'Node'.");
@@ -575,7 +577,7 @@
       const id = checkNode(this);
       if (this[NT] === 9) return null;
       const there = _int.__movedTo(this);
-      if (there && _int.__farNode(id)) return there.ownerDocument;
+      if (there) return there.ownerDocument;
       return otherDocuments ? wrap(rawD("owner", id)) : g.document;
     }
     get parentNode() { return wrap(rawD("parentNode", checkNode(this))); }
@@ -619,7 +621,7 @@
     insertBefore(c, ref) {
       if (farThis(this)) return this.insertBefore(c, ref);
       checkNode(this);
-      need(c, "insertBefore");
+      need(take(c), "insertBefore");
       let who = null, added, prevSib, oldWho = null, oldParent, oldPrev, oldNext;
       if (observing) {
         const frag = c[NT] === 11;
@@ -662,7 +664,7 @@
     replaceChild(n, old) {
       if (farThis(this)) return this.replaceChild(n, old);
       checkNode(this);
-      need(n, "replaceChild"); need(old, "replaceChild");
+      need(take(n), "replaceChild"); need(old, "replaceChild");
       const frag = n.nodeType === 11;
       const fragKids = frag ? kidsOf(n) : null;
       const who = watched(this, "childList");
@@ -716,7 +718,7 @@
   Object.assign(Node.prototype, consts);
   define(g, "Node", Node);
 
-  const toNodes = (args) => args.map((a) => (a instanceof Node ? a : g.document.createTextNode(String(a))));
+  const toNodes = (args) => args.map((a) => (take(a) instanceof Node ? a : g.document.createTextNode(String(a))));
   const oneNode = (args) => {
     const ns = toNodes(args);
     if (ns.length === 1) return ns[0];
@@ -3001,6 +3003,7 @@
     }
     getElementsByName(n) { return this.querySelectorAll("[name=\"" + String(n).replace(/"/g, "\\\"") + "\"]"); }
     importNode(n, deep) {
+      if (farThis(n) && n.nodeType !== 9) n = take(n.cloneNode(!!deep));
       need(n, "importNode");
       if (n[NT] === 9) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.", "NotSupportedError");
       const clone = wrap(rawD("clone", n[ID], !!deep));
@@ -3026,7 +3029,7 @@
       }
       return e.all;
     }
-    adoptNode(n) { need(n, "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
+    adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
     get defaultView() { return this === g.document ? g : null; }
     get activeElement() { return focused && focused.isConnected ? focused : this.body; }
     hasFocus() { return !unseen && !(outside ?? g.parent !== g); }
