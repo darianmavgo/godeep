@@ -15,7 +15,7 @@ import (
 // What is typed in the address while a page loads is still there when the page
 // has come, in the real window with its keys, until Enter or Escape.
 func TestTypingWhileAPageLoads(t *testing.T) {
-	arrive := make(chan struct{})
+	arrive, goOn := make(chan struct{}), make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/html")
 		switch r.URL.Path {
@@ -23,7 +23,9 @@ func TestTypingWhileAPageLoads(t *testing.T) {
 			<-arrive
 			_, _ = rw.Write([]byte("<!doctype html><title>slow</title><input autofocus><script>history.replaceState(0, '', '/moved')</script>"))
 		case "/on":
-			_, _ = rw.Write([]byte("<!doctype html><title>on</title><script>setTimeout(() => { location = '/last' }, 300)</script>"))
+			_, _ = rw.Write([]byte("<!doctype html><title>on</title><script>fetch('/go').then(() => { location = '/last' })</script>"))
+		case "/go":
+			<-goOn
 		default:
 			_, _ = rw.Write([]byte("<!doctype html><title>" + r.URL.Path + "</title><p>page"))
 		}
@@ -31,6 +33,8 @@ func TestTypingWhileAPageLoads(t *testing.T) {
 	defer srv.Close()
 	come := sync.OnceFunc(func() { close(arrive) })
 	defer come() // or the server never closes
+	further := sync.OnceFunc(func() { close(goOn) })
+	defer further()
 	var closed bool
 	win := New(theme(), localOptions(&closed), srv.URL+"/slow")
 	defer win.Closed()
@@ -103,6 +107,7 @@ func TestTypingWhileAPageLoads(t *testing.T) {
 	frames(func() bool { return true })
 	w.bar.SetCaret(w.bar.Len(), 0)
 	typing("hi")
+	further()
 	frames(func() bool { return !w.loading && w.title() == "/last" })
 	check("when the page went on", "hi")
 	w.goBack(-1)
