@@ -60,6 +60,39 @@ func TestNothingIsLeftUnpainted(t *testing.T) {
 	}
 }
 
+// Windows that draw in several places have those drawn, and nothing between.
+func TestFarAreasAreDrawnApart(t *testing.T) {
+	m, top := scene(12, 24, image.Pt(1600, 1000))
+	m.damage = m.screen.Bounds()
+	m.flush()
+	pix, stride := m.screen.Pix(), m.screen.Stride()
+	at := top.content().Min
+	caret, spinner := image.Rect(5, 5, 7, 45), image.Rect(700, 400, 760, 460)
+	for _, r := range []image.Rectangle{caret, spinner} {
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := 4 * r.Min.X; x < 4*r.Max.X; x++ {
+				top.shown[4*top.w*y+x] ^= 0x55
+			}
+		}
+		m.drawn.Add(r.Add(at))
+	}
+	between := image.Pt(300, 200).Add(at)
+	i := between.Y*stride + 4*between.X
+	was := pix[i]
+	pix[i] ^= 0xff
+	m.flush()
+	if pix[i] == was {
+		t.Error("what is between them was drawn")
+	}
+	pix[i] = was
+	got := append([]byte(nil), pix...)
+	m.damage = m.screen.Bounds()
+	m.flush()
+	if string(got) != string(pix) {
+		t.Error("the areas alone give another picture than all of it")
+	}
+}
+
 // A film in a window: 1080p on the Mac's panel.
 func BenchmarkWindowPresent(b *testing.B) {
 	for _, rad := range []int{0, 12} {

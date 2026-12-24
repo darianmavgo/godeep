@@ -205,6 +205,25 @@ func turnLine(runs []Run, left bool) {
 	}
 }
 
+// sideOf is where the block around n, a block in the flow, puts what is
+// narrower than itself: "center", "left" or "right", as <center> and the align
+// of a <div> say, or "" for where the text begins.
+func (e *engine) sideOf(n *dom.Node, st *css.Style) string {
+	up := parent(n)
+	if up == nil || up.Type != dom.TypeElement || st.Float == "left" || st.Float == "right" || outOfFlow(st) || strings.HasPrefix(st.Display, "inline") {
+		return ""
+	}
+	in := e.style(up)
+	if in == nil || in.Display == "flex" || in.Display == "inline-flex" || in.Display == "grid" || in.Display == "inline-grid" {
+		return ""
+	}
+	side, _ := strings.CutPrefix(in.AlignWord, "-webkit-")
+	if side == in.AlignWord {
+		return ""
+	}
+	return side
+}
+
 // fromRight reports whether n, a block in the flow, begins at the right side
 // of the block around it.
 func (e *engine) fromRight(n *dom.Node, st *css.Style) bool {

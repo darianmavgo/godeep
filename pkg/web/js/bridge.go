@@ -66,7 +66,9 @@ type Bridge struct {
 	*v8.Bridge
 	outer, inner *DOM
 	el           *dom.Node
-	puts         map[value.Value]bool // the inner functions that put a node somewhere
+	puts         map[value.Value]bool           // the inner functions that put a node somewhere
+	lent         [2]map[value.Value]value.Value // what does the same in the one page as in the other
+	passes       [2][]value.Value               // those of them that call the function they are called on
 }
 
 // Connect makes the page of inner the one in the iframe el of that of outer.
@@ -75,7 +77,7 @@ func Connect(outer, inner *DOM, el *dom.Node) (*Bridge, error) {
 	ctx, cancel := outer.r.taskCtx()
 	defer cancel()
 	a, b := outer.r, inner.r
-	br := &Bridge{v8.NewBridge(a.v8iso, b.v8iso), outer, inner, el, map[value.Value]bool{}}
+	br := &Bridge{Bridge: v8.NewBridge(a.v8iso, b.v8iso), outer: outer, inner: inner, el: el, puts: map[value.Value]bool{}}
 	id := value.FromInt64(int64(outer.ID(el)))
 	self, err := a.internal(ctx, "__wrap", id)
 	if err != nil {
@@ -121,7 +123,7 @@ func Connect(outer, inner *DOM, el *dom.Node) (*Bridge, error) {
 			br.puts[f] = true
 		}
 	}
-	br.Arg = br.adopt
+	br.Arg, br.Lend = br.adopt, br.lend
 	outer.bridges = append(outer.bridges, br)
 	return br, nil
 }
@@ -129,6 +131,7 @@ func Connect(outer, inner *DOM, el *dom.Node) (*Bridge, error) {
 // Close cuts the two off from each other. The iframe has an empty window then.
 func (b *Bridge) Close() {
 	b.Bridge.Close()
+	b.lent, b.passes = [2]map[value.Value]value.Value{}, [2][]value.Value{}
 	b.outer.bridges = slices.DeleteFunc(b.outer.bridges, func(x *Bridge) bool { return x == b })
 	ctx, cancel := b.outer.r.taskCtx()
 	defer cancel()

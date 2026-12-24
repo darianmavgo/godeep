@@ -89,6 +89,7 @@
   const wrapList = (ids) => ids.map(wrap);
   define(_int, "__rects", (els) => rawD("rects", els.map(idOf)));
   define(_int, "__wrap", wrap);
+  define(_int, "__rawD", rawD);
   define(_int, "__idOf", idOf);
 
   // ---- mutation observers ------------------------------------------------
@@ -1497,13 +1498,11 @@
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
     get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v; }
     set tabIndex(v) { setAttr(this, "tabindex", v); }
-    get isContentEditable() { return this.getAttribute("contenteditable") === "true" || this.getAttribute("contenteditable") === ""; }
-    get contentEditable() { return this.getAttribute("contenteditable") || "inherit"; }
-    set contentEditable(v) { setAttr(this, "contenteditable", v); }
     focus() {
       if (focused === this) return;
       const old = focused;
       setFocused(this);
+      _int.__focusedArea(this);
       if (old) { old.dispatchEvent(new FocusEvent("blur", { relatedTarget: this })); old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: this })); }
       this.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
       this.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
@@ -1587,15 +1586,15 @@
   html("HTMLPreElement", ["pre", "listing", "xmp"]);
   html("HTMLQuoteElement", ["blockquote", "q"], [["cite", "url"]]);
   html("HTMLOListElement", ["ol"], [["reversed", "bool"], ["start", "int"], ["type"]]);
-  html("HTMLUListElement", ["ul"]);
-  html("HTMLLIElement", ["li"], [["value", "int"]]);
+  html("HTMLUListElement", ["ul"], [["compact", "bool"], ["type"]]);
+  html("HTMLLIElement", ["li"], [["value", "int"], ["type"]]);
   html("HTMLDListElement", ["dl"]);
-  html("HTMLTableElement", ["table"]);
-  html("HTMLTableSectionElement", ["thead", "tbody", "tfoot"]);
-  html("HTMLTableRowElement", ["tr"]);
-  html("HTMLTableCellElement", ["td", "th"], [["colSpan", "int", "colspan"], ["rowSpan", "int", "rowspan"]]);
-  html("HTMLTableCaptionElement", ["caption"]);
-  html("HTMLTableColElement", ["col", "colgroup"]);
+  html("HTMLTableElement", ["table"], [["align"], ["bgColor", "", "bgcolor"], ["border"], ["cellPadding", "", "cellpadding"], ["cellSpacing", "", "cellspacing"], ["frame"], ["rules"], ["summary"], ["width"]]);
+  html("HTMLTableSectionElement", ["thead", "tbody", "tfoot"], [["align"], ["vAlign", "", "valign"]]);
+  html("HTMLTableRowElement", ["tr"], [["align"], ["bgColor", "", "bgcolor"], ["vAlign", "", "valign"]]);
+  html("HTMLTableCellElement", ["td", "th"], [["colSpan", "int", "colspan"], ["rowSpan", "int", "rowspan"], ["align"], ["bgColor", "", "bgcolor"], ["height"], ["noWrap", "bool", "nowrap"], ["vAlign", "", "valign"], ["width"]]);
+  html("HTMLTableCaptionElement", ["caption"], [["align"]]);
+  html("HTMLTableColElement", ["col", "colgroup"], [["align"], ["vAlign", "", "valign"], ["width"]]);
   html("HTMLHtmlElement", ["html"], [["version"]]);
   html("HTMLHeadElement", ["head"]);
   html("HTMLBodyElement", ["body"], [["aLink", "", "alink"], ["background"], ["bgColor", "", "bgcolor"], ["link"], ["text"], ["vLink", "", "vlink"]]);
@@ -1715,6 +1714,9 @@
           d.close = iframeDocClose;
         }
         Object.defineProperty(d, "defaultView", { get: () => ensureIframeWin(el), configurable: true });
+        const at = el.hasAttribute("srcdoc") ? "about:srcdoc" : "about:blank";
+        for (const k of ["URL", "documentURI"]) Object.defineProperty(d, k, { get: () => at, configurable: true });
+        Object.defineProperty(d, "location", { get: () => frameLocation(el), set: (v) => { frameLocation(el).href = v; }, configurable: true });
       }
       iframeDocs.set(el, d);
     }
@@ -1888,6 +1890,23 @@
     for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
     return w;
   }
+  // frameLocation is the address of a frame whose document scripts can't use,
+  // or don't have yet. They can send it somewhere else all the same.
+  const frameLocations = new WeakMap();
+  function frameLocation(el) {
+    let l = frameLocations.get(el);
+    if (l) return l;
+    const go = (v) => setAttr(el, "src", new g.URL(String(v), g.document.baseURI).href);
+    const read = (k) => {
+      if (__host("frameState", idOf(el)) === "other") throw new g.DOMException("Failed to read a named property '" + k + "' from 'Location': Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
+      const u = new g.URL(el.hasAttribute("srcdoc") ? "about:srcdoc" : "about:blank");
+      return k === "origin" ? "null" : u[k];
+    };
+    l = { assign: go, replace: go, reload() { go(el.src); }, toString() { return read("href"); } };
+    for (const k of ["href", "origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash"]) Object.defineProperty(l, k, { get: () => read(k), set: k === "href" ? go : undefined, enumerable: true, configurable: true });
+    frameLocations.set(el, l);
+    return l;
+  }
   // blankWin is the window of the empty page that is in an iframe at first.
   function blankWin(el) {
     let w;
@@ -1904,7 +1923,7 @@
       w.removeEventListener = iframeRemoveEventListener;
       w.dispatchEvent = iframeDispatchEvent;
       Object.defineProperty(w, "document", { get: () => ensureIframeDoc(el), configurable: true });
-      Object.defineProperty(w, "location", { get: () => g.location, configurable: true });
+      Object.defineProperty(w, "location", { get: () => frameLocation(el), set: (v) => { frameLocation(el).href = v; }, configurable: true });
       Object.defineProperty(w, "navigator", { get: () => g.navigator, configurable: true });
       Object.defineProperty(w, "crypto", { get: () => g.crypto, configurable: true });
       Object.defineProperty(w, "performance", { get: () => g.performance, configurable: true });
@@ -1943,7 +1962,7 @@
   html("HTMLProgressElement", ["progress"]);
   html("HTMLOutputElement", ["output"]);
   html("HTMLModElement", ["ins", "del"], [["cite", "url"], ["dateTime", "", "datetime"]]);
-  html("HTMLFontElement", ["font"]);
+  html("HTMLFontElement", ["font"], [["color"], ["face"], ["size"]]);
   html("HTMLUnknownElement", []);
 
 
@@ -2097,6 +2116,7 @@
     const write = (el, from, to, dir) => {
       const was = read(el), n = el.value.length;
       to = Math.min(to, n); from = Math.min(from, to);
+      _int.__inField = el === focused;
       rawD("setFieldSelection", el[ID], from, to, dir === "backward");
       const now = read(el);
       if (was[0] !== now[0] || was[1] !== now[1] || was[2] !== now[2]) news(el, true);
@@ -2288,7 +2308,7 @@
         g.location.hash = rawHref;
         return;
       }
-      if (typeof __host === "function") __host("navigate", a.href);
+      if (typeof __host === "function" && __host("follow", idOf(a), a.href) !== true) __host("navigate", a.href);
     }
   });
 
@@ -2799,7 +2819,6 @@
       return partly ? selected.intersectsNode(n) : n.parentNode !== null && selected.comparePoint(n.parentNode, nodeIndexInParent(n)) === 0 && selected.comparePoint(n.parentNode, nodeIndexInParent(n) + 1) === 0;
     }
     deleteFromDocument() { if (selected) selected.deleteContents(); }
-    modify() {}
     toString() { return selected && !selected.collapsed ? rawD("selectedText", 0) : ""; }
   }
   Object.defineProperty(Selection.prototype, "_must", { enumerable: false });
@@ -2810,6 +2829,7 @@
     selected = r;
     backward = back;
     if (told !== true) r ? rawD("select", idOf(selection.anchorNode), selection.anchorOffset, idOf(selection.focusNode), selection.focusOffset) : rawD("select", 0, 0, 0, 0);
+    if (r) _int.__picked(told);
     if (selectionNews) return;
     selectionNews = true;
     g.setTimeout(() => { selectionNews = false; g.document.dispatchEvent(new g.Event("selectionchange")); }, 0);
@@ -2930,8 +2950,6 @@
     get charset() { return "UTF-8"; }
     get inputEncoding() { return "UTF-8"; }
     get contentType() { return this[NS] === "xml" ? this[LN] : "text/html"; }
-    get designMode() { return "off"; }
-    set designMode(v) {}
     get dir() { return this.documentElement ? this.documentElement.dir : ""; }
     get location() { return this === g.document ? g.location : null; }
     set location(v) { g.location.href = v; }
@@ -2982,14 +3000,7 @@
     }
     elementFromPoint(x, y) { return wrap(rawD("elementAt", 0, +x, +y)); }
     elementsFromPoint(x, y) { const e = this.elementFromPoint(x, y); const out = []; for (let n = e; n; n = n.parentElement) out.push(n); return out; }
-    caretRangeFromPoint() { return null; }
-    caretPositionFromPoint() { return null; }
     getSelection() { return g.getSelection(); }
-    execCommand() { return false; }
-    queryCommandSupported() { return false; }
-    queryCommandEnabled() { return false; }
-    queryCommandState() { return false; }
-    queryCommandValue() { return ""; }
     exitFullscreen() { return Promise.resolve(); }
     exitPointerLock() {}
     open(...a) {

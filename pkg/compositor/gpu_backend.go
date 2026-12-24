@@ -75,20 +75,27 @@ func (b *GPUDisplayBackend) Submit(ctx context.Context, frame Frame) error {
 	dstStride := b.surf.Stride()
 	rowBytes := min(p.Stride, dstStride)
 	rows := min(b.size.Y, len(src)/p.Stride)
-	// only the damaged part changed (Frame.Damage)
-	d := frame.Damage.Intersect(image.Rect(0, 0, rowBytes/4, rows))
-	if d.Empty() {
+	// only the damaged parts changed (Frame.Damage)
+	f := b.filter
+	filtered := !f.plain() && src != nil && rowBytes >= 4*b.size.X && rows >= b.size.Y
+	var out gpu.Areas
+	for _, d := range frame.Damage {
+		if d = d.Intersect(image.Rect(0, 0, rowBytes/4, rows)); filtered && !d.Empty() {
+			d = f.Out(d, b.size)
+		}
+		out.Add(d)
+	}
+	if out.Empty() {
 		return nil
 	}
-	if f := b.filter; !f.plain() && src != nil && rowBytes >= 4*b.size.X && rows >= b.size.Y {
-		if d = f.Out(d, b.size); d.Empty() {
-			return nil
+	for _, d := range out.All() {
+		if filtered {
+			f.apply(dst, dstStride, src, p.Stride, d, b.size)
+		} else {
+			BlitRect(dst, dstStride, src, p.Stride, d)
 		}
-		f.apply(dst, dstStride, src, p.Stride, d, b.size)
-	} else {
-		BlitRect(dst, dstStride, src, p.Stride, d)
 	}
-	err := b.surf.Present(ctx, d)
+	err := gpu.PresentAreas(ctx, b.surf, out.All())
 	if err == nil {
 		select {
 		case b.vsync <- time.Now():

@@ -50,12 +50,22 @@ func (s *rotatedSurface) Pix() []byte             { return s.pix }
 func (s *rotatedSurface) Stride() int             { return 4 * s.w }
 
 func (s *rotatedSurface) Present(ctx context.Context, r image.Rectangle) error {
-	if r = r.Intersect(s.Bounds()); r.Empty() {
+	return s.PresentAreas(ctx, []image.Rectangle{r})
+}
+
+func (s *rotatedSurface) PresentAreas(ctx context.Context, damage []image.Rectangle) error {
+	var out []image.Rectangle
+	for _, r := range damage {
+		if r = r.Intersect(s.Bounds()); r.Empty() {
+			continue
+		}
+		turn(s.Surface.Pix(), s.Surface.Stride(), s.pix, 4*s.w, r, image.Pt(s.w, s.h), s.q)
+		out = append(out, turnRect(r, image.Pt(s.w, s.h), s.q))
+	}
+	if len(out) == 0 {
 		return nil
 	}
-	out := turnRect(r, image.Pt(s.w, s.h), s.q)
-	turn(s.Surface.Pix(), s.Surface.Stride(), s.pix, 4*s.w, r, image.Pt(s.w, s.h), s.q)
-	return s.Surface.Present(ctx, out)
+	return PresentAreas(ctx, s.Surface, out)
 }
 
 func turnSize(p image.Point, q int) image.Point {

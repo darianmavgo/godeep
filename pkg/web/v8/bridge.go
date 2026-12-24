@@ -24,6 +24,10 @@ type Bridge struct {
 	// an argument that a script of the other one calls f of to with.
 	Arg func(ctx context.Context, to int, f, v V) (V, bool)
 
+	// Lend, if set, may give a function of the other Isolate to call in the
+	// place of f of home, which a script calls on this, an object of its own.
+	Lend func(home int, f, this V) (V, bool)
+
 	ids   [2]map[uint64]V // the objects that something stands for
 	count uint64
 	dead  *graves
@@ -325,6 +329,11 @@ func (f *far) args(ctx Ctx, l []V) []V {
 }
 
 func (f *far) Call(ctx Ctx, this V, args []V) (v V, err error) {
+	if b := f.b; b.Lend != nil && !b.gone {
+		if own, ok := b.Lend(f.home, f.real, this); ok {
+			return b.iso[1-f.home].Call(ctx, own, this, args)
+		}
+	}
 	err = f.over(ctx, func(h *Isolate) (err error) {
 		v, err = h.Call(ctx, f.real, f.b.Into(f.home, this), f.args(ctx, args))
 		return

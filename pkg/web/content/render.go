@@ -67,9 +67,8 @@ type Options struct {
 	Store               *settings.Store                                                   // optional persistent profile store for origin localStorage
 	SessionStorage      map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast           *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
-	OnWindowOpen        func(url, target, features string) *PopupHandle                   // optional popup opener callback for window.open()
-	OpenerPostMessage   func(dataJSON, targetOrigin string)                               // optional popup -> opener postMessage callback
-	OnWindowClose       func()                                                            // optional callback invoked on window.close()
+	Window              *Window                                                           // optional: which of the browser's windows the page is for
+	Header              http.Header                                                       // of the answer that brought the document
 	Media               MediaProvider                                                     // optional real camera/mic provider
 	BindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
 	Sound               SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
@@ -84,8 +83,10 @@ type Options struct {
 	ParentPostMessage   func(dataJSON, targetOrigin string)                               // optional cross-frame postMessage callback for iframe sub-realms
 	base                *url.URL                                                          // for a document without an address of its own
 	origin              string                                                            // likewise; "" for that of the address
-	Opaque              bool                                                              // a sandbox whose origin is no other's
-	IframeDepth         int                                                               // nesting guard for sub-frame loading
+	onSpend             func()
+	noPopups            bool
+	Opaque              bool // a sandbox whose origin is no other's
+	IframeDepth         int  // nesting guard for sub-frame loading
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -136,6 +137,7 @@ type Page struct {
 	edits             map[*dom.Node]*edit
 	keyShift, keyCtrl bool                              // held with the key that scripts are told of
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
+	NewTab            bool                              // the press or release has the keys that open links in a new tab
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
 	chosen            map[weak.Pointer[dom.Node]]string // the file of each picture that has several
 	imageEvents       imageEvents
@@ -167,9 +169,6 @@ type Page struct {
 	swMu                sync.Mutex
 	nextSWID            int
 	sws                 map[int]*serviceWorker
-	popupsMu            sync.Mutex
-	nextPopupID         int
-	popups              map[int]*PopupHandle
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
 	soundDelay          time.Duration
@@ -199,9 +198,12 @@ type Page struct {
 	localStorage        map[string]string
 	sessionStorage      map[string]map[string]string
 	broadcast           *BroadcastBus
-	onWindowOpen        func(url, target, features string) *PopupHandle
-	openerPostMessage   func(dataJSON, targetOrigin string)
-	onWindowClose       func()
+	win                 *Window
+	usedAt              time.Time // the last click or key that no window was opened with
+	everUsed            bool
+	onSpend             func() // tells the page around it that a click is spent
+	noPopups            bool   // its sandbox forbids them
+	unseen              bool   // TickUnseen runs
 	scroll              scrolling
 	frames              map[*dom.Node]*frame // what the iframes show
 	fitting             bool                 // fitFrames runs
@@ -234,8 +236,10 @@ type Page struct {
 	noJS                bool // a sandbox without scripts
 	parsing             bool // the scripts of the document run
 
-	bubble  *bubble  // what is wrong with a field
-	entered struct { // a field that the person writes in, with its text before
+	shut    map[*dom.Node]bool // the iframes whose document can't be shown
+	area    area               // the caret in what is edited of the page
+	bubble  *bubble            // what is wrong with a field
+	entered struct {           // a field that the person writes in, with its text before
 		n    *dom.Node
 		text string
 	}
@@ -502,6 +506,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	markup = strings.TrimPrefix(markup, "\uFEFF")
 	var doc *dom.Node
+	if opt.Window != nil && abs == "about:blank" && opt.origin == "" {
+		opt.base, opt.origin = opt.Window.blank()
+	}
 	if opt.NoJS {
 		doc, err = dom.ParseNoScript(markup)
 	} else {
@@ -552,9 +559,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		store:               opt.Store,
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
-		onWindowOpen:        opt.OnWindowOpen,
-		openerPostMessage:   opt.OpenerPostMessage,
-		onWindowClose:       opt.OnWindowClose,
+		win:                 opt.Window,
+		onSpend:             opt.onSpend,
+		noPopups:            opt.noPopups,
 		bindWebRTC:          opt.BindWebRTC,
 		onUpdate:            opt.OnUpdate,
 		sound:               opt.Sound,
@@ -575,6 +582,12 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		opaque:              opt.Opaque,
 		spawn:               spawner(opt.Spawn),
+	}
+	if opt.Window != nil {
+		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
+			out.sessionStorage = opt.Window.session
+		}
+		opt.Window.enter(out, openerPolicy(opt, u))
 	}
 	if page, cross, ok := fetch.TopLevel(ctx); ok {
 		out.top, out.crossSiteFrame = page, cross

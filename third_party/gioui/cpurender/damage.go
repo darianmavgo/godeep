@@ -22,22 +22,23 @@ type item struct {
 	hash   uint64
 	area   image.Rectangle
 	handle any
-	n      uint64          // the image's version
-	part   image.Rectangle // of area, where that differs from the version before
+	n      uint64            // the image's version
+	parts  []image.Rectangle // of area, where that differs from the version before
 }
 
 // same reports whether b, of the frame after a's, paints what a did but for
-// b.part, if the image is another version.
+// b.parts, if the image is another version.
 func (a *item) same(b *item) bool {
 	return a.hash == b.hash && a.area == b.area && a.handle == b.handle && (a.n == b.n || a.n+1 == b.n)
 }
 
-// news is where b, which is the same as a, paints something else.
-func (a *item) news(b *item) image.Rectangle {
-	if a.n == b.n {
-		return image.Rectangle{}
+// news adds where b, which is the same as a, paints something else.
+func (a *item) news(b *item, add func(image.Rectangle)) {
+	if a.n != b.n {
+		for _, r := range b.parts {
+			add(r)
+		}
 	}
-	return b.part
 }
 
 type itemClip struct {
@@ -62,17 +63,18 @@ func mixAffine(h uint64, t f32.Affine2D) uint64 {
 // Forget makes the next Damage all of its bounds.
 func (r *Renderer) Forget() { r.known = false }
 
-// Damage is what frame changes of bounds since the frame Damage was last
-// given: outside it, Render would paint the same pixels again. It draws
+// Damage adds what frame changes of bounds since the frame Damage was last
+// given: outside that, Render would paint the same pixels again. It draws
 // nothing.
-func (r *Renderer) Damage(bounds image.Rectangle, frame *op.Ops) image.Rectangle {
+func (r *Renderer) Damage(bounds image.Rectangle, frame *op.Ops, add func(image.Rectangle)) {
 	r.items, r.was = r.was[:0], r.items
 	r.collect(bounds, frame)
 	if !r.known || bounds != r.bounds {
 		r.known, r.bounds = true, bounds
-		return bounds
+		add(bounds)
+		return
 	}
-	return r.changed(r.was, r.items)
+	r.changed(r.was, r.items, add)
 }
 
 func (r *Renderer) collect(bounds image.Rectangle, frame *op.Ops) {
@@ -165,9 +167,12 @@ func (r *Renderer) collect(bounds image.Rectangle, frame *op.Ops) {
 			}
 			if kind == matImage {
 				it.area = it.area.Intersect(cover(corners(t, f32.FRect(img.Rect.Sub(img.Rect.Min)))))
-				if it.n = version.N; !version.Part.Empty() {
+				it.n = version.N
+				for _, part := range version.Parts {
 					// Where it is stretched, a pixel shows in those next to it.
-					it.part = it.area.Intersect(cover(corners(t, f32.FRect(version.Part.Inset(-1)))))
+					if part = it.area.Intersect(cover(corners(t, f32.FRect(part.Inset(-1))))); !part.Empty() {
+						it.parts = append(it.parts, part)
+					}
 				}
 			}
 			if !it.area.Empty() {
@@ -202,36 +207,37 @@ func cover(lo, hi f32.Point) image.Rectangle {
 		int(math.Ceil(float64(hi.X))), int(math.Ceil(float64(hi.Y))))
 }
 
-// changed is the box around the items of a and b that aren't in both, in the
+// changed adds the areas of the items of a and b that aren't in both, in the
 // same order. What the others paint outside it is as it was.
-func (r *Renderer) changed(a, b []item) (d image.Rectangle) {
+func (r *Renderer) changed(a, b []item, add func(image.Rectangle)) {
 	for len(a) > 0 && len(b) > 0 && a[0].same(&b[0]) {
-		d = d.Union(a[0].news(&b[0]))
+		a[0].news(&b[0], add)
 		a, b = a[1:], b[1:]
 	}
 	for len(a) > 0 && len(b) > 0 && a[len(a)-1].same(&b[len(b)-1]) {
-		d = d.Union(a[len(a)-1].news(&b[len(b)-1]))
+		a[len(a)-1].news(&b[len(b)-1], add)
 		a, b = a[:len(a)-1], b[:len(b)-1]
 	}
 	const most = 1 << 18
 	if len(a)*len(b) > most {
 		if len(a) != len(b) {
 			for _, it := range a {
-				d = d.Union(it.area)
+				add(it.area)
 			}
 			for _, it := range b {
-				d = d.Union(it.area)
+				add(it.area)
 			}
-			return d
+			return
 		}
 		for i := range a {
 			if a[i].same(&b[i]) {
-				d = d.Union(a[i].news(&b[i]))
+				a[i].news(&b[i], add)
 			} else {
-				d = d.Union(a[i].area).Union(b[i].area)
+				add(a[i].area)
+				add(b[i].area)
 			}
 		}
-		return d
+		return
 	}
 	// The longest common subsequence: row i, column j is that of a[i:], b[j:].
 	w := len(b) + 1
@@ -254,17 +260,16 @@ func (r *Renderer) changed(a, b []item) (d image.Rectangle) {
 	for i < len(a) || j < len(b) {
 		switch {
 		case i < len(a) && j < len(b) && a[i].same(&b[j]):
-			d = d.Union(a[i].news(&b[j]))
+			a[i].news(&b[j], add)
 			i, j = i+1, j+1
 		case j == len(b) || i < len(a) && l[(i+1)*w+j] >= l[i*w+j+1]:
-			d = d.Union(a[i].area)
+			add(a[i].area)
 			i++
 		default:
-			d = d.Union(b[j].area)
+			add(b[j].area)
 			j++
 		}
 	}
-	return d
 }
 
 // blit draws img over area of dst, unscaled, with its top left at p.

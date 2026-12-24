@@ -183,6 +183,29 @@ func (ws *webState) reset() {
 	ws.pendingKey = ""
 }
 
+// pageOptions are those of a page in this tab.
+func (w *Tab) pageOptions(ctx context.Context, view viewSize, f *fetch.Fetcher, onPreview func(*image.NRGBA, string)) content.Options {
+	return content.Options{
+		ViewportWidth:  view.w,
+		ViewportHeight: view.h,
+		Fetcher:        f,
+		Store:          w.opt.Store,
+		Window:         w.seat,
+		BindWebRTC:     w.opt.BindWebRTC,
+		Sound:          w.opt.Sound,
+		SoundDelay:     w.opt.SoundDelay,
+		VideoDecoder:   w.opt.VideoDecoder,
+		WallClock:      true,
+		DarkMode:       true,
+		AsyncImages:    true,
+		OnUpdate:       w.poke,
+		OnPreview:      onPreview,
+		PreviewScale:   view.scale,
+		PixelRatio:     view.scale,
+		Spawn:          w.spawnFor(ctx, "gofar-subresource"),
+	}
+}
+
 // loadTarget resolves and loads target for a tab.
 // HTML/web targets (`http://`, `https://`, `godeep://`, `.html`/`.htm`, or HTML responses)
 // load through pkg/web/content (Blink DOM/CSS + QuickJS).
@@ -197,13 +220,18 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 		trimmed = HomeURL
 	}
 
+	if trimmed == "about:blank" {
+		p, lerr := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, view, f, onPreview))
+		return nil, p, nil, 0, trimmed, lerr
+	}
+
 	// 1. Built-in godeep:// pages.
 	if isBuiltInURL(trimmed) {
 		lower := strings.ToLower(trimmed)
 		if strings.HasPrefix(lower, "godeep://banquet/") {
 			trimmed = strings.TrimPrefix(trimmed, trimmed[:len("godeep://banquet/")])
 		} else {
-			p, n, lerr := loadBuiltInPage(ctx, trimmed, vw, vh, f, st, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gofar-subresource"))
+			p, n, lerr := loadBuiltInPage(ctx, trimmed, vw, vh, f, st, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gofar-subresource"), w.seat)
 			return nil, p, nil, n, trimmed, lerr
 		}
 	}
@@ -235,6 +263,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 	}
 
 	norm := normalizeAddressBarTarget(trimmed, existsLocal)
+	opt := w.pageOptions(ctx, view, f, onPreview)
 
 	// 3. HTTP / HTTPS web pages.
 	if strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
@@ -255,25 +284,9 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 			ct = res.Header.Get("Content-Type")
 			cd = res.Header.Get("Content-Disposition")
 		}
+		opt.Header = res.Header
 		loadRenderedHTML := func(markup string) (*content.Page, error) {
-			p, lerr := content.LoadHTMLWithOptions(ctx, finalURL, markup, content.Options{
-				ViewportWidth:  vw,
-				ViewportHeight: vh,
-				Fetcher:        f,
-				Store:          st,
-				BindWebRTC:     w.opt.BindWebRTC,
-				Sound:          w.opt.Sound,
-				SoundDelay:     w.opt.SoundDelay,
-				VideoDecoder:   w.opt.VideoDecoder,
-				WallClock:      true,
-				DarkMode:       true,
-				AsyncImages:    true,
-				OnUpdate:       w.poke,
-				OnPreview:      onPreview,
-				PreviewScale:   view.scale,
-				PixelRatio:     view.scale,
-				Spawn:          w.spawnFor(ctx, "gofar-subresource"),
-			})
+			p, lerr := content.LoadHTMLWithOptions(ctx, finalURL, markup, opt)
 			if p != nil {
 				status := res.StatusCode
 				if status == 0 {
@@ -338,22 +351,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 		if strings.HasPrefix(norm, "file:") {
 			pageURL = withFragment(pageURL, norm)
 		}
-		p, lerr := content.LoadHTMLWithOptions(ctx, pageURL, string(raw), content.Options{
-			ViewportWidth:  vw,
-			ViewportHeight: vh,
-			PixelRatio:     view.scale,
-			Fetcher:        f,
-			Store:          st,
-			BindWebRTC:     w.opt.BindWebRTC,
-			Sound:          w.opt.Sound,
-			SoundDelay:     w.opt.SoundDelay,
-			VideoDecoder:   w.opt.VideoDecoder,
-			WallClock:      true,
-			DarkMode:       true,
-			AsyncImages:    true,
-			OnUpdate:       w.poke,
-			Spawn:          w.spawnFor(ctx, "gofar-subresource"),
-		})
+		p, lerr := content.LoadHTMLWithOptions(ctx, pageURL, string(raw), w.pageOptions(ctx, view, f, nil))
 		if p != nil {
 			p.PrependNetwork(content.NetworkEntry{
 				Kind:   "document",
@@ -827,30 +825,30 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		ws.cacheImg = image.NewNRGBA(image.Rect(0, 0, viewPx.X, viewPx.Y))
 	}
 	ws.cacheImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
-	var part image.Rectangle // of cacheImg, if no more than that is painted
+	var parts []image.Rectangle // of cacheImg, if no more than those are painted
+	whole := false
 	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
 		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, scale, ws.focused, ws.cacheScrollY)
 		if !ws.inner.part.Empty() {
-			part = ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
+			parts = append(parts, ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part))
 			ws.paints++
 		}
 		if len(ws.moved) > 0 { // the margin can wait for the end of it
 			begun := time.Now()
 			for _, r := range ws.moved {
-				part = part.Union(ws.page.PaintPart(ws.cacheImg, scale, r))
+				parts = append(parts, ws.page.PaintPart(ws.cacheImg, scale, r))
 			}
 			ws.page.MovedIn(time.Since(begun))
 		}
-		if ws.cacheScrollY != scrollPx || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused) {
-			part = ws.cacheImg.Rect
-		}
+		whole = ws.cacheScrollY != scrollPx || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused)
 	} else {
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
 		ws.paints++
-		part = ws.cacheImg.Rect
+		whole = true
 	}
-	whole := part == ws.cacheImg.Rect
-	part = part.Sub(ws.cacheImg.Rect.Min)
+	for i := range parts {
+		parts[i] = parts[i].Sub(ws.cacheImg.Rect.Min)
+	}
 	ws.cacheImg.Rect = image.Rect(0, 0, viewPx.X, viewPx.Y)
 
 	ws.box = ws.page.LayoutBox(viewCSSW, ws.focused)
@@ -869,7 +867,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	if whole {
 		ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
 	} else {
-		ws.cacheOp = ws.cacheOp.Changed(part)
+		ws.cacheOp = ws.cacheOp.Changed(parts...)
 	}
 	ws.cacheValid = true
 	ws.dirtyLayout = false
@@ -1228,6 +1226,11 @@ func (w *Tab) paintFocusedInput(gtx layout.Context, size image.Point, scale floa
 	ws := &w.web
 	ws.ring.shown = false
 	n := ws.focused
+	if c, ok := ws.page.CaretIn(n); ok {
+		ws.ring = fieldRing{shown: true, ink: c.Ink, field: c.Room, caret: [4]float64{c.X, c.Y, 1 / scale, c.H}}
+		w.paintRing(gtx, size, scale)
+		return
+	}
 	if n == nil || !isTextInput(n) || ws.box == nil {
 		return
 	}
@@ -1312,6 +1315,9 @@ func (w *Tab) drainPageSignals() {
 	}
 	if next := strings.TrimSpace(ws.page.PendingNav); next != "" {
 		ws.page.PendingNav = ""
+		if !content.MayGo(ws.page.URL, normalizeWebNav(ws.page, next)) {
+			return
+		}
 		// A page that goes on by itself, before the user has done anything in
 		// it, takes its place in the history: Back would only be sent on again.
 		if ws.page.PendingNavReplace || !ws.used {
@@ -1393,6 +1399,9 @@ func (w *Tab) nextWebEvent(gtx layout.Context) (event.Event, bool) {
 		key.Filter{Focus: tag, Name: "V", Required: key.ModShortcut, Optional: key.ModShift},
 		key.Filter{Focus: tag, Name: "Z", Required: key.ModShortcut, Optional: key.ModShift},
 		key.Filter{Focus: tag, Name: "Y", Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: "B", Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: "I", Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: "U", Required: key.ModShortcut},
 		transfer.TargetFilter{Target: tag, Type: "application/text"},
 		// Every other unmodified (or shifted) key: the printable ones
 		// type when no EditEvent comes for them (flushPendingKey).
@@ -1492,9 +1501,9 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				gtx.Execute(key.FocusCmd{Tag: tag})
 				docX := float64(e.Position.X) / scale
 				docY := float64(e.Position.Y)/scale + scrollY
-				extend := e.Modifiers.Contain(key.ModShift)
+				extend, newTab := e.Modifiers.Contain(key.ModShift), e.Modifiers.Contain(key.ModShortcut)
 				w.click(docX, docY, e.Modifiers, nil, func(p *content.Page, x, y float64, focused *dom.Node) content.ClickResult {
-					p.Extend = extend
+					p.Extend, p.NewTab = extend, newTab
 					return p.Press(x, y, focused)
 				})
 			}
@@ -1511,6 +1520,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 					p.CancelPress()
 					return content.ClickResult{}
 				}
+				p.NewTab = e.Modifiers.Contain(key.ModShortcut)
 				return p.Release(docX, docY, focused)
 			}, func(res content.ClickResult) { w.applyWebResult(res, e.Modifiers) })
 		}
@@ -1772,6 +1782,11 @@ func fieldKey(e key.Event) (ev content.KeyInputEvent, ok bool) {
 		if ev.Key = "Undo"; ev.Shift || e.Name == "Y" {
 			ev.Key = "Redo"
 		}
+	case "B", "I", "U":
+		if !e.Modifiers.Contain(key.ModShortcut) {
+			return ev, false
+		}
+		ev.Key = map[key.Name]string{"B": "Bold", "I": "Italic", "U": "Underline"}[e.Name]
 	default:
 		ev.Key = selectKeys[e.Name]
 	}
@@ -2240,6 +2255,9 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 	}
 	if res.Navigate != "" {
 		resolved := normalizeWebNav(ws.page, res.Navigate)
+		if !content.MayGo(ws.page.URL, resolved) {
+			return ""
+		}
 		if isYouTubeCardURL(resolved) && w.playYouTube(resolved) {
 			return resolved
 		}
@@ -2521,34 +2539,17 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	w.cancel = cancel
 	w.seq++
 	seq := w.seq
+	w.popups.asks = nil
 	w.web.previewImg = nil
 	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
 	w.bar.SetText(sub.URL)
 	f := w.webFetcher(ctx)
-	st := w.opt.Store
 	onPreview := w.previewCallback(ctx, seq)
 	w.opt.Go("gofar-post", func() {
 		start := time.Now()
 		view := w.awaitView(ctx)
-		page, err := content.LoadFormPost(ctx, sub, content.Options{
-			ViewportWidth:  view.w,
-			ViewportHeight: view.h,
-			Fetcher:        f,
-			Store:          st,
-			BindWebRTC:     w.opt.BindWebRTC,
-			Sound:          w.opt.Sound,
-			SoundDelay:     w.opt.SoundDelay,
-			VideoDecoder:   w.opt.VideoDecoder,
-			WallClock:      true,
-			DarkMode:       true,
-			AsyncImages:    true,
-			OnUpdate:       w.poke,
-			OnPreview:      onPreview,
-			PreviewScale:   view.scale,
-			PixelRatio:     view.scale,
-			Spawn:          w.spawnFor(ctx, "gofar-subresource"),
-		})
+		page, err := content.LoadFormPost(ctx, sub, w.pageOptions(ctx, view, f, onPreview))
 		finalURL := sub.URL
 		rawSize := 0
 		if page != nil {
@@ -2816,4 +2817,6 @@ func looksLikeDirectVideoURL(raw string) bool {
 
 // takesText reports whether what is typed goes to n: a text field, or the one
 // that has the focus in a frame.
-func takesText(n *dom.Node) bool { return isTextInput(n) || n != nil && n.Tag == "iframe" }
+func takesText(n *dom.Node) bool {
+	return isTextInput(n) || n != nil && n.Tag == "iframe" || content.TakesText(n)
+}

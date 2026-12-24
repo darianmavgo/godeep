@@ -373,6 +373,9 @@ func (p *Page) Close() error {
 	}
 	p.stopAsyncImages()
 	p.closeFrames()
+	if p.win != nil {
+		p.win.leave(p)
+	}
 	if p.broadcast != nil {
 		p.broadcast.Unregister(p)
 	}
@@ -1790,6 +1793,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "sessionGet":
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
+			sessionMu.Lock()
+			defer sessionMu.Unlock()
 			if v, ok := p.sessionBucket()[k]; ok {
 				return v, nil
 			}
@@ -1821,94 +1826,21 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
-	case "windowOpen":
-		rawURL := ""
-		target := "_blank"
-		features := ""
-		if len(a) > 1 {
-			rawURL = fmt.Sprint(a[1])
+	case "windowClose":
+		if len(a) < 2 {
+			p.closeWindow()
+			return nil, nil
 		}
-		if len(a) > 2 {
-			target = fmt.Sprint(a[2])
-		}
-		if len(a) > 3 {
-			features = fmt.Sprint(a[3])
-		}
-		resolved := rawURL
-		if rawURL != "" && !strings.EqualFold(rawURL, "about:blank") && p.Base != nil {
-			if u, err := url.Parse(rawURL); err == nil {
-				resolved = p.Base.ResolveReference(u).String()
-			}
-		}
-		p.popupsMu.Lock()
-		p.nextPopupID++
-		id := p.nextPopupID
-		if p.popups == nil {
-			p.popups = map[int]*PopupHandle{}
-		}
-		p.popupsMu.Unlock()
-		if p.onWindowOpen != nil {
-			if h := p.onWindowOpen(resolved, target, features); h != nil {
-				p.popupsMu.Lock()
-				p.popups[id] = h
-				p.popupsMu.Unlock()
-			}
-		}
-		return id, nil
-	case "popupPostMessage":
-		if len(a) >= 3 {
-			id := toIntAny(a[1])
-			dataJSON := fmt.Sprint(a[2])
-			targetOrigin := "*"
-			if len(a) > 3 && a[3] != nil {
-				targetOrigin = fmt.Sprint(a[3])
-			}
-			p.popupsMu.Lock()
-			h := p.popups[id]
-			p.popupsMu.Unlock()
-			if h != nil && h.PostMessage != nil {
-				h.PostMessage(dataJSON, targetOrigin)
-			}
-		}
-		return nil, nil
-	case "popupClose":
-		if len(a) >= 2 {
-			id := toIntAny(a[1])
-			p.popupsMu.Lock()
-			h := p.popups[id]
-			p.popupsMu.Unlock()
-			if h != nil && h.Close != nil {
-				h.Close()
-			}
-		}
-		return nil, nil
-	case "popupClosed":
-		if len(a) >= 2 {
-			id := toIntAny(a[1])
-			p.popupsMu.Lock()
-			h := p.popups[id]
-			p.popupsMu.Unlock()
-			if h != nil && h.IsClosed != nil {
-				return h.IsClosed(), nil
+		return p.windowHost(op, a[1:]), nil
+	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowShow", "windowWrite", "windowActive":
+		return p.windowHost(op, a[1:]), nil
+	case "follow":
+		if len(a) > 2 && p.JSDOM != nil {
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				return p.elsewhere(n, "", fmt.Sprint(a[2]), nil), nil
 			}
 		}
 		return false, nil
-	case "hasOpener":
-		return p.openerPostMessage != nil, nil
-	case "openerPostMessage":
-		if p.openerPostMessage != nil && len(a) > 1 {
-			targetOrigin := "*"
-			if len(a) > 2 && a[2] != nil {
-				targetOrigin = fmt.Sprint(a[2])
-			}
-			p.openerPostMessage(fmt.Sprint(a[1]), targetOrigin)
-		}
-		return nil, nil
-	case "windowClose":
-		if p.onWindowClose != nil {
-			p.onWindowClose()
-		}
-		return nil, nil
 	case "imageSrc":
 		if len(a) > 1 {
 			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
@@ -2612,6 +2544,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 			if next != "" && next != p.URL {
 				p.URL = next
+				if p.win != nil {
+					p.win.moved(p)
+				}
 				if u, err := url.Parse(next); err == nil {
 					p.Base = u
 					if b := p.Doc.First("base"); b != nil {
@@ -2662,7 +2597,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
 		p.Runtime.Begin()
 		rt := p.Runtime
-		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, origin: p.origin, noScripts: noFrameScripts(n)}, func() {
+		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
 			defer rt.Done()
 			fireLoad()
 		})
@@ -2733,6 +2668,8 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 					DurationMS: dur.Milliseconds(),
 					Error:      errMsg,
 				})
+				p.closeFrame(n)
+				p.shutFrame(n)
 				fireLoad()
 			})
 			return
@@ -2759,13 +2696,17 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 			source.markup = string(res.Body)
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
 		}
-		if refusesFrame(res.Header, finalURL, parentOrigin) {
+		refused := refusesFrame(res.Header, finalURL, parentOrigin)
+		if refused {
 			source.markup = ""
 		}
 		rt.Post(func() {
 			source.noScripts = noFrameScripts(n)
 			p.openFrame(n, source, func() {
 				defer rt.Done()
+				if refused {
+					p.shutFrame(n)
+				}
 				fireLoad()
 			})
 		})

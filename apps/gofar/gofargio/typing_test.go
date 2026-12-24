@@ -134,7 +134,8 @@ func TestSpinnerDrawsOnlyItself(t *testing.T) {
 		}
 		r.frame(16*time.Millisecond, w.webView)
 		first := !w.web.cacheValid || w.web.paints == 0
-		got := d.Damage(b, &r.ops)
+		var got image.Rectangle
+		d.Damage(b, &r.ops, func(r image.Rectangle) { got = got.Union(r) })
 		if !first && !got.Empty() && w.web.away == nil && w.web.margin.hi > 0 {
 			if around := image.Rect(570, 370, 710, 510); got.In(around) {
 				drawn++

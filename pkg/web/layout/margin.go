@@ -217,7 +217,7 @@ func (e *engine) flow(b *Box, segs []segment, st *css.Style, x, y, w, cbH float6
 			continue
 		}
 		if cst.Display == "inline-block" && child.W < cw {
-			switch st.TextAlign {
+			switch st.LineAlign() {
 			case "right":
 				shiftBox(child, cw-child.W, 0)
 			case "center":

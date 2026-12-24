@@ -169,7 +169,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	e.held = e.held[:mark]
 	atoms, turned := e.levels(atoms, held, block)
 	if len(atoms) == 0 || clamp != nil && *clamp <= 0 {
-		e.placeHeld(held, nil, x, y, maxW, block.TextAlign)
+		e.placeHeld(held, nil, x, y, maxW, block.LineAlign())
 		return nil
 	}
 	strutH, strutA, strutD := e.strut(block)
@@ -256,6 +256,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			cur = built{ascent: strutA, descent: strutD}
 		}
 		cur.settle()
+		cur.ends = force
 		if cur.height == 0 {
 			cur.ascent, cur.descent, cur.height = strutA, strutD, strutH
 		}
@@ -391,7 +392,10 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			ln.ellipsis(e, block, ln.maxW)
 		}
 		shift := 0.0
-		switch block.TextAlign {
+		if block.TextAlign == "justify" && !ln.ends && i < len(lines)-1 {
+			ln.justify(block, ln.maxW)
+		}
+		switch block.LineAlign() {
 		case "center":
 			if ln.maxW > ln.width {
 				shift = (ln.maxW - ln.width) / 2
@@ -436,7 +440,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		out = append(out, line)
 	}
 	e.inlines(out)
-	e.placeHeld(held, out, x, y, maxW, block.TextAlign)
+	e.placeHeld(held, out, x, y, maxW, block.LineAlign())
 	return out
 }
 
@@ -449,6 +453,7 @@ type built struct {
 	edges           float64 // the highest of what goes to the line's top or bottom
 	bottom          bool    // that goes to the bottom
 	over            []Run   // the spaces that hang past its end
+	ends            bool    // a <br> ends it
 }
 
 func (b *built) add(r Run) {

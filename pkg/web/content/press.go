@@ -56,7 +56,8 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	if p == nil || p.Doc == nil {
 		return res
 	}
-	p.press, p.sel.by = press{}, 0
+	p.press, p.sel.by, p.sel.put = press{}, 0, false
+	p.touched()
 	extend := p.Extend
 	p.Extend = false
 	if p.LayoutBox(p.viewportW, currentFocus) == nil {
@@ -115,9 +116,15 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		}
 		res.Focus = n
 	}
+	host := EditHost(target)
 	for cur := target; cur != nil; cur = cur.Up() {
 		switch {
 		case cur.Type != dom.TypeElement:
+		case cur == host:
+			focus(cur)
+			p.pressArea(cur, docX, docY)
+			res.Changed = true
+			return res
 		case isEditableNode(cur):
 			focus(cur)
 			p.pressField(cur, docX, docY, extend)
@@ -149,7 +156,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 			return res
 		case cur.Tag == "label" && p.labelTarget(cur) != nil: // the click gives it to that
 			return res
-		case takesFocus(cur):
+		case takesFocus(cur) && (host == nil || cur.Tag == "button"): // a link in what is edited doesn't
 			focus(cur)
 			return res
 		}
@@ -184,7 +191,7 @@ func takesFocus(n *dom.Node) bool {
 			return true
 		}
 	}
-	if isEditableNode(n) {
+	if TakesText(n) {
 		return true
 	}
 	_, err := strconv.Atoi(strings.TrimSpace(n.Get("tabindex")))
