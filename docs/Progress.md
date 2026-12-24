@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-627 capabilities of 141 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
+629 capabilities of 141 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -62,6 +62,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | HTTP cache in godeep.db's hash table (Chromium's logic, LRU at 4 GiB) | 2026-12-10 14:08 |  |  | Fixed: entries written in the same second were evicted in hash order (by the random URL port in TestCachedFetchEvicts, which made it flaky). used is now a millisecond clock that every write moves past the newest entry, so the write order is the LRU order; TestHashBurstEvictsInWriteOrder covers it. Tested on the host; not run on Parallels or the Mac. |
 | Hide outline sidebar by default | 2026-12-21 20:56 |  |  | Set showSide: false by default in apps/gofar/gofargio/tabs.go so GoFar opens full-width without the left OUTLINE pane; updated TestWebViewHoverURLPill coordinates; verified by go test -count=3 and nofakes |
 | JavaScript (goja) | 2026-12-10 13:42 |  |  | Page scripts run with goja on the parsed page before layout: DOM queries and edits, document.write, timers, load events, 3 s budget; host tests pass (-race x50). Not run on Parallels or the Mac yet; no events after load, fetch/XHR or ES modules. |
+| Only Chromium's behaviour | 2026-12-23 23:36 |  |  | Without a camera or microphone a page sees an empty device list and NotFoundError, not made-up devices; offline shows the error, not a stale copy; the Safari, Firefox, iPhone and ChromiumGo names and --impersonate are gone. Host tests pass; not run on Parallels or the Mac. |
 | Only Chromium's window | 2026-12-23 23:24 |  |  | The SQLite tables and the side panel (outline, links, images, history; Cmd+\) are out of the browser. A SQLite file named by a bookmark, history, a link or the address field opens in Sqliter. Host tests pass (gofargio, gofar, sqliter, sh); not run on Parallels or the Mac. |
 | Pop-ups and sign-in | 2026-12-23 21:37 |  | 2026-12-23 22:06 | Mac, d6480f70, local pages: a click opens a pop-up, its message reaches the opener, sessionStorage is copied, it closes itself; one without a click is blocked and the bar's Open button opens it; godeep:// and file:// are refused from a web page. Ten tabs: typing 58 ms (55 with one), 0.2 cores (0.1). Left: real sign-in pages with a pop-up |
 | QR code sign-in (Facebook) | 2026-12-23 18:34 |  |  | Assigning an address to window.location (also location, self.location, top.location) goes there: it replaced the location object with a string and went nowhere, so Facebook's QR login stopped without an error after the code was approved. On the Mac (c10a0f20) a page that assigns window.location goes to the new address. Tests: TestAssignToLocation, TestSignInApprovedOnAnotherDevice. Not tested with a real Facebook sign-in; needs Darian's account and phone |

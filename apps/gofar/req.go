@@ -25,7 +25,6 @@ type RequestOptions struct {
 	Method      string
 	Headers     [][2]string
 	Body        string
-	Impersonate string // "", "chrome", "firefox", "safari", "none"
 	UserAgent   string
 	HTTP3       bool
 	Insecure    bool
@@ -65,18 +64,7 @@ func (o RequestOptions) effectiveUA() string {
 	if o.UserAgent != "" {
 		return o.UserAgent
 	}
-	switch strings.ToLower(strings.TrimSpace(o.Impersonate)) {
-	case "", "chrome":
-		return fetch.ResolveUserAgent("chrome")
-	case "firefox":
-		return fetch.ResolveUserAgent("firefox")
-	case "safari":
-		return fetch.ResolveUserAgent("safari")
-	case "none", "off":
-		return fetch.DefaultUserAgent
-	default:
-		return fetch.ResolveUserAgent("chrome")
-	}
+	return fetch.ResolveUserAgent("chrome")
 }
 
 type gofarTransport struct {
@@ -249,9 +237,6 @@ func CachedReqFetch(st *settings.Store, c *http.Client, opts RequestOptions) fun
 
 		resp, err := c.Do(req)
 		if err != nil {
-			if have && !m.MustRevalidate && ctx.Err() == nil {
-				return e.Value, nil // offline: serve stale copy
-			}
 			return nil, err
 		}
 		if resp == nil {

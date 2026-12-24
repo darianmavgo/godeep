@@ -9,9 +9,9 @@ Gomium, and make it the purest Go port of Chromium possible. This is the list
 | # | What | Where | Chromium's way |
 |---|---|---|---|
 | ~~1~~ | Tracker and ad blocking by a list of 53 hosts | `pkg/web/fetch/adblock.go`, `fetch.go:134,564`, `transport.go:205`; turned on in `gofargio/tabs.go:62,86`, `apps/sh/browse.go:237` | every request a page makes is sent |
-| 2 | Made-up microphone, speaker and camera ("ChromiumGo Virtual …") | `pkg/web/js/prelude/30_bom.js:1195-1197,1221-1222` | without a device: an empty list, and `NotFoundError` |
-| 3 | Safari, Firefox and iPhone names; ChromiumGo's; Safari's as the default | `pkg/web/fetch/ua.go`, `content/js.go:1638`, `apps/gofar/req.go:70-78`, `cli.go` `--impersonate` | one name of its own |
-| 4 | A stale copy shown as if it were the page when the network is down | `apps/gofar/httpcache.go:38,218` | the "No internet" error |
+| ~~2~~ | Made-up microphone, speaker and camera ("ChromiumGo Virtual …") | `pkg/web/js/prelude/30_bom.js:1195-1197,1221-1222` | without a device: an empty list, and `NotFoundError` |
+| ~~3~~ | Safari, Firefox and iPhone names; ChromiumGo's; Safari's as the default | `pkg/web/fetch/ua.go`, `content/js.go:1638`, `apps/gofar/req.go:70-78`, `cli.go` `--impersonate` | one name of its own |
+| ~~4~~ | A stale copy shown as if it were the page when the network is down | `apps/gofar/httpcache.go:38,218` | the "No internet" error |
 | 5 | JSON and source pages with a header, badge, line numbers and colors | `gofargio/viewer.go`, `webview.go:327-334` | the text in one `<pre>`, as sent |
 | ~~6~~ | Navigator: OUTLINE, IMAGES, LINKS, HISTORY; Cmd+\\ and "Page outline" | `gofargio/gofargio.go:817-1010`, `chrome.go` | none |
 | 7 | Cyan bar over a loading page; "◌" in the tab's title | `gofargio/gofargio.go:773-815`, `chrome.go` `tabButton` | the throbber in the tab |
