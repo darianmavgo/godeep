@@ -2751,6 +2751,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.eventsHost(a[1:]), nil
 	case "lock":
 		return p.lockHost(a[1:]), nil
+	case "files":
+		return p.filesHost(a[1:]), nil
 	case "mediaEnumerate":
 		if p.media == nil {
 			return "[]", nil
