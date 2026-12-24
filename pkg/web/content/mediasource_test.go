@@ -77,40 +77,48 @@ const v=document.querySelector("video");
 </script>
 `
 
-const sourceBufferLog = `v.loadstart rs0 dNaN t0
-ms.sourceopen
-init dur 6.552 active 1 seekable 0.000-6.552
-v.durationchange rs1 d6.55 t0
-v.resize rs1 d6.55 t0
-v.loadedmetadata rs1 d6.55 t0
-all 0.000-6.532 el 0.000-6.532 6.552
-removed 0.000-1.005 6.552
-set 1 1
-v.durationchange rs1 d1.00 t0
-changed 1
-eos 1 0.000-1.000 el 0.000-1.000
-ms.sourceended
-v.play rs1 d1.00 t0
-v.waiting rs1 d1.00 t0
-v.loadeddata rs4 d1.00 t0
-v.canplay rs4 d1.00 t0
-v.playing rs4 d1.00 t0
-v.canplaythrough rs4 d1.00 t0
-v.pause rs4 d1.00 t+
-v.ended rs4 d1.00 t+
-ended at 1.000 1.000true
-again 0falsefalse
-v.seeking rs1 d1.00 t0
-v.play rs1 d1.00 t0
-v.waiting rs1 d1.00 t0
-moves
-done
-v.seeked rs4 d1.00 t0
-v.canplay rs4 d1.00 t0
-v.playing rs4 d1.00 t0
-v.canplaythrough rs4 d1.00 t0
-v.pause rs4 d1.00 t+
-v.ended rs4 d1.00 t+
-no durationchange
-no ended
-no timeupdate`
+const sourceBufferLog = `closed
+0 true
+again InvalidStateError
+updatestart true
+update false
+updateend false
+init 2.0 1 1 0.0-2.0
+updatestart false
+abort false
+updateend false
+aborted true
+updatestart true
+update false
+updateend false
+0.0-2.0
+offset TypeError
+window TypeError
+remove TypeError
+duration InvalidStateError
+updatestart true
+update false
+updateend false
+0.0-1.0
+updatestart true
+update false
+updateend false
+0.0-1.0 2.0-4.0  2.0
+updatestart true
+update false
+updateend false
+0.0-1.0 2.0-4.0 6.0-6.5
+0 Infinity
+0.0-6.5
+0.0-20.0  Infinity
+0.0-6.5
+ended 6.5
+open
+updatestart true
+error false
+updateend false
+3 ended
+removed
+closed NaN 0
+buffered InvalidStateError
+done`
