@@ -2737,9 +2737,11 @@
   define(_int, "__connected", connected);
 
   // Event path: node → parent → … → document → window.
-  _int.__eventParent = (t) => {
+  _int.__eventParent = (t, ev) => {
     if (t === g) return null;
-    if (t === g.document) return g;
+    // The load of a picture or script doesn't reach the window. Pages wait there
+    // for their own, and BBC's page adds one more listener each time it comes.
+    if (t === g.document) return ev && ev.type === "load" ? null : g;
     if (t instanceof ShadowRoot) return t._host;
     if (t instanceof Node) return t.parentNode;
     return null;

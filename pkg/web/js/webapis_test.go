@@ -731,3 +731,23 @@ func TestNoTouchHandlers(t *testing.T) {
 		t.Errorf("handlers %v", got)
 	}
 }
+
+// The load of an element is for the element and the document, not the window.
+func TestLoadStopsAtDocument(t *testing.T) {
+	p := loadPage(t, 1024, 768)
+	var got map[string]any
+	evalTo(t, p, `
+		let seen = "";
+		for (const [name, t] of [["window", window], ["document", document]])
+			for (const type of ["load", "error"]) t.addEventListener(type, () => { seen += name + " " + type + ","; }, true);
+		const img = document.createElement("img");
+		document.body.append(img);
+		for (const type of ["load", "error"]) img.dispatchEvent(new Event(type));
+		const own = seen;
+		seen = "";
+		window.dispatchEvent(new Event("load"));
+		return { own, window: seen };`, &got)
+	if got["own"] != "document load,window error,document error," || got["window"] != "window load," {
+		t.Errorf("%v", got)
+	}
+}
