@@ -18,7 +18,7 @@ func ceil(w float64) float64 { return math.Ceil(w*64) / 64 }
 // of min-content, max-content or fit-content. room is what fit-content may
 // take. It is st itself if there are none.
 func (e *engine) sized(n *dom.Node, st *css.Style, cbW, room float64) *css.Style {
-	if !st.Width.ByContent() && !st.MinWidth.ByContent() && !st.MaxWidth.ByContent() && !st.FlexBasis.ByContent() {
+	if !byContent(st) {
 		return st
 	}
 	auto := css.Length{}
@@ -58,6 +58,10 @@ func (e *engine) sized(n *dom.Node, st *css.Style, cbW, room float64) *css.Style
 		*l = css.Length{Unit: css.UnitPx, Value: max(0, w-chrome)}
 	}
 	return &cp
+}
+
+func byContent(st *css.Style) bool {
+	return st.Width.ByContent() || st.MinWidth.ByContent() || st.MaxWidth.ByContent() || st.FlexBasis.ByContent()
 }
 
 // with runs do while n has the style st.

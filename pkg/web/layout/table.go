@@ -363,7 +363,7 @@ func (t *table) measure(e *engine, cbW float64) {
 		if t.collapse {
 			more = c.border[1] + c.border[3] - c.st.BorderWidth[1] - c.st.BorderWidth[3]
 		}
-		least := max(0, e.minContentWidthUncached(c.node, cbW, false)+more)
+		least := max(0, e.leastItemWidth(c.node, cbW)+more)
 		most := max(least, e.intrinsicBorderBoxWidth(c.node, cbW)+more)
 		given := c.st.Width.Unit != css.UnitAuto && c.st.Width.Unit != css.UnitPercent
 		share := 0.0
