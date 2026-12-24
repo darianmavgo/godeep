@@ -57,6 +57,11 @@ see. Chrome runs without a window or sound, in a profile of its own. With
 `-write` the differences go to `pkg/web/mode/measured.txt`, whose first lines
 name the browser they were measured against.
 
+The tools take only Chrome 159.0.8154.113 (`webref.CheckChrome`), first from
+`Documents/chrome-for-tests/159.0.8154.113`, a copy of the installed one that
+Chrome's own updates don't touch. `-write` refuses any other version. To make
+the copy: `chrome.exe` and the folder of that version, side by side.
+
 Where Chromium and Google Chrome differ, Chromium's source decides: the brand
 "Google Chrome" is the one such row so far, so it always shows as a difference
 when measured against Google's browser.
@@ -64,7 +69,11 @@ when measured against Google's browser.
 ## What still differs
 
 `gomium --mode-gaps` is the list. The large ones: the TLS handshake (Go's, not
-BoringSSL's), the order of headers, HTTP/2's settings and the order of its
-pseudo headers, icons that webterm doesn't ask for, client hints about the
-screen and memory, and interfaces that scripts don't find (WebGPU, WebCodecs,
-WebUSB, WebHID).
+BoringSSL's), icons that webterm doesn't ask for, client hints about the screen
+and memory, and interfaces that scripts don't find (WebGPU, WebCodecs, WebUSB,
+WebHID).
+
+Requests go out through `pkg/web/wire`: Go's net/http does the work, and the
+package gives headers Chromium's order and letters and HTTP/2 its settings,
+windows, compression and priorities. `connection.sender` set to `go` leaves all
+of that to net/http.
