@@ -35,6 +35,7 @@ runs from it:
 | **`browser_settings`** | **every setting of every mode**: `mode`, `area`, `setting`, `platform` (`any`, or one row each for windows, macos and linux), `value`, `default_value`, `used`, `chromium_name`, `source` (the file of Chromium that says it), `note` |
 | `browser_settings_compared` | the same with a column for each mode; `same` says whether they differ |
 | `chromium162_vs_gomium162` (view) | the mode `chromium162` beside `gomium162`, what Gomium does today: `setting`, `platform`, `chromium162`, `gomium162`, `same`, `note`. What differs comes first; a setting that is only partly used isn't the same, whatever its value. Notes that begin with `measured` are what `tools/modecheck` saw on pages |
+| `browser_areas` | what each area is about (the first part of a setting's name), and how many settings it has |
 | `browser_measured` | every difference that was measured between a mode and the browser it is named after |
 
 `used` is one of `used`, `partly`, `not used yet` and `fixed` (no mode can change
@@ -82,7 +83,7 @@ or sound, in a profile of its own. With `-write` the differences go to
 `pkg/web/mode/measured/NAME.txt`, whose first lines name that browser. Its
 `-logs` compares what both log of their work (`BrowserLogs.md`).
 
-The rows `pinned.source` and `identity.brand` say which browser that is, and the
+The rows `compared_with.source` and `browser_identity.brand` say which browser that is, and the
 tools take no other version:
 
 - chromium162: a build of the Chromium project's own source. On Windows that is

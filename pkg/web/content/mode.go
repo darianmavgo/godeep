@@ -27,17 +27,17 @@ func (p *Page) modeForScripts() string {
 	b, _ := json.Marshal(map[string]any{
 		"own":      own,
 		"named":    ua == m.UserAgent(),
-		"identity": m.Under("identity."),
-		"hints":    m.Under("hints."),
+		"identity": m.Under("browser_identity."),
+		"hints":    m.Under("client_hints."),
 		"platform": m.Get("navigator.platform"),
 		"memory":   m.Int("navigator.device_memory"),
 		"gpc":      m.Bool("navigator.global_privacy_control"),
 		"quota":    m.Int("storage.quota_bytes"),
 		"local":    m.Int("storage.local_megabytes"),
-		"allowed":  m.Under("permission."),
+		"allowed":  m.Under("permission_answer."),
 		"runtime":  m.Bool("window.chrome.runtime"),
 		"graphics": m.Under("graphics."),
-		"network":  m.Under("network."),
+		"network":  m.Under("network_quality."),
 	})
 	return string(b)
 }

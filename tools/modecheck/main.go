@@ -138,7 +138,7 @@ func main() {
 	fmt.Printf("%d the same, %d different, in %d ways\n", same, len(keys)-same, len(order))
 	if *write {
 		var b strings.Builder
-		fmt.Fprintf(&b, "# Written by go run ./tools/modecheck -write: what differs, Chrome, Gomium, where.\n# reference: %s\n", as.Get("pinned.binary"))
+		fmt.Fprintf(&b, "# Written by go run ./tools/modecheck -write: what differs, Chrome, Gomium, where.\n# reference: %s\n", as.Get("compared_with.binary"))
 		for _, p := range order {
 			if aboutHere.MatchString(p.what) {
 				continue

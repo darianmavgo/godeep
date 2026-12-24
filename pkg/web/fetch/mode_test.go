@@ -32,7 +32,7 @@ func TestOwnNameInEveryMode(t *testing.T) {
 	if err := tab.AddMode(mode.Info{Name: "pretender", Parent: mode.Default}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tab.Set("pretender", "identity.user_agent", "Mozilla/5.0 Chrome/{major}.0.0.0 Pretender"); err != nil {
+	if err := tab.Set("pretender", "browser_identity.user_agent", "Mozilla/5.0 Chrome/{major}.0.0.0 Pretender"); err != nil {
 		t.Fatal(err)
 	}
 	for _, info := range tab.Modes {
@@ -44,12 +44,12 @@ func TestOwnNameInEveryMode(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
 		}}
 		f.SetMode(m)
-		for _, host := range strings.Fields(m.Get("identity.own_name_hosts")) {
+		for _, host := range strings.Fields(m.Get("gomium_identity.hosts")) {
 			if !f.wantsOwnName(&url.URL{Host: host}) {
 				t.Errorf("the table names %s, the code doesn't", host)
 			}
 		}
-		if n := len(strings.Fields(m.Get("identity.own_name_hosts"))); n != len(ownNameHosts) {
+		if n := len(strings.Fields(m.Get("gomium_identity.hosts"))); n != len(ownNameHosts) {
 			t.Errorf("the table has %d hosts, the code %d", n, len(ownNameHosts))
 		}
 		for _, host := range []string{"accounts.google.com", "site.test"} {
