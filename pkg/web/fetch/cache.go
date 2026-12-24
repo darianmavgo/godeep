@@ -84,6 +84,9 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 		return f.doHTTP(ctx, r, method, u)
 	}
 	key := u.String()
+	if strings.EqualFold(strings.TrimSpace(r.Mode), "cors") && Origin(u) != r.InitiatorOrigin {
+		key = "cors " + r.InitiatorOrigin + " " + r.credentials() + " " + key // the answer can be for this origin only
+	}
 	if res, ok := c.get(key, f.now()); ok {
 		return res, nil
 	}
@@ -135,7 +138,7 @@ func (f *Fetcher) store(c *lruCache, key string, res *Response, err error) {
 	if err != nil || res == nil {
 		return
 	}
-	if ttl, ok := cacheTTL(key, res); ok {
+	if ttl, ok := cacheTTL(key[strings.LastIndexByte(key, ' ')+1:], res); ok {
 		c.put(key, res, f.now().Add(ttl))
 	}
 }
@@ -198,9 +201,9 @@ func flightKey(r Request, u *url.URL) (string, bool) {
 	b.WriteString("\x00")
 	b.WriteString(dest)
 	b.WriteString("\x00")
-	if r.OmitCredentials {
-		b.WriteString("omit")
-	}
+	b.WriteString(r.credentials())
+	b.WriteString("\x00")
+	b.WriteString(r.InitiatorOrigin)
 	b.WriteString("\x00")
 	if r.Header != nil {
 		b.WriteString(r.Header.Get("Accept"))
@@ -342,6 +345,7 @@ func cloneResponse(res *Response, fromCache bool) *Response {
 		StatusCode: res.StatusCode,
 		Header:     res.Header.Clone(),
 		FromCache:  fromCache,
+		Type:       res.Type,
 	}
 	if res.Body != nil {
 		out.Body = append([]byte(nil), res.Body...)

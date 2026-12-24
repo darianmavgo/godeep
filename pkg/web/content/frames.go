@@ -37,6 +37,7 @@ type frame struct {
 // frameSource is what a frame shows.
 type frameSource struct {
 	url, markup, referrerPolicy string
+	base                        *url.URL // nil: url
 	origin                      string
 	noScripts                   bool
 }
@@ -194,14 +195,17 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	src := f.src
 	rt, parentOrigin, dark := p.Runtime, p.origin, p.DarkMode()
-	id := p.JSDOM.ID(n)
+	id, sealed, storage := p.JSDOM.ID(n), p.opaque, p.sessionStorage
+	if sealed || sandboxed(n) {
+		storage = nil
+	}
 	return Options{
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
 		Fetcher:        p.fetcher,
 		Store:          p.store,
-		SessionStorage: p.sessionStorage,
+		SessionStorage: storage,
 		Broadcast:      p.broadcast,
 		BindWebRTC:     p.bindWebRTC,
 		Sound:          p.sound,
@@ -214,19 +218,29 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Settle:         150 * time.Millisecond,
 		IframeDepth:    p.iframeDepth + 1,
 		Opaque:         p.opaque || sandboxed(n),
+		base:           f.src.base,
+		origin:         f.src.origin,
 		AsyncImages:    p.onUpdate != nil,
 		OnUpdate:       p.onUpdate,
 		Spawn:          p.spawn,
 		ParentPostMessage: func(dataJSON, targetOrigin string) {
-			if targetOrigin != "*" && targetOrigin != "" && parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin) {
+			if targetOrigin != "*" && targetOrigin != "" && (sealed || parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin)) {
 				return
 			}
 			rt.Post(func() {
 				f.spoke = true
-				_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, src.origin)
+				_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, f.told(p, n))
 			})
 		},
 	}
+}
+
+// told is the origin of the document in n as messages say it.
+func (f *frame) told(p *Page, n *dom.Node) string {
+	if p.opaque || sandboxed(n) {
+		return "null"
+	}
+	return f.src.origin
 }
 
 // closeFrame forgets what n shows.
@@ -491,7 +505,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	if target == "/" {
 		target = p.origin
 	}
-	if target != "*" && target != "" && !strings.EqualFold(strings.TrimSuffix(target, "/"), f.src.origin) {
+	if target != "*" && target != "" && !strings.EqualFold(strings.TrimSuffix(target, "/"), f.told(p, n)) {
 		return true
 	}
 	if f.page == nil {
@@ -500,6 +514,10 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 		}
 		return true
 	}
-	f.page.DeliverMessage(dataJSON, p.origin)
+	from := p.origin
+	if from == "" {
+		from = "null"
+	}
+	f.page.DeliverMessage(dataJSON, from)
 	return true
 }
