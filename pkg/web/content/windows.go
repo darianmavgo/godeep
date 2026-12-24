@@ -669,7 +669,12 @@ func (w *Window) Mail() bool {
 
 // Waits reports whether tasks wait for the page to run them. Any goroutine may
 // ask.
-func (p *Page) Waits() bool { return p.Runtime != nil && len(p.Runtime.Posted()) > 0 }
+func (p *Page) Waits() bool {
+	b := &p.inbox // it knows the engine, under a lock
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.rt != nil && len(b.rt.Posted()) > 0
+}
 
 // SetHidden tells the page that it's in a tab behind another, or in the one
 // shown. A hidden page has no animation frames.
