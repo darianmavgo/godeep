@@ -95,6 +95,11 @@ func NewIndex(root *Box) *Index {
 		if b == nil {
 			return
 		}
+		if b.top() != 0 { // nothing around it turns or holds it
+			around := turn
+			turn, in = nil, nil
+			defer func() { turn = around }()
+		}
 		if b.Turn != nil {
 			turn = &turning{b, turn}
 			defer func() { turn = turn.in }()
