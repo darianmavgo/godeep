@@ -96,6 +96,7 @@ type Options struct {
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
+	frameAllow          string // the allow attribute of the frame that it is in
 	lead                leading
 	policies            fetch.CSPs  // of the document that this one is a part of
 	clientID            string      // see Page.clientID
@@ -212,7 +213,9 @@ type Page struct {
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
-	answers             map[int]*answer // to scripts' requests under way; the page's goroutine only
+	squeezers           map[int]*squeezer // the compression streams that are open, by number
+	squeezed            int               // the last of the numbers
+	answers             map[int]*answer   // to scripts' requests under way; the page's goroutine only
 	sockets             map[int]*socket
 	eventStops          map[int]context.CancelFunc // of each EventSource
 	sw                  atomic.Pointer[swHub]      // set once p is one of its clients
@@ -253,6 +256,7 @@ type Page struct {
 	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
 	referrer            string // as scripts see it
 	ctx                 context.Context
+	asker               *fetch.Asker // what its requests tell of its screen
 	cookies             map[string]string
 	localStorage        map[string]string
 	sessionStorage      map[string]map[string]string
@@ -269,6 +273,7 @@ type Page struct {
 	onHeard             func()
 	onSpend             func()  // tells the page around it that a click is spent
 	noPopups            bool    // its sandbox forbids them
+	frameAllow          string  // the allow attribute of the frame that it is in
 	lead                leading // whether it may send the whole tab elsewhere
 	hidden              bool    // see SetHidden
 	quiet, away         bool    // see quietAway and frameAway
@@ -455,6 +460,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		}
 		return LoadSource(ctx, at, res, opt)
 	}
+	ask := fetch.WithScreen(ctx, opt.screen())
 	var priorNet []NetworkEntry
 	var navReferrer, navOrigin string
 	alone := false
@@ -467,7 +473,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		start := time.Now()
 		var res *fetch.Response
 		if navOrigin != "" {
-			res, err = f.Do(ctx, fetch.Request{
+			res, err = f.Do(ask, fetch.Request{
 				Method:          http.MethodGet,
 				URL:             abs,
 				Mode:            "navigate",
@@ -477,7 +483,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 				Unasked:         alone,
 			})
 		} else {
-			res, err = f.Get(ctx, abs)
+			res, err = f.Get(ask, abs)
 		}
 		dur := time.Since(start)
 		var se *fetch.StatusError
@@ -679,6 +685,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 	ctx = f.WithDocument(ctx, u)
+	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
+		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
 	if opt.Broadcast == nil {
 		opt.Broadcast = NewBroadcastBus() // for this page, its frames and its workers
 	}
@@ -720,6 +728,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		respRefPolicy:       fetch.ParseReferrerPolicy(cmp.Or(opt.ReferrerPolicy, opt.Header.Get("Referrer-Policy"))),
 		referrer:            seenFrom(opt.Referrer, u),
 		ctx:                 ctx,
+		asker:               asker,
 		viewportW:           vw,
 		ratio:               opt.PixelRatio,
 		viewportH:           vh,

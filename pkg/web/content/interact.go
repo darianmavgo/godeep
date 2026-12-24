@@ -110,7 +110,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	if opt.Load != nil {
 		load = opt.Load
 	}
-	res, err := f.Do(load, req)
+	res, err := f.Do(fetch.WithScreen(load, opt.screen()), req)
 	dur := time.Since(start)
 	var se *fetch.StatusError
 	if err != nil && !(errors.As(err, &se) && res != nil && len(res.Body) > 0) {
@@ -157,6 +157,7 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 	if math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 {
 		p.viewportW, p.viewportH = w, h
+		p.tellScreen()
 		css.SetViewport(w, h)
 		p.stylesDirty = true
 		p.boxDirty = true
@@ -175,6 +176,7 @@ func (p *Page) SetPixelRatio(r float64) {
 		return
 	}
 	p.ratio = r
+	p.tellScreen()
 	p.stylesDirty, p.boxDirty = true, true
 	p.chooseAgain()
 	if p.Runtime != nil {

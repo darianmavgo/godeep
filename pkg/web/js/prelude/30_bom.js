@@ -1536,36 +1536,149 @@
 
   // ---- Blob / File / FileReader / FormData --------------------------------
   class Blob {
-    constructor(parts = [], opts = {}) {
-      this.type = String(opts.type || "").toLowerCase();
+    #type;
+    constructor(blobParts = undefined, options = undefined) {
       const chunks = [];
       const enc = new TextEncoder();
-      for (const p of parts) {
-        if (p instanceof Blob) chunks.push(p._bytes);
-        else if (p instanceof ArrayBuffer) chunks.push(new Uint8Array(p));
-        else if (ArrayBuffer.isView(p)) chunks.push(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
-        else chunks.push(enc.encode(String(p)));
+      const kind = new.target === undefined || !(new.target === File || new.target.prototype instanceof File) ? "Blob" : "File";
+      const fail = (what) => { throw new TypeError("Failed to construct '" + kind + "': " + what); };
+      if (blobParts !== undefined) {
+        if (blobParts === null || typeof blobParts !== "object" && typeof blobParts !== "function") fail("The provided value cannot be converted to a sequence.");
+        const each = blobParts[Symbol.iterator], of = blobParts;
+        if (typeof each !== "function") fail("The object must have a callable @@iterator property.");
+        blobParts = Array.from({ [Symbol.iterator]: () => each.call(of) }, (p) =>
+          p instanceof Blob || p instanceof ArrayBuffer || ArrayBuffer.isView(p) ? p : String(p));
       }
-      const total = chunks.reduce((a, b) => a + b.length, 0);
-      this._bytes = new Uint8Array(total);
+      if (options != null && typeof options !== "object" && typeof options !== "function") fail("The provided value is not of type '" + kind + "PropertyBag'.");
+      let endings = options?.endings;
+      endings = endings === undefined ? "transparent" : String(endings);
+      if (endings !== "transparent" && endings !== "native") {
+        fail("Failed to read the 'endings' property from 'BlobPropertyBag': The provided value '" + endings + "' is not a valid enum value of type EndingType.");
+      }
+      const type = options?.type;
+      this.#type = blobType(type === undefined ? "" : String(type));
+      for (let p of blobParts || []) {
+        if (typeof p === "string") {
+          if (endings === "native") p = p.replace(/\r\n?|\n/g, /^Win/.test(g.navigator?.platform) ? "\r\n" : "\n");
+          chunks.push(enc.encode(p));
+        } else if (p instanceof Blob) chunks.push(p._bytes);
+        else if ((p.buffer || p).detached) continue;
+        else if (p instanceof ArrayBuffer) chunks.push(new Uint8Array(p));
+        else chunks.push(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
+      }
+      const bytes = new Uint8Array(chunks.reduce((a, b) => a + b.length, 0));
       let off = 0;
-      for (const c of chunks) { this._bytes.set(c, off); off += c.length; }
+      for (const c of chunks) { bytes.set(c, off); off += c.length; }
+      define(this, "_bytes", bytes);
     }
     get size() { return this._bytes.length; }
+    get type() { return this.#type; }
     text() { return Promise.resolve(new TextDecoder().decode(this._bytes)); }
     arrayBuffer() { return Promise.resolve(this._bytes.buffer.slice(0)); }
     bytes() { return Promise.resolve(this._bytes.slice()); }
-    slice(start = 0, end = this.size, type = "") { return new Blob([this._bytes.slice(start, end)], { type }); }
+    slice(start = 0, end = Infinity, contentType = "") {
+      const n = this.size;
+      const at = (v) => { v = clamped(v); return Math.min(v < 0 ? Math.max(v + n, 0) : v, n); };
+      start = at(start); end = at(end);
+      return new Blob([this._bytes.subarray(start, Math.max(start, end))], { type: String(contentType) });
+    }
   }
+  // A number as [Clamp] of Web IDL has it: rounded, a half to the even side.
+  const clamped = (v) => {
+    v = Number(v);
+    if (v !== v) return 0;
+    const low = Math.floor(v), over = v - low;
+    return over > 0.5 || over === 0.5 && low % 2 !== 0 ? low + 1 : low;
+  };
+  // What isn't printable ASCII makes a type unknown.
+  const blobType = (t) => t.length > 65535 || /[^\x20-\x7e]/.test(t) ? "" : t.toLowerCase();
   class File extends Blob {
-    constructor(parts, name, opts = {}) { super(parts, opts); this.name = String(name); this.lastModified = opts.lastModified || Date.now(); }
+    #name; #modified;
+    constructor(fileBits, fileName, options) {
+      if (arguments.length < 2) throw new TypeError("Failed to construct 'File': 2 arguments required, but only " + arguments.length + " present.");
+      if (fileBits === undefined) throw new TypeError("Failed to construct 'File': The provided value cannot be converted to a sequence.");
+      super(fileBits, options);
+      this.#name = String(fileName).toWellFormed();
+      const at = options?.lastModified;
+      this.#modified = at === undefined ? Date.now() : Math.trunc(Number(at)) || 0;
+    }
+    get name() { return this.#name; }
+    get lastModified() { return this.#modified; }
+    get lastModifiedDate() { return new Date(this.#modified); }
+    get webkitRelativePath() { return ""; }
   }
+  // FileReader, with the events and their order as in Chromium's
+  // core/fileapi/file_reader.cc: the data comes in tasks of its own.
+  const later = g.setTimeout;
   class FileReader extends EventTarget {
-    constructor() { super(); this.readyState = 0; this.result = null; this.error = null; }
-    readAsText(blob) { blob.text().then((t) => { this.result = t; this.readyState = 2; _int.__dispatchTo(this, new Event("load")); _int.__dispatchTo(this, new Event("loadend")); }); }
-    readAsArrayBuffer(blob) { blob.arrayBuffer().then((b) => { this.result = b; this.readyState = 2; _int.__dispatchTo(this, new Event("load")); _int.__dispatchTo(this, new Event("loadend")); }); }
-    abort() {}
+    #state = 0; #result = null; #error = null;
+    #run = null; // the read that is under way
+    get readyState() { return this.#state; }
+    get result() { return this.#state === 2 ? this.#result : null; }
+    get error() { return this.#error; }
+    #fire(type, loaded, total) {
+      _int.__dispatchTo(this, new g.ProgressEvent(type, { lengthComputable: total !== undefined, loaded: loaded || 0, total: total || 0 }));
+    }
+    #read(name, args, make) {
+      const why = "Failed to execute '" + name + "' on 'FileReader': ";
+      if (args.length === 0) throw new TypeError(why + "1 argument required, but only 0 present.");
+      const blob = args[0];
+      if (!(blob instanceof Blob)) throw new TypeError(why + "parameter 1 is not of type 'Blob'.");
+      if (this.#state === 1) throw new DOMException(why + "The object is already busy reading Blobs.", "InvalidStateError");
+      const bytes = blob._bytes, n = bytes.length, run = this.#run = {};
+      this.#state = 1; this.#error = this.#result = null;
+      later(() => {
+        if (this.#run !== run) return;
+        this.#fire("loadstart", 0, n);
+        later(() => {
+          if (this.#run !== run) return;
+          this.#run = null; // from here on there is nothing to abort
+          const result = make(bytes, blob.type);
+          // Each event has a task to itself, so that what a listener has
+          // waiting (promises) comes before the next event.
+          const done = () => {
+            this.#state = 2; this.#result = result;
+            this.#fire("load", n, n);
+            later(() => { if (this.#state !== 1) this.#fire("loadend", n, n); }, 0);
+          };
+          if (n === 0) { done(); return; }
+          this.#fire("progress", n, n);
+          later(done, 0);
+        }, 0);
+      }, 0);
+    }
+    readAsArrayBuffer(blob) { this.#read("readAsArrayBuffer", arguments, (b) => b.slice().buffer); }
+    readAsBinaryString(blob) {
+      this.#read("readAsBinaryString", arguments, (b) => {
+        let s = "";
+        for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+        return s;
+      });
+    }
+    readAsText(blob, encoding) {
+      if (encoding !== undefined) encoding = String(encoding);
+      this.#read("readAsText", arguments, (b) => {
+        let from = "utf-8";
+        try { if (encoding) from = new TextDecoder(encoding).encoding; } catch (_) { /* not one that is known */ }
+        if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) from = "utf-8";
+        else if (b[0] === 0xfe && b[1] === 0xff) from = "utf-16be";
+        else if (b[0] === 0xff && b[1] === 0xfe) from = "utf-16le";
+        return new TextDecoder(from).decode(b);
+      });
+    }
+    readAsDataURL(blob) { this.#read("readAsDataURL", arguments, (b, type) => "data:" + (type || "application/octet-stream") + ";base64," + bytesToB64(b)); }
+    abort() {
+      if (!this.#run) return;
+      this.#run = null; this.#state = 2; this.#result = null;
+      this.#error = new DOMException("An ongoing operation was aborted, typically with a call to abort().", "AbortError");
+      this.#fire("abort");
+      if (this.#state !== 1) this.#fire("loadend");
+    }
   }
+  for (const [i, name] of ["EMPTY", "LOADING", "DONE"].entries()) {
+    for (const o of [FileReader, FileReader.prototype]) Object.defineProperty(o, name, { value: i, enumerable: true });
+  }
+  _int.__defineHandlers(FileReader.prototype, ["onloadstart", "onprogress", "onload", "onabort", "onerror", "onloadend"]);
   class FormData {
     constructor(form, submitter) {
       this._entries = [];
@@ -5046,8 +5159,6 @@
     clearData(t) { if (t === undefined) this._data.clear(); else this._data.delete(String(t)); this.types = Array.from(this._data.keys()); }
     setDragImage() {}
   }
-  class ByteLengthQueuingStrategy { constructor(opts = {}) { this.highWaterMark = Number(opts.highWaterMark) || 0; } size(c) { return c ? c.byteLength : 0; } }
-  class CountQueuingStrategy { constructor(opts = {}) { this.highWaterMark = Number(opts.highWaterMark) || 0; } size() { return 1; } }
   class SpeechSynthesisUtterance extends EventTarget {
     constructor(text = "") { super(); this.text = String(text); this.lang = ""; this.voice = null; this.volume = 1; this.rate = 1; this.pitch = 1; }
   }
@@ -5056,7 +5167,7 @@
   class XPathEvaluator { createExpression(e) { return g.document.createExpression(e); } createNSResolver(n) { return n; } evaluate() { return g.document.evaluate(); } }
   for (const [k, C] of Object.entries({
     DOMPointReadOnly, DOMQuad, DataTransfer,
-    ByteLengthQueuingStrategy, CountQueuingStrategy, SpeechSynthesisUtterance,
+    SpeechSynthesisUtterance,
     XPathResult, XPathEvaluator,
   })) {
     if (!(k in g)) define(g, k, C);

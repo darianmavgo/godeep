@@ -409,7 +409,7 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 		p = p.boss
 	}
 	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{})}
-	w.ctx, w.cancel = context.WithCancel(p.ctxOrBG())
+	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
 	v.w = w
 	sub := p.workerPage(w)
 	p.spawn(func(context.Context) {
