@@ -35,13 +35,15 @@
       cacheGen = domGen;
     }
   }
-  const D = (op, id, a, b, c) => {
-    const isMut = MUT_OPS.has(op);
-    if (isMut) { domGen++; if (listed) moved(op, id, a, b); }
+  // change is D for one of MUT_OPS.
+  const change = (op, id, a, b, c) => {
+    domGen++;
+    if (listed) moved(op, id, a, b);
     const res = rawD(op, id, a, b, c);
-    if (isMut && _int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
+    if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
   };
+  const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
   define(_int, "__bumpDomGen", () => { domGen++; });
   const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
   const ID = Symbol("id");
@@ -151,16 +153,16 @@
   }
   // Observers that have targets.
   class Observers {
-    constructor() { this._m = new Map(); }
-    add(o) { if (!this._m.has(o._targets._no)) this._m.set(o._targets._no, new WeakRef(o)); }
-    delete(o) { this._m.delete(o._targets._no); }
-    get size() { return this._m.size; }
+    constructor() { this._m = new Map(); this.size = 0; }
+    add(o) { if (!this._m.has(o._targets._no)) this._m.set(o._targets._no, new WeakRef(o)); this.size = this._m.size; }
+    delete(o) { this._m.delete(o._targets._no); this.size = this._m.size; }
     list() {
       const out = [];
       for (const [no, ref] of this._m) {
         const o = ref.deref();
         if (o) out.push(o); else this._m.delete(no);
       }
+      this.size = this._m.size;
       return out;
     }
   }
@@ -306,7 +308,7 @@
   // only from a change until the list is read again. Then its elements are its
   // properties, and a loop over it runs no script here.
   const LISTS = Symbol("lists");
-  let listed = false; // there is a live list
+  let listed = false, ownListed = false; // there is a live list; one of a node's own children
   const deepLists = [], classLists = []; // that have been read since the last change
   class LiveList {
     constructor(target, id, op, a, b) {
@@ -368,6 +370,7 @@
     let all = n[LISTS];
     if (!all) { checkNode(n); define(n, LISTS, all = { children: null, elements: null, deep: null }); listed = true; }
     const own = op === "children" || op === "elements";
+    if (own) ownListed = true;
     let key = op;
     if (!own) {
       key = op + "\0" + a + "\0" + b;
@@ -396,15 +399,16 @@
       case "setData": return;
       case "setAttr": case "removeAttr": if (String(a).toLowerCase() === "class") allStale(classLists); return;
       case "classOp": allStale(classLists); return;
-      case "insert": case "replace": ownStale(a); ownStale(rawD("parentNode", a)); ownStale(id); break;
-      case "remove": case "adopt": ownStale(rawD("parentNode", id)); break;
+      case "insert": case "replace": if (ownListed) { ownStale(a); ownStale(rawD("parentNode", a)); ownStale(id); } break;
+      case "remove": case "adopt": if (ownListed) ownStale(rawD("parentNode", id)); break;
       default: { // setInnerHTML, setText
         ownStale(id);
         const w = wrapperOf(id);
         if (w && w[LN] === "template") ownStale(rawD("content", id));
       }
     }
-    allStale(deepLists); allStale(classLists);
+    if (deepLists.length) allStale(deepLists);
+    if (classLists.length) allStale(classLists);
   }
   const kidsOf = (n) => wrapList(rawD("children", checkNode(n)));
 
@@ -656,7 +660,7 @@
       const wasConnected = c[NT] === 1 && registry.size > 0 && rawD("connected", c[ID]);
       const who = watched(this, "childList");
       const next = who && c.nextSibling, prev = who && c.previousSibling;
-      D("remove", c[ID]);
+      change("remove", c[ID]);
       if (wasConnected) disconnected(c);
       if (who) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
       return c;
@@ -2948,7 +2952,7 @@
     }
     get documentElement() { return wrap(rawD("elements", checkNode(this))[0] || 0); }
     get head() { const h = this.documentElement; return h ? h.querySelector("head") : null; }
-    get body() { const h = this.documentElement; if (!h) return null; for (const c of h.children) if (c.localName === "body" || c.localName === "frameset") return c; return null; }
+    get body() { const h = this.documentElement; if (!h) return null; for (const id of rawD("elements", h[ID])) { const c = wrap(id), n = c.localName; if (n === "body" || n === "frameset") return c; } return null; }
     set body(b) { const h = this.documentElement; const old = this.body; if (old) h.replaceChild(b, old); else h.appendChild(b); }
     get doctype() { for (const c of this.childNodes) if (c.nodeType === 10) return c; return null; }
     get title() { const t = titleOf(this); return t ? t.textContent.replace(/[\t\n\f\r ]+/g, " ").trim() : ""; }
