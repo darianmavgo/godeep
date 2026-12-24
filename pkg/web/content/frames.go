@@ -203,6 +203,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	if sealed || sandboxed(n) {
 		storage = nil
 	}
+	var win *Window
+	if p.win != nil {
+		win = p.win.frame()
+	}
 	return Options{
 		ViewportWidth:  w,
 		ViewportHeight: h,
@@ -222,11 +226,19 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Settle:         150 * time.Millisecond,
 		IframeDepth:    p.iframeDepth + 1,
 		Opaque:         p.opaque || sandboxed(n),
-		base:           f.src.base,
-		origin:         f.src.origin,
-		AsyncImages:    p.onUpdate != nil,
-		OnUpdate:       p.onUpdate,
-		Spawn:          p.spawn,
+		Window:         win,
+		onSpend: func() {
+			p.usedAt = time.Time{}
+			if p.onSpend != nil {
+				p.onSpend()
+			}
+		},
+		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
+		base:        f.src.base,
+		origin:      f.src.origin,
+		AsyncImages: p.onUpdate != nil,
+		OnUpdate:    p.onUpdate,
+		Spawn:       p.spawn,
 		ParentPostMessage: func(dataJSON, targetOrigin string) {
 			if targetOrigin != "*" && targetOrigin != "" && (sealed || parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin)) {
 				return

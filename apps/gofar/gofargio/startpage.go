@@ -221,7 +221,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 
 // loadBuiltInPage builds a content.Page for built-in godeep:// URLs. The
 // page itself needs no network; its tiles' icons come after it is shown.
-func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context))) (*content.Page, int, error) {
+func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window) (*content.Page, int, error) {
 	pageURL := strings.TrimSpace(target)
 	if pageURL == "" {
 		pageURL = HomeURL
@@ -258,6 +258,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		AsyncImages:    true,
 		OnUpdate:       onUpdate,
 		Spawn:          spawn,
+		Window:         seat,
 	})
 	if err != nil {
 		return nil, 0, err
