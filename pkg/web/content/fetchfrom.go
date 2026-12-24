@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -24,14 +25,16 @@ type fetchFrom struct {
 	tag         string // of the element
 	module      bool   // a module script
 	cors        bool   // it has the attribute crossorigin,
+	omit        bool   // without cookies, even to its own site
 	crossorigin string // with this value
 	integrity   string
 	policy      string // the referrer policy
 	csp         fetch.CSPs
 	nonce       string
-	dynamic     bool   // a script made it, not the parser
-	charset     string // the attribute of that name
-	priority    string // fetch.Request.Priority
+	dynamic     bool      // a script made it, not the parser
+	charset     string    // the attribute of that name
+	priority    string    // fetch.Request.Priority
+	begun       time.Time // but for pictures, which start a moment later
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -52,6 +55,9 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		return f
 	}
 	f.tag = el.Tag
+	if el.Tag != "img" {
+		f.begun = time.Now()
+	}
 	f.dynamic = el.Tag == "link" // as a preload counts, whoever put it there
 	f.nonce = strings.TrimSpace(el.Get("nonce"))
 	f.module = el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
@@ -129,6 +135,9 @@ func (f *fetchFrom) subresourceCORS() (mode, credentials string) {
 	}
 	if f.crossorigin == "use-credentials" {
 		return "cors", "include"
+	}
+	if f.omit {
+		return "cors", "omit"
 	}
 	return "cors", "same-origin"
 }

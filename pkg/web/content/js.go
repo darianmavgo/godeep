@@ -2441,6 +2441,26 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return l, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
+	case "windowAbove": // a message for the page that is so many around this one
+		if len(a) > 3 {
+			p.tellAbove(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return nil, nil
+	case "windowBelow": // the answer to one of those
+		if len(a) > 3 {
+			p.tellBelow(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return nil, nil
+	case "framesAbove":
+		if i := toIntAny(a[1]) - 1; i >= 0 && i < len(p.outsides) {
+			return p.outsides[i].dom.Frames(), nil
+		}
+		return 0, nil
+	case "frameAbove":
+		if i := toIntAny(a[1]) - 1; len(a) > 2 && i >= 0 && i < len(p.outsides) {
+			return p.outsides[i].dom.HasFrame(fmt.Sprint(a[2])), nil
+		}
+		return false, nil
 	case "parentPostMessage":
 		if p.parentPostMessage != nil && len(a) > 1 {
 			targetOrigin := "*"
@@ -2705,6 +2725,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					p.setSheet(n, p.styleText(n))
 				case "link":
 					if isConnected(n) {
+						p.loadManifest(n)
 						p.loadLink(n)
 					}
 				case "img":
@@ -3417,6 +3438,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			Mode:            "navigate",
 			Dest:            "iframe",
 			FrameAllow:      allow,
+			Begun:           start,
 		}
 		if post != nil {
 			sent := post.Request()

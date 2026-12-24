@@ -2,6 +2,7 @@ package engagement
 
 import (
 	"context"
+	"maps"
 	"net/url"
 	"sync"
 	"time"
@@ -86,6 +87,23 @@ func (x *Index) add(ctx context.Context, origin string, visits, heard int) error
 		}
 	}
 	return x.table().Put(ctx, origin, s)
+}
+
+// Forget forgets the sites last counted since t, or with the zero time all.
+func (x *Index) Forget(ctx context.Context, t time.Time) error {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	maps.DeleteFunc(x.own, func(_ string, s Score) bool { return !s.Last.Before(t) })
+	if x.st == nil {
+		return nil
+	}
+	all, err := x.table().Map(ctx)
+	for o, s := range all {
+		if err == nil && !s.Last.Before(t) {
+			err = x.table().Delete(ctx, o)
+		}
+	}
+	return err
 }
 
 // High reports whether the user often plays media on the site of u, or, if
