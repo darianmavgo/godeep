@@ -1042,6 +1042,7 @@ func (w *Tab) drainPageSignals() {
 	}
 	w.byPage = true
 	defer func() { w.byPage = false }()
+	w.watchSignIn()
 	if ws.page.URLDirty {
 		ws.page.URLDirty = false
 		if ws.page.URL != "" {

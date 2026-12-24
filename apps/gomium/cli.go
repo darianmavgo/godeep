@@ -21,6 +21,8 @@ const CLIUsage = `usage: gomium [SWITCHES] [URL|PATH]
   --window-size=W,H       the page's size (default 800,600)
   --force-device-scale-factor=N
   --timeout=MS            how long scripts may go on after loading (default 1000)
+  --signin-log            print what happened at the last sign-ins, without
+                          anything private: addresses, statuses, errors
   --help                  this text
 Other switches are ignored, as Chromium does. webterm has a page's console.`
 
@@ -34,6 +36,7 @@ type CLIOptions struct {
 	Scale         float64
 	Timeout       time.Duration
 	Help          bool
+	SignInLog     bool
 }
 
 // ParseCLIArgs reads Chromium's switches.
@@ -85,6 +88,8 @@ func ParseCLIArgs(args []string) (*CLIOptions, error) {
 				return nil, bad
 			}
 			o.Timeout = time.Duration(ms) * time.Millisecond
+		case "signin-log":
+			o.SignInLog = true
 		case "help", "h":
 			o.Help = true
 		}
