@@ -237,13 +237,13 @@ func styleRadii(st *css.Style, w, h float64) (r skia.Radii) {
 	}
 	corners := st.CornerRadius
 	if !st.CornersDiffer {
-		if st.BorderRadius.Value <= 0 {
+		if st.BorderRadius.Unit != css.UnitCalc && st.BorderRadius.Value <= 0 {
 			return r
 		}
 		corners = [4]css.Length{st.BorderRadius, st.BorderRadius, st.BorderRadius, st.BorderRadius}
 	}
 	for i, l := range corners {
-		if l.Unit == css.UnitAuto || l.Value <= 0 {
+		if l.Unit == css.UnitAuto || l.Unit != css.UnitCalc && l.Value <= 0 {
 			continue
 		}
 		if l.Unit == css.UnitPercent {
@@ -371,12 +371,14 @@ func (p painter) straight(b *layout.Box) {
 			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
 			w0 := math.Round((b.X+b.W)*p.s) - x0
 			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
+			clip := b.Style.ColorClip()
+			under := b.Style.HasBG && (clip == "" || clip == "border-box") && p.applyOpacity(b.Style.Background).A == 255
 			for i := len(b.Style.BoxShadows) - 1; i >= 0; i-- {
 				sh := b.Style.BoxShadows[i]
 				if sh.Inset {
 					continue
 				}
-				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), false)
+				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), false, under)
 			}
 		}
 		p.background(b, ownRad)
@@ -390,7 +392,7 @@ func (p painter) straight(b *layout.Box) {
 				if !sh.Inset {
 					continue
 				}
-				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), true)
+				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), true, false)
 			}
 		}
 		p.withLegend(b, func(b *layout.Box) { p.border(b, ownRad) })

@@ -428,7 +428,7 @@ func preparseDecl(prop, val string) *declParsed {
 		propPaddingTop, propPaddingRight, propPaddingBottom, propPaddingLeft:
 		dp.lenVal, dp.lenOK = parseLen(val)
 	case propRadiusTL, propRadiusTR, propRadiusBR, propRadiusBL:
-		if fields := strings.Fields(val); len(fields) > 0 {
+		if fields := tokenize(val); len(fields) > 0 {
 			dp.lenVal, dp.lenOK = parseLen(fields[0])
 		}
 	case propColor, propTextFill, propBackgroundColor, propBorderColor,
