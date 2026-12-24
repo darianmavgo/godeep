@@ -83,6 +83,7 @@ func eachClass(attr string, fn func(string)) {
 // the document can affect (see features).
 type RuleSet struct {
 	rules                                                         []Rule
+	declared                                                      map[string][]declared // see declIndex
 	main, before, after, placeholder, marker, backdrop, selection ruleIndex
 	foreign                                                       foreign
 	layers                                                        []string            // from the weakest on

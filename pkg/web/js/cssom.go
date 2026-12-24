@@ -70,7 +70,7 @@ func cssomDashToCamel(d string) string {
 	return b.String()
 }
 
-func init() { css.Supports = cssomSupports }
+func init() { css.Supports, css.ValueText = cssomSupports, cssomValue }
 
 func (r *Runtime) initCSSOMHost() {
 	_ = r.Register("__cssom", cssomCall)
@@ -98,6 +98,13 @@ func cssomCall(a []any) (any, error) {
 	case "props":
 		out := make([]any, len(cssomCamel))
 		for i, n := range cssomCamel {
+			out[i] = n
+		}
+		return out, nil
+	case "computed":
+		names := css.ComputedNames()
+		out := make([]any, len(names))
+		for i, n := range names {
 			out[i] = n
 		}
 		return out, nil
@@ -365,6 +372,12 @@ func init() {
 	cssomReg(cssomKeywords("auto", "balance", "pretty", "stable"), "text-wrap-style")
 	cssomReg(cssomKeywords("auto", "isolate"), "isolation")
 	cssomReg(cssomKeywords("none", "both", "horizontal", "vertical", "block", "inline"), "resize")
+	for name, words := range cssomWordLists {
+		if cssomCheckers[name] == nil {
+			cssomReg(cssomKeywords(strings.Fields(words)...), name)
+		}
+	}
+	cssomReg(cssomRepeat(cssomKeywords("auto", "none", "pan-x", "pan-left", "pan-right", "pan-y", "pan-up", "pan-down", "pinch-zoom", "manipulation"), 1, 3, false), "touch-action")
 	cssomReg(cssomFontStyle, "font-style")
 	cssomReg(cssomFontWeight, "font-weight")
 	cssomReg(cssomInteger(true, false), "z-index")

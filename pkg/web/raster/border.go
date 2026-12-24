@@ -53,7 +53,7 @@ func (b Border) Draw(dst *image.NRGBA, x, y, w, h float64, radii Radii) {
 		for i := range in {
 			in[i] = b.Width[i] - inner.Width[i]
 		}
-		inner.solid(dst, x+in[3], y+in[0], w-in[1]-in[3], h-in[0]-in[2], radii.inner(in))
+		inner.solid(dst, x+in[3], y+in[0], w-in[1]-in[3], h-in[0]-in[2], radii.Inner(in))
 	}
 	if broken != [4]bool{} {
 		b.broken(dst, x, y, w, h, radii, broken)
@@ -187,10 +187,15 @@ func (b Border) broken(dst *image.NRGBA, x, y, w, h float64, radii Radii, which 
 	bw := b.Width
 	var around float64
 	var mid Radii
+	var bend [4]float64 // how long the path is around each corner
 	mx0, my0, mx1, my1 := x+bw[3]/2, y+bw[0]/2, x+w-bw[1]/2, y+h-bw[2]/2
 	if round {
-		mid = radii.inner([4]float64{bw[0] / 2, bw[1] / 2, bw[2] / 2, bw[3] / 2}).Fit(mx1-mx0, my1-my0)
-		around = 2*(mx1-mx0+my1-my0) - (2-math.Pi/2)*(mid[0]+mid[1]+mid[2]+mid[3])
+		mid = radii.Inner([4]float64{bw[0] / 2, bw[1] / 2, bw[2] / 2, bw[3] / 2}).Fit(mx1-mx0, my1-my0)
+		for i := range bend {
+			bend[i] = quarter(mid[i], mid[i+4])
+			around += bend[i] - mid[i] - mid[i+4]
+		}
+		around += 2 * (mx1 - mx0 + my1 - my0)
 	}
 	var lines [4]dashes
 	for i := range which {
@@ -239,12 +244,12 @@ func (b Border) broken(dst *image.NRGBA, x, y, w, h float64, radii Radii, which 
 		}
 		return
 	}
-	in := radii.inner(bw).Fit(w-bw[1]-bw[3], h-bw[0]-bw[2])
-	corner := math.Pi / 2
+	in := radii.Inner(bw).Fit(w-bw[1]-bw[3], h-bw[0]-bw[2])
+	var arcs [4]*arc
 	starts := [4]float64{} // where along the path the top, right, bottom and left lines start
-	starts[1] = mx1 - mx0 - mid[0] - mid[1] + corner*mid[1]
-	starts[2] = starts[1] + my1 - my0 - mid[1] - mid[2] + corner*mid[2]
-	starts[3] = starts[2] + mx1 - mx0 - mid[2] - mid[3] + corner*mid[3]
+	starts[1] = mx1 - mx0 - mid[0] - mid[1] + bend[1]
+	starts[2] = starts[1] + my1 - my0 - mid[5] - mid[6] + bend[2]
+	starts[3] = starts[2] + mx1 - mx0 - mid[2] - mid[3] + bend[3]
 	for py := area.Min.Y; py < area.Max.Y; py++ {
 		for px := area.Min.X; px < area.Max.X; px++ {
 			cx, cy := float64(px)+0.5, float64(py)+0.5
@@ -260,31 +265,46 @@ func (b Border) broken(dst *image.NRGBA, x, y, w, h float64, radii Radii, which 
 				continue
 			}
 			var along, off float64
-			turn := func(ox, oy, r, from, angle float64) {
-				off = math.Hypot(cx-ox, cy-oy) - r
-				along = from + r*angle
+			// The path starts at the left of the top. Around corner n it is at
+			// far, of the quarter it turns there.
+			turn := func(n int, dx, dy float64) {
+				rx, ry := mid[n], mid[n+4]
+				var far float64 // from the end of the horizontal radius
+				if rx == ry {
+					off = math.Hypot(dx, dy) - rx
+					far = math.Atan2(math.Abs(dy), math.Abs(dx)) / (math.Pi / 2)
+				} else {
+					if arcs[n] == nil {
+						arcs[n] = newArc(rx, ry)
+					}
+					far, off = arcs[n].nearest(math.Abs(dx), math.Abs(dy))
+				}
+				if n == 1 || n == 3 {
+					far = 1 - far
+				}
+				from := starts[n] - bend[n]
+				if n == 0 {
+					from = around - bend[0]
+				}
+				along = from + bend[n]*far
 			}
 			switch {
-			case cx < mx0+mid[0] && cy < my0+mid[0]:
-				ox, oy := mx0+mid[0], my0+mid[0]
-				turn(ox, oy, mid[0], around-corner*mid[0], math.Atan2(oy-cy, ox-cx))
-			case cx > mx1-mid[1] && cy < my0+mid[1]:
-				ox, oy := mx1-mid[1], my0+mid[1]
-				turn(ox, oy, mid[1], starts[1]-corner*mid[1], math.Atan2(cx-ox, oy-cy))
-			case cx > mx1-mid[2] && cy > my1-mid[2]:
-				ox, oy := mx1-mid[2], my1-mid[2]
-				turn(ox, oy, mid[2], starts[2]-corner*mid[2], math.Atan2(cy-oy, cx-ox))
-			case cx < mx0+mid[3] && cy > my1-mid[3]:
-				ox, oy := mx0+mid[3], my1-mid[3]
-				turn(ox, oy, mid[3], starts[3]-corner*mid[3], math.Atan2(ox-cx, cy-oy))
+			case cx < mx0+mid[0] && cy < my0+mid[4]:
+				turn(0, cx-mx0-mid[0], cy-my0-mid[4])
+			case cx > mx1-mid[1] && cy < my0+mid[5]:
+				turn(1, cx-mx1+mid[1], cy-my0-mid[5])
+			case cx > mx1-mid[2] && cy > my1-mid[6]:
+				turn(2, cx-mx1+mid[2], cy-my1+mid[6])
+			case cx < mx0+mid[3] && cy > my1-mid[7]:
+				turn(3, cx-mx0-mid[3], cy-my1+mid[7])
 			case i == 0:
 				along, off = cx-mx0-mid[0], cy-my0
 			case i == 1:
-				along, off = starts[1]+cy-my0-mid[1], cx-mx1
+				along, off = starts[1]+cy-my0-mid[5], cx-mx1
 			case i == 2:
 				along, off = starts[2]+mx1-mid[2]-cx, cy-my1
 			default:
-				along, off = starts[3]+my1-mid[3]-cy, cx-mx0
+				along, off = starts[3]+my1-mid[7]-cy, cx-mx0
 			}
 			if lines[i].dot > 0 {
 				along += lines[i].dot // the first dot is around the start
@@ -293,6 +313,61 @@ func (b Border) broken(dst *image.NRGBA, x, y, w, h float64, radii Radii, which 
 			put(px, py, i, ring*lines[i].cover(along, off))
 		}
 	}
+}
+
+// arc is a quarter of an ellipse, with how much of its length lies before each
+// of its points.
+type arc struct {
+	rx, ry float64
+	upTo   [65]float64
+}
+
+func newArc(rx, ry float64) *arc {
+	a := &arc{rx: rx, ry: ry}
+	x, y := rx, 0.0
+	for i := 1; i < len(a.upTo); i++ {
+		sin, cos := math.Sincos(math.Pi / 2 * float64(i) / float64(len(a.upTo)-1))
+		a.upTo[i] = a.upTo[i-1] + math.Hypot(rx*cos-x, ry*sin-y)
+		x, y = rx*cos, ry*sin
+	}
+	for i := range a.upTo {
+		a.upTo[i] /= a.upTo[len(a.upTo)-1]
+	}
+	return a
+}
+
+// nearest is how much of the arc lies before the point of it that is nearest
+// to x, y, and how far outside of it that is.
+func (a *arc) nearest(x, y float64) (far, off float64) {
+	t := math.Atan2(y/a.ry, x/a.rx)
+	for range 6 { // to where the line from it to x, y is square to the arc
+		sin, cos := math.Sincos(t)
+		dx, dy := a.rx*cos-x, a.ry*sin-y
+		tx, ty := -a.rx*sin, a.ry*cos
+		f := dx*tx + dy*ty
+		slope := tx*tx + ty*ty - dx*a.rx*cos - dy*a.ry*sin
+		if slope <= 0 {
+			break
+		}
+		t = min(math.Pi/2, max(0, t-f/slope))
+	}
+	sin, cos := math.Sincos(t)
+	off = math.Hypot(x-a.rx*cos, y-a.ry*sin)
+	if x*x/(a.rx*a.rx)+y*y/(a.ry*a.ry) < 1 {
+		off = -off
+	}
+	at := t / (math.Pi / 2) * float64(len(a.upTo)-1)
+	i := min(int(at), len(a.upTo)-2)
+	return a.upTo[i] + (a.upTo[i+1]-a.upTo[i])*(at-float64(i)), off
+}
+
+// quarter is the length of a quarter of an ellipse.
+func quarter(rx, ry float64) float64 {
+	if rx+ry <= 0 {
+		return 0
+	}
+	h := (rx - ry) * (rx - ry) / ((rx + ry) * (rx + ry))
+	return math.Pi / 4 * (rx + ry) * (1 + 3*h/(10+math.Sqrt(4-3*h)))
 }
 
 // sideAt is the side that a point of the border belongs to: corners are split

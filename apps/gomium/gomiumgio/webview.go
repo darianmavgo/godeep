@@ -1785,7 +1785,7 @@ func (w *Tab) showHover(docX, docY float64) {
 		w.hover = strings.TrimSpace(href)
 	}
 	switch cursor {
-	case "pointer":
+	case "pointer", "zoom-in", "zoom-out": // Gio has no magnifying glass
 		ws.hoverPtr = true
 	case "text":
 		ws.hoverText = true
