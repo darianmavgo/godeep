@@ -737,6 +737,8 @@ var migrations = []string{
 	// The browser was GoFar until 2026-12-24: its choices, under its new name
 	// too. The old rows stay for the builds before that.
 	gomiumSchema,
+	// web_files: the private files of sites (webfiles.go).
+	webFilesSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

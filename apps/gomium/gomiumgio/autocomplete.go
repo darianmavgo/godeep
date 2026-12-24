@@ -18,6 +18,12 @@ import (
 
 const maxAutocompleteItems = 6
 
+// The sizes of a suggestion's two lines.
+const (
+	suggestionTitle   = unit.Sp(12)
+	suggestionAddress = unit.Sp(10.5)
+)
+
 type suggestionKind int
 
 const (
@@ -210,6 +216,16 @@ func (w *Tab) handleAutocompleteClicks(gtx layout.Context) {
 	}
 }
 
+// suggestionHeight is what the two lines of a suggestion need, which depends on
+// the fonts there are.
+func (w *Tab) suggestionHeight(gtx layout.Context) int {
+	m := op.Record(gtx.Ops)
+	title := w.text(gtx, "Ág", sans, suggestionTitle, w.pal.ink, font.Medium)
+	address := w.text(gtx, "Ág", mono, suggestionAddress, w.pal.accent, font.Normal)
+	m.Stop()
+	return max(gtx.Dp(38), title.Size.Y+address.Size.Y+2*gtx.Dp(3))
+}
+
 // autocompleteOverlay renders the floating URL suggestion dropdown just below
 // the address bar.
 func (w *Tab) autocompleteOverlay(gtx layout.Context) {
@@ -225,7 +241,7 @@ func (w *Tab) autocompleteOverlay(gtx layout.Context) {
 	if x+dropW > gtx.Constraints.Max.X-gtx.Dp(8) {
 		dropW = max(gtx.Dp(180), gtx.Constraints.Max.X-gtx.Dp(8)-x)
 	}
-	rowPx := gtx.Dp(38)
+	rowPx := w.suggestionHeight(gtx)
 	padY := gtx.Dp(4)
 	dropH := len(w.ac.items)*rowPx + 2*padY
 	y := gtx.Dp(barH) + gtx.Dp(2)
@@ -280,10 +296,10 @@ func (w *Tab) autocompleteOverlay(gtx layout.Context) {
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return w.text(gtx, title, sans, unit.Sp(12), w.pal.ink, font.Medium)
+								return w.text(gtx, title, sans, suggestionTitle, w.pal.ink, font.Medium)
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return w.text(gtx, item.URL, mono, unit.Sp(10.5), w.pal.accent, font.Normal)
+								return w.text(gtx, item.URL, mono, suggestionAddress, w.pal.accent, font.Normal)
 							}),
 						)
 					}),

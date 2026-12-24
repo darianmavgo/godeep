@@ -111,6 +111,9 @@ func toBGRX(dst []byte, stride int, src *image.RGBA, r image.Rectangle) (changed
 		s := src.Pix[src.PixOffset(r.Min.X, y):][:n]
 		d := dst[y*stride+4*r.Min.X:][:n]
 		first, last := 0, n
+		for first+16 <= n && same(d[first:first+16], s[first:first+16]) {
+			first += 16
+		}
 		for ; first < n; first += 4 {
 			if binary.LittleEndian.Uint32(d[first:]) != bgrx(binary.LittleEndian.Uint32(s[first:])) {
 				break
@@ -118,6 +121,9 @@ func toBGRX(dst []byte, stride int, src *image.RGBA, r image.Rectangle) (changed
 		}
 		if first == n {
 			continue
+		}
+		for last-16 >= first && same(d[last-16:last], s[last-16:last]) {
+			last -= 16
 		}
 		for ; ; last -= 4 {
 			if binary.LittleEndian.Uint32(d[last-4:]) != bgrx(binary.LittleEndian.Uint32(s[last-4:])) {
@@ -138,20 +144,28 @@ func toBGRX(dst []byte, stride int, src *image.RGBA, r image.Rectangle) (changed
 // bgrx is a pixel of an image.RGBA as a window has it.
 func bgrx(v uint32) uint32 { return v&0xff00 | v>>16&0xff | v&0xff<<16 | 0xff000000 }
 
+// same reports whether the four pixels d are those of s.
+func same(d, s []byte) bool {
+	a, b := binary.LittleEndian.Uint64(s), binary.LittleEndian.Uint64(s[8:16])
+	return binary.LittleEndian.Uint64(d) == a&green|a>>16&blue|a&blue<<16|opaque && binary.LittleEndian.Uint64(d[8:16]) == b&green|b>>16&blue|b&blue<<16|opaque
+}
+
+// The parts of two pixels.
+const (
+	green  = 0x0000ff000000ff00
+	blue   = 0x000000ff000000ff
+	opaque = 0xff000000ff000000
+)
+
 // convert is bgrx for the pixels of s, into the same of d.
 func convert(d, s []byte) {
-	const (
-		green = 0x0000ff000000ff00
-		blue  = 0x000000ff000000ff
-		x     = 0xff000000ff000000
-	)
 	for len(s) >= 32 && len(d) >= 32 {
 		a, b := binary.LittleEndian.Uint64(s), binary.LittleEndian.Uint64(s[8:])
 		e, f := binary.LittleEndian.Uint64(s[16:]), binary.LittleEndian.Uint64(s[24:])
-		binary.LittleEndian.PutUint64(d, a&green|a>>16&blue|a&blue<<16|x)
-		binary.LittleEndian.PutUint64(d[8:], b&green|b>>16&blue|b&blue<<16|x)
-		binary.LittleEndian.PutUint64(d[16:], e&green|e>>16&blue|e&blue<<16|x)
-		binary.LittleEndian.PutUint64(d[24:], f&green|f>>16&blue|f&blue<<16|x)
+		binary.LittleEndian.PutUint64(d, a&green|a>>16&blue|a&blue<<16|opaque)
+		binary.LittleEndian.PutUint64(d[8:], b&green|b>>16&blue|b&blue<<16|opaque)
+		binary.LittleEndian.PutUint64(d[16:], e&green|e>>16&blue|e&blue<<16|opaque)
+		binary.LittleEndian.PutUint64(d[24:], f&green|f>>16&blue|f&blue<<16|opaque)
 		s, d = s[32:], d[32:]
 	}
 	for len(s) >= 4 && len(d) >= 4 {
