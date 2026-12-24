@@ -97,6 +97,9 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	w.windows.AllowPopups = opt.AllowPopups
 	w.shared = content.NewBroadcastBus()
 	w.shared.ClearsFor(w.ensureFetcher(), opt.Store)
+	w.shared.Outlive(context.Background(), func(fn func(context.Context)) {
+		opt.Go("gomium-service-worker", func() { fn(context.Background()) })
+	})
 	w.scores = engagement.New(opt.Store)
 	w.loadBrowserData()
 	w.tabs = []*Tab{newTab(w, nil)}
@@ -144,6 +147,7 @@ func (w *Window) Closed() {
 	for _, t := range w.tabs {
 		t.close()
 	}
+	w.shared.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
 	defer cancel()
 	w.awaitHistory(ctx)

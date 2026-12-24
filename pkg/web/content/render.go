@@ -218,6 +218,7 @@ type Page struct {
 	answers             map[int]*answer   // to scripts' requests under way; the page's goroutine only
 	sockets             map[int]*socket
 	eventStops          map[int]context.CancelFunc // of each EventSource
+	hosts               *swHub                     // p is never shown, and only there for service workers of this hub
 	sw                  atomic.Pointer[swHub]      // set once p is one of its clients
 	clientID            string                     // what service workers call p
 	unseen              atomic.Bool                // hidden, for other goroutines

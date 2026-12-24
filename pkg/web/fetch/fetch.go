@@ -434,7 +434,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
 		toldHow := trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
-		applyClientHints(r2.Header, toldHow, m, wants, screen)
+		hinted, itself := toldHow, r2.Header.Get("User-Agent") == GomiumUserAgent
+		if itself {
+			_, own := f.OwnHints(r2.Context(), r2.URL)
+			hinted, wants = hinted && own, ofItself(wants)
+		}
+		applyClientHints(r2.Header, hinted, m, wants, screen)
 		f.logRequest(r2)
 
 		var resp *http.Response
@@ -457,7 +462,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				r2.Context().Err() == nil {
 				// Critical-CH requested a high-entropy hint that was absent on
 				// this hop; retry once with the newly recorded hints.
-				if _, ok := ClientHintsFor(r2.Header.Get("User-Agent")); ok {
+				if _, ok := hints(r2.Header.Get("User-Agent"), m); ok && hinted {
 					if resp.Body != nil {
 						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 						_ = resp.Body.Close()
@@ -469,6 +474,9 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					}
 					r3 := r2.Clone(r2.Context())
 					wants, screen = f.hintsWith(r3.Context(), r3.URL, meta)
+					if itself {
+						wants = ofItself(wants)
+					}
 					applyClientHints(r3.Header, true, m, wants, screen)
 					r2 = r3
 					f.logRequest(r2)

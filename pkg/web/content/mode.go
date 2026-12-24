@@ -2,6 +2,7 @@ package content
 
 import (
 	"encoding/json"
+	"strings"
 
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/mode"
@@ -17,7 +18,14 @@ func (p *Page) modeForScripts() string {
 	if p.fetcher != nil {
 		m, ua = p.fetcher.Mode(), p.fetcher.UserAgentFor(p.ctxOrBG(), nil)
 	}
+	var own any
+	if p.fetcher != nil && strings.HasPrefix(p.URL, "https:") {
+		if h, ok := p.fetcher.OwnHints(p.ctxOrBG(), nil); ok {
+			own = h
+		}
+	}
 	b, _ := json.Marshal(map[string]any{
+		"own":      own,
 		"named":    ua == m.UserAgent(),
 		"identity": m.Under("identity."),
 		"hints":    m.Under("hints."),
