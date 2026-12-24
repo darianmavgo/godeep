@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-869 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+871 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -90,6 +90,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | blob: addresses | 2026-12-24 00:36 |  |  | Pictures, scripts, modules, style sheets, frames and workers load blob: addresses, also each other's, as in Chrome; fetch and XHR of one know ranges and lengths. Compared with Chrome on test pages on Windows; not seen on Parallels or the Mac, where Amazon's page showed the fault |
 | bookmarks, history, autocomplete and F12 DevTools (godeep.db) | 2026-12-20 22:48 |  |  | Added godeep.db-backed Bookmarks (Cmd+D + toolbar star, web_bookmarks), History (Cmd+Y, web_history migration), built-in godeep://bookmarks and godeep://history pages, live URL-bar autocomplete dropdown (bookmarks + history, keyboard/click), and F12/Cmd+Shift+I DevTools console with live QuickJS eval and history recall; 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass |
 | boxes that scroll in a page | 2026-12-23 18:44 |  | 2026-12-23 18:58 | Seen on the Mac by wheel: a box scrolls alone and the page around it scrolls alone. overflow auto and scroll keep their height and scroll by wheel, keys, bar and scripts (scrollTop, scrollTo, scrollIntoView, scroll events); sticky inside them. Matches Chrome's numbers on a test page. Keys and bar not tried on the Mac; no smooth scroll from scripts |
+| camera and microphone are refused until Gomium can ask | 2026-12-24 | n/a |  | A page gets NotAllowedError as when the question is answered no. The Mac thread confirmed fc40a4f2 on the Mac on 2026-12-24; the boot's time belongs here. Left: Chromium's question, and the answer kept for each site. |
 | chrome:// addresses | 2026-12-23 23:59 |  | 2026-12-24 00:42 | The browser's own pages are chrome://newtab, chrome://bookmarks and chrome://history; the godeep:// addresses in old bookmarks and shortcuts still open them, and an unknown page is an error. Tested on a Windows host. Mac, 93a205cd: chrome://newtab, bookmarks and history open with the entries from before, and godeep://bookmarks leads to chrome://bookmarks. |
 | client hints under its own name | 2026-12-24 11:28 | n/a |  | On accounts.google.com and with what that page asks other servers for, Sec-CH-UA (and its details where the page asks for them) and navigator.userAgentData say Gomium 0.2 and the system, never Chromium; values are fixed rows (own.*) of the mode table. No other site gets hints beside that name. Tested on a local TLS server; not tried against Google, not run on the Mac. Not expected to change Google's refusal: Firefox and Safari send none. |
 | default dark mode (prefers-color-scheme: dark) | 2026-12-20 22:58 |  |  | Enabled DarkMode: true across all Gomium content.Options page loads (startpage.go, webview.go) so GitHub, YouTube, and modern sites open natively in Dark Mode matching GoDeep's desktop theme; 3x apps/gomium tests, nofakes, and applem1 image build pass |
@@ -1549,6 +1550,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| calls: transceivers, senders and receivers as in Chromium | 2026-12-24 11:51 | n/a |  | addTransceiver, addTrack, removeTrack, track and negotiationneeded events, descriptions made by themselves: two connections of one page connect with audio offered (host test). Whether a transceiver receives can't be changed later (Pion). Sound sent and heard in a call not tested; not run on the Mac. |
 | hardware media bridge (Camera/Mic/Speakers/VideoSink) | 2026-12-20 22:46 |  |  | Added capability interfaces (CameraSource, MicSource, AudioSink, VideoSink) matching drivers/apple/{isp,aop,macaudio} and pkg/web/playback plus supervised MediaBridge (NV12/YUV->NRGBA, 3-ch downmix, 48k<->8k resample, G.711 u-law, VP8 RTP depacketizer, AudioRing, Manager.BindMedia, zero bare go); 5x host tests, nofakes, go vet, and applem1 build pass; pending live native call test |
 
 ## `pkg/web/wire`
