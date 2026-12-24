@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"mime"
@@ -31,6 +32,8 @@ import (
 //
 //	go test -tags signin -v -count=1 -run TestFormsHere ./tools/modecheck    a site on this computer
 //	go test -tags signin -v -count=1 -run TestFormsLive ./tools/modecheck    two pages made for trying forms, each sent once
+
+var only = flag.String("form", "", "TestFormsHere: the name of the only form to try")
 
 // act is one thing that a person does.
 type act struct {
@@ -107,6 +110,13 @@ var formPages = []formPage{
 	{name: "email-wrong", html: `<form method=post action=/send><input name=a type=email><button>Go</button></form>`, fill: in("[name=a]", "nobody"), send: []act{click("button")}, none: true},
 	{name: "number-too-high", html: `<form method=post action=/send><input name=a type=number max=10><button>Go</button></form>`, fill: in("[name=a]", "11"), send: []act{click("button")}, none: true},
 	{name: "number-letters", html: `<form method=post action=/send><input name=a type=number><button>Go</button></form>`, fill: in("[name=a]", "1x2"), send: []act{click("button")}},
+	{name: "number-dot", html: `<form method=post action=/send><input name=a type=number step=any><button>Go</button></form>`, fill: in("[name=a]", "5."), send: []act{click("button")}},
+	{name: "date-half", html: `<form method=post action=/send><input name=a type=date><button>Go</button></form>`, fill: []act{{do: "click", what: "[name=a]", at: 0.1}, typed("2026")}, send: []act{click("button")}, none: true},
+	{name: "date-keys", html: `<form method=post action=/send><input name=a type=date value=2026-12-31><input name=b type=time value=11:59><button>Go</button></form>`,
+		fill: []act{{do: "click", what: "[name=a]", at: 0.1}, press("ArrowUp"), press("Tab"), press("ArrowUp"), press("Tab"), typed("5"), {do: "click", what: "[name=b]", at: 0.1}, press("ArrowUp"), press("ArrowRight"), press("ArrowUp"), press("ArrowRight"), press("ArrowUp")}, send: []act{click("button")}},
+	{name: "date-letters", html: `<form method=post action=/send><input name=a type=month><input name=b type=time><button>Go</button></form>`,
+		fill: []act{{do: "click", what: "[name=a]", at: 0.1}, typed("jj"), press("ArrowRight"), typed("2026"), {do: "click", what: "[name=b]", at: 0.1}, typed("1345")}, send: []act{click("button")}},
+	{name: "button-text-plain", html: `<form method=post action=/send><input name=a><button name=b value=2 formenctype=text/plain>Go</button></form>`, fill: in("[name=a]", "1"), send: []act{click("button")}},
 	{name: "novalidate", html: `<form method=post action=/send><input name=a required><button formnovalidate>Go</button></form>`, send: []act{click("button")}},
 	{name: "reset", html: `<form method=post action=/send><input name=a value=first><textarea name=t>text</textarea><input type=checkbox name=c checked><select name=s><option>1<option selected>2</select><button type=reset>Reset</button><button id=go>Go</button></form>`,
 		fill: slices.Concat(in("[name=a]", "more"), in("[name=t]", "more"), []act{click("[name=c]"), press("Tab"), press("ArrowUp"), click("[type=reset]")}), send: []act{click("#go")}},
@@ -123,6 +133,9 @@ document.forms[0].onsubmit=e=>{e.preventDefault();const d=new FormData(e.target,
 	{name: "params-fetch", html: `<form><input name=a><textarea name=t></textarea><button name=b value=2>Go</button></form><script>
 document.forms[0].onsubmit=e=>{e.preventDefault();fetch('/send',{method:'POST',body:new URLSearchParams([...new FormData(e.target)])})}</script>`,
 		fill: slices.Concat(in("[name=a]", "ü ~*'()"), in("[name=t]", "1"), []act{press("Enter"), typed("2")}), send: []act{click("button")}},
+	{name: "events-kinds", html: `<form novalidate method=post action=/send><input type=date name=d><input type=number name=n><input type=radio name=r value=1 checked><input type=radio name=r value=2><select name=s multiple><option>1<option>2</select><input type=hidden name=log id=log><button>Go</button></form><script>
+const l=[];for(const t of ['beforeinput','input','change'])document.addEventListener(t,e=>{l.push(t+':'+e.target.name+'='+e.target.value+(e.inputType?'/'+e.inputType+'/'+e.data:''));log.value=l.join(' ')},true)</script>`,
+		fill: []act{{do: "click", what: "[name=d]", at: 0.1}, typed("2026"), press("ArrowRight"), typed("1224"), press("Backspace"), click("[name=n]"), typed("1x"), press("ArrowUp"), press("Tab"), press("ArrowDown"), click("option"), {do: "ctrl-click", what: "option:nth-child(2)"}}, send: []act{click("button")}},
 	{name: "events", html: `<form method=post action=/send><input name=a><input type=checkbox name=c><input type=hidden name=log id=log><button>Go</button></form><script>
 const l=[];for(const t of ['focus','blur','keydown','keypress','beforeinput','input','keyup','change','click','submit','formdata'])document.addEventListener(t,e=>{l.push(t+':'+(e.target.name||e.target.localName)+(e.key?'='+e.key:'')+(e.data?'='+e.data:''));log.value=l.join(' ')},true)</script>`,
 		fill: append(in("[name=a]", "ab"), press("Backspace"), click("[name=c]")), send: []act{click("button")}},
@@ -384,11 +397,12 @@ func TestFormsHere(t *testing.T) {
 		defer rec.mu.Unlock()
 		return len(rec.Requests)
 	}
+	pages := slices.DeleteFunc(slices.Clone(formPages), func(p formPage) bool { return *only != "" && p.name != *only })
 	var got [2]map[string][]sent
 	var notes [2]map[string][]string
 	bothBrowsers(t, dir, map[string]string{"localhost": srv.TLS.Addr().String()}, pool, func(ctx context.Context, i int, b hands, at string, _ *wiretap.Tap) error {
 		got[i], notes[i] = map[string][]sent{}, map[string][]string{}
-		for _, p := range formPages {
+		for _, p := range pages {
 			if err := arrive(ctx, b, "https://localhost/f/"+p.name); err != nil {
 				return err
 			}
@@ -425,7 +439,7 @@ func TestFormsHere(t *testing.T) {
 	}
 	var out bytes.Buffer
 	right, same, all := 0, 0, 0
-	for _, p := range formPages {
+	for _, p := range pages {
 		if p.none != (len(got[0][p.name]) == 0) {
 			t.Errorf("%s: the test is wrong: Chromium sent %q", p.name, got[0][p.name])
 		}
@@ -444,13 +458,13 @@ func TestFormsHere(t *testing.T) {
 			fmt.Fprintf(&out, "  %s\n", d)
 		}
 	}
-	fmt.Fprintf(&out, "%d of %d forms and %d of %d fields the same\n", right, len(formPages), same, all)
+	fmt.Fprintf(&out, "%d of %d forms and %d of %d fields the same\n", right, len(pages), same, all)
 	t.Log("\n" + out.String())
 	if err := os.WriteFile(filepath.Join(dir, "result.txt"), out.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if right != len(formPages) {
-		t.Errorf("%d forms differ", len(formPages)-right)
+	if right != len(pages) {
+		t.Errorf("%d forms differ", len(pages)-right)
 	}
 }
 

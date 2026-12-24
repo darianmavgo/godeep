@@ -49,6 +49,7 @@ input, textarea { cursor: text; }
 textarea { resize: both; }
 button, select, label, input[type="submit"], input[type="button"], input[type="reset"], input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"], input[type="color"], input[type="image"] { cursor: default; }
 a:any-link, area:any-link, input[type="image"] { cursor: pointer; }
+input[type="image"] { border: 0; padding: 0; background-color: transparent; }
 html { view-transition-name: root; }
 input { padding: 1px 2px; border: 2px inset light-dark(#767676, #858585); background-color: field; }
 input[type="checkbox"], input[type="radio"], input[type="range"] { padding: 0; border: 0; background-color: transparent; }

@@ -69,11 +69,21 @@ type Node struct {
 	Spent bool
 	// EditContext is that a script has given it one: what is typed goes there.
 	EditContext bool
+	// Date is what the person has typed into the parts of a date or time field.
+	Date *DateEdit
 	// Script is what package js keeps about the node.
 	Script any
 
 	attrOrder []string
 	marked    map[string]*string // what SetLive has replaced; nil for no attribute
+}
+
+// DateEdit is the parts of a date or time field, -1 for those left empty, and
+// which of them the keys go to.
+type DateEdit struct {
+	Parts []int
+	At    int
+	Typed string // what was typed into that part since it was reached
 }
 
 // Media is what the controls of a video or sound show. A new one is made for

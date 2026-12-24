@@ -438,8 +438,12 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				p.Changed()
 				res.Changed = true
 				return res
-			case "submit":
+			case "submit", "image":
 				if form := associatedForm(p.Doc, cur); form != nil {
+					p.imageAt = [2]int{}
+					if x, y, _, _, ok := p.Rect(cur); ok && t == "image" {
+						p.imageAt = [2]int{int(max(0, docX-x-p.scrollX)), int(max(0, docY-y-p.scrollY))}
+					}
 					p.activateFormSubmit(form, cur, &res)
 				}
 				return res
@@ -557,6 +561,13 @@ func (p *Page) tabOn(focused *dom.Node, back bool, res *ClickResult) {
 	}
 	p.keyFocus = true
 	p.dispatchFocus(focused, next)
+	if next != nil && layout.IsDate(next) {
+		at := 0
+		if back {
+			at = len(p.dateEdit(next).Parts) - 1
+		}
+		p.toPart(next, at)
+	}
 	p.tabInto(next, back)
 	res.Handled, res.Changed, res.Focus, res.Blur = true, true, next, next == nil
 	if next != nil && next.Tag == "input" && hasCaret(next) {
@@ -621,6 +632,10 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			res.Handled, res.Focus = true, focused
 			return res
 		}
+		if p.tabDate(focused, ev.Shift) {
+			res.Handled, res.Changed, res.Focus = true, true, focused
+			return res
+		}
 		p.tabOn(focused, ev.Shift, &res)
 		return res
 	}
@@ -675,7 +690,11 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	if focused.Tag == "select" {
 		p.keySelect(focused, ev, &res)
 	}
-	if isEditableNode(focused) {
+	if higher := ev.Key == "ArrowUp"; (higher || ev.Key == "ArrowDown") && focused.Tag == "input" && inputType(focused) == "number" {
+		res.Changed = p.stepNumber(focused, higher) || res.Changed
+	} else if layout.IsDate(focused) && ev.Key != "Enter" {
+		p.keyDate(focused, ev, &res)
+	} else if isEditableNode(focused) {
 		if held := p.key.held; ev.Key == "Enter" && (held.Ctrl || held.Meta) {
 			// It ends no line and sends no form: that is for scripts.
 		} else if ev.Key == "Enter" && focused.Tag != "textarea" {
@@ -701,6 +720,8 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		} else if c, ok := p.changeOf(focused, ev); !ok {
 			if strings.HasPrefix(c.kind, "delete") && c.kind != "deleteByCut" { // scripts hear of it all the same
 				p.dispatchInputEvent(focused, "beforeinput", c.kind, nil)
+			} else if ev.Text != "" && !focused.HasAttr("readonly") && inputType(focused) == "number" {
+				p.dispatchInputEvent(focused, "beforeinput", "insertText", &ev.Text)
 			}
 		} else if !p.dispatchInputEvent(focused, "beforeinput", c.kind, c.data) {
 			// beforeinput can cancel the edit; input reports it.
@@ -1033,6 +1054,9 @@ func (p *Page) dispatchFocus(old, next *dom.Node) {
 	if old != next {
 		p.focusPlayer(playerPart{})
 		p.commitField(old)
+		if layout.IsDate(old) || layout.IsDate(next) { // which part the keys go to shows
+			p.Changed()
+		}
 		if f := p.frames[old]; f != nil {
 			f.windowFocus(false)
 		}
@@ -1284,7 +1308,7 @@ func (p *Page) focusables(cur *dom.Node) (list []*dom.Node) {
 					return
 				}
 			}
-			if takesFocus(n) && (n == cur || !strings.HasPrefix(strings.TrimSpace(n.Get("tabindex")), "-")) {
+			if takesFocus(n) && (n == cur || !strings.HasPrefix(strings.TrimSpace(n.Get("tabindex")), "-") && !p.radioPassed(n, cur)) {
 				list = append(list, n)
 			}
 		}

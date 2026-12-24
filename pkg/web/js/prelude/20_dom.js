@@ -2511,8 +2511,9 @@
   const setMixed = (el, on) => { if (!!ex(el).indeterminate !== on) { ex(el).indeterminate = on; D("setMixed", el[ID], on); } };
   const plainValue = new Set(["hidden", "submit", "reset", "button", "image", "checkbox", "radio"]); // whose value is the attribute
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
+  const cleaned = new Set(["number", "range", "color", "email", "url", "date", "time", "month", "week", "datetime-local"]); // whose value has to fit
   const valueProp = (C) => defProps(C.prototype, {
-    value: { get() { checkNode(this); const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
+    value: { get() { checkNode(this); if (this.localName === "input" && cleaned.has(this.type)) return rawD("fieldValue", this[ID]); const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
       set(v) {
         const area = this.localName === "textarea";
         v = v === null ? "" : String(v);
@@ -2705,6 +2706,25 @@
     });
   };
   const inputTypes = new Set(["text", "search", "url", "tel", "password", "email", "number", "date", "time", "month", "week", "datetime-local", "checkbox", "radio", "range", "color", "file", "hidden", "submit", "reset", "button", "image"]);
+  // The values of date and time fields as milliseconds since 1970, and back.
+  const dated = /^(date|time|month|week|datetime-local)$/, day = 864e5;
+  const weekStart = (year) => { const d = Date.parse(String(year).padStart(4, "0") + "-01-04T00:00Z"); return d - ((new Date(d).getUTCDay() + 6) % 7) * day; };
+  const timeOf = (t, v) => {
+    if (!v) return NaN;
+    if (t === "time") return Date.parse("1970-01-01T" + v + "Z");
+    if (t === "datetime-local") return Date.parse(v + "Z");
+    if (t === "week") { const [y, w] = v.split("-W"); return weekStart(+y) + (w - 1) * 7 * day; }
+    return Date.parse((t === "month" ? v + "-01" : v) + "T00:00Z");
+  };
+  const timeText = (t, ms) => {
+    if (isNaN(ms) || isNaN(new Date(ms).getTime())) return "";
+    const s = new Date(ms).toISOString(), at = s.indexOf("T"), clock = s.slice(at + 1, -1).replace(/(:00)?\.000$/, "");
+    if (t === "week") {
+      const thursday = new Date(ms + (3 - (new Date(ms).getUTCDay() + 6) % 7) * day), y = thursday.getUTCFullYear();
+      return String(y).padStart(4, "0") + "-W" + String(Math.floor((thursday - weekStart(y)) / (7 * day)) + 1).padStart(2, "0");
+    }
+    return { date: s.slice(0, at), month: s.slice(0, at - 3), time: clock, "datetime-local": s.slice(0, at) + "T" + clock }[t];
+  };
   const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["minLength", "int", "minlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["width", "int"], ["height", "int"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
   valueProp(Input);
   mix(Input, control);
@@ -2715,8 +2735,32 @@
     indeterminate: { get() { return !!ex(this).indeterminate; }, set(v) { setMixed(this, !!v); } },
     files: { get() { checkNode(this); return []; } },
     webkitEntries: { get() { checkNode(this); return []; } },
-    valueAsDate: { get() { checkNode(this); return null; }, set() { checkNode(this); } },
-    valueAsNumber: { get() { return parseFloat(this.value); }, set(v) { this.value = String(v); } },
+    valueAsDate: { get() { checkNode(this); const t = this.type; if (!/^(date|time|month|week)$/.test(t)) return null; const ms = timeOf(t, this.value); return isNaN(ms) ? null : new Date(ms); },
+      set(v) {
+        checkNode(this);
+        if (!/^(date|time|month|week)$/.test(this.type)) throw new DOMException("Failed to set the 'valueAsDate' property on 'HTMLInputElement': This input element does not support Date values.", "InvalidStateError");
+        if (v !== null && !(v instanceof Date)) throw new TypeError("Failed to set the 'valueAsDate' property on 'HTMLInputElement': The provided value is not a Date.");
+        this.value = v === null ? "" : timeText(this.type, v.getTime());
+      } },
+    valueAsNumber: { get() {
+        checkNode(this);
+        const t = this.type, v = this.value;
+        if (t === "number" || t === "range") return v === "" ? NaN : Number(v);
+        if (!dated.test(t)) return NaN;
+        const ms = timeOf(t, v);
+        if (t !== "month" || isNaN(ms)) return ms;
+        const d = new Date(ms);
+        return (d.getUTCFullYear() - 1970) * 12 + d.getUTCMonth();
+      },
+      set(v) {
+        checkNode(this);
+        const t = this.type;
+        v = Number(v);
+        if (Math.abs(v) === Infinity) throw new TypeError("Failed to set the 'valueAsNumber' property on 'HTMLInputElement': The value provided is infinite.");
+        if (t === "number" || t === "range") this.value = isNaN(v) ? "" : String(v);
+        else if (dated.test(t)) this.value = t === "month" && !isNaN(v) ? timeText(t, Date.UTC(1970, v)) : timeText(t, v);
+        else throw new DOMException("Failed to set the 'valueAsNumber' property on 'HTMLInputElement': This input element does not support Number values.", "InvalidStateError");
+      } },
   });
   Object.assign(Input.prototype, { showPicker() {}, stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
   const TextArea = html("HTMLTextAreaElement", ["textarea"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["rows", "int"], ["cols", "int"], ["wrap"], ["maxLength", "int", "maxlength"], ["autocomplete"]]);
