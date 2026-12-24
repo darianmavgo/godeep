@@ -3544,6 +3544,29 @@
   });
 
   define(g, "document", wrap(rawD("doc")));
+  // Forms, pictures, frames and embedded things with a name are properties of the
+  // document (HTML, "Named properties of the Document object"). They are
+  // made as the names come: properties of its own cost the others nothing. What a
+  // document has anyway stays, though in Chromium the element goes first.
+  const page = g.document, allNamed = parentNode.querySelectorAll;
+  const docNamed = (key) => {
+    const q = "=\"" + key.replace(/["\\]/g, "\\$&") + "\"]";
+    const l = [...allNamed.call(page, ["form", "img", "iframe", "embed", "object"].map((t) => t + "[name" + q).join() + ",object[id" + q + ",img[name][id" + q)]
+      .filter((e) => e.localName !== "img" || attrOf(e, "name"));
+    if (l.length > 1) return new HTMLCollection(l);
+    return l.length && l[0].localName === "iframe" ? l[0].contentWindow : l[0];
+  };
+  _int.__docNames = (names) => {
+    for (const key of names) {
+      if (key in page || /[\0-\x1f]/.test(key)) continue;
+      Object.defineProperty(page, key, {
+        enumerable: true, configurable: true,
+        get() { return docNamed(key); },
+        set(value) { if (docNamed(key) === undefined) Object.defineProperty(page, key, { value, writable: true, enumerable: true, configurable: true }); },
+      });
+    }
+  };
+  _int.__docNames(rawD("docNames"));
   define(_int, "__connected", connected);
   // __came: the parser has added n nodes in the one with this id, the last of them
   // before the one at end.

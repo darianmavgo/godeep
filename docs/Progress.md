@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-870 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+872 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1317,6 +1317,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | constructors that pages use | 2026-12-23 21:27 | n/a |  | MediaMetadata, TaskController, scheduler priorities, VTTCue, text tracks, QuotaExceededError, Highlight and 22 events can be constructed: saved copies of Airbnb and Spotify fill in instead of stopping. What Gomium can't do (URLPattern, SharedWorker, MediaRecorder, WebCodecs, ScrollTimeline) is absent now, so pages take their other way. Not tried on the Mac yet. |
 | custom elements and DOM calls | 2026-12-23 08:21 |  |  | Custom elements follow the HTML standard more closely and Polymer lists are created about 32% faster: template contents are inert until imported (this caused Polymer's couldn't decode Array as JSON warnings), elements in shadow trees get connectedCallback and disconnectedCallback, observedAttributes is read once in define, one DOM call to insert a node, and a cache for property lookups by shape and name. mjsunit 4,413 of 4,463. Not tested on Parallels or the Mac; adoptedCallback is never called |
 | document title | 2026-12-23 14:23 |  |  | The title is the first title element of HTML, for scripts and for the tab, not one inside an SVG picture; setting it no longer renames the picture. Seen in the news site (Next.js) of Speedometer 3.1, which now ends with as many elements as in Chrome. Not run on Parallels or the Mac |
+| document.NAME | 2026-12-24 12:09 | n/a |  | Forms, pictures, frames, embeds and objects with a name are properties of the document, as they were of the window. Microsoft's sign-in pages send themselves with document.fmHF.submit(): on the saved bing.com the background sign-in now goes on as in Chromium 162. Not as in Chromium: a name that a document has anyway, such as cookie, isn't taken over. Not run on the Mac yet. |
 | drop-down selection | 2026-12-23 02:41 |  |  | A drop-down with no selected attribute reports its first enabled option in selectedIndex, selectedOptions, option.selected and FormData, as Chrome does; a script can still choose none. js and content tests pass on a clean export of main plus this change. Host only. |
 | element and attribute names | 2026-12-23 02:15 |  |  | createElement and setAttribute take every name Chromium takes, such as _ and a quoted attribute name; a BBC script failed on createElement('_'). Host tests only. |
 | element offsets and scroll sizes | 2026-12-23 07:23 |  |  | offsetParent, offsetLeft and Top, client and scroll sizes give Chrome's numbers, so YouTube's "more" is in its place; scroll bars take no room. Compared with Chrome on Windows; not run on the Mac yet |
@@ -1597,6 +1598,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Only Chrome 159.0.8154.113 | 2026-12-24 09:12 |  |  | No longer the target: see Only Chromium 162.0.8227.0. |
 | Only Chromium 162.0.8227.0 | 2026-12-24 09:50 |  |  | FindChrome, webref and modecheck take only the local build of Chromium's own source, 162.0.8227.0, and never Google Chrome. The table is still 159's; its values come from 162 next. |
 | compare the logs of Chromium and Gomium | 2026-12-24 10:40 | n/a | n/a | modecheck -logs opens a page in Chromium 162.0.8227.0 and in Gomium and lists where their logs part; -session records a person's session in Chromium, with local storage read from its profile (session storage only if Chromium left it there); -compare takes two logs. Used on Windows 11 with five made-up pages; the storage part came after the first real session and has been seen with a local page only. |
+| compare the logs on whole saved sites | 2026-12-24 12:09 | n/a |  | -logs serves saved sites under their own addresses from this computer to Chromium 162 and Gomium, and lists the differences by how many sites have them. Run on 47 saved sites. |
 
 ## `tools/nofakes`
 
