@@ -752,6 +752,8 @@ var migrations = []string{
 	besideSchema,
 	// browser_areas: what each area of those settings is about (modes.go).
 	areasSchema,
+	// web_icon_pages: which pages have which icon (web.go).
+	iconPagesSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

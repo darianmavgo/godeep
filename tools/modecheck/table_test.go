@@ -85,6 +85,7 @@ var effects = map[string]effect{
 
 	"cache.kept":              {"false", inReq + "/api/cached #2 accept", "*/*"},
 	"cache.megabytes":         {"", "", "apps/gomium: TestRowOfCache"},
+	"history.days":            {"", "", "apps/gomium/gomiumgio: TestHistoryExpires"},
 	"storage.local_megabytes": {"4", inJS + "localStorage.quota", "1 QuotaExceededError"},
 	"storage.quota_bytes":     {"123456789", inJS + "more.quota", "123456789"},
 	"window.chrome.runtime":   {"false", inJS + "window.chrome", "app csi loadTimes"},

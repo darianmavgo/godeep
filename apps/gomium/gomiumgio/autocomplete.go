@@ -133,7 +133,7 @@ func filterSuggestions(query string, bookmarks []settings.WebBookmark, history [
 func (w *Tab) updateAutocomplete() {
 	q := w.bar.Text()
 	w.ac.query = q
-	w.ac.items = filterSuggestions(q, w.win.bookmarks, w.win.historyEntries, maxAutocompleteItems)
+	w.ac.items = filterSuggestions(q, w.win.bookmarks, w.win.recentHistory(), maxAutocompleteItems)
 	w.ac.open = len(w.ac.items) > 0
 	if !w.ac.open {
 		w.ac.selected = -1

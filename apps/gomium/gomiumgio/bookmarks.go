@@ -52,8 +52,7 @@ func (w *Window) loadBrowserData() {
 func (w *Window) snapshotBrowserData() ([]settings.WebBookmark, []settings.WebHistoryEntry) {
 	bms := make([]settings.WebBookmark, len(w.bookmarks))
 	copy(bms, w.bookmarks)
-	hist := make([]settings.WebHistoryEntry, len(w.historyEntries))
-	copy(hist, w.historyEntries)
+	hist := w.HistoryEntries()
 	return bms, hist
 }
 
@@ -67,9 +66,7 @@ func (w *Window) Bookmarks() []settings.WebBookmark {
 // HistoryEntries returns a copy of the window's recorded browsing history, most
 // recently visited first.
 func (w *Window) HistoryEntries() []settings.WebHistoryEntry {
-	out := make([]settings.WebHistoryEntry, len(w.historyEntries))
-	copy(out, w.historyEntries)
-	return out
+	return slices.Clone(w.recentHistory())
 }
 
 // IsBookmarked reports whether rawURL is currently bookmarked.

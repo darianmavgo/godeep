@@ -25,6 +25,7 @@ area	tls	How encrypted connections begin
 area	dns	How long the address of a server is remembered
 area	cache	What is kept of the files that sites sent, so that they aren't loaded again
 area	cookies	How many cookies are kept, and how long
+area	history	How long the list of visited pages is kept
 area	storage	How much sites may keep on this computer
 area	network_quality	What sites are told of the speed of the network
 area	graphics	What sites are told of the graphics card
@@ -171,6 +172,8 @@ key	cookies.longest_days	used	net/cookies/canonical_cookie.cc	-
 cookies.longest_days	400
 key	cookies.lax_post_seconds	used	net/cookies/cookie_constants.cc	kLaxAllowUnsafeMaxAge	kLaxAllowUnsafeMaxAge
 cookies.lax_post_seconds	120
+key	history.days	used	components/history/core/browser/history_backend.h	kExpireDaysThreshold	a page last visited longer ago is forgotten, with its icon, unless it has a bookmark; forever keeps all, and so does anything that isn't a whole number above 0
+history.days	90
 key	cache.kept	used	net/http/http_cache.cc	-	whether answers are used again
 cache.kept	true
 key	cache.megabytes	partly	net/disk_cache/cache_util.cc	PreferredCacheSize	PreferredCacheSize with 2 to 20 GB free; Chromium goes by the free space, up to 320 on Windows and 1280 elsewhere
@@ -833,6 +836,7 @@ key	limits.video_buffer_megabytes	not used yet	media/base/demuxer_memory_limit.h
 limits.video_buffer_megabytes	150
 
 mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own
+history.days	forever
 search.name	DuckDuckGo
 search.url	https://duckduckgo.com/?q={q}
 search.suggest_url	
