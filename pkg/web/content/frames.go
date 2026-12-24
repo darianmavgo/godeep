@@ -355,7 +355,7 @@ func (p *Page) fitFrames() {
 		w, h := p.frameSize(n)
 		switch {
 		case w <= 2 && h <= 2: // it has done its work. One that has a width yet asks for its height
-			if f.page != nil && !f.used && !p.ownFrame(n, f.src) {
+			if f.page != nil && !f.used && !f.spoke && !p.ownFrame(n, f.src) { // one that has sent a message may get an answer
 				f.unbridge()
 				_ = f.page.Close()
 				f.page = nil
