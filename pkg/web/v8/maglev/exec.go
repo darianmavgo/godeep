@@ -111,8 +111,24 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			case value.KindString:
 				vals[n.Reg] = value.Smi(int32(o.StrLen()))
 			default:
+				if n.CalleeTarget == nil {
+					return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
+				}
 				return bail(ctx, host, info, g, n.Node, env, vals, i32, f64, bools, args, scr.Tries)
 			}
+		case OpLoadElement:
+			o, i := &vals[n.R0], int(i32[n.R1])
+			if o.Kind() == value.KindArray {
+				if l := o.Arr().Elements; i >= 0 && i < len(l) && l[i].Kind() != value.KindHole {
+					vals[n.Reg] = l[i]
+					continue
+				}
+			}
+			v, ok := ignition.Element(o, i)
+			if !ok {
+				return deopt(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, scr.Tries)
+			}
+			vals[n.Reg] = v
 		case OpBail:
 			return bail(ctx, host, info, g, n.Node, env, vals, i32, f64, bools, args, scr.Tries)
 		case OpExit:

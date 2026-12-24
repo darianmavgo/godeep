@@ -9,7 +9,7 @@ import (
 
 // addSVG adds how the shapes of an svg are painted to what can be animated.
 // Their values are kept as written.
-func addSVG(add func(string, func(a, b *Style) bool, func(out, a, b *Style, k float64))) {
+func addSVG(add func(string, func(a, b *Style) bool, func(out, a, b *Style, k float64)), plus func(func(out, under, by *Style))) {
 	prop := func(name, initial string, mix func(a, b string, sa, sb *Style, k float64) (string, bool)) {
 		of := func(s *Style) string {
 			if v := s.SVG.Get(name); v != "" {
@@ -26,6 +26,17 @@ func addSVG(add func(string, func(a, b *Style) bool, func(out, a, b *Style, k fl
 			}
 			out.setSVG(propByName[name], v)
 		})
+		if strings.HasSuffix(name, "opacity") || name == "stroke-width" || name == "stroke-dashoffset" {
+			plus(func(out, under, by *Style) {
+				x, ok := svgNumber(of(under))
+				y, ok2 := svgNumber(of(by))
+				v := of(by)
+				if ok && ok2 {
+					v = strconv.FormatFloat(x+y, 'f', -1, 64)
+				}
+				out.setSVG(propByName[name], v)
+			})
+		}
 	}
 	paint := func(a, b string, sa, sb *Style, k float64) (string, bool) {
 		ca, ok := svgColor(a, sa)

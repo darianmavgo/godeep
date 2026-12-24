@@ -116,6 +116,15 @@ func (m *motion) far(now time.Duration) float64 {
 	return m.ease.At(float64(at) / float64(m.takes))
 }
 
+// hasMotion reports whether something of n moves, or is held on its way.
+func (p *Page) hasMotion(n *dom.Node) bool {
+	m := &p.motions
+	if len(m.of) == 0 {
+		return false
+	}
+	return len(m.of[mover{n, ""}])+len(m.of[mover{n, "::before"}])+len(m.of[mover{n, "::after"}]) > 0
+}
+
 // animated is what an element shows (css.Styler.Animate). It begins the
 // transitions of what the rules changed.
 func (p *Page) animated(st css.Step) *css.Style {
@@ -162,7 +171,7 @@ func (p *Page) animated(st css.Step) *css.Style {
 			if a.Line.Kind != css.LineTime {
 				if is := m.follow.of[who]; follows < len(is) && is[follows].name == a.Name {
 					if far, ok := lineProgress(a, is[follows]); ok {
-						mixFrames(own(), st.New, st.Frames(a.Name), far, a.Ease)
+						mixFrames(own(), st.Frames(a.Name), far, a.Ease, a.Adds)
 					}
 				}
 				follows++
@@ -183,7 +192,7 @@ func (p *Page) animated(st css.Step) *css.Style {
 				}
 			}
 			if ok {
-				mixFrames(own(), st.New, st.Frames(a.Name), far, a.Ease)
+				mixFrames(own(), st.Frames(a.Name), far, a.Ease, a.Adds)
 			}
 		}
 	}
@@ -227,8 +236,11 @@ func progress(a *css.Animation, at time.Duration) (far float64, ok bool) {
 }
 
 // mixFrames gives out what an animation makes of the properties that its
-// frames set. base is the style without it.
-func mixFrames(out, base *css.Style, frames []css.Frame, far float64, ease css.Ease) {
+// frames set. out is what there is without it. adds is whether frames that don't
+// say so themselves add to that.
+func mixFrames(out *css.Style, frames []css.Frame, far float64, ease css.Ease, adds bool) {
+	under := *out
+	base := &under
 	var done []string
 	for i := range frames {
 		for _, prop := range frames[i].Props {
@@ -266,9 +278,24 @@ func mixFrames(out, base *css.Style, frames []css.Frame, far float64, ease css.E
 			if part >= 0 && part <= 1 { // else the timing function of the whole goes too far
 				part = e.At(part)
 			}
-			out.Mix(prop, from.Style, to.Style, part)
+			out.Mix(prop, onTop(prop, base, from, adds), onTop(prop, base, to, adds), part)
 		}
 	}
+}
+
+// onTop is a style with the value that f gives prop where base is what there is.
+func onTop(prop string, base *css.Style, f css.Frame, adds bool) *css.Style {
+	if f.Adds != "" && f.Adds != "auto" {
+		adds = f.Adds == "add" || f.Adds == "accumulate"
+	}
+	if !adds || f.Style == base {
+		return f.Style
+	}
+	sum := *f.Style
+	if !sum.Plus(prop, base, f.Style) {
+		return f.Style
+	}
+	return &sum
 }
 
 // startMotions begins and stops the animations of what a restyle changed. It
