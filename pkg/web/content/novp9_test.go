@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"godeep/pkg/mp4"
-	"godeep/pkg/web/fetch"
 	"godeep/pkg/yuv"
 )
 
@@ -32,7 +31,7 @@ func TestNoVP9(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	p, err := LoadWithOptions(t.Context(), srv.URL+"/", Options{Fetcher: fetch.New(), WallClock: true, NoVP9: true,
+	p, err := LoadWithOptions(t.Context(), srv.URL+"/", Options{Fetcher: withAAC(), WallClock: true, NoVP9: true,
 		VideoDecoder: func(track *mp4.Track, _ func(*yuv.Image) error) (VideoDecoder, error) {
 			t.Errorf("a decoder was asked for, for %s", track.Codec)
 			return nil, os.ErrInvalid

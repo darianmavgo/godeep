@@ -944,7 +944,7 @@
 
   // ---- navigator ----------------------------------------------------------
   // What the browser's mode says (pkg/web/mode).
-  const mode = JSON.parse(host("mode") || "{}");
+  const mode = { graphics: {}, network: {}, ...JSON.parse(host("mode") || "{}") };
   _int.__mode = mode;
   const ua = host("userAgent") || "";
   class MediaStreamTrack extends EventTarget {
@@ -1183,9 +1183,9 @@
   }
   class NetworkInformation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get effectiveType() { return "4g"; }
-    get downlink() { return 10; }
-    get rtt() { return 50; }
+    get effectiveType() { return mode.network.effective_type; }
+    get downlink() { return +mode.network.downlink; }
+    get rtt() { return +mode.network.rtt; }
     get saveData() { return false; }
   }
   _int.__defineHandlers(NetworkInformation.prototype, ["onchange"]);
@@ -1196,7 +1196,7 @@
   }
   class StorageManager {
     constructor() { throw new TypeError("Illegal constructor"); }
-    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0 }); }
+    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0, usageDetails: {} }); }
     persisted() { return Promise.resolve(false); }
     persist() { return Promise.resolve(false); }
   }
@@ -1279,7 +1279,7 @@
     cookieEnabled: true,
     // HTML Â§8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
     get hardwareConcurrency() { return navCPUs; },
-    deviceMemory: mode.memory || 8,
+    deviceMemory: mode.memory,
     // Pointer Events Â§11: no touch screen on the desktop targets.
     get maxTouchPoints() { return 0; },
     doNotTrack: null,
@@ -3494,16 +3494,18 @@
         case 0x1F01: return "WebKit WebGL";
         case 0x1F02: return this._version === 2 ? "WebGL 2.0 (OpenGL ES 3.0 Chromium)" : "WebGL 1.0 (OpenGL ES 2.0 Chromium)";
         case 0x8B8C: return this._version === 2 ? "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)" : "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)";
-        case 0x9245: return "Google Inc. (Apple)";
-        case 0x9246: return "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)";
-        case 0x0D33: case 0x851C: case 0x84E8: return 16384;
-        case 0x0D3A: return new Int32Array([16384, 16384]);
+        case 0x9245: return mode.graphics.vendor;
+        case 0x9246: return mode.graphics.renderer;
+        case 0x0D33: case 0x84E8: return +mode.graphics.max_texture;
+        case 0x851C: return 16384;
+        case 0x0D3A: return new Int32Array([+mode.graphics.max_viewport, +mode.graphics.max_viewport]);
         case 0x846E: return new Float32Array([1, 1]);
-        case 0x846D: return new Float32Array([1, 511]);
+        case 0x846D: return new Float32Array([1, +mode.graphics.max_point]);
         case 0x8869: case 0x8872: case 0x8B4C: return 16;
         case 0x8B4D: return 32;
-        case 0x8DFB: case 0x8DFD: return 1024;
-        case 0x8DFC: return 31;
+        case 0x8DFB: return +mode.graphics.max_vertex_uniforms;
+        case 0x8DFD: return +mode.graphics.max_fragment_uniforms;
+        case 0x8DFC: return +mode.graphics.max_varyings;
         case 0x0D52: case 0x0D53: case 0x0D54: case 0x0D50: return 8;
         case 0x0D55: return this._attrs.alpha ? 8 : 0;
         case 0x0D56: return this._attrs.depth ? 24 : 0;

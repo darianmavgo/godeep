@@ -1,19 +1,28 @@
 package mode
 
 import (
-	_ "embed"
+	"embed"
 	"strings"
+	"sync"
 )
 
-// measured is what tools/modecheck -write wrote: the differences that are left
-// between Gomium in Chromium mode and Chrome on the same pages of a server on
-// one computer.
+// measured is what tools/modecheck -write wrote, a file for each mode that was
+// measured: the differences that are left between Gomium in it and the browser it
+// is named after, on the same pages of a server on one computer.
 //
-//go:embed measured.txt
-var measured string
+//go:embed measured
+var measured embed.FS
 
-// Measured is the file that Differences is from.
-func Measured() string { return measured }
+// Measured is the files that Differences is from.
+var Measured = sync.OnceValue(func() string {
+	var all strings.Builder
+	files, _ := measured.ReadDir("measured")
+	for _, f := range files {
+		b, _ := measured.ReadFile("measured/" + f.Name())
+		all.Write(b)
+	}
+	return all.String()
+})
 
 // Measurement is one difference; "" is that one of them has nothing there.
 type Measurement struct{ What, Chrome, Gomium, SeenIn, Reference string }
@@ -21,7 +30,7 @@ type Measurement struct{ What, Chrome, Gomium, SeenIn, Reference string }
 // Differences are those of the last measurement.
 func Differences() (out []Measurement) {
 	ref := ""
-	for line := range strings.Lines(measured) {
+	for line := range strings.Lines(Measured()) {
 		line = strings.TrimRight(line, "\r\n")
 		if r, ok := strings.CutPrefix(line, "# reference: "); ok {
 			ref = r

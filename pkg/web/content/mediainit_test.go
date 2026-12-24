@@ -95,7 +95,7 @@ func TestRefusedAppendIsLogged(t *testing.T) {
 		const v = document.querySelector("video"), ms = new MediaSource();
 		v.src = URL.createObjectURL(ms);
 		ms.onsourceopen = () => ms.addSourceBuffer('video/webm; codecs="vp8"').appendBuffer(new Uint8Array([`+list+`]));
-	</script>`, Options{MediaLog: func(s string) {
+	</script>`, Options{Fetcher: withAAC(), MediaLog: func(s string) {
 		mu.Lock()
 		defer mu.Unlock()
 		logged = append(logged, s)

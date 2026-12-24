@@ -107,7 +107,7 @@ func TestMediaSourceRaw(t *testing.T) {
 			try { b.mode = "segments"; } catch (e) { log.push(e.name); }
 			b.changeType("audio/mp4"); b.mode = "segments"; log.push(b.mode);
 			b.changeType("audio/aac"); log.push(b.mode, "done");
-		};</script>`, Options{ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
+		};</script>`, Options{Fetcher: withAAC(), ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestHEAAC(t *testing.T) {
 	if same {
 		t.Error("both channels are the same")
 	}
-	var p Page
+	p := Page{fetcher: withAAC()}
 	for _, c := range []string{"mp4a.40.5", "mp4a.40.05", "mp4a.40.29"} {
 		if a := p.mediaType(`audio/mp4; codecs="` + c + `"`); a != "probably" {
 			t.Errorf("%s: %q", c, a)

@@ -13,9 +13,9 @@ import (
 )
 
 func TestMediaType(t *testing.T) {
-	soft := &Page{}
-	hard := &Page{videoDecoder: func(*mp4.Track, func(*yuv.Image) error) (VideoDecoder, error) { return nil, nil }}
-	h264 := &Page{videoDecoder: hard.videoDecoder, noVP9: true}
+	soft := &Page{fetcher: withAAC()}
+	hard := &Page{fetcher: withAAC(), videoDecoder: func(*mp4.Track, func(*yuv.Image) error) (VideoDecoder, error) { return nil, nil }}
+	h264 := &Page{fetcher: withAAC(), videoDecoder: hard.videoDecoder, noVP9: true}
 	for _, c := range []struct{ typ, soft, hard string }{
 		{`video/mp4`, "maybe", "maybe"},
 		{`video/mp4; codecs="av01.0.05M.08"`, "probably", "probably"},
@@ -161,7 +161,7 @@ func TestMediaScripts(t *testing.T) {
 		});
 		v.src = u;
 		out.push(ms.readyState, u.startsWith("blob:https://example.com/"), v.src === u, MediaSource.isTypeSupported('video/mp4; codecs="avc1.42001E"'));
-	</script>`, Options{})
+	</script>`, Options{Fetcher: withAAC()})
 	if err != nil {
 		t.Fatal(err)
 	}

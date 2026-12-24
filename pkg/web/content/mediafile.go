@@ -321,6 +321,10 @@ func (pl *mediaPlayer) playable(tracks []*mp4.Track) ([]*mp4.Track, error) {
 		if kinds[k] {
 			continue
 		}
+		if pl.page.barred(t.Codec) {
+			not = append(not, t.Codec)
+			continue
+		}
 		switch t.Codec {
 		case "av01", "vp08", "vp09":
 		case "mp4a", "Opus", "vorb", "pcm", "mp3":
@@ -430,6 +434,9 @@ func (pl *mediaPlayer) file(b []byte) error {
 		t, samples, err := open(b)
 		if err != nil {
 			return err
+		}
+		if pl.page.barred(t.Codec) {
+			return fmt.Errorf("%s isn't supported", t.Codec)
 		}
 		if _, _, _, err := openSound(t); err != nil {
 			return err

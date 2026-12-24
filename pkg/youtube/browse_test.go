@@ -171,7 +171,7 @@ func TestBrowseLiveSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("User-Agent", webUserAgent)
+	req.Header.Set("User-Agent", webUserAgent())
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 
 	resp, err := hc.Do(req)

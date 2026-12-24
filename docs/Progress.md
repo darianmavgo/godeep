@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-841 capabilities of 153 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+845 capabilities of 153 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -214,6 +214,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | self-tests for Wi-Fi, Bluetooth and settings | 2026-12-17 05:22 | n/a | 2026-12-17 05:29 | TestDesktop and TestSettings pass in one boot (2026-12-17 05:40); TestWiFi and TestBluetooth in the one before. |
 | shell cd and globs on Windows | 2026-12-23 12:52 | n/a | n/a | cd into a subfolder and patterns such as /Volumes/* work in GoDeep's shell on Windows: the vendored mvdan-sh resolves paths with slashes on every host. The build tool now closes GODEEPDATA after reading its godeep.db, and tests outdated by the smaller title font and the web_history schema are corrected. All of apps/sh, cmd/godev and pkg/settings pass on the Windows PC; the Mac image builds. |
 | show commit ID and boot slot in top menu bar | 2026-12-21 19:06 |  |  | Passed kernel.Commit through sh.Env into the desktop top bar as a compact commit pill (e.g. a:49fda93) with click-through commit/slot details; verified 3x with TestTray |
+| ssh knows servers again | 2026-12-24 10:33 | n/a |  | ssh remembers a server's key in godeep.db on first use and shows its fingerprint, refuses a changed or revoked one, and reads the user's own .ssh/known_hosts; ssh -R HOST forgets. git over ssh already checked through go-git. Tested against a real SSH server in the test; not run on the Mac. |
 | terminal typing | 2026-12-23 19:32 |  | 2026-12-23 19:47 | On the Mac a key reaches the screen in 70 ms alone and 54 ms with a video playing (medians of 30, over the network, whose pictures come every 25 to 31 ms). A key draws its row once instead of twice, and typing no longer waits for the compositor's frame. A key takes 0.2 ms from the terminal's input to its pixels at 3456x2160 on the PC, plus 0.6 ms to compose a whole window. Not timed on the Mac. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
 | time zone and calendar | 2026-12-17 04:45 |  | 2026-12-23 01:28 | Every IANA zone with summer time, week start, clock formats; replaces the fixed EST. Web pages use the chosen zone too: on the M1 Pro with 940487b0 Date, Intl and Temporal say America/New_York (they said UTC). Changing the zone was not tried there |
@@ -1041,12 +1042,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | VP8 video | 2026-12-24 04:06 | n/a |  | A decoder in plain Go (key pictures from golang.org/x/image/vp8, prediction from earlier pictures added), which Gomium's pages play VP8 WebM with. Every picture of 11 libvpx clips is libvpx's own, checked by checksum. About 1 ms a 304x224 picture on the PC. Not tried on the Mac. Left: it decodes on one core |
 
-## `pkg/vp9/soft`
-
-| Capability | Started | Parallels | Native | Notes |
-|---|---|---|---|---|
-| VP9 in software | 2026-12-24 10:39 | n/a |  | Profiles 0 and 2 on several cores, without unsafe code. Every picture of the ten clips, of Chromium's two test files with known sums and of 720p and 1080p clips encoded and decoded by Google Chrome is the same to the last bit; damaged streams give errors, never panics. On the PC a picture takes 10 ms (720p) and 26 ms (1080p) on one core, 3 and 7 ms on all. Gomium plays VP9 with it from files and MediaSource, in WebM and MP4, wherever the hardware decoder is missing or not to be used. Where that decodes H.264, sites are still told to stream H.264. Not on the Mac yet |
-
 ## `pkg/web`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1371,6 +1366,14 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | width from height and shape | 2026-12-24 07:53 | n/a |  | A box with aspect-ratio gets its width from its height, also in rows, columns and grids and where a box asks how wide its content is; Figma's menu is where Chrome has it on its saved page. Boxes in the middle or at the end of a column keep their margins, and those too wide for it stick out. 482 of 531 cases of a test give Chrome's answer; the test lists the other 49, 40-odd of them an inline element with a margin around a block, which has a line of its own in Chrome. Not tested on Parallels or the Mac. |
 | width of boxes with floats | 2026-12-22 21:48 |  | 2026-12-22 21:53 | A box as wide as its content counts floats side by side, so w3schools' top menu is one row and no longer covers the page. On the M1 Pro: with bc09258e the top menu of w3schools.com/js is one row and no longer covers the page |
 
+## `pkg/web/mode`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| A script's referrer and referrerPolicy | 2026-12-24 10:28 |  |  | fetch and Request obey them, and refuse what Chromium refuses; before, the page's address went out even with no-referrer. |
+| Modes chromium162 and googlechrome159 | 2026-12-24 10:37 |  |  | chromium162 is the default: Chromium 162.0.8227.0 built from source, so no H.264, HEVC or AAC anywhere (rows media.h264, media.aac). googlechrome159 is Google Chrome 159.0.8154.113 with them. Each has its own measurement from its own browser (pkg/web/mode/measured), and a saved choice of chromium carries over. A file opened by its address with type audio/aac is still shown, not saved. Not yet run on the Mac. |
+| Old fixed values from the table | 2026-12-24 10:27 |  |  | DNS, HTTP/3 and cache times, WebGL and network values, YouTube's browser name and nytimes.com's own-name rule come from the mode or are gone. Rows search.* are written down only: the window still asks DuckDuckGo. |
+
 ## `pkg/web/paint`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1581,6 +1584,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Reference browser by mode | 2026-12-24 10:39 |  |  | webref.FindFor takes the browser of the mode's own version and brand, and no other. |
 | authcheck Google/GitHub login-to-password automation + WebCrypto/Canvas/ClientHints/ReferrerPolicy parity | 2026-12-21 20:06 |  |  | Built godev webref authcheck (Gomium vs local Chromium + --via-go proving Go stdlib net/http is accepted by Google); added WebCrypto ECDH/HKDF/PBKDF2, Canvas 2D gradients/patterns/TextMetrics/DOMMatrix (BotGuard now produces real 2896-byte token), byte-identical Sec-Ch-Ua client hints, Referrer-Policy + <base href> fix, deflate decoding, inline-block button layout boxes, trusted click/input events, and Gomium preventDefault fix; GitHub reaches password prompt cleanly, verified 3x across all 5 packages |
 | differential oracle (netdiff/boxdiff/pixdiff) | 2026-12-20 09:46 |  |  | Added live Chrome CDP capture (cdp.go), PureGo pkg/web capture (purego.go), and godev webref diff\|boxdiff\|pixdiff\|netdiff CLI; live webref diff against real Chrome on Win11 verified on example.com and local 127.0.0.1:0 test server |
 | local Chromium build auto-detection | 2026-12-21 15:52 |  |  | FindChrome now checks GODEEP_CHROME/CHROME_BIN and local ~/Documents/chromium_project/chromium/src/out/{Default,Release}/chrome.exe; verified live webref diffs against local Chromium (HN 9.92%, Wiki 21.01%, GitHub 24.63%, ECSTuning Modernizr audit) |
