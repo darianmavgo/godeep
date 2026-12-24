@@ -114,7 +114,7 @@ func NewBoard() kernel.Board {
 	godeep.SetProfiler = setProfiler
 	arm64.IRQHandlerFlags = irqTop
 	irqReady.Store(true)
-	armTick()
+	armTick(int(coreIndex(affinity(read_mpidr()))))
 	CPU.EnableInterrupts()
 	// godeep.native (make parallels BOOTARGS=godeep.native): boot like the Mac: one core
 	// until `enable smp` (or godeep.smp), the Mac's autorun and desktop.

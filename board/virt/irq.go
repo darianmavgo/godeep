@@ -82,8 +82,42 @@ func tickIntervalTicks() uint64 {
 // armTick arms this core's virtual timer for the next active tick.
 //
 //go:nosplit
-func armTick() {
-	write_cntv_tval(tickIntervalTicks())
+func armTick(core int) {
+	whole := tickIntervalTicks()
+	tickAt[core] = read_cntvct() + whole
+	write_cntv_tval(whole)
+	write_cntv_ctl(1)
+}
+
+var (
+	tickAt   [maxCPUs]uint64 // when the core's next tick is due (cntvct); only the core uses it
+	tickLeft [maxCPUs]uint64 // what was left of it when the core went idle
+)
+
+// pauseTick stops this core's tick while it idles, and resumeTick goes on
+// with what was left of it. So ticks count the time that the core is busy: if
+// each wake-up began a new one, work that takes less than a tick would never
+// be sampled, and the CPU profile would miss it. Call both with interrupts
+// masked.
+//
+//go:nosplit
+func pauseTick(core int) {
+	left := uint64(0)
+	if now := read_cntvct(); tickAt[core] > now {
+		left = tickAt[core] - now
+	}
+	tickLeft[core] = left
+	write_cntv_ctl(0)
+}
+
+//go:nosplit
+func resumeTick(core int) {
+	left, whole := tickLeft[core], tickIntervalTicks()
+	if left == 0 || left > whole {
+		left = whole
+	}
+	tickAt[core] = read_cntvct() + left
+	write_cntv_tval(left)
 	write_cntv_ctl(1)
 }
 
@@ -115,7 +149,7 @@ func irqTop() uint32 {
 				write_cntv_ctl(0) // idle governor wake-up: deassert it
 				atomic.AddUint32(&cntTimer[self], 1)
 			} else {
-				armTick() // re-arm active preemption / profiling tick
+				armTick(int(self)) // re-arm active preemption / profiling tick
 				atomic.AddUint32(&cntTick[self], 1)
 				if !macSched { // godeep.macsched: no tick preemption, as on the Mac
 					flags |= arm64.IRQFlagTick

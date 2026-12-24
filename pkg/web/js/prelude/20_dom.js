@@ -2751,9 +2751,11 @@
     _int.__readyState = "interactive";
     g.document.dispatchEvent(new Event("readystatechange"));
     g.document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+    _int.__autofocus();
   };
   _int.__loadDone = () => {
     _int.__readyState = "complete";
+    _int.__autofocus(); // for what scripts have added since
     g.document.dispatchEvent(new Event("readystatechange"));
     const b = g.document.body;
     if (b) {

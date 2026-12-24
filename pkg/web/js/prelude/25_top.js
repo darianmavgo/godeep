@@ -60,6 +60,18 @@
     const to = el.hasAttribute("autofocus") ? el : el.querySelector("[autofocus]") || (any ? el.querySelector(canFocus) || el : null);
     if (to) to.focus();
   };
+  // The first element that asks for the focus with autofocus gets it as the page
+  // opens, unless something has it or the address names a part of the page.
+  _int.__autofocus = () => {
+    const d = g.document, id = g.location.hash.slice(1);
+    if (g.parent !== g || (d.activeElement && d.activeElement !== d.body) || (id && d.getElementById(id))) return;
+    for (const el of d.querySelectorAll("[autofocus]")) {
+      if (!el.matches(canFocus) || !el.getClientRects().length || g.getComputedStyle(el).visibility !== "visible") continue;
+      el.focus();
+      el.scrollIntoViewIfNeeded();
+      return;
+    }
+  };
   const giveBack = (t) => { if (t.back && t.back.isConnected && t.back !== g.document.body) t.back.focus(); else if (g.document.activeElement && t.el.contains(g.document.activeElement)) g.document.activeElement.blur(); };
 
   // The popover el is in, or belongs to by the button that opens it: the one

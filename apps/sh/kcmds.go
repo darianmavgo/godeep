@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"runtime"
 	"sort"
 	"strconv"
@@ -307,8 +308,11 @@ func top(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		intr = env.TTY.Interrupts()
 	}
 	self := goid()
-	const tick = 50 * time.Millisecond
-	t := time.NewTicker(tick)
+	// The samples are at random times: at even ones they fall in step with
+	// what a timer wakes, such as a window that draws every 16 ms, and count
+	// it as busier than it is.
+	next := func() time.Duration { return 20*time.Millisecond + rand.N(60*time.Millisecond) }
+	t := time.NewTimer(next())
 	defer t.Stop()
 	load := cpuLoad(env)
 	for frame := 1; frames == 0 || frame <= frames; frame++ {
@@ -323,6 +327,7 @@ func top(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		for time.Now().Before(end) {
 			select {
 			case <-t.C:
+				t.Reset(next())
 			case <-intr:
 				return nil
 			case <-ctx.Done():
