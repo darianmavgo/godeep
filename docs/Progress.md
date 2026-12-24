@@ -556,7 +556,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | armed by the first instructions | 2026-12-16 16:30 | n/a |  | An unattended test boot that hangs before the watchdog's driver now resets after 60 s instead of needing the power button; other boots turn it off. Never seen to bite. |
-| restart after a fatal runtime error | 2026-12-23 12:53 |  |  | After a fatal error on one core, the other cores could go on petting the watchdog, so the Mac stayed frozen for good; the error text goes to the boot framebuffer, which the desktop has replaced, so it looked like a plain freeze. Now the board stops the petting and the Mac should restart within 30 s. crash fatal causes such an error on purpose. Builds; not tested on the Mac: needs crash fatal there. The text is still not visible under the desktop, nor saved. |
+| restart after a fatal runtime error | 2026-12-23 12:53 |  |  | A fatal runtime error's text, with the goroutines' stacks and the end of the log, is written to godeep/crash.txt by the cores that still run, which then reset the Mac; nothing can be written to godeep.db from the error on. The watchdog runs out from the error's first moment, so it resets the Mac within 30 s if the saving hangs. Before the disk is up the text is on the screen, as before. Host tests for the keeping of the text; not tested on the Mac: needs crash fatal there. |
 | watchdog, reboot | 2026-11-25 20:04 | n/a | 2026-11-26 |  |
 
 ## `drivers/arm/pl011`
