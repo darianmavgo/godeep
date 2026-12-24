@@ -1540,6 +1540,7 @@
 
   const gone = []; // for when the site has it all cleared (Clear-Site-Data)
   define(_int, "__storageGone", () => { for (const fn of gone) fn(); });
+  define(_int, "__sessionGone", () => { for (const fn of gone) if (fn.kind === "session") fn(); });
   function makeStorage(kind) {
     const map = new Map();
     const listOp = kind === "local" ? "storageList" : "sessionList";
@@ -1613,7 +1614,7 @@
         host(clrOp);
       },
     };
-    gone.push(() => { map.clear(); used = 0; });
+    gone.push(Object.assign(() => { map.clear(); used = 0; }, { kind }));
     const target = Object.create(Storage.prototype);
     return new Proxy(target, {
       get(t, p) {
@@ -1870,7 +1871,7 @@
     [Symbol.toStringTag]: "CSS",
   });
   Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
-  _int.__setFrameElement = (el) => define(g, "frameElement", el);
+  _int.__setFrameElement = (el) => { _int.__frame = el; };
   // What getComputedStyle returns: a CSSStyleDeclaration that is read from
   // the element each time and can't be changed.
   let computedNames;
@@ -2651,16 +2652,19 @@
     }
     return { what, to, transfer };
   };
+  const addressOf = (v) => {
+    try { return new URL(String(v), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to navigate: '" + v + "' is not a valid URL.", "SyntaxError"); }
+  };
+  const mayNot = (to) => new DOMException("The current window does not have permission to navigate the target frame to '" + to + "'.", "SecurityError");
   if (host("hasParent")) {
     // The tab's own location, for a document of another site: it can be sent
     // elsewhere, not read.
     const lead = (v, over) => {
-      let to;
-      try { to = new URL(String(v), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to navigate: '" + v + "' is not a valid URL.", "SyntaxError"); }
-      if (!host("windowLead", to, !!over)) throw new DOMException("The current window does not have permission to navigate the target frame to '" + to + "'.", "SecurityError");
+      const to = addressOf(v);
+      if (!host("windowLead", to, !!over)) throw mayNot(to);
     };
     const [, upId, topId] = host("farMe") || [];
-    const barred = (url) => { throw new DOMException("The current window does not have permission to navigate the target frame to '" + url + "'.", "SecurityError"); };
+    const barred = (url) => { throw mayNot(url); };
     const toParent = (m, message) => host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
     const toTop = (m, message) => host("farPost", topId, _int.__pack(m.what, message, m.transfer), m.to);
     const front = (o) => _int.__front(_int.__farWindow(o), { __proto__: null, postMessage: _int.__nativeAs({ postMessage(message) { o.post(_int.__toWindow(arguments), message); } }.postMessage, "postMessage") }, o.id);
@@ -5201,7 +5205,7 @@
     if (!(k in g)) define(g, k, new BarProp());
   }
   if (!("clientInformation" in g)) define(g, "clientInformation", g.navigator);
-  if (!("frameElement" in g)) define(g, "frameElement", null);
+  if (!("frameElement" in g)) Object.defineProperty(g, "frameElement", { get: Object.getOwnPropertyDescriptor({ get frameElement() { return _int.__frame ?? null; } }, "frameElement").get, set: undefined, enumerable: true, configurable: true });
   if (!("length" in g)) define(g, "length", 0);
   Object.defineProperty(g, "name", { get: () => String(host("windowName") || ownName), set(v) { ownName = String(v); host("windowName", ownName); }, configurable: true, enumerable: true });
   if (!("status" in g)) define(g, "status", "");

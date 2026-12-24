@@ -1361,6 +1361,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Mode:            mode,
 		Dest:            dest,
 		Priority:        from.priority,
+		Begun:           from.begun,
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) },
 	})
 	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res)

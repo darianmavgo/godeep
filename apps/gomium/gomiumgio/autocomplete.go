@@ -3,6 +3,7 @@ package gomiumgio
 import (
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 
 	"gioui.org/io/key"
@@ -14,6 +15,7 @@ import (
 	"gioui.org/widget"
 
 	"godeep/pkg/settings"
+	"godeep/pkg/web/search"
 )
 
 // suggestionH is the height of a suggestion: one line, as in Chrome.
@@ -24,12 +26,15 @@ type suggestionKind int
 const (
 	suggestBookmark suggestionKind = iota
 	suggestHistory
+	suggestSearch // of the search engine: words to search for
+	suggestSite   // of the search engine: a page
 )
 
 type urlSuggestion struct {
 	Kind  suggestionKind
 	Title string
 	URL   string
+	row   search.Row // of the search engine
 }
 
 type autocompleteState struct {
@@ -131,7 +136,14 @@ func filterSuggestions(query string, bookmarks []settings.WebBookmark, history [
 func (w *Tab) updateAutocomplete() {
 	q := w.bar.Text()
 	w.ac.query = q
-	w.ac.items = filterSuggestions(q, w.win.bookmarks, w.win.recentHistory(), w.win.ensureFetcher().Mode().Int("suggestions.most"))
+	most := w.win.ensureFetcher().Mode().Int("suggestions.most")
+	rows := w.engineRows(q)
+	for _, it := range filterSuggestions(q, w.win.bookmarks, w.win.recentHistory(), most) {
+		if !slices.ContainsFunc(rows, func(r urlSuggestion) bool { return r.URL == it.URL }) {
+			rows = append(rows, it)
+		}
+	}
+	w.ac.items = rows[:min(most, len(rows))]
 	if more := len(w.ac.items) - len(w.ac.clicks); more > 0 {
 		w.ac.clicks = append(w.ac.clicks, make([]widget.Clickable, more)...)
 	}
@@ -189,7 +201,7 @@ func (w *Tab) handleAutocompleteClicks(gtx layout.Context) {
 	hover := -1
 	for i := 0; i < len(w.ac.items) && i < len(w.ac.clicks); i++ {
 		if w.ac.clicks[i].Clicked(gtx) {
-			dest := w.ac.items[i].URL
+			dest := w.destination(i)
 			w.ac.dismiss()
 			w.navigate(dest, true)
 			gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
@@ -275,6 +287,9 @@ func (w *Tab) autocompleteOverlay(gtx layout.Context) {
 // under the text of the address field.
 func (w *Tab) suggestion(gtx layout.Context, item urlSuggestion, sz image.Point) {
 	icon, col := "history", w.pal.dim
+	if item.Kind == suggestSearch || item.Kind == suggestSite {
+		icon = "search"
+	}
 	if item.Kind == suggestBookmark {
 		icon, col = "starred", w.pal.accent
 	}
@@ -285,6 +300,10 @@ func (w *Tab) suggestion(gtx layout.Context, item urlSuggestion, sz image.Point)
 			w.win.labelMid(gtx, s, addressSize, c, r)
 			r.Min.X += w.win.labelWidth(gtx, s, addressSize)
 		}
+	}
+	if item.Kind == suggestSearch {
+		put(item.Title, w.pal.ink)
+		return
 	}
 	if title := strings.TrimSpace(item.Title); title != "" {
 		put(title, w.pal.ink)

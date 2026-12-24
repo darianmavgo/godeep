@@ -7,6 +7,7 @@ import (
 	"net/url"
 	pathpkg "path"
 	"strings"
+	"time"
 	"unicode"
 
 	"gioui.org/font"
@@ -24,6 +25,12 @@ type downloadResult struct {
 	size     int
 	path     string
 	err      error
+
+	// for chrome://downloads
+	url, kind string
+	from      string // see ledBy
+	why       string // what err is called there
+	start     time.Time
 }
 
 type downloadToastState struct {
@@ -64,6 +71,7 @@ func (w *Tab) showDownloadToast(res *downloadResult) {
 	if res == nil {
 		return
 	}
+	w.noteDownload(res)
 	msg, isErr := formatDownloadToast(res)
 	w.downloadToast.visible = true
 	w.downloadToast.isError = isErr

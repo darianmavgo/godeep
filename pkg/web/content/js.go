@@ -3445,6 +3445,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			Mode:            "navigate",
 			Dest:            "iframe",
 			FrameAllow:      allow,
+			Begun:           start,
 		}
 		if post != nil {
 			sent := post.Request()

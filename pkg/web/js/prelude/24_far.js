@@ -22,6 +22,7 @@
   // and refuses all others. more gives it some that change.
   function guard(kind, what, more, after) {
     const find = (k) => (typeof k === "string" && own(what, k) ? what[k] : (more && typeof k === "string" && more(k)) || (quiet.has(k) || k === "then" ? { value: undefined, writable: false, enumerable: false, configurable: true } : undefined));
+    const unseen = (k) => (typeof k === "string" && index.test(k) ? failed("read", k, " from '" + kind + "': ") : blocked());
     const p = new Proxy({ __proto__: null }, {
       get(_, k) {
         const d = find(k);
@@ -37,11 +38,11 @@
       },
       has(_, k) {
         if (quiet.has(k) || k === "then" || typeof k === "string" && own(what, k) || more && index.test(k) && more(k)) return true;
-        throw failed("read", k, " from '" + kind + "': ");
+        throw unseen(k);
       },
       getOwnPropertyDescriptor(_, k) {
         const d = find(k);
-        if (!d) throw failed("read", k, " from '" + kind + "': ");
+        if (!d) throw unseen(k);
         return { enumerable: false, configurable: true, ...d };
       },
       ownKeys: () => [...(after ? after() : []), ...Object.keys(what), ...quietNames],

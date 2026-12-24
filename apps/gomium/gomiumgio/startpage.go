@@ -215,13 +215,20 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
 		return HomeURL, false
 	}
 	q := u.Query()
+	if what, ok := strings.CutPrefix(where, downloadsDo); ok {
+		if builtInURL(w.currentURL()) != DownloadsURL {
+			return HomeURL, false
+		}
+		w.downloadsDoes(what, q)
+		return DownloadsURL, what == "open" || what == "show"
+	}
 	switch where {
 	case goURL:
 		s := strings.TrimSpace(q.Get("q"))
@@ -238,6 +245,12 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		}
 		w.setSetting(q.Get("key"), q.Get("value"))
 		return builtInURL(w.currentURL()), false
+	case clearURL:
+		if builtInURL(w.currentURL()) != clearDataURL {
+			return HomeURL, false
+		}
+		w.clearData(q)
+		return "", true
 	case customizeURL:
 		if w.opt.OnCustomize != nil {
 			w.opt.OnCustomize()
@@ -263,7 +276,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 
 // loadBuiltInPage builds a content.Page for the browser's own pages. The
 // page itself needs no network; its tiles' icons come after it is shown.
-func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window) (*content.Page, int, error) {
+func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager) (*content.Page, int, error) {
 	pageURL := cmp.Or(builtInURL(target), HomeURL)
 	var markup string
 	switch pageURL {
@@ -283,16 +296,31 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 			}
 		}
 		markup = historyPageHTML(items)
+	case DownloadsURL:
+		var list []settings.WebDownload
+		if st != nil {
+			var err error
+			if list, err = st.WebDownloads(ctx, downloadsMost); err != nil {
+				return nil, 0, err
+			}
+		}
+		markup = downloadsPageHTML(list, files, time.Now(), light)
 	case HomeURL:
 		tiles, _ := startTiles(ctx, st, fallbackHist, f.Mode().Int("newtab.most_visited"))
 		p, _ := readSearch(ctx, st)
 		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)))
-	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL:
+	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL:
 		p, err := readSearch(ctx, st)
 		if err != nil {
 			return nil, 0, err
 		}
-		markup = settingsPageHTML(pageURL, f.Mode(), p, light)
+		var dialog template.HTML
+		if pageURL == clearDataURL {
+			if dialog, err = clearDialogHTML(ctx, f, st, light, time.Now()); err != nil {
+				return nil, 0, err
+			}
+		}
+		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog)
 	default:
 		return nil, 0, fmt.Errorf("%s: there is no such page", pageURL)
 	}

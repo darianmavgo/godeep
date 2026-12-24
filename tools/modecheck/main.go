@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"godeep/apps/gomium"
-	"godeep/pkg/settings"
 	"godeep/pkg/web/mode"
 	"godeep/tools/webref"
 )
@@ -76,13 +75,13 @@ func main() {
 	var wg sync.WaitGroup
 	for _, secure := range []bool{true, false} {
 		wg.Go(func() {
-			m := measure(ctx, secure, nil, func(url string, done <-chan struct{}) { chrome(ctx, *chromePath, url, done) })
+			m := measure(ctx, secure, here, nil, func(url string, done <-chan struct{}) { chrome(ctx, *chromePath, url, done) })
 			mu.Lock()
 			defer mu.Unlock()
 			maps.Copy(want, m)
 		})
 		wg.Go(func() {
-			m := measure(ctx, secure, nil, func(url string, done <-chan struct{}) { ours(ctx, url, *inMode, nil, done) })
+			m := measure(ctx, secure, here, nil, func(url string, done <-chan struct{}) { ours(ctx, url, *inMode, gomium.WebTermEnv{}, done) })
 			mu.Lock()
 			defer mu.Unlock()
 			maps.Copy(got, m)
@@ -157,9 +156,14 @@ func check(err error) {
 	}
 }
 
+// names are those of the server: of its pages, and of the other site.
+type names struct{ site, other string }
+
+var here = names{"localhost", "127.0.0.1"}
+
 // measure has browse open the pages and returns what the server and the scripts
 // saw. More, if it isn't nil, answers first.
-func measure(ctx context.Context, secure bool, more func(*Seen) (Answer, bool), browse func(url string, done <-chan struct{})) map[string]string {
+func measure(ctx context.Context, secure bool, at names, more func(*Seen) (Answer, bool), browse func(url string, done <-chan struct{})) map[string]string {
 	rec := newRecord()
 	s, err := newServer(rec)
 	check(err)
@@ -170,7 +174,7 @@ func measure(ctx context.Context, secure bool, more func(*Seen) (Answer, bool), 
 		}
 		return "http://" + host + ":" + port(s.Plain.Addr().String())
 	}
-	pages := site(rec, func(secure bool) string { return base("127.0.0.1", secure) })
+	pages := site(rec, func(secure bool) string { return base(at.other, secure) })
 	s.answer = func(q *Seen) Answer {
 		if more != nil {
 			if a, ok := more(q); ok {
@@ -191,13 +195,13 @@ func measure(ctx context.Context, secure bool, more func(*Seen) (Answer, bool), 
 		case <-time.After(30 * time.Second):
 		}
 	}()
-	browse(base("localhost", secure)+"/start", done)
+	browse(base(at.site, secure)+"/start", done)
 	<-done
 	prefix := "http"
 	if secure {
 		prefix = "https"
 	}
-	clean := strings.NewReplacer(port(s.TLS.Addr().String()), "PORT", port(s.Plain.Addr().String()), "PORT", "HeadlessChrome", "Chrome")
+	clean := strings.NewReplacer(at.site, "localhost", at.other, "127.0.0.1", port(s.TLS.Addr().String()), "PORT", port(s.Plain.Addr().String()), "PORT", "HeadlessChrome", "Chrome")
 	out := map[string]string{}
 	var js map[string]string
 	if err := json.Unmarshal(report, &js); err != nil {
@@ -261,8 +265,8 @@ func chrome(ctx context.Context, program, url string, done <-chan struct{}) {
 	}
 }
 
-func ours(ctx context.Context, url, inMode string, st *settings.Store, done <-chan struct{}) {
-	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: time.Second, AsyncImages: true, Mode: inMode}, gomium.WebTermEnv{Store: st})
+func ours(ctx context.Context, url, inMode string, env gomium.WebTermEnv, done <-chan struct{}) {
+	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: time.Second, AsyncImages: true, Mode: inMode}, env)
 	check(err)
 	defer s.Close()
 	if err := s.Open(ctx, url, true); err != nil {
