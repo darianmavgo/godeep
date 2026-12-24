@@ -76,6 +76,7 @@ type ShadowSheets func(root *dom.Node) string
 // a few differ from those the Styler has, the next Update restyles just the
 // elements their rules match.
 func (s *Styler) SetSheets(doc *dom.Node, blocks []*Block) {
+	s.sheets++
 	total := 0
 	for _, b := range blocks {
 		total += len(b.rules)

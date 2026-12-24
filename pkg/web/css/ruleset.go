@@ -86,6 +86,7 @@ type RuleSet struct {
 	foreign                                  foreign
 	layers                                   []string // from the weakest on
 	media                                    []string // distinct @media queries
+	frames                                   []*crule // the @keyframes rules
 	feat                                     features
 	darkMode                                 bool
 	darkModeSet                              bool
@@ -114,6 +115,10 @@ func indexRules(rules []Rule) *RuleSet {
 				rs.media = append(rs.media, r.Media)
 			}
 			c.media = m
+		}
+		if r.frames != nil {
+			rs.frames = append(rs.frames, c)
+			continue
 		}
 		for j := len(r.Sel.Combs) - 1; j >= 0 && int(c.nanc) < len(c.anc); j-- {
 			if r.Sel.Combs[j] != ' ' && r.Sel.Combs[j] != '>' {
@@ -335,7 +340,7 @@ var alwaysAttrs = map[string]featUse{
 	"style": useSelf, "bgcolor": useSelf, "width": useSelf, "height": useSelf, "frameborder": useSelf,
 	"fill": useSelf, "stroke": useSelf, "stroke-width": useSelf, "fill-opacity": useSelf, "stroke-opacity": useSelf,
 	"stroke-linecap": useSelf, "stroke-linejoin": useSelf, "stroke-miterlimit": useSelf, "stroke-dasharray": useSelf, "stroke-dashoffset": useSelf, "fill-rule": useSelf,
-	"color": useSelf, "noshade": useSelf, "size": useSelf,
+	"hspace": useSelf, "vspace": useSelf, "color": useSelf, "noshade": useSelf, "size": useSelf,
 	"align": useSelf, "valign": useSelf, "cellpadding": useSelf | useBelow, "cellspacing": useSelf, "border": useSelf | useBelow, "bordercolor": useSelf | useBelow,
 }
 

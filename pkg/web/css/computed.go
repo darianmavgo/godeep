@@ -335,11 +335,8 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		return "normal"
 
-	// GoFar shows the end of a transition or animation at once.
-	case "transition-duration", "transition-delay", "animation-duration", "animation-delay":
-		return "0s"
-	case "animation-name":
-		return "none"
+	case "transition-property", "transition-duration", "transition-delay", "animation-name", "animation-duration", "animation-delay":
+		return st.Motion.computed(prop)
 	}
 	for i, name := range sideNames {
 		switch prop {

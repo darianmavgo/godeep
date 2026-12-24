@@ -118,6 +118,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	xmlDepth := 0
 
 	type groupState struct {
+		hidden      bool // display: none
 		fill        string
 		fillOp      float64
 		stroke      string
@@ -199,6 +200,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				}
 			}
 			next.look = next.look.with(attrs)
+			next.hidden = next.hidden || strings.EqualFold(attrs["display"], "none")
 			if opStr := attrs["opacity"]; opStr != "" {
 				if v, err := strconv.ParseFloat(opStr, 64); err == nil {
 					next.op *= clamp01(v)
@@ -261,7 +263,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 					return
 				}
 				sh.clip = next.clip
-				if skipDepth == 0 && defsDepth == 0 {
+				if skipDepth == 0 && defsDepth == 0 && !next.hidden {
 					shapes = append(shapes, sh)
 				}
 				for _, df := range defFrames {
@@ -335,7 +337,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 					})
 				}
 			case "text":
-				if skipDepth == 0 && defsDepth == 0 {
+				if skipDepth == 0 && defsDepth == 0 && !next.hidden {
 					shapes = append(shapes, svgShape{
 						tag: tag, attrs: attrs,
 						fill: next.fill, fillOp: next.fillOp,

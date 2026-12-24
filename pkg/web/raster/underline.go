@@ -47,28 +47,15 @@ func (f *Face) Inked(s string, x, baseline, y0, y1 float64) (parts [][2]float64)
 }
 
 // DrawLine draws a line along text from x0 to x1, thick pixels high from y
-// down, in one of the styles of text-decoration.
+// down, in one of the styles of text-decoration. Dots and dashes are around
+// the same middle as in Chromium, and may be less than whole pixels.
 func DrawLine(dst *image.NRGBA, x0, x1, y, thick float64, style string, c color.NRGBA) {
 	switch style {
 	case "double":
 		FillRect(dst, x0, y, x1-x0, thick, c)
 		FillRect(dst, x0, y+2*thick, x1-x0, thick, c)
 	case "dotted", "dashed":
-		on, off := thick, thick
-		if style == "dashed" {
-			on, off = 3*thick, 2*thick
-		}
-		if n := math.Round((x1 - x0 - on) / (on + off)); n >= 1 { // it ends with a whole one
-			off = (x1-x0-on)/n - on
-		}
-		for x := x0; x < x1-0.01; x += on + off {
-			w := min(on, x1-x)
-			if style == "dotted" && thick >= 3 {
-				FillRoundedRect(dst, x, y, w, thick, Round(thick/2), c)
-			} else {
-				FillRect(dst, x, y, w, thick, c)
-			}
-		}
+		drawDashes(dst, math.Floor(x0), math.Floor(x1), y, thick, style, c)
 	case "wavy":
 		high, long := 1.6*thick, 8.5*thick
 		for x := max(int(math.Round(x0)), dst.Rect.Min.X); x < min(int(math.Round(x1)), dst.Rect.Max.X); x++ {
@@ -86,6 +73,53 @@ func DrawLine(dst *image.NRGBA, x0, x1, y, thick float64, style string, c color.
 	default:
 		FillRect(dst, x0, y, x1-x0, thick, c)
 	}
+}
+
+// drawDashes draws dots or dashes as Chromium does: as many as fit best, the
+// last one whole. Small dots are square.
+func drawDashes(dst *image.NRGBA, x0, x1, y, thick float64, style string, c color.NRGBA) {
+	unit, long := math.Round(thick), x1-x0
+	mid := math.Floor(y + max(thick/2, 0.5))
+	if int(unit)%2 == 1 {
+		mid += 0.5
+	}
+	on, off := unit, unit
+	if style == "dashed" {
+		if on, off = 3*unit, 2*unit; unit >= 3 {
+			on, off = 2*unit, unit
+		}
+	}
+	switch {
+	case long <= 2*on && (style == "dashed" || unit <= 3):
+		on, off = long, 0
+	case long <= 2*on+off:
+		k := long / (2*on + off)
+		on, off = on*k, off*k
+	case style == "dashed" || unit > 3: // small dots are as far apart as they are long
+		off = dashGap(long, on, off)
+	}
+	for x := x0; x < x1-0.01; x += on + off {
+		if style == "dotted" && unit > 3 {
+			FillRoundedRect(dst, x+(unit-thick)/2, mid-thick/2, thick, thick, Round(thick/2), c)
+		} else {
+			w := min(on, x1-x)
+			FillPolygon(dst, [][2]float64{{x, mid - thick/2}, {x + w, mid - thick/2}, {x + w, mid + thick/2}, {x, mid + thick/2}}, c)
+		}
+		if on+off <= 0 {
+			break
+		}
+	}
+}
+
+// dashGap is the gap nearest to off that has a line of a length end with a
+// whole dash.
+func dashGap(long, on, off float64) float64 {
+	n := math.Floor((long + off) / (on + off))
+	few, many := (long-n*on)/(n-1), (long-(n+1)*on)/n
+	if many <= 0 || math.Abs(few-off) < math.Abs(many-off) {
+		return few
+	}
+	return many
 }
 
 // ClipPolygon keeps what is painted next inside a polygon: the function it

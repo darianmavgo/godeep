@@ -169,6 +169,8 @@ type Style struct {
 
 	Vars *Vars // inherited custom properties
 
+	Motion *Motion // nil if nothing of it takes time
+
 	Content        string
 	HasContent     bool
 	ContentParts   []ContentPart // if it isn't only text
@@ -460,7 +462,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 			col := strings.TrimSpace(n.Get("color"))
 			if col == "" && n.HasAttr("noshade") {
-				col = "darkgray"
+				col = "#808080"
 			}
 			if col != "" {
 				hint("background-color", col)
@@ -536,6 +538,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 					consider(&Decl{Prop: a, Value: v}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 			}
+		}
+		if n.Tag == "img" {
+			imgHints(n, func(prop, val string) { consider(&Decl{Prop: prop, Value: val}, OriginAuthor, [3]int{0, 0, 0}, -2) })
 		}
 		if n.Tag == "iframe" {
 			if b := strings.ToLower(strings.TrimSpace(n.Get("frameborder"))); b == "0" || b == "no" {
@@ -885,6 +890,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propViewTransition) && !strings.EqualFold(or(strings.TrimSpace(strVal(propViewTransition)), "none"), "none") {
 		st.Isolated = true
 	}
+	st.Motion = computeMotion(has, strVal)
 	if has(propWillChange) && stacks(strVal(propWillChange)) {
 		st.Isolated = true
 	}

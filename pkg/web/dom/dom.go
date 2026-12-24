@@ -50,12 +50,21 @@ type Node struct {
 	StyleRec   any
 	// State is what the person does with the element.
 	State State
+	// Media is how a video or sound plays, for its controls; nil before it does.
+	Media *Media
 	// Density is how many pixels of an img's file make a CSS pixel; 0 is one.
 	Density float32
 	// Script is what package js keeps about the node.
 	Script any
 
 	attrOrder []string
+}
+
+// Media is what the controls of a video or sound show. A new one is made for
+// each change.
+type Media struct {
+	Playing, Muted bool
+	At, Length     float64 // seconds; Length is 0 if it isn't known
 }
 
 // State is a set of what selectors like :hover ask about.
@@ -69,6 +78,7 @@ const (
 	FocusWithin
 	Mixed   // a check box that is neither on nor off
 	Defined // a custom element that has its class
+	Broken  // an img whose picture could not be had
 )
 
 // StyleMark is a set of changes to a node since its style was last computed.

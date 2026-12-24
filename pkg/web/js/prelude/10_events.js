@@ -180,6 +180,13 @@
     }
   });
 
+  // The names that transitions and animations had first. A listener for one
+  // hears the browser's own event if its target has none for the new name
+  // (DOM 2.10).
+  const oldNames = { __proto__: null, transitionend: ["webkitTransitionEnd", "webkittransitionend"], animationend: ["webkitAnimationEnd", "webkitanimationend"],
+    animationstart: ["webkitAnimationStart", "webkitanimationstart"], animationiteration: ["webkitAnimationIteration", "webkitanimationiteration"] };
+  let motionHeard = false;
+
   const flags = (opts) => (typeof opts === "boolean" ? { capture: opts } : opts || {});
 
   class EventTarget {
@@ -191,7 +198,10 @@
       const map = self[L] || (Object.defineProperty(self, L, { value: new Map() }), self[L]);
       type = String(type);
       let list = map.get(type);
-      if (!list) map.set(type, (list = []));
+      if (!list) {
+        map.set(type, (list = []));
+        if (!motionHeard && /^(webkit)?(transition|animation)/i.test(type)) { motionHeard = true; _int.__motionHeard?.(); }
+      }
       const capture = !!o.capture;
       if (list.some((l) => l.cb === cb && l.capture === capture)) return;
       const entry = { cb, capture, once: !!o.once, passive: !!o.passive, removed: false };
@@ -229,6 +239,16 @@
   define(g, "EventTarget", EventTarget);
 
   function invoke(target, ev, phase) {
+    const old = ev[X].trusted && oldNames[ev[X].type];
+    if (invokeType(target, ev, phase) || !old) return;
+    const type = ev[X].type;
+    for (const name of old) { ev[X].type = name; invokeType(target, ev, phase); }
+    ev[X].type = type;
+  }
+
+  // invokeType reports whether target has a listener for the event.
+  function invokeType(target, ev, phase) {
+    let found = false;
     // A handler is not for the capture phase.
     if (phase !== 1 && target.nodeType === 1) attrHandler(target, ev[X].type);
     const map = target[L];
@@ -240,6 +260,7 @@
         if (l.removed) continue;
         if (phase === 1 && !l.capture) continue;
         if (phase === 3 && l.capture) continue;
+        found = true;
         if (l.once) target.removeEventListener(ev[X].type, l.cb, { capture: l.capture });
         ev[X].passive = l.passive;
         try {
@@ -250,6 +271,7 @@
         if (ev[X].stopNow) break;
       }
     }
+    return found;
   }
 
   // __dispatchTo sends an event of the browser itself. It reports whether

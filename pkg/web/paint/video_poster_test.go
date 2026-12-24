@@ -11,7 +11,7 @@ import (
 	"godeep/pkg/web/raster"
 )
 
-func TestVideoPosterAndPlayBadge(t *testing.T) {
+func TestVideoControls(t *testing.T) {
 	cases := []struct {
 		name string
 		html string
@@ -26,8 +26,8 @@ func TestVideoPosterAndPlayBadge(t *testing.T) {
 		},
 	}
 
-	posterDark := color.NRGBA{R: 18, G: 22, B: 30, A: 255}
-	playWhite := color.NRGBA{R: 248, G: 250, B: 255, A: 255}
+	// Pixels of Chrome's screenshot of such a video.
+	empty, bottom := gray(0x33, 255), gray(0, 255)
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -41,21 +41,15 @@ func TestVideoPosterAndPlayBadge(t *testing.T) {
 			root := layout.Layout(doc, styles, nil, skia.NewFonts(), 400)
 			img := Paint(root, 400)
 
-			if !hasExact(img, posterDark) {
-				t.Fatalf("expected dark video poster pixel %v in painted output", posterDark)
+			if at := img.NRGBAAt(160, 20); at != empty {
+				t.Errorf("the video is %v at the top, want %v", at, empty)
 			}
-			// Center of the 320x180 video (around 160, 90) should contain the white play triangle.
-			foundWhite := false
-			for y := 75; y <= 105 && !foundWhite; y++ {
-				for x := 145; x <= 175; x++ {
-					if img.NRGBAAt(x, y) == playWhite {
-						foundWhite = true
-						break
-					}
-				}
+			if at := img.NRGBAAt(160, 178); at != bottom {
+				t.Errorf("the video is %v at the bottom, want %v", at, bottom)
 			}
-			if !foundWhite {
-				t.Fatalf("expected centered white play triangle pixel %v near (160,90)", playWhite)
+			// The play button is dim, as there is nothing to play.
+			if at := img.NRGBAAt(24, 132); at.R < 60 || at.R > 110 {
+				t.Errorf("the play button is %v", at)
 			}
 		})
 	}
@@ -83,7 +77,7 @@ func TestVideoLiveFrameOverridesPoster(t *testing.T) {
 	if !hasExact(img, liveGreen) {
 		t.Fatalf("expected live video frame color %v to be painted", liveGreen)
 	}
-	if hasExact(img, color.NRGBA{R: 18, G: 22, B: 30, A: 255}) {
+	if hasExact(img, gray(0x33, 255)) {
 		t.Fatalf("did not expect poster dark background when live frame is attached")
 	}
 }

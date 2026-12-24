@@ -95,8 +95,10 @@ func TestEventIsTrustedOwnProperty(t *testing.T) {
 		t.Fatalf("__idOfSelector: %v", err)
 	}
 	initJSON := `{"clientX":1,"clientY":2,"bubbles":true,"cancelable":true,"composed":true}`
-	if _, err := rt.Call("__interactClick", idNum, initJSON, initJSON, initJSON, initJSON); err != nil {
-		t.Fatalf("__interactClick: %v", err)
+	for _, c := range [][]any{{"__interactDown", idNum, initJSON, initJSON}, {"__interactUp", idNum, initJSON, initJSON}, {"__interactClick", idNum, initJSON}} {
+		if _, err := rt.Call(c[0].(string), c[1:]...); err != nil {
+			t.Fatalf("%v: %v", c[0], err)
+		}
 	}
 	if _, err := rt.Call("__interactHover", 0, idNum, initJSON); err != nil {
 		t.Fatalf("__interactHover: %v", err)

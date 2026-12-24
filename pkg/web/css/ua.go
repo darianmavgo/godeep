@@ -11,7 +11,10 @@ li { display: list-item; }
 :focus-visible { outline: auto 1px -webkit-focus-ring-color; }
 html:focus-visible, body:focus-visible, iframe:focus-visible { outline: none; }
 input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline-offset: 2px; }
-abbr[title] { text-decoration: dotted underline; }
+ruby, rt { text-indent: 0; }
+rt { line-height: normal; }
+ruby > rt { display: block; font-size: 50%; text-align: center; }
+abbr[title], acronym[title] { text-decoration: dotted underline; }
 q::before { content: open-quote; }
 q::after { content: close-quote; }
 ul, menu, dir { list-style-type: disc; }
@@ -33,8 +36,10 @@ th { font-weight: 700; text-align: center; }
 area, base, basefont, datalist, head, link, meta, noembed, noframes, param, rp,
 script, style, template, title, noscript, c-data, option, optgroup, [hidden] { display: none; }
 input[type="hidden"] { display: none !important; }
+audio:not([controls]) { display: none !important; }
+audio { width: 300px; height: 54px; }
 span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub, sup, u, ins, s, strike, del, label { display: inline; }
-img, canvas, button, input, select, textarea { display: inline-block; }
+button, input, select, textarea { display: inline-block; }
 slot { display: contents; }
 iframe { border: 2px inset #eeeeee; }
 input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: fieldtext; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }

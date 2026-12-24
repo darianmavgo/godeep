@@ -125,6 +125,7 @@ type Page struct {
 	parked            map[weak.Pointer[dom.Node]]image.Image // of elements outside the document
 	loadHolds         int                                    // see holdLoad
 	loaded            bool
+	press             press
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
 	chosen            map[weak.Pointer[dom.Node]]string // the file of each picture that has several
 	imageEvents       imageEvents
@@ -195,6 +196,7 @@ type Page struct {
 	svgsDirty                             bool // syncInlineSVGs has work before the next layout
 	boxes                                 *layout.Index
 	boxesOf                               *layout.Box
+	boxesMoved                            bool          // since boxes was made, by a transform
 	imageSlots                            chan struct{} // bounds the downloads loadScriptImage starts
 	tickScrollY                           float64
 	menu                                  *openMenu // the drop-down that is open
@@ -220,7 +222,8 @@ type Page struct {
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	top                                   *url.URL // the page in the address bar
-	crossSiteFrame                        bool     // this page is, or is inside, another site's frame
+	motions                               motions
+	crossSiteFrame                        bool // this page is, or is inside, another site's frame
 	spawn                                 spawnFunc
 	async                                 *asyncImages
 	scriptPrefetch                        map[*dom.Node]*scriptFetch // during runDocumentScripts

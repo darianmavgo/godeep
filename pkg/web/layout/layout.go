@@ -20,36 +20,37 @@ import (
 
 // Box is a border box in document coordinates.
 type Box struct {
-	Node     *dom.Node
-	Anon     bool // holds a parent's bare text; Style is the parent's
-	Style    *css.Style
-	X, Y     float64
-	W, H     float64
-	ContentW float64
-	ContentH float64
-	Pad      [4]float64 // top right bottom left
-	BorderW  [4]float64
-	Margin   [4]float64
-	Focused  bool
-	Pinned   bool        // it stays in place when the page scrolls
-	end      margins     // those at the bottom of what is in it, which stick out of it
-	abs      []*absChild // the elements out of the flow that are placed in it
-	CaretX   float64
-	Button   float64 // how wide the button of a file field is
-	Legend   *Box    // the one in the top border of a fieldset
-	CaretY   float64
-	CaretH   float64
-	Caption  [2]float64 // how much of the top and the bottom is a table's captions, which its background and border leave out
-	moved    [2]float64 // how far position: relative and transform take it from its place
-	clamped  float64    // the height of the first line that line-clamp leaves out
-	Scrolled [2]float64 // how far what is in it is scrolled
-	sticky   []stuck    // what sticks in it when it is scrolled
-	held     bool       // it's among the sticky ones of a box that scrolls
-	stuck    [2]float64 // how far it is from its place then
-	Merged   bool       // a cell whose borders are among its table's Rules
-	Rules    []Rule
-	least    float64 // the least height of its content
-	base     float64 // the baseline, when no line has it (an empty text field)
+	Node      *dom.Node
+	Anon      bool // holds a parent's bare text; Style is the parent's
+	Style     *css.Style
+	X, Y      float64
+	W, H      float64
+	ContentW  float64
+	ContentH  float64
+	Pad       [4]float64 // top right bottom left
+	BorderW   [4]float64
+	Margin    [4]float64
+	Focused   bool
+	Pinned    bool        // it stays in place when the page scrolls
+	end       margins     // those at the bottom of what is in it, which stick out of it
+	abs       []*absChild // the elements out of the flow that are placed in it
+	CaretX    float64
+	Button    float64    // how wide the button of a file field is
+	MediaFace *skia.Face // of the time in the controls of a video or sound
+	Legend    *Box       // the one in the top border of a fieldset
+	CaretY    float64
+	CaretH    float64
+	Caption   [2]float64 // how much of the top and the bottom is a table's captions, which its background and border leave out
+	moved     [2]float64 // how far position: relative and transform take it from its place
+	clamped   float64    // the height of the first line that line-clamp leaves out
+	Scrolled  [2]float64 // how far what is in it is scrolled
+	sticky    []stuck    // what sticks in it when it is scrolled
+	held      bool       // it's among the sticky ones of a box that scrolls
+	stuck     [2]float64 // how far it is from its place then
+	Merged    bool       // a cell whose borders are among its table's Rules
+	Rules     []Rule
+	least     float64 // the least height of its content
+	base      float64 // the baseline, when no line has it (an empty text field)
 
 	Children  []*Box // in the order of the document
 	Lines     []Line
@@ -181,6 +182,8 @@ type engine struct {
 	styles       map[*dom.Node]*css.Style
 	pseudoStyles map[*dom.Node]*css.Style
 	pseudoMarker map[*dom.Node]*dom.Node
+	pseudoAlt    map[*dom.Node]*dom.Node
+	pseudoRuby   map[*dom.Node][]*dom.Node
 	numbers      map[*dom.Node]int // of the items of the lists that have been counted
 	counted      map[*dom.Node]bool
 	contents     map[contentKey]string // of counters and quotes, nil until one is asked for
@@ -511,6 +514,9 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		b.W = contentW + pad[1] + pad[3] + bw[1] + bw[3]
 		b.H = specH + pad[0] + pad[2] + bw[0] + bw[2]
 		b.Image = repl
+		if HasControls(n) {
+			b.MediaFace = e.fonts.Face("Arial", 14, 400, false)
+		}
 		if st.Position != "absolute" && st.Position != "fixed" && transformed(st) {
 			b.moved[0], b.moved[1] = b.turn(st)
 			shiftBox(b, b.moved[0], b.moved[1])
@@ -1634,8 +1640,12 @@ func shiftBox(b *Box, dx, dy float64) {
 	}
 }
 
+func replacedTag(tag string) bool {
+	return tag == "img" || tag == "canvas" || tag == "video" || tag == "svg" || tag == "audio" || tag == "iframe"
+}
+
 func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {
-	if n.Tag != "img" && n.Tag != "canvas" && n.Tag != "video" && n.Tag != "svg" && n.Tag != "iframe" {
+	if !replacedTag(n.Tag) || e.showsAlt(n) {
 		return nil, false
 	}
 	return e.replaced[n], true
@@ -1778,8 +1788,14 @@ func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	if n == nil {
 		return nil
 	}
+	if e.showsAlt(n) {
+		return e.altText(n)
+	}
 	var kids []*dom.Node
 	kids = e.flat(n)
+	if n.Tag == "ruby" {
+		kids = e.ruby(n, kids)
+	}
 	if n.Type == dom.TypeElement {
 		if st := e.styles[n]; st != nil && (st.Before != nil || st.After != nil || st.ListInside && st.Display == "list-item") {
 			out := make([]*dom.Node, 0, len(kids)+3)
@@ -2122,7 +2138,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		return
 	}
 	framedPicture := false // it's laid out as a box
-	if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" || n.Tag == "svg" || n.Tag == "iframe" {
+	if replacedTag(n.Tag) && !e.showsAlt(n) {
 		if st.Display == "block" {
 			return
 		}
@@ -2165,7 +2181,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			}
 		}
 		m := resolveSides(st.Margin, st.FontSize, cbW)
-		framedPicture = framed(st)
+		framedPicture = framed(st) || HasControls(n) || n.State&dom.Broken != 0
 		if !framedPicture {
 			a := atom{kind: atomImage, st: st, img: img, w: m[3] + w + m[1], h: h, margin: m, node: n, wrap: e.wraps(n)}
 			if !forMeasure {

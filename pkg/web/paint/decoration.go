@@ -31,6 +31,10 @@ func (p painter) decorate(ln *layout.Line, runs []layout.Run, over bool) {
 		d := &first.Decor()[i]
 		base := (ln.Baseline - first.DecorRise(d) + p.offY) * p.s
 		thick := max(1, math.Floor(d.Thick*p.s))
+		dashes := d.Style == "dotted" || d.Style == "dashed"
+		if dashes {
+			thick = max(1, d.Thick*p.s)
+		}
 		col := p.applyOpacity(d.Color)
 		if over {
 			if d.Lines&css.LineThrough != 0 {
@@ -47,6 +51,18 @@ func (p painter) decorate(ln *layout.Line, runs []layout.Run, over bool) {
 		}
 		y := math.Round(base) + math.Round(d.Under*p.s)
 		from := x0
+		piece := func(to float64) {
+			if !dashes {
+				skia.DrawLine(p.dst, from, to, y, thick, d.Style, col)
+				return
+			}
+			// What makes room for a letter hides a part of the dashes.
+			r := p.dst.Rect
+			r.Min.X, r.Max.X = max(r.Min.X, int(math.Floor(from))), min(r.Max.X, int(math.Ceil(to)))
+			if !r.Empty() {
+				skia.DrawLine(p.dst.SubImage(r).(*image.NRGBA), x0, x1, y, thick, d.Style, col)
+			}
+		}
 		if d.Skip && d.Style != "wavy" {
 			for j := range runs {
 				r := &runs[j]
@@ -55,14 +71,14 @@ func (p painter) decorate(ln *layout.Line, runs []layout.Run, over bool) {
 				}
 				for _, in := range r.Face.Scaled(p.s).Inked(r.Text, r.X*p.s, (ln.Baseline-r.Rise+p.offY)*p.s, y, y+thick) {
 					if to := in[0] - thick; to > from {
-						skia.DrawLine(p.dst, from, to, y, thick, d.Style, col)
+						piece(to)
 					}
 					from = max(from, in[1]+thick)
 				}
 			}
 		}
 		if from < x1 {
-			skia.DrawLine(p.dst, from, x1, y, thick, d.Style, col)
+			piece(x1)
 		}
 	}
 }

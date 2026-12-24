@@ -27,6 +27,9 @@ var varShorthands = func() map[string][]string {
 	for _, s := range []string{"border", "border-top", "border-right", "border-bottom", "border-left"} {
 		m[s] = wideShorthands[s]
 	}
+	for name, all := range motionLonghands {
+		m[name], m["-webkit-"+name] = all, all
+	}
 	m["border-inline-start"], m["border-inline-end"] = m["border-left"], m["border-right"]
 	m["border-block-start"], m["border-block-end"] = m["border-top"], m["border-bottom"]
 	m["border-inline"] = append(append([]string{}, m["border-left"]...), m["border-right"]...)

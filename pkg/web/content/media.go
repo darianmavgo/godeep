@@ -15,6 +15,7 @@ import (
 	"godeep/pkg/aac"
 	"godeep/pkg/mp4"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/layout"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/yuv"
 )
@@ -240,6 +241,20 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	none := value.Undefined()
 	id := int(num(1))
 	switch op := args[0].Str(); op {
+	case "part": // of the controls that is at a point, and how far along the time line
+		n := p.JSDOM.Node(id)
+		p.boxIndex() // lays out what changed
+		if b := layout.FindBox(p.lastBox, n); b != nil && b.MediaFace != nil {
+			kind, along := b.MediaPartAt(num(2), num(3))
+			return value.FromString(kind + " " + strconv.FormatFloat(along, 'f', 6, 64)), nil
+		}
+		return value.FromString(""), nil
+	case "muted": // before there is a player
+		if n := p.JSDOM.Node(id); n != nil && h.players[id] == nil {
+			n.Media = &dom.Media{Muted: on(2)}
+			p.frameDirty = true
+		}
+		return none, nil
 	case "type":
 		return value.FromString(p.mediaType(args[1].Str())), nil
 	case "id":
@@ -267,6 +282,9 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	case "close":
 		if pl := h.players[id]; pl != nil {
 			pl.cancel()
+			if pl.node != nil {
+				pl.node.Media = nil
+			}
 			delete(h.players, id)
 			for s, q := range h.sources {
 				if q == pl {
@@ -355,6 +373,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	if pl == nil {
 		return none, nil
 	}
+	defer p.tellControls(pl)
 	switch args[0].Str() {
 	case "ranges":
 		pl.mu.Lock()
@@ -1012,7 +1031,30 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		fire("timeupdate")
 	}
 	p.stepSound(pl)
+	p.tellControls(pl)
 	return !pl.paused || pl.seeking || pl.pic == nil && video != nil
+}
+
+// tellControls has the controls of pl's element, if it has any, show how it plays.
+func (p *Page) tellControls(pl *mediaPlayer) {
+	if pl.node == nil || !layout.HasControls(pl.node) {
+		return
+	}
+	pl.mu.Lock()
+	m := dom.Media{Playing: !pl.paused, Muted: pl.volume == 0, At: pl.now().Seconds()}
+	if pl.ready > 0 && pl.duration > 0 {
+		m.Length = length(pl.duration)
+	}
+	pl.mu.Unlock()
+	if math.IsInf(m.Length, 0) {
+		m.Length = 0
+	}
+	if was := pl.node.Media; was != nil && was.Playing == m.Playing && was.Muted == m.Muted && was.Length == m.Length &&
+		int(was.At) == int(m.At) && math.Abs(was.At-m.At) <= m.Length/1000 {
+		return
+	}
+	pl.node.Media = &m
+	p.frameDirty = true
 }
 
 // decode decodes pictures a little ahead of the clock until ctx ends.

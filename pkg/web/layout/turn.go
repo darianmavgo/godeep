@@ -87,3 +87,16 @@ func (ix *Index) Turned(target *dom.Node, x, y, w, h float64) (float64, float64,
 	}
 	return x, y, w, h
 }
+
+// Retransform gives b, which was laid out with the transform of old, that of st
+// instead. Restack says that Stack must be called then.
+func (b *Box) Retransform(old, st *css.Style) (restack bool) {
+	was := b.Turn != nil
+	b.Turn = nil
+	x0, y0 := b.turn(old)
+	b.Turn = nil
+	x1, y1 := b.turn(st)
+	shiftBox(b, x1-x0, y1-y0)
+	b.moved[0], b.moved[1] = b.moved[0]+x1-x0, b.moved[1]+y1-y0
+	return was != (b.Turn != nil)
+}

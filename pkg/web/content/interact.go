@@ -266,49 +266,9 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 	return href, cursor
 }
 
-// Click handles a primary mouse click at CSS document coordinates (docX, docY).
-func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
-	var res ClickResult
-	if p == nil || p.Doc == nil {
-		return res
-	}
-	box := p.LayoutBox(p.viewportW, currentFocus)
-	if box == nil {
-		return res
-	}
-	if p.MenuOpen() {
-		return p.clickMenu(docX, docY)
-	}
-	if res, took := p.clickFrame(docX, docY, currentFocus); took {
-		return res
-	}
-	target := box.HitTest(docX, docY, p.view())
-	if target == nil {
-		if currentFocus != nil {
-			p.dispatchFocus(currentFocus, nil)
-			res.Blur = true
-			res.Changed = true
-		}
-		return res
-	}
-	if target.Type == dom.TypeText && target.Parent != nil {
-		target = target.Parent
-	}
+// activate does what a click on target at (docX, docY) does by itself.
+func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.Node, downPrevented bool) (res ClickResult) {
 	res.Handled = true
-
-	// Dispatch real DOM mouse events when a JS runtime is active.
-	p.keyFocus = false
-	prevented, downPrevented := p.dispatchMouseClick(target, docX, docY)
-	if p.ConsumeDOMChanged() {
-		res.Changed = true
-	}
-	if p.consumePending(&res) {
-		return res
-	}
-	if prevented {
-		return res
-	}
-
 	// Walk up to find the nearest interactive element.
 	byLabel := false
 	for cur := target; cur != nil; cur = cur.Up() {
@@ -335,22 +295,10 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 			}
 			return res
 		}
-		if sel := cur; cur.Tag == "select" || cur.Tag == "option" {
-			for sel != nil && sel.Tag != "select" {
-				sel = sel.Parent
-			}
-			if sel == nil || sel.HasAttr("disabled") || downPrevented {
-				return res
-			}
-			if sel != currentFocus {
-				p.dispatchFocus(currentFocus, sel)
-			}
-			res.Focus = sel
-			res.Changed = true
-			if layout.IsMenu(sel) {
-				p.openMenu(sel)
-			} else if cur.Tag == "option" && !layout.Disabled(cur) {
-				p.choose(sel, cur, &res)
+		if cur.Tag == "select" || cur.Tag == "option" { // the press did it, but for a label
+			if byLabel && !disabledField(cur) && cur != currentFocus {
+				p.dispatchFocus(currentFocus, cur)
+				res.Focus, res.Changed = cur, true
 			}
 			return res
 		}
@@ -400,7 +348,7 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 					res.Changed = true
 				}
 				return res
-			case "button":
+			case "button", "range":
 				return res
 			}
 		}
@@ -420,7 +368,7 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 			return res
 		}
 		if cur.Tag == "video" {
-			if src := p.videoSourceURL(cur); src != "" {
+			if src := p.videoSourceURL(cur); src != "" && !p.onVideoControl(cur, docX, docY) {
 				res.VideoURL = src
 				return res
 			}
@@ -459,12 +407,6 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 				return res
 			}
 		}
-	}
-
-	if currentFocus != nil {
-		p.dispatchFocus(currentFocus, nil)
-		res.Blur = true
-		res.Changed = true
 	}
 	return res
 }
@@ -529,6 +471,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 
+	if isRange(focused) {
+		p.keyRange(focused, ev, &res)
+	}
 	if focused.Tag == "select" {
 		p.keySelect(focused, ev, &res)
 	}
@@ -616,6 +561,7 @@ drained:
 	if title, _ := p.Doc.Title(); title != "" {
 		p.Title = title
 	}
+	p.stepMotions()
 	framesDirty, framesWait, framesWant := p.tickFrames()
 	playing := p.tickMedia()
 	dirty = p.ConsumeDOMChanged() || imgs || framesDirty
@@ -625,6 +571,9 @@ drained:
 	}
 	if framesWait > 0 && !more {
 		nextWait = minWait(nextWait, framesWait)
+	}
+	if _, d := p.inMotion(); d > 0 && !more {
+		nextWait = minWait(nextWait, d)
 	}
 	return dirty, nextWait, more || playing || framesWant || p.Runtime.WantsFrame()
 }
@@ -792,13 +741,18 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 	if changed, in := p.hoverMenu(docX, docY); in {
 		return changed
 	}
+	if f := p.press.frame; f != nil && f.page != nil { // all of the way is its own, also outside of it
+		if f.page.MouseMove(docX-p.press.dx, docY-p.press.dy) {
+			f.layout()
+			p.frameDirty = true
+		}
+		return p.ConsumeDOMChanged()
+	}
 	if p.pointer.known && p.pointer.x == docX && p.pointer.y == docY {
 		return false
 	}
-	target := p.HitTest(docX, docY)
-	if target != nil && target.Type == dom.TypeText {
-		target = target.Parent
-	}
+	target := p.under(docX, docY)
+	defer p.slide(docX)
 	if target != p.pointer.hover {
 		p.setHover(target)
 	}
@@ -810,7 +764,11 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 		f.layout()
 		p.frameDirty = true
 	}
-	init := p.mouseInitJSON(target, docX, docY, 0, 0, 0)
+	buttons, pressure := 0, 0.0
+	if p.press.held {
+		buttons, pressure = 1, 0.5
+	}
+	init := p.mouseInitJSON(target, docX, docY, buttons, 0, pressure)
 	oldHover := p.pointer.hover
 	p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
 	if target != oldHover {
@@ -827,28 +785,6 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 		_, _ = p.Runtime.Call("__interactMove", p.JSDOM.ID(target), init)
 	}
 	return p.ConsumeDOMChanged()
-}
-
-// dispatchMouseClick dispatches the trusted event sequence of a primary
-// click at (x, y) on target, as Chrome does: the pointer moves there first
-// (MouseMove), then pointerdown, mousedown, pointerup, mouseup and click
-// (a PointerEvent). downPrevented reports a canceled mousedown (which keeps
-// focus where it is), prevented a canceled click.
-func (p *Page) dispatchMouseClick(target *dom.Node, x, y float64) (prevented, downPrevented bool) {
-	if p.Runtime == nil || p.JSDOM == nil || target == nil {
-		return false, false
-	}
-	p.MouseMove(x, y)
-	down := p.mouseInitJSON(target, x, y, 1, 0, 0.5)
-	downM := p.mouseInitJSON(target, x, y, 1, 1, 0.5)
-	up := p.mouseInitJSON(target, x, y, 0, 0, 0)
-	upM := p.mouseInitJSON(target, x, y, 0, 1, 0)
-	v, err := p.Runtime.Call("__interactClick", p.JSDOM.ID(target), down, downM, up, upM)
-	if err != nil {
-		return false, false
-	}
-	n := toIntAny(v)
-	return n&1 != 0, n&2 != 0
 }
 
 func (p *Page) dispatchFocus(old, next *dom.Node) {
@@ -1230,10 +1166,8 @@ func (p *Page) nextFocusable(cur *dom.Node, reverse bool) *dom.Node {
 					return
 				}
 			}
-			if !n.HasAttr("disabled") && (n == cur || strings.TrimSpace(n.Get("tabindex")) != "-1") {
-				if isEditableNode(n) || (n.Tag == "input" && inputType(n) != "hidden") || n.Tag == "button" || n.Tag == "select" || (n.Tag == "a" && n.Get("href") != "") {
-					list = append(list, n)
-				}
+			if takesFocus(n) && (n == cur || !strings.HasPrefix(strings.TrimSpace(n.Get("tabindex")), "-")) {
+				list = append(list, n)
 			}
 		}
 		for _, c := range n.Children {
@@ -1359,6 +1293,17 @@ func setNodeValue(n *dom.Node, v string) {
 			_ = n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: v, Owner: n.Document()}, nil)
 		}
 	}
+}
+
+// onVideoControl reports whether what is at a point of the video n works on
+// its own, and doesn't play it.
+func (p *Page) onVideoControl(n *dom.Node, x, y float64) bool {
+	b := layout.FindBox(p.lastBox, n)
+	if b == nil || b.MediaFace == nil {
+		return false
+	}
+	kind, _ := b.MediaPartAt(x-b.X, y-b.Y)
+	return kind == "mute" || kind == "timeline" || kind == "menu"
 }
 
 // videoSourceURL extracts and resolves the media URL from a <video src="...">

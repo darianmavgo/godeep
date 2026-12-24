@@ -103,23 +103,23 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 			delete(s.Styles, k)
 		}
 	}
-	if s.sheets == nil {
-		s.sheets = map[string]*RuleSet{}
+	if s.ruleSets == nil {
+		s.ruleSets = map[string]*RuleSet{}
 	}
-	rs := s.sheets[css]
+	rs := s.ruleSets[css]
 	if rs == nil {
 		ua, order := uaRules()
 		rs = NewRuleSet(append(ua[:len(ua):len(ua)], Parse(css, OriginAuthor, &order)...))
-		if len(s.sheets) > 256 {
-			clear(s.sheets)
+		if len(s.ruleSets) > 256 {
+			clear(s.ruleSets)
 		}
-		s.sheets[css] = rs
+		s.ruleSets[css] = rs
 	}
 	if s.rs.darkModeSet {
 		rs.SetDarkMode(s.dark)
 	}
 	sub = NewStyler(rs)
-	sub.sheets, sub.Shadow, sub.outer, sub.host = s.sheets, s.Shadow, s, n
+	sub.ruleSets, sub.Shadow, sub.outer, sub.host = s.ruleSets, s.Shadow, s, n
 	sub.rootFont, sub.remCache = s.rootFont, map[*declParsed]*remDecl{}
 	sub.evalMedia()
 	s.inShadow |= rs.feat.stateUsed
@@ -216,4 +216,21 @@ func matchAround(args []Selector, n *dom.Node) bool {
 		}
 	}
 	return false
+}
+
+// reach appends the rules of other trees that match n to s.hits, or with at 1
+// or 2 those of its ::before or ::after, and reports whether there are any.
+func (s *Styler) reach(n *dom.Node, rec *record, at int) (found bool) {
+	s.around(n, rec, func(of *Styler, idx *[3]ruleIndex, scope *dom.Node) {
+		if idx[at].count == 0 {
+			return
+		}
+		was := of.hits
+		of.hits = nil
+		of.match(&idx[at], n, scope)
+		s.hits = append(s.hits, of.hits...)
+		found = found || len(of.hits) > 0
+		of.hits = was
+	})
+	return found
 }

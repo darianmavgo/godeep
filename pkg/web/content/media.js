@@ -280,7 +280,7 @@
       const e = of(this);
       if (this.muted === !!v) return;
       e.muted = !!v;
-      if (e.live) media("volume", idOf(this), e.vol, e.muted);
+      if (e.live) media("volume", idOf(this), e.vol, e.muted); else media("muted", idOf(this), e.muted);
       task(() => fire(this, "volumechange"));
     }],
     defaultMuted: [function () { return this.hasAttribute("muted"); }, function (v) { this.toggleAttribute("muted", !!v); }],
@@ -331,12 +331,21 @@
   g.addEventListener("DOMContentLoaded", () => {
     for (const el of document.querySelectorAll("video[autoplay], audio[autoplay]")) ready(el);
   });
-  // GoFar draws no controls: a click on a video that asks for them plays or
-  // pauses it. With a hardware decoder it opens the video player instead.
+  // The controls, which package paint draws. A click on the picture plays or
+  // pauses too. With a hardware decoder that opens the video player instead.
   g.addEventListener("click", (ev) => {
-    const el = ev.target;
-    if (ev.defaultPrevented || !(el instanceof HTMLVideoElement) || !el.controls) return;
-    if (!els.get(el)?.live && media("type", 'video/mp4; codecs="avc1.4d401e"')) return;
+    const el = ev.target, video = el instanceof HTMLVideoElement;
+    if (ev.defaultPrevented || !(el instanceof HTMLMediaElement) || !el.controls) return;
+    const r = el.getBoundingClientRect(), [part, along] = media("part", idOf(el), ev.clientX - r.left, ev.clientY - r.top).split(" ");
+    switch (part) {
+      case "mute": el.muted = !el.muted; return;
+      case "timeline": if (el.duration > 0 && el.duration < Infinity) el.currentTime = along * el.duration; return;
+      case "fullscreen": el.requestFullscreen().catch(() => {}); return;
+      case "menu": return;
+      case "play": break;
+      default: if (!video) return;
+    }
+    if (video && !els.get(el)?.live && media("type", 'video/mp4; codecs="avc1.4d401e"')) return;
     if (el.paused) el.play().catch(() => {}); else el.pause();
   });
 
