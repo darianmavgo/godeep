@@ -2,6 +2,7 @@ package js
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -154,8 +155,8 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 	return value.Value{}, false
 }
 
-// Parsed has add put kids at the end of parent, which is what the parser of the
-// document does while scripts run, and lets scripts know.
+// Parsed has add put kids into parent, next to each other, which is what the parser of
+// the document does while scripts run, and lets scripts know.
 func (d *DOM) Parsed(parent *dom.Node, kids []*dom.Node, add func() bool) {
 	id := d.ID(parent)
 	_, _ = d.r.Call("__stale", id)
@@ -168,5 +169,44 @@ func (d *DOM) Parsed(parent *dom.Node, kids []*dom.Node, add func() bool) {
 	}
 	d.invalidateIdx()
 	d.changedIn(parent)
-	_, _ = d.r.Call("__came", id, len(kids))
+	end := 0
+	for i, k := range slices.Backward(parent.Children) {
+		if k == kids[len(kids)-1] {
+			end = i + 1
+			break
+		}
+	}
+	_, _ = d.r.Call("__came", id, min(end, len(kids)), end)
+}
+
+// ParsedPiece is Parsed for what else the parser does to a document.
+func (d *DOM) ParsedPiece(p dom.Piece) {
+	id := d.ID(p.Parent)
+	if p.Kids == nil {
+		_, _ = d.r.Call("__stale", id)
+		old := p.Parent.Text
+		p.Add()
+		d.learn(&dom.Node{Children: []*dom.Node{p.Parent}})
+		d.invalidateIdx()
+		d.changedIn(p.Parent)
+		if p.Attrs == nil {
+			_, _ = d.r.Call("__grew", id, old)
+		}
+		return
+	}
+	was := map[*dom.Node]*dom.Node{}
+	for _, k := range p.Kids {
+		if p.Moved && k.Parent != nil {
+			was[k] = k.Parent
+			_, _ = d.r.Call("__stale", d.ID(k.Parent))
+		}
+	}
+	d.Parsed(p.Parent, p.Kids, func() bool {
+		p.Add()
+		return p.Kids[len(p.Kids)-1].Parent == p.Parent
+	})
+	for k, old := range was {
+		d.changedIn(old)
+		_, _ = d.r.Call("__left", d.ID(old), d.ID(k))
+	}
 }

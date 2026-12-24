@@ -55,6 +55,12 @@ type Node struct {
 	Namespace string
 	Attr      []Attribute
 	sorted    []Attribute // of a formatting element
+
+	// For who copies a document while it comes in (Stream): the copy, the node
+	// that this was in then, and how much text or how many attributes it had.
+	Copy   any
+	CopyIn *Node
+	Copied int
 }
 
 // InsertBefore inserts newChild as a child of n, immediately before oldChild

@@ -84,12 +84,22 @@ func (p *Page) fireImageEvents() {
 	if p.Runtime == nil || p.JSDOM == nil {
 		return
 	}
+	var later []*imageJob
 	for _, j := range done {
 		for _, n := range j.nodes {
-			if n.Tag == "img" && p.imageSrc(n) == j.ref { // else that download reports
+			if p.arriving != nil && !isConnected(n) && p.toCome(n) {
+				one := *j
+				one.nodes = []*dom.Node{n}
+				later = append(later, &one)
+			} else if n.Tag == "img" && p.imageSrc(n) == j.ref { // else that download reports
 				p.fireImageEvent(n, j.img != nil)
 			}
 		}
+	}
+	if len(later) > 0 {
+		e.mu.Lock()
+		e.done = append(later, e.done...)
+		e.mu.Unlock()
 	}
 }
 

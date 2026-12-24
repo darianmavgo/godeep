@@ -183,6 +183,20 @@ func convertChildren(doc, to *Node, n *html.Node) {
 }
 
 func convert(doc, parent *Node, n *html.Node) *Node {
+	el := shallow(doc, parent, n)
+	if el == nil || el.Type != TypeElement {
+		return el
+	}
+	to := el
+	if el.Content != nil {
+		to, doc = el.Content, el.Content.Owner
+	}
+	convertChildren(doc, to, n)
+	return el
+}
+
+// shallow is convert without what is in n.
+func shallow(doc, parent *Node, n *html.Node) *Node {
 	switch n.Type {
 	case html.ElementNode:
 		name := n.Data
@@ -199,11 +213,6 @@ func convert(doc, parent *Node, n *html.Node) *Node {
 			}
 			el.SetAttr(key, a.Val)
 		}
-		to := el
-		if el.Content != nil {
-			to, doc = el.Content, el.Content.Owner
-		}
-		convertChildren(doc, to, n)
 		return el
 	case html.TextNode:
 		return &Node{Type: TypeText, Text: n.Data, Parent: parent, Owner: doc}
