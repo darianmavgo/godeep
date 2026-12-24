@@ -52,6 +52,9 @@ type Node struct {
 	State State
 	// Media is how a video or sound plays, for its controls; nil before it does.
 	Media *Media
+	// Top is the place of the element in the top layer, over all that isn't in
+	// it; 0 is out of it.
+	Top int32
 	// Density is how many pixels of an img's file make a CSS pixel; 0 is one.
 	Density float32
 	// Script is what package js keeps about the node.
@@ -68,7 +71,7 @@ type Media struct {
 }
 
 // State is a set of what selectors like :hover ask about.
-type State uint8
+type State uint16
 
 const (
 	Hover State = 1 << iota
@@ -78,6 +81,8 @@ const (
 	FocusWithin
 	Mixed  // a check box that is neither on nor off
 	Broken // an img whose picture could not be had
+	Modal  // a dialog over the page, the rest of which it blocks
+	Popped // a popover that shows
 )
 
 // StyleMark is a set of changes to a node since its style was last computed.

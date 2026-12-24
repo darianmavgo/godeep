@@ -440,6 +440,12 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 	if focused == nil {
+		res.Handled = ev.Key == "Escape" && p.escape()
+		res.Changed = res.Handled
+		return res
+	}
+	if ev.Key == "Escape" && p.escape() {
+		res.Handled, res.Changed, res.Focus = true, true, focused
 		return res
 	}
 	if ev.Key == "Escape" {
@@ -870,6 +876,10 @@ func (p *Page) activateFormSubmit(form, submitter *dom.Node, res *ClickResult) {
 			return // JS called event.preventDefault()
 		}
 	}
+	if p.closeByForm(form, submitter) {
+		res.Changed = true
+		return
+	}
 	p.queueFormSubmit(form, submitter)
 	p.consumePending(res)
 }
@@ -1174,7 +1184,11 @@ func (p *Page) nextFocusable(cur *dom.Node, reverse bool) *dom.Node {
 			walk(c)
 		}
 	}
-	walk(p.Doc)
+	if d := p.modal(); d != nil {
+		walk(d)
+	} else {
+		walk(p.Doc)
+	}
 	if len(list) == 0 {
 		return nil
 	}
