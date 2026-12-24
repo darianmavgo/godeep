@@ -357,9 +357,14 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	w.omni.right = right
 	switch {
 	case gtx.Focused(&w.bar):
+		if !w.omni.told {
+			w.omni.told = true
+			w.focusedBar()
+		}
 		w.omni.focused = true
 		w.omni.focusAsked = false
 	case !w.omni.focusAsked:
+		w.omni.told = false
 		w.omni.focused = false
 	}
 	func() {

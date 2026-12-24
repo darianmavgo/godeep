@@ -124,13 +124,17 @@ key	request.priority.beacon	used	third_party/blink/renderer/platform/loader/fetc
 request.priority.beacon	u=4, i
 key	request.priority.preflight	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	
 request.priority.preflight	u=1, i
+key	request.priority.suggest_typed	used	components/omnibox/browser/remote_suggestions_service.cc	-	suggestions for what is typed, as measured
+request.priority.suggest_typed	u=0, i
+key	request.priority.suggest_ahead	used	components/omnibox/browser/remote_suggestions_service.cc	-	suggestions for before anything is typed, asked for with the page, as measured
+request.priority.suggest_ahead	u=4, i
 key	request.search_capabilities	used	components/contextual_tasks/public/features.h	-	Chrome-Search-Capabilities-Version, which Google's sites get: the version of Chromium's panel for searching with AI, which Gomium doesn't have (docs/os/NotChromium.md); never where it uses its own name; "-" is none
 request.search_capabilities	1.6
 request.priority.fetch	u=1, i
 key	request.max_redirects	used	net/url_request/url_request.h	kMaxRedirects	
 request.max_redirects	20
 key	request.header_order.page	partly	net/http/http_request_headers.cc	-	documents and frames, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
-request.header_order.page	host connection proxy-connection content-length pragma cache-control device-memory dpr viewport-width sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme upgrade-insecure-requests content-type * user-agent origin accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+request.header_order.page	host connection proxy-connection content-length pragma cache-control device-memory dpr viewport-width sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme upgrade-insecure-requests content-type * user-agent sec-purpose origin accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
 key	request.header_order.in_page	partly	net/http/http_request_headers.cc	-	what a page loads, to a server that asked for no hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
 request.header_order.in_page	host connection proxy-connection content-length pragma cache-control sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
 key	request.header_order.in_page_hints	partly	net/http/http_request_headers.cc	-	the same, with the hints that a server asks for, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
@@ -246,6 +250,10 @@ key	zoom.steps	used	third_party/blink/common/page/page_zoom.cc	kPresetBrowserZoo
 zoom.steps	0.25,1/3,0.5,2/3,0.75,0.8,0.9,1,1.1,1.25,1.5,1.75,2,2.5,3,4,5
 key	suggestions.most	used	components/omnibox/browser/autocomplete_result.cc	kDefaultMaxAutocompleteMatches	rows under the address bar
 suggestions.most	8
+key	suggestions.delay_ms	used	components/omnibox/browser/omnibox_field_trial.cc	kDefaultMinimumTimeBetweenSuggestQueriesMs	from one question to the search engine to the next
+suggestions.delay_ms	100
+key	search.warmup	used	chrome/browser/chrome_content_browser_client.cc	GetPrewarmUrl	the page that a tab asks for when the address bar is first used, if the search engine is of the same origin; - is none
+search.warmup	https://www.google.com/search/warmup.html
 key	newtab.shortcuts	used	components/ntp_tiles/constants.cc	kMaxNumCustomLinks	
 newtab.shortcuts	10
 key	newtab.most_visited	used	components/ntp_tiles/constants.cc	kMaxNumMostVisited	pages shown until the person has shortcuts of their own
@@ -472,7 +480,7 @@ key	preference.enable_do_not_track	not used yet	chrome/browser/ui/browser_ui_pre
 preference.enable_do_not_track	false
 key	preference.universal_optout.enabled	not used yet	components/universal_optout/prefs.cc	-	never sent, which is the default; there is no switch
 preference.universal_optout.enabled	false
-key	preference.search.suggest_enabled	not used yet	chrome/browser/profiles/profile.cc	-	nothing typed is sent before Enter; suggestions come from history and bookmarks
+key	preference.search.suggest_enabled	used	chrome/browser/profiles/profile.cc	-	the address bar asks the search engine for suggestions, and so tells it each letter that is typed
 preference.search.suggest_enabled	true
 key	preference.url_keyed_anonymized_data_collection.enabled	not used yet	components/unified_consent/unified_consent_service.cc	-	needs Google's servers or an account
 preference.url_keyed_anonymized_data_collection.enabled	false
@@ -843,6 +851,8 @@ key	limits.video_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxe
 limits.video_buffer_megabytes	150
 
 mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own
+preference.search.suggest_enabled	false
+search.warmup	-
 limits.site_files_megabytes	1024
 limits.cache_storage_megabytes	256
 history.days	forever

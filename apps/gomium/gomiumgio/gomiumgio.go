@@ -184,6 +184,7 @@ type Tab struct {
 	find          findState
 	devtools      devToolsState
 	ac            autocompleteState
+	sug           suggesting
 	asked         questions
 	info          siteInfo // what its site may use
 	downloadToast downloadToastState
@@ -353,6 +354,8 @@ func (w *Tab) navigate(target string, push bool) {
 	w.seq++
 	seq := w.seq
 	w.popups.asks = nil // before the next page asks
+	w.sug.end()
+	w.sug.rows, w.sug.before = nil, false
 	w.ac.dismiss()
 	w.loading, w.started = true, time.Now()
 	w.answered.Store(false)
@@ -507,6 +510,7 @@ func (w *Tab) showPage(l loaded) {
 		w.setAddress(addressText(shown))
 		if l.err == nil {
 			w.visited(shown)
+			w.ahead(shown)
 		}
 	}
 }
@@ -698,7 +702,9 @@ func (w *Tab) keys(gtx layout.Context) {
 			}
 		}
 	}
+	w.takeSuggestions()
 	w.handleAutocompleteKeys(gtx)
+	changed := false
 	for {
 		ev, ok := w.bar.Update(gtx)
 		if !ok {
@@ -715,15 +721,20 @@ func (w *Tab) keys(gtx layout.Context) {
 			w.typed = true
 			w.pasted()
 			w.updateAutocomplete()
+			changed = true
 		case widget.SubmitEvent:
 			dest := s.Text
 			if w.ac.open && w.ac.selected >= 0 && w.ac.selected < len(w.ac.items) {
-				dest = w.ac.items[w.ac.selected].URL
+				dest = w.destination(w.ac.selected)
 			}
 			w.navigate(dest, true)
 			w.ac.dismiss()
 			gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+			changed = false
 		}
+	}
+	if changed { // the caret is where it belongs by now
+		w.askEngine()
 	}
 }
 

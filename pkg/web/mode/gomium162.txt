@@ -150,7 +150,7 @@ preference.generated.cookie_default_content_setting	none	made from other setting
 preference.generated.third_party_cookie_blocking_setting	none	made from other settings, not kept itself
 preference.enable_do_not_track	=	never sent, which is the default; there is no switch
 preference.universal_optout.enabled	=	never sent, which is the default; there is no switch
-preference.search.suggest_enabled	none	nothing typed is sent before Enter; suggestions come from history and bookmarks
+preference.search.suggest_enabled	false	nothing typed is sent before Enter; suggestions come from history and bookmarks
 preference.url_keyed_anonymized_data_collection.enabled	=	needs Google's servers or an account, which comes to the same
 preference.price_tracking.email_notifications_enabled	=	needs Google's servers or an account, which comes to the same
 preference.browser.enable_spellchecking	none	Gomium checks no spelling

@@ -42,7 +42,9 @@ type Window struct {
 	opened     int // tabs opened from the shown one since it was shown
 	pace       pace
 	icons      *content.Icons
-	searching  *searchPrefs       // see engine; nil until something is searched for
+	searching  *searchPrefs // see engine; nil until something is searched for
+	token      string       // see suggestToken
+	tokenEnds  time.Time
 	zooms      map[string]float64 // by host, see Zoom
 	zoomOf     *mode.Mode         // whose steps zoomLevels are
 	zoomLevels []float64

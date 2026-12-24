@@ -51,7 +51,7 @@ func (o orders) arrange(hs []field) {
 		at = "preflight"
 	case page:
 		at = "page"
-	case !hints && strings.HasSuffix(dest, "worker"):
+	case !hints && (strings.HasSuffix(dest, "worker") || dest == "empty" && accept == ""): // or the browser itself asks
 		at = "worker"
 	case origin && dest != "" && dest != "empty":
 		at = "cors"
