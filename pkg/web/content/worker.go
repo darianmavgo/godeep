@@ -50,6 +50,9 @@ type worker struct {
 	retired   bool
 	lastEvent int
 	events    map[int]func(swAnswer) // that it has not answered
+	busy      map[int]time.Time      // the events that go on, and since when
+	rested    time.Time              // when the last one was over
+	resting   bool                   // it is about to end, for want of any
 }
 
 // workerSource is what a page asks for.
@@ -277,14 +280,20 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	}
 	w.mu.Unlock()
 	loaded()
+	w.mu.Lock()
+	w.rested = time.Now()
+	w.mu.Unlock()
 	const frame = time.Second / 60
 	drawn := time.Now()
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for !w.closed && w.ctx.Err() == nil {
-		wait := time.Hour
+		wait, on := w.goesOn()
+		if !on {
+			return nil
+		}
 		if d, ok := rt.NextTimer(); ok {
-			wait = d
+			wait = min(wait, d)
 		}
 		if rt.WantsFrame() {
 			wait = min(wait, max(0, frame-time.Since(drawn)))
@@ -314,7 +323,7 @@ func (w *worker) tell(fn func(*Page)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	switch {
-	case w.ended:
+	case w.ended, w.resting:
 	case w.sub == nil:
 		w.early = append(w.early, fn)
 	default:

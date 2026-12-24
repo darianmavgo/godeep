@@ -142,10 +142,7 @@ func (h *swHub) cookieChanged(reg *swReg, ch cookies.Change) {
 	}
 	text := jsonOf(ch)
 	with.post(func() {
-		if w := h.running(with, v); w != nil {
-			id := w.expect(func(swAnswer) {})
-			w.tell(func(sub *Page) { _, _ = sub.Runtime.Call("__swEvent", id, "cookiechange", text) })
-		}
+		h.tell(with, v, "cookiechange", text)
 	})
 }
 

@@ -28,6 +28,17 @@ key	identity.own_name_hosts	fixed	pkg/web/fetch/ownname.go	Gomium says its own n
 identity.own_name_hosts	accounts.google.com
 key	identity.more_own_name_hosts	yes	pkg/web/fetch/ownname.go	other hosts where Gomium says its own name; Chromium has no such thing
 identity.more_own_name_hosts	
+key	own.brands	fixed	pkg/web/fetch/ownname.go	client hints for documents of identity.own_name_hosts: Gomium's own name and a made-up one, as the specification asks; not "Chromium", whose engine it hasn't
+own.brands	"Gomium";v="0", "Not/A)Brand";v="8"
+key	own.full_version	fixed	pkg/web/fetch/ownname.go	as in Gomium's own User-Agent
+own.full_version	0.2
+key	own.full_version_list	fixed	pkg/web/fetch/ownname.go	own.brands with whole versions
+own.full_version_list	"Gomium";v="0.2", "Not/A)Brand";v="8.0.0.0"
+key	own.platform	fixed	pkg/web/fetch/ownname.go	Unknown on godeep itself: the specification's list of systems hasn't got it
+own.platform	Unknown
+own.platform@windows	Windows
+own.platform@macos	macOS
+own.platform@linux	Linux
 key	navigator.webdriver	fixed	third_party/blink/renderer/core/frame/navigator.cc	true whenever a program drives the browser
 navigator.webdriver	the truth
 key	navigator.platform	yes	third_party/blink/renderer/core/frame/navigator_id.cc	

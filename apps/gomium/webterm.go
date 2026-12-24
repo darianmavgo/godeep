@@ -327,6 +327,9 @@ func (s *WebSession) Close() {
 		_ = s.page.Close()
 		s.page = nil
 	}
+	if s.shared != nil {
+		s.shared.Close()
+	}
 	s.focused = nil
 	if s.stopCache != nil {
 		select {
@@ -408,6 +411,9 @@ func (s *WebSession) bus() *content.BroadcastBus {
 	if s.shared == nil {
 		s.shared = content.NewBroadcastBus()
 		s.shared.ClearsFor(s.fetcher, s.store)
+		if s.env.Spawn != nil {
+			s.shared.Outlive(context.Background(), s.env.Spawn)
+		}
 	}
 	return s.shared
 }

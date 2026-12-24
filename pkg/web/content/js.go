@@ -86,8 +86,8 @@ func (p *Page) AddConsole(level, text string) {
 	if p == nil {
 		return
 	}
-	if p.boss != nil {
-		p.boss.AddConsole(level, text)
+	if p.boss != nil || p.hosts != nil {
+		p.tells().AddConsole(level, text)
 		return
 	}
 	p.logConsole(level, text)
@@ -111,8 +111,8 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	if p == nil {
 		return
 	}
-	if p.boss != nil {
-		p.boss.AddNetwork(e)
+	if p.boss != nil || p.hosts != nil {
+		p.tells().AddNetwork(e)
 		return
 	}
 	p.devtoolsMu.Lock()
