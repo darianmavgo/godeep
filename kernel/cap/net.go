@@ -62,7 +62,21 @@ type PendingNet struct {
 	ready chan struct{}
 	n     Net
 	err   error
+	local LocalNet
 }
+
+// LocalNet is this machine's own addresses, which need no network.
+type LocalNet interface {
+	Net
+	PacketNet
+	Has(addr string) bool
+}
+
+// SetLocal gives p what it has before it is resolved, and if there is no
+// network at all. It is called before p is handed out.
+func (p *PendingNet) SetLocal(n LocalNet) { p.local = n }
+
+func (p *PendingNet) isLocal(addr string) bool { return p.local != nil && p.local.Has(addr) }
 
 func NewPendingNet() *PendingNet { return &PendingNet{ready: make(chan struct{})} }
 
@@ -93,6 +107,9 @@ func (p *PendingNet) Wait(ctx context.Context) (Net, error) {
 }
 
 func (p *PendingNet) Listen(ctx context.Context, network, addr string) (net.Listener, error) {
+	if p.isLocal(addr) {
+		return p.local.Listen(ctx, network, addr)
+	}
 	n, err := p.Wait(ctx)
 	if err != nil {
 		return nil, err
@@ -101,6 +118,9 @@ func (p *PendingNet) Listen(ctx context.Context, network, addr string) (net.List
 }
 
 func (p *PendingNet) ListenPacket(ctx context.Context, network, addr string) (net.PacketConn, error) {
+	if p.isLocal(addr) {
+		return p.local.ListenPacket(ctx, network, addr)
+	}
 	n, err := p.Wait(ctx)
 	if err != nil {
 		return nil, err
@@ -109,6 +129,9 @@ func (p *PendingNet) ListenPacket(ctx context.Context, network, addr string) (ne
 }
 
 func (p *PendingNet) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	if p.isLocal(addr) {
+		return p.local.Dial(ctx, network, addr)
+	}
 	n, err := p.Wait(ctx)
 	if err != nil {
 		return nil, err

@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"slices"
 	"testing"
 
 	"godeep/pkg/web/mode"
@@ -32,6 +33,21 @@ func TestRowsOfOrder(t *testing.T) {
 		hs := append([]field{{"Cookie", "a"}}, append(have, field{"User-Agent", "a"})...)
 		if s.order.arrange(hs); hs[0].name != "User-Agent" || hs[len(hs)-1].name != "Cookie" {
 			t.Errorf("%s: %v", kind, hs)
+		}
+	}
+}
+
+// Headers that the table has no place for have one order, whatever net/http
+// makes of them.
+func TestOrderOfOthers(t *testing.T) {
+	o := orders{"in_page": places("host * user-agent cookie")}
+	want := []field{{"device-memory", "8"}, {"range", "bytes=0-"}, {"x-own", "1"}, {"x-own", "0"}, {"user-agent", "u"}, {"cookie", "b"}, {"cookie", "a"}}
+	for _, hs := range [][]field{
+		{want[4], want[2], want[1], want[3], want[0], want[5], want[6]},
+		{want[5], want[6], want[0], want[2], want[3], want[4], want[1]},
+	} {
+		if o.arrange(hs); !slices.Equal(hs, want) {
+			t.Errorf("%v", hs)
 		}
 	}
 }

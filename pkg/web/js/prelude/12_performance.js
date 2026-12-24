@@ -511,7 +511,7 @@
     const l = chosen(listed(), url, "resource"), r = l.length ? facts.get(l[l.length - 1]).responseEnd : 0;
     return r || at;
   };
-  const facts_ = (o, more) => Object.defineProperties(o, Object.getOwnPropertyDescriptors(more));
+  const facts_ = (o, more) => _int.__copyHidden(Object.defineProperties(o, Object.getOwnPropertyDescriptors(more)), more);
   _int.__timeLargest = (id, url, open, at, size) => add(LargestContentfulPaint, facts_(about(id, url, open, at), { name: "", entryType: "largest-contentful-paint", size: Math.round(size) }));
   _int.__timeElement = (id, picture, url, open, at, x, y, w, h, naturalWidth, naturalHeight) => {
     const v = about(id, url, open, at), e = _int.__wrap(id);

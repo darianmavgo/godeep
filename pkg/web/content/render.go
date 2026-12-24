@@ -101,6 +101,7 @@ type Options struct {
 	IframeDepth         int           // how many pages it is in
 	around              []string      // their addresses
 	ancestors           []string      // their origins, the nearest first
+	outsides            []outside     // the pages themselves, likewise
 	frameCount          *atomic.Int32 // frames in the tab; nil for its page
 	joint               *joint        // as frameCount
 	onStep              func(*Page)   // see Page.step
@@ -164,6 +165,7 @@ type Page struct {
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
 	parked            byNode[image.Image] // of elements outside the document
+	hadImages         sync.Map            // the names in the image cache of the pictures that the page has loaded
 	loadHolds         int                 // see holdLoad
 	loaded            bool
 	press             press
@@ -309,6 +311,7 @@ type Page struct {
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	styleSeen           byNode[styleCheck]
 	scroll              scrolling
+	lazy                lazyLoads
 	frames              map[*dom.Node]*frame // what the iframes show
 	fitting             bool                 // fitFrames runs
 	stylesDirty         bool
@@ -398,6 +401,8 @@ type Page struct {
 	iframeDepth                           int
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
+	outsides                              []outside
+	inner                                 []weak.Pointer[Page] // those that sent messages from frames in its frames
 	frameCount                            *atomic.Int32
 	joint                                 *joint
 	onStep                                func(*Page)
@@ -798,6 +803,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		around:              opt.around,
 		ancestors:           opt.ancestors,
+		outsides:            opt.outsides,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,
@@ -873,6 +879,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	var preconnectHrefs []string
 	scriptSrcSet := map[string]bool{}
 	replaced := out.Replaced
+	out.lazy.on = opt.AsyncImages && !opt.NoJS
 
 	if out.own != nil {
 		out.own.find(doc)
@@ -927,6 +934,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		case "img":
 			if src := out.choosePicture(n); src != "" {
 				out.scanned.scan(n, true)
+				if out.loadsLater(n, src) {
+					break
+				}
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 			}
 		case "video":
@@ -1357,6 +1367,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Mode:            mode,
 		Dest:            dest,
 		Priority:        from.priority,
+		Begun:           from.begun,
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) },
 	})
 	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res)

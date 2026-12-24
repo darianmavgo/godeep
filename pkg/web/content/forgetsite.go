@@ -2,6 +2,7 @@ package content
 
 import (
 	"context"
+	"time"
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
@@ -135,4 +136,47 @@ func (h *fileHub) forgetSite(ctx context.Context, st *settings.Store, origin str
 		gone[i] = f.Path
 	}
 	_ = st.SaveWebFiles(ctx, origin, gone, nil)
+}
+
+// Forget deletes what sites keep in the profile, for those that changed it since
+// t, or with the zero time for all; and sessionStorage in every tab, whenever it
+// was written, as Chromium does.
+func (b *BroadcastBus) Forget(ctx context.Context, st *settings.Store, t time.Time) error {
+	sites := map[string]bool{}
+	var err error
+	if st != nil {
+		var list []string
+		list, err = st.WebOrigins(ctx, t)
+		for _, o := range list {
+			sites[o] = true
+		}
+	}
+	b.mu.RLock()
+	all := make([]*Page, 0, len(b.pages))
+	for p := range b.pages {
+		all = append(all, p)
+		if t.IsZero() || st == nil {
+			sites[p.origin] = true
+		}
+	}
+	b.mu.RUnlock()
+	for o := range sites {
+		b.forget(ctx, st, o)
+	}
+	sessionMu.Lock()
+	for _, p := range all {
+		clear(p.sessionStorage)
+	}
+	sessionMu.Unlock()
+	for _, p := range all {
+		p.post(func() {
+			if p.Runtime != nil {
+				_, _ = p.Runtime.Call("__sessionGone")
+			}
+		})
+	}
+	if st == nil || err != nil {
+		return err
+	}
+	return st.WebOriginsForget(ctx, t)
 }

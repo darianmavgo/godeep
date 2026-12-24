@@ -8,7 +8,7 @@
   const mix = (name, m) => {
     const all = Object.getOwnPropertyDescriptors(m);
     for (const d of Object.values(all)) d.enumerable = true;
-    Object.defineProperties(g[name].prototype, all);
+    _int.__copyHidden(Object.defineProperties(g[name].prototype, all), m);
   };
   const isHTML = (e, ...names) => e !== null && names.includes(e.localName) && e.namespaceURI === "http://www.w3.org/1999/xhtml";
   const child = (e, name) => { for (const c of e.children) if (isHTML(c, name)) return c; return null; };

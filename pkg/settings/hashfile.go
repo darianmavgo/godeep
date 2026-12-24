@@ -52,6 +52,8 @@ type hashWrite struct {
 	key   string
 	value []byte // nil: only the meta, and without that only the use time
 	meta  json.RawMessage
+
+	forget *hashForget // nil: none; the others are empty then
 }
 
 const (
@@ -247,7 +249,7 @@ func (f *HashFile) Put(key string, value []byte, meta json.RawMessage) {
 	if value == nil {
 		value = []byte{}
 	}
-	f.write(hashWrite{key, value, meta})
+	f.write(hashWrite{key: key, value: value, meta: meta})
 }
 
 // SetMeta replaces key's meta a moment later, if key is there then.
@@ -317,6 +319,12 @@ func (f *HashFile) flush(ctx context.Context, high int64) bool {
 	put := map[int64]bool{}
 	err := f.c.s.tx(ctx, true, func(db *sqlite3.Conn) error {
 		for _, w := range batch {
+			if g := w.forget; g != nil {
+				if err := hashForgetIn(db, g.prefix, g.since); err != nil {
+					return err
+				}
+				continue
+			}
 			h := KeyHash(w.key)
 			var err error
 			switch {
@@ -336,6 +344,11 @@ func (f *HashFile) flush(ctx context.Context, high int64) bool {
 		return nil
 	})
 	f.failed(ctx, err)
+	for _, w := range batch {
+		if w.forget != nil {
+			w.forget.done <- err
+		}
+	}
 	f.mu.Lock()
 	f.pending = slices.Delete(f.pending, 0, n) // also what can't be written
 	f.bytes -= size

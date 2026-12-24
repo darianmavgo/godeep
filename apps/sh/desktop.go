@@ -761,7 +761,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	}
 	if env.Dev != nil {
 		p.Go(func(context.Context) {
-			wmInput(ctx, env.Dev, dk.m, p, dk.touched, func(action string) {
+			wmInput(ctx, env.Dev, dk.m, p, dk.did, func(action string) {
 				if kind, arg, ok := macFnKind(action); ok {
 					act(kind, arg, false)
 				}
@@ -1304,7 +1304,7 @@ func findApp(name string) *deskApp {
 func (dk *desktop) openGomium(ctx context.Context, target string) {
 	err := openGomiumWindow(ctx, dk.env, target, &gomium.CLIOptions{}, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
 		return dk.openGioApp(name, mk)
-	})
+	}, nil)
 	if err != nil {
 		_ = dk.m.SetOverlay(ctx, "Gomium", []string{"", "  " + err.Error()})
 	}

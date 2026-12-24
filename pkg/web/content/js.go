@@ -2441,6 +2441,26 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return l, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
+	case "windowAbove": // a message for the page that is so many around this one
+		if len(a) > 3 {
+			p.tellAbove(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return nil, nil
+	case "windowBelow": // the answer to one of those
+		if len(a) > 3 {
+			p.tellBelow(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return nil, nil
+	case "framesAbove":
+		if i := toIntAny(a[1]) - 1; i >= 0 && i < len(p.outsides) {
+			return p.outsides[i].dom.Frames(), nil
+		}
+		return 0, nil
+	case "frameAbove":
+		if i := toIntAny(a[1]) - 1; len(a) > 2 && i >= 0 && i < len(p.outsides) {
+			return p.outsides[i].dom.HasFrame(fmt.Sprint(a[2])), nil
+		}
+		return false, nil
 	case "parentPostMessage":
 		if p.parentPostMessage != nil && len(a) > 1 {
 			targetOrigin := "*"
@@ -2601,9 +2621,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return false, nil
+	case "loading":
+		if len(a) > 1 {
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				p.lazyChanged(n)
+			}
+		}
+		return nil, nil
 	case "imageSrc":
 		if len(a) > 1 {
 			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				if l, ok := p.lazy.of.find(n); ok && !l.started {
+					return "", nil
+				}
 				return p.imageSrc(n), nil
 			}
 		}
@@ -2698,7 +2728,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 						p.loadLink(n)
 					}
 				case "img":
-					p.loadScriptImage(n, toIntAny(a[1]))
+					p.loadScriptImage(n, len(a) > 2)
 				case "base":
 					if p.baseFrom != nil {
 						p.readBase(p.baseFrom)
@@ -3347,6 +3377,9 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	if p == nil || n == nil || p.Runtime == nil || p.JSDOM == nil {
 		return
 	}
+	if n.Get("srcdoc") == "" && p.loadsLater(n, strings.TrimSpace(n.Get("src"))) {
+		return
+	}
 	// Nothing else may keep n until it has loaded: its id alone would not. One
 	// that has been taken out of the page has no document that could load.
 	fireLoad := func() {
@@ -3454,6 +3487,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			Mode:            "navigate",
 			Dest:            "iframe",
 			FrameAllow:      allow,
+			Begun:           start,
 		}
 		if post != nil {
 			sent := post.Request()

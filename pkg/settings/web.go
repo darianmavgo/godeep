@@ -152,19 +152,6 @@ type WebBookmark struct {
 	Created int64
 }
 
-// WebDownload records a downloaded file.
-type WebDownload struct {
-	ID          int64
-	URL         string
-	Filename    string
-	SavePath    string
-	Bytes       int64
-	Mime        string
-	Status      string
-	StartedAt   int64
-	CompletedAt int64
-}
-
 // WebSecretMeta is non-sensitive credential metadata.
 type WebSecretMeta struct {
 	ID        int64  `json:"id"`
@@ -398,7 +385,10 @@ func (s *Store) WebStorageSet(ctx context.Context, origin, key, value string) er
 		st.BindText(1, origin)
 		st.BindText(2, key)
 		st.BindText(3, value)
-		return st.Exec()
+		if err := st.Exec(); err != nil {
+			return err
+		}
+		return siteChanged(db, origin)
 	})
 }
 

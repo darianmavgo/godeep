@@ -6,14 +6,38 @@ import (
 	"image"
 	"math"
 
+	"github.com/gen2brain/gav1d/avif"
 	"golang.org/x/image/webp"
 )
 
-// Decode is image.Decode with the right colors for WebP. It names the decoder
-// for those files itself, because others may be registered for them too.
+// Decode is image.Decode with the right colors for WebP, and with pictures the
+// way up that their files say (Turned).
 func Decode(b []byte) (image.Image, string, error) {
+	img, format, err := DecodeStored(b)
+	if err != nil {
+		return img, format, err
+	}
+	return Turn(img, Turned(b)), format, nil
+}
+
+// DecodeStored is Decode with the picture as the file has it. It names the
+// decoder for WebP itself, because others may be registered for it too.
+func DecodeStored(b []byte) (image.Image, string, error) {
+	if bytes.HasPrefix(b, []byte("BM")) {
+		img, err := decodeBMP(b)
+		return img, "bmp", err
+	}
 	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WEBP" {
 		img, format, err := image.Decode(bytes.NewReader(b))
+		if err == image.ErrFormat && isAVIF(b) {
+			img, err = avif.Decode(bytes.NewReader(b))
+			return img, "avif", err
+		}
+		if err != nil && bytes.HasPrefix(b, []byte("\xff\xd8\xff")) { // many lack only their end
+			if whole, kind, bad := image.Decode(bytes.NewReader(append(b[:len(b):len(b)], 0xff, 0xd9))); bad == nil {
+				return whole, kind, nil
+			}
+		}
 		if bytes.HasPrefix(b, []byte("GIF8")) && (err != nil || !fillsGIF(img, b)) {
 			if part := firstOfGIF(b); part != nil {
 				return part, "gif", nil
@@ -35,6 +59,18 @@ func Decode(b []byte) (image.Image, string, error) {
 	}
 	widen(img)
 	return img, "webp", nil
+}
+
+// isAVIF reports whether b says that it can be read as AVIF, whatever it is in
+// the first place.
+func isAVIF(b []byte) bool {
+	kinds := isoBox(b, "ftyp")
+	for i := 8; i+4 <= len(kinds); i += 4 {
+		if k := string(kinds[i : i+4]); k == "avif" || k == "avis" {
+			return true
+		}
+	}
+	return false
 }
 
 // fillsGIF reports whether img, which image/gif has decoded, is as large as the
@@ -76,4 +112,13 @@ func widen(img image.Image) {
 	for i, v := range p.Cr {
 		p.Cr[i] = fullChroma[v]
 	}
+}
+
+// SizeOfBMP is the size of a BMP file that can be read.
+func SizeOfBMP(b []byte) (image.Point, error) {
+	f, err := readBMP(b)
+	if err != nil {
+		return image.Point{}, err
+	}
+	return image.Pt(f.w, f.h), nil
 }

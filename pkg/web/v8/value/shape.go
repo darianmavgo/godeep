@@ -4,6 +4,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // PropFlags are the attributes of one property. They are part of the Shape, so
@@ -505,6 +506,15 @@ func (o *Object) List(skip func(key string) bool) {
 	}
 }
 
+// CopyHidden gives o the hidden properties of from.
+func (o *Object) CopyHidden(from *Object) {
+	for i := range from.Shape.entries {
+		if e := &from.Shape.entries[i]; e.flags&deletedProp == 0 && strings.HasPrefix(e.key, HiddenPrefix) {
+			o.Define(e.key, from.Slots[i], e.flags)
+		}
+	}
+}
+
 // DefineProperty is Define taking a descriptor. An accessor keeps the half of
 // an existing pair that desc does not give.
 func (o *Object) DefineProperty(key string, desc PropDesc) {
@@ -673,7 +683,7 @@ func (o *Object) OwnSymbols() []*Symbol {
 	var out []*Symbol
 	for i := range o.Shape.entries {
 		e := &o.Shape.entries[i]
-		if e.flags&deletedProp == 0 && IsSymbolKey(e.key) {
+		if e.flags&deletedProp == 0 && IsSymbolKey(e.key) && !kept(e.key) {
 			if sym, ok := o.Tree.Symbols[e.key]; ok {
 				out = append(out, sym)
 			}
@@ -688,7 +698,7 @@ func (o *Object) Freeze(frozen bool) {
 	o.NoExt = true
 	for i := range o.Shape.entries {
 		f := o.Shape.entries[i].flags
-		if f&deletedProp != 0 || IsPrivateKey(o.Shape.entries[i].key) {
+		if f&deletedProp != 0 || kept(o.Shape.entries[i].key) {
 			continue
 		}
 		f &^= Configurable
@@ -707,7 +717,7 @@ func (o *Object) Integrity() (sealed, frozen bool) {
 	sealed, frozen = true, true
 	for i := range o.Shape.entries {
 		f := o.Shape.entries[i].flags
-		if f&deletedProp != 0 || IsPrivateKey(o.Shape.entries[i].key) {
+		if f&deletedProp != 0 || kept(o.Shape.entries[i].key) {
 			continue
 		}
 		if f&Configurable != 0 {

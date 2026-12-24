@@ -1416,10 +1416,8 @@
         return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': Failed to read the 'name' property from 'PermissionDescriptor': The provided value '" + desc.name + "' is not a valid enum value of type PermissionName."));
       }
       const st = Object.create(PermissionStatus.prototype);
-      Object.defineProperties(st, {
-        _name: { value: String(desc.name) },
-        _state: { value: _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
-      });
+      define(st, "_name", String(desc.name));
+      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
       return Promise.resolve(st);
     }
   }
@@ -1613,8 +1611,10 @@
     pluginArray[idx] = p;
     Object.defineProperty(pluginArray, pName, { value: p, enumerable: false });
   });
-  Object.defineProperty(pluginArray, "length", { value: pdfPluginNames.length, enumerable: true });
-  Object.defineProperty(mimeTypeArray, "length", { value: pdfMimes.length, enumerable: true });
+  for (const [C, l] of [[PluginArray, pluginArray], [MimeTypeArray, mimeTypeArray]]) {
+    const n = Object.keys(l).length;
+    Object.defineProperty(C.prototype, "length", { get: Object.getOwnPropertyDescriptor({ get length() { return n; } }, "length").get, enumerable: true, configurable: true });
+  }
   g.navigator.plugins = pluginArray;
   g.navigator.mimeTypes = mimeTypeArray;
 
@@ -1639,6 +1639,7 @@
 
   const gone = []; // for when the site has it all cleared (Clear-Site-Data)
   define(_int, "__storageGone", () => { for (const fn of gone) fn(); });
+  define(_int, "__sessionGone", () => { for (const fn of gone) if (fn.kind === "session") fn(); });
   function makeStorage(kind) {
     const map = new Map();
     const listOp = kind === "local" ? "storageList" : "sessionList";
@@ -1712,7 +1713,7 @@
         host(clrOp);
       },
     };
-    gone.push(() => { map.clear(); used = 0; });
+    gone.push(Object.assign(() => { map.clear(); used = 0; }, { kind }));
     const target = Object.create(Storage.prototype);
     return new Proxy(target, {
       get(t, p) {
@@ -1966,8 +1967,10 @@
       return a.length >= 2 ? !!__cssom("supports", String(a[0]), String(a[1])) : !!__cssom("supports", String(a[0]));
     },
     escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
+    [Symbol.toStringTag]: "CSS",
   });
-  _int.__setFrameElement = (el) => define(g, "frameElement", el);
+  Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
+  _int.__setFrameElement = (el) => { _int.__frame = el; };
   // What getComputedStyle returns: a CSSStyleDeclaration that is read from
   // the element each time and can't be changed.
   let computedNames;
@@ -2208,16 +2211,16 @@
       define(this, "_text", String(text));
       define(this, "_type", type);
       define(this, "_sheet", null);
-      define(this, "_parent", null);
+      define(this, "_within", null);
     }
     get type() { return this._type; }
     get cssText() { return this._text; }
     set cssText(_) {}
-    get parentRule() { return this._parent; }
+    get parentRule() { return this._within; }
     get parentStyleSheet() { return this._sheet; }
     _set(text) {
       this._text = text;
-      if (this._parent) this._parent._rebuild();
+      if (this._within) this._within._rebuild();
       else if (this._sheet) this._sheet._changed(this);
     }
   }
@@ -2264,7 +2267,7 @@
     deleteRule(idx) {
       idx >>>= 0;
       if (idx >= this.cssRules.length) throw sheetFail("IndexSizeError", "deleteRule", "the index " + idx + " is greater than the length of the rule list.");
-      this._list.splice(idx, 1)[0]._parent = null;
+      this._list.splice(idx, 1)[0]._within = null;
       this._rebuild();
     }
     _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
@@ -2309,7 +2312,7 @@
     const m = /^@([\w-]+)/.exec(text);
     const r = m ? new (ruleKinds[m[1].toLowerCase()] || CSSRule)(text) : new CSSStyleRule(text);
     r._sheet = sheet;
-    r._parent = parent || null;
+    r._within = parent || null;
     return r;
   }
   let sheetCount = 0;
@@ -2625,7 +2628,14 @@
   // MessagePort, MessageChannel, BroadcastChannel, workers and postMessage are in
   // 42_worker.js.
   define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : from < -1 ? levelsUp(-from) : host("hasParent") ? g.parent : null }));
+  });
+  // A message from a frame in a frame.
+  const below = new Map();
+  define(_int, "__deliverFarMessage", (dataJSON, origin, id) => {
+    let source = below.get(id);
+    if (!source) below.set(id, source = farWindow((m) => host("windowBelow", id, m.data, m.to), {}));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source }));
   });
   // ---- Other windows: what window.open, opener and MessageEvent.source give.
   // Their pages run elsewhere, so what is on the page's own site there can be
@@ -2740,38 +2750,76 @@
     }
     return { what, to, transfer };
   };
+  // farWindow is what scripts see of the window of a page of another site: post
+  // sends it a message, more has what else there is (HTML, "CrossOriginProperties").
+  const offLimits = (what) => new DOMException(what + "Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
+  const farPlace = (lead) => {
+    const replace = (v) => lead(v, true);
+    return new Proxy({ __proto__: null }, {
+      get(_, k) {
+        if (k === "replace") return replace;
+        if (typeof k === "symbol" || k === "then") return undefined;
+        throw offLimits("Failed to read a named property '" + k + "' from 'Location': ");
+      },
+      set(_, k, v) {
+        if (k !== "href") throw offLimits("Failed to set a named property '" + k + "' on 'Location': ");
+        try { lead(v); } catch (e) { throw e.name === "SecurityError" ? new DOMException("Failed to set a named property 'href' on 'Location': " + e.message, e.name) : e; }
+        return true;
+      },
+    });
+  };
+  const addressOf = (v) => {
+    try { return new URL(String(v), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to navigate: '" + v + "' is not a valid URL.", "SyntaxError"); }
+  };
+  const mayNot = (to) => new DOMException("The current window does not have permission to navigate the target frame to '" + to + "'.", "SecurityError");
+  const farWindow = (post, more, { lead = (v) => { throw mayNot(addressOf(v)); }, named = () => false } = {}) => {
+    const own = {
+      __proto__: null, closed: false, length: 0, opener: null,
+      get window() { return own.self; }, get frames() { return own.self; }, get parent() { return own.self; }, get top() { return g.top; },
+      postMessage(message, targetOrigin, transfer) {
+        const m = _int.__toWindow(arguments);
+        post({ data: _int.__pack(m.what, message, m.transfer), to: m.to });
+      },
+      close() {}, focus() {}, blur() {}, location: farPlace(lead),
+    };
+    Object.defineProperties(own, Object.getOwnPropertyDescriptors(more));
+    const plain = (k) => k === "then" || k === Symbol.toStringTag || k === Symbol.hasInstance || k === Symbol.isConcatSpreadable;
+    const find = (k) => (k in own ? { value: own[k], writable: false, enumerable: false, configurable: true }
+      : plain(k) ? { value: undefined, writable: false, enumerable: false, configurable: true }
+      : typeof k === "string" && (/^\d+$/.test(k) ? +k < own.length : named(k)) ? { value: farWindow(() => {}, { parent: own.self }), writable: false, enumerable: false, configurable: true } : null);
+    const said = (how, k) => offLimits("Failed to " + how + (typeof k === "symbol" ? " a named property " : /^\d+$/.test(k) ? " an indexed property [" + k + "] " : " a named property '" + k + "' ") + (how === "set" ? "on" : "from") + " 'Window': ");
+    const proxy = new Proxy({ __proto__: null }, {
+      get(_, k) { const d = find(k); if (!d) throw said("read", k); return d.value; },
+      set(_, k, v) { if (k !== "location") throw said("set", k); lead(v); return true; },
+      has(_, k) { if (!(k in own) && !plain(k) && !(/^\d+$/.test(String(k)) && find(k))) throw offLimits(""); return true; },
+      getOwnPropertyDescriptor(_, k) { const d = find(k); if (!d) throw offLimits(""); d.enumerable = typeof k === "string" && /^\d+$/.test(k); return d; },
+      defineProperty() { throw offLimits(""); },
+      deleteProperty() { throw offLimits(""); },
+      ownKeys: () => [...Array.from({ length: own.length }, (_, i) => String(i)), "window", "self", "location", "close", "closed", "focus", "blur", "frames", "length", "top", "opener", "parent", "postMessage", "then", Symbol.toStringTag, Symbol.hasInstance, Symbol.isConcatSpreadable],
+      getPrototypeOf: () => null, setPrototypeOf: (_, v) => v === null, preventExtensions: () => false,
+    });
+    return own.self = _int.__front(proxy, { __proto__: null, postMessage: own.postMessage });
+  };
+  let levelsUp = () => null; // the window so many levels around this one
   if (host("hasParent")) {
     // The tab's own location, for a document of another site: it can be sent
     // elsewhere, not read.
     const lead = (v, over) => {
-      let to;
-      try { to = new URL(String(v), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to navigate: '" + v + "' is not a valid URL.", "SyntaxError"); }
-      if (!host("windowLead", to, !!over)) throw new DOMException("The current window does not have permission to navigate the target frame to '" + to + "'.", "SecurityError");
+      const to = addressOf(v);
+      if (!host("windowLead", to, !!over)) throw mayNot(to);
     };
-    const replace = (v) => lead(v, true);
-    const away = new Proxy({ __proto__: null }, {
-      get(_, k) {
-        if (k === "replace") return replace;
-        if (typeof k === "symbol" || k === "then") return undefined;
-        throw new DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
-      },
-      set(_, k, v) {
-        if (k !== "href") throw new DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
-        lead(v);
-        return true;
-      },
-    });
-    const parentWin = {
-      postMessage(message, targetOrigin, transfer) {
-        const m = _int.__toWindow(arguments);
-        host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
-      },
-    };
-    const topWin = Object.defineProperty({ postMessage: parentWin.postMessage }, "location", { get: () => away, set: (v) => lead(v), enumerable: true });
-    const front = (at) => _int.__front(at, { __proto__: null, postMessage: parentWin.postMessage });
-    const parent = front(host("nested") ? parentWin : topWin), top = front(topWin);
+    const levels = Math.max(1, host("ancestors").length), wins = [];
+    levelsUp = (n) => wins[Math.min(n, levels) - 1];
+    for (let n = 1; n <= levels; n++) {
+      wins.push(farWindow((m) => (n === 1 ? host("parentPostMessage", m.data, m.to) : host("windowAbove", n, m.data, m.to)), {
+        get parent() { return levelsUp(n + 1); },
+        get top() { return levelsUp(levels); },
+        get length() { return host("framesAbove", n); },
+      }, { named: (k) => host("frameAbove", n, k), ...(n === levels ? { lead } : {}) }));
+    }
+    const parent = wins[0];
     define(g, "parent", parent);
-    define(g, "top", host("nested") ? top : parent);
+    define(g, "top", levelsUp(levels));
     _int.__parentWindow = () => parent;
     _int.__topWindow = () => g.top;
   }
@@ -5305,7 +5353,7 @@
     if (!(k in g)) define(g, k, new BarProp());
   }
   if (!("clientInformation" in g)) define(g, "clientInformation", g.navigator);
-  if (!("frameElement" in g)) define(g, "frameElement", null);
+  if (!("frameElement" in g)) Object.defineProperty(g, "frameElement", { get: Object.getOwnPropertyDescriptor({ get frameElement() { return _int.__frame ?? null; } }, "frameElement").get, set: undefined, enumerable: true, configurable: true });
   if (!("length" in g)) define(g, "length", 0);
   Object.defineProperty(g, "name", { get: () => String(host("windowName") || ownName), set(v) { ownName = String(v); host("windowName", ownName); }, configurable: true, enumerable: true });
   if (!("status" in g)) define(g, "status", "");

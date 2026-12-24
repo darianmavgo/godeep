@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -636,4 +637,76 @@ func BenchmarkSend(b *testing.B) {
 			}
 		}
 	}
+}
+
+type letters struct{ n int64 } // n bytes that differ from place to place
+
+func (l *letters) Read(p []byte) (int, error) {
+	if l.n == 0 {
+		return 0, io.EOF
+	}
+	k := int(min(int64(len(p)), l.n))
+	for i := range p[:k] {
+		x := l.n - int64(i)
+		p[i] = byte(x ^ x>>8 ^ x>>16)
+	}
+	l.n -= int64(k)
+	return k, nil
+}
+
+// More than the windows of a stream and of the connection, both ways at once,
+// next to small requests.
+func TestLarge(t *testing.T) {
+	const size = 100 << 20
+	sum := func(r io.Reader) string {
+		h := sha256.New()
+		n, err := io.Copy(h, r)
+		return fmt.Sprintf("%d %v %x", n, err, h.Sum(nil))
+	}
+	want := sum(&letters{size})
+	each(t, func(t *testing.T, h2 bool) {
+		srv, c := serve(t, h2, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/down":
+				_, _ = io.Copy(w, &letters{size})
+			case "/up":
+				_, _ = io.WriteString(w, sum(r.Body))
+			}
+		})
+		var all sync.WaitGroup
+		for i := range 4 {
+			all.Go(func() {
+				if i%2 == 0 {
+					res, err := c.Get(srv.URL + "/down")
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					defer res.Body.Close()
+					if got := sum(res.Body); got != want {
+						t.Errorf("down: %s, want %s", got, want)
+					}
+					return
+				}
+				res, err := c.Post(srv.URL+"/up", "", &letters{size})
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer res.Body.Close()
+				if got, _ := io.ReadAll(res.Body); string(got) != want {
+					t.Errorf("up: %s, want %s", got, want)
+				}
+			})
+		}
+		for range 50 {
+			res, err := c.Get(srv.URL + "/small")
+			if err != nil {
+				t.Error(err)
+				break
+			}
+			_ = res.Body.Close()
+		}
+		all.Wait()
+	})
 }

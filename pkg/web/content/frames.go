@@ -429,6 +429,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		IframeDepth:    p.iframeDepth + 1,
 		around:         p.addresses(),
 		ancestors:      append([]string{own}, p.ancestors...),
+		outsides:       append([]outside{{p, rt, p.JSDOM, own}}, p.outsides...),
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
 		insecure:       !p.secure || !src.secure(),
@@ -643,7 +644,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		if f.page == nil {
 			continue
 		}
-		_, y, _, h, ok := p.Rect(n)
+		x, y, _, h, ok := p.Rect(n)
 		seen := ok && y+h > -100 && y < p.viewportH+100
 		if !seen && now.Sub(f.ticked) < awayFrame {
 			wait = minWait(wait, awayFrame)
@@ -657,6 +658,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		if p.motions.shown {
 			page.ShowMotion()
 		}
+		p.setRoot(n, f, x, y, ok)
 		changed, next, wants := page.Tick()
 		if f.page != page { // what it said made p take the frame away
 			dirty = true
@@ -836,7 +838,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 		return true
 	}
 	if f.page == nil {
-		if f.spoke && len(f.early) < 256 {
+		if f.spoke && len(f.early) < 1<<16 {
 			f.early = append(f.early, dataJSON)
 		}
 		return true
