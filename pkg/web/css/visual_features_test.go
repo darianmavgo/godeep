@@ -64,26 +64,32 @@ func TestLinearGradientParsing(t *testing.T) {
 	order := 0
 	styles := Apply(doc, Parse(sheet, OriginAuthor, &order))
 
-	ga := styles[doc.ByID("a")].LinearGrad
+	grad := func(id string) *Gradient {
+		if l := styles[doc.ByID(id)].BG; len(l) == 1 {
+			return l[0].Grad
+		}
+		return nil
+	}
+	ga := grad("a")
 	if ga == nil || len(ga.Stops) != 3 {
 		t.Fatalf("a LinearGrad = %+v, want 3 stops", ga)
 	}
 	if math.Abs(ga.AngleDeg-90) > 1e-6 {
 		t.Fatalf("a angle = %v, want 90", ga.AngleDeg)
 	}
-	if math.Abs(ga.Stops[0].Pos-0) > 1e-6 || math.Abs(ga.Stops[1].Pos-0.5) > 1e-6 || math.Abs(ga.Stops[2].Pos-1) > 1e-6 {
-		t.Fatalf("a stop positions = %v, %v, %v, want 0, 0.5, 1", ga.Stops[0].Pos, ga.Stops[1].Pos, ga.Stops[2].Pos)
+	if at := ga.Colors(100, 16, color.NRGBA{}); at[0].At != 0 || at[1].At != 0.5 || at[2].At != 1 {
+		t.Fatalf("a stop positions = %+v, want 0, 0.5, 1", at)
 	}
 
-	gb := styles[doc.ByID("b")].LinearGrad
+	gb := grad("b")
 	if gb == nil || len(gb.Stops) != 2 {
 		t.Fatalf("b LinearGrad = %+v, want 2 stops", gb)
 	}
-	if math.Abs(gb.AngleDeg-135) > 1e-6 || math.Abs(gb.Stops[0].Pos-0.1) > 1e-6 || math.Abs(gb.Stops[1].Pos-0.9) > 1e-6 {
+	if math.Abs(gb.AngleDeg-135) > 1e-6 || gb.Stops[0].Pos.Value != 10 || gb.Stops[1].Pos.Value != 90 {
 		t.Fatalf("b grad = %+v", gb)
 	}
 
-	gc := styles[doc.ByID("c")].LinearGrad
+	gc := grad("c")
 	if gc == nil || len(gc.Stops) != 2 {
 		t.Fatalf("c LinearGrad = %+v, want 2 stops", gc)
 	}

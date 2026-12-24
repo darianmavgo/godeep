@@ -293,11 +293,11 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				lineX, limit, penY = lineBoxBounds(y)
 			}
 		}
-		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Shadows: a.st.TextShadows, Node: a.node, upright: a.upright}
+		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright}
 		switch a.kind {
 		case atomBreak:
 			cur.trimSpace()
-			cur.add(Run{Color: a.st.Color, Node: a.node, upright: a.upright})
+			cur.add(Run{Color: a.st.Ink(), Node: a.node, upright: a.upright})
 			flush(true)
 		case atomChance:
 		case atomFloat:
@@ -498,7 +498,7 @@ func (b *built) trimSpace() {
 func (b *built) ellipsis(e *engine, block *css.Style, maxW float64) {
 	const dots = "…"
 	face := e.styleFace(block)
-	r := Run{Text: dots, Face: face, Color: block.Color}
+	r := Run{Text: dots, Face: face, Color: block.Ink()}
 	for i := len(b.runs) - 1; i >= 0; i-- { // in the style of the text it ends
 		if t := &b.runs[i]; t.Face != nil && t.Text != "" {
 			r.Face, r.Color, r.Node, r.upright = t.Face, t.Color, t.Node, t.upright

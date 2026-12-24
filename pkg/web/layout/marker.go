@@ -227,7 +227,7 @@ func (e *engine) marker(b *Box, n *dom.Node, st *css.Style, x, y float64) float6
 	if text != "" {
 		m.W, m.H = face.Measure(text), face.Ascent+face.Descent
 		m.X, m.Y = x-m.W, base-face.Ascent
-		m.Lines = []Line{{Y: m.Y, H: m.H, Baseline: base, Runs: []Run{{Text: text, X: m.X, W: m.W, Face: face, Color: mst.Color, Node: m.Node}}}}
+		m.Lines = []Line{{Y: m.Y, H: m.H, Baseline: base, Runs: []Run{{Text: text, X: m.X, W: m.W, Face: face, Color: mst.Ink(), Node: m.Node}}}}
 	} else {
 		ascent := math.Round(face.Ascent)
 		size, down := e.bulletPlace(mst)

@@ -20,7 +20,7 @@ func styleOf(t *testing.T, decl string) *Style {
 func TestBackgroundShorthand(t *testing.T) {
 	px := func(v float64) Length { return Length{Unit: UnitPx, Value: v} }
 	pc := func(v float64) Length { return Length{Unit: UnitPercent, Value: v} }
-	for v, want := range map[string]BGPlace{
+	for v, want := range map[string]BGPlace{ // of the last picture
 		`url(a.png)`:                                     {X: px(0), Y: px(0)},
 		`url(a.png) no-repeat center/cover`:              {Fit: "cover", X: pc(50), Y: pc(50), OnceX: true, Once: true},
 		`#fff url("a b/c.png") right 5px / 10px 20px`:    {W: px(10), H: px(20), Right: true, Y: px(5)},
@@ -32,14 +32,20 @@ func TestBackgroundShorthand(t *testing.T) {
 	} {
 		for _, decl := range []string{"background:" + v, "--v:" + v + ";background:var(--v)"} {
 			st := styleOf(t, decl)
-			if st.BG != want {
-				t.Errorf("%s:\n%+v, want\n%+v", decl, st.BG, want)
+			var got BGPlace
+			for _, l := range st.BG {
+				if l.URL != "" || l.Grad != nil {
+					got = l.BGPlace
+				}
+			}
+			if got != want {
+				t.Errorf("%s:\n%+v, want\n%+v", decl, got, want)
 			}
 		}
 	}
 	st := styleOf(t, `background:url(a.png) red;background:#0f0`)
-	if st.BackgroundImage != "" || st.Background.G != 255 {
-		t.Errorf("a later background keeps the picture %q", st.BackgroundImage)
+	if st.Pictured() || st.Background.G != 255 {
+		t.Errorf("a later background keeps the picture %+v", st.BG)
 	}
 	st = styleOf(t, `background:#0f0;background:url(a.png)`)
 	if st.HasBG {

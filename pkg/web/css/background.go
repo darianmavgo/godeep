@@ -17,29 +17,6 @@ type BGPlace struct {
 // Sized reports whether the picture is given a size.
 func (b BGPlace) Sized() bool { return b.Fit != "" || b.W.Unit != UnitAuto || b.H.Unit != UnitAuto }
 
-// layer is the part of a comma-separated list for background layer i.
-func layer(v string, i int) string {
-	if !strings.Contains(v, ",") {
-		return v
-	}
-	parts := splitTopCommas(v)
-	if len(parts) == 0 {
-		return ""
-	}
-	return parts[i%len(parts)]
-}
-
-// imageLayer is the layer of a background-image that is painted: the one with
-// a picture's address, or the first.
-func imageLayer(v string) int {
-	for i, part := range splitTopCommas(v) {
-		if strings.Contains(strings.ToLower(part), "url(") {
-			return i
-		}
-	}
-	return 0
-}
-
 func (b *BGPlace) setSize(v string) {
 	b.Fit, b.W, b.H = "", Length{}, Length{}
 	f := tokenize(strings.ToLower(v))
@@ -152,7 +129,7 @@ func expandBackground(val string, imp bool, order *int, out *[]Decl) {
 	if strings.Contains(val, "var(") {
 		// What it holds is known when the variables are; each longhand
 		// then takes its part of the whole.
-		for _, name := range []string{"background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y"} {
+		for _, name := range wideShorthands["background"] {
 			emit(name, bgWhole+val, imp, order, out)
 		}
 		return
@@ -161,14 +138,15 @@ func expandBackground(val string, imp bool, order *int, out *[]Decl) {
 	emit("background-color", p.color, imp, order, out)
 	emit("background-image", p.image, imp, order, out)
 	if p.image != "none" {
-		emit("background-size", p.size, imp, order, out)
-		emit("background-repeat", p.repeat, imp, order, out)
-		emit("background-position-x", p.x, imp, order, out)
-		emit("background-position-y", p.y, imp, order, out)
+		for i, v := range p.all() {
+			if i > 0 {
+				emit(bgProps[i], v, imp, order, out)
+			}
+		}
+	} else if p.clip != "border-box" {
+		emit("background-clip", p.clip, imp, order, out)
 	}
 }
-
-var maskProps = []string{"mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y"}
 
 // expandMask emits the longhands of the mask shorthand.
 func expandMask(val string, imp bool, order *int, out *[]Decl) {
@@ -179,7 +157,7 @@ func expandMask(val string, imp bool, order *int, out *[]Decl) {
 		return
 	}
 	p := splitBackground(val)
-	for i, v := range []string{p.image, p.size, p.repeat, p.x, p.y} {
+	for i, v := range p.all() {
 		emit(maskProps[i], v, imp, order, out)
 	}
 }
@@ -187,7 +165,11 @@ func expandMask(val string, imp bool, order *int, out *[]Decl) {
 // bgWhole marks the value of a longhand that is all of a background shorthand.
 const bgWhole = "\x00"
 
-type bgParts struct{ color, image, size, repeat, x, y string }
+type bgParts struct{ color, image, size, repeat, x, y, origin, clip string }
+
+func (p *bgParts) all() [7]string {
+	return [7]string{p.image, p.size, p.repeat, p.x, p.y, p.origin, p.clip}
+}
 
 // bgPart is the part of a shorthand with its variables filled in that prop has.
 func bgPart(id propID, val string) string {
@@ -196,28 +178,22 @@ func bgPart(id propID, val string) string {
 		return val
 	}
 	p := splitBackground(val)
-	switch id {
-	case propBackgroundColor:
+	if id == propBackgroundColor {
 		return p.color
-	case propBackgroundImage, propMaskImage:
-		return p.image
-	case propBGSize, propMaskSize:
-		return p.size
-	case propBGRepeat, propMaskRepeat:
-		return p.repeat
-	case propBGX, propMaskX:
-		return p.x
-	case propBGY, propMaskY:
-		return p.y
+	}
+	for i, v := range p.all() {
+		if id == bgIDs[i] || id == maskIDs[i] {
+			return v
+		}
 	}
 	return val
 }
 
-// splitBackground takes apart the painted layer of a background shorthand,
-// and its color, which is in the last layer.
+// splitBackground takes apart a background or mask shorthand. The color is in
+// the last layer.
 func splitBackground(val string) bgParts {
-	p := bgParts{color: "transparent", image: "none", size: "auto", repeat: "repeat", x: "0", y: "0"}
 	layers := splitTopCommas(val)
+	p := bgParts{color: "transparent"}
 	if len(layers) == 0 {
 		return p
 	}
@@ -226,10 +202,24 @@ func splitBackground(val string) bgParts {
 			p.color = tok
 		}
 	}
-	at := imageLayer(val)
-	var pos, size, repeat []string
+	var all [7][]string
+	for _, l := range layers {
+		one := splitLayer(l)
+		for i, v := range one.all() {
+			all[i] = append(all[i], v)
+		}
+	}
+	for i, to := range [7]*string{&p.image, &p.size, &p.repeat, &p.x, &p.y, &p.origin, &p.clip} {
+		*to = strings.Join(all[i], ", ")
+	}
+	return p
+}
+
+func splitLayer(val string) bgParts {
+	p := bgParts{image: "none", size: "auto", repeat: "repeat", x: "0", y: "0", origin: "auto", clip: "border-box"}
+	var pos, size, repeat, box []string
 	sizing := false
-	for _, tok := range bgTokens(layers[at]) {
+	for _, tok := range bgTokens(val) {
 		low := strings.ToLower(tok)
 		switch {
 		case low == "/":
@@ -243,9 +233,11 @@ func splitBackground(val string) bgParts {
 			size = append(size, low)
 		case low == "left" || low == "right" || low == "top" || low == "bottom" || low == "center":
 			pos = append(pos, low)
+		case bgBox(low) != "":
+			box = append(box, low)
 		default:
 			if _, ok := parseLen(low); !ok {
-				break // a color, attachment or box
+				break // a color or attachment
 			}
 			if sizing && len(size) < 2 {
 				size = append(size, low)
@@ -255,14 +247,14 @@ func splitBackground(val string) bgParts {
 		}
 		sizing = sizing && len(size) > 0 && len(size) < 2
 	}
-	if p.image != "none" && len(layers) > 1 && !strings.Contains(strings.ToLower(p.image), "url(") {
-		p.image = strings.Join(layers, ",") // what the gradient's parser makes of it
-	}
 	if len(size) > 0 {
 		p.size = strings.Join(size, " ")
 	}
 	if len(repeat) > 0 {
 		p.repeat = strings.Join(repeat, " ")
+	}
+	if len(box) > 0 {
+		p.origin, p.clip = box[0], box[len(box)-1]
 	}
 	if len(pos) > 0 {
 		p.x = strings.Join(pos, " ")

@@ -52,16 +52,15 @@ type Box struct {
 	least     float64 // the least height of its content
 	base      float64 // the baseline, when no line has it (an empty text field)
 
-	Children  []*Box // in the order of the document
-	Lines     []Line
-	Layer     bool    // it's among the Layers of a box further out, and not painted with what holds it
-	over      int32   // the place in the top layer of what has no element: a menu
-	Layers    []Layer // if it's a stacking context
-	Inside    *Place  // where what is in it goes
-	Turn      *Turn   // what a transform does to it, besides moving it
-	Image     image.Image
-	BGImage   image.Image
-	MaskImage image.Image
+	Children []*Box // in the order of the document
+	Lines    []Line
+	Layer    bool    // it's among the Layers of a box further out, and not painted with what holds it
+	over     int32   // the place in the top layer of what has no element: a menu
+	Layers   []Layer // if it's a stacking context
+	Inside   *Place  // where what is in it goes
+	Turn     *Turn   // what a transform does to it, besides moving it
+	Image    image.Image
+	On       *Line // the line that the box of an inline element is on
 }
 
 // Line is one line box. Y is the top of the line in document coordinates.
@@ -500,16 +499,6 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		X: x + ml, Y: y + mt,
 		Pad: pad, BorderW: bw, ContentW: contentW,
 		Margin: [4]float64{mt, mr, mb, ml},
-	}
-	if !isRepl && st.BackgroundImage != "" {
-		if img := e.replaced[n]; img != nil {
-			b.BGImage = img
-		} else if st.BGImg != nil {
-			b.BGImage = st.BGImg
-		}
-	}
-	if st.MaskImage != "" && st.MaskImg != nil {
-		b.MaskImage = st.MaskImg
 	}
 	if isRepl {
 		b.ContentH = specH

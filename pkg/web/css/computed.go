@@ -37,11 +37,15 @@ func (st *Style) Computed(prop string, used *Used) string {
 	case "background-color":
 		return cssColor(st.Background)
 	case "background-image":
-		return or(st.BackgroundImage, "none")
+		return picturesText(st.BG, st)
 	case "text-decoration-line", "text-decoration":
 		return decorationText(st.Decoration.Lines)
 	case "mask-image":
-		return or(st.MaskImage, "none")
+		return picturesText(st.Masks, st)
+	case "background-clip", "-webkit-background-clip":
+		return or(st.ColorClip(), "border-box")
+	case "-webkit-text-fill-color":
+		return cssColor(st.Ink())
 	case "table-layout":
 		return or(st.TableLayout, "auto")
 	case "border-collapse":

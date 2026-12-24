@@ -115,7 +115,7 @@ func (e *engine) layoutDate(b *Box, n *dom.Node, st *css.Style, x, y, h float64)
 		if p.field {
 			x++
 		}
-		run := Run{Text: p.text, X: x, W: face.Measure(p.text), Face: face, Color: st.Color, Node: n}
+		run := Run{Text: p.text, X: x, W: face.Measure(p.text), Face: face, Color: st.Ink(), Node: n}
 		ln.Runs = append(ln.Runs, run)
 		if x += run.W; p.field {
 			x++
@@ -149,7 +149,7 @@ func (e *engine) layoutFile(b *Box, n *dom.Node, st *css.Style, x, y, w float64)
 	}
 	b.Button = button.W + fileSides
 	none := cutMiddle(face, "No file chosen", w-b.Button-fileGap)
-	name := Run{Text: none, X: x + b.Button + fileGap, W: face.Measure(none), Face: face, Color: st.Color, Node: n}
+	name := Run{Text: none, X: x + b.Button + fileGap, W: face.Measure(none), Face: face, Color: st.Ink(), Node: n}
 	b.Lines = []Line{{Y: y + 3, H: h, Baseline: b.base, Runs: []Run{button, name}}}
 }
 

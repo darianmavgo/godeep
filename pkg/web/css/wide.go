@@ -1,6 +1,9 @@
 package css
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // The keywords that every property takes (CSS Cascade 5, 7.3).
 type wideKeyword uint8
@@ -38,7 +41,7 @@ var initials = map[propID]string{
 	propVisibility: "visible", propPointerEvents: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
-	propLineCap: "butt", propLineJoin: "miter", propMiterLimit: "4", propDashArray: "none", propDashOffset: "0px", propFillRule: "nonzero",
+	propLineCap: "butt", propLineJoin: "miter", propMiterLimit: "4", propDashArray: "none", propDashOffset: "0px", propFillRule: "nonzero", propTextFill: "currentcolor",
 }
 
 var initialDecls = func() map[propID]*declParsed {
@@ -56,7 +59,7 @@ var initialDecls = func() map[propID]*declParsed {
 var wideShorthands = func() map[string][]string {
 	m := map[string][]string{
 		"font":       {"font-size", "font-weight", "font-style", "font-family", "line-height"},
-		"background": {"background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y"},
+		"background": append([]string{"background-color"}, bgProps...),
 		"mask":       maskProps, "-webkit-mask": maskProps,
 	}
 	for name, all := range motionLonghands {
@@ -85,26 +88,12 @@ func inheritProp(st, from *Style, id propID) {
 	switch id {
 	case propBackgroundColor:
 		st.Background, st.HasBG = from.Background, from.HasBG
-	case propBackgroundImage:
-		st.BackgroundImage, st.LinearGrad, st.RadialGrad = from.BackgroundImage, from.LinearGrad, from.RadialGrad
-	case propBGSize:
-		st.BG.Fit, st.BG.W, st.BG.H = from.BG.Fit, from.BG.W, from.BG.H
-	case propBGRepeat:
-		st.BG.OnceX, st.BG.Once = from.BG.OnceX, from.BG.Once
-	case propBGX:
-		st.BG.X, st.BG.Right = from.BG.X, from.BG.Right
-	case propBGY:
-		st.BG.Y, st.BG.Bottom = from.BG.Y, from.BG.Bottom
-	case propMaskImage:
-		st.MaskImage, st.MaskLinear, st.MaskRadial = from.MaskImage, from.MaskLinear, from.MaskRadial
-	case propMaskSize:
-		st.Mask.Fit, st.Mask.W, st.Mask.H = from.Mask.Fit, from.Mask.W, from.Mask.H
-	case propMaskRepeat:
-		st.Mask.OnceX, st.Mask.Once = from.Mask.OnceX, from.Mask.Once
-	case propMaskX:
-		st.Mask.X, st.Mask.Right = from.Mask.X, from.Mask.Right
-	case propMaskY:
-		st.Mask.Y, st.Mask.Bottom = from.Mask.Y, from.Mask.Bottom
+	case propBackgroundImage, propBGSize, propBGRepeat, propBGX, propBGY, propBGOrigin, propBGClip:
+		st.BG = inheritLayer(st.BG, from.BG, slices.Index(bgIDs[:], id))
+	case propMaskImage, propMaskSize, propMaskRepeat, propMaskX, propMaskY, propMaskOrigin, propMaskClip:
+		st.Masks = inheritLayer(st.Masks, from.Masks, slices.Index(maskIDs[:], id))
+	case propMaskComposite:
+		st.MaskOp = from.MaskOp
 	case propOpacity:
 		st.Opacity = from.Opacity
 	case propDisplay:

@@ -65,7 +65,7 @@ func TestShadowTreePictures(t *testing.T) {
 		if n.Tag == "img" && page.Replaced[n] == nil {
 			t.Error("no picture in the img")
 		}
-		if n.Tag == "i" && page.Styles[n].MaskImg == nil {
+		if n.Tag == "i" && page.Styles[n].Masks[0].Img == nil {
 			t.Error("no mask")
 		}
 	})

@@ -164,8 +164,11 @@ func TestModernCSSFeatures(t *testing.T) {
 		t.Fatalf("nav border-bottom: width=%v colors=%+v", nav.BorderWidth, nav.BorderColors)
 	}
 	hero := styles[doc.ByID("hero")]
-	if hero.RadialGrad == nil || hero.RadialGrad.StartColor.R != 0xe8 || hero.RadialGrad.StartColor.A != 0x24 || hero.RadialGrad.EndStop != 0.6 {
-		t.Fatalf("hero radial-gradient: %+v", hero.RadialGrad)
+	if len(hero.BG) == 0 || hero.BG[0].Grad == nil {
+		t.Fatal("hero has no gradient")
+	}
+	if g := hero.BG[0].Grad; g.Kind != Radial || g.Stops[0].Color.R != 0xe8 || g.Stops[0].Color.A != 0x24 || g.Stops[1].Pos != (Length{Unit: UnitPercent, Value: 60}) {
+		t.Fatalf("hero radial-gradient: %+v", g)
 	}
 	grid := styles[doc.ByID("grid")]
 	if grid.Display != "grid" || grid.RowGap != 28 || grid.ColGap != 22 || grid.GridTemplateCols != "repeat(auto-fill, minmax(260px, 1fr))" {
@@ -355,7 +358,7 @@ func TestTablePresentationalAttrsAndBackgroundURL(t *testing.T) {
 		t.Errorf("#sp Height = %+v, want 5px", sp.Height)
 	}
 	a := styles[doc.ByID("a")]
-	if a.BackgroundImage != "triangle.svg" {
-		t.Errorf("#a BackgroundImage = %q, want triangle.svg", a.BackgroundImage)
+	if a.BG[0].URL != "triangle.svg" {
+		t.Errorf("#a BackgroundImage = %q, want triangle.svg", a.BG[0].URL)
 	}
 }

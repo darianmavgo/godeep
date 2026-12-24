@@ -510,5 +510,5 @@ func restyled(b *layout.Box) bool {
 	case isButton(b):
 		own = gray(239, 255)
 	}
-	return !b.Style.HasBG || b.Style.Background != own || b.Style.BackgroundImage != "" || styleRadii(b.Style, b.W, b.H).Max() > 0
+	return !b.Style.HasBG || b.Style.Background != own || b.Style.Pictured() || styleRadii(b.Style, b.W, b.H).Max() > 0
 }
