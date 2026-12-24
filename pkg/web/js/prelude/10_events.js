@@ -302,7 +302,11 @@
         ev[X].passive = l.passive;
         try {
           if (typeof l.cb === "function") l.cb.call(target, ev);
-          else if (l.cb && typeof l.cb.handleEvent === "function") l.cb.handleEvent(ev);
+          else {
+            const f = l.cb.handleEvent;
+            if (typeof f !== "function") throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': The provided callback is not callable.");
+            f.call(l.cb, ev);
+          }
         } catch (e) { _int.__reportError(e); }
         ev[X].passive = false;
         if (ev[X].stopNow) break;

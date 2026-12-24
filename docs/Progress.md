@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-658 capabilities of 143 drivers and subsystems: 242 confirmed native, 10 seen on Parallels.
+659 capabilities of 144 drivers and subsystems: 242 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1100,6 +1100,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | form validation | 2026-12-23 21:13 |  |  | Forms with wrong fields are not sent; :valid, :invalid, :user-invalid, :in-range and :read-only match; the message bubble looks like Chromium's in light and dark (compared on this PC); outlines can be dashed, dotted and double. Not run on the Mac yet |
+
+## `pkg/web/idb`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| IndexedDB | 2026-12-24 00:44 |  |  | The databases that sites keep in the browser work as in Chrome: versions, indexes, cursors, key ranges and transactions that undo what they did, shared by the pages and workers of a profile and kept in godeep.db (web_indexeddb). What an older godeep has kept is carried over when a site makes its database again. Of 28 shared tests outside service workers 25 pass in full; before, 7% of the area. Not done: service workers, sandboxed frames. A database is held in memory while a page uses it. Seen in GoFar's window code on the PC, not on Parallels or the Mac. |
 
 ## `pkg/web/js`
 

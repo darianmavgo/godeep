@@ -77,7 +77,9 @@
       reporting = false;
     }
   };
+  _int.__thrown = 0; // errors that nothing has caught
   _int.__reportError = (e) => {
+    _int.__thrown++;
     if (!_int.__dispatchError(__caught(e), e)) __console("error", "Uncaught " + fmt([e]));
   };
   const rejection = (type, promise, reason) =>
