@@ -1292,39 +1292,7 @@
     get locks() { return undefined; }, // 46_live.js
     presentation: Object.create(Presentation.prototype),
     get serviceWorker() { return undefined; }, // 44_serviceworker.js
-    sendBeacon: (url, data) => {
-      try {
-        if (typeof g.fetch === "function") {
-          const headers = {};
-          let body = "";
-          if (data == null) {
-            body = "";
-          } else if (typeof data === "string") {
-            body = data;
-            headers["Content-Type"] = "text/plain;charset=UTF-8";
-          } else if (data instanceof Blob) {
-            body = data._bytes ? new TextDecoder().decode(data._bytes) : "";
-            headers["Content-Type"] = data.type || "application/octet-stream";
-          } else if (data instanceof URLSearchParams) {
-            body = data.toString();
-            headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
-          } else if (data instanceof ArrayBuffer) {
-            body = new TextDecoder().decode(new Uint8Array(data));
-            headers["Content-Type"] = "application/octet-stream";
-          } else if (ArrayBuffer.isView(data)) {
-            body = new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-            headers["Content-Type"] = "application/octet-stream";
-          } else {
-            body = String(data);
-            headers["Content-Type"] = "text/plain;charset=UTF-8";
-          }
-          g.fetch(String(url), { method: "POST", headers, body, credentials: "include", mode: /^(text\/plain|multipart\/form-data|application\/x-www-form-urlencoded)/i.test(headers["Content-Type"] || "text/plain") ? "no-cors" : "cors", keepalive: true }).catch(() => {});
-        }
-        return true;
-      } catch (_) {
-        return false;
-      }
-    },
+    sendBeacon(url, data = null) { return _int.__beacon(url, data); }, // 40_streams.js
     vibrate: () => false,
     connection: navConnection,
     plugins: null,

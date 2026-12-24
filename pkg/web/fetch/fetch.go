@@ -5,6 +5,7 @@ package fetch
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -44,7 +45,10 @@ type Request struct {
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
 	Unasked         bool   // a navigation that a page began without a click or key of the user
-	FrameAllow      string // the allow attribute of the frame that this loads
+	// Priority is which of the mode's values request.priority.* goes, where Dest
+	// doesn't tell: "script_late", say.
+	Priority   string
+	FrameAllow string // the allow attribute of the frame that this loads
 	// Allow, if set, is asked before a redirect of a page's request is followed.
 	Allow func(to *url.URL) error
 	// Referrer is the URL of the document (or style sheet) that asked for
@@ -107,6 +111,7 @@ type reqMeta struct {
 	navigation bool
 	unasked    bool
 	frameAllow string
+	priority   string
 	referrer   string
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
@@ -121,6 +126,7 @@ type Response struct {
 	Body       []byte
 	FromCache  bool
 	partial    bool   // Body isn't all
+	local      string // the address space it came from, if not the public one
 	Protocol   string // "h3", "h2", "http/1.1"
 	WireBytes  int    // compressed wire size when known, else len(Body)
 	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
@@ -186,6 +192,7 @@ type Fetcher struct {
 	conns       openConns
 	permits     permits
 	blobs       blobs
+	hosts       hosts
 }
 
 func (f *Fetcher) hsts() *HSTSStore {
@@ -225,7 +232,13 @@ func (f *Fetcher) buildClient() *http.Client {
 		f.dns = newDNSCache(keep)
 	}
 	tr := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+		Proxy: func(r *http.Request) (*url.URL, error) {
+			u, err := http.ProxyFromEnvironment(r)
+			if u != nil {
+				f.hosts.addProxy(u)
+			}
+			return u, err
+		},
 		MaxIdleConns:          128,
 		MaxIdleConnsPerHost:   m.Int("connection.per_host"),
 		MaxConnsPerHost:       m.Int("connection.per_host"),
@@ -242,17 +255,24 @@ func (f *Fetcher) buildClient() *http.Client {
 	} else {
 		tr.DialContext = cachedDialContext(f.dns)
 	}
-	tr.DialContext = f.logDials(f.conns.dial(tr.DialContext))
+	dial := f.logDials(f.conns.dial(tr.DialContext))
+	tr.DialContext = f.publicOnly(dial)
+	// Local addresses have connections of their own, so that no request of a
+	// public page gets one that was opened for another.
+	local := tr.Clone()
+	local.DialContext = f.noting(dial)
 	if f.Now != nil {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
+		local.TLSClientConfig = tr.TLSClientConfig.Clone()
 	}
 	if m.Get("connection.sender") == "chromium" {
 		if s, err := wire.ParseSettings(m.Get("http2.settings"), uint32(m.Int("http2.connection_window"))); err == nil {
 			wire.Use(tr, s)
+			wire.Use(local, s)
 		} // a table that was changed to nonsense leaves Go's own way
 	}
 	f.built = &http.Client{
-		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(tr)},
+		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(spaced{f, apart{tr}, apart{local}})},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if most := f.Mode().Int("request.max_redirects"); len(via) > most {
 				return fmt.Errorf("stopped after %d redirects", most)
@@ -279,8 +299,10 @@ func (f *Fetcher) buildClient() *http.Client {
 }
 
 func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
-	rt = apart{rt}
 	return func(r *http.Request) (*http.Response, error) {
+		if err := SafePort(r.URL); err != nil {
+			return nil, err
+		}
 		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
 		r2 := r.Clone(r.Context())
 		m := f.Mode()
@@ -292,9 +314,9 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			r2.Header.Set("Accept-Language", m.Get("request.accept_language"))
 		}
 		autoDecompress := false
-		if r2.Header.Get("Accept-Encoding") == "" && r2.Header.Get("Range") == "" && r2.Method != http.MethodHead {
+		if r2.Header.Get("Accept-Encoding") == "" && r2.Header.Get("Range") == "" {
 			r2.Header.Set("Accept-Encoding", m.Get("request.accept_encoding"))
-			autoDecompress = true
+			autoDecompress = r2.Method != http.MethodHead // whose answer has no body
 		}
 
 		var initU *url.URL
@@ -346,7 +368,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if !meta.hasExplicitAccept {
 				r2.Header.Set("Accept", "*/*")
 			}
-			applyPriority(r2.Header, dest, r2.URL, m)
+			applyPriority(r2.Header, cmp.Or(meta.priority, dest), r2.URL, m)
 		} else {
 			if mode == "navigate" {
 				site := ""
@@ -380,6 +402,8 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				}
 			}
 		}
+
+		f.tellSearchVersion(r2.Context(), r2.Header, r2.URL, mode == "" || mode == "navigate")
 
 		if meta.crossing != nil {
 			if err := meta.crossing.asks(r2); err != nil {
@@ -541,7 +565,7 @@ func (f *Fetcher) client() *http.Client {
 		if base == nil {
 			base = http.DefaultTransport
 		}
-		f.Client.Transport = &wrappedTransport{base: base, fn: f.wrapRoundTrip(base)}
+		f.Client.Transport = &wrappedTransport{base: base, fn: f.wrapRoundTrip(apart{base})}
 		f.wrappedClient = f.Client
 	}
 	return f.Client
@@ -673,6 +697,13 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		return nil, fmt.Errorf("fetch: unsupported scheme %q", u.Scheme)
 	}
 	res, err := f.doCached(ctx, r, method, u)
+	if res != nil && res.FromCache {
+		if res.local == "" {
+			f.hosts.add(u.Hostname(), "")
+		} else if f.heldBack(withMeta(ctx, r), u) {
+			return nil, refusedLocal(res.local)
+		}
+	}
 	if c := newCrossing(r, strings.ToLower(strings.TrimSpace(r.Mode))); c != nil && res != nil && res.FromCache {
 		// What is kept came without a redirect.
 		c.crossed = Origin(u) != c.origin || c.origin == "null"
@@ -687,6 +718,15 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		res.Type = c.kind()
 	}
 	return res, err
+}
+
+// withMeta is ctx with what heldBack wants to know of r.
+func withMeta(ctx context.Context, r Request) context.Context {
+	return context.WithValue(ctx, reqMetaKey{}, reqMeta{
+		initiatorOrigin: strings.TrimSpace(r.InitiatorOrigin),
+		navigation:      isUserNavigation(r, strings.ToLower(strings.TrimSpace(r.Mode))),
+		referrer:        r.Referrer,
+	})
 }
 
 // doHTTP sends r over the network, with no cache in front of it.
@@ -704,6 +744,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		navigation:        isUserNavigation(r, mode),
 		unasked:           r.Unasked,
 		frameAllow:        r.FrameAllow,
+		priority:          r.Priority,
 		referrer:          r.Referrer,
 		crossing:          newCrossing(r, mode),
 		asks:              r.asks != nil,

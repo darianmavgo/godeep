@@ -283,6 +283,7 @@ func (f *Fetcher) preflight(ctx context.Context, c *crossing, r *http.Request, r
 			h.Set(k, v)
 		}
 	}
+	applyPriority(h, "preflight", ask.URL, f.Mode())
 	f.logRequest(ask)
 	res, err := rt.RoundTrip(ask)
 	f.logResponse(ask, res, err)

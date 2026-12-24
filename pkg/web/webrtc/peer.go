@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/pion/ice/v4"
 	pion "github.com/pion/webrtc/v4"
 )
 
@@ -23,9 +24,10 @@ type Callbacks struct {
 }
 
 type peerEntry struct {
-	id     int
-	pc     *pion.PeerConnection
-	bridge *MediaBridge
+	said, meant string // the last description made, as the page has it and as it is
+	id          int
+	pc          *pion.PeerConnection
+	bridge      *MediaBridge
 }
 
 // Manager owns active RTCPeerConnection and RTCDataChannel handles for one page.
@@ -96,7 +98,9 @@ func parseConfig(cfgJSON string) pion.Configuration {
 
 // NewPeer creates a new Pion PeerConnection and returns its handle ID.
 func (m *Manager) NewPeer(cfgJSON string) (int, error) {
-	pc, err := pion.NewPeerConnection(parseConfig(cfgJSON))
+	var set pion.SettingEngine
+	set.SetICEMulticastDNSMode(ice.MulticastDNSModeQueryAndGather)
+	pc, err := pion.NewAPI(pion.WithSettingEngine(set)).NewPeerConnection(parseConfig(cfgJSON))
 	if err != nil {
 		return 0, fmt.Errorf("webrtc: new peer: %w", err)
 	}
@@ -127,7 +131,12 @@ func (m *Manager) NewPeer(cfgJSON string) (int, error) {
 			m.cb.OnICECandidate(id, "")
 			return
 		}
-		b, err := json.Marshal(c.ToJSON())
+		said := c.ToJSON()
+		var ok bool
+		if said.Candidate, ok = hideAddress(said.Candidate); !ok {
+			return
+		}
+		b, err := json.Marshal(said)
 		if err == nil {
 			m.cb.OnICECandidate(id, string(b))
 		}
@@ -214,7 +223,7 @@ func (m *Manager) CreateOffer(pcID int) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	return strings.ToLower(desc.Type.String()), desc.SDP, nil
+	return strings.ToLower(desc.Type.String()), m.hide(pcID, desc.SDP), nil
 }
 
 // CreateAnswer generates an SDP answer.
@@ -227,7 +236,7 @@ func (m *Manager) CreateAnswer(pcID int) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	return strings.ToLower(desc.Type.String()), desc.SDP, nil
+	return strings.ToLower(desc.Type.String()), m.hide(pcID, desc.SDP), nil
 }
 
 func parseSDPType(s string) pion.SDPType {
@@ -253,7 +262,7 @@ func (m *Manager) SetLocalDescription(pcID int, sdpType, sdp string) error {
 	}
 	return pc.SetLocalDescription(pion.SessionDescription{
 		Type: parseSDPType(sdpType),
-		SDP:  sdp,
+		SDP:  m.whole(pcID, sdp),
 	})
 }
 

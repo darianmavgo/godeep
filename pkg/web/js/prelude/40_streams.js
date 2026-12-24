@@ -478,7 +478,7 @@
       if (input === bare) { define(this, "_r", init); return; }
       if (!arguments.length) throw wrong(NEW, "1 argument required, but only 0 present.");
       const from = input instanceof Request && input._r ? input : null, text = from ? "" : String(input).toWellFormed();
-      const o = initOf(init), any = Object.keys(o).length > 0, r = { ...requestDefaults, method: "GET" };
+      const o = initOf(init), any = Object.keys(o).length > 0, r = { ...requestDefaults, method: "GET", priority: "auto" }; // scripts can't read the priority back
       if (from) { for (const k in r) r[k] = from._r[k]; r.url = from._r.url; r.blob = from._r.blob; r.destination = any ? "" : from._r.destination; } else {
         let u;
         try { u = new URL(text, g.document && g.document.baseURI || g.location.href); } catch (_) { throw wrong(NEW, "Failed to parse URL from " + text); }
@@ -494,6 +494,7 @@
       if (o.referrer !== undefined) r.referrer = referrerOf(o.referrer);
       if (o.mode === "navigate") throw wrong(NEW, "Cannot construct a Request with a RequestInit whose mode member is set as 'navigate'.");
       for (const k of ["referrerPolicy", "mode", "credentials", "cache", "redirect", "integrity", "keepalive"]) if (o[k] !== undefined) r[k] = o[k];
+      if (o.priority === "low" || o.priority === "high") r.priority = o.priority;
       if (r.cache === "only-if-cached" && r.mode !== "same-origin") throw wrong(NEW, "'only-if-cached' can be set only with 'same-origin' mode");
       if (o.method !== undefined) {
         const m = o.method;
@@ -738,13 +739,26 @@
       fetches.set(id, { resolve, reject, cleanup, url, net: null, timing: { by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, sending(req._r.headers),
-        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy);
+        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy, by === "beacon" ? by : req._r.priority);
       if (res === false || res === null) {
         fetches.delete(id);
         if (cleanup) cleanup();
         reject(new TypeError("Failed to fetch"));
       }
     });
+  };
+  // navigator.sendBeacon, which goes by nothing that a page can change.
+  _int.__beacon = (at, data) => {
+    const failed = "Failed to execute 'sendBeacon' on 'Navigator': ";
+    let url;
+    try { url = new URL(String(at), g.document && g.document.baseURI || g.location.href); } catch (_) { throw new TypeError(failed + "The URL argument is ill-formed or unsupported."); }
+    if (!/^https?:$/.test(url.protocol)) throw new TypeError(failed + "Beacons are only supported over HTTP(S).");
+    if (data instanceof ReadableStream) throw new TypeError(failed + "sendBeacon cannot have a ReadableStream body.");
+    const body = toBody(data);
+    if (body && bodyBytes(body).length > 65536) return false;
+    const simple = !body || !body.type || /^(text\/plain|multipart\/form-data|application\/x-www-form-urlencoded)\s*(;|$)/i.test(body.type);
+    doFetch(url.href, { method: "POST", body: data === null ? undefined : data, credentials: "include", mode: simple ? "no-cors" : "cors", keepalive: true }, "beacon").catch(() => {});
+    return true;
   };
   define(g, "fetch", function fetch(input, init) { return doFetch(input, init); });
 

@@ -74,7 +74,8 @@ func trustworthy(u *url.URL) bool {
 	return strings.EqualFold(u.Scheme, "https") || strings.EqualFold(u.Scheme, "http") && isLoopbackHost(u.Hostname())
 }
 
-// applyPriority sets the Priority header of RFC 9218 for what is loaded.
+// applyPriority sets the Priority header of RFC 9218 for what is loaded: a
+// Sec-Fetch-Dest or a Request.Priority.
 // HTTP/1 has none; over https the server may still turn out to speak only that.
 func applyPriority(h http.Header, dest string, u *url.URL, m *mode.Mode) {
 	if h.Get("Priority") != "" {
@@ -86,8 +87,14 @@ func applyPriority(h http.Header, dest string, u *url.URL, m *mode.Mode) {
 		what = dest
 	case "audio", "video", "track":
 		what = "media"
-	case "worker", "sharedworker":
+	case "worker", "sharedworker", "serviceworker":
 		what = "worker"
+	case "low", "beacon", "preflight":
+		what = dest
+	default:
+		if strings.Contains(dest, "_") {
+			what = dest
+		}
 	}
 	if v := m.Get("request.priority." + what); v != "-" && v != "" && !strings.EqualFold(u.Scheme, "http") {
 		h.Set("Priority", v)
