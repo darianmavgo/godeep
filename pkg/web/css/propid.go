@@ -53,12 +53,9 @@ const (
 	propColumnGap
 	propGridTemplateCols
 	propGridTemplateAreas
-	propGridArea
-	propGridColumn
 	propGridColumnStart
 	propGridColumnEnd
 	propGridTemplateRows
-	propGridRow
 	propGridRowStart
 	propGridRowEnd
 	propGridAutoFlow
@@ -301,11 +298,8 @@ var propByName = map[string]propID{
 	"grid-template-columns":      propGridTemplateCols,
 	"grid-template-rows":         propGridTemplateRows,
 	"grid-template-areas":        propGridTemplateAreas,
-	"grid-area":                  propGridArea,
-	"grid-column":                propGridColumn,
 	"grid-column-start":          propGridColumnStart,
 	"grid-column-end":            propGridColumnEnd,
-	"grid-row":                   propGridRow,
 	"grid-row-start":             propGridRowStart,
 	"grid-row-end":               propGridRowEnd,
 	"border-top-left-radius":     propRadiusTL,
@@ -575,9 +569,9 @@ func preparseDecl(prop, val string) *declParsed {
 		}
 	case propTransform, propTransformOrigin, propTranslate, propRotate, propScale:
 		dp.strVal = strings.TrimSpace(val)
-	case propGridTemplateCols, propGridTemplateRows, propGridTemplateAreas, propGridArea,
-		propGridColumn, propGridColumnStart, propGridColumnEnd,
-		propGridRow, propGridRowStart, propGridRowEnd:
+	case propGridTemplateCols, propGridTemplateRows, propGridTemplateAreas,
+		propGridColumnStart, propGridColumnEnd,
+		propGridRowStart, propGridRowEnd:
 		dp.strVal = strings.TrimSpace(val)
 	case propAspectRatio:
 		dp.numVal, dp.numOK = parseAspectRatio(val)

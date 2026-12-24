@@ -146,11 +146,8 @@ type Style struct {
 	GridTemplateCols  string
 	GridTemplateRows  string
 	GridTemplateAreas string
-	GridArea          string
-	GridColumn        string
 	GridColumnStart   string
 	GridColumnEnd     string
-	GridRow           string
 	GridRowStart      string
 	GridRowEnd        string
 
@@ -209,9 +206,8 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.Unbroken == b.Unbroken &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
-		a.GridArea == b.GridArea && a.GridColumn == b.GridColumn &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
-		a.GridRow == b.GridRow && a.GridRowStart == b.GridRowStart && a.GridRowEnd == b.GridRowEnd &&
+		a.GridRowStart == b.GridRowStart && a.GridRowEnd == b.GridRowEnd &&
 		a.AspectRatio == b.AspectRatio && a.Appearance == b.Appearance &&
 		a.Transform == b.Transform && a.TransformOrigin == b.TransformOrigin && a.Visibility == b.Visibility &&
 		a.Content == b.Content && a.HasContent == b.HasContent && slices.Equal(a.ContentParts, b.ContentParts) && a.Counters.equal(b.Counters) && slices.Equal(a.Quotes, b.Quotes) &&
@@ -1339,22 +1335,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.GridTemplateAreas = strings.TrimSpace(strVal(propGridTemplateAreas))
 		}
 	}
-	if has(propGridArea) {
-		w := wins[propGridArea]
-		if !w.parsed.hasVar {
-			st.GridArea = w.parsed.strVal
-		} else {
-			st.GridArea = strings.TrimSpace(strVal(propGridArea))
-		}
-	}
-	if has(propGridColumn) {
-		w := wins[propGridColumn]
-		if !w.parsed.hasVar {
-			st.GridColumn = w.parsed.strVal
-		} else {
-			st.GridColumn = strings.TrimSpace(strVal(propGridColumn))
-		}
-	}
+
 	if has(propGridColumnStart) {
 		w := wins[propGridColumnStart]
 		if !w.parsed.hasVar {
@@ -1371,14 +1352,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.GridColumnEnd = strings.TrimSpace(strVal(propGridColumnEnd))
 		}
 	}
-	if has(propGridRow) {
-		w := wins[propGridRow]
-		if !w.parsed.hasVar {
-			st.GridRow = w.parsed.strVal
-		} else {
-			st.GridRow = strings.TrimSpace(strVal(propGridRow))
-		}
-	}
+
 	if has(propGridRowStart) {
 		w := wins[propGridRowStart]
 		if !w.parsed.hasVar {

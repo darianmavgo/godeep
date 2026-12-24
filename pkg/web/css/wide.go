@@ -65,6 +65,9 @@ var wideShorthands = func() map[string][]string {
 	for name, all := range motionLonghands {
 		m[name], m["-webkit-"+name] = all, all
 	}
+	for name, all := range gridSides {
+		m[name] = all
+	}
 	m["overflow"] = []string{"overflow-x", "overflow-y"}
 	m["columns"] = []string{"column-count", "column-width"}
 	m["list-style"] = []string{"list-style-type", "list-style-position"}

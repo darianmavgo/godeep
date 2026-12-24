@@ -187,7 +187,7 @@ func TestClientHintsHighEntropyValues(t *testing.T) {
 
 func TestAcceptCHAndCriticalCHPerOrigin(t *testing.T) {
 	var hitsA atomic.Int32
-	var gotA1, gotA2, gotASafari http.Header
+	var gotA1, gotA2, gotAGoFar http.Header
 	srvA := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := hitsA.Add(1)
 		switch n {
@@ -197,7 +197,7 @@ func TestAcceptCHAndCriticalCHPerOrigin(t *testing.T) {
 		case 2:
 			gotA2 = r.Header.Clone()
 		case 3:
-			gotASafari = r.Header.Clone()
+			gotAGoFar = r.Header.Clone()
 		}
 		_, _ = w.Write([]byte("ok"))
 	}))
@@ -272,13 +272,13 @@ func TestAcceptCHAndCriticalCHPerOrigin(t *testing.T) {
 	}
 
 	// Non-Chromium UA must suppress all low- and high-entropy hints even on A.
-	f.SetUserAgent("safari")
+	f.SetUserAgent("gofar")
 	if _, err := f.Get(ctx, srvA.URL+"/step3"); err != nil {
-		t.Fatalf("A step3 safari: %v", err)
+		t.Fatalf("A step3 GoFar: %v", err)
 	}
 	for _, name := range allClientHintHeaders {
-		if v := gotASafari.Get(name); v != "" {
-			t.Errorf("safari leaked %s = %q", name, v)
+		if v := gotAGoFar.Get(name); v != "" {
+			t.Errorf("GoFar leaked %s = %q", name, v)
 		}
 	}
 }

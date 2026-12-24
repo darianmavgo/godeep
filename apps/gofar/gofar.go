@@ -1057,7 +1057,6 @@ func waitExit(ctx context.Context, keys <-chan byte) error {
 // DefaultHTTPFetch fetches a URL using imroc/req with Chrome impersonation.
 func DefaultHTTPFetch(ctx context.Context, u string) ([]byte, error) {
 	opts := RequestOptions{
-		Impersonate: "chrome",
 		Timeout:     20 * time.Second,
 		MaxBytes:    DefaultMaxBytes,
 	}

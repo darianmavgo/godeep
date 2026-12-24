@@ -106,14 +106,14 @@ func TestCachedFetch(t *testing.T) {
 		}
 	})
 
-	// Offline: a stale copy unless it must be revalidated.
+	// Offline, a stale copy is an error, not the page.
 	get("/strict")
 	srv.Close()
 	if _, err := fetch(ctx, srv.URL+"/strict"); err == nil {
 		t.Error("must-revalidate entry served offline")
 	}
-	if got := get("/etag"); got != "etag body" {
-		t.Errorf("offline: %q", got)
+	if b, err := fetch(ctx, srv.URL+"/etag"); err == nil {
+		t.Errorf("stale entry served offline: %q", b)
 	}
 }
 

@@ -23,7 +23,6 @@ func TestParseCLIArgs(t *testing.T) {
 		"-H", "X-One: 1",
 		"-d", `{"hello":"world"}`,
 		"-i", "-v", "-r", "--no-cache",
-		"--impersonate=firefox",
 		"example.com/api",
 		"--timeout", "15",
 	})
@@ -33,7 +32,7 @@ func TestParseCLIArgs(t *testing.T) {
 	if opts.Method != "POST" || len(opts.Headers) != 2 || opts.Body != `{"hello":"world"}` {
 		t.Fatalf("opts = %+v", opts)
 	}
-	if !opts.Include || !opts.Verbose || !opts.Raw || !opts.NoCache || opts.Impersonate != "firefox" {
+	if !opts.Include || !opts.Verbose || !opts.Raw || !opts.NoCache {
 		t.Fatalf("flags = %+v", opts)
 	}
 	if len(opts.Targets) != 1 || opts.Targets[0] != "example.com/api" {
@@ -45,9 +44,6 @@ func TestParseCLIArgs(t *testing.T) {
 
 	if _, err := ParseCLIArgs([]string{"-H", "malformed"}); err == nil {
 		t.Fatal("expected error for malformed header")
-	}
-	if _, err := ParseCLIArgs([]string{"--impersonate", "unknown"}); err == nil {
-		t.Fatal("expected error for unknown impersonate profile")
 	}
 	if _, err := ParseCLIArgs([]string{"--does-not-exist"}); err == nil {
 		t.Fatal("expected error for unknown flag")
@@ -81,7 +77,6 @@ func TestCachedReqFetchAndDial(t *testing.T) {
 	var dialCalls atomic.Int64
 	st := settings.Open(memfs.New("GODEEPDATA"))
 	ro := RequestOptions{
-		Impersonate: "chrome",
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			dialCalls.Add(1)
 			return (&net.Dialer{}).DialContext(ctx, network, addr)
