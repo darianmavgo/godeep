@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-900 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+901 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -76,6 +76,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Streaming answers | 2026-12-23 23:56 |  |  | fetch and XMLHttpRequest get the head and each part of an answer as they arrive, compared with Chrome on a local server; statusText, AbortError, resource timing entries. Not seen on Parallels or the Mac; PerformanceObserver and other resources have no entries yet |
 | URL parsing | 2026-12-23 19:24 |  |  | URL and URLSearchParams follow the WHATWG rules, checked against Chrome. Left: Windows drive letters and backslashes in other schemes |
 | Upright videos | 2026-12-24 02:47 | n/a |  | Pages may play videos up to 1080x1920 at 60 pictures a second; the limit was a height of 1088, which left Shorts at 480 across. By its code the Mac's decoder takes that size. Not tested on the Mac; needs TestAVD, which has two upright H.264 clips now, and a Short |
+| VP9 for pages follows the computer | 2026-12-24 13:26 |  |  | on where software decodes video (Windows, Linux), off on the Mac as before, unless the setting vp9 says otherwise; the table of browser settings shows it for each platform. On Windows VP9 played before this too, since the switch only counts beside a hardware decoder. Host tests; not tried in the window |
 | VP9 off for pages on the Mac | 2026-12-24 02:42 | n/a | 2026-12-24 02:57 | Pages are told VP9 isn't supported and a VP9 file or stream ends in an error before the hardware decoder, since the Mac reset itself twice while playing it; settings set pkg.godeep/apps/gomium vp9 true turns it on for new windows. Tested on Windows, not seen on the Mac; needs the cause of the resets Mac, e1f5200a: isTypeSupported is false for both VP9 names and true for avc1.640028. The setting works for windows opened from the desktop, not with gomium --gui in a terminal: the setting is read after the command's context has ended. |
 | Web component callbacks | 2026-12-23 22:27 |  |  | callbacks run when a change is done, element by element, as Chrome does (TestElementReactions): the saved YouTube video page builds Chrome's 3893 elements, with its Subscribed button; not checked on live YouTube or the Mac |
 | WebRTC hardware MediaBridge and inline <video> playback | 2026-12-21 07:42 |  |  | Wired BindWebRTC (isp.Camera, aop.Mic, macaudio.Card -> webrtc.MediaBridgeConfig) into Gomium/content.Options auto-binding on JS RTCPeerConnection, added <video> dark poster + centered play badge in pkg/web/paint, and routed <video>/YouTube card clicks via OnVideo into GoDeep hardware AVD player; 3x paint/webrtc/gomium tests, nofakes, go vet, and applem1 build pass |
