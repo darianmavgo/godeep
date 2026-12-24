@@ -33,7 +33,6 @@ Not Chromium's way yet, found while deleting:
 - Files of pages are kept on disk between starts (`pkg/web/fetch/kept.go`), but
   pages themselves are always asked for again, whatever their headers allow, and
   so is what sets a cookie or varies by it. The reload button asks as a visit does.
-- A visit is in the history once its page has loaded; in Chromium once it shows.
 - PDF files are saved instead of shown.
 - A page wider than the window can't be scrolled sideways; only boxes in it can.
   (A picture shown alone in its own size sits in such a box.)
@@ -41,8 +40,11 @@ Not Chromium's way yet, found while deleting:
   that a click zooms it is a hand: Gio has no magnifying glass.
 - A video in a page without a script shows no first picture until it is played,
   unless it has `autoplay`: the player is a part of the script engine.
-- `javascript:` typed in the address bar doesn't run, and `mailto:` and `tel:` open no
-  other app. The source of a page (`view-source:`, Ctrl+U) doesn't remember "Line wrap".
+- `mailto:`, `tel:` and other apps' addresses open none, and the console says so, as in a
+  Chromium for whose computer no app has registered. Gomium doesn't ask whether one has.
+- `alert`, `confirm` and `prompt` show no dialog; `navigation` (the Navigation API) knows
+  only the page's own address.
+- The source of a page (`view-source:`, Ctrl+U) doesn't remember "Line wrap".
 - A film whose coding only a hardware decoder has (H.264, on a machine without
   one) plays its sound alone.
 

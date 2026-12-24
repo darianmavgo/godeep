@@ -583,8 +583,25 @@
 
   // ---- location & history -------------------------------------------------
   const initialURL = host("url") || "about:blank";
-  const histStack = [{ state: null, url: initialURL }];
-  let histIdx = 0;
+  // The entries of the history that are this document's. In a tab there are
+  // others before and after them, and the tab takes the steps.
+  const tabHistory = JSON.parse(host("historyNow") || "null");
+  const histStack = tabHistory ? tabHistory.entries.map(([url, packed]) => ({ url, packed })) : [{ state: null, url: initialURL }];
+  let histIdx = tabHistory ? tabHistory.at : 0;
+  if (histStack[histIdx]) histStack[histIdx].url = initialURL;
+  const historyPush = (state, url, packed) => {
+    histStack.splice(histIdx + 1);
+    histStack.push({ state, url });
+    histIdx = histStack.length - 1;
+    if (tabHistory) tabHistory.after = 0;
+    host("pushState", url, packed || "");
+  };
+  const historyState = () => {
+    const e = histStack[histIdx];
+    if (e.packed) try { e.state = _int.__unpackValue(e.packed); } catch (_) {}
+    e.packed = "";
+    return e.state === undefined ? null : e.state;
+  };
 
   class Location {
     constructor() { throw new TypeError("Illegal constructor"); }
@@ -631,10 +648,7 @@
           cur.hash = nextHash;
           const newURL = curHref();
           cur._raw = newURL;
-          histStack.splice(histIdx + 1);
-          histStack.push({ state: null, url: newURL });
-          histIdx = histStack.length - 1;
-          host("pushState", newURL);
+          historyPush(null, newURL);
           host("hash", nextHash);
           g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL }));
         },
@@ -652,9 +666,11 @@
           }
           cur = parseURL(next.href);
           cur._raw = next.href;
-          histStack.splice(histIdx + 1);
-          histStack.push({ state: null, url: next.href });
-          histIdx = histStack.length - 1;
+          if (!tabHistory) {
+            histStack.splice(histIdx + 1);
+            histStack.push({ state: null, url: next.href });
+            histIdx = histStack.length - 1;
+          }
           host("navigate", next.href);
         },
         enumerable: true,
@@ -668,7 +684,7 @@
           const isHashOnly = sameDoc(cur, next) && next.hash !== cur.hash;
           cur = parseURL(next.href);
           cur._raw = next.href;
-          histStack[histIdx] = { state: histStack[histIdx] ? histStack[histIdx].state : null, url: next.href };
+          if (isHashOnly || !tabHistory) histStack[histIdx] = { state: null, url: next.href };
           if (isHashOnly) {
             host("replaceState", next.href);
             host("hash", next.hash);
@@ -708,24 +724,25 @@
   };
   const goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
   const ownHistory = {
-    length: () => histStack.length,
-    state: () => histStack[histIdx].state,
+    length: () => tabHistory ? Math.min(50, tabHistory.before + histStack.length + tabHistory.after) : histStack.length,
+    state: historyState,
     push(state, url) {
       const next = historyURL(url, "pushState");
-      state = g.structuredClone(state);
-      histStack.splice(histIdx + 1);
-      histStack.push({ state, url: next });
-      histIdx = histStack.length - 1;
+      const packed = _int.__pack("Failed to execute 'pushState' on 'History': ", state);
       goTo(next);
-      host("pushState", next);
+      historyPush(_int.__unpackValue(packed), next, packed);
     },
     replace(state, url) {
       const next = historyURL(url, "replaceState");
-      histStack[histIdx] = { state: g.structuredClone(state), url: next };
+      const packed = _int.__pack("Failed to execute 'replaceState' on 'History': ", state);
+      histStack[histIdx] = { state: _int.__unpackValue(packed), url: next };
       goTo(next);
-      host("replaceState", next);
+      host("replaceState", next, packed);
     },
     go(delta) {
+      delta = Math.trunc(delta) || 0;
+      if (delta === 0) { host("reload"); return; }
+      if (host("historyGo", delta) === true) return;
       const ni = histIdx + delta;
       if (ni < 0 || ni >= histStack.length) return;
       histIdx = ni;
@@ -736,6 +753,17 @@
       }
       g.dispatchEvent(new PopStateEvent("popstate", { state: entry ? entry.state : null }));
     },
+  };
+  // The tab has gone to the i-th entry of this document.
+  _int.__traverse = (i) => {
+    const entry = histStack[i], old = histStack[histIdx];
+    if (!entry) return;
+    histIdx = i;
+    goTo(entry.url);
+    const [a, b] = [new URL(old.url), new URL(entry.url)];
+    if (a.hash !== b.hash) host("hash", b.hash);
+    g.dispatchEvent(new PopStateEvent("popstate", { state: historyState() }));
+    if (a.hash !== b.hash) g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: old.url, newURL: entry.url }));
   };
   // historyOf is what the methods of h work on. A page may use the methods of
   // a frame's History for its own, which it or another script has replaced: h

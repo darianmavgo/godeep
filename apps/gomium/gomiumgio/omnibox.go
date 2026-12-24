@@ -258,6 +258,7 @@ func (w *Tab) setAddress(s string) {
 		return
 	}
 	w.bar.SetText(s)
+	w.barWas = s
 	if w.omni.focused { // ready to be typed over
 		w.bar.SetCaret(w.bar.Len(), 0)
 	}

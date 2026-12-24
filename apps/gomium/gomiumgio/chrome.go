@@ -208,8 +208,8 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 		}
 		w.win.iconButton(gtx, c, image.Rect(0, 0, s, s).Add(image.Pt(cx-s/2, mid-s/2)), name, 20, s/2, color.NRGBA{}, col, on)
 	}
-	button(&w.backBtn, gtx.Dp(23), "back", w.at > 0)
-	button(&w.fwdBtn, gtx.Dp(23+toolPitch), "forward", w.at+1 < len(w.history))
+	button(&w.backBtn, gtx.Dp(23), "back", w.can(-1))
+	button(&w.fwdBtn, gtx.Dp(23+toolPitch), "forward", w.can(1))
 	reload := "reload"
 	if w.loading {
 		reload = "close"
