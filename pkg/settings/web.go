@@ -638,17 +638,27 @@ func (s *Store) WebIconPage(ctx context.Context, page, icon string) error {
 }
 
 // WebIcons are the addresses of the icons that page has, if any.
-func (s *Store) WebIcons(ctx context.Context, page string) (icons []string, err error) {
+func (s *Store) WebIcons(ctx context.Context, page string) ([]string, error) {
+	return s.webIcons(ctx, `SELECT icon FROM web_icon_pages WHERE page = ? ORDER BY icon`, page)
+}
+
+// WebIconsOfHost are those that any page of host has (with its port, if any).
+func (s *Store) WebIconsOfHost(ctx context.Context, host string) ([]string, error) {
+	return s.webIcons(ctx, `SELECT DISTINCT icon FROM web_icon_pages
+		WHERE substr(page, 1, length(?1) + 8) = 'http://' || ?1 || '/' OR substr(page, 1, length(?1) + 9) = 'https://' || ?1 || '/' ORDER BY icon`, host)
+}
+
+func (s *Store) webIcons(ctx context.Context, query, of string) (icons []string, err error) {
 	if s == nil {
 		return nil, nil
 	}
 	err = s.read(ctx, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT icon FROM web_icon_pages WHERE page = ? ORDER BY icon`)
+		st, _, err := db.Prepare(query)
 		if err != nil {
 			return err
 		}
 		defer st.Close()
-		if err := st.BindText(1, page); err != nil {
+		if err := st.BindText(1, of); err != nil {
 			return err
 		}
 		for st.Step() {

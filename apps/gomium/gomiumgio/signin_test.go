@@ -318,12 +318,12 @@ func TestSignInPopup(t *testing.T) {
 	for name, login := range map[string]string{
 		"open":  listen + `<button id=with onclick='popup = open(ask, "signin", "width=500,height=600")'>Sign in with id.test</button>`,
 		"later": listen + `<button id=with onclick='popup = open("", "signin", "popup"); setTimeout(() => { popup.location.href = ask; }, 50)'>Sign in with id.test</button>`,
-		"set":   listen + `<button id=with onclick='popup = open("about:blank"); setTimeout(() => { popup.location = ask; }, 50)'>Sign in with id.test</button>`,
+		"set":   listen + `<button id=with onclick='popup = window.open("about:blank"); setTimeout(() => { popup.location = ask; }, 50)'>Sign in with id.test</button>`,
 		// The provider sends the pop-up back to the site, which tells its own page.
 		"callback": `<script>
 			let popup;
 			addEventListener("message", (e) => { if (e.origin === location.origin && e.data.code) location.href = "/finish?code=" + e.data.code; });
-		</script><button id=with onclick='popup = open("https://id.test/authorize?state=s1&redirect_uri=" + encodeURIComponent("https://app.test/callback"))'>Sign in with id.test</button>`,
+		</script><button id=with onclick='popup = window.open("https://id.test/authorize?state=s1&redirect_uri=" + encodeURIComponent("https://app.test/callback"))'>Sign in with id.test</button>`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, a := newWebSite(t), newAccounts()

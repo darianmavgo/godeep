@@ -83,10 +83,9 @@ func TestTypingWhileAPageLoads(t *testing.T) {
 	typing("lo")
 	check("after more letters", "hello")
 
+	press(key.NameEscape) // as in Chromium the first closes the rows
+	check("after Escape", "hello")
 	press(key.NameEscape)
-	if w.ac.open {
-		press(key.NameEscape)
-	}
 	if got := w.bar.Text(); got != srv.URL+"/moved" {
 		t.Fatalf("after Escape the address is %q", got)
 	}
