@@ -73,11 +73,28 @@ func (o orders) arrange(hs []field) []field {
 	case asked:
 		at = "in_page_hints"
 	}
-	place := func(h field) int {
-		if i, ok := o[at][strings.ToLower(h.name)]; ok {
-			return i
+	table := map[string]int{} // the places in Blink's, for those that are in it
+	if _, there := o[at]["blink"]; there {
+		var names []string
+		for _, h := range hs {
+			if name := strings.ToLower(h.name); fromBlink(o[at], h, dest, has) && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
 		}
-		return o[at]["*"]
+		slices.SortFunc(names, putFirst)
+		for i, name := range blinkOrder(names) {
+			table[name] = i
+		}
+	}
+	place := func(h field) int {
+		name := strings.ToLower(h.name)
+		if i, ok := table[name]; ok {
+			return o[at]["blink"]<<16 + i
+		}
+		if i, ok := o[at][name]; ok {
+			return i << 16
+		}
+		return o[at]["*"] << 16
 	}
 	slices.SortStableFunc(hs, func(a, b field) int {
 		if d := place(a) - place(b); d != 0 {
@@ -87,6 +104,44 @@ func (o orders) arrange(hs []field) []field {
 		return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
 	})
 	return hs
+}
+
+// fromBlink says whether h is one that Blink puts into its table; the browser and
+// the network add the others, which order has.
+func fromBlink(order map[string]int, h field, dest string, has func(string) (string, bool)) bool {
+	name := strings.ToLower(h.name)
+	switch name {
+	case "accept": // a script's own
+		return (dest == "" || dest == "empty") && h.value != "*/*"
+	case "cache-control": // the network's are for the cache modes "no-store" and "no-cache"
+		_, both := has("Pragma")
+		return !both && h.value != "max-age=0"
+	}
+	_, there := order[name]
+	return !there
+}
+
+// ofBlink are the headers that Blink adds to a request after those of the
+// script, in this order (FrameFetchContext::AddClientHintsIfNecessary).
+var ofBlink = places(`device-memory sec-ch-device-memory rtt downlink ect sec-ch-ua sec-ch-ua-mobile sec-ch-ua-arch sec-ch-ua-platform
+	sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-full-version sec-ch-ua-full-version-list sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-form-factors
+	save-data sec-ch-prefers-reduced-transparency sec-ch-prefers-reduced-motion dpr sec-ch-dpr viewport-width sec-ch-viewport-width
+	sec-ch-viewport-height sec-ch-prefers-color-scheme user-agent`)
+
+// putFirst compares names by when they come into Blink's table. A script's are
+// in the order of the alphabet (FetchHeaderList).
+func putFirst(a, b string) int {
+	i, late := ofBlink[a]
+	j, later := ofBlink[b]
+	switch {
+	case late && later:
+		return i - j
+	case late:
+		return 1
+	case later:
+		return -1
+	}
+	return strings.Compare(a, b)
 }
 
 // spelled is how Chromium writes a header's name over HTTP/1: hints in small
