@@ -84,7 +84,10 @@ func TestSuggestions(t *testing.T) {
 			opt.Fetcher = fetch.New()
 			defer opt.Fetcher.Close()
 			opt.Fetcher.Client = srv.Client()
-			opt.Fetcher.SetMode(m.With("search.warmup", srv.URL+"/warmup.html"))
+			if m.Get("search.warmup") != "-" {
+				m = m.With("search.warmup", srv.URL+"/warmup.html")
+			}
+			opt.Fetcher.SetMode(m)
 			opt.Store = settings.Open(memfs.New("GODEEPDATA"))
 			google := search.Default("US")
 			own := search.Engine{Key: "mine", Name: "Mine",
@@ -109,9 +112,11 @@ func TestSuggestions(t *testing.T) {
 			}
 			frame()
 			r.click(500, 63) // the address bar
-			warm := seen(frame, "warm-up", func(r *http.Request) bool { return r.URL.Path == "/warmup.html" })
-			if h := warm.Header; h.Get("Sec-Purpose") != "prefetch;prerender" || h.Get("Sec-Fetch-User") != "?1" || h.Get("Sec-Fetch-Dest") != "document" {
-				t.Errorf("the warm-up says %v", h)
+			if on {
+				warm := seen(frame, "warm-up", func(r *http.Request) bool { return r.URL.Path == "/warmup.html" })
+				if h := warm.Header; h.Get("Sec-Purpose") != "prefetch;prerender" || h.Get("Sec-Fetch-User") != "?1" || h.Get("Sec-Fetch-Dest") != "document" {
+					t.Errorf("the warm-up says %v", h)
+				}
 			}
 			r.router.Queue(key.EditEvent{Text: "ca"}, key.SelectionEvent{Start: 2, End: 2})
 			w := win.tab()
@@ -122,7 +127,7 @@ func TestSuggestions(t *testing.T) {
 				}
 				r.router.Queue(key.Event{Name: key.NameReturn, State: key.Press}, key.Event{Name: key.NameReturn, State: key.Release})
 				seen(frame, "search", func(r *http.Request) bool {
-					if r.URL.Path == "/complete" {
+					if r.URL.Path == "/complete" || r.URL.Path == "/warmup.html" {
 						t.Errorf("asked %s", r.URL)
 					}
 					return r.URL.Path == "/search"
