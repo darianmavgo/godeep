@@ -2,9 +2,9 @@ package content
 
 import (
 	"bytes"
+	"os"
 	"slices"
 	"strings"
-	"os"
 	"testing"
 	"time"
 
@@ -152,14 +152,11 @@ func TestHEAAC(t *testing.T) {
 	}
 	pl := testPlayer(nil, frames)
 	pl.volume, pl.running = 1, true
-	pl.base, pl.since = 200*time.Millisecond, time.Now()
+	pl.since = time.Now()
 	s := &soundStream{pl: pl}
 	s.fill()
 	if s.frameRate != 48000 || len(s.left) != 2048 || s.step != 48000./soundRate {
 		t.Errorf("%g Hz, %d samples, step %g", s.frameRate, len(s.left), s.step)
-	}
-	for range 6 { // the first are silent
-		s.fill()
 	}
 	same := true
 	for i, v := range s.left {
