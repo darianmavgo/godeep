@@ -44,3 +44,21 @@ func TestRoundCornersClipContent(t *testing.T) {
 		}
 	}
 }
+
+// Corners of a calculated size are round, and between a shadow and the opaque
+// box on it nothing of what is behind them shows.
+func TestCalculatedCornersOnShadow(t *testing.T) {
+	yellow, white := color.NRGBA{255, 204, 0, 255}, color.NRGBA{255, 255, 255, 255}
+	st := &css.Style{Opacity: 1, HasBG: true, Background: yellow, FontSize: 16, BorderRadius: css.Length{Unit: css.UnitCalc, Expr: "calc(4px + 16px)"},
+		BoxShadows: []css.BoxShadow{{Spread: 5, Color: yellow}}}
+	b := &layout.Box{X: 20, Y: 20, W: 80, H: 80, Style: st}
+	img := Paint(&layout.Box{W: 140, H: 140, Children: []*layout.Box{b}}, 140)
+	if got := img.NRGBAAt(16, 16); got != white {
+		t.Errorf("the corner is %v, want white", got)
+	}
+	for i := 24; i < 60; i++ { // across the edge of the box, all in yellow
+		if got := img.NRGBAAt(i, i); got != yellow {
+			t.Errorf("at %d,%d: %v, want yellow", i, i, got)
+		}
+	}
+}

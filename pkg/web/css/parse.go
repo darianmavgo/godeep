@@ -945,7 +945,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "border-radius":
 		// With a slash the vertical radii follow; corners are drawn round, by
 		// the horizontal ones.
-		across, _, _ := strings.Cut(val, "/")
+		across := splitTop(val, '/')[0]
 		sides := boxSides(across)
 		if strings.Contains(val, "var(") {
 			sides = []string{val, val, val, val} // split once it is known

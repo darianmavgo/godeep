@@ -260,6 +260,7 @@ func FillRoundedRect(dst *image.NRGBA, x, y, w, h float64, radii Radii, c color.
 	if midY1 > y1 {
 		midY1 = y1
 	}
+	midY1 = max(midY0, midY1) // the row in the middle may belong to both halves
 	if midY0 < midY1 {
 		fillPixels(dst, x0, midY0, x1, midY1, c)
 	}
@@ -431,7 +432,9 @@ func roundedRectSDF(px, py, x0, y0, x1, y1 float64, radii Radii) float64 {
 
 // FillBoxShadow renders one CSS box-shadow layer (outer or inset) with
 // anti-aliased rounded corners and smooth SDF Gaussian falloff for blur > 0.
-func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, blur, spread float64, c color.NRGBA, inset bool) {
+// under says that the box is painted opaque over it: then an outer shadow goes
+// on under the pixels the box only partly covers, so nothing shows between.
+func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, blur, spread float64, c color.NRGBA, inset, under bool) {
 	if dst == nil || w <= 0 || h <= 0 || c.A == 0 {
 		return
 	}
@@ -541,6 +544,9 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 				elemCov = roundedRectCoverage(px, py, ex0, ey0, ex1, ey1, radii)
 				if elemCov >= 1 {
 					continue
+				}
+				if under {
+					elemCov = 0
 				}
 			}
 			var shCov float64

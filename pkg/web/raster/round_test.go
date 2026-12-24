@@ -56,3 +56,19 @@ func TestFillRoundedRectCorners(t *testing.T) {
 		}
 	}
 }
+
+// A see-through pill of an odd height is painted once everywhere, also in the
+// row its upper and lower half share.
+func TestFillRoundedRectOddHeight(t *testing.T) {
+	for _, h := range []float64{50, 51} {
+		img := image.NewNRGBA(image.Rect(0, 0, 80, 60))
+		FillRect(img, 0, 0, 80, 60, color.NRGBA{A: 255})
+		FillRoundedRect(img, 0, 0, 80, h, Round(h/2), color.NRGBA{R: 255, G: 255, B: 255, A: 60})
+		want := img.NRGBAAt(40, 10)
+		for y := range int(h) {
+			if got := img.NRGBAAt(40, y); got != want {
+				t.Errorf("%v high: row %d is %v, want %v", h, y, got, want)
+			}
+		}
+	}
+}

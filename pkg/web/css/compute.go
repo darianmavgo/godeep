@@ -1357,7 +1357,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		w := wins[id]
 		if !w.parsed.hasVar {
 			corners[i] = w.parsed.lenVal
-		} else if across, _, _ := strings.Cut(strVal(id), "/"); across != "" {
+		} else if across := splitTop(strVal(id), '/')[0]; across != "" {
 			if sides := boxSides(across); sides != nil {
 				corners[i], _ = parseLen(sides[i])
 			}
