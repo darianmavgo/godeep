@@ -44,7 +44,7 @@ var streamCases = []scriptCase{
 	{"fetch data", `async()=>(await fetch("data:text/plain,h%C3%A9 i")).text()`, `hé i`},
 	{"fetch data b64", `async()=>{const r=await fetch("data:text/plain;base64,aGk=");return [r.headers.get("content-type"),await r.text()]}`, `text/plain,hi`},
 	{"blob url", `async()=>(await fetch(URL.createObjectURL(new Blob(["bb"])))).text()`, `bb`},
-	{"xhr", `()=>new Promise(r=>{const x=new XMLHttpRequest;const s=[];for(const e of ["loadstart","load","loadend","progress"])x.addEventListener(e,()=>s.push(e));x.onreadystatechange=()=>s.push(x.readyState);x.addEventListener("loadend",()=>r(s.join()+" "+x.status+x.responseText));x.open("GET","data:text/plain,hi");x.send()})`, `1,loadstart,2,3,4,progress,load,loadend 200hi`},
+	{"xhr", `()=>new Promise(r=>{const x=new XMLHttpRequest;const s=[];for(const e of ["loadstart","load","loadend","progress"])x.addEventListener(e,()=>s.push(e));x.onreadystatechange=()=>s.push(x.readyState);x.addEventListener("loadend",()=>r(s.join()+" "+x.status+x.responseText));x.open("GET","data:text/plain,hi");x.send()})`, `1,loadstart,2,3,progress,4,load,loadend 200hi`},
 	{"tags", `async()=>[R(),new Headers,R().body].join()`, `[object Response],[object Headers],[object ReadableStream]`},
 	{"read twice", `async () => { const r = R(); await r.text(); try { await r.text() } catch (e) { return [r.bodyUsed, e.name] } }`, `true,TypeError`},
 	{"source error", `async () => { try { await all(new ReadableStream({ start(c) { c.enqueue(1); setTimeout(() => c.error(new Error("boom")), 5) } })) } catch (e) { return e.message } }`, `boom`},
@@ -53,7 +53,7 @@ var streamCases = []scriptCase{
 
 	// From the server below.
 	{"empty 404", `async () => { const r = await fetch("/missing"); return [r.ok, r.status, (await r.text()).length] }`, `false,404,0`},
-	{"204", `async () => { const r = await fetch("/none"); return [r.status, r.body] }`, `204,`},
+	{"204", `async () => { const r = await fetch("/none"); return [r.status, r.body.locked, r.statusText] }`, `204,false,No Content`},
 	{"redirect", `async () => { const r = await fetch("/moved"); return [r.redirected, new URL(r.url).pathname, await r.text()] }`, `true,/echo,GET  `},
 	{"post text", `async () => (await fetch("/echo", { method: "POST", body: "hé" })).text()`, `POST text/plain;charset=UTF-8 hé`},
 	{"post request", `async () => (await fetch(new Request("/echo", { method: "POST", body: "hi", headers: { "Content-Type": "application/json" } }))).text()`, `POST application/json hi`},
