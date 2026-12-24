@@ -76,6 +76,8 @@ type Style struct {
 	ContainSize   [2]Length // contain-intrinsic-width and -height, without auto
 	ContainAuto   [2]bool
 	TextIndent    Length // of the first line of a block
+	IndentHangs   bool   // of all others instead
+	IndentEach    bool   // of the first after each line break, too
 	ByFont        bool   // a length was counted in the metrics of a font
 	TextWrap      string // auto, balance, pretty, stable
 	SmallCaps     string // "", small-caps, or all-small-caps for capitals too
@@ -107,6 +109,7 @@ type Style struct {
 	ObjectFit            string      // fill, cover, contain, none, scale-down
 	ObjectPosition       string      // as written, "" is the middle
 	Appearance           string      // none: a form field is drawn by the page
+	FieldByText          bool        // a form field is as large as what is in it
 	Accent               color.NRGBA // of check boxes, sliders and the like, if it has one
 	Caret                color.NRGBA // if HasCaret, else it has the text's color
 	HasCaret             bool
@@ -222,8 +225,8 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight &&
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
-		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.HideEmpty == b.HideEmpty &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.HideEmpty == b.HideEmpty && a.FieldByText == b.FieldByText &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignContent == b.AlignContent && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
@@ -348,6 +351,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		LetterSpacing:   parent.LetterSpacing,
 		WordSpacing:     parent.WordSpacing,
 		TextIndent:      parent.TextIndent,
+		IndentHangs:     parent.IndentHangs,
+		IndentEach:      parent.IndentEach,
 		TextWrap:        parent.TextWrap,
 		SmallCaps:       parent.SmallCaps,
 		FontNumeric:     parent.FontNumeric,
@@ -744,16 +749,25 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	strVal := func(id propID) string {
 		w := &wins[id]
 		if w.parsed.hasVar {
-			return bgPart(id, expand(w.val))
+			return bgPart(id, plainMath(propNames[id], expand(w.val)))
 		}
 		return w.val
 	}
-	lenVal := func(id propID) (Length, bool) {
+	lenVal := func(id propID) (l Length, ok bool) {
 		w := wins[id]
 		if !w.parsed.hasVar {
-			return w.parsed.lenVal, w.parsed.lenOK
+			l, ok = w.parsed.lenVal, w.parsed.lenOK
+		} else {
+			l, ok = parseLen(sideOf(id, expand(w.val)))
 		}
-		return parseLen(sideOf(id, expand(w.val)))
+		if l.Unit == UnitCalc {
+			switch id {
+			case propWidth, propHeight, propMinWidth, propMaxWidth, propMinHeight, propMaxHeight,
+				propPaddingTop, propPaddingRight, propPaddingBottom, propPaddingLeft:
+				l.Floor = true
+			}
+		}
+		return l, ok
 	}
 	// Resolve CSS color-scheme before evaluating colors so light-dark() and
 	// dark CanvasText defaults match Chromium/Blink.
@@ -778,7 +792,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if !w.parsed.hasVar {
 			return w.parsed.colVal, w.parsed.colCurrent, w.parsed.colOK
 		}
-		return parsePlainColor(bgPart(id, resolveVars(w.val, st.Vars, 0)), st.UsedDarkScheme, st.Color)
+		return parsePlainColor(bgPart(id, plainMath("", resolveVars(w.val, st.Vars, 0))), st.UsedDarkScheme, st.Color)
 	}
 
 	if has(propDirection) {
@@ -913,7 +927,22 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		st.ListType = listType(strVal(propListStyleType))
 	}
 	if has(propTextIndent) {
-		if l, ok := lenVal(propTextIndent); ok && l.Unit != UnitAuto && !l.ByContent() {
+		l, ok := lenVal(propTextIndent)
+		hangs, each := false, false
+		if !ok {
+			for _, w := range tokenize(strVal(propTextIndent)) {
+				switch strings.ToLower(w) {
+				case "hanging":
+					hangs = true
+				case "each-line":
+					each = true
+				default:
+					l, ok = parseLen(w)
+				}
+			}
+		}
+		if ok && l.Unit != UnitAuto && !l.ByContent() {
+			st.IndentHangs, st.IndentEach = hangs, each
 			if !l.OfRoom() { // it is inherited as it is here
 				px, _ := Resolve(l, st.FontSize, 0)
 				l = Length{Unit: UnitPx, Value: px}
@@ -1289,7 +1318,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	for id := propFill; id <= propFillRule; id++ {
 		if has(id) {
-			st.setSVG(id, strVal(id))
+			v := strVal(id)
+			if l, ok := parseLen(strings.ToLower(v)); ok && l.Unit == UnitCalc && !strings.Contains(v, "%") {
+				px, _ := Resolve(l, st.FontSize, 0)
+				v = cssNumber(px) + "px"
+			}
+			st.setSVG(id, v)
 		}
 	}
 	if has(propUserSelect) {
@@ -1608,6 +1642,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		} else if ok {
 			st.Accent = c
 		}
+	}
+	if has(propFieldSizing) {
+		st.FieldByText = strings.EqualFold(strings.TrimSpace(strVal(propFieldSizing)), "content")
 	}
 	if has(propAppearance) {
 		st.Appearance = strings.ToLower(strings.TrimSpace(strVal(propAppearance)))
@@ -2061,6 +2098,11 @@ func parseBackgroundURL(s string) string {
 func (st *Style) Parts() (parted, narrow bool) {
 	narrow = st.OverflowWrap == "anywhere" || st.WordBreak == "break-word" || st.WordBreak == "break-all"
 	return narrow || st.OverflowWrap == "break-word", narrow
+}
+
+// HasIndent reports whether text-indent moves any line.
+func (st *Style) HasIndent() bool {
+	return st.TextIndent.Value != 0 || st.TextIndent.Unit == UnitCalc
 }
 
 // Ink is the color of the text.

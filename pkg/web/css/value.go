@@ -43,6 +43,7 @@ type Length struct {
 	Unit  Unit
 	Value float64
 	Expr  string // populated only when Unit == UnitCalc
+	Floor bool   // what is calculated is at least 0
 }
 
 // DefaultViewportW and DefaultViewportH are fallback viewport dimensions used
@@ -125,7 +126,11 @@ func ResolveViewport(l Length, fontSize, percentBase, vw, vh float64) (float64, 
 		}
 		return l.Value * percentBase / 100, true
 	case UnitCalc:
-		return evalMathFuncVP(l.Expr, fontSize, percentBase, vw, vh)
+		v, ok := evalMathFuncVP(l.Expr, fontSize, percentBase, vw, vh)
+		if l.Floor {
+			v = max(0, v)
+		}
+		return v, ok
 	case UnitNumber:
 		return l.Value, true
 	default:
@@ -363,6 +368,85 @@ func evalMathFuncVP(s string, fontSize, percentBase, vw, vh float64) (float64, b
 		}
 		return h, len(vals) > 0
 	}
+	if len(vals) == 1 {
+		return mathOf(fn, vals[0])
+	}
+	if len(vals) == 2 {
+		switch fn {
+		case "pow":
+			return math.Pow(vals[0], vals[1]), true
+		case "atan2":
+			return math.Atan2(vals[0], vals[1]), true
+		case "log":
+			return math.Log(vals[0]) / math.Log(vals[1]), true
+		}
+	}
+	return 0, false
+}
+
+// mathOf is a function of one number. Angles are in radians here.
+func mathOf(fn string, v float64) (float64, bool) {
+	switch fn {
+	case "sin":
+		return math.Sin(v), true
+	case "cos":
+		return math.Cos(v), true
+	case "tan":
+		return math.Tan(v), true
+	case "asin":
+		return math.Asin(v), true
+	case "acos":
+		return math.Acos(v), true
+	case "atan":
+		return math.Atan(v), true
+	case "sqrt":
+		return math.Sqrt(v), true
+	case "exp":
+		return math.Exp(v), true
+	case "log":
+		return math.Log(v), true
+	case "sign":
+		if v > 0 {
+			return 1, true
+		} else if v < 0 {
+			return -1, true
+		}
+		return v, true
+	}
+	return 0, false
+}
+
+// mostPx is what lengths without an end come out as in Blink.
+const mostPx = 1<<25 - 1
+
+// mathWord is a constant, or an angle in radians.
+func mathWord(s string) (float64, bool) {
+	switch strings.ToLower(s) {
+	case "pi":
+		return math.Pi, true
+	case "e":
+		return math.E, true
+	case "infinity":
+		return math.Inf(1), true
+	}
+	i := len(s)
+	for i > 0 && s[i-1] >= 'A' {
+		i--
+	}
+	v, err := strconv.ParseFloat(s[:i], 64)
+	if err != nil {
+		return 0, false
+	}
+	switch strings.ToLower(s[i:]) {
+	case "deg":
+		return v * math.Pi / 180, true
+	case "grad":
+		return v * math.Pi / 200, true
+	case "turn":
+		return v * 2 * math.Pi, true
+	case "rad":
+		return v, true
+	}
 	return 0, false
 }
 
@@ -425,8 +509,11 @@ func evalCalcExprVP(expr string, fontSize, percentBase, vw, vh float64) (float64
 	p := calcParser{s: expr, fontSize: fontSize, percentBase: percentBase, vw: vw, vh: vh}
 	v, ok := p.parseAddSub()
 	p.skipWS()
-	if !ok || p.i != len(p.s) || math.IsNaN(v) || math.IsInf(v, 0) {
+	if !ok || p.i != len(p.s) || math.IsNaN(v) {
 		return 0, false
+	}
+	if math.IsInf(v, 0) {
+		v = math.Copysign(mostPx, v)
 	}
 	return v, true
 }
@@ -501,9 +588,6 @@ func (p *calcParser) parseMulDiv() (float64, bool) {
 		if op == '*' {
 			left *= right
 		} else {
-			if right == 0 {
-				return 0, false
-			}
 			left /= right
 		}
 	}
@@ -567,6 +651,9 @@ func (p *calcParser) parsePrimary() (float64, bool) {
 	}
 	if l, ok := parseLen(tok); ok {
 		return ResolveViewport(l, p.fontSize, p.percentBase, p.vw, p.vh)
+	}
+	if v, ok := mathWord(tok); ok {
+		return v, true
 	}
 	if f, err := strconv.ParseFloat(tok, 64); err == nil {
 		return f, true
