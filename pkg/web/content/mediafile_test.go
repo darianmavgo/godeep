@@ -88,7 +88,7 @@ func TestMediaFileInParts(t *testing.T) {
 	}))
 	defer srv.Close()
 	fetcher := fetch.New()
-	f := &mediaFile{ctx: t.Context(), step: 700, get: func(ctx context.Context, h http.Header) (*fetch.Response, error) {
+	f := &mediaFile{ctx: t.Context(), step: 700, get: func(ctx context.Context, h http.Header, _ int64) (*fetch.Response, error) {
 		return fetcher.Do(ctx, fetch.Request{URL: srv.URL, Header: h})
 	}}
 	if err := f.open(); err != nil {
@@ -162,6 +162,12 @@ func TestMediaFilesPlay(t *testing.T) {
 			http.ServeContent(w, r, "a.mp3", time.Time{}, bytes.NewReader(beepMP3))
 		case "/whole.mp4": // a server without Range
 			w.Write(beepAudio)
+		case "/a.webm":
+			http.ServeContent(w, r, "a.webm", time.Time{}, bytes.NewReader(beepWebM))
+		case "/a.ogg":
+			http.ServeContent(w, r, "a.ogg", time.Time{}, bytes.NewReader(beepOgg))
+		case "/whole.wav":
+			w.Write(beepWAV)
 		case "/bad.mp3":
 			fmt.Fprint(w, "<html>not here</html>")
 		default:
@@ -170,7 +176,7 @@ func TestMediaFilesPlay(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := t.TempDir()
-	for name, b := range map[string][]byte{"beep.mp4": beepAudio, "beep.mp3": beepMP3} {
+	for name, b := range map[string][]byte{"beep.mp4": beepAudio, "beep.mp3": beepMP3, "beep.wav": beepWAV} {
 		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -185,6 +191,10 @@ func TestMediaFilesPlay(t *testing.T) {
 		{srv.URL, "/away.mp3", true},
 		{srv.URL, other.URL + "/x.mp3", true},
 		{srv.URL, "/whole.mp4", true},
+		{srv.URL, "/a.webm", true},
+		{srv.URL, "/a.ogg", true},
+		{srv.URL, "/whole.wav", true},
+		{local, "beep.wav", true},
 		{srv.URL, "/bad.mp3", false},
 		{srv.URL, "/gone.mp4", false},
 		{srv.URL, "file:///etc/passwd", false},
@@ -215,6 +225,12 @@ func TestMediaFilesPlay(t *testing.T) {
 				t.Fatal(err)
 			}
 			return s
+		}
+		if !c.plays { // it fails before that, and when tried again
+			until("fails first", func() bool { return strings.Contains(log(), "error") })
+			if _, err := p.EvalV8(t.Context(), `log.length = 0; ""`); err != nil {
+				t.Fatal(err)
+			}
 		}
 		p.Click(b.X+200, b.Y+80, nil)
 		if !c.plays {

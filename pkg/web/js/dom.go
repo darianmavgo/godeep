@@ -27,6 +27,8 @@ type Host interface {
 	TextRects(n *dom.Node, from, to int) []float64
 	// ComputedStyle returns a computed property value of n.
 	ComputedStyle(n *dom.Node, prop string) string
+	// ComputedPart is that of its pseudo-element ::before or ::after.
+	ComputedPart(n *dom.Node, pseudo, prop string) string
 	// Viewport is the layout viewport size in CSS pixels and the scroll offset.
 	Viewport() (w, h, scrollX, scrollY float64)
 	// ScrollTo scrolls the viewport.
@@ -884,6 +886,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		w, h := d.scrollSize(n)
 		return []any{w, h}, nil
 	case "computed":
+		if pseudo := toStr(arg(2)); pseudo != "" {
+			return d.host.ComputedPart(n, pseudo, toStr(arg(1))), nil
+		}
 		return d.host.ComputedStyle(n, toStr(arg(1))), nil
 	case "viewport":
 		if d.host == nil {

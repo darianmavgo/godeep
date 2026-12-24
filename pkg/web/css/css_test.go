@@ -167,7 +167,7 @@ func TestModernCSSFeatures(t *testing.T) {
 	if len(hero.BG) == 0 || hero.BG[0].Grad == nil {
 		t.Fatal("hero has no gradient")
 	}
-	if g := hero.BG[0].Grad; g.Kind != Radial || g.Stops[0].Color.R != 0xe8 || g.Stops[0].Color.A != 0x24 || g.Stops[1].Pos != (Length{Unit: UnitPercent, Value: 60}) {
+	if g := hero.BG[0].Grad; g.Kind != RadialGradient || g.Stops[0].Color.R != 0xe8 || g.Stops[0].Color.A != 0x24 || g.Stops[1].Pos != (Length{Unit: UnitPercent, Value: 60}) {
 		t.Fatalf("hero radial-gradient: %+v", g)
 	}
 	grid := styles[doc.ByID("grid")]

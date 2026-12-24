@@ -44,6 +44,7 @@ type atom struct {
 	keep  bool    // a space that white-space keeps
 	tab   float64 // of a tab: how far apart the places are that it goes to
 	brk   bool    // a line can break before it, inside a word
+	level uint8   // odd: it runs to the left (UAX #9)
 }
 
 func (a *atom) width() float64 {
@@ -166,6 +167,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		held = append(held, heldAt{child: c})
 	}
 	e.held = e.held[:mark]
+	atoms, turned := e.levels(atoms, held, block)
 	if len(atoms) == 0 || clamp != nil && *clamp <= 0 {
 		e.placeHeld(held, nil, x, y, maxW, block.TextAlign)
 		return nil
@@ -293,7 +295,10 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				lineX, limit, penY = lineBoxBounds(y)
 			}
 		}
-		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright}
+		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level}
+		if a.kind == atomWord && normalLine(a.st) {
+			run.grow()
+		}
 		switch a.kind {
 		case atomBreak:
 			cur.trimSpace()
@@ -346,21 +351,22 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				}
 				flush(false)
 			}
-			if last := len(cur.runs) - 1; a.brk && last >= 0 && cur.runs[last].Node == a.node && cur.runs[last].Face == a.face && cur.runs[last].Text != "" && !space {
+			if last := len(cur.runs) - 1; a.brk && last >= 0 && cur.runs[last].Node == a.node && cur.runs[last].Face == a.face && cur.runs[last].level == a.level && cur.runs[last].Text != "" && !space {
 				cur.runs[last].Text += run.Text
 				cur.runs[last].W += run.W
 				cur.width += run.W
+				cur.reach(&run)
 			} else {
 				cur.add(run)
 			}
 			empty, space = false, false
 		case atomImage:
 			run = pictureRun(a.img, a.w-a.margin[3]-a.margin[1], a.h, a.margin, a.node, a.st)
-			run.upright = a.upright
+			run.upright, run.level = a.upright, a.level
 			cur.add(run)
 			empty, space = false, false
 		case atomBox:
-			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st, upright: a.upright})
+			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st, upright: a.upright, level: a.level})
 			empty, space = false, false
 		}
 	}
@@ -391,7 +397,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				shift = (ln.maxW - ln.width) / 2
 			}
 		case "right":
-			if ln.maxW > ln.width {
+			if ln.maxW > ln.width || block.RTL {
 				shift = ln.maxW - ln.width
 			}
 		}
@@ -404,6 +410,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		px := ln.x + shift
 		if len(ln.over) > 0 {
 			ln.runs = append(ln.runs, ln.over...)
+		}
+		if turned {
+			turnLine(ln.runs, block.RTL)
 		}
 		for _, r := range ln.runs {
 			r.X = px + r.lead
@@ -445,6 +454,11 @@ type built struct {
 func (b *built) add(r Run) {
 	b.runs = append(b.runs, r)
 	b.width += r.W
+	b.reach(&r)
+}
+
+// reach makes the line high enough for r.
+func (b *built) reach(r *Run) {
 	if r.edge != "" {
 		if h := r.up + r.down; h > b.edges {
 			b.edges, b.bottom = h, r.edge == "bottom"
@@ -453,6 +467,22 @@ func (b *built) add(r Run) {
 	}
 	b.ascent = max(b.ascent, r.rise+r.up)
 	b.descent = max(b.descent, r.down-r.rise)
+}
+
+// grow makes room for the characters that come from other fonts.
+func (r *Run) grow() {
+	for i := range len(r.Text) {
+		if r.Text[i] >= 0x80 {
+			if p := parent(r.Node); p != nil && (p.Tag == "ruby" || p.Tag == "rb") {
+				return // what it says stays near
+			}
+			r.Face.OtherLines(r.Text[i:], func(ascent, descent, gap float64) {
+				lead := halfLeading(gap)
+				r.up, r.down = max(r.up, ascent+lead), max(r.down, descent+gap-lead)
+			})
+			return
+		}
+	}
 }
 
 // blank reports whether there is nothing on the line but empty elements.
@@ -688,6 +718,10 @@ func (a *atom) at(x float64) {
 func (e *engine) capitals(word string, st *css.Style, face *skia.Face, add func(string, *skia.Face)) {
 	if st.SmallCaps == "" {
 		add(word, face)
+		return
+	}
+	if own := face.SmallCaps(st.SmallCaps == "all-small-caps"); own != nil {
+		add(word, own)
 		return
 	}
 	cp := *st

@@ -171,14 +171,14 @@ func (p painter) gradient(dst *image.NRGBA, g *css.Gradient, st *css.Style, r im
 	}
 	var to skia.Gradient
 	switch g.Kind {
-	case css.Linear:
+	case css.LinearGradient:
 		to = skia.LinearGradient(x, y, w, h, g.Direction(w, h), nil)
 		to.Stops = scaled(math.Hypot(to.X1-to.X0, to.Y1-to.Y0))
 	default:
 		cx := bgOffset(g.Center.X, g.Center.Right, font/p.s, w/p.s) * p.s
 		cy := bgOffset(g.Center.Y, g.Center.Bottom, font/p.s, h/p.s) * p.s
 		to = skia.Gradient{X0: x + cx, Y0: y + cy}
-		if g.Kind == css.Conic {
+		if g.Kind == css.ConicGradient {
 			to.Round, to.Angle, to.Stops = true, g.AngleDeg, scaled(0)
 			break
 		}

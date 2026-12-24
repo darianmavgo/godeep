@@ -534,7 +534,13 @@ func parseDecls(s string, order *int) []Decl {
 			imp = true
 			val = strings.TrimSpace(val[:i])
 		}
+		first := len(out)
 		expand(prop, val, imp, order, &out)
+		if strings.Contains(prop, "-inline") {
+			for i := first; i < len(out); i++ {
+				out[i].parsed.inline = true
+			}
+		}
 	}
 	return out
 }
@@ -647,7 +653,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
 		"font-size", "font-weight", "font-style", "font-family",
-		"text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
+		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
@@ -954,7 +960,15 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 	// System font keywords (caption, icon, menu, message-box, small-caption, status-bar).
 	switch strings.ToLower(raw) {
 	case "caption", "icon", "menu", "message-box", "small-caption", "status-bar":
-		emit("font-family", "sans-serif", imp, order, out)
+		family, size := "sans-serif", "16px"
+		if s := strings.ToLower(raw); s == "menu" || s == "small-caption" || s == "status-bar" {
+			family, size = "system-ui", "12px"
+		}
+		emit("font-style", "normal", imp, order, out)
+		emit("font-weight", "400", imp, order, out)
+		emit("font-size", size, imp, order, out)
+		emit("line-height", "normal", imp, order, out)
+		emit("font-family", family, imp, order, out)
 		return
 	}
 	// Split tokens while keeping quoted font family names intact.

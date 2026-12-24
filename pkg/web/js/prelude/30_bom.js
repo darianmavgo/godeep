@@ -1189,7 +1189,7 @@
   const isMacUA = /Macintosh|Mac OS X/i.test(ua);
   const isAndroidUA = /Android/i.test(ua);
   const isCrOSUA = /CrOS/.test(ua);
-  const navPlatform = isWinUA ? "Win32" : isMacUA ? "MacIntel" : isAndroidUA ? "Linux armv8l" : "Linux x86_64";
+  const navPlatform = isWinUA ? "Win32" : isMacUA ? "MacIntel" : isAndroidUA ? "Linux armv8l" : /GoDeep/.test(ua) ? "GoDeep arm64" : "Linux x86_64";
   const uadPlatform = isAndroidUA ? "Android" : isCrOSUA ? "Chrome OS" : isWinUA ? "Windows" : isMacUA ? "macOS" : "Linux";
   const uadPlatformVer = uadPlatform === "macOS" ? "15.0.0"
     : uadPlatform === "Windows" ? "15.0.0"
@@ -1205,7 +1205,7 @@
   const chromeM = /\b(?:Chrome|CriOS)\/(\d+)((?:\.\d+)*)/.exec(ua);
   const edgeM = /\bEdg(?:A|iOS)?\/(\d+)((?:\.\d+)*)/.exec(ua);
   const isChromiumUA = !!chromeM && !/\bCriOS\//.test(ua) && !/\bEdgiOS\//.test(ua) && !/Firefox\//.test(ua) && !/iPhone|iPad/.test(ua);
-  const navVendor = chromeM ? "Google Inc." : /Firefox\//.test(ua) ? "" : /AppleWebKit/.test(ua) ? "Apple Computer, Inc." : "Google Inc.";
+  const navVendor = chromeM ? "Google Inc." : /Firefox\//.test(ua) ? "" : /AppleWebKit/.test(ua) ? "Apple Computer, Inc." : "";
   class NavigatorUAData {
     constructor(brands, fullVersionList, mobile, platform, platformVersion, fullVersion, architecture, bitness) {
       Object.defineProperty(this, "_hi", { value: { brands, fullVersionList, mobile, platform, platformVersion, uaFullVersion: fullVersion, architecture, bitness } });
@@ -1540,7 +1540,7 @@
     get maxTouchPoints() { return 0; },
     doNotTrack: null,
     pdfViewerEnabled: true,
-    webdriver: false,
+    webdriver: host("webdriver") === true,
     javaEnabled: () => false,
     userAgentData: uaData,
     credentials: credentialsContainer,
@@ -1873,9 +1873,10 @@
     },
     escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
   });
-  define(g, "getComputedStyle", (el) => {
+  define(g, "getComputedStyle", (el, pseudo) => {
     const id = _int.__idOf ? _int.__idOf(el) : 0;
-    const get = (prop) => (id && typeof __dom === "function" ? __dom("computed", id, prop) || "" : "");
+    const part = /^::?(before|after)$/i.exec(pseudo || ""), of = part ? "::" + part[1].toLowerCase() : "";
+    const get = (prop) => (id && typeof __dom === "function" ? __dom("computed", id, prop, of) || "" : "");
     const obj = {
       getPropertyValue: (p) => get(String(p)),
       setProperty() {}, removeProperty() { return ""; },

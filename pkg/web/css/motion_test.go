@@ -56,7 +56,7 @@ func TestAnimationTiming(t *testing.T) {
 	const ms = time.Millisecond
 	for css, want := range map[string]Animation{
 		"animation: spin 1s linear infinite":                      {Name: "spin", Duration: time.Second, Count: math.Inf(1), Ease: Ease{kind: easeLinear}},
-		"animation: 200ms step-end 100ms 2.5 both Fade":           {Name: "Fade", Duration: 200 * ms, Delay: 100 * ms, Count: 2.5, Ease: Ease{easeSteps, 1, 0, 1, 0}, Before: true, After: true},
+		"animation: 200ms step-end 100ms 2.5 both Fade":           {Name: "Fade", Duration: 200 * ms, Delay: 100 * ms, Count: 2.5, Ease: Ease{kind: easeSteps, x1: 1, x2: 1}, Before: true, After: true},
 		"animation-name: a; animation-duration: 1s":               {Name: "a", Duration: time.Second, Count: 1},
 		"animation: a 1s paused alternate-reverse":                {Name: "a", Duration: time.Second, Count: 1, Paused: true, Reverse: true, Alternate: true},
 		"-webkit-animation: a 1s; animation-iteration-count: 3":   {Name: "a", Duration: time.Second, Count: 3},

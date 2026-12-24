@@ -135,6 +135,7 @@
   sub("PageTransitionEvent", Event, { persisted: false });
   sub("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null });
   sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "" });
+  sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
   sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "" });
   sub("ClipboardEvent", Event, { clipboardData: null });
   sub("SubmitEvent", Event, { submitter: null });

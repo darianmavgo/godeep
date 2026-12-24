@@ -42,6 +42,7 @@ type gofarDriver struct {
 func newGoFarDriver(ctx context.Context, w, h int) *gofarDriver {
 	d := &gofarDriver{ctx: ctx, w: w, h: h}
 	d.f = fetch.New()
+	d.f.Automated = true
 	d.f.Observe = d.observe
 	return d
 }

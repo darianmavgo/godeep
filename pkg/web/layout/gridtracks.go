@@ -720,11 +720,18 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		}
 		return h
 	}
+	left := func(p *gridPlaced) float64 {
+		if at := colX[p.colStart]; !st.RTL {
+			return at
+		} else {
+			return 2*contentX + contentW - at - spanOf(colX, colW, p.colStart, p.colSpan)
+		}
+	}
 	heights := make([]gridShare, len(placed))
 	for i := range placed {
 		p := &placed[i]
 		room := spanOf(colX, colW, p.colStart, p.colSpan)
-		p.box = e.layoutGridItem(b, p, st, colX[p.colStart], contentY, room, knownAt(p))
+		p.box = e.layoutGridItem(b, p, st, left(p), contentY, room, knownAt(p))
 		h := 0.0
 		if p.box != nil {
 			h = p.box.Margin[0] + p.box.H + p.box.Margin[2]
@@ -761,7 +768,7 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		if l := p.st.Height; p.node.Type == dom.TypeElement && !child.Anon && (l.Unit == css.UnitPercent || l.OfRoom()) {
 			if area := spanOf(rowY, rowH, p.rowStart, p.rowSpan); area != knownAt(p) {
 				room := spanOf(colX, colW, p.colStart, p.colSpan)
-				if again := e.layoutGridItem(b, p, st, colX[p.colStart], contentY, room, area); again != nil {
+				if again := e.layoutGridItem(b, p, st, left(p), contentY, room, area); again != nil {
 					child, p.box = again, again
 					heights[i].max = again.Margin[0] + again.H + again.Margin[2]
 				}

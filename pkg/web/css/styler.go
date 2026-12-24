@@ -65,6 +65,12 @@ type Result struct {
 	// Turned are the elements that only have another transform. A layout is
 	// needed for them too, or layout.Box.Retransform.
 	Turned []Move
+	// Recolored are the elements whose text only has another color. A layout
+	// is needed for them too, or layout.Recolor.
+	Recolored []Move
+	// Drawn are the elements of svg pictures that look different. The picture
+	// must be drawn again.
+	Drawn []*dom.Node
 	// Layout is set when a new style needs another layout: it lays out
 	// differently from the old one, or a layout holds copies of what changed.
 	Layout bool
@@ -75,6 +81,7 @@ type Result struct {
 // Move is an element whose style changed. Old is nil if it had none.
 type Move struct {
 	Node     *dom.Node
+	Pseudo   string // ::before or ::after, if it is that of Node
 	Old, New *Style
 }
 
@@ -459,8 +466,9 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		}
 		old, base, wasBase := rec.style, st, rec.base
 		rec.base = base
-		if s.Animate != nil && (rec.animated || base.Motion != nil) {
+		if s.Animate != nil && (rec.animated || tick || base.Moves()) {
 			st = s.Animate(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0, s: s, rec: rec, parent: parent})
+			st = s.animateParts(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0 || base.Display == "none", s: s, rec: rec}, st)
 			rec.animated = st != base
 		}
 		rec.style = st
@@ -471,20 +479,13 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 			if base != wasBase && base != st {
 				s.res.Changed = append(s.res.Changed, base) // for the pictures it has
 			}
-			switch {
-			case st.LayoutEqual(old) && st.bakedEqual(old):
-				if (st.Opacity < 1) != (old.Opacity < 1) {
-					s.res.Turned = append(s.res.Turned, Move{n, old, st})
-				}
-			case st.turnedFrom(old):
-				s.res.Turned = append(s.res.Turned, Move{n, old, st})
-			default:
+			if !s.turned(n, old, st) {
 				s.res.Layout = true
 			}
 			below = !all && (old == nil || !st.inheritEqual(old))
 		}
-		if base != wasBase && base.Motion != nil {
-			s.res.Moves = append(s.res.Moves, Move{n, wasBase, base})
+		if base != wasBase && base.Moves() {
+			s.res.Moves = append(s.res.Moves, Move{Node: n, Old: wasBase, New: base})
 		}
 		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && st.FontSize != s.rootFont {
 			s.rootFont = st.FontSize
@@ -562,6 +563,8 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) bool 
 	s.res.Changed = append(s.res.Changed, res.Changed...)
 	s.res.Moves = append(s.res.Moves, res.Moves...)
 	s.res.Turned = append(s.res.Turned, res.Turned...)
+	s.res.Recolored = append(s.res.Recolored, res.Recolored...)
+	s.res.Drawn = append(s.res.Drawn, res.Drawn...)
 	s.res.Layout = s.res.Layout || res.Layout
 	s.res.Elements += res.Elements
 	s.inShadow |= sub.inShadow
@@ -588,7 +591,7 @@ func (a *Style) inheritEqual(b *Style) bool {
 		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
 		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents &&
 		a.Vars.equal(b.Vars)
 }
@@ -687,9 +690,9 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
-	share := !foreign && n.Top == 0 && n.Get("style") == "" && n.Get("bgcolor") == ""
+	share := !foreign && n.Top == 0 && n.Get("style") == "" && n.Get("bgcolor") == "" && n.Get("dir") == ""
 	switch n.Tag {
-	case "table", "td", "th", "tr", "form":
+	case "table", "td", "th", "tr", "form", "bdi":
 		share = false
 	}
 	var key shareKey

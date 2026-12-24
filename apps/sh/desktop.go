@@ -1141,7 +1141,10 @@ func (dk *desktop) route(ctx context.Context, keys <-chan byte) {
 		if dk.menuUp.Load() || time.Since(time.Unix(0, dk.menuKey.Load())) < menuKeyEcho {
 			continue // typed at a menu
 		}
-		t := dk.focused(ctx)
+		// Not dk.focused: that waits for the compositor's frame.
+		dk.mu.Lock()
+		t := dk.terms[dk.m.FocusedNow()]
+		dk.mu.Unlock()
 		if t == nil {
 			continue
 		}
@@ -1474,11 +1477,11 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 		gpu.Fill(win, win.Bounds(), bg)
 		return win.Present(ctx, win.Bounds()) == nil
 	}
+	var drawn time.Time // when the last frame began
 	back := 0
 	lastWrites := screen.Writes()
-	lastCY := -1
+	tp := termPaint{dk: dk, curY: -1}
 	title := ""
-	lastTableKey := ""
 	var (
 		ptrCell   image.Point
 		selA      image.Point
@@ -1529,64 +1532,14 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 				return
 			}
 			screen.Invalidate()
-			back, lastCY = 0, -1
+			back = 0
 		}
 		var damage image.Rectangle
-		sa, sbPt := normSel()
-		screen.View(back, func(s vt.Screen) {
-			ft := detectFrozenTable(s)
-			tableKey := ""
-			if ft != nil {
-				tableKey = fmt.Sprintf("%s|%d|%d|%d|%v", ft.headerText, ft.headerVisRow, ft.dataStartVis, ft.dataEndVis, ft.pinned)
-			}
-			forceAll := tableKey != lastTableKey
-			lastTableKey = tableKey
-			for y := range s.Rows {
-				if !forceAll && !s.Dirty[y] && y != lastCY && y != s.CursorY && !hasSel {
-					continue
-				}
-				cursorX := -1
-				if s.CursorOn && y == s.CursorY {
-					cursorX = s.CursorX
-				}
-				selX0, selX1 := -1, -1
-				if hasSel && y >= sa.Y && y <= sbPt.Y {
-					selX0 = 0
-					if y == sa.Y {
-						selX0 = sa.X
-					}
-					selX1 = len(s.Rows[y]) - 1
-					if y == sbPt.Y {
-						selX1 = sbPt.X
-					}
-				}
-				rowCells := s.Rows[y]
-				rowBG := st.bg
-				isHeader := false
-				if ft != nil {
-					if ft.pinned && y == 0 {
-						rowCells = ft.header
-						rowBG = st.head
-						isHeader = true
-						cursorX = -1
-					} else if y == ft.headerVisRow {
-						rowBG = st.head
-						isHeader = true
-					} else if y >= ft.dataStartVis && y <= ft.dataEndVis && (y-ft.headerVisRow-1)%2 == 1 {
-						// Stripes follow the data rows, not the screen: they
-						// stay put on the text as it scrolls.
-						rowBG = st.stripe
-					}
-				}
-				dk.drawRowStyled(st, pix, stride, y, rowCells, cursorX, selX0, selX1, rowBG, isHeader)
-				damage = damage.Union(image.Rect(0, pad+y*ch, win.Bounds().Dx(), pad+(y+1)*ch))
-			}
-			lastCY = s.CursorY
-			if !s.CursorOn {
-				lastCY = -1
-			}
-		})
+		sa, sb := normSel()
+		tp.st, tp.pix, tp.stride = st, pix, stride
+		screen.View(back, func(s vt.Screen) { damage = tp.draw(s, hasSel, sa, sb) })
 		if !damage.Empty() {
+			drawn = time.Now()
 			if win.Present(ctx, damage) != nil {
 				return
 			}
@@ -1614,7 +1567,7 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 			if !relayout(sz) {
 				return
 			}
-			back, lastCY = 0, -1
+			back = 0
 			continue
 		case d := <-win.Drops(): // files as words of a command, text as it is
 			text := d.Text
@@ -1677,10 +1630,13 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 		case <-ctx.Done():
 			return
 		}
-		select {
-		case <-time.After(frame):
-		case <-ctx.Done():
-			return
+		// A key's echo after a quiet moment shows at once.
+		if wait := frame - time.Since(drawn); wait > 0 {
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 }

@@ -148,7 +148,7 @@
     }
     setLiveSeekableRange() {}
     clearLiveSeekableRange() {}
-    static isTypeSupported(t) { return !!t && !/^\s*audio\/(mpeg|mp3)/i.test(t) && media("type", String(t)) === "probably"; }
+    static isTypeSupported(t) { return !!t && /^\s*(video|audio)\/(mp4|x-m4a)/i.test(t) && media("type", String(t)) === "probably"; }
     static get canConstructInDedicatedWorker() { return false; }
   }
   def("MediaSource", MediaSource);
@@ -188,8 +188,8 @@
   };
   const M = HTMLMediaElement.prototype, V = HTMLVideoElement.prototype;
 
-  function load(el) {
-    const e = of(el), had = e.live;
+  function unload(el) {
+    const e = of(el);
     if (e.ms) {
       const p = priv.get(e.ms);
       for (const b of [...e.ms.sourceBuffers]) e.ms.removeSourceBuffer(b);
@@ -200,13 +200,25 @@
     }
     e.live = false; e.error = null; e.net = 0;
     media("close", idOf(el));
+  }
+  // What there is to play: src, or the sources of a type that can play.
+  const choices = (el) => {
+    const src = of(el).src || el.getAttribute("src");
+    if (src) return [src];
+    return [...el.querySelectorAll("source")].filter((s) => s.src && (!s.type || el.canPlayType(s.type))).map((s) => s.src);
+  };
+  // rest: load what shows the length and the first picture only.
+  function load(el, rest) {
+    const e = of(el), had = e.live;
+    unload(el);
     settle(e, err("AbortError", "The play() request was interrupted by a new load request."));
     if (had) task(() => fire(el, "emptied"));
-    let src = e.src || el.getAttribute("src") || "";
-    if (!src) for (const s of el.querySelectorAll("source")) {
-      if (s.type && !el.canPlayType(s.type)) continue;
-      if ((src = s.src)) break;
-    }
+    e.seen = true;
+    e.choices = choices(el);
+    open(el, rest);
+  }
+  function open(el, rest) {
+    const e = of(el), src = e.choices[0];
     if (!src) return;
     const run = (e.run = (e.run || 0) + 1);
     e.live = true; e.net = 2; e.file = false;
@@ -221,7 +233,7 @@
       return;
     }
     if (!/^(blob|data):/i.test(src)) {
-      try { media("load", sid, src); e.file = true; } catch (x) { task(() => { if (e.run === run) fail(el, 4, String(x && x.message || x)); }); }
+      try { media("load", sid, src, !!rest); e.file = true; } catch (x) { task(() => { if (e.run === run) fail(el, 4, String(x && x.message || x)); }); }
       return;
     }
     fetch(src).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); }).then((b) => {
@@ -261,7 +273,8 @@
       const e = of(this);
       e.src = urls.has(v) ? v : "";
       srcAttr.set.call(this, v);
-      load(this);
+      const how = (this.getAttribute("preload") || "").toLowerCase();
+      load(this, !this.autoplay && how !== "auto" && this.isConnected);
     }],
     currentSrc: function () { return this.src; },
     currentTime: [function () { return state(this)[TIME]; }, function (t) {
@@ -329,15 +342,22 @@
   V.cancelVideoFrameCallback = function (id) { cancelAnimationFrame(frames.get(id)); frames.delete(id); };
 
   if (navigator.mediaCapabilities) navigator.mediaCapabilities.decodingInfo = (c) => {
-    const ok = ["video", "audio"].every((k) => !c[k] || media("type", String(c[k].contentType)) === "probably");
+    const ok = ["video", "audio"].every((k) => !c[k] || (c.type === "file" ? media("type", String(c[k].contentType)) === "probably" : MediaSource.isTypeSupported(String(c[k].contentType))));
     return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok, configuration: c });
   };
 
-  // An element in the markup loads by itself only to autoplay. Others wait for
-  // play(), whatever preload says, since a file is loaded whole.
-  g.addEventListener("DOMContentLoaded", () => {
-    for (const el of document.querySelectorAll("video[autoplay], audio[autoplay]")) ready(el);
-  });
+  // Elements in the page load what they show before playing, or all to
+  // autoplay. An element that a script made loads when its src is set.
+  const find = () => {
+    for (const el of document.querySelectorAll("video, audio")) {
+      const e = of(el);
+      if (e.seen || e.live || el.srcObject) continue;
+      const auto = el.hasAttribute("autoplay"), how = (el.getAttribute("preload") || "").toLowerCase();
+      if (how === "none" && !auto || !choices(el).length) continue;
+      load(el, !auto && how !== "auto");
+    }
+  };
+  g.addEventListener("DOMContentLoaded", find);
   // The controls, which package paint draws. A click on the picture plays or
   // pauses too.
   // After a failure it tries again.
@@ -359,8 +379,24 @@
 
   // From the player: something happened to an element.
   return (el, type, msg) => {
+    if (type === "found") { find(); return; }
     const e = of(el);
-    if (type === "error" || type === "nofile") { fail(el, type === "error" ? 3 : 4, msg); return; }
+    if (type === "nofile" || type === "later") {
+      // The next source, or all of a file that wasn't loaded before playing.
+      const on = !state(el)[PAUSED];
+      if (type === "nofile" && e.choices.length > 1) e.choices.shift();
+      else if (type === "nofile" || !on) {
+        if (type === "nofile") { fail(el, 4, msg); return; }
+        unload(el);
+        e.net = 1;
+        return;
+      }
+      unload(el);
+      open(el, !on);
+      if (on) media("play", idOf(el));
+      return;
+    }
+    if (type === "error") { fail(el, 3, msg); return; }
     if (type === "playing") settle(e);
     if (type === "canplaythrough" && e.file) e.net = 1;
     if (type === "canplaythrough" && el.hasAttribute("autoplay") && state(el)[PAUSED] && !e.auto) { e.auto = true; el.play().catch(() => {}); }

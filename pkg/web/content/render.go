@@ -163,7 +163,9 @@ type Page struct {
 	soundDelay                            time.Duration
 	videoDecoder                          VideoDecoderFunc
 	mediaEls                              *mediaHost
-	webFonts                              []webFontSrc // the @font-face rules, by their number in fonts
+	metMedia                              map[*dom.Node]bool // video and audio elements told to media.js
+	newMedia                              bool               // some were not told yet
+	webFonts                              []webFontSrc       // the @font-face rules, by their number in fonts
 	fontMu                                sync.Mutex
 	fontsIn                               []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
 	onUpdate                              func()   // Options.OnUpdate
@@ -193,6 +195,7 @@ type Page struct {
 	fitting                               bool                 // fitFrames runs
 	stylesDirty                           bool
 	styler                                *css.Styler
+	svgUses                               bool // an svg shows parts of others
 	svgsDirty                             bool // syncInlineSVGs has work before the next layout
 	boxes                                 *layout.Index
 	boxesOf                               *layout.Box

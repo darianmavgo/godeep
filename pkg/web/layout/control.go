@@ -151,7 +151,11 @@ func (e *engine) layoutMenu(b *Box, n *dom.Node, st *css.Style, x, y, w, specH f
 	_, h, _ := e.fieldSize(n, st)
 	face := e.styleFace(st)
 	if st.Appearance != "none" {
-		x += menuLead
+		if st.RTL {
+			x += menuArrow
+		} else {
+			x += menuLead
+		}
 		w -= menuLead + menuArrow
 	}
 	if heightSet {

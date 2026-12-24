@@ -1,6 +1,8 @@
 package skia
 
 import (
+	"slices"
+
 	"github.com/go-text/typesetting/harfbuzz"
 	"github.com/go-text/typesetting/language"
 
@@ -84,7 +86,7 @@ func (fs *Fonts) findLigature(p *webPart, text string) rune {
 		fs.ligaByName = map[ligaName]rune{}
 	}
 	r := rune(0)
-	if gid := shapeWord(p.face, text); gid != 0 {
+	if gid := shapeWord(p.web.shaper, p.face, text); gid != 0 {
 		r = firstLigature + rune(len(fs.ligas))
 		fs.ligas = append(fs.ligas, ligature{p.web, gid})
 	}
@@ -93,7 +95,7 @@ func (fs *Fonts) findLigature(p *webPart, text string) rune {
 }
 
 // shapeWord is the glyph that face has for the whole of text, 0 if none.
-func shapeWord(face *gotext.Face, text string) (gid gotext.GID) {
+func shapeWord(sh *shaper, face *gotext.Face, text string) (gid gotext.GID) {
 	defer func() {
 		if recover() != nil { // the font comes from the network
 			gid = 0
@@ -102,32 +104,53 @@ func shapeWord(face *gotext.Face, text string) (gid gotext.GID) {
 	buf := harfbuzz.NewBuffer()
 	buf.AddRunes([]rune(text), 0, -1)
 	buf.Props = harfbuzz.SegmentProperties{Direction: harfbuzz.LeftToRight, Script: language.Latin, Language: "en"}
-	buf.Shape(harfbuzz.NewFont(face), nil)
+	sh.shape(buf, face, nil)
 	if len(buf.Info) == 1 {
 		return buf.Info[0].Glyph
 	}
 	return 0
 }
 
-// pairKern is how much the font changes the distance from a to b, in its units.
-func pairKern(face *gotext.Face, a, b rune) (k float32) {
+// pair is what a font does with two characters that follow each other.
+type pair struct {
+	kern  float64 // how much it changes the distance
+	joins bool    // it draws them in another way than one by one, as "fi"
+}
+
+// pairOf finds that, with the distance in units of the font.
+func pairOf(sh *shaper, face *gotext.Face, a, b rune) (k pair) {
 	defer func() {
 		if recover() != nil { // the font comes from the network
-			k = 0
+			k = pair{}
 		}
 	}()
 	buf := harfbuzz.NewBuffer()
 	buf.AddRunes([]rune{a, b}, 0, -1)
 	buf.GuessSegmentProperties()
 	if buf.Props.Direction != harfbuzz.LeftToRight {
-		return 0
+		return k
 	}
-	off := func(tag string) harfbuzz.Feature {
-		return harfbuzz.Feature{Tag: opentype.MustNewTag(tag), End: harfbuzz.FeatureGlobalEnd}
-	}
-	buf.Shape(harfbuzz.NewFont(face), []harfbuzz.Feature{off("liga"), off("clig"), off("calt")})
+	sh.shape(buf, face, notJoined)
 	if len(buf.Pos) != 2 {
-		return 0
+		return k
 	}
-	return float32(buf.Pos[0].XAdvance+buf.Pos[1].XAdvance) - face.HorizontalAdvance(buf.Info[0].Glyph) - face.HorizontalAdvance(buf.Info[1].Glyph)
+	x, y := buf.Info[0].Glyph, buf.Info[1].Glyph
+	k.kern = float64(float32(buf.Pos[0].XAdvance+buf.Pos[1].XAdvance) - face.HorizontalAdvance(x) - face.HorizontalAdvance(y))
+	if a > ' ' && b > ' ' && slices.ContainsFunc(face.Font.GSUB.Features, func(x gotext.Feature) bool {
+		return x.Tag == notJoined[0].Tag || x.Tag == notJoined[1].Tag || x.Tag == notJoined[2].Tag
+	}) {
+		buf.Clear()
+		buf.AddRunes([]rune{a, b}, 0, -1)
+		buf.GuessSegmentProperties()
+		sh.shape(buf, face, nil)
+		k.joins = len(buf.Info) != 2 || buf.Info[0].Glyph != x || buf.Info[1].Glyph != y
+	}
+	return k
+}
+
+// notJoined turns ligatures off.
+var notJoined = []harfbuzz.Feature{noneOf("liga"), noneOf("clig"), noneOf("calt")}
+
+func noneOf(tag string) harfbuzz.Feature {
+	return harfbuzz.Feature{Tag: opentype.MustNewTag(tag), End: harfbuzz.FeatureGlobalEnd}
 }

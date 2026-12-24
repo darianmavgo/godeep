@@ -52,6 +52,10 @@ type Style struct {
 	mono          bool   // the family is monospace and nothing else
 	fixedSize     bool   // the font size doesn't go by the browser's own
 	TextAlign     string // left, right, center
+	AlignWord     string // start or end, if that is what TextAlign comes from
+	RTL           bool   // direction: text and boxes go from right to left
+	Bidi          string // unicode-bidi, "" for normal
+	rowTurned     bool   // FlexDirection is turned round, as the direction asks
 	VerticalAlign string // baseline, top, middle, bottom, sub, super, text-top, text-bottom
 	WhiteSpace    string // normal, nowrap, pre, pre-wrap, pre-line
 	TabSize       Length // a number is spaces, auto 8 of them
@@ -181,7 +185,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
@@ -211,6 +215,7 @@ func Initial() *Style {
 		FontStyle:      "normal",
 		FontFamily:     "serif", // Chrome's standard font
 		TextAlign:      "left",
+		AlignWord:      "start",
 		VerticalAlign:  "baseline",
 		WhiteSpace:     "normal",
 		LineHeight:     Length{Unit: UnitAuto},
@@ -287,6 +292,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		mono:            parent.mono,
 		fixedSize:       parent.fixedSize,
 		TextAlign:       parent.TextAlign,
+		AlignWord:       parent.AlignWord,
+		RTL:             parent.RTL,
 		VerticalAlign:   "baseline",
 		WhiteSpace:      parent.WhiteSpace,
 		OverflowWrap:    parent.OverflowWrap,
@@ -390,6 +397,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if rd == nil {
 				v := remToPx(val, rootFont)
 				rd = &remDecl{val: v, parsed: preparseDecl(d.Prop, v)}
+				rd.parsed.inline = dp.inline
 				if remCache != nil {
 					remCache[dp] = rd
 				}
@@ -415,10 +423,14 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		consider(&Decl{Prop: "margin-bottom", Value: "1em"}, OriginUA, [3]int{0, 0, 1}, -3)
 	}
 	if pseudoElem == "" && n.Tag == "table" && parent.TextAlign != "left" && (isQuirksMode(n) || inCenter(n)) {
-		consider(&Decl{Prop: "text-align", Value: "left"}, OriginUA, [3]int{0, 0, 0}, -3)
+		consider(&Decl{Prop: "text-align", Value: "start"}, OriginUA, [3]int{0, 0, 0}, -3)
 	}
 	// Legacy HTML presentational attributes (specificity 0,0,0, Author origin).
 	if pseudoElem == "" {
+		if dir := dirOf(n); dir != "" {
+			consider(&Decl{Prop: "direction", Value: dir}, OriginAuthor, [3]int{0, 0, 0}, -2)
+			consider(&Decl{Prop: "unicode-bidi", Value: "isolate"}, OriginUA, [3]int{0, 0, 0}, -2)
+		}
 		if bg := strings.TrimSpace(n.Get("bgcolor")); bg != "" {
 			consider(&Decl{Prop: "background-color", Value: bg}, OriginAuthor, [3]int{0, 0, 0}, -2)
 		}
@@ -680,6 +692,19 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		return ParseColorForScheme(bgPart(id, resolveVars(w.val, st.Vars, 0)), st.UsedDarkScheme)
 	}
 
+	if has(propDirection) {
+		st.RTL = strings.EqualFold(strings.TrimSpace(strVal(propDirection)), "rtl")
+	}
+	if has(propUnicodeBidi) {
+		if v := strings.ToLower(strings.TrimSpace(strVal(propUnicodeBidi))); v != "normal" {
+			st.Bidi = v
+		}
+	}
+	if st.RTL {
+		for _, side := range [...][2]propID{{propMarginLeft, propMarginRight}, {propPaddingLeft, propPaddingRight}, {propLeft, propRight}} {
+			turnSides(&wins, &mask, side[0], side[1])
+		}
+	}
 	if has(propFontSize) {
 		st.FontSize = resolveFontSize(strVal(propFontSize), parent.FontSize)
 		if st.FontSize < 0 {
@@ -908,6 +933,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			case "row", "column", "row-reverse", "column-reverse":
 				st.FlexDirection = d
 			}
+		}
+	}
+	if st.RTL && (st.FlexDirection == "row" || st.FlexDirection == "row-reverse") {
+		// A row that goes the other way is the same as one turned round.
+		st.rowTurned = true
+		if st.FlexDirection == "row" {
+			st.FlexDirection = "row-reverse"
+		} else {
+			st.FlexDirection = "row"
 		}
 	}
 	if has(propFlexWrap) {
@@ -1498,14 +1532,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if !w.parsed.hasVar && w.parsed.strVal != "" {
 			st.TextAlign = w.parsed.strVal
 		} else {
-			switch strings.ToLower(strings.TrimSpace(strVal(propTextAlign))) {
-			case "right", "end":
-				st.TextAlign = "right"
-			case "center":
-				st.TextAlign = "center"
-			default:
-				st.TextAlign = "left"
-			}
+			st.TextAlign = preparseDecl("text-align", strVal(propTextAlign)).strVal
+		}
+		if st.AlignWord = ""; st.TextAlign == "start" || st.TextAlign == "end" {
+			st.AlignWord = st.TextAlign
+		}
+	}
+	if st.AlignWord != "" {
+		if st.TextAlign = "left"; (st.AlignWord == "end") != st.RTL {
+			st.TextAlign = "right"
 		}
 	}
 	if has(propVerticalAlign) {

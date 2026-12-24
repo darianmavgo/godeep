@@ -898,7 +898,29 @@ type SVG struct {
 	markup []byte
 	color  color.NRGBA
 	w, h   float64
+	old    bool // NRGBA is what the picture was before
 	dense  atomic.Pointer[denseSVG]
+}
+
+// Redrawn is the picture after a change of its markup or color, at the density
+// that s was painted at last. Where that is another one than its own, s's own
+// pixels stay in the result until it is painted at that size.
+func (s *SVG) Redrawn(markup []byte, currentColor color.NRGBA) (*SVG, error) {
+	d := s.dense.Load()
+	if d == nil || d.zoom == 0 {
+		return NewSVG(markup, currentColor, s.w, s.h)
+	}
+	img, _, err := decodeSVG(markup, currentColor, s.w, s.h, d.zoom)
+	if err != nil {
+		return nil, err
+	}
+	n, ok := img.(*image.NRGBA)
+	if !ok {
+		return nil, errors.New("svg: not drawn")
+	}
+	out := &SVG{NRGBA: s.NRGBA, markup: markup, color: currentColor, w: s.w, h: s.h, old: true}
+	out.dense.Store(&denseSVG{NRGBA: n, zoom: d.zoom})
+	return out, nil
 }
 
 type denseSVG struct {
@@ -967,7 +989,11 @@ func (s *SVG) at(size image.Point) image.Image {
 	}
 	k := math.Min(float64(size.X)/float64(own.X), float64(size.Y)/float64(own.Y))
 	if k > 0.8 && k < 1.2 || size.X > 4096 || size.Y > 4096 { // the same size, but for rounding
-		return s.NRGBA
+		if s.old {
+			k = 1
+		} else {
+			return s.NRGBA
+		}
 	}
 	if d := s.dense.Load(); d != nil && d.zoom == k {
 		return d.NRGBA

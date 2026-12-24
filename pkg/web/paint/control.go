@@ -109,6 +109,9 @@ func (p painter) control(b *layout.Box) {
 	switch {
 	case layout.IsMenu(b.Node):
 		x, y := b.X+b.W-b.BorderW[1]-9, math.Floor(b.Y+b.H/2)
+		if b.Style.RTL {
+			x = b.X + b.BorderW[3] + 9
+		}
 		p.stroke(p.applyOpacity(b.Style.Color), 2, [][2]float64{{x - 4, y - 2}, {x, y + 2}, {x + 4, y - 2}})
 	case b.Node.Tag == "progress":
 		p.progress(b, cx, cy)

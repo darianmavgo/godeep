@@ -11,9 +11,9 @@ import (
 type GradientKind uint8
 
 const (
-	Linear GradientKind = iota
-	Radial
-	Conic
+	LinearGradient GradientKind = iota
+	RadialGradient
+	ConicGradient
 )
 
 // Gradient is a picture made of colors that go over into each other. What
@@ -93,9 +93,9 @@ func parseGradient(s string, dark bool) *Gradient {
 	switch name {
 	case "linear-":
 	case "radial-":
-		g.Kind = Radial
+		g.Kind = RadialGradient
 	case "conic-":
-		g.Kind, g.AngleDeg = Conic, 0
+		g.Kind, g.AngleDeg = ConicGradient, 0
 	default:
 		return nil
 	}
@@ -109,7 +109,7 @@ func parseGradient(s string, dark bool) *Gradient {
 		var at []Length
 		found := false
 		for _, tok := range tokenize(arg) {
-			if g.Kind == Conic {
+			if g.Kind == ConicGradient {
 				if !strings.HasSuffix(tok, "%") {
 					if v, ok := parseAngle(tok); ok {
 						at = append(at, Length{Unit: UnitNumber, Value: v * 180 / math.Pi})
@@ -181,7 +181,7 @@ func (g *Gradient) shape(s string, old bool) bool {
 	if len(f) == 0 {
 		return false
 	}
-	if g.Kind == Linear {
+	if g.Kind == LinearGradient {
 		if a, ok := parseAngle(f[0]); ok && len(f) == 1 {
 			if g.AngleDeg = a * 180 / math.Pi; old {
 				g.AngleDeg = 90 - g.AngleDeg
@@ -238,7 +238,7 @@ func (g *Gradient) shape(s string, old bool) bool {
 		g.Center.setX(at)
 		g.Center.setY(at)
 	}
-	if g.Kind == Conic {
+	if g.Kind == ConicGradient {
 		if len(f) == 2 && f[0] == "from" {
 			a, ok := parseAngle(f[1])
 			g.AngleDeg = a * 180 / math.Pi
@@ -328,7 +328,7 @@ func (g *Gradient) Colors(long, font float64, current color.NRGBA) []ColorAt {
 			if i > 0 {
 				at[i] = 1
 			}
-		case g.Kind == Conic:
+		case g.Kind == ConicGradient:
 			at[i] = s.Pos.Value / 360
 		case s.Pos.Unit == UnitPercent:
 			at[i] = s.Pos.Value / 100
@@ -476,14 +476,14 @@ func (g *Gradient) text(current color.NRGBA) string {
 	}
 	name := "linear-gradient("
 	switch g.Kind {
-	case Linear:
+	case LinearGradient:
 		switch {
 		case g.Corner != [2]int8{}:
 			head = append(head, "to", [3]string{"left", "", "right"}[g.Corner[0]+1], [3]string{"top", "", "bottom"}[g.Corner[1]+1])
 		case g.AngleDeg != 180:
 			head = append(head, cssNumber(g.AngleDeg)+"deg")
 		}
-	case Radial:
+	case RadialGradient:
 		name = "radial-gradient("
 		if g.Extent == "" {
 			head = append(head, g.RX.text())
@@ -499,7 +499,7 @@ func (g *Gradient) text(current color.NRGBA) string {
 			}
 		}
 		place()
-	case Conic:
+	case ConicGradient:
 		name = "conic-gradient("
 		if g.AngleDeg != 0 {
 			head = append(head, "from", cssNumber(g.AngleDeg)+"deg")
@@ -523,7 +523,7 @@ func (g *Gradient) text(current color.NRGBA) string {
 			f = append(f, cssColor(c))
 		}
 		if s.Pos.Unit != UnitAuto {
-			if g.Kind == Conic {
+			if g.Kind == ConicGradient {
 				f = append(f, cssNumber(s.Pos.Value)+"deg")
 			} else {
 				f = append(f, s.Pos.text())

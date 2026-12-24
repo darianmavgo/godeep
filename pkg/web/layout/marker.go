@@ -243,6 +243,10 @@ func (e *engine) marker(b *Box, n *dom.Node, st *css.Style, x, y float64) float6
 		}
 	}
 	m.ContentW, m.ContentH = m.W-m.BorderW[1]-m.BorderW[3], m.H-m.BorderW[0]-m.BorderW[2]
+	if st.RTL { // on the other side
+		to := 2*x + b.ContentW - m.X - m.W
+		shiftBox(m, to-m.X, 0)
+	}
 	b.Children = append(b.Children, m)
 	return high
 }

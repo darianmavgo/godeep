@@ -63,14 +63,29 @@ func DrawText(dst *image.NRGBA, face *Face, s string, x, baseline float64, col c
 	if dst == nil || face == nil || face.Face == nil || s == "" || col.A == 0 {
 		return
 	}
-	dot := x
-	y := int(math.Round(baseline))
+	if face.shaped(s) {
+		face.drawShaped(dst, face.shape(s), x, baseline, col)
+		return
+	}
+	var room [64]float64
+	kerns := room[:0]
 	prev := rune(-1)
 	for _, r := range s {
+		var k pair
 		if prev >= 0 {
-			dot += face.kern(prev, r)
+			if k = face.pair(prev, r); k.joins {
+				face.drawShaped(dst, face.shape(s), x, baseline, col)
+				return
+			}
 		}
 		prev = r
+		kerns = append(kerns, k.kern)
+	}
+	dot, i := x, 0
+	y := int(math.Round(baseline))
+	for _, r := range s {
+		dot += kerns[i]
+		i++
 		at := to26(dot) + 8
 		g, other, from := face.glyph(r, uint8(at&63)>>4)
 		to := g.at.Add(image.Pt(at.Floor(), y))

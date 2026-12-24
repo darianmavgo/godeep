@@ -142,6 +142,10 @@ func interactive(r *Run, sess *ssh.Session) error {
 	if errors.As(err, &exit) {
 		return nil // the connection closed: the shell is gone
 	}
+	var ended *ssh.ExitError
+	if errors.As(err, &ended) && ended.Signal() == "KILL" {
+		return nil // the same, said first: godeep rebooted, or sshd was killed
+	}
 	return err
 }
 

@@ -267,12 +267,13 @@ func (p *Page) fitFrames() {
 }
 
 func (f *frame) layout() {
-	box := f.page.LayoutBox(f.page.viewportW, f.focus)
+	page := f.page // its scripts can end it
+	box := page.LayoutBox(page.viewportW, f.focus)
 	_, h := box.Extent()
-	if y, ok := f.page.ScrollAsked(); ok {
-		f.page.scrollY = y
+	if y, ok := page.ScrollAsked(); ok {
+		page.scrollY = y
 	}
-	f.page.scrollY = max(0, min(f.page.scrollY, h-f.page.viewportH))
+	page.scrollY = max(0, min(page.scrollY, h-page.viewportH))
 }
 
 // showFrames gives the frames that have a document to their elements, which
@@ -304,18 +305,26 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 			continue
 		}
 		f.ticked = now
-		if p.motions.shown {
-			f.page.ShowMotion()
+		page := f.page
+		if page == nil { // the layout that Rect made has no room for it
+			continue
 		}
-		changed, next, wants := f.page.Tick()
-		if len(f.page.TakeMoved()) > 0 {
+		if p.motions.shown {
+			page.ShowMotion()
+		}
+		changed, next, wants := page.Tick()
+		if f.page != page { // what it said made p take the frame away
+			dirty = true
+			continue
+		}
+		if len(page.TakeMoved()) > 0 {
 			dirty = dirty || seen
 		}
 		if changed {
 			f.layout()
 			dirty = dirty || seen
-		} else if y, ok := f.page.ScrollAsked(); ok {
-			f.page.scrollY = y
+		} else if y, ok := page.ScrollAsked(); ok {
+			page.scrollY = y
 			f.layout()
 			dirty = dirty || seen
 		}
@@ -325,8 +334,8 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 				wait = minWait(wait, next)
 			}
 		}
-		if to := f.page.PendingNav; to != "" {
-			f.page.PendingNav = ""
+		if to := page.PendingNav; to != "" && f.page == page {
+			page.PendingNav = ""
 			p.goFrame(n, to)
 		}
 	}
@@ -387,7 +396,7 @@ func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResu
 	} else if in.Blur {
 		f.focus = nil
 	}
-	if in.ScrollTo != nil {
+	if in.ScrollTo != nil && f.page != nil {
 		f.page.scrollY = *in.ScrollTo
 	}
 	res.Changed = true

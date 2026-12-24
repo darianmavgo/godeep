@@ -27,6 +27,7 @@ type fontFile struct {
 
 	once  sync.Once
 	font  *opentype.Font // nil if it can't be read
+	file  *fontData
 	lines *lineMetrics
 }
 
@@ -50,6 +51,7 @@ func (ff *fontFile) open() *opentype.Font {
 		if err != nil {
 			return
 		}
+		ff.file = &fontData{raw: b, index: ff.face}
 		if ff.font, err = c.Font(ff.face); err == nil && ff.path != "" && windowsMetrics {
 			ff.lines = readLineMetrics(b)
 		}
