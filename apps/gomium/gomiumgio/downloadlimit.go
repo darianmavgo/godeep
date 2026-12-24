@@ -162,14 +162,19 @@ func (w *Tab) maySave(ctx context.Context, from content.Referral, address string
 
 // saved saves the answer res from address, which from led to.
 func (w *Tab) saved(ctx context.Context, from content.Referral, name, address string, res *fetch.Response) *downloadResult {
+	if w.opt.SaveDownload != nil && !w.maySave(ctx, from, address) {
+		return &downloadResult{filename: downloadFilename(res.Header.Get("Content-Disposition"), name, address, fetch.ContentType(res.Header)), size: len(res.Body), err: errDownloads}
+	}
+	return w.store(ctx, name, address, res)
+}
+
+// store is saved without asking anybody.
+func (w *Tab) store(ctx context.Context, name, address string, res *fetch.Response) *downloadResult {
 	cd, ct := res.Header.Get("Content-Disposition"), fetch.ContentType(res.Header)
 	dl := &downloadResult{filename: downloadFilename(cd, name, address, ct), size: len(res.Body)}
-	switch {
-	case w.opt.SaveDownload == nil:
+	if w.opt.SaveDownload == nil {
 		dl.err = errors.New("there is no place to save it")
-	case !w.maySave(ctx, from, address):
-		dl.err = errDownloads
-	default:
+	} else {
 		dl.path, dl.err = w.opt.SaveDownload(ctx, dl.filename, res.Body)
 	}
 	return dl
@@ -178,13 +183,22 @@ func (w *Tab) saved(ctx context.Context, from content.Referral, name, address st
 // save saves what a link with the attribute download leads to. The page stays,
 // and so do other downloads.
 func (w *Tab) save(a content.WindowAsk) {
+	w.getFile(a, fetch.Request{}, func(name, at string, res *fetch.Response) *downloadResult {
+		return w.saved(w.ctx, a.From, name, at, res)
+	})
+}
+
+// getFile gets what a is about, with what r says of the request, and has keep
+// save it.
+func (w *Tab) getFile(a content.WindowAsk, r fetch.Request, keep func(name, at string, res *fetch.Response) *downloadResult) {
 	f := w.win.ensureFetcher()
 	w.opt.Go("gomium-download", func() {
 		res := a.Blob
 		if res == nil {
 			var err error
-			res, err = f.Do(w.ctx, fetch.Request{Method: http.MethodGet, URL: a.URL, Mode: "navigate", Dest: "document",
-				InitiatorOrigin: a.From.Origin, Referrer: a.From.Referrer, Unasked: a.From.Alone})
+			r.Method, r.URL, r.Mode, r.Dest = http.MethodGet, a.URL, "navigate", "document"
+			r.InitiatorOrigin, r.Referrer, r.Unasked = a.From.Origin, a.From.Referrer, a.From.Alone
+			res, err = f.Do(w.ctx, r)
 			var se *fetch.StatusError
 			if res == nil || err != nil {
 				if errors.As(err, &se) {
@@ -198,7 +212,7 @@ func (w *Tab) save(a content.WindowAsk) {
 		if res.URL != "" {
 			at = res.URL
 		}
-		w.tell(w.saved(w.ctx, a.From, a.Name, at, res))
+		w.tell(keep(a.Name, at, res))
 	})
 }
 

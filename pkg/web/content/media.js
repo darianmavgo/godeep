@@ -983,6 +983,13 @@
     if (type[0] === "@") { far(el, type, msg); return; }
     if (type === "found") { find(); return; }
     if (type === "menu") { took(el, msg); return; }
+    if (type === "loop") { el.toggleAttribute("loop"); return "done"; }
+    if (type === "at") return String(el.currentTime);
+    if (type === "facts") {
+      const e = of(el);
+      const live = !!g.MediaStream && el.srcObject instanceof MediaStream || el.duration === Infinity && el.readyState > 0;
+      return JSON.stringify({ src: e.src, loop: el.loop, error: !!e.error, live, pipe: !!e.far || urls.has(e.src) || revoked.has(e.src), net: e.net, pictures: el instanceof HTMLVideoElement && el.videoWidth > 0 });
+    }
     if (type === "use") { use(el, msg); return; }
     if (type === "key") { pressed(el, msg); return; }
     if (type === "drag") { dragged(el, msg); return; }

@@ -43,7 +43,8 @@ type ClickResult struct {
 	From     Referral // of Navigate
 	ScrollTo *float64
 	Post     *FormSubmission
-	Default  bool // the page leaves the key to the window, which may scroll
+	Default  bool         // the page leaves the key to the window, which may scroll
+	Menu     *ContextMenu // the browser's own menu is to open for this
 }
 
 // KeyInputEvent describes a keyboard action routed to a focused DOM element.

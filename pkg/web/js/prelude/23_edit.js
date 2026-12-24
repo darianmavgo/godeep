@@ -827,6 +827,7 @@
   // ---- Keys ---------------------------------------------------------------
   const keys = { ArrowLeft: ["left", "wordleft"], ArrowRight: ["right", "wordright"], ArrowUp: ["up", "up"], ArrowDown: ["down", "down"], Home: ["home", "top"], End: ["end", "bottom"] };
   const kindOf = { Bold: "bold", Italic: "italic", Underline: "underline" };
+  _int.__editPast = () => (past.length ? 1 : 0) + (future.length ? 2 : 0);
   _int.__editKey = (id, key, text, shift, word, pasted) => {
     const host = wrap(id);
     if (!host) return false;
