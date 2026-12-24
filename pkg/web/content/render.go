@@ -69,6 +69,7 @@ type Options struct {
 	Broadcast           *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
 	Window              *Window                                                           // optional: which of the browser's windows the page is for
 	Header              http.Header                                                       // of the answer that brought the document
+	Charset             string                                                            // what the document was decoded from, "" for UTF-8
 	Media               MediaProvider                                                     // optional real camera/mic provider
 	BindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
 	Sound               SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
@@ -279,6 +280,7 @@ type Page struct {
 	ports                                 *portHub // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
+	charset                               string       // the document's encoding, "" for UTF-8
 	idbWaits                              map[int]bool // transactions that have not started
 	workers                               map[int]*worker
 	lastWorker                            int
@@ -410,7 +412,9 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 		}
 		hopOpt.Header = res.Header
-		page, loadErr := LoadHTMLWithOptions(ctx, docURL, documentMarkup(res.Header, docURL, res.Body), hopOpt)
+		markup, charset := DocumentMarkup(res.Header.Get("Content-Type"), docURL, res.Body)
+		hopOpt.Charset = charset
+		page, loadErr := LoadHTMLWithOptions(ctx, docURL, markup, hopOpt)
 		if page != nil {
 			status := res.StatusCode
 			if status == 0 {
@@ -631,6 +635,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
 		opaque:              opt.Opaque,
+		charset:             opt.Charset,
 		spawn:               spawner(opt.Spawn),
 	}
 	out.load = ctx
@@ -1037,7 +1042,7 @@ func (out *Page) afterScripts(ctx context.Context, asyncImages bool) {
 // Resolve makes ref absolute against the page's base URL. An http(s) page
 // may not reach file: URLs.
 func (p *Page) Resolve(ref string) (string, error) {
-	u, err := url.Parse(strings.TrimSpace(ref))
+	u, err := url.Parse(encodeQuery(p.charset, strings.TrimSpace(ref)))
 	if err != nil {
 		return "", err
 	}
@@ -1114,7 +1119,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if p == nil || p.fetcher == nil || base == nil {
 		return nil, subresourceMeta{}, fmt.Errorf("subresource: missing page fetcher or base URL")
 	}
-	u, err := url.Parse(strings.TrimSpace(ref))
+	u, err := url.Parse(encodeQuery(from.doc.charset, strings.TrimSpace(ref)))
 	if err != nil {
 		return nil, subresourceMeta{}, err
 	}
@@ -1190,6 +1195,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		if sriErr := fetch.VerifySRI(from.integrity, res.Body); sriErr != nil {
 			return nil, meta, sriErr
 		}
+	}
+	if (dest == "script" || dest == "style") && !from.module {
+		return textOf(dest, res.Header.Get("Content-Type"), res.Body, from.charset, from.doc.charset), meta, nil
 	}
 	return res.Body, meta, nil
 }

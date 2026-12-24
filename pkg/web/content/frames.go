@@ -41,7 +41,8 @@ type frameSource struct {
 	origin                      string
 	noScripts                   bool
 	header                      http.Header
-	inherits                    bool // it is markup of the page around it, and so of its origin
+	charset                     string // what markup was decoded from
+	inherits                    bool   // it is markup of the page around it, and so of its origin
 }
 
 // maxFrames is how many frames of a page are kept. Each has a runtime.
@@ -240,6 +241,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	}
 	return Options{
 		Load:           p.loading(),
+		Charset:        src.charset,
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),

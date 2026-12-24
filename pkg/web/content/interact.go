@@ -111,7 +111,9 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	if opt.ReferrerPolicy == "" && res.Header != nil {
 		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 	}
-	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, documentMarkup(res.Header, finalURL, res.Body), opt)
+	markup, charset := DocumentMarkup(res.Header.Get("Content-Type"), finalURL, res.Body)
+	opt.Charset = charset
+	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, markup, opt)
 	if page != nil {
 		status := res.StatusCode
 		if status == 0 {
@@ -940,208 +942,19 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	if form == nil {
 		return
 	}
-	action := ""
-	if submitter != nil {
-		action = strings.TrimSpace(submitter.Get("formaction"))
-	}
-	if action == "" {
-		action = strings.TrimSpace(form.Get("action"))
-	}
-	if action == "" {
-		action = p.URL
-	}
-	abs, err := p.Resolve(action)
-	if err != nil {
-		return
-	}
 	target := ""
 	if submitter != nil {
 		target = submitter.Get("formtarget")
 	}
-	method := ""
-	if submitter != nil {
-		method = strings.ToUpper(strings.TrimSpace(submitter.Get("formmethod")))
+	to, post := p.FormRequest(form, submitter)
+	switch {
+	case to == "" && post == nil:
+	case p.elsewhere(form, target, to, post):
+	case post != nil:
+		p.PendingPost = post
+	default:
+		p.PendingNav = to
 	}
-	if method == "" {
-		method = strings.ToUpper(strings.TrimSpace(form.Get("method")))
-	}
-	if method == "" {
-		method = http.MethodGet
-	}
-	enctype := ""
-	if submitter != nil {
-		enctype = strings.ToLower(strings.TrimSpace(submitter.Get("formenctype")))
-	}
-	if enctype == "" {
-		enctype = strings.ToLower(strings.TrimSpace(form.Get("enctype")))
-	}
-	vals := p.collectFormValues(form, submitter)
-	ref := p.URL
-	origin := originOfURL(ref)
-	if method == http.MethodPost {
-		switch enctype {
-		case "text/plain":
-			var b strings.Builder
-			for k, vs := range vals {
-				for _, v := range vs {
-					b.WriteString(k)
-					b.WriteByte('=')
-					b.WriteString(v)
-					b.WriteString("\r\n")
-				}
-			}
-			p.PendingPost = &FormSubmission{
-				URL:         abs,
-				Method:      http.MethodPost,
-				ContentType: "text/plain",
-				Body:        []byte(b.String()),
-				Referrer:    ref,
-				Origin:      origin,
-			}
-		case "multipart/form-data":
-			const boundary = "----GoDeepFormSubmitBoundary"
-			var b strings.Builder
-			for k, vs := range vals {
-				for _, v := range vs {
-					b.WriteString("--" + boundary + "\r\n")
-					b.WriteString(`Content-Disposition: form-data; name="` + strings.ReplaceAll(k, `"`, "%22") + "\"\r\n\r\n")
-					b.WriteString(v)
-					b.WriteString("\r\n")
-				}
-			}
-			b.WriteString("--" + boundary + "--\r\n")
-			p.PendingPost = &FormSubmission{
-				URL:         abs,
-				Method:      http.MethodPost,
-				ContentType: "multipart/form-data; boundary=" + boundary,
-				Body:        []byte(b.String()),
-				Referrer:    ref,
-				Origin:      origin,
-			}
-		default:
-			p.PendingPost = &FormSubmission{
-				URL:         abs,
-				Method:      http.MethodPost,
-				ContentType: "application/x-www-form-urlencoded",
-				Body:        []byte(vals.Encode()),
-				Referrer:    ref,
-				Origin:      origin,
-			}
-		}
-		if p.elsewhere(form, target, "", p.PendingPost) {
-			p.PendingPost = nil
-		}
-		return
-	}
-	u, err := url.Parse(abs)
-	if err != nil {
-		return
-	}
-	u.RawQuery = vals.Encode()
-	if !p.elsewhere(form, target, u.String(), nil) {
-		p.PendingNav = u.String()
-	}
-}
-
-func (p *Page) collectFormValues(form, submitter *dom.Node) url.Values {
-	vals := url.Values{}
-	root := form
-	var doc *dom.Node
-	if p != nil && p.Doc != nil {
-		doc = p.Doc
-		root = p.Doc
-	}
-	var walk func(*dom.Node)
-	walk = func(n *dom.Node) {
-		if n == nil {
-			return
-		}
-		if n.Type == dom.TypeElement && !n.HasAttr("disabled") {
-			switch n.Tag {
-			case "input", "textarea", "button", "select":
-				if associatedForm(doc, n) != form {
-					break
-				}
-				name := n.Get("name")
-				switch n.Tag {
-				case "input":
-					t := inputType(n)
-					switch t {
-					case "checkbox", "radio":
-						checked := n.HasAttr("checked")
-						if name != "" && checked {
-							v := n.Get("value")
-							if v == "" {
-								v = "on"
-							}
-							vals.Add(name, v)
-						}
-					case "submit":
-						if name != "" && n == submitter {
-							v := n.Get("value")
-							vals.Add(name, v)
-						}
-					case "button", "reset", "image", "file":
-					default:
-						if name != "" {
-							v := n.Get("value")
-							vals.Add(name, v)
-						}
-					}
-				case "textarea":
-					if name != "" {
-						v := nodeValue(n)
-						vals.Add(name, v)
-					}
-				case "button":
-					if name != "" && n == submitter {
-						vals.Add(name, n.Get("value"))
-					}
-				case "select":
-					if name != "" {
-						if v := selectValue(n); v != "" {
-							vals.Add(name, v)
-						}
-					}
-				}
-			}
-		}
-		for _, c := range n.Children {
-			walk(c)
-		}
-	}
-	walk(root)
-	return vals
-}
-
-func selectValue(sel *dom.Node) string {
-	var first, chosen string
-	var walk func(*dom.Node)
-	walk = func(n *dom.Node) {
-		if n == nil {
-			return
-		}
-		if n.Type == dom.TypeElement && n.Tag == "option" {
-			v := n.Get("value")
-			if v == "" {
-				v = strings.TrimSpace(n.TextContent())
-			}
-			if first == "" {
-				first = v
-			}
-			if n.HasAttr("selected") {
-				chosen = v
-			}
-		}
-		for _, c := range n.Children {
-			walk(c)
-		}
-	}
-	walk(sel)
-	if chosen != "" {
-		return chosen
-	}
-	return first
 }
 
 // askReset resets form unless a script of the page prevents it.
