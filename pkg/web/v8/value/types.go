@@ -388,6 +388,19 @@ const privatePrefix = SymbolKeyPrefix + "#"
 // IsPrivateKey reports whether k is the key of a private class member.
 func IsPrivateKey(k string) bool { return strings.HasPrefix(k, privatePrefix) }
 
+// HiddenPrefix marks the keys of properties that only host scripts know. Pages
+// don't find them: they are listed nowhere, and no name of theirs is the same.
+const HiddenPrefix = SymbolKeyPrefix + "~"
+
+// kept reports whether k is a key that a page can't change by what it does to
+// the whole object.
+func kept(k string) bool { return IsPrivateKey(k) || strings.HasPrefix(k, HiddenPrefix) }
+
+// NewHidden makes a symbol whose properties are hidden like those.
+func (st *ShapeTree) NewHidden(desc string) *Symbol {
+	return &Symbol{Desc: desc, Key: HiddenPrefix + fmt.Sprint(st.newID()) + desc}
+}
+
 // NewPrivateKey makes the symbol for private name desc (with its #) of one
 // class evaluation.
 func (st *ShapeTree) NewPrivateKey(desc string) *Symbol {

@@ -45,6 +45,25 @@ func (r *Runtime) initBridge() {
 // __markBuiltins(depth, ...roots), for "[native code]", and
 // __listMembers(...interfaces), which makes what they have enumerable.
 func (r *Runtime) initBuiltins() {
+	// __secret makes a symbol for properties that pages don't see.
+	r.v8iso.RegisterHostFunc("__secret", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) == 0 {
+			return value.Undefined(), nil
+		}
+		return value.FromSymbol(r.v8iso.Shapes().NewHidden(a[0].Str())), nil
+	})
+	// __copyHidden gives an object the hidden properties of another, and returns
+	// it: nothing lists those.
+	r.v8iso.RegisterHostFunc("__copyHidden", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) < 2 {
+			return value.Undefined(), nil
+		}
+		to, from := a[0].Object(r.v8iso.Shapes()), a[1].Object(r.v8iso.Shapes())
+		if to != nil && from != nil {
+			to.CopyHidden(from)
+		}
+		return a[0], nil
+	})
 	r.v8iso.RegisterHostFunc("__markBuiltin", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) == 2 && a[0].Kind() == value.KindFunction && a[1].Kind() == value.KindString {
 			r.v8iso.MarkBuiltin(a[0].Fn(), a[1].Str())
@@ -60,7 +79,7 @@ func (r *Runtime) initBuiltins() {
 	r.v8iso.RegisterHostFunc("__listMembers", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		for _, v := range a {
 			if v.Kind() != value.KindFunction {
-				v.Object(nil).List(unlisted)
+				v.Object(nil).List(func(key string) bool { return key == "constructor" || strings.HasPrefix(key, "_") })
 			} else if f := v.Fn(); f.Props != nil { // else it has nothing but what isn't listed
 				f.Props.List(unlisted)
 			}

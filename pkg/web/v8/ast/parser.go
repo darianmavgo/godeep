@@ -2,6 +2,7 @@ package ast
 
 import (
 	"fmt"
+	"godeep/pkg/web/v8/value"
 	"strings"
 )
 
@@ -18,6 +19,7 @@ type Options struct {
 	Private            []string // the names that may, if known
 	ExperimentalRegexp bool     // V8's experimental regexp l flag
 	NestLimit          int      // parser nesting; 0 means 3000
+	Hide               bool     // a host script: properties with names such as _x are hidden
 }
 
 // CheckRegExp, when set, reports an error in a regular expression literal.
@@ -46,7 +48,7 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 	if nest <= 0 {
 		nest = 3000
 	}
-	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval, experimentalRegexp: opt.ExperimentalRegexp, nestLimit: nest}
+	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval, experimentalRegexp: opt.ExperimentalRegexp, nestLimit: nest, hide: opt.Hide}
 	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
 	p.private, p.paramsEnd = opt.PrivateEnv, opt.paramsEnd
 	if module != nil {
@@ -132,6 +134,7 @@ type label struct {
 }
 
 type parser struct {
+	hide               bool // see Options.Hide
 	lex                *Lexer
 	experimentalRegexp bool
 	src                string
@@ -1693,7 +1696,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 				p.fail(nameTok.Pos, "Classes may not have a static property named 'prototype'")
 			}
 			m.Fn = p.function(kind, async, gen, pos)
-			m.Fn.Name = m.Key.Name
+			m.Fn.Name = strings.TrimPrefix(m.Key.Name, value.HiddenPrefix)
 			if m.Key.Private != nil {
 				m.Fn.Name = m.Key.Private.Name
 				declare(nameTok, m.Kind, m.Static)
@@ -1748,7 +1751,7 @@ func (p *parser) propKey(class bool) PropKey {
 		return k
 	case t.Kind == TokString:
 		p.checkOctal(t)
-		k.Name = t.Lit
+		k.Name = p.hidden(t.Lit)
 	case t.Kind == TokNumber:
 		p.checkOctal(t)
 		k.Name = numName(t.Num)
@@ -1757,12 +1760,30 @@ func (p *parser) propKey(class bool) PropKey {
 	case t.Kind == TokPrivate && class:
 		k.Private = &Ident{Name: t.Lit, Pos: t.Pos}
 	case t.Kind == TokIdent || t.Kind >= TokVar:
-		k.Name = t.Lit
+		k.Name = p.hidden(t.Lit)
 	default:
 		p.unexpected(t)
 	}
 	p.next()
 	return k
+}
+
+// hidden is the key for name in this script: a hidden one if it begins with one
+// _ and the script is the host's.
+func (p *parser) hidden(name string) string {
+	if !p.hide || len(name) < 2 || name[0] != '_' || name[1]|0x20 < 'a' || name[1]|0x20 > 'z' {
+		return name
+	}
+	switch name {
+	case "_blank", "_self", "_top", "_parent", "_new": // windows
+		return name
+	}
+	for i := 2; i < len(name); i++ {
+		if c := name[i]; c != '_' && (c|0x20 < 'a' || c|0x20 > 'z') && (c < '0' || c > '9') {
+			return name
+		}
+	}
+	return value.HiddenPrefix + name
 }
 
 // --- Expressions ---
@@ -2124,7 +2145,7 @@ func (p *parser) dotName(m *MemberExpr) {
 		}
 		m.Private = &Ident{Name: t.Lit, Pos: dot} // where V8 reports errors
 	case t.Kind == TokIdent || t.Kind >= TokVar:
-		m.Property = t.Lit
+		m.Property = p.hidden(t.Lit)
 	default:
 		p.unexpected(t)
 	}
@@ -2367,7 +2388,7 @@ func (p *parser) primary() Expr {
 	case TokString:
 		p.checkOctal(t)
 		p.next()
-		return &StringLit{Value: t.Lit, Pos: t.Pos}
+		return &StringLit{Value: p.hidden(t.Lit), Pos: t.Pos}
 	case TokTemplate, TokTemplateHead:
 		tl := &TemplateLit{}
 		p.templateParts(func(t Token) {
@@ -2633,7 +2654,7 @@ func (p *parser) objectLit() Expr {
 					x.Kind = "method"
 				}
 				f := p.function(kind, async, gen, start.Pos)
-				f.Name = x.Key.Name
+				f.Name = strings.TrimPrefix(x.Key.Name, value.HiddenPrefix)
 				x.Value = &FuncExpr{Fn: f}
 			case p.eat(TokColon):
 				x.Pos = p.cur.Pos

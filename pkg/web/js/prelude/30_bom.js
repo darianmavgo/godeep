@@ -1317,10 +1317,8 @@
         return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': Failed to read the 'name' property from 'PermissionDescriptor': The provided value '" + desc.name + "' is not a valid enum value of type PermissionName."));
       }
       const st = Object.create(PermissionStatus.prototype);
-      Object.defineProperties(st, {
-        _name: { value: String(desc.name) },
-        _state: { value: _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
-      });
+      define(st, "_name", String(desc.name));
+      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
       return Promise.resolve(st);
     }
   }
@@ -1514,8 +1512,10 @@
     pluginArray[idx] = p;
     Object.defineProperty(pluginArray, pName, { value: p, enumerable: false });
   });
-  Object.defineProperty(pluginArray, "length", { value: pdfPluginNames.length, enumerable: true });
-  Object.defineProperty(mimeTypeArray, "length", { value: pdfMimes.length, enumerable: true });
+  for (const [C, l] of [[PluginArray, pluginArray], [MimeTypeArray, mimeTypeArray]]) {
+    const n = Object.keys(l).length;
+    Object.defineProperty(C.prototype, "length", { get: Object.getOwnPropertyDescriptor({ get length() { return n; } }, "length").get, enumerable: true, configurable: true });
+  }
   g.navigator.plugins = pluginArray;
   g.navigator.mimeTypes = mimeTypeArray;
 
@@ -1867,7 +1867,9 @@
       return a.length >= 2 ? !!__cssom("supports", String(a[0]), String(a[1])) : !!__cssom("supports", String(a[0]));
     },
     escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
+    [Symbol.toStringTag]: "CSS",
   });
+  Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
   _int.__setFrameElement = (el) => define(g, "frameElement", el);
   // What getComputedStyle returns: a CSSStyleDeclaration that is read from
   // the element each time and can't be changed.
@@ -2109,16 +2111,16 @@
       define(this, "_text", String(text));
       define(this, "_type", type);
       define(this, "_sheet", null);
-      define(this, "_parent", null);
+      define(this, "_within", null);
     }
     get type() { return this._type; }
     get cssText() { return this._text; }
     set cssText(_) {}
-    get parentRule() { return this._parent; }
+    get parentRule() { return this._within; }
     get parentStyleSheet() { return this._sheet; }
     _set(text) {
       this._text = text;
-      if (this._parent) this._parent._rebuild();
+      if (this._within) this._within._rebuild();
       else if (this._sheet) this._sheet._changed(this);
     }
   }
@@ -2165,7 +2167,7 @@
     deleteRule(idx) {
       idx >>>= 0;
       if (idx >= this.cssRules.length) throw sheetFail("IndexSizeError", "deleteRule", "the index " + idx + " is greater than the length of the rule list.");
-      this._list.splice(idx, 1)[0]._parent = null;
+      this._list.splice(idx, 1)[0]._within = null;
       this._rebuild();
     }
     _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
@@ -2210,7 +2212,7 @@
     const m = /^@([\w-]+)/.exec(text);
     const r = m ? new (ruleKinds[m[1].toLowerCase()] || CSSRule)(text) : new CSSStyleRule(text);
     r._sheet = sheet;
-    r._parent = parent || null;
+    r._within = parent || null;
     return r;
   }
   let sheetCount = 0;
