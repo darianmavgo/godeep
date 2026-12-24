@@ -169,8 +169,13 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 		if _, ok := app.(interface{ ContextMenus() }); ok {
 			rightClick = nil // the app opens its own (rightclick.go)
 		}
+		var drawn func(gioapp.Times)
+		if a, ok := app.(interface{ Drawn(gioapp.Times) }); ok {
+			drawn = a.Drawn
+		}
 		lastGen := st.gen
 		err = gioapp.Run(ctx, win, gioapp.Options{
+			Drawn:      drawn,
 			Wake:       wake,
 			Drop:       drop,
 			RightClick: rightClick,

@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"sync/atomic"
+	"time"
 
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -34,6 +35,10 @@ type Window struct {
 	tabs    []*Tab
 	cur     int
 	opened  int // tabs opened from the shown one since it was shown
+	pace    pace
+	// ScreenTimes, if it is set, is how often the screen was drawn, and how long
+	// drawing and showing that took, all together: for Options.MediaLog.
+	ScreenTimes func() (frames int, drawing, showing time.Duration)
 
 	newBtn    widget.Clickable
 	searchBtn widget.Clickable // lists the open tabs
