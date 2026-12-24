@@ -115,7 +115,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 	opts := ws.DialOptions{Header: hdr, Protocols: protocols, MaxMessageBytes: maxSocketMessage}
 	store := func(http.Header) {}
 	if p.fetcher != nil {
-		opts.Dial = p.fetcher.Dial
+		opts.Dial = p.fetcher.Dialer(p.withClient(p.ctxOrBG()), u)
 		if p.fetcher.Now != nil {
 			opts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Time: p.fetcher.Now}
 		}
