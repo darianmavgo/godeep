@@ -48,6 +48,14 @@ func (h *lockHub) pump(origin, name string) {
 	})
 }
 
+// has reports whether p has a lock or waits for one.
+func (h *lockHub) has(p *Page) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	of := func(l *webLock) bool { return l.page == p }
+	return slices.ContainsFunc(h.held, of) || slices.ContainsFunc(h.waiting, of)
+}
+
 // leave gives up all that p has or waits for.
 func (h *lockHub) leave(p *Page) {
 	h.mu.Lock()

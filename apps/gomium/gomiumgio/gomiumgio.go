@@ -32,6 +32,7 @@ import (
 	house "godeep/kernel/style"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/webrtc"
 )
@@ -176,8 +177,10 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
-	departs             *departure // waits for what the page says to it
-	agreed              bool       // the page has let the tab go
+	departs             *departure        // waits for what the page says to it
+	agreed              bool              // the page has let the tab go
+	keeps               bool              // and the page it leaves can be kept
+	kept                map[int]*keptPage // by index in history
 
 	web           webState
 	signIn        signInWatch
@@ -206,8 +209,9 @@ type loaded struct {
 	pushedHistory bool
 	prevBar       string
 	rawSize       int
-	stopped       bool // before there was a page
-	live          bool // the load goes on
+	stopped       bool      // before there was a page
+	live          bool      // the load goes on
+	kept          *keptPage // that is shown again
 	err           error
 }
 
@@ -234,10 +238,11 @@ func newTab(win *Window, seat *content.Window) *Tab {
 
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
-	w.tellGone()
+	w.tellGone(false)
 	w.seat.Closed()
 	w.arrives(nil)
 	w.stop()
+	w.sweepKept(0)
 	w.web.reset()
 	w.find.reset()
 }
@@ -474,11 +479,13 @@ func (w *Tab) showPage(l loaded) {
 		return
 	}
 	w.before = nil
-	w.tellGone()
-	w.leavePage()
+	w.tellGone(w.mayKeep())
 	w.downloads.left()
 	w.usedPage()
 	w.keepPlace()
+	if !w.keep() {
+		w.leavePage()
+	}
 	w.web.reset()
 	w.find.reset()
 	w.nextBy = time.Now().Add(focusWait)
@@ -508,6 +515,13 @@ func (w *Tab) showPage(l loaded) {
 		if l.err == nil {
 			w.visited(shown)
 		}
+		if k := l.kept; k != nil {
+			w.web.focused, w.web.used, w.web.goal = k.focused, k.used, scrollGoal{y: k.y}
+			w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
+				p.Return(k.past)
+				return content.ClickResult{}
+			}, func(content.ClickResult) { w.poke() })
+		}
 	}
 }
 
@@ -534,6 +548,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.viewY = gtx.Dp(stripH)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		above(w.topBar),
+		above(w.bookmarkBar),
 		above(w.findBar),
 		layout.Flexed(1, w.content),
 		layout.Rigid(w.devToolsDrawer),
@@ -553,10 +568,12 @@ func (w *Tab) command(gtx layout.Context, name key.Name) {
 		w.bar.SetCaret(w.bar.Len(), 0)
 	case "D":
 		w.ToggleBookmark()
-	case "Y":
+	case historyKey.Name:
 		w.navigate(HistoryURL, true)
-	case "B":
+	case "O":
 		w.navigate(BookmarksURL, true)
+	case "B":
+		w.toggleBookmarkBar()
 	case "F":
 		w.OpenFind(gtx)
 	case "R":
@@ -580,12 +597,22 @@ func (w *Tab) command(gtx layout.Context, name key.Name) {
 	}
 }
 
+// historyKey opens the history: Chromium's Ctrl+H, or Cmd+Y on a Mac.
+var historyKey = func() key.Filter {
+	if onMac {
+		return key.Filter{Name: "Y", Required: key.ModShortcut}
+	}
+	return key.Filter{Name: "H", Required: key.ModShortcut}
+}()
+
 // commandFilters are the keys that do something in the window.
 func (w *Tab) commandFilters(inField bool) []event.Filter {
 	filters := []event.Filter{
 		key.Filter{Name: "L", Required: key.ModShortcut},
 		key.Filter{Name: "D", Required: key.ModShortcut},
 		key.Filter{Name: "B", Required: key.ModShortcut | key.ModShift},
+		key.Filter{Name: "O", Required: key.ModShortcut | key.ModShift},
+		historyKey,
 		key.Filter{Name: "F", Required: key.ModShortcut},
 		key.Filter{Name: "R", Required: key.ModShortcut},
 		key.Filter{Name: "U", Required: key.ModShortcut},
@@ -600,10 +627,7 @@ func (w *Tab) commandFilters(inField bool) []event.Filter {
 		key.Filter{Name: key.NameF12},
 		key.Filter{Name: "\\", Required: key.ModShortcut},
 	}
-	// These are a field's own where they redo and go by words.
-	if !inField || key.ModShortcut != key.ModCtrl {
-		filters = append(filters, key.Filter{Name: "Y", Required: key.ModShortcut})
-	}
+	// These are a field's own where they go by words.
 	if !inField || key.ModShortcutAlt != key.ModAlt {
 		filters = append(filters, key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt}, key.Filter{Name: key.NameRightArrow, Required: key.ModAlt})
 	}

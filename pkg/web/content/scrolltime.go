@@ -63,7 +63,7 @@ func lineProgress(a *css.Animation, at lineAt) (far float64, ok bool) {
 func (p *Page) follow() (moved bool) {
 	m := &p.motions
 	f := &m.follow
-	if len(m.moving) == 0 && len(f.of) == 0 || p.lastBox == nil || p.boxDirty || p.stylesDirty || p.styler == nil {
+	if len(m.moving) == 0 && len(f.of) == 0 && !m.lined || p.lastBox == nil || p.boxDirty || p.stylesDirty || p.styler == nil {
 		return false
 	}
 	if f.box == p.lastBox && f.x == p.scrollX && f.y == p.scrollY && f.scrolls == p.scroll.count && !f.styled {
@@ -109,6 +109,9 @@ func (p *Page) follow() (moved bool) {
 		}
 	}
 	f.of = is
+	if m.lined && p.followScripts() {
+		moved = true
+	}
 	if moved {
 		p.stylesDirty = true
 	}
@@ -210,11 +213,31 @@ func (p *Page) lineAt(who mover, st *css.Style, a *css.Animation, named map[stri
 	} else if who.pseudo != "" && (line.Kind == css.LineView || line.Of == "self") {
 		return out // it has no box that is known here
 	}
+	if line.Of == "nearest" && who.pseudo != "" { // the element that it is in counts
+		line.Of = "around"
+	}
+	out = p.alongLine(of, line, a.From, a.To, st.FontSize).lineAt
+	out.name = a.Name
+	return out
+}
+
+// way is where a timeline is, in px of what scrolls.
+type way struct {
+	lineAt
+	at     float64   // how far that is scrolled
+	a0, a1 float64   // the range
+	c0, c1 float64   // the whole timeline
+	in     *dom.Node // what scrolls, nil for the window
+}
+
+// alongLine finds how far something is on the timeline line of the element of, and in
+// the range there from first to second. size is the font's, for the lengths.
+func (p *Page) alongLine(of *dom.Node, line css.Timeline, first, second css.RangeEnd, size float64) (out way) {
 	ix := p.oldIndex()
 	// What scrolls: nil is the window.
 	var in *layout.Box
 	from := of
-	if line.Kind == css.LineView || line.Of == "nearest" && who.pseudo == "" {
+	if line.Kind == css.LineView || line.Of == "nearest" {
 		from = of.Up()
 	}
 	switch {
@@ -225,13 +248,13 @@ func (p *Page) lineAt(who mover, st *css.Style, a *css.Animation, named map[stri
 			if ok, _, _ := b.Scrollable(); !ok {
 				return out
 			}
-			in = b
+			in, out.in = b, of
 		}
 	default:
 		for up := from; !rootScroller(up); up = up.Up() {
 			b := ix.Box(up)
 			if ok, _, _ := b.Scrollable(); ok {
-				in = b
+				in, out.in = b, up
 				break
 			}
 		}
@@ -255,7 +278,7 @@ func (p *Page) lineAt(who mover, st *css.Style, a *css.Animation, named map[stri
 		if l.Unit == css.UnitAuto {
 			return 0
 		}
-		v, _ := css.ResolveViewport(l, st.FontSize, base, p.viewportW, p.viewportH)
+		v, _ := css.ResolveViewport(l, size, base, p.viewportW, p.viewportH)
 		return v
 	}
 	phase := func(string) (from, to float64) { return 0, room }
@@ -265,22 +288,22 @@ func (p *Page) lineAt(who mover, st *css.Style, a *css.Animation, named map[stri
 			return out
 		}
 		o, size := [2]float64{b.X, b.Y}[i]-top, [2]float64{b.W, b.H}[i]
-		first, last := o-port+px(line.Inset[1], port), o-px(line.Inset[0], port) // its start is at the far edge, and at the near one
+		near, last := o-port+px(line.Inset[1], port), o-px(line.Inset[0], port) // its start is at the far edge, and at the near one
 		phase = func(name string) (from, to float64) {
-			c0, c1 := min(first+size, last), max(first+size, last)
+			c0, c1 := min(near+size, last), max(near+size, last)
 			switch name {
 			case "contain":
 				return c0, c1
 			case "entry":
-				return first, c0
+				return near, c0
 			case "exit":
 				return c1, last + size
 			case "entry-crossing":
-				return first, first + size
+				return near, near + size
 			case "exit-crossing":
 				return last, last + size
 			}
-			return first, last + size
+			return near, last + size
 		}
 	} else if room <= 0 {
 		return out
@@ -295,7 +318,7 @@ func (p *Page) lineAt(who mover, st *css.Style, a *css.Animation, named map[stri
 		}
 		return from + px(r.At, to-from)
 	}
-	a0, a1 := end(a.From, false), end(a.To, true)
+	a0, a1 := end(first, false), end(second, true)
 	const tiny = 1.0 / 128
 	switch {
 	case at < a0-tiny:
@@ -305,7 +328,8 @@ func (p *Page) lineAt(who mover, st *css.Style, a *css.Animation, named map[stri
 	case a1 > a0:
 		out.far = max(0, (at-a0)/(a1-a0))
 	}
-	_, whole := phase("cover")
+	c0, whole := phase("cover")
+	out.at, out.a0, out.a1, out.c0, out.c1 = at, a0, a1, c0, whole
 	out.on, out.last = true, out.far >= 1 && at <= a1+tiny && math.Abs(at-whole) < 1
 	return out
 }

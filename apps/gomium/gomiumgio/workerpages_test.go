@@ -116,6 +116,7 @@ func TestPagesFromServiceWorker(t *testing.T) {
 	s, said := pagesSite(t, "1")
 	st := s.profile()
 	b := s.open(t, st, "https://app.test/start")
+	b.loadsAgain()
 	if got := b.says(said); got != "/start; /start; from ; navigate; 0; false; 200; v1" {
 		t.Errorf("the first page: %s", got)
 	}

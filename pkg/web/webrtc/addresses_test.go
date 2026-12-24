@@ -3,30 +3,28 @@ package webrtc
 import (
 	"encoding/json"
 	"net"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestHideAddress(t *testing.T) {
+	named := func(a netip.Addr) string { return "<" + a.String() + ">" }
 	for in, want := range map[string]string{
 		"": "",
-		"candidate:1 1 udp 2130706431 192.168.1.5 5000 typ host":                                            "-",
-		"candidate:1 1 udp 2130706431 fd00::5 5000 typ host":                                                "-",
+		"candidate:1 1 udp 2130706431 192.168.1.5 5000 typ host":                                            "candidate:1 1 udp 2130706431 <192.168.1.5> 5000 typ host",
+		"candidate:1 1 udp 2130706431 fd00::5 5000 typ host":                                                "candidate:1 1 udp 2130706431 <fd00::5> 5000 typ host",
 		"candidate:1 1 udp 2130706431 6f0c.local 5000 typ host":                                             "candidate:1 1 udp 2130706431 6f0c.local 5000 typ host",
 		"candidate:2 1 udp 1694498815 203.0.113.7 6000 typ srflx raddr 192.168.1.5 rport 5000 generation 0": "candidate:2 1 udp 1694498815 203.0.113.7 6000 typ srflx raddr 0.0.0.0 rport 0 generation 0",
 		"candidate:2 1 udp 1694498815 2606::7 6000 typ relay raddr fd00::5 rport 5000":                      "candidate:2 1 udp 1694498815 2606::7 6000 typ relay raddr :: rport 0",
 	} {
-		got, ok := hideAddress(in)
-		if !ok {
-			got = "-"
-		}
-		if got != want {
+		if got := hideAddress(in, named); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
 	}
 	const sdp = "v=0\r\na=candidate:1 1 udp 1 10.0.0.1 5 typ host\r\na=candidate:1 1 udp 1 x.local 5 typ host\r\na=end-of-candidates\r\n"
-	if got := hideAddresses(sdp); got != "v=0\r\na=candidate:1 1 udp 1 x.local 5 typ host\r\na=end-of-candidates\r\n" {
+	if got := hideAddresses(sdp, named); got != "v=0\r\na=candidate:1 1 udp 1 <10.0.0.1> 5 typ host\r\na=candidate:1 1 udp 1 x.local 5 typ host\r\na=end-of-candidates\r\n" {
 		t.Errorf("%q", got)
 	}
 }
@@ -94,7 +92,7 @@ func TestWholeDescription(t *testing.T) {
 	defer m.ClosePeer(id)
 	const sdp = "v=0\r\na=candidate:1 1 udp 1 10.0.0.1 5 typ host\r\n"
 	said := m.hide(id, sdp)
-	if said != "v=0\r\n" || m.whole(id, said) != sdp || m.whole(id, "v=1\r\n") != "v=1\r\n" {
+	if strings.Contains(said, "10.0.0.1") || !strings.Contains(said, ".local 5 typ host\r\n") || revealAll(said) != sdp || m.whole(id, said) != sdp || m.whole(id, "v=1\r\n") != "v=1\r\n" {
 		t.Errorf("%q %q", said, m.whole(id, said))
 	}
 }

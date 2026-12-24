@@ -146,6 +146,7 @@ func (p *Page) use1() {
 	p.usedAt.Store(now)
 	p.lastUsed.Store(now)
 	p.everUsed.Store(true)
+	p.uses.Add(1)
 }
 
 // touched notes that the user has clicked or pressed a key in the page. That

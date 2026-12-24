@@ -106,19 +106,23 @@ func (w *Tab) takeStep(d *departure) {
 	w.poke()
 }
 
-// tellGone tells the page that it is no longer shown.
-func (w *Tab) tellGone() {
+// tellGone tells the page that it is no longer shown, and that it is kept if the
+// tab may keep it and nothing else is against that.
+func (w *Tab) tellGone(mayKeep bool) {
 	ws := &w.web
+	w.keeps = false
 	if ws.away != nil {
 		ws.away.then = func() {} // too late for that
 	}
 	if !ws.has() || !w.takeBack(goneWait) || ws.page == nil || ws.page.Runtime == nil {
 		return
 	}
+	var keeps bool
 	w.runAway(0, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
-		p.Leave()
+		keeps = mayKeep && p.WhyNotKept() == ""
+		p.Leave(keeps)
 		return tickResult{}, focused
-	}, func() {})
+	}, func() { w.keeps = keeps })
 	w.takeBack(goneWait)
 }
 

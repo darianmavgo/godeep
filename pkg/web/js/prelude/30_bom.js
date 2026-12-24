@@ -670,6 +670,7 @@
     if (tabHistory) tabHistory.after = 0;
     host("pushState", url, packed || "");
   };
+  define(_int, "__historyAround", (before, after) => { if (tabHistory) { tabHistory.before = before; tabHistory.after = after; } });
   const historyState = () => {
     const e = histStack[histIdx];
     if (e.packed) try { e.state = _int.__unpackValue(e.packed); } catch (_) {}
@@ -812,10 +813,25 @@
       }, enumerable: true, configurable: false },
       valueOf: { value: Object.prototype.valueOf, enumerable: false, configurable: false },
       [Symbol.toPrimitive]: { value: undefined, enumerable: false, configurable: false },
-      ancestorOrigins: { get() { return []; }, enumerable: true, configurable: false },
+      ancestorOrigins: { get() { return around ||= stringList(host("ancestors") || []); }, enumerable: true, configurable: false },
     });
     return loc;
   }
+  // What a page is told in a list of strings.
+  class DOMStringList {
+    get length() { return this._l.length; }
+    contains(s) { return this._l.includes(String(s)); }
+    item(i) { return this._l[i >>> 0] ?? null; }
+  }
+  define(DOMStringList.prototype, Symbol.iterator, Array.prototype[Symbol.iterator]);
+  define(g, "DOMStringList", DOMStringList);
+  let around = null;
+  const stringList = _int.__stringList = (list) => {
+    const l = new DOMStringList();
+    define(l, "_l", list);
+    list.forEach((s, i) => Object.defineProperty(l, i, { value: s, enumerable: true, configurable: true }));
+    return l;
+  };
   // Assigning to window.location goes to that address ([PutForwards=href]).
   const pageLocation = makeLocation(initialURL);
   _int.__goToHash = (h) => { byPerson = true; try { pageLocation.hash = h; } finally { byPerson = false; } };
@@ -2377,9 +2393,10 @@
       if (prev) { prev.box = box; prev.x = x; prev.y = y; prev.w = w; prev.h = h; }
       if (prev && prev.hit === hit && prev.step === step) continue;
       if (prev) { prev.hit = hit; prev.step = step; } else obs._targets.set(targets[i], { box, x, y, w, h, hit, step });
-      obs._records.push(Object.assign(new IntersectionObserverEntry(), {
+      obs._records.push(newIntersection({
         target: targets[i],
         isIntersecting: hit,
+        isVisible: false,
         intersectionRatio: ratio,
         boundingClientRect: new DOMRectReadOnly(x, y, w, h),
         intersectionRect: hit ? new DOMRectReadOnly(l, t, r - l, b - t) : new DOMRectReadOnly(0, 0, 0, 0),
@@ -2401,12 +2418,12 @@
         const target = targets[i], prev = obs._targets.get(target), width = rects[4 * i + 2], height = rects[4 * i + 3];
         if (!prev || prev.width !== width || prev.height !== height) {
           obs._targets.set(target, { width, height });
-          entries.push(Object.assign(new ResizeObserverEntry(), {
+          entries.push(newResize({
             target,
             contentRect: new DOMRectReadOnly(0, 0, width, height),
-            borderBoxSize: [{ inlineSize: width, blockSize: height }],
-            contentBoxSize: [{ inlineSize: width, blockSize: height }],
-            devicePixelContentBoxSize: [{ inlineSize: width, blockSize: height }],
+            borderBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
+            contentBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
+            devicePixelContentBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
           }));
         }
       }
@@ -2434,10 +2451,22 @@
   define(_int, "__flushObservers", flushObservers);
   define(_int, "__scheduleObserverCheck", scheduleObserverCheck);
 
-  class ResizeObserverEntry {}
-  class IntersectionObserverEntry {}
-  define(g, "ResizeObserverEntry", ResizeObserverEntry);
-  define(g, "IntersectionObserverEntry", IntersectionObserverEntry);
+  // An interface that only holds values. Its attributes are on the prototype,
+  // where scripts look to see what a browser can do. Returns what makes one.
+  const record = (name, keys) => {
+    let own = null, read;
+    const made = { [name]: class {
+      #v;
+      constructor() { if (!own) throw new TypeError("Illegal constructor"); this.#v = own; }
+      static { read = (o, k) => { if (!(#v in o)) throw new TypeError("Illegal invocation"); return o.#v[k]; }; }
+    } }[name];
+    for (const k of keys) Object.defineProperty(made.prototype, k, { ...Object.getOwnPropertyDescriptor({ get [k]() { return read(this, k); } }, k), enumerable: true });
+    define(g, name, made);
+    return (v) => { own = v; try { return new made(); } finally { own = null; } };
+  };
+  const newSize = record("ResizeObserverSize", ["inlineSize", "blockSize"]);
+  const newResize = record("ResizeObserverEntry", ["target", "contentRect", "contentBoxSize", "borderBoxSize", "devicePixelContentBoxSize"]);
+  const newIntersection = record("IntersectionObserverEntry", ["time", "rootBounds", "boundingClientRect", "intersectionRect", "isIntersecting", "isVisible", "intersectionRatio", "target"]);
 
   class ResizeObserver {
     constructor(cb) { this._cb = cb; this._targets = new _int.__Targets(this); }
@@ -4594,12 +4623,32 @@
       }
     }
   }
+  // __rtcWith is the description sdp with cand, where Chromium writes it: after
+  // the a=rtcp line of its section, or the c= line if there is none.
+  function __rtcWith(sdp, cand) {
+    const lines = sdp.split("\r\n"), said = "a=" + cand.candidate;
+    let n = -1, at = -1, right = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith("m=")) {
+        if (at >= 0) break;
+        right = ++n === (cand.sdpMLineIndex ?? 0);
+      }
+      if (!right) continue;
+      if (lines[i] === said) return sdp;
+      if (/^(c=|a=rtcp:|a=candidate:)/.test(lines[i])) at = i;
+    }
+    if (at < 0) return sdp;
+    lines.splice(at + 1, 0, said);
+    return lines.join("\r\n");
+  }
   _int.__rtcIce = (pcId, candJSON) => {
     const pc = __rtcPeers.get(pcId);
     if (!pc) return;
     let cand = null;
     if (candJSON) {
       try { cand = new RTCIceCandidate(JSON.parse(candJSON)); } catch (_) {}
+      const d = pc.localDescription;
+      if (cand && cand.candidate && d) pc.localDescription = new RTCSessionDescription({ type: d.type, sdp: __rtcWith(d.sdp, cand) });
     }
     const ev = new Event("icecandidate");
     ev.candidate = cand;
@@ -4610,10 +4659,12 @@
     if (!pc) return;
     const prevConn = pc.connectionState;
     const prevIce = pc.iceConnectionState;
+    const prevGather = pc.iceGatheringState;
     if (conn) pc.connectionState = conn;
     if (ice) pc.iceConnectionState = ice;
     if (gather) pc.iceGatheringState = gather;
     // sig comes late: _described has it already.
+    if (gather && gather !== prevGather) _int.__dispatchTo(pc, new Event("icegatheringstatechange"));
     if (conn && conn !== prevConn) _int.__dispatchTo(pc, new Event("connectionstatechange"));
     if (ice && ice !== prevIce) _int.__dispatchTo(pc, new Event("iceconnectionstatechange"));
   };
@@ -4646,7 +4697,7 @@
     _int.__dispatchTo(dc, new Event("close"));
   };
   _int.__rtcTrack = () => {}; // told of when the description came, see _described
-  _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
+  _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "onicecandidateerror", "onicegatheringstatechange", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
   define(g, "RTCSessionDescription", RTCSessionDescription);
   define(g, "RTCIceCandidate", RTCIceCandidate);
   define(g, "RTCDataChannel", RTCDataChannel);
@@ -4958,7 +5009,7 @@
     get playbackStats() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._playbackStats; }
     createMediaElementSource(el) { const n = new AudioNode(this, "mediaElement", 0, 1); n.mediaElement = el; return n; }
     createMediaStreamSource(stream) { const n = new AudioNode(this, "mediaStream", 0, 1); n.mediaStream = stream; return n; }
-    createMediaStreamDestination() { const n = new AudioNode(this, "mediaStreamDest", 1, 0); n.stream = new MediaStream(); return n; }
+    createMediaStreamDestination() { const n = new AudioNode(this, "mediaStreamDest", 1, 0); n.stream = new MediaStream([new MediaStreamTrack("audio", "MediaStreamAudioDestinationNode", { settings: { sampleRate: this.sampleRate, channelCount: 2 } })]); return n; } // its track is silent: the graph has no live output
     getOutputTimestamp() { return { contextTime: this.currentTime, performanceTime: performance.now() }; }
     setSinkId(id) { this._sinkId = String(id || ""); return Promise.resolve(); }
     resume() {
@@ -5409,7 +5460,7 @@
     "RTCEncodedAudioFrame RTCEncodedVideoFrame RTCError RTCErrorEvent RTCIceTransport RTCPeerConnectionIceErrorEvent RTCPeerConnectionIceEvent " +
     "RTCRtpReceiver RTCRtpScriptTransform RTCRtpSender RTCRtpTransceiver RTCSctpTransport RTCStatsReport RTCTrackEvent RadioNodeList " +
     "ReadableByteStreamController ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader " +
-    "RelativeOrientationSensor RemotePlayback ReportBody ResizeObserverSize RestrictionTarget SVGAElement SVGAngle SVGAnimateElement SVGAnimateMotionElement " +
+    "RelativeOrientationSensor RemotePlayback ReportBody RestrictionTarget SVGAElement SVGAngle SVGAnimateElement SVGAnimateMotionElement " +
     "SVGAnimateTransformElement SVGAnimatedAngle SVGAnimatedBoolean SVGAnimatedEnumeration SVGAnimatedInteger SVGAnimatedLength SVGAnimatedLengthList " +
     "SVGAnimatedNumber SVGAnimatedNumberList SVGAnimatedPreserveAspectRatio SVGAnimatedRect SVGAnimatedString SVGAnimatedTransformList SVGAnimationElement " +
     "SVGClipPathElement SVGComponentTransferFunctionElement SVGDescElement SVGFEBlendElement SVGFEColorMatrixElement SVGFEComponentTransferElement " +

@@ -156,6 +156,19 @@ func (d *DOM) registerWrappers() {
 		}
 		return value.Value{}, nil
 	})
+	// __handler makes the function of an event attribute: of its name, its text,
+	// the page's address, the names of its parameters, the objects whose
+	// properties it can use as variables, and the element.
+	iso.RegisterHostFunc("__handler", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) < 5 || a[4].Kind() != value.KindArray {
+			return value.Value{}, nil
+		}
+		line, col := 0, 0
+		if n := id(a[5:]); n != nil {
+			line, col = int(n.Line), int(n.Col)
+		}
+		return iso.Handler(ctx, a[0].Str(), a[3].Str(), a[1].Str(), a[2].Str(), line, col, a[4].Arr().Elements)
+	})
 	// __holdNodes returns an object that keeps the nodes with the given ids.
 	iso.RegisterHostFunc("__holdNodes", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		var l []*dom.Node

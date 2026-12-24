@@ -79,6 +79,7 @@ func New(nic NIC, cfg Config) (*Stack, error) {
 	s := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, arp.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol, icmp.NewProtocol4},
+		HandleLocal:        true, // what goes to our own address doesn't leave the machine
 	})
 	mac := nic.MAC()
 	ch := channel.New(256, uint32(nic.MTU()), tcpip.LinkAddress(mac[:]))

@@ -24,6 +24,7 @@ area	http3	When HTTP/3 is tried
 area	tls	How encrypted connections begin
 area	dns	How long the address of a server is remembered
 area	cache	What is kept of the files that sites sent, so that they aren't loaded again
+area	back_forward	Which pages are kept as they were, for Back and Forward to show at once
 area	cookies	How many cookies are kept, and how long
 area	history	How long the list of visited pages is kept
 area	storage	How much sites may keep on this computer
@@ -179,6 +180,12 @@ key	history.days	used	components/history/core/browser/history_backend.h	kExpireD
 history.days	90
 key	cache.kept	used	net/http/http_cache.cc	-	whether answers are used again
 cache.kept	true
+key	back_forward.pages	used	content/browser/back_forward_cache/back_forward_cache_impl.cc	kBackForwardCacheSizeCacheSize	in each tab, the newest; Gomium keeps fewer when its memory gets short
+back_forward.pages	6
+key	back_forward.seconds	used	content/browser/back_forward_cache/back_forward_cache_impl.cc	kDefaultTimeToLiveInBackForwardCacheInSeconds	how long
+back_forward.seconds	600
+key	back_forward.no_store_seconds	used	content/browser/back_forward_cache/back_forward_cache_impl.cc	cache_control_no_store_ttl	how long if the page came with Cache-Control: no-store; a change of its cookies ends it at once
+back_forward.no_store_seconds	180
 key	cache.megabytes	partly	net/disk_cache/cache_util.cc	PreferredCacheSize	PreferredCacheSize with 2 to 20 GB free; Chromium goes by the free space, up to 320 on Windows and 1280 elsewhere
 cache.megabytes@windows	200
 cache.megabytes@macos	800
@@ -310,11 +317,11 @@ key	preference.payments.can_make_payment_enabled	not used yet	components/payment
 preference.payments.can_make_payment_enabled	true
 key	preference.autofill.gmail_otp_filling.enabled	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
 preference.autofill.gmail_otp_filling.enabled	false
-key	preference.bookmark_bar.show_on_all_tabs	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	Gomium has no bookmark bar
+key	preference.bookmark_bar.show_on_all_tabs	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	the form before preference.bookmark_bar.visibility_state, which Chromium keeps in step with it
 preference.bookmark_bar.show_on_all_tabs	false
-key	preference.bookmark_bar.visibility_state	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	1: only on the new tab page. Gomium has no bookmark bar
+key	preference.bookmark_bar.visibility_state	used	components/bookmarks/browser/bookmark_utils.cc	-	0: always, 1: only on the new tab page and if there are bookmarks, 2: never
 preference.bookmark_bar.visibility_state	1
-key	preference.bookmark_bar.show_tab_groups	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	Gomium has no bookmark bar
+key	preference.bookmark_bar.show_tab_groups	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	Gomium has no tab groups
 preference.bookmark_bar.show_tab_groups	true
 key	preference.side_panel.is_right_aligned	not used yet	chrome/browser/ui/side_panel/side_panel_prefs.cc	-	Gomium has no side panel
 preference.side_panel.is_right_aligned	true
@@ -857,6 +864,7 @@ browser_identity.os@linux	Macintosh; Intel Mac OS X 10_15_7
 navigator.platform@windows	MacIntel
 navigator.platform@linux	MacIntel
 navigator.global_privacy_control	true
+back_forward.pages	0
 client_hints.platform@windows	macOS
 client_hints.platform@linux	macOS
 client_hints.platform_version@windows	15.0.0

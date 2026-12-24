@@ -56,7 +56,7 @@ func waitGodeepData(ctx context.Context, env Env, maxWait time.Duration) (vfs.Vo
 	deadline := time.Now().Add(maxWait)
 	var readyGrace time.Time
 	for time.Now().Before(deadline) {
-		pending, hasDisk := storageBootState(env.Dev)
+		pending, hasDisk := StorageBootState(env.Dev)
 		if !pending {
 			if !hasDisk {
 				return vol, nil
@@ -90,7 +90,9 @@ func waitGodeepData(ctx context.Context, env Env, maxWait time.Duration) (vfs.Vo
 	return vol, nil
 }
 
-func storageBootState(mgr *dev.Manager) (pending, hasDisk bool) {
+// StorageBootState reports whether the driver of a disk is still starting, and
+// whether a disk is ready.
+func StorageBootState(mgr *dev.Manager) (pending, hasDisk bool) {
 	for _, s := range mgr.List() {
 		if _, ok := s.Service.(block.Device); ok && s.State == dev.Ready {
 			hasDisk = true

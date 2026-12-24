@@ -204,6 +204,13 @@ type browser struct {
 	r   *rig
 }
 
+// loadsAgain has Back and Forward load a page again: a kept one has its scripts
+// as they were (kept_test.go).
+func (b *browser) loadsAgain() {
+	f := b.win.ensureFetcher()
+	f.SetMode(f.Mode().With("back_forward.pages", "0"))
+}
+
 // open starts Gomium with what st remembers.
 func (s *webSite) open(t *testing.T, st *settings.Store, target string) *browser {
 	t.Helper()
