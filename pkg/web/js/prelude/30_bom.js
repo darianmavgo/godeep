@@ -683,47 +683,65 @@
   const historyURL = (url, name) => {
     const at = g.location;
     if (url == null) return at.href;
-    const u = new URL(String(url), at.href);
+    const u = new URL(String(url), g.document.baseURI);
     if (u.protocol !== at.protocol || u.host !== at.host || u.username || u.password) throw new DOMException("Failed to execute '" + name + "' on 'History': A history state object with URL '" + u.href + "' cannot be created in a document with origin '" + at.origin + "' and URL '" + at.href + "'.", "SecurityError");
     return u.href;
   };
-  class History {
-    constructor() { throw new TypeError("Illegal constructor"); }
-    get length() { return histStack.length; }
-    get state() { return histStack[histIdx].state; }
-    get scrollRestoration() { return scrollRestorationMode; }
-    set scrollRestoration(v) { if (v === "auto" || v === "manual") { scrollRestorationMode = v; host("scrollRestoration", v); } }
-    pushState(state, _title, url) {
+  const goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
+  const ownHistory = {
+    length: () => histStack.length,
+    state: () => histStack[histIdx].state,
+    push(state, url) {
       const next = historyURL(url, "pushState");
+      state = g.structuredClone(state);
       histStack.splice(histIdx + 1);
       histStack.push({ state, url: next });
       histIdx = histStack.length - 1;
-      const setH = locationSetFromHistory.get(g.location);
-      if (setH) setH(next);
+      goTo(next);
       host("pushState", next);
-    }
-    replaceState(state, _title, url) {
+    },
+    replace(state, url) {
       const next = historyURL(url, "replaceState");
-      histStack[histIdx] = { state, url: next };
-      const setH = locationSetFromHistory.get(g.location);
-      if (setH) setH(next);
+      histStack[histIdx] = { state: g.structuredClone(state), url: next };
+      goTo(next);
       host("replaceState", next);
-    }
-    back() { this.go(-1); }
-    forward() { this.go(1); }
-    go(delta = 0) {
-      const ni = histIdx + Number(delta);
-      if (ni >= 0 && ni < histStack.length) {
-        histIdx = ni;
-        const entry = histStack[histIdx];
-        if (entry && entry.url) {
-          const setH = locationSetFromHistory.get(g.location);
-          if (setH) setH(entry.url);
-          host("replaceState", entry.url);
-        }
-        g.dispatchEvent(new PopStateEvent("popstate", { state: entry ? entry.state : null }));
+    },
+    go(delta) {
+      const ni = histIdx + delta;
+      if (ni < 0 || ni >= histStack.length) return;
+      histIdx = ni;
+      const entry = histStack[histIdx];
+      if (entry && entry.url) {
+        goTo(entry.url);
+        host("replaceState", entry.url);
       }
+      g.dispatchEvent(new PopStateEvent("popstate", { state: entry ? entry.state : null }));
+    },
+  };
+  // historyOf is what the methods of h work on. A page may use the methods of
+  // a frame's History for its own, which it or another script has replaced: h
+  // is of another window then, and hands over its ownHistory.
+  const historyOf = (h) => {
+    if (!_int.__isFar(h)) return ownHistory;
+    let its;
+    h.scrollRestoration = (v) => { its = v; };
+    if (!its) throw new TypeError("Illegal invocation");
+    return its;
+  };
+  class History {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get length() { return historyOf(this).length(); }
+    get state() { return historyOf(this).state(); }
+    get scrollRestoration() { return scrollRestorationMode; }
+    set scrollRestoration(v) {
+      if (typeof v === "function" && _int.__isFar(v)) v(ownHistory);
+      else if (v === "auto" || v === "manual") { scrollRestorationMode = v; host("scrollRestoration", v); }
     }
+    pushState(state, _title, url) { historyOf(this).push(state, url); }
+    replaceState(state, _title, url) { historyOf(this).replace(state, url); }
+    back() { historyOf(this).go(-1); }
+    forward() { historyOf(this).go(1); }
+    go(delta = 0) { historyOf(this).go(Number(delta)); }
   }
   define(g, "History", History);
   define(g, "history", Object.create(History.prototype));
