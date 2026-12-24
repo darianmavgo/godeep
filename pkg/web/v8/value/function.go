@@ -33,6 +33,7 @@ type Function struct {
 	IsClass     bool
 	IsDerived   bool
 	Strict      bool
+	Builtin     bool // written in JavaScript by the host, which scripts are not to see
 
 	CurrentTier Tier
 	weak        *weakTable

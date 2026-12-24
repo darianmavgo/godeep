@@ -37,6 +37,7 @@ type Isolate struct {
 	frames  ignition.FramePool
 	started []started // scripts whose unused syntax trees are still there
 	shapes  *value.ShapeTree
+	shown   map[*value.Function]string // names that MarkBuiltin gave to functions without one
 
 	collation *collate.Order // of localeCompare without a language
 
@@ -425,6 +426,30 @@ func (iso *Isolate) EvalInternal(ctx context.Context, src, name string) (V, erro
 	iso.internal = true
 	defer func() { iso.internal = false }()
 	return iso.EvalNamed(ctx, src, name)
+}
+
+// CompileInternal parses a script of the host for RunInternal, which many
+// isolates may do with it at once.
+func CompileInternal(src, name string) (*ignition.Shared, error) {
+	prog, err := ast.ParseWith(src, ast.Options{})
+	if err != nil {
+		return nil, fmt.Errorf("parse: %w", err)
+	}
+	ba := ignition.CompileScript(prog, name, ast.Options{})
+	ba.Src().Internal = true
+	return ignition.Share(ba), nil
+}
+
+// RunInternal is EvalInternal for a script that is compiled already.
+func (iso *Isolate) RunInternal(ctx context.Context, s *ignition.Shared) (v V, err error) {
+	iso.internal = true
+	defer func() { iso.internal = false }()
+	defer iso.contain(iso.depth, &err)
+	defer iso.use(ctx)()
+	ba := s.Copy()
+	iso.adopt(ba)
+	iso.remember(len(ba.Src().Text), ba)
+	return ignition.Run(ctx, iso, ignition.NewClosure(ba, nil), iso.global.Self(), nil)
 }
 
 // EvalNamed is Eval for a script with a name, which stack traces show.
