@@ -53,7 +53,8 @@ From the source of Chromium 159.0.8154.113, whose files the table names; not
 from memory. `go run ./tools/modecheck` then compares a real Chrome with Gomium:
 both open the same made-up pages from a server on this computer, which writes
 down each request, the TLS and HTTP/2 handshakes, the cookies and what scripts
-see. Chrome runs without a window or sound, in a profile of its own. With
+see. Chrome runs without a window or sound, in a profile of its own. Its
+`-logs` compares what both log of their work (`BrowserLogs.md`). With
 `-write` the differences go to `pkg/web/mode/measured.txt`, whose first lines
 name the browser they were measured against.
 

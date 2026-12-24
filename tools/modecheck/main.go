@@ -7,6 +7,7 @@
 //	go run ./tools/modecheck -all            # what is the same too
 //	go run ./tools/modecheck -mode native    # another mode of Gomium
 //	go run ./tools/modecheck -write          # into pkg/web/mode/measured.txt
+//	go run ./tools/modecheck -logs           # the insides: what each does, in order (docs/os/BrowserLogs.md)
 //
 //go:debug x509usefallbackroots=1
 package main
@@ -36,7 +37,22 @@ func main() {
 	inMode := flag.String("mode", "chromium", "Gomium's mode")
 	write := flag.Bool("write", false, "write the differences to pkg/web/mode/measured.txt, for the table")
 	chromePath := flag.String("chrome", "", "Chrome's program (default: Chromium of the version that comparisons are made with)")
+	logs := flag.Bool("logs", false, "compare what both browsers log of their work: with the names of made-up pages, addresses on this computer or folders of saved pages (default: all made-up pages)")
+	out := flag.String("out", "bin/logs", "with -logs: the folder for the logs")
+	anyVersion := flag.Bool("any-version", false, "with -logs: take a Chromium that isn't the version of the mode")
+	private := flag.Bool("private", false, "with -logs: have Chromium leave the names of cookies out, as for sites that aren't made up")
+	inWindow := flag.String("session", "", "open Chromium in a window for a person to use, and log into this folder, cookies and all, until it is closed")
+	behind := flag.Bool("minimized", false, "with -session, on Windows: don't take the focus")
+	asFile := flag.String("compare", "", "with -logs: compare two logs that are there: CHROMIUM.jsonl,GOMIUM.jsonl")
 	flag.Parse()
+	if *logs || *inWindow != "" || *asFile != "" {
+		if *asFile != "" {
+			check(compareFiles(*asFile))
+			return
+		}
+		check(compareLogs(logOptions{session: *inWindow, behind: *behind, chrome: *chromePath, mode: *inMode, out: *out, anyVersion: *anyVersion, private: *private}, flag.Args()))
+		return
+	}
 	if *chromePath == "" {
 		var err error
 		*chromePath, err = webref.FindChrome()

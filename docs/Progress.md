@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-836 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+840 capabilities of 154 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -123,6 +123,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | scroll anchoring | 2026-12-23 21:24 |  |  | late banners and pictures above the window no longer push what is in it, same offsets as Chrome in 7 steps; meant for Wikipedia #Concurrency on the Mac, which I could not reproduce on Windows; hosted only so far |
 | selecting text on a page | 2026-12-23 20:13 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: drag, double-click a word, triple-click a paragraph and Cmd+A select the right text, and getSelection agrees. Not tried there: Shift+click, and pasting copied page text. |
 | service workers and caches are kept | 2026-12-24 09:58 | n/a |  | What sites install (service workers with their scripts) and put in caches stays in godeep.db when Gomium is closed: tables web_service_workers, web_caches, web_cache_entries, with room for the site of the page around a frame. All sites together have 256 MB; when that is full, the sites used longest ago that have no page open lose theirs, and one second after a page comes its worker is looked at for a new version, as in Chrome. 0.35 ms for each file of 50 kB put, 3 ms read, on the PC. Host tests, also that every older database opens; not run on the Mac. Left: a page opened in a tab does not come from its service worker, only what it loads and its frames do; Chrome's limit is a share of the disk. |
+| sessionStorage in terminal and headless sessions | 2026-12-24 10:40 |  |  | It is kept from page to page of a tab, where each navigation lost it before. Tested on the host only. |
 | shadow DOM styles and slots | 2026-12-23 19:24 |  |  | Shadow trees style their host, slots and parts, templates with shadowrootmode become shadow trees, and their pictures load with the page. MDN pages show their article and closed menus. Compared with Chrome on Windows; not run on the Mac. Left: exportparts, event retargeting |
 | sign-in forms that swap in place | 2026-12-23 18:29 | n/a |  | On the Mac (c10a0f20) Google's page takes letters typed while it loads, and its logo, field and Next look right after a reload. Still broken there: after 'Use another account' the page stays dimmed halfway through its change and takes no letters, three times of three, with no console errors. The keyboard follows a field that a page's script focuses later, and leaves one it blurs or removes. Clicks and keys on a page still loading are kept for it. Needs that fix and a real sign-in |
 | sign-in log | 2026-12-24 07:59 | n/a |  | gomium --signin-log prints what happened at the last sign-ins at Google and Facebook, from godeep.db: each request with its status and where it leads, each address of the page, console errors, which known message the page showed, the name Gomium gave and whether a program drove the window. Without anything private: no cookies, headers, bodies, names, mail addresses or codes, and of an address only the host, the path and five parameters that tell the step; the last 600 steps. Tested on a local site. Not run on Parallels or the Mac, nor with a real sign-in, which needs a person. |
@@ -294,6 +295,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | sync-cookies CDP browser cookie sync to godeep.db | 2026-12-21 22:54 |  |  | Added godev sync-cookies (--target 192.168.4.200:5640 / --db / --auto-wait) pulling authenticated cookies via CDP Network.getAllCookies into Gomium web_cookies table without logging values; verified by go test -count=3 and nofakes |
 | target names | 2026-12-15 07:41 | n/a | n/a | Canonical make targets are object-action and the old names stay as aliases. make check lists the check-* targets; check-parallels is the VM suite. godev help prints groups (build, Mac boot, Parallels, apps, watch, check, data) and says VAR=0 turns a flag off. Host test TestTargetNames passed 50x -race. Not run on Parallels or the Mac; the image was not built or installed. |
 | unattended native test loop (hwloop) | 2026-12-15 16:48 | n/a | 2026-12-15 17:19 | Confirmed unattended Antigravity (agy) loop end-to-end on 2026-12-19 09:28 (boot agy-1797690359, TestAgy PASS): godeep-hwloop.service graded log.txt and resumed agy --mode auto --resume ID -i PROMPT automatically after reboot back into Omarchy |
+
+## `cmd/gomium`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| a window of its own on a host | 2026-12-24 10:40 | n/a | n/a | gomium [URL] opens a window without the desktop. Used for a real session on Windows 11; not tried on macOS or Linux. |
 
 ## `drivers/apple/acio`
 
@@ -1204,6 +1211,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | values without spaces between them | 2026-12-24 01:10 | n/a |  | A part of a value may follow a closing bracket or quote directly, as minifiers write it; margins, grids, flex, borders and fonts written so were dropped. 31 boxes are where Chrome has them, and CNN's saved front page has its columns. |
 | wrong keywords | 2026-12-24 04:40 |  |  | A declaration with a word that its property doesn't have is dropped, for 20 properties with the words of Chromium 149; list-style and overflow give each of theirs its own word |
 
+## `pkg/web/debuglog`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| debug log of the browser | 2026-12-24 10:40 |  |  | gomium --debug-log=FILE logs requests, cookies, caching, storage, scripts, loading and the console; off by default and without private values unless --debug-log-secrets. Seen working on Windows 11, not run in godeep on Parallels or the Mac yet. |
+
 ## `pkg/web/fetch`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1540,6 +1553,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Only Chrome 159.0.8154.113 | 2026-12-24 09:12 |  |  | No longer the target: see Only Chromium 162.0.8227.0. |
 | Only Chromium 162.0.8227.0 | 2026-12-24 09:50 |  |  | FindChrome, webref and modecheck take only the local build of Chromium's own source, 162.0.8227.0, and never Google Chrome. The table is still 159's; its values come from 162 next. |
+| compare the logs of Chromium and Gomium | 2026-12-24 10:40 | n/a | n/a | modecheck -logs opens a page in Chromium 162.0.8227.0 and in Gomium and lists where their logs part; -session records a person's session in Chromium, with local storage read from its profile (session storage only if Chromium left it there); -compare takes two logs. Used on Windows 11 with five made-up pages; the storage part came after the first real session and has been seen with a local page only. |
 
 ## `tools/nofakes`
 

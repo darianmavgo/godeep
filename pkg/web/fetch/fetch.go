@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/cookies"
+	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
 	"godeep/pkg/web/wire"
 )
@@ -162,6 +163,7 @@ type Fetcher struct {
 	// included) and its response or error. It must not modify req or resp or
 	// read resp.Body; req.GetBody returns a fresh copy of the request body.
 	Observe func(req *http.Request, resp *http.Response, err error)
+	debug   *debuglog.Log // SetDebug
 
 	cacheOnce   sync.Once
 	respCache   *lruCache
@@ -235,7 +237,7 @@ func (f *Fetcher) buildClient() *http.Client {
 	} else {
 		tr.DialContext = cachedDialContext(f.dns)
 	}
-	tr.DialContext = f.conns.dial(tr.DialContext)
+	tr.DialContext = f.logDials(f.conns.dial(tr.DialContext))
 	if f.Now != nil {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
 	}
@@ -407,6 +409,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
 		toldHow := trustworthy(r2.URL) && !isWorker(meta.dest)
 		applyClientHints(r2.Header, toldHow, m, f.acceptedHintsFor(r2.URL))
+		f.logRequest(r2)
 
 		var resp *http.Response
 		var err error
@@ -456,6 +459,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					r3 := r2.Clone(r2.Context())
 					applyClientHints(r3.Header, true, m, f.acceptedHintsFor(r3.URL))
 					r2 = r3
+					f.logRequest(r2)
 					resp, err = rt.RoundTrip(r2)
 					if err == nil && resp != nil {
 						f.recordAcceptCH(r2.URL, resp.Header, r2.Header)
@@ -463,6 +467,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				}
 			}
 		}
+		f.logResponse(r2, resp, err)
 		if f.Observe != nil {
 			f.Observe(r2, resp, err)
 		}
@@ -533,6 +538,7 @@ func (f *Fetcher) SetCookieJar(jar *cookies.CookieJar) {
 	f.clientMu.Unlock()
 	if jar != nil {
 		jar.SetMode(f.Mode())
+		jar.SetDebug(f.debug)
 	}
 	// A new jar may be a different user: start the cache over.
 	f.PurgeCache()

@@ -25,6 +25,7 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/forms"
@@ -89,6 +90,7 @@ func (p *Page) AddConsole(level, text string) {
 		p.boss.AddConsole(level, text)
 		return
 	}
+	p.logConsole(level, text)
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
 	p.nextConsoleID++
@@ -686,6 +688,7 @@ func (p *Page) refreshStyles() {
 	}
 	res := p.styler.Update(p.Doc)
 	styling.Unlock()
+	p.logWork(debuglog.Style, res.Elements)
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
 	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
@@ -1545,6 +1548,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		if load.Err() == nil { // else the parser has stopped where it was
 			p.bring(nil, came)
 		}
+		p.logLoad("parsed")
 		_, _ = p.Runtime.Call("__parsed")
 	}) && all(&late, func() {
 		p.parsing = false
@@ -1552,6 +1556,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.arriving, p.scriptPrefetch = nil, nil
 		}
 		tellLinks()
+		p.logLoad("DOMContentLoaded")
 		_, _ = p.Runtime.Call("__domReady")
 		startFrames()
 
@@ -1651,6 +1656,7 @@ func (p *Page) holdLoad(n int) {
 		p.loaded = true
 		p.endPictureWait()
 		p.tellDownloads()
+		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
 	}
 }
@@ -1729,6 +1735,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 					_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
 					p.ScriptsRun++
 					p.muteErrors(resolved, from)
+					p.logScript(resolved)
 					if eerr := p.Runtime.Eval(code, resolved); eerr != nil {
 						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 					}
@@ -1882,6 +1889,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 	p.ScriptsRun++
+	p.logScript(name)
 	if err := p.Runtime.Eval(code, name); err != nil {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 	}
@@ -1936,6 +1944,7 @@ func (p *Page) layoutPage(w float64) {
 	p.useViewport()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	styling.Unlock()
+	p.logWork(debuglog.Layout, 1)
 	p.laidOut()
 	p.lastWidth = w
 	if p.roomTry < roomTries && p.fitContainers(p.lastBox) {
@@ -2399,6 +2408,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 2 {
 			k, v := fmt.Sprint(a[1]), fmt.Sprint(a[2])
 			p.localStorage[k] = v
+			p.logStorage("local", "set", k, v)
 			if p.store != nil && p.origin != "" {
 				_ = p.store.WebStorageSet(p.ctxOrBG(), p.origin, k, v)
 				return nil, nil
@@ -2409,6 +2419,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
 			delete(p.localStorage, k)
+			p.logStorage("local", "remove", k, "")
 			if p.store != nil && p.origin != "" {
 				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.origin, k)
 				return nil, nil
@@ -2416,6 +2427,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "storageClear":
+		p.logStorage("local", "clear", "", "")
 		p.localStorage = map[string]string{}
 		if p.store != nil && p.origin != "" {
 			_ = p.store.WebStorageClear(p.ctxOrBG(), p.origin)
@@ -2440,6 +2452,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			sessionMu.Lock()
 			p.sessionBucket()[fmt.Sprint(a[1])] = fmt.Sprint(a[2])
 			sessionMu.Unlock()
+			p.logStorage("session", "set", fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
 	case "sessionDel":
@@ -2447,9 +2460,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			sessionMu.Lock()
 			delete(p.sessionBucket(), fmt.Sprint(a[1]))
 			sessionMu.Unlock()
+			p.logStorage("session", "remove", fmt.Sprint(a[1]), "")
 		}
 		return nil, nil
 	case "sessionClear":
+		p.logStorage("session", "clear", "", "")
 		if p.sessionStorage != nil {
 			sessionMu.Lock()
 			p.sessionStorage[p.sessionOriginKey()] = map[string]string{}

@@ -1,0 +1,59 @@
+# Watching Chromium and Gomium do the same thing
+
+Gomium's Chromium mode is to do what Chromium does (`BrowserModes.md`). `tools/modecheck` compares what sites can see
+of the two. This compares their insides: both open the same page and log what they do, in the same words, and the first
+places where they part are listed.
+
+```
+go run ./tools/modecheck -logs                    # all made-up pages (loading cookies scripts cache fetch), about 40 s
+go run ./tools/modecheck -logs cookies            # one of them
+go run ./tools/modecheck -logs C:/saved/page.html # a saved page, or a folder with one
+go run ./tools/modecheck -logs http://localhost:8080/
+```
+
+It takes Chromium of the one version that comparisons are made with (`tools/webref/version.go`), a build of the project's
+own source and never Google Chrome, and says so if there is none; `-chrome` names another program and `-any-version`
+allows it. Each log begins with the exact name and version of its browser. Chromium runs without a window, muted, with a new profile, and twice: what its two runs don't agree on is
+chance and is not counted. The logs and `differences.txt` are in `bin/logs/PAGE/`. A program opens only pages of this computer.
+
+The list has four parts, most important first: what a page or site can tell at once (requests, statuses, scripts, errors,
+cookies), what can lead to that (cache, storage, order), how requests look (headers), and how much work it was. A
+difference that is a default value belongs in the mode table (`pkg/web/mode/modes.txt`).
+
+## A person at the window
+
+For real sites, a person uses the browser and nothing drives it:
+
+```
+go run ./tools/modecheck -session FOLDER          # Chromium in a window, logged until it is closed
+gomium --debug-log=FILE --debug-log-secrets       # Gomium's window
+go run ./tools/modecheck -compare CHROMIUM.jsonl,GOMIUM.jsonl
+```
+
+On a host, `gomium` has a window of its own, without the desktop.
+
+`-session` uses a new profile, which is deleted afterwards, and no switch that a site could notice. FOLDER gets Chromium's
+network log, trace and own log, and `chromium.jsonl` with what pages had in local storage at the end (and in session storage, if Chromium left that), which is what `-compare` reads, all compressed (`-compare` reads them so). They have
+cookies and whole addresses: FOLDER belongs in a private place, never in this repository. `-private` has Chromium leave
+the cookies out. Signing in to the browser itself brings extensions and settings along, and the log is then no longer of a plain browser.
+
+## Gomium's log
+
+`gomium --debug-log=FILE`, with or without `--headless`, writes a line of JSON for each event (`pkg/web/debuglog`):
+
+| `what` | `where` | from |
+|---|---|---|
+| `request`, `response` | method and address; headers, status, where to | `pkg/web/fetch` |
+| `cache`, `connection` | an answer that came without a server; a host | `pkg/web/fetch` |
+| `cookie`, `cookie-out` | kept or refused; sent or held back, with Chromium's word for the reason | `pkg/web/cookies` |
+| `load`, `script`, `console`, `storage`, `style`, `layout` | what the page did | `pkg/web/content` |
+
+It is off unless asked for, and then costs a nil check. Without `--debug-log-secrets` it has no values of cookies or
+storage, no bodies, and of sites that aren't on this computer only the names of parameters and the length of what could
+be a secret. In godeep it ends at 64 MB.
+
+What Chromium's logs don't have, and so isn't compared: cookies that a script set and that were refused, and values in
+storage. Chromium names no cookies that it can't read. The order is compared within one of Chromium's logs only, as their
+clocks don't agree to the millisecond.
+
+The order of headers and what TLS offers are in neither log: `go run ./tools/modecheck` without `-logs` measures both at the server.

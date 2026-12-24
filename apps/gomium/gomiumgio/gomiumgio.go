@@ -71,6 +71,8 @@ type Options struct {
 	Fullscreen *Fullscreen
 	// MediaLog is told the steps of the pages' playback: no names or addresses.
 	MediaLog func(string)
+	// OnClosed, when set, is called when the window has closed, until ctx ends.
+	OnClosed func(ctx context.Context)
 	// OnCustomize, when set, opens godeep's appearance settings.
 	OnCustomize func()
 	// AllowPopups lets scripts open windows without a click, for tests.
