@@ -295,6 +295,14 @@ func NewObjectFor(n int32, tree *ShapeTree, proto *Object) *Object {
 	return o
 }
 
+// Become makes o, which scripts may hold, what w is, which none does.
+func (o *Object) Become(w *Object) {
+	o.Moved()
+	head, weak := o.head, o.weak // what collections know it by
+	*o = *w
+	o.head, o.weak = head, weak
+}
+
 // Self returns the JavaScript value o stands for: the function or array that
 // owns it, or the object itself.
 func (o *Object) Self() Value {
