@@ -250,7 +250,7 @@ func (p *Page) CookiesSnapshot() map[string]string {
 		return out
 	}
 	if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-		raw := p.fetcher.Cookies.DocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())))
+		raw := p.fetcher.Cookies.DocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())), !p.crossSiteFrame)
 		for _, part := range strings.Split(raw, ";") {
 			part = strings.TrimSpace(part)
 			if k, v, ok := strings.Cut(part, "="); ok {
@@ -2310,7 +2310,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return "", nil
 		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-			return p.fetcher.Cookies.DocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL()))), nil
+			return p.fetcher.Cookies.DocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())), !p.crossSiteFrame), nil
 		}
 		var parts []string
 		for k, v := range p.cookies {
@@ -2324,7 +2324,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			raw := fmt.Sprint(a[1])
 			if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-				p.fetcher.Cookies.SetDocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())), raw)
+				p.fetcher.Cookies.SetDocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())), raw, !p.crossSiteFrame)
 				return nil, nil
 			}
 			if semi := strings.IndexByte(raw, ';'); semi >= 0 {
