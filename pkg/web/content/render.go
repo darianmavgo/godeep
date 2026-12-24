@@ -127,6 +127,8 @@ type Page struct {
 	loaded            bool
 	press             press
 	sel               selection
+	edits             map[*dom.Node]*edit
+	keyShift, keyCtrl bool                              // held with the key that scripts are told of
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
 	chosen            map[weak.Pointer[dom.Node]]string // the file of each picture that has several

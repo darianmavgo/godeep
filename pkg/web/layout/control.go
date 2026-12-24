@@ -87,7 +87,7 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	face := e.styleFace(st)
 	// Fields are as many letters wide as they say, by the letter x. Chrome
 	// has whole pixels for it where the font is drawn by its own rules.
-	letter, one := face.Measure("x"), face.Measure("i")
+	letter, one := face.Measure("x")-st.LetterSpacing, face.Measure("i")-st.LetterSpacing
 	if whole := st.FontSize == math.Trunc(st.FontSize); whole == (letter == one) {
 		letter = math.Round(letter)
 	}
@@ -105,7 +105,11 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 		}
 		return menuLead + w + menuArrow, face.Ascent + face.Descent + 2, true
 	case "textarea":
-		return math.Ceil(letter*float64(attrInt(n, "cols", 20)) + barWidth), strutH * float64(attrInt(n, "rows", 2)), true
+		bar := barWidth
+		if st.OverflowY == "hidden" || st.OverflowY == "clip" {
+			bar = 0
+		}
+		return math.Ceil(letter*float64(attrInt(n, "cols", 20)) + bar), strutH * float64(attrInt(n, "rows", 2)), true
 	}
 	switch strings.ToLower(strings.TrimSpace(n.Get("type"))) {
 	case "checkbox", "radio":

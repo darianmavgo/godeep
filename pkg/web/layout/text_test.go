@@ -85,7 +85,7 @@ func TestFieldText(t *testing.T) {
 	doc, styles := styled(t, `<!doctype html><body style="margin:0;text-align:center;font-size:30px"><input id="f" value="ab"><input id="b" type="submit" value="ab" style="width:100px">`)
 	root := Layout(doc, styles, nil, skia.NewFonts(), 400)
 	f, b := root.ByID("f"), root.ByID("b")
-	if r := f.Lines[0].Runs[0]; r.X > f.X+4.5 || r.Face.Size > 14 {
+	if r := f.TextLines()[0].Runs[0]; r.X > f.X+4.5 || r.Face.Size > 14 {
 		t.Errorf("the text of a field at %v is at %v, %v px high", f.X, r.X, r.Face.Size)
 	}
 	if r := b.Lines[0].Runs[0]; r.X < b.X+30 {

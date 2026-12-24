@@ -219,6 +219,9 @@ func (p *Page) SelectedText() string {
 	if f := p.frames[p.lastFocused]; f != nil && f.page != nil {
 		return f.page.SelectedText()
 	}
+	if s := p.fieldText(); s != "" {
+		return s
+	}
 	from, to, ok := p.selected()
 	if !ok {
 		return ""
@@ -409,6 +412,7 @@ func (p *Page) markSelected() {
 	if p.lastBox == nil {
 		return
 	}
+	defer p.markField()
 	sel := map[*dom.Node]layout.Selected{}
 	from, to, ok := p.selected()
 	if !ok {
@@ -587,11 +591,17 @@ func wordAt(at point) [2]point {
 		}
 		unit[j+1] = unit[j] + max(utf16.RuneLen(r), 1)
 	}
-	if i == len(text) {
-		i--
+	from, to := wordIn(text, i)
+	return [2]point{{at.n, unit[from]}, {at.n, unit[to]}}
+}
+
+// wordIn is wordAt for the character i of a text.
+func wordIn(text []rune, i int) (from, to int) {
+	if i >= len(text) {
+		i = len(text) - 1
 	}
 	if i < 0 {
-		return [2]point{at, at}
+		return 0, 0
 	}
 	kind := func(j int) int {
 		r := text[j]
@@ -614,7 +624,7 @@ func wordAt(at point) [2]point {
 		}
 		return 0
 	}
-	from, to := i, i+1
+	from, to = i, i+1
 	if k := kind(i); k != 0 {
 		for from > 0 && kind(from-1) == k {
 			from--
@@ -623,7 +633,7 @@ func wordAt(at point) [2]point {
 			to++
 		}
 	}
-	return [2]point{{at.n, unit[from]}, {at.n, unit[to]}}
+	return from, to
 }
 
 // blockAt is the whole text of the block that a place is in, up to a <br>.

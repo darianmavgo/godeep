@@ -51,6 +51,7 @@ type Box struct {
 	Rules     []Rule
 	least     float64 // the least height of its content
 	base      float64 // the baseline, when no line has it (an empty text field)
+	strut     float64 // of a field
 
 	Children  []*Box // in the order of the document
 	Lines     []Line
@@ -595,7 +596,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	switch {
 	case IsMenu(n):
 		contentH = e.layoutMenu(b, n, st, contentX, contentY, contentW, specH, heightSet)
-	case (n.Tag == "input" || n.Tag == "textarea") && len(n.Children) == 0:
+	case n.Tag == "input" || n.Tag == "textarea":
 		contentH = e.layoutInput(b, n, st, contentX, contentY, contentW, specH, heightSet)
 	case isGauge(n): // what is in it is for browsers without them
 	case tbl != nil:
@@ -749,6 +750,9 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	strutH, strutA, _ := e.strut(st)
 	face := e.styleFace(st)
 	val := n.Get("value")
+	if n.Tag == "textarea" && !n.HasAttr("value") {
+		val = n.TextContent()
+	}
 	isPlaceholder := false
 	display := val
 	col := st.Color
@@ -763,7 +767,6 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 			if st.Placeholder != nil {
 				col = st.Placeholder.Color
 				col.A = uint8(math.Round(float64(col.A) * st.Placeholder.Opacity))
-				face = e.styleFace(st.Placeholder)
 			}
 		}
 	} else if n.Tag == "input" && inType == "password" {
@@ -776,53 +779,36 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	if n.Tag == "input" {
 		b.base = lineY + strutA
 	}
-	caretOffset := 0.0
-	lineX := contentX
-	if display != "" && contentW > 0 {
-		// Clip display text to fit inside contentW.
-		var vis strings.Builder
-		w := 0.0
-		for _, r := range display {
-			s := string(r)
-			rw := face.Measure(s)
-			if w+rw > contentW && w > 0 {
-				break
-			}
-			vis.WriteRune(r)
-			w += rw
+	if isBtn {
+		if display != "" && contentW > 0 {
+			w := face.Measure(display)
+			b.Lines = []Line{{Y: lineY, H: strutH, Baseline: lineY + strutA, Runs: []Run{{
+				Text: display, X: contentX + max(0, (contentW-w)*0.5), W: w, Face: face, Color: col, Node: n,
+			}}}}
 		}
-		w = face.Measure(vis.String())
-		if vis.Len() > 0 {
-			if (isBtn || st.TextAlign == "center") && contentW > w {
-				lineX = contentX + (contentW-w)*0.5
-			} else if !isBtn && st.TextAlign == "right" && contentW > w {
-				lineX = contentX + contentW - w
-				if inType == "number" && st.Appearance != "none" && st.Appearance != "textfield" {
-					lineX = contentX + max(0, contentW-w-barWidth) // where its arrows show
-				}
-			}
-			b.Lines = []Line{{
-				Y:        lineY,
-				H:        strutH,
-				Baseline: lineY + strutA,
-				Runs: []Run{{
-					Text:  vis.String(),
-					X:     lineX,
-					W:     w,
-					Face:  face,
-					Color: col,
-					Node:  n,
-				}},
-			}}
-			if !isPlaceholder {
-				caretOffset = w
-			}
-		}
+		return ownH
 	}
+	base := st
+	if isPlaceholder {
+		in := *st
+		if st.Placeholder != nil {
+			in = *st.Placeholder
+			in.TextAlign, in.WhiteSpace = st.TextAlign, st.WhiteSpace
+		}
+		in.Color = col
+		base = &in
+	}
+	if inType == "number" && st.Appearance != "none" && st.Appearance != "textfield" {
+		contentW = max(0, contentW-barWidth) // where its arrows show
+	}
+	b.strut = strutH
+	e.fieldLines(b, n, base, display, contentX, lineY, contentW)
 	if b.Focused {
-		b.CaretX = lineX + caretOffset
-		b.CaretY = lineY
-		b.CaretH = strutH
+		if isPlaceholder {
+			display = ""
+		}
+		t := b.EditText(display)
+		b.CaretX, b.CaretY, b.CaretH = t.Caret(t.Len())
 	}
 	return ownH
 }

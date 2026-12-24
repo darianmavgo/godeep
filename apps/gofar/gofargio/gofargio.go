@@ -510,7 +510,6 @@ func (w *Tab) keys(gtx layout.Context) {
 	filters := []event.Filter{
 		key.Filter{Name: "L", Required: key.ModShortcut},
 		key.Filter{Name: "D", Required: key.ModShortcut},
-		key.Filter{Name: "Y", Required: key.ModShortcut},
 		key.Filter{Name: "B", Required: key.ModShortcut | key.ModShift},
 		key.Filter{Name: "F", Required: key.ModShortcut},
 		key.Filter{Name: "R", Required: key.ModShortcut},
@@ -522,12 +521,18 @@ func (w *Tab) keys(gtx layout.Context) {
 		key.Filter{Name: "0", Required: key.ModShortcut},
 		key.Filter{Name: "I", Required: key.ModShortcut | key.ModShift},
 		key.Filter{Name: key.NameF12},
-		key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
-		key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
 		key.Filter{Name: "\\", Required: key.ModShortcut},
 	}
+	// These are a field's own where they redo and go by words.
+	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
+	if !inField || key.ModShortcut != key.ModCtrl {
+		filters = append(filters, key.Filter{Name: "Y", Required: key.ModShortcut})
+	}
+	if !inField || key.ModShortcutAlt != key.ModAlt {
+		filters = append(filters, key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt}, key.Filter{Name: key.NameRightArrow, Required: key.ModAlt})
+	}
 	// Escape in a focused page text field is the field's (it blurs it).
-	if !(gtx.Focused(&w.web.viewTag) && w.web.typing()) {
+	if !inField {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no

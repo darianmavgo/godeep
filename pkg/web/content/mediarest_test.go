@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -18,9 +19,12 @@ var whiteVideo []byte
 // Before play the length and the first picture are there, and the player
 // then rests.
 func TestMediaBeforePlay(t *testing.T) {
+	var mu sync.Mutex
 	asked := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		asked[r.URL.Path]++
+		mu.Unlock()
 		switch r.URL.Path {
 		case "/white.mp4", "/late.mp4", "/posted.mp4":
 			http.ServeContent(w, r, "a.mp4", time.Time{}, bytes.NewReader(whiteVideo))
