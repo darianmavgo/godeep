@@ -538,11 +538,7 @@
         if (type === "module") throw new TypeError(what + "Module scripts don't support importScripts().");
         const list = urls.map((u) => { try { return new URL(String(u), at.href); } catch (_) { throw new DOMException(what + "The URL '" + u + "' is invalid.", "SyntaxError"); } });
         for (const u of list) {
-          let src = null;
-          if (u.protocol === "blob:") {
-            const b = objectURLs.get(u.href.split("#")[0]);
-            if (b instanceof Blob) src = new TextDecoder().decode(b._bytes);
-          } else src = host("worker", "import", u.href);
+          const src = host("worker", "import", u.href);
           if (typeof src !== "string") throw new DOMException(what + "The script at '" + u.href + "' failed to load.", "NetworkError");
           evalScript(src, u.href);
         }

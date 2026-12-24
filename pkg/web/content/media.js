@@ -180,12 +180,21 @@
   const urls = new Map();
   const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
   URL.createObjectURL = function createObjectURL(o) {
-    if (!(o instanceof MediaSource)) return create.call(URL, o);
+    if (!(o instanceof MediaSource)) {
+      const u = create.call(URL, o);
+      if (o instanceof Blob) media("blob", 0, u, o.type, o._bytes);
+      return u;
+    }
     const u = "blob:" + location.origin + "/" + crypto.randomUUID();
     urls.set(u, o);
     return u;
   };
-  URL.revokeObjectURL = function revokeObjectURL(u) { if (!urls.delete(String(u))) revoke.call(URL, u); };
+  URL.revokeObjectURL = function revokeObjectURL(u) {
+    u = String(u);
+    if (urls.delete(u)) return;
+    revoke.call(URL, u);
+    media("unblob", 0, u);
+  };
 
   class MediaError { constructor(code, message) { this.code = code; this.message = message; } }
   Object.assign(MediaError, { MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 });
