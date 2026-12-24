@@ -75,3 +75,69 @@ func TestWebFont(t *testing.T) {
 		t.Errorf("H spans rows %d to %d", top, bottom)
 	}
 }
+
+// lean is how far the left edge of s goes to the right for its height.
+func lean(f *Face, s string) float64 {
+	img := image.NewNRGBA(image.Rect(0, 0, 400, 400))
+	DrawText(img, f, s, 100, 300, color.NRGBA{A: 255})
+	left := func(y int) int {
+		for x := range 400 {
+			if img.NRGBAAt(x, y).A > 127 {
+				return x
+			}
+		}
+		return -1
+	}
+	top, bottom := 0, 399
+	for left(top) < 0 && top < bottom {
+		top++
+	}
+	for left(bottom) < 0 && top < bottom {
+		bottom--
+	}
+	// Away from serifs and round ends.
+	d := (bottom - top) / 3
+	top, bottom = top+d, bottom-d
+	return float64(left(top)-left(bottom)) / float64(max(bottom-top, 1))
+}
+
+// Letters of a font without an italic are leant by a quarter, as in Chrome.
+func TestSlantWithoutItalic(t *testing.T) {
+	data, err := os.ReadFile("../../woff2/testdata/Inter.var.latin.woff2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := NewFonts()
+	id := fs.AddWeb(WebFont{Family: "inter", MinWeight: 100, MaxWeight: 900})
+	if err := fs.LoadWeb(id, data); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, family, text string
+		italic             bool
+		want               float64
+	}{
+		{"upright", "inter", "l", false, 0},
+		{"web font", "inter", "l", true, 0.25},
+		{"shaped web font", "inter", "l\u0301", true, 0.25},
+	} {
+		if got := lean(fs.Face(c.family, 200, 400, c.italic), c.text); got < c.want-0.03 || got > c.want+0.03 {
+			t.Errorf("%s: leans by %.3f, want %.2f", c.name, got, c.want)
+		}
+	}
+	own := NewFonts().Face("go", 200, 400, false)
+	if got := lean(own, "l"); got != 0 {
+		t.Errorf("a built-in font: leans by %.3f upright", got)
+	}
+	own = NewFonts().Face("go", 200, 400, false)
+	own.Face.(*fallbackFace).slanted = true // as if it had no italic
+	for _, s := range []string{"l", "l\u0301"} {
+		if got := lean(own, s); got < 0.22 || got > 0.28 {
+			t.Errorf("a built-in font, %q: leans by %.3f", s, got)
+		}
+	}
+	up, it := fs.Face("inter", 20, 400, false), fs.Face("inter", 20, 400, true)
+	if a, b := up.Measure("slant"), it.Measure("slant"); a != b {
+		t.Errorf("leant it is %v wide, upright %v", b, a)
+	}
+}
