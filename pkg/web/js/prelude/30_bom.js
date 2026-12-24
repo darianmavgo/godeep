@@ -5044,14 +5044,14 @@
   const audioClosed = (what) => Promise.reject(new DOMException(`Cannot ${what} a closed AudioContext.`, "InvalidStateError"));
   class AudioContext extends BaseAudioContext {
     constructor(opts = {}) {
-      super(Number(opts.sampleRate) || 48000, 2);
+      super(Number(opts.sampleRate) || host("soundRate") || 48000, 2);
       this._state = "suspended";
       this._played = 0;
       this._waits = [];
       this._held = true;
       this._byUser = false;
       if (!barred(this)) audioRuns(this);
-      this._baseLatency = 0.005;
+      this._baseLatency = 0.01; // the 10 ms that the system takes at a time
       this._outputLatency = 0.01;
       this._sinkId = "";
       this._playbackStats = { underrunCount: 0, underrunDuration: 0, averageLatency: 0, minimumLatency: 0, maximumLatency: 0, resetLatency() {} };

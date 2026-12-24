@@ -23,6 +23,7 @@ import (
 	"unicode/utf16"
 	"weak"
 
+	"godeep/board/speakers"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/debuglog"
@@ -2608,6 +2609,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.windowHost(op, a[1:]), nil
 	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowLead", "windowShow", "windowWrite", "windowActive":
 		return p.windowHost(op, a[1:]), nil
+	case "soundRate": // of the device that a page's sound goes to
+		return speakers.DeviceRate(), nil
 	case "inlineAllowed": // an event attribute, or a javascript: address
 		return len(a) > 2 && p.inlineAllowed(nil, fmt.Sprint(a[1]), fmt.Sprint(a[2]), false), nil
 	case "codegen": // the browser's own scripts make a function of a string
