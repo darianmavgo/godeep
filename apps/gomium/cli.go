@@ -29,6 +29,7 @@ const CLIUsage = `usage: gomium [SWITCHES] [URL|PATH]
   --compare-modes[=A,B]   what two modes have otherwise (default: chromium162
                           and gomium162)
   --mode-gaps             where the browser isn't as Chromium yet
+  --mute-audio            play no sound, for a window that a script opens
   --debug-log=PATH        write what the browser does, and why, to PATH: requests,
                           cookies, cache, scripts, loading, layout; no values of
                           cookies, no bodies (tools/modecheck -logs compares it
@@ -51,6 +52,7 @@ type CLIOptions struct {
 	Timeout       time.Duration
 	Help          bool
 	SignInLog     bool
+	MuteAudio     bool
 	DebugLog      string // where to; "": none
 	DebugSecrets  bool
 	Mode          string // this time; "": the one chosen
@@ -136,6 +138,8 @@ func ParseCLIArgs(args []string) (*CLIOptions, error) {
 			}
 		case "debug-log-secrets":
 			o.DebugSecrets = true
+		case "mute-audio":
+			o.MuteAudio = true
 		case "signin-log":
 			o.SignInLog = true
 		case "help", "h":

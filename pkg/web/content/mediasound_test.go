@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"godeep/pkg/mp4"
@@ -145,5 +146,35 @@ func TestMediaLetsGoOfSound(t *testing.T) {
 	}
 	if told != 1 {
 		t.Errorf("told %d times: %v", told, p.Console)
+	}
+}
+
+// Speakers that are a little fast or slow keep their pictures, which never go
+// back or jump for that.
+func TestMediaClockFollowsSound(t *testing.T) {
+	for _, off := range []float64{-0.01, -0.0001, 0.0001, 0.01} {
+		synctest.Test(t, func(t *testing.T) {
+			const step = 20 * time.Millisecond
+			pl := &mediaPlayer{duration: -1, rate: 1, running: true, since: time.Now()}
+			heard := 60 * time.Millisecond // it began late, too
+			last, worst := time.Duration(0), time.Duration(0)
+			for i := range 60 * 50 {
+				pl.follow(heard - pl.now())
+				if now := pl.now(); now < last {
+					t.Fatalf("%v: back from %v to %v", off, last, now)
+				}
+				time.Sleep(step)
+				heard += time.Duration(float64(step) * (1 + off))
+				if last = pl.now(); i > 200 {
+					worst = max(worst, (heard - last).Abs())
+				}
+			}
+			if worst > 6*time.Millisecond {
+				t.Errorf("%v: %v apart", off, worst)
+			}
+			if pl.follow(0); pl.pull != 0 {
+				t.Errorf("%v: still pulled without sound", off)
+			}
+		})
 	}
 }
