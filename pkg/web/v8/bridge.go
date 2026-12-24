@@ -24,8 +24,23 @@ type Bridge struct {
 	// an argument that a script of the other one calls f of to with.
 	Arg func(ctx context.Context, to int, f, v V) (V, bool)
 
-	mu   sync.Mutex
-	dead [2][]V // the objects whose stand-ins have been collected
+	ids   [2]map[uint64]V // the objects that something stands for
+	count uint64
+	dead  *graves
+}
+
+// graves are the numbers of the stand-ins that have been collected. What the
+// garbage collector calls holds on to these alone, for anything of the Bridge
+// would keep both Isolates.
+type graves struct {
+	mu  sync.Mutex
+	ids [2][]uint64
+}
+
+func (g *graves) add(to int, id uint64) {
+	g.mu.Lock()
+	g.ids[to] = append(g.ids[to], id)
+	g.mu.Unlock()
 }
 
 // standIn is one that Pair has made, or a weak pointer to one.
@@ -36,15 +51,18 @@ type standIn struct {
 
 // NewBridge connects two Isolates, which are called 0 and 1.
 func NewBridge(a, b *Isolate) *Bridge {
-	br := &Bridge{iso: [2]*Isolate{a, b}}
+	br := &Bridge{iso: [2]*Isolate{a, b}, dead: &graves{}}
 	for i := range br.have {
+		br.ids[i] = map[uint64]V{}
 		br.have[i], br.syms[i] = map[V]standIn{}, map[*value.Symbol]*value.Symbol{}
 	}
 	return br
 }
 
 // Close cuts the two off from each other.
-func (b *Bridge) Close() { b.gone, b.have = true, [2]map[V]standIn{{}, {}} }
+func (b *Bridge) Close() {
+	b.gone, b.have, b.ids = true, [2]map[V]standIn{{}, {}}, [2]map[uint64]V{{}, {}}
+}
 
 // Pair makes x of the Isolate to what stands there for v of the other one.
 func (b *Bridge) Pair(to int, x, v V) {
@@ -87,22 +105,23 @@ func (b *Bridge) Into(to int, v V) V {
 	made := value.FromObject(o)
 	if !b.gone {
 		b.have[to][v] = standIn{made: weak.Make(o)}
-		value.OnCollect(made, func() {
-			b.mu.Lock()
-			b.dead[to] = append(b.dead[to], v)
-			b.mu.Unlock()
-		})
+		b.count++
+		id, dead := b.count, b.dead
+		b.ids[to][id] = v
+		value.OnCollect(made, func() { dead.add(to, id) })
 	}
 	return made
 }
 
 // forget lets go of what nothing stands for any more.
 func (b *Bridge) forget(to int) {
-	b.mu.Lock()
-	dead := b.dead[to]
-	b.dead[to] = nil
-	b.mu.Unlock()
-	for _, v := range dead {
+	b.dead.mu.Lock()
+	ids := b.dead.ids[to]
+	b.dead.ids[to] = nil
+	b.dead.mu.Unlock()
+	for _, id := range ids {
+		v := b.ids[to][id]
+		delete(b.ids[to], id)
 		if s, ok := b.have[to][v]; ok && !s.fixed.IsObject() && s.made.Value() == nil {
 			delete(b.have[to], v)
 		}
