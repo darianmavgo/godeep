@@ -365,7 +365,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			h.last++
 			mime := strings.TrimSpace(strings.ToLower(args[2].Str()))
 			b := &mediaBuffer{pl: pl, audio: strings.HasPrefix(mime, "audio/"), webm: demuxerFor(mime)}
-			b.group, b.codecs = &frameGroup{}, codecsOf(mime)
+			b.group, b.mime, b.codecs = &frameGroup{}, mime, codecsOf(mime)
 			h.bufs[h.last] = b
 			pl.notes.add("format %.120q", mime)
 			pl.mu.Lock()
@@ -442,7 +442,8 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		switch op {
 		case "changeType":
 			b.stop()
-			b.init, b.webm, b.codecs = nil, demuxerFor(args[2].Str()), codecsOf(args[2].Str())
+			b.mime = args[2].Str()
+			b.init, b.webm, b.codecs = nil, demuxerFor(b.mime), codecsOf(b.mime)
 			b.pl.notes.add("format from now on %.120q", args[2].Str())
 		case "append":
 			data := bytes(2)
@@ -454,6 +455,12 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			data := b.staged
 			b.staged = nil
 			err := b.append(data)
+			if err != nil { // once, as the element fails with it
+				err = b.explain(err)
+				if p.mediaLog != nil {
+					p.mediaLog("video: " + err.Error())
+				}
+			}
 			if !b.fed || err != nil {
 				b.fed = true
 				b.pl.notes.add("%s: append of %d bytes: %v", b.kind(), len(data), errOr(err, "ok"))
