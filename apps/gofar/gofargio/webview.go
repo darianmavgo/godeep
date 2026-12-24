@@ -191,6 +191,7 @@ func (w *Tab) pageOptions(ctx context.Context, view viewSize, f *fetch.Fetcher, 
 		Fetcher:        f,
 		Store:          w.opt.Store,
 		Window:         w.seat,
+		Hidden:         w.behind.Load(),
 		BindWebRTC:     w.opt.BindWebRTC,
 		Sound:          w.opt.Sound,
 		SoundDelay:     w.opt.SoundDelay,
@@ -825,30 +826,30 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		ws.cacheImg = image.NewNRGBA(image.Rect(0, 0, viewPx.X, viewPx.Y))
 	}
 	ws.cacheImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
-	var part image.Rectangle // of cacheImg, if no more than that is painted
+	var parts []image.Rectangle // of cacheImg, if no more than those are painted
+	whole := false
 	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
 		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, scale, ws.focused, ws.cacheScrollY)
 		if !ws.inner.part.Empty() {
-			part = ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
+			parts = append(parts, ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part))
 			ws.paints++
 		}
 		if len(ws.moved) > 0 { // the margin can wait for the end of it
 			begun := time.Now()
 			for _, r := range ws.moved {
-				part = part.Union(ws.page.PaintPart(ws.cacheImg, scale, r))
+				parts = append(parts, ws.page.PaintPart(ws.cacheImg, scale, r))
 			}
 			ws.page.MovedIn(time.Since(begun))
 		}
-		if ws.cacheScrollY != scrollPx || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused) {
-			part = ws.cacheImg.Rect
-		}
+		whole = ws.cacheScrollY != scrollPx || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused)
 	} else {
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
 		ws.paints++
-		part = ws.cacheImg.Rect
+		whole = true
 	}
-	whole := part == ws.cacheImg.Rect
-	part = part.Sub(ws.cacheImg.Rect.Min)
+	for i := range parts {
+		parts[i] = parts[i].Sub(ws.cacheImg.Rect.Min)
+	}
 	ws.cacheImg.Rect = image.Rect(0, 0, viewPx.X, viewPx.Y)
 
 	ws.box = ws.page.LayoutBox(viewCSSW, ws.focused)
@@ -867,7 +868,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	if whole {
 		ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
 	} else {
-		ws.cacheOp = ws.cacheOp.Changed(part)
+		ws.cacheOp = ws.cacheOp.Changed(parts...)
 	}
 	ws.cacheValid = true
 	ws.dirtyLayout = false

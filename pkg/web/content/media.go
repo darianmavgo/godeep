@@ -1095,10 +1095,12 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		shown = false // the poster stays until it plays
 	}
 	if shown {
-		p.frameDirty = true
 		if p.picture(pl.node) != image.Image(pl.pic) {
 			p.Replaced[pl.node] = pl.pic
 			p.boxDirty = true
+		}
+		if p.boxDirty || !p.redrawn(pl.node) {
+			p.frameDirty = true
 		}
 	}
 
@@ -1178,7 +1180,9 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 		return
 	}
 	pl.node.Media = &m
-	p.frameDirty = true
+	if !p.redrawn(pl.node) {
+		p.frameDirty = true
+	}
 }
 
 // decode decodes pictures a little ahead of the clock until ctx ends.

@@ -590,7 +590,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		}
 	}
 drained:
-	wf := !p.unseen && p.Runtime.WantsFrame()
+	wf := !p.hidden && p.Runtime.WantsFrame()
 	p.Runtime.Tick(wf)
 	if title, _ := p.Doc.Title(); title != "" {
 		p.Title = title

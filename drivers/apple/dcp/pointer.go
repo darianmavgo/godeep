@@ -212,7 +212,7 @@ func (s *screen) swapPointer(ctx context.Context) error {
 	if s.front < 0 {
 		return nil
 	}
-	if err := s.submit(ctx, s.front, s.frontW, s.frontH, s.frontStride, image.Rectangle{}); err != nil {
+	if err := s.submit(ctx, s.front, s.frontW, s.frontH, s.frontStride, gpu.Areas{}); err != nil {
 		return err
 	}
 	s.ptrSwaps++

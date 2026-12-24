@@ -201,3 +201,51 @@ func TestSecurityPopupWritten(t *testing.T) {
 		t.Errorf("tab %d is shown", b.win.cur)
 	}
 }
+
+// A page knows when its tab is behind another, and has no animation frames
+// there; so do its frames.
+func TestPageBehindKnows(t *testing.T) {
+	s := newWebSite(t)
+	const note = `<script>let frames = 0; const step = () => { frames++; requestAnimationFrame(step); }; step();
+		window.log = [document.visibilityState]; document.addEventListener("visibilitychange", (e) => log.push(document.visibilityState + document.hidden + document.hasFocus() + frames));
+		let bubbled = 0; addEventListener("visibilitychange", () => bubbled++);</script>`
+	s.page("app.test/in", `<!doctype html>`+note)
+	s.page("app.test/", `<!doctype html><title>App</title><iframe id=f src="/in"></iframe>`+note)
+	b := s.open(t, s.profile(), "https://app.test/")
+	b.title("App")
+	read := func(i int, expr string) string {
+		w := b.win.tabs[i]
+		if w.WebPage() == nil {
+			return ""
+		}
+		v, _ := w.web.page.EvalConsole(expr)
+		return strings.Trim(v, "\"")
+	}
+	if !b.wait(5*time.Second, func() bool {
+		return read(0, "frames > 3 && f.contentWindow.log.length === 1 && log.join()") == "visible"
+	}) {
+		t.Fatalf("shown, the page has %s", read(0, "log.join()"))
+	}
+	b.win.openTab("https://app.test/", true)
+	if !b.wait(5*time.Second, func() bool {
+		return read(0, "log.length + ' ' + f.contentWindow.log.length + ' ' + bubbled") == "2 2 1"
+	}) {
+		t.Fatalf("behind, the page has %s", read(0, "log.join()"))
+	}
+	if got := read(0, "log[1]"); !strings.HasPrefix(got, "hiddentruefalse") {
+		t.Errorf("behind, the page has %s", got)
+	}
+	was := read(0, "frames")
+	b.never("animation frames behind another tab", func() bool { return read(0, "frames") != was })
+	b.win.selectTab(0)
+	if !b.wait(5*time.Second, func() bool {
+		return strings.HasPrefix(read(0, "log[2] || ''"), "visiblefalsetrue") && read(0, "frames") != was
+	}) {
+		t.Errorf("shown again, the page has %s", read(0, "log.join()"))
+	}
+	b.win.openTab("https://app.test/", false)
+	at := b.win.cur + 1
+	if !b.wait(5*time.Second, func() bool { return read(at, "String(window.log && log[0])") == "hidden" }) {
+		t.Errorf("a tab opened behind has %s", read(at, "log.join()"))
+	}
+}

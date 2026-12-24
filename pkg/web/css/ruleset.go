@@ -97,6 +97,7 @@ type RuleSet struct {
 func NewRuleSet(rules []Rule) *RuleSet {
 	rs := indexRules(rules)
 	rs.feat.collect(rules)
+	rs.feat.anchors = newAnchors(rs.feat.has)
 	return rs
 }
 
@@ -250,8 +251,9 @@ type features struct {
 	empty compoundSet
 	// has are compounds with :has(), with it (full) and without.
 	has        []hasCompound
-	hasSibling bool // some :has() looks at following siblings
-	siblings   bool // some selector uses + or ~
+	anchors    *anchors // of has
+	hasSibling bool     // some :has() looks at following siblings
+	siblings   bool     // some selector uses + or ~
 	// state are compounds with :hover and the like, without what else about
 	// them can change unseen.
 	state     map[string][]stateCompound // by their id, class or tag
@@ -372,25 +374,18 @@ func (f *features) collect(rules []Rule) {
 		f.attr[k] = u
 	}
 	for i := range rules {
-		f.selector(&rules[i].Sel, 0, topLevel)
+		f.selector(&rules[i].Sel, 0, false)
 	}
 }
 
-// Where a compound stands: in a rule's own selector; as the only compound of
-// an argument of :not(), :is() or :where(), a condition on the same element;
-// in an argument that also looks at earlier siblings, which the compound that
-// holds it is noted for (features.moved); or in a longer argument, which
-// reaches other elements.
-const (
-	topLevel = iota
-	inArgument
-	inSiblingArgument
-	inLongArgument
-)
-
 // selector notes what sel tests. outer is the use of the compound that holds
 // this selector as an argument.
-func (f *features) selector(sel *Selector, outer featUse, level int) {
+//
+// A compound that is alone in an argument of :not(), :is() or :where() is a
+// condition on the same element, and the compound that holds it covers it.
+// Those of a longer argument are about other elements. They count like those
+// of a rule's own selector, for all that the compound holding them does.
+func (f *features) selector(sel *Selector, outer featUse, alone bool) {
 	last := len(sel.Parts) - 1
 	for i := range sel.Parts {
 		u := outer
@@ -408,18 +403,13 @@ func (f *features) selector(sel *Selector, outer featUse, level int) {
 		c := &sel.Parts[i]
 		if i > 0 && (sel.Combs[i-1] == '+' || sel.Combs[i-1] == '~') {
 			f.siblings = true
-			switch level {
-			case topLevel:
-				f.moved.add(strip(*c, isMoving), u&useBelow != 0)
-			case inLongArgument:
-				f.opaque = true
-			}
+			f.moved.add(strip(*c, isMoving), u&useBelow != 0)
 		}
-		f.compound(c, u, level)
+		f.compound(c, u, alone)
 	}
 }
 
-func (f *features) compound(c *Compound, u featUse, level int) {
+func (f *features) compound(c *Compound, u featUse, alone bool) {
 	if c.ID != "" {
 		f.id[c.ID] |= u
 	}
@@ -438,32 +428,13 @@ func (f *features) compound(c *Compound, u featUse, level int) {
 			continue
 		}
 		for j := range p.Args {
-			l := max(level, inArgument)
-			if amongSiblings(&p.Args[j]) {
-				l = max(level, inSiblingArgument)
-			} else if len(p.Args[j].Parts) > 1 {
-				l = inLongArgument
-			}
-			f.selector(&p.Args[j], u, l)
+			f.selector(&p.Args[j], u, len(p.Args[j].Parts) == 1)
 		}
 	}
-	if level != inArgument {
-		f.stateful(*c, u)
-	}
-	switch level {
-	case inArgument:
+	if alone {
 		return // the compound holding the argument covers it
-	case inSiblingArgument:
-		if anyPseudo(*c, isEmpty) || anyPseudo(*c, isHas) {
-			f.opaque = true
-		}
-		return
-	case inLongArgument:
-		if anyPseudo(*c, isMoving) || anyPseudo(*c, isEmpty) || anyPseudo(*c, isHas) {
-			f.opaque = true
-		}
-		return
 	}
+	f.stateful(*c, u)
 	below := u&useBelow != 0
 	if anyPseudo(*c, isMoving) {
 		f.moved.add(strip(*c, isMoving), below)
