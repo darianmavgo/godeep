@@ -172,7 +172,10 @@ func ParseXML(s, mime string) *Node {
 			at.Children = append(at.Children, &Node{Type: TypeComment, Text: "?" + t.Target + " " + string(t.Inst) + "?", Parent: at, Owner: doc})
 		case xml.Directive:
 			if f := strings.Fields(string(t)); len(f) > 1 && f[0] == "DOCTYPE" && at == doc {
-				at.Children = append(at.Children, &Node{Type: TypeDoctype, Tag: f[1], Parent: doc, Owner: doc})
+				d := NewDoctype(doc, "", "", "")
+				name, public, system := readDoctype(string(t))
+				d.Tag, d.Parent = name, doc
+				at.Children = append(at.Children, d.doctype(public, system))
 			}
 		}
 	}
@@ -264,7 +267,7 @@ func (n *Node) writeXML(b *strings.Builder, ns string, known []string) {
 			b.WriteString("<!--" + t + "-->")
 		}
 	case TypeDoctype:
-		b.WriteString("<!DOCTYPE " + n.Tag + ">")
+		b.WriteString(n.markup())
 	case TypeElement:
 		b.WriteString("<" + n.Tag)
 		if i := strings.IndexByte(n.Tag, ':'); i < 0 {

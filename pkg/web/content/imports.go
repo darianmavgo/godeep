@@ -371,7 +371,5 @@ func usableStyle(h http.Header, quirks, own bool) (ok, refused bool) {
 	return kind == "" || kind == "application/x-unknown-content-type" || quirks && own, false
 }
 
-// quirky reports whether the document has no doctype.
-func quirky(doc *dom.Node) bool {
-	return doc != nil && !slices.ContainsFunc(doc.Children, func(n *dom.Node) bool { return n.Type == dom.TypeDoctype })
-}
+// quirky reports whether the document is in quirks mode.
+func quirky(doc *dom.Node) bool { return doc.Quirks() }

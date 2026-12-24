@@ -261,7 +261,16 @@ func shallow(doc, parent *Node, n *html.Node) *Node {
 	case html.CommentNode:
 		return &Node{Type: TypeComment, Text: n.Data, Parent: parent, Owner: doc}
 	case html.DoctypeNode:
-		return &Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}
+		var public, system string
+		for _, a := range n.Attr {
+			switch a.Key {
+			case "public":
+				public = a.Val
+			case "system":
+				system = a.Val
+			}
+		}
+		return (&Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}).doctype(public, system)
 	default:
 		return nil
 	}

@@ -46,6 +46,7 @@ type DOM struct {
 	host     Host
 	doc      *dom.Node
 	bridges  []*Bridge // to the frames that scripts use the documents of
+	above    *Bridge   // to the page around this one, likewise
 	nodes    nodeTable
 	selCache map[string][]css.Selector
 
@@ -417,6 +418,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return nil, errors.New("no such node")
 		}
 		return []any{nodeTypes[n.Type], n.Tag, n.NS}, nil
+	case "doctype": // [name, public name, system name]
+		return []any{n.Tag, n.Attr["public"], n.Attr["system"]}, nil
+	case "newDoctype":
+		return d.ID(dom.NewDoctype(d.owner(node(0)), toStr(arg(1)), toStr(arg(2)), toStr(arg(3)))), nil
+	case "quirks":
+		return n.Quirks(), nil
+	case "mayInsert": // what insert would say
+		if err := n.CheckInsert(node(1), node(2)); err != nil {
+			return nil, asDOMError(err)
+		}
+		return nil, nil
 	case "parent":
 		return d.ID(n.Parent), nil
 	case "children":
@@ -942,7 +954,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "contains":
 		return n != nil && n.Contains(node(1)), nil
 	case "compare":
-		return compareDocumentPosition(n, node(1)), nil
+		at := compareDocumentPosition(n, node(1))
+		if at&1 != 0 && d.ID(n) > d.ID(node(1)) { // in no order, but the same one from both sides
+			at ^= 6
+		}
+		return at, nil
 	case "matches", "closest", "qs", "qsa":
 		selStr := toStr(arg(1))
 		if strings.Contains(selStr, ":valid") || strings.Contains(selStr, ":invalid") || strings.Contains(selStr, ":user-") {

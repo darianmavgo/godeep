@@ -670,21 +670,25 @@
   // What media.js wants to know of: (element, what, more).
   let onMedia = null;
   // alike is whether two nodes are equal with all that is in them; the order
-  // of attributes doesn't count.
+  // of attributes doesn't count. Either may be a node of a frame.
+  const attrsOf = (n) => (n[ID] ? rawD("attrs", n[ID]) : [...n.attributes].flatMap((a) => [a.name, a.value]));
+  const childrenOf = (n) => (n[ID] ? kidsOf(n) : [...n.childNodes]);
   const alike = (a, b) => {
     for (const todo = [[a, b]]; todo.length;) {
       [a, b] = todo.pop();
       if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return false;
-      if (a.nodeType !== 1 && a.nodeType !== 11) { if (!a.isEqualNode(b)) return false; continue; }
+      if (a.nodeValue !== b.nodeValue) return false;
+      if (a.nodeType === 10 && (a.publicId !== b.publicId || a.systemId !== b.systemId)) return false;
+      if (a.nodeType !== 1 && a.nodeType !== 9 && a.nodeType !== 11) continue;
       if (a.nodeType === 1) {
         if (a.namespaceURI !== b.namespaceURI || a.prefix !== b.prefix) return false;
-        const p = rawD("attrs", a[ID]), q = rawD("attrs", b[ID]);
+        const p = attrsOf(a), q = attrsOf(b);
         if (p.length !== q.length) return false;
         const had = new Map();
         for (let i = 0; i < q.length; i += 2) had.set(q[i], q[i + 1]);
         for (let i = 0; i < p.length; i += 2) if (had.get(p[i]) !== p[i + 1]) return false;
       }
-      const x = kidsOf(a), y = kidsOf(b);
+      const x = childrenOf(a), y = childrenOf(b);
       if (x.length !== y.length) return false;
       for (let i = x.length; i--;) todo.push([x[i], y[i]]);
       if (a.localName === "template" && a.content && b.content) todo.push([a.content, b.content]);
@@ -789,6 +793,7 @@
     removeChild(c) {
       if (farThis(this)) return this.removeChild(c);
       checkNode(this);
+      if (farThis(c)) { const there = _int.__movedTo(this); if (there) return there.removeChild(c); }
       need(c, "removeChild");
       if (rawD("parent", c[ID]) !== this[ID]) throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError");
       const wasConnected = c[NT] === 1 && registry.size > 0 && rawD("connected", c[ID]);
@@ -828,14 +833,18 @@
       return old;
     }
     cloneNode(deep = false) { if (farThis(this)) return this.cloneNode(deep); const c = wrap(rawD("clone", checkNode(this), !!deep)); upgradeCopy(c); return c; }
-    contains(o) { const id = checkNode(this); return o != null && rawD("contains", id, idOf(o)); }
-    compareDocumentPosition(o) { return rawD("compare", checkNode(this), need(o, "compareDocumentPosition")); }
+    contains(o) { const id = checkNode(this); return o != null && rawD("contains", id, farThis(o) ? _int.__farID(o) : idOf(o)); }
+    compareDocumentPosition(o) {
+      if (farThis(o)) {
+        const id = _int.__farID(o);
+        if (id) return rawD("compare", checkNode(this), id);
+      }
+      return rawD("compare", checkNode(this), need(o, "compareDocumentPosition"));
+    }
     isSameNode(o) { return this === o; }
     isEqualNode(o) {
       checkNode(this);
-      if (!o || o.nodeType !== this.nodeType) return false;
-      if (this.nodeType === 1 || this.nodeType === 11) return alike(this, o);
-      return this.nodeName === o.nodeName && this.nodeValue === o.nodeValue;
+      return !!o && alike(this, o);
     }
     normalize() {
       for (const c of kidsOf(this)) {
@@ -1003,9 +1012,9 @@
     constructor(data = "") { return made(g.document.createComment(String(data)), new.target); }
   }
   class DocumentType extends Node {
-    get name() { return rawD("info", checkNode(this))[1]; }
-    get publicId() { return ""; }
-    get systemId() { return ""; }
+    get name() { return rawD("doctype", checkNode(this))[0]; }
+    get publicId() { return rawD("doctype", checkNode(this))[1]; }
+    get systemId() { return rawD("doctype", checkNode(this))[2]; }
   }
   mix(DocumentType, childNode);
   class DocumentFragment extends Node {
@@ -3732,6 +3741,7 @@
       const was = this.collapsed;
       let ref = isText(sc) ? sc : sc.childNodes[this.startOffset] || null;
       const parent = ref ? ref.parentNode : sc;
+      if (idOf(n)) call("mayInsert", idOf(parent), idOf(n), idOf(ref));
       const so = this.startOffset;
       if (isText(sc)) {
         ref = sc.splitText(so);
@@ -3970,7 +3980,7 @@
     get visibilityState() { return unseen ? "hidden" : "visible"; }
     get hidden() { return unseen; }
     get webkitHidden() { return unseen; }
-    get compatMode() { return this.doctype ? "CSS1Compat" : "BackCompat"; }
+    get compatMode() { return rawD("quirks", checkNode(this)) ? "BackCompat" : "CSS1Compat"; }
     get characterSet() { return charset(); }
     get charset() { return charset(); }
     get inputEncoding() { return charset(); }
@@ -4019,7 +4029,7 @@
     get implementation() {
       if (this[IMPL]) return this[IMPL];
       const made = {
-        createHTMLDocument: (title) => { const d = otherDocument(call("parseDocument", "<!DOCTYPE html><html><head><title></title></head><body></body></html>")); if (title !== undefined) d.title = title; return d; },
+        createHTMLDocument: (title) => { const d = otherDocument(call("parseDocument", "<!DOCTYPE html><html><head>" + (title === undefined ? "" : "<title></title>") + "</head><body></body></html>")); if (title !== undefined) d.title = title; return d; },
         createDocument: (ns, name, type) => {
           anyXML = true;
           const d = otherDocument(rawD("newXML", ns === HTML_NS ? "application/xhtml+xml" : ns === SVG_NS ? "image/svg+xml" : "application/xml"));
@@ -4028,11 +4038,9 @@
           return d;
         },
         createDocumentType: (name, pub, sys) => {
-          const q = (s) => (/"/.test(s) ? "'" + s + "'" : '"' + s + '"'); pub = String(pub ?? ""); sys = String(sys ?? "");
-          const d = otherDocument(call("parseDocument", "<!DOCTYPE " + name + (pub ? " PUBLIC " + q(pub) + " " + q(sys) : sys ? " SYSTEM " + q(sys) : "") + ">")), t = d.doctype;
-          if (!t) return { nodeType: 10, name, publicId: pub, systemId: sys };
-          t.remove();
-          return g.document.adoptNode(t);
+          name = String(name);
+          if (/[\0\t\n\f\r >]/.test(name)) throw new DOMException("Failed to execute 'createDocumentType' on 'DOMImplementation': The provided doctype name ('" + name + "') contains an invalid character.", "InvalidCharacterError");
+          return wrap(rawD("newDoctype", this[ID], name, String(pub), String(sys)));
         },
         hasFeature: () => true,
       };

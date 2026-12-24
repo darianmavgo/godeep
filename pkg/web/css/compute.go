@@ -2504,15 +2504,7 @@ func isQuirksMode(n *dom.Node) bool {
 			}
 		}
 	}
-	if doc == nil || doc.Type != dom.TypeDocument || doc.IsXML() {
-		return false
-	}
-	for _, c := range doc.Children {
-		if c.Type == dom.TypeDoctype {
-			return false
-		}
-	}
-	return true
+	return doc.Quirks()
 }
 
 // textBox reads the text-box property: "normal", or which sides are trimmed

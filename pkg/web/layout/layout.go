@@ -288,17 +288,7 @@ type engine struct {
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
 }
 
-func isQuirksDoc(doc *dom.Node) bool {
-	if doc == nil || doc.Type != dom.TypeDocument || doc.IsXML() {
-		return false
-	}
-	for _, c := range doc.Children {
-		if c.Type == dom.TypeDoctype {
-			return false
-		}
-	}
-	return true
-}
+func isQuirksDoc(doc *dom.Node) bool { return doc.Quirks() }
 
 func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {
 	return e.boundsAt(y, h, left, right, false)

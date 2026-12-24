@@ -143,9 +143,13 @@ func fastParseHTML(s string) (*Node, bool) {
 				if gt < 0 {
 					return nil, false
 				}
+				name := strings.ToLower(strings.TrimSpace(s[i+9 : i+9+gt]))
+				if name != "html" { // maybe one with more to it
+					return nil, false
+				}
 				dt := arena.alloc()
 				dt.Type = TypeDoctype
-				dt.Tag = strings.ToLower(strings.TrimSpace(s[i+9 : i+9+gt]))
+				dt.Tag = name
 				dt.Parent = stack[len(stack)-1]
 				dt.Owner = doc
 				stack[len(stack)-1].Children = append(stack[len(stack)-1].Children, dt)

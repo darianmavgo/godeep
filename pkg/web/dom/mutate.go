@@ -214,6 +214,9 @@ func (n *Node) nodeName() string {
 	return n.Tag
 }
 
+// CheckInsert says why child can't be put before ref in n, or nil.
+func (n *Node) CheckInsert(child, ref *Node) error { return n.checkInsert(child, ref, nil) }
+
 // checkInsert is the DOM standard's "ensure pre-insertion validity", where
 // replacing is the child that the insertion will take the place of.
 func (n *Node) checkInsert(child, ref, replacing *Node) error {
