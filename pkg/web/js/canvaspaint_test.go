@@ -47,6 +47,7 @@ func TestCanvasPaints(t *testing.T) {
 		{"whole circle backwards", `ctx.arc(20, 15, 10, 0, 2 * Math.PI, true); ctx.fill()`, "20,15: 0 0 0 255|20,8: 0 0 0 255"},
 		{"points", `ctx.rect(0, 0, 10, 10); const hits = [ctx.isPointInPath(5, 5), ctx.isPointInPath(10, 10), ctx.isPointInPath(11, 5), ctx.isPointInStroke(0.2, 5), ctx.isPointInStroke(5, 5)];
 			ctx.fillStyle = hits.join() === "true,true,false,true,false" ? "lime" : "red"; ctx.fillRect(0, 0, 9, 9)`, "5,5: 0 255 0 255"},
+		{"text of several letters", `ctx.font = "40px sans-serif"; ctx.fillText("l.", 0, 25)`, "5,5: 0 0 0 255|14,5: 0 0 0 0"},
 		{"turned text", `ctx.font = "20px sans-serif"; ctx.translate(20, 0); ctx.rotate(Math.PI / 2); ctx.fillText("\u2014\u2014\u2014", 0, 0);
 			let n = 0; const d = ctx.getImageData(20, 0, 15, 30).data; for (let y = 5; y < 25; y++) { let row = 0; for (let x = 0; x < 15; x++) row += d[(y * 15 + x) * 4 + 3]; if (row > 0) n++; }
 			ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = n === 20 ? "lime" : "red"; ctx.fillRect(0, 0, 5, 5)`, "2,2: 0 255 0 255"},

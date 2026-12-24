@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-975 capabilities of 162 drivers and subsystems: 268 confirmed native, 10 seen on Parallels.
+979 capabilities of 162 drivers and subsystems: 268 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1074,7 +1074,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| BMP | 2026-12-24 15:58 | n/a |  | Own BMP decoder: 1 to 32 bits, bit masks, alpha, RLE4, RLE8 and RLE24, OS/2 headers. Many files didn't show before. The same as Chromium 162 on 95 of its 96 test files at the last comparison; the last one, which must fail, was changed after that. Color profiles in BMP are not read |
+| BMP | 2026-12-24 15:58 | n/a |  | Own BMP decoder: 1 to 32 bits, bit masks, alpha, RLE4, RLE8 and RLE24, OS/2 headers. Many files didn't show before. All 96 test files are the same as in Chromium 162. Color profiles in BMP are not read |
 | pictures of moving files | 2026-12-24 15:06 | n/a |  | Decodes the pictures of GIF, animated WebP, PNG and AVIF one at a time from the file. Compared with Chromium 162's ImageDecoder on 61 of its test files: pictures, times and loop counts agree except one PNG with a damaged color table. GIFs whose first picture is smaller than the screen have the right size; animated WebP showed nothing before |
 
 ## `pkg/prores`
@@ -1110,6 +1110,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | VP8 video | 2026-12-24 04:06 | n/a |  | A decoder in plain Go (key pictures from golang.org/x/image/vp8, prediction from earlier pictures added), which Gomium's pages play VP8 WebM with. Every picture of 11 libvpx clips is libvpx's own, checked by checksum. About 1 ms a 304x224 picture on the PC. Not tried on the Mac. Left: it decodes on one core |
 | damaged pictures are refused | 2026-12-24 14:38 |  |  | Partitions that are empty, cut short or read past their end are an error as in libvpx and Chromium 162; before, a wrong picture was shown. The reference clips decode as before |
+| encoder | 2026-12-24 17:01 | n/a |  | VP8 encoder in Go: intra and inter pictures with motion search, holds the bitrate, 1280x720 in 14 ms on the PC. Our decoder and Chromium 162 read it. Left: golden and altref pictures, more than one thread |
 
 ## `pkg/vp9/soft`
 
@@ -1154,6 +1155,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Media element loading and text tracks | 2026-12-24 05:34 | n/a |  | video and audio choose what to load, fail, reload and fire events in the standard's order, and have text tracks: <track> with WebVTT, cues, their events and pauseOnExit. web-platform-tests media-elements: 683 of the 786 subtests that Chrome passes on the same PC, was 454. A page with a captions track writes what it writes in Chrome (TestTextTracks). window.event is there too. Cues aren't drawn yet. Not tried on YouTube or on the Mac |
 | Media in hidden frames | 2026-12-24 07:43 | n/a |  | A frame whose page may not play while it can't be seen (allow=media-playback-while-not-visible 'none') stops its videos when it is hidden or has no size, and refuses play() then, as in Chrome: framehidden.go. web-platform-tests of it: 75 of 76, 4 before. Not on the Mac yet |
 | Media player before and between sources | 2026-12-23 22:43 |  |  | play() and currentTime before there is a source count, removeAttribute('src') and load() let go of the old MediaSource, onsourceopen-style handlers are called, duration is known before any data; expected values are Chrome's (TestMediaBeforeSource); not seen on the Mac |
+| MediaRecorder | 2026-12-24 17:01 | n/a |  | MediaRecorder, BlobEvent, captureStream of canvases and of video and audio elements: VP8, Opus and PCM in WebM and Matroska, with Chromium 162's events, states and error texts. Chromium 162 plays the files to the end. Not tested with a real camera or microphone, needs the Mac. Left: VP9, AV1 and MP4 (isTypeSupported says no), a canvas's alpha, and Web Audio renders no sound, so a recorded graph is silent |
 | MediaSource as in Chrome | 2026-12-24 04:25 | n/a |  | Checks, errors, event order, append windows, sequence mode, live ranges and durations of MediaSource and SourceBuffer follow the standard and Chrome: 445 of the 601 web-platform-tests of media-source that Chrome passes pass on the PC, up from 172. A segment whose tracks aren't those the type names is an error now. Not tried on the Mac. Left: MediaSource in workers, MP3 and AAC streams, and what needs H.264, which the PC has no decoder for |
 | MediaSource in workers | 2026-12-24 06:37 | n/a |  | A dedicated worker can make a MediaSource, fill it and hand it to a video element of the page (MediaSource.handle, srcObject). web-platform-tests media-source: 515 of the 601 subtests that Chrome passes, 445 before; most of the rest need H.264, which this PC can't play in Gomium. Its messages and events are Chrome's on a page of our own but for the end after a decode error, where the seek to a shorter duration still finishes (TestMediaSourceInWorker). play() promises now settle even if the playing event pauses. Not tried on YouTube or on the Mac |
 | Opus sound | 2026-12-23 19:32 |  |  | WebM and MP4 with Opus (one or two channels) play in the page through pion/opus, within 84 dB of libopus at most bitrates and never under 29 dB; canPlayType takes WebM, MediaSource still MP4 only. Host tests and fuzzing on the PC; not tested on the Mac's speakers; needs TestPageFiles there. WebM files over 32 MB don't play, and over 4 MB show no picture before play |
@@ -1396,6 +1398,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | canvas paint: gradients, patterns, shadows, dashes and blending | 2026-12-24 09:55 |  |  | Canvas 2D paints gradients, patterns, shadows, dashes and all blend modes, and answers isPointInPath: 2,854 of the 3,471 canvas web tests pass, 2,094 before. Left: ctx.filter, very wide arcs, color spaces, transferred OffscreenCanvas. Not run on Parallels or the Mac. |
 | canvas pictures | 2026-12-22 21:57 |  | 2026-12-22 22:02 | drawImage draws images, canvases, bitmaps and video frames (it did nothing), and OffscreenCanvas and createImageBitmap work, so fonts.google.com's page fills in, on Windows and on the M1 Pro with c9bc82c5. Pictures of other origins can't be read back, and a page's canvases hold 512 MB at most. Video into a canvas has no test. Gradients and patterns are still one colour |
 | canvas shapes and long element lists | 2026-12-23 14:14 |  |  | Filling a canvas shape looks only at the sides that cross each line, and gives the same pixels as the plain method on 3,000 random shapes: the Chart.js app of Speedometer 3.1 takes 20% less time on the PC. A list from getElementsByTagName with more than 16 elements is read without running script for each element. Not run on Parallels or the Mac |
+| canvas text of several letters | 2026-12-24 17:00 | n/a |  | Text on a canvas showed parts of its last letter in place of the others, no 45 as 55 55: the font draws each letter in the same mask, which is copied now. Not seen on the Mac yet |
 | canvas: Display P3 | 2026-12-24 14:38 |  |  | A canvas with colorSpace display-p3 converts colors, pictures, patterns, getImageData and putImageData as Chromium 162 does (compared on 20 cases). Left: color(display-p3 ...) outside sRGB is cut to sRGB, and saved files have sRGB colors without a profile |
 | cheaper DOM changes | 2026-12-23 08:08 |  |  | A change asks only the mutation observers above it instead of all of them, in Chrome's order, and changes or measurements of elements outside the page no longer lay it out. YouTube's video page did 9.8 s of work instead of 11.5 with the first part, one run each on Windows. Nodes taken out of a watched tree are not watched until the task ends, as Chrome does; not run on the Mac yet |
 | classes of a page as in Chromium 162 | 2026-12-24 12:58 |  |  | Parents, lengths and constructor errors of a page's classes come from Chromium 162's interface files (pkg/web/js/classes.go): of 965 classes 4 have another parent (268 before) and 1 another length (195 before); 22 are missing on purpose. Tested on Windows, not run on Parallels or the Mac |
@@ -1672,6 +1675,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | pure-Go WebM/MKV EBML demuxer for hardware AVD playback | 2026-12-21 07:39 |  |  | Added streaming pure-Go EBML/Matroska/WebM demuxer (pkg/webm) supporting VP9/H.264/HEVC/AAC, Xiph/fixed/EBML lacing, and unknown-size clusters, wired into apps/sh/video.go (openMediaIndex) so .webm and .mkv play natively via hardware AVD + speakers; 5x pkg/webm + 3x sh tests, nofakes, go vet, and applem1 build pass; pending native .webm/.mkv playback test |
+| writer | 2026-12-24 17:01 | n/a |  | WebM and Matroska files, whole with length and index or in parts as they come. Read back by our reader and by Chromium 162 |
 
 ## `pkg/yuv`
 
