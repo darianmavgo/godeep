@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-692 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+693 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -342,6 +342,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | VP9 decode | 2026-12-16 15:44 | n/a | 2026-12-16 15:44 | All 242 pictures of 10 clips exactly software's, with 10 bits, tiles, segments, lossless and references of another size; 3.26 ms per 1080p picture. A damaged stream resets the decoder and the next one is right. Temporal segment prediction without new segment data has no clip. |
 | pictures in cached memory | 2026-12-16 15:19 | n/a | 2026-12-16 15:33 | Picture buffers get their device addresses from a list of free ranges. They were made from the low 32 bits of the physical address, which two buffers can share now that the heap may use more than 4 GB: the second one was refused, so its picture wasn't decoded. All three codecs use this. The list has host tests; the driver builds, not yet run on the Mac with it. |
 | recovery from damaged streams | 2026-12-16 15:35 | n/a | 2026-12-16 15:33 | A damaged H.264 and a damaged H.265 stream each stopped the decoder; it was reset after 500 ms and decoded every later clip exactly. The rest of the damaged stream is given up, not resumed at the next key picture. |
+| sees only its own memory | 2026-12-24 02:38 | n/a |  | The decoder's DART mapped the whole DMA region, so a scratch buffer that is too small (the sizes aren't documented) let it write into other drivers' rings and page tables. Now each buffer is mapped by itself, with 64 KB after it whose contents are checked when it is freed, then an unmapped guard. lsdev and dmesg tell of a buffer that is too small. Suspected cause of the two resets in VP9 on 2026-12-24, not confirmed. Host tests of the check only: needs the self test TestAVD and VP9 playback on the Mac. |
 
 ## `drivers/apple/ave`
 
