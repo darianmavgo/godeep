@@ -39,7 +39,8 @@ type Styler struct {
 	shared   map[shareKey]*Style // styles by the rules that made them
 
 	filter     ancestorFilter
-	inShadow   dom.State   // that rules in shadow trees ask for
+	inShadow   dom.State // that rules in shadow trees ask for
+	restyling  bool
 	context    bool        // a rule in a shadow tree asks what is around its host
 	containers []*dom.Node // also of shadow trees
 	settling   int         // how many of the elements around got their room only now
@@ -129,8 +130,7 @@ type record struct {
 	animated, tick    bool   // Animate changed it; it must do so again
 	frames            []stepFrames
 	self, below, next uint64 // hashes of the names selectors test, by use
-	rest              uint64 // below without the classes
-	class             string
+	was               was    // what they were made of
 	kids              []*dom.Node
 	has               uint64 // which RuleSet.feat.has compounds match
 	need              restyle
@@ -188,6 +188,8 @@ func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 			all = true
 		}
 	}
+	s.restyling = true // the document stays as s.has knows it
+	defer func() { s.restyling = false }()
 	if all {
 		s.rebuild(root, inherit)
 	} else if root.StyleMarks != 0 {
@@ -278,6 +280,17 @@ func (s *Styler) retryHas(n *dom.Node, rec *record) {
 	if bits == rec.has {
 		return
 	}
+	if need == restyleTree && rec.need != restyleTree {
+		var of []*about
+		for i := range s.rs.feat.has {
+			if h := &s.rs.feat.has[i]; h.below && (bits^rec.has)&(1<<(i&63)) != 0 {
+				of = append(of, &h.subject)
+			}
+		}
+		if s.restyleSubjects(n, of) {
+			need = restyleSelf
+		}
+	}
 	rec.has = bits
 	rec.need = max(rec.need, need)
 	if s.rs.feat.siblings && n.Parent != nil {
@@ -352,7 +365,7 @@ func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
 			if s.context {
 				rec.need = restyleTree
 			}
-			self, below, next, rest := s.names(c)
+			self, below, next := s.names(c)
 			if self != rec.self || below != rec.below || next != rec.next {
 				s.mutated = append(s.mutated, c)
 				if s.has != nil {
@@ -360,11 +373,12 @@ func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
 					s.has.add(c)
 				}
 				rec.need = max(rec.need, restyleSelf)
-				if below != rec.below && (rest != rec.rest || rec.need == restyleTree || !s.restyleUnder(c, rec.class)) {
+				if below != rec.below && (rec.need == restyleTree || !s.renamed(c, &rec.was)) {
 					rec.need = restyleTree
 				}
 				siblings = siblings || next != rec.next
-				rec.self, rec.below, rec.next, rec.rest, rec.class = self, below, next, rest, c.Get("class")
+				rec.self, rec.below, rec.next = self, below, next
+				s.remember(c, &rec.was)
 				if rec.placedAt != 0 {
 					s.place(c, rec)
 				}
@@ -408,6 +422,9 @@ func (s *Styler) place(n *dom.Node, rec *record) {
 		default:
 			need = restyleNone
 		}
+	}
+	if need == restyleTree && rec.need != restyleTree && s.moved(n) {
+		need = restyleSelf
 	}
 	rec.need = max(rec.need, need)
 	rec.placed, rec.placedBelow, rec.placedAt = self, below, s.gen
@@ -453,9 +470,8 @@ func (s *Styler) forget(n *dom.Node) {
 var nameSeed = maphash.MakeSeed()
 
 // names hashes the attributes of n that selectors test: on n itself, on an
-// ancestor, and on an earlier sibling of the element they style. rest is below
-// without its classes.
-func (s *Styler) names(n *dom.Node) (self, below, next, rest uint64) {
+// ancestor, and on an earlier sibling of the element they style.
+func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
 	f := &s.rs.feat
 	put := func(u featUse, h uint64) {
 		if u != 0 {
@@ -476,11 +492,7 @@ func (s *Styler) names(n *dom.Node) (self, below, next, rest uint64) {
 		case "class":
 			eachClass(v, func(c string) {
 				if u := f.class[c]; u != 0 {
-					h := maphash.String(nameSeed, c) * 17
-					put(u, h)
-					if u&useBelow != 0 {
-						rest -= h
-					}
+					put(u, maphash.String(nameSeed, c)*17)
 				}
 			})
 		case "id":
@@ -490,9 +502,9 @@ func (s *Styler) names(n *dom.Node) (self, below, next, rest uint64) {
 		}
 	}
 	if n.State&f.stateUsed != 0 {
-		f.eachState(n, func(sc *stateCompound) { put(sc.u, sc.hash*uint64(sc.bits&n.State)) })
+		f.eachState(n, n.State, func(sc *stateCompound) { put(sc.u, sc.hash*uint64(sc.bits&n.State)) })
 	}
-	return self, below, next, rest + below
+	return self, below, next
 }
 
 // Uses reports whether some rule asks for one of these states.

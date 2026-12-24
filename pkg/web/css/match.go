@@ -202,6 +202,9 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	case "is", "where":
 		return MatchAnyScope(p.Args, n, scope)
 	case "has":
+		if rec, _ := n.StyleRec.(*record); rec != nil && rec.s.restyling {
+			return rec.s.hasAny(p.Args, n)
+		}
 		return matchHas(p.Args, n)
 	case "dir":
 		return directionOf(n) == p.Words[0]
