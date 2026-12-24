@@ -177,6 +177,7 @@ type Page struct {
 	keyAgain          bool
 	blobs             map[string]bool                   // the addresses scripts made for blobs and still hold
 	keyPressed        *dom.Node                         // the space bar is down on it
+	Held              Held                              // the keys that are down while the mouse does something
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
 	NewTab            bool                              // the press or release has the keys that open links in a new tab
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed

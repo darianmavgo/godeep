@@ -185,7 +185,7 @@ func (p *Page) clickByKey(n *dom.Node, res *ClickResult) {
 	}
 	stopped := false
 	if p.Runtime != nil && p.JSDOM != nil {
-		v, _ := p.Runtime.Call("__clickByKey", p.JSDOM.ID(n))
+		v, _ := p.Runtime.Call("__clickByKey", p.JSDOM.ID(n), p.keyShift, p.keyCtrl)
 		stopped = v == true
 	}
 	res.Changed = p.ConsumeDOMChanged() || res.Changed

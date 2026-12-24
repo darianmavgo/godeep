@@ -336,7 +336,25 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		}
 		// <label> forwards activation to its associated input.
 		if cur.Tag == "label" {
-			if ctl := p.labelTarget(cur); ctl != nil {
+			if ctl := p.labelTarget(cur); ctl != nil && !byLabel {
+				if disabledField(ctl) {
+					return res
+				}
+				_, _, marked := p.selected()
+				if marked = marked && p.selectable(target); marked && p.sel.clicks < 2 {
+					return res // the mouse has selected its text
+				}
+				if _, _, _, _, shown := p.Rect(ctl); shown && !marked && ctl != currentFocus && takesFocus(ctl) {
+					p.dispatchFocus(currentFocus, ctl)
+					res.Focus, res.Changed, currentFocus = ctl, true, ctl
+				}
+				if p.Runtime != nil && p.JSDOM != nil {
+					v, _ := p.Runtime.Call("__clickLabelled", p.JSDOM.ID(ctl))
+					res.Changed = p.ConsumeDOMChanged() || res.Changed
+					if p.consumePending(&res) || v == true {
+						return res
+					}
+				}
 				cur, byLabel = ctl, true
 			}
 		}
@@ -355,10 +373,6 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			return res
 		}
 		if cur.Tag == "select" || cur.Tag == "option" { // the press did it, but for a label
-			if byLabel && !disabledField(cur) && cur != currentFocus {
-				p.dispatchFocus(currentFocus, cur)
-				res.Focus, res.Changed = cur, true
-			}
 			return res
 		}
 		if cur.Tag == "input" {
@@ -367,17 +381,8 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				if disabledField(cur) {
 					return res
 				}
-				if byLabel && cur != currentFocus {
-					p.dispatchFocus(currentFocus, cur)
-					res.Focus = cur
-				}
 				if p.Runtime != nil && p.JSDOM != nil {
-					// The click event has changed it already. A label sends
-					// its control a click of its own.
-					if byLabel {
-						_, _ = p.Runtime.Call("__clickByID", p.JSDOM.ID(cur))
-						p.ConsumeDOMChanged()
-					}
+					// The click event has changed it already.
 					p.Changed()
 					res.Changed = true
 					p.consumePending(&res)
@@ -441,6 +446,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			if strings.HasPrefix(rawHref, "#") {
 				if y, ok := p.goToFragment(rawHref[1:]); ok {
 					res.ScrollTo = &y
+					p.focusFragment(rawHref[1:], currentFocus, &res)
 				}
 				return res
 			}
@@ -457,6 +463,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				if frag, same := sameDocFragment(p.URL, abs); same {
 					if y, ok := p.goToFragment(frag); ok {
 						res.ScrollTo = &y
+						p.focusFragment(frag, currentFocus, &res)
 						return res
 					}
 				}
@@ -854,6 +861,7 @@ func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, deta
 		"screenX": cx, "screenY": cy, "offsetX": ox, "offsetY": oy,
 		"movementX": mx, "movementY": my, "button": 0, "buttons": buttons,
 		"detail": detail, "which": 1,
+		"shiftKey": p.Held.Shift, "ctrlKey": p.Held.Ctrl, "altKey": p.Held.Alt, "metaKey": p.Held.Meta,
 		"pointerId": 1, "pointerType": "mouse", "isPrimary": true, "pressure": pressure, "width": 1, "height": 1,
 	}
 	b, _ := json.Marshal(m)
@@ -884,6 +892,7 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 		return changed
 	}
 	if f := p.press.frame; f != nil && f.page != nil { // all of the way is its own, also outside of it
+		f.page.Held = p.Held
 		if f.page.MouseMove(docX-p.press.dx, docY-p.press.dy) {
 			f.layout()
 			p.frameDirty = true
@@ -903,7 +912,11 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 		p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
 		return p.ConsumeDOMChanged()
 	}
-	if _, f, x, y := p.frameAt(docX, docY); f != nil && f.page.MouseMove(x, y) {
+	_, f, x, y := p.frameAt(docX, docY)
+	if f != nil {
+		f.page.Held = p.Held
+	}
+	if f != nil && f.page.MouseMove(x, y) {
 		f.layout()
 		p.frameDirty = true
 	}

@@ -1348,7 +1348,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 			}
 			w.scrollWheel(deltaCSS)
 		case pointer.Move:
-			ws.mouse.at, ws.mouse.in, ws.mouse.moved = e.Position, true, true
+			ws.mouse.at, ws.mouse.in, ws.mouse.moved, ws.mouse.held = e.Position, true, true, held(e.Modifiers)
 		case pointer.Leave:
 			ws.mouse.in, ws.mouse.moved = false, true
 		case pointer.Press:
@@ -1358,12 +1358,12 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				docY := float64(e.Position.Y)/scale + scrollY
 				extend, newTab := e.Modifiers.Contain(key.ModShift), e.Modifiers.Contain(key.ModShortcut)
 				w.click(docX, docY, e.Modifiers, nil, func(p *content.Page, x, y float64, focused *dom.Node) content.ClickResult {
-					p.Extend, p.NewTab = extend, newTab
+					p.Extend, p.NewTab, p.Held = extend, newTab, held(e.Modifiers)
 					return p.Press(x, y, focused)
 				})
 			}
 		case pointer.Drag: // the way of the mouse while its button is down
-			ws.mouse.at, ws.mouse.in, ws.mouse.moved = e.Position, true, true
+			ws.mouse.at, ws.mouse.in, ws.mouse.moved, ws.mouse.held = e.Position, true, true, held(e.Modifiers)
 		case pointer.Release, pointer.Cancel:
 			if !ws.pressed {
 				return
@@ -1375,11 +1375,16 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 					p.CancelPress()
 					return content.ClickResult{}
 				}
-				p.NewTab = e.Modifiers.Contain(key.ModShortcut)
+				p.NewTab, p.Held = e.Modifiers.Contain(key.ModShortcut), held(e.Modifiers)
 				return p.Release(docX, docY, focused)
 			}, func(res content.ClickResult) { w.applyWebResult(res, e.Modifiers) })
 		}
 	}
+}
+
+// held is mods for the events of a page.
+func held(mods key.Modifiers) content.Held {
+	return content.Held{Shift: mods.Contain(key.ModShift), Ctrl: mods.Contain(key.ModCtrl), Alt: mods.Contain(key.ModAlt), Meta: mods.Contain(key.ModCommand) || mods.Contain(key.ModSuper)}
 }
 
 // scrollWheel scrolls by what a wheel or a trackpad sent.
@@ -1811,6 +1816,7 @@ func (w *Tab) clearWebHover() {
 type mouseAt struct {
 	at        f32.Point
 	in, moved bool
+		held content.Held
 	scrollY   float64 // of the page when it was last told or found moved
 	since     time.Time
 }
@@ -1871,7 +1877,9 @@ func (w *Tab) updateWebHover(docX, docY float64) {
 	}
 	// Pages see the mouse as in Chrome: trusted pointer/mouse move, over and
 	// out events.
+	keys := ws.mouse.held
 	w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
+		p.Held = keys
 		return content.ClickResult{Changed: p.MouseMove(docX, docY)}
 	}, func(content.ClickResult) { w.showHover(docX, docY) })
 }
