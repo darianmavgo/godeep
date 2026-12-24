@@ -196,7 +196,19 @@ func baseline(b *Box, st *css.Style) (float64, bool) {
 }
 
 // lineBaseline is the baseline of the last, or first, line in b.
-func lineBaseline(b *Box, last bool) (float64, bool) {
+func lineBaseline(b *Box, last bool) (y float64, ok bool) {
+	y, ok = lineBaselineIn(b, last)
+	l := &b.leans[0]
+	if last {
+		l = &b.leans[1]
+	}
+	if *l = (lean{asked: true, ok: ok}); ok {
+		l.at = y - b.Y
+	}
+	return y, ok
+}
+
+func lineBaselineIn(b *Box, last bool) (float64, bool) {
 	if b.base != 0 {
 		return b.base, true
 	}

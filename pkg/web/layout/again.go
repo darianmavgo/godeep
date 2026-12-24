@@ -1,0 +1,350 @@
+package layout
+
+import (
+	"image"
+	"math"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/raster"
+)
+
+// A style that changes in one place rarely moves the rest of the page. Again
+// lays out a box around it as the last layout did. If what is around that box
+// would learn nothing new from it (its size, its margins, its baseline and the
+// widths it asks for are what they were), the rest of the layout holds.
+
+// call is how a layout laid out a box.
+type call struct {
+	x, y, cbW, cbH     float64
+	fill, inFlow, item bool
+	many               bool       // it was also laid out in another way, to measure it
+	mixed              bool       // floats or lines around it, or what it leaves to be placed, tie it to them
+	as                 *css.Style // the style it was laid out with
+	own                *css.Style // the style that it has
+	at                 [4]float64 // x, y, w and h, before what is around it moved or stretched it
+	margin             [4]float64 // then
+}
+
+// memory is what a layout knows for the next one that lays out a part of it.
+type memory struct {
+	doc      *dom.Node
+	viewport float64
+	asked    map[intrKey]asked
+	widths   map[*dom.Node][]intrKey // the keys of asked, by node
+	tops     map[*dom.Node]knownTop
+	counts   bool // it has counters or quotes
+	times    int
+}
+
+// asked is a width that was asked for, in a box that is room wide.
+type asked struct{ w, room float64 }
+
+// leastItemWidth is minContentWidth without the width that n is given.
+func (e *engine) leastItemWidth(n *dom.Node, cbW float64) float64 {
+	key := e.widthKey(n, cbW, true)
+	key.free = true
+	if v, ok := e.intrCache[key]; ok {
+		return v.w
+	}
+	v := e.minContentWidthUncached(n, cbW, false)
+	e.intrCache[key] = asked{v, cbW}
+	return v
+}
+
+// layoutBlock lays out n in a box that is cbW wide and cbH high (or less than
+// 0), with its margins at x, y.
+func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
+	if n == nil {
+		return nil
+	}
+	if len(e.calls) == cap(e.calls) {
+		e.calls = make([]call, 0, 64)
+	}
+	e.calls = append(e.calls, call{x: x, y: y, cbW: cbW, cbH: cbH, fill: e.fill == n, inFlow: e.inFlow == n, item: e.item == n,
+		as: e.style(n), mixed: len(e.floats) > 0 || e.clamp != nil})
+	c := &e.calls[len(e.calls)-1]
+	floats, pending := len(e.floats), len(e.pending)
+	b := e.layoutBlockIn(n, x, y, cbW, cbH)
+	if b == nil {
+		return nil
+	}
+	c.mixed = c.mixed || len(e.floats) != floats || len(e.pending) != pending
+	if was := e.laid[n]; was != nil {
+		c.many = was.many || !c.like(was)
+	}
+	e.laid[n] = c
+	c.at, c.margin = [4]float64{b.X, b.Y, b.W, b.H}, b.Margin
+	b.from = c
+	return b
+}
+
+// like reports whether c and o give the same box, but for its place.
+func (c *call) like(o *call) bool {
+	if c.cbW != o.cbW || c.cbH != o.cbH || c.fill != o.fill || c.inFlow != o.inFlow || c.item != o.item || c.mixed != o.mixed {
+		return false
+	}
+	a, b := c.as, o.as
+	return a == b || a.Width == b.Width && a.MinWidth == b.MinWidth && a.MaxWidth == b.MaxWidth && a.FlexBasis == b.FlexBasis &&
+		a.Height == b.Height && a.MinHeight == b.MinHeight && a.MaxHeight == b.MaxHeight && a.Margin == b.Margin && a.Padding == b.Padding && a.BorderWidth == b.BorderWidth
+}
+
+// each calls do for b and the boxes in it, until it returns false.
+func (b *Box) each(do func(*Box) bool) bool {
+	if b == nil {
+		return true
+	}
+	if !do(b) {
+		return false
+	}
+	for i := range b.Lines {
+		for j := range b.Lines[i].Runs {
+			if r := &b.Lines[i].Runs[j]; r.Box != nil && !r.Box.each(do) {
+				return false
+			}
+		}
+	}
+	for _, c := range b.Children {
+		if !c.each(do) {
+			return false
+		}
+	}
+	return true
+}
+
+// settled notes the styles that the boxes in b have in the end.
+func (b *Box) settled() {
+	b.each(func(b *Box) bool {
+		if b.from != nil {
+			b.from.own = b.Style
+		}
+		return true
+	})
+}
+
+func (e *engine) remember(doc *dom.Node, viewport float64) *memory {
+	return &memory{doc: doc, viewport: viewport, asked: e.intrCache, tops: e.tops, counts: e.contents != nil}
+}
+
+// found is a box that could be laid out again.
+type found struct {
+	box     *Box
+	size    int  // how many boxes are in it
+	twice   bool // the element has others
+	columns bool // it is in columns, which part it
+}
+
+// Again brings root, the layout of a page, up to date after only the styles of
+// the elements in changed have changed. It returns the boxes that it laid out
+// again. If ok is false the page needs another layout, and root is of no use.
+func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, focused *dom.Node, changed []css.Move) (parts []*Box, ok bool) {
+	if root == nil || root.known == nil || len(changed) > 256 {
+		return nil, false
+	}
+	m := root.known
+	if m.times++; m.times > 1000 {
+		return nil, false // it holds on to pseudo-elements that are gone
+	}
+	around := map[*dom.Node]*found{}
+	for _, c := range changed {
+		if c.Old == nil || c.New == nil || m.counts && renumbers(c, styles) {
+			return nil, false
+		}
+		for n := c.Node.Up(); n != nil; n = n.Up() {
+			if around[n] != nil {
+				break
+			}
+			around[n] = &found{}
+		}
+	}
+	all := survey(root, around, false)
+	if m.widths == nil {
+		m.widths = make(map[*dom.Node][]intrKey, len(m.asked))
+		for k := range m.asked {
+			m.widths[k.node] = append(m.widths[k.node], k)
+		}
+	}
+	done := map[*dom.Node]bool{}
+	spent := 0
+next:
+	for _, c := range changed {
+		for n := c.Node.Up(); n != nil; n = n.Up() {
+			if done[n] {
+				continue next
+			}
+		}
+		for n := c.Node.Up(); ; n = n.Up() {
+			if n == nil {
+				return nil, false
+			}
+			f := around[n]
+			if f.box == nil || f.twice || f.columns {
+				continue
+			}
+			if spent += f.size; spent > all/2 {
+				return nil, false // another layout is as cheap
+			}
+			e := newEngine(m.doc, styles, replaced, fonts, m.viewport, focused)
+			if e.again(f.box, m) {
+				done[n] = true
+				parts = append(parts, f.box)
+				break
+			}
+		}
+	}
+	Stack(root)
+	return parts, true
+}
+
+// survey finds the boxes of the elements in around, and counts those in b.
+func survey(b *Box, around map[*dom.Node]*found, columns bool) (size int) {
+	if b == nil {
+		return 0
+	}
+	in := columns || b.Style != nil && inColumns(b.Style)
+	size = 1
+	for i := range b.Lines {
+		for j := range b.Lines[i].Runs {
+			size += survey(b.Lines[i].Runs[j].Box, around, in)
+		}
+	}
+	for _, c := range b.Children {
+		size += survey(c, around, in)
+	}
+	if b.Node != nil && !b.Anon {
+		if f := around[b.Node]; f != nil {
+			f.twice = f.box != nil
+			f.box, f.size, f.columns = b, size, columns
+		}
+	}
+	return size
+}
+
+// renumbers reports whether c may change what counters and quotes say further
+// on in the page.
+func renumbers(c css.Move, styles map[*dom.Node]*css.Style) bool {
+	if c.Renumbers() {
+		return true
+	}
+	if (c.Old.Display == "none") == (c.New.Display == "none") {
+		return false
+	}
+	var counts func(n *dom.Node) bool
+	counts = func(n *dom.Node) bool {
+		if st := styles[n]; st != nil && st.Counts() {
+			return true
+		}
+		for _, k := range n.Children {
+			if counts(k) {
+				return true
+			}
+		}
+		return n.ShadowRoot != nil && counts(n.ShadowRoot)
+	}
+	return counts(c.Node)
+}
+
+// lean is an answer of lineBaseline, from the top of the box.
+type lean struct {
+	asked, ok bool
+	at        float64
+}
+
+// steady reports whether nothing in b sticks to something further out.
+func steady(b *Box) bool {
+	return b.each(func(b *Box) bool { return !b.held && (b.Style == nil || b.Style.Position != "sticky") })
+}
+
+// again lays out what is in old as it was laid out before, and reports whether
+// that made no difference to what is around it.
+func (e *engine) again(old *Box, m *memory) bool {
+	c, n := old.from, old.Node
+	if c == nil || c.many || c.mixed || c.own != e.style(n) || isTable(c.own) || tablePart(c.own.Display) || byContent(c.own) || // what is around it asks in other ways too
+		old.W != c.at[2] || old.H != c.at[3] || !steady(old) {
+		return false
+	}
+	for _, k := range m.widths[n] {
+		was := m.asked[k]
+		if k.cbW == math.MinInt64 && e.goesByRoom(n) {
+			return false // nobody knows of which room
+		}
+		var w float64
+		switch {
+		case k.free:
+			w = e.leastItemWidth(n, was.room)
+		case k.min:
+			w = e.minContentWidth(n, was.room)
+		default:
+			w = e.intrinsicBorderBoxWidth(n, was.room)
+		}
+		if w != was.w {
+			return false
+		}
+	}
+	if was, ok := m.tops[n]; ok && e.topMargins(n, was.w) != was.topMargin {
+		return false
+	}
+	if c.fill {
+		e.fill = n
+	}
+	if c.inFlow {
+		e.inFlow = n
+	}
+	if c.item {
+		e.item = n
+	}
+	var b *Box
+	e.with(n, c.as, func() { b = e.layoutBlock(n, c.x, c.y, c.cbW, c.cbH) })
+	if b == nil || b.from.mixed || b.from.at != c.at || b.from.margin != c.margin ||
+		b.ContentW != old.ContentW || b.ContentH != old.ContentH || b.Pad != old.Pad || b.BorderW != old.BorderW ||
+		b.end != old.end || b.moved != old.moved || b.least != old.least || b.most != old.most || b.clamped != old.clamped || !steady(b) {
+		return false
+	}
+	for i, was := range old.leans {
+		if !was.asked {
+			continue
+		}
+		lineBaseline(b, i == 1)
+		if is := b.leans[i]; is.ok != was.ok || math.Abs(is.at-was.at) > 1e-6 {
+			return false
+		}
+	}
+	shiftBox(b, old.X-b.X, old.Y-b.Y)
+	b.X, b.Y = old.X, old.Y
+	b.Style = c.own
+	b.settled()
+	b.Margin, b.rank, b.over, b.On = old.Margin, old.rank, old.over, old.On
+	b.held, b.stuck, b.Pinned = old.held, old.stuck, old.Pinned
+	if outOfFlow(c.own) {
+		b.Turn = old.Turn // place turns it
+	}
+	b.known = old.known
+	*old = *b
+
+	var forget func(n *dom.Node)
+	forget = func(n *dom.Node) {
+		for _, k := range m.widths[n] {
+			delete(m.asked, k)
+		}
+		delete(m.widths, n)
+		delete(m.tops, n)
+		for _, k := range n.Children {
+			forget(k)
+		}
+		if n.ShadowRoot != nil {
+			forget(n.ShadowRoot)
+		}
+	}
+	forget(n)
+	for k, v := range e.intrCache {
+		if _, ok := m.asked[k]; !ok {
+			m.widths[k.node] = append(m.widths[k.node], k)
+		}
+		m.asked[k] = v
+	}
+	for k, v := range e.tops {
+		m.tops[k] = v
+	}
+	m.counts = m.counts || e.contents != nil
+	return true
+}

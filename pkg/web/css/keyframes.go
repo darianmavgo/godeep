@@ -337,7 +337,7 @@ func (s *Styler) turned(n *dom.Node, old, st *Style) bool {
 			a = &c
 		}
 		if b.LayoutEqual(a) && b.bakedEqual(a) {
-			if (b.Opacity < 1) != (a.Opacity < 1) {
+			if !b.SameLayer(a) {
 				moves = append(moves, Move{n, pseudo, old, st})
 			}
 			return true
@@ -367,6 +367,12 @@ func (s *Styler) turned(n *dom.Node, old, st *Style) bool {
 	}
 	s.res.Turned, s.res.Recolored = append(s.res.Turned, moves...), append(s.res.Recolored, colors...)
 	return true
+}
+
+// SameLayer reports whether an element with style a is painted at the same
+// place among others as with b.
+func (a *Style) SameLayer(b *Style) bool {
+	return (a.Opacity < 1) == (b.Opacity < 1) && a.HasZIndex == b.HasZIndex && a.ZIndex == b.ZIndex && a.Isolated == b.Isolated
 }
 
 func (st *Style) hasTransform() bool { return st.Transform != "" && st.Transform != "none" }

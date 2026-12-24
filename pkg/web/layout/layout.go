@@ -63,7 +63,10 @@ type Box struct {
 	Turn     *Turn   // what a transform does to it, besides moving it
 	Marked   *Mark   // a picture that is selected
 	Image    image.Image
-	On       *Line // the line that the box of an inline element is on
+	On       *Line   // the line that the box of an inline element is on
+	from     *call   // how it was laid out
+	known    *memory // of the root
+	leans    [2]lean // what its first and last lines said of where it stands
 }
 
 // Line is one line box. Y is the top of the line in document coordinates.
@@ -148,17 +151,7 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 		}
 	}
 	_, vh := css.Viewport()
-	e := &engine{
-		styles:    styles,
-		replaced:  replaced,
-		fonts:     fonts,
-		focused:   focused,
-		intrCache: map[intrKey]float64{},
-		stands:    map[*dom.Node]upright{},
-		tops:      map[*dom.Node]knownTop{},
-		posCB:     [4]float64{0, 0, viewport, vh},
-		quirks:    isQuirksDoc(doc),
-	}
+	e := newEngine(doc, styles, replaced, fonts, viewport, focused)
 	icbH := vh
 	if icbH <= 0 {
 		icbH = -1
@@ -166,14 +159,33 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	b := e.layoutBlock(el, 0, 0, viewport, icbH)
 	e.placeRest(viewport, vh)
 	if b != nil {
+		b.settled()
 		findSticky(b)
 		Stack(b)
+		b.known = e.remember(doc, viewport)
 	}
 	return b
 }
 
+func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, viewport float64, focused *dom.Node) *engine {
+	_, vh := css.Viewport()
+	return &engine{
+		styles:    styles,
+		replaced:  replaced,
+		fonts:     fonts,
+		focused:   focused,
+		intrCache: map[intrKey]asked{},
+		stands:    map[*dom.Node]upright{},
+		tops:      map[*dom.Node]knownTop{},
+		posCB:     [4]float64{0, 0, viewport, vh},
+		quirks:    isQuirksDoc(doc),
+		laid:      map[*dom.Node]*call{},
+	}
+}
+
 type intrKey struct {
 	min  bool // min-content
+	free bool // without the width that node is given
 	node *dom.Node
 	cbW  int64 // rounded to 0.25px to avoid float noise
 }
@@ -200,7 +212,9 @@ type engine struct {
 	replaced     map[*dom.Node]image.Image
 	fonts        *skia.Fonts
 	focused      *dom.Node
-	intrCache    map[intrKey]float64
+	intrCache    map[intrKey]asked
+	calls        []call // room for more of them
+	laid         map[*dom.Node]*call
 	posCB        [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
 	floats       []floatRect
 	pending      []*absChild           // elements out of the flow that wait for the box they are placed in
@@ -323,7 +337,7 @@ func (e *engine) style(n *dom.Node) *css.Style {
 	return e.unstyled
 }
 
-func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
+func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if n == nil || n.Type != dom.TypeElement {
 		return nil
 	}
@@ -1027,10 +1041,10 @@ func (e *engine) intrinsicBorderBoxWidth(n *dom.Node, cbW float64) float64 {
 	}
 	key := e.widthKey(n, cbW, false)
 	if v, ok := e.intrCache[key]; ok {
-		return v
+		return v.w
 	}
 	v := e.intrinsicBorderBoxWidthUncached(n, cbW)
-	e.intrCache[key] = v
+	e.intrCache[key] = asked{v, cbW}
 	return v
 }
 
