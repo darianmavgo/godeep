@@ -395,6 +395,19 @@ func (o *Object) GetOwnDescriptor(key string) *PropDesc {
 	return nil
 }
 
+// Peek is GetOwnDescriptor without making a descriptor: the value of a data
+// property, or the pair of an accessor.
+func (o *Object) Peek(key string) (v Value, a *Accessor) {
+	i := o.Shape.Lookup(key)
+	if i < 0 {
+		return Value{}, nil
+	}
+	if o.Shape.entries[i].flags&AccessorProp != 0 {
+		return Value{}, o.Slots[i].Acc()
+	}
+	return o.Slots[i], nil
+}
+
 // Define creates or replaces an own property with exactly these attributes,
 // without any of the checks of Object.defineProperty.
 func (o *Object) Define(key string, v Value, flags PropFlags) {

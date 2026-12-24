@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
@@ -235,6 +236,24 @@ func CheckCORSResponse(initiatorOrigin string, withCredentials bool, respHeader 
 // Mixed Content (W3C Mixed Content Level 2)
 // ---------------------------------------------------------------------------
 
+type upgradesKey struct{}
+
+// WithUpgrades has the requests made with ctx, and where they are redirected to,
+// go over https: the page that makes them asks for upgrade-insecure-requests.
+func WithUpgrades(ctx context.Context) context.Context {
+	return context.WithValue(ctx, upgradesKey{}, true)
+}
+
+// Upgrades reports whether ctx is of WithUpgrades.
+func Upgrades(ctx context.Context) bool { return ctx.Value(upgradesKey{}) == true }
+
+type noMixedKey struct{}
+
+// WithoutMixed refuses the requests made with ctx a redirect to http.
+func WithoutMixed(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noMixedKey{}, true)
+}
+
 // CheckMixedContent blocks active http:// subresources (script, style, iframe,
 // fetch) loaded by an https:// page (loopback hosts are potentially trustworthy
 // and always permitted).
@@ -242,14 +261,14 @@ func CheckMixedContent(pageURL, targetURL *url.URL, dest string) error {
 	if pageURL == nil || targetURL == nil {
 		return nil
 	}
-	if !strings.EqualFold(pageURL.Scheme, "https") || !strings.EqualFold(targetURL.Scheme, "http") {
+	if !strings.EqualFold(pageURL.Scheme, "https") || !strings.EqualFold(targetURL.Scheme, "http") && !strings.EqualFold(targetURL.Scheme, "ws") {
 		return nil
 	}
 	if isLoopbackHost(targetURL.Hostname()) {
 		return nil
 	}
 	switch strings.ToLower(dest) {
-	case "script", "style", "iframe", "empty", "fetch":
+	case "script", "style", "iframe", "empty", "fetch", "worker", "sharedworker", "serviceworker", "eventsource", "font", "track", "websocket":
 		return fmt.Errorf("mixed content blocked: active %s %s from %s", dest, targetURL.String(), pageURL.Scheme)
 	default:
 		return nil

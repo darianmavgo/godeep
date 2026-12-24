@@ -307,6 +307,8 @@ type BytecodeArray struct {
 	opts        ast.Options // of the enclosing eval code
 	src         *Source
 	fn          *ast.Func
+	shared      *Shared               // set until it is compiled, if it is a copy
+	first       *BytecodeArray        // what it is a copy of
 	Feedback    *value.FeedbackVector // shared by all closures of the function
 	*Compiled                         // nil until compiled: most functions of a page never run
 }
@@ -423,7 +425,9 @@ func (ba *BytecodeArray) Text(pc int) string {
 
 // Prepare compiles the function if that has not been done.
 func (ba *BytecodeArray) Prepare() {
-	if f := ba.fn; f != nil {
+	if s := ba.shared; s != nil {
+		s.prepare(ba)
+	} else if f := ba.fn; f != nil {
 		f.Recall(ba.src.Text)
 		compileFunc(ba)
 		f.Release()
@@ -439,6 +443,10 @@ func (ba *BytecodeArray) Prepare() {
 func (ba *BytecodeArray) Forget() {
 	if ba.fn != nil {
 		ba.fn.Forget()
+		return
+	}
+	if ba.shared != nil {
+		ba.shared.forget(ba)
 		return
 	}
 	for _, s := range ba.SubFuncs {

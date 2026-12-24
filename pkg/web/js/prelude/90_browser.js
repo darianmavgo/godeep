@@ -14,7 +14,6 @@
   const _int = g.__internal;
   const define = _int.__define;
   const own = Object.prototype.hasOwnProperty;
-  const fnToString = Function.prototype.toString;
   const engineGlobals = _int.__engineGlobals || new Set();
   delete _int.__engineGlobals;
   const brand = (proto, name) => {
@@ -193,52 +192,10 @@
   // singletons such as navigator and console). Accessors are read through
   // their descriptors, never called. Page scripts run later, so nothing of
   // theirs is marked.
-  // native maps each built-in to the property key it was found under, the
-  // name to print when the function itself has none (const f = () => ...).
-  const native = new WeakMap();
-  const seen = new WeakSet();
-  const keyName = (k) => (typeof k === "symbol" ? "[" + (k.description || "") + "]" : k);
-  const note = (f, name) => {
-    if (!native.has(f)) {
-      native.set(f, name);
-      if ((name.startsWith("get ") || name.startsWith("set ")) && (f.name === "" || f.name === "get" || f.name === "set")) {
-        try { Object.defineProperty(f, "name", { value: name, configurable: true }); } catch (_) {}
-      }
-    }
-  };
-  const mark = (o, depth) => {
-    if (o === null || (typeof o !== "object" && typeof o !== "function") || seen.has(o)) return;
-    seen.add(o);
-    let ds;
-    try { ds = Object.getOwnPropertyDescriptors(o); } catch (_) { return; }
-    for (const k of Reflect.ownKeys(ds)) {
-      const d = ds[k];
-      if (d.get !== undefined) note(d.get, "get " + keyName(k));
-      if (d.set !== undefined) note(d.set, "set " + keyName(k));
-      const v = d.value;
-      if (typeof v === "function") {
-        note(v, keyName(k));
-        if (depth > 0) {
-          mark(v, depth - 1);
-          const p = v.prototype;
-          if (p && typeof p === "object") mark(p, depth - 1);
-        }
-      } else if (depth > 0 && v && typeof v === "object") {
-        mark(v, depth - 1);
-      }
-    }
-  };
-  const toString = function toString() {
-    if (native.has(this)) {
-      const n = Object.getOwnPropertyDescriptor(this, "name");
-      const name = n && typeof n.value === "string" && n.value !== "" ? n.value : native.get(this);
-      return "function " + name + "() { [native code] }";
-    }
-    return fnToString.call(this);
-  };
-  define(Function.prototype, "toString", toString);
-  mark(g, 2);
-  for (const v of navValues) mark(v, 2);
+  // A built-in without a name (const f = () => ...) prints the key it was
+  // found under.
+  const { __markBuiltin: note, __markBuiltins } = g;
+  __markBuiltins(2, g, ...navValues);
   if (Array.isArray(_int.__iframeFns)) {
     for (const [fn, name] of _int.__iframeFns) note(fn, name);
     delete _int.__iframeFns;
@@ -249,5 +206,4 @@
   delete _int.__defineHandlers;
   delete _int.__handlerNames;
   delete _int.__reflect;
-  native.set(toString, "toString");
 })();
