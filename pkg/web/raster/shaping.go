@@ -344,7 +344,8 @@ func allOf(tag string) harfbuzz.Feature {
 
 func (f *Face) shapeItem(out *shaped, text []rune, font *shapeFont, script language.Script, left bool) {
 	defer func() { _ = recover() }() // the font may come from the network
-	buf := harfbuzz.NewBuffer()
+	spare := font.shaper.buffer(font.face)
+	buf := spare.buf
 	buf.AddRunes(text, 0, -1)
 	buf.Props = harfbuzz.SegmentProperties{Direction: harfbuzz.LeftToRight, Script: script, Language: "en"}
 	if left {
@@ -365,6 +366,7 @@ func (f *Face) shapeItem(out *shaped, text []rune, font *shapeFont, script langu
 			out.width += gap
 		}
 	}
+	font.shaper.done(spare)
 }
 
 // cluster is how many characters at the start of text belong together.
