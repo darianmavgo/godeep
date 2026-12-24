@@ -71,6 +71,7 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		}
 	case ev.Text == " " && spaceWorks(focused):
 		p.keyPressed = focused // the click comes when the key is up again
+	case p.playView(focused, ev):
 	default:
 		res.Default = !pressStopped
 	}

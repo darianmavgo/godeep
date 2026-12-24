@@ -36,8 +36,15 @@ Not Chromium's way yet, found while deleting:
 - A page is shown while its document still comes in (`pkg/web/content/arriving.go`),
   but a frame's document, and the answer to a form that is posted, are shown
   when they have come whole.
-- A picture shown alone doesn't zoom at a click, JSON has no "Pretty-print"
-  box, and video and PDF files are saved instead of shown.
+- PDF files are saved instead of shown.
+- A page wider than the window can't be scrolled sideways; only boxes in it can.
+  (A picture shown alone in its own size sits in such a box.)
+- The mouse goes by what it is over, not by the page's `cursor`. Over a picture
+  that a click zooms it is a hand: Gio has no magnifying glass.
+- A video in a page without a script shows no first picture until it is played,
+  unless it has `autoplay`: the player is a part of the script engine.
+- A film whose coding only a hardware decoder has (H.264, on a machine without
+  one) plays its sound alone.
 
 ## Pure Go
 

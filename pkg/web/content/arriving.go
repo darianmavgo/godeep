@@ -308,7 +308,7 @@ func (p *Page) needsScripts() (yes bool) {
 			continue
 		}
 		for _, k := range pc.Kids {
-			yes = yes || hasExecutableScripts(k) || autofocuses(k)
+			yes = yes || hasExecutableScripts(k) || autofocuses(k) || autoplays(k)
 			k.Walk(func(n *dom.Node) { yes = yes || isFrame(n) })
 		}
 	}

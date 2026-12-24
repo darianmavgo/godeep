@@ -26,8 +26,10 @@ func TestIsDownloadResponse(t *testing.T) {
 		{name: "tar", ct: "application/x-tar", want: true},
 		{name: "pdf", ct: "application/pdf", want: true},
 		{name: "octet-stream", ct: "application/octet-stream", want: true},
-		{name: "audio mp3", ct: "audio/mpeg", want: true},
-		{name: "video mp4", ct: "video/mp4", want: true},
+		{name: "video avi", ct: "video/x-msvideo", want: true},
+		{name: "attachment video", ct: "video/mp4", cd: "attachment", want: true},
+		{name: "audio mp3", ct: "audio/mpeg", want: false}, // it plays in the tab
+		{name: "video mp4", ct: "video/mp4", want: false},
 		{name: "html", ct: "text/html; charset=utf-8", want: false},
 		{name: "css", ct: "text/css", want: false},
 		{name: "js", ct: "application/javascript", want: false},

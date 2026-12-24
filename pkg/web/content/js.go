@@ -1205,7 +1205,7 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 }
 
 func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) error {
-	if p.liveTo { // the first part of the document had no script
+	if p.Live() { // the first part of the document had no script
 		var err error
 		if !p.take(func() { err = p.EnsureJS() }) {
 			return ctx.Err()
@@ -1310,14 +1310,17 @@ func (p *Page) goLive() {
 	if p.onLive == nil {
 		return
 	}
+	p.liveTo.Store(true) // the owner may ask as soon as it has the page
 	if turn := p.onLive(p); turn != nil {
-		p.turn, p.liveTo = turn, true
+		p.turn = turn
+	} else {
+		p.liveTo.Store(false)
 	}
 	p.onLive = nil
 }
 
 // Live reports whether Options.OnLive has had the page.
-func (p *Page) Live() bool { return p.liveTo }
+func (p *Page) Live() bool { return p.liveTo.Load() }
 
 // runScripts runs the scripts of the document in their order, up to its load.
 // It waits for them on this goroutine, and runs them on the one that has the
