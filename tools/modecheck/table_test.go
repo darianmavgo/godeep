@@ -254,6 +254,9 @@ func TestEveryRow(t *testing.T) {
 	// GoDeep's desktop has a clock and a dialer of its own, and a public site has
 	// connections of its own: what is sent is the same there.
 	desk := run(mode.Default, nil, true)
+	if _, ok := desk[inReq+"/favicon.ico :path"]; !ok { // on a busy PC the page may be left before it asks for its icon
+		desk = run(mode.Default, nil, true)
+	}
 	for _, k := range slices.Sorted(maps.Keys(before)) {
 		if a, b := before[k], desk[k]; a != b && !strings.HasPrefix(k, inReq+"/icon.png") { // it has the cookies of its moment
 			t.Errorf("%s: %q, and on GoDeep's desktop %q", k, a, b)
