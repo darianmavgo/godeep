@@ -64,11 +64,3 @@ func (b *BroadcastBus) Post(sender *Page, origin, name, dataJSON string) {
 		})
 	}
 }
-
-// PopupHandle connects a window.open() WindowProxy in an opener Page to a
-// host-managed popup tab or Page.
-type PopupHandle struct {
-	PostMessage func(dataJSON, targetOrigin string)
-	Close       func()
-	IsClosed    func() bool
-}

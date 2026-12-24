@@ -121,6 +121,7 @@ var (
 // Tab is one tab's state: its page, history and loads.
 type Tab struct {
 	win  *Window
+	seat *content.Window // the tab as scripts of others know it
 	th   *material.Theme
 	opt  Options
 	pal  palette
@@ -152,6 +153,9 @@ type Tab struct {
 	devtools      devToolsState
 	ac            autocompleteState
 	downloadToast downloadToastState
+	popups        popupBar
+	shownAt       time.Time // when it was last the one shown
+	unseenAt      time.Time // when its scripts last ran behind another tab
 
 	doc    *gofar.Document
 	err    error
@@ -203,10 +207,14 @@ type linkKey struct {
 }
 
 // newTab makes a tab of win and starts loading target.
-func newTab(win *Window, target string) *Tab {
+// newTab makes a tab of the window seat, or of a new one, and loads target.
+func newTab(win *Window, target string, seat *content.Window) *Tab {
+	if seat == nil {
+		seat = win.windows.New()
+	}
 	ctx, stop := context.WithCancel(context.Background())
 	w := &Tab{
-		win: win, th: win.th, opt: win.opt, pal: win.pal,
+		win: win, seat: seat, th: win.th, opt: win.opt, pal: win.pal,
 		wake: win.wake,
 		ctx:  ctx, stop: stop,
 		pages:    make(chan loaded, 4),
@@ -232,6 +240,7 @@ func newTab(win *Window, target string) *Tab {
 
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
+	w.seat.Closed()
 	w.stop()
 	w.web.reset()
 	w.find.reset()
@@ -303,6 +312,7 @@ func (w *Tab) navigate(target string, push bool) {
 	w.cancel = cancel
 	w.seq++
 	seq := w.seq
+	w.popups.asks = nil // before the next page asks
 	w.ac.dismiss()
 	w.web.previewImg = nil
 	w.web.previewTitle = ""
@@ -419,6 +429,7 @@ func (w *Tab) showPage(l loaded) {
 			w.bar.SetText(l.prevBar)
 		}
 		w.showDownloadToast(l.download)
+		w.onlyDownloaded()
 		return
 	}
 	var held []heldEvent
@@ -484,6 +495,7 @@ func (w *Tab) showPage(l loaded) {
 
 // frame lays out the tab under the tab strip.
 func (w *Tab) frame(gtx layout.Context) {
+	w.shownAt = gtx.Now
 	w.takeBack(0)
 	w.keys(gtx)
 	w.buttons(gtx)
@@ -508,6 +520,7 @@ func (w *Tab) frame(gtx layout.Context) {
 			)
 		}),
 		layout.Rigid(w.downloadToastBar),
+		layout.Rigid(w.popupsBar),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if w.grid() == nil { // Chromium has no status bar; a table has its pager
 				return layout.Dimensions{}

@@ -57,6 +57,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		return res
 	}
 	p.press, p.sel.by = press{}, 0
+	p.touched()
 	extend := p.Extend
 	p.Extend = false
 	if p.LayoutBox(p.viewportW, currentFocus) == nil {
