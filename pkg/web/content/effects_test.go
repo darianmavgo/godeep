@@ -2,6 +2,7 @@ package content
 
 import (
 	"fmt"
+	"image"
 	"testing"
 )
 
@@ -32,6 +33,39 @@ func TestEffects(t *testing.T) {
 		{215, 15, "ff0000"}, {285, 45, "0000ff"}, {250, 30, "ffffff"},
 		{22, 60, "0000ff"}, {60, 85, "0000ff"}, {70, 100, "ffffff"}, {150, 100, "00ff00"}, {250, 100, "ff00ff"},
 		{50, 180, "00ff00"}, {149, 180, "ff0000"}, {145, 180, "ffffff"}, {155, 180, "ffffff"}, {250, 180, "00ff00"},
+	} {
+		at := img.NRGBAAt(c.x, c.y)
+		if got := fmt.Sprintf("%02x%02x%02x", at.R, at.G, at.B); got != c.want {
+			t.Errorf("%d,%d: %s, want %s", c.x, c.y, got, c.want)
+		}
+	}
+}
+
+// TestPageBackground has points that Chromium 149 paints alike: the background
+// of the body is behind everything and all over the window, and gradients and
+// clip-path take what is written today.
+func TestPageBackground(t *testing.T) {
+	p, err := LoadHTML(t.Context(), "https://example.test/", `
+<!doctype html><style>html{border:10px solid #000}body{margin:0;width:200px;height:60px;background:linear-gradient(90deg,#f00 50%,#00f 50%)}body>div{position:absolute}</style>
+<div style="left:20px;top:20px;width:40px;height:30px;background:#0f0;z-index:-1"></div>
+<div style="left:20px;top:120px;width:200px;height:20px;background:linear-gradient(90deg in hsl longer hue,#f00,#f00)"></div>
+<div style="left:20px;top:150px;width:80px;height:60px;background:#0f0;clip-path:path(evenodd,'M0 0H80V60H0z M20 20H60V40H20z')"></div>
+<div style="left:120px;top:150px;width:80px;height:60px;background:#0f0;clip-path:path('M0 0H20V60H0z M60 0H80V60H60z')"></div>
+`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.SetViewport(400, 300)
+	img := image.NewNRGBA(image.Rect(0, 0, 400, 300))
+	p.RenderViewport(img, 1, nil)
+	for _, c := range []struct {
+		x, y int
+		want string
+	}{
+		{30, 30, "00ff00"}, {5, 30, "000000"}, {100, 80, "ff0000"}, {300, 80, "0000ff"}, {5, 250, "0000ff"}, {395, 250, "ff0000"},
+		{86, 130, "01ff00"}, {120, 130, "00fbff"},
+		{30, 160, "00ff00"}, {60, 180, "ff0000"}, {130, 160, "00ff00"}, {160, 180, "ff0000"}, {190, 180, "00ff00"},
 	} {
 		at := img.NRGBAAt(c.x, c.y)
 		if got := fmt.Sprintf("%02x%02x%02x", at.R, at.G, at.B); got != c.want {

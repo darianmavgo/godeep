@@ -32,7 +32,9 @@ type Gradient struct {
 	RX, RY Length
 	Center BGPlace // its X and Y are where the center is
 	Stops  []GradientStop
-	oklab  bool
+	in     *space // the colors are mixed in, if not as bytes of sRGB
+	inName string // of in, as written
+	way    string // around the hues
 	side   string // what AngleDeg was given as, as in "to right"
 }
 
@@ -129,6 +131,12 @@ func parseGradient(s string, dark bool) *Gradient {
 				return nil
 			}
 			st.Color, st.Current, found = c, current, true
+			if fn, _, call := strings.Cut(strings.ToLower(tok), "("); call && g.in == nil {
+				switch fn {
+				case "lab", "lch", "oklab", "oklch", "color", "color-mix":
+					g.in = oklabSpace // colors of today are mixed so
+				}
+			}
 		}
 		switch {
 		case !found && len(at) != 1 || len(at) > 2:
@@ -166,14 +174,12 @@ func (g *Gradient) shape(s string, old bool) bool {
 			continue
 		}
 		n := i + 1
-		if n < len(f) {
-			g.oklab = f[n] == "oklab" || f[n] == "oklch"
-			n++
+		sp, way, words := mixSpace(f[n:])
+		if words == 0 {
+			return false
 		}
-		if n+1 < len(f) && f[n+1] == "hue" {
-			n += 2
-		}
-		f = append(f[:i:i], f[min(n, len(f)):]...)
+		g.in, g.way, g.inName = sp, way, strings.Join(f[n:n+words], " ")
+		f = append(f[:i:i], f[n+words:]...)
 		if len(f) == 0 {
 			return true
 		}
@@ -363,17 +369,21 @@ func (g *Gradient) Colors(long, font float64, current color.NRGBA) []ColorAt {
 		return g.Stops[i].Color
 	}
 	mix := mixColor
-	if g.oklab {
-		mix = mixOklab
+	if g.in != nil {
+		mix = func(a, b color.NRGBA, k float64) color.NRGBA { return g.in.mix(g.way, tintOf(a), tintOf(b), k).color() }
 	}
 	var out []ColorAt
 	for i := range n {
 		if !g.Stops[i].Hint {
 			c := col(i)
-			if last := len(out) - 1; g.oklab && last >= 0 && at[i] > out[last].At && c != out[last].Color && !g.Stops[i-1].Hint {
+			if last := len(out) - 1; g.in != nil && last >= 0 && at[i] > out[last].At && (c != out[last].Color || g.way == "longer") && !g.Stops[i-1].Hint {
 				a := out[last]
-				for k := 1; k < 16; k++ {
-					f := float64(k) / 16
+				steps := 16
+				if g.in.hue >= 0 {
+					steps = 48
+				}
+				for k := 1; k < steps; k++ {
+					f := float64(k) / float64(steps)
 					out = append(out, ColorAt{a.At + (at[i]-a.At)*f, mix(a.Color, c, f)})
 				}
 			}
@@ -399,56 +409,6 @@ func (g *Gradient) Colors(long, font float64, current color.NRGBA) []ColorAt {
 		}
 	}
 	return out
-}
-
-func mixOklab(a, b color.NRGBA, k float64) color.NRGBA {
-	alpha := mixed(float64(a.A), float64(b.A), k)
-	if alpha < 0.5 {
-		return color.NRGBA{}
-	}
-	x, y := toOklab(a), toOklab(b)
-	var m [3]float64
-	for i := range m {
-		m[i] = mixed(x[i]*float64(a.A), y[i]*float64(b.A), k) / alpha
-	}
-	c := fromOklab(m)
-	c.A = uint8(alpha + 0.5)
-	return c
-}
-
-func toOklab(c color.NRGBA) [3]float64 {
-	line := func(v uint8) float64 {
-		f := float64(v) / 255
-		if f <= 0.04045 {
-			return f / 12.92
-		}
-		return math.Pow((f+0.055)/1.055, 2.4)
-	}
-	r, g, b := line(c.R), line(c.G), line(c.B)
-	l := math.Cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b)
-	m := math.Cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b)
-	s := math.Cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b)
-	return [3]float64{0.2104542553*l + 0.7936177850*m - 0.0040720468*s,
-		1.9779984951*l - 2.4285922050*m + 0.4505937099*s,
-		0.0259040371*l + 0.7827717662*m - 0.8086757660*s}
-}
-
-func fromOklab(c [3]float64) color.NRGBA {
-	cube := func(v float64) float64 { return v * v * v }
-	l := cube(c[0] + 0.3963377774*c[1] + 0.2158037573*c[2])
-	m := cube(c[0] - 0.1055613458*c[1] - 0.0638541728*c[2])
-	s := cube(c[0] - 0.0894841775*c[1] - 1.2914855480*c[2])
-	back := func(f float64) uint8 {
-		if f <= 0.0031308 {
-			f *= 12.92
-		} else {
-			f = 1.055*math.Pow(f, 1/2.4) - 0.055
-		}
-		return uint8(min(1, max(0, f))*255 + 0.5)
-	}
-	return color.NRGBA{back(4.0767416621*l - 3.3077115913*m + 0.2309699292*s),
-		back(-1.2684380046*l + 2.6097574011*m - 0.3413193965*s),
-		back(-0.0041960863*l - 0.7034186147*m + 1.7076147010*s), 255}
 }
 
 // picturesText is the computed value of a background-image.
@@ -511,8 +471,8 @@ func (g *Gradient) text(current color.NRGBA) string {
 		}
 		place()
 	}
-	if g.oklab {
-		head = append(head, "in oklab")
+	if g.inName != "" {
+		head = append(head, "in "+g.inName)
 	}
 	var parts []string
 	if len(head) > 0 {

@@ -11,6 +11,8 @@ type ClipShape struct {
 	at     [4]Length
 	round  [4]Length
 	points [][2]Length
+	// Path is the d of an SVG path that is the shape instead, in pixels.
+	Path string
 }
 
 // parseClip reads clip, which counts from the top left corner.
@@ -34,7 +36,8 @@ func parseClip(val string) *ClipShape {
 
 // parseClipPath reads the basic shapes of clip-path, nil for others.
 func parseClipPath(val string) *ClipShape {
-	val = strings.ToLower(strings.TrimSpace(val))
+	written := strings.TrimSpace(val)
+	val = strings.ToLower(written)
 	open := strings.IndexByte(val, '(')
 	if open < 0 {
 		return nil
@@ -94,6 +97,14 @@ func parseClipPath(val string) *ClipShape {
 			c.at[i] = l
 		}
 		if placed && !lengths(at, c.at[2:]) {
+			return nil
+		}
+	case "path":
+		d := strings.TrimSpace(written[open+1 : end])
+		if at := strings.IndexAny(d, `"'`); at >= 0 && d[len(d)-1] == d[at] && at < len(d)-1 {
+			c.Path = strings.TrimSpace(d[at+1 : len(d)-1])
+		}
+		if c.Path == "" {
 			return nil
 		}
 	case "polygon":
@@ -160,6 +171,8 @@ func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [8
 				*to = size(c.at[i], 0)
 			}
 		}
+	case "path":
+		x1, y1 = w, h
 	case "inset":
 		x0, y0, x1, y1 = size(c.at[3], w), size(c.at[0], h), w-size(c.at[1], w), h-size(c.at[2], h)
 		for i, l := range c.round {

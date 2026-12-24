@@ -440,20 +440,12 @@ func percents(w string, full float64) string {
 // parseMix parses what is in color-mix().
 func parseMix(s string, dark bool, current color.NRGBA) (tint, bool) {
 	parts := splitTopCommas(s)
-	sp, longer, way := oklabSpace, false, ""
+	sp, way := oklabSpace, ""
 	if len(parts) > 0 {
 		if f := strings.Fields(strings.ToLower(parts[0])); len(f) > 1 && f[0] == "in" {
 			parts = parts[1:]
-			if sp = colorFuncs[f[1]]; sp == nil || f[1] == "rgb" || f[1] == "rgba" || f[1] == "hsla" {
-				sp = rgbSpaces[f[1]]
-			}
-			if len(f) == 4 && f[3] == "hue" && sp != nil && sp.hue >= 0 {
-				way = f[2]
-				longer = way == "longer"
-				if !slices.Contains([]string{"shorter", "longer", "increasing", "decreasing"}, way) {
-					return tint{}, false
-				}
-			} else if len(f) != 2 {
+			var n int
+			if sp, way, n = mixSpace(f[1:]); n != len(f)-1 {
 				return tint{}, false
 			}
 		}
@@ -496,8 +488,33 @@ func parseMix(s string, dark bool, current color.NRGBA) (tint, bool) {
 	if all <= 0 {
 		return tint{}, false
 	}
-	p := share[1] / all
-	a, b := sp.from(t[0].c), sp.from(t[1].c)
+	out := sp.mix(way, t[0], t[1], share[1]/all)
+	out.a *= min(all, 1)
+	return out, true
+}
+
+// mixSpace is the space that f, what follows "in", names, which way around the
+// hues go, and how many words say so. That is 0 if there is no such space.
+func mixSpace(f []string) (sp *space, way string, n int) {
+	if len(f) == 0 {
+		return nil, "", 0
+	}
+	if sp = colorFuncs[f[0]]; sp == nil || f[0] == "rgb" || f[0] == "rgba" || f[0] == "hsla" {
+		sp = rgbSpaces[f[0]]
+	}
+	if sp == nil {
+		return nil, "", 0
+	}
+	if len(f) > 2 && f[2] == "hue" && sp.hue >= 0 && slices.Contains([]string{"shorter", "longer", "increasing", "decreasing"}, f[1]) {
+		return sp, f[1], 3
+	}
+	return sp, "", 1
+}
+
+// mix is the color p of the way from one to another.
+func (sp *space) mix(way string, from, to tint, p float64) tint {
+	t := [2]tint{from, to}
+	a, b := sp.from(from.c), sp.from(to.c)
 	// What is clear or gray has no hue of its own, or no color at all.
 	switch {
 	case t[0].a == 0:
@@ -525,9 +542,9 @@ func parseMix(s string, dark bool, current color.NRGBA) (tint, bool) {
 			d -= 360
 		case way == "" || way == "shorter":
 			d -= 360 * math.Round(d/360)
-		case longer && d > 0 && d < 180:
+		case way == "longer" && d > 0 && d < 180:
 			d -= 360
-		case longer && d > -180 && d <= 0:
+		case way == "longer" && d > -180 && d <= 0:
 			d += 360
 		}
 		b[h] = a[h] + d
@@ -542,6 +559,5 @@ func parseMix(s string, dark bool, current color.NRGBA) (tint, bool) {
 		}
 	}
 	out.c = sp.to(v)
-	out.a *= min(all, 1)
-	return out, true
+	return out
 }

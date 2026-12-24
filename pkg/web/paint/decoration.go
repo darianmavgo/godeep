@@ -108,6 +108,12 @@ func (p painter) decorate(ln *layout.Line, runs []layout.Run, over bool) {
 // that is nothing; undo, if there is one, takes back what is outside of it.
 func (p painter) within(b *layout.Box) (in painter, undo func(), ok bool) {
 	x0, y0, x1, y1, radii, points := b.Style.Clip.Within(b.W, b.H, b.Style.FontSize)
+	parts := [][][2]float64{points}
+	if d := b.Style.Clip.Path; d != "" {
+		if parts, x0, y0, x1, y1 = skia.PathPoints(d, p.s); parts != nil {
+			points = parts[0]
+		}
+	}
 	if x1 <= x0 || y1 <= y0 {
 		return p, nil, false
 	}
@@ -124,10 +130,12 @@ func (p painter) within(b *layout.Box) (in painter, undo func(), ok bool) {
 	p.minX, p.minY = float64(clip.Min.X)/p.s, float64(clip.Min.Y)/p.s
 	p.maxX, p.maxY = float64(clip.Max.X)/p.s, float64(clip.Max.Y)/p.s
 	if points != nil {
-		for i, pt := range points {
-			points[i] = [2]float64{x + pt[0]*p.s, y + pt[1]*p.s}
+		for _, points := range parts {
+			for i, pt := range points {
+				points[i] = [2]float64{x + pt[0]*p.s, y + pt[1]*p.s}
+			}
 		}
-		return p, skia.ClipPolygon(p.dst, points), true
+		return p, skia.ClipPolygon(p.dst, parts...), true
 	}
 	if rad := skia.Radii(radii); rad.Max() > 0 {
 		undo = skia.ClipCorners(p.dst, box, rad.Scale(p.s))

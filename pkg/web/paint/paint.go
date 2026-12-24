@@ -77,6 +77,9 @@ func paintOver(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rec
 	}
 	p.page = &p
 	p.offY = root.Shift(0, layout.Endless, p.view)
+	if p.backed = backed(root); p.backed != nil {
+		p.behindPage(root)
+	}
 	p.box(root)
 }
 
@@ -91,6 +94,7 @@ type painter struct {
 	wide       float64  // the window
 	page       *painter // the one that paints all of dst, or of the turned box at base
 	base       *layout.Place
+	backed     *layout.Box  // its background is that of the page
 	mark       *layout.Mark // of the selected part of a line that it is for
 }
 
@@ -287,30 +291,53 @@ func styleRadii(st *css.Style, w, h float64) (r skia.Radii) {
 
 func pageBackground(root *layout.Box) color.NRGBA {
 	white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
-	if root != nil && root.Style != nil && root.Style.HasBG {
-		return overWhite(root.Style.Background)
-	}
-	var body *layout.Box
-	var walk func(*layout.Box)
-	walk = func(b *layout.Box) {
-		if b == nil {
-			return
-		}
-		if b.Node != nil && b.Node.Tag == "body" {
-			body = b
-		}
-		for _, c := range b.Children {
-			walk(c)
-		}
-	}
-	walk(root)
-	if body != nil && body.Style != nil && body.Style.HasBG {
-		return overWhite(body.Style.Background)
-	}
 	if root != nil && root.Style != nil && root.Style.UsedDarkScheme {
-		return color.NRGBA{R: 18, G: 18, B: 18, A: 255}
+		white = color.NRGBA{R: 18, G: 18, B: 18, A: 255}
+	}
+	if b := backed(root); b != nil {
+		return over(b.Style.Background, white)
 	}
 	return white
+}
+
+// backed is the box whose background is that of the page: root, or the body if
+// root has none. It is nil if neither has one.
+func backed(root *layout.Box) *layout.Box {
+	has := func(b *layout.Box) bool {
+		return b.Style != nil && (b.Style.HasBG && b.Style.Background.A > 0 || b.Style.Pictured())
+	}
+	if root == nil {
+		return nil
+	}
+	if has(root) {
+		return root
+	}
+	if root.Node == nil || root.Node.Tag != "html" {
+		return nil
+	}
+	for _, c := range root.Children {
+		if c != nil && c.Node != nil && c.Node.Tag == "body" && has(c) {
+			return c
+		}
+	}
+	return nil
+}
+
+// behindPage paints the pictures of the background of the page. They are placed
+// in root and go on all over the page.
+func (p painter) behindPage(root *layout.Box) {
+	from := p.backed
+	if from == nil {
+		return
+	}
+	all := *root
+	all.Style = from.Style
+	const far = 1 << 20
+	for i := len(from.Style.BG) - 1; i >= 0; i-- {
+		if l := &from.Style.BG[i]; l.Shows() {
+			p.pictureIn(&all, l, [4]float64{-far, -far, -far, -far}, l.Origin, skia.Radii{})
+		}
+	}
 }
 
 // pageBacked reports whether root says what its background is.
@@ -318,21 +345,14 @@ func pageBacked(root *layout.Box) bool {
 	if root == nil || root.Style == nil {
 		return false
 	}
-	if root.Style.HasBG || root.Style.UsedDarkScheme {
-		return true
-	}
-	for _, c := range root.Children {
-		if c != nil && c.Node != nil && c.Node.Tag == "body" && c.Style != nil && c.Style.HasBG {
-			return true
-		}
-	}
-	return false
+	b := backed(root)
+	return root.Style.UsedDarkScheme || b != nil && b.Style.Background.A > 0
 }
 
-// overWhite makes c opaque, as nothing but white is behind a page.
-func overWhite(c color.NRGBA) color.NRGBA {
-	mix := func(v uint8) uint8 { return uint8((int(v)*int(c.A) + 255*(255-int(c.A)) + 127) / 255) }
-	return color.NRGBA{R: mix(c.R), G: mix(c.G), B: mix(c.B), A: 255}
+// over makes c opaque, on what is behind a page.
+func over(c, under color.NRGBA) color.NRGBA {
+	mix := func(v, u uint8) uint8 { return uint8((int(v)*int(c.A) + int(u)*(255-int(c.A)) + 127) / 255) }
+	return color.NRGBA{R: mix(c.R, under.R), G: mix(c.G, under.G), B: mix(c.B, under.B), A: 255}
 }
 
 // box paints b and what is in it, apart from the layers of boxes further out.

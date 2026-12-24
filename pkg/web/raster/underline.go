@@ -145,9 +145,20 @@ func dashGap(long, on, off float64) float64 {
 	return many
 }
 
-// ClipPolygon keeps what is painted next inside a polygon: the function it
+// PathPoints are the polygons that the d of an SVG path makes, each of whose
+// units is k pixels, and the rectangle around them.
+func PathPoints(d string, k float64) (points [][][2]float64, x0, y0, x1, y1 float64) {
+	subs := flattenSVGPath(d, k)
+	if points = polygons(subs); len(points) == 0 {
+		return nil, 0, 0, 0, 0
+	}
+	at := bounds(subs)
+	return points, at[0], at[1], at[0] + at[2], at[1] + at[3]
+}
+
+// ClipPolygon keeps what is painted next inside polygons: the function it
 // returns puts back what lies outside of it.
-func ClipPolygon(dst *image.NRGBA, points [][2]float64) (restore func()) {
+func ClipPolygon(dst *image.NRGBA, points ...[][2]float64) (restore func()) {
 	r := dst.Rect
 	old := make([]byte, 0, 4*r.Dx()*r.Dy())
 	for y := r.Min.Y; y < r.Max.Y; y++ {
@@ -155,7 +166,7 @@ func ClipPolygon(dst *image.NRGBA, points [][2]float64) (restore func()) {
 	}
 	return func() {
 		in := image.NewNRGBA(r)
-		fillPolygons(in, [][][2]float64{points}, color.NRGBA{A: 255})
+		fillPolygons(in, points, color.NRGBA{A: 255})
 		for y := r.Min.Y; y < r.Max.Y; y++ {
 			pix, was := dst.Pix[dst.PixOffset(r.Min.X, y):][:4*r.Dx()], old[4*r.Dx()*(y-r.Min.Y):]
 			cover := in.Pix[in.PixOffset(r.Min.X, y):]
