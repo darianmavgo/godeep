@@ -1,25 +1,20 @@
 package css
 
-import "sync/atomic"
-
-// fontSizes are the browser's own sizes of text and of monospace text, in px.
-var fontSizes atomic.Uint64
-
-func init() { SetFontSizes(RootFontSize, 13) }
-
-// SetFontSizes says how large text is that no style sheet gives a size, and
-// such monospace text: Chromium's default_font_size and default_fixed_font_size.
-func SetFontSizes(text, fixed int) {
-	if text > 0 && fixed > 0 {
-		fontSizes.Store(uint64(text)<<32 | uint64(fixed))
+// medium is the size that "medium" is, and 1rem on the root.
+func (s *Screen) medium() float64 {
+	if s == nil || s.Text <= 0 || s.Fixed <= 0 {
+		return RootFontSize
 	}
+	return float64(s.Text)
 }
 
-// InitialFontSize is the size that "medium" is, and 1rem on the root.
-func InitialFontSize() float64 { return float64(fontSizes.Load() >> 32) }
-
 // monoSize is how large the browser's own monospace text is, of its other text.
-func monoSize() float64 { return float64(uint32(fontSizes.Load())) / InitialFontSize() }
+func (s *Screen) monoSize() float64 {
+	if s == nil || s.Text <= 0 || s.Fixed <= 0 {
+		return 13 / RootFontSize
+	}
+	return float64(s.Fixed) / float64(s.Text)
+}
 
 // strictSizes are Chromium's kStrictFontSizeTable: xx-small to xxx-large by the
 // size of medium, from 9 on.
@@ -38,8 +33,8 @@ var strictSizes = [...][8]float64{
 var sizeFactors = [8]float64{0.6, 0.75, 0.89, 1, 1.2, 1.5, 2, 3}
 
 // keywordSize is the size of the i-th keyword, 0 for xx-small.
-func keywordSize(i int) float64 {
-	medium := InitialFontSize()
+func (s *Screen) keywordSize(i int) float64 {
+	medium := s.medium()
 	if row := int(medium) - 9; row >= 0 && row < len(strictSizes) {
 		return strictSizes[row][i]
 	}

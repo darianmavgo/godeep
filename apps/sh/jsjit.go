@@ -49,9 +49,12 @@ func jsjitCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	tab := settings.ForPackage[v8.Settings](st, v8.SettingsPackage)
 	switch op {
 	case "on", "off":
-		err = tab.Put(ctx, v8.SettingsKey, v8.Settings{NativeLoops: op == "on"})
+		err = changeEngine(ctx, tab, func(s *v8.Settings) { s.NativeLoops = op == "on" })
 	case "default":
-		err = tab.Delete(ctx, v8.SettingsKey)
+		err = changeEngine(ctx, tab, func(s *v8.Settings) { s.NativeLoops = v8.DefaultSettings().NativeLoops })
+		if s, _, e := tab.Get(ctx, v8.SettingsKey); err == nil && e == nil && s == v8.DefaultSettings() {
+			err = tab.Delete(ctx, v8.SettingsKey)
+		}
 	case "status":
 	default:
 		return fmt.Errorf(jsjitUsage)

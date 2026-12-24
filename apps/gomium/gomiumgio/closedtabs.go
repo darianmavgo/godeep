@@ -32,7 +32,7 @@ type closedEntry struct {
 // asClosed is what is needed to open the tab again, or a copy of it. A tab that has
 // shown only the new tab page is not worth it, as in Chromium.
 func (w *Tab) asClosed() (keptTab, bool) {
-	w.keepPlace()
+	w.do(w.keepPlace)
 	now := trail{w.history, w.at, w.places, w.steps, w.froms}
 	if w.before != nil && w.loading && !w.live && len(w.before.history) > 0 {
 		now = *w.before // the page that was still loading had not been shown

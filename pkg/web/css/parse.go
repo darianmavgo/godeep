@@ -209,11 +209,10 @@ func SetDarkMode(on bool) { darkModeEnabled.Store(on) }
 // DarkMode reports whether prefers-color-scheme: dark is currently active.
 func DarkMode() bool { return darkModeEnabled.Load() }
 
-func mediaOK(s string) bool { return activeScreen(darkModeEnabled.Load()).Matches(s) }
-
-// EvalMediaFor is Matches for a window of a size on the active screen.
+// EvalMediaFor is Matches for a window of a size, on a screen with a pixel for each
+// CSS pixel.
 func EvalMediaFor(s string, vw, vh float64, dark bool) bool {
-	return Screen{vw, vh, PixelRatio(), dark}.Matches(s)
+	return Screen{W: vw, H: vh, Dark: dark}.Matches(s)
 }
 
 // mediaWithin is between the conditions of @media rules that are in one
@@ -414,22 +413,22 @@ func evalMediaFeatureFor(expr string, on Screen) bool {
 			}
 			return val == "landscape"
 		case "max-width", "max-device-width":
-			if px, ok := mediaLengthPx(val, vw); ok {
+			if px, ok := on.mediaLengthPx(val, vw); ok {
 				return vw <= px
 			}
 			return false
 		case "min-width", "min-device-width":
-			if px, ok := mediaLengthPx(val, vw); ok {
+			if px, ok := on.mediaLengthPx(val, vw); ok {
 				return vw >= px
 			}
 			return false
 		case "max-height", "max-device-height":
-			if px, ok := mediaLengthPx(val, vh); ok {
+			if px, ok := on.mediaLengthPx(val, vh); ok {
 				return vh <= px
 			}
 			return false
 		case "min-height", "min-device-height":
-			if px, ok := mediaLengthPx(val, vh); ok {
+			if px, ok := on.mediaLengthPx(val, vh); ok {
 				return vh >= px
 			}
 			return false
@@ -491,12 +490,12 @@ func evalMediaRangeFor(expr string, on Screen) (bool, bool) {
 		case "height", "device-height":
 			return vh, true
 		case "resolution":
-			return on.Ratio, true
+			return on.ratio(), true
 		default:
 			if r, ok := resolution(tok); ok {
 				return r, true
 			}
-			return mediaLengthPx(tok, vw)
+			return on.mediaLengthPx(tok, vw)
 		}
 	}
 	vals := make([]float64, len(tokens))
@@ -535,14 +534,14 @@ func evalMediaRangeFor(expr string, on Screen) (bool, bool) {
 	return true, true
 }
 
-func mediaLengthPx(val string, basis float64) (float64, bool) {
+func (on Screen) mediaLengthPx(val string, basis float64) (float64, bool) {
 	val = strings.TrimSpace(val)
 	if val == "0" {
 		return 0, true
 	}
 	if strings.HasPrefix(val, "calc(") || strings.HasPrefix(val, "min(") || strings.HasPrefix(val, "max(") {
 		if l, ok := parseLen(val); ok {
-			return Resolve(l, InitialFontSize(), basis)
+			return ResolveViewport(l, on.medium(), basis, on.W, on.H)
 		}
 		return 0, false
 	}
@@ -552,10 +551,10 @@ func mediaLengthPx(val string, basis float64) (float64, bool) {
 		mult = 1
 		val = strings.TrimSuffix(val, "px")
 	case strings.HasSuffix(val, "rem"):
-		mult = InitialFontSize()
+		mult = on.medium()
 		val = strings.TrimSuffix(val, "rem")
 	case strings.HasSuffix(val, "em"):
-		mult = InitialFontSize()
+		mult = on.medium()
 		val = strings.TrimSuffix(val, "em")
 	default:
 		return 0, false

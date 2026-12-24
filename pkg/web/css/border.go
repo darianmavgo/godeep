@@ -77,9 +77,9 @@ func (st *Style) computeBorders(has func(propID) bool, strVal func(propID) strin
 		st.BorderWidth[i] = 3
 		if has(widthID) {
 			if w := &wins[widthID]; !w.parsed.hasVar && w.parsed.numOK {
-				st.BorderWidth[i] = wholeWidth(w.parsed.numVal)
+				st.BorderWidth[i] = st.on.wholeWidth(w.parsed.numVal)
 			} else {
-				st.BorderWidth[i] = parseBorderWidth(sideOf(widthID, strVal(widthID)), st.FontSize)
+				st.BorderWidth[i] = st.on.borderWidth(sideOf(widthID, strVal(widthID)), st.FontSize)
 			}
 		}
 	}
