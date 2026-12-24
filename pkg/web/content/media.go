@@ -141,7 +141,8 @@ type mediaPlayer struct {
 	open   VideoDecoderFunc
 	noVP9  bool // open is not to have it (Options.NoVP9)
 	spawn  func(func(context.Context))
-	delay  time.Duration // from when sound is asked for until it is heard
+	delay  time.Duration        // from when sound is asked for until it is heard
+	clock  func() time.Duration // delay by the speakers' clock; can be nil
 	ctx    context.Context
 
 	mu        sync.Mutex
@@ -162,6 +163,7 @@ type mediaPlayer struct {
 	since   time.Time
 	running bool
 	rate    float64
+	pull    float64 // how much faster it goes than that, to stay with the sound
 	bends   bool    // the pitch changes with the rate
 	volume  float64 // 0 when muted
 
@@ -378,7 +380,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		return value.FromNumber(float64(id)), nil
 	case "open":
 		h.last++
-		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, noVP9: p.noVP9, spawn: p.spawn, delay: p.soundDelay, duration: -1, toldLength: -1,
+		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, noVP9: p.noVP9, spawn: p.spawn, delay: p.soundDelay, clock: p.soundClock, duration: -1, toldLength: -1,
 			rate: num(4), bends: on(5), volume: num(2), paused: true, page: p}
 		if on(3) {
 			pl.volume = 0
@@ -1223,11 +1225,34 @@ func (pl *mediaPlayer) now() time.Duration {
 // at is where the clock is, or will be, at a moment. It stands still until
 // pl.since, when that is yet to come.
 func (pl *mediaPlayer) at(moment time.Time) time.Duration {
-	t := pl.base + time.Duration(float64(max(0, moment.Sub(pl.since)))*pl.rate)
+	t := pl.base + time.Duration(float64(max(0, moment.Sub(pl.since)))*pl.rate*(1+pl.pull))
 	if pl.duration >= 0 {
 		t = min(t, pl.duration)
 	}
 	return t
+}
+
+// heardIn is how long after now a sample that is asked for is heard.
+func (pl *mediaPlayer) heardIn() time.Duration {
+	if pl.clock != nil {
+		return pl.clock()
+	}
+	return pl.delay
+}
+
+const (
+	pullTime = 500 * time.Millisecond // to make up for most of a difference
+	pullMost = 0.2
+)
+
+// follow has the clock go a little faster or slower while the sound is ahead
+// of it by d, as the crystal of a sound card isn't the computer's: over a film
+// they come apart. The clock never jumps or goes back for that.
+func (pl *mediaPlayer) follow(d time.Duration) {
+	pull := max(-pullMost, min(float64(d)/float64(pullTime), pullMost))
+	if now := time.Now(); pull != pl.pull && pl.running && !now.Before(pl.since) {
+		pl.base, pl.since, pl.pull = pl.now(), now, pull
+	}
 }
 
 // wakeUp ends resting.
@@ -1257,10 +1282,11 @@ func (pl *mediaPlayer) run(on bool) {
 	defer pl.mu.Unlock()
 	if pl.running != on {
 		pl.base, pl.since, pl.running = pl.now(), time.Now(), on
+		pl.pull = 0
 		if on && pl.audible() {
 			// The sound asked for now is heard after the delay: the pictures
 			// wait for it, so both begin at the same place.
-			pl.since = pl.since.Add(pl.delay)
+			pl.since = pl.since.Add(pl.heardIn())
 		}
 		pl.wake.Broadcast()
 	}
@@ -1596,6 +1622,7 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 
 // decode decodes pictures a little ahead of the clock until ctx ends.
 func (pl *mediaPlayer) decode(ctx context.Context) {
+	decoder := "" // as the log was told
 	var d VideoDecoder
 	var track *mp4.Track // that d was opened for
 	defer func() {
@@ -1724,6 +1751,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		track = s.track
 		var err error
 		if d == nil {
+			by := "in software"
 			if track.Codec == "av01" {
 				d = newAV1Decoder(show)
 			} else if track.Codec == "vp08" {
@@ -1734,9 +1762,14 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 				}
 				d = newVP9Decoder(helpers.strips, show)
 			} else if pl.open != nil {
+				by = "by the computer's decoder"
 				d, err = pl.open(track, show)
 			} else {
 				err = errors.New(track.Codec + " video isn't supported")
+			}
+			if by = track.Codec + " " + by; by != decoder && err == nil {
+				decoder = by
+				pl.notes.add("decodes %s", by)
 			}
 		}
 		if err == nil {
@@ -1810,6 +1843,9 @@ func (pl *mediaPlayer) isRunning() bool {
 func (p *Page) stepSound(pl *mediaPlayer) {
 	pl.mu.Lock()
 	on, running := pl.audible() && !pl.paused, pl.running
+	if !on || pl.playing == nil {
+		pl.follow(0) // there is no sound to stay with
+	}
 	pl.mu.Unlock()
 	if s := pl.playing; s != nil {
 		select {
@@ -1818,7 +1854,9 @@ func (p *Page) stepSound(pl *mediaPlayer) {
 			pl.playing, pl.soundAt = nil, time.Now().Add(time.Second)
 			if err != nil && err.Error() != pl.soundErr {
 				pl.soundErr = err.Error()
-				p.AddConsole("error", "sound: "+pl.soundErr)
+				said := "sound: " + strings.TrimPrefix(pl.soundErr, "sound: ")
+				p.AddConsole("error", said)
+				pl.notes.add("it plays on without sound: %s", said)
 			}
 		default:
 			if !on {
@@ -1892,7 +1930,7 @@ func (s *soundStream) fillSome() bool {
 	pl := s.pl
 	pl.mu.Lock()
 	b, rate, bends := pl.stream(true), pl.rate, pl.bends
-	now := pl.at(time.Now().Add(pl.delay)) // when this is heard
+	now := pl.at(time.Now().Add(pl.heardIn())) // when this is heard
 	s.volume = pl.volume
 	if pl.closed || !pl.running || b == nil || rate <= 0 {
 		pl.mu.Unlock()
@@ -1910,6 +1948,9 @@ func (s *soundStream) fillSome() bool {
 	if d := at - now; d < -allowed || d > allowed {
 		s.at, s.stretch = now, nil
 		jumped = true
+		pl.follow(0)
+	} else if pl.clock != nil {
+		pl.follow(d)
 	}
 	if s.stretch != nil {
 		var ok bool

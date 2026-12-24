@@ -717,7 +717,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		// What is kept came without a redirect.
 		c.crossed = Origin(u) != c.origin || c.origin == "null"
 		if c.crossed && c.mode == "same-origin" {
-			return nil, fmt.Errorf("%w: %s is of another origin", ErrCORS, u.Redacted())
+			return nil, corsf("Cross origin requests are not allowed by request mode.")
 		}
 		if c.crossed && c.mode == "cors" {
 			if err := CheckCORSResponse(c.origin, c.sends(), res.Header); err != nil {

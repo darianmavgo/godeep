@@ -10,7 +10,10 @@ import (
 // ActionAreaOp makes the current clip area available for
 // system gestures.
 //
-// Note: only ActionMove is supported.
+// ActionMove is supported and, on Windows, ActionMinimize, ActionMaximize,
+// ActionUnmaximize and ActionClose for the buttons that a program draws in its
+// own title bar. They still get the pointer's events, and the program does what
+// a click asks for.
 type ActionInputOp Action
 
 // Action is a set of window decoration actions.

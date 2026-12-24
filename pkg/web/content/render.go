@@ -75,6 +75,7 @@ type Options struct {
 	BindWebRTC     func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
 	Sound          SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
 	SoundDelay     time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
+	SoundClock     func() time.Duration                                              // the same by the speakers' own clock, for the sample that Sound asks for: pictures follow it. nil: SoundDelay
 	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
 	Fullscreen     bool                                                              // the window can show an element on the full screen
@@ -238,6 +239,7 @@ type Page struct {
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
 	soundDelay          time.Duration
+	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
 	noVP9               bool
 	tabbedOut           bool               // Tab went past the end of this page, which is in a frame
@@ -741,6 +743,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onUpdate:            opt.OnUpdate,
 		sound:               opt.Sound,
 		soundDelay:          opt.SoundDelay,
+		soundClock:          opt.SoundClock,
 		videoDecoder:        opt.VideoDecoder,
 		noVP9:               opt.NoVP9,
 		canFull:             opt.Fullscreen,

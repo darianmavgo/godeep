@@ -46,6 +46,7 @@ type Window struct {
 
 	newBtn    widget.Clickable
 	searchBtn widget.Clickable // lists the open tabs
+	frameBtns frameButtons
 	menu      menuState
 	started   bool // the first frame is done
 	full      fullState
