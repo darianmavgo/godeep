@@ -503,20 +503,28 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 		}
 	}
 	switch strings.ToLower(target) {
-	case "", "_self", "_top", "_parent":
+	case "", "_self":
 		return false
-	}
-	if post == nil {
-		var in *dom.Node
-		p.Doc.Walk(func(f *dom.Node) {
-			if in == nil && f.Tag == "iframe" && f.Get("name") == target {
-				in = f
-			}
-		})
-		if in != nil {
-			p.goFrame(in, to)
-			return true
+	case "_top", "_parent":
+		if n.Tag != "form" || p.win == nil || p.win.tab == nil {
+			return false
 		}
+		p.openWindow(to, target, false, p.Referral(to, n), post)
+		return true
+	}
+	var in *dom.Node
+	p.Doc.Walk(func(f *dom.Node) {
+		if in == nil && f.Tag == "iframe" && f.Get("name") == target {
+			in = f
+		}
+	})
+	if in != nil {
+		if post != nil {
+			p.postFrame(in, post)
+		} else {
+			p.goFrameFrom(in, to, p.Referral(to, n))
+		}
+		return true
 	}
 	if p.win == nil {
 		return false

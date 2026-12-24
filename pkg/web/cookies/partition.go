@@ -58,3 +58,13 @@ func RegistrableDomain(host string) string {
 	}
 	return h
 }
+
+// publicSuffix reports whether anyone may have a name under host, so that
+// what is below it are different sites.
+func publicSuffix(host string) bool {
+	if net.ParseIP(host) != nil {
+		return false
+	}
+	suffix, listed := publicsuffix.PublicSuffix(host)
+	return suffix == host && (listed || !strings.Contains(host, "."))
+}
