@@ -187,6 +187,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 				if sub.Runtime != nil {
 					p.connectFrame(n, f)
 				}
+				sub.SetHidden(p.hidden) // which may have changed since it began to load
 				p.boxDirty, p.frameDirty = true, true
 				for _, m := range f.early {
 					sub.DeliverMessage(m, p.origin)
