@@ -623,7 +623,7 @@
     if (!(("on" + type) in el)) return;
     let fn = null;
     if (src !== null) {
-      try { fn = _int.__handlerOf(src); } catch (e) { _int.__reportError(e); }
+      try { fn = _int.__handlerOf(src, "on" + type, el); } catch (e) { _int.__reportError(e); }
     }
     const first = !(el[H] && type in el[H]);
     el["on" + type] = fn;

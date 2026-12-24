@@ -1926,11 +1926,13 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 	p.ScriptsRun++
 	p.logScript(name)
-	line, col := int(s.Line), int(s.Col)
+	line, col, from := int(s.Line), int(s.Col), name
 	if srcAttr != "" {
 		line, col = 0, 0
+	} else if from = ""; fallbackName != madeByScript {
+		from = p.URL
 	}
-	if err := p.Runtime.EvalAt(code, name, line, col); err != nil {
+	if err := p.Runtime.EvalAt(code, from, line, col); err != nil {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", 0)
@@ -2415,6 +2417,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "nested":
 		return p.iframeDepth > 1, nil
+	case "ancestors": // the origins of the pages around it, from the nearest on
+		l := []any{}
+		for _, o := range p.ancestors {
+			l = append(l, o)
+		}
+		return l, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
 	case "parentPostMessage":

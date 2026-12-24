@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"image"
 	"image/color"
@@ -359,6 +360,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	src := f.src
 	rt, parentOrigin, dark := p.Runtime, p.origin, p.DarkMode()
 	id, sealed, storage := p.JSDOM.ID(n), p.opaque, p.sessionStorage
+	own := cmp.Or(p.origin, "null")
+	if p.opaque {
+		own = "null"
+	}
 	if sealed || sandboxed(n) {
 		storage = nil
 	}
@@ -406,6 +411,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Settle:         150 * time.Millisecond,
 		IframeDepth:    p.iframeDepth + 1,
 		around:         p.addresses(),
+		ancestors:      append([]string{own}, p.ancestors...),
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
 		Window:         win,
