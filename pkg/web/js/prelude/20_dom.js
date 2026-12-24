@@ -3727,7 +3727,8 @@
     asked = null;
     _int.__pressed(el, JSON.parse(downJSON));
     quiet = !_int.__userInput(el, "pointer", "pointerdown", JSON.parse(downJSON));
-    return !quiet && !_int.__userInput(el, "mouse", "mousedown", JSON.parse(downMJSON));
+    // A prevented pointerdown keeps the focus where it is, too.
+    return quiet || !_int.__userInput(el, "mouse", "mousedown", JSON.parse(downMJSON));
   };
   _int.__interactUp = (id, upJSON, upMJSON) => {
     const under = id ? wrap(id) : null, up = JSON.parse(upJSON);
@@ -3761,6 +3762,7 @@
     if (goBack) goBack();
     return stopped;
   };
+  _int.__interactOther = (id, type, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "pointer", type, { ...JSON.parse(initJSON), isPrimary: false }); };
   _int.__clickByKey = (id, shiftKey, ctrlKey) => { const el = wrap(id); return !!el && !simulate(el, null, true, { shiftKey: !!shiftKey, ctrlKey: !!ctrlKey }); };
   _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
   _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat) => {

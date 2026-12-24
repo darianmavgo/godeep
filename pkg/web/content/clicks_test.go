@@ -70,7 +70,16 @@ func TestClicksAsChromium(t *testing.T) {
 		}
 	}
 
-	x, y, _, _, _ := p.Rect(p.Doc.ByID("b"))
+	// A prevented pointerdown keeps the focus where it is, but the click comes.
+	_, _ = p.EvalV8(t.Context(), "ft.focus(); L.length = 0; x.onpointerdown = (e) => e.preventDefault()")
+	focus = p.Doc.ByID("ft")
+	x, y, _, _, _ := p.Rect(p.Doc.ByID("x"))
+	took(p.Click(x+3+p.scrollX, y+3+p.scrollY, focus))
+	if got, _ := p.EvalV8(t.Context(), "L.splice(0).join('|') + document.activeElement.id"); got != "click x "+mouse+"ft" || focus != p.Doc.ByID("ft") {
+		t.Errorf("prevented pointerdown: %s", got)
+	}
+
+	x, y, _, _, _ = p.Rect(p.Doc.ByID("b"))
 	p.Held = Held{Ctrl: true, Alt: true, Meta: true}
 	_, _ = p.EvalV8(t.Context(), `onclick = (e) => L.push([e.ctrlKey, e.altKey, e.metaKey, e.shiftKey, e.which, e.layerX > 0, e.toElement])`)
 	p.Click(x+5+p.scrollX, y+5+p.scrollY, nil)

@@ -129,6 +129,7 @@ type webState struct {
 	pendingFrm  uint64                             // the frame pendingKey arrived in
 	down        map[key.Name]content.KeyInputEvent // keys whose keyup the page is owed
 	turns       []wheelTurn                        // of the wheel, that the page is to hear of
+	other       pointer.Buttons                    // the middle or the right one, if it is down
 	row         wheelRow
 	unstopped   []wheelTurn // that no script has kept from scrolling
 	scrollKeys  []key.Event // that the page has left to the window
@@ -179,6 +180,7 @@ func (ws *webState) reset() {
 	ws.caretAt = time.Time{}
 	ws.pendingKey = ""
 	ws.down, ws.scrollKeys, ws.turns, ws.unstopped = nil, nil, nil, nil
+	ws.other = 0
 }
 
 // pageOptions are those of a page in this tab.
@@ -1334,6 +1336,12 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		w.handleWebKey(gtx, e, viewCSSH)
 	case pointer.Event:
 		if w.scrollbarEvent(gtx, e, size, viewCSSH) || w.innerBarEvent(gtx, e, scale) {
+			return
+		}
+		if w.otherButton(e, float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY) {
+			if e.Kind == pointer.Press {
+				gtx.Execute(key.FocusCmd{Tag: tag})
+			}
 			return
 		}
 		switch e.Kind {

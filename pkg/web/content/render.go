@@ -171,6 +171,7 @@ type Page struct {
 	loadHolds         int                                    // see holdLoad
 	loaded            bool
 	press             press
+	other             press // of the middle or right button
 	sel               selection
 	edits             map[*dom.Node]*edit
 	keyShift, keyCtrl bool
