@@ -190,9 +190,14 @@ type compiler struct {
 	opts       [][]int  // short-circuit jumps of the enclosing optional chains
 	labels     []string // labels of the statement about to be compiled
 	patSrc     span     // the value a pattern takes apart
-	opPos      int      // of the operator that the next store is for, or 0
-	disposer   int32    // register of what the innermost using scope disposes of
-	nameKey    int32    // 1+ register of a computed key that names the next anonymous class
+	patFrom    int      // or where that comes from
+	patAt      int      // and, for an array pattern, its place
+	pend       int      // 1 + where the statement begins that has no instruction yet
+	place      int      // 1 + the last place, or 0: that of the instruction at placePC
+	placePC    int
+	opPos      int   // of the operator that the next store is for, or 0
+	disposer   int32 // register of what the innermost using scope disposes of
+	nameKey    int32 // 1+ register of a computed key that names the next anonymous class
 }
 
 func newCompiler(ba *BytecodeArray, f *ast.Func) *compiler {
@@ -294,6 +299,10 @@ func (c *compiler) enterFunc(f *ast.Func) {
 			p = r.Arg
 		}
 		c.emit(OpLdar, int32(i), 0, 0)
+		c.patFrom, c.patAt = fromParam, f.Pos
+		if n := strings.IndexByte(c.ba.src.Text[f.Pos:], '('); n >= 0 {
+			c.patAt += n
+		}
 		c.assignTo(p, true)
 	}
 	if b := f.BodyScope; b != nil {
@@ -338,6 +347,7 @@ func (c *compiler) emit(op Opcode, a, b, cc int32) int {
 	if op == OpEnterTry {
 		c.ba.HasExceptions = true
 	}
+	c.begun(op)
 	return len(c.ba.Code) - 1
 }
 
@@ -355,6 +365,14 @@ func (c *compiler) at(start, end int) {
 		c.ba.pos = c.ba.pos[:n-1]
 	}
 	c.ba.pos = append(c.ba.pos, position{pc, int32(start), int32(end)})
+	c.placed()
+}
+
+// placed is called when the instruction emitted last gets a place.
+func (c *compiler) placed() {
+	if pc := len(c.ba.Code) - 1; c.place == 0 || c.placePC != pc {
+		c.place, c.placePC = 0, pc
+	}
 }
 
 // span is the text that an error names, where it is reported, and what an
@@ -389,6 +407,24 @@ func spanOf(e ast.Expr, start, end int) span {
 	return s
 }
 
+// patternSource returns the span of init, which the pattern t takes apart. An
+// array pattern's error quotes few kinds of values.
+func (c *compiler) patternSource(t, init ast.Expr, start, end int) span {
+	s := spanOf(init, start, end)
+	if _, ok := t.(*ast.ArrayPattern); !ok {
+		return s
+	}
+	switch e := init.(type) {
+	case *ast.CallExpr:
+		if _, ok := e.Callee.(*ast.MemberExpr); ok {
+			s.kind, s.at = iterCalled, start
+		}
+	case *ast.MemberExpr, *ast.BinaryExpr, *ast.SeqExpr:
+		s.kind, s.at = iterUnnamed, start
+	}
+	return s
+}
+
 // atSpan is at for the text s.
 func (c *compiler) atSpan(s span) {
 	if s.end == 0 {
@@ -417,6 +453,7 @@ func (c *compiler) stored() {
 // point says where errors of the last instruction are.
 func (c *compiler) point(at int) {
 	c.ba.points = append(c.ba.points, point{int32(len(c.ba.Code) - 1), int32(at)})
+	c.placed()
 }
 
 func (c *compiler) pc() int32 { return int32(len(c.ba.Code)) }
@@ -664,8 +701,10 @@ func (c *compiler) loadIdent(id *ast.Ident, typeof int32) {
 			c.at(id.Pos, id.Pos+len(id.Name))
 		}
 	default:
+		p := c.pend
 		c.ldar(int32(id.Var.Index))
 		if id.Check {
+			c.pend = p
 			c.emit(OpThrowIfHole, c.name(id.Name), 0, 0)
 			c.at(id.Pos, id.Pos+len(id.Name))
 		}
@@ -699,6 +738,7 @@ func (c *compiler) store(id *ast.Ident) {
 	case v.Kind == ast.VarConst, v.Kind == ast.VarUsing, v.Kind == ast.VarAwaitUsing:
 		if id.Check && !v.Import && !v.Exported {
 			c.load(id)
+			c.stored()
 		}
 		using := int32(0)
 		if v.Kind == ast.VarUsing {
@@ -715,10 +755,15 @@ func (c *compiler) store(id *ast.Ident) {
 			n = c.name(id.Name) + 1
 		}
 		c.emit(OpStaContext, c.depth(v), int32(v.Index), n)
+		if id.Check {
+			c.at(id.Pos, id.Pos+len(id.Name))
+			c.stored()
+		}
 	default:
 		if id.Check {
 			t := c.star()
 			c.load(id)
+			c.stored()
 			c.ldar(t)
 			c.nreg--
 		}
@@ -774,6 +819,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 			c.block(s)
 		}
 	case *ast.ExprStmt:
+		c.begin(s.Pos)
 		if c.completion >= 0 {
 			c.expr(s.Expr)
 			c.emit(OpStar, c.completion, 0, 0)
@@ -788,9 +834,10 @@ func (c *compiler) stmt(s ast.Stmt) {
 				}
 				c.emit(OpLdaUndefined, 0, 0, 0)
 			} else {
+				c.begin(d.Pos)
 				c.named(d.Init, targetName(d.Target))
 				if _, ok := d.Target.(*ast.Ident); !ok {
-					c.patSrc = spanOf(d.Init, d.Pos, d.End)
+					c.patSrc = c.patternSource(d.Target, d.Init, d.Pos, d.End)
 				}
 			}
 			c.addDisposable(s.Using)
@@ -811,6 +858,11 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.define(s.Id)
 	case *ast.ReturnStmt:
 		if s.Arg != nil {
+			if s.Implied {
+				c.beginExpr(s.Arg, s.Pos)
+			} else {
+				c.begin(s.Pos)
+			}
 			c.expr(s.Arg)
 			if c.fn.Async && c.fn.Generator {
 				c.emit(OpAwait, 0, 0, 0)
@@ -821,6 +873,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.ret()
 	case *ast.IfStmt:
 		c.empty()
+		c.begin(s.Pos)
 		c.expr(s.Cond)
 		c.nreg = n
 		j := c.jump(OpJumpIfFalse)
@@ -836,6 +889,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.empty()
 		l := c.push(&ctl{loop: true, plain: true, labels: labels})
 		start := c.pc()
+		c.beginExpr(s.Cond, s.Pos)
 		c.expr(s.Cond)
 		c.nreg = n
 		j := c.jump(OpJumpIfFalse)
@@ -851,6 +905,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 		start := c.pc()
 		c.stmt(s.Body)
 		c.patchAll(l.conts)
+		c.beginExpr(s.Cond, s.Pos)
 		c.expr(s.Cond)
 		c.nreg = n
 		j := c.jump(OpJumpIfFalse)
@@ -891,11 +946,13 @@ func (c *compiler) stmt(s ast.Stmt) {
 	case *ast.TryStmt:
 		c.tryStmt(s)
 	case *ast.ThrowStmt:
+		c.begin(s.Pos)
 		c.expr(s.Arg)
 		c.emit(OpThrow, 0, 0, 0)
 		c.at(s.Pos, s.Pos)
 	case *ast.WithStmt:
 		c.empty()
+		c.begin(s.Pos)
 		c.expr(s.Object)
 		c.emit(OpPushWith, 0, 0, 0)
 		c.ba.NeedsEnv = true
@@ -1051,6 +1108,7 @@ func (c *compiler) forStmt(s *ast.ForStmt, labels []string) {
 
 func (c *compiler) forLoop(s *ast.ForStmt, labels []string) {
 	if e, ok := s.Init.(*ast.ExprStmt); ok {
+		c.begin(e.Pos)
 		c.effect(e.Expr)
 	} else {
 		c.stmt(s.Init)
@@ -1064,6 +1122,7 @@ func (c *compiler) forLoop(s *ast.ForStmt, labels []string) {
 	start := c.pc()
 	j := -1
 	if s.Cond != nil {
+		c.beginExpr(s.Cond, s.CondPos)
 		c.expr(s.Cond)
 		c.nreg = m
 		j = c.jump(OpJumpIfFalse)
@@ -1074,6 +1133,7 @@ func (c *compiler) forLoop(s *ast.ForStmt, labels []string) {
 		c.emit(OpCopyEnv, 0, 0, 0)
 	}
 	if s.Post != nil {
+		c.beginExpr(s.Post, s.PostPos)
 		c.effect(s.Post)
 		c.nreg = m
 	}
@@ -1093,6 +1153,7 @@ func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
 		c.assignTo(s.Target, false)
 	}
 	c.enter(s.HeadScope, nil)
+	c.beginExpr(s.Iter, s.Pos)
 	c.expr(s.Iter)
 	c.leave(s.HeadScope)
 	c.nreg = n
@@ -1143,10 +1204,14 @@ func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
 		c.disposing(s.Scope, func() {
 			c.ldar(v)
 			c.addDisposable(s.Using)
+			c.patFrom, c.patAt = fromFor, s.Last
 			c.assignTo(s.Target, true)
 			c.stmt(s.Body)
 		})
 	} else {
+		if s.Kind != 0 {
+			c.patFrom, c.patAt = fromFor, s.Last
+		}
 		c.assignTo(s.Target, s.Scope != nil)
 		c.stmt(s.Body)
 	}
@@ -1170,6 +1235,7 @@ func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
 
 func (c *compiler) switchStmt(s *ast.SwitchStmt, labels []string) {
 	c.empty()
+	c.begin(s.Pos)
 	c.expr(s.Discriminant)
 	d := c.star()
 	c.enter(s.Scope, nil)
@@ -1284,6 +1350,7 @@ func (c *compiler) tryCatch(s *ast.TryStmt) {
 			c.enter(s.CatchScope, nil)
 			c.empty()
 			c.ldar(x)
+			c.patFrom, c.patAt = fromCatch, max(c.lastPlace(), 0)
 			c.assignTo(s.Param, true)
 		} else {
 			c.empty()
@@ -1396,9 +1463,14 @@ func (c *compiler) ref(t ast.Expr, later ...ast.Expr) ref {
 // get loads the current value of r.
 func (c *compiler) get(r ref) {
 	m, ok := r.t.(*ast.MemberExpr)
+	last := c.lastPlace()
 	switch {
 	case !ok:
-		c.expr(r.t)
+		if id, ok := r.t.(*ast.Ident); ok {
+			c.loadHere(id)
+		} else {
+			c.expr(r.t)
+		}
 	case r.sp:
 		c.ldar(r.key)
 		c.emit(OpGetSuper, r.home, r.this, 0)
@@ -1412,6 +1484,7 @@ func (c *compiler) get(r ref) {
 	}
 	if ok {
 		c.at(m.NamePos, m.End)
+		c.placeless(last)
 	}
 }
 
@@ -1474,9 +1547,9 @@ func patternPos(p ast.ObjectPatternProp) int {
 
 // assignTo stores acc in a binding or assignment target. init says that the
 // names are being initialized.
-func (c *compiler) assignTo(t ast.Expr, init bool) {
-	src := c.patSrc
-	c.patSrc = span{}
+func (c *compiler) assignTo(t ast.Expr, init bool, target ...ref) {
+	src, from, at := c.patSrc, c.patFrom, c.patAt
+	c.patSrc, c.patFrom, c.patAt = span{}, fromNested, 0
 	n := c.nreg
 	switch t := t.(type) {
 	case *ast.Ident:
@@ -1488,7 +1561,25 @@ func (c *compiler) assignTo(t ast.Expr, init bool) {
 		return
 	case *ast.AssignPattern:
 		c.deflt(t.Right, targetName(t.Left))
-		c.assignTo(t.Left, init)
+		c.patSrc, c.patFrom, c.patAt = src, from, at
+		switch _, array := t.Left.(*ast.ArrayPattern); {
+		case from == fromParam:
+			c.patFrom = fromDefault
+		case array:
+			switch d := t.Right.(type) {
+			case *ast.MemberExpr:
+				c.patSrc = span{t.Pos, t.End, d.NamePos, iterText}
+			case *ast.Ident:
+				c.patSrc = span{t.Pos, t.End, t.Pos, iterText}
+			}
+		default:
+			c.patSrc = span{t.Pos, t.End, t.Pos, iterText}
+		}
+		if len(target) > 0 { // evaluated before
+			c.putOr(target[0], init)
+		} else {
+			c.assignTo(t.Left, init)
+		}
 	case *ast.MemberExpr:
 		v := c.star()
 		r := c.ref(t)
@@ -1499,9 +1590,19 @@ func (c *compiler) assignTo(t ast.Expr, init bool) {
 		it := c.regs(3)
 		if src.end == 0 {
 			src = span{t.Pos, t.Pos + 1, t.Pos, iterUnnamed}
+			if from != fromNested && at > 0 {
+				src.at = at
+			}
+			if from == fromFor {
+				src.kind = iterFor
+			}
 		}
+		last := c.lastPlace()
 		c.emit(OpGetIterator, it, 0, src.kind)
 		c.atSpan(src)
+		if last >= 0 { // V8 finds this place when it makes the error
+			c.place, c.placePC = last+1, len(c.ba.Code)-1
+		}
 		h := c.jump(OpEnterTry)
 		c.push(&ctl{kind: ctlIter, iter: it})
 		m := c.nreg
@@ -1513,9 +1614,10 @@ func (c *compiler) assignTo(t ast.Expr, init bool) {
 			r := c.ref(e)
 			c.emit(op, it, 0, 0)
 			if d != nil {
-				c.deflt(d.Right, targetName(e))
+				c.assignTo(d, init, r)
+			} else {
+				c.putOr(r, init)
 			}
-			c.putOr(r, init)
 			c.nreg = m
 		}
 		for _, e := range t.Elements {
@@ -1541,14 +1643,46 @@ func (c *compiler) assignTo(t ast.Expr, init bool) {
 		if len(t.Props) > 0 && t.Props[0].Key.Computed == nil {
 			name = c.name(t.Props[0].Key.Name) + 1
 		}
-		c.emit(OpRequireObject, 0, name, 0)
-		if len(t.Props) > 0 && t.Props[0].Key.Computed == nil && src.end > 0 {
+		how := int32(quoted)
+		switch {
+		case src.end > 0:
+		case from == fromParam:
+			how = described
+		case from == fromDefault:
+			how = defaulted
+		case from == fromFor:
+			how = namedFor
+		case from == fromCatch:
+			how = namedCatch
+		case name > 0:
+			how = readOnly
+		}
+		if name > 0 {
+			v := t.Props[0].Value
+			if d, ok := v.(*ast.AssignPattern); ok {
+				v = d.Left
+			}
+			if _, ok := v.(*ast.MemberExpr); ok {
+				how = readOnly
+			}
+		}
+		// An array pattern right in this one is told as a part of it.
+		part := span{src.start, src.end, 0, iterPart}
+		if from == fromFor {
+			part.kind = iterPartFor
+		}
+		told := src.end > 0 || from != fromNested
+		if src.end == 0 {
+			part.start, part.end = t.Pos, t.Pos
+			src = span{t.Pos, t.Pos, t.Pos, 0}
+		}
+		if name > 0 {
 			src.at = patternPos(t.Props[0])
 		}
-		if src.end > 0 {
-			c.atSpan(src)
-		} else {
-			c.at(t.Pos, t.Pos)
+		c.emit(OpRequireObject, 0, name, how)
+		c.at(src.start, src.end)
+		if src.at != src.start {
+			c.point(src.at)
 		}
 		v := c.star()
 		keys := int32(-1)
@@ -1581,10 +1715,18 @@ func (c *compiler) assignTo(t ast.Expr, init bool) {
 				c.emitFB(OpGetNamedProperty, v, c.name(p.Key.Name), 0, &c.ba.NumPropFB)
 			}
 			c.at(p.Key.Pos, p.Key.Pos)
-			if d != nil {
-				c.deflt(d.Right, targetName(e))
+			if at := patternPos(p); at != p.Key.Pos {
+				c.point(at)
 			}
-			c.putOr(r, init)
+			if d != nil {
+				c.assignTo(d, init, r)
+			} else {
+				if a, ok := e.(*ast.ArrayPattern); ok && told {
+					part.at = a.Pos
+					c.patSrc = part
+				}
+				c.putOr(r, init)
+			}
 			c.nreg = m
 		}
 		if t.Rest != nil {
@@ -1604,8 +1746,10 @@ func (c *compiler) assignTo(t ast.Expr, init bool) {
 }
 
 func (c *compiler) putOr(r ref, init bool) {
-	if _, ok := r.t.(*ast.MemberExpr); ok {
+	if m, ok := r.t.(*ast.MemberExpr); ok {
+		c.patSrc = span{}
 		c.put(r)
+		c.placeless(c.exprPos(m.Object, m.Pos))
 	} else {
 		c.assignTo(r.t, init)
 	}

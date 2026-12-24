@@ -840,6 +840,9 @@ func Put(ctx Ctx, h Host, v V, key string, val V) error {
 
 func setError(ctx Ctx, h Host, v V, key string) error {
 	if !v.IsObject() {
+		if v.Kind() == value.KindString && key == "length" {
+			return Throw(h, "TypeError", "Cannot assign to read only property 'length' of string '%s'", v.ToString())
+		}
 		return Throw(h, "TypeError", "Cannot create property '%s' on %s '%s'", KeyName(h, key), v.Typeof(), v.ToString())
 	}
 	for p := v; p.IsObject(); {
@@ -857,9 +860,13 @@ func setError(ctx Ctx, h Host, v V, key string) error {
 		}
 		if d != nil {
 			if d.IsAccessor() {
-				return Throw(h, "TypeError", "Cannot set property %s of %s which has only a getter", KeyName(h, key), Describe(v))
+				return Throw(h, "TypeError", "Cannot set property %s of %s which has only a getter", KeyName(h, key), Describe(p))
 			}
 			if !d.Writable {
+				if p.Kind() == value.KindObject && p.Obj() == h.Global() {
+					// In Chromium window, document and top have getters.
+					return Throw(h, "TypeError", "Cannot set property %s of #<Window> which has only a getter", KeyName(h, key))
+				}
 				kind := "object"
 				if v.Kind() == value.KindArray {
 					kind = "object"

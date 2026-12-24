@@ -36,6 +36,7 @@
   const cannot = (what, x) => {
     let name;
     if (typeof x === "function" || typeof x === "symbol") name = String(x);
+    else if (x[Symbol.toStringTag] && !/^(Promise|Weak\w+|.*Generator|.*Iterator|Module|Intl.*|FinalizationRegistry|Atomics|JSON|Math|Reflect)$/.test(x[Symbol.toStringTag])) name = x[Symbol.toStringTag] + " object";
     else name = "#<" + ((x.constructor && x.constructor.name) || "Object") + ">";
     return new DOMException(what + name + " could not be cloned.", "DataCloneError");
   };
@@ -549,6 +550,7 @@
   define(g, "MessageChannel", MessageChannel);
   define(g, "BroadcastChannel", BroadcastChannel);
   define(g, "Worker", Worker);
+  Object.defineProperty(Worker.prototype, Symbol.toStringTag, { value: "Worker", configurable: true });
   define(g, "SharedWorker", SharedWorker);
 
   // ---- Messages to the window itself ------------------------------------------

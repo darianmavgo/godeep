@@ -24,14 +24,14 @@ type TierConfig struct {
 	NativeThreshold     int // times around a loop on numbers before it gets machine code; 0: never
 }
 
-// DefaultTierConfig returns V8-style tier-up thresholds tuned for responsive
-// promotion across Ignition -> Sparkplug -> Maglev -> Turboshaft. Without
-// Maglev in between, at 128 calls, pages compile less, but Yahoo's React
-// failed: Turboshaft has a fault that shows with what Ignition learns until then.
+// DefaultTierConfig returns the thresholds for pages: Ignition -> Sparkplug ->
+// Turboshaft. A function that is called often is optimized once: with Maglev in
+// between, at 32 calls, compiling twice cost real pages more time than the
+// earlier code saved.
 func DefaultTierConfig() TierConfig {
 	return TierConfig{
 		SparkplugThreshold:  8,
-		MaglevThreshold:     32,
+		MaglevThreshold:     128,
 		TurboshaftThreshold: 128,
 		OSRLoopThreshold:    256,
 		MaxDeoptsBeforePin:  3,
@@ -42,6 +42,15 @@ func DefaultTierConfig() TierConfig {
 // callJS runs a function in the tier it has earned: Ignition -> Sparkplug ->
 // Maglev -> Turboshaft, by the number of calls and loop iterations.
 func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this V, args []V, newTarget V) (V, error) {
+	if ba := fn.Bytecode.(*ignition.BytecodeArray); ba.Guarded {
+		if s := iso.signature(fn, this); s != nil {
+			return iso.callGuarded(ctx, s, fn, this, args, newTarget)
+		}
+	}
+	return iso.runJS(ctx, fn, this, args, newTarget)
+}
+
+func (iso *Isolate) runJS(ctx context.Context, fn *value.Function, this V, args []V, newTarget V) (V, error) {
 	ba := ignition.Prepare(fn)
 	fb := fn.Feedback
 	fb.InvocationCount++

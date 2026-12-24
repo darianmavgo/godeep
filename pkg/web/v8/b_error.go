@@ -255,37 +255,9 @@ func (s *callSite) position() (file string, offset, line, col int) {
 
 func position(b *ignition.BytecodeArray, pc int) (file string, offset, line, col int) {
 	src := b.Src()
-	start, end, _ := b.Pos(pc)
-	if at, ok := b.Place(pc); ok {
-		start = at
-	} else if pc < len(b.Code) && end <= len(src.Text) {
-		switch b.Code[pc].Op {
-		case ignition.OpCallProperty, ignition.OpCallPropertySpread, ignition.OpCallAnyReceiver, ignition.OpCallAnyReceiverSpread:
-			start = callPlace(src.Text, start, end)
-		case ignition.OpConstruct, ignition.OpConstructSpread:
-			if i := strings.LastIndex(src.Text[:start], "new"); i >= 0 && strings.TrimSpace(src.Text[i+3:start]) == "" {
-				start = i
-			}
-		}
-	}
+	start := b.Where(pc)
 	line, col = src.Line(min(start, len(src.Text)))
 	return src.Name, start, line, col
-}
-
-// callPlace is the place of a call whose callee is text[start:end]: the last
-// name in that, or else the parenthesis after it.
-func callPlace(text string, start, end int) int {
-	i := end
-	for i > start && identByte(text[i-1]) {
-		i--
-	}
-	if i < end {
-		return i
-	}
-	if n := strings.IndexByte(text[end:], '('); n >= 0 && end > start && strings.Trim(text[end:end+n], " \t\r\n?.") == "" {
-		return end + n
-	}
-	return start
 }
 
 // Where says where err was thrown: the script, and the line and column in it.
@@ -877,4 +849,38 @@ func (iso *Isolate) installCallSite() {
 	def("isPromiseAll", func(s *callSite) V { return boolv(s.index >= 0 && s.fn.Name == "all") })
 	def("isToplevel", func(s *callSite) V { return boolv(iso.toplevel(s)) })
 	def("toString", func(s *callSite) V { return str(iso.siteString(s)) })
+}
+
+// Uncaught is what the "error" event says about err, which nothing has caught.
+// Unlike a stack trace, it asks an object that is no error for its string.
+func (iso *Isolate) Uncaught(ctx Ctx, err error) string {
+	var je *ignition.JSException
+	if !errors.As(err, &je) {
+		return err.Error()
+	}
+	switch v := je.Val; {
+	case v.Kind() == value.KindString:
+		return "Uncaught " + v.Str()
+	case v.Kind() == value.KindObject && v.Obj().IsError:
+		// A name that is computed is not asked for.
+		for p := v.Obj(); p != nil; p = p.Proto {
+			d := p.GetOwnDescriptor("name")
+			if d != nil && d.IsAccessor() {
+				if m, ok := v.Obj().Get("message"); ok {
+					return "Uncaught " + m.ToString()
+				}
+			}
+			if d != nil {
+				break
+			}
+		}
+	case v.Kind() == value.KindObject && v.Obj().ProxyData() != nil:
+	case v.IsObject():
+		s, err := ignition.ToStr(ctx, iso, v)
+		if err != nil {
+			return "Uncaught exception"
+		}
+		return "Uncaught " + s
+	}
+	return err.Error()
 }

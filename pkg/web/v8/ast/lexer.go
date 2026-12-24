@@ -43,8 +43,31 @@ func NewLexer(src string) *Lexer {
 
 func (l *Lexer) fail(pos int, msg string) {
 	at := min(pos, len(l.src))
-	lineStart := strings.LastIndex(l.src[:at], "\n") + 1
-	panic(&SyntaxError{Msg: msg, Line: 1 + strings.Count(l.src[:at], "\n"), Col: at - lineStart + 1})
+	line, start := 1, 0
+	for i := LineEnd(l.src[:at], 0); i > 0; i = LineEnd(l.src[:at], i) {
+		line, start = line+1, i
+	}
+	panic(&SyntaxError{Msg: msg, Line: line, Col: 1 + value.UTF16Len(l.src[start:at])})
+}
+
+// LineEnd returns where the line after the one that s[from:] is in begins, or
+// -1. U+2028 and U+2029 end lines as well.
+func LineEnd(s string, from int) int {
+	for i := from; i < len(s); i++ {
+		switch s[i] {
+		case '\n':
+			return i + 1
+		case '\r':
+			if i+1 >= len(s) || s[i+1] != '\n' {
+				return i + 1
+			}
+		case 0xE2:
+			if i+2 < len(s) && s[i+1] == 0x80 && s[i+2]|1 == 0xA9 {
+				return i + 3
+			}
+		}
+	}
+	return -1
 }
 
 func (l *Lexer) lineComment() {
@@ -147,7 +170,7 @@ func (l *Lexer) Next() Token {
 	case identStartAt(l.src, l.pos):
 		name, ok := l.scanIdentName()
 		if !ok {
-			l.fail(t.Pos, "Invalid Unicode escape sequence")
+			l.badName(t.Pos)
 		}
 		t.Kind, t.Lit = TokIdent, name
 		t.Escaped = len(name) != l.pos-t.Pos
@@ -158,7 +181,7 @@ func (l *Lexer) Next() Token {
 		l.pos++
 		name, ok := l.scanIdentName()
 		if !ok {
-			l.fail(t.Pos, "Invalid Unicode escape sequence")
+			l.badName(t.Pos)
 		}
 		t.Kind, t.Lit = TokPrivate, "#"+name
 	case isDigit(c) || (c == '.' && l.pos+1 < len(l.src) && isDigit(l.src[l.pos+1])):
@@ -189,6 +212,23 @@ func (l *Lexer) Next() Token {
 	return t
 }
 
+// badName fails for the escape sequence at l.pos, past its \u, in the name at pos.
+func (l *Lexer) badName(pos int) {
+	if s := l.src[l.pos:]; strings.HasPrefix(s, "{") {
+		i, v := 1, 0
+		for i < len(s) && isHexDigit(s[i]) {
+			if v = v<<4 | int(hexVal(s[i])); v > 0x10FFFF {
+				l.fail(l.pos-2, "Undefined Unicode code-point")
+			}
+			i++
+		}
+		if i == 1 || i >= len(s) || s[i] != '}' {
+			l.fail(l.pos+i, "Invalid Unicode escape sequence")
+		}
+	}
+	l.fail(pos, "Invalid Unicode escape sequence")
+}
+
 // TemplateRest scans on from the } at t, which ends a template substitution.
 func (l *Lexer) TemplateRest(t Token) Token {
 	l.pos = t.Pos + 1
@@ -202,7 +242,7 @@ func (l *Lexer) template(t *Token, end, more TokenKind) {
 	var b []byte
 	for {
 		if l.pos >= len(l.src) {
-			l.fail(t.Pos, "Unterminated template literal")
+			l.fail(l.pos, "Unexpected end of input")
 		}
 		c := l.src[l.pos]
 		if c == '`' || (c == '$' && strings.HasPrefix(l.src[l.pos:], "${")) {
@@ -270,7 +310,9 @@ func (l *Lexer) str(t *Token, q byte) {
 		var msg string
 		pos := l.pos
 		l.bad = pos
-		if b, msg = l.escape(b, t, false); msg != "" {
+		if b, msg = l.escape(b, t, false); msg == "Invalid or unexpected token" {
+			l.fail(t.Pos, msg)
+		} else if msg != "" {
 			l.fail(l.bad, msg)
 		}
 	}
@@ -348,6 +390,9 @@ func (l *Lexer) escape(b []byte, t *Token, tpl bool) ([]byte, string) {
 		}
 		t.Octal = true
 		if c >= '8' {
+			if !t.Octal89 && t.OctalPos == l.pos-1 {
+				t.OctalPos-- // the backslash
+			}
 			t.Octal89 = true
 			return append(b, c), ""
 		}
@@ -391,16 +436,23 @@ func (l *Lexer) hex(n int) (rune, bool) {
 	return v, true
 }
 
-// digits consumes digits accepted by ok, with _ separators between them.
-func (l *Lexer) digits(ok func(byte) bool) int {
+// digits consumes digits accepted by ok, with _ separators between them. start
+// is where the number begins.
+func (l *Lexer) digits(start int, ok func(byte) bool) int {
 	n := 0
 	for l.pos < len(l.src) {
 		c := l.src[l.pos]
 		if c == '_' {
-			if n == 0 || l.pos+1 >= len(l.src) || !ok(l.src[l.pos+1]) {
-				l.fail(l.pos, "Numeric separators are not allowed here")
+			if n == 0 {
+				l.fail(start, "Invalid or unexpected token")
 			}
 			l.pos++
+			if l.pos < len(l.src) && l.src[l.pos] == '_' {
+				l.fail(l.pos, "Only one underscore is allowed as numeric separator")
+			}
+			if l.pos >= len(l.src) || !ok(l.src[l.pos]) {
+				l.fail(l.pos, "Numeric separators are not allowed at the end of numeric literals")
+			}
 			continue
 		}
 		if !ok(c) {
@@ -418,7 +470,10 @@ func (l *Lexer) number(t *Token) {
 	big := func() bool { return l.pos < len(l.src) && l.src[l.pos] == 'n' }
 	done := func() {
 		if l.pos < len(l.src) && (identStartAt(l.src, l.pos) || isDigit(l.src[l.pos])) {
-			l.fail(l.pos, "Invalid or unexpected token")
+			if t.Octal && l.src[l.pos] == '_' {
+				start = l.pos
+			}
+			l.fail(start, "Invalid or unexpected token")
 		}
 	}
 	if l.src[l.pos] == '0' && l.pos+1 < len(l.src) {
@@ -448,8 +503,8 @@ func (l *Lexer) number(t *Token) {
 		}
 		if base != 0 && base != 10 {
 			l.pos += 2
-			if l.digits(ok) == 0 {
-				l.fail(l.pos, "Invalid or unexpected token")
+			if l.digits(start, ok) == 0 {
+				l.fail(start, "Invalid or unexpected token")
 			}
 			lit := strings.ReplaceAll(l.src[start:l.pos], "_", "")
 			if big() {
@@ -461,12 +516,12 @@ func (l *Lexer) number(t *Token) {
 			done()
 			return
 		}
-		if c := l.src[l.pos]; l.pos == start && l.pos+1 < len(l.src) && l.src[l.pos+1] == '_' {
-			l.fail(l.pos, "Numeric separator can not be used after leading 0"+string(c)[:0])
+		if l.pos == start && l.pos+1 < len(l.src) && l.src[l.pos+1] == '_' {
+			l.fail(l.pos+1, "Numeric separator can not be used after leading 0.")
 		}
 	}
 	if !t.Octal {
-		l.digits(isDigit)
+		l.digits(start, isDigit)
 		if big() {
 			t.Kind, t.Lit = TokBigInt, strings.ReplaceAll(l.src[start:l.pos], "_", "")
 			l.pos++
@@ -477,7 +532,7 @@ func (l *Lexer) number(t *Token) {
 	if l.pos < len(l.src) && l.src[l.pos] == '.' {
 		l.pos++
 		if l.pos < len(l.src) && (isDigit(l.src[l.pos]) || l.src[l.pos] == '_') {
-			l.digits(isDigit)
+			l.digits(start, isDigit)
 		}
 	}
 	if l.pos < len(l.src) && (l.src[l.pos] == 'e' || l.src[l.pos] == 'E') {
@@ -485,8 +540,8 @@ func (l *Lexer) number(t *Token) {
 		if l.pos < len(l.src) && (l.src[l.pos] == '+' || l.src[l.pos] == '-') {
 			l.pos++
 		}
-		if l.digits(isDigit) == 0 {
-			l.fail(l.pos, "Invalid or unexpected token")
+		if l.digits(start, isDigit) == 0 {
+			l.fail(start, "Invalid or unexpected token")
 		}
 	}
 	t.Num, _ = strconv.ParseFloat(strings.ReplaceAll(l.src[start:l.pos], "_", ""), 64)

@@ -69,8 +69,9 @@
         for (const [k, v] of init._list) this._list.push([k, v]);
       } else if (init && typeof init === "object" && typeof init[Symbol.iterator] === "function") {
         for (const pair of init) {
+          if (pair === null || typeof pair !== "object" && typeof pair !== "string") throw new TypeError("Failed to construct 'URLSearchParams': The provided value cannot be converted to a sequence.");
           const two = Array.from(pair);
-          if (two.length !== 2) throw new TypeError("Failed to construct 'URLSearchParams': Sequence initializer must only contain pair elements");
+          if (two.length !== 2) throw new TypeError("Failed to construct 'URLSearchParams': Failed to construct 'URLSearchParams': Sequence initializer must only contain pair elements");
           this._list.push([String(two[0]), String(two[1])]);
         }
       } else if (init && typeof init === "object") {
@@ -563,7 +564,7 @@
     static parse(u, b) { return URL.canParse(u, b) ? new URL(u, b) : null; }
     static createObjectURL(obj) {
       if (!(obj instanceof Blob) && !(obj instanceof MediaStream)) {
-        throw new TypeError("Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.");
+        throw new TypeError("Failed to execute 'createObjectURL' on 'URL': " + (arguments.length ? "Overload resolution failed." : "1 argument required, but only 0 present."));
       }
       const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + crypto.randomUUID();
       objectURLs.set(id, obj);
@@ -2118,6 +2119,7 @@
       const list = this.cssRules;
       idx >>>= 0;
       const err = host("sheet", "delete", this._id, idx);
+      if (err && !list.length) throw sheetFail(err, "deleteRule", "Style sheet is empty (length 0).");
       if (err) throw sheetFail(err, "deleteRule", "The index provided (" + idx + ") is larger than the maximum index (" + (list.length - 1) + ").");
       const [r] = list.splice(idx, 1);
       if (r) r._sheet = null;
@@ -3125,7 +3127,7 @@
     createImageData(a, b, settings) {
       if (a instanceof ImageData) return new ImageData(a.width, a.height);
       a = Math.abs(Math.trunc(num(a))); b = Math.abs(Math.trunc(num(b)));
-      if (!a || !b) throw new DOMException("Failed to execute 'createImageData' on 'CanvasRenderingContext2D': The source " + (a ? "height" : "width") + " is 0.", "IndexSizeError");
+      if (!a || !b) throw new DOMException("Failed to execute 'createImageData' on 'CanvasRenderingContext2D': The source " + (a ? "height" : "width") + " is zero or not a number.", "IndexSizeError");
       return new ImageData(a, b, settings);
     }
     getImageData(x, y, w, h, settings) {
@@ -3269,7 +3271,7 @@
   for (const k of tmKeys) {
     Object.defineProperty(TextMetrics.prototype, k, { get() { return this._v[k]; }, enumerable: true, configurable: true });
   }
-  class DOMMatrix {
+  class DOMMatrixReadOnly {
     constructor(init) {
       const m = Array.isArray(init) && init.length === 6 ? init.map(Number) : [1, 0, 0, 1, 0, 0];
       [this.a, this.b, this.c, this.d, this.e, this.f] = m;
@@ -3289,7 +3291,8 @@
     }
     toString() { return "matrix(" + [this.a, this.b, this.c, this.d, this.e, this.f].join(", ") + ")"; }
   }
-  if (!g.DOMMatrix) { define(g, "DOMMatrix", DOMMatrix); define(g, "DOMMatrixReadOnly", DOMMatrix); }
+  class DOMMatrix extends DOMMatrixReadOnly {}
+  if (!g.DOMMatrix) { define(g, "DOMMatrix", DOMMatrix); define(g, "DOMMatrixReadOnly", DOMMatrixReadOnly); }
   define(g, "CanvasGradient", CanvasGradient);
   define(g, "CanvasPattern", CanvasPattern);
   define(g, "TextMetrics", TextMetrics);
@@ -4799,14 +4802,14 @@
   define(g, "open", (url = "", target = "_blank", features = "") => {
     let to = "";
     if (String(url) !== "") {
-      try { to = new URL(String(url), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to execute 'open' on 'Window': Unable to open a window with invalid URL '" + url + "'.", "SyntaxError"); }
+      try { to = new URL(String(url), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to execute 'open' on 'Window': Unable to open a window with invalid URL '" + String(url).replace(/^([a-z]+:\/\/[^\/]+)$/i, "$1/") + "'.\n", "SyntaxError"); }
       if (/^javascript:/i.test(to)) to = "";
     }
     const id = host("windowOpen", to, String(target), String(features));
     return id < 0 ? g : windowOf(id);
   });
   define(g, "close", () => {
-    g.closed = true;
+    define(g, "closed", true);
     host("windowClose");
   });
   define(g, "focus", () => {});
@@ -5234,8 +5237,7 @@
     "XRHitTestResult XRHitTestSource XRInputSource XRInputSourceArray XRInputSourceEvent XRInputSourcesChangeEvent XRJointPose XRJointSpace XRLayer " +
     "XRLayerEvent XRLightEstimate XRLightProbe XRPlane XRPlaneSet XRPose XRProjectionLayer XRQuadLayer XRRay XRReferenceSpace XRReferenceSpaceEvent " +
     "XRRenderState XRRigidTransform XRSession XRSessionEvent XRSpace XRSubImage XRSystem XRTransientInputHitTestResult XRTransientInputHitTestSource " +
-    "XRView XRViewerPose XRViewport XRVisibilityMaskChangeEvent XRWebGLBinding XRWebGLDepthInformation XRWebGLLayer XRWebGLSubImage " +
-    "webkitSpeechGrammar webkitSpeechGrammarList webkitSpeechRecognitionError webkitSpeechRecognitionEvent"
+    "XRView XRViewerPose XRViewport XRVisibilityMaskChangeEvent XRWebGLBinding XRWebGLDepthInformation XRWebGLLayer XRWebGLSubImage"
   ).split(" ");
   for (const name of webidlIfaces) {
     if (name in g) continue;
@@ -5244,4 +5246,5 @@
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     define(g, name, C);
   }
+  for (const [k, C] of Object.entries({ Grammar: g.SpeechGrammar, GrammarList: g.SpeechGrammarList, RecognitionError: g.SpeechRecognitionErrorEvent, RecognitionEvent: g.SpeechRecognitionEvent })) define(g, "webkitSpeech" + k, C);
 })();

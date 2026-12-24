@@ -57,7 +57,7 @@ func inlineBody(g *Graph, n *maglev.Node, depth int) *Graph {
 	fn := n.CalleeTarget
 	ba, ok := fn.Bytecode.(*ignition.BytecodeArray)
 	if !ok || ba == nil || ba == g.Bytecode || depth == maxInlineDepth || !maglev.CanCompile(ba) ||
-		!sameRealm(ba, g.Bytecode) || ba.IsClass || ba.RestParam || ba.NoInline || len(ba.Code) > 3*maxInlineNodes {
+		!sameRealm(ba, g.Bytecode) || ba.IsClass || ba.RestParam || ba.NoInline || ba.Guarded || len(ba.Code) > 3*maxInlineNodes {
 		return nil
 	}
 	mg, err := maglev.Build(ba, fn.Feedback)

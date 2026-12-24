@@ -227,6 +227,10 @@ const (
 	iterText    = 0 // the text is the iterable
 	iterCall    = 1 // the text is a function whose result is the iterable
 	iterUnnamed = 2 // the text is no help to a reader
+	iterFor     = 3 // what a loop takes apart
+	iterCalled  = 4 // iterUnnamed, but iterCall if there is no such function
+	iterPart    = 5 // the text is what the iterable is a property of
+	iterPartFor = 6 // iterPart of what a loop takes apart
 )
 
 // callSiteOf describes a value that has no text, as BuildDefaultCallSite.
@@ -271,7 +275,22 @@ func (f *frame) noIterator(h Host, v V, async bool) error {
 			return Throw(h, "TypeError", "%s is not iterable (cannot read property %s)", s, v.ToString())
 		}
 	}
-	if kind == iterUnnamed {
+	if kind == iterFor {
+		s = ".for"
+	}
+	if kind == iterPart || kind == iterPartFor {
+		if s == "" {
+			s = callSiteOf(v)
+		}
+		if kind == iterPartFor {
+			s = ".for"
+		}
+		if v.IsNullish() {
+			return Throw(h, "TypeError", "Cannot destructure property 'Symbol(Symbol.iterator)' of '%s' as it is %s.", s, v.ToString())
+		}
+		return Throw(h, "TypeError", "%s is not iterable (cannot read property Symbol(Symbol.iterator))", s)
+	}
+	if kind == iterUnnamed || kind == iterCalled {
 		s = ""
 	}
 	what := "iterable"
@@ -306,7 +325,7 @@ func (f *frame) notCallable(h Host, v V) error {
 	}
 	if pc < len(f.ba.Code) {
 		switch n := &f.ba.Code[pc]; {
-		case n.Op == OpGetIterator && n.C == iterCall, n.Op == OpArraySpread && n.B == iterCall:
+		case n.Op == OpGetIterator && (n.C == iterCall || n.C == iterCalled), n.Op == OpArraySpread && n.B == iterCall:
 			return Throw(h, "TypeError", "%s is not a function or its return value is not iterable", s)
 		case n.Op == OpGetAsyncIterator && n.C == iterCall:
 			return Throw(h, "TypeError", "%s is not a function or its return value is not async iterable", s)

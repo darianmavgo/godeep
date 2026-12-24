@@ -42,6 +42,11 @@ Not Chromium's way yet, found while deleting:
   unless it has `autoplay`: the player is a part of the script engine.
 - `mailto:`, `tel:` and other apps' addresses open none, and the console says so, as in a
   Chromium for whose computer no app has registered. Gomium doesn't ask whether one has.
+- A script of a page that never ends stops when the page is left, its tab closes or "Exit page" is
+  chosen. Two kinds go on and keep a core until they end by themselves: a loop in WebAssembly
+  (wazero can check for it, which makes loops 3 to 55 times slower), and a product of giant BigInts.
+  Chromium ends the whole process. The stop button ends a script of a page that still loads, too;
+  in Chromium the script goes on.
 - `alert`, `confirm` and `prompt` show no dialog; `navigation` (the Navigation API) knows
   only the page's own address.
 - The source of a page (`view-source:`, Ctrl+U) doesn't remember "Line wrap".

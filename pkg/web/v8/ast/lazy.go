@@ -67,7 +67,7 @@ func (f *Func) Recall(src string) {
 		return
 	}
 	has := func(o origin) bool { return f.from&o != 0 }
-	p := &parser{lex: &Lexer{src: src, pos: f.at - 1, html: !has(fromModule)}, src: src, cover: -1, dup: -1, eval: has(fromEval)}
+	p := &parser{lex: &Lexer{src: src, pos: f.at - 1, html: !has(fromModule)}, src: src, cover: -1, dup: -1, eval: has(fromEval), private: true}
 	if has(fromModule) {
 		p.module = &Module{}
 	}

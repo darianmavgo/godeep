@@ -1,0 +1,7099 @@
+# Made by tools/idlgen from Chromium 162.0.8227.0's interface files. Don't edit.
+ANGLEInstancedArrays
+ .4 drawArraysInstancedANGLE N N N N
+ .5 drawElementsInstancedANGLE N N N N N
+ .2 vertexAttribDivisorANGLE N N
+AbortController
+ c0 constructor
+ .0 abort
+AbortPaymentEvent ExtendableEvent
+ c2 constructor T OExtendableEventInit
+ .1 respondWith
+AbortSignal EventTarget
+ .s0 abort
+ .s1 timeout N
+ .s1 _any Q
+ .0 throwIfAborted
+ =1 onabort F?
+AbsoluteOrientationSensor OrientationSensor
+ c0 constructor OSpatialSensorOptions
+AbstractRange
+Accelerometer Sensor
+ c0 constructor OSpatialSensorOptions
+AmbientLightSensor Sensor
+ c0 constructor OSensorOptions
+AnalyserNode AudioNode
+ c1 constructor IBaseAudioContext OAnalyserOptions
+ .1 getFloatFrequencyData
+ .1 getByteFrequencyData
+ .1 getFloatTimeDomainData
+ .1 getByteTimeDomainData
+ =1 fftSize N
+ =1 minDecibels D
+ =1 maxDecibels D
+ =1 smoothingTimeConstant D
+Animation EventTarget
+ c0 constructor IAnimationEffect? IAnimationTimeline?
+ .0 commitStyles
+ .0 finish
+ .0 play
+ .0 pause
+ .0 reverse
+ .1 updatePlaybackRate D
+ .0 persist
+ .0 cancel
+ =1 effect IAnimationEffect?
+ =1 timeline IAnimationTimeline?
+ =1 startTime -?
+ =1 currentTime -?
+ =1 playbackRate D
+ =1 id T
+ =1 onfinish F?
+ =1 oncancel F?
+ =1 onremove F?
+AnimationEffect
+ .0 getTiming
+ .0 getComputedTiming
+ .0 updateTiming OOptionalEffectTiming
+AnimationEvent Event
+ c1 constructor T OAnimationEventInit
+AnimationPlaybackEvent Event
+ c1 constructor T OAnimationPlaybackEventInit
+AnimationTimeline
+ .0 getCurrentTime T
+AnimationTrigger
+ .2 addAnimation IAnimation EAnimationTriggerBehavior EAnimationTriggerBehavior
+ .1 removeAnimation IAnimation
+ .0 getAnimations
+AnimationWorkletGlobalScope WorkletGlobalScope
+ .2 registerAnimator T F
+Attr Node
+ =1 value T
+AudioBuffer
+ c1 constructor OAudioBufferOptions
+ .1 getChannelData N
+ .2 copyFromChannel - N N
+ .2 copyToChannel - N N
+AudioBufferSourceNode AudioScheduledSourceNode
+ c1 constructor IBaseAudioContext OAudioBufferSourceOptions
+ .0 start D D D
+ =1 buffer IAudioBuffer?
+ =1 loopStart D
+ =1 loopEnd D
+AudioContext BaseAudioContext
+ c0 constructor OAudioContextOptions
+ .0 getOutputTimestamp
+ .p0 resume
+ .p0 suspend
+ .p0 close
+ .p1 setSinkId
+ .1 createMediaElementSource IHTMLMediaElement
+ .1 createMediaStreamSource IMediaStream
+ .0 createMediaStreamDestination
+ =1 onsinkchange F?
+ =1 onerror F?
+AudioData
+ c1 constructor OAudioDataInit
+ .0 clone
+ .0 close
+ .1 allocationSize OAudioDataCopyToOptions
+ .2 copyTo - OAudioDataCopyToOptions
+AudioDecoder EventTarget
+ c1 constructor OAudioDecoderInit
+ .1 configure OAudioDecoderConfig
+ .1 decode IEncodedAudioChunk
+ .p0 flush
+ .0 reset
+ .0 close
+ .sp1 isConfigSupported OAudioDecoderConfig
+ =1 ondequeue F?
+AudioDestinationNode AudioNode
+AudioEncoder EventTarget
+ c1 constructor OAudioEncoderInit
+ .1 configure OAudioEncoderConfig
+ .1 encode IAudioData
+ .p0 flush
+ .0 reset
+ .0 close
+ .sp1 isConfigSupported OAudioEncoderConfig
+ =1 ondequeue F?
+AudioListener
+ .3 setPosition D D D
+ .6 setOrientation D D D D D D
+AudioNode EventTarget
+ .1 connect - N
+ .0 disconnect
+ =1 channelCount N
+ =1 channelCountMode EChannelCountMode
+ =1 channelInterpretation EChannelInterpretation
+AudioParam
+ .2 setValueAtTime D D
+ .2 linearRampToValueAtTime D D
+ .2 exponentialRampToValueAtTime D D
+ .3 setTargetAtTime D D D
+ .3 setValueCurveAtTime Q D D
+ .1 cancelScheduledValues D
+ .1 cancelAndHoldAtTime D
+ =1 value D
+ =1 automationRate EAutomationRate
+AudioParamMap
+AudioPlaybackStats
+ .0 resetLatency
+ .0 toJSON
+AudioProcessingEvent Event
+ c2 constructor T OAudioProcessingEventInit
+AudioScheduledSourceNode AudioNode
+ .0 start D
+ .0 stop D
+ =1 onended F?
+AudioSinkInfo
+AudioTrack
+AudioTrackList EventTarget
+ .1 getTrackById T
+ =1 onchange F?
+ =1 onaddtrack F?
+ =1 onremovetrack F?
+AudioWorklet Worklet
+AudioWorkletGlobalScope WorkletGlobalScope
+ .2 registerProcessor T F
+AudioWorkletNode AudioNode
+ c2 constructor IBaseAudioContext T OAudioWorkletNodeOptions
+ =1 onprocessorerror F?
+AudioWorkletProcessor
+ c0 constructor
+AuthenticatorAssertionResponse AuthenticatorResponse
+AuthenticatorAttestationResponse AuthenticatorResponse
+ .0 getTransports
+ .0 getAuthenticatorData
+ .0 getPublicKey
+ .0 getPublicKeyAlgorithm
+AuthenticatorResponse
+AutofillEvent Event
+BackForwardCacheRestoration PerformanceEntry
+ .0 toJSON
+BackgroundFetchEvent ExtendableEvent
+ c2 constructor T OBackgroundFetchEventInit
+BackgroundFetchManager
+ .p2 fetch T - OBackgroundFetchOptions
+ .p1 get T
+ .p0 getIds
+BackgroundFetchRecord
+BackgroundFetchRegistration EventTarget
+ .p0 abort
+ .p1 match T OCacheQueryOptions
+ .p0 matchAll T OCacheQueryOptions
+ =1 onprogress F?
+BackgroundFetchUpdateUIEvent BackgroundFetchEvent
+ c2 constructor T OBackgroundFetchEventInit
+ .p0 updateUI OBackgroundFetchUIOptions
+BarProp
+BarcodeDetector
+ c0 constructor OBarcodeDetectorOptions
+ .sp0 getSupportedFormats
+ .p1 detect
+BaseAudioContext EventTarget
+ .0 createAnalyser
+ .0 createBiquadFilter
+ .3 createBuffer N N D
+ .0 createBufferSource
+ .0 createChannelMerger N
+ .0 createChannelSplitter N
+ .0 createConstantSource
+ .0 createConvolver
+ .0 createDelay D
+ .0 createDynamicsCompressor
+ .0 createGain
+ .2 createIIRFilter Q Q
+ .0 createOscillator
+ .0 createPanner
+ .2 createPeriodicWave Q Q OPeriodicWaveConstraints
+ .0 createScriptProcessor N N N
+ .0 createStereoPanner
+ .0 createWaveShaper
+ .p1 decodeAudioData - F? F?
+ =1 onstatechange F?
+BatteryManager EventTarget
+ =1 onchargingchange F?
+ =1 onchargingtimechange F?
+ =1 ondischargingtimechange F?
+ =1 onlevelchange F?
+BeforeInstallPromptEvent Event
+ c1 constructor T OBeforeInstallPromptEventInit
+ .p0 prompt
+BeforeUnloadEvent Event
+ =1 returnValue T
+BiquadFilterNode AudioNode
+ c1 constructor IBaseAudioContext OBiquadFilterOptions
+ .3 getFrequencyResponse
+ =1 type EBiquadFilterType
+Blob
+ c0 constructor Q OBlobPropertyBag
+ .0 slice N N T
+ .0 stream
+ .0 textStream
+ .p0 text
+ .p0 arrayBuffer
+ .p0 bytes
+BlobEvent Event
+ c2 constructor T OBlobEventInit
+Bluetooth EventTarget
+ .p0 getAvailability
+ .p0 getDevices
+ .p0 requestDevice ORequestDeviceOptions
+ .p0 requestLEScan OBluetoothLEScanOptions
+ =1 onadvertisementreceived F?
+BluetoothAdvertisingEvent Event
+BluetoothCharacteristicProperties
+BluetoothDevice EventTarget
+ .p0 watchAdvertisements OWatchAdvertisementsOptions
+ .p0 forget
+ =1 onadvertisementreceived F?
+ =1 ongattserverdisconnected F?
+BluetoothLEScan
+ .0 stop
+BluetoothManufacturerDataMap
+BluetoothRemoteGATTCharacteristic EventTarget
+ .p1 getDescriptor
+ .p0 getDescriptors
+ .p0 readValue
+ .p1 writeValue
+ .p1 writeValueWithResponse
+ .p1 writeValueWithoutResponse
+ .p0 startNotifications
+ .p0 stopNotifications
+ =1 oncharacteristicvaluechanged F?
+BluetoothRemoteGATTDescriptor
+ .p0 readValue
+ .p1 writeValue
+BluetoothRemoteGATTServer EventTarget
+ .p0 connect
+ .0 disconnect
+ .p1 getPrimaryService
+ .p0 getPrimaryServices
+ =1 onmaxwritewithoutresponsesizechanged F?
+BluetoothRemoteGATTService
+ .p1 getCharacteristic
+ .p0 getCharacteristics
+BluetoothServiceDataMap
+BluetoothUUID
+ .s1 getService
+ .s1 getCharacteristic
+ .s1 getDescriptor
+ .s1 canonicalUUID N
+BroadcastChannel EventTarget
+ c1 constructor T
+ .1 postMessage
+ .0 close
+ =1 onmessage F?
+ =1 onmessageerror F?
+BrowserCaptureMediaStreamTrack MediaStreamTrack
+ .p1 cropTo ICropTarget?
+ .p1 restrictTo IRestrictionTarget?
+ByteLengthQueuingStrategy
+ c1 constructor OQueuingStrategyInit
+CDATASection Text
+CSPViolationReportBody ReportBody
+ .0 toJSON T
+CSS
+ .s1 supports T
+ .s1 escape T
+ .s1 number D
+ .s1 percent D
+ .s1 em D
+ .s1 rem D
+ .s1 ex D
+ .s1 rex D
+ .s1 ch D
+ .s1 rch D
+ .s1 ic D
+ .s1 ric D
+ .s1 lh D
+ .s1 rlh D
+ .s1 cap D
+ .s1 rcap D
+ .s1 vw D
+ .s1 vh D
+ .s1 vi D
+ .s1 vb D
+ .s1 vmin D
+ .s1 vmax D
+ .s1 svw D
+ .s1 svh D
+ .s1 svi D
+ .s1 svb D
+ .s1 svmin D
+ .s1 svmax D
+ .s1 lvw D
+ .s1 lvh D
+ .s1 lvi D
+ .s1 lvb D
+ .s1 lvmin D
+ .s1 lvmax D
+ .s1 dvw D
+ .s1 dvh D
+ .s1 dvi D
+ .s1 dvb D
+ .s1 dvmin D
+ .s1 dvmax D
+ .s1 cqw D
+ .s1 cqh D
+ .s1 cqi D
+ .s1 cqb D
+ .s1 cqmin D
+ .s1 cqmax D
+ .s1 cm D
+ .s1 mm D
+ .s1 in D
+ .s1 pt D
+ .s1 pc D
+ .s1 px D
+ .s1 Q D
+ .s1 deg D
+ .s1 grad D
+ .s1 rad D
+ .s1 turn D
+ .s1 s D
+ .s1 ms D
+ .s1 Hz D
+ .s1 kHz D
+ .s1 dpi D
+ .s1 dpcm D
+ .s1 dppx D
+ .s1 x D
+ .s1 fr D
+ .s1 registerProperty OPropertyDefinition
+CSSAnimation Animation
+CSSApplyMixinRule CSSRule
+CSSColorValue
+ .s1 parse T
+CSSConditionRule CSSGroupingRule
+CSSContainerRule CSSConditionRule
+CSSContentsMixinRule CSSRule
+CSSCounterStyleRule CSSRule
+ =1 name T
+ =1 system T
+ =1 symbols T
+ =1 additiveSymbols T
+ =1 negative T
+ =1 prefix T
+ =1 suffix T
+ =1 range T
+ =1 pad T
+ =1 speakAs T
+ =1 fallback T
+CSSCustomMediaRule CSSRule
+CSSFontFaceRule CSSRule
+CSSFontFeatureValuesMap
+ .2 set T
+CSSFontFeatureValuesRule CSSRule
+ =1 fontFamily T
+CSSFontPaletteValuesRule CSSRule
+CSSFunctionDeclarations CSSRule
+CSSFunctionDescriptors CSSStyleDeclaration
+ =1 result T
+CSSFunctionRule CSSGroupingRule
+ .0 getParameters
+CSSGroupingRule CSSRule
+ .1 insertRule T N
+ .1 deleteRule N
+CSSHSL CSSColorValue
+ c3 constructor ICSSNumericValue
+ =1 h ICSSNumericValue
+CSSHWB CSSColorValue
+ c3 constructor ICSSNumericValue
+ =1 h ICSSNumericValue
+CSSImageValue CSSStyleValue
+CSSImportRule CSSRule
+CSSKeyframeRule CSSRule
+ =1 keyText T
+CSSKeyframesRule CSSRule
+ .1 appendRule T
+ .1 deleteRule T
+ .1 findRule T
+ =1 name T
+CSSKeywordValue CSSStyleValue
+ c1 constructor T
+ =1 value T
+CSSLayerBlockRule CSSGroupingRule
+CSSLayerStatementRule CSSRule
+CSSLocationRule CSSRule
+CSSMarginRule CSSRule
+CSSMathClamp CSSMathValue
+ c3 constructor
+CSSMathInvert CSSMathValue
+ c1 constructor
+CSSMathMax CSSMathValue
+ c0 constructor *-
+CSSMathMin CSSMathValue
+ c0 constructor *-
+CSSMathNegate CSSMathValue
+ c1 constructor
+CSSMathProduct CSSMathValue
+ c0 constructor *-
+CSSMathRandom CSSMathValue
+ c3 constructor D - - -?
+CSSMathSum CSSMathValue
+ c0 constructor *-
+CSSMathValue CSSNumericValue
+CSSMatrixComponent CSSTransformComponent
+ c1 constructor IDOMMatrixReadOnly OCSSMatrixComponentOptions
+ =1 matrix IDOMMatrix
+CSSMediaRule CSSConditionRule
+CSSMixinRule CSSGroupingRule
+CSSNamespaceRule CSSRule
+CSSNavigationRule CSSConditionRule
+CSSNestedDeclarations CSSRule
+CSSNestedDeclarationsRule CSSRule
+ =1 selectorText T
+CSSNumericArray
+CSSNumericValue CSSStyleValue
+ .0 add *-
+ .0 sub *-
+ .0 mul *-
+ .0 div *-
+ .0 min *-
+ .0 max *-
+ .0 equals *-
+ .1 to T
+ .0 toSum *T
+ .0 type
+ .s1 parse T
+CSSPageRule CSSGroupingRule
+ =1 selectorText T
+CSSPerspective CSSTransformComponent
+ c1 constructor
+CSSPositionTryDescriptors CSSStyleDeclaration
+ =1 margin T
+ =1 marginTop T
+ =1 marginRight T
+ =1 marginBottom T
+ =1 marginLeft T
+ =1 marginBlock T
+ =1 marginBlockStart T
+ =1 marginBlockEnd T
+ =1 marginInline T
+ =1 marginInlineStart T
+ =1 marginInlineEnd T
+ =1 margin-top T
+ =1 margin-right T
+ =1 margin-bottom T
+ =1 margin-left T
+ =1 margin-block T
+ =1 margin-block-start T
+ =1 margin-block-end T
+ =1 margin-inline T
+ =1 margin-inline-start T
+ =1 margin-inline-end T
+ =1 inset T
+ =1 insetBlock T
+ =1 insetBlockStart T
+ =1 insetBlockEnd T
+ =1 insetInline T
+ =1 insetInlineStart T
+ =1 insetInlineEnd T
+ =1 top T
+ =1 left T
+ =1 right T
+ =1 bottom T
+ =1 inset-block T
+ =1 inset-block-start T
+ =1 inset-block-end T
+ =1 inset-inline T
+ =1 inset-inline-start T
+ =1 inset-inline-end T
+ =1 width T
+ =1 minWidth T
+ =1 maxWidth T
+ =1 height T
+ =1 minHeight T
+ =1 maxHeight T
+ =1 blockSize T
+ =1 minBlockSize T
+ =1 maxBlockSize T
+ =1 inlineSize T
+ =1 minInlineSize T
+ =1 maxInlineSize T
+ =1 min-width T
+ =1 max-width T
+ =1 min-height T
+ =1 max-height T
+ =1 block-size T
+ =1 min-block-size T
+ =1 max-block-size T
+ =1 inline-size T
+ =1 min-inline-size T
+ =1 max-inline-size T
+ =1 placeSelf T
+ =1 alignSelf T
+ =1 justifySelf T
+ =1 place-self T
+ =1 align-self T
+ =1 justify-self T
+ =1 positionAnchor T
+ =1 position-anchor T
+ =1 positionArea T
+ =1 position-area T
+CSSPositionTryRule CSSRule
+CSSPositionValue CSSStyleValue
+ c2 constructor ICSSNumericValue ICSSNumericValue
+ =1 x ICSSNumericValue
+ =1 y ICSSNumericValue
+CSSPrivateRule CSSStyleRule
+CSSPropertyRule CSSRule
+CSSPseudoElement
+ .1 pseudo T
+ .0 focus OFocusOptions
+ .0 nextFocusable
+ .0 previousFocusable
+ .0 getBoxQuads OBoxQuadOptions
+ .2 convertQuadFromNode ODOMQuadInit - OConvertCoordinateOptions
+ .2 convertRectFromNode IDOMRectReadOnly - OConvertCoordinateOptions
+ .2 convertPointFromNode ODOMPointInit - OConvertCoordinateOptions
+CSSRGB CSSColorValue
+ c3 constructor
+CSSRotate CSSTransformComponent
+ c1 constructor
+ =1 angle ICSSNumericValue
+CSSRule
+ =1 cssText T
+CSSRuleList
+ .1 item N
+CSSScale CSSTransformComponent
+ c2 constructor
+CSSScopeRule CSSGroupingRule
+CSSSkew CSSTransformComponent
+ c2 constructor ICSSNumericValue ICSSNumericValue
+ =1 ax ICSSNumericValue
+ =1 ay ICSSNumericValue
+CSSSkewX CSSTransformComponent
+ c1 constructor ICSSNumericValue
+ =1 ax ICSSNumericValue
+CSSSkewY CSSTransformComponent
+ c1 constructor ICSSNumericValue
+ =1 ay ICSSNumericValue
+CSSStartingStyleRule CSSGroupingRule
+CSSStyleDeclaration
+ .1 item N
+ .1 getPropertyValue T
+ .1 getPropertyPriority T
+ .2 setProperty T T T
+ .1 removeProperty T
+ =1 cssText T
+ =1 cssFloat T
+CSSStyleRule CSSRule
+ .1 insertRule T N
+ .1 deleteRule N
+ =1 selectorText T
+CSSStyleSheet StyleSheet
+ c0 constructor OCSSStyleSheetInit
+ .1 insertRule T N
+ .1 deleteRule N
+ .p1 replace T
+ .1 replaceSync T
+ .0 addRule T T N
+ .0 removeRule N
+CSSStyleValue
+ .s2 parse T T
+ .s2 parseAll T T
+CSSSupportsRule CSSConditionRule
+CSSTransformComponent
+ .0 toMatrix
+CSSTransformValue CSSStyleValue
+ c1 constructor Q
+ .0 toMatrix
+CSSTransition Animation
+CSSTranslate CSSTransformComponent
+ c2 constructor ICSSNumericValue ICSSNumericValue ICSSNumericValue
+ =1 x ICSSNumericValue
+ =1 y ICSSNumericValue
+ =1 z ICSSNumericValue
+CSSUnitValue CSSNumericValue
+ c2 constructor D T
+ =1 value D
+CSSUnparsedValue CSSStyleValue
+ c1 constructor Q
+CSSVariableReferenceValue
+ c1 constructor T ICSSUnparsedValue?
+ =1 variable T
+CSSViewTransitionRule CSSRule
+Cache
+ .p1 match T OCacheQueryOptions
+ .p0 matchAll T OCacheQueryOptions
+ .p1 add T
+ .p1 addAll Q
+ .p2 put T IResponse
+ .p1 delete T OCacheQueryOptions
+ .p0 keys T OCacheQueryOptions
+CacheStorage
+ .p1 match T OMultiCacheQueryOptions
+ .p1 has T
+ .p1 open T
+ .p1 delete T
+ .p0 keys
+CanMakePaymentEvent ExtendableEvent
+ c2 constructor T OCanMakePaymentEventInit
+ .1 respondWith
+CanvasCaptureMediaStreamTrack MediaStreamTrack
+ .0 requestFrame
+CanvasFilter
+ c1 constructor
+CanvasGradient
+ .2 addColorStop D T
+ =1 colorInterpolationMethod EColorInterpolationMethod
+ =1 hueInterpolationMethod EHueInterpolationMethod
+CanvasPaintEvent Event
+ c1 constructor T OCanvasPaintEventInit
+CanvasPattern
+ .0 setTransform ODOMMatrix2DInit
+CanvasRenderingContext2D
+ .1 drawFocusIfNeeded
+ .0 getContextAttributes
+ .0 isContextLost
+ .3 fillText T N N N
+ .3 strokeText T N N N
+ .1 measureText T
+ .1 shapeText T
+ .3 fillGlyphRun IGlyphRun D D
+ .3 strokeGlyphRun IGlyphRun D D
+ .3 fillGlyphRuns Q D D
+ .3 strokeGlyphRuns Q D D
+ .1 createImageData
+ .4 getImageData N N N N
+ .3 putImageData IImageData N N
+ .0 closePath
+ .2 moveTo N N
+ .2 lineTo N N
+ .4 quadraticCurveTo N N N N
+ .6 bezierCurveTo N N N N N N
+ .5 arcTo N N N N N
+ .4 rect N N N N
+ .4 roundRect N N N N
+ .5 arc N N N N N
+ .7 ellipse N N N N N N N
+ .3 drawElementImage - N N
+ .0 save
+ .0 restore
+ .0 beginLayer
+ .0 endLayer
+ .0 reset
+ .2 scale N N
+ .1 rotate N
+ .2 translate N N
+ .6 transform N N N N N N
+ .0 getTransform
+ .0 setTransform
+ .0 resetTransform
+ .4 createLinearGradient D D D D
+ .6 createRadialGradient D D D D D D
+ .2 createPattern - T
+ .3 createConicGradient D D D
+ .4 clearRect N N N N
+ .4 fillRect N N N N
+ .4 strokeRect N N N N
+ .0 beginPath
+ .0 fill
+ .0 stroke
+ .0 clip
+ .2 isPointInPath - N
+ .2 isPointInStroke - N
+ .3 drawImage - N N
+ .1 createMesh2DVertexBuffer
+ .1 createMesh2DUVBuffer
+ .1 createMesh2DIndexBuffer
+ .4 drawMesh IMesh2DVertexBuffer IMesh2DUVBuffer IMesh2DIndexBuffer
+ .1 setLineDash Q
+ .0 getLineDash
+ =1 lang T
+ =1 font T
+ =1 textAlign ECanvasTextAlign
+ =1 textBaseline ECanvasTextBaseline
+ =1 direction ECanvasDirection
+ =1 fontKerning ECanvasFontKerning
+ =1 fontStretch ECanvasFontStretch
+ =1 fontVariantCaps ECanvasFontVariantCaps
+ =1 letterSpacing T
+ =1 textRendering ECanvasTextRendering
+ =1 wordSpacing T
+ =1 globalAlpha N
+ =1 globalCompositeOperation T
+ =1 filter T?
+ =1 globalLinearHDRHeadroom N
+ =1 imageSmoothingQuality EImageSmoothingQuality
+ =1 shadowOffsetX N
+ =1 shadowOffsetY N
+ =1 shadowBlur N
+ =1 shadowColor T
+ =1 lineWidth N
+ =1 lineCap T
+ =1 lineJoin T
+ =1 miterLimit N
+ =1 lineDashOffset N
+CaptureController EventTarget
+ c0 constructor
+ .1 setFocusBehavior ECaptureStartFocusBehavior
+ .p1 forwardWheel IHTMLElement?
+ .0 getSupportedZoomLevels
+ .p0 increaseZoomLevel
+ .p0 decreaseZoomLevel
+ .p0 resetZoomLevel
+ =1 oncapturedmousechange F?
+ =1 onzoomlevelchange F?
+CapturedMouseEvent Event
+ c1 constructor T OCapturedMouseEventInit
+CaretPosition
+ .0 getClientRect
+ChannelMergerNode AudioNode
+ c1 constructor IBaseAudioContext OChannelMergerOptions
+ChannelSplitterNode AudioNode
+ c1 constructor IBaseAudioContext OChannelSplitterOptions
+ChapterInformation
+CharacterBoundsUpdateEvent Event
+ c1 constructor T OCharacterBoundsUpdateEventInit
+CharacterData Node
+ .2 substringData N N
+ .1 appendData T
+ .2 insertData N T
+ .2 deleteData N N
+ .3 replaceData N N T
+ .0 before *T
+ .0 after *T
+ .0 replaceWith *T
+ .0 remove
+ .1 beforeHTML T OSetHTMLOptions
+ .1 beforeHTMLUnsafe T
+ .1 afterHTML T OSetHTMLOptions
+ .1 afterHTMLUnsafe T
+ .1 replaceWithHTML T OSetHTMLOptions
+ .1 replaceWithHTMLUnsafe T
+ .0 streamBeforeHTML OSetHTMLOptions
+ .0 streamBeforeHTMLUnsafe
+ .0 streamAfterHTML OSetHTMLOptions
+ .0 streamAfterHTMLUnsafe
+ .0 streamReplaceWithHTML OSetHTMLOptions
+ .0 streamReplaceWithHTMLUnsafe
+ =1 data T
+Client
+ .1 postMessage
+Clients
+ .p1 get T
+ .p0 matchAll OClientQueryOptions
+ .p1 openWindow T
+ .p0 claim
+Clipboard EventTarget
+ .p0 read
+ .p0 readText
+ .p1 write Q
+ .p1 writeText T
+ =1 onclipboardchange F?
+ClipboardChangeEvent Event
+ c0 constructor OClipboardChangeEventInit
+ClipboardEvent Event
+ c1 constructor T OClipboardEventInit
+ClipboardItem
+ c1 constructor
+ .p1 getType T
+ .s1 supports T
+CloseEvent Event
+ c1 constructor T OCloseEventInit
+CloseWatcher EventTarget
+ c0 constructor OCloseWatcherOptions
+ .0 requestClose
+ .0 close
+ .0 destroy
+ =1 oncancel F?
+ =1 onclose F?
+ColorPagePopupController PagePopupController
+ .0 openEyeDropper
+CommandEvent Event
+ c1 constructor T OCommandEventInit
+Comment CharacterData
+ c0 constructor T
+CompositionEvent UIEvent
+ c1 constructor T OCompositionEventInit
+ .1 initCompositionEvent T - - IWindow? T
+CompressionStream
+ c1 constructor T
+ConnectionAllowlistViolationReportBody ReportBody
+ConstantSourceNode AudioScheduledSourceNode
+ c1 constructor IBaseAudioContext OConstantSourceOptions
+ContactAddress PaymentAddress
+ContactsManager
+ .p0 getProperties
+ .p1 select Q OContactsSelectOptions
+ContainerQueryList EventTarget
+ =1 onchange F?
+ContentIndex
+ .p1 add OContentDescription
+ .p1 delete T
+ .p0 getAll
+ContentIndexEvent ExtendableEvent
+ c2 constructor T OContentIndexEventInit
+ContentVisibilityAutoStateChangeEvent Event
+ c1 constructor T OContentVisibilityAutoStateChangeEventInit
+ConvolverNode AudioNode
+ c1 constructor IBaseAudioContext OConvolverOptions
+ =1 buffer IAudioBuffer?
+CookieChangeEvent Event
+ c1 constructor T OCookieChangeEventInit
+CookieStore EventTarget
+ .p0 get
+ .p0 getAll
+ .p1 set
+ .p1 delete
+ =1 onchange F?
+CookieStoreManager
+ .p1 subscribe Q
+ .p0 getSubscriptions
+ .p1 unsubscribe Q
+CoopAccessViolationReportBody ReportBody
+ .0 toJSON T
+CountQueuingStrategy
+ c1 constructor OQueuingStrategyInit
+CrashReportContext
+ .p1 initialize N
+ .2 set T T
+ .1 delete T
+CreateMonitor EventTarget
+ =1 ondownloadprogress F?
+Credential
+ .sp0 isConditionalMediationAvailable
+CredentialsContainer
+ .p0 get OCredentialRequestOptions
+ .p1 store ICredential
+ .p0 create OCredentialCreationOptions
+ .p0 preventSilentAccess
+CropTarget
+ .sp1 fromElement IElement
+CrossOriginStorageManager
+ .p1 getFileHandle OCrossOriginStorageGetFileHandleHash OCrossOriginStorageGetFileHandleOptions
+Crypto
+ .1 getRandomValues
+ .0 randomUUID
+CryptoKey
+CustomElementRegistry
+ c0 constructor
+ .2 define T F OElementDefinitionOptions
+ .1 get T
+ .1 getName F
+ .p1 whenDefined T
+ .1 upgrade INode
+ .1 initialize INode
+CustomEvent Event
+ c1 constructor T OCustomEventInit
+ .1 initCustomEvent T
+CustomStateSet
+ .1 add T
+DOMError
+ c1 constructor T T
+DOMException
+ c0 constructor T T
+DOMFileSystem
+DOMFileSystemSync
+DOMImplementation
+ .3 createDocumentType T T T
+ .2 createDocument T? T IDocumentType?
+ .0 createHTMLDocument T
+ .0 hasFeature
+DOMMatrix DOMMatrixReadOnly
+ c0 constructor
+ .s0 fromMatrix ODOMMatrixInit
+ .s1 fromFloat32Array
+ .s1 fromFloat64Array
+ .0 multiplySelf ODOMMatrixInit
+ .0 preMultiplySelf ODOMMatrixInit
+ .0 translateSelf N N N
+ .0 scaleSelf N N N N N N
+ .0 scale3dSelf N N N N
+ .0 rotateSelf N N N
+ .0 rotateFromVectorSelf N N
+ .0 rotateAxisAngleSelf N N N N
+ .0 skewXSelf N
+ .0 skewYSelf N
+ .0 invertSelf
+ .1 setMatrixValue T
+ =1 a N
+ =1 b N
+ =1 c N
+ =1 d N
+ =1 e N
+ =1 f N
+ =1 m11 N
+ =1 m12 N
+ =1 m13 N
+ =1 m14 N
+ =1 m21 N
+ =1 m22 N
+ =1 m23 N
+ =1 m24 N
+ =1 m31 N
+ =1 m32 N
+ =1 m33 N
+ =1 m34 N
+ =1 m41 N
+ =1 m42 N
+ =1 m43 N
+ =1 m44 N
+DOMMatrixReadOnly
+ c0 constructor
+ .s0 fromMatrix ODOMMatrixInit
+ .s1 fromFloat32Array
+ .s1 fromFloat64Array
+ .0 translate N N N
+ .0 scale N N N N N N
+ .0 scaleNonUniform N N
+ .0 scale3d N N N N
+ .0 rotate N N N
+ .0 rotateFromVector N N
+ .0 rotateAxisAngle N N N N
+ .0 skewX N
+ .0 skewY N
+ .0 multiply ODOMMatrixInit
+ .0 flipX
+ .0 flipY
+ .0 inverse
+ .0 transformPoint ODOMPointInit
+ .0 toFloat32Array
+ .0 toFloat64Array
+ .0 toJSON
+DOMParser
+ c0 constructor
+ .2 parseFromString T ESupportedType
+DOMPoint DOMPointReadOnly
+ c0 constructor N N N N
+ .s0 fromPoint ODOMPointInit
+ =1 x N
+ =1 y N
+ =1 z N
+ =1 w N
+DOMPointReadOnly
+ c0 constructor N N N N
+ .s0 fromPoint ODOMPointInit
+ .0 matrixTransform ODOMMatrixInit
+ .0 toJSON
+DOMQuad
+ c0 constructor ODOMPointInit ODOMPointInit ODOMPointInit ODOMPointInit
+ .s0 fromRect ODOMRectInit
+ .s0 fromQuad ODOMQuadInit
+ .0 getBounds
+ .0 toJSON
+DOMRect DOMRectReadOnly
+ c0 constructor N N N N
+ .s0 fromRect ODOMRectInit
+ =1 x N
+ =1 y N
+ =1 width N
+ =1 height N
+DOMRectList
+ .1 item N
+DOMRectReadOnly
+ c0 constructor N N N N
+ .s0 fromRect ODOMRectInit
+ .0 toJSON
+DOMStringList
+ .1 item N
+ .1 contains T
+DOMStringMap
+DOMTokenList
+ .1 item N
+ .1 contains T
+ .0 add *T
+ .0 remove *T
+ .1 toggle T
+ .2 replace T T
+ .1 supports T
+DataTransfer
+ c0 constructor
+ .3 setDragImage IElement N N
+ .1 getData T
+ .2 setData T T
+ .0 clearData T
+ =1 dropEffect T
+ =1 effectAllowed T
+DataTransferItem
+ .1 getAsString F?
+ .0 getAsFile
+ .p0 getAsFileSystemHandle
+ .0 webkitGetAsEntry
+DataTransferItemList
+ .1 add
+ .1 remove N
+ .0 clear
+DecisionModel
+ .sp0 availability ODecisionModelCreateCoreOptions
+ .sp0 create ODecisionModelCreateOptions
+ .p1 decide T ODecisionModelDecideOptions
+ .0 destroy
+DecompressionStream
+ c1 constructor T
+DedicatedWorkerGlobalScope WorkerGlobalScope
+ .1 postMessage
+ .0 close
+ .1 requestAnimationFrame F
+ .1 cancelAnimationFrame N
+ .2 webkitRequestFileSystem N N L? L?
+ .2 webkitRequestFileSystemSync N N
+ .2 webkitResolveLocalFileSystemURL T L L?
+ .1 webkitResolveLocalFileSystemSyncURL T
+ =1 onmessage F?
+ =1 onmessageerror F?
+ =1 onrtcsenderencodedsource F?
+ =1 onrtctransform F?
+DelayNode AudioNode
+ c1 constructor IBaseAudioContext ODelayOptions
+DelegatedInkTrailPresenter
+ .2 updateInkTrailStartPoint IPointerEvent OInkTrailStyle
+DeprecatedStorageQuota
+ .1 queryUsageAndQuota F F?
+ .1 requestQuota N F? F?
+DeprecationReportBody ReportBody
+ .0 toJSON T
+DevToolsHost
+ .0 zoomFactor
+ .1 copyText T
+ .0 platform
+ .3 showContextMenuAtPoint D D Q IDocument
+ .1 sendMessageToEmbedder T
+ .0 isHostedMode
+ .2 isolatedFileSystem T T
+ .1 upgradeDraggedFileSystemPermissions IDOMFileSystem
+DeviceBoundSessionRegistrationObserver
+ c1 constructor F ODeviceBoundSessionRegistrationObserverOptions
+ .0 observe
+ .0 disconnect
+DeviceMotionEvent Event
+ c1 constructor T ODeviceMotionEventInit
+ .sp0 requestPermission
+DeviceMotionEventAcceleration
+DeviceMotionEventRotationRate
+DeviceOrientationEvent Event
+ c1 constructor T ODeviceOrientationEventInit
+ .sp0 requestPermission
+DevicePosture EventTarget
+ =1 onchange F?
+DigitalCredential Credential
+ .s1 userAgentAllowsProtocol T
+ .0 toJSON
+DigitalGoodsService
+ .p1 getDetails Q
+ .p0 listPurchases
+ .p0 listPurchaseHistory
+ .p1 consume T
+Directive
+ .0 toString
+DirectoryEntry Entry
+ .0 createReader
+ .1 getFile T? OFileSystemFlags L? L?
+ .1 getDirectory T? OFileSystemFlags L? L?
+ .1 removeRecursively L L?
+DirectoryEntrySync EntrySync
+ .0 createReader
+ .2 getFile T? OFileSystemFlags
+ .2 getDirectory T? OFileSystemFlags
+ .0 removeRecursively
+DirectoryReader
+ .1 readEntries L L?
+DirectoryReaderSync
+ .0 readEntries
+Document Node
+ c0 constructor
+ .1 getElementsByTagName T
+ .2 getElementsByTagNameNS T? T
+ .1 getElementsByClassName T
+ .1 createElement T
+ .2 createElementNS T? T
+ .0 createDocumentFragment
+ .1 createTextNode T
+ .1 createCDATASection T
+ .1 createComment T
+ .2 createProcessingInstruction T T
+ .1 importNode INode
+ .1 adoptNode INode
+ .1 createAttribute T
+ .2 createAttributeNS T? T
+ .1 createEvent T
+ .0 createRange
+ .1 createNodeIterator INode N L?
+ .1 createTreeWalker INode N L?
+ .s1 parseHTMLUnsafe T
+ .s1 parseHTML T OSetHTMLOptions
+ .1 getElementsByName T
+ .0 open T T
+ .0 close
+ .0 write *T
+ .0 writeln *T
+ .0 hasFocus
+ .1 execCommand T - T
+ .1 queryCommandEnabled T
+ .1 queryCommandIndeterm T
+ .1 queryCommandState T
+ .1 queryCommandSupported T
+ .1 queryCommandValue T
+ .0 clear
+ .0 captureEvents
+ .0 releaseEvents
+ .0 exitPointerLock
+ .0 caretRangeFromPoint N N
+ .2 caretPositionFromPoint D D OCaretPositionFromPointOptions
+ .p1 hasPrivateToken T
+ .p1 hasRedemptionRecord T
+ .1 ariaNotify T OAriaNotificationOptions
+ .1 setSequentialFocusStartingPoint IElement
+ .p0 exitFullscreen
+ .0 webkitCancelFullScreen
+ .0 webkitExitFullscreen
+ .0 startViewTransition
+ .1 createExpression T L?
+ .1 createNSResolver INode
+ .2 evaluate T INode L? N
+ .p0 exitPictureInPicture
+ .p0 hasStorageAccess
+ .p0 requestStorageAccess
+ .p0 hasUnpartitionedCookieAccess
+ .0 prepend *T
+ .0 append *T
+ .0 replaceChildren *T
+ .2 moveBefore INode INode?
+ .1 querySelector T
+ .1 querySelectorAll T
+ .1 getElementById T
+ .0 getSelection
+ .0 getAnimations
+ .2 elementFromPoint D D
+ .2 elementsFromPoint D D
+ .0 getBoxQuads OBoxQuadOptions
+ .2 convertQuadFromNode ODOMQuadInit - OConvertCoordinateOptions
+ .2 convertRectFromNode IDOMRectReadOnly - OConvertCoordinateOptions
+ .2 convertPointFromNode ODOMPointInit - OConvertCoordinateOptions
+ =1 xmlVersion T?
+ =1 domain T
+ =1 cookie T
+ =1 title T
+ =1 dir T
+ =1 body IHTMLElement?
+ =1 designMode T
+ =1 onreadystatechange F?
+ =1 fgColor T
+ =1 linkColor T
+ =1 vlinkColor T
+ =1 alinkColor T
+ =1 bgColor T
+ =1 onpointerlockchange F?
+ =1 onpointerlockerror F?
+ =1 onautofill F?
+ =1 onbeforecopy F?
+ =1 onbeforecut F?
+ =1 onbeforepaste F?
+ =1 onfocusreset F?
+ =1 onfreeze F?
+ =1 onprerenderingchange F?
+ =1 onresume F?
+ =1 onsearch F?
+ =1 onvisibilitychange F?
+ =1 onfullscreenchange F?
+ =1 onfullscreenerror F?
+ =1 onwebkitfullscreenchange F?
+ =1 onwebkitfullscreenerror F?
+ =1 onabort F?
+ =1 onbeforefilter F?
+ =1 onbeforeinput F?
+ =1 onbeforematch F?
+ =1 onbeforetoggle F?
+ =1 onblur F?
+ =1 oncancel F?
+ =1 oncanplay F?
+ =1 oncanplaythrough F?
+ =1 onchange F?
+ =1 onclick F?
+ =1 onclose F?
+ =1 oncommand F?
+ =1 oncomplete F?
+ =1 oncontentvisibilityautostatechange F?
+ =1 oncontextlost F?
+ =1 oncontextmenu F?
+ =1 oncontextrestored F?
+ =1 oncuechange F?
+ =1 ondblclick F?
+ =1 ondrag F?
+ =1 ondragend F?
+ =1 ondragenter F?
+ =1 ondragleave F?
+ =1 ondragover F?
+ =1 ondragstart F?
+ =1 ondrop F?
+ =1 ondurationchange F?
+ =1 onemptied F?
+ =1 onended F?
+ =1 onerror F?
+ =1 onfocus F?
+ =1 onformdata F?
+ =1 oninput F?
+ =1 oninstallresult F?
+ =1 oninvalid F?
+ =1 onkeydown F?
+ =1 onkeypress F?
+ =1 onkeyup F?
+ =1 onload F?
+ =1 onloadeddata F?
+ =1 onloadedmetadata F?
+ =1 onloadstart F?
+ =1 onmousedown F?
+ =1 onmouseenter F?
+ =1 onmouseleave F?
+ =1 onmousemove F?
+ =1 onmouseout F?
+ =1 onmouseover F?
+ =1 onmouseup F?
+ =1 onmousewheel F?
+ =1 onoverscrollcancel F?
+ =1 onoverscrollchanging F?
+ =1 onoverscrollend F?
+ =1 onoverscrollstart F?
+ =1 onpause F?
+ =1 onplay F?
+ =1 onplaying F?
+ =1 onprogress F?
+ =1 onratechange F?
+ =1 onreset F?
+ =1 onresize F?
+ =1 onscroll F?
+ =1 onscrollend F?
+ =1 onsecuritypolicyviolation F?
+ =1 onseeked F?
+ =1 onseeking F?
+ =1 onselect F?
+ =1 onslotchange F?
+ =1 onscrollsnapchange F?
+ =1 onscrollsnapchanging F?
+ =1 onstalled F?
+ =1 onsubmit F?
+ =1 onsuspend F?
+ =1 ontimeupdate F?
+ =1 ontoggle F?
+ =1 onvolumechange F?
+ =1 onwaiting F?
+ =1 onwebkitanimationend F?
+ =1 onwebkitanimationiteration F?
+ =1 onwebkitanimationstart F?
+ =1 onwebkittransitionend F?
+ =1 onwheel F?
+ =1 onauxclick F?
+ =1 ongotpointercapture F?
+ =1 onlostpointercapture F?
+ =1 onpointerdown F?
+ =1 onpointermove F?
+ =1 onpointerrawupdate F?
+ =1 onpointerup F?
+ =1 onpointercancel F?
+ =1 onpointerover F?
+ =1 onpointerout F?
+ =1 onpointerenter F?
+ =1 onpointerleave F?
+ =1 ontouchcancel F?
+ =1 ontouchend F?
+ =1 ontouchmove F?
+ =1 ontouchstart F?
+ =1 onselectstart F?
+ =1 onselectionchange F?
+ =1 onanimationcancel F?
+ =1 onanimationend F?
+ =1 onanimationiteration F?
+ =1 onanimationstart F?
+ =1 ontransitionrun F?
+ =1 ontransitionstart F?
+ =1 ontransitionend F?
+ =1 ontransitioncancel F?
+ =1 onbeforexrselect F?
+ =1 oncopy F?
+ =1 oncut F?
+ =1 onpaste F?
+DocumentFragment Node
+ c0 constructor
+ .0 prepend *T
+ .0 append *T
+ .0 replaceChildren *T
+ .2 moveBefore INode INode?
+ .1 querySelector T
+ .1 querySelectorAll T
+ .1 getElementById T
+DocumentPictureInPicture EventTarget
+ .p0 requestWindow ODocumentPictureInPictureOptions
+ =1 onenter F?
+DocumentPictureInPictureEvent Event
+ c2 constructor T ODocumentPictureInPictureEventInit
+DocumentPolicyViolationReportBody ReportBody
+ .0 toJSON T
+DocumentTimeline AnimationTimeline
+ c0 constructor ODocumentTimelineOptions
+DocumentType Node
+ .0 before *T
+ .0 after *T
+ .0 replaceWith *T
+ .0 remove
+DragEvent MouseEvent
+ c1 constructor T ODragEventInit
+DynamicsCompressorNode AudioNode
+ c1 constructor IBaseAudioContext ODynamicsCompressorOptions
+EXTBlendMinMax
+EXTClipControl
+ .2 clipControlEXT N N
+EXTColorBufferFloat
+EXTColorBufferHalfFloat
+EXTConservativeDepth
+EXTDepthClamp
+EXTDisjointTimerQuery
+ .0 createQueryEXT
+ .1 deleteQueryEXT IWebGLTimerQueryEXT?
+ .1 isQueryEXT IWebGLTimerQueryEXT?
+ .2 beginQueryEXT N IWebGLTimerQueryEXT
+ .1 endQueryEXT N
+ .2 queryCounterEXT IWebGLTimerQueryEXT N
+ .2 getQueryEXT N N
+ .2 getQueryObjectEXT IWebGLTimerQueryEXT N
+EXTDisjointTimerQueryWebGL2
+ .2 queryCounterEXT IWebGLQuery N
+EXTFloatBlend
+EXTFragDepth
+EXTPolygonOffsetClamp
+ .3 polygonOffsetClampEXT N N N
+EXTRenderSnorm
+EXTShaderTextureLOD
+EXTTextureCompressionBPTC
+EXTTextureCompressionRGTC
+EXTTextureFilterAnisotropic
+EXTTextureMirrorClampToEdge
+EXTTextureNorm16
+EXTsRGB
+EditContext EventTarget
+ c0 constructor OEditContextInit
+ .2 updateSelection N N
+ .1 updateControlBounds IDOMRect
+ .1 updateSelectionBounds IDOMRect
+ .2 updateCharacterBounds N Q
+ .3 updateText N N T
+ .0 invalidate
+ .0 attachedElements
+ .0 characterBounds
+ =1 ontextupdate F?
+ =1 ontextformatupdate F?
+ =1 oncharacterboundsupdate F?
+ =1 oncompositionstart F?
+ =1 oncompositionend F?
+ =1 oncontextrequest F?
+Element Node
+ .0 computedStyleMap
+ .0 hasAttributes
+ .0 getAttributeNames
+ .1 getAttribute T
+ .2 getAttributeNS T? T
+ .2 setAttribute T
+ .3 setAttributeNS T? T
+ .1 removeAttribute T
+ .2 removeAttributeNS T? T
+ .1 toggleAttribute T
+ .1 hasAttribute T
+ .2 hasAttributeNS T? T
+ .1 pseudo T
+ .1 getAttributeNode T
+ .2 getAttributeNodeNS T? T
+ .1 setAttributeNode IAttr
+ .1 setAttributeNodeNS IAttr
+ .1 removeAttributeNode IAttr
+ .1 attachShadow OShadowRootInit
+ .1 closest T
+ .1 matches T
+ .1 webkitMatchesSelector T
+ .1 getElementsByTagName T
+ .2 getElementsByTagNameNS T? T
+ .1 getElementsByClassName T
+ .2 insertAdjacentElement T IElement
+ .2 insertAdjacentText T T
+ .1 setPointerCapture N
+ .1 releasePointerCapture N
+ .1 hasPointerCapture N
+ .2 insertAdjacentHTML T T
+ .1 setHTMLUnsafe T
+ .1 setHTML T OSetHTMLOptions
+ .0 streamAppendHTMLUnsafe
+ .0 streamHTMLUnsafe
+ .0 streamPrependHTMLUnsafe
+ .0 streamAppendHTML OSetHTMLOptions
+ .0 streamHTML OSetHTMLOptions
+ .0 streamPrependHTML OSetHTMLOptions
+ .1 appendHTML T OSetHTMLOptions
+ .1 appendHTMLUnsafe T
+ .1 prependHTML T OSetHTMLOptions
+ .1 prependHTMLUnsafe T
+ .0 getHTML OGetHTMLOptions
+ .p0 requestPointerLock OPointerLockOptions
+ .0 getClientRects
+ .0 getBoundingClientRect
+ .1 matchContainer T
+ .0 checkVisibility OCheckVisibilityOptions
+ .p0 scrollIntoView
+ .p0 scroll
+ .p0 scrollTo
+ .p0 scrollBy
+ .0 scrollIntoViewIfNeeded
+ .1 ariaNotify T OAriaNotificationOptions
+ .0 nextFocusable
+ .0 previousFocusable
+ .p0 requestFullscreen OFullscreenOptions
+ .0 webkitRequestFullScreen OFullscreenOptions
+ .0 webkitRequestFullscreen OFullscreenOptions
+ .0 startViewTransition
+ .1 animate
+ .0 getAnimations OGetAnimationsOptions
+ .0 prepend *T
+ .0 append *T
+ .0 replaceChildren *T
+ .2 moveBefore INode INode?
+ .1 querySelector T
+ .1 querySelectorAll T
+ .0 before *T
+ .0 after *T
+ .0 replaceWith *T
+ .0 remove
+ .1 beforeHTML T OSetHTMLOptions
+ .1 beforeHTMLUnsafe T
+ .1 afterHTML T OSetHTMLOptions
+ .1 afterHTMLUnsafe T
+ .1 replaceWithHTML T OSetHTMLOptions
+ .1 replaceWithHTMLUnsafe T
+ .0 streamBeforeHTML OSetHTMLOptions
+ .0 streamBeforeHTMLUnsafe
+ .0 streamAfterHTML OSetHTMLOptions
+ .0 streamAfterHTMLUnsafe
+ .0 streamReplaceWithHTML OSetHTMLOptions
+ .0 streamReplaceWithHTMLUnsafe
+ .0 getBoxQuads OBoxQuadOptions
+ .2 convertQuadFromNode ODOMQuadInit - OConvertCoordinateOptions
+ .2 convertRectFromNode IDOMRectReadOnly - OConvertCoordinateOptions
+ .2 convertPointFromNode ODOMPointInit - OConvertCoordinateOptions
+ =1 id T
+ =1 className T
+ =1 slot T
+ =1 innerHTML T
+ =1 outerHTML T
+ =1 scrollTop N
+ =1 scrollLeft N
+ =1 onbeforecopy F?
+ =1 onbeforecut F?
+ =1 onbeforepaste F?
+ =1 onsearch F?
+ =1 elementTiming T
+ =1 headingOffset N
+ =1 onfullscreenchange F?
+ =1 onfullscreenerror F?
+ =1 onwebkitfullscreenchange F?
+ =1 onwebkitfullscreenerror F?
+ =1 role T?
+ =1 ariaAtomic T?
+ =1 ariaAutoComplete T?
+ =1 ariaBusy T?
+ =1 ariaBrailleLabel T?
+ =1 ariaBrailleRoleDescription T?
+ =1 ariaChecked T?
+ =1 ariaColCount T?
+ =1 ariaColIndex T?
+ =1 ariaColIndexText T?
+ =1 ariaColSpan T?
+ =1 ariaCurrent T?
+ =1 ariaDescription T?
+ =1 ariaDisabled T?
+ =1 ariaExpanded T?
+ =1 ariaHasPopup T?
+ =1 ariaHidden T?
+ =1 ariaInvalid T?
+ =1 ariaKeyShortcuts T?
+ =1 ariaLabel T?
+ =1 ariaLevel T?
+ =1 ariaLive T?
+ =1 ariaModal T?
+ =1 ariaMultiLine T?
+ =1 ariaMultiSelectable T?
+ =1 ariaOrientation T?
+ =1 ariaPlaceholder T?
+ =1 ariaPosInSet T?
+ =1 ariaPressed T?
+ =1 ariaReadOnly T?
+ =1 ariaRelevant T?
+ =1 ariaRequired T?
+ =1 ariaRoleDescription T?
+ =1 ariaRowCount T?
+ =1 ariaRowIndex T?
+ =1 ariaRowIndexText T?
+ =1 ariaRowSpan T?
+ =1 ariaSelected T?
+ =1 ariaSetSize T?
+ =1 ariaSort T?
+ =1 ariaValueMax T?
+ =1 ariaValueMin T?
+ =1 ariaValueNow T?
+ =1 ariaValueText T?
+ =1 ariaActionsElements Q?
+ =1 ariaActiveDescendantElement IElement?
+ =1 ariaControlsElements Q?
+ =1 ariaDescribedByElements Q?
+ =1 ariaDetailsElements Q?
+ =1 ariaErrorMessageElements Q?
+ =1 ariaFlowToElements Q?
+ =1 ariaLabelledByElements Q?
+ =1 ariaOwnsElements Q?
+ElementBehavior
+ElementGeometryUpdateEvent Event
+ c1 constructor T OElementGeometryUpdateEventInit
+ElementImage
+ .0 close
+ElementInternals
+ .1 setFormValue T? T?
+ .1 setValidity OValidityStateFlags T IHTMLElement
+ .0 checkValidity
+ .0 reportValidity
+ .1 setToolParamSchema T?
+ =1 role T?
+ =1 ariaAtomic T?
+ =1 ariaAutoComplete T?
+ =1 ariaBusy T?
+ =1 ariaBrailleLabel T?
+ =1 ariaBrailleRoleDescription T?
+ =1 ariaChecked T?
+ =1 ariaColCount T?
+ =1 ariaColIndex T?
+ =1 ariaColIndexText T?
+ =1 ariaColSpan T?
+ =1 ariaCurrent T?
+ =1 ariaDescription T?
+ =1 ariaDisabled T?
+ =1 ariaExpanded T?
+ =1 ariaHasPopup T?
+ =1 ariaHidden T?
+ =1 ariaInvalid T?
+ =1 ariaKeyShortcuts T?
+ =1 ariaLabel T?
+ =1 ariaLevel T?
+ =1 ariaLive T?
+ =1 ariaModal T?
+ =1 ariaMultiLine T?
+ =1 ariaMultiSelectable T?
+ =1 ariaOrientation T?
+ =1 ariaPlaceholder T?
+ =1 ariaPosInSet T?
+ =1 ariaPressed T?
+ =1 ariaReadOnly T?
+ =1 ariaRelevant T?
+ =1 ariaRequired T?
+ =1 ariaRoleDescription T?
+ =1 ariaRowCount T?
+ =1 ariaRowIndex T?
+ =1 ariaRowIndexText T?
+ =1 ariaRowSpan T?
+ =1 ariaSelected T?
+ =1 ariaSetSize T?
+ =1 ariaSort T?
+ =1 ariaValueMax T?
+ =1 ariaValueMin T?
+ =1 ariaValueNow T?
+ =1 ariaValueText T?
+ =1 ariaActionsElements Q?
+ =1 ariaActiveDescendantElement IElement?
+ =1 ariaControlsElements Q?
+ =1 ariaDescribedByElements Q?
+ =1 ariaDetailsElements Q?
+ =1 ariaErrorMessageElements Q?
+ =1 ariaFlowToElements Q?
+ =1 ariaLabelledByElements Q?
+ =1 ariaOwnsElements Q?
+EncodedAudioChunk
+ c1 constructor OEncodedAudioChunkInit
+ .1 copyTo
+EncodedVideoChunk
+ c1 constructor OEncodedVideoChunkInit
+ .1 copyTo
+Entry
+ .1 getMetadata L L?
+ .1 moveTo IDirectoryEntry T? L? L?
+ .1 copyTo IDirectoryEntry T? L? L?
+ .0 toURL
+ .1 remove L L?
+ .0 getParent L? L?
+EntrySync
+ .0 getMetadata
+ .2 moveTo IDirectoryEntrySync T?
+ .2 copyTo IDirectoryEntrySync T?
+ .0 toURL
+ .0 remove
+ .0 getParent
+ErrorEvent Event
+ c1 constructor T OErrorEventInit
+Event
+ c1 constructor T OEventInit
+ .0 composedPath
+ .0 stopPropagation
+ .0 stopImmediatePropagation
+ .0 preventDefault
+ .1 initEvent T
+EventCounts
+EventSource EventTarget
+ c1 constructor T OEventSourceInit
+ .0 close
+ =1 onopen F?
+ =1 onmessage F?
+ =1 onerror F?
+EventTarget
+ c0 constructor
+ .2 addEventListener T L?
+ .2 removeEventListener T L?
+ .1 dispatchEvent IEvent
+ .1 when T OObservableEventListenerOptions
+EventTrigger AnimationTrigger
+ c0 constructor OEventTriggerOptions
+ExtendableCookieChangeEvent ExtendableEvent
+ c1 constructor T OExtendableCookieChangeEventInit
+ExtendableEvent Event
+ c1 constructor T OExtendableEventInit
+ .1 waitUntil
+ExtendableMessageEvent ExtendableEvent
+ c1 constructor T OExtendableMessageEventInit
+External
+ .0 AddSearchProvider
+ .0 IsSearchProviderInstalled
+EyeDropper
+ c0 constructor
+ .p0 open OColorSelectionOptions
+FaceDetector
+ c0 constructor OFaceDetectorOptions
+ .p1 detect
+FederatedCredential Credential
+ c1 constructor OFederatedCredentialInit
+Fence
+ .1 reportEvent
+ .1 setReportEventDataForAutomaticBeacons OFenceEvent
+ .0 getNestedConfigs
+FencedFrameConfig
+FetchEvent ExtendableEvent
+ c2 constructor T OFetchEventInit
+ .1 respondWith
+FetchLaterResult
+File Blob
+ c2 constructor Q T OFilePropertyBag
+FileEntry Entry
+ .1 createWriter L L?
+ .1 file L L?
+FileEntrySync EntrySync
+ .0 file
+ .0 createWriter
+FileList
+ .1 item N
+FileReader EventTarget
+ c0 constructor
+ .1 readAsArrayBuffer IBlob
+ .1 readAsBinaryString IBlob
+ .1 readAsText IBlob T
+ .1 readAsDataURL IBlob
+ .0 abort
+ =1 onloadstart F?
+ =1 onprogress F?
+ =1 onload F?
+ =1 onabort F?
+ =1 onerror F?
+ =1 onloadend F?
+FileReaderSync
+ c0 constructor
+ .1 readAsArrayBuffer IBlob
+ .1 readAsBinaryString IBlob
+ .1 readAsText IBlob T
+ .1 readAsDataURL IBlob
+FileSystemDirectoryHandle FileSystemHandle
+ .p1 getFileHandle T OFileSystemGetFileOptions
+ .p1 getDirectoryHandle T OFileSystemGetDirectoryOptions
+ .p1 removeEntry T OFileSystemRemoveOptions
+ .p1 resolve IFileSystemHandle
+FileSystemFileHandle FileSystemHandle
+ .p0 createWritable OFileSystemCreateWritableOptions
+ .p0 getFile
+ .p0 createSyncAccessHandle
+ .p1 move
+FileSystemHandle
+ .p0 queryPermission OFileSystemHandlePermissionDescriptor
+ .p0 requestPermission OFileSystemHandlePermissionDescriptor
+ .p1 move
+ .p0 remove OFileSystemRemoveOptions
+ .p1 isSameEntry IFileSystemHandle
+ .p0 getUniqueId
+ .p0 getCloudIdentifiers
+FileSystemObserver
+ c1 constructor F
+ .p1 observe IFileSystemHandle OFileSystemObserverObserveOptions
+ .1 unobserve IFileSystemHandle
+ .0 disconnect
+FileSystemSyncAccessHandle
+ .0 close
+ .0 flush
+ .0 getSize
+ .1 truncate N
+ .1 read - OFileSystemReadWriteOptions
+ .1 write - OFileSystemReadWriteOptions
+FileSystemWritableFileStream WritableStream
+ .p1 write
+ .p1 truncate N
+ .p1 seek N
+FileWriter EventTarget
+ .1 write IBlob
+ .1 seek N
+ .1 truncate N
+ .0 abort
+ =1 onwritestart F?
+ =1 onprogress F?
+ =1 onwrite F?
+ =1 onabort F?
+ =1 onerror F?
+ =1 onwriteend F?
+FileWriterSync
+ .1 write IBlob
+ .1 seek N
+ .1 truncate N
+FocusEvent UIEvent
+ c1 constructor T OFocusEventInit
+Focusable
+ c1 constructor - OFocusableOptions
+ .0 focus OFocusOptions
+ .0 nextFocusable
+ .0 previousFocusable
+FontData
+ .p0 blob
+FontFace
+ c2 constructor T - OFontFaceDescriptors
+ .p0 load
+ =1 family T
+ =1 style T
+ =1 weight T
+ =1 width T
+ =1 stretch T
+ =1 unicodeRange T
+ =1 variant T
+ =1 featureSettings T
+ =1 variationSettings T
+ =1 display T
+ =1 ascentOverride T
+ =1 descentOverride T
+ =1 lineGapOverride T
+ =1 sizeAdjust T
+FontFaceSet EventTarget
+ .p1 load T T
+ .1 check T T
+ =1 onloading F?
+ =1 onloadingdone F?
+ =1 onloadingerror F?
+FontFaceSetLoadEvent Event
+ c1 constructor T OFontFaceSetLoadEventInit
+FormData
+ c0 constructor IHTMLFormElement IHTMLElement?
+ .2 append T
+ .1 delete T
+ .1 get T
+ .1 getAll T
+ .1 has T
+ .2 set T
+FormDataEvent Event
+ c2 constructor T OFormDataEventInit
+FragmentDirective
+ .p1 createSelectorDirective
+GPU
+ .p0 requestAdapter OGPURequestAdapterOptions
+ .0 getPreferredCanvasFormat
+GPUAdapter
+ .p0 requestDevice OGPUDeviceDescriptor
+GPUAdapterInfo
+GPUBindGroup
+ =1 label T
+GPUBindGroupLayout
+ =1 label T
+GPUBuffer
+ .1 mapSync N N N
+ .p1 mapAsync N N N
+ .0 getMappedRange N N
+ .0 unmap
+ .0 destroy
+ =1 label T
+GPUBufferUsage
+GPUCanvasContext
+ .1 configure OGPUCanvasConfiguration
+ .0 unconfigure
+ .0 getConfiguration
+ .0 getCurrentTexture
+GPUColorWrite
+GPUCommandBuffer
+ =1 label T
+GPUCommandEncoder
+ .1 beginRenderPass OGPURenderPassDescriptor
+ .0 beginComputePass OGPUComputePassDescriptor
+ .2 copyBufferToBuffer IGPUBuffer
+ .3 copyBufferToTexture OGPUTexelCopyBufferInfo OGPUTexelCopyTextureInfo
+ .3 copyTextureToBuffer OGPUTexelCopyTextureInfo OGPUTexelCopyBufferInfo
+ .3 copyTextureToTexture OGPUTexelCopyTextureInfo OGPUTexelCopyTextureInfo
+ .1 pushDebugGroup T
+ .0 popDebugGroup
+ .1 insertDebugMarker T
+ .5 resolveQuerySet IGPUQuerySet N N IGPUBuffer N
+ .2 writeTimestamp IGPUQuerySet N
+ .1 clearBuffer IGPUBuffer N N
+ .0 finish OGPUCommandBufferDescriptor
+ =1 label T
+GPUCompilationInfo
+GPUCompilationMessage
+GPUComputePassEncoder
+ .1 setPipeline IGPUComputePipeline
+ .1 setResourceTable IGPUResourceTable?
+ .1 dispatchWorkgroups N N N
+ .2 dispatchWorkgroupsIndirect IGPUBuffer N
+ .2 writeTimestamp IGPUQuerySet N
+ .0 end
+ .2 setBindGroup N IGPUBindGroup?
+ .1 pushDebugGroup T
+ .0 popDebugGroup
+ .1 insertDebugMarker T
+ .2 setImmediates N - N N
+ =1 label T
+GPUComputePipeline
+ .1 getBindGroupLayout N
+ =1 label T
+GPUDevice EventTarget
+ .0 destroy
+ .1 createBuffer OGPUBufferDescriptor
+ .1 createTexture OGPUTextureDescriptor
+ .0 createSampler OGPUSamplerDescriptor
+ .1 importExternalTexture OGPUExternalTextureDescriptor
+ .1 createBindGroup OGPUBindGroupDescriptor
+ .1 createBindGroupLayout OGPUBindGroupLayoutDescriptor
+ .1 createPipelineLayout OGPUPipelineLayoutDescriptor
+ .1 createResourceTable OGPUResourceTableDescriptor
+ .1 createShaderModule OGPUShaderModuleDescriptor
+ .1 createRenderPipeline OGPURenderPipelineDescriptor
+ .1 createComputePipeline OGPUComputePipelineDescriptor
+ .p1 createRenderPipelineAsync OGPURenderPipelineDescriptor
+ .p1 createComputePipelineAsync OGPUComputePipelineDescriptor
+ .0 createCommandEncoder OGPUCommandEncoderDescriptor
+ .1 createRenderBundleEncoder OGPURenderBundleEncoderDescriptor
+ .1 createQuerySet OGPUQuerySetDescriptor
+ .1 pushErrorScope EGPUErrorFilter
+ .p0 popErrorScope
+ =1 onuncapturederror F?
+ =1 label T
+GPUDeviceLostInfo
+GPUError
+GPUExternalTexture
+ =1 label T
+GPUHeapProperty
+GPUInternalError GPUError
+ c1 constructor T
+GPUMapMode
+GPUMemoryHeapInfo
+GPUOutOfMemoryError GPUError
+ c1 constructor T
+GPUPipelineError DOMException
+ c1 constructor T OGPUPipelineErrorInit
+GPUPipelineLayout
+ =1 label T
+GPUQuerySet
+ .0 destroy
+ =1 label T
+GPUQueue
+ .1 submit Q
+ .p0 onSubmittedWorkDone
+ .3 writeBuffer IGPUBuffer N - N N
+ .4 writeTexture OGPUTexelCopyTextureInfo - OGPUTexelCopyBufferLayout
+ .3 copyExternalImageToTexture OGPUImageCopyExternalImage OGPUImageCopyTextureTagged
+ .2 drawElementImageToTexture OGPUDrawElementImageSource OGPUDrawElementImageDestination
+ =1 label T
+GPURenderBundle
+ =1 label T
+GPURenderBundleEncoder
+ .0 finish OGPURenderBundleDescriptor
+ .2 setBindGroup N IGPUBindGroup?
+ .1 pushDebugGroup T
+ .0 popDebugGroup
+ .1 insertDebugMarker T
+ .2 setImmediates N - N N
+ .1 setPipeline IGPURenderPipeline
+ .2 setIndexBuffer IGPUBuffer EGPUIndexFormat N N
+ .2 setVertexBuffer N IGPUBuffer? N N
+ .1 draw N N N N
+ .1 drawIndexed N N N N N
+ .2 drawIndirect IGPUBuffer N
+ .2 drawIndexedIndirect IGPUBuffer N
+ =1 label T
+GPURenderPassEncoder
+ .6 setViewport D D D D D D
+ .4 setScissorRect N N N N
+ .1 setBlendConstant
+ .1 setStencilReference N
+ .1 executeBundles Q
+ .1 beginOcclusionQuery N
+ .0 endOcclusionQuery
+ .2 writeTimestamp IGPUQuerySet N
+ .3 multiDrawIndirect IGPUBuffer N N IGPUBuffer N
+ .3 multiDrawIndexedIndirect IGPUBuffer N N IGPUBuffer N
+ .0 end
+ .2 setBindGroup N IGPUBindGroup?
+ .1 pushDebugGroup T
+ .0 popDebugGroup
+ .1 insertDebugMarker T
+ .2 setImmediates N - N N
+ .1 setPipeline IGPURenderPipeline
+ .2 setIndexBuffer IGPUBuffer EGPUIndexFormat N N
+ .2 setVertexBuffer N IGPUBuffer? N N
+ .1 draw N N N N
+ .1 drawIndexed N N N N N
+ .2 drawIndirect IGPUBuffer N
+ .2 drawIndexedIndirect IGPUBuffer N
+ =1 label T
+GPURenderPipeline
+ .1 getBindGroupLayout N
+ =1 label T
+GPUResourceTable
+ .0 destroy
+ .2 update N
+ .1 insert
+ .1 remove N
+ =1 label T
+GPUSampler
+ =1 label T
+GPUShaderModule
+ .p0 getCompilationInfo
+ =1 label T
+GPUShaderStage
+GPUSubgroupMatrixConfig
+GPUSupportedFeatures
+GPUSupportedLimits
+GPUTexture
+ .0 createView OGPUTextureViewDescriptor
+ .0 destroy
+ =1 label T
+GPUTextureUsage
+GPUTextureView
+ =1 label T
+GPUUncapturedErrorEvent Event
+ c2 constructor T OGPUUncapturedErrorEventInit
+GPUValidationError GPUError
+ c1 constructor T
+GainNode AudioNode
+ c1 constructor IBaseAudioContext OGainOptions
+Gamepad
+GamepadButton
+GamepadEvent Event
+ c1 constructor T OGamepadEventInit
+GamepadHapticActuator
+ .p2 playEffect EGamepadHapticEffectType OGamepadEffectParameters
+ .p0 reset
+GamepadRawInputChangeEvent GamepadEvent
+ c1 constructor T OGamepadRawInputChangeEventInit
+GamepadTouch
+Geolocation
+ .1 getCurrentPosition F F? OPositionOptions
+ .1 watchPosition F F? OPositionOptions
+ .1 clearWatch N
+GeolocationCoordinates
+ .0 toJSON
+GeolocationPermissionStatus PermissionStatus
+GeolocationPosition
+ .0 toJSON
+GeolocationPositionError
+GlyphRun
+ .0 textMetrics
+GravitySensor Accelerometer
+ c0 constructor OSpatialSensorOptions
+Gyroscope Sensor
+ c0 constructor OSpatialSensorOptions
+HID EventTarget
+ .p0 getDevices
+ .p1 requestDevice OHIDDeviceRequestOptions
+ =1 onconnect F?
+ =1 ondisconnect F?
+HIDConnectionEvent Event
+ c2 constructor T OHIDConnectionEventInit
+HIDDevice EventTarget
+ .p0 open
+ .p0 close
+ .p0 forget
+ .p2 sendReport N
+ .p2 sendFeatureReport N
+ .p1 receiveFeatureReport N
+ =1 oninputreport F?
+HIDInputReportEvent Event
+HTMLAllCollection
+ .1 namedItem T
+ .0 item
+HTMLAnchorElement HTMLElement
+ c0 constructor
+ =1 download T
+ =1 ping T
+ =1 rel T
+ =1 hrefTranslate T
+ =1 referrerPolicy T
+ =1 text T
+ =1 coords T
+ =1 charset T
+ =1 name T
+ =1 rev T
+ =1 shape T
+ =1 target T
+ =1 windowFeatures T
+ =1 protocol T
+ =1 username T
+ =1 password T
+ =1 host T
+ =1 hostname T
+ =1 port T
+ =1 pathname T
+ =1 search T
+ =1 hash T
+ =1 hreflang T
+ =1 type T
+ =1 interestForElement IElement?
+HTMLAreaElement HTMLElement
+ c0 constructor
+ =1 alt T
+ =1 coords T
+ =1 download T
+ =1 shape T
+ =1 ping T
+ =1 rel T
+ =1 referrerPolicy T
+ =1 protocol T
+ =1 username T
+ =1 password T
+ =1 host T
+ =1 hostname T
+ =1 port T
+ =1 pathname T
+ =1 search T
+ =1 hash T
+ =1 hreflang T
+ =1 type T
+ =1 target T
+ =1 windowFeatures T
+ =1 interestForElement IElement?
+HTMLAudioElement HTMLMediaElement
+ c0 constructor
+HTMLBRElement HTMLElement
+ c0 constructor
+ =1 clear T
+HTMLBaseElement HTMLElement
+ c0 constructor
+ =1 href T
+ =1 target T
+HTMLBodyElement HTMLElement
+ c0 constructor
+ =1 text T
+ =1 link T
+ =1 vLink T
+ =1 aLink T
+ =1 bgColor T
+ =1 background T
+ =1 onblur F?
+ =1 onerror F?
+ =1 onfocus F?
+ =1 onload F?
+ =1 onresize F?
+ =1 onscroll F?
+ =1 onorientationchange F?
+ =1 onafterprint F?
+ =1 onbeforeprint F?
+ =1 onbeforeunload F?
+ =1 onhashchange F?
+ =1 onlanguagechange F?
+ =1 onmessage F?
+ =1 onmessageerror F?
+ =1 onmove F?
+ =1 onoffline F?
+ =1 ononline F?
+ =1 onopenerchange F?
+ =1 onpagehide F?
+ =1 onpageshow F?
+ =1 onpopstate F?
+ =1 onrejectionhandled F?
+ =1 onstorage F?
+ =1 ontimezonechange F?
+ =1 onunhandledrejection F?
+ =1 onunload F?
+ =1 ongamepadconnected F?
+ =1 ongamepaddisconnected F?
+ =1 ongamepadrawinputchanged F?
+HTMLButtonElement HTMLElement
+ c0 constructor
+ .0 checkValidity
+ .0 reportValidity
+ .1 setCustomValidity T
+ =1 formAction T
+ =1 formEnctype T
+ =1 formMethod T
+ =1 formTarget T
+ =1 name T
+ =1 type T
+ =1 value T
+ =1 popoverTargetElement IElement?
+ =1 popoverTargetAction T
+ =1 commandForElement IElement?
+ =1 command T
+ =1 interestForElement IElement?
+HTMLCameraElement HTMLElement
+ .0 setConstraints OMediaTrackConstraintSet
+ =1 oncancel F?
+ =1 onerror F?
+ =1 ontrack F?
+HTMLCanvasElement HTMLElement
+ c0 constructor
+ .0 requestPaint
+ .1 getElementImageDefaultSize
+ .1 getElementTransform IElement
+ .1 captureElementImage IElement
+ .1 updateElementGeometry - OUpdateElementGeometryOptions
+ .1 clearElementGeometry
+ .0 toDataURL T
+ .1 toBlob F T
+ .1 configureHighDynamicRange OCanvasHighDynamicRangeOptions
+ .1 getContext T OCanvasContextCreationAttributesModule
+ .0 transferControlToOffscreen
+ .0 captureStream D
+ =1 width N
+ =1 height N
+ =1 content T
+ =1 onpaint F?
+ =1 onelementgeometryupdate F?
+HTMLCollection
+ .1 item N
+ .1 namedItem T
+HTMLCredentialElement HTMLElement
+ =1 type T
+ =1 clientId T
+ =1 configURL T
+ =1 loginHint T
+ =1 domainHint T
+ =1 fields T
+ =1 params T
+HTMLDListElement HTMLElement
+ c0 constructor
+HTMLDataElement HTMLElement
+ c0 constructor
+ =1 value T
+HTMLDataListElement HTMLElement
+ c0 constructor
+HTMLDetailsElement HTMLElement
+ c0 constructor
+ =1 name T
+HTMLDialogElement HTMLElement
+ c0 constructor
+ .0 show
+ .0 showModal
+ .0 close T
+ .0 requestClose T
+ =1 returnValue T
+ =1 closedBy T
+HTMLDirectoryElement HTMLElement
+ c0 constructor
+HTMLDivElement HTMLElement
+ c0 constructor
+ =1 align T
+HTMLDocument Document
+HTMLElement Element
+ c0 constructor
+ .0 click
+ .0 attachInternals OAttachInternalsOptions
+ .0 scrollParent
+ .0 togglePopover
+ .0 showPopover OShowPopoverOptions
+ .0 hidePopover
+ .p0 showUnboundedElement OShowUnboundedElementOptions
+ .p0 hideUnboundedElement
+ .0 focus OFocusOptions
+ .0 blur
+ =1 title T
+ =1 lang T
+ =1 dir T
+ =1 accessKey T
+ =1 autocapitalize T
+ =1 editContext IEditContext?
+ =1 contentEditable T
+ =1 enterKeyHint T
+ =1 inputMode T
+ =1 virtualKeyboardPolicy T
+ =1 popover T?
+ =1 overscrollcontainer T?
+ =1 overscrollarea T?
+ =1 containerTiming T
+ =1 innerText T
+ =1 outerText T
+ =1 writingSuggestions T
+ =1 onabort F?
+ =1 onbeforefilter F?
+ =1 onbeforeinput F?
+ =1 onbeforematch F?
+ =1 onbeforetoggle F?
+ =1 onblur F?
+ =1 oncancel F?
+ =1 oncanplay F?
+ =1 oncanplaythrough F?
+ =1 onchange F?
+ =1 onclick F?
+ =1 onclose F?
+ =1 oncommand F?
+ =1 oncomplete F?
+ =1 oncontentvisibilityautostatechange F?
+ =1 oncontextlost F?
+ =1 oncontextmenu F?
+ =1 oncontextrestored F?
+ =1 oncuechange F?
+ =1 ondblclick F?
+ =1 ondrag F?
+ =1 ondragend F?
+ =1 ondragenter F?
+ =1 ondragleave F?
+ =1 ondragover F?
+ =1 ondragstart F?
+ =1 ondrop F?
+ =1 ondurationchange F?
+ =1 onemptied F?
+ =1 onended F?
+ =1 onerror F?
+ =1 onfocus F?
+ =1 onformdata F?
+ =1 oninput F?
+ =1 oninstallresult F?
+ =1 oninvalid F?
+ =1 onkeydown F?
+ =1 onkeypress F?
+ =1 onkeyup F?
+ =1 onload F?
+ =1 onloadeddata F?
+ =1 onloadedmetadata F?
+ =1 onloadstart F?
+ =1 onmousedown F?
+ =1 onmouseenter F?
+ =1 onmouseleave F?
+ =1 onmousemove F?
+ =1 onmouseout F?
+ =1 onmouseover F?
+ =1 onmouseup F?
+ =1 onmousewheel F?
+ =1 onoverscrollcancel F?
+ =1 onoverscrollchanging F?
+ =1 onoverscrollend F?
+ =1 onoverscrollstart F?
+ =1 onpause F?
+ =1 onplay F?
+ =1 onplaying F?
+ =1 onprogress F?
+ =1 onratechange F?
+ =1 onreset F?
+ =1 onresize F?
+ =1 onscroll F?
+ =1 onscrollend F?
+ =1 onsecuritypolicyviolation F?
+ =1 onseeked F?
+ =1 onseeking F?
+ =1 onselect F?
+ =1 onslotchange F?
+ =1 onscrollsnapchange F?
+ =1 onscrollsnapchanging F?
+ =1 onstalled F?
+ =1 onsubmit F?
+ =1 onsuspend F?
+ =1 ontimeupdate F?
+ =1 ontoggle F?
+ =1 onvolumechange F?
+ =1 onwaiting F?
+ =1 onwebkitanimationend F?
+ =1 onwebkitanimationiteration F?
+ =1 onwebkitanimationstart F?
+ =1 onwebkittransitionend F?
+ =1 onwheel F?
+ =1 onauxclick F?
+ =1 ongotpointercapture F?
+ =1 onlostpointercapture F?
+ =1 onpointerdown F?
+ =1 onpointermove F?
+ =1 onpointerrawupdate F?
+ =1 onpointerup F?
+ =1 onpointercancel F?
+ =1 onpointerover F?
+ =1 onpointerout F?
+ =1 onpointerenter F?
+ =1 onpointerleave F?
+ =1 ontouchcancel F?
+ =1 ontouchend F?
+ =1 ontouchmove F?
+ =1 ontouchstart F?
+ =1 onselectstart F?
+ =1 onselectionchange F?
+ =1 onanimationcancel F?
+ =1 onanimationend F?
+ =1 onanimationiteration F?
+ =1 onanimationstart F?
+ =1 ontransitionrun F?
+ =1 ontransitionstart F?
+ =1 ontransitionend F?
+ =1 ontransitioncancel F?
+ =1 onbeforexrselect F?
+ =1 oncopy F?
+ =1 oncut F?
+ =1 onpaste F?
+ =1 nonce T
+ =1 tabIndex N
+HTMLEmbedElement HTMLElement
+ c0 constructor
+ .0 getSVGDocument
+ =1 src T
+ =1 type T
+ =1 width T
+ =1 height T
+ =1 align T
+ =1 name T
+HTMLFencedFrameElement HTMLElement
+ c0 constructor
+ =1 config IFencedFrameConfig?
+ =1 width T
+ =1 height T
+ =1 allow T
+HTMLFieldSetElement HTMLElement
+ c0 constructor
+ .0 checkValidity
+ .0 reportValidity
+ .1 setCustomValidity T
+ =1 name T
+HTMLFontElement HTMLElement
+ c0 constructor
+ =1 color T
+ =1 face T
+ =1 size T
+HTMLFormControlsCollection HTMLCollection
+ .1 namedItem T
+HTMLFormElement HTMLElement
+ c0 constructor
+ .0 submit
+ .0 requestSubmit IHTMLElement?
+ .0 reset
+ .0 checkValidity
+ .0 reportValidity
+ =1 acceptCharset T
+ =1 action T
+ =1 autocomplete T
+ =1 enctype T
+ =1 encoding T
+ =1 method T
+ =1 name T
+ =1 target T
+ =1 windowFeatures T
+ =1 rel T
+HTMLFrameElement HTMLElement
+ c0 constructor
+ =1 name T
+ =1 scrolling T
+ =1 src T
+ =1 frameBorder T
+ =1 longDesc T
+ =1 marginHeight T
+ =1 marginWidth T
+HTMLFrameSetElement HTMLElement
+ c0 constructor
+ =1 cols T
+ =1 rows T
+ =1 onblur F?
+ =1 onerror F?
+ =1 onfocus F?
+ =1 onload F?
+ =1 onresize F?
+ =1 onscroll F?
+ =1 onorientationchange F?
+ =1 onafterprint F?
+ =1 onbeforeprint F?
+ =1 onbeforeunload F?
+ =1 onhashchange F?
+ =1 onlanguagechange F?
+ =1 onmessage F?
+ =1 onmessageerror F?
+ =1 onmove F?
+ =1 onoffline F?
+ =1 ononline F?
+ =1 onopenerchange F?
+ =1 onpagehide F?
+ =1 onpageshow F?
+ =1 onpopstate F?
+ =1 onrejectionhandled F?
+ =1 onstorage F?
+ =1 ontimezonechange F?
+ =1 onunhandledrejection F?
+ =1 onunload F?
+ =1 ongamepadconnected F?
+ =1 ongamepaddisconnected F?
+ =1 ongamepadrawinputchanged F?
+HTMLGeolocationElement HTMLElement
+ c0 constructor
+ =1 onlocation F?
+ =1 accuracymode T
+ =1 onpromptaction F?
+ =1 onpromptdismiss F?
+ =1 onvalidationstatuschange F?
+HTMLHRElement HTMLElement
+ c0 constructor
+ =1 align T
+ =1 color T
+ =1 size T
+ =1 width T
+HTMLHeadElement HTMLElement
+ c0 constructor
+HTMLHeadingElement HTMLElement
+ c0 constructor
+ =1 align T
+HTMLHtmlElement HTMLElement
+ c0 constructor
+ =1 version T
+HTMLIFrameElement HTMLElement
+ c0 constructor
+ .0 getSVGDocument
+ =1 src T
+ =1 srcdoc T
+ =1 name T
+ =1 width T
+ =1 height T
+ =1 referrerPolicy T
+ =1 csp T
+ =1 connectionAllowlist T
+ =1 allow T
+ =1 policy T
+ =1 loading T
+ =1 privateToken T
+ =1 align T
+ =1 scrolling T
+ =1 frameBorder T
+ =1 longDesc T
+ =1 marginHeight T
+ =1 marginWidth T
+HTMLImageElement HTMLElement
+ c0 constructor
+ .p0 decode
+ =1 alt T
+ =1 src T
+ =1 srcset T
+ =1 sizes T
+ =1 crossOrigin T?
+ =1 useMap T
+ =1 width N
+ =1 height N
+ =1 referrerPolicy T
+ =1 decoding T
+ =1 fetchPriority T
+ =1 loading T
+ =1 name T
+ =1 lowsrc T
+ =1 align T
+ =1 hspace N
+ =1 vspace N
+ =1 longDesc T
+ =1 border T
+ =1 onuareplacestart F?
+ =1 onuareplaceend F?
+HTMLInputElement HTMLElement
+ c0 constructor
+ .0 stepUp N
+ .0 stepDown N
+ .0 checkValidity
+ .0 reportValidity
+ .1 setCustomValidity T
+ .0 select
+ .1 setRangeText T
+ .2 setSelectionRange N N T
+ .0 showPicker
+ .2 createValueRange N N
+ =1 accept T
+ =1 alt T
+ =1 colorSpace T
+ =1 autocomplete T
+ =1 dirName T
+ =1 files IFileList?
+ =1 formAction T
+ =1 formEnctype T
+ =1 formMethod T
+ =1 formTarget T
+ =1 height N
+ =1 max T
+ =1 maxLength N
+ =1 min T
+ =1 minLength N
+ =1 name T
+ =1 pattern T
+ =1 placeholder T
+ =1 size N
+ =1 src T
+ =1 step T
+ =1 type T
+ =1 defaultValue T
+ =1 value T
+ =1 valueAsNumber N
+ =1 width N
+ =1 selectionStart N?
+ =1 selectionEnd N?
+ =1 selectionDirection T?
+ =1 align T
+ =1 useMap T
+ =1 capture T
+ =1 popoverTargetElement IElement?
+ =1 popoverTargetAction T
+HTMLInstallElement HTMLElement
+ c0 constructor
+ =1 manifestId T
+ =1 manifest T
+ =1 onvalidationstatuschange F?
+HTMLLIElement HTMLElement
+ c0 constructor
+ =1 value N
+ =1 type T
+HTMLLabelElement HTMLElement
+ c0 constructor
+ =1 htmlFor T
+HTMLLegendElement HTMLElement
+ c0 constructor
+ =1 align T
+HTMLLinkElement HTMLElement
+ c0 constructor
+ =1 href T
+ =1 crossOrigin T?
+ =1 rel T
+ =1 media T
+ =1 hreflang T
+ =1 type T
+ =1 as T
+ =1 referrerPolicy T
+ =1 fetchPriority T
+ =1 imageSrcset T
+ =1 imageSizes T
+ =1 charset T
+ =1 rev T
+ =1 target T
+ =1 integrity T
+HTMLLoginElement HTMLElement
+HTMLMapElement HTMLElement
+ c0 constructor
+ =1 name T
+HTMLMarqueeElement HTMLElement
+ c0 constructor
+ .0 start
+ .0 stop
+ =1 behavior T
+ =1 bgColor T
+ =1 direction T
+ =1 height T
+ =1 hspace N
+ =1 loop N
+ =1 scrollAmount N
+ =1 scrollDelay N
+ =1 vspace N
+ =1 width T
+HTMLMediaElement HTMLElement
+ .0 load
+ .1 canPlayType T
+ .p0 play
+ .0 pause
+ .1 addTextTrack ETextTrackKind T T
+ .p1 setSinkId T
+ .p1 setMediaKeys IMediaKeys?
+ .0 captureStream
+ =1 src T
+ =1 crossOrigin T?
+ =1 preload T
+ =1 loading T
+ =1 currentTime D
+ =1 defaultPlaybackRate D
+ =1 playbackRate D
+ =1 latencyHint D
+ =1 volume D
+ =1 onencrypted F?
+ =1 onwaitingforkey F?
+ =1 srcObject -?
+HTMLMenuBarElement HTMLElement
+ c0 constructor
+HTMLMenuElement HTMLElement
+ c0 constructor
+HTMLMenuItemCheckboxElement HTMLElement
+ c0 constructor
+ =1 interestForElement IElement?
+HTMLMenuItemElement HTMLElement
+ c0 constructor
+ =1 commandForElement IElement?
+ =1 command T
+ =1 interestForElement IElement?
+HTMLMenuItemRadioElement HTMLElement
+ c0 constructor
+ =1 interestForElement IElement?
+HTMLMenuListElement HTMLElement
+ c0 constructor
+HTMLMetaElement HTMLElement
+ c0 constructor
+ =1 name T
+ =1 httpEquiv T
+ =1 content T
+ =1 media T
+ =1 scheme T
+HTMLMeterElement HTMLElement
+ c0 constructor
+ =1 value D
+ =1 min D
+ =1 max D
+ =1 low D
+ =1 high D
+ =1 optimum D
+HTMLMicrophoneElement HTMLElement
+ .0 setConstraints OMediaTrackConstraintSet
+ =1 oncancel F?
+ =1 onerror F?
+ =1 ontrack F?
+HTMLModElement HTMLElement
+ c0 constructor
+ =1 cite T
+ =1 dateTime T
+HTMLOListElement HTMLElement
+ c0 constructor
+ =1 start N
+ =1 type T
+HTMLObjectElement HTMLElement
+ c0 constructor
+ .0 getSVGDocument
+ .0 checkValidity
+ .0 reportValidity
+ .1 setCustomValidity T
+ =1 data T
+ =1 type T
+ =1 name T
+ =1 useMap T
+ =1 width T
+ =1 height T
+ =1 align T
+ =1 archive T
+ =1 code T
+ =1 hspace N
+ =1 standby T
+ =1 vspace N
+ =1 codeBase T
+ =1 codeType T
+ =1 border T
+HTMLOptGroupElement HTMLElement
+ c0 constructor
+ =1 label T
+HTMLOptionElement HTMLElement
+ c0 constructor
+ =1 label T
+ =1 value T
+ =1 text T
+HTMLOptionsCollection HTMLCollection
+ .1 add
+ .1 remove N
+ =1 length N
+ =1 selectedIndex N
+HTMLOutputElement HTMLElement
+ c0 constructor
+ .0 checkValidity
+ .0 reportValidity
+ .1 setCustomValidity T
+ =1 name T
+ =1 defaultValue T
+ =1 value T
+HTMLParagraphElement HTMLElement
+ c0 constructor
+ =1 align T
+HTMLParamElement HTMLElement
+ c0 constructor
+ =1 name T
+ =1 value T
+ =1 type T
+ =1 valueType T
+HTMLPersistentWidgetElement HTMLElement
+ .1 postMessage
+ =1 src T
+ =1 name T
+HTMLPictureElement HTMLElement
+ c0 constructor
+HTMLPreElement HTMLElement
+ c0 constructor
+ =1 width N
+HTMLProgressElement HTMLElement
+ c0 constructor
+ =1 value D
+ =1 max D
+HTMLQuoteElement HTMLElement
+ c0 constructor
+ =1 cite T
+HTMLRangeGroupElement HTMLElement
+ c0 constructor
+ =1 name T
+ =1 min T
+ =1 max T
+ =1 stepBetween T
+HTMLScriptElement HTMLElement
+ c0 constructor
+ .s1 supports T
+ =1 src T
+ =1 type T
+ =1 charset T
+ =1 crossOrigin T?
+ =1 text T
+ =1 referrerPolicy T?
+ =1 fetchPriority T
+ =1 cacheHint T
+ =1 event T
+ =1 htmlFor T
+ =1 integrity T
+ =1 signature T
+ =1 textContent T?
+ =1 innerText T
+HTMLSelectElement HTMLElement
+ c0 constructor
+ .1 item N
+ .1 namedItem T
+ .1 add
+ .0 remove
+ .0 checkValidity
+ .0 reportValidity
+ .1 setCustomValidity T
+ .0 showPicker
+ =1 autocomplete T
+ =1 name T
+ =1 size N
+ =1 length N
+ =1 selectedIndex N
+ =1 value T
+ =1 selectedContentElement IHTMLSelectedContentElement?
+HTMLSelectedContentElement HTMLElement
+ c0 constructor
+HTMLSlotElement HTMLElement
+ c0 constructor
+ .0 assignedNodes OAssignedNodesOptions
+ .0 assignedElements OAssignedNodesOptions
+ .0 assign *-
+ =1 name T
+HTMLSourceElement HTMLElement
+ c0 constructor
+ =1 src T
+ =1 type T
+ =1 srcset T
+ =1 sizes T
+ =1 media T
+ =1 width N
+ =1 height N
+HTMLSpanElement HTMLElement
+ c0 constructor
+HTMLStyleElement HTMLElement
+ c0 constructor
+ =1 media T
+ =1 type T
+HTMLSubMenuElement HTMLElement
+ c0 constructor
+HTMLSubmitButtonBehavior ElementBehavior
+ c0 constructor
+ =1 formAction T
+ =1 formEnctype T
+ =1 formMethod T
+ =1 formTarget T
+ =1 name T
+ =1 value T
+HTMLTableCaptionElement HTMLElement
+ c0 constructor
+ =1 align T
+HTMLTableCellElement HTMLElement
+ c0 constructor
+ =1 colSpan N
+ =1 rowSpan N
+ =1 headers T
+ =1 align T
+ =1 axis T
+ =1 height T
+ =1 width T
+ =1 ch T
+ =1 chOff T
+ =1 vAlign T
+ =1 bgColor T
+ =1 abbr T
+ =1 scope T
+HTMLTableColElement HTMLElement
+ c0 constructor
+ =1 span N
+ =1 align T
+ =1 ch T
+ =1 chOff T
+ =1 vAlign T
+ =1 width T
+HTMLTableElement HTMLElement
+ c0 constructor
+ .0 createCaption
+ .0 deleteCaption
+ .0 createTHead
+ .0 deleteTHead
+ .0 createTFoot
+ .0 deleteTFoot
+ .0 createTBody
+ .0 insertRow N
+ .1 deleteRow N
+ =1 caption IHTMLTableCaptionElement?
+ =1 tHead IHTMLTableSectionElement?
+ =1 tFoot IHTMLTableSectionElement?
+ =1 align T
+ =1 border T
+ =1 frame T
+ =1 rules T
+ =1 summary T
+ =1 width T
+ =1 bgColor T
+ =1 cellPadding T
+ =1 cellSpacing T
+HTMLTableRowElement HTMLElement
+ c0 constructor
+ .0 insertCell N
+ .1 deleteCell N
+ =1 align T
+ =1 ch T
+ =1 chOff T
+ =1 vAlign T
+ =1 bgColor T
+HTMLTableSectionElement HTMLElement
+ c0 constructor
+ .0 insertRow N
+ .1 deleteRow N
+ =1 align T
+ =1 ch T
+ =1 chOff T
+ =1 vAlign T
+HTMLTemplateElement HTMLElement
+ c0 constructor
+ =1 shadowRootMode T
+ =1 shadowRootReferenceTarget T?
+ =1 shadowRootSlotAssignment T
+ =1 shadowRootAdoptedStyleSheets T
+ =1 shadowRootCustomElementRegistry T
+ =1 htmlFor T
+ =1 src T
+ =1 sanitize T
+ =1 crossOrigin T?
+ =1 referrerPolicy T?
+ =1 integrity T
+HTMLTextAreaElement HTMLElement
+ c0 constructor
+ .0 checkValidity
+ .0 reportValidity
+ .1 setCustomValidity T
+ .0 select
+ .1 setRangeText T
+ .2 setSelectionRange N N T
+ .2 createValueRange N N
+ =1 autocomplete T
+ =1 cols N
+ =1 dirName T
+ =1 maxLength N
+ =1 minLength N
+ =1 name T
+ =1 placeholder T
+ =1 rows N
+ =1 wrap T
+ =1 defaultValue T
+ =1 value T
+ =1 selectionStart N
+ =1 selectionEnd N
+ =1 selectionDirection T
+HTMLTimeElement HTMLElement
+ c0 constructor
+ =1 dateTime T
+HTMLTitleElement HTMLElement
+ c0 constructor
+ =1 text T
+HTMLTrackElement HTMLElement
+ c0 constructor
+ =1 kind T
+ =1 src T
+ =1 srclang T
+ =1 label T
+HTMLUListElement HTMLElement
+ c0 constructor
+ =1 type T
+HTMLUnknownElement HTMLElement
+HTMLUserMediaElement HTMLElement
+ .s1 isTypeSupported T
+ .0 setConstraints OHTMLMediaStreamConstraints
+ =1 type T
+ =1 onstream F?
+ =1 onpromptaction F?
+ =1 onpromptdismiss F?
+ =1 onvalidationstatuschange F?
+ =1 oncancel F?
+ =1 onerror F?
+HTMLVideoElement HTMLMediaElement
+ c0 constructor
+ .0 getVideoPlaybackQuality
+ .p0 requestPictureInPicture
+ .1 requestVideoFrameCallback F
+ .1 cancelVideoFrameCallback N
+ =1 width N
+ =1 height N
+ =1 poster T
+ =1 onenterpictureinpicture F?
+ =1 onleavepictureinpicture F?
+HandwritingDrawing
+ .1 addStroke IHandwritingStroke
+ .1 removeStroke IHandwritingStroke
+ .0 clear
+ .0 getStrokes
+ .p0 getPrediction
+HandwritingRecognizer
+ .0 startDrawing OHandwritingHints
+ .0 finish
+HandwritingStroke
+ c0 constructor
+ .1 addPoint OHandwritingPoint
+ .0 getPoints
+ .0 clear
+HashChangeEvent Event
+ c1 constructor T OHashChangeEventInit
+Headers
+ c0 constructor
+ .2 append T T
+ .1 delete T
+ .1 get T
+ .0 getSetCookie
+ .1 has T
+ .2 set T T
+Highlight
+ c0 constructor *IAbstractRange
+ =1 priority N
+ =1 type EHighlightType
+HighlightRegistry
+ .2 highlightsFromPoint D D OHighlightsFromPointOptions
+History
+ .0 go N
+ .0 back
+ .0 forward
+ .2 pushState - T T?
+ .2 replaceState - T T?
+ =1 scrollRestoration EScrollRestoration
+IDBCursor
+ .1 advance N
+ .0 continue
+ .2 continuePrimaryKey
+ .1 update
+ .0 delete
+IDBCursorWithValue IDBCursor
+IDBDatabase EventTarget
+ .1 transaction - EIDBTransactionMode OIDBTransactionOptions
+ .0 close
+ .1 createObjectStore T OIDBObjectStoreParameters
+ .1 deleteObjectStore T
+ =1 onabort F?
+ =1 onclose F?
+ =1 onerror F?
+ =1 onversionchange F?
+IDBFactory
+ .1 open T N
+ .1 deleteDatabase T
+ .2 cmp
+ .p0 databases
+IDBIndex
+ .1 get
+ .1 getKey
+ .0 getAll - N
+ .0 getAllKeys - N
+ .0 count
+ .0 openCursor - EIDBCursorDirection
+ .0 openKeyCursor - EIDBCursorDirection
+ .0 getAllRecords OIDBGetAllOptions
+ =1 name T
+IDBKeyRange
+ .s1 only
+ .s1 lowerBound
+ .s1 upperBound
+ .s2 bound
+ .1 includes
+IDBObjectStore
+ .1 put
+ .1 add
+ .1 delete
+ .0 clear
+ .1 get
+ .1 getKey
+ .0 getAll - N
+ .0 getAllKeys - N
+ .0 getAllRecords OIDBGetAllOptions
+ .0 count
+ .0 openCursor - EIDBCursorDirection
+ .0 openKeyCursor - EIDBCursorDirection
+ .1 index T
+ .2 createIndex T - OIDBIndexParameters
+ .1 deleteIndex T
+ =1 name T
+IDBOpenDBRequest IDBRequest
+ =1 onblocked F?
+ =1 onupgradeneeded F?
+IDBRecord
+IDBRequest EventTarget
+ =1 onsuccess F?
+ =1 onerror F?
+IDBTransaction EventTarget
+ .1 objectStore T
+ .0 commit
+ .0 abort
+ =1 onabort F?
+ =1 oncomplete F?
+ =1 onerror F?
+IDBVersionChangeEvent Event
+ c1 constructor T OIDBVersionChangeEventInit
+IIRFilterNode AudioNode
+ c2 constructor IBaseAudioContext OIIRFilterOptions
+ .3 getFrequencyResponse
+IdentityCredential Credential
+ .sp1 disconnect OIdentityCredentialDisconnectOptions
+IdentityCredentialError DOMException
+ c0 constructor T OIdentityCredentialErrorInit
+IdentityProvider
+ .sp1 getUserInfo OIdentityProviderConfig
+ .s0 close
+ .sp1 register T
+ .sp1 unregister T
+ .sp1 resolve - OIdentityResolveOptions
+IdleDeadline
+ .0 timeRemaining
+IdleDetector EventTarget
+ c0 constructor
+ .sp0 requestPermission
+ .p0 start OIdleOptions
+ =1 onchange F?
+ImageBitmap
+ .0 close
+ImageBitmapRenderingContext
+ .1 transferFromImageBitmap IImageBitmap?
+ImageCapture
+ c1 constructor IMediaStreamTrack
+ .p0 getPhotoCapabilities
+ .p0 getPhotoSettings
+ .p0 takePhoto OPhotoSettings
+ .p0 grabFrame
+ImageData
+ c2 constructor - N
+ImageDecoder
+ c1 constructor OImageDecoderInit
+ .sp1 isTypeSupported T
+ .p0 decode OImageDecodeOptions
+ .0 reset
+ .0 close
+ImageTrack
+ImageTrackList
+Ink
+ .p0 requestPresenter OInkPresenterParam
+InputDeviceCapabilities
+ c0 constructor OInputDeviceCapabilitiesInit
+InputDeviceInfo MediaDeviceInfo
+ .0 getCapabilities
+InputEvent UIEvent
+ c1 constructor T OInputEventInit
+ .0 getTargetRanges
+InspectorOverlayHost
+ .1 send
+InstallEvent ExtendableEvent
+ c1 constructor T OExtendableEventInit
+ .p1 addRoutes
+InstallResultEvent Event
+ c1 constructor T OInstallResultEventInit
+IntegrityViolationReportBody ReportBody
+ .0 toJSON T
+InteractionContentfulPaint PerformanceEntry
+ .0 toJSON
+InterestEvent Event
+ c1 constructor T OInterestEventInit
+Internals
+ .0 collectSample
+ .p2 runFuzzer T
+IntersectionObserver
+ c1 constructor F OIntersectionObserverInit
+ .1 observe IElement
+ .1 unobserve IElement
+ .0 disconnect
+ .0 takeRecords
+IntersectionObserverEntry
+InterventionReportBody ReportBody
+ .0 toJSON T
+IntrinsicSizes
+KHRParallelShaderCompile
+Keyboard
+ .p0 lock Q
+ .0 unlock
+ .p0 getLayoutMap
+KeyboardEvent UIEvent
+ c1 constructor T OKeyboardEventInit
+ .1 getModifierState T
+ .1 initKeyboardEvent T - - IWindow? T N
+KeyboardLayoutMap
+KeyframeEffect AnimationEffect
+ c1 constructor
+ .0 getKeyframes
+ .1 setKeyframes
+ =1 target IElement?
+ =1 pseudoElement T?
+ =1 composite ECompositeOperation
+ =1 iterationComposite EIterationCompositeOperation
+LanguageDetector
+ .sp0 availability OLanguageDetectorCreateCoreOptions
+ .sp0 create OLanguageDetectorCreateOptions
+ .p1 detect T OLanguageDetectorDetectOptions
+ .p1 measureInputUsage T OLanguageDetectorDetectOptions
+ .0 destroy
+LanguageModel EventTarget
+ .sp0 create OLanguageModelCreateOptions
+ .sp0 availability OLanguageModelCreateCoreOptions
+ .sp0 params
+ .p1 prompt - OLanguageModelPromptOptions
+ .1 promptStreaming - OLanguageModelPromptOptions
+ .p1 append - OLanguageModelAppendOptions
+ .p1 measureContextUsage - OLanguageModelPromptOptions
+ .p1 measureInputUsage - OLanguageModelPromptOptions
+ .p0 clone OLanguageModelCloneOptions
+ .0 destroy
+ =1 onquotaoverflow F?
+ =1 oncontextoverflow F?
+LanguageModelParams
+LanguageModelToolCall
+ c1 constructor OLanguageModelToolCallInit
+LanguageModelToolError
+ c1 constructor OLanguageModelToolErrorInit
+LanguageModelToolSuccess
+ c1 constructor OLanguageModelToolSuccessInit
+LargestContentfulPaint PerformanceEntry
+ .0 toJSON
+LaunchParams
+LaunchQueue
+ .1 setConsumer F
+LayoutChild
+ .p0 intrinsicSizes
+ .p0 layoutNextFragment OCustomLayoutConstraintsOptions
+LayoutConstraints
+LayoutEdges
+LayoutFragment
+ =1 inlineOffset D
+ =1 blockOffset D
+LayoutShift PerformanceEntry
+ .0 toJSON
+LayoutShiftAttribution
+ .0 toJSON
+LayoutWorkletGlobalScope WorkletGlobalScope
+ .2 registerLayout T F
+LinearAccelerationSensor Accelerometer
+ c0 constructor OSpatialSensorOptions
+Location
+ .1 assign T
+ .1 replace T
+ .0 reload
+ .0 toString
+ =1 href T
+ =1 protocol T
+ =1 host T
+ =1 hostname T
+ =1 port T
+ =1 pathname T
+ =1 search T
+ =1 hash T
+Lock
+LockManager
+ .p2 request T
+ .p0 query
+LockedMode
+MIDIAccess EventTarget
+ =1 onstatechange F?
+MIDIConnectionEvent Event
+ c1 constructor T OMIDIConnectionEventInit
+MIDIInput MIDIPort
+ =1 onmidimessage F?
+MIDIInputMap
+MIDIMessageEvent Event
+ c1 constructor T OMIDIMessageEventInit
+MIDIOutput MIDIPort
+ .1 send - D
+MIDIOutputMap
+MIDIPort EventTarget
+ .p0 open
+ .p0 close
+ =1 onstatechange F?
+ML
+ .p0 createContext OMLContextOptions
+MLContext
+ .0 destroy
+ .p1 createTensor OMLTensorDescriptor
+ .p2 createConstantTensor OMLOperandDescriptor
+ .p2 createExportableTensor OMLTensorDescriptor IGPUDevice
+ .2 writeTensor IMLTensor
+ .p1 readTensor IMLTensor
+ .3 dispatch IMLGraph
+ .0 opSupportLimits
+ .1 exportToGPU IMLTensor
+MLGraph
+ .0 destroy
+MLGraphBuilder
+ c1 constructor IMLContext
+ .2 input T OMLOperandDescriptor
+ .1 constant
+ .2 argMin IMLOperand N OMLArgMinMaxOptions
+ .2 argMax IMLOperand N OMLArgMinMaxOptions
+ .3 batchNormalization IMLOperand IMLOperand IMLOperand OMLBatchNormalizationOptions
+ .1 clamp IMLOperand OMLClampOptions
+ .2 concat Q N OMLOperatorOptions
+ .2 conv2d IMLOperand IMLOperand OMLConv2dOptions
+ .2 convTranspose2d IMLOperand IMLOperand OMLConvTranspose2dOptions
+ .2 cumulativeSum IMLOperand N OMLCumulativeSumOptions
+ .2 add IMLOperand IMLOperand OMLOperatorOptions
+ .2 sub IMLOperand IMLOperand OMLOperatorOptions
+ .2 mul IMLOperand IMLOperand OMLOperatorOptions
+ .2 div IMLOperand IMLOperand OMLOperatorOptions
+ .2 max IMLOperand IMLOperand OMLOperatorOptions
+ .2 min IMLOperand IMLOperand OMLOperatorOptions
+ .2 pow IMLOperand IMLOperand OMLOperatorOptions
+ .2 equal IMLOperand IMLOperand OMLOperatorOptions
+ .2 greater IMLOperand IMLOperand OMLOperatorOptions
+ .2 greaterOrEqual IMLOperand IMLOperand OMLOperatorOptions
+ .2 lesser IMLOperand IMLOperand OMLOperatorOptions
+ .2 lesserOrEqual IMLOperand IMLOperand OMLOperatorOptions
+ .2 notEqual IMLOperand IMLOperand OMLOperatorOptions
+ .2 logicalAnd IMLOperand IMLOperand OMLOperatorOptions
+ .2 logicalOr IMLOperand IMLOperand OMLOperatorOptions
+ .2 logicalXor IMLOperand IMLOperand OMLOperatorOptions
+ .1 abs IMLOperand OMLOperatorOptions
+ .1 ceil IMLOperand OMLOperatorOptions
+ .1 cos IMLOperand OMLOperatorOptions
+ .1 exp IMLOperand OMLOperatorOptions
+ .1 floor IMLOperand OMLOperatorOptions
+ .1 log IMLOperand OMLOperatorOptions
+ .1 neg IMLOperand OMLOperatorOptions
+ .1 roundEven IMLOperand OMLOperatorOptions
+ .1 sign IMLOperand OMLOperatorOptions
+ .1 sin IMLOperand OMLOperatorOptions
+ .1 tan IMLOperand OMLOperatorOptions
+ .1 erf IMLOperand OMLOperatorOptions
+ .1 identity IMLOperand OMLOperatorOptions
+ .1 isNaN IMLOperand OMLOperatorOptions
+ .1 isInfinite IMLOperand OMLOperatorOptions
+ .1 logicalNot IMLOperand OMLOperatorOptions
+ .1 reciprocal IMLOperand OMLOperatorOptions
+ .1 sqrt IMLOperand OMLOperatorOptions
+ .2 cast IMLOperand EMLOperandDataType OMLOperatorOptions
+ .3 dequantizeLinear IMLOperand IMLOperand IMLOperand OMLOperatorOptions
+ .1 elu IMLOperand OMLEluOptions
+ .2 expand IMLOperand Q OMLOperatorOptions
+ .2 gather IMLOperand IMLOperand OMLGatherOptions
+ .2 gatherElements IMLOperand IMLOperand OMLGatherOptions
+ .2 gatherND IMLOperand IMLOperand OMLOperatorOptions
+ .1 gelu IMLOperand OMLOperatorOptions
+ .2 gemm IMLOperand IMLOperand OMLGemmOptions
+ .5 gru IMLOperand IMLOperand IMLOperand N N OMLGruOptions
+ .5 gruCell IMLOperand IMLOperand IMLOperand IMLOperand N OMLGruCellOptions
+ .1 hardSigmoid IMLOperand OMLHardSigmoidOptions
+ .1 hardSwish IMLOperand OMLOperatorOptions
+ .1 instanceNormalization IMLOperand OMLInstanceNormalizationOptions
+ .2 matmul IMLOperand IMLOperand OMLOperatorOptions
+ .1 layerNormalization IMLOperand OMLLayerNormalizationOptions
+ .1 leakyRelu IMLOperand OMLLeakyReluOptions
+ .1 linear IMLOperand OMLLinearOptions
+ .5 lstm IMLOperand IMLOperand IMLOperand N N OMLLstmOptions
+ .6 lstmCell IMLOperand IMLOperand IMLOperand IMLOperand IMLOperand N OMLLstmCellOptions
+ .3 pad IMLOperand Q Q OMLPadOptions
+ .1 averagePool2d IMLOperand OMLPool2dOptions
+ .1 l2Pool2d IMLOperand OMLPool2dOptions
+ .1 maxPool2d IMLOperand OMLPool2dOptions
+ .2 prelu IMLOperand IMLOperand OMLOperatorOptions
+ .3 quantizeLinear IMLOperand IMLOperand IMLOperand OMLOperatorOptions
+ .1 reduceL1 IMLOperand OMLReduceOptions
+ .1 reduceL2 IMLOperand OMLReduceOptions
+ .1 reduceLogSum IMLOperand OMLReduceOptions
+ .1 reduceLogSumExp IMLOperand OMLReduceOptions
+ .1 reduceMax IMLOperand OMLReduceOptions
+ .1 reduceMean IMLOperand OMLReduceOptions
+ .1 reduceMin IMLOperand OMLReduceOptions
+ .1 reduceProduct IMLOperand OMLReduceOptions
+ .1 reduceSum IMLOperand OMLReduceOptions
+ .1 reduceSumSquare IMLOperand OMLReduceOptions
+ .1 relu IMLOperand OMLOperatorOptions
+ .2 reshape IMLOperand Q OMLOperatorOptions
+ .1 reverse IMLOperand OMLReverseOptions
+ .1 resample2d IMLOperand OMLResample2dOptions
+ .3 scatterElements IMLOperand IMLOperand IMLOperand OMLScatterOptions
+ .3 scatterND IMLOperand IMLOperand IMLOperand OMLOperatorOptions
+ .1 sigmoid IMLOperand OMLOperatorOptions
+ .3 slice IMLOperand Q Q OMLSliceOptions
+ .2 softmax IMLOperand N OMLOperatorOptions
+ .1 softplus IMLOperand OMLOperatorOptions
+ .1 softsign IMLOperand OMLOperatorOptions
+ .2 split IMLOperand - OMLSplitOptions
+ .1 tanh IMLOperand OMLOperatorOptions
+ .2 tile IMLOperand Q OMLOperatorOptions
+ .1 transpose IMLOperand OMLTransposeOptions
+ .1 triangular IMLOperand OMLTriangularOptions
+ .3 where IMLOperand IMLOperand IMLOperand OMLOperatorOptions
+ .p1 build
+MLOperand
+MLTensor
+ .0 destroy
+Magnetometer Sensor
+ c0 constructor OSpatialSensorOptions
+MathMLAnchorElement MathMLElement
+ =1 href T
+ =1 target T
+ =1 download T
+ =1 ping T
+ =1 rel T
+ =1 referrerPolicy T
+ =1 protocol T
+ =1 username T
+ =1 password T
+ =1 host T
+ =1 hostname T
+ =1 port T
+ =1 pathname T
+ =1 search T
+ =1 hash T
+ =1 hreflang T
+ =1 type T
+MathMLElement Element
+ .0 focus OFocusOptions
+ .0 blur
+ =1 onabort F?
+ =1 onbeforefilter F?
+ =1 onbeforeinput F?
+ =1 onbeforematch F?
+ =1 onbeforetoggle F?
+ =1 onblur F?
+ =1 oncancel F?
+ =1 oncanplay F?
+ =1 oncanplaythrough F?
+ =1 onchange F?
+ =1 onclick F?
+ =1 onclose F?
+ =1 oncommand F?
+ =1 oncomplete F?
+ =1 oncontentvisibilityautostatechange F?
+ =1 oncontextlost F?
+ =1 oncontextmenu F?
+ =1 oncontextrestored F?
+ =1 oncuechange F?
+ =1 ondblclick F?
+ =1 ondrag F?
+ =1 ondragend F?
+ =1 ondragenter F?
+ =1 ondragleave F?
+ =1 ondragover F?
+ =1 ondragstart F?
+ =1 ondrop F?
+ =1 ondurationchange F?
+ =1 onemptied F?
+ =1 onended F?
+ =1 onerror F?
+ =1 onfocus F?
+ =1 onformdata F?
+ =1 oninput F?
+ =1 oninstallresult F?
+ =1 oninvalid F?
+ =1 onkeydown F?
+ =1 onkeypress F?
+ =1 onkeyup F?
+ =1 onload F?
+ =1 onloadeddata F?
+ =1 onloadedmetadata F?
+ =1 onloadstart F?
+ =1 onmousedown F?
+ =1 onmouseenter F?
+ =1 onmouseleave F?
+ =1 onmousemove F?
+ =1 onmouseout F?
+ =1 onmouseover F?
+ =1 onmouseup F?
+ =1 onmousewheel F?
+ =1 onoverscrollcancel F?
+ =1 onoverscrollchanging F?
+ =1 onoverscrollend F?
+ =1 onoverscrollstart F?
+ =1 onpause F?
+ =1 onplay F?
+ =1 onplaying F?
+ =1 onprogress F?
+ =1 onratechange F?
+ =1 onreset F?
+ =1 onresize F?
+ =1 onscroll F?
+ =1 onscrollend F?
+ =1 onsecuritypolicyviolation F?
+ =1 onseeked F?
+ =1 onseeking F?
+ =1 onselect F?
+ =1 onslotchange F?
+ =1 onscrollsnapchange F?
+ =1 onscrollsnapchanging F?
+ =1 onstalled F?
+ =1 onsubmit F?
+ =1 onsuspend F?
+ =1 ontimeupdate F?
+ =1 ontoggle F?
+ =1 onvolumechange F?
+ =1 onwaiting F?
+ =1 onwebkitanimationend F?
+ =1 onwebkitanimationiteration F?
+ =1 onwebkitanimationstart F?
+ =1 onwebkittransitionend F?
+ =1 onwheel F?
+ =1 onauxclick F?
+ =1 ongotpointercapture F?
+ =1 onlostpointercapture F?
+ =1 onpointerdown F?
+ =1 onpointermove F?
+ =1 onpointerrawupdate F?
+ =1 onpointerup F?
+ =1 onpointercancel F?
+ =1 onpointerover F?
+ =1 onpointerout F?
+ =1 onpointerenter F?
+ =1 onpointerleave F?
+ =1 ontouchcancel F?
+ =1 ontouchend F?
+ =1 ontouchmove F?
+ =1 ontouchstart F?
+ =1 onselectstart F?
+ =1 onselectionchange F?
+ =1 onanimationcancel F?
+ =1 onanimationend F?
+ =1 onanimationiteration F?
+ =1 onanimationstart F?
+ =1 ontransitionrun F?
+ =1 ontransitionstart F?
+ =1 ontransitionend F?
+ =1 ontransitioncancel F?
+ =1 onbeforexrselect F?
+ =1 oncopy F?
+ =1 oncut F?
+ =1 onpaste F?
+ =1 nonce T
+ =1 tabIndex N
+MediaCapabilities
+ .p1 decodingInfo OMediaDecodingConfiguration
+ .p1 encodingInfo OMediaEncodingConfiguration
+MediaDeviceInfo
+ .0 toJSON
+MediaDevices EventTarget
+ .p0 enumerateDevices
+ .0 getSupportedConstraints
+ .p0 getUserMedia OUserMediaStreamConstraints
+ .p0 getDisplayMedia ODisplayMediaStreamOptions
+ .p0 getAllScreensMedia
+ .p0 selectAudioOutput OAudioOutputOptions
+ .0 setCaptureHandleConfig OCaptureHandleConfig
+ .p1 setPreferredSinkId T
+ =1 ondevicechange F?
+MediaElementAudioSourceNode AudioNode
+ c2 constructor IAudioContext OMediaElementAudioSourceOptions
+MediaEncryptedEvent Event
+ c1 constructor T OMediaEncryptedEventInit
+MediaError
+MediaKeyMessageEvent Event
+ c2 constructor T OMediaKeyMessageEventInit
+MediaKeySession EventTarget
+ .p2 generateRequest T
+ .p1 load T
+ .p1 update
+ .p0 close
+ .p0 remove
+ =1 onkeystatuseschange F?
+ =1 onmessage F?
+MediaKeyStatusMap
+ .1 has
+ .1 get
+MediaKeySystemAccess
+ .0 getConfiguration
+ .p0 createMediaKeys
+MediaKeys
+ .0 createSession EMediaKeySessionType
+ .p1 setServerCertificate
+ .p0 getStatusForPolicy OMediaKeysPolicy
+MediaList
+ .1 item N
+ .1 appendMedium T
+ .1 deleteMedium T
+MediaMetadata
+ c0 constructor OMediaMetadataInit
+ =1 title T
+ =1 artist T
+ =1 album T
+ =1 artwork Q
+MediaQueryList EventTarget
+ .1 addListener L?
+ .1 removeListener L?
+ =1 onchange F?
+MediaQueryListEvent Event
+ c1 constructor T OMediaQueryListEventInit
+MediaRecorder EventTarget
+ c1 constructor IMediaStream OMediaRecorderOptions
+ .0 start N
+ .0 stop
+ .0 pause
+ .0 resume
+ .0 requestData
+ .s1 isTypeSupported T
+ =1 onstart F?
+ =1 onstop F?
+ =1 ondataavailable F?
+ =1 onpause F?
+ =1 onresume F?
+ =1 onerror F?
+MediaSession
+ .2 setActionHandler EMediaSessionAction F?
+ .0 setPositionState OMediaPositionState
+ .p1 setMicrophoneActive
+ .p1 setCameraActive
+ =1 metadata IMediaMetadata?
+ =1 playbackState EMediaSessionPlaybackState
+MediaSource EventTarget
+ c0 constructor
+ .1 addSourceBuffer T
+ .1 removeSourceBuffer ISourceBuffer
+ .0 endOfStream EEndOfStreamError
+ .2 setLiveSeekableRange D D
+ .0 clearLiveSeekableRange
+ .s1 isTypeSupported T
+ =1 duration N
+ =1 onsourceopen F?
+ =1 onsourceended F?
+ =1 onsourceclose F?
+MediaSourceHandle
+MediaStream EventTarget
+ c0 constructor
+ .0 getAudioTracks
+ .0 getVideoTracks
+ .0 getTracks
+ .1 getTrackById T
+ .1 addTrack IMediaStreamTrack
+ .1 removeTrack IMediaStreamTrack
+ .0 clone
+ =1 onaddtrack F?
+ =1 onremovetrack F?
+ =1 onactive F?
+ =1 oninactive F?
+MediaStreamAudioDestinationNode AudioNode
+ c1 constructor IAudioContext OAudioNodeOptions
+MediaStreamAudioSourceNode AudioNode
+ c2 constructor IAudioContext OMediaStreamAudioSourceOptions
+MediaStreamEvent Event
+ c1 constructor T OMediaStreamEventInit
+MediaStreamTrack EventTarget
+ .0 clone
+ .0 stop
+ .0 getCapabilities
+ .0 getConstraints
+ .0 getSettings
+ .0 getCaptureHandle
+ .p0 applyConstraints OMediaTrackConstraints
+ =1 onmute F?
+ =1 onunmute F?
+ =1 onended F?
+ =1 oncapturehandlechange F?
+ =1 onconfigurationchange F?
+ =1 contentHint T
+MediaStreamTrackAudioStats
+ .0 resetLatency
+ .0 toJSON
+MediaStreamTrackEvent Event
+ c2 constructor T OMediaStreamTrackEventInit
+MediaStreamTrackGenerator MediaStreamTrack
+ c1 constructor
+MediaStreamTrackProcessor
+ c1 constructor
+MediaStreamTrackVideoStats
+ .0 toJSON
+MemoryInfo
+Mesh2DIndexBuffer
+Mesh2DUVBuffer
+Mesh2DVertexBuffer
+MessageChannel
+ c0 constructor
+MessageEvent Event
+ c1 constructor T OMessageEventInit
+ .1 initMessageEvent T - - - T T IEventTarget? Q
+MessagePort EventTarget
+ .1 postMessage
+ .0 start
+ .0 close
+ =1 onmessage F?
+ =1 onmessageerror F?
+ =1 onclose F?
+Metadata
+MimeType
+MimeTypeArray
+ .1 item N
+ .1 namedItem T
+ModelContext EventTarget
+ .p1 registerTool OModelContextTool OModelContextRegisterToolOptions
+ .p0 getTools OModelContextGetToolOptions
+ .p1 executeTool ITool - OExecuteToolOptions
+ .p2 resumeTool T F
+ .1 waitForToolsUntil
+ =1 ontoolchange F?
+ =1 ontoolactivated F?
+ =1 ontoolcancel F?
+ModelContextToolInvocation
+ .p0 requestToken
+Mojo
+ .s0 createMessagePipe
+ .s1 createDataPipe OMojoCreateDataPipeOptions
+ .s1 createSharedBuffer N
+ .s2 bindInterface T IMojoHandle EMojoScope
+ .s1 getFileSystemAccessTransferToken IFileSystemFileHandle
+MojoHandle
+ .0 close
+ .2 watch OMojoHandleSignals F
+ .2 writeMessage - Q
+ .0 readMessage OMojoReadMessageFlags
+ .1 writeData - OMojoWriteDataOptions
+ .0 queryData
+ .1 discardData N OMojoDiscardDataOptions
+ .1 readData - OMojoReadDataOptions
+ .2 mapBuffer N N
+ .0 duplicateBufferHandle OMojoDuplicateBufferHandleOptions
+MojoInterfaceInterceptor EventTarget
+ c1 constructor T EMojoInterfaceInterceptorScope
+ .0 start
+ .0 stop
+ =1 oninterfacerequest F?
+MojoInterfaceRequestEvent Event
+ c1 constructor T OMojoInterfaceRequestEventInit
+MojoWatcher
+ .0 cancel
+MouseEvent UIEvent
+ c1 constructor T OMouseEventInit
+ .1 getModifierState T
+ .1 initMouseEvent T - - IWindow? N N N N N - - - - N IEventTarget?
+MulticastController
+ .p1 joinGroup T OMulticastGroupOptions
+ .p1 leaveGroup T OMulticastGroupOptions
+MutationObserver
+ c1 constructor F
+ .1 observe INode OMutationObserverInit
+ .0 disconnect
+ .0 takeRecords
+MutationRecord
+NDEFMessage
+ c1 constructor ONDEFMessageInit
+NDEFReader EventTarget
+ c0 constructor
+ .p0 scan ONDEFScanOptions
+ .p1 write - ONDEFWriteOptions
+ .p0 makeReadOnly ONDEFMakeReadOnlyOptions
+ =1 onreading F?
+ =1 onreadingerror F?
+NDEFReadingEvent Event
+ c2 constructor T ONDEFReadingEventInit
+NDEFRecord
+ c1 constructor ONDEFRecordInit
+ .0 toRecords
+NVShaderNoperspectiveInterpolation
+NamedNodeMap
+ .1 item N
+ .1 getNamedItem T
+ .2 getNamedItemNS T? T
+ .1 setNamedItem IAttr
+ .1 setNamedItemNS IAttr
+ .1 removeNamedItem T
+ .2 removeNamedItemNS T? T
+NavigateEvent Event
+ c2 constructor T ONavigateEventInit
+ .0 intercept ONavigationInterceptOptions
+ .1 deferPageSwap ONavigationDeferPageSwapOptions
+ .0 scroll
+Navigation EventTarget
+ .0 entries
+ .1 updateCurrentEntry ONavigationUpdateCurrentEntryOptions
+ .1 navigate T ONavigationNavigateOptions
+ .0 reload ONavigationReloadOptions
+ .1 traverseTo T ONavigationOptions
+ .0 back ONavigationOptions
+ .0 forward ONavigationOptions
+ =1 onnavigate F?
+ =1 onnavigatesuccess F?
+ =1 onnavigateerror F?
+ =1 oncurrententrychange F?
+NavigationActivation
+NavigationCurrentEntryChangeEvent Event
+ c2 constructor T ONavigationCurrentEntryChangeEventInit
+NavigationDeferPageSwapController
+ .1 addRestoreCallback F
+NavigationDestination
+ .0 getState
+NavigationHistoryEntry EventTarget
+ .0 getState
+ =1 ondispose F?
+NavigationPrecommitController
+ .1 redirect T ONavigationNavigateOptions
+ .1 addHandler F
+NavigationPreloadManager
+ .p0 enable
+ .p0 disable
+ .p1 setHeaderValue T
+ .p0 getState
+NavigationTransition
+Navigator
+ .p0 getBattery
+ .1 sendBeacon T
+ .p2 requestMediaKeySystemAccess T Q
+ .0 getGamepads
+ .p1 createHandwritingRecognizer OHandwritingModelConstraint
+ .p1 queryHandwritingRecognizer OHandwritingModelConstraint
+ .1 playHaptics EHapticEffect D
+ .p0 getInstalledRelatedApps
+ .3 getUserMedia OMediaStreamConstraints F F
+ .3 webkitGetUserMedia OMediaStreamConstraints F F
+ .1 vibrate
+ .p0 install
+ .p0 requestMIDIAccess OMIDIOptions
+ .0 canShare OShareData
+ .p0 share OShareData
+ .0 javaEnabled
+ .p0 setAppBadge N
+ .p0 clearAppBadge
+ .2 registerProtocolHandler T T
+ .2 unregisterProtocolHandler T T
+NavigatorLogin
+ .p1 setStatus ELoginStatus
+NavigatorManagedData EventTarget
+ .p1 getManagedConfiguration Q
+ .p0 getDirectoryId
+ .p0 getHostname
+ .p0 getSerialNumber
+ .p0 getAnnotatedAssetId
+ .p0 getAnnotatedLocation
+ =1 onmanagedconfigurationchange F?
+NavigatorUAData
+ .p1 getHighEntropyValues Q
+ .0 toJSON
+NetworkInformation EventTarget
+ =1 onchange F?
+ =1 ontypechange F?
+Node EventTarget
+ .0 hasChildNodes
+ .0 getRootNode OGetRootNodeOptions
+ .0 normalize
+ .0 cloneNode
+ .1 isEqualNode INode?
+ .1 isSameNode INode?
+ .1 compareDocumentPosition INode
+ .1 contains INode?
+ .1 lookupPrefix T?
+ .1 lookupNamespaceURI T?
+ .1 isDefaultNamespace T?
+ .2 insertBefore INode INode?
+ .1 appendChild INode
+ .2 replaceChild INode INode
+ .1 removeChild INode
+ =1 nodeValue T?
+ =1 textContent T?
+NodeIterator
+ .0 nextNode
+ .0 previousNode
+ .0 detach
+NodeList
+ .1 item N
+NodeRange AbstractRange
+NotRestoredReasonDetails
+ .0 toJSON
+NotRestoredReasons
+ .0 toJSON
+Notification EventTarget
+ c1 constructor T ONotificationOptions
+ .sp0 requestPermission F?
+ .0 close
+ =1 onclick F?
+ =1 onshow F?
+ =1 onerror F?
+ =1 onclose F?
+NotificationEvent ExtendableEvent
+ c2 constructor T ONotificationEventInit
+OESDrawBuffersIndexed
+ .2 enableiOES N N
+ .2 disableiOES N N
+ .2 blendEquationiOES N N
+ .3 blendEquationSeparateiOES N N N
+ .3 blendFunciOES N N N
+ .5 blendFuncSeparateiOES N N N N N
+ .5 colorMaskiOES N
+OESElementIndexUint
+OESFboRenderMipmap
+OESSampleVariables
+OESShaderMultisampleInterpolation
+OESStandardDerivatives
+OESTextureFloat
+OESTextureFloatLinear
+OESTextureHalfFloat
+OESTextureHalfFloatLinear
+OESVertexArrayObject
+ .0 createVertexArrayOES
+ .0 deleteVertexArrayOES IWebGLVertexArrayObjectOES?
+ .0 isVertexArrayOES IWebGLVertexArrayObjectOES?
+ .0 bindVertexArrayOES IWebGLVertexArrayObjectOES?
+OTPCredential Credential
+OVRMultiview2
+ .6 framebufferTextureMultiviewOVR N N IWebGLTexture? N N N
+Observable
+ c1 constructor F
+ .0 subscribe - OSubscribeOptions
+ .s1 from
+ .1 takeUntil IObservable
+ .1 map F
+ .1 filter F
+ .1 take N
+ .1 drop N
+ .1 flatMap F
+ .1 switchMap F
+ .0 inspect
+ .1 catch F
+ .1 finally F
+ .p0 toArray OSubscribeOptions
+ .p1 forEach F OSubscribeOptions
+ .p0 first OSubscribeOptions
+ .p0 last OSubscribeOptions
+ .p1 some F OSubscribeOptions
+ .p1 every F OSubscribeOptions
+ .p1 find F OSubscribeOptions
+ .p1 reduce F - OSubscribeOptions
+OfflineAudioCompletionEvent Event
+ c2 constructor T OOfflineAudioCompletionEventInit
+OfflineAudioContext BaseAudioContext
+ c1 constructor
+ .p0 startRendering
+ .p1 suspend D
+ .p0 resume
+ .p0 close
+ =1 oncomplete F?
+OffscreenCanvas EventTarget
+ c2 constructor N N
+ .0 transferToImageBitmap
+ .p0 convertToBlob OImageEncodeOptions
+ .1 getElementImageDefaultSize
+ .1 updateElementGeometry - OUpdateElementGeometryOptions
+ .1 clearElementGeometry
+ .1 getContext EOffscreenRenderingContextType OCanvasContextCreationAttributesModule
+ =1 width N
+ =1 height N
+ =1 oncontextlost F?
+ =1 oncontextrestored F?
+OffscreenCanvasRenderingContext2D
+ .0 getContextAttributes
+ .0 isContextLost
+ .3 fillText T N N N
+ .3 strokeText T N N N
+ .1 measureText T
+ .1 shapeText T
+ .3 fillGlyphRun IGlyphRun D D
+ .3 strokeGlyphRun IGlyphRun D D
+ .3 fillGlyphRuns Q D D
+ .3 strokeGlyphRuns Q D D
+ .1 createImageData
+ .4 getImageData N N N N
+ .3 putImageData IImageData N N
+ .0 closePath
+ .2 moveTo N N
+ .2 lineTo N N
+ .4 quadraticCurveTo N N N N
+ .6 bezierCurveTo N N N N N N
+ .5 arcTo N N N N N
+ .4 rect N N N N
+ .4 roundRect N N N N
+ .5 arc N N N N N
+ .7 ellipse N N N N N N N
+ .3 drawElementImage - N N
+ .0 save
+ .0 restore
+ .0 beginLayer
+ .0 endLayer
+ .0 reset
+ .2 scale N N
+ .1 rotate N
+ .2 translate N N
+ .6 transform N N N N N N
+ .0 getTransform
+ .0 setTransform
+ .0 resetTransform
+ .4 createLinearGradient D D D D
+ .6 createRadialGradient D D D D D D
+ .2 createPattern - T
+ .3 createConicGradient D D D
+ .4 clearRect N N N N
+ .4 fillRect N N N N
+ .4 strokeRect N N N N
+ .0 beginPath
+ .0 fill
+ .0 stroke
+ .0 clip
+ .2 isPointInPath - N
+ .2 isPointInStroke - N
+ .3 drawImage - N N
+ .1 createMesh2DVertexBuffer
+ .1 createMesh2DUVBuffer
+ .1 createMesh2DIndexBuffer
+ .4 drawMesh IMesh2DVertexBuffer IMesh2DUVBuffer IMesh2DIndexBuffer
+ .1 setLineDash Q
+ .0 getLineDash
+ =1 lang T
+ =1 font T
+ =1 textAlign ECanvasTextAlign
+ =1 textBaseline ECanvasTextBaseline
+ =1 direction ECanvasDirection
+ =1 fontKerning ECanvasFontKerning
+ =1 fontStretch ECanvasFontStretch
+ =1 fontVariantCaps ECanvasFontVariantCaps
+ =1 letterSpacing T
+ =1 textRendering ECanvasTextRendering
+ =1 wordSpacing T
+ =1 globalAlpha N
+ =1 globalCompositeOperation T
+ =1 filter T?
+ =1 globalLinearHDRHeadroom N
+ =1 imageSmoothingQuality EImageSmoothingQuality
+ =1 shadowOffsetX N
+ =1 shadowOffsetY N
+ =1 shadowBlur N
+ =1 shadowColor T
+ =1 lineWidth N
+ =1 lineCap T
+ =1 lineJoin T
+ =1 miterLimit N
+ =1 lineDashOffset N
+OpaqueRange AbstractRange
+ .0 disconnect
+ .0 getClientRects
+ .0 getBoundingClientRect
+OrientationSensor Sensor
+ .1 populateMatrix
+Origin
+ c0 constructor
+ .s1 from
+ .1 isSameOrigin IOrigin
+ .1 isSameSite IOrigin
+OscillatorNode AudioScheduledSourceNode
+ c1 constructor IBaseAudioContext OOscillatorOptions
+ .1 setPeriodicWave IPeriodicWave
+ =1 type EOscillatorType
+OverconstrainedError DOMException
+ c1 constructor T T
+OverscrollEvent Event
+ c1 constructor T OOverscrollEventInit
+PagePopupController
+ .3 setValueAndClosePopup N T
+ .1 setValue T
+ .0 closePopup
+ .1 localizeNumberString T
+ .2 formatMonth N N
+ .2 formatShortMonth N N
+ .3 formatWeek N N T
+ .4 setWindowRect N N N N
+ .2 setMenuListOptionsBoundsInAXTree Q
+ .1 debugLog T
+PageRevealEvent Event
+ c1 constructor T OPageRevealEventInit
+PageSwapEvent Event
+ c1 constructor T OPageSwapEventInit
+PageTransitionEvent Event
+ c1 constructor T OPageTransitionEventInit
+PaintRenderingContext2D
+ .0 closePath
+ .2 moveTo N N
+ .2 lineTo N N
+ .4 quadraticCurveTo N N N N
+ .6 bezierCurveTo N N N N N N
+ .5 arcTo N N N N N
+ .4 rect N N N N
+ .4 roundRect N N N N
+ .5 arc N N N N N
+ .7 ellipse N N N N N N N
+ .0 save
+ .0 restore
+ .0 beginLayer
+ .0 endLayer
+ .0 reset
+ .2 scale N N
+ .1 rotate N
+ .2 translate N N
+ .6 transform N N N N N N
+ .0 getTransform
+ .0 setTransform
+ .0 resetTransform
+ .4 createLinearGradient D D D D
+ .6 createRadialGradient D D D D D D
+ .2 createPattern - T
+ .3 createConicGradient D D D
+ .4 clearRect N N N N
+ .4 fillRect N N N N
+ .4 strokeRect N N N N
+ .0 beginPath
+ .0 fill
+ .0 stroke
+ .0 clip
+ .2 isPointInPath - N
+ .2 isPointInStroke - N
+ .3 drawImage - N N
+ .1 createMesh2DVertexBuffer
+ .1 createMesh2DUVBuffer
+ .1 createMesh2DIndexBuffer
+ .4 drawMesh IMesh2DVertexBuffer IMesh2DUVBuffer IMesh2DIndexBuffer
+ .1 setLineDash Q
+ .0 getLineDash
+ =1 globalAlpha N
+ =1 globalCompositeOperation T
+ =1 filter T?
+ =1 globalLinearHDRHeadroom N
+ =1 imageSmoothingQuality EImageSmoothingQuality
+ =1 shadowOffsetX N
+ =1 shadowOffsetY N
+ =1 shadowBlur N
+ =1 shadowColor T
+ =1 lineWidth N
+ =1 lineCap T
+ =1 lineJoin T
+ =1 miterLimit N
+ =1 lineDashOffset N
+PaintSize
+PaintWorkletGlobalScope WorkletGlobalScope
+ .2 registerPaint T F
+PannerNode AudioNode
+ c1 constructor IBaseAudioContext OPannerOptions
+ .3 setPosition D D D
+ .3 setOrientation D D D
+ =1 panningModel EPanningModelType
+ =1 distanceModel EDistanceModelType
+ =1 refDistance D
+ =1 maxDistance D
+ =1 rolloffFactor D
+ =1 coneInnerAngle D
+ =1 coneOuterAngle D
+ =1 coneOuterGain D
+PasswordCredential Credential
+ c1 constructor
+Path2D
+ c0 constructor T
+ .1 addPath IPath2D ODOMMatrix2DInit
+ .0 closePath
+ .2 moveTo N N
+ .2 lineTo N N
+ .4 quadraticCurveTo N N N N
+ .6 bezierCurveTo N N N N N N
+ .5 arcTo N N N N N
+ .4 rect N N N N
+ .4 roundRect N N N N
+ .5 arc N N N N N
+ .7 ellipse N N N N N N N
+PaymentAddress
+ .0 toJSON
+PaymentManager
+ .p1 enableDelegations Q
+ =1 userHint T
+PaymentMethodChangeEvent PaymentRequestUpdateEvent
+ c1 constructor T OPaymentMethodChangeEventInit
+PaymentRequest EventTarget
+ c1 constructor Q OPaymentDetailsInit OPaymentOptions
+ .p0 show
+ .p0 abort
+ .p0 canMakePayment
+ .p0 hasEnrolledInstrument
+ .sp0 securePaymentConfirmationAvailability
+ .sp0 getSecurePaymentConfirmationCapabilities
+ =1 onshippingaddresschange F?
+ =1 onshippingoptionchange F?
+ =1 onpaymentmethodchange F?
+PaymentRequestEvent ExtendableEvent
+ c2 constructor T OPaymentRequestEventInit
+ .p1 openWindow T OPaymentHandlerOpenWindowOptions
+ .p1 changePaymentMethod T
+ .1 respondWith
+ .p1 changeShippingAddress OAddressInit
+ .p1 changeShippingOption T
+PaymentRequestUpdateEvent Event
+ c1 constructor T OPaymentRequestUpdateEventInit
+ .1 updateWith
+PaymentResponse EventTarget
+ .0 toJSON
+ .p0 complete EPaymentComplete
+ .p0 retry OPaymentValidationErrors
+ =1 onpayerdetailchange F?
+Performance EventTarget
+ .0 now
+ .0 getEntries
+ .1 getEntriesByType T
+ .1 getEntriesByName T T
+ .0 clearResourceTimings
+ .1 setResourceTimingBufferSize N
+ .1 mark T OPerformanceMarkOptions
+ .0 clearMarks T
+ .1 measure T - T
+ .0 clearMeasures T
+ .1 markAnnotation T
+ .1 measureAnnotation T T? T?
+ .p0 measureUserAgentSpecificMemory
+ .1 bind F - *-
+ .0 getSpeculations
+ .0 toJSON
+ =1 onresourcetimingbufferfull F?
+PerformanceContainerTiming PerformanceEntry
+ .0 toJSON
+PerformanceElementTiming PerformanceEntry
+ .0 toJSON
+PerformanceEntry
+ .0 toJSON
+PerformanceEventTiming PerformanceEntry
+ .0 toJSON
+PerformanceLongAnimationFrameTiming PerformanceEntry
+ .0 toJSON
+PerformanceLongTaskTiming PerformanceEntry
+ .0 toJSON
+PerformanceMark PerformanceEntry
+ c1 constructor T OPerformanceMarkOptions
+PerformanceMarkAnnotation PerformanceEntry
+PerformanceMeasure PerformanceEntry
+PerformanceMeasureAnnotation PerformanceEntry
+PerformanceNavigation
+ .0 toJSON
+PerformanceNavigationTiming PerformanceResourceTiming
+ .0 toJSON
+PerformanceObserver
+ c1 constructor F
+ .0 observe OPerformanceObserverInit
+ .0 disconnect
+ .0 takeRecords
+PerformanceObserverEntryList
+ .0 getEntries
+ .1 getEntriesByType T
+ .1 getEntriesByName T T
+PerformancePaintTiming PerformanceEntry
+ .0 toJSON
+PerformanceResourceTiming PerformanceEntry
+ .0 toJSON
+PerformanceScriptTiming PerformanceEntry
+ .0 toJSON
+PerformanceScrollTiming PerformanceEntry
+ .0 toJSON
+PerformanceServerTiming
+ .0 toJSON
+PerformanceSoftNavigation PerformanceEntry
+ .0 getLargestInteractionContentfulPaint
+PerformanceTiming
+ .0 toJSON
+PerformanceTimingConfidence
+ .0 toJSON
+PeriodicSyncEvent ExtendableEvent
+ c2 constructor T OPeriodicSyncEventInit
+PeriodicSyncManager
+ .p1 register T OBackgroundSyncOptions
+ .p0 getTags
+ .p1 unregister T
+PeriodicWave
+ c1 constructor IBaseAudioContext OPeriodicWaveOptions
+PermissionStatus EventTarget
+ =1 onchange F?
+Permissions
+ .p1 query
+ .p1 request
+ .p1 revoke
+ .p1 requestAll Q
+PermissionsPolicy
+ .1 allowsFeature T T
+ .0 features
+ .0 allowedFeatures
+ .1 getAllowlistForFeature T
+PermissionsPolicyViolationReportBody ReportBody
+ .0 toJSON T
+PersistentWidgetOpener EventTarget
+ .1 postMessage
+PictureInPictureEvent Event
+ c2 constructor T OPictureInPictureEventInit
+PictureInPictureWindow EventTarget
+ =1 onresize F?
+Plugin
+ .1 item N
+ .1 namedItem T
+PluginArray
+ .1 item N
+ .1 namedItem T
+ .0 refresh
+PointerEvent MouseEvent
+ c1 constructor T OPointerEventInit
+ .0 getCoalescedEvents
+ .0 getPredictedEvents
+PopStateEvent Event
+ c1 constructor T OPopStateEventInit
+PreferenceManager
+PreferenceObject EventTarget
+ .0 clearOverride
+ .p1 requestOverride T?
+ =1 onchange F?
+Presentation
+ =1 defaultRequest IPresentationRequest?
+PresentationAvailability EventTarget
+ =1 onchange F?
+PresentationConnection EventTarget
+ .0 close
+ .0 terminate
+ .1 send
+ =1 onconnect F?
+ =1 onclose F?
+ =1 onterminate F?
+ =1 binaryType EBinaryType
+ =1 onmessage F?
+PresentationConnectionAvailableEvent Event
+ c2 constructor T OPresentationConnectionAvailableEventInit
+PresentationConnectionCloseEvent Event
+ c2 constructor T OPresentationConnectionCloseEventInit
+PresentationConnectionList EventTarget
+ =1 onconnectionavailable F?
+PresentationReceiver
+PresentationRequest EventTarget
+ c1 constructor
+ .p0 start
+ .p1 reconnect T
+ .p0 getAvailability
+ =1 onconnectionavailable F?
+PressureObserver
+ c1 constructor F
+ .p1 observe EPressureSource OPressureObserverOptions
+ .1 unobserve EPressureSource
+ .0 disconnect
+ .0 takeRecords
+PressureRecord
+ .0 toJSON
+ProcessingInstruction CharacterData
+ .1 getAttribute T
+ .1 hasAttribute T
+ .2 setAttribute T T
+ .1 removeAttribute T
+ .1 toggleAttribute T
+ .0 hasAttributes
+ .0 getAttributeNames
+Profiler EventTarget
+ c1 constructor OProfilerInitOptions
+ .p0 stop
+ProgressEvent Event
+ c1 constructor T OProgressEventInit
+PromiseRejectionEvent Event
+ c2 constructor T OPromiseRejectionEventInit
+Proofreader
+ .sp0 availability OProofreaderCreateCoreOptions
+ .sp0 create OProofreaderCreateOptions
+ .p1 proofread T OProofreaderProofreadOptions
+ .0 destroy
+PublicKeyCredential Credential
+ .sp0 isUserVerifyingPlatformAuthenticatorAvailable
+ .sp0 getClientCapabilities
+ .0 getClientExtensionResults
+ .sp0 isConditionalMediationAvailable
+ .0 toJSON
+ .s1 parseCreationOptionsFromJSON OPublicKeyCredentialCreationOptionsJSON
+ .s1 parseRequestOptionsFromJSON OPublicKeyCredentialRequestOptionsJSON
+ .sp1 signalUnknownCredential OUnknownCredentialOptions
+ .sp1 signalAllAcceptedCredentials OAllAcceptedCredentialsOptions
+ .sp1 signalCurrentUserDetails OCurrentUserDetailsOptions
+PushEvent ExtendableEvent
+ c1 constructor T OPushEventInit
+PushManager
+ .p0 subscribe OPushSubscriptionOptionsInit
+ .p0 getSubscription
+ .p0 permissionState OPushSubscriptionOptionsInit
+PushMessageData
+ .0 arrayBuffer
+ .0 blob
+ .0 bytes
+ .0 json
+ .0 text
+PushSubscription
+ .1 getKey EPushEncryptionKeyName
+ .p0 unsubscribe
+ .0 toJSON
+PushSubscriptionChangeEvent ExtendableEvent
+ c1 constructor T OPushSubscriptionChangeEventInit
+PushSubscriptionOptions
+QuotaExceededError DOMException
+ c0 constructor T OQuotaExceededErrorOptions
+RTC
+ .p0 startDiagnosticLogging ORTCStartDiagnosticLoggingOptions
+ .p0 finishDiagnosticLogging ORTCFinishDiagnosticLoggingOptions
+ .p0 cancelDiagnosticLogging
+RTCCertificate
+ .0 getFingerprints
+RTCDTMFSender EventTarget
+ .1 insertDTMF T N N
+ =1 ontonechange F?
+RTCDTMFToneChangeEvent Event
+ c1 constructor T ORTCDTMFToneChangeEventInit
+RTCDataChannel EventTarget
+ .0 close
+ .1 send
+ =1 bufferedAmountLowThreshold N
+ =1 onopen F?
+ =1 onbufferedamountlow F?
+ =1 onerror F?
+ =1 onclosing F?
+ =1 onclose F?
+ =1 onmessage F?
+ =1 binaryType EBinaryType
+RTCDataChannelEvent Event
+ c2 constructor T ORTCDataChannelEventInit
+RTCDtlsTransport EventTarget
+ .0 getRemoteCertificates
+ =1 onstatechange F?
+ =1 onerror F?
+RTCEncodedAudioFrame
+ c1 constructor IRTCEncodedAudioFrame ORTCEncodedAudioFrameOptions
+ .0 getMetadata
+ .1 setMetadata ORTCEncodedAudioFrameMetadata
+RTCEncodedVideoFrame
+ c1 constructor IRTCEncodedVideoFrame ORTCEncodedVideoFrameOptions
+ .0 getMetadata
+ .1 setMetadata ORTCEncodedVideoFrameMetadata
+RTCError DOMException
+ c1 constructor ORTCErrorInit T
+RTCErrorEvent Event
+ c2 constructor T ORTCErrorEventInit
+RTCIceCandidate
+ c0 constructor ORTCIceCandidateInit
+ .0 toJSON
+RTCIceTransport EventTarget
+ .0 getLocalCandidates
+ .0 getRemoteCandidates
+ .0 getSelectedCandidatePair
+ .0 getLocalParameters
+ .0 getRemoteParameters
+ =1 onstatechange F?
+ =1 ongatheringstatechange F?
+ =1 onselectedcandidatepairchange F?
+RTCPeerConnection EventTarget
+ c0 constructor ORTCConfiguration
+ .s0 startDiagnosticLogging ORTCDiagnosticLoggingOptions
+ .s0 stopDiagnosticLogging
+ .s0 cancelDiagnosticLogging
+ .p0 createOffer
+ .p0 createAnswer
+ .p0 setLocalDescription ORTCSessionDescriptionInit
+ .p1 setRemoteDescription ORTCSessionDescriptionInit
+ .p0 addIceCandidate ORTCIceCandidateInit
+ .0 restartIce
+ .0 getConfiguration
+ .0 setConfiguration ORTCConfiguration
+ .0 close
+ .p0 getStats IMediaStreamTrack?
+ .0 getTransceivers
+ .0 getSenders
+ .0 getReceivers
+ .1 addTransceiver T ORTCRtpTransceiverInit
+ .1 addTrack IMediaStreamTrack *IMediaStream
+ .1 removeTrack IRTCRtpSender
+ .1 createDataChannel T ORTCDataChannelInit
+ .sp1 generateCertificate
+ .0 getLocalStreams
+ .0 getRemoteStreams
+ .1 addStream IMediaStream
+ .1 removeStream IMediaStream
+ .1 createDTMFSender IMediaStreamTrack
+ =1 onnegotiationneeded F?
+ =1 onicecandidate F?
+ =1 onsignalingstatechange F?
+ =1 oniceconnectionstatechange F?
+ =1 onconnectionstatechange F?
+ =1 onicegatheringstatechange F?
+ =1 onicecandidateerror F?
+ =1 ontrack F?
+ =1 ondatachannel F?
+ =1 onaddstream F?
+ =1 onremovestream F?
+RTCPeerConnectionIceErrorEvent Event
+ c2 constructor T ORTCPeerConnectionIceErrorEventInit
+RTCPeerConnectionIceEvent Event
+ c1 constructor T ORTCPeerConnectionIceEventInit
+RTCRtpReceiver
+ .s1 getCapabilities T
+ .0 getParameters
+ .0 getSynchronizationSources
+ .0 getContributingSources
+ .p0 getStats
+ .0 createEncodedStreams
+ =1 playoutDelayHint D?
+ =1 jitterBufferTarget D?
+ =1 transform IRTCRtpScriptTransform?
+RTCRtpSFrameEncryptor
+ c1 constructor ORTCRtpSFrameEncryptorOptions
+ .p2 setEncryptionKey ICryptoKey
+RTCRtpScriptTransform
+ c1 constructor IWorker - Q
+RTCRtpScriptTransformer
+ .p0 generateKeyFrame T
+ .p0 sendKeyFrameRequest
+RTCRtpSender
+ .s1 getCapabilities T
+ .p1 setParameters ORTCRtpSendParameters ORTCSetParameterOptions
+ .0 getParameters
+ .p1 replaceTrack IMediaStreamTrack?
+ .0 setStreams *IMediaStream
+ .p0 getStats
+ .0 createEncodedStreams
+ .p1 createEncodedSource IWorker - Q
+ =1 transform IRTCRtpScriptTransform?
+RTCRtpSenderEncodedSource EventTarget
+ =1 onkeyframerequest F?
+ =1 onbitrateinfochange F?
+RTCRtpSenderEncodedSourceEvent Event
+RTCRtpTransceiver
+ .0 stop
+ .1 setCodecPreferences Q
+ .0 getHeaderExtensionsToNegotiate
+ .1 setHeaderExtensionsToNegotiate Q
+ .0 getNegotiatedHeaderExtensions
+ =1 direction ERTCRtpTransceiverDirection
+RTCSctpTransport EventTarget
+ =1 onstatechange F?
+RTCSessionDescription
+ c0 constructor ORTCSessionDescriptionInit
+ .0 toJSON
+ =1 type ERTCSdpType?
+ =1 sdp T?
+RTCStatsReport
+RTCTrackEvent Event
+ c2 constructor T ORTCTrackEventInit
+RTCTransformEvent Event
+RadioNodeList NodeList
+ =1 value T
+Range NodeRange
+ c0 constructor
+ .2 setStart INode N
+ .2 setEnd INode N
+ .1 setStartBefore INode
+ .1 setStartAfter INode
+ .1 setEndBefore INode
+ .1 setEndAfter INode
+ .0 collapse
+ .1 selectNode INode
+ .1 selectNodeContents INode
+ .2 compareBoundaryPoints N IRange
+ .0 deleteContents
+ .0 extractContents
+ .0 cloneContents
+ .1 insertNode INode
+ .1 surroundContents INode
+ .0 cloneRange
+ .0 detach
+ .2 isPointInRange INode N
+ .2 comparePoint INode N
+ .1 intersectsNode INode
+ .0 getClientRects
+ .0 getBoundingClientRect
+ .1 createContextualFragment T
+ .0 expand T
+ReadableByteStreamController
+ .0 close
+ .1 enqueue
+ .0 error
+ReadableStream
+ c0 constructor
+ .p0 cancel
+ .0 getReader OReadableStreamGetReaderOptions
+ .1 pipeThrough OReadableWritablePair OStreamPipeOptions
+ .p1 pipeTo IWritableStream OStreamPipeOptions
+ .0 tee
+ReadableStreamBYOBReader
+ c1 constructor IReadableStream
+ .p1 read - OReadableStreamBYOBReaderReadOptions
+ .0 releaseLock
+ .p0 cancel
+ReadableStreamBYOBRequest
+ .1 respond N
+ .1 respondWithNewView
+ReadableStreamDefaultController
+ .0 close
+ .0 enqueue
+ .0 error
+ReadableStreamDefaultReader
+ c1 constructor IReadableStream
+ .p0 read
+ .0 releaseLock
+ .p0 cancel
+RelativeOrientationSensor OrientationSensor
+ c0 constructor OSpatialSensorOptions
+RemotePlayback EventTarget
+ .p1 watchAvailability F
+ .p0 cancelWatchAvailability N
+ .p0 prompt
+ =1 onconnecting F?
+ =1 onconnect F?
+ =1 ondisconnect F?
+Report
+ .0 toJSON
+ReportBody
+ .0 toJSON T
+ReportingObserver
+ c1 constructor F OReportingObserverOptions
+ .0 observe
+ .0 disconnect
+ .0 takeRecords
+Request
+ c1 constructor T ORequestInit
+ .0 clone
+ .0 getRetryOptions
+ .p0 arrayBuffer
+ .p0 blob
+ .p0 bytes
+ .p0 formData
+ .p0 json
+ .p0 text
+ .0 textStream
+ResizeObserver
+ c1 constructor F
+ .1 observe IElement
+ .1 unobserve IElement
+ .0 disconnect
+ResizeObserverEntry
+ResizeObserverSize
+ResourceProgressEvent ProgressEvent
+Response
+ c0 constructor - OResponseInit
+ .s0 error
+ .s1 redirect T N
+ .s1 json - OResponseInit
+ .0 clone
+ .p0 arrayBuffer
+ .p0 blob
+ .p0 bytes
+ .p0 formData
+ .p0 json
+ .p0 text
+ .0 textStream
+RestrictionTarget
+ .sp1 fromElement IElement
+Rewriter
+ .sp0 availability ORewriterCreateCoreOptions
+ .sp0 create ORewriterCreateOptions
+ .p1 rewrite T ORewriterRewriteOptions
+ .1 rewriteStreaming T ORewriterRewriteOptions
+ .p1 measureInputUsage T ORewriterRewriteOptions
+ .0 destroy
+RtcReceivedPacket
+ .1 copyPayloadTo
+RtcTransport
+ c1 constructor ORtcTransportConfig
+ .1 sendPackets Q
+ .0 getReceivedPackets
+ .1 addRemoteCandidate ORtcTransportICECandidateInit
+ .1 setRemoteDtlsParameters ORtcDtlsParameters
+ .p0 writable
+ =1 onicecandidate F?
+ =1 onwritablechange F?
+RtcTransportIceCandidate
+ .0 toJSON
+RtcTransportIceEvent Event
+SVGAElement SVGGraphicsElement
+ =1 download T
+ =1 ping T
+ =1 rel T
+ =1 referrerPolicy T
+ =1 protocol T
+ =1 username T
+ =1 password T
+ =1 host T
+ =1 hostname T
+ =1 port T
+ =1 pathname T
+ =1 search T
+ =1 hash T
+ =1 hreflang T
+ =1 type T
+ =1 interestForElement IElement?
+SVGAngle
+ .2 newValueSpecifiedUnits N D
+ .1 convertToSpecifiedUnits N
+ =1 value D
+ =1 valueInSpecifiedUnits D
+ =1 valueAsString T
+SVGAnimateElement SVGAnimationElement
+SVGAnimateMotionElement SVGAnimationElement
+SVGAnimateTransformElement SVGAnimationElement
+SVGAnimatedAngle
+SVGAnimatedBoolean
+SVGAnimatedEnumeration
+ =1 baseVal N
+SVGAnimatedInteger
+ =1 baseVal N
+SVGAnimatedLength
+SVGAnimatedLengthList
+SVGAnimatedNumber
+ =1 baseVal D
+SVGAnimatedNumberList
+SVGAnimatedPreserveAspectRatio
+SVGAnimatedRect
+SVGAnimatedString
+ =1 baseVal T
+SVGAnimatedTransformList
+SVGAnimationElement SVGElement
+ .0 getStartTime
+ .0 getCurrentTime
+ .0 getSimpleDuration
+ .0 beginElement
+ .1 beginElementAt D
+ .0 endElement
+ .1 endElementAt D
+ =1 onbegin F?
+ =1 onend F?
+ =1 onrepeat F?
+SVGCircleElement SVGGeometryElement
+SVGClipPathElement SVGElement
+SVGComponentTransferFunctionElement SVGElement
+SVGDefsElement SVGGraphicsElement
+SVGDescElement SVGElement
+SVGElement Element
+ .0 focus OFocusOptions
+ .0 blur
+ =1 onabort F?
+ =1 onbeforefilter F?
+ =1 onbeforeinput F?
+ =1 onbeforematch F?
+ =1 onbeforetoggle F?
+ =1 onblur F?
+ =1 oncancel F?
+ =1 oncanplay F?
+ =1 oncanplaythrough F?
+ =1 onchange F?
+ =1 onclick F?
+ =1 onclose F?
+ =1 oncommand F?
+ =1 oncomplete F?
+ =1 oncontentvisibilityautostatechange F?
+ =1 oncontextlost F?
+ =1 oncontextmenu F?
+ =1 oncontextrestored F?
+ =1 oncuechange F?
+ =1 ondblclick F?
+ =1 ondrag F?
+ =1 ondragend F?
+ =1 ondragenter F?
+ =1 ondragleave F?
+ =1 ondragover F?
+ =1 ondragstart F?
+ =1 ondrop F?
+ =1 ondurationchange F?
+ =1 onemptied F?
+ =1 onended F?
+ =1 onerror F?
+ =1 onfocus F?
+ =1 onformdata F?
+ =1 oninput F?
+ =1 oninstallresult F?
+ =1 oninvalid F?
+ =1 onkeydown F?
+ =1 onkeypress F?
+ =1 onkeyup F?
+ =1 onload F?
+ =1 onloadeddata F?
+ =1 onloadedmetadata F?
+ =1 onloadstart F?
+ =1 onmousedown F?
+ =1 onmouseenter F?
+ =1 onmouseleave F?
+ =1 onmousemove F?
+ =1 onmouseout F?
+ =1 onmouseover F?
+ =1 onmouseup F?
+ =1 onmousewheel F?
+ =1 onoverscrollcancel F?
+ =1 onoverscrollchanging F?
+ =1 onoverscrollend F?
+ =1 onoverscrollstart F?
+ =1 onpause F?
+ =1 onplay F?
+ =1 onplaying F?
+ =1 onprogress F?
+ =1 onratechange F?
+ =1 onreset F?
+ =1 onresize F?
+ =1 onscroll F?
+ =1 onscrollend F?
+ =1 onsecuritypolicyviolation F?
+ =1 onseeked F?
+ =1 onseeking F?
+ =1 onselect F?
+ =1 onslotchange F?
+ =1 onscrollsnapchange F?
+ =1 onscrollsnapchanging F?
+ =1 onstalled F?
+ =1 onsubmit F?
+ =1 onsuspend F?
+ =1 ontimeupdate F?
+ =1 ontoggle F?
+ =1 onvolumechange F?
+ =1 onwaiting F?
+ =1 onwebkitanimationend F?
+ =1 onwebkitanimationiteration F?
+ =1 onwebkitanimationstart F?
+ =1 onwebkittransitionend F?
+ =1 onwheel F?
+ =1 onauxclick F?
+ =1 ongotpointercapture F?
+ =1 onlostpointercapture F?
+ =1 onpointerdown F?
+ =1 onpointermove F?
+ =1 onpointerrawupdate F?
+ =1 onpointerup F?
+ =1 onpointercancel F?
+ =1 onpointerover F?
+ =1 onpointerout F?
+ =1 onpointerenter F?
+ =1 onpointerleave F?
+ =1 ontouchcancel F?
+ =1 ontouchend F?
+ =1 ontouchmove F?
+ =1 ontouchstart F?
+ =1 onselectstart F?
+ =1 onselectionchange F?
+ =1 onanimationcancel F?
+ =1 onanimationend F?
+ =1 onanimationiteration F?
+ =1 onanimationstart F?
+ =1 ontransitionrun F?
+ =1 ontransitionstart F?
+ =1 ontransitionend F?
+ =1 ontransitioncancel F?
+ =1 onbeforexrselect F?
+ =1 oncopy F?
+ =1 oncut F?
+ =1 onpaste F?
+ =1 nonce T
+ =1 tabIndex N
+SVGEllipseElement SVGGeometryElement
+SVGFEBlendElement SVGElement
+SVGFEColorMatrixElement SVGElement
+SVGFEComponentTransferElement SVGElement
+SVGFECompositeElement SVGElement
+SVGFEConvolveMatrixElement SVGElement
+SVGFEDiffuseLightingElement SVGElement
+SVGFEDisplacementMapElement SVGElement
+SVGFEDistantLightElement SVGElement
+SVGFEDropShadowElement SVGElement
+ .2 setStdDeviation D D
+SVGFEFloodElement SVGElement
+SVGFEFuncAElement SVGComponentTransferFunctionElement
+SVGFEFuncBElement SVGComponentTransferFunctionElement
+SVGFEFuncGElement SVGComponentTransferFunctionElement
+SVGFEFuncRElement SVGComponentTransferFunctionElement
+SVGFEGaussianBlurElement SVGElement
+ .2 setStdDeviation D D
+SVGFEImageElement SVGElement
+SVGFEMergeElement SVGElement
+SVGFEMergeNodeElement SVGElement
+SVGFEMorphologyElement SVGElement
+SVGFEOffsetElement SVGElement
+SVGFEPointLightElement SVGElement
+SVGFESpecularLightingElement SVGElement
+SVGFESpotLightElement SVGElement
+SVGFETileElement SVGElement
+SVGFETurbulenceElement SVGElement
+SVGFilterElement SVGElement
+SVGForeignObjectElement SVGGraphicsElement
+SVGGElement SVGGraphicsElement
+SVGGeometryElement SVGGraphicsElement
+ .0 isPointInFill ODOMPointInit
+ .0 isPointInStroke ODOMPointInit
+ .0 getTotalLength
+ .1 getPointAtLength D
+SVGGradientElement SVGElement
+SVGGraphicsElement SVGElement
+ .0 getBBox
+ .0 getCTM
+ .0 getScreenCTM
+SVGImageElement SVGGraphicsElement
+ .p0 decode
+ =1 decoding T
+ =1 crossOrigin T?
+SVGLength
+ .2 newValueSpecifiedUnits N D
+ .1 convertToSpecifiedUnits N
+ =1 value D
+ =1 valueInSpecifiedUnits D
+ =1 valueAsString T
+SVGLengthList
+ .0 clear
+ .1 initialize ISVGLength
+ .1 getItem N
+ .2 insertItemBefore ISVGLength N
+ .2 replaceItem ISVGLength N
+ .1 removeItem N
+ .1 appendItem ISVGLength
+SVGLineElement SVGGeometryElement
+SVGLinearGradientElement SVGGradientElement
+SVGMPathElement SVGElement
+SVGMarkerElement SVGElement
+ .0 setOrientToAuto
+ .1 setOrientToAngle ISVGAngle
+SVGMaskElement SVGElement
+SVGMatrix
+ .1 multiply ISVGMatrix
+ .0 inverse
+ .2 translate D D
+ .1 scale D
+ .2 scaleNonUniform D D
+ .1 rotate D
+ .2 rotateFromVector D D
+ .0 flipX
+ .0 flipY
+ .1 skewX D
+ .1 skewY D
+ =1 a D
+ =1 b D
+ =1 c D
+ =1 d D
+ =1 e D
+ =1 f D
+SVGMetadataElement SVGElement
+SVGNumber
+ =1 value D
+SVGNumberList
+ .0 clear
+ .1 initialize ISVGNumber
+ .1 getItem N
+ .2 insertItemBefore ISVGNumber N
+ .2 replaceItem ISVGNumber N
+ .1 removeItem N
+ .1 appendItem ISVGNumber
+SVGPathElement SVGGeometryElement
+ .0 getPathData OSVGPathDataSettings
+ .1 setPathData Q
+ .1 getPathSegmentAtLength D
+SVGPatternElement SVGElement
+SVGPoint
+ .1 matrixTransform ISVGMatrix
+ =1 x D
+ =1 y D
+SVGPointList
+ .0 clear
+ .1 initialize ISVGPoint
+ .1 getItem N
+ .2 insertItemBefore ISVGPoint N
+ .2 replaceItem ISVGPoint N
+ .1 removeItem N
+ .1 appendItem ISVGPoint
+SVGPolygonElement SVGGeometryElement
+SVGPolylineElement SVGGeometryElement
+SVGPreserveAspectRatio
+ =1 align N
+ =1 meetOrSlice N
+SVGRadialGradientElement SVGGradientElement
+SVGRect
+ =1 x D
+ =1 y D
+ =1 width D
+ =1 height D
+SVGRectElement SVGGeometryElement
+SVGSVGElement SVGGraphicsElement
+ .2 getIntersectionList ISVGRect ISVGElement?
+ .2 getEnclosureList ISVGRect ISVGElement?
+ .2 checkIntersection ISVGElement ISVGRect
+ .2 checkEnclosure ISVGElement ISVGRect
+ .0 deselectAll
+ .0 createSVGNumber
+ .0 createSVGLength
+ .0 createSVGAngle
+ .0 createSVGPoint
+ .0 createSVGMatrix
+ .0 createSVGRect
+ .0 createSVGTransform
+ .1 createSVGTransformFromMatrix ISVGMatrix
+ .1 getElementById T
+ .1 suspendRedraw N
+ .1 unsuspendRedraw N
+ .0 unsuspendRedrawAll
+ .0 forceRedraw
+ .0 pauseAnimations
+ .0 unpauseAnimations
+ .0 animationsPaused
+ .0 getCurrentTime
+ .1 setCurrentTime D
+ =1 currentScale D
+ =1 zoomAndPan N
+SVGScriptElement SVGElement
+ =1 type T
+SVGSetElement SVGAnimationElement
+SVGStopElement SVGElement
+SVGStringList
+ .0 clear
+ .1 initialize T
+ .1 getItem N
+ .2 insertItemBefore T N
+ .2 replaceItem T N
+ .1 removeItem N
+ .1 appendItem T
+SVGStyleElement SVGElement
+ =1 type T
+ =1 media T
+ =1 title T
+SVGSwitchElement SVGGraphicsElement
+SVGSymbolElement SVGGraphicsElement
+SVGTSpanElement SVGTextPositioningElement
+SVGTextContentElement SVGGraphicsElement
+ .0 getNumberOfChars
+ .0 getComputedTextLength
+ .2 getSubStringLength N N
+ .1 getStartPositionOfChar N
+ .1 getEndPositionOfChar N
+ .1 getExtentOfChar N
+ .1 getRotationOfChar N
+ .0 getCharNumAtPosition ODOMPointInit
+ .2 selectSubString N N
+SVGTextElement SVGTextPositioningElement
+SVGTextPathElement SVGTextContentElement
+SVGTextPositioningElement SVGTextContentElement
+SVGTitleElement SVGElement
+SVGTransform
+ .1 setMatrix ISVGMatrix
+ .2 setTranslate D D
+ .2 setScale D D
+ .3 setRotate D D D
+ .1 setSkewX D
+ .1 setSkewY D
+SVGTransformList
+ .0 clear
+ .1 initialize ISVGTransform
+ .1 getItem N
+ .2 insertItemBefore ISVGTransform N
+ .2 replaceItem ISVGTransform N
+ .1 removeItem N
+ .1 appendItem ISVGTransform
+ .1 createSVGTransformFromMatrix ISVGMatrix
+ .0 consolidate
+SVGUnitTypes
+SVGUseElement SVGGraphicsElement
+SVGViewElement SVGElement
+ =1 zoomAndPan N
+SandboxWorldNode
+ .0 getChildNodes
+ .1 hasAttribute T
+ .1 getAttribute T
+ .0 getAttributeNames
+ .1 querySelector T
+ .1 querySelectorAll T
+ .1 closest T
+ .1 matches T
+ .0 getBoundingClientRect
+Sanitizer
+ c0 constructor
+ .0 get
+ .1 allowElement
+ .1 removeElement
+ .1 replaceElementWithChildren
+ .1 allowProcessingInstruction
+ .1 removeProcessingInstruction
+ .1 allowAttribute
+ .1 removeAttribute
+ .1 setComments
+ .1 setDataAttributes
+ .1 setJavascriptURLs
+ .0 removeUnsafe
+Scheduler
+ .p1 postTask F OSchedulerPostTaskOptions
+ .p0 yield
+ =1 asyncData N
+Scheduling
+ .0 isInputPending OIsInputPendingOptions
+Screen EventTarget
+ =1 onchange F?
+ScreenCaptureMediaStreamTrack MediaStreamTrack
+ .0 screenDetailed
+ScreenDetailed Screen
+ =1 onhdrheadroomchange F?
+ScreenDetails EventTarget
+ =1 onscreenschange F?
+ =1 oncurrentscreenchange F?
+ScreenOrientation EventTarget
+ .p1 lock EOrientationLockType
+ .0 unlock
+ =1 onchange F?
+ScriptProcessorNode AudioNode
+ =1 onaudioprocess F?
+ScrollTimeline AnimationTimeline
+ c0 constructor OScrollTimelineOptions
+SecurityPolicyViolationEvent Event
+ c1 constructor T
+Selection
+ .1 getRangeAt N
+ .1 addRange IRange
+ .1 removeRange IRange
+ .0 removeAllRanges
+ .0 empty
+ .1 collapse INode? N
+ .1 setPosition INode? N
+ .0 collapseToStart
+ .0 collapseToEnd
+ .1 extend INode N
+ .4 setBaseAndExtent INode? N INode? N
+ .1 selectAllChildren INode
+ .0 deleteFromDocument
+ .1 containsNode INode
+ .0 getComposedRanges OGetComposedRangesOptions
+ .0 modify T T T
+SelectorDirective Directive
+ .p0 getMatchingRange
+SemanticEmbedder
+ .sp1 availability OSemanticEmbedderCreateCoreOptions
+ .sp1 create OSemanticEmbedderCreateOptions
+ .sp0 params
+ .p1 embed - OSemanticEmbedderEmbedOptions
+ .0 destroy
+Sensor EventTarget
+ .0 start
+ .0 stop
+ =1 onerror F?
+ =1 onreading F?
+ =1 onactivate F?
+SensorErrorEvent Event
+ c2 constructor T OSensorErrorEventInit
+Serial EventTarget
+ .p0 getPorts
+ .p0 requestPort OSerialPortRequestOptions
+ =1 onconnect F?
+ =1 ondisconnect F?
+SerialPort EventTarget
+ .0 getInfo
+ .p1 open OSerialOptions
+ .p0 getSignals
+ .p0 setSignals OSerialOutputSignals
+ .p0 close
+ .p0 forget
+ =1 onconnect F?
+ =1 ondisconnect F?
+ServiceWorker EventTarget
+ .1 postMessage
+ =1 onstatechange F?
+ =1 onerror F?
+ServiceWorkerContainer EventTarget
+ .p1 register T ORegistrationOptions
+ .p0 getRegistration T
+ .p0 getRegistrations
+ .0 startMessages
+ =1 oncontrollerchange F?
+ =1 onmessage F?
+ =1 onmessageerror F?
+ServiceWorkerGlobalScope WorkerGlobalScope
+ .p0 skipWaiting
+ =1 onbackgroundfetchsuccess F?
+ =1 onbackgroundfetchfail F?
+ =1 onbackgroundfetchabort F?
+ =1 onbackgroundfetchclick F?
+ =1 onsync F?
+ =1 onperiodicsync F?
+ =1 oncontentdelete F?
+ =1 oncookiechange F?
+ =1 onnotificationclick F?
+ =1 onnotificationclose F?
+ =1 onabortpayment F?
+ =1 oncanmakepayment F?
+ =1 onpaymentrequest F?
+ =1 onpush F?
+ =1 onpushsubscriptionchange F?
+ =1 onactivate F?
+ =1 onfetch F?
+ =1 oninstall F?
+ =1 onmessage F?
+ =1 onmessageerror F?
+ServiceWorkerRegistration EventTarget
+ .p1 showNotification T ONotificationOptions
+ .p0 getNotifications OGetNotificationOptions
+ .p0 update
+ .p0 unregister
+ =1 onupdatefound F?
+ShadowRealmGlobalScope
+ .1 reportError
+ .1 btoa T
+ .1 atob T
+ .1 queueMicrotask F
+ .1 structuredClone - OStructuredSerializeOptions
+ShadowRoot DocumentFragment
+ .0 getHTML OGetHTMLOptions
+ .1 setHTMLUnsafe T
+ .1 setHTML T OSetHTMLOptions
+ .0 streamAppendHTMLUnsafe
+ .0 streamHTMLUnsafe
+ .0 streamAppendHTML OSetHTMLOptions
+ .0 streamHTML OSetHTMLOptions
+ .0 streamPrependHTMLUnsafe
+ .0 streamPrependHTML OSetHTMLOptions
+ .1 appendHTML T OSetHTMLOptions
+ .1 appendHTMLUnsafe T
+ .1 prependHTML T OSetHTMLOptions
+ .1 prependHTMLUnsafe T
+ .0 getSelection
+ .0 getAnimations
+ .2 elementFromPoint D D
+ .2 elementsFromPoint D D
+ =1 onslotchange F?
+ =1 innerHTML T
+ =1 referenceTarget T?
+ShapedText
+ .0 glyphRuns
+ .0 glyphClusters
+ .2 selectionRects N N
+ .2 actualBoundingBox N N
+ .1 advanceToPosition D
+ .1 positionToAdvance N
+SharedWorker EventTarget
+ c1 constructor T
+ =1 onerror F?
+SharedWorkerGlobalScope WorkerGlobalScope
+ .0 close
+ .2 webkitRequestFileSystem N N L? L?
+ .2 webkitRequestFileSystemSync N N
+ .2 webkitResolveLocalFileSystemURL T L L?
+ .1 webkitResolveLocalFileSystemSyncURL T
+ =1 onconnect F?
+SmartCardConnection
+ .p0 disconnect ESmartCardDisposition
+ .p1 transmit - OSmartCardTransmitOptions
+ .p0 status
+ .p2 control N
+ .p1 getAttribute N
+ .p2 setAttribute N
+ .p1 startTransaction F OSmartCardTransactionOptions
+SmartCardContext
+ .p0 listReaders
+ .p1 getStatusChange Q OSmartCardGetStatusChangeOptions
+ .p2 connect T ESmartCardAccessMode OSmartCardConnectOptions
+ .p0 release
+SmartCardError DOMException
+ c2 constructor T OSmartCardErrorOptions
+SmartCardResourceManager
+ .p0 establishContext
+SnapEvent Event
+ c1 constructor T OSnapEventInit
+SourceBuffer EventTarget
+ .1 appendBuffer
+ .p1 appendEncodedChunks
+ .0 abort
+ .2 remove D N
+ .1 changeType T
+ =1 mode EAppendMode
+ =1 timestampOffset D
+ =1 appendWindowStart D
+ =1 appendWindowEnd N
+ =1 onupdatestart F?
+ =1 onupdate F?
+ =1 onupdateend F?
+ =1 onerror F?
+ =1 onabort F?
+ =1 trackDefaults ITrackDefaultList
+SourceBufferList EventTarget
+ =1 onaddsourcebuffer F?
+ =1 onremovesourcebuffer F?
+SpeechGrammar
+ c0 constructor
+ =1 src T
+ =1 weight D
+SpeechGrammarList
+ c0 constructor
+ .1 item N
+ .1 addFromUri T D
+ .1 addFromString T D
+SpeechRecognition EventTarget
+ c0 constructor
+ .0 start
+ .0 stop
+ .0 abort
+ .sp1 available OSpeechRecognitionOptions
+ .sp1 install OSpeechRecognitionOptions
+ =1 grammars ISpeechGrammarList
+ =1 lang T
+ =1 maxAlternatives N
+ =1 quality ESpeechRecognitionQuality
+ =1 onaudiostart F?
+ =1 onsoundstart F?
+ =1 onspeechstart F?
+ =1 onspeechend F?
+ =1 onsoundend F?
+ =1 onaudioend F?
+ =1 onresult F?
+ =1 onnomatch F?
+ =1 onerror F?
+ =1 onstart F?
+ =1 onend F?
+SpeechRecognitionAlternative
+SpeechRecognitionErrorEvent Event
+ c1 constructor T OSpeechRecognitionErrorEventInit
+SpeechRecognitionEvent Event
+ c1 constructor T OSpeechRecognitionEventInit
+SpeechRecognitionPhrase
+ c1 constructor T D
+SpeechRecognitionResult
+ .1 item N
+SpeechRecognitionResultList
+ .1 item N
+SpeechSynthesis EventTarget
+ .1 speak ISpeechSynthesisUtterance
+ .0 cancel
+ .0 pause
+ .0 resume
+ .0 getVoices
+ =1 onvoiceschanged F?
+SpeechSynthesisErrorEvent SpeechSynthesisEvent
+ c2 constructor T OSpeechSynthesisErrorEventInit
+SpeechSynthesisEvent Event
+ c2 constructor T OSpeechSynthesisEventInit
+SpeechSynthesisUtterance EventTarget
+ c0 constructor T
+ =1 text T
+ =1 lang T
+ =1 voice ISpeechSynthesisVoice?
+ =1 volume D
+ =1 rate D
+ =1 pitch D
+ =1 onstart F?
+ =1 onend F?
+ =1 onerror F?
+ =1 onpause F?
+ =1 onresume F?
+ =1 onmark F?
+ =1 onboundary F?
+SpeechSynthesisVoice
+SpellCheckCustomDictionary
+ .1 addWords Q
+ .1 removeWords Q
+StaticRange NodeRange
+ c1 constructor OStaticRangeInit
+StereoPannerNode AudioNode
+ c1 constructor IBaseAudioContext OStereoPannerOptions
+Storage
+ .1 key N
+ .1 getItem T
+ .2 setItem T T
+ .1 removeItem T
+ .0 clear
+StorageAccessHandle
+ .p0 getDirectory
+ .p0 estimate
+ .1 createObjectURL IBlob
+ .1 revokeObjectURL T
+ .1 BroadcastChannel T
+ .1 SharedWorker T
+StorageBucket
+ .p0 persist
+ .p0 persisted
+ .p0 estimate
+ .p0 durability
+ .p1 setExpires D
+ .p0 expires
+ .p0 getDirectory
+StorageBucketManager
+ .p1 open T OStorageBucketOptions
+ .p0 keys
+ .p1 delete T
+StorageEvent Event
+ c1 constructor T OStorageEventInit
+ .1 initStorageEvent T - - T? T? T? T IStorage?
+StorageManager
+ .p0 getDirectory
+ .p0 persisted
+ .p0 persist
+ .p0 estimate
+StyleMedia
+ .0 matchMedium T
+StylePropertyMap StylePropertyMapReadOnly
+ .1 set T *T
+ .1 append T *T
+ .1 delete T
+ .0 clear
+StylePropertyMapReadOnly
+ .1 get T
+ .1 getAll T
+ .1 has T
+StyleSheet
+StyleSheetList
+ .1 item N
+SubApps
+ .p1 add Q
+ .p1 remove Q
+ .p0 list
+SubmitEvent Event
+ c1 constructor T OSubmitEventInit
+ .1 respondWith
+Subscriber
+ .1 next
+ .1 error
+ .0 complete
+ .1 addTeardown F
+SubtleCrypto
+ .p3 encrypt - ICryptoKey
+ .p3 decrypt - ICryptoKey
+ .p3 sign - ICryptoKey
+ .p4 verify - ICryptoKey
+ .p2 digest
+ .p3 generateKey - - Q
+ .p5 deriveKey - ICryptoKey - - Q
+ .p2 deriveBits - ICryptoKey N?
+ .p5 importKey T - - - Q
+ .p2 exportKey T ICryptoKey
+ .p4 wrapKey T ICryptoKey ICryptoKey
+ .p7 unwrapKey T - ICryptoKey - - - Q
+ .p5 encapsulateKey - ICryptoKey - - Q
+ .p2 encapsulateBits - ICryptoKey
+ .p6 decapsulateKey - ICryptoKey - - - Q
+ .p3 decapsulateBits - ICryptoKey
+ .p2 getPublicKey ICryptoKey Q
+ .s2 supports T
+Summarizer
+ .sp0 availability OSummarizerCreateCoreOptions
+ .sp0 create OSummarizerCreateOptions
+ .p1 summarize T OSummarizerSummarizeOptions
+ .1 summarizeStreaming T OSummarizerSummarizeOptions
+ .p1 measureInputUsage T OSummarizerSummarizeOptions
+ .0 destroy
+SyncEvent ExtendableEvent
+ c2 constructor T OSyncEventInit
+SyncManager
+ .p1 register T
+ .p0 getTags
+TCPServerSocket
+ c1 constructor T OTCPServerSocketOptions
+ .p0 close
+TCPSocket
+ c2 constructor T N OTCPSocketOptions
+ .p0 close
+TaskAttributionTiming PerformanceEntry
+ .0 toJSON
+TaskController AbortController
+ c0 constructor OTaskControllerInit
+ .1 setPriority ETaskPriority
+TaskPriorityChangeEvent Event
+ c2 constructor T OTaskPriorityChangeEventInit
+TaskSignal AbortSignal
+ .s1 _any Q OTaskSignalAnyInit
+ =1 onprioritychange F?
+TestReportBody ReportBody
+ .0 toJSON T
+Text CharacterData
+ c0 constructor T
+ .1 splitText N
+ .0 getBoxQuads OBoxQuadOptions
+ .2 convertQuadFromNode ODOMQuadInit - OConvertCoordinateOptions
+ .2 convertRectFromNode IDOMRectReadOnly - OConvertCoordinateOptions
+ .2 convertPointFromNode ODOMPointInit - OConvertCoordinateOptions
+TextDecoder
+ c0 constructor T OTextDecoderOptions
+ .0 decode - OTextDecodeOptions
+TextDecoderStream
+ c0 constructor T OTextDecoderOptions
+TextDetector
+ c0 constructor
+ .sp0 create
+ .p1 detect
+TextDirective SelectorDirective
+ c0 constructor OTextDirectiveOptions
+TextEncoder
+ c0 constructor
+ .0 encode T
+ .2 encodeInto T
+TextEncoderStream
+ c0 constructor
+TextEvent UIEvent
+ .1 initTextEvent T - - IWindow? T
+TextFormat
+ c0 constructor OTextFormatInit
+TextFormatUpdateEvent Event
+ c1 constructor T OTextFormatUpdateEventInit
+ .0 getTextFormats
+TextMetrics
+TextTrack EventTarget
+ .1 addCue ITextTrackCue
+ .1 removeCue ITextTrackCue
+ =1 mode ETextTrackMode
+ =1 oncuechange F?
+TextTrackCue EventTarget
+ =1 id T
+ =1 startTime D
+ =1 endTime N
+ =1 onenter F?
+ =1 onexit F?
+TextTrackCueList
+ .1 getCueById T
+TextTrackList EventTarget
+ .1 getTrackById T
+ =1 onchange F?
+ =1 onaddtrack F?
+ =1 onremovetrack F?
+TextUpdateEvent Event
+ c1 constructor T OTextUpdateEventInit
+TimeRanges
+ .1 start N
+ .1 end N
+TimelineTrigger AnimationTrigger
+ c0 constructor Q
+TimelineTriggerRange
+TimelineTriggerRangeList
+ .1 item N
+TimestampTrigger
+ c1 constructor N
+ToggleEvent Event
+ c1 constructor T OToggleEventInit
+Tool
+ .p0 execute - OToolExecuteOptions
+ToolActivatedEvent Event
+ c1 constructor T OToolActivatedEventInit
+ToolCancelEvent Event
+ c1 constructor T OToolCancelEventInit
+ToolManager EventTarget
+ .p1 registerTool OToolManagerTool OToolManagerRegisterToolOptions
+ .p2 resumeTool T F
+ .1 waitForToolsUntil
+ =1 ontoolactivated F?
+ =1 ontoolcancel F?
+ToolSource EventTarget
+ c1 constructor IWindow OGetToolsOptions
+ =1 onchange F?
+Touch
+ c1 constructor OTouchInit
+TouchEvent UIEvent
+ c1 constructor T OTouchEventInit
+TouchList
+ .1 item N
+TrackDefault
+ c4 constructor ETrackDefaultType T T Q T
+TrackDefaultList
+ c0 constructor Q
+TrackEvent Event
+ c1 constructor T OTrackEventInit
+TransformStream
+ c0 constructor
+TransformStreamDefaultController
+ .0 enqueue
+ .0 error
+ .0 terminate
+TransitionEvent Event
+ c1 constructor T OTransitionEventInit
+Translator
+ .sp1 availability OTranslatorCreateCoreOptions
+ .sp1 create OTranslatorCreateOptions
+ .p1 translate T OTranslatorTranslateOptions
+ .1 translateStreaming T OTranslatorTranslateOptions
+ .p1 measureInputUsage T OTranslatorTranslateOptions
+ .0 destroy
+TreeWalker
+ .0 parentNode
+ .0 firstChild
+ .0 lastChild
+ .0 previousSibling
+ .0 nextSibling
+ .0 previousNode
+ .0 nextNode
+ =1 currentNode INode
+TrustedHTML
+ .0 toJSON
+ .s1 fromLiteral
+TrustedHTMLParserOptions
+TrustedScript
+ .0 toJSON
+ .s1 fromLiteral
+TrustedScriptURL
+ .0 toJSON
+ .s1 fromLiteral
+TrustedTypePolicy
+ .1 createHTML T *-
+ .1 createScript T *-
+ .1 createScriptURL T *-
+ .0 createParserOptions OSetHTMLUnsafeOptions *-
+TrustedTypePolicyFactory
+ .1 createPolicy T OTrustedTypePolicyOptions
+ .1 isHTML
+ .1 isScript
+ .1 isScriptURL
+ .2 getAttributeType T T T? T?
+ .2 getPropertyType T T T?
+ .0 getTypeMapping T
+UDPSocket
+ c1 constructor OUDPSocketOptions
+ .p0 close
+UIEvent Event
+ c1 constructor T OUIEventInit
+ .1 initUIEvent T - - IWindow? N
+URL
+ c1 constructor T T
+ .s1 createObjectURL
+ .s1 revokeObjectURL T
+ .s1 parse T T
+ .s1 canParse T T
+ .0 toJSON
+ =1 protocol T
+ =1 username T
+ =1 password T
+ =1 host T
+ =1 hostname T
+ =1 port T
+ =1 pathname T
+ =1 search T
+ =1 hash T
+URLPattern
+ c0 constructor
+ .0 test - T
+ .0 exec - T
+ .2 generate EURLPatternComponent
+ .s3 compareComponent EURLPatternComponent IURLPattern IURLPattern
+URLSearchParams
+ c0 constructor
+ .2 append T T
+ .1 delete T T
+ .1 get T
+ .1 getAll T
+ .1 has T T
+ .2 set T T
+ .0 sort
+USB EventTarget
+ .p0 getDevices
+ .p1 requestDevice OUSBDeviceRequestOptions
+ =1 onconnect F?
+ =1 ondisconnect F?
+USBAlternateInterface
+ c2 constructor IUSBInterface N
+USBConfiguration
+ c2 constructor IUSBDevice N
+USBConnectionEvent Event
+ c2 constructor T OUSBConnectionEventInit
+USBDevice
+ .p0 open
+ .p0 close
+ .p0 forget
+ .p1 selectConfiguration N
+ .p1 claimInterface N
+ .p1 releaseInterface N
+ .p2 selectAlternateInterface N N
+ .p2 controlTransferIn OUSBControlTransferParameters N
+ .p1 controlTransferOut OUSBControlTransferParameters
+ .p2 clearHalt EUSBDirection N
+ .p2 transferIn N N
+ .p2 transferOut N
+ .p2 isochronousTransferIn N Q
+ .p3 isochronousTransferOut N - Q
+ .p0 reset
+USBEndpoint
+ c3 constructor IUSBAlternateInterface N EUSBDirection
+USBInTransferResult
+ c1 constructor EUSBTransferStatus
+USBInterface
+ c2 constructor IUSBConfiguration N
+USBIsochronousInTransferPacket
+ c1 constructor EUSBTransferStatus
+USBIsochronousInTransferResult
+ c1 constructor Q
+USBIsochronousOutTransferPacket
+ c1 constructor EUSBTransferStatus N
+USBIsochronousOutTransferResult
+ c1 constructor Q
+USBOutTransferResult
+ c1 constructor EUSBTransferStatus N
+UserActivation
+VTTCue TextTrackCue
+ c3 constructor D N T
+ .0 getCueAsHTML
+ =1 region IVTTRegion?
+ =1 vertical EDirectionSetting
+ =1 lineAlign ELineAlignSetting
+ =1 positionAlign EPositionAlignSetting
+ =1 size D
+ =1 align EAlignSetting
+ =1 text T
+VTTRegion
+ c0 constructor
+ =1 id T
+ =1 width D
+ =1 lines N
+ =1 regionAnchorX D
+ =1 regionAnchorY D
+ =1 viewportAnchorX D
+ =1 viewportAnchorY D
+ =1 scroll EScrollSetting
+ValidityState
+VideoColorSpace
+ c0 constructor OVideoColorSpaceInit
+ .0 toJSON
+VideoDecoder EventTarget
+ c1 constructor OVideoDecoderInit
+ .1 configure OVideoDecoderConfig
+ .1 decode IEncodedVideoChunk
+ .p0 flush
+ .0 reset
+ .0 close
+ .sp1 isConfigSupported OVideoDecoderConfig
+ =1 ondequeue F?
+VideoEncoder EventTarget
+ c1 constructor OVideoEncoderInit
+ .1 configure OVideoEncoderConfig
+ .1 encode IVideoFrame OVideoEncoderEncodeOptions
+ .p0 flush
+ .0 reset
+ .0 close
+ .sp1 isConfigSupported OVideoEncoderConfig
+ .0 getAllFrameBuffers
+ =1 ondequeue F?
+VideoEncoderBuffer
+VideoFrame
+ c1 constructor
+ .0 metadata
+ .0 allocationSize OVideoFrameCopyToOptions
+ .p1 copyTo - OVideoFrameCopyToOptions
+ .0 clone
+ .0 close
+VideoPlaybackQuality
+VideoTrack
+VideoTrackGenerator
+ c0 constructor
+VideoTrackList EventTarget
+ .1 getTrackById T
+ =1 onchange F?
+ =1 onaddtrack F?
+ =1 onremovetrack F?
+ViewTimeline ScrollTimeline
+ c1 constructor OViewTimelineOptions
+ViewTransition
+ .0 skipTransition
+ .1 waitUntil
+ViewTransitionTypeSet
+ .1 add T
+Viewport
+VirtualKeyboard EventTarget
+ .0 show
+ .0 hide
+ =1 ongeometrychange F?
+VirtualKeyboardGeometryChangeEvent Event
+ c1 constructor T
+VisibilityStateEntry PerformanceEntry
+VisualViewport EventTarget
+ =1 onresize F?
+ =1 onscroll F?
+ =1 onscrollend F?
+WGSLLanguageFeatures
+WakeLock
+ .p0 request EWakeLockType
+WakeLockSentinel EventTarget
+ .p0 release
+ =1 onrelease F?
+WaveShaperNode AudioNode
+ c1 constructor IBaseAudioContext OWaveShaperOptions
+ =1 oversample EOverSampleType
+WebGL2RenderingContext
+ .0 drawingBufferToneMapping OCanvasToneMapping
+ .1 activeTexture N
+ .2 attachShader IWebGLProgram IWebGLShader
+ .3 bindAttribLocation IWebGLProgram N T
+ .2 bindBuffer N IWebGLBuffer?
+ .2 bindFramebuffer N IWebGLFramebuffer?
+ .2 bindRenderbuffer N IWebGLRenderbuffer?
+ .2 bindTexture N IWebGLTexture?
+ .4 blendColor N N N N
+ .1 blendEquation N
+ .2 blendEquationSeparate N N
+ .2 blendFunc N N
+ .4 blendFuncSeparate N N N N
+ .3 bufferData N - N
+ .1 checkFramebufferStatus N
+ .3 bufferSubData N N
+ .1 clear N
+ .4 clearColor N N N N
+ .1 clearDepth N
+ .1 clearStencil N
+ .4 colorMask
+ .1 compileShader IWebGLShader
+ .7 compressedTexImage2D N N N N N N
+ .8 compressedTexSubImage2D N N N N N N N
+ .8 copyTexImage2D N N N N N N N N
+ .8 copyTexSubImage2D N N N N N N N N
+ .0 createBuffer
+ .0 createFramebuffer
+ .0 createProgram
+ .0 createRenderbuffer
+ .1 createShader N
+ .0 createTexture
+ .1 cullFace N
+ .1 deleteBuffer IWebGLBuffer?
+ .1 deleteFramebuffer IWebGLFramebuffer?
+ .1 deleteProgram IWebGLProgram?
+ .1 deleteRenderbuffer IWebGLRenderbuffer?
+ .1 deleteShader IWebGLShader?
+ .1 deleteTexture IWebGLTexture?
+ .1 depthFunc N
+ .1 depthMask
+ .2 depthRange N N
+ .2 detachShader IWebGLProgram IWebGLShader
+ .1 disable N
+ .1 disableVertexAttribArray N
+ .3 drawArrays N N N
+ .4 drawElements N N N N
+ .1 enable N
+ .1 enableVertexAttribArray N
+ .0 finish
+ .0 flush
+ .4 framebufferRenderbuffer N N N IWebGLRenderbuffer?
+ .5 framebufferTexture2D N N N IWebGLTexture? N
+ .1 frontFace N
+ .1 generateMipmap N
+ .2 getActiveAttrib IWebGLProgram N
+ .2 getActiveUniform IWebGLProgram N
+ .1 getAttachedShaders IWebGLProgram
+ .2 getAttribLocation IWebGLProgram T
+ .2 getBufferParameter N N
+ .0 getContextAttributes
+ .0 getError
+ .1 getExtension T
+ .3 getFramebufferAttachmentParameter N N N
+ .1 getParameter N
+ .2 getProgramParameter IWebGLProgram N
+ .1 getProgramInfoLog IWebGLProgram
+ .2 getRenderbufferParameter N N
+ .2 getShaderParameter IWebGLShader N
+ .1 getShaderInfoLog IWebGLShader
+ .2 getShaderPrecisionFormat N N
+ .1 getShaderSource IWebGLShader
+ .0 getSupportedExtensions
+ .2 getTexParameter N N
+ .2 getUniform IWebGLProgram IWebGLUniformLocation
+ .2 getUniformLocation IWebGLProgram T
+ .2 getVertexAttrib N N
+ .2 getVertexAttribOffset N N
+ .2 hint N N
+ .1 isBuffer IWebGLBuffer?
+ .0 isContextLost
+ .1 isEnabled N
+ .1 isFramebuffer IWebGLFramebuffer?
+ .1 isProgram IWebGLProgram?
+ .1 isRenderbuffer IWebGLRenderbuffer?
+ .1 isShader IWebGLShader?
+ .1 isTexture IWebGLTexture?
+ .1 lineWidth N
+ .1 linkProgram IWebGLProgram
+ .2 pixelStorei N N
+ .2 polygonOffset N N
+ .7 readPixels N N N N N N
+ .4 renderbufferStorage N N N N
+ .2 sampleCoverage N
+ .4 scissor N N N N
+ .2 shaderSource IWebGLShader T
+ .3 stencilFunc N N N
+ .4 stencilFuncSeparate N N N N
+ .1 stencilMask N
+ .2 stencilMaskSeparate N N
+ .3 stencilOp N N N
+ .4 stencilOpSeparate N N N N
+ .3 texParameterf N N N
+ .3 texParameteri N N N
+ .6 texImage2D N N N N N
+ .5 texElementSubImage2D N N N N - OWebGLCopyElementImageConfig
+ .7 texSubImage2D N N N N N N
+ .2 uniform1f IWebGLUniformLocation? N
+ .2 uniform1fv IWebGLUniformLocation?
+ .2 uniform1i IWebGLUniformLocation? N
+ .2 uniform1iv IWebGLUniformLocation?
+ .3 uniform2f IWebGLUniformLocation? N N
+ .2 uniform2fv IWebGLUniformLocation?
+ .3 uniform2i IWebGLUniformLocation? N N
+ .2 uniform2iv IWebGLUniformLocation?
+ .4 uniform3f IWebGLUniformLocation? N N N
+ .2 uniform3fv IWebGLUniformLocation?
+ .4 uniform3i IWebGLUniformLocation? N N N
+ .2 uniform3iv IWebGLUniformLocation?
+ .5 uniform4f IWebGLUniformLocation? N N N N
+ .2 uniform4fv IWebGLUniformLocation?
+ .5 uniform4i IWebGLUniformLocation? N N N N
+ .2 uniform4iv IWebGLUniformLocation?
+ .3 uniformMatrix2fv IWebGLUniformLocation?
+ .3 uniformMatrix3fv IWebGLUniformLocation?
+ .3 uniformMatrix4fv IWebGLUniformLocation?
+ .1 useProgram IWebGLProgram?
+ .1 validateProgram IWebGLProgram
+ .2 vertexAttrib1f N N
+ .2 vertexAttrib1fv N
+ .3 vertexAttrib2f N N N
+ .2 vertexAttrib2fv N
+ .4 vertexAttrib3f N N N N
+ .2 vertexAttrib3fv N
+ .5 vertexAttrib4f N N N N N
+ .2 vertexAttrib4fv N
+ .6 vertexAttribPointer N N N - N N
+ .4 viewport N N N N
+ .3 drawingBufferStorage N N N
+ .p0 makeXRCompatible
+ .5 copyBufferSubData N N N N N
+ .3 getBufferSubData N N - N N
+ .10 blitFramebuffer N N N N N N N N N N
+ .5 framebufferTextureLayer N N IWebGLTexture? N N
+ .3 getInternalformatParameter N N N
+ .2 invalidateFramebuffer N Q
+ .6 invalidateSubFramebuffer N Q N N N N
+ .1 readBuffer N
+ .5 renderbufferStorageMultisample N N N N N
+ .5 texStorage2D N N N N N
+ .6 texStorage3D N N N N N N
+ .10 texImage3D N N N N N N N N N
+ .11 texSubImage3D N N N N N N N N N N
+ .9 copyTexSubImage3D N N N N N N N N N
+ .8 compressedTexImage3D N N N N N N N - N
+ .10 compressedTexSubImage3D N N N N N N N N N - N
+ .2 getFragDataLocation IWebGLProgram T
+ .2 uniform1ui IWebGLUniformLocation? N
+ .3 uniform2ui IWebGLUniformLocation? N N
+ .4 uniform3ui IWebGLUniformLocation? N N N
+ .5 uniform4ui IWebGLUniformLocation? N N N N
+ .2 uniform1uiv IWebGLUniformLocation? - N N
+ .2 uniform2uiv IWebGLUniformLocation? - N N
+ .2 uniform3uiv IWebGLUniformLocation? - N N
+ .2 uniform4uiv IWebGLUniformLocation? - N N
+ .3 uniformMatrix2x3fv IWebGLUniformLocation? - - N N
+ .3 uniformMatrix3x2fv IWebGLUniformLocation? - - N N
+ .3 uniformMatrix2x4fv IWebGLUniformLocation? - - N N
+ .3 uniformMatrix4x2fv IWebGLUniformLocation? - - N N
+ .3 uniformMatrix3x4fv IWebGLUniformLocation? - - N N
+ .3 uniformMatrix4x3fv IWebGLUniformLocation? - - N N
+ .5 vertexAttribI4i N N N N N
+ .2 vertexAttribI4iv N
+ .5 vertexAttribI4ui N N N N N
+ .2 vertexAttribI4uiv N
+ .5 vertexAttribIPointer N N N N N
+ .2 vertexAttribDivisor N N
+ .4 drawArraysInstanced N N N N
+ .5 drawElementsInstanced N N N N N
+ .6 drawRangeElements N N N N N N
+ .1 drawBuffers Q
+ .3 clearBufferiv N N - N
+ .3 clearBufferuiv N N - N
+ .3 clearBufferfv N N - N
+ .4 clearBufferfi N N N N
+ .0 createQuery
+ .1 deleteQuery IWebGLQuery?
+ .1 isQuery IWebGLQuery?
+ .2 beginQuery N IWebGLQuery
+ .1 endQuery N
+ .2 getQuery N N
+ .2 getQueryParameter IWebGLQuery N
+ .0 createSampler
+ .1 deleteSampler IWebGLSampler?
+ .1 isSampler IWebGLSampler?
+ .2 bindSampler N IWebGLSampler?
+ .3 samplerParameteri IWebGLSampler N N
+ .3 samplerParameterf IWebGLSampler N N
+ .2 getSamplerParameter IWebGLSampler N
+ .2 fenceSync N N
+ .1 isSync IWebGLSync?
+ .1 deleteSync IWebGLSync?
+ .3 clientWaitSync IWebGLSync N N
+ .3 waitSync IWebGLSync N N
+ .2 getSyncParameter IWebGLSync N
+ .0 createTransformFeedback
+ .1 deleteTransformFeedback IWebGLTransformFeedback?
+ .1 isTransformFeedback IWebGLTransformFeedback?
+ .2 bindTransformFeedback N IWebGLTransformFeedback?
+ .1 beginTransformFeedback N
+ .0 endTransformFeedback
+ .3 transformFeedbackVaryings IWebGLProgram Q N
+ .2 getTransformFeedbackVarying IWebGLProgram N
+ .0 pauseTransformFeedback
+ .0 resumeTransformFeedback
+ .3 bindBufferBase N N IWebGLBuffer?
+ .5 bindBufferRange N N IWebGLBuffer? N N
+ .2 getIndexedParameter N N
+ .2 getUniformIndices IWebGLProgram Q
+ .3 getActiveUniforms IWebGLProgram Q N
+ .2 getUniformBlockIndex IWebGLProgram T
+ .3 getActiveUniformBlockParameter IWebGLProgram N N
+ .2 getActiveUniformBlockName IWebGLProgram N
+ .3 uniformBlockBinding IWebGLProgram N N
+ .0 createVertexArray
+ .1 deleteVertexArray IWebGLVertexArrayObject?
+ .1 isVertexArray IWebGLVertexArrayObject?
+ .1 bindVertexArray IWebGLVertexArrayObject?
+ =1 drawingBufferColorSpace EPredefinedColorSpace
+ =1 unpackColorSpace EPredefinedColorSpace
+WebGL2RenderingContextWebGPU
+ .0 drawingBufferToneMapping OCanvasToneMapping
+ .1 activeTexture N
+ .2 attachShader IWebGLProgram IWebGLShader
+ .3 bindAttribLocation IWebGLProgram N T
+ .2 bindBuffer N IWebGLBuffer?
+ .2 bindFramebuffer N IWebGLFramebuffer?
+ .2 bindRenderbuffer N IWebGLRenderbuffer?
+ .2 bindTexture N IWebGLTexture?
+ .4 blendColor N N N N
+ .1 blendEquation N
+ .2 blendEquationSeparate N N
+ .2 blendFunc N N
+ .4 blendFuncSeparate N N N N
+ .3 bufferData N - N
+ .1 checkFramebufferStatus N
+ .3 bufferSubData N N
+ .1 clear N
+ .4 clearColor N N N N
+ .1 clearDepth N
+ .1 clearStencil N
+ .4 colorMask
+ .1 compileShader IWebGLShader
+ .7 compressedTexImage2D N N N N N N
+ .8 compressedTexSubImage2D N N N N N N N
+ .8 copyTexImage2D N N N N N N N N
+ .8 copyTexSubImage2D N N N N N N N N
+ .0 createBuffer
+ .0 createFramebuffer
+ .0 createProgram
+ .0 createRenderbuffer
+ .1 createShader N
+ .0 createTexture
+ .1 cullFace N
+ .1 deleteBuffer IWebGLBuffer?
+ .1 deleteFramebuffer IWebGLFramebuffer?
+ .1 deleteProgram IWebGLProgram?
+ .1 deleteRenderbuffer IWebGLRenderbuffer?
+ .1 deleteShader IWebGLShader?
+ .1 deleteTexture IWebGLTexture?
+ .1 depthFunc N
+ .1 depthMask
+ .2 depthRange N N
+ .2 detachShader IWebGLProgram IWebGLShader
+ .1 disable N
+ .1 disableVertexAttribArray N
+ .3 drawArrays N N N
+ .4 drawElements N N N N
+ .1 enable N
+ .1 enableVertexAttribArray N
+ .0 finish
+ .0 flush
+ .4 framebufferRenderbuffer N N N IWebGLRenderbuffer?
+ .5 framebufferTexture2D N N N IWebGLTexture? N
+ .1 frontFace N
+ .1 generateMipmap N
+ .2 getActiveAttrib IWebGLProgram N
+ .2 getActiveUniform IWebGLProgram N
+ .1 getAttachedShaders IWebGLProgram
+ .2 getAttribLocation IWebGLProgram T
+ .2 getBufferParameter N N
+ .0 getContextAttributes
+ .0 getError
+ .1 getExtension T
+ .3 getFramebufferAttachmentParameter N N N
+ .1 getParameter N
+ .2 getProgramParameter IWebGLProgram N
+ .1 getProgramInfoLog IWebGLProgram
+ .2 getRenderbufferParameter N N
+ .2 getShaderParameter IWebGLShader N
+ .1 getShaderInfoLog IWebGLShader
+ .2 getShaderPrecisionFormat N N
+ .1 getShaderSource IWebGLShader
+ .0 getSupportedExtensions
+ .2 getTexParameter N N
+ .2 getUniform IWebGLProgram IWebGLUniformLocation
+ .2 getUniformLocation IWebGLProgram T
+ .2 getVertexAttrib N N
+ .2 getVertexAttribOffset N N
+ .2 hint N N
+ .1 isBuffer IWebGLBuffer?
+ .0 isContextLost
+ .1 isEnabled N
+ .1 isFramebuffer IWebGLFramebuffer?
+ .1 isProgram IWebGLProgram?
+ .1 isRenderbuffer IWebGLRenderbuffer?
+ .1 isShader IWebGLShader?
+ .1 isTexture IWebGLTexture?
+ .1 lineWidth N
+ .1 linkProgram IWebGLProgram
+ .2 pixelStorei N N
+ .2 polygonOffset N N
+ .7 readPixels N N N N N N
+ .4 renderbufferStorage N N N N
+ .2 sampleCoverage N
+ .4 scissor N N N N
+ .2 shaderSource IWebGLShader T
+ .3 stencilFunc N N N
+ .4 stencilFuncSeparate N N N N
+ .1 stencilMask N
+ .2 stencilMaskSeparate N N
+ .3 stencilOp N N N
+ .4 stencilOpSeparate N N N N
+ .3 texParameterf N N N
+ .3 texParameteri N N N
+ .6 texImage2D N N N N N
+ .5 texElementSubImage2D N N N N - OWebGLCopyElementImageConfig
+ .7 texSubImage2D N N N N N N
+ .2 uniform1f IWebGLUniformLocation? N
+ .2 uniform1fv IWebGLUniformLocation?
+ .2 uniform1i IWebGLUniformLocation? N
+ .2 uniform1iv IWebGLUniformLocation?
+ .3 uniform2f IWebGLUniformLocation? N N
+ .2 uniform2fv IWebGLUniformLocation?
+ .3 uniform2i IWebGLUniformLocation? N N
+ .2 uniform2iv IWebGLUniformLocation?
+ .4 uniform3f IWebGLUniformLocation? N N N
+ .2 uniform3fv IWebGLUniformLocation?
+ .4 uniform3i IWebGLUniformLocation? N N N
+ .2 uniform3iv IWebGLUniformLocation?
+ .5 uniform4f IWebGLUniformLocation? N N N N
+ .2 uniform4fv IWebGLUniformLocation?
+ .5 uniform4i IWebGLUniformLocation? N N N N
+ .2 uniform4iv IWebGLUniformLocation?
+ .3 uniformMatrix2fv IWebGLUniformLocation?
+ .3 uniformMatrix3fv IWebGLUniformLocation?
+ .3 uniformMatrix4fv IWebGLUniformLocation?
+ .1 useProgram IWebGLProgram?
+ .1 validateProgram IWebGLProgram
+ .2 vertexAttrib1f N N
+ .2 vertexAttrib1fv N
+ .3 vertexAttrib2f N N N
+ .2 vertexAttrib2fv N
+ .4 vertexAttrib3f N N N N
+ .2 vertexAttrib3fv N
+ .5 vertexAttrib4f N N N N N
+ .2 vertexAttrib4fv N
+ .6 vertexAttribPointer N N N - N N
+ .4 viewport N N N N
+ .3 drawingBufferStorage N N N
+ .p0 makeXRCompatible
+ .5 copyBufferSubData N N N N N
+ .3 getBufferSubData N N - N N
+ .10 blitFramebuffer N N N N N N N N N N
+ .5 framebufferTextureLayer N N IWebGLTexture? N N
+ .3 getInternalformatParameter N N N
+ .2 invalidateFramebuffer N Q
+ .6 invalidateSubFramebuffer N Q N N N N
+ .1 readBuffer N
+ .5 renderbufferStorageMultisample N N N N N
+ .5 texStorage2D N N N N N
+ .6 texStorage3D N N N N N N
+ .10 texImage3D N N N N N N N N N
+ .11 texSubImage3D N N N N N N N N N N
+ .9 copyTexSubImage3D N N N N N N N N N
+ .8 compressedTexImage3D N N N N N N N - N
+ .10 compressedTexSubImage3D N N N N N N N N N - N
+ .2 getFragDataLocation IWebGLProgram T
+ .2 uniform1ui IWebGLUniformLocation? N
+ .3 uniform2ui IWebGLUniformLocation? N N
+ .4 uniform3ui IWebGLUniformLocation? N N N
+ .5 uniform4ui IWebGLUniformLocation? N N N N
+ .2 uniform1uiv IWebGLUniformLocation? - N N
+ .2 uniform2uiv IWebGLUniformLocation? - N N
+ .2 uniform3uiv IWebGLUniformLocation? - N N
+ .2 uniform4uiv IWebGLUniformLocation? - N N
+ .3 uniformMatrix2x3fv IWebGLUniformLocation? - - N N
+ .3 uniformMatrix3x2fv IWebGLUniformLocation? - - N N
+ .3 uniformMatrix2x4fv IWebGLUniformLocation? - - N N
+ .3 uniformMatrix4x2fv IWebGLUniformLocation? - - N N
+ .3 uniformMatrix3x4fv IWebGLUniformLocation? - - N N
+ .3 uniformMatrix4x3fv IWebGLUniformLocation? - - N N
+ .5 vertexAttribI4i N N N N N
+ .2 vertexAttribI4iv N
+ .5 vertexAttribI4ui N N N N N
+ .2 vertexAttribI4uiv N
+ .5 vertexAttribIPointer N N N N N
+ .2 vertexAttribDivisor N N
+ .4 drawArraysInstanced N N N N
+ .5 drawElementsInstanced N N N N N
+ .6 drawRangeElements N N N N N N
+ .1 drawBuffers Q
+ .3 clearBufferiv N N - N
+ .3 clearBufferuiv N N - N
+ .3 clearBufferfv N N - N
+ .4 clearBufferfi N N N N
+ .0 createQuery
+ .1 deleteQuery IWebGLQuery?
+ .1 isQuery IWebGLQuery?
+ .2 beginQuery N IWebGLQuery
+ .1 endQuery N
+ .2 getQuery N N
+ .2 getQueryParameter IWebGLQuery N
+ .0 createSampler
+ .1 deleteSampler IWebGLSampler?
+ .1 isSampler IWebGLSampler?
+ .2 bindSampler N IWebGLSampler?
+ .3 samplerParameteri IWebGLSampler N N
+ .3 samplerParameterf IWebGLSampler N N
+ .2 getSamplerParameter IWebGLSampler N
+ .2 fenceSync N N
+ .1 isSync IWebGLSync?
+ .1 deleteSync IWebGLSync?
+ .3 clientWaitSync IWebGLSync N N
+ .3 waitSync IWebGLSync N N
+ .2 getSyncParameter IWebGLSync N
+ .0 createTransformFeedback
+ .1 deleteTransformFeedback IWebGLTransformFeedback?
+ .1 isTransformFeedback IWebGLTransformFeedback?
+ .2 bindTransformFeedback N IWebGLTransformFeedback?
+ .1 beginTransformFeedback N
+ .0 endTransformFeedback
+ .3 transformFeedbackVaryings IWebGLProgram Q N
+ .2 getTransformFeedbackVarying IWebGLProgram N
+ .0 pauseTransformFeedback
+ .0 resumeTransformFeedback
+ .3 bindBufferBase N N IWebGLBuffer?
+ .5 bindBufferRange N N IWebGLBuffer? N N
+ .2 getIndexedParameter N N
+ .2 getUniformIndices IWebGLProgram Q
+ .3 getActiveUniforms IWebGLProgram Q N
+ .2 getUniformBlockIndex IWebGLProgram T
+ .3 getActiveUniformBlockParameter IWebGLProgram N N
+ .2 getActiveUniformBlockName IWebGLProgram N
+ .3 uniformBlockBinding IWebGLProgram N N
+ .0 createVertexArray
+ .1 deleteVertexArray IWebGLVertexArrayObject?
+ .1 isVertexArray IWebGLVertexArrayObject?
+ .1 bindVertexArray IWebGLVertexArrayObject?
+ =1 drawingBufferColorSpace EPredefinedColorSpace
+ =1 unpackColorSpace EPredefinedColorSpace
+WebGLActiveInfo
+WebGLBlendFuncExtended
+WebGLBuffer WebGLObject
+WebGLClipCullDistance
+WebGLColorBufferFloat
+WebGLCompressedTextureASTC
+ .0 getSupportedProfiles
+WebGLCompressedTextureETC
+WebGLCompressedTextureETC1
+WebGLCompressedTexturePVRTC
+WebGLCompressedTextureS3TC
+WebGLCompressedTextureS3TCsRGB
+WebGLContextEvent Event
+ c1 constructor T OWebGLContextEventInit
+WebGLDebugRendererInfo
+WebGLDebugShaders
+ .1 getTranslatedShaderSource IWebGLShader
+WebGLDepthTexture
+WebGLDrawBuffers
+ .1 drawBuffersWEBGL Q
+WebGLDrawInstancedBaseVertexBaseInstance
+ .5 drawArraysInstancedBaseInstanceWEBGL N N N N N
+ .7 drawElementsInstancedBaseVertexBaseInstanceWEBGL N N N N N N N
+WebGLFramebuffer WebGLObject
+WebGLLoseContext
+ .0 loseContext
+ .0 restoreContext
+WebGLMultiDraw
+ .6 multiDrawArraysWEBGL N - N - N N
+ .7 multiDrawElementsWEBGL N - N N - N N
+ .8 multiDrawArraysInstancedWEBGL N - N - N - N N
+ .9 multiDrawElementsInstancedWEBGL N - N N - N - N N
+WebGLMultiDrawInstancedBaseVertexBaseInstance
+ .10 multiDrawArraysInstancedBaseInstanceWEBGL N - N - N - N - N N
+ .13 multiDrawElementsInstancedBaseVertexBaseInstanceWEBGL N - N N - N - N - N - N N
+WebGLObject
+WebGLPolygonMode
+ .2 polygonModeWEBGL N N
+WebGLProgram WebGLObject
+WebGLProvokingVertex
+ .1 provokingVertexWEBGL N
+WebGLQuery WebGLObject
+WebGLRenderSharedExponent
+WebGLRenderbuffer WebGLObject
+WebGLRenderingContext
+ .0 drawingBufferToneMapping OCanvasToneMapping
+ .1 activeTexture N
+ .2 attachShader IWebGLProgram IWebGLShader
+ .3 bindAttribLocation IWebGLProgram N T
+ .2 bindBuffer N IWebGLBuffer?
+ .2 bindFramebuffer N IWebGLFramebuffer?
+ .2 bindRenderbuffer N IWebGLRenderbuffer?
+ .2 bindTexture N IWebGLTexture?
+ .4 blendColor N N N N
+ .1 blendEquation N
+ .2 blendEquationSeparate N N
+ .2 blendFunc N N
+ .4 blendFuncSeparate N N N N
+ .3 bufferData N - N
+ .1 checkFramebufferStatus N
+ .3 bufferSubData N N
+ .1 clear N
+ .4 clearColor N N N N
+ .1 clearDepth N
+ .1 clearStencil N
+ .4 colorMask
+ .1 compileShader IWebGLShader
+ .7 compressedTexImage2D N N N N N N
+ .8 compressedTexSubImage2D N N N N N N N
+ .8 copyTexImage2D N N N N N N N N
+ .8 copyTexSubImage2D N N N N N N N N
+ .0 createBuffer
+ .0 createFramebuffer
+ .0 createProgram
+ .0 createRenderbuffer
+ .1 createShader N
+ .0 createTexture
+ .1 cullFace N
+ .1 deleteBuffer IWebGLBuffer?
+ .1 deleteFramebuffer IWebGLFramebuffer?
+ .1 deleteProgram IWebGLProgram?
+ .1 deleteRenderbuffer IWebGLRenderbuffer?
+ .1 deleteShader IWebGLShader?
+ .1 deleteTexture IWebGLTexture?
+ .1 depthFunc N
+ .1 depthMask
+ .2 depthRange N N
+ .2 detachShader IWebGLProgram IWebGLShader
+ .1 disable N
+ .1 disableVertexAttribArray N
+ .3 drawArrays N N N
+ .4 drawElements N N N N
+ .1 enable N
+ .1 enableVertexAttribArray N
+ .0 finish
+ .0 flush
+ .4 framebufferRenderbuffer N N N IWebGLRenderbuffer?
+ .5 framebufferTexture2D N N N IWebGLTexture? N
+ .1 frontFace N
+ .1 generateMipmap N
+ .2 getActiveAttrib IWebGLProgram N
+ .2 getActiveUniform IWebGLProgram N
+ .1 getAttachedShaders IWebGLProgram
+ .2 getAttribLocation IWebGLProgram T
+ .2 getBufferParameter N N
+ .0 getContextAttributes
+ .0 getError
+ .1 getExtension T
+ .3 getFramebufferAttachmentParameter N N N
+ .1 getParameter N
+ .2 getProgramParameter IWebGLProgram N
+ .1 getProgramInfoLog IWebGLProgram
+ .2 getRenderbufferParameter N N
+ .2 getShaderParameter IWebGLShader N
+ .1 getShaderInfoLog IWebGLShader
+ .2 getShaderPrecisionFormat N N
+ .1 getShaderSource IWebGLShader
+ .0 getSupportedExtensions
+ .2 getTexParameter N N
+ .2 getUniform IWebGLProgram IWebGLUniformLocation
+ .2 getUniformLocation IWebGLProgram T
+ .2 getVertexAttrib N N
+ .2 getVertexAttribOffset N N
+ .2 hint N N
+ .1 isBuffer IWebGLBuffer?
+ .0 isContextLost
+ .1 isEnabled N
+ .1 isFramebuffer IWebGLFramebuffer?
+ .1 isProgram IWebGLProgram?
+ .1 isRenderbuffer IWebGLRenderbuffer?
+ .1 isShader IWebGLShader?
+ .1 isTexture IWebGLTexture?
+ .1 lineWidth N
+ .1 linkProgram IWebGLProgram
+ .2 pixelStorei N N
+ .2 polygonOffset N N
+ .7 readPixels N N N N N N
+ .4 renderbufferStorage N N N N
+ .2 sampleCoverage N
+ .4 scissor N N N N
+ .2 shaderSource IWebGLShader T
+ .3 stencilFunc N N N
+ .4 stencilFuncSeparate N N N N
+ .1 stencilMask N
+ .2 stencilMaskSeparate N N
+ .3 stencilOp N N N
+ .4 stencilOpSeparate N N N N
+ .3 texParameterf N N N
+ .3 texParameteri N N N
+ .6 texImage2D N N N N N
+ .5 texElementSubImage2D N N N N - OWebGLCopyElementImageConfig
+ .7 texSubImage2D N N N N N N
+ .2 uniform1f IWebGLUniformLocation? N
+ .2 uniform1fv IWebGLUniformLocation?
+ .2 uniform1i IWebGLUniformLocation? N
+ .2 uniform1iv IWebGLUniformLocation?
+ .3 uniform2f IWebGLUniformLocation? N N
+ .2 uniform2fv IWebGLUniformLocation?
+ .3 uniform2i IWebGLUniformLocation? N N
+ .2 uniform2iv IWebGLUniformLocation?
+ .4 uniform3f IWebGLUniformLocation? N N N
+ .2 uniform3fv IWebGLUniformLocation?
+ .4 uniform3i IWebGLUniformLocation? N N N
+ .2 uniform3iv IWebGLUniformLocation?
+ .5 uniform4f IWebGLUniformLocation? N N N N
+ .2 uniform4fv IWebGLUniformLocation?
+ .5 uniform4i IWebGLUniformLocation? N N N N
+ .2 uniform4iv IWebGLUniformLocation?
+ .3 uniformMatrix2fv IWebGLUniformLocation?
+ .3 uniformMatrix3fv IWebGLUniformLocation?
+ .3 uniformMatrix4fv IWebGLUniformLocation?
+ .1 useProgram IWebGLProgram?
+ .1 validateProgram IWebGLProgram
+ .2 vertexAttrib1f N N
+ .2 vertexAttrib1fv N
+ .3 vertexAttrib2f N N N
+ .2 vertexAttrib2fv N
+ .4 vertexAttrib3f N N N N
+ .2 vertexAttrib3fv N
+ .5 vertexAttrib4f N N N N N
+ .2 vertexAttrib4fv N
+ .6 vertexAttribPointer N N N - N N
+ .4 viewport N N N N
+ .3 drawingBufferStorage N N N
+ .p0 makeXRCompatible
+ =1 drawingBufferColorSpace EPredefinedColorSpace
+ =1 unpackColorSpace EPredefinedColorSpace
+WebGLRenderingContextWebGPU
+ .0 drawingBufferToneMapping OCanvasToneMapping
+ .1 activeTexture N
+ .2 attachShader IWebGLProgram IWebGLShader
+ .3 bindAttribLocation IWebGLProgram N T
+ .2 bindBuffer N IWebGLBuffer?
+ .2 bindFramebuffer N IWebGLFramebuffer?
+ .2 bindRenderbuffer N IWebGLRenderbuffer?
+ .2 bindTexture N IWebGLTexture?
+ .4 blendColor N N N N
+ .1 blendEquation N
+ .2 blendEquationSeparate N N
+ .2 blendFunc N N
+ .4 blendFuncSeparate N N N N
+ .3 bufferData N - N
+ .1 checkFramebufferStatus N
+ .3 bufferSubData N N
+ .1 clear N
+ .4 clearColor N N N N
+ .1 clearDepth N
+ .1 clearStencil N
+ .4 colorMask
+ .1 compileShader IWebGLShader
+ .7 compressedTexImage2D N N N N N N
+ .8 compressedTexSubImage2D N N N N N N N
+ .8 copyTexImage2D N N N N N N N N
+ .8 copyTexSubImage2D N N N N N N N N
+ .0 createBuffer
+ .0 createFramebuffer
+ .0 createProgram
+ .0 createRenderbuffer
+ .1 createShader N
+ .0 createTexture
+ .1 cullFace N
+ .1 deleteBuffer IWebGLBuffer?
+ .1 deleteFramebuffer IWebGLFramebuffer?
+ .1 deleteProgram IWebGLProgram?
+ .1 deleteRenderbuffer IWebGLRenderbuffer?
+ .1 deleteShader IWebGLShader?
+ .1 deleteTexture IWebGLTexture?
+ .1 depthFunc N
+ .1 depthMask
+ .2 depthRange N N
+ .2 detachShader IWebGLProgram IWebGLShader
+ .1 disable N
+ .1 disableVertexAttribArray N
+ .3 drawArrays N N N
+ .4 drawElements N N N N
+ .1 enable N
+ .1 enableVertexAttribArray N
+ .0 finish
+ .0 flush
+ .4 framebufferRenderbuffer N N N IWebGLRenderbuffer?
+ .5 framebufferTexture2D N N N IWebGLTexture? N
+ .1 frontFace N
+ .1 generateMipmap N
+ .2 getActiveAttrib IWebGLProgram N
+ .2 getActiveUniform IWebGLProgram N
+ .1 getAttachedShaders IWebGLProgram
+ .2 getAttribLocation IWebGLProgram T
+ .2 getBufferParameter N N
+ .0 getContextAttributes
+ .0 getError
+ .1 getExtension T
+ .3 getFramebufferAttachmentParameter N N N
+ .1 getParameter N
+ .2 getProgramParameter IWebGLProgram N
+ .1 getProgramInfoLog IWebGLProgram
+ .2 getRenderbufferParameter N N
+ .2 getShaderParameter IWebGLShader N
+ .1 getShaderInfoLog IWebGLShader
+ .2 getShaderPrecisionFormat N N
+ .1 getShaderSource IWebGLShader
+ .0 getSupportedExtensions
+ .2 getTexParameter N N
+ .2 getUniform IWebGLProgram IWebGLUniformLocation
+ .2 getUniformLocation IWebGLProgram T
+ .2 getVertexAttrib N N
+ .2 getVertexAttribOffset N N
+ .2 hint N N
+ .1 isBuffer IWebGLBuffer?
+ .0 isContextLost
+ .1 isEnabled N
+ .1 isFramebuffer IWebGLFramebuffer?
+ .1 isProgram IWebGLProgram?
+ .1 isRenderbuffer IWebGLRenderbuffer?
+ .1 isShader IWebGLShader?
+ .1 isTexture IWebGLTexture?
+ .1 lineWidth N
+ .1 linkProgram IWebGLProgram
+ .2 pixelStorei N N
+ .2 polygonOffset N N
+ .7 readPixels N N N N N N
+ .4 renderbufferStorage N N N N
+ .2 sampleCoverage N
+ .4 scissor N N N N
+ .2 shaderSource IWebGLShader T
+ .3 stencilFunc N N N
+ .4 stencilFuncSeparate N N N N
+ .1 stencilMask N
+ .2 stencilMaskSeparate N N
+ .3 stencilOp N N N
+ .4 stencilOpSeparate N N N N
+ .3 texParameterf N N N
+ .3 texParameteri N N N
+ .6 texImage2D N N N N N
+ .5 texElementSubImage2D N N N N - OWebGLCopyElementImageConfig
+ .7 texSubImage2D N N N N N N
+ .2 uniform1f IWebGLUniformLocation? N
+ .2 uniform1fv IWebGLUniformLocation?
+ .2 uniform1i IWebGLUniformLocation? N
+ .2 uniform1iv IWebGLUniformLocation?
+ .3 uniform2f IWebGLUniformLocation? N N
+ .2 uniform2fv IWebGLUniformLocation?
+ .3 uniform2i IWebGLUniformLocation? N N
+ .2 uniform2iv IWebGLUniformLocation?
+ .4 uniform3f IWebGLUniformLocation? N N N
+ .2 uniform3fv IWebGLUniformLocation?
+ .4 uniform3i IWebGLUniformLocation? N N N
+ .2 uniform3iv IWebGLUniformLocation?
+ .5 uniform4f IWebGLUniformLocation? N N N N
+ .2 uniform4fv IWebGLUniformLocation?
+ .5 uniform4i IWebGLUniformLocation? N N N N
+ .2 uniform4iv IWebGLUniformLocation?
+ .3 uniformMatrix2fv IWebGLUniformLocation?
+ .3 uniformMatrix3fv IWebGLUniformLocation?
+ .3 uniformMatrix4fv IWebGLUniformLocation?
+ .1 useProgram IWebGLProgram?
+ .1 validateProgram IWebGLProgram
+ .2 vertexAttrib1f N N
+ .2 vertexAttrib1fv N
+ .3 vertexAttrib2f N N N
+ .2 vertexAttrib2fv N
+ .4 vertexAttrib3f N N N N
+ .2 vertexAttrib3fv N
+ .5 vertexAttrib4f N N N N N
+ .2 vertexAttrib4fv N
+ .6 vertexAttribPointer N N N - N N
+ .4 viewport N N N N
+ .3 drawingBufferStorage N N N
+ .p0 makeXRCompatible
+ =1 drawingBufferColorSpace EPredefinedColorSpace
+ =1 unpackColorSpace EPredefinedColorSpace
+WebGLSampler WebGLObject
+WebGLShader WebGLObject
+WebGLShaderPixelLocalStorage
+ .0 isCoherent
+ .5 framebufferTexturePixelLocalStorageWEBGL N IWebGLTexture? N N N
+ .2 framebufferPixelLocalClearValuefvWEBGL N - N
+ .2 framebufferPixelLocalClearValueivWEBGL N - N
+ .2 framebufferPixelLocalClearValueuivWEBGL N - N
+ .1 beginPixelLocalStorageWEBGL Q
+ .1 endPixelLocalStorageWEBGL Q
+ .0 pixelLocalStorageBarrierWEBGL
+ .2 getFramebufferPixelLocalStorageParameterWEBGL N N
+WebGLShaderPrecisionFormat
+WebGLStencilTexturing
+WebGLSync WebGLObject
+WebGLTexture WebGLObject
+WebGLTimerQueryEXT WebGLObject
+WebGLTransformFeedback WebGLObject
+WebGLUniformLocation
+WebGLVertexArrayObject WebGLObject
+WebGLVertexArrayObjectOES WebGLObject
+WebPrintJob EventTarget
+ .0 attributes
+ .0 cancel
+ =1 onjobstatechange F?
+WebPrinter
+ .0 cachedAttributes
+ .p0 fetchAttributes
+ .p3 submitPrintJob T IBlob OWebPrintJobTemplateAttributes
+WebPrintingManager
+ .p0 getPrinters
+WebSocket EventTarget
+ c1 constructor T
+ .0 close N T
+ .1 send
+ =1 onopen F?
+ =1 onerror F?
+ =1 onclose F?
+ =1 onmessage F?
+ =1 binaryType EBinaryType
+WebSocketError DOMException
+ c0 constructor T OWebSocketCloseInfo
+WebSocketStream
+ c1 constructor T OWebSocketStreamOptions
+ .0 close OWebSocketCloseInfo
+WebTransport
+ c1 constructor T OWebTransportOptions
+ .p0 createUnidirectionalStream OWebTransportSendStreamOptions
+ .p0 createBidirectionalStream OWebTransportSendStreamOptions
+ .0 close OWebTransportCloseInfo
+ .p0 getStats
+ .p3 exportKeyingMaterial - - N
+ .0 createSendGroup
+ =1 anticipatedConcurrentIncomingUnidirectionalStreams N?
+ =1 anticipatedConcurrentIncomingBidirectionalStreams N?
+WebTransportBidirectionalStream
+WebTransportDatagramDuplexStream
+ .0 createWritable OWebTransportSendOptions
+ =1 incomingMaxAge N?
+ =1 outgoingMaxAge N?
+ =1 incomingMaxBufferedDatagrams N
+ =1 outgoingMaxBufferedDatagrams N
+ =1 incomingHighWaterMark N
+ =1 outgoingHighWaterMark N
+WebTransportDatagramsWritable WritableStream
+ =1 sendGroup IWebTransportSendGroup?
+ =1 sendOrder N
+WebTransportError DOMException
+ c0 constructor
+WebTransportReceiveStream ReadableStream
+ .p0 getStats
+WebTransportSendGroup
+ .p0 getStats
+WebTransportSendStream WritableStream
+ .p0 getStats
+ =1 sendGroup IWebTransportSendGroup?
+ =1 sendOrder N
+WheelEvent MouseEvent
+ c1 constructor T OWheelEventInit
+Window WindowProperties
+ .1 fetchLater T ODeferredRequestInit
+ .0 close
+ .0 stop
+ .0 focus
+ .0 blur
+ .0 open T T T
+ .0 alert
+ .0 confirm T
+ .0 prompt T T
+ .0 print
+ .1 postMessage
+ .1 requestAnimationFrame F
+ .1 cancelAnimationFrame N
+ .0 captureEvents
+ .0 releaseEvents
+ .1 getComputedStyle IElement T?
+ .1 matchMedia T
+ .2 moveTo N N
+ .2 moveBy N N
+ .2 resizeTo N N
+ .2 resizeBy N N
+ .p0 scroll
+ .p0 scrollTo
+ .p0 scrollBy
+ .0 getSelection
+ .0 find T
+ .1 webkitRequestAnimationFrame F
+ .1 webkitCancelAnimationFrame N
+ .0 requestResize
+ .1 requestIdleCallback F OIdleRequestOptions
+ .1 cancelIdleCallback N
+ .p0 maximize
+ .p0 minimize
+ .p0 restore
+ .p1 setResizable
+ .p0 showOpenFilePicker OOpenFilePickerOptions
+ .p0 showSaveFilePicker OSaveFilePickerOptions
+ .p0 showDirectoryPicker ODirectoryPickerOptions
+ .3 webkitRequestFileSystem N N L L?
+ .2 webkitResolveLocalFileSystemURL T L L?
+ .p0 queryLocalFonts OQueryOptions
+ .p1 getDigitalGoodsService T
+ .p0 getScreenDetails
+ .p1 setShape Q
+ .1 reportError
+ .1 btoa T
+ .1 atob T
+ .1 queueMicrotask F
+ .1 structuredClone - OStructuredSerializeOptions
+ .p1 fetch T ORequestInit
+ .1 setTimeout - N
+ .0 clearTimeout N
+ .1 setInterval - N
+ .0 clearInterval N
+ .p1 createImageBitmap
+ =1 name T
+ =1 status T
+ =1 onorientationchange F?
+ =1 onpageswap F?
+ =1 onpagereveal F?
+ =1 defaultStatus T
+ =1 defaultstatus T
+ =1 onsearch F?
+ =1 onappinstalled F?
+ =1 onbeforeinstallprompt F?
+ =1 ondevicemotion F?
+ =1 ondeviceorientation F?
+ =1 ondeviceorientationabsolute F?
+ =1 onabort F?
+ =1 onbeforefilter F?
+ =1 onbeforeinput F?
+ =1 onbeforematch F?
+ =1 onbeforetoggle F?
+ =1 onblur F?
+ =1 oncancel F?
+ =1 oncanplay F?
+ =1 oncanplaythrough F?
+ =1 onchange F?
+ =1 onclick F?
+ =1 onclose F?
+ =1 oncommand F?
+ =1 oncomplete F?
+ =1 oncontentvisibilityautostatechange F?
+ =1 oncontextlost F?
+ =1 oncontextmenu F?
+ =1 oncontextrestored F?
+ =1 oncuechange F?
+ =1 ondblclick F?
+ =1 ondrag F?
+ =1 ondragend F?
+ =1 ondragenter F?
+ =1 ondragleave F?
+ =1 ondragover F?
+ =1 ondragstart F?
+ =1 ondrop F?
+ =1 ondurationchange F?
+ =1 onemptied F?
+ =1 onended F?
+ =1 onerror F?
+ =1 onfocus F?
+ =1 onformdata F?
+ =1 oninput F?
+ =1 oninstallresult F?
+ =1 oninvalid F?
+ =1 onkeydown F?
+ =1 onkeypress F?
+ =1 onkeyup F?
+ =1 onload F?
+ =1 onloadeddata F?
+ =1 onloadedmetadata F?
+ =1 onloadstart F?
+ =1 onmousedown F?
+ =1 onmouseenter F?
+ =1 onmouseleave F?
+ =1 onmousemove F?
+ =1 onmouseout F?
+ =1 onmouseover F?
+ =1 onmouseup F?
+ =1 onmousewheel F?
+ =1 onoverscrollcancel F?
+ =1 onoverscrollchanging F?
+ =1 onoverscrollend F?
+ =1 onoverscrollstart F?
+ =1 onpause F?
+ =1 onplay F?
+ =1 onplaying F?
+ =1 onprogress F?
+ =1 onratechange F?
+ =1 onreset F?
+ =1 onresize F?
+ =1 onscroll F?
+ =1 onscrollend F?
+ =1 onsecuritypolicyviolation F?
+ =1 onseeked F?
+ =1 onseeking F?
+ =1 onselect F?
+ =1 onslotchange F?
+ =1 onscrollsnapchange F?
+ =1 onscrollsnapchanging F?
+ =1 onstalled F?
+ =1 onsubmit F?
+ =1 onsuspend F?
+ =1 ontimeupdate F?
+ =1 ontoggle F?
+ =1 onvolumechange F?
+ =1 onwaiting F?
+ =1 onwebkitanimationend F?
+ =1 onwebkitanimationiteration F?
+ =1 onwebkitanimationstart F?
+ =1 onwebkittransitionend F?
+ =1 onwheel F?
+ =1 onauxclick F?
+ =1 ongotpointercapture F?
+ =1 onlostpointercapture F?
+ =1 onpointerdown F?
+ =1 onpointermove F?
+ =1 onpointerrawupdate F?
+ =1 onpointerup F?
+ =1 onpointercancel F?
+ =1 onpointerover F?
+ =1 onpointerout F?
+ =1 onpointerenter F?
+ =1 onpointerleave F?
+ =1 ontouchcancel F?
+ =1 ontouchend F?
+ =1 ontouchmove F?
+ =1 ontouchstart F?
+ =1 onselectstart F?
+ =1 onselectionchange F?
+ =1 onanimationcancel F?
+ =1 onanimationend F?
+ =1 onanimationiteration F?
+ =1 onanimationstart F?
+ =1 ontransitionrun F?
+ =1 ontransitionstart F?
+ =1 ontransitionend F?
+ =1 ontransitioncancel F?
+ =1 onbeforexrselect F?
+ =1 onafterprint F?
+ =1 onbeforeprint F?
+ =1 onbeforeunload F?
+ =1 onhashchange F?
+ =1 onlanguagechange F?
+ =1 onmessage F?
+ =1 onmessageerror F?
+ =1 onmove F?
+ =1 onoffline F?
+ =1 ononline F?
+ =1 onopenerchange F?
+ =1 onpagehide F?
+ =1 onpageshow F?
+ =1 onpopstate F?
+ =1 onrejectionhandled F?
+ =1 onstorage F?
+ =1 ontimezonechange F?
+ =1 onunhandledrejection F?
+ =1 onunload F?
+ =1 ongamepadconnected F?
+ =1 ongamepaddisconnected F?
+ =1 ongamepadrawinputchanged F?
+WindowClient Client
+ .p0 focus
+ .p1 navigate T
+WindowControlsOverlay EventTarget
+ .0 getTitlebarAreaRect
+ =1 ongeometrychange F?
+WindowControlsOverlayGeometryChangeEvent Event
+ c2 constructor T OWindowControlsOverlayGeometryChangeEventInit
+WindowProperties EventTarget
+Worker EventTarget
+ c1 constructor T OWorkerOptions
+ .0 terminate
+ .1 postMessage
+ =1 onmessage F?
+ =1 onerror F?
+WorkerGlobalScope EventTarget
+ .0 importScripts *T
+ .1 reportError
+ .1 btoa T
+ .1 atob T
+ .1 queueMicrotask F
+ .1 structuredClone - OStructuredSerializeOptions
+ .p1 fetch T ORequestInit
+ .1 setTimeout - N
+ .0 clearTimeout N
+ .1 setInterval - N
+ .0 clearInterval N
+ .p1 createImageBitmap
+ =1 onerror F?
+ =1 onlanguagechange F?
+ =1 ontimezonechange F?
+ =1 onrejectionhandled F?
+ =1 onunhandledrejection F?
+WorkerLocation
+WorkerNavigator
+ .p0 setAppBadge N
+ .p0 clearAppBadge
+Worklet
+ .p1 addModule T OWorkletOptions
+WorkletAnimation
+ c2 constructor T
+ .0 play
+ .0 pause
+ .0 cancel
+ =1 playbackRate D
+WorkletAnimationEffect
+ .0 getTiming
+ .0 getComputedTiming
+ =1 localTime D?
+WorkletGlobalScope
+WorkletGroupEffect
+ .0 getChildren
+WorkletPerformance
+ .0 now
+WritableStream
+ c0 constructor
+ .p0 abort
+ .p0 close
+ .0 getWriter
+WritableStreamDefaultController
+ .0 error
+WritableStreamDefaultWriter
+ c1 constructor IWritableStream
+ .p0 abort
+ .p0 close
+ .0 releaseLock
+ .p0 write
+Writer
+ .sp0 availability OWriterCreateCoreOptions
+ .sp0 create OWriterCreateOptions
+ .p1 write T OWriterWriteOptions
+ .1 writeStreaming T OWriterWriteOptions
+ .p1 measureInputUsage T OWriterWriteOptions
+ .0 destroy
+XMLDocument Document
+XMLHttpRequest XMLHttpRequestEventTarget
+ c0 constructor
+ .2 open T T
+ .2 setRequestHeader T T
+ .1 setPrivateToken OPrivateToken
+ .0 send
+ .0 abort
+ .1 getResponseHeader T
+ .0 getAllResponseHeaders
+ .1 overrideMimeType T
+ =1 onreadystatechange F?
+ =1 timeout N
+ =1 responseType EXMLHttpRequestResponseType
+XMLHttpRequestEventTarget EventTarget
+ =1 onloadstart F?
+ =1 onprogress F?
+ =1 onabort F?
+ =1 onerror F?
+ =1 onload F?
+ =1 ontimeout F?
+ =1 onloadend F?
+XMLHttpRequestUpload XMLHttpRequestEventTarget
+XMLSerializer
+ c0 constructor
+ .1 serializeToString INode
+XPathEvaluator
+ c0 constructor
+ .1 createExpression T L?
+ .1 createNSResolver INode
+ .2 evaluate T INode L? N
+XPathExpression
+ .1 evaluate INode N
+XPathResult
+ .0 iterateNext
+ .1 snapshotItem N
+XRAnchor
+ .0 delete
+XRAnchorSet
+XRBoundedReferenceSpace XRReferenceSpace
+XRCPUDepthInformation XRDepthInformation
+ .2 getDepthInMeters D D
+XRCamera
+XRCompositionLayer XRLayer
+ .0 destroy
+ =1 opacity D
+XRCubeLayer XRCompositionLayer
+ =1 space IXRSpace
+ =1 orientation IDOMPointReadOnly
+ =1 onredraw F?
+XRCylinderLayer XRCompositionLayer
+ =1 space IXRSpace
+ =1 transform IXRRigidTransform
+ =1 radius D
+ =1 centralAngle D
+ =1 aspectRatio D
+ =1 onredraw F?
+XRDOMOverlayState
+XRDepthInformation
+XREquirectLayer XRCompositionLayer
+ =1 space IXRSpace
+ =1 transform IXRRigidTransform
+ =1 radius D
+ =1 centralHorizontalAngle D
+ =1 upperVerticalAngle D
+ =1 lowerVerticalAngle D
+ =1 onredraw F?
+XRFrame
+ .p2 createAnchor IXRRigidTransform IXRSpace
+ .1 getViewerPose IXRReferenceSpace
+ .2 getPose IXRSpace IXRSpace
+ .1 getHitTestResults IXRHitTestSource
+ .1 getHitTestResultsForTransientInput IXRTransientInputHitTestSource
+ .1 getLightEstimate IXRLightProbe
+ .1 getDepthInformation IXRView
+ .0 getImageTrackingResults
+ .2 getJointPose IXRJointSpace IXRSpace
+ .2 fillJointRadii Q
+ .3 fillPoses Q IXRSpace
+XRGPUBinding
+ c2 constructor IXRSession IGPUDevice
+ .1 createProjectionLayer OXRGPUProjectionLayerInit
+ .2 getViewSubImage IXRProjectionLayer IXRView
+ .0 getPreferredColorFormat
+XRGPUSubImage XRSubImage
+ .0 getViewDescriptor
+XRHand
+ .1 get EXRHandJoint
+XRHitTestResult
+ .1 getPose IXRSpace
+ .p0 createAnchor
+XRHitTestSource
+ .0 cancel
+XRImageTrackingResult
+XRInputSource
+XRInputSourceArray
+XRInputSourceEvent Event
+ c2 constructor T OXRInputSourceEventInit
+XRInputSourcesChangeEvent Event
+ c2 constructor T OXRInputSourcesChangeEventInit
+XRJointPose XRPose
+XRJointSpace XRSpace
+XRLayer EventTarget
+XRLayerEvent Event
+ c2 constructor T OXRLayerEventInit
+XRLightEstimate
+XRLightProbe EventTarget
+ =1 onreflectionchange F?
+XRMediaBinding
+ c1 constructor IXRSession
+ .2 createQuadLayer IHTMLVideoElement OXRMediaQuadLayerInit
+ .2 createCylinderLayer IHTMLVideoElement OXRMediaCylinderLayerInit
+ .2 createEquirectLayer IHTMLVideoElement OXRMediaEquirectLayerInit
+XRMesh
+XRMeshSet
+XRPlane
+XRPlaneSet
+XRPose
+XRProjectionLayer XRCompositionLayer
+ =1 fixedFoveation D?
+ =1 deltaPose IXRRigidTransform?
+XRQuadLayer XRCompositionLayer
+ =1 space IXRSpace
+ =1 transform IXRRigidTransform
+ =1 width D
+ =1 height D
+ =1 onredraw F?
+XRRay
+ c0 constructor
+XRReferenceSpace XRSpace
+ .1 getOffsetReferenceSpace IXRRigidTransform
+ =1 onreset F?
+XRReferenceSpaceEvent Event
+ c2 constructor T OXRReferenceSpaceEventInit
+XRRenderState
+XRRigidTransform
+ c0 constructor ODOMPointInit ODOMPointInit
+XRSession EventTarget
+ .0 updateRenderState OXRRenderStateInit
+ .p1 updateTargetFrameRate D
+ .p1 requestReferenceSpace EXRReferenceSpaceType
+ .1 requestAnimationFrame F
+ .1 cancelAnimationFrame N
+ .p0 end
+ .p1 requestHitTestSource OXRHitTestOptionsInit
+ .p1 requestHitTestSourceForTransientInput OXRTransientInputHitTestOptionsInit
+ .p0 requestLightProbe OXRLightProbeInit
+ .p0 getTrackedImageScores
+ .0 pauseDepthSensing
+ .0 resumeDepthSensing
+ .p0 initiateRoomCapture
+ =1 onend F?
+ =1 onselect F?
+ =1 oninputsourceschange F?
+ =1 onselectstart F?
+ =1 onselectend F?
+ =1 onvisibilitychange F?
+ =1 onsqueeze F?
+ =1 onsqueezestart F?
+ =1 onsqueezeend F?
+ =1 onvisibilitymaskchange F?
+ =1 onframeratechange F?
+XRSessionEvent Event
+ c2 constructor T OXRSessionEventInit
+XRSpace EventTarget
+XRSubImage
+XRSystem EventTarget
+ .p1 isSessionSupported EXRSessionMode
+ .p1 requestSession EXRSessionMode OXRSessionInit
+ =1 ondevicechange F?
+XRTransientInputHitTestResult
+XRTransientInputHitTestSource
+ .0 cancel
+XRView
+ .1 requestViewportScale D?
+XRViewerPose XRPose
+XRViewport
+XRVisibilityMaskChangeEvent Event
+ c2 constructor T OXRVisibilityMaskChangeEventInit
+XRWebGLBinding
+ c2 constructor IXRSession
+ .0 createProjectionLayer OXRProjectionLayerInit
+ .1 createQuadLayer OXRQuadLayerInit
+ .1 createCylinderLayer OXRCylinderLayerInit
+ .1 createEquirectLayer OXREquirectLayerInit
+ .1 createCubeLayer OXRCubeLayerInit
+ .2 getViewSubImage IXRProjectionLayer IXRView
+ .2 getSubImage IXRCompositionLayer IXRFrame EXREye
+ .1 getReflectionCubeMap IXRLightProbe
+ .1 getCameraImage IXRCamera
+ .1 getDepthInformation IXRView
+XRWebGLDepthInformation XRDepthInformation
+XRWebGLLayer XRLayer
+ c2 constructor IXRSession - OXRWebGLLayerInit
+ .1 getViewport IXRView
+ .s1 getNativeFramebufferScaleFactor IXRSession
+XRWebGLSubImage XRSubImage
+XSLTProcessor
+ c0 constructor
+ .1 importStylesheet INode
+ .2 transformToFragment INode IDocument
+ .1 transformToDocument INode
+ .3 setParameter T? T T
+ .2 getParameter T? T
+ .2 removeParameter T? T
+ .0 clearParameters
+ .0 reset
+enum AlignSetting start|center|end|left|right
+enum AnimationTriggerBehavior play|pause|reset|play-once|play-forwards|play-backwards|replay|none
+enum AppendMode segments|sequence
+enum AutomationRate a-rate|k-rate
+enum BinaryType blob|arraybuffer
+enum BiquadFilterType lowpass|highpass|bandpass|lowshelf|highshelf|peaking|notch|allpass
+enum CanvasDirection ltr|rtl|inherit
+enum CanvasFontKerning auto|normal|none
+enum CanvasFontStretch ultra-condensed|extra-condensed|condensed|semi-condensed|normal|semi-expanded|expanded|extra-expanded|ultra-expanded
+enum CanvasFontVariantCaps normal|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps
+enum CanvasTextAlign start|end|left|right|center
+enum CanvasTextBaseline top|hanging|middle|alphabetic|ideographic|bottom
+enum CanvasTextRendering auto|optimizeSpeed|optimizeLegibility|geometricPrecision
+enum CaptureStartFocusBehavior focus-capturing-application|focus-captured-surface|no-focus-change
+enum ChannelCountMode max|clamped-max|explicit
+enum ChannelInterpretation speakers|discrete
+enum ColorInterpolationMethod srgb|hsl|hwb|srgb-linear|display-p3|display-p3-linear|a98-rgb|prophoto-rgb|rec2020|lab|oklab|lch|oklch|xyz|xyz-d50|xyz-d65
+enum CompositeOperation replace|add|accumulate
+enum DirectionSetting |rl|lr
+enum DistanceModelType linear|inverse|exponential
+enum EndOfStreamError network|decode
+enum GPUErrorFilter out-of-memory|validation|internal
+enum GPUIndexFormat uint16|uint32
+enum GamepadHapticEffectType dual-rumble|trigger-rumble
+enum HapticEffect hint|edge|tick|align|success|error
+enum HighlightType highlight|spelling-error|grammar-error
+enum HueInterpolationMethod shorter|longer|increasing|decreasing
+enum IDBCursorDirection next|nextunique|prev|prevunique
+enum IDBTransactionMode readonly|readwrite|versionchange
+enum ImageSmoothingQuality low|medium|high
+enum IterationCompositeOperation replace|accumulate
+enum LineAlignSetting start|center|end
+enum LoginStatus logged-in|logged-out
+enum MLOperandDataType float32|float16|int32|uint32|int64|uint64|int8|uint8|int4|uint4
+enum MediaKeySessionType temporary|persistent-license
+enum MediaSessionAction play|pause|previoustrack|nexttrack|seekbackward|seekforward|skipad|stop|seekto|togglemicrophone|togglecamera|hangup|previousslide|nextslide|enterpictureinpicture
+enum MediaSessionPlaybackState none|paused|playing
+enum MojoInterfaceInterceptorScope context|context_js|process
+enum MojoScope context|process
+enum OffscreenRenderingContextType 2d|webgl|webgl2|bitmaprenderer|webgpu
+enum OrientationLockType any|natural|landscape|portrait|portrait-primary|portrait-secondary|landscape-primary|landscape-secondary
+enum OscillatorType sine|square|sawtooth|triangle|custom
+enum OverSampleType none|2x|4x
+enum PanningModelType equalpower|HRTF
+enum PaymentComplete fail|success|unknown
+enum PositionAlignSetting line-left|center|line-right|auto
+enum PredefinedColorSpace srgb|rec2020|display-p3|rec2100-hlg|rec2100-pq|srgb-linear|display-p3-linear|rec2100-linear
+enum PressureSource cpu
+enum PushEncryptionKeyName p256dh|auth
+enum RTCRtpTransceiverDirection sendrecv|sendonly|recvonly|inactive|stopped
+enum RTCSdpType offer|pranswer|answer|rollback
+enum ScrollRestoration auto|manual
+enum ScrollSetting |up
+enum SmartCardAccessMode shared|exclusive|direct
+enum SmartCardDisposition leave|reset|unpower|eject
+enum SpeechRecognitionQuality command|dictation|conversation
+enum SupportedType text/html|text/xml|application/xml|application/xhtml+xml|image/svg+xml
+enum TaskPriority user-blocking|user-visible|background
+enum TextTrackKind subtitles|captions|descriptions|chapters|metadata
+enum TextTrackMode disabled|hidden|showing
+enum TrackDefaultType audio|video|text
+enum URLPatternComponent protocol|username|password|hostname|port|pathname|search|hash
+enum USBDirection in|out
+enum USBTransferStatus ok|stall|babble
+enum WakeLockType screen|system
+enum XMLHttpRequestResponseType |arraybuffer|blob|document|json|text
+enum XREye none|left|right
+enum XRHandJoint wrist|thumb-metacarpal|thumb-phalanx-proximal|thumb-phalanx-distal|thumb-tip|index-finger-metacarpal|index-finger-phalanx-proximal|index-finger-phalanx-intermediate|index-finger-phalanx-distal|index-finger-tip|middle-finger-metacarpal|middle-finger-phalanx-proximal|middle-finger-phalanx-intermediate|middle-finger-phalanx-distal|middle-finger-tip|ring-finger-metacarpal|ring-finger-phalanx-proximal|ring-finger-phalanx-intermediate|ring-finger-phalanx-distal|ring-finger-tip|pinky-finger-metacarpal|pinky-finger-phalanx-proximal|pinky-finger-phalanx-intermediate|pinky-finger-phalanx-distal|pinky-finger-tip
+enum XRReferenceSpaceType bounded-floor|local|local-floor|unbounded|viewer
+enum XRSessionMode inline|immersive-vr|immersive-ar

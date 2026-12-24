@@ -473,6 +473,7 @@ func (w *Tab) holdEvent(gtx layout.Context, ev event.Event, scrollY float64) {
 	default:
 		return
 	}
+	w.waits(gtx)
 	if len(ws.held) < maxHeld {
 		ws.held = append(ws.held, heldEvent{ev, scrollY})
 	}

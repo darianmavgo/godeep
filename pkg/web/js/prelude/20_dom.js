@@ -984,8 +984,14 @@
   _int.__inShadow = (n) => n.getRootNode() instanceof ShadowRoot;
   for (const [n, C] of Object.entries({ CharacterData, Text, Comment, DocumentType, DocumentFragment, ShadowRoot })) define(g, n, C);
   Object.defineProperty(Text.prototype, "assignedSlot", { get() { return slotOf(this, true); }, enumerable: true, configurable: true });
-  define(g, "CDATASection", Text);
-  define(g, "ProcessingInstruction", CharacterData);
+  class CDATASection extends Text {
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
+  define(g, "CDATASection", CDATASection);
+  class ProcessingInstruction extends CharacterData {
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
+  define(g, "ProcessingInstruction", ProcessingInstruction);
 
   // declared is the shadow root that the page's markup gave el, or null.
   function declared(el) {
@@ -1095,15 +1101,16 @@
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
         const t = String(ts[0]);
         if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
-        if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
+        if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
         D("classOp", this._el[ID], "add", t);
         return;
       }
       const l = this._get();
-      for (let t of ts) { t = String(t); if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError"); if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError"); if (!l.includes(t)) l.push(t); }
+      for (let t of ts) { t = String(t); if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError"); if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError"); if (!l.includes(t)) l.push(t); }
       this._set(l);
     }
     remove(...ts) {
+      for (const t of ts) if (String(t) === "") throw new DOMException("The token provided must not be empty.", "SyntaxError"); else if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
         D("classOp", this._el[ID], "remove", String(ts[0]));
         return;
@@ -1113,7 +1120,7 @@
     toggle(t, force) {
       t = String(t);
       if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
-      if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
+      if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
       if (force === undefined && this._attr === "class" && !classWatched(this._el)) {
         return !!D("classOp", this._el[ID], "toggle", t);
       }
@@ -1301,7 +1308,7 @@
     },
     set(t, k, v) {
       const ks = String(k);
-      if (/-[a-z]/.test(ks)) throw new DOMException("Failed to set a named property on 'DOMStringMap': '" + ks + "' is not a valid property name.", "SyntaxError");
+      if (/-[a-z]/.test(ks)) throw new DOMException("Failed to set a named property '" + ks + "' on 'DOMStringMap': '" + ks + "' is not a valid property name.", "SyntaxError");
       setAttr(el, "data-" + camelToDash(ks), String(v));
       return true;
     },
@@ -2017,7 +2024,10 @@
       this.addEventListener("error", end, { once: true });
     });
   };
-  define(g, "Image", function Image(w, h) {
+  const needNew = (name) => "Failed to construct '" + name + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.";
+  define(g, "Image", function Image() {
+    if (!new.target) throw new TypeError(needNew("Image"));
+    const [w, h] = arguments;
     const img = g.document.createElement("img");
     if (w !== undefined) img.width = w;
     if (h !== undefined) img.height = h;
@@ -2288,7 +2298,7 @@
       w = Object.create(g);
       iframeETs.set(w, et);
       w.parent = g;
-      w.top = g;
+      define(w, "top", g);
       w.frameElement = el;
       w.length = 0;
       for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
@@ -2597,7 +2607,9 @@
     defaultSelected: { get() { return this.hasAttribute("selected"); }, set(v) { this.toggleAttribute("selected", !!v); } },
     index: { get() { const s = this.closest("select"); return s ? Array.from(s.options).indexOf(this) : 0; } },
   });
-  define(g, "Option", function Option(text = "", value, defSel, sel) {
+  define(g, "Option", function Option() {
+    if (!new.target) throw new TypeError(needNew("Option"));
+    const [text = "", value, defSel, sel] = arguments;
     const o = g.document.createElement("option");
     o.text = text; if (value !== undefined) o.value = value; if (defSel) o.defaultSelected = true; if (sel) o.selected = true;
     return o;
@@ -2735,7 +2747,7 @@
   Video.prototype.requestVideoFrameCallback = function () { return 0; };
   Video.prototype.getVideoPlaybackQuality = function () { return { droppedVideoFrames: 0, totalVideoFrames: 0 }; };
   html("HTMLAudioElement", ["audio"], null, class HTMLAudioElement extends Media {});
-  define(g, "Audio", function Audio(src) { const a = g.document.createElement("audio"); a.preload = "auto"; if (src !== undefined) a.src = src; return a; });
+  define(g, "Audio", function Audio() { if (!new.target) throw new TypeError(needNew("Audio")); const [src] = arguments, a = g.document.createElement("audio"); a.preload = "auto"; if (src !== undefined) a.src = src; return a; });
   html("HTMLTrackElement", ["track"], [["src", "url"], ["kind"], ["label"], ["srclang"], ["default", "bool"]]);
 
   const Canvas = html("HTMLCanvasElement", ["canvas"], [["width", "int"], ["height", "int"]]);
@@ -2950,7 +2962,14 @@
     get collapsed() { return this.#sc === this.#ec && this.#so === this.#eo; }
   }
   for (const k of ["_put", "_move"]) Object.defineProperty(AbstractRange.prototype, k, { enumerable: false });
-  class StaticRange extends AbstractRange {
+  class NodeRange extends AbstractRange {
+    constructor(sc, so, ec, eo) {
+      if (new.target === NodeRange) throw new TypeError("Illegal constructor");
+      super(sc, so, ec, eo);
+    }
+  }
+  define(g, "NodeRange", NodeRange);
+  class StaticRange extends NodeRange {
     constructor(init) {
       for (const k of ["endContainer", "endOffset", "startContainer", "startOffset"]) {
         if (!init || init[k] === undefined) throw new TypeError("Failed to construct 'StaticRange': Failed to read the '" + k + "' property from 'StaticRangeInit': Required member is undefined.");
@@ -3031,7 +3050,7 @@
     } else comes(kid, n, ref);
   }
   const showPicked = () => { if (selected) pick(selected, backward); };
-  class Range extends AbstractRange {
+  class Range extends NodeRange {
     constructor() {
       super(g.document, 0, g.document, 0);
       if (ranges.length > keptRanges) { eachRange(() => {}); keptRanges = Math.max(64, 2 * ranges.length); }
@@ -3261,7 +3280,7 @@
     setPosition(n, o) { this.collapse(n, o); }
     collapseToStart() { this._must("collapseToStart"); this.collapse(selected.startContainer, selected.startOffset); }
     collapseToEnd() { this._must("collapseToEnd"); this.collapse(selected.endContainer, selected.endOffset); }
-    _must(op) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': there is no selection."); }
+    _must(op) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': This Selection object doesn't have any Ranges."); }
     extend(n, o = 0) { this._must("extend"); this.setBaseAndExtent(this.anchorNode, this.anchorOffset, n, o); }
     setBaseAndExtent(a, ao, f, fo) {
       if (!a || !f) { this.removeAllRanges(); return; }
@@ -3365,6 +3384,7 @@
       const C = map[String(type).toLowerCase()];
       if (!C) throw new DOMException("The provided event type ('" + type + "') is invalid.", "NotSupportedError");
       const e = new C("");
+      (_int.__uninitialized ??= new WeakSet()).add(e);
       return e;
     }
     createRange() { return new Range(); }

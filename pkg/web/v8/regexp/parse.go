@@ -349,6 +349,11 @@ func (p *parser) alternative() *node {
 		}
 		if quant {
 			n = p.quantifier(n, c0)
+		} else if n.kind == nLook && p.uni {
+			switch p.peek(0) {
+			case '*', '+', '?', '{':
+				p.fail("Invalid quantifier")
+			}
 		}
 		l = append(l, n)
 	}
