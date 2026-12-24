@@ -62,6 +62,8 @@ func Parse(line string) *http.Cookie {
 			c.HttpOnly = true
 		case "partitioned":
 			c.Partitioned = true
+		case "priority":
+			c.Unparsed = []string{"priority=" + v} // the last one counts; see priorityOf
 		case "samesite":
 			c.SameSite = map[string]http.SameSite{"lax": http.SameSiteLaxMode, "strict": http.SameSiteStrictMode, "none": http.SameSiteNoneMode}[strings.ToLower(v)]
 		}
