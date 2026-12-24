@@ -183,6 +183,9 @@ func baseline(b *Box, st *css.Style) (float64, bool) {
 		return b.base - b.Y, true
 	}
 	if n := b.Node; n != nil {
+		if n.Tag == "input" && strings.EqualFold(n.Get("type"), "color") { // below its color
+			return b.H - b.BorderW[2] - b.Pad[2] - 4, true
+		}
 		if n.Tag == "input" { // a check box stands on the line
 			return b.H, true
 		}

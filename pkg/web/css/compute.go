@@ -55,6 +55,7 @@ type Style struct {
 	mono          bool   // the family is monospace and nothing else
 	fixedSize     bool   // the font size doesn't go by the browser's own
 	AlignLast     string // of the last line: "" if it goes by TextAlign
+	Cursor        string // the word for it, which follows pictures: "" if it is auto
 	Emphasis      Emphasis
 	TextAlign     string // left, right, center, justify
 	AlignWord     string // start or end, if that is what TextAlign comes from, or -webkit-left, -right or -center, which align blocks too
@@ -333,6 +334,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		fixedSize:       parent.fixedSize,
 		TextAlign:       parent.TextAlign,
 		AlignLast:       parent.AlignLast,
+		Cursor:          parent.Cursor,
 		Emphasis:        parent.Emphasis,
 		AlignWord:       parent.AlignWord,
 		RTL:             parent.RTL,
@@ -1768,6 +1770,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		st.Cloned = strings.EqualFold(strings.TrimSpace(strVal(propBoxDecorationBreak)), "clone")
 	}
 	st.computeEmphasis(has, strVal)
+	if has(propCursor) {
+		if st.Cursor = cursorWord(strVal(propCursor)); st.Cursor == "auto" {
+			st.Cursor = ""
+		}
+	}
 	if has(propTextAlignLast) {
 		if st.AlignLast = strings.ToLower(strings.TrimSpace(strVal(propTextAlignLast))); st.AlignLast == "auto" {
 			st.AlignLast = ""

@@ -794,7 +794,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"font-size", "font-weight", "font-style", "font-family",
 		"border-image-source", "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat",
 		"perspective", "perspective-origin", "transform-style", "backface-visibility",
-		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last", "shape-outside", "shape-margin", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "box-decoration-break",
+		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last", "cursor", "shape-outside", "shape-margin", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "box-decoration-break",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
@@ -965,8 +965,14 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit("contain-intrinsic-width", w, imp, order, out)
 		emit("contain-intrinsic-height", h, imp, order, out)
 	case "overflow":
-		emit("overflow-x", val, imp, order, out)
-		emit("overflow-y", val, imp, order, out)
+		x, y := val, val
+		if f := strings.Fields(val); len(f) == 2 && !strings.Contains(val, "(") {
+			if x, y = f[0], f[1]; !isKeyword(propOverflowX, x) || !isKeyword(propOverflowY, y) {
+				return
+			}
+		}
+		emit("overflow-x", x, imp, order, out)
+		emit("overflow-y", y, imp, order, out)
 	case "-webkit-column-count", "-webkit-column-width", "-webkit-column-span", "-webkit-column-gap":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "-webkit-perspective", "-webkit-perspective-origin", "-webkit-transform-style", "-webkit-backface-visibility":
@@ -1408,7 +1414,12 @@ func (dp *declParsed) wrong(val string) bool {
 	if dp.hasVar || dp.wide != 0 {
 		return false
 	}
+	if keywords[dp.id] != "" {
+		return !isKeyword(dp.id, val)
+	}
 	switch dp.id {
+	case propCursor:
+		return cursorWord(val) == ""
 	case propPosition, propFlexDirection, propFlexWrap, propJustifyContent, propAlignContent,
 		propAlignItems, propAlignSelf, propJustifyItems, propJustifySelf, propGridAutoFlow:
 		return dp.strVal == ""
