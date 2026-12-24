@@ -23,6 +23,7 @@ import (
 	"godeep/kernel/dma"
 	"godeep/kernel/fdt"
 	"godeep/kernel/klog"
+	"godeep/kernel/lastwords"
 	"godeep/kernel/mmio"
 	"godeep/kernel/pstore"
 	"godeep/pkg/bootslot"
@@ -43,7 +44,8 @@ var console *simplefb.Console
 
 //go:linkname printk runtime/godeep.Printk
 func printk(c byte) {
-	if console != nil {
+	lastwords.Put(c)
+	if console != nil && !lastwords.Dying() { // a lock another core may hold
 		console.Write([]byte{c})
 	}
 	if uartBase != 0 {
@@ -211,6 +213,11 @@ func NewBoard() kernel.Board {
 		},
 	}
 	b.SelfRestart = selfRestart(fdt.Bootargs(root))
+	b.ResetNow = func() {
+		if w := watchdog.Load(); w != nil {
+			w.Reboot()
+		}
+	}
 	if console != nil && console.Splashing() {
 		b.Splash = console
 		console.Progress(0.05, "Waking the gopher")

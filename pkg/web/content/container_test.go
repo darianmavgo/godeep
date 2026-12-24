@@ -134,3 +134,22 @@ func TestDecodeData(t *testing.T) {
 		}
 	}
 }
+
+// Asking for the style of an element that is in no container doesn't take a
+// layout, though the page has one.
+func TestStyleOutsideContainersNeedsNoLayout(t *testing.T) {
+	p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", resizing+`<p id="out" style="color: red"></p>`, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.LayoutBox(800, nil)
+	out, in := p.Doc.ByID("out"), p.Doc.ByID("a")
+	out.SetAttr("style", "color: lime; height: 9px")
+	p.StyleChanged()
+	if got := p.ComputedStyle(out, "color"); got != "rgb(0, 255, 0)" || !p.boxDirty {
+		t.Errorf("outside: %s, laid out %v", got, !p.boxDirty)
+	}
+	if p.ComputedStyle(in, "color"); p.boxDirty {
+		t.Error("in a container: not laid out")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	_ "unsafe"
 
 	"godeep/arch/arm64"
+	"godeep/kernel/lastwords"
 )
 
 // CPU is the boot core (the others: smp.go).
@@ -41,9 +42,10 @@ func Init() {
 	// error (code != 0, e.g. runtime.throw -> exit(2)) must NOT call
 	// PowerOffNow, which cuts DRAM power immediately, wipes pstore, and
 	// disguises crashes as silent shutdowns: instead reveal the console so
-	// the fatal message is visible on screen (and if the 30s hardware
-	// watchdog is armed, let it warm-reset the SoC so pstore survives in DRAM
-	// and logd writes GODEEPDATA:/godeep/crash.txt on the next boot).
+	// the fatal message is visible on screen. Once the disk is up, the other
+	// cores write it to GODEEPDATA:godeep/crash.txt instead (kernel/lastwords)
+	// and reset the Mac; the watchdog does that if they can't.
+	godeep.Dying = beginDying
 	godeep.Exit = func(code int32) {
 		if code == 0 {
 			stopWatchdog()
@@ -51,10 +53,11 @@ func Init() {
 				s.PowerOffNow()
 			}
 		} else {
-			// The other cores may go on for a while, and would pet the
-			// watchdog for as long as they do.
-			if w := watchdog.Load(); w != nil {
-				w.Expire()
+			if beginDying() {
+				lastwords.End()
+				godeep.LeaveP()
+				for {
+				}
 			}
 			if console != nil {
 				console.EndSplash()
@@ -64,6 +67,17 @@ func Init() {
 		for {
 		}
 	}
+}
+
+// beginDying runs on the core with a fatal runtime error, before it prints
+// the stacks: the watchdog, which the other cores would go on petting, runs
+// out from here on whatever else happens. It reports whether they are to
+// save the error (kernel/lastwords).
+func beginDying() bool {
+	if w := watchdog.Load(); w != nil {
+		w.Expire()
+	}
+	return lastwords.Begin()
 }
 
 //go:linkname nanotime runtime/godeep.Nanotime

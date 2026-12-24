@@ -152,7 +152,7 @@ func (s *Styler) around(n *dom.Node, rec *record, fn func(of *Styler, idx *[3]ru
 // foreignNames is names for the rules of other trees.
 func (s *Styler) foreignNames(n *dom.Node, rec *record) (h uint64) {
 	s.around(n, rec, func(of *Styler, _ *[3]ruleIndex, _ *dom.Node) {
-		self, below, next, _ := of.names(n)
+		self, below, next := of.names(n)
 		h = h*31 + self + below*3 + next*7
 	})
 	return h
