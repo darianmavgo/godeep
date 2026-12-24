@@ -81,6 +81,7 @@ type Media struct {
 	Volume         float64 // from 0 to 1; 0 if muted
 	Slider         bool    // the slider for that is open
 	Hot            string  // the part of the controls that the mouse is over
+	Away           bool    // the controls are gone until the mouse moves
 }
 
 // Cue is a subtitle over a video, its settings worked out as WebVTT says.

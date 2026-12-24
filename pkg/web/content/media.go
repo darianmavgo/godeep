@@ -190,6 +190,7 @@ type mediaPlayer struct {
 	pic                    *mediaPicture
 	stale                  bool // pic is from resting: the decoder begins again
 	late                   late
+	showUntil              time.Time    // the controls, while it plays
 	playing                *playedSound // nil: no sound is on
 	soundAt                time.Time    // when to try again after the sound failed
 	soundErr               string       // the failure last told
@@ -1515,6 +1516,9 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	case !pl.paused && !running && ready >= 3 && !pl.seeking && !pl.ended && (video == nil || pl.pic != nil && !pl.stale):
 		pl.run(true)
 		pl.notes.add("playing at %.1f s", now.Seconds())
+		if pl.node != nil && (pl.node.Media == nil || !pl.node.Media.Away) {
+			pl.showUntil = time.Now().Add(controlsStay)
+		}
 		fire("playing")
 	case running && ready < 3 && !atEnd:
 		pl.run(false)
@@ -1568,11 +1572,12 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 	if math.IsInf(m.Length, 0) {
 		m.Length = 0
 	}
+	m.Away = p.controlsAway(pl)
 	was := pl.node.Media
 	if was != nil {
 		m.Cues, m.Slider, m.Hot = was.Cues, was.Slider, was.Hot
 	}
-	if was != nil && was.Playing == m.Playing && was.Muted == m.Muted && was.Volume == m.Volume && was.Sound == m.Sound && was.Length == m.Length &&
+	if was != nil && was.Playing == m.Playing && was.Muted == m.Muted && was.Volume == m.Volume && was.Sound == m.Sound && was.Away == m.Away && was.Length == m.Length &&
 		int(was.At) == int(m.At) && math.Abs(was.At-m.At) <= m.Length/1000 {
 		return
 	}

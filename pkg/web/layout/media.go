@@ -203,6 +203,18 @@ func (b *Box) MediaAlong(kind string, x float64) float64 {
 	return 0
 }
 
+// MediaPanelAt reports whether y, from the corner of the box of b, is at the
+// height of the controls.
+func (b *Box) MediaPanelAt(y float64) bool {
+	y -= b.BorderW[0] + b.Pad[0]
+	for _, m := range b.MediaParts(b.ContentW, b.ContentH) {
+		if (m.Kind == "play" || m.Kind == "timeline") && y >= m.Y-8 && y < m.Y+m.H+8 {
+			return true
+		}
+	}
+	return false
+}
+
 // MediaVolumeAt reports whether x, y, from the corner of the box of b, is where
 // the slider for the volume is open for: the mute button, and the slider itself
 // once it is there.
