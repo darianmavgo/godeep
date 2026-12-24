@@ -49,6 +49,13 @@ func init() {
 	add("check-focus", "this computer: is focus's site block really in force now (real godeep.db, hosts file, system resolver)", func(r *Run, _ []string) error {
 		return r.Go(nil, "test", "-tags", "focus", "-v", "-count=1", "./tests/focus/")
 	})
+	add("check-login", "this computer, live internet: Chromium 162 and Gomium as chromium162 sign in on practice sites; their traffic goes to ../godeep-private/captures and is compared (LOOK=only: only open the pages)", func(r *Run, _ []string) error {
+		args := []string{"test", "-tags", "signin", "-v", "-count=1", "-run", "TestSignInLive", "./tools/modecheck"}
+		if r.V("LOOK") == "only" {
+			args = append(args, "-args", "-look")
+		}
+		return r.Go(nil, args...)
+	})
 	add("check-web", "this computer, live internet: Gomium against real sites (mavgo.com, darianhickman.com, google.com/gmail), and flag localhost listeners for review", func(r *Run, _ []string) error {
 		return r.Go(nil, "test", "-tags", "web", "-v", "-count=1", "./tests/web/")
 	})
