@@ -185,7 +185,7 @@ func (w *Tab) showInfo() {
 func (w *Tab) readInfo() {
 	i, a := &w.info, &w.win.answers
 	i.rows = nil
-	for _, kind := range []string{content.Camera, content.Microphone, content.LocalNetwork, content.LoopbackNetwork} {
+	for _, kind := range []string{content.Camera, content.Microphone, content.LocalNetwork, content.LoopbackNetwork, automaticDownloads} {
 		k := siteKind{i.site, kind}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		s := w.win.told(ctx, i.site, kind)
@@ -231,6 +231,9 @@ func (w *Tab) infoShown(gtx layout.Context) bool {
 		if r.toggle.Clicked(gtx) {
 			answer := "block"
 			if strings.HasPrefix(r.state, "Not") {
+				if w.win.driven() {
+					continue
+				}
 				answer = "allow"
 			}
 			w.win.tell(i.site, []string{r.kind}, answer)
@@ -238,7 +241,7 @@ func (w *Tab) infoShown(gtx layout.Context) bool {
 			return true
 		}
 	}
-	if i.reset.Clicked(gtx) {
+	if i.reset.Clicked(gtx) && !w.win.driven() {
 		for _, r := range i.rows {
 			w.win.tell(i.site, []string{r.kind}, "reset")
 		}

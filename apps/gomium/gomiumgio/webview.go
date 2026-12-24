@@ -2195,7 +2195,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	w.opt.Go("gomium-post", func() {
 		view := w.awaitView(ctx)
 		view.past = past
-		page, dl, rawSize, finalURL, err := w.loadWeb(ctx, load, sub.Request(), view, seq, true)
+		page, dl, rawSize, finalURL, err := w.loadWeb(ctx, load, sub.Request(), sub.From, view, seq, true)
 		l := loaded{seq: seq, target: finalURL, webPage: page, download: dl, rawSize: rawSize, pushedHistory: true, prevBar: prevBar,
 			stopped: page == nil && dl == nil && load.Err() != nil, err: err}
 		select {

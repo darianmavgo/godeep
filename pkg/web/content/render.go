@@ -77,6 +77,7 @@ type Options struct {
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
+	noDownloads         bool
 	frameAllow          string // the allow attribute of the frame that it is in
 	lead                leading
 	policies            fetch.CSPs  // of the document that this one is a part of
@@ -251,6 +252,7 @@ type Page struct {
 	broadcast           *BroadcastBus
 	win                 *Window
 	usedAt              atomic.Int64 // the last click or key that no window was opened with; 0: none
+	lastUsed            atomic.Int64 // the last click or key
 	everUsed            atomic.Bool
 	usedBefore          bool        // see use
 	ruled, engaged      bool        // there is a rule for sound; Options.Engaged of the page
@@ -260,6 +262,7 @@ type Page struct {
 	onHeard             func()
 	onSpend             func()  // tells the page around it that a click is spent
 	noPopups            bool    // its sandbox forbids them
+	noDownloads         bool    // as well
 	frameAllow          string  // the allow attribute of the frame that it is in
 	asks                *asks   // see Permissions
 	lead                leading // whether it may send the whole tab elsewhere
@@ -708,6 +711,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
+		noDownloads:         opt.noDownloads,
 		lead:                opt.lead,
 		hidden:              opt.Hidden,
 		quiet:               opt.quiet,

@@ -48,6 +48,7 @@ var permissionKinds = map[string]struct {
 	content.LoopbackNetwork: {"Access other apps and services on this device", "desktop", "Apps on device", "site.loopback-network", false},
 	content.Microphone:      {"Use your microphones", "mic", "Microphone", "site.media-stream-mic", true},
 	content.Camera:          {"Use your cameras", "videocam", "Camera", "site.media-stream-camera", true},
+	automaticDownloads:      {"Download multiple files", "download", "Automatic downloads", "site.automatic-downloads", false},
 }
 
 type siteKind struct{ site, kind string }
@@ -265,12 +266,20 @@ func (w *Tab) questionShown(gtx layout.Context) bool {
 		c      *widget.Clickable
 		answer string
 	}{{&a.yes, "allow"}, {&a.once, "once"}, {&a.no, "block"}, {&a.closeBtn, ""}} {
-		if b.c.Clicked(gtx) && !early {
+		if b.c.Clicked(gtx) && !early && !w.win.driven() {
 			w.answer(b.answer)
 			return false
 		}
 	}
 	return true
+}
+
+// driven reports whether a program gave the desktop input in the last minute, as
+// navigator.webdriver has it. It can't answer in the person's place: the question
+// stays until they do.
+func (w *Window) driven() bool {
+	f := w.ensureFetcher()
+	return f.Automated != nil && f.Automated(time.Now())
 }
 
 // siteShown is a site as Chromium names it there: without https, which goes

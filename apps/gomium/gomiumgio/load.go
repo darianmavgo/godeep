@@ -77,7 +77,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 			}
 			return w.loadSource(ctx, load, norm, res, view, seq, push)
 		}
-		return w.loadWeb(ctx, load, ask, view, seq, push)
+		return w.loadWeb(ctx, load, ask, from, view, seq, push)
 	}
 
 	localPath := strings.TrimPrefix(norm, "file://")
@@ -120,8 +120,8 @@ func (w *Tab) loadSource(ctx, load context.Context, address string, res *fetch.R
 	return p, nil, len(res.Body), at, err
 }
 
-// loadWeb loads the answer to req.
-func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, view viewSize, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
+// loadWeb loads the answer to req, which from led to.
+func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content.Referral, view viewSize, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	f := w.webFetcher(ctx)
 	start := time.Now()
 	in := content.NewIncoming()
@@ -145,13 +145,7 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, view viewSiz
 	}
 	ct, cd := fetch.ContentType(res.Header), res.Header.Get("Content-Disposition")
 	if whole && isDownloadResponse(ct, cd, res.Body) {
-		dl := &downloadResult{filename: downloadFilename(cd, finalURL, ct), size: len(res.Body)}
-		if w.opt.SaveDownload != nil {
-			dl.path, dl.err = w.opt.SaveDownload(ctx, dl.filename, res.Body)
-		} else {
-			dl.err = errors.New("there is no place to save it")
-		}
-		return nil, dl, len(res.Body), finalURL, nil
+		return nil, w.saved(ctx, from, "", finalURL, res), len(res.Body), finalURL, nil
 	}
 	opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
 	opt.Referrer = req.Referrer

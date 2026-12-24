@@ -699,7 +699,7 @@ key	site.media-stream-mic	used	components/content_settings/core/browser/content_
 site.media-stream-mic	ask
 key	site.media-stream-camera	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MEDIASTREAM_CAMERA	ask: the question under the address, whose answers are kept by site in web_site_settings
 site.media-stream-camera	ask
-key	site.automatic-downloads	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOMATIC_DOWNLOADS	Gomium has no permission by site yet, and no question to ask
+key	site.automatic-downloads	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOMATIC_DOWNLOADS	ask: after one file for each thing the user does, the question under the address, whose answers are kept by site in web_site_settings
 site.automatic-downloads	ask
 key	site.midi-sysex	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MIDI_SYSEX	Gomium has no permission by site yet, and no question to ask
 site.midi-sysex	ask

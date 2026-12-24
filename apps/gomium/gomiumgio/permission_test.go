@@ -112,6 +112,17 @@ func TestPermissionQuestion(t *testing.T) {
 	up(true)
 	now = now.Add(time.Second)
 	frame()
+	// While a program gives the input, nothing answers it.
+	program := true
+	win.ensureFetcher().Automated = func(time.Time) bool { return program }
+	click(find("Allow"))
+	click(find("Block"))
+	router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+	frame()
+	if tab.asked.shown == nil {
+		t.Fatal("a program answered the question")
+	}
+	program = false
 	click(find("Block"))
 	answered(c, false)
 	win.awaitHistory(t.Context())
@@ -290,6 +301,13 @@ func TestPermissionOfDevices(t *testing.T) {
 	if got := may.Answer(site, content.Camera); got != "denied" || stopped != 2 {
 		t.Errorf("switched off: %s, %d stopped", got, stopped)
 	}
+	win.ensureFetcher().Automated = func(time.Time) bool { return true }
+	frame()
+	click(tab.info.at, content.Camera)
+	if got := may.Answer(site, content.Camera); got != "denied" {
+		t.Errorf("a program switched it on: %s", got)
+	}
+	win.ensureFetcher().Automated = nil
 	ended()
 	frame()
 	if tab.info.inUse != "" {

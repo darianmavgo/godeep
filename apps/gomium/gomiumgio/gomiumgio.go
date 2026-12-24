@@ -170,6 +170,7 @@ type Tab struct {
 	asked         questions
 	info          siteInfo // what its site may use
 	downloadToast downloadToastState
+	downloads     downloadLimits
 	popups        popupBar
 	behind        atomic.Bool // another tab is shown
 	shownAt       time.Time   // when it was last the one shown
@@ -321,6 +322,9 @@ func (w *Tab) navigate(target string, push bool) {
 	if push {
 		w.push(target, w.newDoc())
 	}
+	if w.from == nil && push {
+		w.downloads.clear()
+	}
 	past := w.past()
 	sentBy := w.referral(push)
 	ctx, load := w.begin()
@@ -362,6 +366,7 @@ func (w *Tab) navigate(target string, push bool) {
 // receive takes the pages that have come and the ends of their loads, and gives
 // the page to its load when that waits for it.
 func (w *Tab) receive() {
+	w.tellSaved()
 	for {
 		select {
 		case l := <-w.pages:
@@ -448,6 +453,7 @@ func (w *Tab) showPage(l loaded) {
 	}
 	w.before = nil
 	w.leavePage()
+	w.downloads.left()
 	w.usedPage()
 	w.keepPlace()
 	w.web.reset()
@@ -604,7 +610,9 @@ func (w *Tab) keys(gtx layout.Context) {
 			w.ResetZoom()
 		case key.NameEscape:
 			if w.asked.shown != nil {
-				w.answer("")
+				if !w.win.driven() {
+					w.answer("")
+				}
 				continue
 			}
 			if w.info.open {
@@ -695,6 +703,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 }
 
 func (w *Tab) reload() {
+	w.downloads.clear()
 	if w.at < len(w.history) {
 		w.navigate(w.history[w.at], false)
 	}

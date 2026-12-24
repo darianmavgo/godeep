@@ -460,7 +460,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 						return res
 					}
 				}
-				if !p.NewTab && p.elsewhere(cur, "", abs, nil) {
+				if p.NewTab && p.saves(cur, abs) || !p.NewTab && p.elsewhere(cur, "", abs, nil) {
 					return res
 				}
 				res.Navigate, res.From = abs, p.Referral(abs, cur)

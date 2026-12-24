@@ -138,7 +138,9 @@ func (p *Page) soundGiven() bool { return p.above == nil || p.given }
 
 // use1 notes that the user has just used p.
 func (p *Page) use1() {
-	p.usedAt.Store(time.Now().UnixNano())
+	now := time.Now().UnixNano()
+	p.usedAt.Store(now)
+	p.lastUsed.Store(now)
 	p.everUsed.Store(true)
 }
 
