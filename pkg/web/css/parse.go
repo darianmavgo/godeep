@@ -998,7 +998,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"scroll-timeline", "scroll-timeline-name", "scroll-timeline-axis",
 		"view-timeline", "view-timeline-name", "view-timeline-axis", "view-timeline-inset":
 		expandTimeline(prop, val, imp, order, out)
-	case "font-feature-settings", "-webkit-font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
+	case "font-variation-settings", "font-optical-sizing", "font-stretch", "font-feature-settings", "-webkit-font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
 		if parseWide(val) == notWide && !strings.Contains(val, "var(") {
 			if _, ok := FontValue(prop, val); !ok {
 				return
@@ -1281,7 +1281,7 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 		emit("font-size", size, imp, order, out)
 		emit("line-height", "normal", imp, order, out)
 		emit("font-family", family, imp, order, out)
-		plainFont("normal", imp, order, out)
+		plainFont("normal", "normal", imp, order, out)
 		return
 	}
 	// Split tokens while keeping quoted font family names intact.
@@ -1294,7 +1294,7 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 	sizeIdx := -1
 	sizeVal := ""
 	lhVal := "normal"
-	caps := "normal"
+	caps, wide := "normal", "normal"
 
 	for i, tok := range toks {
 		low := strings.ToLower(tok)
@@ -1329,9 +1329,10 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 			weightVal = low
 		case "small-caps":
 			caps = low
-		case "normal", "ultra-condensed", "extra-condensed", "condensed",
+		case "normal":
+		case "ultra-condensed", "extra-condensed", "condensed",
 			"semi-condensed", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded":
-			// valid pre-size keywords
+			wide = low
 		}
 	}
 	if sizeIdx < 0 || sizeIdx+1 >= len(toks) {
@@ -1343,7 +1344,7 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 	emit("font-size", sizeVal, imp, order, out)
 	emit("line-height", lhVal, imp, order, out)
 	emit("font-family", familyVal, imp, order, out)
-	plainFont(caps, imp, order, out)
+	plainFont(caps, wide, imp, order, out)
 }
 
 func isFontSizeToken(tok string) bool {

@@ -7,9 +7,15 @@ import (
 
 // FontFace is an @font-face rule: a font a page brings along.
 type FontFace struct {
-	Family               string // in lower case
-	Name                 string // as it is written
-	MinWeight, MaxWeight int    // the same unless the font is variable
+	Family               string  // in lower case
+	Name                 string  // as it is written
+	MinWeight, MaxWeight int     // the same unless the font is variable
+	AnyWeight            bool    // nothing is said of it: those that a variable font has
+	AnyStyle             bool    // the same of its style
+	MinSlope, MaxSlope   float64 // how far it leans, in degrees
+	Axes                 string  // font-variation-settings
+	Stretch              string  // font-stretch as it is written
+	MinWide, MaxWide     float64 // font-stretch in percent, 0: nothing is said
 	Italic               bool
 	URLs                 []string  // of the formats we read, in order of preference
 	Ranges               [][2]rune // the characters it is for; none: all
@@ -69,7 +75,7 @@ func fontFaces(s string, media func(string) bool) []FontFace {
 }
 
 func parseFontFace(body string) (FontFace, bool) {
-	f := FontFace{MinWeight: 400, MaxWeight: 400}
+	f := FontFace{MinWeight: 400, MaxWeight: 400, AnyWeight: true, AnyStyle: true}
 	for _, d := range splitSemi(body) {
 		k, v, _ := strings.Cut(d, ":")
 		v = strings.TrimSpace(v)
@@ -80,10 +86,34 @@ func parseFontFace(body string) (FontFace, bool) {
 		case "font-style":
 			v = strings.ToLower(v)
 			f.Italic = strings.HasPrefix(v, "italic") || strings.HasPrefix(v, "oblique")
+			w := strings.Fields(v)
+			if f.AnyStyle = len(w) == 0 || w[0] == "auto"; f.Italic {
+				f.MinSlope, f.MaxSlope = 14, 14
+			}
+			if len(w) > 1 {
+				from, ok := parseAngle(w[1])
+				to, ok2 := parseAngle(w[len(w)-1])
+				if ok && ok2 {
+					f.MinSlope, f.MaxSlope = min(from, to), max(from, to)
+				}
+			}
 		case "font-weight":
 			if w := strings.Fields(strings.ToLower(v)); len(w) > 0 {
+				f.AnyWeight = w[0] == "auto"
 				f.MinWeight = faceWeight(w[0])
 				f.MaxWeight = max(faceWeight(w[len(w)-1]), f.MinWeight)
+			}
+		case "font-stretch":
+			if w := strings.Fields(v); len(w) > 0 {
+				from, ok := fontWide(w[0])
+				to, ok2 := fontWide(w[len(w)-1])
+				if ok && ok2 {
+					f.MinWide, f.MaxWide, f.Stretch = min(from, to), max(from, to), v
+				}
+			}
+		case "font-variation-settings":
+			if tags, values, ok := fontAxes(v); ok {
+				f.Axes = axesText(tags, values)
 			}
 		case "unicode-range":
 			f.Ranges = unicodeRanges(v)

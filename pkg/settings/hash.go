@@ -275,6 +275,28 @@ func (c HashCache) Delete(ctx context.Context, key string) error {
 	})
 }
 
+// hashDropIn removes the entries whose key which picks, and says which slots
+// are free now.
+func hashDropIn(db *sqlite3.Conn, which func(key string) bool) (went []int64, err error) {
+	size := int64(0)
+	// The key comes before the value in a row, which isn't read.
+	if err := each(db, "SELECT hash, key, size FROM hash", func(st *sqlite3.Stmt) {
+		if which(st.ColumnText(1)) {
+			went = append(went, st.ColumnInt64(0))
+			size += st.ColumnInt64(2)
+		}
+	}); err != nil || len(went) == 0 {
+		return nil, err
+	}
+	for _, h := range went {
+		if err := execInts(db, "DELETE FROM hash WHERE hash = ?", h); err != nil {
+			return nil, err
+		}
+	}
+	_, err = addTotal(db, -int64(len(went)), -size)
+	return went, err
+}
+
 // Clear empties the table.
 func (c HashCache) Clear(ctx context.Context) error {
 	return c.s.tx(ctx, true, func(db *sqlite3.Conn) error {

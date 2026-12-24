@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"gioui.org/io/key"
-
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -27,22 +25,6 @@ const (
 	downloadsDo   = DownloadsURL + "/" // and what: open, show, remove (with id), clear
 	downloadsMost = 1000
 )
-
-// downloadsKey is Ctrl+J, or Cmd+Shift+J on a Mac.
-var downloadsKey = func() key.Filter {
-	if onMac {
-		return key.Filter{Name: "J", Required: key.ModShortcut | key.ModShift}
-	}
-	return key.Filter{Name: "J", Required: key.ModShortcut}
-}()
-
-// downloadsKeys are the same for a menu.
-var downloadsKeys = func() string {
-	if onMac {
-		return "Ctrl+Shift+J" // keysText makes it Cmd
-	}
-	return "Ctrl+J"
-}()
 
 // Copied from Chromium (BSD-style license, The Chromium Authors).
 const (
