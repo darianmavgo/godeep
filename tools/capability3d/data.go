@@ -397,8 +397,8 @@ func canonicalMilestones() []Milestone {
 		{
 			ID: "x04_sqlite3", Axis: "X", SortOrder: 4, Pct: 22, X: 22, Y: 0, Z: 0, LogoKey: "sqlite",
 			Name: "SQLite3 Databases (Tables, Views & Queries)", ShortLabel: "SQLite3 Inspector",
-			Category: "Databases", Status: "native_verified", Package: "pkg/sqlvfs, apps/gomium, apps/gotable",
-			SpecOrMIME: "application/vnd.sqlite3", Evidence: "TestSQLite passed on Mac SSD 12-05; Gomium/GoTable render DBs",
+			Category: "Databases", Status: "native_verified", Package: "pkg/sqlvfs, apps/sqliter",
+			SpecOrMIME: "application/vnd.sqlite3", Evidence: "TestSQLite passed on Mac SSD 12-05; Sqliter shows DBs",
 			Notes: "Pure-Go SQLite3 reader/renderer inspecting schemas, views, and live table rows.",
 		},
 		{

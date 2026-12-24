@@ -103,7 +103,7 @@ Everything godeep draws looks like its Settings window: a page in the style's ba
 
 Who draws with it:
 
-- **Gio apps**: `pkg/panel` (theme, sidebar, rows, cards, titles, buttons, fields, switches). Settings, Bluetooth, Files, Search, Screenshots and GoTable are made of it; Doc and Gomium take their colors from `panel.Look`. A new app uses `pkg/panel`; it doesn't define its own colors or buttons. (Web pages in Gomium keep a proportional face and plain text color: they aren't godeep's UI.)
+- **Gio apps**: `pkg/panel` (theme, sidebar, rows, cards, titles, buttons, fields, switches). Settings, Bluetooth, Files, Search, Screenshots and Sqliter are made of it; Doc and Gomium take their colors from `panel.Look`. A new app uses `pkg/panel`; it doesn't define its own colors or buttons. (Web pages in Gomium keep a proportional face and plain text color: they aren't godeep's UI.)
 - **Menus** (`kernel/wm/menu.go`: System Panel, the bar's menus, quit, screenshot, cheat sheet): `Manager.SetMenu(ctx, title, lines, hot)`. An empty line starts another card, a tab splits a line into two columns, a line ending in a colon is a heading, and `hot` lines are tinted under the pointer. Menus too tall for the screen go to two columns.
 - **Notices** (`toast.go`) are cards.
 - **Terminals**: table headers, stripes, rules and the selection.

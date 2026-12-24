@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-695 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+697 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -72,6 +72,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | QR code sign-in (Facebook) | 2026-12-23 18:34 |  |  | Assigning an address to window.location (also location, self.location, top.location) goes there: it replaced the location object with a string and went nowhere, so Facebook's QR login stopped without an error after the code was approved. On the Mac (c10a0f20) a page that assigns window.location goes to the new address. Tests: TestAssignToLocation, TestSignInApprovedOnAnotherDevice. Not tested with a real Facebook sign-in; needs Darian's account and phone |
 | Streaming answers | 2026-12-23 23:56 |  |  | fetch and XMLHttpRequest get the head and each part of an answer as they arrive, compared with Chrome on a local server; statusText, AbortError, resource timing entries. Not seen on Parallels or the Mac; PerformanceObserver and other resources have no entries yet |
 | URL parsing | 2026-12-23 19:24 |  |  | URL and URLSearchParams follow the WHATWG rules, checked against Chrome. Left: Windows drive letters and backslashes in other schemes |
+| Upright videos | 2026-12-24 02:47 | n/a |  | Pages may play videos up to 1080x1920 at 60 pictures a second; the limit was a height of 1088, which left Shorts at 480 across. By its code the Mac's decoder takes that size. Not tested on the Mac; needs TestAVD, which has two upright H.264 clips now, and a Short |
 | VP9 off for pages on the Mac | 2026-12-24 02:42 | n/a |  | Pages are told VP9 isn't supported and a VP9 file or stream ends in an error before the hardware decoder, since the Mac reset itself twice while playing it; settings set pkg.godeep/apps/gomium vp9 true turns it on for new windows. Tested on Windows, not seen on the Mac; needs the cause of the resets |
 | Web component callbacks | 2026-12-23 22:27 |  |  | callbacks run when a change is done, element by element, as Chrome does (TestElementReactions): the saved YouTube video page builds Chrome's 3893 elements, with its Subscribed button; not checked on live YouTube or the Mac |
 | WebRTC hardware MediaBridge and inline <video> playback | 2026-12-21 07:42 |  |  | Wired BindWebRTC (isp.Camera, aop.Mic, macaudio.Card -> webrtc.MediaBridgeConfig) into Gomium/content.Options auto-binding on JS RTCPeerConnection, added <video> dark poster + centered play badge in pkg/web/paint, and routed <video>/YouTube card clicks via OnVideo into GoDeep hardware AVD player; 3x paint/webrtc/gomium tests, nofakes, go vet, and applem1 build pass |
@@ -203,6 +204,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| GoTable's place | 2026-12-24 02:46 |  |  | GoTable (apps/gotable, cmd/gotable) is gone; gotable opens Sqliter, on a host and in the shell. What GoTable could and Sqliter can't: keep more than 10,000 rows of a statement's result, keep a transaction or temporary table from one run to the next, open a file that doesn't end in .db, .sqlite or .sqlite3. Not seen on the Mac. |
 | SQL, filter and editing | 2026-12-24 01:16 |  |  | The filter's caret stays where it is after Enter. A click on a cell shows its whole text under the table, and a name that isn't there can be made a new database. Filter, whole cell and SQL seen on the Mac (92d9dd11), the caret not yet. GoTable is still there. |
 | SQLite tables in a window | 2026-12-23 23:04 |  | 2026-12-23 23:36 | Sqliter: the Banquet addresses and table view that were in Gomium, as an app with its own window, menu entry and shell command; Files, open, browse and gomium FILE.db lead there. Window test with a real input router (TestWindow). Not run in the desktop on Parallels; no race detector on this PC. GoTable's SQL box and filter are still to be folded in. Mac, 6e2afb83: .db and .sqlite opened from the desktop's Files; next page, sorting both ways and switching tables worked (0.7 to 2.4 ms); in the launcher. 93a205cd: it also opens from a terminal and from a Files window started with files. |
 
