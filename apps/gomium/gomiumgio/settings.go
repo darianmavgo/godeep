@@ -94,6 +94,13 @@ func isSettings(at string) bool {
 	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL
 }
 
+func settingsPalette(light bool) settingsColors {
+	if light {
+		return settingsColors{"#ffffff", "#1f1f1f", "#474747", "#ffffff", "#e3e3e3", "#747775", "#f2f2f2", "#d3e3fd", "#0b57d0", "#ffffff", "#e3e3e3", "#747775", "#f2f2f2"}
+	}
+	return settingsColors{"#191b1f", "#e3e3e3", "#c7c7c7", "#22242a", "#383a3f", "#6b6d73", "#22242a", "#22242a", "#a8c7fa", "#062e6f", "#4a4d55", "#8e9099", "#2f3239"}
+}
+
 func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool) string {
 	if at == SettingsURL {
 		at = appearanceURL
@@ -104,10 +111,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool) string
 		Sub   bool
 		Menu  []settingsRow
 		Rows  []settingsRow
-	}{C: settingsColors{"#191b1f", "#e3e3e3", "#c7c7c7", "#22242a", "#383a3f", "#6b6d73", "#22242a", "#22242a", "#a8c7fa", "#062e6f", "#4a4d55", "#8e9099", "#2f3239"}, Sub: true}
-	if light {
-		d.C = settingsColors{"#ffffff", "#1f1f1f", "#474747", "#ffffff", "#e3e3e3", "#747775", "#f2f2f2", "#d3e3fd", "#0b57d0", "#ffffff", "#e3e3e3", "#747775", "#f2f2f2"}
-	}
+	}{C: settingsPalette(light), Sub: true}
 	for _, it := range [][3]string{{"Appearance", appearanceURL, iconPalette}, {"Search engine", SearchEnginesURL, iconSearch}, {"On startup", startupURL, iconPower}} {
 		d.Menu = append(d.Menu, settingsRow{Name: it[0], To: template.URL(it[1]), Icon: it[2], On: it[1] == at})
 		if it[1] == at {

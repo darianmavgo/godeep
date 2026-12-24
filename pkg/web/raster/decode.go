@@ -33,7 +33,7 @@ func Decode(b []byte) (img image.Image, format string, err error) {
 		}
 	}()
 	if isSVG(b) {
-		s, err := NewSVG(b, color.NRGBA{A: 255}, 0, 0)
+		s, err := NewSVG(ownViewBox(b), color.NRGBA{A: 255}, 0, 0)
 		if err != nil {
 			return nil, "", err
 		}

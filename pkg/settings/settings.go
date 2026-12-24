@@ -756,6 +756,8 @@ var migrations = []string{
 	webSitesSchema,
 	// web_icon_pages: which pages have which icon (web.go).
 	iconPagesSchema,
+	// web_download_sites: which site led to a download (webdownloads.go).
+	webDownloadsSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
