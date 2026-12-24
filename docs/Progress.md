@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-883 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+884 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -996,6 +996,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | injected keys reach terminals | 2026-12-23 19:32 |  | 2026-12-23 19:47 | On the Mac all 30 sent keys appeared in a terminal. Keys sent over GoOutside (Key, and the remote desktop's) also type their bytes, as a keyboard's do. Which bytes is host-tested; |
 | native link | 2026-12-15 11:59 | n/a |  | TestNativeConnectivity dialed 192.168.1.61:5640 from this Windows dev station and read proc:/version: godeep 0.1.0 godeep/arm64 go1.27.4 GOMAXPROCS=10. go test -tags gooutside -run TestNativeConnectivity ./tests/gooutside/. A hosted peer is rejected. |
 | remote desktop | 2026-12-09 19:25 |  |  | The GoOutside viewer (127.0.0.1:5645) shows StreamDesktop frames and sends a click back, scaled to the screen. Windows GoDeep Screen page connects and displays the frame. Host tests: a click is delivered over QUIC and the viewer scales it. Not shown against the Mac from this PC. Not run on Parallels or a native boot. |
+| server keeps its key | 2026-12-24 12:58 |  |  | The server on :5640 shows the device's identity from godeep.db at every start. It never waits for the database: it begins with a temporary key and keeps it, with a line in the log, if the identity can't be read, made or is damaged. On Windows an older client connects as before, and a restart shows the same key. The settings command hides the private key. Not run on the Mac or Parallels. Left: clients that remember the key. |
 
 ## `pkg/hostipc`
 

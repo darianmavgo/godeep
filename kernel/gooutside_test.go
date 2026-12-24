@@ -83,7 +83,7 @@ func TestGoOutsideFallbackOnAddrInUse(t *testing.T) {
 		tab := proc.NewTable()
 		log := klog.New(nil, 0)
 		env := sh.Env{Table: tab, Net: hostnet.Net{}, Log: log}
-		p := startGoOutside(pctx, tab, nil, env, "127.0.0.1:5640", true, nil, &input.Broadcaster{}, nil)
+		p := startGoOutside(pctx, tab, nil, env, "127.0.0.1:5640", true, nil, &input.Broadcaster{}, nil, "")
 
 		deadline := time.Now().Add(3 * time.Second)
 		for !strings.Contains(string(log.Bytes()), "gooutside: listening on udp 127.0.0.1:") {
@@ -113,7 +113,7 @@ func TestGoOutsideFallbackOnAddrInUse(t *testing.T) {
 		tab := proc.NewTable()
 		log := klog.New(nil, 0)
 		env := sh.Env{Table: tab, Net: hostnet.Net{}, Log: log}
-		p := startGoOutside(pctx, tab, nil, env, "127.0.0.1:5640", false, nil, &input.Broadcaster{}, nil)
+		p := startGoOutside(pctx, tab, nil, env, "127.0.0.1:5640", false, nil, &input.Broadcaster{}, nil, "")
 		err := p.Wait(ctx)
 		if !errors.Is(err, cap.ErrAddrInUse) {
 			t.Fatalf("gooutside exit err = %v, want cap.ErrAddrInUse; log:\n%s", err, log.Bytes())

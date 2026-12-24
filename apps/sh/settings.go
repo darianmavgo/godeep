@@ -173,7 +173,7 @@ func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 			if tgt == "" {
 				tgt = "(all)"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Key, tgt, it.Value, it.Updated.Format("2006-01-02 15:04"))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Key, tgt, shownValue(args[1], it.Key, it.Value), it.Updated.Format("2006-01-02 15:04"))
 		}
 		return tw.Flush()
 	case args[0] == "set" && len(args) >= 4 && forT != nil && settings.ScopeOf(args[1]) == settings.ForAll:
@@ -187,7 +187,7 @@ func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		}
 		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 		for _, it := range items {
-			fmt.Fprintf(tw, "%s\t%s\t%s\n", it.Key, it.Value, it.Updated.Format("2006-01-02 15:04"))
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", it.Key, shownValue(args[1], it.Key, it.Value), it.Updated.Format("2006-01-02 15:04"))
 		}
 		return tw.Flush()
 	case args[0] == "get" && len(args) == 3:
@@ -198,7 +198,7 @@ func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		if !ok {
 			return fmt.Errorf("settings: no %s in %s", args[2], args[1])
 		}
-		fmt.Fprintf(out, "%s\n", it.Value)
+		fmt.Fprintf(out, "%s\n", shownValue(args[1], args[2], it.Value))
 		return nil
 	case args[0] == "set" && len(args) >= 4:
 		return st.Put(ctx, args[1], args[2], settingsValue(strings.Join(args[3:], " ")))
@@ -258,6 +258,14 @@ func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		return nil
 	}
 	return errors.New(settingsUsage)
+}
+
+// shownValue is a value as the lists show it: a private key only by what it is.
+func shownValue[V ~string | ~[]byte](ns, key string, v V) string {
+	if ns == settings.GoShareConfig && key == "identity" {
+		return `"(this device's private key)"`
+	}
+	return string(v)
 }
 
 // settingsCache is `settings cache …`: the blob cache table.
