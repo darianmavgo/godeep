@@ -704,6 +704,7 @@
       return form;
     }
   }
+  _int.__bodies = { take, bodyUsed };
   const setBody = (o, body) => {
     define(o, "_used", false);
     define(o, "_body", body);
@@ -726,6 +727,7 @@
       if (/^(delete|get|head|options|post|put)$/i.test(m)) m = m.toUpperCase();
       r.method = m;
       for (const k in requestDefaults) r[k] = init[k] !== undefined ? init[k] : from ? from[k] : requestDefaults[k];
+      if (r.mode === "navigate" && from && arguments[1]) r.mode = "same-origin";
       r.signal = init.signal !== undefined ? init.signal : from ? from._r.signal : null;
       r.headers = new Headers(init.headers !== undefined ? init.headers : from ? from.headers : undefined);
       define(this, "_r", r);
@@ -740,12 +742,13 @@
     get method() { return this._r.method; }
     get headers() { return this._r.headers; }
     get signal() { return this._r.signal || (this._r.signal = new AbortController().signal); }
-    get destination() { return ""; }
+    get destination() { return this._r.destination || ""; }
     get duplex() { return "half"; }
     clone() {
       const body = copyBody(this);
       const c = new Request(this.url, { ...this._r, headers: this.headers });
       c._r.blob = this._r.blob;
+      c._r.destination = this._r.destination;
       c._body = body;
       return c;
     }

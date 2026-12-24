@@ -93,9 +93,11 @@ type Options struct {
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
-	Hidden              bool // the page opens in a tab behind another
-	Opaque              bool // a sandbox whose origin is no other's
-	IframeDepth         int  // nesting guard for sub-frame loading
+	clientID            string     // see Page.clientID
+	control             *swVersion // the service worker of the page it inherits from
+	Hidden              bool       // the page opens in a tab behind another
+	Opaque              bool       // a sandbox whose origin is no other's
+	IframeDepth         int        // nesting guard for sub-frame loading
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -189,9 +191,9 @@ type Page struct {
 	answers             map[int]*answer // to scripts' requests under way; the page's goroutine only
 	wsMu                sync.Mutex
 	wsConns             map[int]*ws.Conn
-	swMu                sync.Mutex
-	nextSWID            int
-	sws                 map[int]*serviceWorker
+	sw                  atomic.Pointer[swHub] // set once p is one of its clients
+	clientID            string                // what service workers call p
+	unseen              atomic.Bool           // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
 	soundDelay          time.Duration
@@ -642,6 +644,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		opaque:              opt.Opaque,
 		charset:             opt.Charset,
+		clientID:            opt.clientID,
 		spawn:               spawner(opt.Spawn),
 	}
 	out.load = ctx
@@ -667,6 +670,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	head := doc.First("head")
 	out.bodyPolicy = metaPolicy(doc, head)
 	out.docNow()
+	out.unseen.Store(opt.Hidden)
+	out.enterSW("window", opt.control)
 	out.Title, _ = doc.Title()
 	type sheetItem struct {
 		node   *dom.Node
@@ -1168,7 +1173,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}
-	res, err := p.fetcher.Do(p.withTop(ctx), fetch.Request{
+	res, err := p.do(ctx, fetch.Request{
 		Method:          http.MethodGet,
 		URL:             abs.String(),
 		Header:          hdr,

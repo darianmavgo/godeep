@@ -134,3 +134,20 @@ func godeepPreemptOne(pp *p) {
 		godeep.Preempt(mp.procid)
 	}
 }
+
+// godeepLeaveP is godeep.LeaveP: called on a core that died of a fatal error
+// and only spins from now on.
+func godeepLeaveP() {
+	systemstack(func() {
+		// No collection may start, and one that runs can't end (it would
+		// scan the stack this core ran on): nobody is to help with it.
+		memstats.enablegc = false
+		atomic.Store(&gcBlackenEnabled, 0)
+		mp := getg().m
+		if mp.p == 0 {
+			return
+		}
+		mp.mallocing = 0
+		handoffp(releasep())
+	})
+}

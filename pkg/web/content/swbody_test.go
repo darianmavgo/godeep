@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,7 +23,8 @@ func TestServiceWorkerKeepsBytes(t *testing.T) {
 		switch r.URL.Path {
 		case "/sw.js":
 			w.Header().Set("Content-Type", "text/javascript")
-			_, _ = io.WriteString(w, `addEventListener("fetch", (e) => {
+			_, _ = io.WriteString(w, `addEventListener("activate", (e) => e.waitUntil(clients.claim()));
+			addEventListener("fetch", (e) => {
 				if (e.request.url.includes("/new")) e.respondWith(fetch(new Request(e.request)));
 				else if (e.request.url.includes("/api")) e.respondWith(fetch(e.request));
 			});`)
@@ -41,6 +43,7 @@ func TestServiceWorkerKeepsBytes(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = io.WriteString(w, `<body>-<script>(async () => {
 				await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready;
+				if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", r));
 				const out = [];
 				for (const to of ["/api", "/new", "/plain"]) {
 					const zip = new Blob(['{"id":"é"}']).stream().pipeThrough(new CompressionStream("gzip"));
@@ -60,7 +63,7 @@ func TestServiceWorkerKeepsBytes(t *testing.T) {
 	defer p.Close()
 	const back = "200,basic,0 255 128 13 10 195"
 	text := "-"
-	for end := time.Now().Add(10 * time.Second); text == "-" && time.Now().Before(end); time.Sleep(15 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); strings.HasPrefix(text, "-") && time.Now().Before(end); time.Sleep(15 * time.Millisecond) {
 		p.Tick()
 		text = p.Doc.First("body").TextContent()
 	}

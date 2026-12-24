@@ -408,7 +408,7 @@ func (p *Page) Close() error {
 	for _, c := range conns {
 		_ = c.Close(1001, "page closed")
 	}
-	p.closeServiceWorkers()
+	p.leaveSW()
 	p.closeMedia()
 	if p.rtc != nil {
 		p.rtc.Close()
@@ -480,7 +480,7 @@ func (p *Page) EnsureJS() error {
 		if !p.motions.heard || !p.stylesDirty || p.Styles == nil {
 			return false
 		}
-		p.settleStyles()
+		p.settleStyles(nil)
 		return true
 	}
 	if err := rt.RunPrelude(); err != nil {
@@ -1889,20 +1889,24 @@ func (p *Page) view() layout.View {
 	return layout.View{Top: p.scrollY, H: h}
 }
 
-// settleStyles brings the styles up to date for a script that asks for one,
-// which takes a layout if they depend on it.
-func (p *Page) settleStyles() {
+// settleStyles brings the styles up to date for a script that asks for one of
+// what is in n, or any if n is nil, which takes a layout if they depend on it.
+func (p *Page) settleStyles(n *dom.Node) {
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
-	if p.styler != nil && len(p.styler.Containers()) > 0 && (p.boxDirty || p.lastBox == nil) {
+	if p.styler != nil && (p.boxDirty || p.lastBox == nil) && (n == nil && len(p.styler.Containers()) > 0 || p.styler.InContainer(n)) {
 		p.ensureBox()
 	}
 }
 
 // ComputedStyle returns a computed CSS property string for n.
 func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
-	p.settleStyles()
+	in := n.Parent
+	if in == nil {
+		in = n
+	}
+	p.settleStyles(in)
 	st := p.Styles[n]
 	if st == nil {
 		st = css.Initial()
@@ -1926,7 +1930,7 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 // ComputedPart is ComputedStyle for the pseudo-element ::before or ::after of
 // n.
 func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
-	p.settleStyles()
+	p.settleStyles(n)
 	st := p.Styles[n].Part(pseudo)
 	if st == nil {
 		if prop == "content" {
@@ -2480,29 +2484,20 @@ func (p *Page) hostCall(a []any) (any, error) {
 				delete(p.fetchCancels, id)
 				p.fetchMu.Unlock()
 			}()
-			var res *fetch.Response
-			var err error
-			if sw := p.matchServiceWorker(resolvedURL); sw != nil {
-				if swRes, handled := sw.handleFetch(fetchCtx, method, resolvedURL, fetchMode, creds, reqHeader, bodyBytes); handled {
-					res, err = swRes, nil
-				}
-			}
 			streamed := false
-			if res == nil {
-				res, err = p.fetcher.Do(p.withTop(fetchCtx), fetch.Request{
-					Method:          method,
-					URL:             resolvedURL,
-					Header:          reqHeader,
-					Body:            bodyBytes,
-					Credentials:     creds,
-					Redirect:        redirect,
-					InitiatorOrigin: initiatorOrigin,
-					Mode:            fetchMode,
-					Dest:            "empty",
-					OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
-					OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
-				})
-			}
+			res, err := p.do(fetchCtx, fetch.Request{
+				Method:          method,
+				URL:             resolvedURL,
+				Header:          reqHeader,
+				Body:            bodyBytes,
+				Credentials:     creds,
+				Redirect:        redirect,
+				InitiatorOrigin: initiatorOrigin,
+				Mode:            fetchMode,
+				Dest:            "empty",
+				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
+				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
+			})
 			var bad *fetch.StatusError // an answer, whatever its status, is not a failure
 			failed := err != nil && (res == nil || !errors.As(err, &bad))
 			if !streamed && !failed {
@@ -2562,7 +2557,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "sw":
-		return p.handleSWOp(a[1:])
+		return p.swHost(a[1:])
 	case "worker":
 		return p.workerHost(a[1:])
 	case "port":
@@ -2989,14 +2984,15 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		if ref := referrer; ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
-		res, err := p.fetcher.Do(p.withTop(ctx), fetch.Request{
+		client := newClientID()
+		res, err := p.open(ctx, fetch.Request{
 			Method:          http.MethodGet,
 			URL:             targetURL,
 			Header:          reqHeader,
 			InitiatorOrigin: parentOrigin,
 			Mode:            "navigate",
 			Dest:            "iframe",
-		})
+		}, client)
 		dur := time.Since(start)
 		if err != nil || res == nil {
 			errMsg := ""
@@ -3035,7 +3031,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 				Bytes:      len(res.Body),
 			})
 		})
-		source := frameSource{url: finalURL, origin: iframeOrigin}
+		source := frameSource{client: client, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if xml {
 			source.header = http.Header{"Content-Type": res.Header["Content-Type"]}
