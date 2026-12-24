@@ -20,6 +20,7 @@
   _int.__aim = g.__aim;
   _int.__isFar = g.__isFar;
   _int.__farNode = g.__farNode;
+  _int.__take = g.__take;
   _int.__engineGlobals = engineGlobals;
   define(g, "window", g);
   define(g, "self", g);

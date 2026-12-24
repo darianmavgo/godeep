@@ -149,6 +149,13 @@ func (d *DOM) registerWrappers() {
 		}
 		return value.Value{}, nil
 	})
+	// __take makes a node of a frame one of this page.
+	iso.RegisterHostFunc("__take", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) > 0 && len(d.bridges) > 0 {
+			d.take(ctx, a[0])
+		}
+		return value.Value{}, nil
+	})
 	// __holdNodes returns an object that keeps the nodes with the given ids.
 	iso.RegisterHostFunc("__holdNodes", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		var l []*dom.Node
