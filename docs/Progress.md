@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-979 capabilities of 162 drivers and subsystems: 268 confirmed native, 10 seen on Parallels.
+980 capabilities of 162 drivers and subsystems: 268 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1287,6 +1287,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | cascade layers and shorthands with variables | 2026-12-23 14:54 |  |  | @layer order, shorthands made of variables, mod(), round() and the like, and monospace text at 13 px. GitHub's colours and heading sizes are Chrome's. Not yet seen on Parallels or the Mac |
 | clip-path path() | 2026-12-24 03:45 |  |  | clip-path takes path(), url(#id) of a clipPath in the page and the nonzero rule of polygon(); 12 shapes confirmed against Chromium 149 on a PC |
 | column-rule and text-align-last | 2026-12-24 03:24 |  |  | Lines between columns and the last line's own alignment. A box taller than its column doesn't go on in the next one, so no line is drawn then |
+| computed values as Chromium writes them | 2026-12-24 17:20 | n/a | n/a | Computed styles of about 1,560 more declarations are Chromium 162's: flow-start, matrix() for a transform that moves nothing, transition and animation lists without a running one, transparent outlines, z-index beyond six digits, names of fonts, grid tracks in pixels, -webkit- names. display: -webkit-box is laid out as a flex box by its own old properties, and clamps lines only if vertical. gapcheck counts 20,561 of 34,223 (19,292 before); left: 10,709 invalid declarations taken, percentage gaps, old boxes with inline children |
 | container queries | 2026-12-23 23:20 | n/a |  | @container with names, sizes, not/and/or and one in another, container-type and container-name, and lengths in cqw, cqh, cqi, cqb, cqmin and cqmax; 63 boxes are where Chrome has them. The page is laid out again when a container's room changes an answer. Left: style() queries, em in a query is always 16 px. |
 | counter styles | 2026-12-24 03:52 |  |  | All 62 counter styles of Chromium and @counter-style: Hebrew, Georgian, Chinese and so on; 27 styles with 21 numbers each confirmed against Chromium 149 on a PC. CSSCounterStyleRule for scripts is left |
 | cssRules leaves out unknown selectors | 2026-12-24 12:31 |  |  | rules whose pseudo-classes or pseudo-elements Chromium 162 doesn't know aren't in cssRules and can't be inserted, and :before is listed as ::before (KnownRule). The names come from Chromium's css_selector.cc; they weren't compared with a running Chromium 162 yet, which gave no answer while the PC was busy |

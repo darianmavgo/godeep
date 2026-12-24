@@ -253,6 +253,12 @@ const (
 	propPerspectiveOrigin
 	propTransformStyle
 	propBackface
+	propOldOrient
+	propOldDirection
+	propOldPack
+	propOldAlign
+	propOldFlex
+	propOldOrder
 	propCount // must remain <= 256 for [4]uint64 bitmask
 )
 
@@ -427,6 +433,12 @@ var propByName = map[string]propID{
 	"white-space":                propWhiteSpace,
 	"text-overflow":              propTextOverflow,
 	"-webkit-line-clamp":         propLineClamp,
+	"-webkit-box-orient":         propOldOrient,
+	"-webkit-box-direction":      propOldDirection,
+	"-webkit-box-pack":           propOldPack,
+	"-webkit-box-align":          propOldAlign,
+	"-webkit-box-flex":           propOldFlex,
+	"-webkit-box-ordinal-group":  propOldOrder,
 	"overflow-wrap":              propOverflowWrap,
 	"word-break":                 propWordBreak,
 	"letter-spacing":             propLetterSpacing,
@@ -668,7 +680,7 @@ func preparseDecl(prop, val string) *declParsed {
 		}
 	case propPointerEvents:
 		switch p := strings.ToLower(strings.TrimSpace(val)); p {
-		case "none", "auto":
+		case "none", "auto", "visible", "fill", "all", "stroke", "painted", "visiblepainted", "visiblefill", "visiblestroke", "bounding-box":
 			dp.strVal = p
 		}
 	case propTransform, propTransformOrigin, propTranslate, propRotate, propScale:
@@ -752,8 +764,8 @@ func normalizeDisplay(v string) string {
 		"table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group", "table-caption", "table-column", "table-column-group",
 		"list-item", "contents":
 		return d
-	case "flow-root", "-webkit-box":
-		return d // see FlowRoot, LineClamp
+	case "flow-root", "-webkit-box", "-webkit-inline-box":
+		return d // see FlowRoot, OldBox
 	case "-webkit-flex":
 		return "flex"
 	case "-webkit-inline-flex":

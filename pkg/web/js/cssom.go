@@ -558,7 +558,7 @@ func cssomInteger(auto, positive bool) cssomChecker {
 		if !ok || f != math.Trunc(f) || strings.ContainsAny(low, ".eE") || (positive && f < 1) {
 			return "", false
 		}
-		return cssomFormatNumber(f), true
+		return strconv.Itoa(int(max(math.MinInt32, min(f, math.MaxInt32)))), true
 	}
 }
 

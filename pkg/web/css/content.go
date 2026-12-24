@@ -184,7 +184,7 @@ func quoteMarks(s string) []string {
 }
 
 // contentValue writes parts as the content property.
-func contentValue(parts []ContentPart) string {
+func contentValue(parts []ContentPart, attr func(string) string) string {
 	var out []string
 	for _, p := range parts {
 		list := ""
@@ -193,13 +193,17 @@ func contentValue(parts []ContentPart) string {
 		}
 		switch p.Kind {
 		case ContentText:
-			out = append(out, strconv.Quote(p.Text))
+			out = append(out, quoted(p.Text))
 		case ContentAttr:
-			out = append(out, "attr("+p.Text+")")
+			if attr != nil {
+				out = append(out, quoted(attr(p.Text)))
+			} else {
+				out = append(out, "attr("+p.Text+")")
+			}
 		case ContentCounter:
 			out = append(out, "counter("+p.Text+list+")")
 		case ContentCounters:
-			out = append(out, "counters("+p.Text+", "+strconv.Quote(p.Sep)+list+")")
+			out = append(out, "counters("+p.Text+", "+quoted(p.Sep)+list+")")
 		case ContentOpenQuote:
 			out = append(out, "open-quote")
 		case ContentCloseQuote:

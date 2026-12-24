@@ -63,7 +63,9 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 		f.base = contentW
 		return f
 	} else {
-		f.base = e.intrinsicBorderBoxWidth(n, contentW) + ml + mr
+		if f.base = e.intrinsicBorderBoxWidth(n, contentW) + ml + mr; e.style(n.Parent).OldBox {
+			f.base = min(f.base, contentW)
+		}
 	}
 	if w, ok := outer(st.MinWidth); ok {
 		f.min = w

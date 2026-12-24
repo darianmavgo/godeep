@@ -70,7 +70,7 @@ func TestWrapText(t *testing.T) {
 
 // A clamped box is as high as the lines it shows.
 func TestLineClampHeight(t *testing.T) {
-	doc, styles := styled(t, `<!doctype html><body style="margin:0"><div id="t" style="width:61px;font:10px/20px Go Mono;display:-webkit-box;-webkit-line-clamp:2">one two three four five six seven</div><p id="after" style="margin:0">x`)
+	doc, styles := styled(t, `<!doctype html><body style="margin:0"><div id="t" style="width:61px;font:10px/20px Go Mono;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">one two three four five six seven</div><p id="after" style="margin:0">x`)
 	root := Layout(doc, styles, nil, skia.NewFonts(), 400)
 	if b := root.ByID("t"); b.H != 40 {
 		t.Errorf("height %v, want 40", b.H)

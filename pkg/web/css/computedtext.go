@@ -1,0 +1,91 @@
+package css
+
+import (
+	"math"
+	"strings"
+)
+
+// quoted is a string of CSS.
+func quoted(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\a `).Replace(s) + `"`
+}
+
+// snapped is v in layout's units, unless l says it in pixels.
+func snapped(l Length, v float64) float64 {
+	if l.Unit != UnitPercent && l.Unit != UnitCalc {
+		return v
+	}
+	return math.Trunc(v*64+math.Copysign(1e-6, v)) / 64
+}
+
+// inPx is l in pixels, if that doesn't depend on a box.
+func (st *Style) inPx(l Length) Length {
+	switch l.Unit {
+	case UnitPx, UnitPercent, UnitAuto, UnitMinContent, UnitMaxContent, UnitFitContent, UnitStretch:
+		return l
+	case UnitCalc:
+		if l.OfRoom() {
+			l.Expr = st.sumText(l.Expr)
+			return l
+		}
+	}
+	if v, ok := Resolve(l, st.FontSize, 0); ok {
+		return Length{Unit: UnitPx, Value: v}
+	}
+	return l
+}
+
+// sumText is a calc() with its lengths in pixels.
+func (st *Style) sumText(expr string) string {
+	name, in, ok := strings.Cut(expr, "(")
+	if !ok || !strings.HasSuffix(in, ")") {
+		return expr
+	}
+	return name + "(" + st.wordsOf(in[:len(in)-1], false) + ")"
+}
+
+// tracks is the size of rows or columns as it was declared.
+func (st *Style) tracks(prop, val, none string) string {
+	if val == "" {
+		return none
+	}
+	if v, ok := st.valueOf(prop, val); ok {
+		return v
+	}
+	return val
+}
+
+// genericFamilies are the names of fonts that are words.
+var genericFamilies = " serif sans-serif cursive fantasy monospace system-ui math ui-serif ui-sans-serif ui-monospace ui-rounded -webkit-body "
+
+// familyText writes the names of fonts, in quotes if they need them.
+func familyText(val string) string {
+	names := splitTopCommas(val)
+	for i, name := range names {
+		name = strings.TrimSpace(name)
+		was := name
+		if len(name) > 1 && (name[0] == '"' || name[0] == '\'') {
+			name = name[1 : len(name)-1]
+		}
+		generic := strings.Contains(genericFamilies, " "+strings.ToLower(name)+" ")
+		switch {
+		case generic && was == name:
+			name = strings.ToLower(name)
+		case generic || !plainName(name):
+			name = quoted(strings.ReplaceAll(name, `\"`, `"`))
+		}
+		names[i] = name
+	}
+	return strings.Join(names, ", ")
+}
+
+// plainName reports whether s is one word that needs no quotes.
+func plainName(s string) bool {
+	for i, c := range s {
+		digit := c >= '0' && c <= '9'
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == '-' || c >= 0x80 || digit) || digit && (i == 0 || i == 1 && s[0] == '-') {
+			return false
+		}
+	}
+	return s != "" && s != "-"
+}
