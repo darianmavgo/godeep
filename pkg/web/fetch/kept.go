@@ -2,6 +2,8 @@ package fetch
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -25,9 +27,14 @@ import (
 //   - One page has its scripts, styles, pictures and fonts once, however old
 //     they are, but not what its scripts fetch.
 //   - What came for the pages of one site isn't used for those of another.
+//   - An answer that varies by headers is used for a request that has them the
+//     same, and else asked for again with its ETag.
+//   - The page itself is kept like all else. When it is loaded again (reload,
+//     Request.Cache "no-cache") it is always asked for, and Back takes what is
+//     kept, however old ("force-cache").
 //
-// Not as in Chromium: pages themselves (unless immutable), and what sets or
-// varies by cookies, are not kept.
+// Not as in Chromium: redirects aren't kept, stale-while-revalidate asks before
+// it uses the answer, and what a script asks for with an Authorization isn't kept.
 
 // Keeper keeps answers from one run to the next. Its methods may be called on
 // any goroutine; those that write return at once.
@@ -41,7 +48,7 @@ type Keeper interface {
 type keptMeta struct {
 	Header     http.Header `json:"header"`
 	FreshUntil time.Time   `json:"fresh_until"`
-	Shape      string      `json:"shape,omitempty"` // of the request, if the answer varies by it
+	Shape      string      `json:"shape,omitempty"` // of the request, if the answer varies by it (varies)
 	Local      string      `json:"local,omitempty"` // the address space it came from, if not the public one
 }
 
@@ -49,31 +56,39 @@ type keptMeta struct {
 // used without asking. The zero time: never.
 func freshUntil(h http.Header, now time.Time) time.Time {
 	cc := parseCacheControl(h.Values("Cache-Control"))
-	if _, ok := cc["no-cache"]; ok {
+	if v, ok := cc["no-cache"]; ok && v == "" {
 		return time.Time{}
 	}
-	if len(cc) == 0 && hasToken(h.Values("Pragma"), "no-cache") {
+	if _, ok := cc["no-store"]; ok {
+		return time.Time{}
+	}
+	if _, ok := cc["immutable"]; !ok && hasToken(h.Values("Pragma"), "no-cache") {
 		return time.Time{}
 	}
 	date := now
 	if d, err := http.ParseTime(h.Get("Date")); err == nil {
 		date = d
 	}
-	var age time.Duration
-	if a, err := strconv.Atoi(h.Get("Age")); err == nil && a > 0 {
-		age = time.Duration(a) * time.Second
+	age := max(0, now.Sub(date))
+	if a, err := strconv.ParseInt(h.Get("Age"), 10, 64); err == nil && a > 0 {
+		age = max(age, time.Duration(min(a, 1<<31))*time.Second)
 	}
 	if v, ok := cc["max-age"]; ok {
-		if n, err := strconv.ParseInt(strings.Trim(v, `"`), 10, 64); err == nil && n > 0 {
+		if n, err := strconv.ParseInt(strings.Trim(v, `"`), 10, 64); err == nil && n >= 0 {
+			if n == 0 {
+				return time.Time{}
+			}
 			return now.Add(time.Duration(min(n, 1<<31))*time.Second - age)
 		}
-		return time.Time{}
 	}
 	if e := h.Get("Expires"); e != "" {
-		if t, err := http.ParseTime(e); err == nil {
+		if t, err := http.ParseTime(e); err == nil && t.After(date) {
 			return now.Add(t.Sub(date) - age)
 		}
 		return time.Time{} // it has expired already
+	}
+	if _, ok := cc["must-revalidate"]; ok {
+		return time.Time{}
 	}
 	if lm, err := http.ParseTime(h.Get("Last-Modified")); err == nil && lm.Before(date) {
 		return now.Add(date.Sub(lm)/10 - age)
@@ -97,33 +112,13 @@ func validators(h http.Header) http.Header {
 	return v
 }
 
-// keepable reports whether res, fetched for the address key, is of a kind that
-// is kept at all.
+// keepable reports whether res, fetched for the address key, is kept at all.
 func keepable(key string, res *Response) bool {
 	if res.StatusCode != http.StatusOK || res.URL != key || len(res.Body) > CacheMaxEntry {
 		return false
 	}
-	h := res.Header
-	if len(h.Values("Set-Cookie")) > 0 || hasToken(h.Values("Vary"), "*") || hasToken(h.Values("Vary"), "cookie") {
-		return false
-	}
-	cc := parseCacheControl(h.Values("Cache-Control"))
-	if _, ok := cc["no-store"]; ok {
-		return false
-	}
-	ct := mediaType(ContentType(h))
-	if ct == "text/html" || ct == "application/xhtml+xml" {
-		_, ok := cc["immutable"]
-		return ok
-	}
-	if staticType(ct) {
-		return true
-	}
-	if n, err := strconv.Atoi(strings.Trim(cc["max-age"], `"`)); err == nil && n > 0 {
-		return true
-	}
-	u, err := url.Parse(key)
-	return err == nil && staticPath(u.Path)
+	_, no := parseCacheControl(res.Header.Values("Cache-Control"))["no-store"]
+	return !no
 }
 
 // partitionOf names the site whose pages a request is for, by which answers
@@ -149,35 +144,72 @@ func (f *Fetcher) shape(ctx context.Context, r Request, u *url.URL) string {
 	return strings.Join([]string{strings.ToLower(r.Mode), strings.ToLower(r.Dest), site, r.Header.Get("Accept"), f.GetUserAgent()}, "\n")
 }
 
-// lasting reports whether an answer to r may outlive this run, and the shape
-// that a later request must have.
-func (f *Fetcher) lasting(ctx context.Context, r Request, u *url.URL, h http.Header) (shape string, ok bool) {
-	if !plain(r) || u.User != nil {
-		return "", false
-	}
+// never is what varies says of an answer that no other request may have without
+// asking: net/http/http_vary_data.cc.
+const never = "*"
+
+// varies is what r has of the headers that an answer with the headers h varies
+// by, as a checksum: cookie is the Cookie header. "" if there are none.
+func (f *Fetcher) varies(ctx context.Context, r Request, u *url.URL, h http.Header, cookie string) string {
+	var has []string
 	for _, v := range h.Values("Vary") {
 		for n := range strings.SplitSeq(v, ",") {
-			switch n = strings.ToLower(strings.TrimSpace(n)); {
-			case n == "referer", n == "dpr", n == "width", n == "viewport-width", strings.HasPrefix(n, "sec-ch-"):
-				return "", false
-			case n == "accept", n == "user-agent", strings.HasPrefix(n, "sec-fetch-"):
-				shape = f.shape(ctx, r, u)
+			n = strings.ToLower(strings.TrimSpace(n))
+			value := strings.Join(r.Header.Values(n), ", ")
+			switch {
+			case n == "", n == "accept-encoding" && value == "", n == "accept-language" && value == "": // always the same
+				continue
+			case n == "*", n == "authorization":
+				return never
+			case value != "" && n != "accept":
+			case n == "cookie":
+				value = cookie
+			case n == "referer":
+				value = r.Referrer
+			case n == "origin":
+				value = r.InitiatorOrigin
+			case n == "accept", n == "user-agent", n == "sec-ch-ua", n == "sec-ch-ua-mobile", n == "sec-ch-ua-platform", strings.HasPrefix(n, "sec-fetch-"):
+				value = f.shape(ctx, r, u)
+			case strings.HasPrefix(n, "sec-ch-"), n == "dpr", n == "width", n == "viewport-width", n == "device-memory", n == "save-data", n == "downlink", n == "ect", n == "rtt":
+				return never // hints, which change with the window
 			}
+			has = append(has, n+"\x00"+value)
 		}
 	}
-	return shape, true
+	if has == nil {
+		return ""
+	}
+	slices.Sort(has)
+	sum := sha256.Sum256([]byte(strings.Join(slices.Compact(has), "\x01")))
+	return hex.EncodeToString(sum[:16])
 }
 
-// plain reports whether r has no headers of a script's.
-func plain(r Request) bool {
-	for k := range r.Header {
-		switch http.CanonicalHeaderKey(k) {
-		case "Accept", "Referer":
-		default:
-			return false
-		}
+// cookieFor is the Cookie header that a request for u would have now, roughly:
+// with one more than it would, the answer is only asked for again.
+func (f *Fetcher) cookieFor(u *url.URL) string {
+	f.clientMu.Lock()
+	jar := f.Cookies
+	f.clientMu.Unlock()
+	if jar == nil {
+		return ""
 	}
-	return true
+	var b strings.Builder
+	for _, c := range jar.Cookies(u) {
+		b.WriteString(c.Name + "=" + c.Value + ";")
+	}
+	return b.String()
+}
+
+// fits reports whether e is an answer to r as far as its headers go.
+func (f *Fetcher) fits(ctx context.Context, e *cacheEntry, r Request, u *url.URL) bool {
+	if e.varies == never {
+		return false
+	}
+	cookie := ""
+	if hasToken(e.res.Header.Values("Vary"), "cookie") {
+		cookie = f.cookieFor(u)
+	}
+	return f.varies(ctx, r, u, e.res.Header, cookie) == e.varies
 }
 
 var errNotKept = errors.New("fetch: only-if-cached, and it is not kept")
@@ -188,11 +220,11 @@ var errNotKept = errors.New("fetch: only-if-cached, and it is not kept")
 func (f *Fetcher) ask(ctx context.Context, c *lruCache, key string, old *cacheEntry, r Request, method string, u *url.URL) (*Response, error) {
 	page := pageOf(ctx)
 	mode := strings.ToLower(r.Cache)
-	if old == nil && f.Keeper != nil && plain(r) && mode != "reload" {
-		if old = f.fromKeeper(ctx, key, r, u); old != nil {
+	if old == nil && f.Keeper != nil && mode != "reload" {
+		if old = f.fromKeeper(ctx, key); old != nil {
 			old.page = page
 			c.put(old)
-			if mode != "no-cache" && f.now().Before(old.fresh) || mode == "force-cache" || mode == "only-if-cached" {
+			if (mode != "no-cache" && f.now().Before(old.fresh) || mode == "force-cache" || mode == "only-if-cached") && f.fits(ctx, old, r, u) {
 				c.hits.Add(1)
 				f.logKept(u, "on disk")
 				return cloneResponse(old.res, true), nil
@@ -205,22 +237,28 @@ func (f *Fetcher) ask(ctx context.Context, c *lruCache, key string, old *cacheEn
 	c.misses.Add(1)
 	if old != nil && mode != "reload" {
 		r.asks = validators(old.res.Header)
+		if r.asks != nil && !f.fits(ctx, old, r, u) { // its date says nothing of the one for these headers
+			if r.asks.Del("If-Modified-Since"); len(r.asks) == 0 {
+				r.asks = nil
+			}
+		}
 	}
+	cookie := f.cookieFor(u)
 	res, err := f.doHTTP(ctx, r, method, u)
 	if r.asks != nil && err == nil && res.StatusCode == http.StatusNotModified {
 		if res.URL != old.res.URL { // it leads elsewhere now, and that has said it
 			r.asks = nil
 			res, err = f.doHTTP(ctx, r, method, u)
 		} else {
-			return f.stillNewest(ctx, c, old, res.Header, r, u), nil
+			return f.stillNewest(ctx, c, old, res.Header, r, u, cookie), nil
 		}
 	}
-	f.store(ctx, c, key, res, err, r, u)
+	f.store(ctx, c, key, res, err, r, u, cookie)
 	return res, err
 }
 
 // stillNewest is old's answer with the headers of the 304 that it got.
-func (f *Fetcher) stillNewest(ctx context.Context, c *lruCache, old *cacheEntry, h http.Header, r Request, u *url.URL) *Response {
+func (f *Fetcher) stillNewest(ctx context.Context, c *lruCache, old *cacheEntry, h http.Header, r Request, u *url.URL, cookie string) *Response {
 	res := *old.res // its body is shared: neither copy changes it
 	res.Header = old.res.Header.Clone()
 	for k, v := range h {
@@ -232,41 +270,42 @@ func (f *Fetcher) stillNewest(ctx context.Context, c *lruCache, old *cacheEntry,
 	}
 	now := f.now()
 	e := newEntry(old.key, &res, now, pageOf(ctx))
+	e.varies = f.varies(ctx, r, u, res.Header, cookie)
 	c.put(e)
-	if shape, ok := f.lasting(ctx, r, u, res.Header); ok && f.Keeper != nil {
-		if b, err := json.Marshal(keptMeta{Header: res.Header, FreshUntil: e.fresh, Shape: shape, Local: res.local}); err == nil {
+	if f.Keeper != nil && u.User == nil {
+		if b, err := json.Marshal(keptMeta{Header: res.Header, FreshUntil: e.fresh, Shape: e.varies, Local: res.local}); err == nil {
 			f.Keeper.SetMeta(old.key, b)
 		}
 	}
 	return cloneResponse(&res, true)
 }
 
-func (f *Fetcher) fromKeeper(ctx context.Context, key string, r Request, u *url.URL) *cacheEntry {
+func (f *Fetcher) fromKeeper(ctx context.Context, key string) *cacheEntry {
 	b, body, ok := f.Keeper.Get(ctx, key)
 	var m keptMeta
-	if !ok || json.Unmarshal(b, &m) != nil || m.Header == nil || m.Shape != "" && m.Shape != f.shape(ctx, r, u) {
+	if !ok || json.Unmarshal(b, &m) != nil || m.Header == nil {
 		return nil
 	}
 	res := &Response{URL: addressIn(key), StatusCode: http.StatusOK, Header: m.Header, Body: body, local: m.Local}
-	return &cacheEntry{key: key, res: res, size: entrySize(key, res), fresh: m.FreshUntil}
+	return &cacheEntry{key: key, res: res, size: entrySize(key, res), fresh: m.FreshUntil, varies: m.Shape}
 }
 
-func (f *Fetcher) store(ctx context.Context, c *lruCache, key string, res *Response, err error, r Request, u *url.URL) {
+func (f *Fetcher) store(ctx context.Context, c *lruCache, key string, res *Response, err error, r Request, u *url.URL, cookie string) {
 	if err != nil || res == nil || res.partial || !keepable(addressIn(key), res) {
 		return
 	}
 	now := f.now()
 	own := *res
 	own.Header, own.Body = maps.Clone(res.Header), slices.Clone(res.Body)
+	own.Header.Del("Set-Cookie") // the jar has them
 	e := newEntry(key, &own, now, pageOf(ctx))
+	e.varies = f.varies(ctx, r, u, own.Header, cookie)
 	c.put(e)
-	if f.Keeper == nil || !e.fresh.After(now) && validators(res.Header) == nil {
+	if f.Keeper == nil || u.User != nil || !e.fresh.After(now) && validators(res.Header) == nil {
 		return
 	}
-	if shape, ok := f.lasting(ctx, r, u, res.Header); ok {
-		if b, err := json.Marshal(keptMeta{Header: own.Header, FreshUntil: e.fresh, Shape: shape, Local: own.local}); err == nil {
-			f.Keeper.Put(key, b, own.Body)
-		}
+	if b, err := json.Marshal(keptMeta{Header: own.Header, FreshUntil: e.fresh, Shape: e.varies, Local: own.local}); err == nil {
+		f.Keeper.Put(key, b, own.Body)
 	}
 }
 

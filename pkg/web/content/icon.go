@@ -15,6 +15,7 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 	skia "godeep/pkg/web/raster"
 )
 
@@ -126,8 +127,9 @@ func iconScore(sizes []image.Point) float64 {
 }
 
 type iconCandidate struct {
-	url   string
-	score float64
+	url    string
+	score  float64
+	unsaid bool // the page doesn't name it
 }
 
 // iconCandidates are the icons that the document names, best first, or the
@@ -147,7 +149,7 @@ func (p *Page) iconCandidates() []iconCandidate {
 			if err != nil {
 				continue
 			}
-			c := iconCandidate{at, 1}
+			c := iconCandidate{url: at, score: 1}
 			if sizes, anySize := iconSizes(n.Get("sizes")); !anySize && len(sizes) > 0 {
 				c.score = iconScore(sizes)
 			}
@@ -158,7 +160,12 @@ func (p *Page) iconCandidates() []iconCandidate {
 	if n := len(out); n > 0 {
 		out = append([]iconCandidate{out[n-1]}, out[:n-1]...)
 	} else if u := p.documentURL(); u != nil && (u.Scheme == "http" || u.Scheme == "https") {
-		out = []iconCandidate{{u.Scheme + "://" + u.Host + "/favicon.ico", 1}}
+		// The page has not asked for it, so it isn't told if its policy is against
+		// that (DefaultFaviconAllowedByCSP).
+		at := &url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/favicon.ico"}
+		if blocked, _ := p.csp.Allow(fetch.CSPUse{Directive: "img-src", URL: at}); blocked == nil {
+			out = []iconCandidate{{url: at.String(), score: 1, unsaid: true}}
+		}
 	}
 	slices.SortStableFunc(out, func(a, b iconCandidate) int { return cmp.Compare(b.score, a.score) })
 	return out
@@ -222,6 +229,10 @@ func (p *Page) lookForIcon() {
 		for _, c := range all {
 			if best.img != nil && c.score <= best.score {
 				break
+			}
+			from := from
+			if c.unsaid {
+				from.csp = nil
 			}
 			if k := p.loadIcon(ctx, c.url, from); k.img != nil && k.score > best.score {
 				best = k

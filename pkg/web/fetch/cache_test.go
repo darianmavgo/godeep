@@ -28,6 +28,11 @@ func (c *testClock) Advance(d time.Duration) {
 	c.mu.Unlock()
 }
 
+// part fetches what a page has; ctx is the page's (onPage).
+func part(ctx context.Context, f *Fetcher, address string) (*Response, error) {
+	return f.Do(ctx, Request{URL: address, Mode: "no-cors", Dest: "style", InitiatorOrigin: "https://a.test"})
+}
+
 // countingServer serves every path with the headers in hdr[path] (or
 // text/css) and counts requests per path.
 type countingServer struct {
@@ -71,9 +76,9 @@ func (cs *countingServer) count(path string) int {
 func TestCacheHitReturnsPrivateCopy(t *testing.T) {
 	srv := newCountingServer(t, nil)
 	f := New()
-	ctx := context.Background()
+	ctx := onPage("https://a.test/")
 
-	r1, err := f.Get(ctx, srv.URL+"/app.css")
+	r1, err := part(ctx, f, srv.URL+"/app.css")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +88,7 @@ func TestCacheHitReturnsPrivateCopy(t *testing.T) {
 	r1.Body[0] = 'X'
 	r1.Header.Set("Content-Type", "mutated")
 
-	r2, err := f.Get(ctx, srv.URL+"/app.css")
+	r2, err := part(ctx, f, srv.URL+"/app.css")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +99,7 @@ func TestCacheHitReturnsPrivateCopy(t *testing.T) {
 		t.Fatalf("cached copy affected by caller mutation: %q %q", r2.Body, r2.Header.Get("Content-Type"))
 	}
 	r2.Body[0] = 'Y'
-	r3, _ := f.Get(ctx, srv.URL+"/app.css")
+	r3, _ := part(ctx, f, srv.URL+"/app.css")
 	if !r3.FromCache || string(r3.Body) != "body of /app.css" {
 		t.Fatalf("third fetch: fromCache=%v body=%q", r3.FromCache, r3.Body)
 	}
@@ -108,19 +113,19 @@ func TestCacheHitReturnsPrivateCopy(t *testing.T) {
 
 func TestCacheLazyOnZeroFetcherAndDisable(t *testing.T) {
 	srv := newCountingServer(t, nil)
-	ctx := context.Background()
+	ctx := onPage("https://a.test/")
 
 	var f Fetcher
-	f.Get(ctx, srv.URL+"/lazy.js")
-	r, err := f.Get(ctx, srv.URL+"/lazy.js")
+	part(ctx, &f, srv.URL+"/lazy.js")
+	r, err := part(ctx, &f, srv.URL+"/lazy.js")
 	if err != nil || !r.FromCache {
 		t.Fatalf("zero Fetcher: err=%v fromCache=%v", err, r != nil && r.FromCache)
 	}
 
 	d := New()
 	d.DisableCache = true
-	d.Get(ctx, srv.URL+"/off.js")
-	r, err = d.Get(ctx, srv.URL+"/off.js")
+	part(ctx, d, srv.URL+"/off.js")
+	r, err = part(ctx, d, srv.URL+"/off.js")
 	if err != nil || r.FromCache {
 		t.Fatalf("DisableCache: err=%v fromCache=%v", err, r.FromCache)
 	}
@@ -135,7 +140,6 @@ func TestCacheBypass(t *testing.T) {
 		"/nocache.css":   {"Content-Type": {"text/css"}, "Cache-Control": {"public, no-cache"}},
 		"/maxage0.css":   {"Content-Type": {"text/css"}, "Cache-Control": {"max-age=0"}},
 		"/cookie.css":    {"Content-Type": {"text/css"}, "Set-Cookie": {"SID=abc; Path=/"}},
-		"/page.html":     {"Content-Type": {"text/html; charset=utf-8"}, "Cache-Control": {"max-age=3600"}},
 		"/login":         {"Content-Type": {"text/html"}},
 		"/xhtml":         {"Content-Type": {"application/xhtml+xml"}},
 		"/vary.css":      {"Content-Type": {"text/css"}, "Vary": {"Accept-Encoding, Cookie"}},
@@ -149,7 +153,7 @@ func TestCacheBypass(t *testing.T) {
 	f := New()
 	ctx := context.Background()
 
-	for _, p := range []string{"/nostore.css", "/nocache.css", "/maxage0.css", "/cookie.css", "/page.html",
+	for _, p := range []string{"/nostore.css", "/nocache.css", "/maxage0.css", "/cookie.css",
 		"/login", "/xhtml", "/vary.css", "/pragma.css", "/api/data", "/redirect.css"} {
 		for i := 0; i < 2; i++ {
 			r, err := f.Get(ctx, srv.URL+p)
@@ -201,12 +205,12 @@ func TestCacheTTLExpiry(t *testing.T) {
 	clk := &testClock{t: time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)}
 	f := New()
 	f.Now = clk.Now
-	ctx := context.Background()
+	ctx := onPage("https://a.test/")
 	for p := range hdr {
-		f.Get(ctx, srv.URL+p)
+		part(ctx, f, srv.URL+p)
 	}
 	fresh := func(p string) bool {
-		r, err := f.Get(ctx, srv.URL+p)
+		r, err := part(ctx, f, srv.URL+p)
 		if err != nil {
 			t.Fatalf("%s: %v", p, err)
 		}
@@ -241,8 +245,8 @@ func TestCacheTTLExpiry(t *testing.T) {
 		t.Error("/year.js expired before the 24h cap")
 	}
 	clk.Advance(time.Hour)
-	if fresh("/year.js") {
-		t.Error("/year.js cached past the 24h cap")
+	if !fresh("/year.js") { // it says a year
+		t.Error("/year.js expired after a day")
 	}
 }
 
