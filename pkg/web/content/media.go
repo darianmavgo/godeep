@@ -985,7 +985,7 @@ func (b *mediaBuffer) fragment(moof, mdat []byte) error {
 		}
 	}
 	for _, t := range f.Tracks {
-		b := b.of(t)
+		group, b := b.group, b.of(t)
 		if b == nil || len(t.Samples) == 0 {
 			continue
 		}
@@ -998,7 +998,7 @@ func (b *mediaBuffer) fragment(moof, mdat []byte) error {
 		}
 		if len(add) > 0 {
 			if first < forever {
-				lead(add, first+b.offset)
+				lead(add, group.from(b, first+b.offset))
 			}
 			if err := b.insert(add, add[len(add)-1].end); err != nil {
 				return err
@@ -1675,7 +1675,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 						i = -1 // what is there is of another time
 					}
 				}
-				if (seek || len(pl.frames) < ahead) && i >= 0 && i < len(b.samples) && (seek || b.samples[i].decode <= next+gapAllowed) {
+				if (seek || len(pl.frames) < ahead) && i >= 0 && i < len(b.samples) && (seek || b.samples[i].decode-b.samples[i].lead <= next+gapAllowed) {
 					if seek || again {
 						if gen != pl.gen {
 							from = pl.base
