@@ -224,9 +224,9 @@ func (p *Page) animations(id int, below bool) any {
 	return out
 }
 
-// scriptShows gives out, a copy of what an element shows otherwise, what the
-// animation run makes of it.
-func (p *Page) scriptShows(run *motion, st css.Step, out *css.Style) {
+// scriptShows is what the animation run makes of an element now. ok is false if
+// that is nothing.
+func (p *Page) scriptShows(run *motion, st css.Step) (l layer, ok bool) {
 	s := run.script
 	at := run.at(p.Runtime.Now())
 	if !p.motions.shown && !run.paused { // its end at once, if it stays
@@ -238,9 +238,10 @@ func (p *Page) scriptShows(run *motion, st css.Step, out *css.Style) {
 	if s.rate < 0 && s.done && at == 0 && !s.a.Before {
 		ok = false
 	}
-	if ok {
-		mixFrames(out, st.FramesOf(s.frames), s.ease.At(far), s.a.Ease, false)
+	if !ok {
+		return layer{}, false
 	}
+	return layer{frames: st.FramesOf(s.frames), far: s.ease.At(far), ease: s.a.Ease}, true
 }
 
 // sortMotions puts runs in the order they show in: transitions, those of CSS,

@@ -151,6 +151,7 @@ type Tab struct {
 	visit               visiting
 
 	web           webState
+	signIn        signInWatch
 	find          findState
 	devtools      devToolsState
 	ac            autocompleteState

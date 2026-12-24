@@ -28,10 +28,17 @@ var animatables = func() []animatable {
 	}
 	plus := func(f func(out, under, by *Style)) { out[len(out)-1].plus = f }
 	length := func(name string, of func(*Style) *Length) {
+		below := strings.HasPrefix(name, "margin-") || name == "top" || name == "right" || name == "bottom" || name == "left" || name == "text-indent"
 		add(name, func(a, b *Style) bool {
 			x, y := *of(a), *of(b)
 			return x != y && x.sized() && y.sized()
-		}, func(out, a, b *Style, k float64) { *of(out) = mixLength(*of(a), *of(b), k) })
+		}, func(out, a, b *Style, k float64) {
+			l := mixLength(*of(a), *of(b), k)
+			if l.Value < 0 && l.Unit != UnitCalc && of(a).Value >= 0 && of(b).Value >= 0 && !below {
+				l.Value = 0
+			}
+			*of(out) = l
+		})
 		plus(func(out, under, by *Style) { *of(out) = addLength(*of(under), *of(by)) })
 	}
 	number := func(name string, least float64, of func(*Style) *float64) {
@@ -207,6 +214,9 @@ func (st *Style) Mix(prop string, from, to *Style, k float64) {
 			if p.moved(from, to) {
 				p.mix(st, from, to, k)
 			} else {
+				if k < 0.5 { // they are the same, or have no way between them
+					to = from
+				}
 				p.mix(st, to, to, 1)
 			}
 			return

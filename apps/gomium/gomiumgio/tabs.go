@@ -35,6 +35,7 @@ type Window struct {
 	wake      chan struct{}
 	fetcher   *fetch.Fetcher
 	stopCache func() <-chan struct{} // nil: nothing is kept on disk
+	signIns   *gomium.SignInLog      // nil: none is kept
 	windows   *content.Windows       // the tabs as scripts know them
 	scores    *engagement.Index      // of the sites where the user plays media
 	tabs      []*Tab
@@ -79,6 +80,12 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		w.stopCache = gomium.KeepOnDisk(f, opt.Store, func(name string, fn func(context.Context)) {
 			opt.Go(name, func() { fn(context.Background()) })
 		})
+	}
+	if opt.Store != nil && f.Observe == nil {
+		w.signIns = gomium.KeepSignInLog(opt.Store, func(name string, fn func(context.Context)) {
+			opt.Go(name, func() { fn(context.Background()) })
+		})
+		f.Observe = w.signIns.Request
 	}
 	w.windows = content.NewWindows(func() {
 		select {
@@ -141,6 +148,12 @@ func (w *Window) Closed() {
 		select {
 		case <-w.stopCache():
 		case <-ctx.Done(): // the files are fetched again
+		}
+	}
+	if w.signIns != nil {
+		select {
+		case <-w.signIns.Close():
+		case <-ctx.Done():
 		}
 	}
 	if w.opt.Fetcher == nil && w.fetcher != nil {

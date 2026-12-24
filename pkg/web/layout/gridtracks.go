@@ -1055,7 +1055,7 @@ func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room
 		mr, _ := marginUsed(p.st.Margin[1], p.st.FontSize, room)
 		w = min(room, e.intrinsicBorderBoxWidth(p.node, room)+ml+mr)
 	}
-	if stretch {
+	if stretch && e.shaped(p.node, p.st, room, rowH) == p.st {
 		e.fill = p.node
 	}
 	e.item = p.node

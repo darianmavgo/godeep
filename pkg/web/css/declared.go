@@ -464,6 +464,13 @@ func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info co
 	own := st
 	for at := n; at != nil; {
 		v, _, found := s.declaredValue(at, part, prop)
+		shown := own
+		if at != n {
+			shown = s.Styles[at]
+		}
+		if moved, ok := shown.animatedValue(prop); ok {
+			v, found = moved, true
+		}
 		if at != n || part != "" {
 			if own := s.Styles[at]; own != nil && part == "" {
 				st = own

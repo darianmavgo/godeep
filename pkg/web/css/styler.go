@@ -133,6 +133,7 @@ type record struct {
 	base              *Style // what the rules give it
 	animated, tick    bool   // Animate changed it; it must do so again
 	frames            []stepFrames
+	with              []withStyle
 	self, below, next uint64 // hashes of the names selectors test, by use
 	was               was    // what they were made of
 	kids              []*dom.Node

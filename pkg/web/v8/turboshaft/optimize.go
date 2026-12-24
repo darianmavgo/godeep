@@ -2,6 +2,7 @@ package turboshaft
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 
@@ -702,19 +703,63 @@ type fnChkKey struct {
 
 // runGVNAndCheckElim deduplicates identical pure expressions and eliminates
 // redundant CheckMaps / CheckFunction / CheckedSmiUntag checks within each
-// block (and inherited from the dominating entry block B0).
+// block, and those that all ways to it go through: the blocks before it, as long
+// as there is only one way to them, and the entry block. It also knows what the
+// fields of objects hold that were read or written on the way.
 func runGVNAndCheckElim(g *Graph) {
 	if len(g.Blocks) == 0 {
 		return
 	}
-	entryTable := make(map[gvnKey]int)
-	entryMaps := make(map[uint64]bool) // (nodeID << 32) | shapeID
-	entryFns := make(map[fnChkKey]bool)
+	type field struct{ obj, slot int }
+	type known struct {
+		table  map[gvnKey]int
+		maps   map[uint64]bool // (nodeID << 32) | shapeID
+		fns    map[fnChkKey]bool
+		fields map[field]int
+	}
+	ends := make([]*known, len(g.Blocks))
 
-	processBlock := func(blk *maglev.Block, table map[gvnKey]int, maps map[uint64]bool, fns map[fnChkKey]bool) {
+	processBlock := func(blk *maglev.Block, k *known) {
+		table, maps, fns, fields := k.table, k.maps, k.fns, k.fields
 		for _, n := range blk.Nodes {
-			if n.Op == maglev.OpNop {
+			switch n.Op {
+			case maglev.OpNop:
 				continue
+			case maglev.OpLoadTaggedField:
+				f := field{n.Inputs[0], n.Slot}
+				if v, ok := fields[f]; ok {
+					replaceUses(g, n.ID, v)
+					n.Op = maglev.OpNop
+					g.Stats.GVNEliminated++
+				} else {
+					fields[f] = n.ID
+				}
+				continue
+			case maglev.OpStoreTaggedField:
+				for f := range fields { // of what may be the same object
+					if f.slot == n.Slot {
+						delete(fields, f)
+					}
+				}
+				fields[field{n.Inputs[0], n.Slot}] = n.Inputs[1]
+				continue
+			case maglev.OpStorePolymorphicField:
+				clear(fields)
+				continue
+			case maglev.OpCheckedSmiUntag:
+				if in := g.AllNodes[n.Inputs[0]]; in.Op == maglev.OpInt32ToTagged {
+					replaceUses(g, n.ID, in.Inputs[0])
+					n.Op = maglev.OpNop
+					g.Stats.RedundantChecksEliminated++
+					continue
+				}
+			case maglev.OpCheckedNumberUntag:
+				if in := g.AllNodes[n.Inputs[0]]; in.Op == maglev.OpFloat64ToTagged {
+					replaceUses(g, n.ID, in.Inputs[0])
+					n.Op = maglev.OpNop
+					g.Stats.RedundantChecksEliminated++
+					continue
+				}
 			}
 			// Redundant CheckMaps elimination
 			if n.Op == maglev.OpCheckMaps && len(n.Inputs) == 1 {
@@ -740,9 +785,10 @@ func runGVNAndCheckElim(g *Graph) {
 			}
 			if clobbers(n.Op) {
 				clear(maps)
+				clear(fields)
 				continue
 			}
-			if !isGVNEligible(n.Op) {
+			if !isGVNEligible(n.Op) && n.Op != maglev.OpLoadThis {
 				continue
 			}
 			k := gvnKey{op: n.Op, imm: n.Imm, shapeID: n.ShapeID}
@@ -767,25 +813,25 @@ func runGVNAndCheckElim(g *Graph) {
 		}
 	}
 
-	processBlock(g.Blocks[0], entryTable, entryMaps, entryFns)
-	if clobbered(g) {
-		// Code between the entry and another block may change what was checked.
-		clear(entryMaps)
-	}
+	entry := &known{map[gvnKey]int{}, map[uint64]bool{}, map[fnChkKey]bool{}, map[field]int{}}
+	ends[0] = entry
+	processBlock(g.Blocks[0], entry)
+	pure := !clobbered(g)
 	for bi := 1; bi < len(g.Blocks); bi++ {
-		localTable := make(map[gvnKey]int, len(entryTable))
-		for k, v := range entryTable {
-			localTable[k] = v
+		from, only := entry, false
+		if p := g.Blocks[bi].Preds; len(p) == 1 && p[0] >= 0 && p[0] < bi {
+			from, only = ends[p[0]], true
 		}
-		localMaps := make(map[uint64]bool, len(entryMaps))
-		for k, v := range entryMaps {
-			localMaps[k] = v
+		k := &known{table: maps.Clone(from.table), fns: maps.Clone(from.fns), maps: map[uint64]bool{}, fields: map[field]int{}}
+		// Code between the entry and another block may change what was checked.
+		if only || pure {
+			k.maps = maps.Clone(from.maps)
 		}
-		localFns := make(map[fnChkKey]bool, len(entryFns))
-		for k, v := range entryFns {
-			localFns[k] = v
+		if only {
+			k.fields = maps.Clone(from.fields)
 		}
-		processBlock(g.Blocks[bi], localTable, localMaps, localFns)
+		ends[bi] = k
+		processBlock(g.Blocks[bi], k)
 	}
 }
 
@@ -931,6 +977,8 @@ func hoistLoads(g *Graph) {
 			for _, n := range blk.Nodes {
 				ok := len(n.Inputs) == 1 && !in[at[n.Inputs[0]]]
 				switch n.Op {
+				case maglev.OpLoadThis:
+					ok = true
 				case maglev.OpCheckedSmiUntag, maglev.OpCheckedNumberUntag, maglev.OpTruncateToInt32, maglev.OpCheckFunction:
 				case maglev.OpCheckMaps, maglev.OpLoadLength:
 					ok = ok && quiet && n.CalleeTarget == nil

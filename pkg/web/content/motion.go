@@ -152,26 +152,14 @@ func (p *Page) animated(st css.Step) *css.Style {
 			p.startMotion(&motion{key: k, delay: t.Delay, takes: t.Duration, from: from, to: st.New, ease: t.Ease, part: part})
 		}
 	}
-	var out *css.Style
-	own := func() *css.Style {
-		if out == nil {
-			c := *st.New
-			out = &c
-		}
-		return out
-	}
-	for _, a := range m.of[who] {
-		if !a.key.animation && m.shown && a.at(now) < a.takes {
-			own().Mix(a.key.name, a.from, st.New, a.far(now))
-		}
-	}
+	var layers []layer
 	if follows := 0; st.New.Motion != nil {
 		for i := range st.New.Motion.Animations {
 			a := &st.New.Motion.Animations[i]
 			if a.Line.Kind != css.LineTime {
 				if is := m.follow.of[who]; follows < len(is) && is[follows].name == a.Name {
 					if far, ok := lineProgress(a, is[follows]); ok {
-						mixFrames(own(), st.Frames(a.Name), far, a.Ease, a.Adds)
+						layers = append(layers, layer{st.Frames(a.Name), far, a.Ease, a.Adds})
 					}
 				}
 				follows++
@@ -192,19 +180,83 @@ func (p *Page) animated(st css.Step) *css.Style {
 				}
 			}
 			if ok {
-				mixFrames(own(), st.Frames(a.Name), far, a.Ease, a.Adds)
+				layers = append(layers, layer{st.Frames(a.Name), far, a.Ease, a.Adds})
 			}
 		}
 	}
 	for _, a := range m.of[who] {
 		if a.script != nil {
-			p.scriptShows(a, st, own())
+			if l, ok := p.scriptShows(a, st); ok {
+				layers = append(layers, l)
+			}
 		}
 	}
-	if out == nil {
-		return st.New
+	base := st.With(otherDecls(st, layers))
+	out := *base
+	mixes := false
+	for _, a := range m.of[who] {
+		if !a.key.animation && m.shown && a.at(now) < a.takes {
+			out.Mix(a.key.name, a.from, st.New, a.far(now))
+			mixes = true
+		}
 	}
-	return out
+	for _, l := range layers {
+		if slices.ContainsFunc(l.frames, func(f css.Frame) bool { return len(f.Props) > 0 }) {
+			mixFrames(&out, l)
+			mixes = true
+		}
+	}
+	if !mixes {
+		return base
+	}
+	return &out
+}
+
+// layer is one animation of an element at a time: how far it is from the first
+// of its frames to the last. adds is whether frames that don't say so
+// themselves add to what is there without it.
+type layer struct {
+	frames []css.Frame
+	far    float64
+	ease   css.Ease
+	adds   bool
+}
+
+// otherDecls are the declarations that the layers give the Rest of their frames.
+func otherDecls(st css.Step, layers []layer) string {
+	var names []string
+	vals := map[string]string{}
+	for _, l := range layers {
+		var done []string
+		for i := range l.frames {
+			for j := range l.frames[i].Rest {
+				prop := l.frames[i].Rest[j].Prop
+				if slices.Contains(done, prop) {
+					continue
+				}
+				done = append(done, prop)
+				from, to, part := l.around(css.Frame{}, func(f css.Frame) bool {
+					return slices.ContainsFunc(f.Rest, func(d css.Decl) bool { return d.Prop == prop })
+				})
+				v := st.RestValue(prop, from, to, [2]bool{l.addsTo(from), l.addsTo(to)}, part)
+				if v == "" {
+					continue
+				}
+				if _, ok := vals[prop]; !ok {
+					names = append(names, prop)
+				}
+				vals[prop] = v
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	for _, name := range names {
+		out.WriteString(name + ":" + vals[name] + ";")
+	}
+	return out.String()
 }
 
 // progress is how far a is from its first keyframe to its last, at after its
@@ -235,67 +287,78 @@ func progress(a *css.Animation, at time.Duration) (far float64, ok bool) {
 	return far, true
 }
 
-// mixFrames gives out what an animation makes of the properties that its
-// frames set. out is what there is without it. adds is whether frames that don't
-// say so themselves add to that.
-func mixFrames(out *css.Style, frames []css.Frame, far float64, ease css.Ease, adds bool) {
+// around are the two frames that l is between, of those for which sets is true,
+// and how far it is from one to the other. base stands for a missing first or
+// last one.
+func (l layer) around(base css.Frame, sets func(css.Frame) bool) (from, to css.Frame, part float64) {
+	var of []css.Frame
+	for _, f := range l.frames {
+		if sets(f) {
+			of = append(of, f)
+		}
+	}
+	if of[0].At > 0 {
+		base.At = 0
+		of = append([]css.Frame{base}, of...)
+	}
+	if of[len(of)-1].At < 1 {
+		base.At = 1
+		of = append(of, base)
+	}
+	i := 0
+	for i < len(of)-2 && of[i+1].At <= l.far {
+		i++
+	}
+	from, to, part = of[i], of[min(i+1, len(of)-1)], 1
+	if to.At > from.At {
+		part = (l.far - from.At) / (to.At - from.At)
+	} else if l.far < to.At {
+		part = 0
+	}
+	e := l.ease
+	if from.Eased {
+		e = from.Ease
+	}
+	if part >= 0 && part <= 1 { // else the timing function of the whole goes too far
+		part = e.At(part)
+	}
+	return from, to, part
+}
+
+// addsTo reports whether f adds to what is there without l.
+func (l layer) addsTo(f css.Frame) bool {
+	if f.Adds != "" && f.Adds != "auto" {
+		return f.Adds == "add" || f.Adds == "accumulate"
+	}
+	return l.adds
+}
+
+// mixFrames gives out, which is what there is without l, what the frames of l
+// set.
+func mixFrames(out *css.Style, l layer) {
 	under := *out
 	base := &under
+	onTop := func(prop string, f css.Frame) *css.Style {
+		if f.Style == base || !l.addsTo(f) {
+			return f.Style
+		}
+		sum := *f.Style
+		if !sum.Plus(prop, base, f.Style) {
+			return f.Style
+		}
+		return &sum
+	}
 	var done []string
-	for i := range frames {
-		for _, prop := range frames[i].Props {
+	for i := range l.frames {
+		for _, prop := range l.frames[i].Props {
 			if slices.Contains(done, prop) {
 				continue
 			}
 			done = append(done, prop)
-			var of []css.Frame // those that set it, and the ends
-			for _, f := range frames {
-				if slices.Contains(f.Props, prop) {
-					of = append(of, f)
-				}
-			}
-			if of[0].At > 0 {
-				of = append([]css.Frame{{Style: base}}, of...)
-			}
-			if of[len(of)-1].At < 1 {
-				of = append(of, css.Frame{At: 1, Style: base})
-			}
-			i := 0
-			for i < len(of)-2 && of[i+1].At <= far {
-				i++
-			}
-			from, to := of[i], of[min(i+1, len(of)-1)]
-			part := 1.0
-			if to.At > from.At {
-				part = (far - from.At) / (to.At - from.At)
-			} else if far < to.At {
-				part = 0
-			}
-			e := ease
-			if from.Eased {
-				e = from.Ease
-			}
-			if part >= 0 && part <= 1 { // else the timing function of the whole goes too far
-				part = e.At(part)
-			}
-			out.Mix(prop, onTop(prop, base, from, adds), onTop(prop, base, to, adds), part)
+			from, to, part := l.around(css.Frame{Style: base}, func(f css.Frame) bool { return slices.Contains(f.Props, prop) })
+			out.Mix(prop, onTop(prop, from), onTop(prop, to), part)
 		}
 	}
-}
-
-// onTop is a style with the value that f gives prop where base is what there is.
-func onTop(prop string, base *css.Style, f css.Frame, adds bool) *css.Style {
-	if f.Adds != "" && f.Adds != "auto" {
-		adds = f.Adds == "add" || f.Adds == "accumulate"
-	}
-	if !adds || f.Style == base {
-		return f.Style
-	}
-	sum := *f.Style
-	if !sum.Plus(prop, base, f.Style) {
-		return f.Style
-	}
-	return &sum
 }
 
 // startMotions begins and stops the animations of what a restyle changed. It
@@ -624,7 +687,11 @@ func (p *Page) rendered(who mover) bool {
 	}
 	for {
 		if n.Type == dom.TypeElement {
-			if st := p.Styles[n]; st == nil || st.Display == "none" {
+			st := p.Styles[n]
+			if n == who.n && st != nil { // its own animation doesn't end itself
+				st = p.styler.Base(n)
+			}
+			if st == nil || st.Display == "none" {
 				return false
 			}
 		}
