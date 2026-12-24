@@ -2,7 +2,9 @@ package content
 
 import (
 	"image"
+	"image/color"
 	"math"
+	"slices"
 	"time"
 
 	"godeep/pkg/web/css"
@@ -41,66 +43,92 @@ func (m *motions) gap() time.Duration { return min(slowestFrame, max(motionFrame
 
 // inMotion finds the elements that move now, and how long nothing else must be
 // done for the page's motions. A wait of 0 has no end.
-func (p *Page) inMotion() (nodes []*dom.Node, wait time.Duration) {
+func (p *Page) inMotion() (movers []mover, wait time.Duration) {
 	m := &p.motions
 	if !m.shown || len(m.run) == 0 {
 		return nil, 0
 	}
 	now := p.Runtime.Now()
 	since := now - m.last
-	for n, runs := range m.of {
+	for who, runs := range m.of {
 		moves, ends := false, false
 		for _, run := range runs {
-			at := run.at(now)
+			at, rate := run.at(now), 1.0
+			if run.script != nil {
+				rate = run.script.rate
+			}
 			switch {
-			case run.paused || at >= run.takes || svgPart(n):
+			case run.paused || at >= run.takes || svgPart(who.n):
 			case at < 0:
-				wait = minWait(wait, -at)
+				if rate > 0 {
+					wait = minWait(wait, max(time.Millisecond, time.Duration(float64(-at)/rate)))
+				}
 			default:
 				moves = true
 				ends = ends || run.takes != math.MaxInt64
 			}
 		}
-		if !moves || !p.rendered(n) {
+		if !p.rendered(who) {
+			p.forget(who, now)
+			continue
+		}
+		if !moves {
 			continue
 		}
 		// A transition can bring it into view, but one that goes on for ever
 		// is most often a hidden sign that something loads.
-		if !ends && !p.inSight(n) && since < motionAside {
+		if !ends && !p.inSight(who) && since < motionAside {
 			wait = minWait(wait, motionAside-since)
 			continue
 		}
-		nodes = append(nodes, n)
+		movers = append(movers, who)
 	}
-	if len(nodes) > 0 {
+	if len(movers) > 0 {
 		wait = minWait(wait, max(time.Millisecond, m.gap()-since))
 	}
-	return nodes, wait
+	return movers, wait
+}
+
+// forget drops the animations that scripts started of an element that has been
+// out of the page for a while.
+func (p *Page) forget(who mover, now time.Duration) {
+	for _, run := range slices.Clone(p.motions.of[who]) {
+		if s := run.script; s != nil {
+			switch {
+			case isConnected(who.n):
+				s.lost = 0
+			case s.lost == 0:
+				s.lost = max(1, now)
+			case now-s.lost > 10*time.Second:
+				p.dropMotion(run.key)
+			}
+		}
+	}
 }
 
 // stepMotions moves on what moves, if it is time to. Only the boxes that do
 // are touched, unless they push others.
 func (p *Page) stepMotions() {
 	m := &p.motions
-	nodes, _ := p.inMotion()
+	movers, _ := p.inMotion()
 	now := p.Runtime.Now()
-	if len(nodes) == 0 || now-m.last < m.gap()-3*time.Millisecond {
+	if len(movers) == 0 || now-m.last < m.gap()-3*time.Millisecond {
 		return
 	}
 	m.last = now
-	for _, n := range nodes {
-		p.styler.Tick(n)
+	for _, who := range movers {
+		p.styler.Tick(who.n)
 	}
 	if p.stylesDirty || p.boxDirty || p.lastBox == nil {
 		p.stylesDirty = true // all of it is looked at soon
 		return
 	}
 	begun := time.Now()
-	was := make([]image.Rectangle, len(nodes))
+	was := make([]image.Rectangle, len(movers))
 	whole := false
-	for i, n := range nodes {
+	for i, who := range movers {
 		var ok bool
-		was[i], ok = p.reach(n)
+		was[i], ok = p.reach(who)
 		whole = whole || !ok
 	}
 	if p.viewportW > 0 && p.viewportH > 0 {
@@ -117,21 +145,22 @@ func (p *Page) stepMotions() {
 		m.cost = (m.cost + time.Since(begun)) / 2
 		return
 	}
-	for _, n := range nodes {
-		if b := p.boxes.Box(n); b != nil {
+	for _, who := range movers {
+		if b := p.oldIndex().Box(who.n); b != nil {
 			rebindBoxStyles(b, p.Styles)
 		} else {
 			rebindBoxStyles(p.lastBox, p.Styles)
 		}
 	}
 	p.retransform(res.Turned)
+	p.recolor(res.Recolored)
 	if whole {
 		p.frameDirty = true
 		return
 	}
 	view := image.Rect(0, int(p.scrollY)-1, int(math.Ceil(p.viewportW)), int(math.Ceil(p.scrollY+p.viewportH))+1)
-	for i, n := range nodes {
-		is, _ := p.reach(n)
+	for i, who := range movers {
+		is, _ := p.reach(who)
 		if is = is.Union(was[i]).Intersect(view); !is.Empty() {
 			m.moved(is)
 		}
@@ -150,6 +179,25 @@ func (m *motions) moved(r image.Rectangle) {
 	m.parts = append(m.parts, r)
 }
 
+// recolor gives the text of these elements the color that they have now.
+func (p *Page) recolor(moves []css.Move) {
+	if len(moves) == 0 {
+		return
+	}
+	of := make(map[mover]color.NRGBA, len(moves))
+	for _, mv := range moves {
+		of[mover{mv.Node, mv.Pseudo}] = mv.New.Color
+	}
+	layout.Recolor(p.lastBox, func(n *dom.Node) (color.NRGBA, bool) {
+		who := mover{n: n}
+		if n.Tag == "::before" || n.Tag == "::after" {
+			who = mover{n.Parent, n.Tag}
+		}
+		c, ok := of[who]
+		return c, ok
+	})
+}
+
 // retransform moves the boxes whose transform is another one.
 func (p *Page) retransform(moves []css.Move) {
 	if len(moves) == 0 || p.lastBox == nil {
@@ -162,7 +210,11 @@ func (p *Page) retransform(moves []css.Move) {
 		if mv.Old.Transform == mv.New.Transform && mv.Old.TransformOrigin == mv.New.TransformOrigin {
 			continue
 		}
-		if b := ix.Box(mv.Node); b != nil {
+		n := mv.Node
+		if mv.Pseudo != "" {
+			n = ix.Pseudo(n, mv.Pseudo)
+		}
+		if b := ix.Box(n); b != nil {
 			restack = b.Retransform(mv.Old, mv.New) || restack
 			p.boxesMoved = true
 		}
@@ -182,13 +234,16 @@ func (p *Page) oldIndex() *layout.Index {
 	return p.boxes
 }
 
-// reach is the part of the document that n is drawn in. ok is false if it
+// reach is the part of the document that who is drawn in. ok is false if it
 // isn't known.
-func (p *Page) reach(n *dom.Node) (r image.Rectangle, ok bool) {
+func (p *Page) reach(who mover) (r image.Rectangle, ok bool) {
 	if p.lastBox == nil {
 		return r, false
 	}
-	ix := p.oldIndex()
+	ix, n := p.oldIndex(), who.n
+	if who.pseudo != "" {
+		n = ix.Pseudo(n, who.pseudo)
+	}
 	b := ix.Box(n)
 	if b == nil {
 		return r, false
@@ -204,16 +259,20 @@ func (p *Page) reach(n *dom.Node) (r image.Rectangle, ok bool) {
 	return image.Rect(lim(math.Floor(x))-1, lim(math.Floor(y))-1, lim(math.Ceil(x+w))+1, lim(math.Ceil(y+h))+1), true
 }
 
-// inSight reports whether n, which is rendered, can be seen in the window.
-func (p *Page) inSight(n *dom.Node) bool {
-	if st := p.Styles[n]; st == nil || st.Visibility == "hidden" || st.Visibility == "collapse" {
+// inSight reports whether who, which is rendered, can be seen in the window.
+func (p *Page) inSight(who mover) bool {
+	if st := p.Styles[who.n].Part(who.pseudo); st == nil || st.Visibility == "hidden" || st.Visibility == "collapse" {
 		return false
 	}
-	for up := n.Up(); up != nil; up = up.Up() {
+	up := who.n
+	if who.pseudo == "" {
+		up = up.Up()
+	}
+	for ; up != nil; up = up.Up() {
 		if st := p.Styles[up]; st != nil && st.Opacity <= 0 {
 			return false
 		}
 	}
-	r, ok := p.reach(n)
+	r, ok := p.reach(who)
 	return !ok || r.Overlaps(image.Rect(0, int(p.scrollY), int(p.viewportW), int(p.scrollY+p.viewportH)))
 }

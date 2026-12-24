@@ -623,6 +623,7 @@ func (p *Page) RefreshStyles() {
 		p.Styles = p.styler.Styles
 		res.Changed = append(res.Changed, more.Changed...)
 		res.Turned = append(res.Turned, more.Turned...)
+		res.Recolored = append(res.Recolored, more.Recolored...)
 		res.Layout = res.Layout || more.Layout
 		res.Elements += more.Elements
 	}
@@ -640,6 +641,7 @@ func (p *Page) RefreshStyles() {
 		// Only paint changed (a background, an opacity): keep the layout.
 		rebindBoxStyles(p.lastBox, p.Styles)
 		p.retransform(res.Turned)
+		p.recolor(res.Recolored)
 		return
 	}
 	p.boxDirty = true
@@ -958,25 +960,35 @@ func (p *Page) syncInlineSVGs() {
 }
 
 // rebindBoxStyles points a kept layout at the new styles.
+// styleIn is the style of n, which can stand for a ::before or ::after.
+func styleIn(styles map[*dom.Node]*css.Style, n *dom.Node) *css.Style {
+	if n.Tag == "::before" || n.Tag == "::after" {
+		return styles[n.Parent].Part(n.Tag)
+	}
+	return styles[n]
+}
+
 func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 	if b == nil {
 		return
 	}
 	if b.Node != nil {
-		if st := styles[b.Node]; st != nil {
+		if st := styleIn(styles, b.Node); st != nil {
 			b.Style = st
 		}
 	}
 	for i := range b.Lines {
 		for j := range b.Lines[i].Inlines {
-			if in := &b.Lines[i].Inlines[j]; in.Node != nil && styles[in.Node] != nil {
-				in.Style = styles[in.Node]
+			if in := &b.Lines[i].Inlines[j]; in.Node != nil {
+				if st := styleIn(styles, in.Node); st != nil {
+					in.Style = st
+				}
 			}
 		}
 		for j := range b.Lines[i].Runs {
 			r := &b.Lines[i].Runs[j]
 			if r.Style != nil && r.Node != nil {
-				if st := styles[r.Node]; st != nil {
+				if st := styleIn(styles, r.Node); st != nil {
 					r.Style = st
 				}
 			}
@@ -1367,6 +1379,27 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 		return v
 	}
 	return "block"
+}
+
+// ComputedPart is ComputedStyle for the pseudo-element ::before or ::after of
+// n.
+func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
+	if p.stylesDirty || p.Styles == nil {
+		p.RefreshStyles()
+	}
+	st := p.Styles[n].Part(pseudo)
+	if st == nil {
+		if prop == "content" {
+			return "none"
+		}
+		st = css.Initial()
+	}
+	var used *css.Used
+	if pn := p.boxIndex().Pseudo(n, pseudo); pn != nil {
+		b := p.boxIndex().Box(pn)
+		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
+	}
+	return st.Computed(prop, used)
 }
 
 // standsAlone reports whether n is a block whatever its display says.
@@ -2355,8 +2388,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "animate", "animateDrop", "animateCSS", "animations":
+		return p.animateHost(op, a[1:]), nil
 	case "motionHeard":
-		p.motions.heard = true
+		p.hearMotions()
 		return nil, nil
 	case "navigateReplace":
 		if len(a) > 1 {

@@ -23,6 +23,9 @@ const motionPage = `<!doctype html><title>x</title><style>
 	#spin { animation: spin 1s linear infinite; position: absolute; left: 500px; top: 20px } #pulse { animation: pulse .4s infinite }
 	#in { animation: in .4s both } #under { position: absolute; left: 300px; top: 30px; background: #eee; width: 200px; height: 300px }
 	#stuck { position: sticky; top: 5px } #stuck i { display: inline-block; animation: spin .7s linear infinite }
+	#slide::after { content: ''; position: absolute; width: 20px; height: 20px; background: #000; animation: spin .6s linear infinite }
+	#turn::before { content: 'before'; display: block; transition: transform .5s, opacity .4s; transform: scale(1) } .on #turn::before { transform: scale(2) translateX(10px); opacity: .5 }
+	#pulse::before { content: 'in a line '; animation: pulse .1s 2 }
 	</style><body><div id=under>what is under the others</div><div class=b id=slide>slides <b>along</b> <input value=field></div>
 	<div class=b id=turn>turns</div><div class=b id=fade>fades <img alt=x></div><div class=b id=spin>spins</div>
 	<div class=b id=stuck>sticks <i>round</i></div><div class=b id=pulse>pulses</div><div class=b id=in>comes in</div>GROW`
@@ -90,12 +93,14 @@ func TestMotionAsksForItsFrames(t *testing.T) {
 		style       string
 		least, most int // frames in half a second
 	}{
-		"still":       {"", 0, 6},
-		"spins":       {"animation: spin 1s linear infinite", 15, 40},
-		"out of view": {"animation: spin 1s linear infinite; margin-top: 3000px", 0, 8},
-		"hidden":      {"animation: spin 1s linear infinite; visibility: hidden", 0, 8},
-		"paused":      {"animation: spin 1s linear infinite paused", 0, 6},
-		"has ended":   {"animation: spin .1s forwards", 0, 6},
+		"still":          {"", 0, 6},
+		"spins":          {"animation: spin 1s linear infinite", 15, 40},
+		"::after spins":  {"} #a::after { content: ''; display: block; width: 9px; height: 9px; animation: spin 1s linear infinite", 15, 40},
+		"hidden ::after": {"} #a::after { content: ''; display: block; width: 9px; height: 9px; visibility: hidden; animation: spin 1s linear infinite", 0, 8},
+		"out of view":    {"animation: spin 1s linear infinite; margin-top: 3000px", 0, 8},
+		"hidden":         {"animation: spin 1s linear infinite; visibility: hidden", 0, 8},
+		"paused":         {"animation: spin 1s linear infinite paused", 0, 6},
+		"has ended":      {"animation: spin .1s forwards", 0, 6},
 	} {
 		w := open(t, writeHTML(t, "x.html", `<!doctype html><title>x</title><style>@keyframes spin { to { transform: rotate(360deg) } }
 			#a { width: 50px; height: 50px; background: red; `+c.style+` }</style><div id=a></div>`))

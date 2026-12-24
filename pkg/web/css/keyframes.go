@@ -22,6 +22,53 @@ type keyframe struct {
 	eased bool // it has a timing function of its own
 }
 
+// Keyframes are those of an animation that no style sheet has.
+type Keyframes struct {
+	keyframes
+	text []KeyframeText
+}
+
+// KeyframeText is one of them: the declarations at a part of the time from 0 to
+// 1, and the timing function up to the next.
+type KeyframeText struct {
+	At          float64
+	Decls, Ease string
+}
+
+// NewKeyframes reads frames, which are in order. No two may have one name.
+func NewKeyframes(name string, frames []KeyframeText) *Keyframes {
+	k := &Keyframes{keyframes{name: name}, frames}
+	order := 0
+	for _, t := range frames {
+		f := keyframe{at: t.At, decls: parseDecls(t.Decls, &order)}
+		for i := range f.decls {
+			f.decls[i].Important = false
+		}
+		f.ease, f.eased = parseEase(t.Ease)
+		k.frames = append(k.frames, f)
+	}
+	return k
+}
+
+// Same reports whether k was made of frames.
+func (k *Keyframes) Same(frames []KeyframeText) bool { return slices.Equal(k.text, frames) }
+
+// Covers reports whether k sets all that o sets.
+func (k *Keyframes) Covers(o *Keyframes) bool {
+	for i := range animatables {
+		if name := animatables[i].name; o.sets(name) && !k.sets(name) {
+			return false
+		}
+	}
+	return true
+}
+
+func (k *keyframes) sets(prop string) bool {
+	return slices.ContainsFunc(k.frames, func(f keyframe) bool {
+		return slices.ContainsFunc(f.decls, func(d Decl) bool { return covers(d.Prop, prop) })
+	})
+}
+
 func parseKeyframes(name, body string, order *int) *keyframes {
 	k := &keyframes{name: strings.Trim(strings.TrimSpace(name), `"'`)}
 	for i := 0; i < len(body); {
@@ -73,6 +120,7 @@ type Frame struct {
 
 // stepFrames are the frames of an animation an element has had.
 type stepFrames struct {
+	pseudo string
 	name   string
 	base   *Style
 	sheets uint32
@@ -84,6 +132,7 @@ type stepFrames struct {
 // nil if it had no style.
 type Step struct {
 	Node            *dom.Node
+	Pseudo          string // ::before or ::after, if it is that of Node
 	Old, Shown, New *Style
 	Hidden          bool // it is in something with display: none
 
@@ -94,23 +143,35 @@ type Step struct {
 
 // Frames are the keyframes of the animation name, or nil if there are none.
 func (st Step) Frames(name string) []Frame {
+	return st.framesOf(name, func() *keyframes {
+		var from *keyframes
+		for _, of := range []*Styler{st.s, st.s.outer, st.rec.shadow} { // :host may use what is inside
+			if of == nil || from != nil {
+				continue
+			}
+			for _, c := range of.rs.frames { // the last one counts
+				if c.r.frames.name == name && (c.media < 0 || of.mediaOn[c.media]) {
+					from = c.r.frames
+				}
+			}
+		}
+		return from
+	})
+}
+
+// FramesOf are those of k.
+func (st Step) FramesOf(k *Keyframes) []Frame {
+	return st.framesOf(k.name, func() *keyframes { return &k.keyframes })
+}
+
+func (st Step) framesOf(name string, find func() *keyframes) []Frame {
 	s := st.s
 	for i := range st.rec.frames {
-		if f := &st.rec.frames[i]; f.name == name && f.base == st.New && f.sheets == s.sheets {
+		if f := &st.rec.frames[i]; f.pseudo == st.Pseudo && f.name == name && f.base == st.New && f.sheets == s.sheets {
 			return f.frames
 		}
 	}
-	var from *keyframes
-	for _, of := range []*Styler{s, s.outer, st.rec.shadow} { // :host may use what is inside
-		if of == nil || from != nil {
-			continue
-		}
-		for _, c := range of.rs.frames { // the last one counts
-			if c.r.frames.name == name && (c.media < 0 || of.mediaOn[c.media]) {
-				from = c.r.frames
-			}
-		}
-	}
+	from := find()
 	var out []Frame
 	if from != nil {
 		for _, k := range from.frames {
@@ -123,8 +184,8 @@ func (st Step) Frames(name string) []Frame {
 			out = append(out, f)
 		}
 	}
-	st.rec.frames = slices.DeleteFunc(st.rec.frames, func(f stepFrames) bool { return f.name == name || f.base != st.New })
-	st.rec.frames = append(st.rec.frames, stepFrames{name, st.New, s.sheets, out})
+	st.rec.frames = slices.DeleteFunc(st.rec.frames, func(f stepFrames) bool { return f.pseudo == st.Pseudo && (f.name == name || f.base != st.New) })
+	st.rec.frames = append(st.rec.frames, stepFrames{st.Pseudo, name, st.New, s.sheets, out})
 	return out
 }
 
@@ -137,8 +198,15 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 		parent = Initial()
 	}
 	s.hits = s.hits[:0]
-	s.match(&s.rs.main, n, nil)
-	s.reach(n, st.rec, 0)
+	idx, part := &s.rs.main, 0
+	switch st.Pseudo {
+	case "::before":
+		idx, part = &s.rs.before, 1
+	case "::after":
+		idx, part = &s.rs.after, 2
+	}
+	s.match(idx, n, nil)
+	s.reach(n, st.rec, part)
 	rules := make([]*Rule, 0, len(s.hits)+1)
 	for _, c := range s.hits {
 		rules = append(rules, c.r)
@@ -148,7 +216,7 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 	if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
 		root = RootFontSize
 	}
-	return computeStyle(n, parent, rules, "", s.dark, root, s.remCache)
+	return computeStyle(n, parent, rules, strings.TrimPrefix(st.Pseudo, "::"), s.dark, root, s.remCache)
 }
 
 // Tick makes the next Update ask Animate again for the style of n.
@@ -176,6 +244,112 @@ func (st *Style) turnedFrom(old *Style) bool {
 	c := *old
 	c.Transform, c.TransformOrigin = st.Transform, st.TransformOrigin
 	return st.LayoutEqual(&c)
+}
+
+// recolors reports whether only the text right in n has the color of its style
+// st in a layout. Its lines, markers and anonymous boxes, and the insides of
+// controls and pictures, have it too.
+func recolors(n *dom.Node, st *Style) bool {
+	switch n.Tag {
+	case "input", "textarea", "select", "img", "ruby", "meter", "progress", "video", "audio":
+		return false
+	}
+	return n.NS == "" && st.Display != "list-item" && !strings.Contains(st.Display, "table") && (st.Decoration.Lines == 0 || st.Decoration.HasColor)
+}
+
+// Pseudos are the pseudo-elements that move by themselves.
+var Pseudos = [...]string{"::before", "::after"}
+
+// Part is the style of a pseudo-element of what has st, or st itself for "".
+func (st *Style) Part(pseudo string) *Style {
+	switch {
+	case st == nil:
+		return nil
+	case pseudo == "::before":
+		return st.Before
+	case pseudo == "::after":
+		return st.After
+	}
+	return st
+}
+
+// Moves reports whether an element or a pseudo-element of it has transitions
+// or animations.
+func (st *Style) Moves() bool {
+	return st.Motion != nil || st.Before != nil && st.Before.Motion != nil || st.After != nil && st.After.Motion != nil
+}
+
+// animateParts asks Animate for the pseudo-elements of an element that shows
+// shown, and returns what it shows with them.
+func (s *Styler) animateParts(st Step, shown *Style) *Style {
+	base := st.New
+	for _, pseudo := range Pseudos {
+		now := base.Part(pseudo)
+		if now == nil {
+			continue
+		}
+		part := s.Animate(Step{Node: st.Node, Pseudo: pseudo, Old: st.Old.Part(pseudo), Shown: st.Shown.Part(pseudo), New: now, Hidden: st.Hidden, s: s, rec: st.rec, parent: shown})
+		if part == now {
+			continue
+		}
+		if shown == base {
+			c := *base
+			shown = &c
+		}
+		if pseudo == "::before" {
+			shown.Before = part
+		} else {
+			shown.After = part
+		}
+	}
+	return shown
+}
+
+// turned reports whether the layout of n can stay, or be patched as
+// s.res.Turned says, when it goes from old to st.
+func (s *Styler) turned(n *dom.Node, old, st *Style) bool {
+	if old == nil || (old.Before == nil) != (st.Before == nil) || (old.After == nil) != (st.After == nil) {
+		return false
+	}
+	var moves, colors []Move
+	fits := func(pseudo string, old, st, a, b *Style) bool {
+		if a.Color != b.Color {
+			if !recolors(n, b) {
+				return false
+			}
+			colors = append(colors, Move{n, pseudo, old, st})
+			c := *a
+			c.Color = b.Color
+			a = &c
+		}
+		if b.LayoutEqual(a) && b.bakedEqual(a) {
+			if (b.Opacity < 1) != (a.Opacity < 1) {
+				moves = append(moves, Move{n, pseudo, old, st})
+			}
+			return true
+		}
+		if b.turnedFrom(a) {
+			moves = append(moves, Move{n, pseudo, old, st})
+			return true
+		}
+		return false
+	}
+	a, b := old, st
+	if st.Before != old.Before || st.After != old.After {
+		x, y := *old, *st
+		x.Before, x.After, y.Before, y.After = nil, nil, nil, nil
+		a, b = &x, &y
+	}
+	if !fits("", old, st, a, b) {
+		return false
+	}
+	for _, pseudo := range Pseudos {
+		if a, b := old.Part(pseudo), st.Part(pseudo); a != b && !fits(pseudo, a, b, a, b) {
+			return false
+		}
+	}
+	s.res.Turned, s.res.Recolored = append(s.res.Turned, moves...), append(s.res.Recolored, colors...)
+	return true
 }
 
 func (st *Style) hasTransform() bool { return st.Transform != "" && st.Transform != "none" }

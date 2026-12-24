@@ -1197,8 +1197,6 @@
     }
     get shadowRoot() { const s = ex(this).shadow || declared(this); return s && s._mode === "open" ? s : null; }
     get assignedSlot() { return slotOf(this, true); }
-    animate() { return { finished: Promise.resolve(), cancel() {}, finish() {}, play() {}, pause() {}, reverse() {}, addEventListener() {}, onfinish: null }; }
-    getAnimations() { return []; }
     requestFullscreen() { return Promise.reject(new DOMException("Fullscreen is not supported", "NotSupportedError")); }
     webkitRequestFullscreen() { return this.requestFullscreen(); }
     webkitRequestFullScreen() { return this.requestFullscreen(); }
@@ -2674,7 +2672,6 @@
     createNSResolver(n) { return n; }
     evaluate() { return { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }; }
     exitPictureInPicture() { return Promise.reject(new DOMException("There is no Picture-in-Picture element in this document.", "InvalidStateError")); }
-    getAnimations() { return []; }
     getBoxQuads() { return []; }
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
@@ -2774,10 +2771,10 @@
     if (el) el.dispatchEvent(new Event(typ, { bubbles: !!bubbles }));
   };
   // __motion tells the page of a transition or an animation.
-  _int.__motion = (id, type, name, elapsedTime) => {
+  _int.__motion = (id, type, name, elapsedTime, pseudoElement) => {
     const el = wrap(id);
     if (!el) return;
-    const init = { bubbles: true, cancelable: type === "transitionend", elapsedTime };
+    const init = { bubbles: true, cancelable: type === "transitionend", elapsedTime, pseudoElement };
     _int.__dispatchTo(el, type.startsWith("transition")
       ? new TransitionEvent(type, Object.assign(init, { propertyName: name }))
       : new AnimationEvent(type, Object.assign(init, { animationName: name })));
