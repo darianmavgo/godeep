@@ -1180,8 +1180,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			if child == nil {
 				continue
 			}
-			mlAuto := child.Style != nil && child.Style.Margin[3].Unit == css.UnitAuto
-			mrAuto := child.Style != nil && child.Style.Margin[1].Unit == css.UnitAuto
+			mlAuto := own(child) != nil && own(child).Margin[3].Unit == css.UnitAuto
+			mrAuto := own(child) != nil && own(child).Margin[1].Unit == css.UnitAuto
 			if (mlAuto || mrAuto) && child.W < contentW {
 				switch {
 				case mlAuto && mrAuto:
@@ -1191,8 +1191,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				}
 			} else {
 				align := st.AlignItems
-				if child.Style != nil && child.Style.AlignSelf != "" && child.Style.AlignSelf != "auto" {
-					align = child.Style.AlignSelf
+				if own(child) != nil && own(child).AlignSelf != "" && own(child).AlignSelf != "auto" {
+					align = own(child).AlignSelf
 				}
 				switch aligned(align, contentW-child.W) {
 				case "center":
@@ -1224,11 +1224,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			if extra > 0.01 {
 				autoVert := 0
 				for _, ch := range boxes {
-					if ch.Style != nil {
-						if ch.Style.Margin[0].Unit == css.UnitAuto {
+					if own(ch) != nil {
+						if own(ch).Margin[0].Unit == css.UnitAuto {
 							autoVert++
 						}
-						if ch.Style.Margin[2].Unit == css.UnitAuto {
+						if own(ch).Margin[2].Unit == css.UnitAuto {
 							autoVert++
 						}
 					}
@@ -1237,14 +1237,14 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					each := extra / float64(autoVert)
 					dy := 0.0
 					for _, ch := range boxes {
-						if ch.Style != nil && ch.Style.Margin[0].Unit == css.UnitAuto {
+						if own(ch) != nil && own(ch).Margin[0].Unit == css.UnitAuto {
 							dy += each
 							ch.Margin[0] += each
 						}
 						if dy != 0 {
 							shiftBox(ch, 0, dy)
 						}
-						if ch.Style != nil && ch.Style.Margin[2].Unit == css.UnitAuto {
+						if own(ch) != nil && own(ch).Margin[2].Unit == css.UnitAuto {
 							dy += each
 							ch.Margin[2] += each
 						}
@@ -1359,11 +1359,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		if extraW > 0 && len(boxes) > 0 {
 			autoHoriz := 0
 			for _, ch := range boxes {
-				if ch.Style != nil {
-					if ch.Style.Margin[3].Unit == css.UnitAuto {
+				if own(ch) != nil {
+					if own(ch).Margin[3].Unit == css.UnitAuto {
 						autoHoriz++
 					}
-					if ch.Style.Margin[1].Unit == css.UnitAuto {
+					if own(ch).Margin[1].Unit == css.UnitAuto {
 						autoHoriz++
 					}
 				}
@@ -1372,14 +1372,14 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				each := extraW / float64(autoHoriz)
 				dx := 0.0
 				for _, ch := range boxes {
-					if ch.Style != nil && ch.Style.Margin[3].Unit == css.UnitAuto {
+					if own(ch) != nil && own(ch).Margin[3].Unit == css.UnitAuto {
 						dx += each
 						ch.Margin[3] += each
 					}
 					if dx != 0 {
 						shiftBox(ch, dx, 0)
 					}
-					if ch.Style != nil && ch.Style.Margin[1].Unit == css.UnitAuto {
+					if own(ch) != nil && own(ch).Margin[1].Unit == css.UnitAuto {
 						dx += each
 						ch.Margin[1] += each
 					}
@@ -1426,8 +1426,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		{
 			ch, crossH := it.box, rows.size[it.start]
 			shiftBox(ch, 0, at[it.start])
-			mtAuto := ch.Style != nil && ch.Style.Margin[0].Unit == css.UnitAuto
-			mbAuto := ch.Style != nil && ch.Style.Margin[2].Unit == css.UnitAuto
+			mtAuto := own(ch) != nil && own(ch).Margin[0].Unit == css.UnitAuto
+			mbAuto := own(ch) != nil && own(ch).Margin[2].Unit == css.UnitAuto
 			free := crossH - ch.Margin[0] - ch.H - ch.Margin[2]
 			if mtAuto || mbAuto {
 				switch free := max(free, 0); {
@@ -1439,12 +1439,12 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				continue
 			}
 			align := st.AlignItems
-			if ch.Style != nil && ch.Style.AlignSelf != "" && ch.Style.AlignSelf != "auto" {
-				align = ch.Style.AlignSelf
+			if own(ch) != nil && own(ch).AlignSelf != "" && own(ch).AlignSelf != "auto" {
+				align = own(ch).AlignSelf
 			}
 			switch aligned(align, free) {
 			case "stretch", "":
-				if ch.Style == nil || ch.Style.Height.Unit == css.UnitAuto {
+				if own(ch) == nil || own(ch).Height.Unit == css.UnitAuto {
 					e.stretchTo(ch, crossH-ch.Margin[0]-ch.Margin[2], crossH)
 				}
 			case "center":
