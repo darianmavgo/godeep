@@ -65,10 +65,6 @@ type Options struct {
 	// (youtube.com/watch?v=..., youtu.be/..., youtube.com/shorts/...) so the
 	// host can open it directly in godeep's hardware AVD video player.
 	OnYouTube func(url string)
-	// OnVideo, when set, is invoked when clicking an inline <video> element
-	// (with src or <source src>) or a YouTube video link (/watch?v= or youtu.be/),
-	// so the host can download and play it in godeep's hardware AVD video player.
-	OnVideo func(url string)
 	// BindWebRTC, when set, is invoked whenever JS creates an RTCPeerConnection
 	// so the host can attach a live hardware MediaBridge to it.
 	BindWebRTC func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
@@ -287,11 +283,6 @@ func (w *Tab) navigate(target string, push bool) {
 		target, push = to, push && to != HomeURL
 	}
 	if isYouTubeCardURL(target) {
-		if w.opt.OnVideo != nil {
-			w.bar.SetText(target)
-			w.opt.OnVideo(target)
-			return
-		}
 		if w.opt.OnYouTube != nil {
 			w.bar.SetText(target)
 			w.opt.OnYouTube(target)

@@ -1930,9 +1930,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if p.Base != nil {
 			u = p.Base.ResolveReference(u)
 		}
-		if u.Scheme == "file" && p.Base != nil && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
+		if u.Scheme == "file" { // as in Chromium, not even from a file
 			p.Runtime.Post(func() {
-				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "blocked file URL from http(s)")
+				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "scripts can't fetch file URLs")
 			})
 			return true, nil
 		}

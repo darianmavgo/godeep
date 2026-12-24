@@ -2,12 +2,10 @@ package content
 
 import (
 	"image"
-	"strings"
 	"sync"
 	"weak"
 
 	"godeep/pkg/web/dom"
-	"godeep/pkg/web/fetch"
 	skia "godeep/pkg/web/raster"
 )
 
@@ -133,16 +131,8 @@ func (p *Page) canvasSource(id int) (image.Image, bool) {
 	if img == nil {
 		return nil, false
 	}
-	if _, ok := img.(*mediaPicture); ok {
-		src := n.Get("src")
-		if strings.HasPrefix(src, "blob:") {
-			return img, true // from the page's own MediaSource
-		}
-		if p.Base == nil {
-			return img, false
-		}
-		u, err := p.Base.Parse(src)
-		return img, src != "" && err == nil && fetch.SameOrigin(p.Base, u)
+	if m, ok := img.(*mediaPicture); ok {
+		return img, m.pl.foreign == nil || !m.pl.foreign()
 	}
 	p.readable.mu.Lock()
 	defer p.readable.mu.Unlock()
