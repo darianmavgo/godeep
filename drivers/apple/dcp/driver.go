@@ -53,6 +53,7 @@ type FDTConfig struct {
 	Boot        BootFB        // iBoot's whole-panel framebuffer (m1n1's simplefb sits NotchHeight rows into it)
 	External    bool          // dcpext: no built-in panel; the display comes and goes
 	After       string        // the device that sets the memory's speed (the PMP): let it take over first ("": none)
+	Restart     bool          // restart the firmware's processor if it is silent (shell enable dcp-restart)
 	IOMFB       bool          // bring IOMFB up at boot (default; godeep.noiomfb: only by shell dcp up)
 }
 
@@ -163,6 +164,9 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 // boot powers a display coprocessor, gives it godeep's DART tables and
 // starts its firmware. release frees the tables, once nothing uses them.
 func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64) mmio.Regs64, name string) (disp *display, release func(), err error) {
+	if !c.External {
+		d.Logf("firmware at first: %s", c.probe(regs))
+	}
 	if c.After != "" {
 		// The PMP takes the memory's and the fabric's speed over about
 		// 130 ms after its start. With the display brought up meanwhile, the
@@ -181,6 +185,9 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 		} else {
 			d.Logf("waited %v for %s", time.Since(t0).Round(time.Millisecond), c.After)
 		}
+	}
+	if !c.External {
+		d.Logf("firmware before its wake-up: %s", c.probe(regs))
 	}
 	for _, p := range c.Power {
 		if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
@@ -250,13 +257,26 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 	})
 	asc.StartCPU(regs(c.CPU))
 
-	bctx, cancel := context.WithTimeout(ctx, BootTimeout)
-	err = rk.Wake(bctx)
+	wake := func() error {
+		ctx, cancel := context.WithTimeout(ctx, BootTimeout)
+		defer cancel()
+		return rk.Wake(ctx)
+	}
+	if err = wake(); err != nil {
+		d.Logf("firmware silent: %s", c.probe(regs))
+		for _, l := range c.crash(regs).Lines {
+			logf("fw: crash: %s", l)
+		}
+		if c.Restart && ctx.Err() == nil {
+			if err = restartCPU(ctx, regs(c.CPU)); err == nil {
+				err = wake()
+			}
+			d.Logf("firmware after a restart of its processor (error: %v): %s", err, c.probe(regs))
+		}
+	}
 	if err != nil {
-		cancel()
 		return nil, nil, fmt.Errorf("dcp: firmware: %w (%s)", err, mb.Diag())
 	}
-	cancel()
 	disp = newDisplay(c, d, logf, rk, raw, alloc, regs, tables, dartRegs)
 	disp.status = &Status{rk: rk, dart: dartRegs, disp: disp}
 	return disp, free, nil
