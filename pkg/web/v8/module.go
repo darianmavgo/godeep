@@ -24,10 +24,11 @@ type ModuleHost interface {
 	InitImportMeta(url string, meta *value.Object)
 }
 
-// Prefetcher is a ModuleHost that can start loading modules it will soon be
-// asked for, all at once.
-type Prefetcher interface {
-	PrefetchModules(ctx Ctx, urls []string)
+// Preparer is a ModuleHost that can get a module and all it imports while other
+// scripts run. It calls ready in a task of its own when LoadModule has them, or
+// the error. It returns false if LoadModule needs no preparation.
+type Preparer interface {
+	PrepareModule(url, kind string, ready func(Ctx)) bool
 }
 
 type moduleStatus uint8
@@ -199,15 +200,6 @@ func (iso *Isolate) loadGraph(ctx Ctx, m *module) error {
 		todo = todo[:len(todo)-1]
 		if m.loaded {
 			continue
-		}
-		if h, ok := iso.ModuleHost.(Prefetcher); ok && len(m.prog.Module.Requests) > 1 {
-			var urls []string
-			for _, r := range m.prog.Module.Requests {
-				if u, err := iso.ModuleHost.ResolveModule(m.url, r.Specifier); err == nil && r.Type == "" && iso.modules[u] == nil {
-					urls = append(urls, u)
-				}
-			}
-			h.PrefetchModules(ctx, urls)
 		}
 		deps := make([]*module, len(m.prog.Module.Requests))
 		for i, r := range m.prog.Module.Requests {
@@ -761,7 +753,7 @@ func (iso *Isolate) Import(ctx Ctx, spec, options V, deferred bool, src *ignitio
 	if err != nil {
 		return value.FromObject(o), fail(ctx, err)
 	}
-	iso.EnqueueMicrotask(func(ctx Ctx) {
+	run := func(ctx Ctx) {
 		m, err := iso.load(ctx, src.Name, s, kind)
 		if err == nil {
 			err = iso.loadGraph(ctx, m)
@@ -799,8 +791,32 @@ func (iso *Isolate) Import(ctx Ctx, spec, options V, deferred bool, src *ignitio
 				res(ctx, value.FromObject(m.namespace(false)))
 			}
 		})
-	})
+	}
+	if !iso.prepare(src.Name, s, kind, run) {
+		iso.EnqueueMicrotask(run)
+	}
 	return value.FromObject(o), nil
+}
+
+// prepare has the host get the module that specifier means at referrer, and runs
+// then after that. It returns false if there is nothing to wait for.
+func (iso *Isolate) prepare(referrer, specifier, kind string, then func(Ctx)) bool {
+	h, ok := iso.ModuleHost.(Preparer)
+	if !ok {
+		return false
+	}
+	url, err := iso.ModuleHost.ResolveModule(referrer, specifier)
+	if err != nil {
+		return false
+	}
+	key := url
+	if kind != "" {
+		key += "\x00" + kind
+	}
+	if m := iso.modules[key]; m != nil && m.status != modUnlinked {
+		return false
+	}
+	return h.PrepareModule(url, kind, func(Ctx) { iso.EnqueueMicrotask(then) })
 }
 
 // importType reads the type out of the options of import().
