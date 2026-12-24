@@ -471,10 +471,10 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		}
 	}
 	if w <= 0 {
-		w = 48
+		w = 300
 	}
 	if h <= 0 {
-		h = 48
+		h = 150
 	}
 	if w > 1024 {
 		h = h * 1024 / w
@@ -899,6 +899,7 @@ type SVG struct {
 	color  color.NRGBA
 	w, h   float64
 	old    bool // NRGBA is what the picture was before
+	sized  bool
 	dense  atomic.Pointer[denseSVG]
 }
 
@@ -919,6 +920,7 @@ func (s *SVG) Redrawn(markup []byte, currentColor color.NRGBA) (*SVG, error) {
 		return nil, errors.New("svg: not drawn")
 	}
 	out := &SVG{NRGBA: s.NRGBA, markup: markup, color: currentColor, w: s.w, h: s.h, old: true}
+	out.sized = out.saysSize()
 	out.dense.Store(&denseSVG{NRGBA: n, zoom: d.zoom})
 	return out, nil
 }
@@ -939,12 +941,16 @@ func NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (*SVG, error)
 	if !ok {
 		return nil, errors.New("svg: not drawn")
 	}
-	return &SVG{NRGBA: n, markup: markup, color: currentColor, w: w, h: h}, nil
+	s := &SVG{NRGBA: n, markup: markup, color: currentColor, w: w, h: h}
+	s.sized = s.saysSize()
+	return s, nil
 }
 
 // Sized reports whether the picture says how big it is; one that doesn't
 // has only a shape.
-func (s *SVG) Sized() bool {
+func (s *SVG) Sized() bool { return s.sized }
+
+func (s *SVG) saysSize() bool {
 	tag := s.tag()
 	if tag == "" {
 		return true
