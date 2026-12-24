@@ -38,7 +38,7 @@ func TestServiceWorkerKeepsBytes(t *testing.T) {
 			_, _ = w.Write([]byte{0, 255, 128, 13, 10, 0xc3})
 		default:
 			w.Header().Set("Set-Cookie", "a=b")
-			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = io.WriteString(w, `<body>-<script>(async () => {
 				await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready;
 				const out = [];

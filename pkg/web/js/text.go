@@ -125,7 +125,11 @@ type textDecoder struct {
 }
 
 func newTextDecoder(label string, fatal, ignoreBOM bool) *textDecoder {
-	enc, err := htmlindex.Get(strings.Trim(label, "\t\n\f\r "))
+	label = strings.Trim(label, "\t\n\f\r ")
+	if strings.ContainsFunc(label, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return nil // htmlindex is more lenient
+	}
+	enc, err := htmlindex.Get(label)
 	if err != nil {
 		return nil
 	}
