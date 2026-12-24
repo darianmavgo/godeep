@@ -437,7 +437,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		OnUpdate:    p.onUpdate,
 		Spawn:       p.spawn,
 		ParentPostMessage: func(dataJSON, targetOrigin string) {
-			if targetOrigin != "*" && targetOrigin != "" && (sealed || parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin)) {
+			if targetOrigin == "/" { // its own
+				targetOrigin = f.told(p, n)
+			}
+			if targetOrigin != "*" && (sealed || targetOrigin == "null" || parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin)) {
 				return
 			}
 			rt.PostAll(func() {
@@ -796,7 +799,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	if target == "/" {
 		target = p.origin
 	}
-	if target != "*" && target != "" && !strings.EqualFold(strings.TrimSuffix(target, "/"), f.told(p, n)) {
+	if target != "*" && (target == "null" || !strings.EqualFold(target, f.told(p, n))) {
 		return true
 	}
 	if f.page == nil {
