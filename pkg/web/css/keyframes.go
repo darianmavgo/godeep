@@ -18,8 +18,10 @@ type keyframes struct {
 type keyframe struct {
 	at    float64
 	decls []Decl
+	rest  []Decl // for properties that are not among the animatables
 	ease  Ease
 	eased bool // it has a timing function of its own
+	adds  string
 }
 
 // Keyframes are those of an animation that no style sheet has.
@@ -33,6 +35,7 @@ type Keyframes struct {
 type KeyframeText struct {
 	At          float64
 	Decls, Ease string
+	Adds        string // see Frame.Adds
 }
 
 // NewKeyframes reads frames, which are in order. No two may have one name.
@@ -40,7 +43,9 @@ func NewKeyframes(name string, frames []KeyframeText) *Keyframes {
 	k := &Keyframes{keyframes{name: name}, frames}
 	order := 0
 	for _, t := range frames {
-		f := keyframe{at: t.At, decls: parseDecls(t.Decls, &order)}
+		var rest []Decl
+		f := keyframe{at: t.At, decls: parseDeclsRest(t.Decls, &order, &rest), adds: t.Adds}
+		f.rest = restDecls(f.decls, rest)
 		for i := range f.decls {
 			f.decls[i].Important = false
 		}
@@ -77,17 +82,20 @@ func parseKeyframes(name, body string, order *int) *keyframes {
 			break
 		}
 		inner, after := readBlock(body, i+j)
-		decls := parseDecls(inner, order)
+		decls, rest := parseRule(inner, order)
 		f := keyframe{}
 		for n := range decls {
 			decls[n].Important = false
 			if decls[n].Prop == "animation-timing-function" {
 				f.ease, f.eased = parseEase(decls[n].Value)
+			} else if decls[n].Prop == "animation-composition" {
+				f.adds = strings.ToLower(strings.TrimSpace(decls[n].Value))
 			}
 		}
 		f.decls = slices.DeleteFunc(decls, func(d Decl) bool {
 			return strings.HasPrefix(d.Prop, "animation-") || strings.HasPrefix(d.Prop, "transition-")
 		})
+		f.rest = restDecls(f.decls, rest)
 		for _, at := range strings.Split(body[i:i+j], ",") {
 			switch at = strings.ToLower(strings.TrimSpace(at)); at {
 			case "from":
@@ -114,8 +122,10 @@ type Frame struct {
 	At    float64  // from 0 to 1
 	Style *Style   // of the element there
 	Props []string // that the keyframe sets
+	Rest  []Decl   // of other properties, see Step.RestValue
 	Ease  Ease     // up to the next one
 	Eased bool     // Ease is the keyframe's own, not the animation's
+	Adds  string   // add, accumulate or replace; "": as the animation says
 }
 
 // stepFrames are the frames of an animation an element has had.
@@ -175,7 +185,7 @@ func (st Step) framesOf(name string, find func() *keyframes) []Frame {
 	var out []Frame
 	if from != nil {
 		for _, k := range from.frames {
-			f := Frame{At: k.at, Style: s.frameStyle(st, k.decls), Ease: k.ease, Eased: k.eased}
+			f := Frame{At: k.at, Style: s.frameStyle(st, k.decls), Ease: k.ease, Eased: k.eased, Adds: k.adds, Rest: k.rest}
 			for i := range animatables {
 				if slices.ContainsFunc(k.decls, func(d Decl) bool { return covers(d.Prop, animatables[i].name) }) {
 					f.Props = append(f.Props, animatables[i].name)

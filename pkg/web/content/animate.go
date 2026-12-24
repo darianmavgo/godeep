@@ -102,10 +102,11 @@ func (p *Page) animateHost(op string, a []any) any {
 		var frames []css.KeyframeText
 		rows, _ := arg(3).([]any)
 		for _, r := range rows {
-			if row, _ := r.([]any); len(row) == 3 {
+			if row, _ := r.([]any); len(row) == 4 {
 				text, _ := row[1].(string)
 				ease, _ := row[2].(string)
-				frames = append(frames, css.KeyframeText{At: number(row[0]), Decls: text, Ease: ease})
+				adds, _ := row[3].(string)
+				frames = append(frames, css.KeyframeText{At: number(row[0]), Decls: text, Ease: ease, Adds: adds})
 			}
 		}
 		if old := m.run[k]; old != nil && old.script.frames.Same(frames) {
@@ -223,9 +224,9 @@ func (p *Page) animations(id int, below bool) any {
 	return out
 }
 
-// scriptShows gives out, a copy of what an element shows otherwise, what the
-// animation run makes of it.
-func (p *Page) scriptShows(run *motion, st css.Step, out *css.Style) {
+// scriptShows is what the animation run makes of an element now. ok is false if
+// that is nothing.
+func (p *Page) scriptShows(run *motion, st css.Step) (l layer, ok bool) {
 	s := run.script
 	at := run.at(p.Runtime.Now())
 	if !p.motions.shown && !run.paused { // its end at once, if it stays
@@ -237,10 +238,10 @@ func (p *Page) scriptShows(run *motion, st css.Step, out *css.Style) {
 	if s.rate < 0 && s.done && at == 0 && !s.a.Before {
 		ok = false
 	}
-	if ok {
-		under := *out
-		mixFrames(out, &under, st.FramesOf(s.frames), s.ease.At(far), s.a.Ease)
+	if !ok {
+		return layer{}, false
 	}
+	return layer{frames: st.FramesOf(s.frames), far: s.ease.At(far), ease: s.a.Ease}, true
 }
 
 // sortMotions puts runs in the order they show in: transitions, those of CSS,

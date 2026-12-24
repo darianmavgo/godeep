@@ -22,7 +22,8 @@
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
     def(C.name, C);
   };
-  const finite = (v, what) => { if (!Number.isFinite(v = +v)) throw new TypeError(`Failed to set '${what}': The provided double value is non-finite.`); return v; };
+  const finite = (v, what, of = "HTMLMediaElement") => { if (!Number.isFinite(v = +v)) throw new TypeError(`Failed to set the '${what}' property on '${of}': The provided double value is non-finite.`); return v; };
+  const plays = (rate) => rate === 0 || rate >= 0.0625 && rate <= 16;
   const want = (args, n, what) => { if (args.length < n) throw new TypeError(`Failed to execute '${what}': ${n} argument${n > 1 ? "s" : ""} required, but only ${args.length} present.`); };
 
   const priv = new WeakMap(); // MediaSource, SourceBuffer and SourceBufferList internals
@@ -132,7 +133,7 @@
     }
     get timestampOffset() { return priv.get(this).offset; }
     set timestampOffset(v) {
-      v = finite(v, "timestampOffset");
+      v = finite(v, "timestampOffset", "SourceBuffer");
       const p = still(this);
       reopen(p.ms);
       if (!media("offset", p.id, v)) throw err("InvalidStateError", "The timestamp offset may not be set while the SourceBuffer's append state is 'PARSING_MEDIA_SEGMENT'.");
@@ -140,7 +141,7 @@
     }
     get appendWindowStart() { return priv.get(this).from; }
     set appendWindowStart(v) {
-      v = finite(v, "appendWindowStart");
+      v = finite(v, "appendWindowStart", "SourceBuffer");
       const p = still(this);
       if (v < 0 || v >= p.to) throw new TypeError(`Failed to set the 'appendWindowStart' property on 'SourceBuffer': The value provided (${v}) is outside the range [0, ${p.to}).`);
       media("window", p.id, p.from = v, p.to);
@@ -341,6 +342,9 @@
       case "@close": { const ms = away.get(+a); away.delete(+a); if (ms) detach(ms); return; }
       case "@cut": el.currentTime = +a; return;
       case "@fail": broke(el, +a, b); return;
+      case "@away":
+        for (const el of playing) pause(el, " because the media playback is not allowed by the media-playback-while-not-visible permission policy. https://goo.gl/LdLk22");
+        return;
     }
   };
   // detach takes ms from its element.
@@ -445,7 +449,7 @@
       tell(el, "emptied");
       if (s[TIME] > 0) tell(el, "timeupdate");
       e.wants = false;
-      settle(e, err("AbortError", "The play() request was interrupted by a new load request."));
+      settle(e, err("AbortError", "The play() request was interrupted by a new load request. https://goo.gl/LdLk22"));
     }
     close(el, e);
     e.error = null; e.played = []; e.from = NaN;
@@ -540,7 +544,7 @@
     e.later = null;
     e.live = true; e.net = 2; e.file = false;
     if (!e.start) e.start = begins(src);
-    const sid = media("open", idOf(el), e.vol, el.muted, e.rate);
+    const sid = media("open", idOf(el), e.vol, el.muted, e.rate, !!e.bends);
     if (e.texts) media("wait", idOf(el), true);
     if (e.wants) { e.wants = false; media("play", idOf(el)); }
     const bad = (x) => { if (e.run === run) fail(el, 4, String(x && x.message || x)); };
@@ -609,6 +613,16 @@
   };
   const stopped = (el, e, at = el.currentTime) => { e.played = heard(e, at); e.from = NaN; };
 
+  const pause = (el, why) => {
+    const e = ready(el);
+    e.auto = true;
+    if (el.paused) return;
+    stopped(el, e);
+    if (e.live) media("pause", idOf(el)); else e.wants = false;
+    tell(el, "timeupdate"); tell(el, "pause");
+    settle(e, err("AbortError", "The play() request was interrupted" + why));
+  };
+
   Object.assign(M, {
     canPlayType(t) { return media("type", String(t)); },
     load() { load(this, true); },
@@ -616,6 +630,7 @@
       const e = ready(this);
       if (e.error && e.error.code === 4) return Promise.reject(err("NotSupportedError", e.error.message));
       const was = state(this), paused = this.paused;
+      if (paused && media("quiet", 0)) return Promise.reject(err("NotAllowedError", "play() failed because the user didn't interact with the document first. https://goo.gl/xX8pDD"));
       if (e.live) media("play", idOf(this)); else e.wants = true;
       if (e.later) { e.net = 2; e.later(); }
       if (paused) {
@@ -626,15 +641,7 @@
       if (!paused && was[READY] > 2 && !e.plays.length && !e.due) return Promise.resolve();
       return new Promise((ok, no) => { e.plays.push([ok, no]); });
     },
-    pause() {
-      const e = ready(this);
-      e.auto = true;
-      if (this.paused) return;
-      stopped(this, e);
-      if (e.live) media("pause", idOf(this)); else e.wants = false;
-      tell(this, "timeupdate"); tell(this, "pause");
-      settle(e, err("AbortError", "The play() request was interrupted by a call to pause()."));
-    },
+    pause() { pause(this, " by a call to pause(). https://goo.gl/LdLk22"); },
     fastSeek(t) { this.currentTime = t; },
   });
   // Those that may play: one that is taken out of the page stops.
@@ -683,16 +690,23 @@
     defaultMuted: [function () { return this.hasAttribute("muted"); }, function (v) { this.toggleAttribute("muted", !!v); }],
     defaultPlaybackRate: [function () { return of(this).usual; }, function (v) {
       const e = of(this);
-      if (e.usual === (v = finite(v, "defaultPlaybackRate"))) return;
+      if (e.usual === (v = finite(v, "defaultPlaybackRate")) || !plays(v)) return;
       e.usual = v;
       tell(this, "ratechange");
     }],
     playbackRate: [function () { return of(this).rate; }, function (v) {
       const e = of(this);
-      if (e.rate === (v = finite(v, "playbackRate"))) return;
+      v = finite(v, "playbackRate");
+      if (!plays(v)) throw new DOMException("Failed to set the 'playbackRate' property on 'HTMLMediaElement': The provided playback rate (" + +v.toPrecision(6) + ") is not in the supported playback range.", "NotSupportedError");
+      if (e.rate === v) return;
       e.rate = v;
       if (e.live) media("rate", idOf(this), v);
       tell(this, "ratechange");
+    }],
+    preservesPitch: [function () { return !of(this).bends; }, function (v) {
+      const e = of(this);
+      e.bends = !v;
+      if (e.live) media("bends", idOf(this), e.bends);
     }],
     buffered: function () { const e = els.get(this); return ranges(e && e.live ? media("ranges", idOf(this), []) : []); },
     seekable: function () { const e = els.get(this); return ranges(e && e.live ? media("seekable", idOf(this), !!(e.ms || e.far), []) : []); },

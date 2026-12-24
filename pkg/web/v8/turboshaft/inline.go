@@ -165,6 +165,7 @@ func ready(g *Graph, fn *value.Function, c *maglev.Node) bool {
 		return ignition.Opcode(c.Imm) == ignition.OpTestEqualStrict ||
 			ignition.Opcode(c.Imm) == ignition.OpTestEqual && len(c.Inputs) == 2 && (nullish(0) || nullish(1))
 	case maglev.OpGetKeyed:
+		c.Deopt = nil
 		// By symbol, as private state is kept.
 		if k := g.AllNodes[c.Inputs[1]]; k.Op == maglev.OpLoadSlot && k.Env.Slots[k.Slot].Kind() == value.KindSymbol {
 			c.Op = maglev.OpLoadBySymbol

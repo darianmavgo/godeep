@@ -27,6 +27,7 @@ type Animation struct {
 	Alternate       bool    // every other time goes the other way
 	Before, After   bool    // it shows before it begins, and after its end
 	Paused          bool
+	Adds            bool // its values go on top of what is there (animation-composition)
 
 	Line     Timeline // what it follows
 	From, To RangeEnd // where on it, unless that is the time
@@ -109,6 +110,7 @@ func expandMotion(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit(name, strings.Join(lists[i], ", "), imp, order, out)
 	}
 	if prop == "animation" {
+		emit("animation-composition", "replace", imp, order, out)
 		emit("animation-timeline", "auto", imp, order, out)
 		emit("animation-range-start", "normal", imp, order, out)
 		emit("animation-range-end", "normal", imp, order, out)
@@ -190,6 +192,7 @@ func computeMotion(has func(propID) bool, strVal func(propID) string) *Motion {
 			return strings.Split(strVal(id), ",")
 		}
 		eases, ways, fills := parseEases(strings.Join(list(propAnimationEase), ",")), list(propAnimationDirection), list(propAnimationFill)
+		adds := list(propAnimationComposition)
 		word := func(l []string, i int) string {
 			if len(l) == 0 {
 				return ""
@@ -239,6 +242,7 @@ func computeMotion(has func(propID) bool, strVal func(propID) string) *Motion {
 			}
 			a.Paused = word(states, i) == "paused"
 			a.Reverse, a.Alternate = strings.HasSuffix(word(ways, i), "reverse"), strings.HasPrefix(word(ways, i), "alternate")
+			a.Adds = word(adds, i) == "add" || word(adds, i) == "accumulate"
 			fill := word(fills, i)
 			a.Before, a.After = fill == "backwards" || fill == "both", fill == "forwards" || fill == "both"
 			if len(eases) > 0 {

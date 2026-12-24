@@ -57,6 +57,10 @@ const (
 	soundRate = 48000
 	// gapAllowed is how far apart two samples may be and still be one range.
 	gapAllowed = 100 * time.Millisecond
+	// A picture is shown even when the next one is due, if that has been so
+	// for less than this. With as many pictures as the screen has frames, they
+	// would else come none and two at a time.
+	pictureLate = 5 * time.Millisecond
 	// framesAhead is how many pictures wait to be shown.
 	framesAhead = 4
 	// The most coded data one SourceBuffer keeps: over a minute of 1080p.
@@ -158,6 +162,7 @@ type mediaPlayer struct {
 	since   time.Time
 	running bool
 	rate    float64
+	bends   bool    // the pitch changes with the rate
 	volume  float64 // 0 when muted
 
 	gen    int          // counts seeks
@@ -357,7 +362,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	case "open":
 		h.last++
 		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, noVP9: p.noVP9, spawn: p.spawn, delay: p.soundDelay, duration: -1, toldLength: -1,
-			rate: num(4), volume: num(2), paused: true, page: p}
+			rate: num(4), bends: on(5), volume: num(2), paused: true, page: p}
 		if on(3) {
 			pl.volume = 0
 		}
@@ -393,6 +398,8 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		return none, nil
 	case "inside": // a worker that may have a MediaSource
 		return value.FromBool(p.self != nil && !p.self.shared && p.self.sw == nil), nil
+	case "quiet": // nothing may play now
+		return value.FromBool(p.quiet && p.away), nil
 	case "handle":
 		return value.FromNumber(float64(p.giveMedia())), nil
 	case "add", "file", "load", "duration", "eos", "latest", "live", "broken", "far", "attach":
@@ -593,8 +600,14 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		pl.seek(seconds(num(2)))
 	case "rate":
 		pl.mu.Lock()
-		pl.base, pl.since = pl.now(), time.Now()
+		if now := time.Now(); pl.running && now.After(pl.since) { // else it waits for the sound
+			pl.base, pl.since = pl.now(), now
+		}
 		pl.rate = min(max(num(2), 0), 16)
+		pl.mu.Unlock()
+	case "bends":
+		pl.mu.Lock()
+		pl.bends = on(2)
 		pl.mu.Unlock()
 	case "volume":
 		pl.mu.Lock()
@@ -1306,7 +1319,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		picture = pl.pic.size
 	}
 	for len(pl.frames) > 0 && (pl.frames[0].at <= now || pl.pic == nil || pl.stale || pl.seeking && !pl.seekShown) {
-		if len(pl.frames) > 1 && pl.frames[1].at <= now {
+		if len(pl.frames) > 1 && pl.frames[1].at <= now-time.Duration(pl.rate*float64(pictureLate)) {
 			pl.dropped++
 			pl.recycle(pl.frames[0].img)
 			pl.frames = append(pl.frames[:0], pl.frames[1:]...)
@@ -1742,6 +1755,8 @@ type soundStream struct {
 	volume      float64
 	at          time.Duration // the next frame to decode
 	last        time.Duration // the one decoded last
+	rate        float64
+	stretch     *stretch // unless it plays as fast as usual
 }
 
 func (s *soundStream) next() (l, r float64, ok bool) {
@@ -1766,20 +1781,48 @@ var silence = make([]float32, soundRate/100)
 // fill decodes the frame for the clock's time: the next one, unless the
 // clock is elsewhere.
 func (s *soundStream) fill() {
+	for !s.fillSome() {
+	}
+}
+
+// fillSome reports whether that gave something to play. The first frames for
+// another speed don't.
+func (s *soundStream) fillSome() bool {
 	pl := s.pl
 	pl.mu.Lock()
-	b, rate := pl.stream(true), pl.rate
+	b, rate, bends := pl.stream(true), pl.rate, pl.bends
 	now := pl.at(time.Now().Add(pl.delay)) // when this is heard
 	s.volume = pl.volume
 	if pl.closed || !pl.running || b == nil || rate <= 0 {
 		pl.mu.Unlock()
-		s.left, s.right, s.step = silence, silence, 1
-		return
+		return s.quiet()
+	}
+	at, allowed := s.at, gapAllowed
+	if s.stretch != nil {
+		at -= time.Duration(s.stretch.ahead() / s.frameRate * float64(time.Second))
+	}
+	if rate != s.rate {
+		// What was asked for before the change is still to be heard.
+		allowed, s.rate = 30*time.Millisecond, rate
 	}
 	jumped := false
-	if d := s.at - now; d < -gapAllowed || d > gapAllowed {
-		s.at = now
+	if d := at - now; d < -allowed || d > allowed {
+		s.at, s.stretch = now, nil
 		jumped = true
+	}
+	if s.stretch != nil {
+		var ok bool
+		if bends || math.Abs(rate-1) < 0.001 {
+			s.left, s.right = s.stretch.rest()
+			s.stretch, ok = nil, len(s.left) > 0
+			s.step = s.frameRate / soundRate * rate
+		} else if s.left, s.right, ok = s.stretch.next(rate); ok {
+			s.step = s.frameRate / soundRate
+		}
+		if ok {
+			pl.mu.Unlock()
+			return true
+		}
 	}
 	i := b.after(s.at - 5*time.Millisecond)
 	if !jumped && s.d != nil {
@@ -1788,8 +1831,7 @@ func (s *soundStream) fill() {
 	}
 	if i >= len(b.samples) || b.samples[i].decode > s.at+gapAllowed {
 		pl.mu.Unlock()
-		s.left, s.right, s.step = silence, silence, 1
-		return
+		return s.quiet()
 	}
 	f := b.samples[i]
 	var before []mediaSample // to decode first
@@ -1798,7 +1840,7 @@ func (s *soundStream) fill() {
 	}
 	if s.d == nil || f.track != s.track {
 		var err error
-		s.track = f.track
+		s.track, s.stretch = f.track, nil
 		if s.d, s.frameRate, s.warm, err = openSound(f.track); err != nil {
 			s.d = nil
 		}
@@ -1806,17 +1848,32 @@ func (s *soundStream) fill() {
 	}
 	pl.mu.Unlock()
 	s.at, s.last = f.end, f.decode
-	s.left, s.right, s.step = silence, silence, 1
 	if s.d == nil {
-		return
+		return s.quiet()
 	}
 	for _, b := range before {
 		_, _ = s.d.Decode(b.data)
 	}
-	if out, err := s.d.Decode(f.data); err == nil && len(out) > 0 { // maybe none yet, then the next follows
-		s.left, s.right = aac.Stereo(out)
-		s.step = s.frameRate / soundRate * rate
+	out, err := s.d.Decode(f.data)
+	if err != nil || len(out) == 0 { // maybe none yet, then the next follows
+		return s.quiet()
 	}
+	s.left, s.right = aac.Stereo(out)
+	s.step = s.frameRate / soundRate * rate
+	if bends || math.Abs(rate-1) < 0.001 {
+		return true
+	}
+	if s.stretch == nil {
+		s.stretch = newStretch(s.frameRate)
+	}
+	s.stretch.add(s.left, s.right)
+	return false
+}
+
+// quiet has silence play for a moment.
+func (s *soundStream) quiet() bool {
+	s.left, s.right, s.step = silence, silence, 1
+	return true
 }
 
 // meetMedia notes a new element which may have something to load.
