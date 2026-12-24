@@ -413,11 +413,11 @@ func TestWebViewShortcutsAndDevTools(t *testing.T) {
 	runFrame()
 	runFrame()
 
-	// Cmd+Shift+I toggles DevTools drawer.
-	router.Queue(key.Event{Name: "I", Modifiers: key.ModShortcut | key.ModShift, State: key.Press})
+	// Its key toggles the DevTools drawer.
+	router.Queue(press(chordOf(cmdDevTools)))
 	runFrame()
 	if !win.tab().devtools.open {
-		t.Fatalf("expected Cmd+Shift+I to open DevTools drawer")
+		t.Fatalf("expected its key to open DevTools drawer")
 	}
 
 	// Evaluate a JS expression via DevTools console and render both Console and Network tabs.
@@ -849,20 +849,20 @@ func TestWebViewKeyboardNavigationAndSmoothScroll(t *testing.T) {
 		t.Fatalf("after Cmd+Up, scrollY=%.1f, want ~0", w.web.scrollY)
 	}
 
-	// Navigate to page2, then verify Cmd+[ (Back), Cmd+] (Forward), and Cmd+R (Reload).
+	// Navigate to page2, then verify the keys for Back and Forward, and Cmd+R (Reload).
 	w.navigate(page2, true)
 	settle(t, win)
 	runFrame()
 	if w.title() != "Long Two" {
 		t.Fatalf("expected Long Two, got %q", w.title())
 	}
-	router.Queue(key.Event{Name: "[", Modifiers: key.ModShortcut, State: key.Press})
+	router.Queue(press(chordOf(cmdBack)))
 	runFrame()
 	settle(t, win)
 	if w.title() != "Long One" {
 		t.Fatalf("after Cmd+[, title = %q, want Long One", w.title())
 	}
-	router.Queue(key.Event{Name: "]", Modifiers: key.ModShortcut, State: key.Press})
+	router.Queue(press(chordOf(cmdForward)))
 	runFrame()
 	settle(t, win)
 	if w.title() != "Long Two" {

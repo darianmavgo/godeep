@@ -272,6 +272,15 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return cmp.Or(st.FontLigatures, "normal")
 	case "font-feature-settings":
 		return cmp.Or(st.FontFeatures, "normal")
+	case "font-variation-settings":
+		return cmp.Or(st.FontAxes.Settings, "normal")
+	case "font-optical-sizing":
+		if st.FontAxes.Plain {
+			return "none"
+		}
+		return "auto"
+	case "font-stretch":
+		return cssNumber(st.FontAxes.Wide+100) + "%"
 	case "tab-size":
 		switch st.TabSize.Unit {
 		case UnitNumber:

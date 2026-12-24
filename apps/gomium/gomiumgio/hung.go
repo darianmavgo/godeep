@@ -147,7 +147,7 @@ func (w *Tab) dialogButton(c *widget.Clickable, label string, main bool) layout.
 }
 
 // awSnap is what is there instead of a page that was ended.
-func (w *Tab) awSnap(gtx layout.Context) {
+func (w *Tab) awSnap(gtx layout.Context, code string) {
 	if w.hung.again.Clicked(gtx) {
 		w.reload()
 	}
@@ -167,7 +167,7 @@ func (w *Tab) awSnap(gtx layout.Context) {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			line("Aw, Snap!", 24, w.pal.ink, font.Normal),
 			line("Something went wrong while displaying this webpage.", 14, w.pal.dim, font.Normal),
-			line("Error code: "+errHung.Error(), 12, w.pal.dim, font.Normal),
+			line("Error code: "+code, 12, w.pal.dim, font.Normal),
 			layout.Rigid(w.dialogButton(&w.hung.again, "Reload", true)),
 		)
 	})

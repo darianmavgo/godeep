@@ -451,10 +451,8 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	p.showFrames()
 	var box *layout.Box
 	for range roomTries {
-		styling.Lock()
-		p.useViewport()
+		p.useScreen()
 		box = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
-		styling.Unlock()
 		if !p.fitContainers(box) {
 			break
 		}
@@ -913,7 +911,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), vw, out.screen().Matches), out.PixelRatio()).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio()).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})

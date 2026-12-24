@@ -38,9 +38,7 @@ func (f *Face) Featured(list string) *Face {
 	key.features = strings.Join(has, ",")
 	other = f
 	if key != f.key {
-		f.fonts.mu.Lock()
-		other = f.fonts.faceLocked(key)
-		f.fonts.mu.Unlock()
+		other = f.fonts.faceOf(key)
 	}
 	if !f.waits() {
 		f.shapes.mu.Lock()
@@ -73,4 +71,12 @@ func hasFeature(font *gotext.Font, tag string) bool {
 	want := opentype.MustNewTag(tag)
 	is := func(x gotext.Feature) bool { return x.Tag == want }
 	return font != nil && (slices.ContainsFunc(font.GSUB.Features, is) || slices.ContainsFunc(font.GPOS.Features, is))
+}
+
+// faceOf is faceLocked for who hasn't the lock. A font that makes it panic must
+// not leave it locked for other pages.
+func (fs *Fonts) faceOf(key fontKey) *Face {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	return fs.faceLocked(key)
 }
