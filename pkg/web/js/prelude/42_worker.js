@@ -105,7 +105,7 @@
         if (tag === "FileList") return ["A", Array.from(x).map(walk)];
         const file = _int.__fileFacts && _int.__fileFacts(x);
         if (file) return ["H", ...file];
-        if (side && tag === "CryptoKey") { side.push(x); return ["=", side.length - 1]; }
+        if (tag === "CryptoKey" && _int.__cryptoKeys.is(x)) return ["C", _int.__cryptoKeys.text(x)];
         throw cannot(what, x);
       }
       if (x instanceof WeakMap || x instanceof WeakSet || x instanceof Promise || x.nodeType && x instanceof EventTarget) throw cannot(what, x);
@@ -134,7 +134,7 @@
         case "B": seen.push(null); return seen[at] = side ? side[t[1]] : b64ToBytes(t[1]).slice().buffer;
         case "V": { const b = walk(t[2]); out = new views[t[1]](b, t[3], t[4]); break; }
         case "P": out = Array.isArray(t[1]) ? streamOf(t[1][0], t[1].slice(1).map((i) => ports[i])) : ports[t[1]]; if (Array.isArray(t[1])) streams.push(out); break;
-        case "=": out = side[t[1]]; break;
+        case "C": out = _int.__cryptoKeys.make(t[1]); break;
         case "K": if (!g.MediaSourceHandle) throw new Error("not here"); out = handles.make(t[1]); streams.push(out); break;
         case "A": {
           out = new Array(t[1].length); seen.push(out);
