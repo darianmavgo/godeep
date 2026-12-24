@@ -157,8 +157,9 @@
     }
     appendBuffer(data) {
       want(arguments, 1, "appendBuffer' on 'SourceBuffer");
-      const of = ArrayBuffer.isView(data) ? data.buffer : data;
-      if (!(of instanceof ArrayBuffer) && Object.prototype.toString.call(of) !== "[object ArrayBuffer]") throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
+      const view = ArrayBuffer.isView(data), kind = Object.prototype.toString.call(view ? data.buffer : data), no = (why) => { throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': " + why); };
+      if (kind === "[object SharedArrayBuffer]") no(view ? "The provided ArrayBufferView value must not be shared." : "parameter 1 is not of type 'ArrayBuffer'.");
+      if (kind !== "[object ArrayBuffer]" && !((view ? data.buffer : data) instanceof ArrayBuffer)) no("Overload resolution failed.");
       const p = still(this);
       if (media("broken", priv.get(p.ms).id)) throw err("InvalidStateError", "The HTMLMediaElement.error attribute is not null.");
       reopen(p.ms);
@@ -361,7 +362,7 @@
     if (was !== "closed") queue(ms, "sourceclose");
   };
 
-  const urls = new Map();
+  const urls = new Map(), revoked = new Set(); // addresses of MediaSources, and those taken back
   const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
   URL.createObjectURL = function createObjectURL(o) {
     if (!(o instanceof MediaSource)) {
@@ -375,7 +376,7 @@
   };
   URL.revokeObjectURL = function revokeObjectURL(u) {
     u = String(u);
-    if (urls.delete(u)) return;
+    if (urls.delete(u)) { revoked.add(u); return; }
     revoke.call(URL, u);
     media("unblob", 0, u);
   };
@@ -451,7 +452,7 @@
   // load begins anew: the standard's media element load algorithm. With all,
   // everything is fetched at once.
   function load(el, all) {
-    const e = of(el), net = e.net, s = state(el);
+    const e = of(el), net = e.net, s = state(el), was = s[READY] ? s[TIME] : e.start;
     if (s[READY]) e.start = 0; // else it is still where to begin
     e.gen++; e.run++;
     e.later = null; e.waits = false; e.auto = false; e.tell = null; e.told = false;
@@ -459,7 +460,7 @@
     if (net === 1 || net === 2) tell(el, "abort");
     if (net !== 0) {
       tell(el, "emptied");
-      if (s[TIME] > 0) tell(el, "timeupdate");
+      if (was !== 0) tell(el, "timeupdate");
       e.wants = false;
       settle(e, err("AbortError", "The play() request was interrupted by a new load request. https://goo.gl/LdLk22"));
     }
@@ -554,6 +555,7 @@
       e.net = 1; tell(el, "suspend"); free(e);
       return;
     }
+    if (!handle && revoked.has(src)) { fail(el, 4, "the address was revoked"); return; } // known at once, as in Chromium
     const run = ++e.run, rest = !auto && how(el) !== "auto" && el.isConnected;
     e.later = null;
     e.live = true; e.net = 2; e.file = false;
