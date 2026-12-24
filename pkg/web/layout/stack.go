@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strings"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 )
 
@@ -106,8 +108,55 @@ func stackIn(b, context *Box, at places, bottom float64) {
 			visit(b.Lines[i].Runs[j].Box, false)
 		}
 	}
-	for _, c := range b.Children {
+	kids := b.Children
+	if items && slices.ContainsFunc(kids, func(c *Box) bool { return c != nil && c.rank != 0 }) {
+		kids = slices.Clone(kids)
+		slices.SortStableFunc(kids, func(a, c *Box) int { return cmp.Compare(a.rank, c.rank) })
+	}
+	for _, c := range kids {
 		visit(c, items)
+	}
+}
+
+// rankItems gives the items of the flex or grid box b of n, which has some out
+// of the flow, the order in which they are painted: by their order, then as
+// they are in the document. In Children those out of the flow come last.
+func (e *engine) rankItems(b *Box, n *dom.Node, st *css.Style) {
+	if !strings.HasSuffix(st.Display, "flex") && !strings.HasSuffix(st.Display, "grid") {
+		return
+	}
+	var all []*dom.Node
+	order := func(n *dom.Node) int {
+		if n.Type != dom.TypeElement {
+			return 0
+		}
+		return e.style(n).Order
+	}
+	var collect func(*dom.Node)
+	collect = func(n *dom.Node) {
+		for _, c := range e.composedChildren(n) {
+			if c.Type == dom.TypeElement && e.style(c).Display == "contents" {
+				collect(c)
+			} else {
+				all = append(all, c)
+			}
+		}
+	}
+	collect(n)
+	slices.SortStableFunc(all, func(a, b *dom.Node) int { return cmp.Compare(order(a), order(b)) })
+	at := make(map[*dom.Node]int32, len(all))
+	for i, c := range all {
+		at[c] = int32(i) + 1
+	}
+	last := int32(1)
+	for _, c := range b.Children {
+		if c == nil {
+			continue
+		}
+		if r := at[c.Node]; r != 0 {
+			last = r
+		}
+		c.rank = last // text goes with what is before it
 	}
 }
 

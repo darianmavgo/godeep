@@ -117,6 +117,7 @@ type Fetcher struct {
 	clientMu      sync.Mutex
 	Cookies       *cookies.CookieJar
 	UserAgent     string
+	Automated     bool   // a program drives the browser: navigator.webdriver says so
 	Impersonate   string // "", "chrome", "firefox", "safari", "none"
 	uaMu          sync.RWMutex
 	Now           func() time.Time

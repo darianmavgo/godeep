@@ -1593,6 +1593,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return fetch.SafariUserAgent, nil
+	case "webdriver":
+		return p.fetcher != nil && p.fetcher.Automated, nil
 	case "referrer":
 		return "", nil
 	case "cookie":
