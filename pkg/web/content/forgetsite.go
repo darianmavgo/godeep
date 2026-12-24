@@ -1,0 +1,134 @@
+package content
+
+import (
+	"context"
+
+	"godeep/pkg/settings"
+	"godeep/pkg/web/fetch"
+)
+
+// ClearsFor has the answers that f gets delete what their site keeps in b and
+// st, if they ask for it with Clear-Site-Data: "storage".
+func (b *BroadcastBus) ClearsFor(f *fetch.Fetcher, st *settings.Store) {
+	f.OnClearStorage(func(ctx context.Context, origin string) {
+		b.forget(context.WithoutCancel(ctx), st, origin) // all of it, whoever asked
+	})
+}
+
+// forget deletes all that an origin keeps in the profile: localStorage,
+// sessionStorage in every tab, indexedDB, caches, private files and service
+// workers. It returns when no page can read any of it. A service worker that
+// controls a page stays until that page is gone, as after unregister().
+func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, origin string) {
+	if origin == "" || origin == "null" {
+		return
+	}
+	if st != nil {
+		_ = st.WebStorageClear(ctx, origin)
+	}
+	b.mu.RLock()
+	all := make([]*Page, 0, len(b.pages))
+	for p := range b.pages {
+		all = append(all, p)
+	}
+	databases := b.idb
+	b.mu.RUnlock()
+
+	var its *Page
+	sessionMu.Lock()
+	for _, p := range all {
+		delete(p.sessionStorage, origin) // the tab's, whatever it shows now
+	}
+	sessionMu.Unlock()
+	for _, p := range all {
+		if p.origin != origin {
+			continue
+		}
+		its = p
+		p.post(func() {
+			clear(p.localStorage)
+			if p.Runtime != nil {
+				_, _ = p.Runtime.Call("__storageGone")
+			}
+		})
+	}
+
+	if databases != nil {
+		_ = databases.Forget(origin)
+	} else if st != nil {
+		saved := st.IDB(ctx)
+		if list, err := saved.ListIDB(origin); err == nil {
+			for name := range list {
+				_ = saved.DeleteIDB(origin, name)
+			}
+		}
+	}
+
+	h := b.serviceWorkers()
+	h.files.forgetSite(ctx, st, origin)
+	h.mu.Lock()
+	for id, c := range h.caches {
+		if c.origin == origin && !c.gone {
+			c.gone = true
+			c.remove(h, c.ids()) // also for those who have it open
+			if len(c.users) == 0 {
+				h.dropCache(id)
+			}
+		}
+	}
+	var ended, idle []*swReg
+	for _, r := range h.regs {
+		if r.origin == origin && !r.gone {
+			r.gone = true
+			ended = append(ended, r)
+			if !h.used(r.active) {
+				idle = append(idle, r)
+			}
+		}
+	}
+	h.mu.Unlock()
+	for _, r := range ended {
+		r.cookies.end()
+	}
+	for _, r := range idle {
+		if its != nil {
+			its.spawn(func(context.Context) { h.clear(r) })
+		} else {
+			h.clear(r)
+		}
+	}
+}
+
+func (c *swCache) ids() []int {
+	out := make([]int, len(c.entries))
+	for i, e := range c.entries {
+		out[i] = e.id
+	}
+	return out
+}
+
+// forgetSite deletes the files of an origin, open ones too.
+func (h *fileHub) forgetSite(ctx context.Context, st *settings.Store, origin string) {
+	h.mu.Lock()
+	s := h.sites[origin]
+	h.mu.Unlock()
+	if s != nil {
+		s.mu.Lock()
+		s.locks = nil
+		_ = s.remove("", true)
+		s.mu.Unlock()
+		return
+	}
+	if st == nil {
+		return
+	}
+	list, err := st.WebFiles(ctx, origin)
+	if err != nil || len(list) == 0 {
+		return
+	}
+	gone := make([]string, len(list))
+	for i, f := range list {
+		gone[i] = f.Path
+	}
+	_ = st.SaveWebFiles(ctx, origin, gone, nil)
+}

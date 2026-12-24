@@ -185,6 +185,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Fetcher:        f,
 		Store:          w.opt.Store,
 		Window:         w.seat,
+		Broadcast:      w.win.shared,
 		Hidden:         w.behind.Load(),
 		BindWebRTC:     w.opt.BindWebRTC,
 		Sound:          w.opt.Sound,

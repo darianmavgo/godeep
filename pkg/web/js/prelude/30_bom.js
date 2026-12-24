@@ -1399,6 +1399,8 @@
   }
   define(g, "Storage", Storage);
 
+  const gone = []; // for when the site has it all cleared (Clear-Site-Data)
+  define(_int, "__storageGone", () => { for (const fn of gone) fn(); });
   function makeStorage(kind) {
     const map = new Map();
     const listOp = kind === "local" ? "storageList" : "sessionList";
@@ -1443,7 +1445,9 @@
           map.set(k, sv);
           return sv;
         }
-        return map.has(k) ? map.get(k) : null;
+        used -= size(k); // another page has taken it away
+        map.delete(k);
+        return null;
       },
       setItem(k, v) {
         need(2, arguments, "setItem");
@@ -1470,6 +1474,7 @@
         host(clrOp);
       },
     };
+    gone.push(() => { map.clear(); used = 0; });
     const target = Object.create(Storage.prototype);
     return new Proxy(target, {
       get(t, p) {
