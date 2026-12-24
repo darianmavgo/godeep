@@ -376,7 +376,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 	}
 
 	// Path defaulting.
-	path := strings.TrimSpace(c.Path)
+	path := trim(c.Path)
 	if path == "" || !strings.HasPrefix(path, "/") {
 		path = defaultCookiePath(u.Path)
 	}
@@ -392,7 +392,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 	}
 	switch prefix := prefixOf(c.Name); {
 	case prefix != "" && !c.Secure,
-		strings.HasPrefix(prefix, "__host-") && (!hostOnly || strings.TrimSpace(c.Path) != "/"), // which it has to say
+		strings.HasPrefix(prefix, "__host-") && (!hostOnly || trim(c.Path) != "/"), // which it has to say
 		strings.HasSuffix(prefix, "http-") && (fromJS || !c.HttpOnly):
 		return false
 	}

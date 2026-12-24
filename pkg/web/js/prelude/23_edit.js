@@ -469,7 +469,7 @@
     const data = new g.DataTransfer();
     data.setData("text/plain", s);
     const ev = new g.ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: data });
-    if (!host.dispatchEvent(ev)) return true;
+    if (!_int.__dispatchTo(host, ev)) return true;
     return edit(host, "insertFromPaste", null, () => {
       cutSelected(host);
       s.replace(/\r\n?/g, "\n").split("\n").forEach((l, i) => { if (i) paragraph(host); if (l) typed(host, l); });
@@ -723,7 +723,7 @@
       const data = new g.DataTransfer();
       const on = e || elementOf(selection.focusNode) || doc.body;
       const ev = new g.ClipboardEvent(name, { bubbles: true, cancelable: true, composed: true, clipboardData: data });
-      const own = !on.dispatchEvent(ev), text = own ? data.getData("text/plain") : s;
+      const own = !_int.__dispatchTo(on, ev), text = own ? data.getData("text/plain") : s;
       if (text === "" && !own) return false;
       g.navigator.clipboard.writeText(text).catch(() => {});
       if (name === "cut" && !own) { const h = e ? null : target(); if (e) rawD("fieldCommand", idOf(e), "delete", ""); else if (h) erase(h, "left", "deleteByCut", true); }

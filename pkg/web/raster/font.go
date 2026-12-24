@@ -70,6 +70,9 @@ func (f *Face) Scaled(s float64) *Face {
 		return f
 	}
 	key := f.key
+	if key.optical == 0 && strings.HasPrefix(key.family, webPrefix) {
+		key.optical = key.size
+	}
 	key.size, key.gap = f.Size*s, fixed.Int26_6(math.Round(float64(key.gap)*s))
 	key.grid = 0
 	f.fonts.mu.Lock()
@@ -138,6 +141,7 @@ func (k fontKey) round(v float64) float64 {
 type fontKey struct {
 	family   string
 	size     float64
+	optical  float64 // the size in CSS pixels that a font with an opsz axis is cut for, 0 is size
 	weight   int
 	italic   bool
 	gap      fixed.Int26_6 // what letter-spacing adds after each character

@@ -169,9 +169,9 @@
       const w = workers.get(v.id);
       if (!w || facts.get(w).state === v.state) continue;
       facts.get(w).state = v.state;
-      w.dispatchEvent(new Event("statechange"));
+      _int.__dispatchTo(w, new Event("statechange"));
     }
-    if (found && regs.has(r.id)) regs.get(r.id).dispatchEvent(new Event("updatefound"));
+    if (found && regs.has(r.id)) _int.__dispatchTo(regs.get(r.id), new Event("updatefound"));
     if (r.active) lookReady();
   });
 
@@ -179,7 +179,7 @@
   let controller; // undefined: not yet asked for
   let started = false;
   const mail = [];
-  const deliver = ([view, m]) => container.dispatchEvent(_int.__unpack(m, { origin: g.location.origin, source: workerOf(JSON.parse(view)) }));
+  const deliver = ([view, m]) => _int.__dispatchTo(container, _int.__unpack(m, { origin: g.location.origin, source: workerOf(JSON.parse(view)) }));
   const start = () => { started = true; for (const m of mail.splice(0)) g.setTimeout(() => deliver(m), 0); };
   const refuse = (what, why, kind) => Promise.reject(kind ? new DOMException(what + why, kind) : new TypeError(what + why));
   class ServiceWorkerContainer extends EventTarget {
@@ -244,7 +244,7 @@
   }
   define(_int, "__swControl", (view) => {
     controller = workerOf(JSON.parse(view));
-    container.dispatchEvent(new Event("controllerchange"));
+    _int.__dispatchTo(container, new Event("controllerchange"));
   });
   define(_int, "__swMsg", (view, m) => {
     // Until the document is read, messages wait for a listener.

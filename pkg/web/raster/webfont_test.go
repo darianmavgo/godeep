@@ -3,6 +3,7 @@ package skia
 import (
 	"image"
 	"image/color"
+	"math"
 	"os"
 	"testing"
 )
@@ -139,5 +140,34 @@ func TestSlantWithoutItalic(t *testing.T) {
 	up, it := fs.Face("inter", 20, 400, false), fs.Face("inter", 20, 400, true)
 	if a, b := up.Measure("slant"), it.Measure("slant"); a != b {
 		t.Errorf("leant it is %v wide, upright %v", b, a)
+	}
+}
+
+// A font with cuts for small and large text (opsz) is cut for the size in CSS
+// pixels, as in Chrome. It was the size on the display, so that on one with 2
+// pixels for each the words were drawn narrower than the room they had got.
+func TestOpticalSizeOnAFineDisplay(t *testing.T) {
+	name := "../../woff2/testdata/Inter.var.latin.woff2" // without opsz
+	if _, err := os.Stat("C:/Windows/Fonts/SegUIVar.ttf"); err == nil {
+		name = "C:/Windows/Fonts/SegUIVar.ttf" // with it
+	}
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := NewFonts()
+	if err := fs.LoadWeb(fs.AddWeb(WebFont{Family: "it", MinWeight: 100, MaxWeight: 900}), data); err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []float64{13, 14, 18, 28} {
+		f := fs.Face("it", size, 400, false)
+		if got := f.Scaled(2).Scaled(1.5).key.optical; got != size {
+			t.Errorf("text of %v px is cut for %v px", size, got)
+		}
+		for _, s := range []string{"continue", "Continue with SSO"} {
+			if one, two := f.Measure(s), f.Scaled(2).Measure(s)/2; math.Abs(one-two) > 0.05 {
+				t.Errorf("%q at %v px takes %.3f px, on a display with 2 for each %.3f", s, size, one, two)
+			}
+		}
 	}
 }

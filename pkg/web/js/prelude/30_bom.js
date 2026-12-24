@@ -636,7 +636,7 @@
           histIdx = histStack.length - 1;
           host("pushState", newURL);
           host("hash", nextHash);
-          g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL }));
+          _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL }));
         },
         enumerable: true,
         configurable: false,
@@ -672,7 +672,7 @@
           if (isHashOnly) {
             host("replaceState", next.href);
             host("hash", next.hash);
-            g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: next.href }));
+            _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: next.href }));
             return;
           }
           host("navigateReplace", next.href);
@@ -734,7 +734,7 @@
         goTo(entry.url);
         host("replaceState", entry.url);
       }
-      g.dispatchEvent(new PopStateEvent("popstate", { state: entry ? entry.state : null }));
+      _int.__dispatchTo(g, new PopStateEvent("popstate", { state: entry ? entry.state : null }));
     },
   };
   // historyOf is what the methods of h work on. A page may use the methods of
@@ -1543,8 +1543,8 @@
   }
   class FileReader extends EventTarget {
     constructor() { super(); this.readyState = 0; this.result = null; this.error = null; }
-    readAsText(blob) { blob.text().then((t) => { this.result = t; this.readyState = 2; this.dispatchEvent(new Event("load")); this.dispatchEvent(new Event("loadend")); }); }
-    readAsArrayBuffer(blob) { blob.arrayBuffer().then((b) => { this.result = b; this.readyState = 2; this.dispatchEvent(new Event("load")); this.dispatchEvent(new Event("loadend")); }); }
+    readAsText(blob) { blob.text().then((t) => { this.result = t; this.readyState = 2; _int.__dispatchTo(this, new Event("load")); _int.__dispatchTo(this, new Event("loadend")); }); }
+    readAsArrayBuffer(blob) { blob.arrayBuffer().then((b) => { this.result = b; this.readyState = 2; _int.__dispatchTo(this, new Event("load")); _int.__dispatchTo(this, new Event("loadend")); }); }
     abort() {}
   }
   class FormData {
@@ -1697,7 +1697,7 @@
         const ev = typeof MediaQueryListEvent === "function"
           ? new MediaQueryListEvent("change", { media: mql.media, matches: next })
           : Object.assign(new Event("change"), { media: mql.media, matches: next });
-        mql.dispatchEvent(ev);
+        _int.__dispatchTo(mql, ev);
       }
     }
   });
@@ -1705,7 +1705,7 @@
     _int.__notifyMediaChange();
     const ev = new Event("resize");
     if (typeof g.onresize === "function") g.onresize(ev);
-    g.dispatchEvent(ev);
+    _int.__dispatchTo(g, ev);
   });
   // FontFace and document.fonts (css-font-loading). The page (fontface.go in
   // pkg/web/content) has the files; a font of a style sheet has a key below 0.
@@ -1796,7 +1796,7 @@
       if (type === "loadingerror" && !of.length) continue;
       const e = new g.FontFaceSetLoadEvent(type, { fontfaces: of });
       if (typeof fontFaceSet["on" + type] === "function") fontFaceSet["on" + type](e);
-      fontFaceSet.dispatchEvent(e);
+      _int.__dispatchTo(fontFaceSet, e);
     }
     facesDone = [];
     _int.__fontsReady();
@@ -2259,7 +2259,7 @@
   // MessagePort, MessageChannel, BroadcastChannel, workers and postMessage are in
   // 42_worker.js.
   define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
-    g.dispatchEvent(_int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
   });
   // ---- Other windows: what window.open, opener and MessageEvent.source give.
   // Their pages run elsewhere, so what is on the page's own site there can be
@@ -4053,7 +4053,7 @@
     }
     const ev = new Event("icecandidate");
     ev.candidate = cand;
-    pc.dispatchEvent(ev);
+    _int.__dispatchTo(pc, ev);
   };
   _int.__rtcState = (pcId, conn, ice, gather, sig) => {
     const pc = __rtcPeers.get(pcId);
@@ -4065,9 +4065,9 @@
     if (ice) pc.iceConnectionState = ice;
     if (gather) pc.iceGatheringState = gather;
     if (sig) pc.signalingState = sig;
-    if (conn && conn !== prevConn) pc.dispatchEvent(new Event("connectionstatechange"));
-    if (ice && ice !== prevIce) pc.dispatchEvent(new Event("iceconnectionstatechange"));
-    if (sig && sig !== prevSig) pc.dispatchEvent(new Event("signalingstatechange"));
+    if (conn && conn !== prevConn) _int.__dispatchTo(pc, new Event("connectionstatechange"));
+    if (ice && ice !== prevIce) _int.__dispatchTo(pc, new Event("iceconnectionstatechange"));
+    if (sig && sig !== prevSig) _int.__dispatchTo(pc, new Event("signalingstatechange"));
   };
   _int.__rtcDC = (pcId, dcId, label) => {
     const pc = __rtcPeers.get(pcId);
@@ -4076,26 +4076,26 @@
     __rtcDCs.set(dcId, dc);
     const ev = new Event("datachannel");
     ev.channel = dc;
-    pc.dispatchEvent(ev);
+    _int.__dispatchTo(pc, ev);
   };
   _int.__rtcDCOpen = (dcId) => {
     const dc = __rtcDCs.get(dcId);
     if (!dc) return;
     dc.readyState = "open";
-    dc.dispatchEvent(new Event("open"));
+    _int.__dispatchTo(dc, new Event("open"));
   };
   _int.__rtcDCMsg = (dcId, isBin, data) => {
     const dc = __rtcDCs.get(dcId);
     if (!dc) return;
     const payload = isBin ? __b64ToBytes(data).buffer : data;
-    dc.dispatchEvent(new MessageEvent("message", { data: payload }));
+    _int.__dispatchTo(dc, new MessageEvent("message", { data: payload }));
   };
   _int.__rtcDCClose = (dcId) => {
     const dc = __rtcDCs.get(dcId);
     if (!dc) return;
     __rtcDCs.delete(dcId);
     dc.readyState = "closed";
-    dc.dispatchEvent(new Event("close"));
+    _int.__dispatchTo(dc, new Event("close"));
   };
   _int.__rtcTrack = (pcId, trackId, kind, streamId) => {
     const pc = __rtcPeers.get(pcId);
@@ -4106,7 +4106,7 @@
     const ev = new Event("track");
     ev.track = track;
     ev.streams = [stream];
-    pc.dispatchEvent(ev);
+    _int.__dispatchTo(pc, ev);
   };
   _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
   define(g, "RTCSessionDescription", RTCSessionDescription);
@@ -4387,7 +4387,7 @@
     if (c._state === state || c._state === "closed") return;
     if (state === "running") c._startMs = performance.now(); else if (c._state === "running") c._played += performance.now() - c._startMs;
     c._state = state;
-    audioTask(() => c.dispatchEvent(new Event("statechange")));
+    audioTask(() => _int.__dispatchTo(c, new Event("statechange")));
   };
   const audioRuns = (c) => {
     audioState(c, "running");
@@ -4560,7 +4560,7 @@
         queueMicrotask(() => {
           const ev = new Event("complete");
           ev.renderedBuffer = buf;
-          this.dispatchEvent(ev);
+          _int.__dispatchTo(this, ev);
           resolve(buf);
         });
       });
