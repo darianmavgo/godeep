@@ -35,6 +35,10 @@ type Styler struct {
 
 	filter   ancestorFilter
 	inShadow dom.State // that rules in shadow trees ask for
+	context  bool      // a rule in a shadow tree asks what is around its host
+	outer    *Styler   // of the tree around, if this is for a shadow tree
+	host     *dom.Node
+	sheets   map[string]*RuleSet // of shadow trees, by their CSS
 	hits     []*crule
 	rules    []*Rule
 
@@ -69,6 +73,9 @@ type record struct {
 	gen               uint32
 	shadow            *Styler
 	shadowCSS         string
+	shadowRoot        *dom.Node
+	foreign           uint64 // foreignNames
+	from              *Style // what it inherits from, if it is in a slot
 }
 
 // restyle is how much of an element's subtree a change affects.
@@ -101,10 +108,7 @@ func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 	if !s.built || vw != s.vw || vh != s.vh || dark != s.dark {
 		all = true
 		s.vw, s.vh, s.dark = vw, vh, dark
-		s.mediaOn = s.mediaOn[:0]
-		for _, m := range s.rs.media {
-			s.mediaOn = append(s.mediaOn, EvalMediaFor(m, vw, vh, dark))
-		}
+		s.evalMedia()
 	}
 	if !all {
 		s.trace(root)
@@ -120,6 +124,14 @@ func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 	}
 	s.mutated = s.mutated[:0]
 	return s.res
+}
+
+func (s *Styler) evalMedia() {
+	vw, vh := Viewport()
+	s.mediaOn = s.mediaOn[:0]
+	for _, m := range s.rs.media {
+		s.mediaOn = append(s.mediaOn, EvalMediaFor(m, vw, vh, s.rs.DarkMode()))
+	}
 }
 
 func (s *Styler) rebuild(root *dom.Node, inherit *Style) {
@@ -263,6 +275,12 @@ func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
 			continue // computed from scratch
 		}
 		if c.StyleMarks&dom.StyleAttr != 0 {
+			if h := s.foreignNames(c, rec); h != rec.foreign {
+				rec.foreign, rec.need = h, restyleTree
+			}
+			if s.context {
+				rec.need = restyleTree
+			}
 			self, below, next := s.names(c)
 			if self != rec.self || below != rec.below || next != rec.next {
 				s.mutated = append(s.mutated, c)
@@ -402,6 +420,13 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 	rec.need = restyleNone
 	marks := n.StyleMarks
 	n.StyleMarks = 0
+	if n.ShadowRoot != nil && (all || inherited || marks != 0 || rec.shadowRoot != n.ShadowRoot) {
+		if sub, fresh := s.inner(n, rec); fresh {
+			all = true
+		} else if sub.rs.darkModeSet && s.dark != sub.rs.darkMode {
+			sub.rs.SetDarkMode(s.dark)
+		}
+	}
 	st := rec.style
 	below := false // whether what children inherit changed
 	if all || inherited {
@@ -428,13 +453,19 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		rec.kids = n.Children
 	}
 	if all || below || marks != 0 {
+		if n.ShadowRoot != nil {
+			if s.shadowTree(n, rec, st, all || below) && !rec.shadow.rs.foreign.none(&rec.shadow.rs.foreign.slotted) {
+				below = true // a slot may match ::slotted differently
+			}
+		}
 		if len(n.Children) > 0 {
 			s.filter.add(n, 1)
-			s.children(n, st, all, below)
+			if n.ShadowRoot != nil {
+				s.slotted(n, st, all, below)
+			} else {
+				s.children(n, st, all, below)
+			}
 			s.filter.add(n, ^uint16(0))
-		}
-		if n.ShadowRoot != nil {
-			s.shadowTree(n, rec, st, all || below)
 		}
 	}
 }
@@ -458,25 +489,10 @@ func (s *Styler) SetDarkMode(dark bool) { s.rs.SetDarkMode(dark) }
 
 var uaRules = sync.OnceValues(func() ([]Rule, int) { return ParseUserAgent() })
 
-// shadowTree styles the shadow tree of host n with the rules it holds.
-func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) {
-	if css := s.shadowCSS(n.ShadowRoot); rec.shadow == nil || rec.shadowCSS != css {
-		ua, order := uaRules()
-		rules := append(ua[:len(ua):len(ua)], Parse(css, OriginAuthor, &order)...)
-		rs := NewRuleSet(rules)
-		if s.rs.darkModeSet {
-			rs.SetDarkMode(s.dark)
-		}
-		rec.shadow, rec.shadowCSS = NewStyler(rs), css
-		rec.shadow.Shadow = s.Shadow
-		s.inShadow |= rs.feat.stateUsed
-		rec.shadow.rootFont = s.rootFont
-		rec.shadow.remCache = map[*declParsed]*remDecl{}
-	}
+// shadowTree styles the shadow tree of host n with the rules it holds, and
+// reports whether anything in it was.
+func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) bool {
 	sub := rec.shadow
-	if sub.rs.darkModeSet && s.dark != sub.rs.darkMode {
-		sub.rs.SetDarkMode(s.dark)
-	}
 	if sub.rootFont != s.rootFont {
 		sub.rootFont = s.rootFont
 		sub.remCache = map[*declParsed]*remDecl{}
@@ -497,6 +513,9 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) {
 	s.res.Changed = append(s.res.Changed, res.Changed...)
 	s.res.Layout = s.res.Layout || res.Layout
 	s.res.Elements += res.Elements
+	s.inShadow |= sub.inShadow
+	s.context = s.context || sub.context
+	return res.Elements > 0
 }
 
 // bakedEqual compares what a layout copies out of the style although it only
@@ -524,7 +543,7 @@ func (a *Style) inheritEqual(b *Style) bool {
 }
 
 // match appends the rules of idx that match n to s.hits.
-func (s *Styler) match(idx *ruleIndex, n *dom.Node) {
+func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 	try := func(list []*crule) {
 		for _, c := range list {
 			if c.media >= 0 && !s.mediaOn[c.media] {
@@ -535,7 +554,7 @@ func (s *Styler) match(idx *ruleIndex, n *dom.Node) {
 					continue
 				}
 				sel := &c.r.Sel
-				if !matchFrom(sel, len(sel.Parts)-1, n, nil) {
+				if !matchFrom(sel, len(sel.Parts)-1, n, scope) {
 					continue
 				}
 			}
@@ -572,6 +591,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	f := &s.rs.feat
 	if fresh {
 		rec.self, rec.below, rec.next = s.names(n)
+		rec.foreign = s.foreignNames(n, rec)
 	}
 	if len(f.has) > 0 {
 		rec.has, _ = s.matchHasRules(n, rec.has)
@@ -587,27 +607,44 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		parent = Initial()
 	}
 	s.hits = s.hits[:0]
-	s.match(&s.rs.main, n)
+	foreign := false
+	reach := func(at int) { // the rules of other trees
+		s.around(n, rec, func(of *Styler, idx *[3]ruleIndex, scope *dom.Node) {
+			if idx[at].count == 0 {
+				return
+			}
+			was := of.hits
+			of.hits = nil
+			of.match(&idx[at], n, scope)
+			s.hits = append(s.hits, of.hits...)
+			foreign = foreign || len(of.hits) > 0
+			of.hits = was
+		})
+	}
+	s.match(&s.rs.main, n, nil)
+	reach(0)
 	main := len(s.hits)
 	if s.rs.before.count > 0 {
-		s.match(&s.rs.before, n)
+		s.match(&s.rs.before, n, nil)
 	}
+	reach(1)
 	before := len(s.hits)
 	if s.rs.after.count > 0 {
-		s.match(&s.rs.after, n)
+		s.match(&s.rs.after, n, nil)
 	}
+	reach(2)
 	after := len(s.hits)
 	if s.rs.placeholder.count > 0 && (n.Tag == "input" || n.Tag == "textarea") {
-		s.match(&s.rs.placeholder, n)
+		s.match(&s.rs.placeholder, n, nil)
 	}
 	placeholder := len(s.hits)
 	if s.rs.marker.count > 0 {
-		s.match(&s.rs.marker, n)
+		s.match(&s.rs.marker, n, nil)
 	}
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
-	share := n.Get("style") == "" && n.Get("bgcolor") == ""
+	share := !foreign && n.Get("style") == "" && n.Get("bgcolor") == ""
 	switch n.Tag {
 	case "table", "td", "th", "tr", "form":
 		share = false

@@ -479,6 +479,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if err != nil {
 		return nil, fmt.Errorf("content: parse: %w", err)
 	}
+	doc.AttachShadowRoots()
 	base := u
 	if b := doc.First("base"); b != nil {
 		if href := strings.TrimSpace(b.Get("href")); href != "" {

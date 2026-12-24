@@ -359,7 +359,3 @@ func TestTablePresentationalAttrsAndBackgroundURL(t *testing.T) {
 		t.Errorf("#a BackgroundImage = %q, want triangle.svg", a.BackgroundImage)
 	}
 }
-
-
-
-

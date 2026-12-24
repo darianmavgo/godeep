@@ -373,16 +373,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 
 	place := uint16(unlayered) // of the layer of what is considered
 	consider := func(d *Decl, origin Origin, spec [3]int, order int) {
-		rank := 1
-		if origin == OriginAuthor {
-			rank = 2
-		}
+		// Of what isn't important, the tree around comes last, and first of
+		// what is.
+		rank := [...]int{OriginUA: 1, OriginInner: 2, OriginAuthor: 3, OriginOuter: 4}[origin]
 		if d.Important {
-			if origin == OriginAuthor {
-				rank = 4
-			} else {
-				rank = 3
-			}
+			rank = [...]int{OriginUA: 5, OriginOuter: 6, OriginAuthor: 7, OriginInner: 8}[origin]
 		}
 		at := place
 		if d.Important && spec[0] != 0xffff { // the first layer is the strongest then

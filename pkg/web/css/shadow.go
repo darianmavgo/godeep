@@ -1,0 +1,219 @@
+package css
+
+import (
+	"slices"
+	"strings"
+
+	"godeep/pkg/web/dom"
+)
+
+// How the rules of a shadow tree and of the tree around it reach each other
+// (CSS Scoping): a tree's own rules style its host (:host) and what the host
+// has in the tree's slots (::slotted), and the rules around it style the parts
+// it shows (::part). In a Selector, ::slotted and ::part are a compound of
+// their own, behind one of these combinators.
+const (
+	combSlotted = '/' // from what is in a slot to the slot
+	combPart    = '|' // from a part to the host
+)
+
+// foreign are the rules of a tree for elements of another.
+type foreign struct {
+	host, slotted, part [3]ruleIndex // for the element, its ::before and ::after
+	context             bool         // some rule asks what is around the host
+}
+
+func (f *foreign) none(idx *[3]ruleIndex) bool {
+	return idx[0].count+idx[1].count+idx[2].count == 0
+}
+
+func (f *foreign) count() (n int) {
+	for _, l := range [3]*[3]ruleIndex{&f.host, &f.slotted, &f.part} {
+		for i := range l {
+			n += l[i].count
+		}
+	}
+	return n
+}
+
+func isHost(p *Pseudo) bool { return p.Name == "host" || p.Name == "host-context" }
+
+// asksHost reports whether c can match the host of the tree its rule is in.
+func asksHost(c *Compound) bool {
+	for i := range c.Pseudos {
+		p := &c.Pseudos[i]
+		if isHost(p) {
+			return true
+		}
+		if p.Name == "is" || p.Name == "where" {
+			for j := range p.Args {
+				if parts := p.Args[j].Parts; asksHost(&parts[len(parts)-1]) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// add files c if it is for elements of another tree.
+func (f *foreign) add(c *crule) bool {
+	sel := &c.r.Sel
+	at := slices.Index([]string{"", "before", "after"}, sel.PseudoElem)
+	last := len(sel.Parts) - 1
+	if last < 0 {
+		return false
+	}
+	for i := range sel.Parts {
+		f.context = f.context || anyPseudo(sel.Parts[i], func(p *Pseudo) bool { return p.Name == "host-context" })
+	}
+	var idx *[3]ruleIndex
+	origin := OriginInner
+	switch {
+	case last > 0 && sel.Combs[last-1] == combSlotted:
+		idx = &f.slotted
+	case last > 0 && sel.Combs[last-1] == combPart:
+		idx, origin = &f.part, OriginOuter
+	case asksHost(&sel.Parts[last]):
+		idx = &f.host
+	default:
+		return false
+	}
+	if at < 0 {
+		return true // nothing that is drawn
+	}
+	r := *c.r
+	if r.Origin == OriginAuthor {
+		r.Origin = origin
+	}
+	c.r, c.nanc = &r, 0 // the ancestors are those of another tree
+	idx[at].add(c)
+	c.simple = false
+	return true
+}
+
+// inner returns the Styler of the shadow tree of n, and whether it is new.
+func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
+	css := s.shadowCSS(n.ShadowRoot)
+	if rec.shadow != nil && rec.shadowRoot == n.ShadowRoot && rec.shadowCSS == css {
+		return rec.shadow, false
+	}
+	if rec.shadow != nil {
+		for k := range rec.shadow.Styles {
+			delete(s.Styles, k)
+		}
+	}
+	if s.sheets == nil {
+		s.sheets = map[string]*RuleSet{}
+	}
+	rs := s.sheets[css]
+	if rs == nil {
+		ua, order := uaRules()
+		rs = NewRuleSet(append(ua[:len(ua):len(ua)], Parse(css, OriginAuthor, &order)...))
+		if len(s.sheets) > 256 {
+			clear(s.sheets)
+		}
+		s.sheets[css] = rs
+	}
+	if s.rs.darkModeSet {
+		rs.SetDarkMode(s.dark)
+	}
+	sub = NewStyler(rs)
+	sub.sheets, sub.Shadow, sub.outer, sub.host = s.sheets, s.Shadow, s, n
+	sub.rootFont, sub.remCache = s.rootFont, map[*declParsed]*remDecl{}
+	sub.evalMedia()
+	s.inShadow |= rs.feat.stateUsed
+	s.context = s.context || rs.foreign.context
+	rec.shadow, rec.shadowRoot, rec.shadowCSS = sub, n.ShadowRoot, css
+	return sub, true
+}
+
+// around calls fn with the Stylers of other trees that may have rules for n,
+// their rules, and what a selector of theirs is matched in.
+func (s *Styler) around(n *dom.Node, rec *record, fn func(of *Styler, idx *[3]ruleIndex, scope *dom.Node)) {
+	use := func(of *Styler, idx *[3]ruleIndex, scope *dom.Node) {
+		if !of.rs.foreign.none(idx) {
+			fn(of, idx, scope)
+		}
+	}
+	if n.ShadowRoot != nil && rec.shadow != nil {
+		use(rec.shadow, &rec.shadow.rs.foreign.host, n.ShadowRoot)
+	}
+	if up := n.Parent; up != nil && up.ShadowRoot != nil {
+		if r := s.rec(up); r != nil && r.shadow != nil {
+			use(r.shadow, &r.shadow.rs.foreign.slotted, nil)
+		}
+	}
+	if s.outer != nil && n.Get("part") != "" {
+		use(s.outer, &s.outer.rs.foreign.part, nil)
+	}
+}
+
+// foreignNames is names for the rules of other trees.
+func (s *Styler) foreignNames(n *dom.Node, rec *record) (h uint64) {
+	s.around(n, rec, func(of *Styler, _ *[3]ruleIndex, _ *dom.Node) {
+		self, below, next := of.names(n)
+		h = h*31 + self + below*3 + next*7
+	})
+	return h
+}
+
+// slots are the slots in the shadow tree under root by name.
+func slots(root *dom.Node) map[string]*dom.Node {
+	var m map[string]*dom.Node
+	root.Walk(func(n *dom.Node) {
+		if n.Type == dom.TypeElement && n.Tag == "slot" {
+			if name := n.Get("name"); m[name] == nil {
+				if m == nil {
+					m = map[string]*dom.Node{}
+				}
+				m[name] = n
+			}
+		}
+	})
+	return m
+}
+
+// slotted visits the children of host n, which inherit from the slot they
+// are in.
+func (s *Styler) slotted(n *dom.Node, st *Style, all, inherited bool) {
+	in := slots(n.ShadowRoot)
+	for _, c := range n.Children {
+		if c.Type != dom.TypeElement {
+			c.StyleMarks = 0
+			continue
+		}
+		parent := st
+		if slot := in[c.Get("slot")]; slot != nil && s.Styles[slot] != nil {
+			parent = s.Styles[slot]
+		}
+		again := inherited
+		if rec := s.rec(c); rec != nil && rec.from != parent {
+			again = again || rec.from == nil || !rec.from.inheritEqual(parent)
+		}
+		s.element(c, parent, all, again)
+		if rec := s.rec(c); rec != nil {
+			rec.from = parent
+		}
+	}
+}
+
+// matchPart reports whether n shows itself as each of the names in p.
+func matchPart(p *Pseudo, n *dom.Node) bool {
+	have := strings.Fields(n.Get("part"))
+	for _, name := range p.Args[0].Parts[0].Classes {
+		if !slices.Contains(have, name) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchAround(args []Selector, n *dom.Node) bool {
+	for ; n != nil; n = n.Up() {
+		if n.Type == dom.TypeElement && MatchAnyScope(args, n, nil) {
+			return true
+		}
+	}
+	return false
+}

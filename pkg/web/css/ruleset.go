@@ -83,6 +83,7 @@ func eachClass(attr string, fn func(string)) {
 type RuleSet struct {
 	rules                                    []Rule
 	main, before, after, placeholder, marker ruleIndex
+	foreign                                  foreign
 	layers                                   []string // from the weakest on
 	media                                    []string // distinct @media queries
 	feat                                     features
@@ -134,6 +135,9 @@ func indexRules(rules []Rule) *RuleSet {
 			if part.Tag != "" && part.Tag != "*" {
 				add(nameHash('<', part.Tag))
 			}
+		}
+		if rs.foreign.add(c) {
+			continue
 		}
 		switch r.Sel.PseudoElem {
 		case "":
@@ -327,6 +331,7 @@ func (cs *compoundSet) match(n *dom.Node) restyle {
 // alwaysAttrs style an element without a selector naming them: inline style,
 // presentational attributes, and the state pseudo-classes read.
 var alwaysAttrs = map[string]featUse{
+	"slot": useSelf, "part": useSelf,
 	"style": useSelf, "bgcolor": useSelf, "width": useSelf, "height": useSelf, "frameborder": useSelf,
 	"fill": useSelf, "stroke": useSelf, "stroke-width": useSelf, "fill-opacity": useSelf, "stroke-opacity": useSelf,
 	"color": useSelf, "noshade": useSelf, "size": useSelf,
@@ -371,7 +376,7 @@ func (f *features) selector(sel *Selector, outer featUse, level int) {
 			u |= useSelf
 		}
 		for j := i; j < last; j++ {
-			if sel.Combs[j] == ' ' || sel.Combs[j] == '>' {
+			if sel.Combs[j] != '+' && sel.Combs[j] != '~' {
 				u |= useBelow
 			}
 		}

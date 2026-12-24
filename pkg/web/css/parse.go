@@ -12,6 +12,8 @@ type Origin int
 const (
 	OriginUA Origin = iota
 	OriginAuthor
+	OriginInner // of a shadow tree, for its host and what is in its slots
+	OriginOuter // of the tree around a shadow tree, for its parts
 )
 
 // Decl is one longhand declaration.
