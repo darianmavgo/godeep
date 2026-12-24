@@ -176,9 +176,17 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 	if p.fetcher == nil {
 		return nil, errors.New("this page loads nothing")
 	}
-	if err := fetch.CheckMixedContent(p.siteURL(from.doc.url), u, dest); err != nil {
+	if from.csp.Upgrades() {
+		u = fetch.Upgraded(u)
+		abs = u.String()
+	}
+	if err := p.subresourceAllowed(from, dest, u, false); err != nil {
 		return nil, err
 	}
+	if u, err = p.secured(u, dest); err != nil {
+		return nil, err
+	}
+	abs = u.String()
 	mode, credentials := from.subresourceCORS()
 	referer := fetch.ReferrerForPolicy(from.policy, from.doc.url, u)
 	origin := p.initiator()
@@ -188,7 +196,8 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 			h.Set("Referer", referer)
 		}
 		return p.do(ctx, fetch.Request{Method: http.MethodGet, URL: abs, Header: h,
-			Credentials: credentials, InitiatorOrigin: origin, Mode: mode, Dest: dest, MaxLength: most})
+			Credentials: credentials, InitiatorOrigin: origin, Mode: mode, Dest: dest, MaxLength: most,
+			Allow: func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) }})
 	}, nil
 }
 
@@ -299,6 +308,9 @@ func filled(tracks []*mp4.Track) (out []*mp4.Track) {
 
 // playable picks the first stream of each kind that can be decoded.
 func (pl *mediaPlayer) playable(tracks []*mp4.Track) ([]*mp4.Track, error) {
+	if err := pl.refused(tracks); err != nil { // not its sound alone either
+		return nil, err
+	}
 	var out []*mp4.Track
 	var kinds [2]bool
 	var not []string

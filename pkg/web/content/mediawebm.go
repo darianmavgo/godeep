@@ -39,6 +39,9 @@ func (b *mediaBuffer) appendWebM(data []byte) error {
 		}
 		at = next
 		if !had && len(d.Tracks()) > 0 {
+			if failed = b.pl.refused(d.Tracks()); failed != nil {
+				break
+			}
 			b.start(d.Tracks(), d.Duration())
 		}
 		for _, s := range blocks {

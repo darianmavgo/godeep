@@ -16,6 +16,7 @@ import (
 )
 
 func init() {
+	builtins["gotable"] = builtin{"gotable [FILE.db]: Sqliter, which took the place of GoTable", sqliterCmd}
 	builtins["sqliter"] = builtin{
 		"sqliter [FILE.db[/TABLE[/COLUMNS]][?COLUMN=VALUE]]: Sqliter, the tables of a SQLite file (a window in the desktop, else text); godeep.db without a file",
 		sqliterCmd,

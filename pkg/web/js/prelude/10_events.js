@@ -153,7 +153,7 @@
   sub("ClipboardEvent", Event, { clipboardData: null });
   sub("SubmitEvent", Event, { submitter: null });
   sub("CloseEvent", Event, { wasClean: false, code: 0, reason: "" });
-  sub("SecurityPolicyViolationEvent", Event, { blockedURI: "", violatedDirective: "" });
+  sub("SecurityPolicyViolationEvent", Event, { blockedURI: "", violatedDirective: "", documentURI: "", referrer: "", effectiveDirective: "", originalPolicy: "", sourceFile: "", sample: "", disposition: "enforce", statusCode: 0, lineNumber: 0, columnNumber: 0 });
   sub("MediaQueryListEvent", Event, { media: "", matches: false });
 
   // Native user input (content.Page Click, MouseMove, KeyInput): the events a
@@ -358,7 +358,7 @@
     if (!(("on" + type) in el)) return;
     let fn = null;
     if (src !== null) {
-      try { fn = new Function("event", src); } catch (e) { _int.__reportError(e); }
+      try { fn = _int.__handlerOf(src); } catch (e) { _int.__reportError(e); }
     }
     const first = !(el[H] && type in el[H]);
     el["on" + type] = fn;

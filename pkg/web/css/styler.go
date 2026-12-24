@@ -35,6 +35,7 @@ type Styler struct {
 	built   bool
 
 	rootFont float64
+	units    *fontUnits
 	remCache map[*declParsed]*remDecl
 	shared   map[shareKey]*Style // styles by the rules that made them
 
@@ -165,7 +166,7 @@ type shareKey struct {
 
 // NewStyler returns a Styler that has computed nothing yet.
 func NewStyler(rs *RuleSet) *Styler {
-	return &Styler{rs: rs, Styles: map[*dom.Node]*Style{}, rootFont: RootFontSize}
+	return &Styler{rs: rs, Styles: map[*dom.Node]*Style{}, rootFont: RootFontSize, units: &fontUnits{}}
 }
 
 // Update brings Styles up to date with doc.
@@ -603,6 +604,9 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		if base != wasBase && base.Moves() {
 			s.res.Moves = append(s.res.Moves, Move{Node: n, Old: wasBase, New: base})
 		}
+		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && s.units.rooted(st) {
+			all = true
+		}
 		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && st.FontSize != s.rootFont {
 			s.rootFont = st.FontSize
 			s.remCache = map[*declParsed]*remDecl{}
@@ -618,15 +622,16 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 			s.gone++
 			defer func() { s.gone-- }()
 		}
+		moved := false
 		if n.ShadowRoot != nil {
-			if s.shadowTree(n, rec, st, all || below) && !rec.shadow.rs.foreign.none(&rec.shadow.rs.foreign.slotted) {
+			if moved = s.shadowTree(n, rec, st, all || below); moved && !rec.shadow.rs.foreign.none(&rec.shadow.rs.foreign.slotted) {
 				below = true // a slot may match ::slotted differently
 			}
 		}
 		if len(n.Children) > 0 {
 			s.filter.add(n, 1)
 			if n.ShadowRoot != nil {
-				s.slotted(n, st, all, below)
+				s.slotted(n, st, all, below, moved)
 			} else {
 				s.children(n, st, all, below)
 			}
@@ -845,6 +850,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 				}
 			}
 		}
+		h ^= s.units.gen * 0x9e3779b97f4a7c15
 		if n.Tag == "svg" {
 			for i, a := range [2]string{"width", "height"} {
 				if v := n.Get(a); v != "" {
@@ -887,14 +893,14 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		}
 		return s.rules
 	}
-	st := computeStyle(n, parent, take(0, main), "", s.dark, root, s.remCache)
+	st := computeStyle(n, parent, take(0, main), "", s.dark, root, s.remCache, s.units)
 	if before > main {
-		if p := computeStyle(n, st, take(main, before), "before", s.dark, root, s.remCache); p.HasContent && p.Display != "none" {
+		if p := computeStyle(n, st, take(main, before), "before", s.dark, root, s.remCache, s.units); p.HasContent && p.Display != "none" {
 			st.Before = p
 		}
 	}
 	if after > before {
-		if p := computeStyle(n, st, take(before, after), "after", s.dark, root, s.remCache); p.HasContent && p.Display != "none" {
+		if p := computeStyle(n, st, take(before, after), "after", s.dark, root, s.remCache, s.units); p.HasContent && p.Display != "none" {
 			st.After = p
 		}
 	}
@@ -902,19 +908,22 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		if st.Position != "fixed" && n.Tag != "html" {
 			st.Position = "absolute"
 		}
-		st.Behind = computeStyle(n, st, take(marker, backdrop), "backdrop", s.dark, root, s.remCache)
+		st.Behind = computeStyle(n, st, take(marker, backdrop), "backdrop", s.dark, root, s.remCache, s.units)
 		if st.Behind.Display == "inline" {
 			st.Behind.Display = "block"
 		}
 	}
 	if len(s.hits) > backdrop {
-		st.Selected = computeStyle(n, st, take(backdrop, len(s.hits)), "selection", s.dark, root, s.remCache)
+		st.Selected = computeStyle(n, st, take(backdrop, len(s.hits)), "selection", s.dark, root, s.remCache, s.units)
 	}
 	if marker > placeholder && st.Display == "list-item" {
-		st.Marker = computeStyle(n, st, take(placeholder, marker), "marker", s.dark, root, s.remCache)
+		st.Marker = computeStyle(n, st, take(placeholder, marker), "marker", s.dark, root, s.remCache, s.units)
 	}
 	if placeholder > after {
-		st.Placeholder = computeStyle(n, st, take(after, placeholder), "placeholder", s.dark, root, s.remCache)
+		st.Placeholder = computeStyle(n, st, take(after, placeholder), "placeholder", s.dark, root, s.remCache, s.units)
+	}
+	for _, p := range [...]*Style{st.Before, st.After, st.Behind, st.Marker, st.Placeholder, st.Selected} {
+		st.ByFont = st.ByFont || p != nil && p.ByFont
 	}
 	if share {
 		if len(s.shared) > 1<<14 {

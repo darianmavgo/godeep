@@ -73,6 +73,7 @@ type Style struct {
 	ContainSize   [2]Length // contain-intrinsic-width and -height, without auto
 	ContainAuto   [2]bool
 	TextIndent    Length // of the first line of a block
+	ByFont        bool   // a length was counted in the metrics of a font
 	TextWrap      string // auto, balance, pretty, stable
 	SmallCaps     string // "", small-caps, or all-small-caps for capitals too
 	FontNumeric   string // font-variant-numeric, "" for normal
@@ -89,7 +90,8 @@ type Style struct {
 	Clear     string // none, left, right, both
 	ZIndex    int
 	HasZIndex bool
-	Isolated  bool // isolation: isolate, or anything else that only makes a stacking context
+	Blend     string // mix-blend-mode, "" for normal
+	Isolated  bool   // isolation: isolate, or anything else that only makes a stacking context
 	Top       Length
 	Right     Length
 	Bottom    Length
@@ -298,13 +300,13 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 			matched = append(matched, r)
 		}
 	}
-	return computeStyle(n, parent, matched, "", dark, RootFontSize, nil)
+	return computeStyle(n, parent, matched, "", dark, RootFontSize, nil, nil)
 }
 
 // computeStyle cascades the matched rules into the style of element n, or of
 // its pseudoElem ("before" or "after"). rootFont is what 1rem is, in px, and
 // remCache (optional) keeps declarations rewritten for that size.
-func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string, dark bool, rootFont float64, remCache map[*declParsed]*remDecl) *Style {
+func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string, dark bool, rootFont float64, remCache map[*declParsed]*remDecl, units *fontUnits) *Style {
 	if parent == nil {
 		parent = Initial()
 	}
@@ -712,8 +714,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 
 	has := func(id propID) bool { return (mask[id>>6] & (uint64(1) << (id & 63))) != 0 }
+	// Whose font and line height lengths are counted in: those of the parent
+	// until the ones here are known.
+	font, line := parent, parent
 	expand := func(v string) string {
 		v = roomToPx(resolveVars(v, st.Vars, 0), around)
+		if hasFontUnit(v) {
+			v = units.toPx(v, font, line, n.Parent != nil && n.Parent.Type == dom.TypeDocument)
+			st.ByFont = true
+		}
 		if rootFont != RootFontSize {
 			v = remToPx(v, rootFont)
 		}
@@ -816,6 +825,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.FontFamily = firstFamily(strVal(propFontFamily))
 		}
 	}
+	font = st
+	if has(propLineHeight) {
+		st.LineHeight = parseLineHeight(strVal(propLineHeight), st.FontSize)
+	}
+	line = st
 	if has(propColor) {
 		if c, current, ok := colVal(propColor); ok && !current {
 			st.Color = c
@@ -1002,9 +1016,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propWillChange) && stacks(strVal(propWillChange)) {
 		st.Isolated = true
 	}
-	if has(propBlendMode) && !strings.EqualFold(or(strings.TrimSpace(strVal(propBlendMode)), "normal"), "normal") {
-		st.Isolated = true
-
+	if has(propBlendMode) {
+		if v := strings.ToLower(strings.TrimSpace(strVal(propBlendMode))); blendModes[v] {
+			st.Blend, st.Isolated = v, true
+		}
 	}
 	if has(propZIndex) {
 		w := wins[propZIndex]
@@ -1778,9 +1793,6 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.WhiteSpace = normalizeWhiteSpace(strVal(propWhiteSpace))
 		}
 	}
-	if has(propLineHeight) {
-		st.LineHeight = parseLineHeight(strVal(propLineHeight), st.FontSize)
-	}
 	if has(propWidth) {
 		if l, ok := lenVal(propWidth); ok {
 			st.Width = l
@@ -1955,7 +1967,7 @@ func (st *Style) LastAlign() (at string, full bool) {
 
 // Anonymous is the style of a box that no element has, in one styled parent.
 func Anonymous(parent *Style, display string) *Style {
-	st := computeStyle(&dom.Node{Type: dom.TypeElement}, parent, nil, "anonymous", parent.UsedDarkScheme, RootFontSize, nil)
+	st := computeStyle(&dom.Node{Type: dom.TypeElement}, parent, nil, "anonymous", parent.UsedDarkScheme, RootFontSize, nil, nil)
 	st.Display = display
 	return st
 }

@@ -39,9 +39,9 @@ type frame struct {
 type frameSource struct {
 	url, markup, referrerPolicy string
 	base                        *url.URL // nil: url
+	header                      http.Header
 	origin                      string
 	noScripts                   bool
-	header                      http.Header
 	charset                     string // what markup was decoded from
 	client                      string // Page.clientID
 	inherits                    bool   // it is markup of the page around it, and so of its origin
@@ -153,7 +153,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		return
 	}
 	at, _ := url.Parse(src.url)
-	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.ctxOrBG(), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
+	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
 	f := &frame{src: src, cancel: cancel, asked: true}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
@@ -205,7 +205,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 // showFrame makes sub the page of f.
 func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	f.page, f.live = sub, sub
-	sub.noJS = f.src.noScripts
+	sub.noJS = sub.noJS || f.src.noScripts
 	if sub.Runtime != nil {
 		p.connectFrame(n, f)
 	}
@@ -257,6 +257,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	if p.win != nil {
 		win = p.win.frame()
 	}
+	var inherited fetch.CSPs
+	if f.src.inherits {
+		inherited = p.csp
+	}
 	var control *swVersion
 	if h := p.sw.Load(); h != nil && src.inherits && p.ownFrame(n, src) {
 		control = h.controlOf(p)
@@ -277,6 +281,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Sound:          p.sound,
 		SoundDelay:     p.soundDelay,
 		VideoDecoder:   p.videoDecoder,
+		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
 		ReferrerPolicy: src.referrerPolicy,
 		Header:         src.header,
@@ -302,6 +307,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		},
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
 		base:        f.src.base,
+		policies:    inherited,
 		origin:      f.src.origin,
 		AsyncImages: p.onUpdate != nil,
 		OnUpdate:    p.onUpdate,
@@ -523,9 +529,6 @@ func (p *Page) keyFrame(n *dom.Node, ev KeyInputEvent) (res ClickResult, took bo
 	}
 	p.frameResult(n, f, f.page.KeyInput(f.focus, ev), &res)
 	res.Handled = true
-	if f.focus == nil && ev.Key == "Tab" { // it went on past the end
-		res.Blur = true
-	}
 	return res, true
 }
 

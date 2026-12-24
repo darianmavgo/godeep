@@ -169,6 +169,7 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	if icbH <= 0 {
 		icbH = -1
 	}
+	e.spare = spareRooms.Get().(*rooms)
 	b := e.layoutBlock(el, 0, 0, viewport, icbH)
 	e.placeRest(viewport, vh)
 	if b != nil {
@@ -177,6 +178,8 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 		Stack(b)
 		b.known = e.remember(doc, viewport)
 	}
+	spareRooms.Put(e.spare)
+	e.spare = new(rooms)
 	return b
 }
 
@@ -193,6 +196,7 @@ func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom
 		posCB:     [4]float64{0, 0, viewport, vh},
 		quirks:    isQuirksDoc(doc),
 		laid:      map[*dom.Node]*call{},
+		spare:     new(rooms),
 	}
 }
 
@@ -245,7 +249,7 @@ type engine struct {
 	wordsOf      map[wordsKey][]atom
 	segments     map[*dom.Node][]segment
 	byRoom       map[*dom.Node]bool
-	spare        [][]atom
+	spare        *rooms
 	unstyled     *css.Style
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
 }

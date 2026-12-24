@@ -37,7 +37,7 @@ func (p painter) borderImage(b *layout.Box, f *css.BorderImage) {
 	}
 	dot := 1.0 // how many pixels of img a number of the slices stands for
 	if l.Grad != nil {
-		img, dot = p.lifted(area, func(q painter) { q.gradient(q.dst, l.Grad, b.Style, area, 1) }).Image(), p.s
+		img, dot = p.lifted(area, func(q painter) { q.gradient(q.dst, l.Grad, b.Style, area, 1) }).Picture(), p.s
 	} else if sub, ok := l.Img.(interface {
 		image.Image
 		SubImage(r image.Rectangle) image.Image
@@ -45,7 +45,7 @@ func (p painter) borderImage(b *layout.Box, f *css.BorderImage) {
 		img = sub
 	} else {
 		r := image.Rectangle{Max: l.Img.Bounds().Size()}
-		img = p.lifted(r, func(q painter) { skia.DrawImageStyled(q.dst, r, l.Img, skia.Radii{}, false) }).Image()
+		img = p.lifted(r, func(q painter) { skia.DrawImageStyled(q.dst, r, l.Img, skia.Radii{}, false) }).Picture()
 	}
 	from := img.Bounds()
 	if from.Empty() {

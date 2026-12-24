@@ -96,6 +96,8 @@ type painter struct {
 	base       *layout.Place
 	backed     *layout.Box  // its background is that of the page
 	mark       *layout.Mark // of the selected part of a line that it is for
+	group      *passes      // if it paints apart
+	apart      bool         // for a box whose mix-blend-mode is seen to
 }
 
 // into is p for what is in b: clipped, if b clips it. The painter is false if
@@ -126,7 +128,7 @@ func (p painter) place(to, here *layout.Place) (in painter, undo []func(), ok bo
 	}
 	if to == p.base {
 		q := *p.page
-		q.page, q.opacity = p.page, p.opacity
+		q.page, q.opacity, q.group = p.page, p.opacity, p.group
 		return q, nil, true
 	}
 	in, undo, ok = p.place(to.Up, here)
@@ -244,6 +246,9 @@ func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad skia.R
 		}
 		return
 	}
+	if s, ok := img.(*skia.SVG); ok {
+		img = s.Unboxed(r.Size(), p.s)
+	}
 	skia.DrawImageStyled(p.dst, r, img, rad.Scale(p.s), cover)
 }
 
@@ -360,6 +365,17 @@ func over(c, under color.NRGBA) color.NRGBA {
 func (p painter) box(b *layout.Box) {
 	if b == nil {
 		return
+	}
+	apart := p.apart
+	if p.apart = false; !apart {
+		if b.Style != nil && b.Style.Blend != "" && !b.Anon && !unseen(b) && p.opacity > 0 {
+			p.blended(b)
+			return
+		}
+		if area := p.mixes(b); !area.Empty() {
+			p.isolated(b, area)
+			return
+		}
 	}
 	if b.Style != nil && b.Style.Opacity < 1 && !b.Anon {
 		p.opacity *= b.Style.Opacity

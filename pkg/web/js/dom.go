@@ -722,6 +722,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if err != nil {
 			return nil, err
 		}
+		frag.SpendScripts(toStr(arg(1)))
 		d.learn(frag)
 		target := n
 		if n.Content != nil {
@@ -731,17 +732,23 @@ func (d *DOM) call(a []any) (res any, err error) {
 		d.invalidateIdx()
 		d.changedIn(n)
 		return nil, nil
-	case "parseFragment": // context, html → fragment id
+	case "parseFragment": // context, html, whether its scripts are spent → fragment id
 		frag, err := dom.ParseFragment(n, toStr(arg(1)))
 		if err != nil {
 			return nil, err
 		}
+		if arg(2) == true {
+			frag.SpendScripts(toStr(arg(1)))
+		}
 		d.learn(frag)
 		return d.ID(frag), nil
-	case "parseDocument":
+	case "parseDocument": // html, whether its scripts are spent
 		doc, err := dom.ParseString(toStr(arg(0)))
 		if err != nil {
 			return nil, err
+		}
+		if arg(1) == true {
+			doc.SpendScripts(toStr(arg(0)))
 		}
 		d.learn(doc)
 		return d.ID(doc), nil

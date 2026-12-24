@@ -236,6 +236,9 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		return nil, fmt.Errorf("image: nil job")
 	}
 	if strings.HasPrefix(j.ref, "data:") {
+		if err := p.subresourceAllowed(j.from, "image", &url.URL{Scheme: "data"}, false); err != nil {
+			return nil, err
+		}
 		b, err := decodeData(j.ref)
 		if err != nil {
 			return nil, err
@@ -266,6 +269,11 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 	}
 	if cacheKey != "" {
 		if img, ok := defaultImageCache.get(cacheKey); ok {
+			if u, err := url.Parse(resolveImageCacheKey(base, j.ref)); err == nil {
+				if err := p.subresourceAllowed(j.from, "image", u, false); err != nil {
+					return nil, err
+				}
+			}
 			if own || cors {
 				p.setReadable(img)
 			}
@@ -474,7 +482,11 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 			}
 		}
 		if strings.HasPrefix(ref, "data:") {
-			img, err := fetchImage(context.Background(), p.Base, ref, nil)
+			var img image.Image
+			err := p.subresourceAllowed(p.from(nil), "image", &url.URL{Scheme: "data"}, false)
+			if err == nil {
+				img, err = fetchImage(context.Background(), p.Base, ref, nil)
+			}
 			if p.urlImages == nil {
 				p.urlImages = map[string]image.Image{}
 			}
@@ -615,8 +627,9 @@ func (p *Page) downloadImage(j *imageJob, done func(image.Image)) {
 // workers. Everything in it is guarded by mu.
 type asyncImages struct {
 	mu       sync.Mutex
-	cancel   context.CancelFunc
+	cancels  []context.CancelFunc
 	pending  []*imageJob // decoded, not yet attached by the owner
+	running  int         // calls of startAsyncImages, one for each part of a document
 	total    int
 	done     int
 	finished bool
@@ -643,13 +656,21 @@ func (p *Page) AsyncImageProgress() (done, total int, finished bool) {
 // cancelling ctx stops the workers.
 func (p *Page) startAsyncImages(ctx context.Context, jobs []*imageJob, onUpdate func()) {
 	actx, cancel := context.WithCancel(ctx)
-	a := &asyncImages{cancel: cancel, total: len(jobs)}
-	p.async = a
+	a := p.async
+	if a == nil {
+		a = &asyncImages{finished: true}
+		p.async = a
+	}
 	if len(jobs) == 0 {
-		a.finished = true
 		cancel()
 		return
 	}
+	a.mu.Lock()
+	a.cancels = append(a.cancels, cancel)
+	a.total += len(jobs)
+	a.running++
+	a.finished = false
+	a.mu.Unlock()
 	notify := make(chan struct{}, 1)
 	poke := func() {
 		select {
@@ -723,7 +744,8 @@ func (p *Page) startAsyncImages(ctx context.Context, jobs []*imageJob, onUpdate 
 			}
 		})
 		a.mu.Lock()
-		a.finished = true
+		a.running--
+		a.finished = a.running == 0
 		a.mu.Unlock()
 		poke() // the final update, so the UI hides its progress bar
 		close(notify)
@@ -792,7 +814,11 @@ func (p *Page) stopAsyncImages() {
 	if p == nil || p.async == nil {
 		return
 	}
-	p.async.cancel()
+	p.async.mu.Lock()
+	defer p.async.mu.Unlock()
+	for _, cancel := range p.async.cancels {
+		cancel()
+	}
 }
 
 // scriptFetch is one external script being fetched ahead of execution.

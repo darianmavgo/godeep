@@ -17,10 +17,11 @@ const (
 	combPart    = '|' // from a part to the host
 )
 
-// foreign are the rules of a tree for elements of another.
+// foreign are the rules of a tree for elements of another, and own those that
+// go through the host to a part of the tree itself (":host::part(x)").
 type foreign struct {
-	host, slotted, part [3]ruleIndex // for the element, its ::before and ::after
-	context             bool         // some rule asks what is around the host
+	host, slotted, part, own [3]ruleIndex // for the element, its ::before and ::after
+	context                  bool         // some rule asks what is around the host
 }
 
 func (f *foreign) none(idx *[3]ruleIndex) bool {
@@ -28,7 +29,7 @@ func (f *foreign) none(idx *[3]ruleIndex) bool {
 }
 
 func (f *foreign) count() (n int) {
-	for _, l := range [3]*[3]ruleIndex{&f.host, &f.slotted, &f.part} {
+	for _, l := range [4]*[3]ruleIndex{&f.host, &f.slotted, &f.part, &f.own} {
 		for i := range l {
 			n += l[i].count
 		}
@@ -72,6 +73,8 @@ func (f *foreign) add(c *crule) bool {
 	switch {
 	case last > 0 && sel.Combs[last-1] == combSlotted:
 		idx = &f.slotted
+	case last > 0 && sel.Combs[last-1] == combPart && asksHost(&sel.Parts[last-1]):
+		idx, origin = &f.own, OriginAuthor
 	case last > 0 && sel.Combs[last-1] == combPart:
 		idx, origin = &f.part, OriginOuter
 	case asksHost(&sel.Parts[last]):
@@ -121,6 +124,7 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	sub = NewStyler(rs)
 	sub.ruleSets, sub.Shadow, sub.outer, sub.host = s.ruleSets, s.Shadow, s, n
 	sub.rootFont, sub.remCache = s.rootFont, map[*declParsed]*remDecl{}
+	sub.units = s.units
 	sub.evalMedia()
 	s.inShadow |= rs.feat.stateUsed
 	s.context = s.context || rs.foreign.context
@@ -139,22 +143,34 @@ func (s *Styler) around(n *dom.Node, rec *record, fn func(of *Styler, idx *[3]ru
 	if n.ShadowRoot != nil && rec.shadow != nil {
 		use(rec.shadow, &rec.shadow.rs.foreign.host, n.ShadowRoot)
 	}
-	if up := n.Parent; up != nil && up.ShadowRoot != nil {
-		if r := s.rec(up); r != nil && r.shadow != nil {
-			use(r.shadow, &r.shadow.rs.foreign.slotted, nil)
+	for in, at := s, n; at != nil && at.Parent != nil && at.Parent.ShadowRoot != nil; at = at.AssignedSlot() {
+		r := in.rec(at.Parent)
+		if r == nil || r.shadow == nil {
+			break
 		}
+		use(r.shadow, &r.shadow.rs.foreign.slotted, r.shadowRoot)
+		in = r.shadow
 	}
 	if s.outer != nil && n.Get("part") != "" {
+		use(s, &s.rs.foreign.own, n.Root())
 		use(s.outer, &s.outer.rs.foreign.part, nil)
 	}
 }
 
 // foreignNames is names for the rules of other trees.
 func (s *Styler) foreignNames(n *dom.Node, rec *record) (h uint64) {
-	s.around(n, rec, func(of *Styler, _ *[3]ruleIndex, _ *dom.Node) {
+	add := func(of *Styler) {
 		self, below, next := of.names(n)
-		h = h*31 + self + below*3 + next*7
+		h = h*31 + self + below*3 + next*7 + 1
+	}
+	s.around(n, rec, func(of *Styler, _ *[3]ruleIndex, _ *dom.Node) {
+		if n.ShadowRoot == nil || of != rec.shadow {
+			add(of)
+		}
 	})
+	if n.ShadowRoot != nil && rec.shadow != nil {
+		add(rec.shadow) // it may only have rules like ":host([open]) p"
+	}
 	return h
 }
 
@@ -175,8 +191,8 @@ func slots(root *dom.Node) map[string]*dom.Node {
 }
 
 // slotted visits the children of host n, which inherit from the slot they
-// are in.
-func (s *Styler) slotted(n *dom.Node, st *Style, all, inherited bool) {
+// are in. moved is set when something in the shadow tree changed.
+func (s *Styler) slotted(n *dom.Node, st *Style, all, inherited, moved bool) {
 	in := slots(n.ShadowRoot)
 	for _, c := range n.Children {
 		if c.Type != dom.TypeElement {
@@ -184,10 +200,14 @@ func (s *Styler) slotted(n *dom.Node, st *Style, all, inherited bool) {
 			continue
 		}
 		parent := st
-		if slot := in[c.Get("slot")]; slot != nil && s.Styles[slot] != nil {
+		slot := in[c.Get("slot")]
+		if slot != nil && s.Styles[slot] != nil {
 			parent = s.Styles[slot]
 		}
 		again := inherited
+		if moved && slot != nil && slot.Parent != nil && slot.Parent.ShadowRoot != nil {
+			again = true // the slot is in another tree's slot, whose rules may have changed
+		}
 		if rec := s.rec(c); rec != nil && rec.from != parent {
 			again = again || rec.from == nil || !rec.from.inheritEqual(parent)
 		}
@@ -228,9 +248,10 @@ func (s *Styler) reach(n *dom.Node, rec *record, at int) (found bool) {
 		was := of.hits
 		of.hits = nil
 		of.match(&idx[at], n, scope)
-		s.hits = append(s.hits, of.hits...)
-		found = found || len(of.hits) > 0
-		of.hits = was
+		hits := of.hits
+		of.hits = was // of may be s
+		s.hits = append(s.hits, hits...)
+		found = found || len(hits) > 0
 	})
 	return found
 }

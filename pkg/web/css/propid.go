@@ -493,7 +493,7 @@ func preparseDecl(prop, val string) *declParsed {
 		room:   inRoom(val),
 		wide:   parseWide(val),
 	}
-	dp.hasVar = dp.hasVar || dp.room
+	dp.hasVar = dp.hasVar || dp.room || hasFontUnit(val)
 	dp.hasRem = !dp.hasVar && hasRemUnit(val)
 	if dp.hasVar || id == propCustom {
 		return dp

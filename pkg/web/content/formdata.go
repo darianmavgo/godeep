@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/forms"
 	"godeep/pkg/web/layout"
 )
@@ -70,8 +71,33 @@ func (p *Page) formCharset(form *dom.Node) string {
 }
 
 // FormRequest is what sending a form asks for: an address to go to, or if post
-// isn't nil what to post. Both are zero if there is nowhere to send it.
+// isn't nil what to post. Both are zero if there is nowhere to send it,
+// or the page's own policy forbids it.
 func (p *Page) FormRequest(form, submitter *dom.Node) (to string, post *FormSubmission) {
+	to, post = p.formRequest(form, submitter)
+	at := to
+	if post != nil {
+		at = post.URL
+	}
+	u, err := url.Parse(at)
+	if at == "" || err != nil {
+		return to, post
+	}
+	if p.csp.Upgrades() {
+		u = fetch.Upgraded(u)
+		if post != nil {
+			post.URL = u.String()
+		} else {
+			to = u.String()
+		}
+	}
+	if p.allowed(p.csp, fetch.CSPUse{Directive: "form-action", URL: u}) != nil {
+		return "", nil
+	}
+	return to, post
+}
+
+func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubmission) {
 	attr := func(name string) string {
 		if submitter != nil {
 			if v := strings.TrimSpace(submitter.Get("form" + name)); v != "" {

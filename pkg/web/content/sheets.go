@@ -92,11 +92,12 @@ func (p *Page) checkSheets() {
 	for n, s := range p.sheets.of {
 		if !isConnected(n) {
 			delete(p.sheets.of, n)
+			delete(p.styleSeen, n)
 			p.sheets.dirty = true
 			continue
 		}
 		if n.Tag == "style" {
-			if t := styleText(n); t != s.text {
+			if t := p.styleText(n); t != s.text {
 				p.setSheet(n, t)
 				continue
 			}
@@ -167,6 +168,7 @@ func (p *Page) loadSheets() {
 		p.styler = css.NewStyler(css.NewRuleSet(nil))
 		p.styler.Shadow = p.shadowCSS
 		p.styler.Animate = p.animated
+		p.styler.Measure(p.fontMetrics)
 	}
 	blocks := []*css.Block{s.ua}
 	add := func(sh *sheet) {
@@ -226,7 +228,7 @@ func (p *Page) shadowCSS(root *dom.Node) string {
 		if sh := p.sheets.of[n]; sh != nil {
 			add(sh)
 		} else if n.Tag == "style" {
-			b.WriteString(n.TextContent())
+			b.WriteString(p.styleText(n))
 			b.WriteByte('\n')
 		}
 	})
@@ -284,8 +286,8 @@ func (p *Page) handleSheet(a []any) any {
 			return nil
 		}
 		if owner.Tag == "style" {
-			if sh = s.of[owner]; sh == nil || sh.text != styleText(owner) {
-				p.setSheet(owner, styleText(owner))
+			if sh = s.of[owner]; sh == nil || sh.text != p.styleText(owner) {
+				p.setSheet(owner, p.styleText(owner))
 			}
 		}
 		if sh = s.of[owner]; sh == nil {

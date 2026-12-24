@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"godeep/pkg/web/dom"
-	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
 )
 
@@ -32,7 +31,7 @@ func (p *Page) connectFrame(n *dom.Node, f *frame) {
 			p.Warnings = append(p.Warnings, "iframe: "+err.Error())
 			return
 		}
-		sub.noJS = f.src.noScripts
+		sub.noJS = sub.noJS || f.src.noScripts
 		_, _ = sub.Runtime.Call("__setReadyState", "complete", sub.noJS)
 	}
 	p.bridgeTo(n, f, f.page)
@@ -94,7 +93,7 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<!doctype html><html><head></head><body></body></html>", origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true}
 	opt := p.frameOptions(n, f, 300, 150)
 	opt.Settle = 0
-	sub, err := LoadHTMLWithOptions(fetch.WithTopLevel(p.ctxOrBG(), p.top, p.crossSiteFrame), f.src.url, f.src.markup, opt)
+	sub, err := LoadHTMLWithOptions(p.withTop(p.ctxOrBG()), f.src.url, f.src.markup, opt)
 	if err != nil || sub == nil {
 		return false
 	}

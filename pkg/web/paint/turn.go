@@ -50,19 +50,10 @@ func (p painter) turned(b *layout.Box) {
 		q.s = math.Sqrt(float64(most) / ((x1 - x0) * (y1 - y0)))
 	}
 	area := image.Rect(int(math.Floor(x0*q.s))-1, int(math.Floor((y0+p.offY)*q.s))-1, int(math.Ceil(x1*q.s))+1, int(math.Ceil((y1+p.offY)*q.s))+1)
-	q.minX, q.maxX = float64(area.Min.X)/q.s, float64(area.Max.X)/q.s
-	q.minY, q.maxY = float64(area.Min.Y)/q.s, float64(area.Max.Y)/q.s
-	var on [2]*image.NRGBA
-	for i := range on {
-		on[i] = image.NewNRGBA(area)
-		for j := range on[i].Pix {
-			if i == 1 || j&3 == 3 {
-				on[i].Pix[j] = 255
-			}
-		}
-		q.dst = on[i]
+	on := q.pair(area, func(q painter) {
+		q.opacity = p.opacity
 		q.plain(b)
-	}
+	})
 
 	// Where it goes.
 	x, y, w, h := t.Around(b, x0, y0, x1-x0, y1-y0)

@@ -48,7 +48,13 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 
 	if strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
 		start := time.Now()
-		res, ferr := f.Get(load, norm)
+		in := content.NewIncoming()
+		w.spawnFor(ctx, "gomium-document")(func(context.Context) {
+			in.Fetch(load, f, fetch.Request{Method: http.MethodGet, URL: norm})
+		})
+		res, whole, ferr := in.Begin(load, func(head *fetch.Response, start []byte) bool {
+			return !isDownloadResponse(head.Header.Get("Content-Type"), head.Header.Get("Content-Disposition"), start)
+		})
 		dur := time.Since(start)
 		if ctx.Err() == nil {
 			w.answered.Store(true)
@@ -62,7 +68,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 			finalURL = withFragment(res.URL, norm)
 		}
 		ct, cd := res.Header.Get("Content-Type"), res.Header.Get("Content-Disposition")
-		if isDownloadResponse(ct, cd, res.Body) {
+		if whole && isDownloadResponse(ct, cd, res.Body) {
 			dl := &downloadResult{filename: downloadFilename(cd, finalURL, ct), size: len(res.Body)}
 			if w.opt.SaveDownload != nil {
 				dl.path, dl.err = w.opt.SaveDownload(ctx, dl.filename, res.Body)
@@ -72,12 +78,21 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 			return nil, dl, len(res.Body), finalURL, nil
 		}
 		opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
-		opt.Header = res.Header
-		markup, charset := content.DocumentMarkup(ct, finalURL, res.Body)
-		opt.Charset = charset
+		if _, own := content.Markup(ct, finalURL, res.Body); !own {
+			opt.Header = res.Header // else the page is Gomium's own, which shows the file
+		}
+		markup, size := "", len(res.Body)
+		if whole {
+			markup, opt.Charset = content.DocumentMarkup(ct, finalURL, res.Body)
+		} else { // the rest of it comes while the page is shown
+			opt.Incoming = in
+		}
 		p, err := content.LoadHTMLWithOptions(ctx, finalURL, markup, opt)
+		if !whole {
+			dur, size, ferr = in.Ended()
+		}
 		if p != nil {
-			e := content.NetworkEntry{Kind: "document", Method: http.MethodGet, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: len(res.Body)}
+			e := content.NetworkEntry{Kind: "document", Method: http.MethodGet, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: size}
 			if e.Status == 0 {
 				e.Status = http.StatusOK
 			}
@@ -86,7 +101,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 			}
 			p.PrependNetwork(e)
 		}
-		return p, nil, len(res.Body), finalURL, err
+		return p, nil, size, finalURL, err
 	}
 
 	localPath := strings.TrimPrefix(norm, "file://")

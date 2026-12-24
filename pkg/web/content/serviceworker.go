@@ -33,6 +33,7 @@ type swHub struct {
 	regs    []*swReg
 	jobs    map[string]*sync.Mutex // by origin and scope: one at a time
 	clients map[*Page]*swClient
+	locks   lockHub
 	caches  map[int]*swCache
 	cached  int // bytes in all of them
 }
@@ -53,6 +54,7 @@ type swVersion struct {
 	url     string
 	module  bool
 	source  string
+	header  http.Header       // it came with
 	imports map[string]string // what importScripts got
 	state   string
 	skip    bool // skipWaiting
@@ -148,6 +150,7 @@ func (p *Page) leaveSW() {
 	if h == nil {
 		return
 	}
+	h.locks.leave(p)
 	h.mu.Lock()
 	c := h.clients[p]
 	delete(h.clients, p)
@@ -374,7 +377,7 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 	for p.self != nil && p.boss != nil { // a page has it for longer
 		p = p.boss
 	}
-	w := &worker{module: v.module, url: v.url, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{})}
+	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{})}
 	w.ctx, w.cancel = context.WithCancel(p.ctxOrBG())
 	v.w = w
 	sub := p.workerPage(w)
@@ -487,12 +490,12 @@ func (h *swHub) job(origin, scope string) func() {
 }
 
 // script gets the script of a service worker.
-func (h *swHub) script(p *Page, address, scope string) (string, error) {
+func (h *swHub) script(p *Page, address, scope string) (*swVersion, error) {
 	if p.fetcher == nil {
-		return "", &swError{"TypeError", "there is nothing at this address"}
+		return nil, &swError{"TypeError", "there is nothing at this address"}
 	}
-	fail := func(kind, why string) (string, error) {
-		return "", &swError{kind, fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): %s", scope, address, why)}
+	fail := func(kind, why string) (*swVersion, error) {
+		return nil, &swError{kind, fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): %s", scope, address, why)}
 	}
 	res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
 		Header: http.Header{"Service-Worker": {"script"}, "Cache-Control": {"max-age=0"}, "Referer": {p.docSeen().referrerTo(address)}}})
@@ -517,9 +520,9 @@ func (h *swHub) script(p *Page, address, scope string) (string, error) {
 		}
 	}
 	if !strings.HasPrefix(s.EscapedPath(), most) {
-		return "", &swError{"SecurityError", fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): The path of the provided scope ('%s') is not under the max scope allowed ('%s'). Adjust the scope, move the Service Worker script, or use the Service-Worker-Allowed HTTP header to allow the scope.", scope, address, s.EscapedPath(), most)}
+		return nil, &swError{"SecurityError", fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): The path of the provided scope ('%s') is not under the max scope allowed ('%s'). Adjust the scope, move the Service Worker script, or use the Service-Worker-Allowed HTTP header to allow the scope.", scope, address, s.EscapedPath(), most)}
 	}
-	return strings.TrimPrefix(string(res.Body), "\uFEFF"), nil
+	return &swVersion{url: address, header: res.Header, source: strings.TrimPrefix(string(res.Body), "\uFEFF")}, nil
 }
 
 func (d docInfo) referrerTo(address string) string {
@@ -546,7 +549,7 @@ func (h *swHub) register(p *Page, address, scope, cache string, module bool, rep
 		reply(h.viewOf(reg), nil)
 		return
 	}
-	src, err := h.script(p, address, scope)
+	next, err := h.script(p, address, scope)
 	if err != nil {
 		reply(nil, err)
 		return
@@ -559,14 +562,15 @@ func (h *swHub) register(p *Page, address, scope, cache string, module bool, rep
 	} else {
 		reg.cache = cache
 		v := reg.newest()
-		same = v != nil && v.url == address && v.module == module && v.source == src
+		same = v != nil && v.url == address && v.module == module && v.source == next.source
 	}
 	h.mu.Unlock()
 	if same {
 		reply(h.viewOf(reg), nil)
 		return
 	}
-	h.install(p, reg, &swVersion{url: address, module: module, source: src}, reply, done)
+	next.module = module
+	h.install(p, reg, next, reply, done)
 }
 
 // update looks for a new version of the script of a registration.
@@ -580,7 +584,7 @@ func (h *swHub) update(p *Page, reg *swReg, reply func(any, error)) {
 		reply(nil, &swError{"TypeError", fmt.Sprintf("Failed to update a ServiceWorker for scope ('%s') with script ('Unknown'): No installed service worker", reg.scope)})
 		return
 	}
-	src, err := h.script(p, v.url, reg.scope)
+	next, err := h.script(p, v.url, reg.scope)
 	if err != nil {
 		reply(nil, err)
 		return
@@ -591,7 +595,7 @@ func (h *swHub) update(p *Page, reg *swReg, reply func(any, error)) {
 		was[k] = s
 	}
 	h.mu.Unlock()
-	same := src == v.source
+	same := next.source == v.source
 	for at, s := range was {
 		if !same {
 			break
@@ -605,7 +609,8 @@ func (h *swHub) update(p *Page, reg *swReg, reply func(any, error)) {
 		reply(h.viewOf(reg), nil)
 		return
 	}
-	h.install(p, reg, &swVersion{url: v.url, module: v.module, source: src}, reply, done)
+	next.module = v.module
+	h.install(p, reg, next, reply, done)
 }
 
 // install runs a new version and installs it. done ends the job.
@@ -824,6 +829,22 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 // do makes a request of p, by way of the service worker that controls p. It may be
 // called on any goroutine.
 func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, error) {
+	if strings.HasPrefix(req.URL, "http:") {
+		if u, err := url.Parse(req.URL); err == nil {
+			if u, err = p.secured(u, req.Dest); err != nil {
+				return nil, err
+			}
+			req.URL = u.String()
+		}
+	}
+	if strings.HasPrefix(req.URL, "https:") && p.securePage() != nil { // where it leads is held to the same
+		switch req.Dest {
+		case "image", "audio", "video":
+			ctx = fetch.WithUpgrades(ctx)
+		case "", "empty", "script", "style", "font", "track", "worker":
+			ctx = fetch.WithoutMixed(ctx)
+		}
+	}
 	if h := p.sw.Load(); h != nil && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
 		h.mu.Lock()
 		var v *swVersion
@@ -1051,6 +1072,11 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 		rt.Begin()
 		once := sync.OnceFunc(func() { p.post(rt.Done) })
 		address, scope, module, cache := str(1), str(2), str(3) == "module", str(4)
+		if u, err := url.Parse(address); err == nil && p.allowed(p.csp, fetch.CSPUse{Directive: "worker-src", URL: u, Dynamic: true}) != nil {
+			reply(nil, &swError{"SecurityError", "Failed to register a ServiceWorker: the script ('" + address + "') violates the page's Content-Security-Policy."})
+			once()
+			return nil
+		}
 		p.spawn(func(context.Context) {
 			defer once()
 			h.register(p, address, scope, cache, module, func(v any, err error) { reply(v, err); once() })

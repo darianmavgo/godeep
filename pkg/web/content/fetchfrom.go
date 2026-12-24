@@ -1,6 +1,7 @@
 package content
 
 import (
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -24,6 +25,9 @@ type fetchFrom struct {
 	crossorigin string // with this value
 	integrity   string
 	policy      string // the referrer policy
+	csp         fetch.CSPs
+	nonce       string
+	dynamic     bool   // a script made it, not the parser
 	charset     string // the attribute of that name
 }
 
@@ -40,9 +44,12 @@ type docInfo struct {
 func (p *Page) from(el *dom.Node) fetchFrom {
 	f := fetchFrom{doc: p.docNow()}
 	f.policy = f.doc.policy
+	f.csp = p.policiesFor(el)
 	if el == nil {
 		return f
 	}
+	f.dynamic = el.Tag == "link" // as a preload counts, whoever put it there
+	f.nonce = strings.TrimSpace(el.Get("nonce"))
 	f.module = el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
 	_, f.cors = el.Attr["crossorigin"]
 	f.crossorigin = strings.ToLower(strings.TrimSpace(el.Get("crossorigin")))
@@ -57,6 +64,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 // docNow describes the document as it is now, also for docSeen. Only the
 // page's goroutine may call it.
 func (p *Page) docNow() docInfo {
+	p.upgrades.Store(p.csp.Upgrades())
 	d := docInfo{policy: p.referrerPolicy(), url: p.documentURL(), base: p.Base, charset: p.charset}
 	p.docInfo.Store(&d)
 	return d
@@ -68,6 +76,37 @@ func (p *Page) docSeen() docInfo {
 		return *d
 	}
 	return docInfo{}
+}
+
+// securePage is the https address that p, or what has started it, has; or nil.
+func (p *Page) securePage() *url.URL {
+	for ; p != nil; p = p.boss {
+		if u := p.siteURL(p.docSeen().url); u != nil && u.Scheme == "https" {
+			return u
+		}
+	}
+	return nil
+}
+
+// secured is u as p may ask for it, once its policy has had its say: a page over
+// https gets pictures and media over https, and may not ask for the rest over http.
+func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
+	if u.Scheme != "http" && u.Scheme != "ws" {
+		return u, nil
+	}
+	page := p.securePage()
+	if page == nil {
+		return u, nil
+	}
+	switch dest {
+	case "image", "audio", "video":
+		if net.ParseIP(strings.Trim(u.Hostname(), "[]")) == nil {
+			return fetch.Upgraded(u), nil
+		}
+	case "":
+		dest = "empty"
+	}
+	return u, fetch.CheckMixedContent(page, u, dest)
 }
 
 func (d docInfo) referrerFor(target *url.URL) string {

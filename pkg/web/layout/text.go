@@ -262,9 +262,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if e.quirks {
 			// W3C Quirks Mode §3.4: in quirks mode, the block's strut does not
 			// inflate a line box that contains only replaced or smaller inline elements.
-			return built{}
+			return built{runs: e.runRoom()}
 		}
-		return built{ascent: strutA, descent: strutD}
+		return built{runs: e.runRoom(), ascent: strutA, descent: strutD}
 	}
 	cur := newLine()
 	empty := true  // nothing on the line but gaps
@@ -345,6 +345,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}()
 		cur.trimSpace()
 		if len(cur.runs) == 0 && len(cur.over) == 0 || !force && cur.blank() {
+			e.releaseRuns(cur.runs)
 			if !force {
 				cur = newLine()
 				empty, space = true, false
@@ -398,10 +399,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				lineX, limit, penY = lineBoxBounds(y)
 			}
 		}
-		if cur.runs == nil {
-			// About as many words and spaces as the line has room for.
-			cur.runs = make([]Run, 0, int(min(float64(len(atoms)-i), 4+max(limit, 0)/(1.4*max(block.FontSize, 1)))))
-		}
+
 		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level}
 		if a.kind == atomWord && normalLine(a.st) {
 			run.grow()
@@ -479,6 +477,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	}
 	note(len(atoms))
 	flush(false)
+	e.releaseRuns(cur.runs)
 
 	if clamp != nil {
 		if len(lines) > *clamp {
@@ -530,8 +529,8 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if turned {
 			turnLine(ln.runs, block.RTL)
 		}
-		for i := range ln.runs {
-			r := &ln.runs[i]
+		line.Runs = make([]Run, 0, len(ln.runs))
+		for _, r := range ln.runs {
 			r.X = px + r.lead
 			px += r.W
 			switch r.edge {
@@ -548,9 +547,10 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			} else if r.picture() {
 				r.Y, r.W = top+r.drop, r.ImgW
 			}
+			line.Runs = append(line.Runs, r)
 		}
-		line.Runs = ln.runs
 		out = append(out, line)
+		e.releaseRuns(ln.runs)
 	}
 	e.inlines(out)
 	e.placeHeld(held, out, x, y, maxW, block.LineAlign())

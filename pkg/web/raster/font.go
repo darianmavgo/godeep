@@ -249,7 +249,7 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 	}
 	m := xf.Metrics()
 	f := &Face{
-		Face:     &fallbackFace{Face: xf, own: ff.open(), data: ff.file, size: sizePx, bold: weight >= 600},
+		Face:     &fallbackFace{Face: xf, own: ff.open(), data: ff.file, size: sizePx, bold: weight >= 600, slanted: italic, italic: ff.italic},
 		Size:     sizePx,
 		Ascent:   key.round(float64(m.Ascent) / 64),
 		Descent:  key.round(float64(m.Descent) / 64),

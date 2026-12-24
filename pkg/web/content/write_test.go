@@ -21,7 +21,7 @@ document.write('</div><u>2</u>'); document.write('<script>window.b = document.cu
 	evals(t, p, [][2]string{
 		{`a + b + early + part`, "1Utrueinbold"},
 		{`document.head.querySelectorAll("meta[name=m]").length + document.body.firstChild.id + document.title`, "1ht"},
-		{`[...document.body.children].filter((e) => e.tagName !== "SCRIPT").map((e) => e.outerHTML).join("")`, `<p id="h">head</p><i>1</i><div id="d">in<b>bold</b></div><u>2</u><s>3</s><em>4</em><i>5</i>`},
+		{`[...document.body.children].filter((e) => e.tagName !== "SCRIPT").map((e) => e.outerHTML).join("")`, `<p id="h">head</p><title>t</title><i>1</i><div id="d">in<b>bold</b></div><u>2</u><s>3</s><em>4</em><i>5</i>`},
 		{`document.write("<p id=n>new"); document.write(" page</p>"); document.close(); document.body.innerHTML + document.title`, `<p id="n">new page</p>`},
 	})
 }

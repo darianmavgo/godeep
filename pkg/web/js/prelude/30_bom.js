@@ -1399,10 +1399,6 @@
     persisted() { return Promise.resolve(false); }
     persist() { return Promise.resolve(false); }
   }
-  class LockManager {
-    constructor() { throw new TypeError("Illegal constructor"); }
-    request(_name, cbOrOpts, cb) { return Promise.resolve((typeof cbOrOpts === "function" ? cbOrOpts : cb)({})); }
-  }
   // Presentation API: there are no displays to present on, and the API says so.
   class PresentationAvailability extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
@@ -1456,12 +1452,10 @@
   define(g, "NetworkInformation", NetworkInformation);
   define(g, "Clipboard", Clipboard);
   define(g, "StorageManager", StorageManager);
-  define(g, "LockManager", LockManager);
   define(g, "CredentialsContainer", CredentialsContainer);
   const navPermissions = Object.create(Permissions.prototype);
   const navClipboard = Object.create(Clipboard.prototype);
   const navStorage = Object.create(StorageManager.prototype);
-  const navLocks = Object.create(LockManager.prototype);
   const navConnection = Object.create(NetworkInformation.prototype);
 
   const navLanguages = Object.freeze(["en-US", "en"]);
@@ -1497,7 +1491,7 @@
     permissions: navPermissions,
     clipboard: navClipboard,
     storage: navStorage,
-    locks: navLocks,
+    get locks() { return undefined; }, // 46_live.js
     presentation: Object.create(Presentation.prototype),
     get serviceWorker() { return undefined; }, // 44_serviceworker.js
     sendBeacon: (url, data) => {
@@ -3981,73 +3975,6 @@
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     return u8;
   }
-  class WebSocket extends EventTarget {
-    constructor(url, protocols = []) {
-      super();
-      this.url = String(url);
-      this.protocol = "";
-      this.extensions = "";
-      this.readyState = 0;
-      this.bufferedAmount = 0;
-      this.binaryType = "blob";
-      const protos = typeof protocols === "string" ? [protocols] : Array.isArray(protocols) ? protocols.map(String) : [];
-      this._protocols = protos;
-      this._id = __wsNextId++;
-      __wsMap.set(this._id, this);
-      host("wsOpen", this._id, this.url, JSON.stringify(protos));
-    }
-    send(data) {
-      if (this.readyState === 0) throw new DOMException("Still in CONNECTING state.", "InvalidStateError");
-      if (this.readyState !== 1) return;
-      if (data instanceof ArrayBuffer) {
-        host("wsSendBin", this._id, __bytesToB64(new Uint8Array(data)));
-      } else if (ArrayBuffer.isView(data)) {
-        host("wsSendBin", this._id, __bytesToB64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)));
-      } else if (data instanceof Blob) {
-        host("wsSendText", this._id, data._text || "");
-      } else {
-        host("wsSendText", this._id, String(data));
-      }
-    }
-    close(code = 1000, reason = "") {
-      if (this.readyState >= 2) return;
-      this.readyState = 2;
-      host("wsClose", this._id, Number(code) || 1000, String(reason || ""));
-    }
-  }
-  WebSocket.CONNECTING = 0; WebSocket.OPEN = 1; WebSocket.CLOSING = 2; WebSocket.CLOSED = 3;
-  WebSocket.prototype.CONNECTING = 0; WebSocket.prototype.OPEN = 1; WebSocket.prototype.CLOSING = 2; WebSocket.prototype.CLOSED = 3;
-  _int.__defineHandlers(WebSocket.prototype, ["onopen", "onmessage", "onerror", "onclose"]);
-  _int.__wsOpen = (id, protocol) => {
-    const ws = __wsMap.get(id);
-    if (!ws || ws.readyState !== 0) return;
-    ws.readyState = 1;
-    ws.protocol = String(protocol || "");
-    ws.dispatchEvent(new Event("open"));
-  };
-  _int.__wsMsg = (id, isBinary, data) => {
-    const ws = __wsMap.get(id);
-    if (!ws || ws.readyState !== 1) return;
-    let payload = data;
-    if (isBinary) {
-      const u8 = __b64ToBytes(data);
-      payload = ws.binaryType === "arraybuffer" ? u8.buffer : new Blob([u8]);
-    }
-    ws.dispatchEvent(new MessageEvent("message", { data: payload, origin: ws.url }));
-  };
-  _int.__wsError = (id) => {
-    const ws = __wsMap.get(id);
-    if (!ws) return;
-    ws.dispatchEvent(new Event("error"));
-  };
-  _int.__wsClose = (id, code, reason, wasClean) => {
-    const ws = __wsMap.get(id);
-    if (!ws) return;
-    __wsMap.delete(id);
-    ws.readyState = 3;
-    ws.dispatchEvent(new CloseEvent("close", { code: Number(code) || 1005, reason: String(reason || ""), wasClean: !!wasClean }));
-  };
-  define(g, "WebSocket", WebSocket);
 
   const __rtcPeers = new Map();
   const __rtcDCs = new Map();
@@ -4999,11 +4926,6 @@
   }
   class ByteLengthQueuingStrategy { constructor(opts = {}) { this.highWaterMark = Number(opts.highWaterMark) || 0; } size(c) { return c ? c.byteLength : 0; } }
   class CountQueuingStrategy { constructor(opts = {}) { this.highWaterMark = Number(opts.highWaterMark) || 0; } size() { return 1; } }
-  class EventSource extends EventTarget {
-    constructor(url, opts = {}) { super(); this.url = String(url); this.withCredentials = !!opts.withCredentials; this.readyState = 0; this.onopen = null; this.onmessage = null; this.onerror = null; }
-    close() { this.readyState = 2; }
-  }
-  EventSource.CONNECTING = 0; EventSource.OPEN = 1; EventSource.CLOSED = 2;
   class SpeechSynthesisUtterance extends EventTarget {
     constructor(text = "") { super(); this.text = String(text); this.lang = ""; this.voice = null; this.volume = 1; this.rate = 1; this.pitch = 1; }
   }
@@ -5012,7 +4934,7 @@
   class XPathEvaluator { createExpression(e) { return g.document.createExpression(e); } createNSResolver(n) { return n; } evaluate() { return g.document.evaluate(); } }
   for (const [k, C] of Object.entries({
     DOMPointReadOnly, DOMQuad, DataTransfer,
-    ByteLengthQueuingStrategy, CountQueuingStrategy, EventSource, SpeechSynthesisUtterance,
+    ByteLengthQueuingStrategy, CountQueuingStrategy, SpeechSynthesisUtterance,
     XPathResult, XPathEvaluator,
   })) {
     if (!(k in g)) define(g, k, C);

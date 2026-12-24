@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
@@ -92,142 +93,6 @@ func VerifySRI(integrity string, body []byte) error {
 		}
 	}
 	return fmt.Errorf("SRI integrity check failed (%s mismatch)", toks[0].alg)
-}
-
-// ---------------------------------------------------------------------------
-// Content Security Policy (W3C CSP3)
-// ---------------------------------------------------------------------------
-
-// CSPPolicy is a parsed Content-Security-Policy header.
-type CSPPolicy struct {
-	Directives              map[string][]string
-	UpgradeInsecureRequests bool
-}
-
-// ParseCSP parses a Content-Security-Policy header value.
-func ParseCSP(header string) *CSPPolicy {
-	header = strings.TrimSpace(header)
-	if header == "" {
-		return nil
-	}
-	p := &CSPPolicy{Directives: make(map[string][]string)}
-	for _, rawDir := range strings.Split(header, ";") {
-		fields := strings.Fields(strings.TrimSpace(rawDir))
-		if len(fields) == 0 {
-			continue
-		}
-		name := strings.ToLower(fields[0])
-		if name == "upgrade-insecure-requests" {
-			p.UpgradeInsecureRequests = true
-			continue
-		}
-		// Per CSP3, duplicate directive names are ignored (first wins).
-		if _, exists := p.Directives[name]; exists {
-			continue
-		}
-		p.Directives[name] = fields[1:]
-	}
-	if len(p.Directives) == 0 && !p.UpgradeInsecureRequests {
-		return nil
-	}
-	return p
-}
-
-// Allows reports whether targetURL is permitted by directive (falling back to
-// default-src) for a document at pageOrigin.
-func (p *CSPPolicy) Allows(directive, pageOrigin, targetURL, nonce string) bool {
-	if p == nil {
-		return true
-	}
-	sources, ok := p.Directives[strings.ToLower(directive)]
-	if !ok {
-		sources, ok = p.Directives["default-src"]
-		if !ok {
-			return true
-		}
-	}
-	if len(sources) == 0 {
-		return false
-	}
-	tu, err := url.Parse(targetURL)
-	if err != nil {
-		return false
-	}
-	pu, _ := url.Parse(pageOrigin)
-
-	for _, rawSrc := range sources {
-		src := strings.TrimSpace(rawSrc)
-		low := strings.ToLower(src)
-		switch {
-		case low == "'none'":
-			return false
-		case low == "*":
-			if tu.Scheme == "http" || tu.Scheme == "https" || tu.Scheme == "ws" || tu.Scheme == "wss" {
-				return true
-			}
-		case low == "'self'":
-			if pu != nil && SameOrigin(pu, tu) {
-				return true
-			}
-		case strings.HasPrefix(low, "'nonce-") && strings.HasSuffix(low, "'"):
-			if nonce != "" && src[7:len(src)-1] == nonce {
-				return true
-			}
-		case strings.HasSuffix(low, ":") && !strings.Contains(low, "/"):
-			// Scheme source: https:, data:, blob:
-			if strings.EqualFold(tu.Scheme+":", low) {
-				return true
-			}
-		default:
-			if cspHostMatch(low, tu) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func cspHostMatch(expr string, target *url.URL) bool {
-	if target == nil {
-		return false
-	}
-	// Strip optional scheme from expr.
-	if scheme, rest, ok := strings.Cut(expr, "://"); ok {
-		if !strings.EqualFold(target.Scheme, scheme) {
-			return false
-		}
-		expr = rest
-	}
-	// Split host and optional path prefix.
-	hostPat := expr
-	pathPat := ""
-	if idx := strings.IndexByte(expr, '/'); idx >= 0 {
-		hostPat = expr[:idx]
-		pathPat = expr[idx:]
-	}
-	// Strip optional port from hostPat for simple matching.
-	if h, port, ok := strings.Cut(hostPat, ":"); ok {
-		if port != "*" && target.Port() != "" && target.Port() != port {
-			return false
-		}
-		hostPat = h
-	}
-	th := strings.ToLower(target.Hostname())
-	if strings.HasPrefix(hostPat, "*.") {
-		suffix := hostPat[1:] // ".example.com"
-		if !strings.HasSuffix(th, suffix) && th != hostPat[2:] {
-			return false
-		}
-	} else if th != hostPat {
-		return false
-	}
-	if pathPat != "" {
-		if strings.HasSuffix(pathPat, "/") {
-			return strings.HasPrefix(target.Path, pathPat)
-		}
-		return target.Path == pathPat
-	}
-	return true
 }
 
 // ---------------------------------------------------------------------------
@@ -371,6 +236,24 @@ func CheckCORSResponse(initiatorOrigin string, withCredentials bool, respHeader 
 // Mixed Content (W3C Mixed Content Level 2)
 // ---------------------------------------------------------------------------
 
+type upgradesKey struct{}
+
+// WithUpgrades has the requests made with ctx, and where they are redirected to,
+// go over https: the page that makes them asks for upgrade-insecure-requests.
+func WithUpgrades(ctx context.Context) context.Context {
+	return context.WithValue(ctx, upgradesKey{}, true)
+}
+
+// Upgrades reports whether ctx is of WithUpgrades.
+func Upgrades(ctx context.Context) bool { return ctx.Value(upgradesKey{}) == true }
+
+type noMixedKey struct{}
+
+// WithoutMixed refuses the requests made with ctx a redirect to http.
+func WithoutMixed(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noMixedKey{}, true)
+}
+
 // CheckMixedContent blocks active http:// subresources (script, style, iframe,
 // fetch) loaded by an https:// page (loopback hosts are potentially trustworthy
 // and always permitted).
@@ -378,14 +261,14 @@ func CheckMixedContent(pageURL, targetURL *url.URL, dest string) error {
 	if pageURL == nil || targetURL == nil {
 		return nil
 	}
-	if !strings.EqualFold(pageURL.Scheme, "https") || !strings.EqualFold(targetURL.Scheme, "http") {
+	if !strings.EqualFold(pageURL.Scheme, "https") || !strings.EqualFold(targetURL.Scheme, "http") && !strings.EqualFold(targetURL.Scheme, "ws") {
 		return nil
 	}
 	if isLoopbackHost(targetURL.Hostname()) {
 		return nil
 	}
 	switch strings.ToLower(dest) {
-	case "script", "style", "iframe", "empty", "fetch":
+	case "script", "style", "iframe", "empty", "fetch", "worker", "sharedworker", "serviceworker", "eventsource", "font", "track", "websocket":
 		return fmt.Errorf("mixed content blocked: active %s %s from %s", dest, targetURL.String(), pageURL.Scheme)
 	default:
 		return nil

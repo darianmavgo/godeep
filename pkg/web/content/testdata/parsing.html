@@ -1,0 +1,27 @@
+<!doctype html><html><head><title>Parsing</title>
+<script>
+R = []; const say = (k, v) => R.push(k + ": " + v);
+const ids = () => [...document.querySelectorAll("[id]")].map((e) => e.id).join(" ");
+say("head", document.body + " " + document.getElementById("one") + " " + document.scripts.length + " " + document.getElementsByTagName("p").length);
+paragraphs = document.getElementsByTagName("p");
+new MutationObserver((recs) => { for (const r of recs) for (const n of r.addedNodes) if (n.id) say("saw", r.target.nodeName + " " + n.id); }).observe(document, { childList: true, subtree: true });
+customElements.define("x-early", class extends HTMLElement { connectedCallback() { say("custom", this.id + " in " + this.parentNode.nodeName); } });
+</script>
+<style id=late>#one { color: rgb(1, 2, 3) }</style>
+<script>say("sheet", document.styleSheets.length)</script>
+</head>
+<body>
+<p id=one>one</p>
+<div id=outer><p id=two>two</p><script>
+say("inline", ids() + " | " + paragraphs.length + " | last " + document.scripts[document.scripts.length - 1].textContent.includes("inline") + " | " + document.querySelector("#outer").lastChild.nodeName);
+say("color", getComputedStyle(one).color + ", next " + document.currentScript.nextSibling);
+</script><p id=three>three</p><script src=slow.js></script><x-early id=x></x-early></div>
+<script>document.write("<p id=written>w</p>"); say("write", ids()); document.getElementById("outer").remove();</script>
+<p id=four>four</p>
+<script>say("end", ids() + " | " + document.readyState)</script>
+<p id=five>five</p>
+<script defer src=defer.js></script>
+<p id=six>six</p>
+<script>document.addEventListener("DOMContentLoaded", () => say("ready", ids()));</script>
+<p id=seven>seven</p>
+</body></html>

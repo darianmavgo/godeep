@@ -1,0 +1,24 @@
+<!doctype html><html><head><title>Parts</title><meta charset=utf-8>
+<style>#one { color: rgb(1, 2, 3) }</style>
+<script>
+R = []; const say = (k, v) => R.push(k + ": " + v);
+const ids = () => [...document.querySelectorAll("[id]")].map((e) => e.id).join(" ");
+const name = (n) => n.id ? n.nodeName + "#" + n.id : n.nodeName;
+new MutationObserver((recs) => {
+  for (const r of recs) {
+    if (r.type === "characterData") say("text", name(r.target.parentNode) + " " + r.target.data);
+    for (const n of r.addedNodes) if (n.id) say("saw", name(r.target) + " " + name(n));
+  }
+}).observe(document, { childList: true, subtree: true, characterData: true });
+customElements.define("x-early", class extends HTMLElement { connectedCallback() { say("custom", this.id + " in " + name(this.parentNode)); } });
+</script></head><body>
+<p id=one>one</p><ul id=list><li id=a>a<!--PART--></li><li id=b>b</li><script>say("inline", ids())</script><!--PART-->
+<li id=c>wor<!--PART-->ds in it<!--PART--></li></ul>
+<b id=bold>bold<p id=par>in<!--PART--> bold</b> not</p>
+<table id=t><tbody id=tb><tr id=r1><td>1</td></tr><!--PART--><tr id=r2><td>2</td></tr></table>
+<script id=s>say("script", ids().split(" ").length); say("part", document.getElementById("s").textContent.length);<!--PART--> say("whole", 1)</script>
+<link id=l rel=stylesheet href=slow.css><p id=styled>styled</p><script>say("styled", getComputedStyle(styled).color)</script>
+<img id=i src=pic.svg><x-early id=x>x</x-early><!--PART-->
+<script src=slow.js></script><p id=after>after</p><!--PART--><p id=last>last &am<!--PART-->p; so</p>
+<script>document.addEventListener("DOMContentLoaded", () => say("ready", last.textContent + document.readyState)); addEventListener("load", () => say("load", i.complete));</script>
+</body></html>

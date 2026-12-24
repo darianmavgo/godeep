@@ -204,6 +204,7 @@ func (fs *Fonts) newWebFaceLocked(key fontKey) (*webFace, float64, float64, floa
 			gap = max(key.round(float64(e.LineGap*p.scale)), 0)
 		}
 		wf.x = float64(p.face.LineMetric(gotext.XHeight) * p.scale)
+		wf.capital = float64(p.face.LineMetric(gotext.CapHeight) * p.scale)
 		if gid, ok := p.face.NominalGlyph('x'); ok && wf.x <= 0 {
 			if e, ok := p.face.GlyphExtents(gid); ok {
 				wf.x = math.Abs(float64(e.Height * p.scale))
@@ -217,14 +218,15 @@ func (fs *Fonts) newWebFaceLocked(key fontKey) (*webFace, float64, float64, floa
 // webFace draws text with several fonts: each character with the first that
 // has it. It implements font.Face.
 type webFace struct {
-	fs     *Fonts
-	size   float64
-	x      float64 // how high the first one's x is, 0 if that is fall's
-	parts  []webPart
-	fall   fineFace // when no web font has the character
-	glyphs map[rune]webGlyph
-	pairs  map[[2]gotext.GID]pair
-	buf    vector.Rasterizer
+	fs      *Fonts
+	size    float64
+	x       float64 // how high the first one's x is, 0 if that is fall's
+	capital float64 // its capitals, the same way
+	parts   []webPart
+	fall    fineFace // when no web font has the character
+	glyphs  map[rune]webGlyph
+	pairs   map[[2]gotext.GID]pair
+	buf     vector.Rasterizer
 }
 
 type webPart struct {
@@ -232,6 +234,7 @@ type webPart struct {
 	face  *gotext.Face // nil: not loaded
 	scale float32      // pixels a font unit
 	bold  float32      // how much wider to draw a font without a bold, in pixels
+	slant float32      // how far to lean one without an italic
 }
 
 // webGlyph is what a character is drawn with.
@@ -276,6 +279,9 @@ func (wf *webFace) add(name string, key fontKey) {
 			continue
 		}
 		p := webPart{web: w}
+		if key.italic && !w.Italic {
+			p.slant = slant
+		}
 		if w.font != nil {
 			p.face = gotext.NewFace(w.font)
 			weight := min(max(key.weight, w.MinWeight), w.MaxWeight)
@@ -393,6 +399,9 @@ func (wf *webFace) Metrics() font.Metrics {
 	if wf.x > 0 {
 		m.XHeight = to26(wf.x)
 	}
+	if wf.capital > 0 {
+		m.CapHeight = to26(wf.capital)
+	}
 	return m
 }
 
@@ -420,7 +429,7 @@ func (wf *webFace) outline(g webGlyph) (b [4]float32, segs []opentype.Segment) {
 	segs = make([]opentype.Segment, len(o.Segments))
 	for i, s := range o.Segments {
 		for j := range s.ArgsSlice() {
-			x, y := s.Args[j].X*p.scale, -s.Args[j].Y*p.scale
+			x, y := (s.Args[j].X+s.Args[j].Y*p.slant)*p.scale, -s.Args[j].Y*p.scale
 			s.Args[j].X, s.Args[j].Y = x, y
 			b = [4]float32{min(b[0], x), min(b[1], y), max(b[2], x+p.bold), max(b[3], y)}
 		}

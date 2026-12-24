@@ -364,7 +364,7 @@
   // liveList is the list of n that op gives with a and b, always the same one.
   function liveList(n, proto, op, a, b) {
     let all = n[LISTS];
-    if (!all) { define(n, LISTS, all = { children: null, elements: null, deep: null }); listed = true; }
+    if (!all) { checkNode(n); define(n, LISTS, all = { children: null, elements: null, deep: null }); listed = true; }
     const own = op === "children" || op === "elements";
     let key = op;
     if (!own) {
@@ -548,6 +548,9 @@
     if (!o || !o[ID]) throw new TypeError("Illegal invocation");
     return o[ID];
   };
+  // A node of a frame has what a script calls of this page's Node.prototype on
+  // it done by its own.
+  const farThis = (o) => o && !o[ID] && _int.__isFar(o);
   let anyXML = false; // whether a document was made from XML
   class Node extends EventTarget {
     get nodeType() { checkNode(this); return this[NT]; }
@@ -595,8 +598,8 @@
       if (t === 9 || t === 10) return;
       const who = watched(this, "childList");
       const removed = who && kidsOf(this);
-      const gone = registry.size && rawD("connected", this[ID]) ? rawD("customs", this[ID]) : null;
-      D("setText", this[ID], v == null ? "" : String(v));
+      const gone = registry.size && rawD("connected", checkNode(this)) ? rawD("customs", checkNode(this)) : null;
+      D("setText", checkNode(this), v == null ? "" : String(v));
       if (gone) left(this, gone);
       if (who) {
         const added = kidsOf(this);
@@ -605,6 +608,8 @@
     }
     appendChild(c) { return this.insertBefore(c, null); }
     insertBefore(c, ref) {
+      if (farThis(this)) return this.insertBefore(c, ref);
+      checkNode(this);
       need(c, "insertBefore");
       let who = null, added, prevSib, oldWho = null, oldParent, oldPrev, oldNext;
       if (observing) {
@@ -619,7 +624,7 @@
         oldWho = oldParent && watched(oldParent, "childList");
         if (oldWho) { oldPrev = c.previousSibling; oldNext = c.nextSibling; }
       }
-      const res = call("insert", this[ID], c[ID], idOf(ref), registry.size > 0);
+      const res = call("insert", checkNode(this), c[ID], idOf(ref), registry.size > 0);
       const flags = typeof res === "number" ? res : res[0];
       const begun = flags === 3 && begin();
       if (flags & 1) disconnected(c);
@@ -633,6 +638,8 @@
       return c;
     }
     removeChild(c) {
+      if (farThis(this)) return this.removeChild(c);
+      checkNode(this);
       need(c, "removeChild");
       if (rawD("parent", c[ID]) !== this[ID]) throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError");
       const wasConnected = c[NT] === 1 && registry.size > 0 && rawD("connected", c[ID]);
@@ -644,6 +651,8 @@
       return c;
     }
     replaceChild(n, old) {
+      if (farThis(this)) return this.replaceChild(n, old);
+      checkNode(this);
       need(n, "replaceChild"); need(old, "replaceChild");
       const frag = n.nodeType === 11;
       const fragKids = frag ? kidsOf(n) : null;
@@ -655,25 +664,26 @@
       const nextSib = who && old.nextSibling;
       const oldWasConnected = old[NT] === 1 && rawD("connected", old[ID]);
       const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("connected", n[ID]);
-      call("replace", this[ID], n[ID], old[ID]);
+      call("replace", checkNode(this), n[ID], old[ID]);
       const begun = begin();
       if (wasConnected) disconnected(n);
       if (oldWasConnected) disconnected(old);
       if (oldWho) record("childList", oldParent, { removedNodes: [n], previousSibling: oldPrev, nextSibling: oldNext });
       if (who) record("childList", this, { addedNodes: frag ? fragKids : [n], removedNodes: [old], previousSibling: prevSib, nextSibling: nextSib });
-      if (rawD("connected", this[ID])) {
+      if (rawD("connected", checkNode(this))) {
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
       finish(begun);
       return old;
     }
-    cloneNode(deep = false) { const c = wrap(rawD("clone", this[ID], !!deep)); upgradeCopy(c); return c; }
-    contains(o) { return o != null && rawD("contains", this[ID], idOf(o)); }
-    compareDocumentPosition(o) { return rawD("compare", this[ID], need(o, "compareDocumentPosition")); }
+    cloneNode(deep = false) { if (farThis(this)) return this.cloneNode(deep); const c = wrap(rawD("clone", checkNode(this), !!deep)); upgradeCopy(c); return c; }
+    contains(o) { const id = checkNode(this); return o != null && rawD("contains", id, idOf(o)); }
+    compareDocumentPosition(o) { return rawD("compare", checkNode(this), need(o, "compareDocumentPosition")); }
     isSameNode(o) { return this === o; }
     isEqualNode(o) {
+      checkNode(this);
       if (!o || o.nodeType !== this.nodeType) return false;
-      if (this.nodeType === 1 || this.nodeType === 11) return rawD("outerHTML", this[ID]) === rawD("outerHTML", o[ID]) && rawD("innerHTML", this[ID]) === rawD("innerHTML", o[ID]);
+      if (this.nodeType === 1 || this.nodeType === 11) return rawD("outerHTML", checkNode(this)) === rawD("outerHTML", o[ID]) && rawD("innerHTML", checkNode(this)) === rawD("innerHTML", o[ID]);
       return this.nodeName === o.nodeName && this.nodeValue === o.nodeValue;
     }
     normalize() {
@@ -713,9 +723,9 @@
   // ParentNode and ChildNode mixins
   const parentNode = {
     get children() { return liveList(this, HTMLCollection.prototype, "elements"); },
-    get childElementCount() { return rawD("elements", this[ID]).length; },
-    get firstElementChild() { const e = rawD("elements", this[ID]); return wrap(e[0] || 0); },
-    get lastElementChild() { const e = rawD("elements", this[ID]); return wrap(e[e.length - 1] || 0); },
+    get childElementCount() { return rawD("elements", checkNode(this)).length; },
+    get firstElementChild() { const e = rawD("elements", checkNode(this)); return wrap(e[0] || 0); },
+    get lastElementChild() { const e = rawD("elements", checkNode(this)); return wrap(e[e.length - 1] || 0); },
     append: together({ append(...a) { this.appendChild(oneNode(a)); } }.append),
     prepend: together({ prepend(...a) { this.insertBefore(oneNode(a), this.firstChild); } }.prepend),
     replaceChildren: together({ replaceChildren(...a) { while (this.firstChild) this.removeChild(this.firstChild); if (a.length) this.append(...a); } }.replaceChildren),
@@ -723,7 +733,7 @@
       const sel = String(s), key = this[ID] + "\0" + sel;
       syncCache();
       if (qsCache.has(key)) return qsCache.get(key);
-      const res = wrap(call("qs", this[ID], sel));
+      const res = wrap(call("qs", checkNode(this), sel));
       if (!stateful.test(sel)) qsCache.set(key, res);
       return res;
     },
@@ -732,7 +742,7 @@
       syncCache();
       let res = qsaCache.get(key);
       if (res) return res;
-      res = nodeList(call("qsa", this[ID], sel));
+      res = nodeList(call("qsa", checkNode(this), sel));
       if (!stateful.test(sel)) qsaCache.set(key, res);
       return res;
     },
@@ -743,10 +753,10 @@
   const childNode = {
     get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; },
     get previousElementSibling() { let n = this.previousSibling; while (n && n.nodeType !== 1) n = n.previousSibling; return n; },
-    remove() { const p = this.parentNode; if (p) p.removeChild(this); },
-    before: together({ before(...a) { const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this); } }.before),
-    after: together({ after(...a) { const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this.nextSibling); } }.after),
-    replaceWith: together({ replaceWith(...a) { const p = this.parentNode; if (p) p.replaceChild(oneNode(a), this); } }.replaceWith),
+    remove() { checkNode(this); const p = this.parentNode; if (p) p.removeChild(this); },
+    before: together({ before(...a) { checkNode(this); const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this); } }.before),
+    after: together({ after(...a) { checkNode(this); const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this.nextSibling); } }.after),
+    replaceWith: together({ replaceWith(...a) { checkNode(this); const p = this.parentNode; if (p) p.replaceChild(oneNode(a), this); } }.replaceWith),
   };
   // defProp defines a property as browsers do: pages may replace it.
   const defProp = (o, k, d) => Object.defineProperty(o, k, { enumerable: true, configurable: true, ...d });
@@ -755,11 +765,11 @@
 
   // ---- CharacterData ------------------------------------------------------
   class CharacterData extends Node {
-    get data() { return rawD("data", this[ID]); }
+    get data() { return rawD("data", checkNode(this)); }
     set data(v) {
       const who = watched(this, "characterData");
       const old = who && this.data;
-      D("setData", this[ID], v == null ? "" : String(v));
+      D("setData", checkNode(this), v == null ? "" : String(v));
       if (who) record("characterData", this, { oldValue: old });
     }
     get length() { return this.data.length; }
@@ -770,7 +780,13 @@
     replaceData(o, c, s) { const d = this.data; this.data = d.slice(0, o) + s + d.slice(o + c); }
   }
   mix(CharacterData, childNode);
+  // made gives a new node the class that new was asked for.
+  const made = (n, target) => {
+    if (Object.getPrototypeOf(n) !== target.prototype) Object.setPrototypeOf(n, target.prototype);
+    return n;
+  };
   class Text extends CharacterData {
+    constructor(data = "") { return made(g.document.createTextNode(String(data)), new.target); }
     get wholeText() { return this.data; }
     splitText(o) {
       const d = this.data, t = g.document.createTextNode(d.slice(o));
@@ -779,19 +795,22 @@
       return t;
     }
   }
-  class Comment extends CharacterData {}
+  class Comment extends CharacterData {
+    constructor(data = "") { return made(g.document.createComment(String(data)), new.target); }
+  }
   class DocumentType extends Node {
-    get name() { return rawD("info", this[ID])[1]; }
+    get name() { return rawD("info", checkNode(this))[1]; }
     get publicId() { return ""; }
     get systemId() { return ""; }
   }
   mix(DocumentType, childNode);
   class DocumentFragment extends Node {
+    constructor() { return made(g.document.createDocumentFragment(), new.target); }
     getElementById(id) {
       const sid = String(id), key = this[ID] + "\0" + sid;
       syncCache();
       if (byIdCache.has(key)) return byIdCache.get(key);
-      const res = wrap(rawD("byId", this[ID], sid));
+      const res = wrap(rawD("byId", checkNode(this), sid));
       byIdCache.set(key, res);
       return res;
     }
@@ -800,7 +819,7 @@
   class ShadowRoot extends DocumentFragment {
     get host() { return this._host; }
     get mode() { return this._mode; }
-    get innerHTML() { return rawD("innerHTML", this[ID]); }
+    get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
       setHTML(this, v == null ? "" : String(v));
     }
@@ -1194,9 +1213,9 @@
     get customElementRegistry() { checkNode(this); return g.customElements || null; }
     get activeViewTransition() { checkNode(this); return null; }
     getAttribute(n) { return rawD("getAttr", checkNode(this), String(n)); }
-    getAttributeNS(ns, n) { return rawD("getAttr", checkNode(this), rawD("attrNS", this[ID], ns === null ? "" : String(ns), String(n))); }
+    getAttributeNS(ns, n) { return rawD("getAttr", checkNode(this), rawD("attrNS", checkNode(this), ns === null ? "" : String(ns), String(n))); }
     hasAttribute(n) { return rawD("hasAttr", checkNode(this), String(n)); }
-    hasAttributeNS(ns, n) { return rawD("hasAttr", checkNode(this), rawD("attrNS", this[ID], ns === null ? "" : String(ns), String(n))); }
+    hasAttributeNS(ns, n) { return rawD("hasAttr", checkNode(this), rawD("attrNS", checkNode(this), ns === null ? "" : String(ns), String(n))); }
     hasAttributes() { return rawD("attrs", checkNode(this)).length > 0; }
     setAttribute(n, v) {
       n = String(n);
@@ -1208,9 +1227,9 @@
       const low = this[NS] === "" ? n.toLowerCase() : n, tag = this[LN], def = this[DEF];
       const who = watched(this, "attributes");
       const mine = def !== undefined && def.observed.has(low);
-      const old = who || mine ? rawD("getAttr", this[ID], n) : null;
+      const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = tag === "link" && (low === "href" || low === "rel") && this.getAttribute(n) !== v;
-      D("setAttr", this[ID], n, v);
+      D("setAttr", checkNode(this), n, v);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (mine) react(this, def.attribute, [low, old, v, null]);
       if (relink || tag === "img" && (low === "src" && v !== "" || low === "srcset" || low === "sizes" && this.hasAttribute("srcset"))) __host("resource", this[ID]);
@@ -1222,7 +1241,7 @@
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
-      D("removeAttr", this[ID], n);
+      D("removeAttr", checkNode(this), n);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (def !== undefined && def.observed.has(low)) react(this, def.attribute, [low, old, null, null]);
     }
@@ -1239,7 +1258,7 @@
       setAttr(this, n, "");
       return true;
     }
-    getAttributeNames() { const a = rawD("attrs", this[ID]); const out = []; for (let i = 0; i < a.length; i += 2) out.push(a[i]); return out; }
+    getAttributeNames() { const a = rawD("attrs", checkNode(this)); const out = []; for (let i = 0; i < a.length; i += 2) out.push(a[i]); return out; }
     get attributes() {
       checkNode(this);
       const el = this;
@@ -1315,12 +1334,12 @@
     set outerHTML(v) {
       const p = this.parentNode;
       if (!p) return;
-      const f = wrap(call("parseFragment", p.nodeType === 1 ? p[ID] : this[ID], String(v)));
+      const f = wrap(call("parseFragment", p.nodeType === 1 ? p[ID] : this[ID], String(v), true));
       p.replaceChild(f, this);
     }
     insertAdjacentHTML(pos, html) {
       const ctx = /^(beforebegin|afterend)$/i.test(pos) ? this.parentNode : this;
-      const f = wrap(call("parseFragment", (ctx && ctx.nodeType === 1 ? ctx : this)[ID], String(html)));
+      const f = wrap(call("parseFragment", (ctx && ctx.nodeType === 1 ? ctx : this)[ID], String(html), true));
       this.insertAdjacentElement(pos, f);
     }
     insertAdjacentElement(pos, el) {
@@ -1334,13 +1353,13 @@
       return el;
     }
     insertAdjacentText(pos, t) { this.insertAdjacentElement(pos, g.document.createTextNode(t)); }
-    matches(s) { return call("matches", this[ID], String(s)); }
+    matches(s) { return call("matches", checkNode(this), String(s)); }
     webkitMatchesSelector(s) { return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }
-    closest(s) { return wrap(call("closest", this[ID], String(s))); }
-    getBoundingClientRect() { const [x, y, w, h] = rawD("rect", this[ID]); return new DOMRect(x, y, w, h); }
+    closest(s) { return wrap(call("closest", checkNode(this), String(s))); }
+    getBoundingClientRect() { const [x, y, w, h] = rawD("rect", checkNode(this)); return new DOMRect(x, y, w, h); }
     getClientRects() {
-      const r = rawD("pieces", this[ID]), out = [];
+      const r = rawD("pieces", checkNode(this)), out = [];
       for (let i = 0; i < r.length; i += 4) out.push(new DOMRect(r[i], r[i + 1], r[i + 2], r[i + 3]));
       return out;
     }
@@ -1375,7 +1394,7 @@
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", this[ID]));
+      const s = wrap(D("attachShadow", checkNode(this)));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode || "open";
       e.shadow = s;
@@ -1688,8 +1707,8 @@
 
   const Img = html("HTMLImageElement", ["img"], [["src", "url"], ["alt"], ["srcset"], ["sizes"], ["crossOrigin", "", "crossorigin"], ["useMap", "", "usemap"], ["isMap", "bool", "ismap"], ["referrerPolicy", "", "referrerpolicy"], ["decoding"], ["loading"], ["fetchPriority", "", "fetchpriority"]]);
   defProps(Img.prototype, {
-    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) ? Math.round(rawD("rect", this[ID])[2]) || this.naturalWidth : v; }, set(v) { setAttr(this, "width", v); } },
-    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) ? Math.round(rawD("rect", this[ID])[3]) || this.naturalHeight : v; }, set(v) { setAttr(this, "height", v); } },
+    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) ? Math.round(rawD("rect", checkNode(this))[2]) || this.naturalWidth : v; }, set(v) { setAttr(this, "width", v); } },
+    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) ? Math.round(rawD("rect", checkNode(this))[3]) || this.naturalHeight : v; }, set(v) { setAttr(this, "height", v); } },
     naturalWidth: { get() { return (__host("imageSize", this[ID]) || [0, 0])[0]; } },
     naturalHeight: { get() { return (__host("imageSize", this[ID]) || [0, 0])[1]; } },
     complete: { get() { return !this.getAttribute("src") && !this.getAttribute("srcset") || __host("imageSize", this[ID]) !== null; } },
@@ -2041,8 +2060,8 @@
         else if (oneLine.has(this.type)) v = v.replace(/[\r\n]/g, "");
         const moves = this.value !== v;
         setLive(this, "value", v);
-        if (area && this.textContent !== v) D("setText", this[ID], v);
-        if (moves) rawD("setFieldSelection", this[ID], v.length, v.length, false); // the caret goes to the end
+        if (area && this.textContent !== v) D("setText", checkNode(this), v);
+        if (moves) rawD("setFieldSelection", checkNode(this), v.length, v.length, false); // the caret goes to the end
         _int.__changed && _int.__changed();
       }, configurable: true },
     defaultValue: { get() { return this.localName === "textarea" ? rawD("markedText", checkNode(this)) : this.getAttribute("value") ?? ""; },
@@ -2363,8 +2382,8 @@
       if (/^javascript:/i.test(rawHref)) {
         if (_int.__noScripts) return;
         const code = rawHref.slice("javascript:".length).trim();
-        if (code) {
-          try { (0, eval)(code); } catch (e) { _int.__reportError && _int.__reportError(e); }
+        if (code && (typeof __host !== "function" || __host("inlineAllowed", "script-src-elem", code) !== false)) {
+          try { runAddress(code); } catch (e) { _int.__reportError && _int.__reportError(e); }
         }
         return;
       }
@@ -2914,7 +2933,11 @@
     return null;
   };
   class Document extends Node {
-    get documentElement() { return wrap(rawD("elements", this[ID])[0] || 0); }
+    constructor() {
+      anyXML = true;
+      return Object.setPrototypeOf(otherDocument(rawD("newXML", "application/xml")), new.target.prototype);
+    }
+    get documentElement() { return wrap(rawD("elements", checkNode(this))[0] || 0); }
     get head() { const h = this.documentElement; return h ? h.querySelector("head") : null; }
     get body() { const h = this.documentElement; if (!h) return null; for (const c of h.children) if (c.localName === "body" || c.localName === "frameset") return c; return null; }
     set body(b) { const h = this.documentElement; const old = this.body; if (old) h.replaceChild(b, old); else h.appendChild(b); }
@@ -2949,7 +2972,7 @@
     createComment(s) { return wrapKnown(rawD("createComment", String(s), this[ID]), 8, "", ""); }
     createCDATASection(s) { return this.createTextNode(s); }
     createProcessingInstruction(t, s) { return this.createComment("?" + t + " " + s + "?"); }
-    createDocumentFragment() { return wrapKnown(rawD("createFragment", this[ID]), 11, "", ""); }
+    createDocumentFragment() { return wrapKnown(rawD("createFragment", checkNode(this)), 11, "", ""); }
     createAttribute(n) { return new Attr(null, String(n).toLowerCase(), ""); }
     createEvent(type) {
       const map = { event: Event, events: Event, htmlevents: Event, customevent: CustomEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
@@ -2965,7 +2988,7 @@
       const sid = String(id), key = this[ID] + "\0" + sid;
       syncCache();
       if (byIdCache.has(key)) return byIdCache.get(key);
-      const res = wrap(rawD("byId", this[ID], sid));
+      const res = wrap(rawD("byId", checkNode(this), sid));
       byIdCache.set(key, res);
       return res;
     }
@@ -3019,7 +3042,10 @@
       let at = g.location.href;
       if (at.startsWith("about:")) try { at = __host("baseURL") || at; } catch {} // that of the page that made this one
       const b = this.querySelector("base[href]");
-      if (b) try { return new URL(b.getAttribute("href"), at).href; } catch (e) {}
+      if (b) try {
+        const to = new URL(b.getAttribute("href"), at).href;
+        if (__host("baseAllowed", to) !== false) return to;
+      } catch (e) {}
       return at;
     }
     get domain() { return g.location.hostname; }
@@ -3140,7 +3166,7 @@
   define(g, "DOMParser", class DOMParser {
     parseFromString(s, type) {
       s = String(s); type = String(type);
-      if (type === "text/html") return otherDocument(call("parseDocument", s));
+      if (type === "text/html") return otherDocument(call("parseDocument", s, true));
       if (!/^(text\/xml|application\/xml|application\/xhtml\+xml|image\/svg\+xml)$/.test(type)) throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': The provided value '" + type + "' is not a valid enum value of type SupportedType.");
       anyXML = true;
       return otherDocument(rawD("parseXML", s, type));
@@ -3152,6 +3178,43 @@
 
   define(g, "document", wrap(rawD("doc")));
   define(_int, "__connected", connected);
+  // __came: the parser has added n nodes in the one with this id, the last of them
+  // before the one at end.
+  _int.__came = (id, n, end) => {
+    if (!observing && !registry.size) return;
+    const kids = kidsOf(wrap(id)), added = kids.slice(end - n, end);
+    // The parser adds each element before what is in it.
+    const tell = (to, added, before, after) => {
+      if (!watched(to, "childList")) return;
+      for (const c of added) {
+        record("childList", to, { addedNodes: [c], previousSibling: before, nextSibling: after });
+        before = c;
+        if (c[NT] === 1) tell(c, kidsOf(c), null, null);
+      }
+    };
+    if (observing) tell(wrap(id), added, kids[end - n - 1] || null, kids[end] || null);
+    if (!registry.size || !rawD("connected", id)) return;
+    const begun = begin();
+    for (const c of added) if (c[NT] === 1) {
+      const els = rawD("customs", c[ID]);
+      for (let i = 0; i < els.length; i += 3) {
+        const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]);
+        if (!e[DEF] && registry.has(els[i + 1])) owe(e, () => upgrade(e));
+      }
+    }
+    finish(begun);
+  };
+
+  // __left: the parser has moved a node out of the one with this id. __grew: it
+  // has added to a text.
+  _int.__left = (id, kid) => {
+    const from = wrap(id);
+    if (watched(from, "childList")) record("childList", from, { removedNodes: [wrap(kid)] });
+  };
+  _int.__grew = (id, old) => {
+    const text = wrap(id);
+    if (watched(text, "characterData")) record("characterData", text, { oldValue: old });
+  };
 
   // Event path: node → parent → … → document → window.
   _int.__eventParent = (t, ev) => {
@@ -3165,6 +3228,25 @@
   };
 
   // Go -> JS internal helpers (invoked via Runtime.Call on _int, never exposed on window).
+  // __handlerOf makes a function of the text of an event attribute, or nothing
+  // if the page's Content-Security-Policy is against that. The policy may allow
+  // it and forbid eval.
+  const Fn = Function; // a page can put another in its place
+  const compile = (...a) => {
+    if (typeof __host !== "function") return new Fn(...a);
+    __host("codegen", true);
+    try { return new Fn(...a); } finally { __host("codegen", false); }
+  };
+  _int.__handlerOf = (src) => typeof __host === "function" && __host("inlineAllowed", "script-src-attr", src) === false ? null : compile("event", src);
+  function runAddress(code) {
+    if (typeof __host !== "function" || __host("codegen", false) !== false) (0, eval)(code);
+    else compile(code).call(g);
+  }
+  _int.__violation = (directive, blocked, text, only) => {
+    const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
+      violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200 });
+    g.document.dispatchEvent(e);
+  };
   // __setHidden: the tab is behind another, or is shown again.
   _int.__setHidden = (v, tell) => {
     unseen = !!v;
@@ -3190,7 +3272,7 @@
     if (b) {
       const ol = b.getAttribute("onload");
       if (ol && !g.onload) {
-        try { g.addEventListener("load", new Function("event", ol)); }
+        try { const f = _int.__handlerOf(ol); if (f) g.addEventListener("load", f); }
         catch (e) { _int.__reportError && _int.__reportError(e); }
       }
     }

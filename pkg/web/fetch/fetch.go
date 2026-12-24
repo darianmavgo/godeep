@@ -39,6 +39,8 @@ type Request struct {
 	InitiatorOrigin string // page origin ("scheme://host", or "null") for JS fetch/subresources; empty for direct top-level nav
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
+	// Allow, if set, is asked before a redirect of a page's request is followed.
+	Allow func(to *url.URL) error
 	// Referrer is the URL of the document (or style sheet) that asked for
 	// this resource. Do sends it as Referer under Chromium's default policy,
 	// strict-origin-when-cross-origin (ReferrerHeader), unless Header already
@@ -229,6 +231,13 @@ func (f *Fetcher) buildClient() *http.Client {
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
 			}
+			if Upgrades(req.Context()) {
+				req.URL = Upgraded(req.URL)
+			} else if req.Context().Value(noMixedKey{}) != nil {
+				if err := CheckMixedContent(&url.URL{Scheme: "https"}, req.URL, "fetch"); err != nil {
+					return err
+				}
+			}
 			// Per Fetch Standard §4.4, redirects preserve the original
 			// request's Referer rather than synthesizing one from the
 			// intermediate redirect URL (which Go's net/http does by default).
@@ -296,7 +305,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			r2.Header.Del("Upgrade-Insecure-Requests")
 			r2.Header.Set("Sec-Fetch-Mode", mode)
 			dest := strings.TrimSpace(meta.dest)
-			if dest == "" {
+			if dest == "" || dest == "eventsource" {
 				dest = "empty"
 			}
 			r2.Header.Set("Sec-Fetch-Dest", dest)
@@ -532,6 +541,27 @@ func (f *Fetcher) GetFrom(ctx context.Context, rawURL, referrer string) (*Respon
 	return f.Do(ctx, Request{Method: http.MethodGet, URL: rawURL, Referrer: referrer})
 }
 
+// escapeQuery escapes what a query may not have in a request, as browsers do.
+func escapeQuery(q string) string {
+	bad := func(c byte) bool { return c <= ' ' || c >= 0x7f || c == '"' || c == '<' || c == '>' }
+	i := 0
+	for i < len(q) && !bad(q[i]) {
+		i++
+	}
+	if i == len(q) {
+		return q
+	}
+	var b strings.Builder
+	for i := range len(q) {
+		if bad(q[i]) {
+			fmt.Fprintf(&b, "%%%02X", q[i])
+		} else {
+			b.WriteByte(q[i])
+		}
+	}
+	return b.String()
+}
+
 // Do executes an HTTP(S) request with custom headers and body.
 func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	method := strings.ToUpper(strings.TrimSpace(r.Method))
@@ -542,9 +572,13 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetch: %w", err)
 	}
+	u.RawQuery = escapeQuery(u.RawQuery)
 	now := time.Now()
 	if f.Now != nil {
 		now = f.Now()
+	}
+	if Upgrades(ctx) {
+		u = Upgraded(u)
 	}
 	if up, upgraded := f.hsts().Upgrade(u, now); upgraded {
 		u = up
