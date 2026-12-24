@@ -229,7 +229,7 @@ func (rs *RuleSet) declIndex() map[string][]declared {
 	m := map[string][]declared{}
 	for i := range rs.rules {
 		r := &rs.rules[i]
-		if r.prop != "" || r.frames != nil || r.count != nil {
+		if r.prop != "" || r.frames != nil || r.count != nil || r.try != "" {
 			continue
 		}
 		for j := range r.Rest {

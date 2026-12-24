@@ -152,6 +152,11 @@ const (
 	propBorderCollapse
 	propBorderSpacing
 	propFieldSizing
+	propAnchorName
+	propAnchorScope
+	propPositionAnchor
+	propPositionArea
+	propPositionTry
 	propCaptionSide
 	propEmptyCells
 	propFill
@@ -471,6 +476,11 @@ var propByName = map[string]propID{
 	"border-collapse":            propBorderCollapse,
 	"border-spacing":             propBorderSpacing,
 	"field-sizing":               propFieldSizing,
+	"anchor-name":                propAnchorName,
+	"anchor-scope":               propAnchorScope,
+	"position-anchor":            propPositionAnchor,
+	"position-area":              propPositionArea,
+	"position-try-fallbacks":     propPositionTry,
 	"caption-side":               propCaptionSide,
 	"empty-cells":                propEmptyCells,
 	"fill":                       propFill,

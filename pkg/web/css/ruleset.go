@@ -91,6 +91,7 @@ type RuleSet struct {
 	frames                                                        []*crule            // the @keyframes rules
 	props                                                         map[string]Property // of the @property rules
 	counts                                                        map[string]*numeral // the @counter-style rules
+	tries                                                         map[string][]Decl   // of the @position-try rules
 	feat                                                          features
 	darkMode                                                      bool
 	room                                                          bool // a length is in parts of a container
@@ -134,6 +135,13 @@ func indexRules(rules []Rule) *RuleSet {
 				rs.props = map[string]Property{}
 			}
 			rs.props[r.prop] = r.reg // the last one counts
+			continue
+		}
+		if r.try != "" {
+			if rs.tries == nil {
+				rs.tries = map[string][]Decl{}
+			}
+			rs.tries[r.try] = r.Decls
 			continue
 		}
 		if r.count != nil {

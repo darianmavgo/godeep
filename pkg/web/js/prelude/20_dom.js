@@ -2030,7 +2030,7 @@
   html("HTMLDetailsElement", ["details"], [["open", "bool"]]);
   html("HTMLDialogElement", ["dialog"], [["open", "bool"]]);
   define(_int, "__wrapID", (id) => wrap(id));
-  define(_int, "__setTop", (el, order, kind) => D("setTop", el[ID], order, kind));
+  define(_int, "__setTop", (el, order, kind, by) => D("setTop", el[ID], order, kind, by ? by[ID] : -1));
   html("HTMLMenuElement", ["menu"]);
   html("HTMLDataElement", ["data"], [["value"]]);
   html("HTMLTimeElement", ["time"], [["dateTime", "", "datetime"]]);

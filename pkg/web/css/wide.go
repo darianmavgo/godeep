@@ -139,10 +139,14 @@ func inheritProp(st, from *Style, id propID) {
 		st.JustifyItems = from.JustifyItems
 	case propJustifySelf:
 		st.JustifySelf = from.JustifySelf
+		st.copyAnchor(id, from)
 	case propAlignItems:
 		st.AlignItems = from.AlignItems
 	case propAlignSelf:
 		st.AlignSelf = from.AlignSelf
+		st.copyAnchor(id, from)
+	case propAnchorName, propAnchorScope, propPositionAnchor, propPositionArea, propPositionTry:
+		st.copyAnchor(id, from)
 	case propFlexGrow:
 		st.FlexGrow = from.FlexGrow
 	case propFlexShrink:

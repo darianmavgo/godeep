@@ -23,6 +23,7 @@ const (
 	UnitCh
 	UnitCalc   // lazy calc(), clamp(), min(), max() expression resolved with containing block & viewport
 	UnitNumber // unitless multiplier, used for line-height
+	UnitAnchor // has anchor() or anchor-size() in Expr; see Untie
 
 	UnitMinContent // as narrow as the content goes
 	UnitMaxContent // as wide as the content would like to be
@@ -142,6 +143,9 @@ func ResolveViewport(l Length, fontSize, percentBase, vw, vh float64) (float64, 
 func ParseLength(s string) (Length, bool) { return parseLen(s) }
 
 func parseLen(s string) (Length, bool) {
+	if isTied(s) {
+		return Length{Unit: UnitAnchor, Expr: strings.TrimSpace(s)}, true
+	}
 	s = strings.ToLower(strings.TrimSpace(s))
 	switch s {
 	case "", "auto":

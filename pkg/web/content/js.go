@@ -623,6 +623,7 @@ var styling sync.Mutex
 func (p *Page) useViewport() {
 	css.SetPixelRatio(p.PixelRatio())
 	p.fonts.SetPixelRatio(p.PixelRatio())
+	p.Doc.Scrolled = p.scrollY
 	if p.viewportW > 0 && p.viewportH > 0 {
 		css.SetViewport(p.viewportW, p.viewportH)
 	}

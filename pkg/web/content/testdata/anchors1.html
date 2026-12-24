@@ -1,0 +1,52 @@
+<!doctype html><style>
+body{margin:0;font:16px Arial}.w{position:relative;width:600px;height:400px;background:#eee}
+.a{position:absolute;left:200px;top:150px;width:100px;height:50px;background:#8cf;anchor-name:--a}
+.t{position:absolute;width:60px;height:20px;background:#fc8;position-anchor:--a}
+.f{width:auto;height:auto}
+</style>
+<div class=w><div class=a></div>
+<div class=t style="top:anchor(bottom);left:anchor(left)"></div>
+<div class=t style="bottom:anchor(top);right:anchor(right)"></div>
+<div class=t style="top:anchor(--a 50%);left:anchor(--a right)"></div>
+<div class=t style="top:calc(anchor(bottom) + 8px);left:anchor(center);translate:-50%"></div>
+<div class=t style="left:anchor(left);right:anchor(right);top:anchor(end);width:auto"></div>
+<div class=t style="width:anchor-size(width);height:anchor-size(--a height);top:0;left:0"></div>
+<div class=t style="width:calc(anchor-size(width) * 2);top:anchor(--none bottom, 7px);left:anchor(--none left, 9px)"></div>
+<div class=t style="top:anchor(--none bottom);left:5px"></div>
+<div class=t style="position-area:bottom"></div>
+<div class=t style="position-area:top"></div>
+<div class=t style="position-area:right"></div>
+<div class=t style="position-area:left"></div>
+<div class=t style="position-area:center"></div>
+<div class=t style="position-area:top left"></div>
+<div class=t style="position-area:bottom right"></div>
+<div class=t style="position-area:bottom span-right"></div>
+<div class=t style="position-area:top span-left"></div>
+<div class=t style="position-area:block-end span-inline-start"></div>
+<div class=t style="position-area:center right"></div>
+<div class=t style="position-area:span-all"></div>
+<div class=t style="position-area:bottom;margin-top:10px"></div>
+<div class=t style="position-area:bottom center"></div>
+<div class="t f" style="position-area:bottom">some words</div>
+<div class="t f" style="position-area:right;width:100%">w</div>
+<div class="t f" style="position-area:right;align-self:stretch;justify-self:stretch">w</div>
+<div class=t style="justify-self:anchor-center;top:anchor(bottom)"></div>
+<div class=t style="align-self:anchor-center;left:anchor(right)"></div>
+<div class=t style="inset-area:bottom"></div>
+<div class=t style="position-anchor:--zz;position-area:bottom"></div>
+<div class=t style="inset:auto;top:anchor(top);left:anchor(outside)"></div>
+<div class=t style="left:anchor(self-end);top:anchor(start)"></div>
+<div class=t style="left:anchor(inside);top:anchor(0%);right:anchor(inside)"></div>
+</div>
+<div class=w style="height:200px;overflow:hidden"><span>text <b style="anchor-name:--b">inline anchor</b> more</span>
+<div class=t style="position-anchor:--b;position-area:bottom"></div>
+<div class=t style="position-anchor:--b;top:anchor(bottom);left:anchor(right)"></div>
+<div class=t style="position-anchor:--a;position-area:right"></div>
+<div style="position:absolute;left:100px;top:60px;width:300px;height:100px;border:5px solid;box-sizing:border-box"><div style="margin:20px;width:50px;height:20px;anchor-name:--c"></div></div>
+<div class=t style="position-anchor:--c;position-area:right"></div>
+<div class=t style="position-anchor:--c;position-area:bottom;position-try-fallbacks:flip-block"></div>
+<div class=t style="position-anchor:--c;top:anchor(bottom);left:anchor(left);height:80px;position-try-fallbacks:flip-block"></div>
+<div class=t style="position-anchor:--c;bottom:anchor(top);left:anchor(left);height:120px;position-try:flip-block"></div>
+<div class=t style="position-anchor:--c;position-area:left;width:150px;position-try:flip-inline"></div>
+</div>
+<div class=t style="position:fixed;position-area:bottom;position-anchor:--c"></div>

@@ -55,6 +55,10 @@ type Node struct {
 	// Top is the place of the element in the top layer, over all that isn't in
 	// it; 0 is out of it.
 	Top int32
+	// Opener is what showed the popover, and Scrolled how far down the page of
+	// a document is: both matter for what is placed by an anchor.
+	Opener   *Node
+	Scrolled float64
 	// Density is how many pixels of an img's file make a CSS pixel; 0 is one.
 	Density float32
 	// Spent is that a script won't run any more: it came by innerHTML or the

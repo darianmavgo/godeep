@@ -44,6 +44,7 @@ type Rule struct {
 	prop   string           // that a @property rule is about
 	reg    Property         // what it says
 	count  *numeral         // of a @counter-style rule
+	try    string           // that a @position-try rule is about, with its Decls
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -163,6 +164,10 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule, parse 
 	case "property":
 		if name, p, ok := parseProperty(prelude, body); ok {
 			*rules = append(*rules, Rule{Origin: origin, prop: name, reg: p})
+		}
+	case "position-try":
+		if name, set := parseTry(prelude, body); name != "" {
+			*rules = append(*rules, Rule{Origin: origin, try: name, Decls: set})
 		}
 	case "counter-style":
 		if name := numeralName(strings.TrimSpace(prelude)); name != "" && !fixedNumerals[name] && !strings.ContainsAny(name, " \t\"'") {
@@ -798,7 +803,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"perspective", "perspective-origin", "transform-style", "backface-visibility",
 		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last", "cursor", "shape-outside", "shape-margin", "-webkit-text-stroke-width", "-webkit-text-stroke-color", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "box-decoration-break",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
-		"table-layout", "border-collapse", "border-spacing", "caption-side", "empty-cells", "field-sizing", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
+		"table-layout", "border-collapse", "border-spacing", "caption-side", "empty-cells", "field-sizing", "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
@@ -1142,6 +1147,12 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("align-items", parts[0], imp, order, out)
 			emit("justify-items", parts[1], imp, order, out)
 		}
+	case "position-try":
+		f := strings.Fields(val)
+		if len(f) > 1 && (strings.EqualFold(f[0], "normal") || strings.HasPrefix(strings.ToLower(f[0]), "most-")) {
+			f = f[1:]
+		}
+		emit("position-try-fallbacks", strings.Join(f, " "), imp, order, out)
 	case "place-self":
 		parts := alignments(val)
 		if len(parts) == 1 {
@@ -1433,6 +1444,8 @@ func (dp *declParsed) wrong(val string) bool {
 	switch dp.id {
 	case propCursor:
 		return cursorWord(val) == ""
+	case propPositionArea:
+		return !IsArea(val)
 	case propPosition, propFlexDirection, propFlexWrap, propJustifyContent, propAlignContent,
 		propAlignItems, propAlignSelf, propJustifyItems, propJustifySelf, propGridAutoFlow:
 		return dp.strVal == ""
