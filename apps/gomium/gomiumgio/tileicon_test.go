@@ -30,7 +30,7 @@ func TestTileIcons(t *testing.T) {
 	bad := httptest.NewServer(http.NotFoundHandler())
 	defer bad.Close()
 	st := settings.Open(memfs.New("GODEEPDATA"))
-	if _, err := startTiles(t.Context(), st, nil); err != nil { // opens the store, for which a save has only 2 s
+	if _, err := startTiles(t.Context(), st, nil, 8); err != nil { // opens the store, for which a save has only 2 s
 		t.Fatal(err)
 	}
 	w := openWithStore(t, st, HomeURL)

@@ -4,10 +4,18 @@ import (
 	"context"
 	"errors"
 	"image"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"gioui.org/io/input"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
 
 	"godeep/pkg/web/fetch"
 )
@@ -51,13 +59,13 @@ func TestIsDownloadResponse(t *testing.T) {
 }
 
 func TestDownloadFilenameAndSanitization(t *testing.T) {
-	if got := downloadFilename(`attachment; filename="release-v1.2.zip"`, "https://example.com/dl", "application/zip"); got != "release-v1.2.zip" {
+	if got := downloadFilename(`attachment; filename="release-v1.2.zip"`, "", "https://example.com/dl", "application/zip"); got != "release-v1.2.zip" {
 		t.Errorf("Content-Disposition filename = %q, want %q", got, "release-v1.2.zip")
 	}
-	if got := downloadFilename("", "https://example.com/files/my%20report.pdf?dl=1", "application/pdf"); got != "my report.pdf" {
+	if got := downloadFilename("", "", "https://example.com/files/my%20report.pdf?dl=1", "application/pdf"); got != "my report.pdf" {
 		t.Errorf("URL fallback filename = %q, want %q", got, "my report.pdf")
 	}
-	if got := downloadFilename("", "https://example.com/", "application/gzip"); got != "download.gz" {
+	if got := downloadFilename("", "", "https://example.com/", "application/gzip"); got != "download.gz" {
 		t.Errorf("MIME fallback filename = %q, want %q", got, "download.gz")
 	}
 
@@ -186,5 +194,131 @@ func TestGomiumDownloadsAndViewersIntegration(t *testing.T) {
 		if got := pre.TextContent(); got != want {
 			t.Errorf("%s shows %q, want %q", path, got, want)
 		}
+	}
+}
+
+// One file for each thing the user does; then the site is asked for more.
+func TestDownloadLimits(t *testing.T) {
+	const a, b = "https://a.test", "https://b.test"
+	type step struct {
+		site, setting string
+		may, ask      bool
+	}
+	for name, steps := range map[string][]step{
+		"asked":      {{a, "prompt", true, false}, {a, "prompt", false, true}, {b, "prompt", false, true}},
+		"allowed":    {{a, "granted", true, false}, {a, "granted", true, false}, {a, "granted", true, false}, {b, "prompt", false, true}},
+		"refused":    {{a, "denied", true, false}, {a, "denied", false, false}, {a, "prompt", false, false}, {a, "granted", true, false}},
+		"no origin":  {{"null", "prompt", true, false}, {"null", "prompt", false, false}},
+		"other site": {{a, "prompt", true, false}, {b, "denied", false, false}},
+	} {
+		var d downloadLimits
+		for i, s := range steps {
+			if may, ask := d.next(s.site, s.setting); may != s.may || ask != s.ask {
+				t.Errorf("%s, %d: may %v, ask %v", name, i+1, may, ask)
+			}
+		}
+	}
+	var d downloadLimits
+	prompt := func(string) string { return "prompt" }
+	d.next(a, "prompt")
+	d.next(b, "prompt")
+	d.of["https://c.test"] = downloadNone
+	d.interacted(prompt)
+	if may, _ := d.next(a, "prompt"); !may {
+		t.Error("nothing after a click")
+	}
+	if may, ask := d.next("https://c.test", "prompt"); may || ask {
+		t.Error("a click lets a site that was refused")
+	}
+	d.clear()
+	for i := range downloadsAtOnce + 1 {
+		if may, _ := d.next(a, "granted"); !may {
+			t.Fatalf("no %d", i+1)
+		}
+	}
+	if d.of[a] != downloadAsk {
+		t.Error("never asked again")
+	}
+}
+
+// Links with the attribute download save what they lead to, and leave the page.
+func TestDownloadLinks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path != "/" {
+			_, _ = w.Write([]byte("<p>" + r.URL.Path))
+			return
+		}
+		_, _ = w.Write([]byte(`<title>Plants</title><a id=l href=/oak download="my/oak">oak</a><script>
+			const u = URL.createObjectURL(new Blob(["a,b"], { type: "text/csv" }));
+			for (const [href, name] of [[u, "table.csv"], ["/elm", ""], ["data:text/plain,x", "x.txt"]]) {
+				const a = document.createElement("a"); a.href = href; a.download = name; a.click();
+			}
+			URL.revokeObjectURL(u);</script>`))
+	}))
+	defer srv.Close()
+	var closed bool
+	var mu sync.Mutex
+	got := map[string]string{}
+	opt := localOptions(&closed)
+	opt.SaveDownload = func(_ context.Context, name string, data []byte) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		got[name] = string(data)
+		return name, nil
+	}
+	files := func() map[string]string {
+		mu.Lock()
+		defer mu.Unlock()
+		return maps.Clone(got)
+	}
+	win := New(theme(), opt, srv.URL)
+	t.Cleanup(win.Closed)
+	settle(t, win)
+	tab := win.tabs[0]
+	var (
+		router input.Router
+		ops    op.Ops
+	)
+	frame := func() {
+		ops.Reset()
+		win.Frame(layout.Context{Ops: &ops, Now: time.Now(), Source: router.Source(),
+			Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(900, 600))})
+		router.Frame(&ops)
+		time.Sleep(5 * time.Millisecond)
+	}
+	for end := time.Now().Add(5 * time.Second); tab.asked.shown == nil; frame() {
+		if time.Now().After(end) {
+			t.Fatalf("no question; saved %v", files())
+		}
+	}
+	if len(files()) != 1 {
+		t.Errorf("before the answer: %v", files())
+	}
+	if k := tab.asked.shown.kinds; len(k) != 1 || k[0] != automaticDownloads {
+		t.Errorf("asked for %v", k)
+	}
+	for range 20 { // the third comes to ask too
+		frame()
+	}
+	shot(t, win, "permission-downloads", image.Pt(900, 600))
+	tab.answer("allow")
+	for end := time.Now().Add(5 * time.Second); len(files()) < 3 && time.Now().Before(end); {
+		frame()
+	}
+	if f := files(); len(f) != 3 || f["table.csv"] != "a,b" || f["elm.html"]+f["elm"] != "<p>/elm" || f["x.txt"] != "x" {
+		t.Errorf("saved %v", f)
+	}
+	if tab.title() != "Plants" {
+		t.Errorf("the page is %q", tab.title())
+	}
+	if res := tab.WebPage().Click(14, 16, nil); res.Navigate != "" {
+		t.Errorf("the link goes to %s", res.Navigate)
+	}
+	for end := time.Now().Add(5 * time.Second); len(files()) < 4 && time.Now().Before(end); {
+		frame()
+	}
+	if f := files(); f["my_oak.html"] != "<p>/oak" {
+		t.Errorf("saved %v", f)
 	}
 }

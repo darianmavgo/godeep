@@ -272,7 +272,8 @@ func CheckMixedContent(pageURL, targetURL *url.URL, dest string) error {
 	if !strings.EqualFold(pageURL.Scheme, "https") || !strings.EqualFold(targetURL.Scheme, "http") && !strings.EqualFold(targetURL.Scheme, "ws") {
 		return nil
 	}
-	if isLoopbackHost(targetURL.Hostname()) {
+	// What is asked of the local network is held to that (addressspace.go).
+	if isLoopbackHost(targetURL.Hostname()) || hostSpace(targetURL.Hostname()) != "" {
 		return nil
 	}
 	switch strings.ToLower(dest) {

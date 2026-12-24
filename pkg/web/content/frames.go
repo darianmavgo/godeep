@@ -21,20 +21,21 @@ import (
 // frame is the document in an <iframe>: a page of its own, which its element
 // shows like a picture. It belongs to whoever has the page around it.
 type frame struct {
-	src    frameSource
-	page   *Page // nil until it can be shown, and if nothing of it can be seen
-	live   *Page // what page was set to
-	cancel context.CancelFunc
-	asked  bool                 // it is loading
-	loaded atomic.Pointer[Page] // on its way to page
-	gone   atomic.Bool
-	ticked time.Time
-	focus  *dom.Node
-	bridge *js.Bridge // to the scripts of the page around it, if they may
-	used   bool       // those have asked for it
-	spoke  bool       // it has sent a message
-	early  []string   // the messages for it from then until it has a page
-	before use        // of the page that was there before
+	src     frameSource
+	page    *Page // nil until it can be shown, and if nothing of it can be seen
+	live    *Page // what page was set to
+	cancel  context.CancelFunc
+	asked   bool                 // it is loading
+	loaded  atomic.Pointer[Page] // on its way to page
+	gone    atomic.Bool
+	counted *atomic.Int32 // Page.frameCount, while it counts there
+	ticked  time.Time
+	focus   *dom.Node
+	bridge  *js.Bridge // to the scripts of the page around it, if they may
+	used    bool       // those have asked for it
+	spoke   bool       // it has sent a message
+	early   []string   // the messages for it from then until it has a page
+	before  use        // of the page that was there before
 }
 
 // frameSource is what a frame shows.
@@ -51,8 +52,49 @@ type frameSource struct {
 	inherits                    bool      // it is markup of the page around it, and so of its origin
 }
 
-// maxFrames is how many frames of a page are kept. Each has a runtime.
-const maxFrames = 24
+// What a page in a tab has of frames, those in frames too, is limits.frames of the
+// browser's mode, and no more than fit in a quarter of the memory: each has a
+// runtime of about 10 MB. leastFrames are always allowed.
+const (
+	leastFrames = 24
+	frameBytes  = 10 << 20
+)
+
+// frameRoom is how many more frames the page may have.
+func (p *Page) frameRoom() int {
+	return p.fetcher.Mode().Most("limits.frames", frameBytes, 4, leastFrames) - int(p.frameCount.Load())
+}
+
+// count has f count until it is closed.
+func (p *Page) count(f *frame) {
+	if f.counted == nil {
+		f.counted = p.frameCount
+		f.counted.Add(1)
+	}
+}
+
+// inItself reports whether a frame at address would be a page in itself in
+// itself: two around it have the address already (Chromium's
+// NavigationRequest::IsSelfReferentialURL).
+func (p *Page) inItself(address string) bool {
+	if fetch.SchemeOf(address) == "about" {
+		return false
+	}
+	address, _, _ = strings.Cut(address, "#")
+	same := 0
+	for _, u := range p.addresses() {
+		if u == address {
+			same++
+		}
+	}
+	return same > 1
+}
+
+// addresses are those of the page and of the pages around it.
+func (p *Page) addresses() []string {
+	u, _, _ := strings.Cut(p.URL, "#")
+	return append(p.around[:len(p.around):len(p.around)], u)
+}
 
 // Bounds, ColorModel and At make a frame the picture of its element.
 func (f *frame) Bounds() image.Rectangle { return image.Rect(0, 0, 300, 150) }
@@ -74,6 +116,10 @@ func (f *frame) PaintFrame(dst *image.NRGBA, r image.Rectangle, scale float64) {
 }
 
 func (f *frame) close() {
+	if f.counted != nil {
+		f.counted.Add(-1)
+		f.counted = nil
+	}
 	f.unbridge()
 	f.gone.Store(true)
 	if sub := f.loaded.Swap(nil); sub != nil {
@@ -174,7 +220,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		}
 	}
 	p.closeFrame(n)
-	if p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || strings.TrimSpace(src.markup) == "" && src.incoming == nil {
+	if p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil {
 		if src.incoming != nil {
 			src.incoming.Stop()
 		}
@@ -190,6 +236,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}
+	p.count(f)
 	p.frames[n] = f
 	w, h := 300.0, 150.0
 	if !p.fitting {
@@ -309,10 +356,12 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
 		Fetcher:        p.fetcher,
+		asks:           p.asks.of(p, n, f),
 		Store:          p.store,
 		SessionStorage: storage,
 		Broadcast:      p.broadcast,
 		BindWebRTC:     p.bindWebRTC,
+		Media:          p.media,
 		Sound:          p.sound,
 		SoundDelay:     p.soundDelay,
 		SoundClock:     p.soundClock,
@@ -327,6 +376,8 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		DarkMode:       dark && p.darkModeSet,
 		Settle:         150 * time.Millisecond,
 		IframeDepth:    p.iframeDepth + 1,
+		around:         p.addresses(),
+		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
 		Window:         win,
 		Hidden:         p.hidden,
@@ -346,6 +397,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		},
 		frameAllow:  n.Get("allow"),
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
+		noDownloads: p.noDownloads || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-downloads"),
 		lead:        max(p.lead, sandboxLead(n)),
 		base:        f.src.base,
 		policies:    inherited,
