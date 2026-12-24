@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-666 capabilities of 144 drivers and subsystems: 242 confirmed native, 10 seen on Parallels.
+667 capabilities of 144 drivers and subsystems: 242 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1037,7 +1037,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | downloads never read the document | 2026-12-23 02:08 |  |  | The test now reproduces the crash: 'concurrent map read and map write' on the old code in 3 runs of 3, none in 20 passes with the fix (the first version of the test, in 3ba4b0e4, passed on the old code too). Downloads get a copy made on the page's goroutine and no node; sessionStorage, shared with frames, has a lock. Not yet run on the Mac |
 | drop-down lists | 2026-12-23 02:36 |  |  | A <select> shows its option and opens a list: mouse, wheel, arrow keys, typing, Enter and Escape, groups and disabled options, with input and change events. Lists with size or multiple show their options (a click chooses one; no Ctrl-click yet). Text boxes, text areas, check boxes and radio buttons have Chrome's sizes and look, within 1 px in 30 cases but for list boxes' scroll bars. selectedIndex is -1 until an option is chosen (js prelude). Seen on the PC only, not on the Mac |
 | failed requests | 2026-12-24 00:00 |  | 2026-12-24 00:12 | Developer tools show the server's answer under a failed request, and the log gets its reason in standard words without values; binary answers stay whole through a service worker; tested against local servers. Mac, c91e87a0, own test server: the network list shows the server's words under a 400 and a 500, and the log has the status, with the reason when the answer is JSON. |
-| forgiving data: URLs | 2026-12-24 00:50 | n/a |  | A stray %, spaces and missing padding in a data: URL no longer lose the picture. |
+| forgiving data: URLs | 2026-12-24 01:02 | n/a |  | A stray %, spaces and missing padding in a data: URL no longer lose the picture. |
 | frames that go away while they run | 2026-12-23 19:57 | n/a |  | A page that hid a running frame crashed GoFar at the next step of its scripts (seen on Google's sign-in page); the frame now just ends. Not run on the Mac yet. |
 | frames use their parent while loading; caret before a placeholder | 2026-12-23 22:35 |  |  | Scripts of a frame of the same origin can call the page around it from their first line on, as in Chromium: they run in turns on that page's goroutine, piece by piece; the caret of an empty field is where text would begin, not after the placeholder. Tests on the host; not seen on Parallels or the Mac yet. A frame's module scripts still hold the page up while they load |
 | image load events | 2026-12-23 01:59 |  |  | Pictures in a page's own HTML fire load and error, so pages that wait for them go on (BBC's grey placeholders). Tested on Windows; the window's load event still doesn't wait for pictures. Not seen natively |
@@ -1087,8 +1087,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | restyling siblings of what is added | 2026-12-23 23:01 |  |  | When an element is added, taken away or changed, only the siblings for which a condition about siblings (:last-child, a + b) comes out differently are restyled, not all it could be about: apnews.com restyled its 10,000 elements some 45 times for scripts added to its body and loads in 14.9 s instead of 20.5 s (saved copy, this PC, three rounds each). 6,000 random documents match a full restyle. Tests on the host; not seen on Parallels or the Mac |
 | same custom properties shared | 2026-12-23 23:14 |  |  | Elements that declare the same large set of custom properties over the same ones share one set: a rule for * gives each element of nytimes.com the same 182, which were worked out and stacked anew for each. Styling that page takes 0.41 s instead of 0.72 s, five times in a load (saved copy, this PC). Tests on the host; not seen on Parallels or the Mac |
 | sheets added later | 2026-12-23 23:26 |  |  | A sheet with :has() or :empty that is added later restyles what its rules match, not the document (three times in a load of nytimes.com, twice for cnn.com). Its rules about :hover and other states, and about siblings, are followed when those change, which was missed. 3,000 random sequences match a full restyle. Tests on the host; not seen on Parallels or the Mac |
+| siblings styled again only when needed | 2026-12-24 01:02 | n/a |  | Which conditions about siblings hold is noted when an element is styled, not at the first change after it: AP's saved page has 42,000 elements styled instead of 193,000 while it loads. Not measured on the Mac yet. Left: a class change on html or body still styles the whole page. |
 | styles after a change | 2026-12-23 06:29 |  |  | Rules with :has() keep an index of the elements they look for, so a change no longer searches the page: styling after changes takes 0.4 s of YouTube's video page, from 1.9 s, and the page settles after 14 s, from 17 (one live load each on the PC). :has(:empty) still misses a change of text. Not seen on the Mac yet |
-| values without spaces between them | 2026-12-24 00:50 | n/a |  | A part of a value may follow a closing bracket or quote directly, as minifiers write it; margins, grids, flex, borders and fonts written so were dropped. 31 boxes are where Chrome has them, and CNN's saved front page has its columns. |
+| values without spaces between them | 2026-12-24 01:02 | n/a |  | A part of a value may follow a closing bracket or quote directly, as minifiers write it; margins, grids, flex, borders and fonts written so were dropped. 31 boxes are where Chrome has them, and CNN's saved front page has its columns. |
 
 ## `pkg/web/fetch`
 
@@ -1111,7 +1112,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| attributes in the order of the markup | 2026-12-24 00:50 | n/a |  | Links and bold, italic and font elements that a script parsed had their attributes sorted by name, so pages built with Lit put values in the wrong ones (archive.org's menu had no styles). pkg/web/html is golang.org/x/net/html v0.63.0 with that one change. |
+| attributes in the order of the markup | 2026-12-24 01:02 | n/a |  | Links and bold, italic and font elements that a script parsed had their attributes sorted by name, so pages built with Lit put values in the wrong ones (archive.org's menu had no styles). pkg/web/html is golang.org/x/net/html v0.63.0 with that one change. |
 
 ## `pkg/web/js`
 
@@ -1190,7 +1191,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | paint order of positioned flex and grid items | 2026-12-23 19:57 | n/a |  | A positioned item of a flex or grid box is painted at its place in the document, not over everything after it. The simple sign-in page that Google sends to a browser it doesn't know was drawn almost blank because of this; a saved copy of it now draws in full. Not run on the Mac yet. |
 | percent heights in stretched items | 2026-12-23 02:48 |  |  | A box whose height is a percentage of a stretched flex or grid item now gets that height, as in Chrome: YouTube's search box was 26 px high instead of 40. Seen on the PC against live YouTube, not on the Mac |
 | percentage-wide pictures | 2026-12-23 08:49 |  |  | A picture or a box on a line whose width is a part of its room no longer holds a grid column or a table open: BBC News is 1280 wide again in a 1280 window, from 3792. documentElement.scrollWidth counts what sticks out, as in Chrome. Not run on Parallels or the Mac yet |
-| pictures with a shape but no size | 2026-12-24 00:50 | n/a |  | An svg in an img that has only a viewBox takes the width there is; without that too it is 300 by 150. 31 boxes are where Chrome has them. Left: such a picture that is absolutely positioned. |
+| pictures with a shape but no size | 2026-12-24 01:02 | n/a |  | An svg in an img that has only a viewBox takes the width there is; without that too it is 300 by 150. 31 boxes are where Chrome has them. Left: such a picture that is absolutely positioned. |
 | position: relative in lines | 2026-12-23 07:23 |  |  | left, top, right and bottom move text, pictures and inline boxes, and floats and items at the end of a column keep their offset. Compared with Chrome on Windows; not seen on the Mac yet |
 | position:fixed pinning, positioned ancestor CB, column flex-grow | 2026-12-20 16:08 |  |  | Fixed position:fixed viewport containing block and scroll pinning in paint, position:absolute nearest positioned ancestor CB (skipping static wrappers), and column-flex flex-grow distribution; 5x host tests, nofakes, go vet, and applem1 kernel build pass; not tested on Parallels or native Mac yet |
 | reversed flex rows and columns | 2026-12-23 18:29 | n/a |  | row-reverse and column-reverse begin at their far end, and each line of a wrapped reversed row is reversed by itself: Google's Next button is at the right. |
