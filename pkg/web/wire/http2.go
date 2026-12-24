@@ -15,6 +15,7 @@ import (
 	"golang.org/x/net/http2/hpack"
 
 	"godeep/pkg/web/mode"
+	"godeep/pkg/web/tls"
 )
 
 // Settings are what a connection says of itself when it starts.
@@ -23,6 +24,7 @@ type Settings struct {
 	Window uint32          // of the connection, past the first 65535 bytes
 	order  orders
 	pseudo map[string]int // the order of :method and the others
+	hello  *tls.Hello     // of TLS, nil for that of Go
 }
 
 var settingIDs = map[string]http2.SettingID{
@@ -46,6 +48,9 @@ func Of(m *mode.Mode) (Settings, error) {
 	s.order = orders{}
 	for kind, names := range m.Under("request.header_order.") {
 		s.order[kind] = places(names)
+	}
+	if s.hello, err = helloOf(m); err != nil {
+		return Settings{}, err
 	}
 	return s, nil
 }

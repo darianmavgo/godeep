@@ -139,7 +139,7 @@ key	request.header_order.page_redirected	partly	net/http/http_request_headers.cc
 request.header_order.page_redirected	host connection proxy-connection content-length pragma cache-control device-memory dpr viewport-width upgrade-insecure-requests content-type * user-agent sec-purpose origin accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
 request.header_order.page	host connection proxy-connection content-length pragma cache-control device-memory dpr viewport-width sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme upgrade-insecure-requests content-type * user-agent sec-purpose origin accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
 key	request.header_order.in_page	partly	net/http/http_request_headers.cc	-	what a page loads, to a server that asked for no hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
-request.header_order.in_page	host connection proxy-connection content-length pragma cache-control sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+request.header_order.in_page	host connection proxy-connection content-length pragma cache-control sec-ch-ua-platform * user-agent sec-ch-ua content-type sec-ch-ua-mobile accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
 key	request.header_order.in_page_hints	partly	net/http/http_request_headers.cc	-	the same, with the hints that a server asks for, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
 request.header_order.in_page_hints	host connection proxy-connection content-length pragma cache-control sec-ch-ua-full-version-list sec-ch-ua-platform viewport-width device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
 key	request.header_order.events_hints	partly	net/http/http_request_headers.cc	-	EventSource, with hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
@@ -167,8 +167,20 @@ key	http2.connection_window	used	net/spdy/spdy_session.h	kSpdySessionMaxRecvWind
 http2.connection_window	15663105
 key	http2.pseudo_headers	used	net/spdy/spdy_http_utils.cc	-	with connection.sender go: :authority :method :path :scheme
 http2.pseudo_headers	:method :authority :scheme :path
-key	tls.hello	not used yet	net/socket/ssl_client_socket_impl.cc	permute_extensions	BoringSSL's, with GREASE and shuffled extensions; Gomium has that of Go
+key	tls.hello	used	net/socket/ssl_client_socket_impl.cc	permute_extensions	how a TLS connection starts: BoringSSL (pkg/web/tls), with GREASE and extensions in another order each time, or Go, as crypto/tls does it. Only with connection.sender chromium; HTTP/3 has that of quic-go
 tls.hello	BoringSSL
+key	tls.ciphers	used	net/socket/ssl_client_socket_impl.cc	SSL_set_strict_cipher_list	in the order they are offered, with tls.hello BoringSSL
+tls.ciphers	1301 1302 1303 c02b c02f c02c c030 cca9 cca8 c013 c014 009c 009d 002f 0035
+key	tls.groups	used	net/socket/ssl_client_socket_impl.cc	-	of the key exchange, with tls.hello BoringSSL
+tls.groups	11ec 0018 001d 0017
+key	tls.key_shares	used	net/socket/ssl_client_socket_impl.cc	-	the groups that a key is sent for at once, with tls.hello BoringSSL
+tls.key_shares	11ec 0018 001d
+key	tls.signature_algorithms	used	net/socket/ssl_client_socket_impl.cc	kVerifyPrefs	of servers, with tls.hello BoringSSL
+tls.signature_algorithms	0904 0905 0906 0403 0804 0401 0503 0805 0501 0806 0601
+key	tls.extensions	used	third_party/boringssl/src/ssl/extensions.cc	kExtensions	which there are, with tls.hello BoringSSL; the order is by chance
+tls.extensions	server_name encrypted_client_hello extended_master_secret renegotiation_info supported_groups ec_point_formats session_ticket alpn status_request signature_algorithms signed_certificate_timestamp key_share psk_key_exchange_modes supported_versions compress_certificate application_settings server_padding trust_anchors
+key	tls.trust_anchors	used	net/data/ssl/chrome_root_store/root_store.textproto	trust_anchor_id	the roots and intermediates that a server is told of, with tls.hello BoringSSL. The computer decides which roots are trusted, not this
+tls.trust_anchors	44947.2.1 44947.2.6 44947.2.13 44947.2.14 44947.2.15 44947.2.18 44947.2.19 44947.2.20 52580.200109.1.7 52580.200109.1.8 52580.200109.1.9 52580.200109.1.10 52580.200109.1.11 52580.200109.1.12 52580.200109.1.13 52580.200109.1.18 52580.200109.1.19 11129.9.1 11129.9.4 11129.9.5 11129.9.6 11129.9.7 11129.9.8 11129.9.10 11129.9.11 11129.9.12 11129.9.13 11129.9.15
 
 key	cookies.per_domain	used	net/cookies/cookie_monster.cc	kDomainMaxCookies	kDomainMaxCookies
 cookies.per_domain	180
@@ -915,6 +927,7 @@ request.search_capabilities	-
 request.max_redirects	10
 connection.per_host	16
 connection.sender	go
+tls.hello	Go
 connection.idle_seconds	90
 cookies.per_domain	0
 cookies.total	0
@@ -945,6 +958,9 @@ graphics.max_varyings	31
 
 mode	googlechrome159	chromium162	Google Chrome 159.0.8154.113: with H.264 and AAC, its own name, and what 162 changed as it was
 request.search_capabilities	-
+tls.groups	11ec 001d 0017 0018
+tls.key_shares	11ec 001d
+tls.extensions	server_name encrypted_client_hello extended_master_secret renegotiation_info supported_groups ec_point_formats session_ticket alpn status_request signature_algorithms signed_certificate_timestamp key_share psk_key_exchange_modes supported_versions compress_certificate application_settings trust_anchors
 compared_with.source	159.0.8154.113
 compared_with.binary	Google Chrome 159.0.8154.113, 64 bit, for Windows, as Google ships it
 browser_identity.version	159.0.8154.113
