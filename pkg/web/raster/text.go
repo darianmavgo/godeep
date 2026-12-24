@@ -63,6 +63,10 @@ func DrawText(dst *image.NRGBA, face *Face, s string, x, baseline float64, col c
 	if dst == nil || face == nil || face.Face == nil || s == "" || col.A == 0 {
 		return
 	}
+	if face.key.way != 0 || needsShaping(s) {
+		face.drawShaped(dst, face.shape(s), x, baseline, col)
+		return
+	}
 	dot := x
 	y := int(math.Round(baseline))
 	prev := rune(-1)

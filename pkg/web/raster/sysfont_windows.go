@@ -17,7 +17,14 @@ func init() {
 		[2]string{dir + "msgothic.ttc", ""},
 		[2]string{dir + "msyh.ttc", dir + "msyhbd.ttc"},
 		[2]string{dir + "malgun.ttf", dir + "malgunbd.ttf"},
+		[2]string{dir + "LeelawUI.ttf", dir + "LeelaUIb.ttf"},
+		[2]string{dir + "Nirmala.ttc", ""},
+		[2]string{dir + "segoeui.ttf", dir + "segoeuib.ttf"},
+		[2]string{dir + "mmrtext.ttf", dir + "mmrtextb.ttf"},
+		[2]string{dir + "ebrima.ttf", dir + "ebrimabd.ttf"},
+		[2]string{dir + "himalaya.ttf", ""},
 	)
+	emojiFont = &fallback{load: func(bool) ([]byte, error) { return os.ReadFile(dir + "seguiemj.ttf") }}
 	for name, files := range map[string][]string{
 		"arial":                  {"arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"},
 		"arial black":            {"ariblk.ttf"},

@@ -329,7 +329,7 @@ func (cs *compoundSet) match(n *dom.Node) restyle {
 // alwaysAttrs style an element without a selector naming them: inline style,
 // presentational attributes, and the state pseudo-classes read.
 var alwaysAttrs = map[string]featUse{
-	"style": useSelf, "bgcolor": useSelf, "width": useSelf, "height": useSelf, "frameborder": useSelf,
+	"style": useSelf, "dir": useSelf, "bgcolor": useSelf, "width": useSelf, "height": useSelf, "frameborder": useSelf,
 	"fill": useSelf, "stroke": useSelf, "stroke-width": useSelf, "fill-opacity": useSelf, "stroke-opacity": useSelf,
 	"hspace": useSelf, "vspace": useSelf, "color": useSelf, "noshade": useSelf, "size": useSelf,
 	"align": useSelf, "valign": useSelf, "cellpadding": useSelf | useBelow, "cellspacing": useSelf, "border": useSelf | useBelow, "bordercolor": useSelf | useBelow,

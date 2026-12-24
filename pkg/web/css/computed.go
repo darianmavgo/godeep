@@ -99,7 +99,14 @@ func (st *Style) Computed(prop string, used *Used) string {
 	case "font-family":
 		return st.FontFamily
 	case "text-align":
-		return st.TextAlign
+		return or(st.AlignWord, st.TextAlign)
+	case "direction":
+		if st.RTL {
+			return "rtl"
+		}
+		return "ltr"
+	case "unicode-bidi":
+		return or(st.Bidi, "normal")
 	case "vertical-align":
 		return or(st.VerticalAlign, "baseline")
 	case "white-space":
@@ -277,6 +284,12 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return st.corner(3)
 
 	case "flex-direction":
+		if st.rowTurned {
+			if st.FlexDirection == "row" {
+				return "row-reverse"
+			}
+			return "row"
+		}
 		return or(st.FlexDirection, "row")
 	case "flex-wrap":
 		return or(st.FlexWrap, "nowrap")

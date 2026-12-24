@@ -88,6 +88,8 @@ type Run struct {
 	Style      *css.Style // computed style for replaced inline runs
 
 	upright
+	level      uint8   // odd: its text runs to the left
+	order      int     // which of its line it is in the text, if that isn't its place
 	hangs      bool    // a space past the end of the line that is still part of its element
 	lead, drop float64 // from the start and the top of the run to its picture
 }
@@ -491,6 +493,8 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			ml = leftover
 		case mrAuto && leftover > 0:
 			mr = leftover
+		case !mlAuto && !mrAuto && e.fromRight(n, st):
+			ml += leftover
 		}
 	}
 

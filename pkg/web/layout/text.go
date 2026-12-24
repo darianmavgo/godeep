@@ -44,6 +44,7 @@ type atom struct {
 	keep  bool    // a space that white-space keeps
 	tab   float64 // of a tab: how far apart the places are that it goes to
 	brk   bool    // a line can break before it, inside a word
+	level uint8   // odd: it runs to the left (UAX #9)
 }
 
 func (a *atom) width() float64 {
@@ -166,6 +167,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		held = append(held, heldAt{child: c})
 	}
 	e.held = e.held[:mark]
+	atoms, turned := e.levels(atoms, held, block)
 	if len(atoms) == 0 || clamp != nil && *clamp <= 0 {
 		e.placeHeld(held, nil, x, y, maxW, block.TextAlign)
 		return nil
@@ -293,7 +295,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				lineX, limit, penY = lineBoxBounds(y)
 			}
 		}
-		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Shadows: a.st.TextShadows, Node: a.node, upright: a.upright}
+		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level}
 		switch a.kind {
 		case atomBreak:
 			cur.trimSpace()
@@ -345,7 +347,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				}
 				flush(false)
 			}
-			if last := len(cur.runs) - 1; a.brk && last >= 0 && cur.runs[last].Node == a.node && cur.runs[last].Face == a.face && cur.runs[last].Text != "" && !space {
+			if last := len(cur.runs) - 1; a.brk && last >= 0 && cur.runs[last].Node == a.node && cur.runs[last].Face == a.face && cur.runs[last].level == a.level && cur.runs[last].Text != "" && !space {
 				cur.runs[last].Text += run.Text
 				cur.runs[last].W += run.W
 				cur.width += run.W
@@ -355,11 +357,11 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			empty, space = false, false
 		case atomImage:
 			run = pictureRun(a.img, a.w-a.margin[3]-a.margin[1], a.h, a.margin, a.node, a.st)
-			run.upright = a.upright
+			run.upright, run.level = a.upright, a.level
 			cur.add(run)
 			empty, space = false, false
 		case atomBox:
-			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st, upright: a.upright})
+			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st, upright: a.upright, level: a.level})
 			empty, space = false, false
 		}
 	}
@@ -390,7 +392,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				shift = (ln.maxW - ln.width) / 2
 			}
 		case "right":
-			if ln.maxW > ln.width {
+			if ln.maxW > ln.width || block.RTL {
 				shift = ln.maxW - ln.width
 			}
 		}
@@ -403,6 +405,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		px := ln.x + shift
 		if len(ln.over) > 0 {
 			ln.runs = append(ln.runs, ln.over...)
+		}
+		if turned {
+			turnLine(ln.runs, block.RTL)
 		}
 		for _, r := range ln.runs {
 			r.X = px + r.lead

@@ -1,5 +1,7 @@
 package skia
 
+import "os"
+
 const windowsMetrics = false
 
 // The fonts of macOS, and what Chrome takes for the names that aren't fonts.
@@ -13,7 +15,11 @@ func init() {
 		[2]string{dir + "ヒラギノ角ゴシック W3.ttc", dir + "ヒラギノ角ゴシック W6.ttc"},
 		[2]string{dir + "Hiragino Sans GB.ttc", ""},
 		[2]string{dir + "AppleSDGothicNeo.ttc", ""},
+		[2]string{dir + "GeezaPro.ttc", ""},
+		[2]string{dir + "Thonburi.ttc", ""},
+		[2]string{dir + "Kohinoor.ttc", ""},
 	)
+	emojiFont = &fallback{load: func(bool) ([]byte, error) { return os.ReadFile(dir + "Apple Color Emoji.ttc") }}
 	for name, file := range map[string]string{
 		"arial": "Arial", "comic sans ms": "Comic Sans MS", "courier new": "Courier New", "georgia": "Georgia",
 		"times new roman": "Times New Roman", "trebuchet ms": "Trebuchet MS", "verdana": "Verdana",

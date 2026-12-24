@@ -41,7 +41,7 @@ audio { width: 300px; height: 54px; }
 span, a, em, strong, b, i, cite, var, dfn, code, tt, kbd, samp, small, big, sub, sup, u, ins, s, strike, del, label { display: inline; }
 button, input, select, textarea { display: inline-block; }
 iframe { border: 2px inset #eeeeee; }
-input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: fieldtext; text-align: left; white-space: normal; word-break: normal; overflow-wrap: normal; }
+input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: fieldtext; text-align: start; white-space: normal; word-break: normal; overflow-wrap: normal; }
 button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset light-dark(#767676, #858585); background-color: light-dark(#efefef, #6b6b6b); color: buttontext; text-align: center; }
 input::placeholder, textarea::placeholder { color: #757575; }
 input { padding: 1px 2px; border: 2px inset light-dark(#767676, #858585); background-color: field; }
@@ -85,9 +85,11 @@ h4 { font-weight: 700; margin: 1.33em 0; }
 h5 { font-size: 0.83em; font-weight: 700; margin: 1.67em 0; }
 h6 { font-size: 0.67em; font-weight: 700; margin: 2.33em 0; }
 p { margin: 1em 0; }
-ul, ol, menu, dir { margin: 1em 0; padding-left: 40px; }
+ul, ol, menu, dir { margin: 1em 0; padding-inline-start: 40px; }
 dl { margin: 1em 0; }
-dd { margin-left: 40px; }
+dd { margin-inline-start: 40px; }
+bdo { unicode-bidi: bidi-override; }
+bdi { unicode-bidi: isolate; }
 ul ul, ul ol, ol ul, ol ol, dl ul, dl ol, ul dl, ol dl, dl dl { margin-top: 0; margin-bottom: 0; }
 blockquote { margin: 1em 40px; }
 figure { margin: 1em 40px; }
