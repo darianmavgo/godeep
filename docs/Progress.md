@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-873 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+874 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1327,6 +1327,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | form.elements by name | 2026-12-23 20:50 | n/a |  | form.elements is an HTMLFormControlsCollection: namedItem(), fields as properties by id and name, RadioNodeList with its value, no image buttons. Fields outside of the form that name it with form= are not in it yet. Not tried on the Mac yet. |
 | frames of a page by number | 2026-12-23 20:33 | n/a |  | window[0], window.frames[0] and window.length: the same windows as iframe.contentWindow, and as in Chrome a script may put something else there. Left: a frame's own frames, seen from the page around it, count as none; what an iframe's document holds. Not tried on the Mac yet. |
 | handlers of the body | 2026-12-24 06:18 |  |  | document.body.onload and the other window handlers of a body or frameset are the window's, as properties and as attributes. Host test; not run on Parallels or the Mac. |
+| headers, requests and responses in pages | 2026-12-24 11:53 |  |  | Headers, Request and Response are written after Chromium 162's core/fetch: headers a page may not set are dropped, answers' headers can't be changed, requests with bad options are refused with Chromium's messages, a request made from another takes its body, and a page's own then can't see a body being read. In the suite's files for them, 1,167 of 1,349 checks pass on the PC without the suite's server; most of the rest need that server, and the others fail in Chromium too. Not run on Parallels or the Mac. |
 | iframe.contentWindow, userAgentData, DST timezone, NavigatorPlugins & PushManager | 2026-12-21 21:24 |  |  | Fixed iframe.contentWindow Window globals (bgRequest 2893B->2187B, generate_204 fires), byte-identical userAgentData GREASE/arch, Go-backed DST timezone (OTZ 18B->30B), NavigatorPlugins, PushManager (browserinfo [1,1,null,1]), img load/error events; verified by go test -count=3 and live authcheck google |
 | lists of elements with wrapped members | 2026-12-24 08:10 |  |  | Asking a list's prototype for a name it doesn't have (HTMLCollection.prototype.forEach, as core-js does) no longer goes round until the stack is full. That stopped Stripe's scripts since 1813a736. Lists, attributes, getHTML and setHTML also no longer go through public members, which a page may wrap. Seen on the saved copy of Stripe on the PC: no errors, its fonts and lines as in Chrome. Not run on Parallels or the Mac. |
 | messages to the window itself | 2026-12-24 01:39 |  |  | window.postMessage(message, [port]) no longer throws Invalid target origin, which stopped scripts on Pinterest and Spotify: an object there is the options, as in Chrome. Not seen on the Mac yet. |
@@ -1418,7 +1419,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | A script's referrer and referrerPolicy | 2026-12-24 10:28 |  |  | fetch and Request obey them, and refuse what Chromium refuses; before, the page's address went out even with no-referrer. |
 | Modes chromium162 and googlechrome159 | 2026-12-24 10:37 |  |  | chromium162 is the default: Chromium 162.0.8227.0 built from source, so no H.264, HEVC or AAC anywhere (rows media.h264, media.aac). googlechrome159 is Google Chrome 159.0.8154.113 with them. Each has its own measurement from its own browser (pkg/web/mode/measured), and a saved choice of chromium carries over. A file opened by its address with type audio/aac is still shown, not saved. Not yet run on the Mac. |
 | Old fixed values from the table | 2026-12-24 10:27 |  |  | DNS, HTTP/3 and cache times, WebGL and network values, YouTube's browser name and nytimes.com's own-name rule come from the mode or are gone. Rows search.* are written down only: the window still asks DuckDuckGo. |
-| one table of settings | 2026-12-24 12:06 |  |  | browser_settings in godeep.db has a row for every setting of every mode; any godeep program fills it, and Gomium runs from it. A changed value stays over builds. Tested on the PC, not on the Mac; a test of each row's effect is left |
+| one table of settings | 2026-12-24 12:06 |  |  | browser_settings in godeep.db has a row for every setting of every mode; any godeep program fills it, and Gomium runs from it. A changed value stays over builds. Tested on the PC, not on the Mac; a test of each row's effect is left. Joined with main Joined with main at 9d6a1ef1. |
 
 ## `pkg/web/paint`
 
