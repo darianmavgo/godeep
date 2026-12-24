@@ -873,8 +873,21 @@ func (e *engine) layoutCell(c *tableCell, merged bool, x, y, w float64) *Box {
 			box.Style = c.st
 		}
 		box.Merged = merged
+		if c.st.HideEmpty && !merged && len(box.Lines) == 0 && len(box.Children) == 0 && !e.holdsElement(c.node) {
+			box.Bare = true
+		}
 	}
 	return box
+}
+
+// holdsElement reports whether an element of n is shown, be it an empty one.
+func (e *engine) holdsElement(n *dom.Node) bool {
+	for _, c := range n.Children {
+		if c.Type == dom.TypeElement && e.style(c).Display != "none" {
+			return true
+		}
+	}
+	return false
 }
 
 // rules notes the merged borders, which are painted over the cells. Where some
