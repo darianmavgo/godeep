@@ -146,9 +146,7 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	if p.fetcher == nil || strings.HasPrefix(req.URL, "blob:") {
 		return "", errors.New("there is nothing at this address")
 	}
-	ctx, cancel := context.WithTimeout(p.withTop(w.ctx), scriptTimeout)
-	defer cancel()
-	res, err := p.fetcher.Do(ctx, req)
+	res, err := p.fetcher.Do(p.withTop(w.ctx), req)
 	if err != nil {
 		return "", err
 	}
@@ -422,10 +420,8 @@ func (p *Page) importScript(ref string) (any, error) {
 	if r := p.referrerFor(u); r != "" {
 		h.Set("Referer", r)
 	}
-	ctx, cancel := context.WithTimeout(p.withTop(p.ctxOrBG()), scriptTimeout)
-	defer cancel()
 	begun := time.Now()
-	res, err := p.fetcher.Do(ctx, fetch.Request{Method: http.MethodGet, URL: ref, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: h})
+	res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: ref, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: h})
 	e := NetworkEntry{Kind: "script", Method: http.MethodGet, URL: ref, DurationMS: time.Since(begun).Milliseconds()}
 	if res != nil {
 		e.Status, e.Bytes = res.StatusCode, len(res.Body)
