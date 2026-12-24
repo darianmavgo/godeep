@@ -39,7 +39,7 @@ func (f *Fetcher) clearSite(ctx context.Context, jar *cookies.CookieJar, u *url.
 		jar.ClearSite(u, partition)
 	}
 	if fn := f.forgets.Load(); storage && fn != nil {
-		(*fn)(ctx, Origin(u))
+		(*fn)(ctx, Origin(u), partition)
 	}
 	if c := f.cache(); cache && c != nil {
 		c.forget(Origin(u))
@@ -57,9 +57,9 @@ func (c *lruCache) forget(origin string) {
 	}
 }
 
-// OnClearStorage says what deletes the storage of an origin whose answer asks
-// for it. It is called before the answer is given to who asked.
-func (f *Fetcher) OnClearStorage(forget func(ctx context.Context, origin string)) {
+// OnClearStorage says what deletes the storage of an origin in a partition (a
+// cookies.PartitionKey) whose answer asks for it. It is called before the answer is given to who asked.
+func (f *Fetcher) OnClearStorage(forget func(ctx context.Context, origin, partition string)) {
 	f.forgets.Store(&forget)
 }
 

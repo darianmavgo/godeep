@@ -54,7 +54,7 @@ type swHub struct {
 
 type swReg struct {
 	id                          int
-	origin, scope, cache        string
+	origin, scope, cache        string // origin: the storage key
 	installing, waiting, active *swVersion
 	gone                        bool // unregistered, but pages may still have its worker
 	preload                     bool
@@ -124,7 +124,7 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 	}
 	p.hub() // which others may want
 	h := p.broadcast.serviceWorkers()
-	c := &swClient{id: p.came.name(), url: p.URL, kind: kind, frame: "top-level", origin: p.origin, control: from}
+	c := &swClient{id: p.came.name(), url: p.URL, kind: kind, frame: "top-level", origin: p.storageKey(), control: from}
 	if c.id == "" {
 		c.id = newClientID()
 	}
@@ -138,10 +138,10 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 	var due, look *swReg
 	var come []*swReg
 	if p.origin != "" && !p.opaque {
-		come = h.open(p.ctxOrBG(), p.store, p.origin)
+		come = h.open(p.ctxOrBG(), p.store, p.storageKey())
 	}
 	if from == nil && kind != "service" && p.origin != "" && !p.opaque {
-		if reg := h.match(p.origin, p.URL); reg != nil {
+		if reg := h.match(p.storageKey(), p.URL); reg != nil {
 			c.control = reg.active
 			if reg.waiting != nil && !h.used(reg.active) {
 				due = reg
@@ -413,13 +413,15 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 	if v.state == "redundant" || p.inbox.closed() && h.home == nil || h.home != nil && h.home.ctx.Err() != nil {
 		return nil
 	}
+	of := siteOf(v.reg.origin) // not that of the page around a frame
 	if q := h.host(p); q != p {
-		p, q.origin = q, v.reg.origin // not that of the page around a frame
+		p, q.origin, q.crossSiteFrame = q, of.Origin, of.Top != ""
 	}
 	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{})}
 	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
 	v.w = w
 	sub := p.workerPage(w)
+	sub.origin, sub.crossSiteFrame = of.Origin, of.Top != ""
 	p.spawn(func(ctx context.Context) {
 		defer context.AfterFunc(ctx, w.end)()
 		defer w.end()
@@ -647,10 +649,10 @@ func (d docInfo) referrerTo(address string) string {
 
 // register registers a script. reply is called as soon as the page can know.
 func (h *swHub) register(p *Page, address, scope, cache string, module bool, reply func(any, error)) {
-	done := h.job(p.origin, scope)
+	done := h.job(p.storageKey(), scope)
 	defer done()
 	h.mu.Lock()
-	reg := h.find(p.origin, scope)
+	reg := h.find(p.storageKey(), scope)
 	same := false
 	if reg != nil {
 		v := reg.newest()
@@ -669,7 +671,7 @@ func (h *swHub) register(p *Page, address, scope, cache string, module bool, rep
 	h.mu.Lock()
 	if reg == nil {
 		h.last++
-		reg = &swReg{id: h.last, origin: p.origin, scope: scope, cache: cache}
+		reg = &swReg{id: h.last, origin: p.storageKey(), scope: scope, cache: cache}
 		h.regs = append(h.regs, reg)
 	} else {
 		reg.cache = cache
@@ -1139,7 +1141,7 @@ func (p *Page) swHost(a []any) (any, error) {
 		h.mu.Lock()
 		to, c := h.clientByID(str(1))
 		h.mu.Unlock()
-		if c != nil && p.self != nil && p.self.sw != nil && c.origin == p.origin {
+		if c != nil && p.self != nil && p.self.sw != nil && c.origin == p.storageKey() {
 			m, view := str(2), ""
 			h.mu.Lock()
 			view = jsonOf(p.self.sw.view())
@@ -1183,7 +1185,7 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 	reg := func(i int) *swReg {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if r := h.byID(toIntAny(a[i])); r != nil && r.origin == p.origin {
+		if r := h.byID(toIntAny(a[i])); r != nil && r.origin == p.storageKey() {
 			return r
 		}
 		return nil
@@ -1235,7 +1237,7 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 	case "get":
 		h.mu.Lock()
 		var view any
-		if r := h.match(p.origin, str(1)); r != nil && r.newest() != nil {
+		if r := h.match(p.storageKey(), str(1)); r != nil && r.newest() != nil {
 			view = r.view()
 		}
 		h.mu.Unlock()
@@ -1244,7 +1246,7 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 		out := []*swRegView{}
 		h.mu.Lock()
 		for _, r := range h.regs {
-			if r.origin == p.origin && !r.gone && r.newest() != nil {
+			if r.origin == p.storageKey() && !r.gone && r.newest() != nil {
 				out = append(out, r.view())
 			}
 		}
@@ -1345,7 +1347,7 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 		h.mu.Lock()
 		for q, c := range h.clients {
 			switch {
-			case v == nil, c.origin != p.origin, c.kind == "service", q.kept.Load() != nil:
+			case v == nil, c.origin != p.storageKey(), c.kind == "service", q.kept.Load() != nil:
 			case only != "" && c.id != only, only == "" && kind != "all" && kind != c.kind, only == "" && !all && c.control != v:
 			default:
 				found = append(found, one{c.seq, h.clientView(q, c)})

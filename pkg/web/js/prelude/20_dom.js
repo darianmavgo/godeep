@@ -2742,6 +2742,7 @@
   const fieldTags = "input,select,textarea,button,fieldset,output,object";
   const formOnly = (f) => { checkNode(f); if (f[LN] !== "form") throw new TypeError("Illegal invocation"); return f; };
   const controlsOf = (form) => {
+    if (!form || !form[ID]) throw new TypeError("Illegal invocation");
     const id = attrOf(form, "id"), root = form.isConnected ? form.getRootNode() : form;
     const far = id && root !== form && root.querySelector("[form]");
     return Array.from((far ? root : form).querySelectorAll(fieldTags)).filter((e) => (e[LN] !== "input" || e.type !== "image") && (!far || e.form === form));

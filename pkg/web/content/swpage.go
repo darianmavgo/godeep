@@ -115,10 +115,11 @@ func (h *swHub) workerOf(p *Page, u *url.URL) (*swReg, *swVersion) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, nil
 	}
+	key := p.storageKeyFor(u, fetch.Origin(u))
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.open(p.ctxOrBG(), p.store, fetch.Origin(u))
-	if reg := h.match(fetch.Origin(u), u.String()); reg != nil && reg.active != nil && reg.active.fetches {
+	h.open(p.ctxOrBG(), p.store, key)
+	if reg := h.match(key, u.String()); reg != nil && reg.active != nil && reg.active.fetches {
 		return reg, reg.active
 	}
 	return nil, nil
