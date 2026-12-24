@@ -2,6 +2,7 @@ package content
 
 import (
 	"testing"
+	"time"
 
 	"godeep/pkg/web/fetch"
 )
@@ -10,7 +11,7 @@ import (
 func TestWebdriverIsHonest(t *testing.T) {
 	for _, automated := range []bool{false, true} {
 		f := fetch.New()
-		f.Automated = automated
+		f.Automated = func(time.Time) bool { return automated }
 		p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", `<iframe srcdoc="<p>x"></iframe>`, Options{Fetcher: f})
 		if err != nil {
 			t.Fatal(err)

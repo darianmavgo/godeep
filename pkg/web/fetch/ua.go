@@ -24,6 +24,11 @@ var builtinUserAgentPresets = []UserAgentPreset{
 		Value: SafariUserAgent,
 	},
 	{
+		ID:    "gofar",
+		Label: "GoFar",
+		Value: GoFarUserAgent,
+	},
+	{
 		ID:    "chromiumgo",
 		Label: "ChromiumGo",
 		Value: ChromiumGoUserAgent,

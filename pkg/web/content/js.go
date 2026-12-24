@@ -1588,13 +1588,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return "", nil
 	case "userAgent":
 		if p.fetcher != nil {
-			if ua := p.fetcher.GetUserAgent(); ua != "" {
+			if ua := p.fetcher.UserAgentFor(p.ctxOrBG(), nil); ua != "" {
 				return ua, nil
 			}
 		}
 		return fetch.SafariUserAgent, nil
 	case "webdriver":
-		return p.fetcher != nil && p.fetcher.Automated, nil
+		return p.fetcher != nil && p.fetcher.Automated != nil && p.fetcher.Automated(p.opened), nil
 	case "referrer":
 		return "", nil
 	case "cookie":
@@ -2992,7 +2992,7 @@ func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
 	}
 	hdr := make(http.Header)
 	if p.fetcher != nil {
-		if ua := p.fetcher.GetUserAgent(); ua != "" {
+		if ua := p.fetcher.UserAgentFor(p.ctxOrBG(), u); ua != "" {
 			hdr.Set("User-Agent", ua)
 		}
 	}

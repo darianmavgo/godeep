@@ -1540,7 +1540,7 @@
     get maxTouchPoints() { return 0; },
     doNotTrack: null,
     pdfViewerEnabled: true,
-    webdriver: host("webdriver") === true,
+    get webdriver() { return host("webdriver") === true; },
     javaEnabled: () => false,
     userAgentData: uaData,
     credentials: credentialsContainer,

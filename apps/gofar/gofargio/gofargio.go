@@ -607,8 +607,15 @@ func (w *Tab) keys(gtx layout.Context) {
 				w.keyScroll(gtx, 56)
 			}
 		case key.NameEscape:
-			if w.ac.open {
-				w.ac.dismiss()
+			if w.web.away != nil { // only the page knows if it takes the key
+				w.takeBack(50 * time.Millisecond)
+			}
+			suggesting := w.ac.open && (gtx.Focused(&w.bar) || !gtx.Focused(&w.web.viewTag) && !w.web.page.TakesEscape())
+			w.ac.dismiss()
+			if suggesting {
+				// That was all.
+			} else if w.web.page.TakesEscape() {
+				w.webKeyInput(content.KeyInputEvent{Key: "Escape"})
 			} else if w.find.open {
 				w.CloseFind()
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
@@ -620,6 +627,8 @@ func (w *Tab) keys(gtx layout.Context) {
 				w.loading = false
 			} else if w.downloadToast.visible {
 				w.DismissDownloadToast()
+			} else if w.web.has() && !gtx.Focused(&w.bar) {
+				w.webKeyInput(content.KeyInputEvent{Key: "Escape"})
 			}
 		}
 	}

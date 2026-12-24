@@ -427,20 +427,10 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		}
 		return res
 	}
-	if focused == nil {
-		res.Handled = ev.Key == "Escape" && p.escape()
-		res.Changed = res.Handled
-		return res
-	}
-	if ev.Key == "Escape" && p.escape() {
-		res.Handled, res.Changed, res.Focus = true, true, focused
-		return res
-	}
 	if ev.Key == "Escape" {
-		p.dispatchFocus(focused, nil)
-		res.Blur = true
-		res.Handled = true
-		res.Changed = true
+		return p.keyEscape(focused)
+	}
+	if focused == nil {
 		return res
 	}
 
