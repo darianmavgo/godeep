@@ -540,7 +540,7 @@ func aboutCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if group == "" {
 		group = groupOverview
 	}
-	if !text && env.OpenGio != nil && env.In == nil && env.Out == nil {
+	if !text && env.inWindow() {
 		return env.OpenGio(ctx, aboutTitle, newAboutApp(env, group))
 	}
 	tw := tabwriter.NewWriter(env.out(), 0, 4, 2, ' ', 0)

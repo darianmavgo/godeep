@@ -1406,6 +1406,7 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string, ws i
 	tt.SetSize(cols, rows)
 	env := dk.env
 	env.TTY, env.Out, env.In = tt, nil, nil
+	env.desk = dk
 	env.OpenGio = func(_ context.Context, name string, mk func(th *material.Theme, close func()) GioApp) error {
 		return dk.openGioApp(name, mk)
 	}
