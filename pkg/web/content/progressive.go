@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -582,6 +583,14 @@ func (p *Page) loadStyleImages(changed []*css.Style) {
 	}
 }
 
+// pictureInserted loads the picture of n, which has got into the page, if n
+// hasn't loaded or tried it already.
+func (p *Page) pictureInserted(n *dom.Node, id int) {
+	if src, ok := p.imageEvents.began[weak.Make(n)]; !ok || src != p.choosePicture(n) {
+		p.loadScriptImage(n, id)
+	}
+}
+
 // loadScriptImage starts the download of the src that a script gave to img
 // n, and fires load or error when it ends. The script goes on meanwhile, as
 // in any browser.
@@ -603,6 +612,11 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 	}
 	if p.imageEvents.changing == nil {
 		p.imageEvents.changing = map[weak.Pointer[dom.Node]]string{}
+		p.imageEvents.began = map[weak.Pointer[dom.Node]]string{}
+	}
+	began := p.imageEvents.began
+	if began[weak.Make(n)] = src; len(began)%512 == 0 {
+		maps.DeleteFunc(began, func(n weak.Pointer[dom.Node], _ string) bool { return n.Value() == nil })
 	}
 	p.imageEvents.changing[weak.Make(n)] = src
 	p.downloadImage(&imageJob{ref: src, from: p.from(n)}, func(img image.Image) {

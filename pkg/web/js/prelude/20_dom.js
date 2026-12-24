@@ -525,7 +525,7 @@
     for (; i < els.length; i += 3) {
       const id = els[i], extended = els[i + 1][0] === "=", t = tagOf(els[i + 1]);
       if (!extended && t !== "script" && !t.includes("-")) {
-        if ((!moved || wrap(id).isConnected) && __host("resource", id) === true) {
+        if ((!moved || wrap(id).isConnected) && __host("resource", id, true) === true) {
           _int.__dispatchTo(wrap(id), new Event("load"));
           moved = true;
         }
@@ -2351,7 +2351,7 @@
       iframeETs.set(w, et);
       w.parent = g;
       define(w, "top", g);
-      w.frameElement = el;
+      define(w, "frameElement", el);
       w.length = 0;
       for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
       w.addEventListener = iframeAddEventListener;

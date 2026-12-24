@@ -101,6 +101,7 @@ type Options struct {
 	IframeDepth         int           // how many pages it is in
 	around              []string      // their addresses
 	ancestors           []string      // their origins, the nearest first
+	outsides            []outside     // the pages themselves, likewise
 	frameCount          *atomic.Int32 // frames in the tab; nil for its page
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
@@ -395,6 +396,8 @@ type Page struct {
 	iframeDepth                           int
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
+	outsides                              []outside
+	inner                                 []weak.Pointer[Page] // those that sent messages from frames in its frames
 	frameCount                            *atomic.Int32
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
@@ -791,6 +794,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		around:              opt.around,
 		ancestors:           opt.ancestors,
+		outsides:            opt.outsides,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,
@@ -918,8 +922,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		case "img":
 			if src := out.choosePicture(n); src != "" {
 				out.scanned.scan(n, true)
-				if out.loadsLater(n, src) {
-					break
+				if out.loadsLater(n, src) || out.imageEvents.began[weak.Make(n)] == src {
+					break // later, or a script has begun it
 				}
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 			}
@@ -1351,6 +1355,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Mode:            mode,
 		Dest:            dest,
 		Priority:        from.priority,
+		Begun:           from.begun,
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) },
 	})
 	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res)
