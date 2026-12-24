@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-715 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+717 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1023,6 +1023,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | CSS animations in a newly opened window | 2026-12-23 22:18 | n/a | 2026-12-23 23:36 | Animations of a page with scripts begin in a window that was there while it loaded: the first picture was styled before the scripts had a runtime, and those animations were lost until a resize (seen on the Mac, 1 frame a second). They begin after the page's own scripts, which hear animationstart, once. Transitions had no such gap. Window test that draws from the start, as the Mac does. Mac, 6e2afb83: the animation moved at once in a new window that was not resized. |
 | CSS stylesheet Referer, mask-image CORS & HTML preload scanner | 2026-12-22 14:14 |  |  | Tracked external stylesheet source URLs so CSS url(...) assets send stylesheet Referer under stylesheet Referrer-Policy (Wikipedia 0 Referer/Origin mismatches, 39/44 hops matched; HN 6/7 matched, 0 matched-hop diffs); added HTML preload scanner + URL-matched webref netdiff; verified by go test and nofakes |
+| Changed text repaints only its part | 2026-12-24 03:56 |  |  | A script that writes other text into an element, such as a video player's time four times a second, has only what is around it laid out and painted again, if the rest of the page keeps its place. Before, the whole page was laid out and painted, 11-16 ms each time on the M1 Pro with a video open. 400 random pages give the same layout and picture as a full one. Seen on the PC only; not measured on the Mac. |
 | Client redirect following (location.replace & meta refresh) | 2026-12-21 21:47 |  |  | LoadWithOptions follows up to 5 immediate JS location.replace/reload and meta refresh redirects preserving cookies (unblocks Google SearchGuard redirect); verified by go test -count=3 |
 | ES module CORS Origin & network trace parity | 2026-12-22 07:32 |  |  | Routed ES module imports through fetchSubresource with CORS mode/Origin/Referer headers, recorded Origin on NetworkEntry, and wired Origin into tools/webref NetHop; verified via pkg/web/content and tools/webref tests. |
 | ES module importer Referer propagation | 2026-12-22 10:08 |  |  | Tracked importing ES module URLs in esmImporter and passed them through fetchSubresourceWithReferrer using document Referrer-Policy so dynamic/static module imports send importer URL Referer. |

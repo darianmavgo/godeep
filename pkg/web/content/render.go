@@ -265,7 +265,8 @@ type Page struct {
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
-	shifted             float64 // TakeShift
+	retexted            []*dom.Node // what TextChanged was told of since the last styles
+	shifted             float64     // TakeShift
 	svgCache            map[*dom.Node]svgState
 	lastBox             *layout.Box
 	fitted              *layout.Box // what the containers have their room from

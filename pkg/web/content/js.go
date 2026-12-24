@@ -690,11 +690,13 @@ func (p *Page) refreshStyles() {
 	if len(res.Moves) > 0 {
 		p.beginMotions()
 	}
-	if res.Elements == 0 {
+	restyled := res.Elements > 0
+	p.addTexts(&res)
+	if !restyled && len(res.Resized) == 0 {
 		return
 	}
 	around := p.look(&res)
-	p.svgsDirty = true
+	p.svgsDirty = p.svgsDirty || restyled
 	p.attachStyleImages(res.Changed)
 	p.loadStyleImages(res.Changed)
 	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res, around)) {
@@ -710,6 +712,24 @@ func (p *Page) refreshStyles() {
 		return
 	}
 	p.boxDirty, p.frameDirty = true, true
+}
+
+// addTexts adds the elements that have other text to those to lay out again.
+func (p *Page) addTexts(res *css.Result) {
+	texts := p.retexted
+	p.retexted = nil
+	for _, n := range texts {
+		st := p.Styles[n]
+		if st == nil || p.boxDirty || slices.ContainsFunc(res.Resized, func(m css.Move) bool { return m.Node == n }) {
+			p.boxDirty = p.boxDirty || st == nil
+			continue
+		}
+		if st.Display == "none" {
+			continue
+		}
+		res.Layout = true
+		res.Resized = append(res.Resized, css.Move{Node: n, Old: st, New: st})
+	}
 }
 
 func svgHasDrawableShapes(n *dom.Node) bool {
@@ -2135,6 +2155,40 @@ func (p *Page) Changed() {
 	p.stylesDirty = true
 	p.boxDirty = true
 	p.frameDirty = true
+}
+
+// TextChanged is Changed for an element or shadow root n in which only text is
+// another.
+func (p *Page) TextChanged(n *dom.Node) {
+	if n.Type == dom.TypeFragment && n.ShadowHost != nil {
+		n = n.ShadowHost
+	}
+	for up := n; up != nil; up = up.Up() {
+		if up.Type == dom.TypeElement && readsText(up) {
+			p.Changed()
+			return
+		}
+	}
+	p.stylesDirty = true
+	switch {
+	case p.boxDirty || slices.Contains(p.retexted, n):
+	case len(p.retexted) == most:
+		p.Changed()
+	default:
+		p.retexted = append(p.retexted, n)
+	}
+}
+
+// readsText reports whether the text in n is for more than to be laid out.
+func readsText(n *dom.Node) bool {
+	if n.NS != "" || n.HasAttr("contenteditable") || strings.EqualFold(n.Get("dir"), "auto") {
+		return true
+	}
+	switch n.Tag {
+	case "style", "script", "title", "textarea", "select", "option", "datalist", "bdi", "iframe", "object", "noscript", "template":
+		return true
+	}
+	return false
 }
 
 // StyleChanged marks only styles stale (e.g. class/id/style attribute change);

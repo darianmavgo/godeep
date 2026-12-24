@@ -124,7 +124,24 @@ func randomPage(r *rand.Rand) string {
 		b.WriteString("</div>")
 	}
 	b.WriteString(strings.Repeat("<div>rest</div>", 400)) // so that it pays to leave it
+	b.WriteString("<script>1</script>")
 	return b.String()
+}
+
+// otherText gives n other text, as a script does.
+func otherText(r *rand.Rand, p *Page, n *dom.Node) string {
+	text := []string{"", "x", "0:07", "other words", "a longer run of other words that takes more than a line of the page"}[r.IntN(5)]
+	how := fmt.Sprintf(`(e => { const t = [...e.childNodes].find(c => c.nodeType == 3), s = %q;
+		switch (%d) {
+		case 0: if (t) { t.data = s; break }
+		case 1: e.append(s); break;
+		case 2: if (t) t.remove(); break;
+		case 3: if (!e.children.length) e.textContent = s; break;
+		} })(document.getElementById(%q))`, text, r.IntN(4), n.Get("id"))
+	if err := p.Runtime.Eval(how, "test"); err != nil {
+		panic(err)
+	}
+	return n.Get("id") + ": " + how
 }
 
 // A layout of what is around a change alone is the same as one of the page.
@@ -148,6 +165,10 @@ func TestLayoutAround(t *testing.T) {
 		for range 12 {
 			for range 1 + r.IntN(2) {
 				n := els[r.IntN(len(els))]
+				if r.IntN(3) == 0 {
+					log = append(log, otherText(r, p, n))
+					continue
+				}
 				class := fmt.Sprintf("c%d c%d", r.IntN(14), r.IntN(14))
 				log = append(log, n.Get("id")+"="+class)
 				n.SetAttr("class", class)
@@ -215,10 +236,14 @@ func TestPaintAround(t *testing.T) {
 		var log []string
 		for range 12 {
 			n := els[r.IntN(len(els))]
-			class := fmt.Sprintf("c%d c%d", r.IntN(14), r.IntN(14))
-			log = append(log, n.Get("id")+"="+class)
-			n.SetAttr("class", class)
-			p.StyleChanged()
+			if r.IntN(3) == 0 {
+				log = append(log, otherText(r, p, n))
+			} else {
+				class := fmt.Sprintf("c%d c%d", r.IntN(14), r.IntN(14))
+				log = append(log, n.Get("id")+"="+class)
+				n.SetAttr("class", class)
+				p.StyleChanged()
+			}
 			steps++
 			dirty := p.takeDirty()
 			parts := p.TakeMoved()
@@ -252,4 +277,48 @@ func differ(a, b []byte) int {
 		}
 	}
 	return -1
+}
+
+// A player's time and bar that change are painted alone.
+func TestPaintPlayerTime(t *testing.T) {
+	p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", `<!doctype html><style>
+		body { margin: 0; font: 14px Arial } #player { position: relative; width: 640px; height: 360px; background: #000; color: #fff }
+		#controls { position: absolute; bottom: 0; left: 12px; right: 12px; height: 48px }
+		#bar { position: absolute; top: 0; height: 3px; background: red }
+		#left { display: flex; height: 48px } #time { display: inline-block; line-height: 48px; padding: 0 5px; white-space: nowrap } button { width: 46px }
+		</style><div id=player><div id=controls><div id=bar style="width: 1px"></div>
+		<div id=left><button>P</button><div id=time><span id=now>0:00</span><span> / </span><span>4:13</span></div></div></div></div>`+
+		strings.Repeat("<p>text around it</p>", 200)+`<script>const now = document.getElementById("now"), bar = document.getElementById("bar")</script>`,
+		Options{ViewportWidth: 800, ViewportHeight: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.ShowMotion()
+	img, whole := image.NewNRGBA(image.Rect(0, 0, 800, 600)), image.NewNRGBA(image.Rect(0, 0, 800, 600))
+	p.RenderViewport(img, 1, nil)
+	p.takeDirty()
+	p.TakeMoved()
+	for i, set := range []string{"now.textContent = s", "now.firstChild.data = s", "now.replaceChildren(s)", "now.firstChild.remove(); now.append(s)", "now.innerText = s"} {
+		if err := p.Runtime.Eval(fmt.Sprintf(`{ const s = "0:0%d"; %s; bar.style.width = "%dpx" }`, i+1, set, 10*i+20), "test"); err != nil {
+			t.Fatal(err)
+		}
+		if p.takeDirty() {
+			t.Errorf("%s: the whole page is painted again", set)
+			p.RenderViewport(img, 1, nil)
+			p.TakeMoved()
+			continue
+		}
+		size := 0
+		for _, r := range p.TakeMoved() {
+			size += r.Dx() * r.Dy()
+			p.PaintPart(img, 1, r)
+		}
+		if size == 0 || size > 640*60 {
+			t.Errorf("%s: %d pixels are painted again", set, size)
+		}
+		if p.RenderViewport(whole, 1, nil); differ(img.Pix, whole.Pix) >= 0 {
+			t.Errorf("%s: the parts alone give another picture than the whole page", set)
+		}
+	}
 }
