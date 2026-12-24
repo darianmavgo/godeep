@@ -96,13 +96,17 @@ type Options struct {
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
 	lead                leading
-	policies            fetch.CSPs // of the document that this one is a part of
-	clientID            string     // see Page.clientID
-	control             *swVersion // the service worker of the page it inherits from
-	Hidden              bool       // the page opens in a tab behind another
-	quiet, away         bool       // see quietAway and frameAway
-	Opaque              bool       // a sandbox whose origin is no other's
-	IframeDepth         int        // nesting guard for sub-frame loading
+	policies            fetch.CSPs  // of the document that this one is a part of
+	clientID            string      // see Page.clientID
+	control             *swVersion  // the service worker of the page it inherits from
+	Hidden              bool        // the page opens in a tab behind another
+	quiet, away         bool        // see quietAway and frameAway
+	from                use         // see carry
+	above               func() bool // for a frame: see Page.heard
+	ruled, given        bool
+	onUsed              func(origin string)
+	Opaque              bool // a sandbox whose origin is no other's
+	IframeDepth         int  // nesting guard for sub-frame loading
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -131,6 +135,13 @@ type Options struct {
 	// document names (its sheets, scripts, pictures and frames) while the page
 	// lives on: the stop button. Nil: only the end of the page ends it.
 	Load context.Context
+	// Engaged, if not nil, says of the site of a page that the user often plays
+	// media there. Then only such a page may play sound before the user has
+	// clicked in it, as in Chromium. If nil, all may.
+	Engaged func(*url.URL) bool
+	// OnHeard is called, on the page's goroutine, when a film or a sound has been
+	// heard for long enough to count for that.
+	OnHeard func()
 	// Spawn starts fn on a goroutine accounted to the caller's Proc. The
 	// context passed to fn ends when that goroutine should stop. Nil uses a
 	// plain goroutine (library and tool callers without a Proc).
@@ -244,8 +255,14 @@ type Page struct {
 	sessionStorage      map[string]map[string]string
 	broadcast           *BroadcastBus
 	win                 *Window
-	usedAt              time.Time // the last click or key that no window was opened with
-	everUsed            bool
+	usedAt              atomic.Int64 // the last click or key that no window was opened with; 0: none
+	everUsed            atomic.Bool
+	usedBefore          bool        // see use
+	ruled, engaged      bool        // there is a rule for sound; Options.Engaged of the page
+	given               bool        // a frame, which may do what the page around it may
+	above               func() bool // whether that page may play sound
+	onUsed              func(origin string)
+	onHeard             func()
 	onSpend             func()  // tells the page around it that a click is spent
 	noPopups            bool    // its sandbox forbids them
 	lead                leading // whether it may send the whole tab elsewhere
@@ -691,6 +708,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		clientID:            opt.clientID,
 		spawn:               spawner(opt.Spawn),
 	}
+	out.given = opt.given
+	out.begins(&opt, u)
 	out.load, out.arrival = ctx, opt.Header
 	if opt.Load != nil {
 		load, stop := context.WithCancel(ctx)

@@ -4406,7 +4406,11 @@
       this._stopTime = Infinity;
       this.onended = null;
     }
-    start(when = 0) { this._startTime = Math.max(0, Number(when) || 0); }
+    start(when = 0) {
+      this._startTime = Math.max(0, Number(when) || 0);
+      const c = this.context;
+      if (c instanceof AudioContext) sourceStarts(c);
+    }
     stop(when = 0) { this._stopTime = Math.max(0, Number(when) || 0); }
   }
   define(g, "AudioScheduledSourceNode", AudioScheduledSourceNode);
@@ -4566,14 +4570,48 @@
   define(g, "BaseAudioContext", BaseAudioContext);
   _int.__defineHandlers(BaseAudioContext.prototype, ["onstatechange", "onerror"]);
 
+  // An AudioContext runs from the start if the page may play
+  // sound by itself (pkg/web/content/autoplay.go). If not it is suspended until resume(),
+  // or the start of a source, after the user has used the page: blink's
+  // audio_context.cc.
+  const maySound = () => { const a = host("windowActive"); return !a || a.sound !== 0; };
+  const barred = (c) => { if (c._held && maySound()) c._held = false; return c._held; };
+  const warnBarred = () => console.warn("The AudioContext was not allowed to start. It must be resumed (or created) after a user gesture on the page. https://developer.chrome.com/blog/autoplay/#web_audio");
+  const audioTask = (fn) => setTimeout(fn, 0);
+  const audioState = (c, state) => {
+    if (c._state === state || c._state === "closed") return;
+    if (state === "running") c._startMs = performance.now(); else if (c._state === "running") c._played += performance.now() - c._startMs;
+    c._state = state;
+    audioTask(() => c.dispatchEvent(new Event("statechange")));
+  };
+  const audioRuns = (c) => {
+    audioState(c, "running");
+    const waits = c._waits;
+    c._waits = [];
+    for (const [ok] of waits) ok();
+  };
+  const sourceStarts = (c) => {
+    if (c._state === "closed" || !c._held) return;
+    const no = barred(c);
+    if (c._state !== "suspended" || c._byUser) return;
+    if (no) warnBarred(); else audioRuns(c);
+  };
+  const audioClosed = (what) => Promise.reject(new DOMException(`Cannot ${what} a closed AudioContext.`, "InvalidStateError"));
   class AudioContext extends BaseAudioContext {
     constructor(opts = {}) {
       super(Number(opts.sampleRate) || 48000, 2);
+      this._state = "suspended";
+      this._played = 0;
+      this._waits = [];
+      this._held = true;
+      this._byUser = false;
+      if (!barred(this)) audioRuns(this);
       this._baseLatency = 0.005;
       this._outputLatency = 0.01;
       this._sinkId = "";
       this._playbackStats = { underrunCount: 0, underrunDuration: 0, averageLatency: 0, minimumLatency: 0, maximumLatency: 0, resetLatency() {} };
     }
+    get currentTime() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return Math.max(0, this._played + (this._state === "running" ? performance.now() - this._startMs : 0)) / 1000; }
     get baseLatency() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._baseLatency; }
     get outputLatency() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._outputLatency; }
     get sinkId() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._sinkId; }
@@ -4583,9 +4621,30 @@
     createMediaStreamDestination() { const n = new AudioNode(this, "mediaStreamDest", 1, 0); n.stream = new MediaStream(); return n; }
     getOutputTimestamp() { return { contextTime: this.currentTime, performanceTime: performance.now() }; }
     setSinkId(id) { this._sinkId = String(id || ""); return Promise.resolve(); }
-    resume() { this._state = "running"; return Promise.resolve(); }
-    suspend() { this._state = "suspended"; return Promise.resolve(); }
-    close() { this._state = "closed"; return Promise.resolve(); }
+    resume() {
+      if (this._state === "closed") return audioClosed("resume");
+      this._byUser = false;
+      return new Promise((ok, no) => {
+        this._waits.push([ok, no]);
+        if (barred(this)) warnBarred(); else audioTask(() => { if (!this._byUser) audioRuns(this); });
+      });
+    }
+    suspend() {
+      if (this._state === "closed") return audioClosed("suspend");
+      this._byUser = true;
+      audioState(this, "suspended");
+      return Promise.resolve();
+    }
+    close() {
+      if (this._state === "closed") return audioClosed("close");
+      return new Promise((ok) => audioTask(() => {
+        audioState(this, "closed");
+        const waits = this._waits;
+        this._waits = [];
+        for (const [, no] of waits) no(new DOMException("Cannot resume a closed AudioContext.", "InvalidStateError"));
+        ok();
+      }));
+    }
   }
   _int.__defineHandlers(AudioContext.prototype, ["onsinkchange"]);
   define(g, "AudioContext", AudioContext);

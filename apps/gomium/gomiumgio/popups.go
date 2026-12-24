@@ -35,6 +35,11 @@ func (w *Window) serveScripts() {
 				continue
 			}
 			t := newTab(w, a.Window)
+			if i := w.tabOf(a.Window.Opener()); i >= 0 {
+				t.openedBy(w.tabs[i])
+			} else { // scripts aren't to know: rel=noopener
+				t.openedBy(w.tab())
+			}
 			w.place(t, true)
 			t.follow(a)
 			continue
@@ -164,6 +169,7 @@ func (w *Tab) popupsBar(gtx layout.Context) layout.Dimensions {
 		for _, a := range asks {
 			if len(w.win.tabs) < maxTabs {
 				t := newTab(w.win, nil)
+				t.openedBy(w)
 				w.win.place(t, true)
 				if a.URL == "" {
 					a.URL = "about:blank"

@@ -444,6 +444,7 @@
     if (s[READY]) e.start = 0; // else it is still where to begin
     e.gen++; e.run++;
     e.later = null; e.waits = false; e.auto = false; e.tell = null; e.told = false;
+    unwatch(e);
     if (net === 1 || net === 2) tell(el, "abort");
     if (net !== 0) {
       tell(el, "emptied");
@@ -534,7 +535,7 @@
   };
   // open plays e.src, or waits until that is wanted, or what handle is for.
   function open(el, handle) {
-    const e = of(el), src = e.src, ms = urls.get(src), auto = el.hasAttribute("autoplay") || e.wants || e.all;
+    const e = of(el), src = e.src, ms = urls.get(src), auto = el.hasAttribute("autoplay") && !barred(el) || e.wants || e.all;
     if (!ms && !handle && !auto && !/^blob:/i.test(src) && how(el) === "none") {
       e.later = () => open(el);
       e.net = 1; tell(el, "suspend"); free(e);
@@ -613,6 +614,47 @@
   };
   const stopped = (el, e, at = el.currentTime) => { e.played = heard(e, at); e.from = NaN; };
 
+  // Whether an element may play by itself: see autoplay.go. A video without
+  // sound may, and one that the autoplay attribute began does as long as it can
+  // be seen, until a script plays or pauses it or changes its volume.
+  const NEVER = 0, FREE = 2, View = g.IntersectionObserver;
+  const mute = (el) => el instanceof HTMLVideoElement && (el.muted || of(el).vol === 0);
+  const barred = (el) => media("may", 0) === NEVER && !mute(el);
+  const refusal = "the user didn't interact with the document ";
+  function watch(el, e) {
+    if (e.eye) return;
+    const eye = e.eye = new View((all) => {
+      const seen = all[all.length - 1].intersectionRatio > 0;
+      task(() => {
+        if (e.eye !== eye) return;
+        const free = media("may", 0) === FREE;
+        if (free) unwatch(e);
+        if (e.auto || !el.hasAttribute("autoplay")) return;
+        if (seen || free) { if (el.paused) play(el).catch(() => {}); }
+        else if (!el.paused) { pause(el, " because autoplaying background media was paused to save power. https://goo.gl/LdLk22"); e.auto = false; }
+      });
+    }, { threshold: 1e-6 });
+    eye.observe(el);
+  }
+  const unwatch = (e) => { if (e.eye) { e.eye.disconnect(); e.eye = null; } };
+  // louder is that a script changed the volume.
+  const louder = (el, e) => {
+    if (el instanceof HTMLVideoElement && !mute(el) && !el.paused && media("may", 0) === NEVER) {
+      console.warn("Unmuting failed and the element was paused instead because " + refusal + "before. https://goo.gl/xX8pDD");
+      pause(el, byCall);
+    }
+    unwatch(e); heeds();
+  };
+  const byCall = " by a call to pause(). https://goo.gl/LdLk22";
+
+  // What is heard for 7 seconds counts as that the user plays media here.
+  let heed = 0;
+  const heeds = () => {
+    let any = false;
+    for (const el of playing) if (!el.paused && !el.muted && media("loud", idOf(el))) { any = true; break; }
+    if (!any) { clearTimeout(heed); heed = 0; } else if (!heed) heed = setTimeout(() => { heed = 0; media("heard", 0); }, 7000);
+  };
+
   const pause = (el, why) => {
     const e = ready(el);
     e.auto = true;
@@ -628,22 +670,29 @@
     load() { load(this, true); },
     play() {
       const e = ready(this);
-      if (e.error && e.error.code === 4) return Promise.reject(err("NotSupportedError", e.error.message));
-      const was = state(this), paused = this.paused;
-      if (paused && media("quiet", 0)) return Promise.reject(err("NotAllowedError", "play() failed because the user didn't interact with the document first. https://goo.gl/xX8pDD"));
-      if (e.live) media("play", idOf(this)); else e.wants = true;
-      if (e.later) { e.net = 2; e.later(); }
-      if (paused) {
-        const say = (e.tell = () => { if (e.tell !== say) return; e.tell = null; fire(this, "play"); if (was[READY] < 3) fire(this, "waiting"); });
-        task(say);
-        playing.add(this);
-      }
-      if (!paused && was[READY] > 2 && !e.plays.length && !e.due) return Promise.resolve();
-      return new Promise((ok, no) => { e.plays.push([ok, no]); });
+      if (media("quiet", 0) || barred(this)) {
+        if (this.paused) return Promise.reject(err("NotAllowedError", "play() failed because " + refusal + "first. https://goo.gl/xX8pDD"));
+      } else unwatch(e);
+      e.auto = true;
+      return play(this);
     },
-    pause() { pause(this, " by a call to pause(). https://goo.gl/LdLk22"); },
+    pause() { unwatch(of(this)); pause(this, byCall); },
     fastSeek(t) { this.currentTime = t; },
   });
+  function play(el) {
+    const e = of(el);
+    if (e.error && e.error.code === 4) return Promise.reject(err("NotSupportedError", e.error.message));
+    const was = state(el), paused = el.paused;
+    if (e.live) media("play", idOf(el)); else e.wants = true;
+    if (e.later) { e.net = 2; e.later(); }
+    if (paused) {
+      const say = (e.tell = () => { if (e.tell !== say) return; e.tell = null; fire(el, "play"); if (was[READY] < 3) fire(el, "waiting"); });
+      task(say);
+      playing.add(el);
+    }
+    if (!paused && was[READY] > 2 && !e.plays.length && !e.due) return Promise.resolve();
+    return new Promise((ok, no) => { e.plays.push([ok, no]); });
+  }
   // Those that may play: one that is taken out of the page stops.
   const playing = new Set();
   let looks = false;
@@ -678,6 +727,7 @@
       e.vol = v;
       if (e.live) media("volume", idOf(this), v, this.muted);
       tell(this, "volumechange");
+      louder(this, e);
     }],
     muted: [function () { const e = of(this); return e.muted === null ? this.hasAttribute("muted") : e.muted; }, function (v) {
       const e = of(this);
@@ -686,6 +736,7 @@
       if (was === e.muted) return;
       if (e.live) media("volume", idOf(this), e.vol, e.muted); else media("muted", idOf(this), e.muted);
       tell(this, "volumechange");
+      louder(this, e);
     }],
     defaultMuted: [function () { return this.hasAttribute("muted"); }, function (v) { this.toggleAttribute("muted", !!v); }],
     defaultPlaybackRate: [function () { return of(this).usual; }, function (v) {
@@ -800,7 +851,12 @@
   });
 
   // begin1 plays an element that is to begin by itself.
-  const begin1 = (el, e) => { if (el.hasAttribute("autoplay") && el.paused && !e.auto) { e.auto = true; el.play().catch(() => {}); } };
+  const begin1 = (el, e) => {
+    if (!el.hasAttribute("autoplay") || !el.paused || e.auto || barred(el)) return;
+    if (mute(el) && media("may", 0) !== FREE) { watch(el, e); return; }
+    e.auto = true;
+    play(el).catch(() => {});
+  };
 
   // From the player and the page: something happened to an element.
   return Object.assign((el, type, msg) => {
@@ -859,5 +915,6 @@
       for (const [ok] of l) ok();
       if (!el.paused) settle(e); // what the event had asked for
     }
+    if (type === "playing" || type === "pause" || type === "ended") heeds();
   }, { handles });
 })

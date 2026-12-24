@@ -129,7 +129,8 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 		u.RawQuery = vals.Encode(charset)
 		return u.String(), nil
 	}
-	post = &FormSubmission{URL: abs, Method: http.MethodPost, Referrer: p.Referral(abs, form).Referrer, Origin: p.initiator()}
+	from := p.Referral(abs, form)
+	post = &FormSubmission{URL: abs, Method: http.MethodPost, Referrer: from.Referrer, Origin: from.Origin, From: from}
 	same := func(s string) string { return s }
 	var b strings.Builder
 	switch strings.ToLower(attr("enctype")) {

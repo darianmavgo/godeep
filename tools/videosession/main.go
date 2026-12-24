@@ -211,7 +211,7 @@ func inGomium(ctx context.Context, target string, done <-chan string) error {
 			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, addr)
 		}}
 	th := panel.Theme(color.NRGBA{R: 0x2b, G: 0x2d, B: 0x31, A: 255}, color.NRGBA{G: 0xbc, B: 0xd7, A: 255}, color.NRGBA{G: 0xbc, B: 0xd7, A: 255}, nil, nil)
-	win := gomiumgio.New(th, gomiumgio.Options{Fetcher: f, Close: func() {}}, target)
+	win := gomiumgio.New(th, gomiumgio.Options{FreeSound: true, Fetcher: f, Close: func() {}}, target)
 	var router input.Router
 	var ops op.Ops
 	for ctx.Err() == nil {

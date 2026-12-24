@@ -18,6 +18,7 @@ import (
 	"godeep/apps/gomium"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/engagement"
 	"godeep/pkg/web/fetch"
 )
 
@@ -35,6 +36,7 @@ type Window struct {
 	fetcher   *fetch.Fetcher
 	stopCache func() <-chan struct{} // nil: nothing is kept on disk
 	windows   *content.Windows       // the tabs as scripts know them
+	scores    *engagement.Index      // of the sites where the user plays media
 	tabs      []*Tab
 	cur       int
 	opened    int // tabs opened from the shown one since it was shown
@@ -85,6 +87,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		}
 	})
 	w.windows.AllowPopups = opt.AllowPopups
+	w.scores = engagement.New(opt.Store)
 	w.loadBrowserData()
 	w.tabs = []*Tab{newTab(w, nil)}
 	if target != "" {
@@ -167,6 +170,9 @@ func (w *Window) openTabFrom(from content.Referral, target string, show bool) {
 		return
 	}
 	t := newTab(w, nil)
+	if from.Origin != "" {
+		t.openedBy(w.tab())
+	}
 	w.place(t, show)
 	if target != "" {
 		t.navigateFrom(from, target, true)
