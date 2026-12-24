@@ -638,17 +638,12 @@ func (e *engine) gridContentWidth(n *dom.Node, st *css.Style, cbW float64, least
 	if len(items) == 0 {
 		return 0
 	}
-	tracks, colNames := parseGridTemplate(st.GridTemplateCols, -1, st.ColGap, st.FontSize)
-	rows, rowNames := parseGridTemplate(st.GridTemplateRows, -1, st.RowGap, st.FontSize)
-	areas := parseGridAreas(st.GridTemplateAreas)
-	placed, cols, _ := e.placeGridItems(items, areas, gridLinesOf(len(tracks), colNames, areas, false), gridLinesOf(len(rows), rowNames, areas, true), st.GridAutoFlow)
-	tracks = padTracks(tracks, cols, parseGridTracks(st.GridAutoCols, -1, 0, st.FontSize))
+	tmpl := readTemplate(st.GridTemplateCols, -1, st.ColGap, st.FontSize)
+	placed, lines, _, cols, _ := e.gridOf(n, st, items, nil, tmpl, nil)
+	tracks := padTracks(tmpl.tracks, cols, parseGridTracks(st.GridAutoCols, -1, 0, st.FontSize))
 	room := gridRoom{size: -1, least: least}
 	needMost, needLeast := sharesNeeded(tracks, room)
-	shares := make([]gridShare, len(placed))
-	for i, p := range placed {
-		shares[i] = e.gridShareOf(p.node, p.colStart, p.colSpan, cbW, needMost, needLeast)
-	}
+	shares := e.columnShares(placed, lines, st.ColGap, cbW, needMost, needLeast)
 	sum, count := 0.0, 0
 	for _, w := range sizeGridTracks(tracks, shares, st.ColGap, room) {
 		if w >= 0 {
@@ -721,44 +716,81 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 	if heightSet {
 		roomH = specH
 	}
-	rows, rowNames := parseGridTemplate(st.GridTemplateRows, roomH, st.RowGap, st.FontSize)
-	if len(items) == 0 && len(rows) == 0 {
+	sub := e.subs[n]
+	var subCols, subRows *subAxis
+	if sub != nil {
+		subCols, subRows = sub.cols, sub.rows
+		b.shares = true
+	}
+	colGap, rowGap := subCols.gapOf(st.ColGap, st.HasColGap), subRows.gapOf(st.RowGap, st.HasRowGap)
+	rowTmpl := readTemplate(st.GridTemplateRows, roomH, rowGap, st.FontSize)
+	if len(items) == 0 && len(rowTmpl.tracks) == 0 && subRows == nil {
 		return 0
 	}
-	cols, colNames := parseGridTemplate(st.GridTemplateCols, contentW, st.ColGap, st.FontSize)
-	areas := parseGridAreas(st.GridTemplateAreas)
-	placed, ncols, nrows := e.placeGridItems(items, areas, gridLinesOf(len(cols), colNames, areas, false), gridLinesOf(len(rows), rowNames, areas, true), st.GridAutoFlow)
-	cols = padTracks(cols, ncols, parseGridTracks(st.GridAutoCols, contentW, 0, st.FontSize))
-	rows = padTracks(rows, nrows, parseGridTracks(st.GridAutoRows, roomH, 0, st.FontSize))
+	colTmpl := readTemplate(st.GridTemplateCols, contentW, colGap, st.FontSize)
+	placed, colLines, rowLines, ncols, nrows := e.gridOf(n, st, items, sub, colTmpl, rowTmpl)
+	var autoCols, autoRows []gridTrack // those of a subgrid come out as wide as what is in them, until the grid says
+	if subCols == nil {
+		autoCols = parseGridTracks(st.GridAutoCols, contentW, 0, st.FontSize)
+	}
+	if subRows == nil {
+		autoRows = parseGridTracks(st.GridAutoRows, roomH, 0, st.FontSize)
+	}
+	cols, rows := padTracks(colTmpl.tracks, ncols, autoCols), padTracks(rowTmpl.tracks, nrows, autoRows)
+	subs := make([]*subgrid, len(placed))
+	for i := range placed {
+		subs[i] = subOf(&placed[i], colLines, rowLines, colGap, rowGap)
+		if subs[i] != nil && e.subs == nil {
+			e.subs = map[*dom.Node]*subgrid{}
+		}
+		if subs[i] != nil {
+			e.subs[placed[i].node] = subs[i]
+		}
+	}
 
 	// Columns. What is in them only matters to those that go by it.
 	stretch := st.JustifyContent == "" || st.JustifyContent == "normal"
 	ask := slices.ContainsFunc(cols, func(t gridTrack) bool {
 		return t.minKind != sizeFixed || t.maxKind != sizeFixed && t.maxKind != sizeFlex
 	})
-	columns := gridRoom{size: contentW, stretch: stretch}
-	most, least := sharesNeeded(cols, columns)
-	shares := make([]gridShare, len(placed))
-	for i, p := range placed {
-		shares[i] = gridShare{start: p.colStart, span: p.colSpan}
+	var colW, colX []float64
+	if subCols != nil && subCols.at != nil {
+		first, last := subCols.ends(st, subCols.end[subCols.span-1], false)
+		colX, colW = subCols.tracks(contentX, colGap, first, last)
+	} else {
+		columns := gridRoom{size: contentW, stretch: stretch}
+		var shares []gridShare
 		if ask {
-			shares[i] = e.gridShareOf(p.node, p.colStart, p.colSpan, contentW, most, least)
+			most, least := sharesNeeded(cols, columns)
+			shares = e.columnShares(placed, colLines, colGap, contentW, most, least)
+		} else {
+			for _, p := range placed {
+				shares = append(shares, gridShare{start: p.colStart, span: p.colSpan})
+			}
+		}
+		colW = sizeGridTracks(cols, shares, colGap, columns)
+		colX = placeGridTracks(colW, contentX, contentW, colGap, st.JustifyContent)
+	}
+	for i, p := range placed {
+		if s := subs[i]; s != nil && s.cols != nil {
+			s.cols.settle(colX, colW, p.colStart)
 		}
 	}
-	colW := sizeGridTracks(cols, shares, st.ColGap, columns)
-	colX := placeGridTracks(colW, contentX, contentW, st.ColGap, st.JustifyContent)
 
 	// Rows whose height doesn't depend on what is in them are known already.
 	var known []float64
 	knownAt := func(p *gridPlaced) float64 {
-		h := st.RowGap * float64(p.rowSpan-1)
+		if subRows != nil {
+			return -1
+		}
+		h := rowGap * float64(p.rowSpan-1)
 		for _, t := range rows[p.rowStart : p.rowStart+p.rowSpan] {
 			if !(t.minKind == sizeFixed && t.maxKind == sizeFixed) && !(heightSet && t.maxKind == sizeFlex) {
 				return -1
 			}
 		}
 		if known == nil {
-			known = sizeGridTracks(rows, nil, st.RowGap, gridRoom{size: roomH})
+			known = sizeGridTracks(rows, nil, rowGap, gridRoom{size: roomH})
 		}
 		for _, v := range known[p.rowStart : p.rowStart+p.rowSpan] {
 			h += max(v, 0)
@@ -782,23 +814,42 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			h = p.box.Margin[0] + p.box.H + p.box.Margin[2]
 		}
 		heights[i] = gridShare{start: p.rowStart, span: p.rowSpan, auto: h, min: h, max: h}
+		if s := subs[i]; s != nil && s.rows != nil && p.box != nil { // what is in it asks instead
+			heights[i].auto, heights[i].min, heights[i].max = 0, 0, 0
+			for _, share := range p.box.rowsAsked {
+				share.start += p.rowStart
+				heights = append(heights, share)
+			}
+			continue
+		}
 		if b := p.box; b != nil && !b.Anon && (b.Style.Overflow == "hidden" || b.Style.MinHeight.Unit != css.UnitAuto) && (b.Style.Height.Unit == css.UnitAuto || b.Style.Height.Unit == css.UnitPercent) {
 			least, _ := heightLimits(b, -1) // its content doesn't hold it open
 			heights[i].auto = min(h, max(least, b.Pad[0]+b.Pad[2]+b.BorderW[0]+b.BorderW[2])+b.Margin[0]+b.Margin[2])
 		}
 	}
+	if subRows != nil && subRows.at == nil {
+		first, last := subRows.ends(st, contentW, true)
+		for _, share := range append(heights, gridShare{span: subRows.span}) {
+			b.rowsAsked = append(b.rowsAsked, subRows.widen(share, rowGap, first, last))
+		}
+	}
 	size := func(room float64) (at, tall []float64, sum float64) {
+		if subRows != nil && subRows.at != nil {
+			first, last := subRows.ends(st, contentW, true)
+			at, tall = subRows.tracks(contentY, rowGap, first, last)
+			return at, tall, spanOf(at, tall, 0, subRows.span)
+		}
 		how := st.AlignContent
 		normal := how == "" || how == "normal"
-		tall = sizeGridTracks(rows, heights, st.RowGap, gridRoom{size: room, stretch: normal})
+		tall = sizeGridTracks(rows, heights, rowGap, gridRoom{size: room, stretch: normal})
 		if room < 0 {
 			how = ""
 		}
-		at = placeGridTracks(tall, contentY, room, st.RowGap, how)
+		at = placeGridTracks(tall, contentY, room, rowGap, how)
 		return at, tall, spanOf(at, tall, 0, len(rows))
 	}
 	rowY, rowH, total := size(roomH)
-	if l := st.MinHeight; !heightSet && l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
+	if l := st.MinHeight; !heightSet && subRows == nil && l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
 		least, _ := css.Resolve(l, st.FontSize, 0)
 		if st.BoxSizing == "border-box" {
 			pad := resolveSides(st.Padding, st.FontSize, contentW)
@@ -810,11 +861,17 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 	}
 
 	b.GridCols, b.gridRows = colW, rowH
-	if !heightSet { // it may be stretched
-		b.tracks = &tracks{size: rowH, gap: st.RowGap, how: st.AlignContent, share: rowShares(rows)}
+	if !heightSet && subRows == nil { // it may be stretched
+		b.tracks = &tracks{size: rowH, gap: rowGap, how: st.AlignContent, share: rowShares(rows)}
 	}
 	for i := range placed {
 		p := &placed[i]
+		if s := subs[i]; s != nil && s.rows != nil {
+			s.rows.settle(rowY, rowH, p.rowStart)
+			area := spanOf(rowY, rowH, p.rowStart, p.rowSpan)
+			p.box = e.layoutGridItem(b, p, st, left(p), contentY, spanOf(colX, colW, p.colStart, p.colSpan), area)
+			heights[i].max = area
+		}
 		child := p.box
 		if child == nil {
 			continue
@@ -889,6 +946,9 @@ func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room
 	}
 	before, after := p.st.Margin[3].Unit == css.UnitAuto, p.st.Margin[1].Unit == css.UnitAuto
 	stretch := !before && !after && (how == "" || how == "stretch")
+	if s := e.subs[p.node]; s != nil && s.cols != nil {
+		stretch = true
+	}
 	w := room
 	if !stretch && p.st.Width.Unit == css.UnitAuto {
 		ml, _ := marginUsed(p.st.Margin[3], p.st.FontSize, room)

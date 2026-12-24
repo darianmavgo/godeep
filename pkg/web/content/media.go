@@ -1400,6 +1400,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		}
 	}()
 	show := func(im *yuv.Image) error {
+		defer im.Free()
 		pl.mu.Lock()
 		defer pl.mu.Unlock()
 		if pl.gen != gen || im.At+20*time.Millisecond < from {

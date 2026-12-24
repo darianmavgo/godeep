@@ -915,6 +915,7 @@
       return received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });
     }
     if (/^(connect|trace|track)$/i.test(req.method)) throw new TypeError("'" + req.method + "' HTTP method is unsupported.");
+    if (req.cache === "only-if-cached" && req.mode !== "same-origin") throw new TypeError("'only-if-cached' can be set only with 'same-origin' mode");
     if (req.mode === "no-cors" && !/^(GET|HEAD|POST)$/.test(req.method)) throw new TypeError("'" + req.method + "' is unsupported in no-cors mode.");
     const body = req._body ? await take(req) : null;
     if (sig && sig.aborted) throw abortReasonOf(sig);
@@ -935,7 +936,7 @@
       fetches.set(id, { resolve, reject, cleanup, url, net: null, timing: { by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, JSON.stringify(Object.fromEntries(req.headers)),
-        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect);
+        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache);
       if (res === false || res === null) {
         fetches.delete(id);
         if (cleanup) cleanup();

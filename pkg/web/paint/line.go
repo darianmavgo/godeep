@@ -87,6 +87,9 @@ func (p painter) run(ln *layout.Line, r *layout.Run) {
 	}
 	if r.X <= p.maxX+ln.H && r.X+r.W+ln.H >= p.minX {
 		skia.DrawText(p.dst, r.Face.Scaled(p.s), r.Text, r.X*p.s, math.Round((ln.Baseline-r.Rise+p.offY)*p.s), p.ink(r.Color))
+		if o := r.Stroke; o != nil {
+			skia.StrokeText(p.dst, r.Face.Scaled(p.s), r.Text, r.X*p.s, (ln.Baseline-r.Rise+p.offY)*p.s, o.Width*p.s, p.ink(o.Color))
+		}
 		if m := r.Emphasis; m != nil {
 			ink := r.Color
 			if m.HasColor {

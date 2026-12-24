@@ -1713,8 +1713,10 @@
       },
     });
   }
-  define(g, "localStorage", makeStorage("local"));
-  define(g, "sessionStorage", makeStorage("session"));
+  for (const [k, kind] of [["localStorage", "local"], ["sessionStorage", "session"]]) {
+    if (host("opaque")) Object.defineProperty(g, k, { get() { _int.__boxed("read", k, "Window"); }, enumerable: true, configurable: true });
+    else define(g, k, makeStorage(kind));
+  }
 
   // ---- Blob / File / FileReader / FormData --------------------------------
   class Blob {
@@ -2468,14 +2470,35 @@
     configurable: true, enumerable: true,
   });
   if (host("hasParent")) {
+    // The tab's own location, for a document of another site: it can be sent
+    // elsewhere, not read.
+    const lead = (v, over) => {
+      let to;
+      try { to = new URL(String(v), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to navigate: '" + v + "' is not a valid URL.", "SyntaxError"); }
+      if (!host("windowLead", to, !!over)) throw new DOMException("The current window does not have permission to navigate the target frame to '" + to + "'.", "SecurityError");
+    };
+    const replace = (v) => lead(v, true);
+    const away = new Proxy({ __proto__: null }, {
+      get(_, k) {
+        if (k === "replace") return replace;
+        if (typeof k === "symbol" || k === "then") return undefined;
+        throw new DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
+      },
+      set(_, k, v) {
+        if (k !== "href") throw new DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
+        lead(v);
+        return true;
+      },
+    });
     const parentWin = {
       postMessage(data, targetOrigin, transfer) {
         if (targetOrigin && typeof targetOrigin === "object") { transfer = targetOrigin.transfer; targetOrigin = targetOrigin.targetOrigin; }
         host("parentPostMessage", _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer), String(targetOrigin || "*"));
       },
     };
-    const front = () => _int.__front(parentWin, { __proto__: null, postMessage: parentWin.postMessage });
-    const parent = front(), top = front();
+    const topWin = Object.defineProperty({ postMessage: parentWin.postMessage }, "location", { get: () => away, set: (v) => lead(v), enumerable: true });
+    const front = (at) => _int.__front(at, { __proto__: null, postMessage: parentWin.postMessage });
+    const parent = front(host("nested") ? parentWin : topWin), top = front(topWin);
     define(g, "parent", parent);
     define(g, "top", host("nested") ? top : parent);
     _int.__parentWindow = () => parent;

@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -31,7 +30,7 @@ func TestOwnNameWhereItIsWanted(t *testing.T) {
 		case "accounts.google.com/":
 			_, _ = w.Write([]byte(`<!doctype html><script src="http://static.test/own.js"></script><img src="http://static.test/own.png"><iframe src="http://frame.test/own"></iframe><iframe srcdoc="<p>x"></iframe>` + tell))
 		case "frame.test/own", "site.test/":
-			_, _ = w.Write([]byte(`<!doctype html><script src="http://static.test` + strings.TrimSuffix(r.URL.Path, "own") + `in.js"></script>` + tell))
+			_, _ = w.Write([]byte(`<!doctype html><script src="http://static.test` + r.URL.Path + `in.js"></script>` + tell))
 		case "site.test/sent":
 			http.Redirect(w, r, "http://accounts.google.com/", http.StatusFound)
 		case "accounts.google.com/said", "frame.test/said", "site.test/said":
@@ -69,6 +68,7 @@ func TestOwnNameWhereItIsWanted(t *testing.T) {
 		"accounts.google.com/":     fetch.GomiumUserAgent,
 		"accounts.google.com said": "true,undefined,true,",
 		"static.test/own.js":       fetch.GomiumUserAgent,
+		"static.test/ownin.js":     fetch.GomiumUserAgent,
 		"static.test/own.png":      fetch.GomiumUserAgent,
 		"frame.test/own":           fetch.GomiumUserAgent,
 		"frame.test said":          "true,undefined,true,",

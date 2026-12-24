@@ -61,7 +61,7 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 	}
 	switch name {
 	case "grid-template-columns", "grid-template-rows":
-		if !strings.HasSuffix(st.Display, "grid") {
+		if !strings.HasSuffix(st.Display, "grid") || strings.HasPrefix(v, "subgrid") {
 			break
 		}
 		if b := p.boxIndex().Box(n); b != nil {

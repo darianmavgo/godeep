@@ -56,7 +56,11 @@ type Request struct {
 	// answer that is kept already, or a failure before it, they are not called.
 	OnHead func(*Response)
 	OnBody func([]byte) error
-	keep   int64 // for the cache
+	keep   int64       // for the cache
+	asks   http.Header // whether what is kept is still the newest
+	// Cache is a script's choice, as in fetch(): "no-store", "reload", "no-cache",
+	// "force-cache" or "only-if-cached"; "" or "default" for others.
+	Cache string
 }
 
 // ErrTooLong is that a body is longer than Request.MaxLength.
@@ -96,6 +100,7 @@ type reqMeta struct {
 	// (Get with no referrer) or a form submission (Mode "navigate").
 	navigation bool
 	referrer   string
+	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
 }
 
@@ -124,7 +129,7 @@ func (e *StatusError) Error() string {
 }
 
 // Fetcher performs HTTP(S) requests with Go's standard library net/http,
-// optional cap.Net dialing, an in-memory subresource cache, and a persistent
+// optional cap.Net dialing, a subresource cache (kept.go), and a persistent
 // RFC 6265 cookie jar.
 type Fetcher struct {
 	Client        *http.Client
@@ -141,6 +146,8 @@ type Fetcher struct {
 	ReadLocal func(ctx context.Context, path string) ([]byte, error)
 	// OpenLocal opens a file: URL's file; nil: the host's os.Open.
 	OpenLocal func(ctx context.Context, path string) (fs.File, error)
+	// Keeper, if set, keeps what the cache in memory does for the next run.
+	Keeper Keeper
 	// DisableCache turns off the in-memory subresource cache and the
 	// de-duplication of concurrent identical subresource GETs.
 	DisableCache bool
@@ -446,7 +453,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					jar.SetCookiesInPartition(r2.URL, partition, cs)
 				}
 			}
-			if meta.crossing != nil {
+			if meta.crossing != nil && !(meta.asks && resp.StatusCode == http.StatusNotModified) {
 				if err := meta.crossing.answered(resp); err != nil {
 					_ = resp.Body.Close()
 					return nil, err
@@ -640,6 +647,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		navigation:        isUserNavigation(r, mode),
 		referrer:          r.Referrer,
 		crossing:          newCrossing(r, mode),
+		asks:              r.asks != nil,
 	}
 	if meta.crossing != nil {
 		meta.omitCredentials = false // it says so for each hop
@@ -658,6 +666,16 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 			hreq.Header.Add(k, v)
 		}
 	}
+	for k, v := range r.asks {
+		hreq.Header[k] = v
+	}
+	switch strings.ToLower(r.Cache) {
+	case "no-store", "reload":
+		setDefault(hreq.Header, "Pragma", "no-cache")
+		setDefault(hreq.Header, "Cache-Control", "no-cache")
+	case "no-cache":
+		setDefault(hreq.Header, "Cache-Control", "max-age=0")
+	}
 	if r.Referrer != "" && hreq.Header.Get("Referer") == "" {
 		if ref := ReferrerHeader(r.Referrer, u); ref != "" {
 			hreq.Header.Set("Referer", ref)
@@ -675,6 +693,9 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		defer resp.Body.Close()
 	}
 
+	if r.asks != nil && resp.StatusCode == http.StatusNotModified {
+		return f.head(meta, resp), nil
+	}
 	if r.OnHead != nil && r.OnBody != nil {
 		return f.stream(r, meta, resp)
 	}
@@ -709,6 +730,12 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		return res, &StatusError{URL: finalURL, Status: resp.StatusCode}
 	}
 	return res, nil
+}
+
+func setDefault(h http.Header, k, v string) {
+	if h.Get(k) == "" {
+		h.Set(k, v)
+	}
 }
 
 func normalizeHTTPProto(proto string) string {
