@@ -10,6 +10,7 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/forms"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -441,6 +442,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return nil, nil
 		}
 		n.SetAttr(k, v)
+		if k == "value" {
+			n.State &^= dom.Typed
+		}
 		if k == "id" || k == "name" {
 			d.names[toStr(arg(2))] = struct{}{}
 		}
@@ -724,6 +728,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return compareDocumentPosition(n, node(1)), nil
 	case "matches", "closest", "qs", "qsa":
 		selStr := toStr(arg(1))
+		if strings.Contains(selStr, ":valid") || strings.Contains(selStr, ":invalid") || strings.Contains(selStr, ":user-") {
+			top := n
+			for top.Parent != nil {
+				top = top.Parent
+			}
+			forms.Mark(top)
+		}
 		sels, ok := d.selCache[selStr]
 		if !ok {
 			var err error
@@ -927,6 +938,20 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "scrollSize":
 		w, h := d.scrollSize(n)
 		return []any{w, h}, nil
+	case "flaws": // whether a control is checked, what is wrong with it, the message and a second line
+		if !forms.Checked(n) {
+			return []any{false, 0, "", ""}, nil
+		}
+		f := forms.Flaws(n)
+		text, sub := forms.Message(n, f)
+		return []any{true, int(f), text, sub}, nil
+	case "setCustom":
+		if n.State&dom.Custom != 0 != (arg(1) == true) {
+			n.State ^= dom.Custom
+			n.MarkStyle(dom.StyleAttr)
+			d.attrChanged(n, "class")
+		}
+		return nil, nil
 	case "computed":
 		if pseudo := toStr(arg(2)); pseudo != "" {
 			return d.host.ComputedPart(n, pseudo, toStr(arg(1))), nil

@@ -682,7 +682,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		st.ColorScheme = strings.ToLower(strings.TrimSpace(strVal(propColorScheme)))
 	}
 	st.UsedDarkScheme = resolveUsedDarkScheme(st.ColorScheme, dark)
-	if st.UsedDarkScheme != parent.UsedDarkScheme {
+	// Only the page's own scheme changes the colour that text starts with: below
+	// the root it is inherited, as in Chromium.
+	if st.UsedDarkScheme != parent.UsedDarkScheme && (n.Tag == "html" || n.Parent == nil) {
 		black := color.NRGBA{A: 255}
 		white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 		if st.UsedDarkScheme && st.Color == black {
