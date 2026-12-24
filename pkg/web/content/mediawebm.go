@@ -39,7 +39,7 @@ func (b *mediaBuffer) appendWebM(data []byte) error {
 		}
 		at = next
 		if !had && len(d.Tracks()) > 0 {
-			if failed = b.pl.refused(d.Tracks()); failed != nil {
+			if failed = errors.Join(b.pl.refused(d.Tracks()), b.fits(d.Tracks())); failed != nil {
 				break
 			}
 			b.start(d.Tracks(), d.Duration())
@@ -48,6 +48,9 @@ func (b *mediaBuffer) appendWebM(data []byte) error {
 			to := b.of(s.Track)
 			if to == nil {
 				continue
+			}
+			if len(order) == 0 {
+				b.place(s.Decode)
 			}
 			decode := s.Decode + b.offset
 			if decode < 0 {
@@ -60,6 +63,7 @@ func (b *mediaBuffer) appendWebM(data []byte) error {
 				data: all[s.Offset : s.Offset+int64(s.Size) : s.Offset+int64(s.Size)]})
 		}
 	}
+	b.inside = d.Rebase(at)
 	if at > int64(len(all)) {
 		b.skip, at = at-int64(len(all)), int64(len(all))
 	}
@@ -68,6 +72,7 @@ func (b *mediaBuffer) appendWebM(data []byte) error {
 		b.pending = nil
 	}
 	for _, t := range order {
+		lead(got[t], got[order[0]][0].show)
 		if err := b.of(t).insertRuns(got[t]); err != nil {
 			return err
 		}

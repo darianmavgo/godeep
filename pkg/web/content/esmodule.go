@@ -2,14 +2,12 @@ package content
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 
-	"godeep/pkg/web/dom"
 	"godeep/pkg/web/v8/ast"
 )
 
@@ -38,29 +36,38 @@ type moduleWalk struct {
 	p     *Page
 	ctx   context.Context
 	from  fetchFrom
-	names moduleNames
+	names *moduleNames
+	base  *url.URL
 
 	mu   sync.Mutex
 	seen map[string]bool
 	left int
 	done chan struct{} // closed when all is there, or something failed
 	over bool
+	err  error
+}
+
+// failure is why the walk failed, once it is done; nil if it did not.
+func (w *moduleWalk) failure() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.err
 }
 
 // walkModules starts a walk; finished must be called once its roots are named.
 func (p *Page) walkModules(nonce string) *moduleWalk {
 	p.ensureModuleLoader()
-	return &moduleWalk{p: p, ctx: p.loading(), names: p.moduleNames(), seen: map[string]bool{}, left: 1, done: make(chan struct{}),
+	return &moduleWalk{p: p, ctx: p.loading(), names: &p.names, base: p.Base, seen: map[string]bool{}, left: 1, done: make(chan struct{}),
 		from: p.fromModule(nonce)}
 }
 
-// fetchImports downloads what the module src at modURL needs. The channel is
-// closed when it can run, or when it can't. Only the page's goroutine may call
+// fetchImports downloads what the module src at modURL needs. The walk is
+// done when it can run, or when it can't. Only the page's goroutine may call
 // it.
-func (p *Page) fetchImports(src, modURL, nonce string) <-chan struct{} {
+func (p *Page) fetchImports(src, modURL, nonce string) *moduleWalk {
 	w := p.walkModules(nonce)
 	p.spawn(func(context.Context) { w.root(src, modURL) })
-	return w.done
+	return w
 }
 
 // root names the module src at modURL as the only one the walk starts with.
@@ -120,7 +127,8 @@ func (w *moduleWalk) want(address, kind string) {
 
 func (w *moduleWalk) follow(address string, f *moduleFile) {
 	for _, r := range f.imports {
-		if u := w.names.resolve(address, r.Specifier); u != "" {
+		// The engine tells of a name that means nothing.
+		if u, err := w.names.resolve(address, r.Specifier, w.base); err == nil {
 			w.want(u, r.Type)
 		}
 	}
@@ -136,7 +144,7 @@ func (w *moduleWalk) finished(err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.left--; (w.left == 0 || err != nil) && !w.over {
-		w.over = true
+		w.over, w.err = true, err
 		close(w.done)
 	}
 }
@@ -162,7 +170,9 @@ func (w *moduleWalk) file(address, kind string) *moduleFile {
 	get := func(context.Context) {
 		defer close(f.done)
 		start := time.Now()
-		b, err := w.p.fetchSubresource(w.ctx, address, "script", w.from, "*/*")
+		from := w.from
+		from.integrity = w.names.integrityOf(address)
+		b, err := w.p.fetchSubresource(w.ctx, address, "script", from, "*/*")
 		f.src, f.err, f.dur = string(b), err, time.Since(start)
 		if err == nil && kind == "" {
 			f.imports = importsOf(f.src)
@@ -197,7 +207,12 @@ func (p *Page) ensureModuleLoader() {
 	}
 	p.modules.m = map[string]*moduleFile{}
 	p.Runtime.DocumentURL = p.URL
-	p.loadImportMaps()
+	p.Runtime.InlineBase = func() string {
+		if p.Base != nil {
+			return p.Base.String()
+		}
+		return p.URL
+	}
 	p.Runtime.SetModuleLoader(
 		func(address, kind string) (string, error) {
 			if p.skipExternalScripts {
@@ -220,7 +235,7 @@ func (p *Page) ensureModuleLoader() {
 			}
 		},
 		func(baseName, moduleName string) (string, error) {
-			return p.moduleNames().resolve(baseName, moduleName), nil
+			return p.names.resolve(baseName, moduleName, p.Base)
 		},
 	)
 	p.Runtime.PrepareModule = func(address, kind string, ready func()) {
@@ -271,81 +286,6 @@ func (p *Page) moduleLoaded(moduleName string, src string, err error, dur time.D
 	})
 	p.ScriptsRun++
 	return src, nil
-}
-
-func (p *Page) loadImportMaps() {
-	if p.Doc == nil {
-		return
-	}
-	p.Doc.Walk(func(n *dom.Node) {
-		if n.Type != dom.TypeElement || n.Tag != "script" {
-			return
-		}
-		if !strings.EqualFold(strings.TrimSpace(n.Get("type")), "importmap") {
-			return
-		}
-		var im struct {
-			Imports map[string]string `json:"imports"`
-		}
-		if err := json.Unmarshal([]byte(n.TextContent()), &im); err == nil && len(im.Imports) > 0 {
-			if p.importMap == nil {
-				p.importMap = make(map[string]string, len(im.Imports))
-			}
-			for k, v := range im.Imports {
-				p.importMap[k] = v
-			}
-		}
-	})
-}
-
-// moduleNames is what the names of modules mean on a page.
-type moduleNames struct {
-	imports map[string]string // the import map
-	base    *url.URL
-}
-
-func (p *Page) moduleNames() moduleNames { return moduleNames{p.importMap, p.Base} }
-
-// resolve gives the address of the module that spec names in the one at baseName.
-func (m moduleNames) resolve(baseName, spec string) string {
-	spec = strings.TrimSpace(spec)
-	if spec == "" {
-		return ""
-	}
-	if len(m.imports) > 0 {
-		if mapped, ok := m.imports[spec]; ok && mapped != "" {
-			spec = mapped
-		} else {
-			// Longest prefix match for trailing-slash importmap entries (e.g. "@pkg/": "https://.../").
-			bestLen := 0
-			bestMapped := ""
-			for k, v := range m.imports {
-				if strings.HasSuffix(k, "/") && strings.HasPrefix(spec, k) && len(k) > bestLen {
-					bestLen = len(k)
-					bestMapped = v + spec[len(k):]
-				}
-			}
-			if bestMapped != "" {
-				spec = bestMapped
-			}
-		}
-	}
-	su, err := url.Parse(spec)
-	if err != nil {
-		return spec
-	}
-	if su.IsAbs() {
-		return su.String()
-	}
-	if baseName != "" && !strings.HasPrefix(baseName, "<") {
-		if bu, err := url.Parse(baseName); err == nil && bu.Scheme != "" {
-			return bu.ResolveReference(su).String()
-		}
-	}
-	if m.base != nil {
-		return m.base.ResolveReference(su).String()
-	}
-	return spec
 }
 
 // executeESModule evaluates a module script. modURL is its URL, or a name

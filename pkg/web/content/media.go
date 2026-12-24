@@ -79,6 +79,7 @@ type mediaSample struct {
 	track       *mp4.Track
 	decode, end time.Duration // of decoding: end is where the next one begins
 	show        time.Duration
+	lead        time.Duration // how much earlier a range that it begins does: the sound's or the picture's first of the same segment
 	key         bool
 	data        []byte
 }
@@ -92,8 +93,9 @@ type mediaBuffer struct {
 	offset  time.Duration
 	webm    *webm.Demuxer // of a WebM stream
 	skip    int64         // bytes still to come that nobody needs
-	fed     bool          // something was appended
-	mate    *mediaBuffer  // the sound, if the segments have both
+	appending
+	fed  bool         // something was appended
+	mate *mediaBuffer // the sound, if the segments have both
 
 	// Guarded by pl.mu:
 	track   *mp4.Track
@@ -353,7 +355,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			}
 		}
 		return none, nil
-	case "add", "file", "load", "duration", "eos":
+	case "add", "file", "load", "duration", "eos", "latest":
 		pl := h.sources[id]
 		if pl == nil {
 			return none, errors.New("the MediaSource is closed")
@@ -363,6 +365,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			h.last++
 			mime := strings.TrimSpace(strings.ToLower(args[2].Str()))
 			b := &mediaBuffer{pl: pl, audio: strings.HasPrefix(mime, "audio/"), webm: demuxerFor(mime)}
+			b.group, b.mime, b.codecs = &frameGroup{}, mime, codecsOf(mime)
 			h.bufs[h.last] = b
 			pl.notes.add("format %.120q", mime)
 			pl.mu.Lock()
@@ -417,41 +420,63 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		case "eos":
 			pl.mu.Lock()
 			pl.eos = on(2)
-			if pl.eos {
-				for _, b := range pl.bufs {
-					if n := len(b.samples); n > 0 {
-						pl.duration = max(pl.duration, b.samples[n-1].end)
-					}
+			if pl.eos && !on(3) {
+				if _, end := pl.latest(); end > 0 || pl.duration >= 0 {
+					pl.duration = end
 				}
 			}
 			pl.wake.Broadcast()
 			pl.mu.Unlock()
+		case "latest":
+			pl.mu.Lock()
+			shown, end := pl.latest()
+			pl.mu.Unlock()
+			return list([]time.Duration{shown, end})
 		}
 		return none, nil
-	case "changeType", "append", "remove", "abort", "offset", "buffered", "drop":
+	case "changeType", "append", "parse", "remove", "abort", "offset", "window", "mode", "buffered", "drop":
 		b := h.bufs[id]
 		if b == nil {
 			return none, errors.New("the SourceBuffer was removed")
 		}
 		switch op {
 		case "changeType":
-			b.pending, b.skip, b.init, b.webm = nil, 0, nil, demuxerFor(args[2].Str())
+			b.stop()
+			b.mime = args[2].Str()
+			b.init, b.webm, b.codecs = nil, demuxerFor(b.mime), codecsOf(b.mime)
 			b.pl.notes.add("format from now on %.120q", args[2].Str())
 		case "append":
 			data := bytes(2)
+			if err := b.room(len(data)); err != nil {
+				return none, err
+			}
+			b.staged = append([]byte(nil), data...)
+		case "parse":
+			data := b.staged
+			b.staged = nil
 			err := b.append(data)
+			if err != nil { // once, as the element fails with it
+				err = b.explain(err)
+				if p.mediaLog != nil {
+					p.mediaLog("video: " + err.Error())
+				}
+			}
 			if !b.fed || err != nil {
 				b.fed = true
 				b.pl.notes.add("%s: append of %d bytes: %v", b.kind(), len(data), errOr(err, "ok"))
 			}
-			return none, err
-		case "abort":
-			b.pending, b.skip = nil, 0
-		case "offset":
-			b.offset = seconds(num(2))
-			if b.mate != nil {
-				b.mate.offset = b.offset
+			if err != nil {
+				return none, err
 			}
+			return fill(value.FromBool(b.started), value.FromNumber(b.offset.Seconds()))
+		case "abort":
+			b.stop()
+		case "offset":
+			return value.FromBool(b.setOffset(seconds(num(2)))), nil
+		case "window":
+			b.setWindow(seconds(num(2)), seconds(num(3)))
+		case "mode":
+			return value.FromBool(b.setMode(on(2))), nil
 		case "remove":
 			b.remove(seconds(num(2)), seconds(num(3)))
 			if b.mate != nil {
@@ -459,10 +484,11 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			}
 		case "buffered":
 			b.pl.mu.Lock()
-			r := b.buffered()
+			all := []*mediaBuffer{b}
 			if b.mate != nil {
-				r = overlap(r, b.mate.buffered())
+				all = append(all, b.mate)
 			}
+			r := b.pl.common(all)
 			b.pl.mu.Unlock()
 			return list(r)
 		case "drop":
@@ -618,6 +644,8 @@ func (p *Page) mediaType(t string) string {
 		switch {
 		case webm && (strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "mp4a")):
 			return ""
+		case strings.HasPrefix(mime, "audio/") && (c == "vp8" || c == "vp8.0" || c == "vp9" || strings.HasPrefix(c, "vp09.") || strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "av01")):
+			return ""
 		case c == "opus", webm && (c == "vorbis" || c == "vp8" || c == "vp8.0"):
 		case webm && (c == "vp9" || strings.HasPrefix(c, "vp09.00.")):
 			if p.videoDecoder == nil || p.noVP9 {
@@ -654,7 +682,9 @@ func (p *Page) mediaCodec(c string) bool {
 // demuxerFor is what takes a stream of the type apart, nil for MP4.
 func demuxerFor(mime string) *webm.Demuxer {
 	if _, kind, _ := strings.Cut(strings.ToLower(strings.TrimSpace(mime)), "/"); strings.HasPrefix(kind, "webm") {
-		return webm.NewDemuxer(nil, 0)
+		d := webm.NewDemuxer(nil, 0)
+		d.Strict = true
+		return d
 	}
 	return nil
 }
@@ -732,6 +762,10 @@ func (b *mediaBuffer) append(data []byte) error {
 				b.pending = nil
 				return err
 			}
+			if err := b.fits(f.Tracks); err != nil {
+				b.pending = nil
+				return err
+			}
 			b.init = init
 			b.start(f.Tracks, f.Duration)
 		case "moof":
@@ -778,6 +812,17 @@ func (b *mediaBuffer) fragment(moof, mdat []byte) error {
 	if err != nil {
 		return err
 	}
+	first := forever
+	if b.group != nil {
+		for _, t := range f.Tracks {
+			for _, s := range t.Samples {
+				first = min(first, s.Show)
+			}
+		}
+		if first < forever {
+			b.place(first)
+		}
+	}
 	for _, t := range f.Tracks {
 		b := b.of(t)
 		if b == nil || len(t.Samples) == 0 {
@@ -791,6 +836,9 @@ func (b *mediaBuffer) fragment(moof, mdat []byte) error {
 			add[i].track = track
 		}
 		if len(add) > 0 {
+			if first < forever {
+				lead(add, first+b.offset)
+			}
 			if err := b.insert(add, add[len(add)-1].end); err != nil {
 				return err
 			}
@@ -802,6 +850,7 @@ func (b *mediaBuffer) fragment(moof, mdat []byte) error {
 // start takes an initialization segment's streams.
 func (b *mediaBuffer) start(tracks []*mp4.Track, length time.Duration) {
 	pl := b.pl
+	b.started = true
 	pl.mu.Lock()
 	defer pl.mu.Unlock()
 	if pl.duration < 0 { // the page did not say
@@ -814,7 +863,7 @@ func (b *mediaBuffer) start(tracks []*mp4.Track, length time.Duration) {
 			if _, _, _, err := openSound(t); err != nil {
 				continue
 			}
-			b.mate = &mediaBuffer{pl: pl, audio: true, offset: b.offset}
+			b.mate = &mediaBuffer{pl: pl, audio: true, offset: b.offset, appending: b.appending}
 			pl.bufs = append(pl.bufs, b.mate)
 		}
 		if to := b.of(t); to != nil {
@@ -837,6 +886,9 @@ func (b *mediaBuffer) of(t *mp4.Track) *mediaBuffer {
 
 // insert puts samples in place of what is there until to.
 func (b *mediaBuffer) insert(add []mediaSample, to time.Duration) error {
+	if add = b.inWindow(add); len(add) == 0 {
+		return nil
+	}
 	size := 0
 	for i := range add {
 		size += len(add[i].data)
@@ -923,7 +975,11 @@ func (b *mediaBuffer) buffered() []time.Duration {
 	for _, s := range b.samples {
 		n := len(b.ranges)
 		if n == 0 || s.decode > end+gapAllowed {
-			b.ranges = append(b.ranges, s.show, s.show)
+			from := s.show - s.lead
+			if n > 0 {
+				from = max(from, b.ranges[n-1])
+			}
+			b.ranges = append(b.ranges, from, s.show)
 			n += 2
 		}
 		b.ranges[n-2] = min(b.ranges[n-2], s.show)
@@ -933,18 +989,23 @@ func (b *mediaBuffer) buffered() []time.Duration {
 	return b.ranges
 }
 
-// buffered is what all streams have. A stream that ended has all until the
+// buffered is what all streams have.
+func (pl *mediaPlayer) buffered() []time.Duration { return pl.common(pl.bufs) }
+
+// common is what all of bufs have. A stream that ended has all until the
 // longest one's end.
-func (pl *mediaPlayer) buffered() []time.Duration {
+func (pl *mediaPlayer) common(bufs []*mediaBuffer) []time.Duration {
 	var out []time.Duration
 	var most time.Duration
 	for _, b := range pl.bufs {
 		if r := b.buffered(); len(r) > 0 {
-			most = max(most, r[len(r)-1])
+			if most = max(most, r[len(r)-1]); pl.duration >= 0 {
+				most = min(most, pl.duration)
+			}
 		}
 	}
-	for i, b := range pl.bufs {
-		r := append([]time.Duration(nil), b.buffered()...)
+	for i, b := range bufs {
+		r := pl.within(b.buffered())
 		if pl.eos && len(r) > 0 {
 			r[len(r)-1] = most
 		}
@@ -1083,7 +1144,7 @@ func (pl *mediaPlayer) readyAt(t time.Duration) int {
 		return 2
 	}
 	if pl.eos && len(r) > 0 && t >= r[len(r)-1] {
-		return 2
+		return 4
 	}
 	return 1
 }
@@ -1140,6 +1201,14 @@ func (p *Page) fireMedia(h *mediaHost, id int, typ, msg string) {
 	})
 }
 
+// begin is that it is known what plays. pl.mu is held.
+func (pl *mediaPlayer) begin() {
+	pl.ready = 1
+	if video := pl.stream(false); video != nil && video.track != nil {
+		pl.size = image.Pt(video.track.Width, video.track.Height)
+	}
+}
+
 func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	pl.mu.Lock()
 	now := pl.now()
@@ -1186,10 +1255,6 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	}
 	resting := pl.resting
 	fed := pl.fed
-	var track mp4.Track
-	if video != nil && video.track != nil {
-		track = *video.track
-	}
 	pl.mu.Unlock()
 	if resting && pl.node != nil && pl.node.Get("poster") != "" {
 		shown = false // the poster stays until it plays
@@ -1204,14 +1269,18 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		}
 	}
 
+	known := was < 1 && ready >= 1
+	if known {
+		pl.mu.Lock()
+		pl.begin()
+		pl.mu.Unlock()
+	}
 	if (ready > 0 || lengthSet) && duration != pl.toldLength {
 		pl.toldLength = duration
 		fire("durationchange")
 	}
-	if was < 1 && ready >= 1 {
-		pl.ready = 1
+	if known {
 		if video != nil {
-			pl.size = image.Pt(track.Width, track.Height)
 			fire("resize")
 		}
 		fire("loadedmetadata")
@@ -1497,6 +1566,9 @@ func (b *mediaBuffer) has(t time.Duration) bool {
 // the first one if t is just before it; -1 if there is none.
 func (b *mediaBuffer) keyBefore(t time.Duration) int {
 	i := b.after(t + time.Nanosecond)
+	if i < len(b.samples) && b.samples[i].key && b.samples[i].show-b.samples[i].lead <= t+time.Millisecond && (i == 0 || b.samples[i].decode > b.samples[i-1].end+gapAllowed) {
+		return i
+	}
 	for i--; i >= 0; i-- {
 		if b.samples[i].key && b.samples[i].show <= t {
 			return i
