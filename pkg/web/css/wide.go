@@ -38,6 +38,7 @@ var initials = map[propID]string{
 	propVisibility: "visible", propPointerEvents: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
+	propLineCap: "butt", propLineJoin: "miter", propMiterLimit: "4", propDashArray: "none", propDashOffset: "0px", propFillRule: "nonzero",
 }
 
 var initialDecls = func() map[propID]*declParsed {
@@ -56,6 +57,7 @@ var wideShorthands = func() map[string][]string {
 	m := map[string][]string{
 		"font":       {"font-size", "font-weight", "font-style", "font-family", "line-height"},
 		"background": {"background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y"},
+		"mask":       maskProps, "-webkit-mask": maskProps,
 	}
 	for name, all := range motionLonghands {
 		m[name], m["-webkit-"+name] = all, all
@@ -93,6 +95,16 @@ func inheritProp(st, from *Style, id propID) {
 		st.BG.X, st.BG.Right = from.BG.X, from.BG.Right
 	case propBGY:
 		st.BG.Y, st.BG.Bottom = from.BG.Y, from.BG.Bottom
+	case propMaskImage:
+		st.MaskImage, st.MaskLinear, st.MaskRadial = from.MaskImage, from.MaskLinear, from.MaskRadial
+	case propMaskSize:
+		st.Mask.Fit, st.Mask.W, st.Mask.H = from.Mask.Fit, from.Mask.W, from.Mask.H
+	case propMaskRepeat:
+		st.Mask.OnceX, st.Mask.Once = from.Mask.OnceX, from.Mask.Once
+	case propMaskX:
+		st.Mask.X, st.Mask.Right = from.Mask.X, from.Mask.Right
+	case propMaskY:
+		st.Mask.Y, st.Mask.Bottom = from.Mask.Y, from.Mask.Bottom
 	case propOpacity:
 		st.Opacity = from.Opacity
 	case propDisplay:

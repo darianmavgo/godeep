@@ -145,9 +145,14 @@ type Step struct {
 func (st Step) Frames(name string) []Frame {
 	return st.framesOf(name, func() *keyframes {
 		var from *keyframes
-		for _, c := range st.s.rs.frames { // the last one counts
-			if c.r.frames.name == name && (c.media < 0 || st.s.mediaOn[c.media]) {
-				from = c.r.frames
+		for _, of := range []*Styler{st.s, st.s.outer, st.rec.shadow} { // :host may use what is inside
+			if of == nil || from != nil {
+				continue
+			}
+			for _, c := range of.rs.frames { // the last one counts
+				if c.r.frames.name == name && (c.media < 0 || of.mediaOn[c.media]) {
+					from = c.r.frames
+				}
 			}
 		}
 		return from
@@ -193,19 +198,20 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 		parent = Initial()
 	}
 	s.hits = s.hits[:0]
-	idx := &s.rs.main
+	idx, part := &s.rs.main, 0
 	switch st.Pseudo {
 	case "::before":
-		idx = &s.rs.before
+		idx, part = &s.rs.before, 1
 	case "::after":
-		idx = &s.rs.after
+		idx, part = &s.rs.after, 2
 	}
-	s.match(idx, n)
+	s.match(idx, n, nil)
+	s.reach(n, st.rec, part)
 	rules := make([]*Rule, 0, len(s.hits)+1)
 	for _, c := range s.hits {
 		rules = append(rules, c.r)
 	}
-	rules = append(rules, &Rule{Decls: decls, Origin: OriginAuthor, Spec: [3]int{0xffff, 0xffff, 0xffff}, place: unlayered})
+	rules = append(rules, &Rule{Decls: decls, Origin: OriginOuter, Spec: [3]int{0xffff, 0xffff, 0xffff}, place: unlayered})
 	root := s.rootFont
 	if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
 		root = RootFontSize

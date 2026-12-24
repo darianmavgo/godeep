@@ -207,6 +207,7 @@
       if (list.some((l) => l.cb === cb && l.capture === capture)) return;
       const entry = { cb, capture, once: !!o.once, passive: !!o.passive, removed: false };
       list.push(entry);
+      if (type === "slotchange") _int.__wantSlots();
       if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));
     }
     removeEventListener(type, cb, opts) {

@@ -168,6 +168,22 @@ func expandBackground(val string, imp bool, order *int, out *[]Decl) {
 	}
 }
 
+var maskProps = []string{"mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y"}
+
+// expandMask emits the longhands of the mask shorthand.
+func expandMask(val string, imp bool, order *int, out *[]Decl) {
+	if strings.Contains(val, "var(") {
+		for _, name := range maskProps {
+			emit(name, bgWhole+val, imp, order, out)
+		}
+		return
+	}
+	p := splitBackground(val)
+	for i, v := range []string{p.image, p.size, p.repeat, p.x, p.y} {
+		emit(maskProps[i], v, imp, order, out)
+	}
+}
+
 // bgWhole marks the value of a longhand that is all of a background shorthand.
 const bgWhole = "\x00"
 
@@ -183,15 +199,15 @@ func bgPart(id propID, val string) string {
 	switch id {
 	case propBackgroundColor:
 		return p.color
-	case propBackgroundImage:
+	case propBackgroundImage, propMaskImage:
 		return p.image
-	case propBGSize:
+	case propBGSize, propMaskSize:
 		return p.size
-	case propBGRepeat:
+	case propBGRepeat, propMaskRepeat:
 		return p.repeat
-	case propBGX:
+	case propBGX, propMaskX:
 		return p.x
-	case propBGY:
+	case propBGY, propMaskY:
 		return p.y
 	}
 	return val

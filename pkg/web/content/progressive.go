@@ -399,7 +399,11 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 			j.maskStyles = append(j.maskStyles, st)
 		}
 	}
-	p.Doc.Walk(func(n *dom.Node) {
+	var visit func(n *dom.Node)
+	visit = func(n *dom.Node) {
+		if n.ShadowRoot != nil {
+			n.ShadowRoot.Walk(visit)
+		}
 		st := p.Styles[n]
 		if st == nil {
 			return
@@ -407,7 +411,8 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 		addStyle(n, st, true)
 		addStyle(n, st.Before, false)
 		addStyle(n, st.After, false)
-	})
+	}
+	p.Doc.Walk(visit)
 	return jobs
 }
 

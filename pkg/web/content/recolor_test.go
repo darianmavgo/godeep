@@ -45,6 +45,7 @@ func TestRecolor(t *testing.T) {
 		{"cut off", `<div style="width: 40px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">a long line of text</div>`, true},
 		{"flex and grid", `<div style="display: flex">text <b>two</b></div><div style="display: grid">text <b>two</b></div>`, true},
 		{"::before", `<style>#a::before { content: "x" } b::after { content: "y"; display: block }</style><b>two</b>`, true},
+		{"shadow tree", `<style>b { color: red }</style><p id=h></p><script>h.attachShadow({mode: "open"}).innerHTML = "in <b>it</b>"</script>`, true},
 		{"underlined in its own color", `<u style="text-decoration-color: red">two</u>`, true},
 		{"underlined", `<u>two <b>three</b></u>`, false},
 		{"list", `<ul><li>one<li>two</ul>`, false},

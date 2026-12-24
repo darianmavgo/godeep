@@ -105,6 +105,7 @@ func (d *DOM) registerNamed() {
 func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}}
 	d.learn(doc)
+	doc.Walk(func(n *dom.Node) { d.shadows = d.shadows || n.ShadowRoot != nil })
 	r.Register("__dom", d.call)
 	d.registerFast()
 	d.registerNamed()
@@ -500,6 +501,23 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.ID(&dom.Node{Type: dom.TypeComment, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createFragment":
 		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.owner(node(0))}), nil
+	case "shadow": // [id, mode] of a shadow root from the page's markup
+		if n == nil || n.ShadowRoot == nil || n.ShadowRoot.Attr["mode"] == "" {
+			return nil, nil
+		}
+		return []any{d.ID(n.ShadowRoot), n.ShadowRoot.Attr["mode"]}, nil
+	case "slotOf":
+		if s := n.AssignedSlot(); s != nil {
+			return d.ID(s), nil
+		}
+		return nil, nil
+	case "defined": // n has been made a custom element
+		if n != nil && n.State&dom.Defined == 0 {
+			n.State |= dom.Defined
+			n.MarkStyle(dom.StyleAttr)
+			d.changed()
+		}
+		return nil, nil
 	case "attachShadow":
 		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.owner(n.Document()), ShadowHost: n}
 		if n != nil {

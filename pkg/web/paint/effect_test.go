@@ -64,3 +64,38 @@ func TestEffects(t *testing.T) {
 		t.Errorf("blur: %d at the edge, %d inside, %d far away", a, b, far)
 	}
 }
+
+// How dark a black box is behind each mask, as in Chrome.
+func TestMasks(t *testing.T) {
+	icon := image.NewNRGBA(image.Rect(0, 0, 10, 10)) // its left half lets through
+	for y := range 10 {
+		for x := range 5 {
+			icon.SetNRGBA(x, y, color.NRGBA{A: 255})
+		}
+	}
+	for _, c := range []struct {
+		css  string
+		want [4]uint8 // at 2, 7, 12 and 37 along the middle
+	}{
+		{`mask:url(i)`, [4]uint8{0, 255, 0, 255}},
+		{`mask:url(i) no-repeat`, [4]uint8{0, 255, 255, 255}},
+		{`-webkit-mask-image:url(i);mask-size:40px 40px`, [4]uint8{0, 0, 0, 255}},
+		{`mask:url(i) no-repeat right`, [4]uint8{255, 255, 255, 255}},
+		{`mask-image:linear-gradient(to right,#000 25%,transparent 25%)`, [4]uint8{0, 0, 255, 255}},
+		{`mask:none`, [4]uint8{0, 0, 0, 0}},
+	} {
+		doc, err := dom.ParseString(`<body style="margin:0"><div id=m style="width:40px;height:40px;background:#000;` + c.css + `"></div>`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		order := 0
+		styles := css.Apply(doc, css.Parse(css.UserAgent, css.OriginUA, &order))
+		styles[doc.ByID("m")].MaskImg = icon
+		img := Paint(layout.Layout(doc, styles, nil, skia.NewFonts(), 100), 100)
+		for i, x := range [4]int{2, 7, 12, 37} {
+			if got := img.NRGBAAt(x, 5).R; got != c.want[i] {
+				t.Errorf("%s: at %d %d, want %d", c.css, x, got, c.want[i])
+			}
+		}
+	}
+}

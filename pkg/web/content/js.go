@@ -901,6 +901,7 @@ func (p *Page) syncInlineSVGs() {
 		if n == nil {
 			return
 		}
+		p.meetMedia(n)
 		if n.Type == dom.TypeElement && n.Tag == "svg" {
 			st := p.Styles[n]
 			if st != nil && st.Display == "none" {

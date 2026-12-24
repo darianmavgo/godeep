@@ -22,16 +22,19 @@ import (
 // its server takes Range requests (most do); if not it is read whole.
 
 const (
-	fileBlock  = 1 << 20 // the usual mediaFile.step
-	fileBlocks = 12      // kept, the newest
-	fileAhead  = 30 * time.Second
+	fileBlock    = 1 << 20 // the usual mediaFile.step
+	fileBlocks   = 12      // kept, the newest
+	fileAhead    = 30 * time.Second
+	restingFile  = 4 << 20
+	restingAhead = 5 * time.Second
 )
 
 // mediaFile reads a file at a URL. One goroutine uses it.
 type mediaFile struct {
-	get    func(ctx context.Context, header http.Header) (*fetch.Response, error)
+	get    func(ctx context.Context, header http.Header, most int64) (*fetch.Response, error)
 	ctx    context.Context
 	step   int64 // the length of a block
+	most   int64 // give up on a longer file that can't be read in parts; 0: no limit
 	size   int64
 	whole  []byte // all of it, if the server gave that
 	blocks map[int64][]byte
@@ -65,9 +68,9 @@ func (f *mediaFile) block(n int64) ([]byte, error) {
 				return nil, f.ctx.Err()
 			}
 		}
-		res, err = f.get(f.ctx, http.Header{"Range": {fmt.Sprintf("bytes=%d-%d", from, from+f.step-1)}})
+		res, err = f.get(f.ctx, http.Header{"Range": {fmt.Sprintf("bytes=%d-%d", from, from+f.step-1)}}, f.most)
 		var status *fetch.StatusError
-		if err == nil || errors.As(err, &status) {
+		if err == nil || errors.As(err, &status) || errors.Is(err, fetch.ErrTooLong) {
 			break
 		}
 	}
@@ -148,6 +151,9 @@ func (f *mediaFile) all() ([]byte, error) {
 	if f.whole != nil {
 		return f.whole, nil
 	}
+	if f.most > 0 && f.size > f.most {
+		return nil, fetch.ErrTooLong
+	}
 	if f.size > fetch.MaxBody {
 		return nil, fmt.Errorf("a file of this kind can have %d MB, this one has %d", fetch.MaxBody>>20, f.size>>20)
 	}
@@ -158,7 +164,7 @@ func (f *mediaFile) all() ([]byte, error) {
 
 // mediaGetter returns what requests the media at ref for an element: like a
 // picture, a file of another site plays but scripts can't read it.
-func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(context.Context, http.Header) (*fetch.Response, error), error) {
+func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(context.Context, http.Header, int64) (*fetch.Response, error), error) {
 	abs, err := p.Resolve(ref)
 	if err != nil {
 		return nil, err
@@ -177,7 +183,7 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 	mode, omit := from.subresourceCORS(same)
 	referer := fetch.ReferrerForPolicy(from.policy, from.doc.url, u)
 	origin := p.origin
-	return func(ctx context.Context, h http.Header) (*fetch.Response, error) {
+	return func(ctx context.Context, h http.Header, most int64) (*fetch.Response, error) {
 		h.Set("Accept", "*/*")
 		if referer != "" {
 			h.Set("Referer", referer)
@@ -186,7 +192,7 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 			h.Set("Origin", origin)
 		}
 		return p.fetcher.Do(p.withTop(ctx), fetch.Request{Method: http.MethodGet, URL: abs, Header: h,
-			OmitCredentials: omit, InitiatorOrigin: origin, Mode: mode, Dest: dest})
+			OmitCredentials: omit, InitiatorOrigin: origin, Mode: mode, Dest: dest, MaxLength: most})
 	}, nil
 }
 
@@ -248,7 +254,8 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 		}
 		if !pl.running && !pl.closed {
 			gen := pl.gen
-			for !pl.running && !pl.closed && pl.gen == gen {
+			rest := pl.resting
+			for !pl.running && !pl.closed && pl.gen == gen && pl.resting == rest {
 				pl.wake.Wait()
 			}
 			pl.mu.Unlock()
@@ -314,7 +321,10 @@ func (part *filePart) fill(f io.ReaderAt, pl *mediaPlayer, end time.Duration) (b
 		most = maxAudioBuffer
 	}
 	pl.mu.Lock()
-	now := pl.now()
+	now, ahead := pl.now(), fileAhead
+	if pl.resting {
+		ahead, most = restingAhead, restingFile
+	}
 	start := part.t.Seek(now)
 	if start < part.from || start > part.to { // a seek
 		b.samples, b.size, b.ranges = nil, 0, nil
@@ -330,7 +340,7 @@ func (part *filePart) fill(f io.ReaderAt, pl *mediaPlayer, end time.Duration) (b
 	}
 	size, gen := b.size, pl.gen
 	pl.mu.Unlock()
-	if part.to >= len(all) || all[part.to].Decode > now+fileAhead || size >= most {
+	if part.to >= len(all) || all[part.to].Decode > now+ahead || size >= most {
 		return false, nil
 	}
 	// About a second at a time, so that the other stream gets its turn.
