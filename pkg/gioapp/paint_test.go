@@ -106,7 +106,9 @@ func TestPainterLikeAFullDraw(t *testing.T) {
 			case 0:
 				shapes[i] = randomShape(r, b.Max)
 			case 1:
-				shapes = append(shapes[:i], shapes[i+1:]...)
+				if len(shapes) > 1 { // r.IntN(0) panics
+					shapes = append(shapes[:i], shapes[i+1:]...)
+				}
 			case 2:
 				shapes = append(shapes[:i], append([]shape{randomShape(r, b.Max)}, shapes[i:]...)...)
 			case 3:

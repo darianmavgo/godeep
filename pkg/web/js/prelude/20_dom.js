@@ -1779,8 +1779,10 @@
         v = v === null ? "" : String(v);
         if (area) v = v.replace(/\r\n?/g, "\n");
         else if (oneLine.has(this.type)) v = v.replace(/[\r\n]/g, "");
+        const moves = this.value !== v;
         setLive(this, "value", v);
         if (area && this.textContent !== v) D("setText", this[ID], v);
+        if (moves) rawD("setFieldSelection", this[ID], v.length, v.length, false); // the caret goes to the end
         _int.__changed && _int.__changed();
       }, configurable: true },
     defaultValue: { get() { const e = ex(this); return "def" in e ? e.def : this.localName === "textarea" ? this.textContent : this.getAttribute("value") ?? ""; },
@@ -1852,6 +1854,59 @@
     if (by > 0 ? base + to * by1 < v : base + to * by1 > v) return;
     el.value = String(+(base + to * by1).toFixed(10));
   };
+  // The caret and the selection of text fields.
+  const withCaret = new Set(["text", "search", "url", "tel", "password", "textarea"]);
+  const editable = (C, name) => {
+    const typeOf = (el) => { const t = el.type; return inputTypes.has(t) || t === "textarea" ? t : "text"; };
+    const has = (el) => withCaret.has(typeOf(el));
+    const need = (el, what) => { if (!has(el)) throw new DOMException(what + ": The input element's type ('" + typeOf(el) + "') does not support selection.", "InvalidStateError"); };
+    const way = ["forward", "backward"];
+    const read = (el) => rawD("fieldSelection", checkNode(el));
+    const write = (el, from, to, dir) => {
+      const was = read(el), n = el.value.length;
+      to = Math.min(to, n); from = Math.min(from, to);
+      rawD("setFieldSelection", el[ID], from, to, dir === "backward");
+      const now = read(el);
+      if (was[0] !== now[0] || was[1] !== now[1] || was[2] !== now[2]) news(el, true);
+    };
+    const news = (el, select) => {
+      const e = ex(el);
+      if (select && !e.selectNews) { e.selectNews = true; g.setTimeout(() => { e.selectNews = false; el.dispatchEvent(new g.Event("select", { bubbles: true })); }, 0); }
+      if (!e.caretNews) { e.caretNews = true; g.setTimeout(() => { e.caretNews = false; el.dispatchEvent(new g.Event("selectionchange", { bubbles: true })); }, 0); }
+    };
+    const set = "Failed to set the '";
+    defProps(C.prototype, {
+      selectionStart: { get() { checkNode(this); return has(this) ? read(this)[0] : null; }, set(v) { need(this, set + "selectionStart' property on '" + name + "'"); const s = read(this); v = v >>> 0; write(this, v, Math.max(v, s[1]), way[+s[2]]); } },
+      selectionEnd: { get() { checkNode(this); return has(this) ? read(this)[1] : null; }, set(v) { need(this, set + "selectionEnd' property on '" + name + "'"); const s = read(this); write(this, s[0], v >>> 0, way[+s[2]]); } },
+      selectionDirection: { get() { checkNode(this); return has(this) ? way[+read(this)[2]] : null; }, set(v) { need(this, set + "selectionDirection' property on '" + name + "'"); const s = read(this); write(this, s[0], s[1], v); } },
+    });
+    Object.assign(C.prototype, {
+      select() { checkNode(this); if (has(this) || typeOf(this) === "number" || typeOf(this) === "email") write(this, 0, this.value.length); },
+      setSelectionRange(from, to, dir) { need(this, "Failed to execute 'setSelectionRange' on '" + name + "'"); write(this, from >>> 0, to >>> 0, dir); },
+      setRangeText(text, from, to, mode = "preserve") {
+        const what = "Failed to execute 'setRangeText' on '" + name + "'";
+        need(this, what);
+        text = String(text);
+        let [a, b] = read(this);
+        const v = this.value;
+        if (from === undefined) { from = a; to = b; }
+        from >>>= 0; to >>>= 0;
+        if (from > to) throw new DOMException(what + ": The provided start value (" + from + ") is larger than the provided end value (" + to + ").", "IndexSizeError");
+        from = Math.min(from, v.length); to = Math.min(to, v.length);
+        this.value = v.slice(0, from) + text + v.slice(to);
+        const end = from + text.length, by = text.length - (to - from);
+        if (mode === "select") { a = from; b = end; }
+        else if (mode === "start") a = b = from;
+        else if (mode === "end") a = b = end;
+        else {
+          a = a > to ? a + by : a > from ? from : a;
+          b = b > to ? b + by : b > from ? end : b;
+        }
+        write(this, a, b);
+      },
+    });
+  };
+  const inputTypes = new Set(["text", "search", "url", "tel", "password", "email", "number", "date", "time", "month", "week", "datetime-local", "checkbox", "radio", "range", "color", "file", "hidden", "submit", "reset", "button", "image"]);
   const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["minLength", "int", "minlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["list"], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["width", "int"], ["height", "int"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
   valueProp(Input);
   mix(Input, control);
@@ -1860,20 +1915,18 @@
     checked: { get() { checkNode(this); return this.hasAttribute("checked"); }, set(v) { checkNode(this); if (v && this.type === "radio") uncheckGroup(this); setFlag(this, "checked", !!v); } },
     defaultChecked: { get() { return this.hasAttribute("checked"); }, set(v) { this.toggleAttribute("checked", !!v); } },
     indeterminate: { get() { return !!ex(this).indeterminate; }, set(v) { setMixed(this, !!v); } },
-    selectionStart: { get() { return this.value.length; }, set() {} },
-    selectionEnd: { get() { return this.value.length; }, set() {} },
-    selectionDirection: { get() { checkNode(this); return "none"; }, set() {} },
     files: { get() { checkNode(this); return []; } },
     webkitEntries: { get() { checkNode(this); return []; } },
     valueAsDate: { get() { checkNode(this); return null; }, set() { checkNode(this); } },
     valueAsNumber: { get() { return parseFloat(this.value); }, set(v) { this.value = String(v); } },
   });
-  Object.assign(Input.prototype, { select() {}, setSelectionRange() {}, setRangeText() {}, showPicker() {}, stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
+  Object.assign(Input.prototype, { showPicker() {}, stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
   const TextArea = html("HTMLTextAreaElement", ["textarea"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["rows", "int"], ["cols", "int"], ["wrap"], ["maxLength", "int", "maxlength"], ["autocomplete"]]);
   valueProp(TextArea);
   mix(TextArea, control);
-  Object.assign(TextArea.prototype, { select() {}, setSelectionRange() {}, setRangeText() {} });
-  defProps(TextArea.prototype, { selectionStart: { get() { return this.value.length; }, set() {} }, selectionEnd: { get() { return this.value.length; }, set() {} }, type: { get() { return "textarea"; } } });
+  editable(Input, "HTMLInputElement");
+  editable(TextArea, "HTMLTextAreaElement");
+  defProps(TextArea.prototype, { type: { get() { return "textarea"; } } });
   const Button = html("HTMLButtonElement", ["button"], [["name"], ["disabled", "bool"], ["value"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"], ["autofocus", "bool"]]);
   mix(Button, control);
   defProp(Button.prototype, "type", { get() { const t = (this.getAttribute("type") || "submit").toLowerCase(); return ["submit", "reset", "button"].includes(t) ? t : "submit"; }, set(v) { this.setAttribute("type", v); } });
@@ -2877,9 +2930,9 @@
     return !!el && !_int.__userInput(el, "pointer", "click", JSON.parse(initJSON));
   };
   _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
-  _int.__interactKey = (id, typ, key) => {
+  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
-    return !_int.__userInput(el, "key", typ, { key, bubbles: true, cancelable: true, composed: true });
+    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, bubbles: true, cancelable: true, composed: true });
   };
   _int.__interactInput = (id, typ, inputType, hasData, data, cancelable) => {
     const el = wrap(id);

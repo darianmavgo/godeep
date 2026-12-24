@@ -393,6 +393,21 @@ func (d *DOM) call(a []any) (res any, err error) {
 			}
 		}
 		return nil, nil
+	case "fieldSelection", "setFieldSelection": // [from, to, backward] of the text of a field
+		host, ok := d.host.(interface {
+			FieldSelection(*dom.Node) (from, to int, back bool)
+			SetFieldSelection(n *dom.Node, from, to int, back bool)
+		})
+		if !ok {
+			return []any{0, 0, false}, nil
+		}
+		if op == "setFieldSelection" {
+			back, _ := arg(3).(bool)
+			host.SetFieldSelection(n, toInt(arg(1)), toInt(arg(2)), back)
+			return nil, nil
+		}
+		from, to, back := host.FieldSelection(n)
+		return []any{from, to, back}, nil
 	case "selectedText", "innerText":
 		if host, ok := d.host.(interface {
 			SelectedText() string
