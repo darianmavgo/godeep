@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-665 capabilities of 144 drivers and subsystems: 242 confirmed native, 10 seen on Parallels.
+666 capabilities of 144 drivers and subsystems: 242 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -219,6 +219,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | CPU profile and top count short work | 2026-12-23 20:20 | n/a | 2026-12-23 21:02 | Mac, 8a9dcf01: with a spinner page top shows 2.5 to 2.8 of 10 cores busy and the 5 s profile has 12.5 s of samples, 79% under gioapp's painter; a still page 0.1 cores. selftest TestAIC passes. |
 | EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  | 2026-12-21 09:34 | Made EL2 VHE host mode (HCR_EL2.E2H=1, TGE=1) the default on board/applem1 (with godeep.el1 opt-out fallback); 3x board/applem1 tests, nofakes, and go vet pass; running zero-bootargs hwloop remote TestSMP,TestAIC,TestMemBW,TestGoBuild on M1 Pro |
 | Go heap over 4 GB | 2026-12-22 20:56 |  | 2026-12-23 12:50 | On by default: the heap gets all RAM the boot loader reports as usable and nothing has reserved, computed from the device tree at each boot, in up to 9 ranges that the runtime's sbrk moves through. da9175f7 on the Mac: 13.7 GB in 5 ranges, booted on the first try; engine checks and BBC News pass, and build image took 5052 MB from the system, so the second range is used. Firmware, display and boot areas keep 0.6 GB, GoBoot's own region 0.8 GB, the DMA and code regions 0.75 GB. godeep.heap4g keeps the old 4 GB. The last ranges have not been filled yet. |
+| restart once after the panel firmware's crash | 2026-12-24 01:05 |  |  | The kernel restarts the Mac by itself, once, when dcp0 leaves the crash report mprintf_pcc2d_ltm.c:370: only within 25 s, with a note in godeep.db that reads back, nobody typing, clicking or connected, and only if the next start is this same build (a build tried once asks for its try again). A good start clears the note; godeep.noselfrestart turns it off; the probe lines log the counter. Decision, note and build check tested on the PC; the restart itself is not tested on the Mac: needs a bad start (about 1 in 20). |
 | whole machine stalls and resumes | 2026-12-23 06:24 |  |  | Seen once, on b9758fe4: from 02:38:10 to 05:26:57 on 2026-12-23 the Mac didn't answer, then it ran on without a restart. The cores did not stop: a garbage collection waited at mark termination (forEachP), and what allocates presumably waited behind it, while the watchdog was still petted. The hang monitor now names the Ps such a round waits for, or says that all have run it (host tests; in the native build 03892f84 since 11:48, with no hang there so far). Nobody touched the Mac at either time. Needs: the next report, to find the cause. |
 
 ## `board/applem1/smp`
