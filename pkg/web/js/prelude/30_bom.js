@@ -1938,7 +1938,7 @@
   define(g, "getComputedStyle", (el, pseudo) => {
     if (_int.__isFar(el)) return el.ownerDocument.defaultView.getComputedStyle(el, pseudo);
     const id = _int.__idOf ? _int.__idOf(el) : 0;
-    const part = /^::?(before|after)$/i.exec(pseudo || ""), of = part ? "::" + part[1].toLowerCase() : "";
+    const part = /^::?(before|after|backdrop)$/i.exec(pseudo || ""), of = part ? "::" + part[1].toLowerCase() : "";
     const get = (prop) => (id && typeof __dom === "function" ? __dom("computed", id, prop, of) || "" : "");
     const obj = {
       getPropertyValue: (p) => get(String(p)),

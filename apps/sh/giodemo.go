@@ -131,6 +131,11 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 		}); ok {
 			a.Window(ctx, p, win)
 		}
+		if a, ok := app.(interface {
+			OnScreen(context.Context, screenWindow)
+		}); ok {
+			a.OnScreen(ctx, win)
+		}
 		var drop func(wm.Drop) bool
 		if a, ok := app.(interface{ Drop(wm.Drop) bool }); ok {
 			drop = a.Drop

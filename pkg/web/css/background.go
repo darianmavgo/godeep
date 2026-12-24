@@ -297,3 +297,40 @@ func bgTokens(v string) (out []string) {
 	}
 	return out
 }
+
+// FitObject is where a picture of iw by ih stands in the w by h room it has,
+// from the corner of that, as object-fit and object-position have it.
+func (st *Style) FitObject(w, h, iw, ih float64) (x, y, dw, dh float64) {
+	dw, dh = w, h
+	if st == nil || iw <= 0 || ih <= 0 || w <= 0 || h <= 0 {
+		return 0, 0, dw, dh
+	}
+	k := min(w/iw, h/ih)
+	switch st.ObjectFit {
+	case "cover":
+		k = max(w/iw, h/ih)
+	case "contain":
+	case "none":
+		k = 1
+	case "scale-down":
+		k = min(k, 1)
+	default:
+		return 0, 0, dw, dh
+	}
+	dw, dh = iw*k, ih*k
+	if st.ObjectPosition == "" {
+		return (w - dw) / 2, (h - dh) / 2, dw, dh
+	}
+	px, py := bgPosition(st.ObjectPosition)
+	spot := func(s bgSpot, room float64) float64 {
+		at, _ := Resolve(s.at, st.FontSize, 0) // room is less than 0 for a picture that is cut
+		if all, ok := Resolve(s.at, st.FontSize, 1000); ok {
+			at += (all - at) / 1000 * room
+		}
+		if s.end {
+			return room - at
+		}
+		return at
+	}
+	return spot(px, w-dw), spot(py, h-dh), dw, dh
+}

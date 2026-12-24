@@ -2,6 +2,7 @@ package css
 
 import (
 	"hash/maphash"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -37,14 +38,16 @@ type Styler struct {
 	remCache map[*declParsed]*remDecl
 	shared   map[shareKey]*Style // styles by the rules that made them
 
-	filter   ancestorFilter
-	inShadow dom.State // that rules in shadow trees ask for
-	context  bool      // a rule in a shadow tree asks what is around its host
-	outer    *Styler   // of the tree around, if this is for a shadow tree
-	host     *dom.Node
-	ruleSets map[string]*RuleSet // of shadow trees, by their CSS
-	hits     []*crule
-	rules    []*Rule
+	filter     ancestorFilter
+	inShadow   dom.State   // that rules in shadow trees ask for
+	context    bool        // a rule in a shadow tree asks what is around its host
+	containers []*dom.Node // also of shadow trees
+	settling   int         // how many of the elements around got their room only now
+	outer      *Styler     // of the tree around, if this is for a shadow tree
+	host       *dom.Node
+	ruleSets   map[string]*RuleSet // of shadow trees, by their CSS
+	hits       []*crule
+	rules      []*Rule
 
 	gen     uint32
 	mutated []*dom.Node // changed since the last Update, for :has()
@@ -77,6 +80,8 @@ type Result struct {
 	Layout bool
 	// Resized are the elements it is set for.
 	Resized []Move
+	// Nodes are the elements that Changed is of.
+	Nodes []*dom.Node
 	// Elements is how many elements were restyled.
 	Elements int
 }
@@ -128,6 +133,8 @@ type record struct {
 	has               uint64 // which RuleSet.feat.has compounds match
 	need              restyle
 	empty, watched    bool
+	room              *room
+	contains, settle  bool // it is among the containers; it got its room only now
 	gen               uint32
 	// Which conditions about siblings hold (compoundSet.holding), if placedAt
 	// isn't 0: the gen of the trace that found it.
@@ -510,6 +517,11 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		inherited = true
 	}
 	rec.need = restyleNone
+	if rec.settle {
+		rec.settle = false
+		s.settling++
+		defer func() { s.settling-- }()
+	}
 	marks := n.StyleMarks
 	n.StyleMarks = 0
 	if n.ShadowRoot != nil && (all || inherited || marks != 0 || rec.shadowRoot != n.ShadowRoot) {
@@ -534,16 +546,21 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		}
 		old, base, wasBase := rec.style, st, rec.base
 		rec.base = base
+		if s.settling > 0 {
+			wasBase = nil // the style without the room was never shown: nothing moves from it
+		}
 		if s.Animate != nil && (rec.animated || tick || base.Moves()) {
 			st = s.Animate(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0, s: s, rec: rec, parent: parent})
 			st = s.animateParts(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0 || base.Display == "none", s: s, rec: rec}, st)
 			rec.animated = st != base
 		}
 		rec.style = st
+		all = s.contain(n, rec, old) || all
 		s.Styles[n] = st
 		s.res.Elements++
 		if st != old {
 			s.res.Changed = append(s.res.Changed, st)
+			s.res.Nodes = append(s.res.Nodes, n)
 			if base != wasBase && base != st {
 				s.res.Changed = append(s.res.Changed, base) // for the pictures it has
 			}
@@ -630,6 +647,7 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) bool 
 		}
 	}
 	s.res.Changed = append(s.res.Changed, res.Changed...)
+	s.res.Nodes = append(s.res.Nodes, res.Nodes...)
 	s.res.Moves = append(s.res.Moves, res.Moves...)
 	s.res.Turned = append(s.res.Turned, res.Turned...)
 	s.res.Recolored = append(s.res.Recolored, res.Recolored...)
@@ -661,7 +679,7 @@ func (a *Style) inheritEqual(b *Style) bool {
 		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
 		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents && a.UserSelect == b.UserSelect && (a.Selected == b.Selected || a.Selected.bakedEqual(b.Selected) && a.Selected != nil && b.Selected != nil && a.Selected.Background == b.Selected.Background) &&
 		a.Vars.equal(b.Vars)
 }
@@ -671,6 +689,9 @@ func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 	try := func(list []*crule) {
 		for _, c := range list {
 			if c.media >= 0 && !s.mediaOn[c.media] {
+				continue
+			}
+			if c.in != nil && !matchContained(c, n) {
 				continue
 			}
 			if !c.simple {
@@ -786,6 +807,14 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			x ^= x >> 29
 			h += x * 0xbf58476d1ce4e5b9
 		}
+		if s.rs.room {
+			for _, tall := range [2]bool{false, true} {
+				if r := container(n.Up(), "", tall); r != nil {
+					h = (h^math.Float64bits(r.w))*0x100000001b3 ^ math.Float64bits(r.h)
+					r.units = true
+				}
+			}
+		}
 		if n.Tag == "svg" {
 			for _, a := range [2]string{"width", "height"} {
 				if v := n.Get(a); strings.HasSuffix(v, "%") {
@@ -835,7 +864,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		}
 	}
 	if n.Top != 0 {
-		if st.Position != "fixed" {
+		if st.Position != "fixed" && n.Tag != "html" {
 			st.Position = "absolute"
 		}
 		st.Behind = computeStyle(n, st, take(marker, backdrop), "backdrop", s.dark, root, s.remCache)

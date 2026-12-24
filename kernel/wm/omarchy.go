@@ -285,6 +285,23 @@ func (m *Manager) ToggleFullscreen(ctx context.Context, win *Window, mode int) e
 	return m.do(ctx, func() { m.toggleFullscreen(win, mode) })
 }
 
+// SetFullscreen gives win the whole screen, or takes that from it.
+func (w *Window) SetFullscreen(ctx context.Context, on bool) error {
+	return w.m.do(ctx, func() { w.m.setFullscreen(w, on) })
+}
+
+func (m *Manager) setFullscreen(w *Window, on bool) {
+	if on != (w.fullscreen == 2) {
+		m.toggleFullscreen(w, 2)
+	}
+}
+
+// Fullscreen reports whether win has the whole screen.
+func (w *Window) Fullscreen(ctx context.Context) (on bool, err error) {
+	err = w.m.do(ctx, func() { on = w.fullscreen == 2 })
+	return on, err
+}
+
 func (m *Manager) toggleFullscreen(win *Window, mode int) {
 	if win.closed {
 		return

@@ -18,10 +18,10 @@
     leave(el);
     order += 2;
     top.push({ el, kind, invoker, back: g.document.activeElement });
-    setTop(el, order, kind === "dialog" ? 1 : 2);
+    setTop(el, order, kind === "dialog" ? 1 : kind === "full" ? 3 : 2);
   };
   // What left the document, or was closed by its attribute, is out of it.
-  const tidy = () => { for (const t of top.slice()) if (!t.el.isConnected || (t.kind === "dialog" && !t.el.hasAttribute("open")) || (t.kind !== "dialog" && kindOf(t.el) !== t.kind)) leave(t.el); };
+  const tidy = () => { for (const t of top.slice()) if (t.kind === "full" && !t.el.isConnected) { leave(t.el); later(() => tellFull(t.el, t.how, "change")); } else if (!t.el.isConnected || (t.kind === "dialog" && !t.el.hasAttribute("open")) || (t.kind !== "dialog" && t.kind !== "full" && kindOf(t.el) !== t.kind)) leave(t.el); };
   const kindOf = (el) => {
     const v = el.getAttribute("popover");
     if (v === null) return null;
@@ -99,7 +99,7 @@
     }
   };
 
-  const showing = (el) => { const i = at(el); return i >= 0 && top[i].kind !== "dialog"; };
+  const showing = (el) => { const i = at(el); return i >= 0 && top[i].kind !== "dialog" && top[i].kind !== "full"; };
   const show = (el, name, invoker) => {
     tidy();
     const kind = kindOf(el);
@@ -243,12 +243,70 @@
     for (let i = top.length - 1; i >= 0; i--) {
       const { el, kind } = top[i];
       if (kind === "manual") continue;
-      if (kind !== "dialog") hide(el, true);
+      if (kind === "full") _int.__endFullscreen();
+      else if (kind !== "dialog") hide(el, true);
       else if (el.closedBy !== "none") requestClose(el);
       return true;
     }
     return false;
   };
+
+  // The full screen (Fullscreen API). The window makes itself large when it
+  // sees that the page asked, and the event comes when it has, as in Chrome.
+  const __host = g.__host;
+  _int.__hostFull = (what) => __host("fullscreen", what);
+  const fulls = () => top.filter((t) => t.kind === "full");
+  const resized = (f) => {
+    const w = g.innerWidth, h = g.innerHeight;
+    let left = 20;
+    const look = () => { if (--left && g.innerWidth === w && g.innerHeight === h) g.setTimeout(look, 16); else f(); };
+    g.setTimeout(look, 16);
+  };
+  const tellFull = (el, how, what) => _int.__dispatchTo(el.isConnected ? el : g.document, new g.Event(how + "fullscreen" + what, { bubbles: true, composed: true }));
+  _int.__canFull = () => _int.__hostFull("can") === true;
+  _int.__fullElement = (root = g.document) => {
+    tidy();
+    const l = fulls();
+    let el = l.length ? l[l.length - 1].el : null;
+    for (let r; el && (r = el.getRootNode()) !== root; ) el = r.host || null;
+    return el;
+  };
+  // What it asks for comes a moment later: until then the page is as it was.
+  _int.__fullscreen = (el, how) => new Promise((ok, no) => {
+    const refuse = (why) => later(() => { no(new TypeError(why)); later(() => tellFull(el, how, "error")); });
+    tidy();
+    if (!el.isConnected) return refuse("Element is not connected");
+    if (el.localName === "dialog") return refuse("Dialog elements are invalid");
+    if (showing(el)) return refuse("The element is already open as a Popover, and therefore cannot be opened via the fullscreen API.");
+    if (!_int.__canFull()) return refuse("Disallowed by permissions policy");
+    if (!g.navigator.userActivation.isActive) return refuse("Permissions check failed");
+    later(() => {
+      tidy();
+      if (!el.isConnected) return refuse("Element is not connected");
+      const l = fulls();
+      if (l.length && l[l.length - 1].el === el) return ok();
+      enter(el, "full", null);
+      top[top.length - 1].how = how;
+      _int.__hostFull("on");
+      ok();
+      const tell = () => { if (at(el) >= 0) tellFull(el, how, "change"); };
+      if (l.length) later(tell); else resized(tell);
+    });
+  });
+  _int.__exitFullscreen = () => new Promise((ok, no) => {
+    tidy();
+    if (!fulls().length) return later(() => no(new TypeError("Failed to execute 'exitFullscreen' on 'Document': Document not active")));
+    later(() => { end(fulls().slice(-1)); ok(); });
+  });
+  const end = (gone) => {
+    for (const t of gone) leave(t.el);
+    const tell = () => { for (const t of gone) tellFull(t.el, t.how, "change"); };
+    if (fulls().length) return later(tell);
+    _int.__hostFull("off");
+    if (gone.length) resized(tell);
+  };
+  // Escape and the window end all of it.
+  _int.__endFullscreen = () => { tidy(); end(fulls().reverse()); };
   _int.__closeByForm = (id, submitter) => {
     const s = submitter ? wrap(submitter) : null;
     close(wrap(id), s ? s.getAttribute("value") ?? undefined : undefined);

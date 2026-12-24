@@ -148,7 +148,7 @@ func (p *Page) stepMotions() {
 	}
 	p.attachStyleImages(res.Changed)
 	if res.Layout {
-		if !p.layoutAround(&res) {
+		if !p.layoutAround(&res, nil) {
 			p.frameDirty, p.boxDirty = true, true
 			m.cost = (m.cost + time.Since(begun)) / 2
 			return

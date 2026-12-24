@@ -18,6 +18,7 @@ import (
 
 	"godeep/apps/gofar"
 	"godeep/apps/gofar/gofargio"
+	"godeep/apps/sqliter"
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/isp"
 	"godeep/drivers/apple/macaudio"
@@ -102,7 +103,7 @@ func gofarDial(env Env) func(ctx context.Context, networkName, addr string) (net
 	}
 }
 
-func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	opts, err := gofar.ParseCLIArgs(args)
 	if err != nil {
 		return err
@@ -137,6 +138,12 @@ func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 
 	if len(opts.Targets) == 0 && env.OpenGio == nil {
 		return errors.New(gofar.CLIUsage)
+	}
+	// SQLite files are Sqliter's.
+	if len(opts.Targets) == 1 && !strings.Contains(opts.Targets[0], "://") {
+		if _, ok := sqliter.ParseBanquet(opts.Targets[0]); ok {
+			return sqliterCmd(ctx, env, p, opts.Targets)
+		}
 	}
 	target := gofarHome
 	if len(opts.Targets) == 1 {
@@ -237,7 +244,9 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 		Automated:   env.Driven.since,
 	}
 	return open(context.Background(), "GoFar", func(th *material.Theme, close func()) GioApp {
-		return gofargio.New(th, gofargio.Options{
+		app := &gofarApp{}
+		app.Window = gofargio.New(th, gofargio.Options{
+			Fullscreen: &gofargio.Fullscreen{Set: app.setFull, On: app.isFull},
 			Open: func(ctx context.Context, t string) (*gofar.Document, error) {
 				readLocal := func(p string) ([]byte, error) { return read(ctx, p) }
 				t = gofarTarget(t, func(p string) bool { _, err := readLocal(p); return err == nil })
@@ -265,7 +274,38 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			Go:    proc.Kthread,
 			Close: close,
 		}, target)
+		return app
 	})
+}
+
+// gofarApp is GoFar with what it asks of its window on the desktop.
+type gofarApp struct {
+	*gofargio.Window
+	ctx context.Context
+	win screenWindow
+}
+
+// screenWindow is a window that can have the whole screen (*wm.Window).
+type screenWindow interface {
+	SetFullscreen(ctx context.Context, on bool) error
+	Fullscreen(ctx context.Context) (bool, error)
+}
+
+// OnScreen gives it the window, before the first frame.
+func (a *gofarApp) OnScreen(ctx context.Context, win screenWindow) { a.ctx, a.win = ctx, win }
+
+func (a *gofarApp) setFull(on bool) {
+	if a.win != nil {
+		_ = a.win.SetFullscreen(a.ctx, on)
+	}
+}
+
+func (a *gofarApp) isFull() bool {
+	if a.win == nil {
+		return false
+	}
+	on, _ := a.win.Fullscreen(a.ctx)
+	return on
 }
 
 // ispCameraAdapter adapts drivers/apple/isp.Camera to webrtc.CameraSource.

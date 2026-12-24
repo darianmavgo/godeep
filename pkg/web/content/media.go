@@ -117,8 +117,9 @@ type playedSound struct {
 }
 
 type mediaFrame struct {
-	at  time.Duration
-	img *image.NRGBA
+	size image.Point // of the video, which img can be smaller than
+	at   time.Duration
+	img  *image.NRGBA
 }
 
 // mediaPlayer plays one element.
@@ -138,6 +139,7 @@ type mediaPlayer struct {
 	duration  time.Duration // -1: not known
 	eos       bool          // endOfStream, or a whole file
 	lengthSet bool          // the page said how long it is
+	fed       bool          // something was appended since the last progress event
 
 	// The clock: base at since, moving while running.
 	base    time.Duration
@@ -161,7 +163,10 @@ type mediaPlayer struct {
 
 	// Only the page's goroutine:
 	paused, seeking, ended bool
-	seekTold, seekShown    bool // the seeking event was fired; its picture is up
+	seekTold, seekShown    bool        // the seeking event was fired; its picture is up
+	loaded                 bool        // loadeddata was fired
+	size                   image.Point // of the picture that is shown
+	toldProgress           time.Time
 	ready                  int
 	told                   time.Time     // of the last timeupdate
 	toldLength             time.Duration // of the last durationchange
@@ -335,10 +340,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		case "add":
 			h.last++
 			mime := strings.TrimSpace(strings.ToLower(args[2].Str()))
-			b := &mediaBuffer{pl: pl, audio: strings.HasPrefix(mime, "audio/")}
-			if _, kind, _ := strings.Cut(mime, "/"); strings.HasPrefix(kind, "webm") {
-				b.webm = webm.NewDemuxer(nil, 0)
-			}
+			b := &mediaBuffer{pl: pl, audio: strings.HasPrefix(mime, "audio/"), webm: demuxerFor(mime)}
 			h.bufs[h.last] = b
 			pl.notes.add("format %.120q", mime)
 			pl.mu.Lock()
@@ -400,12 +402,15 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			pl.mu.Unlock()
 		}
 		return none, nil
-	case "append", "remove", "abort", "offset", "buffered", "drop":
+	case "changeType", "append", "remove", "abort", "offset", "buffered", "drop":
 		b := h.bufs[id]
 		if b == nil {
 			return none, errors.New("the SourceBuffer was removed")
 		}
 		switch op {
+		case "changeType":
+			b.pending, b.skip, b.init, b.webm = nil, 0, nil, demuxerFor(args[2].Str())
+			b.pl.notes.add("format from now on %.120q", args[2].Str())
 		case "append":
 			data := bytes(2)
 			err := b.append(data)
@@ -486,9 +491,9 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		if pl.ready > 0 || pl.lengthSet {
 			d = length(pl.duration)
 		}
-		var size image.Point
-		if v := pl.stream(false); v != nil && v.track != nil && pl.ready > 0 {
-			size = image.Pt(v.track.Width, v.track.Height)
+		size := pl.size
+		if pl.ready == 0 {
+			size = image.Point{}
 		}
 		return fill(
 			value.FromNumber(pl.now().Seconds()), value.FromBool(pl.paused), value.FromBool(pl.seeking), value.FromBool(pl.ended),
@@ -612,6 +617,14 @@ func (p *Page) mediaCodec(c string) bool {
 		return p.videoDecoder == nil && err == nil && level <= 13 && (len(f) < 4 || f[3] == "08" || f[3] == "10")
 	}
 	return false
+}
+
+// demuxerFor is what takes a stream of the type apart, nil for MP4.
+func demuxerFor(mime string) *webm.Demuxer {
+	if _, kind, _ := strings.Cut(strings.ToLower(strings.TrimSpace(mime)), "/"); strings.HasPrefix(kind, "webm") {
+		return webm.NewDemuxer(nil, 0)
+	}
+	return nil
 }
 
 type readerOf []byte
@@ -796,6 +809,7 @@ func (b *mediaBuffer) insert(add []mediaSample, to time.Duration) error {
 	b.samples = append(b.samples[:i:i], append(add, b.samples[i:]...)...)
 	b.size += size
 	b.ranges = nil
+	b.pl.fed = true
 	b.pl.wake.Broadcast()
 	return nil
 }
@@ -1013,7 +1027,7 @@ func (pl *mediaPlayer) readyAt(t time.Duration) int {
 		switch left := r[i+1] - t; {
 		case left > 2*time.Second || pl.eos && i+2 == len(r) || r[i+1] >= pl.duration-gapAllowed:
 			return 4
-		case left > 200*time.Millisecond:
+		case left > 200*time.Millisecond || pl.running && left > 50*time.Millisecond:
 			return 3
 		}
 		return 2
@@ -1088,6 +1102,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	// The picture for now.
 	shown := false
 	video := pl.stream(false)
+	var picture image.Point
 	for len(pl.frames) > 0 && (pl.frames[0].at <= now || pl.pic == nil || pl.stale || pl.seeking && !pl.seekShown) {
 		if len(pl.frames) > 1 && pl.frames[1].at <= now {
 			pl.dropped++
@@ -1097,10 +1112,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		}
 		f := pl.frames[0]
 		pl.frames = append(pl.frames[:0], pl.frames[1:]...)
-		size := f.img.Rect.Size()
-		if video != nil && video.track != nil && video.track.Width > 0 {
-			size = image.Pt(video.track.Width, video.track.Height)
-		}
+		size := f.size
 		if pl.pic == nil || pl.pic.size != size {
 			pl.pic = &mediaPicture{size: size, pl: pl}
 			p.boxDirty = true
@@ -1108,6 +1120,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 			pl.recycle(pl.pic.frame)
 		}
 		pl.pic.frame = f.img
+		picture = size
 		if !pl.stale { // else it was counted
 			if pl.shown++; pl.shown == 1 {
 				pl.notes.add("first picture: %dx%d, drawn at %dx%d", size.X, size.Y, f.img.Rect.Dx(), f.img.Rect.Dy())
@@ -1118,11 +1131,17 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		break
 	}
 	resting := pl.resting
+	fed := pl.fed
+	var track mp4.Track
+	if video != nil && video.track != nil {
+		track = *video.track
+	}
 	pl.mu.Unlock()
 	if resting && pl.node != nil && pl.node.Get("poster") != "" {
 		shown = false // the poster stays until it plays
 	}
 	if shown {
+		pl.notes.picture(pl.isRunning())
 		if p.picture(pl.node) != image.Image(pl.pic) {
 			p.Replaced[pl.node] = pl.pic
 			p.boxDirty = true
@@ -1132,34 +1151,54 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		}
 	}
 
-	pl.ready = ready
 	if (ready > 0 || lengthSet) && duration != pl.toldLength {
 		pl.toldLength = duration
 		fire("durationchange")
 	}
 	if was < 1 && ready >= 1 {
+		pl.ready = 1
 		if video != nil {
+			pl.size = image.Pt(track.Width, track.Height)
 			fire("resize")
 		}
 		fire("loadedmetadata")
+		return true
 	}
+	if shown && picture != pl.size {
+		pl.size = picture
+		fire("resize")
+	}
+	seeked := pl.seeking && pl.seekTold && ready >= 2 && (video == nil || pl.seekShown || atEnd)
+	if pl.seeking && !seeked || video != nil && pl.pic == nil { // nothing is there until its picture is
+		ready = min(ready, 1)
+	}
+	pl.ready = ready
 	if pl.seeking && !pl.seekTold {
 		pl.notes.add("seek to %.1f s", pl.where().Seconds())
 		pl.seekTold = true
 		fire("seeking")
+		if !pl.paused && was >= 3 {
+			fire("waiting")
+		}
+		return true
 	}
-	if pl.seeking && ready >= 2 && (video == nil || pl.seekShown || atEnd) {
+	if seeked {
 		pl.seeking = false
 		fire("timeupdate", "seeked")
 	}
-	if was < 2 && ready >= 2 {
+	if ready >= 2 && !pl.loaded {
+		pl.loaded = true
 		fire("loadeddata")
 	}
 	if was < 3 && ready >= 3 {
 		fire("canplay")
 	}
-	if was < 4 && ready >= 4 {
-		fire("canplaythrough")
+	if fed && time.Since(pl.toldProgress) >= 350*time.Millisecond {
+		pl.toldProgress = time.Now()
+		pl.mu.Lock()
+		pl.fed = false
+		pl.mu.Unlock()
+		fire("progress")
 	}
 
 	running := pl.isRunning()
@@ -1182,6 +1221,9 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		pl.run(false)
 		pl.notes.add("stalled at %.1f s: %s", now.Seconds(), pl.stock(now))
 		fire("waiting")
+	}
+	if was < 4 && ready >= 4 {
+		fire("canplaythrough")
 	}
 	if running && time.Since(pl.told) >= 250*time.Millisecond {
 		pl.notes.pace(pl)
@@ -1240,6 +1282,10 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 			return nil
 		}
 		want := pl.want
+		size := image.Pt(im.Width, im.Height)
+		if track != nil && track.Width > 0 {
+			size = image.Pt(track.Width, track.Height)
+		}
 		var dst *image.NRGBA
 		if want.X <= 0 || want.Y <= 0 || want.X > 4096 || want.Y > 4096 {
 			want = image.Pt(im.Width, im.Height)
@@ -1258,7 +1304,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		drawVideo(dst, im, &table)
 		pl.mu.Lock()
 		if pl.gen == gen {
-			pl.frames = append(pl.frames, mediaFrame{at: im.At, img: dst})
+			pl.frames = append(pl.frames, mediaFrame{at: im.At, img: dst, size: size})
 		}
 		return nil
 	}
@@ -1319,14 +1365,14 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		}
 		pl.mu.Unlock()
 		next = s.end
-		if d != nil && s.track != track && s.track.Codec != "av01" {
+		if d != nil && s.track != track && (s.track.Codec != "av01" || track.Codec != "av01") {
 			_ = d.Flush(ctx)
 			d.Close()
 			d = nil
 		}
+		track = s.track
 		var err error
 		if d == nil {
-			track = s.track
 			if track.Codec == "av01" {
 				d = newAV1Decoder(show)
 			} else if pl.open != nil {

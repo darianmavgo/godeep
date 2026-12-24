@@ -465,7 +465,7 @@ func (p *Page) EnsureJS() error {
 		if !p.motions.heard || !p.stylesDirty || p.Styles == nil {
 			return false
 		}
-		p.RefreshStyles()
+		p.settleStyles()
 		return true
 	}
 	if err := rt.RunPrelude(); err != nil {
@@ -619,6 +619,36 @@ func (p *Page) useViewport() {
 
 // RefreshStyles recomputes CSS styles from current <style> and <link> elements.
 func (p *Page) RefreshStyles() {
+	for range roomTries {
+		p.refreshStyles()
+		if p.boxDirty || p.lastBox == nil || !p.fitContainers(p.lastBox) {
+			return
+		}
+	}
+}
+
+// roomTries is how often the styles and the layout that depend on each other
+// through container queries are done over, one container in another at most.
+const roomTries = 5
+
+// fitContainers tells the styles how much room root has in the containers. It
+// reports whether some depend on it and have to be done again.
+func (p *Page) fitContainers(root *layout.Box) bool {
+	if p.styler == nil || root == nil || root == p.fitted && !p.refit || len(p.styler.Containers()) == 0 {
+		return false
+	}
+	p.fitted, p.refit = root, false
+	at := layout.BoxesOf(root, p.styler.Containers())
+	return p.styler.Fit(func(n *dom.Node) (w, h float64, ok bool) {
+		b := at[n]
+		if b == nil {
+			return 0, 0, false
+		}
+		return b.ContentW, b.ContentH, true
+	})
+}
+
+func (p *Page) refreshStyles() {
 	styling.Lock()
 	p.useViewport()
 	p.checkSheets()
@@ -642,6 +672,7 @@ func (p *Page) RefreshStyles() {
 		res.Drawn = append(res.Drawn, more.Drawn...)
 		res.Layout = res.Layout || more.Layout
 		res.Resized = append(res.Resized, more.Resized...)
+		res.Nodes = append(res.Nodes, more.Nodes...)
 		res.Elements += more.Elements
 	}
 	if len(res.Moves) > 0 {
@@ -650,20 +681,23 @@ func (p *Page) RefreshStyles() {
 	if res.Elements == 0 {
 		return
 	}
-	p.frameDirty = true
+	around := p.look(&res)
 	p.svgsDirty = true
 	p.attachStyleImages(res.Changed)
 	p.loadStyleImages(res.Changed)
-	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res)) {
+	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res, around)) {
 		// Only paint changed (a background, an opacity), or what is around it
 		// is laid out: keep the layout.
 		rebindBoxStyles(p.lastBox, p.Styles)
 		p.retransform(res.Turned)
 		p.recolor(res.Recolored)
 		p.redraw(res.Drawn)
+		if !p.repaint(around) {
+			p.frameDirty = true
+		}
 		return
 	}
-	p.boxDirty = true
+	p.boxDirty, p.frameDirty = true, true
 }
 
 func svgHasDrawableShapes(n *dom.Node) bool {
@@ -1415,10 +1449,18 @@ func (p *Page) layoutPage(w float64) {
 	styling.Unlock()
 	p.laidOut()
 	p.lastWidth = w
+	if p.roomTry < roomTries && p.fitContainers(p.lastBox) {
+		p.roomTry++
+		defer func() { p.roomTry-- }()
+		if p.RefreshStyles(); p.boxDirty {
+			p.layoutPage(w)
+		}
+	}
 }
 
 // laidOut does what the page needs after a layout.
 func (p *Page) laidOut() {
+	p.refit = true
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
 	p.placeMenu()
@@ -1431,7 +1473,7 @@ func (p *Page) laidOut() {
 // layoutAround brings the layout up to date after the elements in res.Resized
 // got other styles, by laying out only what is around them. It reports false
 // if that isn't enough. In res.Turned it leaves those that are still to do.
-func (p *Page) layoutAround(res *css.Result) bool {
+func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	if p.boxDirty || p.lastBox == nil || p.menu != nil || p.bubble != nil {
 		return false
 	}
@@ -1440,7 +1482,8 @@ func (p *Page) layoutAround(res *css.Result) bool {
 	}
 	styling.Lock()
 	p.useViewport()
-	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized)
+	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
+	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
 	styling.Unlock()
 	p.boxes = nil
 	if !ok || p.boxDirty {
@@ -1456,8 +1499,16 @@ func (p *Page) layoutAround(res *css.Result) bool {
 			return false
 		})
 	})
+	p.shifted += at.Moved(p.lastBox)
 	p.laidOut()
 	return true
+}
+
+// TakeShift is how far down what is in the window has gone since the last
+// call, in a layout that is still the same one.
+func (p *Page) TakeShift() (by float64) {
+	by, p.shifted = p.shifted, 0
+	return by
 }
 
 func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
@@ -1603,11 +1654,20 @@ func (p *Page) view() layout.View {
 	return layout.View{Top: p.scrollY, H: h}
 }
 
-// ComputedStyle returns a computed CSS property string for n.
-func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
+// settleStyles brings the styles up to date for a script that asks for one,
+// which takes a layout if they depend on it.
+func (p *Page) settleStyles() {
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
+	if p.styler != nil && len(p.styler.Containers()) > 0 && (p.boxDirty || p.lastBox == nil) {
+		p.ensureBox()
+	}
+}
+
+// ComputedStyle returns a computed CSS property string for n.
+func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
+	p.settleStyles()
 	st := p.Styles[n]
 	if st == nil {
 		st = css.Initial()
@@ -1631,9 +1691,7 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 // ComputedPart is ComputedStyle for the pseudo-element ::before or ::after of
 // n.
 func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
-	if p.stylesDirty || p.Styles == nil {
-		p.RefreshStyles()
-	}
+	p.settleStyles()
 	st := p.Styles[n].Part(pseudo)
 	if st == nil {
 		if prop == "content" {
@@ -1698,10 +1756,7 @@ func (p *Page) Changed() {
 
 // StyleChanged marks only styles stale (e.g. class/id/style attribute change);
 // RefreshStyles will skip relayout if only paint-only properties changed.
-func (p *Page) StyleChanged() {
-	p.stylesDirty = true
-	p.frameDirty = true
-}
+func (p *Page) StyleChanged() { p.stylesDirty = true }
 
 // StyleChangedNode marks a single element's subtree for incremental style recalc.
 func (p *Page) StyleChangedNode(n *dom.Node) {
@@ -1929,6 +1984,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
+	case "fullscreen":
+		if len(a) > 1 && a[1] != "can" {
+			p.full = p.canFull && a[1] == "on"
+			p.onFull()
+		}
+		return p.canFull, nil
 	case "windowClose":
 		if len(a) < 2 {
 			p.closeWindow()
@@ -2679,13 +2740,20 @@ func (p *Page) ConsumeDOMChanged() bool {
 	if p == nil {
 		return false
 	}
+	stale := p.stylesDirty || p.motions.restyled
+	return p.takeDirty() || stale
+}
+
+// takeDirty is ConsumeDOMChanged for a window that asks for TakeMoved as well:
+// what is in there isn't reported.
+func (p *Page) takeDirty() bool {
 	p.ApplyAsyncImages()
 	p.FlushCanvases()
-	changed := p.frameDirty || p.stylesDirty || p.boxDirty
 	if p.stylesDirty {
 		p.RefreshStyles()
 	}
-	p.frameDirty = false
+	changed := p.frameDirty || p.boxDirty
+	p.frameDirty, p.motions.restyled = false, false
 	if p.boxDirty {
 		p.lastBox = nil // the next LayoutBox lays out again
 		p.boxDirty = false

@@ -74,6 +74,7 @@ type Options struct {
 	Sound               SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
 	SoundDelay          time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
 	VideoDecoder        VideoDecoderFunc                                                  // optional hardware decoder for H.264
+	Fullscreen          bool                                                              // the window can show an element on the full screen
 	MediaLog            func(string)                                                      // told the steps of playback, without names or addresses
 	NoJS                bool                                                              // disable JavaScript execution
 	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
@@ -164,56 +165,57 @@ type Page struct {
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
 
-	devtoolsMu      sync.Mutex
-	fetchMu         sync.Mutex
-	fetchCancels    map[int]context.CancelFunc
-	wsMu            sync.Mutex
-	wsConns         map[int]*ws.Conn
-	swMu            sync.Mutex
-	nextSWID        int
-	sws             map[int]*serviceWorker
-	rtc             *webrtc.Manager
-	sound           SoundFunc
-	soundDelay      time.Duration
-	videoDecoder    VideoDecoderFunc
-	mediaLog        func(string)
-	mediaEls        *mediaHost
-	metMedia        map[*dom.Node]bool // video and audio elements told to media.js
-	newMedia        bool               // some were not told yet
-	webFonts        []webFontSrc       // the @font-face rules, by their number in fonts
-	fontMu          sync.Mutex
-	fontsIn         []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
-	onUpdate        func()   // Options.OnUpdate
-	bindWebRTC      func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
-	media           MediaProvider
-	nextConsoleID   int
-	nextNetworkID   int
-	fonts           *skia.Fonts
-	urlImages       map[string]image.Image
-	cssReferrers    map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
-	attemptedImages map[string]bool        // image refs already fetched/attempted on this Page
-	sheets          sheets
-	fetcher         *fetch.Fetcher
-	store           *settings.Store
-	origin          string
-	respRefPolicy   string // from the document response; <meta name=referrer> overrides it
-	ctx             context.Context
-	cookies         map[string]string
-	localStorage    map[string]string
-	sessionStorage  map[string]map[string]string
-	broadcast       *BroadcastBus
-	win             *Window
-	usedAt          time.Time // the last click or key that no window was opened with
-	everUsed        bool
-	onSpend         func() // tells the page around it that a click is spent
-
 	// turn, in a frame whose scripts and those of the page around it may use
 	// each other, runs something on the goroutine of that page and waits for it.
 	// From its first script on, nothing else may touch the frame. It reports
 	// false if the frame has been taken away before.
-	turn                func(func()) bool
-	noPopups            bool // its sandbox forbids them
-	hidden              bool // see SetHidden
+	turn func(func()) bool
+
+	devtoolsMu          sync.Mutex
+	fetchMu             sync.Mutex
+	fetchCancels        map[int]context.CancelFunc
+	wsMu                sync.Mutex
+	wsConns             map[int]*ws.Conn
+	swMu                sync.Mutex
+	nextSWID            int
+	sws                 map[int]*serviceWorker
+	rtc                 *webrtc.Manager
+	sound               SoundFunc
+	soundDelay          time.Duration
+	videoDecoder        VideoDecoderFunc
+	canFull, full       bool // whether the page can have the full screen, and asks for it
+	mediaLog            func(string)
+	mediaEls            *mediaHost
+	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
+	newMedia            bool               // some were not told yet
+	webFonts            []webFontSrc       // the @font-face rules, by their number in fonts
+	fontMu              sync.Mutex
+	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
+	onUpdate            func()   // Options.OnUpdate
+	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	media               MediaProvider
+	nextConsoleID       int
+	nextNetworkID       int
+	fonts               *skia.Fonts
+	urlImages           map[string]image.Image
+	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
+	attemptedImages     map[string]bool        // image refs already fetched/attempted on this Page
+	sheets              sheets
+	fetcher             *fetch.Fetcher
+	store               *settings.Store
+	origin              string
+	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
+	ctx                 context.Context
+	cookies             map[string]string
+	localStorage        map[string]string
+	sessionStorage      map[string]map[string]string
+	broadcast           *BroadcastBus
+	win                 *Window
+	usedAt              time.Time // the last click or key that no window was opened with
+	everUsed            bool
+	onSpend             func() // tells the page around it that a click is spent
+	noPopups            bool   // its sandbox forbids them
+	hidden              bool   // see SetHidden
 	scroll              scrolling
 	frames              map[*dom.Node]*frame // what the iframes show
 	fitting             bool                 // fitFrames runs
@@ -231,8 +233,12 @@ type Page struct {
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
+	shifted             float64 // TakeShift
 	svgCache            map[*dom.Node]svgState
 	lastBox             *layout.Box
+	fitted              *layout.Box // what the containers have their room from
+	refit               bool        // it changed since
+	roomTry             int         // how often layoutPage has begun again for them
 	lastWidth           float64
 	lastFocused         *dom.Node
 	viewportW           float64
@@ -306,10 +312,17 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	}
 	p.sortPictures()
 	p.showFrames()
-	styling.Lock()
-	p.useViewport()
-	box := layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
-	styling.Unlock()
+	var box *layout.Box
+	for range roomTries {
+		styling.Lock()
+		p.useViewport()
+		box = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+		styling.Unlock()
+		if !p.fitContainers(box) {
+			break
+		}
+		p.refreshStyles()
+	}
 	p.scrollBoxes(box)
 	p.loadWebFonts()
 	return box
@@ -578,6 +591,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sound:               opt.Sound,
 		soundDelay:          opt.SoundDelay,
 		videoDecoder:        opt.VideoDecoder,
+		canFull:             opt.Fullscreen,
 		mediaLog:            opt.MediaLog,
 		media:               opt.Media,
 		origin:              origin,

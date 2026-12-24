@@ -598,7 +598,7 @@ drained:
 	p.stepMotions()
 	framesDirty, framesWait, framesWant := p.tickFrames()
 	playing := p.tickMedia()
-	dirty = p.ConsumeDOMChanged() || imgs || framesDirty
+	dirty = p.takeDirty() || imgs || framesDirty
 	if d, ok := p.Runtime.NextTimer(); ok {
 		nextWait = d
 		more = more || d == 0 // due already: the timers ran out of budget

@@ -53,6 +53,7 @@ var zoomLevels = []float64{0.50, 0.67, 0.75, 0.80, 0.90, 1.00, 1.10, 1.25, 1.50,
 type webState struct {
 	page *content.Page
 	away *awayPage // the page while its tasks run; page is nil then
+	full bool      // the page has the whole window
 	held []heldEvent
 	// What the last run of the page's tasks came to, until a frame has used it.
 	ticked bool
@@ -197,6 +198,7 @@ func (w *Tab) pageOptions(ctx context.Context, view viewSize, f *fetch.Fetcher, 
 		Sound:          w.opt.Sound,
 		SoundDelay:     w.opt.SoundDelay,
 		VideoDecoder:   w.opt.VideoDecoder,
+		Fullscreen:     true,
 		MediaLog:       w.opt.MediaLog,
 		WallClock:      true,
 		DarkMode:       true,
@@ -772,7 +774,7 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 		if ws.box != nil {
 			ws.docW, ws.docH = scrollExtent(ws.box)
 		}
-		if by := at.Moved(ws.box); by != 0 { // what is in the window stays there
+		if by := at.Moved(ws.box) + ws.page.TakeShift(); by != 0 { // what is in the window stays there
 			ws.scrollY = max(0, min(ws.scrollY+by, ws.docH-viewCSSH))
 			ws.scrollTarget += by
 			ws.page.ScrollTo(0, ws.scrollY)
