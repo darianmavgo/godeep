@@ -29,6 +29,17 @@ type Animation struct {
 	Paused          bool
 }
 
+// Whole is how long a takes with all its times, math.MaxInt64 if it has no end.
+func (a *Animation) Whole() time.Duration {
+	if a.Duration <= 0 || a.Count <= 0 {
+		return 0
+	}
+	if d := float64(a.Duration) * a.Count; d < float64(1000*time.Hour) {
+		return time.Duration(d)
+	}
+	return math.MaxInt64
+}
+
 // Transition is a property that goes from one value to another over time.
 type Transition struct {
 	Prop            string

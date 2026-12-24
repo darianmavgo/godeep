@@ -2,6 +2,7 @@ package layout
 
 import (
 	"math"
+	"strings"
 
 	"godeep/pkg/web/dom"
 )
@@ -55,7 +56,18 @@ type Index struct {
 
 	movers map[*dom.Node]*mover // what moves the boxes that don't stay put
 	turned map[*dom.Node]*turning
+	pseudo map[pseudoOf]*dom.Node // the nodes of those with a box
 }
+
+// pseudoOf is a pseudo-element, tag, of an element.
+type pseudoOf struct {
+	host *dom.Node
+	tag  string
+}
+
+// Pseudo is the node that stands in the layout for the pseudo-element tag
+// (::before) of host, nil if that has no box.
+func (ix *Index) Pseudo(host *dom.Node, tag string) *dom.Node { return ix.pseudo[pseudoOf{host, tag}] }
 
 // fragment is the union of the line runs one node made.
 type fragment struct {
@@ -70,7 +82,7 @@ func (f *fragment) add(x0, y0, x1, y1 float64) {
 
 // NewIndex indexes the boxes and line runs below root.
 func NewIndex(root *Box) *Index {
-	ix := &Index{boxes: map[*dom.Node]*Box{}, runs: map[*dom.Node]fragment{}, parts: map[*dom.Node]fragment{}, pieces: map[*dom.Node][][4]float64{}, holder: map[*dom.Node]*Box{}, movers: map[*dom.Node]*mover{}, turned: map[*dom.Node]*turning{}}
+	ix := &Index{boxes: map[*dom.Node]*Box{}, runs: map[*dom.Node]fragment{}, parts: map[*dom.Node]fragment{}, pieces: map[*dom.Node][][4]float64{}, holder: map[*dom.Node]*Box{}, movers: map[*dom.Node]*mover{}, turned: map[*dom.Node]*turning{}, pseudo: map[pseudoOf]*dom.Node{}}
 	var walk func(*Box, *mover, float64)
 	var turn *turning
 	walk = func(b *Box, in *mover, bottom float64) {
@@ -88,6 +100,9 @@ func NewIndex(root *Box) *Index {
 		if b.Node != nil {
 			if _, dup := ix.boxes[b.Node]; !dup {
 				ix.boxes[b.Node] = b
+				if strings.HasPrefix(b.Node.Tag, "::") {
+					ix.pseudo[pseudoOf{b.Node.Parent, b.Node.Tag}] = b.Node
+				}
 				if turn != nil {
 					ix.turned[b.Node] = turn
 				}

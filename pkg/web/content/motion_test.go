@@ -60,6 +60,18 @@ func TestTransitionEvents(t *testing.T) {
 		"animation": {`<script>hear(p, "animationstart", "animationend"); a.style.animation = "k .1s ease 2 50ms both"</script>`,
 			"animationstart:k@50/0 animationend:k@250/0.2"},
 		"endless animation": {`<script>hear(p, "animationstart", "animationend"); a.style.animation = "k 10ms infinite"</script>`, "animationstart:k@0/0"},
+		"each time": {`<script>hear(p, "animationstart", "animationiteration", "animationend"); a.style.animation = "k .1s 3 50ms"</script>`,
+			"animationstart:k@50/0 animationiteration:k@150/0.1 animationiteration:k@250/0.2 animationend:k@350/0.3"},
+		"each time, heard later": {`<script>a.style.animation = "k .4s infinite"; a.offsetWidth; setTimeout(() => hear(p, "animationiteration"), 100)</script>`,
+			"animationiteration:k@400/0.4 animationiteration:k@800/0.8"},
+		"each time, paused": {`<script>hear(p, "animationiteration"); a.style.animation = "k .4s 3"; a.offsetWidth;
+			setTimeout(() => a.style.animationPlayState = "paused", 100); setTimeout(() => a.style.animationPlayState = "running", 300)</script>`,
+			"animationiteration:k@600/0.4 animationiteration:k@1000/0.8"},
+		"pseudo-elements": {`<style>#a { transition: none } #a::before { content: "x"; transition: opacity .1s } #a.on::before { opacity: 0 } #a.on::after { content: ""; animation: k .2s }</style>
+			<script>a.offsetWidth; for (const t of ["transitionend", "animationstart", "animationend"]) p.addEventListener(t, (e) => log.push(e.type + e.pseudoElement + "@" + Math.round((performance.now() - t0) / 10) * 10)); a.className = "on"</script>`,
+			"animationstart::after@0 transitionend::before@100 animationend::after@200"},
+		"computed style of them": {`<style>#a::before { content: "x"; width: 30px; display: block }</style><script>const c = getComputedStyle(a, "::before"); log.push(c.content, c.width, getComputedStyle(a, ":after").content, getComputedStyle(a).width)</script>`,
+			"\\\"x\\\" 30px none 100px"},
 		"animation of what is shown again": {`<script>a.style.animation = "k .1s"; p.className = "gone"; a.offsetWidth; hear(p, "animationend"); setTimeout(() => p.className = "", 200)</script>`,
 			"animationend:k@300/0.1"},
 	} {
@@ -111,6 +123,9 @@ func TestMotionShows(t *testing.T) {
 		{"before it", "", "animation: k .1s linear .1s both", "opacity", []time.Duration{50 * ms, 150 * ms}, []string{"0", "0.5"}},
 		{"not before it", "", "animation: k .1s linear .1s", "opacity", []time.Duration{50 * ms, 150 * ms}, []string{"1", "0.5"}},
 		{"paused", "", "animation: k .1s linear -25ms paused", "opacity", []time.Duration{50 * ms}, []string{"0.25"}},
+		{"fade of ::before", "} #a::before { content: 'x'; transition: opacity .1s linear } #a[style]::before { opacity: 0", "color: red", "opacity", []time.Duration{25 * ms, 100 * ms}, []string{"0.75", "0"}},
+		{"keyframes of ::before", "} #a::before { content: 'x'; animation: k 1s linear infinite", "color: red", "opacity", []time.Duration{0, 250 * ms, 1250 * ms}, []string{"0", "0.25", "0.25"}},
+		{"both of them", "transition: opacity .1s linear } #a::before { content: 'x'; margin-left: 0; animation: three .1s linear infinite", "opacity: 0", "margin-left", []time.Duration{25 * ms, 50 * ms}, []string{"10px", "20px"}},
 		{"important wins", "", "animation: k .1s linear; opacity: .9 !important", "opacity", []time.Duration{50 * ms}, []string{"0.9"}},
 	} {
 		p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", `<!doctype html><style>
@@ -134,7 +149,11 @@ func TestMotionShows(t *testing.T) {
 			}
 			p.Tick()
 			p.LayoutBox(800, nil)
-			if got := p.ComputedStyle(n, c.prop); got != c.want[i] {
+			got := p.ComputedStyle(n, c.prop)
+			if strings.Contains(c.css, "::before") {
+				got = p.ComputedPart(n, "::before", c.prop)
+			}
+			if got != c.want[i] {
 				t.Errorf("%s: %s is %s after %v, want %s", c.name, c.prop, got, at, c.want[i])
 			}
 		}
