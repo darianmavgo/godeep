@@ -451,6 +451,7 @@ func (p painter) straight(b *layout.Box) {
 			imgRad := ownRad.Inner(b.BorderW)
 			p.object(b.Style, b.Node, x0, y0, x1, y1, b.Image, imgRad)
 		}
+		p.cues(b)
 		p.media(b)
 	}
 
