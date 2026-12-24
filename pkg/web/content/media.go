@@ -103,7 +103,7 @@ type mediaBuffer struct {
 }
 
 // mediaPicture is a video's current frame as a replaced element's image. Its
-// size is the video's; ForSize gives the pixels.
+// size is the video's; ForRect gives the pixels.
 type mediaPicture struct {
 	size  image.Point
 	frame *image.NRGBA
@@ -173,6 +173,7 @@ type mediaPlayer struct {
 	toldLength             time.Duration // of the last durationchange
 	pic                    *mediaPicture
 	stale                  bool         // pic is from resting: the decoder begins again
+	late                   late
 	playing                *playedSound // nil: no sound is on
 	soundAt                time.Time    // when to try again after the sound failed
 	soundErr               string       // the failure last told
@@ -181,15 +182,12 @@ type mediaPlayer struct {
 	notes mediaNotes
 }
 
-// ForSize returns the frame for drawing it at size pixels, and has the next
-// ones decoded to that size.
-func (m *mediaPicture) ForSize(size image.Point) image.Image {
+// ForRect returns the frame for drawing it at r, and has the next ones decoded
+// to that size.
+func (m *mediaPicture) ForRect(r image.Rectangle) image.Image {
 	m.pl.mu.Lock()
-	if m.pl.want != size {
-		m.pl.want = size
-		m.pl.wake.Broadcast()
-	}
-	m.pl.mu.Unlock()
+	defer m.pl.mu.Unlock()
+	m.pl.drawn(m, r)
 	return m.frame
 }
 
@@ -1007,12 +1005,6 @@ func (pl *mediaPlayer) close() {
 	pl.mu.Unlock()
 }
 
-func (pl *mediaPlayer) recycle(m *image.NRGBA) {
-	if m != nil && len(pl.spare) < 3 {
-		pl.spare = append(pl.spare, m)
-	}
-}
-
 // readyAt is readyState for the time t.
 func (pl *mediaPlayer) readyAt(t time.Duration) int {
 	if len(pl.bufs) == 0 || pl.duration < 0 {
@@ -1104,9 +1096,12 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		atEnd = true
 	}
 	// The picture for now.
-	shown := false
+	shown := pl.takeLate()
 	video := pl.stream(false)
 	var picture image.Point
+	if shown {
+		picture = pl.pic.size
+	}
 	for len(pl.frames) > 0 && (pl.frames[0].at <= now || pl.pic == nil || pl.stale || pl.seeking && !pl.seekShown) {
 		if len(pl.frames) > 1 && pl.frames[1].at <= now {
 			pl.dropped++
@@ -1131,6 +1126,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 			}
 		}
 		shown, pl.seekShown, pl.stale = true, true, false
+		pl.notes.picture(pl.running)
 		pl.wake.Broadcast()
 		break
 	}
@@ -1145,7 +1141,6 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		shown = false // the poster stays until it plays
 	}
 	if shown {
-		pl.notes.picture(pl.isRunning())
 		if p.picture(pl.node) != image.Image(pl.pic) {
 			p.Replaced[pl.node] = pl.pic
 			p.boxDirty = true

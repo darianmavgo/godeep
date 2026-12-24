@@ -51,6 +51,8 @@ type awayPage struct {
 	typing     bool // focused is a text field
 	scripted   *dom.Node
 	box        *weblayout.Box
+	videos     []*content.LateVideo // that go on in the window
+	videoOps   []paint.ImageOp
 }
 
 const (
@@ -105,7 +107,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 	p := ws.page
 	a := &awayPage{
 		page: p, done: make(chan struct{}), then: then, url: p.URL, title: p.Title, scrollFree: p.ScrollFree,
-		focused: ws.focused, typing: takesText(ws.focused), scripted: ws.scriptFocus, box: ws.box,
+		focused: ws.focused, typing: takesText(ws.focused), scripted: ws.scriptFocus, box: ws.box, videos: p.LateVideos(),
 	}
 	scrollY := ws.scrollY
 	ws.away, ws.page, ws.focused, ws.scriptFocus, ws.box = a, nil, nil, nil, nil
@@ -164,6 +166,9 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 	ws.away = nil
 	ws.page, ws.focused, ws.scriptFocus, ws.box = a.page, a.focused, a.scripted, a.box
 	ws.page.ScrollTo(0, ws.scrollY)
+	if a.late {
+		ws.page.ShowLate()
+	}
 	if a.tick.dirty {
 		ws.dirtyLayout, ws.dirtyPaint = true, true
 	}
@@ -388,6 +393,7 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 			m.draw(gtx, top)
 		}
 		drawAt(gtx, ws.cacheOp, ws.cacheSize, ws.cacheScrollY-top)
+		w.awayVideos(gtx, top)
 		w.paintFindHighlights(gtx, size, scale)
 		w.paintWebClickFeedback(gtx, size, scale)
 		w.paintRing(gtx, size, scale)
@@ -395,6 +401,32 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 	w.paintInnerBar(gtx, size, scale)
 	w.paintScrollbar(gtx, size, viewCSSH)
 	w.paintActionToast(gtx, size)
+}
+
+// awayVideos draws the videos of a page that is away, in a window scrolled to
+// top: they go on while its scripts run.
+func (w *Tab) awayVideos(gtx layout.Context, top int) {
+	ws := &w.web
+	a := ws.away
+	if a.videoOps == nil {
+		a.videoOps = make([]paint.ImageOp, len(a.videos))
+	}
+	under := *ws.cacheImg
+	under.Rect = under.Rect.Add(image.Pt(0, ws.cacheScrollY))
+	for i, v := range a.videos {
+		img, at, changed, on := v.Next(&under)
+		if changed {
+			a.videoOps[i] = paint.NewImageOp(&image.RGBA{Pix: img.Pix, Stride: img.Stride, Rect: img.Rect})
+		}
+		if img != nil {
+			off := op.Offset(image.Pt(at.Min.X, 0)).Push(gtx.Ops)
+			drawAt(gtx, a.videoOps[i], at.Size(), at.Min.Y-top)
+			off.Pop()
+		}
+		if on {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
+		}
+	}
 }
 
 // awayEvent scrolls at once and keeps the rest for the page.

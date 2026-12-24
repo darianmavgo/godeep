@@ -28,6 +28,7 @@ type mediaNotes struct {
 	// Only the page's goroutine:
 	paced          time.Time
 	shown, dropped int
+	// Under the player's mu:
 	last           time.Time     // when a picture was put up
 	gap            time.Duration // the longest time one stayed, since the last line
 }
@@ -81,11 +82,13 @@ func (n *mediaNotes) pace(pl *mediaPlayer) {
 	}
 	pl.mu.Lock()
 	shown, dropped, at := pl.shown, pl.dropped, pl.now()
+	gap := n.gap
+	n.gap = 0
 	stock := pl.stockLocked(at)
 	pl.mu.Unlock()
 	n.log(fmt.Sprintf("video %d: at %.1f s: %.1f pictures a second, %d left out, one up for %d ms at most; %s", n.id, at.Seconds(),
-		float64(shown-n.shown)/past.Seconds(), dropped-n.dropped, n.gap.Milliseconds(), stock))
-	n.paced, n.shown, n.dropped, n.gap = now, shown, dropped, 0
+		float64(shown-n.shown)/past.Seconds(), dropped-n.dropped, gap.Milliseconds(), stock))
+	n.paced, n.shown, n.dropped = now, shown, dropped
 }
 
 // where is the clock.
