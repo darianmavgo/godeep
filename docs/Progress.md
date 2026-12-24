@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-993 capabilities of 163 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+994 capabilities of 163 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1094,6 +1094,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | config documents | 2026-12-10 08:46 | n/a | n/a | csv and txt are projected by doctree too (same shapes as mksqlite's: csv header row names the columns, txt one content row per line; all TEXT). mksqlite's converters package is no longer imported: it blank-imports modernc.org/sqlite, which has no GOOS=godeep port, and broke the bare-metal kernel build since 9b348ca1. doctree tests -race -count=50 pass; applem1 kernel builds again. Not run on Parallels or a native boot. |
 | names of the browser's areas of settings | 2026-12-24 13:04 |  |  | The areas of browser_settings have names that say what they are: gomium_identity (Gomium's own name, before: own), browser_identity, client_hints, preference, site_permission, permission_answer, network_quality, compared_with. The table browser_areas and a column of the view chromium162_vs_gomium162 say what each is about. Changed values keep under the new names. Host tests only. |
+| passwords of web sites | 2026-12-24 16:52 |  |  | web_secrets encrypted with a key that Windows protects (DPAPI) and that no longer goes into images or to other machines; form address, field names, last use and never-for-this-site beside it. A password kept with the old key is encrypted again on first use. On GoDeep nothing protects the key yet (no driver for the Secure Enclave). Host tests on Windows; not run on the Mac. |
 | pictures in godeep.db are WebP | 2026-12-09 06:10 | n/a | n/a | Rule: convert only when no worse and smaller. WebP kept as is; PNG to lossless WebP when smaller (all 3 here); JPEG kept (lossless WebP 4.6x bigger). Encoder github.com/deepteams/webp, chosen by benchmark (docs/os/StyleSheets.md). Screen copies lossy WebP q90. |
 
 ## `pkg/speech`
@@ -1732,7 +1733,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | Input waits for 15 unused minutes when somebody used the Mac since the program's own last input; before, 10 s were enough, and a window in use was closed. Commands: status, idle, build, test, check, backup, install, gomium, do, exec, shot, watch, save; at low priority while a game runs on the PC. Run against the Mac on 15f365ae: status, exec, shot, gomium, do, save; on Windows: build, test, check. backup, install, restart and watch not run yet. |
+| a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | idle counts on where the last look stopped, so a watcher next to the tests saves the install its wait; build and test take one of the PC's places for heavy jobs; wasmstop tries the end of endless WebAssembly on the Mac and turns it off if it fails. Input waits for 15 unused minutes when somebody used the Mac since the program's own last input. Run against the Mac on 15f365ae: status, exec, shot, gomium, do, save, idle; on Windows: build, test, check. backup, install, restart, watch and wasmstop not run yet. |
 
 ## `tools/mainguard`
 
