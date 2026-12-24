@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -18,9 +19,8 @@ var whiteVideo []byte
 // Before play the length and the first picture are there, and the player
 // then rests.
 func TestMediaBeforePlay(t *testing.T) {
-	asked := map[string]int{}
+	var none atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		asked[r.URL.Path]++
 		switch r.URL.Path {
 		case "/white.mp4", "/late.mp4", "/posted.mp4":
 			http.ServeContent(w, r, "a.mp4", time.Time{}, bytes.NewReader(whiteVideo))
@@ -30,6 +30,7 @@ func TestMediaBeforePlay(t *testing.T) {
 			w.Header().Set("Content-Type", "audio/mpeg")
 			w.Write(bytes.Repeat(beepMP3[skipID3(beepMP3):], 1+restingFile/(len(beepMP3)-200)))
 		case "/none.mp4":
+			none.Add(1)
 			http.ServeContent(w, r, "a.mp4", time.Time{}, bytes.NewReader(whiteVideo))
 		default:
 			http.NotFound(w, r)
@@ -84,8 +85,8 @@ func TestMediaBeforePlay(t *testing.T) {
 	if m := p.Doc.ByID("a").Media; m == nil || m.Playing || m.Length < 3.9 {
 		t.Errorf("the controls of the sound: %+v", m)
 	}
-	if asked["/none.mp4"] != 0 || eval(`String(len("long"))+$("long").error`) != "NaNnull" {
-		t.Errorf("preload=none was asked for %d times; the long file: %s", asked["/none.mp4"], eval(`String(len("long"))+$("long").error`))
+	if none.Load() != 0 || eval(`String(len("long"))+$("long").error`) != "NaNnull" {
+		t.Errorf("preload=none was asked for %d times; the long file: %s", none.Load(), eval(`String(len("long"))+$("long").error`))
 	}
 
 	// It plays on from there.
