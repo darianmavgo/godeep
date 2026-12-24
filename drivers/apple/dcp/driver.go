@@ -55,6 +55,9 @@ type FDTConfig struct {
 	After       string        // the device that sets the memory's speed (the PMP): let it take over first ("": none)
 	Restart     bool          // restart the firmware's processor if it is silent (shell enable dcp-restart)
 	IOMFB       bool          // bring IOMFB up at boot (default; godeep.noiomfb: only by shell dcp up)
+
+	Counter func() uint64        // the counter the firmware's crash reports are timed with (nil: not logged)
+	OnCrash func(message string) // told of the crash report of firmware that is silent or crashed (nil: nobody)
 }
 
 // Panel is the built-in display's node (dcp/panel).
@@ -252,6 +255,7 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 	rk.SetSyslog(func(l string) { logf("fw: %s", l) })
 	d.Proc.Go(func(ctx context.Context) {
 		if err := rk.Run(ctx); err != nil && ctx.Err() == nil {
+			c.tellCrash(regs)
 			d.Proc.Fail(fmt.Errorf("rtkit: %w (%s)", err, mb.Diag()))
 		}
 	})
@@ -264,6 +268,7 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 	}
 	if err = wake(); err != nil {
 		d.Logf("firmware silent: %s", c.probe(regs))
+		c.tellCrash(regs)
 		for _, l := range c.crash(regs).Lines {
 			logf("fw: crash: %s", l)
 		}

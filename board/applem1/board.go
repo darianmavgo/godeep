@@ -210,6 +210,7 @@ func NewBoard() kernel.Board {
 			Label:   "GODEEPDATA",
 		},
 	}
+	b.SelfRestart = selfRestart(fdt.Bootargs(root))
 	if console != nil && console.Splashing() {
 		b.Splash = console
 		console.Progress(0.05, "Waking the gopher")

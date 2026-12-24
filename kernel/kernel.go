@@ -188,6 +188,8 @@ type Board struct {
 	HostPID int
 	// Notify delivers optional desktop toast/balloon notifications (e.g. from GoShare).
 	Notify func(title, body, page string)
+	// SelfRestart is what a restart by itself, once, clears. nil: nothing.
+	SelfRestart *SelfRestart
 }
 
 // Boot starts PID 1 and blocks until it exits, ctx is done, or the board
@@ -346,6 +348,17 @@ func Boot(ctx context.Context, b Board) error {
 			s.Wait(ctx)
 		}
 		cd.start(ctx, tab)
+		if b.SelfRestart != nil {
+			r := &selfRestarter{SelfRestart: *b.SelfRestart, fs: env.FS, label: b.LogLabel, log: env.Log, tab: tab, mgr: mgr, boot: env.Boot,
+				restart: func(ctx context.Context) {
+					b.Pstore.MarkClean() // the next start isn't to report a crash
+					cd.run(ctx, "reboot")
+				}}
+			if c := clockOf(env); c != nil {
+				r.clock = c.Now
+			}
+			startSelfRestart(ctx, r)
+		}
 	}
 	if b.Debug.Enabled {
 		cfg := b.Debug
