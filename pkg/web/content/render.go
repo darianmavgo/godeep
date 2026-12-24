@@ -1222,14 +1222,28 @@ func decodeData(s string) ([]byte, error) {
 		return nil, fmt.Errorf("bad data url")
 	}
 	meta, data := rest[:comma], rest[comma+1:]
+	body := unpercent(data)
 	if strings.Contains(strings.ToLower(meta), ";base64") {
-		return base64.StdEncoding.DecodeString(data)
+		text := strings.Join(strings.Fields(string(body)), "")
+		return base64.RawStdEncoding.DecodeString(strings.TrimRight(text, "="))
 	}
-	un, err := url.PathUnescape(data)
-	if err != nil {
-		return nil, err
+	return body, nil
+}
+
+// unpercent decodes %41 and the like. A % that begins no such code stays.
+func unpercent(s string) []byte {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				out = append(out, byte(v))
+				i += 2
+				continue
+			}
+		}
+		out = append(out, s[i])
 	}
-	return []byte(un), nil
+	return out
 }
 
 func hasWord(s, word string) bool {

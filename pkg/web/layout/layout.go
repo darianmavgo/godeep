@@ -2070,7 +2070,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			return
 		}
 		slotW := cbW
-		if st.Width.Unit == css.UnitAuto {
+		if st.Width.Unit == css.UnitAuto && !(framedPicture && e.fluid(n, st)) {
 			iw := e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
 			if iw < slotW {
 				slotW = iw
