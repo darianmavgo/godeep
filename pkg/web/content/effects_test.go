@@ -103,3 +103,33 @@ func TestBreakClears(t *testing.T) {
 		}
 	}
 }
+
+// TestTableLines has points of merged table borders where Chromium 149 has
+// them: dashed, double, hidden and in a table that runs to the left.
+func TestTableLines(t *testing.T) {
+	p, err := LoadHTML(t.Context(), "https://example.test/", `
+<!doctype html><style>body{margin:0}table{border-collapse:collapse;position:absolute;top:10px}td{padding:0;width:40px;height:30px}</style>
+<table style="left:10px"><tr><td style="border:6px dashed #f00"><td style="border:6px dashed #f00"><tr><td style="border:6px dashed #f00"><td style="border:6px dashed #f00"></table>
+<table style="left:120px;border:9px double #00f"><tr><td><td><tr><td><td></table>
+<table style="left:10px;top:110px;border:4px solid"><tr><td style="border:hidden"><td></table>
+<table dir=rtl style="left:120px;top:110px"><tr><td style="border-left:8px solid #f00;border-right:4px solid #0f0"><td></table>
+`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	img := renderPage(p)
+	const none, red, green, blue, black = "ffffff", "ff0000", "00ff00", "0000ff", "000000"
+	for _, c := range []struct {
+		x, y int
+		want string
+	}{
+		{14, 13, red}, {26, 13, none}, {60, 13, red}, {121, 50, blue}, {124, 50, none}, {127, 50, blue}, {160, 14, none}, {160, 17, blue},
+		{20, 112, none}, {70, 112, black}, {11, 130, none}, {164, 130, red}, {168, 130, none}, {210, 130, green},
+	} {
+		at := img.NRGBAAt(c.x, c.y)
+		if got := fmt.Sprintf("%02x%02x%02x", at.R, at.G, at.B); got != c.want {
+			t.Errorf("%d,%d: %s, want %s", c.x, c.y, got, c.want)
+		}
+	}
+}

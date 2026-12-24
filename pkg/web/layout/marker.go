@@ -127,7 +127,6 @@ func (e *engine) number(n *dom.Node) int {
 	return e.numbers[n]
 }
 
-
 // markerInside is the marker of n as the first thing in it, if it goes there.
 func (e *engine) markerInside(n *dom.Node, st *css.Style) *dom.Node {
 	if st.Display != "list-item" || !st.ListInside {

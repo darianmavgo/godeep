@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-723 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+724 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1249,6 +1249,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | soft hyphens | 2026-12-24 03:34 |  |  | A word breaks at &shy; and shows the hyphen there; same line breaks as Chromium 149 on a PC |
 | stacking contexts | 2026-12-23 08:49 |  |  | What is on top is Chrome's order: z-index, opacity, transform, isolation, fixed and sticky make stacking contexts, for painting and for clicks, and absolute boxes are clipped only by what holds them. elementFromPoint works. Compared with Chrome at 2000 points of a test page: the same but for inline boxes under later blocks with negative margins and clicks on cut-off round corners. Not run on Parallels or the Mac yet |
 | svg sizes in units | 2026-12-23 22:59 | n/a |  | svg width=1em, 2rem and other units in the attributes; such icons were as large as the page (react.dev). |
+| table borders (collapse) | 2026-12-24 03:56 |  |  | Merged table borders have their styles (dashed, dotted, double, groove, ridge, hidden), meet as in Blink and are right in tables that run to the left; 13 tables compared with Chromium 149 on a PC |
 | tables | 2026-12-23 07:09 |  |  | Tables are laid out as CSS Tables says: column widths from min, max, given and percent widths, rowspan and colspan, captions, vertical-align, border-spacing, merged borders, table-layout: fixed. 25 of 26 test tables measure as in Chrome on Windows (the other by 0.1 px); not seen on the Mac yet |
 | text in shadow trees | 2026-12-23 18:15 |  |  | Text with no element around it in a shadow tree has the host's style, links around web components can be clicked, and buttons have Chrome's own look; compared with Chrome on Windows. Not run on Parallels or the Mac. |
 | text wrapping | 2026-12-22 22:07 |  |  | YouTube's titles wrap onto two lines and end in an ellipsis: pre-wrap and pre-line wrap, -webkit-line-clamp, text-overflow, overflow-wrap, word-break, nowrap spans, no-break spaces, and breaks after hyphens and between Chinese and Japanese characters. Seen on a local page on Windows, not on YouTube yet. Compiled for bare metal, not run there; Thai has no breaks |
