@@ -29,6 +29,13 @@ func TestLoopReads(t *testing.T) {
 		{"by names", `const f = (o, l) => { let s = 0; for (let i = 0; i < l.length; i++) s += o[l[i]]; return s }; out.push(run(f, { a: 1, b: 2 }, ['a', 'b']), f([4, 5], [1, 0]))`, "3,9"},
 		{"in a try", `const f = (a, n) => { let s = 0; for (let i = 0; i < n; i++) { try { s += a[i].k + a.length } catch { s += 100 } } return s }; out.push(run(f, [{ k: 1 }, { k: 2 }], 2), f([{ k: 1 }], 3))`, "7,202"},
 		{"inlined", `const len = a => a.length ? a.length : -1; const f = (a, n) => { let s = 0; for (let i = 0; i < n; i++) s += len(a); return s }; out.push(run(f, [1, 2], 50), f([], 3), f({ length: 'q' }, 2), f({}, 2))`, "100,-3,0qq,-2"},
+		{"fields known", `class A { constructor() { this.x = 1; this.y = 2 } up(k) { this.x += k; this.y = this.x * 2; if (this.x > 90) { this.x = 0; this.y = this.x - 1 } return this.x + this.y } }
+			const o = new A; let s = 0; for (let i = 0; i < 700; i++) s += o.up(3); out.push(s, o.x, o.y, o.up(0.5), o.up('q'), o.x, o.y)`, "93575,57,114,172.5,57.5qNaN,57.5q,NaN"},
+		{"two names of one object", `const f = (a, b) => { a.k = 1; b.k = 2; const r = a.k; b.k = r + 5; return r * 100 + a.k * 10 + b.k }; const o = { k: 0 }; out.push(run(f, { k: 0 }, { k: 0 }), f(o, o))`, "116,277"},
+		{"a call between", `const o = { k: 1 }; let g = () => {}; const f = o => { const a = o.k; g(); const b = o.k; return a * 10 + b }; out.push(run(f, o)); g = () => { o.k = 7 }; out.push(f(o)); g = () => { Object.defineProperty(o, 'k', { get: () => 3 }) }; out.push(f(o), f(o))`, "11,17,73,33"},
+		{"branches", `const f = (o, c) => { let r = o.k; if (c) o.k = r + 1; r += o.k; if (!c) { o.k = 0; r += o.k } else r += o.k * 100; return r }; out.push(run(f, { k: 1 }, false), f({ k: 5 }, true), f({ k: 5 }, false), f({ k: 5 }, true))`, "0,611,10,611"},
+		{"this of no object", `function f(n) { let s = 0; for (let i = 0; i < n; i++) s += typeof this === 'object' && this === this ? this.k : 0; return s } Number.prototype.k = 4; out.push(run(o => f.call(o, 9), { k: 2 }), f.call(5, 3), f.call({ k: 'z' }, 2))`, "18,12,0zz"},
+		{"numbers kept", `const f = (o, v) => { o.k = v; return o.k + 1 }; out.push(run(f, { k: 0 }, 2), f({ k: 0 }, 2147483647), f({ k: 0 }, 1.5), f({ k: 0 }, 'a'), Object.is(f({ k: 0 }, -1), 0), 1 / (o => { o.k = -0; return o.k })({ k: 1 }))`, "3,2147483648,2.5,a1,true,-Infinity"},
 		{"an element of another shape", `const f = (l, n) => { let s = 0; for (let i = 0; i < n; i++) s += l[i % l.length].k; return s }; out.push(run(f, [{ k: 1 }, { k: 2 }], 100), f([{ k: 1 }, { z: 1, k: 'w' }], 3))`, "150,1w1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
