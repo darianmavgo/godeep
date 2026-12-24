@@ -182,6 +182,9 @@ type Fetcher struct {
 	uaMu      sync.RWMutex
 	Now       func() time.Time
 	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	// TLS, if set, is what secure connections start from: tests give it a key
+	// log and other roots.
+	TLS       *tls.Config
 	ReadLocal func(ctx context.Context, path string) ([]byte, error)
 	// OpenLocal opens a file: URL's file; nil: the host's os.Open.
 	OpenLocal func(ctx context.Context, path string) (fs.File, error)
@@ -273,8 +276,13 @@ func (f *Fetcher) buildClient() *http.Client {
 		ForceAttemptHTTP2:     true,
 		DisableCompression:    true, // we handle gzip + br + zstd in wrapRoundTrip
 	}
-	if f.Now != nil { // before Clone, which has tr set up HTTP/2 in it
-		tr.TLSClientConfig = &tls.Config{Time: f.Now}
+	if f.TLS != nil { // before Clone, which has tr set up HTTP/2 in it
+		tr.TLSClientConfig = f.TLS.Clone()
+	} else if f.Now != nil {
+		tr.TLSClientConfig = &tls.Config{}
+	}
+	if f.Now != nil {
+		tr.TLSClientConfig.Time = f.Now
 	}
 	if f.Dial != nil {
 		tr.DialContext = f.Dial

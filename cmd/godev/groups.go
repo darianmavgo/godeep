@@ -41,7 +41,7 @@ var targetGroup = map[string]string{
 	"fleet": "watch",
 
 	"check": "check", "check-parallels": "check", "check-omarchy": "check",
-	"check-native": "check", "check-native-link": "check", "check-focus": "check", "check-web": "check", "check-signin": "check",
+	"check-native": "check", "check-native-link": "check", "check-focus": "check", "check-web": "check", "check-signin": "check", "check-login": "check",
 	"webref":  "check",
 	"livecmp": "check",
 	"livenet": "check",

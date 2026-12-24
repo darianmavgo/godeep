@@ -385,7 +385,10 @@ func (s *Store) WebStorageSet(ctx context.Context, origin, key, value string) er
 		st.BindText(1, origin)
 		st.BindText(2, key)
 		st.BindText(3, value)
-		return st.Exec()
+		if err := st.Exec(); err != nil {
+			return err
+		}
+		return siteChanged(db, origin)
 	})
 }
 

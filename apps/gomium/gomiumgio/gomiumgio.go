@@ -130,6 +130,9 @@ var (
 
 // Tab is one tab's state: its page, history and loads.
 type Tab struct {
+	clearing bool                      // clearData runs
+	cleared  atomic.Pointer[clearDone] // it has ended
+
 	icon  tabIcon
 	other tabOther
 
@@ -403,6 +406,7 @@ func (w *Tab) navigate(target string, push bool) {
 // the page to its load when that waits for it.
 func (w *Tab) receive() {
 	w.tellSaved()
+	w.showCleared()
 	for {
 		select {
 		case l := <-w.pages:

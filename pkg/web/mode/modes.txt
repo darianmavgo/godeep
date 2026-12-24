@@ -567,25 +567,25 @@ key	preference.compose.proactive_nudge_enabled	not used yet	chrome/browser/prefs
 preference.compose.proactive_nudge_enabled	true
 key	preference.compose.proactive_nudge_disabled_sites_with_time	not used yet	chrome/browser/prefs/browser_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
 preference.compose.proactive_nudge_disabled_sites_with_time	
-key	preference.browser.clear_data.browsing_history	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+key	preference.browser.clear_data.browsing_history	used	components/browsing_data/core/pref_names.cc	-	
 preference.browser.clear_data.browsing_history	true
-key	preference.browser.clear_data.download_history	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+key	preference.browser.clear_data.download_history	used	components/browsing_data/core/pref_names.cc	-	
 preference.browser.clear_data.download_history	true
-key	preference.browser.clear_data.cache	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+key	preference.browser.clear_data.cache	used	components/browsing_data/core/pref_names.cc	-	
 preference.browser.clear_data.cache	true
-key	preference.browser.clear_data.cookies	not used yet	components/browsing_data/core/pref_names.cc	-	every cookie is taken; there is no incognito
+key	preference.browser.clear_data.cookies	used	components/browsing_data/core/pref_names.cc	-	
 preference.browser.clear_data.cookies	true
 key	preference.browser.clear_data.passwords	not used yet	components/browsing_data/core/pref_names.cc	-	Gomium has no password manager
 preference.browser.clear_data.passwords	false
 key	preference.browser.clear_data.form_data	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
 preference.browser.clear_data.form_data	false
-key	preference.browser.clear_data.site_settings	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+key	preference.browser.clear_data.site_settings	used	components/browsing_data/core/pref_names.cc	-	
 preference.browser.clear_data.site_settings	false
 key	preference.browser.clear_data.hosted_apps_data	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
 preference.browser.clear_data.hosted_apps_data	false
 key	preference.browser.clear_data.skills	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
 preference.browser.clear_data.skills	false
-key	preference.browser.clear_data.time_period	not used yet	components/browsing_data/core/pref_names.cc	-	0: the last hour. there is no page to clear data with
+key	preference.browser.clear_data.time_period	used	components/browsing_data/core/pref_names.cc	-	
 preference.browser.clear_data.time_period	0
 key	preference.settings.a11y.enable_accessibility_image_labels	not used yet	chrome/browser/accessibility/accessibility_labels_service.cc	-	no such help yet
 preference.settings.a11y.enable_accessibility_image_labels	false

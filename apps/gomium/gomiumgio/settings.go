@@ -59,6 +59,7 @@ const (
 // Copied from Chromium (BSD-style license, The Chromium Authors).
 const (
 	iconPalette = "M480-96q-79 0-149-30t-122.5-82.5Q156-261 126-331T96-480q0-80 30.5-149.5t84-122Q264-804 335.5-834T488-864q78 0 146.5 27T754-763q51 47 80.5 110T864-518q0 96-67 163t-163 67h-68q-8 0-14 5t-6 13q0 15 15 25t15 53q0 37-27 66.5T480-96Zm0-384Zm-216 36q25 0 42.5-17.5T324-504q0-25-17.5-42.5T264-564q-25 0-42.5 17.5T204-504q0 25 17.5 42.5T264-444Zm120-144q25 0 42.5-17.5T444-648q0-25-17.5-42.5T384-708q-25 0-42.5 17.5T324-648q0 25 17.5 42.5T384-588Zm192 0q25 0 42.5-17.5T636-648q0-25-17.5-42.5T576-708q-25 0-42.5 17.5T516-648q0 25 17.5 42.5T576-588Zm120 144q25 0 42.5-17.5T756-504q0-25-17.5-42.5T696-564q-25 0-42.5 17.5T636-504q0 25 17.5 42.5T696-444ZM480-168q11 0 17.5-8.5T504-192q0-16-15-28t-15-50q0-38 26.5-64t64.5-26h69q66 0 112-46t46-112q0-115-88.5-194.5T488-792q-134 0-227 91t-93 221q0 130 91 221t221 91Z"
+	iconShield  = "M480-80q-139-35-229.5-159.5T160-516v-244l320-120 320 120v244q0 152-90.5 276.5T480-80Zm0-84q104-33 172-132t68-220v-189l-240-90-240 90v189q0 121 68 220t172 132Zm0-316Z"
 	iconSearch  = "M765-144 526-383q-30 22-65.79 34.5-35.79 12.5-76.18 12.5Q284-336 214-406t-70-170q0-100 70-170t170-70q100 0 170 70t70 170.03q0 40.39-12.5 76.18Q599-464 577-434l239 239-51 51ZM384-408q70 0 119-49t49-119q0-70-49-119t-119-49q-70 0-119 49t-49 119q0 70 49 119t119 49Z"
 	iconPower   = "M444-432v-384h72v384h-72Zm36 288q-70 0-130.92-26.51-60.92-26.5-106.49-72.08-45.58-45.57-72.08-106.49Q144-410 144-480.16 144-556 176.5-624T268-740l51 51q-49 38-76 92.5T216-480q0 110 77.25 187t186.53 77Q590-216 667-293t77-187q0-61.84-26.5-116.92T641-689l51-51q60 48 92 115.8T816-480q0 70-26.6 130.92-26.6 60.92-71.87 106.49-45.26 45.58-106.4 72.08Q550-144 480-144Z"
 )
@@ -91,7 +92,7 @@ func setTo(key, value string) template.URL {
 // isSettings reports whether at is one of the settings' pages.
 func isSettings(at string) bool {
 	at = builtInURL(at)
-	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL
+	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL
 }
 
 func settingsPalette(light bool) settingsColors {
@@ -101,9 +102,12 @@ func settingsPalette(light bool) settingsColors {
 	return settingsColors{"#191b1f", "#e3e3e3", "#c7c7c7", "#22242a", "#383a3f", "#6b6d73", "#22242a", "#22242a", "#a8c7fa", "#062e6f", "#4a4d55", "#8e9099", "#2f3239"}
 }
 
-func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool) string {
-	if at == SettingsURL {
+func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog template.HTML) string {
+	switch at {
+	case SettingsURL:
 		at = appearanceURL
+	case clearDataURL: // over it
+		at = privacyURL
 	}
 	d := struct {
 		C     settingsColors
@@ -111,8 +115,10 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool) string
 		Sub   bool
 		Menu  []settingsRow
 		Rows  []settingsRow
-	}{C: settingsPalette(light), Sub: true}
-	for _, it := range [][3]string{{"Appearance", appearanceURL, iconPalette}, {"Search engine", SearchEnginesURL, iconSearch}, {"On startup", startupURL, iconPower}} {
+
+		Dialog template.HTML
+	}{C: settingsPalette(light), Sub: true, Dialog: dialog}
+	for _, it := range [][3]string{{"Privacy and security", privacyURL, iconShield}, {"Appearance", appearanceURL, iconPalette}, {"Search engine", SearchEnginesURL, iconSearch}, {"On startup", startupURL, iconPower}} {
 		d.Menu = append(d.Menu, settingsRow{Name: it[0], To: template.URL(it[1]), Icon: it[2], On: it[1] == at})
 		if it[1] == at {
 			d.Title = it[0]
@@ -152,6 +158,8 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool) string
 		choice(barShown, "bar", "Bookmarks bar", [2]string{"Always show", barAlways}, [2]string{"Only show on New Tab page", barNewTab}, [2]string{"Always hide", barNever})
 		toggle(ctrlTabMRU, "mru", "Switch between two most recently used tabs with Ctrl+Tab", "")
 		choice(textSize, "size", "Font size", [2]string{"Very small", "9"}, [2]string{"Small", "12"}, [2]string{"Medium (Recommended)", "16"}, [2]string{"Large", "20"}, [2]string{"Very large", "24"})
+	case privacyURL:
+		add(settingsRow{Kind: "open", ID: "clear-data", Name: "Delete browsing data", Sub: "Delete history, cookies, cache, and more", To: clearDataURL})
 	case SearchEnginesURL:
 		now, list := engineOf(m, p), append(search.For(p.Country), p.Own...)
 		for _, key := range []string{now.Key, "duckduckgo"} {

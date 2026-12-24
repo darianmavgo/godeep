@@ -1546,6 +1546,7 @@
 
   const gone = []; // for when the site has it all cleared (Clear-Site-Data)
   define(_int, "__storageGone", () => { for (const fn of gone) fn(); });
+  define(_int, "__sessionGone", () => { for (const fn of gone) if (fn.kind === "session") fn(); });
   function makeStorage(kind) {
     const map = new Map();
     const listOp = kind === "local" ? "storageList" : "sessionList";
@@ -1619,7 +1620,7 @@
         host(clrOp);
       },
     };
-    gone.push(() => { map.clear(); used = 0; });
+    gone.push(Object.assign(() => { map.clear(); used = 0; }, { kind }));
     const target = Object.create(Storage.prototype);
     return new Proxy(target, {
       get(t, p) {

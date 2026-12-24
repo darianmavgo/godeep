@@ -184,16 +184,10 @@ preference.profile.content_settings.enable_quiet_permission_ui.notifications	=	G
 preference.safety_hub.unused_site_permissions_revocation.enabled	none	needs Google's lists and a key; a plain Chromium has none
 preference.compose.proactive_nudge_enabled	none	needs Google's servers and an account; a plain Chromium shows nothing of it
 preference.compose.proactive_nudge_disabled_sites_with_time	none	needs Google's servers and an account; a plain Chromium shows nothing of it
-preference.browser.clear_data.browsing_history	none	there is no page to clear data with
-preference.browser.clear_data.download_history	none	there is no page to clear data with
-preference.browser.clear_data.cache	none	there is no page to clear data with
-preference.browser.clear_data.cookies	none	every cookie is taken; there is no incognito
 preference.browser.clear_data.passwords	none	Gomium has no password manager
 preference.browser.clear_data.form_data	none	there is no page to clear data with
-preference.browser.clear_data.site_settings	none	there is no page to clear data with
 preference.browser.clear_data.hosted_apps_data	none	there is no page to clear data with
 preference.browser.clear_data.skills	none	there is no page to clear data with
-preference.browser.clear_data.time_period	none	there is no page to clear data with
 preference.settings.a11y.enable_accessibility_image_labels	=	no such help yet, which comes to the same
 preference.accessibility.captions.text_size	none	Gomium draws no captions of its own
 preference.accessibility.captions.text_font	none	Gomium draws no captions of its own

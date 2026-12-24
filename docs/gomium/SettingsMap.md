@@ -167,11 +167,27 @@ all bookmarks has Chromium's Ctrl+Shift+O, the history Ctrl+H (Cmd+Y on a Mac). 
   (`BookmarkBarController::MaybeUpdateAutoRemovalPrefs`); Gomium never does.
 - An icon is there once the site has been visited in Gomium; before, it is the globe.
 
+## Delete browsing data
+
+Ctrl+Shift+Del (Cmd+Shift+Backspace on a Mac), the app menu or Privacy and security open
+Chromium's dialog (`chrome://settings/clearBrowserData`, here `apps/gomium/gomiumgio/cleardata.go`).
+The kinds and the time chosen last are rows of the settings table
+(`preference.browser.clear_data.*`), saved when Delete is pressed. Not the same:
+
+- Passwords, form entries and data of hosted apps aren't offered: Gomium keeps none.
+- Of a page's visits only the last is kept, so that a page visited in the time chosen goes
+  from the history also with its visits before.
+- What a site keeps (localStorage, indexedDB, files, caches, service workers) goes by when
+  the site last changed any of it, to about half a minute, noted since 2026-12-24
+  (`web_site_changed`). Data older than that note goes only with All time.
+- Zoom levels have no time and go only with All time.
+- Of the cache in memory all goes whatever the time; the one on disk goes by its last use.
+
 ## Missing in Gomium
 
 What `chrome://settings` may change in Chromium 162 on Windows
 (`chrome/browser/extensions/api/settings_private/prefs_util.cc`) and Gomium has no
-switch for: 196 settings of 206. All are rows of the settings table, named `preference.` and the
+switch for: 190 settings of 206. All are rows of the settings table, named `preference.` and the
 path of Chromium's preference, each with its default, the file that registers it and
 why Gomium doesn't use it yet:
 

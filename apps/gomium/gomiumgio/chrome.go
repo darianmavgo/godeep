@@ -497,6 +497,7 @@ func (w *Window) menuEvents(gtx layout.Context) {
 			w.reopenItem(),
 			{label: "&Downloads", keys: downloadsKeys, act: func(layout.Context) { w.showOwn(DownloadsURL) }},
 			{label: "Bookmarks", keys: "Ctrl+Shift+O", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
+			{label: "&Delete browsing data...", keys: clearKeys, act: func(layout.Context) { w.showOwn(clearDataURL) }},
 			{label: "Zoom in", keys: "Ctrl++", line: true, act: func(layout.Context) { t.ZoomIn() }},
 			{label: "Zoom out", keys: "Ctrl+-", act: func(layout.Context) { t.ZoomOut() }},
 			{label: "Find…", keys: "Ctrl+F", line: true, act: t.OpenFind},
