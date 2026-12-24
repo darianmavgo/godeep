@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-847 capabilities of 153 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+848 capabilities of 154 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1042,6 +1042,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | VP8 video | 2026-12-24 04:06 | n/a |  | A decoder in plain Go (key pictures from golang.org/x/image/vp8, prediction from earlier pictures added), which Gomium's pages play VP8 WebM with. Every picture of 11 libvpx clips is libvpx's own, checked by checksum. About 1 ms a 304x224 picture on the PC. Not tried on the Mac. Left: it decodes on one core |
 
+## `pkg/vp9/soft`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| VP9 in software | 2026-12-24 10:43 | n/a |  | Profiles 0 and 2 on several cores, without unsafe code. Every picture of the ten clips, of Chromium's two test files with known sums and of 720p and 1080p clips encoded and decoded by Google Chrome is the same to the last bit; damaged streams give errors, never panics. On the PC a picture takes 10 ms (720p) and 26 ms (1080p) on one core, 3 and 7 ms on all. Gomium plays VP9 with it from files and MediaSource, in WebM and MP4, wherever the hardware decoder is missing or not to be used. Where that decodes H.264, sites are still told to stream H.264. Not on the Mac yet |
+
 ## `pkg/web`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1218,7 +1224,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | HTTP/3 QUIC Alt-Svc transport, RFC 9218 Priority, and Chrome Accept parity | 2026-12-22 10:08 |  |  | Implemented RFC 7838 Alt-Svc parser + per-origin HTTP/3 (quic-go/http3) upgrade with automatic HTTP/2 fallback and failure backoff (http3.go), RFC 9218 Priority headers on subresources/fetch (u=0/u=1/u=1, i/u=4, i), and image/avif in ChromeNavAccept. Verified with 50x pkg/web/fetch tests, nofakes, and live authcheck google (priority header diff eliminated). |
 | Network I/O parity: CSP3, SRI, HSTS, CORS preflight/check, Mixed Content, CHIPS cookies, ES-module Referer, sendBeacon, stylesheet/wire-byte telemetry | 2026-12-22 13:07 |  |  | Closed Chromium vs Gomium Network I/O gaps: added CSP3 parser/matcher, W3C SRI (sha256/sha384/sha512) verification, RFC 6797 HSTS store with automatic http->https upgrade, WHATWG CORS preflight/response checks, and active Mixed Content blocking (pkg/web/fetch/security.go, wired into fetch.go and content/render.go); added CHIPS Partitioned cookie isolation (pkg/web/cookies/cookies.go); fixed ES-module Referer to inherit document URL matching Chromium (content/esmodule.go); fixed navigator.sendBeacon Blob/URLSearchParams/TypedArray/Content-Type encoding (30_bom.js); logged parallel stylesheets into Page.NetworkSnapshot and added Protocol/FromCache/WireBytes telemetry to fetch.Response, content.NetworkEntry, and godev livenet. Verified 50x stress tests + full pkg/web/{fetch,cookies,content,js} and tools/webref suites, go vet, and nofakes. |
 | Origin and Referer of modules | 2026-12-24 10:47 |  |  | Every element that asks with CORS sends Origin, also to its own site; an imported module's Referer is the module that imports it, under the policy that one came with, and import() has that of its script. Tested on local servers; not yet against the 54 Cloudflare requests of 2026-12-24. |
-| Sec-Fetch-Storage-Access and Sec-Fetch-User | 2026-12-24 10:47 |  |  | The first goes to other sites whose cookies come along, the second only when a click, a key or the address bar began the navigation. 468 of 1922 local facts still differ from Chromium 162. |
+| Sec-Fetch-Storage-Access and Sec-Fetch-User | 2026-12-24 10:47 |  |  | The first goes to other sites whose cookies come along, the second only when a click, a key or the address bar began the navigation. 468 of 1922 local facts still differ from Chromium 162. Not yet run on the Mac. |
 | closed pages leave memory | 2026-12-24 03:34 |  |  | A page's memory goes as soon as it is closed: Go's HTTP transport kept the context of the request that asked for a connection, and with it the whole page, until the idle connection ended 90 s later. Requests are sent with a context of their own now. On the PC, nine loads of CNN, AP and Amazon one after the other left 3340 MB in use after they were closed, now 297 MB, and took 6.2 GB from the system, now 2.0 GB. Expected to end the slow video after heavy pages on the M1 Pro (19 pictures a second); not run there yet. Mac: runs without a new fault, but no gain seen there. After nine loads of CNN, AP and Amazon 3.4 GB taken from the system, 3.3 without it; heap in use 0.7 to 1.6 GB while video plays, with and without. |
 | resend | 2026-12-23 23:35 |  |  | A request whose HTTP/3 connection breaks goes out again over HTTP/2 with its whole body (it was empty), and a POST is resent like Chrome when a reused connection drops before an answer; failed page requests are logged without addresses; tested against a local HTTP/3 server; not tested on the Mac |
 | several content types | 2026-12-24 06:18 |  |  | An answer with two Content-Type headers is what the last valid one says, as in Chrome; before the page stayed empty of scripts. Host test; not run on Parallels or the Mac. |
