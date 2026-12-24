@@ -36,8 +36,9 @@ const maxHeld = 256
 
 // awayPage is a page whose tasks are running.
 type awayPage struct {
-	scrollFree bool          // content.Page.ScrollFree
-	page       *content.Page // only for what is safe to call from any goroutine
+	scrollFree bool               // content.Page.ScrollFree
+	wheel      content.WheelHeard // content.Page.HearsWheelHere
+	page       *content.Page      // only for what is safe to call from any goroutine
 	done       chan struct{}
 	state      atomic.Int32 // awayRunning, then one of the others
 	tick       tickResult   // set before done is closed
@@ -106,7 +107,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 	ws := &w.web
 	p := ws.page
 	a := &awayPage{
-		page: p, done: make(chan struct{}), then: then, url: p.URL, title: p.Title, scrollFree: p.ScrollFree,
+		page: p, done: make(chan struct{}), then: then, url: p.URL, title: p.Title, scrollFree: p.ScrollFree, wheel: p.HearsWheelHere(),
 		focused: ws.focused, typing: ws.takesText(ws.focused), scripted: ws.scriptFocus, box: ws.box, videos: p.LateVideos(),
 	}
 	if len(a.videos) > 0 && w == w.win.tab() {
@@ -442,7 +443,12 @@ func (w *Tab) awayEvent(gtx layout.Context, ev event.Event, size image.Point, sc
 			return
 		}
 		// The page knows what is to scroll in a box of its own.
-		if e.Kind == pointer.Scroll && !ws.overInner(float64(e.Position.X)/scale, float64(e.Position.Y)/scale) {
+		if e.Kind == pointer.Scroll && ws.away.wheel != content.WheelAsked && !ws.overInner(float64(e.Position.X)/scale, float64(e.Position.Y)/scale) {
+			if ws.away.wheel == content.WheelTold {
+				t := turnOf(e, scale, ws.scrollY)
+				t.told, t.row = true, w.rowOf(gtx.Now, e)
+				w.tellWheel(t)
+			}
 			w.scrollWheel(float64(e.Scroll.Y) / scale)
 			gtx.Execute(op.InvalidateCmd{})
 			return

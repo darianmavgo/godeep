@@ -840,6 +840,11 @@ type pointerState struct {
 // offset relative to the target's border box, screen = client (the window
 // is at the screen origin).
 func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, detail int, pressure float64) string {
+	b, _ := json.Marshal(p.mouseInit(target, docX, docY, buttons, detail, pressure))
+	return string(b)
+}
+
+func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail int, pressure float64) map[string]any {
 	cx, cy := docX-p.scrollX, docY-p.scrollY
 	ox, oy := cx, cy
 	if target != nil {
@@ -855,7 +860,7 @@ func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, deta
 		// Between whole positions: many small moves add up.
 		mx, my = math.Floor(docX)-math.Floor(p.pointer.x), math.Floor(docY)-math.Floor(p.pointer.y)
 	}
-	m := map[string]any{
+	return map[string]any{
 		"bubbles": true, "cancelable": true, "composed": true,
 		"clientX": cx, "clientY": cy, "x": cx, "y": cy, "pageX": docX, "pageY": docY,
 		"screenX": cx, "screenY": cy, "offsetX": ox, "offsetY": oy,
@@ -864,8 +869,6 @@ func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, deta
 		"shiftKey": p.Held.Shift, "ctrlKey": p.Held.Ctrl, "altKey": p.Held.Alt, "metaKey": p.Held.Meta,
 		"pointerId": 1, "pointerType": "mouse", "isPrimary": true, "pressure": pressure, "width": 1, "height": 1,
 	}
-	b, _ := json.Marshal(m)
-	return string(b)
 }
 
 // MouseMove moves the native mouse to document point (docX, docY): hover

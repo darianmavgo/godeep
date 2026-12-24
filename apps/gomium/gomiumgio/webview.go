@@ -128,8 +128,11 @@ type webState struct {
 	pendingKey  string                             // a printable key.Event's text, waiting a frame for its EditEvent
 	pendingFrm  uint64                             // the frame pendingKey arrived in
 	down        map[key.Name]content.KeyInputEvent // keys whose keyup the page is owed
-	scrollKeys  []key.Event                        // that the page has left to the window
-	frameN      uint64                             // webView frames
+	turns       []wheelTurn                        // of the wheel, that the page is to hear of
+	row         wheelRow
+	unstopped   []wheelTurn // that no script has kept from scrolling
+	scrollKeys  []key.Event // that the page has left to the window
+	frameN      uint64      // webView frames
 
 	// Fast resize: blit the cached slice while the size keeps changing.
 	lastSize       image.Point
@@ -175,7 +178,7 @@ func (ws *webState) reset() {
 	ws.sbHover, ws.sbDrag, ws.sbGrab = false, false, 0
 	ws.caretAt = time.Time{}
 	ws.pendingKey = ""
-	ws.down, ws.scrollKeys = nil, nil
+	ws.down, ws.scrollKeys, ws.turns, ws.unstopped = nil, nil, nil, nil
 }
 
 // pageOptions are those of a page in this tab.
@@ -1266,6 +1269,7 @@ func (w *Tab) anyWebEvent(gtx layout.Context) (event.Event, bool) {
 func (w *Tab) handleWebEvents(gtx layout.Context, size image.Point, scale, viewCSSH float64) {
 	ws := &w.web
 	w.runScrollKeys(gtx, viewCSSH)
+	w.runWheel(gtx)
 	w.giveNext(gtx)
 	held := ws.held
 	ws.held = nil
@@ -1335,7 +1339,6 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		switch e.Kind {
 		case pointer.Scroll:
 			deltaCSS := float64(e.Scroll.Y) / scale
-			across := float64(e.Scroll.X) / scale
 			if ws.page != nil && ws.page.MenuOpen() {
 				took := ws.page.ScrollMenu(float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY, deltaCSS)
 				ws.dirtyLayout, ws.dirtyPaint = true, true
@@ -1343,10 +1346,19 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 					return
 				}
 			}
-			if w.innerWheel(gtx, float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY, across, deltaCSS) {
+			t := turnOf(e, scale, scrollY)
+			t.row = w.rowOf(gtx.Now, e)
+			switch ws.page.HearsWheel(t.x, t.y) {
+			case content.WheelAsked:
+				w.tellWheel(t)
+				w.runWheel(gtx)
 				return
+			case content.WheelTold:
+				t.told = true
+				w.tellWheel(t)
 			}
-			w.scrollWheel(deltaCSS)
+			w.scrollAt(gtx, t)
+			w.runWheel(gtx)
 		case pointer.Move:
 			ws.mouse.at, ws.mouse.in, ws.mouse.moved, ws.mouse.held = e.Position, true, true, held(e.Modifiers)
 		case pointer.Leave:
@@ -1816,7 +1828,7 @@ func (w *Tab) clearWebHover() {
 type mouseAt struct {
 	at        f32.Point
 	in, moved bool
-		held content.Held
+	held      content.Held
 	scrollY   float64 // of the page when it was last told or found moved
 	since     time.Time
 }

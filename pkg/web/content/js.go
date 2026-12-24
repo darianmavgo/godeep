@@ -3091,6 +3091,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "animate", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
+	case "wheelHeard":
+		if len(a) > 2 {
+			p.hearWheel(toIntAny(a[1]), toIntAny(a[2]))
+		}
+		return nil, nil
 	case "motionHeard":
 		p.hearMotions()
 		return nil, nil

@@ -3673,6 +3673,11 @@
       : new AnimationEvent(type, Object.assign(init, { animationName: name })));
   };
   _int.__motionHeard = () => __host("motionHeard");
+  _int.__wheelHeard = (o) => {
+    if (o === g || o === g.document) __host("wheelHeard", 0, Math.max(_int.__hearing(g), _int.__hearing(g.document)));
+    else if (o.nodeType) __host("wheelHeard", idOf(o), _int.__hearing(o));
+  };
+  _int.__wheel = (id, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "wheel", "wheel", JSON.parse(initJSON)); };
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
   // __clickLabelled passes the last click, on a label, on to its control. It
   // reports whether a script has cancelled that.

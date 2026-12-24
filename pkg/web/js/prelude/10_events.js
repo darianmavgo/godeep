@@ -309,7 +309,7 @@
   // person causes are trusted (isTrusted true), unlike ones scripts create,
   // and carry the window as view.
   const userEvent = (kind, type, init) => {
-    const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
+    const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
     const was = own;
     own = true;
     try {
@@ -353,9 +353,10 @@
   // The names that transitions and animations had first. A listener for one
   // hears the browser's own event if its target has none for the new name
   // (DOM 2.10).
-  const oldNames = { __proto__: null, transitionend: ["webkitTransitionEnd", "webkittransitionend"], animationend: ["webkitAnimationEnd", "webkitanimationend"],
+  const oldNames = { __proto__: null, wheel: ["mousewheel"], transitionend: ["webkitTransitionEnd", "webkittransitionend"], animationend: ["webkitAnimationEnd", "webkitanimationend"],
     animationstart: ["webkitAnimationStart", "webkitanimationstart"], animationiteration: ["webkitAnimationIteration", "webkitanimationiteration"] };
   let motionHeard = false;
+  const scrolls = { __proto__: null, wheel: true, mousewheel: true, touchstart: true, touchmove: true };
 
   const flags = (opts) => (typeof opts === "boolean" ? { capture: opts } : opts || {});
 
@@ -389,8 +390,11 @@
       }
       const capture = !!o.capture;
       if (list.some((l) => l.cb === cb && l.capture === capture)) return;
-      const entry = { cb, capture, once: !!o.once, passive: !!o.passive, removed: false };
+      // The window doesn't wait for listeners that hear of all its scrolling.
+      const passive = o.passive !== undefined ? !!o.passive : scrolls[type] === true && (self === g || self.nodeType === 9 || self === g.document?.documentElement || self === g.document?.body);
+      const entry = { cb, capture, once: !!o.once, passive, removed: false };
       list.push(entry);
+      if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
       if (type === "slotchange") _int.__wantSlots();
       if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));
     }
@@ -404,7 +408,7 @@
       if (!list) return;
       const capture = !!flags(opts).capture;
       const i = list.findIndex((l) => l.cb === cb && l.capture === capture);
-      if (i >= 0) { list[i].removed = true; list.splice(i, 1); }
+      if (i >= 0) { list[i].removed = true; list.splice(i, 1); if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self); }
     }
     dispatchEvent(ev) {
       const self = this ?? g;
@@ -431,6 +435,13 @@
       };
     }
   }
+  // __hearing is 2 if o has a listener for the wheel that can stop the scrolling,
+  // 1 if it has another.
+  define(_int, "__hearing", (o) => {
+    let n = 0;
+    for (const type of ["wheel", "mousewheel"]) for (const l of o[L]?.get(type) || []) n = Math.max(n, l.passive ? 1 : 2);
+    return n;
+  });
   define(g, "EventTarget", EventTarget);
   _int.__listens = (t, type) => !!t[L]?.get(type)?.length;
 
