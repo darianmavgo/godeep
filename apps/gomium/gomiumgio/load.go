@@ -24,7 +24,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 	if trimmed == "" {
 		trimmed = HomeURL
 	}
-	if trimmed == "about:blank" {
+	if bare, _, _ := strings.Cut(trimmed, "#"); strings.EqualFold(strings.SplitN(bare, "?", 2)[0], "about:blank") {
 		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push)))
 		return p, nil, 0, trimmed, err
 	}
@@ -45,12 +45,29 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 			return err == nil
 		}
 	}
-	norm := normalizeAddressBarTarget(trimmed, existsLocal)
+	of, source := trimmed, fetch.SchemeOf(trimmed) == "view-source"
+	if source {
+		of = trimmed[len("view-source:"):]
+	}
+	norm := normalizeAddressBarTarget(of, existsLocal)
 
-	if strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
+	if source && (isBuiltInURL(norm) || strings.HasPrefix(norm, searchQuery) && !strings.HasPrefix(of, searchQuery)) {
+		return nil, nil, 0, trimmed, fmt.Errorf("there is no source to show of %s", of)
+	}
+	switch s := fetch.SchemeOf(norm); s {
+	case "about", "view-source", "javascript", "mailto", "tel":
+		return nil, nil, 0, norm, fmt.Errorf("Gomium doesn't open %s: addresses", s)
+	case "http", "https", "data", "blob":
 		ask := fetch.Request{Method: http.MethodGet, URL: norm}
 		if from.Origin != "" {
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
+		}
+		if source {
+			res, err := f.Do(load, ask)
+			if res == nil || err != nil && len(res.Body) == 0 {
+				return nil, nil, 0, "view-source:" + norm, err
+			}
+			return w.loadSource(ctx, load, norm, res, view, seq, push)
 		}
 		return w.loadWeb(ctx, load, ask, view, seq, push)
 	}
@@ -72,6 +89,9 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		pageURL = withFragment(pageURL, norm)
 	}
 	ct := fileType(localPath)
+	if source {
+		return w.loadSource(ctx, load, pageURL, &fetch.Response{Header: http.Header{"Content-Type": {ct}}, Body: raw}, view, seq, push)
+	}
 	if !content.Shown(ct, raw) {
 		return nil, nil, 0, norm, fmt.Errorf("%s isn't a page, a picture, a film, a sound or text", localPath)
 	}
@@ -83,6 +103,13 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		p.PrependNetwork(content.NetworkEntry{Kind: "document", Method: http.MethodGet, URL: pageURL, Status: http.StatusOK, Bytes: len(raw)})
 	}
 	return p, nil, len(raw), norm, err
+}
+
+// loadSource shows res, the answer from address, as text.
+func (w *Tab) loadSource(ctx, load context.Context, address string, res *fetch.Response, view viewSize, seq int, push bool) (*content.Page, *downloadResult, int, string, error) {
+	at := "view-source:" + address
+	p, err := content.LoadSource(ctx, address, res, w.pageOptions(ctx, load, view, w.webFetcher(ctx), w.onLive(ctx, seq, at, push)))
+	return p, nil, len(res.Body), at, err
 }
 
 // loadWeb loads the answer to req.

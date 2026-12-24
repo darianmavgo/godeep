@@ -584,6 +584,9 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	if method == "" {
 		method = http.MethodGet
 	}
+	if SchemeOf(r.URL) == "data" {
+		return data(method, r.URL)
+	}
 	u, err := url.Parse(r.URL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch: %w", err)
