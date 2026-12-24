@@ -2432,11 +2432,7 @@
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
     get ownerSVGElement() { return this.closest("svg"); }
-    get className() { const v = this.getAttribute("class") || ""; return { baseVal: v, animVal: v }; }
-    set className(v) { setAttr(this, "class", v); }
-    getBBox() { const [x, y, w, h] = rawD("rect", this[ID]); return new DOMRect(x, y, w, h); }
-    getCTM() { return null; }
-    getScreenCTM() { return null; }
+
     focus() {} blur() {}
     get tabIndex() { return -1; }
   }
@@ -2444,13 +2440,12 @@
   define(g, "SVGElement", SVGElement);
   const SVGGraphicsElement = class SVGGraphicsElement extends SVGElement {};
   define(g, "SVGGraphicsElement", SVGGraphicsElement);
-  const SVGSVGElement = class SVGSVGElement extends SVGGraphicsElement {
-    createSVGPoint() { return { x: 0, y: 0, matrixTransform() { return this; } }; }
-    createSVGMatrix() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; }
-  };
+  const SVGSVGElement = class SVGSVGElement extends SVGGraphicsElement {};
   define(g, "SVGSVGElement", SVGSVGElement);
-  for (const n of ["SVGPathElement", "SVGGElement", "SVGRectElement", "SVGCircleElement", "SVGUseElement", "SVGTextElement", "SVGPolygonElement", "SVGLineElement", "SVGEllipseElement", "SVGPolylineElement", "SVGDefsElement", "SVGImageElement", "SVGForeignObjectElement", "SVGSymbolElement", "SVGTSpanElement", "SVGAElement", "SVGSwitchElement"])
-    define(g, n, { [n]: class extends SVGGraphicsElement {} }[n]);
+  for (const [Base, names] of [[SVGGraphicsElement, "SVGGeometryElement SVGTextContentElement SVGGElement SVGUseElement SVGDefsElement SVGImageElement SVGForeignObjectElement SVGSymbolElement SVGAElement SVGSwitchElement"],
+    ["SVGGeometryElement", "SVGPathElement SVGRectElement SVGCircleElement SVGPolygonElement SVGLineElement SVGEllipseElement SVGPolylineElement"],
+    ["SVGTextContentElement", "SVGTextPositioningElement SVGTextPathElement"], ["SVGTextPositioningElement", "SVGTextElement SVGTSpanElement"]])
+    for (const n of names.split(" ")) define(g, n, { [n]: class extends (g[Base] || Base) {} }[n]);
   for (const n of ["SVGTitleElement", "SVGDescElement", "SVGMetadataElement", "SVGStyleElement", "SVGScriptElement", "SVGStopElement", "SVGMaskElement", "SVGClipPathElement", "SVGPatternElement", "SVGMarkerElement", "SVGFilterElement", "SVGViewElement", "SVGGradientElement"])
     if (!g[n]) define(g, n, { [n]: class extends SVGElement {} }[n]);
   for (const n of ["SVGLinearGradientElement", "SVGRadialGradientElement"]) if (!g[n]) define(g, n, { [n]: class extends g.SVGGradientElement {} }[n]);
@@ -2458,7 +2453,7 @@
     stop: g.SVGStopElement, mask: g.SVGMaskElement, clipPath: g.SVGClipPathElement, pattern: g.SVGPatternElement, marker: g.SVGMarkerElement, filter: g.SVGFilterElement, view: g.SVGViewElement,
     linearGradient: g.SVGLinearGradientElement, radialGradient: g.SVGRadialGradientElement, svg: SVGSVGElement, path: g.SVGPathElement, g: g.SVGGElement, rect: g.SVGRectElement, circle: g.SVGCircleElement, use: g.SVGUseElement, text: g.SVGTextElement,
     polygon: g.SVGPolygonElement, line: g.SVGLineElement, ellipse: g.SVGEllipseElement, polyline: g.SVGPolylineElement, defs: g.SVGDefsElement, image: g.SVGImageElement,
-    foreignObject: g.SVGForeignObjectElement, symbol: g.SVGSymbolElement, tspan: g.SVGTSpanElement };
+    foreignObject: g.SVGForeignObjectElement, symbol: g.SVGSymbolElement, tspan: g.SVGTSpanElement, textPath: g.SVGTextPathElement };
   define(g, "MathMLElement", class MathMLElement extends Element {});
 
   // custom elements: define() reads the callbacks and the attributes to watch
