@@ -43,7 +43,9 @@ d.write("</body></html>"); d.close(); f.contentWindow.ran`, "hello"},
 // A script that is written with defer waits for the end of the document, as
 // any other one does, and keeps its place among them.
 func TestWrittenDeferWaits(t *testing.T) {
-	src := func(s string) string { return "data:text/javascript,log.push(" + s + "%2B!!document.getElementById('end'))" }
+	src := func(s string) string {
+		return "data:text/javascript,log.push(" + s + "%2B!!document.getElementById('end'))"
+	}
 	p := loadHTML(t, `<!doctype html><html><head><script>window.log = []</script><script defer src="`+src("1")+`"></script><script>
 document.write('<script defer src="`+strings.ReplaceAll(src("2"), "'", `\'`)+`"></'+'script><script>log.push("now" + !!document.body)</'+'script>')</script><script defer src="`+src("3")+`"></script></head><body><script>log.push("body")</script><i id=end></i></body></html>`)
 	evals(t, p, [][2]string{{`log.join()`, "nowfalse,body,2,3,4"}})
