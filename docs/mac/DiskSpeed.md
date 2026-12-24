@@ -1,6 +1,6 @@
 # Faster SSD access: written, on hold
 
-On hold since 2026-12-23, by decision: it resumes after GoFar reaches Chromium
+On hold since 2026-12-23, by decision: it resumes after Gomium reaches Chromium
 parity. Until then the code is **not on main**. It is one commit, `0c8de586`,
 under the local tag `trial-disk-speed` in the PC clone `godeep-ondevice`, with
 its kernel in `bin/trial/disk-speed.img` there (sha256 `2742306a3062...`).

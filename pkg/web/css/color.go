@@ -8,8 +8,8 @@ import (
 )
 
 // Named colors are the CSS Color 4 names copied from
-// github.com/darianmavgo/godeep apps/gofar/engine/colors.go so computed
-// colors match GoFar. System colors use that file's fixed light-theme values.
+// github.com/darianmavgo/godeep apps/gomium/engine/colors.go so computed
+// colors match Gomium. System colors use that file's fixed light-theme values.
 
 // namedColors are the CSS Color 4 named colors (0xRRGGBB).
 var namedColors = map[string]uint32{
@@ -47,7 +47,7 @@ var namedColors = map[string]uint32{
 	"yellow": 0xffff00, "yellowgreen": 0x9acd32,
 }
 
-// systemColors are CSS2 system colors with GoFar's fixed light-theme values.
+// systemColors are CSS2 system colors with Gomium's fixed light-theme values.
 var systemColors = map[string]uint32{
 	"activeborder": 0x000000, "activecaption": 0xffffff, "appworkspace": 0xffffff, "background": 0xffffff,
 	"buttonface": 0xf0f0f0, "buttonhighlight": 0xf0f0f0, "buttonshadow": 0xf0f0f0, "buttontext": 0x000000,

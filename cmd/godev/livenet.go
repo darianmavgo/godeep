@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	addArgs("livenet", "compare Win11 Chromium vs live GoDeep GoFar Network I/O with synced cookies, localStorage, IndexedDB, and HTTP cache: livenet URL [--target HOST:PORT] [--profile DIR] [--width 1280] [--height 800] [--settle 3s] [--out bin/livenet/latest] [--no-cache] [--no-sync] [--json]", livenetCmd)
+	addArgs("livenet", "compare Win11 Chromium vs live GoDeep Gomium Network I/O with synced cookies, localStorage, IndexedDB, and HTTP cache: livenet URL [--target HOST:PORT] [--profile DIR] [--width 1280] [--height 800] [--settle 3s] [--out bin/livenet/latest] [--no-cache] [--no-sync] [--json]", livenetCmd)
 }
 
 type livenetFlags struct {
@@ -199,7 +199,7 @@ func livenetCmd(r *Run, args []string) error {
 		fmt.Fprintf(os.Stderr, "livenet: [2/4] skipping state sync (--no-sync)\n")
 	}
 
-	fmt.Fprintf(os.Stderr, "livenet: [3/4] capturing live GoDeep GoFar network I/O via webterm (%s, settle=%s)...\n", addr, f.settle)
+	fmt.Fprintf(os.Stderr, "livenet: [3/4] capturing live GoDeep Gomium network I/O via webterm (%s, settle=%s)...\n", addr, f.settle)
 	safeURL := strings.ReplaceAll(f.url, "'", "'\\''")
 	wtCmd := fmt.Sprintf("webterm --json --width %d --height %d --settle %s '%s'", f.width, f.height, f.settle, safeURL)
 	execCtx, cancel := context.WithTimeout(r.ctx, 45*time.Second)
@@ -279,14 +279,14 @@ func livenetCmd(r *Run, args []string) error {
 		return enc.Encode(rep)
 	}
 
-	fmt.Printf("livenet %s (Win11 Chromium vs GoDeep GoFar at %s)\n", rep.URL, rep.Target)
+	fmt.Printf("livenet %s (Win11 Chromium vs GoDeep Gomium at %s)\n", rep.URL, rep.Target)
 	fmt.Printf("  synced state: %d cookies, %d localStorage, %d IDB records, %d HTTP cache entries\n",
 		rep.SyncedCookies, rep.SyncedLS, rep.SyncedIDB, rep.SyncedCache)
 	fmt.Printf("  chromium:     %d reqs, %d bytes, %d errors, %d cache hits (protos: %v)\n",
 		diffRep.Chrome.Requests, diffRep.Chrome.TotalBytes, diffRep.Chrome.Errors, diffRep.Chrome.CacheHits, diffRep.Chrome.ByProtocol)
 	fmt.Printf("  godeep:       %d reqs, %d bytes, %d errors, load=%dms, scripts=%d, js_errs=%d\n",
 		diffRep.GoDeep.Requests, diffRep.GoDeep.TotalBytes, diffRep.GoDeep.Errors, rep.GoDeepLoadMS, rep.GoDeepScripts, rep.GoDeepJSErrs)
-	fmt.Printf("  diff:         %d matched, %d missing in GoFar (%v), %d extra, %d matched divergences\n",
+	fmt.Printf("  diff:         %d matched, %d missing in Gomium (%v), %d extra, %d matched divergences\n",
 		diffRep.MatchedCount, len(diffRep.MissingInGoDeep), diffRep.MissingByKind, len(diffRep.ExtraInGoDeep), len(diffRep.MatchedDiffs))
 	fmt.Printf("  artifacts:    %s (report.md, report.json, chrome_net.json, godeep_net.json, state.json)\n", rep.OutDir)
 	return nil

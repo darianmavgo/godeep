@@ -34,7 +34,7 @@ type V8Summary struct {
 	Funcs    []V8FuncStats
 }
 
-// Format returns a concise multi-line summary suitable for GoFar DevTools.
+// Format returns a concise multi-line summary suitable for Gomium DevTools.
 func (s V8Summary) Format() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "V8 4-tier pipeline (Ignition -> Sparkplug -> Maglev -> Turboshaft): %d functions, %d OSR\n",

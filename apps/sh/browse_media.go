@@ -11,7 +11,7 @@ import (
 	"godeep/pkg/yuv"
 )
 
-// Sound and hardware pictures for the <video> and <audio> of GoFar's pages.
+// Sound and hardware pictures for the <video> and <audio> of Gomium's pages.
 
 // pageSound plays a page's sound on the player's output, at its volume. It
 // is nil on a machine without speakers.
@@ -65,5 +65,5 @@ func mediaLog(env Env) func(string) {
 	if env.Log == nil {
 		return nil
 	}
-	return func(s string) { fmt.Fprintf(recorder{env.Log}, "gofar: %s\n", s) }
+	return func(s string) { fmt.Fprintf(recorder{env.Log}, "gomium: %s\n", s) }
 }

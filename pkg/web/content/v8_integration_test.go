@@ -19,7 +19,7 @@ func TestPageV8DevToolsAndScriptMirroring(t *testing.T) {
 				return s;
 			}
 		</script>
-		<p>Hello GoFar</p>
+		<p>Hello Gomium</p>
 	</body></html>`
 
 	p, err := LoadHTMLWithOptions(context.Background(), "https://example.test/v8", html, Options{ViewportWidth: 800})
