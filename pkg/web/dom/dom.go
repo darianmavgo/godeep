@@ -131,6 +131,9 @@ const (
 	Buffers // one that waits for more of its file
 	Mutes   // one that a script muted, whatever its muted attribute says
 	Loud    // one that a script made heard, in the same way
+
+	WithControls // a video whose controls the person wants to see
+	NoControls   // one whose controls the person wants hidden
 )
 
 // StyleMark is a set of changes to a node since its style was last computed.

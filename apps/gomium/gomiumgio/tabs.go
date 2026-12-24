@@ -193,6 +193,9 @@ func (w *Window) closeTab(i int) {
 		return
 	}
 	t := w.tabs[i]
+	if !t.mayGo(false, func() { w.closeTab(w.tabOf(t.seat)) }) {
+		return
+	}
 	opener, shown := t.seat.Opener(), i == w.cur
 	t.close()
 	delete(w.picks, t)
@@ -247,6 +250,7 @@ func (w *Window) Frame(gtx layout.Context) {
 			t.runUnseen(gtx)
 		}
 	}
+	w.departures(gtx)
 	w.menuEvents(gtx)
 	w.keys(gtx)
 	w.clicks(gtx)
@@ -262,6 +266,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	if w.fullscreen(gtx) {
 		w.tab().frame(gtx)
 		w.fullHint(gtx)
+		w.layoutMenu(gtx)
 		return
 	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -273,6 +278,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		}),
 	)
 	w.layoutMenu(gtx)
+	w.layoutDeparture(gtx)
 }
 
 func (w *Window) keys(gtx layout.Context) {

@@ -407,6 +407,12 @@ func (p *Page) Close() error {
 	cancels := p.fetchCancels
 	p.fetchCancels = nil
 	p.fetchMu.Unlock()
+	for id, a := range p.answers {
+		if a.keep { // goes on, but nobody reads it
+			delete(cancels, id)
+			a.drop()
+		}
+	}
 	for _, cancel := range cancels {
 		cancel()
 	}
@@ -1676,6 +1682,7 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		p.loadEnded = true
 		p.lookForIcon()
 	}
 }
@@ -2709,6 +2716,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Replaced[n] = img
 				p.boxDirty = true
 				p.frameDirty = true
+				if p.canvasIDs == nil {
+					p.canvasIDs = map[weak.Pointer[dom.Node]]int{}
+				}
+				if _, ok := p.canvasIDs[weak.Make(n)]; !ok {
+					maps.DeleteFunc(p.canvasIDs, func(at weak.Pointer[dom.Node], _ int) bool { return at.Value() == nil })
+				}
+				p.canvasIDs[weak.Make(n)] = toIntAny(a[2])
 			}
 		}
 		return nil, nil
@@ -2818,8 +2832,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty",
 			}), nil
 		}
-		ctx := p.ctxOrBG()
-		fetchCtx, fetchCancel := context.WithCancel(ctx)
+		fetchCtx, fetchCancel := context.WithCancel(p.ctxOrBG())
+		keep := len(a) > 15 && a[15] == true
+		if keep { // what a page sends as it is left
+			fetchCancel()
+			fetchCtx, fetchCancel = context.WithTimeout(context.WithoutCancel(p.ctxOrBG()), keptFor)
+		}
 		p.fetchMu.Lock()
 		if p.fetchCancels == nil {
 			p.fetchCancels = map[int]context.CancelFunc{}
@@ -2838,7 +2856,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
-		ans := &answer{rt: rt, id: id, creds: creds == "include", room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
+		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
 		if p.answers == nil {
 			p.answers = map[int]*answer{}
 		}
@@ -3124,12 +3142,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Runtime.Post(func() { p.RunAddress(target, false) })
 			} else if target != "" {
 				p.PendingNav = target
-				p.PendingNavReplace = false
+				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 			}
 		}
 		return nil, nil
 	case "animate", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
+	case "leaveHeard":
+		if p.leaveHeard != nil {
+			p.leaveHeard.Store(true)
+		}
+		return nil, nil
 	case "wheelHeard":
 		if len(a) > 2 {
 			p.hearWheel(toIntAny(a[1]), toIntAny(a[2]))

@@ -102,6 +102,18 @@ func (r *Runtime) SetPictures(f func(node int) (img image.Image, readable bool))
 	r.canvases.picture = f
 }
 
+// CanvasTainted reports whether the bitmap has a picture that scripts may not
+// read.
+func (r *Runtime) CanvasTainted(gid int) bool {
+	if r == nil || r.canvases == nil {
+		return false
+	}
+	r.canvases.mu.Lock()
+	defer r.canvases.mu.Unlock()
+	c := r.canvases.m[gid]
+	return c != nil && c.taint
+}
+
 // CanvasImage returns the backing unpremultiplied NRGBA image for a __canvas2d bitmap id, or nil.
 func (r *Runtime) CanvasImage(gid int) image.Image {
 	if r == nil || r.canvases == nil || gid == 0 {

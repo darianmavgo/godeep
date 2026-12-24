@@ -384,6 +384,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		quiet:          p.quietAway(n, f),
 		away:           p.frameAway(n),
 		ports:          p.hub(),
+		leaveHeard:     p.leaveHeard,
 		onSpend: func() {
 			p.usedAt.Store(0)
 			if p.onSpend != nil {
@@ -684,6 +685,12 @@ func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResu
 		f.page.scrollY = *in.ScrollTo
 	}
 	res.Changed, res.Default = true, in.Default
+	if m := in.Menu; m != nil {
+		if m.in == nil && f.page != nil {
+			m.Frame, m.in, m.around = f.page.URL, n, p
+		}
+		res.Menu = m
+	}
 	p.frameDirty = true
 	if in.Post != nil {
 		p.postFrame(n, in.Post)
