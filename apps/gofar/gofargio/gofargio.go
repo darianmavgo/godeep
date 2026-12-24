@@ -448,6 +448,7 @@ func (w *Tab) showPage(l loaded) {
 			w.web.goal.frag = l.webPage.Fragment()
 		}
 		w.places.shown = w.at + 1
+		w.web.opened = true
 		w.syncWebFocus()
 		shown := l.target
 		if shown == "" {

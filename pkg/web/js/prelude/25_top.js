@@ -6,6 +6,7 @@
   const g = globalThis;
   const _int = g.__internal;
   const define = _int.__define;
+  const setAttr = _int.__setAttr, removeAttr = _int.__removeAttr;
   const setTop = _int.__setTop, wrap = _int.__wrapID;
   const Element = g.HTMLElement, Dialog = g.HTMLDialogElement;
   const top = []; // {el, kind: "dialog", "auto", "hint" or "manual", back, invoker}
@@ -144,7 +145,7 @@
     if (!d.hasAttribute("open")) return;
     before(d, "closed", null);
     if (!d.hasAttribute("open")) return;
-    d.removeAttribute("open");
+    removeAttr(d, "open");
     const t = leave(d) || backs.get(d);
     backs.delete(d);
     if (v !== undefined) returned.set(d, String(v));
@@ -167,7 +168,7 @@
     if (!before(d, "open", source) || d.hasAttribute("open") || (modal && !d.isConnected)) return;
     hideUntil(holding(d.parentNode || d), false);
     const back = { el: d, back: g.document.activeElement };
-    d.setAttribute("open", "");
+    setAttr(d, "open", "");
     if (modal) enter(d, "dialog", null); else backs.set(d, back);
     after(d, "open", source);
     focusIn(d, true);
@@ -180,7 +181,7 @@
   });
   Object.defineProperties(Dialog.prototype, {
     returnValue: { get() { return returned.get(this) ?? ""; }, set(v) { returned.set(this, String(v)); }, enumerable: true, configurable: true },
-    closedBy: { get() { const v = (this.getAttribute("closedby") || "").toLowerCase(); return /^(any|closerequest|none)$/.test(v) ? v : at(this) >= 0 ? "closerequest" : "none"; }, set(v) { this.setAttribute("closedby", v); }, enumerable: true, configurable: true },
+    closedBy: { get() { const v = (this.getAttribute("closedby") || "").toLowerCase(); return /^(any|closerequest|none)$/.test(v) ? v : at(this) >= 0 ? "closerequest" : "none"; }, set(v) { setAttr(this, "closedby", v); }, enumerable: true, configurable: true },
   });
 
   // Buttons that open and close them.
@@ -188,14 +189,14 @@
     const set = new WeakMap();
     return {
       get() { const e = set.get(this); if (e) return e.isConnected ? e : null; const id = this.getAttribute(attr); return id ? g.document.getElementById(id) : null; },
-      set(e) { if (e === null || e === undefined) { set.delete(this); this.removeAttribute(attr); } else { this.setAttribute(attr, ""); set.set(this, e); } },
+      set(e) { if (e === null || e === undefined) { set.delete(this); removeAttr(this, attr); } else { setAttr(this, attr, ""); set.set(this, e); } },
       enumerable: true, configurable: true,
     };
   };
   const popoverTarget = refers("popovertarget"), commandFor = refers("commandfor");
   for (const C of [g.HTMLButtonElement, g.HTMLInputElement]) Object.defineProperty(C.prototype, "popoverTargetElement", popoverTarget);
   Object.defineProperty(g.HTMLButtonElement.prototype, "commandForElement", commandFor);
-  Object.defineProperty(g.HTMLButtonElement.prototype, "command", { get() { return this.getAttribute("command") || ""; }, set(v) { this.setAttribute("command", v); }, enumerable: true, configurable: true });
+  Object.defineProperty(g.HTMLButtonElement.prototype, "command", { get() { return this.getAttribute("command") || ""; }, set(v) { setAttr(this, "command", v); }, enumerable: true, configurable: true });
   _int.__invokes = (el) => !el.hasAttribute("disabled") && (el.hasAttribute("popovertarget") || (el.localName === "button" && el.hasAttribute("commandfor"))) && !!target(el);
   _int.__invoke = (el) => {
     const to = el.commandForElement;

@@ -127,6 +127,8 @@ type webState struct {
 	// fallback for platforms that send no key.EditEvent.
 	caretAt     time.Time // last keystroke or focus change: the caret shows solid
 	scriptFocus *dom.Node // what syncWebFocus last saw focused by the page's scripts
+	wantKeys    bool      // a script has focused something: the page takes the keyboard
+	opened      bool      // the page has just come: it takes the keyboard from the address too
 	used        bool      // the user has clicked or typed in this page
 	editSeen    bool      // an EditEvent arrived: printable key.Events are not typed
 	pendingKey  string    // a printable key.Event's text, waiting a frame for its EditEvent
@@ -825,23 +827,30 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		ws.cacheImg = image.NewNRGBA(image.Rect(0, 0, viewPx.X, viewPx.Y))
 	}
 	ws.cacheImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
+	var part image.Rectangle // of cacheImg, if no more than that is painted
 	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
 		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, scale, ws.focused, ws.cacheScrollY)
 		if !ws.inner.part.Empty() {
-			ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
+			part = ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
 			ws.paints++
 		}
 		if len(ws.moved) > 0 { // the margin can wait for the end of it
 			begun := time.Now()
 			for _, r := range ws.moved {
-				ws.page.PaintPart(ws.cacheImg, scale, r)
+				part = part.Union(ws.page.PaintPart(ws.cacheImg, scale, r))
 			}
 			ws.page.MovedIn(time.Since(begun))
+		}
+		if ws.cacheScrollY != scrollPx || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused) {
+			part = ws.cacheImg.Rect
 		}
 	} else {
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
 		ws.paints++
+		part = ws.cacheImg.Rect
 	}
+	whole := part == ws.cacheImg.Rect
+	part = part.Sub(ws.cacheImg.Rect.Min)
 	ws.cacheImg.Rect = image.Rect(0, 0, viewPx.X, viewPx.Y)
 
 	ws.box = ws.page.LayoutBox(viewCSSW, ws.focused)
@@ -857,7 +866,11 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 
 	// A page is opaque, so its pixels are the same in both formats, and Gio
 	// makes no copy of an RGBA. It has drawn it before the next frame.
-	ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
+	if whole {
+		ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
+	} else {
+		ws.cacheOp = ws.cacheOp.Changed(part)
+	}
 	ws.cacheValid = true
 	ws.dirtyLayout = false
 	ws.inner.part = image.Rectangle{}
@@ -953,6 +966,7 @@ func (w *Tab) webView(gtx layout.Context) {
 
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &ws.viewTag)
+	w.takeKeys(gtx)
 	ws.waitUntil = time.Now().Add(tickWait)
 	w.handleWebEvents(gtx, size, scale, viewCSSH)
 	if ws.away == nil {
@@ -1332,8 +1346,25 @@ func (w *Tab) syncWebFocus() {
 		return
 	}
 	ws.focused = n
+	ws.wantKeys = n != nil
 	ws.caretAt = time.Now()
 	ws.dirtyLayout, ws.dirtyPaint = true, true
+}
+
+// takeKeys gives the page the window's keyboard when it has just opened or its
+// script has focused a field. A person who is typing somewhere else in the
+// window goes on there.
+func (w *Tab) takeKeys(gtx layout.Context) {
+	ws := &w.web
+	if !ws.wantKeys && !ws.opened {
+		return
+	}
+	busy := gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) ||
+		gtx.Focused(&w.bar) && (!ws.opened || w.ac.open || isHomeURL(w.currentURL()))
+	ws.wantKeys, ws.opened = false, false
+	if !busy && !gtx.Focused(&ws.viewTag) {
+		gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})
+	}
 }
 
 // nextWebEvent is the next event for the page.
