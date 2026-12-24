@@ -373,7 +373,7 @@
     const k = kinds.resource;
     while (second.length) {
       const before = second.length;
-      if (!room()) performance.dispatchEvent(new Event("resourcetimingbufferfull"));
+      if (!room()) _int.__dispatchTo(performance, new Event("resourcetimingbufferfull"));
       while (second.length && room()) k.list.push(second.shift());
       if (second.length >= before) { k.dropped += second.length; second = []; }
     }

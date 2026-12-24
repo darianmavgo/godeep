@@ -60,13 +60,18 @@ type canvas2d struct {
 	starts []int32
 	xs     []xing
 
-	img   *image.RGBA
-	taint bool // it has a picture of another origin: scripts may not read it
-	st    canvasState
-	stack []canvasState
+	img    *image.RGBA
+	taint  bool // it has a picture of another origin: scripts may not read it
+	opaque bool // its context has no alpha
+	st     canvasState
+	stack  []canvasState
 
-	subs    [][]pt // current path, device space
-	closed  []bool
+	subs   [][]pt // current path, device space
+	closed []bool
+	shadow shadow
+	dash   []float64 // the lengths of dashes and gaps in turn, nil: a whole line
+	dashAt float64
+
 	last    pt // last point, user space (for arcTo)
 	hasLast bool
 }
@@ -155,12 +160,18 @@ func (c *canvas2d) resize(w, h int) {
 	c.img = image.NewRGBA(image.Rect(0, 0, w, h))
 	c.st = canvasState{m: identity}
 	c.stack = nil
+	c.shadow, c.dash, c.dashAt = shadow{}, nil, 0
+	if c.opaque {
+		c.fillAlpha()
+	}
 	c.beginPath()
 }
 
 // call is the prelude's bridge:
 //
-//	__canvas2d("new", w, h)                      → id
+//	__canvas2d("new", w, h, opaque)              → id
+//	__canvas2d("hit", id, x, y, rule)            whether the path has a point
+//	__canvas2d("hitline", id, x, y, width, join, cap, miter)   or its line
 //	__canvas2d("free", id)
 //	__canvas2d("size", id, w, h)                 clears the bitmap and state
 //	__canvas2d("run", id, cmds)                  draw a command batch
@@ -191,7 +202,22 @@ func (h *canvasHost) call(a []any) (any, error) {
 	get := func() *canvas2d { return h.m[int(num(1))] }
 	switch op {
 	case "new":
-		return h.add(newCanvas2d(h.fit(int(num(1)), int(num(2))))), nil
+		c := newCanvas2d(h.fit(int(num(1)), int(num(2))))
+		if c.opaque = num(3) != 0; c.opaque {
+			c.fillAlpha()
+		}
+		return h.add(c), nil
+	case "hit":
+		c := get()
+		return c != nil && inside(c.subs, str(4) == "evenodd", pt{num(2), num(3)}), nil
+	case "hitline":
+		c := get()
+		if c == nil {
+			return false, nil
+		}
+		return inside(c.strokeShape(c.subs, c.closed, strokeStyle{lw: num(4), join: str(5), cap: str(6), miter: num(7)}), false, pt{num(2), num(3)}), nil
+	case "composite":
+		return knownComposite(str(1)), nil
 	case "draw":
 		c := get()
 		if c == nil || len(a) < 6 {
@@ -336,9 +362,9 @@ func (h *canvasHost) run(c *canvas2d, cmds string) {
 			c.resize(c.img.Rect.Dx(), c.img.Rect.Dy())
 		case "fr":
 			x, y, w, hh := f(), f(), f(), f()
-			col, al := parseColor(s()), f()
-			if finite(x, y, w, hh) {
-				c.fillPolys([][]pt{c.rectPoly(x, y, w, hh)}, false, col, al)
+			p, al := h.paint(c, s()), f()
+			if finite(x, y, w, hh) && w != 0 && hh != 0 {
+				c.draw(c.polyShape([][]pt{c.rectPoly(x, y, w, hh)}, false), p, al)
 			}
 		case "cr":
 			x, y, w, hh := f(), f(), f(), f()
@@ -347,11 +373,21 @@ func (h *canvasHost) run(c *canvas2d, cmds string) {
 			}
 		case "sr":
 			x, y, w, hh := f(), f(), f(), f()
-			col, al := parseColor(s()), f()
+			p, al := h.paint(c, s()), f()
 			sty := strokeStyle{lw: f(), join: s(), cap: s(), miter: f()}
-			if finite(x, y, w, hh) {
-				p := c.rectPoly(x, y, w, hh)
-				c.fillPolys(c.strokePolys([][]pt{p}, []bool{true}, sty), false, col, al)
+			if finite(x, y, w, hh) && (w != 0 || hh != 0) {
+				subs, closed := [][]pt{c.rectPoly(x, y, w, hh)}, []bool{true}
+				if w == 0 || hh == 0 {
+					subs, closed = [][]pt{{c.tr(x, y), c.tr(x+w, y+hh)}}, []bool{true}
+				}
+				c.draw(c.polyShape(c.strokeShape(subs, closed, sty), false), p, al)
+			}
+		case "sh":
+			c.shadow = shadow{col: parseColor(s()), blur: f(), x: f(), y: f()}
+		case "ds":
+			c.dashAt, c.dash = f(), nil
+			for n := int(f()); n > 0 && i < len(toks); n-- {
+				c.dash = append(c.dash, f())
 			}
 		case "bp":
 			c.beginPath()
@@ -380,24 +416,31 @@ func (h *canvasHost) run(c *canvas2d, cmds string) {
 			x, y, w, hh := f(), f(), f(), f()
 			c.rect(x, y, w, hh)
 		case "RR":
-			x, y, w, hh, r := f(), f(), f(), f(), f()
+			x, y, w, hh := f(), f(), f(), f()
+			var r [8]float64
+			for k := range r {
+				r[k] = f()
+			}
 			c.roundRect(x, y, w, hh, r)
 		case "Z":
 			c.closePath()
 		case "f":
-			col, al, rule := parseColor(s()), f(), s()
-			c.fillPolys(c.subs, rule == "evenodd", col, al)
+			p, al, rule := h.paint(c, s()), f(), s()
+			c.draw(c.polyShape(c.subs, rule == "evenodd"), p, al)
 		case "s":
-			col, al := parseColor(s()), f()
+			p, al := h.paint(c, s()), f()
 			sty := strokeStyle{lw: f(), join: s(), cap: s(), miter: f()}
-			c.fillPolys(c.strokePolys(c.subs, c.closed, sty), false, col, al)
+			c.draw(c.polyShape(c.strokeShape(c.subs, c.closed, sty), false), p, al)
 		case "clip":
 			c.clip(s() == "evenodd")
 		case "ft", "st":
 			text, x, y := s(), f(), f()
-			col, al := parseColor(s()), f()
-			fnt, align, base, maxW := s(), s(), s(), f()
-			h.fillText(c, text, x, y, col, al, fnt, align, base, maxW)
+			p, al := h.paint(c, s()), f()
+			fnt, align, base, maxW, line := s(), s(), s(), f(), f()
+			if op == "ft" {
+				line = 0
+			}
+			h.text(c, text, x, y, p, al, fnt, align, base, maxW, line)
 		default:
 			return // unknown command: the rest of the batch is out of step
 		}
@@ -526,7 +569,7 @@ func (c *canvas2d) ellipse(cx, cy, rx, ry, rot, a0, a1 float64, ccw bool) {
 			sweep = -tau
 		} else {
 			sweep = -math.Mod(a0-a1, tau)
-			if sweep > 0 {
+			if sweep > 0 || sweep == 0 && a0 < a1 { // whole turns: as Chromium, a circle
 				sweep -= tau
 			}
 		}
@@ -595,39 +638,6 @@ func (c *canvas2d) rect(x, y, w, h float64) {
 	c.closePath()
 }
 
-func (c *canvas2d) roundRect(x, y, w, h, r float64) {
-	if !finite(x, y, w, h, r) || r < 0 {
-		return
-	}
-	r = min(r, math.Abs(w)/2, math.Abs(h)/2)
-	if r == 0 {
-		c.rect(x, y, w, h)
-		return
-	}
-	sx, sy := math.Copysign(1, w), math.Copysign(1, h)
-	rx, ry := r*sx, r*sy
-	c.moveTo(x+rx, y)
-	c.lineTo(x+w-rx, y)
-	c.ellipseCorner(x+w-rx, y+ry, r, -math.Pi/2, sx, sy)
-	c.lineTo(x+w, y+h-ry)
-	c.ellipseCorner(x+w-rx, y+h-ry, r, 0, sx, sy)
-	c.lineTo(x+rx, y+h)
-	c.ellipseCorner(x+rx, y+h-ry, r, math.Pi/2, sx, sy)
-	c.lineTo(x, y+ry)
-	c.ellipseCorner(x+rx, y+ry, r, math.Pi, sx, sy)
-	c.closePath()
-}
-
-func (c *canvas2d) ellipseCorner(cx, cy, r, a0, sx, sy float64) {
-	const n = 8
-	for k := 1; k <= n; k++ {
-		a := a0 + math.Pi/2*float64(k)/n
-		p := pt{cx + r*math.Cos(a)*sx*sx, cy + r*math.Sin(a)*sy*sy}
-		c.addDevice(c.tr(p.x, p.y))
-		c.last = p
-	}
-}
-
 func (c *canvas2d) closePath() {
 	n := len(c.subs)
 	if n == 0 {
@@ -660,8 +670,16 @@ type mask struct {
 // coverage rasterizes polys (implicitly closed) with the nonzero or
 // even-odd rule, clipped to the bitmap; nil when nothing is covered.
 func (c *canvas2d) coverage(polys [][]pt, evenOdd bool) *mask {
-	W, H := c.img.Rect.Dx(), c.img.Rect.Dy()
-	if W == 0 || H == 0 {
+	return c.polyShape(polys, evenOdd)(0, 0, c.img.Rect)
+}
+
+func (c *canvas2d) polyShape(polys [][]pt, evenOdd bool) shape {
+	return func(dx, dy float64, area image.Rectangle) *mask { return c.covered(polys, evenOdd, pt{dx, dy}, area) }
+}
+
+// covered is coverage in area, of polys moved by off.
+func (c *canvas2d) covered(polys [][]pt, evenOdd bool, off pt, area image.Rectangle) *mask {
+	if area.Empty() {
 		return nil
 	}
 	edges := c.edges[:0]
@@ -677,6 +695,7 @@ func (c *canvas2d) coverage(polys [][]pt, evenOdd bool) *mask {
 			if !finite(a.x, a.y, b.x, b.y) {
 				continue
 			}
+			a, b = pt{a.x + off.x, a.y + off.y}, pt{b.x + off.x, b.y + off.y}
 			minX, maxX = min(minX, a.x, b.x), max(maxX, a.x, b.x)
 			if a.y == b.y {
 				continue
@@ -692,8 +711,8 @@ func (c *canvas2d) coverage(polys [][]pt, evenOdd bool) *mask {
 	if len(edges) == 0 {
 		return nil
 	}
-	y0, y1 := max(0, int(math.Floor(minY))), min(H, int(math.Ceil(maxY)))
-	x0, x1 := max(0, int(math.Floor(minX))), min(W, int(math.Ceil(maxX)))
+	y0, y1 := int(max(float64(area.Min.Y), math.Floor(minY))), int(min(float64(area.Max.Y), math.Ceil(maxY)))
+	x0, x1 := int(max(float64(area.Min.X), math.Floor(minX))), int(min(float64(area.Max.X), math.Ceil(maxX)))
 	if y0 >= y1 || x0 >= x1 {
 		return nil
 	}
@@ -806,150 +825,6 @@ func (c *canvas2d) at(m *mask, k, x, y int) float64 {
 	return cv
 }
 
-func (c *canvas2d) fillPolys(polys [][]pt, evenOdd bool, col color.NRGBA, alpha float64) {
-	m := c.coverage(polys, evenOdd)
-	if m == nil {
-		if c.st.comp == "source-in" || c.st.comp == "destination-in" || c.st.comp == "copy" {
-			clear(c.img.Pix)
-		}
-		return
-	}
-	c.composite(m, col, alpha)
-}
-
-// composite paints col onto the bitmap through m respecting
-// globalCompositeOperation, globalAlpha, and the clip.
-func (c *canvas2d) composite(m *mask, col color.NRGBA, alpha float64) {
-	r, g, b, a := float64(col.R), float64(col.G), float64(col.B), float64(col.A)/255
-	c.compositeWith(m, func(int, int) (float64, float64, float64, float64) { return r, g, b, a }, alpha)
-}
-
-// compositeWith is composite with the colour that paint gives for each pixel:
-// red, green and blue from 0 to 255, not multiplied by alpha, from 0 to 1.
-func (c *canvas2d) compositeWith(m *mask, paint func(x, y int) (r, g, b, a float64), alpha float64) {
-	op := c.st.comp
-	if op == "" {
-		op = "source-over"
-	}
-	if !(alpha > 0) && op != "source-in" && op != "destination-in" && op != "copy" {
-		return
-	}
-	alpha = min(max(alpha, 0), 1)
-	pix := c.img.Pix
-	bw, bh := c.img.Rect.Dx(), c.img.Rect.Dy()
-
-	// Porter-Duff modes that clear pixels outside the source mask.
-	if op == "source-in" || op == "destination-in" || op == "copy" {
-		for y := 0; y < bh; y++ {
-			rowOff := y * c.img.Stride
-			if y < m.y0 || y >= m.y0+m.h {
-				clear(pix[rowOff : rowOff+bw*4])
-				continue
-			}
-			if m.x0 > 0 {
-				clear(pix[rowOff : rowOff+m.x0*4])
-			}
-			if m.x0+m.w < bw {
-				clear(pix[rowOff+(m.x0+m.w)*4 : rowOff+bw*4])
-			}
-		}
-	}
-
-	for j := 0; j < m.h; j++ {
-		y := m.y0 + j
-		for i := 0; i < m.w; i++ {
-			x := m.x0 + i
-			cv := c.at(m, j*m.w+i, x, y)
-			o := y*c.img.Stride + x*4
-			var cr, cg, cb, a float64
-			if cv > 0 {
-				cr, cg, cb, a = paint(x, y)
-				a *= alpha * cv
-			}
-			switch op {
-			case "source-over":
-				if a <= 0 {
-					continue
-				}
-				inv := 1 - a
-				pix[o] = uint8(math.Round(cr*a + float64(pix[o])*inv))
-				pix[o+1] = uint8(math.Round(cg*a + float64(pix[o+1])*inv))
-				pix[o+2] = uint8(math.Round(cb*a + float64(pix[o+2])*inv))
-				pix[o+3] = uint8(math.Round(255*a + float64(pix[o+3])*inv))
-			case "source-in":
-				da := float64(pix[o+3]) / 255
-				outA := a * da
-				if outA <= 0 {
-					pix[o], pix[o+1], pix[o+2], pix[o+3] = 0, 0, 0, 0
-				} else {
-					pix[o] = uint8(math.Round(cr * outA))
-					pix[o+1] = uint8(math.Round(cg * outA))
-					pix[o+2] = uint8(math.Round(cb * outA))
-					pix[o+3] = uint8(math.Round(255 * outA))
-				}
-			case "destination-in":
-				if a <= 0 {
-					pix[o], pix[o+1], pix[o+2], pix[o+3] = 0, 0, 0, 0
-				} else if a < 1 {
-					pix[o] = uint8(math.Round(float64(pix[o]) * a))
-					pix[o+1] = uint8(math.Round(float64(pix[o+1]) * a))
-					pix[o+2] = uint8(math.Round(float64(pix[o+2]) * a))
-					pix[o+3] = uint8(math.Round(float64(pix[o+3]) * a))
-				}
-			case "destination-over":
-				if a <= 0 {
-					continue
-				}
-				invD := 1 - float64(pix[o+3])/255
-				if invD <= 0 {
-					continue
-				}
-				sa := a * invD
-				pix[o] = uint8(min(255, int(math.Round(float64(pix[o])+cr*sa))))
-				pix[o+1] = uint8(min(255, int(math.Round(float64(pix[o+1])+cg*sa))))
-				pix[o+2] = uint8(min(255, int(math.Round(float64(pix[o+2])+cb*sa))))
-				pix[o+3] = uint8(min(255, int(math.Round(float64(pix[o+3])+255*sa))))
-			case "destination-out":
-				if a <= 0 {
-					continue
-				}
-				inv := 1 - a
-				pix[o] = uint8(math.Round(float64(pix[o]) * inv))
-				pix[o+1] = uint8(math.Round(float64(pix[o+1]) * inv))
-				pix[o+2] = uint8(math.Round(float64(pix[o+2]) * inv))
-				pix[o+3] = uint8(math.Round(float64(pix[o+3]) * inv))
-			case "source-atop":
-				if a <= 0 {
-					continue
-				}
-				da := float64(pix[o+3]) / 255
-				inv := 1 - a
-				pix[o] = uint8(math.Round(cr*a*da + float64(pix[o])*inv))
-				pix[o+1] = uint8(math.Round(cg*a*da + float64(pix[o+1])*inv))
-				pix[o+2] = uint8(math.Round(cb*a*da + float64(pix[o+2])*inv))
-			case "copy":
-				if a <= 0 {
-					pix[o], pix[o+1], pix[o+2], pix[o+3] = 0, 0, 0, 0
-				} else {
-					pix[o] = uint8(math.Round(cr * a))
-					pix[o+1] = uint8(math.Round(cg * a))
-					pix[o+2] = uint8(math.Round(cb * a))
-					pix[o+3] = uint8(math.Round(255 * a))
-				}
-			default:
-				if a <= 0 {
-					continue
-				}
-				inv := 1 - a
-				pix[o] = uint8(math.Round(cr*a + float64(pix[o])*inv))
-				pix[o+1] = uint8(math.Round(cg*a + float64(pix[o+1])*inv))
-				pix[o+2] = uint8(math.Round(cb*a + float64(pix[o+2])*inv))
-				pix[o+3] = uint8(math.Round(255*a + float64(pix[o+3])*inv))
-			}
-		}
-	}
-}
-
 // clearPolys sets the covered pixels to transparent black (clearRect).
 func (c *canvas2d) clearPolys(polys [][]pt) {
 	m := c.coverage(polys, false)
@@ -970,6 +845,9 @@ func (c *canvas2d) clearPolys(polys [][]pt) {
 				pix[o+k] = uint8(math.Round(float64(pix[o+k]) * (1 - cv)))
 			}
 		}
+	}
+	if c.opaque {
+		c.fillAlpha()
 	}
 }
 
@@ -1002,12 +880,12 @@ type strokeStyle struct {
 
 // strokePolys turns path segments into polygons whose union (nonzero, all
 // wound the same way) is the stroke: one quad per segment, plus joins and
-// caps.
-func (c *canvas2d) strokePolys(subs [][]pt, closed []bool, s strokeStyle) [][]pt {
+// caps. scale is how much larger they are seen.
+func strokePolys(subs [][]pt, closed []bool, s strokeStyle, scale float64) [][]pt {
 	if !(s.lw > 0) || !finite(s.lw) {
 		return nil
 	}
-	hw := s.lw * c.scale() / 2
+	hw := s.lw / 2
 	var out [][]pt
 	add := func(p []pt) {
 		var area float64
@@ -1023,7 +901,7 @@ func (c *canvas2d) strokePolys(subs [][]pt, closed []bool, s strokeStyle) [][]pt
 		out = append(out, p)
 	}
 	circle := func(p pt) {
-		n := max(8, min(64, int(hw*4)))
+		n := max(8, min(64, int(hw*scale*4)))
 		poly := make([]pt, n)
 		for k := range poly {
 			a := 2 * math.Pi * float64(k) / float64(n)
@@ -1263,7 +1141,8 @@ func (h *canvasHost) measure(fnt, text, align, base string) []any {
 
 func fx(v fixed.Int26_6) float64 { return float64(v) / 64 }
 
-func (h *canvasHost) fillText(c *canvas2d, text string, x, y float64, col color.NRGBA, alpha float64, fnt, align, base string, maxW float64) {
+// text draws text, or a line of the width line around its letters if that isn't 0.
+func (h *canvasHost) text(c *canvas2d, text string, x, y float64, p paint, alpha float64, fnt, align, base string, maxW, line float64) {
 	if text == "" || !finite(x, y) {
 		return
 	}
@@ -1283,10 +1162,45 @@ func (h *canvasHost) fillText(c *canvas2d, text string, x, y float64, col color.
 	if maxW > 0 && w > maxW {
 		shrink = maxW / w
 	}
-	df := h.face(fnt, sc*shrink)
 	x -= alignShift(align, w*shrink)
-	y += baselineOffset(base, f.Ascent, f.Descent) * shrink
-	o := c.tr(x, y)
+	y += baselineOffset(base, f.Ascent, f.Descent)
+	m := c.st.m
+	upright := shrink == 1 && m[1] == 0 && m[2] == 0 && m[0] > 0 && m[0] == m[3]
+	if !upright {
+		sc = min(sc, 1024/max(f.Size, 1))
+	}
+	df := h.face(fnt, sc)
+	letters := func(at pt, area image.Rectangle) *mask {
+		if line > 0 {
+			area = area.Inset(-int(min(line*sc, 80)) - 2)
+		}
+		cov := glyphs(df, text, at, area)
+		if cov != nil && line > 0 {
+			cov = cov.outlined(line * sc / 2)
+		}
+		return cov
+	}
+	if upright {
+		o := c.tr(x, y)
+		c.draw(func(dx, dy float64, area image.Rectangle) *mask { return letters(pt{o.x + dx, o.y + dy}, area) }, p, alpha)
+		return
+	}
+	inv, ok := invert(m)
+	if !ok {
+		return
+	}
+	flat := letters(pt{}, image.Rect(-1<<13, -1<<13, 1<<14, 1<<13)) // the text before the transform
+	inv = mul([6]float64{sc / shrink, 0, 0, sc, -x * sc / shrink, -y * sc}, inv)
+	c.draw(func(dx, dy float64, area image.Rectangle) *mask {
+		return flat.turned(mul(inv, [6]float64{1, 0, 0, 1, -dx, -dy}), area)
+	}, p, alpha)
+}
+
+// glyphs is what text covers in area, with its baseline at o.
+func glyphs(df *skia.Face, text string, o pt, area image.Rectangle) *mask {
+	if math.Abs(o.x) > 1<<24 || math.Abs(o.y) > 1<<24 {
+		return nil
+	}
 	type glyph struct {
 		dr image.Rectangle
 		m  image.Image
@@ -1303,9 +1217,9 @@ func (h *canvasHost) fillText(c *canvas2d, text string, x, y float64, col color.
 		}
 		dot.X += adv
 	}
-	bounds = bounds.Intersect(c.img.Rect)
+	bounds = bounds.Intersect(area)
 	if bounds.Empty() {
-		return
+		return nil
 	}
 	m := &mask{x0: bounds.Min.X, y0: bounds.Min.Y, w: bounds.Dx(), h: bounds.Dy()}
 	m.cov = make([]float32, m.w*m.h)
@@ -1318,7 +1232,7 @@ func (h *canvasHost) fillText(c *canvas2d, text string, x, y float64, col color.
 			}
 		}
 	}
-	c.composite(m, col, alpha)
+	return m
 }
 
 // ---- pixel access ---------------------------------------------------------
@@ -1399,6 +1313,9 @@ func (c *canvas2d) putImageData(data []byte, iw, ih, dx, dy, dirtyX, dirtyY, dir
 			c.img.Pix[o], c.img.Pix[o+1], c.img.Pix[o+2], c.img.Pix[o+3] = r, g, bl, a
 		}
 	}
+	if c.opaque {
+		c.fillAlpha()
+	}
 }
 
 // encode serializes the bitmap: image/jpeg (quality 0..1, default 0.92)
@@ -1413,7 +1330,7 @@ func (c *canvas2d) encode(mime string, quality float64) (string, []byte, error) 
 			q = int(math.Round(quality * 100))
 		}
 		// JPEG has no alpha: composite over black, as browsers do.
-		if err := jpeg.Encode(&buf, nrgba, &jpeg.Options{Quality: max(q, 1)}); err != nil {
+		if err := jpeg.Encode(&buf, c.img, &jpeg.Options{Quality: max(q, 1)}); err != nil {
 			return "", nil, err
 		}
 		return "image/jpeg", buf.Bytes(), nil

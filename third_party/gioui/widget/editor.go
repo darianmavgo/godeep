@@ -808,6 +808,22 @@ func (e *Editor) paintText(gtx layout.Context, material op.CallOp) {
 	e.text.PaintText(gtx, material)
 }
 
+// PaintSelected paints the selected glyphs again, over what Layout painted
+// where it was called: in browsers selected text has a color of its own.
+func (e *Editor) PaintSelected(gtx layout.Context, material op.CallOp) {
+	e.initBuffer()
+	start, end := e.text.Selection()
+	if start == end || !gtx.Focused(e) && !e.PaintSelectionWhenUnfocused {
+		return
+	}
+	e.text.regions = e.text.Regions(min(start, end), max(start, end), e.text.regions)
+	for _, region := range e.text.regions {
+		area := clip.Rect(region.Bounds).Push(gtx.Ops)
+		e.text.PaintText(gtx, material)
+		area.Pop()
+	}
+}
+
 func (e *Editor) paintComposition(gtx layout.Context, material op.CallOp) {
 	e.initBuffer()
 	r := e.ime.composition

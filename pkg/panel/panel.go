@@ -9,6 +9,7 @@ package panel
 import (
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 	"sync"
 
@@ -26,12 +27,13 @@ import (
 
 	kfont "godeep/kernel/font"
 	"godeep/kernel/style"
+	"godeep/pkg/web/raster/roboto"
 )
 
-// builtin is godeep's own font as Gio faces, with Go's behind it for the
-// proportional text of web pages.
+// builtin is godeep's own font as Gio faces, with Roboto for the browser's
+// window and Go's behind them.
 var builtin = sync.OnceValue(func() []font.FontFace {
-	return append(faces(kfont.DefaultTTF()), gofont.Collection()...)
+	return slices.Concat(faces(kfont.DefaultTTF()), faces(roboto.TTF), gofont.Collection())
 })
 
 // faces parses a family's files; what doesn't parse is left out.
