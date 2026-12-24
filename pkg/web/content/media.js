@@ -669,6 +669,11 @@
     return { creationTime: performance.now(), droppedVideoFrames: s[DROPPED], totalVideoFrames: s[SHOWN] + s[DROPPED], corruptedVideoFrames: 0 };
   };
   const frames = new Map();
+  getters(M, { mediaKeys: function () { of(this); return null; } });
+  M.setMediaKeys = function setMediaKeys(keys) {
+    if (keys === null || keys === undefined) return Promise.resolve();
+    return Promise.reject(new TypeError("Failed to execute 'setMediaKeys' on 'HTMLMediaElement': parameter 1 is not of type 'MediaKeys'."));
+  };
   let frameID = 0;
   V.requestVideoFrameCallback = function (fn) {
     const id = ++frameID, from = state(this)[SHOWN];
@@ -685,8 +690,9 @@
   V.cancelVideoFrameCallback = function (id) { cancelAnimationFrame(frames.get(id)); frames.delete(id); };
 
   if (navigator.mediaCapabilities) navigator.mediaCapabilities.decodingInfo = (c) => {
-    const ok = ["video", "audio"].every((k) => !c[k] || (c.type === "file" ? media("type", String(c[k].contentType)) === "probably" : MediaSource.isTypeSupported(String(c[k].contentType))));
-    return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok, configuration: c });
+    const keys = c.type !== "webrtc" && c.keySystemConfiguration; // nothing protected plays
+    const ok = !keys && ["video", "audio"].every((k) => !c[k] || (c.type === "file" ? media("type", String(c[k].contentType)) === "probably" : MediaSource.isTypeSupported(String(c[k].contentType))));
+    return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok, keySystemAccess: null, configuration: c });
   };
 
   // meet has an element of the page's own text begin.
