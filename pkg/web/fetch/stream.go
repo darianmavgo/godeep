@@ -41,6 +41,9 @@ func (f *Fetcher) stream(r Request, meta reqMeta, resp *http.Response) (*Respons
 	size := 0
 	if resp.Body != nil {
 		buf := make([]byte, 64<<10)
+		if n := resp.ContentLength; n > 0 && n <= min(r.keep, 8<<20) { // a server may say anything
+			res.Body = make([]byte, 0, n)
+		}
 		for {
 			n, err := resp.Body.Read(buf)
 			if n > 0 {

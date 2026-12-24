@@ -34,8 +34,6 @@ Not Chromium's way yet, found while deleting:
   pages themselves are always asked for again, whatever their headers allow, and
   so is what sets a cookie or varies by it. The reload button asks as a visit does.
 - A visit is in the history once its page has loaded; in Chromium once it shows.
-- A page is shown while its document still comes in (`pkg/web/content/arriving.go`),
-  but a frame's document is shown when it has come whole.
 - PDF files are saved instead of shown.
 - A page wider than the window can't be scrolled sideways; only boxes in it can.
   (A picture shown alone in its own size sits in such a box.)

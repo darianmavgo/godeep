@@ -3206,16 +3206,31 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func(
 		if ref := referrer; ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
-		client := newClientID()
-		res, err := p.open(ctx, fetch.Request{
+		client, in := newClientID(), NewIncoming()
+		req := fetch.Request{
 			Method:          http.MethodGet,
 			URL:             targetURL,
 			Header:          reqHeader,
 			InitiatorOrigin: asks,
 			Mode:            "navigate",
 			Dest:            "iframe",
-		}, client)
+		}
+		p.spawn(func(context.Context) {
+			in.fetch(ctx, req, func(ctx context.Context, r fetch.Request) (*fetch.Response, error) { return p.open(ctx, r, client) })
+		})
+		in.url = targetURL
+		res, whole, err := in.Begin(ctx, func(head *fetch.Response, _ []byte) bool {
+			// By now the encoding is asked for, which may be that of the page around it.
+			if u, uerr := url.Parse(cmp.Or(head.URL, targetURL)); uerr == nil && fetch.Origin(u) == parentOrigin {
+				in.parentCharset = cmp.Or(charset, "UTF-8")
+			}
+			return true
+		})
 		dur := time.Since(start)
+		var status *fetch.StatusError
+		if errors.As(err, &status) && res != nil && len(res.Body) > 0 {
+			err = nil // the site's own page about it
+		}
 		if err != nil || res == nil {
 			errMsg := ""
 			if err != nil {
@@ -3243,27 +3258,31 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func(
 				iframeOrigin = fetch.Origin(fu)
 			}
 		}
-		rt.Post(func() {
-			p.AddNetwork(NetworkEntry{
-				Kind:       "iframe",
-				Method:     http.MethodGet,
-				URL:        finalURL,
-				Status:     res.StatusCode,
-				DurationMS: dur.Milliseconds(),
-				Bytes:      len(res.Body),
-			})
-		})
+		tell := func(dur time.Duration, size int, err error) {
+			e := NetworkEntry{Kind: "iframe", Method: http.MethodGet, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: size}
+			if err != nil {
+				e.Error = err.Error()
+			}
+			p.AddNetwork(e)
+		}
+		if whole {
+			rt.Post(func() { tell(dur, len(res.Body), nil) })
+		}
 		source := frameSource{client: client, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(res.Header.Get("Content-Type")); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
-			own := ""
-			if iframeOrigin == parentOrigin {
-				own = cmp.Or(charset, "UTF-8")
-			}
-			source.charset = documentCharset(res.Header.Get("Content-Type"), finalURL, res.Body, own)
-			if source.markup = decodeAs(source.charset, res.Body); strings.TrimSpace(source.markup) == "" && !xml {
-				source.markup = "<html></html>" // an empty page is one too
+			if whole {
+				own := ""
+				if iframeOrigin == parentOrigin {
+					own = cmp.Or(charset, "UTF-8")
+				}
+				source.charset = documentCharset(res.Header.Get("Content-Type"), finalURL, res.Body, own)
+				if source.markup = decodeAs(source.charset, res.Body); strings.TrimSpace(source.markup) == "" && !xml {
+					source.markup = "<html></html>" // an empty page is one too
+				}
+			} else { // the rest of it comes while the frame shows it
+				source.incoming = in
 			}
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
 		}
@@ -3272,12 +3291,16 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func(
 			refused = true
 		}
 		if refused {
-			source.markup = ""
+			source.markup, source.incoming = "", nil
+			in.Stop()
 		}
 		rt.Post(func() {
 			source.noScripts = noFrameScripts(n)
 			p.openFrame(n, source, func() {
 				defer rt.Done()
+				if !whole {
+					tell(in.Ended())
+				}
 				if refused {
 					p.shutFrame(n)
 				}

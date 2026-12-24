@@ -595,6 +595,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if opt.Incoming != nil {
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
 		doc = a.firstPart()
+		opt.Charset = opt.Incoming.charset
 	} else if t := XMLType(opt.Header, u); IsPage(t, markup) {
 		doc = dom.ParseXML(markup, t)
 	} else if opt.NoJS {
