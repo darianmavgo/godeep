@@ -45,6 +45,13 @@ type sheetFetch struct {
 	url      *url.URL
 	policy   string
 	warn     string
+
+	inline   bool     // the text of a style element
+	asked    *url.URL // of an imported sheet, before any redirect
+	referrer string   // the address of the sheet that imports it
+	refused  bool     // it isn't what integrity() says
+	up       *sheetFetch
+	imports  []*sheetFetch // for each @import rule of text; nil: nothing to load
 }
 
 // firstPart parses what there is of the document.
@@ -117,6 +124,10 @@ func (p *Page) startPiece(pc dom.Piece) {
 				p.scanned.scan(n, false)
 				p.loadManifest(n)
 				if isSheetLink(n) && a.sheets[n] == nil {
+					a.sheets[n] = p.startSheet(n)
+				}
+			case "style":
+				if a.sheets[n] == nil && p.importsStyle(n) {
 					a.sheets[n] = p.startSheet(n)
 				}
 			case "img":
@@ -208,7 +219,7 @@ func (p *Page) holdMore() (stops []*dom.Node) {
 // stopsIn are the scripts and style sheets in k.
 func (p *Page) stopsIn(k *dom.Node) (stops []*dom.Node) {
 	k.Walk(func(n *dom.Node) {
-		if isExecutableScript(n) && !p.noJS || isSheetLink(n) {
+		if isExecutableScript(n) && !p.noJS || isSheetLink(n) || p.importsStyle(n) {
 			stops = append(stops, n)
 		}
 	})
@@ -417,6 +428,9 @@ func (p *Page) lookAheadUntil(engine, come <-chan struct{}) {
 // startSheet starts the download of the style sheet n.
 func (p *Page) startSheet(n *dom.Node) *sheetFetch {
 	s := &sheetFetch{done: make(chan struct{}), href: strings.TrimSpace(n.Get("href")), from: p.from(n)}
+	if n.Tag == "style" {
+		s = p.styleFetch(n, p.styleText(n))
+	}
 	p.fetching(func(ctx context.Context) {
 		defer close(s.done)
 		p.fetchSheet(ctx, s)
@@ -429,10 +443,14 @@ func (p *Page) fetching(do func(context.Context)) {
 	p.spawn(func(context.Context) { do(ctx) })
 }
 
-// fetchSheet downloads s. It runs on any goroutine.
+// fetchSheet downloads s and what it imports. It runs on any goroutine.
 func (p *Page) fetchSheet(ctx context.Context, s *sheetFetch) {
+	if s.inline {
+		p.fetchSheetImports(ctx, s)
+		return
+	}
 	start := time.Now()
-	b, meta, err := p.fetchSubresourceWithMeta(ctx, s.href, "style", s.from, "text/css,*/*;q=0.1", "", "", false)
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, s.href, "style", s.from, "text/css,*/*;q=0.1", s.referrer, s.from.policy, false)
 	dur := time.Since(start)
 	absURL := meta.URL
 	if absURL == "" {
@@ -458,11 +476,15 @@ func (p *Page) fetchSheet(ctx context.Context, s *sheetFetch) {
 			entry.Status = se.Status
 		}
 		entry.Error = err.Error()
+		s.refused = meta.Mismatch
 	} else {
 		entry.Bytes = len(b)
 		s.text, s.readable = sheetText(b), meta.Readable
 	}
 	p.AddNetwork(entry)
+	if s.warn == "" {
+		p.fetchSheetImports(ctx, s)
+	}
 }
 
 // useSheet gives n the style sheet s, which has come.
@@ -471,13 +493,12 @@ func (p *Page) useSheet(n *dom.Node, s *sheetFetch) {
 		p.Warnings = append(p.Warnings, s.warn)
 		return
 	}
-	txt := s.text
-	if s.url != nil {
-		txt = rewriteStylesheetURLs(txt, s.url, s.policy, p.cssReferrers)
-	} else if p.Base != nil {
-		clearInlineStylesheetReferrers(txt, p.Base, p.cssReferrers)
+	if s.url == nil && p.Base != nil {
+		clearInlineStylesheetReferrers(s.text, p.Base, p.cssReferrers)
 	}
-	p.setSheet(n, txt).opaque = !s.readable
+	sh := p.setSheet(n, p.cssOf(s))
+	sh.opaque = !s.readable
+	p.takeImports(sh, s)
 }
 
 // sheetToCome returns what closes when the style sheet n, which is in the document,
@@ -496,6 +517,10 @@ func (p *Page) sheetToCome(n *dom.Node) <-chan struct{} {
 	}
 	if isConnected(n) && isSheetLink(n) && p.sheets.of[n] == nil {
 		p.useSheet(n, s)
+	}
+	if sh := p.sheets.of[n]; s.inline && isConnected(n) && sh != nil && sh.src == nil && sh.text == s.text {
+		p.takeImports(sh, s)
+		p.sheetsChanged(n)
 	}
 	return nil
 }

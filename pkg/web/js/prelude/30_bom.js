@@ -2201,9 +2201,29 @@
   class CSSSupportsRule extends CSSConditionRule { constructor(t = "") { super(t, 12); } }
   class CSSContainerRule extends CSSConditionRule {}
   class CSSLayerBlockRule extends CSSGroupingRule { get name() { return rulePrelude(this._text).replace(/^@layer\s*/i, ""); } }
+  class CSSLayerStatementRule extends CSSRule {
+    get nameList() { return Object.freeze(this._text.replace(/^@layer\s*|\s*;$/gi, "").split(/\s*,\s*/)); }
+  }
+  let importing = null; // what the sheet being made is imported with
   class CSSImportRule extends CSSRule {
     constructor(t = "") { super(t, 3); }
-    get href() { const m = /["']([^"']*)["']|url\(\s*([^)\s]*)/i.exec(this._text); return m ? m[1] || m[2] || "" : ""; }
+    get _parts() { const p = host("sheet", "import", 0, this._text) || ["", null, null, "", this._text]; define(this, "_parts", p); return p; }
+    get href() { return this._parts[0]; }
+    get layerName() { return this._parts[1]; }
+    get supportsText() { return this._parts[2]; }
+    get media() { const m = new MediaList(this._parts[3]); define(this, "media", m); return m; }
+    get cssText() { return this._parts[4]; }
+    set cssText(_) {}
+    get styleSheet() {
+      if (!this._sheet) return this._made || null;
+      const at = host("sheet", "imported", this._sheet._id, this._sheet.cssRules.indexOf(this));
+      if (!Array.isArray(at)) return null;
+      if (!this._made || this._made._id !== at[0]) {
+        importing = { rule: this, id: at[0], href: at[1] };
+        try { define(this, "_made", new CSSStyleSheet()); } finally { importing = null; }
+      }
+      return this._made;
+    }
   }
   class CSSFontFaceRule extends CSSRule {
     constructor(t = "") { super(t, 5); }
@@ -2229,7 +2249,7 @@
   };
   function makeRule(text, sheet, parent) {
     const m = /^@([\w-]+)/.exec(text);
-    const r = m ? new (ruleKinds[m[1].toLowerCase()] || CSSRule)(text) : new CSSStyleRule(text);
+    const r = m ? new (/^@layer[^{]*$/i.test(text) ? CSSLayerStatementRule : ruleKinds[m[1].toLowerCase()] || CSSRule)(text) : new CSSStyleRule(text);
     r._sheet = sheet;
     r._within = parent || null;
     return r;
@@ -2245,18 +2265,23 @@
   class CSSStyleSheet extends StyleSheet {
     constructor(options, owner) {
       super();
+      const by = importing;
       define(this, "_owner", owner || null);
-      define(this, "_id", owner ? _int.__idOf(owner) : --sheetCount);
+      define(this, "_by", by);
+      define(this, "_id", by ? by.id : owner ? _int.__idOf(owner) : --sheetCount);
       define(this, "_gen", -1);
       define(this, "_list", null);
       define(this, "_off", false);
       if (!owner && options && options.disabled) this.disabled = true;
-      if (!owner) define(this, "_media", new MediaList(options && options.media && (options.media.mediaText || options.media)));
+      if (by) define(this, "_media", by.rule.media);
+      else if (!owner) define(this, "_media", new MediaList(options && options.media && (options.media.mediaText || options.media)));
     }
     get media() { return this._media || new MediaList(this._owner.getAttribute("media")); }
-    get ownerRule() { return null; }
+    get ownerRule() { return this._by ? this._by.rule : null; }
+    get parentStyleSheet() { return this._by ? this._by.rule._sheet : null; }
+    get href() { return this._by ? this._by.href : super.href; }
     get disabled() { return this._off; }
-    set disabled(v) { this._off = !!v; host("sheet", "disable", this._id, this._off); }
+    set disabled(v) { this._off = !!v; if (!this._by) host("sheet", "disable", this._id, this._off); }
     get cssRules() {
       const gen = host("sheet", "gen", this._id);
       if (!this._list || (gen !== this._gen && typeof gen === "number")) {
@@ -2277,6 +2302,8 @@
       idx >>>= 0;
       const err = host("sheet", "insert", this._id, idx, String(rule));
       if (err === "IndexSizeError") throw sheetFail(err, "insertRule", "The index provided (" + idx + ") is larger than the maximum index (" + list.length + ").");
+      if (err === "Constructed") throw sheetFail("SyntaxError", "insertRule", "Can't insert @import rules into a constructed stylesheet.");
+      if (err === "HierarchyRequestError") throw sheetFail(err, "insertRule", "Failed to insert the rule.");
       if (err) throw sheetFail(err, "insertRule", "Failed to parse the rule '" + rule + "'.");
       list.splice(idx, 0, makeRule(String(rule).trim(), this));
       return idx;
@@ -2309,7 +2336,7 @@
     }
   }
   for (const [n, C] of Object.entries({
-    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule,
+    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule,
     CSSImportRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, StyleSheet, CSSStyleSheet,
   })) define(g, n, C);
   const sheetMap = new WeakMap();

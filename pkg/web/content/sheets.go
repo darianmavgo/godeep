@@ -24,17 +24,27 @@ type sheet struct {
 	split  bool     // scripts look at its rules one by one
 	rules  []string // if split
 	blocks []*css.Block
+
+	imports []*importedSheet // its @import rules
+	first   *css.Block       // the order of layers that stands before them
+	src     *sheetFetch      // how it came; nil if it's not known
+	failed  bool             // one of its imports did not come
+	up      *sheet           // the sheet that imports it,
+	rule    *importedSheet   // with this
+	open    int              // imports that scripts have put in, and that are to come
+	number  int              // that scripts have for an imported sheet
 }
 
 // sheets are the stylesheets of a page.
 type sheets struct {
-	of      map[*dom.Node]*sheet
-	made    map[int]*sheet         // by the number the script gave it
-	adopted map[*dom.Node][]*sheet // by document or shadow root
-	ua      *css.Block
-	fonts   map[*css.Block]bool // whose @font-face rules are declared
-	dirty   bool
-	gen     int
+	of       map[*dom.Node]*sheet
+	made     map[int]*sheet         // by the number the script gave it
+	adopted  map[*dom.Node][]*sheet // by document or shadow root
+	ua       *css.Block
+	fonts    map[*css.Block]bool // whose @font-face rules are declared
+	dirty    bool
+	gen      int
+	imported int // sheets that scripts have a number for
 }
 
 func (p *Page) setSheet(owner *dom.Node, text string) *sheet {
@@ -44,6 +54,7 @@ func (p *Page) setSheet(owner *dom.Node, text string) *sheet {
 	}
 	s.gen++
 	sh := &sheet{owner: owner, text: text, media: strings.TrimSpace(owner.Get("media")), gen: s.gen}
+	sh.readHead()
 	s.of[owner] = sh
 	p.sheetsChanged(owner)
 	return sh
@@ -99,7 +110,7 @@ func (p *Page) checkSheets() {
 		}
 		if n.Tag == "style" {
 			if t := p.styleText(n); t != s.text {
-				p.setSheet(n, t)
+				p.changeStyle(n, t)
 				continue
 			}
 		}
@@ -108,7 +119,8 @@ func (p *Page) checkSheets() {
 			p.sheetsChanged(n)
 		}
 		if m := strings.TrimSpace(n.Get("media")); m != s.media {
-			s.media, s.blocks = m, nil
+			s.media = m
+			s.forget()
 			p.sheetsChanged(n)
 		}
 	}
@@ -125,13 +137,41 @@ func (s *sheet) css() []*css.Block {
 				s.blocks[i] = s.block(t)
 			}
 		}
+		if len(s.imports) > 0 {
+			var out []*css.Block
+			k := 0
+			for i, t := range s.rules {
+				if isImport(t) {
+					out = append(out, s.imports[k].css()...)
+					k++
+				} else {
+					out = append(out, s.blocks[i])
+				}
+			}
+			return out
+		}
 	} else if s.blocks == nil && s.text != "" {
 		s.blocks = []*css.Block{s.block(s.text)}
+	}
+	if !s.split && len(s.imports) > 0 {
+		var out []*css.Block
+		if s.first == nil {
+			head, _ := css.ImportHead(s.text)
+			s.first = s.block(strings.Join(head, "\n"))
+		}
+		out = append(out, s.first)
+		for _, i := range s.imports {
+			out = append(out, i.css()...)
+		}
+		return append(out, s.blocks...)
 	}
 	return s.blocks
 }
 
 func (s *sheet) block(text string) *css.Block {
+	if s.up != nil {
+		return css.NewBlockIn(text, css.OriginAuthor, s.around())
+	}
 	if s.media != "" && !strings.EqualFold(s.media, "all") {
 		text = "@media " + s.media + " { " + text + " }"
 	}
@@ -141,7 +181,13 @@ func (s *sheet) block(text string) *css.Block {
 // list splits the sheet into rules.
 func (s *sheet) list() []string {
 	if !s.split {
-		s.rules = knownRules(s.text)
+		head, rest := css.ImportHead(s.text)
+		if len(s.imports) == 0 { // a script made it
+			head = slices.DeleteFunc(head, isImport)
+		}
+		s.rules = append(head, slices.DeleteFunc(knownRules(rest), func(r string) bool {
+			return isImport(r) || len(r) > 8 && strings.EqualFold(r[:8], "@charset")
+		})...)
 		if s.owner == nil {
 			s.text = ""
 		}
@@ -208,9 +254,14 @@ func (p *Page) loadSheets() {
 
 // forget drops the parsed rules.
 func (s *sheet) forget() {
-	s.blocks = nil
+	s.blocks, s.first = nil, nil
 	if s.split {
 		s.blocks = make([]*css.Block, len(s.rules))
+	}
+	for _, i := range s.imports {
+		if i.sheet != nil {
+			i.sheet.forget()
+		}
 	}
 }
 
@@ -252,6 +303,9 @@ func (p *Page) handleSheet(a []any) any {
 	if op == "split" { // [split, 0, text]: the rules in the text of a group
 		return ruleList(knownRules(fmt.Sprint(a[2])))
 	}
+	if op == "import" { // [import, 0, text]
+		return importText(fmt.Sprint(a[2]))
+	}
 	if op == "adopt" { // [adopt, document or shadow root, sheets]
 		root := p.JSDOM.Node(id)
 		ids, _ := a[2].([]any)
@@ -289,7 +343,11 @@ func (p *Page) handleSheet(a []any) any {
 		}
 		if owner.Tag == "style" {
 			if sh = s.of[owner]; sh == nil || sh.text != p.styleText(owner) {
-				p.setSheet(owner, p.styleText(owner))
+				if text := p.styleText(owner); importsIn(text) {
+					p.changeStyle(owner, text)
+				} else {
+					p.setSheet(owner, text)
+				}
 			}
 		}
 		if sh = s.of[owner]; sh == nil {
@@ -297,6 +355,12 @@ func (p *Page) handleSheet(a []any) any {
 		}
 	}
 	changed := func() {
+		if root := sh.root(); root != sh {
+			if root.owner != nil {
+				p.sheetsChanged(root.owner)
+			}
+			return
+		}
 		if owner != nil {
 			p.sheetsChanged(owner)
 			return
@@ -319,6 +383,8 @@ func (p *Page) handleSheet(a []any) any {
 	switch op {
 	case "gen":
 		return sh.gen
+	case "imported": // [imported, sheet, index]
+		return p.importedID(sh, at)
 	case "rules":
 		return ruleList(sh.list())
 	case "replace": // [replace, sheet, text]
@@ -339,7 +405,22 @@ func (p *Page) handleSheet(a []any) any {
 		if len(text) != 1 || text[0][0] != '@' && !strings.Contains(text[0], "{") {
 			return "SyntaxError"
 		}
+		im, isIm := css.ParseImport(text[0])
+		if name := strings.ToLower(text[0]); strings.HasPrefix(name, "@charset") || isImport(name) && !isIm {
+			return "SyntaxError"
+		}
 		if op == "insert" {
+			if isIm && owner == nil && sh.up == nil {
+				return "Constructed"
+			}
+			if !mayInsert(sh.rules, at, text[0]) {
+				return "HierarchyRequestError"
+			}
+			if isIm {
+				i := newImport(im)
+				sh.imports = slices.Insert(sh.imports, countImports(sh.rules[:at]), i)
+				defer p.insertImport(sh, i)
+			}
 			sh.rules = append(sh.rules, "")
 			copy(sh.rules[at+1:], sh.rules[at:])
 			sh.blocks = append(sh.blocks, nil)
@@ -351,6 +432,10 @@ func (p *Page) handleSheet(a []any) any {
 	case "delete": // [delete, sheet, index]
 		if at < 0 || at >= len(sh.list()) {
 			return "IndexSizeError"
+		}
+		if isImport(sh.rules[at]) {
+			k := countImports(sh.rules[:at])
+			sh.imports = slices.Delete(sh.imports, k, k+1)
 		}
 		sh.rules = append(sh.rules[:at], sh.rules[at+1:]...)
 		sh.blocks = append(sh.blocks[:at], sh.blocks[at+1:]...)

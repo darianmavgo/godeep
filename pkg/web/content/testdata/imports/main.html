@@ -1,0 +1,60 @@
+<!DOCTYPE html><title>imports</title><base href="./">
+<link id=la rel=stylesheet href="a.css"><link id=lb rel=stylesheet href="b.css"><link id=lc rel=stylesheet href="c.css"><link id=ld rel=stylesheet href="d.css">
+<link rel=stylesheet href="e1.css"><link id=le2 rel=stylesheet href="e2.css"><link id=le3 rel=stylesheet href="e3.css"><link rel=stylesheet href="e4.css"><link id=le5 rel=stylesheet href="e5.css"><link rel=stylesheet href="e6.css"><link rel=stylesheet href="e7.css"><link rel=stylesheet href="e8.css">
+<link id=lf rel=stylesheet href="f1.css">
+<style id=sg>@import "x.css?g1"; @import url("{{other}}/x.css?g2"); @import "main.html"; #g1{color:rgb(4,0,0)}</style>
+<style id=sg2 media=print>@import "x.css?g3";</style>
+<link id=lh rel=stylesheet href="{{other}}/h.css"><link id=li rel=stylesheet href="i.css">
+<script>window.ev=[];const say=(n)=>["load","error"].forEach(t=>n.addEventListener(t,()=>ev.push(n.id+" "+t)));</script>
+<link id=lj rel=stylesheet href="j.css" onload="ev.push(this.id+&#39; load&#39;)" onerror="ev.push(this.id+&#39; error&#39;)">
+<link id=lj2 rel=stylesheet href="j2.css" onload="ev.push(this.id+&#39; load&#39;)" onerror="ev.push(this.id+&#39; error&#39;)">
+<link id=lj3 rel=stylesheet href="j3.css" onload="ev.push(this.id+&#39; load&#39;)" onerror="ev.push(this.id+&#39; error&#39;)">
+<style id=sj4 onload="ev.push(this.id+&#39; load&#39;)" onerror="ev.push(this.id+&#39; error&#39;)">@import "x.css?j4&slow=300";</style>
+<style id=sj5 onload="ev.push(this.id+&#39; load&#39;)" onerror="ev.push(this.id+&#39; error&#39;)">@import "missing.css?2";</style>
+<style id=sj6 onload="ev.push(this.id+&#39; load&#39;)">#j6{color:rgb(1,0,0)}</style>
+<link rel=stylesheet href="k.css"><link rel=stylesheet href="k3.css"><link id=lp rel=stylesheet href="p.css">
+<body><script>
+const ids=[];const span=(id)=>{const s=document.createElement("span");s.id=id;document.body.append(s);ids.push(id)};
+const n={a:3,b:5,c:6,d:7,e:23,f:2,g:3,h:2,i:4,j:6,k:3,p:4,m:8};for(const k in n)for(let i=1;i<=n[k];i++)span(k+i);
+const col=(id)=>getComputedStyle(document.getElementById(id)).color.replace(/^rgb\((\d+), 0, 0\)$/,"$1");
+const out={};
+out.early=col("j1")+" "+col("j4");
+const rule=(r)=>{const o=[r.type,r.constructor.name,r.cssText];if(r.type===3)o.push(r.href,r.media&&r.media.mediaText,r.layerName,r.supportsText,r.styleSheet&&[r.styleSheet.href&&r.styleSheet.href.replace(origin,""),r.styleSheet.media.mediaText,r.styleSheet.media===r.media,r.styleSheet.ownerRule===r,r.styleSheet.ownerNode,r.styleSheet.parentStyleSheet===r.parentStyleSheet,r.styleSheet.title,r.styleSheet.type,(()=>{try{return r.styleSheet.cssRules.length}catch(e){return e.name+": "+e.message}})()]);return o};
+const rules=(id)=>{try{return [...document.getElementById(id).sheet.cssRules].map(rule)}catch(e){return e.name+": "+e.message.replaceAll(origin,"ORIGIN")}};
+const tr=(f)=>{try{return f()}catch(e){return e.name+": "+e.message}};
+addEventListener("load",async()=>{
+ out.colors=ids.map(i=>i+"="+col(i)).join(" ");
+ for(const l of ["la","lb","lc","ld","le2","le3","lf","sg","lh","li","lj2","lp"])out[l]=rules(l);
+ out.sheets=document.styleSheets.length;
+ out.events=ev.slice();
+ // by script
+ const st=document.createElement("style");st.id="m1";say(st);st.textContent="@import \"x.css?m1&slow=100\";#m2{color:rgb(1,0,0)}";
+ document.head.append(st);out.m_at_once=[col("m1"),col("m2"),st.sheet&&st.sheet.cssRules.length,st.sheet&&st.sheet.cssRules[0].styleSheet&&1];
+ await new Promise(r=>{st.onload=r});out.m_later=[col("m1"),st.sheet.cssRules[0].styleSheet.cssRules.length];
+ const s2=document.createElement("style");s2.id="m3s";say(s2);s2.textContent="@layer z;#m9{color:red}";document.head.append(s2);
+ const sh=s2.sheet;
+ out.ins=[tr(()=>sh.insertRule("@import \"x.css?m3\"",2)),tr(()=>sh.insertRule("@import \"x.css?m3\" layer(z) screen",1)),tr(()=>sh.insertRule("a{}",0)),tr(()=>sh.insertRule("@layer y;",0)),tr(()=>sh.insertRule("@layer x;",3)),tr(()=>sh.insertRule("@import \"x.css?m4\";",2)),tr(()=>sh.insertRule("@import nope;",2)),[...sh.cssRules].map(r=>r.cssText)];
+ out.ins_at_once=[sh.cssRules[2].styleSheet&&1];
+ await new Promise(r=>setTimeout(r,400));
+ out.ins_later=[col("m3"),col("m4"),sh.cssRules[2].styleSheet&&1];
+ tr(()=>sh.cssRules[2].styleSheet.cssRules[0].style.color="rgb(8, 0, 0)");out.changed=[col("m3"),col("m4")];
+ tr(()=>sh.cssRules[2].styleSheet.insertRule("#m5{color:rgb(1,0,0)}"));out.inserted=col("m5");
+ sh.deleteRule(2);out.deleted=[col("m3"),col("m4"),col("m5")];
+ const c=new CSSStyleSheet();c.replaceSync("@import \"x.css?m6\";#m7{color:rgb(1,0,0)}");document.adoptedStyleSheets=[c];
+ out.made=[c.cssRules.length,col("m7"),tr(()=>c.insertRule("@import \"x.css?m6\";",0)),await c.replace("@import \"x.css?m6\";#m7{color:rgb(2,0,0)}").then(x=>x===c,e=>e.name+": "+e.message),c.cssRules.length];
+ const host=document.createElement("div");document.body.append(host);host.attachShadow({mode:"open"}).innerHTML="<style>@import \"x.css?m8\" layer;</style><p id=m8></p>";
+ await new Promise(r=>setTimeout(r,400));
+ out.shadow=getComputedStyle(host.shadowRoot.getElementById("m8")).color;
+ const s3=document.createElement("style");s3.id="s3";say(s3);s3.textContent="@layer z1;#n1{}";document.head.append(s3);const q=s3.sheet;
+ out.first=[tr(()=>q.insertRule("@import \"x.css?m3\" layer(z)",0)),tr(()=>q.insertRule("@import \"x.css?m4\";",1)),q.cssRules[0].styleSheet&&1];await new Promise(r=>setTimeout(r,400));
+ out.first_later=[col("m3"),col("m4"),q.cssRules[0].styleSheet&&1,[...q.cssRules].map(r=>r.cssText)];
+ tr(()=>q.cssRules[0].styleSheet.cssRules[0].style.color="rgb(8, 0, 0)");out.first_set=[col("m3"),col("m4")];
+ tr(()=>q.cssRules[0].styleSheet.insertRule("#m5{color:rgb(1,0,0)}"));out.first_in=col("m5");
+ q.deleteRule(0);out.first_gone=[col("m3"),col("m4"),col("m5")];
+ const s4=document.createElement("style");s4.id="s4";say(s4);document.head.append(s4);await new Promise(r=>setTimeout(r,50));s4.append("a{}");await new Promise(r=>setTimeout(r,50));s4.append("b{}");await new Promise(r=>setTimeout(r,50));
+ const di=document.getElementById("la").sheet.cssRules[0].styleSheet;di.disabled=true;out.disabled=[di.disabled,col("a2")];
+ out.timing=performance.getEntriesByType("resource").filter(e=>/one\.css|two\.css|g1|\/a\.css/.test(e.name)).map(e=>e.name.replace(origin,"")+" "+e.initiatorType);
+ out.events2=ev.slice(out.events.length);
+ fetch("/out",{method:"POST",body:JSON.stringify(out)});
+});
+</script>
