@@ -911,7 +911,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "newXML": // media type
 		return d.ID(dom.NewXML(toStr(arg(0)))), nil
 	case "namespace": // the URI of a prefix at n
-		if uri, _ := n.Namespace(toStr(arg(1))); uri != "" {
+		if uri, _ := attrSpace(n, toStr(arg(1))); uri != "" {
 			return uri, nil
 		}
 		return nil, nil
@@ -919,7 +919,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		uri, local := toStr(arg(1)), toStr(arg(2))
 		for _, k := range n.AttrNames() {
 			if i := strings.IndexByte(k, ':'); i > 0 && k[i+1:] == local {
-				if at, ok := n.Namespace(k[:i]); at == uri || !ok && uri != "" {
+				if at, ok := attrSpace(n, k[:i]); at == uri || !ok && uri != "" {
 					return k, nil
 				}
 			}
@@ -1483,4 +1483,14 @@ func (d *DOM) changed() {
 	if d.host != nil {
 		d.host.Changed()
 	}
+}
+
+// attrSpace is the namespace of n's attributes with a prefix. The HTML parser
+// knows xlink without a declaration (HTML, "adjust foreign attributes").
+func attrSpace(n *dom.Node, prefix string) (string, bool) {
+	uri, ok := n.Namespace(prefix)
+	if !ok && prefix == "xlink" {
+		return "http://www.w3.org/1999/xlink", true
+	}
+	return uri, ok
 }

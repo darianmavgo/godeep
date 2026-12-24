@@ -26,7 +26,8 @@ navigator.webdriver	=	true when a program drives it, as in Chromium
 request.accept.document	text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7	it can't show JPEG XL
 request.accept.image	image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8	it can't show JPEG XL
 request.priority.image	=	Chromium says u=1, i if the picture comes into view while the request waits; Gomium doesn't
-request.header_order.page	=	after a redirect Chromium sends the hints last; Gomium keeps this order
+request.header_order.page	=	only with connection.sender chromium
+request.header_order.page_redirected	=	only with connection.sender chromium
 request.header_order.in_page	=	after a redirect Chromium sends the hints last; Gomium keeps this order
 request.header_order.in_page_hints	=	after a redirect Chromium sends the hints last; Gomium keeps this order
 request.header_order.events_hints	=	after a redirect Chromium sends the hints last; Gomium keeps this order
@@ -327,3 +328,9 @@ site_permission.publickey-credentials-remote-client-data-json	none	no permission
 site_permission.gpu	none	no permission by site, and no question to ask
 
 limits.frames	=	no more than fit in a quarter of the memory, at 10 MB each
+window.chrome.runtime	-	Gomium has no extensions
+permission_answer.background-fetch	prompt	Gomium loads nothing in the background yet
+permission_answer.screen-wake-lock	prompt	Gomium can't keep the screen on yet
+permission_answer.payment-handler	prompt	Gomium has no payment apps
+permission_answer.keyboard-lock	prompt	Gomium can't hold the keys of the system yet
+permission_answer.pointer-lock	prompt	Gomium can't hold the pointer yet

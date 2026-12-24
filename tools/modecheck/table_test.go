@@ -122,7 +122,7 @@ var effects = map[string]effect{
 	"limits.video_buffer_megabytes":                      {"", "", "pkg/web/content: TestRowsOfMediaBuffers"},
 	"storage.local_megabytes":                            {"4", inJS + "localStorage.quota", "1 QuotaExceededError"},
 	"storage.quota_bytes":                                {"123456789", inJS + "more.quota", "123456789"},
-	"window.chrome.runtime":                              {"false", inJS + "window.chrome", "app csi loadTimes"},
+	"window.chrome.runtime":                              {"*://*/*", inJS + "window.chrome", "runtime"},
 
 	"network_quality.effective_type": {"3g", inJS + "navigator.connection", "3g"},
 	"network_quality.downlink":       {"7.25", inJS + "more.connection", "7.25"},

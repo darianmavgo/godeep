@@ -209,7 +209,7 @@ func (f *Fetcher) sendRacing(rt http.RoundTripper, r *http.Request) (resp *http.
 	if err != nil {
 		return nil, false, err
 	}
-	resp, err = apart{s.h3}.RoundTrip(r3)
+	resp, err = apart{RoundTripper: s.h3}.RoundTrip(r3)
 	if err == nil {
 		rtt := s.conn.ConnectionStats().SmoothedRTT
 		p, key := &f.quic, originHost(r.URL)

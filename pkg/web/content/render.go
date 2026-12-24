@@ -51,6 +51,7 @@ type Options struct {
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
 	History        *History                                                          // the tab's history around the page; nil if it has one of its own
 	Header         http.Header                                                       // of the answer that brought the document
+	Answer         *fetch.Response                                                   // that answer, for Navigation Timing
 	Good           bool                                                              // the document is the answer 200 to a GET
 	Charset        string                                                            // what the document was decoded from, "" for UTF-8
 	view           *ownView                                                          // for a document that shows a file (ShowAnswer)
@@ -377,11 +378,13 @@ type Page struct {
 	shifts                                shifts
 	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
 	fontsComing                           int
-	fontsAsked                            bool        // document.fonts.ready waits
-	fontsTold                             []fontNews  // what scripts have yet to be told
-	arrival                               http.Header // of the answer that brought the document
-	baseFrom                              *url.URL    // the base address without an element base
-	ports                                 *portHub    // see hub
+	fontsAsked                            bool            // document.fonts.ready waits
+	fontsTold                             []fontNews      // what scripts have yet to be told
+	arrival                               http.Header     // of the answer that brought the document
+	answer                                *fetch.Response // see Options.Answer
+	incoming                              *Incoming       // see Options.Incoming
+	baseFrom                              *url.URL        // the base address without an element base
+	ports                                 *portHub        // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
@@ -538,6 +541,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 		}
 		markup := hopOpt.ShowAnswer(res.Header, docURL, res.Body)
+		hopOpt.Answer = res
 		page, loadErr := LoadHTMLWithOptions(ctx, docURL, markup, hopOpt)
 		if page != nil {
 			status := res.StatusCode
@@ -806,7 +810,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if opt.OnUpdate != nil {
 		out.onUpdate = out.updated
 	}
-	out.load, out.arrival, out.cameWell = ctx, opt.Header, opt.Good
+	out.load, out.arrival, out.answer, out.incoming, out.cameWell = ctx, opt.Header, opt.Answer, opt.Incoming, opt.Good
 	if opt.Load != nil {
 		load, stop := context.WithCancel(ctx)
 		out.load = load

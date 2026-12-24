@@ -1604,6 +1604,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		}
 		tellLinks()
 		p.logLoad("DOMContentLoaded")
+		p.tellSizes()
 		_, _ = p.Runtime.Call("__domReady")
 		startFrames()
 
@@ -3466,7 +3467,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
-		source := frameSource{came: came, referrer: referrer, url: finalURL, origin: iframeOrigin}
+		source := frameSource{came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
