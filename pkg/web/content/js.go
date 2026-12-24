@@ -1732,7 +1732,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	}
 	p.ensureModuleLoader() // for import() in classic scripts
 	if isImportMap(s) {
-		p.addImportMap(s)
+		p.addImportMap(s, fallbackName == madeByScript)
 		return
 	}
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
