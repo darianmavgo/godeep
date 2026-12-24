@@ -29,7 +29,6 @@ Not covered, for they need a real site or account: whether Google, Facebook, You
 
 Known differences from Chrome, not fixed yet:
 
-- Storage in a frame of another site isn't kept apart by the page around it (Partitioned cookies are).
 - `top.postMessage` from a frame in a frame reaches its parent, not the top, and such a frame can't see `parent.location`.
 - A page can't reach into the document of a pop-up of its own site; frames don't have `opener.location`.
 - A host's own cookie and one for its whole domain, with the same name and path, replace each other.
@@ -38,6 +37,8 @@ Known differences from Chrome, not fixed yet:
 ## Signing in on real sites
 
 `make check-login` has the plain Chromium 162.0.8227.0 and then Gomium in mode `chromium162` open the same sign-in page, type a name and a password, click the button and, where the site has one, open a second page. It passes if both are signed in on each. The sites are made for this and take a name and password that anyone may use (the-internet.herokuapp.com, quotes.toscrape.com, practicetestautomation.com). Never put an account of a person there. `LOOK=only` opens the pages and types nothing. `go test -tags signin -run TestSignInHere ./tools/modecheck` does the same with a site that the test serves on this computer.
+
+A site where an account is needed is a second part, that a person starts: `go run ./tools/modecheck -account https://github.com` asks for the name and the password at the terminal and keeps them in godeep.db (`web_secrets`, the password encrypted), and `go test -tags signin -v -count=1 -timeout 20m -run TestSignInGitHub ./tools/modecheck -args -github` signs in with them, once with each browser. If the site wants a code or anything else, the test leaves that to the person, in the window that is open for it. Its captures hold the password; what it prints has neither that nor the name. Use an account made for it.
 
 The captures go to a new folder in `../godeep-private/captures` (`-args -save DIR` for another): for each site `differences.txt`, and for each browser the pictures, `traffic.json` (connections, requests and answers in order, with headers as sent), `bodies/`, `raw/` (each connection's bytes as they went), `keys.log` (what they were encrypted with) and the browser's own log. `tools/wiretap` records and reads them. It passes the bytes on as they are, so a site sees each browser's own TLS and HTTP/2.
 
