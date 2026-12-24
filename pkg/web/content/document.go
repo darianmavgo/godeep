@@ -22,7 +22,7 @@ func Markup(contentType, docURL string, body []byte) (markup string, ok bool) {
 	case strings.HasPrefix(mt, "image/"):
 		return imageMarkup(docURL, body), true
 	case isTextDocument(mt):
-		return textMarkup(string(body), strings.HasSuffix(mt, "json")), true
+		return textMarkup(decodeAs(documentCharset(contentType, docURL, body, ""), body), strings.HasSuffix(mt, "json")), true
 	}
 	return "", false
 }
@@ -86,10 +86,12 @@ func imageMarkup(docURL string, body []byte) string {
 		html.EscapeString(docURL) + `"></body></html>`
 }
 
-// documentMarkup is the markup to load for an answer, whatever it is.
-func documentMarkup(h http.Header, docURL string, body []byte) string {
-	if m, ok := Markup(h.Get("Content-Type"), docURL, body); ok {
-		return m
+// DocumentMarkup is the markup to load for an answer, whatever it is, and the
+// encoding that it was in (Options.Charset).
+func DocumentMarkup(contentType, docURL string, body []byte) (markup, charset string) {
+	charset = documentCharset(contentType, docURL, body, "")
+	if m, ok := Markup(contentType, docURL, body); ok {
+		return m, charset
 	}
-	return string(body)
+	return decodeAs(charset, body), charset
 }

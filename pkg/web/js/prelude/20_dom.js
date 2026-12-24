@@ -12,6 +12,10 @@
   const __now = g.__now;
   const define = _int.__define;
   const rawD = __dom;
+  // The document's encoding, in which it writes the queries of its addresses.
+  let encoded = null;
+  const charset = () => (encoded ??= typeof __host === "function" && __host("charset") || "UTF-8");
+  const inQuery = (url) => (charset() === "UTF-8" || !/\?[^#]*[^\0-\x7f]/.test(url) ? url : __host("encodeQuery", url));
   let unseen = false;
   let domGen = 1;
   let cacheGen = 0;
@@ -448,7 +452,10 @@
     for (; i < els.length; i += 3) {
       const id = els[i], t = els[i + 1];
       if (t !== "script" && !t.includes("-")) {
-        if (!moved || wrap(id).isConnected) __host("resource", id);
+        if ((!moved || wrap(id).isConnected) && __host("resource", id) === true) {
+          wrap(id).dispatchEvent(new Event("load"));
+          moved = true;
+        }
         continue;
       }
       const e = wrapKnown(id, 1, t, els[i + 2]);
@@ -1538,7 +1545,7 @@
       let d;
       if (kind === "bool") d = { get() { return this.hasAttribute(attr); }, set(v) { this.toggleAttribute(attr, !!v); } };
       else if (kind === "int") d = { get() { const v = parseInt(this.getAttribute(attr), 10); return isNaN(v) ? 0 : v; }, set(v) { setAttr(this, attr, String(Math.trunc(Number(v)) || 0)); } };
-      else if (kind === "url") d = { get() { const v = this.getAttribute(attr); if (v === null) return ""; try { return new URL(v, g.document.baseURI).href; } catch (e) { return v; } }, set(v) { setAttr(this, attr, v); } };
+      else if (kind === "url") d = { get() { const v = this.getAttribute(attr); if (v === null) return ""; try { return new URL(inQuery(v), g.document.baseURI).href; } catch (e) { return v; } }, set(v) { setAttr(this, attr, v); } };
       else d = { get() { return this.getAttribute(attr) ?? ""; }, set(v) { setAttr(this, attr, v); } };
       Object.defineProperty(C.prototype, prop, Object.assign(d, { configurable: true, enumerable: true }));
     }
@@ -2960,8 +2967,9 @@
     get hidden() { return unseen; }
     get webkitHidden() { return unseen; }
     get compatMode() { return this.doctype ? "CSS1Compat" : "BackCompat"; }
-    get characterSet() { return "UTF-8"; }
-    get charset() { return "UTF-8"; }
+    get characterSet() { return charset(); }
+    get charset() { return charset(); }
+    get inputEncoding() { return charset(); }
     get inputEncoding() { return "UTF-8"; }
     get contentType() { return this[NS] === "xml" ? this[LN] : "text/html"; }
     get dir() { return this.documentElement ? this.documentElement.dir : ""; }
