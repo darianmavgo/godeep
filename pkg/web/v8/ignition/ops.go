@@ -451,6 +451,9 @@ func exoticOwn(ctx Ctx, h Host, o *value.Object, key string) (d *Desc, handled b
 			}
 		}
 	default:
+		if l := legacyOf(o); l != nil {
+			return legacyOwn(ctx, l, o, key)
+		}
 		switch m := o.Data.(type) {
 		case *MappedArgs:
 			if v, ok := m.get(key); ok {
@@ -742,6 +745,14 @@ func Set(ctx Ctx, h Host, v V, key string, val V, recv V) (bool, error) {
 			if _, ok := o.Data.(*value.Namespace); ok {
 				return false, nil
 			}
+			if l := legacyOf(o); l != nil && o == start && same {
+				if done, ok, err := legacySet(ctx, h, l, o, key, val); done {
+					return ok, err
+				}
+				if o.Shape.Lookup(key) < 0 {
+					continue
+				}
+			}
 			if ta := o.TypedArrayData(); ta != nil {
 				if i, ok := numericKey(key); ok {
 					if recv.Kind() == value.KindObject && recv.Obj() == o {
@@ -844,6 +855,13 @@ func setError(ctx Ctx, h Host, v V, key string) error {
 			return Throw(h, "TypeError", "Cannot assign to read only property 'length' of string '%s'", v.ToString())
 		}
 		return Throw(h, "TypeError", "Cannot create property '%s' on %s '%s'", KeyName(h, key), v.Typeof(), v.ToString())
+	}
+	if v.Kind() == value.KindObject && v.Obj().Exotic {
+		if l := legacyOf(v.Obj()); l != nil {
+			if err := legacyRefuses(ctx, h, l, v.Obj(), key); err != nil {
+				return err
+			}
+		}
 	}
 	for p := v; p.IsObject(); {
 		if p.Kind() == value.KindObject {
@@ -1023,6 +1041,14 @@ func DefineOwn(ctx Ctx, h Host, v V, key string, d Desc) (bool, error) {
 				return compatible(!o.NoExt, &d, cur), nil
 			}
 		default:
+			if l := legacyOf(o); l != nil {
+				if err := legacyRefuses(ctx, h, l, o, key); err != nil {
+					return false, err
+				}
+				if i, ok := value.ParseIndex(key); ok {
+					return true, l.Set(ctx, o, i, d.Value)
+				}
+			}
 			if _, ok := o.Data.(*value.Namespace); ok {
 				cur, handled, err := exoticOwn(ctx, h, o, key)
 				if err != nil {
@@ -1181,6 +1207,13 @@ func Delete(ctx Ctx, h Host, v V, key string) (bool, error) {
 				return false, nil
 			}
 		default:
+			if l := legacyOf(o); l != nil {
+				// Elements stay under their names all the same, as in Chromium.
+				if d, _, err := legacyOwn(ctx, l, o, key); d != nil || err != nil {
+					_, index := value.ParseIndex(key)
+					return !index, err
+				}
+			}
 			if n, ok := o.Data.(*value.Namespace); ok {
 				if p, handled, err := nsVar(n, key); handled {
 					return p == nil, err
@@ -1234,6 +1267,12 @@ func OwnKeys(ctx Ctx, h Host, v V) ([]string, error) {
 		case o.Boxed() != nil && o.Boxed().Kind() == value.KindString:
 			n = o.Boxed().StrLen()
 		default:
+			if l := legacyOf(o); l != nil {
+				var err error
+				if pre, err = legacyKeys(ctx, l, o); err != nil {
+					return nil, err
+				}
+			}
 			if n, ok := o.Data.(*value.Namespace); ok {
 				if n.Ready != nil {
 					if err := n.Ready(); err != nil {

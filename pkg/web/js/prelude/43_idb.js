@@ -216,18 +216,7 @@
   const pack = (v, what) => _int.__pack(what, v, undefined, true);
   const unpack = (s) => _int.__unpackValue(s);
 
-  // DOMStringList of sorted names
-  const DOMStringList = typeof g.DOMStringList === "function" ? g.DOMStringList : null;
-  const names = (list) => {
-    list = list.slice().sort();
-    const o = DOMStringList ? Object.create(DOMStringList.prototype) : {};
-    list.forEach((n, i) => Object.defineProperty(o, i, { value: n, enumerable: true, configurable: true }));
-    define(o, "length", list.length);
-    define(o, "contains", (n) => list.includes(String(n)));
-    define(o, "item", (i) => list[i >>> 0] ?? null);
-    define(o, Symbol.iterator, () => list[Symbol.iterator]());
-    return o;
-  };
+  const names = (list) => _int.__stringList(list.slice().sort());
 
   // ---- Events -----------------------------------------------------------------
   class IDBVersionChangeEvent extends Event {

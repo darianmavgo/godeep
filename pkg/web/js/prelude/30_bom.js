@@ -812,10 +812,25 @@
       }, enumerable: true, configurable: false },
       valueOf: { value: Object.prototype.valueOf, enumerable: false, configurable: false },
       [Symbol.toPrimitive]: { value: undefined, enumerable: false, configurable: false },
-      ancestorOrigins: { get() { return []; }, enumerable: true, configurable: false },
+      ancestorOrigins: { get() { return around ||= stringList(host("ancestors") || []); }, enumerable: true, configurable: false },
     });
     return loc;
   }
+  // What a page is told in a list of strings.
+  class DOMStringList {
+    get length() { return this._l.length; }
+    contains(s) { return this._l.includes(String(s)); }
+    item(i) { return this._l[i >>> 0] ?? null; }
+  }
+  define(DOMStringList.prototype, Symbol.iterator, Array.prototype[Symbol.iterator]);
+  define(g, "DOMStringList", DOMStringList);
+  let around = null;
+  const stringList = _int.__stringList = (list) => {
+    const l = new DOMStringList();
+    define(l, "_l", list);
+    list.forEach((s, i) => Object.defineProperty(l, i, { value: s, enumerable: true, configurable: true }));
+    return l;
+  };
   // Assigning to window.location goes to that address ([PutForwards=href]).
   const pageLocation = makeLocation(initialURL);
   _int.__goToHash = (h) => { byPerson = true; try { pageLocation.hash = h; } finally { byPerson = false; } };

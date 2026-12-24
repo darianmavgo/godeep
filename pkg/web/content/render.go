@@ -99,6 +99,7 @@ type Options struct {
 	Opaque              bool          // a sandbox whose origin is no other's
 	IframeDepth         int           // how many pages it is in
 	around              []string      // their addresses
+	ancestors           []string      // their origins, the nearest first
 	frameCount          *atomic.Int32 // frames in the tab; nil for its page
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
@@ -384,6 +385,7 @@ type Page struct {
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	around                                []string
+	ancestors                             []string // the origins of the pages around it, the nearest first
 	frameCount                            *atomic.Int32
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
@@ -779,6 +781,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
 		around:              opt.around,
+		ancestors:           opt.ancestors,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,

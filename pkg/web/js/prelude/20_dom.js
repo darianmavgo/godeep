@@ -95,6 +95,7 @@
   const nsURI = (ns) => (ns === "" ? HTML_NS : ns === "svg" ? SVG_NS : ns === "math" ? MATH_NS : ns === "none" ? null : ns);
 
   const NT = Symbol("nt"), LN = Symbol("ln"), NS = Symbol("ns");
+  const legacy = { form: null, select: null }; // what their elements are on them as properties
   function wrapKnown(id, type, tag, ns) {
     if (!id) return null;
     let w = wrapperOf(id);
@@ -102,6 +103,7 @@
     w = Object.create(protoFor(type, tag, ns));
     Object.defineProperty(w, ID, { value: id });
     w[NT] = type; w[LN] = tag; w[NS] = ns;
+    if (ns === "" && (tag === "form" || tag === "select") && legacy[tag]) _int.__own(w, legacy[tag]);
     setWrapper(id, w);
     return w;
   }
@@ -395,6 +397,7 @@
   };
   const trapHas = function (t, p) { this.settle(); return Reflect.has(t, p); };
   const trapKeys = function (t) { this.settle(); return Reflect.ownKeys(t); };
+  const byProxy = new WeakMap();
   // liveList is the list of n that op gives with a and b, always the same one.
   function liveList(n, proto, op, a, b) {
     let all = n[LISTS];
@@ -413,6 +416,7 @@
     l = new LiveList(target, n[ID], op, a, b);
     l.proxy = new Proxy(target, l);
     if (own) all[op] = l; else all.deep.set(key, l);
+    byProxy.set(l.proxy, l);
     return l.proxy;
   }
   define(_int, "__liveList", (n, op) => liveList(n, HTMLCollection.prototype, op));
@@ -2000,7 +2004,7 @@
     if (!take) return;
     let fn = null;
     if (src !== null) {
-      try { fn = _int.__handlerOf(src, name === "onerror"); } catch (e) { _int.__reportError(e); }
+      try { fn = _int.__handlerOf(src, name, null, b); } catch (e) { _int.__reportError(e); }
     }
     g[name] = fn;
   };
@@ -2377,7 +2381,11 @@
   html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
   html("HTMLLabelElement", ["label"], [["htmlFor", "", "for"]]);
-  defProp(g.HTMLLabelElement.prototype, "control", { get() { const f = this.htmlFor; return f ? g.document.getElementById(f) : this.querySelector("input,select,textarea,button"); } });
+  defProp(g.HTMLLabelElement.prototype, "control", { get() { const f = attrOf(this, "for"), can = "button,input:not([type=hidden i]),meter,output,progress,select,textarea";
+    if (f == null) return this.querySelector(can);
+    const el = f && this.isConnected ? this.getRootNode().getElementById(f) : null;
+    return el && el.matches(can) ? el : null;
+  } });
   html("HTMLFieldSetElement", ["fieldset"], [["disabled", "bool"], ["name"]]);
   html("HTMLLegendElement", ["legend"]);
   html("HTMLDetailsElement", ["details"], [["open", "bool"]]);
@@ -2470,7 +2478,20 @@
     }
     return null;
   };
-  const control = { get form() { checkNode(this); return this.closest("form"); }, get labels() { checkNode(this); return this.id ? g.document.querySelectorAll("label[for='" + this.id + "']") : []; },
+  // formOf is the form that a field is of: the one its attribute form names, or
+  // the one it is in.
+  const formOf = (el) => {
+    const id = attrOf(el, "form");
+    if (id == null || !el.isConnected) return el.closest("form");
+    const f = el.getRootNode().querySelector("[id=\"" + id.replace(/["\\]/g, "\\$&") + "\"]");
+    return f && f[LN] === "form" ? f : null;
+  };
+  const control = { get form() { checkNode(this); return formOf(this); },
+    get labels() {
+      checkNode(this);
+      if (this[LN] === "input" && this.type === "hidden") return null;
+      return new NodeList(Array.from(this.getRootNode().querySelectorAll("label")).filter((l) => l.control === this));
+    },
     checkValidity() { checkNode(this); return checkField(this); }, reportValidity() { checkNode(this); return report(checkField(this) ? [] : [this]); },
     setCustomValidity(s) { const id = checkNode(this); ex(this).custom = String(s); rawD("setCustom", id, String(s) !== ""); },
     get validity() { checkNode(this); const e = ex(this); return e.validity || (e.validity = Object.create(ValidityState.prototype, { _el: { value: this } })); },
@@ -2630,13 +2651,51 @@
     ex(s).none = i < 0;
   };
   defProps(Select.prototype, {
-    options: { get() { return this.querySelectorAll("option"); } },
+    options: { get() { return optionsOf(this); } },
     selectedOptions: { get() { return chosen(this); } },
     selectedIndex: { get() { return Array.from(this.options).indexOf(chosen(this)[0]); }, set(i) { i |= 0; choose(this, (o, j) => j === i); } },
     value: { get() { const o = chosen(this)[0]; return o ? o.value : ""; }, set(v) { v = String(v); choose(this, (o) => o.value === v); } },
-    length: { get() { return this.options.length; } },
+    length: { get() { return optionsOf(this).length; }, set(n) { cutOptions(this, n >>> 0); } },
     type: { get() { return this.multiple ? "select-multiple" : "select-one"; } },
   });
+  // What select.options is: it can be written to, by number and as a whole.
+  class HTMLOptionsCollection extends HTMLCollection {
+    get length() { return this._n; }
+    set length(n) { cutOptions(selectOf.get(this), n >>> 0); }
+    get selectedIndex() { return selectOf.get(this).selectedIndex; }
+    set selectedIndex(i) { selectOf.get(this).selectedIndex = i; }
+    add(o, before) { selectOf.get(this).add(o, before); }
+    remove(i) { this[i >> 0]?.remove(); }
+  }
+  define(g, "HTMLOptionsCollection", HTMLOptionsCollection);
+  const selectOf = new WeakMap();
+  const optionsOf = (s) => {
+    const l = liveList(s, HTMLOptionsCollection.prototype, "byTag", "option", "options");
+    if (!selectOf.has(l)) {
+      selectOf.set(l, s);
+      byProxy.get(l).set = (t, k, v, r) => {
+        if (typeof k !== "string" || !isPlace(k)) return Reflect.set(t, k, v, r);
+        setOption(s, Number(k), v);
+        return true;
+      };
+    }
+    return l;
+  };
+  const cutOptions = (s, n) => {
+    const all = Array.from(optionsOf(s));
+    for (const o of all.slice(n)) o.remove();
+    if (n <= 100000) for (let i = all.length; i < n; i++) s.appendChild(g.document.createElement("option"));
+  };
+  const setOption = (s, i, v) => {
+    const all = optionsOf(s);
+    if (v == null) { all[i]?.remove(); return; }
+    if (v[LN] !== "option") throw new TypeError("Failed to set an indexed property [" + i + "] on '" + (s ? "HTMLSelectElement" : "") + "': parameter 2 is not of type 'HTMLOptionElement'.");
+    const old = all[i];
+    if (old) { old.parentNode.replaceChild(v, old); return; }
+    if (i > all.length) cutOptions(s, i);
+    s.appendChild(v);
+  };
+  legacy.select = _int.__legacy("HTMLSelectElement", (s) => optionsOf(s).length, (s, i) => optionsOf(s)[i], setOption, undefined);
   Select.prototype.add = function (o, before) { this.insertBefore(o, typeof before === "number" ? this.options[before] || null : before || null); };
   Select.prototype.item = function (i) { return this.options[i] || null; };
   const Option = html("HTMLOptionElement", ["option"], [["disabled", "bool"], ["label"]]);
@@ -2664,8 +2723,33 @@
   html("HTMLOptGroupElement", ["optgroup"], [["disabled", "bool"], ["label"]]);
   html("HTMLDataListElement", ["datalist"]);
   const Form = html("HTMLFormElement", ["form"], [["action", "url"], ["method"], ["name"], ["target"], ["enctype"], ["noValidate", "bool", "novalidate"], ["autocomplete"], ["acceptCharset", "", "accept-charset"]]);
-  defProp(Form.prototype, "elements", { get() { return formControls(Array.from(this.querySelectorAll("input,select,textarea,button,fieldset,output,object")).filter((e) => e.localName !== "input" || e.type !== "image")); } });
-  defProp(Form.prototype, "length", { get() { return this.elements.length; } });
+  // The fields of a form: those inside, and those elsewhere that name it.
+  const fieldTags = "input,select,textarea,button,fieldset,output,object";
+  const controlsOf = (form) => {
+    const id = attrOf(form, "id"), root = form.isConnected ? form.getRootNode() : form;
+    const far = id && root !== form && root.querySelector("[form]");
+    return Array.from((far ? root : form).querySelectorAll(fieldTags)).filter((e) => (e[LN] !== "input" || e.type !== "image") && (!far || e.form === form));
+  };
+  defProp(Form.prototype, "elements", { get() { return formControls(controlsOf(this)); } });
+  defProp(Form.prototype, "length", { get() { return controlsOf(this).length; } });
+  define(Form.prototype, Symbol.iterator, Array.prototype[Symbol.iterator]);
+  // form.name is the field with that id or name, else such a picture, else the
+  // field that had the name when it was last asked for.
+  legacy.form = _int.__legacy("HTMLFormElement", (f) => controlsOf(f).length, (f, i) => controlsOf(f)[i], undefined, (f, name) => {
+    let all = controlsOf(f).filter((e) => called(e, name));
+    if (!all.length) all = Array.from(f.querySelectorAll("img")).filter((e) => called(e, name));
+    const x = ex(f);
+    if (all.length > 1) { // the same list as long as the same fields are in it
+      const l = x.lists && x.lists.get(name);
+      if (l && l.length === all.length && all.every((e, i) => l[i] === e)) return l;
+      const made = new RadioNodeList(all);
+      (x.lists ||= new Map()).set(name, made);
+      return made;
+    }
+    if (all.length) { (x.past ||= new Map()).set(name, all[0]); return all[0]; }
+    const old = x.past && x.past.get(name);
+    return old && (old[LN] === "img" ? old.closest("form") : old.form) === f ? old : undefined;
+  });
   const resetForm = (form) => {
     checkNode(form);
     if (ex(form).resets) return;
@@ -3764,16 +3848,23 @@
   };
 
   // Go -> JS internal helpers (invoked via Runtime.Call on _int, never exposed on window).
-  // __handlerOf makes a function of the text of an event attribute, or nothing
-  // if the page's Content-Security-Policy is against that. The policy may allow
-  // it and forbid eval.
-  const Fn = Function; // a page can put another in its place
-  const compile = (...a) => {
-    if (typeof __host !== "function") return new Fn(...a);
-    __host("codegen", true);
-    try { return new Fn(...a); } finally { __host("codegen", false); }
+  // __handlerOf makes a function of the text of the event attribute name, or
+  // nothing if the page's Content-Security-Policy is against that. The policy
+  // may allow it and forbid eval. A handler of an element, el, can use the
+  // properties of that, of its form and of the document as variables.
+  const inForms = new Set(["button", "fieldset", "img", "input", "object", "output", "select", "textarea"]);
+  _int.__handlerOf = (src, name, el, body) => {
+    if (typeof __host === "function" && __host("inlineAllowed", "script-src-attr", src) === false) return null;
+    const scopes = [], event = el && el[NS] === "svg" ? "evt" : "event";
+    if (el) {
+      scopes.push(el.ownerDocument);
+      const form = inForms.has(el[LN]) ? el.localName === "img" ? el.closest("form") : el.form : null;
+      if (form) scopes.push(form);
+      scopes.push(el);
+    }
+    const from = el || body;
+    return _int.__handler(name, src, g.location.href, name === "onerror" && !el ? event + ", source, lineno, colno, error" : event, scopes, from ? from[ID] : 0);
   };
-  _int.__handlerOf = (src, error) => typeof __host === "function" && __host("inlineAllowed", "script-src-attr", src) === false ? null : error ? compile("event", "source", "lineno", "colno", "error", src) : compile("event", src);
   _int.__violation = (directive, blocked, text, only) => {
     const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
       violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200 });
