@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"godeep/pkg/web/cookies"
@@ -130,9 +129,7 @@ type Fetcher struct {
 	Dial        func(ctx context.Context, network, addr string) (net.Conn, error)
 	ReadLocal   func(ctx context.Context, path string) ([]byte, error)
 	// OpenLocal opens a file: URL's file; nil: the host's os.Open.
-	OpenLocal     func(ctx context.Context, path string) (fs.File, error)
-	BlockTrackers bool
-	BlockedCount  atomic.Int64
+	OpenLocal func(ctx context.Context, path string) (fs.File, error)
 	// DisableCache turns off the in-memory subresource cache and the
 	// de-duplication of concurrent identical subresource GETs.
 	DisableCache bool
@@ -560,10 +557,6 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("fetch: unsupported scheme %q", u.Scheme)
-	}
-	if f.BlockTrackers && IsTrackerURL(u.String()) {
-		f.BlockedCount.Add(1)
-		return &Response{URL: u.String(), StatusCode: 204, Header: http.Header{}}, nil
 	}
 	res, err := f.doCached(ctx, r, method, u)
 	if c := newCrossing(r, strings.ToLower(strings.TrimSpace(r.Mode))); c != nil && res != nil && res.FromCache {
