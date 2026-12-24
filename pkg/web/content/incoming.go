@@ -39,6 +39,7 @@ type Incoming struct {
 	decode  transform.Transformer // nil: it is UTF-8
 	left    []byte                // the start of a character
 	begun   bool                  // past the byte order mark
+	stop    context.CancelFunc    // ends Fetch
 }
 
 // NewIncoming returns an answer that has yet to come.
@@ -55,6 +56,11 @@ func (in *Incoming) tell() {
 
 // Fetch gets the answer to r. It returns once all of that is there.
 func (in *Incoming) Fetch(ctx context.Context, f *fetch.Fetcher, r fetch.Request) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	in.mu.Lock()
+	in.stop = stop
+	in.mu.Unlock()
 	r.OnHead, r.OnBody = in.onHead, in.onBody
 	in.end(f.Do(ctx, r))
 }
@@ -104,6 +110,13 @@ func (in *Incoming) Begin(ctx context.Context, shown func(head *fetch.Response, 
 			defer in.mu.Unlock()
 			return in.res, true, in.err
 		case in.head == nil || in.size == 0:
+		case in.playable() && shown(in.head, in.body):
+			// Its document loads it, as much as it needs of it.
+			defer in.mu.Unlock()
+			in.stop()
+			res := *in.head
+			res.Body = bytes.Clone(in.body)
+			return &res, true, nil
 		default:
 			if left := time.Until(in.began.Add(wholeFor)); left > 0 {
 				wait = time.After(left)
@@ -125,6 +138,11 @@ func (in *Incoming) Begin(ctx context.Context, shown func(head *fetch.Response, 
 			return nil, true, ctx.Err()
 		}
 	}
+}
+
+// playable reports whether the answer is a film or a sound.
+func (in *Incoming) playable() bool {
+	return isMediaDocument(documentType(in.head.Header.Get("Content-Type"), in.body))
 }
 
 // knowCharset finds the encoding of the document, if there is enough of it to

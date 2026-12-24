@@ -78,14 +78,11 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 			return nil, dl, len(res.Body), finalURL, nil
 		}
 		opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
-		if _, own := content.Markup(ct, finalURL, res.Body); !own {
-			opt.Header = res.Header // else the page is Gomium's own, which shows the file
-		}
 		markup, size := "", len(res.Body)
 		if whole {
-			markup, opt.Charset = content.DocumentMarkup(ct, finalURL, res.Body)
+			markup = opt.ShowAnswer(res.Header, finalURL, res.Body)
 		} else { // the rest of it comes while the page is shown
-			opt.Incoming = in
+			opt.Header, opt.Incoming = res.Header, in
 		}
 		p, err := content.LoadHTMLWithOptions(ctx, finalURL, markup, opt)
 		if !whole {
@@ -122,11 +119,11 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 	}
 	ct := fileType(localPath)
 	if !content.Shown(ct, raw) {
-		return nil, nil, 0, norm, fmt.Errorf("%s isn't a page, a picture or text", localPath)
+		return nil, nil, 0, norm, fmt.Errorf("%s isn't a page, a picture, a film, a sound or text", localPath)
 	}
 	opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, norm, push))
-	var markup string
-	markup, opt.Charset = content.DocumentMarkup(ct, pageURL, raw)
+	markup := opt.ShowAnswer(http.Header{"Content-Type": {ct}}, pageURL, raw)
+	opt.Header = nil
 	p, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, opt)
 	if p != nil {
 		p.PrependNetwork(content.NetworkEntry{Kind: "document", Method: http.MethodGet, URL: pageURL, Status: http.StatusOK, Bytes: len(raw)})
