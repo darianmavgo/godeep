@@ -1,0 +1,1 @@
+@import "plain.txt?i1";@import "{{other}}/plain.txt?i2";@import "none.css?i3";@import "sniff.txt?i4";

@@ -1491,7 +1491,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		done := links
 		links = nil
 		for _, n := range done {
-			p.linkDone(n, p.sheets.of[n] != nil)
+			p.linkDone(n, p.styleOK(n) && (n.Tag == "style" || p.sheets.of[n] != nil))
 		}
 	}
 	startFrames := func() {
@@ -1613,6 +1613,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		tellLinks()
 		p.logLoad("DOMContentLoaded")
 		_, _ = p.Runtime.Call("__domReady")
+		p.passwordNotes()
 		startFrames()
 
 		p.holdLoad(-1)
@@ -1713,6 +1714,7 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		p.passwordNotes()
 		p.loadEnded = true
 		p.lookForIcon()
 	}
@@ -2733,7 +2735,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if n != nil {
 				switch n.Tag {
 				case "style":
-					p.setSheet(n, p.styleText(n))
+					p.changeStyle(n, p.styleText(n))
 				case "link":
 					if isConnected(n) {
 						p.loadManifest(n)
@@ -2842,7 +2844,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if csp.Upgrades() {
 			u = fetch.Upgraded(u)
 		}
-		if err := p.connectAllowed(csp, u, false); err != nil {
+		if err := p.connectAllowed(csp, u, nil); err != nil {
 			p.Runtime.Post(func() {
 				if len(a) < 15 || a[14] != "xmlhttprequest" {
 					p.tellViolations()
@@ -2975,7 +2977,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
-				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, true) },
+				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, u) },
 			})
 			var bad *fetch.StatusError // an answer, whatever its status, is not a failure
 			failed := err != nil && (res == nil || !errors.As(err, &bad))
