@@ -3,6 +3,8 @@ package content
 import (
 	"strings"
 	"sync"
+
+	"godeep/pkg/web/idb"
 )
 
 // BroadcastBus routes same-origin BroadcastChannel messages across live Pages
@@ -10,6 +12,7 @@ import (
 type BroadcastBus struct {
 	mu    sync.RWMutex
 	pages map[*Page]struct{}
+	idb   *idb.Hub // what indexedDB has for all these pages
 }
 
 // NewBroadcastBus returns an empty same-origin BroadcastChannel hub.

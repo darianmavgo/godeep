@@ -3,6 +3,7 @@
 package yuv
 
 import (
+	"encoding/binary"
 	"image"
 	"time"
 )
@@ -107,6 +108,29 @@ func clamp(v int32) uint8 {
 	return uint8(v)
 }
 
+// clamped is what the low 10 bits of a value from -384 to 639 are as a sample.
+var clamped = func() (out [1024]uint8) {
+	for i := range out {
+		v := i
+		if v >= 640 {
+			v -= 1024
+		}
+		out[i] = uint8(min(max(v, 0), 255))
+	}
+	return out
+}()
+
+// tint is what the chroma samples add to the luma, for the bytes of a pixel.
+type tint [3]int
+
+func (c *tint) set(t *Table, cb, cr byte) {
+	blue, red := 0, 2
+	if t.RGBA {
+		blue, red = 2, 0
+	}
+	c[blue], c[1], c[red] = int(t.cbB[cb]), int(t.cbG[cb]+t.crG[cr]), int(t.crR[cr])
+}
+
 // Draw draws im, turned clockwise by rotation, to fill r of the pixels
 // dst. Only the rows y0 to y1 of r are drawn, so that several goroutines
 // can share a picture. Luma is interpolated. r must lie within dst.
@@ -133,16 +157,56 @@ func (t *Table) Draw(dst []byte, stride int, r image.Rectangle, im *Image, rotat
 	}
 	turned := rotation%180 != 0
 	// 90: the source's x goes down, its y to the left.
-	xs := walk(r.Dx(), stepX, size.X, rotation == 90 || rotation == 180, 0, r.Dx())
 	ys := walk(r.Dy(), stepY, size.Y, rotation == 180 || rotation == 270, y0, y1)
 	bytes, high := int32(1), 0
 	if im.Depth > 8 {
 		bytes, high = 2, 1
 	}
+	if !turned && im.Depth <= 8 {
+		// Each row of the target is made of one that blends two of the source,
+		// ready but for the colour. Two more samples on each side spare the
+		// loop a look at where it is.
+		line, tints := make([]int, size.X+4), make([]tint, (size.X+1)/2+2)
+		tinted := int32(-1)
+		from, step := stepX/2-1<<15, stepX
+		if rotation == 180 {
+			from, step = (size.X-1)<<16-from, -step
+		}
+		from += 2 << 16
+		for i, v := range ys {
+			above, below := im.Y[int(v.at)*im.Stride:][:size.X], im.Y[int(v.next)*im.Stride:][:size.X]
+			ready := line[2:][:size.X]
+			black, luma, frac := int(t.black), int(t.luma), int(v.frac)
+			for x, a := range above {
+				ready[x] = (int(a)<<8+(int(below[x])-int(a))*frac-black)*luma + 1<<15
+			}
+			line[1], line[size.X+2] = ready[0], ready[size.X-1]
+			if c := v.at / 2; c != tinted {
+				tinted = c
+				own := tints[1 : len(tints)-1]
+				pairs := im.CbCr[int(c)*im.Stride:][:2*len(own)]
+				for x := range own {
+					own[x].set(t, pairs[2*x], pairs[2*x+1])
+				}
+				tints[0], tints[len(tints)-1] = own[0], own[len(own)-1]
+			}
+			o := (r.Min.Y+y0+i)*stride + 4*r.Min.X
+			row := dst[o : o+4*r.Dx()]
+			for p := from; len(row) >= 4; p += step {
+				two := line[p>>16:][:2]
+				l := two[0] + (two[1]-two[0])*(p>>8&255)>>8
+				c := &tints[p>>17]
+				binary.LittleEndian.PutUint32(row, uint32(clamped[uint(l+c[0])>>16&1023])|uint32(clamped[uint(l+c[1])>>16&1023])<<8|uint32(clamped[uint(l+c[2])>>16&1023])<<16|255<<24)
+				row = row[4:]
+			}
+		}
+		return
+	}
 	blue, red := 0, 2
 	if t.RGBA {
 		blue, red = 2, 0
 	}
+	xs := walk(r.Dx(), stepX, size.X, rotation == 90 || rotation == 180, 0, r.Dx())
 	luma, chroma := im.Y[high:], im.CbCr[high:]
 	lines := int32(im.Stride)
 	for i, v := range ys {

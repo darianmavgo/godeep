@@ -111,15 +111,32 @@ func drawVideo(dst *image.NRGBA, im *yuv.Image, t *yuv.Table, strips func(n int,
 	// An element made for the video is a pixel off by rounding, not barred.
 	if d := dst.Rect.Size().Sub(r.Size()); d.X <= 2 && d.Y <= 2 {
 		r = dst.Rect
-	} else {
-		for i := 0; i < len(dst.Pix); i += 4 {
-			dst.Pix[i], dst.Pix[i+1], dst.Pix[i+2], dst.Pix[i+3] = 0, 0, 0, 255
-		}
 	}
 	t.RGBA = true
 	t.For(im)
-	n := max(1, r.Dy()/32) // small, so that a slow core holds up little
-	strips(n, func(i int) { t.Draw(dst.Pix, dst.Stride, r, im, 0, i*r.Dy()/n, (i+1)*r.Dy()/n) })
+	all := dst.Rect
+	n := max(1, all.Dy()/32) // small, so that a slow core holds up little
+	strips(n, func(i int) {
+		y0, y1 := i*all.Dy()/n, (i+1)*all.Dy()/n
+		for y := y0; y < y1; y++ {
+			row := dst.Pix[y*dst.Stride:][:4*all.Dx()]
+			if y < r.Min.Y || y >= r.Max.Y {
+				blacken(row)
+				continue
+			}
+			blacken(row[:4*r.Min.X])
+			blacken(row[4*r.Max.X:])
+		}
+		if y0, y1 = max(y0, r.Min.Y), min(y1, r.Max.Y); y0 < y1 {
+			t.Draw(dst.Pix, dst.Stride, r, im, 0, y0-r.Min.Y, y1-r.Min.Y)
+		}
+	})
+}
+
+func blacken(row []byte) {
+	for i := 0; i+3 < len(row); i += 4 {
+		row[i], row[i+1], row[i+2], row[i+3] = 0, 0, 0, 255
+	}
 }
 
 // drawers are goroutines that draw strips of pictures along with the one that

@@ -1978,7 +1978,7 @@ func parsePctFrac(s string) (float64, bool) {
 // resolveVars expands CSS var(--name[, fallback]) expressions up to depth 8.
 func resolveVars(s string, vars *Vars, depth int) string {
 	out, _ := substVars(s, depth, func(name string, depth int) string {
-		return resolveVars(vars.Get(name), vars, depth)
+		return resolveVars(spaced(vars.Get(name)), vars, depth)
 	})
 	return out
 }

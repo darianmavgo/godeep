@@ -143,14 +143,14 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 		b, err := decodeData(req.URL)
 		return string(b), err
 	}
-	if p.fetcher == nil || strings.HasPrefix(req.URL, "blob:") {
+	if p.fetcher == nil {
 		return "", errors.New("there is nothing at this address")
 	}
 	res, err := p.fetcher.Do(p.withTop(w.ctx), req)
 	if err != nil {
 		return "", err
 	}
-	if !isScriptType(res.Header) {
+	if !strings.HasPrefix(req.URL, "blob:") && !isScriptType(res.Header) {
 		return "", fmt.Errorf("its type is %q", res.Header.Get("Content-Type"))
 	}
 	if res.URL != "" {
@@ -220,6 +220,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	sub.ensureModuleLoader()
 	src = strings.TrimPrefix(src, "\uFEFF")
 	if w.module {
+		<-sub.fetchImports(src, w.url)
 		_ = rt.EvalModule(src, w.url) // the runtime reports what goes wrong
 	} else {
 		_ = rt.Eval(src, w.url)
@@ -430,7 +431,7 @@ func (p *Page) importScript(ref string) (any, error) {
 		e.Error = err.Error()
 	}
 	p.AddNetwork(e)
-	if err != nil || !isScriptType(res.Header) {
+	if err != nil || u.Scheme != "blob" && !isScriptType(res.Header) {
 		return nil, nil
 	}
 	if fetch.Origin(u) != p.origin {

@@ -125,12 +125,16 @@ func (p *Page) startSelect(target *dom.Node, docX, docY float64, extend bool) (c
 	if !p.selectable(target) {
 		return false
 	}
-	near, char, _, ok := p.textUnder(docX, docY)
+	near, char, on, ok := p.textUnder(docX, docY)
 	if !ok {
 		return p.unselect()
 	}
 	if p.Runtime != nil && p.JSDOM != nil {
-		if v, _ := p.Runtime.Call("__selectStart", p.JSDOM.ID(near.n)); v == true {
+		from := target
+		if on {
+			from = near.n
+		}
+		if v, _ := p.Runtime.Call("__selectStart", p.JSDOM.ID(from)); v == true {
 			return false
 		}
 	}

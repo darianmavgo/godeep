@@ -20,11 +20,11 @@ func (h moduleHost) ResolveModule(referrer, specifier string) (string, error) {
 	return h.r.modNormalize(referrer, specifier)
 }
 
-func (h moduleHost) LoadModule(_ context.Context, url, _ string) (string, error) {
+func (h moduleHost) LoadModule(_ context.Context, url, kind string) (string, error) {
 	if h.r.modLoader == nil {
 		return "", errors.New("Failed to fetch dynamically imported module: " + url)
 	}
-	src, err := h.r.modLoader(url)
+	src, err := h.r.modLoader(url, kind)
 	if err != nil {
 		return "", errors.New("Failed to fetch dynamically imported module: " + url + " (" + err.Error() + ")")
 	}
@@ -87,9 +87,21 @@ func (h moduleHost) CheckAttribute(key, value string) error {
 	return nil
 }
 
-// PrefetchModules implements v8.Prefetcher.
-func (h moduleHost) PrefetchModules(_ context.Context, urls []string) {
-	if h.r.ModulePrefetch != nil && len(urls) > 0 {
-		h.r.ModulePrefetch(urls)
+// PrepareModule implements v8.Preparer.
+func (h moduleHost) PrepareModule(url, kind string, ready func(context.Context)) bool {
+	r := h.r
+	if r.PrepareModule == nil {
+		return false
 	}
+	r.Begin()
+	r.PrepareModule(url, kind, func() {
+		r.Post(func() {
+			defer r.Done()
+			ctx, cancel := r.taskCtx()
+			defer cancel()
+			ready(ctx)
+			r.microtasks()
+		})
+	})
+	return true
 }

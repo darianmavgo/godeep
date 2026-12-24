@@ -90,7 +90,14 @@ func (e *engine) layoutAs(n *dom.Node, cp *css.Style, x, y, cbW, cbH float64) *B
 // fluid reports whether n is a drawing that says nothing of its size but its
 // shape. It takes the room there is, and holds no box open.
 func (e *engine) fluid(n *dom.Node, st *css.Style) bool {
-	if n.Tag != "svg" || st.Width.Unit != css.UnitAuto || n.Get("viewBox") == "" {
+	if st.Width.Unit != css.UnitAuto {
+		return false
+	}
+	if n.Tag == "img" {
+		p, ok := e.replaced[n].(interface{ Sized() bool })
+		return ok && st.Height.Unit == css.UnitAuto && !p.Sized()
+	}
+	if n.Tag != "svg" || n.Get("viewBox") == "" {
 		return false
 	}
 	if _, ok := attrPx(n, "width"); ok {

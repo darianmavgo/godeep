@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"golang.org/x/net/html"
+	"godeep/pkg/web/html"
 	"golang.org/x/net/html/atom"
 )
 

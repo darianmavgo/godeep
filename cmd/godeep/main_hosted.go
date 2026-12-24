@@ -18,6 +18,7 @@ import (
 	"godeep/cmd/godev"
 	"godeep/cmd/gofar"
 	"godeep/cmd/gotable"
+	"godeep/cmd/sqliter"
 	"godeep/kernel"
 	"godeep/pkg/gooutside"
 	"godeep/tools/agxlayout"
@@ -51,6 +52,7 @@ var subcommands = map[string]func(){
 	"gofar":         gofar.Main,
 	"webterm":       gofar.WebTermMain,
 	"gotable":       gotable.Main,
+	"sqliter":       sqliter.Main,
 	"agxlayout":     agxlayout.Main,
 	"anylinuxfs":    anylinuxfs.Main,
 	"btbond":        btbond.Main,
