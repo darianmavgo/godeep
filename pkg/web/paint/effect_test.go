@@ -93,7 +93,7 @@ func TestMasks(t *testing.T) {
 		styles[doc.ByID("m")].MaskImg = icon
 		img := Paint(layout.Layout(doc, styles, nil, skia.NewFonts(), 100), 100)
 		for i, x := range [4]int{2, 7, 12, 37} {
-			if got := img.NRGBAAt(x, 21).R; got != c.want[i] {
+			if got := img.NRGBAAt(x, 5).R; got != c.want[i] {
 				t.Errorf("%s: at %d %d, want %d", c.css, x, got, c.want[i])
 			}
 		}
