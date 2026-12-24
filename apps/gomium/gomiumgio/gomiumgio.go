@@ -629,6 +629,9 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		switch s := ev.(type) {
 		case widget.ChangeEvent:
+			if w.bar.Text() == w.barWas {
+				break // setAddress, which the editor tells of as well
+			}
 			w.typed = true
 			w.pasted()
 			w.updateAutocomplete()
