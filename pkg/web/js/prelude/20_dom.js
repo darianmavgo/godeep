@@ -1845,7 +1845,7 @@
       _int.__dispatchTo(this, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
     }
     blur() { if (focused === this) { const quiet = inside; setFocused(null); if (isFrame(this)) leaveFrame(this, false); if (quiet) return; _int.__dispatchTo(this, focusEvent("blur")); _int.__dispatchTo(this, focusEvent("focusout", { bubbles: true })); } }
-    click() { simulate(this, null, false); }
+    click() { const there = _int.__movedTo(this); if (there) there.click(); else simulate(this, null, false); }
     get accessKey() { return this.getAttribute("accesskey") || ""; }
     get autofocus() { return this.hasAttribute("autofocus"); }
     set autofocus(v) { this.toggleAttribute("autofocus", !!v); }
@@ -2348,7 +2348,7 @@
   const plainValue = new Set(["hidden", "submit", "reset", "button", "image", "checkbox", "radio"]); // whose value is the attribute
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
   const valueProp = (C) => defProps(C.prototype, {
-    value: { get() { checkNode(this); return live(this, "value") ?? (this.localName === "textarea" ? this.textContent : ""); },
+    value: { get() { checkNode(this); const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
       set(v) {
         const area = this.localName === "textarea";
         v = v === null ? "" : String(v);
@@ -3765,9 +3765,9 @@
   _int.__interactOther = (id, type, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "pointer", type, { ...JSON.parse(initJSON), isPrimary: false }); };
   _int.__clickByKey = (id, shiftKey, ctrlKey) => { const el = wrap(id); return !!el && !simulate(el, null, true, { shiftKey: !!shiftKey, ctrlKey: !!ctrlKey }); };
   _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
-  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat) => {
+  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat, altKey, metaKey) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
-    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, repeat: !!repeat, bubbles: true, cancelable: true, composed: true });
+    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, altKey: !!altKey, metaKey: !!metaKey, repeat: !!repeat, location: /^(Shift|Control|Alt|Meta)$/.test(key) ? 1 : 0, bubbles: true, cancelable: true, composed: true });
   };
   _int.__interactInput = (id, typ, inputType, hasData, data, cancelable) => {
     const el = wrap(id);

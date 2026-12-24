@@ -53,6 +53,27 @@ type KeyInputEvent struct {
 	Word  bool // Ctrl: by whole words, and to the start and the end of the text
 	Paste bool // Text comes from the clipboard
 	Again bool // the key is held down
+
+	Held Held   // the keys that are down with it, if the window knows
+	Name string // what events call the key, if not what Key or Text says
+	Down bool   // KeyUp follows
+	Told bool   // the page has heard of the key: only do what it does
+}
+
+// keyOf sets what the events of ev tell, until the func it gives is called.
+func (p *Page) keyOf(ev KeyInputEvent) func() {
+	was := p.key
+	p.key = keyNow{held: ev.Held, name: ev.Name, again: ev.Again, told: ev.Told}
+	if ev.Held == (Held{}) {
+		p.key.held = Held{Shift: ev.Shift, Ctrl: ev.Word || ev.Paste || commandKeys[ev.Key] != ""}
+	}
+	return func() { p.key = was }
+}
+
+type keyNow struct {
+	held        Held
+	name        string
+	again, told bool
 }
 
 // OutlineItem is a heading or link extracted from a Page for a browser sidebar.
@@ -573,8 +594,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	}
 	if ev.Key == "Tab" {
 		p.CloseMenu()
-		p.keyShift, p.keyAgain = ev.Shift, ev.Again
-		defer func() { p.keyShift, p.keyAgain = false, false }()
+		defer p.keyOf(ev)()
 		prevented := p.dispatchKeyEvent(p.keyTarget(focused), "keydown", "Tab", "")
 		res.Changed = p.ConsumeDOMChanged()
 		if p.consumePending(&res) {
@@ -588,6 +608,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 	if ev.Key == "Escape" {
+		defer p.keyOf(ev)()
 		return p.keyEscape(focused)
 	}
 	if focused == nil {
@@ -596,8 +617,12 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 
 	res.Handled = true
 	res.Focus = focused
-	p.keyShift, p.keyCtrl = ev.Shift, ev.Word || ev.Paste || commandKeys[ev.Key] != ""
-	defer func() { p.keyShift, p.keyCtrl = false, false }()
+	defer p.keyOf(ev)()
+	up := func() {
+		if !ev.Down && !ev.Told {
+			p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+		}
+	}
 	prevented := !ev.Paste && p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
@@ -606,17 +631,24 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 	if prevented {
-		p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+		up()
 		return res
 	}
 
 	if keyMakesPress(ev) && p.dispatchKeyEvent(focused, "keypress", ev.Key, ev.Text) {
 		// A canceled keypress suppresses the character (and Enter's action).
-		p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+		up()
 		p.consumePending(&res)
 		return res
 	}
 
+	if ev.Paste && EditHost(focused) == nil { // which tells of it itself
+		if _, stopped := p.clipEvent(focused, "paste", ev.Text); stopped {
+			res.Changed = p.ConsumeDOMChanged() || res.Changed
+			p.consumePending(&res)
+			return res
+		}
+	}
 	if EditHost(focused) == focused {
 		p.keyArea(focused, ev, &res)
 	}
@@ -627,11 +659,16 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		p.keySelect(focused, ev, &res)
 	}
 	if isEditableNode(focused) {
-		if ev.Key == "Enter" && focused.Tag != "textarea" {
-			if form := associatedForm(p.Doc, focused); form != nil {
-				p.enterForm(focused, &res)
-				p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
-				return res
+		if held := p.key.held; ev.Key == "Enter" && (held.Ctrl || held.Meta) {
+			// It ends no line and sends no form: that is for scripts.
+		} else if ev.Key == "Enter" && focused.Tag != "textarea" {
+			if !p.dispatchInputEvent(focused, "beforeinput", "insertLineBreak", nil) {
+				p.commitField(p.entered.n)
+				if associatedForm(p.Doc, focused) != nil {
+					p.enterForm(focused, &res)
+					up()
+					return res
+				}
 			}
 		} else if ev.Key == "SelectAll" {
 			p.selectField(focused)
@@ -644,14 +681,18 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			}
 		} else if p.keyMove(focused, ev) {
 			res.Changed = true
-		} else if c, ok := p.changeOf(focused, ev); ok && !p.dispatchInputEvent(focused, "beforeinput", c.kind, c.data) {
+		} else if c, ok := p.changeOf(focused, ev); !ok {
+			if strings.HasPrefix(c.kind, "delete") && c.kind != "deleteByCut" { // scripts hear of it all the same
+				p.dispatchInputEvent(focused, "beforeinput", c.kind, nil)
+			}
+		} else if !p.dispatchInputEvent(focused, "beforeinput", c.kind, c.data) {
 			// beforeinput can cancel the edit; input reports it.
 			p.apply(focused, c)
 			p.dispatchInputEvent(focused, "input", c.kind, c.data)
 			res.Changed = true
 		}
 	}
-	p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+	up()
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
 	}
@@ -978,7 +1019,7 @@ func (p *Page) dispatchSimpleEvent(target *dom.Node, typ string, bubbles bool) {
 }
 
 func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (prevented bool) {
-	if p.Runtime == nil || p.JSDOM == nil || target == nil {
+	if p.Runtime == nil || p.JSDOM == nil || target == nil || p.key.told {
 		return false
 	}
 	k := keyName
@@ -988,9 +1029,13 @@ func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (pr
 	if c := commandKeys[k]; c != "" {
 		k = c
 	}
+	if p.key.name != "" {
+		k = p.key.name
+	}
+	h := p.key.held
 	// keyCode, which and code come from the key name (KeyboardEvent in the
 	// events prelude).
-	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, p.keyShift, p.keyCtrl, p.keyAgain && typ != "keyup")
+	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, h.Shift, h.Ctrl, p.key.again && typ != "keyup", h.Alt, h.Meta)
 	if err != nil {
 		return false
 	}

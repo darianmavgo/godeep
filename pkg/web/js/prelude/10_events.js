@@ -248,7 +248,7 @@
     if (!own || typeof this.key !== "string" || this.key === "" || init.keyCode !== undefined || init.which !== undefined || init.charCode !== undefined) return;
     const [kc, code] = legacyKey(this.key);
     if (this[X].type === "keypress") {
-      const cc = this.key === "Enter" ? 13 : [...this.key].length === 1 ? this.key.codePointAt(0) : 0;
+      const cc = this.key === "Enter" ? (this.ctrlKey ? 10 : 13) : [...this.key].length === 1 ? this.key.codePointAt(0) : 0;
       const s = this[X]; s.charCode = cc; s.keyCode = cc; s.which = cc;
     } else {
       this[X].keyCode = kc; this[X].which = kc;

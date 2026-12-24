@@ -174,8 +174,7 @@ type Page struct {
 	other             press // of the middle or right button
 	sel               selection
 	edits             map[*dom.Node]*edit
-	keyShift, keyCtrl bool
-	keyAgain          bool
+	key               keyNow
 	blobs             map[string]bool                   // the addresses scripts made for blobs and still hold
 	keyPressed        *dom.Node                         // the space bar is down on it
 	wheelHeard        map[*dom.Node]WheelHeard          // who listens for the wheel; nil is the window

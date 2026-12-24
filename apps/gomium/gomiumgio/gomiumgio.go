@@ -501,8 +501,41 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.autocompleteOverlay(gtx)
 }
 
-func (w *Tab) keys(gtx layout.Context) {
-	event.Op(gtx.Ops, w)
+// command does what a key says in the window.
+func (w *Tab) command(gtx layout.Context, name key.Name) {
+	switch name {
+	case "L":
+		gtx.Execute(key.FocusCmd{Tag: &w.bar})
+		w.bar.SetCaret(w.bar.Len(), 0)
+	case "D":
+		w.ToggleBookmark()
+	case "Y":
+		w.navigate(HistoryURL, true)
+	case "B":
+		w.navigate(BookmarksURL, true)
+	case "F":
+		w.OpenFind(gtx)
+	case "R":
+		w.reload()
+	case "U":
+		w.viewSource()
+	case "I", key.NameF12:
+		w.ToggleDevTools(gtx)
+	case "[", key.NameLeftArrow:
+		w.goBack(-1)
+	case "]", key.NameRightArrow:
+		w.goBack(1)
+	case "=", "+":
+		w.ZoomIn()
+	case "-":
+		w.ZoomOut()
+	case "0":
+		w.ResetZoom()
+	}
+}
+
+// commandFilters are the keys that do something in the window.
+func (w *Tab) commandFilters(inField bool) []event.Filter {
 	filters := []event.Filter{
 		key.Filter{Name: "L", Required: key.ModShortcut},
 		key.Filter{Name: "D", Required: key.ModShortcut},
@@ -521,26 +554,33 @@ func (w *Tab) keys(gtx layout.Context) {
 		key.Filter{Name: "\\", Required: key.ModShortcut},
 	}
 	// These are a field's own where they redo and go by words.
-	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
 	if !inField || key.ModShortcut != key.ModCtrl {
 		filters = append(filters, key.Filter{Name: "Y", Required: key.ModShortcut})
 	}
 	if !inField || key.ModShortcutAlt != key.ModAlt {
 		filters = append(filters, key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt}, key.Filter{Name: key.NameRightArrow, Required: key.ModAlt})
 	}
+	return filters
+}
+
+func (w *Tab) keys(gtx layout.Context) {
+	event.Op(gtx.Ops, w)
+	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
+	filters := w.commandFilters(inField)
 	// Escape in a focused page text field is the field's (it blurs it).
 	if !inField {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
 	// text field is focused.
-	if w.web.has() && !w.web.hasFocus() && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input) {
-		filters = append(filters,
-			key.Filter{Optional: key.ModShift},
-			key.Filter{Name: key.NameUpArrow, Optional: key.ModShortcut},
-			key.Filter{Name: key.NameDownArrow, Optional: key.ModShortcut},
-		)
+	free := w.web.has() && !w.web.hasFocus() && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input)
+	if free {
+		if w.web.freeKeys == nil {
+			w.web.freeKeys = append(chordFilters(nil), key.Filter{Optional: key.ModShift})
+		}
+		filters = append(filters, w.web.freeKeys...)
 	}
+	pageFirst := w.web.has() && (free || gtx.Focused(&w.web.viewTag))
 	for {
 		ev, ok := gtx.Event(filters...)
 		if !ok {
@@ -552,8 +592,7 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		// What the window has no use for is the page's, though nobody has
 		// clicked in it yet.
-		scrolls := e.Name == key.NameUpArrow || e.Name == key.NameDownArrow
-		if scrolls || e.Modifiers&^key.ModShift == 0 && e.Name != key.NameEscape && e.Name != key.NameF12 {
+		if pageFirst && e.Name != key.NameEscape && !w.hangs() {
 			switch {
 			case w.web.away != nil:
 				w.holdEvent(gtx, e, w.web.scrollY)
@@ -568,34 +607,11 @@ func (w *Tab) keys(gtx layout.Context) {
 			w.webKeyUp(e)
 			continue
 		}
+		if e.Name != key.NameEscape {
+			w.commandOf(gtx, e)
+			continue
+		}
 		switch e.Name {
-		case "L":
-			gtx.Execute(key.FocusCmd{Tag: &w.bar})
-			w.bar.SetCaret(w.bar.Len(), 0)
-		case "D":
-			w.ToggleBookmark()
-		case "Y":
-			w.navigate(HistoryURL, true)
-		case "B":
-			w.navigate(BookmarksURL, true)
-		case "F":
-			w.OpenFind(gtx)
-		case "R":
-			w.reload()
-		case "U":
-			w.viewSource()
-		case "I", key.NameF12:
-			w.ToggleDevTools(gtx)
-		case "[", key.NameLeftArrow:
-			w.goBack(-1)
-		case "]", key.NameRightArrow:
-			w.goBack(1)
-		case "=", "+":
-			w.ZoomIn()
-		case "-":
-			w.ZoomOut()
-		case "0":
-			w.ResetZoom()
 		case key.NameEscape:
 			if w.web.away != nil { // only the page knows if it takes the key
 				w.takeBack(50 * time.Millisecond)

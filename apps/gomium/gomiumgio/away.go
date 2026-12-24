@@ -40,6 +40,7 @@ type awayPage struct {
 	wheel      content.WheelHeard // content.Page.HearsWheelHere
 	page       *content.Page      // only for what is safe to call from any goroutine
 	done       chan struct{}
+	since      time.Time
 	state      atomic.Int32 // awayRunning, then one of the others
 	tick       tickResult   // set before done is closed
 	then       func()       // what the window does with an event's result
@@ -107,7 +108,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 	ws := &w.web
 	p := ws.page
 	a := &awayPage{
-		page: p, done: make(chan struct{}), then: then, url: p.URL, title: p.Title, scrollFree: p.ScrollFree, wheel: p.HearsWheelHere(),
+		page: p, since: time.Now(), done: make(chan struct{}), then: then, url: p.URL, title: p.Title, scrollFree: p.ScrollFree, wheel: p.HearsWheelHere(),
 		focused: ws.focused, typing: ws.takesText(ws.focused), scripted: ws.scriptFocus, box: ws.box, videos: p.LateVideos(),
 	}
 	if len(a.videos) > 0 && w == w.win.tab() {
