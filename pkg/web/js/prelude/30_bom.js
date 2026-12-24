@@ -1105,6 +1105,7 @@
       this.readyState = "ended";
       const all = captured.get(this._source);
       if (all && all.delete(this) && !all.size) { captured.delete(this._source); host("mediaTrackStop", this._source); }
+      changed(this, "ended");
     }
     clone() {
       const t = new MediaStreamTrack(this.kind, this.label, { settings: { ...this._settings }, source: this.readyState === "live" ? this._source : "" });
@@ -1127,12 +1128,19 @@
     getTracks() { return this._tracks.slice(); }
     getAudioTracks() { return this._tracks.filter((t) => t.kind === "audio"); }
     getVideoTracks() { return this._tracks.filter((t) => t.kind === "video"); }
-    addTrack(t) { if (!this._tracks.includes(t)) this._tracks.push(t); }
-    removeTrack(t) { const i = this._tracks.indexOf(t); if (i >= 0) this._tracks.splice(i, 1); }
+    addTrack(t) { if (!this._tracks.includes(t)) { this._tracks.push(t); changed(this, "added"); } }
+    removeTrack(t) { const i = this._tracks.indexOf(t); if (i >= 0) { this._tracks.splice(i, 1); changed(this, "removed"); } }
     clone() { return new MediaStream(this._tracks.map((t) => t.clone())); }
   }
+  _int.__defineHandlers(MediaStreamTrack.prototype, ["onmute", "onunmute", "onended"]);
+  _int.__defineHandlers(MediaStream.prototype, ["onaddtrack", "onremovetrack", "onactive", "oninactive"]);
   define(g, "MediaStreamTrack", MediaStreamTrack);
   define(g, "MediaStream", MediaStream);
+  // Who records is told of tracks that ended, came and went (webrecord.js).
+  const watchers = new Set();
+  const changed = (what, how) => { for (const f of [...watchers]) f(what, how); };
+  const defineHandlers = _int.__defineHandlers;
+  define(_int, "__recording", (page) => { Object.assign(page, { watchers, defineHandlers }); });
 
   // Captured tracks (content/capture.go), by the id of the device's stream.
   const captured = new Map(), asking = new Map();
@@ -1147,7 +1155,7 @@
   define(_int, "__trackEnded", (id) => {
     const all = captured.get(id);
     captured.delete(id);
-    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; t.dispatchEvent(new Event("ended")); }
+    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; changed(t, "ended"); t.dispatchEvent(new Event("ended")); }
   });
 
   const mediaDevices = Object.assign(new EventTarget(), {
@@ -1335,11 +1343,21 @@
     readText() { return Promise.resolve(""); }
     writeText() { return Promise.resolve(); }
   }
+  const usage = (name) => {
+    const d = host("storageUsage");
+    if (d === "") throw new TypeError("Failed to execute '" + name + "' on 'StorageManager': The operation is not supported in this context.");
+    return JSON.parse(d || "{}");
+  };
   class StorageManager {
     constructor() { throw new TypeError("Illegal constructor"); }
-    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0, usageDetails: {} }); }
-    persisted() { return Promise.resolve(false); }
-    persist() { return Promise.resolve(false); }
+    async estimate() {
+      const d = usage("estimate");
+      let n = 0;
+      for (const k in d) n += d[k];
+      return { quota: (mode.quota || 0) + n, usage: n, usageDetails: d };
+    }
+    async persisted() { usage("persisted"); return false; }
+    async persist() { usage("persist"); return false; }
   }
   // Presentation API: there are no displays to present on, and the API says so.
   class PresentationAvailability extends EventTarget {
@@ -1983,7 +2001,7 @@
       s.loaded.catch(() => {});
       faceParts.set(this, s);
       if (family === ofSheet) {
-        [s.key, s.family, s.weight, s.style] = source;
+        [s.key, s.family, s.weight, s.style, , s.stretch, s.variationSettings] = source;
         s.sheet = true;
         settleFace(this, source[4]);
         facesByKey.set(s.key, this);
@@ -1994,8 +2012,8 @@
       for (const k in faceProps) {
         if (descriptors == null || descriptors[k] === undefined) continue;
         s[k] = String(descriptors[k]);
-        const name = k === "unicodeRange" ? "unicode-range" : "font-" + k;
-        if (k === "style" || k === "weight" || k === "unicodeRange") body += name + ":" + s[k] + ";";
+        const name = k === "unicodeRange" ? "unicode-range" : k === "variationSettings" ? "font-variation-settings" : "font-" + k;
+        if (k === "style" || k === "weight" || k === "stretch" || k === "variationSettings" || k === "unicodeRange") body += name + ":" + s[k] + ";";
       }
       s.key = ++lastFace;
       facesByKey.set(s.key, this);
@@ -2529,14 +2547,7 @@
   // MessagePort, MessageChannel, BroadcastChannel, workers and postMessage are in
   // 42_worker.js.
   define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : from < -1 ? levelsUp(-from) : host("hasParent") ? g.parent : null }));
-  });
-  // A message from a frame in a frame.
-  const below = new Map();
-  define(_int, "__deliverFarMessage", (dataJSON, origin, id) => {
-    let source = below.get(id);
-    if (!source) below.set(id, source = farWindow((m) => host("windowBelow", id, m.data, m.to), {}));
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source }));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
   });
   // ---- Other windows: what window.open, opener and MessageEvent.source give.
   // Their pages run elsewhere, so what is on the page's own site there can be
@@ -2602,9 +2613,13 @@
       focus() { host("windowShow", id); },
       blur() {},
     };
+    // While it shows another site it is as any window of one.
+    const away = () => host("windowAt", id) === false;
+    const far = _int.__farWindow({ self: () => w, closed: () => host("windowClosed", id) === true, close: can.close, focus: can.focus, go: (url, over) => host("windowGo", id, url, over), post() {} });
     w = new Proxy({ __proto__: null }, {
       get(_, k) {
         if (k in can) return can[k];
+        if (away()) return far[k];
         switch (k) {
           case "closed": return host("windowClosed", id) === true;
           case "location": return location;
@@ -2623,11 +2638,15 @@
       },
       set(_, k, v) {
         if (k === "location") { go(v); return true; }
-        at();
+        if (away()) return Reflect.set(far, k, v);
         own[k] = v;
         return true;
       },
-      has(_, k) { return k in can || k === "closed" || k === "location"; },
+      has(_, k) { return away() ? k in far : k in can || k === "closed" || k === "location"; },
+      ownKeys: () => (away() ? Reflect.ownKeys(far) : Reflect.ownKeys(own)),
+      getOwnPropertyDescriptor(_, k) { const d = Reflect.getOwnPropertyDescriptor(away() ? far : own, k); return d && { ...d, configurable: true }; },
+      defineProperty: (_, k, d) => Reflect.defineProperty(away() ? far : own, k, { ...d, configurable: true }),
+      deleteProperty: (_, k) => Reflect.deleteProperty(away() ? far : own, k),
       getPrototypeOf() { return null; },
     });
     windows.set(id, w);
@@ -2651,57 +2670,10 @@
     }
     return { what, to, transfer };
   };
-  // farWindow is what scripts see of the window of a page of another site: post
-  // sends it a message, more has what else there is (HTML, "CrossOriginProperties").
-  const offLimits = (what) => new DOMException(what + "Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
-  const farPlace = (lead) => {
-    const replace = (v) => lead(v, true);
-    return new Proxy({ __proto__: null }, {
-      get(_, k) {
-        if (k === "replace") return replace;
-        if (typeof k === "symbol" || k === "then") return undefined;
-        throw offLimits("Failed to read a named property '" + k + "' from 'Location': ");
-      },
-      set(_, k, v) {
-        if (k !== "href") throw offLimits("Failed to set a named property '" + k + "' on 'Location': ");
-        try { lead(v); } catch (e) { throw e.name === "SecurityError" ? new DOMException("Failed to set a named property 'href' on 'Location': " + e.message, e.name) : e; }
-        return true;
-      },
-    });
-  };
   const addressOf = (v) => {
     try { return new URL(String(v), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to navigate: '" + v + "' is not a valid URL.", "SyntaxError"); }
   };
   const mayNot = (to) => new DOMException("The current window does not have permission to navigate the target frame to '" + to + "'.", "SecurityError");
-  const farWindow = (post, more, { lead = (v) => { throw mayNot(addressOf(v)); }, named = () => false } = {}) => {
-    const own = {
-      __proto__: null, closed: false, length: 0, opener: null,
-      get window() { return own.self; }, get frames() { return own.self; }, get parent() { return own.self; }, get top() { return g.top; },
-      postMessage(message, targetOrigin, transfer) {
-        const m = _int.__toWindow(arguments);
-        post({ data: _int.__pack(m.what, message, m.transfer), to: m.to });
-      },
-      close() {}, focus() {}, blur() {}, location: farPlace(lead),
-    };
-    Object.defineProperties(own, Object.getOwnPropertyDescriptors(more));
-    const plain = (k) => k === "then" || k === Symbol.toStringTag || k === Symbol.hasInstance || k === Symbol.isConcatSpreadable;
-    const find = (k) => (k in own ? { value: own[k], writable: false, enumerable: false, configurable: true }
-      : plain(k) ? { value: undefined, writable: false, enumerable: false, configurable: true }
-      : typeof k === "string" && (/^\d+$/.test(k) ? +k < own.length : named(k)) ? { value: farWindow(() => {}, { parent: own.self }), writable: false, enumerable: false, configurable: true } : null);
-    const said = (how, k) => offLimits("Failed to " + how + (typeof k === "symbol" ? " a named property " : /^\d+$/.test(k) ? " an indexed property [" + k + "] " : " a named property '" + k + "' ") + (how === "set" ? "on" : "from") + " 'Window': ");
-    const proxy = new Proxy({ __proto__: null }, {
-      get(_, k) { const d = find(k); if (!d) throw said("read", k); return d.value; },
-      set(_, k, v) { if (k !== "location") throw said("set", k); lead(v); return true; },
-      has(_, k) { if (!(k in own) && !plain(k) && !(/^\d+$/.test(String(k)) && find(k))) throw offLimits(""); return true; },
-      getOwnPropertyDescriptor(_, k) { const d = find(k); if (!d) throw offLimits(""); d.enumerable = typeof k === "string" && /^\d+$/.test(k); return d; },
-      defineProperty() { throw offLimits(""); },
-      deleteProperty() { throw offLimits(""); },
-      ownKeys: () => [...Array.from({ length: own.length }, (_, i) => String(i)), "window", "self", "location", "close", "closed", "focus", "blur", "frames", "length", "top", "opener", "parent", "postMessage", "then", Symbol.toStringTag, Symbol.hasInstance, Symbol.isConcatSpreadable],
-      getPrototypeOf: () => null, setPrototypeOf: (_, v) => v === null, preventExtensions: () => false,
-    });
-    return own.self = _int.__front(proxy, { __proto__: null, postMessage: own.postMessage });
-  };
-  let levelsUp = () => null; // the window so many levels around this one
   if (host("hasParent")) {
     // The tab's own location, for a document of another site: it can be sent
     // elsewhere, not read.
@@ -2709,18 +2681,15 @@
       const to = addressOf(v);
       if (!host("windowLead", to, !!over)) throw mayNot(to);
     };
-    const levels = Math.max(1, host("ancestors").length), wins = [];
-    levelsUp = (n) => wins[Math.min(n, levels) - 1];
-    for (let n = 1; n <= levels; n++) {
-      wins.push(farWindow((m) => (n === 1 ? host("parentPostMessage", m.data, m.to) : host("windowAbove", n, m.data, m.to)), {
-        get parent() { return levelsUp(n + 1); },
-        get top() { return levelsUp(levels); },
-        get length() { return host("framesAbove", n); },
-      }, { named: (k) => host("frameAbove", n, k), ...(n === levels ? { lead } : {}) }));
-    }
-    const parent = wins[0];
+    const [, upId, topId] = host("farMe") || [];
+    const barred = (url) => { throw mayNot(url); };
+    const toParent = (m, message) => host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
+    const toTop = (m, message) => host("farPost", topId, _int.__pack(m.what, message, m.transfer), m.to);
+    const front = (o) => _int.__front(_int.__farWindow(o), { __proto__: null, postMessage: _int.__nativeAs({ postMessage(message) { o.post(_int.__toWindow(arguments), message); } }.postMessage, "postMessage") }, o.id);
+    const parent = front({ id: upId, post: toParent, go: host("nested") ? barred : lead, self: () => parent, parent: () => _int.__windowNo(host("farParent", upId)), top: () => g.top });
+    const top = host("nested") ? front({ id: topId, post: toTop, go: lead, self: () => top }) : parent;
     define(g, "parent", parent);
-    define(g, "top", levelsUp(levels));
+    define(g, "top", host("nested") ? top : parent);
     _int.__parentWindow = () => parent;
     _int.__topWindow = () => g.top;
   }
@@ -3081,7 +3050,20 @@
     get lineWidth() { return this._s.lineWidth; }
     set lineWidth(v) { v = num(v); if (Number.isFinite(v) && v > 0) this._s.lineWidth = v; }
     get font() { return this._s.font; }
-    set font(v) { v = String(v); if (/(^|\s)[0-9]*\.?[0-9]+(px|pt|pc|rem|em|in|cm|mm|%)(\s*\/\s*\S+)?\s+\S/.test(v)) this._s.font = v; }
+    set font(v) { v = String(v); if (/(^|\s)[0-9]*\.?[0-9]+(px|pt|pc|rem|em|in|cm|mm|%)(\s*\/\s*\S+)?\s+\S/.test(v)) this._s.font = this._cut(v); }
+    // _cut is the font v without its width, which fontStretch has, and takes the
+    // axes of variable fonts from the canvas's style, as Chromium does.
+    _cut(v) {
+      const at = this._canvas;
+      this._s.axes = at && at.isConnected && _int.__idOf ? String(host("fontAxes", _int.__idOf(at)) || "") : "";
+      this._s.fontStretch = "normal";
+      return v.replace(/^(\s*(?:[\w-]+\s+)*?)((?:ultra|extra|semi)-(?:condensed|expanded)|condensed|expanded)\s+/i, (_, before, wide) => { this._s.fontStretch = wide.toLowerCase(); return before; });
+    }
+    // _face is the font for the host.
+    _face() {
+      const { font, axes, fontStretch } = this._s;
+      return axes || fontStretch !== "normal" ? font + "\x1e" + fontStretch + "\x1e" + (axes || "") : font;
+    }
     get textAlign() { return this._s.textAlign; }
     set textAlign(v) { if (["start", "end", "left", "right", "center"].includes(v)) this._s.textAlign = v; }
     get textBaseline() { return this._s.textBaseline; }
@@ -3201,12 +3183,12 @@
       if (maxWidth !== undefined) { mw = num(maxWidth); if (!(mw > 0) || !Number.isFinite(mw)) return; }
       this._gsync();
       this._gpush(op, String(text).split(C2D_SEP).join(" "), x, y, color, this._s.globalAlpha,
-        this._s.font, this._align(), this._s.textBaseline, mw, this._s.lineWidth);
+        this._face(), this._align(), this._s.textBaseline, mw, this._s.lineWidth);
     }
     fillText(text, x, y, maxWidth) { this._text("ft", this._fill, text, x, y, maxWidth); }
     strokeText(text, x, y, maxWidth) { this._text("st", this._stroke, text, x, y, maxWidth); }
     measureText(s) {
-      const v = c2d("measure", this._s.font, String(s), this._align(), this._s.textBaseline);
+      const v = c2d("measure", this._face(), String(s), this._align(), this._s.textBaseline);
       if (Array.isArray(v)) return new TextMetrics(v);
       const px = parseFloat((/(\d+(?:\.\d+)?)px/.exec(String(this._s.font)) || [0, 10])[1]) || 10;
       return new TextMetrics(String(s).length * px * 0.55, px);
@@ -5453,7 +5435,7 @@
   }
 
   // Left out are those a page looks for before it constructs one and Gomium can't
-  // make (URLPattern, SharedWorker, MediaRecorder, ScrollTimeline, ...): the page
+  // make (URLPattern, SharedWorker, ScrollTimeline, ...): the page
   // then takes its other way.
   // Standard WebIDL non-constructible interface objects (WebIDL §3.7.2:
   // typeof C === "function", C.prototype[Symbol.toStringTag] === name, new C() throws TypeError).
@@ -5461,7 +5443,7 @@
     "AbsoluteOrientationSensor AbstractRange Accelerometer Animation AnimationEffect AnimationPlaybackEvent AnimationTimeline AnimationTrigger AsyncDisposableStack " +
     "AudioListener AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AudioWorklet " +
     "AuthenticatorAssertionResponse AuthenticatorAttestationResponse AuthenticatorResponse BackgroundFetchManager BackgroundFetchRecord BackgroundFetchRegistration " +
-    "BatteryManager BeforeInstallPromptEvent BlobEvent Bluetooth BluetoothCharacteristicProperties BluetoothDevice " +
+    "BatteryManager BeforeInstallPromptEvent Bluetooth BluetoothCharacteristicProperties BluetoothDevice " +
     "BluetoothRemoteGATTCharacteristic BluetoothRemoteGATTDescriptor BluetoothRemoteGATTServer BluetoothRemoteGATTService BluetoothUUID " +
     "BrowserCaptureMediaStreamTrack CSPViolationReportBody CSSAnimation CSSConditionRule CSSContainerRule CSSCounterStyleRule CSSFontFeatureValuesRule " +
     "CSSFontPaletteValuesRule CSSFunctionDeclarations CSSFunctionDescriptors CSSFunctionRule CSSImageValue CSSKeywordValue CSSLayerBlockRule " +
@@ -5469,7 +5451,7 @@
     "CSSMatrixComponent CSSNamespaceRule CSSNestedDeclarations CSSNumericArray CSSNumericValue CSSPageRule CSSPerspective CSSPositionTryDescriptors " +
     "CSSPositionTryRule CSSPositionValue CSSPropertyRule CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
     "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
-    "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasCaptureMediaStreamTrack CanvasPaintEvent CaptureController CaretPosition " +
+    "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasPaintEvent CaptureController CaretPosition " +
     "ChannelMergerNode ChannelSplitterNode ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +
     "ContentVisibilityAutoStateChangeEvent ConvolverNode CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +
     "CustomElementRegistry CustomStateSet DOMError DOMImplementation DOMRectList DOMStringList DataTransferItem DataTransferItemList DelayNode " +

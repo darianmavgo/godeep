@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/pkg/web/share"
 	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
@@ -55,10 +56,20 @@ type Runtime struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	scripts  scripts
+	share    *share.Runner // it takes breaks for the tabs that are seen, and has a limit
+	dom      *DOM          // nil in a worker
 	clock    Clock
 	virtual  *VirtualClock
 	console  Console
 	insecure bool
+
+	// Threw, if set, is told of each error that nothing has caught.
+	Threw func(Thrown)
+
+	// Near, if set, is the engine of the page in the window of the tab with that
+	// number, if that page is of the same origin and runs on the same goroutine.
+	Near func(id int) *Runtime
+	met  map[*Runtime]met
 
 	// Idle, if set, is called when Settle on a virtual clock has nothing due,
 	// where a window would draw. It reports whether it changed anything.
@@ -133,6 +144,7 @@ func New(opt Options) (*Runtime, error) {
 		posted:      make(chan func(), 256),
 		onPost:      opt.OnPost,
 		TaskTimeout: 20 * time.Second,
+		share:       share.From(ctx).Runner(),
 		hostFns:     map[string]func([]any) (any, error){},
 	}
 	if opt.Virtual {
@@ -149,6 +161,10 @@ func New(opt Options) (*Runtime, error) {
 		cfg = opt.Engine.Apply(cfg)
 	}
 	r.initV8Host(cfg)
+	if r.share != nil {
+		r.v8iso.Round = r.share.Round()
+		r.share.Size = r.size
+	}
 	r.registerCore()
 	r.initCryptoHost()
 	r.initCSSOMHost()
@@ -169,6 +185,7 @@ func (r *Runtime) Leave() {
 // Close cancels the runtime context, clears timers, and frees any WebAssembly runtime.
 func (r *Runtime) Close() error {
 	r.Leave()
+	r.part()
 	r.v8iso.CloseWasm(context.Background())
 	if r.cancel != nil {
 		r.cancel()
@@ -217,9 +234,11 @@ func (r *Runtime) StopScript() {
 func (r *Runtime) taskCtx() (context.Context, context.CancelFunc) {
 	base := r.scripts.context(r)
 	if r.TaskTimeout > 0 {
-		return context.WithTimeout(base, r.TaskTimeout)
+		ctx, cancel := context.WithTimeout(base, r.TaskTimeout)
+		ctx, end := r.share.Context(ctx)
+		return ctx, func() { end(); cancel() }
 	}
-	return base, func() {}
+	return r.share.Context(base)
 }
 
 // EvalAny evaluates src in global scope and returns its Go-exported result.
@@ -486,12 +505,13 @@ func (r *Runtime) report(err error) {
 		r.console("warning", "A script was stopped.", "")
 		return
 	}
+	r.thrown("error", err)
 	if r.dispatchUncaught(err) {
 		return
 	}
 	msg := "Uncaught " + strings.TrimPrefix(err.Error(), "Uncaught ")
 	var je *ignition.JSException
-	if errors.As(err, &je) && je.Val.Kind() == value.KindObject && je.Val.Obj() != nil {
+	if real, _ := r.v8iso.Thrown(err); errors.As(real, &je) && je.Val.Kind() == value.KindObject && je.Val.Obj() != nil {
 		if sv, ok := je.Val.Obj().Get("stack"); ok && sv.Kind() == value.KindString && sv.Str() != "" {
 			msg = "Uncaught " + strings.TrimRight(sv.Str(), "\n")
 		}

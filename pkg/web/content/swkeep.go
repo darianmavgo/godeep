@@ -46,10 +46,6 @@ func (v *swVersion) kept() *keptVersion {
 	return &keptVersion{v.url, v.module, v.source, v.header, v.imports, v.fetches}
 }
 
-// siteOf is by what the storage of an origin is kept. When that of a frame is
-// kept apart by the page around it, its site goes in Top.
-func siteOf(origin string) settings.WebWorkerSite { return settings.WebWorkerSite{Origin: origin} }
-
 // open gives h a store, that of the first page that has one, and reads what
 // origin keeps there. It is called with mu held.
 func (h *swHub) open(ctx context.Context, st *settings.Store, origin string) (come []*swReg) {
@@ -199,7 +195,7 @@ func (h *swHub) room(p *Page, n int) bool {
 	}
 	its := n
 	for _, c := range h.caches {
-		if c.origin == p.origin {
+		if c.origin == p.storageKey() {
 			for _, e := range c.entries {
 				its += e.size
 			}
@@ -224,26 +220,25 @@ func (h *swHub) room(p *Page, n int) bool {
 		if fits() {
 			return true
 		}
-		if s.Bytes == 0 || len(h.audience(s.Origin)) > 0 {
+		key := s.Key()
+		if s.Bytes == 0 || len(h.audience(key)) > 0 {
 			continue
 		}
 		of := s.WebWorkerSite
-		if h.known[s.Origin] && s.Top == "" {
+		if h.known[key] {
 			for id, c := range h.caches {
-				if c.origin == s.Origin {
+				if c.origin == key {
 					h.forgetCache(id)
 				}
 			}
-			h.regs = slices.DeleteFunc(h.regs, func(r *swReg) bool { return r.origin == s.Origin })
+			h.regs = slices.DeleteFunc(h.regs, func(r *swReg) bool { return r.origin == key })
 		} else {
 			h.cached -= int(s.Bytes)
 			disk.take(h.ctx, h.store, -s.Bytes)
-			if s.Top == "" { // it has nothing left to read
-				if h.known == nil {
-					h.known = map[string]bool{}
-				}
-				h.known[s.Origin] = true
+			if h.known == nil {
+				h.known = map[string]bool{}
 			}
+			h.known[key] = true // it has nothing left to read
 		}
 		h.later(func(t *settings.WebWorkerTx) { t.Forget(of) })
 	}

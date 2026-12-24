@@ -2,7 +2,6 @@ package content
 
 import (
 	"context"
-	"strings"
 	"sync"
 
 	"godeep/pkg/web/idb"
@@ -56,15 +55,19 @@ func (b *BroadcastBus) Unregister(p *Page) {
 }
 
 // Post delivers a JSON-encoded BroadcastChannel message to every other
-// registered Page sharing origin.
+// registered Page with the storage key of sender (or origin, without one).
 func (b *BroadcastBus) Post(sender *Page, origin, name, dataJSON string) {
 	if b == nil || origin == "" {
 		return
 	}
+	key := origin
+	if sender != nil {
+		key = sender.storageKey()
+	}
 	b.mu.RLock()
 	targets := make([]*Page, 0, len(b.pages))
 	for p := range b.pages {
-		if p != sender && strings.EqualFold(p.origin, origin) {
+		if p != sender && p.storageKey() == key {
 			targets = append(targets, p)
 		}
 	}

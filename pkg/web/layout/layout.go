@@ -169,8 +169,8 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 			}
 		}
 	}
-	_, vh := css.Viewport()
 	e := newEngine(doc, styles, replaced, fonts, viewport, focused)
+	vh := e.windowH
 	icbH := vh
 	if icbH <= 0 {
 		icbH = -1
@@ -189,9 +189,27 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	return b
 }
 
+// windowOf is the size of the window that the styles of doc were computed for.
+func windowOf(doc *dom.Node, styles map[*dom.Node]*css.Style) (w, h float64) {
+	if doc == nil {
+		return (*css.Style)(nil).Window()
+	}
+	if st := styles[doc]; st != nil {
+		return st.Window()
+	}
+	for _, c := range doc.Children {
+		if st := styles[c]; st != nil {
+			return st.Window()
+		}
+	}
+	return (*css.Style)(nil).Window()
+}
+
 func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, viewport float64, focused *dom.Node) *engine {
-	_, vh := css.Viewport()
+	vw, vh := windowOf(doc, styles)
 	return &engine{
+		windowW:   vw,
+		windowH:   vh,
 		styles:    styles,
 		replaced:  replaced,
 		fonts:     fonts,
@@ -224,6 +242,8 @@ type floatRect struct {
 }
 
 type engine struct {
+	windowW      float64
+	windowH      float64
 	doc          *dom.Node
 	tied         bool // something is placed by an anchor
 	styles       map[*dom.Node]*css.Style

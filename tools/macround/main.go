@@ -9,8 +9,8 @@
 //
 // What it refuses: a restart while someone uses the Mac (-now needs the
 // owner's own words), an install without a backup that reads well, commands
-// on the Mac that change something (exec), and typing anywhere but in a
-// terminal. It deletes nothing on the Mac and overwrites nothing in
+// on the Mac that change something (exec), typing anywhere but in a terminal,
+// and input within 15 minutes after somebody else used the Mac. It deletes nothing on the Mac and overwrites nothing in
 // godeep-private.
 package main
 
@@ -30,6 +30,7 @@ const usage = `usage: macround COMMAND
   idle [-for 15m]                wait until nobody has used the Mac for that long
   build COMMIT [HAS...]          export COMMIT, build the Mac image and godeep.exe
   test COMMIT BASE [PACKAGE...]  nofakes, vet, and the tests of what differs from BASE
+  check [-run TESTS] PACKAGE...   tests of the working tree
   backup NAME                    godeep.db to bin/deploy/backup-NAME, checked
   install COMMIT -backup NAME [-for 15m | -now "the owner's words"]
                                  wait, back up, start COMMIT once, look at it
@@ -76,6 +77,7 @@ func run(ctx context.Context, args []string) error {
 	mode := fs.String("mode", "chromium162", "Gomium's mode")
 	quiet := fs.Duration("quiet", 20*time.Second, "how long nobody may have used the Mac")
 	msg := fs.String("m", "", "message of the commit")
+	only := fs.String("run", "", "only the tests whose names match")
 	withShot := fs.Bool("shot", false, "a picture too")
 	rest, err := parse(fs, args)
 	if err != nil {
@@ -103,6 +105,11 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		return test(ctx, rest[0], rest[1], rest[2:])
+	case "check":
+		if err := need(1); err != nil {
+			return err
+		}
+		return check(ctx, *only, rest)
 	case "backup":
 		if err := need(1); err != nil {
 			return err

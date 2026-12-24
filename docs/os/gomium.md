@@ -255,3 +255,5 @@ jsjit on | off    # for every page opened from then on
 jsjit default     # forget the choice
 jsjit             # what holds now
 ```
+
+WebAssembly of pages has a check that lets it be ended, as Go can't preempt it (docs/gomium/TabSeparation.md, third_party/wazero/README.godeep.md). `wasmstop off` turns only that off, for pages opened from then on, `wasmstop on` turns it on again, and `wasmstop test` tries it on this machine.

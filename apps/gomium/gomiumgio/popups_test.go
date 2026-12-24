@@ -133,7 +133,7 @@ func TestSecurityPopupTargets(t *testing.T) {
 	s.at("bank.test/form", func(w http.ResponseWriter, r *http.Request) {
 		sendHTML(w, `<title>Form %s %s</title>`, r.Method, r.FormValue("a"))
 	})
-	s.page("bank.test/frame", `<!doctype html><style>button{width:290px;height:25px}</style><body style="margin:0"><button onclick='window.w = open("https://bank.test/tell")'>go</button><script>
+	s.page("bank.test/frame", `<!doctype html><style>button{width:290px;height:25px}</style><body style="margin:0"><button onclick='window.w = window.open("https://bank.test/tell")'>go</button><script>
 		onmessage = (e) => { if (e.source === window.w) parent.postMessage("frame heard " + e.data, "*"); };</script>`)
 	s.page("bank.test/tell", `<!doctype html><title>Tell</title><script>opener.postMessage("hello", "https://bank.test"); close();</script>`)
 	s.page("app.test/", wide+`<title>App</title>

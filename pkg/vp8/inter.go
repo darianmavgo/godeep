@@ -139,15 +139,13 @@ func (d *Decoder) readMVPart(p *[nMVProb]uint8) int16 {
 	return x
 }
 
-// parseMotion reads where a macroblock is predicted from. m has its
-// reference.
-func (d *Decoder) parseMotion(m *motion, mbx, mby int) {
+// around finds the vectors around a macroblock, the most frequent first (section
+// 18.3): near has the best one to go on from and then those that a mode is for,
+// count which probabilities the modes have.
+func (d *Decoder) around(reference uint8, mbx, mby int) (near [3]mv, count [4]int) {
 	at := (mby+1)*(d.mbw+1) + mbx + 1
 	above, left, corner := &d.motion[at-d.mbw-1], &d.motion[at-1], &d.motion[at-d.mbw-2]
-
-	// The vectors around it, the most frequent first (section 18.3).
-	var near [4]mv
-	var count [4]int
+	var near4 [4]mv
 	n := 0
 	for i, o := range [3]*motion{above, left, corner} {
 		weight := 2 - i/2
@@ -159,16 +157,16 @@ func (d *Decoder) parseMotion(m *motion, mbx, mby int) {
 			count[0] += weight
 			continue
 		}
-		if d.signBias[o.ref] != d.signBias[m.ref] {
+		if d.signBias[o.ref] != d.signBias[reference] {
 			v = mv{-v.x, -v.y}
 		}
-		if n == 0 || v != near[n] {
+		if n == 0 || v != near4[n] {
 			n++
-			near[n] = v
+			near4[n] = v
 		}
 		count[n] += weight
 	}
-	if count[3] > 0 && near[3] == near[1] {
+	if count[3] > 0 && near4[3] == near4[1] {
 		count[1]++
 	}
 	count[3] = 0
@@ -179,29 +177,36 @@ func (d *Decoder) parseMotion(m *motion, mbx, mby int) {
 	}
 	if count[2] > count[1] {
 		count[1], count[2] = count[2], count[1]
-		near[1], near[2] = near[2], near[1]
+		near4[1], near4[2] = near4[2], near4[1]
 	}
 	if count[1] >= count[0] {
-		near[0] = near[1]
+		near4[0] = near4[1]
 	}
 	// Not further from the picture than its own size.
 	lo := mv{int16(-64*mbx - 64), int16(-64*mby - 64)}
 	hi := mv{int16(64*(d.mbw-1-mbx) + 64), int16(64*(d.mbh-1-mby) + 64)}
 	clamp := func(v mv) mv { return mv{min(max(v.x, lo.x), hi.x), min(max(v.y, lo.y), hi.y)} }
-	best := clamp(near[0])
+	return [3]mv{clamp(near4[0]), clamp(near4[1]), clamp(near4[2])}, count
+}
 
+// parseMotion reads where a macroblock is predicted from. m has its
+// reference.
+func (d *Decoder) parseMotion(m *motion, mbx, mby int) {
+	near, count := d.around(m.ref, mbx, mby)
+	best := near[0]
 	var v mv
 	switch r := &d.fp; {
 	case !r.readBit(modeContext[count[0]][0]):
 		m.zero = true
 	case !r.readBit(modeContext[count[1]][1]):
-		v = clamp(near[1])
+		v = near[1]
 	case !r.readBit(modeContext[count[2]][2]):
-		v = clamp(near[2])
+		v = near[2]
 	case !r.readBit(modeContext[count[3]][3]):
 		v = best.plus(d.readMV())
 	default:
-		d.parseSplit(m, above, left, best)
+		at := (mby+1)*(d.mbw+1) + mbx + 1
+		d.parseSplit(m, &d.motion[at-d.mbw-1], &d.motion[at-1], best)
 		return
 	}
 	for i := range m.mv {

@@ -43,6 +43,9 @@ const (
 	Load       = "load"       // Where: a step; address of the document
 	Style      = "style"      // the styles are worked out again; Where: address of the document
 	Layout     = "layout"     // likewise
+	Thrown     = "thrown"     // an error that nothing has caught; Where: address of the document
+	Message    = "message"    // from one window to another; Where: how; address of the document
+	Worker     = "worker"     // Where: a step; its address
 )
 
 // Event is one line of a log.
