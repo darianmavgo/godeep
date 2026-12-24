@@ -2956,6 +2956,10 @@
     for (const t of doc.querySelectorAll("title")) if (svg ? t.parentNode === root && t.namespaceURI === SVG_NS : t.namespaceURI === HTML_NS) return t;
     return null;
   };
+  // boxed throws in a document whose sandbox gives it no origin.
+  const boxed = _int.__boxed = (how, what, on) => {
+    if (__host("opaque")) throw new DOMException("Failed to " + how + " the '" + what + "' property from '" + on + "': The document is sandboxed and lacks the 'allow-same-origin' flag.", "SecurityError");
+  };
   class Document extends Node {
     constructor() {
       anyXML = true;
@@ -3076,8 +3080,8 @@
     get domain() { return g.location.hostname; }
     set domain(v) {}
     get referrer() { return __host("referrer") || ""; }
-    get cookie() { return __host("cookie") || ""; }
-    set cookie(v) { __host("setCookie", String(v)); }
+    get cookie() { boxed("read", "cookie", "Document"); return __host("cookie") || ""; }
+    set cookie(v) { boxed("set", "cookie", "Document"); __host("setCookie", String(v)); }
     get lastModified() { return new Date().toLocaleString(); }
     get currentScript() { return _int.__currentScript || null; }
     get scripts() { return this.getElementsByTagName("script"); }

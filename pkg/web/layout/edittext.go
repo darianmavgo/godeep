@@ -92,12 +92,12 @@ func (b *Box) EditText(text string) *EditText {
 	chars := []rune(text)
 	t.n = len(chars)
 	at, h := 0, 0.0
-	for i := range in.Lines {
-		ln := &in.Lines[i]
-		if len(chars) == 0 { // the lines are those of the placeholder
-			t.lines = append(t.lines, editLine{y: ln.Y, h: ln.H, x: left})
-			break
-		}
+	lines := in.Lines
+	if len(chars) == 0 {
+		lines = nil // they are those of the placeholder, which may be in another font
+	}
+	for i := range lines {
+		ln := &lines[i]
 		from := at
 		for _, r := range inOrder(ln) {
 			if r.Text == "" || r.Box != nil {
@@ -124,7 +124,7 @@ func (b *Box) EditText(text string) *EditText {
 	if len(t.lines) == 0 || len(chars) > 0 && chars[len(chars)-1] == '\n' { // the caret can go there
 		if h == 0 {
 			h = max(in.ContentH, 1)
-			if in == b && b.strut > 0 {
+			if b.strut > 0 {
 				h = b.strut
 			}
 		}

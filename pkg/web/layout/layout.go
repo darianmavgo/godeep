@@ -49,16 +49,18 @@ type Box struct {
 	stuck       [2]float64 // how far it is from its place then
 	Merged      bool       // a cell whose borders are among its table's Rules
 	Rules       []Rule
-	Bare        bool      // it is seen from the side, so only what is in it is painted
-	spaced      bool      // its Turn is that of the space it is in
-	depth       float64   // how near it is to the eye there
-	Between     []Rule    // the lines between columns of text. Those to the bottom of the content have no height
-	GridCols    []float64 // how wide the columns of a grid are
-	gridRows    []float64 // see GridRows
-	least, most float64   // the least and the greatest height of its content
-	tracks      *tracks   // the rows of a grid, or the lines of a flex box that wraps
-	base        float64   // the baseline, when no line has it (an empty text field)
-	strut       float64   // how high a line of a field is
+	Bare        bool        // it is seen from the side, so only what is in it is painted
+	spaced      bool        // its Turn is that of the space it is in
+	depth       float64     // how near it is to the eye there
+	Between     []Rule      // the lines between columns of text. Those to the bottom of the content have no height
+	GridCols    []float64   // how wide the columns of a grid are
+	gridRows    []float64   // see GridRows
+	shares      bool        // it is a subgrid
+	rowsAsked   []gridShare // what a subgrid asks of the rows it shares
+	least, most float64     // the least and the greatest height of its content
+	tracks      *tracks     // the rows of a grid, or the lines of a flex box that wraps
+	base        float64     // the baseline, when no line has it (an empty text field)
+	strut       float64     // how high a line of a field is
 
 	Children []*Box // in the order of the document
 	Lines    []Line
@@ -92,7 +94,8 @@ type Run struct {
 	Face       *skia.Face
 	Color      color.NRGBA
 	Shadows    []css.BoxShadow
-	Emphasis   *css.Emphasis // the marks at its letters, nil if there are none
+	Emphasis   *css.Emphasis   // the marks at its letters, nil if there are none
+	Stroke     *css.TextStroke // the line around them, with its color, nil if there is none
 	Img        image.Image
 	ImgW, ImgH float64
 	Y          float64    // the top of a picture
@@ -244,8 +247,9 @@ type engine struct {
 	inside       *dom.Node             // the positioned inline element whose content is being collected
 	clamp        *int                  // lines left in the nearest box with -webkit-line-clamp
 	stands       map[*dom.Node]upright // what standing has worked out
-	fill         *dom.Node             // the form field that is about to be made as wide as what holds it
-	inFlow       *dom.Node             // the block that is about to be laid out between others
+	subs         map[*dom.Node]*subgrid
+	fill         *dom.Node // the form field that is about to be made as wide as what holds it
+	inFlow       *dom.Node // the block that is about to be laid out between others
 	tables       map[intrKey]*table
 	anons        map[anonKey]*dom.Node
 	item         *dom.Node // the item of a flex box or a grid that is about to be laid out
@@ -1218,8 +1222,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			if child == nil {
 				continue
 			}
-			mlAuto := child.Style != nil && child.Style.Margin[3].Unit == css.UnitAuto
-			mrAuto := child.Style != nil && child.Style.Margin[1].Unit == css.UnitAuto
+			mlAuto := own(child) != nil && own(child).Margin[3].Unit == css.UnitAuto
+			mrAuto := own(child) != nil && own(child).Margin[1].Unit == css.UnitAuto
 			if (mlAuto || mrAuto) && child.W < contentW {
 				switch {
 				case mlAuto && mrAuto:
@@ -1229,8 +1233,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				}
 			} else {
 				align := st.AlignItems
-				if child.Style != nil && child.Style.AlignSelf != "" && child.Style.AlignSelf != "auto" {
-					align = child.Style.AlignSelf
+				if own(child) != nil && own(child).AlignSelf != "" && own(child).AlignSelf != "auto" {
+					align = own(child).AlignSelf
 				}
 				switch aligned(align, contentW-child.W) {
 				case "center":
@@ -1262,11 +1266,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			if extra > 0.01 {
 				autoVert := 0
 				for _, ch := range boxes {
-					if ch.Style != nil {
-						if ch.Style.Margin[0].Unit == css.UnitAuto {
+					if own(ch) != nil {
+						if own(ch).Margin[0].Unit == css.UnitAuto {
 							autoVert++
 						}
-						if ch.Style.Margin[2].Unit == css.UnitAuto {
+						if own(ch).Margin[2].Unit == css.UnitAuto {
 							autoVert++
 						}
 					}
@@ -1275,14 +1279,14 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					each := extra / float64(autoVert)
 					dy := 0.0
 					for _, ch := range boxes {
-						if ch.Style != nil && ch.Style.Margin[0].Unit == css.UnitAuto {
+						if own(ch) != nil && own(ch).Margin[0].Unit == css.UnitAuto {
 							dy += each
 							ch.Margin[0] += each
 						}
 						if dy != 0 {
 							shiftBox(ch, 0, dy)
 						}
-						if ch.Style != nil && ch.Style.Margin[2].Unit == css.UnitAuto {
+						if own(ch) != nil && own(ch).Margin[2].Unit == css.UnitAuto {
 							dy += each
 							ch.Margin[2] += each
 						}
@@ -1397,11 +1401,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		if extraW > 0 && len(boxes) > 0 {
 			autoHoriz := 0
 			for _, ch := range boxes {
-				if ch.Style != nil {
-					if ch.Style.Margin[3].Unit == css.UnitAuto {
+				if own(ch) != nil {
+					if own(ch).Margin[3].Unit == css.UnitAuto {
 						autoHoriz++
 					}
-					if ch.Style.Margin[1].Unit == css.UnitAuto {
+					if own(ch).Margin[1].Unit == css.UnitAuto {
 						autoHoriz++
 					}
 				}
@@ -1410,14 +1414,14 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				each := extraW / float64(autoHoriz)
 				dx := 0.0
 				for _, ch := range boxes {
-					if ch.Style != nil && ch.Style.Margin[3].Unit == css.UnitAuto {
+					if own(ch) != nil && own(ch).Margin[3].Unit == css.UnitAuto {
 						dx += each
 						ch.Margin[3] += each
 					}
 					if dx != 0 {
 						shiftBox(ch, dx, 0)
 					}
-					if ch.Style != nil && ch.Style.Margin[1].Unit == css.UnitAuto {
+					if own(ch) != nil && own(ch).Margin[1].Unit == css.UnitAuto {
 						dx += each
 						ch.Margin[1] += each
 					}
@@ -1464,8 +1468,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		{
 			ch, crossH := it.box, rows.size[it.start]
 			shiftBox(ch, 0, at[it.start])
-			mtAuto := ch.Style != nil && ch.Style.Margin[0].Unit == css.UnitAuto
-			mbAuto := ch.Style != nil && ch.Style.Margin[2].Unit == css.UnitAuto
+			mtAuto := own(ch) != nil && own(ch).Margin[0].Unit == css.UnitAuto
+			mbAuto := own(ch) != nil && own(ch).Margin[2].Unit == css.UnitAuto
 			free := crossH - ch.Margin[0] - ch.H - ch.Margin[2]
 			if mtAuto || mbAuto {
 				switch free := max(free, 0); {
@@ -1477,12 +1481,12 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				continue
 			}
 			align := st.AlignItems
-			if ch.Style != nil && ch.Style.AlignSelf != "" && ch.Style.AlignSelf != "auto" {
-				align = ch.Style.AlignSelf
+			if own(ch) != nil && own(ch).AlignSelf != "" && own(ch).AlignSelf != "auto" {
+				align = own(ch).AlignSelf
 			}
 			switch aligned(align, free) {
 			case "stretch", "":
-				if ch.Style == nil || ch.Style.Height.Unit == css.UnitAuto {
+				if own(ch) == nil || own(ch).Height.Unit == css.UnitAuto {
 					e.stretchTo(ch, crossH-ch.Margin[0]-ch.Margin[2], crossH)
 				}
 			case "center":

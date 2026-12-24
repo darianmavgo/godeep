@@ -31,6 +31,7 @@ import (
 	"godeep/kernel/vfs"
 	"godeep/kernel/wm"
 	"godeep/pkg/panel"
+	"godeep/pkg/pic"
 	"godeep/pkg/settings"
 )
 
@@ -637,7 +638,7 @@ func (a *filesApp) look(r fileRow) {
 		}
 		var img image.Image
 		if err == nil {
-			img, _, err = image.Decode(bytes.NewReader(data))
+			img, _, err = pic.Decode(data)
 		}
 		if err != nil {
 			a.peekText = err.Error()

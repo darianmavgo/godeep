@@ -67,7 +67,11 @@ func (e *engine) setHeight(b *Box, h, room float64) {
 		e.stretch(b, by)
 		return
 	}
-	// What is in it goes by its height, so it is laid out again.
+	e.layoutAgain(b, h, room)
+}
+
+// layoutAgain lays out b with the height h, for what is in it goes by that.
+func (e *engine) layoutAgain(b *Box, h, room float64) {
 	px := func(v float64) css.Length { return css.Length{Unit: css.UnitPx, Value: v} }
 	auto := css.Length{Unit: css.UnitAuto}
 	st := b.Style

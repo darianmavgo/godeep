@@ -72,23 +72,14 @@ func (c HashCache) Get(ctx context.Context, key string) (HashEntry, bool, error)
 	found := false
 	var used int64
 	h := KeyHash(key)
-	err := c.s.read(ctx, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT key, meta, used, updated, value FROM hash WHERE hash = ?`)
+	err := c.s.read(ctx, func(db *sqlite3.Conn) (err error) {
+		st, _, err := db.Prepare(hashGetSQL)
 		if err != nil {
 			return err
 		}
 		defer st.Close()
-		st.BindInt64(1, h)
-		if st.Step() && st.ColumnText(0) == key {
-			found = true
-			e.Key = key
-			e.Meta = json.RawMessage(st.ColumnText(1))
-			used = st.ColumnInt64(2)
-			e.Used = time.UnixMilli(used)
-			e.Updated, _ = time.Parse(time.RFC3339Nano, st.ColumnText(3))
-			e.Value = append([]byte{}, st.ColumnRawBlob(4)...)
-		}
-		return st.Err()
+		e, used, found, err = hashGetIn(st, h, key)
+		return err
 	})
 	if err != nil && noTable(err) {
 		return e, false, nil // a godeep.db from before the hash table
@@ -96,13 +87,32 @@ func (c HashCache) Get(ctx context.Context, key string) (HashEntry, bool, error)
 	if err != nil || !found {
 		return e, found, err
 	}
-	if now := time.Now().UnixMilli(); now-used >= touchEvery {
+	if time.Now().UnixMilli()-used >= touchEvery {
 		// A failed touch only makes the entry look older.
-		_ = c.s.tx(ctx, true, func(db *sqlite3.Conn) error {
-			return execInts(db, `UPDATE hash SET used = max(?, (SELECT ifnull(max(used), 0) + 1 FROM hash)) WHERE hash = ?`, now, h)
-		})
+		_ = c.s.tx(ctx, true, func(db *sqlite3.Conn) error { return hashTouchIn(db, h) })
 	}
 	return e, true, nil
+}
+
+const hashGetSQL = `SELECT key, meta, used, updated, value FROM hash WHERE hash = ?`
+
+// hashGetIn reads the entry at h with st, which is hashGetSQL.
+func hashGetIn(st *sqlite3.Stmt, h int64, key string) (e HashEntry, used int64, found bool, err error) {
+	st.BindInt64(1, h)
+	if st.Step() && st.ColumnText(0) == key {
+		found = true
+		e.Key = key
+		e.Meta = json.RawMessage(st.ColumnText(1))
+		used = st.ColumnInt64(2)
+		e.Used = time.UnixMilli(used)
+		e.Updated, _ = time.Parse(time.RFC3339Nano, st.ColumnText(3))
+		e.Value = append([]byte{}, st.ColumnRawBlob(4)...)
+	}
+	return e, used, found, st.Reset()
+}
+
+func hashTouchIn(db *sqlite3.Conn, h int64) error {
+	return execInts(db, `UPDATE hash SET used = max(?, (SELECT ifnull(max(used), 0) + 1 FROM hash)) WHERE hash = ?`, time.Now().UnixMilli(), h)
 }
 
 // HashTotal is the table's size.
@@ -129,41 +139,44 @@ func (c HashCache) Put(ctx context.Context, key string, value []byte, meta any) 
 	if value == nil {
 		value = []byte{}
 	}
-	h := KeyHash(key)
-	size := int64(len(key) + len(m) + len(value))
-	err := c.s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		old, had, err := rowSize(db, h)
-		if err != nil {
-			return err
-		}
-		// used: now, or just past the newest entry (hash_lru makes that a
-		// seek), so the order of writes is the LRU order.
-		st, _, err := db.Prepare(`INSERT INTO hash (hash, key, meta, size, used, updated, value)
-			VALUES (?, ?, ?, ?, max(?, (SELECT ifnull(max(used), 0) + 1 FROM hash)), ?, ?)
-			ON CONFLICT (hash) DO UPDATE SET key = excluded.key, meta = excluded.meta, size = excluded.size,
-				used = excluded.used, updated = excluded.updated, value = excluded.value`)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		st.BindInt64(1, h)
-		st.BindText(2, key)
-		st.BindText(3, string(m))
-		st.BindInt64(4, size)
-		st.BindInt64(5, time.Now().UnixMilli())
-		st.BindText(6, time.Now().UTC().Format(time.RFC3339Nano))
-		st.BindBlob(7, value)
-		if err := st.Exec(); err != nil {
-			return fmt.Errorf("settings: hash %s: %w", key, err)
-		}
-		dn := int64(1)
-		if had {
-			dn = 0
-		}
-		total, err = addTotal(db, dn, size-old)
+	err := c.s.tx(ctx, true, func(db *sqlite3.Conn) (err error) {
+		total, err = hashPutIn(db, KeyHash(key), key, m, value)
 		return err
 	})
 	return total, err
+}
+
+func hashPutIn(db *sqlite3.Conn, h int64, key string, m, value []byte) (total HashTotal, err error) {
+	size := int64(len(key) + len(m) + len(value))
+	old, had, err := rowSize(db, h)
+	if err != nil {
+		return total, err
+	}
+	// used: now, or just past the newest entry (hash_lru makes that a
+	// seek), so the order of writes is the LRU order.
+	st, _, err := db.Prepare(`INSERT INTO hash (hash, key, meta, size, used, updated, value)
+		VALUES (?, ?, ?, ?, max(?, (SELECT ifnull(max(used), 0) + 1 FROM hash)), ?, ?)
+		ON CONFLICT (hash) DO UPDATE SET key = excluded.key, meta = excluded.meta, size = excluded.size,
+			used = excluded.used, updated = excluded.updated, value = excluded.value`)
+	if err != nil {
+		return total, err
+	}
+	defer st.Close()
+	st.BindInt64(1, h)
+	st.BindText(2, key)
+	st.BindText(3, string(m))
+	st.BindInt64(4, size)
+	st.BindInt64(5, time.Now().UnixMilli())
+	st.BindText(6, time.Now().UTC().Format(time.RFC3339Nano))
+	st.BindBlob(7, value)
+	if err := st.Exec(); err != nil {
+		return total, fmt.Errorf("settings: hash %s: %w", key, err)
+	}
+	dn := int64(1)
+	if had {
+		dn = 0
+	}
+	return addTotal(db, dn, size-old)
 }
 
 // SetMeta replaces key's meta and marks it used, leaving its value as it
@@ -174,32 +187,36 @@ func (c HashCache) SetMeta(ctx context.Context, key string, meta any) (bool, err
 	if err != nil {
 		return false, err
 	}
-	h := KeyHash(key)
 	found := false
-	err = c.s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		var old int64
-		if err := each(db, fmt.Sprintf(`SELECT length(CAST(meta AS BLOB)) FROM hash WHERE hash = %d AND key = %s`, h, quoteText(key)), func(st *sqlite3.Stmt) {
-			found, old = true, st.ColumnInt64(0)
-		}); err != nil || !found {
-			return err
-		}
-		st, _, err := db.Prepare(`UPDATE hash SET meta = ?, size = size + ?, used = max(?, (SELECT ifnull(max(used), 0) + 1 FROM hash)) WHERE hash = ?`)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		delta := int64(len(m)) - old
-		st.BindText(1, string(m))
-		st.BindInt64(2, delta)
-		st.BindInt64(3, time.Now().UnixMilli())
-		st.BindInt64(4, h)
-		if err := st.Exec(); err != nil {
-			return err
-		}
-		_, err = addTotal(db, 0, delta)
+	err = c.s.tx(ctx, true, func(db *sqlite3.Conn) (err error) {
+		found, err = hashSetMetaIn(db, KeyHash(key), key, m)
 		return err
 	})
 	return found, err
+}
+
+func hashSetMetaIn(db *sqlite3.Conn, h int64, key string, m []byte) (found bool, err error) {
+	var old int64
+	if err := each(db, fmt.Sprintf(`SELECT length(CAST(meta AS BLOB)) FROM hash WHERE hash = %d AND key = %s`, h, quoteText(key)), func(st *sqlite3.Stmt) {
+		found, old = true, st.ColumnInt64(0)
+	}); err != nil || !found {
+		return false, err
+	}
+	st, _, err := db.Prepare(`UPDATE hash SET meta = ?, size = size + ?, used = max(?, (SELECT ifnull(max(used), 0) + 1 FROM hash)) WHERE hash = ?`)
+	if err != nil {
+		return false, err
+	}
+	defer st.Close()
+	delta := int64(len(m)) - old
+	st.BindText(1, string(m))
+	st.BindInt64(2, delta)
+	st.BindInt64(3, time.Now().UnixMilli())
+	st.BindInt64(4, h)
+	if err := st.Exec(); err != nil {
+		return false, err
+	}
+	_, err = addTotal(db, 0, delta)
+	return true, err
 }
 
 // rowSize is the size of the row at h, if there is one.

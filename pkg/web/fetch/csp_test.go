@@ -89,8 +89,20 @@ func TestCSPInline(t *testing.T) {
 		{"style-src 'self'", "style-src-elem", "", false},
 		{"style-src 'self'", "script-src-elem", "", true},
 	} {
-		if v, _ := ParseCSP(c.policy, nil).AllowInline(c.directive, c.nonce, text); (v == nil) != c.ok {
+		if v, _ := ParseCSP(c.policy, nil).AllowInline(c.directive, c.nonce, text, false); (v == nil) != c.ok {
 			t.Errorf("%q, %s: %v, want allowed %v", c.policy, c.directive, v, c.ok)
+		}
+	}
+	for _, c := range []struct {
+		policy, directive string
+		ok                bool
+	}{
+		{"script-src 'nonce-a' 'strict-dynamic'", "script-src-elem", true},
+		{"script-src 'nonce-a' 'strict-dynamic'", "script-src-attr", false},
+		{"script-src 'nonce-a'", "script-src-elem", false},
+	} {
+		if v, _ := ParseCSP(c.policy, nil).AllowInline(c.directive, "", text, true); (v == nil) != c.ok {
+			t.Errorf("made by a script, %q, %s: %v, want allowed %v", c.policy, c.directive, v, c.ok)
 		}
 	}
 	if v, _ := ParseCSP("script-src 'self'", nil).AllowEval(); v == nil {

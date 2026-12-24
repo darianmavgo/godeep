@@ -269,7 +269,7 @@ func steady(b *Box) bool {
 // that made no difference to what is around it.
 func (e *engine) again(old *Box, m *memory) bool {
 	c, n := old.from, old.Node
-	if c == nil || c.many || c.mixed || c.own != e.style(n) || isTable(c.own) || tablePart(c.own.Display) || byContent(c.own) || // what is around it asks in other ways too
+	if c == nil || old.shares || c.many || c.mixed || c.own != e.style(n) || isTable(c.own) || tablePart(c.own.Display) || byContent(c.own) || // what is around it asks in other ways too
 		old.W != c.at[2] || old.H != c.at[3] || !steady(old) {
 		return false
 	}

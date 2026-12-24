@@ -1311,6 +1311,9 @@ func (p *Page) goLive() {
 	if p.onLive == nil {
 		return
 	}
+	if p.Runtime != nil && autofocuses(p.Doc) { // as the first picture is made, and not only at the end
+		_, _ = p.Runtime.Call("__autofocus")
+	}
 	p.liveTo.Store(true) // the owner may ask as soon as it has the page
 	if turn := p.onLive(p); turn != nil {
 		p.turn = turn
@@ -1699,7 +1702,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func())) {
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
 	code := n.TextContent()
-	if !p.inlineAllowed(n, "script-src-elem", code) {
+	if !p.inlineAllowed(n, "script-src-elem", code, name == madeByScript) {
 		complete(func() {})
 		return
 	}
@@ -1732,7 +1735,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	}
 	p.ensureModuleLoader() // for import() in classic scripts
 	if isImportMap(s) {
-		p.addImportMap(s)
+		p.addImportMap(s, fallbackName == madeByScript)
 		return
 	}
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
@@ -1796,7 +1799,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		p.muteErrors(resolved, p.from(s))
 	} else {
 		code = s.TextContent()
-		if !p.inlineAllowed(s, "script-src-elem", code) {
+		if !p.inlineAllowed(s, "script-src-elem", code, fallbackName == madeByScript) {
 			return
 		}
 	}
@@ -2259,6 +2262,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return "", nil
 	case "referrer":
 		return "", nil
+	case "opaque":
+		return p.opaque, nil
 	case "cookie":
 		if p.opaque {
 			return "", nil
@@ -2431,10 +2436,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		return p.windowHost(op, a[1:]), nil
-	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowShow", "windowWrite", "windowActive":
+	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowLead", "windowShow", "windowWrite", "windowActive":
 		return p.windowHost(op, a[1:]), nil
 	case "inlineAllowed": // an event attribute, or a javascript: address
-		return len(a) > 2 && p.inlineAllowed(nil, fmt.Sprint(a[1]), fmt.Sprint(a[2])), nil
+		return len(a) > 2 && p.inlineAllowed(nil, fmt.Sprint(a[1]), fmt.Sprint(a[2]), false), nil
 	case "codegen": // the browser's own scripts make a function of a string
 		if len(a) > 1 {
 			p.Runtime.AllowEval(toBoolAny(a[1]) || p.evalAllowed)
@@ -2484,11 +2489,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 					if written {
 						complete = p.Runtime.ReserveInOrder()
 					}
-					p.loadInlineModule(n, "dynamic-script", complete)
+					p.loadInlineModule(n, madeByScript, complete)
 				} else if written && srcAttr == "" {
 					p.Runtime.ReserveInOrder()(func() { p.executeScriptNode(n, "written-script") })
 				} else if srcAttr == "" {
-					p.executeScriptNode(n, "dynamic-script")
+					p.executeScriptNode(n, madeByScript)
 				} else if !p.skipExternalScripts {
 					_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
 					// A script whose .async was set to false runs in insertion
@@ -2676,6 +2681,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 9 && a[9] != nil {
 			redirect = fmt.Sprint(a[9])
 		}
+		cache := ""
+		if len(a) > 10 && a[10] != nil {
+			cache = fmt.Sprint(a[10])
+		}
 		if fetchMode == "no-cors" {
 			for k, vs := range reqHeader {
 				if k != "Referer" && !fetch.SafeHeader(k, strings.Join(vs, ", ")) {
@@ -2745,6 +2754,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Body:            bodyBytes,
 				Credentials:     creds,
 				Redirect:        redirect,
+				Cache:           cache,
 				InitiatorOrigin: initiatorOrigin,
 				Mode:            fetchMode,
 				Dest:            "empty",
@@ -3167,14 +3177,25 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 	if csp.Upgrades() {
 		u = fetch.Upgraded(u)
 	}
-	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}) != nil {
+	_, unsafe := p.secured(u, "iframe")
+	if unsafe != nil {
+		p.AddConsole("error", unsafe.Error())
+	}
+	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}) != nil || unsafe != nil {
 		p.Runtime.Post(func() { p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad) })
 		return
 	}
 	targetURL := u.String()
 	iframeOrigin := fetch.Origin(u)
 	parentOrigin, charset := p.initiator(), p.charset
+	var above []string
+	if p.iframeDepth > 0 && p.top != nil {
+		above = append(above, fetch.Origin(p.top))
+	}
 	ctx := p.loading()
+	if p.securePage() != nil {
+		ctx = fetch.WithoutMixed(ctx)
+	}
 	start := time.Now()
 	rt := p.Runtime
 	rt.Begin()
@@ -3184,16 +3205,31 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		if ref := referrer; ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
-		client := newClientID()
-		res, err := p.open(ctx, fetch.Request{
+		client, in := newClientID(), NewIncoming()
+		req := fetch.Request{
 			Method:          http.MethodGet,
 			URL:             targetURL,
 			Header:          reqHeader,
 			InitiatorOrigin: parentOrigin,
 			Mode:            "navigate",
 			Dest:            "iframe",
-		}, client)
+		}
+		p.spawn(func(context.Context) {
+			in.fetch(ctx, req, func(ctx context.Context, r fetch.Request) (*fetch.Response, error) { return p.open(ctx, r, client) })
+		})
+		in.url = targetURL
+		res, whole, err := in.Begin(ctx, func(head *fetch.Response, _ []byte) bool {
+			// By now the encoding is asked for, which may be that of the page around it.
+			if u, uerr := url.Parse(cmp.Or(head.URL, targetURL)); uerr == nil && fetch.Origin(u) == parentOrigin {
+				in.parentCharset = cmp.Or(charset, "UTF-8")
+			}
+			return true
+		})
 		dur := time.Since(start)
+		var status *fetch.StatusError
+		if errors.As(err, &status) && res != nil && len(res.Body) > 0 {
+			err = nil // the site's own page about it
+		}
 		if err != nil || res == nil {
 			errMsg := ""
 			if err != nil {
@@ -3221,41 +3257,49 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 				iframeOrigin = fetch.Origin(fu)
 			}
 		}
-		rt.Post(func() {
-			p.AddNetwork(NetworkEntry{
-				Kind:       "iframe",
-				Method:     http.MethodGet,
-				URL:        finalURL,
-				Status:     res.StatusCode,
-				DurationMS: dur.Milliseconds(),
-				Bytes:      len(res.Body),
-			})
-		})
+		tell := func(dur time.Duration, size int, err error) {
+			e := NetworkEntry{Kind: "iframe", Method: http.MethodGet, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: size}
+			if err != nil {
+				e.Error = err.Error()
+			}
+			p.AddNetwork(e)
+		}
+		if whole {
+			rt.Post(func() { tell(dur, len(res.Body), nil) })
+		}
 		source := frameSource{client: client, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(res.Header.Get("Content-Type")); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
-			own := ""
-			if iframeOrigin == parentOrigin {
-				own = cmp.Or(charset, "UTF-8")
-			}
-			source.charset = documentCharset(res.Header.Get("Content-Type"), finalURL, res.Body, own)
-			if source.markup = decodeAs(source.charset, res.Body); strings.TrimSpace(source.markup) == "" && !xml {
-				source.markup = "<html></html>" // an empty page is one too
+			if whole {
+				own := ""
+				if iframeOrigin == parentOrigin {
+					own = cmp.Or(charset, "UTF-8")
+				}
+				source.charset = documentCharset(res.Header.Get("Content-Type"), finalURL, res.Body, own)
+				if source.markup = decodeAs(source.charset, res.Body); strings.TrimSpace(source.markup) == "" && !xml {
+					source.markup = "<html></html>" // an empty page is one too
+				}
+			} else { // the rest of it comes while the frame shows it
+				source.incoming = in
 			}
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
 		}
-		refused := refusesFrame(res.Header, finalURL, parentOrigin)
+		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
 		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}) != nil {
 			refused = true
 		}
 		if refused {
-			source.markup = ""
+			source.markup, source.incoming = "", nil
+			in.Stop()
 		}
 		rt.Post(func() {
 			source.noScripts = noFrameScripts(n)
 			p.openFrame(n, source, func() {
 				defer rt.Done()
+				if !whole {
+					tell(in.Ended())
+				}
 				if refused {
 					p.shutFrame(n)
 				}

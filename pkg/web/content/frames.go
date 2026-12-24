@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -42,9 +43,10 @@ type frameSource struct {
 	header                      http.Header
 	origin                      string
 	noScripts                   bool
-	charset                     string // what markup was decoded from
-	client                      string // Page.clientID
-	inherits                    bool   // it is markup of the page around it, and so of its origin
+	charset                     string    // what markup was decoded from
+	incoming                    *Incoming // where the markup comes from, if it is still coming in
+	client                      string    // Page.clientID
+	inherits                    bool      // it is markup of the page around it, and so of its origin
 }
 
 // maxFrames is how many frames of a page are kept. Each has a runtime.
@@ -78,6 +80,9 @@ func (f *frame) close() {
 	if f.cancel != nil {
 		f.cancel()
 	}
+	if f.src.incoming != nil {
+		f.src.incoming.Stop()
+	}
 	if f.page != nil {
 		_ = f.page.Close()
 		f.page = nil
@@ -85,8 +90,9 @@ func (f *frame) close() {
 }
 
 // refusesFrame reports whether the answer h from u doesn't want to be shown in
-// a page of origin parent.
-func refusesFrame(h http.Header, u, parent string) bool {
+// a page of origin parent, which may be in others of the origins above.
+func refusesFrame(h http.Header, u, parent string, above ...string) bool {
+	above = append([]string{parent}, above...)
 	own := ""
 	if v, err := url.Parse(u); err == nil {
 		own = v.Scheme + "://" + v.Host
@@ -97,21 +103,28 @@ func refusesFrame(h http.Header, u, parent string) bool {
 			if len(w) == 0 || w[0] != "frame-ancestors" {
 				continue
 			}
-			for _, s := range w[1:] {
-				if s == "*" || s == "'self'" && strings.EqualFold(own, parent) || sourceAllows(s, parent) {
-					return false
-				}
-			}
-			return true // it takes the place of the older header
+			// It takes the place of the older header.
+			return slices.ContainsFunc(above, func(page string) bool {
+				return !slices.ContainsFunc(w[1:], func(s string) bool {
+					return s == "*" || s == "'self'" && strings.EqualFold(own, page) || sourceAllows(s, page)
+				})
+			})
 		}
 	}
-	switch strings.ToLower(strings.TrimSpace(h.Get("X-Frame-Options"))) {
-	case "deny":
-		return true
-	case "sameorigin":
-		return !strings.EqualFold(own, parent)
+	asked := map[string]bool{}
+	quoted, value := false, strings.Join(h.Values("X-Frame-Options"), ",")
+	for from, i := 0, 0; i <= len(value); i++ {
+		if i == len(value) || value[i] == ',' && !quoted {
+			asked[strings.ToLower(strings.Trim(value[from:i], " \t"))] = true
+			from = i + 1
+		} else if value[i] == '"' {
+			quoted = !quoted
+		}
 	}
-	return false
+	if len(asked) > 1 { // which of them counts is not known
+		return asked["deny"] || asked["sameorigin"] || asked["allowall"]
+	}
+	return asked["deny"] || asked["sameorigin"] && slices.ContainsFunc(above, func(page string) bool { return !strings.EqualFold(own, page) })
 }
 
 // sourceAllows reports whether the source expression s of a policy, a scheme or
@@ -145,7 +158,10 @@ func sourceAllows(s, origin string) bool {
 // called when that has loaded.
 func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	p.closeFrame(n)
-	if p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || strings.TrimSpace(src.markup) == "" {
+	if p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || strings.TrimSpace(src.markup) == "" && src.incoming == nil {
+		if src.incoming != nil {
+			src.incoming.Stop()
+		}
 		if !p.ownFrame(n, src) {
 			p.shutFrame(n)
 		}
@@ -270,6 +286,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		control:        control,
 		Load:           p.loading(),
 		Charset:        src.charset,
+		Incoming:       src.incoming,
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
@@ -306,6 +323,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			return p.fullSize != sizeUnknown
 		},
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
+		lead:        max(p.lead, sandboxLead(n)),
 		base:        f.src.base,
 		policies:    inherited,
 		origin:      f.src.origin,
@@ -544,12 +562,14 @@ func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResu
 	}
 	res.Changed, res.Default = true, in.Default
 	p.frameDirty = true
-	if in.Post != nil {
+	if in.Post != nil && f.page.mayLead(in.Post.URL) {
 		res.Post = in.Post
 	}
 	if in.Navigate != "" {
 		if f.outward(in.Navigate) {
-			res.Navigate = in.Navigate
+			if f.page.mayLead(in.Navigate) {
+				res.Navigate = in.Navigate
+			}
 		} else {
 			p.goFrame(n, in.Navigate)
 			return

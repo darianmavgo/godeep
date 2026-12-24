@@ -93,6 +93,7 @@ type Options struct {
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
+	lead                leading
 	policies            fetch.CSPs // of the document that this one is a part of
 	clientID            string     // see Page.clientID
 	control             *swVersion // the service worker of the page it inherits from
@@ -240,9 +241,10 @@ type Page struct {
 	win                 *Window
 	usedAt              time.Time // the last click or key that no window was opened with
 	everUsed            bool
-	onSpend             func() // tells the page around it that a click is spent
-	noPopups            bool   // its sandbox forbids them
-	hidden              bool   // see SetHidden
+	onSpend             func()  // tells the page around it that a click is spent
+	noPopups            bool    // its sandbox forbids them
+	lead                leading // whether it may send the whole tab elsewhere
+	hidden              bool    // see SetHidden
 	own                 *ownView
 	csp                 fetch.CSPs
 	cspAt               map[*dom.Node]int // how many of csp there were when the parser came to it, if not all
@@ -589,6 +591,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if opt.Incoming != nil {
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
 		doc = a.firstPart()
+		opt.Charset = opt.Incoming.charset
 	} else if t := XMLType(opt.Header, u); IsPage(t, markup) {
 		doc = dom.ParseXML(markup, t)
 	} else if opt.NoJS {
@@ -638,6 +641,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
+		lead:                opt.lead,
 		hidden:              opt.Hidden,
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
@@ -1145,6 +1149,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	meta := subresourceMeta{URL: abs.String()}
 	if abs.Scheme == "file" && p.origin != "" {
 		return nil, meta, fmt.Errorf("blocked file URL from %s", p.origin)
+	}
+	if dest == "image" { // as in Chromium, before its policy has its say
+		abs, _ = p.secured(abs, dest)
 	}
 	if err := p.subresourceAllowed(from, dest, abs, false); err != nil {
 		return nil, meta, err

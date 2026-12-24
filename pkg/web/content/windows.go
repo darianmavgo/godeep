@@ -282,6 +282,42 @@ func (p *Page) readMail() {
 	}
 }
 
+// leading is what a sandbox lets a document do with the tab it is in.
+type leading int
+
+const (
+	leadFree  leading = iota // there is none, or it allows it
+	leadClick                // after a click or a key only
+	leadNever
+)
+
+func leadOf(flags string) leading {
+	switch flags = strings.ToLower(flags); {
+	case hasWord(flags, "allow-top-navigation"):
+		return leadFree
+	case hasWord(flags, "allow-top-navigation-by-user-activation"):
+		return leadClick
+	}
+	return leadNever
+}
+
+func sandboxLead(n *dom.Node) leading {
+	if !n.HasAttr("sandbox") {
+		return leadFree
+	}
+	return leadOf(n.Get("sandbox"))
+}
+
+// mayLead reports whether the page, in a frame, may send the whole tab to the
+// address to. As in Chromium, another site's has to have been used first.
+func (p *Page) mayLead(to string) bool {
+	ok := p.lead == leadFree && (p.everUsed || !p.crossSiteFrame && !p.opaque) || p.lead == leadClick && p.active()
+	if !ok {
+		p.AddConsole("error", "A frame may not send the tab elsewhere, to "+to)
+	}
+	return ok
+}
+
 // touched notes that the user has clicked or pressed a key in the page.
 func (p *Page) touched() { p.usedAt, p.everUsed = time.Now(), true }
 
@@ -325,6 +361,9 @@ func (p *Page) openWindow(to, name string, apart bool, post *FormSubmission) int
 	switch strings.ToLower(name) {
 	case "_self", "_parent", "_top":
 		if w.tab != nil && !strings.EqualFold(name, "_self") {
+			if !p.mayLead(to) {
+				return noWindow
+			}
 			w.ws.ask(WindowAsk{Do: WindowGo, Window: w.tab, URL: to, Post: post})
 		} else if post != nil {
 			p.PendingPost = post
@@ -463,6 +502,13 @@ func (p *Page) windowHost(op string, a []any) any {
 	}
 	if op == "windowOpen" {
 		return p.openWindow(str(0), str(1), apart(str(2)), nil)
+	}
+	if op == "windowLead" {
+		if w.tab == nil || !MayGo(p.URL, str(0)) || !p.mayLead(str(0)) {
+			return false
+		}
+		w.ws.ask(WindowAsk{Do: WindowGo, Window: w.tab, URL: str(0), Replace: len(a) > 1 && a[1] == true})
+		return true
 	}
 	id := 0
 	if len(a) > 0 {
