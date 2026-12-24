@@ -149,6 +149,9 @@ type mediaPlayer struct {
 	lengthSet bool          // the page said how long it is
 	fed       bool          // something was appended since the last progress event
 	waits     bool          // for text tracks
+	long      float64       // that length, as it was said
+	live      []float64     // setLiveSeekableRange: from, to
+	broken    bool          // the element has an error
 
 	// The clock: base at since, moving while running.
 	base    time.Duration
@@ -186,6 +189,10 @@ type mediaPlayer struct {
 	soundAt                time.Time    // when to try again after the sound failed
 	soundErr               string       // the failure last told
 	foreign                func() bool  // whether a loaded file is another site's; nil: it isn't
+
+	// Of a worker's MediaSource (mediafar.go):
+	page  *Page  // which has the element
+	leave func() // tells the worker that it no longer plays
 
 	notes mediaNotes
 }
@@ -350,7 +357,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	case "open":
 		h.last++
 		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, noVP9: p.noVP9, spawn: p.spawn, delay: p.soundDelay, duration: -1, toldLength: -1,
-			rate: num(4), volume: num(2), paused: true}
+			rate: num(4), volume: num(2), paused: true, page: p}
 		if on(3) {
 			pl.volume = 0
 		}
@@ -364,7 +371,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		return value.FromNumber(float64(h.last)), nil
 	case "close":
 		if pl := h.players[id]; pl != nil {
-			pl.cancel()
+			pl.end()
 			if pl.node != nil {
 				var left *dom.Media
 				if was := pl.node.Media; was != nil && was.Cues != nil {
@@ -384,7 +391,11 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			}
 		}
 		return none, nil
-	case "add", "file", "load", "duration", "eos", "latest":
+	case "inside": // a worker that may have a MediaSource
+		return value.FromBool(p.self != nil && !p.self.shared && p.self.sw == nil), nil
+	case "handle":
+		return value.FromNumber(float64(p.giveMedia())), nil
+	case "add", "file", "load", "duration", "eos", "latest", "live", "broken", "far", "attach":
 		pl := h.sources[id]
 		if pl == nil {
 			return none, errors.New("the MediaSource is closed")
@@ -439,13 +450,27 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			pl.mu.Lock()
 			defer pl.mu.Unlock()
 			if len(args) > 2 {
+				past := pl.now() > seconds(num(2))
 				pl.lengthSet = true
-				pl.duration = seconds(num(2))
+				pl.duration, pl.long = seconds(num(2)), num(2)
+				return value.FromBool(past), nil
 			}
-			if pl.duration < 0 {
-				return value.FromNumber(math.NaN()), nil
+			return value.FromNumber(pl.length()), nil
+		case "live":
+			pl.mu.Lock()
+			pl.live = nil
+			if len(args) > 3 {
+				pl.live = []float64{num(2), num(3)}
 			}
-			return value.FromNumber(length(pl.duration)), nil
+			pl.mu.Unlock()
+		case "broken":
+			pl.mu.Lock()
+			defer pl.mu.Unlock()
+			return value.FromBool(pl.broken), nil
+		case "far":
+			pl.tellPage(args[2].Str(), args[3].Str())
+		case "attach":
+			return value.FromBool(p.attachMedia(pl, int(num(2)))), nil
 		case "eos":
 			pl.mu.Lock()
 			pl.eos = on(2)
@@ -539,6 +564,19 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		r := pl.buffered()
 		pl.mu.Unlock()
 		return list(r)
+	case "seekable":
+		pl.mu.Lock()
+		r := pl.seekable(on(2))
+		pl.mu.Unlock()
+		out := make([]value.Value, len(r))
+		for i, t := range r {
+			out[i] = value.FromNumber(t)
+		}
+		return fill(out...)
+	case "broke":
+		pl.mu.Lock()
+		pl.broken = true
+		pl.mu.Unlock()
 	case "play":
 		pl.notes.add("play asked for, readyState %d", pl.ready)
 		pl.wakeUp()
@@ -570,7 +608,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		defer pl.mu.Unlock()
 		d := math.NaN()
 		if pl.ready > 0 || pl.lengthSet {
-			d = length(pl.duration)
+			d = pl.length()
 		}
 		size := pl.size
 		if pl.ready == 0 {
@@ -1819,7 +1857,7 @@ func (p *Page) closeMedia() {
 		return
 	}
 	for _, pl := range p.mediaEls.players {
-		pl.cancel()
+		pl.end()
 	}
 	p.mediaEls = nil
 }
