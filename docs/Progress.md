@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-932 capabilities of 158 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+933 capabilities of 158 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -90,6 +90,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | addresses without a page | 2026-12-24 09:40 | n/a |  | javascript: runs when typed or linked, with its text replacing the document; pasted text loses it; mailto:, tel: and unknown schemes keep the page and say so in the console. Visits are recorded when a page shows. Not run on the Mac. |
 | answers to forms | 2026-12-24 04:39 |  |  | The answer to a posted form is shown while it arrives and may be a download. What is typed after the site has answered goes to the page that comes, once it has focused a field; autofocus works before the page's slow scripts are there. Tested on Windows; not on the Mac |
 | blob: addresses | 2026-12-24 00:36 |  |  | Pictures, scripts, modules, style sheets, frames and workers load blob: addresses, also each other's, as in Chrome; fetch and XHR of one know ranges and lengths. Compared with Chrome on test pages on Windows; not seen on Parallels or the Mac, where Amazon's page showed the fault |
+| bookmarks bar | 2026-12-24 14:39 | n/a |  | Bookmarks bar under the toolbar as in Chromium 162: on the new tab page by default, Appearance and Ctrl+Shift+B change it, the rest is behind its last button. Tests and an off-screen picture; not seen in a real window. Left: folders, dragging, the bar's own menu. |
 | bookmarks, history, autocomplete and F12 DevTools (godeep.db) | 2026-12-20 22:48 |  |  | Added godeep.db-backed Bookmarks (Cmd+D + toolbar star, web_bookmarks), History (Cmd+Y, web_history migration), built-in godeep://bookmarks and godeep://history pages, live URL-bar autocomplete dropdown (bookmarks + history, keyboard/click), and F12/Cmd+Shift+I DevTools console with live QuickJS eval and history recall; 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass |
 | boxes that scroll in a page | 2026-12-23 18:44 |  | 2026-12-23 18:58 | Seen on the Mac by wheel: a box scrolls alone and the page around it scrolls alone. overflow auto and scroll keep their height and scroll by wheel, keys, bar and scripts (scrollTop, scrollTo, scrollIntoView, scroll events); sticky inside them. Matches Chrome's numbers on a test page. Keys and bar not tried on the Mac; no smooth scroll from scripts |
 | camera and microphone are refused until Gomium can ask | 2026-12-24 | n/a |  | Replaced by the question (row: Chromium's question for camera and microphone). |

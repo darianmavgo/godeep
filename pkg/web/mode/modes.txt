@@ -310,11 +310,11 @@ key	preference.payments.can_make_payment_enabled	not used yet	components/payment
 preference.payments.can_make_payment_enabled	true
 key	preference.autofill.gmail_otp_filling.enabled	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
 preference.autofill.gmail_otp_filling.enabled	false
-key	preference.bookmark_bar.show_on_all_tabs	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	Gomium has no bookmark bar
+key	preference.bookmark_bar.show_on_all_tabs	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	the form before preference.bookmark_bar.visibility_state, which Chromium keeps in step with it
 preference.bookmark_bar.show_on_all_tabs	false
-key	preference.bookmark_bar.visibility_state	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	1: only on the new tab page. Gomium has no bookmark bar
+key	preference.bookmark_bar.visibility_state	used	components/bookmarks/browser/bookmark_utils.cc	-	0: always, 1: only on the new tab page and if there are bookmarks, 2: never
 preference.bookmark_bar.visibility_state	1
-key	preference.bookmark_bar.show_tab_groups	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	Gomium has no bookmark bar
+key	preference.bookmark_bar.show_tab_groups	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	Gomium has no tab groups
 preference.bookmark_bar.show_tab_groups	true
 key	preference.side_panel.is_right_aligned	not used yet	chrome/browser/ui/side_panel/side_panel_prefs.cc	-	Gomium has no side panel
 preference.side_panel.is_right_aligned	true

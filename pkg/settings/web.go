@@ -647,6 +647,28 @@ func (s *Store) WebIconPage(ctx context.Context, page, icon string) error {
 	})
 }
 
+// WebIcons are the addresses of the icons that page has, if any.
+func (s *Store) WebIcons(ctx context.Context, page string) (icons []string, err error) {
+	if s == nil {
+		return nil, nil
+	}
+	err = s.read(ctx, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT icon FROM web_icon_pages WHERE page = ? ORDER BY icon`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		if err := st.BindText(1, page); err != nil {
+			return err
+		}
+		for st.Step() {
+			icons = append(icons, st.ColumnText(0))
+		}
+		return st.Err()
+	})
+	return icons, err
+}
+
 // WebHistoryExpire forgets the pages last visited before the time given, and
 // the icons that no page left has (Chromium's ExpireHistoryBackend). A page with
 // a bookmark keeps its row and its icon, but counts as not visited. It returns

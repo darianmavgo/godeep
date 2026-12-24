@@ -16,6 +16,7 @@ import (
 
 // choices are the settings a person can change, with what each may be.
 var choices = map[string]func(string) bool{
+	"preference.bookmark_bar.visibility_state":           oneOf("0", "1", "2"),
 	"preference.browser.show_home_button":                onOff,
 	"preference.browser.show_forward_button":             onOff,
 	"preference.browser.ctrl_tab_mru":                    onOff,

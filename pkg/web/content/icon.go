@@ -84,6 +84,18 @@ func (ic *Icons) keep(ctx context.Context, address string, b []byte, k siteIcon)
 	}
 }
 
+// Of is the icon that is kept for page, or nil. It asks no site.
+func (ic *Icons) Of(ctx context.Context, page string) image.Image {
+	at, _ := ic.store.WebIcons(ctx, page) // without them the page has none
+	var best siteIcon
+	for _, address := range at {
+		if k, _ := ic.find(ctx, address, time.Now()); k.img != nil && k.score > best.score {
+			best = k
+		}
+	}
+	return best.img
+}
+
 // note has the store know that page has the icon at address, for as long as the
 // history has the page.
 func (ic *Icons) note(ctx context.Context, page, address string) {
