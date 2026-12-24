@@ -39,3 +39,5 @@ func (t *byNode[V]) put(n *dom.Node, v V) {
 }
 
 func (t *byNode[V]) drop(n *dom.Node) { delete(t.m, weak.Make(n)) }
+
+func nodeKey(n *dom.Node) weak.Pointer[dom.Node] { return weak.Make(n) }

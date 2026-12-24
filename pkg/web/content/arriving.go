@@ -94,6 +94,9 @@ func (p *Page) startPiece(pc dom.Piece) {
 	picture := func(n *dom.Node, src string) {
 		if src != "" {
 			p.scanned.scan(n, true)
+			if n.Tag == "img" && p.loadsLater(n, src) {
+				return
+			}
 			jobs = append(jobs, &imageJob{ref: src, from: p.from(n), nodes: []*dom.Node{n}})
 		}
 	}
