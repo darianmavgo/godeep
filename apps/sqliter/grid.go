@@ -33,6 +33,16 @@ type Cell struct {
 	Null   bool
 	Blob   bool
 	Number bool
+	Long   string // the whole text, where Text isn't
+	Cut    bool   // nor is Long, as the grid has too much
+}
+
+// Whole is the text of c as the file has it, unless it is Cut.
+func (c Cell) Whole() string {
+	if c.Long != "" {
+		return c.Long
+	}
+	return c.Text
 }
 
 // maxCellText is how much of a TEXT value a cell keeps.
@@ -72,12 +82,12 @@ func Query(conn *DB, b Banquet) (*Grid, error) {
 	}
 	q, args := g.Banquet.SQL()
 	g.SQL = q
-	first := true
+	first, room := true, maxWhole
 	err := each(conn, q, args, func(s *sqlite3.Stmt) {
 		if first {
 			g.Columns, first = columns(s), false
 		}
-		g.Rows = append(g.Rows, row(s))
+		g.Rows = append(g.Rows, row(s, &room))
 	})
 	if err != nil {
 		return nil, err

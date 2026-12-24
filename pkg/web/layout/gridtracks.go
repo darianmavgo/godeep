@@ -439,8 +439,8 @@ func (e *engine) gridItems(n *dom.Node, abs *[]*dom.Node) []*dom.Node {
 	ordered := false
 	var collect func(parent *dom.Node)
 	collect = func(parent *dom.Node) {
-		for _, c := range e.composedChildren(parent) {
-			if c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "" {
+		for _, c := range e.flexKids(parent) {
+			if c.Type == dom.TypeText {
 				items = append(items, c)
 			}
 			if c.Type != dom.TypeElement {
@@ -593,9 +593,9 @@ func sharesNeeded(tracks []gridTrack, room gridRoom) (most, least bool) {
 func (e *engine) gridShareOf(n *dom.Node, start, span int, cbW float64, most, least bool) gridShare {
 	s := gridShare{start: start, span: span}
 	if n.Type != dom.TypeElement {
-		s.min = e.minInlineWidth([]*dom.Node{n}, cbW)
+		s.min = e.minInlineWidth(e.texts(n), cbW)
 		if s.auto = s.min; most {
-			s.max = e.intrinsicInlineWidth([]*dom.Node{n}, cbW)
+			s.max = e.intrinsicInlineWidth(e.texts(n), cbW)
 		}
 		return s
 	}
@@ -867,7 +867,7 @@ func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room
 	if p.node.Type != dom.TypeElement {
 		w := room
 		if st.JustifyItems != "" && st.JustifyItems != "stretch" {
-			w = min(w, e.intrinsicInlineWidth([]*dom.Node{p.node}, room))
+			w = min(w, e.intrinsicInlineWidth(e.texts(p.node), room))
 		}
 		switch strings.TrimPrefix(st.JustifyItems, "safe ") {
 		case "center":
@@ -875,7 +875,7 @@ func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room
 		case "flex-end":
 			x += room - w
 		}
-		lines := e.wrapLines(b, []*dom.Node{p.node}, st, x, y, w, -1)
+		lines := e.wrapLines(b, e.texts(p.node), st, x, y, w, -1)
 		if len(lines) == 0 {
 			return nil
 		}

@@ -2,6 +2,8 @@ package sqliter
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -112,7 +114,7 @@ func TestOpen(t *testing.T) {
 	if err := openFile(t, path+"/telemetry/id,note[0:2]").WriteText(&out); err != nil || out.String() != "id\tnote\n1\todd\n2\tNULL\ntelemetry: 2 of 250 rows; tables: _style, telemetry, hot\n" {
 		t.Errorf("as text (%v): %q", err, out.String())
 	}
-	if _, err := Open(context.Background(), path, func(context.Context, string, bool) (*DB, error) { return InMemory([]byte("not a database, only text")) }); err == nil {
+	if _, err := Open(context.Background(), path, func(context.Context, string, Mode) (*DB, error) { return InMemory([]byte("not a database, only text")) }); err == nil {
 		t.Error("a file of text opened as a database")
 	}
 }
@@ -134,7 +136,7 @@ func TestSortAndPages(t *testing.T) {
 	}
 }
 
-func hostFile(_ context.Context, path string, write bool) (*DB, error) { return OnHost(path, write) }
+func hostFile(_ context.Context, path string, mode Mode) (*DB, error) { return OnHost(path, mode) }
 
 func TestFilter(t *testing.T) {
 	path := sampleDB(t)
@@ -158,37 +160,37 @@ func TestFilter(t *testing.T) {
 
 func TestRun(t *testing.T) {
 	path := sampleDB(t)
-	run := func(sql string, write bool) (*Grid, error) {
-		return Run(context.Background(), path, sql, write, hostFile)
+	run := func(sql string, mode Mode) (*Grid, error) {
+		return Run(context.Background(), path, sql, mode, hostFile)
 	}
-	if g, err := run("SELECT 1 AS a; -- one\nSELECT id, note FROM telemetry WHERE id < 4", false); err != nil || len(g.Rows) != 3 || g.Total != 3 || g.Columns[1] != "note" || !g.Rows[1][1].Null {
+	if g, err := run("SELECT 1 AS a; -- one\nSELECT id, note FROM telemetry WHERE id < 4", Read); err != nil || len(g.Rows) != 3 || g.Total != 3 || g.Columns[1] != "note" || !g.Rows[1][1].Null {
 		t.Errorf("%+v %v", g, err)
 	}
-	if _, err := run("DELETE FROM telemetry", false); err == nil {
+	if _, err := run("DELETE FROM telemetry", Read); err == nil {
 		t.Error("a file open to read was changed")
 	}
-	g, err := run("CREATE TABLE new(a); INSERT INTO new VALUES (1), (2); UPDATE new SET a = a + 1 WHERE a = 2", true)
+	g, err := run("CREATE TABLE new(a); INSERT INTO new VALUES (1), (2); UPDATE new SET a = a + 1 WHERE a = 2", Write)
 	if err != nil || g.Changed != 3 || len(g.Columns) != 0 {
 		t.Errorf("%+v %v", g, err)
 	}
-	if _, err := run("BEGIN; DELETE FROM new", true); err == nil || !strings.Contains(err.Error(), "COMMIT") {
+	if _, err := run("BEGIN; DELETE FROM new", Write); err == nil || !strings.Contains(err.Error(), "COMMIT") {
 		t.Errorf("a transaction left open: %v", err)
 	}
-	if _, err := run("SELECT 1; SELEC 2", true); err == nil || !strings.Contains(err.Error(), "statement 2") {
+	if _, err := run("SELECT 1; SELEC 2", Write); err == nil || !strings.Contains(err.Error(), "statement 2") {
 		t.Errorf("a wrong statement: %v", err)
 	}
 	if g := openFile(t, path+"/new/-a"); g.Total != 2 || g.Rows[0][0].Text != "3" {
 		t.Errorf("the table has %+v", g.Rows)
 	}
-	if g, err := run("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 12000) SELECT i FROM n", false); err != nil || len(g.Rows) != maxResult || g.Total != 12000 {
+	if g, err := run("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 12000) SELECT i FROM n", Read); err != nil || len(g.Rows) != maxResult || g.Total != 12000 {
 		t.Errorf("many rows: %v", err)
 	}
-	if _, err := Run(context.Background(), path+"x", "SELECT 1", true, hostFile); err == nil {
+	if _, err := Run(context.Background(), path+"x", "SELECT 1", Write, hostFile); err == nil {
 		t.Error("a file that isn't there was made")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if _, err := Run(ctx, path, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n) SELECT count(*) FROM n", false, hostFile); err == nil {
+	if _, err := Run(ctx, path, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n) SELECT count(*) FROM n", Read, hostFile); err == nil {
 		t.Error("an endless statement ended")
 	}
 }
@@ -201,14 +203,14 @@ func TestOnVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer vol.Close()
-	src := func(_ context.Context, p string, write bool) (*DB, error) { return OnVolume(vol, p, write) }
-	if g, err := Run(context.Background(), "sample.db", "DELETE FROM telemetry WHERE id > 10", true, src); err != nil || g.Changed != 240 {
+	src := func(_ context.Context, p string, mode Mode) (*DB, error) { return OnVolume(vol, p, mode) }
+	if g, err := Run(context.Background(), "sample.db", "DELETE FROM telemetry WHERE id > 10", Write, src); err != nil || g.Changed != 240 {
 		t.Fatalf("%+v %v", g, err)
 	}
 	if g := openFile(t, path+"/telemetry"); g.Total != 10 {
 		t.Errorf("%d rows are left", g.Total)
 	}
-	if _, err := Run(context.Background(), path, "PRAGMA journal_mode = WAL", true, hostFile); err != nil {
+	if _, err := Run(context.Background(), path, "PRAGMA journal_mode = WAL", Write, hostFile); err != nil {
 		t.Fatal(err)
 	}
 	if g, err := Open(context.Background(), "sample.db/telemetry", src); err != nil || g.Total != 10 {
@@ -218,7 +220,51 @@ func TestOnVolume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g, err := Open(context.Background(), "x.db/telemetry", func(context.Context, string, bool) (*DB, error) { return InMemory(data) }); err != nil || g.Total != 10 {
+	if g, err := Open(context.Background(), "x.db/telemetry", func(context.Context, string, Mode) (*DB, error) { return InMemory(data) }); err != nil || g.Total != 10 {
 		t.Errorf("a copy in WAL mode: %v", err)
+	}
+}
+
+func TestNew(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	vol, err := hostdir.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vol.Close()
+	onVol := func(_ context.Context, p string, mode Mode) (*DB, error) { return OnVolume(vol, p, mode) }
+	for _, c := range []struct {
+		path string
+		src  Source
+	}{{filepath.Join(dir, "a.db"), hostFile}, {"b.db", onVol}} {
+		if err := New(ctx, c.path, c.src); err != nil {
+			t.Fatalf("%s: %v", c.path, err)
+		}
+		if g, err := Open(ctx, c.path, c.src); err != nil || len(g.Tables) != 0 {
+			t.Errorf("%s: %+v %v", c.path, g, err)
+		}
+		if _, err := Run(ctx, c.path, "CREATE TABLE t(a)", Write, c.src); err != nil {
+			t.Error(err)
+		}
+		if err := New(ctx, c.path, c.src); !errors.Is(err, fs.ErrExist) {
+			t.Errorf("made again: %v", err)
+		}
+		if g, err := Open(ctx, c.path, c.src); err != nil || len(g.Tables) != 1 {
+			t.Errorf("%s: %+v %v", c.path, g, err)
+		}
+	}
+	if err := New(ctx, filepath.Join(dir, "notes.txt"), hostFile); err == nil {
+		t.Error("a database called notes.txt was made")
+	}
+}
+
+func TestWholeCells(t *testing.T) {
+	g, err := Run(context.Background(), sampleDB(t), "SELECT 'a\n  b', 'c', replace(hex(zeroblob(1000)), '0', 'x')", Read, hostFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := g.Rows[0]
+	if r[0].Text != "a b" || r[0].Whole() != "a\n  b" || r[1].Long != "" || r[1].Whole() != "c" || r[2].Whole() != strings.Repeat("x", 2000) || len(r[2].Text) > 300 {
+		t.Errorf("%+v", r)
 	}
 }

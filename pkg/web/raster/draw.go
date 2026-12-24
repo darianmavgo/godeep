@@ -61,17 +61,23 @@ func fillPixels(dst *image.NRGBA, x0, y0, x1, y1 int, c color.NRGBA) {
 		return
 	}
 	a := int(c.A)
-	inv := 255 - a
-	ra, ga, ba := int(c.R)*a, int(c.G)*a, int(c.B)*a
+	inv := 256 - a
+	ra, ga, ba := (int(c.R)*a+127)/255, (int(c.G)*a+127)/255, (int(c.B)*a+127)/255
 	for y := y0; y < y1; y++ {
 		row := dst.Pix[dst.PixOffset(x0, y):dst.PixOffset(x1, y)]
 		for i := 0; i < len(row); i += 4 {
-			row[i] = uint8((ra + int(row[i])*inv) / 255)
-			row[i+1] = uint8((ga + int(row[i+1])*inv) / 255)
-			row[i+2] = uint8((ba + int(row[i+2])*inv) / 255)
+			row[i] = uint8(ra + int(row[i])*inv>>8)
+			row[i+1] = uint8(ga + int(row[i+1])*inv>>8)
+			row[i+2] = uint8(ba + int(row[i+2])*inv>>8)
 			row[i+3] = 255
 		}
 	}
+}
+
+// over is c, as solid as a of 255, over d. It rounds as Skia does: c times a to
+// the nearest, and what is left of d down.
+func over(c uint8, a int, d uint8) uint8 {
+	return uint8((int(c)*a+127)/255 + int(d)*(256-a)>>8)
 }
 
 // DrawImage scales src into r (destination coordinates; dst may be any
@@ -197,10 +203,9 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 				continue
 			}
 			a := int(math.Round(float64(sa) * cov))
-			inv := 255 - a
-			dstRow[off] = uint8((int(srcRow[off])*a + int(dstRow[off])*inv) / 255)
-			dstRow[off+1] = uint8((int(srcRow[off+1])*a + int(dstRow[off+1])*inv) / 255)
-			dstRow[off+2] = uint8((int(srcRow[off+2])*a + int(dstRow[off+2])*inv) / 255)
+			dstRow[off] = over(srcRow[off], a, dstRow[off])
+			dstRow[off+1] = over(srcRow[off+1], a, dstRow[off+1])
+			dstRow[off+2] = over(srcRow[off+2], a, dstRow[off+2])
 			dstRow[off+3] = 255
 		}
 	}
@@ -295,10 +300,9 @@ func FillRoundedRect(dst *image.NRGBA, x, y, w, h float64, radii Radii, c color.
 					row[off+2] = c.B
 					row[off+3] = 255
 				} else if a > 0 {
-					inv := 255 - a
-					row[off] = uint8((int(c.R)*a + int(row[off])*inv) / 255)
-					row[off+1] = uint8((int(c.G)*a + int(row[off+1])*inv) / 255)
-					row[off+2] = uint8((int(c.B)*a + int(row[off+2])*inv) / 255)
+					row[off] = over(c.R, a, row[off])
+					row[off+1] = over(c.G, a, row[off+1])
+					row[off+2] = over(c.B, a, row[off+2])
 					row[off+3] = 255
 				}
 			}
@@ -418,10 +422,9 @@ func StrokeBorder(dst *image.NRGBA, x, y, w, h float64, radii Radii, bw [4]float
 				row[off+2] = c.B
 				row[off+3] = 255
 			} else if a > 0 {
-				inv := 255 - a
-				row[off] = uint8((int(c.R)*a + int(row[off])*inv) / 255)
-				row[off+1] = uint8((int(c.G)*a + int(row[off+1])*inv) / 255)
-				row[off+2] = uint8((int(c.B)*a + int(row[off+2])*inv) / 255)
+				row[off] = over(c.R, a, row[off])
+				row[off+1] = over(c.G, a, row[off+1])
+				row[off+2] = over(c.B, a, row[off+2])
 				row[off+3] = 255
 			}
 		}
@@ -492,10 +495,9 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 					continue
 				}
 				off := (pxi - x0) * 4
-				inv := 255 - a
-				row[off] = uint8((int(c.R)*a + int(row[off])*inv) / 255)
-				row[off+1] = uint8((int(c.G)*a + int(row[off+1])*inv) / 255)
-				row[off+2] = uint8((int(c.B)*a + int(row[off+2])*inv) / 255)
+				row[off] = over(c.R, a, row[off])
+				row[off+1] = over(c.G, a, row[off+1])
+				row[off+2] = over(c.B, a, row[off+2])
 				row[off+3] = 255
 			}
 		}
@@ -568,10 +570,9 @@ func FillBoxShadow(dst *image.NRGBA, x, y, w, h float64, radii Radii, ox, oy, bl
 				continue
 			}
 			off := (pxi - x0) * 4
-			inv := 255 - a
-			row[off] = uint8((int(c.R)*a + int(row[off])*inv) / 255)
-			row[off+1] = uint8((int(c.G)*a + int(row[off+1])*inv) / 255)
-			row[off+2] = uint8((int(c.B)*a + int(row[off+2])*inv) / 255)
+			row[off] = over(c.R, a, row[off])
+			row[off+1] = over(c.G, a, row[off+1])
+			row[off+2] = over(c.B, a, row[off+2])
 			row[off+3] = 255
 		}
 	}

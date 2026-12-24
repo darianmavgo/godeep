@@ -860,6 +860,11 @@ func blendPixel(dst *image.NRGBA, x, y int, c color.NRGBA) {
 		dst.Pix[off], dst.Pix[off+1], dst.Pix[off+2], dst.Pix[off+3] = c.R, c.G, c.B, 255
 		return
 	}
+	if dst.Pix[off+3] == 255 {
+		a := int(c.A)
+		dst.Pix[off], dst.Pix[off+1], dst.Pix[off+2] = over(c.R, a, dst.Pix[off]), over(c.G, a, dst.Pix[off+1]), over(c.B, a, dst.Pix[off+2])
+		return
+	}
 	// What is there may be see-through itself, and its color then counts for less.
 	sa := uint32(c.A)
 	under := uint32(dst.Pix[off+3]) * (255 - sa) / 255

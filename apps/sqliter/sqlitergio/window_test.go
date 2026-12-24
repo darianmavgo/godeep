@@ -67,6 +67,22 @@ func (d *desk) click(x, y float32) {
 	d.settle()
 }
 
+func newDesk(t *testing.T, target string) *desk {
+	th := panel.Theme(rgb(0x2b2d31), rgb(0xe8eaed), rgb(0x00bcd7), nil, nil)
+	d := &desk{t: t, w: New(th, Options{
+		Open: func(ctx context.Context, target string) (*sqliter.Grid, error) {
+			return sqliter.Open(ctx, target, hostFile)
+		},
+		Run: func(ctx context.Context, file, sql string, mode sqliter.Mode) (*sqliter.Grid, error) {
+			return sqliter.Run(ctx, file, sql, mode, hostFile)
+		},
+		New: func(ctx context.Context, file string) error { return sqliter.New(ctx, file, hostFile) },
+		Go:  func(_ string, fn func()) { go fn() },
+	}, target)}
+	t.Cleanup(d.w.Closed)
+	return d
+}
+
 func TestWindow(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "sample.db")
 	conn, err := sqlite3.Open(":memory:")
@@ -84,17 +100,7 @@ func TestWindow(t *testing.T) {
 		VACUUM INTO '` + file + `';`); err != nil {
 		t.Fatal(err)
 	}
-	th := panel.Theme(rgb(0x2b2d31), rgb(0xe8eaed), rgb(0x00bcd7), nil, nil)
-	d := &desk{t: t, w: New(th, Options{
-		Open: func(ctx context.Context, target string) (*sqliter.Grid, error) {
-			return sqliter.Open(ctx, target, hostFile)
-		},
-		Run: func(ctx context.Context, file, sql string, write bool) (*sqliter.Grid, error) {
-			return sqliter.Run(ctx, file, sql, write, hostFile)
-		},
-		Go: func(_ string, fn func()) { go fn() },
-	}, file)}
-	defer d.w.Closed()
+	d := newDesk(t, file)
 	shown := func(want string) {
 		t.Helper()
 		if d.w.err != nil || d.w.grid == nil {
@@ -180,10 +186,20 @@ func TestWindow(t *testing.T) {
 	d.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: f32.Pt(600, 450), Scroll: f32.Pt(500, 0)})
 	d.settle()
 	d.click(600, 450)
+	if g := d.w.result; g.whole.Text() != g.grid.Rows[g.picked][g.cell].Text || g.cell < 2 {
+		t.Errorf("column %d shows %q", g.cell, g.whole.Text())
+	}
 	if d.w.result.x != 500 || d.w.result.picked < 0 {
 		t.Errorf("scrolled by %d, row %d picked", d.w.result.x, d.w.result.picked)
 	}
 	d.shot("sqliter-sql.png")
+	run("SELECT 'first line\n  second' AS note")
+	d.w.result.pick(0, 0)
+	d.settle()
+	if s := d.w.result.whole.Text(); s != "first line\n  second" {
+		t.Errorf("the whole cell is %q", s)
+	}
+	d.shot("sqliter-cell.png")
 	d.w.name("telemetry").Click()
 	d.settle()
 	shown("/telemetry")
@@ -215,8 +231,8 @@ func (d *desk) headerY() float32 {
 	return float32(above) + float32(rowH)/2
 }
 
-func hostFile(_ context.Context, path string, write bool) (*sqliter.DB, error) {
-	return sqliter.OnHost(path, write)
+func hostFile(_ context.Context, path string, mode sqliter.Mode) (*sqliter.DB, error) {
+	return sqliter.OnHost(path, mode)
 }
 
 // shot saves what the window shows, in the directory SQLITER_SHOTS.
@@ -236,5 +252,21 @@ func (d *desk) shot(name string) {
 	defer f.Close()
 	if err := png.Encode(f, img); err != nil {
 		d.t.Fatal(err)
+	}
+}
+
+func TestNewDatabase(t *testing.T) {
+	d := newDesk(t, filepath.ToSlash(filepath.Join(t.TempDir(), "fresh.db")))
+	d.settle()
+	d.shot("sqliter-new.png")
+	d.w.make.Click()
+	d.settle()
+	if d.w.err != nil || d.w.grid == nil || len(d.w.grid.Tables) != 0 {
+		t.Fatalf("%+v %v", d.w.grid, d.w.err)
+	}
+	d.w.open(filepath.ToSlash(filepath.Join(t.TempDir(), "notes.txt")))
+	d.settle()
+	if d.w.canMake() {
+		t.Error("it would make a database called notes.txt")
 	}
 }
