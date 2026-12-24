@@ -612,7 +612,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		if f.page == nil {
 			continue
 		}
-		_, y, _, h, ok := p.Rect(n)
+		x, y, _, h, ok := p.Rect(n)
 		seen := ok && y+h > -100 && y < p.viewportH+100
 		if !seen && now.Sub(f.ticked) < awayFrame {
 			wait = minWait(wait, awayFrame)
@@ -626,6 +626,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		if p.motions.shown {
 			page.ShowMotion()
 		}
+		p.setRoot(n, f, x, y, ok)
 		changed, next, wants := page.Tick()
 		if f.page != page { // what it said made p take the frame away
 			dirty = true

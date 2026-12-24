@@ -252,6 +252,9 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 	if p.sel.stale {
 		p.markSelected()
 	}
+	if p.Runtime == nil { // Tick sees to the others
+		p.lookForLazy()
+	}
 	return p.lastBox
 }
 
@@ -752,6 +755,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	p.tellFonts()
 	p.tellPainted()
 	p.tellShifts()
+	p.lookForLazy()
 	// Run what has arrived, but give the window its frame after tickBudget:
 	// a page that loads can have seconds of tasks waiting.
 	more := false
@@ -780,6 +784,9 @@ drained:
 	p.moving.stale = p.moving.stale || dirty
 	p.seen.stale = p.seen.stale || dirty || p.lastBox != p.seen.box
 	if p.seen.stale && p.watching() { // it is painted now, and looked at then
+		nextWait = 16 * time.Millisecond
+	}
+	if dirty && p.lazy.waiting > 0 && !p.hidden { // something may be near the window then
 		nextWait = 16 * time.Millisecond
 	}
 	if d, ok := p.Runtime.NextTimer(); ok {

@@ -590,6 +590,13 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 	if src == "" || p.fetcher == nil || p.Runtime == nil {
 		return
 	}
+	if p.loadsLater(n, src) {
+		if p.picture(n) != nil {
+			p.dropPicture(n) // of the address before
+			p.boxDirty, p.frameDirty = true, true
+		}
+		return
+	}
 	hold := !p.loaded && !isLazy(n)
 	if hold {
 		p.holdPicture(1)

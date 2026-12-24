@@ -2597,9 +2597,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return false, nil
+	case "loading":
+		if len(a) > 1 {
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				p.lazyChanged(n)
+			}
+		}
+		return nil, nil
 	case "imageSrc":
 		if len(a) > 1 {
 			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				if l, ok := p.lazy.of.find(n); ok && !l.started {
+					return "", nil
+				}
 				return p.imageSrc(n), nil
 			}
 		}
@@ -3296,6 +3306,9 @@ func (p *Page) takeDirty() bool {
 
 func (p *Page) handleIframeResource(n *dom.Node) {
 	if p == nil || n == nil || p.Runtime == nil || p.JSDOM == nil {
+		return
+	}
+	if n.Get("srcdoc") == "" && p.loadsLater(n, strings.TrimSpace(n.Get("src"))) {
 		return
 	}
 	// Nothing else may keep n until it has loaded: its id alone would not. One
