@@ -67,7 +67,7 @@ func (w *Tab) mayGo(reload bool, step func()) bool {
 // they are asked one after another, and the window closes by itself when all have
 // let it go; if the user stays with one, it doesn't.
 func (w *Window) MayClose() bool {
-	if w.closing {
+	if w.leaves {
 		return true
 	}
 	for _, t := range append([]*Tab(nil), w.tabs...) {
@@ -92,7 +92,7 @@ func (w *Window) MayClose() bool {
 		}
 		t.parted = true
 	}
-	w.closing = true
+	w.leaves = true
 	return true
 }
 

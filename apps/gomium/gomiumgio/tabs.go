@@ -41,7 +41,7 @@ type Window struct {
 	cur        int
 	opened     int // tabs opened from the shown one since it was shown
 	pace       pace
-	closing    bool // nothing is against it any more
+	leaves     bool // nothing is against it any more
 	icons      *content.Icons
 	searching  *searchPrefs       // see engine; nil until something is searched for
 	zooms      map[string]float64 // by host, see Zoom
@@ -145,6 +145,7 @@ func (w *Window) Closed() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
 	defer cancel()
 	w.closeTabs(ctx)
+	w.closingAll()
 	for _, t := range w.tabs {
 		t.close()
 	}
@@ -210,11 +211,16 @@ func (w *Window) closeTab(i int) {
 		return
 	}
 	opener, shown := t.seat.Opener(), i == w.cur
+	if len(w.tabs) > 1 { // else the window closes, with its last tab
+		w.closing(t)
+	} else {
+		t.keepPlace()
+	}
 	t.close()
 	delete(w.picks, t)
 	delete(w.closes, t)
 	if len(w.tabs) == 1 {
-		if w.closing = true; w.opt.Close != nil {
+		if w.leaves = true; w.opt.Close != nil {
 			w.opt.Close()
 		}
 		return
@@ -313,7 +319,7 @@ func (w *Window) Frame(gtx layout.Context) {
 
 func (w *Window) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
-	filters := commandKeys(cmdNewTab, cmdPreviousTab)
+	filters := commandKeys(cmdNewTab, cmdCloseWindow)
 	for _, d := range "123456789" {
 		filters = append(filters, key.Filter{Name: key.Name(string(d)), Required: key.ModShortcut})
 	}
@@ -331,8 +337,16 @@ func (w *Window) keys(gtx layout.Context) {
 		switch {
 		case do == cmdNewTab:
 			w.newTab(gtx)
+		case do == cmdNewWindow:
+			w.newWindow()
+		case do == cmdReopen:
+			w.reopen()
 		case do == cmdCloseTab:
 			w.closeTab(w.cur)
+		case do == cmdCloseWindow:
+			if w.opt.Close != nil {
+				w.opt.Close()
+			}
 		case e.Name == key.NameTab && w.ensureFetcher().Mode().Bool(ctrlTabMRU): // with Shift too, as Chromium
 			w.setCur(w.lastTab())
 		case do == cmdNextTab:
@@ -360,6 +374,7 @@ func (w *Window) clicks(gtx layout.Context) {
 		if c := w.picks[t]; c != nil && c.Clicked(gtx) {
 			w.selectTab(i)
 		}
+		w.otherOnTab(gtx, t)
 	}
 }
 

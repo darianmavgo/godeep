@@ -13,7 +13,7 @@ import (
 // chrome/browser/ui/cocoa/accelerators_cocoa.mm and
 // chrome/browser/global_keyboard_shortcuts_mac.mm, else those of
 // chrome/browser/ui/accelerator_table.cc. Left out is what Gomium has not:
-// other windows, closed tabs opened again, downloads, printing, groups of tabs.
+// printing, opening files, groups of tabs.
 
 type command int
 
@@ -40,12 +40,16 @@ const (
 	cmdZoomOut
 	cmdZoomReset
 	cmdHome
+	cmdDownloads
 	cmdSettings
 	// Those of the window, of which no page hears (IsReservedCommandOrKey).
 	cmdNewTab
 	cmdCloseTab
 	cmdNextTab
 	cmdPreviousTab
+	cmdNewWindow
+	cmdReopen
+	cmdCloseWindow
 )
 
 type chord struct {
@@ -87,7 +91,11 @@ var macShortcuts = []keyCommand{
 	{cmdZoomOut, []chord{{cmd, "-"}}},
 	{cmdZoomReset, []chord{{cmd, "0"}}},
 	{cmdHome, []chord{{cmd | shift, "H"}}},
+	{cmdDownloads, []chord{{cmd | shift, "J"}, {cmd | alt, "L"}}},
 	{cmdSettings, []chord{{cmd, ","}}},
+	{cmdNewWindow, []chord{{cmd, "N"}}},
+	{cmdReopen, []chord{{cmd | shift, "T"}}},
+	{cmdCloseWindow, []chord{{cmd | shift, "W"}}},
 	{cmdNewTab, []chord{{cmd, "T"}}},
 	{cmdCloseTab, []chord{{cmd, "W"}}},
 	{cmdNextTab, []chord{{ctrl, key.NameTab}, {cmd | shift, "]"}, {cmd | shift, "}"}, {cmd | alt, key.NameRightArrow}, {ctrl, key.NamePageDown}}},
@@ -115,6 +123,10 @@ var otherShortcuts = []keyCommand{
 	{cmdZoomOut, []chord{{ctrl, "-"}, {ctrl | shift, "-"}}},
 	{cmdZoomReset, []chord{{ctrl, "0"}}},
 	{cmdHome, []chord{{alt, key.NameHome}}},
+	{cmdDownloads, []chord{{ctrl, "J"}}},
+	{cmdNewWindow, []chord{{ctrl, "N"}}},
+	{cmdReopen, []chord{{ctrl | shift, "T"}}},
+	{cmdCloseWindow, []chord{{ctrl | shift, "W"}}},
 	{cmdNewTab, []chord{{ctrl, "T"}}},
 	{cmdCloseTab, []chord{{ctrl, "W"}, {ctrl, key.NameF4}}},
 	{cmdNextTab, []chord{{ctrl, key.NameTab}, {ctrl, key.NamePageDown}}},
@@ -259,6 +271,8 @@ func (w *Tab) command(gtx layout.Context, do command) {
 		w.ResetZoom()
 	case cmdHome:
 		w.navigate(w.win.home(), true)
+	case cmdDownloads:
+		w.win.showOwn(DownloadsURL)
 	case cmdSettings:
 		w.win.openTab(SettingsURL, true)
 	}

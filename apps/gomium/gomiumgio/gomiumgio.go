@@ -92,6 +92,11 @@ type Options struct {
 	Go func(name string, fn func())
 	// Close closes the window.
 	Close func()
+	// NewWindow opens one more window of this browser on target. made, if it is
+	// set, is called with it before its first frame.
+	NewWindow func(target string, made func(*Window))
+	// Files is for the files that are saved; nil: they are only named.
+	Files *FileManager
 }
 
 // Fullscreen is how the window gets the whole screen: Set asks for it, On
@@ -125,7 +130,8 @@ var (
 
 // Tab is one tab's state: its page, history and loads.
 type Tab struct {
-	icon tabIcon
+	icon  tabIcon
+	other tabOther
 
 	viewY    int // where in the window the page begins
 	viewSize image.Point

@@ -161,6 +161,7 @@ func (w *Window) strip(gtx layout.Context) layout.Dimensions {
 		st := op.Offset(image.Pt(x, top)).Push(gtx.Ops)
 		w.tabButton(gtx, w.tabs[i], i == w.cur, image.Pt(tw, h-top))
 		st.Pop()
+		w.tabs[i].other.layout(gtx, image.Rect(x, top, x+tw, h))
 		x += tw
 	}
 	at := image.Pt(min(x+gap, max(0, end-btn-spare)), top)
@@ -484,8 +485,11 @@ func (w *Window) menuEvents(gtx layout.Context) {
 	}
 	if t.menuBtn.Clicked(gtx) {
 		items := []menuItem{
-			{label: "New tab", keys: keysFor(cmdNewTab), act: w.newTab},
-			{label: "History", keys: keysFor(cmdHistory), line: true, act: func(layout.Context) { t.navigate(HistoryURL, true) }},
+			{label: "New &tab", keys: keysFor(cmdNewTab), act: w.newTab},
+			{label: "&New window", keys: keysFor(cmdNewWindow), off: w.opt.NewWindow == nil, act: func(layout.Context) { w.newWindow() }},
+			{label: "&History", keys: keysFor(cmdHistory), line: true, act: func(layout.Context) { t.navigate(HistoryURL, true) }},
+			w.reopenItem(),
+			{label: "&Downloads", keys: keysFor(cmdDownloads), act: func(layout.Context) { w.showOwn(DownloadsURL) }},
 			{label: "Bookmarks", keys: keysFor(cmdBookmarks), act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
 			{label: "Zoom in", keys: keysFor(cmdZoomIn), line: true, act: func(layout.Context) { t.ZoomIn() }},
 			{label: "Zoom out", keys: keysFor(cmdZoomOut), act: func(layout.Context) { t.ZoomOut() }},
