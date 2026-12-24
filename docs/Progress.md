@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-826 capabilities of 150 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+828 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -121,7 +121,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | sandboxed frames | 2026-12-24 05:14 |  |  | A frame in a sandbox can no longer use storage or cookies, and can't send the whole tab elsewhere by window.open, links or forms unless the page lets it. A frame of another site can now send the tab elsewhere by top.location, as in Chrome: once the user has clicked in it. Tested on the PC in the window against local sites; not on the Mac. A form without a target in a sandboxed frame does nothing yet, where Chrome loads the answer in the frame. |
 | scroll anchoring | 2026-12-23 21:24 |  |  | late banners and pictures above the window no longer push what is in it, same offsets as Chrome in 7 steps; meant for Wikipedia #Concurrency on the Mac, which I could not reproduce on Windows; hosted only so far |
 | selecting text on a page | 2026-12-23 20:13 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: drag, double-click a word, triple-click a paragraph and Cmd+A select the right text, and getSelection agrees. Not tried there: Shift+click, and pasting copied page text. |
-| service workers and caches are kept | 2026-12-24 09:34 | n/a |  | What sites install (service workers with their scripts) and put in caches stays in godeep.db when Gomium is closed: tables web_service_workers, web_caches, web_cache_entries, with room for the site of the page around a frame. All sites together have 256 MB; when that is full, the sites used longest ago that have no page open lose theirs, and one second after a page comes its worker is looked at for a new version, as in Chrome. 0.35 ms for each file of 50 kB put, 3 ms read, on the PC. Host tests, also that every older database opens; not run on the Mac. Left: a page opened in a tab does not come from its service worker, only what it loads and its frames do; Chrome's limit is a share of the disk. |
+| service workers and caches are kept | 2026-12-24 09:45 | n/a |  | What sites install (service workers with their scripts) and put in caches stays in godeep.db when Gomium is closed: tables web_service_workers, web_caches, web_cache_entries, with room for the site of the page around a frame. All sites together have 256 MB; when that is full, the sites used longest ago that have no page open lose theirs, and one second after a page comes its worker is looked at for a new version, as in Chrome. 0.35 ms for each file of 50 kB put, 3 ms read, on the PC. Host tests, also that every older database opens; not run on the Mac. Left: a page opened in a tab does not come from its service worker, only what it loads and its frames do; Chrome's limit is a share of the disk. |
 | shadow DOM styles and slots | 2026-12-23 19:24 |  |  | Shadow trees style their host, slots and parts, templates with shadowrootmode become shadow trees, and their pictures load with the page. MDN pages show their article and closed menus. Compared with Chrome on Windows; not run on the Mac. Left: exportparts, event retargeting |
 | sign-in forms that swap in place | 2026-12-23 18:29 | n/a |  | On the Mac (c10a0f20) Google's page takes letters typed while it loads, and its logo, field and Next look right after a reload. Still broken there: after 'Use another account' the page stays dimmed halfway through its change and takes no letters, three times of three, with no console errors. The keyboard follows a field that a page's script focuses later, and leaves one it blurs or removes. Clicks and keys on a page still loading are kept for it. Needs that fix and a real sign-in |
 | sign-in log | 2026-12-24 07:59 | n/a |  | gomium --signin-log prints what happened at the last sign-ins at Google and Facebook, from godeep.db: each request with its status and where it leads, each address of the page, console errors, which known message the page showed, the name Gomium gave and whether a program drove the window. Without anything private: no cookies, headers, bodies, names, mail addresses or codes, and of an address only the host, the path and five parameters that tell the step; the last 600 steps. Tested on a local site. Not run on Parallels or the Mac, nor with a real sign-in, which needs a person. |
@@ -130,7 +130,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | sticky at the bottom | 2026-12-23 20:52 |  |  | position: sticky with bottom in the window, held by its container (TestStickyBottom); BBC's subscribe bar shows, and its frame opens before it has a height. Not seen on Parallels or the Mac |
 | svg icons and css masks | 2026-12-23 19:24 |  | 2026-12-23 19:37 | On the Mac the icons and arrows on pkg.go.dev, Wikipedia, w3schools and MDN show. Line ends, joins, dashes, fill rules, gradients, style rules inside an svg, and mask with size, place, repeat and gradients are drawn as in Chrome, compared on test pages on Windows; Left: mask elements, several masks |
 | tabs | 2026-12-10 14:31 |  |  | The Gomium window has a tab strip (gomiumgio/tabs.go): every tab has its own page, history and loads, and tabs in the back keep loading. ⌘T, ⌘W (the last tab closes the window), ⌃Tab/⌃⇧Tab, ⌘1-9, ⌘-click and ⌘⇧-click on links; new tabs go in Chromium's order. Tested by TestTabs (cpurender) and by tests/web TestWebTabs, a window of 3 live sites on Linux. Not run on Parallels or the Mac yet; keys and clicks have not been driven by a real pointer. |
-| tabs share a site | 2026-12-24 09:34 | n/a |  | The tabs of a window share BroadcastChannel, IndexedDB connections, caches and service workers. Before, each page had its own, so one tab never heard another over BroadcastChannel; window.opener worked already. Host test in the window's code; not run on the Mac. |
+| tabs share a site | 2026-12-24 09:45 | n/a |  | The tabs of a window share BroadcastChannel, IndexedDB connections, caches and service workers. Before, each page had its own, so one tab never heard another over BroadcastChannel; window.opener worked already. Host test in the window's code; not run on the Mac. |
 | text after a script waits for it | 2026-12-24 02:35 |  |  | What follows a script that the parser waits for comes into the document when that script has run, piece by piece, as in Chromium: scripts, MutationObservers and custom elements on two test pages see the same steps as in Chromium 156. A load stopped at such a script leaves out the rest. A page that has no body yet leaves the one before it on the screen for up to half a second. Two texts that a removed script leaves next to each other are not joined. Not seen on the Mac. |
 | text fields: caret, selection and editing | 2026-12-23 20:35 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: typing in the middle of a word, arrows, Home, End, Shift to select, Option+arrow by words, Cmd+Left/Right, Cmd+A, C, X, V, Z and Shift+Cmd+Z work, and a long value scrolls with the caret. Fault: Cmd+Up and Cmd+Down do nothing in a text area. |
 | transition and animation events (sign-in views that slide) | 2026-12-23 18:54 | n/a | 2026-12-23 18:58 | On the Mac Google's 'Use another account' now finishes: undimmed within 3 s of the click, and typed letters show without a reload; it stuck three times of three before. Pages get transitionrun, transitionstart, transitionend, transitioncancel and the animation events when Chrome would send them, also under their webkit names, though Gomium still shows the end state at once. Left: a real sign-in, animationiteration, transitions of ::before and ::after, drawing the motion itself |
@@ -1489,6 +1489,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | hardware media bridge (Camera/Mic/Speakers/VideoSink) | 2026-12-20 22:46 |  |  | Added capability interfaces (CameraSource, MicSource, AudioSink, VideoSink) matching drivers/apple/{isp,aop,macaudio} and pkg/web/playback plus supervised MediaBridge (NV12/YUV->NRGBA, 3-ch downmix, 48k<->8k resample, G.711 u-law, VP8 RTP depacketizer, AudioRing, Manager.BindMedia, zero bare go); 5x host tests, nofakes, go vet, and applem1 build pass; pending live native call test |
 
+## `pkg/web/wire`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Requests as Chromium sends them | 2026-12-24 08:58 |  |  | In the image, but switched off (connection.sender go) until it has been tried on saved sites. Headers in Chromium 159's order and letters over HTTP/1 and HTTP/2; HTTP/2's settings, windows, header compression, weights and dependencies are its own. Go's net/http still does the work, and certificates, names, old protocols and header sizes are refused as before (tested, with cancels, resets, GOAWAY, proxies, large bodies). Left: TLS hello, https through a proxy keeps Go's order, hints after a redirect. |
+
 ## `pkg/webm`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1520,6 +1526,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | pure-Go anylinuxfs CLI + macOS NFSv3 mounter | 2026-12-20 11:14 |  |  | Removed generated FAT32/GPT disk image tests (makeTestFAT32, block.MakeGPT, TestCLIBrowseAndCopyRealFAT32AndGPT); pure-logic plist/probe/alignment/socket tests pass -count=50. Not tested against a real FAT32/GPT/Linux partition; needs real macOS diskutil/device run |
+
+## `tools/modecheck`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Only Chrome 159.0.8154.113 | 2026-12-24 09:12 |  |  | FindChrome takes that version and no other, first a copy kept for tests; the table isn't written from another version. |
 
 ## `tools/nofakes`
 
