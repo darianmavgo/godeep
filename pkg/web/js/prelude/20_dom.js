@@ -1008,24 +1008,43 @@
     styleNames.set(d, d);
     if (c.startsWith("webkit")) styleNames.set("W" + c.slice(1), d); // WebkitTransform
   }
+  const canons = new Map(); // what a script called properties -> what they are called
   const styleProp = (n) => {
-    n = String(n).trim();
-    return n.startsWith("--") ? n : __cssom("canon", n);
+    let p = canons.get(n);
+    if (p !== undefined) return p;
+    const s = String(n).trim();
+    p = s.startsWith("--") ? s : __cssom("canon", s);
+    if (typeof n === "string" && p && canons.size < 2000) canons.set(n, p);
+    return p;
+  };
+  const declText = (d) => {
+    let s = "";
+    for (let i = 0; i < d.length; i++) { const e = d[i]; s += (i ? " " : "") + e[0] + ": " + e[1] + (e[2] ? " !important;" : ";"); }
+    return s;
   };
   class CSSStyleDeclaration {
     constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); }
     _src() { return this._el ? this._el.getAttribute("style") || "" : this._text; }
+    // _decls are the declarations, for reading only: a change is made in a copy
+    // of the list and with new declarations.
     _decls() {
-      const s = this._src();
-      if (!this._cache || this._cache.src !== s) this._cache = { src: s, decls: s ? __cssom("parse", s) : [] };
-      return this._cache.decls.map((d) => d.slice());
+      const s = this._src(), c = this._cache;
+      if (c && c.src === s) return c.decls;
+      const decls = s ? __cssom("parse", s) : [];
+      this._cache = { src: s, decls };
+      return decls;
+    }
+    _at(p) {
+      const l = this._decls();
+      for (let i = 0; i < l.length; i++) if (l[i][0] === p) return i;
+      return -1;
     }
     _write(d) {
-      const s = d.map(([n, v, p]) => n + ": " + v + (p ? " !important" : "") + ";").join(" ");
+      const s = declText(d);
       if (this._el) setAttr(this._el, "style", s); else this._text = s;
       this._cache = { src: s, decls: d };
     }
-    get cssText() { return this._decls().map(([n, v, p]) => n + ": " + v + (p ? " !important" : "") + ";").join(" "); }
+    get cssText() { return declText(this._decls()); }
     set cssText(v) {
       const d = __cssom("parse", v === null ? "" : String(v));
       if (!d.length && this._el) { setAttr(this._el, "style", ""); this._cache = null; return; }
@@ -1037,8 +1056,8 @@
     getPropertyValue(n) {
       const p = styleProp(n);
       if (!p) return "";
-      const d = this._decls().find((x) => x[0] === p);
-      return d ? d[1] : longhandFromShorthand(this, p);
+      const i = this._at(p);
+      return i >= 0 ? this._decls()[i][1] : longhandFromShorthand(this, p);
     }
     getPropertyPriority(n) { const p = styleProp(n); const d = p && this._decls().find((x) => x[0] === p); return d ? d[2] : ""; }
     setProperty(n, v, prio = "") {
@@ -1050,8 +1069,7 @@
       if (prio !== "" && prio !== "important") return;
       const val = __cssom("value", p, v);
       if (val === null || val === undefined) return; // invalid: ignored, as in browsers
-      const d = this._decls();
-      const i = d.findIndex((x) => x[0] === p);
+      const i = this._at(p), d = this._decls().slice();
       const e = [p, val, prio];
       if (i >= 0) d[i] = e; else d.push(e);
       this._write(d);
@@ -1059,9 +1077,9 @@
     removeProperty(n) {
       const p = styleProp(n);
       if (!p) return "";
-      const d = this._decls();
-      const i = d.findIndex((x) => x[0] === p);
+      const i = this._at(p);
       if (i < 0) return "";
+      const d = this._decls().slice();
       const old = d[i][1];
       d.splice(i, 1);
       this._write(d);
