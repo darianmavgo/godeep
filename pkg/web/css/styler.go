@@ -767,6 +767,25 @@ func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 	}
 }
 
+// Beneath is the style n has where it is shown a second time, in an element with
+// the style parent, by an svg <use>. The rules are those for its own place.
+func (s *Styler) Beneath(n *dom.Node, parent *Style) *Style {
+	in := s.of(n)
+	if in == nil {
+		return nil
+	}
+	rec := in.rec(n)
+	if rec == nil {
+		return nil
+	}
+	for up := n.Parent; up != nil; up = up.Parent {
+		in.filter.add(up, 1)
+		defer in.filter.add(up, ^uint16(0))
+	}
+	as := *rec // what it depends on where it is stays noted
+	return in.compute(n, &as, parent, false)
+}
+
 func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *Style {
 	f := &s.rs.feat
 	if fresh {

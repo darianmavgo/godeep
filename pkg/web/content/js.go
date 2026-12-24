@@ -791,8 +791,8 @@ func svgOwnStyle(text string, st *css.Style) string {
 }
 
 // serializeSVGWithUses writes n as a document of its own, with what the page's
-// styles make of its shapes.
-func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style) string {
+// styles make of its shapes. beneath is css.Styler.Beneath, for what a <use> shows.
+func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style, beneath func(n *dom.Node, parent *css.Style) *css.Style) string {
 	var b strings.Builder
 	attr := func(name, value string) {
 		b.WriteByte(' ')
@@ -801,8 +801,30 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 		b.WriteString(strings.ReplaceAll(value, `"`, "&quot;"))
 		b.WriteByte('"')
 	}
-	var write func(cur *dom.Node, depth int, used bool)
-	write = func(cur *dom.Node, depth int, used bool) {
+	// look writes what st, the style of cur, sets apart from what it inherits.
+	look := func(cur *dom.Node, st, above *css.Style) {
+		var from *css.SVGStyle
+		if above != nil {
+			from = above.SVG
+		}
+		st.SVG.Each(func(name, v string) {
+			ink := v == "currentcolor" && above != nil && st.Color != above.Color
+			if cur != n && v == from.Get(name) && cur.Get(name) == "" && !ink {
+				return // it inherits it
+			}
+			if root := styles[n]; v == "currentcolor" && root != nil && st.Color != root.Color {
+				v = fmt.Sprintf("rgba(%d,%d,%d,%g)", st.Color.R, st.Color.G, st.Color.B, float64(st.Color.A)/255)
+			}
+			attr(name, v)
+		})
+		if cur != n && st.Opacity != 1 {
+			attr("opacity", strconv.FormatFloat(st.Opacity, 'g', -1, 64))
+		}
+	}
+	// user is the <use> that shows an <svg> or a <symbol>, which goes by its size.
+	// parent is the style of what cur is in there, nil if cur is where it stands.
+	var write func(cur *dom.Node, depth int, user *dom.Node, parent *css.Style)
+	write = func(cur *dom.Node, depth int, user *dom.Node, parent *css.Style) {
 		if cur == nil || depth > 8 {
 			return
 		}
@@ -811,8 +833,15 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 			b.WriteString(cur.Text)
 			return
 		case dom.TypeElement:
-			st := styles[cur]
-			if cur != n && st != nil && st.Display == "none" && cur.Tag != "defs" && cur.Tag != "symbol" && !used {
+			st, above := styles[cur], parent
+			if parent != nil {
+				if as := beneath(cur, parent); as != nil {
+					st = as
+				}
+			} else {
+				above = styles[cur.Parent]
+			}
+			if cur != n && user == nil && st != nil && st.Display == "none" && cur.Tag != "defs" && cur.Tag != "symbol" {
 				return
 			}
 			if cur.Tag == "use" {
@@ -826,25 +855,36 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 						if x, y := cur.Get("x"), cur.Get("y"); x != "" || y != "" {
 							tr += " translate(" + cmp.Or(x, "0") + "," + cmp.Or(y, "0") + ")"
 						}
+						b.WriteString("<g")
 						if tr != "" {
-							b.WriteString("<g")
 							attr("transform", tr)
-							b.WriteByte('>')
-							defer b.WriteString("</g>")
 						}
-						if target.Tag == "symbol" {
-							for _, ch := range target.Children {
-								write(ch, depth+1, true)
-							}
+						in := st
+						if st != nil {
+							look(cur, st, above)
 						} else {
-							write(target, depth+1, true)
+							in = styles[n]
 						}
+						b.WriteByte('>')
+						write(target, depth+1, cur, in)
+						b.WriteString("</g>")
 					}
 				}
 				return
 			}
+			tag := cur.Tag
+			if user != nil && tag == "symbol" {
+				tag = "svg"
+			}
 			b.WriteByte('<')
-			b.WriteString(cur.Tag)
+			b.WriteString(tag)
+			if user != nil && tag == "svg" {
+				for _, k := range [2]string{"width", "height"} {
+					if v := cmp.Or(user.Get(k), cur.Get(k)); v != "" && (user.HasAttr(k) || cur.Tag == "svg") {
+						attr(k, v)
+					}
+				}
+			}
 			// If this is the root <svg> without a viewBox and contains a <use> pointing
 			// to a <symbol viewBox="...">, inherit that viewBox.
 			if cur == n && cur.Get("viewbox") == "" && cur.Get("viewBox") == "" {
@@ -854,7 +894,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 						if ch.Type != dom.TypeElement {
 							continue
 						}
-						if ch.Tag == "use" {
+						if ch.Tag == "use" && !ch.HasAttr("width") && !ch.HasAttr("height") {
 							h := ch.Get("href")
 							if h == "" {
 								h = ch.Get("xlink:href")
@@ -890,6 +930,9 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				if k == "opacity" && st != nil && st.Opacity != 1 && cur != n {
 					continue // a rule or an animation says otherwise
 				}
+				if user != nil && tag == "svg" && (k == "width" || k == "height") {
+					continue // written above
+				}
 				if st != nil && svgTag(cur.Tag) == "text" && strings.HasPrefix(k, "font-") {
 					continue // written below
 				}
@@ -902,19 +945,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				}
 			}
 			if st != nil {
-				var above *css.SVGStyle
-				if p := styles[cur.Parent]; p != nil && cur != n {
-					above = p.SVG
-				}
-				st.SVG.Each(func(name, v string) {
-					if cur != n && v == above.Get(name) && cur.Get(name) == "" {
-						return // it inherits it, in a <use> maybe from elsewhere
-					}
-					if root := styles[n]; v == "currentcolor" && !used && root != nil && st.Color != root.Color {
-						v = fmt.Sprintf("rgba(%d,%d,%d,%g)", st.Color.R, st.Color.G, st.Color.B, float64(st.Color.A)/255)
-					}
-					attr(name, v)
-				})
+				look(cur, st, above)
 				if cur != n && st.Transform != "" {
 					w, h := viewBoxSize(n)
 					if m, ok := st.TransformMatrix(w, h); ok {
@@ -931,20 +962,21 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 					attr("font-weight", strconv.Itoa(st.FontWeight))
 					attr("font-style", st.FontStyle)
 				}
-				if cur != n && st.Opacity != 1 {
-					attr("opacity", strconv.FormatFloat(st.Opacity, 'g', -1, 64))
-				}
 			}
 			b.WriteByte('>')
 			for _, ch := range cur.Children {
-				write(ch, depth+1, used)
+				var in *css.Style
+				if parent != nil {
+					in = st
+				}
+				write(ch, depth+1, nil, in)
 			}
 			b.WriteString("</")
-			b.WriteString(cur.Tag)
+			b.WriteString(tag)
 			b.WriteByte('>')
 		}
 	}
-	write(n, 0, false)
+	write(n, 0, nil, nil)
 	return b.String()
 }
 
@@ -1105,7 +1137,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	if uses {
 		of = defs()
 	}
-	markup := serializeSVGWithUses(n, of, p.Styles)
+	markup := serializeSVGWithUses(n, of, p.Styles, p.styler.Beneath)
 	if uses {
 		seen.hash = maphash.String(svgSeed, markup)
 		if p.svgCache[n] == seen {
