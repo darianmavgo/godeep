@@ -1984,7 +1984,14 @@
     complete: { get() { return !this.getAttribute("src") && !this.getAttribute("srcset") || __host("imageSize", this[ID]) !== null; } },
     currentSrc: { get() { const s = __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
   });
-  Img.prototype.decode = function () { return Promise.resolve(); };
+  Img.prototype.decode = function () {
+    return new Promise((yes, no) => {
+      const end = () => { if (__host("imageSize", this[ID])?.[0]) yes(); else no(new DOMException("The source image cannot be decoded.", "EncodingError")); };
+      if (this.complete) { end(); return; }
+      this.addEventListener("load", end, { once: true });
+      this.addEventListener("error", end, { once: true });
+    });
+  };
   define(g, "Image", function Image(w, h) {
     const img = g.document.createElement("img");
     if (w !== undefined) img.width = w;

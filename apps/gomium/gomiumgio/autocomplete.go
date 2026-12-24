@@ -2,9 +2,9 @@ package gomiumgio
 
 import (
 	"image"
+	"image/color"
 	"strings"
 
-	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -18,11 +18,8 @@ import (
 
 const maxAutocompleteItems = 6
 
-// The sizes of a suggestion's two lines.
-const (
-	suggestionTitle   = unit.Sp(12)
-	suggestionAddress = unit.Sp(10.5)
-)
+// suggestionH is the height of a suggestion: one line, as in Chrome.
+const suggestionH = unit.Dp(40)
 
 type suggestionKind int
 
@@ -216,16 +213,6 @@ func (w *Tab) handleAutocompleteClicks(gtx layout.Context) {
 	}
 }
 
-// suggestionHeight is what the two lines of a suggestion need, which depends on
-// the fonts there are.
-func (w *Tab) suggestionHeight(gtx layout.Context) int {
-	m := op.Record(gtx.Ops)
-	title := w.text(gtx, "Ág", sans, suggestionTitle, w.pal.ink, font.Medium)
-	address := w.text(gtx, "Ág", mono, suggestionAddress, w.pal.accent, font.Normal)
-	m.Stop()
-	return max(gtx.Dp(38), title.Size.Y+address.Size.Y+2*gtx.Dp(3))
-}
-
 // autocompleteOverlay renders the floating URL suggestion dropdown just below
 // the address bar.
 func (w *Tab) autocompleteOverlay(gtx layout.Context) {
@@ -241,7 +228,7 @@ func (w *Tab) autocompleteOverlay(gtx layout.Context) {
 	if x+dropW > gtx.Constraints.Max.X-gtx.Dp(8) {
 		dropW = max(gtx.Dp(180), gtx.Constraints.Max.X-gtx.Dp(8)-x)
 	}
-	rowPx := w.suggestionHeight(gtx)
+	rowPx := gtx.Dp(suggestionH)
 	padY := gtx.Dp(4)
 	dropH := len(w.ac.items)*rowPx + 2*padY
 	y := gtx.Dp(barH) + gtx.Dp(2)
@@ -276,37 +263,31 @@ func (w *Tab) autocompleteOverlay(gtx layout.Context) {
 				w.rounded(gtx, rowSz, w.pal.chosen)
 			}
 			pointer.CursorPointer.Add(gtx.Ops)
-			layout.Inset{Left: 8, Right: 8, Top: 3, Bottom: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				glyph := "•"
-				glyphCol := w.pal.dim
-				if item.Kind == suggestBookmark {
-					glyph = "★"
-					glyphCol = rgb(0xf5c542)
-				}
-				title := strings.TrimSpace(item.Title)
-				if title == "" {
-					title = item.URL
-				}
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return w.text(gtx, glyph, sans, 13, glyphCol, font.Normal)
-						})
-					}),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return w.text(gtx, title, sans, suggestionTitle, w.pal.ink, font.Medium)
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return w.text(gtx, item.URL, mono, suggestionAddress, w.pal.accent, font.Normal)
-							}),
-						)
-					}),
-				)
-			})
+			w.suggestion(gtx, item, rowSz)
 			return layout.Dimensions{Size: rowSz}
 		})
 		rst.Pop()
 	}
+}
+
+// suggestion draws one row: the page's title, then its address, which start
+// under the text of the address field.
+func (w *Tab) suggestion(gtx layout.Context, item urlSuggestion, sz image.Point) {
+	icon, col := "history", w.pal.dim
+	if item.Kind == suggestBookmark {
+		icon, col = "starred", w.pal.accent
+	}
+	drawIcon(gtx, icon, image.Pt(gtx.Dp(13), sz.Y/2), gtx.Dp(16), col)
+	r := image.Rect(gtx.Dp(33), 0, sz.X-gtx.Dp(8), sz.Y)
+	put := func(s string, c color.NRGBA) {
+		if r.Min.X < r.Max.X {
+			w.win.labelMid(gtx, s, addressSize, c, r)
+			r.Min.X += w.win.labelWidth(gtx, s, addressSize)
+		}
+	}
+	if title := strings.TrimSpace(item.Title); title != "" {
+		put(title, w.pal.ink)
+		put(" - ", w.pal.dim)
+	}
+	put(item.URL, w.pal.link)
 }

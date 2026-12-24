@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strings"
 	"time"
 	"unicode"
 
@@ -277,5 +278,45 @@ func (w *Tab) addressNow() string {
 func (w *Tab) sentOn() {
 	if !w.byPage || !w.omni.focused {
 		w.typed = false
+	}
+}
+
+// shownAddress is how the address of the page is written while nobody works on
+// it: as in Chrome without https:// and www., the site apart from what follows
+// it, which is dimmed. It is "" when the field shows its text as it is. That
+// http:// stays is how a page that isn't encrypted is told apart.
+func (w *Tab) shownAddress(focused bool) (host, rest string) {
+	if focused || w.typed {
+		return "", ""
+	}
+	s := w.bar.Text()
+	after, secure := strings.CutPrefix(s, "https://")
+	if secure {
+		after = strings.TrimPrefix(after, "www.")
+	} else if after, secure = strings.CutPrefix(s, "http://"); !secure {
+		return "", ""
+	}
+	n := strings.IndexAny(after, "/?#")
+	if n < 0 {
+		n = len(after)
+	}
+	if n == 0 || strings.Contains(after[:n], "@") {
+		return "", ""
+	}
+	if after[n:] == "/" {
+		after = after[:n]
+	}
+	if strings.HasPrefix(s, "http://") {
+		after, n = "http://"+after, n+len("http://")
+	}
+	return after[:n], after[n:]
+}
+
+// restingAddress draws shownAddress in r.
+func (w *Tab) restingAddress(gtx layout.Context, host, rest string, r image.Rectangle) {
+	w.win.labelMid(gtx, host, addressSize, w.pal.ink, r)
+	r.Min.X += w.win.labelWidth(gtx, host, addressSize)
+	if rest != "" && r.Min.X < r.Max.X {
+		w.win.labelMid(gtx, rest, addressSize, w.pal.dim, r)
 	}
 }
