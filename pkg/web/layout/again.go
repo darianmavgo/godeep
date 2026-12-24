@@ -136,8 +136,9 @@ type found struct {
 
 // Again brings root, the layout of a page, up to date after only the styles of
 // the elements in changed have changed. It returns the boxes that it laid out
-// again. If ok is false the page needs another layout, and root is of no use.
-func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, focused *dom.Node, changed []css.Move) (parts []*Box, ok bool) {
+// again; before is told of each while it is as it was. If ok is false the page
+// needs another layout, and root is of no use.
+func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, focused *dom.Node, changed []css.Move, before func(*Box)) (parts []*Box, ok bool) {
 	if root == nil || root.known == nil || len(changed) > 256 {
 		return nil, false
 	}
@@ -184,6 +185,7 @@ next:
 			if spent += f.size; spent > all/2 {
 				return nil, false // another layout is as cheap
 			}
+			before(f.box)
 			e := newEngine(m.doc, styles, replaced, fonts, m.viewport, focused)
 			if e.again(f.box, m) {
 				done[n] = true

@@ -58,6 +58,11 @@ type Index struct {
 	movers map[*dom.Node]*mover // what moves the boxes that don't stay put
 	turned map[*dom.Node]*turning
 	pseudo map[pseudoOf]*dom.Node // the nodes of those with a box
+
+	split map[*dom.Node]bool // those with more than one box
+	stay  []*dom.Node        // those that are movers
+
+	Backdrops bool // there are boxes that change the look of what is behind them
 }
 
 // pseudoOf is a pseudo-element, tag, of an element.
@@ -96,10 +101,21 @@ func NewIndex(root *Box) *Index {
 		}
 		if b.Pinned || b.sticks() {
 			in = &mover{b, in, span}
+			ix.stay = append(ix.stay, b.Node)
 		}
 		span = b.Holds(0, span)
 		if b.Node != nil {
-			if _, dup := ix.boxes[b.Node]; !dup {
+			if b.Style != nil && b.Style.Backdrop != nil {
+				ix.Backdrops = true
+			}
+			if of, dup := ix.boxes[b.Node]; dup {
+				if !b.Anon && !of.Anon {
+					if ix.split == nil {
+						ix.split = map[*dom.Node]bool{}
+					}
+					ix.split[b.Node] = true
+				}
+			} else {
 				ix.boxes[b.Node] = b
 				if strings.HasPrefix(b.Node.Tag, "::") {
 					ix.pseudo[pseudoOf{b.Node.Parent, b.Node.Tag}] = b.Node
@@ -144,6 +160,22 @@ func NewIndex(root *Box) *Index {
 	}
 	walk(root, nil, Endless)
 	return ix
+}
+
+// Whole is Box, but nil too if target has more than one, as in columns, or if
+// something in it stays in the window while the rest scrolls.
+func (ix *Index) Whole(target *dom.Node) *Box {
+	if ix.split[target] {
+		return nil
+	}
+	for _, n := range ix.stay {
+		for n != nil {
+			if n = n.Up(); n == target {
+				return nil
+			}
+		}
+	}
+	return ix.boxes[target]
 }
 
 // Box is the box target generated, nil if it is inline or not displayed.

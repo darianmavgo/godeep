@@ -224,6 +224,7 @@ type Page struct {
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
+	shifted             float64 // TakeShift
 	svgCache            map[*dom.Node]svgState
 	lastBox             *layout.Box
 	lastWidth           float64
