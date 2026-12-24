@@ -83,6 +83,7 @@ func (p *Page) startWorker(s workerSource) int {
 		p.post(func() { p.workerFailed(id) })
 		return id
 	}
+	p.logWorker("asked for", s.url, "")
 	w := &worker{shared: s.kind == "shared", name: s.name, module: s.module, url: s.url, hub: hub, users: map[*Page]int{p: id}}
 	if w.shared {
 		w.key = p.origin + "\n" + s.url + "\n" + s.name
@@ -150,6 +151,7 @@ func (p *Page) startWorker(s workerSource) int {
 			if src, err = w.fetch(host, req); err != nil {
 				if w.ctx.Err() == nil {
 					host.AddConsole("error", fmt.Sprintf("Failed to load the worker script %s: %v", s.url, err))
+					host.logWorker("not loaded", s.url, err.Error())
 				}
 				w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
 				return
@@ -157,6 +159,7 @@ func (p *Page) startWorker(s workerSource) int {
 		}
 		if err := w.run(sub, src, loaded); err != nil && w.ctx.Err() == nil {
 			host.AddConsole("error", "worker: "+err.Error())
+			host.logWorker("failed", s.url, err.Error())
 		}
 	})
 	return id
@@ -273,6 +276,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		return err
 	}
 	rt.HideSecure()
+	sub.logWorker("runs", w.url, "")
 	sub.ensureModuleLoader()
 	src = strings.TrimPrefix(src, "\uFEFF")
 	if w.module {

@@ -27,7 +27,8 @@ func (r *Runtime) initBridge() {
 		if o := arg(a, 1); o.Kind() == value.KindObject {
 			over = o.Obj()
 		}
-		v, _ := r.v8iso.NewFront(arg(a, 0), over)
+		v, f := r.v8iso.NewFront(arg(a, 0), over)
+		f.Tag = int(arg(a, 2).ToInt32())
 		return v, nil
 	})
 	r.v8iso.RegisterHostFunc("__aim", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
@@ -35,6 +36,14 @@ func (r *Runtime) initBridge() {
 			f.Aim(arg(a, 1))
 		}
 		return value.Undefined(), nil
+	})
+	// __near(id) is the window with that number in the tab, if its scripts and
+	// those of this page can use each other; see Runtime.Near.
+	r.v8iso.RegisterHostFunc("__near", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if r.Near == nil {
+			return value.Undefined(), nil
+		}
+		return r.meet(r.Near(int(arg(a, 0).ToInt32()))), nil
 	})
 	r.v8iso.RegisterHostFunc("__isFar", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		return value.FromBool(v8.IsFar(arg(a, 0))), nil
@@ -105,6 +114,43 @@ func (r *Runtime) internal(ctx context.Context, name string, args ...value.Value
 	}
 	f, _ := r.internalVal.Obj().Get(name)
 	return r.v8iso.Call(ctx, f, value.Undefined(), args)
+}
+
+// met is the bridge to the page of another frame. side is what this page is there.
+type met struct {
+	*v8.Bridge
+	side int
+}
+
+// meet returns the window of other as the scripts of r see it, or undefined if
+// other is nil. Both run on this goroutine from now on.
+func (r *Runtime) meet(other *Runtime) value.Value {
+	if other == nil || other == r || !other.hasInternal {
+		return value.Undefined()
+	}
+	m, ok := r.met[other]
+	if !ok {
+		br := v8.NewBridge(r.v8iso, other.v8iso)
+		m = met{br, 0}
+		for _, x := range []struct {
+			at, to *Runtime
+			side   int
+		}{{r, other, 0}, {other, r, 1}} {
+			if x.at.met == nil {
+				x.at.met = map[*Runtime]met{}
+			}
+			x.at.met[x.to] = met{br, x.side}
+		}
+	}
+	return m.Into(m.side, value.FromObject(other.v8iso.Global()))
+}
+
+// part forgets the pages that r has met.
+func (r *Runtime) part() {
+	for other := range r.met {
+		delete(other.met, r)
+	}
+	r.met = nil
 }
 
 // farNode is a node of a frame as the scripts of the outer page see it, or
@@ -182,6 +228,18 @@ func Connect(outer, inner *DOM, el *dom.Node) (*Bridge, error) {
 		}
 	}
 	br.Arg, br.Lend = br.adopt, br.lend
+	br.Window = func(to, tag int, v value.Value) value.Value {
+		r := a
+		if to == 1 {
+			r = b
+		}
+		ctx, cancel := r.taskCtx()
+		defer cancel()
+		if w, err := r.internal(ctx, "__windowNo", value.Smi(int32(tag)), v); err == nil && w.IsObject() {
+			return w
+		}
+		return v
+	}
 	outer.bridges = append(outer.bridges, br)
 	return br, nil
 }

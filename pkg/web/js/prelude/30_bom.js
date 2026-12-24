@@ -2594,9 +2594,13 @@
       focus() { host("windowShow", id); },
       blur() {},
     };
+    // While it shows another site it is as any window of one.
+    const away = () => host("windowAt", id) === false;
+    const far = _int.__farWindow({ self: () => w, closed: () => host("windowClosed", id) === true, close: can.close, focus: can.focus, go: (url, over) => host("windowGo", id, url, over), post() {} });
     w = new Proxy({ __proto__: null }, {
       get(_, k) {
         if (k in can) return can[k];
+        if (away()) return far[k];
         switch (k) {
           case "closed": return host("windowClosed", id) === true;
           case "location": return location;
@@ -2615,11 +2619,15 @@
       },
       set(_, k, v) {
         if (k === "location") { go(v); return true; }
-        at();
+        if (away()) return Reflect.set(far, k, v);
         own[k] = v;
         return true;
       },
-      has(_, k) { return k in can || k === "closed" || k === "location"; },
+      has(_, k) { return away() ? k in far : k in can || k === "closed" || k === "location"; },
+      ownKeys: () => (away() ? Reflect.ownKeys(far) : Reflect.ownKeys(own)),
+      getOwnPropertyDescriptor(_, k) { const d = Reflect.getOwnPropertyDescriptor(away() ? far : own, k); return d && { ...d, configurable: true }; },
+      defineProperty: (_, k, d) => Reflect.defineProperty(away() ? far : own, k, { ...d, configurable: true }),
+      deleteProperty: (_, k) => Reflect.deleteProperty(away() ? far : own, k),
       getPrototypeOf() { return null; },
     });
     windows.set(id, w);
@@ -2651,28 +2659,13 @@
       try { to = new URL(String(v), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to navigate: '" + v + "' is not a valid URL.", "SyntaxError"); }
       if (!host("windowLead", to, !!over)) throw new DOMException("The current window does not have permission to navigate the target frame to '" + to + "'.", "SecurityError");
     };
-    const replace = (v) => lead(v, true);
-    const away = new Proxy({ __proto__: null }, {
-      get(_, k) {
-        if (k === "replace") return replace;
-        if (typeof k === "symbol" || k === "then") return undefined;
-        throw new DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
-      },
-      set(_, k, v) {
-        if (k !== "href") throw new DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
-        lead(v);
-        return true;
-      },
-    });
-    const parentWin = {
-      postMessage(message, targetOrigin, transfer) {
-        const m = _int.__toWindow(arguments);
-        host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
-      },
-    };
-    const topWin = Object.defineProperty({ postMessage: parentWin.postMessage }, "location", { get: () => away, set: (v) => lead(v), enumerable: true });
-    const front = (at) => _int.__front(at, { __proto__: null, postMessage: parentWin.postMessage });
-    const parent = front(host("nested") ? parentWin : topWin), top = front(topWin);
+    const [, upId, topId] = host("farMe") || [];
+    const barred = (url) => { throw new DOMException("The current window does not have permission to navigate the target frame to '" + url + "'.", "SecurityError"); };
+    const toParent = (m, message) => host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
+    const toTop = (m, message) => host("farPost", topId, _int.__pack(m.what, message, m.transfer), m.to);
+    const front = (o) => _int.__front(_int.__farWindow(o), { __proto__: null, postMessage: _int.__nativeAs({ postMessage(message) { o.post(_int.__toWindow(arguments), message); } }.postMessage, "postMessage") }, o.id);
+    const parent = front({ id: upId, post: toParent, go: host("nested") ? barred : lead, self: () => parent, parent: () => _int.__windowNo(host("farParent", upId)), top: () => g.top });
+    const top = host("nested") ? front({ id: topId, post: toTop, go: lead, self: () => top }) : parent;
     define(g, "parent", parent);
     define(g, "top", host("nested") ? top : parent);
     _int.__parentWindow = () => parent;

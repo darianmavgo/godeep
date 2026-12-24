@@ -111,7 +111,7 @@ parent.postMessage(r.join(), "*")</script>`
 	evals(t, p, [][2]string{
 		{`["a", "b"].map((id) => { const f = document.getElementById(id); let r = String(f.contentDocument); try { r += f.contentWindow.document } catch (e) { r += e.name } return r }).join()`, "nullSecurityError,nullSecurityError"},
 		{`got.length + got.join("|").replace(/undefined|null|no/g, "-")`, "2-,-,-|-,-,-"},
-		{`Object.keys(p = frames[0]).includes("secret") + typeof frames[0].secret`, "falseundefined"},
+		{`Object.keys(p = frames[0]).includes("secret") + (() => { try { return typeof frames[0].secret; } catch (e) { return e.name; } })()`, "falseSecurityError"},
 	})
 }
 
