@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-917 capabilities of 158 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+918 capabilities of 158 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1647,6 +1647,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Only Chrome 159.0.8154.113 | 2026-12-24 09:12 |  |  | No longer the target: see Only Chromium 162.0.8227.0. |
 | Only Chromium 162.0.8227.0 | 2026-12-24 09:50 |  |  | FindChrome, webref and modecheck take only the local build of Chromium's own source, 162.0.8227.0, and never Google Chrome. The table is still 159's; its values come from 162 next. |
+| a test for every used setting | 2026-12-24 13:54 |  |  | Every row marked used names a test of its effect again: 15 new ones had none named, and three of their effects (search engine, new tab, length of WebSocket messages) had no test. |
 | compare the logs of Chromium and Gomium | 2026-12-24 10:40 | n/a | n/a | modecheck -logs opens a page in Chromium 162.0.8227.0 and in Gomium and lists where their logs part; -session records a person's session in Chromium, with local storage read from its profile (session storage only if Chromium left it there); -compare takes two logs. Used on Windows 11 with five made-up pages; the storage part came after the first real session and has been seen with a local page only. |
 | compare the logs on whole saved sites | 2026-12-24 12:09 | n/a |  | -logs serves saved sites under their own addresses from this computer to Chromium 162 and Gomium, and lists the differences by how many sites have them. Run on 47 saved sites. |
 
