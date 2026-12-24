@@ -220,6 +220,12 @@ const (
 	propViewLineInset
 	propTimelineScope
 	propTextAlignLast
+	propShapeOutside
+	propShapeMargin
+	propTextEmphasisStyle
+	propTextEmphasisColor
+	propTextEmphasisPosition
+	propBoxDecorationBreak
 	propColumnRuleWidth
 	propColumnRuleStyle
 	propColumnRuleColor
@@ -373,6 +379,12 @@ var propByName = map[string]propID{
 	"content":                    propContent,
 	"text-align":                 propTextAlign,
 	"text-align-last":            propTextAlignLast,
+	"shape-outside":              propShapeOutside,
+	"shape-margin":               propShapeMargin,
+	"text-emphasis-style":        propTextEmphasisStyle,
+	"text-emphasis-color":        propTextEmphasisColor,
+	"text-emphasis-position":     propTextEmphasisPosition,
+	"box-decoration-break":       propBoxDecorationBreak,
 	"border-image-source":        propBorderImageSource,
 	"border-image-slice":         propBorderImageSlice,
 	"border-image-width":         propBorderImageWidth,

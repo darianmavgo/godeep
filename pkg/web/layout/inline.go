@@ -291,7 +291,7 @@ func (e *engine) inlines(lines []Line) {
 						in := Inline{Node: n, Style: st, X: r.X, BorderW: st.BorderWidth, Faint: e.standing(parent(n)).look.gone()}
 						in.Y = ln.Baseline - rise - face.Ascent - pad[0] - in.BorderW[0]
 						in.H = face.Ascent + face.Descent + pad[0] + pad[2] + in.BorderW[0] + in.BorderW[2]
-						if ok {
+						if ok && !st.Cloned {
 							in.Cut[0], in.BorderW[3] = true, 0
 							before := &lines[at.line].Inlines[at.i]
 							before.Cut[1], before.BorderW[1] = true, 0

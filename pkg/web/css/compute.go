@@ -55,6 +55,7 @@ type Style struct {
 	mono          bool   // the family is monospace and nothing else
 	fixedSize     bool   // the font size doesn't go by the browser's own
 	AlignLast     string // of the last line: "" if it goes by TextAlign
+	Emphasis      Emphasis
 	TextAlign     string // left, right, center, justify
 	AlignWord     string // start or end, if that is what TextAlign comes from, or -webkit-left, -right or -center, which align blocks too
 	RTL           bool   // direction: text and boxes go from right to left
@@ -114,6 +115,7 @@ type Style struct {
 	ScrollY              bool      // overflow-y is auto or scroll
 	TextOverflow         string    // clip, ellipsis
 	ListType             string    // of the marker of a list item; "" is disc
+	Numerals             *Numerals // the counter styles of the page
 	ListInside           bool      // the marker is on the first line
 	LineClamp            int       // the lines to show at most (-webkit-line-clamp), 0: all
 	Margin               [4]Length // top right bottom left
@@ -161,6 +163,9 @@ type Style struct {
 	Frame             *BorderImage // what is painted for the border
 	ColumnSpan        bool         // over all columns
 	Unbroken          bool         // it stays in one column
+	Cloned            bool         // each part of it has all of the border and padding
+	ShapeOutside      string       // what lines beside the float go along, "" for its margin box
+	ShapeMargin       Length       // around that
 	GridTemplateCols  string
 	GridTemplateRows  string
 	GridTemplateAreas string
@@ -222,7 +227,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
-		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Unbroken == b.Unbroken &&
+		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned && a.ShapeOutside == b.ShapeOutside && a.ShapeMargin == b.ShapeMargin &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
@@ -328,6 +333,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		fixedSize:       parent.fixedSize,
 		TextAlign:       parent.TextAlign,
 		AlignLast:       parent.AlignLast,
+		Emphasis:        parent.Emphasis,
 		AlignWord:       parent.AlignWord,
 		RTL:             parent.RTL,
 		VerticalAlign:   "baseline",
@@ -347,6 +353,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		Caret:           parent.Caret,
 		HasCaret:        parent.HasCaret,
 		ListType:        parent.ListType,
+		Numerals:        parent.Numerals,
 		ListInside:      parent.ListInside,
 		TabSize:         parent.TabSize,
 		Quotes:          parent.Quotes,
@@ -1747,6 +1754,20 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.Outline.Offset, _ = Resolve(l, st.FontSize, 0)
 		}
 	}
+	if has(propShapeOutside) {
+		if st.ShapeOutside = strings.TrimSpace(strVal(propShapeOutside)); strings.EqualFold(st.ShapeOutside, "none") {
+			st.ShapeOutside = ""
+		}
+	}
+	if has(propShapeMargin) {
+		if l, ok := parseLen(strVal(propShapeMargin)); ok {
+			st.ShapeMargin = l
+		}
+	}
+	if has(propBoxDecorationBreak) {
+		st.Cloned = strings.EqualFold(strings.TrimSpace(strVal(propBoxDecorationBreak)), "clone")
+	}
+	st.computeEmphasis(has, strVal)
 	if has(propTextAlignLast) {
 		if st.AlignLast = strings.ToLower(strings.TrimSpace(strVal(propTextAlignLast))); st.AlignLast == "auto" {
 			st.AlignLast = ""

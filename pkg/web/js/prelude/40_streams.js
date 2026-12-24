@@ -325,7 +325,7 @@
     }, (e) => { w.busy = false; q.done.reject(e); wsError(w, e); });
   };
   const wsAdd = (w, q) => {
-    if (w.state === "errored") return Promise.reject(w.error);
+    if (w.state === "errored") return Promise.reject(q.close ? new TypeError("Cannot close an errored stream") : w.error);
     if (w.state === "closed" || w.closing) return Promise.reject(new TypeError("The stream is closing or closed"));
     q.done = deferred();
     quiet(q.done.promise);

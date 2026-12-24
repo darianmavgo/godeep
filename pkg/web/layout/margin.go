@@ -281,7 +281,7 @@ func (e *engine) addFloat(b, child *Box, side string, x, y, w float64) {
 	}
 	shiftBox(child, fx+child.Margin[3]+child.moved[0]-child.X, fy+child.Margin[0]+child.moved[1]-child.Y)
 	b.Children = append(b.Children, child)
-	e.floats = append(e.floats, floatRect{side: side, x: fx, y: fy, w: fw, h: fh})
+	e.floats = append(e.floats, floatRect{side: side, x: fx, y: fy, w: fw, h: fh, shape: newFloatShape(child, w)})
 }
 
 // closedDetails reports whether n is a <details> that shows only its summary.

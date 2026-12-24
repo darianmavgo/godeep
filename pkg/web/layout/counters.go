@@ -119,16 +119,8 @@ func (c *counting) pseudo(host *dom.Node, tag string, st *css.Style) {
 	}
 	var out strings.Builder
 	number := func(v int, kind string) {
-		switch kind {
-		case "none":
-		case "disc":
-			out.WriteString("•")
-		case "circle":
-			out.WriteString("◦")
-		case "square":
-			out.WriteString("▪")
-		default:
-			out.WriteString(numeral(v, kind))
+		if kind != "none" {
+			out.WriteString(st.Numerals.Text(v, kind))
 		}
 	}
 	mark := func(second int) {

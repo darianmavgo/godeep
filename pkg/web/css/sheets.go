@@ -126,7 +126,7 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 		}
 	}
 	rs := indexRules(rules)
-	if !slices.Equal(rs.layers, s.rs.layers) || !maps.Equal(rs.props, s.rs.props) || rs.foreign.count() != 0 || s.rs.foreign.count() != 0 {
+	if !slices.Equal(rs.layers, s.rs.layers) || !maps.Equal(rs.props, s.rs.props) || !maps.Equal(rs.counts, s.rs.counts) || rs.foreign.count() != 0 || s.rs.foreign.count() != 0 {
 		return false
 	}
 	rs.feat = s.rs.feat

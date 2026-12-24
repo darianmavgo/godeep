@@ -618,7 +618,7 @@ func (p *Page) mediaType(t string) string {
 		switch {
 		case webm && (strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "mp4a")):
 			return ""
-		case c == "opus", webm && c == "vorbis":
+		case c == "opus", webm && (c == "vorbis" || c == "vp8" || c == "vp8.0"):
 		case webm && (c == "vp9" || strings.HasPrefix(c, "vp09.00.")):
 			if p.videoDecoder == nil || p.noVP9 {
 				return ""
@@ -1443,6 +1443,8 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		if d == nil {
 			if track.Codec == "av01" {
 				d = newAV1Decoder(show)
+			} else if track.Codec == "vp08" {
+				d = &vp8Decoder{show: show}
 			} else if pl.open != nil && !(pl.noVP9 && track.Codec == "vp09") {
 				d, err = pl.open(track, show)
 			} else {

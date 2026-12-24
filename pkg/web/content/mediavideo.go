@@ -11,6 +11,7 @@ import (
 
 	"github.com/gen2brain/gav1d/av1"
 
+	"godeep/pkg/vp8"
 	"godeep/pkg/yuv"
 )
 
@@ -102,6 +103,33 @@ func (d *av1Decoder) convert(p *av1.Picture) {
 			out[2*x], out[2*x+1] = sample(cb, x), sample(cr, x)
 		}
 	}
+}
+
+// vp8Decoder decodes VP8 in software. It runs on its caller's goroutine.
+type vp8Decoder struct {
+	d    vp8.Decoder
+	show func(*yuv.Image) error
+	im   yuv.Image
+}
+
+func (d *vp8Decoder) Flush(context.Context) error { return nil }
+func (d *vp8Decoder) Close()                      {}
+
+func (d *vp8Decoder) DecodeAt(ctx context.Context, b []byte, at time.Duration) error {
+	p, err := d.d.Decode(b)
+	if err != nil || p == nil || ctx.Err() != nil {
+		return err
+	}
+	im := &d.im
+	im.At, im.Width, im.Height, im.Depth, im.Matrix = at, p.Rect.Dx(), p.Rect.Dy(), 8, 6 // always BT.601
+	im.Y, im.Stride = p.Y, p.YStride
+	if len(im.CbCr) != 2*len(p.Cb) {
+		im.CbCr = make([]byte, 2*len(p.Cb))
+	}
+	for i, cb := range p.Cb {
+		im.CbCr[2*i], im.CbCr[2*i+1] = cb, p.Cr[i]
+	}
+	return d.show(im)
 }
 
 // drawVideo fills dst with im, in its proportions, on black. strips calls a
