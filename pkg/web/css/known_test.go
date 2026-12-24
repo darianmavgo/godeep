@@ -10,6 +10,9 @@ func TestKnownRule(t *testing.T) {
 		"::-webkit-anything{}": true, ":-webkit-anything{}": false, "::-moz-selection{}": false,
 		"a[href='x:nope']{}": true, "a[b=x\\:y]{}": true, "a\\:nope{}": true, "@media (a:nope) { b:nope{} }": true,
 		"::part(x):hover{}": true, "a:hover{b:nope{}}": true, ":": true, "a:{}": false, "a:not({}": true, "a[{}": true,
+		"li:nth-child(2n+1 of .x){}": true, "li:nth-child(odd){}": true, "li:nth-child(-N + 3){}": true, "li:nth-child(a){}": false,
+		"::picker(select){}": true, "::picker(a){}": false, ":dir(rtl){}": true, ":dir(1){}": false, ":lang(*-CH){}": true, ":lang(*){}": false,
+		"::-webkit-any-link{}": false, ":has-slotted{}": false, "::scroll-button(right){}": true, "::scroll-button(a){}": false,
 	} {
 		if got := KnownRule(rule); got != want {
 			t.Errorf("%s: %v", rule, got)

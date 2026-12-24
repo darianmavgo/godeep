@@ -46,7 +46,7 @@ type frameSource struct {
 	noScripts                   bool
 	charset                     string    // what markup was decoded from
 	incoming                    *Incoming // where the markup comes from, if it is still coming in
-	client                      string    // Page.clientID
+	came                        *arrived  // see Page.came
 	referrer                    string    // what it was asked for with
 	inherits                    bool      // it is markup of the page around it, and so of its origin
 }
@@ -299,7 +299,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		control = h.controlOf(p)
 	}
 	opt := Options{
-		clientID:       src.client,
+		came:           src.came,
 		srcdoc:         n.Get("srcdoc") != "",
 		control:        control,
 		Load:           p.loading(),
@@ -400,7 +400,35 @@ func (p *Page) closeFrame(n *dom.Node) {
 	}
 }
 
+// FramesMoved parts the frames that are not in the document any more from the
+// page at once, as in Chromium. A script of theirs may be what took them out, so
+// closing them waits for shutLeft.
+func (p *Page) FramesMoved() {
+	for n, f := range p.frames {
+		if p.inDocument(n) {
+			continue
+		}
+		f.unbridge()
+		if f.page != nil && f.page.Runtime != nil {
+			f.page.Runtime.Leave()
+		}
+		p.leaving = append(p.leaving, f)
+		delete(p.shut, n)
+		delete(p.frames, n)
+		p.dropPicture(n)
+	}
+}
+
+func (p *Page) shutLeft() {
+	left := p.leaving
+	p.leaving = nil
+	for _, f := range left {
+		f.close()
+	}
+}
+
 func (p *Page) closeFrames() {
+	p.shutLeft()
 	for n := range p.frames {
 		p.closeFrame(n)
 	}
@@ -484,6 +512,7 @@ const awayFrame = 500 * time.Millisecond
 
 // tickFrames runs the scripts of the frames.
 func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
+	p.shutLeft()
 	now := time.Now()
 	for n, f := range p.frames {
 		if f.page == nil {

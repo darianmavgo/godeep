@@ -69,9 +69,14 @@ func TestAudioControls(t *testing.T) {
 	until("pauses", func() bool { return !n.Media.Playing })
 	click("timeline", 0.5)
 	until("seeks", func() bool { return math.Abs(n.Media.At-n.Media.Length/2) < 0.05 })
+	// The time line has the focus, and takes all arrows.
 	for _, k := range []struct{ key, want string }{
-		{"Home", "0,1"}, {"ArrowRight", "0.01,1"}, {"ArrowLeft", "0,1"}, {"ArrowDown", "0,0.95"}, {"ArrowUp", "0,1"}, {"ArrowUp", "0,1"}, {"End", "1,1"},
+		{"Home", "0,1"}, {"ArrowUp", "0.01,1"}, {"ArrowDown", "0,1"}, {"", ""}, {"ArrowRight", "0.01,1"}, {"ArrowLeft", "0,1"}, {"ArrowDown", "0,0.95"}, {"ArrowUp", "0,1"}, {"ArrowUp", "0,1"}, {"End", "1,1"},
 	} {
+		if k.key == "" { // from here on the element itself
+			p.focusPlayer(playerPart{})
+			continue
+		}
 		if res := p.KeyDown(n, KeyInputEvent{Key: k.key}); res.Default {
 			t.Errorf("%s scrolls the page", k.key)
 		}
@@ -128,6 +133,10 @@ func TestAudioControls(t *testing.T) {
 	p.MouseMove(x+300, y-200)
 	p.Release(x+300, y-200, nil)
 	says("a.volume + ',' + a.paused + ',' + clicks", "1,true,0")
+	if _, _, _, ok := place("volume"); !ok {
+		t.Error("the slider closes while it has the focus")
+	}
+	p.focusPlayer(playerPart{})
 	if _, _, _, ok := place("volume"); ok {
 		t.Error("the slider stays open")
 	}
@@ -139,5 +148,27 @@ func TestAudioControls(t *testing.T) {
 	p.MouseMove(x-10, y+100)
 	says("a.currentTime", "0")
 	p.Release(x-10, y+100, nil)
-	says("a.paused + ',' + clicks", "false,1") // the one of play
+	says("a.paused + ',' + clicks", "false,0")
+
+	// The page hears of keys while the element has the focus, and of none while
+	// a button does. Enter and the space bar work either way.
+	says("globalThis.keys = 0; addEventListener('keydown', () => keys++, true); keys", "0")
+	key := func(k KeyInputEvent, want string) {
+		t.Helper()
+		p.KeyDown(n, k)
+		p.KeyUp(n, k)
+		says("a.paused + ',' + a.muted + ',' + keys + ',' + clicks", want)
+	}
+	enter, space := KeyInputEvent{Key: "Enter"}, KeyInputEvent{Key: " ", Text: " "}
+	p.focusPlayer(playerPart{})
+	key(enter, "true,false,1,0")
+	key(space, "false,false,2,0")
+	key(space, "true,false,3,0")
+	click("mute", 0.5)
+	key(enter, "true,false,3,0")
+	key(space, "true,true,3,0")
+	key(KeyInputEvent{Key: "ArrowUp"}, "true,true,3,0")
+	p.focusPlayer(playerPart{})
+	p.KeyDown(n, KeyInputEvent{Key: "ArrowUp"})
+	says("a.volume + ',' + a.muted", "0.05,false") // from none, as the slider shows it
 }

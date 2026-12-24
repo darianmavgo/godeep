@@ -96,6 +96,19 @@ func (p *Page) hub() *portHub {
 	return p.ports
 }
 
+// Shares gives the pages of ws the message ports and shared workers of all pages
+// of b. Call it before ws has any.
+func (ws *Windows) Shares(b *BroadcastBus) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ports == nil {
+		b.ports = newPortHub()
+	}
+	ws.mu.Lock()
+	ws.ports = b.ports
+	ws.mu.Unlock()
+}
+
 func (ws *Windows) portHub() *portHub {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()

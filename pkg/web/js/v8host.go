@@ -115,7 +115,11 @@ func (r *Runtime) registerV8HostFunc(name string, fn func(args []any) (any, erro
 		return
 	}
 	hostFn := fn
+	kept := name == "__now" || name == "__v8" || name == "__dom" // these need no page
 	r.v8iso.RegisterHostFunc(name, func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if r.closed && !kept {
+			return value.Undefined(), nil
+		}
 		goArgs := make([]any, len(args))
 		for i, a := range args {
 			goArgs[i] = v8ValueToGo(a)

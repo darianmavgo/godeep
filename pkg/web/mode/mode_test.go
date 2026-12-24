@@ -46,7 +46,7 @@ func TestFixed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range b.Modes {
-		for _, k := range []string{"identity.own_name_hosts", "navigator.webdriver", "navigator.webdriver@windows"} {
+		for _, k := range []string{"navigator.webdriver", "navigator.webdriver@windows"} {
 			if b.Set(m.Name, k, "false") == nil {
 				t.Errorf("%s changed in %s", k, m.Name)
 			}
@@ -75,7 +75,7 @@ func TestOwnModeAndCompare(t *testing.T) {
 	if _, ok := Builtin().Values["mine"]; ok {
 		t.Error("the built-in table changed")
 	}
-	if b.Set("mine", "no.such", "1") == nil || b.Set("mine", "hints.arch@beos", "1") == nil || b.AddMode(Info{Name: "orphan", Parent: "none"}) == nil {
+	if b.Set("mine", "no.such", "1") == nil || b.Set("mine", "client_hints.arch@beos", "1") == nil || b.AddMode(Info{Name: "orphan", Parent: "none"}) == nil {
 		t.Error("nonsense was taken")
 	}
 	b.Modes[0].Parent = "mine"
@@ -91,10 +91,10 @@ func TestPinned(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m.Get("pinned.source") != version || m.Get("identity.version") != version || !strings.Contains(m.Get("pinned.binary"), version) {
-			t.Errorf("%s: %q, %q, %q", name, m.Get("pinned.source"), m.Get("identity.version"), m.Get("pinned.binary"))
+		if m.Get("compared_with.source") != version || m.Get("browser_identity.version") != version || !strings.Contains(m.Get("compared_with.binary"), version) {
+			t.Errorf("%s: %q, %q, %q", name, m.Get("compared_with.source"), m.Get("browser_identity.version"), m.Get("compared_with.binary"))
 		}
-		if google := name == "googlechrome159"; google != m.Bool("media.h264") || google != m.Bool("media.aac") || google != (m.Get("identity.brand") == "Google Chrome") {
+		if google := name == "googlechrome159"; google != m.Bool("media.h264") || google != m.Bool("media.aac") || google != (m.Get("browser_identity.brand") == "Google Chrome") {
 			t.Errorf("%s has the other's formats or name", name)
 		}
 	}

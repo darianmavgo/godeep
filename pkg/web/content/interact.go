@@ -53,6 +53,27 @@ type KeyInputEvent struct {
 	Word  bool // Ctrl: by whole words, and to the start and the end of the text
 	Paste bool // Text comes from the clipboard
 	Again bool // the key is held down
+
+	Held Held   // the keys that are down with it, if the window knows
+	Name string // what events call the key, if not what Key or Text says
+	Down bool   // KeyUp follows
+	Told bool   // the page has heard of the key: only do what it does
+}
+
+// keyOf sets what the events of ev tell, until the func it gives is called.
+func (p *Page) keyOf(ev KeyInputEvent) func() {
+	was := p.key
+	p.key = keyNow{held: ev.Held, name: ev.Name, again: ev.Again, told: ev.Told}
+	if ev.Held == (Held{}) {
+		p.key.held = Held{Shift: ev.Shift, Ctrl: ev.Word || ev.Paste || commandKeys[ev.Key] != ""}
+	}
+	return func() { p.key = was }
+}
+
+type keyNow struct {
+	held        Held
+	name        string
+	again, told bool
 }
 
 // OutlineItem is a heading or link extracted from a Page for a browser sidebar.
@@ -157,6 +178,7 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 	if math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 {
 		p.viewportW, p.viewportH = w, h
+		p.excused()
 		p.tellScreen()
 		css.SetViewport(w, h)
 		p.stylesDirty = true
@@ -339,7 +361,25 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		}
 		// <label> forwards activation to its associated input.
 		if cur.Tag == "label" {
-			if ctl := p.labelTarget(cur); ctl != nil {
+			if ctl := p.labelTarget(cur); ctl != nil && !byLabel {
+				if disabledField(ctl) {
+					return res
+				}
+				_, _, marked := p.selected()
+				if marked = marked && p.selectable(target); marked && p.sel.clicks < 2 {
+					return res // the mouse has selected its text
+				}
+				if _, _, _, _, shown := p.Rect(ctl); shown && !marked && ctl != currentFocus && takesFocus(ctl) {
+					p.dispatchFocus(currentFocus, ctl)
+					res.Focus, res.Changed, currentFocus = ctl, true, ctl
+				}
+				if p.Runtime != nil && p.JSDOM != nil {
+					v, _ := p.Runtime.Call("__clickLabelled", p.JSDOM.ID(ctl))
+					res.Changed = p.ConsumeDOMChanged() || res.Changed
+					if p.consumePending(&res) || v == true {
+						return res
+					}
+				}
 				cur, byLabel = ctl, true
 			}
 		}
@@ -358,10 +398,6 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			return res
 		}
 		if cur.Tag == "select" || cur.Tag == "option" { // the press did it, but for a label
-			if byLabel && !disabledField(cur) && cur != currentFocus {
-				p.dispatchFocus(currentFocus, cur)
-				res.Focus, res.Changed = cur, true
-			}
 			return res
 		}
 		if cur.Tag == "input" {
@@ -370,17 +406,8 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				if disabledField(cur) {
 					return res
 				}
-				if byLabel && cur != currentFocus {
-					p.dispatchFocus(currentFocus, cur)
-					res.Focus = cur
-				}
 				if p.Runtime != nil && p.JSDOM != nil {
-					// The click event has changed it already. A label sends
-					// its control a click of its own.
-					if byLabel {
-						_, _ = p.Runtime.Call("__clickByID", p.JSDOM.ID(cur))
-						p.ConsumeDOMChanged()
-					}
+					// The click event has changed it already.
 					p.Changed()
 					res.Changed = true
 					p.consumePending(&res)
@@ -444,6 +471,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			if strings.HasPrefix(rawHref, "#") {
 				if y, ok := p.goToFragment(rawHref[1:]); ok {
 					res.ScrollTo = &y
+					p.focusFragment(rawHref[1:], currentFocus, &res)
 				}
 				return res
 			}
@@ -460,6 +488,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				if frag, same := sameDocFragment(p.URL, abs); same {
 					if y, ok := p.goToFragment(frag); ok {
 						res.ScrollTo = &y
+						p.focusFragment(frag, currentFocus, &res)
 						return res
 					}
 				}
@@ -573,8 +602,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	}
 	if ev.Key == "Tab" {
 		p.CloseMenu()
-		p.keyShift, p.keyAgain = ev.Shift, ev.Again
-		defer func() { p.keyShift, p.keyAgain = false, false }()
+		defer p.keyOf(ev)()
 		prevented := p.dispatchKeyEvent(p.keyTarget(focused), "keydown", "Tab", "")
 		res.Changed = p.ConsumeDOMChanged()
 		if p.consumePending(&res) {
@@ -588,6 +616,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 	if ev.Key == "Escape" {
+		defer p.keyOf(ev)()
 		return p.keyEscape(focused)
 	}
 	if focused == nil {
@@ -596,8 +625,12 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 
 	res.Handled = true
 	res.Focus = focused
-	p.keyShift, p.keyCtrl = ev.Shift, ev.Word || ev.Paste || commandKeys[ev.Key] != ""
-	defer func() { p.keyShift, p.keyCtrl = false, false }()
+	defer p.keyOf(ev)()
+	up := func() {
+		if !ev.Down && !ev.Told {
+			p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+		}
+	}
 	prevented := !ev.Paste && p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
@@ -606,17 +639,24 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 	if prevented {
-		p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+		up()
 		return res
 	}
 
 	if keyMakesPress(ev) && p.dispatchKeyEvent(focused, "keypress", ev.Key, ev.Text) {
 		// A canceled keypress suppresses the character (and Enter's action).
-		p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+		up()
 		p.consumePending(&res)
 		return res
 	}
 
+	if ev.Paste && EditHost(focused) == nil { // which tells of it itself
+		if _, stopped := p.clipEvent(focused, "paste", ev.Text); stopped {
+			res.Changed = p.ConsumeDOMChanged() || res.Changed
+			p.consumePending(&res)
+			return res
+		}
+	}
 	if EditHost(focused) == focused {
 		p.keyArea(focused, ev, &res)
 	}
@@ -627,11 +667,16 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		p.keySelect(focused, ev, &res)
 	}
 	if isEditableNode(focused) {
-		if ev.Key == "Enter" && focused.Tag != "textarea" {
-			if form := associatedForm(p.Doc, focused); form != nil {
-				p.enterForm(focused, &res)
-				p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
-				return res
+		if held := p.key.held; ev.Key == "Enter" && (held.Ctrl || held.Meta) {
+			// It ends no line and sends no form: that is for scripts.
+		} else if ev.Key == "Enter" && focused.Tag != "textarea" {
+			if !p.dispatchInputEvent(focused, "beforeinput", "insertLineBreak", nil) {
+				p.commitField(p.entered.n)
+				if associatedForm(p.Doc, focused) != nil {
+					p.enterForm(focused, &res)
+					up()
+					return res
+				}
 			}
 		} else if ev.Key == "SelectAll" {
 			p.selectField(focused)
@@ -644,14 +689,18 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			}
 		} else if p.keyMove(focused, ev) {
 			res.Changed = true
-		} else if c, ok := p.changeOf(focused, ev); ok && !p.dispatchInputEvent(focused, "beforeinput", c.kind, c.data) {
+		} else if c, ok := p.changeOf(focused, ev); !ok {
+			if strings.HasPrefix(c.kind, "delete") && c.kind != "deleteByCut" { // scripts hear of it all the same
+				p.dispatchInputEvent(focused, "beforeinput", c.kind, nil)
+			}
+		} else if !p.dispatchInputEvent(focused, "beforeinput", c.kind, c.data) {
 			// beforeinput can cancel the edit; input reports it.
 			p.apply(focused, c)
 			p.dispatchInputEvent(focused, "input", c.kind, c.data)
 			res.Changed = true
 		}
 	}
-	p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+	up()
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
 	}
@@ -695,6 +744,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	p.tellDownloads()
 	p.tellFonts()
 	p.tellPainted()
+	p.tellShifts()
 	// Run what has arrived, but give the window its frame after tickBudget:
 	// a page that loads can have seconds of tasks waiting.
 	more := false
@@ -841,6 +891,11 @@ type pointerState struct {
 // offset relative to the target's border box, screen = client (the window
 // is at the screen origin).
 func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, detail int, pressure float64) string {
+	b, _ := json.Marshal(p.mouseInit(target, docX, docY, buttons, detail, pressure))
+	return string(b)
+}
+
+func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail int, pressure float64) map[string]any {
 	cx, cy := docX-p.scrollX, docY-p.scrollY
 	ox, oy := cx, cy
 	if target != nil {
@@ -856,16 +911,15 @@ func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, deta
 		// Between whole positions: many small moves add up.
 		mx, my = math.Floor(docX)-math.Floor(p.pointer.x), math.Floor(docY)-math.Floor(p.pointer.y)
 	}
-	m := map[string]any{
+	return map[string]any{
 		"bubbles": true, "cancelable": true, "composed": true,
 		"clientX": cx, "clientY": cy, "x": cx, "y": cy, "pageX": docX, "pageY": docY,
 		"screenX": cx, "screenY": cy, "offsetX": ox, "offsetY": oy,
 		"movementX": mx, "movementY": my, "button": 0, "buttons": buttons,
 		"detail": detail, "which": 1,
+		"shiftKey": p.Held.Shift, "ctrlKey": p.Held.Ctrl, "altKey": p.Held.Alt, "metaKey": p.Held.Meta,
 		"pointerId": 1, "pointerType": "mouse", "isPrimary": true, "pressure": pressure, "width": 1, "height": 1,
 	}
-	b, _ := json.Marshal(m)
-	return string(b)
 }
 
 // MouseMove moves the native mouse to document point (docX, docY): hover
@@ -896,6 +950,7 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 		return changed
 	}
 	if f := p.press.frame; f != nil && f.page != nil { // all of the way is its own, also outside of it
+		f.page.Held = p.Held
 		if f.page.MouseMove(docX-p.press.dx, docY-p.press.dy) {
 			f.layout()
 			p.frameDirty = true
@@ -913,7 +968,9 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 	}
 	if p.press.player != nil {
 		p.dragPlayer(docX)
-		changed = true
+		p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
+		p.ConsumeDOMChanged()
+		return true // the page hears nothing of it
 	} else if p.hoverPlayer(target, docX, docY) {
 		changed = true
 	}
@@ -921,7 +978,11 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 		p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
 		return p.ConsumeDOMChanged() || changed
 	}
-	if _, f, x, y := p.frameAt(docX, docY); f != nil && f.page.MouseMove(x, y) {
+	_, f, x, y := p.frameAt(docX, docY)
+	if f != nil {
+		f.page.Held = p.Held
+	}
+	if f != nil && f.page.MouseMove(x, y) {
 		f.layout()
 		p.frameDirty = true
 	}
@@ -950,6 +1011,7 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 
 func (p *Page) dispatchFocus(old, next *dom.Node) {
 	if old != next {
+		p.focusPlayer(playerPart{})
 		p.commitField(old)
 		if f := p.frames[old]; f != nil {
 			f.windowFocus(false)
@@ -980,7 +1042,7 @@ func (p *Page) dispatchSimpleEvent(target *dom.Node, typ string, bubbles bool) {
 }
 
 func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (prevented bool) {
-	if p.Runtime == nil || p.JSDOM == nil || target == nil {
+	if p.Runtime == nil || p.JSDOM == nil || target == nil || p.key.told {
 		return false
 	}
 	k := keyName
@@ -990,9 +1052,13 @@ func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (pr
 	if c := commandKeys[k]; c != "" {
 		k = c
 	}
+	if p.key.name != "" {
+		k = p.key.name
+	}
+	h := p.key.held
 	// keyCode, which and code come from the key name (KeyboardEvent in the
 	// events prelude).
-	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, p.keyShift, p.keyCtrl, p.keyAgain && typ != "keyup")
+	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, h.Shift, h.Ctrl, p.key.again && typ != "keyup", h.Alt, h.Meta)
 	if err != nil {
 		return false
 	}

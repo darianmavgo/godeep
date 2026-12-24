@@ -124,7 +124,6 @@ CREATE VIEW browser_settings_compared AS
 	FROM side GROUP BY setting, chromium162, googlechrome159, native, dev ORDER BY setting, platform;
 `
 
-
 // compareSchema was the first form of besideSchema. Its table is empty now.
 const compareSchema = `
 CREATE TABLE IF NOT EXISTS browser_gomium162 (
@@ -162,13 +161,41 @@ CREATE VIEW chromium162_vs_gomium162 AS
 	) ORDER BY same, chromium162 = gomium162, part, setting, platform;
 `
 
+// areasSchema has what each area of settings is about, in the table
+// browser_areas and beside the settings of the view.
+const areasSchema = `
+CREATE TABLE IF NOT EXISTS browser_areas (
+	area     TEXT PRIMARY KEY,
+	meaning  TEXT NOT NULL,
+	settings INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+DROP VIEW IF EXISTS chromium162_vs_gomium162;
+CREATE VIEW chromium162_vs_gomium162 AS
+	SELECT setting, platform, chromium162, gomium162, same, note, area_meaning FROM (
+		SELECT c.setting, CASE c.platform WHEN 'any' THEN g.platform ELSE c.platform END AS platform, c.value AS chromium162, g.value AS gomium162,
+			CASE WHEN c.value <> g.value OR c.used = 'partly' THEN 'no'
+				WHEN c.used = 'fixed' AND c.setting NOT IN ('navigator.webdriver', 'gomium_identity.platform') THEN 'no'
+				ELSE 'yes' END AS same,
+			c.used || CASE WHEN g.note = '' THEN '' ELSE ': ' || g.note END AS note,
+			CASE c.area WHEN 'preference' THEN 3 WHEN 'site_permission' THEN 2 ELSE 0 END AS part,
+			coalesce((SELECT meaning FROM browser_areas a WHERE a.area = c.area), '') AS area_meaning
+		FROM browser_settings c JOIN browser_settings g
+			ON g.mode = 'gomium162' AND g.setting = c.setting AND (g.platform = c.platform OR g.platform = 'any' OR c.platform = 'any')
+		WHERE c.mode = 'chromium162'
+		UNION ALL
+		SELECT what, 'windows', CASE chrome WHEN '' THEN 'nothing' ELSE chrome END, CASE gomium WHEN '' THEN 'nothing' ELSE gomium END,
+			'no', 'measured: ' || seen_in, 1, 'What tools/modecheck saw on test pages'
+		FROM browser_measured WHERE reference LIKE 'Chromium 162.%'
+	) ORDER BY same, chromium162 = gomium162, part, setting, platform;
+`
+
 // ModePackage is the namespace of the mode that was chosen, under "mode", and
 // of which build's defaults are in browser_settings, under "defaults".
 const ModePackage = "godeep/pkg/web/mode"
 
 // settingsSum tells the builds' settings apart.
 var settingsSum = sync.OnceValue(func() string {
-	sum := sha256.Sum256([]byte(browserSettingsSchema + besideSchema + mode.Text() + mode.Measured()))
+	sum := sha256.Sum256([]byte(browserSettingsSchema + areasSchema + mode.Text() + mode.Measured()))
 	return hex.EncodeToString(sum[:])
 })
 
@@ -254,6 +281,7 @@ func writeBrowserSettings(db *sqlite3.Conn) error {
 	}
 	var own []string // the user's modes
 	for _, r := range old {
+		r[1] = mode.RenamedSetting(r[1])
 		if !names[r[0]] {
 			names[r[0]] = true
 			own = append(own, r[0])
@@ -274,6 +302,7 @@ func writeBrowserSettings(db *sqlite3.Conn) error {
 				own = append(own, m)
 			}
 			key, platform, on := strings.Cut(r[1], "@")
+			key = mode.RenamedSetting(key)
 			if !on {
 				platform = "any"
 			}
@@ -292,7 +321,7 @@ func writeBrowserSettings(db *sqlite3.Conn) error {
 			}
 		}
 	}
-	if err := db.Exec(`DELETE FROM browser_settings; DELETE FROM browser_measured; DELETE FROM browser_gomium162;
+	if err := db.Exec(`DELETE FROM browser_settings; DELETE FROM browser_measured; DELETE FROM browser_gomium162; DELETE FROM browser_areas;
 		DELETE FROM browser_modes WHERE own = 0; DELETE FROM browser_values WHERE own = 0; DELETE FROM browser_keys`); err != nil {
 		return err
 	}
@@ -324,6 +353,11 @@ func writeBrowserSettings(db *sqlite3.Conn) error {
 					return err
 				}
 			}
+		}
+	}
+	for _, a := range mode.Builtin().Areas {
+		if err := insertTexts(db, `INSERT INTO browser_areas (area, meaning, settings) SELECT ?1, ?2, count(DISTINCT setting) FROM browser_settings WHERE area = ?1`, a.Name, a.Meaning); err != nil {
+			return err
 		}
 	}
 	for _, d := range mode.Differences() {
@@ -370,21 +404,31 @@ func texts(db *sqlite3.Conn, sql string) (out [][]string, err error) {
 func (s *Store) BrowserMode(ctx context.Context, name string) (*mode.Mode, error) {
 	t, err := s.BrowserModes(ctx)
 	if name == "" {
-		name = mode.Default
-		if s != nil {
-			if n, ok, _ := ForPackage[string](s, ModePackage).Get(ctx, "mode"); ok {
-				name = mode.Renamed(n)
-			}
-		}
+		name = mode.Today
 	}
 	m, merr := t.Mode(name, mode.Platform())
 	if merr != nil {
+		if name == mode.Today { // the table has it in pieces: as it is built in
+			if b, berr := mode.Builtin().Mode(name, mode.Platform()); berr == nil {
+				return b, merr
+			}
+		}
 		return mode.Chromium(), merr
 	}
 	return m, err
 }
 
-// ChooseBrowserMode has the browser start in the mode called name from now on.
+// ChosenBrowserMode is what ChooseBrowserMode kept, or "".
+func (s *Store) ChosenBrowserMode(ctx context.Context) string {
+	if s == nil {
+		return ""
+	}
+	n, _, _ := ForPackage[string](s, ModePackage).Get(ctx, "mode")
+	return mode.Renamed(n)
+}
+
+// ChooseBrowserMode keeps the mode called name as the user's choice. The browser
+// doesn't start in it for now: that is mode.Today unless a launch names another.
 func (s *Store) ChooseBrowserMode(ctx context.Context, name string) error {
 	t, err := s.BrowserModes(ctx)
 	if err != nil {

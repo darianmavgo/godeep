@@ -82,6 +82,7 @@ type Runtime struct {
 
 	internalVal value.Value
 	hasInternal bool
+	closed      bool
 
 	modLoader    func(url, kind string) (string, error)
 	modNormalize func(baseName, moduleName string) (string, error)
@@ -154,8 +155,16 @@ func New(opt Options) (*Runtime, error) {
 	return r, nil
 }
 
+// Leave is for when the page is gone, though a script of it may still run: its
+// timers never fire and the browser does nothing for it any more.
+func (r *Runtime) Leave() {
+	r.closed = true
+	r.timers, r.rafs = nil, nil
+}
+
 // Close cancels the runtime context, clears timers, and frees any WebAssembly runtime.
 func (r *Runtime) Close() error {
+	r.Leave()
 	r.closeWasm()
 	if r.cancel != nil {
 		r.cancel()

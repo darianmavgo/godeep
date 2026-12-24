@@ -32,7 +32,7 @@ var answers = []string{
 // a new address, which scripts can set without a request, errors of the
 // console, and the answers above.
 func (w *Tab) watchSignIn() {
-	p, log := w.web.page, w.win.signIns
+	p, log := w.web.page, w.win.profile.signIns
 	if p == nil || log == nil {
 		return
 	}
@@ -47,7 +47,7 @@ func (w *Tab) watchSignIn() {
 	where := gomium.SafeAddress(u)
 	if where != s.where {
 		s.where, s.seen = where, map[string]bool{}
-		f := w.win.fetcher
+		f := w.win.profile.fetcher
 		log.Add(gomium.SignInStep{What: "page", Where: where, Driven: f.Automated != nil && f.Automated(p.Opened())})
 	}
 	if rev, errs, _ := p.TelemetrySummary(); rev != s.rev {

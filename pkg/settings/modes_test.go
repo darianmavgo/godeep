@@ -100,7 +100,7 @@ func TestBrowserSettings(t *testing.T) {
 	// A build with other defaults leaves the user's values.
 	sql(`UPDATE browser_settings SET value = '3' WHERE mode = 'native' AND setting = 'connection.per_host'`)
 	sql(`UPDATE browser_settings SET value = 'old', default_value = 'old' WHERE setting = 'cookies.total'`)
-	sql(`DELETE FROM browser_settings WHERE setting = 'hints.arch'`)
+	sql(`DELETE FROM browser_settings WHERE setting = 'client_hints.arch'`)
 	sql(`INSERT INTO browser_settings (mode, setting, value, default_value) VALUES ('native', 'gone.setting', 'x', 'x')`)
 	if err := ForPackage[string](st, ModePackage).Put(ctx, "defaults", "another build"); err != nil {
 		t.Fatal(err)
@@ -114,9 +114,20 @@ func TestBrowserSettings(t *testing.T) {
 		t.Error("a setting that isn't there any more is left")
 	}
 
+	// What the user changed under a setting's name before.
+	sql(`DELETE FROM browser_settings WHERE setting = 'client_hints.arch'`)
+	sql(`INSERT INTO browser_settings (mode, area, setting, value, default_value) VALUES ('native', 'hints', 'hints.arch', 'mine', 'x86')`)
+	if got := get("native", "linux", "client_hints.arch"); got != "mine" {
+		t.Errorf("a value under the name before is %q", got)
+	}
+	sql(`UPDATE browser_settings SET value = default_value`)
+	if n := ask(`SELECT count(*) FROM browser_settings s LEFT JOIN browser_areas a USING (area) WHERE a.meaning IS NULL OR a.settings = 0`); n[0][0] != "0" {
+		t.Errorf("%s rows are of an area that has no meaning", n[0][0])
+	}
+
 	// One's own mode, and a value for one platform.
 	sql(`INSERT INTO browser_settings (mode, setting, platform, value) VALUES ('mine', 'connection.per_host', 'any', '3'), ('mine', 'connection.per_host', 'macos', '4')`)
-	if a, b, c := get("mine", "linux", "connection.per_host"), get("mine", "macos", "connection.per_host"), get("mine", "macos", "identity.version"); a != "3" || b != "4" || c != "162.0.8227.0" {
+	if a, b, c := get("mine", "linux", "connection.per_host"), get("mine", "macos", "connection.per_host"), get("mine", "macos", "browser_identity.version"); a != "3" || b != "4" || c != "162.0.8227.0" {
 		t.Errorf("one's own mode has %q, %q and %q", a, b, c)
 	}
 	if n := ask(`SELECT count(DISTINCT setting) FROM browser_settings WHERE mode = 'mine'`); n[0][0] != fmt.Sprint(len(mode.Builtin().Keys)) {
@@ -156,14 +167,14 @@ func TestGomium162View(t *testing.T) {
 		return strings.Join(r[0], "|")
 	}
 	for setting, want := range map[string]string{
-		"limits.frames":            "1000|24|no",
-		"own.full_version":         "0.2|0.2|no",
-		"navigator.webdriver":      "the truth|the truth|yes",
-		"network.rtt":              "50|50|no",
-		"connection.per_host":      "6|6|yes",
-		"site.media-stream-mic":    "ask|block|no",
-		"site.usb-guard":           "ask|none|no",
-		"pref.enable_do_not_track": "false|false|yes",
+		"limits.frames":                    "1000|24|no",
+		"browser_identity.brand":           "|Gomium|no",
+		"navigator.webdriver":              "the truth|the truth|yes",
+		"network_quality.rtt":              "50|50|no",
+		"connection.per_host":              "6|6|yes",
+		"site_permission.media-stream-mic": "ask|block|no",
+		"site_permission.usb-guard":        "ask|none|no",
+		"preference.enable_do_not_track":   "false|false|yes",
 	} {
 		if got := one(setting); got != want {
 			t.Errorf("%s: %q, want %q", setting, got, want)
@@ -193,7 +204,7 @@ func TestGomium162View(t *testing.T) {
 func TestChooseBrowserMode(t *testing.T) {
 	ctx := t.Context()
 	st := Open(memfs.New("GODEEPDATA"))
-	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != mode.Default {
+	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != mode.Today {
 		t.Fatalf("%+v, %v", m, err)
 	}
 	if err := st.ChooseBrowserMode(ctx, "nonsense"); err == nil {
@@ -202,7 +213,7 @@ func TestChooseBrowserMode(t *testing.T) {
 	if err := st.ChooseBrowserMode(ctx, "native"); err != nil {
 		t.Fatal(err)
 	}
-	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != "native" {
+	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != mode.Today || st.ChosenBrowserMode(ctx) != "native" {
 		t.Errorf("%+v, %v", m, err)
 	}
 	if m, err := st.BrowserMode(ctx, "dev"); err != nil || m.Name != "dev" {
@@ -212,8 +223,8 @@ func TestChooseBrowserMode(t *testing.T) {
 	if err := ForPackage[string](st, ModePackage).Put(ctx, "mode", "chromium"); err != nil {
 		t.Fatal(err)
 	}
-	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != "chromium162" {
-		t.Errorf("chromium is now %+v, %v", m, err)
+	if m := st.ChosenBrowserMode(ctx); m != "chromium162" {
+		t.Errorf("the choice is %q", m)
 	}
 	// What no mode may change stays, even if a row says otherwise.
 	if err := st.tx(ctx, true, func(db *sqlite3.Conn) error {
@@ -225,7 +236,7 @@ func TestChooseBrowserMode(t *testing.T) {
 		t.Errorf("%q, %v", m.Get("navigator.webdriver"), err)
 	}
 	var none *Store
-	if m, err := none.BrowserMode(ctx, ""); err != nil || m.Name != mode.Default {
+	if m, err := none.BrowserMode(ctx, ""); err != nil || m.Name != mode.Today {
 		t.Errorf("without a database: %+v, %v", m, err)
 	}
 }

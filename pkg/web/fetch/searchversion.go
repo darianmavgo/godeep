@@ -50,14 +50,12 @@ func ofGoogle(u *url.URL) bool {
 // tellSearchVersion has Google's sites know which version of Chromium's panel
 // for searching with AI they talk to, as
 // chrome/browser/contextual_tasks/contextual_tasks_url_loader_throttle.cc does:
-// for pages, and for what pages of Google's load. A site that hears Gomium's
-// own name isn't told.
+// for pages, and for what pages of Google's load.
 func (f *Fetcher) tellSearchVersion(ctx context.Context, h http.Header, u *url.URL, page bool) {
 	const name = "Chrome-Search-Capabilities-Version"
 	h.Del(name)
 	v := f.Mode().Get("request.search_capabilities")
-	_, own := ctx.Value(ownNameKey{}).(bool)
-	if v == "" || v == "-" || own || f.wantsOwnName(u) || !ofGoogle(u) {
+	if v == "" || v == "-" || v == "none" || !ofGoogle(u) {
 		return
 	}
 	if !page {

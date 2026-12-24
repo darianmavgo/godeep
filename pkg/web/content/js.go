@@ -509,7 +509,7 @@ func (p *Page) EnsureJS() error {
 	rt.OnLong = func(begun, took time.Duration) {
 		_, _ = rt.Call("__longTask", float64(begun)/float64(time.Millisecond), float64(took)/float64(time.Millisecond))
 	}
-	if err := p.startMedia(); err != nil {
+	if err := errors.Join(p.startMedia(), p.startCodecs()); err != nil {
 		rt.Close()
 		p.Runtime = nil
 		return err
@@ -2320,7 +2320,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return false, nil
 	case "userAgent":
 		if p.fetcher != nil {
-			if ua := p.fetcher.UserAgentFor(p.ctxOrBG(), nil); ua != "" {
+			if ua := p.fetcher.GetUserAgent(); ua != "" {
 				return ua, nil
 			}
 		}
@@ -2782,10 +2782,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 7 && a[7] != nil {
 			creds = strings.ToLower(strings.TrimSpace(fmt.Sprint(a[7])))
 		}
-		fetchMode := "cors"
+		fetchMode, passed := "cors", false
 		if len(a) > 8 && a[8] != nil {
 			if m := strings.ToLower(strings.TrimSpace(fmt.Sprint(a[8]))); m != "" && m != "navigate" {
 				fetchMode = m
+			} else if m == "navigate" && p.self != nil && p.self.sw != nil {
+				fetchMode, passed = "same-origin", true
 			}
 		}
 		redirect := "follow"
@@ -2872,6 +2874,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Cache:           cache,
 				InitiatorOrigin: initiatorOrigin,
 				Mode:            fetchMode,
+				Passed:          passed,
 				Dest:            "empty",
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
@@ -2899,7 +2902,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 			if errors.Is(err, fetch.ErrCORS) {
-				blocked = fmt.Sprintf("Access to %s from origin %s has been %v", resolvedURL, initiatorOrigin, corsReason(err))
+				by := "fetch"
+				if len(a) > 14 && a[14] == "xmlhttprequest" {
+					by = "xmlhttprequest"
+				}
+				blocked = fetch.CORSMessage(err, by, resolvedURL, initiatorOrigin)
 			}
 			ans.end(failed)
 		})
@@ -3107,6 +3114,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "animate", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
+	case "wheelHeard":
+		if len(a) > 2 {
+			p.hearWheel(toIntAny(a[1]), toIntAny(a[2]))
+		}
+		return nil, nil
 	case "motionHeard":
 		p.hearMotions()
 		return nil, nil
@@ -3314,7 +3326,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if ref := referrer; ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
-		client, in := newClientID(), NewIncoming()
+		came, in := &arrived{client: newClientID()}, NewIncoming()
 		req := fetch.Request{
 			Method:          http.MethodGet,
 			URL:             targetURL,
@@ -3332,7 +3344,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			}
 		}
 		p.spawn(func(context.Context) {
-			in.fetch(ctx, req, func(ctx context.Context, r fetch.Request) (*fetch.Response, error) { return p.open(ctx, r, client) })
+			in.fetch(ctx, req, func(ctx context.Context, r fetch.Request) (*fetch.Response, error) { return p.open(ctx, r, came) })
 		})
 		in.url = targetURL
 		res, whole, err := in.Begin(ctx, func(head *fetch.Response, _ []byte) bool {
@@ -3386,7 +3398,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
-		source := frameSource{client: client, referrer: referrer, url: finalURL, origin: iframeOrigin}
+		source := frameSource{came: came, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
@@ -3747,14 +3759,6 @@ func (p *Page) siteURL(u *url.URL) *url.URL {
 func (p *Page) sameSite(u *url.URL) bool {
 	own, err := url.Parse(p.origin)
 	return err == nil && !p.crossSiteFrame && fetch.SameSite(own, u)
-}
-
-// corsReason is what err says about CORS, without the request around it.
-func corsReason(err error) error {
-	for errors.Unwrap(err) != nil && errors.Is(errors.Unwrap(err), fetch.ErrCORS) && errors.Unwrap(err) != fetch.ErrCORS {
-		err = errors.Unwrap(err)
-	}
-	return err
 }
 
 func (p *Page) documentURL() *url.URL {

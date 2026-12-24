@@ -98,6 +98,7 @@
   let nextTimer = 1;
   const timers = new Map();
   function setTimer(fn, ms, args, repeat) {
+    if (_int.__gone) return 0; // the frame of this page is gone
     const id = nextTimer++;
     if (typeof fn !== "function") { const src = String(fn); fn = () => (0, eval)(src); }
     timers.set(id, { fn, args, repeat });

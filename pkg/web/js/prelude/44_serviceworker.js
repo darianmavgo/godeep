@@ -11,7 +11,7 @@
   const host = (...a) => (typeof __host === "function" ? __host("sw", ...a) : null);
   const { bytesToB64, b64ToBytes } = _int.__bytes;
   delete _int.__bytes;
-  const { take, bodyUsed, headersFrom } = _int.__bodies;
+  const { take, bodyUsed, headersFrom, leads, expected } = _int.__bodies;
   delete _int.__bodies;
   const { EventTarget, Event, MessageEvent, DOMException, URL, Headers, Request, Response } = g;
   const X = _int.__event;
@@ -475,7 +475,7 @@
         if (arguments.length < 2) throw new TypeError("Failed to construct 'FetchEvent': 2 arguments required, but only " + arguments.length + " present.");
         super(type, init);
         if (!init || !(init.request instanceof Request)) throw new TypeError("Failed to construct 'FetchEvent': Failed to read the 'request' property from 'FetchEventInit': Required member is undefined.");
-        const m = { request: init.request, clientId: String(init.clientId ?? ""), resultingClientId: String(init.resultingClientId ?? ""), preloadResponse: init.preloadResponse ?? Promise.resolve(undefined) };
+        const m = { request: init.request, clientId: String(init.clientId ?? ""), resultingClientId: String(init.resultingClientId ?? ""), isReload: !!init.isReload, preloadResponse: init.preloadResponse ?? Promise.resolve(undefined) };
         m.handled = init.handled ?? new Promise((yes, no) => { m.yes = yes; m.no = no; });
         m.handled.catch?.(() => {});
         extra.set(this, m);
@@ -494,7 +494,7 @@
         p.then(less, less);
       }
     }
-    own(FetchEvent, "FetchEvent", ["request", "clientId", "resultingClientId", "preloadResponse", "handled"]);
+    own(FetchEvent, "FetchEvent", ["request", "clientId", "resultingClientId", "isReload", "preloadResponse", "handled"]);
 
     // The pages.
     class Client {
@@ -555,18 +555,34 @@
     Object.defineProperty(g, "skipWaiting", { value: skipWaiting, writable: true, enumerable: true, configurable: true });
     handlers(g, ["oninstall", "onactivate", "onfetch", "oncookiechange", "onmessage", "onmessageerror"]);
 
-    // ended is what the page gets of ev: {json, body}, or nothing for the network.
-    const answer = async (ev, req) => {
+    // answer is what the page gets of ev: {json, body}, or nothing for the network.
+    // A body that is still being made is given to part as it comes.
+    const answer = async (ev, req, part) => {
       const r = await answers.get(ev);
       if (!(r instanceof Response)) throw new TypeError("an object that was not a Response was passed to respondWith().");
       const s = r._r;
       if (s.type === "error" || s.type === "opaque" && req.mode !== "no-cors" || s.type === "opaqueredirect" && req.redirect !== "manual" || s.redirected && req.redirect !== "follow") throw new TypeError("the answer was a network error.");
       if (bodyUsed(r)) throw new TypeError("a Response whose body is already used cannot be used to respond to a request.");
       // What the script may not read isn't here: the page gets it itself.
+      if (s.type === "opaqueredirect" && req.mode === "navigate" && leads.has(r)) {
+        const l = leads.get(r);
+        return { json: JSON.stringify({ status: l.status, statusText: "", headers: [["location", l.to]], type: s.type, url: "" }), body: "" };
+      }
       if (s.type === "opaque" || s.type === "opaqueredirect") return null;
+      const head = () => JSON.stringify({ status: s.status, statusText: s.statusText, headers: Array.from(s.headers), type: s.type, url: s.url });
+      if (r._body && (r._body.stream || r._body.net)) {
+        const from = r.body.getReader();
+        if (!part(1, head(), "")) { from.cancel().catch(() => {}); return { json: "", body: "" }; }
+        for (;;) {
+          const { done, value } = await from.read();
+          if (done) return { json: head(), body: "" };
+          if (!(value instanceof Uint8Array)) { from.cancel().catch(() => {}); throw new TypeError("the body had something else than bytes."); }
+          if (value.length && !part(2, "", bytesToB64(value))) { from.cancel().catch(() => {}); return { json: "", body: "" }; }
+        }
+      }
       const b = r._body ? await take(r) : null;
       const bytes = !b ? null : b.bytes || new TextEncoder().encode(b.text || "");
-      return { json: JSON.stringify({ status: s.status, statusText: s.statusText, headers: Array.from(s.headers), type: s.type, url: s.url }), body: bytes ? bytesToB64(bytes) : "" };
+      return { json: head(), body: bytes ? bytesToB64(bytes) : "" };
     };
     define(_int, "__swEvent", (id, kind, json) => {
       const data = JSON.parse(json), rest = () => host("rest", id), done = (ok, out, body) => host("done", id, ok, out || "", body || ""), over = (ok) => { done(ok); rest(); };
@@ -587,18 +603,30 @@
       if (data.body && !/^(GET|HEAD)$/i.test(data.method)) init.body = b64ToBytes(data.body).slice();
       const req = new Request(data.url, init);
       Object.assign(req._r, { headers: headersFrom(data.headers || [], "immutable"), mode: data.mode || "navigate", credentials: data.credentials, redirect: data.redirect || "follow", destination: data.destination });
-      const ev = new FetchEvent("fetch", { request: req, clientId: data.clientId, resultingClientId: data.resultingClientId, cancelable: true });
+      if (data.resultingClientId) { req._r.referrer = data.referrer || ""; req._r.history = !!data.history; }
+      if (data.cache) req._r.cache = data.cache;
+      let early;
+      if (data.preload) {
+        const e = expected(data.url);
+        early = e.promise.catch(() => { throw new DOMException("The service worker navigation preload request failed due to a network error. This may have been an actual network error, or caused by the browser simulating offline to see if the page works offline: see https://w3c.github.io/manifest/#installability-signals", "NetworkError"); });
+        early.catch(() => {});
+        host("preload", id, e.id);
+      }
+      const ev = new FetchEvent("fetch", { request: req, clientId: data.clientId, resultingClientId: data.resultingClientId, isReload: data.reload, preloadResponse: early, cancelable: true });
       const m = more(ev);
-      run(ev, rest);
+      let left = 2;
+      const less = () => { if (!--left) rest(); }; // it goes on until the answer is out
+      run(ev, less);
       if (!answers.has(ev)) {
         if (ev.defaultPrevented) { m.no(new TypeError("Failed to fetch")); done(false, "{}"); } else { m.yes(); done(true); }
+        less();
         return;
       }
-      answer(ev, req).then((r) => { m.yes(); if (r) done(true, r.json, r.body); else done(true); }, (e) => {
+      answer(ev, req, (n, json, body) => host("part", id, n, json, body)).then((r) => { m.yes(); if (r) done(true, r.json, r.body); else done(true); }, (e) => {
         m.no(new TypeError("Failed to fetch"));
         g.console.error("The FetchEvent for \"" + data.url + "\" resulted in a network error response: " + (e && e.message || e));
         done(false, "{}");
-      });
+      }).then(less);
     });
     define(_int, "__swListens", (type) => _int.__listens(g, type));
   });

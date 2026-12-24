@@ -542,6 +542,8 @@
   }
   for (const k in requestDefaults) Object.defineProperty(Request.prototype, k, { get() { return this._r[k]; }, enumerable: true, configurable: true });
 
+  Object.defineProperty(Request.prototype, "isHistoryNavigation", { get() { return !!this._r.history; }, enumerable: true, configurable: true });
+
   const emptyStatus = (s) => s === 101 || s === 103 || s === 204 || s === 205 || s === 304;
   const NEWR = "Failed to construct 'Response'";
   class Response {
@@ -598,6 +600,7 @@
       const c = new Response();
       Object.assign(c._r, this._r, { headers: headersFrom(this._r.headers, this._r.headers._h.guard) });
       c._body = body;
+      if (leads.has(this)) leads.set(c, leads.get(this));
       return c;
     }
   }
@@ -606,6 +609,7 @@
     delete all.constructor;
     Object.defineProperties(C.prototype, all);
   }
+  const leads = new WeakMap(); // where a redirect goes that wasn't followed, which only the browser may know
   // received is the response to a request of this page.
   const received = (body, r) => {
     const resp = new Response();
@@ -631,7 +635,9 @@
     let headers = {};
     try { headers = headersJSON ? JSON.parse(headersJSON) : {}; } catch (_) {}
     if (type === "opaque" || type === "opaqueredirect") {
-      p.resolve(received(null, { status: 0, headers: {}, url: type === "opaque" ? "" : p.url, type }));
+      const r = received(null, { status: 0, headers: {}, url: type === "opaque" ? "" : p.url, type });
+      if (type === "opaqueredirect" && finalURL) leads.set(r, { status, to: finalURL });
+      p.resolve(r);
       return;
     }
     p.timing.status = status;
@@ -670,6 +676,15 @@
     finished(id, p);
     p.net.end(failed ? broken : null);
   });
+  // expected is the answer to a request that the browser makes: its number and a promise.
+  const expected = (url) => {
+    const id = nextFetch++;
+    const promise = new Promise((resolve, reject) => {
+      fetches.set(id, { resolve, reject, cleanup: null, url, net: null, timing: { by: "navigation", start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
+    });
+    return { id, promise };
+  };
+  Object.assign(_int.__bodies, { leads, expected });
   const dataURL = (url) => {
     const m = /^data:([^,]*?)(;\s*base64)?,([^#]*)/i.exec(url);
     if (!m) return null;
@@ -739,7 +754,7 @@
       fetches.set(id, { resolve, reject, cleanup, url, net: null, timing: { by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, sending(req._r.headers),
-        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy, by === "beacon" ? by : req._r.priority);
+        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy, by === "beacon" ? by : req._r.priority, by);
       if (res === false || res === null) {
         fetches.delete(id);
         if (cleanup) cleanup();
@@ -760,7 +775,10 @@
     doFetch(url.href, { method: "POST", body: data === null ? undefined : data, credentials: "include", mode: simple ? "no-cors" : "cors", keepalive: true }, "beacon").catch(() => {});
     return true;
   };
-  define(g, "fetch", function fetch(input, init) { return doFetch(input, init); });
+  define(g, "fetch", function fetch(input, init) {
+    if (_int.__gone) return Promise.reject(new TypeError("Failed to execute 'fetch' on 'Window': The global scope is shutting down."));
+    return doFetch(input, init);
+  });
 
   // ---- XMLHttpRequest -----------------------------------------------------
   class XMLHttpRequestEventTarget extends EventTarget {}

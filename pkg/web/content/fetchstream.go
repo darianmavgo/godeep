@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +48,9 @@ type answer struct {
 // headOf is what a page may read of the head of res.
 func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[string]string) {
 	hdrs = map[string]string{}
+	if res.Type == "opaqueredirect" { // for the browser: see leads in 40_streams.js
+		return res.StatusCode, res.Leads, hdrs
+	}
 	if opaque(res) {
 		return 0, "", hdrs
 	}
@@ -80,7 +82,7 @@ func (p *Page) fetchNow(req fetch.Request) any {
 		p.noteFailed(e, begun, err)
 	}
 	if errors.Is(err, fetch.ErrCORS) {
-		p.AddConsole("error", fmt.Sprintf("Access to %s from origin %s has been %v", req.URL, req.InitiatorOrigin, corsReason(err)))
+		p.AddConsole("error", fetch.CORSMessage(err, "xmlhttprequest", req.URL, req.InitiatorOrigin))
 	}
 	if failed {
 		return nil

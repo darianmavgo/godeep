@@ -99,7 +99,9 @@ type Options struct {
 	frameAllow          string // the allow attribute of the frame that it is in
 	lead                leading
 	policies            fetch.CSPs  // of the document that this one is a part of
-	clientID            string      // see Page.clientID
+	came                *arrived    // see Page.came
+	Visit               string      // "reload", or "back_forward" for a page of the tab's history
+	NoWorkerPages       bool        // FetchPage doesn't ask service workers
 	control             *swVersion  // the service worker of the page it inherits from
 	Hidden              bool        // the page opens in a tab behind another
 	quiet, away         bool        // see quietAway and frameAway
@@ -172,12 +174,14 @@ type Page struct {
 	loadHolds         int                                    // see holdLoad
 	loaded            bool
 	press             press
+	other             press // of the middle or right button
 	sel               selection
 	edits             map[*dom.Node]*edit
-	keyShift, keyCtrl bool
-	keyAgain          bool
+	key               keyNow
 	blobs             map[string]bool                   // the addresses scripts made for blobs and still hold
 	keyPressed        *dom.Node                         // the space bar is down on it
+	wheelHeard        map[*dom.Node]WheelHeard          // who listens for the wheel; nil is the window
+	Held              Held                              // the keys that are down while the mouse does something
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
 	NewTab            bool                              // the press or release has the keys that open links in a new tab
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
@@ -223,7 +227,8 @@ type Page struct {
 	eventStops          map[int]context.CancelFunc // of each EventSource
 	hosts               *swHub                     // p is never shown, and only there for service workers of this hub
 	sw                  atomic.Pointer[swHub]      // set once p is one of its clients
-	clientID            string                     // what service workers call p
+	came                *arrived                   // how its document did; nil if there is nothing to tell
+	visit               string                     // Options.Visit
 	unseen              atomic.Bool                // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
@@ -304,6 +309,7 @@ type Page struct {
 	menu                *openMenu   // the drop-down that is open
 	player              *playerMenu // the menu of a video or sound that is open
 	playerShut          *dom.Node   // whose menu the last press closed
+	playerFocus         playerPart  // of the controls of the element that has the focus
 	playerHot           *dom.Node   // whose controls the mouse is over
 	playerPanel         bool        // it is at the height of the buttons
 	typed               typeahead
@@ -337,6 +343,7 @@ type Page struct {
 	opensBody           func() // openBody, once scripts run
 
 	shut    map[*dom.Node]bool // the iframes whose document can't be shown
+	leaving []*frame           // of iframes that a script has taken out, until it is safe to close them
 	area    area               // the caret in what is edited of the page
 	bubble  *bubble            // what is wrong with a field
 	entered struct {           // a field that the person writes in, with its text before
@@ -355,6 +362,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
+	shifts                                shifts
 	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
 	fontsComing                           int
 	fontsAsked                            bool        // document.fonts.ready waits
@@ -696,7 +704,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	ctx = f.WithDocument(ctx, u)
 	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
 		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
 	if opt.Broadcast == nil {
@@ -752,7 +759,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		opaque:              opt.Opaque,
 		charset:             opt.Charset,
-		clientID:            opt.clientID,
+		came:                opt.came,
+		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
 	out.srcdoc = opt.srcdoc
