@@ -164,6 +164,7 @@ type Tab struct {
 	find          findState
 	devtools      devToolsState
 	ac            autocompleteState
+	asked         questions
 	downloadToast downloadToastState
 	popups        popupBar
 	behind        atomic.Bool // another tab is shown
@@ -485,6 +486,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
 	if w.web.full {
+		w.questionShown(gtx) // which ends the full screen
 		w.content(gtx)
 		return
 	}
@@ -496,6 +498,7 @@ func (w *Tab) frame(gtx layout.Context) {
 		layout.Rigid(w.downloadToastBar),
 		layout.Rigid(w.popupsBar),
 	)
+	w.questionOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
 
@@ -527,7 +530,7 @@ func (w *Tab) keys(gtx layout.Context) {
 		filters = append(filters, key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt}, key.Filter{Name: key.NameRightArrow, Required: key.ModAlt})
 	}
 	// Escape in a focused page text field is the field's (it blurs it).
-	if !inField {
+	if !inField || w.asked.shown != nil {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
@@ -595,6 +598,10 @@ func (w *Tab) keys(gtx layout.Context) {
 		case "0":
 			w.ResetZoom()
 		case key.NameEscape:
+			if w.asked.shown != nil {
+				w.answer("")
+				continue
+			}
 			if w.web.away != nil { // only the page knows if it takes the key
 				w.takeBack(50 * time.Millisecond)
 			}

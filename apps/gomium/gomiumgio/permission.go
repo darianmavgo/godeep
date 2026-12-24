@@ -1,0 +1,340 @@
+package gomiumgio
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+
+	"godeep/pkg/settings"
+	"godeep/pkg/web/content"
+)
+
+// Chromium's question whether a site may have something, under the address
+// (chrome/browser/ui/views/permissions/permission_prompt_bubble_base_view.cc).
+// Answers count for the site and are kept in godeep.db (web_site_settings).
+
+const (
+	// Closed that often without an answer, a site can't ask for a week
+	// (components/permissions/permission_decision_auto_blocker.cc).
+	closedMost = 3
+	closedFor  = 7 * 24 * time.Hour
+	// A button does nothing until the question has been there for this long: it
+	// may come up where somebody is about to click.
+	questionReady = 500 * time.Millisecond
+)
+
+// permissionKinds are what can be asked for: the line and the icon that say so.
+var permissionKinds = map[string]struct{ line, icon string }{
+	content.LocalNetwork:    {"Access other devices on your local network", "router"},
+	content.LoopbackNetwork: {"Access other apps and services on this device", "desktop"},
+}
+
+type siteKind struct{ site, kind string }
+
+// question is one that is shown or waits to be. Guarded by siteAnswers.mu.
+type question struct {
+	site    string
+	kinds   []string
+	waiting int           // who asked; the question goes with the last
+	done    chan struct{} // closed with the answer
+	allowed bool
+}
+
+// siteAnswers are the window's: what sites were told since it opened, before
+// what godeep.db has.
+type siteAnswers struct {
+	mu  sync.Mutex
+	own map[siteKind]settings.WebSiteSetting
+}
+
+// questions are a tab's. Only the first is shown.
+type questions struct {
+	list []*question // guarded by siteAnswers.mu
+
+	// Of the window's goroutine:
+	shown             *question
+	since             time.Time
+	yes, no, closeBtn widget.Clickable
+	at                map[string]image.Rectangle // the buttons, by name, in the tab
+}
+
+// told is what a site was told, or an empty answer.
+func (w *Window) told(ctx context.Context, site, kind string) settings.WebSiteSetting {
+	k := siteKind{site, kind}
+	w.answers.mu.Lock()
+	s, ok := w.answers.own[k]
+	w.answers.mu.Unlock()
+	if ok || w.opt.Store == nil {
+		return s
+	}
+	all, err := w.opt.Store.WebSiteSettings(ctx)
+	if err != nil {
+		return settings.WebSiteSetting{}
+	}
+	if i := slices.IndexFunc(all, func(s settings.WebSiteSetting) bool { return s.Site == site && s.Kind == kind }); i >= 0 {
+		return all[i]
+	}
+	return settings.WebSiteSetting{}
+}
+
+// stateOf is what an answer means now, as navigator.permissions says it.
+func stateOf(s settings.WebSiteSetting, now time.Time) string {
+	switch {
+	case s.Answer == "allow":
+		return "granted"
+	case s.Answer == "block", s.Closed >= closedMost && now.Sub(s.Changed) < closedFor:
+		return "denied"
+	}
+	return "prompt"
+}
+
+// tell keeps an answer: allow, block, or "" for a question that was closed.
+func (w *Window) tell(site string, kinds []string, answer string) {
+	for _, kind := range kinds {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		s := w.told(ctx, site, kind)
+		cancel()
+		closed := 0
+		if answer == "" {
+			closed = s.Closed + 1
+		}
+		s = settings.WebSiteSetting{Site: site, Kind: kind, Answer: answer, Closed: closed, Changed: time.Now()}
+		w.answers.mu.Lock()
+		if w.answers.own == nil {
+			w.answers.own = map[siteKind]settings.WebSiteSetting{}
+		}
+		w.answers.own[siteKind{site, kind}] = s
+		w.answers.mu.Unlock()
+		if st := w.opt.Store; st != nil {
+			w.keep("gomium-permission", func(ctx context.Context) { _ = st.WebSiteSettingPut(ctx, s) })
+		}
+	}
+}
+
+// permissions is how the pages of the tab ask.
+func (w *Tab) permissions() content.Permissions {
+	return content.Permissions{
+		Ask: w.ask,
+		Answer: func(site, kind string) string {
+			if _, ok := permissionKinds[kind]; !ok {
+				return "denied"
+			}
+			ctx, cancel := context.WithTimeout(w.ctx, 2*time.Second)
+			defer cancel()
+			return stateOf(w.win.told(ctx, site, kind), time.Now())
+		},
+	}
+}
+
+// ask asks the person, unless they have answered, and waits for the answer or
+// the end of ctx. It is called by loads and pages, not by the window.
+func (w *Tab) ask(ctx context.Context, site string, kinds ...string) bool {
+	left := make([]string, 0, len(kinds))
+	for _, kind := range kinds {
+		if _, ok := permissionKinds[kind]; !ok {
+			return false
+		}
+		switch stateOf(w.win.told(ctx, site, kind), time.Now()) {
+		case "denied":
+			return false
+		case "prompt":
+			left = append(left, kind)
+		}
+	}
+	if len(left) == 0 {
+		return true
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	mu := &w.win.answers.mu
+	mu.Lock()
+	var q *question
+	if i := slices.IndexFunc(w.asked.list, func(q *question) bool { return q.site == site && slices.Equal(q.kinds, left) }); i >= 0 {
+		q = w.asked.list[i]
+	} else {
+		q = &question{site: site, kinds: left, done: make(chan struct{})}
+		w.asked.list = append(w.asked.list, q)
+	}
+	q.waiting++
+	mu.Unlock()
+	w.poke()
+	select {
+	case <-q.done:
+		return q.allowed
+	case <-ctx.Done():
+	case <-w.ctx.Done():
+	}
+	mu.Lock()
+	if q.waiting--; q.waiting == 0 {
+		w.asked.list = slices.DeleteFunc(w.asked.list, func(o *question) bool { return o == q })
+	}
+	mu.Unlock()
+	w.poke()
+	return false
+}
+
+// answer ends the question that is shown.
+func (w *Tab) answer(answer string) {
+	q := w.asked.shown
+	if q == nil {
+		return
+	}
+	w.win.tell(q.site, q.kinds, answer)
+	mu := &w.win.answers.mu
+	mu.Lock()
+	defer mu.Unlock()
+	w.asked.shown = nil
+	at := slices.Index(w.asked.list, q)
+	if at < 0 {
+		return // everybody who asked is gone
+	}
+	w.asked.list = slices.Delete(w.asked.list, at, at+1)
+	q.allowed = answer == "allow"
+	close(q.done)
+}
+
+// questionShown brings up the next question, or takes away one that nobody
+// waits for any more, and handles its buttons.
+func (w *Tab) questionShown(gtx layout.Context) bool {
+	a := &w.asked
+	mu := &w.win.answers.mu
+	mu.Lock()
+	var first *question
+	if len(a.list) > 0 {
+		first = a.list[0]
+	}
+	mu.Unlock()
+	if first != a.shown {
+		a.shown, a.since = first, gtx.Now
+		if first != nil && w.web.full {
+			w.leaveFull() // whose question it is has to be seen
+		}
+		a.yes, a.no, a.closeBtn = widget.Clickable{}, widget.Clickable{}, widget.Clickable{}
+	}
+	if first == nil {
+		return false
+	}
+	early := gtx.Now.Sub(a.since) < questionReady
+	for _, b := range []struct {
+		c      *widget.Clickable
+		answer string
+	}{{&a.yes, "allow"}, {&a.no, "block"}, {&a.closeBtn, ""}} {
+		if b.c.Clicked(gtx) && !early {
+			w.answer(b.answer)
+			return false
+		}
+	}
+	return true
+}
+
+// siteShown is a site as Chromium names it there: without https, which goes
+// without saying, and its end, which says whose it is, if it's too long.
+func siteShown(site string) string {
+	s := strings.TrimPrefix(site, "https://")
+	if r := []rune(s); len(r) > 60 {
+		s = "…" + string(r[len(r)-59:])
+	}
+	return s
+}
+
+// questionOverlay draws the question under the address.
+func (w *Tab) questionOverlay(gtx layout.Context) {
+	if !w.questionShown(gtx) {
+		return
+	}
+	q, a := w.asked.shown, &w.asked
+	dark := !w.pal.light
+	bg, tonal, onTonal := w.pal.page, rgb(0xd3e3fd), rgb(0x041e49)
+	if dark {
+		bg, tonal, onTonal = w.pal.strip, rgb(0x004a77), rgb(0xc2e7ff)
+	}
+	pad, width := gtx.Dp(16), min(gtx.Dp(320), gtx.Constraints.Max.X-gtx.Dp(8))
+	x := min(max(gtx.Dp(4), w.ac.anchorX), gtx.Constraints.Max.X-width-gtx.Dp(4))
+
+	// What is in it, from the top: the title beside the X, a line for each
+	// thing asked for, and the buttons.
+	inside := op.Record(gtx.Ops)
+	x0, btn := gtx.Dp(28), gtx.Dp(36)
+	y := pad + w.wrapped(gtx, siteShown(q.site)+" wants to", 16, image.Pt(pad, pad), width-2*pad-x0) + gtx.Dp(12)
+	w.win.iconButton(gtx, &a.closeBtn, image.Rect(width-gtx.Dp(12)-x0, gtx.Dp(12), width-gtx.Dp(12), gtx.Dp(12)+x0), "close", 16, x0/2, color.NRGBA{}, w.pal.icon, true)
+	for _, kind := range q.kinds {
+		k := permissionKinds[kind]
+		h := w.wrapped(gtx, k.line, 13, image.Pt(pad+gtx.Dp(28), y), width-2*pad-gtx.Dp(28))
+		drawIcon(gtx, k.icon, image.Pt(pad+gtx.Dp(10), y+h/2), gtx.Dp(20), w.pal.icon)
+		y += h + gtx.Dp(8)
+	}
+	y += gtx.Dp(8)
+	left, right := &a.no, &a.yes // Allow is where the system has its OK
+	names := [2]string{"Block", "Allow"}
+	if runtime.GOOS == "windows" {
+		left, right, names = right, left, [2]string{"Allow", "Block"}
+	}
+	bx, top := width-pad, gtx.Dp(barH)+gtx.Dp(2)
+	a.at = map[string]image.Rectangle{}
+	for i, c := range []*widget.Clickable{right, left} {
+		name := names[1-i]
+		bw := w.win.labelWidth(gtx, name, 13) + 2*gtx.Dp(16)
+		at := image.Rect(bx-bw, y, bx, y+btn)
+		w.textButton(gtx, c, at, name, tonal, onTonal)
+		a.at[name] = at.Add(image.Pt(x, top))
+		bx -= bw + gtx.Dp(8)
+	}
+	size := image.Pt(width, y+btn+pad)
+	drawn := inside.Stop()
+
+	defer op.Offset(image.Pt(x, top)).Push(gtx.Ops).Pop()
+	rrect(gtx, size, gtx.Dp(12), w.pal.ruleStrong)
+	in := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
+	rrect(gtx, size.Sub(image.Pt(2, 2)), gtx.Dp(11), bg)
+	in.Pop()
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, a) // clicks beside the buttons aren't the page's
+	for {
+		if _, ok := gtx.Event(pointer.Filter{Target: a, Kinds: pointer.Press | pointer.Release | pointer.Move | pointer.Scroll,
+			ScrollX: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}, ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}}); !ok {
+			break
+		}
+	}
+	pointer.CursorDefault.Add(gtx.Ops)
+	drawn.Add(gtx.Ops)
+}
+
+// wrapped draws s at at in lines as wide as room, and returns their height.
+func (w *Tab) wrapped(gtx layout.Context, s string, size unit.Sp, at image.Point, room int) int {
+	l := material.Label(w.th, size, s)
+	l.Font, l.Color = prose, w.pal.ink
+	gtx.Constraints = layout.Constraints{Max: image.Pt(max(room, 1), 1<<16)}
+	defer op.Offset(at).Push(gtx.Ops).Pop()
+	return l.Layout(gtx).Size.Y
+}
+
+// textButton is a filled button with round ends.
+func (w *Tab) textButton(gtx layout.Context, c *widget.Clickable, r image.Rectangle, name string, bg, ink color.NRGBA) {
+	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Exact(r.Size())
+	c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		rrect(gtx, r.Size(), r.Dy()/2, bg)
+		if c.Hovered() || gtx.Focused(c) {
+			rrect(gtx, r.Size(), r.Dy()/2, withAlpha(ink, 0x18))
+		}
+		pointer.CursorPointer.Add(gtx.Ops)
+		gw := w.win.labelWidth(gtx, name, 13)
+		w.win.labelMid(gtx, name, 13, ink, image.Rect((r.Dx()-gw)/2, 0, r.Dx(), r.Dy()))
+		return layout.Dimensions{Size: r.Size()}
+	})
+}

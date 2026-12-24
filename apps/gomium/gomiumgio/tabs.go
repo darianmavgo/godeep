@@ -67,6 +67,7 @@ type Window struct {
 	bookmarkSet    map[string]bool
 	historyEntries []settings.WebHistoryEntry
 	historyKept    atomic.Pointer[chan struct{}] // closed once the last visit is in the store
+	answers        siteAnswers
 }
 
 // New makes the window with one tab and starts loading target in it.
