@@ -332,7 +332,8 @@ func (p *Page) DeliverMessage(dataJSON, origin string) {
 	})
 }
 
-// isExecutableScript reports whether a <script> element holds JavaScript.
+// isExecutableScript reports whether a <script> element holds JavaScript, or an
+// import map, which counts from where it is among the scripts.
 func isExecutableScript(n *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement || n.Tag != "script" {
 		return false
@@ -343,7 +344,7 @@ func isExecutableScript(n *dom.Node) bool {
 	}
 	switch t {
 	case "", "text/javascript", "application/javascript", "application/x-javascript",
-		"text/ecmascript", "application/ecmascript", "module":
+		"text/ecmascript", "application/ecmascript", "module", "importmap":
 		return true
 	}
 	return false
@@ -357,7 +358,7 @@ func hasExecutableScripts(doc *dom.Node) bool {
 		if found {
 			return
 		}
-		if isExecutableScript(n) {
+		if isExecutableScript(n) && !isImportMap(n) {
 			found = true
 			return
 		}
@@ -1432,7 +1433,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 				*list = (*list)[1:]
 				continue
 			}
-			if it.n.HasAttr("async") && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
+			if it.n.HasAttr("async") && !isImportMap(it.n) && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
 				*list = (*list)[1:]
 				_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(it.n))
 				p.loadScript(it.n, p.scriptPrefetch[it.n], false, nil)
@@ -1503,7 +1504,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 // it is downloaded, with what it imports. nil: it can run now.
 func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-chan struct{} {
 	src := strings.TrimSpace(n.Get("src"))
-	if src != "" && p.skipExternalScripts {
+	if isImportMap(n) || src != "" && p.skipExternalScripts {
 		return nil
 	}
 	come := func(c <-chan struct{}) bool {
@@ -1527,29 +1528,31 @@ func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-cha
 		if !come(sf.done) {
 			return sf.done
 		}
+		name = p.scriptURL(src)
+		if sf.err == nil && isModule(n) && !n.HasAttr("integrity") {
+			sf.err = fetch.VerifySRI(p.names.integrityOf(name), sf.body)
+		}
 		if sf.err != nil {
 			return nil
 		}
 		code = string(sf.body)
-		name = p.scriptURL(src)
 	} else {
 		code = n.TextContent()
 	}
 	if !isModule(n) || src == "" && !p.mayRun(n, code) {
 		return nil
 	}
-	c := p.scriptImports[n]
-	if c == nil {
+	w := p.scriptImports[n]
+	if w == nil {
 		if p.scriptImports == nil {
-			p.scriptImports = map[*dom.Node]<-chan struct{}{}
+			p.scriptImports = map[*dom.Node]*moduleWalk{}
 		}
-		c = p.fetchImports(code, name, nonceOf(n))
-		p.scriptImports[n] = c
+		w = p.fetchImports(code, name, nonceOf(n))
+		p.scriptImports[n] = w
 	}
-	if !come(c) {
-		return c
+	if !come(w.done) {
+		return w.done
 	}
-	delete(p.scriptImports, n)
 	return nil
 }
 
@@ -1568,7 +1571,7 @@ func (p *Page) scriptURL(src string) string {
 // afterParsing reports whether a script of the document runs only once all of
 // the document is there: one with defer, and a module.
 func afterParsing(s *dom.Node) bool {
-	if s.HasAttr("async") {
+	if s.HasAttr("async") || isImportMap(s) {
 		return false
 	}
 	if isModule(s) {
@@ -1603,6 +1606,9 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 	var module *moduleWalk
 	if isModule(n) {
 		module = p.walkModules(nonceOf(n))
+		if !n.HasAttr("integrity") {
+			from.integrity = p.names.integrityOf(p.scriptURL(srcAttr))
+		}
 	}
 	p.spawn(func(context.Context) {
 		if sf == nil {
@@ -1622,6 +1628,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 		if module != nil && err == nil {
 			module.root(string(b), resolved)
 			<-module.done
+			err = module.failure()
 		}
 		p.Runtime.Post(func() {
 			defer p.Runtime.Done()
@@ -1688,11 +1695,16 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 	p.Runtime.Begin()
 	p.holdLoad(1)
 	p.spawn(func(context.Context) {
-		<-come
+		<-come.done
 		p.Runtime.Post(func() {
 			defer p.Runtime.Done()
 			complete(func() {
 				defer p.holdLoad(-1)
+				if err := come.failure(); err != nil {
+					p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
+					_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), false)
+					return
+				}
 				if err := p.executeESModule(code, name); err != nil {
 					p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 				}
@@ -1707,6 +1719,10 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		return
 	}
 	p.ensureModuleLoader() // for import() in classic scripts
+	if isImportMap(s) {
+		p.addImportMap(s)
+		return
+	}
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
 
 	if n := strings.TrimSpace(s.Get("nonce")); n != "" {
@@ -1779,6 +1795,13 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		return
 	}
 	if isModule(s) {
+		w := p.scriptImports[s]
+		delete(p.scriptImports, s)
+		if w != nil && w.failure() != nil {
+			p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, w.failure()))
+			_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), false)
+			return
+		}
 		modURL := name
 		if srcAttr != "" && p.Base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
@@ -2218,8 +2241,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "encodeQuery":
 		return encodeQuery(p.charset, fmt.Sprint(a[1])), nil
 	case "baseURL":
-		if p.Base != nil {
-			return p.Base.String(), nil
+		if p.baseFrom != nil {
+			return p.baseFrom.String(), nil
 		}
 		return "", nil
 	case "referrer":
@@ -2440,7 +2463,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if isExecutableScript(n) && !n.Spent && !p.noJS {
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
-				if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
+				if isImportMap(n) && !written {
+					p.executeScriptNode(n, "")
+				} else if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
 					p.written = append(p.written, n)
 				} else if srcAttr == "" && isModule(n) {
 					complete := func(run func()) { run() }
@@ -2505,6 +2530,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 				case "img":
 					p.loadScriptImage(n, toIntAny(a[1]))
+				case "base":
+					if p.baseFrom != nil {
+						p.readBase(p.baseFrom)
+					}
 				case "iframe":
 					if src := strings.TrimSpace(n.Get("src")); n.Get("srcdoc") == "" && (src == "" || strings.EqualFold(src, "about:blank")) {
 						p.closeFrame(n)

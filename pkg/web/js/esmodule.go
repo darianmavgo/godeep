@@ -34,14 +34,18 @@ func (h moduleHost) LoadModule(_ context.Context, url, kind string) (string, err
 func (h moduleHost) InitImportMeta(url string, meta *value.Object) {
 	if !strings.Contains(url, ":") {
 		url = h.r.DocumentURL
+		if h.r.InlineBase != nil {
+			url = h.r.InlineBase()
+		}
 	}
 	meta.Set("url", value.FromString(url))
 	iso := h.r.v8iso
 	meta.Set("resolve", iso.NewFunction("resolve", 1, func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
-		if len(a) == 0 {
-			return value.Value{}, ignition.Throw(iso, "TypeError", "Failed to execute 'resolve' on 'import.meta': 1 argument required, but only 0 present.")
+		var name value.Value // undefined is a name like any other
+		if len(a) > 0 {
+			name = a[0]
 		}
-		s, err := ignition.ToStr(ctx, iso, a[0])
+		s, err := ignition.ToStr(ctx, iso, name)
 		if err != nil {
 			return value.Value{}, err
 		}

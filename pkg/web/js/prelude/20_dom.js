@@ -1239,7 +1239,7 @@
       const who = watched(this, "attributes");
       const mine = def !== undefined && def.observed.has(low);
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
-      const relink = tag === "link" && (low === "href" || low === "rel") && this.getAttribute(n) !== v;
+      const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
       D("setAttr", checkNode(this), n, v);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (mine) react(this, def.attribute, [low, old, v, null]);
@@ -1253,6 +1253,7 @@
       if (old === null) return;
       const who = watched(this, "attributes");
       D("removeAttr", checkNode(this), n);
+      if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (def !== undefined && def.observed.has(low)) react(this, def.attribute, [low, old, null, null]);
     }
@@ -1702,7 +1703,7 @@
     set(v) { forceAsync.delete(this); if (v) explicitSync.delete(this); else explicitSync.add(this); this.toggleAttribute("async", !!v); },
     configurable: true, enumerable: true,
   });
-  Script.supports = (t) => t === "classic" || t === "module";
+  Script.supports = (t) => t === "classic" || t === "module" || t === "importmap";
   html("HTMLNoScriptElement", ["noscript"]);
   html("HTMLTemplateElement", ["template"]);
   defProp(g.HTMLTemplateElement.prototype, "content", { get() { otherDocuments = true; return wrap(rawD("content", checkNode(this))); } });

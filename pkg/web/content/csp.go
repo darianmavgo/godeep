@@ -69,7 +69,7 @@ func (p *Page) readPolicies(policies fetch.CSPs, u *url.URL) {
 // readBase sets the base address: that of the document's element base, or else
 // from.
 func (p *Page) readBase(from *url.URL) {
-	p.Base = from
+	p.Base, p.baseFrom = from, from
 	b := p.Doc.First("base")
 	if b == nil {
 		return
