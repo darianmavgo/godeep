@@ -148,11 +148,12 @@
         });
       }
       close() {}
-      static get permission() { return "default"; }
+      static get permission() { return _int.__insecure ? "denied" : "default"; }
       static get maxActions() { return 2; }
       static requestPermission(cb) {
-        if (typeof cb === "function") queueMicrotask(() => cb("default"));
-        return Promise.resolve("default");
+        const answer = Notification.permission;
+        if (typeof cb === "function") queueMicrotask(() => cb(answer));
+        return Promise.resolve(answer);
       }
     }
     define(g, "Notification", Notification);

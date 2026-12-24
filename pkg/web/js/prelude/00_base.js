@@ -33,8 +33,11 @@
     if (typeof a === "string") return a;
     if (a instanceof Error) {
       const header = a.name + (a.message ? ": " + a.message : "");
-      if (a.stack) return a.stack.startsWith(a.name) ? a.stack : header + "\n" + a.stack;
-      return header;
+      const stack = String(a.stack || "");
+      if (stack.startsWith(header)) return stack;
+      // The stack has the name and message that the error was made with.
+      const at = stack.search(/^ +at /m);
+      return at < 0 ? header : header + "\n" + stack.slice(at);
     }
     if (a && typeof a === "object") {
       if (a.nodeType) return "<" + (a.nodeName || "node").toLowerCase() + ">";
@@ -43,18 +46,49 @@
     return String(a);
   }).join(" ");
   _int.__fmt = fmt;
+  // logged is the text that Chromium keeps of a call, for its log (V8's
+  // V8ValueStringBuilder): an object is only its kind.
+  const kindOf = Function.prototype.call.bind(Object.prototype.toString);
+  const boxes = [BigInt, Boolean, Number, String, Symbol], text0 = String, [aDate, aRegExp, anError] = [Date, RegExp, Error], isArray = Array.isArray;
+  const logged = (args) => args.map((a) => {
+    let room = 10000;
+    const within = [];
+    const text = (v) => {
+      for (const Box of boxes) if (v instanceof Box) v = Box.prototype.valueOf.call(v);
+      if (typeof v === "bigint") return v + "n";
+      if (isArray(v)) {
+        if (within.includes(v)) return "";
+        if (v.length > room || within.length > 32) throw 0;
+        room -= v.length;
+        within.push(v);
+        const items = [];
+        for (let i = 0; i < v.length; i++) items.push(v[i] === null || v[i] === undefined ? "" : text(v[i]));
+        within.pop();
+        return items.join(",");
+      }
+      if (v && typeof v === "object" && !(v instanceof aDate) && !(v instanceof aRegExp) && (!(v instanceof anError) || g.DOMException && v instanceof g.DOMException)) return kindOf(v);
+      return text0(v);
+    };
+    try { return text(a); } catch (_) { return ""; }
+  }).join(" ");
+  const say = (level, a, otherwise) => {
+    if (a.length) __console(level, fmt(a), logged(a)); else if (otherwise) __console(level, otherwise);
+  };
   const counts = new Map(), timesStart = new Map();
   define(g, "console", {
-    log: (...a) => __console("log", fmt(a)),
-    info: (...a) => __console("info", fmt(a)),
-    debug: (...a) => __console("debug", fmt(a)),
-    warn: (...a) => __console("warn", fmt(a)),
-    error: (...a) => __console("error", fmt(a)),
-    trace: (...a) => __console("debug", fmt(a)),
-    dir: (...a) => __console("log", fmt(a)),
-    table: (...a) => __console("log", fmt(a)),
-    group() {}, groupCollapsed() {}, groupEnd() {}, clear() {},
-    assert: (c, ...a) => { if (!c) __console("error", "Assertion failed: " + fmt(a)); },
+    log: (...a) => say("log", a),
+    info: (...a) => say("info", a),
+    debug: (...a) => say("debug", a),
+    warn: (...a) => say("warn", a),
+    error: (...a) => say("error", a),
+    trace: (...a) => say("debug", a, "console.trace"),
+    dir: (...a) => say("log", a),
+    table: (...a) => say("log", a),
+    group: (...a) => say("log", a, "console.group"),
+    groupCollapsed: (...a) => say("log", a, "console.groupCollapsed"),
+    groupEnd: () => __console("log", null, "console.groupEnd"),
+    clear() {},
+    assert: (c, ...a) => { if (!c) __console("error", "Assertion failed: " + fmt(a), a.length ? logged(a) : "console.assert"); },
     count: (l = "default") => { const n = (counts.get(l) || 0) + 1; counts.set(l, n); __console("log", l + ": " + n); },
     countReset: (l = "default") => counts.delete(l),
     time: (l = "default") => timesStart.set(l, __now()),
@@ -79,14 +113,19 @@
     }
   };
   _int.__thrown = 0; // errors that nothing has caught
+  // uncaught is what V8 says of e, for the log.
+  const uncaught = (info, e, before) => {
+    __console("error", before + fmt([e]), before + (info ? info[0].replace(/^Uncaught /, "") : logged([e])));
+  };
   _int.__reportError = (e) => {
     _int.__thrown++;
-    if (!_int.__dispatchError(__caught(e), e)) __console("error", "Uncaught " + fmt([e]));
+    const info = __caught(e);
+    if (!_int.__dispatchError(info, e)) uncaught(info, e, "Uncaught ");
   };
   const rejection = (type, promise, reason) =>
     !_int.__PromiseRejectionEvent || _int.__dispatchTo(g, new _int.__PromiseRejectionEvent(type, { promise, reason, cancelable: type === "unhandledrejection" }));
   _int.__reportRejection = (promise, reason) => {
-    if (rejection("unhandledrejection", promise, reason)) __console("error", "Uncaught (in promise) " + fmt([reason]));
+    if (rejection("unhandledrejection", promise, reason)) uncaught(__caught(reason), reason, "Uncaught (in promise) ");
   };
   _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
   const guard = (fn, thisArg, args) => {

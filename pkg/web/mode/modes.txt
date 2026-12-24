@@ -263,9 +263,9 @@ key	limits.answer_megabytes	partly	pkg/web/fetch/fetch.go	-	the longest answer t
 limits.answer_megabytes	none
 key	limits.socket_message_megabytes	partly	pkg/web/content/websocket.go	-	the longest WebSocket message; as limits.answer_megabytes, and never less than 64
 limits.socket_message_megabytes	none
-key	limits.site_files_megabytes	not used yet	pkg/web/content/filesystem.go	-	a site's files; Chromium: the quota, Gomium 1024
+key	limits.site_files_megabytes	partly	storage/browser/quota/quota_settings.cc	kPoolSizeRatio	a site's files: 60 % of the disk, of which 1 GB or 1 % stay free; a number of MB is a lower limit. Chromium counts all that a site keeps together, Gomium its files and its caches apart
 limits.site_files_megabytes	the quota
-key	limits.cache_storage_megabytes	not used yet	pkg/web/content/cachestorage.go	-	the Cache interface; Gomium 256 for all sites together
+key	limits.cache_storage_megabytes	partly	storage/browser/quota/quota_settings.cc	kPoolSizeRatio	the Cache interface, for a site; as limits.site_files_megabytes
 limits.cache_storage_megabytes	the quota
 
 # The settings that Chromium keeps for each person, by the paths of its preferences. A person's own
@@ -843,6 +843,8 @@ key	limits.video_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxe
 limits.video_buffer_megabytes	150
 
 mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own
+limits.site_files_megabytes	1024
+limits.cache_storage_megabytes	256
 history.days	forever
 search.engine	duckduckgo
 search.new_tab	chrome://newtab/

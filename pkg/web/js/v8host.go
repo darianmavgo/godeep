@@ -103,7 +103,7 @@ func (r *Runtime) bindV8Console() {
 			}
 			msg := strings.Join(parts, " ")
 			r.v8iso.Console = append(r.v8iso.Console, msg)
-			r.console(level, msg)
+			r.console(level, msg, msg)
 			return value.Undefined(), nil
 		}))
 	}
@@ -213,6 +213,7 @@ func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 		return fmt.Errorf("js: prelude microtasks: %w", err)
 	}
 	r.builtins = len(r.v8iso.Global().OwnKeys(true))
+	r.HideSecure()
 	r.guardFunctions(nil)
 	r.noteFunctions()
 	return nil

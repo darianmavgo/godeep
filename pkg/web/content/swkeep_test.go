@@ -104,7 +104,7 @@ func TestServiceWorkersAreKept(t *testing.T) {
 	h.mu.Lock()
 	h.open(t.Context(), st, "https://other.test")
 	h.cached += maxCaches
-	made := h.room(10)
+	made := h.room(&Page{origin: "https://other.test"}, 10)
 	h.cached -= maxCaches
 	left := h.cached
 	h.mu.Unlock()

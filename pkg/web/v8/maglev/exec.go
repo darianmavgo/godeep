@@ -816,13 +816,13 @@ func call(ctx context.Context, host ignition.Host, fn *value.Function, cba *igni
 // deopt gives up on the optimized code: it continues in Ignition with the
 // state that d describes.
 func deopt(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, d *DeoptInfo, env *value.Env, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value, tries []ignition.Handler) (value.Value, error) {
-	ignition.NoteDeopt(info.Fn, d.Reason)
+	ignition.NoteDeopt(info.Fn, g, d.Reason)
 	return resume(ctx, host, info, g, d, env, vals, i32, f64, bools, args, tries)
 }
 
 // bail makes a call in Ignition that the inlined body with n can't finish.
 func bail(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *Graph, n *Node, env *value.Env, vals []value.Value, i32 []int32, f64 []float64, bools []bool, args []value.Value, tries []ignition.Handler) (value.Value, error) {
-	ignition.NoteBail(info.Fn, n.CalleeTarget)
+	ignition.NoteBail(info.Fn, g, n.CalleeTarget)
 	return resume(ctx, host, info, g, n.Deopt, env, vals, i32, f64, bools, args, tries)
 }
 
@@ -831,7 +831,7 @@ func shapeMiss(v value.Value, ctx context.Context, host ignition.Host, info *ign
 	if d.Site == nil {
 		return deopt(ctx, host, info, g, d, env, vals, i32, f64, bools, args, tries)
 	}
-	ignition.NoteShapeMiss(info.Fn, d.Reason, d.Site, v)
+	ignition.NoteShapeMiss(info.Fn, g, d.Reason, d.Site, v)
 	return resume(ctx, host, info, g, d, env, vals, i32, f64, bools, args, tries)
 }
 

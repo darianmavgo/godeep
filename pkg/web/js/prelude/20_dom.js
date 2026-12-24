@@ -494,6 +494,22 @@
     if (node[NT] !== 1 && node[NT] !== 11) return;
     arrived(rawD("arrivals", node[ID], registry.size > 0), 0);
   }
+  // frameGoes loads what an iframe in the page shows from now on, when its src
+  // or srcdoc has changed. was is the src before.
+  function frameGoes(el, attr, was) {
+    if (!el.isConnected || attr === "src" && el.hasAttribute("srcdoc")) return;
+    const to = el.getAttribute("src");
+    if (attr === "src" && was && to && to.includes("#")) {
+      try {
+        const base = el.ownerDocument.baseURI, a = new g.URL(was, base), b = new g.URL(to, base);
+        a.hash = "";
+        const rest = b.hash;
+        b.hash = "";
+        if (rest && a.href === b.href && /^http/.test(b.protocol)) { el.contentWindow.location.href = b.href + rest; return; } // a place in the same document
+      } catch {}
+    }
+    if (__host("resource", el[ID]) === true) g.setTimeout(() => { if (el.isConnected) _int.__dispatchTo(el, new Event("load")); }, 0);
+  }
   // arrived does what elements that got into the page have to do. els has
   // the id, tag and namespace of each, from index i on.
   function arrived(els, i) {
@@ -1567,6 +1583,7 @@
       const mine = def !== undefined && def.observed.has(low);
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
+      const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       D("setAttr", checkNode(this), n, v);
       if (opens) _int.__opened(this, true);
@@ -1574,6 +1591,7 @@
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
       if (mine) react(this, def.attribute, [low, old, v, null]);
       if (relink || tag === "img" && (low === "src" && v !== "" || low === "srcset" || low === "sizes" && this.hasAttribute("srcset"))) __host("resource", this[ID]);
+      if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
@@ -1589,6 +1607,7 @@
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
+      if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (def !== undefined && def.observed.has(low)) react(this, def.attribute, [low, old, null, null]);
     }
@@ -2077,15 +2096,12 @@
   function iframeAddEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.addEventListener(type, fn, opts); }
   function iframeRemoveEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.removeEventListener(type, fn, opts); }
   function iframeDispatchEvent(ev) { const et = iframeETs.get(this); return et ? et.dispatchEvent(ev) : false; }
-  function iframePostMessage(data, targetOrigin, transfer) {
-    const targetWin = this;
+  function iframePostMessage(message, targetOrigin, transfer) {
+    const targetWin = this, m = _int.__toWindow(arguments);
     if (typeof __host === "function" && targetWin.frameElement) {
-      let to = targetOrigin;
-      if (to !== null && typeof to === "object") { transfer = to.transfer; to = to.targetOrigin; }
-      const json = _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer);
-      if (__host("framePost", idOf(targetWin.frameElement), json, String(to ?? "/")) === true) return;
+      if (__host("framePost", idOf(targetWin.frameElement), _int.__pack(m.what, message, m.transfer), m.to) === true) return;
     }
-    const ev = new MessageEvent("message", { data, origin: g.location ? g.location.origin : "", source: g });
+    const ev = new MessageEvent("message", { data: message, origin: g.location ? g.location.origin : "", source: g });
     g.queueMicrotask(() => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev));
   }
   Object.defineProperty(iframeDocOpen, "name", { value: "open", configurable: true });

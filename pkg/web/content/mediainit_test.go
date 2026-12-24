@@ -82,7 +82,7 @@ func initTracks(t *testing.T, name string, data []byte) []*mp4.Track {
 	return d.Tracks()
 }
 
-// A refused append is one line in the log and one in the page's console.
+// A refused append is one line in the log. Chromium's console has none for it.
 func TestRefusedAppendIsLogged(t *testing.T) {
 	data, err := initFiles.ReadFile("testdata/init/opus.webm")
 	if err != nil {
@@ -125,7 +125,7 @@ func TestRefusedAppendIsLogged(t *testing.T) {
 			inLog++
 		}
 	}
-	if console != 1 || inLog != 1 {
+	if console != 0 || inLog != 1 {
 		t.Fatalf("%d lines in the console and %d in the log; console %v, log %q", console, inLog, p.Console, logged)
 	}
 }

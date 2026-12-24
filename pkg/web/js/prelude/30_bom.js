@@ -638,7 +638,7 @@
       if (!(obj instanceof Blob) && !(obj instanceof MediaStream)) {
         throw new TypeError("Failed to execute 'createObjectURL' on 'URL': " + (arguments.length ? "Overload resolution failed." : "1 argument required, but only 0 present."));
       }
-      const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + crypto.randomUUID();
+      const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + uuid();
       objectURLs.set(id, obj);
       return id;
     }
@@ -842,13 +842,13 @@
     state: historyState,
     push(state, url) {
       const next = historyURL(url, "pushState");
-      const packed = _int.__pack("Failed to execute 'pushState' on 'History': ", state);
+      const packed = _int.__pack("Failed to execute 'pushState' on 'History': ", state, undefined, true);
       goTo(next);
       historyPush(_int.__unpackValue(packed), next, packed);
     },
     replace(state, url) {
       const next = historyURL(url, "replaceState");
-      const packed = _int.__pack("Failed to execute 'replaceState' on 'History': ", state);
+      const packed = _int.__pack("Failed to execute 'replaceState' on 'History': ", state, undefined, true);
       histStack[histIdx] = { state: _int.__unpackValue(packed), url: next };
       goTo(next);
       host("replaceState", next, packed);
@@ -1043,6 +1043,8 @@
       return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
     },
   };
+  const ourCrypto = { ...cryptoObj }; // a page may lack or change its own
+  const uuid = () => ourCrypto.randomUUID();
   // The methods are on the interface's prototype, as in browsers. crypto.subtle
   // comes in 31_subtle.js.
   const toProto = (obj, ctorName) => {
@@ -1066,7 +1068,7 @@
   class MediaStreamTrack extends EventTarget {
     constructor(kind = "video", label = "", opts = {}) {
       super();
-      this.id = opts.id || crypto.randomUUID();
+      this.id = opts.id || uuid();
       this.kind = kind;
       this.label = label;
       this._enabled = true;
@@ -1102,7 +1104,7 @@
   class MediaStream extends EventTarget {
     constructor(tracks = []) {
       super();
-      this.id = crypto.randomUUID();
+      this.id = uuid();
       this._tracks = Array.from(tracks);
     }
     get active() { return this._tracks.some((t) => t.readyState === "live"); }
@@ -1288,7 +1290,7 @@
     get state() { return this._state; }
   }
   _int.__defineHandlers(PermissionStatus.prototype, ["onchange"]);
-  const permissionNames = new Set(["geolocation", "notifications", "push", "midi", "camera", "microphone", "background-fetch", "background-sync", "persistent-storage", "ambient-light-sensor", "accelerometer", "gyroscope", "magnetometer", "screen-wake-lock", "nfc", "display-capture", "payment-handler", "clipboard-read", "clipboard-write", "idle-detection", "periodic-background-sync", "system-wake-lock", "storage-access", "window-management", "local-fonts", "captured-surface-control", "speaker-selection", "keyboard-lock", "pointer-lock", "fullscreen", "web-app-installation", "local-network-access", "local-network", "loopback-network"]);
+  const permissionNames = new Set(["geolocation", "notifications", "push", "midi", "camera", "microphone", "background-fetch", "background-sync", "persistent-storage", "ambient-light-sensor", "accelerometer", "gyroscope", "magnetometer", "screen-wake-lock", "nfc", "display-capture", "payment-handler", "clipboard-read", "clipboard-write", "idle-detection", "periodic-background-sync", "system-wake-lock", "storage-access", "window-management", "local-fonts", "captured-surface-control", "speaker-selection", "keyboard-lock", "pointer-lock", "web-app-installation", "local-network-access", "local-network", "loopback-network"]);
   class Permissions {
     constructor() { throw new TypeError("Illegal constructor"); }
     query(desc) {
@@ -1301,7 +1303,7 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
+        _state: { value: _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
       });
       return Promise.resolve(st);
     }
@@ -2553,15 +2555,9 @@
     };
     const can = {
       __proto__: null,
-      postMessage(data, to, transfer) {
-        if (!arguments.length) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
-        if (to === null || typeof to === "object" || typeof to === "function") { transfer = to?.transfer; to = to?.targetOrigin; }
-        to = to === undefined ? "/" : String(to);
-        if (to === "/") to = g.location.origin;
-        else if (to !== "*") {
-          try { to = new URL(to).origin; } catch (_) { throw new DOMException("Failed to execute 'postMessage' on 'Window': Invalid target origin '" + to + "' in a call to 'postMessage'.", "SyntaxError"); }
-        }
-        host("windowPost", id, _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer), to);
+      postMessage(message, targetOrigin, transfer) {
+        const m = _int.__toWindow(arguments);
+        host("windowPost", id, _int.__pack(m.what, message, m.transfer), m.to === "/" ? g.location.origin : m.to);
       },
       close() { host("windowClose", id); },
       focus() { host("windowShow", id); },
@@ -2603,6 +2599,19 @@
     set(v) { Object.defineProperty(g, "opener", { value: v, writable: true, configurable: true, enumerable: true }); },
     configurable: true, enumerable: true,
   });
+  // __toWindow reads the arguments of a window's postMessage: to is the origin
+  // that the message is for, "*" or "/", which is the sender's own.
+  _int.__toWindow = (args) => {
+    const what = "Failed to execute 'postMessage' on 'Window': ";
+    if (!args.length) throw new TypeError(what + "1 argument required, but only 0 present.");
+    let [, to, transfer] = args;
+    if (to === null || typeof to === "object" || typeof to === "function") { transfer = to?.transfer; to = to?.targetOrigin; } // options, even an array
+    to = to === undefined ? "/" : String(to);
+    if (to !== "*" && to !== "/") {
+      try { to = new URL(to).origin; } catch (_) { throw new DOMException(what + "Invalid target origin '" + to + "' in a call to 'postMessage'.", "SyntaxError"); }
+    }
+    return { what, to, transfer };
+  };
   if (host("hasParent")) {
     // The tab's own location, for a document of another site: it can be sent
     // elsewhere, not read.
@@ -2625,9 +2634,9 @@
       },
     });
     const parentWin = {
-      postMessage(data, targetOrigin, transfer) {
-        if (targetOrigin && typeof targetOrigin === "object") { transfer = targetOrigin.transfer; targetOrigin = targetOrigin.targetOrigin; }
-        host("parentPostMessage", _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer), String(targetOrigin || "*"));
+      postMessage(message, targetOrigin, transfer) {
+        const m = _int.__toWindow(arguments);
+        host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
       },
     };
     const topWin = Object.defineProperty({ postMessage: parentWin.postMessage }, "location", { get: () => away, set: (v) => lead(v), enumerable: true });
@@ -2740,7 +2749,9 @@
         if (!h) throw new DOMException("The source height is zero or not a number.", "IndexSizeError");
         data = new Uint8ClampedArray(w * h * 4);
       }
-      Object.defineProperty(this, "_v", { value: { data, width: w, height: h, colorSpace: (settings && settings.colorSpace) || "srgb" } });
+      const space = settings?.colorSpace === undefined ? "srgb" : String(settings.colorSpace);
+      if (space !== "srgb" && space !== "display-p3") throw new TypeError("Failed to construct 'ImageData': Failed to read the 'colorSpace' property from 'ImageDataSettings': The provided value '" + space + "' is not a valid enum value of type PredefinedColorSpace.");
+      Object.defineProperty(this, "_v", { value: { data, width: w, height: h, colorSpace: space } });
     }
     get width() { return this._v.width; }
     get height() { return this._v.height; }
@@ -2896,6 +2907,7 @@
   // What an image source is to __canvas2d: [kind, id], or
   // null when it has no picture yet.
   const bitmaps = new WeakMap(); // ImageBitmap -> { id, width, height }
+  const frames = { is: () => false }; // VideoFrame, once pkg/web/content/webvideo.js has it
   const isA = (v, name) => !!g[name] && v instanceof g[name]; // a worker has no elements
   function imageSource(v, name) {
     const empty = (what) => new DOMException("Failed to execute '" + name + "': The image source is " + what + ".", "InvalidStateError");
@@ -2903,6 +2915,11 @@
     if (bm) {
       if (!bm.id) throw empty("detached");
       return ["bitmap", bm.id];
+    }
+    if (frames.is(v)) {
+      const id = frames.picture(v);
+      if (id === null) throw new DOMException("Failed to execute '" + name + "': The VideoFrame has been closed", "InvalidStateError");
+      return id ? ["bitmap", id] : null;
     }
     if (isA(v, "HTMLCanvasElement") || isA(v, "OffscreenCanvas")) {
       if (!v.width || !v.height) throw empty("a canvas element with a width or height of 0");
@@ -3005,7 +3022,7 @@
     _gensure() {
       const [w, h] = this._gsize();
       if (!this._gid) {
-        this._gid = c2d("new", w, h, this._attrs.alpha ? 0 : 1) || 0;
+        this._gid = c2d("new", w, h, (this._attrs.alpha ? 0 : 1) | (this._attrs.colorSpace === "srgb" ? 0 : 2)) || 0;
         this._gw = w; this._gh = h;
         if (this._gid && c2dFree) c2dFree.register(this, this._gid);
       } else if (w !== this._gw || h !== this._gh) {
@@ -3252,10 +3269,10 @@
       if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
     }
     createImageData(a, b, settings) {
-      if (a instanceof ImageData) return new ImageData(a.width, a.height);
+      if (a instanceof ImageData) return new ImageData(a.width, a.height, { colorSpace: a.colorSpace });
       a = Math.abs(Math.trunc(num(a))); b = Math.abs(Math.trunc(num(b)));
       if (!a || !b) throw new DOMException("Failed to execute 'createImageData' on 'CanvasRenderingContext2D': The source " + (a ? "height" : "width") + " is zero or not a number.", "IndexSizeError");
-      return new ImageData(a, b, settings);
+      return new ImageData(a, b, { colorSpace: settings?.colorSpace ?? this._attrs.colorSpace });
     }
     getImageData(x, y, w, h, settings) {
       x = Math.trunc(num(x)); y = Math.trunc(num(y)); w = Math.trunc(num(w)); h = Math.trunc(num(h));
@@ -3265,8 +3282,8 @@
       if (h < 0) { y += h; h = -h; }
       this._flush();
       this._gflush();
-      const img = new ImageData(w, h, settings);
-      const b64 = this._gid ? readable(c2d("get", this._gid, x, y, w, h), "getImageData' on 'CanvasRenderingContext2D") : "";
+      const img = new ImageData(w, h, { colorSpace: settings?.colorSpace ?? this._attrs.colorSpace });
+      const b64 = this._gid ? readable(c2d("get", this._gid, x, y, w, h, img.colorSpace === "display-p3" ? 1 : 0), "getImageData' on 'CanvasRenderingContext2D") : "";
       if (b64) img.data.set(b64ToClamped(b64, w * h * 4));
       return img;
     }
@@ -3278,7 +3295,7 @@
       if (!fin(dx, dy, ...r)) throw new TypeError("Failed to execute 'putImageData' on 'CanvasRenderingContext2D': The provided double value is non-finite.");
       if (!this._gensure()) return;
       this._gflush();
-      c2d("put", this._gid, dx, dy, img.width, img.height, bytesToB64Chunked(img.data), r[0], r[1], r[2], r[3]);
+      c2d("put", this._gid, dx, dy, img.width, img.height, bytesToB64Chunked(img.data), r[0], r[1], r[2], r[3], img.colorSpace === "display-p3" ? 1 : 0);
       if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
     }
     // _encode serializes the bitmap: [mime, base64].
@@ -3457,7 +3474,7 @@
     for (const c of Array.from(__dirtyCanvases)) c._flush();
   });
   define(g, "CanvasRenderingContext2D", CanvasRenderingContext2D);
-  define(_int, "__canvas", { c2d, c2dFree, bitmaps, imageSource, ImageData, bytesToB64Chunked, CanvasRenderingContext2D });
+  define(_int, "__canvas", { c2d, c2dFree, bitmaps, imageSource, frames, ImageData, bytesToB64Chunked, CanvasRenderingContext2D });
 
   // ---- WebGLRenderingContext & WebGL2RenderingContext ----------------------
   class WebGLObject {}
@@ -5236,7 +5253,7 @@
       ...(mode.gpc ? { globalPrivacyControl: false } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
-      geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: "Permission denied", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
+      geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },

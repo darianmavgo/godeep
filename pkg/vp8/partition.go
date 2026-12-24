@@ -47,6 +47,8 @@ type partition struct {
 	buf []byte
 	// r is how many of buf's bytes have been consumed.
 	r int
+	// past is how many more were wanted.
+	past int
 	// rangeM1 is range minus 1, where range is in the arithmetic coding sense,
 	// not the Go language sense.
 	rangeM1 uint32
@@ -59,9 +61,16 @@ type partition struct {
 func (p *partition) init(buf []byte) {
 	p.buf = buf
 	p.r = 0
+	p.past = 0
 	p.rangeM1 = 254
 	p.bits = 0
 	p.nBits = 0
+}
+
+// overrun is whether more was read than there is. Like libvpx it lets the last
+// bits stand for those that a whole partition ends with.
+func (p *partition) overrun() bool {
+	return p.past > 0 && 8*(p.r+p.past)-int(p.nBits) > 8*(len(p.buf)-1)
 }
 
 // readBit returns the next bit.
@@ -70,6 +79,8 @@ func (p *partition) readBit(prob uint8) bool {
 		if p.r < len(p.buf) { // zeros come after the end
 			p.bits |= uint32(p.buf[p.r]) << (8 - p.nBits)
 			p.r++
+		} else {
+			p.past++
 		}
 		p.nBits += 8
 	}

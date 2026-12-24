@@ -1,6 +1,6 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media, tracks) {
+(function (media, tracks, uuid) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
@@ -370,7 +370,7 @@
       if (o instanceof Blob) media("blob", 0, u, o.type, o._bytes);
       return u;
     }
-    const u = "blob:" + location.origin + "/" + crypto.randomUUID();
+    const u = "blob:" + location.origin + "/" + uuid();
     urls.set(u, o);
     return u;
   };
@@ -415,7 +415,6 @@
     if (code === 4 && e.kids && e.at) { // the next source, if there is one
       const s = e.at;
       close(el, e);
-      console.error("media: " + (e.src || el.tagName) + ": " + msg);
       const gen = e.gen, bad = s; // a load takes it back
       task(() => { if (e.gen === gen) fire(bad, "error"); });
       after(el, e);
@@ -423,7 +422,6 @@
     }
     e.error = new MediaError(code, msg); e.net = code === 4 ? 3 : 1;
     media("broke", idOf(el));
-    console.error("media: " + (e.src || el.tagName) + ": " + msg);
     // What failed no longer plays, and its controls say so.
     if (code === 4) close(el, e);
     else if (state(el)[READY] > 1) media("pause", idOf(el));
@@ -627,7 +625,6 @@
     if (e.error) return;
     if (e.kids) { fail(el, 4, msg); return; }
     e.error = new MediaError(4, msg); e.net = 3;
-    console.error("media: " + e.src + ": " + msg);
     close(el, e);
     fire(el, "error");
     settle(e, err("NotSupportedError", msg));

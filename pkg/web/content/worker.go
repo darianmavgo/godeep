@@ -166,7 +166,7 @@ func (p *Page) startWorker(s workerSource) int {
 func (p *Page) workerPage(w *worker) *Page {
 	sub := &Page{
 		opened: time.Now(), URL: w.url, fonts: skia.NewFonts(), fetcher: p.fetcher, store: p.store,
-		broadcast: p.broadcast, origin: p.origin, opaque: p.opaque, viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio,
+		broadcast: p.broadcast, origin: p.origin, opaque: p.opaque, secure: p.secure, viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio,
 		wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet, spawn: p.spawn, ctx: w.ctx,
 		top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 		videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog,
@@ -272,6 +272,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	if _, err := rt.Call("__becomeWorker", kind, w.name, w.url, typ); err != nil {
 		return err
 	}
+	rt.HideSecure()
 	sub.ensureModuleLoader()
 	src = strings.TrimPrefix(src, "\uFEFF")
 	if w.module {

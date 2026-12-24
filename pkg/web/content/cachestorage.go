@@ -14,7 +14,8 @@ import (
 // workers of one origin share them, and godeep.db keeps them (swkeep.go). What a
 // request matches is for prelude/44_serviceworker.js to say; here are the entries.
 
-// maxCaches is how much all origins together may keep.
+// maxCaches is how much of what all origins keep may be in memory, until it is in
+// the database, and how much they may keep where the size of the disk isn't known.
 const maxCaches = 256 << 20
 
 type cacheEntry struct {
@@ -24,6 +25,7 @@ type cacheEntry struct {
 	body  string // base64, until it is in the database
 	size  int
 	saved bool
+	gone  bool
 }
 
 type swCache struct {
@@ -50,9 +52,19 @@ func (h *swHub) dropCache(id int) {
 
 func (h *swHub) forgetCache(id int) {
 	for _, e := range h.caches[id].entries {
-		h.cached -= e.size
+		h.less(e)
 	}
 	delete(h.caches, id)
+}
+
+// less counts e no more.
+func (h *swHub) less(e *cacheEntry) {
+	h.cached -= e.size
+	if !e.saved {
+		h.unsaved -= e.size
+	}
+	e.gone = true
+	h.files.disk.take(h.ctx, h.store, -int64(e.size))
 }
 
 func (h *swHub) cacheNamed(origin, name string) (int, *swCache) {
@@ -69,7 +81,7 @@ func (c *swCache) remove(h *swHub, ids []int) {
 		if !slices.Contains(ids, e.id) {
 			return false
 		}
-		h.cached -= e.size
+		h.less(e)
 		h.later(func(t *settings.WebWorkerTx) { t.DeleteEntry(int64(e.id)) })
 		return true
 	})
@@ -164,10 +176,11 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 		h.last++
 		e := &cacheEntry{id: h.last, url: str(3), meta: str(4), body: str(5)}
 		e.size = len(e.url) + len(e.meta) + base64.StdEncoding.DecodedLen(len(e.body))
-		if !json.Valid([]byte(e.meta)) || !h.room(e.size) {
+		if !json.Valid([]byte(e.meta)) || !h.room(p, e.size) {
 			return false
 		}
 		h.cached += e.size
+		h.unsaved += e.size
 		c.entries = append(c.entries, e)
 		if h.store != nil {
 			id, row, body := int64(num(2)), settings.WebCacheEntry{ID: int64(e.id), URL: e.url, Meta: e.meta, Size: int64(e.size)}, e.body

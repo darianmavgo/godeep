@@ -232,6 +232,7 @@ type iconState struct {
 	img   atomic.Pointer[image.Image]
 	asked []iconCandidate // what the last search was for
 	stop  context.CancelFunc
+	done  <-chan struct{} // closed when the last search has ended
 }
 
 // lookForIcon loads the site's icon once the page has loaded, and again when
@@ -250,7 +251,7 @@ func (p *Page) lookForIcon() {
 		p.icons.mu.Unlock()
 	}
 	ctx, cancel := context.WithCancel(p.ctxOrBG())
-	p.icon.asked, p.icon.stop = all, cancel
+	p.icon.asked, p.icon.stop, p.icon.done = all, cancel, ctx.Done()
 	from := p.from(nil)
 	from.priority = "fetch"
 	page := p.URL

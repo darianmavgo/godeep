@@ -266,6 +266,9 @@ func (f *Fetcher) buildClient() *http.Client {
 		ForceAttemptHTTP2:     true,
 		DisableCompression:    true, // we handle gzip + br + zstd in wrapRoundTrip
 	}
+	if f.Now != nil { // before Clone, which has tr set up HTTP/2 in it
+		tr.TLSClientConfig = &tls.Config{Time: f.Now}
+	}
 	if f.Dial != nil {
 		tr.DialContext = f.Dial
 	} else {
@@ -280,13 +283,6 @@ func (f *Fetcher) buildClient() *http.Client {
 	ask := map[string]*http.Transport{"local": tr.Clone(), "loopback": tr.Clone()}
 	for space, t := range ask {
 		t.DialContext = f.only(space, dial)
-	}
-	if f.Now != nil {
-		tr.TLSClientConfig = &tls.Config{Time: f.Now}
-		local.TLSClientConfig = tr.TLSClientConfig.Clone()
-		for _, t := range ask {
-			t.TLSClientConfig = tr.TLSClientConfig.Clone()
-		}
 	}
 	if m.Get("connection.sender") == "chromium" {
 		if s, err := wire.Of(m); err == nil {
