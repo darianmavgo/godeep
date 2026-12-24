@@ -211,6 +211,7 @@ const (
 	propAnimationEase
 	propAnimationDirection
 	propAnimationFill
+	propAnimationComposition
 	propObjectPosition
 	propTextIndent
 	propTextWrapStyle
@@ -314,6 +315,7 @@ var propByName = map[string]propID{
 	"animation-timing-function":  propAnimationEase,
 	"animation-direction":        propAnimationDirection,
 	"animation-fill-mode":        propAnimationFill,
+	"animation-composition":      propAnimationComposition,
 	"animation-timeline":         propAnimationTimeline,
 	"animation-range-start":      propAnimationRangeStart,
 	"animation-range-end":        propAnimationRangeEnd,

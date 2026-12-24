@@ -172,7 +172,10 @@ func (st *Style) Computed(prop string, used *Used) string {
 	case "stroke-dasharray":
 		return or(st.SVG.Get(prop), "none")
 	case "stroke-dashoffset":
-		return or(st.SVG.Get(prop), "0px")
+		if v := or(st.SVG.Get(prop), "0px"); numberLen(v) == len(v) {
+			return v + "px"
+		}
+		return st.SVG.Get(prop)
 	case "fill-rule":
 		return or(st.SVG.Get(prop), "nonzero")
 	case "color-scheme":

@@ -88,7 +88,24 @@ func (e *engine) widthKey(n *dom.Node, cbW float64, least bool) intrKey {
 	if !e.goesByRoom(n) {
 		return intrKey{node: n, cbW: math.MinInt64, min: least}
 	}
-	return intrKey{node: n, cbW: int64(math.Round(cbW * 4)), min: least}
+	return intrKey{node: n, cbW: int64(math.Round(cbW * 4)), min: least, inner: e.inner}
+}
+
+// part is what margins and padding in percent are parts of, in a box that is
+// cbW wide: nothing while that box asks for its own width by what is in it.
+func (e *engine) part(cbW float64) float64 {
+	if e.inner {
+		return 0
+	}
+	return cbW
+}
+
+// asksIn has what is asked for until the function it returns is called be
+// about what is in a box whose own width is asked for.
+func (e *engine) asksIn() func() {
+	was := e.inner
+	e.inner = true
+	return func() { e.inner = was }
 }
 
 // goesByRoom reports whether the widths n or something in it asks for are

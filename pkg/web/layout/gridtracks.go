@@ -699,8 +699,8 @@ func (e *engine) gridShareOf(n *dom.Node, start, span int, cbW float64, most, le
 		return s
 	}
 	st := e.style(n)
-	ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
-	mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
+	ml, _ := marginUsed(st.Margin[3], st.FontSize, e.part(cbW))
+	mr, _ := marginUsed(st.Margin[1], st.FontSize, e.part(cbW))
 	auto := st.Width.Unit == css.UnitAuto || st.Width.Unit == css.UnitPercent
 	free := auto && (st.Overflow == "hidden" || st.MinWidth.Unit != css.UnitAuto) // content doesn't hold it open
 	if most || least || !free {
@@ -711,7 +711,7 @@ func (e *engine) gridShareOf(n *dom.Node, start, span int, cbW float64, most, le
 	}
 	s.auto, s.soft = s.min, auto && !free
 	if free {
-		pad := resolveSides(st.Padding, st.FontSize, cbW)
+		pad := resolveSides(st.Padding, st.FontSize, e.part(cbW))
 		inner := pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
 		w := 0.0
 		if st.MinWidth.Unit != css.UnitAuto {

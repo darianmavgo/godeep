@@ -717,6 +717,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.bodyPolicy = metaPolicy(doc, doc.First("head"))
 	out.docNow()
 	out.unseen.Store(opt.Hidden)
+	// Scripts see the values on their way from the start in a page that will show them.
+	out.motions.shown = opt.OnLive != nil && !opt.Hidden && !css.ReducedMotion()
 	out.enterSW("window", opt.control)
 	out.Title, _ = doc.Title()
 	type sheetItem struct {

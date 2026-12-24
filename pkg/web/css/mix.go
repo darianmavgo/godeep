@@ -16,22 +16,28 @@ type animatable struct {
 	moved func(a, b *Style) bool
 	// mix gives out what is between a and b, k of the way.
 	mix func(out, a, b *Style, k float64)
+	// plus gives out the value of by on top of that of under, for keyframes that
+	// add to what is there. nil: those replace it like others.
+	plus func(out, under, by *Style)
 }
 
 var animatables = func() []animatable {
 	var out []animatable
 	add := func(name string, moved func(a, b *Style) bool, mix func(out, a, b *Style, k float64)) {
-		out = append(out, animatable{name, moved, mix})
+		out = append(out, animatable{name, moved, mix, nil})
 	}
+	plus := func(f func(out, under, by *Style)) { out[len(out)-1].plus = f }
 	length := func(name string, of func(*Style) *Length) {
 		add(name, func(a, b *Style) bool {
 			x, y := *of(a), *of(b)
 			return x != y && x.sized() && y.sized()
 		}, func(out, a, b *Style, k float64) { *of(out) = mixLength(*of(a), *of(b), k) })
+		plus(func(out, under, by *Style) { *of(out) = addLength(*of(under), *of(by)) })
 	}
 	number := func(name string, least float64, of func(*Style) *float64) {
 		add(name, func(a, b *Style) bool { return *of(a) != *of(b) },
 			func(out, a, b *Style, k float64) { *of(out) = max(least, mixed(*of(a), *of(b), k)) })
+		plus(func(out, under, by *Style) { *of(out) = *of(under) + *of(by) })
 	}
 	hue := func(name string, of func(*Style) *color.NRGBA) {
 		add(name, func(a, b *Style) bool { return *of(a) != *of(b) },
@@ -40,8 +46,10 @@ var animatables = func() []animatable {
 	none := math.Inf(-1)
 	add("opacity", func(a, b *Style) bool { return a.Opacity != b.Opacity },
 		func(out, a, b *Style, k float64) { out.Opacity = min(1, max(0, mixed(a.Opacity, b.Opacity, k))) })
+	plus(func(out, under, by *Style) { out.Opacity = under.Opacity + by.Opacity })
 	add("transform", func(a, b *Style) bool { return a.Transform != b.Transform },
 		func(out, a, b *Style, k float64) { out.Transform = mixTransform(a, b, k) })
+	plus(func(out, under, by *Style) { out.Transform = oneAfter(under.Transform, by.Transform) })
 	add("transform-origin", func(a, b *Style) bool { return a.TransformOrigin != b.TransformOrigin }, func(out, a, b *Style, k float64) {
 		out.TransformOrigin = a.TransformOrigin
 		if k >= 0.5 {
@@ -71,8 +79,10 @@ var animatables = func() []animatable {
 	})
 	add("box-shadow", func(a, b *Style) bool { return !slices.Equal(a.BoxShadows, b.BoxShadows) },
 		func(out, a, b *Style, k float64) { out.BoxShadows = mixShadows(a.BoxShadows, b.BoxShadows, k) })
+	plus(func(out, under, by *Style) { out.BoxShadows = slices.Concat(under.BoxShadows, by.BoxShadows) })
 	add("text-shadow", func(a, b *Style) bool { return !slices.Equal(a.TextShadows, b.TextShadows) },
 		func(out, a, b *Style, k float64) { out.TextShadows = mixShadows(a.TextShadows, b.TextShadows, k) })
+	plus(func(out, under, by *Style) { out.TextShadows = slices.Concat(under.TextShadows, by.TextShadows) })
 	add("filter", func(a, b *Style) bool { return !slices.Equal(a.Filters, b.Filters) },
 		func(out, a, b *Style, k float64) { out.Filters = mixFilters(a.Filters, b.Filters, k) })
 	add("backdrop-filter", func(a, b *Style) bool { return !slices.Equal(a.Backdrop, b.Backdrop) },
@@ -132,7 +142,19 @@ var animatables = func() []animatable {
 			out.setCorners(c)
 		})
 	}
-	addSVG(add)
+	addSVG(add, plus)
+	for i, name := range cornerNames {
+		add(name, func(a, b *Style) bool { return a.CornerShape[i] != b.CornerShape[i] }, func(out, a, b *Style, k float64) {
+			switch k {
+			case 0:
+				out.CornerShape[i] = a.CornerShape[i]
+			case 1:
+				out.CornerShape[i] = b.CornerShape[i]
+			default:
+				out.CornerShape[i] = cornerFrom(mixed(cornerBulge(a.CornerShape[i]+1), cornerBulge(b.CornerShape[i]+1), k)) - 1
+			}
+		})
+	}
 	number("font-size", 0, func(s *Style) *float64 { return &s.FontSize })
 	add("font-weight", func(a, b *Style) bool { return a.FontWeight != b.FontWeight }, func(out, a, b *Style, k float64) {
 		out.FontWeight = int(math.Round(mixed(float64(a.FontWeight), float64(b.FontWeight), k)))
@@ -192,6 +214,29 @@ func (st *Style) Mix(prop string, from, to *Style, k float64) {
 	}
 }
 
+// Plus gives st the value that by adds to that of under for the property prop. It
+// reports false if values of prop don't add up.
+func (st *Style) Plus(prop string, under, by *Style) bool {
+	for i := range animatables {
+		if p := &animatables[i]; p.name == prop && p.plus != nil {
+			p.plus(st, under, by)
+			return true
+		}
+	}
+	return false
+}
+
+// oneAfter is the transforms a and b, one after the other.
+func oneAfter(a, b string) string {
+	if a == "" || a == "none" {
+		return b
+	}
+	if b == "" || b == "none" {
+		return a
+	}
+	return a + " " + b
+}
+
 // Same reports whether the property prop doesn't change from a to b, or does
 // so at once.
 func Same(prop string, a, b *Style) bool {
@@ -216,6 +261,21 @@ func (l Length) expr() string {
 		return l.Expr
 	}
 	return strconv.FormatFloat(l.Value, 'f', -1, 64) + unitNames[l.Unit]
+}
+
+// addLength is a + b, or b if one of them is a word.
+func addLength(a, b Length) Length {
+	switch {
+	case !a.sized() || !b.sized() || (a.Unit == UnitNumber) != (b.Unit == UnitNumber):
+		return b
+	case a.Unit != UnitCalc && a.Unit == b.Unit:
+		return Length{Unit: a.Unit, Value: a.Value + b.Value}
+	case a.Unit != UnitCalc && a.Value == 0:
+		return b
+	case b.Unit != UnitCalc && b.Value == 0:
+		return a
+	}
+	return Length{Unit: UnitCalc, Expr: "calc(" + a.expr() + " + " + b.expr() + ")"}
 }
 
 func mixLength(a, b Length, k float64) Length {

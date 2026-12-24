@@ -25,6 +25,11 @@
   // ---- keyframes: [offset, css, easing, props] of each
   const kebab = (k) => (k === "cssFloat" ? "float" : k === "cssOffset" ? "offset" : k.startsWith("--") ? k : k.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase()).replace(/^(webkit|moz|ms)-/, "-$1-"));
   const meta = { __proto__: null, offset: 1, easing: 1, composite: 1, computedOffset: 1 };
+  const composite = (v, auto) => {
+    v = String(v);
+    if (v !== "replace" && v !== "add" && v !== "accumulate" && !(auto && v === "auto")) throw new TypeError("Failed to read the 'composite' property: The provided value '" + v + "' is not a valid enum value of type CompositeOperation.");
+    return v;
+  };
   const keyframes = (src) => {
     if (src === null || src === undefined) return [];
     if (typeof src !== "object") throw new TypeError("Failed to execute 'animate' on 'Element': The provided value is not of type 'object'.");
@@ -43,10 +48,11 @@
         });
       }
       list = [...at].sort((a, b) => a[0] - b[0]).map(([o, f]) => Object.assign(f, { computedOffset: o }));
-      const offs = arr(src.offset), eases = arr(src.easing);
+      const offs = arr(src.offset), eases = arr(src.easing), adds = arr(src.composite);
       list.forEach((f, i) => {
         if (i < offs.length && offs[i] !== null) f.offset = offs[i];
         if (eases.length) f.easing = eases[i % eases.length];
+        if (adds.length) f.composite = adds[i % adds.length];
       });
     }
     let last = 0;
@@ -67,7 +73,7 @@
       from = i;
     }
     return list.map((f, i) => {
-      const out = { offset: f.offset ?? null, computedOffset: off[i], easing: f.easing === undefined ? "linear" : String(f.easing), composite: f.composite || "auto" };
+      const out = { offset: f.offset ?? null, computedOffset: off[i], easing: f.easing === undefined ? "linear" : String(f.easing), composite: f.composite === undefined ? "auto" : composite(f.composite, true) };
       for (const k of Object.keys(f)) if (!meta[k] && f[k] !== undefined && f[k] !== null) out[k] = String(f[k]);
       return out;
     });
@@ -124,17 +130,19 @@
   }
   class KeyframeEffect extends AnimationEffect {
     #target; #frames; #pseudo;
-    composite = "replace"; iterationComposite = "replace";
+    #adds = "replace";
+    get composite() { return this.#adds; }
+    set composite(v) { v = String(v); if (v !== "replace" && v !== "add" && v !== "accumulate") return; this.#adds = v; if (this._of) this._of._send(); }
     constructor(target, frames, o) {
       super();
       if (target instanceof KeyframeEffect) {
-        this.#target = target.target; this.#frames = target.getKeyframes(); this.#pseudo = target.pseudoElement; this._t = target.getTiming();
+        this.#target = target.target; this.#frames = target.getKeyframes(); this.#pseudo = target.pseudoElement; this._t = target.getTiming(); this.#adds = target.composite;
         return;
       }
       this.#target = target || null;
       this.#frames = keyframes(frames);
       this.#pseudo = (o && typeof o === "object" && o.pseudoElement) || null;
-      if (o && o.composite) this.composite = String(o.composite);
+      if (o && typeof o === "object" && o.composite !== undefined) this.#adds = composite(o.composite);
       this._t = timed(plain, o);
     }
     get target() { return this.#target; }
@@ -145,7 +153,7 @@
     setKeyframes(f) { this.#frames = keyframes(f); if (this._of) this._of._send(); }
     _props() { return [...new Set(this.#frames.flatMap((f) => Object.keys(f).filter((k) => !meta[k])))].map(kebab); }
     _rows() {
-      return this.#frames.map((f) => [f.computedOffset, Object.keys(f).filter((k) => !meta[k]).map((k) => kebab(k) + ":" + f[k].replace(/;[^]*$/, "")).join(";"), f.easing]);
+      return this.#frames.map((f) => [f.computedOffset, Object.keys(f).filter((k) => !meta[k]).map((k) => kebab(k) + ":" + f[k].replace(/;[^]*$/, "")).join(";"), f.easing, f.composite === "auto" ? this.#adds : f.composite]);
     }
   }
 

@@ -29,11 +29,11 @@ func (e *engine) sized(n *dom.Node, st *css.Style, cbW, room float64) *css.Style
 		least, most = e.minContentWidthUncached(n, cbW, true), e.intrinsicBorderBoxWidthUncached(n, cbW)
 	})
 	least = min(least, most)
-	ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
-	mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
+	ml, _ := marginUsed(st.Margin[3], st.FontSize, e.part(cbW))
+	mr, _ := marginUsed(st.Margin[1], st.FontSize, e.part(cbW))
 	chrome := 0.0
 	if st.BoxSizing != "border-box" {
-		pad := resolveSides(st.Padding, st.FontSize, cbW)
+		pad := resolveSides(st.Padding, st.FontSize, e.part(cbW))
 		chrome = pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
 	}
 	cp := *st

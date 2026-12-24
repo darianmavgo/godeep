@@ -147,8 +147,9 @@ func resolveFlex(items []flexItem, avail float64) []float64 {
 	return w
 }
 
-// layoutFlexItem lays out an item of a row, w wide with its margins.
-func (e *engine) layoutFlexItem(n *dom.Node, x, y, w, cbH float64) *Box {
+// layoutFlexItem lays out an item of a row, w wide with its margins. Its
+// margins and padding can be parts of room, the width of the whole flex box.
+func (e *engine) layoutFlexItem(n *dom.Node, x, y, w, room, cbH float64) *Box {
 	st := e.style(n)
 	if st.Display == "none" {
 		return nil
@@ -156,10 +157,21 @@ func (e *engine) layoutFlexItem(n *dom.Node, x, y, w, cbH float64) *Box {
 	cp := *st
 	auto := css.Length{Unit: css.UnitAuto}
 	cp.MinWidth, cp.MaxWidth = auto, auto
-	pad := resolveSides(st.Padding, st.FontSize, w)
-	ml, _ := marginUsed(st.Margin[3], st.FontSize, w)
-	mr, _ := marginUsed(st.Margin[1], st.FontSize, w)
+	pad := resolveSides(st.Padding, st.FontSize, room)
+	ml, _ := marginUsed(st.Margin[3], st.FontSize, room)
+	mr, _ := marginUsed(st.Margin[1], st.FontSize, room)
 	width := w - ml - mr
+	for i := range 4 {
+		cp.Padding[i] = css.Length{Unit: css.UnitPx, Value: pad[i]}
+		if v, auto := marginUsed(st.Margin[i], st.FontSize, room); !auto {
+			cp.Margin[i] = css.Length{Unit: css.UnitPx, Value: v}
+		}
+	}
+	for _, l := range []*css.Length{&cp.Left, &cp.Right} {
+		if v, ok := css.Resolve(*l, st.FontSize, room); ok && l.Unit != css.UnitAuto {
+			*l = css.Length{Unit: css.UnitPx, Value: v}
+		}
+	}
 	if st.BoxSizing != "border-box" {
 		width -= pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
 	}
@@ -181,6 +193,7 @@ func (e *engine) layoutFlexItem(n *dom.Node, x, y, w, cbH float64) *Box {
 
 // minInlineWidth is the width of the widest piece of a line that can't break.
 func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
+	defer e.asksIn()()
 	atoms := e.collect(nodes, cbW, -1, true)
 	defer func() { e.release(atoms) }()
 	w := 0.0
@@ -189,15 +202,15 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 		if a.kind == atomImage && (a.st.Width.Unit == css.UnitPercent || a.st.MaxWidth.Unit == css.UnitPercent) {
 			a.w = a.margin[1] + a.margin[3]
 		} else if a.kind == atomBox && a.node != nil {
-			ml, _ := marginUsed(a.st.Margin[3], a.st.FontSize, cbW)
-			mr, _ := marginUsed(a.st.Margin[1], a.st.FontSize, cbW)
+			ml, _ := marginUsed(a.st.Margin[3], a.st.FontSize, 0)
+			mr, _ := marginUsed(a.st.Margin[1], a.st.FontSize, 0)
 			a.w = min(a.w, e.minContentWidth(a.node, cbW)+ml+mr)
 		}
 	}
 	for i := range atoms {
 		if a := &atoms[i]; a.kind == atomFloat {
-			ml, _ := marginUsed(a.st.Margin[3], a.st.FontSize, cbW)
-			mr, _ := marginUsed(a.st.Margin[1], a.st.FontSize, cbW)
+			ml, _ := marginUsed(a.st.Margin[3], a.st.FontSize, 0)
+			mr, _ := marginUsed(a.st.Margin[1], a.st.FontSize, 0)
 			w = max(w, e.minContentWidth(a.node, cbW)+ml+mr)
 			continue
 		}
@@ -248,13 +261,14 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 		if t.collapse {
 			return t.least + t.border[1] + t.border[3]
 		}
-		pad := resolveSides(st.Padding, st.FontSize, cbW)
+		pad := resolveSides(st.Padding, st.FontSize, e.part(cbW))
 		return t.least + pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
 	}
 	if ownWidth && st.Width.Unit != css.UnitAuto && !st.Width.OfRoom() {
 		return e.intrinsicBorderBoxWidth(n, cbW)
 	}
-	pad := resolveSides(st.Padding, st.FontSize, cbW)
+	pad := resolveSides(st.Padding, st.FontSize, e.part(cbW))
+	defer e.asksIn()()
 	chrome := pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
 	w := 0.0
 	outer := func(c *dom.Node) float64 {
@@ -262,8 +276,8 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 		if cst.Position == "absolute" || cst.Position == "fixed" {
 			return 0
 		}
-		ml, _ := marginUsed(cst.Margin[3], cst.FontSize, cbW)
-		mr, _ := marginUsed(cst.Margin[1], cst.FontSize, cbW)
+		ml, _ := marginUsed(cst.Margin[3], cst.FontSize, 0)
+		mr, _ := marginUsed(cst.Margin[1], cst.FontSize, 0)
 		return e.minContentWidth(c, cbW) + ml + mr
 	}
 	if st.ContainerType != "" {

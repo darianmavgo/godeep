@@ -22,7 +22,8 @@
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
     def(C.name, C);
   };
-  const finite = (v, what) => { if (!Number.isFinite(v = +v)) throw new TypeError(`Failed to set '${what}': The provided double value is non-finite.`); return v; };
+  const finite = (v, what, of = "HTMLMediaElement") => { if (!Number.isFinite(v = +v)) throw new TypeError(`Failed to set the '${what}' property on '${of}': The provided double value is non-finite.`); return v; };
+  const plays = (rate) => rate === 0 || rate >= 0.0625 && rate <= 16;
   const want = (args, n, what) => { if (args.length < n) throw new TypeError(`Failed to execute '${what}': ${n} argument${n > 1 ? "s" : ""} required, but only ${args.length} present.`); };
 
   const priv = new WeakMap(); // MediaSource, SourceBuffer and SourceBufferList internals
@@ -132,7 +133,7 @@
     }
     get timestampOffset() { return priv.get(this).offset; }
     set timestampOffset(v) {
-      v = finite(v, "timestampOffset");
+      v = finite(v, "timestampOffset", "SourceBuffer");
       const p = still(this);
       reopen(p.ms);
       if (!media("offset", p.id, v)) throw err("InvalidStateError", "The timestamp offset may not be set while the SourceBuffer's append state is 'PARSING_MEDIA_SEGMENT'.");
@@ -140,7 +141,7 @@
     }
     get appendWindowStart() { return priv.get(this).from; }
     set appendWindowStart(v) {
-      v = finite(v, "appendWindowStart");
+      v = finite(v, "appendWindowStart", "SourceBuffer");
       const p = still(this);
       if (v < 0 || v >= p.to) throw new TypeError(`Failed to set the 'appendWindowStart' property on 'SourceBuffer': The value provided (${v}) is outside the range [0, ${p.to}).`);
       media("window", p.id, p.from = v, p.to);
@@ -540,7 +541,7 @@
     e.later = null;
     e.live = true; e.net = 2; e.file = false;
     if (!e.start) e.start = begins(src);
-    const sid = media("open", idOf(el), e.vol, el.muted, e.rate);
+    const sid = media("open", idOf(el), e.vol, el.muted, e.rate, !!e.bends);
     if (e.texts) media("wait", idOf(el), true);
     if (e.wants) { e.wants = false; media("play", idOf(el)); }
     const bad = (x) => { if (e.run === run) fail(el, 4, String(x && x.message || x)); };
@@ -683,16 +684,23 @@
     defaultMuted: [function () { return this.hasAttribute("muted"); }, function (v) { this.toggleAttribute("muted", !!v); }],
     defaultPlaybackRate: [function () { return of(this).usual; }, function (v) {
       const e = of(this);
-      if (e.usual === (v = finite(v, "defaultPlaybackRate"))) return;
+      if (e.usual === (v = finite(v, "defaultPlaybackRate")) || !plays(v)) return;
       e.usual = v;
       tell(this, "ratechange");
     }],
     playbackRate: [function () { return of(this).rate; }, function (v) {
       const e = of(this);
-      if (e.rate === (v = finite(v, "playbackRate"))) return;
+      v = finite(v, "playbackRate");
+      if (!plays(v)) throw new DOMException("Failed to set the 'playbackRate' property on 'HTMLMediaElement': The provided playback rate (" + +v.toPrecision(6) + ") is not in the supported playback range.", "NotSupportedError");
+      if (e.rate === v) return;
       e.rate = v;
       if (e.live) media("rate", idOf(this), v);
       tell(this, "ratechange");
+    }],
+    preservesPitch: [function () { return !of(this).bends; }, function (v) {
+      const e = of(this);
+      e.bends = !v;
+      if (e.live) media("bends", idOf(this), e.bends);
     }],
     buffered: function () { const e = els.get(this); return ranges(e && e.live ? media("ranges", idOf(this), []) : []); },
     seekable: function () { const e = els.get(this); return ranges(e && e.live ? media("seekable", idOf(this), !!(e.ms || e.far), []) : []); },

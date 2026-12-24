@@ -28,6 +28,29 @@ func cornerShape(v string) (k float64, ok bool) {
 	return EvalCalcNumber(in)
 }
 
+// cornerBulge is how far out a corner of superellipse(k) goes on the way from its
+// inside, 0, to the point of the box, 1. Shapes move by that.
+func cornerBulge(k float64) float64 {
+	v := math.Pow(0.5, 1/math.Pow(2, math.Abs(k)))
+	if k < 0 {
+		return 1 - v
+	}
+	return v
+}
+
+// cornerFrom is the parameter of the corner that goes out that far.
+func cornerFrom(v float64) float64 {
+	switch {
+	case v <= 0:
+		return math.Inf(-1)
+	case v >= 1:
+		return math.Inf(1)
+	case v < 0.5:
+		return -cornerFrom(1 - v)
+	}
+	return math.Log2(math.Log(0.5) / math.Log(v))
+}
+
 func cornerShapeText(k float64) string {
 	switch {
 	case math.IsInf(k, 1):
