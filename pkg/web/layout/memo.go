@@ -2,6 +2,8 @@ package layout
 
 import (
 	"math"
+	"slices"
+	"sync"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -21,10 +23,13 @@ func (e *engine) words(n *dom.Node, st *css.Style) []atom {
 	key := wordsKey{n, st}
 	w, ok := e.wordsOf[key]
 	if !ok {
-		e.appendText(n.Text, st, &w)
-		for i := range w {
-			w[i].node = parent(n)
+		room := e.atomRoom()
+		e.appendText(n.Text, st, &room)
+		for i := range room {
+			room[i].node = parent(n)
 		}
+		w = slices.Clone(room)
+		e.release(room)
 		if e.wordsOf == nil {
 			e.wordsOf = map[wordsKey][]atom{}
 		}
@@ -33,11 +38,38 @@ func (e *engine) words(n *dom.Node, st *css.Style) []atom {
 	return w
 }
 
+// rooms are lists that nobody uses now. They go from one layout to the next:
+// an atom and a Run are some 200 bytes, and a page has one for each word.
+type rooms struct {
+	atoms [][]atom
+	runs  [][]Run
+}
+
+var spareRooms = sync.Pool{New: func() any { return new(rooms) }}
+
+// runRoom is an empty list for the runs of a line, which releaseRuns takes
+// back.
+func (e *engine) runRoom() []Run {
+	if i := len(e.spare.runs) - 1; i >= 0 {
+		room := e.spare.runs[i]
+		e.spare.runs = e.spare.runs[:i]
+		return room
+	}
+	return nil
+}
+
+func (e *engine) releaseRuns(runs []Run) {
+	if cap(runs) > 0 {
+		clear(runs[:cap(runs)]) // a line can have become shorter
+		e.spare.runs = append(e.spare.runs, runs[:0])
+	}
+}
+
 // atomRoom is an empty list that release takes back.
 func (e *engine) atomRoom() []atom {
-	if i := len(e.spare) - 1; i >= 0 {
-		room := e.spare[i]
-		e.spare = e.spare[:i]
+	if i := len(e.spare.atoms) - 1; i >= 0 {
+		room := e.spare.atoms[i]
+		e.spare.atoms = e.spare.atoms[:i]
 		return room
 	}
 	return nil
@@ -46,7 +78,7 @@ func (e *engine) atomRoom() []atom {
 func (e *engine) release(atoms []atom) {
 	if cap(atoms) > 0 {
 		clear(atoms)
-		e.spare = append(e.spare, atoms[:0])
+		e.spare.atoms = append(e.spare.atoms, atoms[:0])
 	}
 }
 
