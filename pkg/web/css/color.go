@@ -101,7 +101,7 @@ func ParseColorForScheme(s string, dark bool) (c color.NRGBA, current bool, ok b
 // parsePlainColor is ParseColorForScheme with what currentcolor is inside of
 // functions.
 func parsePlainColor(s string, dark bool, on color.NRGBA) (c color.NRGBA, current bool, ok bool) {
-	s = strings.TrimSpace(s)
+	s = plainMath("", strings.TrimSpace(s))
 	if s == "" {
 		return color.NRGBA{}, false, false
 	}

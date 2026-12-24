@@ -25,6 +25,7 @@ var keywords = [propCount]string{
 	propTableLayout:       " auto fixed ",
 	propCaptionSide:       " top bottom ",
 	propEmptyCells:        " show hide ",
+	propFieldSizing:       " fixed content ",
 	propIsolation:         " auto isolate ",
 }
 

@@ -86,6 +86,8 @@ type Isolate struct {
 	internal               bool // the script that is being compiled is the host's
 	regs                   []V
 	regTop                 int
+	fullRegs               []usedRegs
+	spareRegs              []V
 	joining                []any // arrays being joined, to stop cycles
 	typedReaders           bool  // a %TypedArray%.prototype reader is running
 	preparing              bool  // Error.prepareStackTrace is running
@@ -379,11 +381,35 @@ func (iso *Isolate) LeaveCall(c *ignition.CallInfo) {
 // Regs returns n zeroed registers.
 func (iso *Isolate) Regs(n int) []V {
 	if iso.regTop+n > len(iso.regs) {
-		return make([]V, n)
+		iso.moreRegs(n)
 	}
 	r := iso.regs[iso.regTop : iso.regTop+n : iso.regTop+n]
 	iso.regTop += n
 	return r
+}
+
+// usedRegs is a block of registers that is full: the calls in it go on in the next.
+type usedRegs struct {
+	regs []V
+	top  int
+}
+
+func (iso *Isolate) moreRegs(n int) {
+	iso.fullRegs = append(iso.fullRegs, usedRegs{iso.regs, iso.regTop})
+	next := iso.spareRegs
+	if iso.spareRegs = nil; len(next) < n {
+		next = make([]V, max(n, 2*len(iso.regs)))
+	}
+	iso.regs, iso.regTop = next, 0
+}
+
+// lessRegs goes back to the block before, and keeps this one for the next time.
+func (iso *Isolate) lessRegs() {
+	last := len(iso.fullRegs) - 1
+	b := iso.fullRegs[last]
+	iso.fullRegs[last] = usedRegs{}
+	iso.fullRegs, iso.spareRegs = iso.fullRegs[:last], iso.regs
+	iso.regs, iso.regTop = b.regs, b.top
 }
 
 // Frames is where the frames of calls in Ignition come from.
@@ -394,7 +420,9 @@ func (iso *Isolate) FreeRegs(r []V) {
 	n := len(r)
 	if n > 0 && iso.regTop >= n && &iso.regs[iso.regTop-n] == &r[0] {
 		clear(r)
-		iso.regTop -= n
+		if iso.regTop -= n; iso.regTop == 0 && len(iso.fullRegs) > 0 {
+			iso.lessRegs()
+		}
 	}
 }
 
