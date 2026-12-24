@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"gioui.org/io/key"
-
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/cookies"
