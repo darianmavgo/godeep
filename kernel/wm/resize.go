@@ -67,7 +67,7 @@ func (m *Manager) startSizing(w *Window, p image.Point) bool {
 	}
 	f, e := w.frame(), m.th.BorderW+4*m.th.Scale
 	z := sizing{win: w, left: p.X < f.Min.X+e, right: p.X >= f.Max.X-e, bot: p.Y >= f.Max.Y-e, from: f, at: p}
-	if !z.left && !z.right && !z.bot || p.Y < f.Min.Y+m.th.BorderW+m.th.TitleH {
+	if !z.left && !z.right && !z.bot || p.Y < f.Min.Y+m.th.BorderW+w.titleH() {
 		return false
 	}
 	corner := 12 * m.th.Scale // near a corner both edges move

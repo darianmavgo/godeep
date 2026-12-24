@@ -6,7 +6,9 @@ import (
 	"godeep/pkg/settings"
 )
 
-// VP9 reports whether pages are told that they can stream VP9. Unless someone
+// VP9 reports whether a computer's own video decoder may have VP9, and so
+// whether pages in a mode with H.264 hear that they can stream it. A mode
+// without H.264 offers it anyway, and software decodes it. Unless someone
 // chose, it follows the machine. Where software decodes all video, as on
 // Windows, it is on. Where hardware decodes H.264, on the Mac, it is off since
 // 2026-12-24: the M1 Pro reset itself twice that night while Gomium played VP9

@@ -315,6 +315,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		BindWebRTC:     p.bindWebRTC,
 		Sound:          p.sound,
 		SoundDelay:     p.soundDelay,
+		SoundClock:     p.soundClock,
 		VideoDecoder:   p.videoDecoder,
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
