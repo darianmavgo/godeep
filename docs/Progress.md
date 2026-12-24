@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-752 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+755 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -837,6 +837,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | menus hanging from the bar, searchable list | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Window menu and Omarchy's Go list in pictures from the 07:27 boot. Left: a person's clicks |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
 | pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
+| pointer shapes | 2026-12-24 04:35 |  |  | The mouse pointer has the shape that the app under it asks for (hand, text, resize arrows, grab, not allowed, wait, none), and is the arrow elsewhere and while something is moved; a move costs the same as before on a PC. Not run on Parallels or the Mac: the hardware pointer with these shapes needs both |
 | right-click menus | 2026-12-17 20:43 |  |  | Right button or two-finger click opens a menu at the pointer: desktop (new terminal, files, wallpaper, settings), title bar (minimize, full screen, tile, close), terminal (copy, paste), Files (open, rename, copy, trash; put back and delete with a question), other Gio apps an Edit menu (cut, copy, paste, select all). Host tests for routing and placement. Not tested on the Mac yet; needs a native boot and a person to right-click each place. gomium left out (ChromiumGo will replace it). |
 | scale-3 top-bar clock layout (notch-safe) | 2026-12-20 22:49 |  |  | Fixed scale-3 top-bar clock clipping and workspace overlap in kernel/wm/gdlbar.go (capped bar --font-size against TopBarH, added containerOverflows check to boxFits, added dropWorkspace fallback for bar-omarchy) + TestBarClockFitsAllScales across scales 1-3 on 3456x74 notched Retina; also added P-core HID5/SCTLR/TCR/MAIR readout and copy/off128/unroll64/align128 diagnostics to TestMemBW; 3x tests, nofakes, go vet, and applem1 build pass |
 | second monitor on any side, rotated | 2026-12-17 04:59 |  | 2026-12-17 17:47 | TestDesktop: left, above and below each reached by moving the pointer off that edge of the panel; turned 90, 180 and 270 (pictures kept as 'selftest displays turned N'). Nobody has used it by hand yet. |
@@ -1071,6 +1072,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | autofocus | 2026-12-23 20:27 | n/a | 2026-12-23 21:49 | Mac, b291cc43: Google's email field takes a letter typed without a click. Left: text typed in the address bar while a page loads is replaced by the page's address, and the caret goes to its start. |
 | clicks on fixed and sticky bars | 2026-12-23 02:41 |  |  | Boxes that stay in the window (position fixed and sticky) take their clicks, and getBoundingClientRect gives their place, wherever the page is scrolled: once it was scrolled, clicks went to what lay under them. Tested on a local page at several scroll positions, not on YouTube or the Mac yet |
 | computed style without a layout | 2026-12-24 01:58 | n/a |  | On a page with container queries, a script that asks for a style gets a layout only if the element is in a container. Style questions on AP's saved copy take 1.2 s instead of 4.0 s of CPU on the PC. Not measured on the Mac yet. |
+| cursor and resize | 2026-12-24 04:30 |  |  | The mouse cursor that a page asks for, resizing a box by its corner, wrong CSS keywords dropped as Chromium 149 does; seen in tests on a PC. GoDeep's own desktop still draws only an arrow |
 | deferred scripts | 2026-12-23 21:27 | n/a |  | Scripts with defer and modules run after the whole document, in its order, with document.readyState interactive; they had run in their place. GitLab's module reads what an inline script below it sets. Left: async scripts still run in their place. |
 | dialogs and popovers | 2026-12-23 19:15 |  | 2026-12-23 20:15 | On the Mac both open, Escape closes both, and a popover closes on a click outside. Modal dialogs and popovers are over the page in a top layer with a backdrop, and also close by their buttons (popovertarget, commandfor) or a form of method dialog |
 | downloads never read the document | 2026-12-23 02:08 |  |  | The test now reproduces the crash: 'concurrent map read and map write' on the old code in 3 runs of 3, none in 20 passes with the fix (the first version of the test, in 3ba4b0e4, passed on the old code too). Downloads get a copy made on the page's goroutine and no node; sessionStorage, shared with frames, has a lock. Not yet run on the Mac |
@@ -1153,6 +1155,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | siblings styled again only when needed | 2026-12-24 01:10 | n/a |  | Which conditions about siblings hold is noted when an element is styled, not at the first change after it: AP's saved page has 42,000 elements styled instead of 193,000 while it loads. Not measured on the Mac yet. Left: a class change on html or body still styles the whole page. |
 | styles after a change | 2026-12-23 06:29 |  |  | Rules with :has() keep an index of the elements they look for, so a change no longer searches the page: styling after changes takes 0.4 s of YouTube's video page, from 1.9 s, and the page settles after 14 s, from 17 (one live load each on the PC). :has(:empty) still misses a change of text. Not seen on the Mac yet |
 | values without spaces between them | 2026-12-24 01:10 | n/a |  | A part of a value may follow a closing bracket or quote directly, as minifiers write it; margins, grids, flex, borders and fonts written so were dropped. 31 boxes are where Chrome has them, and CNN's saved front page has its columns. |
+| wrong keywords | 2026-12-24 04:40 |  |  | A declaration with a word that its property doesn't have is dropped, for 20 properties with the words of Chromium 149; list-style and overflow give each of theirs its own word |
 
 ## `pkg/web/fetch`
 

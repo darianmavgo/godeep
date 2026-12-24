@@ -15,14 +15,16 @@ type press struct {
 	took          bool      // the press has done all that a click does
 	target        *dom.Node // nil over nothing
 	downPrevented bool
-	slider        *dom.Node // which follows the mouse
-	grab          float64   // from the middle of its thumb to the mouse
-	field         *dom.Node // whose text is being selected
-	from, to      int       // what of it is selected in any case
-	before        string    // its value
-	frame         *frame    // the one it is in
-	in            *dom.Node // and its element
-	dx, dy        float64   // and from a point in that to one in the document
+	slider        *dom.Node  // which follows the mouse
+	grab          float64    // from the middle of its thumb to the mouse
+	sized         *dom.Node  // whose corner is held
+	size          [2]float64 // of its box, less where the mouse was
+	field         *dom.Node  // whose text is being selected
+	from, to      int        // what of it is selected in any case
+	before        string     // its value
+	frame         *frame     // the one it is in
+	in            *dom.Node  // and its element
+	dx, dy        float64    // and from a point in that to one in the document
 }
 
 // Click is a press and a release of the primary button at one place, in CSS
@@ -105,6 +107,10 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		return res
 	}
 	p.taken()
+	if n := p.cornerAt(target, docX, docY); n != nil {
+		p.grabCorner(n, docX, docY)
+		return res
+	}
 	if p.startSelect(target, docX, docY, extend) {
 		res.Changed = true
 	}
@@ -235,7 +241,7 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
 	}
-	if p.consumePending(&res) || prevented || was.took || was.slider != nil || clicked == nil {
+	if p.consumePending(&res) || prevented || was.took || was.slider != nil || was.sized != nil || clicked == nil {
 		return res
 	}
 	done := p.activate(clicked, docX, docY, currentFocus, was.downPrevented)
