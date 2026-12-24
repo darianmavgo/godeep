@@ -10,6 +10,7 @@ import (
 	"internal/runtime/atomic"
 	"internal/runtime/sys"
 	"internal/stringslite"
+	"runtime/godeep"
 	"unsafe"
 )
 
@@ -1550,6 +1551,9 @@ func startpanic_m() bool {
 		lock(&paniclk)
 		if debug.schedtrace > 0 || debug.scheddetail > 0 {
 			schedtrace(true)
+		}
+		if GOOS == "godeep" && godeep.Dying != nil && godeep.Dying() {
+			return true // the other cores save what this one prints
 		}
 		freezetheworld()
 		return true

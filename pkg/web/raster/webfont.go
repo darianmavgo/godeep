@@ -203,6 +203,12 @@ func (fs *Fonts) newWebFaceLocked(key fontKey) (*webFace, float64, float64, floa
 			descent = key.round(-float64(e.Descender * p.scale))
 			gap = max(key.round(float64(e.LineGap*p.scale)), 0)
 		}
+		wf.x = float64(p.face.LineMetric(gotext.XHeight) * p.scale)
+		if gid, ok := p.face.NominalGlyph('x'); ok && wf.x <= 0 {
+			if e, ok := p.face.GlyphExtents(gid); ok {
+				wf.x = math.Abs(float64(e.Height * p.scale))
+			}
+		}
 		break
 	}
 	return wf, ascent, descent, gap
@@ -213,6 +219,7 @@ func (fs *Fonts) newWebFaceLocked(key fontKey) (*webFace, float64, float64, floa
 type webFace struct {
 	fs     *Fonts
 	size   float64
+	x      float64 // how high the first one's x is, 0 if that is fall's
 	parts  []webPart
 	fall   fineFace // when no web font has the character
 	glyphs map[rune]webGlyph
@@ -383,8 +390,15 @@ func (wf *webFace) pair(a, b rune) pair {
 	return k
 }
 
-func (wf *webFace) Metrics() font.Metrics { return wf.fall.Metrics() }
-func (wf *webFace) Close() error          { return nil }
+func (wf *webFace) Close() error { return nil }
+
+func (wf *webFace) Metrics() font.Metrics {
+	m := wf.fall.Metrics()
+	if wf.x > 0 {
+		m.XHeight = to26(wf.x)
+	}
+	return m
+}
 
 func (wf *webFace) GlyphBounds(r rune) (fixed.Rectangle26_6, fixed.Int26_6, bool) {
 	g := wf.glyph(r)

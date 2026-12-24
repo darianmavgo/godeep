@@ -62,6 +62,18 @@ var (
 	// ran less than 1 ms ago.
 	Retake func()
 
+	// Dying, if set, is called when the runtime starts to die of a fatal
+	// error, before it prints the stacks. If it returns true the other cores
+	// are left running, to save what is printed: Exit then calls LeaveP. It
+	// must not allocate, block or take a lock.
+	Dying func() bool
+
+	// LeaveP is set by the runtime: for Exit, once Dying returned true. It
+	// gives this core's P to another and ends garbage collection for good,
+	// so that the others don't wait for this one. The caller must not
+	// allocate, block or return afterwards.
+	LeaveP func()
+
 	// Env, if set, is the runtime's environment (os.Environ at start),
 	// read once in schedinit after the heap exists: GODEBUG and
 	// GOTRACEBACK there take effect as on any other OS.

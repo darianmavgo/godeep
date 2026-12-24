@@ -68,7 +68,7 @@ func paintOver(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rec
 		maxY:    float64(b.Max.Y) / scale,
 		minX:    float64(b.Min.X) / scale,
 		maxX:    float64(b.Max.X) / scale,
-		view:    layout.View{Top: float64(view.Min.Y) / scale, H: float64(view.Dy()) / scale, Still: view.Min.Y == away},
+		view:    layout.View{Top: float64(view.Min.Y) / scale, H: float64(view.Dy()) / scale, Still: view.Min.Y == away, Scale: scale},
 		wide:    float64(view.Dx()) / scale,
 		opacity: 1,
 	}
@@ -98,7 +98,7 @@ type painter struct {
 // nothing of that can be seen. undo, if there is one, puts back what was
 // painted outside round corners.
 func (p painter) into(b *layout.Box) (in painter, undo func(), ok bool) {
-	if b.W <= 1.5 || b.H <= 1.5 { // what is only for screen readers
+	if b.W <= 1.5 || b.H <= 1.5 || b.Style != nil && b.Style.Contains(css.SeenNever) { // what is only for screen readers
 		return p, nil, false
 	}
 	box := snapped((b.X+b.BorderW[3])*p.s, (b.Y+p.offY+b.BorderW[0])*p.s, (b.X+b.W-b.BorderW[1])*p.s, (b.Y+p.offY+b.H-b.BorderW[2])*p.s)
@@ -501,6 +501,9 @@ func (p painter) straight(b *layout.Box) {
 			caretCol := color.NRGBA{R: 242, G: 241, B: 237, A: 255}
 			if b.Style != nil && b.Style.Color.A > 0 {
 				caretCol = b.Style.Color
+			}
+			if b.Style != nil && b.Style.HasCaret {
+				caretCol = b.Style.Caret
 			}
 			p.rect(b.CaretX, b.CaretY+1, 1.5, math.Max(4, b.CaretH-2), caretCol)
 		}

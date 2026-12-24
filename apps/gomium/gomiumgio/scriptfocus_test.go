@@ -61,8 +61,8 @@ func TestKeyboardFollowsAFocusThatComesLater(t *testing.T) {
 	}
 }
 
-// While a page's scripts load the window shows a picture of it, as sharp as
-// the screen and as wide as the window. Clicks and keys are not lost.
+// While a page's script is still to come, the page takes clicks and keys, and its
+// end changes nothing of that.
 func TestTypingWhileThePageLoads(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -94,19 +94,21 @@ func TestTypingWhileThePageLoads(t *testing.T) {
 			r.frame(16*time.Millisecond, win.Frame)
 		}
 	}
-	until("picture while the page loads", func() bool { return w.web.previewImg != nil })
-	r.frame(16*time.Millisecond, win.Frame)
+	until("page while its script is to come", func() bool { return w.web.page != nil && w.web.cacheValid })
 	v := win.view.Load()
-	if got, want := w.web.previewImg.Rect.Dx(), 1000; got != want || v.w != 500 || v.scale != 2 {
-		t.Errorf("the picture is %d pixels wide for a view of %+v, want %d", got, *v, want)
+	if v.w != 500 || v.scale != 2 || !w.loading {
+		t.Errorf("a view of %+v, loading %v", *v, w.loading)
 	}
 	top := 700 - float32(v.h*v.scale)
 	r.click(200, top+80)
 	r.frame(16*time.Millisecond, win.Frame)
 	r.router.Queue(key.EditEvent{Text: "ab"})
-	r.frame(16*time.Millisecond, win.Frame)
+	until("text in the field while the page loads", func() bool {
+		return w.loading && w.web.page != nil && w.web.page.Doc.ByID("email").Get("value") == "ab"
+	})
 	close(release)
-	until("text in the field", func() bool {
+	until("end of the load", func() bool { return !w.loading })
+	until("text in the field after it", func() bool {
 		return w.web.page != nil && w.web.page.Doc.ByID("email").Get("value") == "ab"
 	})
 }

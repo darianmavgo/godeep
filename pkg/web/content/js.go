@@ -679,6 +679,7 @@ func (p *Page) refreshStyles() {
 	styling.Unlock()
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
+	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
 	if p.startMotions(res.Moves) {
 		more := p.styler.Update(p.Doc)
 		p.Styles = p.styler.Styles
@@ -1167,7 +1168,7 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 	}
 }
 
-func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, staticIframes ...[]*dom.Node) error {
+func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) error {
 	if err := p.EnsureJS(); err != nil {
 		return err
 	}
@@ -1186,9 +1187,11 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 			p.take(func() { p.scriptPrefetch = nil })
 		}()
 	}
+	p.onLive = live
 	if !p.runScripts(ctx, scripts, staticIframes...) {
 		return ctx.Err()
 	}
+	p.goLive()
 	if p.turn != nil {
 		return p.settleInTurn(ctx, settle)
 	}
@@ -1218,7 +1221,10 @@ func (p *Page) settleInTurn(ctx context.Context, settle time.Duration) error {
 	for done := false; !done; {
 		var sleep time.Duration
 		var err error
-		if !p.turn(func() { done, sleep, err = s.Step(ctx, tickBudget) }) || err != nil {
+		if !p.turn(func() {
+			s.Hidden = p.hidden
+			done, sleep, err = s.Step(ctx, tickBudget)
+		}) || err != nil {
 			return ctx.Err()
 		}
 		if !done && sleep > 0 {
@@ -1251,6 +1257,24 @@ func (p *Page) scriptsSettled() {
 	}
 }
 
+// beforeLive is how long scripts that are there may run before the page is shown.
+// Those are often what makes it.
+const beforeLive = 50 * time.Millisecond
+
+// goLive gives the page to its owner while it loads, if that wants it.
+func (p *Page) goLive() {
+	if p.onLive == nil {
+		return
+	}
+	if turn := p.onLive(p); turn != nil {
+		p.turn, p.liveTo = turn, true
+	}
+	p.onLive = nil
+}
+
+// Live reports whether Options.OnLive has had the page.
+func (p *Page) Live() bool { return p.liveTo }
+
 // runScripts runs the scripts of the document in their order, up to its load.
 // It waits for them on this goroutine, and runs them on the one that has the
 // page (take). It reports false if the page is to go before the end.
@@ -1278,8 +1302,14 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	}) {
 		return false
 	}
-	// run goes on until a script is still to come, which it returns.
+	// run goes on until a script is still to come, and returns what tells of it.
+	now := make(chan struct{})
+	close(now)
 	run := func(list *[]item) <-chan struct{} {
+		begun, budget := time.Now(), tickBudget
+		if p.onLive != nil {
+			budget = beforeLive
+		}
 		for len(*list) > 0 && load.Err() == nil {
 			it := (*list)[0]
 			if it.n.HasAttr("async") && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
@@ -1300,6 +1330,9 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 			p.written = nil
 			*list = append(written, *list...)
+			if (p.turn != nil || p.onLive != nil) && time.Since(begun) > budget {
+				return now // the page may have more to do than its scripts
+			}
 		}
 		return nil
 	}
@@ -1316,6 +1349,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			if wait == nil {
 				return true
 			}
+			p.goLive()
 			select {
 			case <-wait:
 			case <-load.Done():
@@ -2168,9 +2202,24 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
+	case "frameFocus":
+		if len(a) > 2 {
+			if f := p.frames[p.JSDOM.Node(toIntAny(a[1]))]; f != nil && f.page != nil {
+				p.Runtime.Post(func() { f.windowFocus(a[2] == true) })
+			}
+		}
+		return nil, nil
 	case "fullscreen":
 		if len(a) > 1 && a[1] == "size" {
 			return int(p.fullSize), nil
+		}
+		if len(a) > 1 && a[1] == "told" {
+			for _, f := range p.frames {
+				if p.fullSize != sizeUnknown {
+					f.page.FullSized(p.fullSize == sizeSettled)
+				}
+			}
+			return nil, nil
 		}
 		if len(a) > 2 && a[1] == "leave" {
 			if f := p.frames[p.JSDOM.Node(toIntAny(a[2]))]; f != nil && f.page != nil {
@@ -2183,7 +2232,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.fullSize = min(p.fullSize, sizeMoving)
 			p.full = p.canFull && a[1] == "on"
 			if p.fullUp != nil {
-				p.fullUp(p.full)
+				if p.fullUp(p.full) {
+					p.fullSize = sizeMoving
+				}
 			} else {
 				p.onFull()
 			}

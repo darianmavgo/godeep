@@ -27,6 +27,10 @@ type Animation struct {
 	Alternate       bool    // every other time goes the other way
 	Before, After   bool    // it shows before it begins, and after its end
 	Paused          bool
+
+	Line     Timeline // what it follows
+	From, To RangeEnd // where on it, unless that is the time
+	Auto     bool     // it has no duration of its own
 }
 
 // Whole is how long a takes with all its times, math.MaxInt64 if it has no end.
@@ -77,6 +81,7 @@ func expandMotion(prop, val string, imp bool, order *int, out *[]Decl) {
 				one[3] = low
 			case eases:
 				one[5] = low
+			case low == "auto": // as long as its timeline
 			case prop == "transition" && (low == "normal" || low == "allow-discrete"):
 			case prop == "transition":
 				one[0] = tok
@@ -102,6 +107,11 @@ func expandMotion(prop, val string, imp bool, order *int, out *[]Decl) {
 	}
 	for i, name := range names {
 		emit(name, strings.Join(lists[i], ", "), imp, order, out)
+	}
+	if prop == "animation" {
+		emit("animation-timeline", "auto", imp, order, out)
+		emit("animation-range-start", "normal", imp, order, out)
+		emit("animation-range-end", "normal", imp, order, out)
 	}
 }
 
@@ -187,6 +197,32 @@ func computeMotion(has func(propID) bool, strVal func(propID) string) *Motion {
 			return strings.ToLower(strings.TrimSpace(l[i%len(l)]))
 		}
 		durations, delays := parseTimes(strings.Join(list(propAnimationDuration), ",")), parseTimes(strings.Join(list(propAnimationDelay), ","))
+		follow := func(a *Animation, i int) {
+			item := func(id propID) string {
+				if !has(id) {
+					return ""
+				}
+				l := splitTopCommas(strVal(id))
+				return l[i%len(l)]
+			}
+			a.From.At.Unit, a.To.At.Unit, a.Auto = UnitAuto, UnitAuto, a.Duration == 0
+			if has(propAnimationTimeline) {
+				a.Line, _ = parseTimeline(item(propAnimationTimeline))
+			}
+			if a.Line.Kind == LineTime {
+				return
+			}
+			if r, ok := parseRangeEnd(item(propAnimationRangeStart)); ok {
+				if a.From = r; r.Phase != "" && r.At == (Length{Unit: UnitPercent}) {
+					a.From.At = Length{Unit: UnitAuto} // where it begins anyway
+				}
+			}
+			if r, ok := parseRangeEnd(item(propAnimationRangeEnd)); ok {
+				if a.To = r; r.Phase != "" && r.At == (Length{Value: 100, Unit: UnitPercent}) {
+					a.To.At = Length{Unit: UnitAuto}
+				}
+			}
+		}
 		counts, states := list(propAnimationCount), list(propAnimationState)
 		for i, name := range list(propAnimationName) {
 			if name = strings.Trim(strings.TrimSpace(name), `"'`); name == "" || strings.EqualFold(name, "none") {
@@ -208,6 +244,7 @@ func computeMotion(has func(propID) bool, strVal func(propID) string) *Motion {
 			if len(eases) > 0 {
 				a.Ease = eases[i%len(eases)]
 			}
+			follow(&a, i)
 			m.Animations = append(m.Animations, a)
 		}
 	}
@@ -272,7 +309,7 @@ func (st *Style) Transitions(old *Style) []Transition {
 	}
 	var out []Transition
 	for i := range animatables {
-		if p := &animatables[i]; p.moved(old, st) {
+		if p := &animatables[i]; p.name != "pointer-events" && p.moved(old, st) { // which has no way between two values
 			if t, ok := st.Motion.Transition(p.name); ok {
 				out = append(out, t)
 			}
@@ -313,7 +350,23 @@ func (m *Motion) computed(prop string) string {
 			switch prop {
 			case "animation-name":
 				out = append(out, a.Name)
+			case "animation-timeline":
+				out = append(out, a.Line.computed())
+			case "animation-range-start":
+				out = append(out, a.From.computed())
+			case "animation-range-end":
+				out = append(out, a.To.computed())
+			case "animation-range":
+				s, e := a.From.computed(), a.To.computed()
+				if e != "normal" && (e != a.From.Phase || a.From.Phase == "") {
+					s += " " + e
+				}
+				out = append(out, s)
 			case "animation-duration":
+				if a.Auto && a.Line.Kind != LineTime {
+					out = append(out, "auto")
+					continue
+				}
 				times([]time.Duration{a.Duration})
 			case "animation-delay":
 				times([]time.Duration{a.Delay})
@@ -327,6 +380,10 @@ func (m *Motion) computed(prop string) string {
 		return "all"
 	case prop == "animation-name":
 		return "none"
+	case prop == "animation-timeline":
+		return "auto"
+	case strings.HasPrefix(prop, "animation-range"):
+		return "normal"
 	}
 	return "0s"
 }

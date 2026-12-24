@@ -178,7 +178,9 @@ func (w *Window) show(at int) {
 	w.at, w.cancel, w.loading = at, cancel, true
 	w.seq++
 	seq, target := w.seq, w.history[at]
-	w.bar.SetText(target)
+	if w.bar.Text() != target {
+		w.bar.SetText(target)
+	}
 	w.load(ctx, func() loaded {
 		g, err := w.opt.Open(ctx, target)
 		return loaded{false, seq, at, g, err}
@@ -267,9 +269,13 @@ func (w *Window) receive() {
 			if w.pane.set(l.grid, l.err); l.err != nil {
 				continue
 			}
-			w.filter.SetText(l.grid.Banquet.Filter)
+			if f := l.grid.Banquet.Filter; w.filter.Text() != f { // or the caret would go to the start
+				w.filter.SetText(f)
+			}
 			w.history[l.at] = l.grid.Banquet.String()
-			w.bar.SetText(w.history[l.at])
+			if to := w.history[l.at]; w.bar.Text() != to {
+				w.bar.SetText(to)
+			}
 		default:
 			return
 		}

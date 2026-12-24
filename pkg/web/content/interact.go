@@ -194,12 +194,17 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 	}
 	p.ApplyAsyncImages()
 	p.FlushCanvases()
-	if p.stylesDirty || p.Styles == nil {
-		p.RefreshStyles()
-	}
-	if p.lastBox == nil || p.boxDirty || math.Abs(p.lastWidth-width) > 0.5 || p.lastFocused != focused {
-		p.lastFocused = focused
-		p.layoutPage(width)
+	for round := range 2 { // what follows scrolling is seen where it has got to
+		if p.stylesDirty || p.Styles == nil {
+			p.RefreshStyles()
+		}
+		if p.lastBox == nil || p.boxDirty || math.Abs(p.lastWidth-width) > 0.5 || p.lastFocused != focused {
+			p.lastFocused = focused
+			p.layoutPage(width)
+		}
+		if round > 0 || !p.follow() {
+			break
+		}
 	}
 	if p.sel.stale {
 		p.markSelected()
@@ -595,6 +600,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		_, _ = p.Runtime.Call("__scheduleObserverCheck")
 	}
 	p.tellScrolled()
+	p.follow()
 	p.readMail()
 	// Run what has arrived, but give the window its frame after tickBudget:
 	// a page that loads can have seconds of tasks waiting.
@@ -834,6 +840,12 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 func (p *Page) dispatchFocus(old, next *dom.Node) {
 	if old != next {
 		p.commitField(old)
+		if f := p.frames[old]; f != nil {
+			f.windowFocus(false)
+		}
+		if f := p.frames[next]; f != nil {
+			defer f.windowFocus(true)
+		}
 	}
 	if p.Runtime == nil || p.JSDOM == nil {
 		p.setFocusState(next)

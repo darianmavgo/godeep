@@ -67,7 +67,7 @@ func fastOutSlowIn(x float64) float64 {
 // throbber draws a loading tab's spinner in a box of side px at at.
 func (w *Window) throbber(gtx layout.Context, t *Tab, at image.Point, px int) {
 	arc, col := waitingArc, w.pal.dim
-	if t.answered.Load() || t.web.previewImg != nil {
+	if t.answered.Load() || t.live {
 		arc, col = spinningArc, w.pal.accent
 	}
 	start, sweep := arc(max(0, gtx.Now.Sub(t.started)))

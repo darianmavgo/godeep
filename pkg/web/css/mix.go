@@ -58,6 +58,12 @@ var animatables = func() []animatable {
 			out.Visibility = "visible"
 		}
 	})
+	add("pointer-events", func(a, b *Style) bool { return a.PointerEvents != b.PointerEvents }, func(out, a, b *Style, k float64) {
+		out.PointerEvents = a.PointerEvents
+		if k >= 0.5 {
+			out.PointerEvents = b.PointerEvents
+		}
+	})
 	hue("color", func(s *Style) *color.NRGBA { return &s.Color })
 	add("background-color", func(a, b *Style) bool { return a.Background != b.Background }, func(out, a, b *Style, k float64) {
 		out.Background = mixColor(a.Background, b.Background, k)

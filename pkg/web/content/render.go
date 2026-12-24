@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -61,32 +60,34 @@ type MediaProvider interface {
 
 // Options controls one render or page load.
 type Options struct {
-	ViewportWidth       float64
-	ViewportHeight      float64
-	Fetcher             *fetch.Fetcher
-	Store               *settings.Store                                                   // optional persistent profile store for origin localStorage
-	SessionStorage      map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
-	Broadcast           *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
-	Window              *Window                                                           // optional: which of the browser's windows the page is for
-	Header              http.Header                                                       // of the answer that brought the document
-	Charset             string                                                            // what the document was decoded from, "" for UTF-8
-	Media               MediaProvider                                                     // optional real camera/mic provider
-	BindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
-	Sound               SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
-	SoundDelay          time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
-	VideoDecoder        VideoDecoderFunc                                                  // optional hardware decoder for H.264
-	Fullscreen          bool                                                              // the window can show an element on the full screen
-	onFull              func(on bool)                                                     // for a frame: its document asks for the full screen, or gives it back
-	MediaLog            func(string)                                                      // told the steps of playback, without names or addresses
-	NoJS                bool                                                              // disable JavaScript execution
-	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
-	Settle              time.Duration                                                     // virtual clock settle duration after load
-	SkipExternalScripts bool                                                              // run inline scripts without fetching external src
-	WallClock           bool                                                              // use real wall clock for performance.now() instead of virtual clock
-	DarkMode            bool                                                              // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
-	ParentPostMessage   func(dataJSON, targetOrigin string)                               // optional cross-frame postMessage callback for iframe sub-realms
-	base                *url.URL                                                          // for a document without an address of its own
-	origin              string                                                            // likewise; "" for that of the address
+	ViewportWidth  float64
+	ViewportHeight float64
+	Fetcher        *fetch.Fetcher
+	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
+	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
+	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
+	Window         *Window                                                           // optional: which of the browser's windows the page is for
+	Header         http.Header                                                       // of the answer that brought the document
+	Charset        string                                                            // what the document was decoded from, "" for UTF-8
+	Media          MediaProvider                                                     // optional real camera/mic provider
+	BindWebRTC     func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
+	Sound          SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
+	SoundDelay     time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
+	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
+	Fullscreen     bool                                                              // the window can show an element on the full screen
+	// For a frame: its document asks for the full screen, or gives it back.
+	// It reports whether the page around it knows its size.
+	onFull              func(on bool) bool
+	MediaLog            func(string)                        // told the steps of playback, without names or addresses
+	NoJS                bool                                // disable JavaScript execution
+	ReferrerPolicy      string                              // the document response's Referrer-Policy header
+	Settle              time.Duration                       // virtual clock settle duration after load
+	SkipExternalScripts bool                                // run inline scripts without fetching external src
+	WallClock           bool                                // use real wall clock for performance.now() instead of virtual clock
+	DarkMode            bool                                // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
+	ParentPostMessage   func(dataJSON, targetOrigin string) // optional cross-frame postMessage callback for iframe sub-realms
+	base                *url.URL                            // for a document without an address of its own
+	origin              string                              // likewise; "" for that of the address
 	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
@@ -107,13 +108,13 @@ type Options struct {
 	// images are ready to attach, and once when the stream ends. It should
 	// only wake the owner's frame loop.
 	OnUpdate func()
-	// OnPreview is called once after HTML and CSS are ready (and async images
-	// have started) but before JavaScript executes, when the document has
-	// executable scripts. It delivers a viewport-sized rasterized preview so
-	// the UI can paint the styled page immediately while JS runs.
-	OnPreview func(img *image.NRGBA, title string)
-	// PreviewScale is how many pixels of the preview make a CSS px; 0 is 1.
-	PreviewScale float64
+	// OnLive is called when the page can be shown but its load goes on: a script
+	// has to come first, or the page has yet to settle. The page is its owner's
+	// from then on, although the load goes on. What that does to the page it hands
+	// to the function OnLive returns, which runs it where the owner uses the page,
+	// waits for its end, and reports false if the page is gone. Nil: the owner
+	// doesn't want it any more, and it is the loader's to close.
+	OnLive func(*Page) func(do func()) bool
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
@@ -181,7 +182,9 @@ type Page struct {
 	// each other, runs something on the goroutine of that page and waits for it.
 	// From its first script on, nothing else may touch the frame. It reports
 	// false if the frame has been taken away before.
-	turn func(func()) bool
+	turn   func(func()) bool
+	onLive func(*Page) func(func()) bool // Options.OnLive, until it is called
+	liveTo bool                          // it was
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -196,9 +199,10 @@ type Page struct {
 	sound               SoundFunc
 	soundDelay          time.Duration
 	videoDecoder        VideoDecoderFunc
-	canFull, full       bool          // whether the page can have the full screen, and asks for it
-	fullSize            sizeState     // of the window, for the full screen
-	fullUp              func(on bool) // tells the page around it
+	canFull, full       bool               // whether the page can have the full screen, and asks for it
+	fullSize            sizeState          // of the window, for the full screen
+	fullUp              func(on bool) bool // Options.onFull
+	onFocus             func()             // in a frame, while it is pressed in: takes the focus
 	mediaLog            func(string)
 	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost
@@ -920,6 +924,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	for _, i := range sheetJobs {
 		sheetFroms[i] = out.from(sheetItems[i].node)
 	}
+	var engine chan struct{} // the scripts' engine starts while the sheets come
+	if hasJS && opt.OnLive != nil && opt.AsyncImages && len(sheetJobs) > 0 {
+		engine = make(chan struct{})
+		out.spawn(func(context.Context) {
+			defer close(engine)
+			_ = out.EnsureJS() // runDocumentScripts tries again, and tells
+		})
+	}
 	runPool(out.load, out.spawn, len(sheetJobs), len(sheetJobs), func(ctx context.Context, k int) {
 		i := sheetJobs[k]
 		start := time.Now()
@@ -965,8 +977,12 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sheetTexts[i], sheetReadable[i] = sheetText(b), meta.Readable
 	})
 	wg.Wait()
+	if engine != nil {
+		<-engine
+	}
 
 	if err := ctx.Err(); err != nil {
+		_ = out.Close()
 		return nil, err
 	}
 	out.cssReferrers = map[string]cssReferrer{}
@@ -1005,18 +1021,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 
 	if hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc))) {
-		if opt.OnPreview != nil && ctx.Err() == nil {
-			scale := opt.PreviewScale
-			if scale <= 0 {
-				scale = 1
-			}
-			pw := max(1, int(math.Round(vw*scale)))
-			ph := max(1, int(math.Round(vh*scale)))
-			preview := image.NewNRGBA(image.Rect(0, 0, pw, ph))
-			paint.PaintScaled(preview, out.Layout(vw), scale)
-			opt.OnPreview(preview, out.Title)
-		}
-		if err := out.runDocumentScripts(ctx, opt.Settle, staticIframes); err != nil {
+		if err := out.runDocumentScripts(ctx, opt.OnLive, opt.Settle, staticIframes); err != nil {
 			out.take(func() { out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err)) })
 		}
 		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })

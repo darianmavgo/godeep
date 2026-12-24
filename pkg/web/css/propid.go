@@ -205,6 +205,20 @@ const (
 	propTextWrapStyle
 	propContainerType
 	propContainerName
+	propContain
+	propContentVisibility
+	propContainWidth
+	propContainHeight
+	propCaretColor
+	propAnimationTimeline
+	propAnimationRangeStart
+	propAnimationRangeEnd
+	propScrollLineName
+	propScrollLineAxis
+	propViewLineName
+	propViewLineAxis
+	propViewLineInset
+	propTimelineScope
 	propCount // must remain <= 256 for [4]uint64 bitmask
 )
 
@@ -267,6 +281,15 @@ var propByName = map[string]propID{
 	"animation-timing-function":  propAnimationEase,
 	"animation-direction":        propAnimationDirection,
 	"animation-fill-mode":        propAnimationFill,
+	"animation-timeline":         propAnimationTimeline,
+	"animation-range-start":      propAnimationRangeStart,
+	"animation-range-end":        propAnimationRangeEnd,
+	"scroll-timeline-name":       propScrollLineName,
+	"scroll-timeline-axis":       propScrollLineAxis,
+	"view-timeline-name":         propViewLineName,
+	"view-timeline-axis":         propViewLineAxis,
+	"view-timeline-inset":        propViewLineInset,
+	"timeline-scope":             propTimelineScope,
 	"will-change":                propWillChange,
 	"mix-blend-mode":             propBlendMode,
 	"isolation":                  propIsolation,
@@ -319,9 +342,14 @@ var propByName = map[string]propID{
 	"text-indent":                propTextIndent,
 	"container-type":             propContainerType,
 	"container-name":             propContainerName,
+	"contain":                    propContain,
+	"content-visibility":         propContentVisibility,
+	"contain-intrinsic-width":    propContainWidth,
+	"contain-intrinsic-height":   propContainHeight,
 	"text-wrap-style":            propTextWrapStyle,
 	"appearance":                 propAppearance,
 	"accent-color":               propAccentColor,
+	"caret-color":                propCaretColor,
 	"resize":                     propResize,
 	"-webkit-appearance":         propAppearance,
 	"-moz-appearance":            propAppearance,
@@ -583,7 +611,7 @@ func preparseDecl(prop, val string) *declParsed {
 		dp.strVal = strings.TrimSpace(val)
 	case propAspectRatio:
 		dp.numVal, dp.numOK = parseAspectRatio(val)
-	case propAppearance, propAccentColor, propResize:
+	case propAppearance, propAccentColor, propCaretColor, propResize:
 		dp.strVal = strings.ToLower(strings.TrimSpace(val))
 	case propObjectFit:
 		switch f := strings.ToLower(strings.TrimSpace(val)); f {

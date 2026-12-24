@@ -490,89 +490,74 @@ func TestScriptPrefetchOverlapsStylesheetFetch(t *testing.T) {
 	}
 }
 
-func TestOnPreviewFiresBeforeJSCompletes(t *testing.T) {
-	releaseJS := make(chan struct{})
+// The page is its owner's while a script is still to come, and the scripts run
+// where the owner runs them.
+func TestPageLivesWhileItLoads(t *testing.T) {
+	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/slow.js" {
-			select {
-			case <-releaseJS:
-			case <-r.Context().Done():
-				return
-			}
-			w.Header().Set("Content-Type", "text/javascript")
-			w.Write([]byte(`document.title = "After JS"; document.getElementById("box").style.backgroundColor = "#00ff00";`))
+		select {
+		case <-release:
+		case <-r.Context().Done():
 			return
 		}
-		http.NotFound(w, r)
+		w.Header().Set("Content-Type", "text/javascript")
+		w.Write([]byte(`document.title = "After JS"; box.style.backgroundColor = "#00ff00"`))
 	}))
 	defer srv.Close()
-
-	html := `<!doctype html><html><head>
-		<title>Initial Title</title>
-		<style>body { margin: 0; background: #000; } #box { width: 60px; height: 60px; background: #ff0000; }</style>
-	</head><body><div id="box"></div><script src="/slow.js"></script></body></html>`
-
-	previewCh := make(chan struct {
-		img   *image.NRGBA
-		title string
-	}, 1)
-
-	doneCh := make(chan *Page, 1)
-	errCh := make(chan error, 1)
+	came, turns, ended := make(chan *Page, 1), make(chan func()), make(chan error, 1)
 	go func() {
-		p, err := LoadHTMLWithOptions(context.Background(), srv.URL+"/", html, Options{
-			ViewportWidth:  320,
-			ViewportHeight: 240,
-			Settle:         10 * time.Millisecond,
-			OnPreview: func(img *image.NRGBA, title string) {
-				previewCh <- struct {
-					img   *image.NRGBA
-					title string
-				}{img: img, title: title}
+		_, err := LoadHTMLWithOptions(t.Context(), srv.URL+"/", `<!doctype html><title>Before</title>
+			<style>body { margin: 0; background: #000 } #box { width: 60px; height: 60px; background: #f00 }</style>
+			<div id=box></div><script>window.first = 1</script><script src=/slow.js></script>`, Options{
+			ViewportWidth: 320, ViewportHeight: 240, Settle: 10 * time.Millisecond,
+			OnLive: func(p *Page) func(func()) bool {
+				came <- p
+				return func(do func()) bool {
+					done := make(chan struct{})
+					turns <- func() { do(); close(done) }
+					<-done
+					return true
+				}
 			},
 		})
-		if err != nil {
-			errCh <- err
-			return
-		}
-		doneCh <- p
+		ended <- err
 	}()
-
-	// Preview MUST arrive while /slow.js is still blocked!
+	var p *Page
 	select {
-	case pv := <-previewCh:
-		if pv.title != "Initial Title" {
-			t.Fatalf("preview title = %q, want %q", pv.title, "Initial Title")
-		}
-		if pv.img == nil || pv.img.Bounds().Dx() != 320 || pv.img.Bounds().Dy() != 240 {
-			t.Fatalf("unexpected preview bounds: %v", pv.img)
-		}
-		if !hasExact(pv.img, color.NRGBA{0xff, 0, 0, 0xff}) {
-			t.Fatal("preview image missing styled red box")
-		}
-		if hasExact(pv.img, color.NRGBA{0, 0xff, 0, 0xff}) {
-			t.Fatal("preview image should not have JS-mutated green box yet")
-		}
-	case err := <-errCh:
-		t.Fatalf("LoadHTMLWithOptions failed: %v", err)
+	case p = <-came:
 	case <-time.After(3 * time.Second):
-		t.Fatal("OnPreview did not fire before JS completed")
+		t.Fatal("the page waits for its script")
 	}
-
-	// Unblock JS and verify the final page has the JS updates.
-	close(releaseJS)
-	select {
-	case err := <-errCh:
-		t.Fatalf("LoadHTMLWithOptions failed: %v", err)
-	case p := <-doneCh:
-		defer p.Close()
-		if p.Title != "After JS" {
-			t.Fatalf("final title = %q, want %q", p.Title, "After JS")
+	defer p.Close()
+	if !p.Live() || p.Title != "Before" || !hasExact(renderPage(p), color.NRGBA{0xff, 0, 0, 0xff}) {
+		t.Errorf("the page %q is not as styled", p.Title)
+	}
+	for quiet := false; !quiet; {
+		select {
+		case do := <-turns:
+			do()
+		case <-time.After(200 * time.Millisecond):
+			quiet = true
 		}
-		if !hasExact(renderPage(p), color.NRGBA{0, 0xff, 0, 0xff}) {
-			t.Fatal("final page missing JS-mutated green box")
+	}
+	if got, err := p.EvalConsole(`first + document.readyState`); err != nil || !strings.Contains(got, "1loading") {
+		t.Errorf("before the slow script: %s, %v", got, err)
+	}
+	close(release)
+	for end := false; !end; {
+		select {
+		case do := <-turns:
+			do()
+		case err := <-ended:
+			if err != nil {
+				t.Fatal(err)
+			}
+			end = true
+		case <-time.After(5 * time.Second):
+			t.Fatal("the load has no end")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("LoadHTMLWithOptions did not finish after unblocking JS")
+	}
+	if p.Title != "After JS" || !hasExact(renderPage(p), color.NRGBA{0, 0xff, 0, 0xff}) {
+		t.Errorf("the page %q is not as its script leaves it", p.Title)
 	}
 }
