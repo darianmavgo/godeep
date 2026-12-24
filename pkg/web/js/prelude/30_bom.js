@@ -1173,7 +1173,7 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$/.test(String(desc.name)) ? "denied" : "prompt") },
+        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$/.test(String(desc.name)) ? "denied" : /network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
       });
       return Promise.resolve(st);
     }

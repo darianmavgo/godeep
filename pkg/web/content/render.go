@@ -62,6 +62,8 @@ type Options struct {
 	ViewportWidth  float64
 	ViewportHeight float64
 	Fetcher        *fetch.Fetcher
+	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
+	asks           *asks                                                             // for a frame
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	srcdoc         bool                                                              // it is the markup of an iframe
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
@@ -275,6 +277,7 @@ type Page struct {
 	onSpend             func()  // tells the page around it that a click is spent
 	noPopups            bool    // its sandbox forbids them
 	frameAllow          string  // the allow attribute of the frame that it is in
+	asks                *asks   // see Permissions
 	lead                leading // whether it may send the whole tab elsewhere
 	hidden              bool    // see SetHidden
 	quiet, away         bool    // see quietAway and frameAway
@@ -686,6 +689,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 	ctx = f.WithDocument(ctx, u)
+	ask := opt.asks
+	if opt.IframeDepth == 0 {
+		ask = &asks{Permissions: opt.Permissions}
+		if (u.Scheme == "https" || u.Scheme == "http") && !opt.Opaque {
+			ask.site = fetch.Origin(u)
+		}
+	}
+	ctx = ask.withAsk(ctx)
 	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
 		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
 	if opt.Broadcast == nil {
@@ -745,6 +756,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		spawn:               spawner(opt.Spawn),
 	}
 	out.srcdoc = opt.srcdoc
+	out.asks = ask
 	out.logLoad("document")
 	out.given = opt.given
 	out.begins(&opt, u)
@@ -881,7 +893,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		return nil, err
 	}
 	if len(preconnectHrefs) > 0 {
-		f.Preconnect(out.withClient(ctx), preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
+		f.Preconnect(fetch.WithAsk(out.withClient(ctx), nil), preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
 	}
 
 	sheetHrefSet := map[string]bool{}

@@ -745,6 +745,8 @@ var migrations = []string{
 	webWorkersSchema,
 	// web_cookie_jar: cookies with their priority, last use and source (webcookies.go).
 	webJarSchema,
+	// web_site_settings: what sites were allowed and refused (websites.go).
+	webSitesSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
