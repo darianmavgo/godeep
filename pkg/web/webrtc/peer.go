@@ -1,5 +1,5 @@
 // Package webrtc wraps pure-Go github.com/pion/webrtc/v4 (CGO_ENABLED=0) for
-// ChromiumGo's JS RTCPeerConnection / RTCDataChannel APIs (GM8).
+// the browser's JS RTCPeerConnection / RTCDataChannel APIs (GM8).
 package webrtc
 
 import (
