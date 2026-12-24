@@ -1,6 +1,7 @@
 package sh
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
@@ -40,7 +41,12 @@ func testPageFiles(ctx context.Context, env Env) error {
 		return errors.New("no speakers or video decoder came up")
 	}
 	const dir = "ram:/pagefiles-"
-	for name, b := range map[string][]byte{"film.mp4": film, "beep.mp3": beepMP3, "beep.mp4": beepAudio, "beep.webm": beepWebM, "beep.ogg": beepOgg, "beep.wav": beepWAV} {
+	// The frames of the MP3, without what comes before them about its length.
+	beepFrames := beepMP3[bytes.Index(beepMP3, []byte("LAME")):]
+	beepFrames = beepFrames[bytes.Index(beepFrames, []byte{0xff, 0xfb}):]
+	for name, b := range map[string][]byte{"film.mp4": film, "beep.mp3": beepMP3, "beep.mp4": beepAudio, "beep.webm": beepWebM, "beep.ogg": beepOgg, "beep.wav": beepWAV,
+		// too long to be read whole before it plays
+		"long.mp3": bytes.Repeat(beepFrames, 5<<20/len(beepFrames))} {
 		if err := writeShellFile(ctx, env, dir+name, b); err != nil {
 			return err
 		}
@@ -84,7 +90,7 @@ func testPageFiles(ctx context.Context, env Env) error {
 				}
 			}
 		}
-		for _, name := range []string{"film.mp4", "beep.webm", "beep.mp3", "beep.mp4", "beep.ogg", "beep.wav"} {
+		for _, name := range []string{"film.mp4", "beep.webm", "beep.mp3", "beep.mp4", "beep.ogg", "beep.wav", "long.mp3"} {
 			start := time.Now()
 			if _, err := run(`v.src = "pagefiles-` + name + `"; ""`); err != nil {
 				return err

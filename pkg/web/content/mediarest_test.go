@@ -26,6 +26,8 @@ func TestMediaBeforePlay(t *testing.T) {
 			http.ServeContent(w, r, "a.mp4", time.Time{}, bytes.NewReader(whiteVideo))
 		case "/beep.mp3":
 			http.ServeContent(w, r, "a.mp3", time.Time{}, bytes.NewReader(beepMP3))
+		case "/parts.mp3": // too long to be read whole before it plays
+			http.ServeContent(w, r, "a.mp3", time.Time{}, bytes.NewReader(bytes.Repeat(beepFrames(), 1+restingFile/len(beepFrames()))))
 		case "/long.mp3": // and no Range
 			w.Header().Set("Content-Type", "audio/mpeg")
 			w.Write(bytes.Repeat(beepMP3[skipID3(beepMP3):], 1+restingFile/(len(beepMP3)-200)))
@@ -41,7 +43,7 @@ func TestMediaBeforePlay(t *testing.T) {
 		<video id=v controls src=white.mp4></video>
 		<video id=second controls><source src=gone.mp4><source src=white.mp4></video>
 		<video id=none controls preload=none src=none.mp4></video>
-		<audio id=a controls src=beep.mp3></audio><audio id=long controls src=long.mp3></audio><div id=d></div>
+		<audio id=a controls src=beep.mp3></audio><audio id=parts controls src=parts.mp3></audio><audio id=long controls src=long.mp3></audio><div id=d></div>
 		<script>const $ = (id) => document.getElementById(id), len = (id) => $(id).duration;
 		globalThis.log = []; for (const e of ["loadedmetadata", "loadeddata", "error", "playing"]) $("v").addEventListener(e, () => log.push(e))</script>`,
 		Options{ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
@@ -71,7 +73,7 @@ func TestMediaBeforePlay(t *testing.T) {
 		im, ok := p.picture(p.Doc.ByID(id)).(*mediaPicture)
 		return ok && im.frame.Pix[0] > 200
 	}
-	until(`len("v") > 3.9 && len("second") > 3.9 && len("a") > 3.9`)
+	until(`len("v") > 3.9 && len("second") > 3.9 && len("a") > 3.9 && len("parts") > 900`)
 	until(`$("v").videoWidth === 160 && $("v").paused && log.includes("loadeddata")`)
 	for end := time.Now().Add(10 * time.Second); (!white("v") || !white("second") || p.HasMedia()) && time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 		p.Tick()
@@ -92,7 +94,9 @@ func TestMediaBeforePlay(t *testing.T) {
 	// It plays on from there.
 	eval(`$("v").play(); ""`)
 	until(`$("v").currentTime > 0.2 && log.join() === "loadedmetadata,loadeddata,playing"`)
-	eval(`$("v").pause(); $("long").muted = true; $("long").play(); ""`)
+	eval(`$("parts").currentTime = 800; $("parts").play(); ""`)
+	until(`$("parts").currentTime > 800.2 && !$("parts").seeking`)
+	eval(`$("v").pause(); $("parts").pause(); $("long").muted = true; $("long").play(); ""`)
 	until(`$("long").currentTime > 0.1 && len("long") > 100`)
 
 	// Elements that come later, with a poster that stays.
