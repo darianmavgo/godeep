@@ -2,7 +2,10 @@ package gomiumgio
 
 import (
 	"context"
+	"math"
+	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -19,6 +22,26 @@ const (
 type forgetting struct {
 	before atomic.Int64 // what was visited before this, in Unix seconds, is forgotten
 	stop   context.CancelFunc
+
+	mu   sync.Mutex
+	gone [][2]int64 // what was visited from the one to the other, in Unix seconds, too
+}
+
+// cut notes that what was visited from one time to the other is forgotten.
+func (g *forgetting) cut(from, to time.Time) {
+	first := int64(math.MinInt64)
+	if !from.IsZero() {
+		first = from.Unix()
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.gone = append(g.gone, [2]int64{first, to.Unix()})
+}
+
+func (g *forgetting) isGone(visited int64) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.ContainsFunc(g.gone, func(s [2]int64) bool { return s[0] <= visited && visited <= s[1] })
 }
 
 func (g *forgetting) start(f *fetch.Fetcher, st *settings.Store, run func(string, func(context.Context))) {
@@ -79,5 +102,6 @@ func (w *Window) recentHistory() []settings.WebHistoryEntry {
 	for n := len(w.historyEntries); n > 0 && w.historyEntries[n-1].VisitedAt < before; n-- {
 		w.historyEntries = w.historyEntries[:n-1] // the latest is first
 	}
+	w.historyEntries = slices.DeleteFunc(w.historyEntries, func(h settings.WebHistoryEntry) bool { return w.profile.forgets.isGone(h.VisitedAt) })
 	return w.historyEntries
 }

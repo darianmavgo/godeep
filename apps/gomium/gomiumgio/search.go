@@ -124,14 +124,20 @@ func (w *Tab) searchFrom(target string) search.By {
 	if w.typed {
 		by.Took = time.Since(w.typedAt)
 	}
+	by.Before = w.sug.before
+	native := func(s search.Subtype) search.Row {
+		return search.Row{Type: search.TypeNative, Subtypes: []search.Subtype{s}}
+	}
 	for _, it := range w.ac.items {
 		switch {
+		case it.Kind == suggestSearch || it.Kind == suggestSite:
+			by.Shown = append(by.Shown, it.row)
 		case it.Kind == suggestBookmark:
-			by.Shown = append(by.Shown, search.BookmarkTitle)
+			by.Shown = append(by.Shown, native(search.BookmarkTitle))
 		case strings.Contains(strings.ToLower(it.URL), strings.ToLower(strings.TrimSpace(w.ac.query))):
-			by.Shown = append(by.Shown, search.HistoryURL)
+			by.Shown = append(by.Shown, native(search.HistoryURL))
 		default:
-			by.Shown = append(by.Shown, search.HistoryTitle)
+			by.Shown = append(by.Shown, native(search.HistoryTitle))
 		}
 	}
 	return by

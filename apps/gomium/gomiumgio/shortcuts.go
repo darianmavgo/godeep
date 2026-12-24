@@ -41,6 +41,7 @@ const (
 	cmdZoomReset
 	cmdHome
 	cmdDownloads
+	cmdClearData
 	cmdSettings
 	// Those of the window, of which no page hears (IsReservedCommandOrKey).
 	cmdNewTab
@@ -92,6 +93,7 @@ var macShortcuts = []keyCommand{
 	{cmdZoomReset, []chord{{cmd, "0"}}},
 	{cmdHome, []chord{{cmd | shift, "H"}}},
 	{cmdDownloads, []chord{{cmd | shift, "J"}, {cmd | alt, "L"}}},
+	{cmdClearData, []chord{{cmd | shift, key.NameDeleteBackward}}},
 	{cmdSettings, []chord{{cmd, ","}}},
 	{cmdNewWindow, []chord{{cmd, "N"}}},
 	{cmdReopen, []chord{{cmd | shift, "T"}}},
@@ -124,6 +126,7 @@ var otherShortcuts = []keyCommand{
 	{cmdZoomReset, []chord{{ctrl, "0"}}},
 	{cmdHome, []chord{{alt, key.NameHome}}},
 	{cmdDownloads, []chord{{ctrl, "J"}}},
+	{cmdClearData, []chord{{ctrl | shift, key.NameDeleteForward}}},
 	{cmdNewWindow, []chord{{ctrl, "N"}}},
 	{cmdReopen, []chord{{ctrl | shift, "T"}}},
 	{cmdCloseWindow, []chord{{ctrl | shift, "W"}}},
@@ -186,6 +189,10 @@ func keysIn(table []keyCommand, do command) string {
 		b.WriteString("Left Arrow")
 	case key.NameRightArrow:
 		b.WriteString("Right Arrow")
+	case key.NameDeleteBackward:
+		b.WriteString("Backspace")
+	case key.NameDeleteForward:
+		b.WriteString("Del")
 	default:
 		b.WriteString(string(c.name))
 	}
@@ -273,6 +280,8 @@ func (w *Tab) command(gtx layout.Context, do command) {
 		w.navigate(w.win.home(), true)
 	case cmdDownloads:
 		w.win.showOwn(DownloadsURL)
+	case cmdClearData:
+		w.win.showOwn(clearDataURL)
 	case cmdSettings:
 		w.win.openTab(SettingsURL, true)
 	}

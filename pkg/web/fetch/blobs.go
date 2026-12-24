@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // blobs are the pages' blob: addresses, which URL.createObjectURL hands out,
@@ -15,11 +16,18 @@ import (
 type blobs struct {
 	mu sync.Mutex
 	m  map[string]blob
+	// gone are those that were dropped a moment ago: what began before that may
+	// still ask for them.
+	gone map[string]blob
 }
+
+// blobRest is how long a blob stays for what has begun to load.
+const blobRest = 10 * time.Second
 
 type blob struct {
 	kind string
 	data []byte
+	gone time.Time
 }
 
 // PutBlob has address, a blob: URL, stand for data of that type until
@@ -30,14 +38,28 @@ func (f *Fetcher) PutBlob(address, kind string, data []byte) {
 	if f.blobs.m == nil {
 		f.blobs.m = map[string]blob{}
 	}
-	f.blobs.m[address] = blob{kind, data}
+	f.blobs.m[address] = blob{kind: kind, data: data}
 }
 
 // DropBlob forgets address. What has begun to load goes on.
 func (f *Fetcher) DropBlob(address string) {
 	f.blobs.mu.Lock()
 	defer f.blobs.mu.Unlock()
+	b, ok := f.blobs.m[address]
 	delete(f.blobs.m, address)
+	now := time.Now()
+	for k, old := range f.blobs.gone {
+		if now.Sub(old.gone) > blobRest {
+			delete(f.blobs.gone, k)
+		}
+	}
+	if ok && len(b.data) < 4<<20 {
+		if f.blobs.gone == nil {
+			f.blobs.gone = map[string]blob{}
+		}
+		b.gone = now
+		f.blobs.gone[address] = b
+	}
 }
 
 // blob answers a request for a blob: address, which only pages of the origin
@@ -51,6 +73,10 @@ func (f *Fetcher) blob(ctx context.Context, r Request, method string, u *url.URL
 	address := at.String()
 	f.blobs.mu.Lock()
 	b, ok := f.blobs.m[address]
+	if !ok && !r.Begun.IsZero() {
+		b, ok = f.blobs.gone[address]
+		ok = ok && !r.Begun.After(b.gone)
+	}
 	f.blobs.mu.Unlock()
 	if !ok || r.InitiatorOrigin != "" && r.InitiatorOrigin != Origin(u) {
 		return nil, fmt.Errorf("fetch: no such blob: %s", address)

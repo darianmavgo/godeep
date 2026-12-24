@@ -3,6 +3,7 @@ package gomium
 import (
 	"context"
 	"strings"
+	"time"
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
@@ -23,23 +24,28 @@ type CacheConfig struct {
 // ConfigPackage is the import path gomium's settings are kept under.
 const ConfigPackage = "godeep/apps/gomium"
 
-// keyPrefix keeps the answers apart from what else is in the hash table.
-const keyPrefix = "http "
+// KeyPrefix keeps the answers apart from what else is in the hash table.
+const KeyPrefix = "http "
 
 type diskCache struct{ f *settings.HashFile }
 
 func (d diskCache) Get(ctx context.Context, key string) (meta, body []byte, ok bool) {
-	e, ok := d.f.Get(ctx, keyPrefix+key)
+	e, ok := d.f.Get(ctx, KeyPrefix+key)
 	return e.Meta, e.Value, ok
 }
 
-func (d diskCache) Put(key string, meta, body []byte) { d.f.Put(keyPrefix+key, body, meta) }
+func (d diskCache) Put(key string, meta, body []byte) { d.f.Put(KeyPrefix+key, body, meta) }
 
-func (d diskCache) SetMeta(key string, meta []byte) { d.f.SetMeta(keyPrefix+key, meta) }
+// Forget deletes the answers used since t.
+func (d diskCache) Forget(ctx context.Context, t time.Time) error {
+	return d.f.Forget(ctx, KeyPrefix, t)
+}
+
+func (d diskCache) SetMeta(key string, meta []byte) { d.f.SetMeta(KeyPrefix+key, meta) }
 
 func (d diskCache) Drop(which func(key string) bool) {
 	d.f.Drop(func(key string) bool {
-		key, ours := strings.CutPrefix(key, keyPrefix)
+		key, ours := strings.CutPrefix(key, KeyPrefix)
 		return ours && which(key)
 	})
 }

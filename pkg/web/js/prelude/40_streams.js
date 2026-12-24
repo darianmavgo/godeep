@@ -838,7 +838,7 @@
       }
       if (!async && g.document && (this._v.timeout || this._v.responseType)) throw new DOMException(what + "Synchronous requests from a document must not set a " + (this._v.timeout ? "timeout" : "response type") + ".", "InvalidAccessError");
       if (this._run) { const c = this._run; this._run = null; c.abort(); }
-      this._req = { method: /^(delete|get|head|options|post|put)$/i.test(m) ? m.toUpperCase() : m, url: u.href, headers: new Headers() };
+      this._req = { method: /^(delete|get|head|options|post|put)$/i.test(m) ? m.toUpperCase() : m, url: u.href, headers: new Headers(), blob: blobOf(u.href) }; // it may be revoked before send
       this._sync = !async;
       this._up = -1;
       this._reset();
@@ -957,6 +957,7 @@
       if (this._sync) { this._wait(init); return; }
       const run = new AbortController();
       const req = new Request(url, { ...init, signal: run.signal });
+      if (this._req.blob) req._r.blob = this._req.blob;
       this._run = run;
       let timer = 0;
       const mine = () => this._run === run, begun = performance.now();

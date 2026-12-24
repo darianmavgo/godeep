@@ -173,11 +173,19 @@ func (t *WebWorkerTx) PutWorker(of WebWorkerSite, scope, data string) {
 		return
 	}
 	t.do(`INSERT INTO web_service_workers(top, origin, scope, data) VALUES(?, ?, ?, ?) ON CONFLICT(top, origin, scope) DO UPDATE SET data = excluded.data`, of.Top, of.Origin, scope, data)
+	t.changed(of.Origin)
+}
+
+func (t *WebWorkerTx) changed(origin string) {
+	if t.err == nil {
+		t.err = siteChanged(t.db, origin)
+	}
 }
 
 // PutCache makes a cache.
 func (t *WebWorkerTx) PutCache(of WebWorkerSite, id int64, name string) {
 	t.do(`INSERT INTO web_caches(id, top, origin, name) VALUES(?, ?, ?, ?)`, id, of.Top, of.Origin, name)
+	t.changed(of.Origin)
 }
 
 // HideCache takes the name of a cache that a page still has open.
@@ -197,6 +205,13 @@ func (t *WebWorkerTx) PutEntry(cache int64, e WebCacheEntry, body []byte) {
 		body = []byte{}
 	}
 	t.do(`INSERT INTO web_cache_entries(id, cache, url, meta, size, body) VALUES(?, ?, ?, ?, ?, ?)`, e.ID, cache, e.URL, e.Meta, e.Size, body)
+	if t.err == nil {
+		var of string
+		t.err = eachRow(t.db, `SELECT origin FROM web_caches WHERE id = ?`, func(st *sqlite3.Stmt) { of = st.ColumnText(0) }, cache)
+		if of != "" {
+			t.changed(of)
+		}
+	}
 }
 
 // DeleteEntry deletes an entry.

@@ -105,6 +105,6 @@ source says is the default; what was measured decides.
 BoringSSL's), and interfaces that scripts don't find (WebGPU, WebCodecs, WebUSB,
 WebHID).
 
-Requests go out through Go's net/http. With `connection.sender` set to `chromium`,
-`pkg/web/wire` gives headers Chromium's order and letters and HTTP/2 its settings,
-windows, compression and priorities; it becomes the default after more tests.
+Requests go out through Go's net/http, with `pkg/web/wire` below it: that gives headers Chromium's order and letters and HTTP/2 its settings,
+windows, compression and priorities. `connection.sender` = `go` is the way back to what
+Go sends by itself.

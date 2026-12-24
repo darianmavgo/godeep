@@ -125,6 +125,9 @@ func (b idbSaver) SaveIDB(origin, name string, c idb.Change) error {
 		err := eachRow(db, `INSERT INTO web_indexeddb(origin, name, version, meta) VALUES(?, ?, ?, ?) ON CONFLICT(origin, name) DO UPDATE SET version = excluded.version, meta = excluded.meta`,
 			nil, origin, n, int64(c.Version), c.Meta)
 		if err == nil {
+			err = siteChanged(db, origin)
+		}
+		if err == nil {
 			err = carried(db, origin, name)
 		}
 		for _, s := range c.Dropped {

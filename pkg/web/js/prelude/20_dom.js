@@ -2379,7 +2379,7 @@
       iframeETs.set(w, et);
       w.parent = g;
       define(w, "top", g);
-      w.frameElement = el;
+      define(w, "frameElement", el);
       w.length = 0;
       for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
       w.addEventListener = iframeAddEventListener;

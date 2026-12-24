@@ -43,7 +43,9 @@ type Window struct {
 	pace       pace
 	leaves     bool // nothing is against it any more
 	icons      *content.Icons
-	searching  *searchPrefs       // see engine; nil until something is searched for
+	searching  *searchPrefs // see engine; nil until something is searched for
+	token      string       // see suggestToken
+	tokenEnds  time.Time
 	zooms      map[string]float64 // by host, see Zoom
 	zoomOf     *mode.Mode         // whose steps zoomLevels are
 	zoomLevels []float64
