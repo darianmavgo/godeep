@@ -503,7 +503,7 @@ func (p *Page) EnsureJS() error {
 	rt.OnLong = func(begun, took time.Duration) {
 		_, _ = rt.Call("__longTask", float64(begun)/float64(time.Millisecond), float64(took)/float64(time.Millisecond))
 	}
-	if err := p.startMedia(); err != nil {
+	if err := errors.Join(p.startMedia(), p.startCodecs()); err != nil {
 		rt.Close()
 		p.Runtime = nil
 		return err
