@@ -35,19 +35,26 @@ func startNet(ctx context.Context, tab *proc.Table, mgr *dev.Manager, cfg netsta
 		wait = 100 * 365 * 24 * time.Hour
 	}
 	pn := cap.NewPendingNet()
+	st, err := netstack.NewLocal()
+	if err != nil {
+		pn.Resolve(nil, err)
+		return pn
+	}
+	st.InstallStdNet()
+	pn.SetLocal(st.Local())
 	tab.Spawn(ctx, 0, proc.Spec{Name: "netd", Stdout: log, Main: func(ctx context.Context, p *proc.Proc) error {
+		defer st.Close()
 		name, nic, err := findNIC(ctx, mgr, wait)
 		if err != nil {
 			pn.Resolve(nil, err)
+			<-ctx.Done() // this machine has itself yet
 			return nil
 		}
 		link := &followNIC{mgr: mgr, name: name, cur: nic}
-		st, err := netstack.New(link, cfg)
-		if err != nil {
+		if err := st.Attach(link, cfg); err != nil {
 			pn.Resolve(nil, err)
 			return err
 		}
-		defer st.Close()
 		p.Go(func(ctx context.Context) {
 			if err := st.RunRX(ctx); err != nil {
 				fmt.Fprintf(log, "netd: receive stopped: %v\n", err)

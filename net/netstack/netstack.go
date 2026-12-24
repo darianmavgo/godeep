@@ -32,6 +32,7 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/link/ethernet"
 	"gvisor.dev/gvisor/pkg/tcpip/network/arp"
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv6"
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/icmp"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
@@ -69,32 +70,55 @@ type Stack struct {
 	rxFrames, txFrames, rxBytes, txBytes, rxErrors, txErrors atomic.Uint64
 }
 
-// New builds the stack: IPv4 + ARP, TCP, UDP, ICMP echo, one interface,
-// configured with cfg if it has an address (else call DHCP or Configure).
-// Start RunRX and RunTX to move frames.
+// New is NewLocal with nic attached.
 func New(nic NIC, cfg Config) (*Stack, error) {
-	if cfg.Addr.IsValid() && !cfg.Addr.Addr().Is4() {
-		return nil, errors.New("netstack: need an IPv4 address")
+	st, err := NewLocal()
+	if err != nil {
+		return nil, err
 	}
+	if err := st.Attach(nic, cfg); err != nil {
+		st.Close()
+		return nil, err
+	}
+	return st, nil
+}
+
+// NewLocal builds the stack: IPv4 + ARP, TCP, UDP, ICMP echo, and the machine's
+// own addresses (loopback.go), which are all there is until Attach.
+func NewLocal() (*Stack, error) {
 	s := stack.New(stack.Options{
-		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, arp.NewProtocol},
+		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol, arp.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol, icmp.NewProtocol4},
 		HandleLocal:        true, // what goes to our own address doesn't leave the machine
 	})
+	if err := addLoopback(s); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return &Stack{s: s, changed: make(chan struct{}, 1)}, nil
+}
+
+// Attach adds the one interface to a network, configured with cfg if it has an
+// address (else call DHCP or Configure). Start RunRX and RunTX to move frames.
+func (st *Stack) Attach(nic NIC, cfg Config) error {
+	if cfg.Addr.IsValid() && !cfg.Addr.Addr().Is4() {
+		return errors.New("netstack: need an IPv4 address")
+	}
 	mac := nic.MAC()
 	ch := channel.New(256, uint32(nic.MTU()), tcpip.LinkAddress(mac[:]))
-	if err := s.CreateNIC(nicID, ethernet.NewWithNetworkMTU(ch)); err != nil {
-		s.Close()
-		return nil, fmt.Errorf("netstack: create NIC: %s", err)
+	if err := st.s.CreateNIC(nicID, ethernet.NewWithNetworkMTU(ch)); err != nil {
+		return fmt.Errorf("netstack: create NIC: %s", err)
 	}
-	st := &Stack{nic: nic, s: s, ch: ch, changed: make(chan struct{}, 1)}
+	if ep, err := st.s.GetNetworkEndpoint(nicID, ipv6.ProtocolNumber); err == nil {
+		ep.Disable() // IPv6 is for ::1 only
+	}
+	st.mu.Lock()
+	st.nic, st.ch = nic, ch
+	st.mu.Unlock()
 	if cfg.Addr.IsValid() {
-		if err := st.Configure(cfg, "static"); err != nil {
-			s.Close()
-			return nil, err
-		}
+		return st.Configure(cfg, "static")
 	}
-	return st, nil
+	return nil
 }
 
 // Configure replaces the interface's address, routes and name servers.
@@ -118,7 +142,11 @@ func (st *Stack) Configure(cfg Config, source string) error {
 			return fmt.Errorf("netstack: add address: %s", err)
 		}
 	}
-	routes := []tcpip.Route{{Destination: pa.AddressWithPrefix.Subnet(), NIC: nicID}}
+	routes := append(loopbackRoutes(),
+		tcpip.Route{Destination: pa.AddressWithPrefix.Subnet(), NIC: nicID},
+		// Sockets that are on every interface send these to the network.
+		tcpip.Route{Destination: tcpip.AddressWithPrefix{Address: header.IPv4Broadcast, PrefixLen: 32}.Subnet(), NIC: nicID},
+		tcpip.Route{Destination: tcpip.AddressWithPrefix{Address: tcpip.AddrFrom4([4]byte{224}), PrefixLen: 4}.Subnet(), NIC: nicID})
 	if cfg.Gateway.Is4() {
 		routes = append(routes, tcpip.Route{Destination: header.IPv4EmptySubnet,
 			Gateway: tcpip.AddrFrom4(cfg.Gateway.As4()), NIC: nicID})
@@ -195,13 +223,22 @@ func (st *Stack) RunTX(ctx context.Context) error {
 
 // Close tears the stack down: open connections are reset.
 func (st *Stack) Close() {
-	st.ch.Close()
+	if st.ch != nil {
+		st.ch.Close()
+	}
 	st.s.Close()
 }
 
+// device is the interface to a network; nil: none yet.
+func (st *Stack) device() NIC { st.mu.Lock(); defer st.mu.Unlock(); return st.nic }
+
 // Devices is the stack's lsdev view.
 func (st *Stack) Devices() []string {
-	mac := st.nic.MAC()
+	nic := st.device()
+	if nic == nil {
+		return []string{"127.0.0.1/8, ::1 (this machine only)"}
+	}
+	mac := nic.MAC()
 	st.mu.Lock()
 	cfg, source := st.cfg, st.source
 	st.mu.Unlock()
@@ -221,7 +258,7 @@ func (st *Stack) Devices() []string {
 		dns = strings.Join(ds, ",")
 	}
 	return []string{fmt.Sprintf("%s (%s, %s), gateway %s, dns %s, mtu %d: rx %d frames %d B (%d bad), tx %d frames %d B (%d errors)",
-		addr, net.HardwareAddr(mac[:]), source, gw, dns, st.nic.MTU(),
+		addr, net.HardwareAddr(mac[:]), source, gw, dns, nic.MTU(),
 		st.rxFrames.Load(), st.rxBytes.Load(), st.rxErrors.Load(),
 		st.txFrames.Load(), st.txBytes.Load(), st.txErrors.Load())}
 }
@@ -229,53 +266,64 @@ func (st *Stack) Devices() []string {
 // Addr is the interface's address.
 func (st *Stack) Addr() netip.Prefix { return st.Config().Addr }
 
-func (st *Stack) fullAddr(ctx context.Context, addr string, listen bool) (tcpip.FullAddress, error) {
+// fullAddr is addr for gVisor, and the protocol it is for.
+func (st *Stack) fullAddr(ctx context.Context, addr string, listen bool) (tcpip.FullAddress, tcpip.NetworkProtocolNumber, error) {
+	const v4 = ipv4.ProtocolNumber
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return tcpip.FullAddress{}, err
+		return tcpip.FullAddress{}, v4, err
 	}
 	p, err := strconv.ParseUint(port, 10, 16)
 	if err != nil {
-		return tcpip.FullAddress{}, fmt.Errorf("bad port %q", port)
+		return tcpip.FullAddress{}, v4, fmt.Errorf("bad port %q", port)
 	}
 	fa := tcpip.FullAddress{NIC: nicID, Port: uint16(p)}
 	if host == "" {
 		if !listen {
-			return fa, errors.New("dial: missing host")
+			return fa, v4, errors.New("dial: missing host")
 		}
-		return fa, nil
+		fa.NIC = 0 // from this machine too
+		return fa, v4, nil
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
-		if listen {
-			return fa, fmt.Errorf("%q: listen on an IPv4 address", host)
+		if listen && !isLocalhost(host) {
+			return fa, v4, fmt.Errorf("%q: listen on an IPv4 address", host)
 		}
 		addrs, err := st.LookupHost(ctx, host)
 		if err != nil {
-			return fa, err
+			return fa, v4, err
 		}
 		ip = addrs[0]
 	}
-	if !ip.Is4() {
-		return fa, fmt.Errorf("%q: only IPv4", host)
+	if ip = ip.Unmap(); ip.IsLoopback() {
+		fa.NIC = loopbackID
 	}
-	if !ip.IsUnspecified() {
+	switch {
+	case ip == netip.IPv6Loopback():
+		fa.Addr = header.IPv6Loopback
+		return fa, ipv6.ProtocolNumber, nil
+	case !ip.Is4():
+		return fa, v4, fmt.Errorf("%q: only IPv4", host)
+	case !ip.IsUnspecified():
 		fa.Addr = tcpip.AddrFrom4(ip.As4())
+	case listen:
+		fa.NIC = 0
 	}
-	return fa, nil
+	return fa, v4, nil
 }
 
 // Listen implements cap.Net ("tcp" or "tcp4"). The listener closes when ctx
 // is done, so a blocked Accept returns and its Proc can exit.
 func (st *Stack) Listen(ctx context.Context, network, addr string) (net.Listener, error) {
-	if network != "tcp" && network != "tcp4" {
+	if network != "tcp" && network != "tcp4" && network != "tcp6" {
 		return nil, fmt.Errorf("listen %s: unsupported network", network)
 	}
-	fa, err := st.fullAddr(ctx, addr, true)
+	fa, proto, err := st.fullAddr(ctx, addr, true)
 	if err != nil {
 		return nil, err
 	}
-	l, err := gonet.ListenTCP(st.s, fa, ipv4.ProtocolNumber)
+	l, err := gonet.ListenTCP(st.s, fa, proto)
 	if err != nil {
 		return nil, err
 	}
@@ -286,36 +334,36 @@ func (st *Stack) Listen(ctx context.Context, network, addr string) (net.Listener
 // connected to addr).
 func (st *Stack) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	switch network {
-	case "tcp", "tcp4", "udp", "udp4":
+	case "tcp", "tcp4", "tcp6", "udp", "udp4", "udp6":
 	default:
 		return nil, fmt.Errorf("dial %s: unsupported network", network)
 	}
-	fa, err := st.fullAddr(ctx, addr, false)
+	fa, proto, err := st.fullAddr(ctx, addr, false)
 	if err != nil {
 		return nil, err
 	}
 	if strings.HasPrefix(network, "udp") {
-		c, err := gonet.DialUDP(st.s, nil, &fa, ipv4.ProtocolNumber)
+		c, err := gonet.DialUDP(st.s, nil, &fa, proto)
 		if err != nil {
 			return nil, err
 		}
 		return c, nil
 	}
-	return gonet.DialContextTCP(ctx, st.s, fa, ipv4.ProtocolNumber)
+	return gonet.DialContextTCP(ctx, st.s, fa, proto)
 }
 
 // ListenPacket implements cap.PacketNet ("udp" or "udp4"): a UDP port that
 // receives from anyone. It closes when ctx is done.
 func (st *Stack) ListenPacket(ctx context.Context, network, addr string) (net.PacketConn, error) {
-	if network != "udp" && network != "udp4" {
+	if network != "udp" && network != "udp4" && network != "udp6" {
 		return nil, fmt.Errorf("listen %s: unsupported network", network)
 	}
-	fa, err := st.fullAddr(ctx, addr, true)
+	fa, proto, err := st.fullAddr(ctx, addr, true)
 	if err != nil {
 		return nil, err
 	}
 	var wq waiter.Queue
-	ep, tcperr := st.s.NewEndpoint(udp.ProtocolNumber, ipv4.ProtocolNumber, &wq)
+	ep, tcperr := st.s.NewEndpoint(udp.ProtocolNumber, proto, &wq)
 	if tcperr != nil {
 		return nil, fmt.Errorf("listen %s %s: %s", network, addr, tcperr)
 	}
