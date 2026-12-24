@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-658 capabilities of 143 drivers and subsystems: 242 confirmed native, 10 seen on Parallels.
+659 capabilities of 143 drivers and subsystems: 242 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -77,6 +77,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | YouTube signed-in account name & avatar in header | 2026-12-21 23:04 |  |  | Added pkg/youtube/account.go (SAPISIDHASH + /youtubei/v1/account/account_menu parser) and wired GoFar YouTube browse header to display signed-in account name, handle/email, and circular avatar; verified by go test -count=3 and nofakes |
 | YouTube video page starts | 2026-12-23 21:39 |  |  | history methods taken from a hidden blank iframe work on the page's own history (TestFrameHistory): a saved video page builds 3879 elements, Chrome 3893, main since the iframe bridge 966; not checked on live YouTube or the Mac |
 | YouTube videos play in the page | 2026-12-23 22:43 |  |  | A click on a video link, or its address, opens the site's own page and plays there; the film window is only behind the shell's youtube command (TestVideoLinkOpensItsPage). Each step of a page's playback goes to the kernel log without names or addresses (TestMediaNotes); not tested on live YouTube or the Mac |
+| blob: addresses | 2026-12-24 00:36 |  |  | Pictures, scripts, modules, style sheets, frames and workers load blob: addresses, also each other's, as in Chrome; fetch and XHR of one know ranges and lengths. Compared with Chrome on test pages on Windows; not seen on Parallels or the Mac, where Amazon's page showed the fault |
 | bookmarks, history, autocomplete and F12 DevTools (godeep.db) | 2026-12-20 22:48 |  |  | Added godeep.db-backed Bookmarks (Cmd+D + toolbar star, web_bookmarks), History (Cmd+Y, web_history migration), built-in godeep://bookmarks and godeep://history pages, live URL-bar autocomplete dropdown (bookmarks + history, keyboard/click), and F12/Cmd+Shift+I DevTools console with live QuickJS eval and history recall; 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass |
 | boxes that scroll in a page | 2026-12-23 18:44 |  | 2026-12-23 18:58 | Seen on the Mac by wheel: a box scrolls alone and the page around it scrolls alone. overflow auto and scroll keep their height and scroll by wheel, keys, bar and scripts (scrollTop, scrollTo, scrollIntoView, scroll events); sticky inside them. Matches Chrome's numbers on a test page. Keys and bar not tried on the Mac; no smooth scroll from scripts |
 | chrome:// addresses | 2026-12-23 23:59 |  |  | The browser's own pages are chrome://newtab, chrome://bookmarks and chrome://history; the godeep:// addresses in old bookmarks and shortcuts still open them, and an unknown page is an error. Tested on a Windows host only |
