@@ -1,6 +1,7 @@
 package content
 
 import (
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -19,6 +20,46 @@ func (p *Page) modal() (top *dom.Node) {
 	}
 	walk(p.Doc)
 	return top
+}
+
+// TakesEscape reports whether Escape closes something of the page: a list, a
+// dialog or a popover.
+func (p *Page) TakesEscape() bool {
+	if p == nil || p.Doc == nil {
+		return false
+	}
+	var over func(*dom.Node) bool
+	over = func(n *dom.Node) bool {
+		return n.State&(dom.Modal|dom.Popped) != 0 || slices.ContainsFunc(n.Children, over)
+	}
+	return p.MenuOpen() || over(p.Doc)
+}
+
+// keyEscape is what Escape does: scripts hear of it first and may stop it,
+// then what is on top closes, or else the focus goes.
+func (p *Page) keyEscape(focused *dom.Node) (res ClickResult) {
+	target := focused
+	if target == nil {
+		target = p.Doc.First("body")
+	}
+	prevented := p.dispatchKeyEvent(target, "keydown", "Escape", "")
+	res.Changed = p.ConsumeDOMChanged()
+	if p.consumePending(&res) {
+		return res
+	}
+	switch {
+	case prevented:
+		res.Handled, res.Focus = true, focused
+	case p.escape():
+		res.Handled, res.Changed, res.Focus = true, true, focused
+	case focused != nil:
+		p.dispatchFocus(focused, nil)
+		res.Blur, res.Handled, res.Changed = true, true, true
+	}
+	p.dispatchKeyEvent(target, "keyup", "Escape", "")
+	res.Changed = p.ConsumeDOMChanged() || res.Changed
+	p.consumePending(&res)
+	return res
 }
 
 // escape closes the dialog or the popover that is on top, if there is one.
