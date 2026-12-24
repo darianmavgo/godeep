@@ -136,6 +136,7 @@ type parser struct {
 	module             *Module // nil in a script
 	awaitAt            int     // the last place where await was read as a name, plus one; 0 if none
 	eval               bool    // eval code
+	names              int     // about how many names were read
 }
 
 func (p *parser) next() Token {
@@ -259,6 +260,7 @@ func (p *parser) bindingIdent() *Ident {
 	if p.fn.strict && (n == "eval" || n == "arguments") {
 		p.fail(t.Pos, "Unexpected eval or arguments in strict mode")
 	}
+	p.names++
 	return &Ident{Name: n, Pos: t.Pos}
 }
 
@@ -2354,6 +2356,7 @@ func (p *parser) primary() Expr {
 		if n == "arguments" && p.fn.noArgs {
 			p.fail(t.Pos, "'arguments' is not allowed in class field initializer or static initialization block")
 		}
+		p.names++
 		return &Ident{Name: n, Pos: t.Pos}
 	case TokLParen:
 		return p.parenOrArrow()
