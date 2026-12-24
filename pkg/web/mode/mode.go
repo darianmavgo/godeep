@@ -26,6 +26,9 @@ import (
 // Default is the mode of a browser that no other was chosen for.
 const Default = "chromium162"
 
+// Today is the mode of what Gomium does now, of all that Default asks for.
+const Today = "gomium162"
+
 // Renamed is what the mode called name is called now: "chromium" was the first
 // name of chromium162, and choices and rows in godeep.db may still have it.
 func Renamed(name string) string {
@@ -37,6 +40,9 @@ func Renamed(name string) string {
 
 //go:embed modes.txt
 var builtin string
+
+//go:embed gomium162.txt
+var gomium162 string
 
 // Info is a mode's own row.
 type Info struct{ Name, Parent, About string }
@@ -52,6 +58,7 @@ type Table struct {
 	Modes  []Info
 	Keys   []Key
 	Values map[string]map[string]string // by mode, then by key, with its @platform
+	Notes  map[string]map[string]string // the same, where a mode says more than the key
 }
 
 var platforms = []string{"windows", "macos", "linux"}
@@ -59,19 +66,21 @@ var platforms = []string{"windows", "macos", "linux"}
 // Builtin is the table that Gomium comes with. It is shared: Clone it first
 // to change it.
 var Builtin = sync.OnceValue(func() *Table {
-	t, err := Parse(builtin)
+	t, err := Parse(Text())
 	if err != nil {
 		panic("mode: modes.txt: " + err.Error()) // a test reads it
 	}
 	return t
 })
 
-// Text is the file Builtin is from.
-func Text() string { return builtin }
+// Text is what Builtin is from: modes.txt, and gomium162.txt as another mode.
+func Text() string {
+	return builtin + "\nmode\t" + Today + "\t" + Default + "\tWhat Gomium really does today, as chromium162: that has the values it is to come to\n" + gomium162
+}
 
 // Parse reads a table in the form of modes.txt.
 func Parse(text string) (*Table, error) {
-	t := &Table{Values: map[string]map[string]string{}}
+	t := &Table{Values: map[string]map[string]string{}, Notes: map[string]map[string]string{}}
 	at := ""
 	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSuffix(line, "\r")
@@ -95,9 +104,17 @@ func Parse(text string) (*Table, error) {
 				}
 			}
 			t.Keys = append(t.Keys, Key{f[1], f[2], f[3], f[4], f[5]})
-		case len(f) == 2 && at != "":
+		case (len(f) == 2 || len(f) == 3) && at != "":
 			if _, ok := t.Values[at][f[0]]; ok {
 				err = errors.New("the value is there already")
+			} else if len(f) == 3 {
+				if t.Notes[at] == nil {
+					t.Notes[at] = map[string]string{}
+				}
+				if t.Notes[at][f[0]] = f[2]; f[1] == "=" { // its parent's
+					continue
+				}
+				err = t.set(at, f[0], f[1], true)
 			} else {
 				err = t.set(at, f[0], f[1], true)
 			}
@@ -113,7 +130,7 @@ func Parse(text string) (*Table, error) {
 
 // Clone is a copy to change.
 func (t *Table) Clone() *Table {
-	c := &Table{Modes: slices.Clone(t.Modes), Keys: slices.Clone(t.Keys), Values: map[string]map[string]string{}}
+	c := &Table{Modes: slices.Clone(t.Modes), Keys: slices.Clone(t.Keys), Values: map[string]map[string]string{}, Notes: t.Notes}
 	for m, v := range t.Values {
 		c.Values[m] = maps.Clone(v)
 	}
@@ -324,6 +341,9 @@ func (t *Table) Rows() (out []Row, err error) {
 			on = append(on, m)
 		}
 		for _, k := range t.Keys {
+			if n, ok := t.Notes[info.Name][k.Name]; ok {
+				k.Note = n
+			}
 			if a := on[0].values[k.Name]; a == on[1].values[k.Name] && a == on[2].values[k.Name] {
 				out = append(out, Row{info.Name, k, "any", a})
 				continue
