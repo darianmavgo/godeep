@@ -24,12 +24,14 @@ type TierConfig struct {
 	NativeThreshold     int // times around a loop on numbers before it gets machine code; 0: never
 }
 
-// DefaultTierConfig returns V8-style tier-up thresholds tuned for responsive
-// promotion across Ignition -> Sparkplug -> Maglev -> Turboshaft.
+// DefaultTierConfig returns the thresholds for pages: Ignition -> Sparkplug ->
+// Turboshaft. A function that is called often is optimized once: with Maglev in
+// between, at 32 calls, compiling twice cost real pages more time than the
+// earlier code saved.
 func DefaultTierConfig() TierConfig {
 	return TierConfig{
 		SparkplugThreshold:  8,
-		MaglevThreshold:     32,
+		MaglevThreshold:     128,
 		TurboshaftThreshold: 128,
 		OSRLoopThreshold:    256,
 		MaxDeoptsBeforePin:  3,
