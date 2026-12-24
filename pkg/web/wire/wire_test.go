@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -369,9 +370,14 @@ func TestProxy(t *testing.T) {
 // connection without TLS, as net/http's own server hides it.
 func TestFirstFrames(t *testing.T) {
 	for _, table := range []uint32{4096, 0, 65536} {
+		var dials atomic.Int32
+		seen := make(chan struct{}, 4) // a request has come to the server
 		here, there := net.Pipe()
 		s := theSettings(t)
 		tr := &http.Transport{DisableCompression: true, Protocols: new(http.Protocols), DialContext: func(context.Context, string, string) (net.Conn, error) {
+			if dials.Add(1) > 1 {
+				return nil, errors.New("a second connection")
+			}
 			return HTTP2(here, s), nil
 		}}
 		tr.Protocols.SetUnencryptedHTTP2(true)
@@ -444,6 +450,7 @@ func TestFirstFrames(t *testing.T) {
 							}
 						}
 						got = append(got, line)
+						seen <- struct{}{}
 						id := f.StreamID
 						if requests == 2 { // the third request comes after the second has ended
 							out <- func(fr *http2.Framer) {
@@ -471,12 +478,20 @@ func TestFirstFrames(t *testing.T) {
 				close(first)
 			}
 		}
+		arrived := func() { // with a connection that is still being opened, the next request opens another
+			select {
+			case <-seen:
+			case <-time.After(10 * time.Second):
+				t.Fatalf("table %d: a request did not come", table)
+			}
+		}
 		go send("u=0, i", "")
-		time.Sleep(50 * time.Millisecond)
+		arrived()
 		go send("u=1, i", "")
+		arrived()
 		<-first
 		go send("i", strings.Repeat("long", 20000))
-		time.Sleep(50 * time.Millisecond)
+		arrived()
 		go send("u=0", "")
 		select {
 		case err := <-done:

@@ -65,8 +65,8 @@ search.new_tab	none	Gomium's own page
 
 limits.answer_megabytes	=	a 16th of the memory: everything runs in one address space
 limits.socket_message_megabytes	=	a 16th of the memory: everything runs in one address space
-limits.site_files_megabytes	1024	for a site
-limits.cache_storage_megabytes	256	for all sites together
+limits.site_files_megabytes	=	and no more than 1 GB of them open at once, or 950 MB in one file: open files are in memory
+limits.cache_storage_megabytes	=	and no more than 256 MB that are not in godeep.db yet
 
 preference.alternate_error_pages.enabled	none	Gomium's error pages offer nothing to try
 preference.autofill.profile_enabled	none	Gomium fills in no forms and keeps no addresses or cards
