@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"godeep/pkg/web/fetch"
 )
 
 // CLIUsage describes the command's switches.
@@ -130,7 +132,7 @@ func RunHeadless(ctx context.Context, o *CLIOptions, env WebTermEnv) error {
 // NormalizeTarget turns a bare domain ("example.com/about") into an https URL,
 // unless it is a local file that exists.
 func NormalizeTarget(target string, exists func(string) bool) string {
-	if strings.HasPrefix(target, "/") || strings.Contains(target, ":") || !strings.Contains(target, ".") {
+	if fetch.SchemeOf(target) != "" || strings.HasPrefix(target, "/") || strings.Contains(target, ":") || !strings.Contains(target, ".") {
 		return target
 	}
 	if exists != nil && exists(target) {

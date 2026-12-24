@@ -29,6 +29,21 @@ func Runtime(ins *Instruction) (RuntimeUse, bool) {
 		u.Acc, u.SetAcc = true, true
 	case OpDefineMethod, OpDefineKeyed:
 		u.Regs, u.Acc = []int32{ins.A, ins.B}, true
+	case OpCreateClass: // the constructor is the closure in the accumulator
+		if ins.B >= 0 {
+			u.Regs = []int32{ins.B}
+		}
+		u.Acc, u.SetReg = true, ins.C+1
+	case OpSetClassFields:
+		u.Regs, u.Acc = []int32{ins.A, ins.A + 1}, true
+	case OpRunStatics, OpDefineField, OpDefinePrivateMethod:
+		u.Regs, u.Acc = []int32{ins.A}, true
+	case OpStaticBlock:
+		u.Acc = true
+	case OpAutoAccessor:
+		u.Regs = []int32{ins.A, ins.B, ins.C}
+	case OpNewPrivateName:
+		u.SetAcc = true
 	case OpDeleteNamedProperty, OpForInNext:
 		u.Regs, u.SetAcc = []int32{ins.A}, true
 	case OpDeleteKeyedProperty, OpDerivedReturn:
@@ -126,6 +141,29 @@ func RuntimeOp(ctx Ctx, h Host, info *CallInfo, env *value.Env, args, in []V) (v
 		a.Elements, err = text().spread(ctx, h, a.Elements, acc)
 	case OpDefineMethod:
 		err = defineMethod(ctx, h, in[0], in[1], acc, ins.C)
+	case OpCreateClass:
+		super := value.Hole()
+		if ins.B >= 0 {
+			super = in[0]
+		}
+		_, v, err = text().createClass(ctx, h, acc.Fn(), super)
+	case OpSetClassFields:
+		acc.Fn().HomeObj = in[1].Obj()
+		in[0].Fn().Fields = acc.Fn()
+	case OpRunStatics:
+		acc.Fn().HomeObj = in[0].Fn().Own(h.Shapes())
+		_, err = h.Call(ctx, acc, in[0], nil)
+	case OpStaticBlock:
+		acc.Fn().HomeObj = info.Fn.HomeObj
+		_, err = h.Call(ctx, acc, info.This, nil)
+	case OpDefineField:
+		err = defineField(ctx, h, info.This, in[0], acc, ins.B == 1)
+	case OpDefinePrivateMethod:
+		err = definePrivateMethod(ctx, h, info.Fn.HomeObj, info.This, in[0].Sym(), acc, ins.B)
+	case OpAutoAccessor:
+		err = autoAccessor(ctx, h, in[0], in[1], in[2].Sym())
+	case OpNewPrivateName:
+		v = newPrivateName(h, ba, ins)
 	case OpDefineKeyed:
 		var k string
 		if k, err = ToKey(ctx, h, in[1]); err == nil {
@@ -206,6 +244,18 @@ func RuntimeOp(ctx Ctx, h Host, info *CallInfo, env *value.Env, args, in []V) (v
 		return acc, nil
 	}
 	return v, err
+}
+
+// newPrivateName makes the name for one evaluation of a class.
+func newPrivateName(h Host, ba *BytecodeArray, ins *Instruction) V {
+	s := h.Shapes().NewPrivateKey(ba.Names[ins.A])
+	switch ins.B {
+	case 1:
+		s.Brand = "an instance of class " + ba.Names[ins.C]
+	case 2:
+		s.Brand = "class " + ba.Names[ins.C]
+	}
+	return value.FromSymbol(s)
 }
 
 // NotDestructurable is the error of the OpRequireObject at info.PC.

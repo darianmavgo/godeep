@@ -15,12 +15,12 @@ import (
 // quietAway reports whether that is so for the document of f in n, or for p
 // itself, and so for what is in it.
 func (p *Page) quietAway(n *dom.Node, f *frame) bool {
-	return p.quiet || !allows(n.Get("allow"), "media-playback-while-not-visible", p.origin, f.src.origin)
+	return p.quiet || !allows(n.Get("allow"), "media-playback-while-not-visible", p.origin, f.src.origin, true)
 }
 
-// allows reports whether the allow attribute of a page's frame leaves its
-// document a feature that every document has.
-func allows(attr, feature, page, frame string) bool {
+// allows reports whether the allow attribute of a page's frame gives its
+// document a feature; without is what it has if the attribute doesn't say.
+func allows(attr, feature, page, frame string, without bool) bool {
 	for _, d := range strings.Split(attr, ";") {
 		words := strings.Fields(d)
 		if len(words) == 0 || !strings.EqualFold(words[0], feature) {
@@ -47,7 +47,7 @@ func allows(attr, feature, page, frame string) bool {
 		}
 		return false
 	}
-	return true
+	return without
 }
 
 // frameAway reports whether nothing of what is in n can be seen, wherever the

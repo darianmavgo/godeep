@@ -149,7 +149,7 @@ func CaptureScreenshot(ctx context.Context, chromePath, targetURL, outPNG string
 	defer os.RemoveAll(userDataDir)
 
 	args := []string{
-		"--headless=new",
+		"--headless=new", "--mute-audio",
 		"--user-data-dir=" + userDataDir,
 		"--no-first-run",
 		"--no-default-browser-check",

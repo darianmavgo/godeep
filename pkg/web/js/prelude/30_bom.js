@@ -871,56 +871,15 @@
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   }
-  function algName(alg) { return typeof alg === "string" ? alg : (alg && alg.name ? String(alg.name) : ""); }
-  function hashName(alg) {
-    if (typeof alg === "string") return alg;
-    if (alg && alg.hash) return algName(alg.hash);
-    return "SHA-256";
-  }
-
-  const ASYNC_ALGS = new Set(["RSASSA-PKCS1-V1_5", "RSA-PSS", "ECDSA", "ECDH", "ED25519"]);
-  // CryptoKey as in browsers: an interface object whose instances carry
-  // type/extractable/algorithm/usages getters on the prototype, with the
-  // key material in non-enumerable slots (_jwk for asymmetric keys, _raw for
-  // secret keys) that only this prelude reads. Scripts check
-  // "key instanceof CryptoKey" and Object.prototype.toString(key).
-  function CryptoKey() { throw new TypeError("Illegal constructor"); }
-  for (const k of ["type", "extractable", "algorithm", "usages"]) {
-    Object.defineProperty(CryptoKey.prototype, k, { get() { return this._k ? this._k[k] : undefined; }, enumerable: true, configurable: true });
-  }
-  Object.defineProperty(CryptoKey.prototype, Symbol.toStringTag, { value: "CryptoKey", configurable: true });
-  define(g, "CryptoKey", CryptoKey);
-  const makeKey = (type, extractable, algorithm, usages, material) => {
-    const k = Object.create(CryptoKey.prototype);
-    Object.defineProperty(k, "_k", { value: { type, extractable: !!extractable, algorithm, usages: Array.from(usages || []) } });
-    if (material.jwk) Object.defineProperty(k, "_jwk", { value: material.jwk });
-    if (material.raw) Object.defineProperty(k, "_raw", { value: material.raw });
-    return k;
-  };
-  // Default HMAC key length is the hash's block size.
-  const hmacBits = (h) => (/384|512/.test(h) ? 1024 : 512);
-  function normAlgObj(alg) {
-    if (typeof alg === "string") return { name: alg };
-    const out = Object.assign({}, alg);
-    if (out.hash && typeof out.hash === "string") out.hash = { name: out.hash };
-    return out;
-  }
-  function algPayload(alg, key) {
-    const a = normAlgObj(alg);
-    const ka = key && key.algorithm ? key.algorithm : {};
-    const name = a.name || ka.name || "";
-    const p = { name };
-    const h = (a.hash && algName(a.hash)) || (ka.hash && algName(ka.hash)) || "";
-    if (h) p.hash = h;
-    if (a.namedCurve || ka.namedCurve) p.namedCurve = String(a.namedCurve || ka.namedCurve);
-    if (a.saltLength != null) p.saltLength = Number(a.saltLength);
-    if (a.modulusLength != null) p.modulusLength = Number(a.modulusLength);
-    return JSON.stringify(p);
-  }
+  _int.__crypto = { host: cryptoHost, toB64: bytesToB64, fromB64: b64ToBytes }; // for 31_subtle.js
 
   const cryptoObj = {
     getRandomValues(arr) {
-      if (!arr || !ArrayBuffer.isView(arr)) throw new TypeError("Expected TypedArray");
+      const what = "Failed to execute 'getRandomValues' on 'Crypto': ";
+      if (!arr || !ArrayBuffer.isView(arr)) throw new TypeError(what + "parameter 1 is not of type 'ArrayBufferView'.");
+      const kind = arr[Symbol.toStringTag];
+      if (kind === "DataView" || /^Float/.test(kind)) throw new DOMException(what + "The provided ArrayBufferView is of type '" + kind.replace("Array", "") + "', which is not an integer array type.", "TypeMismatchError");
+      if (arr.byteLength > 65536) throw new DOMException(what + "The ArrayBufferView's byte length (" + arr.byteLength + ") exceeds the number of bytes of entropy available via this API (65536).", "QuotaExceededError");
       const view = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
       const b64 = cryptoHost("random", view.length);
       if (typeof b64 === "string") {
@@ -939,201 +898,9 @@
       const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
       return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
     },
-    subtle: {
-      digest(alg, data) {
-        try {
-          const b64 = cryptoHost("digest", algName(alg), bytesToB64(bufToBytes(data)));
-          return Promise.resolve(b64ToBytes(b64).buffer);
-        } catch (e) { return Promise.reject(e); }
-      },
-      generateKey(alg, extractable, usages) {
-        try {
-          const name = algName(alg).toUpperCase();
-          const norm = normAlgObj(alg);
-          const us = Array.from(usages || []);
-          if (ASYNC_ALGS.has(name)) {
-            const raw = cryptoHost("generateKey", algPayload(norm));
-            const res = JSON.parse(raw);
-            const pubUsages = us.filter((u) => u === "verify" || u === "encrypt" || u === "wrapKey");
-            const privUsages = us.filter((u) => u === "sign" || u === "decrypt" || u === "unwrapKey" || u === "deriveKey" || u === "deriveBits");
-            return Promise.resolve({
-              publicKey: makeKey("public", true, Object.assign({}, norm), pubUsages, { jwk: res.publicJwk }),
-              privateKey: makeKey("private", extractable, Object.assign({}, norm), privUsages, { jwk: res.privateJwk }),
-            });
-          }
-          let bits = (alg && alg.length) || 0;
-          if (!bits && name === "HMAC") bits = hmacBits(hashName(alg));
-          if (!bits) bits = 256;
-          const raw = new Uint8Array(Math.max(16, Math.floor(bits / 8)));
-          g.crypto.getRandomValues(raw);
-          if (name === "HMAC" && !norm.length) norm.length = bits;
-          return Promise.resolve(makeKey("secret", extractable, norm, us, { raw }));
-        } catch (e) { return Promise.reject(e); }
-      },
-      importKey(format, keyData, alg, extractable, usages) {
-        try {
-          const name = algName(alg).toUpperCase();
-          const norm = normAlgObj(alg);
-          const fmt = String(format).toLowerCase();
-          if (ASYNC_ALGS.has(name)) {
-            const payload = fmt === "jwk" ? JSON.stringify(keyData || {}) : bytesToB64(bufToBytes(keyData));
-            const raw = cryptoHost("importKey", fmt, payload, algPayload(norm));
-            const res = JSON.parse(raw);
-            return Promise.resolve(makeKey(res.type || "public", extractable, norm, usages, { jwk: res.jwk }));
-          }
-          let raw;
-          if (fmt === "raw") raw = new Uint8Array(bufToBytes(keyData));
-          else if (fmt === "jwk" && keyData && keyData.k) {
-            const b64 = String(keyData.k).replace(/-/g, "+").replace(/_/g, "/");
-            raw = b64ToBytes(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
-          } else raw = new Uint8Array(bufToBytes(keyData));
-          return Promise.resolve(makeKey("secret", extractable, norm, usages, { raw }));
-        } catch (e) { return Promise.reject(e); }
-      },
-      deriveBits(alg, baseKey, length) {
-        try {
-          const name = algName(alg).toUpperCase();
-          if (!baseKey || !(baseKey instanceof CryptoKey)) return Promise.reject(new TypeError("Failed to execute 'deriveBits' on 'SubtleCrypto': parameter 2 is not of type 'CryptoKey'."));
-          const len = length == null ? 0 : Number(length);
-          if (name === "ECDH") {
-            const pub = alg && alg.public;
-            if (!pub || !pub._jwk || !baseKey._jwk || baseKey.type !== "private") {
-              return Promise.reject(new DOMException("ECDH needs a private key and a public key", "InvalidAccessError"));
-            }
-            const b64 = cryptoHost("deriveBits", JSON.stringify({ name: "ECDH" }), JSON.stringify(baseKey._jwk), JSON.stringify(pub._jwk), len);
-            return Promise.resolve(b64ToBytes(b64).buffer);
-          }
-          if (name === "HKDF" || name === "PBKDF2") {
-            const p = { name, hash: hashName(alg), salt: bytesToB64(bufToBytes(alg.salt || new Uint8Array(0))) };
-            if (name === "HKDF") p.info = bytesToB64(bufToBytes(alg.info || new Uint8Array(0)));
-            else p.iterations = Number(alg.iterations) || 0;
-            const b64 = cryptoHost("deriveBits", JSON.stringify(p), bytesToB64(baseKey._raw || new Uint8Array(0)), "", len);
-            return Promise.resolve(b64ToBytes(b64).buffer);
-          }
-          return Promise.reject(new DOMException("Algorithm: Unrecognized name", "NotSupportedError"));
-        } catch (e) { return Promise.reject(e); }
-      },
-      deriveKey(alg, baseKey, derivedKeyType, extractable, usages) {
-        const dt = normAlgObj(derivedKeyType);
-        const dn = algName(dt).toUpperCase();
-        let bits = Number(dt.length) || 0;
-        if (!bits && dn === "HMAC") bits = hmacBits(hashName(dt));
-        if (!bits) return Promise.reject(new DOMException("deriveKey: derived key length required", "OperationError"));
-        dt.length = bits;
-        return this.deriveBits(alg, baseKey, bits).then((buf) => makeKey("secret", extractable, dt, usages, { raw: new Uint8Array(buf) }));
-      },
-      exportKey(format, key) {
-        try {
-          if (!key) return Promise.reject(new TypeError("Invalid CryptoKey"));
-          const fmt = String(format).toLowerCase();
-          if (key._jwk) {
-            if (!key.extractable) return Promise.reject(new DOMException("key is not extractable", "InvalidAccessError"));
-            if (fmt === "jwk") {
-              return Promise.resolve(Object.assign({}, key._jwk, { ext: !!key.extractable, key_ops: key.usages.slice() }));
-            }
-            const b64 = cryptoHost("exportKey", fmt, JSON.stringify(key._jwk));
-            return Promise.resolve(b64ToBytes(b64).buffer);
-          }
-          if (!key._raw) return Promise.resolve(new ArrayBuffer(0));
-          if (fmt === "raw") return Promise.resolve(key._raw.slice().buffer);
-          if (fmt === "jwk") {
-            const k = bytesToB64(key._raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-            return Promise.resolve({ kty: "oct", k, ext: !!key.extractable });
-          }
-          return Promise.resolve(key._raw.slice().buffer);
-        } catch (e) { return Promise.reject(e); }
-      },
-      wrapKey(format, key, wrappingKey, wrapAlgorithm) {
-        try {
-          if (!key || !(key instanceof CryptoKey)) return Promise.reject(new TypeError("Failed to execute 'wrapKey' on 'SubtleCrypto': parameter 2 is not of type 'CryptoKey'."));
-          if (!wrappingKey || !(wrappingKey instanceof CryptoKey)) return Promise.reject(new TypeError("Failed to execute 'wrapKey' on 'SubtleCrypto': parameter 3 is not of type 'CryptoKey'."));
-          if (!key.extractable) return Promise.reject(new DOMException("key is not extractable", "InvalidAccessError"));
-          const fmt = String(format).toLowerCase();
-          const wname = algName(wrapAlgorithm).toUpperCase();
-          return this.exportKey(fmt, key).then((exported) => {
-            const bytes = fmt === "jwk"
-              ? new TextEncoder().encode(JSON.stringify(exported))
-              : new Uint8Array(exported);
-            if (wname === "AES-KW") {
-              if (!wrappingKey._raw) return Promise.reject(new DOMException("AES-KW requires a secret key", "InvalidAccessError"));
-              const b64 = cryptoHost("aesKwWrap", bytesToB64(wrappingKey._raw), bytesToB64(bytes));
-              return b64ToBytes(b64).buffer;
-            }
-            return this.encrypt(wrapAlgorithm, wrappingKey, bytes);
-          });
-        } catch (e) { return Promise.reject(e); }
-      },
-      unwrapKey(format, wrappedKey, unwrappingKey, unwrapAlgorithm, unwrappedKeyAlgorithm, extractable, keyUsages) {
-        try {
-          if (!unwrappingKey || !(unwrappingKey instanceof CryptoKey)) return Promise.reject(new TypeError("Failed to execute 'unwrapKey' on 'SubtleCrypto': parameter 3 is not of type 'CryptoKey'."));
-          const fmt = String(format).toLowerCase();
-          const uname = algName(unwrapAlgorithm).toUpperCase();
-          const plainP = uname === "AES-KW"
-            ? Promise.resolve().then(() => {
-                if (!unwrappingKey._raw) throw new DOMException("AES-KW requires a secret key", "InvalidAccessError");
-                const b64 = cryptoHost("aesKwUnwrap", bytesToB64(unwrappingKey._raw), bytesToB64(bufToBytes(wrappedKey)));
-                return b64ToBytes(b64).buffer;
-              })
-            : this.decrypt(unwrapAlgorithm, unwrappingKey, wrappedKey);
-          return plainP.then((plainBuf) => {
-            const keyData = fmt === "jwk"
-              ? JSON.parse(new TextDecoder().decode(new Uint8Array(plainBuf)))
-              : plainBuf;
-            return this.importKey(fmt, keyData, unwrappedKeyAlgorithm, extractable, keyUsages);
-          });
-        } catch (e) { return Promise.reject(e); }
-      },
-      sign(alg, key, data) {
-        try {
-          const name = (algName(alg) || (key && key.algorithm ? algName(key.algorithm) : "")).toUpperCase();
-          if (ASYNC_ALGS.has(name) || (key && key._jwk)) {
-            if (!key || !key._jwk) return Promise.reject(new TypeError("Invalid asymmetric CryptoKey"));
-            const b64 = cryptoHost("sign", algPayload(alg, key), JSON.stringify(key._jwk), bytesToB64(bufToBytes(data)));
-            return Promise.resolve(b64ToBytes(b64).buffer);
-          }
-          const h = hashName(alg && alg.hash ? alg : (key && key.algorithm ? key.algorithm : alg));
-          const b64 = cryptoHost("hmac", h, bytesToB64(key._raw || new Uint8Array(0)), bytesToB64(bufToBytes(data)));
-          return Promise.resolve(b64ToBytes(b64).buffer);
-        } catch (e) { return Promise.reject(e); }
-      },
-      verify(alg, key, sig, data) {
-        try {
-          const name = (algName(alg) || (key && key.algorithm ? algName(key.algorithm) : "")).toUpperCase();
-          if (ASYNC_ALGS.has(name) || (key && key._jwk)) {
-            if (!key || !key._jwk) return Promise.reject(new TypeError("Invalid asymmetric CryptoKey"));
-            const ok = cryptoHost("verify", algPayload(alg, key), JSON.stringify(key._jwk), bytesToB64(bufToBytes(sig)), bytesToB64(bufToBytes(data)));
-            return Promise.resolve(!!ok);
-          }
-          return this.sign(alg, key, data).then((expected) => {
-            const a = new Uint8Array(expected), b = bufToBytes(sig);
-            if (a.length !== b.length) return false;
-            let diff = 0;
-            for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-            return diff === 0;
-          });
-        } catch (e) { return Promise.reject(e); }
-      },
-      encrypt(alg, key, data) {
-        try {
-          const iv = bufToBytes(alg && alg.iv);
-          const aad = alg && alg.additionalData ? bytesToB64(bufToBytes(alg.additionalData)) : "";
-          const b64 = cryptoHost("aesGcmEncrypt", bytesToB64(key._raw || new Uint8Array(0)), bytesToB64(iv), bytesToB64(bufToBytes(data)), aad);
-          return Promise.resolve(b64ToBytes(b64).buffer);
-        } catch (e) { return Promise.reject(e); }
-      },
-      decrypt(alg, key, data) {
-        try {
-          const iv = bufToBytes(alg && alg.iv);
-          const aad = alg && alg.additionalData ? bytesToB64(bufToBytes(alg.additionalData)) : "";
-          const b64 = cryptoHost("aesGcmDecrypt", bytesToB64(key._raw || new Uint8Array(0)), bytesToB64(iv), bytesToB64(bufToBytes(data)), aad);
-          return Promise.resolve(b64ToBytes(b64).buffer);
-        } catch (e) { return Promise.reject(e); }
-      },
-    },
   };
-  // Crypto and SubtleCrypto interfaces: methods live on the prototypes, as in
-  // browsers, so crypto and crypto.subtle brand-check as [object Crypto] and
-  // [object SubtleCrypto] and are instances of their interface objects.
+  // The methods are on the interface's prototype, as in browsers. crypto.subtle
+  // comes in 31_subtle.js.
   const toProto = (obj, ctorName) => {
     const C = function () { throw new TypeError("Illegal constructor"); };
     Object.defineProperty(C, "name", { value: ctorName });
@@ -1144,10 +911,7 @@
     define(g, ctorName, C);
     return Object.create(C.prototype);
   };
-  const subtleInst = toProto(cryptoObj.subtle, "SubtleCrypto");
-  delete cryptoObj.subtle;
   const cryptoInst = toProto(cryptoObj, "Crypto");
-  Object.defineProperty(Object.getPrototypeOf(cryptoInst), "subtle", { get() { return subtleInst; }, enumerable: true, configurable: true });
   define(g, "crypto", cryptoInst);
 
   // ---- navigator ----------------------------------------------------------
@@ -1246,7 +1010,8 @@
   const isMacUA = /Macintosh|Mac OS X/i.test(ua);
   const isAndroidUA = /Android/i.test(ua);
   const isCrOSUA = /CrOS/.test(ua);
-  const navPlatform = isWinUA ? "Win32" : isMacUA ? "MacIntel" : isAndroidUA ? "Linux armv8l" : /GoDeep/.test(ua) ? "GoDeep arm64" : "Linux x86_64";
+  const asItself = /\bGomium\//.test(ua);
+  const navPlatform = isWinUA ? "Win32" : isMacUA ? "MacIntel" : isAndroidUA ? "Linux armv8l" : /GoDeep/.test(ua) ? "GoDeep " + (/GoDeep; (\w+)/.exec(ua)?.[1] || "arm64") : "Linux x86_64";
   const uadPlatform = isAndroidUA ? "Android" : isCrOSUA ? "Chrome OS" : isWinUA ? "Windows" : isMacUA ? "macOS" : "Linux";
   const uadPlatformVer = uadPlatform === "macOS" ? "15.0.0"
     : uadPlatform === "Windows" ? "15.0.0"
@@ -1334,11 +1099,17 @@
   const uaData = isChromiumUA ? makeUAData(chromeM, edgeM, uadPlatform, uadPlatformVer, /Android/.test(ua) && /Mobile/.test(ua), uadArch, uadBitness) : undefined;
 
   class Credential {
-    constructor(id = "", type = "") { this.id = id; this.type = type; }
+    constructor() { throw new TypeError("Failed to construct '" + new.target.name + "': Illegal constructor"); }
+    get id() { return ""; }
+    get type() { return ""; }
   }
+  // Making and asking for passkeys: 32_credentials.js.
   class PublicKeyCredential extends Credential {
-    constructor(id = "") { super(id, "public-key"); this.rawId = new ArrayBuffer(0); this.response = {}; }
+    get rawId() { return new ArrayBuffer(0); }
+    get response() { return null; }
+    get authenticatorAttachment() { return null; }
     getClientExtensionResults() { return {}; }
+    toJSON() { return {}; }
     static isUserVerifyingPlatformAuthenticatorAvailable() { return Promise.resolve(false); }
     static isConditionalMediationAvailable() { return Promise.resolve(false); }
     static getClientCapabilities() {
@@ -1353,12 +1124,7 @@
   define(g, "Credential", Credential);
   define(g, "PublicKeyCredential", PublicKeyCredential);
 
-  const credentialsContainer = {
-    get: () => Promise.resolve(null),
-    create: () => Promise.reject(new DOMException("WebAuthn authenticator not available", "NotAllowedError")),
-    store: (cred) => Promise.resolve(cred),
-    preventSilentAccess: () => Promise.resolve(),
-  };
+  const credentialsContainer = {};
 
   class PermissionStatus extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
@@ -1375,7 +1141,7 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: "prompt" },
+        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : "prompt" },
       });
       return Promise.resolve(st);
     }
@@ -1616,7 +1382,7 @@
 
   // ---- Storage (localStorage / sessionStorage) ----------------------------
   class Storage {
-    constructor() { throw new TypeError("Illegal constructor"); }
+    constructor() { throw new TypeError("Failed to construct 'Storage': Illegal constructor"); }
     get length() { return 0; }
     key() { return null; }
     getItem() { return null; }
@@ -1646,35 +1412,54 @@
       } catch (_) {}
     }
 
+    // Each of the two holds as many characters as Chrome's; keys count too.
+    const most = 5 * 1024 * 1024;
+    let used = 0;
+    for (const [k, v] of map) used += k.length + v.length;
+    const need = (n, a, name) => { if (a.length < n) throw new TypeError("Failed to execute '" + name + "' on 'Storage': " + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + a.length + " present."); };
+    const size = (k) => (map.has(k) ? k.length + map.get(k).length : 0);
     const methods = {
       key(i) {
+        need(1, arguments, "key");
         const idx = Number(i);
         if (!Number.isFinite(idx) || idx < 0) return null;
         const keys = Array.from(map.keys());
         return idx < keys.length ? keys[idx] : null;
       },
       getItem(k) {
+        need(1, arguments, "getItem");
         k = String(k);
         const v = host(getOp, k);
         if (v !== null && v !== undefined) {
           const sv = String(v);
+          used += k.length + sv.length - size(k);
           map.set(k, sv);
           return sv;
         }
         return map.has(k) ? map.get(k) : null;
       },
       setItem(k, v) {
+        need(2, arguments, "setItem");
         k = String(k); v = String(v);
+        const grown = k.length + v.length - size(k);
+        if (grown > 0 && used + grown > most) {
+          const what = "Failed to execute 'setItem' on 'Storage': Setting the value of '" + k + "' exceeded the quota.";
+          throw typeof g.QuotaExceededError === "function" ? new g.QuotaExceededError(what) : new DOMException(what, "QuotaExceededError");
+        }
+        used += grown;
         map.set(k, v);
         host(setOp, k, v);
       },
       removeItem(k) {
+        need(1, arguments, "removeItem");
         k = String(k);
+        used -= size(k);
         map.delete(k);
         host(delOp, k);
       },
       clear() {
         map.clear();
+        used = 0;
         host(clrOp);
       },
     };
@@ -3656,6 +3441,14 @@
       return ext;
     }
     getParameter(p) {
+      if (asItself) { // where Gomium has its own name, the rest is its own too
+        switch (p) {
+          case 0x1F00: case 0x9245: return "GoDeep";
+          case 0x1F01: case 0x9246: return "Gomium WebGL";
+          case 0x1F02: return this._version === 2 ? "WebGL 2.0 (Gomium)" : "WebGL 1.0 (Gomium)";
+          case 0x8B8C: return this._version === 2 ? "WebGL GLSL ES 3.00 (Gomium)" : "WebGL GLSL ES 1.0 (Gomium)";
+        }
+      }
       switch (p) {
         case 0x1F00: return "WebKit";
         case 0x1F01: return "WebKit WebGL";
@@ -4515,7 +4308,11 @@
       this._stopTime = Infinity;
       this.onended = null;
     }
-    start(when = 0) { this._startTime = Math.max(0, Number(when) || 0); }
+    start(when = 0) {
+      this._startTime = Math.max(0, Number(when) || 0);
+      const c = this.context;
+      if (c instanceof AudioContext) sourceStarts(c);
+    }
     stop(when = 0) { this._stopTime = Math.max(0, Number(when) || 0); }
   }
   define(g, "AudioScheduledSourceNode", AudioScheduledSourceNode);
@@ -4675,14 +4472,48 @@
   define(g, "BaseAudioContext", BaseAudioContext);
   _int.__defineHandlers(BaseAudioContext.prototype, ["onstatechange", "onerror"]);
 
+  // An AudioContext runs from the start if the page may play
+  // sound by itself (pkg/web/content/autoplay.go). If not it is suspended until resume(),
+  // or the start of a source, after the user has used the page: blink's
+  // audio_context.cc.
+  const maySound = () => { const a = host("windowActive"); return !a || a.sound !== 0; };
+  const barred = (c) => { if (c._held && maySound()) c._held = false; return c._held; };
+  const warnBarred = () => console.warn("The AudioContext was not allowed to start. It must be resumed (or created) after a user gesture on the page. https://developer.chrome.com/blog/autoplay/#web_audio");
+  const audioTask = (fn) => setTimeout(fn, 0);
+  const audioState = (c, state) => {
+    if (c._state === state || c._state === "closed") return;
+    if (state === "running") c._startMs = performance.now(); else if (c._state === "running") c._played += performance.now() - c._startMs;
+    c._state = state;
+    audioTask(() => c.dispatchEvent(new Event("statechange")));
+  };
+  const audioRuns = (c) => {
+    audioState(c, "running");
+    const waits = c._waits;
+    c._waits = [];
+    for (const [ok] of waits) ok();
+  };
+  const sourceStarts = (c) => {
+    if (c._state === "closed" || !c._held) return;
+    const no = barred(c);
+    if (c._state !== "suspended" || c._byUser) return;
+    if (no) warnBarred(); else audioRuns(c);
+  };
+  const audioClosed = (what) => Promise.reject(new DOMException(`Cannot ${what} a closed AudioContext.`, "InvalidStateError"));
   class AudioContext extends BaseAudioContext {
     constructor(opts = {}) {
       super(Number(opts.sampleRate) || 48000, 2);
+      this._state = "suspended";
+      this._played = 0;
+      this._waits = [];
+      this._held = true;
+      this._byUser = false;
+      if (!barred(this)) audioRuns(this);
       this._baseLatency = 0.005;
       this._outputLatency = 0.01;
       this._sinkId = "";
       this._playbackStats = { underrunCount: 0, underrunDuration: 0, averageLatency: 0, minimumLatency: 0, maximumLatency: 0, resetLatency() {} };
     }
+    get currentTime() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return Math.max(0, this._played + (this._state === "running" ? performance.now() - this._startMs : 0)) / 1000; }
     get baseLatency() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._baseLatency; }
     get outputLatency() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._outputLatency; }
     get sinkId() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._sinkId; }
@@ -4692,9 +4523,30 @@
     createMediaStreamDestination() { const n = new AudioNode(this, "mediaStreamDest", 1, 0); n.stream = new MediaStream(); return n; }
     getOutputTimestamp() { return { contextTime: this.currentTime, performanceTime: performance.now() }; }
     setSinkId(id) { this._sinkId = String(id || ""); return Promise.resolve(); }
-    resume() { this._state = "running"; return Promise.resolve(); }
-    suspend() { this._state = "suspended"; return Promise.resolve(); }
-    close() { this._state = "closed"; return Promise.resolve(); }
+    resume() {
+      if (this._state === "closed") return audioClosed("resume");
+      this._byUser = false;
+      return new Promise((ok, no) => {
+        this._waits.push([ok, no]);
+        if (barred(this)) warnBarred(); else audioTask(() => { if (!this._byUser) audioRuns(this); });
+      });
+    }
+    suspend() {
+      if (this._state === "closed") return audioClosed("suspend");
+      this._byUser = true;
+      audioState(this, "suspended");
+      return Promise.resolve();
+    }
+    close() {
+      if (this._state === "closed") return audioClosed("close");
+      return new Promise((ok) => audioTask(() => {
+        audioState(this, "closed");
+        const waits = this._waits;
+        this._waits = [];
+        for (const [, no] of waits) no(new DOMException("Cannot resume a closed AudioContext.", "InvalidStateError"));
+        ok();
+      }));
+    }
   }
   _int.__defineHandlers(AudioContext.prototype, ["onsinkchange"]);
   define(g, "AudioContext", AudioContext);

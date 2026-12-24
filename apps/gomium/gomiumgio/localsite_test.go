@@ -34,7 +34,8 @@ import (
 // The sign-in and security tests (docs/Testing.md, `godev check-signin`) run
 // Gomium's window against web sites of their own: real servers on this
 // computer's loopback, with real TLS and made-up accounts. Every name in .test
-// (and co.uk, for the rules about public suffixes) leads to them.
+// leads to them. So do those in co.uk, for the rules about public suffixes, and
+// www.youtube.com, which is on the list of package engagement.
 
 // webSite is those servers. A handler is found by its host and path, or by
 // its host alone.
@@ -53,7 +54,7 @@ func newWebSite(t *testing.T) *webSite {
 	s := &webSite{t: t, handlers: map[string]http.HandlerFunc{}, roots: x509.NewCertPool()}
 	ca, caKey := certificate(t, nil, nil, 24*time.Hour)
 	s.roots.AddCert(ca)
-	good, goodKey := certificate(t, ca, caKey, 24*time.Hour, "*.test", "*.app.test", "*.co.uk")
+	good, goodKey := certificate(t, ca, caKey, 24*time.Hour, "*.test", "*.app.test", "*.co.uk", "www.youtube.com")
 	expired, expiredKey := certificate(t, ca, caKey, -time.Hour, "expired.test")
 	unknown, unknownKey := certificate(t, nil, nil, 24*time.Hour, "unknown.test")
 	pair := func(c *x509.Certificate, k *ecdsa.PrivateKey) *tls.Certificate {

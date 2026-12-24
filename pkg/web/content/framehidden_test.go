@@ -25,11 +25,11 @@ func TestAllows(t *testing.T) {
 		f + " https://b.test": true,
 		f + " https://c.test": false,
 	} {
-		if got := allows(allow, f, "https://a.test", "https://b.test"); got != want {
+		if got := allows(allow, f, "https://a.test", "https://b.test", true); got != want {
 			t.Errorf("%q: %v", allow, got)
 		}
 	}
-	if !allows(f+" 'self'", f, "https://a.test", "https://a.test") {
+	if !allows(f+" 'self'", f, "https://a.test", "https://a.test", true) {
 		t.Error("'self' of its own origin")
 	}
 }

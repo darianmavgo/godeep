@@ -3,7 +3,7 @@ package js
 import (
 	"crypto"
 	"crypto/aes"
-	"crypto/cipher"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -121,51 +121,8 @@ func (r *Runtime) cryptoCall(a []any) (any, error) {
 		_, _ = mac.Write(data)
 		return base64.StdEncoding.EncodeToString(mac.Sum(nil)), nil
 
-	case "aesGcmEncrypt", "aesGcmDecrypt":
-		if len(a) < 5 {
-			return nil, errors.New("__crypto aes-gcm: key, iv, data, aad required")
-		}
-		key, err := base64.StdEncoding.DecodeString(toStr(a[1]))
-		if err != nil {
-			return nil, err
-		}
-		iv, err := base64.StdEncoding.DecodeString(toStr(a[2]))
-		if err != nil {
-			return nil, err
-		}
-		data, err := base64.StdEncoding.DecodeString(toStr(a[3]))
-		if err != nil {
-			return nil, err
-		}
-		var aad []byte
-		if s := toStr(a[4]); s != "" {
-			aad, err = base64.StdEncoding.DecodeString(s)
-			if err != nil {
-				return nil, err
-			}
-		}
-		block, err := aes.NewCipher(key)
-		if err != nil {
-			return nil, err
-		}
-		var gcm cipher.AEAD
-		if len(iv) == 12 {
-			gcm, err = cipher.NewGCM(block)
-		} else {
-			gcm, err = cipher.NewGCMWithNonceSize(block, len(iv))
-		}
-		if err != nil {
-			return nil, err
-		}
-		if op == "aesGcmEncrypt" {
-			out := gcm.Seal(nil, iv, data, aad)
-			return base64.StdEncoding.EncodeToString(out), nil
-		}
-		plain, err := gcm.Open(nil, iv, data, aad)
-		if err != nil {
-			return nil, err
-		}
-		return base64.StdEncoding.EncodeToString(plain), nil
+	case "aesCbc", "aesCtr", "aesGcm", "oaep":
+		return cryptoCipher(op, a[1:])
 
 	case "aesKwWrap", "aesKwUnwrap":
 		if len(a) < 3 {
@@ -573,7 +530,7 @@ func cryptoImportKey(format, keyDataStr, algJSON string) (string, error) {
 		}
 		switch strings.ToUpper(j.Kty) {
 		case "RSA":
-			if algUpper != "RSASSA-PKCS1-V1_5" && algUpper != "RSA-PSS" {
+			if !isRSA(algUpper) {
 				return "", fmt.Errorf("importKey: RSA JWK incompatible with algorithm %q", alg.Name)
 			}
 			if j.D != "" {
@@ -622,6 +579,18 @@ func cryptoImportKey(format, keyDataStr, algJSON string) (string, error) {
 				}
 			}
 		case "OKP":
+			if algUpper == "X25519" {
+				k, err := x25519FromJWK(&j)
+				if err != nil {
+					return "", err
+				}
+				keyType = "public"
+				if j.D != "" {
+					keyType = "private"
+				}
+				outJWK = k
+				break
+			}
 			if algUpper != "ED25519" {
 				return "", fmt.Errorf("importKey: OKP JWK incompatible with algorithm %q", alg.Name)
 			}
@@ -665,8 +634,13 @@ func cryptoImportKey(format, keyDataStr, algJSON string) (string, error) {
 			}
 		case ed25519.PublicKey:
 			outJWK = jwkData{Kty: "OKP", Crv: "Ed25519", X: encodeB64URL(pub)}
+		case *ecdh.PublicKey:
+			outJWK = jwkData{Kty: "OKP", Crv: "X25519", X: encodeB64URL(pub.Bytes())}
 		default:
 			return "", errors.New("importKey spki: unsupported public key type")
+		}
+		if err := keyFits(outJWK, algUpper, alg.NamedCurve); err != nil {
+			return "", err
 		}
 
 	case "pkcs8":
@@ -690,8 +664,13 @@ func cryptoImportKey(format, keyDataStr, algJSON string) (string, error) {
 		case ed25519.PrivateKey:
 			pub := priv.Public().(ed25519.PublicKey)
 			outJWK = jwkData{Kty: "OKP", Crv: "Ed25519", X: encodeB64URL(pub), D: encodeB64URL(priv.Seed())}
+		case *ecdh.PrivateKey:
+			outJWK = x25519ToJWK(priv)
 		default:
 			return "", errors.New("importKey pkcs8: unsupported private key type")
+		}
+		if err := keyFits(outJWK, algUpper, alg.NamedCurve); err != nil {
+			return "", err
 		}
 
 	case "raw":
@@ -706,6 +685,12 @@ func cryptoImportKey(format, keyDataStr, algJSON string) (string, error) {
 			}
 			keyType = "public"
 			outJWK = jwkData{Kty: "OKP", Crv: "Ed25519", X: encodeB64URL(raw)}
+		case "X25519":
+			if _, err := ecdh.X25519().NewPublicKey(raw); err != nil {
+				return "", err
+			}
+			keyType = "public"
+			outJWK = jwkData{Kty: "OKP", Crv: "X25519", X: encodeB64URL(raw)}
 		case "ECDSA", "ECDH":
 			curve, _, _, err := curveByName(alg.NamedCurve)
 			if err != nil {
@@ -742,6 +727,9 @@ func cryptoExportKey(format, jwkJSON string) (string, error) {
 	var j jwkData
 	if err := json.Unmarshal([]byte(jwkJSON), &j); err != nil {
 		return "", fmt.Errorf("exportKey jwk: %w", err)
+	}
+	if j.Crv == "X25519" {
+		return exportX25519(format, &j)
 	}
 	switch strings.ToLower(strings.TrimSpace(format)) {
 	case "spki":
@@ -847,7 +835,15 @@ func cryptoGenerateKey(algJSON string) (string, error) {
 		}
 		pubJWK = jwkData{Kty: "OKP", Crv: "Ed25519", X: encodeB64URL(pub)}
 		privJWK = jwkData{Kty: "OKP", Crv: "Ed25519", X: encodeB64URL(pub), D: encodeB64URL(priv.Seed())}
-	case "RSASSA-PKCS1-V1_5", "RSA-PSS":
+	case "X25519":
+		priv, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			return "", err
+		}
+		privJWK = x25519ToJWK(priv)
+		pubJWK = privJWK
+		pubJWK.D = ""
+	case "RSASSA-PKCS1-V1_5", "RSA-PSS", "RSA-OAEP":
 		bits := alg.ModulusLen
 		if bits == 0 {
 			bits = 2048
@@ -1115,6 +1111,35 @@ func cryptoDeriveBits(algJSON, keyStr, peerStr string, bits int) (string, error)
 		}
 		if bits > len(secret)*8 {
 			return "", fmt.Errorf("deriveBits ECDH: length %d exceeds %d", bits, len(secret)*8)
+		}
+		out = secret[:bits/8]
+	case "X25519":
+		var priv, peer jwkData
+		if err := errors.Join(json.Unmarshal([]byte(keyStr), &priv), json.Unmarshal([]byte(peerStr), &peer)); err != nil {
+			return "", err
+		}
+		d, err := decodeB64URL(priv.D)
+		if err != nil {
+			return "", err
+		}
+		x, err := decodeB64URL(peer.X)
+		if err != nil {
+			return "", err
+		}
+		sk, err := ecdh.X25519().NewPrivateKey(d)
+		if err != nil {
+			return "", err
+		}
+		pk, err := ecdh.X25519().NewPublicKey(x)
+		if err != nil {
+			return "", err
+		}
+		secret, err := sk.ECDH(pk)
+		if err != nil {
+			return "", err
+		}
+		if bits == 0 || bits > len(secret)*8 {
+			return "", fmt.Errorf("deriveBits X25519: length %d", bits)
 		}
 		out = secret[:bits/8]
 	case "HKDF", "PBKDF2":

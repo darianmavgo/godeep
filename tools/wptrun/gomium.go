@@ -96,6 +96,7 @@ func openGomium(target string) *browser {
 	th := panel.Theme(color.NRGBA{R: 0x2b, G: 0x2d, B: 0x31, A: 255}, color.NRGBA{G: 0xbc, B: 0xd7, A: 255}, color.NRGBA{G: 0xbc, B: 0xd7, A: 255}, nil, nil)
 	b := &browser{size: image.Pt(viewW, viewH+80)}
 	b.win = gomiumgio.New(th, gomiumgio.Options{
+		FreeSound:   true,
 		Fetcher:     f,
 		AllowPopups: true,
 		Close:       func() {},

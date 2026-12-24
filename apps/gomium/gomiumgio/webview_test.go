@@ -642,6 +642,22 @@ func TestNormalizeAddressBarTarget(t *testing.T) {
 		{"golang slices", "https://duckduckgo.com/?q=golang+slices"},
 		{"go 1.27 release notes", "https://duckduckgo.com/?q=go+1.27+release+notes"},
 		{"3.14", "https://duckduckgo.com/?q=3.14"},
+		// Addresses with spaces stay on the machine or go to their site.
+		{"data:text/html,<b>hello there</b>", "data:text/html,<b>hello there</b>"},
+		{"DATA:text/html,a\nb", "data:text/html,ab"},
+		{"DATA:notes.txt", "DATA:notes.txt"}, // a volume
+		{"blob:https://a.test/1 2", "blob:https://a.test/1 2"},
+		{"javascript:alert(1, 2)", "javascript:alert(1, 2)"},
+		{"view-source:https://a.test/x y", "view-source:https://a.test/x y"},
+		{"about:blank", "about:blank"},
+		// From Chromium's autocomplete_input_unittest.cc.
+		{"en.wikipedia.org/wiki/Jim Beam", "https://en.wikipedia.org/wiki/Jim Beam"},
+		{"foo bar.com", "https://duckduckgo.com/?q=foo+bar.com"},
+		{"foo.c", "https://duckduckgo.com/?q=foo.c"},
+		{"foo:81", "http://foo:81"},
+		{"www.foo.com:81", "https://www.foo.com:81"},
+		{"node.js", "https://duckduckgo.com/?q=node.js"},
+		{"foo.test", "https://foo.test"},
 	}
 
 	for _, tc := range cases {

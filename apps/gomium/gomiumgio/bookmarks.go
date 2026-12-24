@@ -9,6 +9,7 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/fetch"
 )
 
 const (
@@ -128,7 +129,7 @@ func (w *Window) awaitHistory(ctx context.Context) {
 
 func (w *Window) recordHistory(rawURL, title string) {
 	u := strings.TrimSpace(rawURL)
-	if u == "" || isBuiltInURL(u) {
+	if s := fetch.SchemeOf(u); u == "" || isBuiltInURL(u) || s == "about" || s == "view-source" || s == "javascript" {
 		return
 	}
 	title = strings.TrimSpace(title)
@@ -137,18 +138,7 @@ func (w *Window) recordHistory(rawURL, title string) {
 	}
 	now := time.Now().Unix()
 	if w.opt.Store != nil {
-		// Not on the window's goroutine: it takes longer than a picture may.
-		before, done := w.historyKept.Load(), make(chan struct{})
-		w.historyKept.Store(&done)
-		w.opt.Go("gomium-history", func() {
-			defer close(done)
-			if before != nil {
-				<-*before
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = w.opt.Store.WebHistoryPut(ctx, u, title)
-		})
+		w.keep("gomium-history", func(ctx context.Context) { _ = w.opt.Store.WebHistoryPut(ctx, u, title) })
 	}
 	// Move to front (or insert at front) in the in-memory cache.
 	visits := 1

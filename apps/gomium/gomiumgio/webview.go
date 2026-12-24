@@ -25,6 +25,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/widget"
+	"golang.org/x/net/publicsuffix"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
@@ -178,7 +179,7 @@ func (ws *webState) reset() {
 
 // pageOptions are those of a page in this tab.
 func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fetcher, onLive func(*content.Page) func(func()) bool) content.Options {
-	return content.Options{
+	o := content.Options{
 		ViewportWidth:  view.w,
 		ViewportHeight: view.h,
 		Fetcher:        f,
@@ -200,7 +201,12 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Load:           load,
 		PixelRatio:     view.scale,
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
+		OnHeard:        w.heard,
 	}
+	if !w.opt.FreeSound {
+		o.Engaged = func(u *url.URL) bool { return w.engaged(ctx, u) }
+	}
+	return o
 }
 
 // viewSize is the room the window has for a page, in CSS px, and how many
@@ -338,8 +344,11 @@ func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 	if isBuiltInURL(s) {
 		return builtInURL(s)
 	}
-	lower := strings.ToLower(s)
-	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "file://") {
+	switch fetch.SchemeOf(s) {
+	case "":
+	case "data":
+		return fetch.DataAddress(s)
+	default:
 		return s
 	}
 	if isLocalPathInput(s) {
@@ -348,12 +357,15 @@ func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 	if exists != nil && exists(s) {
 		return s
 	}
-	if !strings.ContainsAny(s, " \t\r\n") {
+	if !strings.ContainsAny(hostPart(s), " \t\r\n") {
 		if isLocalhostTarget(s) {
 			return "http://" + s
 		}
 		if looksLikeDomainTarget(s) {
 			return "https://" + s
+		}
+		if host, port, ok := strings.Cut(hostPart(s), ":"); ok && startsWithPort(port) && isHostName(host) {
+			return "http://" + s // a machine at home, as in Chromium
 		}
 	}
 	return searchURL(s)
@@ -399,6 +411,14 @@ func startsWithPort(rest string) bool {
 		}
 	}
 	return true
+}
+
+// hostPart is what stands before the path in s, an address without a scheme.
+func hostPart(s string) string {
+	if i := strings.IndexAny(s, "/?#"); i >= 0 {
+		return s[:i]
+	}
+	return s
 }
 
 func isLocalhostTarget(s string) bool {
@@ -452,16 +472,25 @@ func looksLikeDomainTarget(s string) bool {
 		}
 	}
 	tld := parts[len(parts)-1]
-	if len(tld) < 2 {
-		return false
-	}
-	for i := 0; i < len(tld); i++ {
-		c := tld[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+	// The endings that Chromium knows (AutocompleteInput::Parse), so that
+	// "node.js" is searched for.
+	switch tld = strings.ToLower(tld); tld {
+	case "localhost", "example", "test", "local", "internal":
+	default:
+		if _, known := publicsuffix.PublicSuffix(tld); !known && tld[0] < 0x80 {
 			return false
 		}
 	}
-	return true
+	return isHostName(host)
+}
+
+func isHostName(s string) bool {
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c > '~') {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // ---- Web viewport layout, caching, painting, and events
@@ -2209,6 +2238,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	seq := w.seq
 	w.popups.asks = nil
 	delete(w.froms, w.at) // sub says what led here
+	w.ledBy(&sub.From)
 	w.loading, w.started = true, time.Now()
 	w.answered.Store(false)
 	w.sentOn()

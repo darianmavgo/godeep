@@ -460,6 +460,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
 					jar.SetCookiesInPartition(r2.URL, partition, cs)
 				}
+				f.clearSite(jar, r2.URL, partition, resp.Header)
 			}
 			if meta.crossing != nil && !(meta.asks && resp.StatusCode == http.StatusNotModified) {
 				if err := meta.crossing.answered(resp); err != nil {
@@ -583,6 +584,9 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	method := strings.ToUpper(strings.TrimSpace(r.Method))
 	if method == "" {
 		method = http.MethodGet
+	}
+	if SchemeOf(r.URL) == "data" {
+		return data(method, r.URL)
 	}
 	u, err := url.Parse(r.URL)
 	if err != nil {
