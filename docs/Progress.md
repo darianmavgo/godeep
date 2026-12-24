@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-555 capabilities of 136 drivers and subsystems: 204 confirmed native, 10 seen on Parallels.
+556 capabilities of 137 drivers and subsystems: 204 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -86,6 +86,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | transitions and animations drawn as they move | 2026-12-23 19:12 | n/a |  | Now also ::before and ::after, element.animate() with Animation, KeyframeEffect and getAnimations (CSS ones too), animationiteration, and linear() with stops. An animated text color is put into the layout as it is: 3% busy on this PC at 3456x2000 instead of 34%. Only the part that moves is painted; what is out of sight rests; prefers-reduced-motion has a setting. A key takes 9 to 12 ms beside a spinner, the same as on a still page. Not run on the Mac yet. Left: shapes inside svg, composite add, iterationStart, scroll timelines. |
 | webterm: pure-Go browser dev loop and JS console terminal | 2026-12-20 08:49 |  |  | Merged from Omarchy with pkg/web/content/interact.go, godeep.db CookieJar, and QuickJS EvalAny (dropped goja fallback); batch JSON/report/screenshot/eval and interactive REPL pass -race host tests, nofakes, and go vet; not yet run on Parallels or native Mac |
 | window during long scripts | 2026-12-23 13:52 |  |  | A page's timers, tasks and layout, and the scripts of clicks, keys and mouse moves, run on a goroutine of their own, so a long script no longer stops the window: the toolbar works, the last picture scrolls into a margin of half a window above and below, clicks and keys wait for the page. Longest frame while loading on the PC, before clicks and the margin: BBC 60 ms from 232, w3schools 82 from 251 (one run each); after them 68 to 76 and 74 to 92 (two runs each). Fixed bars move with the picture until the script ends. Not run on Parallels or the Mac yet |
+
+## `apps/gofar/gofargio`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Escape reaches the page | 2026-12-23 19:57 |  |  | Escape closes dialogs, popovers and drop-down lists again: the window took the key and dropped it. Scripts hear keydown first and can keep it. Seen failing on the Mac at 59b6a817; the fix is tested in a window on the host, not on the Mac yet |
 
 ## `apps/initd`
 
