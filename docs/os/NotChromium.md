@@ -13,7 +13,7 @@ Gomium, and make it the purest Go port of Chromium possible. This is the list
 | 3 | Safari, Firefox and iPhone names; ChromiumGo's; Safari's as the default | `pkg/web/fetch/ua.go`, `content/js.go:1638`, `apps/gofar/req.go:70-78`, `cli.go` `--impersonate` | one name of its own |
 | 4 | A stale copy shown as if it were the page when the network is down | `apps/gofar/httpcache.go:38,218` | the "No internet" error |
 | 5 | JSON and source pages with a header, badge, line numbers and colors | `gofargio/viewer.go`, `webview.go:327-334` | the text in one `<pre>`, as sent |
-| 6 | Navigator: OUTLINE, IMAGES, LINKS, HISTORY; Cmd+\\ and "Page outline" | `gofargio/gofargio.go:817-1010`, `chrome.go` | none |
+| ~~6~~ | Navigator: OUTLINE, IMAGES, LINKS, HISTORY; Cmd+\\ and "Page outline" | `gofargio/gofargio.go:817-1010`, `chrome.go` | none |
 | 7 | Cyan bar over a loading page; "◌" in the tab's title | `gofargio/gofargio.go:773-815`, `chrome.go` `tabButton` | the throbber in the tab |
 | 8 | "[Hardware Video]" tag on links | `gofargio/webview.go:1687-1770` | the address alone |
 | 9 | `godeep://home`, `bookmarks`, `history`, `go`, `shortcut`, `customize` | `gofargio/startpage.go:21-27`, `bookmarks.go:16-18` | `chrome://newtab`, `chrome://bookmarks`, `chrome://history`; old addresses still open |
@@ -28,8 +28,7 @@ Gomium, and make it the purest Go port of Chromium possible. This is the list
 
 SQLite tables in a tab (Banquet URLs) are an app of their own now, Sqliter
 (`apps/sqliter`), as Darian decided on 2026-12-24. The browser keeps none of
-it: `apps/gofar/banquet.go`, `sqlgrid.go`, `gofargio/grid.go` and "godeep.db"
-in its menu go.
+it; the SQLite files that bookmarks, history and links name open in Sqliter.
 
 ## Stays
 

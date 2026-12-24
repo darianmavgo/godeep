@@ -18,7 +18,7 @@ import (
 
 // CLIUsage documents the shared GoFar command-line interface (used identically
 // by the godeep shell builtin `gofar` and the host CLI `godeep gofar`).
-const CLIUsage = `usage: gofar [OPTIONS] [URL|PATH|BANQUET ...]
+const CLIUsage = `usage: gofar [OPTIONS] [URL|PATH ...]
   -t, --text             render page as plain text to stdout
   -r, --raw              print raw response/file bytes without HTML rendering
   -l, --links            list extracted links on the page
@@ -94,16 +94,13 @@ func (o *CLIOptions) RequestOptions(dumpTo io.Writer) RequestOptions {
 
 // NormalizeTarget turns a bare domain ("example.com/about") into an https URL,
 // unless it already has a scheme, starts with "/", has a volume prefix (":"),
-// has no dot, or exists as a local file or Banquet SQLite path.
+// has no dot, or exists as a local file.
 func NormalizeTarget(target string, exists func(string) bool) string {
 	if strings.Contains(target, "://") || strings.HasPrefix(target, "/") || strings.Contains(target, ":") || !strings.Contains(target, ".") {
 		return target
 	}
 	if exists != nil {
 		if exists(target) {
-			return target
-		}
-		if b, ok := ParseBanquet(target); ok && exists(b.Dataset) {
 			return target
 		}
 	}

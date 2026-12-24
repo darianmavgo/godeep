@@ -1,12 +1,9 @@
-// Package gofargio is GoFar in a Gio window: a browser laid out like
-// sqlswift. A Banquet bar across the top (the address: a URL, a path or a
-// Banquet URL into a SQLite file), a 255 dp navigator on the left (the
-// page's outline, links and images, or the dataset's tables), the page or
-// the grid in the middle, and a status bar with a timing badge.
+// Package gofargio is GoFar in a Gio window, laid out like Chromium: tabs, a
+// toolbar with the address field, and the page.
 //
 // HTML and web pages are rendered by pkg/web/content (Blink DOM/CSS +
-// QuickJS) via Page.RenderViewport into a Gio image widget; a SQLite file
-// is a grid of one Banquet query, and non-HTML files fall back to gofar.
+// QuickJS) via Page.RenderViewport into a Gio image widget;
+// files of other kinds fall back to gofar.
 // One goroutine, the window's, owns all of it: loads run on goroutines
 // Options.Go starts and hand their results back over channels, waking the
 // window.
@@ -45,12 +42,16 @@ import (
 
 // Options are what the window needs from its host.
 type Options struct {
-	// Open reads a target as typed in the bar (a URL, a path, a domain,
-	// a Banquet URL) without its images.
+	// Open reads a target as typed in the bar (a URL, a path, a domain)
+	// without its images.
 	Open func(ctx context.Context, target string) (*gofar.Document, error)
 	// Images loads doc's inline images (gofar.LoadImages), calling put
 	// for each from its own goroutine.
 	Images func(ctx context.Context, doc *gofar.Document, put func(src string, img image.Image))
+	// OpenFile is offered every address that isn't on the web, before the tab
+	// goes there. It reports whether another app opens it, as Chromium hands
+	// files it doesn't show to the system; the tab then stays as it is.
+	OpenFile func(target string) bool
 	// ReadFile reads a local/VFS path (used for local .html files).
 	ReadFile func(ctx context.Context, path string) ([]byte, error)
 	// SaveDownload, when set, persists a downloaded response body (e.g.
@@ -81,15 +82,9 @@ type Options struct {
 	Close func()
 }
 
-// Sizes, from sqlswift's design tokens (config/seed.sql).
+// Sizes of a page.
 const (
-	statusH   = unit.Dp(22)
-	sideW     = unit.Dp(255)
 	rowH      = unit.Dp(28)
-	cellPadX  = unit.Dp(10)
-	gutterW   = unit.Dp(64)
-	colMinW   = unit.Dp(56)
-	colMaxW   = unit.Dp(460)
 	pageMaxW  = unit.Dp(760) // a page's text column
 	indentW   = unit.Dp(22)
 	maxImageW = 1600 // pixels an image keeps after loading
@@ -135,20 +130,19 @@ type Tab struct {
 	imgs     chan loadedImage
 	loading  bool
 	started  time.Time
-	took     time.Duration
 
-	bar                         widget.Editor
-	address                     string // what the bar shows, unless something is typed in it
-	typed                       bool   // the person has changed the bar and pressed neither Enter nor Escape
-	byPage                      bool   // the page sends the tab on, and not the person
-	omni                        omniboxPointer
-	backBtn, fwdBtn             widget.Clickable
-	accountBtn, menuBtn         widget.Clickable
-	reloadBtn, prevBtn, nextBtn widget.Clickable
-	starBtn, zoomBtn            widget.Clickable
-	history                     []string
-	at                          int // history[at] is shown
-	places                      places
+	bar                 widget.Editor
+	address             string // what the bar shows, unless something is typed in it
+	typed               bool   // the person has changed the bar and pressed neither Enter nor Escape
+	byPage              bool   // the page sends the tab on, and not the person
+	omni                omniboxPointer
+	backBtn, fwdBtn     widget.Clickable
+	accountBtn, menuBtn widget.Clickable
+	reloadBtn           widget.Clickable
+	starBtn, zoomBtn    widget.Clickable
+	history             []string
+	at                  int // history[at] is shown
+	places              places
 
 	web           webState
 	find          findState
@@ -166,14 +160,9 @@ type Tab struct {
 	images map[string]paint.ImageOp
 	sizes  map[string]image.Point
 
-	pageList, sideList widget.List
-	gridList           layout.List
-	links              map[linkKey]*widget.Clickable
-	sideClicks         map[string]*widget.Clickable
-	colClicks          []widget.Clickable
-	colW               []int // grid column widths, dp
-	showSide           bool
-	hover              string
+	pageList widget.List
+	links    map[linkKey]*widget.Clickable
+	hover    string
 }
 
 type loaded struct {
@@ -186,7 +175,6 @@ type loaded struct {
 	prevBar       string
 	rawSize       int
 	err           error
-	took          time.Duration
 }
 
 type loadedPreview struct {
@@ -223,14 +211,11 @@ func newTab(win *Window, seat *content.Window) *Tab {
 		pages:    make(chan loaded, 4),
 		previews: make(chan loadedPreview, 4),
 		imgs:     make(chan loadedImage, 64),
-		links:    map[linkKey]*widget.Clickable{}, sideClicks: map[string]*widget.Clickable{},
-		images: map[string]paint.ImageOp{}, sizes: map[string]image.Point{},
-		showSide: win.showSide,
+		links:    map[linkKey]*widget.Clickable{},
+		images:   map[string]paint.ImageOp{}, sizes: map[string]image.Point{},
 	}
 	w.bar.SingleLine, w.bar.Submit = true, true
 	w.pageList.Axis = layout.Vertical
-	w.sideList.Axis = layout.Vertical
-	w.gridList.Axis = layout.Vertical
 	w.find.init()
 	w.devtools.init()
 	w.ac.init()
@@ -262,8 +247,6 @@ func (w *Tab) title() string {
 		return strings.TrimSpace(w.web.title())
 	case w.web.url() != "":
 		return w.web.url()
-	case w.doc != nil && w.doc.Grid != nil:
-		return w.doc.Grid.Banquet.Table + " · " + base(w.doc.Grid.Banquet.Dataset)
 	case w.doc != nil && strings.TrimSpace(w.doc.Title) != "":
 		return strings.TrimSpace(w.doc.Title)
 	case w.err != nil:
@@ -281,10 +264,22 @@ func (w *Tab) poke() {
 	}
 }
 
+// handed reports whether another app opened target (Options.OpenFile).
+func (w *Tab) handed(target string) bool {
+	lower := strings.ToLower(target)
+	return w.opt.OpenFile != nil && !w.byPage && !strings.HasPrefix(lower, "http:") && !strings.HasPrefix(lower, "https:") &&
+		w.opt.OpenFile(target)
+}
+
 // navigate loads target; push adds it to the history.
 func (w *Tab) navigate(target string, push bool) {
 	target = strings.TrimSpace(target)
 	if target == "" {
+		return
+	}
+	if w.handed(target) {
+		w.typed = false
+		w.setAddress(w.address)
 		return
 	}
 	w.sentOn()
@@ -318,7 +313,6 @@ func (w *Tab) navigate(target string, push bool) {
 		onPreview = nil
 	}
 	w.opt.Go("gofar-load", func() {
-		start := time.Now()
 		doc, page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, target, w.awaitView(ctx), bms, hist, onPreview)
 		l := loaded{
 			seq:           seq,
@@ -330,7 +324,6 @@ func (w *Tab) navigate(target string, push bool) {
 			prevBar:       prevBar,
 			rawSize:       rawSize,
 			err:           err,
-			took:          time.Since(start),
 		}
 		select {
 		case w.pages <- l:
@@ -409,7 +402,7 @@ func (w *Tab) showPage(l loaded) {
 		}
 		return
 	}
-	w.loading, w.took = false, l.took
+	w.loading = false
 	if l.download != nil {
 		if l.pushedHistory && len(w.history) > 0 && w.at == len(w.history)-1 {
 			w.history = w.history[:len(w.history)-1]
@@ -439,12 +432,11 @@ func (w *Tab) showPage(l loaded) {
 	w.web.dirtyLayout = l.webPage != nil
 	w.web.dirtyPaint = l.webPage != nil
 	w.doc, w.err = l.doc, l.err
-	w.rows, w.colW = nil, nil
+	w.rows = nil
 	w.links = map[linkKey]*widget.Clickable{}
 	w.images = map[string]paint.ImageOp{}
 	w.sizes = map[string]image.Point{}
 	w.pageList.Position = layout.Position{}
-	w.gridList.Position = layout.Position{}
 	w.hover = ""
 	if l.webPage != nil {
 		if y, been := w.places.y[w.at]; been {
@@ -472,9 +464,6 @@ func (w *Tab) showPage(l loaded) {
 		return
 	}
 	shown := l.doc.Target
-	if g := l.doc.Grid; g != nil {
-		shown = g.Banquet.String()
-	}
 	if w.at < len(w.history) {
 		w.history[w.at] = shown
 	}
@@ -496,31 +485,11 @@ func (w *Tab) frame(gtx layout.Context) {
 	paint.Fill(gtx.Ops, w.pal.page)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(w.topBar),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if !w.showSide {
-						return layout.Dimensions{}
-					}
-					return w.navigator(gtx)
-				}),
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(w.findBar),
-						layout.Flexed(1, w.content),
-						layout.Rigid(w.devToolsDrawer),
-					)
-				}),
-			)
-		}),
+		layout.Rigid(w.findBar),
+		layout.Flexed(1, w.content),
+		layout.Rigid(w.devToolsDrawer),
 		layout.Rigid(w.downloadToastBar),
 		layout.Rigid(w.popupsBar),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if w.grid() == nil { // Chromium has no status bar; a table has its pager
-				return layout.Dimensions{}
-			}
-			return w.statusBar(gtx)
-		}),
 	)
 	w.autocompleteOverlay(gtx)
 }
@@ -603,8 +572,6 @@ func (w *Tab) keys(gtx layout.Context) {
 			w.ZoomOut()
 		case "0":
 			w.ResetZoom()
-		case "\\":
-			w.toggleSide()
 		case key.NamePageUp:
 			w.keyScroll(gtx, -max(120.0, w.web.viewH*0.85))
 		case key.NamePageDown:
@@ -708,18 +675,6 @@ func (w *Tab) buttons(gtx layout.Context) {
 	if w.downloadToast.visible && w.downloadToast.closeBtn.Clicked(gtx) {
 		w.DismissDownloadToast()
 	}
-	if g := w.grid(); g != nil {
-		b := g.Banquet
-		n := b.Limit() - b.Start
-		if w.prevBtn.Clicked(gtx) && b.Start > 0 {
-			b.Start, b.End, b.HasSlice = max(0, b.Start-n), max(0, b.Start-n)+n, true
-			w.navigate(b.String(), true)
-		}
-		if w.nextBtn.Clicked(gtx) && int64(b.Limit()) < g.Total {
-			b.Start, b.End, b.HasSlice = b.Limit(), b.Limit()+n, true
-			w.navigate(b.String(), true)
-		}
-	}
 }
 
 func (w *Tab) goBack(d int) {
@@ -735,14 +690,7 @@ func (w *Tab) reload() {
 	}
 }
 
-func (w *Tab) grid() *gofar.Grid {
-	if w.doc == nil {
-		return nil
-	}
-	return w.doc.Grid
-}
-
-// ---- the Banquet bar
+// ---- the bar
 
 func gap(dp unit.Dp) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
@@ -805,220 +753,6 @@ func (w *Tab) progress(gtx layout.Context) {
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(100 * time.Millisecond)})
 }
 
-// ---- the navigator
-
-type sideItem struct {
-	section string // a section header when set
-	label   string
-	count   string
-	active  bool
-	key     string
-	act     func()
-}
-
-func (w *Tab) sideItems() []sideItem {
-	var items []sideItem
-	add := func(it sideItem) { items = append(items, it) }
-	d := w.doc
-	switch {
-	case w.web.has():
-		heads, links := w.webSideItems()
-		for _, part := range []struct {
-			name  string
-			items []sideItem
-		}{{"OUTLINE", heads}, {"LINKS", links}} {
-			if len(part.items) == 0 {
-				continue
-			}
-			add(sideItem{section: part.name, count: fmt.Sprint(len(part.items))})
-			items = append(items, part.items...)
-		}
-	case d == nil:
-	case d.Grid != nil:
-		g := d.Grid
-		var tables, views []gofar.TableInfo
-		for _, t := range g.Tables {
-			if t.View {
-				views = append(views, t)
-			} else {
-				tables = append(tables, t)
-			}
-		}
-		add(sideItem{section: strings.ToUpper(base(g.Banquet.Dataset))})
-		for _, part := range []struct {
-			name string
-			ts   []gofar.TableInfo
-		}{{"TABLES", tables}, {"VIEWS", views}} {
-			if len(part.ts) == 0 {
-				continue
-			}
-			add(sideItem{section: part.name, count: fmt.Sprint(len(part.ts))})
-			for _, t := range part.ts {
-				next := gofar.Banquet{Dataset: g.Banquet.Dataset, Table: t.Name}
-				count := ""
-				if t.Rows >= 0 {
-					count = short(t.Rows)
-				}
-				add(sideItem{label: t.Name, count: count, active: t.Name == g.Banquet.Table,
-					key: "t:" + t.Name, act: func() { w.navigate(next.String(), true) }})
-			}
-		}
-	case d.Blocks != nil:
-		var heads, links, imgs []sideItem
-		seen := map[string]bool{}
-		for i, r := range w.rows {
-			switch {
-			case r.kind == gofar.BlockHeading && len(heads) < 60:
-				t := spansText(r.spans)
-				if t == "" {
-					continue
-				}
-				i := i
-				heads = append(heads, sideItem{label: strings.Repeat("  ", max(0, r.level-1)) + t,
-					key: fmt.Sprintf("h:%d", i), act: func() { w.pageList.Position = layout.Position{First: i} }})
-			case r.kind == gofar.BlockImage:
-				i := i
-				imgs = append(imgs, sideItem{label: imageName(r.b), key: fmt.Sprintf("i:%d", i),
-					act: func() { w.pageList.Position = layout.Position{First: i} }})
-			}
-			for _, s := range r.spans {
-				if s.Href == "" || seen[s.Href] || len(links) >= 80 || strings.HasPrefix(s.Href, "#") {
-					continue
-				}
-				seen[s.Href] = true
-				href := gofar.ResolveHref(d.Target, s.Href)
-				label := strings.TrimSpace(s.Text)
-				if label == "" {
-					label = s.Href
-				}
-				links = append(links, sideItem{label: label, key: "l:" + s.Href, act: func() { w.navigate(href, true) }})
-			}
-		}
-		for _, part := range []struct {
-			name  string
-			items []sideItem
-		}{{"OUTLINE", heads}, {"IMAGES", imgs}, {"LINKS", links}} {
-			if len(part.items) == 0 {
-				continue
-			}
-			add(sideItem{section: part.name, count: fmt.Sprint(len(part.items))})
-			items = append(items, part.items...)
-		}
-	}
-	if len(w.history) > 1 {
-		add(sideItem{section: "HISTORY", count: fmt.Sprint(len(w.history))})
-		for i := len(w.history) - 1; i >= 0 && i >= len(w.history)-12; i-- {
-			i := i
-			add(sideItem{label: w.history[i], active: i == w.at, key: fmt.Sprintf("hist:%d", i),
-				act: func() { w.at = i; w.navigate(w.history[i], false) }})
-		}
-	}
-	return items
-}
-
-func imageName(b *gofar.Block) string {
-	if b.Alt != "" {
-		return b.Alt
-	}
-	return base(b.Src)
-}
-
-func base(s string) string {
-	s = strings.TrimRight(s, "/")
-	if i := strings.LastIndexAny(s, "/:"); i >= 0 && i < len(s)-1 {
-		return s[i+1:]
-	}
-	return s
-}
-
-func (w *Tab) navigator(gtx layout.Context) layout.Dimensions {
-	width := gtx.Dp(sideW)
-	gtx.Constraints = layout.Exact(image.Pt(width, gtx.Constraints.Max.Y))
-	fill(gtx, w.pal.head, gtx.Constraints.Max)
-	vline(gtx, w.pal.rule, width-1, gtx.Constraints.Max.Y)
-	items := w.sideItems()
-	if len(items) == 0 {
-		return layout.Dimensions{Size: gtx.Constraints.Max}
-	}
-	for _, it := range items {
-		if it.act != nil && w.side(it.key).Clicked(gtx) {
-			it.act()
-		}
-	}
-	gtx.Constraints.Max.X -= 1
-	layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return material.List(w.th, &w.sideList).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
-			it := items[i]
-			if it.section != "" {
-				return w.sectionHeader(gtx, it.section, it.count, i > 0)
-			}
-			return w.sideRow(gtx, it)
-		})
-	})
-	return layout.Dimensions{Size: image.Pt(width, gtx.Constraints.Max.Y)}
-}
-
-func (w *Tab) side(key string) *widget.Clickable {
-	c := w.sideClicks[key]
-	if c == nil {
-		c = new(widget.Clickable)
-		w.sideClicks[key] = c
-	}
-	return c
-}
-
-// sectionHeader is an uppercase section title with its count on the right.
-func (w *Tab) sectionHeader(gtx layout.Context, name, count string, gapAbove bool) layout.Dimensions {
-	top := unit.Dp(4)
-	if gapAbove {
-		top = 14
-	}
-	return layout.Inset{Top: top, Bottom: 4, Left: 4, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				d := w.text(gtx, name, sans, 11, w.pal.dim, font.Bold)
-				d.Size.X = gtx.Constraints.Max.X
-				return d
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return w.text(gtx, count, mono, 11, w.pal.dim, font.Normal)
-			}),
-		)
-	})
-}
-
-func (w *Tab) sideRow(gtx layout.Context, it sideItem) layout.Dimensions {
-	c := w.side(it.key)
-	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(25))
-		switch {
-		case it.active:
-			w.rounded(gtx, sz, w.pal.chosen)
-		case c.Hovered():
-			w.rounded(gtx, sz, withAlpha(w.pal.ink, 0x14))
-		}
-		ink, dim := w.pal.ink, w.pal.dim
-		gtx.Constraints = layout.Exact(sz)
-		layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.Y = sz.Y
-					return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return w.text(gtx, it.label, mono, 12.5, ink, font.Normal)
-					})
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if it.count == "" {
-						return layout.Dimensions{}
-					}
-					return w.text(gtx, it.count, mono, 11, dim, font.Normal)
-				}),
-			)
-		})
-		return layout.Dimensions{Size: sz}
-	})
-}
-
 // ---- the content
 
 func (w *Tab) content(gtx layout.Context) layout.Dimensions {
@@ -1035,9 +769,7 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	case w.web.has():
 		w.webView(gtx)
 	case w.doc == nil:
-		w.message(gtx, "GoFar", "Type a URL, a path or a Banquet URL in the bar (⌘L).")
-	case w.doc.Grid != nil:
-		w.gridView(gtx, w.doc.Grid)
+		w.message(gtx, "GoFar", "Type a URL or a path in the bar (⌘L).")
 	case w.doc.Kind == gofar.KindImage && w.doc.Image != nil:
 		w.imageView(gtx)
 	case len(w.rows) > 0:
@@ -1098,7 +830,7 @@ func fitIn(sz, max image.Point) image.Point {
 	return sz
 }
 
-// linesView is a text, Markdown, PDF or unreadable SQLite document: its lines.
+// linesView is a text, Markdown or PDF document: its lines.
 func (w *Tab) linesView(gtx layout.Context) {
 	lines := w.doc.Lines
 	material.List(w.th, &w.pageList).Layout(gtx, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
@@ -1164,32 +896,6 @@ func (w *Tab) rounded(gtx layout.Context, sz image.Point, c color.NRGBA) {
 func withAlpha(c color.NRGBA, a uint8) color.NRGBA {
 	c.A = a
 	return c
-}
-
-func thousands(n int64) string {
-	s := fmt.Sprint(n)
-	var out []byte
-	for i := range s {
-		if i > 0 && (len(s)-i)%3 == 0 && s[i-1] != '-' {
-			out = append(out, ',')
-		}
-		out = append(out, s[i])
-	}
-	return string(out)
-}
-
-func short(n int64) string {
-	switch {
-	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1e6)
-	case n >= 10_000:
-		return fmt.Sprintf("%.1fk", float64(n)/1e3)
-	}
-	return thousands(n)
-}
-
-func ms(d time.Duration) string {
-	return fmt.Sprintf("%.1f ms", float64(d.Microseconds())/1000)
 }
 
 func bytesize(n int) string {
