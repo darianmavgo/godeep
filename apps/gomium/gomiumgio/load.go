@@ -24,7 +24,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 	if trimmed == "" {
 		trimmed = HomeURL
 	}
-	if trimmed == "about:blank" {
+	if bare, _, _ := strings.Cut(trimmed, "#"); strings.EqualFold(strings.SplitN(bare, "?", 2)[0], "about:blank") {
 		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push)))
 		return p, nil, 0, trimmed, err
 	}
@@ -47,7 +47,10 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 	}
 	norm := normalizeAddressBarTarget(trimmed, existsLocal)
 
-	if strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
+	switch s := fetch.SchemeOf(norm); s {
+	case "about", "view-source", "javascript", "mailto", "tel":
+		return nil, nil, 0, norm, fmt.Errorf("Gomium doesn't open %s: addresses", s)
+	case "http", "https", "data", "blob":
 		ask := fetch.Request{Method: http.MethodGet, URL: norm}
 		if from.Origin != "" {
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer

@@ -91,7 +91,7 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 		return gomium.RunHeadless(ctx, opts, webTermEnv(ctx, env, p, false))
 	}
 	// SQLite files are Sqliter's.
-	if opts.Target != "" && !strings.Contains(opts.Target, "://") {
+	if opts.Target != "" && webfetch.SchemeOf(opts.Target) == "" && !strings.Contains(opts.Target, "://") {
 		if _, ok := sqliter.ParseBanquet(opts.Target); ok {
 			return sqliterCmd(ctx, env, p, []string{opts.Target})
 		}

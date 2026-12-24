@@ -412,6 +412,9 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 	if err != nil {
 		return nil, err
 	}
+	if abs == "about:blank" {
+		return LoadHTMLWithOptions(ctx, abs, "<!doctype html>", opt)
+	}
 	f := opt.Fetcher
 	if f == nil {
 		f = fetch.New()
@@ -1351,6 +1354,13 @@ func NormalizeURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", fmt.Errorf("empty url")
+	}
+	switch fetch.SchemeOf(raw) {
+	case "":
+	case "data":
+		return fetch.DataAddress(raw), nil
+	default:
+		return raw, nil
 	}
 	if strings.Contains(raw, "://") {
 		return raw, nil

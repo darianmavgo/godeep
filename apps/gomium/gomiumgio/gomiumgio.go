@@ -235,9 +235,10 @@ func (w *Tab) poke() {
 
 // handed reports whether another app opened target (Options.OpenFile).
 func (w *Tab) handed(target string) bool {
-	lower := strings.ToLower(target)
-	return w.opt.OpenFile != nil && !w.byPage && !strings.HasPrefix(lower, "http:") && !strings.HasPrefix(lower, "https:") &&
-		w.opt.OpenFile(target)
+	if s := fetch.SchemeOf(target); s != "" && s != "file" {
+		return false
+	}
+	return w.opt.OpenFile != nil && !w.byPage && w.opt.OpenFile(target)
 }
 
 // navigateFrom is navigate for what a page leads to.
