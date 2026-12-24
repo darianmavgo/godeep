@@ -67,7 +67,7 @@ func (e *engine) topMargins(n *dom.Node, w float64) topMargin {
 		}
 		if m.through {
 			some := func(l css.Length) bool { return l.Unit == css.UnitCalc || l.Unit != css.UnitAuto && l.Value != 0 }
-			if pad[0]+pad[2]+st.BorderWidth[0]+st.BorderWidth[2] != 0 || some(st.Height) || some(st.MinHeight) || st.AspectRatio > 0 {
+			if pad[0]+pad[2]+st.BorderWidth[0]+st.BorderWidth[2] != 0 || some(st.Height) && (st.Height.Unit != css.UnitPercent || e.definite) || some(st.MinHeight) || st.AspectRatio > 0 {
 				m.through = false
 			} else {
 				mb, _ := marginUsed(st.Margin[2], st.FontSize, w)
@@ -85,6 +85,11 @@ type knownTop struct {
 }
 
 func (e *engine) topMarginsIn(n *dom.Node, m topMargin, w float64) topMargin {
+	was := e.definite
+	defer func() { e.definite = was }()
+	if st := e.style(n); st.Height.Unit != css.UnitPercent {
+		e.definite = st.Height.Unit != css.UnitAuto
+	}
 	for _, seg := range e.partition(n) {
 		if seg.block == nil {
 			if !e.blank(seg.inlines) {
@@ -117,8 +122,14 @@ func (e *engine) blank(nodes []*dom.Node) bool {
 				return false
 			}
 		case dom.TypeElement:
+			if isEdge(n) {
+				if margin, inner := e.edgeSides(n, 0); margin != 0 || inner != 0 {
+					return false
+				}
+				continue
+			}
 			st := e.style(n)
-			if e.hidden(n) || outOfFlow(st) {
+			if e.hidden(n) || outOfFlow(st) && n.Tag != "br" {
 				continue
 			}
 			if _, repl := e.replacedElem(n); repl || st.Display != "inline" && st.Display != "contents" || n.Tag == "br" {
@@ -186,6 +197,7 @@ func (e *engine) flow(b *Box, segs []segment, st *css.Style, x, y, w, cbH float6
 		if e.hidden(seg.block) {
 			continue
 		}
+		e.definite = cbH >= 0
 		m := e.topMargins(seg.block, w)
 		edge := cy // where the border of the block begins
 		if !top {

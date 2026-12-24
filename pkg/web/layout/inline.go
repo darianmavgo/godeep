@@ -257,7 +257,7 @@ func (e *engine) inlines(lines []Line) {
 		for ri := range ln.Runs {
 			r := &ln.Runs[ri]
 			n := r.Node
-			if n != nil && (r.Box != nil || r.picture()) {
+			if n != nil && (r.Box != nil || r.picture() || n.Tag == "br") {
 				n = parent(n)
 			}
 			if n == nil {

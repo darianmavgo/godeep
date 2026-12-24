@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-992 capabilities of 163 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+993 capabilities of 163 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1467,6 +1467,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | absolute and fixed boxes | 2026-12-23 01:59 |  |  | Boxes with position absolute or fixed go where Chrome puts them: margins, centring with auto margins, stretching between two edges, the place in the flow when no offset is set, inline and transformed containers, and containers that are made higher later. They no longer break the line they stand in. 30 of 31 cases compared with Chrome on Windows match; fit-content sizes don't. Not seen natively |
 | anchor positioning | 2026-12-24 05:48 |  |  | anchor(), anchor-size(), position-area, position-try, anchor-scope and popovers by their button; 80 of 80 boxes are where Chromium puts them, also in boxes that are out of the flow. Anchors in scrolled boxes, flip-start and position-visibility are left. Not run on GoDeep yet |
 | box-decoration-break | 2026-12-24 04:00 |  |  | box-decoration-break: clone gives each line of an inline element all of its border, padding and round corners, with Blink's line breaks; a test page has no pixel that differs from Chromium 149 on a PC. Not for boxes cut by columns yet |
+| boxes where Chromium has them | 2026-12-24 17:45 | n/a |  | gapcheck's 1,500 small pages: 1,078 have every box in Chromium's place, 918 before. Inline elements with nothing in them or with blocks in them have their places and edges, a word too long for a narrow box widens it, justify-self and justify-items place blocks, br ignores its style, buttons and fields with display inline or table-row are boxes of their own, height: stretch fills. Left: vertical writing, contain, percent widths of pictures in lines, 1/64 px rounding, justify-items: legacy. |
 | br clear | 2026-12-24 03:45 |  |  | A br with clear goes on below the floats and the box is as high; confirmed against Chromium 149 on a PC |
 | broken pictures | 2026-12-23 18:54 |  |  | A picture that fails to load shows Chromium's icon and its alt text, or a frame when it has a size and no text; a short word now fits beside a float. Colour difference on 16 cases: 1.59 to 0.43 million. Not seen on Parallels or the Mac |
 | caret of an empty field | 2026-12-24 04:38 | n/a |  | It is as high as a line in the font of the field, whatever font the placeholder needs, as in Chrome. Tested on the PC only. |

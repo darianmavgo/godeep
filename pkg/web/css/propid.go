@@ -1,6 +1,7 @@
 package css
 
 import (
+	"godeep/pkg/web/dom"
 	"image/color"
 	"strconv"
 	"strings"
@@ -781,6 +782,38 @@ func normalizeDisplay(v string) string {
 	default:
 		return "inline"
 	}
+}
+
+// ownDisplay is what display d comes to on n: buttons and fields are boxes of
+// their own, and what has nothing in it that could stand without it is gone
+// with display: contents.
+func ownDisplay(n *dom.Node, d string) string {
+	switch n.Tag {
+	case "input", "select", "textarea", "meter", "progress":
+		if d == "contents" {
+			return "none"
+		}
+	case "button":
+	case "svg":
+		if d == "contents" && (n.Parent == nil || n.Parent.Tag != "svg" && n.Parent.Tag != "g") {
+			return "none"
+		}
+		return d
+	case "img", "br", "video", "audio", "iframe", "canvas", "object", "embed", "wbr":
+		if d == "contents" {
+			return "none"
+		}
+		return d
+	default:
+		return d
+	}
+	switch d {
+	case "inline", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group", "table-caption", "table-column", "table-column-group", "inline-table":
+		return "inline-block"
+	case "table", "list-item":
+		return "block"
+	}
+	return d
 }
 
 func normalizeWhiteSpace(v string) string {

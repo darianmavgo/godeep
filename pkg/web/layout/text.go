@@ -186,8 +186,15 @@ func (e *engine) indent(nodes []*dom.Node, block *css.Style, w float64) float64 
 	if !block.HasIndent() || len(nodes) == 0 || nodes[0].Parent == nil {
 		return 0
 	}
-	for _, n := range nodes[0].Parent.Children {
-		if n == nodes[0] {
+	start := nodes[0]
+	switch start.Tag {
+	case beginTag:
+		start = start.Parent
+	case endTag:
+		return 0 // there is a block before it
+	}
+	for _, n := range start.Parent.Children {
+		if n == start {
 			break
 		}
 		if n.Type == dom.TypeText && strings.TrimSpace(n.Text) != "" {
@@ -383,6 +390,16 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}()
 		cur.trimSpace()
 		if len(cur.runs) == 0 && len(cur.over) == 0 || !force && cur.blank() {
+			if len(cur.runs) > 0 {
+				at := lineX
+				switch block.LineAlign() {
+				case "center":
+					at += max(0, limit) / 2
+				case "right":
+					at += max(0, limit)
+				}
+				e.standEmpty(b, cur.runs, at, penY)
+			}
 			e.releaseRuns(cur.runs)
 			if !force {
 				cur = newLine()
@@ -484,7 +501,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		switch a.kind {
 		case atomBreak:
 			cur.trimSpace()
-			cur.add(Run{Color: a.st.Ink(), Node: a.node, upright: a.upright})
+			cur.add(Run{Face: a.face, Color: a.st.Ink(), Node: a.node, upright: a.upright})
 			flush(true)
 			if side := a.st.Clear; side == "left" || side == "right" || side == "both" {
 				if y := e.nextFloatClearY(penY, side); y > penY {
@@ -649,6 +666,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		e.releaseRuns(ln.runs)
 	}
 	e.inlines(out)
+	e.partEdges(b, out, nodes)
 	e.placeHeld(held, out, x, y, maxW, block.LineAlign())
 	return out
 }
