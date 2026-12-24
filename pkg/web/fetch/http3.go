@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/quic-go/quic-go"
-	"godeep/pkg/web/http3"
+	"github.com/quic-go/quic-go/http3"
 	"godeep/pkg/web/wire"
 )
 
@@ -271,8 +271,10 @@ func (f *Fetcher) http3Transport() http.RoundTripper {
 		}
 		if m := f.Mode(); m.Get("connection.sender") == "chromium" {
 			t.MaxResponseHeaderBytes = m.Int("http3.max_header_list")
+			t.EnableDatagrams, t.QUICConfig.EnableDatagrams = true, true
 			if s, err := wire.Of(m); err == nil {
-				t.Arrange = s.Arrange3
+				f.keepSessions(&s)
+				t.Arrange, f.h3TLS = s.Arrange3, s.OverQUIC
 			}
 		}
 		f.h3RT = t

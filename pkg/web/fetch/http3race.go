@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/quic-go/quic-go"
-	"godeep/pkg/web/http3"
+	"github.com/quic-go/quic-go/http3"
 )
 
 // A server that says with Alt-Svc that it has HTTP/3 gets requests that way
@@ -90,6 +90,11 @@ func (f *Fetcher) quicTo(u *url.URL) *quicSession {
 		}
 		if s.err = err; err == nil {
 			s.conn, s.h3 = conn, t.NewClientConn(conn)
+			go func() { // servers begin no streams for both directions, RFC 9114 6.1
+				if _, err := conn.AcceptStream(context.Background()); err == nil {
+					_ = conn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeStreamCreationError), "")
+				}
+			}()
 			p.worked = true
 			delete(p.unsure, key)
 		} else {
@@ -113,7 +118,6 @@ func dialQUIC(t *http3.Transport, host, addr string) (*quic.Conn, error) {
 	tc := t.TLSClientConfig.Clone()
 	tc.ServerName, tc.NextProtos = host, []string{http3.NextProtoH3}
 	qc := t.QUICConfig.Clone()
-	qc.MaxIncomingStreams = -1 // servers begin none
 	if t.Dial == nil {
 		return quic.DialAddr(ctx, addr, tc, qc)
 	}

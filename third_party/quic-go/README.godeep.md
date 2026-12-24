@@ -1,0 +1,24 @@
+# quic-go, vendored for godeep
+
+[quic-go](https://github.com/quic-go/quic-go) (MIT) v0.61.0: QUIC and HTTP/3, for
+Gomium (`pkg/web/fetch`) and GoOutside. Its tests, mocks, examples and metrics are
+left out. `go.mod` at the repo root replaces the module with this directory.
+Changed places say "godeep".
+
+- `Config.TLSClient`: a client can bring another TLS than `crypto/tls`
+  (`internal/handshake/tls_client.go`). Gomium brings `pkg/web/tls` through
+  `pkg/web/wire/quic.go`, for the hello of Chromium.
+- `http3.Transport.Arrange` gives the headers of a request an order. Upstream sends
+  them in the random order of a Go map.
+- `http3/trace.go`: upstream's name for a connection of which `httptrace` only gets the
+  addresses is another one here; the name is all that changed.
+- `MaxPacketBufferSize` is 1472 instead of 1452, and `MaxActiveConnectionIDs` 5
+  instead of 4: both are told to the server, and are Chromium 162's.
+
+Without the first two everything is as upstream. This copy has to follow the fixes
+of quic-go (`docs/SecurityAuditLog.md`).
+
+What Chromium 162 says in HTTP/3's SETTINGS and this doesn't: a table for QPACK
+(65536 bytes, 100 blocked streams), which the decoder of `github.com/quic-go/qpack`
+can't do, and a random setting. Of the transport parameters, Google's connection
+options (0x7128) are left out.

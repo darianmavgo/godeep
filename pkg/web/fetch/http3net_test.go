@@ -16,8 +16,6 @@ import (
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 
-	client "godeep/pkg/web/http3"
-
 	"godeep/pkg/web/mode"
 )
 
@@ -58,7 +56,7 @@ func TestHTTP3GoesOverDial(t *testing.T) {
 		}, DisableCache: true}
 		f.SetMode(m)
 		f.Client = &http.Client{Transport: &http.Transport{ForceAttemptHTTP2: true, DialContext: f.Dial, TLSClientConfig: &tls.Config{RootCAs: roots}}}
-		rt := f.http3Transport().(*client.Transport)
+		rt := f.http3Transport().(*http3.Transport)
 		rt.TLSClientConfig.RootCAs = roots
 		if local {
 			rt.Dial = func(ctx context.Context, addr string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error) {

@@ -86,12 +86,8 @@ func helloOf(m *mode.Mode) (*tls.Hello, error) {
 	for _, v := range signatures {
 		h.Signatures = append(h.Signatures, tls.SignatureScheme(v))
 	}
-	for _, n := range strings.Fields(m.Get("tls.extensions")) {
-		id, ok := extensionNames[n]
-		if !ok {
-			return nil, fmt.Errorf("wire: tls.extensions: no extension %q", n)
-		}
-		h.Extensions = append(h.Extensions, id)
+	if h.Extensions, err = extensionsOf(m, "tls.extensions"); err != nil {
+		return nil, err
 	}
 	for _, id := range strings.Fields(m.Get("tls.trust_anchors")) {
 		b, err := relativeOID(id)
@@ -106,6 +102,32 @@ func helloOf(m *mode.Mode) (*tls.Hello, error) {
 		}
 	}
 	return h, h.Check()
+}
+
+func extensionsOf(m *mode.Mode, key string) (out []uint16, err error) {
+	for _, n := range strings.Fields(m.Get(key)) {
+		id, ok := extensionNames[n]
+		if !ok {
+			return nil, fmt.Errorf("wire: %s: no extension %q", key, n)
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+// quicHelloOf is tcp for QUIC: the same offers, but for what only TLS 1.2 has.
+func quicHelloOf(m *mode.Mode, tcp *tls.Hello) (*tls.Hello, error) {
+	if tcp == nil {
+		return nil, nil
+	}
+	h := *tcp
+	h.QUIC, h.Settings = true, []string{"h3"}
+	h.Ciphers = slices.DeleteFunc(slices.Clone(h.Ciphers), func(id uint16) bool { return id>>8 != 0x13 })
+	var err error
+	if h.Extensions, err = extensionsOf(m, "http3.hello_extensions"); err != nil {
+		return nil, err
+	}
+	return &h, h.Check()
 }
 
 // relativeOID is "44947.2.1" as it is sent.

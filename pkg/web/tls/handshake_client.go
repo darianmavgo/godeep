@@ -60,8 +60,14 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, map[CurveID]*keySharePrivateK
 	}
 
 	supportedVersions := config.supportedVersions(roleClient, c.quic != nil)
-	if config.Hello != nil && (c.quic != nil || config.EncryptedClientHelloConfigList != nil || !slices.Equal(supportedVersions, []uint16{VersionTLS13, VersionTLS12})) {
-		return nil, nil, nil, errors.New("tls: a Hello is for TLS 1.3 and 1.2 over TCP") // godeep
+	if config.Hello != nil { // godeep
+		versions := []uint16{VersionTLS13, VersionTLS12}
+		if config.Hello.QUIC {
+			versions = versions[:1]
+		}
+		if config.Hello.QUIC != (c.quic != nil) || config.EncryptedClientHelloConfigList != nil || !slices.Equal(supportedVersions, versions) {
+			return nil, nil, nil, errors.New("tls: the Hello isn't for this connection")
+		}
 	}
 	if len(supportedVersions) == 0 {
 		const msg = "tls: no supported versions satisfy MinVersion and MaxVersion"

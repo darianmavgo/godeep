@@ -64,6 +64,9 @@ func (f *Fetcher) openQUIC(ctx context.Context, addr string, tc *tls.Config, qc 
 		_ = c.Close()
 		return nil, &errLocalAddress{space}
 	}
+	if qc = qc.Clone(); f.h3TLS != nil {
+		qc.TLSClient = f.h3TLS(addr)
+	}
 	// Not over a quic.Transport: with a socket of its own the connection has no
 	// name for itself in packets, as in Chromium.
 	conn, err := quic.DialEarly(ctx, peerSocket{c}, peer, tc, qc)
@@ -158,7 +161,8 @@ func quicConfig(m *mode.Mode) *quic.Config {
 		InitialStreamReceiveWindow:     stream,
 		MaxStreamReceiveWindow:         max(stream, 16<<20), // kStreamReceiveWindowLimit
 		InitialConnectionReceiveWindow: all,
-		MaxConnectionReceiveWindow:     max(all, 24<<20), // kSessionReceiveWindowLimit
+		MaxConnectionReceiveWindow:     max(all, 24<<20),                         // kSessionReceiveWindowLimit
+		MaxIncomingStreams:             int64(m.Int("http3.server_streams")) - 3, // none is right, see quicTo
 		MaxIncomingUniStreams:          int64(m.Int("http3.server_streams")),
 		InitialPacketSize:              1250, // kDefaultMaxPacketSize
 	}

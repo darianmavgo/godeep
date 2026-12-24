@@ -79,6 +79,7 @@ var effects = map[string]effect{
 	"http3.server_streams":     {"", "", "pkg/web/fetch: TestQUICConfig"},
 	"http3.idle_seconds":       {"", "", "pkg/web/fetch: TestQUICConfig"},
 	"http3.max_header_list":    {"", "", "pkg/web/fetch: TestHTTP3GoesOverDial"},
+	"http3.hello_extensions":   {"", "", "pkg/web/wire: TestQUICHello"},
 	"http3.broken_seconds":     {"", "", "pkg/web/fetch: TestRowsOfTheNetwork"},
 	"http2.settings":           {"HEADER_TABLE_SIZE=65536 ENABLE_PUSH=0 INITIAL_WINDOW_SIZE=7654321 MAX_HEADER_LIST_SIZE=262144", "http2 start", "7654321"},
 	"http2.connection_window":  {"8765432", "http2 start", "8765432"},

@@ -29,3 +29,6 @@ func (c *Conn) Standard() tls.ConnectionState {
 		PeerCertificates: s.PeerCertificates, VerifiedChains: s.VerifiedChains, SignedCertificateTimestamps: s.SignedCertificateTimestamps,
 		OCSPResponse: s.OCSPResponse, TLSUnique: s.TLSUnique, ECHAccepted: s.ECHAccepted, HelloRetryRequest: s.HelloRetryRequest}
 }
+
+// Standard is q's state for quic-go.
+func (q *QUICConn) Standard() tls.ConnectionState { return q.conn.Standard() }

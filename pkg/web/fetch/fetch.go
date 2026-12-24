@@ -20,6 +20,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/quic-go/quic-go"
+
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
@@ -212,6 +214,7 @@ type Fetcher struct {
 	altSvc      *altSvcCache
 	h3Once      sync.Once
 	h3RT        http.RoundTripper
+	h3TLS       func(where string) func(*tls.QUICConfig) quic.TLSConn // nil for that of Go
 	quic        quicPool
 	hstsOnce    sync.Once
 	hstsStore   *HSTSStore

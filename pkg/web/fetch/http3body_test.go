@@ -18,8 +18,6 @@ import (
 
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
-
-	client "godeep/pkg/web/http3"
 )
 
 // siteTest is a certificate of site.test, and who trusts it.
@@ -73,7 +71,7 @@ func TestBodyAfterHTTP3Fails(t *testing.T) {
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, tcp.Listener.Addr().String())
 		}}}
-	rt := f.http3Transport().(*client.Transport)
+	rt := f.http3Transport().(*http3.Transport)
 	rt.TLSClientConfig.RootCAs = roots
 	rt.Dial = func(ctx context.Context, _ string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error) {
 		return quic.DialAddr(ctx, udp.LocalAddr().String(), tc, qc)

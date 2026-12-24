@@ -13,8 +13,6 @@ import (
 
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
-
-	client "godeep/pkg/web/http3"
 )
 
 // Requests go over HTTP/2 while the connection for HTTP/3 is made, and over
@@ -48,7 +46,7 @@ func TestRaceForHTTP3(t *testing.T) {
 				time.Sleep(slowTCP)
 				return (&net.Dialer{}).DialContext(ctx, network, tcp.Listener.Addr().String())
 			}}}
-		rt := f.http3Transport().(*client.Transport)
+		rt := f.http3Transport().(*http3.Transport)
 		rt.TLSClientConfig.RootCAs = roots
 		rt.Dial = func(ctx context.Context, _ string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error) {
 			<-mayQUIC

@@ -16,25 +16,25 @@ func traceGetConn(trace *httptrace.ClientTrace, hostPort string) {
 	}
 }
 
-// fakeConn is a wrapper for quic.EarlyConnection
+// addressConn is a wrapper for quic.EarlyConnection
 // because the quic connection does not implement net.Conn.
-type fakeConn struct {
+type addressConn struct {
 	conn *quic.Conn
 }
 
-func (c *fakeConn) Close() error                       { panic("connection operation prohibited") }
-func (c *fakeConn) Read(p []byte) (int, error)         { panic("connection operation prohibited") }
-func (c *fakeConn) Write(p []byte) (int, error)        { panic("connection operation prohibited") }
-func (c *fakeConn) SetDeadline(t time.Time) error      { panic("connection operation prohibited") }
-func (c *fakeConn) SetReadDeadline(t time.Time) error  { panic("connection operation prohibited") }
-func (c *fakeConn) SetWriteDeadline(t time.Time) error { panic("connection operation prohibited") }
-func (c *fakeConn) RemoteAddr() net.Addr               { return c.conn.RemoteAddr() }
-func (c *fakeConn) LocalAddr() net.Addr                { return c.conn.LocalAddr() }
+func (c *addressConn) Close() error                       { panic("connection operation prohibited") }
+func (c *addressConn) Read(p []byte) (int, error)         { panic("connection operation prohibited") }
+func (c *addressConn) Write(p []byte) (int, error)        { panic("connection operation prohibited") }
+func (c *addressConn) SetDeadline(t time.Time) error      { panic("connection operation prohibited") }
+func (c *addressConn) SetReadDeadline(t time.Time) error  { panic("connection operation prohibited") }
+func (c *addressConn) SetWriteDeadline(t time.Time) error { panic("connection operation prohibited") }
+func (c *addressConn) RemoteAddr() net.Addr               { return c.conn.RemoteAddr() }
+func (c *addressConn) LocalAddr() net.Addr                { return c.conn.LocalAddr() }
 
 func traceGotConn(trace *httptrace.ClientTrace, conn *quic.Conn, reused bool) {
 	if trace != nil && trace.GotConn != nil {
 		trace.GotConn(httptrace.GotConnInfo{
-			Conn:   &fakeConn{conn: conn},
+			Conn:   &addressConn{conn: conn},
 			Reused: reused,
 		})
 	}

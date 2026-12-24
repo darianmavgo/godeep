@@ -44,6 +44,8 @@ type Hello struct {
 	Intermediates []*x509.Certificate
 	// Settings has the protocols with application settings.
 	Settings []string
+	// QUIC marks a hello for QUIC, which has only TLS 1.3 and no GREASE.
+	QUIC bool
 }
 
 // needed are the extensions without which there is no handshake.
@@ -52,6 +54,9 @@ var needed = []uint16{extensionServerName, extensionSupportedCurves, extensionSi
 // Check says whether this package can do everything that h offers.
 func (h *Hello) Check() error {
 	for _, id := range needed {
+		if h.QUIC && (id == extensionExtendedMasterSecret || id == extensionRenegotiationInfo) {
+			continue
+		}
 		if !slices.Contains(h.Extensions, id) {
 			return fmt.Errorf("tls: the hello has no extension %d", id)
 		}
@@ -67,7 +72,7 @@ func (h *Hello) Check() error {
 		return errors.New("tls: the hello has an empty list")
 	}
 	for _, id := range h.Ciphers {
-		if cipherSuiteByID(id) == nil && cipherSuiteTLS13ByID(id) == nil {
+		if cipherSuiteByID(id) == nil && cipherSuiteTLS13ByID(id) == nil || h.QUIC && cipherSuiteTLS13ByID(id) == nil {
 			return fmt.Errorf("tls: the hello can't have the cipher suite %04x", id)
 		}
 	}
@@ -109,7 +114,7 @@ type shape struct {
 }
 
 func (h *Hello) shape(rand io.Reader) (*shape, error) {
-	seed := make([]byte, 8+4*len(h.Extensions))
+	seed := make([]byte, 8+4*(len(h.Extensions)+1))
 	if _, err := io.ReadFull(rand, seed); err != nil {
 		return nil, errors.New("tls: short read from Rand: " + err.Error())
 	}
@@ -119,6 +124,10 @@ func (h *Hello) shape(rand io.Reader) (*shape, error) {
 		s.last ^= 0x1010
 	}
 	s.order = append(slices.Clone(h.Extensions), extensionCookie)
+	if h.QUIC {
+		s.order[len(h.Extensions)] = extensionQUICTransportParameters
+		s.order = append(s.order, extensionCookie)
+	}
 	for i := len(s.order) - 1; i > 0; i-- {
 		b := seed[8+4*(i-1):]
 		j := (uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24) % uint32(i+1)
@@ -157,7 +166,7 @@ func (h *Hello) put(c *Config, hello *clientHelloMsg) (keys map[CurveID]*keyShar
 	hello.supportedCurves = slices.Clone(h.Groups)
 	hello.supportedSignatureAlgorithms = slices.Clone(h.Signatures)
 	hello.supportedSignatureAlgorithmsCert = nil
-	hello.ticketSupported = true
+	hello.ticketSupported = !h.QUIC
 	hello.pskModes = []uint8{pskModeDHE}
 	keys, hello.keyShares = map[CurveID]*keySharePrivateKeys{}, nil
 	for _, group := range h.KeyShares {
@@ -176,7 +185,12 @@ func (h *Hello) put(c *Config, hello *clientHelloMsg) (keys map[CurveID]*keyShar
 }
 
 // ciphers are m's with the GREASE one first.
-func (s *shape) ciphers(m []uint16) []uint16 { return append([]uint16{s.cipher}, m...) }
+func (s *shape) ciphers(m []uint16) []uint16 {
+	if s.h.QUIC {
+		return m
+	}
+	return append([]uint16{s.cipher}, m...)
+}
 
 // arrange makes of Go's extensions those of BoringSSL.
 func (s *shape) arrange(m *clientHelloMsg, ours []byte) ([]byte, error) {
@@ -200,11 +214,13 @@ func (s *shape) arrange(m *clientHelloMsg, ours []byte) ([]byte, error) {
 		bodies[id] = slices.Concat(b, first, list)
 	}
 	two := func(v uint16) []byte { return []byte{byte(v >> 8), byte(v)} }
-	with(extensionSupportedCurves, 2, two(s.group)...)
-	with(extensionSignatureAlgorithms, 2, two(s.signature)...)
-	with(extensionSupportedVersions, 1, two(s.version)...)
-	if !s.again {
-		with(extensionKeyShare, 2, append(two(s.group), 0, 1, 0)...)
+	if !s.h.QUIC {
+		with(extensionSupportedCurves, 2, two(s.group)...)
+		with(extensionSignatureAlgorithms, 2, two(s.signature)...)
+		with(extensionSupportedVersions, 1, two(s.version)...)
+		if !s.again {
+			with(extensionKeyShare, 2, append(two(s.group), 0, 1, 0)...)
+		}
 	}
 	bodies[extensionEncryptedClientHello] = s.falseECH
 	bodies[extensionServerPadding] = []byte{0, 0}
@@ -227,13 +243,17 @@ func (s *shape) arrange(m *clientHelloMsg, ours []byte) ([]byte, error) {
 		out.AddUint16(id)
 		out.AddUint16LengthPrefixed(func(out *cryptobyte.Builder) { out.AddBytes(body) })
 	}
-	add(s.first, nil)
+	if !s.h.QUIC {
+		add(s.first, nil)
+	}
 	for _, id := range s.order {
 		if body, ok := bodies[id]; ok {
 			add(id, body)
 		}
 	}
-	add(s.last, []byte{0})
+	if !s.h.QUIC {
+		add(s.last, []byte{0})
+	}
 	if psk, ok := bodies[extensionPreSharedKey]; ok { // the last one, always
 		add(extensionPreSharedKey, psk)
 	}

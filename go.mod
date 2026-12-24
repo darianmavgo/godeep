@@ -26,6 +26,7 @@ require (
 	github.com/pion/rtp v1.10.6
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/pkg/sftp v1.13.13
+	github.com/quic-go/qpack v0.6.0
 	github.com/quic-go/quic-go v0.61.0
 	github.com/sergi/go-diff v1.4.0
 	github.com/tetratelabs/wazero v1.12.0
@@ -101,7 +102,6 @@ require (
 	github.com/pion/turn/v5 v5.1.4 // indirect
 	github.com/pires/go-proxyproto v0.15.0 // indirect
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
-	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/safchain/ethtool v0.7.0 // indirect
 	github.com/skeema/knownhosts v1.3.1 // indirect
@@ -133,6 +133,7 @@ require (
 replace (
 	gioui.org => ./third_party/gioui // + cpurender: Gio on godeep without a GPU API (docs/os/GUI.md §9)
 	layeh.com/gopher-luar v1.0.11 => github.com/layeh/gopher-luar v1.0.11
+	github.com/quic-go/quic-go => ./third_party/quic-go // + Chromium's TLS hello and header order (README.godeep.md)
 	mvdan.cc/sh/v3 => ./third_party/mvdan-sh
 )
 
