@@ -85,3 +85,65 @@ func TestFrameFocus(t *testing.T) {
 		}
 	}
 }
+
+// Tab goes into a frame, through it and out again, in both directions, and
+// past a frame with nothing in it.
+func TestTabThroughFrames(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/in":
+			_, _ = io.WriteString(w, `<input id=x><button id=y>y</button><script>1</script>`)
+		case "/empty":
+			_, _ = io.WriteString(w, `<p>nothing</p>`)
+		default:
+			_, _ = io.WriteString(w, `<input id=a><iframe id=f src=/in></iframe><input id=b><iframe id=g src=/empty></iframe><input id=c><script>
+				const at = () => { const e = document.activeElement, d = e.contentDocument; return e.id + (d && d.activeElement.id ? "." + d.activeElement.id : ""); }</script>`)
+		}
+	}))
+	defer srv.Close()
+	p, err := LoadWithOptions(t.Context(), srv.URL+"/", Options{Fetcher: fetch.New()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.LayoutBox(800, nil)
+	for _, id := range []string{"f", "g"} {
+		f := p.Doc.ByID(id)
+		for end := time.Now().Add(10 * time.Second); (p.frames[f] == nil || p.frames[f].page == nil) && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			p.Tick()
+		}
+	}
+	for range 50 {
+		p.Tick()
+		time.Sleep(time.Millisecond)
+	}
+	p.LayoutBox(800, nil)
+	at := p.Doc.ByID("a")
+	p.dispatchFocus(nil, at)
+	for _, c := range []struct {
+		back bool
+		want string
+	}{{false, "a f.x f.y b g c"}, {true, "c g b f.y f.x a"}} {
+		got := ""
+		for i := range 6 {
+			if i > 0 {
+				res := p.KeyInput(at, KeyInputEvent{Key: "Tab", Shift: c.back})
+				if res.Focus != nil {
+					at = res.Focus
+				} else if res.Blur {
+					at = nil
+				}
+				got += " "
+			}
+			s, err := p.EvalV8(t.Context(), `at()`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got += s
+		}
+		if got != c.want {
+			t.Errorf("back %v: %s, want %s", c.back, got, c.want)
+		}
+	}
+}
