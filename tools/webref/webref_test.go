@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -485,4 +486,9 @@ func TestFindChrome(t *testing.T) {
 		t.Fatalf("unexpected FindChrome error: %v", err)
 	}
 	t.Logf("found real Chrome/Chromium at: %s", path)
+	if os.Getenv("GODEEP_CHROME") == "" && os.Getenv("CHROME_BIN") == "" {
+		if err := CheckChrome(path); err != nil {
+			t.Error(err)
+		}
+	}
 }

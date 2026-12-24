@@ -562,6 +562,11 @@
       task(() => op("heard", id, conn)); // promises may close it
       return;
     }
+    if (event === "close") {
+      const db = conns.get(id);
+      if (db && !db[S].closed) { db[S].closed = true; conns.delete(id); fire(db, new Event("close")); }
+      return;
+    }
     const req = opens.get(id);
     if (req) answer[event](req, ...a);
   });

@@ -119,6 +119,7 @@ type Intrinsics struct {
 	IterProto, AsyncIterProto, ArrayIterProto *Object
 	ThrowTypeError                            Value
 	CallFn, ApplyFn                           *Function // of Function.prototype
+	indexKeys                                 *[256]indexKey
 
 	State any // the rest of the realm, which is the host's
 

@@ -17,13 +17,7 @@ import (
 // frame's data can begin in frames before it.
 const mp3Warm = 9
 
-// mp3Header is what the four bytes before each frame of an MP3 say.
-type mp3Header struct {
-	size, rate, samples int
-	mono, mpeg1         bool
-}
-
-func readMP3Header(b []byte) (h mp3Header, ok bool) {
+func readMP3Header(b []byte) (h soundHeader, ok bool) {
 	if len(b) < 4 || b[0] != 0xff || b[1]&0xe6 != 0xe2 { // sync, layer 3
 		return h, false
 	}
@@ -41,6 +35,9 @@ func readMP3Header(b []byte) (h mp3Header, ok bool) {
 		h.samples = 576
 	}
 	h.size = slot*kbits*1000/h.rate + int(b[2]>>1&1)
+	if h.channels = 2; h.mono {
+		h.channels = 1
+	}
 	return h, true
 }
 
@@ -68,25 +65,27 @@ func id3Length(b []byte) int {
 	return n
 }
 
-// isMP3 reports whether a file that begins with b is an MP3.
-func isMP3(b []byte) bool {
+// isFrames reports whether a file that begins with b is frames of MP3 or AAC
+// without a container.
+func isFrames(b []byte) bool {
 	if bytes.HasPrefix(b, []byte("ID3")) {
 		return true
 	}
-	h, ok := readMP3Header(b)
+	h, ok := readSoundHeader(b)
 	if !ok {
 		return false
 	}
-	if len(b) < h.size+4 {
+	if len(b) < h.size+headerNeed {
 		return true
 	}
-	_, ok = readMP3Header(b[h.size:])
+	_, ok = readSoundHeader(b[h.size:])
 	return ok
 }
 
-// openMP3 lists the frames of an MP3, and checks that they can be decoded.
-func openMP3(b []byte) (*mp4.Track, []mediaSample, error) {
-	m, err := newMP3(bytes.NewReader(b), int64(len(b)))
+// openFrames lists the frames of an MP3 or an .aac file, and checks that they
+// can be decoded.
+func openFrames(b []byte) (*mp4.Track, []mediaSample, error) {
+	m, err := newFrames(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -94,8 +93,9 @@ func openMP3(b []byte) (*mp4.Track, []mediaSample, error) {
 	return m.track, out, err
 }
 
-// mp3Stream reads an MP3 some frames at a time.
-type mp3Stream struct {
+// frameStream reads an MP3 or an .aac file some frames at a time.
+type frameStream struct {
+	header    func([]byte) (soundHeader, bool)
 	r         io.ReaderAt
 	size      int64
 	track     *mp4.Track
@@ -112,10 +112,10 @@ type mp3Stream struct {
 	end       int64 // samples, once counted to the end
 }
 
-var errNoMP3 = errors.New("this MP3 has no sound that can be decoded")
+var errNoFrames = errors.New("this file has no sound that can be decoded")
 
-func newMP3(r io.ReaderAt, size int64) (*mp3Stream, error) {
-	m := &mp3Stream{r: r, size: size, track: &mp4.Track{Kind: "soun", Codec: "mp3"}}
+func newFrames(r io.ReaderAt, size int64) (*frameStream, error) {
+	m := &frameStream{header: readSoundHeader, r: r, size: size, track: &mp4.Track{}}
 	for { // tags, which can have pictures
 		b, err := m.read(m.at, 10)
 		if err != nil {
@@ -129,29 +129,31 @@ func newMP3(r io.ReaderAt, size int64) (*mp3Stream, error) {
 	}
 	h, frame, err := m.find()
 	if err == io.EOF {
-		return nil, errNoMP3
+		return nil, errNoFrames
 	}
 	if err != nil {
 		return nil, err
 	}
-	m.track.Rate, m.track.Channels, m.perFrame = h.rate, 2, h.samples
-	if h.mono {
-		m.track.Channels = 1
-	}
-	if isMP3Info(h, frame) { // it has the file's length, and no sound
+	m.track, m.perFrame, m.header = h.track(), h.samples, readMP3Header
+	if h.config != nil {
+		m.header = readADTSHeader
+	} else if isMP3Info(h, frame) { // it has the file's length, and no sound
 		m.info(h, frame)
 		m.at += int64(h.size)
 	}
 	m.begin = m.at
 	out, err := m.next()
 	if err == io.EOF {
-		return nil, errNoMP3
+		return nil, errNoFrames
 	}
 	if err != nil {
 		return nil, err
 	}
 	m.frame = float64(m.at-m.begin) / float64(len(out))
-	var d mp3Decoder
+	d, _, _, err := openSound(m.track)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := d.Decode(out[0].data); err != nil {
 		return nil, err
 	}
@@ -160,7 +162,7 @@ func newMP3(r io.ReaderAt, size int64) (*mp3Stream, error) {
 }
 
 // read returns n bytes, or what there is before the file's end.
-func (m *mp3Stream) read(at int64, n int) ([]byte, error) {
+func (m *frameStream) read(at int64, n int) ([]byte, error) {
 	if at >= m.size {
 		return nil, nil
 	}
@@ -173,7 +175,7 @@ func (m *mp3Stream) read(at int64, n int) ([]byte, error) {
 }
 
 // info reads what the encoder says about the file.
-func (m *mp3Stream) info(h mp3Header, frame []byte) {
+func (m *frameStream) info(h soundHeader, frame []byte) {
 	at := bytes.Index(frame, []byte("Xing"))
 	if at < 0 {
 		at = bytes.Index(frame, []byte("Info"))
@@ -200,15 +202,15 @@ func (m *mp3Stream) info(h mp3Header, frame []byte) {
 	}
 }
 
-func (m *mp3Stream) tracks() []*mp4.Track { return []*mp4.Track{m.track} }
-func (m *mp3Stream) play([]*mp4.Track)    {}
+func (m *frameStream) tracks() []*mp4.Track { return []*mp4.Track{m.track} }
+func (m *frameStream) play([]*mp4.Track)    {}
 
-func (m *mp3Stream) when(n int64) time.Duration {
+func (m *frameStream) when(n int64) time.Duration {
 	rate := int64(m.track.Rate)
 	return time.Duration(n/rate)*time.Second + time.Duration(n%rate*int64(time.Second)/rate)
 }
 
-func (m *mp3Stream) length() time.Duration {
+func (m *frameStream) length() time.Duration {
 	switch {
 	case m.end > 0:
 		return m.when(m.end)
@@ -219,7 +221,7 @@ func (m *mp3Stream) length() time.Duration {
 }
 
 // seek goes about where the moment t is: the file has no exact index.
-func (m *mp3Stream) seek(t time.Duration) error {
+func (m *frameStream) seek(t time.Duration) error {
 	m.at, m.pos, m.synced, m.estimated = m.begin, 0, false, false
 	n := int64(t.Seconds()*float64(m.track.Rate))/int64(m.perFrame) - mp3Warm - 1
 	if n < 50 {
@@ -244,19 +246,19 @@ func (m *mp3Stream) seek(t time.Duration) error {
 }
 
 // find goes to the next frame, which follows unless something is between.
-func (m *mp3Stream) find() (mp3Header, []byte, error) {
+func (m *frameStream) find() (soundHeader, []byte, error) {
 	for from := m.at; m.at < m.size && m.at < from+4<<20; {
 		b, err := m.read(m.at, 64<<10)
 		if err != nil {
-			return mp3Header{}, nil, err
+			return soundHeader{}, nil, err
 		}
-		for i := 0; i+4 <= len(b); i++ {
-			h, ok := readMP3Header(b[i:])
+		for i := 0; i+headerNeed <= len(b); i++ {
+			h, ok := m.header(b[i:])
 			if !ok || m.track.Rate != 0 && h.rate != m.track.Rate {
 				m.synced = false
 				continue
 			}
-			if i+h.size+4 > len(b) && m.at+int64(len(b)) < m.size {
+			if i+h.size+headerNeed > len(b) && m.at+int64(len(b)) < m.size {
 				if i == 0 {
 					break
 				}
@@ -270,21 +272,21 @@ func (m *mp3Stream) find() (mp3Header, []byte, error) {
 			if i+h.size > len(b) {
 				return h, nil, io.EOF // cut short
 			}
-			if !m.synced && i+h.size+4 <= len(b) {
+			if !m.synced && i+h.size+headerNeed <= len(b) {
 				// It may look like a header by chance.
-				if _, ok := readMP3Header(b[i+h.size:]); !ok {
+				if _, ok := m.header(b[i+h.size:]); !ok {
 					continue
 				}
 			}
 			m.at, m.synced = m.at+int64(i), true
 			return h, b[i : i+h.size : i+h.size], nil
 		}
-		m.at += int64(max(1, len(b)-3))
+		m.at += int64(max(1, len(b)-headerNeed+1))
 	}
-	return mp3Header{}, nil, io.EOF
+	return soundHeader{}, nil, io.EOF
 }
 
-func (m *mp3Stream) next() ([]mediaSample, error) {
+func (m *frameStream) next() ([]mediaSample, error) {
 	h, frame, err := m.find()
 	if err != nil {
 		if err == io.EOF && !m.estimated {
@@ -299,12 +301,12 @@ func (m *mp3Stream) next() ([]mediaSample, error) {
 	}
 	var out []mediaSample
 	for {
-		out = append(out, mediaSample{track: m.track, decode: m.when(m.pos), show: m.when(m.pos), end: m.when(m.pos + int64(h.samples)), key: true, data: frame})
+		out = append(out, mediaSample{track: m.track, decode: m.when(m.pos), show: m.when(m.pos), end: m.when(m.pos + int64(h.samples)), key: true, data: frame[h.head:]})
 		m.pos += int64(h.samples)
 		m.at += int64(h.size)
 		b = b[min(h.size, len(b)):]
 		var ok bool
-		if h, ok = readMP3Header(b); !ok || h.size > len(b) || h.rate != m.track.Rate {
+		if h, ok = m.header(b); !ok || h.size > len(b) || h.rate != m.track.Rate {
 			return out, nil
 		}
 		frame = b[:h.size:h.size]
@@ -312,7 +314,7 @@ func (m *mp3Stream) next() ([]mediaSample, error) {
 }
 
 // isMP3Info reports whether a file's first frame is the encoder's note.
-func isMP3Info(h mp3Header, frame []byte) bool {
+func isMP3Info(h soundHeader, frame []byte) bool {
 	at := 4 + 32
 	switch {
 	case h.mpeg1 && h.mono, !h.mpeg1 && !h.mono:

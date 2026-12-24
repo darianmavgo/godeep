@@ -25,7 +25,6 @@ const (
 	transportBufSize   = 64 << 10 // 64 KiB read/write buffers (vs Go's 4 KiB default)
 	dnsCacheTTL        = 5 * time.Minute
 	preconnectCooldown = 60 * time.Second
-	defaultAcceptEnc   = "gzip, deflate, br, zstd" // Chromium's exact value
 )
 
 type dnsEntry struct {

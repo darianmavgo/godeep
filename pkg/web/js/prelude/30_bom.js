@@ -943,7 +943,10 @@
   define(g, "crypto", cryptoInst);
 
   // ---- navigator ----------------------------------------------------------
-  const ua = host("userAgent") || "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  // What the browser's mode says (pkg/web/mode).
+  const mode = JSON.parse(host("mode") || "{}");
+  _int.__mode = mode;
+  const ua = host("userAgent") || "";
   class MediaStreamTrack extends EventTarget {
     constructor(kind = "video", label = "", opts = {}) {
       super();
@@ -1039,16 +1042,16 @@
   const isAndroidUA = /Android/i.test(ua);
   const isCrOSUA = /CrOS/.test(ua);
   const asItself = /\bGomium\//.test(ua);
-  const navPlatform = isWinUA ? "Win32" : isMacUA ? "MacIntel" : isAndroidUA ? "Linux armv8l" : /GoDeep/.test(ua) ? "GoDeep " + (/GoDeep; (\w+)/.exec(ua)?.[1] || "arm64") : "Linux x86_64";
-  const uadPlatform = isAndroidUA ? "Android" : isCrOSUA ? "Chrome OS" : isWinUA ? "Windows" : isMacUA ? "macOS" : "Linux";
-  const uadPlatformVer = uadPlatform === "macOS" ? "15.0.0"
+  const navPlatform = mode.named ? mode.platform : isWinUA ? "Win32" : isMacUA ? "MacIntel" : isAndroidUA ? "Linux armv8l" : /GoDeep/.test(ua) ? "GoDeep " + (/GoDeep; (\w+)/.exec(ua)?.[1] || "arm64") : "Linux x86_64";
+  const uadPlatform = mode.named ? mode.hints.platform : isAndroidUA ? "Android" : isCrOSUA ? "Chrome OS" : isWinUA ? "Windows" : isMacUA ? "macOS" : "Linux";
+  const uadPlatformVer = mode.named ? mode.hints.platform_version : uadPlatform === "macOS" ? "15.0.0"
     : uadPlatform === "Windows" ? "15.0.0"
     : uadPlatform === "Linux" ? "6.8.0"
     : uadPlatform === "Android" ? "14.0.0"
     : uadPlatform === "Chrome OS" ? "15917.0.0" : "";
-  const uadArch = uadPlatform === "macOS" ? "arm"
+  const uadArch = mode.named ? mode.hints.arch : uadPlatform === "macOS" ? "arm"
     : (uadPlatform === "Windows" || uadPlatform === "Linux" || uadPlatform === "Chrome OS") ? "x86" : "";
-  const uadBitness = (uadPlatform === "macOS" || uadPlatform === "Windows" || uadPlatform === "Linux" || uadPlatform === "Chrome OS") ? "64" : "";
+  const uadBitness = mode.named ? mode.hints.bitness : (uadPlatform === "macOS" || uadPlatform === "Windows" || uadPlatform === "Linux" || uadPlatform === "Chrome OS") ? "64" : "";
   // navigator must agree with the User-Agent the fetcher sends: sign-in risk
   // checks (accounts.google.com) compare them. Only Chromium has User-Agent
   // Client Hints and window.chrome; Safari and Firefox have neither.
@@ -1110,9 +1113,9 @@
     return out;
   };
   const makeUAData = (cm, em, platform, platformVersion, mobile, architecture, bitness) => {
-    const major = cm[1], full = normFullVer(cm[1] + (cm[2] || ""));
+    const major = cm[1], full = normFullVer(mode.named ? mode.identity.version : cm[1] + (cm[2] || ""));
     const seed = parseInt(major, 10) || 0;
-    let pBrand = "Google Chrome", pMajor = major, pFull = full;
+    let pBrand = mode.named ? mode.identity.brand : "Google Chrome", pMajor = major, pFull = full;
     if (em) {
       pBrand = "Microsoft Edge";
       pMajor = em[1];
@@ -1160,16 +1163,20 @@
     get state() { return this._state; }
   }
   _int.__defineHandlers(PermissionStatus.prototype, ["onchange"]);
+  const permissionNames = new Set(["geolocation", "notifications", "push", "midi", "camera", "microphone", "background-fetch", "background-sync", "persistent-storage", "ambient-light-sensor", "accelerometer", "gyroscope", "magnetometer", "screen-wake-lock", "nfc", "display-capture", "payment-handler", "clipboard-read", "clipboard-write", "idle-detection", "periodic-background-sync", "system-wake-lock", "storage-access", "window-management", "local-fonts", "captured-surface-control", "speaker-selection", "keyboard-lock", "pointer-lock", "fullscreen", "web-app-installation", "local-network-access", "local-network", "loopback-network"]);
   class Permissions {
     constructor() { throw new TypeError("Illegal constructor"); }
     query(desc) {
       if (!desc || typeof desc !== "object" || !desc.name) {
         return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': required member name is undefined."));
       }
+      if (!permissionNames.has(String(desc.name))) {
+        return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': Failed to read the 'name' property from 'PermissionDescriptor': The provided value '" + desc.name + "' is not a valid enum value of type PermissionName."));
+      }
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : "prompt" },
+        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || "prompt" },
       });
       return Promise.resolve(st);
     }
@@ -1189,7 +1196,7 @@
   }
   class StorageManager {
     constructor() { throw new TypeError("Illegal constructor"); }
-    estimate() { return Promise.resolve({ quota: 100 * 1024 * 1024, usage: 0 }); }
+    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0 }); }
     persisted() { return Promise.resolve(false); }
     persist() { return Promise.resolve(false); }
   }
@@ -1272,7 +1279,7 @@
     cookieEnabled: true,
     // HTML Â§8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
     get hardwareConcurrency() { return navCPUs; },
-    deviceMemory: 8,
+    deviceMemory: mode.memory || 8,
     // Pointer Events Â§11: no touch screen on the desktop targets.
     get maxTouchPoints() { return 0; },
     doNotTrack: null,
@@ -1420,6 +1427,8 @@
   }
   define(g, "Storage", Storage);
 
+  const gone = []; // for when the site has it all cleared (Clear-Site-Data)
+  define(_int, "__storageGone", () => { for (const fn of gone) fn(); });
   function makeStorage(kind) {
     const map = new Map();
     const listOp = kind === "local" ? "storageList" : "sessionList";
@@ -1464,7 +1473,9 @@
           map.set(k, sv);
           return sv;
         }
-        return map.has(k) ? map.get(k) : null;
+        used -= size(k); // another page has taken it away
+        map.delete(k);
+        return null;
       },
       setItem(k, v) {
         need(2, arguments, "setItem");
@@ -1491,6 +1502,7 @@
         host(clrOp);
       },
     };
+    gone.push(() => { map.clear(); used = 0; });
     const target = Object.create(Storage.prototype);
     return new Proxy(target, {
       get(t, p) {
@@ -4821,7 +4833,7 @@
     }
     const navObjs = {
       cpuPerformance: 0,
-      globalPrivacyControl: false,
+      ...(mode.gpc ? { globalPrivacyControl: false } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
       geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: "Permission denied", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },

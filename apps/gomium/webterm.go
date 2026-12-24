@@ -38,6 +38,7 @@ const WebTermUsage = `usage: webterm [FLAGS] [URL]
   --json                print structured JSON inspection report
   --fail-on-error       exit non-zero if JS console or network errors occurred
   --no-js               disable JavaScript execution
+  --mode NAME           the browser's mode (gomium --modes) instead of the one chosen
   --no-db               use in-memory cookies/storage instead of godeep.db
   --repl                stay in interactive terminal REPL after running flags`
 
@@ -56,6 +57,7 @@ type WebTermOptions struct {
 	NoJS        bool
 	NoDB        bool
 	REPL        bool
+	Mode        string // of the browser; "": the one chosen
 	Help        bool
 }
 
@@ -183,6 +185,12 @@ func ParseWebTermArgs(args []string) (*WebTermOptions, error) {
 			o.FailOnError = true
 		case "--no-js":
 			o.NoJS = true
+		case "--mode":
+			v, err := getVal()
+			if err != nil {
+				return nil, err
+			}
+			o.Mode = v
 		case "--no-db":
 			o.NoDB = true
 		case "--repl":
@@ -226,6 +234,7 @@ type WebTermEval struct {
 
 // WebSession holds an active interactive pure-Go browser session for webterm.
 type WebSession struct {
+	shared    *content.BroadcastBus // see bus
 	opt       *WebTermOptions
 	env       WebTermEnv
 	fetcher   *fetch.Fetcher
@@ -263,12 +272,19 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 	}
 	f := &fetch.Fetcher{
 		Cookies:   jar,
-		UserAgent: fetch.ResolveUserAgent("chrome"),
 		Automated: func(time.Time) bool { return true }, // commands click and type here, not a person
 		Now:       env.Now,
 		Dial:      env.Dial,
 		ReadLocal: env.ReadFile,
 	}
+	m, err := st.BrowserMode(ctx, opt.Mode)
+	if err != nil {
+		if opt.Mode != "" {
+			return nil, err
+		}
+		fmt.Fprintln(env.Err, "gomium:", err)
+	}
+	f.SetMode(m)
 	s := &WebSession{
 		opt:     opt,
 		env:     env,
@@ -334,6 +350,7 @@ func (s *WebSession) Open(ctx context.Context, target string, push bool) error {
 		PixelRatio:     s.opt.Scale,
 		Fetcher:        s.fetcher,
 		Store:          s.store,
+		Broadcast:      s.bus(),
 		NoJS:           s.opt.NoJS,
 		WallClock:      true,
 		Settle:         s.opt.Settle,
@@ -354,6 +371,7 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 		PixelRatio:     s.opt.Scale,
 		Fetcher:        s.fetcher,
 		Store:          s.store,
+		Broadcast:      s.bus(),
 		NoJS:           s.opt.NoJS,
 		WallClock:      true,
 		Settle:         s.opt.Settle,
@@ -364,6 +382,15 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 	}
 	s.installPage(p, time.Since(start), true)
 	return nil
+}
+
+// bus is what the pages of the session have together.
+func (s *WebSession) bus() *content.BroadcastBus {
+	if s.shared == nil {
+		s.shared = content.NewBroadcastBus()
+		s.shared.ClearsFor(s.fetcher, s.store)
+	}
+	return s.shared
 }
 
 func (s *WebSession) installPage(p *content.Page, dur time.Duration, push bool) {

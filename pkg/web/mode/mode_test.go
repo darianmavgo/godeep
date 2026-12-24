@@ -1,0 +1,86 @@
+package mode
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestBuiltin(t *testing.T) {
+	b := Builtin()
+	for _, p := range platforms {
+		for _, m := range b.Modes {
+			got, err := b.Mode(m.Name, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, k := range b.Keys {
+				if _, ok := got.values[k.Name]; !ok {
+					t.Errorf("%s on %s has no %s", m.Name, p, k.Name)
+				}
+			}
+		}
+	}
+	for _, k := range b.Keys {
+		if !strings.Contains(" yes partly no fixed ", " "+k.Follows+" ") || k.Source == "" {
+			t.Errorf("%+v", k)
+		}
+		if k.Follows != "yes" && k.Note == "" {
+			if k.Name != "connection.total" {
+				t.Errorf("%s: %s, but not why", k.Name, k.Follows)
+			}
+		}
+	}
+	m, _ := b.Mode("chromium", "windows")
+	if got := m.UserAgent(); got != "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36" {
+		t.Error(got)
+	}
+	m, _ = b.Mode("native", "windows")
+	if got := m.UserAgent(); got != "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36" {
+		t.Error(got)
+	}
+}
+
+// No mode says anything of its own about what is fixed.
+func TestFixed(t *testing.T) {
+	b := Builtin().Clone()
+	if err := b.AddMode(Info{"mine", "dev", ""}); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range b.Modes {
+		for _, k := range []string{"identity.own_name_hosts", "navigator.webdriver", "navigator.webdriver@windows"} {
+			if b.Set(m.Name, k, "false") == nil {
+				t.Errorf("%s changed in %s", k, m.Name)
+			}
+		}
+	}
+	if _, err := Parse(Text() + "\nnavigator.webdriver\tfalse\n"); err == nil {
+		t.Error("a file changed navigator.webdriver")
+	}
+}
+
+func TestOwnModeAndCompare(t *testing.T) {
+	b := Builtin().Clone()
+	if err := b.AddMode(Info{"mine", "native", "a test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Set("mine", "connection.per_host", "3"); err != nil {
+		t.Fatal(err)
+	}
+	d, err := b.Compare("native", "mine", "linux")
+	if err != nil || len(d) != 1 || d[0].Name != "connection.per_host" || d[0].A != "16" || d[0].B != "3" {
+		t.Errorf("%+v, %v", d, err)
+	}
+	if d, _ := b.Compare("dev", "dev", "macos"); len(d) != 0 {
+		t.Error(d)
+	}
+	if _, ok := Builtin().Values["mine"]; ok {
+		t.Error("the built-in table changed")
+	}
+	if b.Set("mine", "no.such", "1") == nil || b.Set("mine", "hints.arch@beos", "1") == nil || b.AddMode(Info{Name: "orphan", Parent: "none"}) == nil {
+		t.Error("nonsense was taken")
+	}
+	b.Modes[0].Parent = "mine"
+	if _, err := b.Mode("mine", "linux"); err == nil {
+		t.Error("a mode that is its own parent")
+	}
+}

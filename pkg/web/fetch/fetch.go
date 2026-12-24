@@ -16,9 +16,12 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/pkg/web/cookies"
+	"godeep/pkg/web/mode"
+	"godeep/pkg/web/wire"
 )
 
 // MaxBody is the largest response body that will be kept.
@@ -132,14 +135,17 @@ func (e *StatusError) Error() string {
 // optional cap.Net dialing, a subresource cache (kept.go), and a persistent
 // RFC 6265 cookie jar.
 type Fetcher struct {
+	forgets       atomic.Pointer[func(ctx context.Context, origin string)] // see OnClearStorage
 	Client        *http.Client
 	wrappedClient *http.Client
+	built         *http.Client // the one of buildClient
 	clientMu      sync.Mutex
 	Cookies       *cookies.CookieJar
 	UserAgent     string
 	// Automated reports whether a program has driven the browser since a page
 	// was opened at that time, which navigator.webdriver tells. Nil: never.
 	Automated func(since time.Time) bool
+	mode      *mode.Mode // SetMode
 	uaMu      sync.RWMutex
 	Now       func() time.Time
 	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -210,12 +216,13 @@ func (f *Fetcher) buildClient() *http.Client {
 	if f.dns == nil {
 		f.dns = newDNSCache()
 	}
+	m := f.Mode()
 	tr := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		MaxIdleConns:          128,
-		MaxIdleConnsPerHost:   16,
-		MaxConnsPerHost:       16,
-		IdleConnTimeout:       90 * time.Second,
+		MaxIdleConnsPerHost:   m.Int("connection.per_host"),
+		MaxConnsPerHost:       m.Int("connection.per_host"),
+		IdleConnTimeout:       time.Duration(m.Int("connection.idle_seconds")) * time.Second,
 		TLSHandshakeTimeout:   30 * time.Second, // as Chromium
 		ExpectContinueTimeout: 1 * time.Second,
 		ReadBufferSize:        transportBufSize,
@@ -232,11 +239,16 @@ func (f *Fetcher) buildClient() *http.Client {
 	if f.Now != nil {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
 	}
-	return &http.Client{
+	if m.Get("connection.sender") == "chromium" {
+		if s, err := wire.ParseSettings(m.Get("http2.settings"), uint32(m.Int("http2.connection_window"))); err == nil {
+			wire.Use(tr, s)
+		} // a table that was changed to nonsense leaves Go's own way
+	}
+	f.built = &http.Client{
 		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(tr)},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
+			if most := f.Mode().Int("request.max_redirects"); len(via) > most {
+				return fmt.Errorf("stopped after %d redirects", most)
 			}
 			if Upgrades(req.Context()) {
 				req.URL = Upgraded(req.URL)
@@ -256,6 +268,7 @@ func (f *Fetcher) buildClient() *http.Client {
 			return nil
 		},
 	}
+	return f.built
 }
 
 func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
@@ -263,16 +276,17 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 	return func(r *http.Request) (*http.Response, error) {
 		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
 		r2 := r.Clone(r.Context())
+		m := f.Mode()
 
 		if ua := f.UserAgentFor(r2.Context(), r2.URL); r2.Header.Get("User-Agent") == "" || ua == GomiumUserAgent {
 			r2.Header.Set("User-Agent", ua)
 		}
 		if r2.Header.Get("Accept-Language") == "" {
-			r2.Header.Set("Accept-Language", "en-US,en;q=0.9")
+			r2.Header.Set("Accept-Language", m.Get("request.accept_language"))
 		}
 		autoDecompress := false
 		if r2.Header.Get("Accept-Encoding") == "" && r2.Header.Get("Range") == "" && r2.Method != http.MethodHead {
-			r2.Header.Set("Accept-Encoding", defaultAcceptEnc)
+			r2.Header.Set("Accept-Encoding", m.Get("request.accept_encoding"))
 			autoDecompress = true
 		}
 
@@ -301,7 +315,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if initU != nil {
 				site = fetchSiteValue(initU, r2.URL)
 			}
-			applyNavigationHeaders(r2.Header, meta.dest, site, true)
+			applyNavigationHeaders(r2.Header, meta.dest, site, true, r2.URL, m)
 			if r2.Method == http.MethodGet || r2.Method == http.MethodHead {
 				r2.Header.Del("Origin")
 				if r2.Body == nil {
@@ -325,14 +339,14 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if !meta.hasExplicitAccept {
 				r2.Header.Set("Accept", "*/*")
 			}
-			applySubresourcePriority(r2.Header, dest)
+			applyPriority(r2.Header, dest, r2.URL, m)
 		} else {
 			if mode == "navigate" {
 				site := ""
 				if initU != nil {
 					site = fetchSiteValue(initU, r2.URL)
 				}
-				applyNavigationHeaders(r2.Header, meta.dest, site, false)
+				applyNavigationHeaders(r2.Header, meta.dest, site, false, r2.URL, m)
 			} else if initU != nil {
 				r2.Header.Set("Sec-Fetch-Site", fetchSiteValue(initU, r2.URL))
 			}
@@ -391,7 +405,8 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		// Client hints follow the User-Agent actually sent on this hop, plus any
 		// high-entropy hints previously requested by this origin via Accept-CH.
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
-		applyClientHints(r2.Header, secure, f.acceptedHintsFor(r2.URL))
+		toldHow := trustworthy(r2.URL) && !isWorker(meta.dest)
+		applyClientHints(r2.Header, toldHow, m, f.acceptedHintsFor(r2.URL))
 
 		var resp *http.Response
 		var err error
@@ -419,8 +434,10 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		if !usedH3 {
 			resp, err = sendAgain(rt, r2)
 		}
-		if err == nil && resp != nil && secure {
-			f.recordAltSvc(r2.URL, resp.Header)
+		if err == nil && resp != nil && toldHow {
+			if secure {
+				f.recordAltSvc(r2.URL, resp.Header)
+			}
 			if f.recordAcceptCH(r2.URL, resp.Header, r2.Header) &&
 				(r2.Method == http.MethodGet || r2.Method == http.MethodHead) &&
 				r2.Context().Err() == nil {
@@ -437,7 +454,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 						}
 					}
 					r3 := r2.Clone(r2.Context())
-					applyClientHints(r3.Header, true, f.acceptedHintsFor(r3.URL))
+					applyClientHints(r3.Header, true, m, f.acceptedHintsFor(r3.URL))
 					r2 = r3
 					resp, err = rt.RoundTrip(r2)
 					if err == nil && resp != nil {
@@ -460,7 +477,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
 					jar.SetCookiesInPartition(r2.URL, partition, cs)
 				}
-				f.clearSite(jar, r2.URL, partition, resp.Header)
+				f.clearSite(r2.Context(), jar, r2.URL, partition, resp.Header)
 			}
 			if meta.crossing != nil && !(meta.asks && resp.StatusCode == http.StatusNotModified) {
 				if err := meta.crossing.answered(resp); err != nil {
@@ -514,6 +531,9 @@ func (f *Fetcher) SetCookieJar(jar *cookies.CookieJar) {
 	f.clientMu.Lock()
 	f.Cookies = jar
 	f.clientMu.Unlock()
+	if jar != nil {
+		jar.SetMode(f.Mode())
+	}
 	// A new jar may be a different user: start the cache over.
 	f.PurgeCache()
 }

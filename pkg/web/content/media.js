@@ -83,6 +83,8 @@
     queue(l, "removesourcebuffer");
   };
 
+  // Types without a container: the frames have no times, and go one after another.
+  const isRaw = (type) => /^\s*audio\/(mpeg|aac)\s*(;|$)/i.test(type);
   const removed = () => err("InvalidStateError", "This SourceBuffer has been removed from the parent media source.");
   const updating = () => err("InvalidStateError", "This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.");
   // The buffer's internals, if nothing keeps it from being changed.
@@ -191,6 +193,7 @@
       if (!changeable(type)) throw err("NotSupportedError", `Changing to the type provided ('${type}') is not supported.`);
       reopen(p.ms);
       media("changeType", p.id, type);
+      if ((p.stamps = isRaw(type)) && p.mode !== "sequence") { p.mode = "sequence"; media("mode", p.id, true); }
     }
     remove(start, end) {
       want(arguments, 2, "remove' on 'SourceBuffer");
@@ -256,7 +259,7 @@
       if (!MediaSource.isTypeSupported(type)) throw err("NotSupportedError", `Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('${type}') is unsupported.`);
       const p = priv.get(this);
       if (p.state !== "open") throw err("InvalidStateError", "The MediaSource's readyState is not 'open'.");
-      const b = new SourceBuffer(inner, { id: media("add", p.id, type), ms: this, updating: "", run: 0, offset: 0, mode: "segments", from: 0, to: Infinity, stamps: false, active: false });
+      const b = new SourceBuffer(inner, { id: media("add", p.id, type), ms: this, updating: "", run: 0, offset: 0, mode: isRaw(type) ? "sequence" : "segments", from: 0, to: Infinity, stamps: isRaw(type), active: false });
       add(p.all, b);
       return b;
     }
@@ -292,7 +295,8 @@
     static isTypeSupported(type) {
       want(arguments, 1, "isTypeSupported' on 'MediaSource");
       type = String(type);
-      return /^\s*(video|audio)\/(mp4|x-m4a|webm)/i.test(type) && !/codecs=[^;]*(mp3|mp4a\.6[9b])/i.test(type) && media("type", type) === "probably"; // MP3 is only for files
+      if (isRaw(type)) return !/;\s*codecs\s*=\s*"?\s*[^\s"]/i.test(type) && media("type", type) === "probably";
+      return /^\s*(video|audio)\/(mp4|x-m4a|webm)/i.test(type) && !/codecs=[^;]*(mp3|mp4a\.6[9b])/i.test(type) && media("type", type) === "probably";
     }
     static get canConstructInDedicatedWorker() { return true; }
   }

@@ -11,9 +11,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/pkg/settings"
+	"godeep/pkg/web/mode"
 )
 
 // CookieJar is a thread-safe RFC 6265 cookie jar implementing http.CookieJar,
@@ -25,7 +27,9 @@ type CookieJar struct {
 	store   *settings.Store
 	now     func() time.Time
 	cookies map[cookieKey]*storedCookie
-	made    uint64 // cookies so far, for their order
+	made    uint64     // cookies so far, for their order
+	mode    *mode.Mode // SetMode
+	uses    atomic.Uint64
 
 	watchers map[*watcher]bool
 }
@@ -51,6 +55,7 @@ type storedCookie struct {
 	Persistent   bool
 	Created      time.Time
 	made         uint64
+	used         uint64 // when it was last sent or read, by the jar's count; 0: not since the start
 }
 
 // NewCookieJar returns an in-memory RFC 6265 cookie jar.
@@ -235,10 +240,6 @@ func (j *CookieJar) CookiesForRequestMethod(u *url.URL, sameSite bool, isTopLeve
 	return j.CookiesInPartition(u, PartitionKey(u, u, false), sameSite, isTopLevelNav, method)
 }
 
-// laxPost is how long a cookie that doesn't say its SameSite goes with a POST
-// from another site too, as in Chromium.
-const laxPost = 2 * time.Minute
-
 // CookiesInPartition returns cookies to send for u: under the SameSite rules,
 // and of the Partitioned ones those of partition (a PartitionKey).
 func (j *CookieJar) CookiesInPartition(u *url.URL, partition string, sameSite bool, isTopLevelNav bool, method string) []*http.Cookie {
@@ -248,6 +249,7 @@ func (j *CookieJar) CookiesInPartition(u *url.URL, partition string, sameSite bo
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 	matched := j.matchingLocked(u, partition, true)
+	laxPost := time.Duration(j.mode.Int("cookies.lax_post_seconds")) * time.Second
 	safeNav := isTopLevelNav && isSafeMethod(method)
 	var out []*http.Cookie
 	for _, c := range matched {
@@ -444,7 +446,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		}
 		return true
 	}
-	if last := now.Add(longest); expires.After(last) {
+	if last := now.AddDate(0, 0, j.mode.Int("cookies.longest_days")); expires.After(last) {
 		expires = last
 	}
 
@@ -468,6 +470,9 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		Created:      created,
 		made:         made,
 	}
+	if prev != nil {
+		sc.used = prev.used
+	}
 	j.cookies[key] = sc
 	if prev == nil || *prev != *sc {
 		defer j.changedLocked(sc, false)
@@ -477,6 +482,10 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 	} else {
 		// Session cookie replaces any previous persistent cookie on disk.
 		j.deleteDBLocked(key)
+	}
+	j.usedNow([]*storedCookie{sc})
+	if prev == nil {
+		j.limitLocked(sc)
 	}
 	return true
 }
@@ -494,6 +503,7 @@ func (j *CookieJar) matchingLocked(u *url.URL, partition string, includeHTTPOnly
 		}
 		matched = append(matched, c)
 	}
+	j.usedNow(matched)
 	// RFC 6265 §5.4: longer paths first, then earlier creation time.
 	sort.Slice(matched, func(i, k int) bool {
 		if len(matched[i].Path) != len(matched[k].Path) {
