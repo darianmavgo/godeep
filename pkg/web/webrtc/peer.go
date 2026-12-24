@@ -5,6 +5,7 @@ package webrtc
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"strings"
 	"sync"
 
@@ -29,6 +30,7 @@ type peerEntry struct {
 	id          int
 	pc          *pion.PeerConnection
 	bridge      *MediaBridge
+	gone        bool // closed: no more names. names has its lock
 }
 
 // Manager owns active RTCPeerConnection and RTCDataChannel handles for one page.
@@ -40,12 +42,14 @@ type Manager struct {
 	peers  map[int]*peerEntry
 	dcs    map[int]*pion.DataChannel
 	sounds map[string]*sentSound // by track
+	mdns   ice.MulticastDNSMode
 }
 
 // NewManager creates an initialized WebRTC manager.
 func NewManager(cb Callbacks) *Manager {
 	return &Manager{
 		cb:    cb,
+		mdns:  ice.MulticastDNSModeQueryAndGather,
 		peers: map[int]*peerEntry{},
 		dcs:   map[int]*pion.DataChannel{},
 	}
@@ -101,19 +105,23 @@ func parseConfig(cfgJSON string) pion.Configuration {
 // NewPeer creates a new Pion PeerConnection and returns its handle ID.
 func (m *Manager) NewPeer(cfgJSON string) (int, error) {
 	var set pion.SettingEngine
-	set.SetICEMulticastDNSMode(ice.MulticastDNSModeQueryAndGather)
+	set.SetICEMulticastDNSMode(m.mdns)
+	ent := &peerEntry{}
+	set.SetMulticastDNSHostName(ent.nameFor(netip.Addr{}))
 	api := pion.NewAPI(pion.WithSettingEngine(set))
 	pc, err := api.NewPeerConnection(parseConfig(cfgJSON))
 	if err != nil {
+		ent.forget()
 		return 0, fmt.Errorf("webrtc: new peer: %w", err)
 	}
 	m.mu.Lock()
 	m.nextPC++
 	id := m.nextPC
-	m.peers[id] = &peerEntry{id: id, pc: pc, api: api}
+	ent.id, ent.pc, ent.api = id, pc, api
+	m.peers[id] = ent
 	m.mu.Unlock()
 
-	emitState := func() {
+	emit := func(gathering pion.ICEGatheringState) {
 		if m.cb.OnStateChange == nil {
 			return
 		}
@@ -121,10 +129,12 @@ func (m *Manager) NewPeer(cfgJSON string) (int, error) {
 			id,
 			strings.ToLower(pc.ConnectionState().String()),
 			strings.ToLower(pc.ICEConnectionState().String()),
-			strings.ToLower(pc.ICEGatheringState().String()),
+			strings.ToLower(gathering.String()),
 			strings.ToLower(pc.SignalingState().String()),
 		)
 	}
+
+	emitState := func() { emit(pc.ICEGatheringState()) }
 
 	pc.OnICECandidate(func(c *pion.ICECandidate) {
 		if m.cb.OnICECandidate == nil {
@@ -135,10 +145,7 @@ func (m *Manager) NewPeer(cfgJSON string) (int, error) {
 			return
 		}
 		said := c.ToJSON()
-		var ok bool
-		if said.Candidate, ok = hideAddress(said.Candidate); !ok {
-			return
-		}
+		said.Candidate = hideAddress(said.Candidate, ent.nameFor)
 		b, err := json.Marshal(said)
 		if err == nil {
 			m.cb.OnICECandidate(id, string(b))
@@ -146,7 +153,7 @@ func (m *Manager) NewPeer(cfgJSON string) (int, error) {
 	})
 	pc.OnConnectionStateChange(func(pion.PeerConnectionState) { emitState() })
 	pc.OnICEConnectionStateChange(func(pion.ICEConnectionState) { emitState() })
-	pc.OnICEGatheringStateChange(func(pion.ICEGatheringState) { emitState() })
+	pc.OnICEGatheringStateChange(emit)
 	pc.OnSignalingStateChange(func(pion.SignalingState) { emitState() })
 
 	pc.OnDataChannel(func(dc *pion.DataChannel) {
@@ -278,7 +285,7 @@ func (m *Manager) SetRemoteDescription(pcID int, sdpType, sdp string) error {
 	before := len(pc.GetTransceivers())
 	if err := pc.SetRemoteDescription(pion.SessionDescription{
 		Type: parseSDPType(sdpType),
-		SDP:  sdp,
+		SDP:  revealAll(sdp),
 	}); err != nil {
 		return err
 	}
@@ -313,7 +320,18 @@ func (m *Manager) AddICECandidate(pcID int, candJSON string) error {
 	if err := json.Unmarshal([]byte(candJSON), &init); err != nil {
 		return err
 	}
-	return pc.AddICECandidate(init)
+	var errs []error
+	all := reveal(init.Candidate)
+	for _, c := range all {
+		init.Candidate = c
+		if err := pc.AddICECandidate(init); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) < max(1, len(all)) {
+		return nil
+	}
+	return errs[0]
 }
 
 // CreateDataChannel opens an SCTP data channel on pcID and returns its handle ID.
@@ -371,7 +389,7 @@ func (m *Manager) GetStats(pcID int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := json.Marshal(pc.GetStats())
+	b, err := json.Marshal(hideStats(pc.GetStats()))
 	if err != nil {
 		return "", err
 	}
@@ -386,6 +404,7 @@ func (m *Manager) ClosePeer(pcID int) {
 	m.mu.Unlock()
 	if ent != nil {
 		_ = ent.pc.Close()
+		ent.forget()
 		if ent.bridge != nil {
 			ent.bridge.Stop()
 		}
@@ -404,6 +423,7 @@ func (m *Manager) Close() {
 	m.mu.Unlock()
 	for _, ent := range all {
 		_ = ent.pc.Close()
+		ent.forget()
 		if ent.bridge != nil {
 			ent.bridge.Stop()
 		}

@@ -1,0 +1,195 @@
+== js L.push(d.isContentEditable,d.editContext,tr(()=>{d.editContext=ed}),d.isContentEditable,bb.isContentEditable,d.editContext===ed,ed.attachedElements()[0]===d,d.contentEditable,d.outerHTML,getComputedStyle(d).webkitUserModify,d.matches(":read-write"),d.tabIndex)
+false
+
+undefined
+false
+false
+true
+true
+inherit
+<div id="d">abc <b id="bb">def</b></div>
+read-write
+false
+-1
+== js L.push(tr(()=>{c.editContext=ed}),tr(()=>{o.editContext=ec}),tr(()=>{c.editContext=1}),tr(()=>{c.editContext=undefined}),tr(()=>{n.editContext=mk()}),n.isContentEditable,tr(()=>document.createElement("x-y").editContext=mk()),tr(()=>document.createElement("ul").editContext=mk()),tr(()=>document.createElementNS("http://www.w3.org/2000/svg","g").editContext));n.editContext=null;c.editContext=ec
+NotSupportedError: Failed to set the 'editContext' property on 'HTMLElement': An EditContext can be only be associated with a single element
+NotSupportedError: Failed to set the 'editContext' property on 'HTMLElement': This element does not support EditContext
+TypeError: Failed to set the 'editContext' property on 'HTMLElement': Failed to convert value to 'EditContext'.
+undefined
+undefined
+false
+[object EditContext]
+NotSupportedError: Failed to set the 'editContext' property on 'HTMLElement': This element does not support EditContext
+undefined
+== js L.push(tr(()=>new EditContext(1)),tr(()=>new EditContext(null).text),tr(()=>EditContext()),tr(()=>ed.updateText(1)),tr(()=>ed.updateSelection()),tr(()=>ed.updateControlBounds({})),tr(()=>ed.updateSelectionBounds()),tr(()=>ed.updateCharacterBounds(1,[1])),tr(()=>ed.updateCharacterBounds(1,2)),EditContext.length,Object.keys(EditContext.prototype).join(),Object.prototype.toString.call(ed))
+TypeError: Failed to construct 'EditContext': The provided value is not of type 'EditContextInit'.
+
+TypeError: Failed to construct 'EditContext': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+TypeError: Failed to execute 'updateText' on 'EditContext': 3 arguments required, but only 1 present.
+TypeError: Failed to execute 'updateSelection' on 'EditContext': 2 arguments required, but only 0 present.
+TypeError: Failed to execute 'updateControlBounds' on 'EditContext': parameter 1 is not of type 'DOMRect'.
+TypeError: Failed to execute 'updateSelectionBounds' on 'EditContext': 1 argument required, but only 0 present.
+TypeError: Failed to execute 'updateCharacterBounds' on 'EditContext': Failed to convert value to 'DOMRect'.
+TypeError: Failed to execute 'updateCharacterBounds' on 'EditContext': The provided value cannot be converted to a sequence.
+0
+text,selectionStart,selectionEnd,characterBoundsRangeStart,ontextupdate,ontextformatupdate,oncharacterboundsupdate,oncompositionstart,oncompositionend,attachedElements,characterBounds,updateCharacterBounds,updateControlBounds,updateSelection,updateSelectionBounds,updateText
+[object EditContext]
+== js const x=new EditContext({text:"abc",selectionStart:9,selectionEnd:-1});L.push([x.text,x.selectionStart,x.selectionEnd]);x.updateText(2,1,"XY");L.push([x.text,x.selectionStart,x.selectionEnd]);x.updateText(0,99,"");L.push([x.text,x.selectionStart,x.selectionEnd]);x.updateSelection(5,1);L.push([x.selectionStart,x.selectionEnd]);x.updateCharacterBounds(3,[new DOMRect(1.2,2.7,3.1,NaN)]);L.push(x.characterBoundsRangeStart,JSON.stringify(x.characterBounds()))
+abc,3,3
+aXYc,3,3
+,3,3
+0,0
+3
+[{"x":1,"y":2,"width":4,"height":0,"top":2,"right":5,"bottom":2,"left":1}]
+== js L.push(tr(()=>new TextUpdateEvent("a").text===""),tr(()=>new TextUpdateEvent()),JSON.stringify(new TextUpdateEvent("a",{text:3,updateRangeStart:-1,selectionEnd:2.7})),tr(()=>new TextFormat({underlineStyle:"q"})),tr(()=>{const f=new TextFormat({rangeStart:1,rangeEnd:2,underlineStyle:"wavy"});return [f.rangeStart,f.rangeEnd,f.underlineStyle,f.underlineThickness]}),tr(()=>new TextFormatUpdateEvent("a",{textFormats:[1]})),tr(()=>new TextFormatUpdateEvent("a",{textFormats:[new TextFormat]}).getTextFormats().length),tr(()=>new CharacterBoundsUpdateEvent("a",{rangeEnd:4}).rangeEnd),TextUpdateEvent.length,TextFormat.length,Object.keys(TextUpdateEvent.prototype).join())
+true
+TypeError: Failed to construct 'TextUpdateEvent': 1 argument required, but only 0 present.
+{"isTrusted":false}
+TypeError: Failed to construct 'TextFormat': Failed to read the 'underlineStyle' property from 'TextFormatInit': The provided value 'q' is not a valid enum value of type UnderlineStyle.
+1,2,wavy,none
+TypeError: Failed to construct 'TextFormatUpdateEvent': Failed to read the 'textFormats' property from 'TextFormatUpdateEventInit': Failed to convert value to 'TextFormat'.
+1
+4
+1
+0
+updateRangeStart,updateRangeEnd,text,selectionStart,selectionEnd
+== focus d
+focus@d
+== js st()
+hello brave world|17|17||d|#text0true|0|abc def
+== press !
+beforeinput@d insertText "!" true 1
+textupdate@EditContext "!",17,17,18,18,true,false,true,hello brave world!,18,18
+== js st()
+hello brave world!|18|18||d|#text0true|0|abc def
+== press a
+beforeinput@d insertText "a" true 1
+textupdate@EditContext "a",18,18,19,19,true,false,true,hello brave world!a,19,19
+== press A shift
+beforeinput@d insertText "A" true 1
+textupdate@EditContext "A",19,19,20,20,true,false,true,hello brave world!aA,20,20
+== press Backspace
+beforeinput@d deleteContentBackward null true 0
+textupdate@EditContext "",19,20,19,19,true,false,true,hello brave world!a,19,19
+== press Backspace ctrl
+beforeinput@d deleteWordBackward null true 0
+textupdate@EditContext "",18,19,18,18,true,false,true,hello brave world!,18,18
+== js st()
+hello brave world!|18|18||d|#text0true|0|abc def
+== press Delete
+beforeinput@d deleteContentForward null true 0
+== js ed.updateSelection(0,0)
+
+== press Delete
+beforeinput@d deleteContentForward null true 0
+textupdate@EditContext "",0,1,0,0,true,false,true,ello brave world!,0,0
+== press Delete ctrl
+beforeinput@d deleteWordForward null true 0
+textupdate@EditContext "",0,4,0,0,true,false,true, brave world!,0,0
+== press Enter
+beforeinput@d insertParagraph null true 1
+== press Enter shift
+beforeinput@d insertLineBreak null true 1
+== js st()
+ brave world!|0|0||d|#text0true|0|abc def
+== js ed.updateSelection(4,2)
+
+== press q
+beforeinput@d insertText "q" true 1
+textupdate@EditContext "q",2,4,3,3,true,false,true, bqve world!,3,3
+== js ed.updateText(0,99,"a👍🏽e\u0301.");ed.updateSelection(99,99)
+
+== press Backspace
+beforeinput@d deleteContentBackward null true 0
+textupdate@EditContext "",7,8,7,7,true,false,true,a👍🏽é,7,7
+== press Backspace
+beforeinput@d deleteContentBackward null true 0
+textupdate@EditContext "",5,7,5,5,true,false,true,a👍🏽,5,5
+== press Backspace
+beforeinput@d deleteContentBackward null true 0
+textupdate@EditContext "",1,5,1,1,true,false,true,a,1,1
+== press Backspace
+beforeinput@d deleteContentBackward null true 0
+textupdate@EditContext "",0,1,0,0,true,false,true,,0,0
+== press Backspace
+beforeinput@d deleteContentBackward null true 0
+== js ed.updateText(0,99,"one, two  three_4 é5 !");ed.updateSelection(99,99)
+
+== press Backspace ctrl
+beforeinput@d deleteWordBackward null true 0
+textupdate@EditContext "",18,22,18,18,true,false,true,one, two  three_4 ,18,18
+== press Backspace ctrl
+beforeinput@d deleteWordBackward null true 0
+textupdate@EditContext "",10,18,10,10,true,false,true,one, two  ,10,10
+== press Backspace ctrl
+beforeinput@d deleteWordBackward null true 0
+textupdate@EditContext "",5,10,5,5,true,false,true,one, ,5,5
+== press Backspace ctrl
+beforeinput@d deleteWordBackward null true 0
+textupdate@EditContext "",0,5,0,0,true,false,true,,0,0
+== js ed.updateSelection(0,0)
+
+== press Delete ctrl
+beforeinput@d deleteWordForward null true 0
+== press Delete ctrl
+beforeinput@d deleteWordForward null true 0
+== press b ctrl
+beforeinput@d formatBold null true 1
+== press i ctrl
+beforeinput@d formatItalic null true 1
+== press z ctrl
+beforeinput@d historyUndo null true 1
+== press y ctrl
+beforeinput@d historyRedo null true 1
+== press ArrowRight
+== press ArrowRight
+== js st()
+|0|0||d|#text2true|0|abc def
+== press End
+== js st()
+|0|0||d|#text3true|0|abc def
+== press a ctrl
+== js st()
+|0|0||d|#text3false|0|abc def
+== press ArrowLeft
+== js addEventListener("beforeinput",(e)=>e.preventDefault(),{once:true})
+
+== press k
+beforeinput@d insertText "k" true 1
+== js L.push(document.execCommand("insertText",false,"x"),document.execCommand("selectAll"),document.execCommand("bold"),document.queryCommandEnabled("insertText"),document.queryCommandEnabled("selectAll"),document.queryCommandState("bold"),document.queryCommandEnabled("undo"))
+false
+false
+false
+false
+false
+false
+false
+== js st()
+|0|0||d|#text0true|0|abc def
+== press ArrowDown
+== press PageDown
+== press End
+== js st();scrollTo(0,0)
+|0|0||d|#text3true|1141|abc def
+== focus c
+blur@d
+focus@c
+== js st()
+|0|0||c|none|0|abc def
+== press w
+beforeinput@c insertText "w" true 0
+textupdate@EditContext "w",0,0,1,1,true,false,true,w,1,1
+== press Enter
+beforeinput@c insertLineBreak null true 0
+== press Backspace
+beforeinput@c deleteContentBackward null true 0
+textupdate@EditContext "",0,1,0,0,true,false,true,,0,0
+== press Backspace
+beforeinput@c deleteContentBackward null true 0
+== press ArrowDown
+== press ArrowRight
+== js st();c.editContext=null;st()
+|0|0||c|none|0|abc def
+|0|0||c|#text0true|0|abc def
+blur@c
+== press v

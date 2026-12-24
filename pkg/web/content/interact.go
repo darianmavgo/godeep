@@ -662,7 +662,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			return res
 		}
 	}
-	if EditHost(focused) == focused {
+	if focused.EditContext || EditHost(focused) == focused {
 		p.keyArea(focused, ev, &res)
 	}
 	if isRange(focused) {
@@ -733,8 +733,10 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	left := minWait(p.bubbleTime(), p.goOnByItself())
 	imgs = imgs || had && p.bubble == nil
 	p.lookForIcon()
-	if p.Runtime == nil {
-		return imgs, left, false
+	if p.Runtime == nil { // a page without scripts
+		p.moving.stale = p.moving.stale || imgs
+		left = minWait(left, p.stepMoving())
+		return imgs || !p.motions.shown && p.moving.moved, left, false
 	}
 	if p.scrollY != p.tickScrollY {
 		p.seen.closed = true
@@ -773,7 +775,9 @@ drained:
 	p.stepMotions()
 	framesDirty, framesWait, framesWant := p.tickFrames()
 	playing := p.tickMedia()
+	movingWait := p.stepMoving()
 	dirty = p.takeDirty() || imgs || framesDirty
+	p.moving.stale = p.moving.stale || dirty
 	p.seen.stale = p.seen.stale || dirty || p.lastBox != p.seen.box
 	if p.seen.stale && p.watching() { // it is painted now, and looked at then
 		nextWait = 16 * time.Millisecond
@@ -787,6 +791,9 @@ drained:
 	}
 	if framesWait > 0 && !more {
 		nextWait = minWait(nextWait, framesWait)
+	}
+	if movingWait > 0 && !more {
+		nextWait = minWait(nextWait, movingWait)
 	}
 	if _, d := p.inMotion(); d > 0 && !more {
 		nextWait = minWait(nextWait, d)

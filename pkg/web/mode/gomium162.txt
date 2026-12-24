@@ -83,9 +83,8 @@ preference.generated.find_and_fill_with_gemini	none	made from other settings, no
 preference.generated.autofill.offers_and_loyalty_cards_enabled	none	made from other settings, not kept itself
 preference.payments.can_make_payment_enabled	none	Gomium fills in no forms and keeps no addresses or cards
 preference.autofill.gmail_otp_filling.enabled	=	Gomium fills in no forms and keeps no addresses or cards, which comes to the same
-preference.bookmark_bar.show_on_all_tabs	=	Gomium has no bookmark bar, which comes to the same
-preference.bookmark_bar.visibility_state	none	Gomium has no bookmark bar
-preference.bookmark_bar.show_tab_groups	none	Gomium has no bookmark bar
+preference.bookmark_bar.show_on_all_tabs	=	only preference.bookmark_bar.visibility_state counts, as in Chromium
+preference.bookmark_bar.show_tab_groups	none	Gomium has no tab groups
 preference.side_panel.is_right_aligned	none	Gomium has no side panel
 preference.side_panel.alignment_overrides	none	Gomium has no side panel
 preference.vertical_tabs.enabled	=	the tab strip has no such part, which comes to the same

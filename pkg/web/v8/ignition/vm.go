@@ -1381,6 +1381,11 @@ func templateObject(h Host, t *Template) V {
 
 var withInfo = &value.ScopeInfo{}
 
+// With is the scope of what is in a with statement for o, inside parent.
+func With(parent *value.Env, o V) *value.Env {
+	return &value.Env{Parent: parent, Info: withInfo, With: &o}
+}
+
 func globalLookup(ctx Ctx, h Host, name string) (v V, ok bool, err error) {
 	if c := h.Cells()[name]; c != nil {
 		if c.V.Kind() == value.KindHole {
@@ -1982,6 +1987,11 @@ func deleteProp(ctx Ctx, h Host, v V, key string, strict bool) (V, error) {
 	if err == nil && !ok && strict {
 		if o.Kind() == value.KindObject && o.Obj().ProxyData() != nil {
 			return V{}, Throw(h, "TypeError", "'deleteProperty' on proxy: trap returned falsish for property '%s'", KeyName(h, key))
+		}
+		if i, is := value.ParseIndex(key); is && o.Kind() == value.KindObject && o.Obj().Exotic {
+			if l := legacyOf(o.Obj()); l != nil {
+				return V{}, Throw(h, "TypeError", "Failed to delete an indexed property [%d] from '%s': Index property deleter is not supported.", i, l.Iface)
+			}
 		}
 		d := Describe(o)
 		if o.Kind() == value.KindArray {

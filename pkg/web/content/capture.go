@@ -68,6 +68,12 @@ func (c *captures) get(id string) *capture {
 	return c.byID[id]
 }
 
+func (c *captures) any() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.byID) > 0
+}
+
 // stop closes every device: the page goes.
 func (c *captures) stop() {
 	c.mu.Lock()

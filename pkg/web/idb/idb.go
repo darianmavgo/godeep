@@ -151,6 +151,18 @@ type Hub struct {
 	txs   map[int]*tx
 }
 
+// Busy reports whether a transaction of owner goes on.
+func (h *Hub) Busy(owner any) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, t := range h.txs {
+		if t.conn.owner == owner {
+			return true
+		}
+	}
+	return false
+}
+
 // New makes a hub that keeps its databases with save, or only in memory if that
 // is nil.
 func New(save Saver) *Hub {

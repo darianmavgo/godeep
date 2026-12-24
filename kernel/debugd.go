@@ -77,6 +77,7 @@ type DebugRecorder struct {
 	mu        sync.Mutex
 	host      string
 	bootDir   string
+	inMemory  bool // bootDir is not on the disk
 	textBuf   []byte
 	photoIdx  int
 	videoSeg  int
@@ -196,7 +197,8 @@ func (d *DebugRecorder) openWritable(ctx context.Context) vfs.Writable {
 	w := v.(vfs.Writable)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.bootDir == "" {
+	if d.bootDir == "" || d.inMemory && !isStandIn(v) { // the disk has come up since
+		d.inMemory = isStandIn(v)
 		d.bootDir = d.initBootDir(w)
 	}
 	return w

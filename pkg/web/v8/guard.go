@@ -78,6 +78,15 @@ func (iso *Isolate) Guard(f *value.Function, s *Signature, check V) bool {
 	return true
 }
 
+// FromHost reports whether what runs now was called by a host script.
+func (iso *Isolate) FromHost() bool {
+	c := iso.top
+	for c != nil && c.Fn.Bytecode == nil { // such as call and apply
+		c = c.Up
+	}
+	return c != nil && c.Fn.Bytecode.(*ignition.BytecodeArray).Internal()
+}
+
 // signature returns what to check a call of fn against, or nil if the caller is
 // not a script of the page.
 func (iso *Isolate) signature(fn *value.Function, this V) *Signature {

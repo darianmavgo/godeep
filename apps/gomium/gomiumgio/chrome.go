@@ -441,6 +441,9 @@ func (m *menuState) step(from, by int) {
 // onMac is whether shortcuts have the Command key, and menus a Mac's capitals.
 const onMac = key.ModShortcut == key.ModCommand
 
+// historyKeys are historyKey, for a menu.
+var historyKeys = "Ctrl+" + string(historyKey.Name)
+
 func keysText(keys string) string {
 	if onMac {
 		keys = strings.Replace(keys, "Ctrl+", "Cmd+", 1)
@@ -481,15 +484,15 @@ func (w *Window) menuEvents(gtx layout.Context) {
 	if t.accountBtn.Clicked(gtx) {
 		w.menu.show(image.Pt(-gtx.Dp(44), gtx.Dp(stripH+barH-4)), 260, []menuItem{
 			{label: "Sign in to Google", act: func(layout.Context) { w.openTab("https://accounts.google.com/", true) }},
-			{label: "Bookmarks", keys: "Ctrl+Shift+B", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
-			{label: "History", keys: "Ctrl+Y", act: func(layout.Context) { t.navigate(HistoryURL, true) }},
+			{label: "Bookmarks", keys: "Ctrl+Shift+O", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
+			{label: "History", keys: historyKeys, act: func(layout.Context) { t.navigate(HistoryURL, true) }},
 		})
 	}
 	if t.menuBtn.Clicked(gtx) {
 		items := []menuItem{
 			{label: "New tab", keys: "Ctrl+T", act: w.newTab},
-			{label: "History", keys: "Ctrl+Y", line: true, act: func(layout.Context) { t.navigate(HistoryURL, true) }},
-			{label: "Bookmarks", keys: "Ctrl+Shift+B", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
+			{label: "History", keys: historyKeys, line: true, act: func(layout.Context) { t.navigate(HistoryURL, true) }},
+			{label: "Bookmarks", keys: "Ctrl+Shift+O", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
 			{label: "Zoom in", keys: "Ctrl++", line: true, act: func(layout.Context) { t.ZoomIn() }},
 			{label: "Zoom out", keys: "Ctrl+-", act: func(layout.Context) { t.ZoomOut() }},
 			{label: "Find…", keys: "Ctrl+F", line: true, act: t.OpenFind},

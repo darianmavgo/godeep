@@ -151,11 +151,27 @@ them, with the controls that do something in Gomium and no others
 - Continue where you left off keeps the addresses of the tabs of one window, not their history,
   scroll places or forms, and only from when it is chosen.
 
+## Bookmarks bar
+
+Under the toolbar, as Chromium 162 shows it (`chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc`,
+here `apps/gomium/gomiumgio/bookmarkbar.go`). The row `preference.bookmark_bar.visibility_state`
+says when: always, only on the new tab page and if there are bookmarks (Chromium's default), or
+never; Appearance has the control, Ctrl+Shift+B switches between always and never. The page of
+all bookmarks has Chromium's Ctrl+Shift+O, the history Ctrl+H (Cmd+Y on a Mac). Not the same:
+
+- No folders, so no "All Bookmarks" button either; the bookmarks are in the order they were made.
+- Nothing can be dragged. The menu of a bookmark has Open in new tab, Copy, Delete and
+  Bookmark manager; the bar itself has no menu.
+- No tab groups and no Apps button, which Chromium hides by default as well.
+- Chromium hides the bar for good after it was there on 15 days without a click
+  (`BookmarkBarController::MaybeUpdateAutoRemovalPrefs`); Gomium never does.
+- An icon is there once the site has been visited in Gomium; before, it is the globe.
+
 ## Missing in Gomium
 
 What `chrome://settings` may change in Chromium 162 on Windows
 (`chrome/browser/extensions/api/settings_private/prefs_util.cc`) and Gomium has no
-switch for: 197 settings of 206. All are rows of the settings table, named `preference.` and the
+switch for: 196 settings of 206. All are rows of the settings table, named `preference.` and the
 path of Chromium's preference, each with its default, the file that registers it and
 why Gomium doesn't use it yet:
 

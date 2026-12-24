@@ -13,14 +13,16 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
+	"godeep/apps/sh"
+	"godeep/apps/wasm"
 	macdocs "godeep/docs/mac"
+	"godeep/fs/memfs"
 	"godeep/kernel/block"
 	"godeep/kernel/dev"
 	"godeep/kernel/fdt"
 	"godeep/kernel/klog"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
-	"godeep/apps/wasm"
 	"godeep/pkg/machw"
 	"godeep/pkg/settings"
 	"godeep/pkg/sqlvfs"
@@ -97,6 +99,35 @@ func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
 			}
 		}
 	}})
+}
+
+// dataWait is how long the boot waits for the disk with GODEEPDATA (the Mac's is
+// there 0.1 s after the start). What starts later reads its settings from it.
+const dataWait = 500 * time.Millisecond
+
+// standIn is the volume in memory that has GODEEPDATA's name until the disk is up.
+type standIn struct{ *memfs.FS }
+
+func isStandIn(v vfs.Volume) bool { _, ok := v.(standIn); return ok }
+
+var errNoDisk = errors.New("the disk isn't there yet")
+
+// waitLabeled is mountLabeled, and waits for a disk whose driver is starting.
+func waitLabeled(ctx context.Context, mgr *dev.Manager, fs *vfs.NS, label string, most time.Duration) bool {
+	for end := time.Now().Add(most); ; {
+		pending, _ := sh.StorageBootState(mgr)
+		if mountLabeled(ctx, mgr, fs, label, nil) {
+			return true
+		}
+		if !pending || time.Now().After(end) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 }
 
 // mountLabeled finds a partition with the given volume label or friendly name

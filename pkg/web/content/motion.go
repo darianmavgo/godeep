@@ -22,6 +22,7 @@ type motions struct {
 	of     map[mover][]*motion // those in run, by element
 	moving map[mover][]string  // the animations of each element that has some
 	follow following           // those that go as something is scrolled
+	lined  bool                // a script has had one do that
 
 	seq   int               // the last number that a motion got
 	parts []image.Rectangle // what has moved since TakeMoved
@@ -68,6 +69,9 @@ type motion struct {
 // ShowMotion makes the page show its transitions and animations as they move.
 // It must be ticked then.
 func (p *Page) ShowMotion() {
+	if p != nil && !p.moving.live { // also when less is to move: Chromium does the same
+		p.moving.live, p.moving.stale = true, true
+	}
 	if p == nil || p.motions.shown || css.ReducedMotion() {
 		return
 	}
