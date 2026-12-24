@@ -38,7 +38,8 @@ func isImportMap(n *dom.Node) bool {
 	return n.Tag == "script" && strings.EqualFold(strings.TrimSpace(n.Get("type")), "importmap")
 }
 
-// addImportMap takes in the import map of the script element s; dynamic: a script made it.
+// addImportMap takes in the import map of the script element s. dynamic: a script
+// made that.
 func (p *Page) addImportMap(s *dom.Node, dynamic bool) {
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
 	fails := func(kind, why string) {

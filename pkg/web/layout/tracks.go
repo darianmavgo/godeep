@@ -1,6 +1,10 @@
 package layout
 
-import "strings"
+import (
+	"strings"
+
+	"godeep/pkg/web/css"
+)
 
 // aligned is the alignment how for something that free is left over around.
 // A safe one keeps to the start if that is less than nothing.
@@ -122,4 +126,13 @@ func (e *engine) stretchTracks(b *Box, by float64) {
 func (p *gridPlaced) turn() {
 	p.rowStart, p.colStart = p.colStart, p.rowStart
 	p.rowSpan, p.colSpan = p.colSpan, p.rowSpan
+}
+
+// own is the style that b was given itself, or nil: a box around bare text
+// has the style of its parent, whose margins and place aren't those of the text.
+func own(b *Box) *css.Style {
+	if b.Anon {
+		return nil
+	}
+	return b.Style
 }

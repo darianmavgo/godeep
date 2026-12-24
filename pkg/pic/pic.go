@@ -1,9 +1,27 @@
-package skia
+// Package pic decodes pictures for the desktop and the browser alike.
+package pic
 
 import (
+	"bytes"
 	"image"
 	"math"
+
+	"golang.org/x/image/webp"
 )
+
+// Decode is image.Decode with the right colors for WebP. It names the decoder
+// for those files itself, because others may be registered for them too.
+func Decode(b []byte) (image.Image, string, error) {
+	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WEBP" {
+		return image.Decode(bytes.NewReader(b))
+	}
+	img, err := webp.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, "", err
+	}
+	widen(img)
+	return img, "webp", nil
+}
 
 // fullLuma and fullChroma take the colors of video, which end at 16 and 235 or
 // 240, to those of JPEG, which use all values.
@@ -15,10 +33,10 @@ var fullLuma, fullChroma = func() (y, c [256]uint8) {
 	return y, c
 }()
 
-// widenWebP corrects a picture that x/image/webp has just decoded. Lossy WebP
+// widen corrects a picture that x/image/webp has just decoded. Lossy WebP
 // files hold colors as video does, but the decoder gives them out as if they
 // were those of a JPEG, which makes white gray and black pale.
-func widenWebP(img image.Image) {
+func widen(img image.Image) {
 	var p *image.YCbCr
 	switch img := img.(type) {
 	case *image.YCbCr:
