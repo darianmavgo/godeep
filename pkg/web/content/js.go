@@ -87,6 +87,10 @@ func (p *Page) AddConsole(level, text string) {
 	if p == nil {
 		return
 	}
+	if p.boss != nil {
+		p.boss.AddConsole(level, text)
+		return
+	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
 	p.nextConsoleID++
@@ -105,6 +109,10 @@ func (p *Page) AddConsole(level, text string) {
 // AddNetwork appends a network request entry and bumps DevToolsRev.
 func (p *Page) AddNetwork(e NetworkEntry) {
 	if p == nil {
+		return
+	}
+	if p.boss != nil {
+		p.boss.AddNetwork(e)
 		return
 	}
 	p.devtoolsMu.Lock()
@@ -373,6 +381,11 @@ func (p *Page) Close() error {
 	}
 	p.stopAsyncImages()
 	p.closeFrames()
+	p.closeWorkers()
+	if p.ports != nil {
+		p.ports.leave(p)
+	}
+	p.inbox.close()
 	if p.win != nil {
 		p.win.leave(p)
 	}
@@ -473,6 +486,7 @@ func (p *Page) EnsureJS() error {
 		p.Runtime = nil
 		return err
 	}
+	p.inbox.start(p, rt)
 	if p.hidden {
 		_, _ = rt.Call("__setHidden", true, false)
 	}
@@ -2360,6 +2374,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "sw":
 		return p.handleSWOp(a[1:])
+	case "worker":
+		return p.workerHost(a[1:])
+	case "port":
+		return p.portHost(a[1:])
 	case "wsOpen":
 		if len(a) >= 3 {
 			id := toIntAny(a[1])

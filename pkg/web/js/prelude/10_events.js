@@ -376,7 +376,7 @@
             this.addEventListener(type, function (ev) {
               const f = el[H][type];
               if (!f) return;
-              const r = type === "error" && ev instanceof g.ErrorEvent
+              const r = type === "error" && el === g && ev instanceof g.ErrorEvent
                 ? f.call(this, ev.message, ev.filename, ev.lineno, ev.colno, ev.error)
                 : f.call(this, ev);
               if (r === false && type !== "beforeunload") ev.preventDefault();

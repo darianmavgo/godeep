@@ -1,0 +1,447 @@
+package content
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
+	"godeep/pkg/web/raster"
+)
+
+// worker is a Worker or a SharedWorker: a runtime of its own on a goroutine of
+// its own, which has what scripts of a page have without the document. That
+// runtime belongs to a Page that is never shown. prelude/42_worker.js has the
+// two script sides.
+type worker struct {
+	shared bool
+	name   string
+	module bool
+	url    string // after redirects
+	hub    *portHub
+	key    string // in hub.shared
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu     sync.Mutex
+	rt     *js.Runtime
+	sub    *Page         // set once it runs
+	early  []func(*Page) // for it, until then
+	users  map[*Page]int // the pages that have it, and its id there
+	ended  bool
+	closed bool // by its own script; of its goroutine only
+}
+
+// workerSource is what a page asks for.
+type workerSource struct {
+	kind, url, source string
+	have              bool // source is the script, else it is to be fetched
+	module            bool
+	name, credentials string
+}
+
+const maxWorkers = 64 // of a page
+
+// startWorker begins a worker of p, or joins a shared one, and gives its id.
+func (p *Page) startWorker(s workerSource) int {
+	p.lastWorker++
+	id := p.lastWorker
+	hub := p.hub()
+	if p.workers == nil {
+		p.workers = map[int]*worker{}
+	}
+	if len(p.workers) >= maxWorkers {
+		p.post(func() { p.workerFailed(id) })
+		return id
+	}
+	w := &worker{shared: s.kind == "shared", name: s.name, module: s.module, url: s.url, hub: hub, users: map[*Page]int{p: id}}
+	if w.shared {
+		w.key = p.origin + "\n" + s.url + "\n" + s.name
+		hub.mu.Lock()
+		if old := hub.shared[w.key]; old != nil {
+			old.mu.Lock()
+			if !old.ended {
+				old.users[p] = id
+				old.mu.Unlock()
+				hub.mu.Unlock()
+				p.workers[id] = old
+				return id
+			}
+			old.mu.Unlock()
+		}
+		hub.shared[w.key] = w
+		hub.mu.Unlock()
+	}
+	if p.broadcast == nil {
+		p.broadcast = NewBroadcastBus()
+		p.broadcast.Register(p)
+	}
+	w.ctx, w.cancel = context.WithCancel(p.ctxOrBG())
+	p.workers[id] = w
+	sub := p.workerPage(w)
+	req := fetch.Request{Method: http.MethodGet, URL: s.url, Mode: "same-origin", Dest: "worker", InitiatorOrigin: p.initiator(), Header: http.Header{}}
+	if w.shared {
+		req.Dest = "sharedworker"
+	}
+	if s.module {
+		req.Credentials = s.credentials
+	}
+	if u, err := url.Parse(s.url); err == nil {
+		if ref := p.referrerFor(u); ref != "" {
+			req.Header.Set("Referer", ref)
+		}
+	}
+	rt := p.Runtime
+	rt.Begin()
+	p.spawn(func(context.Context) {
+		loaded := sync.OnceFunc(func() { p.post(rt.Done) })
+		defer loaded()
+		defer w.end()
+		src := s.source
+		if !s.have {
+			var err error
+			if src, err = w.fetch(p, req); err != nil {
+				if w.ctx.Err() == nil {
+					p.AddConsole("error", fmt.Sprintf("Failed to load the worker script %s: %v", s.url, err))
+				}
+				w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
+				return
+			}
+		}
+		if err := w.run(sub, src, loaded); err != nil && w.ctx.Err() == nil {
+			p.AddConsole("error", "worker: "+err.Error())
+		}
+	})
+	return id
+}
+
+// workerPage is the page that w runs in.
+func (p *Page) workerPage(w *worker) *Page {
+	sub := &Page{
+		opened: time.Now(), URL: w.url, fonts: skia.NewFonts(), fetcher: p.fetcher, store: p.store,
+		broadcast: p.broadcast, origin: p.origin, opaque: p.opaque, viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio,
+		wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet, spawn: p.spawn, ctx: w.ctx,
+		top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
+	}
+	if strings.HasPrefix(w.url, "data:") {
+		sub.origin, sub.opaque = "", true
+	}
+	return sub
+}
+
+// fetch gets the script of w.
+func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
+	if strings.HasPrefix(req.URL, "data:") {
+		b, err := decodeData(req.URL)
+		return string(b), err
+	}
+	if p.fetcher == nil || strings.HasPrefix(req.URL, "blob:") {
+		return "", errors.New("there is nothing at this address")
+	}
+	ctx, cancel := context.WithTimeout(p.withTop(w.ctx), scriptTimeout)
+	defer cancel()
+	res, err := p.fetcher.Do(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	if !isScriptType(res.Header) {
+		return "", fmt.Errorf("its type is %q", res.Header.Get("Content-Type"))
+	}
+	if res.URL != "" {
+		if a, err := url.Parse(res.URL); err == nil && p.origin != "" && fetch.Origin(a) != p.origin {
+			return "", errors.New("it leads to another origin")
+		}
+		w.url = withFragmentOf(res.URL, req.URL)
+	}
+	return string(res.Body), nil
+}
+
+// withFragmentOf gives to the fragment that from has.
+func withFragmentOf(to, from string) string {
+	if _, f, ok := strings.Cut(from, "#"); ok && !strings.Contains(to, "#") {
+		return to + "#" + f
+	}
+	return to
+}
+
+// isScriptType reports whether an answer may be a script of a worker.
+func isScriptType(h http.Header) bool {
+	t, _, _ := mime.ParseMediaType(h.Get("Content-Type"))
+	switch t {
+	case "text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript", "application/x-ecmascript",
+		"text/x-javascript", "text/x-ecmascript", "text/jscript", "text/livescript":
+		return true
+	}
+	return strings.HasPrefix(t, "text/javascript1.")
+}
+
+// run runs w until it ends. loaded is called once its script has run.
+func (w *worker) run(sub *Page, src string, loaded func()) error {
+	defer func() {
+		w.end()
+		_ = sub.Close()
+	}()
+	sub.URL = w.url
+	sub.Base, _ = url.Parse(w.url)
+	var err error
+	if sub.Doc, err = dom.ParseString(""); err != nil {
+		return err
+	}
+	sub.docNow()
+	if err := sub.EnsureJS(); err != nil {
+		return err
+	}
+	rt := sub.Runtime
+	rt.TaskTimeout = 0 // terminate ends it
+	rt.DocumentURL = w.url
+	w.mu.Lock()
+	w.rt = rt
+	gone := w.ended
+	w.mu.Unlock()
+	if gone {
+		return nil
+	}
+	kind, typ := "dedicated", "classic"
+	if w.shared {
+		kind = "shared"
+	}
+	if w.module {
+		typ = "module"
+	}
+	if _, err := rt.Call("__becomeWorker", kind, w.name, w.url, typ); err != nil {
+		return err
+	}
+	sub.ensureModuleLoader()
+	src = strings.TrimPrefix(src, "\uFEFF")
+	if w.module {
+		_ = rt.EvalModule(src, w.url) // the runtime reports what goes wrong
+	} else {
+		_ = rt.Eval(src, w.url)
+	}
+	w.mu.Lock()
+	early := w.early
+	w.sub, w.early = sub, nil
+	for _, fn := range early {
+		sub.post(func() { fn(sub) })
+	}
+	w.mu.Unlock()
+	loaded()
+	const frame = time.Second / 60
+	drawn := time.Now()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for !w.closed && w.ctx.Err() == nil {
+		wait := time.Hour
+		if d, ok := rt.NextTimer(); ok {
+			wait = d
+		}
+		if rt.WantsFrame() {
+			wait = min(wait, max(0, frame-time.Since(drawn)))
+		}
+		timer.Reset(wait)
+		select {
+		case <-w.ctx.Done():
+			return nil
+		case fn := <-rt.Posted():
+			rt.RunPosted(fn)
+		case <-timer.C:
+		}
+		if w.closed {
+			break
+		}
+		due := rt.WantsFrame() && time.Since(drawn) >= frame
+		if due {
+			drawn = time.Now()
+		}
+		rt.Tick(due)
+	}
+	return nil
+}
+
+// tell has fn run on w's goroutine once its script has run.
+func (w *worker) tell(fn func(*Page)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case w.ended:
+	case w.sub == nil:
+		w.early = append(w.early, fn)
+	default:
+		sub := w.sub
+		sub.post(func() { fn(sub) })
+	}
+}
+
+// end stops w, whatever its script is doing.
+func (w *worker) end() {
+	w.mu.Lock()
+	was := w.ended
+	w.ended, w.early = true, nil
+	rt := w.rt
+	w.mu.Unlock()
+	if was {
+		return
+	}
+	w.cancel()
+	if rt != nil {
+		rt.Stop()
+	}
+	if w.shared {
+		w.hub.mu.Lock()
+		if w.hub.shared[w.key] == w {
+			delete(w.hub.shared, w.key)
+		}
+		w.hub.mu.Unlock()
+	}
+	w.each(func(p *Page, id int) {
+		p.post(func() {
+			delete(p.workers, id)
+			_, _ = p.Runtime.Call("__workerGone", id)
+		})
+	})
+}
+
+// each calls f for the pages that have w.
+func (w *worker) each(f func(p *Page, id int)) {
+	w.mu.Lock()
+	users := make(map[*Page]int, len(w.users))
+	for p, id := range w.users {
+		users[p] = id
+	}
+	w.mu.Unlock()
+	for p, id := range users {
+		f(p, id)
+	}
+}
+
+func (p *Page) workerFailed(id int) { _, _ = p.Runtime.Call("__workerErr", id, nil, "", 0, 0) }
+
+// closeWorkers ends the workers that only p has.
+func (p *Page) closeWorkers() {
+	for _, w := range p.workers {
+		w.mu.Lock()
+		delete(w.users, p)
+		last := len(w.users) == 0
+		w.mu.Unlock()
+		if last {
+			w.end()
+		}
+	}
+	p.workers = nil
+}
+
+// workerHost is what scripts ask about workers.
+func (p *Page) workerHost(a []any) (any, error) {
+	str := func(i int) string {
+		if i < len(a) && a[i] != nil {
+			return fmt.Sprint(a[i])
+		}
+		return ""
+	}
+	num := func(i int) int {
+		if i < len(a) {
+			return toIntAny(a[i])
+		}
+		return 0
+	}
+	switch str(0) {
+	case "start":
+		return p.startWorker(workerSource{kind: str(1), url: str(2), source: str(3), have: len(a) > 4 && a[4] == true, module: str(5) == "module", name: str(6), credentials: str(7)}), nil
+	case "post":
+		if w := p.workers[num(1)]; w != nil {
+			m, rt := str(2), p.Runtime
+			rt.Begin()
+			w.tell(func(sub *Page) {
+				_, _ = sub.Runtime.Call("__toWorker", m)
+				p.post(rt.Done)
+			})
+		}
+	case "connect":
+		if w := p.workers[num(1)]; w != nil {
+			port := num(2)
+			w.tell(func(sub *Page) { _, _ = sub.Runtime.Call("__connect", port) })
+		}
+	case "end":
+		if w := p.workers[num(1)]; w != nil {
+			delete(p.workers, num(1))
+			w.end()
+		}
+	case "complain":
+		p.AddConsole("error", fmt.Sprintf("%s (%s:%d)", str(1), str(2), num(3)))
+
+	// The rest is asked inside a worker.
+	case "tell":
+		if w := p.self; w != nil {
+			m := str(1)
+			w.each(func(p *Page, id int) {
+				p.post(func() { _, _ = p.Runtime.Call("__workerMsg", id, m) })
+			})
+		}
+	case "error":
+		if w := p.self; w != nil {
+			msg, file, line, col := str(1), str(2), num(3), num(4)
+			w.each(func(p *Page, id int) {
+				p.post(func() { _, _ = p.Runtime.Call("__workerErr", id, msg, file, line, col) })
+			})
+			return true, nil
+		}
+	case "inside":
+		return p.self != nil, nil
+	case "close":
+		if p.self != nil {
+			p.self.closed = true
+		}
+	case "import":
+		return p.importScript(str(1))
+	}
+	return nil, nil
+}
+
+// importScript gets a script for importScripts, or nil.
+func (p *Page) importScript(ref string) (any, error) {
+	if strings.HasPrefix(ref, "data:") {
+		b, err := decodeData(ref)
+		if err != nil {
+			return nil, nil
+		}
+		return string(b), nil
+	}
+	u, err := url.Parse(ref)
+	if err != nil || p.fetcher == nil {
+		return nil, nil
+	}
+	h := http.Header{}
+	if r := p.referrerFor(u); r != "" {
+		h.Set("Referer", r)
+	}
+	ctx, cancel := context.WithTimeout(p.withTop(p.ctxOrBG()), scriptTimeout)
+	defer cancel()
+	begun := time.Now()
+	res, err := p.fetcher.Do(ctx, fetch.Request{Method: http.MethodGet, URL: ref, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: h})
+	e := NetworkEntry{Kind: "script", Method: http.MethodGet, URL: ref, DurationMS: time.Since(begun).Milliseconds()}
+	if res != nil {
+		e.Status, e.Bytes = res.StatusCode, len(res.Body)
+	}
+	if err != nil {
+		e.Error = err.Error()
+	}
+	p.AddNetwork(e)
+	if err != nil || !isScriptType(res.Header) {
+		return nil, nil
+	}
+	if fetch.Origin(u) != p.origin {
+		if p.Runtime.Muted == nil {
+			p.Runtime.Muted = map[string]bool{}
+		}
+		p.Runtime.Muted[ref] = true
+	}
+	return strings.TrimPrefix(string(res.Body), "\uFEFF"), nil
+}

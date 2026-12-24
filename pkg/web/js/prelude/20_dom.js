@@ -1673,12 +1673,12 @@
   function iframeAddEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.addEventListener(type, fn, opts); }
   function iframeRemoveEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.removeEventListener(type, fn, opts); }
   function iframeDispatchEvent(ev) { const et = iframeETs.get(this); return et ? et.dispatchEvent(ev) : false; }
-  function iframePostMessage(data, targetOrigin) {
+  function iframePostMessage(data, targetOrigin, transfer) {
     const targetWin = this;
     if (typeof __host === "function" && targetWin.frameElement) {
-      let json;
-      try { json = JSON.stringify(data === undefined ? null : data); } catch (_) { json = JSON.stringify(String(data)); }
-      const to = targetOrigin !== null && typeof targetOrigin === "object" ? targetOrigin.targetOrigin : targetOrigin;
+      let to = targetOrigin;
+      if (to !== null && typeof to === "object") { transfer = to.transfer; to = to.targetOrigin; }
+      const json = _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer);
       if (__host("framePost", idOf(targetWin.frameElement), json, String(to ?? "/")) === true) return;
     }
     const ev = new MessageEvent("message", { data, origin: g.location ? g.location.origin : "", source: g });
@@ -3165,10 +3165,7 @@
   };
   _int.__deliverIframeMessage = (id, dataJSON, origin) => {
     const el = wrap(id);
-    let d = null;
-    try { d = JSON.parse(dataJSON); } catch (_) {}
-    const ev = new MessageEvent("message", { data: d, origin, source: el ? el.contentWindow : null });
-    g.dispatchEvent(ev);
+    g.dispatchEvent(_int.__unpack(dataJSON, { origin, source: el ? el.contentWindow : null }));
   };
   _int.__interactHover = (oldId, newId, initJSON) => {
     const init = JSON.parse(initJSON);

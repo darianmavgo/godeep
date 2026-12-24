@@ -673,7 +673,7 @@
   Object.defineProperty(g, "location", {
     get: function location() { return pageLocation; },
     set: function location(v) { pageLocation.href = v; },
-    enumerable: true, configurable: false,
+    enumerable: true, configurable: host("worker", "inside") === true,
   });
   if (_int.__navTimingEntry && _int.__navTimingEntry._e) _int.__navTimingEntry._e.name = g.location.href;
   define(g, "origin", g.location.origin);
@@ -2428,66 +2428,10 @@
   define(g, "ReportingObserver", ReportingObserver);
 
   // ---- Messaging / Channels / Workers -------------------------------------
-  class MessagePort extends EventTarget {
-    constructor() { super(); this._other = null; }
-    postMessage(data) {
-      const target = this._other;
-      if (target) setTimeout(() => target.dispatchEvent(new MessageEvent("message", { data })), 0);
-    }
-    start() {} close() { this._other = null; }
-  }
-  _int.__defineHandlers(MessagePort.prototype, ["onmessage", "onmessageerror"]);
-  class MessageChannel {
-    constructor() {
-      this.port1 = new MessagePort();
-      this.port2 = new MessagePort();
-      this.port1._other = this.port2;
-      this.port2._other = this.port1;
-    }
-  }
-  const __bcChannels = new Set();
-  class BroadcastChannel extends EventTarget {
-    constructor(name) {
-      super();
-      this.name = String(name);
-      this._closed = false;
-      __bcChannels.add(this);
-    }
-    postMessage(data) {
-      if (this._closed) throw new DOMException("Channel is closed", "InvalidStateError");
-      let serialized = "null";
-      try { serialized = JSON.stringify(data === undefined ? null : data); } catch (_) { serialized = JSON.stringify(String(data)); }
-      const origin = g.location ? g.location.origin : "";
-      for (const ch of Array.from(__bcChannels)) {
-        if (ch !== this && !ch._closed && ch.name === this.name) {
-          let clone = null;
-          try { clone = JSON.parse(serialized); } catch (_) {}
-          setTimeout(() => {
-            if (!ch._closed) ch.dispatchEvent(new MessageEvent("message", { data: clone, origin }));
-          }, 0);
-        }
-      }
-      host("bcPost", this.name, serialized);
-    }
-    close() {
-      this._closed = true;
-      __bcChannels.delete(this);
-    }
-  }
-  _int.__defineHandlers(BroadcastChannel.prototype, ["onmessage", "onmessageerror"]);
-  define(_int, "__bcDeliver", (name, dataJSON, origin) => {
-    for (const ch of Array.from(__bcChannels)) {
-      if (!ch._closed && ch.name === String(name)) {
-        let data = null;
-        try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
-        ch.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || "") }));
-      }
-    }
-  });
+  // MessagePort, MessageChannel, BroadcastChannel, workers and postMessage are in
+  // 42_worker.js.
   define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
-    let data = null;
-    try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
-    g.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
+    g.dispatchEvent(_int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
   });
   // ---- Other windows: what window.open, opener and MessageEvent.source give.
   // Their pages run elsewhere, so what is on the page's own site there can be
@@ -2545,17 +2489,15 @@
     };
     const can = {
       __proto__: null,
-      postMessage(data, to) {
+      postMessage(data, to, transfer) {
         if (!arguments.length) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
-        if (to && typeof to === "object" && !Array.isArray(to)) to = to.targetOrigin;
+        if (to && typeof to === "object" && !Array.isArray(to)) { transfer = to.transfer; to = to.targetOrigin; }
         to = to === undefined ? "/" : String(to);
         if (to === "/") to = g.location.origin;
         else if (to !== "*") {
           try { to = new URL(to).origin; } catch (_) { throw new DOMException("Failed to execute 'postMessage' on 'Window': Invalid target origin '" + to + "' in a call to 'postMessage'.", "SyntaxError"); }
         }
-        let s = "null";
-        try { s = JSON.stringify(data === undefined ? null : data); } catch (_) { s = JSON.stringify(String(data)); }
-        host("windowPost", id, s, to);
+        host("windowPost", id, _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer), to);
       },
       close() { host("windowClose", id); },
       focus() { host("windowShow", id); },
@@ -2597,23 +2539,11 @@
     set(v) { Object.defineProperty(g, "opener", { value: v, writable: true, configurable: true, enumerable: true }); },
     configurable: true, enumerable: true,
   });
-  class Worker extends EventTarget {
-    constructor(url) { super(); this._url = String(url); }
-    postMessage() {} terminate() {}
-  }
-  define(g, "MessagePort", MessagePort);
-  define(g, "MessageChannel", MessageChannel);
-  define(g, "BroadcastChannel", BroadcastChannel);
-  define(g, "Worker", Worker);
-  define(g, "postMessage", (data, targetOrigin) => {
-    setTimeout(() => g.dispatchEvent(new MessageEvent("message", { data, origin: targetOrigin || g.location.origin, source: g })), 0);
-  });
   if (host("hasParent")) {
     const parentWin = {
-      postMessage(data, targetOrigin) {
-        let serialized = "null";
-        try { serialized = JSON.stringify(data === undefined ? null : data); } catch (_) { serialized = JSON.stringify(String(data)); }
-        host("parentPostMessage", serialized, String(targetOrigin || "*"));
+      postMessage(data, targetOrigin, transfer) {
+        if (targetOrigin && typeof targetOrigin === "object") { transfer = targetOrigin.transfer; targetOrigin = targetOrigin.targetOrigin; }
+        host("parentPostMessage", _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer), String(targetOrigin || "*"));
       },
     };
     const front = () => _int.__front(parentWin, { __proto__: null, postMessage: parentWin.postMessage });

@@ -8,7 +8,6 @@
   const define = _int.__define;
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
   const { bufToBytes, bytesToB64, b64ToBytes, objectURLs } = _int.__bytes;
-  delete _int.__bytes;
 
   const noop = () => {};
   const quiet = (p) => { p.then(noop, noop); return p; }; // its rejection is reported elsewhere too

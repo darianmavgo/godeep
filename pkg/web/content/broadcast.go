@@ -49,18 +49,14 @@ func (b *BroadcastBus) Post(sender *Page, origin, name, dataJSON string) {
 	b.mu.RLock()
 	targets := make([]*Page, 0, len(b.pages))
 	for p := range b.pages {
-		if p != sender && strings.EqualFold(p.origin, origin) && p.Runtime != nil {
+		if p != sender && strings.EqualFold(p.origin, origin) {
 			targets = append(targets, p)
 		}
 	}
 	b.mu.RUnlock()
 	for _, target := range targets {
-		rt := target.Runtime
-		if rt == nil {
-			continue
-		}
-		rt.Post(func() {
-			_, _ = rt.Call("__bcDeliver", name, dataJSON, origin)
+		target.post(func() {
+			_, _ = target.Runtime.Call("__bcDeliver", name, dataJSON, origin)
 		})
 	}
 }
