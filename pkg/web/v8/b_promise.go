@@ -115,11 +115,10 @@ func (iso *Isolate) UnhandledRejection() (V, bool) {
 }
 
 // Rejections returns the promises that were rejected since the last call and
-// still have no handler, and those of earlier calls that got one since.
+// still have no handler, and those that got one after they were Told.
 func (iso *Isolate) Rejections() (unhandled, handled []*value.JSPromise) {
 	for _, p := range iso.rejected {
 		if !p.Handled {
-			p.Told = true
 			unhandled = append(unhandled, p)
 		}
 	}

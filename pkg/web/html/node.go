@@ -61,6 +61,10 @@ type Node struct {
 	Copy   any
 	CopyIn *Node
 	Copied int
+
+	// Line and Col are where the text of a script of the document begins: the
+	// line ends before it, and the UTF-16 units before it in its line.
+	Line, Col int32
 }
 
 // InsertBefore inserts newChild as a child of n, immediately before oldChild

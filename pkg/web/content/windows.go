@@ -417,9 +417,10 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 			}
 			w.ws.ask(WindowAsk{Do: WindowGo, Window: w.tab, URL: to, Post: post, From: from})
 		} else if post != nil {
+			post.InPlace = p.inPlace()
 			p.PendingPost = post
 		} else if to != "" {
-			p.PendingNav, p.PendingNavReplace = to, false
+			p.PendingNav, p.PendingNavReplace = to, p.inPlace()
 		}
 		return thisWindow
 	case "", "_blank", "_new":

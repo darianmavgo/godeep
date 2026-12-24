@@ -7,6 +7,8 @@ import (
 
 // Assigning an address to a window's location goes there, by whatever name
 // the script knows the window.
+// Assigned while the page loads, it takes the place of the page in the history,
+// as in the HTML standard and in Chromium.
 func TestAssignToLocation(t *testing.T) {
 	for _, s := range []string{
 		`window.location = "/a"`,
@@ -21,7 +23,7 @@ func TestAssignToLocation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.PendingNav != "https://example.test/a" || p.PendingNavReplace {
+		if p.PendingNav != "https://example.test/a" || !p.PendingNavReplace {
 			t.Errorf("%s: goes to %q (replace %v)", s, p.PendingNav, p.PendingNavReplace)
 		}
 		if p.Title != "/x" {

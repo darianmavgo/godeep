@@ -136,6 +136,9 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content
 	res, whole, ferr := in.Begin(load, func(head *fetch.Response, start []byte) bool {
 		return !isDownloadResponse(fetch.ContentType(head.Header), head.Header.Get("Content-Disposition"), start)
 	})
+	if ferr == nil && ctx.Err() == nil {
+		w.answered.Store(true) // OnHead is not told of what the cache has
+	}
 	dur := time.Since(start)
 	var se *fetch.StatusError
 	if ferr != nil && !(errors.As(ferr, &se) && res != nil && len(res.Body) > 0) {

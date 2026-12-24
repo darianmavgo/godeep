@@ -152,9 +152,9 @@ func TestPagesFromServiceWorker(t *testing.T) {
 			t.Errorf("%s: the server was asked for %q, not %q", c.js, got, c.asked)
 		}
 	}
-	// Pages that went on before the person did anything have left no place in the history.
+	// A script goes back to every entry, also to one that the Back button passes by.
 	b.eval(`history.back()`)
-	if got, want := b.says(said), "/id; ID; from /id; back_forward; 0; true; 200; /id GET document manual include force-cache /id crh; v1"; got != want {
+	if got, want := b.says(said), "/stream; stream in parts; from /plain?post; back_forward; 0; true; 200; /stream GET document manual include force-cache /plain?post crh; v1"; got != want {
 		t.Errorf("back:\n%s, not\n%s", got, want)
 	}
 	b.eval(`location.href = "/bad"`)

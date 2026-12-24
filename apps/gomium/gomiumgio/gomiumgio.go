@@ -142,6 +142,7 @@ type Tab struct {
 	cancel   context.CancelFunc // ends the running load, or the page shown
 	leave    context.CancelFunc // ends the page shown while the next one loads
 	stopLoad context.CancelFunc // the stop button's: ends the load, not the page
+	hung     hungPage
 	seq      int
 	pages    chan loaded
 	comes    string // what navigate is for: Options.Visit
@@ -175,6 +176,8 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
+	departs             *departure // waits for what the page says to it
+	agreed              bool       // the page has let the tab go
 
 	web           webState
 	signIn        signInWatch
@@ -231,6 +234,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
+	w.tellGone()
 	w.seat.Closed()
 	w.arrives(nil)
 	w.stop()
@@ -318,7 +322,7 @@ func (w *Tab) navigate(target string, push bool) {
 		w.setAddress(w.address)
 		return
 	}
-	if w.noPage(target) || push && w.toFragment(target) {
+	if w.noPage(target) || push && w.toFragment(target) || !w.mayGo(w.comes == "reload", func() { w.navigate(target, push) }) {
 		return
 	}
 	by, engine := w.searchFrom(target), w.win.engine()
@@ -470,6 +474,7 @@ func (w *Tab) showPage(l loaded) {
 		return
 	}
 	w.before = nil
+	w.tellGone()
 	w.leavePage()
 	w.downloads.left()
 	w.usedPage()
@@ -785,7 +790,10 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	w.measured(gtx)
+	defer w.hungDialog(gtx)
 	switch {
+	case w.err == errHung:
+		w.awSnap(gtx)
 	case w.err != nil:
 		w.message(gtx, "Could not open it", w.err.Error())
 	case w.web.has():

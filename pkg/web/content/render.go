@@ -93,6 +93,7 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
+	leaveHeard          *atomic.Bool  // see Page.leaveHeard
 	Opaque              bool          // a sandbox whose origin is no other's
 	IframeDepth         int           // how many pages it is in
 	around              []string      // their addresses
@@ -188,6 +189,10 @@ type Page struct {
 	PendingNavReplace bool
 	PendingPost       *FormSubmission
 	PendingReload     bool
+	refresh           refresh
+	loadEnded         bool         // the load event is over
+	leaveHeard        *atomic.Bool // a script hears of beforeunload; shared with the frames
+	left              bool         // the page has been told of pagehide
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
@@ -350,7 +355,8 @@ type Page struct {
 	modules                               moduleFiles
 	names                                 moduleNames
 	unwatchCookies                        func()
-	cameFrom                              *url.URL // before pushState; nil: p.URL
+	unwatchLoad                           func() bool // no longer ends scripts when the load is stopped
+	cameFrom                              *url.URL    // before pushState; nil: p.URL
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
