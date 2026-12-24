@@ -46,7 +46,7 @@ var loud = map[string]bool{
 }
 
 // secretNames are what a query may not show: values of cookies and secrets.
-var secretNames = regexp.MustCompile(`(?i)\b(secrets|web_secrets|web_autofill|claude_auth|grok_auth|ai_auth|antigravity_auth|dev_ssh|tailscale_config)\b`)
+var secretNames = regexp.MustCompile(`(?i)\b(secrets|web_secrets|web_vault_keys|web_logins|web_passwords|web_autofill|claude_auth|grok_auth|ai_auth|antigravity_auth|dev_ssh|tailscale_config)\b`)
 
 func readsSQL(arg string) error {
 	q := strings.TrimSpace(arg)

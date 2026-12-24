@@ -1,0 +1,1 @@
+@import "x.css?c1" supports(display: grid);@import "x.css?c2" supports(not (display: grid));@import "x.css?c3" supports((display: grid) and (color: red)) screen;@import "x.css?c4" supports(foo bar baz);@import "x.css?c5" supports(selector(a > b));@import "x.css?c6" layer supports(display:block) print;

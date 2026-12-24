@@ -760,6 +760,8 @@ var migrations = []string{
 	webDownloadsSchema,
 	// web_site_changed: when sites last changed what they keep (webclear.go).
 	webChangedSchema,
+	// web_logins, web_logins_never, web_vault_keys: passwords of sites (weblogins.go).
+	webLoginsSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
