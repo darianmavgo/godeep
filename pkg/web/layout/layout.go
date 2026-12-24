@@ -92,6 +92,7 @@ type Run struct {
 	Face       *skia.Face
 	Color      color.NRGBA
 	Shadows    []css.BoxShadow
+	Emphasis   *css.Emphasis // the marks at its letters, nil if there are none
 	Img        image.Image
 	ImgW, ImgH float64
 	Y          float64    // the top of a picture

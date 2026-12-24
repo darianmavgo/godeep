@@ -55,6 +55,7 @@ type Style struct {
 	mono          bool   // the family is monospace and nothing else
 	fixedSize     bool   // the font size doesn't go by the browser's own
 	AlignLast     string // of the last line: "" if it goes by TextAlign
+	Emphasis      Emphasis
 	TextAlign     string // left, right, center, justify
 	AlignWord     string // start or end, if that is what TextAlign comes from, or -webkit-left, -right or -center, which align blocks too
 	RTL           bool   // direction: text and boxes go from right to left
@@ -224,7 +225,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
-		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned &&
+		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
@@ -330,6 +331,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		fixedSize:       parent.fixedSize,
 		TextAlign:       parent.TextAlign,
 		AlignLast:       parent.AlignLast,
+		Emphasis:        parent.Emphasis,
 		AlignWord:       parent.AlignWord,
 		RTL:             parent.RTL,
 		VerticalAlign:   "baseline",
@@ -1753,6 +1755,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propBoxDecorationBreak) {
 		st.Cloned = strings.EqualFold(strings.TrimSpace(strVal(propBoxDecorationBreak)), "clone")
 	}
+	st.computeEmphasis(has, strVal)
 	if has(propTextAlignLast) {
 		if st.AlignLast = strings.ToLower(strings.TrimSpace(strVal(propTextAlignLast))); st.AlignLast == "auto" {
 			st.AlignLast = ""

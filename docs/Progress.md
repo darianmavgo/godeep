@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-725 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+726 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1254,6 +1254,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | tables | 2026-12-23 07:09 |  |  | Tables are laid out as CSS Tables says: column widths from min, max, given and percent widths, rowspan and colspan, captions, vertical-align, border-spacing, merged borders, table-layout: fixed. 25 of 26 test tables measure as in Chrome on Windows (the other by 0.1 px); not seen on the Mac yet |
 | text in shadow trees | 2026-12-23 18:15 |  |  | Text with no element around it in a shadow tree has the host's style, links around web components can be clicked, and buttons have Chrome's own look; compared with Chrome on Windows. Not run on Parallels or the Mac. |
 | text wrapping | 2026-12-22 22:07 |  |  | YouTube's titles wrap onto two lines and end in an ellipsis: pre-wrap and pre-line wrap, -webkit-line-clamp, text-overflow, overflow-wrap, word-break, nowrap spans, no-break spaces, and breaks after hyphens and between Chinese and Japanese characters. Seen on a local page on Windows, not on YouTube yet. Compiled for bare metal, not run there; Thai has no breaks |
+| text-emphasis | 2026-12-24 04:06 |  |  | Emphasis marks at letters (text-emphasis, its color and position), with the room between lines that Blink makes for them; 11 line heights equal Chromium 149's on a PC. Small marks from other fonts are smoother than Chromium's |
 | text-wrap: balance and text-indent | 2026-12-23 23:08 | n/a |  | Headings with text-wrap: balance have lines of the same length, up to six, and the first line of a block is moved by text-indent; where Chrome puts the words. Left: pretty and stable wrap as auto does, hanging and each-line. |
 | width of boxes with floats | 2026-12-22 21:48 |  | 2026-12-22 21:53 | A box as wide as its content counts floats side by side, so w3schools' top menu is one row and no longer covers the page. On the M1 Pro: with bc09258e the top menu of w3schools.com/js is one row and no longer covers the page |
 

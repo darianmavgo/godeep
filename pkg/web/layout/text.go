@@ -323,6 +323,11 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		return availL, availR - availL, cy
 	}
 
+	marks := annotated{}
+	annotates := annotates(atoms)
+	if annotates {
+		marks.above(b, y)
+	}
 	lineX, limit, ny := lineBoxBounds(penY)
 	_, beside := e.nextFloatStepY(ny, strutH)
 	room := limit
@@ -380,8 +385,14 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if cur.height == 0 {
 			cur.ascent, cur.descent, cur.height = strutA, strutD, strutH
 		}
+		below := 0.0
+		if annotates {
+			var shift float64
+			shift, below = marks.line(&cur)
+			penY += shift
+		}
 		lines = append(lines, placedLine{built: cur, x: lineX, y: penY, maxW: limit})
-		penY += cur.height
+		penY += cur.height + below
 		cur = newLine()
 		empty, space = true, false
 		lineX, limit, penY = lineBoxBounds(penY)
@@ -444,6 +455,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 
 		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level}
+		if a.kind == atomWord {
+			run.Emphasis = emphasized(a.st)
+		}
 		if a.kind == atomWord && normalLine(a.st) {
 			run.grow()
 		}
@@ -537,6 +551,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	flush(false)
 	e.releaseRuns(cur.runs)
 
+	if n := len(lines); annotates && n > 0 && marks.room < 0 {
+		lines[n-1].cleared = max(lines[n-1].cleared, -marks.room-b.Pad[2])
+	}
 	if clamp != nil {
 		if len(lines) > *clamp {
 			b.clamped = lines[*clamp].height

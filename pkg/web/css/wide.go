@@ -36,7 +36,7 @@ func parseWide(v string) wideKeyword {
 // initials are the initial values of the properties that inherit.
 var initials = map[propID]string{
 	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
-	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "start", propTextAlignLast: "auto", propDirection: "ltr",
+	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "start", propTextAlignLast: "auto", propTextEmphasisStyle: "none", propTextEmphasisColor: "currentcolor", propTextEmphasisPosition: "over", propDirection: "ltr",
 	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propCaretColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal", propFontNumeric: "normal", propFontLigatures: "normal", propFontFeatures: "normal",
 	propVisibility: "visible", propPointerEvents: "auto", propUserSelect: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
@@ -171,6 +171,12 @@ func inheritProp(st, from *Style, id propID) {
 		st.ColumnWidth = from.ColumnWidth
 	case propTextAlignLast:
 		st.AlignLast = from.AlignLast
+	case propTextEmphasisStyle:
+		st.Emphasis.Mark = from.Emphasis.Mark
+	case propTextEmphasisColor:
+		st.Emphasis.Color, st.Emphasis.HasColor = from.Emphasis.Color, from.Emphasis.HasColor
+	case propTextEmphasisPosition:
+		st.Emphasis.Under = from.Emphasis.Under
 	case propBoxDecorationBreak:
 		st.Cloned = from.Cloned
 	case propColumnRuleWidth, propColumnRuleStyle, propColumnRuleColor:

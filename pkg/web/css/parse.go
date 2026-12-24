@@ -794,7 +794,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"font-size", "font-weight", "font-style", "font-family",
 		"border-image-source", "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat",
 		"perspective", "perspective-origin", "transform-style", "backface-visibility",
-		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last", "box-decoration-break",
+		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "box-decoration-break",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
@@ -1002,6 +1002,8 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			}
 			emit(borderImageNames[i], v, imp, order, out)
 		}
+	case "text-emphasis":
+		expandEmphasis(val, imp, order, out)
 	case "column-rule":
 		names := restLines[prop]
 		for i, v := range lineParts(val) {
