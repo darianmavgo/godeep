@@ -37,7 +37,7 @@ func parseWide(v string) wideKeyword {
 var initials = map[propID]string{
 	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
 	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "start", propDirection: "ltr",
-	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal",
+	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal", propFontNumeric: "normal", propFontLigatures: "normal", propFontFeatures: "normal",
 	propVisibility: "visible", propPointerEvents: "auto", propUserSelect: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
@@ -58,7 +58,7 @@ var initialDecls = func() map[propID]*declParsed {
 // keyword doesn't fit.
 var wideShorthands = func() map[string][]string {
 	m := map[string][]string{
-		"font":       {"font-size", "font-weight", "font-style", "font-family", "line-height"},
+		"font":       {"font-size", "font-weight", "font-style", "font-family", "line-height", "font-variant-caps", "font-variant-numeric", "font-variant-ligatures", "font-feature-settings"},
 		"background": append([]string{"background-color"}, bgProps...),
 		"mask":       maskProps, "-webkit-mask": maskProps,
 	}
@@ -91,10 +91,10 @@ func inheritProp(st, from *Style, id propID) {
 	switch id {
 	case propBackgroundColor:
 		st.Background, st.HasBG = from.Background, from.HasBG
-	case propBackgroundImage, propBGSize, propBGRepeat, propBGX, propBGY, propBGOrigin, propBGClip:
-		st.BG = inheritLayer(st.BG, from.BG, slices.Index(bgIDs[:], id))
+	case propBackgroundImage, propBGSize, propBGRepeat, propBGX, propBGY, propBGOrigin, propBGClip, propBGFixed:
+		st.BG = inheritLayer(st.BG, from.BG, slices.Index(bgIDs, id))
 	case propMaskImage, propMaskSize, propMaskRepeat, propMaskX, propMaskY, propMaskOrigin, propMaskClip:
-		st.Masks = inheritLayer(st.Masks, from.Masks, slices.Index(maskIDs[:], id))
+		st.Masks = inheritLayer(st.Masks, from.Masks, slices.Index(maskIDs, id))
 	case propOverscroll:
 		st.KeepScroll = from.KeepScroll
 	case propMaskComposite:

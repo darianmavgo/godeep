@@ -74,10 +74,8 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 		}
 		opt := w.pageOptions(ctx, load, view, f, onPreview)
 		opt.Header = res.Header
-		markup, ok := content.Markup(ct, finalURL, res.Body)
-		if !ok {
-			markup = string(res.Body)
-		}
+		markup, charset := content.DocumentMarkup(ct, finalURL, res.Body)
+		opt.Charset = charset
 		p, err := content.LoadHTMLWithOptions(ctx, finalURL, markup, opt)
 		if p != nil {
 			e := content.NetworkEntry{Kind: "document", Method: http.MethodGet, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: len(res.Body)}
@@ -112,11 +110,10 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 	if !content.Shown(ct, raw) {
 		return nil, nil, 0, norm, fmt.Errorf("%s isn't a page, a picture or text", localPath)
 	}
-	markup, ok := content.Markup(ct, pageURL, raw)
-	if !ok {
-		markup = string(raw)
-	}
-	p, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, w.pageOptions(ctx, load, view, f, nil))
+	opt := w.pageOptions(ctx, load, view, f, nil)
+	var markup string
+	markup, opt.Charset = content.DocumentMarkup(ct, pageURL, raw)
+	p, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, opt)
 	if p != nil {
 		p.PrependNetwork(content.NetworkEntry{Kind: "document", Method: http.MethodGet, URL: pageURL, Status: http.StatusOK, Bytes: len(raw)})
 	}

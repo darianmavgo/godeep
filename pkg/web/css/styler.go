@@ -411,6 +411,17 @@ func (s *Styler) place(n *dom.Node, rec *record) {
 	rec.placed, rec.placedBelow, rec.placedAt = self, below, s.gen
 }
 
+// settled notes which conditions about siblings hold for n, whose styles are
+// worked out now, so that a sibling that comes or goes later doesn't have them
+// done again for nothing.
+func (s *Styler) settled(n *dom.Node, rec *record) {
+	rec.placedAt = 0
+	if f := &s.rs.feat; !f.moved.none() {
+		rec.placed, rec.placedBelow, _ = f.moved.holding(n)
+		rec.placedAt = s.gen
+	}
+}
+
 // forget drops the styles of n, which left its place in the document, and of
 // what is or was below it.
 func (s *Styler) forget(n *dom.Node) {
@@ -532,7 +543,7 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		}
 	}
 	if all && rec.placedAt != s.gen {
-		rec.placedAt = 0 // something above has changed, which may be part of them
+		s.settled(n, rec) // something above has changed, which may be part of them
 	}
 	st := rec.style
 	below := false // whether what children inherit changed
@@ -679,7 +690,7 @@ func (a *Style) inheritEqual(b *Style) bool {
 		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
 		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents && a.UserSelect == b.UserSelect && (a.Selected == b.Selected || a.Selected.bakedEqual(b.Selected) && a.Selected != nil && b.Selected != nil && a.Selected.Background == b.Selected.Background) &&
 		a.Vars.equal(b.Vars)
 }
@@ -816,9 +827,9 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			}
 		}
 		if n.Tag == "svg" {
-			for _, a := range [2]string{"width", "height"} {
-				if v := n.Get(a); strings.HasSuffix(v, "%") {
-					h = (h ^ maphash.String(nameSeed, v)) * 0x100000001b3
+			for i, a := range [2]string{"width", "height"} {
+				if v := n.Get(a); v != "" {
+					h = (h ^ maphash.String(nameSeed, v)) * (uint64(2*i) + 0x100000001b3)
 				}
 			}
 		}

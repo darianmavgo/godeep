@@ -7,7 +7,6 @@ import (
 	"image/color"
 	"io"
 	"math"
-	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -2160,100 +2159,15 @@ func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
 		}
 	}
 
-	action := ""
-	if submitter != nil {
-		action = strings.TrimSpace(submitter.Get("formaction"))
+	to, post := ws.page.FormRequest(form, submitter)
+	if post != nil {
+		w.navigateFormPost(*post)
+		return post.URL
 	}
-	if action == "" {
-		action = strings.TrimSpace(form.Get("action"))
+	if to != "" {
+		w.navigate(to, true)
 	}
-	if action == "" {
-		action = ws.page.URL
-	}
-	targetURL := resolveWebHref(ws.page, action)
-	method := ""
-	if submitter != nil {
-		method = strings.ToUpper(strings.TrimSpace(submitter.Get("formmethod")))
-	}
-	if method == "" {
-		method = strings.ToUpper(strings.TrimSpace(form.Get("method")))
-	}
-	if method == "" {
-		method = http.MethodGet
-	}
-	enctype := ""
-	if submitter != nil {
-		enctype = strings.ToLower(strings.TrimSpace(submitter.Get("formenctype")))
-	}
-	if enctype == "" {
-		enctype = strings.ToLower(strings.TrimSpace(form.Get("enctype")))
-	}
-
-	vals := collectFormValsForDoc(ws.page.Doc, form, submitter)
-	ref := ws.page.URL
-	origin := webOriginOfURL(ref)
-	if method == http.MethodPost {
-		var sub content.FormSubmission
-		switch enctype {
-		case "text/plain":
-			var b strings.Builder
-			for k, vs := range vals {
-				for _, v := range vs {
-					b.WriteString(k)
-					b.WriteByte('=')
-					b.WriteString(v)
-					b.WriteString("\r\n")
-				}
-			}
-			sub = content.FormSubmission{
-				URL:         targetURL,
-				Method:      http.MethodPost,
-				ContentType: "text/plain",
-				Body:        []byte(b.String()),
-				Referrer:    ref,
-				Origin:      origin,
-			}
-		case "multipart/form-data":
-			const boundary = "----GoDeepFormSubmitBoundary"
-			var b strings.Builder
-			for k, vs := range vals {
-				for _, v := range vs {
-					b.WriteString("--" + boundary + "\r\n")
-					b.WriteString(`Content-Disposition: form-data; name="` + strings.ReplaceAll(k, `"`, "%22") + "\"\r\n\r\n")
-					b.WriteString(v)
-					b.WriteString("\r\n")
-				}
-			}
-			b.WriteString("--" + boundary + "--\r\n")
-			sub = content.FormSubmission{
-				URL:         targetURL,
-				Method:      http.MethodPost,
-				ContentType: "multipart/form-data; boundary=" + boundary,
-				Body:        []byte(b.String()),
-				Referrer:    ref,
-				Origin:      origin,
-			}
-		default:
-			sub = content.FormSubmission{
-				URL:         targetURL,
-				Method:      http.MethodPost,
-				ContentType: "application/x-www-form-urlencoded",
-				Body:        []byte(vals.Encode()),
-				Referrer:    ref,
-				Origin:      origin,
-			}
-		}
-		w.navigateFormPost(sub)
-		return targetURL
-	}
-	u, err := url.Parse(targetURL)
-	if err != nil {
-		return ""
-	}
-	u.RawQuery = vals.Encode()
-	dest := u.String()
-	w.navigate(dest, true)
-	return dest
+	return to
 }
 
 func (w *Tab) webFetcher(ctx context.Context) *fetch.Fetcher {
@@ -2268,33 +2182,6 @@ func (w *Tab) webFetcher(ctx context.Context) *fetch.Fetcher {
 		}
 	}
 	return f
-}
-
-func webOriginOfURL(raw string) string {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return ""
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if (scheme != "http" && scheme != "https") || u.Host == "" {
-		return ""
-	}
-	return scheme + "://" + u.Host
-}
-
-func associatedWebForm(doc, n *dom.Node) *dom.Node {
-	if n == nil {
-		return nil
-	}
-	if fid := strings.TrimSpace(n.Get("form")); fid != "" {
-		if doc != nil {
-			if f := doc.ByID(fid); f != nil && f.Type == dom.TypeElement && f.Tag == "form" {
-				return f
-			}
-		}
-		return nil
-	}
-	return ancestorTag(n, "form")
 }
 
 func (w *Tab) navigateFormPost(sub content.FormSubmission) {
@@ -2386,99 +2273,6 @@ func isTextInput(n *dom.Node) bool {
 		return true
 	}
 	return false
-}
-
-func collectFormVals(form, submitter *dom.Node) url.Values {
-	return collectFormValsForDoc(nil, form, submitter)
-}
-
-func collectFormValsForDoc(doc, form, submitter *dom.Node) url.Values {
-	vals := url.Values{}
-	root := form
-	if doc != nil {
-		root = doc
-	}
-	var walk func(*dom.Node)
-	walk = func(n *dom.Node) {
-		if n == nil {
-			return
-		}
-		if n.Type == dom.TypeElement && !n.HasAttr("disabled") {
-			switch n.Tag {
-			case "input", "textarea", "button", "select":
-				if associatedWebForm(doc, n) != form {
-					break
-				}
-				name := n.Get("name")
-				if name != "" {
-					switch n.Tag {
-					case "input":
-						t := strings.ToLower(strings.TrimSpace(n.Get("type")))
-						switch t {
-						case "checkbox", "radio":
-							if n.HasAttr("checked") {
-								v := n.Get("value")
-								if v == "" {
-									v = "on"
-								}
-								vals.Add(name, v)
-							}
-						case "submit", "button", "reset", "image", "file":
-							if n == submitter {
-								vals.Add(name, n.Get("value"))
-							}
-						default:
-							vals.Add(name, n.Get("value"))
-						}
-					case "textarea":
-						v := n.Get("value")
-						if v == "" && !n.HasAttr("value") {
-							v = n.TextContent()
-						}
-						vals.Add(name, v)
-					case "button":
-						if n == submitter {
-							vals.Add(name, n.Get("value"))
-						}
-					case "select":
-						var firstOpt string
-						var selected bool
-						var walkOpts func(*dom.Node)
-						walkOpts = func(opt *dom.Node) {
-							if opt == nil {
-								return
-							}
-							if opt.Type == dom.TypeElement && opt.Tag == "option" {
-								v := opt.Get("value")
-								if v == "" {
-									v = strings.TrimSpace(opt.TextContent())
-								}
-								if firstOpt == "" {
-									firstOpt = v
-								}
-								if opt.HasAttr("selected") {
-									vals.Add(name, v)
-									selected = true
-								}
-							}
-							for _, c := range opt.Children {
-								walkOpts(c)
-							}
-						}
-						walkOpts(n)
-						if !selected && firstOpt != "" {
-							vals.Add(name, firstOpt)
-						}
-					}
-				}
-			}
-		}
-		for _, c := range n.Children {
-			walk(c)
-		}
-	}
-	walk(root)
-	return vals
 }
 
 // takesText reports whether what is typed goes to n: a text field, or the one

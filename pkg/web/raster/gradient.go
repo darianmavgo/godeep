@@ -74,21 +74,21 @@ func FillGradient(dst *image.NRGBA, x, y, w, h float64, radii Radii, g Gradient,
 	long := last - first
 	flat := n == 1 || g.Repeat && long <= 0
 	near := 0 // the stop before the last pixel, which the next one is close to
-	at := func(t float64) color.NRGBA {
+	at := func(t float64) premul {
 		if flat || t != t {
-			return colors[n-1].color()
+			return colors[n-1]
 		}
 		if g.Repeat {
 			t = first + math.Mod(t-first, long)
-			if t < first {
+			if t < first+long*1e-6 { // the end of the one before
 				t += long
 			}
 		}
 		if t < first {
-			return colors[0].color()
+			return colors[0]
 		}
 		if t >= last {
-			return colors[n-1].color()
+			return colors[n-1]
 		}
 		for near > 0 && g.Stops[near].At > t {
 			near--
@@ -102,7 +102,7 @@ func FillGradient(dst *image.NRGBA, x, y, w, h float64, radii Radii, g Gradient,
 			k = (t - p) / (q - p)
 		}
 		u, v := &colors[near], &colors[near+1]
-		return premul{u[0] + (v[0]-u[0])*k, u[1] + (v[1]-u[1])*k, u[2] + (v[2]-u[2])*k, u[3] + (v[3]-u[3])*k}.color()
+		return premul{u[0] + (v[0]-u[0])*k, u[1] + (v[1]-u[1])*k, u[2] + (v[2]-u[2])*k, u[3] + (v[3]-u[3])*k}
 	}
 
 	dx, dy := g.X1-g.X0, g.Y1-g.Y0
@@ -129,7 +129,7 @@ func FillGradient(dst *image.NRGBA, x, y, w, h float64, radii Radii, g Gradient,
 
 	radii = radii.Fit(w, h)
 	round := radii.Max() > 0.5
-	row := make([]color.NRGBA, x1-x0)
+	row := make([]premul, x1-x0)
 	line := !g.Radial && !g.Round
 	same := line && math.Abs(dx)*w < 1e-6 // along each row
 	const no = math.MinInt
@@ -152,18 +152,85 @@ func FillGradient(dst *image.NRGBA, x, y, w, h float64, radii Radii, g Gradient,
 			}
 			done = py
 		}
+		pix := dst.Pix[dst.PixOffset(x0, py):][:4*(x1-x0)]
+		tones := &noTones
+		if n > 1 {
+			tones = &ditherTones[py&7]
+		}
+		var eight [8]color.NRGBA // the pixels of a row of one solid color
+		even := (same || flat) && row[0][3] >= 255
+		if even {
+			for i := range eight {
+				eight[i] = row[0].dithered(tones[i]).color()
+			}
+		}
+		if even && !round {
+			for i := range min(8, x1-x0) {
+				c := &eight[(x0+i)&7]
+				to := pix[4*i:][:4]
+				to[0], to[1], to[2], to[3] = c.R, c.G, c.B, 255
+			}
+			for done := 32; done < len(pix); done *= 2 {
+				copy(pix[done:], pix[:done])
+			}
+			continue
+		}
 		for px := x0; px < x1; px++ {
-			c := row[px-x0]
 			cov := mid
 			if round && (px < m0 || px >= m1) {
 				cov = roundedRectCoverage(float64(px)+0.5, cy, x, y, x+w, y+h, radii)
 			}
+			if cov <= 0 {
+				continue
+			}
+			to := pix[4*(px-x0):][:4:4]
+			if even && cov >= 1 {
+				c := &eight[px&7]
+				to[0], to[1], to[2], to[3] = c.R, c.G, c.B, 255
+				continue
+			}
+			if c, d := &row[px-x0], tones[px&7]+0.5; cov >= 1 && c[3] >= 255 {
+				to[0], to[1], to[2], to[3] = uint8(c[0]+d), uint8(c[1]+d), uint8(c[2]+d), 255
+				continue
+			}
+			c := row[px-x0].dithered(tones[px&7])
 			if cov < 1 {
-				c.A = uint8(math.Round(float64(c.A) * max(cov, 0)))
+				for k := range c {
+					c[k] *= cov
+				}
 			}
-			if c.A > 0 {
-				blendPixel(dst, px, py, c)
+			if to[3] != 255 {
+				if c := c.color(); c.A > 0 {
+					blendPixel(dst, px, py, c)
+				}
+				continue
 			}
+			left := 1 - c[3]/255
+			to[0] = uint8(c[0] + float64(to[0])*left + 0.5)
+			to[1] = uint8(c[1] + float64(to[1])*left + 0.5)
+			to[2] = uint8(c[2] + float64(to[2])*left + 0.5)
 		}
 	}
+}
+
+// ditherTones is how much lighter or darker a pixel is than its color, by where
+// it is among 8 by 8, so that a gradient has no bands: always less than half a
+// step. The pattern is that of Skia, which Chromium asks for in every gradient.
+var noTones, ditherTones = [8]float64{}, func() (all [8][8]float64) {
+	for y := range all {
+		for x := range all[y] {
+			y := y ^ x
+			m := y&1<<5 | x&1<<4 | y&2<<2 | x&2<<1 | y&4>>1 | x&4>>2
+			all[y^x][x] = float64(2*m-63) / 128
+		}
+	}
+	return all
+}()
+
+// dithered is c with d more, but no more than it is solid.
+func (c premul) dithered(d float64) premul {
+	for k := range 3 {
+		c[k] = min(max(c[k]+d, 0), c[3])
+	}
+	return c
 }
