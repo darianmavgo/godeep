@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -434,3 +435,6 @@ func (r *jsonReader) quoted() (string, bool) {
 	}
 	return "", false
 }
+
+// Opened is when the page was opened.
+func (p *Page) Opened() time.Time { return p.opened }

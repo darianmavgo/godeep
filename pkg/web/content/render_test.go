@@ -98,7 +98,7 @@ func TestCanvas2DPath2DSVGAndCompositeOps(t *testing.T) {
 		<script>
 			(async () => {
 				const loaded = await document.fonts.load("12px TestFont");
-				if (!Array.isArray(loaded) || loaded.length === 0) throw new Error("empty fonts.load");
+				if (!Array.isArray(loaded) || loaded.length) throw new Error("fonts.load found what isn't declared");
 				const c = document.getElementById("qr");
 				const ctx = c.getContext("2d");
 				// Draw SVG Path2D square in top-left (4..24, 4..24)

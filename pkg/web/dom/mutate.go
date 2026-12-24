@@ -369,6 +369,15 @@ func (n *Node) Clone(deep bool) *Node {
 			c.Content = n.Content.Clone(true)
 		}
 	}
+	if r := n.ShadowRoot; r != nil {
+		if _, ok := r.Attr["clonable"]; ok {
+			c.ShadowRoot = r.Clone(true)
+			c.ShadowRoot.ShadowHost = c
+			if mode := r.Attr["made"]; mode != "" {
+				c.ShadowRoot.Attr["mode"] = mode
+			}
+		}
+	}
 	if deep {
 		for _, ch := range n.Children {
 			k := ch.Clone(true)

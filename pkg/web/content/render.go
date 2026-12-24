@@ -100,6 +100,7 @@ type Options struct {
 	clientID            string     // see Page.clientID
 	control             *swVersion // the service worker of the page it inherits from
 	Hidden              bool       // the page opens in a tab behind another
+	quiet, away         bool       // see quietAway and frameAway
 	Opaque              bool       // a sandbox whose origin is no other's
 	IframeDepth         int        // nesting guard for sub-frame loading
 
@@ -216,9 +217,10 @@ type Page struct {
 	mediaLog            func(string)
 	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost
-	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
-	newMedia            bool               // some were not told yet
-	webFonts            []webFontSrc       // the @font-face rules, by their number in fonts
+	metMedia            map[*dom.Node]bool  // video and audio elements told to media.js
+	newMedia            bool                // some were not told yet
+	webFonts            []webFontSrc        // the @font-face rules, by their number in fonts
+	scriptFonts         map[int]*scriptFont // FontFace objects, by their key
 	fontMu              sync.Mutex
 	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
 	onUpdate            func()   // Options.OnUpdate
@@ -248,6 +250,7 @@ type Page struct {
 	noPopups            bool    // its sandbox forbids them
 	lead                leading // whether it may send the whole tab elsewhere
 	hidden              bool    // see SetHidden
+	quiet, away         bool    // see quietAway and frameAway
 	own                 *ownView
 	csp                 fetch.CSPs
 	cspAt               map[*dom.Node]int // how many of csp there were when the parser came to it, if not all
@@ -317,6 +320,7 @@ type Page struct {
 	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
 	fontsComing                           int
 	fontsAsked                            bool        // document.fonts.ready waits
+	fontsTold                             []fontNews  // what scripts have yet to be told
 	arrival                               http.Header // of the answer that brought the document
 	baseFrom                              *url.URL    // the base address without an element base
 	ports                                 *portHub    // see hub
@@ -669,6 +673,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		noPopups:            opt.noPopups,
 		lead:                opt.lead,
 		hidden:              opt.Hidden,
+		quiet:               opt.quiet,
+		away:                opt.away,
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
 		onUpdate:            opt.OnUpdate,
@@ -728,6 +734,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.bodyPolicy = metaPolicy(doc, doc.First("head"))
 	out.docNow()
 	out.unseen.Store(opt.Hidden)
+	// Scripts see the values on their way from the start in a page that will show them.
+	out.motions.shown = opt.OnLive != nil && !opt.Hidden && !css.ReducedMotion()
 	out.enterSW("window", opt.control)
 	out.Title, _ = doc.Title()
 	type sheetItem struct {

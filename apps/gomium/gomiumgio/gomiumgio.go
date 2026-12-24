@@ -147,6 +147,7 @@ type Tab struct {
 	places              places
 
 	web           webState
+	signIn        signInWatch
 	find          findState
 	devtools      devToolsState
 	ac            autocompleteState

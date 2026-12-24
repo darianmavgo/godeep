@@ -1066,6 +1066,7 @@ func (w *Tab) drainPageSignals() {
 	}
 	w.byPage = true
 	defer func() { w.byPage = false }()
+	w.watchSignIn()
 	if ws.page.URLDirty {
 		ws.page.URLDirty = false
 		if ws.page.URL != "" {
@@ -1077,7 +1078,11 @@ func (w *Tab) drainPageSignals() {
 	}
 	if ws.page.PendingReload {
 		ws.page.PendingReload = false
+		from := ws.page.Referral(ws.page.URL, nil)
+		from.Referrer = w.froms[w.at].Referrer
+		w.from = &from
 		w.reload()
+		w.from = nil
 		return
 	}
 	if ws.page.PendingPost != nil {

@@ -87,6 +87,13 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 		_, err := fmt.Fprintln(env.out(), gomium.CLIUsage)
 		return err
 	}
+	if opts.SignInLog {
+		st, err := godeepDB(ctx, env)
+		if err != nil {
+			return err
+		}
+		return gomium.PrintSignInLog(ctx, st, env.out())
+	}
 	if opts.Headless {
 		return gomium.RunHeadless(ctx, opts, webTermEnv(ctx, env, p, false))
 	}

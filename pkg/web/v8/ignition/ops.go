@@ -1909,21 +1909,8 @@ func GetKeyed(ctx Ctx, h Host, obj, key V) (V, error) {
 		}
 	}
 	if i, ok := indexOf(key); ok {
-		switch obj.Kind() {
-		case value.KindArray:
-			if i < len(obj.Arr().Elements) {
-				if x := obj.Arr().Elements[i]; x.Kind() != value.KindHole {
-					return x, nil
-				}
-			}
-		case value.KindString:
-			if c, ok := obj.StrUnit(i); ok {
-				return value.FromString(value.UnitString(c)), nil
-			}
-		case value.KindObject:
-			if ta := obj.Obj().TypedArrayData(); ta != nil {
-				return ta.GetElement(i), nil
-			}
+		if v, ok := Element(&obj, i); ok {
+			return v, nil
 		}
 	}
 	if obj.IsNullish() {
@@ -1943,6 +1930,28 @@ func GetKeyed(ctx Ctx, h Host, obj, key V) (V, error) {
 		return V{}, err
 	}
 	return Get(ctx, h, obj, k, obj)
+}
+
+// Element is element i of obj, if it has elements and that is one.
+func Element(obj *V, i int) (V, bool) {
+	if i < 0 {
+		return V{}, false
+	}
+	switch obj.Kind() {
+	case value.KindArray:
+		if l := obj.Arr().Elements; i < len(l) && l[i].Kind() != value.KindHole {
+			return l[i], true
+		}
+	case value.KindString:
+		if c, ok := obj.StrUnit(i); ok {
+			return value.FromString(value.UnitString(c)), true
+		}
+	case value.KindObject:
+		if ta := obj.Obj().TypedArrayData(); ta != nil {
+			return ta.GetElement(i), true
+		}
+	}
+	return V{}, false
 }
 
 // BySymbol is GetKeyed for a symbol, if that runs no script and doesn't fail.

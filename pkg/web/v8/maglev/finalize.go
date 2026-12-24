@@ -473,7 +473,7 @@ func wantsTagged(op Op, i int) bool {
 	case OpCheckedSmiUntag, OpCheckedNumberUntag, OpTruncateToInt32, OpInt32ToTagged, OpFloat64ToTagged, OpBoolToTagged,
 		OpInt32ToFloat64, OpLogicalNot, OpBranchIfTrue:
 		return false
-	case OpGetKeyed, OpSetKeyed:
+	case OpGetKeyed, OpSetKeyed, OpLoadElement:
 		return i != 1
 	}
 	return op < OpInt32AddWithOverflow || op > OpFloat64Equal

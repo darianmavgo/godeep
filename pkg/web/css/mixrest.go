@@ -1,0 +1,336 @@
+package css
+
+import (
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Properties that are not among the animatables can be animated too: custom
+// ones, and the many of which a Style holds only what drawing needs. Their
+// values are mixed as text, and the style is computed again with the result.
+
+// restless are properties that keyframes can't set.
+var restless = map[string]bool{
+	"all": true, "direction": true, "unicode-bidi": true, "writing-mode": true, "text-orientation": true, "will-change": true,
+	"container-type": true, "container-name": true, "contain": true,
+}
+
+// notBelowZero are such properties without negative values.
+var notBelowZero = map[string]bool{
+	"r": true, "rx": true, "ry": true, "shape-margin": true, "perspective": true, "column-width": true, "column-rule-width": true, "row-rule-width": true,
+	"scroll-padding-top": true, "scroll-padding-right": true, "scroll-padding-bottom": true, "scroll-padding-left": true, "tab-size": true,
+}
+
+// restDecls are the declarations of a keyframe for properties that are not
+// among the animatables.
+func restDecls(decls, rest []Decl) []Decl {
+	var out []Decl
+	for _, d := range slices.Concat(decls, rest) {
+		if !restless[d.Prop] && !slices.ContainsFunc(animatables, func(a animatable) bool { return covers(d.Prop, a.name) }) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// RestValue is the value of prop, one of the Rest of keyframes, at the part k of
+// the way from one keyframe to the next. adds has whether each of the two adds
+// to what is there. It is "" where that stays as it is.
+func (st Step) RestValue(prop string, from, to Frame, adds [2]bool, k float64) string {
+	text := func(f Frame, adds bool) (v string, own bool) {
+		for i := range f.Rest {
+			if f.Rest[i].Prop == prop {
+				v, own = f.Rest[i].Value, true
+			}
+		}
+		if own {
+			v = st.said(prop, v)
+			if adds {
+				v = addText(st.now(prop), v)
+			}
+		}
+		return v, own
+	}
+	a, ownA := text(from, adds[0])
+	b, ownB := text(to, adds[1])
+	reg, custom := Property{}, strings.HasPrefix(prop, "--")
+	if custom {
+		reg = st.New.Vars.registered(prop)
+	}
+	if smooth := custom && reg.Syntax != "" && reg.Syntax != "*" || !custom && !byWord(prop); smooth && k != 0 && k != 1 {
+		if !ownA {
+			a = st.now(prop)
+		}
+		if !ownB {
+			b = st.now(prop)
+		}
+		if v, ok := mixText(a, b, k, st.New.FontSize, custom && reg.Syntax == "<integer>" || wholeProps[prop], notBelowZero[prop]); ok {
+			return v
+		}
+	}
+	if prop == "display" || prop == "content-visibility" { // seen all the way, if it is at one end
+		gone := func(v string, own bool) bool {
+			if !own {
+				v = st.now(prop)
+			}
+			return v == "none" || v == "hidden"
+		}
+		if ga, gb := gone(a, ownA), gone(b, ownB); ga != gb && k > 0 && k < 1 {
+			if ga {
+				k = 1
+			} else {
+				k = 0
+			}
+		}
+	}
+	v, own := a, ownA
+	if k >= 0.5 {
+		v, own = b, ownB
+	}
+	if !own {
+		return ""
+	}
+	if v == "" {
+		return " "
+	}
+	return v
+}
+
+// byWord reports whether values of prop have numbers that don't move.
+func byWord(prop string) bool {
+	return strings.HasSuffix(prop, "-image") || strings.HasPrefix(prop, "counter-") || strings.HasPrefix(prop, "grid-") || strings.HasSuffix(prop, "-name") ||
+		prop == "border-image-source" || prop == "content" || prop == "font-family" || prop == "quotes" || prop == "cursor" || prop == "font-feature-settings"
+}
+
+// now is what prop is without the animation.
+func (st Step) now(prop string) string {
+	if strings.HasPrefix(prop, "--") {
+		return st.New.Vars.Get(prop)
+	}
+	return st.s.Computed(st.Node, strings.TrimPrefix(st.Pseudo, "::"), st.New, prop, nil)
+}
+
+// said is v, a value of prop in a keyframe, without variables and keywords that
+// stand for other values.
+func (st Step) said(prop, v string) string {
+	if strings.Contains(v, "var(") {
+		v = resolveVars(v, st.New.Vars, 0)
+	}
+	custom := strings.HasPrefix(prop, "--")
+	info := computedProps[prop]
+	wide := parseWide(v)
+	if wide == wideUnset {
+		if wide = wideInitial; info.inherited || custom && st.New.Vars.registered(prop).inherits() {
+			wide = wideInherit
+		}
+	}
+	switch wide {
+	case wideInitial:
+		if custom {
+			return st.New.Vars.registered(prop).Initial
+		}
+		if info.initial != "" {
+			return st.New.initialOf(info)
+		}
+	case wideInherit:
+		if custom && st.parent != nil {
+			return st.parent.Vars.Get(prop)
+		}
+		at := st.Node
+		if st.Pseudo == "" {
+			at = at.Up()
+		}
+		if own := st.s.Styles[at]; at != nil && own != nil {
+			return st.s.Computed(at, "", own, prop, nil)
+		}
+	}
+	return v
+}
+
+// inherits reports whether a custom property registered like this inherits,
+// which those that aren't registered do.
+func (p Property) inherits() bool { return p.Inherits || p.Syntax == "" }
+
+// With is New with the declarations that css has, which beat all but important
+// ones.
+func (st Step) With(css string) *Style {
+	if css == "" {
+		return st.New
+	}
+	had := &st.rec.with
+	for i := range *had {
+		if w := &(*had)[i]; w.pseudo == st.Pseudo && w.base == st.New && w.sheets == st.s.sheets && w.css == css {
+			return w.style
+		}
+	}
+	order := 0
+	decls, rest := parseRule(css, &order)
+	style := st.s.frameStyle(st, decls)
+	style.animated = append(decls, rest...)
+	*had = slices.DeleteFunc(*had, func(w withStyle) bool { return w.pseudo == st.Pseudo })
+	*had = append(*had, withStyle{st.Pseudo, css, st.New, st.s.sheets, style})
+	return style
+}
+
+// withStyle is what Step.With gave last.
+type withStyle struct {
+	pseudo, css string
+	base        *Style
+	sheets      uint32
+	style       *Style
+}
+
+// animatedValue is the value that an animation gives prop.
+func (st *Style) animatedValue(prop string) (v string, ok bool) {
+	if st == nil {
+		return "", false
+	}
+	for i := range st.animated {
+		if st.animated[i].Prop == prop {
+			v, ok = st.animated[i].Value, true
+		}
+	}
+	return v, ok
+}
+
+// textPart is a number with its unit in a value, or what is between two.
+type textPart struct {
+	text   string // the unit of a number
+	number bool
+	v      float64
+}
+
+func textParts(s string) []textPart {
+	var out []textPart
+	from := 0
+	between := func(to int) {
+		if t := strings.ToLower(strings.Join(strings.Fields(s[from:to]), " ")); t != "" {
+			out = append(out, textPart{text: t})
+		}
+	}
+	for i := 0; i < len(s); {
+		switch c := s[i]; {
+		case c == '"' || c == '\'':
+			i = max(i+1, skipString(s, i))
+			continue
+		case c == '#' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c >= 0x80 || c == '-' && i+1 < len(s) && !(s[i+1] >= '0' && s[i+1] <= '9' || s[i+1] == '.'):
+			for i++; i < len(s) && (nameByte(s[i]) || s[i] >= 0x80); i++ {
+			}
+			continue
+		}
+		n := numberLen(s[i:])
+		if n == 0 {
+			i++
+			continue
+		}
+		between(i)
+		v, _ := strconv.ParseFloat(s[i:i+n], 64)
+		end := i + n
+		for end < len(s) && (s[end] == '%' || s[end] >= 'a' && s[end] <= 'z' || s[end] >= 'A' && s[end] <= 'Z') {
+			end++
+		}
+		out = append(out, textPart{strings.ToLower(s[i+n : end]), true, v})
+		i, from = end, end
+	}
+	between(len(s))
+	return out
+}
+
+func numberText(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+
+// mixText mixes two values that differ only in their numbers, or two colors. em
+// is the font size.
+func mixText(a, b string, k, em float64, whole, noLess bool) (string, bool) {
+	if a = strings.TrimSpace(a); a == strings.TrimSpace(b) {
+		return a, true
+	}
+	if ca, cur, ok := ParseColor(a); ok && !cur {
+		if cb, cur, ok := ParseColor(b); ok && !cur {
+			return cssColor(mixColor(ca, cb, k)), true
+		}
+	}
+	x, y := textParts(a), textParts(b)
+	if len(x) != len(y) || len(x) == 0 {
+		return "", false
+	}
+	var out []string
+	for i, p := range x {
+		q := y[i]
+		if p.number != q.number || !p.number && p.text != q.text {
+			return "", false
+		}
+		if !p.number {
+			out = append(out, p.text)
+			continue
+		}
+		if p.text != q.text {
+			if p.v == 0 && p.text == "" && isLengthUnit(q.text) {
+				p.text = q.text
+			} else if q.v == 0 && q.text == "" && isLengthUnit(p.text) {
+				q.text = p.text
+			}
+		}
+		if p.text != q.text && p.text != "%" && q.text != "%" && isLengthUnit(p.text) && isLengthUnit(q.text) {
+			for _, one := range [2]*textPart{&p, &q} {
+				l, _ := parseLen(numberText(one.v) + one.text)
+				if px, ok := Resolve(l, em, em); ok {
+					one.v, one.text = px, "px"
+				}
+			}
+		}
+		v := mixed(p.v, q.v, k)
+		switch {
+		case p.text == q.text:
+			if whole {
+				v = math.Floor(v + 0.5)
+			}
+			if noLess {
+				v = max(0, v)
+			}
+			out = append(out, numberText(v)+p.text)
+		case isLengthUnit(p.text) && isLengthUnit(q.text):
+			out = append(out, "calc("+numberText(p.v*(1-k))+p.text+" + "+numberText(q.v*k)+q.text+")")
+		default:
+			u, ok := parseAngle(numberText(p.v) + p.text)
+			w, ok2 := parseAngle(numberText(q.v) + q.text)
+			if !ok || !ok2 || p.text == "" || q.text == "" {
+				return "", false
+			}
+			out = append(out, numberText(mixed(u, w, k)*180/math.Pi)+"deg")
+		}
+	}
+	return tightText.Replace(strings.Join(out, " ")), true
+}
+
+var tightText = strings.NewReplacer("( ", "(", " )", ")", " ,", ",")
+
+func isLengthUnit(u string) bool {
+	if u == "%" {
+		return true
+	}
+	if u == "" {
+		return false
+	}
+	l, ok := parseLen("1" + u)
+	return ok && l.sized() && l.Unit != UnitNumber
+}
+
+// addText is what b adds to a, or b if they don't add up.
+func addText(a, b string) string {
+	x, y := textParts(a), textParts(b)
+	if len(x) != 1 || len(y) != 1 || !x[0].number || !y[0].number {
+		return b
+	}
+	p, q := x[0], y[0]
+	switch {
+	case p.text == q.text || p.v == 0:
+		return numberText(p.v+q.v) + q.text
+	case q.v == 0:
+		return numberText(p.v) + p.text
+	case isLengthUnit(p.text) && isLengthUnit(q.text):
+		return "calc(" + numberText(p.v) + p.text + " + " + numberText(q.v) + q.text + ")"
+	}
+	return b
+}

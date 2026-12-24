@@ -2,6 +2,7 @@ package turboshaft
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 
@@ -33,12 +34,14 @@ func CompileAt(ba *ignition.BytecodeArray, fb *value.FeedbackVector, at *maglev.
 	// 2. Loop Phi Unboxing (SimplifiedLowering: Int32 & Float64 loop accumulators/indices)
 	runTrivialPhiElimination(g)
 	runPhiUnboxing(g)
+	loadElements(g)
 	// 3. Constant Folding & Algebraic Simplification (MachineOptimizationReducer)
 	runConstantFoldAndAlgebraic(g)
 	// 4. Global Value Numbering & Redundant Guard Elimination (ValueNumberingReducer)
 	runGVNAndCheckElim(g)
 	// 5. Loop-Invariant Code Motion (hoist invariant ops & guards to preheader)
 	runLICM(g)
+	hoistLoads(g)
 	// 6. Dead Code Elimination (strip unused pure ops)
 	runDCE(g)
 	// 7. Representations, registers and Phi moves
@@ -192,10 +195,26 @@ func clobbers(op maglev.Op) bool {
 		maglev.OpEnterTry, maglev.OpLeaveTry,
 		maglev.OpPushEnv, maglev.OpPopEnv, maglev.OpCopyEnv,
 		maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpJump, maglev.OpJumpLoop,
-		maglev.OpReturn, maglev.OpThrow, maglev.OpExit, maglev.OpBail, maglev.OpLoadSlot, maglev.OpStoreSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength:
+		maglev.OpReturn, maglev.OpThrow, maglev.OpExit, maglev.OpBail, maglev.OpLoadSlot, maglev.OpStoreSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpLoadElement:
 		return false
 	}
 	return true
+}
+
+// loadElements makes reads by a number, which may run script, ones of elements.
+func loadElements(g *Graph) {
+	for _, blk := range g.Blocks {
+		for _, n := range blk.Nodes {
+			if n.Op != maglev.OpGetKeyed || n.Deopt == nil || n.Deopt.Reason != ignition.ElementGuess {
+				continue
+			}
+			if g.AllNodes[n.Inputs[1]].Rep == maglev.RepInt32 {
+				n.Op = maglev.OpLoadElement
+			} else {
+				n.Deopt = nil
+			}
+		}
+	}
 }
 
 func clobbered(g *Graph) bool {
@@ -684,19 +703,63 @@ type fnChkKey struct {
 
 // runGVNAndCheckElim deduplicates identical pure expressions and eliminates
 // redundant CheckMaps / CheckFunction / CheckedSmiUntag checks within each
-// block (and inherited from the dominating entry block B0).
+// block, and those that all ways to it go through: the blocks before it, as long
+// as there is only one way to them, and the entry block. It also knows what the
+// fields of objects hold that were read or written on the way.
 func runGVNAndCheckElim(g *Graph) {
 	if len(g.Blocks) == 0 {
 		return
 	}
-	entryTable := make(map[gvnKey]int)
-	entryMaps := make(map[uint64]bool) // (nodeID << 32) | shapeID
-	entryFns := make(map[fnChkKey]bool)
+	type field struct{ obj, slot int }
+	type known struct {
+		table  map[gvnKey]int
+		maps   map[uint64]bool // (nodeID << 32) | shapeID
+		fns    map[fnChkKey]bool
+		fields map[field]int
+	}
+	ends := make([]*known, len(g.Blocks))
 
-	processBlock := func(blk *maglev.Block, table map[gvnKey]int, maps map[uint64]bool, fns map[fnChkKey]bool) {
+	processBlock := func(blk *maglev.Block, k *known) {
+		table, maps, fns, fields := k.table, k.maps, k.fns, k.fields
 		for _, n := range blk.Nodes {
-			if n.Op == maglev.OpNop {
+			switch n.Op {
+			case maglev.OpNop:
 				continue
+			case maglev.OpLoadTaggedField:
+				f := field{n.Inputs[0], n.Slot}
+				if v, ok := fields[f]; ok {
+					replaceUses(g, n.ID, v)
+					n.Op = maglev.OpNop
+					g.Stats.GVNEliminated++
+				} else {
+					fields[f] = n.ID
+				}
+				continue
+			case maglev.OpStoreTaggedField:
+				for f := range fields { // of what may be the same object
+					if f.slot == n.Slot {
+						delete(fields, f)
+					}
+				}
+				fields[field{n.Inputs[0], n.Slot}] = n.Inputs[1]
+				continue
+			case maglev.OpStorePolymorphicField:
+				clear(fields)
+				continue
+			case maglev.OpCheckedSmiUntag:
+				if in := g.AllNodes[n.Inputs[0]]; in.Op == maglev.OpInt32ToTagged {
+					replaceUses(g, n.ID, in.Inputs[0])
+					n.Op = maglev.OpNop
+					g.Stats.RedundantChecksEliminated++
+					continue
+				}
+			case maglev.OpCheckedNumberUntag:
+				if in := g.AllNodes[n.Inputs[0]]; in.Op == maglev.OpFloat64ToTagged {
+					replaceUses(g, n.ID, in.Inputs[0])
+					n.Op = maglev.OpNop
+					g.Stats.RedundantChecksEliminated++
+					continue
+				}
 			}
 			// Redundant CheckMaps elimination
 			if n.Op == maglev.OpCheckMaps && len(n.Inputs) == 1 {
@@ -722,9 +785,10 @@ func runGVNAndCheckElim(g *Graph) {
 			}
 			if clobbers(n.Op) {
 				clear(maps)
+				clear(fields)
 				continue
 			}
-			if !isGVNEligible(n.Op) {
+			if !isGVNEligible(n.Op) && n.Op != maglev.OpLoadThis {
 				continue
 			}
 			k := gvnKey{op: n.Op, imm: n.Imm, shapeID: n.ShapeID}
@@ -749,25 +813,25 @@ func runGVNAndCheckElim(g *Graph) {
 		}
 	}
 
-	processBlock(g.Blocks[0], entryTable, entryMaps, entryFns)
-	if clobbered(g) {
-		// Code between the entry and another block may change what was checked.
-		clear(entryMaps)
-	}
+	entry := &known{map[gvnKey]int{}, map[uint64]bool{}, map[fnChkKey]bool{}, map[field]int{}}
+	ends[0] = entry
+	processBlock(g.Blocks[0], entry)
+	pure := !clobbered(g)
 	for bi := 1; bi < len(g.Blocks); bi++ {
-		localTable := make(map[gvnKey]int, len(entryTable))
-		for k, v := range entryTable {
-			localTable[k] = v
+		from, only := entry, false
+		if p := g.Blocks[bi].Preds; len(p) == 1 && p[0] >= 0 && p[0] < bi {
+			from, only = ends[p[0]], true
 		}
-		localMaps := make(map[uint64]bool, len(entryMaps))
-		for k, v := range entryMaps {
-			localMaps[k] = v
+		k := &known{table: maps.Clone(from.table), fns: maps.Clone(from.fns), maps: map[uint64]bool{}, fields: map[field]int{}}
+		// Code between the entry and another block may change what was checked.
+		if only || pure {
+			k.maps = maps.Clone(from.maps)
 		}
-		localFns := make(map[fnChkKey]bool, len(entryFns))
-		for k, v := range entryFns {
-			localFns[k] = v
+		if only {
+			k.fields = maps.Clone(from.fields)
 		}
-		processBlock(g.Blocks[bi], localTable, localMaps, localFns)
+		ends[bi] = k
+		processBlock(g.Blocks[bi], k)
 	}
 }
 
@@ -857,6 +921,110 @@ func runLICM(g *Graph) {
 		}
 		blk.Nodes = kept
 	}
+}
+
+// hoistLoads moves what always comes out the same from the body of a loop to
+// the block that enters it: guards, and reads of properties that nothing in the
+// loop writes. A guard that fails there gives up at the start of the loop, and
+// the function then does without (NoLoopGuards), as the loop may end before it.
+func hoistLoads(g *Graph) {
+	at := make([]int, len(g.AllNodes)) // block of each node
+	for bi, blk := range g.Blocks {
+		for _, n := range blk.Phis {
+			at[n.ID] = bi
+		}
+		for _, n := range blk.Nodes {
+			at[n.ID] = bi
+		}
+	}
+	for bi := len(g.Blocks) - 1; bi > 0; bi-- { // inner loops first
+		head := g.Blocks[bi]
+		if !head.IsLoopHeader || len(head.Preds) != 2 || head.Preds[0] < 0 || head.Preds[0] >= bi || head.Preds[1] < bi {
+			continue
+		}
+		pre, latch := g.Blocks[head.Preds[0]], head.Preds[1]
+		if len(pre.Succs) != 1 || len(pre.Nodes) == 0 {
+			continue
+		}
+		jump := pre.Nodes[len(pre.Nodes)-1]
+		if jump.Op != maglev.OpJump || jump.Deopt == nil {
+			continue
+		}
+		in := loopBlocks(g, bi, latch, -1)
+		stored := map[int]bool{} // slots
+		quiet := true
+		for b := range in {
+			for _, n := range g.Blocks[b].Nodes {
+				switch {
+				case clobbers(n.Op):
+					quiet = false
+				case n.Op == maglev.OpStoreTaggedField:
+					stored[n.Slot] = true
+				case n.Op == maglev.OpStorePolymorphicField:
+					for _, p := range n.Poly {
+						stored[int(p.Slot)] = true
+					}
+				}
+			}
+		}
+		for b := bi; b < len(g.Blocks); b++ {
+			if !in[b] || b != latch && loopBlocks(g, bi, latch, b)[bi] {
+				continue // not on every way around
+			}
+			blk := g.Blocks[b]
+			checked := map[int]bool{} // objects whose shape is still checked here
+			kept := blk.Nodes[:0:0]
+			for _, n := range blk.Nodes {
+				ok := len(n.Inputs) == 1 && !in[at[n.Inputs[0]]]
+				switch n.Op {
+				case maglev.OpLoadThis:
+					ok = true
+				case maglev.OpCheckedSmiUntag, maglev.OpCheckedNumberUntag, maglev.OpTruncateToInt32, maglev.OpCheckFunction:
+				case maglev.OpCheckMaps, maglev.OpLoadLength:
+					ok = ok && quiet && n.CalleeTarget == nil
+					if n.Op == maglev.OpCheckMaps && !ok && len(n.Inputs) == 1 {
+						checked[n.Inputs[0]] = true
+					}
+				case maglev.OpLoadTaggedField:
+					ok = ok && quiet && !stored[n.Slot] && !checked[n.Inputs[0]]
+				default:
+					ok = false
+				}
+				if !ok {
+					kept = append(kept, n)
+					continue
+				}
+				if n.Deopt != nil {
+					n.Deopt = cloneDeopt(jump.Deopt, ignition.LoopGuard)
+					n.Deopt.Virtual = jump.Deopt.Virtual
+				}
+				insertBeforeTerminator(pre, n)
+				at[n.ID] = pre.ID
+				g.Stats.LICMHoisted++
+			}
+			blk.Nodes = kept
+		}
+	}
+}
+
+// loopBlocks returns the blocks of the loop from head to latch on ways to latch
+// that don't go through block without. It has head if there is such a way.
+func loopBlocks(g *Graph, head, latch, without int) map[int]bool {
+	in := map[int]bool{latch: true}
+	for todo := []int{latch}; len(todo) > 0; {
+		b := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if b == head {
+			continue
+		}
+		for _, p := range g.Blocks[b].Preds {
+			if p >= 0 && p != without && !in[p] {
+				in[p] = true
+				todo = append(todo, p)
+			}
+		}
+	}
+	return in
 }
 
 // runDCE removes pure nodes that have zero remaining uses.
