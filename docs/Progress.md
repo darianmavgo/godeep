@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-848 capabilities of 154 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+849 capabilities of 154 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1219,6 +1219,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Accept-CH high-entropy Client Hints & iframe headers | 2026-12-21 20:50 |  |  | RFC 8942 per-origin Accept-CH/Critical-CH, Chrome/136 UA preset, iframe Sec-Fetch-Dest: iframe + Referrer-Policy, subresource Sec-Fetch/CORS headers; verified by go test -count=3 and live authcheck google |
+| Client hints by document and permissions policy | 2026-12-24 10:58 |  |  | Accept-CH of the page in the address bar gives its requests pixel ratio, viewport, memory, colour scheme and the rest of Chromium's list; other sites and frames get them by Permissions-Policy and allow. Workers and Gomium's own name have none. Missing: width of images with sizes, delegate-ch in a meta element, ACCEPT_CH in the TLS handshake, keeping them over a restart. 427 of 1922 local facts differ from Chromium 162. |
 | Cross-origin reads (CORS) | 2026-12-23 21:11 |  | 2026-12-23 21:29 | Mac, d7d2374c: a test page on one address can't read another's answer without permission by fetch, XMLHttpRequest, redirect or canvas, and can with it, cookies and preflight included; the same page read it in 8a9dcf01. Eight usual sites have no blocked request. Left: contentDocument of another site's frame is an empty document where Chrome gives null. |
 | Fetch §4.4 redirect Referer preservation | 2026-12-21 21:26 |  |  | Added CheckRedirect in buildClient preserving original request Referer across 302 redirects instead of Go net/http synthesizing intermediate Referer; verified by TestRedirectPreservesOriginalReferer and nofakes |
 | HTTP/3 QUIC Alt-Svc transport, RFC 9218 Priority, and Chrome Accept parity | 2026-12-22 10:08 |  |  | Implemented RFC 7838 Alt-Svc parser + per-origin HTTP/3 (quic-go/http3) upgrade with automatic HTTP/2 fallback and failure backoff (http3.go), RFC 9218 Priority headers on subresources/fetch (u=0/u=1/u=1, i/u=4, i), and image/avif in ChromeNavAccept. Verified with 50x pkg/web/fetch tests, nofakes, and live authcheck google (priority header diff eliminated). |

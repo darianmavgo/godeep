@@ -593,6 +593,7 @@ func (p *Page) SetColorScheme(dark bool) {
 	}
 	p.darkMode = dark
 	p.darkModeSet = true
+	p.tellScreen()
 	if p.styler != nil {
 		p.styler.SetDarkMode(dark)
 	}
@@ -3297,6 +3298,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	rt := p.Runtime
 	rt.Begin()
 	referrer, asks := from.Referrer, cmp.Or(from.Origin, parentOrigin)
+	allow := n.Get("allow")
 	p.spawn(func(context.Context) {
 		reqHeader := make(http.Header)
 		if ref := referrer; ref != "" {
@@ -3310,6 +3312,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			InitiatorOrigin: asks,
 			Mode:            "navigate",
 			Dest:            "iframe",
+			FrameAllow:      allow,
 		}
 		if post != nil {
 			sent := post.Request()

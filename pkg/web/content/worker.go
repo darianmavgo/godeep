@@ -101,7 +101,7 @@ func (p *Page) startWorker(s workerSource) int {
 		p.broadcast = NewBroadcastBus()
 		p.broadcast.Register(p)
 	}
-	w.ctx, w.cancel = context.WithCancel(p.ctxOrBG())
+	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
 	p.workers[id] = w
 	sub := p.workerPage(w)
 	if inherits {
