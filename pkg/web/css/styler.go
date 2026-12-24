@@ -29,6 +29,7 @@ type Styler struct {
 	rs      *RuleSet
 	mediaOn []bool
 	vw, vh  float64
+	ratio   float64
 	dark    bool
 	built   bool
 
@@ -131,10 +132,11 @@ func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 	s.res = Result{}
 	s.root = root
 	vw, vh := Viewport()
+	ratio := PixelRatio()
 	dark := s.rs.DarkMode()
-	if !s.built || vw != s.vw || vh != s.vh || dark != s.dark {
+	if !s.built || vw != s.vw || vh != s.vh || ratio != s.ratio || dark != s.dark {
 		all = true
-		s.vw, s.vh, s.dark = vw, vh, dark
+		s.vw, s.vh, s.ratio, s.dark = vw, vh, ratio, dark
 		s.evalMedia()
 	}
 	if !all {

@@ -85,12 +85,10 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	}
 	strutH, _, _ := e.strut(st)
 	face := e.styleFace(st)
-	// Fields are as many letters wide as they say, by the letter x. Chrome
-	// has whole pixels for it where the font is drawn by its own rules.
-	letter, one := face.Measure("x")-st.LetterSpacing, face.Measure("i")-st.LetterSpacing
-	if whole := st.FontSize == math.Trunc(st.FontSize); whole == (letter == one) {
-		letter = math.Round(letter)
-	}
+	// Fields are as many letters wide as they say, by the letter x, which may
+	// be rounded up.
+	letter := face.Measure("x") - st.LetterSpacing
+	letter = max(letter, face.Round(letter))
 	switch n.Tag {
 	case "select":
 		for _, o := range Options(n) {
@@ -98,7 +96,7 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 			if o.Parent.Tag == "optgroup" {
 				in = groupIndent
 			}
-			w = max(w, math.Ceil(in+face.Measure(OptionLabel(o))))
+			w = max(w, face.Ceil(in+face.Measure(OptionLabel(o))))
 		}
 		if st.Appearance == "none" {
 			return w, strutH, true
@@ -109,7 +107,7 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 		if st.OverflowY == "hidden" || st.OverflowY == "clip" {
 			bar = 0
 		}
-		return math.Ceil(letter*float64(attrInt(n, "cols", 20)) + bar), strutH * float64(attrInt(n, "rows", 2)), true
+		return face.Ceil(letter*float64(attrInt(n, "cols", 20)) + bar), strutH * float64(attrInt(n, "rows", 2)), true
 	}
 	switch strings.ToLower(strings.TrimSpace(n.Get("type"))) {
 	case "checkbox", "radio":
@@ -121,7 +119,7 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	case "color":
 		return 44, 23, true
 	case "file":
-		return math.Ceil(34 * face.Measure("0")), face.Ascent + face.Descent + 6, true
+		return face.Ceil(34 * face.Measure("0")), strutH + 6, true
 	case "date", "time", "datetime-local", "month", "week":
 		typ := FieldType(n)
 		_, letters, fields := dateParts(typ, "")
@@ -130,9 +128,9 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	}
 	widest := face.Widest // there is room for that one once
 	if widest == 0 {
-		widest = math.Round(2.66 * st.FontSize) // Arial's
+		widest = face.Round(2.66 * st.FontSize) // Arial's
 	}
-	return math.Ceil(letter*float64(attrInt(n, "size", 20)) + max(0, widest-letter)), strutH, true
+	return face.Ceil(letter*float64(attrInt(n, "size", 20)) + max(0, widest-letter)), strutH, true
 }
 
 // buttonLabel is what an <input> that is a button says.
@@ -166,7 +164,7 @@ func (e *engine) layoutMenu(b *Box, n *dom.Node, st *css.Style, x, y, w, specH f
 		y += (specH - h) / 2
 	}
 	text := face.Ascent + face.Descent
-	b.base = math.Round(y+(h-text)/2) + face.Ascent
+	b.base = face.Round(y+(h-text)/2) + face.Ascent
 	o := Chosen(n)
 	if o == nil {
 		return h

@@ -142,6 +142,13 @@ func (d *DOM) registerWrappers() {
 		}
 		return value.Value{}, nil
 	})
+	// __farNode returns the node with the given id if it is in a frame.
+	iso.RegisterHostFunc("__farNode", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if n := id(a); n != nil && len(d.bridges) > 0 {
+			return d.farNode(ctx, n)
+		}
+		return value.Value{}, nil
+	})
 	// __holdNodes returns an object that keeps the nodes with the given ids.
 	iso.RegisterHostFunc("__holdNodes", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		var l []*dom.Node

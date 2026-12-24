@@ -32,7 +32,7 @@ func (p *Page) declareWebFonts(sheet string) {
 	if h <= 0 {
 		h = 600
 	}
-	faces := css.FontFaces(sheet, func(q string) bool { return css.EvalMediaFor(q, w, h, p.DarkMode()) })
+	faces := css.FontFaces(sheet, css.Screen{W: w, H: h, Ratio: p.PixelRatio(), Dark: p.DarkMode()}.Matches)
 	if room := maxWebFonts - len(p.webFonts); len(faces) > room {
 		faces = faces[:room]
 	}

@@ -43,6 +43,7 @@ type DOM struct {
 	r        *Runtime
 	host     Host
 	doc      *dom.Node
+	bridges  []*Bridge // to the frames that scripts use the documents of
 	nodes    nodeTable
 	selCache map[string][]css.Selector
 
@@ -571,6 +572,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if d.shown(c) {
 			d.changed()
 			res |= insertedFrom
+		} else {
+			d.elsewhere(c)
 		}
 		var added []*dom.Node
 		if c != nil {
@@ -584,6 +587,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if d.shown(n) {
 			res |= insertedInto
 			d.changed()
+		} else {
+			d.elsewhere(n)
 		}
 		if res != 0 {
 			d.invalidateIdx()
@@ -1178,12 +1183,15 @@ func (d *DOM) flat(n *dom.Node) (x, y, w, h float64, ok bool) {
 func (d *DOM) changedIn(n *dom.Node) {
 	if d.shown(n) {
 		d.changed()
+	} else {
+		d.elsewhere(n)
 	}
 }
 
 // attrChanged notes that attribute k of n has changed.
 func (d *DOM) attrChanged(n *dom.Node, k string) {
 	if !d.shown(n) {
+		d.elsewhere(n)
 		return
 	}
 	if sc, ok := d.host.(interface{ StyleChanged() }); ok && onlyStyles(n, k) {

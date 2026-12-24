@@ -177,7 +177,7 @@ func (p *Page) choosePicture(n *dom.Node) string {
 		return src
 	}
 	css.SetViewport(p.viewportW, p.viewportH) // vw is of this page, not of the one styled last
-	media := func(q string) bool { return css.EvalMediaFor(q, p.viewportW, p.viewportH, p.DarkMode()) }
+	media := p.screen().Matches
 	from := func(set, sizes string) candidate {
 		all := parseSrcset(set)
 		if src != "" {
@@ -189,7 +189,7 @@ func (p *Page) choosePicture(n *dom.Node) string {
 				all = append(all, candidate{src: src, density: 1})
 			}
 		}
-		return pick(all, slotSize(sizes, p.viewportW, media), 1)
+		return pick(all, slotSize(sizes, p.viewportW, media), p.PixelRatio())
 	}
 	var c candidate
 	if inPicture {
@@ -208,7 +208,7 @@ func (p *Page) choosePicture(n *dom.Node) string {
 				continue
 			}
 			if all := parseSrcset(s.Get("srcset")); len(all) > 0 {
-				c = pick(all, slotSize(s.Get("sizes"), p.viewportW, media), 1)
+				c = pick(all, slotSize(s.Get("sizes"), p.viewportW, media), p.PixelRatio())
 				break
 			}
 		}

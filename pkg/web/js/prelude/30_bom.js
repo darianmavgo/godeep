@@ -731,7 +731,7 @@
     scrollY: { get: () => vp()[3], configurable: true },
     pageXOffset: { get: () => vp()[2], configurable: true },
     pageYOffset: { get: () => vp()[3], configurable: true },
-    devicePixelRatio: { get: () => 1, configurable: true },
+    devicePixelRatio: { get: () => host("pixelRatio") || 1, configurable: true },
     screenX: { get: () => 0, configurable: true },
     screenY: { get: () => 0, configurable: true },
     screenLeft: { get: () => 0, configurable: true },
@@ -1888,7 +1888,9 @@
     },
     escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
   });
+  _int.__setFrameElement = (el) => define(g, "frameElement", el);
   define(g, "getComputedStyle", (el, pseudo) => {
+    if (_int.__isFar(el)) return el.ownerDocument.defaultView.getComputedStyle(el, pseudo);
     const id = _int.__idOf ? _int.__idOf(el) : 0;
     const part = /^::?(before|after)$/i.exec(pseudo || ""), of = part ? "::" + part[1].toLowerCase() : "";
     const get = (prop) => (id && typeof __dom === "function" ? __dom("computed", id, prop, of) || "" : "");
@@ -2501,8 +2503,12 @@
         host("parentPostMessage", serialized, String(targetOrigin || "*"));
       },
     };
-    define(g, "parent", parentWin);
-    define(g, "top", parentWin);
+    const front = () => _int.__front(parentWin, { __proto__: null, postMessage: parentWin.postMessage });
+    const parent = front(), top = front();
+    define(g, "parent", parent);
+    define(g, "top", host("nested") ? top : parent);
+    _int.__parentWindow = () => parent;
+    _int.__topWindow = () => g.top;
   }
 
   // ---- Trusted Types (used heavily by Google Meet / Closure) --------------

@@ -348,7 +348,7 @@ func TestStandardsParityFixes(t *testing.T) {
 
 	// NavigatorPlugins, PushManager, PerformanceNavigationTiming, iframe.contentWindow, no enumerable __* globals.
 	got := evalString(t, rt, `(() => {
-		const f = document.createElement("iframe");
+		const f = document.createElement("iframe"); document.documentElement.append(f);
 		const cw = f.contentWindow;
 		return JSON.stringify({
 			pluginsTag: Object.prototype.toString.call(navigator.plugins),
@@ -417,7 +417,7 @@ func TestIframeCrossRealmIsolation(t *testing.T) {
 	rt := fidelityRuntime(t, uaChrome, nil)
 	got := evalString(t, rt, `(() => {
 		const f1 = document.createElement("iframe");
-		const f2 = document.createElement("iframe");
+		const f2 = document.createElement("iframe"); document.documentElement.append(f1, f2);
 		document.body.appendChild(f1);
 		document.body.appendChild(f2);
 		const w1 = f1.contentWindow;

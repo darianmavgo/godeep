@@ -187,7 +187,7 @@ func (fs *Fonts) newWebFaceLocked(key fontKey) (*webFace, float64, float64, floa
 			break
 		}
 	}
-	fall := fs.faceLocked(fontKey{family: resolveFontFamily(strings.Join(before, ",")), size: key.size, weight: key.weight, italic: key.italic})
+	fall := fs.faceLocked(fontKey{family: resolveFontFamily(strings.Join(before, ",")), size: key.size, weight: key.weight, italic: key.italic, grid: key.grid})
 	wf.fall = fall.Face.(fineFace)
 	ascent, descent, gap := fall.Ascent, fall.Descent, fall.LineGap
 	// The line's height is that of the first font that has a space.
@@ -199,9 +199,9 @@ func (fs *Fonts) newWebFaceLocked(key fontKey) (*webFace, float64, float64, floa
 			continue
 		}
 		if e, ok := p.face.FontHExtents(); ok {
-			ascent = math.Round(float64(e.Ascender * p.scale))
-			descent = math.Round(-float64(e.Descender * p.scale))
-			gap = max(math.Round(float64(e.LineGap*p.scale)), 0)
+			ascent = key.round(float64(e.Ascender * p.scale))
+			descent = key.round(-float64(e.Descender * p.scale))
+			gap = max(key.round(float64(e.LineGap*p.scale)), 0)
 		}
 		break
 	}

@@ -600,6 +600,8 @@ func (p *Page) InvalidateSheets() {
 var styling sync.Mutex
 
 func (p *Page) useViewport() {
+	css.SetPixelRatio(p.PixelRatio())
+	p.fonts.SetPixelRatio(p.PixelRatio())
 	if p.viewportW > 0 && p.viewportH > 0 {
 		css.SetViewport(p.viewportW, p.viewportH)
 	}
@@ -1120,14 +1122,23 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 			if ctx.Err() != nil {
 				break
 			}
-			if afterParsing(s) == late {
-				p.executeScriptNode(ctx, s, fmt.Sprintf("script#%d", i))
+			if afterParsing(s) != late {
+				continue
+			}
+			p.executeScriptNode(ctx, s, fmt.Sprintf("script#%d", i))
+			for k := 0; len(p.written) > 0 && ctx.Err() == nil; k++ {
+				first, rest := p.written[0], p.written[1:]
+				p.written = nil
+				p.executeScriptNode(ctx, first, fmt.Sprintf("script#%d written %d", i, k))
+				p.written = append(p.written, rest...)
 			}
 		}
 	}
+	p.parsing = true
 	run(false)
 	_, _ = p.Runtime.Call("__parsed")
 	run(true)
+	p.parsing = false
 	for _, n := range links {
 		p.linkDone(n, p.sheets.of[n] != nil)
 	}
@@ -1582,9 +1593,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 	switch op {
 	case "url":
 		return p.URL, nil
+	case "pixelRatio":
+		return p.PixelRatio(), nil
 	case "matchMedia":
 		if len(a) > 1 {
-			return css.EvalMediaFor(fmt.Sprint(a[1]), p.viewportW, p.viewportH, p.DarkMode()), nil
+			return p.screen().Matches(fmt.Sprint(a[1])), nil
 		}
 		return false, nil
 	case "esm":
@@ -1639,6 +1652,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "nested":
+		return p.iframeDepth > 1, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
 	case "parentPostMessage":
@@ -1905,9 +1920,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "script":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
-			if isExecutableScript(n) {
+			if isExecutableScript(n) && !p.noJS {
 				srcAttr := strings.TrimSpace(n.Get("src"))
-				if srcAttr == "" {
+				written := len(a) > 3 && toBoolAny(a[3])
+				if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
+					p.written = append(p.written, n)
+				} else if written && srcAttr == "" {
+					p.Runtime.ReserveInOrder()(func() { p.executeScriptNode(p.ctxOrBG(), n, "written-script") })
+				} else if srcAttr == "" {
 					p.executeScriptNode(p.ctxOrBG(), n, "dynamic-script")
 				} else if !p.skipExternalScripts {
 					_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
@@ -1916,7 +1936,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					// in-order list). Boq/Wiz module loaders (accounts.google.com)
 					// rely on it: each module calls functions an earlier one defines.
 					var complete func(func())
-					if len(a) > 2 && toBoolAny(a[2]) {
+					if written || len(a) > 2 && toBoolAny(a[2]) {
 						complete = p.Runtime.ReserveInOrder()
 					}
 					ctx := p.ctxOrBG()
@@ -1988,6 +2008,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "written": // the end of what document.write has written
+		p.Runtime.ReserveInOrder()(func() { p.Runtime.Post(func() { _, _ = p.Runtime.Call("__writtenDone") }) })
+		return nil, nil
 	case "focus":
 		if len(a) > 1 {
 			p.setFocusState(p.JSDOM.Node(toIntAny(a[1])))
@@ -2014,6 +2037,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "sheet":
 		return p.handleSheet(a[1:]), nil
+	case "frameState", "frameBlank":
+		if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+			if op == "frameBlank" {
+				return p.blankFrame(n), nil
+			}
+			return p.frameState(n), nil
+		}
+		return nil, nil
 	case "framePost":
 		if len(a) > 3 {
 			return p.postToFrame(p.JSDOM.Node(toIntAny(a[1])), fmt.Sprint(a[2]), fmt.Sprint(a[3])), nil

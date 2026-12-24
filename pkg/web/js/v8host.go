@@ -56,6 +56,7 @@ func (r *Runtime) initV8Host(cfg v8.TierConfig) {
 	r.v8iso = v8.NewIsolate(cfg)
 	r.v8iso.SetCanBlock(false)
 	r.bindV8Console()
+	r.initBridge()
 	r.initUncaught()
 	r.initBase64()
 	_ = r.Register("__v8", func(args []any) (any, error) {

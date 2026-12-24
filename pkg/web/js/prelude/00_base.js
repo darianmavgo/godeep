@@ -16,6 +16,10 @@
   const _int = Object.create(null);
   define(g, "__internal", _int); // captured by Runtime.RunPrelude and deleted from globalThis
   _int.__define = define;
+  _int.__front = g.__front;
+  _int.__aim = g.__aim;
+  _int.__isFar = g.__isFar;
+  _int.__farNode = g.__farNode;
   _int.__engineGlobals = engineGlobals;
   define(g, "window", g);
   define(g, "self", g);

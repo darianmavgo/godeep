@@ -271,6 +271,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 				OnUpdate:       w.poke,
 				OnPreview:      onPreview,
 				PreviewScale:   view.scale,
+				PixelRatio:     view.scale,
 				Spawn:          w.spawnFor(ctx, "gofar-subresource"),
 			})
 			if p != nil {
@@ -340,6 +341,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 		p, lerr := content.LoadHTMLWithOptions(ctx, pageURL, string(raw), content.Options{
 			ViewportWidth:  vw,
 			ViewportHeight: vh,
+			PixelRatio:     view.scale,
 			Fetcher:        f,
 			Store:          st,
 			BindWebRTC:     w.opt.BindWebRTC,
@@ -2527,6 +2529,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 			OnUpdate:       w.poke,
 			OnPreview:      onPreview,
 			PreviewScale:   view.scale,
+			PixelRatio:     view.scale,
 			Spawn:          w.spawnFor(ctx, "gofar-subresource"),
 		})
 		finalURL := sub.URL
