@@ -34,12 +34,16 @@ runs from it:
 |---|---|
 | **`browser_settings`** | **every setting of every mode**: `mode`, `area`, `setting`, `platform` (`any`, or one row each for windows, macos and linux), `value`, `default_value`, `used`, `chromium_name`, `source` (the file of Chromium that says it), `note` |
 | `browser_settings_compared` | the same with a column for each mode; `same` says whether they differ |
-| `chromium162_vs_gomium162` (view) | Chromium 162 beside what Gomium really does today: `setting`, `platform`, `chromium162`, `gomium162`, `same`, `note`. What differs comes first; notes that begin with `measured` are what `tools/modecheck` saw on pages |
-| `browser_gomium162` | what that view says of settings that Gomium does not fully use, from `pkg/web/mode/gomium162.txt` |
+| `chromium162_vs_gomium162` (view) | the mode `chromium162` beside `gomium162`, what Gomium does today: `setting`, `platform`, `chromium162`, `gomium162`, `same`, `note`. What differs comes first; a setting that is only partly used isn't the same, whatever its value. Notes that begin with `measured` are what `tools/modecheck` saw on pages |
 | `browser_measured` | every difference that was measured between a mode and the browser it is named after |
 
 `used` is one of `used`, `partly`, `not used yet` and `fixed` (no mode can change
 it); for the last three, `note` says why.
+
+The mode `gomium162` has the values that Gomium uses today, and `none` for what it
+lacks; `chromium162` has those that it is to come to. Both behave alike
+(`TestEveryRow`). They are in `pkg/web/mode/gomium162.txt`: when Gomium comes to do
+something as Chromium does, its line there changes in the same commit.
 
 To change a setting, change its `value`. The next window that opens runs with
 it, and a new godeep leaves it alone. Setting it to `default_value` undoes that.

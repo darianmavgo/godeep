@@ -157,17 +157,20 @@ func TestGomium162View(t *testing.T) {
 	}
 	for setting, want := range map[string]string{
 		"limits.frames":            "1000|24|no",
+		"own.full_version":         "0.2|0.2|no",
+		"navigator.webdriver":      "the truth|the truth|yes",
+		"network.rtt":              "50|50|no",
 		"connection.per_host":      "6|6|yes",
 		"site.media-stream-mic":    "ask|ask|yes",
-		"site.usb-guard":           "ask|no setting by site, and no question to ask|no",
-		"pref.enable_do_not_track": "false|never sent, which is the default; there is no switch|yes",
+		"site.usb-guard":           "ask|none|no",
+		"pref.enable_do_not_track": "false|false|yes",
 	} {
 		if got := one(setting); got != want {
 			t.Errorf("%s: %q, want %q", setting, got, want)
 		}
 	}
 	ask(`UPDATE browser_settings SET value = '3' WHERE mode = 'chromium162' AND setting = 'connection.per_host'`, true)
-	if got := one("connection.per_host"); got != "6|3|no" {
+	if got := one("connection.per_host"); got != "3|6|no" {
 		t.Errorf("changed: %q", got)
 	}
 	rows := ask(`SELECT same, note LIKE 'measured: %' FROM chromium162_vs_gomium162`, false)

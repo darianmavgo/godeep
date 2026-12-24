@@ -69,6 +69,18 @@ func TestAudioControls(t *testing.T) {
 	until("pauses", func() bool { return !n.Media.Playing })
 	click("timeline", 0.5)
 	until("seeks", func() bool { return math.Abs(n.Media.At-n.Media.Length/2) < 0.05 })
+	for _, k := range []struct{ key, want string }{
+		{"Home", "0,1"}, {"ArrowRight", "0.01,1"}, {"ArrowLeft", "0,1"}, {"ArrowDown", "0,0.95"}, {"ArrowUp", "0,1"}, {"ArrowUp", "0,1"}, {"End", "1,1"},
+	} {
+		if res := p.KeyDown(n, KeyInputEvent{Key: k.key}); res.Default {
+			t.Errorf("%s scrolls the page", k.key)
+		}
+		if got, err := p.EvalV8(t.Context(), "Math.round(a.currentTime / a.duration * 1000) / 1000 + ',' + a.volume"); err != nil || got != k.want {
+			t.Errorf("%s: %s, want %s (%v)", k.key, got, k.want, err)
+		}
+	}
+	click("timeline", 0.5)
+	until("seeks again", func() bool { return math.Abs(n.Media.At-n.Media.Length/2) < 0.05 })
 	at := n.Media.At
 	click("menu", 0.5)
 	p.Tick()

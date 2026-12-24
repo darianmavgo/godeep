@@ -328,6 +328,14 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			return value.FromString(kind + " " + strconv.FormatFloat(along, 'f', 6, 64)), nil
 		}
 		return value.FromString(""), nil
+	case "menu": // [menu, id, items, element, whether it is a list to pick from]
+		if len(args) > 4 {
+			if _, ok := h.els[id]; !ok {
+				h.els[id] = args[3]
+			}
+			p.showPlayerMenu(p.JSDOM.Node(id), id, args[2].Str(), on(4))
+		}
+		return none, nil
 	case "muted": // before there is a player
 		if n := p.JSDOM.Node(id); n != nil && h.players[id] == nil {
 			n.Media = &dom.Media{Muted: on(2)}

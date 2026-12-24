@@ -24,8 +24,8 @@ type typeahead struct {
 	at   time.Time
 }
 
-// MenuOpen reports whether a drop-down's list is open.
-func (p *Page) MenuOpen() bool { return p != nil && p.menu != nil }
+// MenuOpen reports whether a drop-down's list or a player's menu is open.
+func (p *Page) MenuOpen() bool { return p != nil && (p.menu != nil || p.player != nil) }
 
 // TakesArrows reports whether the arrow keys are for n and not for the page.
 func (p *Page) TakesArrows(n *dom.Node) bool {
@@ -40,6 +40,7 @@ func (p *Page) CloseMenu() bool {
 	if !p.MenuOpen() {
 		return false
 	}
+	p.closePlayerMenu()
 	p.menu = nil
 	p.boxDirty, p.frameDirty = true, true
 	return true
@@ -75,7 +76,7 @@ func (p *Page) placeMenu() {
 // menuAt is the row of the open list at a point, and whether the point is in
 // the list.
 func (p *Page) menuAt(x, y float64) (row *dom.Node, in bool) {
-	if !p.MenuOpen() || p.menu.Menu == nil {
+	if p.menu == nil || p.menu.Menu == nil {
 		return nil, false
 	}
 	b := p.menu.Box
@@ -121,6 +122,9 @@ func (p *Page) hoverMenu(x, y float64) (changed, in bool) {
 // ScrollMenu scrolls the open list if the point is in it, and closes it if
 // it isn't: the page scrolls then.
 func (p *Page) ScrollMenu(x, y, dy float64) (took bool) {
+	if p.player != nil {
+		return p.scrollPlayerMenu(x, y, dy)
+	}
 	if _, in := p.menuAt(x, y); !in {
 		p.CloseMenu()
 		return false
@@ -163,7 +167,7 @@ func (p *Page) choose(sel, opt *dom.Node, res *ClickResult) {
 
 // keySelect handles a key for a drop-down that has the focus.
 func (p *Page) keySelect(sel *dom.Node, ev KeyInputEvent, res *ClickResult) {
-	open := p.MenuOpen()
+	open := p.menu != nil
 	at := layout.Chosen(sel)
 	if open {
 		at = p.menu.hot

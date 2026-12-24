@@ -288,7 +288,9 @@ type Page struct {
 	boxesMoved          bool          // since boxes was made, by a transform
 	imageSlots          chan struct{} // bounds the downloads loadScriptImage starts
 	tickScrollY         float64
-	menu                *openMenu // the drop-down that is open
+	menu                *openMenu   // the drop-down that is open
+	player              *playerMenu // the menu of a video or sound that is open
+	playerShut          *dom.Node   // whose menu the last press closed
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool

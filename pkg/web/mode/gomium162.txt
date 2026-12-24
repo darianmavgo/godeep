@@ -1,255 +1,341 @@
-# What Gomium does in the mode chromium162 where a row of modes.txt alone
-# doesn't say it: every setting that isn't "used", and those of Gomium's own.
-# It is the column gomium162 of the view chromium162_vs_gomium162 in godeep.db.
+# The mode gomium162: what Gomium really does today in the mode chromium162.
+# pkg/web/mode reads this file after modes.txt, as the values of that mode.
 #
-#	SETTING	SAME	WHAT GOMIUM DOES	WHAT CHROMIUM 162 DOES, if its value in modes.txt doesn't say it
+#	SETTING[@PLATFORM]	VALUE	NOTE	why it isn't as in Chromium 162, or what is still otherwise
 #
-# {value} is the value that the setting has. SAME is yes if both come to the same, also where Gomium has no such setting.
-# A setting that ends in * is for all that begin so and have no line of their own.
-identity.own_name_hosts	no	says its own name, Gomium, at accounts.google.com, where people sign in	says Chromium's name everywhere
-own.brands	no	"Gomium";v="0", "Not/A)Brand";v="8", at accounts.google.com only	Chromium's own brands everywhere
-own.full_version	no	0.2, at accounts.google.com only	162.0.8227.0 everywhere
-own.full_version_list	no	Gomium's own list, at accounts.google.com only	Chromium's own list everywhere
-own.platform	yes	the true system, at accounts.google.com only	the true system
-navigator.webdriver	yes	true when a program drives it, otherwise false	true when a program drives it, otherwise false
-request.accept.document	no	the same without image/jxl, as it can't show JPEG XL
-request.accept.image	no	the same without image/jxl, as it can't show JPEG XL
-request.priority.image	no	i, also if the picture comes into view while the request waits	i, or u=1, i if the picture comes into view while the request waits
-request.header_order.*	no	Go's order: Host, User-Agent, then by the alphabet. This order is ready, and used once connection.sender is chromium
-connection.sender	no	Go's network code. The sending as Chromium does it is ready, but not tried enough	Chromium's network code
-connection.total	no	no limit
-http2.settings	no	those of Go's network code, until connection.sender is chromium
-http2.connection_window	no	that of Go's network code, until connection.sender is chromium
-http2.pseudo_headers	no	:authority :method :path :scheme, until connection.sender is chromium
-tls.hello	no	Go's own, always in the same order	BoringSSL's, with GREASE and shuffled extensions
-cache.megabytes	no	{value}, whatever is free	by the free space: {value} with 2 to 20 GB free, up to 320 MB on Windows and 1280 elsewhere
-storage.quota_bytes	no	10 GiB, or less on a smaller disk; what a site uses isn't counted, and always given as 0	10 GiB and what the site uses, or less on a smaller disk
-network.effective_type	no	always 4g	measured
-network.downlink	no	always 10	measured, 10 at most
-network.rtt	no	always 50	measured
-graphics.vendor	no	always {value}	that of the computer's graphics card
-graphics.renderer	no	always {value}; it draws by CPU	that of the computer's graphics card
-graphics.*	no	always {value}	that of the computer's graphics card
-search.new_tab	no	Gomium's own new tab page
-limits.answer_megabytes	no	32
-limits.socket_message_megabytes	no	64
-limits.site_files_megabytes	no	1024 for a site
-limits.cache_storage_megabytes	no	256 for all sites together
-limits.frames	no	24
-limits.audio_buffer_megabytes	no	8
-limits.video_buffer_megabytes	no	32
-site.cookies	yes	takes all; can't be chosen by site
-site.images	yes	shows all; can't be chosen by site
-site.javascript	yes	runs scripts; can't be chosen by site
-site.popups	yes	blocks them without a click; can't be chosen by site
-site.autoplay	yes	has Chromium's rules; can't be chosen by site
-site.local-network-access	yes	asks by site.local-network and site.loopback-network
-site.*	no	no setting by site, and no question to ask
+# "=" is Chromium 162's value, "none" that Gomium has no such thing. Every setting
+# has a line that isn't "used" in modes.txt; those that are used are the same.
+# When Gomium comes to do something as Chromium does, its line changes in the
+# same commit.
 
-# Chromium's own settings, chrome://settings. There is no switch in Gomium for any of them yet.
-pref.alternate_error_pages.enabled	no	Gomium's error pages offer nothing to try
-pref.autofill.profile_enabled	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.types_blocked	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.credit_card_enabled	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.email_verification_enabled	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.email_verification_state	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.payment_methods_mandatory_reauth	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.autofill_ai.reauth_before_viewing_sensitive_data	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.payment_cvc_storage	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.payment_card_benefits	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.bnpl_enabled	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.autofill_ai.identity_entities_enabled	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.autofill_ai.shopping_entities_enabled	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.autofill_ai.opt_in_status	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.autofill_ai.travel_entities_enabled	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.personal_context.settings_toggle_status	no	Gomium fills in no forms and keeps no addresses or cards
-pref.generated.find_and_fill_with_gemini	no	made from other settings, not kept itself
-pref.generated.autofill.offers_and_loyalty_cards_enabled	no	made from other settings, not kept itself
-pref.payments.can_make_payment_enabled	no	Gomium fills in no forms and keeps no addresses or cards
-pref.autofill.gmail_otp_filling.enabled	no	Gomium fills in no forms and keeps no addresses or cards
-pref.bookmark_bar.show_on_all_tabs	no	Gomium has no bookmark bar
-pref.bookmark_bar.visibility_state	no	Gomium has no bookmark bar
-pref.bookmark_bar.show_tab_groups	no	Gomium has no bookmark bar
-pref.side_panel.is_right_aligned	no	Gomium has no side panel
-pref.side_panel.alignment_overrides	no	Gomium has no side panel
-pref.vertical_tabs.enabled	no	the tab strip has no such part
-pref.vertical_tabs.expand_on_hover	no	the tab strip has no such part
-pref.tab_search.pinned_to_tabstrip	no	the tab strip has no such part
-pref.tab_scroll_buttons.pinned_to_tabstrip	no	the tab strip has no such part
-pref.everything_menu.pinned_to_tabstrip	no	the tab strip has no such part
-pref.auto_pin_new_tab_groups	no	the tab strip has no such part
-pref.browser.custom_chrome_frame	no	only on Linux; the toolbar can't be changed yet
-pref.browser.show_home_button	no	the toolbar can't be changed yet
-pref.contextual_search.drive_consent_state	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.browser.show_forward_button	no	the toolbar can't be changed yet
-pref.browser.pin_contextual_task_button	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.browser.pin_split_tab_button	no	the toolbar can't be changed yet
-pref.browser.split_view_drag_and_drop_enabled	no	the toolbar can't be changed yet
-pref.browser.ctrl_tab_mru	no	the toolbar can't be changed yet
-pref.extensions.theme.id	no	Gomium follows the desktop's light or dark; it has no themes
-pref.toolbar.pinned_actions	no	the toolbar can't be changed yet
-pref.autogenerated.theme.policy.color	no	Gomium follows the desktop's light or dark; it has no themes
-pref.extensions.theme.system_theme	no	only on Linux; Gomium follows the desktop's light or dark; it has no themes
-pref.homepage	no	the toolbar can't be changed yet
-pref.homepage_is_newtabpage	no	the toolbar can't be changed yet
-pref.webkit.webprefs.default_fixed_font_size	yes	the same number is fixed in the code
-pref.webkit.webprefs.default_font_size	yes	the same number is fixed in the code
-pref.webkit.webprefs.minimum_font_size	yes	no least size, which is the same as 0
-pref.webkit.webprefs.fonts.fixed.Zyyy	no	the families are fixed for each platform in pkg/web/raster/families.go
-pref.webkit.webprefs.fonts.sansserif.Zyyy	no	the families are fixed for each platform in pkg/web/raster/families.go
-pref.webkit.webprefs.fonts.math.Zyyy	no	the families are fixed for each platform in pkg/web/raster/families.go
-pref.webkit.webprefs.fonts.serif.Zyyy	no	the families are fixed for each platform in pkg/web/raster/families.go
-pref.webkit.webprefs.fonts.standard.Zyyy	no	the families are fixed for each platform in pkg/web/raster/families.go
-pref.intl.charset_default	no	English only; the header is request.accept_language
-pref.browser.hovercard.image_previews_enabled	no	tabs show no card
-pref.browser.hovercard.memory_usage_enabled	no	tabs show no card
-pref.session.restore_on_startup	yes	Gomium always begins with the new tab page, which is the default
-pref.session.startup_urls	yes	Gomium always begins with the new tab page, which is the default
-pref.download.default_directory	no	the system's folder for downloads; the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
-pref.download.prompt_for_download	no	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
-pref.gdata.disabled	yes	only on ChromeOS; needs Google's servers or an account
-pref.download_bubble.partial_view_enabled	no	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
-pref.credentials_enable_service	no	Gomium has no password manager
-pref.credentials_enable_autosignin	no	Gomium has no password manager
-pref.credentials_enable_automatic_passkey_upgrades	no	Gomium has no password manager
-pref.automated_password_change_enabled	no	Gomium has no password manager
-pref.password_manager.password_sharing_enabled	no	Gomium has no password manager
-pref.profile.password_manager_leak_detection	no	Gomium has no password manager
-pref.profile.password_dismiss_compromised_alert	no	Gomium has no password manager
-pref.password_manager.biometric_authentication_filling	no	Gomium has no password manager
-pref.webkit.webprefs.encrypted_media_enabled	no	Gomium plays no protected media
-pref.intl.app_locale	no	English only; the header is request.accept_language
-pref.net.network_prediction_options	yes	the default is followed: pages say what to fetch before
-pref.signin.allowed_on_next_startup	no	needs Google's servers or an account
-pref.dns_over_https.mode	no	Gomium asks the system's DNS server
-pref.dns_over_https.templates	no	Gomium asks the system's DNS server
-pref.privacy_guide.viewed	no	needs Google's servers or an account
-pref.privacy_sandbox.m1.topics_enabled	no	needs Google's servers or an account
-pref.privacy_sandbox.m1.fledge_enabled	no	needs Google's servers or an account
-pref.privacy_sandbox.m1.ad_measurement_enabled	no	needs Google's servers or an account
-pref.generated.password_leak_detection	no	made from other settings, not kept itself
-pref.safebrowsing.enabled	yes	needs Google's lists and a key; a plain Chromium has none
-pref.safebrowsing.enhanced	yes	needs Google's lists and a key; a plain Chromium has none
-pref.safebrowsing.scout_reporting_enabled	yes	needs Google's lists and a key; a plain Chromium has none
-pref.safebrowsing.no_protection_disabled_permanently	yes	needs Google's lists and a key; a plain Chromium has none
-pref.generated.safe_browsing	no	made from other settings, not kept itself
-pref.https_only_mode_enabled	yes	no warning before http pages, which is the default; there is no switch
-pref.generated.https_first_mode_enabled	no	made from other settings, not kept itself
-pref.https_first_mode_bundle_toast_queued	yes	needs Google's lists and a key; a plain Chromium has none
-pref.safebrowsing.bundle	yes	needs Google's lists and a key; a plain Chromium has none
-pref.generated.security_settings_bundle	no	made from other settings, not kept itself
-pref.profile.cookie_controls_mode	no	every cookie is taken; there is no incognito
-pref.generated.cookie_default_content_setting	no	made from other settings, not kept itself
-pref.generated.third_party_cookie_blocking_setting	no	made from other settings, not kept itself
-pref.enable_do_not_track	yes	never sent, which is the default; there is no switch
-pref.universal_optout.enabled	yes	never sent, which is the default; there is no switch
-pref.search.suggest_enabled	no	nothing typed is sent before Enter; suggestions come from history and bookmarks
-pref.url_keyed_anonymized_data_collection.enabled	no	needs Google's servers or an account
-pref.price_tracking.email_notifications_enabled	no	needs Google's servers or an account
-pref.browser.enable_spellchecking	no	Gomium checks no spelling
-pref.spellcheck.dictionaries	no	Gomium checks no spelling
-pref.spellcheck.forced_dictionaries	no	Gomium checks no spelling
-pref.spellcheck.blocked_dictionaries	no	Gomium checks no spelling
-pref.spellcheck.use_spelling_service	no	Gomium checks no spelling
-pref.translate.enabled	no	Gomium does not translate; nor is there a list of languages to choose from
-pref.translate_blocked_languages	no	Gomium does not translate; nor is there a list of languages to choose from
-pref.translate_site_blocklist_with_time	no	Gomium does not translate; nor is there a list of languages to choose from
-pref.intl.selected_languages	no	Gomium does not translate; nor is there a list of languages to choose from
-pref.intl.forced_languages	no	Gomium does not translate; nor is there a list of languages to choose from
-pref.intl.accept_languages	no	English only; the header is request.accept_language
-pref.translate_recent_target	no	Gomium does not translate; nor is there a list of languages to choose from
-pref.translate_allowlists	no	Gomium does not translate; nor is there a list of languages to choose from
-pref.default_search_provider_data.template_url_data	no	the person chooses at chrome://settings/search, see search.engine
-pref.omnibox.keyword_space_triggering_enabled	no	no search by keyword in the address bar
-pref.omnibox_everywhere.enabled	no	a window of its own over other programs, which Gomium has not
-pref.omnibox_everywhere.hotkey	no	a window of its own over other programs, which Gomium has not
-pref.omnibox_everywhere.show_shortcuts	no	a window of its own over other programs, which Gomium has not
-pref.omnibox_everywhere.background_mode	no	a window of its own over other programs, which Gomium has not
-pref.omnibox_everywhere.launch_on_startup	no	a window of its own over other programs, which Gomium has not
-pref.ntp.shortcust_visible	yes	shortcuts are always shown, which is the default
-pref.generated.notification	no	made from other settings, not kept itself
-pref.generated.geolocation	no	made from other settings, not kept itself
-pref.generated.javascript_optimizer	no	made from other settings, not kept itself
-pref.plugins.always_open_pdf_externally	no	Gomium has no PDF viewer yet
-pref.profile.default_content_setting_values.protected_media_identifier	no	Gomium plays no protected media
-pref.profile.content_settings.enable_quiet_permission_ui.notifications	no	Gomium shows no notifications of pages
-pref.safety_hub.unused_site_permissions_revocation.enabled	yes	needs Google's lists and a key; a plain Chromium has none
-pref.compose.proactive_nudge_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.compose.proactive_nudge_disabled_sites_with_time	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.browser.clear_data.browsing_history	no	there is no page to clear data with
-pref.browser.clear_data.download_history	no	there is no page to clear data with
-pref.browser.clear_data.cache	no	there is no page to clear data with
-pref.browser.clear_data.cookies	no	every cookie is taken; there is no incognito
-pref.browser.clear_data.passwords	no	Gomium has no password manager
-pref.browser.clear_data.form_data	no	there is no page to clear data with
-pref.browser.clear_data.site_settings	no	there is no page to clear data with
-pref.browser.clear_data.hosted_apps_data	no	there is no page to clear data with
-pref.browser.clear_data.skills	no	there is no page to clear data with
-pref.browser.clear_data.time_period	no	there is no page to clear data with
-pref.settings.a11y.enable_accessibility_image_labels	no	no such help yet
-pref.accessibility.captions.text_size	no	Gomium draws no captions of its own
-pref.accessibility.captions.text_font	no	Gomium draws no captions of its own
-pref.accessibility.captions.text_color	no	Gomium draws no captions of its own
-pref.accessibility.captions.text_opacity	no	Gomium draws no captions of its own
-pref.accessibility.captions.background_color	no	Gomium draws no captions of its own
-pref.accessibility.captions.text_shadow	no	Gomium draws no captions of its own
-pref.accessibility.captions.background_opacity	no	Gomium draws no captions of its own
-pref.accessibility.captions.live_caption_enabled	yes	Gomium draws no captions of its own
-pref.accessibility.captions.live_caption_language	no	Gomium draws no captions of its own
-pref.accessibility.captions.live_caption_mask_offensive_words	no	Gomium draws no captions of its own
-pref.accessibility.captions.live_translate_enabled	yes	Gomium draws no captions of its own
-pref.accessibility.captions.live_translate_target_language	no	Gomium draws no captions of its own
-pref.settings.a11y.overscroll_history_navigation	no	no such help yet
-pref.settings.toast.alert_level	no	no such help yet
-pref.settings.a11y.requested_page_colors	no	no such help yet
-pref.settings.a11y.apply_page_colors_only_on_increased_contrast	no	no such help yet
-pref.settings.a11y.caretbrowsing.enabled	yes	no such help yet
-pref.background_mode.enabled	no	GoDeep's desktop starts programs
-pref.hardware_acceleration_mode.enabled	no	Gomium draws by CPU
-pref.launch_on_login.foreground.enabled	yes	only on Windows; GoDeep's desktop starts programs
-pref.feature_notifications_enabled	no	only on Google's build for Windows; Gomium shows no notifications of pages
-pref.isolation_state.enabled	no	only on Windows; nothing of Gomium for it
-pref.import_dialog_autofill_form_data	no	Gomium fills in no forms and keeps no addresses or cards
-pref.import_dialog_bookmarks	no	Gomium imports nothing from other browsers
-pref.import_dialog_history	no	Gomium imports nothing from other browsers
-pref.import_dialog_saved_passwords	no	Gomium imports nothing from other browsers
-pref.import_dialog_search_engine	no	Gomium imports nothing from other browsers
-pref.profile.managed.extensions_may_request_permissions	no	nothing of Gomium for it
-pref.settings.a11y.focus_highlight	yes	no such help yet
-pref.proxy	no	only the environment's proxy is used
-pref.proxy_override_rules	no	only the environment's proxy is used
-pref.feedback_allowed	no	nothing of Gomium for it
-pref.media_router.media_remoting.enabled	no	no casting
-pref.performance_tuning.high_efficiency_mode.state	yes	tabs are never put to sleep to save memory
-pref.performance_tuning.high_efficiency_mode.aggressiveness	no	tabs are never put to sleep to save memory
-pref.performance_tuning.high_efficiency_mode.time_before_discard_in_minutes	no	tabs are never put to sleep to save memory
-pref.performance_tuning.battery_saver_mode.state	no	tabs are never put to sleep to save memory
-pref.performance_tuning.tab_discarding.exceptions_with_time	no	tabs are never put to sleep to save memory
-pref.performance_tuning.tab_discarding.exceptions_managed	no	tabs are never put to sleep to save memory
-pref.performance_tuning.discard_ring_treatment.enabled	no	tabs are never put to sleep to save memory
-pref.performance_tuning.intervention_notification.enabled	no	tabs are never put to sleep to save memory
-pref.cpu_performance_tier_override	no	tabs are never put to sleep to save memory
-pref.contextual_tasks.share_open_tabs_every_thread	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.contextual_tasks.site_exclusions	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.agents.auto_approve_permissions	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.skills.enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.optimization_guide.model_execution.compose_enterprise_policy_allowed	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.contextual_cueing.chrome_suggestions_settings	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.contextual_tasks.smart_tab_sharing_settings	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.pinned_to_tabstrip	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.launcher_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.closed_captioning_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.media_understanding_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.geolocation_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.microphone_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.tab_context_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.default_tab_context_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.user_status	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.browser.gemini_settings	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.keep_sidepanel_open_on_new_tabs_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.shake_trigger_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.hotkey_global_scope_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.glic.quick_answers_fre_accepted	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.browser.voice_typing_hotkey	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.browser.voice_typing_press_and_hold_hotkey	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
-pref.browser.voice_typing_on_device_enabled	yes	needs Google's servers and an account; a plain Chromium shows nothing of it
+identity.own_name_hosts	=	Chromium says its own name everywhere
+
+own.brands	=	Chromium has its own there
+own.full_version	=	Chromium has its own there
+own.full_version_list	=	Chromium has its own there
+own.platform	=	the true system, as in Chromium
+
+navigator.webdriver	=	true when a program drives it, as in Chromium
+
+request.accept.document	text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7	it can't show JPEG XL
+request.accept.image	image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8	it can't show JPEG XL
+request.priority.image	=	Chromium says u=1, i if the picture comes into view while the request waits; Gomium doesn't
+request.header_order.page	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
+request.header_order.in_page	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
+request.header_order.in_page_hints	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
+request.header_order.events_hints	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
+request.header_order.cors	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
+request.header_order.cors_hints	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
+request.header_order.worker	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
+request.header_order.preflight	host user-agent content-length *	the rest by the alphabet, over HTTP/2 in no order: that of Go's network code
+
+connection.sender	go	Go's network code. The sending as Chromium does it is ready, but not tried enough
+connection.total	none	no limit
+
+http2.settings	ENABLE_PUSH=0 INITIAL_WINDOW_SIZE=4194304 MAX_FRAME_SIZE=1048576 MAX_HEADER_LIST_SIZE=10485760	as measured: those of Go's network code
+http2.connection_window	1073741824	as measured: that of Go's network code
+http2.pseudo_headers	:authority :method :path :scheme	that of Go's network code
+
+tls.hello	Go	always in the same order
+
+cache.megabytes	=	whatever is free; Chromium's goes by the free space, up to 320 on Windows and 1280 elsewhere
+
+storage.quota_bytes	=	Chromium adds what the site uses; Gomium doesn't count it, and always says 0
+
+network.effective_type	=	always this; Chromium measures it
+network.downlink	=	always this; Chromium measures it
+network.rtt	=	always this; Chromium measures it
+
+graphics.vendor	=	always this; Chromium asks the graphics card
+graphics.renderer	=	always this; Chromium asks the graphics card
+graphics.max_texture	=	always this; Chromium asks the graphics card
+graphics.max_viewport	=	always this; Chromium asks the graphics card
+graphics.max_point	=	always this; Chromium asks the graphics card
+graphics.max_vertex_uniforms	=	always this; Chromium asks the graphics card
+graphics.max_fragment_uniforms	=	always this; Chromium asks the graphics card
+graphics.max_varyings	=	always this; Chromium asks the graphics card
+
+search.new_tab	none	Gomium's own page
+
+limits.answer_megabytes	32	everything runs in one address space
+limits.socket_message_megabytes	64	everything runs in one address space
+limits.site_files_megabytes	1024	for a site
+limits.cache_storage_megabytes	256	for all sites together
+
+pref.alternate_error_pages.enabled	none	Gomium's error pages offer nothing to try
+pref.autofill.profile_enabled	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.types_blocked	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.credit_card_enabled	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.email_verification_enabled	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.email_verification_state	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.payment_methods_mandatory_reauth	=	Gomium fills in no forms and keeps no addresses or cards, which comes to the same
+pref.autofill.autofill_ai.reauth_before_viewing_sensitive_data	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.payment_cvc_storage	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.payment_card_benefits	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.bnpl_enabled	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.autofill_ai.identity_entities_enabled	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.autofill_ai.shopping_entities_enabled	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.autofill_ai.opt_in_status	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.autofill_ai.travel_entities_enabled	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.personal_context.settings_toggle_status	none	Gomium fills in no forms and keeps no addresses or cards
+pref.generated.find_and_fill_with_gemini	none	made from other settings, not kept itself
+pref.generated.autofill.offers_and_loyalty_cards_enabled	none	made from other settings, not kept itself
+pref.payments.can_make_payment_enabled	none	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.gmail_otp_filling.enabled	=	Gomium fills in no forms and keeps no addresses or cards, which comes to the same
+pref.bookmark_bar.show_on_all_tabs	=	Gomium has no bookmark bar, which comes to the same
+pref.bookmark_bar.visibility_state	none	Gomium has no bookmark bar
+pref.bookmark_bar.show_tab_groups	none	Gomium has no bookmark bar
+pref.side_panel.is_right_aligned	none	Gomium has no side panel
+pref.side_panel.alignment_overrides	none	Gomium has no side panel
+pref.vertical_tabs.enabled	=	the tab strip has no such part, which comes to the same
+pref.vertical_tabs.expand_on_hover	none	the tab strip has no such part
+pref.tab_search.pinned_to_tabstrip	none	the tab strip has no such part
+pref.tab_scroll_buttons.pinned_to_tabstrip	none	the tab strip has no such part
+pref.everything_menu.pinned_to_tabstrip	none	the tab strip has no such part
+pref.auto_pin_new_tab_groups	none	the tab strip has no such part
+pref.browser.custom_chrome_frame	=	only on Linux; the toolbar can't be changed yet, which comes to the same
+pref.browser.show_home_button	=	the toolbar can't be changed yet, which comes to the same
+pref.contextual_search.drive_consent_state	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.show_forward_button	none	the toolbar can't be changed yet
+pref.browser.pin_contextual_task_button	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.pin_split_tab_button	=	the toolbar can't be changed yet, which comes to the same
+pref.browser.split_view_drag_and_drop_enabled	none	the toolbar can't be changed yet
+pref.browser.ctrl_tab_mru	none	the toolbar can't be changed yet
+pref.extensions.theme.id	none	Gomium follows the desktop's light or dark; it has no themes
+pref.toolbar.pinned_actions	none	the toolbar can't be changed yet
+pref.autogenerated.theme.policy.color	none	Gomium follows the desktop's light or dark; it has no themes
+pref.extensions.theme.system_theme	none	only on Linux; Gomium follows the desktop's light or dark
+pref.homepage	none	the toolbar can't be changed yet
+pref.homepage_is_newtabpage	none	the toolbar can't be changed yet
+pref.webkit.webprefs.default_fixed_font_size	=	the same number is fixed in the code
+pref.webkit.webprefs.default_font_size	=	the same number is fixed in the code
+pref.webkit.webprefs.minimum_font_size	=	no least size, which is the same as 0
+pref.webkit.webprefs.fonts.fixed.Zyyy	none	the families are fixed for each platform in pkg/web/raster/families.go
+pref.webkit.webprefs.fonts.sansserif.Zyyy	none	the families are fixed for each platform in pkg/web/raster/families.go
+pref.webkit.webprefs.fonts.math.Zyyy	none	the families are fixed for each platform in pkg/web/raster/families.go
+pref.webkit.webprefs.fonts.serif.Zyyy	none	the families are fixed for each platform in pkg/web/raster/families.go
+pref.webkit.webprefs.fonts.standard.Zyyy	none	the families are fixed for each platform in pkg/web/raster/families.go
+pref.intl.charset_default	none	English only; the header is request.accept_language
+pref.browser.hovercard.image_previews_enabled	none	tabs show no card
+pref.browser.hovercard.memory_usage_enabled	none	tabs show no card
+pref.session.restore_on_startup	=	Gomium always begins with the new tab page, which is the default
+pref.session.startup_urls	=	Gomium always begins with the new tab page, which is the default
+pref.download.default_directory	/Volumes/GODEEPDATA/Downloads	nothing asks where to save
+pref.download.prompt_for_download	=	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save, which comes to the same
+pref.gdata.disabled	=	only on ChromeOS; needs Google's servers or an account, which comes to the same
+pref.download_bubble.partial_view_enabled	none	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
+pref.credentials_enable_service	none	Gomium has no password manager
+pref.credentials_enable_autosignin	none	Gomium has no password manager
+pref.credentials_enable_automatic_passkey_upgrades	none	Gomium has no password manager
+pref.automated_password_change_enabled	none	Gomium has no password manager
+pref.password_manager.password_sharing_enabled	none	Gomium has no password manager
+pref.profile.password_manager_leak_detection	none	Gomium has no password manager
+pref.profile.password_dismiss_compromised_alert	none	Gomium has no password manager
+pref.password_manager.biometric_authentication_filling	=	Gomium has no password manager, which comes to the same
+pref.webkit.webprefs.encrypted_media_enabled	none	Gomium plays no protected media
+pref.intl.app_locale	en-US	English only
+pref.net.network_prediction_options	=	the default is followed: pages say what to fetch before
+pref.signin.allowed_on_next_startup	none	needs Google's servers or an account
+pref.dns_over_https.mode	off	it asks the system's DNS server
+pref.dns_over_https.templates	none	Gomium asks the system's DNS server
+pref.privacy_guide.viewed	=	needs Google's servers or an account, which comes to the same
+pref.privacy_sandbox.m1.topics_enabled	=	needs Google's servers or an account, which comes to the same
+pref.privacy_sandbox.m1.fledge_enabled	=	needs Google's servers or an account, which comes to the same
+pref.privacy_sandbox.m1.ad_measurement_enabled	=	needs Google's servers or an account, which comes to the same
+pref.generated.password_leak_detection	none	made from other settings, not kept itself
+pref.safebrowsing.enabled	none	needs Google's lists and a key; a plain Chromium has none
+pref.safebrowsing.enhanced	=	needs Google's lists and a key; a plain Chromium has none, which comes to the same
+pref.safebrowsing.scout_reporting_enabled	=	needs Google's lists and a key; a plain Chromium has none, which comes to the same
+pref.safebrowsing.no_protection_disabled_permanently	=	needs Google's lists and a key; a plain Chromium has none, which comes to the same
+pref.generated.safe_browsing	none	made from other settings, not kept itself
+pref.https_only_mode_enabled	=	no warning before http pages, which is the default; there is no switch
+pref.generated.https_first_mode_enabled	none	made from other settings, not kept itself
+pref.https_first_mode_bundle_toast_queued	=	needs Google's lists and a key; a plain Chromium has none, which comes to the same
+pref.safebrowsing.bundle	none	needs Google's lists and a key; a plain Chromium has none
+pref.generated.security_settings_bundle	none	made from other settings, not kept itself
+pref.profile.cookie_controls_mode	0	every cookie is taken; there is no incognito
+pref.generated.cookie_default_content_setting	none	made from other settings, not kept itself
+pref.generated.third_party_cookie_blocking_setting	none	made from other settings, not kept itself
+pref.enable_do_not_track	=	never sent, which is the default; there is no switch
+pref.universal_optout.enabled	=	never sent, which is the default; there is no switch
+pref.search.suggest_enabled	none	nothing typed is sent before Enter; suggestions come from history and bookmarks
+pref.url_keyed_anonymized_data_collection.enabled	=	needs Google's servers or an account, which comes to the same
+pref.price_tracking.email_notifications_enabled	=	needs Google's servers or an account, which comes to the same
+pref.browser.enable_spellchecking	none	Gomium checks no spelling
+pref.spellcheck.dictionaries	none	Gomium checks no spelling
+pref.spellcheck.forced_dictionaries	none	Gomium checks no spelling
+pref.spellcheck.blocked_dictionaries	none	Gomium checks no spelling
+pref.spellcheck.use_spelling_service	=	Gomium checks no spelling, which comes to the same
+pref.translate.enabled	none	Gomium does not translate; nor is there a list of languages to choose from
+pref.translate_blocked_languages	none	Gomium does not translate; nor is there a list of languages to choose from
+pref.translate_site_blocklist_with_time	none	Gomium does not translate; nor is there a list of languages to choose from
+pref.intl.selected_languages	none	Gomium does not translate; nor is there a list of languages to choose from
+pref.intl.forced_languages	none	Gomium does not translate; nor is there a list of languages to choose from
+pref.intl.accept_languages	=	can't be changed; the header is request.accept_language
+pref.translate_recent_target	none	Gomium does not translate; nor is there a list of languages to choose from
+pref.translate_allowlists	none	Gomium does not translate; nor is there a list of languages to choose from
+pref.default_search_provider_data.template_url_data	none	the person chooses at chrome://settings/search, see search.engine
+pref.omnibox.keyword_space_triggering_enabled	none	no search by keyword in the address bar
+pref.omnibox_everywhere.enabled	none	a window of its own over other programs, which Gomium has not
+pref.omnibox_everywhere.hotkey	none	a window of its own over other programs, which Gomium has not
+pref.omnibox_everywhere.show_shortcuts	none	a window of its own over other programs, which Gomium has not
+pref.omnibox_everywhere.background_mode	=	a window of its own over other programs, which Gomium has not, which comes to the same
+pref.omnibox_everywhere.launch_on_startup	=	a window of its own over other programs, which Gomium has not, which comes to the same
+pref.ntp.shortcust_visible	=	shortcuts are always shown, which is the default
+pref.generated.notification	none	made from other settings, not kept itself
+pref.generated.geolocation	none	made from other settings, not kept itself
+pref.generated.javascript_optimizer	none	made from other settings, not kept itself
+pref.plugins.always_open_pdf_externally	none	Gomium has no PDF viewer yet
+pref.profile.default_content_setting_values.protected_media_identifier	none	Gomium plays no protected media
+pref.profile.content_settings.enable_quiet_permission_ui.notifications	=	Gomium shows no notifications of pages, which comes to the same
+pref.safety_hub.unused_site_permissions_revocation.enabled	none	needs Google's lists and a key; a plain Chromium has none
+pref.compose.proactive_nudge_enabled	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.compose.proactive_nudge_disabled_sites_with_time	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.clear_data.browsing_history	none	there is no page to clear data with
+pref.browser.clear_data.download_history	none	there is no page to clear data with
+pref.browser.clear_data.cache	none	there is no page to clear data with
+pref.browser.clear_data.cookies	none	every cookie is taken; there is no incognito
+pref.browser.clear_data.passwords	none	Gomium has no password manager
+pref.browser.clear_data.form_data	none	there is no page to clear data with
+pref.browser.clear_data.site_settings	none	there is no page to clear data with
+pref.browser.clear_data.hosted_apps_data	none	there is no page to clear data with
+pref.browser.clear_data.skills	none	there is no page to clear data with
+pref.browser.clear_data.time_period	none	there is no page to clear data with
+pref.settings.a11y.enable_accessibility_image_labels	=	no such help yet, which comes to the same
+pref.accessibility.captions.text_size	none	Gomium draws no captions of its own
+pref.accessibility.captions.text_font	none	Gomium draws no captions of its own
+pref.accessibility.captions.text_color	none	Gomium draws no captions of its own
+pref.accessibility.captions.text_opacity	none	Gomium draws no captions of its own
+pref.accessibility.captions.background_color	none	Gomium draws no captions of its own
+pref.accessibility.captions.text_shadow	none	Gomium draws no captions of its own
+pref.accessibility.captions.background_opacity	none	Gomium draws no captions of its own
+pref.accessibility.captions.live_caption_enabled	=	Gomium draws no captions of its own, which comes to the same
+pref.accessibility.captions.live_caption_language	none	Gomium draws no captions of its own
+pref.accessibility.captions.live_caption_mask_offensive_words	=	Gomium draws no captions of its own, which comes to the same
+pref.accessibility.captions.live_translate_enabled	=	Gomium draws no captions of its own, which comes to the same
+pref.accessibility.captions.live_translate_target_language	none	Gomium draws no captions of its own
+pref.settings.a11y.overscroll_history_navigation	none	no such help yet
+pref.settings.toast.alert_level	none	no such help yet
+pref.settings.a11y.requested_page_colors	none	no such help yet
+pref.settings.a11y.apply_page_colors_only_on_increased_contrast	=	no such help yet, which comes to the same
+pref.settings.a11y.caretbrowsing.enabled	=	no such help yet, which comes to the same
+pref.background_mode.enabled	none	GoDeep's desktop starts programs
+pref.hardware_acceleration_mode.enabled	false	it draws by CPU
+pref.launch_on_login.foreground.enabled	=	only on Windows; GoDeep's desktop starts programs, which comes to the same
+pref.feature_notifications_enabled	none	only on Google's build for Windows; Gomium shows no notifications of pages
+pref.isolation_state.enabled	=	only on Windows; nothing of Gomium for it, which comes to the same
+pref.import_dialog_autofill_form_data	none	Gomium fills in no forms and keeps no addresses or cards
+pref.import_dialog_bookmarks	none	Gomium imports nothing from other browsers
+pref.import_dialog_history	none	Gomium imports nothing from other browsers
+pref.import_dialog_saved_passwords	none	Gomium imports nothing from other browsers
+pref.import_dialog_search_engine	none	Gomium imports nothing from other browsers
+pref.profile.managed.extensions_may_request_permissions	=	nothing of Gomium for it, which comes to the same
+pref.settings.a11y.focus_highlight	=	no such help yet, which comes to the same
+pref.proxy	environment	only the environment's proxy is used
+pref.proxy_override_rules	none	only the environment's proxy is used
+pref.feedback_allowed	none	nothing of Gomium for it
+pref.media_router.media_remoting.enabled	none	no casting
+pref.performance_tuning.high_efficiency_mode.state	=	tabs are never put to sleep to save memory, which comes to the same
+pref.performance_tuning.high_efficiency_mode.aggressiveness	none	tabs are never put to sleep to save memory
+pref.performance_tuning.high_efficiency_mode.time_before_discard_in_minutes	none	tabs are never put to sleep to save memory
+pref.performance_tuning.battery_saver_mode.state	0	never saves battery
+pref.performance_tuning.tab_discarding.exceptions_with_time	none	tabs are never put to sleep to save memory
+pref.performance_tuning.tab_discarding.exceptions_managed	none	tabs are never put to sleep to save memory
+pref.performance_tuning.discard_ring_treatment.enabled	none	tabs are never put to sleep to save memory
+pref.performance_tuning.intervention_notification.enabled	none	tabs are never put to sleep to save memory
+pref.cpu_performance_tier_override	none	tabs are never put to sleep to save memory
+pref.contextual_tasks.share_open_tabs_every_thread	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+pref.contextual_tasks.site_exclusions	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.agents.auto_approve_permissions	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+pref.skills.enabled	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.optimization_guide.model_execution.compose_enterprise_policy_allowed	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.contextual_cueing.chrome_suggestions_settings	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.contextual_tasks.smart_tab_sharing_settings	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.pinned_to_tabstrip	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.launcher_enabled	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+pref.glic.closed_captioning_enabled	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+pref.glic.media_understanding_enabled	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.geolocation_enabled	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+pref.glic.microphone_enabled	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+pref.glic.tab_context_enabled	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+pref.glic.default_tab_context_enabled	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.user_status	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.gemini_settings	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.keep_sidepanel_open_on_new_tabs_enabled	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.shake_trigger_enabled	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+pref.glic.hotkey_global_scope_enabled	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+pref.glic.quick_answers_fre_accepted	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+pref.browser.voice_typing_hotkey	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.voice_typing_press_and_hold_hotkey	none	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.voice_typing_on_device_enabled	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
+
+site.cookies	=	can't be chosen by site
+site.images	=	can't be chosen by site
+site.javascript	=	can't be chosen by site
+site.access-to-get-all-screens-media-in-session	none	no permission by site, and no question to ask
+site.popups	=	can't be chosen by site
+site.geolocation	none	no permission by site, and no question to ask
+site.notifications	none	no permission by site, and no question to ask
+site.midi-sysex	none	no permission by site, and no question to ask
+site.protected-media-identifier	none	no permission by site, and no question to ask
+site.durable-storage	none	no permission by site, and no question to ask
+site.background-sync	none	no permission by site, and no question to ask
+site.autoplay	=	can't be chosen by site
+site.sound	none	no permission by site, and no question to ask
+site.subresource-filter	none	no permission by site, and no question to ask
+site.legacy-cookie-access	none	no permission by site, and no question to ask
+site.legacy-cookie-scope	none	no permission by site, and no question to ask
+site.protocol-handler	none	no permission by site, and no question to ask
+site.mixed-script	none	no permission by site, and no question to ask
+site.bluetooth-guard	none	no permission by site, and no question to ask
+site.sensors	none	no permission by site, and no question to ask
+site.clipboard	none	no permission by site, and no question to ask
+site.payment-handler	none	no permission by site, and no question to ask
+site.usb-guard	none	no permission by site, and no question to ask
+site.serial-guard	none	no permission by site, and no question to ask
+site.bluetooth-scanning	none	no permission by site, and no question to ask
+site.hid-guard	none	no permission by site, and no question to ask
+site.file-system-access-extended-permission	none	no permission by site, and no question to ask
+site.file-system-access-restore-permission	none	no permission by site, and no question to ask
+site.file-system-write-guard	none	no permission by site, and no question to ask
+site.file-system-read-guard	none	no permission by site, and no question to ask
+site.nfc-devices	none	no permission by site, and no question to ask
+site.vr	none	no permission by site, and no question to ask
+site.ar	none	no permission by site, and no question to ask
+site.hand-tracking	none	no permission by site, and no question to ask
+site.storage-access	none	no permission by site, and no question to ask
+site.camera-pan-tilt-zoom	none	no permission by site, and no question to ask
+site.window-placement	none	no permission by site, and no question to ask
+site.local-fonts	none	no permission by site, and no question to ask
+site.idle-detection	none	no permission by site, and no question to ask
+site.javascript-jit	none	no permission by site, and no question to ask
+site.javascript-optimizer	none	no permission by site, and no question to ask
+site.auto-dark-web-content	none	no permission by site, and no question to ask
+site.request-desktop-site	none	no permission by site, and no question to ask
+site.webid-api	none	no permission by site, and no question to ask
+site.webid-auto-reauthn	none	no permission by site, and no question to ask
+site.anti-abuse	none	no permission by site, and no question to ask
+site.auto-picture-in-picture	none	no permission by site, and no question to ask
+site.captured-surface-control	none	no permission by site, and no question to ask
+site.smart-card-guard	none	no permission by site, and no question to ask
+site.web-printing	none	no permission by site, and no question to ask
+site.automatic-fullscreen	none	no permission by site, and no question to ask
+site.speaker-selection	none	no permission by site, and no question to ask
+site.direct-sockets	none	no permission by site, and no question to ask
+site.keyboard-lock	none	no permission by site, and no question to ask
+site.pointer-lock	none	no permission by site, and no question to ask
+site.display-media-system-audio	none	no permission by site, and no question to ask
+site.web-app-installation	none	no permission by site, and no question to ask
+site.controlled-frame	none	no permission by site, and no question to ask
+site.local-network-access	=	asked by site.local-network and site.loopback-network
+site.device-attributes	none	no permission by site, and no question to ask
+site.sub-apps-without-prompts	none	no permission by site, and no question to ask
+site.inline-cue-menu	none	no permission by site, and no question to ask
+site.publickey-credentials-remote-client-data-json	none	no permission by site, and no question to ask
+site.gpu	none	no permission by site, and no question to ask
+
+limits.frames	24	everything runs in one address space
+limits.audio_buffer_megabytes	8	for one player
+limits.video_buffer_megabytes	32	for one player
+
+own.user_agent	=	Chromium has one name for all; this one goes to identity.own_name_hosts and nowhere else

@@ -882,7 +882,7 @@
       case "mute": el.muted = !el.muted; return;
       case "timeline": if (el.duration > 0 && el.duration < Infinity) el.currentTime = along * el.duration; return;
       case "fullscreen": el.requestFullscreen().catch(() => {}); return;
-      case "menu": return;
+      case "menu": menu(el); return;
       case "play": break;
       default: if (!video) return;
     }
@@ -890,6 +890,45 @@
     if (e && (e.error || e.waits)) load(el, true);
     if (el.paused) el.play().catch(() => {}); else el.pause();
   });
+
+  // menu opens the menu of the controls, or one of the lists that it leads to.
+  const menu = (el, list) => {
+    const e = of(el), all = [...el.textTracks].filter((t) => /^(captions|subtitles)$/.test(t.kind) && el instanceof HTMLVideoElement);
+    const name = (t) => t.label || t.language || "Track " + ([...el.textTracks].indexOf(t) + 1);
+    const shown = all.filter((t) => t.mode === "showing");
+    const put = (items) => media("menu", idOf(el), JSON.stringify(items), el, !!list);
+    if (list === "speed") return put([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((r) => ({ label: r === 1 ? "Normal" : String(r), value: "speed " + r, on: el.playbackRate === r })));
+    if (list === "captions") return put([{ label: "Off", value: "captions -1", on: !shown.length }, ...all.map((t, i) => ({ label: name(t), value: "captions " + i, on: shown.includes(t) }))]);
+    if (el instanceof HTMLVideoElement && (e.net === 0 || e.net === 3)) return; // the button is off
+    const items = [];
+    if (all.length) items.push({ label: "Captions", sub: shown.length ? name(shown[0]) : "", icon: "captions", value: "captions" });
+    const live = g.MediaStream && el.srcObject instanceof MediaStream || el.duration === Infinity && el.readyState > 0;
+    if (!live && !el.controlsList.contains("noplaybackrate")) items.push({ label: "Playback speed", icon: "speed", value: "speed" });
+    put(items);
+  };
+  // took does what was taken in the menu.
+  const took = (el, value) => {
+    const [what, n] = value.split(" ");
+    if (what === "back") return menu(el);
+    if (n === undefined) return menu(el, what);
+    if (what === "speed") { el.defaultPlaybackRate = +n; el.playbackRate = +n; return; }
+    const all = [...el.textTracks].filter((t) => /^(captions|subtitles)$/.test(t.kind));
+    for (const t of el.textTracks) if (t.mode === "showing") t.mode = "disabled";
+    if (all[n]) all[n].mode = "showing";
+  };
+
+  // pressed does what a key does: a hundredth of the time to the side, five of
+  // the loudness up and down, as with sliders.
+  const pressed = (el, key) => {
+    const d = el.duration, way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[key];
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      el.volume = Math.min(1, Math.max(0, Math.round((el.volume + way * 0.05) * 100) / 100));
+      el.muted = false;
+    } else if (d > 0 && d < Infinity) {
+      const to = key === "Home" ? 0 : key === "End" ? d : Math.min(d, Math.max(0, el.currentTime + way * d / 100));
+      if (to !== el.currentTime) el.currentTime = to;
+    }
+  };
 
   // begin1 plays an element that is to begin by itself.
   const begin1 = (el, e) => {
@@ -903,6 +942,8 @@
   return Object.assign((el, type, msg) => {
     if (type[0] === "@") { far(el, type, msg); return; }
     if (type === "found") { find(); return; }
+    if (type === "menu") { took(el, msg); return; }
+    if (type === "key") { pressed(el, msg); return; }
     if (type === "~child" || msg && msg.localName === "track") {
       if (el instanceof HTMLMediaElement) if (type === "-child") queueMicrotask(() => texts.sync(el)); else texts.sync(el);
       gone();
