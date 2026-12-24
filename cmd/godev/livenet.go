@@ -201,7 +201,7 @@ func livenetCmd(r *Run, args []string) error {
 
 	fmt.Fprintf(os.Stderr, "livenet: [3/4] capturing live GoDeep Gomium network I/O via webterm (%s, settle=%s)...\n", addr, f.settle)
 	safeURL := strings.ReplaceAll(f.url, "'", "'\\''")
-	wtCmd := fmt.Sprintf("webterm --json --width %d --height %d --settle %s '%s'", f.width, f.height, f.settle, safeURL)
+	wtCmd := fmt.Sprintf("webterm --json --mode chromium162 --width %d --height %d --settle %s '%s'", f.width, f.height, f.settle, safeURL)
 	execCtx, cancel := context.WithTimeout(r.ctx, 45*time.Second)
 	defer cancel()
 	rawOut, err := cl.Exec(execCtx, wtCmd)

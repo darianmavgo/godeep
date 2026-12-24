@@ -5,9 +5,8 @@
 // (Compare), and a new mode is a few lines in modes.txt or rows in godeep.db
 // (browser_settings, settings.BrowserModes).
 //
-// Two things are the same in every mode, and no row changes them: Gomium's own
-// name where people sign in (pkg/web/fetch/ownname.go), and that scripts are
-// told when a program drives the browser.
+// One thing is the same in every mode, and no row changes it: scripts are told
+// when a program drives the browser. No row is for a single site.
 package mode
 
 import (
@@ -23,10 +22,12 @@ import (
 	"sync"
 )
 
-// Default is the mode of a browser that no other was chosen for.
+// Default is the mode that Gomium is to come to, which others say their
+// differences from, and the one of a fetch.Fetcher that was given none.
 const Default = "chromium162"
 
-// Today is the mode of what Gomium does now, of all that Default asks for.
+// Today is the mode of what Gomium does now, of all that Default asks for, and
+// the one that it starts in if none is named.
 const Today = "gomium162"
 
 // Renamed is what the mode called name is called now: "chromium" was the first
@@ -278,11 +279,10 @@ func (m *Mode) Int(key string) int {
 	return n
 }
 
-// UserAgent is the name that the mode gives: a User-Agent, or the short name
-// of one that pkg/web/fetch has.
+// UserAgent is the name that the mode gives, the same for every site.
 func (m *Mode) UserAgent() string {
 	major, _, _ := strings.Cut(m.Get("browser_identity.version"), ".")
-	return strings.NewReplacer("{os}", m.Get("browser_identity.os"), "{major}", major).Replace(m.Get("browser_identity.user_agent"))
+	return strings.NewReplacer("{os}", m.Get("browser_identity.os"), "{major}", major, "{arch}", runtime.GOARCH).Replace(m.Get("browser_identity.user_agent"))
 }
 
 // Under is the values whose keys begin with prefix, by the rest of the key.
@@ -425,18 +425,12 @@ func reportedQuota(disk int64) string {
 
 // areasBefore are the names that areas had until 2026-12-24.
 var areasBefore = map[string]string{
-	"own": "gomium_identity", "identity": "browser_identity", "hints": "client_hints", "pref": "preference", "site": "site_permission",
+	"identity": "browser_identity", "hints": "client_hints", "pref": "preference", "site": "site_permission",
 	"permission": "permission_answer", "network": "network_quality", "pinned": "compared_with",
 }
 
 // RenamedSetting is the name now of a setting that a database has.
 func RenamedSetting(name string) string {
-	switch name {
-	case "identity.own_name_hosts":
-		return "gomium_identity.hosts"
-	case "identity.more_own_name_hosts":
-		return "gomium_identity.more_hosts"
-	}
 	area, rest, _ := strings.Cut(name, ".")
 	if now, ok := areasBefore[area]; ok {
 		return now + "." + rest

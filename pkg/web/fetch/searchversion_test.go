@@ -33,8 +33,9 @@ func TestSearchVersion(t *testing.T) {
 		{"chromium162", "", "https://google.evil.test/", true, ""},
 		{"chromium162", "", "https://google.com.evil.test/", true, ""},
 		{"chromium162", "", "https://notgoogle.com/", true, ""},
-		{"chromium162", "", "https://accounts.google.com/", true, ""},
-		{"chromium162", "https://accounts.google.com/", "https://www.gstatic.com/a.js", false, ""},
+		{"chromium162", "", "https://accounts.google.com/", true, "1.6"},
+		{"chromium162", "https://accounts.google.com/", "https://www.gstatic.com/a.js", false, "1.6"},
+		{"gomium162", "", google, true, ""},
 		{"googlechrome159", "", google, true, ""},
 		{"native", "", google, true, ""},
 	} {
@@ -45,7 +46,7 @@ func TestSearchVersion(t *testing.T) {
 		f.SetMode(m)
 		ctx := t.Context()
 		if tc.top != "" {
-			ctx = f.WithDocument(WithTopLevel(ctx, at(tc.top), false), at(tc.top))
+			ctx = WithTopLevel(ctx, at(tc.top), false)
 		}
 		h := http.Header{"Chrome-Search-Capabilities-Version": {"a page's"}}
 		f.tellSearchVersion(ctx, h, at(tc.to), tc.page)
