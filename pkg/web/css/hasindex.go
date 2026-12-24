@@ -6,7 +6,87 @@ import "godeep/pkg/web/dom"
 // that a rule such as body:has([role=dialog]) doesn't look through the
 // document after every change.
 type hasIndex struct {
-	class, id, tag, attr map[string]map[*dom.Node]struct{}
+	class, id, tag, attr map[string]*hasSet
+}
+
+// hasSet are the elements with one name.
+type hasSet struct {
+	nodes map[*dom.Node]struct{}
+	// above are the elements that have one of nodes below them. It is made
+	// for one pass over the document (gen), once enough elements have asked.
+	above map[*dom.Node]struct{}
+	gen   uint32
+	asked int
+}
+
+// maxAsked is how many elements look through a set before above is made.
+const maxAsked = 4
+
+// below reports whether one of the set may be below n.
+func (h *hasSet) below(n *dom.Node, gen uint32) bool {
+	if h.gen != gen {
+		h.gen, h.asked, h.above = gen, 0, nil
+	}
+	if h.above == nil {
+		if h.asked++; h.asked <= maxAsked {
+			return true
+		}
+		h.above = map[*dom.Node]struct{}{}
+		for c := range h.nodes {
+			for p := c.Parent; p != nil; p = p.Parent {
+				if _, ok := h.above[p]; ok {
+					break
+				}
+				h.above[p] = struct{}{}
+			}
+		}
+	}
+	_, ok := h.above[n]
+	return ok
+}
+
+func (h *hasSet) add(n *dom.Node)    { h.nodes[n], h.gen = struct{}{}, 0 }
+func (h *hasSet) remove(n *dom.Node) { delete(h.nodes, n); h.gen = 0 }
+
+// anchors are the compounds with :has() by a name that the element itself
+// needs, so that each element tries only those that may match it.
+type anchors struct {
+	class, id map[string][]int
+	any       []int
+}
+
+func newAnchors(list []hasCompound) *anchors {
+	a := &anchors{class: map[string][]int{}, id: map[string][]int{}}
+	for i := range list {
+		switch c := &list[i].stripped; {
+		case c.ID != "":
+			a.id[c.ID] = append(a.id[c.ID], i)
+		case len(c.Classes) > 0:
+			a.class[c.Classes[0]] = append(a.class[c.Classes[0]], i)
+		default:
+			a.any = append(a.any, i)
+		}
+	}
+	return a
+}
+
+// each calls fn once with each compound that may match n.
+func (a *anchors) each(n *dom.Node, fn func(i int)) {
+	for _, i := range a.any {
+		fn(i)
+	}
+	if len(a.id) > 0 {
+		for _, i := range a.id[n.Get("id")] {
+			fn(i)
+		}
+	}
+	if len(a.class) > 0 {
+		eachClass(n.Get("class"), func(c string) {
+			for _, i := range a.class[c] {
+				fn(i)
+			}
+		})
+	}
 }
 
 // maxCandidates is how many elements are tried one by one. With more of them,
@@ -18,7 +98,7 @@ func subject(sel *Selector) *Compound { return &sel.Parts[len(sel.Parts)-1] }
 
 // set returns the elements with the rarest-looking name c asks for, and false
 // if it asks for none.
-func (x *hasIndex) set(c *Compound) (map[*dom.Node]struct{}, bool) {
+func (x *hasIndex) set(c *Compound) (*hasSet, bool) {
 	switch {
 	case c.ID != "":
 		return x.id[c.ID], true
@@ -35,12 +115,12 @@ func (x *hasIndex) set(c *Compound) (map[*dom.Node]struct{}, bool) {
 // newHasIndex indexes what is below root for the :has() in list.
 func newHasIndex(list []hasCompound, root *dom.Node) *hasIndex {
 	x := &hasIndex{}
-	want := func(m *map[string]map[*dom.Node]struct{}, name string) {
+	want := func(m *map[string]*hasSet, name string) {
 		if *m == nil {
-			*m = map[string]map[*dom.Node]struct{}{}
+			*m = map[string]*hasSet{}
 		}
 		if (*m)[name] == nil {
-			(*m)[name] = map[*dom.Node]struct{}{}
+			(*m)[name] = &hasSet{nodes: map[*dom.Node]struct{}{}}
 		}
 	}
 	for i := range list {
@@ -79,35 +159,37 @@ func (x *hasIndex) addTree(n *dom.Node) {
 
 func (x *hasIndex) add(n *dom.Node) {
 	if s := x.tag[n.Tag]; s != nil {
-		s[n] = struct{}{}
+		s.add(n)
 	}
 	if len(x.id) > 0 {
 		if s := x.id[n.Get("id")]; s != nil {
-			s[n] = struct{}{}
+			s.add(n)
 		}
 	}
 	if len(x.class) > 0 {
 		eachClass(n.Get("class"), func(c string) {
 			if s := x.class[c]; s != nil {
-				s[n] = struct{}{}
+				s.add(n)
 			}
 		})
 	}
 	for name, s := range x.attr {
 		if n.HasAttr(name) {
-			s[n] = struct{}{}
+			s.add(n)
 		}
 	}
 }
 
 func (x *hasIndex) remove(n *dom.Node) {
-	for _, m := range []map[string]map[*dom.Node]struct{}{x.class, x.id, x.attr} {
+	for _, m := range []map[string]*hasSet{x.class, x.id, x.attr} {
 		for _, s := range m {
-			delete(s, n)
+			if _, ok := s.nodes[n]; ok {
+				s.remove(n)
+			}
 		}
 	}
 	if s := x.tag[n.Tag]; s != nil {
-		delete(s, n)
+		s.remove(n)
 	}
 }
 
@@ -157,16 +239,21 @@ func (s *Styler) hasAny(args []Selector, n *dom.Node) bool {
 			continue
 		}
 		set, ok := s.has.set(subject(sel))
-		if ok && len(set) == 0 {
+		if ok && (set == nil || len(set.nodes) == 0) {
 			continue
 		}
-		if comb := sel.Combs[0]; ok && len(set) <= maxCandidates && comb != '+' && comb != '~' {
-			for c := range set {
-				if c != n && n.Contains(c) && MatchScope(*sel, c, n) {
-					return true
-				}
+		if comb := sel.Combs[0]; ok && comb != '+' && comb != '~' {
+			if !set.below(n, s.gen) {
+				continue
 			}
-			continue
+			if len(set.nodes) <= maxCandidates {
+				for c := range set.nodes {
+					if c != n && n.Contains(c) && MatchScope(*sel, c, n) {
+						return true
+					}
+				}
+				continue
+			}
 		}
 		if matchHas(args[i:i+1], n) {
 			return true
