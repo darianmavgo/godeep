@@ -3,6 +3,7 @@ package content
 import (
 	"math"
 	"strconv"
+	"time"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
@@ -16,6 +17,8 @@ func (p *Page) hoverPlayer(n *dom.Node, docX, docY float64) (changed bool) {
 		n = nil
 	}
 	if was := p.playerHot; was != nil && was != n {
+		p.playerPanel = false
+		p.showControls(was, 0)
 		changed = p.heat(was, "", false)
 	}
 	if p.playerHot = n; n == nil {
@@ -26,8 +29,36 @@ func (p *Page) hoverPlayer(n *dom.Node, docX, docY float64) (changed bool) {
 		return changed
 	}
 	x, y := docX-b.X, docY-b.Y-p.boxIndex().ShownAt(n, p.view())
+	p.playerPanel = b.MediaPanelAt(y)
+	if at := p.pointer; !at.known || at.x != docX || at.y != docY { // else something moved under it
+		p.showControls(n, controlsStay)
+	}
 	kind, _ := b.MediaPartAt(x, y)
 	return p.heat(n, kind, n.Media != nil && n.Media.Sound && b.MediaVolumeAt(x, y)) || changed
+}
+
+// controlsStay is how long the controls of a playing video stay after the mouse
+// has moved.
+const controlsStay = 3 * time.Second
+
+// showControls keeps the controls of n for that long.
+func (p *Page) showControls(n *dom.Node, long time.Duration) {
+	if p.mediaEls == nil || p.JSDOM == nil {
+		return
+	}
+	if pl := p.mediaEls.players[p.JSDOM.ID(n)]; pl != nil {
+		pl.showUntil = time.Now().Add(long)
+		p.tellControls(pl)
+	}
+}
+
+// controlsAway reports whether the controls of a video are out of the way of
+// its picture: while it plays and nobody uses them.
+func (p *Page) controlsAway(pl *mediaPlayer) bool {
+	n := pl.node
+	return n.Tag == "video" && pl.pic != nil && !pl.paused && (!pl.seeking || n.HasAttr("loop") && pl.where() == 0) && time.Now().After(pl.showUntil) &&
+		!(p.playerHot == n && p.playerPanel) && p.press.player != n && (p.player == nil || p.player.at != n) &&
+		n.State&dom.FocusVisible == 0
 }
 
 func (p *Page) heat(n *dom.Node, part string, slider bool) bool {
@@ -94,6 +125,7 @@ func (p *Page) tellPlayer(n *dom.Node, what, msg string) {
 	}
 	p.fireMedia(p.mediaEls, id, what, msg)
 	if pl := p.mediaEls.players[id]; pl != nil {
+		pl.showUntil = time.Now().Add(controlsStay)
 		p.tellControls(pl) // at once, for what is held to follow
 	}
 }

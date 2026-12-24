@@ -299,6 +299,9 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 		return f.page.HoverInfo(x, y)
 	}
 	n := p.HitTest(docX, docY)
+	if n != nil && n.Media != nil && n.Media.Away && layout.HasControls(n) {
+		return "", "none"
+	}
 	if cursor = p.pictureCursor(n); cursor != "" {
 		return "", cursor
 	}
