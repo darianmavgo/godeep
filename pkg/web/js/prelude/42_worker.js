@@ -19,7 +19,8 @@
 
   // What pkg/web/content/media.js has for MediaSourceHandles: is, why one can't
   // be sent, send, which gives a text for it, and make.
-  let handles;
+  let handles, codecs;
+  define(_int, "__codecClones", (c) => { codecs = c.clones; });
   define(_int, "__mediaHandles", (h) => { handles = h; });
 
   // ---- Structured cloning ---------------------------------------------------
@@ -67,11 +68,17 @@
         seen.set(x, seen.size);
         return ["V", kind, b, x.byteOffset, kind === "DataView" ? x.byteLength : x.length];
       }
-      if (moved.has(x)) {
+      if (moved.has(x) && !codecs?.is(x)) {
         seen.set(x, seen.size);
         return [typeof moved.get(x) === "string" ? "K" : "P", moved.get(x)];
       }
       if (handles?.is(x)) throw new DOMException(what + "A MediaSourceHandle could not be cloned because it was not transferred.", "DataCloneError");
+      if (codecs?.is(x)) { // which plays on elsewhere, also after a transfer
+        const p = codecs.parts(x);
+        if (!p) throw new DOMException(what + "Cannot serialize closed AudioData.", "DataCloneError");
+        seen.set(x, seen.size);
+        return ["W", bytes(p[0]), ...p.slice(1)];
+      }
       if (streamKind(x)) throw new DOMException(what + "A " + streamKind(x) + " could not be cloned because it was not transferred.", "DataCloneError");
       if (x instanceof MessagePort) throw new DOMException(what + "A MessagePort could not be cloned because it was not transferred.", "DataCloneError");
       seen.set(x, seen.size);
@@ -136,6 +143,7 @@
         case "P": out = Array.isArray(t[1]) ? streamOf(t[1][0], t[1].slice(1).map((i) => ports[i])) : ports[t[1]]; if (Array.isArray(t[1])) streams.push(out); break;
         case "C": out = _int.__cryptoKeys.make(t[1]); break;
         case "K": if (!g.MediaSourceHandle) throw new Error("not here"); out = handles.make(t[1]); streams.push(out); break;
+        case "W": if (!codecs) throw new Error("not here"); out = codecs.make(bytes(t[1]), ...t.slice(2)); break;
         case "A": {
           out = new Array(t[1].length); seen.push(out);
           for (let i = 0; i < out.length; i++) out[i] = walk(t[1][i]);
@@ -279,7 +287,10 @@
         return;
       }
       if (moved.has(x)) throw new DOMException(what + (isBuffer(x) ? "ArrayBuffer" : streamKind(x) || "Message port") + " at index " + i + " is a duplicate of an earlier " + (isBuffer(x) ? "ArrayBuffer." : streamKind(x) ? "stream." : "port."), "DataCloneError");
-      if (x instanceof MessagePort) {
+      if (codecs?.is(x)) {
+        if (!codecs.parts(x)) throw new DOMException(what + "Cannot transfer closed AudioData.", "DataCloneError");
+        moved.set(x, -1);
+      } else if (x instanceof MessagePort) {
         if (x === source) throw new DOMException(what + "Port at index " + i + " contains the source port.", "DataCloneError");
         if (state(x).gone) throw new DOMException(what + "Port at index " + i + " is already neutered.", "DataCloneError");
         moved.set(x, n++);
@@ -301,6 +312,7 @@
     for (const x of list) {
       if (streamKind(x)) continue;
       if (handles?.is(x)) handles.send(x);
+      else if (codecs?.is(x)) x.close();
       else if (x instanceof MessagePort) ports.push(text ? leave(x) : pass(x));
       else if (typeof x.transfer === "function") {
         const to = x.transfer();

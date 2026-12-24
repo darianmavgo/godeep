@@ -57,6 +57,7 @@ func (k Key) Fixed() bool { return k.Used == "fixed" }
 type Table struct {
 	Modes  []Info
 	Keys   []Key
+	Areas  []Area
 	Values map[string]map[string]string // by mode, then by key, with its @platform
 	Notes  map[string]map[string]string // the same, where a mode says more than the key
 }
@@ -93,12 +94,14 @@ func Parse(text string) (*Table, error) {
 		case f[0] == "mode" && len(f) == 4:
 			at = f[1]
 			err = t.AddMode(Info{f[1], strings.TrimPrefix(f[2], "-"), f[3]})
+		case f[0] == "area" && len(f) == 3:
+			t.Areas = append(t.Areas, Area{f[1], f[2]})
 		case f[0] == "key" && len(f) == 6:
 			if _, ok := t.Key(f[1]); ok {
 				err = errors.New("the key is there already")
 			}
 			if f[4] == "-" {
-				f[4], _ = strings.CutPrefix(f[1], "pref.")
+				f[4], _ = strings.CutPrefix(f[1], "preference.")
 				if f[4] == f[1] {
 					f[4] = ""
 				}
@@ -278,8 +281,8 @@ func (m *Mode) Int(key string) int {
 // UserAgent is the name that the mode gives: a User-Agent, or the short name
 // of one that pkg/web/fetch has.
 func (m *Mode) UserAgent() string {
-	major, _, _ := strings.Cut(m.Get("identity.version"), ".")
-	return strings.NewReplacer("{os}", m.Get("identity.os"), "{major}", major).Replace(m.Get("identity.user_agent"))
+	major, _, _ := strings.Cut(m.Get("browser_identity.version"), ".")
+	return strings.NewReplacer("{os}", m.Get("browser_identity.os"), "{major}", major).Replace(m.Get("browser_identity.user_agent"))
 }
 
 // Under is the values whose keys begin with prefix, by the rest of the key.
@@ -320,6 +323,9 @@ func (t *Table) Compare(a, b, platform string) ([]Difference, error) {
 	}
 	return out, nil
 }
+
+// Area is the first part of the names of some settings, and what they are about.
+type Area struct{ Name, Meaning string }
 
 // Row is a setting of a mode on a platform, or on all of them ("any").
 type Row struct {
@@ -383,9 +389,9 @@ func (m *Mode) On(c Computer) *Mode {
 		m = Chromium()
 	}
 	for key, value := range map[string]string{
-		"navigator.device_memory": deviceMemory(c.Memory),
-		"hints.platform_version":  c.System,
-		"storage.quota_bytes":     reportedQuota(c.Disk),
+		"navigator.device_memory":       deviceMemory(c.Memory),
+		"client_hints.platform_version": c.System,
+		"storage.quota_bytes":           reportedQuota(c.Disk),
 	} {
 		if value != "" && strings.HasPrefix(m.values[key], ask) {
 			m = m.With(key, value)
@@ -415,4 +421,25 @@ func reportedQuota(disk int64) string {
 		return ""
 	}
 	return strconv.FormatInt(min((disk+1<<30-1)>>30, 10)<<30, 10)
+}
+
+// areasBefore are the names that areas had until 2026-12-24.
+var areasBefore = map[string]string{
+	"own": "gomium_identity", "identity": "browser_identity", "hints": "client_hints", "pref": "preference", "site": "site_permission",
+	"permission": "permission_answer", "network": "network_quality", "pinned": "compared_with",
+}
+
+// RenamedSetting is the name now of a setting that a database has.
+func RenamedSetting(name string) string {
+	switch name {
+	case "identity.own_name_hosts":
+		return "gomium_identity.hosts"
+	case "identity.more_own_name_hosts":
+		return "gomium_identity.more_hosts"
+	}
+	area, rest, _ := strings.Cut(name, ".")
+	if now, ok := areasBefore[area]; ok {
+		return now + "." + rest
+	}
+	return name
 }
