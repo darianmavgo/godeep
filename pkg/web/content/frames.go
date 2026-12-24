@@ -209,6 +209,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		win = p.win.frame()
 	}
 	return Options{
+		Load:           p.loading(),
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),

@@ -118,7 +118,9 @@ type Tab struct {
 
 	ctx      context.Context // ends when the window closes
 	stop     context.CancelFunc
-	cancel   context.CancelFunc // the running load
+	cancel   context.CancelFunc // ends the running load, or the page shown
+	leave    context.CancelFunc // ends the page shown while the next one loads
+	stopLoad context.CancelFunc // the stop button's: ends the load, not the page
 	seq      int
 	pages    chan loaded
 	previews chan loadedPreview
@@ -162,6 +164,7 @@ type loaded struct {
 	pushedHistory bool
 	prevBar       string
 	rawSize       int
+	stopped       bool // before there was a page
 	err           error
 }
 
@@ -262,11 +265,7 @@ func (w *Tab) navigate(target string, push bool) {
 		w.at = len(w.history) - 1
 		w.places.drop(w.at)
 	}
-	if w.cancel != nil {
-		w.cancel()
-	}
-	ctx, cancel := context.WithCancel(w.ctx)
-	w.cancel = cancel
+	ctx, load := w.begin()
 	w.seq++
 	seq := w.seq
 	w.popups.asks = nil // before the next page asks
@@ -282,7 +281,7 @@ func (w *Tab) navigate(target string, push bool) {
 		onPreview = nil
 	}
 	w.opt.Go("gofar-load", func() {
-		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, target, w.awaitView(ctx), bms, hist, onPreview)
+		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, w.awaitView(ctx), bms, hist, onPreview)
 		l := loaded{
 			seq:           seq,
 			target:        finalTarget,
@@ -291,6 +290,7 @@ func (w *Tab) navigate(target string, push bool) {
 			pushedHistory: push,
 			prevBar:       prevBar,
 			rawSize:       rawSize,
+			stopped:       page == nil && dl == nil && load.Err() != nil,
 			err:           err,
 		}
 		select {
@@ -317,6 +317,7 @@ func (w *Tab) receive() {
 		select {
 		case pv := <-w.previews:
 			if pv.seq == w.seq && w.loading && pv.img != nil {
+				w.leavePage()
 				w.web.previewImg = pv.img
 				w.web.held = nil // those were for the page before
 				w.web.previewOp = paint.NewImageOp(pv.img)
@@ -329,6 +330,48 @@ func (w *Tab) receive() {
 	}
 }
 
+// begin starts a load: ctx is the context of the next page, and load that of
+// its loading, which the stop button ends. The page shown lives on until
+// there is another to show.
+func (w *Tab) begin() (ctx, load context.Context) {
+	if w.loading {
+		w.cancel()
+	} else {
+		w.leave = w.cancel
+	}
+	ctx, w.cancel = context.WithCancel(w.ctx)
+	load, w.stopLoad = context.WithCancel(ctx)
+	return ctx, load
+}
+
+// leavePage ends the page that was shown before the running load.
+func (w *Tab) leavePage() {
+	if w.leave != nil {
+		w.leave()
+		w.leave = nil
+	}
+}
+
+// stay keeps the page shown after a load that has brought none: the answer
+// was a download, or the load was stopped before one came.
+func (w *Tab) stay(l loaded) {
+	w.cancel()
+	w.cancel, w.leave = w.leave, nil
+	if l.pushedHistory && len(w.history) > 0 && w.at == len(w.history)-1 {
+		w.history = w.history[:len(w.history)-1]
+		if w.at > 0 {
+			w.at--
+		}
+	} else if at := w.places.shown - 1; at >= 0 && at < len(w.history) {
+		w.at = at
+	}
+	if w.at >= 0 && w.at < len(w.history) {
+		w.setAddress(addressText(w.history[w.at]))
+	} else {
+		w.setAddress(l.prevBar)
+	}
+}
+
 // showPage shows a loaded page.
 func (w *Tab) showPage(l loaded) {
 	if l.seq != w.seq {
@@ -338,22 +381,17 @@ func (w *Tab) showPage(l loaded) {
 		return
 	}
 	w.loading = false
+	if l.stopped {
+		w.stay(l)
+		return
+	}
 	if l.download != nil {
-		if l.pushedHistory && len(w.history) > 0 && w.at == len(w.history)-1 {
-			w.history = w.history[:len(w.history)-1]
-			if w.at > 0 {
-				w.at--
-			}
-		}
-		if w.at >= 0 && w.at < len(w.history) {
-			w.setAddress(addressText(w.history[w.at]))
-		} else {
-			w.setAddress(l.prevBar)
-		}
+		w.stay(l)
 		w.showDownloadToast(l.download)
 		w.onlyDownloaded()
 		return
 	}
+	w.leavePage()
 	var held []heldEvent
 	if w.web.previewImg != nil {
 		held = w.web.held
@@ -537,9 +575,8 @@ func (w *Tab) keys(gtx layout.Context) {
 			} else if w.devtools.open {
 				w.devtools.open = false
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
-			} else if w.loading && w.cancel != nil {
-				w.cancel()
-				w.loading = false
+			} else if w.loading {
+				w.stopLoad()
 			} else if w.downloadToast.visible {
 				w.DismissDownloadToast()
 			} else if w.web.has() && !gtx.Focused(&w.bar) {
@@ -578,9 +615,8 @@ func (w *Tab) buttons(gtx layout.Context) {
 		w.goBack(1)
 	}
 	if w.reloadBtn.Clicked(gtx) {
-		if w.loading && w.cancel != nil { // the button is a stop button then
-			w.cancel()
-			w.loading = false
+		if w.loading { // the button is a stop button then
+			w.stopLoad()
 		} else {
 			w.reload()
 		}

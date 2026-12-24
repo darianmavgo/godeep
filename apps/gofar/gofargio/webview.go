@@ -179,7 +179,7 @@ func (ws *webState) reset() {
 }
 
 // pageOptions are those of a page in this tab.
-func (w *Tab) pageOptions(ctx context.Context, view viewSize, f *fetch.Fetcher, onPreview func(*image.NRGBA, string)) content.Options {
+func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fetcher, onPreview func(*image.NRGBA, string)) content.Options {
 	return content.Options{
 		ViewportWidth:  view.w,
 		ViewportHeight: view.h,
@@ -198,6 +198,7 @@ func (w *Tab) pageOptions(ctx context.Context, view viewSize, f *fetch.Fetcher, 
 		AsyncImages:    true,
 		OnUpdate:       w.poke,
 		OnPreview:      onPreview,
+		Load:           load,
 		PreviewScale:   view.scale,
 		PixelRatio:     view.scale,
 		Spawn:          w.spawnFor(ctx, "gofar-subresource"),
@@ -2245,14 +2246,10 @@ func associatedWebForm(doc, n *dom.Node) *dom.Node {
 }
 
 func (w *Tab) navigateFormPost(sub content.FormSubmission) {
-	if w.cancel != nil {
-		w.cancel()
-	}
 	w.history = append(w.history[:min(w.at+1, len(w.history))], sub.URL)
 	w.at = len(w.history) - 1
 	w.places.drop(w.at)
-	ctx, cancel := context.WithCancel(w.ctx)
-	w.cancel = cancel
+	ctx, load := w.begin()
 	w.seq++
 	seq := w.seq
 	w.popups.asks = nil
@@ -2266,7 +2263,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	onPreview := w.previewCallback(ctx, seq)
 	w.opt.Go("gofar-post", func() {
 		view := w.awaitView(ctx)
-		page, err := content.LoadFormPost(ctx, sub, w.pageOptions(ctx, view, f, onPreview))
+		page, err := content.LoadFormPost(ctx, sub, w.pageOptions(ctx, load, view, f, onPreview))
 		finalURL := sub.URL
 		rawSize := 0
 		if page != nil {
@@ -2277,7 +2274,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 				rawSize = ns[0].Bytes
 			}
 		}
-		l := loaded{seq: seq, target: finalURL, webPage: page, rawSize: rawSize, err: err}
+		l := loaded{seq: seq, target: finalURL, webPage: page, rawSize: rawSize, pushedHistory: true, stopped: page == nil && load.Err() != nil, err: err}
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():

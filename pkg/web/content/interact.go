@@ -80,7 +80,11 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 		hdr.Set("Origin", origin)
 	}
 	start := time.Now()
-	res, err := f.Do(ctx, fetch.Request{
+	load := ctx
+	if opt.Load != nil {
+		load = opt.Load
+	}
+	res, err := f.Do(load, fetch.Request{
 		Method:          method,
 		URL:             sub.URL,
 		Header:          hdr,

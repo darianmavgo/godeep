@@ -19,14 +19,14 @@ import (
 
 // loadTarget loads target for a tab: a built-in page, or an answer of the web
 // or a file, which is shown (HTML, text, pictures) or else saved.
-func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, onPreview func(*image.NRGBA, string)) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
+func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, onPreview func(*image.NRGBA, string)) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	f := w.webFetcher(ctx)
 	trimmed := strings.TrimSpace(target)
 	if trimmed == "" {
 		trimmed = HomeURL
 	}
 	if trimmed == "about:blank" {
-		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, view, f, onPreview))
+		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, load, view, f, onPreview))
 		return p, nil, 0, trimmed, err
 	}
 	if isBuiltInURL(trimmed) {
@@ -49,7 +49,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 
 	if strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
 		start := time.Now()
-		res, ferr := f.Get(ctx, norm)
+		res, ferr := f.Get(load, norm)
 		dur := time.Since(start)
 		if ctx.Err() == nil {
 			w.answered.Store(true)
@@ -72,7 +72,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 			}
 			return nil, dl, len(res.Body), finalURL, nil
 		}
-		opt := w.pageOptions(ctx, view, f, onPreview)
+		opt := w.pageOptions(ctx, load, view, f, onPreview)
 		opt.Header = res.Header
 		markup, ok := content.Markup(ct, finalURL, res.Body)
 		if !ok {
@@ -116,7 +116,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 	if !ok {
 		markup = string(raw)
 	}
-	p, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, w.pageOptions(ctx, view, f, nil))
+	p, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, w.pageOptions(ctx, load, view, f, nil))
 	if p != nil {
 		p.PrependNetwork(content.NetworkEntry{Kind: "document", Method: http.MethodGet, URL: pageURL, Status: http.StatusOK, Bytes: len(raw)})
 	}

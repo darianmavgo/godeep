@@ -22,13 +22,17 @@ Gomium, and make it the purest Go port of Chromium possible. This is the list
 | ~~12~~ | curl's options on the browser's command | `apps/gofar/cli.go`, `req.go` | `--headless`, `--dump-dom`, `--screenshot`; the shell has `curl` |
 | ~~13~~ | "Boot showcase" page | `kernel/hostipc_views_gofar.go:52-141` | none |
 | ~~14~~ | YouTube clicks sent to a film window | `gofargio/webview.go` `playYouTube`, `apps/sh/youtube.go` | the page plays it (removed in other work) |
-| 15 | Loads cut off after 4 to 10 s (sheets, scripts, pictures, fonts) | `pkg/web/content/progressive.go:39-44`, `webfont.go:15` | a load ends when the server or the user ends it |
+| ~~15~~ | Loads cut off after 4 to 10 s (sheets, scripts, pictures, fonts) | `pkg/web/content/progressive.go:39-44`, `webfont.go:15` | a load ends when the server or the user ends it |
 
 Not Chromium's way yet, found while deleting:
 
 - `apps/gofar/httpcache.go`, a disk cache in godeep.db with Chromium's rules,
   served the first renderer only. The window's own loads keep theirs in memory.
   It stays, with its tests, to be given to `pkg/web/fetch`.
+- A page is shown when its document has come whole, not as it comes, so one
+  stopped before that leaves the page before it.
+- A module that a page shown asks for is waited for 4 s at most: V8 asks for
+  modules on the goroutine that draws the window (`moduleWait`).
 - A picture shown alone doesn't zoom at a click, JSON has no "Pretty-print"
   box, and video and PDF files are saved instead of shown.
 

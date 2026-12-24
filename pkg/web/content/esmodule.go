@@ -10,6 +10,10 @@ import (
 	"godeep/pkg/web/dom"
 )
 
+// moduleWait is how long a page that is shown waits for a module: V8 asks for
+// modules one after the other, on the goroutine that draws the window.
+const moduleWait = 4 * time.Second
+
 func (p *Page) ensureModuleLoader() {
 	if p.esmLoaded != nil {
 		return
@@ -23,17 +27,26 @@ func (p *Page) ensureModuleLoader() {
 			if p.skipExternalScripts {
 				return "", nil
 			}
-			ctx := p.ctxOrBG()
+			ctx := p.loading()
+			if p.shown { // the loader holds up the window
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, moduleWait)
+				defer cancel()
+			}
 			start := time.Now()
 			modEl := &dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}}
 			if sf := p.esmPrefetch[moduleName]; sf != nil {
 				delete(p.esmPrefetch, moduleName)
-				<-sf.done // bounded by scriptTimeout
-				return p.moduleLoaded(moduleName, sf.body, sf.err, sf.dur)
+				select {
+				case <-sf.done:
+					return p.moduleLoaded(moduleName, sf.body, sf.err, sf.dur)
+				case <-ctx.Done():
+					return p.moduleLoaded(moduleName, nil, context.Cause(ctx), time.Since(start))
+				}
 			}
 			// ES module imports inherit the document's Referer under its Referrer-Policy
 			// (matching Chromium on cross-origin CDN chunk loads).
-			b, err := p.fetchSubresource(ctx, moduleName, "script", p.from(modEl), "*/*", scriptTimeout)
+			b, err := p.fetchSubresource(ctx, moduleName, "script", p.from(modEl), "*/*")
 			return p.moduleLoaded(moduleName, b, err, time.Since(start))
 		},
 		func(baseName, moduleName string) (string, error) {
@@ -55,37 +68,13 @@ func (p *Page) prefetchModules(urls []string) {
 	if p.esmPrefetch == nil {
 		p.esmPrefetch = map[string]*scriptFetch{}
 	}
-	var fetches []*scriptFetch
-	var todo []string
+	ctx := p.loading()
+	from := p.from(&dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}})
 	for _, u := range urls {
 		if p.esmPrefetch[u] == nil && !strings.HasPrefix(u, "data:") {
-			sf := &scriptFetch{done: make(chan struct{})}
-			p.esmPrefetch[u] = sf
-			fetches, todo = append(fetches, sf), append(todo, u)
+			p.esmPrefetch[u] = p.fetchScript(ctx, u, from)
 		}
 	}
-	if len(todo) == 0 {
-		return
-	}
-	ctx, spawn := p.ctxOrBG(), p.spawn
-	from := p.from(&dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}})
-	spawn(func(context.Context) {
-		runPool(ctx, spawn, assetWorkers, len(todo), func(ctx context.Context, i int) {
-			start := time.Now()
-			fetches[i].body, fetches[i].err = p.fetchSubresource(ctx, todo[i], "script", from, "*/*", scriptTimeout)
-			fetches[i].dur = time.Since(start)
-			close(fetches[i].done)
-		})
-		// Jobs skipped because ctx ended still need an answer.
-		for _, sf := range fetches {
-			select {
-			case <-sf.done:
-			default:
-				sf.err = context.Cause(ctx)
-				close(sf.done)
-			}
-		}
-	})
 }
 
 // moduleLoaded records the fetch of a module and returns its source.
