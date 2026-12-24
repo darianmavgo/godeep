@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-973 capabilities of 160 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+974 capabilities of 161 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1573,6 +1573,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | text direction, shaping and emoji | 2026-12-23 19:36 |  | 2026-12-23 20:15 | Seen on the Mac: Arabic letters join, and emoji are in colour. Hebrew and Arabic pages run from the right (direction, dir, bdo, bdi, unicode-bidi; all 91,707 cases of Unicode's BidiCharacterTest pass), marks sit on their letters, and emoji sequences work where the system has a font for them |
 | text widths and line heights as in Chromium | 2026-12-23 19:51 |  |  | 336 of 355 text samples are as wide as in Chromium (291 before) and 350 as high: the font library's glyph filter dropped kerning for small letters, also in web fonts; fonts join fi and ti; small capitals of the font itself; lines grow with the other fonts on them; font: menu; more Windows fonts. Left: font-stretch, font-size-adjust, font-kerning, Sitka, Symbol. Not seen on Parallels or the Mac |
 | webp colors | 2026-12-24 03:25 | n/a |  | Lossy WebP pictures have their full colors: white was shown as 235 and black as 16. Same colors as Chrome in a test. Not tested on Parallels or the Mac. |
+
+## `pkg/web/tls`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Chromium 162's TLS hello | 2026-12-24 17:02 |  |  | A connection starts as Chromium 162's: ciphers, groups, key shares, signature algorithms, extensions, GREASE, a false ECH, application settings, compressed certificates and trust anchors, from the mode's table, for pages and WebSockets; tls.hello Go is the way back. pkg/web/tls is a copy of Go 1.27.5's crypto/tls and has to follow its fixes. Go's own TLS tests pass on it, and it speaks with BoringSSL's test server. Left: resumption, early data, another try with a server's trust anchors, HTTP/3's hello |
 
 ## `pkg/web/v8`
 
