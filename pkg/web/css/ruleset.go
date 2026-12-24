@@ -608,10 +608,16 @@ func (f *features) stateful(c Compound, u featUse) {
 		f.state = map[string][]stateCompound{}
 	}
 	f.count++
-	f.state[key] = append(f.state[key], stateCompound{c, bits, u, f.count * stateHash})
+	f.state[key] = append(f.state[key], stateCompound{c, bits, u, stateHash(f.count)})
 }
 
-const stateHash = 0x9E3779B97F4A7C15
+// stateHash makes a hash of a small number, such that sums of them differ.
+func stateHash(n uint64) uint64 {
+	n *= 0x9E3779B97F4A7C15
+	n = (n ^ n>>30) * 0xBF58476D1CE4E5B9
+	n = (n ^ n>>27) * 0x94D049BB133111EB
+	return n ^ n>>31
+}
 
 // eachState calls fn for the compounds that a change of n's state is about.
 func (f *features) eachState(n *dom.Node, fn func(*stateCompound)) {

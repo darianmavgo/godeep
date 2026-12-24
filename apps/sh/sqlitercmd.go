@@ -28,7 +28,7 @@ func sqliterCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 	if len(args) > 0 {
 		target = strings.Join(args, " ")
 	}
-	if env.OpenGio != nil && env.In == nil && env.Out == nil {
+	if env.inWindow() {
 		return openSqliterWindow(ctx, env, target, env.OpenGio)
 	}
 	g, err := sqliter.Open(ctx, target, sqliterRead(env))

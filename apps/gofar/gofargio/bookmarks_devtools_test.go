@@ -50,17 +50,17 @@ func TestBookmarksHistoryAndBuiltInPages(t *testing.T) {
 	alphaURL := srv.URL + "/alpha"
 	betaURL := srv.URL + "/beta"
 
-	// 1. Start on godeep://home — internal URLs are skipped from history and cannot be bookmarked.
+	// 1. Start on chrome://newtab — internal URLs are skipped from history and cannot be bookmarked.
 	tab := openWithStore(t, st, HomeURL)
 	if tab.IsBookmarked() {
-		t.Fatalf("godeep://home should not be bookmarked")
+		t.Fatalf("chrome://newtab should not be bookmarked")
 	}
 	if tab.ToggleBookmark() {
-		t.Fatalf("ToggleBookmark on godeep://home should return false")
+		t.Fatalf("ToggleBookmark on chrome://newtab should return false")
 	}
 	ctx := context.Background()
 	if hist, err := st.WebHistoryList(ctx, 20); err != nil || len(hist) != 0 {
-		t.Fatalf("godeep://home should not be recorded in history, got %+v (err=%v)", hist, err)
+		t.Fatalf("chrome://newtab should not be recorded in history, got %+v (err=%v)", hist, err)
 	}
 
 	// 2. Visit /alpha and /beta — both recorded in godeep.db history.
@@ -109,7 +109,7 @@ func TestBookmarksHistoryAndBuiltInPages(t *testing.T) {
 		t.Fatalf("persisted history = %+v, err=%v", hist, err)
 	}
 
-	// 3. Cmd+Y navigates to godeep://history and renders clickable entries.
+	// 3. Cmd+Y navigates to chrome://history and renders clickable entries.
 	router.Queue(key.Event{Name: "Y", Modifiers: key.ModShortcut, State: key.Press})
 	runFrame()
 	settle(t, tab.win)
@@ -124,13 +124,13 @@ func TestBookmarksHistoryAndBuiltInPages(t *testing.T) {
 	}
 	h0 := tab.web.page.Doc.ByID("hist-0")
 	if h0 == nil {
-		t.Fatalf("missing #hist-0 link on godeep://history")
+		t.Fatalf("missing #hist-0 link on chrome://history")
 	}
 	if href := h0.Get("href"); href != alphaURL && href != betaURL {
 		t.Fatalf("unexpected #hist-0 href = %q", href)
 	}
 
-	// 4. Cmd+Shift+B navigates to godeep://bookmarks and renders clickable bookmark links.
+	// 4. Cmd+Shift+B navigates to chrome://bookmarks and renders clickable bookmark links.
 	router.Queue(key.Event{Name: "B", Modifiers: key.ModShortcut | key.ModShift, State: key.Press})
 	runFrame()
 	settle(t, tab.win)

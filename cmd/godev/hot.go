@@ -18,10 +18,6 @@ func init() {
 		return r.Go(nil, "tool", "air", "-c", ".air.toml")
 	})
 	alias("hot", "parallels-hot")
-	add("gofar-hot", "godeep gofar --gui on 127.0.0.1:8088 under air (.air.gofar.toml): rebuilt and restarted when apps/gofar or cmd/gofar changes", func(r *Run, _ []string) error {
-		return airGodeep(r, ".air.gofar.toml", "bin/air-gofar/godeep", "gofar", "--gui", "--no-open", "-addr", "127.0.0.1:8088")
-	})
-	alias("hot-gofar", "gofar-hot")
 	add("hosted-hot", "godeep under air (.air.hosted.toml): rebuilt and restarted whenever a .go/.s changes", func(r *Run, _ []string) error {
 		return airGodeep(r, ".air.hosted.toml", "bin/air-hosted/godeep")
 	})

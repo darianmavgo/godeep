@@ -30,18 +30,11 @@ import (
 )
 
 const (
-	// Workers for parallel stylesheet, script and image fetches.
-	assetWorkers = 12
+	// Pictures downloaded and decoded at a time.
+	imageWorkers = 64
 	// Decoded image LRU cache bounds (shared across navigations).
 	imgCacheMaxEntries = 256
 	imgCacheMaxBytes   = 48 << 20 // 48 MiB pixel budget
-	// Per-asset fetch timeouts.
-	sheetTimeout  = 4 * time.Second
-	scriptTimeout = 4 * time.Second
-	imageTimeout  = 5 * time.Second
-	// scriptBudget bounds all external script fetches of one document, so a
-	// dead tracker CDN never stalls the page.
-	scriptBudget = 5 * time.Second
 	// updateDebounce coalesces OnUpdate calls while images stream in.
 	updateDebounce = 60 * time.Millisecond
 	// imageAcceptHeader matches Chromium's Accept header for image subresources.
@@ -88,13 +81,6 @@ func runPool(ctx context.Context, spawn spawnFunc, workers, n int, fn func(ctx c
 		})
 	}
 	wg.Wait()
-}
-
-// readRefTimeout is readRef bounded by d.
-func readRefTimeout(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher, d time.Duration) ([]byte, error) {
-	c, cancel := context.WithTimeout(ctx, d)
-	defer cancel()
-	return readRef(c, base, ref, f)
 }
 
 // decodedImageEntry is one entry in decodedImageCache.
@@ -215,7 +201,7 @@ func resolveImageCacheKey(base *url.URL, ref string) string {
 
 var defaultImageCache = newDecodedImageCache(imgCacheMaxEntries, imgCacheMaxBytes)
 
-// fetchImage fetches and decodes one image within imageTimeout, returning a
+// fetchImage fetches and decodes one image, returning a
 // cached decoded image immediately when the resolved URL is already in the LRU.
 func fetchImage(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher) (image.Image, error) {
 	cacheKey := resolveImageCacheKey(base, ref)
@@ -224,7 +210,7 @@ func fetchImage(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher
 			return img, nil
 		}
 	}
-	b, err := readRefTimeout(ctx, base, ref, f, imageTimeout)
+	b, err := readRef(ctx, base, ref, f)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +273,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		}
 	}
 	start := time.Now()
-	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, imageAcceptHeader, imageTimeout, j.referrer, j.referrerPolicy, j.mask)
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, imageAcceptHeader, j.referrer, j.referrerPolicy, j.mask)
 	dur := time.Since(start)
 	if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
 		entry := NetworkEntry{
@@ -441,7 +427,7 @@ func (p *Page) fetchImagesSync(ctx context.Context, jobs []*imageJob) {
 	for _, j := range jobs {
 		p.attemptedImages[j.ref] = true
 	}
-	runPool(ctx, p.spawn, assetWorkers, len(jobs), func(ctx context.Context, i int) {
+	runPool(ctx, p.spawn, imageWorkers, len(jobs), func(ctx context.Context, i int) {
 		img, err := p.fetchImageJob(ctx, jobs[i])
 		if err != nil {
 			jobs[i].warn = err.Error()
@@ -595,7 +581,7 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 // page's goroutine, with nil if it failed.
 func (p *Page) downloadImage(j *imageJob, done func(image.Image)) {
 	if p.imageSlots == nil {
-		p.imageSlots = make(chan struct{}, assetWorkers)
+		p.imageSlots = make(chan struct{}, imageWorkers)
 	}
 	rt, slots, ctx := p.Runtime, p.imageSlots, p.ctxOrBG()
 	rt.Begin()
@@ -706,7 +692,7 @@ func (p *Page) startAsyncImages(ctx context.Context, jobs []*imageJob, onUpdate 
 	spawn(func(sctx context.Context) {
 		stop := context.AfterFunc(sctx, cancel)
 		defer stop()
-		runPool(actx, spawn, assetWorkers, len(jobs), func(ctx context.Context, i int) {
+		runPool(actx, spawn, imageWorkers, len(jobs), func(ctx context.Context, i int) {
 			j := jobs[i]
 			img, err := p.fetchImageJob(ctx, j)
 			a.mu.Lock()
@@ -813,9 +799,9 @@ type scriptFetch struct {
 // prefetchExternalScripts walks p.Doc for executable scripts and starts
 // prefetching their external src URLs in parallel, storing the in-flight map
 // in p.scriptPrefetch so runDocumentScripts reuses it without a second waterfall.
-func (p *Page) prefetchExternalScripts(ctx context.Context) context.CancelFunc {
+func (p *Page) prefetchExternalScripts() {
 	if p == nil || p.Doc == nil || p.skipExternalScripts {
-		return nil
+		return
 	}
 	var scripts []*dom.Node
 	p.Doc.Walk(func(n *dom.Node) {
@@ -823,55 +809,34 @@ func (p *Page) prefetchExternalScripts(ctx context.Context) context.CancelFunc {
 			scripts = append(scripts, n)
 		}
 	})
-	prefetched, cancel := p.prefetchScripts(ctx, scripts)
-	p.scriptPrefetch = prefetched
-	return cancel
+	p.scriptPrefetch = p.prefetchScripts(scripts)
 }
 
-// prefetchScripts starts fetching the external scripts of scripts in
-// parallel (bounded pool, scriptTimeout each, scriptBudget in all). Execution
-// still happens in document order: executeScriptNode waits for each one's
-// done channel. The returned cancel ends the budget.
-func (p *Page) prefetchScripts(ctx context.Context, scripts []*dom.Node) (map[*dom.Node]*scriptFetch, context.CancelFunc) {
-	bctx, cancel := context.WithTimeout(ctx, scriptBudget)
+// prefetchScripts starts fetching the external scripts of scripts, all at
+// once. Execution still happens in document order: executeScriptNode waits for
+// each one.
+func (p *Page) prefetchScripts(scripts []*dom.Node) map[*dom.Node]*scriptFetch {
 	if p.skipExternalScripts {
-		return nil, cancel
+		return nil
 	}
-	var froms []fetchFrom
-	var refs []string
-	var fetches []*scriptFetch
+	ctx := p.loading()
 	out := map[*dom.Node]*scriptFetch{}
 	for _, s := range scripts {
-		src := strings.TrimSpace(s.Get("src"))
-		if src == "" {
-			continue
+		if src := strings.TrimSpace(s.Get("src")); src != "" {
+			out[s] = p.fetchScript(ctx, src, p.from(s))
 		}
-		froms = append(froms, p.from(s))
-		refs = append(refs, src)
-		sf := &scriptFetch{done: make(chan struct{})}
-		out[s], fetches = sf, append(fetches, sf)
 	}
-	if len(fetches) == 0 {
-		return nil, cancel
-	}
-	spawn := p.spawn
-	spawn(func(context.Context) {
-		runPool(bctx, spawn, assetWorkers, len(fetches), func(ctx context.Context, i int) {
-			sf := fetches[i]
-			start := time.Now()
-			sf.body, sf.err = p.fetchSubresource(ctx, refs[i], "script", froms[i], "*/*", scriptTimeout)
-			sf.dur = time.Since(start)
-			close(sf.done)
-		})
-		// Jobs skipped once the budget ran out still need an answer.
-		for _, sf := range fetches {
-			select {
-			case <-sf.done:
-			default:
-				sf.err = fmt.Errorf("script fetch budget (%v) exceeded", scriptBudget)
-				close(sf.done)
-			}
-		}
+	return out
+}
+
+// fetchScript starts fetching a script.
+func (p *Page) fetchScript(ctx context.Context, src string, from fetchFrom) *scriptFetch {
+	sf := &scriptFetch{done: make(chan struct{})}
+	p.spawn(func(context.Context) {
+		defer close(sf.done)
+		start := time.Now()
+		sf.body, sf.err = p.fetchSubresource(ctx, src, "script", from, "*/*")
+		sf.dur = time.Since(start)
 	})
-	return out, cancel
+	return sf
 }

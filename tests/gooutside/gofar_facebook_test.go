@@ -56,7 +56,7 @@ func TestNativeGoFarFacebook(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
-	// Ensure a desktop terminal is open and focused so `gofar --gui` opens a Gio window.
+	// Ensure a desktop terminal is open and focused so `gofar` opens a Gio window.
 	stateOut, err := cl.Exec(ctx, "look state")
 	if err != nil {
 		t.Fatalf("look state: %v", err)
@@ -69,7 +69,7 @@ func TestNativeGoFarFacebook(t *testing.T) {
 	}
 
 	// Launch GoFar to facebook.com from the desktop terminal.
-	if _, err := cl.Exec(ctx, `look type "gofar --gui https://www.facebook.com\n"`); err != nil {
+	if _, err := cl.Exec(ctx, `look type "gofar https://www.facebook.com\n"`); err != nil {
 		t.Fatalf("launch gofar: %v", err)
 	}
 

@@ -62,8 +62,8 @@ func TestTabShowsPreviewBeforeJSFinishes(t *testing.T) {
 	if !hasNRGBAColor(tab.web.previewImg, color.NRGBA{0xff, 0, 0, 0xff}) {
 		t.Fatal("preview image missing styled red box")
 	}
-	if prog, ok := tab.loadProgress(time.Now()); !ok || prog < 0.55 {
-		t.Fatalf("loadProgress during preview = (%.2f, %v), want (>= 0.55, true)", prog, ok)
+	if !tab.answered.Load() {
+		t.Fatal("the tab still waits for an answer while a preview shows")
 	}
 
 	// Render a frame while the preview is active to verify previewView paints cleanly.

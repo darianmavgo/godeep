@@ -81,7 +81,7 @@ func TestTransportBuffersAndRetry(t *testing.T) {
 	if tr.ReadBufferSize != transportBufSize || tr.WriteBufferSize != transportBufSize {
 		t.Fatalf("buffers = %d/%d, want %d", tr.ReadBufferSize, tr.WriteBufferSize, transportBufSize)
 	}
-	if tr.TLSHandshakeTimeout != 5*time.Second || tr.ResponseHeaderTimeout != 15*time.Second {
+	if tr.TLSHandshakeTimeout != 30*time.Second || tr.ResponseHeaderTimeout != 0 || f.client().Timeout != 0 {
 		t.Fatalf("timeouts = tls:%v hdr:%v", tr.TLSHandshakeTimeout, tr.ResponseHeaderTimeout)
 	}
 }
