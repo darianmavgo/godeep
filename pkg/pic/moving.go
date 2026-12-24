@@ -132,6 +132,21 @@ func (m *Moving) from(i int) int {
 	return 0
 }
 
+// Solid reports whether picture i covers everything, going by what the file says
+// of its parts.
+func (m *Moving) Solid(i int) bool {
+	whole := image.Rectangle{Max: m.Size}
+	for ; i >= 0 && i < len(m.parts); i-- {
+		if p := &m.parts[i]; !p.over && whole.In(p.at) {
+			return true
+		}
+		if i > 0 && m.parts[i-1].drop != dropNone {
+			return false
+		}
+	}
+	return false
+}
+
 // Player makes the pictures of a Moving. It keeps the last one, on which the
 // next one builds.
 type Player struct {

@@ -23,11 +23,20 @@ func Decode(b []byte) (image.Image, string, error) {
 // DecodeStored is Decode with the picture as the file has it. It names the
 // decoder for WebP itself, because others may be registered for it too.
 func DecodeStored(b []byte) (image.Image, string, error) {
+	if bytes.HasPrefix(b, []byte("BM")) {
+		img, err := decodeBMP(b)
+		return img, "bmp", err
+	}
 	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WEBP" {
 		img, format, err := image.Decode(bytes.NewReader(b))
 		if err == image.ErrFormat && isAVIF(b) {
 			img, err = avif.Decode(bytes.NewReader(b))
 			return img, "avif", err
+		}
+		if err != nil && bytes.HasPrefix(b, []byte("\xff\xd8\xff")) { // many lack only their end
+			if whole, kind, bad := image.Decode(bytes.NewReader(append(b[:len(b):len(b)], 0xff, 0xd9))); bad == nil {
+				return whole, kind, nil
+			}
 		}
 		if bytes.HasPrefix(b, []byte("GIF8")) && (err != nil || !fillsGIF(img, b)) {
 			if part := firstOfGIF(b); part != nil {
@@ -103,4 +112,13 @@ func widen(img image.Image) {
 	for i, v := range p.Cr {
 		p.Cr[i] = fullChroma[v]
 	}
+}
+
+// SizeOfBMP is the size of a BMP file that can be read.
+func SizeOfBMP(b []byte) (image.Point, error) {
+	f, err := readBMP(b)
+	if err != nil {
+		return image.Point{}, err
+	}
+	return image.Pt(f.w, f.h), nil
 }
