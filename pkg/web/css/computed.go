@@ -577,7 +577,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 			return contentValue(st.ContentParts, nil)
 		}
 		if st.HasContent {
-			return quoted(st.Content)
+			return inQuotes(st.Content)
 		}
 		return "normal"
 

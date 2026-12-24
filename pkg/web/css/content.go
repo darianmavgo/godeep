@@ -193,17 +193,17 @@ func contentValue(parts []ContentPart, attr func(string) string) string {
 		}
 		switch p.Kind {
 		case ContentText:
-			out = append(out, quoted(p.Text))
+			out = append(out, inQuotes(p.Text))
 		case ContentAttr:
 			if attr != nil {
-				out = append(out, quoted(attr(p.Text)))
+				out = append(out, inQuotes(attr(p.Text)))
 			} else {
 				out = append(out, "attr("+p.Text+")")
 			}
 		case ContentCounter:
 			out = append(out, "counter("+p.Text+list+")")
 		case ContentCounters:
-			out = append(out, "counters("+p.Text+", "+quoted(p.Sep)+list+")")
+			out = append(out, "counters("+p.Text+", "+inQuotes(p.Sep)+list+")")
 		case ContentOpenQuote:
 			out = append(out, "open-quote")
 		case ContentCloseQuote:

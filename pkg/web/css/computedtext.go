@@ -6,7 +6,7 @@ import (
 )
 
 // quoted is a string of CSS.
-func quoted(s string) string {
+func inQuotes(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\a `).Replace(s) + `"`
 }
 
@@ -72,7 +72,7 @@ func familyText(val string) string {
 		case generic && was == name:
 			name = strings.ToLower(name)
 		case generic || !plainName(name):
-			name = quoted(strings.ReplaceAll(name, `\"`, `"`))
+			name = inQuotes(strings.ReplaceAll(name, `\"`, `"`))
 		}
 		names[i] = name
 	}
