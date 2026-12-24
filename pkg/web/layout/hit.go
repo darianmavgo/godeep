@@ -3,6 +3,7 @@ package layout
 import (
 	"strings"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 )
 
@@ -138,5 +139,5 @@ func extent(b *Box, w, h *float64) {
 
 // Clips reports whether what sticks out of b is hidden. The page itself scrolls.
 func (b *Box) Clips() bool {
-	return b.Style != nil && !b.Anon && b.Style.Overflow == "hidden" && !(b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body"))
+	return b.Style != nil && !b.Anon && (b.Style.Overflow == "hidden" || b.Style.Contains(css.ContainPaint)) && !(b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body"))
 }

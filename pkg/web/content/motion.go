@@ -21,6 +21,7 @@ type motions struct {
 	run    map[motionKey]*motion
 	of     map[mover][]*motion // those in run, by element
 	moving map[mover][]string  // the animations of each element that has some
+	follow following           // those that go as something is scrolled
 
 	seq   int               // the last number that a motion got
 	parts []image.Rectangle // what has moved since TakeMoved
@@ -155,9 +156,18 @@ func (p *Page) animated(st css.Step) *css.Style {
 			own().Mix(a.key.name, a.from, st.New, a.far(now))
 		}
 	}
-	if st.New.Motion != nil {
+	if follows := 0; st.New.Motion != nil {
 		for i := range st.New.Motion.Animations {
 			a := &st.New.Motion.Animations[i]
+			if a.Line.Kind != css.LineTime {
+				if is := m.follow.of[who]; follows < len(is) && is[follows].name == a.Name {
+					if far, ok := lineProgress(a, is[follows]); ok {
+						mixFrames(own(), st.New, st.Frames(a.Name), far, a.Ease)
+					}
+				}
+				follows++
+				continue
+			}
 			run := m.run[motionKey{who, true, a.Name}]
 			if run == nil && m.shown && !a.Before { // startMotions begins it
 				continue
@@ -329,6 +339,9 @@ func (p *Page) animate(who mover, was []string) (changed bool) {
 	var names []string // none if it is hidden: they begin again when it is shown
 	for i := range now {
 		a := &now[i]
+		if a.Line.Kind != css.LineTime {
+			continue // Page.follow looks after it
+		}
 		names = append(names, a.Name)
 		k := motionKey{who, true, a.Name}
 		if run := m.run[k]; slices.Contains(was, a.Name) {

@@ -33,7 +33,7 @@ func TestComputed(t *testing.T) {
 		{"margin", box, "0px 5px"},
 		{"padding", nil, "1px 2px"},
 		{"border-top-width", nil, "3px"},
-		{"border-left-color", nil, "rgba(255, 0, 0, 0.502)"},
+		{"border-left-color", nil, "rgba(255, 0, 0, 0.5)"},
 		{"border-radius", nil, "4px 0px 0px 4px"},
 		{"z-index", nil, "4"},
 		{"max-width", nil, "960px"},

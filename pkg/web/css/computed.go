@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"image/color"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -117,6 +118,30 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return "auto"
 	case "user-select", "-webkit-user-select":
 		return or(st.UserSelect, "auto")
+	case "contain":
+		return st.Contain.String()
+	case "content-visibility":
+		switch {
+		case st.Contain&SeenAuto != 0:
+			return "auto"
+		case st.Contain&SeenNever != 0:
+			return "hidden"
+		}
+		return "visible"
+	case "contain-intrinsic-width", "contain-intrinsic-inline-size":
+		return st.intrinsicText(0)
+	case "contain-intrinsic-height", "contain-intrinsic-block-size":
+		return st.intrinsicText(1)
+	case "contain-intrinsic-size":
+		if w, h := st.intrinsicText(0), st.intrinsicText(1); w != h {
+			return w + " " + h
+		}
+		return st.intrinsicText(0)
+	case "caret-color":
+		if !st.HasCaret {
+			return cssColor(st.Color)
+		}
+		return cssColor(st.Caret)
 	case "pointer-events":
 		return or(st.PointerEvents, "auto")
 
@@ -412,8 +437,11 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		return "normal"
 
-	case "transition-property", "transition-duration", "transition-delay", "animation-name", "animation-duration", "animation-delay":
+	case "transition-property", "transition-duration", "transition-delay", "animation-name", "animation-duration", "animation-delay",
+		"animation-timeline", "animation-range", "animation-range-start", "animation-range-end":
 		return st.Motion.computed(prop)
+	case "scroll-timeline", "scroll-timeline-name", "scroll-timeline-axis", "view-timeline", "view-timeline-name", "view-timeline-axis", "view-timeline-inset", "timeline-scope":
+		return st.Lines.computed(prop)
 	}
 	for i, name := range sideNames {
 		switch prop {
@@ -507,8 +535,12 @@ func cssColor(c color.NRGBA) string {
 	if c.A == 255 {
 		return fmt.Sprintf("rgb(%d, %d, %d)", c.R, c.G, c.B)
 	}
-	a := strconv.FormatFloat(float64(c.A)/255, 'f', 3, 64)
-	return fmt.Sprintf("rgba(%d, %d, %d, %s)", c.R, c.G, c.B, strings.TrimRight(a, "0"))
+	f := float64(c.A) / 255
+	a := math.Round(f*100) / 100 // if that is the same byte
+	if uint8(math.Round(a*255)) != c.A {
+		a = math.Round(f*1000) / 1000
+	}
+	return fmt.Sprintf("rgba(%d, %d, %d, %s)", c.R, c.G, c.B, strconv.FormatFloat(a, 'f', -1, 64))
 }
 
 // fourSides writes a shorthand's four values in as few as they need.

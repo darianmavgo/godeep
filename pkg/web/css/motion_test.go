@@ -108,7 +108,7 @@ func TestMix(t *testing.T) {
 		{"transform", "matrix(1, 0, 0, 1, 40, 0)", "none", "matrix(1, 0, 0, 1, 30, 0)"},
 		{"transform", "rotate(90deg)", "scale(1) rotate(90deg) scale(1)", "matrix(0, 1, -1, 0, 0, 0)"},
 		{"color", "rgb(0, 0, 0)", "rgb(200, 100, 40)", "rgb(50, 25, 10)"},
-		{"background-color", "transparent", "rgb(200, 100, 40)", "rgba(200, 100, 40, 0.251)"},
+		{"background-color", "transparent", "rgb(200, 100, 40)", "rgba(200, 100, 40, 0.25)"},
 		{"width", "100px", "200px", "125px"},
 		{"margin-left", "0px", "40px", "10px"},
 		{"border-top-left-radius", "0px", "8px", "2px"},
