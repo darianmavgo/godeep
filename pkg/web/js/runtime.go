@@ -63,6 +63,14 @@ type Runtime struct {
 	console  Console
 	insecure bool
 
+	// Threw, if set, is told of each error that nothing has caught.
+	Threw func(Thrown)
+
+	// Near, if set, is the engine of the page in the window of the tab with that
+	// number, if that page is of the same origin and runs on the same goroutine.
+	Near func(id int) *Runtime
+	met  map[*Runtime]met
+
 	// Idle, if set, is called when Settle on a virtual clock has nothing due,
 	// where a window would draw. It reports whether it changed anything.
 	Idle func() bool
@@ -177,6 +185,7 @@ func (r *Runtime) Leave() {
 // Close cancels the runtime context, clears timers, and frees any WebAssembly runtime.
 func (r *Runtime) Close() error {
 	r.Leave()
+	r.part()
 	r.v8iso.CloseWasm(context.Background())
 	if r.cancel != nil {
 		r.cancel()
@@ -496,12 +505,13 @@ func (r *Runtime) report(err error) {
 		r.console("warning", "A script was stopped.", "")
 		return
 	}
+	r.thrown("error", err)
 	if r.dispatchUncaught(err) {
 		return
 	}
 	msg := "Uncaught " + strings.TrimPrefix(err.Error(), "Uncaught ")
 	var je *ignition.JSException
-	if errors.As(err, &je) && je.Val.Kind() == value.KindObject && je.Val.Obj() != nil {
+	if real, _ := r.v8iso.Thrown(err); errors.As(real, &je) && je.Val.Kind() == value.KindObject && je.Val.Obj() != nil {
 		if sv, ok := je.Val.Obj().Get("stack"); ok && sv.Kind() == value.KindString && sv.Str() != "" {
 			msg = "Uncaught " + strings.TrimRight(sv.Str(), "\n")
 		}

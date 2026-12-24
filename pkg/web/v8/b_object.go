@@ -169,22 +169,23 @@ func (iso *Isolate) objectToString(ctx Ctx, this V, _ []V) (V, error) {
 		return V{}, err
 	}
 	tag := "Object"
+	x, _ := iso.realOf(o) // which may be of another page
 	switch {
 	case arr:
 		tag = "Array"
 	case o.IsCallable():
 		tag = "Function"
-	case o.Kind() != value.KindObject:
-	case o.Obj().IsArguments:
+	case x.Kind() != value.KindObject:
+	case x.Obj().IsArguments:
 		tag = "Arguments"
-	case o.Obj().IsError:
+	case x.Obj().IsError:
 		tag = "Error"
-	case o.Obj().DateData() != nil:
+	case x.Obj().DateData() != nil:
 		tag = "Date"
-	case o.Obj().RegExpData() != nil:
+	case x.Obj().RegExpData() != nil:
 		tag = "RegExp"
-	case o.Obj().Boxed() != nil:
-		switch o.Obj().Boxed().Kind() {
+	case x.Obj().Boxed() != nil:
+		switch x.Obj().Boxed().Kind() {
 		case value.KindString:
 			tag = "String"
 		case value.KindSmi, value.KindNumber:
