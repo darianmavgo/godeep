@@ -213,6 +213,8 @@ type floatRect struct {
 	side string // "left" or "right"
 	x, y float64
 	w, h float64
+	// shape is what lines go along, nil if that is the whole rectangle.
+	shape *floatShape
 }
 
 type engine struct {
@@ -269,6 +271,16 @@ func isQuirksDoc(doc *dom.Node) bool {
 }
 
 func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {
+	return e.boundsAt(y, h, left, right, false)
+}
+
+// lineBoundsAt is floatBoundsAt for a line, which goes along the shapes of
+// floats.
+func (e *engine) lineBoundsAt(y, h, left, right float64) (float64, float64) {
+	return e.boundsAt(y, h, left, right, true)
+}
+
+func (e *engine) boundsAt(y, h, left, right float64, line bool) (float64, float64) {
 	if len(e.floats) == 0 {
 		return left, right
 	}
@@ -279,6 +291,17 @@ func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {
 	for _, f := range e.floats {
 		if f.y+f.h <= y+0.01 || f.y >= y+h-0.01 {
 			continue
+		}
+		if line && f.shape != nil {
+			from, to, ok := f.shape.between(y-f.y, y+h-f.y)
+			if !ok {
+				continue
+			}
+			if f.side == "left" {
+				f.w = min(f.w, to)
+			} else {
+				f.x = max(f.x, f.x+from)
+			}
 		}
 		if f.side == "left" {
 			if f.x+f.w > availL {
@@ -309,6 +332,10 @@ func (e *engine) nextFloatClearY(y float64, side string) float64 {
 }
 
 func (e *engine) nextFloatStepY(y, h float64) (float64, bool) {
+	return e.stepY(y, h, false)
+}
+
+func (e *engine) stepY(y, h float64, line bool) (float64, bool) {
 	if h < 1 {
 		h = 1
 	}
@@ -316,6 +343,9 @@ func (e *engine) nextFloatStepY(y, h float64) (float64, bool) {
 	found := false
 	for _, f := range e.floats {
 		if f.y+f.h > y+0.01 && f.y < y+h-0.01 {
+			if line && f.shape != nil {
+				return min(best, y+1), true // there may be room soon
+			}
 			if f.y+f.h < best {
 				best = f.y + f.h
 				found = true

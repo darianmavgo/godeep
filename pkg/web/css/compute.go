@@ -164,6 +164,8 @@ type Style struct {
 	ColumnSpan        bool         // over all columns
 	Unbroken          bool         // it stays in one column
 	Cloned            bool         // each part of it has all of the border and padding
+	ShapeOutside      string       // what lines beside the float go along, "" for its margin box
+	ShapeMargin       Length       // around that
 	GridTemplateCols  string
 	GridTemplateRows  string
 	GridTemplateAreas string
@@ -225,7 +227,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
-		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned &&
+		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned && a.ShapeOutside == b.ShapeOutside && a.ShapeMargin == b.ShapeMargin &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
@@ -1750,6 +1752,16 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propOutlineOffset) {
 		if l, ok := parseLen(strVal(propOutlineOffset)); ok {
 			st.Outline.Offset, _ = Resolve(l, st.FontSize, 0)
+		}
+	}
+	if has(propShapeOutside) {
+		if st.ShapeOutside = strings.TrimSpace(strVal(propShapeOutside)); strings.EqualFold(st.ShapeOutside, "none") {
+			st.ShapeOutside = ""
+		}
+	}
+	if has(propShapeMargin) {
+		if l, ok := parseLen(strVal(propShapeMargin)); ok {
+			st.ShapeMargin = l
 		}
 	}
 	if has(propBoxDecorationBreak) {

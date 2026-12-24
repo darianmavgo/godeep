@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-727 capabilities of 146 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+728 capabilities of 146 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1252,6 +1252,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | reversed flex rows and columns | 2026-12-23 18:29 | n/a |  | row-reverse and column-reverse begin at their far end, and each line of a wrapped reversed row is reversed by itself: Google's Next button is at the right. |
 | ruby, dashes, img hints | 2026-12-23 18:57 |  |  | Readings stand above their text (ruby, rt), dotted and dashed underlines have Chromium's spacing, img border, hspace, vspace and align work. A reading wider than its text takes its own room; Chromium lets it hang over. Not seen on Parallels or the Mac |
 | set heights | 2026-12-23 01:30 |  | 2026-12-23 01:39 | A box keeps its set height when its content is taller, and what it hides can't be clicked or lengthen the page: w3schools' menu bar no longer covers a third of the page. Seen on Windows, and on the M1 Pro with bb67ff82, where w3schools, Wikipedia and BBC scroll to their footers. Boxes that should scroll still grow, as nothing scrolls inside a box yet |
+| shape-outside | 2026-12-24 04:19 |  |  | Lines go along the shape of a float: circle, ellipse, inset, polygon and the boxes with round corners, with shape-margin; all 67 lines of 8 test blocks begin where Chromium 149's do on a PC. Not for the shape of a picture yet |
 | sizes and places as in Chromium | 2026-12-23 13:52 |  |  | Widths by content, percent sizes in grids, baselines, transforms (also in SVG), letter spacing, capitals and sides from variables: on a saved YouTube video page 13 of 3,234 elements are in another place or size than in Chrome, 766 before. Boxes that scroll by themselves are still laid out at full length. Not run on Parallels or the Mac yet |
 | soft hyphens | 2026-12-24 03:34 |  |  | A word breaks at &shy; and shows the hyphen there; same line breaks as Chromium 149 on a PC |
 | stacking contexts | 2026-12-23 08:49 |  |  | What is on top is Chrome's order: z-index, opacity, transform, isolation, fixed and sticky make stacking contexts, for painting and for clicks, and absolute boxes are clipped only by what holds them. elementFromPoint works. Compared with Chrome at 2000 points of a test page: the same but for inline boxes under later blocks with negative margins and clicks on cut-off round corners. Not run on Parallels or the Mac yet |
