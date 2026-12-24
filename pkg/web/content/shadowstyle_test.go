@@ -3,6 +3,8 @@ package content
 import (
 	"context"
 	"testing"
+
+	"godeep/pkg/web/dom"
 )
 
 // The wanted values are what Chrome says for the same page.
@@ -43,4 +45,28 @@ one.shadowRoot.addEventListener("slotchange", (e) => told.push(e.target.name + e
 			t.Errorf("%s = %v, %v; want %s", q[0], got, err, q[1])
 		}
 	}
+}
+
+// Pictures in a shadow tree that comes with the page are fetched.
+func TestShadowTreePictures(t *testing.T) {
+	const pic = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='10'%3E%3Crect width='20' height='10' fill='red'/%3E%3C/svg%3E`
+	page, err := LoadHTMLWithOptions(context.Background(), "https://example.org/", `<div><template shadowrootmode=open><style>i{display:block;width:9px;height:9px;background:navy;mask-image:url("`+pic+`")}</style><img src="`+pic+`"><i></i></template></div>`, Options{ViewportWidth: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer page.Close()
+	root := page.Doc.Children[0]
+	page.Doc.Walk(func(n *dom.Node) {
+		if n.ShadowRoot != nil {
+			root = n.ShadowRoot
+		}
+	})
+	root.Walk(func(n *dom.Node) {
+		if n.Tag == "img" && page.Replaced[n] == nil {
+			t.Error("no picture in the img")
+		}
+		if n.Tag == "i" && page.Styles[n].MaskImg == nil {
+			t.Error("no mask")
+		}
+	})
 }
