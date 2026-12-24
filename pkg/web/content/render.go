@@ -345,6 +345,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
+	shifts                                shifts
 	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
 	fontsComing                           int
 	fontsAsked                            bool        // document.fonts.ready waits

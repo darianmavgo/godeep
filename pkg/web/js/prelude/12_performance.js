@@ -84,6 +84,8 @@
   const PerformanceLongTaskTiming = iface("PerformanceLongTaskTiming", PerformanceEntry, ["attribution"]);
   const TaskAttributionTiming = iface("TaskAttributionTiming", PerformanceEntry, ["containerType", "containerSrc", "containerId", "containerName"]);
   const PerformanceEventTiming = iface("PerformanceEventTiming", PerformanceEntry, ["processingStart", "processingEnd", "cancelable", "target", "interactionId"]);
+  const LayoutShift = iface("LayoutShift", PerformanceEntry, ["value", "hadRecentInput", "lastInputTime", "sources"]);
+  const LayoutShiftAttribution = iface("LayoutShiftAttribution", null, ["node", "previousRect", "currentRect"]);
   const VisibilityStateEntry = iface("VisibilityStateEntry", PerformanceEntry, []);
 
   // ---- The timeline ---------------------------------------------------------
@@ -93,7 +95,7 @@
     mark: { max: Infinity, listed: true }, measure: { max: Infinity, listed: true }, resource: { max: 250, listed: true },
     navigation: { max: Infinity, listed: true, window: true }, paint: { max: Infinity, listed: true, window: true }, "visibility-state": { max: 50, listed: true, window: true },
     element: { max: 150, window: true }, "largest-contentful-paint": { max: 150, window: true }, longtask: { max: 200, window: true },
-    event: { max: 150, window: true }, "first-input": { max: 1, listed: true, window: true },
+    event: { max: 150, window: true }, "layout-shift": { max: 150, window: true }, "first-input": { max: 1, listed: true, window: true },
   };
   for (const k in kinds) { kinds[k].list = []; kinds[k].dropped = 0; }
   const byStart = (list) => list.slice().sort((a, b) => facts.get(a).startTime - facts.get(b).startTime);
@@ -484,6 +486,16 @@
       const then = () => { frameAsked = false; shownNow(); };
       if (g.document.hidden) setTimeout(then, 0); else requestAnimationFrame(() => setTimeout(then, 0));
     };
+  };
+  // Each source has the id of its node and eight numbers.
+  _int.__timeShift = (at, value, hadRecentInput, lastInputTime, ...from) => {
+    const sources = [];
+    for (let i = 0; i + 8 < from.length; i += 9) {
+      const n = _int.__wrap(from[i]);
+      sources.push(make(LayoutShiftAttribution, { get node() { return n && n.isConnected && n.ownerDocument === g.document ? n : null; },
+        previousRect: new g.DOMRectReadOnly(...from.slice(i + 1, i + 5)), currentRect: new g.DOMRectReadOnly(...from.slice(i + 5, i + 9)) }));
+    }
+    add(LayoutShift, { name: "", entryType: "layout-shift", startTime: at, duration: 0, value, hadRecentInput, lastInputTime, sources: Object.freeze(sources) });
   };
   _int.__timeVisible = (state, startTime) => add(VisibilityStateEntry, { name: state, entryType: "visibility-state", startTime, duration: 0 });
   _int.__timePaint = (name, at) => add(PerformancePaintTiming, { name, entryType: "paint", startTime: at, duration: 0, paintTime: at, presentationTime: null });

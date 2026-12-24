@@ -36,6 +36,6 @@ b.addEventListener("click", () => { const t = performance.now(); while (performa
 		{`performance.getEntriesByType("first-input").length + "" + performance.interactionCount + performance.eventCounts.get("click") + performance.eventCounts.size`, "11136"},
 		{`(() => { const c = seen.find((e) => e.name === "click"); return [c.duration >= 40, c.duration % 8, c.processingEnd - c.processingStart >= 40, c.interactionId === first[0].interactionId, Object.keys(c.toJSON()).join()] + "" })()`,
 			"true,0,true,true,name,entryType,startTime,duration,processingStart,processingEnd,cancelable,interactionId"},
-		{`PerformanceObserver.supportedEntryTypes.join()`, "element,event,first-input,largest-contentful-paint,longtask,mark,measure,navigation,paint,resource,visibility-state"},
+		{`PerformanceObserver.supportedEntryTypes.join()`, "element,event,first-input,largest-contentful-paint,layout-shift,longtask,mark,measure,navigation,paint,resource,visibility-state"},
 	})
 }

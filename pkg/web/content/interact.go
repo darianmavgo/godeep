@@ -157,6 +157,7 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 	if math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 {
 		p.viewportW, p.viewportH = w, h
+		p.excused()
 		p.tellScreen()
 		css.SetViewport(w, h)
 		p.stylesDirty = true
@@ -687,6 +688,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	p.tellDownloads()
 	p.tellFonts()
 	p.tellPainted()
+	p.tellShifts()
 	// Run what has arrived, but give the window its frame after tickBudget:
 	// a page that loads can have seconds of tasks waiting.
 	more := false
