@@ -1629,14 +1629,8 @@ func replacedSize(n *dom.Node, img image.Image, specW, specH float64, wSet, hSet
 	case hSet && iw > 0 && ih > 0:
 		return iw * specH / ih, specH
 	case wSet:
-		if ih == 0 {
-			ih = specW
-		}
 		return specW, ih
 	case hSet:
-		if iw == 0 {
-			iw = specH
-		}
 		return iw, specH
 	default:
 		return iw, ih
@@ -1699,9 +1693,9 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 	case n.Tag == "canvas" || n.Tag == "video":
 		return 300, 150
 	case aok:
-		return aw, aw
+		return aw, 0
 	case bok:
-		return ah, ah
+		return 0, ah
 	default:
 		return 0, 0
 	}

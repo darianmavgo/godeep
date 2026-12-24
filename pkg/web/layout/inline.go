@@ -192,6 +192,9 @@ func baseline(b *Box, st *css.Style) (float64, bool) {
 		}
 	}
 	y, ok := lineBaseline(b, st.Display == "inline-block")
+	if !ok && b.Node != nil && b.Node.Tag == "button" { // an empty one stands on the bottom of its content
+		return b.H - b.BorderW[2] - b.Pad[2], true
+	}
 	return y - b.Y, ok
 }
 
@@ -237,7 +240,7 @@ func (e *engine) inlines(lines []Line) {
 		for ri := range ln.Runs {
 			r := &ln.Runs[ri]
 			n := r.Node
-			if n != nil && (r.Box != nil || r.ImgW > 0 || r.ImgH > 0) {
+			if n != nil && (r.Box != nil || r.picture()) {
 				n = parent(n)
 			}
 			if n == nil {
@@ -305,7 +308,7 @@ func (r *Run) rect(ln *Line) (x0, y0, x1, y1 float64) {
 	switch {
 	case r.Box != nil:
 		return r.Box.X, r.Box.Y, r.Box.X + r.Box.W, r.Box.Y + r.Box.H
-	case r.ImgW > 0 || r.ImgH > 0:
+	case r.picture():
 		return r.X, r.Y, r.X + r.ImgW, r.Y + r.ImgH
 	case r.Face != nil:
 		y := ln.Baseline - r.Rise
@@ -351,6 +354,9 @@ func framed(st *css.Style) bool {
 func pictureRun(img image.Image, w, h float64, m [4]float64, n *dom.Node, st *css.Style) Run {
 	return Run{Img: img, ImgW: w, ImgH: h, W: m[3] + w + m[1], lead: m[3], drop: m[0], Node: n, Style: st}
 }
+
+// picture reports whether r is a picture, which may have no size.
+func (r *Run) picture() bool { return r.Box == nil && r.Style != nil }
 
 // halfLeading is what a line's height puts above its text.
 func halfLeading(face *skia.Face, extra float64) float64 { return face.Floor(extra / 2) }

@@ -428,7 +428,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			top := line.Baseline - r.rise - r.up // of the margin
 			if r.Box != nil {
 				shiftBox(r.Box, r.X+r.Box.Margin[3]+r.Box.moved[0]-r.Box.X, top+r.Box.Margin[0]+r.Box.moved[1]-r.Box.Y)
-			} else if r.ImgW > 0 || r.ImgH > 0 {
+			} else if r.picture() {
 				r.Y, r.W = top+r.drop, r.ImgW
 			}
 			line.Runs = append(line.Runs, r)
@@ -488,7 +488,7 @@ func (r *Run) grow() {
 // blank reports whether there is nothing on the line but empty elements.
 func (b *built) blank() bool {
 	for i := range b.runs {
-		if r := &b.runs[i]; r.W != 0 || r.Text != "" || r.Box != nil || r.ImgW != 0 || r.ImgH != 0 {
+		if r := &b.runs[i]; r.W != 0 || r.Text != "" || r.Box != nil || r.picture() {
 			return false
 		}
 	}
@@ -511,7 +511,7 @@ func (b *built) settle() {
 func (b *built) trimSpace() {
 	for i := len(b.runs) - 1; i >= 0; i-- {
 		r := b.runs[i]
-		if r.Text == "" && r.Box == nil && r.ImgW == 0 && r.ImgH == 0 {
+		if r.Text == "" && r.Box == nil && !r.picture() {
 			continue // only the edge of an inline element
 		}
 		if strings.Trim(r.Text, " ") != "" || r.Text == "" {
