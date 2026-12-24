@@ -323,6 +323,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			return p.fullSize != sizeUnknown
 		},
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
+		lead:        max(p.lead, sandboxLead(n)),
 		base:        f.src.base,
 		policies:    inherited,
 		origin:      f.src.origin,
@@ -561,12 +562,14 @@ func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResu
 	}
 	res.Changed, res.Default = true, in.Default
 	p.frameDirty = true
-	if in.Post != nil {
+	if in.Post != nil && f.page.mayLead(in.Post.URL) {
 		res.Post = in.Post
 	}
 	if in.Navigate != "" {
 		if f.outward(in.Navigate) {
-			res.Navigate = in.Navigate
+			if f.page.mayLead(in.Navigate) {
+				res.Navigate = in.Navigate
+			}
 		} else {
 			p.goFrame(n, in.Navigate)
 			return

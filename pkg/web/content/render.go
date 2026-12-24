@@ -93,6 +93,7 @@ type Options struct {
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
+	lead                leading
 	policies            fetch.CSPs // of the document that this one is a part of
 	clientID            string     // see Page.clientID
 	control             *swVersion // the service worker of the page it inherits from
@@ -240,9 +241,10 @@ type Page struct {
 	win                 *Window
 	usedAt              time.Time // the last click or key that no window was opened with
 	everUsed            bool
-	onSpend             func() // tells the page around it that a click is spent
-	noPopups            bool   // its sandbox forbids them
-	hidden              bool   // see SetHidden
+	onSpend             func()  // tells the page around it that a click is spent
+	noPopups            bool    // its sandbox forbids them
+	lead                leading // whether it may send the whole tab elsewhere
+	hidden              bool    // see SetHidden
 	own                 *ownView
 	csp                 fetch.CSPs
 	cspAt               map[*dom.Node]int // how many of csp there were when the parser came to it, if not all
@@ -639,6 +641,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
+		lead:                opt.lead,
 		hidden:              opt.Hidden,
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
