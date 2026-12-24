@@ -253,6 +253,9 @@ type features struct {
 	// Names some selector tests. A change to any other class, id or
 	// attribute styles nothing.
 	class, id, attr map[string]featUse
+	// under are what the rules style that test a class on an ancestor, by class.
+	under map[string]*subjects
+	rule  subjectRule // being collected
 	// moved are compounds whose match depends on an element's siblings
 	// (:first-child, or right of + and ~), without that condition; full has it.
 	moved compoundSet
@@ -437,6 +440,7 @@ func (f *features) collect(rules []Rule) {
 		f.attr[k] = u
 	}
 	for i := range rules {
+		f.rule = newSubjectRule(&rules[i].Sel)
 		f.selector(&rules[i].Sel, 0, false)
 	}
 }
@@ -482,6 +486,9 @@ func (f *features) compound(c *Compound, u featUse, alone bool) {
 	}
 	for _, cl := range c.Classes {
 		f.class[cl] |= u
+		if u&useBelow != 0 {
+			f.addUnder(cl)
+		}
 	}
 	for _, a := range c.Attrs {
 		f.attr[strings.ToLower(a.Name)] |= u
@@ -494,9 +501,11 @@ func (f *features) compound(c *Compound, u featUse, alone bool) {
 		if p.Name == "has" {
 			continue
 		}
+		f.rule.nested++
 		for j := range p.Args {
 			f.selector(&p.Args[j], u, len(p.Args[j].Parts) == 1)
 		}
+		f.rule.nested--
 	}
 	if alone {
 		return // the compound holding the argument covers it

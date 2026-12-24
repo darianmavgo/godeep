@@ -18,6 +18,18 @@ func (p *Page) keyTarget(focused *dom.Node) *dom.Node {
 	return p.Doc.First("html")
 }
 
+// Typing reports whether what is typed goes into n, or into what has the focus
+// in the frame n.
+func (p *Page) Typing(n *dom.Node) bool {
+	if p == nil || n == nil {
+		return false
+	}
+	if f := p.frames[n]; f != nil && f.page != nil {
+		return f.page.Typing(f.focus)
+	}
+	return TakesText(n)
+}
+
 // KeyDown is a key going down when no text field has the focus. Scripts hear
 // of it first. Then it works what has the focus, or else ClickResult.Default
 // leaves it to the window, to scroll by. KeyUp follows.
@@ -31,6 +43,10 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		return p.KeyInput(focused, ev)
 	}
 	p.touched()
+	if f := p.frames[focused]; f != nil && f.page != nil {
+		p.frameResult(focused, f, f.page.KeyDown(f.focus, ev), &res)
+		return res
+	}
 	p.keyShift, p.keyCtrl, p.keyAgain = ev.Shift, ev.Word, ev.Again
 	defer func() { p.keyShift, p.keyCtrl, p.keyAgain = false, false, false }()
 	target := p.keyTarget(focused)
