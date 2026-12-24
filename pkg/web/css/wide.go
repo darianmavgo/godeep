@@ -41,7 +41,7 @@ var initials = map[propID]string{
 	propVisibility: "visible", propPointerEvents: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
-	propLineCap: "butt", propLineJoin: "miter", propMiterLimit: "4", propDashArray: "none", propDashOffset: "0px", propFillRule: "nonzero", propTextFill: "currentcolor",
+	propLineCap: "butt", propLineJoin: "miter", propMiterLimit: "4", propDashArray: "none", propDashOffset: "0px", propFillRule: "nonzero", propTextFill: "currentcolor", propOverscroll: "auto",
 }
 
 var initialDecls = func() map[propID]*declParsed {
@@ -92,6 +92,8 @@ func inheritProp(st, from *Style, id propID) {
 		st.BG = inheritLayer(st.BG, from.BG, slices.Index(bgIDs[:], id))
 	case propMaskImage, propMaskSize, propMaskRepeat, propMaskX, propMaskY, propMaskOrigin, propMaskClip:
 		st.Masks = inheritLayer(st.Masks, from.Masks, slices.Index(maskIDs[:], id))
+	case propOverscroll:
+		st.KeepScroll = from.KeepScroll
 	case propMaskComposite:
 		st.MaskOp = from.MaskOp
 	case propOpacity:

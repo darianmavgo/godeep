@@ -60,4 +60,11 @@ func TestBoxScrolls(t *testing.T) {
 	if _, took := p.Wheel(50, 50, 0, -50, false, now.Add(6*wheelRest)); !took {
 		t.Error("the wheel doesn't move the box back")
 	}
+	if _, err := p.EvalConsole(`a.style.overscrollBehavior = "contain"; a.scrollTop = 1e6; [a.scrollTop, getComputedStyle(a).overscrollBehavior].join()`); err != nil {
+		t.Fatal(err)
+	}
+	p.Tick()
+	if _, took := p.Wheel(50, 50, 0, 50, false, now.Add(9*wheelRest)); !took {
+		t.Error("the page scrolls on from a box that keeps it to itself")
+	}
 }

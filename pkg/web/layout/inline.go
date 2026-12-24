@@ -133,6 +133,16 @@ func (e *engine) findStanding(n *dom.Node) upright {
 	if n == nil {
 		return u
 	}
+	if up := parent(n); up != nil && st.Display == "contents" { // there is no box of its own
+		p := e.standing(up)
+		u.rise, u.edge = p.rise, p.edge
+		var lines []Decor
+		if p.look != nil {
+			lines = p.look.decor
+		}
+		u.look = looks(lines, p.look.gone(), unseen(st))
+		return u
+	}
 	if parent(n) == nil || !e.isInline(n) {
 		if d := e.decorated(n, st, false, 0); d != nil {
 			u.look = looks(d, 0, unseen(st))
@@ -375,9 +385,15 @@ func (e *engine) trimLines(b *Box, st *css.Style, y float64) float64 {
 	return max(0, end-top)
 }
 
-// parent is what n is in: for what is at the top of a shadow tree, the host.
+// parent is what n is in: its slot if it is in one, and for what is at the top
+// of a shadow tree the host.
 func parent(n *dom.Node) *dom.Node {
 	p := n.Parent
+	if p != nil && p.ShadowRoot != nil {
+		if slot := n.AssignedSlot(); slot != nil {
+			return slot
+		}
+	}
 	if p != nil && p.ShadowHost != nil {
 		return p.ShadowHost
 	}

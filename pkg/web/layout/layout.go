@@ -1578,7 +1578,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				if ch.Style == nil || ch.Style.Height.Unit == css.UnitAuto {
 					targetH := crossH - ch.Margin[0] - ch.Margin[2]
 					if targetH > ch.H {
-						e.stretch(ch, targetH-ch.H)
+						e.stretch(ch, upTo(ch, targetH-ch.H, crossH))
 					}
 				}
 			case "center":
@@ -2076,9 +2076,6 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	}
 	if n.Type == dom.TypeText {
 		st := e.style(parent(n))
-		if slot := n.AssignedSlot(); slot != nil {
-			st = e.style(slot)
-		}
 		start := len(*out)
 		*out = append(*out, e.words(n, st)...)
 		if !forMeasure && len(*out) > start {

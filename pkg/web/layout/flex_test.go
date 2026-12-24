@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/raster"
 )
 
@@ -91,6 +93,75 @@ func TestReversedFlex(t *testing.T) {
 		}
 		if g := strings.Join(got, " "); g != c.want {
 			t.Errorf("%s: %s, want %s", c.name, g, c.want)
+		}
+	}
+}
+
+// An item that is as high as its row is still no higher than its max-height.
+func TestStretchUpToMaxHeight(t *testing.T) {
+	for _, c := range []struct {
+		css  string
+		want float64
+	}{{"max-height:60px", 64}, {"max-height:60px;box-sizing:border-box", 60}, {"max-height:50%", 79}, {"", 150}} {
+		_, root := layoutDoc(t, `<!DOCTYPE html><div style="display:grid;grid-template-columns:100px 100px"><p id=a style="margin:0;border:2px solid;`+c.css+`">a</p><p style="margin:0;height:150px">b</p></div>`, 400)
+		if a := findBoxByID(root, "a"); a == nil || a.H != c.want {
+			t.Errorf("%q: %+v, want a height of %v", c.css, a, c.want)
+		}
+	}
+}
+
+// Text in a slot stands on its line as what is around the slot says.
+func TestTextInSlot(t *testing.T) {
+	doc, err := dom.ParseString(`<!DOCTYPE html><div style="font:16px/28px Arial"><x-b><template shadowrootmode=open><b id=in style="display:block;line-height:14px;font-size:14px;text-decoration:underline"><slot></slot></b></template>Reset <i>now</i></x-b></div>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.AttachShadowRoots()
+	ua, _ := css.ParseUserAgent()
+	root := Layout(doc, css.Apply(doc, ua), nil, nil, 400)
+	var in *Box
+	var walk func(b *Box)
+	walk = func(b *Box) {
+		if b.Node != nil && b.Node.Get("id") == "in" {
+			in = b
+		}
+		for _, c := range b.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+	if in == nil || in.H != 14 || len(in.Lines) != 1 {
+		t.Fatalf("%+v, want one line of 14", in)
+	}
+	for _, r := range in.Lines[0].Runs {
+		if r.Text != "" && len(r.Decor()) != 1 {
+			t.Errorf("%q has %d lines along it, want 1", r.Text, len(r.Decor()))
+		}
+	}
+}
+
+// How many lines Chrome puts a long word on, after what stands before it.
+func TestLongWords(t *testing.T) {
+	const word = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"
+	for _, c := range []struct {
+		css, text string
+		lines     int
+		narrow    bool // the box gives way in a flex container
+	}{
+		{"white-space:pre-wrap;overflow-wrap:break-word", "  " + word, 4, false},
+		{"overflow-wrap:break-word", "a " + word, 4, false},
+		{"overflow-wrap:anywhere", "a " + word, 4, true},
+		{"word-break:break-word", "a " + word, 4, true},
+		{"word-break:break-all", "a " + word, 3, true},
+		{"", "a " + word, 2, false},
+	} {
+		_, root := layoutDoc(t, `<!DOCTYPE html><div id=a style="width:200px;font:16px monospace;`+c.css+`">`+c.text+`</div>
+			<div style="display:flex;width:200px"><p id=b style="margin:0;font:16px monospace;`+c.css+`">`+c.text+`</p></div>`, 800)
+		if a := findBoxByID(root, "a"); len(a.Lines) != c.lines {
+			t.Errorf("%s: %d lines, want %d", c.css, len(a.Lines), c.lines)
+		}
+		if b := findBoxByID(root, "b"); (b.W <= 200) != c.narrow {
+			t.Errorf("%s: %v wide", c.css, b.W)
 		}
 	}
 }

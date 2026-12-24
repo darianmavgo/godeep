@@ -166,6 +166,7 @@ const (
 	propBGOrigin
 	propBGClip
 	propTextFill
+	propOverscroll
 	propTextShadow
 	propFilter
 	propBackdropFilter
@@ -217,6 +218,8 @@ var propByName = map[string]propID{
 	"background-origin":          propBGOrigin,
 	"background-clip":            propBGClip,
 	"-webkit-text-fill-color":    propTextFill,
+	"overscroll-behavior":        propOverscroll,
+	"overscroll-behavior-y":      propOverscroll,
 	"opacity":                    propOpacity,
 	"display":                    propDisplay,
 	"box-sizing":                 propBoxSizing,

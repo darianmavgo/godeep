@@ -33,6 +33,7 @@ type Style struct {
 	MaskOp          string      // how masks are put together: add, subtract, intersect or exclude
 	TextFill        color.NRGBA // what text is painted with, if HasFill
 	HasFill         bool
+	KeepScroll      bool // overscroll-behavior: the page doesn't scroll on when it is at its end
 	BoxShadows      []BoxShadow
 	TextShadows     []BoxShadow
 	Decoration      Decoration
@@ -54,8 +55,8 @@ type Style struct {
 	VerticalAlign string // baseline, top, middle, bottom, sub, super, text-top, text-bottom
 	WhiteSpace    string // normal, nowrap, pre, pre-wrap, pre-line
 	TabSize       Length // a number is spaces, auto 8 of them
-	OverflowWrap  string // normal, break-word
-	WordBreak     string // normal, break-all, keep-all
+	OverflowWrap  string // normal, break-word, anywhere
+	WordBreak     string // normal, break-all, keep-all, break-word
 	LetterSpacing float64
 	WordSpacing   float64
 	SmallCaps     string // "", small-caps, or all-small-caps for capitals too
@@ -820,18 +821,14 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propWordBreak) {
 		switch v := strings.ToLower(strings.TrimSpace(strVal(propWordBreak))); v {
-		case "break-all", "keep-all", "normal":
+		case "break-all", "keep-all", "normal", "break-word":
 			st.WordBreak = v
-		case "break-word":
-			st.WordBreak, st.OverflowWrap = "normal", "break-word"
 		}
 	}
 	if has(propOverflowWrap) {
-		switch strings.ToLower(strings.TrimSpace(strVal(propOverflowWrap))) {
-		case "break-word", "anywhere":
-			st.OverflowWrap = "break-word"
-		case "normal":
-			st.OverflowWrap = "normal"
+		switch v := strings.ToLower(strings.TrimSpace(strVal(propOverflowWrap))); v {
+		case "break-word", "anywhere", "normal":
+			st.OverflowWrap = v
 		}
 	}
 	if has(propBoxSizing) {
@@ -1403,6 +1400,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 		st.MaskOp = op
 	}
+	if has(propOverscroll) {
+		f := strings.Fields(strings.ToLower(strVal(propOverscroll)))
+		st.KeepScroll = len(f) > 0 && (f[len(f)-1] == "contain" || f[len(f)-1] == "none")
+	}
 	if has(propTextFill) {
 		if c, current, ok := ParseColorForScheme(strVal(propTextFill), st.UsedDarkScheme); ok {
 			st.TextFill, st.HasFill = c, !current
@@ -1718,6 +1719,13 @@ func parseBackgroundURL(s string) string {
 		return ""
 	}
 	return strings.TrimSpace(rest[:end])
+}
+
+// Parts reports whether a word that is too long for its line is parted, and
+// whether it counts as that narrow where the least width of a box is asked for.
+func (st *Style) Parts() (parted, narrow bool) {
+	narrow = st.OverflowWrap == "anywhere" || st.WordBreak == "break-word" || st.WordBreak == "break-all"
+	return narrow || st.OverflowWrap == "break-word", narrow
 }
 
 // Ink is the color of the text.
