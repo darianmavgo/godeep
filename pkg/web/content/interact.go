@@ -93,6 +93,7 @@ func (sub FormSubmission) Request() fetch.Request {
 		InitiatorOrigin: origin,
 		Mode:            "navigate",
 		Dest:            "document",
+		Unasked:         sub.From.Alone,
 	}
 }
 

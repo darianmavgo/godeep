@@ -42,6 +42,7 @@ type Request struct {
 	InitiatorOrigin string // page origin ("scheme://host", or "null") for JS fetch/subresources; empty for direct top-level nav
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
+	Unasked         bool   // a navigation that a page began without a click or key of the user
 	// Allow, if set, is asked before a redirect of a page's request is followed.
 	Allow func(to *url.URL) error
 	// Referrer is the URL of the document (or style sheet) that asked for
@@ -102,6 +103,7 @@ type reqMeta struct {
 	// navigation is a document load the user started: a typed URL or link
 	// (Get with no referrer) or a form submission (Mode "navigate").
 	navigation bool
+	unasked    bool
 	referrer   string
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
@@ -315,7 +317,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if initU != nil {
 				site = fetchSiteValue(initU, r2.URL)
 			}
-			applyNavigationHeaders(r2.Header, meta.dest, site, true, r2.URL, m)
+			applyNavigationHeaders(r2.Header, meta.dest, site, !meta.unasked, r2.URL, m)
 			if r2.Method == http.MethodGet || r2.Method == http.MethodHead {
 				r2.Header.Del("Origin")
 				if r2.Body == nil {
@@ -357,6 +359,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					r2.Header.Del("Content-Type")
 				}
 			}
+		}
+
+		if meta.thirdParty(r2.Context(), r2.URL, initU) {
+			r2.Header.Set("Sec-Fetch-Storage-Access", "active") // cookies of other sites aren't blocked
+		} else {
+			r2.Header.Del("Sec-Fetch-Storage-Access")
 		}
 
 		// Browsers tell only secure sites, and this computer, how they ask.
@@ -490,6 +498,19 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		}
 		return resp, err
 	}
+}
+
+// thirdParty reports whether a request for u that takes cookies along in any case
+// is one of another site than the page in the address bar, or in a frame of one
+// (CookieSettingsBase::GetStorageAccessStatus).
+func (m reqMeta) thirdParty(ctx context.Context, u, initiator *url.URL) bool {
+	if m.isTopLevelNav || m.omitCredentials || m.crossing != nil && m.crossing.credentials != "include" {
+		return false
+	}
+	if page, cross, ok := TopLevel(ctx); ok {
+		return cross || page != nil && !SameSite(page, u)
+	}
+	return initiator != nil && !SameSite(initiator, u)
 }
 
 // partition is the partition of the Partitioned cookies that go with a request
@@ -679,6 +700,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		dest:              dest,
 		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
 		navigation:        isUserNavigation(r, mode),
+		unasked:           r.Unasked,
 		referrer:          r.Referrer,
 		crossing:          newCrossing(r, mode),
 		asks:              r.asks != nil,

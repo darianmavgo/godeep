@@ -1607,7 +1607,7 @@ func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-cha
 		if p.scriptImports == nil {
 			p.scriptImports = map[*dom.Node]*moduleWalk{}
 		}
-		w = p.fetchImports(code, name, nonceOf(n))
+		w = p.fetchImports(code, name, nonceOf(n), n)
 		p.scriptImports[n] = w
 	}
 	if !come(w.done) {
@@ -1668,7 +1668,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 	from.dynamic = dynamic
 	var module *moduleWalk
 	if isModule(n) {
-		module = p.walkModules(nonceOf(n))
+		module = p.walkModules(nonceOf(n), n)
 		if !n.HasAttr("integrity") {
 			from.integrity = p.names.integrityOf(p.scriptURL(srcAttr))
 		}
@@ -1676,7 +1676,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 	p.spawn(func(context.Context) {
 		if sf == nil {
 			sf = &scriptFetch{}
-			sf.body, sf.err = p.fetchSubresource(ctx, srcAttr, "script", from, "*/*")
+			sf.get(p, ctx, srcAttr, from)
 		} else {
 			<-sf.done
 		}
@@ -1689,7 +1689,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 			}
 		}
 		if module != nil && err == nil {
-			module.root(string(b), resolved)
+			module.root(string(b), resolved, sf.policy)
 			<-module.done
 			err = module.failure()
 		}
@@ -1754,7 +1754,7 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 		complete(func() {})
 		return
 	}
-	come := p.fetchImports(code, name, nonceOf(n))
+	come := p.fetchImports(code, name, nonceOf(n), n)
 	rt := p.Runtime
 	rt.Begin()
 	p.holdLoad(1)

@@ -25,10 +25,10 @@ type ModuleHost interface {
 }
 
 // Preparer is a ModuleHost that can get a module and all it imports while other
-// scripts run. It calls ready in a task of its own when LoadModule has them, or
+// scripts run. referrer is the script that asks. It calls ready in a task of its own when LoadModule has them, or
 // the error. It returns false if LoadModule needs no preparation.
 type Preparer interface {
-	PrepareModule(url, kind string, ready func(Ctx)) bool
+	PrepareModule(referrer, url, kind string, ready func(Ctx)) bool
 }
 
 type moduleStatus uint8
@@ -816,7 +816,7 @@ func (iso *Isolate) prepare(referrer, specifier, kind string, then func(Ctx)) bo
 	if m := iso.modules[key]; m != nil && m.status != modUnlinked {
 		return false
 	}
-	return h.PrepareModule(url, kind, func(Ctx) { iso.EnqueueMicrotask(then) })
+	return h.PrepareModule(referrer, url, kind, func(Ctx) { iso.EnqueueMicrotask(then) })
 }
 
 // importType reads the type out of the options of import().
