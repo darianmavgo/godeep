@@ -44,6 +44,7 @@ type docInfo struct {
 	url     *url.URL // not changed once it's here
 	base    *url.URL // likewise
 	charset string
+	quirks  bool // it has no doctype
 }
 
 // from describes el (nil for none) and the page as they are now. Only the
@@ -80,7 +81,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 // page's goroutine may call it.
 func (p *Page) docNow() docInfo {
 	p.upgrades.Store(p.csp.Upgrades())
-	d := docInfo{policy: p.referrerPolicy(), url: p.documentURL(), base: p.Base, charset: p.charset}
+	d := docInfo{policy: p.referrerPolicy(), url: p.documentURL(), base: p.Base, charset: p.charset, quirks: quirky(p.Doc)}
 	p.docInfo.Store(&d)
 	return d
 }

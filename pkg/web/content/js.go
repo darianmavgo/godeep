@@ -1491,7 +1491,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		done := links
 		links = nil
 		for _, n := range done {
-			p.linkDone(n, p.sheets.of[n] != nil)
+			p.linkDone(n, p.styleOK(n) && (n.Tag == "style" || p.sheets.of[n] != nil))
 		}
 	}
 	startFrames := func() {
@@ -2735,7 +2735,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if n != nil {
 				switch n.Tag {
 				case "style":
-					p.setSheet(n, p.styleText(n))
+					p.changeStyle(n, p.styleText(n))
 				case "link":
 					if isConnected(n) {
 						p.loadManifest(n)
