@@ -2,6 +2,7 @@ package layout
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -60,7 +61,14 @@ func natural(b *Box) float64 {
 // the height of what it is in, or less than 0.
 func (e *engine) setHeight(b *Box, h, room float64) {
 	by := h - b.H
-	if math.Abs(by) < 0.01 || b.Anon || b.Style == nil || b.Node == nil {
+	if b.Anon || b.Style == nil || b.Node == nil {
+		return
+	}
+	if partsOff(b, by) {
+		e.layoutAgain(b, h, room)
+		return
+	}
+	if math.Abs(by) < 0.01 {
 		return
 	}
 	if by > 0 && !strings.HasSuffix(b.Style.Display, "flex") || by < 0 && plainBlock(b) {
@@ -68,6 +76,25 @@ func (e *engine) setHeight(b *Box, h, room float64) {
 		return
 	}
 	e.layoutAgain(b, h, room)
+}
+
+// partsOff reports whether a child of the block b, an item without a height of
+// its own, isn't the part of its height that it says, once b is by higher.
+func partsOff(b *Box, by float64) bool {
+	if !blockOfParts(b) {
+		return false
+	}
+	h := b.ContentH + by
+	return slices.ContainsFunc(b.Children, func(c *Box) bool {
+		if c.Anon || c.Style == nil || outOfFlow(c.Style) || c.Style.Height.Unit != css.UnitPercent {
+			return false
+		}
+		want, _ := outerHeight(c, c.Style.Height, h)
+		if least, most := heightLimits(c, h); most >= 0 {
+			want = max(min(want, most), least)
+		}
+		return math.Abs(want-c.H) > 0.01
+	})
 }
 
 // layoutAgain lays out b with the height h, for what is in it goes by that.
