@@ -481,6 +481,9 @@ func (p *Page) EnsureJS() error {
 		p.Runtime = nil
 		return err
 	}
+	if p.motions.missed {
+		p.stylesDirty = true // to begin them, after the scripts that listen for it
+	}
 	return nil
 }
 

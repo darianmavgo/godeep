@@ -17,6 +17,7 @@ import (
 type motions struct {
 	heard  bool // a script has listened for such events
 	shown  bool // they are seen to move
+	missed bool // the page was styled before it had a runtime: what moves in it must begin yet
 	run    map[motionKey]*motion
 	of     map[mover][]*motion // those in run, by element
 	moving map[mover][]string  // the animations of each element that has some
@@ -79,19 +80,8 @@ func (p *Page) beginMotions() {
 	if !p.motions.shown || p.Runtime != nil || p.Doc == nil || p.styler == nil {
 		return
 	}
-	var moves []css.Move
-	found := false
-	for n, st := range p.Styles {
-		if st.Moves() {
-			found = true
-			moves = append(moves, css.Move{Node: n, New: st})
-		}
-	}
-	if !found || p.EnsureJS() != nil {
-		return
-	}
-	if p.startMotions(moves) {
-		p.stylesDirty = true
+	if p.motions.missed {
+		_ = p.EnsureJS() // which has the page styled again, and that begins them
 	}
 }
 
@@ -271,7 +261,20 @@ func mixFrames(out, base *css.Style, frames []css.Frame, far float64, ease css.E
 // reports whether the page must be styled again, as they show from now on.
 func (p *Page) startMotions(moves []css.Move) (again bool) {
 	m := &p.motions
-	if p.Runtime == nil || p.JSDOM == nil || len(moves) == 0 && len(m.moving) == 0 {
+	if p.Runtime == nil || p.JSDOM == nil {
+		m.missed = m.missed || len(moves) > 0
+		return false
+	}
+	if m.missed { // a page is shown before its scripts run, and is styled for that
+		m.missed = false
+		moves = nil
+		for n := range p.Styles {
+			if st := p.styler.Base(n); st != nil && st.Moves() {
+				moves = append(moves, css.Move{Node: n, New: st})
+			}
+		}
+	}
+	if len(moves) == 0 && len(m.moving) == 0 {
 		return false
 	}
 	for _, mv := range moves {
