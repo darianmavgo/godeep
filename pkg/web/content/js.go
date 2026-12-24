@@ -290,7 +290,7 @@ func (p *Page) LocalStorageSnapshot() map[string]string {
 		return out
 	}
 	if p.store != nil && p.origin != "" {
-		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.origin); err == nil {
+		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			return m
 		}
 	}
@@ -316,7 +316,7 @@ func (p *Page) SessionStorageSnapshot() map[string]string {
 
 func (p *Page) sessionOriginKey() string {
 	if p != nil && p.origin != "" {
-		return p.origin
+		return p.storageKey()
 	}
 	return "null"
 }
@@ -512,7 +512,7 @@ func (p *Page) EnsureJS() error {
 		p.localStorage = map[string]string{}
 	}
 	if p.store != nil && p.origin != "" {
-		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.origin); err == nil {
+		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			p.localStorage = m
 		}
 	}
@@ -2488,7 +2488,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
 			if p.store != nil && p.origin != "" {
-				if v, ok, err := p.store.WebStorageGet(p.ctxOrBG(), p.origin, k); err == nil && ok {
+				if v, ok, err := p.store.WebStorageGet(p.ctxOrBG(), p.storageKey(), k); err == nil && ok {
 					return v, nil
 				}
 				return nil, nil
@@ -2504,7 +2504,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.localStorage[k] = v
 			p.logStorage("local", "set", k, v)
 			if p.store != nil && p.origin != "" {
-				_ = p.store.WebStorageSet(p.ctxOrBG(), p.origin, k, v)
+				_ = p.store.WebStorageSet(p.ctxOrBG(), p.storageKey(), k, v)
 				return nil, nil
 			}
 		}
@@ -2515,7 +2515,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			delete(p.localStorage, k)
 			p.logStorage("local", "remove", k, "")
 			if p.store != nil && p.origin != "" {
-				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.origin, k)
+				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.storageKey(), k)
 				return nil, nil
 			}
 		}
@@ -2524,7 +2524,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		p.logStorage("local", "clear", "", "")
 		p.localStorage = map[string]string{}
 		if p.store != nil && p.origin != "" {
-			_ = p.store.WebStorageClear(p.ctxOrBG(), p.origin)
+			_ = p.store.WebStorageClear(p.ctxOrBG(), p.storageKey())
 			return nil, nil
 		}
 		return nil, nil
