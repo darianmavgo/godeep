@@ -25,6 +25,8 @@ type Settings struct {
 	order  orders
 	pseudo map[string]int // the order of :method and the others
 	hello  *tls.Hello     // of TLS, nil for that of Go
+	// Sessions, if not nil, has what servers gave for the next connection.
+	Sessions *tls.Sessions
 }
 
 var settingIDs = map[string]http2.SettingID{
@@ -51,6 +53,9 @@ func Of(m *mode.Mode) (Settings, error) {
 	}
 	if s.hello, err = helloOf(m); err != nil {
 		return Settings{}, err
+	}
+	if s.hello != nil && m.Bool("tls.resumption") {
+		s.Sessions = new(tls.Sessions)
 	}
 	return s, nil
 }

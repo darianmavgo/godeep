@@ -140,6 +140,11 @@ func (s Settings) Secure(ctx context.Context, c net.Conn, conf *stdtls.Config) (
 		return nil, stdtls.ConnectionState{}, nil, err
 	}
 	like.Hello = s.hello
+	// What is checked by a function isn't checked again for a session.
+	if s.Sessions != nil && conf.VerifyPeerCertificate == nil && !conf.InsecureSkipVerify {
+		_, port, _ := net.SplitHostPort(c.RemoteAddr().String())
+		like.ClientSessionCache = s.Sessions.For(net.JoinHostPort(conf.ServerName, port))
+	}
 	t := tls.Client(c, like)
 	if err := t.HandshakeContext(ctx); err != nil {
 		return nil, stdtls.ConnectionState{}, nil, err

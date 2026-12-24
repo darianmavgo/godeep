@@ -23,6 +23,7 @@ import (
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
+	webtls "godeep/pkg/web/tls"
 	"godeep/pkg/web/wire"
 )
 
@@ -219,6 +220,7 @@ type Fetcher struct {
 	permits     permits
 	blobs       blobs
 	hosts       hosts
+	sessions    webtls.Sessions
 }
 
 func (f *Fetcher) hsts() *HSTSStore {
@@ -302,6 +304,7 @@ func (f *Fetcher) buildClient() *http.Client {
 	wired := false
 	if m.Get("connection.sender") == "chromium" {
 		if s, err := wire.Of(m); err == nil {
+			f.keepSessions(&s)
 			wired = true
 			wire.Use(tr, s)
 			wire.Use(local, s)
@@ -995,11 +998,19 @@ func effectivePort(u *url.URL) string {
 	return ""
 }
 
+// keepSessions has all connections share what servers gave for the next one.
+func (f *Fetcher) keepSessions(s *wire.Settings) {
+	if s.Sessions != nil {
+		s.Sessions = &f.sessions
+	}
+}
+
 // Secure makes a TLS connection for a WebSocket, with the mode's hello.
 func (f *Fetcher) Secure(ctx context.Context, c net.Conn, conf *tls.Config) (net.Conn, error) {
 	var s wire.Settings
 	if m := f.Mode(); m.Get("connection.sender") == "chromium" {
 		s, _ = wire.Of(m) // a table that was changed to nonsense leaves Go's own way
+		f.keepSessions(&s)
 	}
 	conf = conf.Clone()
 	conf.NextProtos = []string{"http/1.1"}

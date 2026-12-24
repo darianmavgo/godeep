@@ -179,6 +179,8 @@ key	tls.signature_algorithms	used	net/socket/ssl_client_socket_impl.cc	kVerifyPr
 tls.signature_algorithms	0904 0905 0906 0403 0804 0401 0503 0805 0501 0806 0601
 key	tls.extensions	used	third_party/boringssl/src/ssl/extensions.cc	kExtensions	which there are, with tls.hello BoringSSL; the order is by chance
 tls.extensions	server_name encrypted_client_hello extended_master_secret renegotiation_info supported_groups ec_point_formats session_ticket alpn status_request signature_algorithms signed_certificate_timestamp key_share psk_key_exchange_modes supported_versions compress_certificate application_settings server_padding trust_anchors
+key	tls.resumption	used	net/ssl/ssl_client_session_cache.cc	SSLClientSessionCache	whether a connection goes on with a session of the one before (pkg/web/tls/sessions.go), with tls.hello BoringSSL. No early data, which Chromium 162 has off (kEnableTLS13EarlyData)
+tls.resumption	true
 key	tls.trust_anchors	used	net/data/ssl/chrome_root_store/root_store.textproto	trust_anchor_id	the roots and intermediates that a server is told of, with tls.hello BoringSSL. The computer decides which roots are trusted, not this
 tls.trust_anchors	44947.2.1 44947.2.6 44947.2.13 44947.2.14 44947.2.15 44947.2.18 44947.2.19 44947.2.20 52580.200109.1.7 52580.200109.1.8 52580.200109.1.9 52580.200109.1.10 52580.200109.1.11 52580.200109.1.12 52580.200109.1.13 52580.200109.1.18 52580.200109.1.19 11129.9.1 11129.9.4 11129.9.5 11129.9.6 11129.9.7 11129.9.8 11129.9.10 11129.9.11 11129.9.12 11129.9.13 11129.9.15
 

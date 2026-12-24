@@ -84,6 +84,7 @@ var effects = map[string]effect{
 	"tls.key_shares":           {"", "", "pkg/web/wire: TestRowsOfTheHello"},
 	"tls.signature_algorithms": {"", "", "pkg/web/wire: TestRowsOfTheHello"},
 	"tls.extensions":           {"", "", "pkg/web/wire: TestRowsOfTheHello"},
+	"tls.resumption":           {"", "", "pkg/web/wire: TestSessions"},
 	"tls.trust_anchors":        {"", "", "pkg/web/wire: TestRowsOfTheHello"},
 
 	"cookies.per_domain":        {"60", inJS + "document.cookie_per_domain", ""},
