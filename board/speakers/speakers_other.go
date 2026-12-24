@@ -9,7 +9,9 @@ import (
 )
 
 // Speakers is the computer's default output device.
-type Speakers struct{}
+type Speakers struct {
+	Log func(string) // hears what failed
+}
 
 // New returns nil: there is no driver for this system.
 func New() *Speakers { return nil }

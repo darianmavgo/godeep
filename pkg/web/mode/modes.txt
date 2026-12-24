@@ -245,7 +245,7 @@ key	media.h264	used	build/config/features.gni	proprietary_codecs	H.264 and HEVC,
 media.h264	false
 key	media.aac	used	build/config/features.gni	proprietary_codecs	AAC and HE-AAC: proprietary_codecs too
 media.aac	false
-key	media.vp9	not used yet	media/base/supported_types.cc	-	whether sites hear that VP9 can be streamed. Gomium follows the computer and not the mode: the setting vp9 of godeep/apps/gomium, or if that isn't set, whether software decodes video
+key	media.vp9	not used yet	media/base/supported_types.cc	-	whether sites hear that VP9 can be streamed. On in every mode without H.264, and decoded in software on every platform, the Mac too. In a mode with H.264 Gomium follows the computer: the setting vp9 of godeep/apps/gomium, or if that isn't set, whether software decodes H.264
 media.vp9@windows	true
 media.vp9@macos	true
 media.vp9@linux	true

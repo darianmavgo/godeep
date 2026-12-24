@@ -118,6 +118,7 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		Fullscreen: &gomiumgio.Fullscreen{Set: frame.setFull, On: frame.isFull},
 	}
 	if out := speakers.New(); out != nil && !opts.MuteAudio {
+		out.Log = gopt.MediaLog
 		gopt.Sound, gopt.SoundDelay, gopt.SoundClock = out.Play, out.Delay(), out.Delay
 	}
 	w := gomiumgio.New(th, gopt, target)
