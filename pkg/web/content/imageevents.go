@@ -24,7 +24,6 @@ type imageEvents struct {
 	giveUp bool        // it has waited long enough
 	end    func()      // ends the wait without a word, nil if there is none
 
-	began    map[weak.Pointer[dom.Node]]string // the src that scripts gave last; likewise
 	changing map[weak.Pointer[dom.Node]]string // the src that scripts gave, while it loads; for the page's goroutine only
 }
 

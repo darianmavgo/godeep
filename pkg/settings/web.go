@@ -152,19 +152,6 @@ type WebBookmark struct {
 	Created int64
 }
 
-// WebDownload records a downloaded file.
-type WebDownload struct {
-	ID          int64
-	URL         string
-	Filename    string
-	SavePath    string
-	Bytes       int64
-	Mime        string
-	Status      string
-	StartedAt   int64
-	CompletedAt int64
-}
-
 // WebSecretMeta is non-sensitive credential metadata.
 type WebSecretMeta struct {
 	ID        int64  `json:"id"`

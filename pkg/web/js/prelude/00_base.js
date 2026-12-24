@@ -24,6 +24,8 @@
   _int.__handler = g.__handler;
   _int.__legacy = g.__legacy;
   _int.__own = g.__own;
+  _int.__copyHidden = g.__copyHidden;
+  _int.__secret = g.__secret;
   _int.__engineGlobals = engineGlobals;
   define(g, "window", g);
   define(g, "self", g);

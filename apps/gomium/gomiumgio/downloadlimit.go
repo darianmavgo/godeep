@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -165,17 +166,22 @@ func (w *Tab) saved(ctx context.Context, from content.Referral, name, address st
 	if w.opt.SaveDownload != nil && !w.maySave(ctx, from, address) {
 		return &downloadResult{filename: downloadFilename(res.Header.Get("Content-Disposition"), name, address, fetch.ContentType(res.Header)), size: len(res.Body), err: errDownloads}
 	}
-	return w.store(ctx, name, address, res)
+	dl := w.store(ctx, name, address, res)
+	dl.from = ledBy(from)
+	return dl
 }
 
 // store is saved without asking anybody.
 func (w *Tab) store(ctx context.Context, name, address string, res *fetch.Response) *downloadResult {
 	cd, ct := res.Header.Get("Content-Disposition"), fetch.ContentType(res.Header)
-	dl := &downloadResult{filename: downloadFilename(cd, name, address, ct), size: len(res.Body)}
+	dl := &downloadResult{filename: downloadFilename(cd, name, address, ct), size: len(res.Body), url: address, kind: ct}
 	if w.opt.SaveDownload == nil {
 		dl.err = errors.New("there is no place to save it")
 	} else {
 		dl.path, dl.err = w.opt.SaveDownload(ctx, dl.filename, res.Body)
+	}
+	if dl.err != nil {
+		dl.why = "Download error"
 	}
 	return dl
 }
@@ -191,7 +197,7 @@ func (w *Tab) save(a content.WindowAsk) {
 // getFile gets what a is about, with what r says of the request, and has keep
 // save it.
 func (w *Tab) getFile(a content.WindowAsk, r fetch.Request, keep func(name, at string, res *fetch.Response) *downloadResult) {
-	f := w.win.ensureFetcher()
+	f, start := w.win.ensureFetcher(), time.Now()
 	w.opt.Go("gomium-download", func() {
 		res := a.Blob
 		if res == nil {
@@ -201,10 +207,11 @@ func (w *Tab) getFile(a content.WindowAsk, r fetch.Request, keep func(name, at s
 			res, err = f.Do(w.ctx, r)
 			var se *fetch.StatusError
 			if res == nil || err != nil {
+				why := ""
 				if errors.As(err, &se) {
-					err = errors.New("the server has no such file")
+					err, why = errors.New("the server has no such file"), "No file"
 				}
-				w.tell(&downloadResult{filename: downloadFilename("", a.Name, a.URL, ""), err: err})
+				w.tell(&downloadResult{filename: downloadFilename("", a.Name, a.URL, ""), err: err, url: a.URL, from: ledBy(a.From), why: why, start: start})
 				return
 			}
 		}
@@ -212,7 +219,9 @@ func (w *Tab) getFile(a content.WindowAsk, r fetch.Request, keep func(name, at s
 		if res.URL != "" {
 			at = res.URL
 		}
-		w.tell(keep(a.Name, at, res))
+		dl := keep(a.Name, at, res)
+		dl.start = start
+		w.tell(dl)
 	})
 }
 

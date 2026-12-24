@@ -82,7 +82,7 @@ play([30, 60]);
 	}
 	err = openGomiumWindow(t.ctx, env, "file:///ram/vp9.html", &gomium.CLIOptions{Mode: "chromium162"}, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
 		return t.dk.openGioApp(name, mk)
-	})
+	}, nil)
 	if err != nil {
 		return err
 	}

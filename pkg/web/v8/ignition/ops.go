@@ -137,6 +137,9 @@ func CtorName(o *value.Object) string {
 
 // KeyName renders a property key for an error message.
 func KeyName(h Host, key string) string {
+	if s, ok := strings.CutPrefix(key, value.HiddenPrefix); ok {
+		return s
+	}
 	if value.IsSymbolKey(key) {
 		return KeyValue(h, key).ToString()
 	}

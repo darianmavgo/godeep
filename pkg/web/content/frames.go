@@ -812,7 +812,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 		return true
 	}
 	if f.page == nil {
-		if f.spoke && len(f.early) < 256 {
+		if f.spoke && len(f.early) < 1<<16 {
 			f.early = append(f.early, dataJSON)
 		}
 		return true

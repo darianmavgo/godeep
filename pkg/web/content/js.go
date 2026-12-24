@@ -2728,11 +2728,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 						p.loadLink(n)
 					}
 				case "img":
-					if len(a) > 2 {
-						p.pictureInserted(n, toIntAny(a[1]))
-						break
-					}
-					p.loadScriptImage(n, toIntAny(a[1]))
+					p.loadScriptImage(n, len(a) > 2)
 				case "base":
 					if p.baseFrom != nil {
 						p.readBase(p.baseFrom)

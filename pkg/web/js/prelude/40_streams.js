@@ -607,7 +607,7 @@
   for (const C of [Request, Response]) {
     const all = Object.getOwnPropertyDescriptors(Body.prototype);
     delete all.constructor;
-    Object.defineProperties(C.prototype, all);
+    _int.__copyHidden(Object.defineProperties(C.prototype, all), Body.prototype);
   }
   const leads = new WeakMap(); // where a redirect goes that wasn't followed, which only the browser may know
   // received is the response to a request of this page.

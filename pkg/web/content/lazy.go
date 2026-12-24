@@ -191,7 +191,7 @@ func (p *Page) startLazy(nodes []*dom.Node) {
 			p.handleIframeResource(n)
 			delete(p.lazy.of.m, nodeKey(n)) // another address waits again
 		case p.Runtime != nil:
-			p.loadScriptImage(n, 0)
+			p.loadScriptImage(n, false)
 		default:
 			if src := p.choosePicture(n); src != "" {
 				jobs = append(jobs, &imageJob{ref: src, from: p.from(n), nodes: []*dom.Node{n}})

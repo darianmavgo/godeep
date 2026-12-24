@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -256,33 +255,9 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		p.setReadable(img)
 		return img, nil
 	}
-	base := j.from.doc.base
-	cacheKey := resolveImageCacheKey(base, j.ref)
-	// Which pictures scripts may read (from a canvas) goes by how each was
-	// loaded, so one loaded with CORS is another picture than one without.
-	own := false
-	if u, err := url.Parse(cacheKey); err == nil && cacheKey != "" {
-		own = fetch.SameOrigin(base, u)
-	}
-	cors := false
-	if j.from.cors && !own && cacheKey != "" {
-		cors = true
-		cacheKey = "cors " + p.origin + " " + j.from.crossorigin + " " + cacheKey
-	}
-	if cacheKey != "" {
-		if img, ok := defaultImageCache.get(cacheKey); ok {
-			if u, err := url.Parse(resolveImageCacheKey(base, j.ref)); err == nil {
-				u, _ = p.secured(u, "image")
-				if err := p.subresourceAllowed(j.from, "image", u, false); err != nil {
-					return nil, err
-				}
-			}
-			img = p.ofPage(img)
-			if own || cors {
-				p.setReadable(img)
-			}
-			return img, nil
-		}
+	cacheKey, own, cors := p.imageKey(j)
+	if img, err := p.cachedImage(j); img != nil || err != nil {
+		return img, err
 	}
 	start := time.Now()
 	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, p.fetcher.AcceptImage(), j.referrer, j.referrerPolicy, j.mask)
@@ -325,8 +300,65 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 	}
 	if cacheKey != "" {
 		defaultImageCache.put(cacheKey, img)
+		p.hadImages.Store(cacheKey, true)
 	}
 	return shown, nil
+}
+
+// imageKey is the name of j's picture in the cache, "" if it has none, whether
+// it is of the page's origin, and whether it is loaded with CORS. Which
+// pictures scripts may read (from a canvas) goes by how each was loaded, so one
+// loaded with CORS is another picture than one without.
+func (p *Page) imageKey(j *imageJob) (key string, own, cors bool) {
+	base := j.from.doc.base
+	key = resolveImageCacheKey(base, j.ref)
+	if u, err := url.Parse(key); err == nil && key != "" {
+		own = fetch.SameOrigin(base, u)
+	}
+	if j.from.cors && !own && key != "" {
+		return "cors " + p.origin + " " + j.from.crossorigin + " " + key, own, true
+	}
+	return key, own, false
+}
+
+// cachedImage is j's picture if it is in the cache. The error is why the page
+// may not have it.
+func (p *Page) cachedImage(j *imageJob) (image.Image, error) {
+	key, own, cors := p.imageKey(j)
+	if key == "" {
+		return nil, nil
+	}
+	img, ok := defaultImageCache.get(key)
+	if !ok {
+		return nil, nil
+	}
+	if u, err := url.Parse(resolveImageCacheKey(j.from.doc.base, j.ref)); err == nil {
+		u, _ = p.secured(u, "image")
+		if err := p.subresourceAllowed(j.from, "image", u, false); err != nil {
+			return nil, err
+		}
+	}
+	img = p.ofPage(img)
+	if own || cors {
+		p.setReadable(img)
+	}
+	p.hadImages.Store(key, true)
+	return img, nil
+}
+
+// atHand is j's picture if the page has loaded it before and it is still there
+// (ImageLoader::ShouldLoadImmediately). Pictures that only other pages have
+// loaded aren't: a page could tell by them where the user was.
+func (p *Page) atHand(j *imageJob) image.Image {
+	key, _, _ := p.imageKey(j)
+	if _, ok := p.hadImages.Load(key); !ok || key == "" {
+		return nil
+	}
+	img, err := p.cachedImage(j)
+	if err != nil {
+		return nil // the download says so
+	}
+	return img
 }
 
 // imageJob is one unique image URL and the nodes/styles that show it.
@@ -583,21 +615,25 @@ func (p *Page) loadStyleImages(changed []*css.Style) {
 	}
 }
 
-// pictureInserted loads the picture of n, which has got into the page, if n
-// hasn't loaded or tried it already.
-func (p *Page) pictureInserted(n *dom.Node, id int) {
-	if src, ok := p.imageEvents.began[weak.Make(n)]; !ok || src != p.choosePicture(n) {
-		p.loadScriptImage(n, id)
-	}
-}
-
 // loadScriptImage starts the download of the src that a script gave to img
 // n, and fires load or error when it ends. The script goes on meanwhile, as
-// in any browser.
-func (p *Page) loadScriptImage(n *dom.Node, id int) {
+// in any browser. arrived is whether n only came into the document: what it
+// has or loads already it keeps.
+func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
+	was, key := p.imageSrc(n), weak.Make(n)
 	src := p.choosePicture(n)
 	if src == "" || p.fetcher == nil || p.Runtime == nil {
 		return
+	}
+	if arrived && src == was {
+		if p.imageEvents.changing[key] == src || p.broken[key] == src {
+			return
+		}
+		if img := p.picture(n); img != nil {
+			p.setPicture(n, img)
+			p.boxDirty, p.frameDirty = true, true
+			return
+		}
 	}
 	if p.loadsLater(n, src) {
 		if p.picture(n) != nil {
@@ -612,16 +648,35 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 	}
 	if p.imageEvents.changing == nil {
 		p.imageEvents.changing = map[weak.Pointer[dom.Node]]string{}
-		p.imageEvents.began = map[weak.Pointer[dom.Node]]string{}
 	}
-	began := p.imageEvents.began
-	if began[weak.Make(n)] = src; len(began)%512 == 0 {
-		maps.DeleteFunc(began, func(n weak.Pointer[dom.Node], _ string) bool { return n.Value() == nil })
+	p.imageEvents.changing[key] = src
+	j := &imageJob{ref: src, from: p.from(n)}
+	if img := p.atHand(j); img != nil { // the script sees it at once; load comes later
+		delete(p.imageEvents.changing, key)
+		delete(p.broken, key)
+		p.restartPicture(img)
+		p.setPicture(n, img)
+		p.boxDirty, p.frameDirty = true, true
+		rt := p.Runtime
+		rt.Begin()
+		// Not straight from here: a page that sets src again in its load event
+		// would keep the queue from ever being empty.
+		p.spawn(func(context.Context) {
+			rt.Post(func() {
+				defer rt.Done()
+				if hold {
+					defer p.holdPicture(-1)
+				}
+				if p.imageSrc(n) == src && !p.isChanging(n) {
+					p.fireImageEvent(n, true)
+				}
+			})
+		})
+		return
 	}
-	p.imageEvents.changing[weak.Make(n)] = src
-	p.downloadImage(&imageJob{ref: src, from: p.from(n)}, func(img image.Image) {
-		if p.imageEvents.changing[weak.Make(n)] == src {
-			delete(p.imageEvents.changing, weak.Make(n))
+	p.downloadImage(j, func(img image.Image) {
+		if p.imageEvents.changing[key] == src {
+			delete(p.imageEvents.changing, key)
 		}
 		if hold {
 			defer p.holdPicture(-1)

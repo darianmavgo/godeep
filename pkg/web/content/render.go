@@ -163,6 +163,7 @@ type Page struct {
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
 	parked            byNode[image.Image] // of elements outside the document
+	hadImages         sync.Map            // the names in the image cache of the pictures that the page has loaded
 	loadHolds         int                 // see holdLoad
 	loaded            bool
 	press             press
@@ -922,8 +923,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		case "img":
 			if src := out.choosePicture(n); src != "" {
 				out.scanned.scan(n, true)
-				if out.loadsLater(n, src) || out.imageEvents.began[weak.Make(n)] == src {
-					break // later, or a script has begun it
+				if out.loadsLater(n, src) {
+					break
 				}
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 			}

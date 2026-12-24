@@ -52,7 +52,7 @@
   const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
   define(_int, "__bumpDomGen", () => { domGen++; });
   const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
-  const ID = Symbol("id");
+  const ID = _int.__secret("id");
   const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes;
   // The mouse button is down; its pointerdown was canceled, which leaves out
   // the mouse events; the element that has captured the pointer.
@@ -94,7 +94,7 @@
   const HTML_NS = "http://www.w3.org/1999/xhtml", SVG_NS = "http://www.w3.org/2000/svg", MATH_NS = "http://www.w3.org/1998/Math/MathML";
   const nsURI = (ns) => (ns === "" ? HTML_NS : ns === "svg" ? SVG_NS : ns === "math" ? MATH_NS : ns === "none" ? null : ns);
 
-  const NT = Symbol("nt"), LN = Symbol("ln"), NS = Symbol("ns");
+  const NT = _int.__secret("nt"), LN = _int.__secret("ln"), NS = _int.__secret("ns");
   const legacy = { form: null, select: null }; // what their elements are on them as properties
   function wrapKnown(id, type, tag, ns) {
     if (!id) return null;
@@ -131,7 +131,7 @@
   // The targets of an observer and what it keeps about each. Targets keep
   // their observers and not the other way around, so both go when a script
   // can no longer reach the targets.
-  const OBS = Symbol("observers");
+  const OBS = _int.__secret("observers");
   let observerNo = 0;
   class Targets {
     constructor(owner) { this._m = new Map(); this._no = ++observerNo; define(this, "_owner", owner); }
@@ -332,7 +332,7 @@
   // that keeps one sees what was changed since. Each is a proxy that has traps
   // only from a change until the list is read again. Then its elements are its
   // properties, and a loop over it runs no script here.
-  const LISTS = Symbol("lists");
+  const LISTS = _int.__secret("lists");
   let listed = false, ownListed = false; // there is a live list; one of a node's own children
   const deepLists = [], classLists = []; // that have been read since the last change
   class LiveList {
@@ -563,7 +563,7 @@
   }
   // The registry of custom elements. DEF of an element is its definition once
   // it has been constructed.
-  const DEF = Symbol("definition");
+  const DEF = _int.__secret("definition");
   const registry = new Map(), definitions = new Map(); // by name, by class
   // An element that extends a built-in one (is="my-button") comes with "=" in
   // front of its tag in the lists of the DOM.
@@ -892,7 +892,7 @@
   // defProp defines a property as browsers do: pages may replace it.
   const defProp = (o, k, d) => Object.defineProperty(o, k, { enumerable: true, configurable: true, ...d });
   const defProps = (o, ds) => { for (const k of Object.keys(ds)) defProp(o, k, ds[k]); };
-  const mix = (C, m) => Object.defineProperties(C.prototype, Object.getOwnPropertyDescriptors(m));
+  const mix = (C, m) => _int.__copyHidden(Object.defineProperties(C.prototype, Object.getOwnPropertyDescriptors(m)), m);
 
   // ---- CharacterData ------------------------------------------------------
   // setData gives n the text v, in which put letters at from are in place of cut.
@@ -1802,15 +1802,28 @@
   define(g, "Element", Element);
 
   class DOMRectReadOnly {
-    constructor(x = 0, y = 0, w = 0, h = 0) { this.x = x; this.y = y; this.width = w; this.height = h; }
-    get left() { return Math.min(this.x, this.x + this.width); }
-    get right() { return Math.max(this.x, this.x + this.width); }
-    get top() { return Math.min(this.y, this.y + this.height); }
-    get bottom() { return Math.max(this.y, this.y + this.height); }
+    constructor(x = 0, y = 0, w = 0, h = 0) { this._x = +x; this._y = +y; this._w = +w; this._h = +h; }
+    get x() { return this._x; }
+    get y() { return this._y; }
+    get width() { return this._w; }
+    get height() { return this._h; }
+    get top() { return Math.min(this._y, this._y + this._h); }
+    get right() { return Math.max(this._x, this._x + this._w); }
+    get bottom() { return Math.max(this._y, this._y + this._h); }
+    get left() { return Math.min(this._x, this._x + this._w); }
     toJSON() { const { x, y, width, height, top, right, bottom, left } = this; return { x, y, width, height, top, right, bottom, left }; }
     static fromRect(r = {}) { return new this(r.x, r.y, r.width, r.height); }
   }
-  class DOMRect extends DOMRectReadOnly {}
+  class DOMRect extends DOMRectReadOnly {
+    get x() { return this._x; }
+    set x(v) { this._x = +v; }
+    get y() { return this._y; }
+    set y(v) { this._y = +v; }
+    get width() { return this._w; }
+    set width(v) { this._w = +v; }
+    get height() { return this._h; }
+    set height(v) { this._h = +v; }
+  }
   define(g, "DOMRectReadOnly", DOMRectReadOnly);
   define(g, "DOMRect", DOMRect);
   define(g, "DOMPoint", class DOMPoint { constructor(x = 0, y = 0, z = 0, w = 1) { Object.assign(this, { x, y, z, w }); } });
@@ -2496,7 +2509,7 @@
     },
     checkValidity() { checkNode(this); return checkField(this); }, reportValidity() { checkNode(this); return report(checkField(this) ? [] : [this]); },
     setCustomValidity(s) { const id = checkNode(this); ex(this).custom = String(s); rawD("setCustom", id, String(s) !== ""); },
-    get validity() { checkNode(this); const e = ex(this); return e.validity || (e.validity = Object.create(ValidityState.prototype, { _el: { value: this } })); },
+    get validity() { checkNode(this); const e = ex(this); if (!e.validity) define(e.validity = Object.create(ValidityState.prototype), "_el", this); return e.validity; },
     get validationMessage() { checkNode(this); return flawText(this)[0]; }, get willValidate() { return rawD("flaws", checkNode(this))[0]; } };
   // Whether what is in the fields is what the page asks for (package forms).
   class ValidityState { get valid() { return !flawsOf(this._el); } }
@@ -2727,13 +2740,14 @@
   const Form = html("HTMLFormElement", ["form"], [["action", "url"], ["method"], ["name"], ["target"], ["enctype"], ["noValidate", "bool", "novalidate"], ["autocomplete"], ["acceptCharset", "", "accept-charset"]]);
   // The fields of a form: those inside, and those elsewhere that name it.
   const fieldTags = "input,select,textarea,button,fieldset,output,object";
+  const formOnly = (f) => { checkNode(f); if (f[LN] !== "form") throw new TypeError("Illegal invocation"); return f; };
   const controlsOf = (form) => {
     const id = attrOf(form, "id"), root = form.isConnected ? form.getRootNode() : form;
     const far = id && root !== form && root.querySelector("[form]");
     return Array.from((far ? root : form).querySelectorAll(fieldTags)).filter((e) => (e[LN] !== "input" || e.type !== "image") && (!far || e.form === form));
   };
-  defProp(Form.prototype, "elements", { get() { return formControls(controlsOf(this)); } });
-  defProp(Form.prototype, "length", { get() { return controlsOf(this).length; } });
+  defProp(Form.prototype, "elements", { get() { return formControls(controlsOf(formOnly(this))); } });
+  defProp(Form.prototype, "length", { get() { return controlsOf(formOnly(this)).length; } });
   define(Form.prototype, Symbol.iterator, Array.prototype[Symbol.iterator]);
   // form.name is the field with that id or name, else such a picture, else the
   // field that had the name when it was last asked for.
@@ -2951,7 +2965,7 @@
   // from the class once, and upgrades the elements of the page.
   const whenDefined = new Map();
   let defining = false;
-  define(g, "customElements", {
+  class CustomElementRegistry {
     define(name, C, options) {
       const failed = "Failed to execute 'define' on 'CustomElementRegistry': ";
       if (typeof C !== "function") throw new TypeError(failed + "parameter 2 is not of type 'Function'.");
@@ -2985,17 +2999,19 @@
       else for (const id of rawD("named", ext)) if (rawD("getAttr", id, "is") === name) upgrade(wrap(id));
       const w = whenDefined.get(name);
       if (w) { whenDefined.delete(name); w.resolve(C); }
-    },
-    get(name) { const d = registry.get(name); return d && d.C; },
-    getName(C) { const d = definitions.get(C); return d ? d.name : null; },
+    }
+    get(name) { const d = registry.get(name); return d && d.C; }
+    getName(C) { const d = definitions.get(C); return d ? d.name : null; }
     whenDefined(name) {
       if (registry.has(name)) return Promise.resolve(registry.get(name).C);
       let w = whenDefined.get(name);
       if (!w) { let resolve; const p = new Promise((r) => { resolve = r; }); w = { p, resolve }; whenDefined.set(name, w); }
       return w.p;
-    },
-    upgrade(root) { need(root, "upgrade"); upgradeCopy(root); },
-  });
+    }
+    upgrade(root) { need(root, "upgrade"); upgradeCopy(root); }
+  }
+  define(g, "CustomElementRegistry", CustomElementRegistry);
+  define(g, "customElements", Object.create(CustomElementRegistry.prototype));
   // `new MyElement()` for a defined custom element makes the element itself.
   const HTMLElementBase = HTMLElement;
 
@@ -3251,7 +3267,7 @@
       if (o > nodeLength(n)) throw rangeError("IndexSizeError", "Failed to execute '" + op + "' on 'Range': " + (typeof n.data === "string" ? "The offset " + o + " is larger than the node's length (" + nodeLength(n) + ")." : "There is no child at offset " + o + "."));
       return o;
     }
-    _parent(op, n) {
+    _within(op, n) {
       if (!(n instanceof Node)) throw new TypeError("Failed to execute '" + op + "' on 'Range': parameter 1 is not of type 'Node'.");
       if (!n.parentNode) throw rangeError("InvalidNodeTypeError", "Failed to execute '" + op + "' on 'Range': the given Node has no parent.");
       return n.parentNode;
@@ -3266,11 +3282,11 @@
       if (n.getRootNode() !== this.startContainer.getRootNode() || comparePoints(n, o, this.startContainer, this.startOffset) < 0) this._put(n, o, n, o);
       else this._put(this.startContainer, this.startOffset, n, o);
     }
-    setStartBefore(n) { this.setStart(this._parent("setStartBefore", n), nodeIndexInParent(n)); }
-    setStartAfter(n) { this.setStart(this._parent("setStartAfter", n), nodeIndexInParent(n) + 1); }
-    setEndBefore(n) { this.setEnd(this._parent("setEndBefore", n), nodeIndexInParent(n)); }
-    setEndAfter(n) { this.setEnd(this._parent("setEndAfter", n), nodeIndexInParent(n) + 1); }
-    selectNode(n) { const p = this._parent("selectNode", n), i = nodeIndexInParent(n); this._put(p, i, p, i + 1); }
+    setStartBefore(n) { this.setStart(this._within("setStartBefore", n), nodeIndexInParent(n)); }
+    setStartAfter(n) { this.setStart(this._within("setStartAfter", n), nodeIndexInParent(n) + 1); }
+    setEndBefore(n) { this.setEnd(this._within("setEndBefore", n), nodeIndexInParent(n)); }
+    setEndAfter(n) { this.setEnd(this._within("setEndAfter", n), nodeIndexInParent(n) + 1); }
+    selectNode(n) { const p = this._within("selectNode", n), i = nodeIndexInParent(n); this._put(p, i, p, i + 1); }
     selectNodeContents(n) { this._check("selectNodeContents", n, 0); this._put(n, 0, n, nodeLength(n)); }
     collapse(toStart) {
       if (toStart) this._put(this.startContainer, this.startOffset, this.startContainer, this.startOffset);
@@ -3420,7 +3436,7 @@
       return new DOMRect(x, y, Math.max(...some.map((r) => r.right)) - x, Math.max(...some.map((r) => r.bottom)) - y);
     }
   }
-  for (const k of ["_check", "_parent", "_contains", "_nodes", "_part", "_take"]) Object.defineProperty(Range.prototype, k, { enumerable: false });
+  for (const k of ["_check", "_within", "_contains", "_nodes", "_part", "_take"]) Object.defineProperty(Range.prototype, k, { enumerable: false });
   for (const [k, v] of Object.entries({ START_TO_START: 0, START_TO_END: 1, END_TO_END: 2, END_TO_START: 3 })) {
     for (const o of [Range, Range.prototype]) Object.defineProperty(o, k, { value: v, enumerable: true });
   }
