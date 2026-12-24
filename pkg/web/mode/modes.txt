@@ -134,7 +134,9 @@ request.search_capabilities	1.6
 request.priority.fetch	u=1, i
 key	request.max_redirects	used	net/url_request/url_request.h	kMaxRedirects	
 request.max_redirects	20
-key	request.header_order.page	partly	net/http/http_request_headers.cc	-	documents and frames, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+key	request.header_order.page	partly	net/http/http_request_headers.cc	-	documents and frames, as measured; * is for a page's own headers. Only with connection.sender chromium
+key	request.header_order.page_redirected	partly	net/http/http_request_headers.cc	-	documents and frames that an answer led to: the hints are added anew then, as measured. Only with connection.sender chromium
+request.header_order.page_redirected	host connection proxy-connection content-length pragma cache-control device-memory dpr viewport-width upgrade-insecure-requests content-type * user-agent sec-purpose origin accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
 request.header_order.page	host connection proxy-connection content-length pragma cache-control device-memory dpr viewport-width sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme upgrade-insecure-requests content-type * user-agent sec-purpose origin accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
 key	request.header_order.in_page	partly	net/http/http_request_headers.cc	-	what a page loads, to a server that asked for no hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
 request.header_order.in_page	host connection proxy-connection content-length pragma cache-control sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
@@ -209,8 +211,20 @@ key	permission_answer.background-sync	used	components/content_settings/core/brow
 permission_answer.background-sync	granted
 key	permission_answer.clipboard-write	used	components/content_settings/core/browser/content_settings_registry.cc	-	
 permission_answer.clipboard-write	granted
-key	window.chrome.runtime	used	extensions/renderer/native_extension_bindings_system.cc	-	there if an extension can be reached from the page; in the plain build of 162 it is, with those experiments
-window.chrome.runtime	true
+key	permission_answer.background-fetch	used	chrome/browser/background_fetch/background_fetch_permission_context.cc	BackgroundFetchPermissionContext	measured with and without a window, the same
+permission_answer.background-fetch	granted
+key	permission_answer.screen-wake-lock	used	components/permissions/contexts/wake_lock_permission_context.cc	WakeLockPermissionContext	
+permission_answer.screen-wake-lock	granted
+key	permission_answer.payment-handler	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PAYMENT_HANDLER	
+permission_answer.payment-handler	granted
+key	permission_answer.keyboard-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	
+permission_answer.keyboard-lock	granted
+key	permission_answer.pointer-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	
+permission_answer.pointer-lock	granted
+key	permission_answer.periodic-background-sync	used	chrome/browser/background_sync/periodic_background_sync_permission_context.cc	PeriodicBackgroundSyncPermissionContext	only an installed app may
+permission_answer.periodic-background-sync	denied
+key	window.chrome.runtime	used	chrome/browser/resources/contextual_tasks/extension/manifest.json	externally_connectable.matches	the pages that can reach an extension have it; these are those of the extensions that 162 comes with
+window.chrome.runtime	https://*.google.com/search* https://*.corp.google.com/search* https://*.prod.google.com/search* https://*.googlers.com/search* http://localhost/* file:///*
 
 key	dns.cache_seconds	used	net/dns/host_resolver_manager_job.cc	kCacheEntryTTLSeconds	kCacheEntryTTLSeconds, for names that the system looked up
 dns.cache_seconds	60
@@ -910,7 +924,13 @@ permission_answer.gyroscope	prompt
 permission_answer.magnetometer	prompt
 permission_answer.background-sync	prompt
 permission_answer.clipboard-write	prompt
-window.chrome.runtime	true
+permission_answer.background-fetch	prompt
+permission_answer.screen-wake-lock	prompt
+permission_answer.payment-handler	prompt
+permission_answer.keyboard-lock	prompt
+permission_answer.pointer-lock	prompt
+permission_answer.periodic-background-sync	prompt
+window.chrome.runtime	*://*/*
 cache.megabytes	1024
 dns.cache_seconds	300
 http3.broken_seconds	600
@@ -935,7 +955,7 @@ navigator.global_privacy_control	false
 permission_answer.accelerometer	granted
 permission_answer.gyroscope	granted
 permission_answer.magnetometer	granted
-window.chrome.runtime	false
+window.chrome.runtime	-
 
 mode	dev	chromium162	For work on Gomium and on sites: nothing is kept in the cache
 cache.kept	false

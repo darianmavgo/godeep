@@ -393,7 +393,7 @@ func evalMediaFeatureFor(expr string, on Screen) bool {
 			return val == "none"
 		case "prefers-contrast", "prefers-reduced-transparency", "prefers-reduced-data":
 			return val == "no-preference"
-		case "inverted-colors", "scripting", "update", "color-gamut", "dynamic-range", "video-dynamic-range",
+		case "scripting", "update", "color-gamut", "dynamic-range", "video-dynamic-range",
 			"overflow-block", "overflow-inline", "display-mode", "grid":
 			return slices.Contains(strings.Fields(mediaValues[name]), val)
 		case "min-color":
@@ -452,7 +452,7 @@ func evalMediaFeatureFor(expr string, on Screen) bool {
 }
 
 // mediaValues are the values that are so of a window on a common screen.
-var mediaValues = map[string]string{"inverted-colors": "none", "scripting": "enabled", "update": "fast", "color-gamut": "srgb", "dynamic-range": "standard",
+var mediaValues = map[string]string{"scripting": "enabled", "update": "fast", "color-gamut": "srgb", "dynamic-range": "standard",
 	"video-dynamic-range": "standard", "overflow-block": "scroll", "overflow-inline": "scroll", "display-mode": "browser", "grid": "0"}
 
 func evalMediaRangeFor(expr string, on Screen) (bool, bool) {

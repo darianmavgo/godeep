@@ -2,6 +2,7 @@ package wire
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"godeep/pkg/web/mode"
@@ -11,14 +12,15 @@ import (
 // of its kind of request.
 func TestRowsOfOrder(t *testing.T) {
 	kinds := map[string][]field{
-		"page":          {{"Upgrade-Insecure-Requests", "1"}},
-		"in_page":       {{"Sec-Fetch-Dest", "image"}, {"Sec-Ch-Ua", "a"}},
-		"in_page_hints": {{"Sec-Fetch-Dest", "image"}, {"Sec-Ch-Ua", "a"}, {"Sec-Ch-Ua-Full-Version-List", "a"}},
-		"events_hints":  {{"Accept", "text/event-stream"}, {"Sec-Ch-Ua", "a"}, {"Sec-Ch-Ua-Full-Version-List", "a"}},
-		"cors":          {{"Origin", "a"}, {"Sec-Fetch-Dest", "font"}, {"Sec-Ch-Ua", "a"}},
-		"cors_hints":    {{"Origin", "a"}, {"Sec-Fetch-Dest", "font"}, {"Sec-Ch-Ua", "a"}, {"Sec-Ch-Ua-Full-Version-List", "a"}},
-		"worker":        {{"Sec-Fetch-Dest", "worker"}},
-		"preflight":     {{"Access-Control-Request-Method", "PUT"}},
+		"page":            {{"Upgrade-Insecure-Requests", "1"}},
+		"page_redirected": {{"Upgrade-Insecure-Requests", "1"}, {Redirected, "1"}},
+		"in_page":         {{"Sec-Fetch-Dest", "image"}, {"Sec-Ch-Ua", "a"}},
+		"in_page_hints":   {{"Sec-Fetch-Dest", "image"}, {"Sec-Ch-Ua", "a"}, {"Sec-Ch-Ua-Full-Version-List", "a"}},
+		"events_hints":    {{"Accept", "text/event-stream"}, {"Sec-Ch-Ua", "a"}, {"Sec-Ch-Ua-Full-Version-List", "a"}},
+		"cors":            {{"Origin", "a"}, {"Sec-Fetch-Dest", "font"}, {"Sec-Ch-Ua", "a"}},
+		"cors_hints":      {{"Origin", "a"}, {"Sec-Fetch-Dest", "font"}, {"Sec-Ch-Ua", "a"}, {"Sec-Ch-Ua-Full-Version-List", "a"}},
+		"worker":          {{"Sec-Fetch-Dest", "worker"}},
+		"preflight":       {{"Access-Control-Request-Method", "PUT"}},
 	}
 	for kind := range mode.Chromium().Under("request.header_order.") {
 		have, ok := kinds[kind]
@@ -31,7 +33,7 @@ func TestRowsOfOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 		hs := append([]field{{"Cookie", "a"}}, append(have, field{"User-Agent", "a"})...)
-		if s.order.arrange(hs); hs[0].name != "User-Agent" || hs[len(hs)-1].name != "Cookie" {
+		if hs = s.order.arrange(hs); len(hs) != len(have)+2-strings.Count(kind, "redirected") || hs[0].name != "User-Agent" || hs[len(hs)-1].name != "Cookie" {
 			t.Errorf("%s: %v", kind, hs)
 		}
 	}
@@ -46,7 +48,7 @@ func TestOrderOfOthers(t *testing.T) {
 		{want[4], want[2], want[1], want[3], want[0], want[5], want[6]},
 		{want[5], want[6], want[0], want[2], want[3], want[4], want[1]},
 	} {
-		if o.arrange(hs); !slices.Equal(hs, want) {
+		if hs = o.arrange(hs); !slices.Equal(hs, want) {
 			t.Errorf("%v", hs)
 		}
 	}

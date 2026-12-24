@@ -155,6 +155,7 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content
 	}
 	opt.Referrer = req.Referrer
 	opt.Good = ferr == nil && cmp.Or(req.Method, http.MethodGet) == http.MethodGet && cmp.Or(res.StatusCode, http.StatusOK) == http.StatusOK
+	opt.Answer = res
 	markup, size := "", len(res.Body)
 	if whole {
 		markup = opt.ShowAnswer(res.Header, finalURL, res.Body)

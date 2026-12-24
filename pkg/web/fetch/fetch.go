@@ -148,6 +148,8 @@ type Response struct {
 	local      string // the address space it came from, if not the public one
 	Protocol   string // "h3", "h2", "http/1.1"
 	WireBytes  int    // compressed wire size when known, else len(Body)
+	Redirects  int    // that led here
+	Crossed    bool   // one of them to another origin
 	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
 	Leads      string // where an "opaqueredirect" goes, which the page may not read
 }
@@ -289,8 +291,10 @@ func (f *Fetcher) buildClient() *http.Client {
 	for space, t := range ask {
 		t.DialContext = f.only(space, dial)
 	}
+	wired := false
 	if m.Get("connection.sender") == "chromium" {
 		if s, err := wire.Of(m); err == nil {
+			wired = true
 			wire.Use(tr, s)
 			wire.Use(local, s)
 			for _, t := range ask {
@@ -299,7 +303,7 @@ func (f *Fetcher) buildClient() *http.Client {
 		} // a table that was changed to nonsense leaves Go's own way
 	}
 	f.built = &http.Client{
-		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(spaced{f, apart{tr}, apart{local}, map[string]http.RoundTripper{"local": apart{ask["local"]}, "loopback": apart{ask["loopback"]}}})},
+		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(spaced{f, apart{tr, wired}, apart{local, wired}, map[string]http.RoundTripper{"local": apart{ask["local"], wired}, "loopback": apart{ask["loopback"], wired}}})},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if most := f.Mode().Int("request.max_redirects"); len(via) > most {
 				return fmt.Errorf("stopped after %d redirects", most)
@@ -422,7 +426,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		}
 
-		if meta.thirdParty(r2.Context(), r2.URL, initU) {
+		if !isWorker(meta.dest) && meta.thirdParty(r2.Context(), r2.URL, initU) { // a worker's script is asked for with credentials: same-origin
 			r2.Header.Set("Sec-Fetch-Storage-Access", "active") // cookies of other sites aren't blocked
 		} else {
 			r2.Header.Del("Sec-Fetch-Storage-Access")
@@ -591,7 +595,7 @@ func (f *Fetcher) client() *http.Client {
 		if base == nil {
 			base = http.DefaultTransport
 		}
-		f.Client.Transport = &wrappedTransport{base: base, fn: f.wrapRoundTrip(apart{base})}
+		f.Client.Transport = &wrappedTransport{base: base, fn: f.wrapRoundTrip(apart{RoundTripper: base})}
 		f.wrappedClient = f.Client
 	}
 	return f.Client

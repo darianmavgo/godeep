@@ -27,9 +27,16 @@ func places(s string) map[string]int {
 // field is one header; its name has the letters it was given.
 type field struct{ name, value string }
 
+// Redirected marks a request that an answer led to. It is for this package, which
+// takes it out: the hints of a page's request come later then.
+const Redirected = "Gomium-Redirected"
+
 // arrange puts the headers of one request in Chromium's order. Headers of the
 // same name stay as they are among each other.
-func (o orders) arrange(hs []field) {
+func (o orders) arrange(hs []field) []field {
+	n := len(hs)
+	hs = slices.DeleteFunc(hs, func(h field) bool { return strings.EqualFold(h.name, Redirected) })
+	led := len(hs) < n
 	has := func(name string) (string, bool) {
 		for _, h := range hs {
 			if strings.EqualFold(h.name, name) {
@@ -51,6 +58,9 @@ func (o orders) arrange(hs []field) {
 		at = "preflight"
 	case page:
 		at = "page"
+		if _, there := o["page_redirected"]; led && there {
+			at = "page_redirected"
+		}
 	case !hints && (strings.HasSuffix(dest, "worker") || dest == "empty" && accept == ""): // or the browser itself asks
 		at = "worker"
 	case origin && dest != "" && dest != "empty":
@@ -76,6 +86,7 @@ func (o orders) arrange(hs []field) {
 		// net/http has the others in another order each time; a browser never does.
 		return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
 	})
+	return hs
 }
 
 // spelled is how Chromium writes a header's name over HTTP/1: hints in small

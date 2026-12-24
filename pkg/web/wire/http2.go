@@ -256,7 +256,7 @@ func (c *conn2) headers(out []byte, id uint32) ([]byte, error) {
 			n++
 		}
 		slices.SortStableFunc(fs[:n], func(a, b field) int { return c.settings.pseudo[a.name] - c.settings.pseudo[b.name] })
-		c.settings.order.arrange(fs[n:])
+		fs = fs[:n+len(c.settings.order.arrange(fs[n:]))]
 		for _, f := range fs[n:] {
 			if f.name == "priority" {
 				urgency = urgencyOf(f.value)

@@ -152,6 +152,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	}
 	opt.Referrer = sub.Referrer
 	markup := opt.ShowAnswer(res.Header, finalURL, res.Body)
+	opt.Answer = res
 	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, markup, opt)
 	if page != nil {
 		status := res.StatusCode
