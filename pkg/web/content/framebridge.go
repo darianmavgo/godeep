@@ -35,7 +35,15 @@ func (p *Page) connectFrame(n *dom.Node, f *frame) {
 		sub.noJS = f.src.noScripts
 		_, _ = sub.Runtime.Call("__setReadyState", "complete", sub.noJS)
 	}
-	br, err := js.Connect(p.JSDOM, f.page.JSDOM, n)
+	p.bridgeTo(n, f, f.page)
+}
+
+// bridgeTo connects the scripts of p to those of sub, the page of f.
+func (p *Page) bridgeTo(n *dom.Node, f *frame, sub *Page) {
+	if f.bridge != nil || sub.JSDOM == nil || p.JSDOM == nil {
+		return
+	}
+	br, err := js.Connect(p.JSDOM, sub.JSDOM, n)
 	if err != nil {
 		p.Warnings = append(p.Warnings, "iframe: "+err.Error())
 		return
@@ -58,15 +66,15 @@ func (p *Page) frameState(n *dom.Node) string {
 		p.connectFrame(n, f)
 	}
 	switch {
+	case f != nil && f.bridge != nil: // also while its page is loading
+		f.used = true
+		return "own"
 	case f == nil && (p.opaque || sandboxed(n) || p.shut[n]):
 		return "other"
 	case f == nil || f.asked:
 		return "" // what it shows until its page is here
 	case f.page == nil && p.ownFrame(n, f.src):
 		return ""
-	case f.bridge != nil:
-		f.used = true
-		return "own"
 	case p.ownFrame(n, f.src):
 		return ""
 	}

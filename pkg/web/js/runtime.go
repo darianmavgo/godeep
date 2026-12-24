@@ -550,18 +550,52 @@ func (r *Runtime) Frame() bool {
 // of page time) and, with a virtual clock, skips ahead to the next timer.
 // Network work in flight is waited for in real time, up to wait.
 func (r *Runtime) Settle(ctx context.Context, limit, wait time.Duration) error {
-	start := r.clock.Now()
-	deadline := time.Now().Add(wait)
-	frame := time.Duration(16 * time.Millisecond)
-	nextFrame := r.clock.Now() + frame
+	s := r.Settling(limit, wait)
 	for {
-		if err := ctx.Err(); err != nil {
+		done, sleep, err := s.Step(ctx, time.Hour)
+		if done || err != nil {
 			return err
+		}
+		select {
+		case fn := <-r.posted:
+			fn()
+			r.microtasks()
+		case <-time.After(sleep):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// Settling is a Settle that goes step by step.
+type Settling struct {
+	r                       *Runtime
+	limit, start, nextFrame time.Duration
+	deadline                time.Time
+}
+
+// Settling starts one.
+func (r *Runtime) Settling(limit, wait time.Duration) *Settling {
+	return &Settling{r: r, limit: limit, start: r.clock.Now(), nextFrame: r.clock.Now() + frameTime, deadline: time.Now().Add(wait)}
+}
+
+const frameTime = 16 * time.Millisecond
+
+// Step does what there is to do now, for about budget. Then it says how long to
+// wait for more, or that the page has settled. Owner goroutine only.
+func (s *Settling) Step(ctx context.Context, budget time.Duration) (done bool, sleep time.Duration, err error) {
+	r, start, limit := s.r, s.start, s.limit
+	for began := time.Now(); ; {
+		if err := ctx.Err(); err != nil {
+			return false, 0, err
 		}
 		if r.ctx != nil {
 			if err := r.ctx.Err(); err != nil {
-				return err
+				return false, 0, err
 			}
+		}
+		if time.Since(began) > budget {
+			return false, 0, nil
 		}
 		select {
 		case fn := <-r.posted:
@@ -573,13 +607,13 @@ func (r *Runtime) Settle(ctx context.Context, limit, wait time.Duration) error {
 		if r.runDue() {
 			continue
 		}
-		if len(r.rafs) > 0 && r.clock.Now() >= nextFrame {
+		if len(r.rafs) > 0 && r.clock.Now() >= s.nextFrame {
 			r.Frame()
-			nextFrame = r.clock.Now() + frame
+			s.nextFrame = r.clock.Now() + frameTime
 			continue
 		}
 		if r.clock.Now()-start >= limit {
-			return nil
+			return true, 0, nil
 		}
 		if r.virtual != nil && r.Idle != nil && r.Idle() {
 			continue
@@ -595,8 +629,8 @@ func (r *Runtime) Settle(ctx context.Context, limit, wait time.Duration) error {
 				}
 			}
 		}
-		if len(r.rafs) > 0 && (next < 0 || nextFrame < next) {
-			next = nextFrame
+		if len(r.rafs) > 0 && (next < 0 || s.nextFrame < next) {
+			next = s.nextFrame
 		}
 		if r.virtual != nil && next >= 0 && r.pending == 0 {
 			if next > start+limit {
@@ -608,26 +642,16 @@ func (r *Runtime) Settle(ctx context.Context, limit, wait time.Duration) error {
 			continue
 		}
 		if next < 0 && r.pending == 0 {
-			return nil // idle
+			return true, 0, nil // idle
 		}
 		// Wait in real time for network work or (wall clock) the next timer.
-		sleep := 50 * time.Millisecond
+		sleep = 50 * time.Millisecond
 		if r.virtual == nil && next >= 0 {
 			if d := next - r.clock.Now(); d < sleep {
 				sleep = max(d, 0)
 			}
 		}
-		if time.Now().After(deadline) {
-			return nil
-		}
-		select {
-		case fn := <-r.posted:
-			fn()
-			r.microtasks()
-		case <-time.After(sleep):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		return time.Now().After(s.deadline), sleep, nil
 	}
 }
 
