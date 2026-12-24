@@ -2,6 +2,7 @@ package sh
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"godeep/drivers/apple/macaudio"
@@ -57,4 +58,12 @@ func (d *pageDecoder) DecodeAt(ctx context.Context, b []byte, at time.Duration) 
 // pageMedia is what a page needs to play video and sound.
 func pageMedia(env Env) content.Options {
 	return content.Options{Sound: pageSound(env), SoundDelay: macaudio.Delay, VideoDecoder: pageVideoDecoder(env)}
+}
+
+// mediaLog writes the steps of a page's playback in the kernel's log.
+func mediaLog(env Env) func(string) {
+	if env.Log == nil {
+		return nil
+	}
+	return func(s string) { fmt.Fprintf(recorder{env.Log}, "gofar: %s\n", s) }
 }

@@ -891,8 +891,9 @@ func TestWebViewHoverURLPill(t *testing.T) {
 		t.Errorf("hoverPreviewText(regular) = %q", got)
 	}
 	ytURL := "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-	if got := hoverPreviewText(ytURL); !strings.Contains(got, "[Hardware Video]") || !strings.Contains(got, ytURL) {
-		t.Errorf("hoverPreviewText(youtube) = %q, want [Hardware Video] and URL", got)
+	film := "https://example.com/film.mp4"
+	if got := hoverPreviewText(film); !strings.Contains(got, "[Hardware Video]") || !strings.Contains(got, film) {
+		t.Errorf("hoverPreviewText(film) = %q, want [Hardware Video] and URL", got)
 	}
 
 	dir := t.TempDir()

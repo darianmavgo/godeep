@@ -1,0 +1,121 @@
+package content
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+)
+
+// mediaNotes tells Options.MediaLog how the playback of one element goes. A
+// player tells at most notesMost things and one line about its pace every
+// paceEvery, so that a page can't fill the log.
+type mediaNotes struct {
+	log func(string)
+	id  int
+
+	mu   sync.Mutex
+	told int
+
+	// Only the page's goroutine:
+	paced          time.Time
+	shown, dropped int
+}
+
+const (
+	notesMost = 60
+	paceEvery = 10 * time.Second
+)
+
+func (n *mediaNotes) start(log func(string), id int) {
+	n.log, n.id = log, id
+	n.add("opened")
+}
+
+func (n *mediaNotes) add(format string, args ...any) {
+	if n.log == nil {
+		return
+	}
+	n.mu.Lock()
+	n.told++
+	told := n.told
+	n.mu.Unlock()
+	if told <= notesMost {
+		n.log(fmt.Sprintf("video %d: ", n.id) + fmt.Sprintf(format, args...))
+	}
+}
+
+// pace tells how many pictures were shown and left out since the last time.
+func (n *mediaNotes) pace(pl *mediaPlayer) {
+	if n.log == nil {
+		return
+	}
+	now := time.Now()
+	if n.paced.IsZero() {
+		n.paced = now
+	}
+	past := now.Sub(n.paced)
+	if past < paceEvery {
+		return
+	}
+	pl.mu.Lock()
+	shown, dropped, at := pl.shown, pl.dropped, pl.now()
+	stock := pl.stockLocked(at)
+	pl.mu.Unlock()
+	n.log(fmt.Sprintf("video %d: at %.1f s: %.1f pictures a second, %d left out; %s", n.id, at.Seconds(),
+		float64(shown-n.shown)/past.Seconds(), dropped-n.dropped, stock))
+	n.paced, n.shown, n.dropped = now, shown, dropped
+}
+
+// where is the clock.
+func (pl *mediaPlayer) where() time.Duration {
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	return pl.now()
+}
+
+// stock tells how far each stream reaches from t on.
+func (pl *mediaPlayer) stock(t time.Duration) string {
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	return pl.stockLocked(t)
+}
+
+func (pl *mediaPlayer) stockLocked(t time.Duration) string {
+	var out []string
+	for _, b := range pl.bufs {
+		left := time.Duration(0)
+		for r := b.buffered(); len(r) > 0; r = r[2:] {
+			if t >= r[0]-gapAllowed && t < r[1] {
+				left = r[1] - t
+			}
+		}
+		out = append(out, fmt.Sprintf("%s for %.1f s", b.kind(), left.Seconds()))
+	}
+	return strings.Join(out, ", ") + fmt.Sprintf(", %d pictures decoded", len(pl.frames))
+}
+
+func (b *mediaBuffer) kind() string {
+	if b.audio {
+		return "sound"
+	}
+	return "pictures"
+}
+
+func errOr(err error, or string) string {
+	if err == nil {
+		return or
+	}
+	return noAddress(err.Error())
+}
+
+// noAddress is s without the addresses in it.
+func noAddress(s string) string {
+	words := strings.Fields(s)
+	for i, w := range words {
+		if strings.Contains(w, "://") {
+			words[i] = "…"
+		}
+	}
+	return strings.Join(words, " ")
+}

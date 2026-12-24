@@ -54,3 +54,32 @@ func TestWholeWidth(t *testing.T) {
 		}
 	}
 }
+
+// What a query asks for that this browser doesn't know is not so, as in Chrome.
+func TestMediaFeaturesOfTheScreen(t *testing.T) {
+	on := Screen{1000, 700, 1, false}
+	for q, want := range map[string]bool{
+		"(inverted-colors)": false, "(inverted-colors: inverted)": false, "(inverted-colors: none)": true,
+		"(-ms-high-contrast: none), (-ms-high-contrast: active)": false, "(-moz-touch-enabled: 0)": false, "(foo)": false, "(foo: bar)": false,
+		"(color)": true, "(monochrome)": false, "(hover)": true, "(scripting: none)": false, "(scripting: enabled)": true, "(update: slow)": false,
+		"(color-gamut: p3)": false, "(color-gamut: srgb)": true, "(dynamic-range: high)": false, "(display-mode: standalone)": false, "(display-mode: browser)": true,
+		"(prefers-reduced-transparency: reduce)": false, "(prefers-contrast)": false, "(prefers-contrast: more)": false, "(forced-colors: active)": false, "(forced-colors)": false,
+		"(min-color: 8)": true, "(orientation)": true, "screen and (width)": true, "not (inverted-colors)": true, "(-webkit-transform-3d)": true,
+	} {
+		if got := on.Matches(q); got != want {
+			t.Errorf("%s: %v, want %v", q, got, want)
+		}
+	}
+}
+
+func TestNumbersFromCalc(t *testing.T) {
+	st := styleOf(t, "font-size: 20px; line-height: calc(1.75/1.25); opacity: 40%; z-index: calc(2 + 3); position: relative; order: calc(-1 * 2); flex-grow: calc(1/2)")
+	if st.LineHeight.Unit != UnitNumber || st.LineHeight.Value != 1.4 || st.Opacity != 0.4 || st.ZIndex != 5 || st.Order != -2 || st.FlexGrow != 0.5 {
+		t.Errorf("line-height %v, opacity %v, z-index %d, order %d, flex-grow %v", st.LineHeight, st.Opacity, st.ZIndex, st.Order, st.FlexGrow)
+	}
+	for in, px := range map[string]float64{"calc(.25rem*7)": 28, "calc(1em + 4px)": 24, "calc(100% + 1px)": 21, "max(1em, 30px)": 30} {
+		if l := styleOf(t, "font-size: 20px; line-height: "+in).LineHeight; l.Unit != UnitPx || l.Value != px {
+			t.Errorf("line-height: %s is %v, want %v px", in, l, px)
+		}
+	}
+}

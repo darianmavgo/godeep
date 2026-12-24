@@ -68,7 +68,7 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 		f.min = w
 	} else if st.Overflow != "hidden" && f.shrink > 0 {
 		// An item doesn't get narrower than its longest word, unless it says so.
-		f.min = min(e.minContentWidthUncached(n, contentW, false)+ml+mr, f.max)
+		f.min = min(e.leastItemWidth(n, contentW)+ml+mr, f.max)
 		if hasWidth {
 			f.min = min(f.min, width)
 		}
@@ -221,10 +221,10 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 func (e *engine) minContentWidth(n *dom.Node, cbW float64) float64 {
 	key := e.widthKey(n, cbW, true)
 	if v, ok := e.intrCache[key]; ok {
-		return v
+		return v.w
 	}
 	v := e.minContentWidthUncached(n, cbW, true)
-	e.intrCache[key] = v
+	e.intrCache[key] = asked{v, cbW}
 	return v
 }
 

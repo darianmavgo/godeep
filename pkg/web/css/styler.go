@@ -75,8 +75,38 @@ type Result struct {
 	// Layout is set when a new style needs another layout: it lays out
 	// differently from the old one, or a layout holds copies of what changed.
 	Layout bool
+	// Resized are the elements it is set for.
+	Resized []Move
 	// Elements is how many elements were restyled.
 	Elements int
+}
+
+// unseen reports whether an element has no box with either style.
+func (s *Styler) unseen(old, st *Style) bool {
+	return old != nil && old.Display == "none" && st.Display == "none"
+}
+
+// Counts reports whether an element with this style, or a pseudo-element of
+// it, takes part in counters or quotes.
+func (st *Style) Counts() bool {
+	if st == nil {
+		return false
+	}
+	return st.Counters != nil || st.ContentParts != nil || st.Before.Counts() || st.After.Counts() || st.Marker.Counts()
+}
+
+// Renumbers reports whether the counters and quotes of the element itself are
+// others now.
+func (m Move) Renumbers() bool {
+	var other func(a, b *Style) bool
+	other = func(a, b *Style) bool {
+		if a == nil || b == nil {
+			return a.Counts() || b.Counts()
+		}
+		return !a.Counters.equal(b.Counters) || !slices.Equal(a.ContentParts, b.ContentParts) || !slices.Equal(a.Quotes, b.Quotes) ||
+			other(a.Before, b.Before) || other(a.After, b.After) || other(a.Marker, b.Marker)
+	}
+	return other(m.Old, m.New)
 }
 
 // Move is an element whose style changed. Old is nil if it had none.
@@ -508,8 +538,9 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 			if base != wasBase && base != st {
 				s.res.Changed = append(s.res.Changed, base) // for the pictures it has
 			}
-			if !s.turned(n, old, st) {
+			if !s.unseen(old, st) && !s.turned(n, old, st) {
 				s.res.Layout = true
+				s.res.Resized = append(s.res.Resized, Move{Node: n, Old: old, New: st})
 			}
 			below = !all && (old == nil || !st.inheritEqual(old))
 		}
@@ -595,6 +626,7 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) bool 
 	s.res.Recolored = append(s.res.Recolored, res.Recolored...)
 	s.res.Drawn = append(s.res.Drawn, res.Drawn...)
 	s.res.Layout = s.res.Layout || res.Layout
+	s.res.Resized = append(s.res.Resized, res.Resized...)
 	s.res.Elements += res.Elements
 	s.inShadow |= sub.inShadow
 	s.context = s.context || sub.context

@@ -1,0 +1,185 @@
+package content
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"strings"
+	"testing"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/layout"
+)
+
+// boxesText is everything that is seen of a layout, a line for each thing.
+func boxesText(root *layout.Box, styles map[*dom.Node]*css.Style) []string {
+	var out []string
+	style := func(n *dom.Node, st *css.Style) string {
+		if n == nil {
+			return "" // it only holds text
+		}
+		if styles[n] != nil || st == nil {
+			return fmt.Sprintf(" %p", st)
+		}
+		return fmt.Sprint(" ", st.Color, st.FontWeight, st.FontSize, st.Background) // made by the layout
+	}
+	name := func(n *dom.Node) string {
+		if n == nil {
+			return "-"
+		}
+		return n.Tag + "#" + n.Get("id")
+	}
+	num := func(v ...float64) string {
+		var b strings.Builder
+		for _, v := range v {
+			if v = math.Round(v*1000) / 1000; v == 0 {
+				v = 0 // not -0
+			}
+			fmt.Fprintf(&b, " %.3f", v)
+		}
+		return b.String()
+	}
+	var walk func(b *layout.Box, in string)
+	walk = func(b *layout.Box, in string) {
+		if b == nil {
+			return
+		}
+		out = append(out, fmt.Sprint(in, name(b.Node), " at", num(b.X, b.Y, b.W, b.H), " content", num(b.ContentW, b.ContentH), " pad", num(b.Pad[:]...),
+			" border", num(b.BorderW[:]...), " margin", num(b.Margin[:]...), " ", b.Anon, b.Pinned, b.Layer, b.Focused, " scrolled", num(b.Scrolled[:]...), " layers ", len(b.Layers), style(b.Node, b.Style)))
+		for _, l := range b.Layers {
+			out = append(out, fmt.Sprint(in, " layer ", name(l.Box.Node), l.Z, num(l.Box.X, l.Box.Y)))
+		}
+		if b.Turn != nil {
+			out = append(out, fmt.Sprint(in, " turned ", *b.Turn))
+		}
+		for p := b.Inside; p != nil; p = p.Up {
+			out = append(out, fmt.Sprint(in, " inside ", name(p.Box.Node), num(p.Box.X, p.Box.Y, p.Box.W, p.Box.H)))
+		}
+		for _, ln := range b.Lines {
+			out = append(out, fmt.Sprint(in, " line", num(ln.Y, ln.H, ln.Baseline, ln.Full)))
+			for _, r := range ln.Runs {
+				out = append(out, fmt.Sprintf("%s  %q %s%s %p %v", in, r.Text, name(r.Node), num(r.X, r.W, r.Y, r.Rise), r.Face, r.Color))
+				walk(r.Box, in+"  ")
+			}
+			for _, l := range ln.Inlines {
+				out = append(out, fmt.Sprintf("%s  inline %s%s%s", in, name(l.Node), num(l.X, l.Y, l.W, l.H), style(l.Node, l.Style)))
+			}
+		}
+		for _, c := range b.Children {
+			walk(c, in+" ")
+		}
+	}
+	walk(root, "")
+	return out
+}
+
+// randomPage is a page of nested boxes of all kinds.
+func randomPage(r *rand.Rand) string {
+	pick := func(s ...string) string { return s[r.IntN(len(s))] }
+	var b strings.Builder
+	b.WriteString("<!doctype html><style>body { margin: 0; font: 14px/1.3 Arial } ")
+	decl := func() string {
+		return pick(
+			"display: flex", "display: grid", "display: grid; grid-template-columns: auto 1fr", "display: inline-block", "display: block", "display: flex; flex-direction: column", "display: none", "display: inline", "display: flow-root", "display: flex; align-items: baseline", "display: flex; flex-wrap: wrap; align-items: center",
+			"width: 120px", "width: 50%", "width: calc(100% - 20px)", "width: min-content", "width: fit-content", "max-width: 150px", "min-width: 80px", "height: 60px", "height: 50%", "min-height: 40px", "max-height: 30px",
+			"margin: 10px", "margin: 5px auto", "margin-top: -8px", "margin-bottom: 25px", "padding: 7px", "padding: 0 5%", "border: 2px solid",
+			"position: relative; left: 5px", "position: absolute; right: 0; top: 10px", "position: absolute", "position: absolute; bottom: 0", "position: fixed; top: 3px", "position: sticky; top: 0",
+			"float: left", "float: right", "clear: both", "overflow: hidden", "overflow: auto; height: 50px", "z-index: 2; position: relative", "opacity: 0.5",
+			"font-weight: bold", "font-weight: bold", "font-size: 20px", "letter-spacing: 1px", "white-space: nowrap", "text-align: center", "line-height: 30px", "vertical-align: top", "text-transform: uppercase", "color: red", "background: blue",
+			"flex: 1", "flex: none", "align-self: center", "order: -1", "justify-content: center", "gap: 6px", "columns: 2", "transform: translate(4px, 3px)", "transform: rotate(10deg)", "position: absolute; transform: rotate(10deg)", "display: list-item; margin-left: 20px",
+			"counter-increment: n", "display: table", "display: table-cell", "-webkit-line-clamp: 2; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden", "aspect-ratio: 2", "direction: rtl")
+	}
+	for i := range 14 {
+		fmt.Fprintf(&b, ".c%d { %s; %s }\n", i, decl(), pick("", decl()))
+	}
+	if r.IntN(3) == 0 {
+		b.WriteString(`.c3::before { content: counter(n) " " } `)
+	}
+	b.WriteString(`.c4::after { content: "after" } .c5 > * { font-weight: bold } .c6 .c1 { width: 90px }</style>`)
+	id := 0
+	var tree func(depth int)
+	tree = func(depth int) {
+		id++
+		tag := pick("div", "div", "div", "div", "p", "span", "b", "ul", "button", "section")
+		class := ""
+		for range r.IntN(3) {
+			class += fmt.Sprintf("c%d ", r.IntN(14))
+		}
+		fmt.Fprintf(&b, `<%s id=e%d class="%s">`, tag, id, class)
+		for range 1 + r.IntN(3) {
+			switch {
+			case tag == "p" || depth == 0 || r.IntN(3) == 0:
+				b.WriteString(pick("some words ", "a longer run of words that takes more than a line of the page ", "x ", "<br>", `<img width=20 height=12>`, `<input size=5>`, "<li>item</li>", "<table><tr><td>one<td>two cells</table>"))
+			default:
+				tree(depth - 1)
+			}
+		}
+		fmt.Fprintf(&b, "</%s>", tag)
+	}
+	for range 6 {
+		b.WriteString("<div>")
+		tree(3)
+		b.WriteString("</div>")
+	}
+	b.WriteString(strings.Repeat("<div>rest</div>", 400)) // so that it pays to leave it
+	return b.String()
+}
+
+// A layout of what is around a change alone is the same as one of the page.
+func TestLayoutAround(t *testing.T) {
+	kept, steps := 0, 0
+	for seed := range uint64(200) {
+		r := rand.New(rand.NewPCG(seed, 7))
+		src := randomPage(r)
+		p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", src, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.LayoutBox(600, nil)
+		var els []*dom.Node
+		p.Doc.Walk(func(n *dom.Node) {
+			if strings.HasPrefix(n.Get("id"), "e") {
+				els = append(els, n)
+			}
+		})
+		var log []string
+		for range 12 {
+			for range 1 + r.IntN(2) {
+				n := els[r.IntN(len(els))]
+				class := fmt.Sprintf("c%d c%d", r.IntN(14), r.IntN(14))
+				log = append(log, n.Get("id")+"="+class)
+				n.SetAttr("class", class)
+			}
+			p.stylesDirty = true
+			was := p.lastBox
+			got := p.LayoutBox(600, nil)
+			steps++
+			if got != was {
+				continue
+			}
+			kept++
+			is := boxesText(got, p.Styles)
+			p.boxDirty = true
+			want := boxesText(p.LayoutBox(600, nil), p.Styles)
+			for i := range max(len(is), len(want)) {
+				if i >= len(is) || i >= len(want) || is[i] != want[i] {
+					a, b := "", ""
+					if i < len(is) {
+						a = is[i]
+					}
+					if i < len(want) {
+						b = want[i]
+					}
+					t.Errorf("seed %d after %v, line %d:\n got %s\nwant %s\n%s", seed, log, i, a, b, src)
+					break
+				}
+			}
+		}
+		p.Close()
+	}
+	t.Logf("%d of %d layouts kept", kept, steps)
+	if kept < steps/20 {
+		t.Errorf("only %d of %d layouts were kept", kept, steps)
+	}
+}

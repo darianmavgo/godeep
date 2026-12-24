@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -69,7 +70,8 @@ type mediaHost struct {
 	players map[int]*mediaPlayer // by element
 	sources map[int]*mediaPlayer
 	bufs    map[int]*mediaBuffer
-	last    int // the last id given out
+	last    int             // the last id given out
+	refused map[string]bool // types that were told of
 }
 
 // mediaSample is one coded picture or piece of sound.
@@ -90,6 +92,7 @@ type mediaBuffer struct {
 	offset  time.Duration
 	webm    *webm.Demuxer // of a WebM stream
 	skip    int64         // bytes still to come that nobody needs
+	fed     bool          // something was appended
 	mate    *mediaBuffer  // the sound, if the segments have both
 
 	// Guarded by pl.mu:
@@ -128,12 +131,13 @@ type mediaPlayer struct {
 	delay  time.Duration // from when sound is asked for until it is heard
 	ctx    context.Context
 
-	mu       sync.Mutex
-	wake     *sync.Cond // something the decoder waits for changed
-	closed   bool
-	bufs     []*mediaBuffer
-	duration time.Duration // -1: not known
-	eos      bool          // endOfStream, or a whole file
+	mu        sync.Mutex
+	wake      *sync.Cond // something the decoder waits for changed
+	closed    bool
+	bufs      []*mediaBuffer
+	duration  time.Duration // -1: not known
+	eos       bool          // endOfStream, or a whole file
+	lengthSet bool          // the page said how long it is
 
 	// The clock: base at since, moving while running.
 	base    time.Duration
@@ -167,6 +171,8 @@ type mediaPlayer struct {
 	soundAt                time.Time    // when to try again after the sound failed
 	soundErr               string       // the failure last told
 	foreign                func() bool  // whether a loaded file is another site's; nil: it isn't
+
+	notes mediaNotes
 }
 
 // ForSize returns the frame for drawing it at size pixels, and has the next
@@ -270,7 +276,15 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		}
 		return none, nil
 	case "type":
-		return value.FromString(p.mediaType(args[1].Str())), nil
+		answer := p.mediaType(args[1].Str())
+		if t := args[1].Str(); p.mediaLog != nil && answer == "" && !h.refused[t] && len(h.refused) < 12 {
+			if h.refused == nil {
+				h.refused = map[string]bool{}
+			}
+			h.refused[t] = true
+			p.mediaLog(fmt.Sprintf("video: can't play %.120q", t))
+		}
+		return value.FromString(answer), nil
 	case "id":
 		v, err := p.Runtime.Call("__idOf", args[1])
 		if err != nil {
@@ -287,6 +301,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			pl.volume = 0
 		}
 		pl.wake = sync.NewCond(&pl.mu)
+		pl.notes.start(p.mediaLog, h.last)
 		h.players[id], h.sources[h.last] = pl, pl
 		ctx, cancel := context.WithCancel(p.ctxOrBG())
 		pl.ctx, pl.cancel = ctx, cancel
@@ -325,6 +340,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 				b.webm = webm.NewDemuxer(nil, 0)
 			}
 			h.bufs[h.last] = b
+			pl.notes.add("format %.120q", mime)
 			pl.mu.Lock()
 			pl.bufs = append(pl.bufs, b)
 			pl.mu.Unlock()
@@ -363,6 +379,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			pl.mu.Lock()
 			defer pl.mu.Unlock()
 			if len(args) > 2 {
+				pl.lengthSet = true
 				pl.duration = seconds(num(2))
 			}
 			if pl.duration < 0 {
@@ -390,7 +407,13 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		}
 		switch op {
 		case "append":
-			return none, b.append(bytes(2))
+			data := bytes(2)
+			err := b.append(data)
+			if !b.fed || err != nil {
+				b.fed = true
+				b.pl.notes.add("%s: append of %d bytes: %v", b.kind(), len(data), errOr(err, "ok"))
+			}
+			return none, err
 		case "abort":
 			b.pending, b.skip = nil, 0
 		case "offset":
@@ -431,12 +454,14 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		pl.mu.Unlock()
 		return list(r)
 	case "play":
+		pl.notes.add("play asked for, readyState %d", pl.ready)
 		pl.wakeUp()
 		if pl.ended {
 			pl.seek(0)
 		}
 		pl.paused = false
 	case "pause":
+		pl.notes.add("pause at %.1f s", pl.where().Seconds())
 		pl.paused = true
 		pl.run(false)
 	case "seek":
@@ -458,7 +483,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		pl.mu.Lock()
 		defer pl.mu.Unlock()
 		d := math.NaN()
-		if pl.ready > 0 {
+		if pl.ready > 0 || pl.lengthSet {
 			d = length(pl.duration)
 		}
 		var size image.Point
@@ -1027,6 +1052,7 @@ func (p *Page) tickMedia() (active bool) {
 		pl.err = nil
 		pl.mu.Unlock()
 		if err != nil {
+			pl.notes.add("error: %s", noAddress(err.Error()))
 			pl.run(false)
 			kind := "error"
 			if later {
@@ -1054,7 +1080,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	pl.mu.Lock()
 	now := pl.now()
 	was, ready := pl.ready, pl.readyAt(now)
-	duration := pl.duration
+	duration, lengthSet := pl.duration, pl.lengthSet
 	atEnd := duration >= 0 && now >= duration && ready > 0
 	if r := pl.buffered(); pl.eos && len(r) > 0 && now >= r[len(r)-1]-time.Millisecond {
 		atEnd = true
@@ -1082,8 +1108,10 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 			pl.recycle(pl.pic.frame)
 		}
 		pl.pic.frame = f.img
-		if !pl.stale {
-			pl.shown++ // else it was counted
+		if !pl.stale { // else it was counted
+			if pl.shown++; pl.shown == 1 {
+				pl.notes.add("first picture: %dx%d, drawn at %dx%d", size.X, size.Y, f.img.Rect.Dx(), f.img.Rect.Dy())
+			}
 		}
 		shown, pl.seekShown, pl.stale = true, true, false
 		pl.wake.Broadcast()
@@ -1105,7 +1133,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	}
 
 	pl.ready = ready
-	if ready > 0 && duration != pl.toldLength {
+	if (ready > 0 || lengthSet) && duration != pl.toldLength {
 		pl.toldLength = duration
 		fire("durationchange")
 	}
@@ -1116,6 +1144,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		fire("loadedmetadata")
 	}
 	if pl.seeking && !pl.seekTold {
+		pl.notes.add("seek to %.1f s", pl.where().Seconds())
 		pl.seekTold = true
 		fire("seeking")
 	}
@@ -1147,12 +1176,15 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		fire("timeupdate", "pause", "ended")
 	case !pl.paused && !running && ready >= 3 && !pl.seeking && !pl.ended && (video == nil || pl.pic != nil && !pl.stale):
 		pl.run(true)
+		pl.notes.add("playing at %.1f s", now.Seconds())
 		fire("playing")
 	case running && ready < 3 && !atEnd:
 		pl.run(false)
+		pl.notes.add("stalled at %.1f s: %s", now.Seconds(), pl.stock(now))
 		fire("waiting")
 	}
 	if running && time.Since(pl.told) >= 250*time.Millisecond {
+		pl.notes.pace(pl)
 		pl.told = time.Now()
 		fire("timeupdate")
 	}

@@ -42,9 +42,9 @@ type Window struct {
 	menu      menuState
 	started   bool // the first frame is done
 	view      atomic.Pointer[viewSize]
-	plusRect image.Rectangle // the + button in the strip, from the last frame
-	picks    map[*Tab]*widget.Clickable
-	closes   map[*Tab]*widget.Clickable
+	plusRect  image.Rectangle // the + button in the strip, from the last frame
+	picks     map[*Tab]*widget.Clickable
+	closes    map[*Tab]*widget.Clickable
 
 	bookmarks      []settings.WebBookmark
 	bookmarkSet    map[string]bool
@@ -59,7 +59,6 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	f := opt.Fetcher
 	if f == nil {
 		f = fetch.New()
-		f.BlockTrackers = true
 	}
 	w := &Window{
 		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), fetcher: f, showSide: false,
@@ -83,7 +82,6 @@ func New(th *material.Theme, opt Options, target string) *Window {
 func (w *Window) ensureFetcher() *fetch.Fetcher {
 	if w.fetcher == nil {
 		w.fetcher = fetch.New()
-		w.fetcher.BlockTrackers = true
 	}
 	return w.fetcher
 }
