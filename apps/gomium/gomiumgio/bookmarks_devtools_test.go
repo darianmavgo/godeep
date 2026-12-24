@@ -183,14 +183,14 @@ func TestAutocompleteFilteringAndOverlay(t *testing.T) {
 	}
 
 	// Empty query returns nil.
-	if got := filterSuggestions("   ", bms, hist, maxAutocompleteItems); len(got) != 0 {
+	if got := filterSuggestions("   ", bms, hist, 8); len(got) != 0 {
 		t.Fatalf("empty query returned %+v", got)
 	}
 
 	// Query "go" deduplicates https://go.dev/doc (as bookmark), ranks bookmarks first, caps at 8.
-	got := filterSuggestions("go", bms, hist, maxAutocompleteItems)
-	if len(got) != maxAutocompleteItems {
-		t.Fatalf("len(filterSuggestions(\"go\")) = %d, want %d", len(got), maxAutocompleteItems)
+	got := filterSuggestions("go", bms, hist, 8)
+	if len(got) != 8 {
+		t.Fatalf("len(filterSuggestions(\"go\")) = %d, want %d", len(got), 8)
 	}
 	if got[0].URL != "https://go.dev/doc" || got[0].Kind != suggestBookmark {
 		t.Fatalf("first suggestion = %+v, want bookmark https://go.dev/doc", got[0])
@@ -237,7 +237,7 @@ func TestAutocompleteFilteringAndOverlay(t *testing.T) {
 	runFrame()
 	tab.bar.SetText("go")
 	tab.updateAutocomplete()
-	if !tab.ac.open || len(tab.ac.items) != maxAutocompleteItems {
+	if !tab.ac.open || len(tab.ac.items) != 8 {
 		t.Fatalf("autocomplete not open or wrong count: open=%v n=%d", tab.ac.open, len(tab.ac.items))
 	}
 	runFrame()

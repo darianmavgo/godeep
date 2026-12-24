@@ -363,10 +363,7 @@ type filePart struct {
 // reports whether it did.
 func (part *filePart) fill(f io.ReaderAt, pl *mediaPlayer, end time.Duration) (bool, error) {
 	b, all := part.b, part.t.Samples
-	most := maxVideoBuffer
-	if b.audio {
-		most = maxAudioBuffer
-	}
+	most := b.most()
 	pl.mu.Lock()
 	now, ahead := pl.now(), fileAhead
 	if pl.resting {

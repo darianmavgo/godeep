@@ -66,6 +66,7 @@ const (
 	// The most coded data one SourceBuffer keeps (media/base/demuxer_memory_limit.h).
 	// Past it, what was shown over keepBehind ago goes; if that isn't enough
 	// an append fails with QuotaExceededError and the page tries again later.
+	// These are the bounds of any mode; see most.
 	maxVideoBuffer = 150 << 20
 	maxAudioBuffer = 12 << 20
 	keepBehind     = 10 * time.Second
@@ -1045,6 +1046,18 @@ func (b *mediaBuffer) of(t *mp4.Track) *mediaBuffer {
 	return nil
 }
 
+// most is how many bytes are kept of the stream, by the browser's mode.
+func (b *mediaBuffer) most() int {
+	key, bound := "media.video_buffer_megabytes", maxVideoBuffer
+	if b.audio {
+		key, bound = "media.audio_buffer_megabytes", maxAudioBuffer
+	}
+	if b.pl.page == nil || b.pl.page.fetcher == nil {
+		return bound
+	}
+	return min(max(b.pl.page.fetcher.Mode().Int(key), 1)<<20, bound)
+}
+
 // insert puts samples in place of what is there until to.
 func (b *mediaBuffer) insert(add []mediaSample, to time.Duration) error {
 	if add = b.inWindow(add); len(add) == 0 {
@@ -1056,10 +1069,7 @@ func (b *mediaBuffer) insert(add []mediaSample, to time.Duration) error {
 	}
 	b.pl.mu.Lock()
 	defer b.pl.mu.Unlock()
-	most := maxVideoBuffer
-	if b.audio {
-		most = maxAudioBuffer
-	}
+	most := b.most()
 	if b.size+size > most {
 		b.cut(0, b.keyTime(b.pl.now()-keepBehind))
 	}

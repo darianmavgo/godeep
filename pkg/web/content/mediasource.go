@@ -249,10 +249,7 @@ func (b *mediaBuffer) fits(tracks []*mp4.Track) error {
 func (b *mediaBuffer) room(n int) error {
 	b.pl.mu.Lock()
 	defer b.pl.mu.Unlock()
-	most := maxVideoBuffer
-	if b.audio {
-		most = maxAudioBuffer
-	}
+	most := b.most()
 	size := func() int {
 		if b.mate != nil {
 			return b.size + b.mate.size

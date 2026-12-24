@@ -213,6 +213,18 @@ key	search.engine	used	components/search_engines/template_url_prepopulate_data.c
 search.engine	country
 key	search.new_tab	not used yet	chrome/common/webui_url_constants.h	-	the page of a new tab; its address isn't shown
 search.new_tab	chrome://new-tab-page/
+key	zoom.steps	used	third_party/blink/common/page/page_zoom.cc	kPresetBrowserZoomFactors	the first and the last are the limits
+zoom.steps	0.25,1/3,0.5,2/3,0.75,0.8,0.9,1,1.1,1.25,1.5,1.75,2,2.5,3,4,5
+key	suggestions.most	used	components/omnibox/browser/autocomplete_result.cc	kDefaultMaxAutocompleteMatches	rows under the address bar
+suggestions.most	8
+key	newtab.shortcuts	used	components/ntp_tiles/constants.cc	kMaxNumCustomLinks	
+newtab.shortcuts	10
+key	newtab.most_visited	used	components/ntp_tiles/constants.cc	kMaxNumMostVisited	pages shown until the person has shortcuts of their own
+newtab.most_visited	8
+key	media.video_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamVideoMemoryLimitDefault	coded video that a player keeps; more than Chromium's isn't possible
+media.video_buffer_megabytes	150
+key	media.audio_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamAudioMemoryLimitDefault	coded sound that a player keeps; more than Chromium's isn't possible
+media.audio_buffer_megabytes	12
 
 key	media.h264	used	build/config/features.gni	-	H.264 and HEVC, if there is a decoder for them. proprietary_codecs, a build option: a plain Chromium has none of them, Google Chrome all
 media.h264	false

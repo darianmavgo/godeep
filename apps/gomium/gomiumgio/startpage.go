@@ -97,11 +97,6 @@ type startPrefs struct {
 	Shortcuts []shortcut `json:"shortcuts"`
 }
 
-const (
-	maxVisitedTiles = 8
-	maxShortcuts    = 10
-)
-
 func startTable(st *settings.Store) settings.Table[startPrefs] {
 	return settings.ForPackage[startPrefs](st, "godeep/apps/gomium/gomiumgio")
 }
@@ -119,7 +114,8 @@ func pageTable(st *settings.Store) settings.Table[pagePrefs] {
 
 // startTiles is what the start page shows. With an error it is not known
 // whether the person has a list of their own, so it must not be saved as one.
-func startTiles(ctx context.Context, st *settings.Store, hist []settings.WebHistoryEntry) ([]shortcut, error) {
+// Until they have one it is the pages visited most, up to visited.
+func startTiles(ctx context.Context, st *settings.Store, hist []settings.WebHistoryEntry, visited int) ([]shortcut, error) {
 	var failed error
 	if st != nil {
 		p, ok, err := startTable(st).Get(ctx, "start")
@@ -128,7 +124,7 @@ func startTiles(ctx context.Context, st *settings.Store, hist []settings.WebHist
 		}
 		failed = err
 	}
-	if t := mostVisited(hist, maxVisitedTiles); len(t) > 0 {
+	if t := mostVisited(hist, visited); len(t) > 0 {
 		return t, failed
 	}
 	return []shortcut{{"Web Store", webStoreURL}}, failed // Chromium's first tile
@@ -174,8 +170,8 @@ func mostVisited(hist []settings.WebHistoryEntry, limit int) []shortcut {
 }
 
 // editShortcuts applies the start page's save (add, or change old) or
-// remove to tiles.
-func editShortcuts(tiles []shortcut, op, old, name, target string) []shortcut {
+// remove to tiles, of which there are at most most.
+func editShortcuts(tiles []shortcut, most int, op, old, name, target string) []shortcut {
 	tiles = slices.Clone(tiles)
 	at := slices.IndexFunc(tiles, func(s shortcut) bool { return old != "" && s.URL == old })
 	switch op {
@@ -198,7 +194,7 @@ func editShortcuts(tiles []shortcut, op, old, name, target string) []shortcut {
 		s := shortcut{cmp.Or(strings.TrimSpace(name), u.Host), target}
 		if at >= 0 {
 			tiles[at] = s
-		} else if len(tiles) < maxShortcuts {
+		} else if len(tiles) < most {
 			tiles = append(tiles, s)
 		}
 	}
@@ -245,9 +241,10 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 	if w.opt.Store != nil {
 		ctx, cancel := context.WithTimeout(w.ctx, 2*time.Second)
 		defer cancel()
-		tiles, err := startTiles(ctx, w.opt.Store, w.win.historyEntries)
+		m := w.win.ensureFetcher().Mode()
+		tiles, err := startTiles(ctx, w.opt.Store, w.win.historyEntries, m.Int("newtab.most_visited"))
 		if err == nil {
-			tiles = editShortcuts(tiles, q.Get("op"), q.Get("old"), q.Get("name"), q.Get("url"))
+			tiles = editShortcuts(tiles, m.Int("newtab.shortcuts"), q.Get("op"), q.Get("old"), q.Get("name"), q.Get("url"))
 			err = startTable(w.opt.Store).Put(ctx, "start", startPrefs{Custom: true, Shortcuts: tiles})
 		}
 		if err != nil {
@@ -281,9 +278,9 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		}
 		markup = historyPageHTML(items)
 	case HomeURL:
-		tiles, _ := startTiles(ctx, st, fallbackHist)
+		tiles, _ := startTiles(ctx, st, fallbackHist, f.Mode().Int("newtab.most_visited"))
 		p, _ := readSearch(ctx, st)
-		markup = startPageHTML(tiles, light, searchHint(engineOf(f.Mode(), p)))
+		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)))
 	case SearchEnginesURL:
 		p, err := readSearch(ctx, st)
 		if err != nil {
@@ -343,7 +340,7 @@ type startTile struct {
 	Icon   template.URL
 }
 
-func startPageHTML(tiles []shortcut, light bool, hint string) string {
+func startPageHTML(tiles []shortcut, canAdd, light bool, hint string) string {
 	d := struct {
 		C       startColors
 		Logo    template.HTML
@@ -353,7 +350,7 @@ func startPageHTML(tiles []shortcut, light bool, hint string) string {
 		Actions map[string]template.URL // typed, or the template blanks chrome: links
 	}{
 		C:    startColors{"#363840", "#e8eaed", "#22242a", "#ffffff", "#004a77", "#c2e7ff", "#ffffff", "#26282e", "#5d5f68"},
-		Logo: template.HTML(logoSVG), Hint: hint, CanAdd: len(tiles) < maxShortcuts,
+		Logo: template.HTML(logoSVG), Hint: hint, CanAdd: canAdd,
 		Actions: map[string]template.URL{"go": goURL, "shortcut": shortcutURL, "customize": customizeURL},
 	}
 	if light {

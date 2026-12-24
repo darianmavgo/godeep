@@ -20,6 +20,7 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/engagement"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/mode"
 )
 
 // maxTabs is how many tabs a window opens.
@@ -29,23 +30,25 @@ const maxTabs = 64
 // keeps its own page, history and loads; one in the back goes on loading.
 // One goroutine, the window's, owns them all.
 type Window struct {
-	th        *material.Theme
-	opt       Options
-	pal       palette
-	wake      chan struct{}
-	fetcher   *fetch.Fetcher
-	searching *searchPrefs           // see engine; nil until something is searched for
-	zooms     map[string]float64     // by host, see Zoom
-	stopCache func() <-chan struct{} // nil: nothing is kept on disk
-	signIns   *gomium.SignInLog      // nil: none is kept
-	windows   *content.Windows       // the tabs as scripts know them
-	shared    *content.BroadcastBus  // what the pages of all tabs have together
-	icons     *content.Icons
-	scores    *engagement.Index // of the sites where the user plays media
-	tabs      []*Tab
-	cur       int
-	opened    int // tabs opened from the shown one since it was shown
-	pace      pace
+	th         *material.Theme
+	opt        Options
+	pal        palette
+	wake       chan struct{}
+	fetcher    *fetch.Fetcher
+	searching  *searchPrefs       // see engine; nil until something is searched for
+	zooms      map[string]float64 // by host, see Zoom
+	zoomOf     *mode.Mode         // whose steps zoomLevels are
+	zoomLevels []float64
+	stopCache  func() <-chan struct{} // nil: nothing is kept on disk
+	signIns    *gomium.SignInLog      // nil: none is kept
+	windows    *content.Windows       // the tabs as scripts know them
+	shared     *content.BroadcastBus  // what the pages of all tabs have together
+	icons      *content.Icons
+	scores     *engagement.Index // of the sites where the user plays media
+	tabs       []*Tab
+	cur        int
+	opened     int // tabs opened from the shown one since it was shown
+	pace       pace
 	// ScreenTimes, if it is set, is how often the screen was drawn, and how long
 	// drawing and showing that took, all together: for Options.MediaLog.
 	ScreenTimes func() (frames int, drawing, showing time.Duration)

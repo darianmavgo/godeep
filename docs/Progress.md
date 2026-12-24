@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-879 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+880 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -107,6 +107,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | http inside https pages | 2026-12-24 05:16 |  |  | A page over https no longer shows a frame that is, or is redirected, to http, as in Chrome. Scripts, styles, fetches and web sockets over http were refused already, and pictures are asked for over https. Tested on the PC in the window against local sites; not on the Mac. |
 | iframes | 2026-12-23 18:44 |  | 2026-12-23 18:58 | Seen on the Mac with a srcdoc frame: shows its document, takes typing, clicks and the wheel; idle Gomium 3 percent with a page that updates twice a second, and memory is steady after opening and closing six such pages. They also get postMessage; sandbox and X-Frame-Options are kept. Scripts of the page around can't reach the document inside, and no caret is drawn in one |
 | interactive scrollbar, form typing, fast resize and + tab fix | 2026-12-21 15:26 |  |  | Fixed all 4 hello.txt Gomium issues: interactive 16dp vertical scrollbar (thumb drag, track click, hover), immediate form typing acknowledgment (EditEvent + printable key fallback, cyan focus ring + blinking caret, Escape blur), 60fps resize with stretched cached frame and 90ms throttled re-layout, and exact 30dp + new-tab button with overflow handling; host-verified with 9 new tests in review_fixes_test.go (3x), deploying to M1 Pro |
+| its own settings read from browser_settings | 2026-12-24 12:21 | n/a |  | zoom steps, number of suggestions, shortcuts and most visited pages of the new tab page, and the bytes of video and sound that a player keeps come from the settings table instead of constants; a test changes the table and sees the window change. Fonts, frames, engagement and the pref.* rows are left. |
 | keys before scripts, quiet pages rest | 2026-12-23 18:17 |  |  | A quiet page no longer asks for frame after frame (Gomium kept one core of the Mac at 100%), and a key shows in the frame that takes it, before the page's timers run. Posted tasks wake the window; a page is looked at every 200 ms otherwise, 30 ms with video or audio. Race detector not run: no C compiler on the PC. Not yet measured on the Mac |
 | launch screen like Chromium | 2026-12-22 17:41 |  | 2026-12-22 20:46 | The Add shortcut tile is a flex column, so its icon stays level with the others now that a button centres its content. On the M1 Pro with dd311d32: the logo is full width and centred at 2x, Back after a search returns to the start page, and Add shortcut opens with the cursor in Name |
 | link previews on Wikipedia | 2026-12-23 20:14 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: resting the pointer on a link in Wikipedia's Gopher article opens its preview with picture and text. |

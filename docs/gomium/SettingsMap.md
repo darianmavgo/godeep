@@ -91,18 +91,18 @@ a choice.
 ## Maps one to one
 
 Rows of the mode table (`pkg/web/mode/modes.txt`, `gomium --modes`) that say
-`yes` are done and not repeated. These are fixed values in the code; the ones
+`used` are done and not repeated. These are fixed values in the code; the ones
 that differ are to be set to Chromium's.
 
 | Value | Chromium 162 | Gomium | |
 |---|---|---|---|
-| Steps of zoom | 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 % (`third_party/blink/common/page/page_zoom.cc:13`) | the same (`zoom.go`) | same |
-| Suggestions under the address | 8 (`components/omnibox/browser/autocomplete_result.cc:227`) | 8 (`autocomplete.go:19`) | same |
+| Steps of zoom | 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 % (`third_party/blink/common/page/page_zoom.cc:13`) | the same (row `zoom.steps`) | same |
+| Suggestions under the address | 8 (`components/omnibox/browser/autocomplete_result.cc:227`) | 8 (row `suggestions.most`) | same |
 | Frames of a page | 1000 (`third_party/blink/renderer/core/page/page.cc:132`) | 24 (`frames.go:55`) | differs, row 43 |
-| Coded video kept for a player | 150 MB (`media/base/demuxer_memory_limit.h:48`) | the same (`media.go:69`) | same |
-| Coded sound kept for a player | 12 MB (`media/base/demuxer_memory_limit.h:38`) | the same (`media.go:70`) | same |
-| Shortcuts on the new tab page | 10 (`components/ntp_tiles/constants.cc:14`) | 10 | same |
-| Most visited pages there | 8 (`components/ntp_tiles/constants.cc:19`) | 8 | same |
+| Coded video kept for a player | 150 MB (`media/base/demuxer_memory_limit.h:48`) | the same (row `media.video_buffer_megabytes`) | same |
+| Coded sound kept for a player | 12 MB (`media/base/demuxer_memory_limit.h:38`) | the same (row `media.audio_buffer_megabytes`) | same |
+| Shortcuts on the new tab page | 10 (`components/ntp_tiles/constants.cc:14`) | 10 (row `newtab.shortcuts`) | same |
+| Most visited pages there | 8 (`components/ntp_tiles/constants.cc:19`) | 8 (row `newtab.most_visited`) | same |
 | Media engagement | 20 visits, 0.2 and 0.3, 90 days (`chrome/browser/media/media_engagement_score.cc:31`) | the same | same |
 | Text, fixed text | 16 and 13 px (`chrome/browser/ui/prefs/prefs_tab_helper.cc:548`) | the same | same |
 | On startup | a new tab (`chrome/browser/prefs/session_startup_pref.cc:67`) | the same | same |

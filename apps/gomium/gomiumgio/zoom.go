@@ -4,23 +4,43 @@ import (
 	"context"
 	"math"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"godeep/pkg/settings"
+	"godeep/pkg/web/mode"
 )
 
-// Zoom as in Chromium: its steps and limits (third_party/blink/common/page/
-// page_zoom.cc), and what is chosen counts for all pages of the host and is
-// kept (partition.per_host_zoom_levels), as levels of which each is 1.2 times
+// Zoom as in Chromium: the steps and limits are the mode's, and what is chosen
+// counts for all pages of the host and is kept (partition.per_host_zoom_levels), as levels of which each is 1.2 times
 // the one before.
 
-var zoomLevels = []float64{0.25, 1 / 3.0, 0.5, 2 / 3.0, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5}
+const zoomRatio = 1.2
 
-const (
-	minZoom   = 0.25
-	maxZoom   = 5.0
-	zoomRatio = 1.2
-)
+// zoomSteps are the steps of the mode, from the least to the most.
+func (w *Window) zoomSteps() []float64 {
+	m := w.ensureFetcher().Mode()
+	if w.zoomOf != m || w.zoomLevels == nil {
+		w.zoomOf, w.zoomLevels = m, zoomLevels(m.Get("zoom.steps"))
+	}
+	return w.zoomLevels
+}
+
+func zoomLevels(list string) []float64 {
+	var out []float64
+	for _, s := range strings.Split(list, ",") {
+		up, down, _ := strings.Cut(strings.TrimSpace(s), "/") // 1/3
+		z, err := strconv.ParseFloat(up, 64)
+		if by, e := strconv.ParseFloat(down, 64); e == nil && by > 0 {
+			z /= by
+		}
+		if err != nil || !(z > 0) || z > 100 || len(out) > 0 && z <= out[len(out)-1] {
+			return zoomLevels(mode.Chromium().Get("zoom.steps")) // a table changed to nonsense
+		}
+		out = append(out, z)
+	}
+	return out
+}
 
 // zoomPrefs is kept in godeep.db under the key zoom.
 type zoomPrefs struct {
@@ -41,7 +61,7 @@ func zoomHost(at string) string {
 	return at
 }
 
-// Zoom returns the tab's current page zoom factor, from 0.25 to 5.
+// Zoom returns the tab's current page zoom factor.
 func (w *Tab) Zoom() float64 {
 	if len(w.win.zooms) == 0 {
 		return 1
@@ -53,7 +73,8 @@ func (w *Tab) Zoom() float64 {
 	if !ok {
 		return 1
 	}
-	return min(max(math.Pow(zoomRatio, level), minZoom), maxZoom)
+	steps := w.win.zoomSteps()
+	return min(max(math.Pow(zoomRatio, level), steps[0]), steps[len(steps)-1])
 }
 
 // ZoomPercent returns the tab's current page zoom as a rounded percentage (e.g. 100, 125).
@@ -63,7 +84,8 @@ func (w *Tab) ZoomPercent() int {
 
 // SetZoom sets the zoom of the page shown and of all others of its host.
 func (w *Tab) SetZoom(z float64) {
-	z = min(max(z, minZoom), maxZoom)
+	steps := w.win.zoomSteps()
+	z = min(max(z, steps[0]), steps[len(steps)-1])
 	if math.Abs(w.Zoom()-z) < 0.001 {
 		return
 	}
@@ -100,10 +122,10 @@ func (w *Tab) SetZoom(z float64) {
 	}
 }
 
-// ZoomIn steps the page zoom up to the next of Chromium's steps.
+// ZoomIn steps the page zoom up to the next of the mode's steps.
 func (w *Tab) ZoomIn() {
 	cur := w.Zoom()
-	for _, lvl := range zoomLevels {
+	for _, lvl := range w.win.zoomSteps() {
 		if lvl > cur+0.001 {
 			w.SetZoom(lvl)
 			return
@@ -111,12 +133,12 @@ func (w *Tab) ZoomIn() {
 	}
 }
 
-// ZoomOut steps the page zoom down to the next of Chromium's steps.
+// ZoomOut steps the page zoom down to the next of the mode's steps.
 func (w *Tab) ZoomOut() {
-	cur := w.Zoom()
-	for i := len(zoomLevels) - 1; i >= 0; i-- {
-		if zoomLevels[i] < cur-0.001 {
-			w.SetZoom(zoomLevels[i])
+	cur, steps := w.Zoom(), w.win.zoomSteps()
+	for i := len(steps) - 1; i >= 0; i-- {
+		if steps[i] < cur-0.001 {
+			w.SetZoom(steps[i])
 			return
 		}
 	}

@@ -164,7 +164,7 @@ func TestStartPageShortcuts(t *testing.T) {
 	st := settings.Open(memfs.New("GODEEPDATA"))
 	tab := openWithStore(t, st, HomeURL)
 	names := func() (out []string) {
-		tiles, err := startTiles(t.Context(), st, nil)
+		tiles, err := startTiles(t.Context(), st, nil, 8)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -222,7 +222,7 @@ func TestShortcutsThatCannotBeRead(t *testing.T) {
 		t.Error("nothing is said of the shortcut that wasn't saved")
 	}
 	w.ctx = live
-	if tiles, err := startTiles(t.Context(), st, nil); err != nil || len(tiles) != 1 || tiles[0] != mine.Shortcuts[0] {
+	if tiles, err := startTiles(t.Context(), st, nil, 8); err != nil || len(tiles) != 1 || tiles[0] != mine.Shortcuts[0] {
 		t.Errorf("the list is now %v, %v", tiles, err)
 	}
 }
