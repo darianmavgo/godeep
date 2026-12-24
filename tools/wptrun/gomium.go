@@ -71,6 +71,7 @@ type browser struct {
 	router input.Router
 	ops    op.Ops
 	size   image.Point
+	seen   image.Point // the viewport that size was last corrected for
 }
 
 func openGomium(target string) *browser {
@@ -127,7 +128,9 @@ func (b *browser) step(most time.Duration) {
 func (b *browser) page() *content.Page {
 	p := b.win.Tab(0).WebPage()
 	if p != nil {
-		if w, h, _, _ := p.Viewport(); w > 0 && h > 0 && b.win.Tabs() == 1 {
+		if w, h, _, _ := p.Viewport(); w > 0 && h > 0 && b.win.Tabs() == 1 && b.seen != image.Pt(int(w), int(h)) {
+			// Once: a window that is being resized lays its page out a moment later.
+			b.seen = image.Pt(int(w), int(h))
 			b.size = b.size.Add(image.Pt(viewW-int(w), viewH-int(h)))
 		}
 	}

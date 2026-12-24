@@ -106,6 +106,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		p.post(func() { _, _ = p.Runtime.Call("__wsClose", id, 1006, "", false, true) })
 		return
 	}
+	u, blocked := p.secured(u, "websocket")
 	hdr := http.Header{"Cache-Control": {"no-cache"}, "Pragma": {"no-cache"}}
 	if o := p.initiator(); o != "" {
 		hdr.Set("Origin", o)
@@ -155,7 +156,11 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		defer cancel()
 		begun := time.Now()
 		dial, done := context.WithTimeout(ctx, 60*time.Second)
-		conn, err := ws.Dial(dial, address, opts)
+		var conn *ws.Conn
+		err := blocked
+		if err == nil {
+			conn, err = ws.Dial(dial, address, opts)
+		}
 		done()
 		e := NetworkEntry{Kind: "websocket", Method: http.MethodGet, URL: address, Status: http.StatusSwitchingProtocols, DurationMS: time.Since(begun).Milliseconds()}
 		if err != nil {

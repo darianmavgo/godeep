@@ -37,15 +37,12 @@
       super();
       url = String(url);
       const list = protocols !== null && typeof protocols === "object" && protocols[Symbol.iterator] ? Array.from(protocols, String) : [String(protocols)];
-      let u, insecure = false;
+      let u;
       try { u = new URL(url, baseURL()); } catch (_) { throw new DOMException(what + "The URL '" + url + "' is invalid.", "SyntaxError"); }
       if (u.protocol === "http:") u = new URL(u.href.replace(/^http/, "ws"));
       else if (u.protocol === "https:") u = new URL(u.href.replace(/^https/, "wss"));
       if (u.protocol !== "ws:" && u.protocol !== "wss:") throw new DOMException(what + "The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. '" + u.protocol.slice(0, -1) + "' is not allowed.", "SyntaxError");
       u.hash = "";
-      if (u.protocol === "ws:" && g.location.protocol === "https:" && !/^(localhost|.*\.localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(u.hostname)) {
-        insecure = true;
-      }
       list.forEach((p, i) => {
         if (!isToken(p)) throw new DOMException(what + "The subprotocol '" + p + "' is invalid.", "SyntaxError");
         if (list.indexOf(p) !== i) throw new DOMException(what + "The subprotocol '" + p + "' is duplicated.", "SyntaxError");
@@ -53,10 +50,7 @@
       const id = ++lastSocket;
       facts.set(this, { id, url: u.href, origin: u.protocol + "//" + u.host, state: 0, protocol: "", waits: 0, binary: "blob" });
       sockets.set(id, this);
-      if (insecure) {
-        g.console.error("Mixed Content: The page at '" + g.location.href + "' was loaded over HTTPS, but attempted to connect to the insecure WebSocket endpoint '" + u.href + "'. This request has been blocked; this endpoint must be available over WSS.");
-        g.setTimeout(() => _int.__wsClose(id, 1006, "", false, true), 0);
-      } else host("ws", "open", id, u.href, JSON.stringify(list));
+      host("ws", "open", id, u.href, JSON.stringify(list));
     }
     get url() { return of(this).url; }
     get readyState() { return of(this).state; }
