@@ -35,7 +35,7 @@ func main() {
 	all := flag.Bool("all", false, "what is the same too")
 	inMode := flag.String("mode", "chromium", "Gomium's mode")
 	write := flag.Bool("write", false, "write the differences to pkg/web/mode/measured.txt, for the table")
-	chromePath := flag.String("chrome", "", "Chrome's program (default: that of the mode's version)")
+	chromePath := flag.String("chrome", "", "Chrome's program (default: Chromium of the version that comparisons are made with)")
 	flag.Parse()
 	if *chromePath == "" {
 		var err error
