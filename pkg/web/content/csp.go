@@ -140,8 +140,9 @@ func (p *Page) tellViolations() {
 }
 
 // subresourceAllowed reports what the policies have against a file of the page
-// from u. It runs on any goroutine.
-func (p *Page) subresourceAllowed(from fetchFrom, dest string, u *url.URL, redirected bool) error {
+// from u; first is where it was asked for, if a redirect led to u. It runs on any
+// goroutine.
+func (p *Page) subresourceAllowed(from fetchFrom, dest string, u, first *url.URL) error {
 	if p == nil || len(from.csp) == 0 {
 		return nil
 	}
@@ -162,13 +163,13 @@ func (p *Page) subresourceAllowed(from fetchFrom, dest string, u *url.URL, redir
 	case "object", "embed":
 		directive = "object-src"
 	}
-	return p.allowed(from.csp, fetch.CSPUse{Directive: directive, URL: u, Redirected: redirected,
+	return p.allowed(from.csp, fetch.CSPUse{Directive: directive, URL: u, Redirected: first != nil, First: first,
 		Nonce: from.nonce, Integrity: from.integrity, Dynamic: from.dynamic})
 }
 
 // connectAllowed is the same for what a script asks for.
-func (p *Page) connectAllowed(policies fetch.CSPs, u *url.URL, redirected bool) error {
-	return p.allowed(policies, fetch.CSPUse{Directive: "connect-src", URL: u, Redirected: redirected})
+func (p *Page) connectAllowed(policies fetch.CSPs, u, first *url.URL) error {
+	return p.allowed(policies, fetch.CSPUse{Directive: "connect-src", URL: u, Redirected: first != nil, First: first})
 }
 
 // madeByScript is the name of the scripts in elements that a script made.

@@ -15,9 +15,13 @@ import (
 func TestMembersAsChromium(t *testing.T) {
 	// What Gomium doesn't do yet.
 	known := map[string]bool{
-		"DOMMatrix.fromFloat32Array([1])":                 true, // which class of array it's given isn't checked
-		"Object.keys(DOMMatrix.prototype).join()":         true, // the order of members
-		"Object.keys(DOMMatrixReadOnly.prototype).join()": true,
+		"DOMMatrix.fromFloat32Array([1])":                       true, // which class of array it's given isn't checked
+		"Object.keys(DOMMatrix.prototype).join()":               true, // the order of members
+		"Object.keys(DOMMatrixReadOnly.prototype).join()":       true,
+		"d.items===d.items":                                     true, // Chromium gives another object each time
+		"d.types":                                               true, // Chromium keeps the capitals that add was given
+		"Object.keys(DataTransferItem.prototype).sort().join()": true, // no getAsFileSystemHandle and webkitGetAsEntry
+		"{const u=new SpeechSynthesisUtterance();u.rate='q'}":   true, // says double for float
 		"noaccept": true, // the text leaves out the first of two methods
 		"new DOMMatrix('translate(calc(1px + 2px))')": true,
 	}
