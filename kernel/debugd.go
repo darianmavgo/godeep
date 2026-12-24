@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"image"
-	"image/color"
 	"image/jpeg"
 	"io/fs"
 	"net"
@@ -357,32 +356,7 @@ func (d *DebugRecorder) captureFrame() ([]byte, bool) {
 	}
 	d.lastHash = sum
 
-	// Downscale to max 1280px wide with a 2x2 box filter so small terminal text
-	// stays crisp on 4K displays.
-	outW, outH := size.X, size.Y
-	if outW > 1280 {
-		outH = max(1, size.Y*1280/size.X)
-		outW = 1280
-	}
-	img := image.NewRGBA(image.Rect(0, 0, outW, outH))
-	for y := 0; y < outH; y++ {
-		sy0 := (y * size.Y) / outH
-		sy1 := min(size.Y-1, sy0+1)
-		srow0 := pix[sy0*stride:]
-		srow1 := pix[sy1*stride:]
-		for x := 0; x < outW; x++ {
-			sx0 := (x * size.X) / outW
-			sx1 := min(size.X-1, sx0+1)
-			p00 := srow0[4*sx0 : 4*sx0+4]
-			p10 := srow0[4*sx1 : 4*sx1+4]
-			p01 := srow1[4*sx0 : 4*sx0+4]
-			p11 := srow1[4*sx1 : 4*sx1+4]
-			r := uint8((uint32(p00[2]) + uint32(p10[2]) + uint32(p01[2]) + uint32(p11[2])) >> 2)
-			g := uint8((uint32(p00[1]) + uint32(p10[1]) + uint32(p01[1]) + uint32(p11[1])) >> 2)
-			b := uint8((uint32(p00[0]) + uint32(p10[0]) + uint32(p01[0]) + uint32(p11[0])) >> 2)
-			img.SetRGBA(x, y, color.RGBA{R: r, G: g, B: b, A: 0xff})
-		}
-	}
+	img := shrinkFrame(pix, stride, size, 1280)
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 82}); err != nil {
 		return nil, false

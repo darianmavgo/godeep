@@ -92,6 +92,7 @@ type Run struct {
 	Face       *skia.Face
 	Color      color.NRGBA
 	Shadows    []css.BoxShadow
+	Emphasis   *css.Emphasis // the marks at its letters, nil if there are none
 	Img        image.Image
 	ImgW, ImgH float64
 	Y          float64    // the top of a picture
@@ -212,6 +213,8 @@ type floatRect struct {
 	side string // "left" or "right"
 	x, y float64
 	w, h float64
+	// shape is what lines go along, nil if that is the whole rectangle.
+	shape *floatShape
 }
 
 type engine struct {
@@ -268,6 +271,16 @@ func isQuirksDoc(doc *dom.Node) bool {
 }
 
 func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {
+	return e.boundsAt(y, h, left, right, false)
+}
+
+// lineBoundsAt is floatBoundsAt for a line, which goes along the shapes of
+// floats.
+func (e *engine) lineBoundsAt(y, h, left, right float64) (float64, float64) {
+	return e.boundsAt(y, h, left, right, true)
+}
+
+func (e *engine) boundsAt(y, h, left, right float64, line bool) (float64, float64) {
 	if len(e.floats) == 0 {
 		return left, right
 	}
@@ -278,6 +291,17 @@ func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {
 	for _, f := range e.floats {
 		if f.y+f.h <= y+0.01 || f.y >= y+h-0.01 {
 			continue
+		}
+		if line && f.shape != nil {
+			from, to, ok := f.shape.between(y-f.y, y+h-f.y)
+			if !ok {
+				continue
+			}
+			if f.side == "left" {
+				f.w = min(f.w, to)
+			} else {
+				f.x = max(f.x, f.x+from)
+			}
 		}
 		if f.side == "left" {
 			if f.x+f.w > availL {
@@ -308,6 +332,10 @@ func (e *engine) nextFloatClearY(y float64, side string) float64 {
 }
 
 func (e *engine) nextFloatStepY(y, h float64) (float64, bool) {
+	return e.stepY(y, h, false)
+}
+
+func (e *engine) stepY(y, h float64, line bool) (float64, bool) {
 	if h < 1 {
 		h = 1
 	}
@@ -315,6 +343,9 @@ func (e *engine) nextFloatStepY(y, h float64) (float64, bool) {
 	found := false
 	for _, f := range e.floats {
 		if f.y+f.h > y+0.01 && f.y < y+h-0.01 {
+			if line && f.shape != nil {
+				return min(best, y+1), true // there may be room soon
+			}
 			if f.y+f.h < best {
 				best = f.y + f.h
 				found = true
@@ -2110,20 +2141,27 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	padR, _ := css.Resolve(st.Padding[1], st.FontSize, cbW)
 	marR, _ := css.Resolve(st.Margin[1], st.FontSize, cbW)
 	// The margin is around the element, so it belongs to the parent's box.
-	gap := func(w float64, n *dom.Node) {
-		if w == 0 {
+	gap := func(w float64, n *dom.Node, clone int8) {
+		if w == 0 && clone == 0 {
 			return
 		}
 		face := e.styleFace(st)
-		a := atom{kind: atomGap, st: st, face: face, advance: w, node: n}
+		a := atom{kind: atomGap, st: st, face: face, advance: w, node: n, clone: clone}
+		if clone > 0 {
+			a.tail = padR + st.BorderWidth[1]
+		}
 		if !forMeasure && !e.quirks {
 			a.upright = e.standing(n)
 		}
 		*out = append(*out, a)
 	}
 	first := len(*out)
-	gap(marL, parent(n))
-	gap(padL+st.BorderWidth[3], n)
+	clone := int8(0)
+	if st.Cloned && padL+padR+st.BorderWidth[1]+st.BorderWidth[3] > 0 {
+		clone = 1
+	}
+	gap(marL, parent(n), 0)
+	gap(padL+st.BorderWidth[3], n, clone)
 	before := len(*out)
 	inside := e.inside
 	if holdsAbsolute(st) {
@@ -2133,8 +2171,8 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		e.collectOne(c, cbW, cbH, forMeasure, out)
 	}
 	e.inside = inside
-	gap(padR+st.BorderWidth[1], n)
-	gap(marR, parent(n))
+	gap(padR+st.BorderWidth[1], n, -clone)
+	gap(marR, parent(n), 0)
 	if len(*out) == before && before == first && !forMeasure && !e.quirks { // it has a place, though there is nothing in it
 		*out = append(*out, atom{kind: atomGap, st: st, face: e.styleFace(st), node: n, upright: e.standing(n)})
 	}

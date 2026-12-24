@@ -43,6 +43,7 @@ type Rule struct {
 	frames *keyframes       // of a @keyframes rule, which has no selector
 	prop   string           // that a @property rule is about
 	reg    Property         // what it says
+	count  *numeral         // of a @counter-style rule
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -162,6 +163,13 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule, parse 
 	case "property":
 		if name, p, ok := parseProperty(prelude, body); ok {
 			*rules = append(*rules, Rule{Origin: origin, prop: name, reg: p})
+		}
+	case "counter-style":
+		if name := numeralName(strings.TrimSpace(prelude)); name != "" && !fixedNumerals[name] && !strings.ContainsAny(name, " \t\"'") {
+			if n := parseNumeral(body, numeralName); n != nil {
+				n.name = name
+				*rules = append(*rules, Rule{Origin: origin, count: n})
+			}
 		}
 	case "supports":
 		if Supports == nil || Supports(prelude) {
@@ -786,7 +794,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"font-size", "font-weight", "font-style", "font-family",
 		"border-image-source", "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat",
 		"perspective", "perspective-origin", "transform-style", "backface-visibility",
-		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last",
+		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last", "shape-outside", "shape-margin", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "box-decoration-break",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
@@ -994,6 +1002,8 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			}
 			emit(borderImageNames[i], v, imp, order, out)
 		}
+	case "text-emphasis":
+		expandEmphasis(val, imp, order, out)
 	case "column-rule":
 		names := restLines[prop]
 		for i, v := range lineParts(val) {

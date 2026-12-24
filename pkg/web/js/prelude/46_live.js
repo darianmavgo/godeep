@@ -11,6 +11,7 @@
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
   const { b64ToBytes, bytesToB64, idl, badArgs } = _int.__tools;
   delete _int.__tools;
+  _int.__fileTools = { b64ToBytes, bytesToB64 }; // for 49_files.js
   const { EventTarget, Event, MessageEvent, CloseEvent, DOMException, URL, Blob, AbortSignal } = g;
   const baseURL = () => (g.document ? g.document.baseURI : g.location.href);
   const fire = (t, ev) => _int.__dispatchTo(t, ev);
