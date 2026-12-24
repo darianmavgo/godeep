@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-701 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+703 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1035,6 +1035,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Scripts across iframes, and document.write | 2026-12-23 20:52 |  | 2026-12-23 21:29 | Mac, d7d2374c: a page changes and reads a srcdoc frame, and document.write into a new frame shows text and runs its script (webterm, page from http). Left: from a page opened as a local file the same script does nothing. |
 | Sound of videos in pages | 2026-12-23 18:18 |  | 2026-12-23 18:28 | selftest TestPageSound on the Mac: four beeps of a page video heard 59 ms after their pictures. Closed, replaced and muted videos let go of the speakers, which they held with silence so that the next video had none; failures are shown in the page's console; pictures wait for the speakers' 128 ms. Left: YouTube itself by ear on the Mac |
 | Streamed WebM (MediaSource) | 2026-12-23 20:42 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles streams a VP9 and Opus WebM, plays it and seeks. Not tried on YouTube. |
+| Tab through frames | 2026-12-24 03:29 | n/a |  | Tab goes into a frame, through it and out again in both directions, as in Chrome on a test page; it never came out before. Not tried on the Mac. Left: focus() called inside a frame that hasn't the focus |
 | Video and audio files in the page | 2026-12-23 19:13 |  | 2026-12-23 19:28 | On the Mac selftest TestPageFiles passes (1080p60 film: 80 to 86 pictures, 7 left out), and a web MP4 and MP3 play, pause and seek in the page. <video src> and <audio src> play in the page from web and local pages in place of the separate player: MP4, MP3 and WebM (VP9 or AV1), read in 1 MB parts so films of any length start and seek at once; a failed file goes back to the play button and says why in the console; scripts can't fetch file URLs, as in Chromium. WAV and Vorbis have their own row |
 | Video drawn on several cores | 2026-12-23 23:08 |  |  | Each picture is drawn in strips on up to 6 cores, straight to the page's pixel order; a new one has only the video painted again, also one in a line of text; no pictures left out at the start; 1080p to 2560x1440 took 28 ms on the PC and now takes 5; not measured on the Mac |
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
@@ -1147,6 +1148,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Calls on what isn't a node | 2026-12-24 03:29 | n/a |  | They throw a TypeError as in Chrome instead of a nil pointer error from Go; new Document() works, and Node's mutators work on a frame's nodes. Reddit logs that error from a Lit element's updated(); whether this was its case isn't known, as Reddit isn't loaded by machine. Left: putting a frame's node into the page around it |
 | Canvas 2D pixel buffer & W3C BOM standards | 2026-12-21 20:50 |  |  | Real Go RGBA pixel-backed Canvas 2D (fillRect/strokeRect/paths/fillText/getImageData/putImageData/toDataURL PNG+JPEG/measureText), W3C performance User Timing, Screen/VisualViewport, Navigator.prototype, MediaQueryList, detached img.src fetch; verified by go test -count=3 |
 | Canvas2D bitmap sync, SVG Path2D, Porter-Duff composite ops, and FontFaceSet.load | 2026-12-22 11:04 |  |  | Fixed Facebook QR code rendering: synced __canvas2d/WebGL bitmaps to Page.Replaced (canvasSync), parsed SVG path strings in new Path2D(d), implemented Porter-Duff globalCompositeOperation (source-in/destination-in/destination-over/destination-out/source-atop/copy), and made document.fonts.load resolve with a loaded FontFace; verified live on facebook.com and 20x with TestCanvas2DPath2DSVGAndCompositeOps |
 | Cheaper DOM searches and observer checks | 2026-12-22 20:47 |  |  | Corrects the figures in 8b6560a4, which came from one run before and two after: over five alternating runs of each build, a YouTube results page keeps the page thread busy for 12.7 s on average (11.1 to 13.9) instead of 15.9 s (14.9 to 18.4) on this PC. Left: script call overhead and garbage collection. Not run on Parallels or the Mac |
