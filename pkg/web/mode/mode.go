@@ -333,3 +333,13 @@ func (t *Table) Rows() (out []Row, err error) {
 	}
 	return out, nil
 }
+
+// With is m with another value for key.
+func (m *Mode) With(key, value string) *Mode {
+	if m == nil {
+		m = Chromium()
+	}
+	c := &Mode{Info: m.Info, values: maps.Clone(m.values)}
+	c.values[key] = value
+	return c
+}

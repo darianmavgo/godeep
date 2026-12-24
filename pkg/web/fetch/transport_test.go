@@ -84,4 +84,3 @@ func TestTransportBuffersAndRetry(t *testing.T) {
 		t.Fatalf("timeouts = tls:%v hdr:%v", tr.TLSHandshakeTimeout, tr.ResponseHeaderTimeout)
 	}
 }
-
