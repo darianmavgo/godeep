@@ -166,3 +166,15 @@ func (b *Box) MediaPartAt(x, y float64) (kind string, along float64) {
 	}
 	return "", 0
 }
+
+// ControlsTop is where the buttons of a video begin that is w wide and h high:
+// its subtitles stay above them.
+func (b *Box) ControlsTop(w, h float64) float64 {
+	top := h
+	for _, m := range b.MediaParts(w, h) {
+		if m.Kind != "time" {
+			top = min(top, m.Y)
+		}
+	}
+	return top
+}

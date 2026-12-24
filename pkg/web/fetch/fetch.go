@@ -345,6 +345,15 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		}
 
+		// Browsers tell only secure sites, and this computer, how they ask.
+		if r2.URL.Scheme == "http" && !isLoopbackHost(r2.URL.Hostname()) {
+			for k := range r2.Header {
+				if strings.HasPrefix(k, "Sec-Fetch-") {
+					delete(r2.Header, k)
+				}
+			}
+		}
+
 		if meta.crossing != nil {
 			if err := meta.crossing.asks(r2); err != nil {
 				return nil, err

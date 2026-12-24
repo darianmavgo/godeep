@@ -140,6 +140,7 @@
       if (v === "disabled") for (const c of p.cues) priv.get(c).active = false;
       if (p.el) told(p.el, "change");
       if (p.node) begin(p.node);
+      kit.redraw(p.el);
       march(p.el);
     }
     get cues() { const p = track(this); return p.mode === "disabled" ? null : p.list; }
@@ -450,6 +451,26 @@
     return root;
   };
 
+  // place works out where a cue shows (WebVTT, "apply WebVTT cue settings").
+  // Vertical text and regions aren't done: it shows as the others do.
+  const place = (q, line) => {
+    const at = { start: 0, left: 0, center: 0.5, end: 1, right: 1 }[q.align];
+    const pos = q.position === "auto" ? at * 100 : q.position;
+    const by = { "line-left": 0, center: 0.5, "line-right": 1 }[q.positionAlign] ?? at;
+    const width = Math.min(q.size, by === 0 ? 100 - pos : by === 1 ? pos : 2 * Math.min(pos, 100 - pos));
+    if (q.line !== "auto") line = q.snap ? q.line : q.line < 0 || q.line > 100 ? 100 : q.line;
+    else if (!q.snap) line = 100;
+    const text = [];
+    const walk = (n, b, i, u) => {
+      for (n = n.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 3) { if (n.data) text.push({ Text: n.data, Bold: b, Italic: i, Underline: u }); }
+        else if (n.nodeType === 1) walk(n, b || n.localName === "b", i || n.localName === "i", u || n.localName === "u");
+      }
+    };
+    walk(fragment(q.text), false, false, false);
+    return { Text: text, Snap: q.snap, Line: line, Left: pos - by * width, Width: width, Align: at };
+  };
+
   // ---- What elements have ---------------------------------------------------
   const M = HTMLMediaElement.prototype;
   const mine = (el) => { if (!(el instanceof HTMLMediaElement)) throw new TypeError("Illegal invocation"); return el; };
@@ -472,11 +493,17 @@
     from(el, at) { const m = media.get(el); if (m) { m.began = true; m.seeks = Number.isNaN(m.at) || at; step(el, m); } },
     // Nothing plays any more.
     end(el) { const m = media.get(el); if (m) { m.began = false; m.at = NaN; step(el, m); } },
-    // The text that shows now, from the bottom up: [text, line, position, align].
+    // The subtitles that show now, as dom.Cue has them, in JSON.
     shown(el) {
       const out = [], m = media.get(el);
-      if (m) for (const t of m.all()) if (t.mode === "showing" && (t.kind === "subtitles" || t.kind === "captions")) for (const c of priv.get(t).cues) if (priv.get(c).active) out.push(c);
-      return out;
+      let nth = 0; // of the tracks that show
+      if (m) for (const t of m.all()) {
+        const p = priv.get(t);
+        if (p.mode !== "showing" || !["subtitles", "captions"].includes(t.kind)) continue;
+        nth++;
+        for (const c of p.cues) if (priv.get(c).active && priv.get(c).text) out.push(place(priv.get(c), -nth));
+      }
+      return JSON.stringify(out);
     },
   };
 })

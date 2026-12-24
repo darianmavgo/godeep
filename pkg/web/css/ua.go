@@ -62,6 +62,7 @@ progress, meter { display: inline-block; box-sizing: border-box; height: 1em; wi
 meter { width: 5em; }
 fieldset { margin: 0 2px; border: 2px groove threedface; padding: 0.35em 0.75em 0.625em; }
 legend { padding: 0 2px; }
+video { object-fit: contain; }
 mark { background-color: #ffff00; color: #000000; }
 dialog:not([open]), [popover]:where(:not(:popover-open)) { display: none; }
 dialog[open], [popover]:popover-open { display: block; }

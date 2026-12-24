@@ -35,9 +35,10 @@ type Box struct {
 	end         margins     // those at the bottom of what is in it, which stick out of it
 	abs         []*absChild // the elements out of the flow that are placed in it
 	CaretX      float64
-	Button      float64    // how wide the button of a file field is
-	MediaFace   *skia.Face // of the time in the controls of a video or sound
-	Legend      *Box       // the one in the top border of a fieldset
+	Button      float64     // how wide the button of a file field is
+	MediaFace   *skia.Face  // of the time in the controls of a video or sound
+	CueFonts    *skia.Fonts // a video's, for its subtitles
+	Legend      *Box        // the one in the top border of a fieldset
 	CaretY      float64
 	CaretH      float64
 	Caption     [2]float64 // how much of the top and the bottom is a table's captions, which its background and border leave out
@@ -593,6 +594,9 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		b.Image = repl
 		if HasControls(n) {
 			b.MediaFace = e.fonts.Face("Arial", 14, 400, false)
+		}
+		if n.Tag == "video" {
+			b.CueFonts = e.fonts
 		}
 		if st.Position != "absolute" && st.Position != "fixed" && transformed(st) {
 			b.moved[0], b.moved[1] = b.turn(st)
@@ -2117,7 +2121,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			}
 		}
 		m := resolveSides(st.Margin, st.FontSize, cbW)
-		framedPicture = framed(st) || HasControls(n) || n.State&dom.Broken != 0
+		framedPicture = framed(st) || HasControls(n) || n.Tag == "video" || n.State&dom.Broken != 0
 		if !framedPicture {
 			a := atom{kind: atomImage, st: st, img: img, w: m[3] + w + m[1], h: h, margin: m, node: n, wrap: e.wraps(n)}
 			if !forMeasure {
