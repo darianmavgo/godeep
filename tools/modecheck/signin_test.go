@@ -37,9 +37,12 @@ import (
 //	go test -tags signin -v -count=1 -run TestSignInHere ./tools/modecheck    a site on this computer
 //	go test -tags signin -v -count=1 -run TestSignInLive ./tools/modecheck    practice sites on the internet
 //	    -args -look    only opens their sign-in pages, and types nothing
+//	go test -tags signin -v -count=1 -timeout 20m -run TestSignInGitHub ./tools/modecheck -args -github
+//	    an account at GitHub made for this, from godeep.db: go run ./tools/modecheck -account https://github.com
 var (
-	look = flag.Bool("look", false, "open the sign-in pages, and type nothing")
-	save = flag.String("save", "", "the folder for the captures (default: a new one in ../godeep-private/captures)")
+	look   = flag.Bool("look", false, "open the sign-in pages, and type nothing")
+	save   = flag.String("save", "", "the folder for the captures (default: a new one in ../godeep-private/captures)")
+	gitHub = flag.Bool("github", false, "TestSignInGitHub may sign in, once with each browser")
 )
 
 // signIn is a site with a form. The names and passwords of the live ones are
@@ -50,6 +53,9 @@ type signIn struct {
 	as, secret             string
 	inside                 string // text of the page behind the form
 	again                  string // a page that shows whether the sign-in holds; "": none does
+	signedIn               string // a script that says "yes" behind the form, instead of inside
+	refused                string // a script that says "yes" if the site turned the sign-in down
+	window                 bool   // Chromium in a window; and if the site wants more, a person does it there
 }
 
 var practice = []signIn{
@@ -83,6 +89,45 @@ func TestSignInLive(t *testing.T) {
 	t.Log("the captures go into", dir)
 }
 
+// TestSignInGitHub signs in at GitHub with the account that godeep.db has for it.
+// What GitHub may want besides, such as a code, a person types in the window;
+// nothing here answers it. The captures have the password. What the test prints
+// has neither that nor the name.
+func TestSignInGitHub(t *testing.T) {
+	if !*gitHub {
+		t.Skip("signs in at a real site: only with -args -github")
+	}
+	const site = "https://github.com"
+	st, err := hostSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := st.WebSecretList(t.Context(), site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l) != 1 {
+		t.Fatalf("godeep.db has %d accounts for %s, and the test takes one: go run ./tools/modecheck -account %s", len(l), site, site)
+	}
+	c, ok, err := st.WebSecretGet(t.Context(), site, l[0].Username)
+	if err != nil || !ok {
+		t.Fatalf("the password for %s can't be read: %v", site, err)
+	}
+	dir := *save
+	if dir == "" {
+		private := filepath.Join("..", "..", "..", "godeep-private")
+		if _, err := os.Stat(private); err != nil {
+			t.Fatalf("no %s for the captures", private)
+		}
+		dir = newFolder(t, filepath.Join(private, "captures", time.Now().Format("2006-01-02-")+"github-sign-in"))
+	}
+	signInBoth(t, signIn{name: "github", start: site + "/login", user: "#login_field", password: "#password", button: "input[type=submit][name=commit]",
+		as: c.Username, secret: c.Password, window: true,
+		signedIn: "document.querySelector('meta[name=user-login]')?.content ? 'yes' : 'no'",
+		refused:  "location.pathname == '/session' && document.querySelector('.flash-error') ? 'yes' : 'no'"}, dir, nil, nil)
+	t.Log("the captures are in", dir)
+}
+
 func newFolder(t *testing.T, path string) string {
 	for i := 1; ; i++ {
 		p := path
@@ -101,7 +146,13 @@ func newFolder(t *testing.T, path string) string {
 
 // TestSignInHere is the same with a site of this test: a form with a token, a
 // cookie and a redirect.
-func TestSignInHere(t *testing.T) {
+func TestSignInHere(t *testing.T) { signInHere(t, false) }
+
+// TestSignInHerePerson has a site that wants something more after the form, and
+// both browsers in a window for it. The site gets it by itself in a while.
+func TestSignInHerePerson(t *testing.T) { signInHere(t, true) }
+
+func signInHere(t *testing.T, more bool) {
 	token, held, secret := rand.Text(), rand.Text(), rand.Text()
 	srv, err := newServer(newRecord())
 	if err != nil {
@@ -118,9 +169,15 @@ func TestSignInHere(t *testing.T) {
 		case "POST /login":
 			f, _ := url.ParseQuery(string(q.Body))
 			if f.Get("token") == token && f.Get("username") == "someone" && f.Get("password") == secret && strings.Contains(q.cookies(), "visit="+token) {
-				return Answer{302, []Header{{"Location", "/inside"}, {"Set-Cookie", "session=" + held + "; HttpOnly; Secure; Path=/"}}, ""}
+				next := "/inside"
+				if more {
+					next = "/more"
+				}
+				return Answer{302, []Header{{"Location", next}, {"Set-Cookie", "session=" + held + "; HttpOnly; Secure; Path=/"}}, ""}
 			}
 			return Answer{403, []Header{html}, "<!doctype html><p>Wrong"}
+		case "GET /more":
+			return Answer{200, []Header{html}, "<!doctype html><title>More</title><p>One moment<script>setTimeout(()=>location='/inside',6000)</script>"}
 		case "GET /inside":
 			if strings.Contains(q.cookies(), "session="+held) {
 				return Answer{200, []Header{html}, "<!doctype html><title>Inside</title><h1>Welcome inside</h1>"}
@@ -139,8 +196,12 @@ func TestSignInHere(t *testing.T) {
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(cert.Leaf)
-	signInBoth(t, signIn{name: "here", start: "https://localhost/login", user: "#username", password: "#password", button: "button[type=submit]",
-		as: "someone", secret: secret, inside: "Welcome inside", again: "https://localhost/inside"}, dir, map[string]string{"localhost": srv.TLS.Addr().String()}, pool)
+	s := signIn{name: "here", start: "https://localhost/login", user: "#username", password: "#password", button: "button[type=submit]",
+		as: "someone", secret: secret, inside: "Welcome inside", again: "https://localhost/inside"}
+	if more {
+		s.window, s.signedIn, s.refused = true, "location.pathname=='/inside'?'yes':'no'", "'no'"
+	}
+	signInBoth(t, s, dir, map[string]string{"localhost": srv.TLS.Addr().String()}, pool)
 }
 
 func (s *Seen) cookies() string { // HTTP/2 may send them in several headers
@@ -161,10 +222,15 @@ type driver interface {
 	wait(d time.Duration)
 	eval(ctx context.Context, script string) (string, error)
 	picture(ctx context.Context, path string) error
+	person(ctx context.Context, done func() bool) error // lets a person go on until done
 }
 
 func signInBoth(t *testing.T, s signIn, dir string, route map[string]string, roots *x509.CertPool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	limit := 4 * time.Minute
+	if s.window { // a person can be part of it
+		limit = 16 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	as, err := mode.Builtin().Mode("chromium162", mode.Platform())
 	if err != nil {
@@ -180,7 +246,7 @@ func signInBoth(t *testing.T, s signIn, dir string, route map[string]string, roo
 		var keys []byte
 		run := func(b driver) error { return signInWith(ctx, t, b, name, s, tap, at) }
 		if i == 0 {
-			keys, err = withChromium(ctx, as, tap, roots != nil, at, run)
+			keys, err = withChromium(ctx, as, tap, roots != nil, s.window, at, run)
 		} else {
 			keys, err = withGomium(ctx, tap, roots, at, run)
 		}
@@ -197,10 +263,20 @@ func signInBoth(t *testing.T, s signIn, dir string, route map[string]string, roo
 		}
 	}
 	text := compareTraffic(seen[0], seen[1])
+	for what, v := range map[string]string{"(password)": s.secret, "(name)": s.as} { // for messages; the captures have them
+		if s.window {
+			text = strings.NewReplacer(v, what, url.QueryEscape(v), what).Replace(text)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(dir, "differences.txt"), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Log("\n" + text)
+	if s.window { // of a person's page not even addresses are printed
+		lines := strings.Split(strings.TrimSpace(text), "\n")
+		t.Log(lines[0], lines[len(lines)-1])
+	} else {
+		t.Log("\n" + text)
+	}
 	if roots != nil { // of our own site it is known what has to be seen
 		for i, tr := range seen {
 			var got []string
@@ -210,6 +286,9 @@ func signInBoth(t *testing.T, s signIn, dir string, route map[string]string, roo
 				}
 			}
 			want := []string{"GET https://localhost/login 200", "POST https://localhost/login 302", "GET https://localhost/inside 200", "GET https://localhost/inside 200"}
+			if s.window {
+				want = slices.Insert(want, 2, "GET https://localhost/more 200")
+			}
 			if *look {
 				want = want[:1]
 			}
@@ -230,7 +309,18 @@ func signInWith(ctx context.Context, t *testing.T, b driver, name string, s sign
 			}
 		}
 	}
+	says := func(script string) bool {
+		v, err := b.eval(ctx, script)
+		return err == nil && v == "yes"
+	}
 	inside := func(when string) error {
+		if s.signedIn != "" {
+			if !says(s.signedIn) {
+				return fmt.Errorf("%s: not signed in", when)
+			}
+			t.Logf("%s: %s: signed in", name, when)
+			return nil
+		}
 		page, err := b.eval(ctx, "location.href+'\\n'+document.body.innerText")
 		if err != nil {
 			return err
@@ -267,6 +357,20 @@ func signInWith(ctx context.Context, t *testing.T, b driver, name string, s sign
 		return err
 	}
 	quiet()
+	if s.window && !says(s.signedIn) {
+		_ = b.picture(ctx, filepath.Join(dir, "2-asked.png"))
+		if says(s.refused) {
+			return errors.New("the site refused the name or the password; not tried again")
+		}
+		fmt.Printf("\n%s: the site wants something more. Do it in that browser's window; the test goes on by itself when you are signed in (5 minutes at most).\n\n", name)
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		err := b.person(ctx, func() bool { return says(s.signedIn) })
+		cancel()
+		if err != nil {
+			return fmt.Errorf("the site wanted something more, and the sign-in didn't get through: %w", err)
+		}
+		quiet()
+	}
 	if err := errors.Join(b.picture(ctx, filepath.Join(dir, "2-after.png")), inside("after the form")); err != nil || s.again == "" {
 		return err
 	}
@@ -329,7 +433,7 @@ func (g inGomium) eval(_ context.Context, script string) (string, error) {
 
 type inChromium struct{ d *devtools }
 
-func withChromium(ctx context.Context, as *mode.Mode, tap *wiretap.Tap, ownSite bool, dir string, run func(driver) error) ([]byte, error) {
+func withChromium(ctx context.Context, as *mode.Mode, tap *wiretap.Tap, ownSite, window bool, dir string, run func(driver) error) ([]byte, error) {
 	program, err := webref.FindFor(as)
 	if err != nil {
 		return nil, err
@@ -345,11 +449,14 @@ func withChromium(ctx context.Context, as *mode.Mode, tap *wiretap.Tap, ownSite 
 	}
 	defer stop()
 	file := func(name string) string { return filepath.Join(dir, name) }
-	args := []string{"--headless=new", "--mute-audio", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--window-size=1280,800",
+	args := []string{"--mute-audio", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--window-size=1280,800",
 		"--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-quic", "--disable-features=PasswordLeakDetection", // not even a made-up password is looked up at Google
 		"--remote-debugging-port=0",
 		"--host-resolver-rules=MAP * " + at, "--ssl-key-log-file=" + file("keys.log"),
 		"--log-net-log=" + file("net.json"), "--net-log-capture-mode=Everything"}
+	if !window {
+		args = append(args, "--headless=new")
+	}
 	if ownSite {
 		cert, err := theCert()
 		if err != nil {
