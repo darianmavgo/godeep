@@ -59,6 +59,9 @@ type Options struct {
 	// BindWebRTC, when set, is invoked whenever JS creates an RTCPeerConnection
 	// so the host can attach a live hardware MediaBridge to it.
 	BindWebRTC func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	// Media is the machine's cameras and microphones, which pages may use once the
+	// person allows it; nil: there are none.
+	Media content.MediaProvider
 	// Sound plays the sound of <video> and <audio>; nil leaves them silent.
 	Sound content.SoundFunc
 	// SoundDelay is how long after Sound takes a sample it is heard.
@@ -74,6 +77,8 @@ type Options struct {
 	// Fullscreen gives the window the whole screen for a page that asks; nil
 	// leaves such a page with the whole window.
 	Fullscreen *Fullscreen
+	// Frame makes the tab strip the window's title bar; nil when it has another.
+	Frame *Frame
 	// MediaLog is told the steps of the pages' playback: no names or addresses.
 	MediaLog func(string)
 	// OnClosed, when set, is called when the window has closed, until ctx ends.
@@ -98,7 +103,7 @@ type Fullscreen struct {
 // palette is what the window is painted in (pick, in chrome.go).
 type palette struct {
 	light                                        bool
-	page, bar, strip, field, chip                color.NRGBA
+	page, bar, strip, stripIdle, field, chip     color.NRGBA
 	ink, icon, dim, off                          color.NRGBA // text, buttons, details, a button that does nothing now
 	rule, ruleStrong, head, chosen, accent, link color.NRGBA
 	code                                         color.NRGBA
@@ -120,6 +125,10 @@ var (
 // Tab is one tab's state: its page, history and loads.
 type Tab struct {
 	icon tabIcon
+
+	viewY    int // where in the window the page begins
+	viewSize image.Point
+
 	win  *Window
 	seat *content.Window // the tab as scripts of others know it
 	th   *material.Theme
@@ -132,6 +141,7 @@ type Tab struct {
 	cancel   context.CancelFunc // ends the running load, or the page shown
 	leave    context.CancelFunc // ends the page shown while the next one loads
 	stopLoad context.CancelFunc // the stop button's: ends the load, not the page
+	hung     hungPage
 	seq      int
 	pages    chan loaded
 	comes    string // what navigate is for: Options.Visit
@@ -146,6 +156,7 @@ type Tab struct {
 	bar                 widget.Editor
 	address             string                   // what the bar shows, unless something is typed in it
 	typed               bool                     // the person has changed the bar and pressed neither Enter nor Escape
+	typedAt             time.Time                // when that began
 	byPage              bool                     // the page sends the tab on, and not the person
 	from                *content.Referral        // the page that leads to where navigate goes next
 	froms               map[int]content.Referral // of the places in history
@@ -163,13 +174,18 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
+	departs             *departure // waits for what the page says to it
+	agreed              bool       // the page has let the tab go
 
 	web           webState
 	signIn        signInWatch
 	find          findState
 	devtools      devToolsState
 	ac            autocompleteState
+	asked         questions
+	info          siteInfo // what its site may use
 	downloadToast downloadToastState
+	downloads     downloadLimits
 	popups        popupBar
 	behind        atomic.Bool // another tab is shown
 	shownAt       time.Time   // when it was last the one shown
@@ -211,12 +227,12 @@ func newTab(win *Window, seat *content.Window) *Tab {
 	w.find.init()
 	w.devtools.init()
 	w.ac.init()
-	w.web.zoom = 1.0
 	return w
 }
 
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
+	w.tellGone()
 	w.seat.Closed()
 	w.arrives(nil)
 	w.stop()
@@ -304,9 +320,10 @@ func (w *Tab) navigate(target string, push bool) {
 		w.setAddress(w.address)
 		return
 	}
-	if w.noPage(target) || push && w.toFragment(target) {
+	if w.noPage(target) || push && w.toFragment(target) || !w.mayGo(w.comes == "reload", func() { w.navigate(target, push) }) {
 		return
 	}
+	by, engine := w.searchFrom(target), w.win.engine()
 	w.mark()
 	w.sentOn()
 	if to, done := w.startPageAction(target); done {
@@ -314,12 +331,19 @@ func (w *Tab) navigate(target string, push bool) {
 	} else if to != target {
 		target, push = to, push && to != HomeURL
 	}
+	cache := map[string]string{"reload": "no-cache", "back_forward": "force-cache"}[w.comes] // content.Options.Cache
 	if push && w.showsAt() && w.err == nil && w.web.url() == target {
 		push = false // the same page again takes its own place
+		if w.from == nil {
+			cache = "no-cache" // the user wants it again
+		}
 	}
 	prevBar := w.addressNow()
 	if push {
 		w.push(target, w.newDoc())
+	}
+	if w.from == nil && push {
+		w.downloads.clear()
 	}
 	past, visit := w.past(), w.comes
 	sentBy := w.referral(push)
@@ -334,8 +358,8 @@ func (w *Tab) navigate(target string, push bool) {
 	bms, hist := w.win.snapshotBrowserData()
 	w.opt.Go("gomium-load", func() {
 		view := w.awaitView(ctx)
-		view.past, view.visit = past, visit
-		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, view, bms, hist, seq, push)
+		view.past, view.visit, view.cache = past, visit, cache
+		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, by, engine, view, bms, hist, seq, push)
 		l := loaded{
 			seq:           seq,
 			target:        finalTarget,
@@ -362,6 +386,7 @@ func (w *Tab) navigate(target string, push bool) {
 // receive takes the pages that have come and the ends of their loads, and gives
 // the page to its load when that waits for it.
 func (w *Tab) receive() {
+	w.tellSaved()
 	for {
 		select {
 		case l := <-w.pages:
@@ -447,7 +472,9 @@ func (w *Tab) showPage(l loaded) {
 		return
 	}
 	w.before = nil
+	w.tellGone()
 	w.leavePage()
+	w.downloads.left()
 	w.usedPage()
 	w.keepPlace()
 	w.web.reset()
@@ -489,18 +516,30 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.keys(gtx)
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
+	w.viewY = 0
 	if w.web.full {
+		w.questionShown(gtx) // which ends the full screen
 		w.content(gtx)
 		return
 	}
+	above := func(bar layout.Widget) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			d := bar(gtx)
+			w.viewY += d.Size.Y
+			return d
+		})
+	}
+	w.viewY = gtx.Dp(stripH)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(w.topBar),
-		layout.Rigid(w.findBar),
+		above(w.topBar),
+		above(w.findBar),
 		layout.Flexed(1, w.content),
 		layout.Rigid(w.devToolsDrawer),
 		layout.Rigid(w.downloadToastBar),
 		layout.Rigid(w.popupsBar),
 	)
+	w.questionOverlay(gtx)
+	w.infoOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
 
@@ -520,6 +559,8 @@ func (w *Tab) command(gtx layout.Context, name key.Name) {
 		w.OpenFind(gtx)
 	case "R":
 		w.reload()
+	case "S":
+		w.savePage()
 	case "U":
 		w.viewSource()
 	case "I", key.NameF12:
@@ -546,6 +587,7 @@ func (w *Tab) commandFilters(inField bool) []event.Filter {
 		key.Filter{Name: "F", Required: key.ModShortcut},
 		key.Filter{Name: "R", Required: key.ModShortcut},
 		key.Filter{Name: "U", Required: key.ModShortcut},
+		key.Filter{Name: "S", Required: key.ModShortcut},
 		key.Filter{Name: "[", Required: key.ModShortcut},
 		key.Filter{Name: "]", Required: key.ModShortcut},
 		key.Filter{Name: "=", Required: key.ModShortcut, Optional: key.ModShift},
@@ -571,7 +613,7 @@ func (w *Tab) keys(gtx layout.Context) {
 	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
 	filters := w.commandFilters(inField)
 	// Escape in a focused page text field is the field's (it blurs it).
-	if !inField {
+	if !inField || w.asked.shown != nil || w.info.open {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
@@ -616,6 +658,16 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		switch e.Name {
 		case key.NameEscape:
+			if w.asked.shown != nil {
+				if !w.win.driven() {
+					w.answer("")
+				}
+				continue
+			}
+			if w.info.open {
+				w.info.open = false
+				continue
+			}
 			if w.web.away != nil { // only the page knows if it takes the key
 				w.takeBack(50 * time.Millisecond)
 			}
@@ -655,6 +707,9 @@ func (w *Tab) keys(gtx layout.Context) {
 			if w.bar.Text() == w.barWas {
 				break // setAddress, which the editor tells of as well
 			}
+			if !w.typed {
+				w.typedAt = time.Now()
+			}
 			w.typed = true
 			w.pasted()
 			w.updateAutocomplete()
@@ -663,8 +718,8 @@ func (w *Tab) keys(gtx layout.Context) {
 			if w.ac.open && w.ac.selected >= 0 && w.ac.selected < len(w.ac.items) {
 				dest = w.ac.items[w.ac.selected].URL
 			}
-			w.ac.dismiss()
 			w.navigate(dest, true)
+			w.ac.dismiss()
 			gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 		}
 	}
@@ -697,6 +752,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 }
 
 func (w *Tab) reload() {
+	w.downloads.clear()
 	if w.at < len(w.history) {
 		w.comes = "reload"
 		w.navigate(w.history[w.at], false)
@@ -729,12 +785,16 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	w.measured(gtx)
+	defer w.hungDialog(gtx)
 	switch {
+	case w.err == errHung:
+		w.awSnap(gtx)
 	case w.err != nil:
 		w.message(gtx, "Could not open it", w.err.Error())
 	case w.web.has():
 		w.webView(gtx)
 	}
+	w.viewSize = size
 	return layout.Dimensions{Size: size}
 }
 

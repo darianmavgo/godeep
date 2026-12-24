@@ -393,7 +393,7 @@
   const of = (el) => { let e = els.get(el); if (!e) els.set(el, (e = { ms: null, vol: 1, muted: null, rate: 1, usual: 1, plays: [], error: null, net: 0, wants: false, start: 0, src: "", gen: 0, run: 0, at: null, kids: false, waits: false, later: null, played: [], from: NaN })); return e; };
   const TIME = 0, PAUSED = 1, SEEKING = 2, ENDED = 3, READY = 4, DURATION = 5, W = 6, H = 7, SHOWN = 8, DROPPED = 9;
   const idle = [0, true, false, false, 0, NaN, 0, 0, 0, 0];
-  const state = (el) => { const e = els.get(el); return e && e.live ? media("state", idOf(el), []) : idle; };
+  const state = (el) => { const e = els.get(el); if (e && e.stream) return e.stream(); return e && e.live ? media("state", idOf(el), []) : idle; };
   const settle = (e, x) => { const l = e.plays; e.plays = []; for (const [ok, no] of l) x ? no(x) : ok(); };
   // tell queues an event, which the next load takes back.
   const tell = (el, type) => { const e = of(el), gen = e.gen; task(() => { if (e.gen === gen) { looks(el, e); fire(el, type); } }); };
@@ -445,7 +445,7 @@
 
   function close(el, e) {
     if (e.ms) { detach(e.ms); e.ms = null; }
-    e.live = e.far = false; e.run++;
+    e.live = e.far = false; e.run++; e.stream = null;
     media("close", idOf(el));
     texts.end(el);
   }
@@ -470,6 +470,28 @@
     looks(el, e);
     select(el, all);
   }
+  // stream shows what is captured (capture.go): it is there at once, has no end
+  // and can't be sought in. The picture is put in the element by its setter.
+  function stream(el, e, run) {
+    const all = el.srcObject.getTracks().filter((t) => t._source), video = el.srcObject.getVideoTracks().find((t) => t._source);
+    if (!all.length) { e.net = 0; free(e); return; }
+    const { width = 0, height = 0 } = video ? video.getSettings() : {}, began = performance.now();
+    const ended = () => !all.some((t) => t.readyState === "live");
+    let at = 0;
+    e.src = ""; e.net = 2;
+    tell(el, "loadstart");
+    e.stream = () => {
+      if (!ended()) at = (performance.now() - began) / 1000;
+      return [at, !e.wants, false, ended(), 4, Infinity, width, height, video ? media("captured", video._source) : 0, 0];
+    };
+    for (const t of all) t.addEventListener("ended", () => { if (e.run === run && ended()) tell(el, "ended"); });
+    for (const type of ["durationchange", ...(width ? ["resize"] : []), "loadedmetadata", "loadeddata", "canplay", "canplaythrough"]) tell(el, type);
+    free(e);
+    task(() => {
+      if (e.run !== run) return;
+      if (e.wants) { tell(el, "playing"); settle(e); } else if (el.hasAttribute("autoplay")) play(el).catch(() => {});
+    });
+  }
   // The page's load event waits until an element has something to show, or
   // can't, as in Chrome.
   const hold = (e) => { if (!e.holds) { e.holds = true; media("hold", 1); } };
@@ -485,7 +507,7 @@
       texts.sync(el);
       if (el.srcObject) {
         e.src = "";
-        if (!isHandle(el.srcObject)) { e.net = 0; free(e); return; }
+        if (!isHandle(el.srcObject)) { stream(el, e, run); return; }
         e.net = 2;
         tell(el, "loadstart");
         open(el, el.srcObject);
@@ -707,6 +729,7 @@
       task(say);
       playing.add(el);
     }
+    if (e.stream) { if (paused) tell(el, "playing"); return Promise.resolve(); }
     if (!paused && was[READY] > 2 && !e.plays.length && !e.due) return Promise.resolve();
     return new Promise((ok, no) => { e.plays.push([ok, no]); });
   }
@@ -960,6 +983,13 @@
     if (type[0] === "@") { far(el, type, msg); return; }
     if (type === "found") { find(); return; }
     if (type === "menu") { took(el, msg); return; }
+    if (type === "loop") { el.toggleAttribute("loop"); return "done"; }
+    if (type === "at") return String(el.currentTime);
+    if (type === "facts") {
+      const e = of(el);
+      const live = !!g.MediaStream && el.srcObject instanceof MediaStream || el.duration === Infinity && el.readyState > 0;
+      return JSON.stringify({ src: e.src, loop: el.loop, error: !!e.error, live, pipe: !!e.far || urls.has(e.src) || revoked.has(e.src), net: e.net, pictures: el instanceof HTMLVideoElement && el.videoWidth > 0 });
+    }
     if (type === "use") { use(el, msg); return; }
     if (type === "key") { pressed(el, msg); return; }
     if (type === "drag") { dragged(el, msg); return; }

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/pkg/web/v8"
@@ -51,6 +52,7 @@ type Console func(level, msg string)
 type Runtime struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
+	scripts scripts
 	clock   Clock
 	virtual *VirtualClock
 	console Console
@@ -67,12 +69,12 @@ type Runtime struct {
 	onPost   func()
 	pending  int // goroutine work in flight (fetches)
 
-	// Script run limit per task, to stop runaway loops.
+	// Script run limit per task, to stop runaway loops where nobody can; 0:
+	// none. The page is not told of it.
 	TaskTimeout time.Duration
 
 	hostFns  map[string]func(args []any) (any, error)
 	errs     []error
-	wasm     *wasmState
 	canvases *canvasHost
 	v8iso    *v8.Isolate
 	first    firstFunctions
@@ -103,6 +105,7 @@ type Runtime struct {
 
 // Options configure a Runtime.
 type Options struct {
+	Context context.Context // ends the scripts for good; nil: Close alone does
 	// OnPost, when it is set, is called after each Post, from its goroutine:
 	// the owner has a task to run.
 	OnPost  func()
@@ -113,7 +116,11 @@ type Options struct {
 
 // New starts a runtime backed by a fresh pure-Go V8 Isolate.
 func New(opt Options) (*Runtime, error) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx := opt.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(ctx)
 	r := &Runtime{
 		ctx:         ctx,
 		cancel:      cancel,
@@ -138,7 +145,6 @@ func New(opt Options) (*Runtime, error) {
 	}
 	r.initV8Host(cfg)
 	r.registerCore()
-	r.initWasmHost()
 	r.initCryptoHost()
 	r.initCSSOMHost()
 	r.initCanvasHost()
@@ -158,7 +164,7 @@ func (r *Runtime) Leave() {
 // Close cancels the runtime context, clears timers, and frees any WebAssembly runtime.
 func (r *Runtime) Close() error {
 	r.Leave()
-	r.closeWasm()
+	r.v8iso.CloseWasm(context.Background())
 	if r.cancel != nil {
 		r.cancel()
 	}
@@ -169,11 +175,42 @@ func (r *Runtime) Close() error {
 	return nil
 }
 
-func (r *Runtime) taskCtx() (context.Context, context.CancelFunc) {
-	base := r.ctx
-	if base == nil {
-		base = context.Background()
+// scripts is the context of the scripts that run, which StopScript ends.
+type scripts struct {
+	mu   sync.Mutex
+	ctx  context.Context
+	stop context.CancelFunc
+}
+
+// context is called by the owner goroutine only.
+func (s *scripts) context(r *Runtime) context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx == nil || s.ctx.Err() != nil && (r.v8iso == nil || !r.v8iso.Running()) {
+		if s.stop != nil {
+			s.stop()
+		}
+		base := r.ctx
+		if base == nil {
+			base = context.Background()
+		}
+		s.ctx, s.stop = context.WithCancel(base)
 	}
+	return s.ctx
+}
+
+// StopScript ends the script that is running, if one is, and all that called
+// it. The page lives on, and its next task runs. It is safe from any goroutine.
+func (r *Runtime) StopScript() {
+	r.scripts.mu.Lock()
+	defer r.scripts.mu.Unlock()
+	if r.scripts.stop != nil {
+		r.scripts.stop()
+	}
+}
+
+func (r *Runtime) taskCtx() (context.Context, context.CancelFunc) {
+	base := r.scripts.context(r)
 	if r.TaskTimeout > 0 {
 		return context.WithTimeout(base, r.TaskTimeout)
 	}
@@ -233,12 +270,16 @@ func (r *Runtime) EvalText(src, name string) (text string, ok bool, err error) {
 
 // Eval runs a classic script as one task (then its microtasks). An
 // exception is reported to the console and window.onerror, and returned.
-func (r *Runtime) Eval(src, name string) error {
+func (r *Runtime) Eval(src, name string) error { return r.EvalAt(src, name, 0, 0) }
+
+// EvalAt is Eval for a script in a document, before which there are line lines
+// and, in the line it begins in, col UTF-16 units.
+func (r *Runtime) EvalAt(src, name string, line, col int) error {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 	var err error
 	r.task(func() {
-		if _, err = r.v8iso.EvalNamed(ctx, src, name); err != nil {
+		if _, err = r.v8iso.EvalAt(ctx, src, name, line, col); err != nil {
 			r.report(err)
 		}
 		r.microtasks()
@@ -424,15 +465,22 @@ func (r *Runtime) microtasks() {
 	if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
 		r.report(err)
 	}
-	for n := 0; n < 100 && r.rejections(); n++ {
-		if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
-			r.report(err)
-		}
-	}
+	r.rejections()
 }
 
 func (r *Runtime) report(err error) {
+	if r.ctx != nil && r.ctx.Err() != nil {
+		return // the page has been left
+	}
 	r.errs = append(r.errs, err)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		r.console("warning", "A script ran for longer than "+r.TaskTimeout.String()+" and was stopped.")
+		return
+	case errors.Is(err, context.Canceled):
+		r.console("warning", "A script was stopped.")
+		return
+	}
 	if r.dispatchUncaught(err) {
 		return
 	}

@@ -109,7 +109,7 @@
   define(g, "setInterval", (fn, ms, ...args) => setTimer(fn, ms, args, true));
   const clear = (id) => { if (timers.delete(id)) __timer(id, -1); };
   define(g, "clearTimeout", clear);
-  define(g, "clearInterval", clear);
+  define(g, "clearInterval", function clearInterval(id) { clear(id); });
   _int.__fireTimer = (id) => {
     const t = timers.get(id);
     if (!t) return;
@@ -134,10 +134,10 @@
     if (_int.__flushObservers) _int.__flushObservers();
   };
   define(g, "requestIdleCallback", (fn) => setTimer(() => fn({ didTimeout: false, timeRemaining: () => 50 }), 1, [], false));
-  define(g, "cancelIdleCallback", clear);
+  define(g, "cancelIdleCallback", function cancelIdleCallback(id) { clear(id); });
 
   define(g, "queueMicrotask", (fn) => {
-    if (typeof fn !== "function") throw new TypeError("queueMicrotask: not a function");
+    if (typeof fn !== "function") throw new TypeError((typeof fn === "string" ? JSON.stringify(fn) : typeof fn === "object" && fn !== null ? Object.prototype.toString.call(fn) : String(fn)) + " is not a function");
     Promise.resolve().then(() => guard(fn, g, []));
   });
 
@@ -166,7 +166,7 @@
   const toB64 = g.__btoa, fromB64 = g.__atob;
   define(g, "btoa", (s) => {
     const r = toB64(String(s));
-    if (r === null) throw new DOMException("The string contains characters outside of the Latin1 range.", "InvalidCharacterError");
+    if (r === null) throw new DOMException("The string to be encoded contains characters outside of the Latin1 range.", "InvalidCharacterError");
     return r;
   });
   define(g, "atob", (s) => {

@@ -110,7 +110,7 @@ func TestLocalNetworkRedirect(t *testing.T) {
 	roots := srv.Client().Transport.(*http.Transport).TLSClientConfig
 	public := &http.Transport{DialContext: f.publicOnly(dial), TLSClientConfig: roots}
 	local := &http.Transport{DialContext: f.noting(dial), TLSClientConfig: roots.Clone()}
-	f.Client = &http.Client{Transport: &wrappedTransport{base: public, fn: f.wrapRoundTrip(spaced{f, apart{public}, apart{local}})}}
+	f.Client = &http.Client{Transport: &wrappedTransport{base: public, fn: f.wrapRoundTrip(spaced{f, apart{public}, apart{local}, nil})}}
 	f.wrappedClient = f.Client
 	f.hosts.add("example.com", "") // which it was when the page came
 	ask := func(path string) error {
@@ -148,4 +148,57 @@ func TestDialer(t *testing.T) {
 			_ = c.Close()
 		}
 	}
+}
+
+// What the person allows is asked for once a request needs it, only by a
+// secure page, and only for the space that was allowed.
+func TestLocalNetworkAsked(t *testing.T) {
+	var came atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		came.Add(1)
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}))
+	defer srv.Close()
+	f := New()
+	defer f.Close()
+	f.Client, f.Dial = nil, func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+	}
+	var questions []string
+	yes := false
+	ctx := WithAsk(t.Context(), func(_ context.Context, space string) bool {
+		questions = append(questions, space)
+		return yes
+	})
+	do := func(from, to, method string) error {
+		_, err := f.Do(ctx, Request{URL: to, Method: method, Body: []byte("x"), InitiatorOrigin: from, Mode: "cors", Dest: "empty", Credentials: "omit"})
+		return err
+	}
+	for i, c := range []struct {
+		from, to, method string
+		yes, comes       bool
+		asked            string
+	}{
+		{"http://page.example", srv.URL, "GET", true, false, ""},
+		{"https://page.example", srv.URL, "GET", false, false, "loopback"},
+		{"https://page.example", srv.URL, "GET", true, true, "loopback"},
+		{"https://page.example", "http://name.example/", "POST", false, false, "loopback"},
+		{"https://page.example", "http://10.1.2.3/", "POST", true, false, "local"}, // leads to this machine, not the network
+	} {
+		questions, yes = nil, c.yes
+		before := came.Load()
+		err := do(c.from, c.to, c.method)
+		if (err == nil) != c.comes || (came.Load() > before) != c.comes || strings.Join(questions, " ") != c.asked {
+			t.Errorf("%d: %v, %d requests, asked %v", i, err, came.Load()-before, questions)
+		}
+	}
+	// A name is known to lead here only once it is dialed; the body goes along.
+	yes, questions = true, nil
+	u, _ := url.Parse("https://page.example/")
+	r, _ := http.NewRequestWithContext(WithClient(ctx, u), "POST", "http://name.example/", strings.NewReader("x"))
+	resp, err := f.client().Do(r)
+	if err != nil || strings.Join(questions, " ") != "loopback" {
+		t.Fatalf("%v, asked %v", err, questions)
+	}
+	resp.Body.Close()
 }

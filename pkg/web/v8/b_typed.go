@@ -238,6 +238,9 @@ func (iso *Isolate) installBuffers() {
 			if n > b.MaxByteLength || shared && n < len(b.Data) {
 				return V{}, iso.throw("RangeError", "%s: Invalid length parameter", full)
 			}
+			if b.Resize != nil {
+				return V{}, b.Resize(n)
+			}
 			if n > maxBuffer || n > len(b.Data) && !iso.bufferRoom(n-len(b.Data)) {
 				return V{}, iso.throw("RangeError", "Array buffer allocation failed")
 			}
@@ -318,6 +321,9 @@ func (iso *Isolate) installBuffers() {
 				}
 				if b.Immutable {
 					return V{}, iso.typeError("Cannot perform ArrayBuffer.prototype.%s on an immutable ArrayBuffer", m)
+				}
+				if b.Resize != nil {
+					return V{}, iso.typeError("Cannot perform ArrayBuffer.prototype.%s on a non-detachable ArrayBuffer", m)
 				}
 				keep := m == "transfer" && b.Growable
 				if keep && n > b.MaxByteLength {

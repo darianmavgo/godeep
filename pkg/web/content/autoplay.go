@@ -2,6 +2,7 @@ package content
 
 import (
 	"net/url"
+	"sync/atomic"
 	"time"
 
 	"godeep/pkg/web/dom"
@@ -78,6 +79,9 @@ func (p *Page) begins(opt *Options, u *url.URL) {
 	p.usedBefore = before
 	p.above, p.onUsed, p.onHeard = opt.above, opt.onUsed, opt.OnHeard
 	p.icons = opt.Icons
+	if p.leaveHeard = opt.leaveHeard; p.leaveHeard == nil {
+		p.leaveHeard = new(atomic.Bool)
+	}
 	p.ruled = opt.ruled
 	if opt.Engaged != nil && opt.above == nil && !(opt.view != nil && opt.view.kind == "media") {
 		p.ruled, p.engaged = true, opt.Engaged(u)
@@ -138,7 +142,9 @@ func (p *Page) soundGiven() bool { return p.above == nil || p.given }
 
 // use1 notes that the user has just used p.
 func (p *Page) use1() {
-	p.usedAt.Store(time.Now().UnixNano())
+	now := time.Now().UnixNano()
+	p.usedAt.Store(now)
+	p.lastUsed.Store(now)
 	p.everUsed.Store(true)
 }
 

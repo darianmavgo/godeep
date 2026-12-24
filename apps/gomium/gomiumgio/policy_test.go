@@ -201,7 +201,7 @@ func TestSecurityPolicyFormAddress(t *testing.T) {
 	if got := s.asked("GET https://evil.test"); len(got) > 0 {
 		t.Errorf("sent %v", got)
 	}
-	if got := s.asked("GET https://good.test"); len(got) != 1 || !strings.Contains(got[0], "/take?z=%93%FA&a=1&go=1") {
+	if got := s.asked("GET https://good.test/take"); len(got) != 1 || !strings.Contains(got[0], "/take?z=%93%FA&a=1&go=1") {
 		t.Errorf("sent %v", got)
 	}
 }

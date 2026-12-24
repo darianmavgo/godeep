@@ -48,9 +48,9 @@ type window struct {
 	cursor   syscall.Handle
 
 	animating bool
+	mouse     pointer.ID // of the last event of the mouse
 
-	borderSize image.Point
-	config     Config
+	config Config
 	// frameDims stores the last seen window frame width and height.
 	frameDims image.Point
 	loop      *eventLoop
@@ -234,10 +234,6 @@ func (w *window) update() {
 		}.Sub(w.config.Size)
 	}
 
-	w.borderSize = image.Pt(
-		windows.GetSystemMetrics(windows.SM_CXSIZEFRAME),
-		windows.GetSystemMetrics(windows.SM_CYSIZEFRAME),
-	)
 	style := windows.GetWindowLong(w.hwnd, windows.GWL_STYLE)
 	switch {
 	case p.IsMaximized() && style&windows.WS_OVERLAPPEDWINDOW != 0:
@@ -333,6 +329,24 @@ func windowProc(hwnd syscall.Handle, msg uint32, wParam, lParam uintptr) uintptr
 		}
 
 		w.pointerUpdate(pi, pid, kind, lParam)
+		if kind == pointer.Move && pi.PointerType == windows.PT_MOUSE {
+			windows.TrackLeave(w.hwnd, false)
+		}
+	case windows.WM_NCPOINTERDOWN, windows.WM_NCPOINTERUP, windows.WM_NCPOINTERUPDATE:
+		if !w.config.Decorated && w.ownFramePointer(msg, wParam, lParam) {
+			return 0
+		}
+	case windows.WM_MOUSELEAVE, windows.WM_NCMOUSELEAVE:
+		// Also sent when the mouse goes from the client area to the frame.
+		if !windows.CursorOver(w.hwnd) {
+			w.ProcessEvent(pointer.Event{
+				Kind:      pointer.Move,
+				Source:    pointer.Mouse,
+				Position:  f32.Pt(-1, -1), // over nothing
+				PointerID: w.mouse,
+				Time:      windows.GetMessageTime(),
+			})
+		}
 	case windows.WM_CANCELMODE:
 		w.ProcessEvent(pointer.Event{
 			Kind: pointer.Cancel,
@@ -351,7 +365,9 @@ func windowProc(hwnd syscall.Handle, msg uint32, wParam, lParam uintptr) uintptr
 		x, y := coordsFromlParam(lParam)
 		np := windows.Point{X: int32(x), Y: int32(y)}
 		windows.ScreenToClient(w.hwnd, &np)
-		return w.hitTest(int(np.X), int(np.Y))
+		if hit, ok := w.hitTest(int(np.X), int(np.Y)); ok {
+			return hit
+		}
 	case windows.WM_CLOSE:
 		e := &ClosingEvent{}
 		w.ProcessEvent(e)
@@ -379,25 +395,8 @@ func windowProc(hwnd syscall.Handle, msg uint32, wParam, lParam uintptr) uintptr
 			// Let Windows handle decorations.
 			break
 		}
-		// No client areas; we draw decorations ourselves.
-		if wParam != 1 {
-			return 0
-		}
-		// lParam contains an NCCALCSIZE_PARAMS for us to adjust.
-		place := windows.GetWindowPlacement(w.hwnd)
-		if !place.IsMaximized() {
-			// Nothing do adjust.
-			return 0
-		}
-		// Adjust window position to avoid the extra padding in maximized
-		// state. See https://devblogs.microsoft.com/oldnewthing/20150304-00/?p=44543.
-		// Note that trying to do the adjustment in WM_GETMINMAXINFO is ignored by Windows.
-		szp := (*windows.NCCalcSizeParams)(unsafe.Pointer(lParam))
-		mi, ok := windows.GetMonitorInfo(szp.Rgrc[0], windows.MONITOR_DEFAULTTONULL)
-		if !ok {
-			return 0
-		}
-		szp.Rgrc[0] = mi.WorkArea
+		// The first rectangle of NCCALCSIZE_PARAMS, or the RECT that lParam is.
+		w.ownFrame((*windows.Rect)(unsafe.Pointer(lParam)))
 		return 0
 	case windows.WM_PAINT:
 		w.draw(true)
@@ -409,10 +408,7 @@ func windowProc(hwnd syscall.Handle, msg uint32, wParam, lParam uintptr) uintptr
 	case windows.WM_GETMINMAXINFO:
 		mm := (*windows.MinMaxInfo)(unsafe.Pointer(lParam))
 
-		var frameDims image.Point
-		if w.config.Decorated {
-			frameDims = w.frameDims
-		}
+		frameDims := w.frameDims
 		if p := w.config.MinSize; p.X > 0 || p.Y > 0 {
 			p = p.Add(frameDims)
 			mm.PtMinTrackSize = windows.Point{
@@ -610,51 +606,133 @@ func transformRect(t f32.Affine2D, r image.Rectangle) windows.Rect {
 	}
 }
 
+// ownFrame makes the client area out of the rectangle of a window that draws
+// its own title bar. The edges that resize it stay outside of the client area
+// at the left, right and bottom, as Chromium has it: with any of them at the
+// top, Windows would draw a title bar there.
+func (w *window) ownFrame(r *windows.Rect) {
+	if windows.GetWindowLong(w.hwnd, windows.GWL_STYLE)&windows.WS_OVERLAPPEDWINDOW == 0 {
+		return // it has the full screen
+	}
+	b := windows.FrameThickness(windows.GetWindowDPI(w.hwnd))
+	if !windows.GetWindowPlacement(w.hwnd).IsMaximized() {
+		r.Left += b
+		r.Right -= b
+		r.Bottom -= b
+		return
+	}
+	// A maximized window is larger than its monitor. See
+	// https://devblogs.microsoft.com/oldnewthing/20150304-00/?p=44543.
+	mi, ok := windows.GetMonitorInfo(*r, windows.MONITOR_DEFAULTTONULL)
+	if !ok {
+		return
+	}
+	*r = mi.WorkArea
+	// A window over all of the monitor would keep a taskbar from showing up.
+	const bar = 2
+	at := windows.AutoHideBars(mi.Monitor)
+	if at[0] {
+		r.Left += bar
+	}
+	if at[1] {
+		r.Top += bar
+	}
+	if at[2] {
+		r.Right -= bar
+	}
+	if at[3] {
+		r.Bottom -= bar
+	}
+}
+
 // hitTest returns the non-client area hit by the point, needed to
-// process WM_NCHITTEST.
-func (w *window) hitTest(x, y int) uintptr {
-	if w.config.Mode == Windowed {
-		// Check for resize handle before system actions; otherwise it can be impossible to
-		// resize a custom-decorations window when the system move area is flush with the
-		// edge of the window.
-		top := y <= w.borderSize.Y
-		bottom := y >= w.config.Size.Y-w.borderSize.Y
-		left := x <= w.borderSize.X
-		right := x >= w.config.Size.X-w.borderSize.X
-		switch {
-		case top && left:
-			return windows.HTTOPLEFT
-		case top && right:
-			return windows.HTTOPRIGHT
-		case bottom && left:
-			return windows.HTBOTTOMLEFT
-		case bottom && right:
-			return windows.HTBOTTOMRIGHT
-		case top:
-			return windows.HTTOP
-		case bottom:
-			return windows.HTBOTTOM
-		case left:
-			return windows.HTLEFT
-		case right:
-			return windows.HTRIGHT
+// process WM_NCHITTEST. Without one the system knows: it is on an edge.
+func (w *window) hitTest(x, y int) (uintptr, bool) {
+	if x < 0 || y < 0 || x >= w.config.Size.X || y >= w.config.Size.Y {
+		return 0, false
+	}
+	a, _ := w.w.ActionAt(f32.Pt(float32(x), float32(y)))
+	switch a {
+	case system.ActionMinimize:
+		return windows.HTMINBUTTON, true
+	case system.ActionMaximize, system.ActionUnmaximize:
+		return windows.HTMAXBUTTON, true // Windows 11 shows its layouts there
+	case system.ActionClose:
+		return windows.HTCLOSE, true
+	}
+	if w.config.Mode == Windowed && windows.GetWindowLong(w.hwnd, windows.GWL_STYLE)&windows.WS_THICKFRAME != 0 {
+		// Before the move area: it can be impossible to resize a window
+		// where that is flush with its edge.
+		m := configForDPI(windows.GetWindowDPI(w.hwnd))
+		if y < m.Dp(6) {
+			switch corner := m.Dp(12); {
+			case x < corner:
+				return windows.HTTOPLEFT, true
+			case x >= w.config.Size.X-corner:
+				return windows.HTTOPRIGHT, true
+			}
+			return windows.HTTOP, true
 		}
 	}
-	p := f32.Pt(float32(x), float32(y))
-	if a, ok := w.w.ActionAt(p); ok && a == system.ActionMove {
-		return windows.HTCAPTION
+	if a == system.ActionMove {
+		return windows.HTCAPTION, true
 	}
-	return windows.HTCLIENT
+	return windows.HTCLIENT, true
+}
+
+// ownFramePointer handles the pointer over the title bar and the buttons that
+// the program draws. It reports whether the system is to do nothing more.
+func (w *window) ownFramePointer(msg uint32, wParam, lParam uintptr) bool {
+	pid := getPointerIDwParam(wParam)
+	pi, err := windows.GetPointerInfo(uint32(pid))
+	if err != nil {
+		return false
+	}
+	// For a mouse the message has the pointer's flags where its area should be.
+	x, y := coordsFromlParam(lParam)
+	np := windows.Point{X: int32(x), Y: int32(y)}
+	windows.ScreenToClient(w.hwnd, &np)
+	hit, _ := w.hitTest(int(np.X), int(np.Y))
+	button := hit == windows.HTMINBUTTON || hit == windows.HTMAXBUTTON || hit == windows.HTCLOSE
+	switch msg {
+	case windows.WM_NCPOINTERUPDATE:
+		// What the mouse was over learns that it is gone, and a button that
+		// it is there.
+		if pi.PointerType == windows.PT_MOUSE {
+			w.pointerUpdate(pi, pid, pointer.Move, lParam)
+			windows.TrackLeave(w.hwnd, true)
+		}
+	case windows.WM_NCPOINTERDOWN:
+		if button {
+			// The system would draw a button of its own over ours.
+			windows.SetCapture(w.hwnd)
+			w.pointerUpdate(pi, pid, pointer.Press, lParam)
+			return true
+		}
+		return hit == windows.HTCAPTION && pi.ButtonChangeType == windows.POINTER_CHANGE_SECONDBUTTON_DOWN
+	case windows.WM_NCPOINTERUP:
+		if button {
+			windows.ReleaseCapture()
+			w.pointerUpdate(pi, pid, pointer.Release, lParam)
+			return true
+		}
+		if hit == windows.HTCAPTION && pi.ButtonChangeType == windows.POINTER_CHANGE_SECONDBUTTON_UP {
+			windows.SystemMenu(w.hwnd, windows.Point{X: int32(x), Y: int32(y)}, w.config.Mode == Maximized)
+			return true
+		}
+	}
+	return false
 }
 
 func (w *window) pointerUpdate(pi windows.PointerInfo, pid pointer.ID, kind pointer.Kind, lParam uintptr) {
-	if !w.config.Focused {
+	if kind == pointer.Press && !w.config.Focused {
 		windows.SetFocus(w.hwnd)
 	}
 
 	src := pointer.Touch
 	if pi.PointerType == windows.PT_MOUSE {
 		src = pointer.Mouse
+		w.mouse = pid
 	}
 
 	x, y := coordsFromlParam(lParam)
@@ -882,6 +960,11 @@ func (w *window) Configure(options []Option) {
 	w.config.TopMost = cnf.TopMost
 	winStyle := uintptr(windows.WS_OVERLAPPEDWINDOW)
 	style &^= winStyle
+	// A window that gets or loses the full screen while it is maximized keeps
+	// its rectangle, so that is set at the end.
+	var after *windows.Rect
+	mi, monitor := windows.GetMonitorInfo(windows.GetWindowRect(w.hwnd), windows.MONITOR_DEFAULTTONEAREST)
+	border := windows.FrameThickness(dpi)
 	switch cnf.Mode {
 	case Minimized:
 		style |= winStyle
@@ -892,6 +975,9 @@ func (w *window) Configure(options []Option) {
 		style |= winStyle
 		swpStyle |= windows.SWP_NOMOVE | windows.SWP_NOSIZE
 		showMode = windows.SW_SHOWMAXIMIZED
+		if r := mi.WorkArea; monitor && w.config.Mode == Fullscreen {
+			after = &windows.Rect{Left: r.Left - border, Top: r.Top - border, Right: r.Right + border, Bottom: r.Bottom + border}
+		}
 
 	case Windowed:
 		style |= winStyle
@@ -914,13 +1000,20 @@ func (w *window) Configure(options []Option) {
 			width = r.Right - r.Left
 			height = r.Bottom - r.Top
 		} else {
-			// Enable drop shadows when we draw decorations.
-			windows.DwmExtendFrameIntoClientArea(w.hwnd, windows.Margins{-1, -1, -1, -1})
+			// What ownFrame takes off. The system draws its shadow around it.
+			width += 2 * border
+			height += border
+		}
+		if w.config.Mode != Windowed && cnf.Size == w.config.Size {
+			swpStyle |= windows.SWP_NOMOVE | windows.SWP_NOSIZE // back to where it was
 		}
 
 	case Fullscreen:
 		swpStyle |= windows.SWP_NOMOVE | windows.SWP_NOSIZE
 		showMode = windows.SW_SHOWMAXIMIZED
+		if monitor {
+			after = &mi.Monitor
+		}
 	}
 
 	// Disable the maximize button if MaxSize is set.
@@ -937,6 +1030,9 @@ func (w *window) Configure(options []Option) {
 	windows.SetWindowPos(w.hwnd, hwndAfter, x, y, width, height, swpStyle)
 	windows.SetWindowLong(w.hwnd, windows.GWL_STYLE, style)
 	windows.ShowWindow(w.hwnd, showMode)
+	if r := after; r != nil {
+		windows.SetWindowPos(w.hwnd, 0, r.Left, r.Top, r.Right-r.Left, r.Bottom-r.Top, windows.SWP_NOZORDER|windows.SWP_FRAMECHANGED)
+	}
 }
 
 func (w *window) WriteClipboard(mime string, s []byte) {

@@ -25,7 +25,7 @@ func (f *Fetcher) NavigationHeaders(ctx context.Context, r Request, u *url.URL) 
 	}
 	meta := reqMeta{isTopLevelNav: r.Dest != "iframe", mode: "navigate", dest: r.Dest, frameAllow: r.FrameAllow}
 	wants, screen := f.hintsWith(ctx, u, meta)
-	applyClientHints(h, trustworthy(u), m, wants, screen)
+	applyClientHints(h, Trustworthy(u), m, wants, screen)
 	f.tellSearchVersion(ctx, h, u, true)
 	return h
 }

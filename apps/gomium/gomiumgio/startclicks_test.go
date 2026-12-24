@@ -85,7 +85,7 @@ func TestStartPageClicks(t *testing.T) {
 	}
 	names := func() string {
 		var out []string
-		tiles, err := startTiles(t.Context(), st, nil)
+		tiles, err := startTiles(t.Context(), st, nil, 8)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,7 +160,7 @@ func TestStartPageClicks(t *testing.T) {
 		y := m.at.Y + 8
 		for _, it := range m.items {
 			if it.line {
-				y += 9
+				y += 17
 			}
 			if it.label == label {
 				right := m.at.X

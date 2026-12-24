@@ -303,11 +303,10 @@
   _int.__defineHandlers(Animation.prototype, ["onfinish", "oncancel", "onremove"]);
 
   // Those of CSS. The host counts them, so a pause here is a pause there.
-  const ofCSS = (Base) => class extends Base {
-    _tellHost(t, rate, on) { host("animateCSS", this._id, t, rate, on); }
-  };
-  class CSSAnimation extends ofCSS(Animation) { get animationName() { return this._name; } }
-  class CSSTransition extends ofCSS(Animation) { get transitionProperty() { return this._name; } }
+  const tellCSS = function (t, rate, on) { host("animateCSS", this._id, t, rate, on); };
+  class CSSAnimation extends Animation { get animationName() { return this._name; } }
+  class CSSTransition extends Animation { get transitionProperty() { return this._name; } }
+  for (const C of [CSSAnimation, CSSTransition]) Object.defineProperty(C.prototype, "_tellHost", { value: tellCSS });
 
   const list = (node, below) => {
     const out = [];

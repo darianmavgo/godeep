@@ -138,9 +138,9 @@ func TestWindowLikeChromium(t *testing.T) {
 		light bool
 		flat  map[image.Point]uint32
 	}{
-		{"window-dark", false, map[image.Point]uint32{{2, 20}: 0x26282e, {10, 20}: 0x363840, {60, 9}: 0x363840, {260, 30}: 0x363840, {280, 9}: 0x26282e,
-			{600, 38}: 0x26282e, {600, 41}: 0x363840, {600, 47}: 0x22242a, {600, 78}: 0x22242a, {600, 82}: 0x363840, {600, 86}: 0x44474e, {600, 88}: 0x363840, {130, 63}: 0x363840, {1175, 63}: 0x22242a}},
-		{"window-light", true, map[image.Point]uint32{{2, 20}: 0xdde3e9, {10, 20}: 0xffffff, {60, 9}: 0xffffff, {280, 9}: 0xdde3e9,
+		{"window-dark", false, map[image.Point]uint32{{2, 20}: 0x1c1e22, {10, 20}: 0x363840, {60, 9}: 0x363840, {260, 30}: 0x363840, {280, 9}: 0x1c1e22,
+			{600, 38}: 0x1c1e22, {600, 41}: 0x363840, {600, 47}: 0x22242a, {600, 78}: 0x22242a, {600, 82}: 0x363840, {600, 86}: 0x44474e, {600, 88}: 0x363840, {130, 63}: 0x363840, {1175, 63}: 0x22242a}},
+		{"window-light", true, map[image.Point]uint32{{2, 20}: 0xd3e3fd, {10, 20}: 0xffffff, {60, 9}: 0xffffff, {280, 9}: 0xd3e3fd,
 			{600, 41}: 0xffffff, {600, 47}: 0xedf2fa, {600, 78}: 0xedf2fa, {600, 86}: 0xe1e3e1, {130, 63}: 0xffffff}},
 	} {
 		th := theme()
@@ -164,7 +164,7 @@ func TestStartPageShortcuts(t *testing.T) {
 	st := settings.Open(memfs.New("GODEEPDATA"))
 	tab := openWithStore(t, st, HomeURL)
 	names := func() (out []string) {
-		tiles, err := startTiles(t.Context(), st, nil)
+		tiles, err := startTiles(t.Context(), st, nil, 8)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +198,7 @@ func TestStartPageShortcuts(t *testing.T) {
 func TestMostVisited(t *testing.T) {
 	got := mostVisited([]settings.WebHistoryEntry{
 		{URL: "https://www.a.com/x", Title: "Ax", VisitCount: 1}, {URL: "https://a.com/", Title: "A", VisitCount: 3}, {URL: "https://b.com/", VisitCount: 5},
-		{URL: searchURL("q"), VisitCount: 9}, {URL: "godeep.db", VisitCount: 9}, {URL: "https://c.com/", Title: "C", VisitCount: 1},
+		{URL: "https://www.google.com/search?q=a&oq=a", VisitCount: 9}, {URL: "https://other.example/?q=a", VisitCount: 9}, {URL: "godeep.db", VisitCount: 9}, {URL: "https://c.com/", Title: "C", VisitCount: 1},
 	}, 2)
 	if len(got) != 2 || got[0] != (shortcut{"https://b.com/", "https://b.com/"}) || got[1] != (shortcut{"A", "https://a.com/"}) {
 		t.Errorf("%+v", got)
@@ -222,7 +222,7 @@ func TestShortcutsThatCannotBeRead(t *testing.T) {
 		t.Error("nothing is said of the shortcut that wasn't saved")
 	}
 	w.ctx = live
-	if tiles, err := startTiles(t.Context(), st, nil); err != nil || len(tiles) != 1 || tiles[0] != mine.Shortcuts[0] {
+	if tiles, err := startTiles(t.Context(), st, nil, 8); err != nil || len(tiles) != 1 || tiles[0] != mine.Shortcuts[0] {
 		t.Errorf("the list is now %v, %v", tiles, err)
 	}
 }

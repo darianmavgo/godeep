@@ -984,6 +984,9 @@ func swResponse(text, address string) (*fetch.Response, error) {
 	return res, nil
 }
 
+// pastWorker is in the context of a request that no service worker is to see.
+type pastWorker struct{}
+
 // do makes a request of p, by way of the service worker that controls p. It may be
 // called on any goroutine.
 func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, error) {
@@ -1003,7 +1006,7 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 			ctx = fetch.WithoutMixed(ctx)
 		}
 	}
-	if h := p.sw.Load(); h != nil && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
+	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
 		h.mu.Lock()
 		var v *swVersion
 		id := ""

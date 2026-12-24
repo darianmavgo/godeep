@@ -87,7 +87,7 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 		return f.bridge != nil
 	}
 	src := strings.ToLower(strings.TrimSpace(n.Get("src")))
-	if src != "" && src != "about:blank" || n.Get("srcdoc") != "" || p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || !p.inDocument(n) || !p.ownFrame(n, frameSource{inherits: true}) {
+	if src != "" && src != "about:blank" || n.Get("srcdoc") != "" || p.Runtime == nil || p.frameRoom() <= 0 || !p.inDocument(n) || !p.ownFrame(n, frameSource{inherits: true}) {
 		return false
 	}
 	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<!doctype html><html><head></head><body></body></html>", referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true, name: p.nameOf(n)}
@@ -102,6 +102,7 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}
+	p.count(f)
 	p.frames[n] = f
 	p.connectFrame(n, f)
 	if f.bridge == nil {

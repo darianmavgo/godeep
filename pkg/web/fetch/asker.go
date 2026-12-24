@@ -273,7 +273,7 @@ func (f *Fetcher) hintsWith(ctx context.Context, u *url.URL, meta reqMeta) (func
 	if a == nil || !a.document {
 		return func(token, _ string) bool { return lowEntropy(token) }, nil
 	}
-	if a.topURL != nil && !trustworthy(a.topURL) {
+	if a.topURL != nil && !Trustworthy(a.topURL) {
 		return func(token, _ string) bool { return lowEntropy(token) }, nil
 	}
 	to := Origin(u)

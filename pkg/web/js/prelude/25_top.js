@@ -103,7 +103,7 @@
   const show = (el, name, invoker) => {
     tidy();
     const kind = kindOf(el);
-    if (!kind) fail(name, "HTMLElement", "Not supported on elements that do not have a valid value for the 'popover' attribute.", "NotSupportedError");
+    if (!kind) fail(name, "HTMLElement", "Not supported on elements that are not popovers.", "NotSupportedError");
     if (showing(el)) return;
     if (!el.isConnected) fail(name, "HTMLElement", "Invalid on popover elements which aren't connected.", "InvalidStateError");
     if (el.localName === "dialog" && el.hasAttribute("open")) fail(name, "HTMLElement", "Invalid on open dialog elements.", "InvalidStateError");
@@ -126,7 +126,7 @@
   Object.assign(Element.prototype, {
     showPopover(options) { show(this, "showPopover", options && options.source || null); },
     hidePopover() {
-      if (!kindOf(this)) fail("hidePopover", "HTMLElement", "Not supported on elements that do not have a valid value for the 'popover' attribute.", "NotSupportedError");
+      if (!kindOf(this)) fail("hidePopover", "HTMLElement", "Not supported on elements that are not popovers.", "NotSupportedError");
       tidy();
       hide(this, true);
     },
@@ -135,7 +135,7 @@
       tidy();
       if (showing(this) && force !== true) this.hidePopover();
       else if (!showing(this) && force !== false) show(this, "togglePopover", options && options.source || null);
-      else if (!kindOf(this)) fail("togglePopover", "HTMLElement", "Not supported on elements that do not have a valid value for the 'popover' attribute.", "NotSupportedError");
+      else if (!kindOf(this)) fail("togglePopover", "HTMLElement", "Not supported on elements that are not popovers.", "NotSupportedError");
       return showing(this);
     },
   });

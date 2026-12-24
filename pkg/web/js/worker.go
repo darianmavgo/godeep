@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
@@ -13,6 +14,22 @@ import (
 // initWorkerHost registers __evalScript(source, name), which runs a classic
 // script for importScripts: what the script throws comes out of it.
 func (r *Runtime) initWorkerHost() {
+	// __wasmModule is for clones: "copy" gives another object for a module,
+	// "bytes" what it was made of, and "fixed" tells whether a buffer is that of
+	// a memory, which can't go away.
+	r.v8iso.RegisterHostFunc("__wasmModule", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) < 2 {
+			return value.Undefined(), nil
+		}
+		switch a[0].ToString() {
+		case "copy":
+			return r.v8iso.CloneWasmModule(a[1]), nil
+		case "bytes":
+			return r.v8iso.NewArrayBuffer(v8.WasmModuleBytes(a[1])), nil
+		}
+		b := a[1].Obj().ArrayBufferData()
+		return value.FromBool(b != nil && b.Resize != nil), nil
+	})
 	r.v8iso.RegisterHostFunc("__evalScript", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) < 2 {
 			return value.Undefined(), nil

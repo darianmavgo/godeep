@@ -2,7 +2,10 @@ package content
 
 import (
 	"context"
+	"net/url"
 	"time"
+
+	"godeep/pkg/web/fetch"
 )
 
 // A service worker lives longer than the page that has registered it: it is
@@ -63,15 +66,30 @@ func (h *swHub) host(p *Page) *Page {
 	if h.home == nil || p.hosts != nil {
 		return p
 	}
+	// What p's page may ask the person is that page's: with its window it would
+	// stay in memory as long as the worker.
+	ctx := fetch.WithAsk(valuesOf{h.home.ctx, context.WithoutCancel(p.ctxOrBG())}, p.broadcast.allows(p.origin, p.top))
 	q := &Page{
 		opened: time.Now(), URL: p.URL, fetcher: p.fetcher, store: p.store, broadcast: p.broadcast, origin: p.origin, opaque: p.opaque,
 		viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio, wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet,
-		spawn: h.home.spawn, ctx: valuesOf{h.home.ctx, context.WithoutCancel(p.ctxOrBG())}, top: p.top, crossSiteFrame: p.crossSiteFrame,
+		spawn: h.home.spawn, ctx: ctx, top: p.top, crossSiteFrame: p.crossSiteFrame,
 		respRefPolicy: p.respRefPolicy, ports: p.ports, videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog, hosts: h,
 	}
 	q.docInfo.Store(p.docInfo.Load())
 	q.upgrades.Store(p.upgrades.Load())
 	return q
+}
+
+// allows is fetch.WithAsk's ask for a worker of origin in the site top.
+func (b *BroadcastBus) allows(origin string, top *url.URL) func(context.Context, string) bool {
+	if b == nil || b.Allowed == nil {
+		return nil
+	}
+	site := origin
+	if top != nil {
+		site = fetch.Origin(top)
+	}
+	return func(ctx context.Context, space string) bool { return b.Allowed(ctx, site, space+"-network") }
 }
 
 // tells is the page whose tools show what p and its workers say, or nil.

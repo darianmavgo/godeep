@@ -25,7 +25,7 @@
   const secret = {};
   class VideoColorSpace {
     #c;
-    constructor(init) { this.#c = init === secret ? arguments[1] : colorsOf("Failed to construct 'VideoColorSpace'", init); }
+    constructor(init = undefined) { this.#c = init === secret ? arguments[1] : colorsOf("Failed to construct 'VideoColorSpace'", init); }
     get primaries() { return this.#c.primaries; }
     get transfer() { return this.#c.transfer; }
     get matrix() { return this.#c.matrix; }

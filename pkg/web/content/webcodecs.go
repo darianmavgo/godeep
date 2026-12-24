@@ -115,6 +115,7 @@ func (p *Page) startCodecs() error {
 		return err
 	}
 	_, err = p.Runtime.Call("__videoFrames", page)
+	p.Runtime.Added("AudioData", "AudioDecoder", "EncodedAudioChunk", "EncodedVideoChunk", "VideoColorSpace", "VideoDecoder", "VideoFrame")
 	return err
 }
 

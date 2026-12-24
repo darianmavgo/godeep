@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"io/fs"
 	"net"
 	"path"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/layout"
 	"gioui.org/widget/material"
 
 	"godeep/apps/gomium"
@@ -163,6 +165,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 		app := &gomiumApp{}
 		app.Window = gomiumgio.New(th, gomiumgio.Options{
 			Fullscreen: &gomiumgio.Fullscreen{Set: app.setFull, On: app.isFull},
+			Frame:      &gomiumgio.Frame{Room: app.barRoom, Free: app.barFree},
 			OpenFile: func(target string) bool {
 				db, ok := sqliterTarget(context.Background(), env, target)
 				if ok {
@@ -182,6 +185,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			VideoDecoder: pageVideoDecoder(env),
 			NoVP9:        !vp9,
 			MediaLog:     mediaLog(env),
+			Media:        pageDevices{env},
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
 				return bindGomiumWebRTC(bctx, env, mgr, pcID)
 			},
@@ -209,6 +213,7 @@ type gomiumApp struct {
 	*gomiumgio.Window
 	ctx context.Context
 	win screenWindow
+	bar image.Rectangle // the free part of its tab strip, as the desktop knows it
 }
 
 // screenWindow is a window that can have the whole screen (*wm.Window).
@@ -216,12 +221,30 @@ type screenWindow interface {
 	SetFullscreen(ctx context.Context, on bool) error
 	Fullscreen(ctx context.Context) (bool, error)
 	FrameTimes() (frames int, drawing, presenting time.Duration)
+	SetOwnBar(ctx context.Context, free image.Rectangle) error
+	OwnBarRoom(ctx context.Context) (left, right int, err error)
 }
 
 // OnScreen gives it the window, before the first frame.
 func (a *gomiumApp) OnScreen(ctx context.Context, win screenWindow) {
 	a.ctx, a.win = ctx, win
 	a.Window.ScreenTimes = win.FrameTimes
+	a.barFree(image.Rect(0, 0, 0, int(gomiumgio.StripHeight))) // before it is drawn with a title bar
+}
+
+// barFree and barRoom make the tab strip the window's title bar, as in Chromium,
+// in the styles that have title bars.
+func (a *gomiumApp) barFree(free image.Rectangle) {
+	if a.win != nil && free != a.bar && a.win.SetOwnBar(a.ctx, free) == nil {
+		a.bar = free
+	}
+}
+
+func (a *gomiumApp) barRoom(layout.Context) (left, right int) {
+	if a.win != nil {
+		left, right, _ = a.win.OwnBarRoom(a.ctx)
+	}
+	return left, right
 }
 
 func (a *gomiumApp) setFull(on bool) {
@@ -238,8 +261,8 @@ func (a *gomiumApp) isFull() bool {
 	return on
 }
 
-// bindGomiumWebRTC plays the sound of a page's WebRTC connection pcID. The camera
-// and the microphone aren't there for pages: Gomium can't ask the user yet.
+// bindGomiumWebRTC plays the sound of a page's WebRTC connection pcID. What is
+// captured goes out by the page (pageDevices), once the person allows it.
 func bindGomiumWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID string) error {
 	if mgr == nil || env.Dev == nil {
 		return nil

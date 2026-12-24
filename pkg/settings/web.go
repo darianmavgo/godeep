@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -604,7 +605,7 @@ func (s *Store) WebHistoryList(ctx context.Context, limit int) ([]WebHistoryEntr
 	}
 	var out []WebHistoryEntry
 	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT url, title, visit_count, visited_at FROM web_history ORDER BY visited_at DESC, url ASC LIMIT ?`)
+		st, _, err := db.Prepare(`SELECT url, title, visit_count, visited_at FROM web_history WHERE visit_count > 0 ORDER BY visited_at DESC, url ASC LIMIT ?`)
 		if err != nil {
 			return err
 		}
@@ -624,6 +625,57 @@ func (s *Store) WebHistoryList(ctx context.Context, limit int) ([]WebHistoryEntr
 		return nil, nil
 	}
 	return out, err
+}
+
+// iconPagesSchema is appended as a migration in settings.go: the pages that
+// have an icon of the cache "gomium.icons", as Chromium's icon_mapping.
+const iconPagesSchema = `
+CREATE TABLE IF NOT EXISTS web_icon_pages (
+	page TEXT NOT NULL,
+	icon TEXT NOT NULL,
+	PRIMARY KEY (page, icon)
+) WITHOUT ROWID;
+`
+
+// IconCache is the namespace of the cache table with the icons of sites.
+const IconCache = "gomium.icons"
+
+// WebIconPage notes that page has the icon at the address icon.
+func (s *Store) WebIconPage(ctx context.Context, page, icon string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		return exec(db, `INSERT OR IGNORE INTO web_icon_pages(page, icon) VALUES(?, ?)`, page, icon)
+	})
+}
+
+// WebHistoryExpire forgets the pages last visited before the time given, and
+// the icons that no page left has (Chromium's ExpireHistoryBackend). A page with
+// a bookmark keeps its row and its icon, but counts as not visited. It returns
+// how many pages it forgot.
+func (s *Store) WebHistoryExpire(ctx context.Context, before time.Time) (forgot int, err error) {
+	if before.Unix() <= 0 { // a clock that isn't set
+		return 0, nil
+	}
+	err = s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		if err := exec(db, `UPDATE web_history SET visit_count = 0
+			WHERE visited_at < CAST(? AS INTEGER) AND visit_count > 0 AND url IN (SELECT url FROM web_bookmarks)`, strconv.FormatInt(before.Unix(), 10)); err != nil {
+			return err
+		}
+		if err := exec(db, `DELETE FROM web_history
+			WHERE visited_at < CAST(? AS INTEGER) AND url NOT IN (SELECT url FROM web_bookmarks)`, strconv.FormatInt(before.Unix(), 10)); err != nil {
+			return err
+		}
+		forgot = int(db.Changes())
+		if err := exec(db, `DELETE FROM web_icon_pages
+			WHERE page NOT IN (SELECT url FROM web_history) AND page NOT IN (SELECT url FROM web_bookmarks)`); err != nil {
+			return err
+		}
+		return exec(db, `DELETE FROM cache
+			WHERE ns = ? AND updated < ? AND key NOT IN (SELECT icon FROM web_icon_pages)`, IconCache, before.UTC().Format(time.RFC3339))
+	})
+	if errors.Is(err, errNoDB) {
+		return 0, nil
+	}
+	return forgot, err
 }
 
 // WebHistoryDelete removes one URL from web_history.

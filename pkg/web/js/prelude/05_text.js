@@ -4,6 +4,12 @@
   const g = globalThis;
   const define = g.__internal.__define;
   const { __utf8len, __utf8, __decoder } = g;
+  // A page that is not isolated from other origins has no SharedArrayBuffer,
+  // though a shared WebAssembly.Memory has one as its buffer.
+  const SharedBuffer = g.SharedArrayBuffer;
+  const isShared = (x) => x instanceof SharedBuffer || ArrayBuffer.isView(x) && x.buffer instanceof SharedBuffer;
+  define(g.__internal, "__isShared", isShared);
+  delete g.SharedArrayBuffer;
 
   class TextEncoder {
     get encoding() { return "utf-8"; }
@@ -30,8 +36,7 @@
     get fatal() { return this._d.fatal; }
     get ignoreBOM() { return this._d.ignoreBOM; }
     decode(buf, opts) {
-      if (buf !== undefined && !(buf instanceof ArrayBuffer) && !ArrayBuffer.isView(buf) &&
-          !(typeof SharedArrayBuffer === "function" && buf instanceof SharedArrayBuffer)) {
+      if (buf !== undefined && !(buf instanceof ArrayBuffer) && !ArrayBuffer.isView(buf) || isShared(buf)) {
         throw new TypeError("Failed to execute 'decode' on 'TextDecoder': parameter 1 is not of type 'ArrayBuffer'.");
       }
       if (buf instanceof DataView) buf = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);

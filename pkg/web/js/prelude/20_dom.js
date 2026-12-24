@@ -37,11 +37,12 @@
   }
   // The ranges that scripts and the selection have, as WeakRefs. follow moves
   // their ends before op changes the tree; the selection is shown after that.
-  let ranges = [], repick = false;
+  const rangeEnds = new Map(); // by the id of the node that an end is in
+  let repick = false;
   // change is D for one of MUT_OPS.
   const change = (op, id, a, b, c) => {
     domGen++;
-    if (ranges.length) follow(op, id, a, b);
+    if (rangeEnds.size) follow(op, id, a, b);
     if (listed) moved(op, id, a, b);
     const res = rawD(op, id, a, b, c);
     if (repick) { repick = false; showPicked(); }
@@ -784,6 +785,7 @@
     }
     normalize() {
       for (const c of kidsOf(this)) {
+        if (c.parentNode !== this) continue; // it is in the text before it now
         if (c.nodeType === 1) c.normalize();
         else if (c.nodeType === 3) {
           if (c.data === "") { this.removeChild(c); continue; }
@@ -791,7 +793,7 @@
           while (n && n.nodeType === 3) {
             const at = c.length, x = n.nextSibling;
             c.appendData(n.data);
-            if (ranges.length) joined(n, c, at);
+            if (rangeEnds.size) joined(n, c, at);
             this.removeChild(n);
             n = x;
           }
@@ -892,7 +894,7 @@
   // setData gives n the text v, in which put letters at from are in place of cut.
   function setData(n, v, from, cut, put) {
     const who = watched(n, "characterData"), old = who && n.data;
-    if (ranges.length) cutData(n, from, cut, put);
+    if (rangeEnds.size) cutData(n, from, cut, put);
     D("setData", checkNode(n), v);
     if (who) record("characterData", n, { oldValue: old });
   }
@@ -937,7 +939,7 @@
       const t = this.ownerDocument.createTextNode(d.slice(o)), p = this.parentNode;
       if (p) {
         p.insertBefore(t, this.nextSibling);
-        if (ranges.length) splitAt(this, t, o, p);
+        if (rangeEnds.size) splitAt(this, t, o, p);
       }
       setData(this, d.slice(0, o), o, d.length - o, 0);
       return t;
@@ -964,6 +966,19 @@
     }
   }
   mix(DocumentFragment, parentNode);
+  // jQuery asks whether a node has these.
+  for (const k of ["getElementsByTagName", "getElementsByTagNameNS", "getElementsByClassName"]) delete DocumentFragment.prototype[k];
+  // beside puts el at a place around or in at.
+  const beside = (at, pos, el) => {
+    switch (String(pos).toLowerCase()) {
+      case "beforebegin": if (!at.parentNode) return null; at.parentNode.insertBefore(el, at); break;
+      case "afterbegin": at.insertBefore(el, at.firstChild); break;
+      case "beforeend": at.appendChild(el); break;
+      case "afterend": if (!at.parentNode) return null; at.parentNode.insertBefore(el, at.nextSibling); break;
+      default: throw new DOMException("The value provided ('" + pos + "') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.", "SyntaxError");
+    }
+    return el;
+  };
   // pointed is the element at a place as root sees it: for what is in a shadow
   // tree in it, the host of that.
   function pointed(root, x, y) {
@@ -1000,8 +1015,14 @@
   _int.__inShadow = (n) => n.getRootNode() instanceof ShadowRoot;
   for (const [n, C] of Object.entries({ CharacterData, Text, Comment, DocumentType, DocumentFragment, ShadowRoot })) define(g, n, C);
   Object.defineProperty(Text.prototype, "assignedSlot", { get() { return slotOf(this, true); }, enumerable: true, configurable: true });
-  define(g, "CDATASection", Text);
-  define(g, "ProcessingInstruction", CharacterData);
+  class CDATASection extends Text {
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
+  define(g, "CDATASection", CDATASection);
+  class ProcessingInstruction extends CharacterData {
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
+  define(g, "ProcessingInstruction", ProcessingInstruction);
 
   // declared is the shadow root that the page's markup gave el, or null.
   function declared(el) {
@@ -1113,15 +1134,16 @@
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
         const t = String(ts[0]);
         if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
-        if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
+        if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
         D("classOp", this._el[ID], "add", t);
         return;
       }
       const l = this._get();
-      for (let t of ts) { t = String(t); if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError"); if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError"); if (!l.includes(t)) l.push(t); }
+      for (let t of ts) { t = String(t); if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError"); if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError"); if (!l.includes(t)) l.push(t); }
       this._set(l);
     }
     remove(...ts) {
+      for (const t of ts) if (String(t) === "") throw new DOMException("The token provided must not be empty.", "SyntaxError"); else if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
         D("classOp", this._el[ID], "remove", String(ts[0]));
         return;
@@ -1131,7 +1153,7 @@
     toggle(t, force) {
       t = String(t);
       if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
-      if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
+      if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
       if (force === undefined && this._attr === "class" && !classWatched(this._el)) {
         return !!D("classOp", this._el[ID], "toggle", t);
       }
@@ -1319,7 +1341,7 @@
     },
     set(t, k, v) {
       const ks = String(k);
-      if (/-[a-z]/.test(ks)) throw new DOMException("Failed to set a named property on 'DOMStringMap': '" + ks + "' is not a valid property name.", "SyntaxError");
+      if (/-[a-z]/.test(ks)) throw new DOMException("Failed to set a named property '" + ks + "' on 'DOMStringMap': '" + ks + "' is not a valid property name.", "SyntaxError");
       setAttr(el, "data-" + camelToDash(ks), String(v));
       return true;
     },
@@ -1635,19 +1657,10 @@
       if (ctx.nodeType !== 1 || ctx[LN] === "html" && ctx[NS] === "" && this.ownerDocument[NS] !== "xml") ctx = this.ownerDocument.createElement("body");
       const f = wrap(call("parseFragment", ctx[ID], String(html), true));
       if (hasDetails.test(html)) _int.__openedByMarkup(f);
-      this.insertAdjacentElement(pos, f);
+      beside(this, pos, f);
     }
-    insertAdjacentElement(pos, el) {
-      switch (String(pos).toLowerCase()) {
-        case "beforebegin": if (this.parentNode) this.parentNode.insertBefore(el, this); break;
-        case "afterbegin": this.insertBefore(el, this.firstChild); break;
-        case "beforeend": this.appendChild(el); break;
-        case "afterend": if (this.parentNode) this.parentNode.insertBefore(el, this.nextSibling); break;
-        default: throw new DOMException("The value provided ('" + pos + "') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.", "SyntaxError");
-      }
-      return el;
-    }
-    insertAdjacentText(pos, t) { this.insertAdjacentElement(pos, g.document.createTextNode(t)); }
+    insertAdjacentElement(pos, el) { return beside(this, pos, el); }
+    insertAdjacentText(pos, t) { beside(this, pos, g.document.createTextNode(t)); }
     matches(s) { return call("matches", checkNode(this), String(s)); }
     webkitMatchesSelector(s) { return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }
@@ -2053,7 +2066,10 @@
       this.addEventListener("error", end, { once: true });
     });
   };
-  define(g, "Image", function Image(w, h) {
+  const needNew = (name) => "Failed to construct '" + name + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.";
+  define(g, "Image", function Image() {
+    if (!new.target) throw new TypeError(needNew("Image"));
+    const [w, h] = arguments;
     const img = g.document.createElement("img");
     if (w !== undefined) img.width = w;
     if (h !== undefined) img.height = h;
@@ -2308,7 +2324,11 @@
   function frameLocation(el) {
     let l = frameLocations.get(el);
     if (l) return l;
-    const go = (v) => setAttr(el, "src", new g.URL(String(v), g.document.baseURI).href);
+    const go = (v) => {
+      const u = g.URL.parse(String(v), g.document.baseURI);
+      if (!u) throw new g.DOMException("Failed to set the 'href' property on 'Location': '" + v + "' is not a valid URL.", "SyntaxError");
+      setAttr(el, "src", u.href);
+    };
     const read = (k) => {
       if (__host("frameState", idOf(el)) === "other") throw new g.DOMException("Failed to read a named property '" + k + "' from 'Location': Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
       const u = new g.URL(el.hasAttribute("srcdoc") ? "about:srcdoc" : "about:blank");
@@ -2327,7 +2347,7 @@
       w = Object.create(g);
       iframeETs.set(w, et);
       w.parent = g;
-      w.top = g;
+      define(w, "top", g);
       w.frameElement = el;
       w.length = 0;
       for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
@@ -2636,7 +2656,9 @@
     defaultSelected: { get() { return this.hasAttribute("selected"); }, set(v) { this.toggleAttribute("selected", !!v); } },
     index: { get() { const s = this.closest("select"); return s ? Array.from(s.options).indexOf(this) : 0; } },
   });
-  define(g, "Option", function Option(text = "", value, defSel, sel) {
+  define(g, "Option", function Option() {
+    if (!new.target) throw new TypeError(needNew("Option"));
+    const [text = "", value, defSel, sel] = arguments;
     const o = g.document.createElement("option");
     o.text = text; if (value !== undefined) o.value = value; if (defSel) o.defaultSelected = true; if (sel) o.selected = true;
     return o;
@@ -2730,7 +2752,7 @@
     if (/^javascript:/i.test(rawHref)) {
       if (!_int.__noScripts) __host("navigate", rawHref);
     } else if (rawHref.startsWith("#")) g.location.hash = rawHref;
-    else if (typeof __host === "function" && __host("follow", idOf(el), el.href) !== true) __host("navigate", el.href);
+    else if (typeof __host === "function" && __host("follow", idOf(el), el.href) !== true) __host("navigate", el.href, true);
     return true;
   };
 
@@ -2774,7 +2796,7 @@
   Video.prototype.requestVideoFrameCallback = function () { return 0; };
   Video.prototype.getVideoPlaybackQuality = function () { return { droppedVideoFrames: 0, totalVideoFrames: 0 }; };
   html("HTMLAudioElement", ["audio"], null, class HTMLAudioElement extends Media {});
-  define(g, "Audio", function Audio(src) { const a = g.document.createElement("audio"); a.preload = "auto"; if (src !== undefined) a.src = src; return a; });
+  define(g, "Audio", function Audio() { if (!new.target) throw new TypeError(needNew("Audio")); const [src] = arguments, a = g.document.createElement("audio"); a.preload = "auto"; if (src !== undefined) a.src = src; return a; });
   html("HTMLTrackElement", ["track"], [["src", "url"], ["kind"], ["label"], ["srclang"], ["default", "bool"]]);
 
   const Canvas = html("HTMLCanvasElement", ["canvas"], [["width", "int"], ["height", "int"]]);
@@ -2974,22 +2996,43 @@
   const rangeError = (name, msg) => new DOMException(msg, name);
   let selected = null, backward = false; // see Selection
   class AbstractRange {
-    #sc; #so; #ec; #eo;
+    #sc; #so; #ec; #eo; #ref = null; #kept = false;
     constructor(sc, so, ec, eo) {
       if (new.target === AbstractRange) throw new TypeError("Illegal constructor");
       this._put(sc, so, ec, eo);
     }
-    _put(sc, so, ec, eo) { this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo; if (this === selected) pick(this, backward); }
+    #set(sc, so, ec, eo) {
+      const ref = this.#ref;
+      if (ref && (!this.#kept || sc !== this.#sc || ec !== this.#ec)) {
+        if (this.#kept) { endGone(this.#sc, ref); endGone(this.#ec, ref); }
+        else if (++ends > keptEnds) sweepEnds();
+        endAt(sc, ref);
+        endAt(ec, ref);
+        this.#kept = true;
+      }
+      this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo;
+    }
+    _put(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) pick(this, backward); }
     // _move is _put for a tree that is about to change.
-    _move(sc, so, ec, eo) { this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo; if (this === selected) repick = true; }
+    _move(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) repick = true; }
+    // _live makes it one that follows changes. Until it is put somewhere it is at
+    // the start of the document, which nothing moves.
+    _live() { this.#ref = new WeakRef(this); }
     get startContainer() { return this.#sc; }
     get startOffset() { return this.#so; }
     get endContainer() { return this.#ec; }
     get endOffset() { return this.#eo; }
     get collapsed() { return this.#sc === this.#ec && this.#so === this.#eo; }
   }
-  for (const k of ["_put", "_move"]) Object.defineProperty(AbstractRange.prototype, k, { enumerable: false });
-  class StaticRange extends AbstractRange {
+  for (const k of ["_put", "_move", "_live"]) Object.defineProperty(AbstractRange.prototype, k, { enumerable: false });
+  class NodeRange extends AbstractRange {
+    constructor(sc, so, ec, eo) {
+      if (new.target === NodeRange) throw new TypeError("Illegal constructor");
+      super(sc, so, ec, eo);
+    }
+  }
+  define(g, "NodeRange", NodeRange);
+  class StaticRange extends NodeRange {
     constructor(init) {
       for (const k of ["endContainer", "endOffset", "startContainer", "startOffset"]) {
         if (!init || init[k] === undefined) throw new TypeError("Failed to construct 'StaticRange': Failed to read the '" + k + "' property from 'StaticRangeInit': Required member is undefined.");
@@ -3000,60 +3043,97 @@
       super(init.startContainer, init.startOffset >>> 0, init.endContainer, init.endOffset >>> 0);
     }
   }
-  // eachRange calls fn with the ranges that a script can still reach.
-  let keptRanges = 64;
-  const eachRange = (fn) => {
-    let gone = false;
-    for (const ref of ranges) { const r = ref.deref(); if (r) fn(r); else gone = true; }
-    if (gone) ranges = ranges.filter((ref) => ref.deref());
+  const endAt = (n, ref) => {
+    const id = idOf(n), at = rangeEnds.get(id);
+    if (at) at.add(ref); else rangeEnds.set(id, new Set([ref]));
   };
-  // shift gives each range the ends that to makes of them. It leaves out those
-  // to which it returns undefined.
-  const shift = (to) => eachRange((r) => {
-    const s = to(r.startContainer, r.startOffset), e = to(r.endContainer, r.endOffset);
-    if (s || e) r._move(...(s || [r.startContainer, r.startOffset]), ...(e || [r.endContainer, r.endOffset]));
-  });
+  const endGone = (n, ref) => {
+    const id = idOf(n), at = rangeEnds.get(id);
+    if (at && at.delete(ref) && !at.size) rangeEnds.delete(id);
+  };
+  // sweepEnds forgets the ranges that no script can reach any more.
+  let ends = 0, keptEnds = 64;
+  const sweepEnds = () => {
+    const live = new Set();
+    for (const [id, at] of rangeEnds) {
+      for (const ref of at) if (ref.deref()) live.add(ref); else at.delete(ref);
+      if (!at.size) rangeEnds.delete(id);
+    }
+    ends = live.size;
+    keptEnds = Math.max(64, 2 * ends);
+  };
+  // shift gives the ranges with an end in one of the nodes ids the ends that to
+  // makes of them. It leaves out those to which it returns undefined.
+  const shift = (ids, to) => {
+    const some = new Set();
+    for (const id of ids) for (const ref of rangeEnds.get(id) || []) { const r = ref.deref(); if (r) some.add(r); }
+    for (const r of some) {
+      const s = to(r.startContainer, r.startOffset), e = to(r.endContainer, r.endOffset);
+      if (s || e) r._move(...(s || [r.startContainer, r.startOffset]), ...(e || [r.endContainer, r.endOffset]));
+    }
+  };
+  // endsIn are the nodes in n, and n, that ranges have an end in.
+  const endsIn = (n) => {
+    const out = new Set(), stop = n.firstChild && nextNode(n, true);
+    if (rangeEnds.has(n[ID])) out.add(n[ID]);
+    if (!n.firstChild) return out;
+    let left = rangeEnds.size; // whichever is less: what n has, or the ends
+    for (let c = nextNode(n); c && c !== stop; c = nextNode(c)) {
+      if (rangeEnds.has(idOf(c))) out.add(idOf(c));
+      if (--left < 0) {
+        for (const id of rangeEnds.keys()) if (rawD("contains", n[ID], id)) out.add(id);
+        break;
+      }
+    }
+    return out;
+  };
   function cutData(n, from, cut, put) {
-    shift((c, o) => (c !== n || o <= from ? undefined : [n, o <= from + cut ? from : o + put - cut]));
+    shift([n[ID]], (c, o) => (c !== n || o <= from ? undefined : [n, o <= from + cut ? from : o + put - cut]));
   }
   // splitAt is for n, whose text from o on is now in t, the node after it in p.
   function splitAt(n, t, o, p) {
     const at = nodeIndexInParent(n);
-    shift((c, k) => (c === n && k > o ? [t, k - o] : c === p && k === at + 1 ? [p, k + 1] : undefined));
+    shift([n[ID], idOf(p)], (c, k) => (c === n && k > o ? [t, k - o] : c === p && k === at + 1 ? [p, k + 1] : undefined));
   }
   // joined is for n, whose text is now also in the text into, from at on.
   function joined(n, into, at) {
     const p = n.parentNode, i = nodeIndexInParent(n);
-    shift((c, k) => (c === n ? [into, at + k] : c === p && k === i ? [into, at] : undefined));
+    shift([n[ID], idOf(p)], (c, k) => (c === n ? [into, at + k] : c === p && k === i ? [into, at] : undefined));
   }
   const leaves = (n, p) => {
     if (!p) return;
     const i = nodeIndexInParent(n);
-    shift((c, k) => (c === p ? (k > i ? [p, k - 1] : undefined) : c === n || rawD("contains", n[ID], idOf(c)) ? [p, i] : undefined));
+    const inside = endsIn(n);
+    shift([idOf(p), ...inside], (c, k) => (c === p ? (k > i ? [p, k - 1] : undefined) : inside.has(idOf(c)) ? [p, i] : undefined));
   };
   const comes = (n, p, before) => {
     const count = n[NT] === 11 ? rawD("count", n[ID]) : 1;
     if (!before || !count) return;
     const i = nodeIndexInParent(before);
-    shift((c, k) => (c === p && k > i ? [p, k + count] : undefined));
+    shift([idOf(p)], (c, k) => (c === p && k > i ? [p, k + count] : undefined));
   };
   // follow is called before op changes the tree.
   function follow(op, id, a, b) {
     if (op !== "insert" && op !== "replace" && op !== "remove" && op !== "adopt" && op !== "setText" && op !== "setInnerHTML") return;
-    let some = false; // most ranges are new, or gone
-    eachRange((r) => { some ||= r.startContainer !== g.document || r.endContainer !== g.document; });
-    if (!some) return;
     const n = wrap(id);
     if (!n) return;
     if (op === "remove" || op === "adopt") { leaves(n, n.parentNode); return; }
     if (op === "setText" || op === "setInnerHTML") {
-      if (n[NT] !== 3 && n[NT] !== 8) shift((c, k) => (c === n ? (k ? [n, 0] : undefined) : rawD("contains", id, idOf(c)) ? [n, 0] : undefined));
+      if (n[NT] !== 3 && n[NT] !== 8) {
+        const inside = endsIn(n);
+        shift(inside, (c, k) => (inside.has(idOf(c)) && (k || c !== n) ? [n, 0] : undefined));
+      }
       return;
     }
     const kid = wrap(a);
     let ref = wrap(b || 0);
-    if (!kid || kid === n || ref && ref.parentNode !== n || rawD("contains", a, id)) return; // it will be refused
-    if (kid === ref && op === "replace") return;
+    if (!kid || kid === n || ref && ref.parentNode !== n || rawD("contains", a, id) || kid[NT] === 9 || kid[NT] === 10 && n[NT] !== 9) return; // it will be refused
+    if (kid === ref && op === "replace") { // it leaves, and comes back to its place
+      const i = nodeIndexInParent(kid);
+      leaves(kid, n);
+      shift([id], (c, k) => (c === n && k > i ? [n, k + 1] : undefined));
+      return;
+    }
     if (ref === kid) ref = kid.nextSibling;
     // The places are counted as if kid had left already.
     const from = kid[NT] === 11 ? null : kid.parentNode;
@@ -3061,20 +3141,20 @@
     const early = ref && from === n && nodeIndexInParent(kid) < nodeIndexInParent(ref) ? 1 : 0;
     if (op === "replace") {
       const i = nodeIndexInParent(ref) - early;
-      shift((c, k) => (c === n ? (k > i ? [n, k - 1] : undefined) : rawD("contains", b, idOf(c)) ? [n, i] : undefined));
+      const inside = endsIn(ref);
+      shift([id, ...inside], (c, k) => (c === n ? (k > i ? [n, k - 1] : undefined) : inside.has(idOf(c)) ? [n, i] : undefined));
       const count = kid[NT] === 11 ? rawD("count", a) : 1;
-      if (count) shift((c, k) => (c === n && k > i ? [n, k + count] : undefined));
+      if (count) shift([id], (c, k) => (c === n && k > i ? [n, k + count] : undefined));
     } else if (early) {
       const i = nodeIndexInParent(ref) - 1;
-      shift((c, k) => (c === n && k > i ? [n, k + 1] : undefined));
+      shift([id], (c, k) => (c === n && k > i ? [n, k + 1] : undefined));
     } else comes(kid, n, ref);
   }
   const showPicked = () => { if (selected) pick(selected, backward); };
-  class Range extends AbstractRange {
+  class Range extends NodeRange {
     constructor() {
       super(g.document, 0, g.document, 0);
-      if (ranges.length > keptRanges) { eachRange(() => {}); keptRanges = Math.max(64, 2 * ranges.length); }
-      ranges.push(new WeakRef(this));
+      this._live();
     }
     get commonAncestorContainer() {
       let n = this.startContainer;
@@ -3300,7 +3380,7 @@
     setPosition(n, o) { this.collapse(n, o); }
     collapseToStart() { this._must("collapseToStart"); this.collapse(selected.startContainer, selected.startOffset); }
     collapseToEnd() { this._must("collapseToEnd"); this.collapse(selected.endContainer, selected.endOffset); }
-    _must(op) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': there is no selection."); }
+    _must(op) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': This Selection object doesn't have any Ranges."); }
     extend(n, o = 0) { this._must("extend"); this.setBaseAndExtent(this.anchorNode, this.anchorOffset, n, o); }
     setBaseAndExtent(a, ao, f, fo) {
       if (!a || !f) { this.removeAllRanges(); return; }
@@ -3402,8 +3482,10 @@
     createEvent(type) {
       const map = { event: Event, events: Event, htmlevents: Event, svgevents: Event, customevent: CustomEvent, compositionevent: CompositionEvent, dragevent: DragEvent, hashchangeevent: HashChangeEvent, storageevent: StorageEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
       const C = map[String(type).toLowerCase()];
+      if (String(type).toLowerCase() === "beforeunloadevent") return _int.__beforeUnload("");
       if (!C) throw new DOMException("The provided event type ('" + type + "') is invalid.", "NotSupportedError");
       const e = new C("");
+      (_int.__uninitialized ??= new WeakSet()).add(e);
       return e;
     }
     createRange() { return new Range(); }
@@ -3730,6 +3812,21 @@
     _int.__navNow("loadEventStart");
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
+    _int.__pageTurns("pageshow", false);
+  };
+  _int.__leaveHeard = () => { if (typeof __host === "function") __host("leaveHeard"); };
+  // __askLeave tells the page that it is about to be left, and reports whether it
+  // wants the user to be asked.
+  _int.__askLeave = () => {
+    if (!g.document.body) return false;
+    const ev = _int.__beforeUnload("beforeunload");
+    _int.__dispatchTo(g, ev);
+    return ev.defaultPrevented || ev.returnValue !== "";
+  };
+  // __pageTurns tells the page that it is shown (pageshow) or left (pagehide).
+  _int.__pageTurns = (type, persisted) => {
+    const ev = new PageTransitionEvent(type, { bubbles: true, cancelable: true, persisted });
+    _int.__dispatchTo(g, ev);
   };
   _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {

@@ -216,7 +216,7 @@
     };
     const may = (f) => { if (f.mode === "read-only") throw new DOMException("Cannot write to access handle in 'read-only' mode", "NoModificationAllowedError"); };
     const view = (v, what) => {
-      if (v instanceof ArrayBuffer || typeof SharedArrayBuffer === "function" && v instanceof SharedArrayBuffer) return new Uint8Array(v);
+      if (v instanceof ArrayBuffer) return new Uint8Array(v);
       if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
       throw new TypeError("Failed to execute '" + what + "' on 'FileSystemSyncAccessHandle': The provided value is not of type '([AllowShared] ArrayBuffer or [AllowShared] ArrayBufferView)'.");
     };

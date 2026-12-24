@@ -380,6 +380,7 @@ func (p *Page) Close() error {
 	if p == nil {
 		return nil
 	}
+	p.asks.end()
 	p.stopAsyncImages()
 	p.endPictureWait()
 	p.closeFrames()
@@ -406,14 +407,26 @@ func (p *Page) Close() error {
 	cancels := p.fetchCancels
 	p.fetchCancels = nil
 	p.fetchMu.Unlock()
+	for id, a := range p.answers {
+		if a.keep { // goes on, but nobody reads it
+			delete(cancels, id)
+			a.drop()
+		}
+	}
 	for _, cancel := range cancels {
 		cancel()
 	}
 	p.leaveSW()
 	p.closeMedia()
+	p.captures.stop()
 	if p.rtc != nil {
 		p.rtc.Close()
 		p.rtc = nil
+		p.rtcSend.Store(nil)
+	}
+	if p.unwatchLoad != nil {
+		p.unwatchLoad()
+		p.unwatchLoad = nil
 	}
 	if p.Runtime != nil {
 		err := p.Runtime.Close()
@@ -436,6 +449,7 @@ func (p *Page) EnsureJS() error {
 		}
 	}
 	rt, err := js.New(js.Options{
+		Context: p.ctxOrBG(),
 		Engine:  engine,
 		Virtual: !p.wallClock,
 		OnPost:  p.onUpdate,
@@ -445,6 +459,9 @@ func (p *Page) EnsureJS() error {
 	})
 	if err != nil {
 		return err
+	}
+	if p.wallClock {
+		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
@@ -508,6 +525,11 @@ func (p *Page) EnsureJS() error {
 	}
 	if p.motions.missed {
 		p.stylesDirty = true // to begin them, after the scripts that listen for it
+	}
+	// From here on: the engine's own start is not to be cut off, and a load that
+	// was stopped before has no script to end.
+	if load := p.loading(); load.Err() == nil {
+		p.unwatchLoad = context.AfterFunc(load, rt.StopScript)
 	}
 	return nil
 }
@@ -1660,6 +1682,7 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		p.loadEnded = true
 		p.lookForIcon()
 	}
 }
@@ -1896,7 +1919,11 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 	p.ScriptsRun++
 	p.logScript(name)
-	if err := p.Runtime.Eval(code, name); err != nil {
+	line, col := int(s.Line), int(s.Col)
+	if srcAttr != "" {
+		line, col = 0, 0
+	}
+	if err := p.Runtime.EvalAt(code, name, line, col); err != nil {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", 0)
@@ -2689,6 +2716,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Replaced[n] = img
 				p.boxDirty = true
 				p.frameDirty = true
+				if p.canvasIDs == nil {
+					p.canvasIDs = map[weak.Pointer[dom.Node]]int{}
+				}
+				if _, ok := p.canvasIDs[weak.Make(n)]; !ok {
+					maps.DeleteFunc(p.canvasIDs, func(at weak.Pointer[dom.Node], _ int) bool { return at.Value() == nil })
+				}
+				p.canvasIDs[weak.Make(n)] = toIntAny(a[2])
 			}
 		}
 		return nil, nil
@@ -2798,8 +2832,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty",
 			}), nil
 		}
-		ctx := p.ctxOrBG()
-		fetchCtx, fetchCancel := context.WithCancel(ctx)
+		fetchCtx, fetchCancel := context.WithCancel(p.ctxOrBG())
+		keep := len(a) > 15 && a[15] == true
+		if keep { // what a page sends as it is left
+			fetchCancel()
+			fetchCtx, fetchCancel = context.WithTimeout(context.WithoutCancel(p.ctxOrBG()), keptFor)
+		}
 		p.fetchMu.Lock()
 		if p.fetchCancels == nil {
 			p.fetchCancels = map[int]context.CancelFunc{}
@@ -2818,7 +2856,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
-		ans := &answer{rt: rt, id: id, creds: creds == "include", room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
+		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
 		if p.answers == nil {
 			p.answers = map[int]*answer{}
 		}
@@ -2901,6 +2939,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "idna":
+		if s, ok := a[1].(string); ok {
+			if name, err := hostNames.ToASCII(s); err == nil && name != "" {
+				return name, nil
+			}
+		}
+		return nil, nil
 	case "squeeze":
 		return p.squeezeHost(a[1:]), nil
 	case "fetchAbort":
@@ -2930,54 +2975,40 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "files":
 		return p.filesHost(a[1:]), nil
 	case "mediaEnumerate":
-		if p.media == nil {
-			return "[]", nil
-		}
-		b, _ := json.Marshal(p.media.EnumerateDevices())
+		b, _ := json.Marshal(p.devices())
 		return string(b), nil
+	case "mediaGetUserMedia":
+		if len(a) > 3 {
+			p.getUserMedia(toIntAny(a[1]), toBoolAny(a[2]), toBoolAny(a[3]))
+		}
+		return nil, nil
 	case "mediaTrackStop":
-		if len(a) > 1 && p.media != nil {
-			p.media.StopTrack(fmt.Sprint(a[1]))
+		if len(a) > 1 {
+			p.stopTrack(fmt.Sprint(a[1]))
 		}
 		return nil, nil
 	case "mediaTrackEnabled":
-		if len(a) > 2 && p.media != nil {
-			p.media.SetTrackEnabled(fmt.Sprint(a[1]), toBoolAny(a[2]))
+		if len(a) > 2 {
+			if c := p.captures.get(fmt.Sprint(a[1])); c != nil {
+				c.off.Store(!toBoolAny(a[2]))
+			}
 		}
 		return nil, nil
 	case "mediaAttach":
 		if len(a) > 2 && p.JSDOM != nil {
-			n := p.JSDOM.Node(toIntAny(a[1]))
-			trackID := fmt.Sprint(a[2])
-			if n != nil {
-				if trackID == "" {
-					p.dropPicture(n)
-					p.boxDirty = true
-				} else if p.media != nil {
-					if img := p.media.LatestVideo(trackID); img != nil {
-						if p.Replaced == nil {
-							p.Replaced = map[*dom.Node]image.Image{}
-						}
-						p.Replaced[n] = img
-						p.boxDirty = true
-					}
-					rt := p.Runtime
-					p.media.SetOnVideo(trackID, func(img image.Image) {
-						if img == nil || rt == nil {
-							return
-						}
-						rt.Post(func() {
-							if p.Replaced == nil {
-								p.Replaced = map[*dom.Node]image.Image{}
-							}
-							p.Replaced[n] = img
-							p.boxDirty = true
-						})
-					})
-				}
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				p.attachTrack(n, fmt.Sprint(a[2]))
 			}
 		}
 		return nil, nil
+	case "permissionState":
+		if len(a) < 2 {
+			return "", nil
+		}
+		if a[1] == "local-network-access" { // the old name of both
+			return p.asks.answer(LocalNetwork), nil
+		}
+		return p.asks.answer(fmt.Sprint(a[1])), nil
 	case "rtcNew":
 		cfgJSON := "{}"
 		if len(a) > 1 {
@@ -3042,7 +3073,27 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return "", nil
 	case "rtcAddTrack":
 		if len(a) >= 5 {
-			_ = p.ensureRTC().AddLocalTrack(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4]))
+			if err := p.ensureRTC().AddLocalTrack(toIntAny(a[1]), p.trackKind(a[2], a[3]), fmt.Sprint(a[3]), fmt.Sprint(a[4])); err != nil {
+				return err.Error(), nil
+			}
+		}
+		return nil, nil
+	case "rtcAddTransceiver":
+		if len(a) >= 6 {
+			if err := p.ensureRTC().AddTransceiver(toIntAny(a[1]), p.trackKind(a[2], a[4]), fmt.Sprint(a[3]), fmt.Sprint(a[4]), fmt.Sprint(a[5])); err != nil {
+				return err.Error(), nil
+			}
+		}
+		return nil, nil
+	case "rtcTransceivers":
+		if len(a) < 2 {
+			return "[]", nil
+		}
+		b, _ := json.Marshal(p.ensureRTC().Transceivers(toIntAny(a[1])))
+		return string(b), nil
+	case "rtcTransceiverWay":
+		if len(a) >= 4 {
+			_ = p.ensureRTC().SetSending(toIntAny(a[1]), toIntAny(a[2]), strings.HasPrefix(fmt.Sprint(a[3]), "send"))
 		}
 		return nil, nil
 	case "rtcCreateDC":
@@ -3091,12 +3142,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Runtime.Post(func() { p.RunAddress(target, false) })
 			} else if target != "" {
 				p.PendingNav = target
-				p.PendingNavReplace = false
+				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 			}
 		}
 		return nil, nil
 	case "animate", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
+	case "leaveHeard":
+		if p.leaveHeard != nil {
+			p.leaveHeard.Store(true)
+		}
+		return nil, nil
 	case "wheelHeard":
 		if len(a) > 2 {
 			p.hearWheel(toIntAny(a[1]), toIntAny(a[2]))
@@ -3310,6 +3366,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			reqHeader.Set("Referer", ref)
 		}
 		came, in := &arrived{client: newClientID()}, NewIncoming()
+		in.most = p.fetcher.MaxBody()
 		req := fetch.Request{
 			Method:          http.MethodGet,
 			URL:             targetURL,
@@ -3683,6 +3740,7 @@ func (p *Page) ensureRTC() *webrtc.Manager {
 				}
 			},
 		})
+		p.rtcSend.Store(p.rtc)
 	}
 	return p.rtc
 }

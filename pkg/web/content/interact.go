@@ -30,6 +30,7 @@ type FormSubmission struct {
 	Referrer    string
 	Origin      string
 	From        Referral
+	InPlace     bool // the answer takes the place of the page in the history
 }
 
 // ClickResult describes the outcome of a user click or key action on a Page.
@@ -42,7 +43,8 @@ type ClickResult struct {
 	From     Referral // of Navigate
 	ScrollTo *float64
 	Post     *FormSubmission
-	Default  bool // the page leaves the key to the window, which may scroll
+	Default  bool         // the page leaves the key to the window, which may scroll
+	Menu     *ContextMenu // the browser's own menu is to open for this
 }
 
 // KeyInputEvent describes a keyboard action routed to a focused DOM element.
@@ -93,6 +95,9 @@ func (sub FormSubmission) Request() fetch.Request {
 	hdr := http.Header{}
 	if sub.ContentType != "" {
 		hdr.Set("Content-Type", sub.ContentType)
+	}
+	if method == http.MethodPost {
+		hdr.Set("Cache-Control", "max-age=0") // as Chromium sends a form
 	}
 	origin := strings.TrimSpace(sub.Origin)
 	if origin == "" && sub.Referrer != "" {
@@ -492,7 +497,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 						return res
 					}
 				}
-				if !p.NewTab && p.elsewhere(cur, "", abs, nil) {
+				if p.NewTab && p.saves(cur, abs) || !p.NewTab && p.elsewhere(cur, "", abs, nil) {
 					return res
 				}
 				res.Navigate, res.From = abs, p.Referral(abs, cur)
@@ -725,7 +730,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	}
 	imgs := p.ApplyAsyncImages()
 	had := p.bubble != nil
-	left := p.bubbleTime()
+	left := minWait(p.bubbleTime(), p.goOnByItself())
 	imgs = imgs || had && p.bubble == nil
 	p.lookForIcon()
 	if p.Runtime == nil {
@@ -1140,9 +1145,10 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	case to == "" && post == nil:
 	case p.elsewhere(form, target, to, post):
 	case post != nil:
+		post.InPlace = p.inPlace()
 		p.PendingPost = post
 	default:
-		p.PendingNav = to
+		p.PendingNav, p.PendingNavReplace = to, p.inPlace()
 	}
 }
 
