@@ -86,6 +86,7 @@ type painter struct {
 	opacity    float64
 	page       *painter // the one that paints all of dst, or of the turned box at base
 	base       *layout.Place
+	mark       *layout.Mark // of the selected part of a line that it is for
 }
 
 // into is p for what is in b: clipped, if b clips it. The painter is false if
@@ -474,6 +475,10 @@ func (p painter) straight(b *layout.Box) {
 	}
 	if inView && visible {
 		p.control(b)
+	}
+	if inView && visible && b.Marked != nil {
+		x0, y0, x1, y1 := p.onPixels(b.X, b.Y, b.W, b.H)
+		skia.FillRect(p.dst, x0, y0, x1-x0, y1-y0, p.applyOpacity(b.Marked.Back))
 	}
 	if inView && visible && b.Style != nil && !b.Anon {
 		p.outline(b, ownRad)

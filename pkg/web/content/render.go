@@ -126,6 +126,8 @@ type Page struct {
 	loadHolds         int                                    // see holdLoad
 	loaded            bool
 	press             press
+	sel               selection
+	Extend            bool                              // the next press takes the selection to where it is (Shift)
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
 	chosen            map[weak.Pointer[dom.Node]]string // the file of each picture that has several
 	imageEvents       imageEvents

@@ -150,6 +150,7 @@ type Style struct {
 	Order             int
 	Visibility        string // visible, hidden, collapse
 	PointerEvents     string // auto, none
+	UserSelect        string // auto, text, none, contain, all
 	Transform         string // the functions of translate, rotate, scale and transform, as they are written
 	TransformOrigin   string
 	Gap               float64
@@ -191,6 +192,7 @@ type Style struct {
 	After          *Style
 	Marker         *Style // ::marker, when a rule sets it
 	Placeholder    *Style // ::placeholder, when a rule sets it: only its color is used
+	Selected       *Style // ::selection, when a rule sets it for the element or one it is in: only its colors are used
 }
 
 // LayoutEqual reports whether a and b have identical layout-affecting properties
@@ -263,6 +265,7 @@ func Initial() *Style {
 		FlexBasis:      Length{Unit: UnitAuto},
 		Visibility:     "visible",
 		PointerEvents:  "auto",
+		UserSelect:     "auto",
 		JustifyContent: "normal",
 		JustifyItems:   "stretch",
 		JustifySelf:    "auto",
@@ -363,6 +366,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		FlexBasis:       Length{Unit: UnitAuto},
 		Visibility:      parent.Visibility,
 		PointerEvents:   parent.PointerEvents,
+		UserSelect:      parent.UserSelect,
+		Selected:        parent.Selected,
 		SVG:             parent.SVG,
 		BorderCollapse:  parent.BorderCollapse,
 		BorderSpacing:   parent.BorderSpacing,
@@ -1161,6 +1166,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	for id := propFill; id <= propFillRule; id++ {
 		if has(id) {
 			st.setSVG(id, strVal(id))
+		}
+	}
+	if has(propUserSelect) {
+		switch v := strings.ToLower(strings.TrimSpace(strVal(propUserSelect))); v {
+		case "auto", "text", "none", "contain", "all":
+			st.UserSelect = v
 		}
 	}
 	if has(propPointerEvents) {

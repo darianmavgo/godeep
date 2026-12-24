@@ -162,6 +162,9 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 		p.lastFocused = focused
 		p.layoutPage(width)
 	}
+	if p.sel.stale {
+		p.markSelected()
+	}
 	return p.lastBox
 }
 
@@ -256,6 +259,9 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 		if isClickableControl(cur) {
 			cursor = "pointer"
 		}
+	}
+	if cursor == "default" && (p.Selecting() || p.overText(n, docX, docY)) {
+		cursor = "text"
 	}
 	return href, cursor
 }
@@ -715,6 +721,14 @@ func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, deta
 // when the element under it changes, then pointermove and mousemove, all
 // trusted. It reports whether the page's DOM changed.
 func (p *Page) MouseMove(docX, docY float64) bool {
+	changed := p.mouseMove(docX, docY)
+	if p != nil && p.press.held && p.press.frame == nil && p.growSelect(docX, docY) {
+		changed = true
+	}
+	return changed
+}
+
+func (p *Page) mouseMove(docX, docY float64) bool {
 	if p == nil || p.Doc == nil {
 		return false
 	}

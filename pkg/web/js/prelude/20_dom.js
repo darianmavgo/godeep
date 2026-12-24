@@ -1322,9 +1322,15 @@
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
     get hidden() { return this.hasAttribute("hidden"); }
     set hidden(v) { this.toggleAttribute("hidden", !!v); }
-    get innerText() { return this.textContent; }
-    set innerText(v) { this.textContent = v; }
-    get outerText() { return this.textContent; }
+    get innerText() { return rawD("innerText", checkNode(this)); }
+    set innerText(v) {
+      v = v === null ? "" : String(v);
+      if (!/[\r\n]/.test(v)) { this.textContent = v; return; }
+      const f = g.document.createDocumentFragment();
+      v.split(/\r\n|\r|\n/).forEach((s, i) => { if (i) f.append(g.document.createElement("br")); if (s) f.append(s); });
+      this.replaceChildren(f);
+    }
+    get outerText() { return this.innerText; }
     get offsetWidth() { return Math.round(rawD("rect", checkNode(this))[2]); }
     get offsetHeight() { return Math.round(rawD("rect", checkNode(this))[3]); }
     get offsetTop() { return Math.round(rawD("offset", checkNode(this))[1]); }
@@ -2210,13 +2216,14 @@
     return null;
   }
   const rangeError = (name, msg) => new DOMException(msg, name);
+  let selected = null, backward = false; // see Selection
   class AbstractRange {
     #sc; #so; #ec; #eo;
     constructor(sc, so, ec, eo) {
       if (new.target === AbstractRange) throw new TypeError("Illegal constructor");
       this._put(sc, so, ec, eo);
     }
-    _put(sc, so, ec, eo) { this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo; }
+    _put(sc, so, ec, eo) { this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo; if (this === selected) pick(this, backward); }
     get startContainer() { return this.#sc; }
     get startOffset() { return this.#so; }
     get endContainer() { return this.#ec; }
@@ -2427,8 +2434,6 @@
     define(g, C.name, C);
   }
 
-  // The selection scripts make; what the user selects is not in it yet.
-  let selected = null, backward = false;
   class Selection {
     constructor() { throw new TypeError("Illegal constructor"); }
     get rangeCount() { return selected ? 1 : 0; }
@@ -2478,21 +2483,31 @@
     }
     deleteFromDocument() { if (selected) selected.deleteContents(); }
     modify() {}
-    toString() { return selected ? selected.toString() : ""; }
+    toString() { return selected && !selected.collapsed ? rawD("selectedText", 0) : ""; }
   }
   Object.defineProperty(Selection.prototype, "_must", { enumerable: false });
   Object.defineProperty(Selection.prototype, Symbol.toStringTag, { value: "Selection", configurable: true });
   define(g, "Selection", Selection);
   let selectionNews = false;
-  function pick(r, back) {
+  function pick(r, back, told) {
     selected = r;
     backward = back;
+    if (told !== true) r ? rawD("select", idOf(selection.anchorNode), selection.anchorOffset, idOf(selection.focusNode), selection.focusOffset) : rawD("select", 0, 0, 0, 0);
     if (selectionNews) return;
     selectionNews = true;
     g.setTimeout(() => { selectionNews = false; g.document.dispatchEvent(new g.Event("selectionchange")); }, 0);
   }
   const selection = Object.create(Selection.prototype);
   define(g, "getSelection", () => selection);
+  _int.__userSelect = (a, ao, f, fo) => {
+    a = a ? wrap(a) : null; f = f ? wrap(f) : null;
+    if (!a || !f) { pick(null, false, true); return; }
+    const back = comparePoints(f, fo, a, ao) < 0, r = new Range();
+    back ? r._put(f, fo, a, ao) : r._put(a, ao, f, fo);
+    pick(r, back, true);
+  };
+  // A press on n begins a selection, if scripts don't keep it.
+  _int.__selectStart = (id) => !_int.__userInput(wrap(id), "event", "selectstart", { bubbles: true, cancelable: true });
 
   // ---- Document -----------------------------------------------------------
   // titleOf is the element with the title of a document: the first title that
@@ -2834,6 +2849,7 @@
     const el = wrap(id);
     return !!el && !_int.__userInput(el, "pointer", "click", JSON.parse(initJSON));
   };
+  _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
   _int.__interactKey = (id, typ, key) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
     return !_int.__userInput(el, "key", typ, { key, bubbles: true, cancelable: true, composed: true });
