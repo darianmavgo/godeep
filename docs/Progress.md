@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-971 capabilities of 160 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+972 capabilities of 160 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1188,6 +1188,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | closing a page while its scripts load | 2026-12-24 05:28 | n/a |  | loadScript and loadInlineModule keep the engine they began with, and Page.Waits asks under a lock: Close took the engine from the page while they read it. Found by the race detector; every other goroutine of the package was read for the same. No race run since the fix |
 | compression streams | 2026-12-24 10:59 |  |  | CompressionStream and DecompressionStream give their data chunk by chunk instead of all at the end, and tell data that is cut short from junk after its end, as Chromium 162 does. Tests pass on the PC. Not run on Parallels or the Mac. |
 | computed style without a layout | 2026-12-24 01:58 | n/a |  | On a page with container queries, a script that asks for a style gets a layout only if the element is in a container. Style questions on AP's saved copy take 1.2 s instead of 4.0 s of CPU on the PC. Not measured on the Mac yet. |
+| console texts of security policies | 2026-12-24 16:38 | n/a |  | What a Content Security Policy blocks is told in the console in Chromium 162's words (addresses, inline scripts, styles and event attributes, frames, report-only policies, fetch). Left: the line and column, the text for blocked WebAssembly. |
 | cookieStore | 2026-12-24 06:18 |  |  | Pages and service workers read, set and delete cookies with cookieStore, and are told of changes, also those by document.cookie and answers. Host test and the shared web tests' sample; not run on Parallels or the Mac. |
 | cursor and resize | 2026-12-24 04:30 |  |  | The mouse cursor that a page asks for, resizing a box by its corner, wrong CSS keywords dropped as Chromium 149 does; seen in tests on a PC. GoDeep's own desktop still draws only an arrow |
 | deferred scripts | 2026-12-23 21:27 | n/a |  | Scripts with defer and modules run after the whole document, in its order, with document.readyState interactive; they had run in their place. GitLab's module reads what an inline script below it sets. Left: async scripts still run in their place. |

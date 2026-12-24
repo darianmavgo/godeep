@@ -2832,6 +2832,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		if err := p.connectAllowed(csp, u, false); err != nil {
 			p.Runtime.Post(func() {
+				if len(a) < 15 || a[14] != "xmlhttprequest" {
+					p.tellViolations()
+					p.AddConsole("error", "Fetch API cannot load "+u.String()+". Refused to connect because it violates the document's Content Security Policy.")
+				}
 				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
 			})
 			return true, nil
