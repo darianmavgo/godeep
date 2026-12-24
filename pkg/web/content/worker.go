@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"mime"
 	"net/http"
 	"net/url"
@@ -149,6 +150,7 @@ func (p *Page) workerPage(w *worker) *Page {
 		broadcast: p.broadcast, origin: p.origin, opaque: p.opaque, viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio,
 		wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet, spawn: p.spawn, ctx: w.ctx,
 		top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
+		videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog,
 	}
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
@@ -336,13 +338,12 @@ func (w *worker) end() {
 	for _, fn := range events {
 		fn(swAnswer{gone: true})
 	}
-	if w.shared {
-		w.hub.mu.Lock()
-		if w.hub.shared[w.key] == w {
-			delete(w.hub.shared, w.key)
-		}
-		w.hub.mu.Unlock()
+	w.hub.mu.Lock()
+	if w.shared && w.hub.shared[w.key] == w {
+		delete(w.hub.shared, w.key)
 	}
+	maps.DeleteFunc(w.hub.media, func(_ int, of *worker) bool { return of == w })
+	w.hub.mu.Unlock()
 	w.each(func(p *Page, id int) {
 		p.post(func() {
 			delete(p.workers, id)

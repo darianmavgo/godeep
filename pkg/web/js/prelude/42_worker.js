@@ -17,6 +17,11 @@
   const tagOf = (x) => Object.prototype.toString.call(x).slice(8, -1);
   const task = (fn) => setTimeout(fn, 0);
 
+  // What pkg/web/content/media.js has for MediaSourceHandles: is, why one can't
+  // be sent, send, which gives a text for it, and make.
+  let handles;
+  define(_int, "__mediaHandles", (h) => { handles = h; });
+
   // ---- Structured cloning ---------------------------------------------------
   // take turns a value into a tree of arrays, strings, numbers and booleans that
   // can be written as JSON, and make turns it back. What stays in this runtime
@@ -64,8 +69,9 @@
       }
       if (moved.has(x)) {
         seen.set(x, seen.size);
-        return ["P", moved.get(x)];
+        return [typeof moved.get(x) === "string" ? "K" : "P", moved.get(x)];
       }
+      if (handles?.is(x)) throw new DOMException(what + "A MediaSourceHandle could not be cloned because it was not transferred.", "DataCloneError");
       if (streamKind(x)) throw new DOMException(what + "A " + streamKind(x) + " could not be cloned because it was not transferred.", "DataCloneError");
       if (x instanceof MessagePort) throw new DOMException(what + "A MessagePort could not be cloned because it was not transferred.", "DataCloneError");
       seen.set(x, seen.size);
@@ -129,6 +135,7 @@
         case "V": { const b = walk(t[2]); out = new views[t[1]](b, t[3], t[4]); break; }
         case "P": out = Array.isArray(t[1]) ? streamOf(t[1][0], t[1].slice(1).map((i) => ports[i])) : ports[t[1]]; if (Array.isArray(t[1])) streams.push(out); break;
         case "=": out = side[t[1]]; break;
+        case "K": if (!g.MediaSourceHandle) throw new Error("not here"); out = handles.make(t[1]); streams.push(out); break;
         case "A": {
           out = new Array(t[1].length); seen.push(out);
           for (let i = 0; i < out.length; i++) out[i] = walk(t[1][i]);
@@ -265,6 +272,12 @@
     let n = 0;
     const streams = [];
     list.forEach((x, i) => {
+      if (handles?.is(x)) {
+        const no = moved.has(x) ? " is a duplicate of an earlier MediaSourceHandle." : handles.why(x);
+        if (no) throw new DOMException(what + "MediaSourceHandle at index " + i + no, "DataCloneError");
+        moved.set(x, handles.key(x));
+        return;
+      }
       if (moved.has(x)) throw new DOMException(what + (isBuffer(x) ? "ArrayBuffer" : streamKind(x) || "Message port") + " at index " + i + " is a duplicate of an earlier " + (isBuffer(x) ? "ArrayBuffer." : streamKind(x) ? "stream." : "port."), "DataCloneError");
       if (x instanceof MessagePort) {
         if (x === source) throw new DOMException(what + "Port at index " + i + " contains the source port.", "DataCloneError");
@@ -287,7 +300,8 @@
     const ports = [];
     for (const x of list) {
       if (streamKind(x)) continue;
-      if (x instanceof MessagePort) ports.push(text ? leave(x) : pass(x));
+      if (handles?.is(x)) handles.send(x);
+      else if (x instanceof MessagePort) ports.push(text ? leave(x) : pass(x));
       else if (typeof x.transfer === "function") {
         const to = x.transfer();
         if (side) for (let i = 0; i < side.length; i++) if (side[i] === x) side[i] = to;
@@ -565,7 +579,7 @@
     "File FileList FileReader FileReaderSync FileSystemDirectoryHandle FileSystemFileHandle FileSystemHandle FileSystemSyncAccessHandle FileSystemWritableFileStream FontFace FormData GPU Headers " +
     "IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest IDBTransaction IDBVersionChangeEvent ImageBitmap ImageBitmapRenderingContext ImageData ImageDecoder ImageTrack ImageTrackList " +
     "Lock LockManager MediaCapabilities MediaSource MediaSourceHandle MessageChannel MessageEvent MessagePort NetworkInformation Notification OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D " +
-    "Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent " +
+    "Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent QuotaExceededError " +
     "ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader ReportBody ReportingObserver Request Response " +
     "Scheduler SecurityPolicyViolationEvent NavigationPreloadManager ServiceWorker ServiceWorkerContainer ServiceWorkerRegistration SourceBuffer SourceBufferList StorageManager SubtleCrypto TaskController TaskPriorityChangeEvent TaskSignal TextDecoder TextDecoderStream TextEncoder TextEncoderStream TextMetrics " +
     "TransformStream TransformStreamDefaultController TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory URL URLPattern URLSearchParams UserActivation VideoColorSpace VideoDecoder VideoEncoder VideoFrame EncodedVideoChunk EncodedAudioChunk AudioData AudioDecoder AudioEncoder " +
@@ -573,6 +587,8 @@
     "XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Intl").split(" "));
   // What is not in service workers.
   const notInService = new Set("XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker SharedWorker ServiceWorkerContainer FileSystemSyncAccessHandle MediaSource MediaSourceHandle SourceBuffer SourceBufferList Notification requestAnimationFrame cancelAnimationFrame".split(" "));
+  // What is only in dedicated ones.
+  const onlyDedicated = new Set(["MediaSource", "MediaSourceHandle", "SourceBuffer", "SourceBufferList"]);
   const inNavigator = ["appCodeName", "appName", "appVersion", "platform", "product", "userAgent", "userAgentData", "language", "languages", "onLine", "hardwareConcurrency", "deviceMemory", "locks", "storage", "mediaCapabilities", "permissions", "connection", "gpu"];
   _int.__becomeWorker = (kind, name, href, type) => {
     delete _int.__becomeWorker;
@@ -589,7 +605,7 @@
     const raf = !shared;
     if (service) for (const k of ["cookieStore", "CookieStore", "CookieStoreManager"]) inWorkers.add(k);
     for (const k of Object.getOwnPropertyNames(g)) {
-      if (engineGlobals.has(k) || inWorkers.has(k) && !(service && notInService.has(k)) && (raf || !k.endsWith("AnimationFrame"))) continue;
+      if (engineGlobals.has(k) || inWorkers.has(k) && !(service && notInService.has(k)) && !(shared && onlyDedicated.has(k)) && (raf || !k.endsWith("AnimationFrame"))) continue;
       if (k === "onmessage" || k === "onmessageerror") { if (!shared) continue; }
       if (!Reflect.deleteProperty(g, k)) console.warn("left in a worker: " + k);
     }

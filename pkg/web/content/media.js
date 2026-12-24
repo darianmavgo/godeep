@@ -8,7 +8,8 @@
   const fire = (t, type) => t.dispatchEvent(new Event(type));
   const queue = (t, type) => task(() => fire(t, type));
   const def = (name, v) => Object.defineProperty(g, name, { value: v, writable: true, configurable: true, enumerable: false });
-  const getters = (proto, o) => { for (const k in o) Object.defineProperty(proto, k, { configurable: true, enumerable: true, get: o[k][0] || o[k], set: o[k][1] }); };
+  const called = (fn, name) => fn && Object.defineProperty(fn, "name", { value: name, configurable: true });
+  const getters = (proto, o) => { for (const k in o) Object.defineProperty(proto, k, { configurable: true, enumerable: true, get: called(o[k][0] || o[k], "get " + k), set: called(o[k][1], "set " + k) }); };
   const err = (name, msg) => new DOMException(msg || name, name);
   // idl makes what a class has look as the standard's: enumerable, and with a
   // name of its own.
@@ -44,7 +45,7 @@
 
   class TimeRanges {
     #r;
-    constructor() { const [k, r] = arguments; if (k !== inner) throw new TypeError("Illegal constructor"); this.#r = r || []; }
+    constructor() { const [k, r] = arguments; if (k !== inner) throw new TypeError("Failed to construct 'TimeRanges': Illegal constructor"); this.#r = r || []; }
     get length() { return this.#r.length / 2; }
     #at(what, args, k) {
       want(args, 1, what + "' on 'TimeRanges");
@@ -59,7 +60,7 @@
   const ranges = (r) => new TimeRanges(inner, r);
 
   class SourceBufferList extends EventTarget {
-    constructor() { if (arguments[0] !== inner) throw new TypeError("Illegal constructor"); super(); priv.set(this, { all: [] }); }
+    constructor() { if (arguments[0] !== inner) throw new TypeError("Failed to construct 'SourceBufferList': Illegal constructor"); super(); priv.set(this, { all: [] }); }
     get length() { return priv.get(this).all.length; }
   }
   Object.defineProperty(SourceBufferList.prototype, Symbol.iterator, { value: Array.prototype[Symbol.iterator], writable: true, configurable: true });
@@ -112,7 +113,7 @@
   };
 
   class SourceBuffer extends EventTarget {
-    constructor() { const [k, p] = arguments; if (k !== inner) throw new TypeError("Illegal constructor"); super(); priv.set(this, p); }
+    constructor() { const [k, p] = arguments; if (k !== inner) throw new TypeError("Failed to construct 'SourceBuffer': Illegal constructor"); super(); priv.set(this, p); }
     get mode() { return priv.get(this).mode; }
     set mode(v) {
       if (!priv.has(this)) throw new TypeError("Illegal invocation");
@@ -156,7 +157,7 @@
       const of = ArrayBuffer.isView(data) ? data.buffer : data;
       if (!(of instanceof ArrayBuffer) && Object.prototype.toString.call(of) !== "[object ArrayBuffer]") throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
       const p = still(this);
-      if (priv.get(p.ms).el?.error) throw err("InvalidStateError", "The HTMLMediaElement.error attribute is not null.");
+      if (media("broken", priv.get(p.ms).id)) throw err("InvalidStateError", "The HTMLMediaElement.error attribute is not null.");
       reopen(p.ms);
       try { media("append", p.id, data); } catch (x) {
         throw new QuotaExceededError("The SourceBuffer is full, and cannot free space to append additional buffers.");
@@ -224,13 +225,10 @@
     return p;
   };
 
-  // exact is d as the page said it, if that is what it is.
-  const exact = (p, d) => p.long !== undefined && (d === Infinity ? p.long > 1e8 : Math.abs(d - p.long) < 2e-9) ? p.long : d;
-
   class MediaSource extends EventTarget {
     constructor() {
       super();
-      priv.set(this, { state: "closed", id: 0, el: null, live: null, fail: () => {}, all: new SourceBufferList(inner), active: new SourceBufferList(inner) });
+      priv.set(this, { state: "closed", id: 0, el: null, fail: () => {}, all: new SourceBufferList(inner), active: new SourceBufferList(inner) });
     }
     get sourceBuffers() { return priv.get(this).all; }
     get activeSourceBuffers() { return priv.get(this).active; }
@@ -238,8 +236,7 @@
     get duration() {
       const p = priv.get(this);
       if (p.state === "closed") return NaN;
-      const d = media("duration", p.id);
-      return exact(p, d);
+      return media("duration", p.id);
     }
     set duration(v) {
       if (!priv.has(this)) throw new TypeError("Illegal invocation");
@@ -248,9 +245,8 @@
       if (v === this.duration) return;
       const [shown] = media("latest", p.id, []);
       if (v < shown) throw err("InvalidStateError", "Setting duration below highest presentation timestamp of any buffered coded frames is disallowed. Instead, first do asynchronous remove(newDuration, oldDuration) on all sourceBuffers, where newDuration < oldDuration.");
-      const el = p.el, at = el ? el.currentTime : 0;
-      media("duration", p.id, p.long = v);
-      if (at > v) el.currentTime = v;
+      if (!media("duration", p.id, v)) return;
+      if (p.el) p.el.currentTime = v; else media("far", p.id, "@cut", String(v)); // it is past the end
     }
     addSourceBuffer(type) {
       want(arguments, 1, "addSourceBuffer' on 'MediaSource");
@@ -285,28 +281,72 @@
       const p = priv.get(this);
       if (p.state !== "open") throw err("InvalidStateError", "The MediaSource's readyState is not 'open'.");
       if (start < 0 || start > end) throw new TypeError("Failed to execute 'setLiveSeekableRange' on 'MediaSource': The start value provided is negative or greater than the end value.");
-      p.live = [start, end];
+      media("live", p.id, start, end);
     }
     clearLiveSeekableRange() {
       const p = priv.get(this);
       if (p.state !== "open") throw err("InvalidStateError", "The MediaSource's readyState is not 'open'.");
-      p.live = null;
+      media("live", p.id);
     }
     static isTypeSupported(type) {
       want(arguments, 1, "isTypeSupported' on 'MediaSource");
       type = String(type);
       return /^\s*(video|audio)\/(mp4|x-m4a|webm)/i.test(type) && !/codecs=[^;]*(mp3|mp4a\.6[9b])/i.test(type) && media("type", type) === "probably"; // MP3 is only for files
     }
-    static get canConstructInDedicatedWorker() { return false; }
+    static get canConstructInDedicatedWorker() { return true; }
   }
   // A type to change to may leave its codecs out.
   const changeable = (type) => MediaSource.isTypeSupported(type) || /^\s*(video|audio)\/(mp4|webm)\s*$/i.test(type);
   idl(MediaSource, "isTypeSupported", "canConstructInDedicatedWorker");
   handlers(MediaSource, "sourceopen sourceended sourceclose");
+  // A MediaSource of a worker plays in an element of a page, which it is given to
+  // as a handle. key is its number in the tab; the handle is spent once it was
+  // sent on (gone) or set as a srcObject (used).
+  class MediaSourceHandle {
+    constructor() { const [k, key] = arguments; if (k !== inner) throw new TypeError("Failed to construct 'MediaSourceHandle': Illegal constructor"); priv.set(this, { key, gone: false, used: false }); }
+  }
+  idl(MediaSourceHandle);
+  const isHandle = (x) => x instanceof MediaSourceHandle && priv.has(x);
+  const handles = {
+    is: isHandle,
+    why: (x) => { const p = priv.get(x); return p.gone ? " is detached and cannot be transferred." : p.used ? " has been used as srcObject of media element already, and cannot be transferred." : ""; },
+    key: (x) => String(priv.get(x).key),
+    send: (x) => { priv.get(x).gone = true; },
+    make: (key) => new MediaSourceHandle(inner, +key),
+  };
+  const given = new Map(); // by key, until they play
+  const away = new Map(); // by their number here, those that play in a page
+  if (media("inside", 0)) getters(MediaSource.prototype, { handle: function () {
+    const p = priv.get(this);
+    if (!p.handle) {
+      const key = media("handle", 0);
+      given.set(key, this);
+      p.handle = handles.make(key);
+    }
+    return p.handle;
+  } });
+  // far is what a page tells a worker's MediaSource, and the other way round.
+  const far = (el, type, msg) => {
+    const [a, b] = msg.split(" ", 1).concat(msg.slice(msg.indexOf(" ") + 1));
+    switch (type) {
+      case "@open": {
+        const ms = given.get(+a), p = priv.get(ms);
+        given.delete(+a);
+        away.set(+b, ms);
+        p.id = +b; p.state = "open";
+        p.fail = (code, why) => media("far", +b, "@fail", code + " " + why);
+        fire(ms, "sourceopen");
+        return;
+      }
+      case "@close": { const ms = away.get(+a); away.delete(+a); if (ms) detach(ms); return; }
+      case "@cut": el.currentTime = +a; return;
+      case "@fail": broke(el, +a, b); return;
+    }
+  };
   // detach takes ms from its element.
   const detach = (ms) => {
     const p = priv.get(ms), was = p.state;
-    p.state = "closed"; p.id = 0; p.el = null; p.live = null; p.long = undefined;
+    p.state = "closed"; p.id = 0; p.el = null;
     for (const b of list(p.all)) { const q = priv.get(b); q.run++; q.updating = ""; media("drop", q.id); q.ms = null; }
     for (const l of [p.active, p.all]) if (l.length) { fill(l, []); queue(l, "removesourcebuffer"); }
     if (was !== "closed") queue(ms, "sourceclose");
@@ -366,6 +406,7 @@
       return;
     }
     e.error = new MediaError(code, msg); e.net = code === 4 ? 3 : 1;
+    media("broke", idOf(el));
     console.error("media: " + (e.src || el.tagName) + ": " + msg);
     // What failed no longer plays, and its controls say so.
     if (code === 4) close(el, e);
@@ -388,7 +429,7 @@
 
   function close(el, e) {
     if (e.ms) { detach(e.ms); e.ms = null; }
-    e.live = false; e.run++;
+    e.live = e.far = false; e.run++;
     media("close", idOf(el));
     texts.end(el);
   }
@@ -424,7 +465,14 @@
     task(() => {
       if (e.run !== run) return;
       texts.sync(el);
-      if (el.srcObject) { e.net = 0; e.src = ""; free(e); return; }
+      if (el.srcObject) {
+        e.src = "";
+        if (!isHandle(el.srcObject)) { e.net = 0; free(e); return; }
+        e.net = 2;
+        tell(el, "loadstart");
+        open(el, el.srcObject);
+        return;
+      }
       const src = el.getAttribute("src");
       if (src === null) {
         const first = nextSource(el.firstChild);
@@ -480,10 +528,10 @@
     }
     return t;
   };
-  // open plays e.src, or waits until that is wanted.
-  function open(el) {
+  // open plays e.src, or waits until that is wanted, or what handle is for.
+  function open(el, handle) {
     const e = of(el), src = e.src, ms = urls.get(src), auto = el.hasAttribute("autoplay") || e.wants || e.all;
-    if (!ms && !auto && how(el) === "none") {
+    if (!ms && !handle && !auto && !/^blob:/i.test(src) && how(el) === "none") {
       e.later = () => open(el);
       e.net = 1; tell(el, "suspend"); free(e);
       return;
@@ -496,14 +544,23 @@
     if (e.texts) media("wait", idOf(el), true);
     if (e.wants) { e.wants = false; media("play", idOf(el)); }
     const bad = (x) => { if (e.run === run) fail(el, 4, String(x && x.message || x)); };
+    if (handle) {
+      e.far = true;
+      task(() => {
+        if (e.run !== run) return;
+        free(e);
+        const p = priv.get(handle);
+        if (p.gone || !media("attach", sid, p.key)) fail(el, 4, "the MediaSource plays elsewhere, or is no more");
+      });
+      return;
+    }
     if (ms) {
       task(() => {
         if (e.run !== run) return;
         const p = priv.get(ms);
         if (p.state !== "closed") { fail(el, 4, "the MediaSource plays elsewhere"); return; }
         e.ms = ms; p.id = sid; p.el = el; p.state = "open";
-        // Before anything is known of what plays, it is as if it can't.
-        p.fail = (code, msg) => { if (state(el)[READY]) fail(el, code, msg); else task(() => { if (e.run === run) failNow(el, msg); }); };
+        p.fail = (code, msg) => { if (state(el)[READY]) broke(el, code, msg); else task(() => { if (e.run === run) broke(el, code, msg); }); };
         free(e);
         fire(ms, "sourceopen");
       });
@@ -519,6 +576,9 @@
       loaded(el, e);
     }).catch(bad);
   }
+  // broke is that a MediaSource says that it can't go on. Before anything is
+  // known of what plays, it is as if it can't.
+  const broke = (el, code, msg) => { if (state(el)[READY]) fail(el, code, msg); else failNow(el, msg); };
   // failNow is fail in a task of its own.
   function failNow(el, msg) {
     const e = of(el);
@@ -563,7 +623,7 @@
         task(say);
         playing.add(this);
       }
-      if (!paused && was[READY] > 2 && !e.plays.length) return Promise.resolve();
+      if (!paused && was[READY] > 2 && !e.plays.length && !e.due) return Promise.resolve();
       return new Promise((ok, no) => { e.plays.push([ok, no]); });
     },
     pause() {
@@ -600,7 +660,7 @@
     seeking: function () { return state(this)[SEEKING]; },
     ended: function () { return state(this)[ENDED] && !this.loop; },
     readyState: function () { return state(this)[READY]; },
-    duration: function () { const d = state(this)[DURATION], ms = els.get(this)?.ms; return ms ? exact(priv.get(ms), d) : d; },
+    duration: function () { return state(this)[DURATION]; },
     networkState: function () { meet(this); return of(this).net; },
     error: function () { return of(this).error; },
     volume: [function () { return of(this).vol; }, function (v) {
@@ -635,19 +695,18 @@
       tell(this, "ratechange");
     }],
     buffered: function () { const e = els.get(this); return ranges(e && e.live ? media("ranges", idOf(this), []) : []); },
-    seekable: function () {
-      const ms = els.get(this)?.ms, d = ms ? ms.duration : state(this)[DURATION];
-      if (ms && d === Infinity) {
-        const live = priv.get(ms).live, b = this.buffered;
-        const r = b.length ? [b.start(0), b.end(b.length - 1)] : null;
-        if (live) return ranges(r ? [Math.min(live[0], r[0]), Math.max(live[1], r[1])] : [...live]);
-        return ranges(r ? [0, r[1]] : []);
-      }
-      return ranges(d > 0 && d < Infinity ? [0, d] : []);
-    },
+    seekable: function () { const e = els.get(this); return ranges(e && e.live ? media("seekable", idOf(this), !!(e.ms || e.far), []) : []); },
     played: function () { const e = of(this); return ranges(heard(e, state(this)[TIME])); },
   });
+  const { get: getSource, set: setSource } = Object.getOwnPropertyDescriptor(M, "srcObject");
   getters(M, {
+    srcObject: [getSource, function (v) {
+      if (v === undefined) v = null;
+      if (v !== null && !isHandle(v) && !(g.MediaStream && v instanceof MediaStream)) throw new TypeError("Failed to set the 'srcObject' property on 'HTMLMediaElement': The provided value is not of type '(MediaSourceHandle or MediaStream)'.");
+      if (isHandle(v)) priv.get(v).used = true;
+      setSource.call(this, v);
+      if (v === null || isHandle(v)) load(this, true);
+    }],
     crossOrigin: [function () { const v = this.getAttribute("crossorigin"); return v === null ? null : v.toLowerCase() === "use-credentials" ? "use-credentials" : "anonymous"; }, function (v) { if (v === null || v === undefined) this.removeAttribute("crossorigin"); else this.setAttribute("crossorigin", String(v)); }],
     controlsList: [function () {
       const e = of(this);
@@ -730,7 +789,8 @@
   const begin1 = (el, e) => { if (el.hasAttribute("autoplay") && el.paused && !e.auto) { e.auto = true; el.play().catch(() => {}); } };
 
   // From the player and the page: something happened to an element.
-  return (el, type, msg) => {
+  return Object.assign((el, type, msg) => {
+    if (type[0] === "@") { far(el, type, msg); return; }
     if (type === "found") { find(); return; }
     if (type === "~child" || msg && msg.localName === "track") {
       if (el instanceof HTMLMediaElement) if (type === "-child") queueMicrotask(() => texts.sync(el)); else texts.sync(el);
@@ -777,7 +837,13 @@
       case "loadeddata": free(e); break;
       case "seeked": if (!el.paused) e.from = el.currentTime; texts.from(el, true); break;
     }
+    const l = e.plays; // a pause from now on is too late for them
+    if (type === "playing") { e.plays = []; e.due = true; }
     fire(el, type);
-    if (type === "playing") settle(e);
-  };
+    if (type === "playing") {
+      e.due = false;
+      for (const [ok] of l) ok();
+      if (!el.paused) settle(e); // what the event had asked for
+    }
+  }, { handles });
 })
