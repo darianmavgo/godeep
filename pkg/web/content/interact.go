@@ -77,7 +77,11 @@ func (sub FormSubmission) Request() fetch.Request {
 		origin = originOfURL(sub.Referrer)
 	}
 	if origin != "" && method != http.MethodGet && method != http.MethodHead {
-		hdr.Set("Origin", origin)
+		said := origin
+		if sub.Referrer == "" { // the page doesn't say where it is
+			said = "null"
+		}
+		hdr.Set("Origin", said)
 	}
 	return fetch.Request{
 		Method:          method,

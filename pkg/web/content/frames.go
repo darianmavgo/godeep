@@ -511,6 +511,10 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 			page.PendingNav = ""
 			p.goFrameFrom(n, to, page.Referral(to, nil))
 		}
+		if post := page.PendingPost; post != nil && f.page == page {
+			page.PendingPost = nil
+			p.postFrame(n, post)
+		}
 	}
 	return dirty, wait, wantsFrame
 }
@@ -522,16 +526,23 @@ func minWait(a, b time.Duration) time.Duration {
 	return min(a, b)
 }
 
-// goFrame loads what is at to in n.
-func (p *Page) goFrame(n *dom.Node, to string) { p.goFrameFrom(n, to, p.Referral(to, n)) }
-
-// goFrameFrom is goFrame when from leads there.
+// goFrameFrom loads what is at to in n, when from leads there.
 func (p *Page) goFrameFrom(n *dom.Node, to string, from Referral) {
-	p.fetchFrame(n, to, from, func() {
+	p.fetchFrame(n, to, from, nil, p.frameLoaded(n))
+}
+
+// postFrame sends a form and shows the answer in n.
+func (p *Page) postFrame(n *dom.Node, post *FormSubmission) {
+	p.fetchFrame(n, post.URL, Referral{Referrer: post.Referrer, Origin: post.Origin}, post, p.frameLoaded(n))
+}
+
+// frameLoaded returns what tells scripts that n has loaded.
+func (p *Page) frameLoaded(n *dom.Node) func() {
+	return func() {
 		if p.inDocument(n) {
 			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
 		}
-	})
+	}
 }
 
 // frameAt is the frame at a point of the document, and the point in it.
@@ -574,8 +585,9 @@ func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResu
 	}
 	res.Changed, res.Default = true, in.Default
 	p.frameDirty = true
-	if in.Post != nil && f.page.mayLead(in.Post.URL) {
-		res.Post = in.Post
+	if in.Post != nil {
+		p.postFrame(n, in.Post)
+		return
 	}
 	if in.Navigate != "" {
 		if f.outward(in.Navigate) {
