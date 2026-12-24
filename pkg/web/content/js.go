@@ -2812,7 +2812,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 	if p.Base != nil {
 		u = p.Base.ResolveReference(u)
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "blob" {
 		p.Runtime.Post(fireLoad)
 		return
 	}

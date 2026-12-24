@@ -105,7 +105,7 @@ type Response struct {
 	StatusText string // over HTTP/1; later versions have none
 	Body       []byte
 	FromCache  bool
-	partial    bool // Body isn't all
+	partial    bool   // Body isn't all
 	Protocol   string // "h3", "h2", "http/1.1"
 	WireBytes  int    // compressed wire size when known, else len(Body)
 	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
@@ -132,11 +132,11 @@ type Fetcher struct {
 	UserAgent     string
 	// Automated reports whether a program has driven the browser since a page
 	// was opened at that time, which navigator.webdriver tells. Nil: never.
-	Automated   func(since time.Time) bool
-	uaMu        sync.RWMutex
-	Now         func() time.Time
-	Dial        func(ctx context.Context, network, addr string) (net.Conn, error)
-	ReadLocal   func(ctx context.Context, path string) ([]byte, error)
+	Automated func(since time.Time) bool
+	uaMu      sync.RWMutex
+	Now       func() time.Time
+	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	ReadLocal func(ctx context.Context, path string) ([]byte, error)
 	// OpenLocal opens a file: URL's file; nil: the host's os.Open.
 	OpenLocal func(ctx context.Context, path string) (fs.File, error)
 	// DisableCache turns off the in-memory subresource cache and the
@@ -163,6 +163,7 @@ type Fetcher struct {
 	hstsStore   *HSTSStore
 	conns       openConns
 	permits     permits
+	blobs       blobs
 }
 
 func (f *Fetcher) hsts() *HSTSStore {
@@ -187,8 +188,8 @@ func (w *wrappedTransport) RoundTrip(r *http.Request) (*http.Response, error) { 
 func New() *Fetcher {
 	jar := cookies.NewCookieJar()
 	f := &Fetcher{
-		Cookies:     jar,
-		UserAgent:   ResolveUserAgent("chrome"),
+		Cookies:   jar,
+		UserAgent: ResolveUserAgent("chrome"),
 	}
 	f.Client = f.buildClient()
 	f.wrappedClient = f.Client
@@ -567,6 +568,9 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 			Header:     http.Header{"Content-Type": []string{http.DetectContentType(b)}},
 			Body:       b,
 		}, nil
+	}
+	if u.Scheme == "blob" {
+		return f.blob(ctx, r, method, u)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("fetch: unsupported scheme %q", u.Scheme)
