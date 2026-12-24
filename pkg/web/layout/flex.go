@@ -264,7 +264,9 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 		mr, _ := marginUsed(cst.Margin[1], cst.FontSize, cbW)
 		return e.minContentWidth(c, cbW) + ml + mr
 	}
-	if strings.HasSuffix(st.Display, "flex") {
+	if st.ContainerType != "" {
+		// it is as wide as if it were empty
+	} else if strings.HasSuffix(st.Display, "flex") {
 		row := st.FlexDirection != "column" && st.FlexDirection != "column-reverse" && st.FlexWrap != "wrap" && st.FlexWrap != "wrap-reverse"
 		sum, count := 0.0, 0
 		var walk func(parent *dom.Node)

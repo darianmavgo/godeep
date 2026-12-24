@@ -74,6 +74,7 @@ type Options struct {
 	Sound               SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
 	SoundDelay          time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
 	VideoDecoder        VideoDecoderFunc                                                  // optional hardware decoder for H.264
+	Fullscreen          bool                                                              // the window can show an element on the full screen
 	MediaLog            func(string)                                                      // told the steps of playback, without names or addresses
 	NoJS                bool                                                              // disable JavaScript execution
 	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
@@ -175,6 +176,7 @@ type Page struct {
 	sound               SoundFunc
 	soundDelay          time.Duration
 	videoDecoder        VideoDecoderFunc
+	canFull, full       bool // whether the page can have the full screen, and asks for it
 	mediaLog            func(string)
 	mediaEls            *mediaHost
 	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
@@ -227,6 +229,9 @@ type Page struct {
 	shifted             float64 // TakeShift
 	svgCache            map[*dom.Node]svgState
 	lastBox             *layout.Box
+	fitted              *layout.Box // what the containers have their room from
+	refit               bool        // it changed since
+	roomTry             int         // how often layoutPage has begun again for them
 	lastWidth           float64
 	lastFocused         *dom.Node
 	viewportW           float64
@@ -300,10 +305,17 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	}
 	p.sortPictures()
 	p.showFrames()
-	styling.Lock()
-	p.useViewport()
-	box := layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
-	styling.Unlock()
+	var box *layout.Box
+	for range roomTries {
+		styling.Lock()
+		p.useViewport()
+		box = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+		styling.Unlock()
+		if !p.fitContainers(box) {
+			break
+		}
+		p.refreshStyles()
+	}
 	p.scrollBoxes(box)
 	p.loadWebFonts()
 	return box
@@ -575,6 +587,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sound:               opt.Sound,
 		soundDelay:          opt.SoundDelay,
 		videoDecoder:        opt.VideoDecoder,
+		canFull:             opt.Fullscreen,
 		mediaLog:            opt.MediaLog,
 		media:               opt.Media,
 		origin:              origin,

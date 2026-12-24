@@ -1,9 +1,10 @@
-package gofar
+package sqliter
 
 import (
 	"fmt"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/vfs/memdb"
@@ -16,8 +17,9 @@ type Grid struct {
 	Tables  []TableInfo
 	Columns []string
 	Rows    [][]Cell
-	Total   int64  // rows matching the conditions
-	SQL     string // the query that read Rows
+	Total   int64         // rows matching the conditions
+	SQL     string        // the query that read Rows
+	Took    time.Duration // reading Rows and Total
 }
 
 // TableInfo is a table or view of the dataset.
@@ -29,9 +31,10 @@ type TableInfo struct {
 
 // Cell is one value, as text.
 type Cell struct {
-	Text string
-	Null bool
-	Blob bool
+	Text   string
+	Null   bool
+	Blob   bool
+	Number bool
 }
 
 // maxCellText is how much of a TEXT value a cell keeps.
@@ -39,11 +42,11 @@ const maxCellText = 240
 
 var memdbSeq atomic.Int64
 
-// QuerySQLite runs b on the SQLite file data, read-only, in memory
+// Query runs b on the SQLite file data, read-only, in memory
 // (ncruces' memdb VFS, which runs on godeep too). It takes data over:
 // don't use it afterwards. An empty b.Table means the first table.
-func QuerySQLite(data []byte, b Banquet) (*Grid, error) {
-	name := fmt.Sprintf("gofar-%d.db", memdbSeq.Add(1))
+func Query(data []byte, b Banquet) (*Grid, error) {
+	name := fmt.Sprintf("sqliter-%d.db", memdbSeq.Add(1))
 	memdb.Create(name, data)
 	defer memdb.Delete(name)
 	conn, err := sqlite3.OpenFlags("file:/"+name+"?vfs=memdb", sqlite3.OPEN_READONLY|sqlite3.OPEN_URI)
@@ -105,7 +108,8 @@ func QuerySQLite(data []byte, b Banquet) (*Grid, error) {
 				if len(t) > maxCellText {
 					t = t[:maxCellText] + "…"
 				}
-				row[i] = Cell{Text: strings.Join(strings.Fields(t), " ")}
+				ty := s.ColumnType(i)
+				row[i] = Cell{Text: strings.Join(strings.Fields(t), " "), Number: ty == sqlite3.INTEGER || ty == sqlite3.FLOAT}
 			}
 		}
 		g.Rows = append(g.Rows, row)

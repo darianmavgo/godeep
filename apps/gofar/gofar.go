@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -28,11 +27,11 @@ import (
 	"golang.org/x/net/html"
 
 	"godeep/kernel/font"
-	"godeep/pkg/web/content"
 	"godeep/kernel/gpu"
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
 	"godeep/kernel/prog"
+	"godeep/pkg/web/content"
 )
 
 func init() {
@@ -51,7 +50,6 @@ const (
 	KindHTML
 	KindImage
 	KindPDF
-	KindSQLite
 )
 
 func (k Kind) String() string {
@@ -62,8 +60,6 @@ func (k Kind) String() string {
 		return "image"
 	case KindPDF:
 		return "pdf"
-	case KindSQLite:
-		return "sqlite3"
 	default:
 		return "text"
 	}
@@ -87,11 +83,10 @@ type Document struct {
 	Target string
 	Title  string
 	Kind   Kind
-	Format string // e.g. "png", "jpeg", "webp", "pdf-1.7", "sqlite3"
+	Format string // e.g. "png", "jpeg", "webp", "pdf-1.7"
 	Lines  []Line
 	Image  image.Image
 	Blocks *Block // an HTML page as boxes, MaxLayers deep (KindHTML)
-	Grid   *Grid  // a SQLite file's query (KindSQLite), nil if it could not be read
 	Size   int    // bytes read
 	// Scripts is what the page's JavaScript did (nil: it had none). Blocks
 	// and Lines show the page as its scripts left it.
@@ -127,9 +122,7 @@ func Open(
 	return doc, nil
 }
 
-// OpenPage is Open without the inline images (LoadImages loads them). A
-// local target that isn't a file may be a Banquet URL into a SQLite file
-// (sample.db/telemetry/-temperature): then it reads that file.
+// OpenPage is Open without the inline images (LoadImages loads them).
 func OpenPage(
 	ctx context.Context,
 	target string,
@@ -155,13 +148,6 @@ func OpenPage(
 		}
 		path := strings.TrimPrefix(target, "file://")
 		raw, err = readLocal(path)
-		if err != nil {
-			if b, ok := ParseBanquet(path); ok && b.Dataset != path {
-				if data, derr := readLocal(b.Dataset); derr == nil {
-					raw, err = data, nil
-				}
-			}
-		}
 	}
 	if err != nil {
 		return nil, err
@@ -298,17 +284,16 @@ func decodeDataURL(s string) ([]byte, error) {
 // DetectAndParse inspects raw bytes (and filename hints) and parses the content
 // without any external plugins.
 func DetectAndParse(target string, data []byte) (*Document, error) {
-	// 1. SQLite3 database ("SQLite format 3\x00").
-	if len(data) >= 100 && string(data[:16]) == "SQLite format 3\x00" {
-		return parseSQLite(target, data), nil
+	if bytes.HasPrefix(data, []byte("SQLite format 3\x00")) {
+		return nil, fmt.Errorf("%s is a SQLite file: open it with sqliter", target)
 	}
 
-	// 2. PDF ("%PDF-").
+	// 1. PDF ("%PDF-").
 	if len(data) >= 5 && bytes.HasPrefix(data, []byte("%PDF-")) {
 		return parsePDF(target, data), nil
 	}
 
-	// 3. Images (PNG, JPEG, GIF, BMP, TIFF, WebP).
+	// 2. Images (PNG, JPEG, GIF, BMP, TIFF, WebP).
 	if img, format, err := image.Decode(bytes.NewReader(data)); err == nil {
 		b := img.Bounds()
 		title := fmt.Sprintf("%s (%s %dx%d)", target, format, b.Dx(), b.Dy())
@@ -325,7 +310,7 @@ func DetectAndParse(target string, data []byte) (*Document, error) {
 		}, nil
 	}
 
-	// 4. HTML (by extension or content sniff).
+	// 3. HTML (by extension or content sniff).
 	ext := strings.ToLower(filepath.Ext(target))
 	if ext == ".html" || ext == ".htm" || looksLikeHTML(data) {
 		title, lines := parseHTML(data)
@@ -346,7 +331,7 @@ func DetectAndParse(target string, data []byte) (*Document, error) {
 		return doc, nil
 	}
 
-	// 5. Markdown (.md, .markdown).
+	// 4. Markdown (.md, .markdown).
 	if ext == ".md" || ext == ".markdown" {
 		return &Document{
 			Target: target,
@@ -357,7 +342,7 @@ func DetectAndParse(target string, data []byte) (*Document, error) {
 		}, nil
 	}
 
-	// 6. Plain text / JSON / source code.
+	// 5. Plain text / JSON / source code.
 	return &Document{
 		Target: target,
 		Title:  target,
@@ -373,46 +358,6 @@ func looksLikeHTML(data []byte) bool {
 		strings.HasPrefix(s, "<html") ||
 		strings.Contains(s, "<head") ||
 		strings.Contains(s, "<body")
-}
-
-func parseSQLite(target string, data []byte) *Document {
-	pageSize := int(binary.BigEndian.Uint16(data[16:18]))
-	if pageSize == 1 {
-		pageSize = 65536
-	}
-	pageCount := binary.BigEndian.Uint32(data[28:32])
-	encCode := binary.BigEndian.Uint32(data[56:60])
-	enc := "UTF-8"
-	switch encCode {
-	case 2:
-		enc = "UTF-16le"
-	case 3:
-		enc = "UTF-16be"
-	}
-	doc := &Document{
-		Target: target,
-		Title:  fmt.Sprintf("%s (SQLite3)", target),
-		Kind:   KindSQLite,
-		Format: "sqlite3",
-		Size:   len(data),
-		Lines: []Line{
-			{Text: fmt.Sprintf("SQLite3 Database: %s", target), Heading: true},
-			{Text: fmt.Sprintf("Page size: %d bytes | Pages: %d | Encoding: %s", pageSize, pageCount, enc)},
-			{Text: fmt.Sprintf("Total size: %d bytes", len(data))},
-		},
-	}
-	b, ok := ParseBanquet(strings.TrimPrefix(target, "file://"))
-	if !ok {
-		b = Banquet{Dataset: target}
-	}
-	g, err := QuerySQLite(data, b)
-	if err != nil {
-		doc.Lines = append(doc.Lines, Line{Text: "Could not read it: " + err.Error()})
-		return doc
-	}
-	doc.Grid = g
-	doc.Title = g.Banquet.String()
-	return doc
 }
 
 func parsePDF(target string, data []byte) *Document {
@@ -1112,7 +1057,6 @@ func waitExit(ctx context.Context, keys <-chan byte) error {
 // DefaultHTTPFetch fetches a URL using imroc/req with Chrome impersonation.
 func DefaultHTTPFetch(ctx context.Context, u string) ([]byte, error) {
 	opts := RequestOptions{
-		Impersonate: "chrome",
 		Timeout:     20 * time.Second,
 		MaxBytes:    DefaultMaxBytes,
 	}

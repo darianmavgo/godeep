@@ -52,3 +52,20 @@ func TestBackgroundShorthand(t *testing.T) {
 		t.Error("a later background keeps the color")
 	}
 }
+
+// Where a square picture stands in a room of 200 by 100, as Chrome has it.
+func TestFitObject(t *testing.T) {
+	for in, want := range map[string][4]float64{
+		"object-fit: fill": {0, 0, 200, 100}, "object-fit: contain": {50, 0, 100, 100}, "object-fit: cover": {0, -50, 200, 200},
+		"object-fit: none": {60, 10, 80, 80}, "object-fit: scale-down": {60, 10, 80, 80},
+		"object-fit: contain; object-position: left": {0, 0, 100, 100}, "object-fit: cover; object-position: top": {0, 0, 200, 200},
+		"object-fit: cover; object-position: 0 100%":                           {0, -100, 200, 200},
+		"object-fit: none; object-position: right 10px bottom 5px":             {110, 15, 80, 80},
+		"object-fit: none; object-position: calc(100% - 10px) calc(50% + 1px)": {110, 11, 80, 80},
+	} {
+		x, y, w, h := styleOf(t, in).FitObject(200, 100, 80, 80)
+		if got := [4]float64{x, y, w, h}; got != want {
+			t.Errorf("%s: %v, want %v", in, got, want)
+		}
+	}
+}

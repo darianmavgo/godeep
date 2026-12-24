@@ -26,21 +26,21 @@ const maxTabs = 64
 // keeps its own page, history and loads; one in the back goes on loading.
 // One goroutine, the window's, owns them all.
 type Window struct {
-	th       *material.Theme
-	opt      Options
-	pal      palette
-	wake     chan struct{}
-	fetcher  *fetch.Fetcher
-	windows  *content.Windows // the tabs as scripts know them
-	tabs     []*Tab
-	cur      int
-	opened   int // tabs opened from the shown one since it was shown
-	showSide bool
+	th      *material.Theme
+	opt     Options
+	pal     palette
+	wake    chan struct{}
+	fetcher *fetch.Fetcher
+	windows *content.Windows // the tabs as scripts know them
+	tabs    []*Tab
+	cur     int
+	opened  int // tabs opened from the shown one since it was shown
 
 	newBtn    widget.Clickable
 	searchBtn widget.Clickable // lists the open tabs
 	menu      menuState
 	started   bool // the first frame is done
+	full      fullState
 	view      atomic.Pointer[viewSize]
 	plusRect  image.Rectangle // the + button in the strip, from the last frame
 	picks     map[*Tab]*widget.Clickable
@@ -61,7 +61,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		f = fetch.New()
 	}
 	w := &Window{
-		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), fetcher: f, showSide: false,
+		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), fetcher: f,
 		picks: map[*Tab]*widget.Clickable{}, closes: map[*Tab]*widget.Clickable{},
 		bookmarkSet: map[string]bool{},
 	}
@@ -124,6 +124,9 @@ func (w *Window) OpenTab(target string, show bool) { w.openTab(target, show) }
 // openTab opens target in a new tab right of the shown one; show: switch
 // to it.
 func (w *Window) openTab(target string, show bool) {
+	if w.tab().handed(target) {
+		return
+	}
 	if len(w.tabs) >= maxTabs {
 		w.tab().navigate(target, true)
 		return
@@ -217,6 +220,11 @@ func (w *Window) Frame(gtx layout.Context) {
 		}
 	}
 	paint.Fill(gtx.Ops, w.pal.page)
+	if w.fullscreen(gtx) {
+		w.tab().frame(gtx)
+		w.fullHint(gtx)
+		return
+	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(w.strip),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {

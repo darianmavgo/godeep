@@ -778,6 +778,7 @@
       setHTML(this, v == null ? "" : String(v));
     }
     get activeElement() { return null; }
+    get fullscreenElement() { return _int.__fullElement(this); }
     get adoptedStyleSheets() { return _int.__adopted(this); }
     set adoptedStyleSheets(v) { _int.__adopt(this, v); }
   }
@@ -983,7 +984,7 @@
       const p = styleProp(n);
       if (!p) return;
       v = v === null || v === undefined ? "" : String(v);
-      if (v === "" && !p.startsWith("--")) { this.removeProperty(p); return; }
+      if (v === "") { this.removeProperty(p); return; } // also --x, which " " leaves empty
       prio = String(prio === undefined || prio === null ? "" : prio).toLowerCase();
       if (prio !== "" && prio !== "important") return;
       const val = __cssom("value", p, v);
@@ -1356,9 +1357,9 @@
     }
     get shadowRoot() { const s = ex(this).shadow || declared(this); return s && s._mode === "open" ? s : null; }
     get assignedSlot() { return slotOf(this, true); }
-    requestFullscreen() { return Promise.reject(new DOMException("Fullscreen is not supported", "NotSupportedError")); }
-    webkitRequestFullscreen() { return this.requestFullscreen(); }
-    webkitRequestFullScreen() { return this.requestFullscreen(); }
+    requestFullscreen() { return _int.__fullscreen(this, ""); }
+    webkitRequestFullscreen() { _int.__fullscreen(this, "webkit").catch(() => {}); }
+    webkitRequestFullScreen() { this.webkitRequestFullscreen(); }
     getHTML() { return this.innerHTML; }
     setHTML(html) { this.innerHTML = String(html); }
     setHTMLUnsafe(html) { this.innerHTML = String(html); }
@@ -2979,8 +2980,8 @@
     get anchors() { return this.querySelectorAll("a[name]"); }
     get styleSheets() { return _int.__styleSheets ? _int.__styleSheets() : []; }
     get fonts() { return _int.__fontFaceSet; }
-    get fullscreenElement() { return null; }
-    get fullscreenEnabled() { return false; }
+    get fullscreenElement() { return this === g.document ? _int.__fullElement() : null; }
+    get fullscreenEnabled() { return this === g.document && _int.__canFull(); }
     get pointerLockElement() { return null; }
     get pictureInPictureElement() { return null; }
     get scrollingElement() { return this.documentElement; }
@@ -3002,7 +3003,7 @@
     elementFromPoint(x, y) { return wrap(rawD("elementAt", 0, +x, +y)); }
     elementsFromPoint(x, y) { const e = this.elementFromPoint(x, y); const out = []; for (let n = e; n; n = n.parentElement) out.push(n); return out; }
     getSelection() { return g.getSelection(); }
-    exitFullscreen() { return Promise.resolve(); }
+    exitFullscreen() { return _int.__exitFullscreen(); }
     exitPointerLock() {}
     open(...a) {
       if (a.length > 2) return g.open(...a);
@@ -3036,8 +3037,8 @@
     convertRectFromNode(r) { return r || new DOMRect(); }
     moveBefore(node, child) { return this.insertBefore(node, child || null); }
     queryCommandIndeterm() { return false; }
-    webkitCancelFullScreen() {}
-    webkitExitFullscreen() {}
+    webkitCancelFullScreen() { this.webkitExitFullscreen(); }
+    webkitExitFullscreen() { _int.__exitFullscreen().catch(() => {}); }
     ariaNotify() {}
     get activeViewTransition() { return null; }
     get pictureInPictureEnabled() { return false; }
@@ -3053,11 +3054,11 @@
     get customElementRegistry() { return g.customElements || null; }
     get featurePolicy() { return { allowedFeatures() { return []; }, features() { return []; }, allowsFeature() { return false; }, getAllowlistForFeature() { return []; } }; }
     get fragmentDirective() { return {}; }
-    get fullscreen() { return false; }
-    get webkitCurrentFullScreenElement() { return null; }
-    get webkitFullscreenElement() { return null; }
-    get webkitFullscreenEnabled() { return false; }
-    get webkitIsFullScreen() { return false; }
+    get fullscreen() { return !!this.fullscreenElement; }
+    get webkitCurrentFullScreenElement() { return this.fullscreenElement; }
+    get webkitFullscreenElement() { return this.fullscreenElement; }
+    get webkitFullscreenEnabled() { return this.fullscreenEnabled; }
+    get webkitIsFullScreen() { return !!this.fullscreenElement; }
     get webkitVisibilityState() { return this.visibilityState; }
     get xmlEncoding() { return null; }
     get xmlStandalone() { return false; }

@@ -1,4 +1,4 @@
-package gofar
+package sqliter
 
 import (
 	"fmt"
@@ -44,8 +44,9 @@ const DefaultSlice = 100
 // datasetExts end a Banquet dataset path.
 var datasetExts = []string{".sqlite3", ".sqlite", ".db"}
 
-func isDataset(seg string) bool {
-	s := strings.ToLower(seg)
+// IsFile reports whether path names a SQLite file (.db, .sqlite or .sqlite3).
+func IsFile(path string) bool {
+	s := strings.ToLower(path)
 	for _, e := range datasetExts {
 		if strings.HasSuffix(s, e) {
 			return true
@@ -66,7 +67,7 @@ func ParseBanquet(s string) (b Banquet, ok bool) {
 	ds := -1
 	for i, seg := range segs {
 		name, _, _ := strings.Cut(seg, "[")
-		if isDataset(name) {
+		if IsFile(name) {
 			ds = i
 			break
 		}
@@ -266,4 +267,25 @@ func (b Banquet) whereSQL() (string, []string) {
 		args[i] = w.Val
 	}
 	return " WHERE " + strings.Join(parts, " AND "), args
+}
+
+// SortedBy is b sorted by col: up, then down, then not at all.
+func (b Banquet) SortedBy(col string) Banquet {
+	switch {
+	case b.Sort == col && !b.Desc:
+		b.Desc = true
+	case b.Sort == col:
+		b.Sort, b.Desc = "", false
+	default:
+		b.Sort, b.Desc = col, false
+	}
+	return b
+}
+
+// Page is b's slice moved by d times its length.
+func (b Banquet) Page(d int) Banquet {
+	n := b.Limit() - b.Start
+	b.Start = max(0, b.Start+d*n)
+	b.End, b.HasSlice = b.Start+n, true
+	return b
 }

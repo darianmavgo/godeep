@@ -53,11 +53,11 @@ var zoomLevels = []float64{0.50, 0.67, 0.75, 0.80, 0.90, 1.00, 1.10, 1.25, 1.50,
 type webState struct {
 	page *content.Page
 	away *awayPage // the page while its tasks run; page is nil then
+	full bool      // the page has the whole window
 	held []heldEvent
 	// What the last run of the page's tasks came to, until a frame has used it.
 	ticked bool
 	tick   tickResult
-	side   [2][]sideItem // the navigator's items, for while the page is away
 	ring   fieldRing
 	// Until when this frame waits for scripts that events start.
 	waitUntil time.Time
@@ -151,7 +151,7 @@ func (ws *webState) reset() {
 		ws.away.leave()
 		ws.away = nil
 	}
-	ws.held, ws.ticked, ws.side, ws.ring = nil, false, [2][]sideItem{}, fieldRing{}
+	ws.held, ws.ticked, ws.ring = nil, false, fieldRing{}
 	ws.margin = margin{}
 	ws.rawBytes = 0
 	ws.box = nil
@@ -197,6 +197,7 @@ func (w *Tab) pageOptions(ctx context.Context, view viewSize, f *fetch.Fetcher, 
 		Sound:          w.opt.Sound,
 		SoundDelay:     w.opt.SoundDelay,
 		VideoDecoder:   w.opt.VideoDecoder,
+		Fullscreen:     true,
 		MediaLog:       w.opt.MediaLog,
 		WallClock:      true,
 		DarkMode:       true,
@@ -212,7 +213,7 @@ func (w *Tab) pageOptions(ctx context.Context, view viewSize, f *fetch.Fetcher, 
 // loadTarget resolves and loads target for a tab.
 // HTML/web targets (`http://`, `https://`, `godeep://`, `.html`/`.htm`, or HTML responses)
 // load through pkg/web/content (Blink DOM/CSS + QuickJS).
-// Banquet/SQLite targets and non-HTML files fall back to opt.Open / gofar.DetectAndParse.
+// Files of other kinds fall back to opt.Open / gofar.DetectAndParse.
 func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, onPreview func(*image.NRGBA, string)) (doc *gofar.Document, page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	vw, vh := view.w, view.h
 	f := w.webFetcher(ctx)
@@ -230,23 +231,8 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 
 	// 1. Built-in godeep:// pages.
 	if isBuiltInURL(trimmed) {
-		lower := strings.ToLower(trimmed)
-		if strings.HasPrefix(lower, "godeep://banquet/") {
-			trimmed = strings.TrimPrefix(trimmed, trimmed[:len("godeep://banquet/")])
-		} else {
-			p, n, lerr := loadBuiltInPage(ctx, trimmed, vw, vh, f, st, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gofar-subresource"), w.seat)
-			return nil, p, nil, n, trimmed, lerr
-		}
-	}
-
-	// 2. Banquet / SQLite database targets always use the Banquet grid path.
-	if _, isBanquet := gofar.ParseBanquet(trimmed); isBanquet && !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
-		if w.opt.Open != nil {
-			d, oerr := w.opt.Open(ctx, trimmed)
-			return d, nil, nil, 0, trimmed, oerr
-		}
-		d, oerr := gofar.OpenPage(ctx, trimmed, os.ReadFile, nil)
-		return d, nil, nil, 0, trimmed, oerr
+		p, n, lerr := loadBuiltInPage(ctx, trimmed, vw, vh, f, st, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gofar-subresource"), w.seat)
+		return nil, p, nil, n, trimmed, lerr
 	}
 
 	// Helper to read a local file via opt.ReadFile or host os.ReadFile.
@@ -268,7 +254,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 	norm := normalizeAddressBarTarget(trimmed, existsLocal)
 	opt := w.pageOptions(ctx, view, f, onPreview)
 
-	// 3. HTTP / HTTPS web pages.
+	// 2. HTTP / HTTPS web pages.
 	if strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
 		start := time.Now()
 		res, ferr := f.Get(ctx, norm)
@@ -333,12 +319,12 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 			p, lerr := loadRenderedHTML(renderCodeViewerHTML(finalURL, ct, res.Body))
 			return nil, p, nil, len(res.Body), finalURL, lerr
 		}
-		// Non-HTML HTTP response (image, PDF when SaveDownload is nil, SQLite).
+		// Non-HTML HTTP response (image, PDF when SaveDownload is nil).
 		d, perr := gofar.DetectAndParse(finalURL, res.Body)
 		return d, nil, nil, len(res.Body), finalURL, perr
 	}
 
-	// 4. Local file or file:// URL.
+	// 3. Local file or file:// URL.
 	localPath := strings.TrimPrefix(norm, "file://")
 	if u, uerr := url.Parse(norm); uerr == nil && u.Scheme == "file" {
 		localPath = u.Path
@@ -367,7 +353,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fall
 		return nil, p, nil, len(raw), norm, lerr
 	}
 
-	// 5. Fallback to opt.Open (handles Banquet paths, images, PDFs, Markdown, plain text, custom openers).
+	// 4. Fallback to opt.Open (handles images, PDFs, Markdown, plain text, custom openers).
 	if w.opt.Open != nil {
 		d, oerr := w.opt.Open(ctx, norm)
 		return d, nil, nil, 0, norm, oerr
@@ -588,7 +574,7 @@ func (w *Tab) ResetZoom() {
 }
 
 // normalizeAddressBarTarget resolves user input from the address bar into a
-// built-in URL, Banquet query, local path, HTTP(S) URL, or search URL.
+// built-in URL, local path, HTTP(S) URL, or search URL.
 func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -599,9 +585,6 @@ func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 	}
 	lower := strings.ToLower(s)
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "file://") {
-		return s
-	}
-	if _, isBanquet := gofar.ParseBanquet(s); isBanquet {
 		return s
 	}
 	if isLocalPathInput(s) {
@@ -1320,16 +1303,16 @@ func (w *Tab) drainPageSignals() {
 	}
 	if next := strings.TrimSpace(ws.page.PendingNav); next != "" {
 		ws.page.PendingNav = ""
-		if !content.MayGo(ws.page.URL, normalizeWebNav(ws.page, next)) {
+		if !content.MayGo(ws.page.URL, strings.TrimSpace(next)) {
 			return
 		}
 		// A page that goes on by itself, before the user has done anything in
 		// it, takes its place in the history: Back would only be sent on again.
 		if ws.page.PendingNavReplace || !ws.used {
-			w.navigateReplace(normalizeWebNav(ws.page, next))
+			w.navigateReplace(strings.TrimSpace(next))
 			return
 		}
-		w.navigate(normalizeWebNav(ws.page, next), true)
+		w.navigate(strings.TrimSpace(next), true)
 	}
 }
 
@@ -2004,7 +1987,7 @@ func (w *Tab) showHover(docX, docY float64) {
 	w.clearWebHover()
 	href, cursor := ws.page.HoverInfo(docX, docY)
 	if href != "" {
-		w.hover = normalizeWebNav(ws.page, href)
+		w.hover = strings.TrimSpace(href)
 	}
 	switch cursor {
 	case "pointer":
@@ -2238,7 +2221,7 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 		return res.Post.URL
 	}
 	if res.Navigate != "" {
-		resolved := normalizeWebNav(ws.page, res.Navigate)
+		resolved := strings.TrimSpace(res.Navigate)
 		if !content.MayGo(ws.page.URL, resolved) {
 			return ""
 		}
@@ -2363,7 +2346,7 @@ func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
 		}
 		if next := strings.TrimSpace(ws.page.PendingNav); next != "" {
 			ws.page.PendingNav = ""
-			resolved := normalizeWebNav(ws.page, next)
+			resolved := strings.TrimSpace(next)
 			w.navigate(resolved, true)
 			return resolved
 		}
@@ -2529,7 +2512,6 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	f := w.webFetcher(ctx)
 	onPreview := w.previewCallback(ctx, seq)
 	w.opt.Go("gofar-post", func() {
-		start := time.Now()
 		view := w.awaitView(ctx)
 		page, err := content.LoadFormPost(ctx, sub, w.pageOptions(ctx, view, f, onPreview))
 		finalURL := sub.URL
@@ -2542,7 +2524,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 				rawSize = ns[0].Bytes
 			}
 		}
-		l := loaded{seq: seq, target: finalURL, webPage: page, rawSize: rawSize, err: err, took: time.Since(start)}
+		l := loaded{seq: seq, target: finalURL, webPage: page, rawSize: rawSize, err: err}
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
@@ -2559,27 +2541,7 @@ func findBoxForNode(root *weblayout.Box, target *dom.Node) *weblayout.Box {
 	return weblayout.FindBox(root, target)
 }
 
-// normalizeWebNav preserves Banquet SQLite targets (e.g. "godeep.db" linked
-// from godeep://home) that url.ResolveReference turns into "godeep://home/godeep.db".
-func normalizeWebNav(page *content.Page, resolved string) string {
-	resolved = strings.TrimSpace(resolved)
-	if resolved == "" {
-		return ""
-	}
-	if page != nil && isBuiltInURL(page.URL) {
-		lower := strings.ToLower(resolved)
-		if strings.HasPrefix(lower, "godeep://home/") {
-			tail := resolved[len("godeep://home/"):]
-			if _, ok := gofar.ParseBanquet(tail); ok {
-				return tail
-			}
-		}
-	}
-	return resolved
-}
-
-// resolveWebHref resolves href against page, preserving Banquet SQLite links
-// (e.g. "godeep.db" on godeep://home) and local paths.
+// resolveWebHref resolves href against page.
 func resolveWebHref(page *content.Page, href string) string {
 	href = strings.TrimSpace(href)
 	if href == "" {
@@ -2588,14 +2550,9 @@ func resolveWebHref(page *content.Page, href string) string {
 	if isBuiltInURL(href) || strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") || strings.HasPrefix(href, "file://") {
 		return href
 	}
-	if page != nil && isBuiltInURL(page.URL) {
-		if _, ok := gofar.ParseBanquet(href); ok {
-			return href
-		}
-	}
 	if page != nil {
 		if resolved, err := page.Resolve(href); err == nil && resolved != "" {
-			return normalizeWebNav(page, resolved)
+			return strings.TrimSpace(resolved)
 		}
 		return gofar.ResolveHref(page.URL, href)
 	}
@@ -2720,59 +2677,6 @@ func collectFormValsForDoc(doc, form, submitter *dom.Node) url.Values {
 	}
 	walk(root)
 	return vals
-}
-
-// webSideItems extracts outline headings and links from a loaded content.Page
-// via Page.Outline and Page.ScrollYForNode for the left navigator panel.
-func (w *Tab) webSideItems() (heads, links []sideItem) {
-	ws := &w.web
-	if ws.away != nil {
-		return ws.side[0], ws.side[1]
-	}
-	if ws.page == nil || ws.page.Doc == nil {
-		return nil, nil
-	}
-	defer func() { ws.side = [2][]sideItem{heads, links} }()
-	rawHeads, rawLinks := ws.page.Outline()
-	for i, h := range rawHeads {
-		if i >= 60 {
-			break
-		}
-		node := h.Node
-		heads = append(heads, sideItem{
-			label: strings.Repeat("  ", max(0, h.Level-1)) + h.Text,
-			key:   fmt.Sprintf("wh:%d", i),
-			act: func() {
-				if y, ok := ws.page.ScrollYForNode(node); ok {
-					w.scrollWebBy(y - ws.scrollY)
-				}
-			},
-		})
-	}
-	seenLinks := map[string]bool{}
-	for _, l := range rawLinks {
-		if len(links) >= 80 {
-			break
-		}
-		if l.Href == "" || strings.HasPrefix(l.Href, "#") {
-			continue
-		}
-		resolved := normalizeWebNav(ws.page, l.Href)
-		if seenLinks[resolved] {
-			continue
-		}
-		seenLinks[resolved] = true
-		label := l.Text
-		if label == "" {
-			label = resolved
-		}
-		links = append(links, sideItem{
-			label: label,
-			key:   "wl:" + resolved,
-			act:   func() { w.navigate(resolved, true) },
-		})
-	}
-	return heads, links
 }
 
 // looksLikeDirectVideoURL reports whether raw has a common video file extension.

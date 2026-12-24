@@ -199,10 +199,15 @@ const (
 	propAnimationEase
 	propAnimationDirection
 	propAnimationFill
-	propCount // must remain <= 192 for [3]uint64 bitmask
+	propObjectPosition
+	propTextIndent
+	propTextWrapStyle
+	propContainerType
+	propContainerName
+	propCount // must remain <= 256 for [4]uint64 bitmask
 )
 
-var _ [192 - propCount]struct{}
+var _ [256 - int(propCount)]struct{}
 
 var propByName = map[string]propID{
 	"font-size":                  propFontSize,
@@ -311,6 +316,11 @@ var propByName = map[string]propID{
 	"overflow-y":                 propOverflowY,
 	"aspect-ratio":               propAspectRatio,
 	"object-fit":                 propObjectFit,
+	"object-position":            propObjectPosition,
+	"text-indent":                propTextIndent,
+	"container-type":             propContainerType,
+	"container-name":             propContainerName,
+	"text-wrap-style":            propTextWrapStyle,
 	"appearance":                 propAppearance,
 	"accent-color":               propAccentColor,
 	"resize":                     propResize,
@@ -405,6 +415,7 @@ type declParsed struct {
 	whole      string      // the shorthand whose whole value it is
 	wide       wideKeyword // the value is inherit, initial, unset or revert
 	inline     bool        // it was said of the start or the end of a line, not of a side
+	room       bool        // it has a length in parts of a container
 	hasRem     bool        // rewritten when the root font size is not 16px
 	lenVal     Length
 	lenOK      bool
@@ -423,8 +434,10 @@ func preparseDecl(prop, val string) *declParsed {
 	dp := &declParsed{
 		id:     id,
 		hasVar: strings.Contains(val, "var("),
+		room:   inRoom(val),
 		wide:   parseWide(val),
 	}
+	dp.hasVar = dp.hasVar || dp.room
 	dp.hasRem = !dp.hasVar && hasRemUnit(val)
 	if dp.hasVar || id == propCustom {
 		return dp
@@ -572,9 +585,21 @@ func preparseDecl(prop, val string) *declParsed {
 		dp.strVal = strings.ToLower(strings.TrimSpace(val))
 	case propObjectFit:
 		switch f := strings.ToLower(strings.TrimSpace(val)); f {
-		case "cover", "contain", "fill":
+		case "cover", "contain", "fill", "none", "scale-down":
 			dp.strVal = f
 		}
+	case propTextWrapStyle:
+		switch f := strings.ToLower(strings.TrimSpace(val)); f {
+		case "auto", "balance", "pretty", "stable":
+			dp.strVal = f
+		}
+	case propContainerType:
+		switch f := strings.ToLower(strings.TrimSpace(val)); f {
+		case "normal", "inline-size", "size":
+			dp.strVal = f
+		}
+	case propTextIndent:
+		dp.lenVal, dp.lenOK = parseLen(val)
 	case propTextAlign:
 		switch strings.ToLower(strings.TrimSpace(val)) {
 		case "right", "left", "end", "center", "justify", "-webkit-center", "-webkit-left", "-webkit-right":

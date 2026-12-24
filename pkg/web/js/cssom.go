@@ -351,6 +351,8 @@ func init() {
 	cssomReg(cssomKeywords("auto", "fixed"), "table-layout")
 	cssomReg(cssomKeywords("ltr", "rtl"), "direction")
 	cssomReg(cssomKeywords("fill", "contain", "cover", "none", "scale-down"), "object-fit")
+	cssomReg(cssomKeywords("normal", "inline-size", "size"), "container-type")
+	cssomReg(cssomKeywords("auto", "balance", "pretty", "stable"), "text-wrap-style")
 	cssomReg(cssomKeywords("auto", "isolate"), "isolation")
 	cssomReg(cssomKeywords("none", "both", "horizontal", "vertical", "block", "inline"), "resize")
 	cssomReg(cssomFontStyle, "font-style")

@@ -9,6 +9,7 @@ import (
 	"path"
 	"strings"
 
+	"godeep/apps/sqliter"
 	"godeep/kernel/vfs"
 )
 
@@ -37,6 +38,8 @@ func (dk *desktop) openPath(ctx context.Context, p string, dir bool) {
 	switch ext := strings.ToLower(path.Ext(p)); {
 	case ext == ".html" || ext == ".htm":
 		dk.openGoFar(ctx, p)
+	case sqliter.IsFile(p):
+		dk.openSqliter(ctx, p)
 	case mediaKind(p) == "audio" || mediaKind(p) == "video":
 		dk.openApp(ctx, 0, "player "+shQuote(p))
 	case isPicture(p):
