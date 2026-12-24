@@ -93,19 +93,6 @@ func testPageFiles(ctx context.Context, env Env) error {
 			}
 		}
 		for _, name := range []string{"film.mp4", "beep.webm", "beep.mp3", "beep.mp4", "beep.ogg", "beep.wav", "long.mp3"} {
-			if name == "beep.webm" && opts.NoVP9 {
-				if _, err := run(`v.src = "pagefiles-beep.webm"; ""`); err != nil {
-					return err
-				}
-				if err := until("VP9, which is off, ends in an error", `String(why !== "" && v.error.code === 4)`); err != nil {
-					return err
-				}
-				if _, err := run(`why = ""`); err != nil {
-					return err
-				}
-				notes = append(notes, "beep.webm: refused, as VP9 is off (pageVP9)")
-				continue
-			}
 			start := time.Now()
 			if _, err := run(`v.src = "pagefiles-` + name + `"; ""`); err != nil {
 				return err

@@ -18,8 +18,8 @@ func TestMediaType(t *testing.T) {
 	h264 := &Page{videoDecoder: hard.videoDecoder, noVP9: true}
 	for _, c := range []struct{ typ, soft, hard string }{
 		{`video/mp4`, "maybe", "maybe"},
-		{`video/mp4; codecs="av01.0.05M.08"`, "probably", ""},
-		{`video/mp4; codecs=av01.0.05M.08; width=1280; height=720; framerate=30`, "probably", ""},
+		{`video/mp4; codecs="av01.0.05M.08"`, "probably", "probably"},
+		{`video/mp4; codecs=av01.0.05M.08; width=1280; height=720; framerate=30`, "probably", "probably"},
 		{`video/mp4; codecs="av01.0.05M.08"; width=3840`, "", ""},
 		{`video/mp4; codecs="av99.0.05M.08"`, "", ""},
 		{`video/mp4; codecs="av01"`, "", ""},
@@ -30,14 +30,20 @@ func TestMediaType(t *testing.T) {
 		{`video/mp4; codecs="avc1.64002a"; width=1440; height=1920`, "", ""},
 		{`video/mp4; codecs="avc1.640033"; width=1080; height=2160`, "", ""},
 		{`video/mp4; codecs="avc1.640033"; width=2560; height=720`, "", ""},
-		{`video/mp4; codecs="av01.0.08M.08"; width=1080; height=1920`, "probably", ""},
+		{`video/mp4; codecs="av01.0.08M.08"; width=1080; height=1920`, "probably", "probably"},
 		{`video/mp4; codecs="avc1.4d401e"; experimental=allowed`, "", ""},
 		{`video/mp4; codecs="avc1.4d401e"; decode-to-texture=false`, "", "probably"},
 		{`audio/mp4; codecs="mp4a.40.2"; channels=2`, "probably", "probably"},
 		{`audio/mp4; codecs="mp4a.40.2"; channels=99`, "", ""},
-		{`video/webm; codecs="vp9"`, "", "probably"},
-		{`video/webm; codecs="vp9, opus"`, "", "probably"},
-		{`video/webm; codecs="vp09.00.51.08.01.01.01.01.00"; width=1920; height=1080; framerate=60`, "", "probably"},
+		{`video/webm; codecs="vp9"`, "probably", "probably"},
+		{`video/webm; codecs="vp9, opus"`, "probably", "probably"},
+		{`video/webm; codecs="vp09.00.51.08.01.01.01.01.00"; width=1920; height=1080; framerate=60`, "probably", "probably"},
+		{`video/webm; codecs="vp09.02.51.10.01.09.16.09.00"`, "probably", "probably"},
+		{`video/mp4; codecs="vp09.00.10.08"`, "probably", "probably"},
+		{`video/mp4; codecs="vp9"`, "", ""},
+		{`video/webm; codecs="vp09.01.10.08"`, "", ""},
+		{`video/webm; codecs="vp09.00.12.08"`, "", ""},
+		{`video/webm; codecs="vp09.00.10"`, "", ""},
 		{`video/webm; codecs="vp8, vorbis"`, "probably", "probably"},
 		{`video/webm; codecs="avc1.4d401e"`, "", ""},
 		{`audio/webm; codecs="vorbis"`, "probably", "probably"},
@@ -57,12 +63,16 @@ func TestMediaType(t *testing.T) {
 		if got := hard.mediaType(c.typ); got != c.hard {
 			t.Errorf("%s: %q with a decoder, want %q", c.typ, got, c.hard)
 		}
+		// Sites are to stream H.264 where only that is decoded in hardware.
 		want := c.hard
-		if strings.Contains(c.typ, "vp9") || strings.Contains(c.typ, "vp09") {
+		if strings.Contains(c.typ, "vp9") || strings.Contains(c.typ, "vp09") || strings.Contains(c.typ, "av01") {
 			want = ""
 		}
-		if got := h264.mediaType(c.typ); got != want {
-			t.Errorf("%s: %q without VP9, want %q", c.typ, got, want)
+		if got := h264.streamType(c.typ); got != want {
+			t.Errorf("%s: %q to stream without VP9, want %q", c.typ, got, want)
+		}
+		if got := soft.streamType(c.typ); got != c.soft {
+			t.Errorf("%s: %q to stream without a decoder, want %q", c.typ, got, c.soft)
 		}
 	}
 }

@@ -39,7 +39,7 @@ func (b *mediaBuffer) appendWebM(data []byte) error {
 		}
 		at = next
 		if !had && len(d.Tracks()) > 0 {
-			if failed = errors.Join(b.pl.refused(d.Tracks()), b.fits(d.Tracks())); failed != nil {
+			if failed = b.fits(d.Tracks()); failed != nil {
 				break
 			}
 			b.start(d.Tracks(), d.Duration())

@@ -308,9 +308,6 @@ func filled(tracks []*mp4.Track) (out []*mp4.Track) {
 
 // playable picks the first stream of each kind that can be decoded.
 func (pl *mediaPlayer) playable(tracks []*mp4.Track) ([]*mp4.Track, error) {
-	if err := pl.refused(tracks); err != nil { // not its sound alone either
-		return nil, err
-	}
 	var out []*mp4.Track
 	var kinds [2]bool
 	var not []string
@@ -325,13 +322,13 @@ func (pl *mediaPlayer) playable(tracks []*mp4.Track) ([]*mp4.Track, error) {
 			continue
 		}
 		switch t.Codec {
-		case "av01", "vp08":
+		case "av01", "vp08", "vp09":
 		case "mp4a", "Opus", "vorb", "pcm", "mp3":
 			if _, _, _, err := openSound(t); err != nil {
 				not = append(not, err.Error())
 				continue
 			}
-		case "avc1", "avc3", "hvc1", "hev1", "vp09":
+		case "avc1", "avc3", "hvc1", "hev1":
 			if pl.open == nil {
 				not = append(not, t.Codec)
 				continue
