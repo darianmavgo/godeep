@@ -36,7 +36,8 @@ func (n *Node) slotNamed(name string) *Node {
 
 // AttachShadowRoots makes shadow roots of the <template shadowrootmode> in a
 // document that was just parsed. Its shadow roots say so in Attr, where
-// "mode" is open or closed.
+// "mode" is open or closed. The ones that a script made have "made" instead, if
+// they are copied with their hosts, and copies of those have both.
 func (n *Node) AttachShadowRoots() (any bool) {
 	for i := 0; i < len(n.Children); i++ {
 		c := n.Children[i]
@@ -56,6 +57,9 @@ func (n *Node) AttachShadowRoots() (any bool) {
 		for _, k := range root.Children {
 			k.Parent = root
 			k.Adopt(n.Document())
+		}
+		if _, ok := c.Attr["shadowrootclonable"]; ok {
+			root.Attr["clonable"] = ""
 		}
 		n.ShadowRoot = root
 		n.Children = append(n.Children[:i:i], n.Children[i+1:]...)
