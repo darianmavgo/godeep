@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/bits"
 	"runtime"
 	"slices"
 	"strconv"
@@ -236,12 +237,13 @@ var Chromium = sync.OnceValue(func() *Mode {
 	return m
 })
 
-// Get is the value of key. A nil m is Chromium.
+// Get is the value of key; one to ask for that wasn't (see On) is what the
+// mode has instead. A nil m is Chromium.
 func (m *Mode) Get(key string) string {
 	if m == nil {
 		m = Chromium()
 	}
-	return m.values[key]
+	return strings.TrimPrefix(m.values[key], ask)
 }
 
 // Bool is whether the value of key is "true".
@@ -271,7 +273,7 @@ func (m *Mode) Under(prefix string) map[string]string {
 	out := map[string]string{}
 	for k, v := range m.values {
 		if rest, ok := strings.CutPrefix(k, prefix); ok {
-			out[rest] = v
+			out[rest] = strings.TrimPrefix(v, ask)
 		}
 	}
 	return out
@@ -342,4 +344,55 @@ func (m *Mode) With(key, value string) *Mode {
 	c := &Mode{Info: m.Info, values: maps.Clone(m.values)}
 	c.values[key] = value
 	return c
+}
+
+// ask begins a value that the computer is asked for. The rest is what it is
+// where the computer can't say.
+const ask = "ask, else "
+
+// Computer is what is asked of the computer. Zero and "" are not known.
+type Computer struct {
+	Memory uint64 // physical, in bytes
+	System string // the system's version
+	Disk   int64  // bytes of the disk that godeep.db is on
+}
+
+// On is m with the computer's own values where the mode says "ask".
+func (m *Mode) On(c Computer) *Mode {
+	if m == nil {
+		m = Chromium()
+	}
+	for key, value := range map[string]string{
+		"navigator.device_memory": deviceMemory(c.Memory),
+		"hints.platform_version":  c.System,
+		"storage.quota_bytes":     reportedQuota(c.Disk),
+	} {
+		if value != "" && strings.HasPrefix(m.values[key], ask) {
+			m = m.With(key, value)
+		}
+	}
+	return m
+}
+
+// deviceMemory is Chromium's ApproximatedDeviceMemory: the closest power of
+// two of the memory in MiB, in GB from 2 to 32.
+func deviceMemory(bytes uint64) string {
+	mb := bytes >> 20
+	if mb == 0 {
+		return ""
+	}
+	low := uint64(1) << (bits.Len64(mb) - 1)
+	if mb-low > 2*low-mb {
+		low *= 2
+	}
+	return strconv.FormatUint(min(max(low/1024, 2), 32), 10)
+}
+
+// reportedQuota is Chromium's CalculateReportedQuota without what the site
+// uses: 10 GiB, or on a smaller disk its size in whole GiB.
+func reportedQuota(disk int64) string {
+	if disk <= 0 {
+		return ""
+	}
+	return strconv.FormatInt(min((disk+1<<30-1)>>30, 10)<<30, 10)
 }
