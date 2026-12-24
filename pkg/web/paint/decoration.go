@@ -3,8 +3,10 @@ package paint
 import (
 	"image"
 	"math"
+	"strings"
 
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/raster"
 )
@@ -36,40 +38,61 @@ func (p painter) decorate(ln *layout.Line, runs []layout.Run, over bool) {
 			thick = max(1, d.Thick*p.s)
 		}
 		col := p.ink(d.Color)
+		far := 0.0 // how far on the second of two lines is, where a wave is too
+		if d.Style == "wavy" || d.Style == "double" {
+			far = thick + 1
+		}
+		line := func(dst *image.NRGBA, x0, x1, y, far float64) {
+			if d.Style != "wavy" {
+				skia.DrawLine(dst, x0, x1, y, thick, d.Style, col)
+			}
+			if far != 0 {
+				skia.DrawLine(dst, x0, x1, math.Round(y+far), thick, d.Style, col)
+			}
+		}
 		if over {
 			if d.Lines&css.LineThrough != 0 {
-				y := math.Round(base - d.Ascent*p.s + 2*d.Ascent*p.s/3 - thick/2)
-				skia.DrawLine(p.dst, x0, x1, y, thick, d.Style, col)
+				y := base - d.Ascent*p.s + 2*d.Ascent*p.s/3 - thick/2
+				if d.Style == "wavy" {
+					skia.DrawLine(p.dst, x0, x1, math.Floor(y), thick, d.Style, col)
+					continue
+				}
+				line(p.dst, x0, x1, math.Round(y), math.Floor(far))
 			}
 			continue
 		}
 		if d.Lines&css.Overline != 0 {
-			skia.DrawLine(p.dst, x0, x1, math.Round(base-d.Ascent*p.s), thick, d.Style, col)
+			line(p.dst, x0, x1, math.Round(base-d.Ascent*p.s)-math.Floor(thick), -far)
 		}
 		if d.Lines&css.Underline == 0 {
 			continue
 		}
 		y := math.Round(base) + math.Round(d.Under*p.s)
+		y0, y1 := y, y+far+thick
+		if d.Style == "wavy" {
+			y0, y1 = skia.WaveReach(thick)
+			y0, y1 = y0+y+far, y1+y+far
+		}
 		from := x0
 		piece := func(to float64) {
-			if !dashes {
-				skia.DrawLine(p.dst, from, to, y, thick, d.Style, col)
+			if !dashes && d.Style != "wavy" {
+				line(p.dst, from, to, y, far)
 				return
 			}
 			// What makes room for a letter hides a part of the dashes.
 			r := p.dst.Rect
 			r.Min.X, r.Max.X = max(r.Min.X, int(math.Floor(from))), min(r.Max.X, int(math.Ceil(to)))
 			if !r.Empty() {
-				skia.DrawLine(p.dst.SubImage(r).(*image.NRGBA), x0, x1, y, thick, d.Style, col)
+				line(p.dst.SubImage(r).(*image.NRGBA), x0, x1, y, far)
 			}
 		}
-		if d.Skip && d.Style != "wavy" {
+		if d.Skip {
 			for j := range runs {
 				r := &runs[j]
 				if r.Text == "" || r.Text == " " {
 					continue
 				}
-				for _, in := range r.Face.Scaled(p.s).Inked(r.Text, r.X*p.s, (ln.Baseline-r.Rise+p.offY)*p.s, y, y+thick) {
+				for _, in := range r.Face.Scaled(p.s).Inked(r.Text, r.X*p.s, (ln.Baseline-r.Rise+p.offY)*p.s, y0, y1) {
 					if to := in[0] - thick; to > from {
 						piece(to)
 					}
@@ -86,13 +109,39 @@ func (p painter) decorate(ln *layout.Line, runs []layout.Run, over bool) {
 // within is p for what can be seen of b through its clip-path. It is false if
 // that is nothing; undo, if there is one, takes back what is outside of it.
 func (p painter) within(b *layout.Box) (in painter, undo func(), ok bool) {
-	x0, y0, x1, y1, radii, points := b.Style.Clip.Within(b.W, b.H, b.Style.FontSize)
+	c := b.Style.Clip
+	x0, y0, x1, y1, radii, points := c.Within(b.W, b.H, b.Style.FontSize)
+	var shapes []skia.Cutout
+	switch {
+	case points != nil:
+		shapes = []skia.Cutout{{Points: [][][2]float64{points}, EvenOdd: c.EvenOdd}}
+	case c.Path != "":
+		shapes = []skia.Cutout{skia.CutoutOf("path", map[string]string{"d": c.Path}, p.s)}
+		shapes[0].EvenOdd = c.EvenOdd
+	case c.Ref != "":
+		if shapes, ok = p.clipPath(b, c.Ref); !ok {
+			return p, nil, true // there is none
+		}
+	}
+	if points == nil && c.Path+c.Ref != "" {
+		x0, y0, x1, y1 = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+		for _, s := range shapes {
+			for _, part := range s.Points {
+				for _, pt := range part {
+					x0, y0, x1, y1 = min(x0, pt[0]), min(y0, pt[1]), max(x1, pt[0]), max(y1, pt[1])
+				}
+			}
+		}
+		if !(x0 > -1e9 && y0 > -1e9 && x1 < 1e9 && y1 < 1e9) { // or not a number
+			return p, nil, false
+		}
+	}
 	if x1 <= x0 || y1 <= y0 {
 		return p, nil, false
 	}
 	x, y := b.X*p.s, (b.Y+p.offY)*p.s
 	box := snapped(x+x0*p.s, y+y0*p.s, x+x1*p.s, y+y1*p.s)
-	if points != nil { // its edges may lie between pixels
+	if shapes != nil { // its edges may lie between pixels
 		box = image.Rect(int(math.Floor(x+x0*p.s)), int(math.Floor(y+y0*p.s)), int(math.Ceil(x+x1*p.s)), int(math.Ceil(y+y1*p.s)))
 	}
 	clip := box.Intersect(p.dst.Bounds())
@@ -102,16 +151,51 @@ func (p painter) within(b *layout.Box) (in painter, undo func(), ok bool) {
 	p.dst = p.dst.SubImage(clip).(*image.NRGBA)
 	p.minX, p.minY = float64(clip.Min.X)/p.s, float64(clip.Min.Y)/p.s
 	p.maxX, p.maxY = float64(clip.Max.X)/p.s, float64(clip.Max.Y)/p.s
-	if points != nil {
-		for i, pt := range points {
-			points[i] = [2]float64{x + pt[0]*p.s, y + pt[1]*p.s}
+	if shapes != nil {
+		for _, s := range shapes {
+			for _, points := range s.Points {
+				for i, pt := range points {
+					points[i] = [2]float64{x + pt[0]*p.s, y + pt[1]*p.s}
+				}
+			}
 		}
-		return p, skia.ClipPolygon(p.dst, points), true
+		return p, skia.ClipShapes(p.dst, shapes), true
 	}
 	if rad := skia.Radii(radii); rad.Max() > 0 {
 		undo = skia.ClipCorners(p.dst, box, rad.Scale(p.s))
 	}
 	return p, undo, true
+}
+
+// clipPath are the shapes in the <clipPath> id of b's page, in pixels of CSS
+// from the corner of b. It is false if there is no such element.
+func (p painter) clipPath(b *layout.Box, id string) ([]skia.Cutout, bool) {
+	if b.Node == nil {
+		return nil, false
+	}
+	n := b.Node.Root().ByID(id)
+	if n == nil || !strings.EqualFold(n.Tag, "clippath") {
+		return nil, false
+	}
+	k, sx, sy := p.s, 1.0, 1.0
+	if strings.EqualFold(n.Get("clipPathUnits"), "objectBoundingBox") {
+		sx, sy = b.W, b.H
+		k *= max(b.W, b.H)
+	}
+	shapes := []skia.Cutout{}
+	for _, c := range n.Children {
+		if c.Type != dom.TypeElement {
+			continue
+		}
+		s := skia.CutoutOf(strings.ToLower(c.Tag), c.Attr, k, n.Get("transform"), c.Get("transform"))
+		for _, part := range s.Points {
+			for i, pt := range part {
+				part[i] = [2]float64{pt[0] * sx, pt[1] * sy}
+			}
+		}
+		shapes = append(shapes, s)
+	}
+	return shapes, true
 }
 
 // onPixels are the edges of a picture at x, y, moved to those of pixels.

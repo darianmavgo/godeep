@@ -8,7 +8,7 @@ import (
 // The slices of a blurred box must add up to what the blur is by definition.
 func TestBlurredBox(t *testing.T) {
 	const sigma = 6.0
-	for _, radii := range []Radii{{}, Round(10), Round(20), {15, 0, 15, 0}} {
+	for _, radii := range []Radii{{}, Round(10), Round(20), Corners(15, 0, 15, 0)} {
 		b := newBlurredBox(0, 0, 60, 40, radii, sigma)
 		for _, at := range [][2]float64{{30, 20}, {0, 0}, {60, 20}, {3, 38}, {-5, 10}, {70, 50}} {
 			var want float64

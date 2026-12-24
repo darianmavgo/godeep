@@ -30,7 +30,7 @@ func TestPictureCopyLooksTheSame(t *testing.T) {
 				r := image.Rect(-10, 5, 80, 55)
 				paint := func(img image.Image) []byte {
 					dst := image.NewNRGBA(image.Rect(0, 0, 70, 40))
-					DrawImageStyled(dst, r, img, Radii{radius, radius, radius, radius}, cover)
+					DrawImageStyled(dst, r, img, Corners(radius, radius, radius, radius), cover)
 					return dst.Pix
 				}
 				want := paint(raw)

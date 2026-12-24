@@ -49,10 +49,16 @@ type Box struct {
 	stuck       [2]float64 // how far it is from its place then
 	Merged      bool       // a cell whose borders are among its table's Rules
 	Rules       []Rule
-	least, most float64 // the least and the greatest height of its content
-	tracks      *tracks // the rows of a grid, or the lines of a flex box that wraps
-	base        float64 // the baseline, when no line has it (an empty text field)
-	strut       float64 // how high a line of a field is
+	Bare        bool      // it is seen from the side, so only what is in it is painted
+	spaced      bool      // its Turn is that of the space it is in
+	depth       float64   // how near it is to the eye there
+	Between     []Rule    // the lines between columns of text. Those to the bottom of the content have no height
+	GridCols    []float64 // how wide the columns of a grid are
+	gridRows    []float64 // see GridRows
+	least, most float64   // the least and the greatest height of its content
+	tracks      *tracks   // the rows of a grid, or the lines of a flex box that wraps
+	base        float64   // the baseline, when no line has it (an empty text field)
+	strut       float64   // how high a line of a field is
 
 	Children []*Box // in the order of the document
 	Lines    []Line
@@ -76,6 +82,7 @@ type Line struct {
 	Runs           []Run
 	Inlines        []Inline // the inline elements on it, outer ones first
 	Full           float64  // its width before "…" took the place of its end, else 0
+	Cleared        float64  // the room below it, up to where a <br> with clear goes on
 }
 
 // Run is text, an atomic image, or an atomic inline box (inline-block/inline-flex) on a line.
@@ -640,7 +647,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		} else if len(segs) == 1 && segs[0].block == nil {
 			b.Lines = e.wrapLines(b, segs[0].inlines, st, contentX, contentY, contentW, childCBH)
 			for _, ln := range b.Lines {
-				if bottom := ln.Y + ln.H - contentY; bottom > contentH {
+				if bottom := ln.Y + ln.H + ln.Cleared - contentY; bottom > contentH {
 					contentH = bottom
 				}
 			}

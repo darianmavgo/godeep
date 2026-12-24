@@ -230,7 +230,7 @@ func hypot(x, y float64) float64 {
 // between the corners of a rounded rectangle, where roundedRectCoverage is
 // cov for all.
 func rowMiddle(py, x0, y0, x1, y1 float64, radii Radii) (m0, m1 int, cov float64) {
-	in := radii.Max() + 1
+	in := max(radii[0], radii[1], radii[2], radii[3]) + 1
 	m0, m1 = int(math.Ceil(x0+in)), int(math.Floor(x1-in))
 	return m0, max(m0, m1), min(max(0.5+min(py-y0, y1-py), 0), 1)
 }
@@ -345,12 +345,12 @@ func StrokeBorder(dst *image.NRGBA, x, y, w, h float64, radii Radii, bw [4]float
 	}
 	rx0, ry0, rx1, ry1 := x, y, x+w, y+h
 	ix0, iy0, ix1, iy1 := x+bw[3], y+bw[0], x+w-bw[1], y+h-bw[2]
-	inR := radii.inner(bw).Fit(ix1-ix0, iy1-iy0)
+	inR := radii.Inner(bw).Fit(ix1-ix0, iy1-iy0)
 	hollow := ix0 < ix1 && iy0 < iy1
 
 	// Rows between the corners have only the left and right sides.
-	midY0 := max(y0, int(math.Ceil(max(ry0+max(radii[0], radii[1]), iy0))))
-	midY1 := min(y1, int(math.Floor(min(ry1-max(radii[2], radii[3]), iy1))))
+	midY0 := max(y0, int(math.Ceil(max(ry0+max(radii[4], radii[5]), iy0))))
+	midY1 := min(y1, int(math.Floor(min(ry1-max(radii[6], radii[7]), iy1))))
 	if !hollow || midY0 >= midY1 {
 		midY0, midY1 = y1, y1
 	} else {

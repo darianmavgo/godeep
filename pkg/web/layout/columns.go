@@ -44,6 +44,7 @@ func (e *engine) columns(b *Box, segs []segment, st *css.Style, x, y, w, specH f
 		cbH, limit = specH, max(specH, 1)
 	}
 	at := y
+	b.Between = nil
 	part := func(segs []segment) {
 		if len(segs) == 0 {
 			return
@@ -54,7 +55,14 @@ func (e *engine) columns(b *Box, segs []segment, st *css.Style, x, y, w, specH f
 			h = max(h, f.y+f.h-at)
 		}
 		e.floats = nil
-		at += balance(b.Children[from:], at, h, n, colW+gap, limit)
+		high, used := balance(b.Children[from:], at, h, n, colW+gap, limit)
+		if rule := &st.ColumnRule; rule.Width > 0 {
+			for i := 1; i < used; i++ {
+				mid := x + float64(i)*(colW+gap) - gap/2
+				b.Between = append(b.Between, Rule{X: mid - rule.Width/2 - b.X, Y: at - b.Y, W: rule.Width, H: high, Thick: rule.Width, Color: rule.Color})
+			}
+		}
+		at += high
 	}
 	from := 0
 	for i, seg := range segs {
@@ -65,7 +73,11 @@ func (e *engine) columns(b *Box, segs []segment, st *css.Style, x, y, w, specH f
 		from = i + 1
 		at += e.flow(b, segs[i:i+1], st, x, at, w, cbH, false, heightSet)
 	}
+	last := len(b.Between)
 	part(segs[from:])
+	for i := last; i < len(b.Between); i++ {
+		b.Between[i].H = 0
+	}
 	return at - y
 }
 
@@ -89,15 +101,15 @@ type cutter struct {
 }
 
 // balance moves boxes, h high together from top on, to n columns that are
-// step apart, and returns how high these are.
-func balance(boxes []*Box, top, h float64, n int, step, limit float64) float64 {
+// step apart, and returns how high these are and how many there are.
+func balance(boxes []*Box, top, h float64, n int, step, limit float64) (float64, int) {
 	var c cutter
 	for _, b := range boxes {
 		c.add(b)
 	}
 	all := c.all
 	if len(all) == 0 || n < 2 && h <= limit {
-		return h
+		return h, 1
 	}
 	// Columns that are high at most begin with the pieces starts. short is
 	// what the first ones lack to hold one piece more.
@@ -165,7 +177,7 @@ func balance(boxes []*Box, top, h float64, n int, step, limit float64) float64 {
 		}
 		b.Y, b.H = y0, y1-y0
 	}
-	return used
+	return used, len(starts)
 }
 
 // whole reports whether a box goes to one column with all that is in it.

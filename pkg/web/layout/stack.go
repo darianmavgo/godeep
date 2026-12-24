@@ -32,6 +32,7 @@ type Place struct {
 func Stack(root *Box) {
 	if root != nil {
 		root.Layer = false
+		root.inSpace(nil)
 		stackIn(root, root, places{root: root}, Endless)
 		sortLayers(root)
 	}
@@ -98,6 +99,7 @@ func stackIn(b, context *Box, at places, span Span) {
 		} else if holds {
 			stackIn(c, c, at, span)
 			sortLayers(c)
+			c.sortDepth()
 		} else {
 			stackIn(c, context, at, span)
 		}
@@ -183,7 +185,7 @@ func (b *Box) stacking(item bool) (layer, context bool, z int) {
 	if st.HasZIndex && (placed || item) {
 		return true, true, st.ZIndex
 	}
-	context = st.Opacity < 1 || holdsFixed(st) || st.Isolated || st.Position == "fixed" || st.Position == "sticky"
+	context = b.spaced && b.Turn != nil || st.Opacity < 1 || holdsFixed(st) || st.Isolated || st.Position == "fixed" || st.Position == "sticky"
 	return placed || context, context, 0
 }
 
