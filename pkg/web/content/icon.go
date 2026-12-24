@@ -28,6 +28,7 @@ type Icons struct {
 	mu      sync.Mutex
 	kept    map[string]siteIcon
 	missing map[string]bool
+	noted   map[[2]string]bool // the pages with their icons that the store has
 }
 
 type siteIcon struct {
@@ -45,10 +46,10 @@ const (
 
 // NewIcons keeps icons in st, or in memory alone if st is nil.
 func NewIcons(st *settings.Store) *Icons {
-	return &Icons{store: st, kept: map[string]siteIcon{}, missing: map[string]bool{}}
+	return &Icons{store: st, kept: map[string]siteIcon{}, missing: map[string]bool{}, noted: map[[2]string]bool{}}
 }
 
-func (ic *Icons) cache() settings.Cache { return ic.store.Cache("gomium.icons") }
+func (ic *Icons) cache() settings.Cache { return ic.store.Cache(settings.IconCache) }
 
 // find returns what is kept for address, and whether the site needn't be asked.
 func (ic *Icons) find(ctx context.Context, address string, now time.Time) (siteIcon, bool) {
@@ -80,6 +81,25 @@ func (ic *Icons) keep(ctx context.Context, address string, b []byte, k siteIcon)
 	ic.hold(address, k)
 	if ic.store != nil && len(b) <= oneIconBytes && ic.cache().Put(ctx, address, b, nil) == nil {
 		_, _ = ic.cache().Prune(ctx, iconBytes)
+	}
+}
+
+// note has the store know that page has the icon at address, for as long as the
+// history has the page.
+func (ic *Icons) note(ctx context.Context, page, address string) {
+	if ic.store == nil || strings.HasPrefix(address, "data:") {
+		return
+	}
+	k := [2]string{page, address}
+	ic.mu.Lock()
+	noted := ic.noted[k]
+	if len(ic.noted) >= 10*iconsKept {
+		clear(ic.noted)
+	}
+	ic.noted[k] = true
+	ic.mu.Unlock()
+	if !noted {
+		_ = ic.store.WebIconPage(ctx, page, address)
 	}
 }
 
@@ -156,10 +176,8 @@ func (p *Page) iconCandidates() []iconCandidate {
 			out = append(out, c)
 		}
 	}
-	// The last one counts most; the others stay in their order after it.
-	if n := len(out); n > 0 {
-		out = append([]iconCandidate{out[n-1]}, out[:n-1]...)
-	} else if u := p.documentURL(); u != nil && (u.Scheme == "http" || u.Scheme == "https") {
+	slices.Reverse(out) // the last one counts most
+	if u := p.documentURL(); len(out) == 0 && u != nil && (u.Scheme == "http" || u.Scheme == "https") {
 		// The page has not asked for it, so it isn't told if its policy is against
 		// that (DefaultFaviconAllowedByCSP).
 		at := &url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/favicon.ico"}
@@ -223,9 +241,11 @@ func (p *Page) lookForIcon() {
 	p.icon.asked, p.icon.stop = all, cancel
 	from := p.from(nil)
 	from.priority = "fetch"
+	page := p.URL
 	p.spawn(func(context.Context) {
 		defer cancel()
 		var best siteIcon
+		at := ""
 		for _, c := range all {
 			if best.img != nil && c.score <= best.score {
 				break
@@ -235,7 +255,7 @@ func (p *Page) lookForIcon() {
 				from.csp = nil
 			}
 			if k := p.loadIcon(ctx, c.url, from); k.img != nil && k.score > best.score {
-				best = k
+				best, at = k, c.url
 			}
 		}
 		if best.img == nil {
@@ -247,6 +267,9 @@ func (p *Page) lookForIcon() {
 			p.icon.img.Store(&best.img)
 		}
 		p.icons.mu.Unlock()
+		if last {
+			p.icons.note(ctx, page, at)
+		}
 		if last && p.onUpdate != nil {
 			p.onUpdate()
 		}
@@ -264,6 +287,11 @@ func (p *Page) loadIcon(ctx context.Context, address string, from fetchFrom) sit
 	kept, enough := p.icons.find(ctx, address, p.iconClock())
 	if enough {
 		return kept
+	}
+	// The page's service worker answers for its own site alone: icons are kept
+	// by their address, for all sites.
+	if u, err := url.Parse(address); err == nil && !p.sameOrigin(u) {
+		ctx = context.WithValue(ctx, pastWorker{}, true)
 	}
 	b, meta, err := p.fetchSubresourceWithMeta(ctx, address, "image", from, p.fetcher.AcceptImage(), "", "", false)
 	if err != nil || meta.Status != 0 && meta.Status != 200 {

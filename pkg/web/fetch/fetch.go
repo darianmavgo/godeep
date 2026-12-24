@@ -26,8 +26,14 @@ import (
 	"godeep/pkg/web/wire"
 )
 
-// MaxBody is the largest response body that will be kept.
+// MaxBody is the longest answer that is kept whole on any computer.
 const MaxBody = 32 << 20
+
+// MaxBody is the longest answer that is kept whole: Chromium has no limit, here
+// it is a 16th of the memory.
+func (f *Fetcher) MaxBody() int {
+	return f.Mode().Most("limits.answer_megabytes", 1<<20, 16, MaxBody>>20) << 20
+}
 
 // DefaultUserAgent identifies this engine when no impersonation preset is set.
 const DefaultUserAgent = "Gomium/0.2 (pure Go)"
@@ -79,7 +85,7 @@ type Request struct {
 	Cache string
 }
 
-// ErrTooLong is that a body is longer than Request.MaxLength.
+// ErrTooLong is that a body is longer than Request.MaxLength or Fetcher.MaxBody.
 var ErrTooLong = errors.New("fetch: the body is too long")
 
 type topLevelKey struct{}
@@ -271,18 +277,28 @@ func (f *Fetcher) buildClient() *http.Client {
 	// public page gets one that was opened for another.
 	local := tr.Clone()
 	local.DialContext = f.noting(dial)
+	ask := map[string]*http.Transport{"local": tr.Clone(), "loopback": tr.Clone()}
+	for space, t := range ask {
+		t.DialContext = f.only(space, dial)
+	}
 	if f.Now != nil {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
 		local.TLSClientConfig = tr.TLSClientConfig.Clone()
+		for _, t := range ask {
+			t.TLSClientConfig = tr.TLSClientConfig.Clone()
+		}
 	}
 	if m.Get("connection.sender") == "chromium" {
 		if s, err := wire.Of(m); err == nil {
 			wire.Use(tr, s)
 			wire.Use(local, s)
+			for _, t := range ask {
+				wire.Use(t, s)
+			}
 		} // a table that was changed to nonsense leaves Go's own way
 	}
 	f.built = &http.Client{
-		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(spaced{f, apart{tr}, apart{local}})},
+		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(spaced{f, apart{tr}, apart{local}, map[string]http.RoundTripper{"local": apart{ask["local"]}, "loopback": apart{ask["loopback"]}}})},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if most := f.Mode().Int("request.max_redirects"); len(via) > most {
 				return fmt.Errorf("stopped after %d redirects", most)
@@ -459,7 +475,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		// Client hints follow the User-Agent actually sent on this hop, plus any
 		// high-entropy hints previously requested by this origin via Accept-CH.
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
-		toldHow := trustworthy(r2.URL) && !isWorker(meta.dest)
+		toldHow := Trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
 		applyClientHints(r2.Header, toldHow, m, wants, screen)
 		f.logRequest(r2)
@@ -709,7 +725,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	if res != nil && res.FromCache {
 		if res.local == "" {
 			f.hosts.add(u.Hostname(), "")
-		} else if f.heldBack(withMeta(ctx, r), u) {
+		} else if f.heldBack(withMeta(ctx, r), u) && !allowed(withMeta(ctx, r), res.local) {
 			return nil, refusedLocal(res.local)
 		}
 	}
@@ -812,23 +828,21 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 	}
 
 	var body []byte
-	limit := int64(MaxBody)
+	most := int64(f.MaxBody())
+	limit := most
 	if r.MaxLength > 0 && resp.StatusCode == http.StatusOK {
 		if resp.ContentLength > r.MaxLength {
 			return nil, ErrTooLong
 		}
-		limit = r.MaxLength
+		limit = min(r.MaxLength, most)
 	}
 	if resp.Body != nil {
 		body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
 		if err != nil {
 			return nil, err
 		}
-		if r.MaxLength > 0 && int64(len(body)) > limit && limit < MaxBody {
+		if int64(len(body)) > limit { // a part of it isn't what was asked for
 			return nil, ErrTooLong
-		}
-		if int64(len(body)) > MaxBody {
-			body = body[:MaxBody]
 		}
 	}
 	res := f.head(meta, resp)
