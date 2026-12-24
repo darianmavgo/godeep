@@ -16,25 +16,31 @@ import (
 //go:embed testdata/beep.mp3
 var beepMP3 []byte
 
-// beepWebM is VP9 with Opus sound.
-//
-//go:embed testdata/beep.webm
-var beepWebM []byte
+var (
+	// beepWebM is VP9 with Opus sound, beepOgg Vorbis.
+	//go:embed testdata/beep.webm
+	beepWebM []byte
+	//go:embed testdata/beep.ogg
+	beepOgg []byte
+	//go:embed testdata/beep.wav
+	beepWAV []byte
+)
 
-// testPageFiles plays a film, a WebM, an MP3 and an MP4 with sound only that
-// lie beside a web page, in the page: each shows its length and first picture,
-// then plays from its beginning, then from the middle. A file that isn't there has to end in an error.
+// testPageFiles plays a film, a WebM, and an MP3, an MP4, an Ogg and a WAV
+// with sound only that lie beside a web page, in the page: each shows its
+// length and first picture, then plays from its beginning, then from the
+// middle. A file that isn't there has to end in an error.
 func testPageFiles(ctx context.Context, env Env) error {
 	if env.Table == nil || env.Dev == nil {
 		return skipf("no process table or devices")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	if !pollUntil(ctx, func() bool { return hasSpeakers(env) && findVideoEngine(env) != nil }) {
 		return errors.New("no speakers or video decoder came up")
 	}
 	const dir = "ram:/pagefiles-"
-	for name, b := range map[string][]byte{"film.mp4": film, "beep.mp3": beepMP3, "beep.mp4": beepAudio, "beep.webm": beepWebM} {
+	for name, b := range map[string][]byte{"film.mp4": film, "beep.mp3": beepMP3, "beep.mp4": beepAudio, "beep.webm": beepWebM, "beep.ogg": beepOgg, "beep.wav": beepWAV} {
 		if err := writeShellFile(ctx, env, dir+name, b); err != nil {
 			return err
 		}
@@ -78,7 +84,7 @@ func testPageFiles(ctx context.Context, env Env) error {
 				}
 			}
 		}
-		for _, name := range []string{"film.mp4", "beep.webm", "beep.mp3", "beep.mp4"} {
+		for _, name := range []string{"film.mp4", "beep.webm", "beep.mp3", "beep.mp4", "beep.ogg", "beep.wav"} {
 			start := time.Now()
 			if _, err := run(`v.src = "pagefiles-` + name + `"; ""`); err != nil {
 				return err

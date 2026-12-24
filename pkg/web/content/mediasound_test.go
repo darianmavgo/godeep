@@ -34,8 +34,13 @@ func TestSoundStreamTime(t *testing.T) {
 // at most that long.
 func checkBeeps(t *testing.T, track *mp4.Track, file []byte, length, frame time.Duration) {
 	t.Helper()
+	checkSamples(t, track, samplesOf(track, file, length, 0), frame)
+}
+
+func checkSamples(t *testing.T, track *mp4.Track, samples []mediaSample, frame time.Duration) {
+	t.Helper()
 	const delay = 128 * time.Millisecond
-	pl := testPlayer(nil, samplesOf(track, file, length, 0))
+	pl := testPlayer(nil, samples)
 	pl.volume, pl.running, pl.delay = 1, true, delay
 	for heard := 400 * time.Millisecond; heard < 1700*time.Millisecond; heard += 7 * time.Millisecond {
 		// The frames before warm the decoder up.

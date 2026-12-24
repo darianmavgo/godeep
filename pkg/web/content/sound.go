@@ -27,6 +27,15 @@ func openSound(t *mp4.Track) (d soundDecoder, rate float64, warm int, err error)
 	case "Opus":
 		d, err := newOpus(t)
 		return d, soundRate, 8, err // 80 ms of the usual ones, and more
+	case "vorb":
+		d, rate, err := newVorbis(t)
+		return d, float64(rate), 1, err // each overlaps the one before
+	case "pcm":
+		d, err := newPCM(t.Config)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		return d, float64(d.rate), 0, nil
 	case "mp4a":
 		d, err := aac.NewDecoder(t.Config)
 		if err != nil {
