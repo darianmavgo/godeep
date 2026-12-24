@@ -319,7 +319,23 @@ func (j *CookieJar) SetDocumentCookie(u *url.URL, partition, raw string) {
 	j.storeOneLocked(u, c, true, partition)
 }
 
+// parseExpires reads the date of a cookie in the ways that servers write it, more
+// than net/http knows. It is zero if there is none.
+func parseExpires(s string) time.Time {
+	for _, layout := range []string{time.RFC1123, time.RFC1123Z, time.RFC850, time.ANSIC, "Mon, 02-Jan-2006 15:04:05 MST", "Mon, 02 Jan 2006 15:04:05", "Mon, 02-Jan-2006 15:04:05", "Mon, 2 Jan 2006 15:04:05 MST"} {
+		if t, err := time.Parse(layout, strings.TrimSpace(s)); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
 func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, partition string) {
+	if c != nil && c.Expires.IsZero() && c.RawExpires != "" {
+		known := *c
+		known.Expires = parseExpires(c.RawExpires)
+		c = &known
+	}
 	if c == nil || c.Name == "" {
 		return
 	}
@@ -618,12 +634,7 @@ func parseSetCookieString(raw string) *http.Cookie {
 			}
 		case "expires":
 			if hasVal {
-				for _, layout := range []string{time.RFC1123, time.RFC1123Z, time.RFC850, time.ANSIC, "Mon, 02-Jan-2006 15:04:05 MST"} {
-					if t, err := time.Parse(layout, av); err == nil {
-						c.Expires = t
-						break
-					}
-				}
+				c.Expires = parseExpires(av)
 			}
 		case "secure":
 			c.Secure = true

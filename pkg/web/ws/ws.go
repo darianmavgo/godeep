@@ -16,8 +16,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 const (
@@ -56,6 +58,7 @@ type DialOptions struct {
 	Protocols       []string
 	TLSConfig       *tls.Config
 	MaxMessageBytes int64
+	Dial            func(ctx context.Context, network, addr string) (net.Conn, error) // instead of a net.Dialer
 }
 
 // Conn is an active RFC 6455 WebSocket client connection.
@@ -65,12 +68,17 @@ type Conn struct {
 	wmu        sync.Mutex
 	closedMu   sync.Mutex
 	closed     bool
+	shut       bool // a Close frame has gone; under wmu
 	maxMsgSize int64
 	protocol   string
+	header     http.Header
 }
 
 // Protocol returns the subprotocol selected by the server, if any.
 func (c *Conn) Protocol() string { return c.protocol }
+
+// Header is that of the answer to the handshake.
+func (c *Conn) Header() http.Header { return c.header }
 
 // Dial connects to a ws:// or wss:// endpoint and completes the RFC 6455 handshake.
 func Dial(ctx context.Context, rawURL string, opts DialOptions) (*Conn, error) {
@@ -96,7 +104,17 @@ func Dial(ctx context.Context, rawURL string, opts DialOptions) (*Conn, error) {
 	}
 
 	var raw net.Conn
-	d := &net.Dialer{}
+	dial := opts.Dial
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	raw, err = dial(ctx, "tcp", dialAddr)
+	if err != nil {
+		return nil, fmt.Errorf("ws: dial %s: %w", dialAddr, err)
+	}
+	plain := raw
+	stop := context.AfterFunc(ctx, func() { _ = plain.Close() })
+	defer stop()
 	if scheme == "wss" {
 		tlsCfg := opts.TLSConfig
 		if tlsCfg == nil {
@@ -107,13 +125,12 @@ func Dial(ctx context.Context, rawURL string, opts DialOptions) (*Conn, error) {
 		if tlsCfg.ServerName == "" {
 			tlsCfg.ServerName = u.Hostname()
 		}
-		td := &tls.Dialer{NetDialer: d, Config: tlsCfg}
-		raw, err = td.DialContext(ctx, "tcp", dialAddr)
-	} else {
-		raw, err = d.DialContext(ctx, "tcp", dialAddr)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("ws: dial %s: %w", dialAddr, err)
+		tc := tls.Client(raw, tlsCfg)
+		if err := tc.HandshakeContext(ctx); err != nil {
+			_ = raw.Close()
+			return nil, fmt.Errorf("ws: dial %s: %w", dialAddr, err)
+		}
+		raw = tc
 	}
 
 	if deadline, ok := ctx.Deadline(); ok {
@@ -174,6 +191,18 @@ func Dial(ctx context.Context, rawURL string, opts DialOptions) (*Conn, error) {
 		_ = raw.Close()
 		return nil, fmt.Errorf("ws: invalid Upgrade header %q", resp.Header.Get("Upgrade"))
 	}
+	chosen := strings.TrimSpace(resp.Header.Get("Sec-WebSocket-Protocol"))
+	switch {
+	case chosen == "" && len(opts.Protocols) > 0:
+		_ = raw.Close()
+		return nil, errors.New("ws: sent a non-empty 'Sec-WebSocket-Protocol' header but no response was received")
+	case len(resp.Header.Values("Sec-WebSocket-Protocol")) > 1, chosen != "" && !slices.Contains(opts.Protocols, chosen):
+		_ = raw.Close()
+		return nil, fmt.Errorf("ws: the server chose the protocol %q, which was not asked for", chosen)
+	case resp.Header.Get("Sec-WebSocket-Extensions") != "":
+		_ = raw.Close()
+		return nil, errors.New("ws: the server uses an extension that was not asked for")
+	}
 	wantAccept := ComputeAcceptKey(key)
 	if got := strings.TrimSpace(resp.Header.Get("Sec-WebSocket-Accept")); got != wantAccept {
 		_ = raw.Close()
@@ -191,7 +220,8 @@ func Dial(ctx context.Context, rawURL string, opts DialOptions) (*Conn, error) {
 		raw:        raw,
 		br:         br,
 		maxMsgSize: maxMsg,
-		protocol:   strings.TrimSpace(resp.Header.Get("Sec-WebSocket-Protocol")),
+		protocol:   chosen,
+		header:     resp.Header,
 	}, nil
 }
 
@@ -215,7 +245,7 @@ func (c *Conn) WriteBinary(b []byte) error {
 func (c *Conn) WriteMessage(op Opcode, payload []byte) error {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
-	if c.isClosed() {
+	if c.isClosed() || c.shut {
 		return net.ErrClosed
 	}
 	return c.writeFrameLocked(op, payload)
@@ -267,7 +297,7 @@ func (c *Conn) ReadMessage() (Opcode, []byte, error) {
 		switch op {
 		case OpPing:
 			c.wmu.Lock()
-			if !c.isClosed() {
+			if !c.isClosed() && !c.shut {
 				_ = c.writeFrameLocked(OpPong, payload)
 			}
 			c.wmu.Unlock()
@@ -277,30 +307,39 @@ func (c *Conn) ReadMessage() (Opcode, []byte, error) {
 		case OpClose:
 			code := uint16(1005)
 			reason := ""
+			if len(payload) == 1 {
+				return 0, nil, c.broken("a Close frame with a body of one byte")
+			}
 			if len(payload) >= 2 {
 				code = binary.BigEndian.Uint16(payload[:2])
 				reason = string(payload[2:])
+				if code < 1000 || code > 4999 || code >= 1004 && code <= 1006 || code >= 1015 && code < 3000 || !utf8.ValidString(reason) {
+					return 0, nil, c.broken("a Close frame with a bad code or reason")
+				}
 			}
 			_ = c.Close(code, reason)
 			return OpClose, nil, &CloseError{Code: code, Reason: reason}
 		case OpText, OpBinary:
 			if msgOp != 0 {
-				return 0, nil, errors.New("ws: unexpected data frame mid-fragment")
+				return 0, nil, c.broken("an unexpected data frame mid-fragment")
 			}
 			msgOp = op
 			msg = payload
 		case OpContinue:
 			if msgOp == 0 {
-				return 0, nil, errors.New("ws: unexpected continuation frame")
+				return 0, nil, c.broken("an unexpected continuation frame")
 			}
 			if int64(len(msg)+len(payload)) > c.maxMsgSize {
-				return 0, nil, errors.New("ws: message exceeds max size")
+				return 0, nil, c.broken("a message that is too long")
 			}
 			msg = append(msg, payload...)
 		default:
-			return 0, nil, fmt.Errorf("ws: unknown opcode 0x%x", byte(op))
+			return 0, nil, c.broken("an unknown opcode")
 		}
 		if fin {
+			if msgOp == OpText && !utf8.Valid(msg) {
+				return 0, nil, c.broken("a text message that is not UTF-8")
+			}
 			return msgOp, msg, nil
 		}
 	}
@@ -315,6 +354,14 @@ func (c *Conn) readFrame() (fin bool, op Opcode, payload []byte, err error) {
 	op = Opcode(h[0] & 0x0f)
 	masked := (h[1] & 0x80) != 0
 	length := int64(h[1] & 0x7f)
+	switch {
+	case h[0]&0x70 != 0:
+		return false, 0, nil, c.broken("a frame with reserved bits")
+	case masked:
+		return false, 0, nil, c.broken("a masked frame from the server")
+	case op >= OpClose && (!fin || length > 125):
+		return false, 0, nil, c.broken("a control frame that is too long or in parts")
+	}
 	switch length {
 	case 126:
 		var ext [2]byte
@@ -329,12 +376,12 @@ func (c *Conn) readFrame() (fin bool, op Opcode, payload []byte, err error) {
 		}
 		u64 := binary.BigEndian.Uint64(ext[:])
 		if u64 > uint64(c.maxMsgSize) {
-			return false, 0, nil, errors.New("ws: frame exceeds max size")
+			return false, 0, nil, c.broken("a frame that is too long")
 		}
 		length = int64(u64)
 	}
 	if length > c.maxMsgSize {
-		return false, 0, nil, errors.New("ws: frame exceeds max size")
+		return false, 0, nil, c.broken("a frame that is too long")
 	}
 	var mask [4]byte
 	if masked {
@@ -367,17 +414,47 @@ func (c *Conn) Close(code uint16, reason string) error {
 	c.closedMu.Unlock()
 
 	if code != 0 {
-		if len(reason) > 123 {
-			reason = reason[:123]
-		}
-		payload := make([]byte, 2+len(reason))
-		binary.BigEndian.PutUint16(payload[:2], code)
-		copy(payload[2:], reason)
-		c.wmu.Lock()
-		_ = c.writeFrameLocked(OpClose, payload)
-		c.wmu.Unlock()
+		_ = c.SendClose(code, reason)
 	}
 	return c.raw.Close()
+}
+
+// SendClose sends a Close frame, once, and leaves the connection for the answer
+// of the server. The code 1005 stands for none.
+func (c *Conn) SendClose(code uint16, reason string) error {
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	if c.shut {
+		return nil
+	}
+	c.shut = true
+	if code == 1005 {
+		return c.writeFrameLocked(OpClose, nil)
+	}
+	if len(reason) > 123 {
+		reason = strings.ToValidUTF8(reason[:123], "")
+	}
+	payload := make([]byte, 2+len(reason))
+	binary.BigEndian.PutUint16(payload[:2], code)
+	copy(payload[2:], reason)
+	return c.writeFrameLocked(OpClose, payload)
+}
+
+type protocolError string
+
+func (e protocolError) Error() string { return "ws: the server sent " + string(e) }
+
+// IsProtocolError reports whether err is about what the server sent, and not the
+// connection.
+func IsProtocolError(err error) bool {
+	var e protocolError
+	return errors.As(err, &e)
+}
+
+// broken ends the connection for something the server may not send.
+func (c *Conn) broken(what string) error {
+	_ = c.SendClose(1002, "")
+	return protocolError(what)
 }
 
 func (c *Conn) isClosed() bool {
