@@ -137,21 +137,19 @@ const (
 )
 
 // shaped reports whether s is shaped as a whole.
-func (f *Face) shaped(s string) bool { return f.key.way != 0 || f.key.caps != 0 || needsShaping(s) }
+func (f *Face) shaped(s string) bool {
+	return f.key.way != 0 || f.key.caps != 0 || f.key.features != "" || needsShaping(s)
+}
 
 // has reports whether the font has a feature.
 func (f *Face) has(tag string) bool {
-	var font *gotext.Font
 	switch x := f.Face.(type) {
 	case *fallbackFace:
-		font = x.data.font()
+		return hasFeature(x.data.font(), tag)
 	case *webFace:
-		if len(x.parts) > 0 && x.parts[0].face != nil {
-			font = x.parts[0].face.Font
-		}
+		return slices.ContainsFunc(x.parts, func(p webPart) bool { return p.face != nil && hasFeature(p.face.Font, tag) })
 	}
-	want := opentype.MustNewTag(tag)
-	return font != nil && slices.ContainsFunc(font.GSUB.Features, func(x gotext.Feature) bool { return x.Tag == want })
+	return false
 }
 
 // OtherLines calls add with the heights of a line of each other font that has
@@ -213,11 +211,12 @@ func shaping1(r rune) bool {
 
 // shapes are the texts that a face has shaped.
 type shapes struct {
-	mu     sync.Mutex
-	texts  map[string]*shaped
-	fonts  map[any]*shapeFont
-	glyphs map[shapeKey]shapeGlyph
-	buf    vector.Rasterizer
+	mu       sync.Mutex
+	texts    map[string]*shaped
+	fonts    map[any]*shapeFont
+	glyphs   map[shapeKey]shapeGlyph
+	featured map[string]*Face
+	buf      vector.Rasterizer
 }
 
 type shapeFont struct {
@@ -355,6 +354,7 @@ func (f *Face) shapeItem(out *shaped, text []rune, font *shapeFont, script langu
 	if gap != 0 { // letters that stand apart don't join
 		features = slices.Concat(features, notJoined)
 	}
+	features = slices.Concat(features, featuresOf(f.key.features))
 	font.shaper.shape(buf, font.face, features)
 	for i := range buf.Info {
 		p := &buf.Pos[i]

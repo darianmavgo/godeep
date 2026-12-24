@@ -69,6 +69,7 @@ func paintOver(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rec
 		minX:    float64(b.Min.X) / scale,
 		maxX:    float64(b.Max.X) / scale,
 		view:    layout.View{Top: float64(view.Min.Y) / scale, H: float64(view.Dy()) / scale, Still: view.Min.Y == away},
+		wide:    float64(view.Dx()) / scale,
 		opacity: 1,
 	}
 	if root == nil {
@@ -87,6 +88,7 @@ type painter struct {
 	view       layout.View
 	offY       float64
 	opacity    float64
+	wide       float64  // the window
 	page       *painter // the one that paints all of dst, or of the turned box at base
 	base       *layout.Place
 	mark       *layout.Mark // of the selected part of a line that it is for

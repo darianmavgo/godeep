@@ -690,7 +690,7 @@ func (a *Style) inheritEqual(b *Style) bool {
 		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
 		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents && a.UserSelect == b.UserSelect && (a.Selected == b.Selected || a.Selected.bakedEqual(b.Selected) && a.Selected != nil && b.Selected != nil && a.Selected.Background == b.Selected.Background) &&
 		a.Vars.equal(b.Vars)
 }
@@ -827,9 +827,9 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			}
 		}
 		if n.Tag == "svg" {
-			for _, a := range [2]string{"width", "height"} {
-				if v := n.Get(a); strings.HasSuffix(v, "%") {
-					h = (h ^ maphash.String(nameSeed, v)) * 0x100000001b3
+			for i, a := range [2]string{"width", "height"} {
+				if v := n.Get(a); v != "" {
+					h = (h ^ maphash.String(nameSeed, v)) * (uint64(2*i) + 0x100000001b3)
 				}
 			}
 		}

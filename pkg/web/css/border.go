@@ -84,3 +84,19 @@ func (st *Style) computeBorders(has func(propID) bool, strVal func(propID) strin
 		}
 	}
 }
+
+// expandBorderPair takes apart border-inline-color and the other logical names
+// for two sides.
+func expandBorderPair(prop, val string, imp bool, order *int, out *[]Decl) {
+	vals := tokenize(val)
+	if len(vals) == 0 || len(vals) > 2 {
+		return
+	}
+	sides, of := [2]string{"border-left-", "border-right-"}, strings.TrimPrefix(prop, "border-inline-")
+	if v, ok := strings.CutPrefix(prop, "border-block-"); ok {
+		sides, of = [2]string{"border-top-", "border-bottom-"}, v
+	}
+	for i, side := range sides {
+		emit(side+of, vals[i*(len(vals)-1)], imp, order, out)
+	}
+}

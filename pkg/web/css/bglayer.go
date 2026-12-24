@@ -18,6 +18,7 @@ type BGLayer struct {
 	// border-box, padding-box or content-box, or text for Clip. Empty stands
 	// for the initial value.
 	Clip, Origin string
+	Fixed        bool // to the window: background-attachment
 }
 
 // Shows reports whether there is something to paint in l.
@@ -46,10 +47,10 @@ func imageLayers(v string, dark bool) []BGLayer {
 // bgProps are the properties of the layers of a background, and maskProps
 // those of a mask, in the order of bgParts.all.
 var (
-	bgProps   = []string{"background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "background-origin", "background-clip"}
+	bgProps   = []string{"background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "background-origin", "background-clip", "background-attachment"}
 	maskProps = []string{"mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y", "mask-origin", "mask-clip"}
-	bgIDs     = [7]propID{propBackgroundImage, propBGSize, propBGRepeat, propBGX, propBGY, propBGOrigin, propBGClip}
-	maskIDs   = [7]propID{propMaskImage, propMaskSize, propMaskRepeat, propMaskX, propMaskY, propMaskOrigin, propMaskClip}
+	bgIDs     = []propID{propBackgroundImage, propBGSize, propBGRepeat, propBGX, propBGY, propBGOrigin, propBGClip, propBGFixed}
+	maskIDs   = []propID{propMaskImage, propMaskSize, propMaskRepeat, propMaskX, propMaskY, propMaskOrigin, propMaskClip}
 )
 
 // setLayer gives l the value v of the property at i in bgIDs.
@@ -67,6 +68,8 @@ func (l *BGLayer) setLayer(i int, v string) {
 		l.Origin = bgBox(v)
 	case 6:
 		l.Clip = bgBox(v)
+	case 7:
+		l.Fixed = strings.EqualFold(strings.TrimSpace(v), "fixed")
 	}
 }
 
@@ -80,7 +83,7 @@ func bgBox(v string) string {
 
 // layersOf puts the winning values of ids into layers that a wide keyword may
 // have made.
-func layersOf(old []BGLayer, ids *[7]propID, has func(propID) bool, val func(propID) string, images func() []BGLayer) []BGLayer {
+func layersOf(old []BGLayer, ids []propID, has func(propID) bool, val func(propID) string, images func() []BGLayer) []BGLayer {
 	any := false
 	for i, id := range ids {
 		if has(id) {
@@ -138,6 +141,8 @@ func inheritLayer(layers, from []BGLayer, i int) []BGLayer {
 			l.Origin = f.Origin
 		case 6:
 			l.Clip = f.Clip
+		case 7:
+			l.Fixed = f.Fixed
 		}
 	}
 	return layers
@@ -146,7 +151,7 @@ func inheritLayer(layers, from []BGLayer, i int) []BGLayer {
 // sameLayers reports whether a and b are painted alike.
 func sameLayers(a, b []BGLayer) bool {
 	return slices.EqualFunc(a, b, func(x, y BGLayer) bool {
-		return x.BGPlace == y.BGPlace && x.URL == y.URL && x.Density == y.Density && x.Grad == y.Grad && x.Clip == y.Clip && x.Origin == y.Origin
+		return x.BGPlace == y.BGPlace && x.URL == y.URL && x.Density == y.Density && x.Grad == y.Grad && x.Clip == y.Clip && x.Origin == y.Origin && x.Fixed == y.Fixed
 	})
 }
 
