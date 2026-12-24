@@ -18,7 +18,7 @@ import (
 
 // CLIUsage documents the shared GoFar command-line interface (used identically
 // by the godeep shell builtin `gofar` and the host CLI `godeep gofar`).
-const CLIUsage = `usage: gofar [OPTIONS] [URL|PATH|BANQUET ...]
+const CLIUsage = `usage: gofar [OPTIONS] [URL|PATH ...]
   -t, --text             render page as plain text to stdout
   -r, --raw              print raw response/file bytes without HTML rendering
   -l, --links            list extracted links on the page
@@ -31,7 +31,6 @@ const CLIUsage = `usage: gofar [OPTIONS] [URL|PATH|BANQUET ...]
   -o, --output PATH      write output to PATH
   -m, --timeout SEC      request timeout in seconds (default 20)
   -k, --insecure         skip TLS certificate verification
-  --impersonate PROFILE  TLS/HTTP2 profile: chrome (default), firefox, safari, none
   --http3                enable HTTP/3 (QUIC)
   --no-cache             bypass godeep.db's HTTP cache
   --render-png PATH      render the first target to a 1280x960 PNG file
@@ -54,7 +53,6 @@ type CLIOptions struct {
 	Output      string
 	Timeout     time.Duration
 	Insecure    bool
-	Impersonate string
 	HTTP3       bool
 	NoCache     bool
 	RenderPNG   string
@@ -80,7 +78,6 @@ func (o *CLIOptions) RequestOptions(dumpTo io.Writer) RequestOptions {
 		Headers:     o.Headers,
 		Body:        o.Body,
 		UserAgent:   o.UserAgent,
-		Impersonate: o.Impersonate,
 		Timeout:     o.Timeout,
 		Insecure:    o.Insecure,
 		HTTP3:       o.HTTP3,
@@ -94,16 +91,13 @@ func (o *CLIOptions) RequestOptions(dumpTo io.Writer) RequestOptions {
 
 // NormalizeTarget turns a bare domain ("example.com/about") into an https URL,
 // unless it already has a scheme, starts with "/", has a volume prefix (":"),
-// has no dot, or exists as a local file or Banquet SQLite path.
+// has no dot, or exists as a local file.
 func NormalizeTarget(target string, exists func(string) bool) string {
 	if strings.Contains(target, "://") || strings.HasPrefix(target, "/") || strings.Contains(target, ":") || !strings.Contains(target, ".") {
 		return target
 	}
 	if exists != nil {
 		if exists(target) {
-			return target
-		}
-		if b, ok := ParseBanquet(target); ok && exists(b.Dataset) {
 			return target
 		}
 	}
@@ -115,7 +109,6 @@ func NormalizeTarget(target string, exists func(string) bool) string {
 // forms are accepted).
 func ParseCLIArgs(args []string) (*CLIOptions, error) {
 	o := &CLIOptions{
-		Impersonate: "chrome",
 		Addr:        "127.0.0.1:8088",
 	}
 	nextVal := func(i *int, flagName string, inline string, hasInline bool) (string, error) {
@@ -224,18 +217,6 @@ func ParseCLIArgs(args []string) (*CLIOptions, error) {
 				return nil, fmt.Errorf("gofar: bad timeout %q", v)
 			}
 			o.Timeout = time.Duration(sec * float64(time.Second))
-		case "--impersonate", "-impersonate":
-			v, err := nextVal(&i, name, inline, hasInline)
-			if err != nil {
-				return nil, err
-			}
-			v = strings.ToLower(strings.TrimSpace(v))
-			switch v {
-			case "chrome", "firefox", "safari", "none", "off":
-				o.Impersonate = v
-			default:
-				return nil, fmt.Errorf("gofar: unknown --impersonate profile %q (want chrome, firefox, safari, or none)", v)
-			}
 		case "--render-png", "-render-png":
 			v, err := nextVal(&i, name, inline, hasInline)
 			if err != nil {
@@ -297,9 +278,6 @@ func RunCLI(ctx context.Context, opts *CLIOptions, env CLIEnv) error {
 	}
 	if ro.UserAgent == "" {
 		ro.UserAgent = opts.UserAgent
-	}
-	if ro.Impersonate == "" {
-		ro.Impersonate = opts.Impersonate
 	}
 	if ro.Timeout == 0 {
 		ro.Timeout = opts.Timeout

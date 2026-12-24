@@ -149,6 +149,12 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	if doc != nil && doc.Type == dom.TypeDocument {
 		if h := doc.First("html"); h != nil {
 			el = h
+		} else {
+			for _, c := range doc.Children {
+				if c.Type == dom.TypeElement { // of an SVG document
+					el = c
+				}
+			}
 		}
 	}
 	_, vh := css.Viewport()
@@ -238,7 +244,7 @@ type engine struct {
 }
 
 func isQuirksDoc(doc *dom.Node) bool {
-	if doc == nil || doc.Type != dom.TypeDocument {
+	if doc == nil || doc.Type != dom.TypeDocument || doc.IsXML() {
 		return false
 	}
 	for _, c := range doc.Children {
@@ -861,49 +867,6 @@ func splitMinMaxArgs(s string) (string, string, bool) {
 		}
 	}
 	return "", "", false
-}
-
-func splitGridTracks(s string) []string {
-	var out []string
-	depth := 0
-	inBracket := false
-	start := -1
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == '[' {
-			if start >= 0 && depth == 0 {
-				out = append(out, s[start:i])
-				start = -1
-			}
-			inBracket = true
-			continue
-		}
-		if inBracket {
-			if c == ']' {
-				inBracket = false
-			}
-			continue
-		}
-		if c == '(' {
-			depth++
-		} else if c == ')' && depth > 0 {
-			depth--
-		}
-		if depth == 0 && (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-			if start >= 0 {
-				out = append(out, s[start:i])
-				start = -1
-			}
-			continue
-		}
-		if start < 0 {
-			start = i
-		}
-	}
-	if start >= 0 && !inBracket {
-		out = append(out, s[start:])
-	}
-	return out
 }
 
 // intrinsicBorderBoxWidth returns the preferred (max-content) border-box width

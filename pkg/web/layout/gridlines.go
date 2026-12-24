@@ -9,251 +9,227 @@ import (
 	"godeep/pkg/web/css"
 )
 
-// gridNames are the lines of a grid in one direction by their names. The first
-// line is 1.
-type gridNames map[string][]int
+// gridLines are the lines between the columns or the rows of a grid. The
+// first has the index 0.
+type gridLines struct {
+	tracks int              // there are in the template; lines go on after them
+	at     map[string][]int // the lines with a name, in order
+}
 
-func (g gridNames) add(name string, line int) {
-	if l := g[name]; !slices.Contains(l, line) {
-		g[name] = append(l, line)
+func (g *gridLines) name(name string, at int) {
+	if g.at == nil {
+		g.at = map[string][]int{}
+	}
+	i, there := slices.BinarySearch(g.at[name], at)
+	if !there {
+		g.at[name] = slices.Insert(g.at[name], i, at)
 	}
 }
 
-// splitNamed splits a template into its tracks and its lists of names, which
-// start with "[".
-func splitNamed(s string) (out []string) {
-	depth, from := 0, -1
-	end := func(i int) {
-		if from >= 0 {
-			out = append(out, s[from:i])
+// gridLinesOf are the lines of a template with these areas in it.
+func gridLinesOf(tracks int, names []lineName, areas *gridAreas, rows bool) *gridLines {
+	g := &gridLines{tracks: tracks}
+	for _, n := range names {
+		g.name(n.name, n.at)
+	}
+	if areas == nil {
+		return g
+	}
+	if g.tracks = max(tracks, areas.cols); rows {
+		g.tracks = max(tracks, areas.rows)
+	}
+	for name, a := range areas.at {
+		from, to := a.c0, a.c1+1
+		if rows {
+			from, to = a.r0, a.r1+1
 		}
-		from = -1
+		g.name(name+"-start", from)
+		g.name(name+"-end", to)
+	}
+	return g
+}
+
+// lineName is a name in a template and the line it is of.
+type lineName struct {
+	name string
+	at   int
+}
+
+// gridLine is a value of grid-row-start and the like. The zero value is auto.
+type gridLine struct {
+	n    int // which line, from the end if less than 0; how many for a span
+	name string
+	span bool
+}
+
+func parseGridLine(s string) (l gridLine) {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.EqualFold(s, "auto") {
+		return l
+	}
+	if v, ok := css.EvalCalcNumber(s); ok {
+		l.n = int(math.Round(min(max(v, -1000), 9999)))
+		return l
+	}
+	if rest, ok := strings.CutPrefix(strings.ToLower(s), "span"); ok && (rest == "" || strings.ContainsAny(rest[:1], " \t\n(")) {
+		l.span, s = true, s[len("span"):]
+	}
+	for _, w := range splitGridTracks(s) {
+		if strings.EqualFold(w, "span") {
+			l.span = true
+		} else if v, ok := css.EvalCalcNumber(w); ok {
+			l.n = int(math.Round(min(max(v, -1000), 9999)))
+		} else {
+			l.name = w
+		}
+	}
+	if l.span {
+		l.n = max(l.n, 1)
+	}
+	return l
+}
+
+// find is the index of a line that isn't auto or a span. It may be less than
+// 0, before the grid.
+func (g *gridLines) find(l gridLine, side string) int {
+	if l.name == "" {
+		if l.n < 0 {
+			return g.tracks + 1 + l.n
+		}
+		return l.n - 1
+	}
+	if l.n == 0 {
+		if at := g.at[l.name+side]; len(at) > 0 {
+			return at[0]
+		}
+		l.n = 1
+	}
+	// Every line outside the template has every name.
+	at := g.at[l.name]
+	switch {
+	case l.n > len(at):
+		return g.tracks + l.n - len(at)
+	case l.n > 0:
+		return at[l.n-1]
+	case -l.n > len(at):
+		return l.n + len(at)
+	}
+	return at[len(at)+l.n]
+}
+
+// place is where an item goes with these two lines. If fixed is false it only
+// has a span.
+func (g *gridLines) place(from, to string) (start, span int, fixed bool) {
+	a, b := parseGridLine(from), parseGridLine(to)
+	line := func(l gridLine) bool { return !l.span && l != gridLine{} }
+	switch {
+	case line(a) && line(b):
+		s, e := g.find(a, "-start"), g.find(b, "-end")
+		if s > e {
+			s, e = e, s
+		}
+		s = max(s, 0)
+		return s, max(e-s, 1), true
+	case line(a):
+		s := max(g.find(a, "-start"), 0)
+		if !b.span {
+			return s, 1, true
+		}
+		if b.name == "" {
+			return s, b.n, true
+		}
+		e := g.tracks
+		for _, at := range g.at[b.name] {
+			if at > s && b.n > 0 {
+				b.n--
+				e = at
+			}
+		}
+		if b.n > 0 {
+			e = max(g.tracks, s) + b.n
+		}
+		return s, max(e-s, 1), true
+	case line(b):
+		e := g.find(b, "-end")
+		s := e - 1
+		if a.span && a.name == "" {
+			s = e - a.n
+		} else if a.span {
+			for _, at := range slices.Backward(g.at[a.name]) {
+				if at < e && a.n > 0 {
+					a.n--
+					s = at
+				}
+			}
+			if a.n > 0 {
+				s = 0
+			}
+		}
+		s = max(s, 0)
+		return s, max(e-s, 1), true
+	case a.span && a.name == "":
+		return 0, a.n, false
+	case !a.span && b.span && b.name == "":
+		return 0, b.n, false
+	}
+	return 0, 1, false
+}
+
+// splitGridTracks splits a template into sizes, functions and the names of
+// lines, [a b].
+func splitGridTracks(s string) []string {
+	var out []string
+	depth, start := 0, -1
+	end := func(i int) {
+		if start >= 0 {
+			out = append(out, s[start:i])
+			start = -1
+		}
 	}
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
 		case c == '(':
 			depth++
 		case c == ')':
-			depth--
+			depth = max(depth-1, 0)
 		case depth > 0:
 		case c == '[':
 			end(i)
-			to := strings.IndexByte(s[i:], ']')
-			if to < 0 {
+			n := strings.IndexByte(s[i:], ']')
+			if n < 0 {
 				return out
 			}
-			out = append(out, s[i:i+to])
-			i += to
+			out = append(out, s[i:i+n+1])
+			i += n
 			continue
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f':
 			end(i)
 			continue
 		}
-		if from < 0 {
-			from = i
+		if start < 0 {
+			start = i
 		}
 	}
 	end(len(s))
 	return out
 }
 
-// gridNamesOf finds the names that a template with n tracks gives its lines.
-func gridNamesOf(tmpl string, n int) gridNames {
-	g := gridNames{}
-	if !strings.Contains(tmpl, "[") {
-		return g
+// namesIn are the names in a token of splitGridTracks, if it has some.
+func namesIn(tok string, at int) (names []lineName, ok bool) {
+	if !strings.HasPrefix(tok, "[") {
+		return nil, false
 	}
-	type part struct {
-		list  []string
-		times int // -1: as often as fits
+	for _, name := range strings.Fields(strings.Trim(tok, "[]")) {
+		names = append(names, lineName{name, at})
 	}
-	tracks := func(list []string) (n int) {
-		for _, t := range list {
-			if t[0] != '[' {
-				n++
-			}
-		}
-		return n
-	}
-	var parts []part
-	rest := n
-	for _, tok := range splitNamed(tmpl) {
-		p := part{[]string{tok}, 1}
-		if low := strings.ToLower(tok); strings.HasPrefix(low, "repeat(") && strings.HasSuffix(low, ")") {
-			count, list, ok := splitMinMaxArgs(tok[len("repeat(") : len(tok)-1])
-			if !ok {
-				continue
-			}
-			p = part{splitNamed(list), -1}
-			if c := strings.ToLower(count); c != "auto-fill" && c != "auto-fit" {
-				v, _ := css.EvalCalcNumber(c)
-				p.times = min(max(int(math.Round(v)), 0), 1000)
-			}
-		}
-		if parts = append(parts, p); p.times > 0 {
-			rest -= p.times * tracks(p.list)
-		}
-	}
-	line := 1
-	for _, p := range parts {
-		if p.times < 0 {
-			p.times = max(rest, 0) / max(tracks(p.list), 1)
-		}
-		for range p.times {
-			for _, t := range p.list {
-				if t[0] != '[' {
-					line++
-					continue
-				}
-				for _, name := range strings.Fields(t[1:]) {
-					g.add(name, line)
-				}
-			}
-		}
-	}
-	return g
+	return names, true
 }
 
-// gridEdge is grid-row-start or one of the other three.
-type gridEdge struct {
-	name string
-	num  int // 0 if it has none
-	span bool
-}
-
-func parseGridEdge(s string) (e gridEdge) {
-	if v, ok := css.EvalCalcNumber(s); ok {
-		return gridEdge{num: int(math.Round(v))}
+// repeatCount is the first argument of repeat().
+func repeatCount(s string) int {
+	n, err := strconv.Atoi(s)
+	if v, ok := css.EvalCalcNumber(s); err != nil && ok {
+		n = int(math.Round(v))
 	}
-	for _, f := range strings.Fields(s) {
-		if n, err := strconv.Atoi(f); err == nil {
-			e.num = n
-		} else if v, ok := css.EvalCalcNumber(f); ok {
-			e.num = int(math.Round(v))
-		} else if strings.EqualFold(f, "span") {
-			e.span = true
-		} else if !strings.EqualFold(f, "auto") {
-			e.name = f
-		}
-	}
-	return e
-}
-
-func (e gridEdge) auto() bool  { return e == gridEdge{} }
-func (e gridEdge) ident() bool { return e.name != "" && e.num == 0 && !e.span }
-
-// gridEdges are where st puts an item: the start and the end of its rows, and
-// of its columns.
-func gridEdges(st *css.Style) (rows, cols [2]gridEdge) {
-	set := func(to *[2]gridEdge, both, start, end string) {
-		if both != "" {
-			a, b, two := strings.Cut(both, "/")
-			to[0], to[1] = parseGridEdge(a), parseGridEdge(b)
-			if !two && to[0].ident() {
-				to[1] = to[0]
-			}
-		}
-		if start != "" {
-			to[0] = parseGridEdge(start)
-		}
-		if end != "" {
-			to[1] = parseGridEdge(end)
-		}
-	}
-	if st.GridArea != "" {
-		var at [4]gridEdge
-		parts := strings.Split(st.GridArea, "/")
-		for i := range at {
-			if i < len(parts) {
-				at[i] = parseGridEdge(parts[i])
-			} else if like := at[max(i-2, 0)]; like.ident() {
-				at[i] = like
-			}
-		}
-		rows, cols = [2]gridEdge{at[0], at[2]}, [2]gridEdge{at[1], at[3]}
-	}
-	set(&rows, st.GridRow, st.GridRowStart, st.GridRowEnd)
-	set(&cols, st.GridColumn, st.GridColumnStart, st.GridColumnEnd)
-	return rows, cols
-}
-
-// place finds the first track and the number of tracks between two edges, among
-// n tracks that the template has. fixed is false if only the number is given.
-func (g gridNames) place(at [2]gridEdge, n int) (start, span int, fixed bool) {
-	line := func(e gridEdge, suffix string) (l int, ok bool) {
-		if e.span || e.auto() {
-			return 0, false
-		}
-		if e.name == "" {
-			if e.num < 0 {
-				return max(n+2+e.num, 1), true
-			}
-			return e.num, true
-		}
-		list := g[e.name]
-		switch {
-		case e.num == 0:
-			if l := g[e.name+suffix]; len(l) > 0 {
-				return l[0], true
-			}
-			if len(list) > 0 {
-				return list[0], true
-			}
-			return n + 2, true // the lines after the last have all names
-		case e.num > len(list):
-			return n + 1 + e.num - len(list), true
-		case e.num > 0:
-			return list[e.num-1], true
-		}
-		if len(list)+e.num < 0 {
-			return 1, true
-		}
-		return list[len(list)+e.num], true
-	}
-	from, ok1 := line(at[0], "-start")
-	to, ok2 := line(at[1], "-end")
-	count := func(e gridEdge) int {
-		if !e.span || e.name != "" {
-			return 1
-		}
-		return max(e.num, 1)
-	}
-	switch {
-	case ok1 && ok2:
-		if from > to {
-			from, to = to, from
-		}
-		return from - 1, max(to-from, 1), true
-	case ok1:
-		if e := at[1]; e.span && e.name != "" {
-			left := max(e.num, 1)
-			for _, l := range g[e.name] {
-				if l > from {
-					if left--; left == 0 {
-						return from - 1, l - from, true
-					}
-				}
-			}
-			return from - 1, max(n+1, from) + left - from, true
-		}
-		return from - 1, count(at[1]), true
-	case ok2:
-		if e := at[0]; e.span && e.name != "" {
-			left := max(e.num, 1)
-			for _, l := range slices.Backward(g[e.name]) {
-				if l < to {
-					if left--; left == 0 {
-						return l - 1, to - l, true
-					}
-				}
-			}
-			return 0, max(to-1, 1), true
-		}
-		span = count(at[0])
-		return max(to-1-span, 0), span, true
-	}
-	if at[0].span {
-		return 0, count(at[0]), false
-	}
-	return 0, count(at[1]), false
+	return min(n, 1000)
 }

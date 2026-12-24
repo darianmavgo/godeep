@@ -4,24 +4,18 @@ GoFar is godeep's web browser.
 
 ## In the desktop: a window
 
-In the godeep desktop, `gofar [URL|PATH|BANQUET]` (and `open`, `browse`, the
+In the godeep desktop, `gofar [URL|PATH]` (and `open`, `browse`, the
 App Menu's GoFar) opens a Gio window (`gofargio/`), laid out like Chromium (sizes and colors measured from Chromium 162, `chrome.go`):
 
 | Part | What it is |
 |---|---|
 | Tab strip (40 dp) | one tab per page, each with its own history and loads (tabs in the back keep loading). ⌘T new tab, ⌘W closes one (the last closes the window), ⌃Tab / ⌃⇧Tab next and previous, ⌘1–⌘8 pick, ⌘9 the last, ⌘-click a link opens it in a tab behind, ⌘⇧-click in front; new tabs go right of the shown one in the order opened, as Chromium |
-| Toolbar (47 dp) | back, forward, reload, the address field (Banquet URLs too; a table shows its rows and time there), account, ⋮ (history, bookmarks, zoom, find, page outline, developer tools, settings). ⌘L focuses it, ⌘R reloads, ⌘[ ⌘] go back and forward, ⌘\\ hides the navigator, Esc stops a load |
-| Navigator (255 dp) | a page's OUTLINE, IMAGES and LINKS; a SQLite file's TABLES and VIEWS with row counts; HISTORY |
+| Toolbar (47 dp) | back, forward, reload, the address field, account, ⋮ (history, bookmarks, zoom, find, developer tools, settings). ⌘L focuses it, ⌘R reloads, ⌘[ ⌘] go back and forward, ⌘\\ hides the navigator, Esc stops a load |
 | New tab page | Chromium's (`ntp/start.html`): logo, search box (it searches DuckDuckGo: Google answers GoFar with a CAPTCHA), shortcuts kept in godeep.db |
-| Content | an HTML page, an image, a SQLite grid (click a header to sort), or text |
-| Status bar (22 dp), for tables only | the timing badge (load time, images, scripts run and their errors), the grid's pager, the hovered link |
+| Content | an HTML page, an image or text; SQLite files open in Sqliter (`apps/sqliter`) |
 
-The address is a URL, a path (`ram:site/index.html`), a domain
-(`example.com` becomes `https://example.com`) or a **Banquet URL** into a
-SQLite file: `sample.db/telemetry/id,-temperature[0:100]?device_id=3`
-(`banquet.go`, hand-written against the standard like sqlswift's). The
-file is read into memory and queried read-only (ncruces' memdb VFS, which
-runs on bare metal too); values in conditions are always bound.
+The address is a URL, a path (`ram:site/index.html`) or a domain
+(`example.com` becomes `https://example.com`).
 
 Outside the desktop (a pipe, ssh, the console) it draws full screen or
 prints text, as before.
@@ -60,7 +54,7 @@ It has two parts:
 
 - **`gofar.go` / `ui.go`**: the browser that ships today. It flattens
   HTML into styled text lines (`parseHTML` → `[]Line`) and draws them with
-  `RenderText` / `RenderDisplay`. It also opens images, PDFs, SQLite files and
+  `RenderText` / `RenderDisplay`. It also opens images, PDFs and
   plain text. `--gui` (`cmd/gofar`) serves `ui/index.html`.
 - **`engine/`**: a new rendering engine in pure Go, still in progress. It
   turns HTML into a DOM, runs the CSS cascade, lays out boxes and paints

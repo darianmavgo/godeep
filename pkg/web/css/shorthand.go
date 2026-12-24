@@ -20,7 +20,7 @@ var varShorthands = func() map[string][]string {
 		"flex":           {"flex-grow", "flex-shrink", "flex-basis"},
 		"flex-flow":      {"flex-direction", "flex-wrap"},
 		"font":           wideShorthands["font"],
-		"grid-template":  {"grid-template-rows", "grid-template-columns", "grid-template-areas"},
+		"grid-template":  {"grid-template-columns", "grid-template-rows", "grid-template-areas"},
 		"grid": {"grid-template-columns", "grid-template-rows", "grid-template-areas",
 			"grid-auto-flow", "grid-auto-columns", "grid-auto-rows"},
 		"place-content": {"align-content", "justify-content"},
@@ -33,12 +33,28 @@ var varShorthands = func() map[string][]string {
 	for name, all := range motionLonghands {
 		m[name], m["-webkit-"+name] = all, all
 	}
+	for name, all := range gridSides {
+		m[name] = all
+	}
 	m["border-inline-start"], m["border-inline-end"] = m["border-left"], m["border-right"]
 	m["border-block-start"], m["border-block-end"] = m["border-top"], m["border-bottom"]
 	m["border-inline"] = append(append([]string{}, m["border-left"]...), m["border-right"]...)
 	m["border-block"] = append(append([]string{}, m["border-top"]...), m["border-bottom"]...)
 	return m
 }()
+
+// gridSides are the lines of an item that a shorthand sets, in its order.
+var gridSides = map[string][]string{
+	"grid-row":    {"grid-row-start", "grid-row-end"},
+	"grid-column": {"grid-column-start", "grid-column-end"},
+	"grid-area":   {"grid-row-start", "grid-column-start", "grid-row-end", "grid-column-end"},
+}
+
+// isGridName reports whether a grid line is only a name.
+func isGridName(s string) bool {
+	return s != "" && !strings.ContainsAny(s, " \t\n(") && !strings.EqualFold(s, "auto") && !strings.EqualFold(s, "span") &&
+		s[0] != '+' && s[0] != '.' && (s[0] < '0' || s[0] > '9') && (s[0] != '-' || len(s) > 1 && (s[1] < '0' || s[1] > '9'))
+}
 
 // emitWhole gives each property of a shorthand the whole value.
 func emitWhole(shorthand string, names []string, val string, imp bool, order *int, out *[]Decl) {

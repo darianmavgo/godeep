@@ -35,8 +35,7 @@ import (
 //   - Least recently used goes first past MaxBytes (4 GiB), down to 95%
 //     of it; an entry over an eighth of MaxBytes isn't kept.
 //
-// One thing Chromium doesn't do: with the network down, a stale entry is
-// better than nothing, unless it says must-revalidate.
+// With the network down a stale entry is an error, as in Chromium.
 
 // CacheConfig is gofar's cache setting, kept in godeep.db as
 // settings.ForPackage[CacheConfig](st, ConfigPackage), key "cache".
@@ -214,9 +213,6 @@ func CachedFetch(st *settings.Store, client *http.Client, ua string, limit int64
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			if have && !m.MustRevalidate && ctx.Err() == nil {
-				return e.Value, nil // offline: the stale copy
-			}
 			return nil, err
 		}
 		defer resp.Body.Close()

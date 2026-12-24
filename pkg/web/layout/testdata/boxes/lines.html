@@ -1,0 +1,14 @@
+<!doctype html><style>
+body{margin:0;font:16px/20px Arial} section{display:grid;width:400px;margin:0 0 4px;grid-auto-rows:10px} i{background:red}
+.full{grid-column:full} .content{grid-column:content} .cc{grid-column:content-start / full-end}
+</style>
+<section style="grid-template-columns:[full-start] minmax(20px,1fr) [content-start] minmax(0,200px) [content-end] minmax(20px,1fr) [full-end]"><i class=full></i><i class=content></i><i class=cc></i><i style="grid-column:content-end"></i><i style="grid-column:1/-1"></i><i style="grid-column:Content"></i></section>
+<section style="grid-template-columns:repeat(3,[a] 50px [b] 20px)"><i style="grid-column:a 2"></i><i style="grid-column:a / b 3"></i><i style="grid-column:a -1"></i><i style="grid-column:b / span 2 b"></i><i style="grid-column:span a / 6"></i><i style="grid-column:span 2 a / -1"></i><i style="grid-column:2 b / a"></i></section>
+<section style="grid-template-columns:[x] 30px repeat(auto-fill,[c] 80px [d]) [y] 40px [z]"><i style="grid-column:x/y"></i><i style="grid-column:c 2 / d 3"></i><i style="grid-column:y"></i><i style="grid-column:y/z"></i><i style="grid-column:c / z"></i></section>
+<section style="grid-template-areas:'h h m' 'n b m';grid-template-columns:50px 100px 60px;grid-template-rows:15px 25px"><i style="grid-area:h"></i><i style="grid-area:m"></i><i style="grid-area:n"></i><i style="grid-column:b-start / m-end;grid-row:n"></i></section>
+<section style="grid-template:[top] 'a b' 12px [mid] 'a c' 14px [bottom] / 60px [m] 70px"><i style="grid-area:a"></i><i style="grid-row:mid / bottom;grid-column:m"></i><i style="grid-area:top / b"></i></section>
+<section style="grid-template-columns:50px 50px"><i style="grid-area:nosuch"></i><i></i><i style="grid-column:zz"></i></section>
+<section style="grid-template-columns:repeat(4,50px)"><i style="grid-column:4/2"></i><i style="grid-column:3/3"></i><i style="grid-column:auto/3"></i><i style="grid-column:auto/span 3"></i><i style="grid-column:-2"></i><i style="grid-column:span 2/-1"></i><i style="grid-column:6"></i></section>
+<section style="grid-template-columns:repeat(4,50px)"><i style="grid-column-start:3;grid-column:1/2"></i><i style="grid-column:1/2;grid-column-start:2;grid-column-end:5"></i><i style="grid-area:2/2/4/4"></i><i style="--c:2/4;grid-column:var(--c)"></i><i style="--a:3;grid-area:var(--a)/1"></i></section>
+<section style="--r:30px;grid-template:var(--r) 1fr / 40px 50px;height:80px"><i></i><i></i><i></i></section>
+<section style="grid-template-areas:'s t';grid-auto-columns:30px;grid-auto-flow:column"><i style="grid-area:t"></i><i style="grid-area:s"></i><i></i></section>

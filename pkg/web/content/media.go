@@ -129,6 +129,7 @@ type mediaPlayer struct {
 	cancel context.CancelFunc
 	sound  SoundFunc
 	open   VideoDecoderFunc
+	spawn  func(func(context.Context))
 	delay  time.Duration // from when sound is asked for until it is heard
 	ctx    context.Context
 
@@ -184,7 +185,10 @@ type mediaPlayer struct {
 // ones decoded to that size.
 func (m *mediaPicture) ForSize(size image.Point) image.Image {
 	m.pl.mu.Lock()
-	m.pl.want = size
+	if m.pl.want != size {
+		m.pl.want = size
+		m.pl.wake.Broadcast()
+	}
 	m.pl.mu.Unlock()
 	return m.frame
 }
@@ -300,7 +304,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		return value.FromNumber(float64(id)), nil
 	case "open":
 		h.last++
-		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, delay: p.soundDelay, duration: -1, toldLength: -1,
+		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, spawn: p.spawn, delay: p.soundDelay, duration: -1, toldLength: -1,
 			rate: num(4), volume: num(2), paused: true}
 		if on(3) {
 			pl.volume = 0
@@ -1271,6 +1275,12 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 	gen := -1
 	var next, from time.Duration // to decode, and the first to show
 	var table yuv.Table
+	var helpers *drawers // once there is a picture
+	defer func() {
+		if helpers != nil {
+			helpers.stop()
+		}
+	}()
 	show := func(im *yuv.Image) error {
 		pl.mu.Lock()
 		defer pl.mu.Unlock()
@@ -1301,7 +1311,10 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		if dst == nil {
 			dst = image.NewNRGBA(image.Rectangle{Max: want})
 		}
-		drawVideo(dst, im, &table)
+		if helpers == nil {
+			helpers = startDrawers(pl.spawn)
+		}
+		drawVideo(dst, im, &table, helpers.strips)
 		pl.mu.Lock()
 		if pl.gen == gen {
 			pl.frames = append(pl.frames, mediaFrame{at: im.At, img: dst, size: size})
@@ -1327,6 +1340,10 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 				pl.wake.Wait()
 				continue
 			}
+			ahead := framesAhead
+			if pl.want == (image.Point{}) && pl.shown < 3 {
+				ahead = 1 // until it is known how large they are drawn
+			}
 			b := pl.stream(false)
 			if b != nil && len(b.samples) > 0 {
 				seek := gen != pl.gen
@@ -1346,7 +1363,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 						i = -1 // what is there is of another time
 					}
 				}
-				if (seek || len(pl.frames) < framesAhead) && i >= 0 && i < len(b.samples) && (seek || b.samples[i].decode <= next+gapAllowed) {
+				if (seek || len(pl.frames) < ahead) && i >= 0 && i < len(b.samples) && (seek || b.samples[i].decode <= next+gapAllowed) {
 					if seek {
 						if gen != pl.gen {
 							from = pl.base

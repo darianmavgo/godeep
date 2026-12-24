@@ -228,7 +228,6 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 	st, _ := godeepDB(ctx, env)
 	jar := webcookies.NewCookieJar()
 	reqClient := gofar.NewReqClient(gofar.RequestOptions{
-		Impersonate: "chrome",
 		Timeout:     30 * time.Second,
 		Dial:        gofarDial(env),
 		Now:         wallNow(env),
@@ -236,7 +235,6 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 	webFetcher := &webfetch.Fetcher{
 		Client:      reqClient,
 		Cookies:     jar,
-		Impersonate: "chrome",
 		UserAgent:   webfetch.ResolveUserAgent("chrome"),
 		Dial:        gofarDial(env),
 		Now:         wallNow(env),
@@ -254,6 +252,13 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			},
 			Images: func(ctx context.Context, doc *gofar.Document, put func(string, image.Image)) {
 				gofar.LoadImages(ctx, doc, func(p string) ([]byte, error) { return read(ctx, p) }, fetch, put)
+			},
+			OpenFile: func(target string) bool {
+				db, ok := sqliterTarget(ctx, env, target)
+				if ok {
+					proc.Kthread("gofar-openfile", func() { _ = openSqliterWindow(context.Background(), env, db, open) })
+				}
+				return ok
 			},
 			ReadFile: read,
 			SaveDownload: func(dctx context.Context, filename string, data []byte) (string, error) {
@@ -438,7 +443,6 @@ func dedupeDownloadName(f fs.FS, dir, filename string) string {
 
 func fetchURL(ctx context.Context, env Env, u string) ([]byte, error) {
 	opts := gofar.RequestOptions{
-		Impersonate: "chrome",
 		Timeout:     20 * time.Second,
 		MaxBytes:    2 << 20,
 		Dial:        gofarDial(env),

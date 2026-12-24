@@ -725,7 +725,8 @@ func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, deta
 	}
 	mx, my := 0.0, 0.0
 	if p.pointer.known {
-		mx, my = docX-p.pointer.x, docY-p.pointer.y
+		// Between whole positions: many small moves add up.
+		mx, my = math.Floor(docX)-math.Floor(p.pointer.x), math.Floor(docY)-math.Floor(p.pointer.y)
 	}
 	m := map[string]any{
 		"bubbles": true, "cancelable": true, "composed": true,

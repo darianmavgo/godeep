@@ -1,7 +1,6 @@
 package layout
 
 import (
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,32 +34,50 @@ var autoTrack = gridTrack{minKind: sizeAuto, maxKind: sizeAuto}
 // parseGridTracks reads grid-template-columns or -rows. room is what the
 // tracks are to share, or less than 0 if that isn't known yet.
 func parseGridTracks(tmpl string, room, gap, font float64) []gridTrack {
+	out, _ := parseGridTemplate(tmpl, room, gap, font)
+	return out
+}
+
+// parseGridTemplate also finds the lines with names.
+func parseGridTemplate(tmpl string, room, gap, font float64) ([]gridTrack, []lineName) {
 	if s := strings.ToLower(strings.TrimSpace(tmpl)); s == "" || s == "none" {
-		return nil
+		return nil, nil
 	}
 	var out []gridTrack
-	var repeated []gridTrack // what auto-fill repeats
+	var names, named []lineName // named are those that auto-fill repeats
+	before := -1                // how many of names come before those
+	var repeated []gridTrack    // what auto-fill repeats
 	at, fit := 0, false
 	for _, tok := range splitGridTracks(tmpl) {
+		if more, ok := namesIn(tok, len(out)); ok {
+			names = append(names, more...)
+			continue
+		}
 		low := strings.ToLower(strings.TrimSpace(tok))
 		if strings.HasPrefix(low, "repeat(") && strings.HasSuffix(low, ")") {
-			count, list, ok := splitMinMaxArgs(low[len("repeat(") : len(low)-1])
+			count, list, ok := splitMinMaxArgs(strings.TrimSpace(tok)[len("repeat(") : len(low)-1])
 			if !ok {
 				continue
 			}
+			count = strings.ToLower(count)
 			var tracks []gridTrack
+			var inside []lineName
 			for _, t := range splitGridTracks(list) {
+				if more, ok := namesIn(t, len(tracks)); ok {
+					inside = append(inside, more...)
+					continue
+				}
 				tracks = append(tracks, parseGridTrack(t, room, font))
 			}
 			if count == "auto-fill" || count == "auto-fit" {
 				repeated, at, fit = tracks, len(out), count == "auto-fit"
+				named, before = inside, len(names)
 				continue
 			}
-			n, err := strconv.Atoi(count)
-			if v, ok := css.EvalCalcNumber(count); err != nil && ok {
-				n = int(math.Round(v))
-			}
-			for range min(n, 1000) {
+			for range repeatCount(count) {
+				for _, n := range inside {
+					names = append(names, lineName{n.name, len(out) + n.at})
+				}
 				out = append(out, tracks...)
 			}
 			continue
@@ -68,7 +85,7 @@ func parseGridTracks(tmpl string, room, gap, font float64) []gridTrack {
 		out = append(out, parseGridTrack(low, room, font))
 	}
 	if len(repeated) == 0 {
-		return out
+		return out, names
 	}
 	// As many times as fits, but at least once.
 	size := func(ts []gridTrack) (w float64) {
@@ -90,7 +107,15 @@ func parseGridTracks(tmpl string, room, gap, font float64) []gridTrack {
 	for i := range repeated {
 		repeated[i].autoFit = fit
 	}
-	return slices.Insert(out, at, slices.Repeat(repeated, times)...)
+	for i := range names[before:] {
+		names[before+i].at += times * len(repeated)
+	}
+	for i := range times {
+		for _, n := range named {
+			names = append(names, lineName{n.name, at + i*len(repeated) + n.at})
+		}
+	}
+	return slices.Insert(out, at, slices.Repeat(repeated, times)...), names
 }
 
 func parseGridTrack(s string, room, font float64) gridTrack {
@@ -448,22 +473,17 @@ func (e *engine) gridItems(n *dom.Node, abs *[]*dom.Node) []*dom.Node {
 	return items
 }
 
-// placeGridItems gives every item its cells, in a template of cols columns and
-// high rows or more if an item needs them. st is the style of the grid.
-func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols, high int, st *css.Style) (placed []gridPlaced, ncols, rows int) {
-	rowNames, colNames := gridNamesOf(st.GridTemplateRows, high), gridNamesOf(st.GridTemplateCols, cols)
-	areas.name(rowNames, colNames)
+// placeGridItems gives every item its cells between the lines of the template,
+// or after them if an item needs more. flow is grid-auto-flow.
+func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, colLines, rowLines *gridLines, flow string) (placed []gridPlaced, ncols, rows int) {
 	if areas != nil {
-		cols, rows = max(cols, areas.cols), areas.rows
+		rows = areas.rows
 	}
-	rowsGiven, colsGiven := max(high, rows), cols // by the template and the areas
-	flow := st.GridAutoFlow
 	down, dense := strings.HasPrefix(flow, "column"), strings.HasSuffix(flow, "dense")
 	if down {
-		rows = max(rows, high, 1)
+		rows = max(rowLines.tracks, 1)
 	}
-	cols = max(cols, 1)
-	ncols = cols
+	ncols = max(colLines.tracks, 1)
 	placed = make([]gridPlaced, len(items))
 	hasRow, hasCol := make([]bool, len(items)), make([]bool, len(items))
 	if down { // it is a grid whose rows and columns change places
@@ -477,10 +497,12 @@ func (e *engine) placeGridItems(items []*dom.Node, areas *gridAreas, cols, high 
 	for i, it := range items {
 		p := &placed[i]
 		p.node, p.st = it, e.style(it)
-		inRows, inCols := gridEdges(p.st)
-		p.rowStart, p.rowSpan, hasRow[i] = rowNames.place(inRows, rowsGiven)
-		p.colStart, p.colSpan, hasCol[i] = colNames.place(inCols, colsGiven)
-		p.rowStart, p.colStart = min(max(p.rowStart, 0), 9999), min(max(p.colStart, 0), 999)
+		p.rowSpan, p.colSpan = 1, 1
+		if it.Type == dom.TypeElement {
+			p.rowStart, p.rowSpan, hasRow[i] = rowLines.place(p.st.GridRowStart, p.st.GridRowEnd)
+			p.colStart, p.colSpan, hasCol[i] = colLines.place(p.st.GridColumnStart, p.st.GridColumnEnd)
+		}
+		p.rowStart, p.colStart = min(p.rowStart, 9999), min(p.colStart, 999)
 		p.rowSpan, p.colSpan = min(max(p.rowSpan, 1), 9999), min(max(p.colSpan, 1), 1000)
 		if ncols = max(ncols, p.colStart+p.colSpan); down {
 			p.turn()
@@ -616,9 +638,10 @@ func (e *engine) gridContentWidth(n *dom.Node, st *css.Style, cbW float64, least
 	if len(items) == 0 {
 		return 0
 	}
-	tracks := parseGridTracks(st.GridTemplateCols, -1, st.ColGap, st.FontSize)
-	rows := parseGridTracks(st.GridTemplateRows, -1, st.RowGap, st.FontSize)
-	placed, cols, _ := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(tracks), len(rows), st)
+	tracks, colNames := parseGridTemplate(st.GridTemplateCols, -1, st.ColGap, st.FontSize)
+	rows, rowNames := parseGridTemplate(st.GridTemplateRows, -1, st.RowGap, st.FontSize)
+	areas := parseGridAreas(st.GridTemplateAreas)
+	placed, cols, _ := e.placeGridItems(items, areas, gridLinesOf(len(tracks), colNames, areas, false), gridLinesOf(len(rows), rowNames, areas, true), st.GridAutoFlow)
 	tracks = padTracks(tracks, cols, parseGridTracks(st.GridAutoCols, -1, 0, st.FontSize))
 	room := gridRoom{size: -1, least: least}
 	needMost, needLeast := sharesNeeded(tracks, room)
@@ -692,31 +715,19 @@ func parseGridAreas(s string) *gridAreas {
 	return g
 }
 
-// name gives the lines around the areas their names.
-func (g *gridAreas) name(rows, cols gridNames) {
-	if g == nil {
-		return
-	}
-	for name, a := range g.at {
-		rows.add(name+"-start", a.r0+1)
-		rows.add(name+"-end", a.r1+2)
-		cols.add(name+"-start", a.c0+1)
-		cols.add(name+"-end", a.c1+2)
-	}
-}
-
 func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool, absNodes *[]*dom.Node) float64 {
 	items := e.gridItems(n, absNodes)
 	roomH := -1.0
 	if heightSet {
 		roomH = specH
 	}
-	rows := parseGridTracks(st.GridTemplateRows, roomH, st.RowGap, st.FontSize)
+	rows, rowNames := parseGridTemplate(st.GridTemplateRows, roomH, st.RowGap, st.FontSize)
 	if len(items) == 0 && len(rows) == 0 {
 		return 0
 	}
-	cols := parseGridTracks(st.GridTemplateCols, contentW, st.ColGap, st.FontSize)
-	placed, ncols, nrows := e.placeGridItems(items, parseGridAreas(st.GridTemplateAreas), len(cols), len(rows), st)
+	cols, colNames := parseGridTemplate(st.GridTemplateCols, contentW, st.ColGap, st.FontSize)
+	areas := parseGridAreas(st.GridTemplateAreas)
+	placed, ncols, nrows := e.placeGridItems(items, areas, gridLinesOf(len(cols), colNames, areas, false), gridLinesOf(len(rows), rowNames, areas, true), st.GridAutoFlow)
 	cols = padTracks(cols, ncols, parseGridTracks(st.GridAutoCols, contentW, 0, st.FontSize))
 	rows = padTracks(rows, nrows, parseGridTracks(st.GridAutoRows, roomH, 0, st.FontSize))
 

@@ -92,8 +92,9 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 	}
 	c.misses.Add(1)
 
+	r.keep = c.maxEntry
 	fk, share := flightKey(r, u)
-	if !share {
+	if !share || r.OnHead != nil {
 		res, err := f.doHTTP(ctx, r, method, u)
 		f.store(c, key, res, err)
 		return res, err
@@ -135,7 +136,7 @@ func (f *Fetcher) lead(ctx context.Context, c *lruCache, key, fk string, call *f
 }
 
 func (f *Fetcher) store(c *lruCache, key string, res *Response, err error) {
-	if err != nil || res == nil {
+	if err != nil || res == nil || res.partial {
 		return
 	}
 	if ttl, ok := cacheTTL(key[strings.LastIndexByte(key, ' ')+1:], res); ok {
@@ -343,6 +344,7 @@ func cloneResponse(res *Response, fromCache bool) *Response {
 	out := &Response{
 		URL:        res.URL,
 		StatusCode: res.StatusCode,
+		StatusText: res.StatusText,
 		Header:     res.Header.Clone(),
 		FromCache:  fromCache,
 		Type:       res.Type,

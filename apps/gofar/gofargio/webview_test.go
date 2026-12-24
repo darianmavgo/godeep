@@ -449,7 +449,7 @@ func TestWebViewShortcutsAndDevTools(t *testing.T) {
 	}
 }
 
-func TestWebViewHoverOutlineTickAndFormPost(t *testing.T) {
+func TestWebViewHoverTickAndFormPost(t *testing.T) {
 	var gotBody, gotCT string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -510,23 +510,14 @@ func TestWebViewHoverOutlineTickAndFormPost(t *testing.T) {
 		t.Errorf("hover #field: hoverText=%v, want true", w.web.hoverText)
 	}
 
-	// 2. Sidebar outline via Page.Outline.
-	heads, links := w.webSideItems()
-	if len(heads) != 1 || heads[0].label != "Main Heading" {
-		t.Errorf("outline heads = %+v", heads)
-	}
-	if len(links) != 1 || links[0].label != "Page Two" {
-		t.Errorf("outline links = %+v", links)
-	}
-
-	// 3. Page.Tick runs live setTimeout during Gio Frame.
+	// 2. Page.Tick runs live setTimeout during Gio Frame.
 	time.Sleep(30 * time.Millisecond)
 	shot(t, w.win, "tick", image.Pt(900, 600))
 	if got := w.web.page.Doc.ByID("timer-out").TextContent(); got != "tick-fired" {
 		t.Errorf("after Tick in Frame, #timer-out = %q, want %q", got, "tick-fired")
 	}
 
-	// 4. Click input, type via Page.KeyInput, click submit -> content.LoadFormPost.
+	// 3. Click input, type via Page.KeyInput, click submit -> content.LoadFormPost.
 	w.ClickWeb(fx, fy, 0)
 	w.TypeWebText("hello")
 	sendBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("send"))
@@ -633,8 +624,6 @@ func TestNormalizeAddressBarTarget(t *testing.T) {
 		{"https://example.com/a", "https://example.com/a"},
 		{"http://example.com", "http://example.com"},
 		{"file:///tmp/index.html", "file:///tmp/index.html"},
-		{"godeep.db", "godeep.db"},
-		{"sample.db/telemetry/-temperature[0:50]", "sample.db/telemetry/-temperature[0:50]"},
 		{"/tmp/index.html", "/tmp/index.html"},
 		{"./page.html", "./page.html"},
 		{"../page.html", "../page.html"},

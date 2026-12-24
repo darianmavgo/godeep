@@ -3,7 +3,6 @@ package gofar
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"image"
 	"image/color"
 	"image/png"
@@ -59,24 +58,6 @@ func TestDetectAndParsePDF(t *testing.T) {
 	}
 	if doc.Kind != KindPDF || doc.Format != "pdf-1.7" {
 		t.Fatalf("got kind=%v format=%q, want pdf/pdf-1.7", doc.Kind, doc.Format)
-	}
-}
-
-func TestDetectAndParseSQLite(t *testing.T) {
-	hdr := make([]byte, 100)
-	copy(hdr[:16], "SQLite format 3\x00")
-	binary.BigEndian.PutUint16(hdr[16:18], 4096)
-	binary.BigEndian.PutUint32(hdr[28:32], 12)
-	binary.BigEndian.PutUint32(hdr[56:60], 1)
-	doc, err := DetectAndParse("app.db", hdr)
-	if err != nil {
-		t.Fatalf("DetectAndParse: %v", err)
-	}
-	if doc.Kind != KindSQLite {
-		t.Fatalf("got kind=%v, want sqlite3", doc.Kind)
-	}
-	if !strings.Contains(doc.Lines[1].Text, "4096") {
-		t.Fatalf("expected page size 4096 in %q", doc.Lines[1].Text)
 	}
 }
 

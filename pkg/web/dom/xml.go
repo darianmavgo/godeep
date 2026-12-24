@@ -94,6 +94,9 @@ func ParseXML(s, mime string) *Node {
 	doc := NewXML(mime)
 	dec := xml.NewDecoder(strings.NewReader(s))
 	dec.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil } // s is decoded
+	if strings.Contains(s[:min(len(s), 1024)], "DTD XHTML") {
+		dec.Entity = xml.HTMLEntity
+	}
 	at, err := doc, error(nil)
 	var names []string // of the open elements, with prefixes
 	var root *Node
