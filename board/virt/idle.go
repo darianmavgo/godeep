@@ -85,10 +85,10 @@ func idle(until int64) {
 	if unmasked {
 		daif_mask_irq()
 		atomic.StoreUint32(&coreInIdle[idx], 1)
-		write_cntv_ctl(0) // pause active tick timer while checking wakeup/sleeping
+		pauseTick(int(idx)) // while checking wakeup/sleeping
 		if atomic.SwapUint32(&coreWoken[idx], 0) != 0 {
 			atomic.StoreUint32(&coreInIdle[idx], 0)
-			armTick()
+			resumeTick(int(idx))
 			daif_unmask_irq()
 			return
 		}
@@ -100,7 +100,7 @@ func idle(until int64) {
 		if d <= 0 {
 			if unmasked {
 				atomic.StoreUint32(&coreInIdle[idx], 0)
-				armTick()
+				resumeTick(int(idx))
 				daif_unmask_irq()
 			}
 			return
@@ -111,7 +111,7 @@ func idle(until int64) {
 	if ticks < read_cntfrq()/minWFI {
 		if unmasked {
 			atomic.StoreUint32(&coreInIdle[idx], 0)
-			armTick()
+			resumeTick(int(idx))
 			daif_unmask_irq()
 		}
 		return
@@ -126,7 +126,7 @@ func idle(until int64) {
 
 	if unmasked {
 		atomic.StoreUint32(&coreInIdle[idx], 0)
-		armTick() // resume active preemption / profiling tick
+		resumeTick(int(idx)) // resume active preemption / profiling tick
 		daif_unmask_irq()
 	} else {
 		drainLocal()

@@ -202,6 +202,10 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return MatchAnyScope(p.Args, n, scope)
 	case "has":
 		return matchHas(p.Args, n)
+	case "dir":
+		return directionOf(n) == p.Words[0]
+	case "lang":
+		return inLanguage(n, p.Words)
 	case "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open":
 		return n.State&stateOf[p.Name] != 0
 	case "root":

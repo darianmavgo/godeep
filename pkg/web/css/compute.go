@@ -1,7 +1,6 @@
 package css
 
 import (
-	"image"
 	"image/color"
 	"math/bits"
 	"slices"
@@ -10,31 +9,6 @@ import (
 
 	"godeep/pkg/web/dom"
 )
-
-// Style is the computed style used by layout. Lengths that depend on the
-// containing block stay unresolved; font-size is in pixels.
-// RadialGradient represents a CSS radial-gradient() background image.
-type RadialGradient struct {
-	CX, CY     float64 // center as fraction of box width/height (e.g. 0.5, -0.2)
-	RX, RY     float64 // radii as fraction of box width/height (e.g. 1.2, 1.4)
-	StartColor color.NRGBA
-	EndColor   color.NRGBA
-	EndStop    float64 // fraction [0..1] where EndColor is reached (default 1.0)
-}
-
-// GradientStop is one color stop in a CSS gradient.
-type GradientStop struct {
-	Color  color.NRGBA
-	Pos    float64 // normalized [0..1]
-	HasPos bool
-}
-
-// LinearGradient represents a CSS linear-gradient() background image.
-// AngleDeg uses CSS bearing degrees (0deg = to top, 90deg = to right, 180deg = to bottom).
-type LinearGradient struct {
-	AngleDeg float64
-	Stops    []GradientStop
-}
 
 // BoxShadow represents one parsed CSS box-shadow layer.
 type BoxShadow struct {
@@ -54,16 +28,12 @@ type Style struct {
 	UsedDarkScheme  bool   // resolved used color-scheme: true when dark
 	Background      color.NRGBA
 	HasBG           bool
-	RadialGrad      *RadialGradient
-	LinearGrad      *LinearGradient
-	BackgroundImage string
-	BG              BGPlace // where it, or the gradient, goes
-	MaskImage       string
-	MaskLinear      *LinearGradient
-	MaskRadial      *RadialGradient
-	Mask            BGPlace     // where that goes
-	BGImg           image.Image // decoded CSS background-image (also used for ::before/::after)
-	MaskImg         image.Image // decoded CSS mask-image
+	BG              []BGLayer // the pictures over the color
+	Masks           []BGLayer
+	MaskOp          string      // how masks are put together: add, subtract, intersect or exclude
+	TextFill        color.NRGBA // what text is painted with, if HasFill
+	HasFill         bool
+	KeepScroll      bool // overscroll-behavior: the page doesn't scroll on when it is at its end
 	BoxShadows      []BoxShadow
 	TextShadows     []BoxShadow
 	Decoration      Decoration
@@ -89,8 +59,8 @@ type Style struct {
 	VerticalAlign string // baseline, top, middle, bottom, sub, super, text-top, text-bottom
 	WhiteSpace    string // normal, nowrap, pre, pre-wrap, pre-line
 	TabSize       Length // a number is spaces, auto 8 of them
-	OverflowWrap  string // normal, break-word
-	WordBreak     string // normal, break-all, keep-all
+	OverflowWrap  string // normal, break-word, anywhere
+	WordBreak     string // normal, break-all, keep-all, break-word
 	LetterSpacing float64
 	WordSpacing   float64
 	SmallCaps     string // "", small-caps, or all-small-caps for capitals too
@@ -364,6 +334,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		Visibility:      parent.Visibility,
 		PointerEvents:   parent.PointerEvents,
 		SVG:             parent.SVG,
+		TextFill:        parent.TextFill,
+		HasFill:         parent.HasFill,
 		BorderCollapse:  parent.BorderCollapse,
 		BorderSpacing:   parent.BorderSpacing,
 		CaptionBottom:   parent.CaptionBottom,
@@ -874,18 +846,14 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propWordBreak) {
 		switch v := strings.ToLower(strings.TrimSpace(strVal(propWordBreak))); v {
-		case "break-all", "keep-all", "normal":
+		case "break-all", "keep-all", "normal", "break-word":
 			st.WordBreak = v
-		case "break-word":
-			st.WordBreak, st.OverflowWrap = "normal", "break-word"
 		}
 	}
 	if has(propOverflowWrap) {
-		switch strings.ToLower(strings.TrimSpace(strVal(propOverflowWrap))) {
-		case "break-word", "anywhere":
-			st.OverflowWrap = "break-word"
-		case "normal":
-			st.OverflowWrap = "normal"
+		switch v := strings.ToLower(strings.TrimSpace(strVal(propOverflowWrap))); v {
+		case "break-word", "anywhere", "normal":
+			st.OverflowWrap = v
 		}
 	}
 	if has(propBoxSizing) {
@@ -1444,51 +1412,35 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		}
 	}
-	if has(propBackgroundImage) {
-		w := wins[propBackgroundImage]
-		if !w.parsed.hasVar {
-			st.RadialGrad = w.parsed.grad
-			st.LinearGrad = w.parsed.linGrad
-			st.BackgroundImage = w.parsed.strVal
-		} else {
-			v := strVal(propBackgroundImage)
-			st.RadialGrad = parseRadialGradient(v)
-			st.LinearGrad = parseLinearGradient(v)
-			st.BackgroundImage = parseBackgroundURL(v)
-		}
-	}
-	if has(propBGSize) || has(propBGRepeat) || has(propBGX) || has(propBGY) {
-		at := 0
-		if has(propBackgroundImage) {
-			at = imageLayer(strVal(propBackgroundImage))
-		}
-		for id, set := range map[propID]func(string){propBGSize: st.BG.setSize, propBGRepeat: st.BG.setRepeat, propBGX: st.BG.setX, propBGY: st.BG.setY} {
-			if has(id) {
-				set(layer(strVal(id), at))
+	pictures := func(id propID) func() []BGLayer {
+		return func() []BGLayer {
+			if w := &wins[id]; !w.parsed.hasVar {
+				return slices.Clone(w.parsed.layers) // each gets its own Img
 			}
+			return imageLayers(strVal(id), st.UsedDarkScheme)
 		}
 	}
-	if has(propMaskImage) {
-		w := wins[propMaskImage]
-		if !w.parsed.hasVar {
-			st.MaskLinear, st.MaskRadial, st.MaskImage = w.parsed.linGrad, w.parsed.grad, w.parsed.strVal
-		} else {
-			v := strVal(propMaskImage)
-			st.MaskLinear, st.MaskRadial, st.MaskImage = parseLinearGradient(v), parseRadialGradient(v), parseBackgroundURL(v)
+	st.BG = layersOf(st.BG, &bgIDs, has, strVal, pictures(propBackgroundImage))
+	st.Masks = layersOf(st.Masks, &maskIDs, has, strVal, pictures(propMaskImage))
+	if has(propMaskComposite) {
+		op, _, _ := strings.Cut(strings.ToLower(strVal(propMaskComposite)), ",")
+		switch op = strings.TrimSpace(op); op {
+		case "xor":
+			op = "exclude"
+		case "source-in":
+			op = "intersect"
+		case "source-out":
+			op = "subtract"
 		}
-		if strings.HasPrefix(st.MaskImage, "#") {
-			st.MaskImage = "" // a <mask>, which isn't drawn
-		}
+		st.MaskOp = op
 	}
-	if has(propMaskSize) || has(propMaskRepeat) || has(propMaskX) || has(propMaskY) {
-		at := 0
-		if has(propMaskImage) {
-			at = imageLayer(strVal(propMaskImage))
-		}
-		for id, set := range map[propID]func(string){propMaskSize: st.Mask.setSize, propMaskRepeat: st.Mask.setRepeat, propMaskX: st.Mask.setX, propMaskY: st.Mask.setY} {
-			if has(id) {
-				set(layer(strVal(id), at))
-			}
+	if has(propOverscroll) {
+		f := strings.Fields(strings.ToLower(strVal(propOverscroll)))
+		st.KeepScroll = len(f) > 0 && (f[len(f)-1] == "contain" || f[len(f)-1] == "none")
+	}
+	if has(propTextFill) {
+		if c, current, ok := ParseColorForScheme(strVal(propTextFill), st.UsedDarkScheme); ok {
+			st.TextFill, st.HasFill = c, !current
 		}
 	}
 	if has(propBoxShadow) {
@@ -1804,234 +1756,19 @@ func parseBackgroundURL(s string) string {
 	return strings.TrimSpace(rest[:end])
 }
 
-// Masked reports whether a mask hides parts of the element.
-func (st *Style) Masked() bool {
-	return st.MaskImage != "" || st.MaskLinear != nil || st.MaskRadial != nil
+// Parts reports whether a word that is too long for its line is parted, and
+// whether it counts as that narrow where the least width of a box is asked for.
+func (st *Style) Parts() (parted, narrow bool) {
+	narrow = st.OverflowWrap == "anywhere" || st.WordBreak == "break-word" || st.WordBreak == "break-all"
+	return narrow || st.OverflowWrap == "break-word", narrow
 }
 
-// parseRadialGradient parses simple radial-gradient([rx% ry% at cx% cy%,] startCol, endCol [stop%]).
-func parseRadialGradient(s string) *RadialGradient {
-	low := strings.ToLower(s)
-	idx := strings.Index(low, "radial-gradient(")
-	if idx < 0 {
-		return nil
+// Ink is the color of the text.
+func (st *Style) Ink() color.NRGBA {
+	if st.HasFill {
+		return st.TextFill
 	}
-	start := idx + len("radial-gradient(")
-	depth, end := 1, start
-	for end < len(s) && depth > 0 {
-		if s[end] == '(' {
-			depth++
-		} else if s[end] == ')' {
-			depth--
-			if depth == 0 {
-				break
-			}
-		}
-		end++
-	}
-	if depth != 0 {
-		return nil
-	}
-	args := splitTopCommas(s[start:end])
-	if len(args) < 2 {
-		return nil
-	}
-	g := &RadialGradient{CX: 0.5, CY: 0.5, RX: 0.8, RY: 0.8, EndStop: 1.0}
-	colIdx := 0
-	if strings.Contains(strings.ToLower(args[0]), "at ") || strings.HasSuffix(strings.TrimSpace(args[0]), "%") {
-		colIdx = 1
-		shape, pos, hasAt := strings.Cut(strings.ToLower(args[0]), "at")
-		shFields := strings.Fields(shape)
-		if len(shFields) >= 1 {
-			if v, ok := parsePctFrac(shFields[0]); ok && v > 0 {
-				g.RX = v
-				g.RY = v
-			}
-		}
-		if len(shFields) >= 2 {
-			if v, ok := parsePctFrac(shFields[1]); ok && v > 0 {
-				g.RY = v
-			}
-		}
-		if hasAt {
-			pFields := strings.Fields(pos)
-			if len(pFields) >= 1 {
-				if v, ok := parsePctFrac(pFields[0]); ok {
-					g.CX = v
-				}
-			}
-			if len(pFields) >= 2 {
-				if v, ok := parsePctFrac(pFields[1]); ok {
-					g.CY = v
-				}
-			}
-		}
-	}
-	if colIdx+1 >= len(args) {
-		return nil
-	}
-	c1Toks := tokenize(args[colIdx])
-	c2Toks := tokenize(args[colIdx+1])
-	if len(c1Toks) == 0 || len(c2Toks) == 0 {
-		return nil
-	}
-	c1, _, ok1 := ParseColor(c1Toks[0])
-	c2, _, ok2 := ParseColor(c2Toks[0])
-	if !ok1 || !ok2 {
-		return nil
-	}
-	g.StartColor = c1
-	g.EndColor = c2
-	if len(c2Toks) >= 2 {
-		if v, ok := parsePctFrac(c2Toks[1]); ok && v > 0 {
-			g.EndStop = v
-		}
-	}
-	return g
-}
-
-// parseLinearGradient parses CSS linear-gradient([angle | to <side-or-corner>,] stop, stop...).
-func parseLinearGradient(s string) *LinearGradient {
-	low := strings.ToLower(s)
-	idx := strings.Index(low, "linear-gradient(")
-	if idx < 0 {
-		return nil
-	}
-	start := idx + len("linear-gradient(")
-	depth, end := 1, start
-	for end < len(s) && depth > 0 {
-		if s[end] == '(' {
-			depth++
-		} else if s[end] == ')' {
-			depth--
-			if depth == 0 {
-				break
-			}
-		}
-		end++
-	}
-	if depth != 0 {
-		return nil
-	}
-	args := splitTopCommas(s[start:end])
-	if len(args) < 2 {
-		return nil
-	}
-	angle := 180.0 // CSS default: to bottom
-	stopIdx := 0
-	if ang, ok := parseGradientAngle(args[0]); ok {
-		angle = ang
-		stopIdx = 1
-	}
-	var stops []GradientStop
-	for _, arg := range args[stopIdx:] {
-		toks := tokenize(arg)
-		if len(toks) == 0 {
-			continue
-		}
-		c, _, ok := ParseColor(toks[0])
-		if !ok {
-			continue
-		}
-		st := GradientStop{Color: c}
-		if len(toks) >= 2 {
-			if p, ok := parsePctFrac(toks[1]); ok {
-				st.Pos = p
-				st.HasPos = true
-			}
-		}
-		stops = append(stops, st)
-	}
-	if len(stops) < 2 {
-		return nil
-	}
-	// Normalize unspecified stop positions per CSS Images 3.
-	if !stops[0].HasPos {
-		stops[0].Pos = 0
-		stops[0].HasPos = true
-	}
-	if !stops[len(stops)-1].HasPos {
-		stops[len(stops)-1].Pos = 1
-		stops[len(stops)-1].HasPos = true
-	}
-	for i := 0; i < len(stops); {
-		if stops[i].HasPos {
-			i++
-			continue
-		}
-		j := i + 1
-		for j < len(stops) && !stops[j].HasPos {
-			j++
-		}
-		startPos := stops[i-1].Pos
-		endPos := stops[j].Pos
-		span := float64(j - (i - 1))
-		for k := i; k < j; k++ {
-			stops[k].Pos = startPos + (endPos-startPos)*float64(k-(i-1))/span
-			stops[k].HasPos = true
-		}
-		i = j
-	}
-	return &LinearGradient{AngleDeg: angle, Stops: stops}
-}
-
-func parseGradientAngle(s string) (float64, bool) {
-	low := strings.ToLower(strings.TrimSpace(s))
-	if strings.HasPrefix(low, "to ") {
-		fields := strings.Fields(low[3:])
-		dx, dy := 0.0, 0.0
-		for _, f := range fields {
-			switch f {
-			case "top":
-				dy = -1
-			case "bottom":
-				dy = 1
-			case "left":
-				dx = -1
-			case "right":
-				dx = 1
-			default:
-				return 0, false
-			}
-		}
-		if dx == 0 && dy == 0 {
-			return 0, false
-		}
-		switch {
-		case dx == 0 && dy == -1:
-			return 0, true
-		case dx == 1 && dy == -1:
-			return 45, true
-		case dx == 1 && dy == 0:
-			return 90, true
-		case dx == 1 && dy == 1:
-			return 135, true
-		case dx == 0 && dy == 1:
-			return 180, true
-		case dx == -1 && dy == 1:
-			return 225, true
-		case dx == -1 && dy == 0:
-			return 270, true
-		case dx == -1 && dy == -1:
-			return 315, true
-		}
-		return 180, true
-	}
-	switch {
-	case strings.HasSuffix(low, "deg"):
-		v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(low, "deg")), 64)
-		return v, err == nil
-	case strings.HasSuffix(low, "turn"):
-		v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(low, "turn")), 64)
-		return v * 360.0, err == nil
-	case strings.HasSuffix(low, "rad"):
-		v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(low, "rad")), 64)
-		return v * 180.0 / 3.141592653589793, err == nil
-	case strings.HasSuffix(low, "grad"):
-		v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(low, "grad")), 64)
-		return v * 0.9, err == nil
-	}
-	return 0, false
+	return st.Color
 }
 
 // parseBoxShadows parses comma-separated CSS box-shadow layers.

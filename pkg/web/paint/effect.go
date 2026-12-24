@@ -34,7 +34,7 @@ func (p painter) plain(b *layout.Box) {
 	}
 	opacity := p.opacity
 	p.opacity = 1
-	if st.Filters == nil && !st.Masked() && len(b.Children) == 0 && len(b.Lines) == 0 && len(b.Layers) == 0 && b.Image == nil && b.BGImage == nil && !hasBorder(b) && b.Node != nil && b.Node.Tag == "div" {
+	if st.Filters == nil && !st.Masked() && len(b.Children) == 0 && len(b.Lines) == 0 && len(b.Layers) == 0 && b.Image == nil && !st.Pictured() && !hasBorder(b) && b.Node != nil && b.Node.Tag == "div" {
 		p.opacity = opacity // one color
 		p.straight(b)
 		return
@@ -77,6 +77,12 @@ func (p painter) plain(b *layout.Box) {
 
 // lift paints b on nothing.
 func (p painter) lift(b *layout.Box, area image.Rectangle) *skia.Sheet {
+	return p.lifted(area, func(q painter) { q.straight(b) })
+}
+
+// lifted is what draw paints, on nothing.
+func (p painter) lifted(area image.Rectangle, draw func(q painter)) *skia.Sheet {
+	p.opacity = 1
 	p.minX, p.maxX = float64(area.Min.X)/p.s, float64(area.Max.X)/p.s
 	p.minY, p.maxY = float64(area.Min.Y)/p.s, float64(area.Max.Y)/p.s
 	var on [2]*image.NRGBA
@@ -88,7 +94,7 @@ func (p painter) lift(b *layout.Box, area image.Rectangle) *skia.Sheet {
 			}
 		}
 		p.dst = on[i]
-		p.straight(b)
+		draw(p)
 	}
 	return skia.Lift(on[0], on[1])
 }

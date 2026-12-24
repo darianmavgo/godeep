@@ -246,7 +246,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			}
 		}()
 		cur.trimSpace()
-		if len(cur.runs) == 0 || !force && cur.blank() {
+		if len(cur.runs) == 0 && len(cur.over) == 0 || !force && cur.blank() {
 			if !force {
 				cur = newLine()
 				empty, space = true, false
@@ -295,14 +295,14 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				lineX, limit, penY = lineBoxBounds(y)
 			}
 		}
-		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level}
+		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level}
 		if a.kind == atomWord && normalLine(a.st) {
 			run.grow()
 		}
 		switch a.kind {
 		case atomBreak:
 			cur.trimSpace()
-			cur.add(Run{Color: a.st.Color, Node: a.node, upright: a.upright})
+			cur.add(Run{Color: a.st.Ink(), Node: a.node, upright: a.upright})
 			flush(true)
 		case atomChance:
 		case atomFloat:
@@ -333,7 +333,8 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			cur.add(run)
 			empty, space = false, !a.keep
 		case atomWord:
-			for a.wrap && (breakAll || a.st.OverflowWrap == "break-word") && cur.width+run.W > limit {
+			parted, _ := a.st.Parts()
+			for a.wrap && parted && cur.width+run.W > limit {
 				n := fitting(a.face, run.Text, limit-cur.width)
 				if n == 0 && empty {
 					_, n = utf8.DecodeRuneInString(run.Text)
@@ -528,7 +529,7 @@ func (b *built) trimSpace() {
 func (b *built) ellipsis(e *engine, block *css.Style, maxW float64) {
 	const dots = "…"
 	face := e.styleFace(block)
-	r := Run{Text: dots, Face: face, Color: block.Color}
+	r := Run{Text: dots, Face: face, Color: block.Ink()}
 	for i := len(b.runs) - 1; i >= 0; i-- { // in the style of the text it ends
 		if t := &b.runs[i]; t.Face != nil && t.Text != "" {
 			r.Face, r.Color, r.Node, r.upright = t.Face, t.Color, t.Node, t.upright

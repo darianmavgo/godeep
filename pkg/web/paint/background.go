@@ -4,94 +4,239 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"slices"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/layout"
 	skia "godeep/pkg/web/raster"
 )
 
-// background paints b's background picture.
+// background paints the color of b's background and the pictures over it.
 func (p painter) background(b *layout.Box, rad skia.Radii) {
-	size := b.BGImage.Bounds().Size()
-	w, h := float64(size.X), float64(size.Y)
-	if w <= 0 || h <= 0 {
+	st := b.Style
+	if st == nil {
+		return
+	}
+	n := len(st.BG)
+	if st.HasBG {
+		if clip := st.ColorClip(); clip == "text" {
+			p.throughText(b, func(q painter) { q.roundedRect(b.X, b.Y, b.W, b.H, skia.Radii{}, st.Background) })
+		} else {
+			edge := edges(b, clip)
+			p.roundedRect(b.X+edge[3], b.Y+edge[0], b.W-edge[1]-edge[3], b.H-edge[0]-edge[2], inset(rad, edge), p.applyOpacity(st.Background))
+		}
+	}
+	if b.W <= 0 || b.H <= 0 {
+		return
+	}
+	for i := n - 1; i >= 0; i-- {
+		l := &st.BG[i]
+		if !l.Shows() {
+			continue
+		}
+		if l.Clip == "text" {
+			p.throughText(b, func(q painter) { q.picture(b, l, "border-box", l.Origin, skia.Radii{}) })
+			continue
+		}
+		p.picture(b, l, l.Clip, l.Origin, rad)
+	}
+}
+
+// edges is how far the box called name is in b on each side.
+func edges(b *layout.Box, name string) (e [4]float64) {
+	switch name {
+	case "padding-box":
+		return b.BorderW
+	case "content-box":
+		for i := range e {
+			e[i] = b.BorderW[i] + b.Pad[i]
+		}
+	}
+	return e
+}
+
+func inset(rad skia.Radii, edge [4]float64) skia.Radii {
+	for i := range rad { // the smaller of the sides that meet
+		rad[i] = max(0, rad[i]-min(edge[[4]int{0, 0, 2, 2}[i]], edge[[4]int{3, 1, 1, 3}[i]]))
+	}
+	return rad
+}
+
+// throughText paints what draw does only where the letters of b are.
+func (p painter) throughText(b *layout.Box, draw func(q painter)) {
+	in := image.Rect(int(math.Floor(b.X*p.s)), int(math.Floor((b.Y+p.offY)*p.s)), int(math.Ceil((b.X+b.W)*p.s)), int(math.Ceil((b.Y+p.offY+b.H)*p.s)))
+	in = in.Intersect(p.dst.Bounds())
+	if in.Empty() {
+		return
+	}
+	s := p.lifted(in, draw)
+	page := image.NewNRGBA(in)
+	for i := range page.Pix {
+		page.Pix[i] = 255
+	}
+	q := p
+	q.dst, q.opacity = page, 1
+	q.minX, q.maxX = float64(in.Min.X)/p.s, float64(in.Max.X)/p.s
+	q.minY, q.maxY = float64(in.Min.Y)/p.s, float64(in.Max.Y)/p.s
+	q.letters(b)
+	for i := 0; i+3 < len(page.Pix); i += 4 {
+		page.Pix[i+3] = uint8(255 - (int(page.Pix[i])+int(page.Pix[i+1])+int(page.Pix[i+2])+1)/3)
+	}
+	s.Mask(page)
+	s.Draw(p.dst, 1, p.opacity)
+}
+
+// letters paints the text in b black.
+func (p painter) letters(b *layout.Box) {
+	line := func(ln *layout.Line, x0, x1 float64) {
+		if ln.Y+p.offY > p.maxY || ln.Y+p.offY+ln.H < p.minY {
+			return
+		}
+		for i := range ln.Runs {
+			r := &ln.Runs[i]
+			switch {
+			case r.Box != nil:
+				p.letters(r.Box)
+			case r.Text != "" && !r.Hidden() && r.X+r.W/2 >= x0 && r.X+r.W/2 <= x1:
+				skia.DrawText(p.dst, r.Face.Scaled(p.s), r.Text, r.X*p.s, math.Round((ln.Baseline-r.Rise+p.offY)*p.s), color.NRGBA{A: 255})
+			}
+		}
+	}
+	if b.On != nil {
+		line(b.On, b.X, b.X+b.W)
+	}
+	for i := range b.Lines {
+		line(&b.Lines[i], math.Inf(-1), math.Inf(1))
+	}
+	for _, c := range b.Children {
+		p.letters(c)
+	}
+}
+
+// picture paints the layer l of a background or mask of b in the box called
+// clip, placed in the one called origin.
+func (p painter) picture(b *layout.Box, l *css.BGLayer, clip, origin string, rad skia.Radii) {
+	if origin == "" {
+		origin = "padding-box"
+	}
+	place, in := l.BGPlace, edges(b, clip)
+	if l.Grad != nil {
+		if clip == "" && origin == "padding-box" && !place.Sized() && covered(b) {
+			place.Once, place.OnceX = true, true // what is under the border isn't seen
+			if rad.Max() > 0 {
+				origin, place.OnceX, place.Once = "border-box", false, false
+			}
+		}
+		p.tiled(b, place, edges(b, origin), in, rad, 0, 0, false, func(dst *image.NRGBA, r image.Rectangle, opacity float64) {
+			p.gradient(dst, l.Grad, b.Style, r, opacity)
+		})
+		return
+	}
+	if l.Img == nil {
+		return
+	}
+	size := l.Img.Bounds().Size()
+	if size.X <= 0 || size.Y <= 0 {
 		return
 	}
 	shape := false // the picture has a shape and no size
-	if s, ok := b.BGImage.(interface{ Sized() bool }); ok {
+	if s, ok := l.Img.(interface{ Sized() bool }); ok {
 		shape = !s.Sized()
 	}
-	p.tiled(b, b.Style.BG, b.BorderW, rad, w, h, shape, func(dst *image.NRGBA, r image.Rectangle) {
-		skia.DrawImageStyled(dst, r, b.BGImage, skia.Radii{}, false)
+	p.tiled(b, place, edges(b, origin), in, rad, float64(size.X), float64(size.Y), shape, func(dst *image.NRGBA, r image.Rectangle, _ float64) {
+		skia.DrawImageStyled(dst, r, l.Img, skia.Radii{}, false)
 	})
 }
 
-// mask draws how much of b its mask lets through, for the pixels of area.
-func (p painter) mask(b *layout.Box, area image.Rectangle) *image.NRGBA {
-	p.dst, p.opacity = image.NewNRGBA(area), 1
-	st := b.Style
-	draw := func(w, h float64, shape bool, f func(dst *image.NRGBA, r image.Rectangle)) {
-		p.tiled(b, st.Mask, [4]float64{}, skia.Radii{}, w, h, shape, f)
+// covered reports whether the border hides what is under it.
+func covered(b *layout.Box) bool {
+	for i, w := range b.BorderW {
+		if w > 0 && (b.Style.BorderColors[i].A < 255 || b.Style.BorderStyles[i] != css.LineNone && b.Style.BorderStyles[i] != css.LineSolid) {
+			return false
+		}
 	}
-	switch img := b.MaskImage; {
-	case b.W <= 0 || b.H <= 0:
-	case st.MaskImage != "":
-		if img == nil || img.Bounds().Empty() {
-			break // nothing shows until it is there
+	return true
+}
+
+// gradient paints g in r.
+func (p painter) gradient(dst *image.NRGBA, g *css.Gradient, st *css.Style, r image.Rectangle, opacity float64) {
+	x, y, w, h := float64(r.Min.X), float64(r.Min.Y), float64(r.Dx()), float64(r.Dy())
+	font := st.FontSize * p.s
+	scaled := func(long float64) []skia.Stop { // lengths are in the page's pixels
+		cs := g.Colors(long/p.s, st.FontSize, st.Color)
+		out := make([]skia.Stop, len(cs))
+		for i, c := range cs {
+			out[i] = skia.Stop{At: c.At, Color: c.Color}
 		}
-		shape := false
-		if s, ok := img.(interface{ Sized() bool }); ok {
-			shape = !s.Sized()
-		}
-		size := img.Bounds().Size()
-		draw(float64(size.X), float64(size.Y), shape, func(dst *image.NRGBA, r image.Rectangle) {
-			skia.DrawImageStyled(dst, r, img, skia.Radii{}, false)
-		})
+		return out
+	}
+	var to skia.Gradient
+	switch g.Kind {
+	case css.LinearGradient:
+		to = skia.LinearGradient(x, y, w, h, g.Direction(w, h), nil)
+		to.Stops = scaled(math.Hypot(to.X1-to.X0, to.Y1-to.Y0))
 	default:
-		// A gradient is painted as light as it is solid.
-		light := func(c color.NRGBA) color.NRGBA { return color.NRGBA{c.A, c.A, c.A, 255} }
-		draw(0, 0, false, func(dst *image.NRGBA, r image.Rectangle) {
-			x, y, w, h := float64(r.Min.X), float64(r.Min.Y), float64(r.Dx()), float64(r.Dy())
-			if g := st.MaskLinear; g != nil {
-				of := *g
-				of.Stops = slices.Clone(g.Stops)
-				for i := range of.Stops {
-					of.Stops[i].Color = light(of.Stops[i].Color)
-				}
-				linear(dst, &of, x, y, w, h, skia.Radii{}, 1)
-			} else if g := st.MaskRadial; g != nil {
-				skia.FillRadialGradientRounded(dst, x, y, w, h, skia.Radii{}, g.CX, g.CY, g.RX, g.RY, light(g.StartColor), light(g.EndColor), g.EndStop)
+		cx := bgOffset(g.Center.X, g.Center.Right, font/p.s, w/p.s) * p.s
+		cy := bgOffset(g.Center.Y, g.Center.Bottom, font/p.s, h/p.s) * p.s
+		to = skia.Gradient{X0: x + cx, Y0: y + cy}
+		if g.Kind == css.ConicGradient {
+			to.Round, to.Angle, to.Stops = true, g.AngleDeg, scaled(0)
+			break
+		}
+		to.Radial = true
+		to.RX, to.RY = g.Radii(cx/p.s, cy/p.s, w/p.s, h/p.s, font/p.s)
+		to.RX, to.RY = to.RX*p.s, to.RY*p.s
+		to.Stops = scaled(to.RX)
+	}
+	to.Repeat = g.Repeat
+	skia.FillGradient(dst, x, y, w, h, skia.Radii{}, to, opacity)
+}
+
+// mask draws how much of b its masks let through, for the pixels of area.
+func (p painter) mask(b *layout.Box, area image.Rectangle) *image.NRGBA {
+	p.opacity = 1
+	st := b.Style
+	var all *image.NRGBA
+	for i := len(st.Masks) - 1; i >= 0; i-- {
+		l := &st.Masks[i]
+		if l.Grad == nil && l.URL == "" && st.MaskOp == "" {
+			continue
+		}
+		q := p
+		q.dst = image.NewNRGBA(area)
+		if b.W > 0 && b.H > 0 { // a picture shows nothing until it is there
+			origin := l.Origin
+			if origin == "" {
+				origin = "border-box"
 			}
-		})
-		for i := 0; i+3 < len(p.dst.Pix); i += 4 {
-			if p.dst.Pix[i+3] != 0 {
-				p.dst.Pix[i+3] = p.dst.Pix[i]
+			q.picture(b, l, or(l.Clip, "border-box"), origin, skia.Radii{})
+		}
+		if all == nil {
+			all = q.dst
+			continue
+		}
+		for k := 3; k < len(all.Pix); k += 4 {
+			s, d := uint32(q.dst.Pix[k]), uint32(all.Pix[k])
+			switch st.MaskOp {
+			case "subtract":
+				s = s * (255 - d) / 255
+			case "intersect":
+				s = s * d / 255
+			case "exclude":
+				s = (s*(255-d) + d*(255-s)) / 255
+			default:
+				s += d * (255 - s) / 255
 			}
+			all.Pix[k] = uint8(s)
 		}
 	}
-	return p.dst
+	return all
 }
 
-func linear(dst *image.NRGBA, g *css.LinearGradient, x, y, w, h float64, rad skia.Radii, opacity float64) {
-	cols := make([]color.NRGBA, len(g.Stops))
-	stops := make([]float64, len(g.Stops))
-	for i, st := range g.Stops {
-		cols[i], stops[i] = painter{opacity: opacity}.applyOpacity(st.Color), st.Pos
+func or(s, otherwise string) string {
+	if s == "" {
+		return otherwise
 	}
-	skia.FillLinearGradient(dst, x, y, w, h, rad, g.AngleDeg, cols, stops)
-}
-
-// gradient paints a gradient of b's background with fill.
-func (p painter) gradient(b *layout.Box, rad skia.Radii, fill func(dst *image.NRGBA, x, y, w, h float64, rad skia.Radii)) {
-	if !b.Style.BG.Sized() {
-		x, y := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
-		fill(p.dst, x, y, math.Round((b.X+b.W)*p.s)-x, math.Round((b.Y+p.offY+b.H)*p.s)-y, rad.Scale(p.s))
-		return
-	}
-	p.tiled(b, b.Style.BG, b.BorderW, rad, 0, 0, false, func(dst *image.NRGBA, r image.Rectangle) {
-		fill(dst, float64(r.Min.X), float64(r.Min.Y), float64(r.Dx()), float64(r.Dy()), skia.Radii{})
-	})
+	return s
 }
 
 // bgSize is the size of a background picture that is w by h by itself (0 for
@@ -160,8 +305,10 @@ func bgOffset(l css.Length, end bool, font, room float64) float64 {
 }
 
 // tiled puts a picture in b, w by h by itself, as bg sizes, places and repeats
-// it in what is inside the edges. draw draws it into r.
-func (p painter) tiled(b *layout.Box, bg css.BGPlace, edge [4]float64, rad skia.Radii, w, h float64, shape bool, draw func(dst *image.NRGBA, r image.Rectangle)) {
+// it in what is inside the edges, and shows what is inside clip. draw draws it
+// into r, and is told how solid.
+func (p painter) tiled(b *layout.Box, bg css.BGPlace, edge, clip [4]float64, rad skia.Radii, w, h float64, shape bool, draw func(dst *image.NRGBA, r image.Rectangle, opacity float64)) {
+	grad := w <= 0
 	font := b.Style.FontSize
 	x, y := b.X+edge[3], b.Y+p.offY+edge[0]
 	inW, inH := b.W-edge[1]-edge[3], b.H-edge[0]-edge[2]
@@ -170,7 +317,7 @@ func (p painter) tiled(b *layout.Box, bg css.BGPlace, edge [4]float64, rad skia.
 	y += bgOffset(bg.Y, bg.Bottom, font, inH-h)
 
 	px := func(v float64) int { return int(math.Round(v * p.s)) }
-	box := image.Rect(px(b.X), px(b.Y+p.offY), px(b.X+b.W), px(b.Y+p.offY+b.H))
+	box := image.Rect(px(b.X+clip[3]), px(b.Y+p.offY+clip[0]), px(b.X+b.W-clip[1]), px(b.Y+p.offY+b.H-clip[2]))
 	vis := box.Intersect(p.dst.Bounds())
 	tile := image.Rect(px(x), px(y), px(x+w), px(y+h))
 	if w > 0 && h > 0 { // the thinnest line shows
@@ -180,22 +327,22 @@ func (p painter) tiled(b *layout.Box, bg css.BGPlace, edge [4]float64, rad skia.
 		return
 	}
 	dst := p.dst.SubImage(vis).(*image.NRGBA)
-	if restore := skia.ClipCorners(dst, box, rad.Scale(p.s)); restore != nil {
+	if restore := skia.ClipCorners(dst, box, inset(rad, clip).Scale(p.s)); restore != nil {
 		defer restore()
 	}
 	alongX, alongY := !bg.OnceX && (tile.Min.X > vis.Min.X || tile.Max.X < vis.Max.X), !bg.Once && (tile.Min.Y > vis.Min.Y || tile.Max.Y < vis.Max.Y)
-	if p.opacity >= 1 && !alongX && !alongY {
-		draw(dst, tile)
+	if (grad || p.opacity >= 1) && !alongX && !alongY {
+		draw(dst, tile, p.opacity)
 		return
 	}
 	// The part of each tile that can be seen is no bigger than the box, but
 	// for one that isn't repeated along a side.
 	if tile.Dx()*tile.Dy() > 4*max(vis.Dx()*vis.Dy(), 1<<20) {
-		draw(dst, tile)
+		draw(dst, tile, p.opacity)
 		return
 	}
 	one := image.NewNRGBA(image.Rect(0, 0, tile.Dx(), tile.Dy()))
-	draw(one, one.Rect)
+	draw(one, one.Rect, 1)
 	area := tile
 	if alongX {
 		area.Min.X, area.Max.X = vis.Min.X, vis.Max.X

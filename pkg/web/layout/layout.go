@@ -20,49 +20,48 @@ import (
 
 // Box is a border box in document coordinates.
 type Box struct {
-	Node      *dom.Node
-	Anon      bool // holds a parent's bare text; Style is the parent's
-	Style     *css.Style
-	X, Y      float64
-	W, H      float64
-	ContentW  float64
-	ContentH  float64
-	Pad       [4]float64 // top right bottom left
-	BorderW   [4]float64
-	Margin    [4]float64
-	Focused   bool
-	Pinned    bool        // it stays in place when the page scrolls
-	end       margins     // those at the bottom of what is in it, which stick out of it
-	abs       []*absChild // the elements out of the flow that are placed in it
-	CaretX    float64
-	Button    float64    // how wide the button of a file field is
-	MediaFace *skia.Face // of the time in the controls of a video or sound
-	Legend    *Box       // the one in the top border of a fieldset
-	CaretY    float64
-	CaretH    float64
-	Caption   [2]float64 // how much of the top and the bottom is a table's captions, which its background and border leave out
-	moved     [2]float64 // how far position: relative and transform take it from its place
-	clamped   float64    // the height of the first line that line-clamp leaves out
-	Scrolled  [2]float64 // how far what is in it is scrolled
-	sticky    []stuck    // what sticks in it when it is scrolled
-	held      bool       // it's among the sticky ones of a box that scrolls
-	stuck     [2]float64 // how far it is from its place then
-	Merged    bool       // a cell whose borders are among its table's Rules
-	Rules     []Rule
-	least     float64 // the least height of its content
-	base      float64 // the baseline, when no line has it (an empty text field)
+	Node        *dom.Node
+	Anon        bool // holds a parent's bare text; Style is the parent's
+	Style       *css.Style
+	X, Y        float64
+	W, H        float64
+	ContentW    float64
+	ContentH    float64
+	Pad         [4]float64 // top right bottom left
+	BorderW     [4]float64
+	Margin      [4]float64
+	Focused     bool
+	Pinned      bool        // it stays in place when the page scrolls
+	end         margins     // those at the bottom of what is in it, which stick out of it
+	abs         []*absChild // the elements out of the flow that are placed in it
+	CaretX      float64
+	Button      float64    // how wide the button of a file field is
+	MediaFace   *skia.Face // of the time in the controls of a video or sound
+	Legend      *Box       // the one in the top border of a fieldset
+	CaretY      float64
+	CaretH      float64
+	Caption     [2]float64 // how much of the top and the bottom is a table's captions, which its background and border leave out
+	moved       [2]float64 // how far position: relative and transform take it from its place
+	clamped     float64    // the height of the first line that line-clamp leaves out
+	Scrolled    [2]float64 // how far what is in it is scrolled
+	sticky      []stuck    // what sticks in it when it is scrolled
+	held        bool       // it's among the sticky ones of a box that scrolls
+	stuck       [2]float64 // how far it is from its place then
+	Merged      bool       // a cell whose borders are among its table's Rules
+	Rules       []Rule
+	least, most float64 // the least and the greatest height of its content
+	base        float64 // the baseline, when no line has it (an empty text field)
 
-	Children  []*Box // in the order of the document
-	Lines     []Line
-	Layer     bool    // it's among the Layers of a box further out, and not painted with what holds it
-	over      int32   // the place in the top layer of what has no element: a menu
-	rank      int32   // its place among the items it is painted with, 0 if that is the one in Children
-	Layers    []Layer // if it's a stacking context
-	Inside    *Place  // where what is in it goes
-	Turn      *Turn   // what a transform does to it, besides moving it
-	Image     image.Image
-	BGImage   image.Image
-	MaskImage image.Image
+	Children []*Box // in the order of the document
+	Lines    []Line
+	Layer    bool    // it's among the Layers of a box further out, and not painted with what holds it
+	over     int32   // the place in the top layer of what has no element: a menu
+	rank     int32   // its place among the items it is painted with, 0 if that is the one in Children
+	Layers   []Layer // if it's a stacking context
+	Inside   *Place  // where what is in it goes
+	Turn     *Turn   // what a transform does to it, besides moving it
+	Image    image.Image
+	On       *Line // the line that the box of an inline element is on
 }
 
 // Line is one line box. Y is the top of the line in document coordinates.
@@ -506,16 +505,6 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		Pad: pad, BorderW: bw, ContentW: contentW,
 		Margin: [4]float64{mt, mr, mb, ml},
 	}
-	if !isRepl && st.BackgroundImage != "" {
-		if img := e.replaced[n]; img != nil {
-			b.BGImage = img
-		} else if st.BGImg != nil {
-			b.BGImage = st.BGImg
-		}
-	}
-	if st.MaskImage != "" && st.MaskImg != nil {
-		b.MaskImage = st.MaskImg
-	}
 	if isRepl {
 		b.ContentH = specH
 		b.W = contentW + pad[1] + pad[3] + bw[1] + bw[3]
@@ -590,6 +579,13 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			mh -= pad[0] + pad[2] + bw[0] + bw[2]
 		}
 		b.least = max(mh, 0)
+	}
+	b.most = math.Inf(1)
+	if mh, ok := css.Resolve(st.MaxHeight, font, cbH); ok && st.MaxHeight.Unit != css.UnitAuto && (cbH >= 0 || st.MaxHeight.Unit != css.UnitPercent) {
+		if st.BoxSizing == "border-box" {
+			mh -= pad[0] + pad[2] + bw[0] + bw[2]
+		}
+		b.most = max(mh, b.least, 0)
 	}
 	switch {
 	case IsMenu(n):
@@ -1353,54 +1349,19 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			}
 		}
 		usedH := cy - contentY
-		availH := 0.0
-		if heightSet && specH > availH {
+		availH := usedH
+		if heightSet {
 			availH = specH
 		}
-		availH = max(availH, b.least)
-		if availH > usedH && len(boxes) > 0 {
-			extra := availH - usedH
-			totalGrow := 0.0
-			for _, ch := range boxes {
-				if ch.Style != nil && ch.Style.FlexGrow > 0 {
-					totalGrow += ch.Style.FlexGrow
-				}
+		availH = max(min(availH, b.most), b.least)
+		if len(boxes) > 0 && (heightSet || availH != usedH) {
+			room := -1.0
+			if heightSet {
+				room = specH
 			}
-			if totalGrow > 0 {
-				dy := 0.0
-				for _, ch := range boxes {
-					if dy != 0 {
-						shiftBox(ch, 0, dy)
-					}
-					if ch.Style != nil && ch.Style.FlexGrow > 0 {
-						add := extra * (ch.Style.FlexGrow / totalGrow)
-						newH := ch.H + add
-						if ch.Node != nil && (ch.Style.Display == "flex" || ch.Style.Display == "inline-flex") {
-							savedH := ch.Style.Height
-							ch.Style.Height = css.Length{Unit: css.UnitPx, Value: newH}
-							if ch.Style.BoxSizing != "border-box" {
-								ch.Style.Height.Value = newH - ch.Pad[0] - ch.Pad[2] - ch.BorderW[0] - ch.BorderW[2]
-								if ch.Style.Height.Value < 0 {
-									ch.Style.Height.Value = 0
-								}
-							}
-							e.item = ch.Node
-							relayed := e.layoutBlock(ch.Node, ch.X-ch.Margin[3], ch.Y-ch.Margin[0], ch.W+ch.Margin[1]+ch.Margin[3], newH)
-							ch.Style.Height = savedH
-							if relayed != nil {
-								*ch = *relayed
-							} else {
-								ch.H = newH
-								ch.ContentH += add
-							}
-						} else {
-							e.stretch(ch, add)
-						}
-						dy += add
-					}
-				}
-				usedH = availH
-			} else {
+			extra := e.flexColumn(boxes, contentY, availH, gap, room)
+			usedH = availH - extra
+			if extra > 0.01 {
 				autoVert := 0
 				for _, ch := range boxes {
 					if ch.Style != nil {
@@ -1432,9 +1393,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				} else {
 					justify(boxes, mainJustify(st), 0, extra)
 				}
+			} else if extra < -0.01 {
+				justify(boxes, st.JustifyContent, 0, extra)
 			}
-		} else if heightSet && availH < usedH {
-			justify(boxes, st.JustifyContent, 0, availH-usedH)
 		}
 		return usedH
 	}
@@ -1573,6 +1534,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			crossH = specH
 		}
 		if len(lines) == 1 {
+			if !wrap {
+				crossH = min(crossH, b.most)
+			}
 			crossH = max(crossH, b.least)
 		}
 		for _, ch := range boxes {
@@ -1595,10 +1559,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			switch align {
 			case "stretch", "":
 				if ch.Style == nil || ch.Style.Height.Unit == css.UnitAuto {
-					targetH := crossH - ch.Margin[0] - ch.Margin[2]
-					if targetH > ch.H {
-						e.stretch(ch, targetH-ch.H)
-					}
+					e.stretchTo(ch, crossH-ch.Margin[0]-ch.Margin[2], crossH)
 				}
 			case "center":
 				shiftBox(ch, 0, free/2)
@@ -2104,9 +2065,6 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	}
 	if n.Type == dom.TypeText {
 		st := e.style(parent(n))
-		if slot := n.AssignedSlot(); slot != nil {
-			st = e.style(slot)
-		}
 		start := len(*out)
 		*out = append(*out, e.words(n, st)...)
 		if !forMeasure && len(*out) > start {

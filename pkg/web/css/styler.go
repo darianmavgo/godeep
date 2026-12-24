@@ -581,13 +581,13 @@ func (a *Style) bakedEqual(b *Style) bool {
 	if a.Display == "inline" && a.Opacity != b.Opacity {
 		return false // the text on the lines has it
 	}
-	return a.Color == b.Color && slices.Equal(a.TextShadows, b.TextShadows) && a.Decoration == b.Decoration && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough && a.SVG.equal(b.SVG) && a.BackgroundImage == b.BackgroundImage && a.MaskImage == b.MaskImage &&
+	return a.Color == b.Color && slices.Equal(a.TextShadows, b.TextShadows) && a.Decoration == b.Decoration && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough && a.SVG.equal(b.SVG) && a.Ink() == b.Ink() &&
 		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After) && a.Marker.bakedEqual(b.Marker) && a.Placeholder.bakedEqual(b.Placeholder) && a.Behind.bakedEqual(b.Behind)
 }
 
 // inheritEqual reports whether children inherit the same from a and b.
 func (a *Style) inheritEqual(b *Style) bool {
-	return a == b || a.Color == b.Color && a.SVG.equal(b.SVG) &&
+	return a == b || a.Color == b.Color && a.HasFill == b.HasFill && a.TextFill == b.TextFill && a.SVG.equal(b.SVG) &&
 		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&

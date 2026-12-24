@@ -52,13 +52,13 @@ func TestLinearGradientAndRoundedClip(t *testing.T) {
 				Style: &css.Style{
 					Opacity:      1,
 					BorderRadius: css.Length{Value: 16, Unit: css.UnitPx},
-					LinearGrad: &css.LinearGradient{
+					BG: []css.BGLayer{{Grad: &css.Gradient{
 						AngleDeg: 90, // left -> right
 						Stops: []css.GradientStop{
-							{Color: color.NRGBA{R: 255, G: 0, B: 0, A: 255}, Pos: 0, HasPos: true},
-							{Color: color.NRGBA{R: 0, G: 0, B: 255, A: 255}, Pos: 1, HasPos: true},
+							{Color: color.NRGBA{R: 255, G: 0, B: 0, A: 255}, Pos: css.Length{Unit: css.UnitPercent}},
+							{Color: color.NRGBA{R: 0, G: 0, B: 255, A: 255}, Pos: css.Length{Unit: css.UnitPercent, Value: 100}},
 						},
-					},
+					}}},
 				},
 			},
 		},

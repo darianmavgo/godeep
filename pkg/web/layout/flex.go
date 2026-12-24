@@ -199,6 +199,14 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 			w = max(w, e.minContentWidth(a.node, cbW)+ml+mr)
 			continue
 		}
+		if a := &atoms[i]; a.kind == atomWord && a.wrap {
+			if _, narrow := a.st.Parts(); narrow { // it can end after any letter
+				for _, r := range a.text {
+					w = max(w, a.face.Measure(string(r)))
+				}
+				continue
+			}
+		}
 		if i == 0 || canBreak(atoms, i) || atoms[i-1].kind == atomSpace || atoms[i-1].kind == atomChance {
 			if k := atoms[i].kind; k != atomSpace && k != atomBreak && k != atomChance {
 				w = max(w, clusterWidth(atoms, i))
@@ -460,7 +468,7 @@ func (e *engine) stretch(b *Box, by float64) {
 		case align == "flex-end":
 			shiftBox(c, 0, by)
 		case (align == "stretch" || align == "") && (c.Anon || c.Style == nil || c.Style.Height.Unit == css.UnitAuto):
-			e.stretch(c, by)
+			e.stretch(c, upTo(c, by, b.ContentH))
 		}
 	}
 }
@@ -492,8 +500,37 @@ func (e *engine) stretchItem(b *Box, by float64) {
 		return
 	}
 	if _, ok := e.replacedElem(b.Node); !ok {
-		e.stretch(b, by)
+		e.stretchTo(b, b.H+by, b.H+by)
 	}
+}
+
+// stretchTo makes b h high with its border, in an area that is room high, as
+// far as it may get higher or lower.
+func (e *engine) stretchTo(b *Box, h, room float64) {
+	least, most := heightLimits(b, room)
+	h = max(min(h, most), least, b.Pad[0]+b.Pad[2]+b.BorderW[0]+b.BorderW[2])
+	if by := h - b.H; by > 0 {
+		e.stretch(b, by)
+	} else if by < -0.01 && b.Image == nil {
+		e.setHeight(b, h, room)
+	}
+}
+
+// upTo is how much of by the max-height of b lets it grow, in an area that
+// is h high.
+func upTo(b *Box, by, h float64) float64 {
+	st := b.Style
+	if by <= 0 || b.Anon || st == nil || st.MaxHeight.Unit == css.UnitAuto {
+		return by
+	}
+	most, ok := css.Resolve(st.MaxHeight, st.FontSize, h)
+	if !ok {
+		return by
+	}
+	if st.BoxSizing != "border-box" {
+		most += b.Pad[0] + b.Pad[2] + b.BorderW[0] + b.BorderW[2]
+	}
+	return min(by, max(0, most-b.H))
 }
 
 // alignBaselines moves down the items of a row that stand on one baseline so

@@ -376,25 +376,7 @@ func (p painter) straight(b *layout.Box) {
 				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), false)
 			}
 		}
-		if b.Style != nil && b.Style.HasBG {
-			bg := p.applyOpacity(b.Style.Background)
-			p.roundedRect(b.X, b.Y, b.W, b.H, ownRad, bg)
-		}
-		if b.Style != nil && b.Style.LinearGrad != nil && len(b.Style.LinearGrad.Stops) >= 2 && b.W > 0 && b.H > 0 {
-			g := b.Style.LinearGrad
-			p.gradient(b, ownRad, func(dst *image.NRGBA, x, y, w, h float64, rad skia.Radii) {
-				linear(dst, g, x, y, w, h, rad, p.opacity)
-			})
-		}
-		if b.Style != nil && b.Style.RadialGrad != nil {
-			g := b.Style.RadialGrad
-			p.gradient(b, ownRad, func(dst *image.NRGBA, x, y, w, h float64, rad skia.Radii) {
-				skia.FillRadialGradientRounded(dst, x, y, w, h, rad, g.CX, g.CY, g.RX, g.RY, p.applyOpacity(g.StartColor), p.applyOpacity(g.EndColor), g.EndStop)
-			})
-		}
-		if b.BGImage != nil && b.W > 0 && b.H > 0 {
-			p.background(b, ownRad)
-		}
+		p.background(b, ownRad)
 		// Inset box-shadows paint over background/images and under borders/content.
 		if b.Style != nil && len(b.Style.BoxShadows) > 0 && b.W > 0 && b.H > 0 {
 			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
@@ -449,7 +431,9 @@ func (p painter) straight(b *layout.Box) {
 				if in := &ln.Inlines[i]; in.Painted() {
 					q := childPainter
 					q.opacity *= 1 - in.Faint
-					q.box(in.Box())
+					ib := in.Box()
+					ib.On = &ln
+					q.box(ib)
 				}
 			}
 			childPainter.text(&ln)

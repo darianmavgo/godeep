@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 )
 
@@ -305,5 +306,23 @@ func TestCSSSupportsJS(t *testing.T) {
 	want := []bool{true, true, true, false, false, true, true, false}
 	if mustJSON(got) != mustJSON(want) {
 		t.Fatalf("CSS.supports = %v, want %v", got, want)
+	}
+}
+
+func TestSupportsRules(t *testing.T) {
+	doc, err := dom.ParseString(`<p id=p>a`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := 0
+	rules := css.Parse(`
+		p { opacity: .1 }
+		@supports ((-webkit-mask-image:none) or (mask-image:none)) { p { opacity: .5 } }
+		@supports not (((-webkit-mask-image:none) or (mask-image:none))) { p { opacity: .9 } }
+		@supports (display:grid) and (not (display:foo)) { @media screen { p { color: #123456 } } }
+		@supports (-ms-ime-align:auto) { p { color: red } }`, css.OriginAuthor, &order)
+	st := css.Apply(doc, rules)[doc.First("p")]
+	if st.Opacity != .5 || st.Color.R != 0x12 {
+		t.Errorf("opacity %v, color %v", st.Opacity, st.Color)
 	}
 }
