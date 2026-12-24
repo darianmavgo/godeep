@@ -176,7 +176,7 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 	if p.fetcher == nil {
 		return nil, errors.New("this page loads nothing")
 	}
-	if err := fetch.CheckMixedContent(from.doc.url, u, dest); err != nil {
+	if err := fetch.CheckMixedContent(p.siteURL(from.doc.url), u, dest); err != nil {
 		return nil, err
 	}
 	mode, credentials := from.subresourceCORS()

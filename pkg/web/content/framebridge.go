@@ -1,0 +1,106 @@
+package content
+
+import (
+	"strings"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
+)
+
+// ownFrame reports whether the scripts of p may use what is in the iframe n if
+// that is from origin.
+func (p *Page) ownFrame(n *dom.Node, origin string) bool {
+	return !p.opaque && !sandboxed(n) && origin != "" && origin != "null" && strings.EqualFold(origin, p.origin)
+}
+
+// sandboxed reports whether what is in n is of no origin.
+func sandboxed(n *dom.Node) bool {
+	return n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-same-origin")
+}
+
+// connectFrame lets the scripts of p and those of the frame in n use each
+// other's documents, if the two are of one origin.
+func (p *Page) connectFrame(n *dom.Node, f *frame) {
+	if f.page == nil || f.bridge != nil || p.JSDOM == nil || !p.ownFrame(n, f.src.origin) {
+		return
+	}
+	if sub := f.page; sub.Runtime == nil { // it has no scripts of its own
+		sub.ctx = p.ctxOrBG()
+		if err := sub.EnsureJS(); err != nil {
+			p.Warnings = append(p.Warnings, "iframe: "+err.Error())
+			return
+		}
+		sub.noJS = f.src.noScripts
+		_, _ = sub.Runtime.Call("__setReadyState", "complete", sub.noJS)
+	}
+	br, err := js.Connect(p.JSDOM, f.page.JSDOM, n)
+	if err != nil {
+		p.Warnings = append(p.Warnings, "iframe: "+err.Error())
+		return
+	}
+	f.bridge = br
+}
+
+func (f *frame) unbridge() {
+	if f.bridge != nil {
+		f.bridge.Close()
+		f.bridge = nil
+	}
+}
+
+// frameState is "own" if scripts can use the document in the iframe n,
+// "other" if it is not for them, and otherwise "": it has none yet.
+func (p *Page) frameState(n *dom.Node) string {
+	f := p.frames[n]
+	if f != nil {
+		p.connectFrame(n, f)
+	}
+	switch {
+	case f == nil && (p.opaque || sandboxed(n)):
+		return "other"
+	case f == nil || f.asked:
+		return "" // what it shows until its page is here
+	case f.page == nil && p.ownFrame(n, f.src.origin):
+		return ""
+	case f.bridge != nil:
+		f.used = true
+		return "own"
+	case p.ownFrame(n, f.src.origin):
+		return ""
+	}
+	return "other"
+}
+
+// blankFrame gives the iframe n, which has no address, an empty page that
+// scripts can fill. It reports whether n has one.
+func (p *Page) blankFrame(n *dom.Node) bool {
+	if f := p.frames[n]; f != nil {
+		return f.bridge != nil
+	}
+	src := strings.ToLower(strings.TrimSpace(n.Get("src")))
+	if src != "" && src != "about:blank" || n.Get("srcdoc") != "" || p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || !p.inDocument(n) || !p.ownFrame(n, p.origin) {
+		return false
+	}
+	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<!doctype html><html><head></head><body></body></html>", origin: p.origin, noScripts: noFrameScripts(n)}, used: true}
+	opt := p.frameOptions(n, f, 300, 150)
+	opt.Settle = 0
+	sub, err := LoadHTMLWithOptions(fetch.WithTopLevel(p.ctxOrBG(), p.top, p.crossSiteFrame), f.src.url, f.src.markup, opt)
+	if err != nil || sub == nil {
+		return false
+	}
+	sub.URL = "about:blank"
+	f.page = sub
+	if p.frames == nil {
+		p.frames = map[*dom.Node]*frame{}
+	}
+	p.frames[n] = f
+	p.connectFrame(n, f)
+	if f.bridge == nil {
+		f.close()
+		delete(p.frames, n)
+		return false
+	}
+	p.boxDirty, p.frameDirty = true, true
+	return true
+}

@@ -41,6 +41,43 @@ func (s *webSite) run(t *testing.T, checks []check) {
 	}
 }
 
+// frame shows html in a frame with the attributes, and says the first message
+// from there and the origin it came with.
+func frame(attributes, html string) string {
+	return `addEventListener("message", (e) => say(e.data + " from " + e.origin)); const f = document.createElement("iframe"); f.srcdoc = ` + "`" + html + "`" + `;
+		for (const [k, v] of Object.entries(` + attributes + `)) f.setAttribute(k, v); document.body.append(f);`
+}
+
+// What scripts can reach in the documents of frames, through redirects and
+// sandboxes too.
+func TestSecurityFrames(t *testing.T) {
+	s := newWebSite(t)
+	s.page("bank.test/", `<!doctype html><p id=secret>12</p><script>try { parent.postMessage("top " + parent.document.title, "*") } catch (e) { parent.postMessage("top refused", "*") }</script>`)
+	s.page("app.test/own", `<!doctype html><p id=secret>mine</p>`)
+	s.at("app.test/away", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://bank.test/", http.StatusFound)
+	})
+	s.at("bank.test/home", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://app.test/own", http.StatusFound)
+	})
+	load := func(address, sandbox string) string {
+		return `const f = document.createElement("iframe"); f.src = "` + address + `"; ` + sandbox + `f.onload = () => setTimeout(() => {
+			say([f.contentDocument && f.contentDocument.getElementById("secret").textContent, no(() => f.contentWindow.document)]); }, 100); document.body.append(f);`
+	}
+	s.run(t, []check{
+		{"own", load("/own", ""), "mine,allowed"},
+		{"another site", load("https://bank.test/", ""), ",SecurityError"},
+		{"sent to another site", load("/away", ""), ",SecurityError"},
+		{"sent back home", load("https://bank.test/home", ""), "mine,allowed"},
+		{"own in a sandbox", load("/own", `f.setAttribute("sandbox", "allow-scripts"); `), ",SecurityError"},
+		{"the page around it", `addEventListener("message", (e) => say(e.data + " " + e.origin)); const f = document.createElement("iframe"); f.src = "https://bank.test/"; document.body.append(f)`, "top refused https://bank.test"},
+		{"sandbox asks", `document.cookie = "a=1"; ` + frame(`{ sandbox: "allow-scripts" }`, `<script>fetch("https://app.test/own").then(() => "read", (e) => e.name).then((r) => parent.postMessage(r, "*"))<\/script>`), "TypeError from null"},
+		{"no sandbox asks", frame(`{}`, `<script>fetch("https://app.test/own").then(() => "read", (e) => e.name).then((r) => parent.postMessage(r, "*"))<\/script>`), "read from https://app.test"},
+		{"message for another", `const f = document.createElement("iframe"); f.srcdoc = "<script>onmessage = (e) => parent.postMessage(e.data, '*')<\/script>"; f.onload = () => { onmessage = (e) => say(e.data);
+			f.contentWindow.postMessage("wrong", "https://bank.test"); f.contentWindow.postMessage("right", location.origin); }; document.body.append(f)`, "right"},
+	})
+}
+
 // What a page can ask of another site, and read of its answers, is up to that
 // site: fetch, XMLHttpRequest and module scripts.
 func TestSecurityCORS(t *testing.T) {

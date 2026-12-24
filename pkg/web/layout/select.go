@@ -134,7 +134,7 @@ func (ix *Index) TextAt(b *Box, x, y float64, v View, skip func(*dom.Node) bool)
 	if b == nil {
 		return best, false
 	}
-	b.nearText(&best, x, y, b.Shift(0, math.Inf(1), v), v, skip)
+	b.nearText(&best, x, y, b.Shift(0, Endless, v), v, skip)
 	if best.run == nil {
 		return best, false
 	}
@@ -185,7 +185,7 @@ func (b *Box) nearText(best *Spot, x, pageY, off float64, v View, skip func(*dom
 			return false
 		}
 		at := Spot{dx: math.Inf(1), dy: math.Inf(1)}
-		hit := c.nearText(&at, x, pageY, c.Shift(off, math.Inf(1), v), v, skip)
+		hit := c.nearText(&at, x, pageY, c.Shift(off, Endless, v), v, skip)
 		if hit || at.closer(&mine) {
 			mine = at
 		}

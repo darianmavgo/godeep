@@ -1,7 +1,6 @@
 package layout
 
 import (
-	"math"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -83,9 +82,9 @@ func (f *fragment) add(x0, y0, x1, y1 float64) {
 // NewIndex indexes the boxes and line runs below root.
 func NewIndex(root *Box) *Index {
 	ix := &Index{boxes: map[*dom.Node]*Box{}, runs: map[*dom.Node]fragment{}, parts: map[*dom.Node]fragment{}, pieces: map[*dom.Node][][4]float64{}, holder: map[*dom.Node]*Box{}, movers: map[*dom.Node]*mover{}, turned: map[*dom.Node]*turning{}, pseudo: map[pseudoOf]*dom.Node{}}
-	var walk func(*Box, *mover, float64)
+	var walk func(*Box, *mover, Span)
 	var turn *turning
-	walk = func(b *Box, in *mover, bottom float64) {
+	walk = func(b *Box, in *mover, span Span) {
 		if b == nil {
 			return
 		}
@@ -94,9 +93,9 @@ func NewIndex(root *Box) *Index {
 			defer func() { turn = turn.in }()
 		}
 		if b.Pinned || b.sticks() {
-			in = &mover{b, in, bottom}
+			in = &mover{b, in, span}
 		}
-		bottom = b.bottomFor(0, bottom)
+		span = b.Holds(0, span)
 		if b.Node != nil {
 			if _, dup := ix.boxes[b.Node]; !dup {
 				ix.boxes[b.Node] = b
@@ -131,17 +130,17 @@ func NewIndex(root *Box) *Index {
 					}
 					ix.runs[r.Node] = f
 				}
-				walk(r.Box, in, bottom)
+				walk(r.Box, in, span)
 			}
 		}
 		for _, c := range b.Children {
 			if c != nil && c.Node != nil && !c.Anon && c.Node.Parent != b.Node && c.Style != nil && !outOfFlow(c.Style) && !floats(c.Style) {
 				ix.holder[c.Node] = b
 			}
-			walk(c, in, bottom)
+			walk(c, in, span)
 		}
 	}
-	walk(root, nil, math.Inf(1))
+	walk(root, nil, Endless)
 	return ix
 }
 

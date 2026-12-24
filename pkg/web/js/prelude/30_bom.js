@@ -608,7 +608,7 @@
           const oldURL = curHref();
           const s = String(v == null ? "" : v);
           const nextHash = s === "" || s === "#" ? "" : (s[0] === "#" ? s : "#" + s);
-          if (cur.hash === nextHash) return;
+          if (cur.hash === nextHash) { host("hash", nextHash); return; }
           cur.hash = nextHash;
           const newURL = curHref();
           cur._raw = newURL;
@@ -616,6 +616,7 @@
           histStack.push({ state: null, url: newURL });
           histIdx = histStack.length - 1;
           host("pushState", newURL);
+          host("hash", nextHash);
           g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL }));
         },
         enumerable: true,
@@ -651,6 +652,7 @@
           histStack[histIdx] = { state: histStack[histIdx] ? histStack[histIdx].state : null, url: next.href };
           if (isHashOnly) {
             host("replaceState", next.href);
+            host("hash", next.hash);
             g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: next.href }));
             return;
           }
@@ -667,6 +669,7 @@
   }
   // Assigning to window.location goes to that address ([PutForwards=href]).
   const pageLocation = makeLocation(initialURL);
+  _int.__goToHash = (h) => { pageLocation.hash = h; };
   Object.defineProperty(g, "location", {
     get: function location() { return pageLocation; },
     set: function location(v) { pageLocation.href = v; },
@@ -689,7 +692,7 @@
     get length() { return histStack.length; }
     get state() { return histStack[histIdx].state; }
     get scrollRestoration() { return scrollRestorationMode; }
-    set scrollRestoration(v) { if (v === "auto" || v === "manual") scrollRestorationMode = v; }
+    set scrollRestoration(v) { if (v === "auto" || v === "manual") { scrollRestorationMode = v; host("scrollRestoration", v); } }
     pushState(state, _title, url) {
       const next = historyURL(url, "pushState");
       histStack.splice(histIdx + 1);
@@ -1893,7 +1896,9 @@
     },
     escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
   });
+  _int.__setFrameElement = (el) => define(g, "frameElement", el);
   define(g, "getComputedStyle", (el, pseudo) => {
+    if (_int.__isFar(el)) return el.ownerDocument.defaultView.getComputedStyle(el, pseudo);
     const id = _int.__idOf ? _int.__idOf(el) : 0;
     const part = /^::?(before|after)$/i.exec(pseudo || ""), of = part ? "::" + part[1].toLowerCase() : "";
     const get = (prop) => (id && typeof __dom === "function" ? __dom("computed", id, prop, of) || "" : "");
@@ -2506,8 +2511,12 @@
         host("parentPostMessage", serialized, String(targetOrigin || "*"));
       },
     };
-    define(g, "parent", parentWin);
-    define(g, "top", parentWin);
+    const front = () => _int.__front(parentWin, { __proto__: null, postMessage: parentWin.postMessage });
+    const parent = front(), top = front();
+    define(g, "parent", parent);
+    define(g, "top", host("nested") ? top : parent);
+    _int.__parentWindow = () => parent;
+    _int.__topWindow = () => g.top;
   }
 
   // ---- Trusted Types (used heavily by Google Meet / Closure) --------------

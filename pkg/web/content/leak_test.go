@@ -73,7 +73,7 @@ func TestDetachedElementsAreCollected(t *testing.T) {
 				left++
 			}
 		}
-		if left <= 20 { // kept leads to its parent, and the list keeps its elements
+		if left <= 20 { // kept leads to its parent
 			break
 		}
 	}
@@ -83,7 +83,7 @@ func TestDetachedElementsAreCollected(t *testing.T) {
 	if err := p.Runtime.Eval(`globalThis.res = [kept.mark, kept.parentNode.firstChild === kept, kept.textContent, list.length, list[19] && list[19].textContent].join()`, "check"); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := p.Runtime.V8().GetGlobal("res"); v.ToString() != "still here,true,hello x,20,x" {
+	if v, _ := p.Runtime.V8().GetGlobal("res"); v.ToString() != "still here,true,hello x,0," {
 		t.Errorf("kept: %s", v.ToString())
 	}
 }

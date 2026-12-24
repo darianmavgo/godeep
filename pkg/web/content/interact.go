@@ -374,14 +374,14 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				continue
 			}
 			if strings.HasPrefix(rawHref, "#") {
-				if y, ok := p.scrollForFragment(rawHref[1:]); ok {
+				if y, ok := p.goToFragment(rawHref[1:]); ok {
 					res.ScrollTo = &y
 				}
 				return res
 			}
 			if strings.HasPrefix(strings.ToLower(rawHref), "javascript:") {
 				code := strings.TrimSpace(rawHref[len("javascript:"):])
-				if code != "" && p.EnsureJS() == nil {
+				if code != "" && !p.noJS && p.EnsureJS() == nil {
 					_ = p.Eval(code, "javascript:")
 					if p.ConsumeDOMChanged() {
 						res.Changed = true
@@ -393,7 +393,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			if abs, err := p.Resolve(rawHref); err == nil {
 				// Check same-document hash jump.
 				if frag, same := sameDocFragment(p.URL, abs); same {
-					if y, ok := p.scrollForFragment(frag); ok {
+					if y, ok := p.goToFragment(frag); ok {
 						res.ScrollTo = &y
 						return res
 					}
@@ -615,40 +615,16 @@ func (p *Page) ScrollYForNode(n *dom.Node) (float64, bool) {
 	return math.Max(0, b.Y-12), true
 }
 
-func (p *Page) scrollForFragment(frag string) (float64, bool) {
-	if frag == "" || p.Doc == nil {
-		return 0, false
-	}
-	if target := p.Doc.ByID(frag); target != nil {
-		return p.ScrollYForNode(target)
-	}
-	var found *dom.Node
-	var walk func(*dom.Node)
-	walk = func(n *dom.Node) {
-		if n == nil || found != nil {
-			return
-		}
-		if n.Type == dom.TypeElement && n.Tag == "a" && n.Get("name") == frag {
-			found = n
-			return
-		}
-		for _, c := range n.Children {
-			walk(c)
-		}
-	}
-	walk(p.Doc)
-	return p.ScrollYForNode(found)
-}
-
 func sameDocFragment(cur, next string) (string, bool) {
 	u1, err1 := url.Parse(cur)
 	u2, err2 := url.Parse(next)
 	if err1 != nil || err2 != nil || u2.Fragment == "" {
 		return "", false
 	}
-	u1.Fragment, u2.Fragment = "", ""
+	frag := u2.EscapedFragment()
+	u1.Fragment, u2.Fragment, u1.RawFragment, u2.RawFragment = "", "", "", ""
 	if u1.String() == u2.String() {
-		return u2.Fragment, true
+		return frag, true
 	}
 	return "", false
 }

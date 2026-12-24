@@ -12,6 +12,7 @@ import (
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 )
@@ -27,6 +28,10 @@ type frame struct {
 	gone   atomic.Bool
 	ticked time.Time
 	focus  *dom.Node
+	bridge *js.Bridge // to the scripts of the page around it, if they may
+	used   bool       // those have asked for it
+	spoke  bool       // it has sent a message
+	early  []string   // the messages for it from then until it has loaded
 }
 
 // frameSource is what a frame shows.
@@ -60,6 +65,7 @@ func (f *frame) PaintFrame(dst *image.NRGBA, r image.Rectangle, scale float64) {
 }
 
 func (f *frame) close() {
+	f.unbridge()
 	f.gone.Store(true)
 	if sub := f.loaded.Swap(nil); sub != nil {
 		_ = sub.Close()
@@ -149,42 +155,11 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	if !p.fitting {
 		p.ensureBox()
 	}
-	if fw, fh := p.frameSize(n); fw > 0 && fh > 0 {
+	if fw, fh := p.frameSize(n); fw > 2 || fh > 2 {
 		w, h = fw, fh
 	}
-	rt, parentOrigin, dark := p.Runtime, p.origin, p.DarkMode()
-	id := p.JSDOM.ID(n)
-	opt := Options{
-		ViewportWidth:  w,
-		ViewportHeight: h,
-		Fetcher:        p.fetcher,
-		Store:          p.store,
-		SessionStorage: p.sessionStorage,
-		Broadcast:      p.broadcast,
-		BindWebRTC:     p.bindWebRTC,
-		Sound:          p.sound,
-		SoundDelay:     p.soundDelay,
-		VideoDecoder:   p.videoDecoder,
-		ReferrerPolicy: src.referrerPolicy,
-		base:           src.base,
-		origin:         src.origin,
-		NoJS:           src.noScripts,
-		WallClock:      p.wallClock,
-		DarkMode:       dark && p.darkModeSet,
-		Settle:         150 * time.Millisecond,
-		IframeDepth:    p.iframeDepth + 1,
-		AsyncImages:    p.onUpdate != nil,
-		OnUpdate:       p.onUpdate,
-		Spawn:          p.spawn,
-		ParentPostMessage: func(dataJSON, targetOrigin string) {
-			if targetOrigin != "*" && targetOrigin != "" && parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin) {
-				return
-			}
-			rt.Post(func() {
-				_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, src.origin)
-			})
-		},
-	}
+	rt := p.Runtime
+	opt := p.frameOptions(n, f, w, h)
 	p.spawn(func(context.Context) {
 		sub, err := LoadHTMLWithOptions(ctx, src.url, src.markup, opt)
 		if err != nil && sub != nil {
@@ -201,11 +176,70 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 			f.asked = false
 			if sub := f.loaded.Swap(nil); sub != nil {
 				f.page = sub
+				sub.noJS = src.noScripts
+				if sub.Runtime != nil {
+					p.connectFrame(n, f)
+				}
 				p.boxDirty, p.frameDirty = true, true
+				for _, m := range f.early {
+					sub.DeliverMessage(m, p.origin)
+				}
 			}
+			f.early = nil
 			done()
 		})
 	})
+}
+
+// frameOptions are those of the page of f in the iframe n.
+func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
+	src := f.src
+	rt, parentOrigin, dark := p.Runtime, p.origin, p.DarkMode()
+	id, sealed, storage := p.JSDOM.ID(n), p.opaque, p.sessionStorage
+	if sealed || sandboxed(n) {
+		storage = nil
+	}
+	return Options{
+		ViewportWidth:  w,
+		ViewportHeight: h,
+		Fetcher:        p.fetcher,
+		Store:          p.store,
+		SessionStorage: storage,
+		Broadcast:      p.broadcast,
+		BindWebRTC:     p.bindWebRTC,
+		Sound:          p.sound,
+		SoundDelay:     p.soundDelay,
+		VideoDecoder:   p.videoDecoder,
+		ReferrerPolicy: src.referrerPolicy,
+		NoJS:           src.noScripts,
+		WallClock:      p.wallClock,
+		DarkMode:       dark && p.darkModeSet,
+		Settle:         150 * time.Millisecond,
+		IframeDepth:    p.iframeDepth + 1,
+		Opaque:         p.opaque || sandboxed(n),
+		base:           f.src.base,
+		origin:         f.src.origin,
+		AsyncImages:    p.onUpdate != nil,
+		OnUpdate:       p.onUpdate,
+		Spawn:          p.spawn,
+		ParentPostMessage: func(dataJSON, targetOrigin string) {
+			if targetOrigin != "*" && targetOrigin != "" && (sealed || parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin)) {
+				return
+			}
+			rt.Post(func() {
+				f.spoke = true
+				_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, f.told(p, n))
+			})
+		},
+	}
+}
+
+// told is the origin of the document in n as messages say it.
+func (f *frame) told(p *Page, n *dom.Node) string {
+	if p.opaque || sandboxed(n) {
+		return "null"
+	}
+	return f.src.origin
 }
 
 // closeFrame forgets what n shows.
@@ -255,8 +289,9 @@ func (p *Page) fitFrames() {
 		}
 		w, h := p.frameSize(n)
 		switch {
-		case w <= 2 || h <= 2: // it has done its work, or waits to be shown
-			if f.page != nil {
+		case w <= 2 && h <= 2: // it has done its work. One that has a width yet asks for its height
+			if f.page != nil && !f.used && !p.ownFrame(n, f.src.origin) {
+				f.unbridge()
 				_ = f.page.Close()
 				f.page = nil
 			}
@@ -462,15 +497,25 @@ func (p *Page) scrollFrame(docX, docY, dx, dy float64) (n *dom.Node, took bool) 
 // postToFrame gives a message from a script to the document in n.
 func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	f := p.frames[n]
-	if f == nil || f.page == nil {
-		return f != nil && f.asked
+	if f == nil || f.page == nil && !f.asked {
+		return false
 	}
 	if target == "/" {
 		target = p.origin
 	}
-	if target != "*" && target != "" && !strings.EqualFold(strings.TrimSuffix(target, "/"), f.src.origin) {
+	if target != "*" && target != "" && !strings.EqualFold(strings.TrimSuffix(target, "/"), f.told(p, n)) {
 		return true
 	}
-	f.page.DeliverMessage(dataJSON, p.origin)
+	if f.page == nil {
+		if f.spoke && len(f.early) < 256 {
+			f.early = append(f.early, dataJSON)
+		}
+		return true
+	}
+	from := p.origin
+	if from == "" {
+		from = "null"
+	}
+	f.page.DeliverMessage(dataJSON, from)
 	return true
 }

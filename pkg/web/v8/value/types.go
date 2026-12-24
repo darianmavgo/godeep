@@ -48,6 +48,9 @@ type JSProxy struct {
 	Handler        Value
 	Revoked        bool
 	Callable, Ctor bool
+	// Far, if set, does what is done to the object instead: it stands for one
+	// of another Isolate (ignition.Far).
+	Far any
 }
 
 // JSRegExp is the internal backing store for an ECMAScript RegExp. LastIndex

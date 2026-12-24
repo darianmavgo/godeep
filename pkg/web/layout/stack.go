@@ -2,7 +2,6 @@ package layout
 
 import (
 	"cmp"
-	"math"
 	"slices"
 	"strings"
 
@@ -13,19 +12,19 @@ import (
 // Layer is a box that is painted over the text and the boxes in the flow, or
 // under them if Z is negative (CSS 2.2, appendix E).
 type Layer struct {
-	Box    *Box
-	Z      int
-	In     *Place
-	Bottom float64 // the parentBottom for its Shift, in the layout
-	top    int32   // its place in the top layer
+	Box  *Box
+	Z    int
+	In   *Place
+	Span Span  // for its Shift, in the layout
+	top  int32 // its place in the top layer
 }
 
 // Place is the inside of a box that clips what is in it, or moves in the page
 // as it is scrolled. Up is what holds it. A nil Place is the page.
 type Place struct {
-	Box    *Box
-	Up     *Place
-	Bottom float64
+	Box  *Box
+	Up   *Place
+	Span Span
 }
 
 // Stack finds the layers below root and puts them in the order in which they
@@ -33,7 +32,7 @@ type Place struct {
 func Stack(root *Box) {
 	if root != nil {
 		root.Layer = false
-		stackIn(root, root, places{root: root}, math.Inf(1))
+		stackIn(root, root, places{root: root}, Endless)
 		sortLayers(root)
 	}
 }
@@ -57,13 +56,13 @@ func (at places) of(b *Box) *Place {
 }
 
 // stackIn gives the layers in b to context.
-func stackIn(b, context *Box, at places, bottom float64) {
+func stackIn(b, context *Box, at places, span Span) {
 	b.Layers = nil
 	at.flow = at.of(b)
 	if b.Turn != nil { // what is in it is painted apart from the rest
-		at.flow = &Place{Box: b, Bottom: bottom}
+		at.flow = &Place{Box: b, Span: span}
 	} else if b.Clips() || b.Pinned || b.sticks() {
-		at.flow = &Place{b, at.flow, bottom}
+		at.flow = &Place{b, at.flow, span}
 	}
 	b.Inside = at.flow
 	items := false
@@ -79,7 +78,7 @@ func stackIn(b, context *Box, at places, bottom float64) {
 			items = true
 		}
 	}
-	bottom = b.bottomFor(0, bottom)
+	span = b.Holds(0, span)
 	visit := func(c *Box, item bool) {
 		if c == nil {
 			return
@@ -89,18 +88,18 @@ func stackIn(b, context *Box, at places, bottom float64) {
 		top := c.top()
 		if top != 0 {
 			c.Layer, holds = true, true
-			at.root.Layers = append(at.root.Layers, Layer{Box: c, Bottom: math.Inf(1), top: top})
+			at.root.Layers = append(at.root.Layers, Layer{Box: c, Span: Endless, top: top})
 		} else if c.Layer {
-			context.Layers = append(context.Layers, Layer{Box: c, Z: z, In: at.of(c), Bottom: bottom})
+			context.Layers = append(context.Layers, Layer{Box: c, Z: z, In: at.of(c), Span: span})
 		}
 		if top != 0 {
-			stackIn(c, c, places{root: at.root}, math.Inf(1))
+			stackIn(c, c, places{root: at.root}, Endless)
 			sortLayers(c)
 		} else if holds {
-			stackIn(c, c, at, bottom)
+			stackIn(c, c, at, span)
 			sortLayers(c)
 		} else {
-			stackIn(c, context, at, bottom)
+			stackIn(c, context, at, span)
 		}
 	}
 	for i := range b.Lines {
@@ -201,7 +200,7 @@ func (pl *Place) at(x, pageY float64, v View) (off float64, ok bool) {
 		return 0, false
 	}
 	b := pl.Box
-	off = b.Shift(off, pl.Bottom+off, v)
+	off = b.Shift(off, pl.Span.Off(off), v)
 	return off, !b.Clips() || b.contains(x, pageY-off)
 }
 
@@ -214,5 +213,5 @@ func (l *Layer) hit(x, pageY float64, v View) *dom.Node {
 	if !ok {
 		return nil
 	}
-	return l.Box.hit(x, pageY, l.Box.Shift(off, l.Bottom+off, v), v)
+	return l.Box.hit(x, pageY, l.Box.Shift(off, l.Span.Off(off), v), v)
 }

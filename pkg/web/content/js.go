@@ -243,7 +243,7 @@ func (p *Page) CookiesSnapshot() map[string]string {
 		return out
 	}
 	if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-		raw := p.fetcher.Cookies.DocumentCookie(p.documentURL(), p.partition(p.documentURL()))
+		raw := p.fetcher.Cookies.DocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())))
 		for _, part := range strings.Split(raw, ";") {
 			part = strings.TrimSpace(part)
 			if k, v, ok := strings.Cut(part, "="); ok {
@@ -1115,12 +1115,20 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 	}
 	_, _ = p.Runtime.Call("__setReadyState", "loading")
 	links := p.startLinks()
+	p.parsing = true
 	for i, s := range scripts {
 		if ctx.Err() != nil {
 			break
 		}
 		p.executeScriptNode(ctx, s, fmt.Sprintf("script#%d", i))
+		for k := 0; len(p.written) > 0 && ctx.Err() == nil; k++ {
+			first, rest := p.written[0], p.written[1:]
+			p.written = nil
+			p.executeScriptNode(ctx, first, fmt.Sprintf("script#%d written %d", i, k))
+			p.written = append(p.written, rest...)
+		}
 	}
+	p.parsing = false
 	for _, n := range links {
 		p.linkDone(n, p.sheets.of[n] != nil)
 	}
@@ -1581,8 +1589,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "referrer":
 		return "", nil
 	case "cookie":
+		if p.opaque {
+			return "", nil
+		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-			return p.fetcher.Cookies.DocumentCookie(p.documentURL(), p.partition(p.documentURL())), nil
+			return p.fetcher.Cookies.DocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL()))), nil
 		}
 		var parts []string
 		for k, v := range p.cookies {
@@ -1590,10 +1601,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return strings.Join(parts, "; "), nil
 	case "setCookie":
+		if p.opaque {
+			return nil, nil
+		}
 		if len(a) > 1 {
 			raw := fmt.Sprint(a[1])
 			if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-				p.fetcher.Cookies.SetDocumentCookie(p.documentURL(), p.partition(p.documentURL()), raw)
+				p.fetcher.Cookies.SetDocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())), raw)
 				return nil, nil
 			}
 			if semi := strings.IndexByte(raw, ';'); semi >= 0 {
@@ -1604,6 +1618,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "nested":
+		return p.iframeDepth > 1, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
 	case "parentPostMessage":
@@ -1870,9 +1886,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "script":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
-			if isExecutableScript(n) {
+			if isExecutableScript(n) && !p.noJS {
 				srcAttr := strings.TrimSpace(n.Get("src"))
-				if srcAttr == "" {
+				written := len(a) > 3 && toBoolAny(a[3])
+				if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
+					p.written = append(p.written, n)
+				} else if written && srcAttr == "" {
+					p.Runtime.ReserveInOrder()(func() { p.executeScriptNode(p.ctxOrBG(), n, "written-script") })
+				} else if srcAttr == "" {
 					p.executeScriptNode(p.ctxOrBG(), n, "dynamic-script")
 				} else if !p.skipExternalScripts {
 					_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
@@ -1881,7 +1902,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					// in-order list). Boq/Wiz module loaders (accounts.google.com)
 					// rely on it: each module calls functions an earlier one defines.
 					var complete func(func())
-					if len(a) > 2 && toBoolAny(a[2]) {
+					if written || len(a) > 2 && toBoolAny(a[2]) {
 						complete = p.Runtime.ReserveInOrder()
 					}
 					ctx := p.ctxOrBG()
@@ -1953,6 +1974,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "written": // the end of what document.write has written
+		p.Runtime.ReserveInOrder()(func() { p.Runtime.Post(func() { _, _ = p.Runtime.Call("__writtenDone") }) })
+		return nil, nil
 	case "focus":
 		if len(a) > 1 {
 			p.setFocusState(p.JSDOM.Node(toIntAny(a[1])))
@@ -1979,6 +2003,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "sheet":
 		return p.handleSheet(a[1:]), nil
+	case "frameState", "frameBlank":
+		if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+			if op == "frameBlank" {
+				return p.blankFrame(n), nil
+			}
+			return p.frameState(n), nil
+		}
+		return nil, nil
 	case "framePost":
 		if len(a) > 3 {
 			return p.postToFrame(p.JSDOM.Node(toIntAny(a[1])), fmt.Sprint(a[2]), fmt.Sprint(a[3])), nil
@@ -2502,6 +2534,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "hash": // a script has gone to a fragment
+		if len(a) > 1 {
+			if y, ok := p.ScrollForFragment(strings.TrimPrefix(fmt.Sprint(a[1]), "#")); ok {
+				p.ScrollWindow(p.scrollX, y)
+			}
+		}
+		return nil, nil
+	case "scrollRestoration":
+		p.ScrollFree = len(a) > 1 && fmt.Sprint(a[1]) == "manual"
+		return nil, nil
 	case "pushState", "replaceState":
 		if len(a) > 1 {
 			next := strings.TrimSpace(fmt.Sprint(a[1]))
@@ -2596,7 +2638,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		return
 	}
 	targetURL := u.String()
-	iframeOrigin := u.Scheme + "://" + u.Host
+	iframeOrigin := fetch.Origin(u)
 	parentOrigin := p.initiator()
 	ctx := p.ctxOrBG()
 	start := time.Now()
@@ -2639,7 +2681,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		if res.URL != "" {
 			finalURL = res.URL
 			if fu, uerr := url.Parse(finalURL); uerr == nil && fu.Scheme != "" && fu.Host != "" {
-				iframeOrigin = fu.Scheme + "://" + fu.Host
+				iframeOrigin = fetch.Origin(fu)
 			}
 		}
 		rt.Post(func() {
@@ -3096,6 +3138,17 @@ func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
 
 // documentURL is the URL of the document itself, which is what browsers send
 // as the referrer: not its <base href>, which only resolves relative URLs.
+// siteURL is the address that stands for the site of the document at u, which
+// may have none of its own, as about:blank.
+func (p *Page) siteURL(u *url.URL) *url.URL {
+	if u == nil || u.Scheme != "http" && u.Scheme != "https" {
+		if own, err := url.Parse(p.origin + "/"); err == nil && p.origin != "" {
+			return own
+		}
+	}
+	return u
+}
+
 // sameSite reports whether cookies kept to a site go with what the page asks
 // of u.
 func (p *Page) sameSite(u *url.URL) bool {
