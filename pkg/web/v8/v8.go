@@ -471,7 +471,7 @@ func (iso *Isolate) EvalInternal(ctx context.Context, src, name string) (V, erro
 // CompileInternal parses a script of the host for RunInternal, which many
 // isolates may do with it at once.
 func CompileInternal(src, name string) (*ignition.Shared, error) {
-	prog, err := ast.ParseWith(src, ast.Options{})
+	prog, err := ast.ParseWith(src, ast.Options{Hide: true})
 	if err != nil {
 		return nil, fmt.Errorf("parse: %w", err)
 	}
@@ -502,7 +502,9 @@ func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (v V, err e
 func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int) (v V, err error) {
 	defer iso.contain(iso.depth, &err)
 	defer iso.use(ctx)()
-	prog, err := ast.ParseWith(src, iso.parseOptions())
+	opts := iso.parseOptions()
+	opts.Hide = iso.internal
+	prog, err := ast.ParseWith(src, opts)
 	if err != nil {
 		if se, ok := err.(*ast.SyntaxError); ok {
 			se.File = name

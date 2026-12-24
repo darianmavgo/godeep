@@ -116,5 +116,5 @@
     "CustomElementRegistry.define"(n, C) { if (typeof C === "function" && !Reflect.ownKeys(C).includes("prototype")) wrong("constructor argument is not a constructor"); },
   };
   // Objects that have the functions of their interface themselves.
-  _int.__singles = { CSS: g.CSS, CustomElementRegistry: g.customElements, Location: g.location, DOMImplementation: g.document?.implementation, FontFaceSet: g.document?.fonts, Geolocation: g.navigator?.geolocation };
+  _int.__singles = { CSS: g.CSS, Location: g.location, DOMImplementation: g.document?.implementation, FontFaceSet: g.document?.fonts, Geolocation: g.navigator?.geolocation };
 })();
