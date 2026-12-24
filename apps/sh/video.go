@@ -298,7 +298,7 @@ func soundFrom(r io.ReaderAt, t *mp4.Track, at time.Duration, pulled func(time.D
 			i++
 			out, err := d.Decode(b)
 			if err != nil || len(out) == 0 { // a damaged frame is silence
-				out = [][]float32{make([]float32, 1024)}
+				out = [][]float32{make([]float32, d.Samples())}
 			}
 			left, right = aac.Stereo(out)
 			return true
@@ -326,6 +326,10 @@ func soundFrom(r io.ReaderAt, t *mp4.Track, at time.Duration, pulled func(time.D
 			}
 			if !fill() {
 				return 0, 0, false
+			}
+			if now := float64(d.Rate); now != rate { // the first frame to show that it is HE-AAC
+				place *= now / rate
+				rate, step = now, now/macaudio.SampleRate
 			}
 		}
 		n := int(place)

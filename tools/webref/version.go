@@ -1,40 +1,20 @@
 package webref
 
-import (
-	"fmt"
-	"os"
-	"path/filepath"
+import "fmt"
 
-	"godeep/pkg/web/mode"
-)
+// ChromiumVersion is the one version that comparisons are made with: a build of
+// the Chromium project's own source, which is not Google Chrome. Other versions
+// do some things differently (docs/os/BrowserModes.md).
+const ChromiumVersion = "162.0.8227.0"
 
-// ChromeVersion is the one version that comparisons are made with: that of the
-// mode Gomium starts in. A newer Chrome does some things differently, and
-// Chrome updates itself.
-func ChromeVersion() string { return mode.Chromium().Get("identity.version") }
-
-// keptChrome is where a copy of that version is kept for tests; Chrome's
-// updates leave it alone (docs/os/BrowserModes.md).
-func keptChrome() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	name := "chrome"
-	if filepath.Separator == '\\' {
-		name = "chrome.exe"
-	}
-	return filepath.Join(home, "Documents", "chrome-for-tests", ChromeVersion(), name)
-}
-
-// CheckChrome reports whether the program at path is of ChromeVersion.
+// CheckChrome reports whether the program at path is of ChromiumVersion.
 func CheckChrome(path string) error {
 	v, err := versionOf(path)
 	if err != nil {
 		return fmt.Errorf("webref: which version %s is: %w", path, err)
 	}
-	if want := ChromeVersion(); v != want {
-		return fmt.Errorf("webref: %s is %s, and comparisons are with %s", path, v, want)
+	if v != ChromiumVersion {
+		return fmt.Errorf("webref: %s is %s, and comparisons are with Chromium %s", path, v, ChromiumVersion)
 	}
 	return nil
 }

@@ -181,7 +181,7 @@ func TestCanvas2DFingerprintAPIs(t *testing.T) {
 	if a, _ := got["attrs"].(map[string]any); a["alpha"] != true || a["colorSpace"] != "srgb" {
 		t.Errorf("getContextAttributes: %v", got["attrs"])
 	}
-	if got["lost"] != false || got["inPath"] != false || got["radial"] != "function" || got["conic"] != "function" || got["pattern"] != true {
+	if got["lost"] != false || got["inPath"] != true || got["radial"] != "function" || got["conic"] != "function" || got["pattern"] != true {
 		t.Errorf("misc: %v", got)
 	}
 	if got["ctxTag"] != "[object CanvasRenderingContext2D]" {
