@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"math"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -544,11 +543,7 @@ func (w *Tab) keys(gtx layout.Context) {
 	// text field is focused.
 	if w.web.has() && !w.web.hasFocus() && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input) {
 		filters = append(filters,
-			key.Filter{Name: key.NamePageUp},
-			key.Filter{Name: key.NamePageDown},
-			key.Filter{Name: key.NameSpace, Optional: key.ModShift},
-			key.Filter{Name: key.NameHome},
-			key.Filter{Name: key.NameEnd},
+			key.Filter{Optional: key.ModShift},
 			key.Filter{Name: key.NameUpArrow, Optional: key.ModShortcut},
 			key.Filter{Name: key.NameDownArrow, Optional: key.ModShortcut},
 		)
@@ -559,7 +554,25 @@ func (w *Tab) keys(gtx layout.Context) {
 			break
 		}
 		e, ok := ev.(key.Event)
-		if !ok || e.State != key.Press {
+		if !ok {
+			continue
+		}
+		// What the window has no use for is the page's, though nobody has
+		// clicked in it yet.
+		scrolls := e.Name == key.NameUpArrow || e.Name == key.NameDownArrow
+		if scrolls || e.Modifiers&^key.ModShift == 0 && e.Name != key.NameEscape && e.Name != key.NameF12 {
+			switch {
+			case w.web.away != nil:
+				w.holdEvent(gtx, e, w.web.scrollY)
+			case e.State == key.Press:
+				w.handleWebKey(gtx, e, w.web.viewH)
+			default:
+				w.webKeyUp(e)
+			}
+			continue
+		}
+		if e.State != key.Press {
+			w.webKeyUp(e)
 			continue
 		}
 		switch e.Name {
@@ -588,32 +601,6 @@ func (w *Tab) keys(gtx layout.Context) {
 			w.ZoomOut()
 		case "0":
 			w.ResetZoom()
-		case key.NamePageUp:
-			w.keyScroll(gtx, -max(120.0, w.web.viewH*0.85))
-		case key.NamePageDown:
-			w.keyScroll(gtx, max(120.0, w.web.viewH*0.85))
-		case key.NameSpace:
-			if e.Modifiers.Contain(key.ModShift) {
-				w.keyScroll(gtx, -max(120.0, w.web.viewH*0.85))
-			} else {
-				w.keyScroll(gtx, max(120.0, w.web.viewH*0.85))
-			}
-		case key.NameHome:
-			w.keyScroll(gtx, math.Inf(-1))
-		case key.NameEnd:
-			w.keyScroll(gtx, math.Inf(1))
-		case key.NameUpArrow:
-			if e.Modifiers.Contain(key.ModShortcut) {
-				w.keyScroll(gtx, math.Inf(-1))
-			} else {
-				w.keyScroll(gtx, -56)
-			}
-		case key.NameDownArrow:
-			if e.Modifiers.Contain(key.ModShortcut) {
-				w.keyScroll(gtx, math.Inf(1))
-			} else {
-				w.keyScroll(gtx, 56)
-			}
 		case key.NameEscape:
 			if w.web.away != nil { // only the page knows if it takes the key
 				w.takeBack(50 * time.Millisecond)
@@ -627,7 +614,7 @@ func (w *Tab) keys(gtx layout.Context) {
 				w.setAddress(w.address)
 				w.bar.SetCaret(w.bar.Len(), 0)
 			} else if w.web.page.TakesEscape() {
-				w.webKeyInput(content.KeyInputEvent{Key: "Escape"})
+				w.pageEscape()
 			} else if w.find.open {
 				w.CloseFind()
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
@@ -640,7 +627,7 @@ func (w *Tab) keys(gtx layout.Context) {
 			} else if w.downloadToast.visible {
 				w.DismissDownloadToast()
 			} else if w.web.has() && !gtx.Focused(&w.bar) {
-				w.webKeyInput(content.KeyInputEvent{Key: "Escape"})
+				w.pageEscape()
 			}
 		}
 	}

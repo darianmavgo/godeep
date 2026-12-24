@@ -1992,7 +1992,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "fullscreen":
+		if len(a) > 1 && a[1] == "size" {
+			return int(p.fullSize), nil
+		}
 		if len(a) > 1 && a[1] != "can" {
+			p.fullSize = min(p.fullSize, sizeMoving)
 			p.full = p.canFull && a[1] == "on"
 			p.onFull()
 		}

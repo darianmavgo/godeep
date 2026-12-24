@@ -126,15 +126,17 @@ type webState struct {
 
 	// Text entry: the focus ring and caret overlay, and the key.Event
 	// fallback for platforms that send no key.EditEvent.
-	caretAt     time.Time // last keystroke or focus change: the caret shows solid
-	scriptFocus *dom.Node // what syncWebFocus last saw focused by the page's scripts
-	wantKeys    bool      // a script has focused something: the page takes the keyboard
-	opened      bool      // the page has just come: it does so too
-	used        bool      // the user has clicked or typed in this page
-	editSeen    bool      // an EditEvent arrived: printable key.Events are not typed
-	pendingKey  string    // a printable key.Event's text, waiting a frame for its EditEvent
-	pendingFrm  uint64    // the frame pendingKey arrived in
-	frameN      uint64    // webView frames
+	caretAt     time.Time                          // last keystroke or focus change: the caret shows solid
+	scriptFocus *dom.Node                          // what syncWebFocus last saw focused by the page's scripts
+	wantKeys    bool                               // a script has focused something: the page takes the keyboard
+	opened      bool                               // the page has just come: it does so too
+	used        bool                               // the user has clicked or typed in this page
+	editSeen    bool                               // an EditEvent arrived: printable key.Events are not typed
+	pendingKey  string                             // a printable key.Event's text, waiting a frame for its EditEvent
+	pendingFrm  uint64                             // the frame pendingKey arrived in
+	down        map[key.Name]content.KeyInputEvent // keys whose keyup the page is owed
+	scrollKeys  []key.Event                        // that the page has left to the window
+	frameN      uint64                             // webView frames
 
 	// Fast resize: blit the cached slice while the size keeps changing.
 	lastSize       image.Point
@@ -182,6 +184,7 @@ func (ws *webState) reset() {
 	ws.sbHover, ws.sbDrag, ws.sbGrab = false, false, 0
 	ws.caretAt = time.Time{}
 	ws.pendingKey = ""
+	ws.down, ws.scrollKeys = nil, nil
 }
 
 // pageOptions are those of a page in this tab.
@@ -1404,6 +1407,7 @@ func (w *Tab) nextWebEvent(gtx layout.Context) (event.Event, bool) {
 
 func (w *Tab) handleWebEvents(gtx layout.Context, size image.Point, scale, viewCSSH float64) {
 	ws := &w.web
+	w.runScrollKeys(gtx, viewCSSH)
 	held := ws.held
 	ws.held = nil
 	for i, h := range held {
@@ -1447,8 +1451,13 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				w.webKeyInput(content.KeyInputEvent{Text: string(b), Paste: true})
 			}
 		}
+	case key.FocusEvent:
+		if !e.Focus {
+			ws.down = nil
+		}
 	case key.Event:
 		if e.State != key.Press {
+			w.webKeyUp(e)
 			return
 		}
 		if txt := printableKeyText(e); txt != "" && !ws.editSeen && ws.focused != nil && takesText(ws.focused) {
@@ -1837,8 +1846,13 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 			return
 		}
 	}
+	_, again := ws.down[e.Name]
 	if inText {
 		if ev, ok := fieldKey(e); ok {
+			ev.Again = again && (ev.Key == "Tab" || ev.Key == "Escape")
+			if ev.Key == "Tab" || ev.Key == "Escape" { // the others go up at once
+				w.keyIsDown(e.Name, ev)
+			}
 			w.webKeyInput(ev)
 		}
 		return
@@ -1853,43 +1867,107 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 			return
 		}
 	}
-	switch e.Name {
-	case key.NameDownArrow:
-		if e.Modifiers.Contain(key.ModShortcut) {
-			w.keyScroll(gtx, math.Inf(1))
-		} else {
-			w.keyScroll(gtx, 56)
+	ev := pageKey(e)
+	if ev.Key == "" && ev.Text == "" {
+		return
+	}
+	ev.Again = again
+	w.keyIsDown(e.Name, ev)
+	ws.used = true
+	w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
+		return p.KeyDown(focused, ev)
+	}, func(res content.ClickResult) {
+		w.applyWebResult(res, 0)
+		if res.Default {
+			ws.scrollKeys = append(ws.scrollKeys, e)
 		}
-	case key.NameUpArrow:
-		if e.Modifiers.Contain(key.ModShortcut) {
-			w.keyScroll(gtx, math.Inf(-1))
-		} else {
-			w.keyScroll(gtx, -56)
+		w.poke()
+	})
+	w.runScrollKeys(gtx, viewCSSH)
+}
+
+// pageNames are the keys that have a name of their own in a page's events, or
+// "" for those that only the window hears of.
+var pageNames = map[key.Name]string{
+	key.NameUpArrow: "ArrowUp", key.NameDownArrow: "ArrowDown", key.NameLeftArrow: "ArrowLeft", key.NameRightArrow: "ArrowRight",
+	key.NameHome: "Home", key.NameEnd: "End", key.NamePageUp: "PageUp", key.NamePageDown: "PageDown",
+	key.NameReturn: "Enter", key.NameEnter: "Enter", key.NameTab: "Tab", key.NameEscape: "Escape",
+	key.NameDeleteBackward: "Backspace", key.NameDeleteForward: "Delete",
+	key.NameF1: "F1", key.NameF2: "F2", key.NameF3: "F3", key.NameF4: "F4", key.NameF5: "F5", key.NameF6: "F6",
+	key.NameF7: "F7", key.NameF8: "F8", key.NameF9: "F9", key.NameF10: "F10", key.NameF11: "F11",
+}
+
+// pageKey is e for a page whose focus isn't in a text field.
+func pageKey(e key.Event) content.KeyInputEvent {
+	ev := content.KeyInputEvent{Key: pageNames[e.Name], Shift: e.Modifiers.Contain(key.ModShift), Word: e.Modifiers.Contain(key.ModCtrl)}
+	if ev.Key == "" {
+		ev.Text = printableKeyText(e)
+	}
+	return ev
+}
+
+// keyIsDown notes what the page is to hear when the key is up again.
+func (w *Tab) keyIsDown(name key.Name, ev content.KeyInputEvent) {
+	if w.web.down == nil {
+		w.web.down = map[key.Name]content.KeyInputEvent{}
+	}
+	w.web.down[name] = ev
+}
+
+func (w *Tab) pageEscape() {
+	ev := content.KeyInputEvent{Key: "Escape"}
+	w.keyIsDown(key.NameEscape, ev)
+	w.webKeyInput(ev)
+}
+
+func (w *Tab) webKeyUp(e key.Event) {
+	ws := &w.web
+	ev, ok := ws.down[e.Name]
+	if !ok || ws.page == nil {
+		return
+	}
+	delete(ws.down, e.Name)
+	ev.Shift = e.Modifiers.Contain(key.ModShift)
+	w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
+		return p.KeyUp(focused, ev)
+	}, func(res content.ClickResult) {
+		w.applyWebResult(res, 0)
+		w.poke()
+	})
+}
+
+// runScrollKeys scrolls by the keys that the page has left to the window.
+func (w *Tab) runScrollKeys(gtx layout.Context, viewCSSH float64) {
+	keys := w.web.scrollKeys
+	w.web.scrollKeys = nil
+	page := math.Max(120, viewCSSH*0.875)
+	for _, e := range keys {
+		far, dy := e.Modifiers.Contain(key.ModShortcut), 0.0
+		switch e.Name {
+		case key.NameDownArrow:
+			dy = 56
+		case key.NameUpArrow:
+			dy = -56
+		case key.NamePageDown:
+			dy = page
+		case key.NamePageUp:
+			dy = -page
+		case key.NameSpace:
+			dy = page
+			if e.Modifiers.Contain(key.ModShift) {
+				dy = -page
+			}
+		case key.NameHome:
+			dy = math.Inf(-1)
+		case key.NameEnd:
+			dy = math.Inf(1)
+		default:
+			continue
 		}
-	case key.NamePageDown:
-		w.keyScroll(gtx, math.Max(120, viewCSSH*0.85))
-	case key.NamePageUp:
-		w.keyScroll(gtx, -math.Max(120, viewCSSH*0.85))
-	case key.NameSpace:
-		if n := ws.focused; n != nil && (n.Tag == "button" || n.Tag == "input") {
-			w.activateFocusedElement()
-		} else if e.Modifiers.Contain(key.ModShift) {
-			w.keyScroll(gtx, -math.Max(120, viewCSSH*0.85))
-		} else {
-			w.keyScroll(gtx, math.Max(120, viewCSSH*0.85))
+		if far && (e.Name == key.NameUpArrow || e.Name == key.NameDownArrow) {
+			dy = math.Inf(int(dy))
 		}
-	case key.NameHome:
-		w.keyScroll(gtx, math.Inf(-1))
-	case key.NameEnd:
-		w.keyScroll(gtx, math.Inf(1))
-	case key.NameTab:
-		w.webKeyInput(content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)})
-	case key.NameEscape:
-		w.webKeyInput(content.KeyInputEvent{Key: "Escape"})
-	case key.NameReturn, key.NameEnter:
-		if ws.focused != nil {
-			w.activateFocusedElement()
-		}
+		w.keyScroll(gtx, dy)
 	}
 }
 
@@ -2291,32 +2369,6 @@ func (w *Tab) setWebFocused(n *dom.Node) {
 	if ws.page != nil && ws.page.Runtime != nil && ws.page.JSDOM != nil && n != nil {
 		id := ws.page.JSDOM.ID(n)
 		_, _ = ws.page.Runtime.Call("__focusByID", id)
-	}
-}
-
-func (w *Tab) activateFocusedElement() {
-	ws := &w.web
-	el := ws.focused
-	if el == nil || ws.page == nil {
-		return
-	}
-	if x, y, bw, bh, ok := ws.page.Rect(el); ok && bw > 0 && bh > 0 {
-		w.click(x+bw/2, y+ws.scrollY+bh/2, 0, nil, (*content.Page).Click)
-		return
-	}
-	if el.Tag == "a" {
-		if href := strings.TrimSpace(el.Get("href")); href != "" {
-			w.navigate(resolveWebHref(ws.page, href), true)
-		}
-		return
-	}
-	if el.Tag == "button" || (el.Tag == "input" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "submit")) {
-		bt := strings.ToLower(strings.TrimSpace(el.Get("type")))
-		if el.Tag == "input" || bt == "" || bt == "submit" {
-			if form := associatedWebForm(ws.page.Doc, el); form != nil {
-				w.SubmitWebForm(form, el)
-			}
-		}
 	}
 }
 
