@@ -607,8 +607,23 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 
 	contentX := b.X + bw[3] + pad[3]
 	contentY := b.Y + bw[0] + pad[0]
+	b.least = 0
+	if mh, ok := css.Resolve(st.MinHeight, font, cbH); ok && st.MinHeight.Unit != css.UnitAuto {
+		if st.BoxSizing == "border-box" {
+			mh -= pad[0] + pad[2] + bw[0] + bw[2]
+		}
+		b.least = max(mh, 0)
+	}
+	b.most = math.Inf(1)
+	if mh, ok := css.Resolve(st.MaxHeight, font, cbH); ok && st.MaxHeight.Unit != css.UnitAuto && (cbH >= 0 || st.MaxHeight.Unit != css.UnitPercent) {
+		if st.BoxSizing == "border-box" {
+			mh -= pad[0] + pad[2] + bw[0] + bw[2]
+		}
+		b.most = max(mh, b.least, 0)
+	}
 	childCBH := -1.0
 	if heightSet {
+		specH = max(min(specH, b.most), b.least) // what is in it goes by the height it gets
 		childCBH = specH
 	}
 	var contentH float64
@@ -658,20 +673,6 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		defer back(b)
 	}
 
-	b.least = 0
-	if mh, ok := css.Resolve(st.MinHeight, font, cbH); ok && st.MinHeight.Unit != css.UnitAuto {
-		if st.BoxSizing == "border-box" {
-			mh -= pad[0] + pad[2] + bw[0] + bw[2]
-		}
-		b.least = max(mh, 0)
-	}
-	b.most = math.Inf(1)
-	if mh, ok := css.Resolve(st.MaxHeight, font, cbH); ok && st.MaxHeight.Unit != css.UnitAuto && (cbH >= 0 || st.MaxHeight.Unit != css.UnitPercent) {
-		if st.BoxSizing == "border-box" {
-			mh -= pad[0] + pad[2] + bw[0] + bw[2]
-		}
-		b.most = max(mh, b.least, 0)
-	}
 	switch {
 	case IsMenu(n):
 		contentH = e.layoutMenu(b, n, st, contentX, contentY, contentW, specH, heightSet)
@@ -765,7 +766,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if n.Tag == "button" && contentH > natural && !strings.HasSuffix(st.Display, "flex") && !strings.HasSuffix(st.Display, "grid") {
 		shiftBoxContents(b, 0, (contentH-natural)/2)
 	}
-	if how := st.AlignContent; how != "" && how != "normal" && (st.Display == "block" || st.Display == "inline-block" || st.Display == "list-item") && n.Tag != "button" && !inColumns(st) {
+	if how := st.AlignContent; how != "" && how != "normal" && (contentH > natural || st.AlignUnsafe) && (st.Display == "block" || st.Display == "inline-block" || st.Display == "list-item") && n.Tag != "button" && !inColumns(st) {
 		one := tracks{size: []float64{natural}, how: how}
 		shiftBoxContents(b, 0, one.spread(contentH - natural)[0])
 	}

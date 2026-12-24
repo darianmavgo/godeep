@@ -492,9 +492,23 @@ func (e *engine) moreRoom(c *Box, st *css.Style, by, room float64) {
 }
 
 // columnOfParts reports whether b is a flex column with an item whose height
-// is a part of the height of b.
+// is a part of the height of b, or one that grows and has such a one in it.
 func columnOfParts(b *Box) bool {
 	if b.Anon || b.Style == nil || b.Node == nil || !strings.HasSuffix(b.Style.Display, "flex") || !strings.HasPrefix(b.Style.FlexDirection, "column") {
+		return false
+	}
+	return slices.ContainsFunc(b.Children, func(c *Box) bool {
+		if c.Anon || c.Style == nil || outOfFlow(c.Style) {
+			return false
+		}
+		return c.Style.Height.Unit == css.UnitPercent || c.Style.FlexGrow > 0 && (columnOfParts(c) || blockOfParts(c))
+	})
+}
+
+// blockOfParts reports whether b is a block without a height of its own and
+// with a child whose height is a part of the height of b.
+func blockOfParts(b *Box) bool {
+	if st := b.Style; b.Node == nil || b.Node.Tag == "button" || st.Height.Unit != css.UnitAuto || st.Display != "block" && st.Display != "list-item" && st.Display != "inline-block" {
 		return false
 	}
 	return slices.ContainsFunc(b.Children, func(c *Box) bool {
