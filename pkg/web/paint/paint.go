@@ -271,26 +271,7 @@ func styleRadii(st *css.Style, w, h float64) (r skia.Radii) {
 	if st == nil || side <= 0 {
 		return r
 	}
-	corners, tall := st.CornerRadius, st.CornerTall
-	if !st.CornersDiffer {
-		if st.BorderRadius.Unit != css.UnitCalc && st.BorderRadius.Value <= 0 {
-			return r
-		}
-		corners = [4]css.Length{st.BorderRadius, st.BorderRadius, st.BorderRadius, st.BorderRadius}
-	}
-	if !st.HasCornerTall {
-		tall = corners
-	}
-	size := func(l css.Length, side float64) float64 {
-		if l.Unit == css.UnitAuto || l.Unit != css.UnitCalc && l.Value <= 0 {
-			return 0
-		}
-		v, _ := css.Resolve(l, st.FontSize, side)
-		return v
-	}
-	for i := range corners {
-		r[i], r[i+4] = size(corners[i], w), size(tall[i], h)
-	}
+	r = st.Corners(w, h)
 	return r.Fit(w, h)
 }
 

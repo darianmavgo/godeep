@@ -171,6 +171,10 @@ func inheritProp(st, from *Style, id propID) {
 		st.ColumnWidth = from.ColumnWidth
 	case propTextAlignLast:
 		st.AlignLast = from.AlignLast
+	case propShapeOutside:
+		st.ShapeOutside = from.ShapeOutside
+	case propShapeMargin:
+		st.ShapeMargin = from.ShapeMargin
 	case propTextEmphasisStyle:
 		st.Emphasis.Mark = from.Emphasis.Mark
 	case propTextEmphasisColor:

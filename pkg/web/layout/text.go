@@ -308,18 +308,18 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			return x, maxW, atY
 		}
 		cy := atY
-		for iter := 0; iter < 32; iter++ {
-			availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
+		for iter := 0; iter < 4096; iter++ {
+			availL, availR := e.lineBoundsAt(cy, strutH, x, x+maxW)
 			if availR-availL >= least || (availL == x && availR == x+maxW) {
 				return availL, availR - availL, cy
 			}
-			ny, ok := e.nextFloatStepY(cy, strutH)
+			ny, ok := e.stepY(cy, strutH, true)
 			if !ok || ny <= cy {
 				return availL, availR - availL, cy
 			}
 			cy = ny
 		}
-		availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
+		availL, availR := e.lineBoundsAt(cy, strutH, x, x+maxW)
 		return availL, availR - availL, cy
 	}
 
@@ -446,7 +446,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if empty && !breakAll && limit < maxW && (a.kind == atomWord || a.kind == atomImage || a.kind == atomBox) {
 			// What doesn't fit beside the floats goes below them.
 			for w := cur.width + clusterWidth(atoms, i); w > limit+slack && limit < maxW; {
-				y, ok := e.nextFloatStepY(penY, strutH)
+				y, ok := e.stepY(penY, strutH, true)
 				if !ok || y <= penY {
 					break
 				}
@@ -488,7 +488,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			if float(a); empty {
 				lineX, limit, penY = lineBoxBounds(penY)
 			} else {
-				l, r := e.floatBoundsAt(penY, strutH, x, x+maxW)
+				l, r := e.lineBoundsAt(penY, strutH, x, x+maxW)
 				lineX, limit = l, r-l
 			}
 		case atomGap:
