@@ -9,6 +9,7 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/fetch"
 )
 
 const (
@@ -128,7 +129,7 @@ func (w *Window) awaitHistory(ctx context.Context) {
 
 func (w *Window) recordHistory(rawURL, title string) {
 	u := strings.TrimSpace(rawURL)
-	if u == "" || isBuiltInURL(u) {
+	if s := fetch.SchemeOf(u); u == "" || isBuiltInURL(u) || s == "about" || s == "view-source" || s == "javascript" {
 		return
 	}
 	title = strings.TrimSpace(title)

@@ -662,7 +662,7 @@ func openerPolicy(opt Options, u *url.URL) string {
 // data: address in the whole tab, and of blob: addresses only its own.
 func MayGo(from, to string) bool {
 	switch fetch.SchemeOf(from) {
-	case "http", "https", "about", "data", "blob":
+	case "http", "https", "about", "data", "blob", "view-source":
 	default:
 		return true
 	}

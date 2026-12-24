@@ -233,6 +233,13 @@ func (w *Tab) poke() {
 	}
 }
 
+// viewSource opens the source of the page in a tab of its own.
+func (w *Tab) viewSource() {
+	if at := w.web.url(); at != "" && !isBuiltInURL(at) && fetch.SchemeOf(at) != "view-source" {
+		w.win.openTab("view-source:"+at, true)
+	}
+}
+
 // handed reports whether another app opened target (Options.OpenFile).
 func (w *Tab) handed(target string) bool {
 	if s := fetch.SchemeOf(target); s != "" && s != "file" {
@@ -479,6 +486,7 @@ func (w *Tab) keys(gtx layout.Context) {
 		key.Filter{Name: "B", Required: key.ModShortcut | key.ModShift},
 		key.Filter{Name: "F", Required: key.ModShortcut},
 		key.Filter{Name: "R", Required: key.ModShortcut},
+		key.Filter{Name: "U", Required: key.ModShortcut},
 		key.Filter{Name: "[", Required: key.ModShortcut},
 		key.Filter{Name: "]", Required: key.ModShortcut},
 		key.Filter{Name: "=", Required: key.ModShortcut, Optional: key.ModShift},
@@ -551,6 +559,8 @@ func (w *Tab) keys(gtx layout.Context) {
 			w.OpenFind(gtx)
 		case "R":
 			w.reload()
+		case "U":
+			w.viewSource()
 		case "I", key.NameF12:
 			w.ToggleDevTools(gtx)
 		case "[", key.NameLeftArrow:

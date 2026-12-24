@@ -15,18 +15,18 @@ import (
 )
 
 // ownView is what works a document that Gomium has made to show a file: blink's
-// ImageDocument, JSONDocument and MediaDocument.
+// ImageDocument, JSONDocument, MediaDocument and HTMLViewSourceDocument.
 type ownView struct {
-	kind string // "image", "json" or "media"
+	kind string // "image", "json", "media" or "source"
 
 	picture *dom.Node // or the video
 	w, h    float64   // of the picture, 0 while that isn't known
 	full    bool      // it was clicked, to be seen in its own size
 	shrunk  bool      // it has been made to fit
 
-	box, text *dom.Node // "Pretty-print", or what scrolls the picture; and the text
+	box, text *dom.Node // "Pretty-print" or "Line wrap", or what scrolls the picture; and the text, or the table of lines
 	raw       string    // as it came
-	pretty    bool      // text is in order
+	pretty    bool      // text is in order, or wrapped
 }
 
 // ShowAnswer sets o up for an answer and returns the markup of its document.
@@ -53,6 +53,12 @@ func (o *Options) ShowAnswer(h http.Header, docURL string, body []byte) (markup 
 func (v *ownView) find(doc *dom.Node) {
 	doc.Walk(func(n *dom.Node) {
 		switch {
+		case v.kind == "source":
+			if n.Tag == "input" {
+				v.box = n
+			} else if n.Tag == "table" {
+				v.text = n
+			}
 		case n.Tag == "img" || n.Tag == "video":
 			v.picture = n
 		case n.Tag == "pre":
@@ -78,6 +84,16 @@ func (p *Page) workView() {
 	switch v.kind {
 	case "image":
 		p.fitPicture()
+	case "source":
+		if v.box == nil || v.text == nil || v.box.HasAttr("checked") == v.pretty {
+			return
+		}
+		if v.pretty = !v.pretty; v.pretty {
+			v.text.SetAttr("class", "line-wrap")
+		} else {
+			v.text.SetAttr("class", "")
+		}
+		p.Changed()
 	case "json":
 		if v.box == nil || v.text == nil || v.box.HasAttr("checked") == v.pretty {
 			return

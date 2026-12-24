@@ -420,6 +420,16 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		f = fetch.New()
 	}
 	opt.Fetcher = f
+	if at, source := strings.CutPrefix(abs, "view-source:"); source {
+		if at, err = NormalizeURL(at); err != nil {
+			return nil, err
+		}
+		res, err := f.Get(ctx, at)
+		if res == nil || err != nil && len(res.Body) == 0 {
+			return nil, err
+		}
+		return LoadSource(ctx, at, res, opt)
+	}
 	var priorNet []NetworkEntry
 	var navReferrer, navOrigin string
 	for hop := 0; ; hop++ {

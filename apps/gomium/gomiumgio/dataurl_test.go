@@ -1,6 +1,10 @@
 package gomiumgio
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 // Addresses that hold their page, or stand for one that a page has made.
 func TestDataAndBlobAddresses(t *testing.T) {
@@ -26,4 +30,36 @@ func TestDataAndBlobAddresses(t *testing.T) {
 	b.title("made https://app.test")
 	b.win.tab().navigate("about:blank#x", true)
 	b.never("about:blank fails", func() bool { return b.win.tab().err != nil })
+}
+
+func TestViewSource(t *testing.T) {
+	s := newWebSite(t)
+	s.page("app.test/", `<!doctype html><title>App</title><a href="/next" id=x>next</a><script>document.title = "ran"</script>`)
+	s.page("app.test/next", `<!doctype html><title>Next</title>`)
+	b := s.open(t, s.profile(), "https://app.test/")
+	b.title("ran")
+	b.win.tab().viewSource()
+	b.tabs(2)
+	b.title("view-source:https://app.test/")
+	if !b.wait(5*time.Second, func() bool { return !b.win.tab().loading }) {
+		t.Fatal("it goes on loading")
+	}
+	w := b.win.tab()
+	if got := w.addressNow(); got != "view-source:https://app.test/" {
+		t.Errorf("the address is %q", got)
+	}
+	w.web.page.Doc.First("a").SetAttr("id", "link")
+	b.click("link")
+	b.tabs(3)
+	b.title("Next")
+	w.navigate("view-source:no such thing", true)
+	b.win.selectTab(1)
+	if !b.wait(5*time.Second, func() bool { return w.err != nil }) {
+		t.Error("it searches for what has no source")
+	}
+	for _, h := range b.win.historyEntries {
+		if strings.HasPrefix(h.URL, "view-source:") {
+			t.Errorf("the history has %s", h.URL)
+		}
+	}
 }

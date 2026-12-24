@@ -26,6 +26,7 @@ func TestSecurityMayGo(t *testing.T) {
 		{"data:text/html,x", "blob:null/1", false},
 		{"blob:https://a.test/1", "file:///x", false},
 		{"blob:https://a.test/1", "https://a.test/", true},
+		{"view-source:https://a.test/", "file:///x", false},
 		{"file:///x", "file:///y", true},
 	} {
 		if got := MayGo(tc.from, tc.to); got != tc.want {

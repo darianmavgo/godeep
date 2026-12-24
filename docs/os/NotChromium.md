@@ -41,6 +41,8 @@ Not Chromium's way yet, found while deleting:
   that a click zooms it is a hand: Gio has no magnifying glass.
 - A video in a page without a script shows no first picture until it is played,
   unless it has `autoplay`: the player is a part of the script engine.
+- `javascript:` typed in the address bar doesn't run, and `mailto:` and `tel:` open no
+  other app. The source of a page (`view-source:`, Ctrl+U) doesn't remember "Line wrap".
 - A film whose coding only a hardware decoder has (H.264, on a machine without
   one) plays its sound alone.
 
