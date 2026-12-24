@@ -146,7 +146,7 @@ true`
 func TestOwnNameAgrees(t *testing.T) {
 	const ask = `
 const g = document.createElement("canvas").getContext("webgl"), n = navigator, x = g.getExtension("WEBGL_debug_renderer_info");
-return JSON.stringify([n.userAgent, n.appVersion, n.vendor, n.platform, String(n.userAgentData), typeof chrome, ...[g.VENDOR, g.RENDERER, g.VERSION, g.SHADING_LANGUAGE_VERSION, x.UNMASKED_VENDOR_WEBGL, x.UNMASKED_RENDERER_WEBGL].map((p) => g.getParameter(p))]);`
+return JSON.stringify([n.userAgent, n.appVersion, n.vendor, n.platform, JSON.stringify(n.userAgentData), typeof chrome, ...[g.VENDOR, g.RENDERER, g.VERSION, g.SHADING_LANGUAGE_VERSION, x.UNMASKED_VENDOR_WEBGL, x.UNMASKED_RENDERER_WEBGL].map((p) => g.getParameter(p))]);`
 	own := runAt(t, "https://accounts.google.com/", ask)
 	if !strings.Contains(own, "Gomium/") {
 		t.Errorf("no own name: %s", own)

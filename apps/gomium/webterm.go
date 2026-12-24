@@ -21,6 +21,7 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/debuglog"
 	webdom "godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 )
@@ -239,7 +240,8 @@ type WebSession struct {
 	env       WebTermEnv
 	fetcher   *fetch.Fetcher
 	store     *settings.Store
-	stopCache func() <-chan struct{} // nil: nothing is kept on disk
+	stopCache func() <-chan struct{}       // nil: nothing is kept on disk
+	stored    map[string]map[string]string // sessionStorage, of all its pages
 
 	page     *content.Page
 	focused  *webdom.Node
@@ -290,6 +292,7 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 		env:     env,
 		fetcher: f,
 		store:   st,
+		stored:  map[string]map[string]string{},
 		histAt:  -1,
 	}
 	if st != nil {
@@ -304,11 +307,28 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 	return s, nil
 }
 
+func (s *WebSession) writeFile(path string, data []byte) error {
+	if s.env.WriteFile != nil {
+		return s.env.WriteFile(path, data)
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		_ = os.MkdirAll(dir, 0o755)
+	}
+	return os.WriteFile(path, data, 0o644)
+}
+
+// Debug has the session log to l what it does (pkg/web/debuglog). Call it
+// before the first page.
+func (s *WebSession) Debug(l *debuglog.Log) { s.fetcher.SetDebug(l) }
+
 // Close releases the current page's JS runtime and sockets.
 func (s *WebSession) Close() {
 	if s.page != nil {
 		_ = s.page.Close()
 		s.page = nil
+	}
+	if s.shared != nil {
+		s.shared.Close()
 	}
 	s.focused = nil
 	if s.stopCache != nil {
@@ -350,6 +370,7 @@ func (s *WebSession) Open(ctx context.Context, target string, push bool) error {
 		PixelRatio:     s.opt.Scale,
 		Fetcher:        s.fetcher,
 		Store:          s.store,
+		SessionStorage: s.stored,
 		Broadcast:      s.bus(),
 		NoJS:           s.opt.NoJS,
 		WallClock:      true,
@@ -371,6 +392,7 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 		PixelRatio:     s.opt.Scale,
 		Fetcher:        s.fetcher,
 		Store:          s.store,
+		SessionStorage: s.stored,
 		Broadcast:      s.bus(),
 		NoJS:           s.opt.NoJS,
 		WallClock:      true,
@@ -389,6 +411,9 @@ func (s *WebSession) bus() *content.BroadcastBus {
 	if s.shared == nil {
 		s.shared = content.NewBroadcastBus()
 		s.shared.ClearsFor(s.fetcher, s.store)
+		if s.env.Spawn != nil {
+			s.shared.Outlive(context.Background(), s.env.Spawn)
+		}
 	}
 	return s.shared
 }
@@ -485,17 +510,8 @@ func (s *WebSession) Screenshot(path string) (int, error) {
 		return 0, err
 	}
 	data := enc.bytes()
-	if s.env.WriteFile != nil {
-		if err := s.env.WriteFile(path, data); err != nil {
-			return 0, err
-		}
-	} else {
-		if dir := filepath.Dir(path); dir != "" && dir != "." {
-			_ = os.MkdirAll(dir, 0o755)
-		}
-		if err := os.WriteFile(path, data, 0o644); err != nil {
-			return 0, err
-		}
+	if err := s.writeFile(path, data); err != nil {
+		return 0, err
 	}
 	s.lastShot = path
 	return len(data), nil

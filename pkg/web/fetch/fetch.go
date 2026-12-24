@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/cookies"
+	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
 	"godeep/pkg/web/wire"
 )
@@ -166,6 +167,7 @@ type Fetcher struct {
 	// included) and its response or error. It must not modify req or resp or
 	// read resp.Body; req.GetBody returns a fresh copy of the request body.
 	Observe func(req *http.Request, resp *http.Response, err error)
+	debug   *debuglog.Log // SetDebug
 
 	cacheOnce   sync.Once
 	respCache   *lruCache
@@ -178,6 +180,7 @@ type Fetcher struct {
 	altSvc      *altSvcCache
 	h3Once      sync.Once
 	h3RT        http.RoundTripper
+	quic        quicPool
 	hstsOnce    sync.Once
 	hstsStore   *HSTSStore
 	conns       openConns
@@ -239,7 +242,7 @@ func (f *Fetcher) buildClient() *http.Client {
 	} else {
 		tr.DialContext = cachedDialContext(f.dns)
 	}
-	tr.DialContext = f.conns.dial(tr.DialContext)
+	tr.DialContext = f.logDials(f.conns.dial(tr.DialContext))
 	if f.Now != nil {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
 	}
@@ -417,35 +420,24 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
 		toldHow := trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
-		applyClientHints(r2.Header, toldHow, m, wants, screen)
+		hinted, itself := toldHow, r2.Header.Get("User-Agent") == GomiumUserAgent
+		if itself {
+			_, own := f.OwnHints(r2.Context(), r2.URL)
+			hinted, wants = hinted && own, ofItself(wants)
+		}
+		applyClientHints(r2.Header, hinted, m, wants, screen)
+		f.logRequest(r2)
 
 		var resp *http.Response
 		var err error
 		usedH3 := false
 		if secure && f.Dial == nil && f.shouldTryH3(r2) {
-			if h3rt := f.http3Transport(); h3rt != nil {
-				usedH3 = true
-				// It has a body of its own, so that r2's is whole if r2 is sent after it.
-				if r3, berr := again(r2); berr == nil {
-					resp, err = apart{h3rt}.RoundTrip(r3)
-				} else {
-					err = berr
-				}
-				if err != nil {
-					if r2.Context().Err() != nil { // the page has given it up
-						return nil, err
-					}
-					f.markH3Failed(r2.URL)
-					usedH3 = false
-					resp = nil
-					err = nil
-				} else {
-					f.h3Worked(r2.URL)
-				}
-			}
-		}
-		if !usedH3 {
+			resp, usedH3, err = f.sendRacing(rt, r2)
+		} else {
 			resp, err = sendAgain(rt, r2)
+		}
+		if secure && !usedH3 && err == nil {
+			f.answeredByTCP(r2.URL, resp.ProtoMajor)
 		}
 		if err == nil && resp != nil && toldHow {
 			if secure {
@@ -456,7 +448,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				r2.Context().Err() == nil {
 				// Critical-CH requested a high-entropy hint that was absent on
 				// this hop; retry once with the newly recorded hints.
-				if _, ok := ClientHintsFor(r2.Header.Get("User-Agent")); ok {
+				if _, ok := hints(r2.Header.Get("User-Agent"), m); ok && hinted {
 					if resp.Body != nil {
 						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 						_ = resp.Body.Close()
@@ -468,8 +460,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					}
 					r3 := r2.Clone(r2.Context())
 					wants, screen = f.hintsWith(r3.Context(), r3.URL, meta)
+					if itself {
+						wants = ofItself(wants)
+					}
 					applyClientHints(r3.Header, true, m, wants, screen)
 					r2 = r3
+					f.logRequest(r2)
 					resp, err = rt.RoundTrip(r2)
 					if err == nil && resp != nil {
 						f.recordAcceptCH(r2.URL, resp.Header)
@@ -477,6 +473,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				}
 			}
 		}
+		f.logResponse(r2, resp, err)
 		if f.Observe != nil {
 			f.Observe(r2, resp, err)
 		}
@@ -560,6 +557,7 @@ func (f *Fetcher) SetCookieJar(jar *cookies.CookieJar) {
 	f.clientMu.Unlock()
 	if jar != nil {
 		jar.SetMode(f.Mode())
+		jar.SetDebug(f.debug)
 	}
 	// A new jar may be a different user: start the cache over.
 	f.PurgeCache()

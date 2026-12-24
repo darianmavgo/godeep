@@ -201,6 +201,34 @@ func parseCombo(s string) (uint16, byte, error) {
 	return 0, 0, fmt.Errorf("%s: unknown key %q", s, name)
 }
 
+// comboEvents are what a keyboard sends for a combo: the modifiers go down one
+// by one, then the key, and all are let go again, the first one last.
+func comboEvents(code uint16, mods byte) []input.Event {
+	var evs []input.Event
+	var held []uint16
+	var down byte
+	press := func(c uint16) {
+		if input.IsModifier(c) {
+			down |= 1 << (c - input.ModifierUsage)
+		}
+		evs = append(evs, input.Event{Kind: input.KeyDown, Code: c, Mods: down})
+		held = append(held, c)
+	}
+	for i := uint16(0); i < 8; i++ {
+		if c := input.ModifierUsage + i; mods&(1<<i) != 0 && c != code {
+			press(c)
+		}
+	}
+	press(code)
+	for i := len(held) - 1; i >= 0; i-- {
+		if input.IsModifier(held[i]) {
+			down &^= 1 << (held[i] - input.ModifierUsage)
+		}
+		evs = append(evs, input.Event{Kind: input.KeyUp, Code: held[i], Mods: down})
+	}
+	return evs
+}
+
 // serveLook publishes the desktop's inspection port until ctx ends. A
 // second desktop (the name is taken) runs without one.
 func (dk *desktop) serveLook(ctx context.Context) {
@@ -283,17 +311,17 @@ func (dk *desktop) look(ctx, cctx context.Context, r LookReq) ([]byte, error) {
 		dk.m.Input(input.Event{Kind: input.Button, Code: uint16(r.Btn), Down: r.Op == "press", Time: time.Now()})
 		return nil, nil
 	case "key":
-		for _, k := range r.Keys {
+		var evs []input.Event
+		for _, k := range r.Keys { // all are read before any is pressed
 			code, mods, err := parseCombo(k)
 			if err != nil {
 				return nil, err
 			}
-			up := mods
-			if input.IsModifier(code) { // released: its bit clears, as a keyboard reports it
-				up &^= 1 << (code - input.ModifierUsage)
-			}
-			dk.m.Input(input.Event{Kind: input.KeyDown, Code: code, Mods: mods, Time: time.Now()})
-			dk.m.Input(input.Event{Kind: input.KeyUp, Code: code, Mods: up, Time: time.Now()})
+			evs = append(evs, comboEvents(code, mods)...)
+		}
+		for _, e := range evs {
+			e.Time = time.Now()
+			dk.m.Input(e)
 		}
 		return nil, nil
 	case "type":

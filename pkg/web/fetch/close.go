@@ -65,6 +65,7 @@ func (f *Fetcher) Close() {
 	for c := range open {
 		_ = c.Conn.Close()
 	}
+	f.quic.close()
 	if t, ok := f.http3Transport().(io.Closer); ok {
 		_ = t.Close()
 	}

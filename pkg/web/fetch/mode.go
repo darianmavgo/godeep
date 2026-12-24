@@ -44,8 +44,12 @@ func (f *Fetcher) AcceptImage() string { return shown(f.Mode().Get("request.acce
 func shown(accept string) string { return strings.ReplaceAll(accept, "image/jxl,", "") }
 
 // hints are the client hints that go with the name ua: those of the mode with
-// its own name, else what the name says of itself.
+// its own name, else what the name says of itself. Whether Gomium's own name
+// has any beside it, OwnHints says.
 func hints(ua string, m *mode.Mode) (ClientHints, bool) {
+	if ua == GomiumUserAgent {
+		return ownHints(m), true
+	}
 	ch, ok := ClientHintsFor(ua)
 	if !ok || ua != m.UserAgent() {
 		return ch, ok

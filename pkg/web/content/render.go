@@ -63,6 +63,7 @@ type Options struct {
 	ViewportHeight float64
 	Fetcher        *fetch.Fetcher
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
+	srcdoc         bool                                                              // it is the markup of an iframe
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
@@ -217,6 +218,7 @@ type Page struct {
 	answers             map[int]*answer   // to scripts' requests under way; the page's goroutine only
 	sockets             map[int]*socket
 	eventStops          map[int]context.CancelFunc // of each EventSource
+	hosts               *swHub                     // p is never shown, and only there for service workers of this hub
 	sw                  atomic.Pointer[swHub]      // set once p is one of its clients
 	clientID            string                     // what service workers call p
 	unseen              atomic.Bool                // hidden, for other goroutines
@@ -259,6 +261,7 @@ type Page struct {
 	cookies             map[string]string
 	localStorage        map[string]string
 	sessionStorage      map[string]map[string]string
+	srcdoc              bool
 	broadcast           *BroadcastBus
 	win                 *Window
 	usedAt              atomic.Int64 // the last click or key that no window was opened with; 0: none
@@ -741,6 +744,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		clientID:            opt.clientID,
 		spawn:               spawner(opt.Spawn),
 	}
+	out.srcdoc = opt.srcdoc
+	out.logLoad("document")
 	out.given = opt.given
 	out.begins(&opt, u)
 	out.load, out.arrival = ctx, opt.Header
@@ -1102,6 +1107,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			out.take(func() { out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err)) })
 		}
 		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })
+	} else {
+		out.logLoad("parsed")
+		out.logLoad("DOMContentLoaded")
+		out.logLoad("load")
 	}
 	out.take(func() {
 		if out.svgsDirty {

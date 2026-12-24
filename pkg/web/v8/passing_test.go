@@ -2,6 +2,7 @@ package v8
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -56,5 +57,42 @@ func TestIndexKeys(t *testing.T) {
 		delete o[0]; o[-128] = 'x'; return [bad, f(o, 0), f(o, -0), f(o, -128), f(o, 128), 256 in o, 1 in o, Object.keys(o).length].join() })()`)
 	if want := "0,,,x,1,true,false,1199"; err != nil || v.ToString() != want {
 		t.Errorf("%v %s, want %s", err, v.ToString(), want)
+	}
+}
+
+// A loop that only goes round again through its catch block, as React's render
+// loop. Optimized code leaves the catch out, so all that remains are two ways
+// into the loop: what is hoisted out of it has to be on both.
+func TestLoopRoundThroughCatch(t *testing.T) {
+	const js = `(() => {
+		let state = 5, work = null, limit = 5, bad = 0;
+		const add = (a, b, c) => { let s = 0; s += a * 3 + b; s = s * 7 + c; s ^= a - b; return s };
+		const f = (e, n, slow) => {
+			let l; if (slow) l = add(n, e, 3) > 0; else l = work === e;
+			e: for (;;) try {
+				if (5 !== state && null !== work) switch (state) { case 1: state = 5; break; default: bad++ }
+				for (; null !== work; ) { if (work > limit) throw work; work = null }
+				break
+			} catch (x) { state = 1; work = 1 }
+			return l
+		};
+		let r = 0;
+		for (let i = 0; i < 3000; i++) { state = 5; work = i % 4; if (f(i, i & 7, i % 3 > 0)) r++ }
+		for (let i = 0; i < 50; i++) { state = 5; work = i; f(i, 2, i % 2 > 0) }
+		return [r, bad].join() })()`
+	want := ""
+	for _, turbo := range []int{1 << 30, 128} {
+		cfg := DefaultTierConfig()
+		cfg.MaglevThreshold, cfg.TurboshaftThreshold = turbo, turbo
+		v, err := NewIsolate(cfg).Eval(context.Background(), js)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == "" {
+			want = v.ToString()
+		}
+		if v.ToString() != want || !strings.HasSuffix(want, ",0") {
+			t.Errorf("from %d calls: %s, want %s", turbo, v.ToString(), want)
+		}
 	}
 }

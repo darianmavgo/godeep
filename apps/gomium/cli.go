@@ -29,6 +29,12 @@ const CLIUsage = `usage: gomium [SWITCHES] [URL|PATH]
   --compare-modes[=A,B]   what two modes have otherwise (default: chromium and
                           the one chosen, or native)
   --mode-gaps             where the browser isn't as Chromium yet
+  --debug-log=PATH        write what the browser does, and why, to PATH: requests,
+                          cookies, cache, scripts, loading, layout; no values of
+                          cookies, no bodies (tools/modecheck -logs compares it
+                          with Chrome's logs)
+  --debug-log-secrets     have it write values of cookies and storage, headers and
+                          whole addresses too: keep such a log private
   --signin-log            print what happened at the last sign-ins, without
                           anything private: addresses, statuses, errors
   --help                  this text
@@ -45,6 +51,8 @@ type CLIOptions struct {
 	Timeout       time.Duration
 	Help          bool
 	SignInLog     bool
+	DebugLog      string // where to; "": none
+	DebugSecrets  bool
 	Mode          string // this time; "": the one chosen
 	Modes, Gaps   bool
 	Compare       bool
@@ -122,6 +130,12 @@ func ParseCLIArgs(args []string) (*CLIOptions, error) {
 				}
 				o.CompareModes = [2]string{a, b}
 			}
+		case "debug-log":
+			if o.DebugLog = val; val == "" {
+				return nil, bad
+			}
+		case "debug-log-secrets":
+			o.DebugSecrets = true
 		case "signin-log":
 			o.SignInLog = true
 		case "help", "h":
@@ -132,7 +146,7 @@ func ParseCLIArgs(args []string) (*CLIOptions, error) {
 }
 
 // RunHeadless loads the page without a window and does what the switches ask.
-func RunHeadless(ctx context.Context, o *CLIOptions, env WebTermEnv) error {
+func RunHeadless(ctx context.Context, o *CLIOptions, env WebTermEnv) (err error) {
 	if o.Target == "" {
 		return errors.New(CLIUsage)
 	}
@@ -141,6 +155,10 @@ func RunHeadless(ctx context.Context, o *CLIOptions, env WebTermEnv) error {
 	}, env)
 	if err != nil {
 		return err
+	}
+	if o.DebugLog != "" {
+		d := DebugTo(s.fetcher, o.DebugLog, o.DebugSecrets, s.writeFile)
+		defer func() { err = errors.Join(err, d.Close(ctx)) }()
 	}
 	defer s.Close()
 	if err := s.Open(ctx, o.Target, true); err != nil {

@@ -244,6 +244,7 @@ func (h *swHub) bodyOf(e *cacheEntry) string {
 
 // lookAgain has a page's service worker looked at for a new version, after a while.
 func (h *swHub) lookAgain(p *Page, reg *swReg) {
+	p = h.host(p)
 	p.spawn(func(ctx context.Context) {
 		wait := time.NewTimer(updateAfter)
 		defer wait.Stop()
