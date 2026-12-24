@@ -68,6 +68,10 @@ const (
 	propRadiusTR
 	propRadiusBR
 	propRadiusBL
+	propCornerTL
+	propCornerTR
+	propCornerBR
+	propCornerBL
 	propOverflowX
 	propAspectRatio
 	propObjectFit
@@ -367,6 +371,10 @@ var propByName = map[string]propID{
 	"border-top-right-radius":    propRadiusTR,
 	"border-bottom-right-radius": propRadiusBR,
 	"border-bottom-left-radius":  propRadiusBL,
+	"corner-top-left-shape":      propCornerTL,
+	"corner-top-right-shape":     propCornerTR,
+	"corner-bottom-right-shape":  propCornerBR,
+	"corner-bottom-left-shape":   propCornerBL,
 	"overflow-x":                 propOverflowX,
 	"overflow-y":                 propOverflowY,
 	"aspect-ratio":               propAspectRatio,

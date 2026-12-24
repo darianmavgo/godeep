@@ -470,6 +470,14 @@ func (st *Style) Computed(prop string, used *Used) string {
 			v[i] = st.Computed(fmt.Sprintf(format, name), used)
 		}
 		return fourSides(v)
+	case "corner-top-left-shape":
+		return cornerShapeText(st.CornerShape[0] + 1)
+	case "corner-top-right-shape":
+		return cornerShapeText(st.CornerShape[1] + 1)
+	case "corner-bottom-right-shape":
+		return cornerShapeText(st.CornerShape[2] + 1)
+	case "corner-bottom-left-shape":
+		return cornerShapeText(st.CornerShape[3] + 1)
 	case "border-top-left-radius":
 		return st.corner(0)
 	case "border-top-right-radius":

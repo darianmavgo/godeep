@@ -208,7 +208,7 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 // roundedRectCoverage returns anti-aliased coverage in [0, 1] for pixel center (px, py)
 // inside rounded rectangle [x0, x1] x [y0, y1] with corner radius r.
 func roundedRectCoverage(px, py, x0, y0, x1, y1 float64, radii Radii) float64 {
-	cov := 0.5 - radii.distance(px, py, x0, y0, x1, y1)
+	cov := 0.5 - (&radii).distance(px, py, x0, y0, x1, y1)
 	if cov <= 0 {
 		return 0
 	}
@@ -230,7 +230,7 @@ func hypot(x, y float64) float64 {
 // between the corners of a rounded rectangle, where roundedRectCoverage is
 // cov for all.
 func rowMiddle(py, x0, y0, x1, y1 float64, radii Radii) (m0, m1 int, cov float64) {
-	in := max(radii[0], radii[1], radii[2], radii[3]) + 1
+	in := max(radii.reach(0), radii.reach(1), radii.reach(2), radii.reach(3)) + 1
 	m0, m1 = int(math.Ceil(x0+in)), int(math.Floor(x1-in))
 	return m0, max(m0, m1), min(max(0.5+min(py-y0, y1-py), 0), 1)
 }
@@ -349,8 +349,8 @@ func StrokeBorder(dst *image.NRGBA, x, y, w, h float64, radii Radii, bw [4]float
 	hollow := ix0 < ix1 && iy0 < iy1
 
 	// Rows between the corners have only the left and right sides.
-	midY0 := max(y0, int(math.Ceil(max(ry0+max(radii[4], radii[5]), iy0))))
-	midY1 := min(y1, int(math.Floor(min(ry1-max(radii[6], radii[7]), iy1))))
+	midY0 := max(y0, int(math.Ceil(max(ry0+max(radii.reach(4), radii.reach(5)), iy0, iy0+max(inR.reach(4), inR.reach(5))))))
+	midY1 := min(y1, int(math.Floor(min(ry1-max(radii.reach(6), radii.reach(7)), iy1, iy1-max(inR.reach(6), inR.reach(7))))))
 	if !hollow || midY0 >= midY1 {
 		midY0, midY1 = y1, y1
 	} else {

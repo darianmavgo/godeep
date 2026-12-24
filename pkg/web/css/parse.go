@@ -702,6 +702,9 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	if val = spaced(val); !strings.Contains(val, "var(") {
 		val = plainMath(prop, val)
 	}
+	if strings.HasPrefix(prop, "corner-") && expandCorners(prop, val, imp, order, out) {
+		return
+	}
 	if all, ok := wideShorthands[prop]; ok && parseWide(val) != notWide {
 		for _, name := range all {
 			emit(name, val, imp, order, out)
@@ -1167,6 +1170,10 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		} else if len(parts) >= 2 {
 			emit("align-self", parts[0], imp, order, out)
 			emit("justify-self", parts[1], imp, order, out)
+		}
+	case "corner-top-left-shape", "corner-top-right-shape", "corner-bottom-right-shape", "corner-bottom-left-shape":
+		if _, ok := cornerShape(val); ok || strings.Contains(val, "var(") || parseWide(val) != notWide {
+			emit(prop, val, imp, order, out)
 		}
 	case "border-radius":
 		each := cornersOf(val)

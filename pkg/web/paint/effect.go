@@ -166,8 +166,8 @@ func (p painter) focusRing(b *layout.Box, o css.Outline) {
 	switch own := styleRadii(b.Style, b.W, b.H); {
 	case own.Max() > 0:
 		rad = own.Grow(d)
-		for i := range rad {
-			rad[i] = max(rad[i], 3)
+		for i := range rad.R {
+			rad.R[i] = max(rad.R[i], 3)
 		}
 	case b.Node != nil && b.Style.Appearance != "none" && layout.FieldType(b.Node) == "radio":
 		rad = skia.Round(math.Max(b.W, b.H) / 2)

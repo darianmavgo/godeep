@@ -136,6 +136,7 @@ type Style struct {
 	CornersDiffer        bool
 	CornerTall           [4]Length // how far down the corners go, if HasCornerTall. Otherwise it is by the same lengths as across
 	HasCornerTall        bool
+	CornerShape          [4]float64 // one less than the parameter of superellipse(), so that 0 is round
 
 	FlexDirection     string // row, column, row-reverse, column-reverse
 	FlexWrap          string // nowrap, wrap, wrap-reverse
@@ -1546,6 +1547,13 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.GridRowEnd = w.parsed.strVal
 		} else {
 			st.GridRowEnd = strings.TrimSpace(strVal(propGridRowEnd))
+		}
+	}
+	for i := range st.CornerShape {
+		if id := propCornerTL + propID(i); has(id) {
+			if k, ok := cornerShape(strVal(id)); ok {
+				st.CornerShape[i] = k - 1
+			}
 		}
 	}
 	var corners, tall [4]Length
