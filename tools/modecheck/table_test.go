@@ -96,6 +96,8 @@ var effects = map[string]effect{
 	"site_permission.automatic-downloads": {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},
 	"site_permission.local-network":       {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},
 	"site_permission.loopback-network":    {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},
+	"limits.site_files_megabytes":         {"", "", "pkg/web/content: TestRowsOfSiteStorage"},
+	"limits.cache_storage_megabytes":      {"", "", "pkg/web/content: TestRowsOfSiteStorage"},
 	"limits.frames":                       {"", "", "pkg/web/content: TestRowsOfLimits"},
 	"limits.answer_megabytes":             {"", "", "pkg/web/content: TestRowsOfLimits"},
 	"limits.socket_message_megabytes":     {"", "", "pkg/web/content: TestRowOfSocketMessages"},
