@@ -201,7 +201,7 @@ func TestEveryRow(t *testing.T) {
 	// The mode of what Gomium does today is what it does in the default one.
 	now := run(mode.Today, nil)
 	for _, k := range slices.Sorted(maps.Keys(before)) {
-		if a, b := before[k], now[k]; a != b && !strings.Contains(k, "(order)") { // which is by chance over HTTP/2
+		if a, b := before[k], now[k]; a != b && !strings.Contains(k, "(order)") && k != inReq+"/icon.png cookie" { // the order is by chance over HTTP/2, and how many cookies the script has set by then
 			t.Errorf("%s: %q, and in %s %q", k, a, mode.Today, b)
 		}
 	}
