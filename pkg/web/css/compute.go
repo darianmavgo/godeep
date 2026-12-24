@@ -35,6 +35,7 @@ type Style struct {
 	TextFill                color.NRGBA // what text is painted with, if HasFill
 	HasFill                 bool
 	KeepScroll              bool   // overscroll-behavior: the page doesn't scroll on when it is at its end
+	NoAnchor                bool   // overflow-anchor: none: the window doesn't stay at it when what is above it grows
 	ScrollMargin, ScrollPad Length // the space above the element, and in it, when it is scrolled to
 	BoxShadows              []BoxShadow
 	TextShadows             []BoxShadow
@@ -1450,6 +1451,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			op = "subtract"
 		}
 		st.MaskOp = op
+	}
+	if has(propOverflowAnchor) {
+		st.NoAnchor = strings.EqualFold(strings.TrimSpace(strVal(propOverflowAnchor)), "none")
 	}
 	if has(propOverscroll) {
 		f := strings.Fields(strings.ToLower(strVal(propOverscroll)))
