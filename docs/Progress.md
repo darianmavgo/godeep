@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-675 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+676 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -198,6 +198,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| SQL, filter and editing | 2026-12-24 01:16 |  |  | What only GoTable had: an SQL page that runs any statements (Read-only until switched off), a filter box for a WHERE condition (?where= in the address), and files opened where they are, so changes by others show. Columns scroll sideways, a row can be picked, and the list's headings are off the window's edge. On a host: godeep sqliter FILE.db. Tests change real files, on a volume too. Not seen on the Mac or Parallels yet; GoTable is still there. |
 | SQLite tables in a window | 2026-12-23 23:04 |  | 2026-12-23 23:36 | Sqliter: the Banquet addresses and table view that were in GoFar, as an app with its own window, menu entry and shell command; Files, open, browse and gofar FILE.db lead there. Window test with a real input router (TestWindow). Not run in the desktop on Parallels; no race detector on this PC. GoTable's SQL box and filter are still to be folded in. Mac, 6e2afb83: .db and .sqlite opened from the desktop's Files; next page, sorting both ways and switching tables worked (0.7 to 2.4 ms); in the launcher. 93a205cd: it also opens from a terminal and from a Files window started with files. |
 
 ## `apps/sshd`

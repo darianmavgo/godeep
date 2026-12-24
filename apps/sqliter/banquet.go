@@ -17,6 +17,7 @@ import (
 //	sample.db/telemetry/id,-temperature    id and temperature, sorted by temperature
 //	sample.db/telemetry[100:200]           rows 100 to 199
 //	sample.db/telemetry?device_id=3        a condition (=, !=, <, <=, >, >=)
+//	sample.db/telemetry?where=a>1 OR b   a condition in SQL (Filter)
 //
 // Like sqlswift's BanquetParser it is written by hand against the
 // standard, not linked (BanquetSwift.md, "Form 2"); it covers the path
@@ -28,8 +29,9 @@ type Banquet struct {
 	Sort     string   // "": the table's order
 	Desc     bool
 	Where    []Cond
-	Start    int // the slice: rows [Start, End)
-	End      int // 0: Start + DefaultSlice
+	Filter   string // and this SQL expression
+	Start    int    // the slice: rows [Start, End)
+	End      int    // 0: Start + DefaultSlice
 	HasSlice bool
 }
 
@@ -135,6 +137,9 @@ func (b *Banquet) addQuery(q string) {
 			case "sort":
 				b.Sort = unescape(val)
 				continue
+			case "where":
+				b.Filter = unescape(val)
+				continue
 			case "order":
 				b.Desc = strings.EqualFold(val, "desc")
 				continue
@@ -206,12 +211,13 @@ func (b Banquet) String() string {
 			fmt.Fprintf(&sb, "[%d:%d]", b.Start, b.Limit())
 		}
 	}
-	for i, w := range b.Where {
-		sep := "&"
-		if i == 0 {
-			sep = "?"
-		}
-		sb.WriteString(sep + escape(w.Col) + w.Op + url.QueryEscape(w.Val))
+	sep := "?"
+	for _, w := range b.Where {
+		sb.WriteString(sep + escape(w.Col) + w.Op + escapeValue(w.Val))
+		sep = "&"
+	}
+	if b.Filter != "" {
+		sb.WriteString(sep + "where=" + escapeValue(b.Filter))
 	}
 	return sb.String()
 }
@@ -226,6 +232,10 @@ func (b Banquet) marker() string {
 func escape(s string) string {
 	return strings.NewReplacer("%", "%25", "/", "%2F", ",", "%2C", "?", "%3F", "[", "%5B", " ", "%20").Replace(s)
 }
+
+// escapeValue escapes what is after an operator. A space is %20, as unescape
+// takes a + for itself.
+func escapeValue(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
 
 // quoteIdent quotes a SQLite identifier.
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
@@ -257,7 +267,7 @@ func (b Banquet) SQL() (string, []string) {
 }
 
 func (b Banquet) whereSQL() (string, []string) {
-	if len(b.Where) == 0 {
+	if len(b.Where) == 0 && b.Filter == "" {
 		return "", nil
 	}
 	parts := make([]string, len(b.Where))
@@ -265,6 +275,9 @@ func (b Banquet) whereSQL() (string, []string) {
 	for i, w := range b.Where {
 		parts[i] = quoteIdent(w.Col) + " " + w.Op + " ?"
 		args[i] = w.Val
+	}
+	if b.Filter != "" {
+		parts = append(parts, "("+b.Filter+"\n)") // the line ends a comment in it
 	}
 	return " WHERE " + strings.Join(parts, " AND "), args
 }
@@ -287,5 +300,15 @@ func (b Banquet) Page(d int) Banquet {
 	n := b.Limit() - b.Start
 	b.Start = max(0, b.Start+d*n)
 	b.End, b.HasSlice = b.Start+n, true
+	return b
+}
+
+// Filtered is b with the SQL condition where instead of its own, from its first
+// row on.
+func (b Banquet) Filtered(where string) Banquet {
+	b.Filter = strings.TrimSpace(where)
+	if b.HasSlice {
+		b.Start, b.End = 0, b.Limit()-b.Start
+	}
 	return b
 }
