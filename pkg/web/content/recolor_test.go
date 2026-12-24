@@ -52,7 +52,7 @@ func TestRecolor(t *testing.T) {
 		{"table", `<div style="display: table">text</div><table><tr><td>cell</table>`, false},
 		{"controls", `<style>#a * { color: inherit }</style><input value=x><select><option>y</select><textarea>z</textarea><button>b</button>`, false},
 		{"ruby", `<ruby>a<rt>b</ruby>`, false},
-		{"picture", `<svg width=10 height=10><path d="M0 0h9v9z" fill="currentColor"/></svg>`, false},
+		{"picture", `<svg width=10 height=10><path d="M0 0h9v9z" fill="currentColor"/></svg>`, true},
 		{"no picture", `<img alt="text">`, false},
 	} {
 		p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", `<!doctype html><div id=a>`+c.html+`</div><script>0</script>`, Options{})

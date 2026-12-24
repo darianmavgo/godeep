@@ -261,7 +261,7 @@ func covers(name, prop string) bool {
 	case "translate", "rotate", "scale": // Style has them in one with transform
 		return prop == "transform"
 	}
-	return len(prop) > len(name) && prop[len(name)] == '-' && strings.HasPrefix(prop, name) && name != "transform"
+	return len(prop) > len(name) && prop[len(name)] == '-' && strings.HasPrefix(prop, name) && name != "transform" && name != "fill" && name != "stroke"
 }
 
 // Transitions are the properties of an element that take time to go from what

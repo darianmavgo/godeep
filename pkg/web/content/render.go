@@ -195,6 +195,7 @@ type Page struct {
 	fitting                               bool                 // fitFrames runs
 	stylesDirty                           bool
 	styler                                *css.Styler
+	svgUses                               bool // an svg shows parts of others
 	svgsDirty                             bool // syncInlineSVGs has work before the next layout
 	boxes                                 *layout.Index
 	boxesOf                               *layout.Box

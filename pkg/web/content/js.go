@@ -624,6 +624,7 @@ func (p *Page) RefreshStyles() {
 		res.Changed = append(res.Changed, more.Changed...)
 		res.Turned = append(res.Turned, more.Turned...)
 		res.Recolored = append(res.Recolored, more.Recolored...)
+		res.Drawn = append(res.Drawn, more.Drawn...)
 		res.Layout = res.Layout || more.Layout
 		res.Elements += more.Elements
 	}
@@ -642,6 +643,7 @@ func (p *Page) RefreshStyles() {
 		rebindBoxStyles(p.lastBox, p.Styles)
 		p.retransform(res.Turned)
 		p.recolor(res.Recolored)
+		p.redraw(res.Drawn)
 		return
 	}
 	p.boxDirty = true
@@ -656,7 +658,7 @@ func svgHasDrawableShapes(n *dom.Node) bool {
 			continue
 		}
 		switch strings.ToLower(c.Tag) {
-		case "path", "rect", "circle", "ellipse", "polygon", "text", "use":
+		case "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "use":
 			return true
 		case "defs", "symbol", "clippath", "mask", "title", "desc", "metadata", "style":
 			continue
@@ -679,6 +681,21 @@ func viewBoxSize(n *dom.Node) (w, h float64) {
 	w, _ = strconv.ParseFloat(strings.TrimSuffix(n.Get("width"), "px"), 64)
 	h, _ = strconv.ParseFloat(strings.TrimSuffix(n.Get("height"), "px"), 64)
 	return w, h
+}
+
+// svgOwnStyle is the style attribute text without what is written of st, which
+// has the values that show now.
+func svgOwnStyle(text string, st *css.Style) string {
+	var out []string
+	for _, d := range strings.Split(text, ";") {
+		name, _, _ := strings.Cut(d, ":")
+		switch name = strings.ToLower(strings.TrimSpace(name)); {
+		case name == "opacity", name == "transform", css.SVGAttr(name) && st.SVG.Get(name) != "":
+		default:
+			out = append(out, d)
+		}
+	}
+	return strings.Join(out, ";")
 }
 
 // serializeSVGWithUses writes n as a document of its own, with what the page's
@@ -778,6 +795,13 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				if k == "transform" && cur != n && st != nil && st.Transform != "" {
 					continue
 				}
+				if k == "opacity" && st != nil && st.Opacity != 1 && cur != n {
+					continue // a rule or an animation says otherwise
+				}
+				if k == "style" && st != nil && cur != n {
+					attr(k, svgOwnStyle(cur.Attr[k], st))
+					continue
+				}
 				if st == nil || !css.SVGAttr(k) || st.SVG.Get(k) == "" { // nothing is styled in what isn't shown
 					attr(k, cur.Attr[k])
 				}
@@ -806,7 +830,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 						attr("transform", css.Matrix{A: 1, D: 1, E: x, F: y}.Mul(m).Mul(css.Matrix{A: 1, D: 1, E: -x, F: -y}).String())
 					}
 				}
-				if cur != n && st.Opacity != 1 && cur.Get("opacity") == "" {
+				if cur != n && st.Opacity != 1 {
 					attr("opacity", strconv.FormatFloat(st.Opacity, 'g', -1, 64))
 				}
 			}
@@ -828,6 +852,7 @@ type svgState struct {
 	hash  uint64 // of the elements and attributes
 	color color.NRGBA
 	w, h  float64
+	slow  bool // it took too long to draw to be seen to move
 }
 
 var svgSeed = maphash.MakeSeed()
@@ -864,14 +889,17 @@ func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style) (hash uint64, uses bo
 
 // syncInlineSVGs rasterizes visible inline <svg> elements into p.Replaced using
 // each element's computed CSS color for fill="currentColor", caching by markup+color.
-func (p *Page) syncInlineSVGs() {
+// With of, only those are looked at.
+func (p *Page) syncInlineSVGs(of ...*dom.Node) {
 	if p == nil || p.Doc == nil || p.Replaced == nil {
 		return
 	}
 	if p.svgCache == nil {
 		p.svgCache = map[*dom.Node]svgState{}
 	}
-	p.svgsDirty = false
+	if of == nil {
+		p.svgsDirty = false
+	}
 	// SVG symbol and def targets by id, for <use href="#id">; collected when
 	// the first svg with a <use> has changed.
 	var defs map[string]*dom.Node
@@ -896,6 +924,23 @@ func (p *Page) syncInlineSVGs() {
 		}
 	}
 
+	p.svgUses = false
+	draw := func(n *dom.Node) {
+		_, uses := p.drawSVG(n, of != nil, func() map[string]*dom.Node {
+			if defs == nil {
+				defs = map[string]*dom.Node{}
+				collectDefs(p.Doc)
+			}
+			return defs
+		})
+		p.svgUses = p.svgUses || uses
+	}
+	if of != nil {
+		for _, n := range of {
+			draw(n)
+		}
+		return
+	}
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {
 		if n == nil {
@@ -903,50 +948,7 @@ func (p *Page) syncInlineSVGs() {
 		}
 		p.meetMedia(n)
 		if n.Type == dom.TypeElement && n.Tag == "svg" {
-			st := p.Styles[n]
-			if st != nil && st.Display == "none" {
-				return
-			}
-			if !svgHasDrawableShapes(n) {
-				return
-			}
-			curColor := color.NRGBA{R: 0, G: 0, B: 0, A: 255}
-			targetW, targetH := 0.0, 0.0
-			if st != nil {
-				curColor = st.Color
-				if st.Width.Unit != css.UnitAuto && st.Width.Unit != css.UnitPercent {
-					if v, ok := css.Resolve(st.Width, st.FontSize, 0); ok && v > 0 {
-						targetW = v
-					}
-				}
-				if st.Height.Unit != css.UnitAuto && st.Height.Unit != css.UnitPercent {
-					if v, ok := css.Resolve(st.Height, st.FontSize, 0); ok && v > 0 {
-						targetH = v
-					}
-				}
-			}
-			hash, uses := hashSVG(n, p.Styles)
-			seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH}
-			if p.svgCache[n] == seen && !uses {
-				return
-			}
-			if uses && defs == nil {
-				defs = map[string]*dom.Node{}
-				collectDefs(p.Doc)
-			}
-			markup := serializeSVGWithUses(n, defs, p.Styles)
-			if uses {
-				seen.hash = maphash.String(svgSeed, markup)
-				if p.svgCache[n] == seen {
-					return
-				}
-			}
-			if img, err := skia.NewSVG([]byte(markup), curColor, targetW, targetH); err == nil {
-				p.Replaced[n] = img
-				p.svgCache[n] = seen
-				p.boxDirty = true
-				p.frameDirty = true
-			}
+			draw(n)
 			return
 		}
 		for _, c := range n.Children {
@@ -957,6 +959,96 @@ func (p *Page) syncInlineSVGs() {
 		}
 	}
 	walk(p.Doc)
+}
+
+// drawSVG makes the picture of the inline <svg> n, if it isn't the one that
+// it has. With again it changes often. uses reports whether it has a <use>, whose targets are in defs.
+func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node) (drawn, uses bool) {
+	st := p.Styles[n]
+	if st != nil && st.Display == "none" || !svgHasDrawableShapes(n) {
+		return false, false
+	}
+	curColor := color.NRGBA{R: 0, G: 0, B: 0, A: 255}
+	targetW, targetH := 0.0, 0.0
+	if st != nil {
+		curColor = st.Color
+		if st.Width.Unit != css.UnitAuto && st.Width.Unit != css.UnitPercent {
+			if v, ok := css.Resolve(st.Width, st.FontSize, 0); ok && v > 0 {
+				targetW = v
+			}
+		}
+		if st.Height.Unit != css.UnitAuto && st.Height.Unit != css.UnitPercent {
+			if v, ok := css.Resolve(st.Height, st.FontSize, 0); ok && v > 0 {
+				targetH = v
+			}
+		}
+	}
+	hash, uses := hashSVG(n, p.Styles)
+	seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH}
+	if seen.slow = p.svgCache[n].slow; p.svgCache[n] == seen && !uses {
+		return false, uses
+	}
+	var of map[string]*dom.Node
+	if uses {
+		of = defs()
+	}
+	markup := serializeSVGWithUses(n, of, p.Styles)
+	if uses {
+		seen.hash = maphash.String(svgSeed, markup)
+		if p.svgCache[n] == seen {
+			return false, uses
+		}
+	}
+	was := p.Replaced[n]
+	old, _ := was.(*skia.SVG)
+	if s := p.svgCache[n]; s.w != targetW || s.h != targetH || !again {
+		old = nil
+	}
+	var img *skia.SVG
+	var err error
+	begun := time.Now()
+	if old != nil {
+		img, err = old.Redrawn([]byte(markup), curColor)
+	} else {
+		img, err = skia.NewSVG([]byte(markup), curColor, targetW, targetH)
+	}
+	if err != nil {
+		return false, uses
+	}
+	seen.slow = time.Since(begun) > slowPicture
+	p.Replaced[n] = img
+	p.svgCache[n] = seen
+	p.frameDirty = true
+	if was == nil || p.boxDirty || p.lastBox == nil || was.Bounds() != img.Bounds() || !layout.Repicture(p.lastBox, was, img) {
+		p.boxDirty = true
+	}
+	return true, uses
+}
+
+// redraw makes the svg pictures anew that these elements are in.
+func (p *Page) redraw(nodes []*dom.Node) {
+	var of []*dom.Node
+	for _, n := range nodes {
+		root, shared := n, false
+		for ; root.Tag != "svg" || root.Parent != nil && root.Parent.NS == "svg"; root = root.Parent {
+			shared = shared || root.Get("id") != "" || root.Tag == "symbol" || root.Tag == "defs"
+			if root.Parent == nil {
+				break
+			}
+		}
+		if shared && p.svgUses { // others may show it too
+			p.syncInlineSVGs()
+			return
+		}
+		if root.Tag == "svg" && !slices.Contains(of, root) {
+			of = append(of, root)
+		}
+	}
+	if len(of) > 0 {
+		uses := p.svgUses
+		p.syncInlineSVGs(of...)
+		p.svgUses = uses
+	}
 }
 
 // rebindBoxStyles points a kept layout at the new styles.

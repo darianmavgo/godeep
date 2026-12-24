@@ -103,6 +103,7 @@ var animatables = func() []animatable {
 			out.setCorners(c)
 		})
 	}
+	addSVG(add)
 	number("font-size", 0, func(s *Style) *float64 { return &s.FontSize })
 	add("font-weight", func(a, b *Style) bool { return a.FontWeight != b.FontWeight }, func(out, a, b *Style, k float64) {
 		out.FontWeight = int(math.Round(mixed(float64(a.FontWeight), float64(b.FontWeight), k)))
@@ -134,7 +135,7 @@ var animatables = func() []animatable {
 	}
 	late("grid-template-columns", func(s *Style) *string { return &s.GridTemplateCols })
 	late("grid-template-rows", func(s *Style) *string { return &s.GridTemplateRows })
-	for _, name := range svgAttrs {
+	for _, name := range [...]string{"stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "fill-rule"} {
 		add(name, func(a, b *Style) bool { return a.SVG.Get(name) != b.SVG.Get(name) }, func(out, a, b *Style, k float64) {
 			from := a
 			if k >= 0.5 {
