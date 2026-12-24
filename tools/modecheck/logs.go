@@ -23,6 +23,7 @@ import (
 
 	"godeep/apps/gomium"
 	"godeep/pkg/web/debuglog"
+	"godeep/pkg/web/mode"
 	"godeep/tools/webref"
 )
 
@@ -41,11 +42,15 @@ const (
 
 // compareLogs has both browsers open the same pages and log what they do, and
 // tells where the logs part.
-func compareLogs(o logOptions, pages []string) error {
-	want := webref.ChromiumVersion
+func compareLogs(as *mode.Mode, o logOptions, pages []string) error {
+	want := "Chromium "
+	if as.Get("identity.brand") == "Google Chrome" {
+		want = "Google Chrome "
+	}
+	want += as.Get("pinned.source")
 	if o.chrome == "" {
 		var err error
-		if o.chrome, err = webref.FindChrome(); err != nil {
+		if o.chrome, err = webref.FindFor(as); err != nil {
 			return err
 		}
 	}

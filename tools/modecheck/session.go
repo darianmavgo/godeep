@@ -174,7 +174,7 @@ func removeSoon(dir string) {
 }
 
 func versionOK(browser, want string, any bool) error {
-	if any || browser == "Chromium "+want {
+	if any || browser == want {
 		return nil
 	}
 	return fmt.Errorf("this is %s, and Gomium is measured against %s: name another program with -chrome, or allow it with -any-version", browser, want)

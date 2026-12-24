@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"godeep/pkg/web/fetch"
 )
 
 func TestCarry(t *testing.T) {
@@ -74,7 +72,7 @@ func TestAutoplay(t *testing.T) {
 		{"new site", func(*url.URL) bool { return false }, never, may},
 		{"often used", func(*url.URL) bool { return true }, may, may},
 	} {
-		p, err := LoadWithOptions(t.Context(), srv.URL, Options{Fetcher: fetch.New(), WallClock: true, ViewportWidth: 800, ViewportHeight: 600, Engaged: c.engaged})
+		p, err := LoadWithOptions(t.Context(), srv.URL, Options{Fetcher: withAAC(), WallClock: true, ViewportWidth: 800, ViewportHeight: 600, Engaged: c.engaged})
 		if err != nil {
 			t.Fatal(err)
 		}

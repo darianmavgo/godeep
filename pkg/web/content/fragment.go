@@ -80,8 +80,11 @@ func (p *Page) goToFragment(frag string) (y float64, ok bool) {
 	if p.Runtime != nil {
 		_, _ = p.Runtime.Call("__goToHash", "#"+frag)
 	} else if base, _, _ := strings.Cut(p.URL, "#"); base != "" {
-		if u, err := url.Parse(base + "#" + frag); err == nil {
+		if u, err := url.Parse(base + "#" + frag); err == nil && u.String() != p.URL {
 			p.URL, p.Base, p.URLDirty = u.String(), u, true
+			if p.history != nil {
+				p.steps = append(p.steps, HistoryStep{HistoryEntry: HistoryEntry{URL: p.URL}, Push: true, Y: p.scrollY})
+			}
 		}
 	}
 	return p.ScrollForFragment(frag)

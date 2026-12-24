@@ -139,7 +139,7 @@ func TestMediaFileInParts(t *testing.T) {
 		http.ServeContent(w, r, "beep.mp4", time.Time{}, bytes.NewReader(beepAudio))
 	}))
 	defer srv.Close()
-	fetcher := fetch.New()
+	fetcher := withAAC()
 	f := &mediaFile{ctx: t.Context(), step: 700, get: func(ctx context.Context, h http.Header, _ int64) (*fetch.Response, error) {
 		return fetcher.Do(ctx, fetch.Request{URL: srv.URL, Header: h})
 	}}
@@ -264,7 +264,7 @@ func TestMediaFilesPlay(t *testing.T) {
 		}
 		p, err := LoadHTMLWithOptions(t.Context(), c.page, `<!doctype html>`+video+`
 			<script>const v = document.getElementById("v"); globalThis.log = []; for (const e of ["play", "playing", "seeked", "error"]) v.addEventListener(e, () => log.push(e))</script>`,
-			Options{ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
+			Options{Fetcher: withAAC(), ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -121,8 +121,8 @@ func TestPack(t *testing.T) {
 }
 
 func TestVersion(t *testing.T) {
-	const want = "162.0.8227.0"
-	if versionOK("Google Chrome "+want, want, false) == nil || versionOK("Chromium 163.0.1.2", want, false) == nil || versionOK("Google Chrome 160.0.1.2", want, true) != nil || versionOK("Chromium "+want, want, false) != nil {
+	const version, want = "162.0.8227.0", "Chromium 162.0.8227.0"
+	if versionOK("Google Chrome "+version, want, false) == nil || versionOK("Chromium 163.0.1.2", want, false) == nil || versionOK("Google Chrome 160.0.1.2", want, true) != nil || versionOK(want, want, false) != nil {
 		t.Error("another version is taken, or the right one isn't")
 	}
 }

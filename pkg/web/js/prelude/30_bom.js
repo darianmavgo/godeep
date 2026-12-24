@@ -583,8 +583,25 @@
 
   // ---- location & history -------------------------------------------------
   const initialURL = host("url") || "about:blank";
-  const histStack = [{ state: null, url: initialURL }];
-  let histIdx = 0;
+  // The entries of the history that are this document's. In a tab there are
+  // others before and after them, and the tab takes the steps.
+  const tabHistory = JSON.parse(host("historyNow") || "null");
+  const histStack = tabHistory ? tabHistory.entries.map(([url, packed]) => ({ url, packed })) : [{ state: null, url: initialURL }];
+  let histIdx = tabHistory ? tabHistory.at : 0;
+  if (histStack[histIdx]) histStack[histIdx].url = initialURL;
+  const historyPush = (state, url, packed) => {
+    histStack.splice(histIdx + 1);
+    histStack.push({ state, url });
+    histIdx = histStack.length - 1;
+    if (tabHistory) tabHistory.after = 0;
+    host("pushState", url, packed || "");
+  };
+  const historyState = () => {
+    const e = histStack[histIdx];
+    if (e.packed) try { e.state = _int.__unpackValue(e.packed); } catch (_) {}
+    e.packed = "";
+    return e.state === undefined ? null : e.state;
+  };
 
   class Location {
     constructor() { throw new TypeError("Illegal constructor"); }
@@ -631,10 +648,7 @@
           cur.hash = nextHash;
           const newURL = curHref();
           cur._raw = newURL;
-          histStack.splice(histIdx + 1);
-          histStack.push({ state: null, url: newURL });
-          histIdx = histStack.length - 1;
-          host("pushState", newURL);
+          historyPush(null, newURL);
           host("hash", nextHash);
           _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL }));
         },
@@ -652,9 +666,11 @@
           }
           cur = parseURL(next.href);
           cur._raw = next.href;
-          histStack.splice(histIdx + 1);
-          histStack.push({ state: null, url: next.href });
-          histIdx = histStack.length - 1;
+          if (!tabHistory) {
+            histStack.splice(histIdx + 1);
+            histStack.push({ state: null, url: next.href });
+            histIdx = histStack.length - 1;
+          }
           host("navigate", next.href);
         },
         enumerable: true,
@@ -668,7 +684,7 @@
           const isHashOnly = sameDoc(cur, next) && next.hash !== cur.hash;
           cur = parseURL(next.href);
           cur._raw = next.href;
-          histStack[histIdx] = { state: histStack[histIdx] ? histStack[histIdx].state : null, url: next.href };
+          if (isHashOnly || !tabHistory) histStack[histIdx] = { state: null, url: next.href };
           if (isHashOnly) {
             host("replaceState", next.href);
             host("hash", next.hash);
@@ -708,24 +724,25 @@
   };
   const goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
   const ownHistory = {
-    length: () => histStack.length,
-    state: () => histStack[histIdx].state,
+    length: () => tabHistory ? Math.min(50, tabHistory.before + histStack.length + tabHistory.after) : histStack.length,
+    state: historyState,
     push(state, url) {
       const next = historyURL(url, "pushState");
-      state = g.structuredClone(state);
-      histStack.splice(histIdx + 1);
-      histStack.push({ state, url: next });
-      histIdx = histStack.length - 1;
+      const packed = _int.__pack("Failed to execute 'pushState' on 'History': ", state);
       goTo(next);
-      host("pushState", next);
+      historyPush(_int.__unpackValue(packed), next, packed);
     },
     replace(state, url) {
       const next = historyURL(url, "replaceState");
-      histStack[histIdx] = { state: g.structuredClone(state), url: next };
+      const packed = _int.__pack("Failed to execute 'replaceState' on 'History': ", state);
+      histStack[histIdx] = { state: _int.__unpackValue(packed), url: next };
       goTo(next);
-      host("replaceState", next);
+      host("replaceState", next, packed);
     },
     go(delta) {
+      delta = Math.trunc(delta) || 0;
+      if (delta === 0) { host("reload"); return; }
+      if (host("historyGo", delta) === true) return;
       const ni = histIdx + delta;
       if (ni < 0 || ni >= histStack.length) return;
       histIdx = ni;
@@ -736,6 +753,17 @@
       }
       _int.__dispatchTo(g, new PopStateEvent("popstate", { state: entry ? entry.state : null }));
     },
+  };
+  // The tab has gone to the i-th entry of this document.
+  _int.__traverse = (i) => {
+    const entry = histStack[i], old = histStack[histIdx];
+    if (!entry) return;
+    histIdx = i;
+    goTo(entry.url);
+    const [a, b] = [new URL(old.url), new URL(entry.url)];
+    if (a.hash !== b.hash) host("hash", b.hash);
+    g.dispatchEvent(new PopStateEvent("popstate", { state: historyState() }));
+    if (a.hash !== b.hash) g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: old.url, newURL: entry.url }));
   };
   // historyOf is what the methods of h work on. A page may use the methods of
   // a frame's History for its own, which it or another script has replaced: h
@@ -916,7 +944,7 @@
 
   // ---- navigator ----------------------------------------------------------
   // What the browser's mode says (pkg/web/mode).
-  const mode = JSON.parse(host("mode") || "{}");
+  const mode = { graphics: {}, network: {}, ...JSON.parse(host("mode") || "{}") };
   _int.__mode = mode;
   const ua = host("userAgent") || "";
   class MediaStreamTrack extends EventTarget {
@@ -1155,9 +1183,9 @@
   }
   class NetworkInformation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get effectiveType() { return "4g"; }
-    get downlink() { return 10; }
-    get rtt() { return 50; }
+    get effectiveType() { return mode.network.effective_type; }
+    get downlink() { return +mode.network.downlink; }
+    get rtt() { return +mode.network.rtt; }
     get saveData() { return false; }
   }
   _int.__defineHandlers(NetworkInformation.prototype, ["onchange"]);
@@ -1168,7 +1196,7 @@
   }
   class StorageManager {
     constructor() { throw new TypeError("Illegal constructor"); }
-    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0 }); }
+    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0, usageDetails: {} }); }
     persisted() { return Promise.resolve(false); }
     persist() { return Promise.resolve(false); }
   }
@@ -1251,7 +1279,7 @@
     cookieEnabled: true,
     // HTML Â§8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
     get hardwareConcurrency() { return navCPUs; },
-    deviceMemory: mode.memory || 8,
+    deviceMemory: mode.memory,
     // Pointer Events Â§11: no touch screen on the desktop targets.
     get maxTouchPoints() { return 0; },
     doNotTrack: null,
@@ -3466,16 +3494,18 @@
         case 0x1F01: return "WebKit WebGL";
         case 0x1F02: return this._version === 2 ? "WebGL 2.0 (OpenGL ES 3.0 Chromium)" : "WebGL 1.0 (OpenGL ES 2.0 Chromium)";
         case 0x8B8C: return this._version === 2 ? "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)" : "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)";
-        case 0x9245: return "Google Inc. (Apple)";
-        case 0x9246: return "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)";
-        case 0x0D33: case 0x851C: case 0x84E8: return 16384;
-        case 0x0D3A: return new Int32Array([16384, 16384]);
+        case 0x9245: return mode.graphics.vendor;
+        case 0x9246: return mode.graphics.renderer;
+        case 0x0D33: case 0x84E8: return +mode.graphics.max_texture;
+        case 0x851C: return 16384;
+        case 0x0D3A: return new Int32Array([+mode.graphics.max_viewport, +mode.graphics.max_viewport]);
         case 0x846E: return new Float32Array([1, 1]);
-        case 0x846D: return new Float32Array([1, 511]);
+        case 0x846D: return new Float32Array([1, +mode.graphics.max_point]);
         case 0x8869: case 0x8872: case 0x8B4C: return 16;
         case 0x8B4D: return 32;
-        case 0x8DFB: case 0x8DFD: return 1024;
-        case 0x8DFC: return 31;
+        case 0x8DFB: return +mode.graphics.max_vertex_uniforms;
+        case 0x8DFD: return +mode.graphics.max_fragment_uniforms;
+        case 0x8DFC: return +mode.graphics.max_varyings;
         case 0x0D52: case 0x0D53: case 0x0D54: case 0x0D50: return 8;
         case 0x0D55: return this._attrs.alpha ? 8 : 0;
         case 0x0D56: return this._attrs.depth ? 24 : 0;

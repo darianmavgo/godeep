@@ -68,6 +68,7 @@ type Options struct {
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
+	History        *History                                                          // the tab's history around the page; nil if it has one of its own
 	Header         http.Header                                                       // of the answer that brought the document
 	Charset        string                                                            // what the document was decoded from, "" for UTF-8
 	view           *ownView                                                          // for a document that shows a file (ShowAnswer)
@@ -195,6 +196,8 @@ type Page struct {
 	PendingPost       *FormSubmission
 	PendingReload     bool
 	URLDirty          bool
+	history           *History // of the tab
+	steps             []HistoryStep
 	ScrollFree        bool        // a script restores the scroll position itself
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
@@ -674,7 +677,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	ctx = fetch.WithDocument(ctx, u)
+	ctx = f.WithDocument(ctx, u)
 	if opt.Broadcast == nil {
 		opt.Broadcast = NewBroadcastBus() // for this page, its frames and its workers
 	}
@@ -693,6 +696,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
+		history:             opt.History,
 		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,

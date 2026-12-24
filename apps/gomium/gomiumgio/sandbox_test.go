@@ -62,13 +62,13 @@ func TestSecurityFrameLeads(t *testing.T) {
 				}
 				auto := "go()"
 				if clicks {
-					auto = ""
+					auto = `parent.postMessage("ready", "*")`
 				}
 				s.page(c.from+"/inner", inner+auto+`</script>`)
-				s.page("app.test/", `<!doctype html><title>page</title><body style="margin:0"><iframe id=f `+c.sandbox+` src="https://`+c.from+`/inner"></iframe>`)
+				s.page("app.test/", `<!doctype html><title>page</title><script>onmessage = (e) => { if (e.data === "ready") document.title = "ready"; }</script><body style="margin:0"><iframe id=f `+c.sandbox+` src="https://`+c.from+`/inner"></iframe>`)
 				b := s.open(t, s.profile(), "https://app.test/")
 				if clicks {
-					b.wait(5*time.Second, func() bool { return len(s.asked("GET https://"+c.from+"/inner")) > 1 })
+					b.title("ready")
 					b.wait(300*time.Millisecond, func() bool { return false })
 					b.click("f")
 				}

@@ -1,6 +1,7 @@
 package content
 
 import (
+	"fmt"
 	"net"
 	"net/url"
 	"strings"
@@ -151,3 +152,28 @@ func (p *Page) initiator() string {
 // sessionMu guards the sessionStorage maps: a page shares its own with the
 // frames in it, which run on other goroutines.
 var sessionMu sync.Mutex
+
+// chosenReferrer is the Referer of a script's request for u, whose arguments a
+// have what it chose: after the cache mode its referrer ("" for none,
+// about:client for the document) and its policy ("" for the document's).
+func (p *Page) chosenReferrer(u *url.URL, a []any) string {
+	if len(a) < 13 || a[11] == nil || a[12] == nil {
+		return p.referrerFor(u)
+	}
+	from, policy := fmt.Sprint(a[11]), fmt.Sprint(a[12])
+	if from == "" {
+		return ""
+	}
+	d := p.docNow()
+	if policy != "" {
+		d.policy = policy
+	}
+	if from != "about:client" {
+		at, err := url.Parse(from)
+		if err != nil || d.url == nil || !fetch.SameOrigin(at, d.url) {
+			return ""
+		}
+		d.url = at
+	}
+	return d.referrerFor(u)
+}

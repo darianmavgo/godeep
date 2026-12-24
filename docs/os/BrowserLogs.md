@@ -11,8 +11,8 @@ go run ./tools/modecheck -logs C:/saved/page.html # a saved page, or a folder wi
 go run ./tools/modecheck -logs http://localhost:8080/
 ```
 
-It takes Chromium of the one version that comparisons are made with (`tools/webref/version.go`), a build of the project's
-own source and never Google Chrome, and says so if there is none; `-chrome` names another program and `-any-version`
+It takes the browser that Gomium's mode is named after, of that version alone (`-mode`; Chromium 162.0.8227.0 for the
+default), and says so if there is none; `-chrome` names another program and `-any-version`
 allows it. Each log begins with the exact name and version of its browser. Chromium runs without a window, muted, with a new profile, and twice: what its two runs don't agree on is
 chance and is not counted. The logs and `differences.txt` are in `bin/logs/PAGE/`. A program opens only pages of this computer.
 

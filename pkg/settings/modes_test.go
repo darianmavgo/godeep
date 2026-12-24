@@ -57,6 +57,10 @@ func TestBrowserModeViews(t *testing.T) {
 	if seen == 0 {
 		t.Fatal("no rows")
 	}
+	// A row with the first name of chromium162 is its row.
+	if m, err := tab.Mode(mode.Default, "macos"); err != nil || m.Int("cookies.total") != 99 {
+		t.Errorf("the row of chromium: %v, %v", m, err)
+	}
 	if m, _ := tab.Mode("a-child", "macos"); m.Int("connection.per_host") != 3 || m.Get("hints.arch") != "riscv" || m.Int("cookies.total") != 0 {
 		t.Errorf("a-child: %+v", m)
 	}
@@ -80,13 +84,20 @@ func TestChooseBrowserMode(t *testing.T) {
 	if m, err := st.BrowserMode(ctx, "dev"); err != nil || m.Name != "dev" {
 		t.Errorf("%+v, %v", m, err)
 	}
+	// A choice from before modes had versions.
+	if err := ForPackage[string](st, ModePackage).Put(ctx, "mode", "chromium"); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != "chromium162" {
+		t.Errorf("chromium is now %+v, %v", m, err)
+	}
 	// What no mode may change stays, even if a row says otherwise.
 	if err := st.tx(ctx, true, func(db *sqlite3.Conn) error {
 		return db.Exec(`INSERT INTO browser_values (mode, key, value) VALUES ('chromium', 'navigator.webdriver', 'false')`)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if m, err := st.BrowserMode(ctx, "chromium"); err == nil || m.Get("navigator.webdriver") != "the truth" {
+	if m, err := st.BrowserMode(ctx, mode.Default); err == nil || m.Get("navigator.webdriver") != "the truth" {
 		t.Errorf("%q, %v", m.Get("navigator.webdriver"), err)
 	}
 	var none *Store
