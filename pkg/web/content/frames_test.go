@@ -120,6 +120,9 @@ func TestFrameRefused(t *testing.T) {
 		{"Content-Security-Policy", "frame-ancestors https://*.b.example", "https://x.b.example", false},
 		{"Content-Security-Policy", "frame-ancestors https://*.b.example", "https://bb.example", true},
 		{"Content-Security-Policy", "default-src 'none'", "https://b.example", false},
+		{"Content-Security-Policy", "frame-ancestors *, frame-ancestors 'self'", "https://b.example", true},
+		{"Content-Security-Policy", "frame-ancestors 'self', frame-ancestors *", "https://b.example", true},
+		{"Content-Security-Policy", "frame-ancestors *; frame-ancestors 'none'", "https://b.example", false},
 	} {
 		if got := refusesFrame(http.Header{c.name: {c.value}}, "https://a.example/x", c.parent); got != c.refuses {
 			t.Errorf("%s: %s in %s: refused %v", c.name, c.value, c.parent, got)

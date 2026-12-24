@@ -21,7 +21,7 @@ type File struct {
 // Track is one picture or sound stream.
 type Track struct {
 	Kind  string // "vide", "soun", or another handler
-	Codec string // the sample entry's name: avc1, hvc1, vp09, mp4a, ...
+	Codec string // the sample entry's name: avc1, hvc1, vp09, mp4a, ...; mp3 for that in mp4a
 
 	Width, Height int // as coded
 	Rotation      int // degrees clockwise to turn the picture by
@@ -474,7 +474,10 @@ func (t *Track) entry(b []byte) error {
 			return each(body, find)
 		case "esds":
 			if len(body) >= 4 {
-				t.Config = specific(body[4:])
+				var kind byte
+				if t.Config, kind = specific(body[4:]); kind == 0x69 || kind == 0x6b {
+					t.Codec = "mp3" // MPEG-2 and MPEG-1 audio
+				}
 			}
 		}
 		return nil
@@ -486,8 +489,8 @@ func (t *Track) entry(b []byte) error {
 }
 
 // specific finds the decoder's configuration in an ES descriptor (ISO/IEC
-// 14496-1, 7.2.6).
-func specific(b []byte) []byte {
+// 14496-1, 7.2.6), and what kind of stream it says it is.
+func specific(b []byte) (config []byte, kind byte) {
 	for len(b) >= 2 {
 		tag := b[0]
 		b = b[1:]
@@ -504,7 +507,7 @@ func specific(b []byte) []byte {
 		switch tag {
 		case 3: // the stream: its number and flags, then descriptors
 			if n < 3 {
-				return nil
+				return nil, kind
 			}
 			skip = 3
 			if b[2]&0x80 != 0 {
@@ -517,18 +520,21 @@ func specific(b []byte) []byte {
 				skip += 2
 			}
 		case 4: // the decoder: 13 bytes, then descriptors
+			if n > 0 {
+				kind = b[0]
+			}
 			skip = 13
 		case 5:
-			return b[:n]
+			return b[:n], kind
 		default:
 			skip = n
 		}
 		if skip > len(b) {
-			return nil
+			return nil, kind
 		}
 		b = b[skip:]
 	}
-	return nil
+	return nil, kind
 }
 
 // Read reads sample i.

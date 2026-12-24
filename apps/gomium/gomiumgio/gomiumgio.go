@@ -132,9 +132,11 @@ type Tab struct {
 	nextBy   time.Time   // when that is given to it at the latest; zero: it hasn't come
 
 	bar                 widget.Editor
-	address             string // what the bar shows, unless something is typed in it
-	typed               bool   // the person has changed the bar and pressed neither Enter nor Escape
-	byPage              bool   // the page sends the tab on, and not the person
+	address             string                   // what the bar shows, unless something is typed in it
+	typed               bool                     // the person has changed the bar and pressed neither Enter nor Escape
+	byPage              bool                     // the page sends the tab on, and not the person
+	from                *content.Referral        // the page that leads to where navigate goes next
+	froms               map[int]content.Referral // of the places in history
 	omni                omniboxPointer
 	backBtn, fwdBtn     widget.Clickable
 	accountBtn, menuBtn widget.Clickable
@@ -238,6 +240,28 @@ func (w *Tab) handed(target string) bool {
 		w.opt.OpenFile(target)
 }
 
+// navigateFrom is navigate for what a page leads to.
+func (w *Tab) navigateFrom(from content.Referral, target string, push bool) {
+	w.from = &from
+	w.navigate(target, push)
+	w.from = nil
+}
+
+// referral is what led to the place in history that is about to be loaded: a
+// page, or as it was before, when the user goes back there.
+func (w *Tab) referral(push bool) (from content.Referral) {
+	if w.from != nil {
+		from = *w.from
+	} else if !push {
+		from = w.froms[w.at]
+	}
+	if w.froms == nil {
+		w.froms = map[int]content.Referral{}
+	}
+	w.froms[w.at] = from
+	return from
+}
+
 // navigate loads target; push adds it to the history.
 func (w *Tab) navigate(target string, push bool) {
 	target = builtInURL(strings.TrimSpace(target))
@@ -261,6 +285,7 @@ func (w *Tab) navigate(target string, push bool) {
 		w.at = len(w.history) - 1
 		w.places.drop(w.at)
 	}
+	sentBy := w.referral(push)
 	ctx, load := w.begin()
 	w.seq++
 	seq := w.seq
@@ -271,7 +296,7 @@ func (w *Tab) navigate(target string, push bool) {
 	w.setAddress(addressText(target))
 	bms, hist := w.win.snapshotBrowserData()
 	w.opt.Go("gomium-load", func() {
-		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, w.awaitView(ctx), bms, hist, seq, push)
+		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, w.awaitView(ctx), bms, hist, seq, push)
 		l := loaded{
 			seq:           seq,
 			target:        finalTarget,

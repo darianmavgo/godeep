@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -325,6 +326,9 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			pl.mu.Unlock()
 		}
 		return none, nil
+	case "cues": // the subtitles that show over it now
+		p.showCues(p.JSDOM.Node(id), args[2].Str())
+		return none, nil
 	case "type":
 		answer := p.mediaType(args[1].Str())
 		if t := args[1].Str(); p.mediaLog != nil && answer == "" && !h.refused[t] && len(h.refused) < 12 {
@@ -362,7 +366,11 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		if pl := h.players[id]; pl != nil {
 			pl.cancel()
 			if pl.node != nil {
-				pl.node.Media = nil
+				var left *dom.Media
+				if was := pl.node.Media; was != nil && was.Cues != nil {
+					left = &dom.Media{Cues: was.Cues}
+				}
+				pl.node.Media = left
 			}
 			delete(h.players, id)
 			for s, q := range h.sources {
@@ -602,7 +610,7 @@ func (p *Page) mediaType(t string) string {
 	mime, rest, _ := strings.Cut(strings.ToLower(t), ";")
 	mime = strings.TrimSpace(mime)
 	if mime == "audio/mpeg" || mime == "audio/mp3" {
-		if c := strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), "codecs=")), `"`); c == "" || c == "mp3" {
+		if c := strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), "codecs=")), `"`); c == "" || isMP3Name(c) {
 			return "probably"
 		}
 		return ""
@@ -674,7 +682,7 @@ func (p *Page) mediaType(t string) string {
 			if p.videoDecoder == nil || p.noVP9 {
 				return ""
 			}
-		case p.mediaCodec(c):
+		case !webm && isMP3Name(c), p.mediaCodec(c):
 		case c == "avc1.42001e" || c == "avc1.42e01e":
 			// Without a decoder for it, "maybe" and not "": players (YouTube's)
 			// take "" for baseline H.264 to mean there is no video at all, and
@@ -686,6 +694,9 @@ func (p *Page) mediaType(t string) string {
 	}
 	return answer
 }
+
+// isMP3Name is whether a type means MP3 by codec c.
+func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6b" }
 
 func (p *Page) mediaCodec(c string) bool {
 	switch {
@@ -1389,6 +1400,26 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 }
 
 // tellControls has the controls of pl's element, if it has any, show how it plays.
+// showCues has the subtitles in list, which is JSON, show over the video n.
+func (p *Page) showCues(n *dom.Node, list string) {
+	var cues []dom.Cue
+	if n == nil || n.Tag != "video" || json.Unmarshal([]byte(list), &cues) != nil {
+		return
+	}
+	m := dom.Media{Muted: n.HasAttr("muted")}
+	if n.Media != nil {
+		m = *n.Media
+	}
+	if len(m.Cues) == 0 && len(cues) == 0 {
+		return
+	}
+	m.Cues = cues
+	n.Media = &m
+	if !p.redrawn(n) {
+		p.frameDirty = true
+	}
+}
+
 func (p *Page) tellControls(pl *mediaPlayer) {
 	if pl.node == nil || !layout.HasControls(pl.node) {
 		return
@@ -1402,7 +1433,11 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 	if math.IsInf(m.Length, 0) {
 		m.Length = 0
 	}
-	if was := pl.node.Media; was != nil && was.Playing == m.Playing && was.Muted == m.Muted && was.Length == m.Length &&
+	was := pl.node.Media
+	if was != nil {
+		m.Cues = was.Cues
+	}
+	if was != nil && was.Playing == m.Playing && was.Muted == m.Muted && was.Length == m.Length &&
 		int(was.At) == int(m.At) && math.Abs(was.At-m.At) <= m.Length/1000 {
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 )
 
 // Windows are the tabs of a browser and the frames in them, as scripts know
@@ -36,6 +37,51 @@ type WindowAsk struct {
 	URL     string
 	Replace bool // the page it leaves is not to go back to
 	Post    *FormSubmission
+	From    Referral // of URL
+}
+
+// Referral is what the page that sends a window on says of itself.
+type Referral struct {
+	Referrer string // the header Referer
+	Origin   string // "" for the user, and for the browser's own pages
+}
+
+// Referral is what the page says of itself when it leads to the address to: by
+// the link, form or iframe that does, if that is not nil.
+func (p *Page) Referral(to string, by *dom.Node) Referral {
+	from := Referral{Origin: p.initiator()}
+	base := p.Base
+	if base == nil {
+		base = &url.URL{}
+	}
+	u, err := base.Parse(to)
+	if err != nil {
+		return from
+	}
+	d := p.docNow()
+	if by != nil {
+		if policy := fetch.ParseReferrerPolicy(by.Get("referrerpolicy")); policy != "" {
+			d.policy = policy
+		}
+		if hasWord(strings.ToLower(by.Get("rel")), "noreferrer") {
+			d.policy = "no-referrer"
+		}
+	}
+	from.Referrer = d.referrerFor(u)
+	return from
+}
+
+// seenFrom is referrer as the document at u may know it, after the redirects
+// that led there.
+func seenFrom(referrer string, u *url.URL) string {
+	from, err := url.Parse(referrer)
+	if err != nil || referrer == "" || u == nil {
+		return ""
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return referrer
+	}
+	return fetch.StrictOriginWhenCrossOrigin(from, u)
 }
 
 // WindowDo is what is to be done with WindowAsk.Window.
@@ -353,7 +399,7 @@ const (
 
 // openWindow loads to, or post, in the window with the name, a new one if there
 // is none, and returns its id.
-func (p *Page) openWindow(to, name string, apart bool, post *FormSubmission) int {
+func (p *Page) openWindow(to, name string, apart bool, from Referral, post *FormSubmission) int {
 	w := p.win
 	if w == nil || !MayGo(p.URL, to) {
 		return noWindow
@@ -364,7 +410,7 @@ func (p *Page) openWindow(to, name string, apart bool, post *FormSubmission) int
 			if !p.mayLead(to) {
 				return noWindow
 			}
-			w.ws.ask(WindowAsk{Do: WindowGo, Window: w.tab, URL: to, Post: post})
+			w.ws.ask(WindowAsk{Do: WindowGo, Window: w.tab, URL: to, Post: post, From: from})
 		} else if post != nil {
 			p.PendingPost = post
 		} else if to != "" {
@@ -382,7 +428,7 @@ func (p *Page) openWindow(to, name string, apart bool, post *FormSubmission) int
 			}
 			w.ws.mu.Unlock()
 			if to != "" || post != nil {
-				w.ws.ask(WindowAsk{Do: WindowGo, Window: o, URL: to, Post: post})
+				w.ws.ask(WindowAsk{Do: WindowGo, Window: o, URL: to, Post: post, From: from})
 			}
 			switch {
 			case o == w:
@@ -419,7 +465,7 @@ func (p *Page) openWindow(to, name string, apart bool, post *FormSubmission) int
 	if to == "" && post == nil {
 		to = "about:blank"
 	}
-	w.ws.ask(WindowAsk{Do: WindowOpen, Window: n, URL: to, Post: post})
+	w.ws.ask(WindowAsk{Do: WindowOpen, Window: n, URL: to, Post: post, From: from})
 	if apart {
 		return noWindow
 	}
@@ -477,7 +523,7 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 	}
 	rel := strings.ToLower(n.Get("rel"))
 	alone := hasWord(rel, "noopener") || hasWord(rel, "noreferrer") || strings.EqualFold(target, "_blank") && !hasWord(rel, "opener")
-	p.openWindow(to, target, alone, post)
+	p.openWindow(to, target, alone, p.Referral(to, n), post)
 	return true
 }
 
@@ -501,13 +547,17 @@ func (p *Page) windowHost(op string, a []any) any {
 		return ""
 	}
 	if op == "windowOpen" {
-		return p.openWindow(str(0), str(1), apart(str(2)), nil)
+		from := p.Referral(str(0), nil)
+		if strings.Contains(strings.ToLower(str(2)), "noreferrer") {
+			from.Referrer = ""
+		}
+		return p.openWindow(str(0), str(1), apart(str(2)), from, nil)
 	}
 	if op == "windowLead" {
 		if w.tab == nil || !MayGo(p.URL, str(0)) || !p.mayLead(str(0)) {
 			return false
 		}
-		w.ws.ask(WindowAsk{Do: WindowGo, Window: w.tab, URL: str(0), Replace: len(a) > 1 && a[1] == true})
+		w.ws.ask(WindowAsk{Do: WindowGo, Window: w.tab, URL: str(0), From: p.Referral(str(0), nil), Replace: len(a) > 1 && a[1] == true})
 		return true
 	}
 	id := 0
@@ -558,7 +608,7 @@ func (p *Page) windowHost(op string, a []any) any {
 			return nil
 		}
 		if o.tab == nil {
-			w.ws.ask(WindowAsk{Do: WindowGo, Window: o, URL: str(1), Replace: len(a) > 2 && a[2] == true})
+			w.ws.ask(WindowAsk{Do: WindowGo, Window: o, URL: str(1), From: p.Referral(str(1), nil), Replace: len(a) > 2 && a[2] == true})
 		}
 	case "windowClose":
 		if o.tab == nil && o.scripted {

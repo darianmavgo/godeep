@@ -46,6 +46,7 @@ type frameSource struct {
 	charset                     string    // what markup was decoded from
 	incoming                    *Incoming // where the markup comes from, if it is still coming in
 	client                      string    // Page.clientID
+	referrer                    string    // what it was asked for with
 	inherits                    bool      // it is markup of the page around it, and so of its origin
 }
 
@@ -97,19 +98,26 @@ func refusesFrame(h http.Header, u, parent string, above ...string) bool {
 	if v, err := url.Parse(u); err == nil {
 		own = v.Scheme + "://" + v.Host
 	}
-	for _, policy := range h.Values("Content-Security-Policy") {
-		for _, d := range strings.FieldsFunc(policy, func(r rune) bool { return r == ';' || r == ',' }) {
+	ruled := false
+	for _, policy := range strings.Split(strings.Join(h.Values("Content-Security-Policy"), ","), ",") {
+		for d := range strings.SplitSeq(policy, ";") {
 			w := strings.Fields(strings.ToLower(d))
 			if len(w) == 0 || w[0] != "frame-ancestors" {
 				continue
 			}
-			// It takes the place of the older header.
-			return slices.ContainsFunc(above, func(page string) bool {
+			if slices.ContainsFunc(above, func(page string) bool {
 				return !slices.ContainsFunc(w[1:], func(s string) bool {
 					return s == "*" || s == "'self'" && strings.EqualFold(own, page) || sourceAllows(s, page)
 				})
-			})
+			}) {
+				return true
+			}
+			ruled = true
+			break // the first of a policy counts
 		}
+	}
+	if ruled { // they take the place of the older header
+		return false
 	}
 	asked := map[string]bool{}
 	quoted, value := false, strings.Join(h.Values("X-Frame-Options"), ",")
@@ -301,6 +309,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
 		ReferrerPolicy: src.referrerPolicy,
+		Referrer:       src.referrer,
 		Header:         src.header,
 		NoJS:           src.noScripts,
 		WallClock:      p.wallClock,
@@ -500,7 +509,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		}
 		if to := page.PendingNav; to != "" && f.page == page {
 			page.PendingNav = ""
-			p.goFrame(n, to)
+			p.goFrameFrom(n, to, page.Referral(to, nil))
 		}
 	}
 	return dirty, wait, wantsFrame
@@ -514,8 +523,11 @@ func minWait(a, b time.Duration) time.Duration {
 }
 
 // goFrame loads what is at to in n.
-func (p *Page) goFrame(n *dom.Node, to string) {
-	p.fetchFrame(n, to, func() {
+func (p *Page) goFrame(n *dom.Node, to string) { p.goFrameFrom(n, to, p.Referral(to, n)) }
+
+// goFrameFrom is goFrame when from leads there.
+func (p *Page) goFrameFrom(n *dom.Node, to string, from Referral) {
+	p.fetchFrame(n, to, from, func() {
 		if p.inDocument(n) {
 			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
 		}
@@ -568,10 +580,10 @@ func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResu
 	if in.Navigate != "" {
 		if f.outward(in.Navigate) {
 			if f.page.mayLead(in.Navigate) {
-				res.Navigate = in.Navigate
+				res.Navigate, res.From = in.Navigate, in.From
 			}
 		} else {
-			p.goFrame(n, in.Navigate)
+			p.goFrameFrom(n, in.Navigate, in.From)
 			return
 		}
 	}
