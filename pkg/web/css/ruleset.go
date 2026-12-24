@@ -354,6 +354,8 @@ var alwaysAttrs = map[string]featUse{
 	"style": useSelf, "dir": useSelf | useBelow, "lang": useSelf | useBelow, "bgcolor": useSelf, "width": useSelf, "height": useSelf, "frameborder": useSelf,
 	"fill": useSelf, "stroke": useSelf, "stroke-width": useSelf, "fill-opacity": useSelf, "stroke-opacity": useSelf,
 	"stroke-linecap": useSelf, "stroke-linejoin": useSelf, "stroke-miterlimit": useSelf, "stroke-dasharray": useSelf, "stroke-dashoffset": useSelf, "fill-rule": useSelf,
+	"face": useSelf, "text": useSelf, "link": useSelf | useBelow, "background": useSelf, "clear": useSelf, "nowrap": useSelf, "rules": useSelf | useBelow, "frame": useSelf, "wrap": useSelf, "type": useSelf,
+	"topmargin": useSelf, "leftmargin": useSelf, "marginwidth": useSelf, "marginheight": useSelf,
 	"hspace": useSelf, "vspace": useSelf, "color": useSelf, "noshade": useSelf, "size": useSelf,
 	"align": useSelf, "valign": useSelf, "cellpadding": useSelf | useBelow, "cellspacing": useSelf, "border": useSelf | useBelow, "bordercolor": useSelf | useBelow,
 }

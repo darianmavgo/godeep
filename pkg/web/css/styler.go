@@ -695,7 +695,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
-	share := !foreign && n.Top == 0 && n.Get("style") == "" && n.Get("bgcolor") == "" && n.Get("dir") == ""
+	share := !foreign && n.Top == 0 && n.Get("style") == "" && !n.HasAttr("bgcolor") && n.Get("dir") == "" && !hinted(n)
 	switch n.Tag {
 	case "table", "td", "th", "tr", "form", "bdi":
 		share = false

@@ -497,8 +497,13 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			ml = leftover
 		case mrAuto && leftover > 0:
 			mr = leftover
-		case !mlAuto && !mrAuto && e.fromRight(n, st):
-			ml += leftover
+		case !mlAuto && !mrAuto:
+			switch side := e.sideOf(n, st); {
+			case side == "center":
+				ml += max(leftover, 0) / 2
+			case side == "right" || side == "" && e.fromRight(n, st):
+				ml += leftover
+			}
 		}
 	}
 
@@ -626,6 +631,10 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 				contentH = bottom
 			}
 		}
+	}
+
+	if contentH == 0 && len(b.Lines) == 0 && len(b.Children) == 0 && n.HasAttr("contenteditable") && !strings.EqualFold(n.Get("contenteditable"), "false") {
+		contentH, _, _ = e.strut(st) // room for the first line that is typed
 	}
 
 	natural := contentH

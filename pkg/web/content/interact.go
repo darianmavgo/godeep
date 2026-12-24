@@ -277,7 +277,7 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
-		if cur.Tag == "a" && strings.TrimSpace(cur.Get("href")) != "" {
+		if cur.Tag == "a" && strings.TrimSpace(cur.Get("href")) != "" && EditHost(cur) == nil {
 			if abs, err := p.Resolve(cur.Get("href")); err == nil {
 				href = abs
 			} else {
@@ -285,7 +285,7 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 			}
 			return href, "pointer"
 		}
-		if isEditableNode(cur) {
+		if isEditableNode(cur) || cursor == "default" && cur.Type == dom.TypeElement && EditHost(cur) == cur {
 			return "", "text"
 		}
 		if isClickableControl(cur) {
@@ -401,7 +401,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		}
 		if cur.Tag == "a" {
 			rawHref := strings.TrimSpace(cur.Get("href"))
-			if rawHref == "" {
+			if rawHref == "" || EditHost(cur) != nil {
 				continue
 			}
 			if strings.HasPrefix(rawHref, "#") {
@@ -503,6 +503,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 
+	if EditHost(focused) == focused {
+		p.keyArea(focused, ev, &res)
+	}
 	if isRange(focused) {
 		p.keyRange(focused, ev, &res)
 	}
@@ -538,7 +541,12 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
 	}
-	p.consumePending(&res)
+	if p.consumePending(&res) {
+		return res
+	}
+	if res.Changed && EditHost(focused) == focused {
+		p.revealCaret(&res)
+	}
 	return res
 }
 
@@ -862,7 +870,7 @@ func (p *Page) dispatchInputEvent(target *dom.Node, typ, inputType string, data 
 // keyMakesPress reports whether a key makes a keypress event in Chrome:
 // printable characters and Enter do, editing and navigation keys do not.
 // commandKeys are the keys that, with Ctrl, do what KeyInputEvent.Key names.
-var commandKeys = map[string]string{"SelectAll": "a", "Cut": "x", "Undo": "z", "Redo": "y"}
+var commandKeys = map[string]string{"SelectAll": "a", "Cut": "x", "Undo": "z", "Redo": "y", "Bold": "b", "Italic": "i", "Underline": "u"}
 
 func keyMakesPress(ev KeyInputEvent) bool {
 	if ev.Key == "Enter" {

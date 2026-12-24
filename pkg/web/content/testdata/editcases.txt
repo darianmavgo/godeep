@@ -1,0 +1,234 @@
+["|","insertText","a"]
+	a| insertText
+["|","insertText","a b"]
+	a b| insertText
+["|","insertText","a "]
+	a&nbsp;| insertText
+["|","insertText","a ","insertText","b"]
+	a b| insertText,insertText
+["|","insertText"," ","insertText"," ","insertText"," ","insertText","x"]
+	&nbsp; &nbsp;x| insertText,insertText,insertText,insertText
+["ab|cd","insertText","X"]
+	abX|cd insertText
+["ab|cd","insertText"," "]
+	ab |cd insertText
+["a[bc]d","insertText","X"]
+	aX|d insertText
+["<b>ab|</b>cd","insertText","X"]
+	<b>abX|</b>cd insertText
+["<p>ab|</p>","insertText"," "]
+	<p>ab&nbsp;|</p> insertText
+["ab|cd","insertParagraph",""]
+	ab<div>|cd</div> insertParagraph
+["ab|","insertParagraph",""]
+	ab<div>|<br></div> insertParagraph
+["|ab","insertParagraph",""]
+	<div><br></div>|ab insertParagraph
+["|","insertParagraph",""]
+	<div><br></div><div>|<br></div> insertParagraph
+["|","insertParagraph","","insertText","x"]
+	<div><br></div><div>x|</div> insertParagraph,insertText
+["|","insertText","a","insertParagraph","","insertText","b"]
+	a<div>b|</div> insertText,insertParagraph,insertText
+["<div>ab|cd</div>","insertParagraph",""]
+	<div>ab</div><div>|cd</div> insertParagraph
+["<div>ab|</div>","insertParagraph",""]
+	<div>ab</div><div>|<br></div> insertParagraph
+["<div>|ab</div>","insertParagraph",""]
+	<div><br></div><div>|ab</div> insertParagraph
+["<p>ab|cd</p>","insertParagraph",""]
+	<p>ab</p><p>|cd</p> insertParagraph
+["<p>ab|</p>","insertParagraph","","insertText","x"]
+	<p>ab</p><p>x|</p> insertParagraph,insertText
+["<h1>ab|</h1>","insertParagraph",""]
+	<h1>ab</h1><div>|<br></div> insertParagraph
+["<h1>ab|cd</h1>","insertParagraph",""]
+	<h1>ab</h1><h1>|cd</h1> insertParagraph
+["<ul><li>a|b</li></ul>","insertParagraph",""]
+	<ul><li>a</li><li>|b</li></ul> insertParagraph
+["<ul><li>ab|</li></ul>","insertParagraph",""]
+	<ul><li>ab</li><li>|<br></li></ul> insertParagraph
+["<ul><li>ab</li><li>|<br></li></ul>","insertParagraph",""]
+	<ul><li>ab</li></ul><div>|<br></div> insertParagraph
+["<ul><li>ab</li><li>|<br></li><li>c</li></ul>","insertParagraph",""]
+	<ul><li>ab</li></ul><div>|<br></div><ul><li>c</li></ul> insertParagraph
+["<p><b>ab|cd</b></p>","insertParagraph",""]
+	<p><b>ab</b></p><p><b>|cd</b></p> insertParagraph
+["<p><b>ab|</b></p>","insertParagraph","","insertText","x"]
+	<p><b>ab</b></p><p><b>x|</b></p> insertParagraph,insertText
+["ab<br>c|d","insertParagraph",""]
+	ab<br>c<div>|d</div> insertParagraph
+["ab<div>c|d</div>","insertParagraph",""]
+	ab<div>c</div><div>|d</div> insertParagraph
+["ab|cd","insertLineBreak",""]
+	ab<br>|cd insertLineBreak
+["ab|","insertLineBreak",""]
+	ab<br>|<br> insertLineBreak
+["ab|","insertLineBreak","","insertText","x"]
+	ab<br>x| insertLineBreak,insertText
+["<p>ab|</p>","insertLineBreak","","insertText","x"]
+	<p>ab<br>x|</p> insertLineBreak,insertText
+["<div>|<br></div>","insertText","x"]
+	<div>x|</div> insertText
+["ab|","delete",""]
+	a| deleteContentBackward
+["a|","delete",""]
+	|<br> deleteContentBackward
+["<p>a|</p>","delete",""]
+	<p>|<br></p> deleteContentBackward
+["<p>ab</p><p>|cd</p>","delete",""]
+	<p>ab|cd</p> deleteContentBackward
+["<p>ab|</p><p>cd</p>","forwardDelete",""]
+	<p>ab|cd</p> deleteContentForward
+["<div>ab</div><div>|<br></div>","delete",""]
+	<div>ab|</div> deleteContentBackward
+["ab<div>|cd</div>","delete",""]
+	ab|cd deleteContentBackward
+["<p>a[b</p><p>c]d</p>","delete",""]
+	<p>a|d</p> deleteContentBackward
+["<p>a[b</p><p>xx</p><p>c]d</p>","delete",""]
+	<p>a|d</p> deleteContentBackward
+["a |b","forwardDelete",""]
+	a&nbsp;| deleteContentForward
+["a b|","delete",""]
+	a&nbsp;| deleteContentBackward
+["ab<br>|cd","delete",""]
+	ab|cd deleteContentBackward
+["<ul><li>ab</li><li>|cd</li></ul>","delete",""]
+	<ul><li>ab|cd</li></ul> deleteContentBackward
+["<p>[ab</p><p>cd]</p>","delete",""]
+	<p>|<br></p> deleteContentBackward
+["<b>a|</b>","delete",""]
+	|<br> deleteContentBackward
+["x<b>a|</b>","delete","","insertText","y"]
+	x<b>y|</b> deleteContentBackward,insertText
+["<h1>ab</h1><p>|cd</p>","delete",""]
+	<h1>ab|cd</h1> deleteContentBackward
+["<p>x</p><h1>|cd</h1>","delete",""]
+	<p>x|cd</p> deleteContentBackward
+["ab<img>|cd","delete",""]
+	ab|cd deleteContentBackward
+["a[bc]d","bold",""]
+	a<b>[bc]</b>d formatBold
+["a<b>[bc]</b>d","bold",""]
+	a[bc]d formatBold
+["<b>a[bc]d</b>","bold",""]
+	<b>a</b>[bc]<b>d</b> formatBold
+["<b>ab[cd]</b>","bold",""]
+	<b>ab</b>[cd] formatBold
+["a[b<b>c]d</b>","bold",""]
+	a<b>[bc]d</b> formatBold
+["<p>a[b</p><p>c]d</p>","bold",""]
+	<p>a<b>[b</b></p><p><b>c]</b>d</p> formatBold
+["ab|","bold","","insertText","x"]
+	ab<b>x|</b> insertText
+["<b>ab|</b>","bold","","insertText","x"]
+	<b>ab</b>x| insertText
+["a[bc]d","italic",""]
+	a<i>[bc]</i>d formatItalic
+["a[bc]d","underline",""]
+	a<u>[bc]</u>d formatUnderline
+["a[bc]d","strikeThrough",""]
+	a<strike>[bc]</strike>d formatStrikeThrough
+["a[bc]d","subscript",""]
+	a<sub>[bc]</sub>d formatSubscript
+["a[bc]d","bold","","italic",""]
+	a<b><i>[bc]</i></b>d formatBold,formatItalic
+["a[bc]d","foreColor","#ff0000"]
+	a<font color="#ff0000">[bc]</font>d
+["a[bc]d","fontSize","5"]
+	a<font size="5">[bc]</font>d
+["a[bc]d","fontName","Arial"]
+	a<font face="Arial">[bc]</font>d
+["a[bc]d","hiliteColor","yellow"]
+	a<span style="background-color: yellow;">[bc]</span>d
+["a[bc]d","createLink","http://x.org/"]
+	a<a href="http://x.org/">[bc]</a>d insertLink
+["a<a href=\"http://x.org/\">[bc]</a>d","unlink",""]
+	a[bc]d
+["a[<b>b<i>c</i></b>]d","removeFormat",""]
+	a[bc]d formatRemove
+["<ul><li>ab|</li></ul>","insertUnorderedList",""]
+	ab| insertUnorderedList
+["<ul><li>ab|</li></ul>","insertOrderedList",""]
+	<ol><li>ab|</li></ol> insertOrderedList
+["<p>a[b</p><p>c]d</p>","insertOrderedList",""]
+	<p><ol><li>a[b</li><li>c]d</li></ol></p> insertOrderedList
+["<ul><li>a</li><li>b|</li><li>c</li></ul>","insertUnorderedList",""]
+	<ul><li>a</li></ul>b|<br><ul><li>c</li></ul> insertUnorderedList
+["<div>a[b</div><div>c]d</div>","insertUnorderedList",""]
+	<div><ul><li>a[b</li><li>c]d</li></ul></div> insertUnorderedList
+["ab|","formatBlock","h2"]
+	<h2>ab|</h2>
+["<p>ab|</p>","formatBlock","<h2>"]
+	<h2>ab|</h2>
+["<p>a[b</p><p>c]d</p>","formatBlock","blockquote"]
+	<blockquote>a[b<br>c]d</blockquote>
+["<p>ab|</p>","justifyCenter",""]
+	<p style="text-align: center;">ab|</p> formatJustifyCenter
+["ab|","justifyRight",""]
+	<div style="text-align: right;">ab|</div> formatJustifyRight
+["<p>ab|</p>","indent",""]
+	<blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;"><p>ab|</p></blockquote> formatIndent
+["<ul><li>a</li><li>b|</li></ul>","indent",""]
+	<ul><li>a</li><ul><li>b|</li></ul></ul> formatIndent
+["<blockquote style=\"margin: 0 0 0 40px; border: none; padding: 0px;\"><p>ab|</p></blockquote>","outdent",""]
+	<p>ab|</p> formatOutdent
+["<ul><li>a</li><li>b|</li></ul>","outdent",""]
+	<ul><li>a</li></ul>b| formatOutdent
+["ab|cd","insertHTML","<b>x</b>"]
+	ab<b>x|</b>cd
+["<p>ab|cd</p>","insertHTML","<p>x</p>"]
+	<p>abx|cd</p>
+["<p>ab|</p>","insertHTML","x<i>y</i>"]
+	<p>abx<i>y|</i></p>
+["ab|cd","insertImage","data:,x"]
+	ab<img src="data:,x">|cd
+["<p>ab|cd</p>","insertHorizontalRule",""]
+	<p>ab</p><hr>|<p>cd</p>
+["ab|","insertText","c","undo",""]
+	ab| insertText,historyUndo
+["ab|","insertText","c","insertText","d","undo",""]
+	ab| insertText,insertText,historyUndo
+["ab|","insertText","c","undo","","redo",""]
+	abc| insertText,historyUndo,historyRedo
+["<p>ab|cd</p>","insertParagraph","","undo",""]
+	<p>ab|cd</p> insertParagraph,historyUndo
+["a[bc]d","bold","","undo",""]
+	a[bc]d formatBold,historyUndo
+["ab cd|ef gh","move","backward character"]
+	ab c|def gh
+["ab cd|ef gh","move","backward word"]
+	ab |cdef gh
+["ab cd|ef gh","move","forward word"]
+	ab cdef |gh
+["<p>ab|</p><p>cd</p>","move","forward character"]
+	<p>ab</p><p>|cd</p>
+["<p>ab</p><p>|cd</p>","move","backward character"]
+	<p>ab|</p><p>cd</p>
+["<p>abc</p><p>de|f</p>","move","backward line"]
+	<p>ab|c</p><p>def</p>
+["<p>ab|c</p><p>def</p>","move","forward line"]
+	<p>abc</p><p>de|f</p>
+["ab c|d","move","backward lineboundary"]
+	|ab cd
+["ab c|d","move","forward lineboundary"]
+	ab cd|
+["ab c|d","extend","backward word"]
+	ab [c]d
+["a<b>b|</b>c","move","forward character"]
+	a<b>b</b>c|
+["a|<b>b</b>c","move","forward character"]
+	a<b>b|</b>c
+["<p>a|</p><p><br></p><p>b</p>","move","forward character"]
+	<p>a</p><p>|<br></p><p>b</p>
+["<p>a|</p><p><br></p><p>b</p>","move","forward character","move","forward character"]
+	<p>a</p><p><br></p><p>|b</p>
+["a|<img>b","move","forward character"]
+	a<img>|b
+["ab|","insertText","x\ny"]
+	abx<div>y|</div> insertText,insertText,insertText
+["<p>ab|cd</p>","insertText","x\ny"]
+	<p>abx</p><p>y|cd</p> insertText,insertText,insertText
+["<p>a|</p>","selectAll",""]
+	<p>[a]</p>
