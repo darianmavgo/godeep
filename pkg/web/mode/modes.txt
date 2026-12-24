@@ -76,8 +76,8 @@ request.max_redirects	20
 key	request.header_order	partly	net/http/http_request_headers.cc	as measured; in Chromium the hints come last after a redirect; over a proxy with https Gomium has the order of Go
 request.header_order	Chromium's own
 
-key	connection.sender	yes	net/spdy/spdy_session.cc	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it
-connection.sender	chromium
+key	connection.sender	no	net/spdy/spdy_session.cc	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it; go until it has been tried on saved sites
+connection.sender	go
 key	connection.per_host	yes	net/socket/client_socket_pool_manager.cc	HTTP/1 connections to one host
 connection.per_host	6
 key	connection.total	no	net/socket/client_socket_pool_manager.cc	
